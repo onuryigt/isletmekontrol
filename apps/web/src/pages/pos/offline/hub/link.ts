@@ -74,6 +74,7 @@ export function publicHubInfo(h: NonNullable<HubAssignment['hub']>): HubInfo {
 }
 
 export interface HubSnapshot {
+  directCard?: true;
   orderTypes?: true;
   role: 'none' | 'hub' | 'client';
   /** Ana kasanın adı (istemcide) ya da bu kasanın adı (ana kasada). */
@@ -188,6 +189,7 @@ export class HubLink {
   readonly mirror = new HubMirror();
   private routeNow: HubRoute | null = null;
   private lastLinkAt = 0;
+  private firstProbeUntil = 0;
   private lastStateKey = '';
   private devices = new Map<string, number>();
   private published = new Set<string>();
@@ -258,6 +260,7 @@ export class HubLink {
       ? NONE
       : {
           role: this.info.role,
+          ...(this.directCard && { directCard: true as const }),
           ...(client && !this.lacksOrderTypes ? { orderTypes: true as const } : {}),
           hubName: this.info.name,
           light: client ? this.liveness.light(n) : null,
@@ -370,6 +373,7 @@ export class HubLink {
       this.server = null;
       this.routeNow = null;
       this.lastLinkAt = 0;
+      this.firstProbeUntil = this.now() + 3_000;
       this.lastStateKey = '';
       this.mirror.reset();
       this.published.clear();
@@ -1178,6 +1182,15 @@ export class HubLink {
     } finally {
       this.paying.delete(draft.opId);
     }
+  }
+
+  // İlk kanal okumasına bir tarama süresi tanı. Ulaşılamayan ana kasa,
+  // bilinen bekleyen işlem yoksa çevrimiçi kart satışını kilitlememeli.
+  get directCard() {
+    const now = this.now();
+    return this.role === 'client' && this.route === 'cloud' && !this.needsPaymentCheck &&
+      now >= this.firstProbeUntil && !this.liveness.reachable(now) &&
+      !this.mirror.hub?.pending && this.mirror.hub?.cloud !== 'offline';
   }
 
   get onlineHoldReady() {

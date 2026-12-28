@@ -271,6 +271,24 @@ async function pair() {
 }
 
 describe('yerel merkez bağlantısı', () => {
+  it('ilk yayın beklenir, yalnız çevrimiçi ve ana kasa erişilemezken doğrudan kart yolu açılır', async () => {
+    const { clock, client, hub } = await pair();
+    client.flags.offline = false;
+    await client.link.slow();
+    expect(client.link.route).toBe('cloud');
+    expect(client.link.directCard).toBe(false);
+    clock.t += 3_000;
+    await client.link.slow();
+    expect(client.link.snapshot().directCard).toBe(true);
+    client.flags.offline = true;
+    await client.link.slow();
+    expect(client.link.directCard).toBe(false);
+    client.flags.offline = false;
+    feed(client, hub, clock);
+    await client.link.slow();
+    expect(client.link.directCard).toBe(false);
+  });
+
   it('kasa uygulaması yoksa hiçbir şey çalışmaz: rol sorulmaz, anahtar yazılmaz, kayıt tutulmaz', async () => {
     const clock = { t: Date.now() };
     const cloud = fakeCloud();

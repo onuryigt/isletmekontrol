@@ -41,7 +41,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
   const { button, method, ticket, cashier } = choice;
   const external = isExternalCard(method);
   // İkinci kasa henüz ana kasadan yanıt almamışsa doğrudan kart onayına geçilmez.
-  const holdRoute = (d: PaymentDeps) => d.queue?.onlineHold ? 'online' : d.queue?.shared ? 'shared' : d.queue?.client ? 'waiting' : 'direct';
+  const holdRoute = (d: PaymentDeps) => d.queue?.onlineHold ? 'online' : d.queue?.shared ? 'shared' : d.queue?.cardCheckPending ? 'waiting' : 'direct';
   const initialHold = useRef(holdRoute(deps));
   const active = useRef(false);
   const checkRender = useRef<(() => void) | undefined>(undefined);

@@ -1,14 +1,12 @@
 import { fireEvent, within, waitFor } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
-import { HubLink } from '../offline/hub/link';
+import { expect, it } from 'vitest';
 import { createPosDb } from '../offline/idb';
 import { PrintReviews } from '../offline/printReview';
 import { ITEM_TOST } from '../offlineTestKit';
-import { ANA, IKINCI, KART, bekle, bekleyeniAc, kes, nakitAl, odemeler, sahne, uyarilar } from '../twoTillTestKit';
+import { ANA, IKINCI, KART, bekle, bekleyeniAc, kes, nakitAl, odemeler, kartSahnesi, uyarilar } from '../twoTillTestKit';
 
 it.each([false, true])('özel kart düğmesi, çift dokunuş ve yanıt kaybı iki kasada ikinci tahsilat oluşturmaz (sunucu kaydetti: %s)', async saved => {
-  const status = vi.spyOn(HubLink.prototype, 'snapshot');
-  const s = await sahne({ ikinci: true, payButtons: [{ name: 'Banka kartı', steps: [{ type: 'PAY', paymentMethodId: KART }] }] });
+  const s = await kartSahnesi([{ name: 'Banka kartı', steps: [{ type: 'PAY', paymentMethodId: KART }] }]);
   const db = createPosDb(s.ana.depo);
   try {
     const id = crypto.randomUUID();
@@ -16,11 +14,6 @@ it.each([false, true])('özel kart düğmesi, çift dokunuş ve yanıt kaybı ik
     s.srv.otherDevice(id, { type: 'ADD_ITEM', menuItemId: ITEM_TOST, quantity: 1 });
     const second = s.ikinci!;
     await bekleyeniAc(second, '₺60,00');
-    // Bu senaryoda iki kasa bağlı. İlk yayın gelmeden bağlantıyı hazır varsayma.
-    await waitFor(() => {
-      const client = status.mock.contexts.find((h): h is HubLink => h instanceof HubLink && h.role === 'client');
-      expect(client?.onlineHoldReady).toBe(true);
-    }, { timeout: 20_000 });
     fireEvent.click(await second.q.findByRole('button', { name: 'Ödeme ekranı' }));
     const key = await second.q.findByRole('button', { name: 'Banka kartı' });
     await waitFor(() => expect(key).toBeEnabled());
@@ -65,7 +58,6 @@ it.each([false, true])('özel kart düğmesi, çift dokunuş ve yanıt kaybı ik
     expect(s.srv.paymentsByOp.size).toBe(0);
     expect([...keys]).toEqual([hold.opId]);
   } finally {
-    status.mockRestore();
     db.close();
     s.bitir();
   }

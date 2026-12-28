@@ -395,6 +395,27 @@ export async function sahne(o: { anaMenusu?: boolean; payButtons?: PayButton[]; 
   };
 }
 
+// Çevrimiçi kart senaryosu iki kasanın da hazır olmasıyla başlar.
+// İlk ürünün görünmesi, ana kasanın ilk yayınının alındığını garanti etmez.
+export async function kartSahnesi(payButtons?: PayButton[]) {
+  const status = vi.spyOn(HubLink.prototype, 'snapshot');
+  let setup: Sahne | undefined;
+  try {
+    setup = await sahne({ ikinci: true, payButtons });
+    await waitFor(() => {
+      const client = status.mock.contexts.find((h): h is HubLink => h instanceof HubLink && h.role === 'client');
+      expect(client?.onlineHoldReady).toBe(true);
+    }, { timeout: 20_000 });
+    const client = status.mock.contexts.find((h): h is HubLink => h instanceof HubLink && h.role === 'client')!;
+    return Object.assign(setup, { client });
+  } catch (error) {
+    setup?.bitir();
+    throw error;
+  } finally {
+    status.mockRestore();
+  }
+}
+
 export async function kes(s: Sahne) {
   s.srv.net.down = true;
   for (const k of [s.ana, s.ikinci]) if (k) await k.q.findByRole('button', { name: /^Bağlantı: Çevrimdışı/ }, { timeout: 20_000 });
