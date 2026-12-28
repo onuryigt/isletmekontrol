@@ -23,8 +23,14 @@ describe('karışık gün', () => {
     const slot2 = (await post('/pos/set-slots', { name: 'İçecek', minSelect: 1, maxSelect: 1, items: [{ menuItemId: k.items.cay }, { menuItemId: birli }] })).id;
     const menu = (await post('/pos/menu/items', { name: 'Karma menü', price: 33_333, taxRateBp: 1000, kind: 'SET' })).id;
     await api().put(`/pos/menu/items/${menu}/set-slots`).send({ slots: [{ slotId: slot }, { slotId: slot2 }] }).expect(200);
-    await k.putSettings({ tipsEnabled: true }).catch(() => undefined);
-    const M = () => k.M();
+    
+    const till = (await api().post(`/pos-admin/drawers/${k.A.branchId}/tills`).send({ name: 'Bahçe kasası' }).expect(201)).body;
+    const dev = await k.kit.pairedTerminal(k.A, k.A.branchId, 'Bahçe'); await api().patch('/pos/terminals/' + dev.id).send({ drawerId: till.id }).expect(200);
+    const G = k.kit.terminal(dev.deviceToken, await k.kit.login(dev.deviceToken, k.manager.membershipId, '8642')); const main = k.M(); let cur = main;
+    const M = () => cur; const drawers = { main: (await main.get('/pos/day-end').expect(200)).body.id, side: till.id };
+    const side = (await G.post(`/pos/drawers/${till.id}/open`).send({ opening: 0 }).expect(200)).body;
+    await k.putSettings({ tipsEnabled: true, customItems: true });
+    await api().put('/pos-admin/currency-rates').send({ ...b, rates: [{ code: 'EUR', rate: 44 }, { code: 'USD', rate: 40.5 }] }).expect(200);
     await api().put('/pos/ops/policy').send({ ...b, serviceChargeType: 'PERCENT', serviceChargeValue: 1000, serviceChargeAuto: false, serviceChargeOrderTypes: ['DINE_IN', 'TAKEAWAY'], allowedDiscountRates: [], onlyDefinedDiscounts: false, accountsEnabled: true }).expect(200);
     const account = (await post('/pos/payment-methods', { kind: 'ACCOUNT', name: 'Cari' })).id;
     const parties: string[] = [];
@@ -49,6 +55,7 @@ describe('karışık gün', () => {
     const refunds: any[] = [];
     const ids: string[] = [];
     for (let n = 0; n < Number(process.env.ADET ?? 40); n++) {
+      cur = rnd() < 0.35 ? G : main;
       if (rnd() < 0.2) {
         const kind = pick(['TAKEAWAY', 'DELIVERY']); const paymentChannel = pick(['CASH', 'CASH', 'CARD']);
         const items = Array.from({ length: int(1, 3) }, () => ({ menuItemId: pick([k.items.cay, k.items.tatli, bira, birli]), quantity: int(1, 3) }));
@@ -64,6 +71,7 @@ describe('karışık gün', () => {
         const options = m === k.items.kebap ? g.options.filter(() => rnd() < 0.4).slice(0, 2).map((o: any) => ({ optionId: o.id })) : undefined;
         t = await cmd(t, { type: 'ADD_ITEM', menuItemId: m, quantity: int(1, 4), ...(options ? { options } : {}), ...(m === menu ? { components: [rnd() < 0.5 ? { slotId: slot, menuItemId: k.items.kebap, options: g.options.filter(() => rnd() < 0.4).slice(0, 2).map((o: any) => ({ optionId: o.id })) } : { slotId: slot, menuItemId: bira }, { slotId: slot2, menuItemId: pick([k.items.cay, birli]) }] } : {}) });
       }
+      if (rnd() < 0.2) t = await cmd(t, { type: 'ADD_ITEM', customItem: { name: pick(['Özel tabak', 'Pasta kesim']), price: int(100, 20_000), taxRateBp: pick([100, 1000, 2000]) }, quantity: int(1, 2) });
       if (rnd() < 0.5) t = (await M().post(`/pos/tickets/${t.id}/unlock`).expect(200)).body.ticket;
       const live = () => t.lines.filter((l: any) => !l.removed && !l.removedAt && !l.treat);
       if (rnd() < 0.3) t = await cmd(t, { type: 'DISCOUNT', lineId: pick(live() as any[]).id, discountType: 'PERCENT', discountValue: pick([333, 1000, 5000]), reason: 'Sadık müşteri' });
@@ -78,6 +86,8 @@ describe('karışık gün', () => {
       const card = (id: string) => (id === k.methods.meal.id ? { externalCardConfirmed: true } : id === account ? { partyId: pick(parties) } : {});
       const methods = [k.methods.cash.id, k.methods.cash.id, k.methods.card.id, k.methods.meal.id, account, ...(member ? [points, points] : [])];
       const pay = async () => {
+        if (rnd() < 0.2) { t = (await M().post(`/pos/tickets/${t.id}/unlock`).expect(200)).body.ticket; cur = cur === G ? main : G; }
+        if (rnd() < 0.2 && t.status === 'OPEN') { const [code, rate] = pick([['EUR', 44], ['USD', 40.5]] as [string, number][]); t = await cmd(t, { type: 'PAY', paymentMethodId: k.methods.cash.id, mode: 'FULL', foreign: { code, amount: int(1, 12) * 500, rate } }); }
         if (rnd() < 0.35 && t.remaining > 2_000) { const m = pick(methods); t = await cmd(t, { type: 'PAY', paymentMethodId: m, ...card(m), mode: 'AMOUNT', amount: int(500, t.remaining - 500) }); }
         if (rnd() < 0.15 && t.status === 'OPEN' && t.payments?.length) t = await cmd(t, { type: 'PAYMENT_VOID', paymentId: t.payments[0].id, reason: 'Yanlış tutar' });
         if (t.status === 'OPEN') { const m = pick(methods); t = await cmd(t, { type: 'PAY', ...(rnd() < 0.08 && !t.paidTotal ? { paymentMethodId: k.methods.unpaid.id, reason: 'Personel yemeği' } : { paymentMethodId: m, ...card(m), ...(m === k.methods.meal.id ? { amount: t.remaining } : {}), ...(m === k.methods.card.id && rnd() < 0.4 ? { tip: 555 } : {}) }) }); }
@@ -109,7 +119,13 @@ describe('karışık gün', () => {
     out.sales = (await k.db.query('SELECT * FROM sales WHERE branch_id = $1', [k.A.branchId])).rows;
     out.items = (await k.db.query('SELECT i.* FROM sale_items i JOIN sales s ON s.id = i.sale_id WHERE s.branch_id = $1', [k.A.branchId])).rows;
     out.pays = (await k.db.query('SELECT p.*, s.type AS stype, s.status AS sstatus FROM sale_payments p JOIN sales s ON s.id = p.sale_id WHERE s.branch_id = $1', [k.A.branchId])).rows;
-    { const d = out.day; const cash = Number(process.env.NAKIT ?? 0); const r = await M().post('/pos/day-end').send({ sessionId: d.session?.id, cash: Math.max(0, cash), banks: [], mobile: 0, carryOver: 0, reason: 'deneme' }); out.close = { s: r.status, b: r.body }; }
+    out.drawers = drawers;
+    out.tp = (await k.db.query('SELECT p.*, t.id AS tid FROM pos_ticket_payments p JOIN pos_tickets t ON t.id = p.ticket_id WHERE t.branch_id = $1', [k.A.branchId])).rows;
+    out.rf = (await k.db.query('SELECT * FROM pos_refunds WHERE branch_id = $1', [k.A.branchId])).rows;
+    out.ae = (await k.db.query('SELECT * FROM pos_account_entries')).rows; out.mv = (await k.db.query('SELECT * FROM pos_cash_movements WHERE branch_id = $1', [k.A.branchId])).rows;
+    const foreign = async (t: any) => ((await t.get('/pos/day-end').expect(200)).body.foreignCurrencies ?? []).map((code: string) => ({ code, amount: 0 }));
+    const c1 = await G.post(`/pos/drawers/${till.id}/close`).send({ sessionId: side.id, cash: 0, banks: [], mobile: 0, carryOver: 0, endDay: false, reason: 'deneme', foreign: await foreign(G) }); out.side = { s: c1.status, b: c1.body };
+    const c2 = await main.post('/pos/day-end').send({ sessionId: (await main.get('/pos/day-end').expect(200)).body.session?.id, cash: 0, banks: [], mobile: 0, carryOver: 0, reason: 'deneme', foreign: await foreign(main) }); out.close = { s: c2.status, b: c2.body };
     writeFileSync(`${process.env.CIKTI}/gun-${SEED}.json`, JSON.stringify(out));
     void tickets;
   });
