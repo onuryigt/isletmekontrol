@@ -300,9 +300,12 @@ export function payStale(cmd: Record<string, unknown>, view: HubTicketView | nul
       ticket.lines.some(l => l.discount || l.treat || l.promo))))) {
     return 'Ana kasa hesap tutarını doğrulayamadı. Para almayın.';
   }
-  // Hesabı hiç açmamış ana kasa kalanı bilemez, ama kuyruğundaki başka kasa ödemesini bilir.
-  if (!view && otherPaid) return 'Başka kasada bu hesaptan ödeme alınmış. Para almayın.';
+  // Başka kasanın ödeme kaydı varken eski bir adisyon kopyası da
+  // ödenen payı göstermiyorsa yeni tahsilat için dayanak olamaz.
   const paid = view?.ticket.paid;
+  if (otherPaid && (paid === undefined || !Number.isSafeInteger(paid) || paid <= 0)) {
+    return 'Başka kasada bu hesaptan ödeme alınmış. Para almayın.';
+  }
   if (!view || typeof paid !== 'number') return null;
   const incomplete = view.ticket.lines.some((l) => l.incomplete);
   if (incomplete && paid === 0) return null;
