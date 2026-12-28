@@ -434,7 +434,6 @@ const dict: Dictionary = {
   'Boşsa %10': 'Если пусто — 10%',
   'Boşsa varsayılan ad': 'Если пусто — название по умолчанию',
   'Bölünmüş ekran': 'Разделённый экран',
-  'Bu ad zaten var. Adı değiştirin veya satırı çıkarın.': 'Такое название уже есть. Измените название или уберите строку.',
   'Bu adisyon {kisi} tarafından işaretlendikten sonra tutarı değişti; işaret geçerli değil. Yeniden işaretleyin.': 'Сумма этого счёта изменилась после того, как его отметил(а) {kisi}; отметка недействительна. Отметьте заново.',
   'Bu adla bir seçenek grubu varsa ona eklenir; yoksa isteğe bağlı, çoklu bir grup açılır.': 'Если есть группа опций с таким названием, опция добавится в неё; если нет, будет создана необязательная группа с множественным выбором.',
   'Bu aralıkta bahşiş alınmadı.': 'За этот период чаевых не было.',
@@ -895,7 +894,6 @@ const dict: Dictionary = {
   'İletişimi sil': 'Удалить контакт',
   'İlk dolu günün saatini bütün günlere uygular. Saat boşsa o gün tüm gün geçerlidir; bitiş saati dahil değildir.': 'Применяет время первого заполненного дня ко всем дням. Если время пустое, в этот день действует весь день; время окончания не включается.',
   'İlk eksiğe git': 'К первому пропуску',
-  'İlk eksik satıra git (': 'К первой неполной строке (',
   'İlk satış için ne eksik?': 'Чего не хватает для первой продажи?',
   'İlk sayfa': 'Первая страница',
   'İlk yazıcı {yazici}': 'Первый принтер {yazici}',
@@ -2042,6 +2040,16 @@ const dict: Dictionary = {
   'Zaten var': 'Уже есть',
   'Zemin': 'Фон',
   'Zil numarası': 'Номер пейджера',
+  'Bu ürün katalogda veya arşivde zaten var. Adı değiştirin veya satırı çıkarın.': 'Этот товар уже есть в каталоге или архиве. Измените название или уберите строку.',
+  'Bu ad listede başka bir satırda da var. Adı değiştirin veya satırı çıkarın.': 'Это название есть и в другой строке. Измените название или уберите строку.',
+  'Bu kategori satışa uygun değil. Farklı bir kategori yazın.': 'Эта категория не подходит для продажи. Введите другую категорию.',
+  '{ilk}-{son} / {toplam} ürün': '{ilk}-{son} из {toplam} товаров',
+  'Aynı ad birden çok kategoride geçiyordu. Satışta karışmasın diye {n} ürünün adına kategorisi eklendi: {adlar}': 'Одно и то же название встречалось в нескольких категориях. Чтобы не путать их при продаже, к названиям добавлена категория ({n}): {adlar}',
+  'Menüde birebir tekrar eden {n} satır bir kez alındı.': 'Полностью повторяющиеся строки меню ({n}) взяты один раз.',
+  'Sıradakine git': 'К следующей',
+  '{toplam} üründen {n} tanesinde düzeltme gerekiyor. Hepsi düzelince kaydedebilirsiniz.': 'Нужно исправить {n} из {toplam} товаров. После этого можно сохранить.',
+  'Katalogda olan {n} satırı çıkar': 'Убрать строки, которые уже есть в каталоге ({n})',
+  'Kaydetmek için yukarıdaki onay kutusunu işaretleyin.': 'Чтобы сохранить, отметьте поле подтверждения выше.',
 };
 
 export default dict;

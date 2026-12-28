@@ -434,7 +434,6 @@ const dict: Dictionary = {
   'Boşsa %10': '10 % si está vacío',
   'Boşsa varsayılan ad': 'Nombre predeterminado si está vacío',
   'Bölünmüş ekran': 'Pantalla dividida',
-  'Bu ad zaten var. Adı değiştirin veya satırı çıkarın.': 'Este nombre ya existe. Cambie el nombre o quite la línea.',
   'Bu adisyon {kisi} tarafından işaretlendikten sonra tutarı değişti; işaret geçerli değil. Yeniden işaretleyin.': 'El importe de esta comanda cambió después de que {kisi} la marcara; la marca ya no es válida. Vuelva a marcarla.',
   'Bu adla bir seçenek grubu varsa ona eklenir; yoksa isteğe bağlı, çoklu bir grup açılır.': 'Si existe un grupo de opciones con este nombre, se añade a él; si no, se crea un grupo opcional de selección múltiple.',
   'Bu aralıkta bahşiş alınmadı.': 'No se recibieron propinas en este periodo.',
@@ -895,7 +894,6 @@ const dict: Dictionary = {
   'İletişimi sil': 'Eliminar el contacto',
   'İlk dolu günün saatini bütün günlere uygular. Saat boşsa o gün tüm gün geçerlidir; bitiş saati dahil değildir.': 'Aplica a todos los días la hora del primer día con datos. Si la hora está vacía, ese día vale entero; la hora de fin no está incluida.',
   'İlk eksiğe git': 'Ir a lo primero que falta',
-  'İlk eksik satıra git (': 'Ir a la primera fila incompleta (',
   'İlk satış için ne eksik?': '¿Qué falta para la primera venta?',
   'İlk sayfa': 'Primera página',
   'İlk yazıcı {yazici}': 'Primera impresora {yazici}',
@@ -2042,6 +2040,16 @@ const dict: Dictionary = {
   'Zaten var': 'Ya existe',
   'Zemin': 'Fondo',
   'Zil numarası': 'Número de avisador',
+  'Bu ürün katalogda veya arşivde zaten var. Adı değiştirin veya satırı çıkarın.': 'Este producto ya está en el catálogo o en el archivo. Cambie el nombre o quite la línea.',
+  'Bu ad listede başka bir satırda da var. Adı değiştirin veya satırı çıkarın.': 'Este nombre también está en otra línea. Cambie el nombre o quite la línea.',
+  'Bu kategori satışa uygun değil. Farklı bir kategori yazın.': 'Esta categoría no es apta para la venta. Escriba otra categoría.',
+  '{ilk}-{son} / {toplam} ürün': '{ilk}-{son} de {toplam} productos',
+  'Aynı ad birden çok kategoride geçiyordu. Satışta karışmasın diye {n} ürünün adına kategorisi eklendi: {adlar}': 'El mismo nombre aparecía en varias categorías. Para evitar confusiones en la venta, se añadió la categoría al nombre de {n} productos: {adlar}',
+  'Menüde birebir tekrar eden {n} satır bir kez alındı.': '{n} líneas idénticas del menú se tomaron una sola vez.',
+  'Sıradakine git': 'Ir a la siguiente',
+  '{toplam} üründen {n} tanesinde düzeltme gerekiyor. Hepsi düzelince kaydedebilirsiniz.': '{n} de {toplam} productos necesitan corrección. Podrá guardar cuando todos estén corregidos.',
+  'Katalogda olan {n} satırı çıkar': 'Quitar {n} líneas que ya están en el catálogo',
+  'Kaydetmek için yukarıdaki onay kutusunu işaretleyin.': 'Marque la casilla de confirmación de arriba para guardar.',
 };
 
 export default dict;

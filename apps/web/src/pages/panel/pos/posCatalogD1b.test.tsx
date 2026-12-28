@@ -700,16 +700,21 @@ it('kurulumda elle fiyat, vergi ve açık onay olmadan ürün kaydetmez', async 
   await user.click(await screen.findByText('Ürünleri elle gir'));
   const wizard = within(await screen.findByRole('dialog'));
   const save = wizard.getByRole('button',{name:'1 ürünü kaydet'});
-  expect(save).toBeDisabled();
+  const unsaved = async () => {
+    await user.click(save);
+    expect(api.find('POST',base+'/apply')).toHaveLength(0);
+  };
+  await unsaved();
+  expect(wizard.getByLabelText('Ürün adı')).toHaveFocus();
   await user.type(wizard.getByLabelText('Ürün adı'), 'Pide');
   await user.type(wizard.getByLabelText('Kategori'), 'Fırın');
   await user.type(wizard.getByLabelText('Fiyat (TL)'), '215,50');
   await user.click(wizard.getByRole('combobox',{name:'KDV'}));
   await user.click(await screen.findByRole('option',{name:'%10'}));
   await user.click(wizard.getByRole('checkbox'));
-  expect(save).toBeEnabled();
   await user.type(wizard.getByLabelText('QR menü açıklaması'), 'Kaşarlı');
-  expect(save).toBeDisabled();
+  await unsaved();
+  expect(wizard.getByText('Kaydetmek için yukarıdaki onay kutusunu işaretleyin.')).toBeInTheDocument();
   await user.click(wizard.getByRole('checkbox'));
   await user.click(save);
   expect(await wizard.findByText('Ürün fotoğrafları')).toBeInTheDocument();

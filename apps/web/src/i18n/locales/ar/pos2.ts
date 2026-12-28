@@ -434,7 +434,6 @@ const dict: Dictionary = {
   'Boşsa %10': 'إذا كان فارغًا 10%',
   'Boşsa varsayılan ad': 'إذا كان فارغًا الاسم الافتراضي',
   'Bölünmüş ekran': 'شاشة مقسومة',
-  'Bu ad zaten var. Adı değiştirin veya satırı çıkarın.': 'هذا الاسم موجود بالفعل. غيّر الاسم أو أزل السطر.',
   'Bu adisyon {kisi} tarafından işaretlendikten sonra tutarı değişti; işaret geçerli değil. Yeniden işaretleyin.': 'تغيّر مبلغ هذا الطلب بعد أن وضع {kisi} علامة عليه؛ العلامة لم تعد صالحة. ضع العلامة مجددًا.',
   'Bu adla bir seçenek grubu varsa ona eklenir; yoksa isteğe bağlı, çoklu bir grup açılır.': 'إذا وُجدت مجموعة خيارات بهذا الاسم يُضاف إليها؛ وإلا تُنشأ مجموعة اختيارية متعددة الاختيار.',
   'Bu aralıkta bahşiş alınmadı.': 'لم تُستلم إكراميات في هذه الفترة.',
@@ -895,7 +894,6 @@ const dict: Dictionary = {
   'İletişimi sil': 'حذف جهة الاتصال',
   'İlk dolu günün saatini bütün günlere uygular. Saat boşsa o gün tüm gün geçerlidir; bitiş saati dahil değildir.': 'يطبّق وقت أول يوم معبأ على جميع الأيام. إذا كان الوقت فارغًا يسري ذلك اليوم طوال اليوم؛ ووقت النهاية غير مشمول.',
   'İlk eksiğe git': 'الانتقال إلى أول نقص',
-  'İlk eksik satıra git (': 'الانتقال إلى أول سطر ناقص (',
   'İlk satış için ne eksik?': 'ما الذي ينقص لأول عملية بيع؟',
   'İlk sayfa': 'الصفحة الأولى',
   'İlk yazıcı {yazici}': 'الطابعة الأولى {yazici}',
@@ -2042,6 +2040,16 @@ const dict: Dictionary = {
   'Zaten var': 'موجود بالفعل',
   'Zemin': 'الخلفية',
   'Zil numarası': 'رقم جهاز النداء',
+  'Bu ürün katalogda veya arşivde zaten var. Adı değiştirin veya satırı çıkarın.': 'هذا المنتج موجود بالفعل في الكتالوج أو الأرشيف. غيّر الاسم أو أزل السطر.',
+  'Bu ad listede başka bir satırda da var. Adı değiştirin veya satırı çıkarın.': 'هذا الاسم موجود أيضًا في سطر آخر. غيّر الاسم أو أزل السطر.',
+  'Bu kategori satışa uygun değil. Farklı bir kategori yazın.': 'هذه الفئة غير صالحة للبيع. اكتب فئة أخرى.',
+  '{ilk}-{son} / {toplam} ürün': '{ilk}-{son} من {toplam} منتج',
+  'Aynı ad birden çok kategoride geçiyordu. Satışta karışmasın diye {n} ürünün adına kategorisi eklendi: {adlar}': 'تكرر الاسم نفسه في أكثر من فئة. لتجنب الخلط عند البيع أُضيفت الفئة إلى أسماء {n} من المنتجات: {adlar}',
+  'Menüde birebir tekrar eden {n} satır bir kez alındı.': 'أُخذت الأسطر المكررة تمامًا في القائمة ({n}) مرة واحدة.',
+  'Sıradakine git': 'الانتقال إلى التالي',
+  '{toplam} üründen {n} tanesinde düzeltme gerekiyor. Hepsi düzelince kaydedebilirsiniz.': 'يحتاج {n} من أصل {toplam} منتج إلى تصحيح. يمكنك الحفظ بعد تصحيحها كلها.',
+  'Katalogda olan {n} satırı çıkar': 'إزالة {n} من الأسطر الموجودة في الكتالوج',
+  'Kaydetmek için yukarıdaki onay kutusunu işaretleyin.': 'لتتمكن من الحفظ ضع علامة في مربع التأكيد أعلاه.',
 };
 
 export default dict;
