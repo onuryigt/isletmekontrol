@@ -102,12 +102,15 @@ class CikisKapisi(unittest.TestCase):
         betik = textwrap.dedent(metin.split('// CIKIS-BASLA\n')[1].rsplit('        // CIKIS-BITTI')[0])
         self.assertNotIn('$', betik)  # compose değişken sanmasın
         self.assertEqual(set(re.search(r"new Set\(\[(.*?)\]\)", betik)[1].replace("'", '').split(', ')), set(kur.YAPAY_ZEKA))
-        for eski, yeni in (('cozucu.resolve4(hedef)', "['127.0.0.1']"), ('port: 443 }', f'port: {self.hedef.getsockname()[1]} }}'),
+        for eski, yeni in (('await cozucu.resolve4(hedef)', "['127.0.0.1']"), ('port: 443 }', f'port: {self.hedef.getsockname()[1]} }}'),
                            ("listen(443, '0.0.0.0')", f"listen({self.kapi}, '127.0.0.1', () => console.log('hazir'))")):
             self.assertEqual(betik.count(eski), 1)
             betik = betik.replace(eski, yeni)
-        self.surec = sp.Popen(['node', '-e', betik], stdout=sp.PIPE)
         self.addCleanup(self.hedef.close)
+        self.betik = betik
+
+    def baslat(self, betik):
+        self.surec = sp.Popen(['node', '-e', betik], stdout=sp.PIPE)
         self.addCleanup(self.surec.stdout.close)
         self.addCleanup(self.surec.wait)
         self.addCleanup(self.surec.kill)
@@ -140,7 +143,19 @@ class CikisKapisi(unittest.TestCase):
                 return c.recv(100)
             return b''
 
+    def test_ozel_adrese_baglanilmaz(self):
+        # Yerel hedef sunucu açık olduğu hâlde, ad ona çözülünce bağlantı kurulmaz.
+        self.baslat(self.betik)
+        self.assertEqual(self.yolla(self.merhaba('api.openai.com')), b'')
+        self.assertEqual(self.gelen, [])
+        suzgec = self.betik.split('const { Resolver }')[0]
+        adresler = ['169.254.169.254', '10.1.2.3', '172.18.0.3', '192.168.1.1', '100.100.100.200', '104.18.6.192', '160.79.104.10', '142.250.187.10']
+        cikti = sp.run(['node', '-e', f'{suzgec};console.log({adresler}.map((x) => OZEL.check(x, "ipv4") ? 1 : 0).join(""))'], stdout=sp.PIPE, check=True).stdout
+        self.assertEqual(cikti.strip(), b'11111000')
+
     def test_yalniz_listedeki_adlar_gecer(self):
+        self.assertEqual(self.betik.count("['127.0.0.0', 8], "), 1)
+        self.baslat(self.betik.replace("['127.0.0.0', 8], ", ''))  # hedef sunucu bu makinede
         for ad in kur.YAPAY_ZEKA:
             m = self.merhaba(ad)
             self.assertEqual(self.yolla(m[:3], m[3:90], m[90:]), b'yanit', ad)  # parça parça gelse de

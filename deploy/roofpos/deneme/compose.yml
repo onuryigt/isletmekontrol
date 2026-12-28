@@ -126,6 +126,10 @@ services:
       - |
         // CIKIS-BASLA
         const net = require('node:net');
+        // Ad çözümü özel ya da yerel bir adres döndürürse bağlanılmaz (iç ağ, bulut üst veri adresi).
+        const OZEL = new net.BlockList();
+        for (const [a, n] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12],
+          ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3]]) OZEL.addSubnet(a, n, 'ipv4');
         const { Resolver } = require('node:dns').promises;
         const IZINLI = new Set(['api.openai.com', 'api.anthropic.com', 'generativelanguage.googleapis.com', 'api.x.ai']);
         // Sunucunun kendi ad çözücüsü bu adları yine bu kapsayıcıya gönderirdi.
@@ -167,9 +171,10 @@ services:
             gelen.pause();
             if (!IZINLI.has(hedef)) return gelen.destroy();
             try {
-              const adresler = await cozucu.resolve4(hedef);
+              const adres = (await cozucu.resolve4(hedef)).find((x) => !OZEL.check(x, 'ipv4'));
               if (gelen.destroyed) return;
-              const giden = net.connect({ host: adresler[0], port: 443 });
+              if (!adres) return gelen.destroy();
+              const giden = net.connect({ host: adres, port: 443 });
               giden.on('error', () => gelen.destroy());
               giden.setTimeout(180000, () => giden.destroy());
               gelen.on('close', () => giden.destroy());

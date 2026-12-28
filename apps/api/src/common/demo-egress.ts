@@ -21,7 +21,7 @@ import net from 'node:net';
 export const isDemoEnvironment = (env: NodeJS.ProcessEnv = process.env) =>
   (env.APP_ENVIRONMENT ?? '').trim().toLowerCase() === 'demo';
 
-/** Ağdaki çıkış kapısı da (deploy/roofpos/deneme/cikis.js) aynı listeyi kullanır. */
+/** Ağdaki çıkış kapısı da (deploy/roofpos/deneme/compose.yml, `cikis`) aynı listeyi kullanır. */
 export const AI_EGRESS_HOSTS: readonly string[] = ['api.openai.com', 'api.anthropic.com', 'generativelanguage.googleapis.com', 'api.x.ai'];
 
 export const aiEgressOpen = (env: NodeJS.ProcessEnv = process.env) => (env.DEMO_EGRESS_AI ?? '').trim().toLowerCase() === 'on';
