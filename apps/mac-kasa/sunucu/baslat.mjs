@@ -1,7 +1,8 @@
-// Deneme işletmesi: bu Mac'te kendi veritabanı ve sunucusuyla çalışır, internet istemez.
+// Bu Mac'teki işletme: kendi veritabanı ve sunucusuyla çalışır, internet istemez. İki biçimi var:
+// örnek veriyle dolu deneme işletmesi ve kullanıcının kayıttan başlayıp kendisinin kurduğu boş işletme.
 // Kabuk (Roof POS uygulaması) başlatır; standart girdi kapanınca düzgün kapanır.
 //
-//   ROOF_VERI=<veri klasörü> node baslat.mjs
+//   ROOF_VERI=<veri klasörü> [ROOF_BOS=1 [ROOF_AI_ANAHTAR=<sağlayıcı anahtarı>]] node baslat.mjs
 //
 // Çıktı satır satır JSON: {"adim":"…"}, {"hazir":{…}}, {"hata":"…"}.
 import { execFile, spawn } from 'node:child_process';
@@ -14,8 +15,11 @@ import { promisify } from 'node:util';
 import pg from 'pg';
 
 import { kapi } from './kapi.mjs';
+import { yapayZeka } from './yapay-zeka.mjs';
 
-const WEB = 34190, API = 34191, DB = 34192, HOST = '127.0.0.1';
+const BOS = process.env.ROOF_BOS === '1';
+// Ayrı kapı: tarayıcı deposu (oturum, kasa anahtarı) iki işletme arasında karışmaz.
+const WEB = BOS ? 34193 : 34190, API = 34191, DB = 34192, HOST = '127.0.0.1';
 if (!process.env.ROOF_VERI) throw Error('ROOF_VERI gerekli.');
 process.umask(0o077);
 const kok = resolve(import.meta.dirname, '../../..');
@@ -37,6 +41,7 @@ const anahtar = (ad) => {
 };
 const sahip = anahtar('owner'), uygulama = anahtar('app');
 const adres = `@${HOST}:${DB}/postgres`;
+const ai = BOS ? yapayZeka(process.env.ROOF_AI_ANAHTAR) : null;
 const temel = {
   HOME: process.env.HOME, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', TMPDIR: process.env.TMPDIR,
   // macOS'ta yerel ayar yoksa PostgreSQL açılmaz.
@@ -48,8 +53,10 @@ const env = {
   DATABASE_URL: `postgresql://postgres:${sahip}${adres}`, APP_DATABASE_URL: `postgresql://pos_demo_user:${uygulama}${adres}`, APP_DB_ROLE: 'pos_demo_user',
   JWT_SECRET: anahtar('jwt'), MAIL_DRIVER: 'log', LOG_FORMAT: 'text', PHONE_VERIFY_DRIVER: 'none',
   PAYMENT_DRIVER: 'fake', CARD_TERMINAL_DRIVER: 'fake', FISCAL_DRIVER: 'fake', DELIVERY_PLATFORM_DRIVER: 'fake', DELIVERY_BRIDGE_ORIGIN: '',
-  POS_ONBOARDING_AI_BRANCHES: '', POS_ONBOARDING_OPENAI_KEY: '', SENTRY_DSN: '',
+  POS_ONBOARDING_OPENAI_KEY: '', SENTRY_DSN: '',
   CHECKPOINT_DISABLE: '1', PRISMA_HIDE_UPDATE_MESSAGE: '1',
+  // Anahtar yoksa kurulum asistanı internete çıkmadan örnek yanıt verir (pos/onboarding/ai.ts).
+  ...(BOS && !ai ? { POS_FIRMA_DEMO: '1' } : {}), ...ai?.env,
 };
 const kos = promisify(execFile);
 const kosGunluk = (dosya, args, o = {}) => new Promise((tamam, hata) => {
@@ -111,6 +118,11 @@ async function basla() {
   const o = { cwd: join(kok, 'apps/api') };
   await kosGunluk(process.execPath, [join(kok, 'node_modules/prisma/build/index.js'), 'migrate', 'deploy'], o);
   await kosGunluk(process.execPath, ['scripts/apply-app-role.js'], o);
+  if (BOS) {
+    const db = new pg.Client({ connectionString: env.DATABASE_URL });
+    await db.connect();
+    try { await db.query('UPDATE platform_ai_settings SET offers=$1::jsonb WHERE NOT managed', [JSON.stringify(ai?.modeller ?? [])]); } finally { await db.end(); }
+  }
   soyle({ adim: 'Kasa sunucusu açılıyor…' });
   // Sunucu yalnız kısıtlı veritabanı kullanıcısını bilir.
   api = spawn(process.execPath, ['dist/main.js'], { ...o, env: { ...env, DATABASE_URL: env.APP_DATABASE_URL }, stdio: ['ignore', gunluk, gunluk] });
@@ -125,17 +137,17 @@ async function basla() {
     if (i > 240) throw Error('Kasa sunucusu açılmadı.');
     await bekle(250);
   }
-  if (!existsSync(yol('deneme.json'))) {
+  if (!BOS && !existsSync(yol('deneme.json'))) {
     soyle({ adim: 'Örnek işletme hazırlanıyor…' });
     const { stdout } = await kos(process.execPath, [join(kok, 'scripts/pos-demo.mjs')], { env, cwd: veri, maxBuffer: 4_000_000 });
     JSON.parse(stdout);
     writeFileSync(yol('deneme.json.yeni'), stdout);
     renameSync(yol('deneme.json.yeni'), yol('deneme.json'));
   }
-  const hesap = JSON.parse(readFileSync(yol('deneme.json'), 'utf8'));
-  web = kapi({ kok: join(kok, 'apps/web/dist'), port: WEB, apiPort: API, hesap });
+  const hesap = BOS ? null : JSON.parse(readFileSync(yol('deneme.json'), 'utf8'));
+  web = kapi({ kok: join(kok, 'apps/web/dist'), port: WEB, apiPort: API, hesap, bos: BOS ? { kimlik: anahtar('kurulum'), gunluk: yol('kasa.log') } : null });
   await new Promise((tamam, hata) => { web.once('error', hata); web.listen(WEB, HOST, tamam); });
-  soyle({ hazir: { adres: `http://${HOST}:${WEB}`, pin: hesap.pin, garsonPin: hesap.waiterPin ?? null, eposta: hesap.email, parola: hesap.password } });
+  soyle({ hazir: { adres: `http://${HOST}:${WEB}`, ...(BOS ? { yapayZeka: ai?.ad ?? null } : { pin: hesap.pin, garsonPin: hesap.waiterPin ?? null, eposta: hesap.email, parola: hesap.password }) } });
 }
 basla().catch((e) => {
   if (kapaniyor) return;

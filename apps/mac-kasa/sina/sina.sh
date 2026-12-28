@@ -7,7 +7,9 @@ veri="$HOME/Library/Application Support/Roof POS"; pdfler="$HOME/Sanal Yazıcı"
 # Düşerse neden günlükte görünür: kayıtların sonu ve küçültülmüş ekran görüntüleri (deneme verisi).
 nedeni() {
   tail -n 40 "$veri"/yazdirma/*/kopru.log "$veri/deneme/.kasa/kasa.log" || true
-  local g; for g in ekran-kasa ekran-son; do
+  goster ekran-kasa ekran-son; }
+goster() {
+  local g; for g in "$@"; do
     sips -s format jpeg -s formatOptions 45 -Z 1000 "$kanit/$g.png" --out "/tmp/$g.jpg" >/dev/null 2>&1 && echo "GORUNTU $g $(base64 -i "/tmp/$g.jpg" | tr -d '\n')" || true
   done; }
 topla() { local kod=$?; cp "$veri/deneme/.kasa/kasa.log" "$veri/deneme/.kasa/postgres.log" "$veri"/yazdirma/*/kopru.log "$kanit/" 2>/dev/null || true; screencapture -x "$kanit/ekran-son.png" || true; [ $kod -eq 0 ] || nedeni; }
@@ -53,6 +55,18 @@ bas=$SECONDS; open -a "/Applications/Roof POS.app"; bekle 90 curl -fs http://127
 [ "$once" = "$(shasum "$veri/deneme/.kasa/deneme.json")" ]
 sleep 20; grep -c 'Köprü panele bağlandı' "$veri"/yazdirma/*/kopru.log
 [ "$(ls "$pdfler/Mutfak" | wc -l)" -eq 1 ]
+
+# Sıfırdan işletme: boş açılır; kayıttan ilk ödemeye kadar yürünür, kapanıp açılınca durur.
+osascript -e 'tell application "Roof POS" to quit'; bekle 30 bash -c '! pgrep -x RoofPOS'
+defaults write com.roofpos.kasa bicim yeni
+open -a "/Applications/Roof POS.app"; bekle 240 curl -fs http://127.0.0.1:34193/api/health; sleep 8
+screencapture -x "$kanit/ekran-yeni.png" || true
+GORUNTU="$kanit" node $ben/kurulum.cjs
+osascript -e 'tell application "Roof POS" to quit'; bekle 30 bash -c '! pgrep -x RoofPOS'
+open -a "/Applications/Roof POS.app"; bekle 90 curl -fs http://127.0.0.1:34193/api/health
+[ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"email":"sahip@example.invalid","password":"Deneme-12345"}' http://127.0.0.1:34193/api/auth/login)" = 200 ]
+goster ekran-secim ekran-yeni ekran-sanal-yazici
+
 # Uygulama çökse bile sunucu ve veritabanı kendiliğinden kapanır.
 pkill -9 -x RoofPOS; bekle 30 bash -c "! pgrep -f 'Roof POS.app'"
 echo SINAMA_TAMAM

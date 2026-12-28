@@ -31,6 +31,7 @@ jobs:
       - run: npm run build
         env:
           VITE_POS_DEMO: '1'
+      - run: node --test apps/mac-kasa/test/*.test.js
       - run: tar czf derleme.tgz apps/api/dist apps/web/dist
       - uses: actions/upload-artifact@v4
         with:

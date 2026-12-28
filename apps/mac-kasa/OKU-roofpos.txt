@@ -6,10 +6,19 @@ Kurulum
    açılışta engeller. Sistem Ayarları › Gizlilik ve Güvenlik sayfasının altındaki
    Yine de Aç düğmesine basın ve Mac parolanızı girin. Bu bir kez gerekir.
 
-Deneme işletmesi
-Bu Mac'te örnek bir lokanta açar. İnternet ve hesap istemez. İlk açılış bir iki
+Sıfırdan işletme kur
+Boş başlar. Yeni müşteri gibi kaydolur, menüyü, masaları, ekibi ve yazıcıları
+kendiniz kurarsınız. Veriler bu Mac'te kalır. E-postalar dışarı gitmez;
+doğrulama kodunuz üstteki Gelen kutusu düğmesindedir. Yapay zekâ için kendi
+Claude, OpenAI ya da Gemini API anahtarınızı girin; anahtar yoksa asistan yalnız
+örnek yanıt gösterir. Panelde Satış ekranı › Terminaller sayfasındaki "Bu cihazı
+terminal yap" düğmesi Kasa sekmesini açar.
+
+Örnek işletme
+Bu Mac'te hazır bir lokanta açar. İnternet ve hesap istemez. İlk açılış bir iki
 dakika sürebilir. Kasa PIN'i pencerenin sağ üstünde yazar. Ödemeler, kart ve
-yazarkasa gerçek değildir. Baştan başlamak için İşletme › Deneme verisini sıfırla.
+yazarkasa gerçek değildir. Baştan başlamak için
+İşletme menüsünden Bu Mac'teki işletmeyi sıfırla seçilir.
 
 roofpos.com hesabım
 Kendi işletmenizin kasasını açar. Eşleme kodunu panelden alın.
