@@ -75,3 +75,21 @@ it.each([
   await act(async () => { await result.current.refresh(); });
   expect(result.current.paymentRestrictions).toEqual(['nakit']);
 });
+
+it.each(['kısıt', 'ret'] as const)('geç okunan eski izin sunucunun kararını ezmez (%s)', async mode => {
+  const rt = terminal();
+  let finish!: (closed: string[]) => void;
+  const disk = new Promise<string[]>(resolve => { finish = resolve; });
+  const read = vi.spyOn(rt.snapshots, 'paymentRestrictions').mockReturnValue(disk);
+  const ops = mode === 'ret' ? vi.fn().mockRejectedValue(new ApiError(403, 'Yetki yok'))
+    : vi.fn().mockResolvedValue({ can: {}, restrictedPaymentMethodIds: ['kart'] });
+  const api = { ops } as unknown as PosApi;
+  const live = { subscribe: () => () => {} } as unknown as LiveHub;
+  const { result } = renderHook(() => useTerminalOps(api, live, () => false, 'personel'));
+  await act(async () => {});
+  expect(read).toHaveBeenCalledWith('terminal', 'personel');
+  const expected = mode === 'ret' ? null : ['kart'];
+  expect(result.current.paymentRestrictions).toEqual(expected);
+  await act(async () => { finish([]); await disk; });
+  expect(result.current.paymentRestrictions).toEqual(expected);
+});
