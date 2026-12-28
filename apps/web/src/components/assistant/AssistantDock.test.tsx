@@ -80,7 +80,9 @@ describe('asistan yanda açık kalır', () => {
     start();
     const again = await screen.findByRole('complementary', { name: 'Asistan' });
     expect(width()).toBe('448px');
-    await user.click(await within(again).findByRole('button', { name: 'Asistanı kapat' }));
+    // Yüklenirken görünen kapatma düğmesi, panel gelince yerini başlıktakine bırakır.
+    await within(again).findByRole('button', { name: 'Yandan ayır' });
+    await user.click(within(again).getByRole('button', { name: 'Asistanı kapat' }));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Asistan' })).not.toBeInTheDocument());
     expect(width()).toBe('');
   });
