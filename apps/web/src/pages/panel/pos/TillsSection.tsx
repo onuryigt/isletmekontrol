@@ -43,7 +43,8 @@ export function TillsSection({ branchId, canEdit }: { branchId: string; canEdit:
   const many = tills.length > 1;
   const full = !!q.data && tills.length >= q.data.limit;
   const busy = order.isPending || remove.isPending || bind.isPending || q.isFetching;
-  const devices = tills.flatMap((x) => x.terminals.map((d) => ({ ...d, till: x })));
+  // Ada göre: cihaz taşınınca alanlar yer değiştirmez.
+  const devices = tills.flatMap((x) => x.terminals.map((d) => ({ ...d, till: x }))).sort((x, y) => x.name.localeCompare(y.name) || x.id.localeCompare(y.id));
   // Ana kasa sunucuda hep ilk sıradadır; yalnız ötekiler yer değiştirir.
   const shift = (i: number, by: number) => {
     const next = [...tills];
