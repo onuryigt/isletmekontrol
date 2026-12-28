@@ -514,11 +514,14 @@ describe('toplu fiyatı geri alma (D1b-3)', () => {
     renderApp(`${PATH}?gorunum=toplu`, { ...signedIn, routes: routes({
       'GET /pos/menu/price-batches/last': { batch: excel },
       'POST /pos/menu/price-batches/e1/undo': { prices: 0, taxes: 0, cancelled: 0, branchPrices: 0, branchAvailability: 0,
-        skipped: ['Latte (Moda)'], branchSkipped: [{ ...skipped, reason: 'NO_ACCESS' }] },
+        skipped: ['Latte (Moda)'], branchSkipped: [{ ...skipped, reason: 'NO_ACCESS', previous: null, imported: null, current: null }] },
     }) });
     await user.click(await screen.findByRole('button', { name: 'Son toplu değişikliği geri al' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Geri al' }));
     expect(await screen.findByText('Geri alınan değişiklik yok.')).toBeVisible();
+    const hidden = screen.getByText('Latte (Moda)').parentElement;
+    expect(hidden).toHaveTextContent(/Şube yetkisi yok/);
+    expect(hidden).not.toHaveTextContent(/Varsayılan fiyat|₺|Önce:|Excel:|Şimdi:/);
     expect(screen.queryByText(/Toplu değişiklik geri alındı|Sonradan değiştirildiği için/)).toBeNull();
   });
 
