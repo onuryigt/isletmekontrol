@@ -70,6 +70,9 @@ export function PlatformStates({ data }: { data: PlatformOverview }) {
           {t('İstek kaydı')}
         </Button>
       )}
+      <Button size="small" sx={{ minHeight: 44 }} component={RouterLink} to={`${POS_PATHS.deliveryPlatforms}?sekme=eslemeler&sube=${r.branchId}&platform=${r.platform}`} aria-label={t('{ad}: eşlemeler', { ad: rowName(r) })}>
+        {t('Eşlemeler')}
+      </Button>
       <Button size="small" sx={{ minHeight: 44 }} component={RouterLink} to={settingsLink(r.branchId)} aria-label={t('{ad}: şube ayarları', { ad: rowName(r) })}>
         {t('Ayarlar')}
       </Button>

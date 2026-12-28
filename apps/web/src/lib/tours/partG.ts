@@ -87,7 +87,7 @@ export const PART_G_TOURS: TourDef[] = [
     steps: [
       { target: anchor('g-platform-ozet'), optional: true, title: tx('Bugünkü durum'), text: tx('Açık platformları, onay bekleyen siparişleri ve bugünkü tutarı burada görürsünüz.') },
       { target: anchor('g-platform-toplu'), optional: true, title: tx('Toplu değişiklik'), text: tx('Satırları seçip platformları açın, kapatın ya da hazırlama süresini değiştirin. Sonuç satır satır yazılır.') },
-      { target: anchor('g-platform-bolumler'), optional: true, title: tx('İstek kaydı'), text: tx('Sipariş gelmediyse bu bölümde platforma giden isteklerin saatine ve sonucuna bakın.') },
+      { target: anchor('g-platform-bolumler'), optional: true, title: tx('Eşlemeler ve istek kaydı'), text: tx('Eşlemeler bölümünde platformdaki ürün kodlarını kendi ürünlerinize bağlayın. Sipariş gelmediyse istek kaydında platforma giden isteklerin saatine ve sonucuna bakın.') },
     ],
   },
   {
