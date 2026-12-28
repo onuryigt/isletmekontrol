@@ -11,8 +11,10 @@ import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { costChangePct, fmtQty, fmtUnitCost, type ProductDetail, showQty, STOCK_PATHS, stockQs, useEntries, useMovements, useProduct } from '../../../lib/stock';
+import { basisText, type ProductNutrition } from '../../../lib/nutrition';
 import { stockAmount, ExportButtons, Filters, Money, numCell, Pager, RangeFields, shiftDayKey, todayKey, useUrlParam } from './common';
 import { MovementTable } from './MovementsPage';
+import { NutritionList } from './Nutrition';
 import { ProductCostTab } from './ProductCostTab';
 import { ProductDialog } from './ProductsPage';
 import { percentText } from './TransferPrices';
@@ -42,7 +44,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function Summary({ data }: { data: ProductDetail }) {
-  const p = data.product;
+  const p: ProductDetail['product'] & ProductNutrition = data.product;
   const s = data.summary;
   return (
     <>
@@ -168,6 +170,11 @@ function Summary({ data }: { data: ProductDetail }) {
                 </Typography>
               )}
             </SectionCard>
+            {p.nutrition && (
+              <SectionCard title={translate('Besin değeri')} subtitle={translate('{olcu} için', { olcu: basisText(p.unit.family) ?? '' })}>
+                <NutritionList values={p.nutrition} />
+              </SectionCard>
+            )}
           </Stack>
         </Grid>
       </Grid>

@@ -42,10 +42,12 @@ import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../.
 import { CardSortControl, ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile, StatusBadge } from '../../../components/ui';
 import { fmtMoney } from '../../../lib/format';
+import { type NutritionDraft, nutritionDraft, type ProductNutrition, readNutrition } from '../../../lib/nutrition';
 import { discountBpOf } from '../../../lib/stock2';
 import { useAccountMutation } from '../../../lib/queries';
 import { BranchLevelsEditor } from './BranchLevelsEditor';
 import { EmptyCritical, missingNote } from './criticalCoverage';
+import { NutritionFields } from './Nutrition';
 import { percentText, readUnitPrice, roundPrice, unitPriceInput } from './TransferPrices';
 import {
   fmtUnitCost,
@@ -183,6 +185,7 @@ interface Draft {
   expiryWarnDays: string;
   priceDeviationPct: string;
   requestable: boolean;
+  nutrition: NutritionDraft;
 }
 
 const LIMITS = [
@@ -192,7 +195,7 @@ const LIMITS = [
   { key: 'priceDeviationPct', label: tx('Fiyat sapma sınırı (%)'), help: tx('Alış fiyatı bu orandan çok değişirse onay istenir. 0: bu üründe sorulmaz. Boşsa genel ayar geçerlidir.'), min: 0, max: 500, lots: false },
 ] as const;
 
-export function ProductDialog({ product, businessId, branchPricing = product?.branchPrice !== undefined, onClose }: { product: Product | null; businessId: string; /** Sunucu şube fiyatını biliyor mu; yeni kartta listeden anlaşılır. */ branchPricing?: boolean; onClose(saved?: Product): void }) {
+export function ProductDialog({ product, businessId, branchPricing = product?.branchPrice !== undefined, nutritionOpen = (product as ProductNutrition | null)?.nutrition !== undefined, onClose }: { product: (Product & ProductNutrition) | null; businessId: string; /** Sunucu şube fiyatını biliyor mu; yeni kartta listeden anlaşılır. */ branchPricing?: boolean; /** Sunucu besin değerini biliyor mu; yeni kartta listeden anlaşılır. */ nutritionOpen?: boolean; onClose(saved?: Product): void }) {
   const meta = useStockMeta();
   const units = useUnits();
   const categories = useCategories(businessId);
@@ -217,6 +220,7 @@ export function ProductDialog({ product, businessId, branchPricing = product?.br
     expiryWarnDays: String(product?.expiryWarnDays ?? ''),
     priceDeviationPct: String(product?.priceDeviationPct ?? ''),
     requestable: product?.requestable ?? false,
+    nutrition: nutritionDraft(product?.nutrition),
   }));
   const [error, setError] = useState<string | null>(null);
   // Yeni kartta sunucunun raf ömrünü bilip bilmediği geri çağırma listesinden anlaşılır.
@@ -227,6 +231,8 @@ export function ProductDialog({ product, businessId, branchPricing = product?.br
 
   const allUnits = (units.data?.items ?? []).filter((u) => !u.archived || u.id === product?.unit.id || u.id === product?.displayUnit?.id);
   const unit = allUnits.find((u) => u.id === d.unitId);
+  /** Tartılandan ölçülene geçince eski besin değerleri geçmez (100 g ile 100 ml ayrı ölçüdür). */
+  const pickUnit = (unitId: string) => set({ unitId, displayUnitId: '', ...(unit && allUnits.find((u) => u.id === unitId)?.family !== unit.family ? { nutrition: {} } : {}) });
   const family = allUnits.filter((u) => unit && u.family === unit.family);
   const active = categories.data?.items ?? [];
   const categoryOptions = product && categories.data && !active.some((c) => c.id === product.category.id) ? [...active, { id: product.category.id, name: `${product.category.name} (arşivli)` }] : active;
@@ -261,9 +267,13 @@ export function ProductDialog({ product, businessId, branchPricing = product?.br
       if (text && !(n >= r.min && n <= r.max)) return setError(translate('{alan}: {min} ile {max} arasında tam sayı yazın.', { alan: translate(r.label), min: r.min, max: r.max }));
       limits[r.key] = text ? n : null;
     }
+    const nutrition = nutritionOpen ? readNutrition(d.nutrition, unit?.family) : null;
+    if (typeof nutrition === 'string') return setError(nutrition);
+    const nutritionChanged = nutritionOpen && JSON.stringify(nutrition) !== JSON.stringify(readNutrition(nutritionDraft(product?.nutrition), product?.unit.family));
     setError(null);
     const body: Record<string, unknown> = {
       ...limits,
+      ...(nutritionChanged ? { nutrition } : {}),
       name: d.name.trim(),
       type: d.type,
       displayUnitId: d.displayUnitId || null,
@@ -325,7 +335,7 @@ export function ProductDialog({ product, businessId, branchPricing = product?.br
               size="small"
               label={translate('Stok birimi')}
               value={allUnits.some((u) => u.id === d.unitId) ? d.unitId : ''}
-              onChange={(e) => set({ unitId: e.target.value, displayUnitId: '' })}
+              onChange={(e) => pickUnit(e.target.value)}
               required
               fullWidth
               helperText={translate('Bakiye bu birimle tutulur. İlk hareketten sonra değiştirilemez.')}
@@ -396,6 +406,11 @@ export function ProductDialog({ product, businessId, branchPricing = product?.br
                 />
               </Grid>
             ))}
+          {nutritionOpen && (
+            <Grid size={12}>
+              <NutritionFields value={d.nutrition} family={unit?.family} onChange={(nutrition) => set({ nutrition })} />
+            </Grid>
+          )}
           <Grid size={12}>
             <FormControlLabel control={<Switch checked={d.requestable} onChange={(e) => set({ requestable: e.target.checked })} />} label={translate('Talep edilebilir')} />
             <Typography variant="body2" color="text.secondary">
@@ -707,7 +722,7 @@ export function StockProductsPage() {
         </>
       )}
 
-      {editing && scope.businessId && <ProductDialog product={editing === 'new' ? null : editing} businessId={scope.businessId} branchPricing={rows.length === 0 || rows[0].branchPrice !== undefined} onClose={() => setEditing(null)} />}
+      {editing && scope.businessId && <ProductDialog product={editing === 'new' ? null : editing} businessId={scope.businessId} branchPricing={rows.length === 0 || rows[0].branchPrice !== undefined} nutritionOpen={(rows[0] as ProductNutrition | undefined)?.nutrition !== undefined} onClose={() => setEditing(null)} />}
       {opening && data?.bulkMax && (
         <BulkRequestableDialog
           products={rows}

@@ -6,6 +6,7 @@
  */
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
+import type { RecipeNutrition } from './nutrition';
 import { useSession } from './session';
 import { STOCK_INVALIDATE, stockQs } from './stock';
 import { tx } from '../i18n';
@@ -121,6 +122,8 @@ export interface RecipeDetail extends Partial<ExtraCosts> {
   updatedByName: string | null;
   updatedAt: string;
   cost: CostBreakdown | null;
+  /** Hiçbir malzemede değer yoksa boş; eski sunucuda alan yoktur. */
+  nutrition?: RecipeNutrition | null;
   lines: RecipeLineView[];
   groups: RecipeGroupView[];
   canManage: boolean;
