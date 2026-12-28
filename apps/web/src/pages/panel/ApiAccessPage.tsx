@@ -47,12 +47,16 @@ import { fmtDateTime, fmtNumber } from '../../lib/format';
 import { ago } from '../../lib/posHub';
 import { useAccountMutation, useBranches } from '../../lib/queries';
 import { useSession } from '../../lib/session';
+import { GroupsField, groupsText, RotateKeyDialog, sentGroups } from './api-access/KeyGroups';
+import { SecretDialog } from './api-access/SecretDialog';
+import { WebhooksTab } from './api-access/WebhooksTab';
 import { ApiReleaseNotesTab } from './help/ReleaseNotesPage';
 import { currentLocale, t as translate, tx } from '../../i18n';
 
-type TabKey = 'anahtarlar' | 'kullanim' | 'yazma' | 'yenilikler';
+type TabKey = 'anahtarlar' | 'bildirimler' | 'kullanim' | 'yazma' | 'yenilikler';
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'anahtarlar', label: tx('Anahtarlar') },
+  { key: 'bildirimler', label: tx('Olay bildirimleri') },
   { key: 'kullanim', label: tx('Kullanım') },
   { key: 'yazma', label: tx('Yazma kayıtları') },
   { key: 'yenilikler', label: tx('Yenilikler') },
@@ -104,6 +108,7 @@ export function ApiAccessPage() {
         ))}
       </Tabs>
       {tab === 'anahtarlar' && <KeysTab showArchived={params.get('arsiv') === '1'} onArchived={(v) => go({ arsiv: v ? '1' : null })} />}
+      {tab === 'bildirimler' && <WebhooksTab />}
       {tab === 'kullanim' && <UsageTab params={params} go={go} />}
       {tab === 'yazma' && <WritesTab params={params} go={go} />}
       {tab === 'yenilikler' && <ApiReleaseNotesTab />}
@@ -115,10 +120,14 @@ export function ApiAccessPage() {
 // Anahtarlar
 // ---------------------------------------------------------------------------
 
+/** Yeni açılan ya da yenilenen anahtar; yenilemede eskisinin kapanacağı an. */
+type Shown = CreatedApiKey & { oldClosesAt?: string };
+
 function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchived(v: boolean): void }) {
   const keys = useKeys(showArchived);
   const [creating, setCreating] = useState(false);
-  const [created, setCreated] = useState<CreatedApiKey | null>(null);
+  const [created, setCreated] = useState<Shown | null>(null);
+  const [rotating, setRotating] = useState<DataApiKey | null>(null);
   const [revoking, setRevoking] = useState<DataApiKey | null>(null);
   const [editing, setEditing] = useState<DataApiKey | null>(null);
   const [archiving, setArchiving] = useState(false);
@@ -198,6 +207,7 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
                       </TableCell>
                       <TableCell>
                         {translate(SCOPE_LABEL[k.scope])}
+                        {groupsText(k) && <Typography variant="caption" color="text.secondary" component="div">{groupsText(k)}</Typography>}
                         <Typography variant="caption" color="text.secondary" component="div">
                           {k.scope !== 'POS_READ' && (k.allBranches ? translate('Bütün şubeler') : k.branches.map((b) => b.name).join(', '))}
                           {k.scope === 'POS_READ' && k.branches.map(b => (
@@ -208,6 +218,7 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
                       </TableCell>
                       <TableCell>
                         <StatusBadge status={k.archivedAt ? 'locked' : KEY_STATUS[k.status].status} label={k.archivedAt ? translate('Arşivde') : translate(KEY_STATUS[k.status].label)} />
+                        {k.rotatedToId && k.status === 'ACTIVE' && <Typography variant="caption" color="text.secondary" component="div">{translate('Yenilendi, bu anahtar kapanacak')}</Typography>}
                       </TableCell>
                       <TableCell>{k.lastUsedAt ? ago(k.lastUsedAt) : translate('hiç')}</TableCell>
                       <TableCell align="right">
@@ -231,6 +242,11 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
                             <Button size="small" onClick={() => setEditing(k)}>
                               {translate('Düzenle')}
                             </Button>
+                            {data.acceptsRotation && k.status === 'ACTIVE' && !k.rotatedToId && (
+                              <Button size="small" onClick={() => setRotating(k)}>
+                                {translate('Yenile')}
+                              </Button>
+                            )}
                             {k.status !== 'REVOKED' && (
                               <Button size="small" color="error" onClick={() => setRevoking(k)}>
                                 {translate('İptal et')}
@@ -311,8 +327,19 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
           </SectionCard>
         </>
       )}
-      {creating && (
+      {rotating && (
+        <RotateKeyDialog
+          apiKey={rotating}
+          onClose={() => setRotating(null)}
+          onDone={(k, oldClosesAt) => {
+            setRotating(null);
+            setCreated({ ...k, oldClosesAt });
+          }}
+        />
+      )}
+      {creating && data && (
         <CreateKeyDialog
+          list={data}
           onClose={() => setCreating(false)}
           onCreated={(k) => {
             setCreating(false);
@@ -380,7 +407,7 @@ function DailyLimitField({ value, onChange }: { value: string; onChange(v: strin
   );
 }
 
-function CreateKeyDialog({ onClose, onCreated }: { onClose(): void; onCreated(k: CreatedApiKey): void }) {
+function CreateKeyDialog({ list, onClose, onCreated }: { list: ApiKeyList; onClose(): void; onCreated(k: CreatedApiKey): void }) {
   const branches = useBranches();
   const open = (branches.data ?? []).filter((b) => !b.archivedAt);
   const [name, setName] = useState('');
@@ -389,6 +416,8 @@ function CreateKeyDialog({ onClose, onCreated }: { onClose(): void; onCreated(k:
   const [all, setAll] = useState(true);
   const allBranches = scope !== 'POS_READ' && all;
   const [picked, setPicked] = useState<string[]>([]);
+  const [groups, setGroups] = useState<string[] | null>(null);
+  const dataGroups = sentGroups(groups, scope);
   const [expires, setExpires] = useState('');
   const [limit, setLimit] = useState('');
   const limitValue = parseDailyLimit(limit);
@@ -399,12 +428,13 @@ function CreateKeyDialog({ onClose, onCreated }: { onClose(): void; onCreated(k:
         ...(note.trim() ? { note: note.trim() } : {}),
         scope,
         branchIds: allBranches ? [] : picked,
+        ...(dataGroups ? { dataGroups } : {}),
         ...(expires ? { expiresAt: dayEdge(expires, 'end') } : {}),
         ...(typeof limitValue === 'number' ? { dailyLimit: limitValue } : {}),
       }),
     KEY_QUERIES,
   );
-  const ready = name.trim().length >= 2 && (allBranches || picked.length > 0) && limitValue !== 'invalid';
+  const ready = name.trim().length >= 2 && (allBranches || picked.length > 0) && limitValue !== 'invalid' && (!dataGroups || dataGroups.length > 0);
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{translate('Anahtar oluştur')}</DialogTitle>
@@ -418,6 +448,7 @@ function CreateKeyDialog({ onClose, onCreated }: { onClose(): void; onCreated(k:
             <FormControlLabel value="READ" control={<Radio />} label={translate('Okuma: şube, personel, vardiya, giriş-çıkış, satış ve stok verisini okur')} />
             <FormControlLabel value="READ_WRITE" control={<Radio />} label={translate('Okuma ve yazma: ayrıca satış yazabilir (her yazma kayda geçer)')} />
           </RadioGroup>
+          <GroupsField list={list} scope={scope} value={groups} onChange={setGroups} />
           {scope === 'POS_READ'
             ? <Alert severity="info">{translate('Yalnızca seçilen şubelere erişir. Personel, vardiya ve stok verilerini okuyamaz. Kayıt oluşturamaz.')}</Alert>
             : <FormControlLabel control={<Checkbox checked={all} onChange={(e) => setAll(e.target.checked)} />} label={translate('Bütün şubeler (sonradan açılanlar dahil)')} />}
@@ -459,38 +490,17 @@ function CreateKeyDialog({ onClose, onCreated }: { onClose(): void; onCreated(k:
   );
 }
 
-function CreatedKeyDialog({ created, onClose }: { created: CreatedApiKey; onClose(): void }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard?.writeText(created.key);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
-  };
+function CreatedKeyDialog({ created, onClose }: { created: Shown; onClose(): void }) {
+  const until = created.expiresAt ? ` · ${translate('{tarih} tarihine kadar', { tarih: fmtDateTime(created.expiresAt) })}` : '';
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>{translate('Anahtar oluşturuldu')}</DialogTitle>
-      <DialogContent>
-        <Alert severity="warning" sx={{ mb: 2 }}>
-          {translate('Anahtarı şimdi kopyalayın. Bu pencere kapanınca bir daha gösterilmez; kaybederseniz iptal edip yenisini oluşturursunuz.')}
-        </Alert>
-        <Typography data-testid="api-created-key" sx={{ fontFamily: 'monospace', wordBreak: 'break-all', p: 1.5, bgcolor: 'action.hover', borderRadius: 1 }}>
-          {created.key}
-        </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-          {created.name} · {translate(SCOPE_LABEL[created.scope])}
-          {created.expiresAt ? ` · ${translate('{tarih} tarihine kadar', { tarih: fmtDateTime(created.expiresAt) })}` : ''}
-        </Typography>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={copy}>{copied ? translate('Kopyalandı') : translate('Kopyala')}</Button>
-        <Button variant="contained" onClick={onClose}>
-          {translate('Kopyaladım, kapat')}
-        </Button>
-      </DialogActions>
-    </Dialog>
+    <SecretDialog
+      testId="api-created-key"
+      title={created.oldClosesAt ? translate('Anahtar yenilendi') : translate('Anahtar oluşturuldu')}
+      warning={translate('Anahtarı şimdi kopyalayın. Bu pencere kapanınca bir daha gösterilmez; kaybederseniz iptal edip yenisini oluşturursunuz.')}
+      value={created.key}
+      note={`${created.name} · ${translate(SCOPE_LABEL[created.scope])}${until}${created.oldClosesAt ? ` · ${translate('eski anahtar {tarih} anında kapanır', { tarih: fmtDateTime(created.oldClosesAt) })}` : ''}`}
+      onClose={onClose}
+    />
   );
 }
 

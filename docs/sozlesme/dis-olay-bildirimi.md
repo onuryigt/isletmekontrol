@@ -1,6 +1,6 @@
 # Dış sisteme olay bildirimi ve API anahtarı: ekran ve alıcı sözleşmesi
 
-Sunucu hazır, ekran yapılmadı. Bütün yönetim uçları `API_MANAGE` izni (hesap kapsamı) ve `API_ACCESS` modülü ister; yoksa `403`. Başka hesabın kaydı `404`. Bugünkü ekran ve bugünkü anahtarlar değişmeden çalışır.
+Ekran: Ayarlar > API ve dış bağlantılar ("Olay bildirimleri" ve "Anahtarlar"). Bütün yönetim uçları `API_MANAGE` izni (hesap kapsamı) ve `API_ACCESS` modülü ister; yoksa `403`. Başka hesabın kaydı `404`. Bugünkü ekran ve bugünkü anahtarlar değişmeden çalışır.
 
 **Yetenek bayrakları**
 
