@@ -77,6 +77,7 @@ import { useSession } from '../../../lib/session';
 import { PromotionCalendar } from './PromotionCalendar';
 import { salesQuery } from '../salesFilters';
 import { useNarrow } from './common';
+import { MemberPicker } from '../loyalty/MemberPicker';
 import { useCustomerTypes } from './customers/CustomerTypesDialog';
 import { t as translate, tx, currentLocale } from '../../../i18n';
 
@@ -161,6 +162,7 @@ export function PromotionDialog({
   promotionId,
   initial,
   title,
+  personal,
   onClose,
 }: {
   menu: MenuAdmin;
@@ -170,6 +172,8 @@ export function PromotionDialog({
   promotionId: string | null;
   initial: PromoDraft;
   title: string;
+  /** Sunucu kişiye özel kampanyayı biliyor ve kullanıcı üye listesini açabiliyor. */
+  personal?: boolean;
   onClose(): void;
 }) {
   const ds = useDs();
@@ -367,6 +371,10 @@ export function PromotionDialog({
               {customerTypes.length > 0 && (
                 <MultiPicker label={translate('Müşteri türleri')} options={customerTypes} value={d.customerTypeIds ?? []} onChange={(v) => set({ customerTypeIds: v })} helperText={d.customerTypeIds?.length ? translate('Yalnız bu türdeki müşterinin adisyonunda uygulanır; müşteri uygulamasında gösterilmez.') : translate('Boş: tür koşulu yok')} />
               )}
+              {personal ? (
+                <MemberPicker businessId={businessId} label={translate('Kişiye özel üyeler')} value={d.members ?? []} max={200} onChange={(members) => set({ members })}
+                  helperText={d.members?.length ? translate('Yalnız bu üyelerde uygulanır. Kampanya adına kişi adı yazmayın: ad fişte ve internet yokken kasada görünür.') : translate('Boş: herkese açık')} />
+              ) : !!d.members?.length && <Typography variant="body2" color="text.secondary">{translate('Yalnız seçili üyelerde uygulanır: {adlar}', { adlar: d.members.map((m) => m.name).join(', ') })}</Typography>}
             </Section>
 
             <Section title={translate('Etki')} hint={(d.applyMode === 'AUTO' ? translate('Otomatik uygulanır; yönetici onayı istemez. Elle indirim ya da ikram yapılmış kaleme promosyon uygulanmaz.') : translate('Seçilince uygulanır; yönetici onayı istemez. Elle indirim ya da ikram yapılmış kaleme promosyon uygulanmaz.'))}>
@@ -515,7 +523,7 @@ export function PromotionDialog({
               </Stack>
             </Section>
 
-            <Simulator menu={menu} businessId={businessId} timezone={timezone} draft={result} editingId={promotionId ?? null} customerTypes={customerTypes} />
+            <Simulator menu={menu} businessId={businessId} timezone={timezone} draft={result} editingId={promotionId ?? null} customerTypes={customerTypes} members={d.members ?? []} />
 
             {tried && result.problem && (
               <Alert severity="error" role="alert">
@@ -842,7 +850,7 @@ function HeatPicker({ businessId, branchId, onApply }: { businessId: string; bra
 
 type SimLine = { itemId: string; qty: string };
 
-function Simulator({ menu, businessId, timezone, draft, editingId, customerTypes }: { customerTypes: Opt[]; menu: MenuAdmin; businessId: string; timezone: string; draft: ReturnType<typeof promoBody>; editingId: string | null }) {
+function Simulator({ menu, businessId, timezone, draft, editingId, customerTypes, members }: { customerTypes: Opt[]; members: Opt[]; menu: MenuAdmin; businessId: string; timezone: string; draft: ReturnType<typeof promoBody>; editingId: string | null }) {
   const ds = useDs();
   const { api } = useSession();
   const now = useMemo(() => zonedOf(new Date().toISOString(), timezone), [timezone]);
@@ -853,6 +861,8 @@ function Simulator({ menu, businessId, timezone, draft, editingId, customerTypes
   const [branchId, setBranchId] = useState(menu.branches.length === 1 ? menu.branches[0].id : '');
   const [hasCustomer, setHasCustomer] = useState(false);
   const [customerTypeId, setCustomerTypeId] = useState('');
+  const [picked, setMemberId] = useState('');
+  const memberId = members.some((m) => m.id === picked) ? picked : '';
   const [coupons, setCoupons] = useState('');
   // Düzenlerken kayıtlı hali sunucuda dışlanır (excludePromotionIds): taslak, diğer promosyonlarla birlikte bir kez değerlendirilir.
   const [includeExisting, setIncludeExisting] = useState(true);
@@ -861,7 +871,7 @@ function Simulator({ menu, businessId, timezone, draft, editingId, customerTypes
   const run = useMutation({ mutationFn: (body: object) => api.post<SimulateResult>('/pos/ops/promotions/simulate', body) });
 
   // Taslak veya sepet değiştiğinde önceki tutar yeni hesap gibi görünmesin.
-  const key = JSON.stringify([draft.body, lines, date, time, orderType, branchId, hasCustomer, customerTypeId, coupons, includeExisting]);
+  const key = JSON.stringify([draft.body, lines, date, time, orderType, branchId, hasCustomer, customerTypeId, memberId, coupons, includeExisting]);
   const [testedKey, setTestedKey] = useState('');
   const r = key === testedKey ? run.data : undefined;
 
@@ -883,6 +893,7 @@ function Simulator({ menu, businessId, timezone, draft, editingId, customerTypes
       orderType,
       hasCustomer,
       ...(hasCustomer && customerTypeId ? { customerTypeId } : {}),
+      ...(hasCustomer && memberId ? { memberId } : {}),
       promotion: draft.body,
       includeExisting,
       ...(editingId ? { excludePromotionIds: [editingId] } : {}),
@@ -958,6 +969,12 @@ function Simulator({ menu, businessId, timezone, draft, editingId, customerTypes
           <TextField select size="small" label={translate('Müşteri türü')} value={customerTypeId} onChange={(e) => setCustomerTypeId(e.target.value)} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }} sx={{ minWidth: 180 }}>
             <MenuItem value="">{translate('Türü yok')}</MenuItem>
             {customerTypes.map((x) => <MenuItem key={x.id} value={x.id}>{x.name}</MenuItem>)}
+          </TextField>
+        )}
+        {hasCustomer && members.length > 0 && (
+          <TextField select size="small" label={translate('Denenen üye')} value={memberId} onChange={(e) => setMemberId(e.target.value)} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }} sx={{ minWidth: 180 }}>
+            <MenuItem value="">{translate('Başka bir müşteri')}</MenuItem>
+            {members.map((x) => <MenuItem key={x.id} value={x.id}>{x.name}</MenuItem>)}
           </TextField>
         )}
         <FormControlLabel control={<Switch checked={includeExisting} onChange={(e) => setIncludeExisting(e.target.checked)} />} label={translate('Kayıtlı diğer promosyonlar da değerlendirilsin')} />

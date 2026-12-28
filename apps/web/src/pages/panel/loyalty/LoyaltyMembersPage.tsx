@@ -4,6 +4,7 @@
  * silme (silmede kişisel bilgiler silinir, hareketler tutarlarıyla kalır).
  */
 import { useSafePost } from '../../../lib/safePost';
+import { useQuery } from '@tanstack/react-query';
 import AddIcon from '@mui/icons-material/Add';
 import {
   Alert,
@@ -38,9 +39,9 @@ import { fmtDate, fmtDateTime, fmtNumber } from '../../../lib/format';
 import { partyPath } from '../../../lib/ledger';
 import { balanceLabel, LOYALTY_INVALIDATE, LOYALTY_PATHS, type LoyaltyMember, type MemberDetail, pointsLabel, TX_KIND_LABEL, useLoyaltyMember, useLoyaltyMembers } from '../../../lib/loyalty';
 import { moduleOn } from '../../../lib/modules';
-import { canAny } from '../../../lib/permissions';
+import { can, canAny } from '../../../lib/permissions';
 import { useAccountMutation } from '../../../lib/queries';
-import { useAccess } from '../../../lib/session';
+import { useAccess, useSession } from '../../../lib/session';
 import { NUM, PartySelect } from '../finance/ledgerCommon';
 import { BalanceView, MemberCreateDialog, OperatePanel, TierLine, UnitSelects, useLoyaltyUnits, useMemberAt } from './common';
 import { t as translate } from '../../../i18n';
@@ -142,6 +143,34 @@ function AdjustDialog({ member, branches, initialBranchId, onClose }: { member: 
 
 type LoyaltyBranch = ReturnType<typeof useLoyaltyUnits>['businessBranches'][number];
 
+interface MemberRight { id: string; name: string; personal: boolean; applyMode: string; endsAt: string | null; limit: number | null; limitDays: number | null; used: number; left: number | null }
+
+/** Üyenin kullanabileceği kampanyalar ve kalan hakkı. Satış ekranını yönetemeyene ve eski sunucuda çıkmaz. */
+function MemberPromotions({ memberId }: { memberId: string }) {
+  const { api, accountId } = useSession();
+  const { data: access } = useAccess();
+  const q = useQuery({ queryKey: ['loyalty-member', accountId, memberId, 'kampanya'], retry: false, enabled: can(access, 'POS_MANAGE'), queryFn: () => api.get<{ promotions: MemberRight[] }>(`/pos/ops/promotions/members/${memberId}`) });
+  if (!q.data?.promotions.length) return null;
+  return (
+    <Box>
+      <Typography variant="subtitle2" component="h3" id="member-promos">{translate('Kampanyaları ve kalan hakkı')}</Typography>
+      <Stack component="ul" aria-labelledby="member-promos" spacing={1} sx={{ listStyle: 'none', p: 0, m: 0, mt: 1 }}>
+        {q.data.promotions.map((p) => (
+          <Stack key={p.id} component="li" direction="row" spacing={1} justifyContent="space-between" alignItems="baseline">
+            <Box sx={{ minWidth: 0 }}>
+              <Typography variant="body2" fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>{p.name}</Typography>
+              <Typography variant="caption" color="text.secondary">
+                {[p.personal && translate('Kişiye özel'), p.limitDays && translate('son {n} gün içinde', { n: p.limitDays }), p.endsAt && translate('{tarih} tarihine kadar', { tarih: fmtDateTime(p.endsAt) })].filter(Boolean).join(' · ')}
+              </Typography>
+            </Box>
+            <Typography variant="body2" sx={{ whiteSpace: 'nowrap' }}>{p.left === null ? translate('Sınırsız') : translate('Kalan hak: {n}', { n: fmtNumber(p.left) })}</Typography>
+          </Stack>
+        ))}
+      </Stack>
+    </Box>
+  );
+}
+
 function MemberDialog({ id, branch, branches, smsEnabled, series, onClose }: { id: string; branch: LoyaltyBranch | undefined; branches: LoyaltyBranch[]; smsEnabled: boolean; series: boolean; onClose(): void }) {
   const q = useLoyaltyMember(id);
   const m = q.data;
@@ -206,6 +235,7 @@ function MemberDialog({ id, branch, branches, smsEnabled, series, onClose }: { i
                 <OperatePanel key={branch.id} member={at.member} program={{ ...m.program, ...at.own }} branchId={branch.id} smsEnabled={smsEnabled} ownRules={!!at.own || !!m.tier} />
               </Card>
             )}
+            {!m.deleted && !m.archivedAt && <MemberPromotions memberId={m.id} />}
             {series && !m.deleted && (
               <Box>
                 <Button size="small" onClick={() => setShowSeries(!showSeries)} aria-expanded={showSeries}>{showSeries ? translate('Dönem dökümünü gizle') : translate('Dönem dökümünü göster')}</Button>

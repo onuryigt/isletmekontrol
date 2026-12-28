@@ -70,6 +70,9 @@ export interface Promotion {
   requireCustomer: boolean;
   /** Yalnız bu müşteri türlerinde; boş: tür koşulu yok. Eski sunucu dönmez. */
   customerTypeIds?: string[];
+  /** Kişiye özel: yalnız bu sadakat üyelerinde; boş: üye koşulu yok. Eski sunucu dönmez. */
+  memberIds?: string[];
+  members?: { id: string; name: string }[];
   startsAt: string | null;
   endsAt: string | null;
   /** 1 = Pazartesi … 7 = Pazar; boş = her gün. */
@@ -337,6 +340,7 @@ export interface PromoDraft {
   branchIds: string[];
   requireCustomer: boolean;
   customerTypeIds?: string[];
+  members?: { id: string; name: string; code?: string }[];
   /** "GG.AA.YYYY" ve isteğe bağlı "SS:DD", işletmenin saat diliminde. */
   startDate: string;
   startTime: string;
@@ -439,6 +443,7 @@ export function draftOf(p: Promotion, tz = DEFAULT_TZ): PromoDraft {
     branchIds: p.branchIds,
     requireCustomer: p.requireCustomer,
     ...(p.customerTypeIds ? { customerTypeIds: p.customerTypeIds } : {}),
+    ...(p.memberIds ? { members: p.memberIds.map((id) => p.members?.find((m) => m.id === id) ?? { id, name: '…' }) } : {}),
     startDate: start ? trDate(start.date) : '',
     startTime: start && start.time !== '00:00' ? start.time : '',
     endDate: end ? trDate(end.date) : '',
@@ -488,6 +493,7 @@ export interface PromoBody {
   branchIds: string[];
   requireCustomer: boolean;
   customerTypeIds?: string[];
+  memberIds?: string[];
   /** "YYYY-MM-DD" (yalnız gün: sunucu işletmenin saat diliminde gün başı/sonu sayar) ya da ISO. */
   startsAt: string | null;
   endsAt: string | null;
@@ -653,6 +659,7 @@ export function promoBody(d: PromoDraft, tz = DEFAULT_TZ): { body: PromoBody; pr
       branchIds: d.branchIds,
       requireCustomer: d.requireCustomer,
       ...(d.customerTypeIds ? { customerTypeIds: d.customerTypeIds } : {}),
+      ...(d.members ? { memberIds: d.members.map((m) => m.id) } : {}),
       startsAt: s.value,
       endsAt: e.value,
       weekdays: schedule ? [] : [...new Set(d.weekdays)].sort((a, b) => a - b),
@@ -739,6 +746,7 @@ export function promoSummary(p: Promotion, names: Map<string, string>): string {
   if (p.orderTypes.length && p.orderTypes.length < 3) extra.push(p.orderTypes.map((o) => ORDER_TYPE_TEXT[o]).join('/'));
   if (p.requireCustomer) extra.push(translate('müşteri tanımlı adisyonda'));
   if (p.customerTypeIds?.length) extra.push(translate('seçili müşteri türlerinde'));
+  if (p.memberIds?.length) extra.push(translate('kişiye özel, seçili üye: {n}', { n: p.memberIds.length }));
   if (p.customerLimit) extra.push(p.customerLimitDays ? translate('müşteri başına {gun} günde {n} kez', { gun: p.customerLimitDays, n: p.customerLimit }) : translate('müşteri başına tek sefer'));
   if (disp) {
     if (p.startsAt || p.endsAt) extra.push(disp.period);

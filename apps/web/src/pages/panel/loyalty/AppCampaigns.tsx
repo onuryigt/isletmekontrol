@@ -1,7 +1,7 @@
 /** Bildirim kampanyaları: taslak, seçili üyeye gönderim, ileri tarih, ilerleme ve gönderim kaydı. */
-import { Alert, Autocomplete, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Radio, RadioGroup, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Radio, RadioGroup, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { ResponsiveTable, useNarrowScreen } from '../../../components/ResponsiveTable';
@@ -9,15 +9,14 @@ import { SectionCard, StatusBadge } from '../../../components/ui';
 import { t, tx } from '../../../i18n';
 import { kurusOf } from '../../../lib/finance';
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, timeOf } from '../../../lib/format';
-import { useLoyaltyMembers } from '../../../lib/loyalty';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { type Audience, type Campaign, type CampaignState, KEYS, localTime, type Overview, stateOf, useAdmin } from './appAdmin';
 import { AppImageField } from './AppMedia';
+import { MemberPicker, type PickedMember as Member } from './MemberPicker';
 
 type Outcome = 'SENT' | 'FAILED' | 'NO_DEVICE' | 'SENDING' | 'UNKNOWN';
 interface Delivery { id: string; memberName: string; kind: string; status: 'SENT' | 'FAILED' | 'NO_DEVICE'; outcome?: Outcome; error: string | null; devices: number; openedAt: string | null; createdAt: string }
-interface Member { id: string; name: string; code: string }
 const MAX_SELECTED = 1000;
 const touch = { minHeight: 44 };
 const AUDIENCE_LABEL: Record<Audience, string> = { ALL: tx('Bütün üyeler'), MIN_BALANCE: tx('Bakiyesi en az'), INACTIVE: tx('Şu kadar gündür gelmeyen'), MEMBERS: tx('Seçtiğim üyeler') };
@@ -52,35 +51,12 @@ function DeliveriesDialog({ businessId, campaign, onClose }: { businessId: strin
 }
 
 function MembersPicker({ businessId, value, onChange }: { businessId: string; value: Member[]; onChange(v: Member[]): void }) {
-  const [text, setText] = useState('');
-  const [search, setSearch] = useState('');
-  useEffect(() => {
-    const timer = setTimeout(() => setSearch(text.trim()), 300);
-    return () => clearTimeout(timer);
-  }, [text]);
-  const list = useLoyaltyMembers({ businessId, q: search || undefined, limit: 30 });
   const { api, accountId } = useSession();
   const ids = value.map((m) => m.id);
   const count = useQuery({ queryKey: ['mobile-admin', accountId, 'secili', businessId, ids], queryFn: () => api.post<{ members: number; withDevice: number; selected: number; noConsent: number }>('/mobile-admin/audience', { businessId, memberIds: ids }), enabled: ids.length > 0 });
   return (
     <Stack spacing={1}>
-      <Autocomplete
-        multiple
-        limitTags={6}
-        options={(list.data?.items ?? []) as Member[]}
-        value={value}
-        filterOptions={(x) => x}
-        filterSelectedOptions
-        disableCloseOnSelect
-        getOptionLabel={(m) => `${m.name} · ${m.code}`}
-        getOptionKey={(m) => m.id}
-        isOptionEqualToValue={(a, b) => a.id === b.id}
-        onChange={(_, v) => onChange(v.slice(0, MAX_SELECTED))}
-        inputValue={text}
-        onInputChange={(_, v, why) => { if (why !== 'reset') setText(v); }}
-        noOptionsText={list.isFetching ? t('Aranıyor…') : t('Üye bulunamadı')}
-        renderInput={(params) => <TextField {...params} label={t('Üyeler')} placeholder={t('Ad, telefon ya da kart kodu')} helperText={list.isError ? t('Üyeler okunamadı') : t('Seçilen: {n} (en çok {max})', { n: fmtNumber(value.length), max: fmtNumber(MAX_SELECTED) })} />}
-      />
+      <MemberPicker businessId={businessId} value={value} onChange={onChange} max={MAX_SELECTED} />
       {count.data && <Typography variant="body2" color="text.secondary">{t('{n} üyeye gider · {acik} üyenin bildirimi açık', { n: fmtNumber(count.data.members), acik: fmtNumber(count.data.withDevice) })}</Typography>}
       {!!count.data?.noConsent && <Alert severity="warning">{t('Ticari ileti izni olmayan {n} üyeye gönderilmez. İzin gönderim anında yeniden bakılır.', { n: fmtNumber(count.data.noConsent) })}</Alert>}
       <ErrorAlert error={count.error} />
