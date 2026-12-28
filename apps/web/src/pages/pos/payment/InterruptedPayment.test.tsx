@@ -202,6 +202,27 @@ it.each(['not', 'MOBILE', 'tutar', 'hesap', 'yanıt kaybı', 'başka kasiyer'] a
   else expect(reviews).toMatchObject([{ opId: 'op', external: durum === 'başka kasiyer' ? 'ASK' : 'CHARGED' }]);
 });
 
+it.each([['not isterse', 2, true], ['başka nedenle reddederse', 1, false]] as const)(
+  'çekilmiş kartın kaydında sunucu %s aynı işlem en çok bir kez notla yinelenir', async (_, sent, recorded) => {
+  const { rt, query } = await setup();
+  const ticket = { id: 't', status: 'OPEN', version: 2, payments: [], lines: [], total: 3500, paidTotal: 0, remaining: 3500 } as unknown as Ticket;
+  const entry = { ...row, card: true, confirmation: true as const, external: 'ASK' as const, scope: externalScope(ticket),
+    methodId: 'kart', expectedRemaining: 3500, recovery: { mode: 'FULL' as const, tip: 0 } };
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.begin(entry);
+  rt.printReviews.finish('op');
+  query.mockResolvedValueOnce(missing).mockResolvedValue({ ...paid, payment: { ...paid.payment, paymentMethodId: 'kart' },
+    ticket: { ...ticket, version: 3, payments: [{ ...paid.payment, paymentMethodId: 'kart' }], status: 'PAID', paidTotal: 3500, remaining: 0 } });
+  const command = vi.fn().mockRejectedValueOnce(new ApiError(400, 'Ret', recorded ? 'POS_PAY_NOTE_REQUIRED' : 'POS_PAY_AMOUNT'));
+  vi.mocked(rt.api).mockReturnValue({ opStatus: query, getTicket: async () => ticket, command } as never);
+  const attempt = rt.recordExternal(entry, 'first');
+  if (recorded) expect(await attempt).toBe(true);
+  else await expect(attempt).rejects.toMatchObject({ code: 'POS_PAY_AMOUNT' });
+  expect(command).toHaveBeenCalledTimes(sent);
+  if (recorded) expect(command.mock.calls[1]).toEqual(['t', { ...command.mock.calls[0][1], note: 'Sonradan kaydedildi' }]);
+  expect(await rt.printReviews.interrupted('k')).toHaveLength(recorded ? 0 : 1);
+});
+
 it('eski belirsiz tahsilat yalnız kendi cihazında ve tek inceleme olarak geri gelir', async () => {
   const { rt } = await setup();
   await rt.printReviews.remove('k', 'op');
@@ -1249,6 +1270,14 @@ it('nakit payı aynı sırada ve aynı işlemle kaydeder, başka paya taşımaz'
     mode: 'SPLIT', clientOpId: 'op', amount: 3500, expectedRemaining: 7000, tip: 50, tendered: 4000,
   }));
   expect(command).not.toHaveBeenCalledWith('t', expect.objectContaining({ offline: true }));
+});
+
+it('nakit payı kaydedilirken sunucu not isterse aynı pay notla bir kez yinelenir', async () => {
+  const { rt, command, entry } = await lostCash('first', true);
+  command.mockRejectedValueOnce(new ApiError(400, 'Not', 'POS_PAY_NOTE_REQUIRED'));
+  expect(await rt.recoverCash(entry, 'first')).toBe(true);
+  expect(command).toHaveBeenCalledTimes(2);
+  expect(command).toHaveBeenLastCalledWith('t', expect.objectContaining({ mode: 'SPLIT', clientOpId: 'op', amount: 3500, note: 'Sonradan kaydedildi' }));
 });
 
 it('nakit tutarını artan hesaba yalnız güncel sürümün onayıyla kaydeder', async () => {
