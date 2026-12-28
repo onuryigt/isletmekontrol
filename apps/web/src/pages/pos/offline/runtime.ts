@@ -2296,9 +2296,8 @@ export class OfflineRuntime {
     if (intent && store) {
       const stillPending = (await store.list(intent.member)).some(row => row.op === intent.op);
       if (!current() || this.conn.offline || !this.kitchenReady(ticketId) || this.kitchenIntents.get(ticketId) !== intent) return;
-      const verifyVersion = this.recovered.has(ticketId) || intent.member !== this.staff?.membershipId;
-      if (!stillPending || t.id !== ticketId || (verifyVersion &&
-          (t.version !== intent.version || !t.lines.some(l => l.sent === false)))) {
+      // Aynı oturumda da başka kasa yeni kalem eklemiş olabilir. SEND tüm adisyonu kapsar.
+      if (!stillPending || t.id !== ticketId || t.version !== intent.version || !t.lines.some(l => l.sent === false)) {
         if (stillPending && t.id === ticketId && t.version > intent.version && t.status === 'OPEN' && t.lines.some(l => l.sent === false)) {
           this.kitchenChanged();
           void store.remove(intent).catch(() => undefined);

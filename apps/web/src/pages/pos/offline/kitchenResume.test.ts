@@ -180,22 +180,24 @@ it.each(['a', 'b'])('otomatik gönderim sırasında kilitlenince PIN girişinde 
   } finally { rt.stop(); }
 });
 
-it.each(['ASK', 'AUTO'] as const)('ortak kasada eşitleme anındaki yetkili görevli için ayar korunur (%s)', async mode => {
+it.each([['ASK', 'a'], ['AUTO', 'a'], ['ASK', 'b'], ['AUTO', 'b']] as const)('ortak kasada eşitleme anındaki yetkili görevli için ayar korunur (%s, %s)', async (mode, member) => {
   const f = fixture();
   f.allowed.add('b');
-  const rt = f.open('b');
+  const rt = f.open(member);
   rt.setPolicy({ ...rt.policy, kitchenOnSync: mode });
   try {
     await f.sync(rt);
     await rt['afterDrain']();
-    expect(f.reads).toContain('b');
-    expect(f.reads).not.toContain('a');
+    if (member === 'b') expect(f.reads).toContain(member);
+    expect(f.reads).not.toContain(member === 'a' ? 'b' : 'a');
     if (mode === 'ASK') {
       expect(rt.kitchenPending()).toEqual(['tk']);
       expect(f.sends).toEqual([]);
       await rt.sendKitchen('tk');
     }
-    expect(f.sends).toEqual(['b']);
+    await rt['afterDrain']();
+    expect(f.reads).toContain(member);
+    expect(f.sends).toEqual([member]);
     expect(rt.kitchenPending()).toEqual([]);
   } finally { rt.stop(); }
 });
@@ -354,5 +356,27 @@ it.each(['UPDATE_LINE', 'SET_TICKET_NOTE', 'REMOVE_LINE'] as const)('ortak kasad
     await rt['afterDrain']();
     await rt['afterDrain']();
     expect(f.sends).toEqual(['b']);
+  } finally { rt.stop(); }
+});
+
+it.each(['ASK', 'AUTO'] as const)('aynı görevli açıkken başka kasa ürün eklerse tüm adisyonu göndermez (%s)', async mode => {
+  const f = fixture();
+  const rt = f.open();
+  rt.setPolicy({ ...rt.policy, kitchenOnSync: mode });
+  const alerts: string[] = [];
+  rt.onUi(e => { if (e.type === 'toast') alerts.push(e.text); });
+  try {
+    await f.sync(rt);
+    if (mode === 'ASK') {
+      await rt['afterDrain']();
+      expect(rt.kitchenPending()).toEqual(['tk']);
+    }
+    f.ticket.version++;
+    f.ticket.lines.push({ ...f.ticket.lines[0], id: 'other' });
+    if (mode === 'ASK') await rt.sendKitchen('tk');
+    else await rt['afterDrain']();
+    expect(f.sends).toEqual([]);
+    expect(alerts).toContain('Adisyon değişti. Mutfağa gönderilmemiş ürünleri adisyondan kontrol edin.');
+    expect(rt.kitchenPending()).toEqual([]);
   } finally { rt.stop(); }
 });
