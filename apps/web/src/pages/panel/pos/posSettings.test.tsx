@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -167,11 +167,34 @@ describe('satış ekranı ayarları ve profiller', () => {
     await user.clear(tips);
     await user.type(tips, '5, 300');
     expect(within(group).getByText(/1 ile 100 arasında/)).toBeInTheDocument();
+    const save = within(section).getByRole('button', { name: 'Ayarları kaydet' });
+    expect(save).toBeDisabled();
+    fireEvent.change(within(section).getByLabelText('Ayar ara'), { target: { value: 'Masa' } });
+    expect(save).toBeDisabled();
+    save.click();
+    expect(api.find('PUT', '/pos/settings')).toHaveLength(0);
+    await user.click(within(section).getByRole('button', { name: 'Süzgeci temizle' }));
     await user.clear(tips);
     await user.type(tips, '10, 5, 20');
     await user.click(within(section).getByRole('button', { name: 'Ayarları kaydet' }));
     await waitFor(() => expect(api.find('PUT', '/pos/settings')).toHaveLength(1));
     expect(api.find('PUT', '/pos/settings')[0].body).toEqual({ businessId: BUSINESS_ID, settings: { autoCloseOnPaid: false, defaultPaymentAmount: 'EMPTY', tipPresets: [5, 10, 20] } });
+  });
+
+  it('geçersiz yüzde hazır profil uygulanınca kaybolmaz, Vazgeç ilk yüzdeleri geri getirir', async () => {
+    renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({}) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    const tips = () => section.getByLabelText('Bahşiş yüzdeleri') as HTMLInputElement;
+    const initial = tips().value;
+    fireEvent.change(tips(), { target: { value: '1%5' } });
+    fireEvent.click(section.getByRole('button', { name: 'Kafe' }));
+    fireEvent.click(section.getByRole('button', { name: 'Taslağa uygula' }));
+    expect(tips()).toHaveValue('1%5');
+    expect(section.getByRole('button', { name: 'Ayarları kaydet' })).toBeDisabled();
+    fireEvent.click(section.getByRole('button', { name: 'Vazgeç' }));
+    fireEvent.click(section.getByRole('button', { name: 'Süzgeci temizle' }));
+    expect(tips()).toHaveValue(initial);
+    expect(tips()).not.toBeInvalid();
   });
 
   it('POS-10b: çevrimdışı satış kartı nakit, kart "sonra eşle" ve mutfağa gönderme ayarını yalnız `offline` ile kaydeder', async () => {
@@ -206,6 +229,13 @@ describe('satış ekranı ayarları ve profiller', () => {
     expect(within(dialog).getByText('İşletmeden: 5 dk')).toBeInTheDocument();
     expect(within(dialog).getAllByText('İşletmeden: Açık').length).toBeGreaterThan(0);
     await user.click(within(dialog).getByLabelText('Bir masada birden çok adisyon'));
+    const tips = within(dialog).getByLabelText('Bahşiş yüzdeleri');
+    const before = (tips as HTMLInputElement).value;
+    fireEvent.change(tips, { target: { value: '5, 300' } });
+    expect(within(dialog).getByRole('button', { name: 'Profili kaydet' })).toBeDisabled();
+    fireEvent.submit(within(dialog).getByRole('button', { name: 'Profili kaydet' }).closest('form')!);
+    expect(api.find('PATCH', `/pos/terminal-profiles/${P1}`)).toHaveLength(0);
+    fireEvent.change(tips, { target: { value: before } });
     await user.click(within(dialog).getByRole('button', { name: 'Profili kaydet' }));
     await waitFor(() => expect(api.find('PATCH', `/pos/terminal-profiles/${P1}`)).toHaveLength(1));
     expect(api.find('PATCH', `/pos/terminal-profiles/${P1}`)[0].body).toEqual({ name: 'Salon el terminali', role: 'ORDER', settings: { autoLockSec: 30, multiTicket: true } });
@@ -309,6 +339,11 @@ describe('terminaller: profil, köprü ve özel ayar (POS-3)', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Salon tableti: bu terminale özel ayarlar' });
     expect(within(dialog).getByText('Profilden: 30 sn')).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Yeni siparişte zil: Profile bırak' }));
+    const tips = within(dialog).getByLabelText('Bahşiş yüzdeleri');
+    const before = (tips as HTMLInputElement).value;
+    fireEvent.change(tips, { target: { value: '5, 300' } });
+    expect(within(dialog).getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    fireEvent.change(tips, { target: { value: before } });
     await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('PATCH', `/pos/terminals/${T2}`)).toHaveLength(1));
     expect(api.find('PATCH', `/pos/terminals/${T2}`)[0].body).toEqual({ settings: null });

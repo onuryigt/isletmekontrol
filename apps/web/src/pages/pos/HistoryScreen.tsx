@@ -109,6 +109,15 @@ export function HistoryScreen({
   const [error, setError] = useState<unknown>(null);
   const [tick, setTick] = useState(0);
   const seq = useRef(0);
+  // Ayrıntı kapatılıp tekrar açılsa da aynı fiş için devam eden baskıyı bekle.
+  const prints = useRef(new Map<string, Promise<string>>());
+  const reprintOnce = (id: string) => {
+    const current = prints.current.get(id);
+    if (current) return current;
+    const request = onReprint(id).finally(() => { prints.current.delete(id); });
+    prints.current.set(id, request);
+    return request;
+  };
   const query = useMemo(() => filterToQuery(filter, HISTORY_PAGE_SIZE), [filter]);
 
   useEffect(() => {
@@ -248,7 +257,7 @@ export function HistoryScreen({
           )}
         </Stack>
       </Box>
-      <ReceiptDrawer actions={{ onAction, onReprint }} timeZone={timeZone} id={detailId} load={loadDetail} onClose={() => onDetail(null)} />
+      <ReceiptDrawer actions={{ onAction, onReprint: reprintOnce }} timeZone={timeZone} id={detailId} load={loadDetail} onClose={() => onDetail(null)} />
     </Dialog>
   );
 }
@@ -477,6 +486,7 @@ function ReceiptBody({ timeZone, d, onAction, onReprint }: ReceiptActions & { ti
   const [printing, setPrinting] = useState(false);
   const [message, setMessage] = useState('');
   const reprint = async () => {
+    setMessage('');
     setPrinting(true);
     try {
       setMessage(await onReprint(d.id));

@@ -47,7 +47,7 @@ import { BranchPicker, NoUnits, PinDialog, useNarrow, usePosBranch } from './com
 import { HubSelectCard } from './HubSelectCard';
 import { TerminalSummary } from './TerminalSummary';
 import { PinCoverButton } from './PinCoverDialog';
-import { SettingsEditor } from './SettingsEditor';
+import { SettingsEditor, useTipDraft } from './SettingsEditor';
 import { colorRulesProblem, effectiveOf, type Layer, overrideCount, PREVIEW_KEYS, sameLayer, valueText } from './settingsLayers';
 import { t as translate, tx } from '../../../i18n';
 import { mark, richText } from './richText';
@@ -475,6 +475,7 @@ const SHORT_LABEL: Partial<Record<keyof ReturnType<typeof terminalEffective>, st
 
 function TerminalSettingsDialog({ terminal: t, settings, onClose }: { terminal: PosTerminal; settings: PosSettingsAdmin; onClose(): void }) {
   const profile = profileOf(t, settings);
+  const tips = useTipDraft();
   const [layer, setLayer] = useState<Layer>(t.settings ?? {});
   const save = useAccountMutation((api, body: { settings: Layer | null }) => api.patch<PosTerminal>(`/pos/terminals/${t.id}`, body), POS_SETTINGS_INVALIDATE);
   const inherited = effectiveOf(settings.defaults, settings.settings, profile?.settings);
@@ -488,7 +489,7 @@ function TerminalSettingsDialog({ terminal: t, settings, onClose }: { terminal: 
           {profile ? translate('Bu terminal "{name}" profilini kullanıyor. ', { name: profile.name }) : translate('Bu terminalin profili yok; işletme ayarlarını kullanıyor. ')}
           {translate('Burada yalnız bu terminalde farklı olmasını istediğiniz ayarları değiştirin.')}
         </DialogContentText>
-        <SettingsEditor terminalRole={profile?.role ?? t.role ?? 'CASHIER'} layer={layer} inherited={inherited} parent={profile ? 'profile' : 'business'} keys={settings.keys} onChange={setLayer} disabled={save.isPending} />
+        <SettingsEditor tips={tips} terminalRole={profile?.role ?? t.role ?? 'CASHIER'} layer={layer} inherited={inherited} parent={profile ? 'profile' : 'business'} keys={settings.keys} onChange={setLayer} disabled={save.isPending} />
         <Box sx={{ mt: 2 }}>
           <ErrorAlert error={save.error} />
         </Box>
@@ -496,7 +497,7 @@ function TerminalSettingsDialog({ terminal: t, settings, onClose }: { terminal: 
       <DialogActions sx={{ flexWrap: 'wrap' }}>
         <Typography sx={{ flex: 1, fontSize: 13, color: 'text.secondary', px: 1 }}>{overrideCount(layer) ? translate('{overrideCount} ayar bu terminale özel', { overrideCount: overrideCount(layer) }) : translate('Özel ayar yok')}</Typography>
         <Button onClick={onClose}>{translate('Vazgeç')}</Button>
-        <Button variant="contained" disabled={unchanged || !!problem || save.isPending} onClick={() => save.mutate({ settings: overrideCount(layer) ? layer : null }, { onSuccess: onClose })}>
+        <Button variant="contained" disabled={unchanged || !!problem || !!tips.problem || save.isPending} onClick={() => save.mutate({ settings: overrideCount(layer) ? layer : null }, { onSuccess: onClose })}>
           {translate('Kaydet')}
         </Button>
       </DialogActions>
