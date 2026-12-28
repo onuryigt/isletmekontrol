@@ -26,14 +26,27 @@ function safeUrl(raw) {
   }
 }
 
+/** Bildirim görseli: kendi dosyamız ya da https adresi; başkası gösterilmez. */
+function safeImage(raw) {
+  if (typeof raw !== 'string' || !raw) return null;
+  try {
+    const u = new URL(raw, self.location.origin);
+    return u.origin === self.location.origin || u.protocol === 'https:' ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
 self.addEventListener('push', event => {
   let data;
   try { data = event.data ? event.data.json() : null; } catch { return; }
   if (!data || data.kind !== 'MOBILE_APP' || typeof data.title !== 'string') return;
+  const image = safeImage(data.image);
   event.waitUntil(self.registration.showNotification(data.title.slice(0, 80), {
     body: typeof data.body === 'string' ? data.body.slice(0, 240) : '',
     icon: '/icons/icon-192.png',
     badge: '/icons/icon-192.png',
+    ...(image ? { image } : {}),
     data: { url: safeUrl(data.url), open: typeof data.open === 'string' ? data.open : '' },
   }));
 });

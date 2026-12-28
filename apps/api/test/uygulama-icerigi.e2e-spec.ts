@@ -486,6 +486,11 @@ describe('Uygulama içeriği ve üye bildirimleri', () => {
       await n.api.post('/mobile-admin/contents').send({ ...q(), kind: 'POPUP', title: 'x' }).expect(403);
       await c.api.post('/mobile-admin/campaigns').send({ ...q(), title: 'x', body: 'x', audience: 'ALL' }).expect(403);
       expect(await access(a.api)).toEqual([200, 200, 200, 200]);
+
+      // Uygulama sayfası işletmesini seçebilsin; sadakat ekranlarının kapsamı genişlemesin.
+      const units = async (api: DeliveryKit['api'], app?: string) => { const r = await api.get('/loyalty/scope').query(app ? { app } : {}); return r.status === 200 ? r.body.businesses.map((b: { id: string }) => b.id) : r.status; };
+      for (const x of [c, n, p, l]) expect(await units(x.api, 'true')).toEqual([a.businessId]);
+      expect([await units(c.api), await units(n.api), await units(p.api), await units(l.api)]).toEqual([403, 403, 403, [a.businessId]]);
     });
 
     it('geçiş: sadakat yöneten bugünkü rol ve kişisel istisna üç izni de aynı kapsamla alır, başkası almaz', async () => {
