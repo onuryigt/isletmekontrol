@@ -1111,7 +1111,7 @@ export type TicketCommand =
   | { type: 'FIRE_COURSE' | 'SKIP_COURSE' | 'UNSKIP_COURSE'; course: number }
   | { type: 'PRINT_BILL'; printerId?: string }
   | { type: 'SET_CALL_NUMBER'; callNumber: string }
-  | { type: 'ADD_ITEM'; measuredKg?: number; menuItemId?: string; barcode?: string; quantity?: number; options?: OptionPick[]; components?: ComponentPick[]; note?: string | null; units?: UnitSelection[]; /** POS-4: açık fiyatlı ürün. */ unitPrice?: number }
+  | { type: 'ADD_ITEM'; customItem?: { name: string; price: number; taxRateBp: number }; measuredKg?: number; menuItemId?: string; barcode?: string; quantity?: number; options?: OptionPick[]; components?: ComponentPick[]; note?: string | null; units?: UnitSelection[]; /** POS-4: açık fiyatlı ürün. */ unitPrice?: number }
   | { type: 'UPDATE_LINE'; lineId: string; quantity?: number; options?: OptionPick[]; components?: ComponentPick[]; note?: string | null }
   | { type: 'SET_NOTE'; lineId: string; note: string | null }
   | { type: 'SET_QUANTITY'; measuredKg?: number; lineId: string; quantity: number }

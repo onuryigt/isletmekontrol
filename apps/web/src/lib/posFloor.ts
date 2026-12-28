@@ -49,6 +49,7 @@ export interface PosSettingsValues {
   selfServiceTable: string;
   tableSales: boolean;
   quickSales: boolean;
+  customItems: boolean;
   deliveryShortcut: boolean;
   startPage: 'TABLES' | 'QUICK';
   afterOrder: 'PIN' | 'TABLES' | 'STAY';
@@ -125,6 +126,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   selfServiceTable: tx('Self Servis'),
   tableSales: true,
   quickSales: true,
+  customItems: false,
   deliveryShortcut: true,
   startPage: 'TABLES',
   afterOrder: 'TABLES',
@@ -182,6 +184,7 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'languages', label: tx('Arayüz dilleri'), hint: tx('Etkin dilleri ve ilk açılış dilini seçin.'), group: tx('Akış') },
   { key: 'selfServiceTable', label: tx('Self Servis masası'), hint: tx('Masa adını veya bölüm / masa yazın. Boşsa kısayol gizlenir.'), group: tx('Masa') },
   { key: 'tableSales', label: tx('Masalı satış'), group: tx('Akış') },
+  { key: 'customItems', label: tx('Menü dışı ürün satışı'), group: tx('Akış') },
   { key: 'quickSales', label: tx('Hızlı (masasız) satış'), group: tx('Akış') },
   { key: 'deliveryShortcut', label: tx('Paket servisi kasada göster'), hint: tx('Kısayolu gizlemek sipariş kanallarını kapatmaz. Bekleyen sipariş varsa kısayol görünür.'), group: tx('Akış') },
   { key: 'startPage', label: tx('PIN sonrası açılış'), group: tx('Akış') },

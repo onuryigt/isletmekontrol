@@ -181,7 +181,7 @@ function cmdText(cmd: TicketCommand | undefined, names: (id: string) => string |
   if (!cmd) return 'işlem';
   switch (cmd.type) {
     case 'ADD_ITEM': {
-      const n = (cmd.menuItemId && names(cmd.menuItemId)) || (cmd.barcode ? `barkod ${cmd.barcode}` : 'ürün');
+      const n = cmd.customItem?.name || (cmd.menuItemId && names(cmd.menuItemId)) || (cmd.barcode ? `barkod ${cmd.barcode}` : 'ürün');
       const q = cmd.units?.length ?? cmd.quantity ?? 1;
       return `${q !== 1 ? `${q} × ` : ''}${n} ekleme`;
     }
