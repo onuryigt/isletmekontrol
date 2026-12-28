@@ -27,6 +27,7 @@ import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import LoyaltyIcon from '@mui/icons-material/Loyalty';
 import StarsIcon from '@mui/icons-material/Stars';
 import { Alert, Box, Button, Card, CardActionArea, Container, IconButton, Stack, Typography } from '@mui/material';
+import { SetupNotice } from '../panel/FirstSteps';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -130,6 +131,7 @@ export function StaffHome() {
   return (
     <Box sx={[{ minHeight: '100dvh', bgcolor: 'background.default', pb: 'calc(24px + env(safe-area-inset-bottom))' }, touchTargetsSx as object]}>
       <OfflineBanner />
+      <SetupNotice />
       <Box
         sx={{
           bgcolor: 'background.paper',

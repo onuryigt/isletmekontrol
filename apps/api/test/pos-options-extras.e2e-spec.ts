@@ -170,6 +170,26 @@ describe('POS-2b seçenek ekleri', () => {
     expect(Math.round((before - (await level(cheddar))) * 1000) / 1000).toBe(0.08);
   });
 
+  it('ek fiyat gönderilmezse var olan seçeneğin fiyatı korunur; yeni seçenek ücretsiz açılır; 0 yazılırsa sıfırlanır', async () => {
+    const send = async (body: object) => (await api(A).post('/pos/option-groups/from-stock').send({ businessId: A.businessId, stockProductId: cheddar, quantity: 5, unitId: gram, groupName: 'Fiyatı kalan', ...body }).expect(200)).body;
+    const priceOf = async (r: any) => (await groups()).find((x: any) => x.id === r.groupId).options.find((o: any) => o.id === r.optionId).priceDelta;
+    const extra = async (r: any) => (await db.query('SELECT extra_price::int AS p FROM stock_recipe_options WHERE sale_key = $1 ORDER BY 1', [r.saleKey])).rows.map((x) => x.p);
+    await send({ optionName: 'Dilim cheddar', priceDelta: 1_500, itemIds: [ids.burger] });
+    const r = await send({ optionName: 'Dilim cheddar', itemIds: [ids.kofte] });
+    expect(await priceOf(r)).toBe(1_500);
+    expect(await extra(r)).toEqual([1_500, 1_500]);
+    expect(await priceOf(await send({ optionName: 'Rende cheddar', itemIds: [ids.kofte] }))).toBe(0);
+    expect(await priceOf(await send({ optionName: 'Dilim cheddar', priceDelta: 0, itemIds: [ids.kofte] }))).toBe(0);
+    // Burger'in reçetesinde eski ek fiyat duruyor: fiyatsız miktar güncellemesi onu ortak fiyatla ezmez.
+    expect(await extra(r)).toEqual([0, 1_500]);
+    await send({ optionName: 'Dilim cheddar', quantity: 6, itemIds: [ids.burger] });
+    expect(await extra(r)).toEqual([0, 1_500]);
+    await send({ optionName: 'Dilim cheddar', priceDelta: 700, itemIds: [ids.burger] });
+    expect(await extra(r)).toEqual([0, 700]);
+    await send({ optionName: 'Rende cheddar', itemIds: [], removeItemIds: [ids.kofte] });
+    await send({ optionName: 'Dilim cheddar', itemIds: [], removeItemIds: [ids.kofte, ids.burger] });
+  });
+
   it('aynı istekte bazı ürünlere eklenir, bazılarından kaldırılır; yanıt iki sayıyı ayrı verir', async () => {
     const send = (body: object, status = 200) =>
       api(A).post('/pos/option-groups/from-stock').send({ businessId: A.businessId, stockProductId: cheddar, quantity: 30, unitId: gram, optionName: 'Ekstra cheddar', priceDelta: 2_000, groupName: 'Ekstralar', ...body }).expect(status).then((r) => r.body);

@@ -62,6 +62,60 @@ describe('yardımcılar', () => {
 });
 
 describe('ödeme yöntemleri (POS-5)', () => {
+  async function roleForm(roleIds: string[], roles: { id: string; name: string }[] | null = [{ id: 'waiter', name: 'Garson' }]) {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/odeme-yontemleri', { ...signedIn, routes: routes({
+      'GET /pos/payment-methods': { ...methods, methods: [{ ...methods.methods[0], roleIds }] },
+      'GET /pos/ops': { roles: roles ?? undefined, business: { id: BUSINESS_ID } },
+      'PATCH /pos/payment-methods/pm1': { ok: true },
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Nakit yöntemini düzenle' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const save = dialog.getByRole('button', { name: 'Kaydet' });
+    const submit = async () => {
+      await user.click(save);
+      await waitFor(() => expect(api.find('PATCH', '/pos/payment-methods/pm1')).toHaveLength(1));
+      return api.find('PATCH', '/pos/payment-methods/pm1')[0].body;
+    };
+    return { user, dialog, save, submit };
+  }
+
+  it('ödeme rolü seçilmeden kısıtlama kaydedilemez', async () => {
+    const { user, dialog, save, submit } = await roleForm([]);
+    await user.click(await dialog.findByRole('switch', { name: 'Rol kısıtlaması' }));
+    expect(save).toBeDisabled();
+    await user.click(dialog.getByRole('combobox', { name: 'Ödeme alabilecek roller' }));
+    await user.click(await screen.findByRole('option', { name: 'Garson' }));
+    await user.keyboard('{Escape}');
+    expect(await submit()).toMatchObject({ roleIds: ['waiter'] });
+  });
+
+  it.each([false, true])('silinen ödeme rolü herkese açılmaz, açıkça kaldırma: %s', async remove => {
+    const { user, dialog, submit } = await roleForm(['old']);
+    expect(await dialog.findByText('Seçili roller silinmiş. Yalnızca hesap sahibi ödeme alabilir.')).toBeVisible();
+    if (remove) await user.click(dialog.getByRole('switch', { name: 'Rol kısıtlaması' }));
+    else await user.click(dialog.getByRole('switch', { name: 'Fiş çıktısı' }));
+    const body = await submit();
+    if (remove) expect(body.roleIds).toEqual([]);
+    else expect(body).not.toHaveProperty('roleIds');
+  });
+
+  it('ödeme rolü listesi gelmezse mevcut kısıtlama aynen kalır', async () => {
+    const { user, dialog, submit } = await roleForm(['waiter'], null);
+    expect(await dialog.findByText('Roller yüklenemedi. Mevcut kısıtlama korunur.')).toBeVisible();
+    expect(dialog.queryByRole('switch', { name: 'Rol kısıtlaması' })).toBeNull();
+    await user.click(dialog.getByRole('switch', { name: 'Fiş çıktısı' }));
+    expect(await submit()).not.toHaveProperty('roleIds');
+  });
+
+  it('son ödeme rolü kaldırılınca herkese izin verilmez', async () => {
+    const { user, dialog, save } = await roleForm(['waiter']);
+    const input = await dialog.findByRole('combobox', { name: 'Ödeme alabilecek roller' });
+    await user.click(input);
+    await user.keyboard('{Backspace}');
+    expect(save).toBeDisabled();
+  });
+
   it.each([false, true])('eski nakit yöntemi genel baskıyı devralır, fiş ayarını değiştir: %s', async change => {
     const user = userEvent.setup();
     const legacy = { ...methods, methods: [{ ...methods.methods[0], receiptConfigured: false }] };

@@ -46,6 +46,40 @@ function kur(kod: number, govde: object = { message: 'x' }, yanitlar: Record<str
 const satisYazmalari = (srv: ReturnType<typeof korumaSunucusu>) => srv.istekler.filter((i) => i.method !== 'GET' && /^\/pos\/tickets(\/[^/]+\/(commands|payments))?$/.test(i.path));
 
 describe('işlem ayarları alınamayınca', () => {
+  it('500 ve sonraki kesinti, bilinen kısıt yoksa nakit yöntemini kaldırmaz', async () => {
+    const { srv } = kur(500);
+    ac(srv, new IDBFactory(), true);
+    await ekle('Tost');
+    await screen.findByText(UYARI);
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Nakit ile öde/ })).toBeEnabled());
+    srv.net.down = true;
+    await ekle('Çay');
+    await screen.findByRole('button', { name: /^Bağlantı: Çevrimdışı/ });
+    expect(screen.getByRole('button', { name: /^Nakit ile öde/ })).toBeInTheDocument();
+  });
+
+  it('429 yanıtında kısıtsız nakit açık kalır', async () => {
+    const { srv } = kur(429);
+    ac(srv, new IDBFactory(), true);
+    await ekle('Tost');
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Nakit ile öde/ })).toBeEnabled(), { timeout: 2500 });
+  });
+
+  it('yenilemede 500 aynı kişinin kapalı kartını açmaz, nakit açık kalır', async () => {
+    const { srv, durum } = kur(200);
+    srv.ops['m-ayse'] = opsOf({ restrictedPaymentMethodIds: ['0b000000-0000-4000-8000-000000000002'] });
+    ac(srv, new IDBFactory(), true);
+    await ekle('Tost');
+    await screen.findByRole('button', { name: /^Nakit ile öde/ });
+    expect(screen.queryByRole('button', { name: /^Kredi kartı ile öde/ })).toBeNull();
+    durum.kod = 500;
+    window.dispatchEvent(new Event('blur'));
+    window.dispatchEvent(new Event('focus'));
+    await screen.findByText(UYARI);
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Nakit ile öde/ })).toBeEnabled());
+    expect(screen.queryByRole('button', { name: /^Kredi kartı ile öde/ })).toBeNull();
+  });
+
   it.each([500, 503])('%s: Yenile yalnız ayarı okur; ürün bir kez kalır, satış tekrarlanmaz', async (kod) => {
     const factory = new IDBFactory();
     const { srv, durum } = kur(kod);

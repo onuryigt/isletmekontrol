@@ -7,6 +7,7 @@ import { OpenDeliveryCount, useRegister } from './RegisterWorkspace';
 /** Satış ekranının üst çubuğu. */
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import WifiIcon from '@mui/icons-material/Wifi';
+import { PendingPinNotice } from './PendingPinNotice';
 import { useLanguage } from './terminalLanguage';
 import HistoryIcon from '@mui/icons-material/History';
 import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
@@ -156,7 +157,7 @@ export function TopBar({
         '& > .pos-user > div:last-child': { display: { xs: 'none', lg: 'block' } },
         '& .pos-lock': { minWidth: 44, width: 44, px: 0, '& .MuiButton-startIcon': { m: 0 }, '& span:last-child': { display: 'none' } },
         '& .pos-status [role="status"][aria-label]': { display: { xs: 'none', [search ? 'xl' : 'lg']: 'flex' } },
-        '& .pos-status button': { minWidth: 44, border: 0, px: 0.75, '& > .MuiTypography-root:first-of-type': { display: { xs: 'none', [search && online && shell?.status?.internet === 'ok' ? 'xl' : 'md']: 'inline' } } },
+        '& .pos-status button': { minWidth: 44, border: 0, px: 0.75, '& > .pos-connection-label': { display: { xs: 'none', [search && online && shell?.status?.internet === 'ok' ? 'xl' : 'md']: 'inline' } } },
       }}
     >
       {search && <Box sx={{
@@ -279,6 +280,7 @@ export function TopBar({
         ...(menu ?? []).map(m => ({ key: m.label, label: m.label, run: m.onClick, icon: <PaymentsOutlinedIcon /> })),
         { key: 'kitchen', label: t('Mutfak ekranı', 'Kitchen display'), run: () => window.open('/mutfak', '_blank', 'noopener'), icon: <ReceiptLongIcon /> },
       ]} />}
+      <PendingPinNotice />
     </Box>
   );
 }

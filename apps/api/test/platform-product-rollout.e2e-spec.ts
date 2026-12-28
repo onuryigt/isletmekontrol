@@ -89,9 +89,10 @@ describe('Market ürün açıklamalarının şube dağıtımı', () => {
     const path = rollout + key;
     const publishedRevision = await publish(key,'Telefon eşleme kılavuzu');
     const data = target(user,publishedRevision);
+    const api = tenant(user);
+    await api.put('/modules/POS').send({enabled:false}).expect(200);
     expect((await read(key,user).expect(200)).body.items[0].eligible).toBe(false);
     await post(path,data).expect(403);
-    const api = tenant(user);
     for (const module of ['SALES','POS']) await api.put('/modules/' + module).send({enabled:true}).expect(200);
     const blocked = 'TRENDYOL';
     const unverifiedRevision = await publish(blocked,'Kapalı entegrasyon');

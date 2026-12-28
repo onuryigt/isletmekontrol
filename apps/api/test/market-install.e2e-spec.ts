@@ -30,6 +30,7 @@ describe('Şube market kurulumları', () => {
     const item = url + '/' + release.key;
     const kit = posKit(() => app, () => o);
     const staff = kit.api(await kit.invite('Şube Müdürü', [{ branchId: o.branchId }], 'Deneme Müdürü'));
+    await api.put('/modules/POS').send({ enabled: false }).expect(200);
     await staff.get(url).expect(403);
     await staff.put(item).send(install).expect(403);
     await api.get(endpoint(other.branchId)).expect(404);

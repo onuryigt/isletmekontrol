@@ -11,7 +11,7 @@ describe('davette özlük bilgileri', () => {
     const { api } = renderApp(`/davet#${token}`, {
       routes: {
         ...signedInRoutes(staffAccess()),
-        'GET /invitations/preview': { accountName: 'Yılmaz Gıda', email: 'mehmet@ornek.com', roleName: 'Personel', expiresAt: '2026-12-18T00:00:00Z', hasUser: false },
+        'POST /invitations/preview': { accountName: 'Yılmaz Gıda', email: 'mehmet@ornek.com', roleName: 'Personel', expiresAt: '2026-12-18T00:00:00Z', hasUser: false },
         'POST /invitations/accept': { accessToken: 'davetli', accountId: ACCOUNT_ID },
       },
     });
