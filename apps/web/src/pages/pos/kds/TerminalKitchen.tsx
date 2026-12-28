@@ -252,7 +252,24 @@ export function KitchenTools({ api, ticket, summary, send, disabled, open, toggl
       }
     }, 'Baskı isteği kuyruğa alındı.');
   }
-  const command = (cmd: TicketCommand) => act(async () => { await send(cmd); select([]); });
+  // Hızlı yanıt çift dokunuşu iki baskıya dönüştürmesin. Masa değişince
+  // yeni hesap beklemez, önceki hesaba dönünce koruma sürer.
+  const [recentPrints, setRecentPrints] = useState<ReadonlySet<string>>(new Set());
+  const billKey = 'bill:' + ticket?.id;
+  const holdPrint = (key: string) => {
+    setRecentPrints(keys => new Set(keys).add(key));
+    window.setTimeout(() => setRecentPrints(keys => {
+      const next = new Set(keys);
+      next.delete(key);
+      return next;
+    }), 2000);
+  };
+  const command = (cmd: TicketCommand) => act(async () => {
+    try { await send(cmd); } finally {
+      if (cmd.type === 'PRINT_BILL') holdPrint(billKey);
+    }
+    select([]);
+  });
   const lineIds = selected.filter(id => summary?.lines.some(l => l.lineId === id));
   const hasChild = summary?.lines.some(l => l.parentLineId && lineIds.includes(l.lineId));
   const [dismissed, dismiss] = useState(false);
@@ -267,14 +284,17 @@ export function KitchenTools({ api, ticket, summary, send, disabled, open, toggl
     const result = await printRequest(api, {
       kind, clientRequestId: newOpId(), printerId: printerId || undefined,
       ...(last ? { ticketId: last.id } : { message: kind === 'MESSAGE' ? message : undefined, tableId: ticket?.tableId ?? undefined, ticketId: ticket?.id }),
-    }, tr, reprint ? tr('Son fiş kuyruğa alındı.', 'Last receipt queued.') : tr('İş kuyruğa alındı.', 'Job queued.'));
+    }, tr, reprint ? tr('Son fiş kuyruğa alındı.', 'Last receipt queued.') : tr('İş kuyruğa alındı.', 'Job queued.')).finally(() => {
+      // Köprü kapalıyken uyarı gelir ama fiş zaten kuyruğa girmiş olabilir.
+      if (reprint) holdPrint('last');
+    });
     if (kind === 'MESSAGE') write('');
     return result;
   }, result => result);
   return <>
     <Box data-ticket-secondary><Row>
       <Button variant="outlined" onClick={() => toggle(true)}>Mutfak ve fiş</Button>
-      {ticket && <Button startIcon={<PrintOutlinedIcon />} disabled={busy || disabled} onClick={() => command({ type: 'PRINT_BILL' })}>Hesap yazdır</Button>}
+      {ticket && <Button startIcon={<PrintOutlinedIcon />} disabled={busy || disabled || recentPrints.has(billKey)} onClick={() => command({ type: 'PRINT_BILL' })}>Hesap yazdır</Button>}
       <DrawerShortcut />
     </Row></Box>
     <Row>
@@ -329,8 +349,8 @@ export function KitchenTools({ api, ticket, summary, send, disabled, open, toggl
         </>}
         <Row>
           <Pick label="Yazıcı" empty={defaultName || 'Varsayılan'} value={printerId} options={names(printers)} onChange={pick} />
-          {ticket && <Button disabled={busy || disabled} onClick={() => command({ type: 'PRINT_BILL', printerId: printerId || undefined })}>Hesap fişi</Button>}
-          {canReprint && <Button disabled={busy} onClick={() => request('REPRINT_BILL')}>Son fişi bas</Button>}
+          {ticket && <Button disabled={busy || disabled || recentPrints.has(billKey)} onClick={() => command({ type: 'PRINT_BILL', printerId: printerId || undefined })}>Hesap fişi</Button>}
+          {canReprint && <Button disabled={busy || recentPrints.has('last')} onClick={() => request('REPRINT_BILL')}>Son fişi bas</Button>}
           <Button disabled={busy || !printerId} onClick={() => request('TEST')}>Yazıcıyı dene</Button>
         </Row>
         {print?.failures.map(f => <Row key={f.id}>{f.printerName} · {f.errorCode} {f.error}

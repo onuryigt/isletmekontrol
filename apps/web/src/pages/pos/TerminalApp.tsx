@@ -170,7 +170,13 @@ export function TerminalApp({
   const [opening, setOpening] = useState<{ table: FloorTable; area: FloorArea } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(() => route === HISTORY_SCREEN);
   const opsFatal = useCallback((err: unknown) => onFatal(err), [onFatal]);
-  const opsState = useTerminalOps(api, live, opsFatal, membershipId, historyOpen || (tableSales && view.kind === 'floor'));
+  const opsState = useTerminalOps(api, live, opsFatal, membershipId);
+  const canHistory = opsState.ops?.can.viewClosedTickets === true;
+  const allowDates = opsState.ops?.can.viewPastTickets === true;
+  const historyScope = [membershipId, allowDates, opsState.ops?.can.viewAllTickets === true].join(':');
+  // Adresle ilk açılışta izin yanıtını bekle. Açık geçmişi değişen kapsama devretme.
+  const [openedScope, setOpenedScope] = useState<string | null>(null);
+  const historyVisible = historyOpen && canHistory && (openedScope === null || openedScope === historyScope);
   const floorOnly = tableSales && view.kind === 'floor' && online;
   const subscribeTickets = live.subscribe;
   const limitedTo = opsState.ops?.can.viewAllTickets === true ? undefined : membershipId;
@@ -387,9 +393,11 @@ export function TerminalApp({
 
   // ---- D1-2: önceki adisyonlar (durumu adreste: ?ekran=onceki&bas=…&sayfa=…&adisyon=…) ----
   const [historyAction, setHistoryAction] = useState<ClosedAction | null>(null);
-  useIdleHold(historyOpen || !!opening || !!chooser || openBusy || (stockOpen && view.kind === 'floor' && !!cfg?.can?.stockOut));
+  useIdleHold(historyVisible || !!opening || !!chooser || openBusy || (stockOpen && view.kind === 'floor' && !!cfg?.can?.stockOut));
   const tz = home.terminal.timezone;
   const [hFilter, setHFilter] = useState<ReceiptFilter>(() => filterFromSearch(window.location.search, new Date(), tz));
+  // Tarih izni yoksa aralığı sunucu açık kasaya göre belirler.
+  const historyFilter = useMemo(() => allowDates ? hFilter : { ...hFilter, from: '', to: '' }, [allowDates, hFilter]);
   const [hDetail, setHDetail] = useState<string | null>(() => historyOpen ? new URLSearchParams(window.location.search).get('adisyon') : null);
   const [drawerView, setDrawerView] = useState<DrawerView | undefined>(() => {
     if (!canTakePayment(cfg.role)) return;
@@ -402,22 +410,35 @@ export function TerminalApp({
     : activeId ? 'adisyon'
     : view.kind === 'floor' ? (settings.startPage === 'TABLES' ? null : 'masalar')
     : tableSales && settings.startPage === 'TABLES' && !view.ticket ? 'hizli' : null;
+  useLayoutEffect(() => {
+    if (historyVisible) {
+      setOpenedScope(historyScope);
+    } else if (!historyOpen || openedScope !== null || !opsState.loading) {
+      setOpenedScope(null);
+      if (!historyOpen) return;
+      setHistoryOpen(false);
+      setHistoryAction(null);
+      setHDetail(null);
+      setHFilter(defaultFilter(new Date(), tz));
+    }
+  }, [historyVisible, historyScope, openedScope, historyOpen, opsState.loading, tz]);
   useEffect(() => {
     const { pathname, search, hash } = window.location;
-    const next = historyOpen ? filterToSearch(hFilter, search, { ekran: HISTORY_SCREEN, adisyon: hDetail }, new Date(), tz) : filterToSearch(defaultFilter(new Date(), tz), search, { ekran: pathname === '/satis' ? page : null, adisyon: pathname === '/satis' && page === 'adisyon' ? activeId : null }, new Date(), tz);
+    if (historyOpen && opsState.loading) return;
+    const next = historyVisible ? filterToSearch(historyFilter, search, { ekran: HISTORY_SCREEN, adisyon: hDetail }, new Date(), tz) : filterToSearch(defaultFilter(new Date(), tz), search, { ekran: pathname === '/satis' ? page : null, adisyon: pathname === '/satis' && page === 'adisyon' ? activeId : null }, new Date(), tz);
     if (next !== search) window.history.replaceState(window.history.state, '', `${pathname}${next}${hash}`);
-  }, [historyOpen, hFilter, hDetail, tz, page, activeId]);
+  }, [historyOpen, historyVisible, opsState.loading, historyFilter, hDetail, tz, page, activeId]);
   // Masa planından ya da doğrudan adresle açıldığında paket henüz önbellekte olmayabilir.
   const [methods, setMethods] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {
-    if (!historyOpen) return;
+    if (!historyVisible) return;
     let active = true;
     setMethods(readCachedPackage(home.terminal.id)?.paymentMethods ?? []);
     void api.menu().then(pkg => {
       if (active) setMethods(pkg.paymentMethods);
     }, err => { if (active) onFatal(err); });
     return () => { active = false; };
-  }, [historyOpen, home.terminal.id, api, onFatal]);
+  }, [historyVisible, home.terminal.id, api, onFatal]);
   const historyOptions = useMemo(
     () => ({
       staff: home.staff.map((x) => ({ membershipId: x.membershipId, name: x.name })),
@@ -452,8 +473,17 @@ export function TerminalApp({
   const firstTool = useRef(destination === 'tasks' || destination === 'shift' ? destination : undefined);
   useEffect(() => { firstTool.current = undefined; }, []);
   const shell = useMemo<PosShell>(
-    () => ({ deliveryShortcut: settings.deliveryShortcut, onDrawer: canTakePayment(cfg.role) ? setDrawerView : undefined, onHistory: () => setHistoryOpen(true), onHistorySearch: () => { setHFilter(searchFilter(new Date(), tz)); setHistoryOpen(true); }, canManage: !!cfg.can?.manage, status, bridgeName: cfg.bridge?.name ?? null }),
-    [cfg.role, cfg.can?.manage, status, cfg.bridge, settings.deliveryShortcut, tz],
+    () => ({
+      deliveryShortcut: settings.deliveryShortcut,
+      onDrawer: canTakePayment(cfg.role) ? setDrawerView : undefined,
+      onHistory: canHistory ? () => setHistoryOpen(true) : undefined,
+      onHistorySearch: canHistory ? () => {
+        setHFilter(allowDates ? searchFilter(new Date(), tz) : defaultFilter(new Date(), tz));
+        setHistoryOpen(true);
+      } : undefined,
+      canManage: !!cfg.can?.manage, status, bridgeName: cfg.bridge?.name ?? null,
+    }),
+    [cfg.role, cfg.can?.manage, status, cfg.bridge, settings.deliveryShortcut, tz, canHistory, allowDates],
   );
 
   // POS-4b: masa planından taşıma/birleştirme (menü ve sürükle-bırak); yetkiler işlem ayarından.
@@ -552,7 +582,7 @@ export function TerminalApp({
           <TerminalTools initialTool={firstTool.current} onFloor={goFloor} onPendingTickets={setPendingTickets} api={api} live={live} onFatal={onFatal} />
         </Box>
       ) : (
-        <SaleScreen menus={menus} initialTool={firstTool.current}
+        <SaleScreen opsState={opsState} menus={menus} initialTool={firstTool.current}
           onOccupied={setOccupied}
           onTableTicket={setTableTicket}
           key={view.key}
@@ -614,10 +644,13 @@ export function TerminalApp({
           </Alert>
         ) : undefined}
       </Snackbar>
-      <HistoryScreen
-        open={historyOpen}
-        filter={hFilter}
-        detailId={historyAction ? null : hDetail}
+      {/* Normal kapatmada bekleyen baskı korunur. Yetki değişirse eski içerik atılır. */}
+      {canHistory && <HistoryScreen
+        key={historyScope}
+        allowDates={allowDates}
+        open={historyVisible}
+        filter={historyFilter}
+        detailId={historyVisible && !historyAction ? hDetail : null}
         onAction={canTakePayment(cfg.role) ? setHistoryAction : undefined}
         onReprint={id => printRequest(api, {
           kind: 'REPRINT_BILL', ticketId: id, clientRequestId: newOpId(),
@@ -633,8 +666,8 @@ export function TerminalApp({
           setHDetail(null);
           setHFilter(defaultFilter(new Date(), tz));
         }}
-      />
-      {historyAction && (
+      />}
+      {historyVisible && historyAction && (
         <ClosedTicketAction
           action={historyAction}
           api={api}
@@ -644,6 +677,7 @@ export function TerminalApp({
           onClose={() => setHistoryAction(null)}
           notify={setNotice}
           onReopened={(ticket) => {
+            setHistoryAction(null);
             setHistoryOpen(false);
             setHDetail(null);
             // Sürmekte olan satışın kuyruğunu bırakma. Açılan adisyon Bekleyenler'den seçilebilir.
