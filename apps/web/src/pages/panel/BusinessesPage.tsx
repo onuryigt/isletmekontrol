@@ -279,7 +279,8 @@ function BusinessDialog({ business, onClose }: { business: Business | null; onCl
   const [f, setF] = useState<Form>(business ? toForm(business) : EMPTY);
   const save = useAccountMutation<Form>(
     (api, form) => (business ? api.patch(`/businesses/${business.id}`, businessBody(form, true)) : api.post('/businesses', businessBody(form, false))),
-    ['businesses', 'branches'],
+    // Ad başlıkta ve hesap seçicide de görünür; onlar da tazelenir.
+    ['businesses', 'branches', 'access', 'me'],
   );
   const taxProblem = taxNumberProblem(f.taxNumber);
   const set = (k: keyof Form) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
