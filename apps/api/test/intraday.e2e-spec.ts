@@ -70,6 +70,8 @@ describe('gün içi ciro uyarıları ve bildirim tercihleri', () => {
     app = await createTestApp({ notificationChannels: [new PushChannel(sender)] });
     A = await signup(app, 'Gün İçi Kafe');
     B = await signup(app, 'Başka Kafe');
+    // Satış ekranının bildirim kategorileri bu dosyanın konusu değil.
+    await api(A).put('/modules/POS').send({ enabled: false }).expect(200);
     kadikoyId = (await api(A).post('/branches').send({ businessId: A.businessId, name: 'Kadıköy' }).expect(201)).body.id;
     mgr = await invite('Şube Müdürü', [{ branchId: A.branchId }], 'Müdür Merkez');
     ali = await invite('Personel', [{ branchId: A.branchId }], 'Ali Merkez');
