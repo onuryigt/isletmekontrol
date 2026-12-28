@@ -29,6 +29,8 @@ const dict: Dictionary = {
   'Kendi anahtarımı kullan': 'Use my own key',
   'Kendi anahtarınız kullanılır; ücreti sağlayıcınız alır.': 'Your own key is used; your provider charges for it.',
   'Kendi satış ve stok sayılarınızdan hazırlanır, kredi harcamaz.': 'Prepared from your own sales and stock numbers; uses no credits.',
+  'kısmi görünüm: {toplam} satırın ilk {n} satırı': 'partial view: first {n} of {toplam} rows',
+  'kısmi görünüm: ilk {n} satır': 'partial view: first {n} rows',
   'Konuşma uzadı. Her soru önceki mesajlarla birlikte gönderilir; yeni konuda yeni konuşma açmak daha az kredi harcar.': 'This conversation is getting long. Every question is sent with the earlier messages; starting a new conversation for a new topic uses fewer credits.',
   'Konuşmayı aç': 'Open conversation',
   'Kopyalanamadı. Metni seçip elle kopyalayın.': 'Could not copy. Select the text and copy it manually.',

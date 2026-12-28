@@ -181,7 +181,7 @@ export interface AiMessage {
   durationMs?: number | null;
   attempts?: number | null;
   totalCredits?: number | null;
-  reports?: { key: string; label: string; path: string | null; ok: boolean; durationMs: number }[] | null;
+  reports?: { key: string; label: string; path: string | null; ok: boolean; durationMs: number; /** Listenin bir kısmı okundu; toplam bilinmiyorsa null. */ partial?: { rows: number; of: number | null } }[] | null;
   /** Fotoğraf ya da PDF ile sorulduysa dosya türü. */
   fileType?: string | null;
   /** Yanıt uzunluk sınırında kesildi. */

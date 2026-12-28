@@ -84,13 +84,20 @@ export interface ReportRead {
   path: string | null;
   ok: boolean;
   durationMs: number;
+  /** Yalnız listenin bir kısmı okunduysa: okunan ve toplam satır (toplam bilinmiyorsa null). */
+  partial?: { rows: number; of: number | null };
 }
 
 /** Aracın iç çıktısı: dayandığı kayıtlar `run` içinde yetkiye göre bağlantıya çevrilir. */
-type RunnerResult = Omit<ToolResult, 'tool'> & { records?: (Omit<ToolRecord, 'branch'> & { branchId?: string })[] };
+type RunnerResult = Omit<ToolResult, 'tool'> & {
+  /** Tablo kesilmeden önceki satır sayısı; sorgunun kendisi sınıra dayandıysa null. */
+  rowCount?: number | null;
+  records?: (Omit<ToolRecord, 'branch'> & { branchId?: string })[] };
 
 const DEFAULT_TZ = 'Europe/Istanbul';
 const ROW_LIMIT = 15;
+/** Sayısı sorguda sınırlanan listelerin üst sınırı. */
+const TAKE = 200;
 
 interface ToolBranch {
   id: string;
@@ -112,6 +119,13 @@ export interface ToolInput {
   categories?: string[];
   /** Verilirse okunan her rapor buraya yazılır. */
   reads?: ReportRead[];
+}
+
+/** Liste kesildiyse kaç satırın okunduğu; tamamı okunduysa boş. */
+function partialRead(out: RunnerResult | null): Pick<ReportRead, 'partial'> {
+  if (!out || out.denied || !out.table || out.rowCount === undefined) return {};
+  const rows = out.table.rows.length;
+  return out.rowCount === null || out.rowCount > rows ? { partial: { rows, of: out.rowCount } } : {};
 }
 
 type Runner = (access: Access, now: Date, input: ToolInput) => Promise<RunnerResult>;
@@ -249,13 +263,13 @@ export class AiToolsService {
     const read = (out: RunnerResult | null) => {
       if (meta.combined || !input.reads) return;
       const source = out?.denied ? undefined : out?.sources[0];
-      input.reads.push({ key, label: source?.label ?? meta.question, path: source?.path || null, ok: !!out && !out.denied, durationMs: Math.round(performance.now() - began) });
+      input.reads.push({ key, label: source?.label ?? meta.question, path: source?.path || null, ok: !!out && !out.denied, durationMs: Math.round(performance.now() - began), ...partialRead(out) });
     };
     try {
       const units = await this.coverage(key, access);
       if (units && input.answered && input.answered.units !== units) return { tool: key, text: UNITS_CHANGED, sources: [], denied: true };
-      const { records, ...out } = await runner(access, now, input);
-      read(out);
+      const { records, rowCount, ...out } = await runner(access, now, input);
+      read({ ...out, rowCount });
       // k4-sadakat (78): kayıt kaynakları; kimliği ham çıktıda olmayan ya da açma izni olmayan düşer.
       const linked = recordSources(access, await this.withBranches(access, records), out.data);
       return { tool: key, ...out, sources: [...out.sources, ...linked], ...(units && !out.denied ? { answered: { units } } : {}) };
@@ -382,6 +396,7 @@ export class AiToolsService {
             .slice(0, ROW_LIMIT)
             .map((s) => [s.personName, s.branchName, `${clock(s.startsAt, tz)}–${clock(s.endsAt, tz)}`, s.firstClockIn ? clock(s.firstClockIn, tz) : '-', stateText(s)]),
         },
+        rowCount: late.length,
         sources,
         data: { day: t.day, late: late.map((s) => ({ membershipId: s.membershipId, person: s.personName, branch: s.branchName, startsAt: s.startsAt, lateMinutes: s.lateMinutes, state: s.state })) },
         records: personRecords(late),
@@ -411,6 +426,7 @@ export class AiToolsService {
       return {
         text,
         table: rows.length ? { columns: ['Kişi', 'Şube', 'Giriş', 'Durum'], rows: rows.slice(0, ROW_LIMIT) } : undefined,
+        rowCount: rows.length,
         sources,
         data: { inside: total, onBreak, notArrived: notArrived.length, people: people.map((p) => ({ membershipId: p.membershipId, person: p.personName })) },
         records: personRecords(people),
@@ -495,6 +511,7 @@ export class AiToolsService {
             ? `Bu hafta ${over.length} kişi planda haftalık sınırını aşıyor; toplam ${hoursText(over.reduce((a, o) => a + o.minutes - o.limit, 0))} fazla.`
             : `Bu haftanın planında haftalık sınırını aşan kimse yok (${per.size} kişi planlı).`,
           table: over.length ? { columns: ['Kişi', 'Planlı', 'Sınır', 'Fazla'], rows: over.slice(0, ROW_LIMIT).map((o) => [o.name, hoursText(o.minutes), `${hoursText(o.limit)} (${sourceLabel[o.source]})`, hoursText(o.minutes - o.limit)]) } : undefined,
+          rowCount: over.length,
           sources,
           data: { weekStart: monday, over: over.map((o) => ({ person: o.name, plannedMinutes: o.minutes, limitMinutes: o.limit, limitSource: o.source })) },
         };
@@ -510,7 +527,7 @@ export class AiToolsService {
           where: { branchId: { in: branches.map((b) => b.id) }, status: 'PENDING', workDate: { gte: since } },
           select: { workDate: true, declaredMinutes: true, branchId: true, membershipId: true },
           orderBy: { workDate: 'desc' },
-          take: 200,
+          take: TAKE,
         });
         const name = new Map(branches.map((b) => [b.id, b.name]));
         const members = rows.length ? await tx.membership.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.membershipId))] } }, select: { id: true, user: { select: { fullName: true } } } }) : [];
@@ -519,6 +536,7 @@ export class AiToolsService {
         return {
           text: rows.length ? `Son 30 günde onay bekleyen ${rows.length} fazla mesai kaydı var; toplam ${hoursText(total)}.` : 'Onay bekleyen fazla mesai kaydı yok.',
           table: rows.length ? { columns: ['Kişi', 'Gün', 'Şube', 'Süre'], rows: rows.slice(0, ROW_LIMIT).map((r) => [person.get(r.membershipId) ?? '', dmy(r.workDate.toISOString().slice(0, 10)), name.get(r.branchId) ?? '', hoursText(r.declaredMinutes)]) } : undefined,
+          rowCount: rows.length < TAKE ? rows.length : null,
           sources,
           data: { count: rows.length, totalMinutes: total, people: [...person.keys()] },
           records: rows.map((r) => ({ kind: 'person' as const, id: r.membershipId, label: person.get(r.membershipId) ?? '', branchId: r.branchId })).filter((r) => r.label),
@@ -552,6 +570,7 @@ export class AiToolsService {
         return {
           text: mine.length ? `Bu hafta ${mine.length} onaylı izin var; bugün ${todayCount} kişi izinde.` : 'Bu hafta onaylı izin yok.',
           table: mine.length ? { columns: ['Kişi', 'Tür', 'Başlangıç', 'Bitiş'], rows: mine.slice(0, ROW_LIMIT).map((r) => [r.membership.user.fullName, LEAVE_TYPE_LABEL[r.type] ?? 'İzin', dmy(iso(r.startDate)), dmy(iso(r.endDate))]) } : undefined,
+          rowCount: mine.length,
           sources,
           data: { weekStart: monday, count: mine.length, today: todayCount },
         };
@@ -574,6 +593,7 @@ export class AiToolsService {
         return {
           text: rows.length ? `Yarın (${dmy(tomorrow)}) ${rows.length} vardiyada ${people} kişi çalışıyor.` : `Yarın (${dmy(tomorrow)}) için planlanmış vardiya yok.`,
           table: rows.length ? { columns: ['Kişi', 'Saat', 'Şube'], rows: rows.slice(0, ROW_LIMIT * 2).map((r) => [r.membership.user.fullName, formatShiftRange(r.startsAt, r.endsAt, tz), name.get(r.branchId) ?? '']) } : undefined,
+          rowCount: rows.length,
           sources,
           data: { day: tomorrow, shifts: rows.length, people, membershipIds: [...new Set(rows.map((r) => r.membershipId))] },
           records: personRecords(rows.map((r) => ({ membershipId: r.membershipId, personName: r.membership.user.fullName, branchId: r.branchId }))),
@@ -595,6 +615,7 @@ export class AiToolsService {
         return {
           text: rows.length ? `Önümüzdeki 7 günde ${rows.length} açık vardiya henüz dolmadı; ${rows.filter((r) => r._count.applications === 0).length} tanesine başvuru yok.` : 'Önümüzdeki 7 günde boşta açık vardiya yok.',
           table: rows.length ? { columns: ['Saat', 'Şube', 'Başvuru'], rows: rows.slice(0, ROW_LIMIT).map((r) => [formatShiftRange(r.startsAt, r.endsAt, tz), name.get(r.branchId) ?? '', r._count.applications]) } : undefined,
+          rowCount: rows.length,
           sources,
           data: { count: rows.length },
         };
@@ -620,6 +641,7 @@ export class AiToolsService {
       return {
         text: !rules ? 'Kadro kuralı tanımlı değil; Planlama ayarlarından şube için en az kişi sayısı girebilirsiniz.' : under ? `Bu haftanın planında ${under} saat aralığında en az kişi sayısı karşılanmıyor.` : 'Bu haftanın planı kadro kurallarını karşılıyor.',
         table: rows.length ? { columns: ['Şube', 'Gün', 'Saat', 'Planlı / gerekli'], rows: rows.slice(0, ROW_LIMIT) } : undefined,
+        rowCount: rows.length,
         sources,
         data: { rules, under },
       };
@@ -635,12 +657,13 @@ export class AiToolsService {
           where: { branchId: { in: branches.map((b) => b.id) }, status: 'OPEN', submittedAt: null, dueAt: { lt: now, gte: new Date(now.getTime() - 7 * 86_400_000) } },
           select: { title: true, dueAt: true, branchId: true, assignee: { select: { user: { select: { fullName: true } } } } },
           orderBy: { dueAt: 'asc' },
-          take: 200,
+          take: TAKE,
         });
         const name = new Map(branches.map((b) => [b.id, b.name]));
         return {
           text: rows.length ? `Son 7 günde son zamanı geçmiş ${rows.length} açık görev var.` : 'Son 7 günde geciken görev yok.',
           table: rows.length ? { columns: ['Görev', 'Şube', 'Sorumlu', 'Son zaman'], rows: rows.slice(0, ROW_LIMIT).map((r) => [r.title, name.get(r.branchId) ?? '', r.assignee?.user.fullName ?? '-', `${dmy(dayIn(r.dueAt!, tz))} ${clock(r.dueAt!, tz)}`]) } : undefined,
+          rowCount: rows.length < TAKE ? rows.length : null,
           sources,
           data: { count: rows.length },
         };
@@ -664,6 +687,7 @@ export class AiToolsService {
         return {
           text: e.total.count ? `Bu ay (${dmy(from)}–${dmy(today)}) ${e.total.count} gider kaydı var. ${NO_AMOUNT} Giderler sayfasında bir şube seçin.` : none,
           table: rows.length ? { columns: ['Kategori', 'Kayıt'], rows: rows.slice(0, ROW_LIMIT).map((c) => [c.name, c.count]) } : undefined,
+          rowCount: rows.length,
           sources,
           data: { from, to: today, count: e.total.count, currency: null, currencies: info.currencies },
         };
@@ -677,6 +701,7 @@ export class AiToolsService {
           ? `Bu ay (${dmy(from)}–${dmy(today)}) ${e.total.count} gider kaydı, toplam ${tl(e.total.amount)}.${ratio !== null && ratio !== undefined ? ` Ciroya oranı %${ratio.toLocaleString('tr-TR')}.` : ''}`
           : none,
         table: e.byCategory.length ? { columns: ['Kategori', 'Tutar', 'Kayıt', 'Pay'], rows: e.byCategory.slice(0, ROW_LIMIT).map((c) => [c.name, tl(c.amount), c.count, `%${c.sharePct.toLocaleString('tr-TR')}`]) } : undefined,
+        rowCount: e.byCategory.length,
         sources,
         data: { from, to: today, total: e.total.amount, count: e.total.count, currency, unit: 'kuruş' },
       };
@@ -761,7 +786,8 @@ export class AiToolsService {
       // Fatura listesiyle aynı kapsam: soranın görebildiği şubelerin silinmemiş belgeleri.
       const l = await this.invoices.list(access, { q });
       const exact = l.items.filter((i) => i.documentNo?.toLocaleLowerCase('tr-TR') === q.toLocaleLowerCase('tr-TR'));
-      const rows = (exact.length ? exact : l.items).slice(0, FIND_LIMIT);
+      const found = exact.length ? exact : l.items;
+      const rows = found.slice(0, FIND_LIMIT);
       if (!rows.length) return { text: `"${q}" ile eşleşen fatura görebildiğiniz şubelerde bulunamadı.`, sources, data: { query: q, invoices: [] } };
       const one = rows[0];
       const { code, tl } = await this.moneyOf(access, rows.map((i) => i.businessId));
@@ -772,6 +798,7 @@ export class AiToolsService {
             ? `${one.documentNo ?? 'Numarasız'} numaralı ${one.kindLabel.toLocaleLowerCase('tr-TR')}: ${one.partyName ?? '-'}, ${dmy(one.documentDate)}, ${tl(one.businessId, one.grandTotal)}${openText(one)} (${one.statusLabel.toLocaleLowerCase('tr-TR')}, ${one.branchName}).`
             : `"${q}" ile eşleşen ${rows.length} belge bulundu.`,
         table: rows.length > 1 ? { columns: ['Belge', 'Tür', 'Cari', 'Tarih', 'Tutar', 'Durum'], rows: rows.map((i) => [i.documentNo ?? '-', i.kindLabel, i.partyName ?? '-', dmy(i.documentDate), tl(i.businessId, i.grandTotal), i.statusLabel]) } : undefined,
+        rowCount: found.length,
         sources,
         data: {
           query: q,
@@ -798,6 +825,7 @@ export class AiToolsService {
             ? `${one.name} (${one.businessName}): ${balance(one)}${one.overduePayable || one.overdueReceivable ? `; vadesi geçen borç ${tl(one.businessId, one.overduePayable)}, alacak ${tl(one.businessId, one.overdueReceivable)}` : ''}.${l.partialScope ? ' Bakiye yalnız görebildiğiniz şubelerin belgelerinden hesaplandı.' : ''}`
             : `"${q}" ile eşleşen ${rows.length} cari kart bulundu.`,
         table: rows.length > 1 ? { columns: ['Cari', 'İşletme', 'Borç', 'Alacak'], rows: rows.map((p) => [p.name, p.businessName, tl(p.businessId, p.payable), tl(p.businessId, p.receivable)]) } : undefined,
+        rowCount: l.items.length,
         sources,
         data: {
           query: q,

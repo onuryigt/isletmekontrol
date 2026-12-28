@@ -29,6 +29,8 @@ const dict: Dictionary = {
   'Kendi anahtarımı kullan': 'Использовать свой ключ',
   'Kendi anahtarınız kullanılır; ücreti sağlayıcınız alır.': 'Используется ваш собственный ключ; оплату взимает ваш поставщик.',
   'Kendi satış ve stok sayılarınızdan hazırlanır, kredi harcamaz.': 'Готовятся по вашим данным о продажах и запасах, кредиты не расходуются.',
+  'kısmi görünüm: {toplam} satırın ilk {n} satırı': 'частичный просмотр: первые {n} строк из {toplam}',
+  'kısmi görünüm: ilk {n} satır': 'частичный просмотр: первые {n} строк',
   'Konuşma uzadı. Her soru önceki mesajlarla birlikte gönderilir; yeni konuda yeni konuşma açmak daha az kredi harcar.': 'Разговор стал длинным. Каждый вопрос отправляется вместе с предыдущими сообщениями; новый разговор для новой темы расходует меньше кредитов.',
   'Konuşmayı aç': 'Открыть разговор',
   'Kopyalanamadı. Metni seçip elle kopyalayın.': 'Не удалось скопировать. Выделите текст и скопируйте вручную.',
