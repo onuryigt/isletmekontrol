@@ -615,6 +615,24 @@ describe('eski sunucu', () => {
     note: 'not-' + i, reason: i % 2 ? 'SALE' : 'NO_SALE', status: i % 3 ? 'OK' : 'FAILED', staffName: i < 30 ? 'Ayşe' : 'Mehmet',
   }));
 
+  it('skip sunucusunda merkez ve kişi süzgeçlerini izleyen sayfaya da taşır', async () => {
+    const list = many(4, i => ({ branchId: i === 0 ? KADIKOY : MERKEZ, note: 'Kayıt ' + i }));
+    open(({ query }: FakeRequest) => {
+      if (query.has('limit')) return badRequest(['property limit should not exist']);
+      const skip = Number(query.get('skip'));
+      const found = list.filter(r => !query.has('branchId') || r.branchId === query.get('branchId'));
+      return { from: list[3].at, to: NOW, total: found.length, pageSize: 2,
+        staff: [{ id: AYSE, name: 'Ayşe' }], summary: summaryOf(found), items: found.slice(skip, skip + 2) };
+    });
+    await totals(1, 1, 0);
+    await choose('Şube', 'Tüm şubeler');
+    await totals(4, 4, 0);
+    await choose('Personel', 'Ayşe');
+    await screen.findByText('Kayıt 3');
+    expect(last()).toEqual({ staffId: AYSE, skip: '2', from: list[3].at, to: NOW });
+    expect(screen.queryByRole('combobox', { name: 'Terminal' })).toBeNull();
+  });
+
   it('skip sayfalarında en eski 100 satışsız açılışı da bulur ve ilk dönemi sabitler', async () => {
     const list = many(1100, i => ({ reason: i < 1000 ? 'SALE' : 'NO_SALE', note: 'Kayıt ' + i }));
     const range = windowOf(new URLSearchParams());
@@ -623,13 +641,15 @@ describe('eski sunucu', () => {
     open(({ query }: FakeRequest) => {
       if (query.has('limit')) return badRequest(['property limit should not exist']);
       const skip = Number(query.get('skip'));
-      return { from, to, total: list.length, pageSize: 1000, staff: [], summary: summaryOf(list), items: list.slice(skip, skip + 1000) };
+      const found = list.filter(r => !query.has('reason') || r.reason === query.get('reason'));
+      return { from, to, total: found.length, pageSize: 1000, staff: [], summary: summaryOf(list), items: found.slice(skip, skip + 1000) };
     });
     await totals(1100, 1100, 0);
     await choose('Neden', 'Satışsız');
     await pageText('1–25 / 100');
     expect(screen.getByText('Kayıt 1000')).toBeVisible();
-    expect(last()).toEqual({ branchId: KADIKOY, from, to, skip: '1000' });
+    expect(queries()).toContainEqual({ branchId: KADIKOY, from, to, skip: '1000' });
+    expect(last()).toEqual({ branchId: KADIKOY, reason: 'NO_SALE' });
     expect(screen.queryByText(/kaydı tarar/)).toBeNull();
   });
 
@@ -651,13 +671,14 @@ describe('eski sunucu', () => {
   });
 
   it('skip ve pageSize kullanan sunucuda şube kayıtlarını açar, adisyon numarasını satış kimliği saymaz', async () => {
-    const list = rows();
+    const allRows = rows();
     open(({ query }: FakeRequest) => {
       if (query.has('limit')) return badRequest(['property limit should not exist', 'property offset should not exist']);
+      const list = allRows.filter(r => !query.has('reason') || r.reason === query.get('reason'));
       const { from, to } = windowOf(query);
       return {
         from: new Date(from).toISOString(), to: new Date(to).toISOString(),
-        total: list.length, pageSize: 1000, staff: [], summary: summaryOf(list),
+        total: list.length, pageSize: 1000, staff: [], summary: summaryOf(allRows),
         items: list.map((r, i) => ({ ...r, ticketNumber: i + 100, saleId: undefined })),
       };
     });
@@ -668,7 +689,7 @@ describe('eski sunucu', () => {
     await screen.findByText('#125');
     await choose('Neden', 'Satışsız');
     await pageText('1–25 / 30');
-    expect(queries()).toEqual([FIRST, { branchId: KADIKOY }]);
+    expect(queries()).toEqual([FIRST, { branchId: KADIKOY }, { branchId: KADIKOY, reason: 'NO_SALE' }]);
   });
 
   it('400 alınca yalnız şubeyle yeniden sorar; süzgeç ve sayfa ekranda çalışır, bütün şubeler sunulmaz', async () => {

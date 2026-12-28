@@ -41,6 +41,7 @@ type Log = {
   items: Entry[];
   total?: number;
   pageSize?: number;
+  staff?: { id: string | null; name: string | null }[];
   options?: {
     staff: { id: string; name: string }[];
     terminals: { id: string; name: string; branchName: string; branchId?: string; businessName?: string; removed?: boolean }[];
@@ -135,6 +136,7 @@ function LogView({ branch, units, changeBranch }: {
   const { api, accountId } = useSession();
   const [all, setAll] = useState(false);
   const [modern, setModern] = useState<boolean>();
+  const [skipPages, setSkipPages] = useState(false);
   const [staff, setStaff] = useState(none);
   const [terminal, setTerminal] = useState(none);
   const staffId = staff.id;
@@ -194,7 +196,7 @@ function LogView({ branch, units, changeBranch }: {
     setWindowRange(undefined);
     setSale(undefined);
     resetPage();
-    if (modern === false) setModern(undefined);
+    if (modern === false && !skipPages) setModern(undefined);
   }
   const from = custom ? dates.from : shift(today, period === 'week' ? -6 : period === 'yesterday' ? -1 : 0);
   const to = custom ? dates.to : period === 'yesterday' ? from : today;
@@ -211,6 +213,8 @@ function LogView({ branch, units, changeBranch }: {
     params.set('from', zonedIso(from, '00:00', tz));
     params.set('to', zonedIso(shift(to, 1), '00:00', tz));
   }
+  if (skipPages && reason) params.set('reason', reason);
+  if (skipPages && staffId) params.set('staffId', staffId);
   const base = '/pos/drawer/log?' + params.toString();
   params.set('limit', String(size));
   params.set('offset', String(page * size));
@@ -238,7 +242,9 @@ function LogView({ branch, units, changeBranch }: {
       async function readLegacy(first: Log) {
         const { total, pageSize, from, to } = first;
         if (first.options || !pageSize || !total || !from || !to || first.items.length !== pageSize || total <= pageSize) return first;
-        const args = new URLSearchParams({ branchId, from, to });
+        const args = new URLSearchParams(base.split('?')[1]);
+        args.set('from', from);
+        args.set('to', to);
         const items = [...first.items];
         const ids = new Set(items.map(row => row.id));
         for (let skip = pageSize; skip < total && skip < 10 * pageSize && !signal.aborted; skip += pageSize) {
@@ -281,10 +287,11 @@ function LogView({ branch, units, changeBranch }: {
     if (!log || q.isPlaceholderData) return;
     setLoaded(prev => prev.page === page && prev.size === size ? prev : { page, size });
     setModern(paged);
+    setSkipPages(!paged && !!log.pageSize && typeof log.total === 'number' && Array.isArray(log.staff));
     if (paged) setSearch('');
   }, [log, page, size, paged, q.isPlaceholderData]);
   const locale = currentLocale();
-  const staffOptions = useMemo(() => distinct(log?.options?.staff ?? []), [log]);
+  const staffOptions = useMemo(() => distinct(log?.options?.staff ?? log?.staff?.flatMap(s => s.id ? [{ id: s.id, name: s.name || '–' }] : []) ?? []), [log]);
   const staffNames = useMemo(() => new Map(staffOptions.map(o => [o.id, o.name])), [staffOptions]);
   const terminalNames = useMemo(() => {
     const labels = distinct(log?.options?.terminals ?? [], s => JSON.stringify([s.businessName, s.branchName, s.name, !!s.removed]));
@@ -302,7 +309,7 @@ function LogView({ branch, units, changeBranch }: {
       (!reason || item.reason === reason) && (!status || outcome(item) === status)
       && (!needle || [item.staffName, item.terminalName, item.note].some(v => v?.toLocaleLowerCase(locale).includes(needle))));
   }, [log, paged, needle, reason, status, locale]);
-  const partial = !paged && !!log && Math.max(log.total ?? 0, log.summary.total) > log.items.length;
+  const partial = !paged && !!log && (log.total ?? log.summary.total) > log.items.length;
   const total = paged ? (log?.total ?? rows.length) : rows.length;
   const visibleSize = q.isPlaceholderData ? loaded.size : size;
   const current = Math.min(q.isPlaceholderData ? loaded.page : page, Math.max(0, Math.ceil(total / visibleSize) - 1));
@@ -343,7 +350,7 @@ function LogView({ branch, units, changeBranch }: {
   const visible = paged ? rows : rows.slice(current * size, (current + 1) * size);
   return <>
     <PageHeader title={t('Çekmece kaydı')} subtitle={t('Kasa çekmecesinin açılma kayıtları')}
-      action={(units.length > 1 || modern) && (
+      action={(units.length > 1 || modern || skipPages) && (
         <TextField select size="small" label={t('Şube')} value={all ? '*' : branchId} sx={{ ...fieldLabels, minWidth: 190, maxWidth: '100%' }}
           onChange={e => {
             const id = e.target.value;
@@ -353,7 +360,7 @@ function LogView({ branch, units, changeBranch }: {
             resetPage();
             if (id !== '*') changeBranch(id);
           }}>
-          {modern && <MenuItem value="*">{t('Tüm şubeler')}</MenuItem>}
+          {(modern || skipPages) && <MenuItem value="*">{t('Tüm şubeler')}</MenuItem>}
           {units.map(b => <MenuItem key={b.id} value={b.id}>{b.businessName} · {b.name}</MenuItem>)}
         </TextField>
       )} />
@@ -386,18 +393,20 @@ function LogView({ branch, units, changeBranch }: {
           <MenuItem value="">{t('Tümü')}</MenuItem>
           {Object.entries(results).map(([k, label]) => <MenuItem key={k} value={k}>{t(label)}</MenuItem>)}
         </TextField>
-        {modern ? <>
+        {(modern || skipPages) && (
           <TextField select size="small" label={t('Personel')} value={staffId} onChange={e => { setPage(0); setStaff(staffOptions.find(s => s.id === e.target.value) ?? none); }}>
             <MenuItem value="">{t('Tümü')}</MenuItem>
             {staffId && !staffOptions.some(s => s.id === staffId) && <MenuItem value={staffId}>{staff.name}</MenuItem>}
             {staffOptions.map(s => <MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>)}
           </TextField>
+        )}
+        {modern ? (
           <TextField select size="small" label={t('Terminal')} value={terminalId} onChange={e => { setPage(0); setTerminal(terminalOptions.find(s => s.id === e.target.value) ?? none); }}>
             <MenuItem value="">{t('Tümü')}</MenuItem>
             {terminalId && !terminalOptions.some(s => s.id === terminalId) && <MenuItem value={terminalId}>{terminal.name}</MenuItem>}
             {terminalOptions.map(s => <MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>)}
           </TextField>
-        </> : modern === false && <TextField size="small" label={t('Personel, terminal veya not')} type="search" value={search}
+        ) : modern === false && <TextField size="small" label={t('Personel, terminal veya not')} type="search" value={search}
           sx={{ gridColumn: { xs: '1/-1', sm: 'auto' } }} onChange={e => { setPage(0); setSearch(e.target.value); }} />}
       </Box>
       {issue && <Alert id="drawer-range-error" severity="warning">{issue}</Alert>}
@@ -419,7 +428,7 @@ function LogView({ branch, units, changeBranch }: {
     {summary && log && <Section title={t('Satışsız açılış · {n}', { n: summary.noSaleOpened })} tour="g-cekmece-kaydi-liste">
       <Typography>{t('{n} istek · {acilis} açılış · {hata} hata', { n: summary.total, acilis: summary.opened, hata: summary.failed })}</Typography>
       {partial && <Alert severity="warning">{t('Süzgeçler yalnızca son {n} kaydı tarar. Tüm kayıtları görmek için tarih aralığını daraltın.', { n: log.items.length })}</Alert>}
-      {!paged && (active || partial) && <Typography role="status" variant="body2">{t('Dönem özeti değişmez. Eşleşen kayıt sayısı {n}.', { n: rows.length })}</Typography>}
+      {!paged && (status || search || reason || partial) && <Typography role="status" variant="body2">{t('Dönem özeti değişmez. Eşleşen kayıt sayısı {n}.', { n: rows.length })}</Typography>}
       {!rows.length ? <Typography color="text.secondary">{t('Kayıt yok')}</Typography> : <>
         <TableContainer aria-busy={q.isPlaceholderData} sx={{ opacity: q.isPlaceholderData ? 0.55 : 1 }}>
           <Table size="small" aria-label={t('Çekmece kaydı')} sx={{ tableLayout: narrow ? 'fixed' : 'auto' }}>
