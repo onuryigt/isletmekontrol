@@ -12,7 +12,7 @@ import { useLanguage } from './terminalLanguage';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
-import { MAX_QUANTITY, parseKg, parseMultiplier, previewLineTotal } from '../../lib/posCatalog';
+import { ambiguousMultiplier, MAX_QUANTITY, parseKg, parseMultiplier, previewLineTotal } from '../../lib/posCatalog';
 import { displayNumberSx, Kbd, useFocusRing } from './ui';
 
 export const MAX_ENTRY = 2500;
@@ -198,6 +198,9 @@ export function MultiplierDialog({ initial, onClose, onSubmit }: { initial?: str
   const { t } = useLanguage();
   const [text, setText] = useState(initial ?? '');
   const m = entryQuantity(text);
+  const choices = ambiguousMultiplier(text)
+    ? [text.trim().replace('.', ''), text.trim().replace('.', ',')].filter(v => entryQuantity(v) !== null)
+    : [];
   const invalid = text.trim() !== '' && m === null;
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -221,9 +224,13 @@ export function MultiplierDialog({ initial, onClose, onSubmit }: { initial?: str
             fullWidth
             autoComplete="off"
             error={invalid}
-            helperText={invalid ? t(`Tek seferde en fazla ${MAX_ENTRY} ürün girilebilir. Kalem üst sınırı ${MAX_QUANTITY}.`, 'Maximum per entry: {n}').replace('{n}', String(MAX_ENTRY)) : ' '}
+            helperText={invalid && !choices.length ? t(`Tek seferde en fazla ${MAX_ENTRY} ürün girilebilir. Kalem üst sınırı ${MAX_QUANTITY}.`, 'Maximum per entry: {n}').replace('{n}', String(MAX_ENTRY)) : ' '}
             slotProps={{ htmlInput: { inputMode: touchKeyboardDevice() ? 'none' : 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } } }}
           />
+          {choices.length > 0 && <Stack direction="row" spacing={1}>
+            {choices.map(value => <Button key={value} type="button" variant="outlined"
+              sx={{ flex: 1, minHeight: 48 }} onClick={() => setText(value)}>{value}</Button>)}
+          </Stack>}
           <Box sx={{ mt: 1 }}>
             <Numpad label={t('Adet tuş takımı', 'Quantity keypad')} onKey={(k) => setText((t) => applyKey(t, k, 8))} />
           </Box>

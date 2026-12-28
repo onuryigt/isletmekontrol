@@ -270,3 +270,18 @@ describe('A06 ve A16 · kasa', () => {
     expect(onPaired).toHaveBeenCalledWith('ipt_test');
   });
 });
+
+it('toplu adette belirsiz nokta Enter ile geçilemez ve üst sınırı aşan seçenek çıkmaz', () => {
+  const submit = vi.fn();
+  render(<MultiplierDialog initial="2.501" onClose={vi.fn()} onSubmit={submit} />);
+  const save = screen.getByRole('button', { name: /Çarpanı ayarla/ });
+  fireEvent.submit(save.closest('form')!);
+  expect(submit).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: '2501' })).toBeNull();
+  expect(screen.getByRole('button', { name: '2,501' })).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Adet'), { target: { value: '2.500' } });
+  fireEvent.click(screen.getByRole('button', { name: '2500' }));
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(save);
+  expect(submit).toHaveBeenCalledExactlyOnceWith(2500);
+});

@@ -159,3 +159,11 @@ describe('kategori ağacı, diller, görsel, tarih', () => {
     expect(nextHourLocal(new Date(2026, 11, 13, 10, 25))).toBe('2026-12-13T11:00');
   });
 });
+
+it('belirsiz çarpan otomatik olarak ondalığa dönüşmez', () => {
+  for (const text of ['1.500', ' 001.500 ', '12.750', '1.000', '1.234.567']) expect(parseMultiplier(text)).toBeNull();
+  expect(parseMultiplier('0.250')).toBe(0.25);
+  expect(parseMultiplier('1.50')).toBe(1.5);
+  expect(parseMultiplier('1,500')).toBe(1.5);
+  expect(parseMultiplier('1500')).toBe(1500);
+});
