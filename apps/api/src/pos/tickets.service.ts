@@ -2368,7 +2368,7 @@ export class PosTicketsService {
             (abandoned ? lines.filter((l) => l.removedAt) : lines).map((l) => ({ ...l, quantity: Number(l.quantity), ...(l.menuItemId ? { nonRevenue: nonRevenueItems.has(l.menuItemId) } : {}) })),
             mirrorPayments,
             t.terminal?.name ?? null,
-            abandoned ? pricingOf({ lines: [] }) : pricing,
+            abandoned ? pricingOf({ lines: [], extraDiscounts: null, promoDiscount: 0 }) : pricing,
           );
       // Kapanmış fişin ciro dışı işareti satıştaki gibi kalır: iade ya da ödeme düzeltmesi, sonradan değişen menü kategorisini geçmişe yazmaz.
       if (sale && t.status === 'PAID' && t.saleId) {
