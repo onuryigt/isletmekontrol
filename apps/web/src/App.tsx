@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { notifyManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { ApiError } from './api/client';
@@ -8,6 +8,10 @@ import { PlatformViewBanner } from './components/PlatformViewBanner';
 import { ColorModeProvider } from './lib/colorMode';
 import { SessionProvider } from './lib/session';
 import { AppRoutes } from './routes';
+
+// Kaydetme durumu düğmeye aynı tıklamada yansır. Varsayılan zamanlama bir tur
+// sonra çizdiği için hızlı ikinci basış aynı kaydı bir kez daha gönderiyordu.
+notifyManager.setScheduler(queueMicrotask);
 
 export function makeQueryClient() {
   return new QueryClient({
