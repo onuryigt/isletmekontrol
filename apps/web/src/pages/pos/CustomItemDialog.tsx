@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
+import { errorText } from '../../components/common';
 import { NOTE_MAX } from '../../lib/posOptions';
 import { fmtMoney } from '../../lib/format';
 import type { TicketCommand } from '../../lib/pos';
@@ -20,6 +21,7 @@ export function CustomItemDialog({ rates, initialName, initialQuantity, onClose,
   const [count, setCount] = useState(String(initialQuantity));
   const [vat, setVat] = useState<number>();
   const [note, setNote] = useState('');
+  const [rejection, setRejection] = useState('');
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const clean = name.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').replace(/(?![\u200c\u200d])\p{Cf}/gu, '')
@@ -35,9 +37,12 @@ export function CustomItemDialog({ rates, initialName, initialQuantity, onClose,
   async function submit() {
     if (sending.current || !valid || !amount || vat === undefined) return;
     sending.current = true;
+    setRejection('');
     setBusy(true);
     try {
       await onSubmit({ type: 'ADD_ITEM', customItem: { name: clean, price: amount, taxRateBp: vat }, quantity, note: note.trim() || null });
+    } catch (err) {
+      setRejection(errorText(err));
     } finally {
       sending.current = false;
       setBusy(false);
@@ -70,6 +75,7 @@ export function CustomItemDialog({ rates, initialName, initialQuantity, onClose,
           helperText={note.length > NOTE_MAX ? note.length + ' / ' + NOTE_MAX : undefined} />
       </Stack>
     </DialogContent>
+    {rejection && <Alert severity="error">{rejection}</Alert>}
     <DialogActions>
       <Button disabled={busy} onClick={onClose} sx={{ minHeight: 48 }}>{t('Vazgeç', 'Cancel')}</Button>
       <Button variant="contained" disabled={busy || !valid} onClick={submit} sx={{ minHeight: 48 }}>
