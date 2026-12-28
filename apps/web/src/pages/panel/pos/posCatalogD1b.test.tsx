@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { MyAccess } from '../../../api/types';
 import type { MenuAdmin, MenuCategory, MenuItem as PosMenuItem } from '../../../lib/pos';
 import { i18nPayload, LANG_LABEL, LANGS } from '../../../lib/posCatalog';
-import { fillDays, matchesCatalogSearch } from '../../../lib/posD1b';
+import { fillDays, matchesCatalogSearch, type PriceBatch } from '../../../lib/posD1b';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, signedInRoutes, user as testUser } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 
@@ -460,7 +460,7 @@ describe('satış ekranı ön izlemesi (D1b-2)', () => {
 });
 
 describe('toplu fiyatı geri alma (D1b-3)', () => {
-  const excel = { id: 'e1', source: 'IMPORT', createdAt: '2026-12-12T09:00:00Z', itemCount: 3, priceCount: 0, taxCount: 0,
+  const excel: PriceBatch = { id: 'e1', source: 'IMPORT', reason: null, effectiveFrom: null, createdByName: null, createdAt: '2026-12-12T09:00:00Z', itemCount: 3, priceCount: 0, taxCount: 0,
     scheduledCount: 0, branchPriceCount: 3, branchAvailabilityCount: 2 };
   const skipped = { itemId: LATTE, itemName: 'Latte', branchId: BRANCH_ID, branchName: 'Moda', field: 'price',
     reason: 'CHANGED', previous: null, imported: 9500, current: 9000 };
