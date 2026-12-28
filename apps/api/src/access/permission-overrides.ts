@@ -31,6 +31,7 @@ import { PrismaService, type Tx } from '../db/prisma.service';
 import { lockRow } from '../db/row-lock';
 import type { Lang } from '../i18n/dictionary';
 import { requestLanguage } from '../i18n/language';
+import { PosEventsService } from '../pos/events.service';
 import { beginMemberChange, finishMemberChange } from '../pos/member-change';
 import { runPinTx } from '../pos/pin-queue';
 import { Access } from './access';
@@ -66,7 +67,7 @@ export function overridable(permission: string): boolean {
 
 @Injectable()
 export class PermissionOverridesService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(private readonly db: PrismaService, private readonly events: PosEventsService) {}
 
   private async target(tx: Tx, access: Access, membershipId: string, write: boolean) {
     const m = await tx.membership.findUnique({
@@ -191,7 +192,7 @@ export class PermissionOverridesService {
         create: { accountId: access.accountId, membershipId, permission, ...data },
         update: data,
       });
-      const pinRemoved = (await finishMemberChange(tx, access, change)) > 0;
+      const pinRemoved = (await finishMemberChange(tx, access, change, this.events)) > 0;
       await audit(tx, access, {
         action: 'member.permission_override_set',
         entityType: 'MEMBER',
@@ -221,7 +222,7 @@ export class PermissionOverridesService {
         if (roleScope && !access.canGrant([{ permission, scope: roleScope }])) throw new ForbiddenException('Bu istisnayı kaldırma yetkiniz yok.');
       }
       await tx.memberPermissionOverride.delete({ where: { id: row.id } });
-      const pinRemoved = (await finishMemberChange(tx, access, change)) > 0;
+      const pinRemoved = (await finishMemberChange(tx, access, change, this.events)) > 0;
       await audit(tx, access, {
         action: 'member.permission_override_removed',
         entityType: 'MEMBER',
