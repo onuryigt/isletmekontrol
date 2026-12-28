@@ -5,8 +5,7 @@
  *
  * Çıktı "HEPSI" ise seçim yapılmaz, bütün denemeler koşar. Yoksa satır başına bir deneme.
  *
- * CI'da: `--liste=<yol>` listeyi dosyaya yazar, çıktıya `parcalar=["1/2","2/2"]` satırı gelir; HEPSI'de dosya
- * yazılmaz ve altı parça açılır. Her parça scripts/db-paralel.cjs ile koşar.
+ * CI bunu scripts/ci-secim.cjs üzerinden kullanır.
  *
  * Seçilenler:
  *  - değişen deneme ve değişen yardımcı dosyayı kullanan denemeler,
@@ -16,17 +15,10 @@
  * Emin olunamayan her şey HEPSI sayılır. Seçim yalnız birleştirme öncesini hızlandırır;
  * yayından önce bütün denemeler yine koşar.
  */
-const { existsSync, readFileSync, readdirSync, writeFileSync } = require('node:fs');
-const { basename, dirname, join, relative, resolve } = require('node:path');
+const { existsSync, readFileSync, readdirSync } = require('node:fs');
+const { dirname, join, relative, resolve } = require('node:path');
 
 const KOK = join(__dirname, '..');
-const TAM_PARCA = 6;
-/** Bir makinenin (üç işlem) dört dakikada bitirdiği ölçülmüş süre, saniye. */
-const MAKINE = 3 * 240;
-const parcaSayisi = (denemeler) => {
-  const sureler = JSON.parse(readFileSync(join(KOK, 'test/sureler.json'), 'utf8'));
-  return Math.min(TAM_PARCA, Math.ceil(denemeler.reduce((t, d) => t + (sureler[basename(d)] ?? 4), 0) / MAKINE));
-};
 /** Her denemeyi etkileyebilen dosyalar. */
 const HERKES = [
   /^apps\/api\/(prisma|scripts)\//, /^apps\/api\/[^/]+$/, /^(package|package-lock)\.json$/, /^\.github\//,
@@ -84,15 +76,12 @@ function sec(degisen, etki, { kullanan, dosyalar }, herZaman = []) {
 const satirlar = (metin) => metin.split('\n').map((s) => s.trim()).filter((s) => s && !s.startsWith('#'));
 const herZamanKosan = () => satirlar(readFileSync(join(__dirname, 'para-fis-testleri.txt'), 'utf8'));
 
-module.exports = { sec, kullananlar, herZamanKosan };
-if (require.main === module) main();
-function main() {
-  const etki = JSON.parse(readFileSync(join(KOK, 'test/etki.json'), 'utf8'));
-  const r = sec(satirlar(readFileSync(0, 'utf8')), etki, kullananlar(), herZamanKosan());
+/** Değişen dosyaların depodaki gerçek ölçüm ve bağlarla seçimi. */
+const depodanSec = (degisen) => sec(degisen, JSON.parse(readFileSync(join(KOK, 'test/etki.json'), 'utf8')), kullananlar(), herZamanKosan());
+
+module.exports = { sec, depodanSec, kullananlar, herZamanKosan, satirlar };
+if (require.main === module) {
+  const r = depodanSec(satirlar(readFileSync(0, 'utf8')));
   console.error(r.hepsi ? `Bütün denemeler koşacak: ${r.hepsi}` : `${r.denemeler.length} deneme koşacak, ${r.ilgili} tanesi değişiklikle ilgili`);
-  const liste = process.argv.find((a) => a.startsWith('--liste='))?.slice(8);
-  if (!liste) return console.log(r.hepsi ? 'HEPSI' : r.denemeler.join('\n'));
-  if (!r.hepsi) writeFileSync(liste, r.denemeler.join('\n') + '\n');
-  const n = r.hepsi ? TAM_PARCA : parcaSayisi(r.denemeler);
-  console.log('parcalar=' + JSON.stringify(Array.from({ length: n }, (_, i) => `${i + 1}/${n}`)));
+  console.log(r.hepsi ? 'HEPSI' : r.denemeler.join('\n'));
 }

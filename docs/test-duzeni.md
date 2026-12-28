@@ -2,7 +2,7 @@
 
 | Ne zaman | Ne koşar |
 |---|---|
-| Birleştirmeden önce (PR) | Tür denetimi, birim testleri, geçiş denetimi, değişiklikle ilgili veritabanı denemeleri ve sabit para ve fiş denemeleri |
+| Birleştirmeden önce (PR) | Tür denetimi, birim testleri, geçiş denetimi, değişiklikle ilgili veritabanı ve ekran denemeleri, sabit para ve fiş denemeleri. Kurulum ve mobil denemeleri yalnız kendi dosyaları değişince |
 | `test/pos`'a birleşince | Bütün denemeler. Yayın işareti yalnız bu koşu yeşilse konur |
 | Haftada bir | Bütün veritabanı denemeleri, altı ay sonraki ay dönümünün saatinde (`scripts/saat-taramasi.sh`) |
 
@@ -10,6 +10,7 @@ Kırık bir deneme atlanmaz, kapatılmaz. Seçim yalnız birleştirme öncesini 
 
 ## Betikler (`apps/api/scripts`)
 
+- `ci-secim.cjs`: GitHub'da hangi işlerin kaç makinede koşacağını yazar; taban okunamazsa her şey koşar.
 - `ilgili-testler.cjs`: değişen dosya listesinden denemeleri seçer. Göç, yetki, ortak katman, modül tanımı, test yardımcısı, bağımlılık ya da silinen dosya varsa seçim yapmaz, hepsi koşar.
 - `para-fis-testleri.txt`: her birleştirmeden önce koşan sabit liste. Ödeme, iade, kasa, gün sonu, fiş ve belgeye yeni deneme yazan buraya da ekler.
 - `db-paralel.cjs`: denemeleri aynı makinede birkaç işleme dağıtır; her işlemin kendi PostgreSQL'i vardır. Dağılım ölçülen süreye göredir (`test/sureler.json`).

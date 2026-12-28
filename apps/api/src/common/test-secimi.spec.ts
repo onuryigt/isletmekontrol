@@ -4,6 +4,7 @@ import { join } from 'node:path';
 const KOK = join(__dirname, '../..');
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { sec, kullananlar, herZamanKosan } = require('../../scripts/ilgili-testler.cjs');
+const { isler } = require('../../scripts/ci-secim.cjs');
 const { haritala } = require('../../scripts/etki-haritasi.cjs');
 const { paylar } = require('../../scripts/db-paralel.cjs');
 
@@ -55,4 +56,20 @@ it('aynı makinedeki işlemler denemeleri eksiksiz ve tekrarsız paylaşır', ()
   const hepsi = readdirSync(join(KOK, 'test')).filter((f) => f.endsWith('.e2e-spec.ts')).map((f) => 'test/' + f);
   const dagilan = [1, 2, 3, 4, 5, 6].flatMap((no) => paylar(hepsi, [no, 6], 3)).flat();
   expect(dagilan.sort()).toEqual(hepsi.sort());
+});
+
+describe('CI işleri', () => {
+  const secim = { hepsi: null, denemeler: ['test/a.e2e-spec.ts', 'test/b.e2e-spec.ts'] };
+  const sureler = { 'a.e2e-spec.ts': 700, 'b.e2e-spec.ts': 100 };
+  it('makine sayısı ölçülen süreye göredir; seçim yoksa altı makinede hepsi koşar', () => {
+    expect(isler(['apps/web/src/x.tsx'], secim, sureler)).toEqual({ denemeler: secim.denemeler, parca: 2, deploy: false, mobile: false });
+    expect(isler(['apps/web/src/x.tsx'], secim, {}).parca).toBe(1);
+    expect(isler(['x'], { hepsi: 'x' }, sureler)).toMatchObject({ denemeler: null, parca: 6 });
+    expect(isler(null, null, sureler)).toEqual({ denemeler: null, parca: 6, deploy: true, mobile: true });
+  });
+  it('kurulum ve mobil denemeleri kendi dosyaları ya da ortak dosyalar değişince koşar', () => {
+    const iki = (...d: string[]) => { const r = isler(d, secim, sureler); return [r.deploy, r.mobile]; };
+    expect([iki('deploy/kur.py'), iki('apps/api/prisma/schema.prisma'), iki('apps/mobile/src/a.ts'), iki('package-lock.json'), iki('.github/workflows/ci.yml'), iki('docs/a.md')])
+      .toEqual([[true, false], [true, false], [false, true], [true, true], [true, true], [false, false]]);
+  });
 });

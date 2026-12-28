@@ -12,8 +12,8 @@ test('yalnız doğrulanmış birleşim kopyasındaki ekleme ve değişiklikler s
   assert.equal(changes(env, diff(one, env.BASE_SHA)), null);
   assert.equal(changes({ ...env, BASE_SHA: '' }, diff(one)), null);
 });
-test('yayın, eski düzen ve birleşim dışındaki sürümler tam koşar', () => {
-  for (const ref of ['refs/heads/main', 'refs/heads/test/pos', 'refs/pull/365/merge', 'refs/pull/393/merge', 'refs/pull/400/head']) {
+test('yayın ve birleşim dışındaki sürümler tam koşar', () => {
+  for (const ref of ['refs/heads/main', 'refs/heads/test/pos', 'refs/pull/400/head']) {
     assert.equal(changes({ ...env, GITHUB_REF: ref }, diff(one)), null);
   }
   assert.equal(changes({ ...env, GITHUB_EVENT_NAME: 'push' }, diff(one)), null);

@@ -7,8 +7,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trimEnd();
 
 export function changes(env, read = git) {
-  if (env.GITHUB_EVENT_NAME !== 'pull_request' || !/^refs\/pull\/\d+\/merge$/.test(env.GITHUB_REF) ||
-      ['365', '393'].includes(env.GITHUB_REF.split('/')[2])) return null;
+  if (env.GITHUB_EVENT_NAME !== 'pull_request' || !/^refs\/pull\/\d+\/merge$/.test(env.GITHUB_REF)) return null;
   const { BASE_SHA, HEAD_SHA } = env;
   if (![BASE_SHA, HEAD_SHA].every(s => /^[0-9a-f]{40}$/.test(s))) return null;
   if (read('show', '-s', '--format=%P', 'HEAD') !== BASE_SHA + ' ' + HEAD_SHA) return null;
