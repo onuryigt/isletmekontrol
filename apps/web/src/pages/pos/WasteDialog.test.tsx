@@ -1,0 +1,105 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { ApiError } from '../../api/client';
+import type { PosSettingsValues } from '../../lib/posFloor';
+import type { PosApi } from './posApi';
+import { WasteDialog } from './WasteDialog';
+
+const item = { id: 'p', name: 'Çay', categoryId: null, price: 5000, code: null, barcode: null, taxRateBp: 1000,
+  color: null, sortOrder: 0, kind: 'ITEM', groupIds: [], slots: [], soldOut: true, remaining: 0 };
+const receipt = { ticketId: 't', number: 42, amount: 5000, count: 1, undoUntil: new Date(Date.now() + 1800000).toISOString() };
+function setup() {
+  const api = {
+    menu: vi.fn().mockResolvedValue({ items: [item], optionGroups: [] }),
+    ops: vi.fn().mockResolvedValue({ reasons: { WASTE: [{ name: 'Döküldü', needsNote: false }] } }),
+    waste: vi.fn().mockResolvedValue(receipt),
+    undoWaste: vi.fn().mockResolvedValue({ ticketId: 't' }),
+  };
+  const view = (scope = 'a', online = true) => <WasteDialog key={scope} api={api as unknown as PosApi}
+    settings={{} as PosSettingsValues} scope={scope} online={online} onClose={vi.fn()} />;
+  return { api, view };
+}
+beforeEach(() => sessionStorage.clear());
+async function submit() {
+  fireEvent.click(await screen.findByText('Çay'));
+  fireEvent.click(await screen.findByRole('button', { name: /^Ekle/ }));
+  fireEvent.click(await screen.findByText('Sebep seç (1)'));
+  fireEvent.click(await screen.findByText('Döküldü'));
+  const button = await screen.findByText('Zayi kaydet');
+  await act(async () => { fireEvent.click(button); fireEvent.click(button); });
+}
+it('tükenmiş ürünü bir kez düşer, yanıt kaybında aynı işlemle doğrular ve geri alır', async () => {
+  const { api, view } = setup();
+  api.waste.mockRejectedValueOnce(new TypeError());
+  const ui = render(view());
+  await submit();
+  await screen.findByText('Sonucu kontrol et');
+  expect(api.waste).toHaveBeenCalledTimes(1);
+  expect(api.waste.mock.calls[0][0]).toMatchObject({ items: [{ menuItemId: 'p', quantity: 1 }], reason: 'Döküldü' });
+  ui.rerender(view('b'));
+  await screen.findByText('Çay');
+  expect(screen.queryByText('Sonucu kontrol et')).toBeNull();
+  ui.rerender(view('a', false));
+  expect(screen.getByText('Sonucu kontrol et')).toBeDisabled();
+  ui.rerender(view());
+  fireEvent.click(screen.getByText('Sonucu kontrol et'));
+  fireEvent.click(await screen.findByText('Geri al'));
+  expect(api.waste.mock.calls[1][0]).toEqual(api.waste.mock.calls[0][0]);
+  api.undoWaste.mockRejectedValueOnce(new TypeError());
+  fireEvent.click(screen.getByText('Geri almayı onayla'));
+  fireEvent.click(await screen.findByText('Geri almayı kontrol et'));
+  await screen.findByText('Zayi geri alındı');
+  expect(api.undoWaste.mock.calls[0]).toEqual(api.undoWaste.mock.calls[1]);
+  expect(api.undoWaste.mock.calls[0][0]).toBe('t');
+  expect(screen.queryByText('Geri al')).toBeNull();
+});
+it('kesintide menü almaz, işlem göndermez', () => {
+  const { api, view } = setup();
+  render(view('a', false));
+  expect(screen.getByText('İnternet gerekli')).toBeVisible();
+  expect(api.menu).not.toHaveBeenCalled();
+  expect(api.waste).not.toHaveBeenCalled();
+});
+it('PIN onayı yereldir, işlem kimliği korunur, PIN kaydedilmez', async () => {
+  const { api, view } = setup();
+  api.waste.mockRejectedValueOnce(new ApiError(403, 'Onay', 'POS_APPROVAL_REQUIRED', {
+    action: 'WASTE', actionLabel: 'Zayi', amount: 5000, reasons: ['LIMIT'], approvers: [{ membershipId: 'm', name: 'Deniz' }],
+  }));
+  render(view());
+  await submit();
+  fireEvent.click(await screen.findByRole('radio', { name: 'Deniz' }));
+  expect(screen.queryByText('Uzaktan onay iste')).toBeNull();
+  for (const digit of '1234') fireEvent.click(screen.getByRole('button', { name: digit }));
+  fireEvent.click(screen.getByText('Onayla'));
+  await waitFor(() => expect(api.waste).toHaveBeenCalledTimes(2));
+  expect(api.waste.mock.calls[1]).toEqual([api.waste.mock.calls[0][0], {membershipId:'m', pin:'1234'}]);
+  expect(sessionStorage.getItem('pos:waste:a')).not.toContain('"pin"');
+});
+
+it('açık fiyatlı üründe birim fiyatı kuruş olarak gönderir', async () => {
+  const { api, view } = setup();
+  api.menu.mockResolvedValue({ items: [{ ...item, openPrice: true, price: 0 }], optionGroups: [] });
+  render(view());
+  fireEvent.click(await screen.findByText('Çay'));
+  const next = screen.getByText('Devam');
+  expect(next).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Birim fiyat (TL)'), { target: { value: '47,25' } });
+  fireEvent.click(next);
+  fireEvent.click(await screen.findByRole('button', { name: /^Ekle.*47,25/ }));
+  fireEvent.click(screen.getByText('Sebep seç (1)'));
+  fireEvent.click(screen.getByText('Döküldü'));
+  fireEvent.click(screen.getByText('Zayi kaydet'));
+  await screen.findByText('Geri al');
+  expect(api.waste.mock.calls[0][0].items[0].unitPrice).toBe(4725);
+});
+
+it('cihaz işlem numarasını saklayamıyorsa zayi göndermez', async () => {
+  const { api, view } = setup();
+  render(view());
+  const save = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('storage'); });
+  try {
+    await submit();
+    await screen.findByText(/İşlem kaydı korunamıyor/);
+    expect(api.waste).not.toHaveBeenCalled();
+  } finally { save.mockRestore(); }
+});

@@ -1,0 +1,207 @@
+import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
+import { useEffect, useMemo, useRef, useState } from 'react';
+
+import { fmtMoney } from '../../lib/format';
+import type { SaleItem, SalePackage } from '../../lib/pos';
+import type { PosSettingsValues } from '../../lib/posFloor';
+import { approvalRequest, opsErrorText, type ApprovalRequest, type TerminalOps } from '../../lib/posTicketOps';
+import { ApprovalDialog } from './ApprovalDialog';
+import { OptionDialog, type OptionDialogResult } from './OptionDialog';
+import { ReasonDialog } from './ReasonDialog';
+import { RegisterTextField } from './RegisterTextField';
+import { SetMenuDialog, type SetMenuDialogResult } from './SetMenuDialog';
+import { parseAmount } from './payment/paymentModel';
+import { isRetryable, newOpId, type PosApi, type WasteBody, type WasteReceipt } from './posApi';
+import { useLanguage } from './terminalLanguage';
+
+type Row = WasteBody['items'][number];
+type Saved = { receipts: WasteReceipt[]; pending?: WasteBody; undo?: { ticketId: string; clientOpId: string } };
+type Props = { scope: string; api: PosApi; settings: PosSettingsValues; online: boolean; onClose(): void };
+
+function restore(key: string): Saved {
+  const data = JSON.parse(sessionStorage.getItem(key) ?? '{"receipts":[]}') as Saved;
+  return { ...data, receipts: data.receipts.filter(r => r.ticketId === data.undo?.ticketId || Date.parse(r.undoUntil) > Date.now()) };
+}
+
+export function WasteDialog({ scope, api, settings, online, onClose }: Props) {
+  const { t } = useLanguage();
+  const key = 'pos:waste:' + scope;
+  const [saved, setSaved] = useState<Saved | null>(() => {
+    try { return restore(key); } catch { return null; }
+  });
+  const [data, setData] = useState<{ menu: SalePackage; ops: TerminalOps }>();
+  const [reload, refresh] = useState(0);
+  const [search, filter] = useState('');
+  const [rows, setRows] = useState<Row[]>([]);
+  const [reason, ask] = useState(false);
+  const [approval, setApproval] = useState<ApprovalRequest>();
+  const [choice, choose] = useState<SaleItem>();
+  const [price, setPrice] = useState('');
+  const [unitPrice, setUnit] = useState<number>();
+  const [error, fail] = useState('');
+  const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
+  const [notice, notify] = useState('');
+  const [confirmUndo, setUndo] = useState<string>();
+  useEffect(() => {
+    if (!online) return;
+    let active = true;
+    Promise.all([api.menu(), api.ops()]).then(([menu, ops]) => {
+      if (active) setData({ menu, ops });
+    }, e => { if (active) fail(opsErrorText(e)); });
+    return () => { active = false; };
+  }, [api, online, reload]);
+  const groups = useMemo(() => new Map(data?.menu.optionGroups.map(g => [g.id, g])), [data]);
+  const items = data?.menu.items ?? [];
+  const selected = saved?.pending?.items ?? rows;
+  const query = search.trim().toLocaleLowerCase('tr');
+  const matches = items.filter(i => i.saleUnit !== 'LODGING' && [i.name, i.code, i.barcode].some(s => s?.toLocaleLowerCase('tr').includes(query)));
+  const [limit, setLimit] = useState(30);
+  const unavailable = t('İnternet gerekli', 'Internet required');
+  const storageError = t('İşlem kaydı korunamıyor. Cihaz depolamasını kontrol edin.', 'Could not save on this device. Check free space and storage permissions.');
+  const frozen = busy || !!saved?.pending || !!saved?.undo || !saved;
+
+  // Onay PIN’i saklanmaz. Yanıt kaybolursa aynı işlem numarasıyla devam edilir.
+  function persist(next: Saved) {
+    try {
+      sessionStorage.setItem(key, JSON.stringify(next));
+      setSaved(next);
+      return true;
+    } catch {
+      fail(storageError);
+      return false;
+    }
+  }
+  async function send(body: WasteBody, pin?: { membershipId: string; pin: string }) {
+    if (!online || !saved || sending.current || saved.undo) return;
+    sending.current = true;
+    setBusy(true);
+    fail('');
+    notify('');
+    try {
+      if (!persist({ receipts: saved.receipts, pending: body })) { ask(false); setApproval(undefined); return; }
+      ask(false);
+      let result: WasteReceipt;
+      try { result = await api.waste(body, pin); }
+      catch (err) {
+        const request = approvalRequest(err);
+        if (request && !pin) { setApproval(request); return; }
+        if (pin && !isRetryable(err)) throw err;
+        setApproval(undefined);
+        if (!isRetryable(err)) {
+          setRows(body.items);
+          persist({ receipts: saved.receipts });
+        }
+        fail(isRetryable(err) ? '' : opsErrorText(err));
+        return;
+      }
+      setApproval(undefined);
+      setRows([]);
+      filter('');
+      persist({ receipts: [result, ...saved.receipts.filter(r => r.ticketId !== result.ticketId)] });
+      notify(t('Zayi kaydedildi', 'Waste recorded') + ' · #' + result.number + ' · ' + fmtMoney(result.amount));
+    } finally { sending.current = false; setBusy(false); }
+  }
+  async function undo(ticketId: string) {
+    if (!online || !saved || sending.current || saved.pending) return;
+    const op = saved.undo ?? { ticketId, clientOpId: newOpId() };
+    sending.current = true;
+    setBusy(true);
+    fail('');
+    notify('');
+    setUndo(undefined);
+    try {
+      if (!persist({ receipts: saved.receipts, undo: op })) return;
+      await api.undoWaste(op.ticketId, op.clientOpId);
+      persist({ receipts: saved.receipts.filter(r => r.ticketId !== op.ticketId) });
+      notify(t('Zayi geri alındı', 'Waste reversed'));
+    } catch (err) {
+      if (!isRetryable(err)) persist({ receipts: saved.receipts });
+      fail(isRetryable(err) ? '' : opsErrorText(err));
+    } finally { sending.current = false; setBusy(false); }
+  }
+  function add(result: OptionDialogResult | SetMenuDialogResult) {
+    if (!choice || frozen) return;
+    const base = { menuItemId: choice.id, unitPrice };
+    const added = 'units' in result && result.units
+      ? result.units.map(u => ({ ...base, ...u, quantity: 1 }))
+      : [{ ...base, ...result }];
+    if (rows.length + added.length > 40) {
+      fail(t('Bir kayıtta en çok 40 satır olabilir.', 'Up to 40 rows per entry.'));
+    } else { setRows([...rows, ...added]); filter(''); fail(''); }
+    choose(undefined);
+  }
+  const entered = parseAmount(price);
+  const common = { groups, mode: 'add' as const, notePresets: [], onClose: () => choose(undefined), onSubmit: add };
+  return <Dialog open fullWidth maxWidth="sm" onClose={busy ? undefined : onClose} aria-labelledby="waste-title">
+    <DialogTitle id="waste-title">{t('Zayi kaydı', 'Record waste')}</DialogTitle>
+    <DialogContent dividers>
+      <Stack spacing={1.5} sx={{ '& button': { minHeight: 44 } }}>
+        <Typography>{t('Stoktan düşer. Satışa ve mutfağa gitmez.', 'Deducted from stock. No sale or kitchen order.')}</Typography>
+        {!online && <Alert severity="warning">{unavailable}</Alert>}
+        {!saved && <Alert severity="error">{storageError}</Alert>}
+        {notice && <Alert severity="success">{notice}</Alert>}
+        {error && <Alert severity="error">{error}</Alert>}
+        {!data && online && (error
+          ? <Button onClick={() => { fail(''); refresh(n => n + 1); }}>{t('Yeniden dene', 'Retry')}</Button>
+          : <Typography>{t('Yükleniyor…', 'Loading…')}</Typography>)}
+        {saved?.pending && !approval && !busy && <Alert severity="warning">
+          {t('Önceki kaydın sonucunu kontrol edin.', 'Check the previous entry.')}
+          <Button disabled={!online} onClick={() => void send(saved.pending!)}>{t('Sonucu kontrol et', 'Check result')}</Button>
+        </Alert>}
+        {selected.map((r, index) => <Stack key={index} direction="row" alignItems="center" spacing={1}>
+          <Typography sx={{ flex: 1 }}>{r.quantity.toLocaleString('tr-TR')}{items.find(i => i.id === r.menuItemId)?.saleUnit === 'KG' ? ' kg' : ''} × {items.find(i => i.id === r.menuItemId)?.name ?? r.menuItemId}
+            {r.unitPrice != null && ' · ' + fmtMoney(r.unitPrice)}{r.note && ' · ' + r.note}</Typography>
+          <Button disabled={frozen} onClick={() => setRows(rows.filter((_, i) => i !== index))}>{t('Çıkar', 'Remove')}</Button>
+        </Stack>)}
+        {!!data && !saved?.pending && !saved?.undo && <>
+          <RegisterTextField label={t('Ürün ara', 'Search products')} value={search} disabled={!online || frozen}
+            onValue={v => { filter(v); setLimit(30); }} />
+          <Stack sx={{ maxHeight: '32dvh', overflowY: 'auto' }}>
+            {matches.slice(0, limit).map(i => <Button key={i.id} sx={{ justifyContent: 'start' }}
+              disabled={!online || frozen || rows.length >= 40} onClick={() => {
+                choose(i); setPrice(''); setUnit(undefined); notify(''); fail('');
+              }}>{i.name}{i.code && ' · ' + i.code}</Button>)}
+            {!matches.length && <Typography>{t('Ürün bulunamadı.', 'No products found.')}</Typography>}
+            {matches.length > limit && <Button onClick={() => setLimit(limit + 30)}>{t('Daha fazla', 'Show more')}</Button>}
+          </Stack>
+        </>}
+        {saved?.receipts.map(r => <Stack key={r.ticketId} direction="row" alignItems="center" spacing={1}>
+          <Typography sx={{ flex: 1 }}>#{r.number} · {fmtMoney(r.amount)} · {t('Son geri alma', 'Undo by')} {new Date(r.undoUntil).toLocaleTimeString()}</Typography>
+          {saved.undo?.ticketId === r.ticketId
+            ? <Button disabled={busy || !online} onClick={() => void undo(r.ticketId)}>{t('Geri almayı kontrol et', 'Check reversal')}</Button>
+            : confirmUndo === r.ticketId ? <>
+              <Button onClick={() => setUndo(undefined)}>{t('Vazgeç', 'Cancel')}</Button>
+              <Button disabled={!online || frozen} onClick={() => void undo(r.ticketId)}>{t('Geri almayı onayla', 'Confirm reversal')}</Button>
+            </> : <Button disabled={!online || frozen || Date.parse(r.undoUntil) <= Date.now()} onClick={() => setUndo(r.ticketId)}>{t('Geri al', 'Undo')}</Button>}
+        </Stack>)}
+      </Stack>
+    </DialogContent>
+    <DialogActions>
+      <Button disabled={busy} onClick={onClose}>{t('Kapat', 'Close')}</Button>
+      <Button variant="contained" disabled={!online || frozen || !rows.length || !data} onClick={() => ask(true)}>
+        {t('Sebep seç', 'Select reason')} ({selected.length})
+      </Button>
+    </DialogActions>
+    {choice && (choice.openPrice && unitPrice === undefined
+      ? <Dialog open onClose={common.onClose}>
+        <DialogTitle>{choice.name}</DialogTitle>
+        <DialogContent><RegisterTextField mode="decimal" label={t('Birim fiyat (TL)', 'Unit price (TL)')} value={price} onValue={setPrice} /></DialogContent>
+        <DialogActions><Button onClick={common.onClose}>{t('Vazgeç', 'Cancel')}</Button>
+          <Button disabled={!entered || entered > 100_000_000} onClick={() => setUnit(entered!)}>{t('Devam', 'Continue')}</Button></DialogActions>
+      </Dialog>
+      : choice.kind === 'SET' ? <SetMenuDialog {...common} item={choice} />
+      : <OptionDialog {...common} item={unitPrice === undefined ? choice : { ...choice, price: unitPrice }} deliveryWeight={choice.saleUnit === 'KG'} />)}
+    {reason && data && <ReasonDialog title={t('Zayi sebebi', 'Waste reason')} modes={[{ kind: 'WASTE', label: t('Zayi', 'Waste') }]}
+      reasons={data.ops.reasons} settings={settings} effect={() => null} blocked={!online ? unavailable : null}
+      danger={() => true} confirmLabel={() => t('Zayi kaydet', 'Record waste')}
+      onClose={() => ask(false)} onSubmit={r => send({ clientOpId: newOpId(), items: rows, reason: r.reason ?? undefined, reasonNote: r.note })} />}
+    {approval && saved?.pending && <ApprovalDialog request={approval} loadApprovers={() => api.approvers('WASTE')}
+      onSubmit={pin => send(saved.pending!, pin)} onClose={() => {
+        if (sending.current) return;
+        setRows(saved.pending!.items);
+        persist({ receipts: saved.receipts });
+        setApproval(undefined);
+      }} />}
+  </Dialog>;
+}
