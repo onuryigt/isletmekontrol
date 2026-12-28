@@ -393,6 +393,35 @@ describe('stok seçeneğini ürünlerden kaldırma', () => {
     return dialog;
   };
 
+  it('stok kartı değişince ilk kartın adı, miktarı, fiyatı ve ürün seçimleri taşınmaz', async () => {
+    const user = userEvent.setup();
+    const cards = { ...lookup, items: [...lookup.items, { ...lookup.items[0], id: 'st-z', name: 'Zeytin' }] };
+    renderApp(OPTIONS, {
+      ...signedIn,
+      routes: routes({ 'GET /pos/option-groups': { groups: [extras], bulkMax: 200 }, 'GET /stock/products/lookup': cards }),
+    });
+    const dialog = await open(user);
+    fireEvent.change(dialog.getByLabelText(/^Seçenek adı/), { target: { value: 'Cheddar' } });
+    fireEvent.change(dialog.getByLabelText(/^Miktar/), { target: { value: '12' } });
+    fireEvent.change(dialog.getByLabelText(/^Ek fiyat/), { target: { value: '30' } });
+    await user.click(dialog.getByLabelText(/^Ürünler/));
+    await user.click(await screen.findByRole('option', { name: 'Filtre kahve' }));
+    await user.keyboard('{Escape}');
+    await user.click(dialog.getByLabelText('Kaldırılacak ürünler'));
+    await user.click(await screen.findByRole('option', { name: 'Latte' }));
+    await user.keyboard('{Escape}');
+    await user.click(dialog.getByRole('checkbox', { name: /₺15,00 → ₺30,00/ }));
+    await user.click(dialog.getByLabelText(/Stok kartı/));
+    await user.click(await screen.findByRole('option', { name: /Zeytin/ }));
+    expect(dialog.getByLabelText(/Stok kartı/)).toHaveValue('Zeytin');
+    expect(dialog.getByLabelText(/^Ek fiyat/)).toHaveValue('');
+    expect(dialog.getByLabelText(/^Miktar/)).toHaveValue('');
+    expect(dialog.getByLabelText(/^Seçenek adı/)).toHaveValue('');
+    expect(dialog.queryByText('Filtre kahve')).toBeNull();
+    expect(dialog.queryByText('Latte')).toBeNull();
+    expect(dialog.queryByRole('checkbox')).toBeNull();
+  });
+
   it.each(['', '0', '19,75'])('stok ek fiyatı boşsa korunur, değişecekse önce onaylanır (%s)', async price => {
     const user = userEvent.setup();
     const path = '/pos/option-groups/from-stock';

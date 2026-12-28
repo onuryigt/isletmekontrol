@@ -185,7 +185,9 @@ export function StockOptionDialog({ menu, groups, canRemove = false, onClose }: 
               <ProductPicker
                 products={products}
                 value={productId}
+                disabled={save.isPending}
                 onChange={(p) => {
+                  if (productId && p?.id !== productId) reset();
                   setProductId(p?.id ?? '');
                   setUnitId(p ? (p.displayUnitId ?? p.unitId) : '');
                 }}
