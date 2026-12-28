@@ -104,6 +104,7 @@ describe('Kurulum asistanı erişimi', () => {
     const put=(revision:number,enabled:boolean,models:unknown[])=>admin.api.put().send({revision,enabled,providers,models:[...base,...models]});
     await put(state.revision,true,[{...astra,credits:0.25}]).expect(400);
     await put(state.revision,true,[{...astra,credits:101}]).expect(400);
+    await put(state.revision,true,[{...astra,credits:0.7}]).expect(400);
     await put(state.revision,true,[{...luna,feature:'guide'}]).expect(400);
     let saved=(await put(state.revision,true,[astra,luna,{...astra,id:'gpt-5',enabled:false}]).expect(200)).body;
     expect(await offers()).toEqual([
