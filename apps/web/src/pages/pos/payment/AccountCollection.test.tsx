@@ -183,3 +183,93 @@ it('sunucu eski kaydı döndürdüğünde yeni bir tahsilat bildirimi vermez', a
   expect(screen.queryByText(/tahsil edildi/)).toBeNull();
   expect(screen.getByText(/Önceki tahsilat kaydedilmiş/)).toBeInTheDocument();
 });
+
+const guarded = () => {
+  const api = setup();
+  api.account.mockResolvedValue({ account, entries: [], acceptsRequestId: true, acceptsTickets: true });
+  api.collect.mockReset().mockResolvedValue({ net: 9000 });
+  return { ...api, openAccountTickets: vi.fn().mockResolvedValue({
+    totals: { balance: -10000 }, items: [
+      { id: 'past', remaining: 4000, due: 0 },
+      { id: 'one', remaining: 5000, due: 3000 },
+      { id: 'two', remaining: 7000, due: 7000 },
+    ],
+  }) };
+};
+
+it('brüt tahsilatı en eski borçtan başlatır, görülen kalanları gönderir', async () => {
+  const api = guarded();
+  await show(api);
+  submit();
+  await screen.findByText(/tahsil edildi/);
+  expect(api.collect.mock.calls[0][1].tickets).toEqual([
+    { id: 'one', amount: 3000, remaining: 5000 }, { id: 'two', amount: 7000, remaining: 7000 },
+  ]);
+});
+
+it.each(['ACCOUNT_TICKET_CHANGED', 'ACCOUNT_TICKET_SETTLED'])('%s sonrası tutar silinir ve otomatik tekrar olmaz', async code => {
+  const api = guarded();
+  api.collect.mockRejectedValueOnce(new ApiError(409, 'Borç değişti.', code));
+  await show(api);
+  submit();
+  await waitFor(() => expect(api.account).toHaveBeenCalledTimes(2));
+  expect(screen.getByLabelText('Tutar')).toHaveValue('');
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+  expect(api.collect).toHaveBeenCalledTimes(1);
+});
+
+it('borcu aşan kısım açıkça onaylanmadan avansa dönüşmez, tutar değişince yeniden onay ister', async () => {
+  const api = guarded();
+  api.collect.mockResolvedValue({ net: 11500 });
+  await show(api);
+  const amount = screen.getByLabelText('Tutar');
+  fireEvent.change(amount, { target: { value: '110' } });
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', { name: /avans/ }));
+  fireEvent.change(amount, { target: { value: '115' } });
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', { name: /avans/ }));
+  fireEvent.click(screen.getByText('Tahsil et'));
+  await screen.findByText(/tahsil edildi/);
+  expect(api.collect.mock.calls[0][1].amount).toBe(11500);
+  expect(api.collect.mock.calls[0][1].tickets.map((t: { amount: number }) => t.amount)).toEqual([3000, 7000]);
+});
+
+it('bakiye ile açık hesap listesi çelişirse korumasız göndermez', async () => {
+  const api = guarded();
+  api.openAccountTickets.mockResolvedValue({ totals: { balance: 0 }, items: [] });
+  await show(api);
+  submit();
+  expect(api.collect).not.toHaveBeenCalled();
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+});
+
+it('kısmi ödeme yalnız karşılanan satırlara gider ve işlemden sonra tutar temizlenir', async () => {
+  const api = guarded();
+  api.collect.mockResolvedValue({ net: 4500 });
+  await show(api);
+  fireEvent.change(screen.getByLabelText('Tutar'), { target: { value: '45' } });
+  fireEvent.click(screen.getByText('Tahsil et'));
+  await screen.findByText(/tahsil edildi/);
+  expect(api.collect.mock.calls[0][1].tickets).toEqual([
+    { id: 'one', amount: 3000, remaining: 5000 }, { id: 'two', amount: 1500, remaining: 7000 },
+  ]);
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+});
+
+it('200 satırı aşan dağıtımda korumayı kaldırmaz, daha küçük tutar seçilebilir', async () => {
+  const api = guarded();
+  api.openAccountTickets.mockResolvedValue({
+    totals: { balance: -10000 },
+    items: Array.from({ length: 201 }, (_, i) => ({ id: String(i), remaining: 1, due: 1 })),
+    truncated: true,
+  });
+  await show(api);
+  const input = screen.getByLabelText('Tutar');
+  fireEvent.change(input, { target: { value: '2,01' } });
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+  expect(screen.getByText(/açık adisyonlarla eşleştirilemedi/)).toBeInTheDocument();
+  fireEvent.change(input, { target: { value: '2' } });
+  expect(screen.getByText('Tahsil et')).toBeEnabled();
+  expect(api.collect).not.toHaveBeenCalled();
+});

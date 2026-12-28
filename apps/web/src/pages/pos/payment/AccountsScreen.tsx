@@ -7,7 +7,7 @@ import { RegisterTextField } from '../RegisterTextField';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import { NoteKeyboard } from '../NoteKeyboard';
 import CloseIcon from '@mui/icons-material/Close';
-import { Alert, Box, Button, ButtonBase, Chip, CircularProgress, Dialog, IconButton, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, ButtonBase, Checkbox, Chip, FormControlLabel, CircularProgress, Dialog, IconButton, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useDs } from '../../../design/ds';
@@ -17,7 +17,7 @@ import { errorCode } from '../../../lib/posTicketOps';
 import type { PosApi } from '../posApi';
 import { displayNumberSx, useFocusRing } from '../ui';
 import { limitText, NewAccount, type PosAccount } from './AccountPicker';
-import { type CollectionFlags, CollectionChanged, collectionRevision, clearCollection, lookupCollection, pendingCollection, sendCollection } from './collectionRequest';
+import { type CollectionFlags, CollectionChanged, collectionTickets, collectionRevision, clearCollection, lookupCollection, pendingCollection, sendCollection } from './collectionRequest';
 import { listOf } from './directCommand';
 import { parseAmount, payErrorText } from './paymentModel';
 
@@ -186,6 +186,8 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<CollectionNotice | null>(null);
 
+  const [advanceApproved, setAdvanceApproved] = useState(false);
+  const [sheet, setSheet] = useState<Awaited<ReturnType<PosApi['openAccountTickets']>> | null>(null);
   const [flags, setFlags] = useState<(CollectionFlags & { revision: string | null }) | null>(null);
   const [retryId, setRetryId] = useState<string | null>(null);
   const [unresolved, setUnresolved] = useState(false);
@@ -202,6 +204,8 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
   const load = useCallback(async () => {
     const request = ++generation.current;
     setFlags(null);
+    setSheet(null);
+    setAdvanceApproved(false);
     setUnresolved(false);
     setRetryId(null);
     try {
@@ -227,10 +231,16 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
           setError('Kayıt bulunamadı. Aynı tahsilatı aynı işlem numarasıyla yeniden deneyebilirsiniz.');
         }
       }
+      if (r.acceptsTickets && a.balance < 0) {
+        const open = await api.openAccountTickets(account.id);
+        if (generation.current !== request) return;
+        if (open.totals.balance !== a.balance || !Array.isArray(open.items)) throw new CollectionChanged();
+        setSheet(open);
+      }
       setFlags({ ...r, revision });
     } catch (err) {
       if (generation.current !== request) return;
-      setError(payErrorText(err));
+      setError(err instanceof CollectionChanged ? err.message : payErrorText(err));
       setUnresolved(true);
       setEntries([]);
     }
@@ -243,9 +253,13 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
   const value = parseAmount(amount);
   const cut = discount ? parseAmount(discount) : 0;
   const net = value && cut !== null ? value - cut : 0;
-  const invalid = net <= 0 || (!!cut && (value ?? 0) > -acc.balance);
+  const debt = Math.max(0, -acc.balance);
+  const advance = Math.max(0, (value ?? 0) - debt);
+  const tickets = sheet && value ? collectionTickets(sheet.items, debt, value) : undefined;
+  const invalid = net <= 0 || !Number.isSafeInteger(debt) || (!!cut && advance > 0) || tickets === null;
+  const blocked = invalid || (advance > 0 && !advanceApproved);
   const collect = async () => {
-    if (!value || invalid || sending.current || !flags) return;
+    if (!value || blocked || sending.current || !flags) return;
     const request = generation.current;
     const active = () => generation.current === request;
     sending.current = true;
@@ -254,6 +268,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
     setNotice(null);
     try {
       const result = await sendCollection(api, account.id, flags, {
+        ...(tickets?.length ? { tickets } : {}),
         amount: value, ...(cut ? { discount: cut } : {}), method, ...(note.trim() ? { note: note.trim() } : {}),
       }, retryId, active);
       if (!active()) return;
@@ -266,7 +281,8 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
       onChanged();
     } catch (err) {
       if (!active()) return;
-      if (err instanceof CollectionChanged) resetForm();
+      const code = errorCode(err);
+      if (err instanceof CollectionChanged || code === 'ACCOUNT_TICKET_CHANGED' || code === 'ACCOUNT_TICKET_SETTLED') resetForm();
       setError(err instanceof CollectionChanged ? err.message : payErrorText(err));
       await load();
       onChanged();
@@ -294,8 +310,8 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
       <Box component="form" onSubmit={(e) => { e.preventDefault(); void collect(); }} sx={{ p: 1.5, borderRadius: '12px', bgcolor: ds.surface, border: `1px solid ${ds.line}` }}>
         <Typography sx={{ fontWeight: 700, mb: 1 }}>Tahsilat al</Typography>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-          <RegisterTextField label="Tutar" disabled={busy} value={amount} onValue={v => setAmount(v)} mode="decimal" error={!!amount && value === null} />
-          {acc.canDiscount && <RegisterTextField label="İndirim (TL)" disabled={busy} value={discount} onValue={v => setDiscount(v)} error={!!discount && invalid} mode="decimal" />}
+          <RegisterTextField label="Tutar" disabled={busy} value={amount} onValue={v => { setAmount(v); setAdvanceApproved(false); }} mode="decimal" error={!!amount && value === null} />
+          {acc.canDiscount && <RegisterTextField label="İndirim (TL)" disabled={busy} value={discount} onValue={v => { setDiscount(v); setAdvanceApproved(false); }} error={!!discount && invalid} mode="decimal" />}
           <TextField select label="Yöntem" disabled={busy} value={method} onChange={(e) => setMethod(e.target.value)} sx={{ minWidth: 180 }}>
             {COLLECT_METHODS.map((m) => (
               <MenuItem key={m.value} value={m.value}>
@@ -306,10 +322,17 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
           <NoteKeyboard value={note} onChange={setNote} label="Not" maxLength={200} disabled={busy}>
             <RegisterTextField label="Not" disabled={busy} value={note} onValue={v => setNote(v)} fullWidth />
           </NoteKeyboard>
-          <Button type="submit" variant="contained" disabled={!value || invalid || busy || !flags} sx={{ minHeight: 56, flex: 'none' }}>
+          <Button type="submit" variant="contained" disabled={!value || blocked || busy || !flags} sx={{ minHeight: 56, flex: 'none' }}>
             {busy ? 'Kaydediliyor…' : 'Tahsil et'}
           </Button>
         </Stack>
+        {tickets === null && <Alert severity="warning">Bu tutar açık adisyonlarla eşleştirilemedi. Daha küçük bir tutar girin veya hesabı yenileyin.</Alert>}
+        {flags && !invalid && advance > 0 && (
+          <FormControlLabel
+            control={<Checkbox checked={advanceApproved} disabled={busy} onChange={(_, checked) => setAdvanceApproved(checked)} />}
+            label={fmtMoney(advance) + ' avans olarak kaydedilsin'}
+          />
+        )}
         {unresolved && <Button onClick={() => { setError(null); void load(); }}>Sonucu kontrol et</Button>}
         {!!discount && <Typography sx={{ mt: 1 }} color={invalid ? 'error' : undefined}>
           {invalid ? 'İndirim tutardan küçük olmalı ve brüt tutar borcu aşmamalı.' : 'Net tahsilat ' + fmtMoney(net) + ' · Son bakiye ' + fmtMoney(acc.balance + (value ?? 0))}

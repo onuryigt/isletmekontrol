@@ -4,6 +4,7 @@ import { newOpId, type PosApi } from '../posApi';
 export type CollectionFlags = {
   acceptsRequestId?: boolean;
   acceptsSessionId?: boolean;
+  acceptsTickets?: boolean;
   drawerSessionId?: string | null;
 };
 
@@ -63,4 +64,23 @@ export async function sendCollection(api: PosApi, partyId: string, flags: Collec
     if (!lock) throw new CollectionChanged('Bu tahsilat başka sekmede sürüyor.');
     return send();
   });
+}
+
+type OpenTicket = Awaited<ReturnType<PosApi['openAccountTickets']>>['items'][number];
+
+// Sunucunun en eski borç sırası korunur. Önceden karşılanan tutar tekrar istenmez.
+// Kalanın tamamı kilit altında karşılaştırılır, kısmi ödemede de aynı kontrol yapılır.
+export function collectionTickets(rows: OpenTicket[], debt: number, amount: number) {
+  let left = Math.min(debt, amount);
+  const tickets = [];
+  for (const row of rows) {
+    if (!left) break;
+    if (!Number.isSafeInteger(row.due) || row.due < 0 || !Number.isSafeInteger(row.remaining) || row.remaining < row.due) return null;
+    const part = Math.min(left, row.due);
+    if (!part) continue;
+    if (tickets.length === 200) return null;
+    tickets.push({ id: row.id, amount: part, remaining: row.remaining });
+    left -= part;
+  }
+  return left ? null : tickets;
 }
