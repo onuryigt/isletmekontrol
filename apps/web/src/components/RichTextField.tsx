@@ -15,6 +15,12 @@ import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { t } from '../i18n';
 
+/** Tarayıcı listeyi paragrafın içine koyabilir; HTML yeniden okununca boş paragraf kalır, o atılır (bilinçli boş satırda `br` vardır). */
+const tidy = (html: string) => {
+  const body = new DOMParser().parseFromString(html, 'text/html').body;
+  for (const p of body.querySelectorAll('p')) if (!p.hasChildNodes()) p.remove();
+  return body.innerHTML;
+};
 const LINK = /^(https:\/\/[^\s]+|\/[^\s/][^\s]*)$/;
 
 export function RichTextField({ label, initial, onChange, helperText, error }: { label: string; initial: string; onChange(html: string): void; helperText?: ReactNode; error?: boolean }) {
@@ -27,7 +33,7 @@ export function RichTextField({ label, initial, onChange, helperText, error }: {
   useEffect(() => {
     if (box.current) box.current.innerHTML = first.current;
   }, []);
-  const report = () => onChange(box.current?.innerHTML ?? '');
+  const report = () => onChange(tidy(box.current?.innerHTML ?? ''));
   const run = (command: string, value?: string) => {
     box.current?.focus();
     document.execCommand('defaultParagraphSeparator', false, 'p');
