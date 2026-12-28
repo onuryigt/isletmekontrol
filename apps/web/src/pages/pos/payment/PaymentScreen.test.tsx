@@ -85,7 +85,7 @@ const cfgOf = (over: Partial<typeof DEFAULT_SETTINGS> = {}): TerminalSettings =>
  * `cardPending` iken PENDING; PAYMENT_VOID yönetici onayı ister (PIN 2468);
  * cari "Limitli Ltd" 422 ACCOUNT_LIMIT.
  */
-function payServer(opts: { ops?: TerminalOps; cfg?: TerminalSettings; cardPending?: boolean; /** Alınan ödemenin kasası sayılmış; open: şimdi kasa açık mı. */ till?: { open: boolean; approval?: boolean } } = {}) {
+function payServer(opts: { giftProvider?: string; ops?: TerminalOps; cfg?: TerminalSettings; cardPending?: boolean; /** Alınan ödemenin kasası sayılmış; open: şimdi kasa açık mı. */ till?: { open: boolean; approval?: boolean } } = {}) {
   let ticket: Ticket | null = null;
   const seen = new Map<string, Ticket>();
   const cmds: FakeRequest[] = [];
@@ -167,6 +167,7 @@ function payServer(opts: { ops?: TerminalOps; cfg?: TerminalSettings; cardPendin
         if (cash && b.tendered !== undefined && b.tendered < amount + tip) return bad(400, { code: 'POS_TENDERED_SHORT', message: 'Alınan nakit az.' });
         const status = method!.kind === 'CARD' && opts.cardPending ? 'PENDING' : 'SUCCESS';
         const p: TicketPayment = {
+          ...(b.giftCardNumber ? { paymentMethodId: b.paymentMethodId, provider: opts.giftProvider ?? 'GIFT_CARD' } : {}),
           id: `p${++seq}`, kind: method!.kind, name: method!.name, amount, tip, tendered: cash ? (b.tendered ?? amount) : null, change: cash ? (b.tendered ?? amount) - amount - tip : 0,
           status, ...(opts.till && status === 'SUCCESS' ? { returnable: true } : {}), mode: b.mode ?? 'FULL', takenByName: 'Ayşe Yılmaz', createdAt: new Date().toISOString(), reason: b.reason ?? null,
           ...(t.split?.mode === 'EQUAL' && b.mode === 'SPLIT' ? { splitPart: t.split.paidParts + 1, splitOf: t.split.parts, splitLabel: `Kişi ${t.split.paidParts + 1}/${t.split.parts}` } : {}),
@@ -821,6 +822,40 @@ describe('ödeme ekranı (POS-5)', () => {
     await userEvent.click(within(second).getByRole('button', { name: 'Hesaba yaz' }));
     await screen.findByRole('dialog', { name: 'Ödeme alındı' });
     expect(srv.pays()[1]).toMatchObject({ paymentMethodId: PM_ACCOUNT, partyId: 'acc-ok', mode: 'FULL' });
+  });
+
+  it.each([[true, 'GIFT_CARD'], [false, 'GIFT_CARD'], [false, 'OTHER']] as const)('hediye kartı cari kapalıyken açık onay ve doğru sağlayıcı gerektirir (%s, %s)', async (smsRequired, giftProvider) => {
+    const srv = payServer({ giftProvider });
+    const card = { id: 'gift', number: 'AB123456', groupName: 'Bahçe', balance: 8500, state: 'ACTIVE', usable: true, validHere: true, smsRequired, phoneEnd: '18' };
+    renderPos({ ...srv.routes,
+      'GET /pos/menu/terminal': { ...pkg, paymentMethods: pkg.paymentMethods.map(m => m.id === PM_ACCOUNT
+        ? { ...m, provider: 'GIFT_CARD', name: 'Hediye kartı' } : m) },
+      'POST /pos/gift-cards/lookup': { card },
+      'POST /pos/gift-cards/gift/code': { sent: true, expiresInSeconds: 180 },
+    });
+    await addItems(srv, ['Tost']);
+    await userEvent.click(screen.getByRole('button', { name: 'Ödeme ekranı' }));
+    await userEvent.click(within(await payScreen()).getByRole('button', { name: 'Hediye kartı ile öde' }));
+    const field = await screen.findByLabelText('Kartı okutun veya numarayı girin');
+    fireEvent.change(field, { target: { value: 'ab-123456' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await screen.findByText(/Ödemeden sonra.*25,00/);
+    expect(srv.pays()).toHaveLength(0);
+    const confirm = screen.getByRole('button', { name: /Ödemeyi onayla/ });
+    if (smsRequired) {
+      expect(confirm).toBeDisabled();
+      await userEvent.click(screen.getByRole('button', { name: /SMS kodu gönder/ }));
+      fireEvent.change(await screen.findByLabelText('SMS kodu'), { target: { value: '654321' } });
+    }
+    await act(async () => { fireEvent.click(confirm); fireEvent.click(confirm); });
+    if (giftProvider !== 'GIFT_CARD') {
+      await screen.findByText(/Hediye kartı ödemesi doğrulanamadı/);
+      expect(screen.queryByRole('dialog', { name: 'Ödeme alındı' })).toBeNull();
+    } else await screen.findByRole('dialog', { name: 'Ödeme alındı' });
+    expect(srv.pays()).toHaveLength(1);
+    expect(srv.pays()[0]).toMatchObject({ paymentMethodId: PM_ACCOUNT, giftCardNumber: card.number, amount: 6000 });
+    expect(srv.pays()[0].giftCardCode).toBe(smsRequired ? '654321' : undefined);
+    expect(srv.pays()[0].partyId).toBeUndefined();
   });
 
   it('ödenmez yetkisizken görünmez; yetkiyle sebep zorunlu pencere açılır', async () => {

@@ -1184,6 +1184,8 @@ export interface PayFields {
   staffMembershipId?: string;
   staffPin?: string;
   loyaltyCode?: string;
+  giftCardNumber?: string;
+  giftCardCode?: string;
 }
 
 /** POS-5: SET_SPLIT gövdesi. */

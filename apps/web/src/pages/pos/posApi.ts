@@ -212,6 +212,12 @@ export function createPosApi(deps: PosApiDeps) {
     pendingPayments: () => api.get<unknown>('/pos/payments/pending', staff()),
     /** Anlaşmalı şirket çalışanı: kod gövdede (URL'de değil). */
     corporateLookup: (body: { code: string; ticketId?: string; amount?: number }) => api.post<CorporateLookup>('/pos/corporate/lookup', body, staff()),
+    giftLookup: (number: string) => api.post<{ card: {
+      id: string; number: string; groupName: string; balance: number; state: string;
+      usable: boolean; validHere: boolean; smsRequired: boolean; phoneEnd: string | null;
+    } }>('/pos/gift-cards/lookup', { number }, staff()),
+    giftCode: (id: string) => api.post<{ sent: boolean; expiresInSeconds: number }>(
+      '/pos/gift-cards/' + encodeURIComponent(id) + '/code', {}, staff()),
     pickAccounts: (q: string) => api.get<unknown>(`/pos/accounts/pick?q=${encodeURIComponent(q)}`, staff()),
     accounts: (q: string, initial = '') => api.get<unknown>(`/pos/accounts?q=${encodeURIComponent(q)}${initial ? '&initial=' + encodeURIComponent(initial) : ''}`, staff()),
     account: (id: string) => api.get<unknown>(`/pos/accounts/${encodeURIComponent(id)}`, staff()),

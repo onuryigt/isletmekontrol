@@ -332,7 +332,7 @@ export function methodStates(methods: readonly Method[], o: { can: PayCan; hasCu
   const out: MethodState[] = [];
   for (const m of methods) {
     if (m.kind === 'UNPAID' && !o.can.unpaid) continue;
-    if (m.kind === 'ACCOUNT' && !o.can.accountsEnabled) continue;
+    if (m.kind === 'ACCOUNT' && m.provider !== 'GIFT_CARD' && !o.can.accountsEnabled) continue;
     if (m.kind === 'LOYALTY' && !o.hasCustomer) continue;
     let disabled: string | null = null;
     if (isExternalCard(m) && m.allowCloseWithoutIntegration === false)
@@ -382,8 +382,9 @@ export const STATUS_LABEL: Record<PaymentStatus, string> = {
 };
 
 /** Açık adisyonda iade edilen paranın nereden çıkacağı (tek cümle). */
-export function returnHint(p: Pick<TicketPayment, 'kind' | 'source' | 'tip'>): string {
+export function returnHint(p: Pick<TicketPayment, 'kind' | 'source' | 'tip' | 'provider'>): string {
   const where = p.kind === 'CASH' ? 'Para açık kasadan çıkar.'
+    : p.kind === 'ACCOUNT' && p.provider === 'GIFT_CARD' ? 'Tutar hediye kartına geri yüklenir.'
     : p.kind === 'ACCOUNT' ? 'Tutar cari hesaptan geri alınır.'
     : ['UNPAID', 'STAFF_POINTS', 'LOYALTY'].includes(p.kind) ? 'Kasadan para çıkmaz.'
     : p.source === 'TERMINAL' || p.source === 'QR' ? 'İade ödeme cihazından yapılır.'

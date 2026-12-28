@@ -24,6 +24,7 @@ import { type PayConfirm, PaymentDialog, type PayStep } from '../PaymentDialog';
 import { conflictTicket, isRetryable, newOpId, type PosApi } from '../posApi';
 import { useLanguage } from '../terminalLanguage';
 import { matchesClosedTicket } from './closedTicketCheck';
+import { GiftCardPay } from './GiftCardPay';
 import { SpecialReview } from './PaymentNote';
 import { AccountPicker } from './AccountPicker';
 import { AccountsScreen } from './AccountsScreen';
@@ -124,6 +125,7 @@ export const CARD_LATER_KINDS = new Set(['CARD', 'MEAL_CARD']);
 type Correction = { kind: 'void' | 'edit' | 'return'; ticket: Ticket; payment: TicketPayment; methods: Method[] };
 type SpecialPayment =
   | { kind: 'unpaid'; ticket: Ticket; method: Method; intent: PayIntent }
+  | { kind: 'gift'; cashier: string; ticket: Ticket; method: Method; intent: PayIntent }
   | { kind: 'account'; ticket: Ticket; method: Method; intent: PayIntent }
   | { kind: 'loyalty'; ticket: Ticket; method: Method; intent: PayIntent }
   | { kind: 'staff'; ticket: Ticket; method: Method };
@@ -183,7 +185,7 @@ function paymentScopeValid(opened: Ticket, method: Method, d: PaymentDeps) {
   if (current.version !== opened.version && !(opened.tableId && !opened.payingAt &&
     current.payingAt && current.version === opened.version + 1)) return false;
   return d.methods.some(m => m.id === method.id && m.kind === method.kind &&
-    m.terminalType === method.terminalType && isExternalCard(m) === isExternalCard(method) &&
+    m.provider === method.provider && m.terminalType === method.terminalType && isExternalCard(m) === isExternalCard(method) &&
     !!m.askConfirm === !!method.askConfirm && (m.noteMode ?? 'NONE') === (method.noteMode ?? 'NONE') &&
     m.allowTip === method.allowTip && m.tipMaxPercent === method.tipMaxPercent &&
     m.allowCloseWithoutIntegration === method.allowCloseWithoutIntegration);
@@ -353,6 +355,7 @@ export function usePayments(d: PaymentDeps) {
   const inFlight = paying || (special?.kind === 'staff' && staffPending);
   const staleSpecial = special && 'method' in special && !inFlight && (
     !paymentScopeValid(special.ticket, special.method, d) ||
+    (special.kind === 'gift' && (!d.online || queued || d.cashierId !== special.cashier)) ||
     (special.kind === 'account' && !can.accountsEnabled) ||
     (special.kind === 'unpaid' && !can.unpaid)
   );
@@ -614,10 +617,22 @@ export function usePayments(d: PaymentDeps) {
           override?.request,
         );
         if (!result) return null;
+        if (extra.giftCardNumber) {
+          const rows = result.ticket.payments.filter(p => !before.has(p.id) &&
+            (result.paymentId === undefined || p.id === result.paymentId));
+          const row = rows[0];
+          if (rows.length !== 1 || row.kind !== 'ACCOUNT' || row.provider !== 'GIFT_CARD' ||
+              row.paymentMethodId !== method.id || row.status !== 'SUCCESS' || row.amount !== intent.amount) {
+            closeAll();
+            dd.notify({ severity: 'warning', sticky: true,
+              text: 'Hediye kartı ödemesi doğrulanamadı. Yeniden tahsil etmeyin. Ödeme geçmişini kontrol edin.' });
+            return null;
+          }
+        }
         after(result.ticket, before, isTerminalMethod(method) ? { ticket: cur, method, intent, tip: extra.tip ?? 0 } : null, intent.amount, cur.id, result.paymentId, cardWarning, result.queued, capture);
         return result.ticket;
       } catch (err) {
-        if (currentButton && err instanceof ApiError && err.status === 400 && err.code === 'POS_PAY_NOTE_REQUIRED') throw err;
+        if (currentButton && !extra.giftCardNumber && err instanceof ApiError && err.status === 400 && err.code === 'POS_PAY_NOTE_REQUIRED') throw err;
         // Yalnız açık bir ret yeni onay isteyebilir. Belirsiz yanıtı ya da kart çekimini yineleme.
         if (err instanceof ApiError && err.status === 400 && err.code === 'POS_PAY_NOTE_REQUIRED' &&
             !cardTaken && paymentScopeValid(cur, method, ref.current)) {
@@ -699,6 +714,11 @@ export function usePayments(d: PaymentDeps) {
         const ticket = ref.current.server;
         if (!ticket) return;
         if (m.kind === 'UNPAID') return setSpecial({ kind: 'unpaid', ticket, method: m, intent });
+        if (m.kind === 'ACCOUNT' && m.provider === 'GIFT_CARD') {
+          const cashier = ref.current.cashierId;
+          if (!cashier || !ref.current.online) return ref.current.notify({ severity: 'warning', text: CHECK_PAYMENT });
+          return setSpecial({ kind: 'gift', cashier, ticket, method: m, intent });
+        }
         if (m.kind === 'ACCOUNT') return setSpecial({ kind: 'account', ticket, method: m, intent });
         if (m.kind === 'STAFF_POINTS') return setSpecial({ kind: 'staff', ticket, method: m });
         if (m.kind === 'LOYALTY') return setSpecial({ kind: 'loyalty', ticket, method: m, intent });
@@ -954,6 +974,19 @@ export function usePayments(d: PaymentDeps) {
         }}
       />
     );
+  } else if (sp?.kind === 'gift') {
+    specialLayer = <GiftCardPay key={JSON.stringify([sp.ticket.id, sp.cashier, sp.method.id, sp.intent])}
+      api={d.api} amount={sp.intent.amount} onFatal={d.onFatal} onClose={() => setSpecial(null)}
+      onPay={async (giftCardNumber, giftCardCode) => {
+        const valid = () => {
+          const current = ref.current;
+          return current.cashierId === sp.cashier && current.online && !current.queue?.active &&
+            paymentScopeValid(sp.ticket, sp.method, current);
+        };
+        if (!valid()) throw new ApiError(409, CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
+        await pay(sp.method, sp.intent, { ...note, giftCardNumber, ...(giftCardCode ? { giftCardCode } : {}) },
+          undefined, false, undefined, valid);
+      }} />;
   } else if (sp?.kind === 'account') {
     specialLayer = (
       <AccountPicker
