@@ -80,7 +80,7 @@ type Flow =
   | { kind: 'promo' }
   | { kind: 'campaign'; itemName: string; choices: ManualPromotion[] }
   /** Kişi başı servis ücreti için kişi sayısı; `cmd` verilirse sayı ile yeniden gönderilir, yoksa SET_INFO. */
-  | { kind: 'guests'; cmd?: TicketCommand }
+  | { kind: 'guests'; id: string; member: string; version: number; cmd?: Extract<TicketCommand, { type: 'SERVICE_CHARGE' }> }
   | { kind: 'priceMulti'; ids?: string[] }
   // k-mobil: uygulama hediyesi teslim kodu.
   | { kind: 'mobileGift' };
@@ -506,15 +506,17 @@ export function useTicketOps(d: TicketOpsDeps) {
   /** Servis ücreti uygula: kişi başı ücrette kişi sayısı yoksa önce sorulur; sunucu isterse (POS_GUEST_COUNT_REQUIRED) de. */
   const applyService = useCallback(async () => {
     const t = depsRef.current.server;
+    if (!t) return;
+    const scope = { id: t.id, version: t.version, member: depsRef.current.membershipId };
     const cmd: TicketCommand = { type: 'SERVICE_CHARGE', serviceCharge: 'APPLY' };
     const perGuest = opsRef.current?.serviceChargeNeedsGuestCount ?? opsRef.current?.policy.serviceChargeType === 'PER_GUEST';
-    if (perGuest && !t?.guestCount) return setFlow({ kind: 'guests', cmd });
+    if (perGuest && !t?.guestCount) return setFlow({ kind: 'guests', cmd, ...scope });
     setFlow(null);
     try {
       const r = await exec(cmd);
       if (r) depsRef.current.notify({ severity: 'success', text: 'Servis ücreti uygulandı.' });
     } catch (err) {
-      if (errorCode(err) === 'POS_GUEST_COUNT_REQUIRED') return setFlow({ kind: 'guests', cmd });
+      if (errorCode(err) === 'POS_GUEST_COUNT_REQUIRED') return setFlow({ kind: 'guests', cmd, ...scope });
       report(err);
     }
   }, [exec, report]);
@@ -741,11 +743,11 @@ export function useTicketOps(d: TicketOpsDeps) {
         }}
       />
     );
-  } else if (flow?.kind === 'guests' && server) {
+  } else if (flow?.kind === 'guests' && server && flow.id === server.id && flow.member === d.membershipId) {
     const f = flow;
     layer = (
       <GuestCountDialog
-        mode={f.cmd ? 'OFF' : guestMode(s)}
+        mode={guestMode(s)}
         guests={server.guests}
         title="Kişi sayısı"
         text={f.cmd ? 'Kişi başı servis ücreti için kişi sayısını girin.' : 'Kişi sayısı girilince kişi başı servis ücreti uygulanır.'}
@@ -753,9 +755,22 @@ export function useTicketOps(d: TicketOpsDeps) {
         submitLabel={f.cmd ? 'Servis ücretini uygula' : 'Kaydet'}
         onClose={close}
         onSubmit={async (n, guests) => {
-          const t = await exec(f.cmd ? ({ ...f.cmd, guestCount: n } as TicketCommand) : { type: 'SET_INFO', guestCount: n, ...(guests ? { guests } : {}) });
+          const current = depsRef.current;
+          if (current.server?.id !== f.id || current.server.version !== f.version ||
+              current.membershipId !== f.member || current.readOnly) {
+            setFlow(null);
+            current.notify({ severity: 'warning', text: 'Adisyon değişti. Kişi sayısını yeniden kontrol edin.' });
+            return;
+          }
+          const counts = { guestCount: n, ...(guests ? { guests } : {}) };
+          const t = await exec(f.cmd ? { ...f.cmd, ...counts } : { type: 'SET_INFO', ...counts });
           if (!t) return;
           setFlow(null);
+          if (guests && (t.id !== f.id || t.guestCount !== n || t.guests?.women !== guests.women ||
+              t.guests.men !== guests.men || t.guests.children !== guests.children)) {
+            depsRef.current.notify({ severity: 'warning', text: 'Kişi dağılımı doğrulanamadı. İşlemi tekrarlamadan adisyonu kontrol edin.' });
+            return;
+          }
           depsRef.current.notify({ severity: 'success', text: f.cmd ? `Servis ücreti uygulandı (${n} kişi).` : `Kişi sayısı ${n} oldu.` });
         }}
       />
@@ -980,7 +995,7 @@ export function useTicketOps(d: TicketOpsDeps) {
       suppressRemoveUndo.current = on;
     },
     /** Adisyonda "kişi sayısı girilmedi" uyarısından. */
-    askGuestCount: () => setFlow({ kind: 'guests' }),
+    askGuestCount: () => server && setFlow({ kind: 'guests', id: server.id, version: server.version, member: d.membershipId }),
     layer: (
       <>
         {layer}

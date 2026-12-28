@@ -1146,7 +1146,7 @@ export type TicketCommand =
   | ({ type: 'VOID_LINE' | 'WASTE_LINE'; lineId: string; quantity?: number } & ReasonFields & Approval)
   | ({ type: 'DISCOUNT'; lineId?: string; addDiscount?: boolean; discountId?: string; discountType?: DiscountType; discountValue?: number } & ReasonFields & Approval)
   | { type: 'REMOVE_DISCOUNT'; lineId?: string; discountKey?: string }
-  | ({ type: 'SERVICE_CHARGE'; serviceCharge: 'APPLY' | 'REMOVE'; /** POS-4b: kişi başı ücrette kişi sayısı. */ guestCount?: number } & ReasonFields & Approval)
+  | ({ type: 'SERVICE_CHARGE'; serviceCharge: 'APPLY' | 'REMOVE'; guests?: GuestMix; /** POS-4b: kişi başı ücrette kişi sayısı. */ guestCount?: number } & ReasonFields & Approval)
   | ({ type: 'PRICE_OVERRIDE'; lineId?: string; /** POS-4b: birden çok kalem. */ lineIds?: string[]; unitPrice: number } & ReasonFields & Approval)
   | ({ type: 'CANCEL_TICKET' } & ReasonFields & Approval)
   | ({ type: 'MOVE_TABLE'; tableId: string } & Approval)

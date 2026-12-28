@@ -151,6 +151,7 @@ function opsServer(
     campaignFor?: Record<string, ManualPromotion[]>;
     /** POS-4b: kalem işlemleri sunucusu (geri alma önerileri, UNDO_REMOVE/UNDO_MOVE, kişi başı servis, çoklu fiyat). */
     kalem?: boolean;
+    ignoreGuests?: boolean;
     /** UNDO_* komutuna verilecek hata kodu. */
     undoError?: string;
   } = {},
@@ -270,10 +271,12 @@ function opsServer(
           const g = b.guestCount ?? t.guestCount;
           if (!g) return bad(400, { code: 'POS_GUEST_COUNT_REQUIRED', message: 'Kişi başı servis ücreti için kişi sayısını girin.' });
           next.guestCount = g;
+          if (b.guests && !opts.ignoreGuests) next.guests = b.guests;
         }
         next.serviceCharge = { type: 'PERCENT', value: 1000, amount: 0, guestCountMissing: false };
         break;
       case 'SET_INFO':
+        if (b.guests) next.guests = b.guests;
         if (b.guestCount !== undefined) next.guestCount = b.guestCount;
         next.needsGuestCount = false;
         break;
@@ -1281,6 +1284,28 @@ describe('kalem işlemleri ekleri (POS-4b)', () => {
     await userEvent.click(dlg.getByText('Kaydet'));
     await waitFor(() => expect(srv.cmds.find(c => c.body.type === 'SET_INFO')?.body)
       .toMatchObject({ guestCount: 2, guests: { women: 1, men: 0, children: 1 } }));
+  });
+
+  it.each([false, true])('kişi dağılımı ve kişi başı servis çift basışta tek komutla işlenir (eski sunucu %s)', async ignoreGuests => {
+    const cfg = cfgOf();
+    Object.assign(cfg.settings, { guestMix: 'CHILD' });
+    const ops = baseOps({ policy: { ...baseOps().policy, serviceChargeType: 'PER_GUEST', serviceChargeValue: 1500 }, serviceChargeNeedsGuestCount: true });
+    const srv = opsServer({ cfg, kalem: true, ops, ignoreGuests });
+    srv.tickets['tk-1'] = { ...srv.tickets['tk-1'], guestCount: null };
+    await openTable1(renderPos(srv.routes));
+    await userEvent.keyboard('{F6}');
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Adisyon işlemleri' })).getByRole('menuitem', { name: /^Servis ücreti uygula/ }));
+    const dlg = within(await screen.findByRole('dialog', { name: 'Kişi sayısı' }));
+    await userEvent.click(dlg.getByLabelText('Erkek artır'));
+    await userEvent.click(dlg.getByLabelText('Çocuk artır'));
+    const apply = dlg.getByText('Servis ücretini uygula');
+    fireEvent.click(apply);
+    fireEvent.click(apply);
+    await screen.findByText(ignoreGuests ? /Kişi dağılımı doğrulanamadı/ : 'Servis ücreti uygulandı (2 kişi).');
+    expect(srv.cmds.filter(c => ['SERVICE_CHARGE', 'SET_INFO'].includes(c.body.type)).map(c => c.body)).toMatchObject([
+      { type: 'SERVICE_CHARGE', serviceCharge: 'APPLY', guestCount: 2, guests: { women: 0, men: 1, children: 1 } },
+    ]);
+    if (ignoreGuests) expect(screen.queryByText(/Servis ücreti uygulandı/)).toBeNull();
   });
 
   it('kişi başı servis: kişi sayısı yoksa tuş takımıyla sorulur ve SERVICE_CHARGE guestCount ile gider; needsGuestCount uyarısından kişi sayısı girilir', async () => {
