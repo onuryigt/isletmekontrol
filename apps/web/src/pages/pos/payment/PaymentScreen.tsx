@@ -606,6 +606,11 @@ export function PaymentScreen(p: PaymentScreenProps) {
                       display: 'grid', gridTemplateColumns: direct.length === 1 ? '1fr' : 'repeat(2, minmax(0,1fr))', gap: 1,
                       '@media (max-height: 540px)': { position: 'static' },
                     }}>
+                      {direct.some(s => s.disabled) && (
+                        <Typography role="status" variant="body2" color="text.secondary" sx={{ gridColumn: '1 / -1', overflowWrap: 'anywhere' }}>
+                          {[...new Set(direct.map(s => s.disabled).filter(Boolean))].join(' · ')}
+                        </Typography>
+                      )}
                       {direct.map((s, i) => methodButton(s, i))}
                       {more.length > 0 && (
                         <>
@@ -640,11 +645,6 @@ export function PaymentScreen(p: PaymentScreenProps) {
                     </Box>
                   ) : (
                     <Alert severity="warning">Ödeme yöntemi tanımlı değil. Panel › Satış ekranı › Ödeme yöntemleri'nden ekleyin.</Alert>
-                  )}
-                  {direct.some((s) => s.disabled) && (
-                    <Typography variant="body2" color="text.secondary">
-                      {direct.find((s) => s.disabled)?.disabled}
-                    </Typography>
                   )}
                 </>
               )}
