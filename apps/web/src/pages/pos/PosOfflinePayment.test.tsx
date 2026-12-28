@@ -507,14 +507,14 @@ it('kesintide zorunlu tür seçimi önceki fiyatı korur ve nakdi tekrar istemez
   expect(ticket.payments).toMatchObject([{ amount: 2600, tendered: 10000, change: 7400 }]);
 }, 30_000);
 
-it('eski ana kasa tür tanımı bildirmiyorsa kesintide desteklenmeyen seçim kuyruğa girmez', async () => {
-  const srv = offlineServer({ replay: true, layout: 'AUTO' });
+it.each(['F8', 'dokunma'])('eski ana kasa türü desteklemezse kesintide bilinen tutar tür zorunlu olsa da ödenir (%s)', async method => {
+  const srv = offlineServer({ replay: true, allowCash: true, drawerOpen: true, layout: 'AUTO' });
   const send = srv.fetchImpl;
   srv.fetchImpl = async (input, init) => {
     const response = await send(input, init);
     if (!String(input).endsWith('/pos/terminal')) return response;
     const home = await response.json();
-    home.settings.settings.orderTypes = ['Üye'];
+    Object.assign(home.settings.settings, { orderTypes: ['Üye'], orderTypeRequired: true });
     return Response.json(home);
   };
   const role = vi.spyOn(HubLink.prototype, 'role', 'get').mockReturnValue('client');
@@ -531,6 +531,13 @@ it('eski ana kasa tür tanımı bildirmiyorsa kesintide desteklenmeyen seçim ku
     await userEvent.click(tea);
     await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 3 işlem/);
     expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺30,00');
+    if (method === 'F8') await userEvent.keyboard('{F8}');
+    else await userEvent.click(screen.getByRole('button', { name: 'Nakit ile öde' }));
+    const cash = await screen.findByRole('dialog', { name: 'Nakit ile ödeme' });
+    await userEvent.click(within(cash).getByRole('button', { name: /^Ödemeyi al/ }));
+    const paid = await screen.findByRole('dialog', { name: 'Ödeme alındı' });
+    expect(within(paid).getByText(/Kapandı \(kuyrukta\)/)).toBeInTheDocument();
+    expect(srv.applied).toHaveLength(0);
   } finally {
     role.mockRestore();
   }

@@ -1670,7 +1670,9 @@ export function SaleScreen({
   // POS-10b: kuyruk kipinde nakit (ve ayarla kart "sonra eşle") geçer; usePayments yöntemi ayrıca denetler.
   const payGate = (m?: Parameters<typeof payments.offlineOk>[0], offlineSplit = false): boolean => {
     if (unknownTypePrice) return false;
-    if (settings.orderTypeRequired && orderTypes.length && !view?.orderTypeExempt && !typeName && lines.length && !readOnly) {
+    // Eski ana kasa tür seçemez. Kesintide yalnız tutarı doğrulanmış satış
+    // normal ödeme denetimlerine devam eder, kuyruğa tür komutu eklenmez.
+    if (!typeBlocked && settings.orderTypeRequired && orderTypes.length && !view?.orderTypeExempt && !typeName && lines.length && !readOnly) {
       requestOrderType();
       return false;
     }
