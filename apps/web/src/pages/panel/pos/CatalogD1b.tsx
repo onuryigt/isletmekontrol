@@ -34,7 +34,7 @@ import { type ReactNode, useId, useRef, useState } from 'react';
 import { ErrorAlert } from '../../../components/common';
 import { StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
-import { fmtDateTime } from '../../../lib/format';
+import { fmtDateTime, fmtMoney } from '../../../lib/format';
 import type { CategoryKind, MenuCategory } from '../../../lib/pos';
 import { CATEGORY_KIND_HINT, CATEGORY_KIND_LABEL, CATEGORY_KINDS, kindOf, POS_PRICE_BATCH_INVALIDATE, type PriceBatchUndo, useLastPriceBatch } from '../../../lib/posD1b';
 import { POS_MENU_INVALIDATE } from '../../../lib/posPanel';
@@ -244,34 +244,87 @@ export function CategoryHeader({
 
 const SOURCE_LABEL = { BULK: tx('Toplu fiyat'), IMPORT: tx('Excel ile fiyat') } as const;
 
+type SkippedField = NonNullable<PriceBatchUndo['branchSkipped']>[number];
+
+function undoValue(value: SkippedField['current']) {
+  if (value === null) return t('Varsayılan fiyat');
+  if (typeof value === 'boolean') return value ? t('Satışta') : t('Satışa kapalı');
+  return fmtMoney(value);
+}
+
+function UndoResult({ result, close }: { result: PriceBatchUndo; close(): void }) {
+  const groups = new Map<string, SkippedField[]>();
+  // Eski liste her şube ve ürün için tek ad, yeni liste her alan için bir kayıt döndürür.
+  const occurrences = new Map<string, number>();
+  for (const field of result.branchSkipped ?? []) {
+    const key = field.itemId + '/' + field.branchId;
+    const group = groups.get(key);
+    if (group) group.push(field);
+    else {
+      groups.set(key, [field]);
+      const label = field.itemName + ' (' + field.branchName + ')';
+      occurrences.set(label, (occurrences.get(label) ?? 0) + 1);
+    }
+  }
+  const skipped = result.skipped.filter(name => {
+    const count = occurrences.get(name) ?? 0;
+    if (!count) return true;
+    occurrences.set(name, count - 1);
+    return false;
+  });
+  const changed = result.prices || result.taxes || result.cancelled || result.branchPrices || result.branchAvailability;
+  return (
+    <Alert severity={!changed || skipped.length || groups.size ? 'warning' : 'success'} sx={{ mb: 2, overflowWrap: 'anywhere' }} onClose={close}>
+      {!changed && <b>{t('Geri alınan değişiklik yok.')}</b>}
+      {!!(result.prices || result.taxes || result.cancelled) && <div>
+        {t('Toplu değişiklik geri alındı: {fiyat} fiyat, {kdv} KDV oranı eski hâline döndü', { fiyat: result.prices, kdv: result.taxes })}
+        {result.cancelled ? t(', {adet} ileri tarihli fiyat iptal edildi', { adet: result.cancelled }) : ''}.
+      </div>}
+      {!!(result.branchPrices || result.branchAvailability) && <div>
+        {t('Geri alınan şube fiyatı: {fiyat} · Satış durumu: {durum}', { fiyat: result.branchPrices ?? 0, durum: result.branchAvailability ?? 0 })}
+      </div>}
+      {skipped.length > 0 && <div>{t(' Sonradan değiştirildiği için dokunulmayan: {urunler}{kalan}.', { urunler: skipped.slice(0, 5).join(', '), kalan: skipped.length > 5 ? t(' ve {adet} ürün daha', { adet: skipped.length - 5 }) : '' })}</div>}
+      {groups.size > 0 && <Box component="ul" sx={{ m: 0, mt: 1, pl: 2, maxHeight: 260, overflow: 'auto' }} tabIndex={0}>
+        {[...groups].map(([key, fields]) => <li key={key}>
+          <bdi>{fields[0].itemName} ({fields[0].branchName})</bdi>
+          {fields.some(f => f.reason === 'NO_ACCESS') ? <div>{t('Şube yetkisi yok veya bölüm kapalı. Değişiklik yapılmadı.')}</div>
+            : fields.map(f => <div key={f.field}>
+              {f.field === 'price' ? t('Fiyat') : t('Satış durumu')} · {t('Sonradan değiştirildi. Önce: {eski} · Excel: {excel} · Şimdi: {yeni}', {
+                eski: undoValue(f.previous), excel: undoValue(f.imported), yeni: undoValue(f.current),
+              })}
+            </div>)}
+        </li>)}
+      </Box>}
+    </Alert>
+  );
+}
+
 /**
  * Son toplu fiyat değişikliğinin özeti ve "Geri al" düğmesi (D1b-3). İleri
  * tarihli fiyatlar iptal edilir; uygulanmış olanlar eski fiyata döner.
  * Sonradan elle değiştirilen ürünlere dokunulmaz; adları bildirilir.
  */
 export function UndoBatchBar({ businessId }: { businessId: string }) {
+  return <BatchUndo key={businessId} businessId={businessId} />;
+}
+
+function BatchUndo({ businessId }: { businessId: string }) {
   const q = useLastPriceBatch(businessId);
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState<string | null>(null);
   const [result, setResult] = useState<PriceBatchUndo | null>(null);
   const undo = useAccountMutation((api, id: string) => api.post<PriceBatchUndo>(`/pos/menu/price-batches/${id}/undo`, {}), [...POS_PRICE_BATCH_INVALIDATE, 'pos-price-history']);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const b = q.data?.batch;
   return (
     <Box aria-live="polite">
-      {result && (
-        <Alert severity={result.skipped.length ? 'warning' : 'success'} sx={{ mb: 2 }} onClose={() => setResult(null)}>
-          {t('Toplu değişiklik geri alındı: {fiyat} fiyat, {kdv} KDV oranı eski hâline döndü', { fiyat: result.prices, kdv: result.taxes })}
-          {result.cancelled ? t(', {adet} ileri tarihli fiyat iptal edildi', { adet: result.cancelled }) : ''}.
-          {result.skipped.length > 0 && t(' Sonradan değiştirildiği için dokunulmayan: {urunler}{kalan}.', { urunler: result.skipped.slice(0, 5).join(', '), kalan: result.skipped.length > 5 ? t(' ve {adet} ürün daha', { adet: result.skipped.length - 5 }) : '' })}
-        </Alert>
-      )}
+      {result && <UndoResult result={result} close={() => setResult(null)} />}
       {b && (
         <Alert
           severity="info"
           icon={<UndoIcon />}
           sx={{ mb: 2, alignItems: 'center' }}
           action={
-            <Button color="inherit" variant="outlined" onClick={() => setConfirm(true)} aria-label={t('Son toplu değişikliği geri al')} sx={{ minHeight: 40, whiteSpace: 'nowrap' }}>
+            <Button color="inherit" variant="outlined" onClick={() => setConfirm(b.id)} aria-label={t('Son toplu değişikliği geri al')} sx={{ minHeight: 40, whiteSpace: 'nowrap' }}>
               {t('Geri al')}
             </Button>
           }
@@ -283,16 +336,21 @@ export function UndoBatchBar({ businessId }: { businessId: string }) {
         </Alert>
       )}
       <ErrorAlert error={undo.error} />
-      {confirm && b && (
-        <Dialog open onClose={() => setConfirm(false)} maxWidth="xs" fullWidth aria-labelledby="pos-undo-title" TransitionProps={{ onEntered: () => confirmRef.current?.focus() }}>
+      {b && confirm === b.id && (
+        <Dialog open onClose={() => setConfirm(null)} maxWidth="xs" fullWidth aria-labelledby="pos-undo-title" TransitionProps={{ onEntered: () => confirmRef.current?.focus() }}>
           <DialogTitle id="pos-undo-title">{t('Toplu değişikliği geri al')}</DialogTitle>
           <DialogContent>
             <DialogContentText>
-              {t('{adet} ürünün fiyatı ve KDV oranı bu değişiklikten önceki hâline döner', { adet: b.itemCount })}{b.scheduledCount ? t('; bekleyen {adet} ileri tarihli fiyat iptal edilir', { adet: b.scheduledCount }) : ''}{t('. Geri alma fiyat değişikliği raporuna yazılır. Sonradan elle değiştirilen ürünlere dokunulmaz.')}
+              {!!(b.branchPriceCount || b.branchAvailabilityCount) && !!(b.priceCount || b.taxCount) && <>
+                {t('Varsayılan fiyat: {fiyat} · KDV: {kdv}', { fiyat: b.priceCount, kdv: b.taxCount })}<br />
+              </>}
+              {b.branchPriceCount || b.branchAvailabilityCount
+                ? t('{adet} ürün · Şube fiyatı: {fiyat} · Satış durumu: {durum}', { adet: b.itemCount, fiyat: b.branchPriceCount ?? 0, durum: b.branchAvailabilityCount ?? 0 })
+                : t('{adet} ürünün fiyatı ve KDV oranı bu değişiklikten önceki hâline döner', { adet: b.itemCount })}{b.scheduledCount ? t('; bekleyen {adet} ileri tarihli fiyat iptal edilir', { adet: b.scheduledCount }) : ''}{t('. Geri alma fiyat değişikliği raporuna yazılır. Sonradan elle değiştirilen ürünlere dokunulmaz.')}
             </DialogContentText>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setConfirm(false)}>{t('Vazgeç')}</Button>
+            <Button onClick={() => setConfirm(null)}>{t('Vazgeç')}</Button>
             <Button
               ref={confirmRef}
               variant="contained"
@@ -302,7 +360,7 @@ export function UndoBatchBar({ businessId }: { businessId: string }) {
                 undo.mutate(b.id, {
                   onSuccess: (r) => {
                     setResult(r);
-                    setConfirm(false);
+                    setConfirm(null);
                   },
                 })
               }

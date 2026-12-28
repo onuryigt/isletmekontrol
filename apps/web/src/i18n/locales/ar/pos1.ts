@@ -3,6 +3,13 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Geri alınan değişiklik yok.': 'لم يتم التراجع عن أي تغييرات.',
+  'Geri alınan şube fiyatı: {fiyat} · Satış durumu: {durum}': 'أسعار الفروع المستعادة: {fiyat} · حالات البيع: {durum}',
+  'Şube yetkisi yok veya bölüm kapalı. Değişiklik yapılmadı.': 'لا توجد صلاحية للفرع أو القسم معطّل. لم يتم إجراء أي تغيير.',
+  'Satış durumu': 'حالة البيع',
+  'Sonradan değiştirildi. Önce: {eski} · Excel: {excel} · Şimdi: {yeni}': 'تم التعديل لاحقًا. سابقًا: {eski} · Excel: {excel} · الآن: {yeni}',
+  '{adet} ürün · Şube fiyatı: {fiyat} · Satış durumu: {durum}': 'المنتجات: {adet} · أسعار الفروع: {fiyat} · حالات البيع: {durum}',
+  'Varsayılan fiyat: {fiyat} · KDV: {kdv}': 'الأسعار الافتراضية: {fiyat} · نسب ضريبة القيمة المضافة: {kdv}',
   ' · {adet} kalem': ' · {adet} بنود',
   ' · {adet} opsiyon grubu': ' · {adet} مجموعات خيارات',
   ' · {adet} özel kural': ' · {adet} قواعد خاصة',
