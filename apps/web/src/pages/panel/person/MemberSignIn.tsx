@@ -173,7 +173,7 @@ function PhoneLinkDialog({ name, created, status, onClose }: { name: string; cre
           <Alert severity="warning">{t('Bu bağlantı artık geçerli değil. Yeni bir QR oluşturun.')}</Alert>
         ) : (
           <Stack spacing={1.5} alignItems="center">
-            <Box sx={{ bgcolor: '#fff', p: 1, borderRadius: 2, lineHeight: 0 }}>
+            <Box sx={{ bgcolor: 'common.white', p: 1, borderRadius: 2, lineHeight: 0 }}>
               <img src={`data:image/svg+xml;utf8,${encodeURIComponent(created.qrSvg)}`} alt={t('Telefonu bağlama QR kodu')} width={232} height={232} />
             </Box>
             <Typography variant="body2" textAlign="center">
