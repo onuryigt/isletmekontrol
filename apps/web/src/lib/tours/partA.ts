@@ -42,6 +42,20 @@ const MENU_TOURS: TourDef[] = [
     ],
   },
   {
+    key: 'menu-fiyat-listeleri',
+    title: tx('Fiyat listeleri'),
+    path: '/panel/satis-ekrani/fiyat-listeleri',
+    section: tx('Menü'),
+    summary: tx('Bir liste açın, farklı fiyatları yazın, sonra şubelere ya da salon bölümlerine bağlayın.'),
+    permission: M,
+    steps: [
+      { target: TITLE, title: tx('Fiyat listeleri'), text: tx('Bahçe ya da sahil şubesi gibi yerlere ayrı fiyat verin. Listeye yalnız farklı olan fiyatları yazarsınız; kalanlar bugünkü fiyatıyla satılır.') },
+      { target: anchor('liste-yeni'), optional: true, title: tx('Yeni liste'), text: tx('Bir liste açın, farklı fiyatları yazın, sonra şubelere ya da salon bölümlerine bağlayın.') },
+      { target: anchor('liste-toplu'), optional: true, title: tx('Toplu doldur'), text: tx('Önce yüzde, sonra tutar uygulanır. İndirim için eksi yazın.') },
+      { target: anchor('liste-bagla'), title: tx('Nerede geçerli?'), text: tx('Bir yer tek listeye bağlanır; başka listedeyse bu listeye geçer. Sıra: sipariş türü, bölüm, kanal fiyatı, şube.') },
+    ],
+  },
+  {
     key: 'menu-fiyat-versiyonlari',
     title: tx('Fiyat versiyonları'),
     path: '/panel/satis-ekrani/fiyat-versiyonlari',

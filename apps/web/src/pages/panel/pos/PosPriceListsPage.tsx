@@ -53,7 +53,7 @@ function PriceListIndex() {
       <PageHeader
         title={t('Fiyat listeleri')}
         subtitle={t('Bahçe ya da sahil şubesi gibi yerlere ayrı fiyat verin. Listeye yalnız farklı olan fiyatları yazarsınız; kalanlar bugünkü fiyatıyla satılır.')}
-        action={data?.canEdit ? <Button variant="contained" startIcon={<AddIcon />} onClick={() => setNaming(true)}>{t('Yeni liste')}</Button> : undefined}
+        action={data?.canEdit ? <Button data-tour="liste-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setNaming(true)}>{t('Yeni liste')}</Button> : undefined}
       />
       {!businessId ? <NoUnits /> : (
         <>
@@ -196,7 +196,7 @@ function PriceListEditor({ list, menu }: { list: PriceListDetail; menu: MenuAdmi
         action={
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
             <Button onClick={() => setDialog('name')}>{t('Adını değiştir')}</Button>
-            <Button variant="outlined" onClick={() => setDialog('links')}>{t('Nerede geçerli?')}</Button>
+            <Button data-tour="liste-bagla" variant="outlined" onClick={() => setDialog('links')}>{t('Nerede geçerli?')}</Button>
           </Stack>
         }
       />
@@ -206,7 +206,7 @@ function PriceListEditor({ list, menu }: { list: PriceListDetail; menu: MenuAdmi
       <SectionCard
         title={t('Fiyatlar')}
         subtitle={t('Boş bırakılan satır bugünkü fiyatıyla satılır.')}
-        action={<Button variant="outlined" disabled={changed.length > 0} onClick={() => setDialog('fill')} sx={{ minHeight: 40 }}>{t('Toplu doldur')}</Button>}
+        action={<Button data-tour="liste-toplu" variant="outlined" disabled={changed.length > 0} onClick={() => setDialog('fill')} sx={{ minHeight: 40 }}>{t('Toplu doldur')}</Button>}
       >
         <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>
           <ToggleButtonGroup size="small" exclusive value={tab} onChange={(_, v: 'item' | 'option' | null) => { if (v) { setTab(v); setLimit(PAGE); } }} aria-label={t('Fiyat türü')}>
