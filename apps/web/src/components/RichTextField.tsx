@@ -86,7 +86,7 @@ export function RichTextField({ label, initial, onChange, helperText, error }: {
           onInput={report}
           onPaste={(e) => { e.preventDefault(); document.execCommand('insertText', false, e.clipboardData.getData('text/plain')); report(); }}
           onDrop={(e) => e.preventDefault()}
-          sx={{ minHeight: 180, maxHeight: '45vh', overflowY: 'auto', p: 1.5, outline: 'none', overflowWrap: 'anywhere', '& a': { color: 'primary.main', textDecoration: 'underline' }, '& > :first-of-type': { mt: 0 }, '& blockquote': { borderInlineStart: 3, borderColor: 'divider', paddingInlineStart: 1.5, mx: 0 }, '& h2': { fontSize: 20 }, '& h3': { fontSize: 17 } }}
+          sx={{ minHeight: 180, maxHeight: '45vh', overflowY: 'auto', p: 1.5, outline: 'none', overflowWrap: 'anywhere', '& a': { color: 'primary.main', textDecoration: 'underline' }, '& > :first-of-type': { mt: 0 }, '& blockquote': { bgcolor: 'action.hover', borderRadius: 1, px: 1.5, py: 1, mx: 0 }, '& h2': { fontSize: 20 }, '& h3': { fontSize: 17 } }}
         />
       </Box>
       {helperText && <FormHelperText error={error}>{helperText}</FormHelperText>}
