@@ -17,7 +17,7 @@ export const wrap = { display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'ce
 const labels: Record<string, string> = {
   TILL_CLOSE: tx('Kasa sayıldı'), OPEN: tx('Kasa açılışı'), HANDOVER: tx('Vardiya devri'), IN: tx('Giriş'), OUT: tx('Çıkış'), DROP: tx('Ara çekim'), NO_SALE: tx('Satışsız açılış'),
   X: tx('X raporu'), Z: tx('Z raporu'), EXPENSE: tx('Gider'), EXPENSE_DELETE: tx('Gider silindi'), EXPENSE_EDIT: tx('Gider düzeltildi'), RESOLVE: tx('Uzlaştırma'),
-  TREAT: tx('İkram'), VOID_LINE: tx('Ürün iptali'), WASTE_LINE: tx('Zayi'), DISCOUNT: tx('İndirim'), PRICE_OVERRIDE: tx('Fiyat değişikliği'),
+  TREAT: tx('İkram'), VOID_LINE: tx('Ürün iptali'), DRAFT: tx('Taslakta vazgeçilen'), WASTE_LINE: tx('Zayi'), DISCOUNT: tx('İndirim'), PRICE_OVERRIDE: tx('Fiyat değişikliği'),
   APPLY_PROMOTION: tx('Kampanya / kupon'), CANCEL_TICKET: tx('Adisyon iptali'),
 };
 
@@ -113,6 +113,7 @@ const reportLabels: Record<string, string> = {
   'Ürün tutarı': 'Item total',
   'İkram': 'Complimentary',
   'İptal ve iade adedi': 'Voids and refunds',
+  'Taslakta vazgeçilen': 'Dropped before saving',
   'İptal ve iade tutarı': 'Void and refund total',
   'İndirim': 'Discount',
   'Ödeme adedi': 'Payment count',
@@ -232,7 +233,7 @@ export function Report({ data, panel = false, printing, view }: {
       <Box sx={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>
         <Typography variant="subtitle2">{t('İş günü','Business day')} · {localInput(data.from, data.timezone).replace('T',' ')} – {localInput(new Date(+new Date(data.to) - 60000).toISOString(), data.timezone).replace('T',' ')} · {data.timezone}</Typography>
         {scope && <Typography variant="subtitle1" fontWeight={700}>
-          {[scope === 'shift' ? t('Vardiyam', 'My shift') : t('Şube', 'Branch'), member, device].filter(Boolean).join(' · ')}
+          {[scope === 'shift' ? t('Vardiyam', 'My shift') : t('Şube', 'Branch'), member, device, data.applied?.areaName].filter(Boolean).join(' · ')}
         </Typography>}
         {scope === 'shift' && <Typography variant="body2" color="warning.main">
           {t('Yalnız sizin vardiyanız gösteriliyor. Tüm kasalar için Şube geneli seçin.', 'Only your shift is shown. Select Whole branch for all registers.')}
@@ -327,7 +328,7 @@ export function Report({ data, panel = false, printing, view }: {
     </Box>
     <TextField select label={t('İşlem raporu', 'Transaction report')} value={op} onChange={e => setOp(e.target.value)}>
       <MenuItem value="">{t('Tüm işlemler', 'All transactions')}</MenuItem>
-      {['TREAT','PRICE_OVERRIDE','VOID_LINE','WASTE_LINE','DISCOUNT','APPLY_PROMOTION','CANCEL_TICKET'].map(k => <MenuItem key={k} value={k}>{label(labels[k])}</MenuItem>)}
+      {['TREAT','PRICE_OVERRIDE','VOID_LINE','WASTE_LINE','DISCOUNT','APPLY_PROMOTION','CANCEL_TICKET','DRAFT'].map(k => <MenuItem key={k} value={k}>{label(labels[k])}</MenuItem>)}
     </TextField>
     {data.operations.filter(o => !op || o.type === op).map((o,i) => <Box key={i} sx={wrap}>
       <Chip label={label(labels[o.type])}/><b>{o.staff}</b> {o.quantity} × {o.name} · {o.reason} · {money(o.total, o.type === 'VOID_LINE' || o.type === 'CANCEL_TICKET' ? voidUnit : currency)}

@@ -38,6 +38,7 @@ const PosPriceVersionDetail = lazy(() => import('../panel/pos/PosPriceVersionDet
 type Guard = ComponentType<{ permission: PermissionKey; children: ReactNode }>;
 
 const DeliveryPanel = lazy(() => import('./delivery/DeliveryPanel'));
+const ReservationsPage = lazy(() => import('../panel/pos/reservations/ReservationsPage').then((m) => ({ default: m.ReservationsPage })));
 const ComplaintsPage = lazy(() => import('../panel/pos/complaints/ComplaintsPage').then((m) => ({ default: m.ComplaintsPage })));
 const AccountingTransferPage = lazy(() => import('../panel/pos/accounting/AccountingTransferPage').then((m) => ({ default: m.AccountingTransferPage })));
 const LoyaltyJoinPage = lazy(() => import('./LoyaltyJoinPage'));
@@ -57,6 +58,7 @@ export const deliveryRoutes = [
 
 const PANEL: { path: string; permission: PermissionKey; Page: ComponentType }[] = [
   { path: 'satis-ekrani/paket/:section', permission: 'POS_MANAGE', Page: DeliveryPanel },
+  { path: 'satis-ekrani/rezervasyonlar', permission: 'POS_RESERVATION', Page: ReservationsPage },
   { path: 'satis-ekrani/sikayetler', permission: 'POS_MANAGE', Page: ComplaintsPage },
   { path: 'satis-ekrani/kasa', permission: 'POS_REPORTS_VIEW', Page: DrawerPanel },
   { path: 'satis-ekrani/onaylar', permission: 'POS_APPROVE', Page: ApprovalPage },

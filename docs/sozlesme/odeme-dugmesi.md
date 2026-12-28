@@ -35,3 +35,18 @@ Karşılanan eksik: simpra-satis-37. Sunucu hazır, ekran yapılmadı.
 - Yetki genişlemez: indirim, servis ücreti ve yöntem için kişinin kendi yetkisi aranır.
 - 400 `POS_SETTINGS_INVALID`: adımlar geçersiz ya da seçilen yöntem veya indirim kaldırılmış.
 - Ayarı `payButtons` olmadan kaydeden eski ekran düğmeleri silmez; `null` hepsini kaldırır.
+
+## 4. Çift fiş ve çift çekmece olmaması
+
+`PRINT` ve `DRAWER` adımları ödemenin kimliğiyle gönderilir (`PAY` yanıtındaki adisyonun `payments[].id` alanı). İkisi de sonucu belirsiz kalınca aynen yeniden gönderilebilir; `clientRequestId` değişse de ikinci fiş ya da ikinci açılış olmaz.
+
+- `PRINT`: `POST /pos/print/requests` `{ "kind": "PAYMENT_RECEIPT", "ticketId", "paymentId", "clientRequestId", "printerId"? }`
+  - Kapanışın otomatik fişi ödemeyle aynı işlemde kuyruğa girer. O ödemeden sonra kuyrukta fiş varsa yenisi eklenmez; yanıt `duplicate: true` ile var olan işi döndürür. Yoksa bir kez eklenir.
+  - Yanıttaki iş `FAILED` ya da `CANCELLED` olsa da yeni fiş eklenmez; yeniden basmak var olan `POST /pos/print/jobs/:id/retry` ucuyla olur.
+  - Sonucu sormak için aynı `POST` yinelenir. `GET /pos/print/requests/:clientRequestId` bu tür için 404 verebilir.
+  - Kısmi tahsilatta basılan fiş, sonraki ödemenin kapanış fişinin yerine geçmez.
+- `DRAWER`: `POST /pos/drawer/payment` `{ "ticketId", "paymentMethodId", "paymentId" }`
+  - Yöntemin çekmece bayrağı açıksa sunucu ödemede çekmeceyi zaten açar; bu istek o açılışı `duplicate: true` ile döndürür.
+  - `paymentId` boşsa eskisi gibi kişinin bu yöntemle aldığı son ödemeye bakılır.
+- 400 `POS_RECEIPT_PAYMENT_REQUIRED` / `POS_DRAWER_PAYMENT_REQUIRED`: ödeme bu adisyonun değil, başarılı değil ya da başka biri almış.
+- Kesintide yerelde basılan fiş ve yerelde açılan çekmece: fiş eşitlenince kuyruğa basılmış olarak yazılır ve ikinci kez basılmaz; yerelde açılan çekmece kaydı tutulmaz, o durumda `DRAWER` adımı gönderilmez.

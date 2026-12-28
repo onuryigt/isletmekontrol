@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { INestApplication } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import type { Client } from 'pg';
 import request from 'supertest';
 import { defaults } from '../src/pos/delivery/settings';
@@ -93,6 +94,25 @@ describe('sektöre göre örnek menü', () => {
     const rows = (await items(b)).filter(i => i.name !== 'Örnek ürün');
     expect(rows.map(i => [i.name, i.price, i.active]).sort()).toEqual([['Hamburger', 0, false], ['Patates Kızartması', 8550, false]]);
     expect((x.created ? x : y).rows.map((r: Row) => [r.key, r.price])).toEqual([['hamburger', null], ['fries', 8550]]);
+  });
+
+  it('yanıtı kaybolan istek aynı kimlikle yinelenince kendi eklediklerini döner; başkasının ürününe kimlik vermez', async () => {
+    const d = await deliveryKit(app, 'Örnek menü D');
+    await d.api.post('/pos/menu/items').send({ businessId: d.businessId, name: 'Latte', price: 9000, taxRateBp: 1000 }).expect(201);
+    const body = { clientRequestId: randomUUID(), items: [{ key: 'latte', price: 9500 }, { key: 'tea', price: 4000 }, { key: 'espresso' }] };
+    const first = await add(d, body), after = await items(d);
+    expect(first).toMatchObject({ created: 2, duplicate: false });
+    const again = await add(d, body);
+    expect(again).toMatchObject({ created: 2, duplicate: true, summary: { create: 2, exists: 1, errors: 0 } });
+    expect(again.rows.map((r: Row) => [r.key, r.status, r.itemId, r.price])).toEqual(first.rows.map((r: Row) => [r.key, r.status, r.itemId, r.price]));
+    expect(again.rows.find((r: Row) => r.key === 'latte')).toMatchObject({ status: 'exists', itemId: null });
+    expect(await items(d)).toEqual(after);
+    // Kimliği olmayan ya da başka kimlikli istek eskisi gibi hiçbir ürünü sahiplenmez.
+    expect(await add(d, { ...body, clientRequestId: randomUUID() })).toMatchObject({ created: 0, duplicate: false, summary: { create: 0, exists: 3 } });
+    // Başka işletmenin kullandığı kimlik ne ürünlerini gösterir ne ürün açar.
+    await add(b, { ...body, items: [{ key: 'cola' }] }, 409);
+    expect((await items(b)).some((i) => i.name === 'Kola')).toBe(false);
+    await add(d, { ...body, clientRequestId: 'x' }, 400);
   });
 
   it('sekiz örneğin her ürünü boş katalogda eklenebilir; fiyat kuruşu kuruşuna, üst sınırda da aynı yazılır', async () => {

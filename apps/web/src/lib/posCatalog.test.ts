@@ -145,6 +145,8 @@ describe('kategori ağacı, diller, görsel, tarih', () => {
     expect(i18nPayload({ en: 'Tea' }, { en: 'Tea' })).toBeNull();
     expect(i18nPayload({ en: 'Tea ', ru: 'Чай' }, { en: 'Tea' })).toEqual({ en: 'Tea', ru: 'Чай' });
     expect(i18nPayload({ en: '' }, { en: 'Tea' })).toEqual({ en: '' });
+    // Almanca, Fransızca ve Arapça da kaydolur; boşaltılan dil boş metinle silinir.
+    expect(i18nPayload({ de: 'Tee', ar: 'شاي' }, { fr: 'Thé', en: 'Tea' })).toEqual({ en: '', de: 'Tee', fr: '', ar: 'شاي' });
   });
 
   it('görsel en uzun kenarı 800 pikseli geçmez', () => {

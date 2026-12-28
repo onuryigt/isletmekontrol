@@ -27,6 +27,9 @@ export const PAYMENT_KIND_LABEL: Record<PaymentKind, string> = {
 export type TerminalType = 'NONE' | 'CASH' | 'CARD' | 'MOBILE' | 'MEAL_CARD_APP' | 'BANK_QR';
 
 export interface PaymentMethodFlags {
+  askConfirm?: boolean;
+  noteMode?: 'NONE' | 'OPTIONAL' | 'REQUIRED';
+  notePresets?: string[];
   terminalType: TerminalType;
   /** POS/fiş çıktısı alınsın (davranış POS-5/6/9). */
   printReceipt: boolean;
@@ -317,6 +320,8 @@ export interface MenuItem {
   optionGroupLimits?: Record<string, { minSelect: number | null; maxSelect: number | null }>;
   /** POS-4: açık fiyatlı ürün. */
   openPrice?: boolean;
+  /** Kasada satıldığı saatler ve günler; null: her zaman. */
+  saleWindow?: SaleWindow | null;
   // ---- menu2 (A1) ----
   /** Servis sırası 1–9; null: kategoriden (üst kategoriler dahil) miras. */
   courseNo?: number | null;
@@ -331,6 +336,13 @@ export interface MenuItem {
   calories?: number | null;
   /** Kioskta gösterilecek ayrı görsel (API göreli yol). */
   kioskImageUrl?: string | null;
+}
+
+/** SS:DD, şube saatiyle; gün 1 Pazartesi … 7 Pazar. */
+export interface SaleWindow {
+  from?: string | null;
+  to?: string | null;
+  days?: number[] | null;
 }
 
 export type ItemKind = 'ITEM' | 'SET';
@@ -1153,6 +1165,7 @@ export type TicketCommand =
 
 /** POS-5: PAY ek alanları. */
 export interface PayFields {
+  note?: string;
   externalCardConfirmed?: boolean;
   splitLabel?: string;
   mode?: PayMode;

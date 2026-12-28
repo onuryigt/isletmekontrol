@@ -116,6 +116,7 @@ async function insertChildren(tx: Tx, accountId: string, pairs: { id: string; sa
         categoryKey: categoryKeyOf(r.category),
         quantity: new Prisma.Decimal(r.quantity),
         portionMilli: r.portionMilli ?? null,
+        ...(r.parts ? { parts: r.parts as unknown as Prisma.InputJsonValue } : {}),
         unitPrice: r.unitPrice,
         total: r.total,
         waste: r.waste,

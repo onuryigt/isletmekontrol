@@ -39,6 +39,7 @@ import { readSheetFile, SheetError, type Table as SheetTable } from '../../../li
 import {
   mapProductHeaders,
   PRODUCT_COLUMN_LABEL,
+  productTextColumns,
   type ProductColumn,
   type ProductImportResult,
   type ProductImportRow,
@@ -220,7 +221,7 @@ export function ProductImportStep({ businessId }: { businessId: string }) {
         {readProblem && <Alert severity="error">{readProblem}</Alert>}
         {found.length > 0 && !readProblem && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-            {t('Tanınan sütunlar: {liste}', { liste: found.map((k) => t(PRODUCT_COLUMN_LABEL[k])).join(', ') })}
+            {t('Tanınan sütunlar: {liste}', { liste: [...found.map((k) => t(PRODUCT_COLUMN_LABEL[k])), ...productTextColumns(table?.[0] ?? []).map((c) => c.label)].join(', ') })}
           </Typography>
         )}
         {done && (

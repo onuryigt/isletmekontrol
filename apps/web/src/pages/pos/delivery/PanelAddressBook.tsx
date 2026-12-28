@@ -38,7 +38,7 @@ const kindText = (kind: string) => kind === KINDS[0] ? translate('Bireysel|müş
 const LIMIT = 30;
 const touch = { minHeight: 44 };
 
-type AddressDraft = { key: number; id?: string; label: string; address: string; note: string; location: string; contact: string };
+type AddressDraft = { key: number; id?: string; label: string; address: string; note: string; location: string; contact: string; neighborhood?: string; hadNeighborhood?: boolean };
 type CustomerDraft = { name: string; kind: string; phone: string; addresses: AddressDraft[] };
 type Listed = Customer & CardLinks;
 type Conflicts = { row: number; customerId: string; name: string }[];
@@ -55,6 +55,8 @@ const blankAddress = (a?: Address): AddressDraft => ({
   note: a?.note ?? '',
   location: a?.location ?? '',
   contact: a?.contact ?? '',
+  neighborhood: a?.neighborhood ?? '',
+  hadNeighborhood: !!a?.neighborhood,
 });
 
 /** Sunucunun kabul ettiği cep biçimi: 05XX…, 5XX… ya da 905XX… (boşluk, tire, parantez serbest). */
@@ -74,7 +76,7 @@ export function draftErrors(d: CustomerDraft): Record<string, string> {
   if (!d.kind.trim()) e.kind = translate('Müşteri tipi gerekli.');
   if (!validMobile(d.phone)) e.phone = translate('Geçerli bir cep telefonu girin (05XX XXX XX XX).');
   d.addresses.forEach((a, i) => {
-    const touched = [a.label, a.note, a.location, a.contact].some((v) => v.trim());
+    const touched = [a.label, a.note, a.location, a.contact, a.neighborhood ?? ''].some((v) => v.trim());
     if ((touched || a.id) && !a.address.trim()) e[`address.${i}`] = translate('Açık adres gerekli.');
     if (a.contact.trim() && !validMobile(a.contact)) e[`contact.${i}`] = translate('Geçerli bir cep telefonu girin.');
   });
@@ -94,6 +96,8 @@ export function draftRows(d: CustomerDraft, onNameConflict?: NameChoice) {
     location: a.location.trim(),
     label: a.label.trim(),
     contact: a.contact.trim(),
+    // Kayıtlı mahalle silinebilir; hiç yazılmamışsa sunucu adresten okur.
+    ...(a.neighborhood?.trim() || a.hadNeighborhood ? { neighborhood: a.neighborhood?.trim() ?? '' } : {}),
   }));
 }
 
@@ -355,7 +359,7 @@ export function PanelAddressBook({ api, download, branchId, businessId, manageTy
                         {r.address ? (
                           <>
                             <Typography fontSize={14}>{r.address.address}</Typography>
-                            {(r.address.note || r.address.location) && <Typography variant="body2" color="text.secondary">{[r.address.note, r.address.location].filter(Boolean).join(' · ')}</Typography>}
+                            {(r.address.neighborhood || r.address.note || r.address.location) && <Typography variant="body2" color="text.secondary">{[r.address.neighborhood, r.address.note, r.address.location].filter(Boolean).join(' · ')}</Typography>}
                           </>
                         ) : (
                           <Typography variant="body2" color="text.secondary">{translate('Kayıtlı adres yok')}</Typography>
@@ -414,6 +418,7 @@ export function PanelAddressBook({ api, download, branchId, businessId, manageTy
                       <TextField label={translate('İrtibat telefonu')} type="tel" value={a.contact} onChange={(e) => setAddr(i, { contact: e.target.value })} error={!!shown(`contact.${i}`)} helperText={shown(`contact.${i}`) ?? translate('Bu adrese özel; boşsa müşterinin numarası aranır.')} inputProps={{ inputMode: 'tel', maxLength: 24 }} fullWidth />
                     </Stack>
                     <TextField label={translate('Açık adres')} required={mode !== 'new' || i > 0} multiline minRows={2} value={a.address} onChange={(e) => setAddr(i, { address: e.target.value })} error={!!shown(`address.${i}`)} helperText={shown(`address.${i}`)} inputProps={{ maxLength: 300 }} />
+                    <TextField label={translate('Mahalle')} value={a.neighborhood ?? ''} onChange={(e) => setAddr(i, { neighborhood: e.target.value })} helperText={translate('Teslimat bölgesi bu mahalleye göre bulunur.')} inputProps={{ maxLength: 80 }} />
                     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
                       <TextField label={translate('Teslim notu')} placeholder={translate('Kat, daire, tarif')} value={a.note} onChange={(e) => setAddr(i, { note: e.target.value })} inputProps={{ maxLength: 140 }} fullWidth />
                       <TextField label={translate('Konum')} placeholder={translate('Semt ya da harita bağlantısı')} value={a.location} onChange={(e) => setAddr(i, { location: e.target.value })} inputProps={{ maxLength: 120 }} fullWidth />

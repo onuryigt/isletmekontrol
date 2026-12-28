@@ -45,6 +45,8 @@ export class PosMenuSamplesService {
     return this.db.run(access, async (tx) => {
       await this.business(tx, access, dto.businessId);
       if (!dto.dryRun) await this.importer.lock(tx, dto.businessId);
+      const before = dto.dryRun ? null : await this.added(tx, dto);
+      const batchId = before ? undefined : dto.clientRequestId;
       const rows = samples.map((s, i) => ({ row: i + 1, name: s.name, nameI18n: s.nameI18n as Record<string, string>, category: s.category, price: (picked?.get(s.key) ?? 0) / 100 }));
       const catalog = await this.importer.context(tx, dto.businessId);
       const plan = planImport(rows, catalog, lang);
@@ -55,8 +57,19 @@ export class PosMenuSamplesService {
         if (archived.has(productKeyOf(name, null))) return t(lang, '"{name}" arşivde duruyor. Yeni ürün açmak yerine arşivden geri alın (satış geçmişi korunur).', { name });
         return t(lang, '"{category}" adında birden çok alt kategori var; bu ürünü elle ekleyin.', { category });
       };
-      const ids = dto.dryRun ? [] : await this.importer.apply(tx, access, dto.businessId, plan, { active: false, categoryI18n: sampleCategoryI18n, source: 'SAMPLE' });
+      const ids = dto.dryRun ? [] : await this.importer.apply(tx, access, dto.businessId, plan, { active: false, categoryI18n: sampleCategoryI18n, source: 'SAMPLE', batchId });
       const idOf = new Map(plan.items.map((i, n) => [i.row, ids[n]]));
+      if (before instanceof Map) {
+        // Yinelenen istek: ilk istekte eklenenler yeniden "eklendi" görünür, sonradan başkasının açtığı ürün görünmez.
+        for (const r of plan.rows) {
+          const id = r.status === 'exists' ? before.get(productKeyOf(samples[r.row - 1].name, null)) : undefined;
+          if (!id) continue;
+          idOf.set(r.row, id);
+          r.status = 'create';
+          plan.summary.create++;
+          plan.summary.exists--;
+        }
+      }
       if (ids.length) {
         await audit(tx, access, {
           action: 'pos.sample_menu_added', entityType: 'Business', entityId: dto.businessId,
@@ -66,7 +79,8 @@ export class PosMenuSamplesService {
       return {
         sector: dto.sector,
         summary: plan.summary,
-        created: ids.length,
+        created: [...idOf.values()].filter(Boolean).length,
+        duplicate: before instanceof Map,
         categoriesCreated: dto.dryRun ? 0 : plan.newCategories.length,
         rows: plan.rows.map((r, i) => ({
           key: samples[i].key, name: samples[i].name, nameI18n: samples[i].nameI18n, category: r.category ?? samples[i].category, newCategory: r.newCategory,
@@ -75,6 +89,16 @@ export class PosMenuSamplesService {
         })),
       };
     }, { timeoutMs: 30_000 });
+  }
+
+  /** Aynı kimlikle daha önce eklenmiş ürünler (ürün anahtarı → kimlik). */
+  private async added(tx: Tx, dto: MenuSampleImportDto): Promise<Map<string, string> | 'UNDONE' | null> {
+    if (!dto.clientRequestId) return null;
+    const batch = await tx.posSetupBatch.findFirst({ where: { id: dto.clientRequestId, businessId: dto.businessId, source: 'SAMPLE' }, select: { itemIds: true, undoneAt: true } });
+    if (!batch) return null;
+    if (batch.undoneAt) return 'UNDONE';
+    const items = await tx.posMenuItem.findMany({ where: { businessId: dto.businessId, id: { in: batch.itemIds }, archivedAt: null }, select: { id: true, productKey: true } });
+    return new Map(items.map((i) => [i.productKey, i.id]));
   }
 
   private async business(tx: Tx, access: Access, businessId: string) {

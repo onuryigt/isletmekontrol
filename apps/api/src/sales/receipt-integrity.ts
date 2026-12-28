@@ -42,11 +42,13 @@ function linesFor(ticket: Prisma.Sql) {
   FROM sale_removed_items r WHERE r.account_id=s.account_id AND r.sale_id=s.id
   UNION ALL
   SELECT l.id, l.name, l.product_key, l.code, l.category_name, l.quantity, l.unit_price,
-    0, l.total, 0, NULL, NULL, l.tax_rate_bp, false, false, false, 'i:' || l.added_by_membership_id::text, l.added_by_name, l.remove_note,
-    true, false, false, l.removed_by_name, true
+    0, l.total, 0, NULL, NULL, l.tax_rate_bp, false, false, false, 'i:' || l.added_by_membership_id::text, l.added_by_name, COALESCE(l.remove_note, CASE WHEN l.removed_at IS NULL THEN t.cancel_reason END),
+    true, false, false, COALESCE(l.removed_by_name, t.cancelled_by_name), true
   FROM pos_tickets t JOIN pos_ticket_lines l ON l.account_id=t.account_id AND l.ticket_id=t.id
   WHERE t.account_id=s.account_id AND t.branch_id=s.branch_id AND ${ticket}
-    AND l.parent_line_id IS NULL AND l.removed_at IS NOT NULL AND l.remove_kind='DRAFT'
+    AND l.parent_line_id IS NULL AND (l.remove_kind='DRAFT' AND l.removed_at IS NOT NULL
+      -- Kaydedilmeden vazgeçilen adisyon: satışı yoktur, kalemleri üstünde kalır.
+      OR l.removed_at IS NULL AND t.sale_id IS NULL AND t.status='CANCELLED')
 ) i ON true`;
 }
 

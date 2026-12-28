@@ -197,6 +197,71 @@ describe('sadakat programı', () => {
     await waitFor(() => expect(api.find('PUT', '/loyalty/program')).toHaveLength(1));
     expect(api.find('PUT', '/loyalty/program')[0].body).toMatchObject({ businessId: BUSINESS_ID, type: 'POINTS', earnRateBp: 250, active: true, name: 'Kahve kartı' });
   });
+
+  describe('geçerli ürünler', () => {
+    const all = { all: true, items: [], categories: [] };
+    const menu = {
+      categories: [{ id: 'k1', name: 'İçecek', parentId: null }, { id: 'k2', name: 'Sıcak', parentId: 'k1' }],
+      items: [{ id: 'i1', name: 'Latte', price: 9000, menuCategoryId: 'k2', menuCategory: { name: 'Sıcak' } }],
+    };
+    const open = (over: Partial<LoyaltyProgram>, extra: Record<string, unknown> = {}) => renderApp('/panel/sadakat/program', {
+      ...signedIn,
+      routes: routes(managerAccess(), {
+        'GET /loyalty/program': program({ products: { mode: 'ALL', earn: all, reward: all }, ...over }),
+        'GET /pos-admin/loyalty': menu, 'PUT /loyalty/program': (r: FakeRequest) => program(r.body as Partial<LoyaltyProgram>), ...extra,
+      }),
+    });
+    const save = async (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('button', { name: 'Programı kaydet' }));
+
+    it('seçilen kategori damga kapsamı olarak kaydedilir; dokunulmayan ödül kapsamı gönderilmez', async () => {
+      const user = userEvent.setup();
+      const { api } = open({});
+      await user.click(await screen.findByRole('radio', { name: 'Damga kazandıran ürünler: Yalnız seçtiklerim' }));
+      await save(user);
+      expect(await screen.findByText('Damga kazandıran ürünler: en az bir ürün ya da kategori seçin.')).toBeVisible();
+      expect(api.find('PUT', '/loyalty/program')).toHaveLength(0);
+      await user.click(screen.getByRole('combobox', { name: 'Damga kazandıran ürünler' }));
+      await user.click(await screen.findByRole('option', { name: 'İçecek › Sıcak' }));
+      await save(user);
+      await waitFor(() => expect(api.find('PUT', '/loyalty/program')).toHaveLength(1));
+      const body = api.find('PUT', '/loyalty/program')[0].body as object;
+      expect(body).toMatchObject({ earnScope: { itemIds: [], categoryIds: ['k2'] } });
+      expect(body).not.toHaveProperty('rewardScope');
+    });
+
+    it('bütün ürünlere dönüş null gider; yüzde indirimde yalnız indirim alan ürünler sorulur', async () => {
+      const user = userEvent.setup();
+      const { api } = open({ type: 'DISCOUNT', products: { mode: 'SELECTED', earn: all, reward: { all: false, items: [{ id: 'i1', name: 'Latte' }], categories: [] } } });
+      expect(await screen.findByText('Latte')).toBeVisible();
+      expect(screen.queryByText('Damga kazandıran ürünler')).toBeNull();
+      await user.click(screen.getByRole('radio', { name: 'Üye indirimi alan ürünler: Bütün ürünler' }));
+      await save(user);
+      await waitFor(() => expect(api.find('PUT', '/loyalty/program')[0]?.body).toMatchObject({ rewardScope: null }));
+      expect(api.find('PUT', '/loyalty/program')[0].body).not.toHaveProperty('earnScope');
+    });
+
+    it('seçili ürünlerin hepsi silinmişse uyarır ve boş listeyi geri kaydetmez', async () => {
+      const user = userEvent.setup();
+      const { api } = open({ products: { mode: 'SELECTED', earn: { all: false, items: [], categories: [] }, reward: all } });
+      expect(await screen.findByText(/Seçtiğiniz ürünler menüden kalkmış/)).toBeVisible();
+      await save(user);
+      await waitFor(() => expect(api.find('PUT', '/loyalty/program')).toHaveLength(1));
+      expect(api.find('PUT', '/loyalty/program')[0].body).not.toHaveProperty('earnScope');
+    });
+
+    it('ürün puanı kullanılırken seçim yerine listelerin yeri gösterilir', async () => {
+      open({ type: 'POINTS', products: { mode: 'PRODUCT', earn: all, reward: all } });
+      expect(await screen.findByText(/Ürün puanı kullanılıyor/)).toBeVisible();
+      expect(screen.queryByRole('radio', { name: /Yalnız seçtiklerim/ })).toBeNull();
+    });
+
+    it('eski sunucuda bölüm görünmez ve menü istenmez', async () => {
+      const { api } = open({ products: undefined });
+      await screen.findByRole('button', { name: 'Programı kaydet' });
+      expect(screen.queryByText('Geçerli ürünler')).toBeNull();
+      expect(api.find('GET', '/pos-admin/loyalty')).toHaveLength(0);
+    });
+  });
 });
 
 describe('kasada sadakat', () => {

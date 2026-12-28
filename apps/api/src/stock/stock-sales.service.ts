@@ -28,6 +28,7 @@ import { deductionDelta, RecipeShape, saleContentHash } from './stock-calc';
 import { actorName, assertSeesBusiness, dbDay, ensureWasteReasons, iso, requireAny, resolveRange, stockReportDay, todayIn, visibleBranches } from './stock-common';
 import { LedgerActor, MovementInput, StockLedger } from './stock-ledger';
 import { lockBusinessProducts, lockProducts, lockRows } from './stock-locks';
+import type { RemovedItemPart } from '../sales/normalized';
 import { itemsConsumption, loadRecipeData, RecipeData, RecipeRow, toShape } from './stock-recipe-data';
 import { branchesNeedingLotSync, lotBlockedShortfall, syncLotBlocks } from './stock-lot-blocks';
 import { BackfillDto, SaleSettingsDto, SaleSyncQueryDto } from './stock2.dto';
@@ -72,7 +73,7 @@ interface SaleRow {
   type: string;
   items: { name: string; productKey: string | null; quantity: Dec; treat: boolean; portionMilli?: number | null }[];
   /** POS-4: zayi olarak çıkarılan kalemler (satış ekranı); reçeteyle zayi hareketi olur. */
-  removedItems?: { name: string; productKey: string | null; quantity: Dec; portionMilli?: number | null; reason?: string | null; note?: string | null; removedByName?: string | null }[];
+  removedItems?: { name: string; productKey: string | null; quantity: Dec; portionMilli?: number | null; parts?: unknown; reason?: string | null; note?: string | null; removedByName?: string | null }[];
   /** POS-4b: satış ekranı fişinde adisyon kimliği (dış kimlik) ve kaynak türü. */
   externalId?: string;
   source?: { kind: string };
@@ -81,11 +82,18 @@ interface SaleRow {
 /** POS-4: satış ekranındaki zayinin stok hareketlerinin kaynak türü. */
 const WASTE_SOURCE = 'SALE_WASTE';
 
+/** Zayi edilen kalemin reçeteyle düşülecek satırları: menünün bileşenleri ve ekler, yoksa kalemin kendisi. */
+function wasteItems(r: NonNullable<SaleRow['removedItems']>[number]): SaleRow['items'] {
+  const parts = Array.isArray(r.parts) ? (r.parts as RemovedItemPart[]) : [{ name: r.name, productKey: r.productKey, quantity: r.quantity, portionMilli: r.portionMilli }];
+  return parts.map((p) => ({ name: p.name, productKey: p.productKey, quantity: new Prisma.Decimal(p.quantity), portionMilli: p.portionMilli ?? null, treat: false }));
+}
+
 /** İçerik özeti: zayisiz fişte eski özetle aynı (var olan uzlaştırmalar yeniden yapılmaz). */
 function contentHash(s: SaleRow): string {
   const base = saleContentHash(s);
   if (!s.removedItems?.length) return base;
-  const waste = s.removedItems.map((i) => `${i.productKey ?? ''}|${i.quantity.toFixed(3)}${i.portionMilli ? `|${i.portionMilli}` : ''}`).sort();
+  const rowOf = (i: SaleRow['items'][number]) => `${i.productKey ?? ''}|${i.quantity.toFixed(3)}${i.portionMilli ? `|${i.portionMilli}` : ''}`;
+  const waste = s.removedItems.map((i) => (i.parts ? [i.productKey, ...wasteItems(i).map(rowOf)].join('+') : rowOf({ ...i, treat: false }))).sort();
   return saleContentHash({ ...s, items: [...s.items, ...waste.map((w) => ({ name: 'zayi', productKey: `zayi:${w}`, quantity: ZERO, treat: false }))] });
 }
 
@@ -173,7 +181,7 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
         status: true,
         type: true,
         items: { select: { name: true, productKey: true, quantity: true, treat: true, portionMilli: true }, orderBy: { lineNo: 'asc' } },
-        removedItems: { where: { waste: true }, select: { name: true, productKey: true, quantity: true, portionMilli: true, reason: true, note: true, removedByName: true } },
+        removedItems: { where: { waste: true }, select: { name: true, productKey: true, quantity: true, portionMilli: true, parts: true, reason: true, note: true, removedByName: true } },
         externalId: true,
         source: { select: { kind: true } },
       },
@@ -266,6 +274,22 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
     return { consumption, lines, status: !matched ? (missing ? 'NO_RECIPE' : 'SKIPPED') : missing ? 'PARTIAL' : 'DEDUCTED' };
   }
 
+  private wasteOf(sale: SaleRow, item: NonNullable<SaleRow['removedItems']>[number], setting: SettingsRow, data: RecipeData) {
+    return this.target({ ...sale, status: 'COMPLETED', type: 'SALE', items: wasteItems(item) }, setting, data);
+  }
+
+  /** Fişin bütün zayisi. Kalem kalem hesaplanır: bir kalemin seçimi öbürünün reçetesine karışmaz, toplam zayi belgeleriyle aynıdır. */
+  private wasteTarget(sale: SaleRow, setting: SettingsRow, data: RecipeData) {
+    const consumption = new Map<string, Dec>();
+    const lines: SyncLine[] = [];
+    for (const item of sale.removedItems ?? []) {
+      const t = this.wasteOf(sale, item, setting, data);
+      for (const [id, q] of t.consumption) consumption.set(id, (consumption.get(id) ?? ZERO).add(q));
+      lines.push(...t.lines);
+    }
+    return { consumption, lines };
+  }
+
   /**
    * POS-4b: satış ekranında zayi edilen kalemlerin stok zayi kayıtları
    * (kalem × hammadde; adisyon, adisyon no, neden ve maliyetle). Stok hareketi
@@ -289,8 +313,7 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
     const ticketNo = sale.receiptNo && /^\d+$/.test(sale.receiptNo) ? Number(sale.receiptNo) : null;
     const rows: Prisma.StockWasteCreateManyInput[] = [];
     for (const item of sale.removedItems) {
-      const t = this.target({ ...sale, status: 'COMPLETED', type: 'SALE', items: [{ name: item.name, productKey: item.productKey, quantity: item.quantity, portionMilli: item.portionMilli, treat: false }] }, setting, data);
-      for (const [productId, q] of t.consumption) {
+      for (const [productId, q] of this.wasteOf(sale, item, setting, data).consumption) {
         const card = data.products.get(productId);
         if (!card || q.isZero()) continue;
         rows.push({
@@ -350,10 +373,7 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
     const plans = work.map((sale) => {
       const setting = settingOf.get(sale.businessId)!;
       const data = dataOf.get(sale.businessId)!;
-      const waste = sale.removedItems?.length
-        ? this.target({ ...sale, status: 'COMPLETED', type: 'SALE', items: sale.removedItems.map((i) => ({ ...i, treat: false })) }, setting, data)
-        : { consumption: new Map<string, Dec>(), lines: [] as SyncLine[] };
-      return { sale, setting, data, waste, t: this.target(sale, setting, data) };
+      return { sale, setting, data, waste: this.wasteTarget(sale, setting, data), t: this.target(sale, setting, data) };
     });
     // Fişler arka arkaya yazılır: bütün ürünler baştan, sırayla kilitlenir.
     await lockProducts(tx, [

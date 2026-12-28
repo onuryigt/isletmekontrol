@@ -2,6 +2,7 @@ import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
 const words: Record<string, [string, string, string, string, string, string]> = {
+  "Delivery fee (included in total)": ["Bezorgkosten (inbegrepen in totaal)", "Стоимость доставки (включена в итоговую сумму)", "Yetkazib berish narxi (jami summaga kiritilgan)", "Koszt dostawy (wliczony w sumę)", "Taxă de livrare (inclusă în total)", "Cena dostave (uračunata u ukupan iznos)"],
   "Waste recorded": ["Derving geregistreerd", "Списание зарегистрировано", "Chiqit qayd etildi", "Zapisano stratę", "Pierdere înregistrată", "Otpis evidentiran"],
   "Waste reversed": ["Derving teruggedraaid", "Списание отменено", "Chiqit bekor qilindi", "Cofnięto stratę", "Pierdere anulată", "Otpis poništen"],
   "Up to 40 rows per entry.": ["Maximaal 40 regels per registratie.", "До 40 строк в одной записи.", "Bir qaydda 40 tagacha qator.", "Maksymalnie 40 wierszy na wpis.", "Cel mult 40 de rânduri pe înregistrare.", "Najviše 40 stavki po zapisu."],
@@ -21,6 +22,13 @@ const words: Record<string, [string, string, string, string, string, string]> = 
   "Waste reason": ["Reden voor derving", "Причина списания", "Chiqit sababi", "Powód straty", "Motivul pierderii", "Razlog otpisa"],
   "Order types require a newer main register. Reconnect or update it.": ["Besteltypen vereisen een nieuwere hoofdkassa. Herstel de verbinding of werk de kassa bij.","Для типов заказа нужна новая версия главной кассы. Восстановите связь или обновите кассу.","Buyurtma turlari uchun asosiy kassani yangilang yoki aloqani tiklang.","Typy zamówień wymagają nowszej kasy głównej. Przywróć połączenie lub zaktualizuj kasę.","Tipurile de comenzi necesită o casă principală mai nouă. Reconectează-te sau actualizeaz-o.","Za vrste porudžbina potrebna je novija glavna kasa. Povežite se ponovo ili je ažurirajte."],
   "Check the order type settings.": ["Controleer de instellingen voor besteltypen.","Проверьте настройки типов заказа.","Buyurtma turi sozlamalarini tekshiring.","Sprawdź ustawienia typu zamówienia.","Verifică setările tipului de comandă.","Proverite podešavanja vrste porudžbine."],
+  "There is an open ticket at this table.": ["Deze tafel heeft een open bon.","За этим столом есть открытый счёт.","Bu stolda ochiq hisob bor.","Przy tym stoliku jest otwarty rachunek.","Această masă are o notă deschisă.","Na ovom stolu postoji otvoren račun."],
+  "Ask a manager with access to this ticket for help.": ["Vraag een manager met toegang tot deze bon om hulp.","Обратитесь к руководителю с доступом к этому счёту.","Bu hisobni ko‘ra oladigan rahbardan yordam so‘rang.","Poproś o pomoc kierownika z dostępem do tego rachunku.","Cere ajutorul unui manager cu acces la această notă.","Potražite pomoć rukovodioca koji ima pristup ovom računu."],
+  "Seat guests": ["Gasten plaatsen","Разместить гостей","Mehmonlarni joylashtirish","Posadź gości","Așază oaspeții","Smesti goste"],
+  "Link to ticket": ["Koppel aan bon","Привязать к счёту","Hisobga bog‘lash","Połącz z rachunkiem","Leagă de notă","Poveži sa računom"],
+  "Open separate ticket": ["Aparte bon openen","Открыть отдельный счёт","Alohida hisob ochish","Otwórz osobny rachunek","Deschide o notă separată","Otvori poseban račun"],
+  "No response. An open ticket exists. Check the table before trying again.": ["Geen reactie. Er is een open rekening. Controleer de tafel voordat u het opnieuw probeert.","Нет ответа. Есть открытый счёт. Проверьте стол перед повторной попыткой.","Javob kelmadi. Ochiq hisob bor. Qayta urinishdan oldin stolni tekshiring.","Brak odpowiedzi. Jest otwarty rachunek. Sprawdź stolik przed kolejną próbą.","Niciun răspuns. Există o notă deschisă. Verifică masa înainte de a încerca din nou.","Nema odgovora. Postoji otvoren račun. Proverite sto pre ponovnog pokušaja."],
+  "Reservation changed. Refresh the floor.": ["Reservering gewijzigd. Vernieuw de plattegrond.","Бронь изменилась. Обновите план зала.","Bandlov o‘zgardi. Zal rejasini yangilang.","Rezerwacja uległa zmianie. Odśwież plan sali.","Rezervarea s-a schimbat. Actualizează planul sălii.","Rezervacija je promenjena. Osveži plan sale."],
   "Reservation": ["Reservering","Бронь","Bandlov","Rezerwacja","Rezervare","Rezervacija"],
   "Last known reservation": ["Laatst bekende reservering","Последняя известная бронь","Oxirgi ma’lum bandlov","Ostatnia znana rezerwacja","Ultima rezervare cunoscută","Poslednja poznata rezervacija"],
   "{n} min left": ["Nog {n} min","Осталось {n} мин","{n} daq qoldi","Pozostało {n} min","Au rămas {n} min","Još {n} min"],
@@ -265,6 +273,9 @@ const words: Record<string, [string, string, string, string, string, string]> = 
   'Void item': ['Regel annuleren','Отменить позицию','Mahsulotni bekor qilish','Anuluj pozycję','Anulează produsul','Otkaži stavku'],
   'Skip': ['Overslaan','Пропустить','O‘tkazish','Pomiń','Omite','Preskoči'],
   'Send': ['Versturen','Отправить','Yuborish','Wyślij','Trimite','Pošalji'],
+  'Preparation time': ['Bereidingstijd','Время приготовления','Tayyorlash vaqti','Czas przygotowania','Timp de preparare','Vreme pripreme'],
+  '{n} min': ['{n} min','{n} мин','{n} daq','{n} min','{n} min','{n} min'],
+  'Already confirmed orders keep their preparation time.': ['De bereidingstijd van bevestigde bestellingen blijft gelijk.','Время приготовления уже подтверждённых заказов не изменится.','Tasdiqlangan buyurtmalarni tayyorlash vaqti oʻzgarmaydi.','Czas przygotowania potwierdzonych zamówień się nie zmieni.','Timpul de preparare al comenzilor confirmate nu se schimbă.','Vreme pripreme već potvrđenih porudžbina se ne menja.'],
   'Save': ['Opslaan','Сохранить','Saqlash','Zapisz','Salvează','Sačuvaj'],
   'Close': ['Sluiten','Закрыть','Yopish','Zamknij','Închide','Zatvori'],
   'Hold': ['Parkeren','Отложить','Kutish','Odłóż','Amână','Odloži'],

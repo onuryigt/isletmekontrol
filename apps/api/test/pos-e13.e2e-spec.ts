@@ -240,4 +240,30 @@ describe('Kasada sadakat, cari ve personel alımı', () => {
     await pos().post(path + '/collect').send(collect).expect(400);
     expect((await pos().get(path).expect(200)).body.entries).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'COLLECTION', amount: 900 }), expect.objectContaining({ kind: 'ADJUST', amount: 100 })]));
   });
+
+  it('hazır yükleme tutarları ve varsayılanı cari kartında döner; bilmeyen ekran silmez', async () => {
+    const put = async (settings: object, status = 200) => (await api(a).put('/pos/settings').send({ businessId: a.businessId, settings }).expect(status)).body;
+    const party = (await pos().post('/pos/accounts').send({ name: 'Hazır', surname: 'Tutar', phone: '0000000001' }).expect(200)).body;
+    const options = async () => (await pos().get('/pos/accounts/' + party.id).expect(200)).body.account.topUpOptions;
+    // Ayar yapılmamışken kasadaki bugünkü kısayollar.
+    expect(await options()).toEqual({ amounts: [10000, 25000, 50000], default: null });
+    await put({ topUpDefault: 25000 });
+    expect(await options()).toEqual({ amounts: [10000, 25000, 50000], default: 25000 });
+    expect((await put({ topUpAmounts: [50000, 10000, 10000], topUpDefault: 50000 })).keys).toContain('topUpAmounts');
+    expect(await options()).toEqual({ amounts: [10000, 50000], default: 50000 });
+    // Tam listeyi bu alanlar olmadan yollayan ekran kayıtlı tutarları bozmaz.
+    await put({});
+    expect(await options()).toEqual({ amounts: [10000, 50000], default: 50000 });
+    // Listeden çıkan varsayılan kendiliğinden düşer.
+    await put({ topUpAmounts: [10000, 20000] });
+    expect(await options()).toEqual({ amounts: [10000, 20000], default: null });
+    for (const bad of [{ topUpAmounts: [0] }, { topUpAmounts: [1.5] }, { topUpAmounts: [1, 2, 3, 4, 5, 6, 7] }, { topUpAmounts: [100], topUpDefault: 200 }, { topUpDefault: 'x' }]) await put(bad, 400);
+    await api(a).post('/pos/terminal-profiles').send({ businessId: a.businessId, name: 'Dar', role: 'CASHIER', settings: { topUpAmounts: [100] } }).expect(400);
+    // Hazır tutar kolaylıktır; başka tutar yine istenebilir.
+    expect((await pos().post('/pos/accounts/' + party.id + '/top-up').send({ amount: 12345 }).expect(200)).body.amount).toBe(12345);
+    await put({ topUpAmounts: [] });
+    expect(await options()).toEqual({ amounts: [], default: null });
+    await put({ topUpAmounts: null, topUpDefault: null });
+    expect(await options()).toEqual({ amounts: [10000, 25000, 50000], default: null });
+  });
 });

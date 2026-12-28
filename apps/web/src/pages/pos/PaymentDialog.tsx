@@ -7,6 +7,7 @@
  * "kalan X kalacak" söylenir. Diğer yöntemlerde onay ("Onaylandı, kapat" ya
  * da "Terminale gönder"); bahşiş varsa çekilecek tutar ayrıca yazılır.
  */
+import { PaymentNote } from './payment/PaymentNote';
 import { touchKeyboardDevice } from './keyboardPolicy';
 import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
 import CloudOffIcon from '@mui/icons-material/CloudOff';
@@ -30,6 +31,7 @@ type Method = SalePackage['paymentMethods'][number];
 
 /** Onaylanacak ödeme. */
 export interface PayStep {
+  requireNote?: boolean;
   ticket?: Pick<Ticket, 'split'>;
   reserved?: boolean;
   splitLabel?: string;
@@ -53,6 +55,7 @@ export interface PayStep {
 }
 
 export interface PayConfirm {
+  note?: string;
   amount: number;
   mode: PayMode;
   tendered?: number;
@@ -109,6 +112,9 @@ export function PaymentDialog({
   const confirmRef = useRef<HTMLButtonElement>(null);
   const cashRef = useRef<HTMLInputElement>(null);
   const method = s?.method ?? null;
+  const [note, setNote] = useState('');
+  const requireNote = !!s?.requireNote || method?.noteMode === 'REQUIRED';
+  const wantsNote = requireNote || method?.noteMode === 'OPTIONAL';
   const cash = !!method && usesCashStep(method);
   const key = s ? `${s.method.id}|${s.amount}|${s.mode}|${s.tip}` : '';
   // A·S-13: nakitte ekran tuş takımı; dokunmatik kasada sistem klavyesi açılmaz.
@@ -116,6 +122,7 @@ export function PaymentDialog({
 
   useEffect(() => {
     setPasteRejected(false);
+    setNote('');
     setText('');
     setChangeChoice('return');
     setError(null);
@@ -147,7 +154,7 @@ export function PaymentDialog({
   const [accepted, setAccepted] = useState<string | null>(null);
   useEffect(() => { setAccepted(null); }, [consentKey]);
   const limitOk = excess?.mode !== 'BLOCK' && (!consentKey || accepted === consentKey);
-  const canPay = !reviewChange && limitOk && !warning && !submitting && !invalid && !blockedShort && !!s && (tendered ?? 0) > 0;
+  const canPay = (!requireNote || !!note.trim()) && !reviewChange && limitOk && !warning && !submitting && !invalid && !blockedShort && !!s && (tendered ?? 0) > 0;
   const terminal = !!method && isTerminalMethod(method);
   const external = !!method && isExternalCard(method);
 
@@ -158,7 +165,7 @@ export function PaymentDialog({
     setSubmitting(true);
     setError(null);
     try {
-      const f = force ? { force: true } : {};
+      const f = { ...(force ? { force: true } : {}), ...(wantsNote && note.trim() ? { note: note.trim() } : {}) };
       if (partial) await onConfirm({ amount: partial.amount, mode: 'AMOUNT', tendered: partial.amount, tip: 0, ...f });
       else await onConfirm({ amount: s.amount, mode: s.mode, tip: selectedTip, ...(cash ? { tendered: tendered ?? need } : {}), ...f });
     } catch (err) {
@@ -233,7 +240,8 @@ export function PaymentDialog({
                   label={t('Sınırı aşarak devam et', 'Continue above the limit') + ' · ' + fmtMoney(amount)} />}
               </Alert>
             )}
-            {s.confirm && !cash && !s.offline && (
+            {wantsNote && <PaymentNote method={requireNote ? { ...method, noteMode: 'REQUIRED' } : method} value={note} onChange={setNote} disabled={submitting}/>}
+            {(method.askConfirm || (s.confirm && !cash && !s.offline)) && (
               <Typography sx={{ fontWeight: 600, mb: 1 }} role="alert">
                 Emin misiniz? Bu ödeme kayda geçer.
               </Typography>

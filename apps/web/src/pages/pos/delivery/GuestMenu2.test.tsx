@@ -33,6 +33,19 @@ it('M31 · şube metni öncelikli; yoksa katalog açıklaması (misafirin dili),
   expect(screen.getByText(/Black tea/)).toBeInTheDocument();
 });
 
+it('dil adları kendi dilinde yazar; Arapça ad o dille işaretlenir, çevirisi olmayan Türkçe kalır', () => {
+  const items = [{ ...menu.items[0], names: { de: 'Milchkaffee', ar: 'لاتيه' } }, ...menu.items.slice(1)];
+  render(<GuestMenu menu={{ ...menu, items } as Menu} api={{ get: vi.fn(), post: vi.fn().mockResolvedValue({}) }} />);
+  const select = screen.getByLabelText('Menü dili');
+  const names = within(select).getAllByRole('option').map((o) => o.textContent);
+  expect(names).toContain('Türkçe');
+  expect(names).toContain('Deutsch');
+  expect(names).toContain('العربية');
+  fireEvent.change(select, { target: { value: 'ar' } });
+  expect(screen.getByText('لاتيه')).toHaveAttribute('lang', 'ar');
+  expect(screen.getByText('V60')).toBeInTheDocument();
+});
+
 it('kategori yolu yoksa eski düz liste', () => {
   const sections = menuSections([{ category: 'A' }, { category: 'B' }], () => '', '');
   expect(sections).toEqual([{ path: '', items: [{ category: 'A' }, { category: 'B' }] }]);

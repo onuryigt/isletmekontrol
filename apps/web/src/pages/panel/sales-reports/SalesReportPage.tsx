@@ -12,6 +12,7 @@ import { ActiveFilters, amountText, type Setter } from './ActiveFilters';
 import { BranchFilters } from './BranchFilters';
 import { ColumnsButton } from './ColumnsButton';
 import { ReportCalendar } from './ReportCalendar';
+import { ReportComment } from './ReportComment';
 import PrintIcon from '@mui/icons-material/Print';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import PercentIcon from '@mui/icons-material/Percent';
@@ -797,6 +798,7 @@ export function SalesReportPage() {
         <Button component={RouterLink} to={`/panel/satis-ekrani/odeme-raporlari?sekme=personel&bas=${params.get('from') ?? ''}&bit=${params.get('to') ?? ''}&sube=${params.get('branchId') ?? ''}`}>{translate('Personel tüketimi')}</Button>
       </Stack>}
       <Filters key={entry.slug} mixed={isMixedCurrency(error)} result={data} entry={entry} params={params} set={set} options={options.data} />
+      {report.data && !!data?.rows.length && <ReportComment key={`yorum-${scope}`} slug={entry.slug} qs={qs} totals={report.data.totals} disabled={report.isPlaceholderData} onRefresh={() => void report.refetch()} />}
 
       {report.isLoading && slug === 'discounts' && <Box role="group" aria-label={translate('İndirim kartları yükleniyor')}
         sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2,1fr)', sm: 'repeat(auto-fit, minmax(170px, 1fr))' }, mb: 2 }}>

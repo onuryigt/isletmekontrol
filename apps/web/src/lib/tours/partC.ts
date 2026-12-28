@@ -57,6 +57,7 @@ const SADAKAT: TourDef[] = [
     steps: [
       { target: anchor('c-sadakat-tur'), title: tx('Program türünü seçin'), text: tx('Damga kartı, para puan ya da yüzde indirim. İşletme başına bir program olur; tür değişince mevcut bakiyeler yeni türe çevrilmez.') },
       { target: anchor('c-sadakat-en-az'), title: tx('Sınırları belirleyin'), text: tx('En az harcamanın altındaki alışveriş sayılmaz. Süre dolumu girerseniz bakiye son hareketten o kadar gün sonra düşer.') },
+      { target: anchor('c-sadakat-urunler'), optional: true, title: tx('Ürünleri seçin'), text: tx('Bütün ürünler damga ya da puan kazandırır. İsterseniz kazandıran ve ödül olabilen ürünleri ya da kategorileri sınırlayın.') },
       { target: anchor('c-sadakat-kart'), title: tx('Üye kartı'), text: tx('Kart kodu karekod ya da barkod olur. Ödül kullanımında doğrulama için de bu kod kullanılır.') },
       { target: anchor('c-sadakat-etkin'), title: tx('Etkinleştirip kaydedin'), text: tx('Program etkinken puan verilir ve ödül kullanılır. Programı kaydet ile değişiklikleri saklayın.') },
       { target: anchor('c-sadakat-kademe'), optional: true, title: tx('Kademeler'), text: tx('Çok harcayan üyeye daha yüksek oran verin. Adı, harcama sınırını ve oranı siz yazarsınız.') },
@@ -244,6 +245,19 @@ const QR: TourDef[] = [
       { target: anchor('c-qr-kaydet'), optional: true, title: tx('Kaydedin'), text: tx('Taslağı kaydedin, ön izleyin. Misafir değişikliği siz Yayımla deyince görür.') },
       { target: anchor('c-qr-kiosk'), optional: true, title: tx('Kiosk ayarları'), text: tx('Kiosku tek düğmeyle hizmet dışına alın; sorulacak numarayı, ana sayfayı ve kategori sırasını belirleyin.') },
       { target: anchor('c-qr-masa-kodlari'), optional: true, title: tx('Masa kodları'), text: tx('Kalıcı masa kodlarını tek tek ya da toplu PDF olarak indirip masalara koyun.') },
+    ],
+  },
+  {
+    key: 'c-rezervasyonlar',
+    title: tx('Rezervasyonlar'),
+    path: '/panel/satis-ekrani/rezervasyonlar',
+    section: tx('QR ve müşteri'),
+    summary: tx('Rezervasyon alın, bekleyeni sıraya yazın, masa önerisini kullanın.'),
+    permission: 'POS_RESERVATION',
+    steps: [
+      { target: anchor('c-rez-gun'), optional: true, title: tx('Günü seçin'), text: tx('Bugünün listesi açılır; oklarla ya da takvimle başka güne geçin.') },
+      { target: anchor('c-rez-al'), optional: true, title: tx('Rezervasyon alın'), text: tx('Telefonu yazınca tanınan misafirin adı ve notu gelir. Kişi sayısı ve saate uyan boş masa kendiliğinden seçilir.') },
+      { target: anchor('c-rez-liste'), optional: true, title: tx('Listeyi izleyin'), text: tx('Geciken, masası dolu ya da masası kaldırılan rezervasyon işaretlenir. Misafiri masaya satış ekranındaki terminal oturtur.') },
     ],
   },
   {

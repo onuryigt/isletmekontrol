@@ -18,7 +18,7 @@ interface Props {
   shared: boolean;
   available: boolean;
   busy: boolean;
-  onPay(method: Method, amount: number, tendered: number, remaining: number): Promise<Ticket | null>;
+  onPay(method: Method, amount: number, tendered: number, remaining: number, note?: string): Promise<Ticket | null>;
   onClose(summary?: string): void;
 }
 
@@ -71,7 +71,8 @@ export function OfflineSplit({ cashRoom, ticket, methods, available, busy, share
         lock.current = true;
         try {
           const tendered = result.tendered ?? share;
-          const next = await onPay(method, share, tendered, left);
+          const next = result.note ? await onPay(method, share, tendered, left, result.note)
+            : await onPay(method, share, tendered, left);
           setSelected(null);
           if (!next || next.id !== start.id || amountsOf(next).remaining !== left - share) {
             setFailed(true);

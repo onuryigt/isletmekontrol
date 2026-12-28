@@ -7,7 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ApiError } from '../api/client';
 import { API_BASE } from '../config';
 import { qs } from './notices';
-import { useAccountQuery } from './queries';
+import { useAccountListQuery, useAccountQuery } from './queries';
 import { useSession } from './session';
 import { numberFormat, t as translate, tx } from '../i18n';
 
@@ -132,6 +132,8 @@ export interface AiOverview {
   backgroundAnswers?: { pollSeconds: number };
   /** Eski sunucularda alan yok. */
   fileQuestions?: AiFileQuestions | null;
+  /** Dış asistan izinleri tek tek seçilebiliyor; eski sunucularda alan yok. */
+  externalAssistants?: { canConnect: boolean; writeTools: AiWriteTool[] };
   /** Yönetici özeti: son 30 günde yanıt puanları (yalnız yöneticide). */
   ratings?: { up: number; down: number; byModel: { model: string; up: number; down: number }[] } | null;
 }
@@ -179,7 +181,7 @@ export interface AiMessage {
   durationMs?: number | null;
   attempts?: number | null;
   totalCredits?: number | null;
-  reports?: { key: string; label: string; path: string | null; ok: boolean; durationMs: number }[] | null;
+  reports?: { key: string; label: string; path: string | null; ok: boolean; durationMs: number; /** Listenin bir kısmı okundu; toplam bilinmiyorsa null. */ partial?: { rows: number; of: number | null } }[] | null;
   /** Fotoğraf ya da PDF ile sorulduysa dosya türü. */
   fileType?: string | null;
   /** Yanıt uzunluk sınırında kesildi. */
@@ -239,12 +241,32 @@ export interface AiConversation {
 export interface InvoiceDraftResponse {
   conversation: { id: string; title: string; topic: ConversationTopic };
   messages: AiMessage[];
-  via: 'XML' | 'READER';
+  via: 'XML' | 'READER' | 'TEXT';
   result: { status: 'APPLIED' | 'FAILED'; invoiceId?: string; path?: string | null; notes?: string[]; error?: string };
+  /** Eski sunucuda yok; konuşmaya kaydedilmez. */
+  reading?: InvoiceReading | null;
+}
+
+export interface InvoiceReading {
+  supplierName: string | null;
+  documentNo: string | null;
+  /** Belgede yazan ödenecek tutar (kuruş, belgenin para biriminde). */
+  documentTotal: number | null;
+  currency: string | null;
+  lineCount: number;
+  /** null: stok kartlarına bakılmadı. */
+  unmatchedLineCount: number | null;
+  uncertainFields: string[];
+  /** Yalnız yapay zekâ okuduysa dolu. */
+  model: string | null;
+  durationMs: number;
 }
 
 /** s-ai: faturadan taslak için kabul edilen dosyalar (okuyucu ve e-Fatura XML). */
 export const INVOICE_FILE_ACCEPT = '.jpg,.jpeg,.png,.webp,.pdf,.xml,image/jpeg,image/png,image/webp,application/pdf,text/xml,application/xml';
+/** CSV ve düz metin fatura sunucuda okunur, kredi harcamaz. */
+export const INVOICE_TEXT_ACCEPT = '.csv,.txt,text/csv,text/plain';
+export const isInvoiceText = (f: { name: string; type?: string }) => /\.(csv|txt)$/i.test(f.name) || /^text\/(csv|plain)$/.test(f.type ?? '');
 export function isInvoiceFile(f: { name: string; type?: string }): boolean {
   const n = f.name.toLowerCase();
   return /\.(jpe?g|png|webp|pdf|xml)$/.test(n) || /^(image\/(jpeg|png|webp)|application\/pdf|(text|application)\/xml)$/.test(f.type ?? '');
@@ -288,7 +310,22 @@ export interface UsageList {
 
 export type ConnectionStatus = 'ACTIVE' | 'EXPIRED' | 'REVOKED';
 
+/** Dış asistana verilebilen yazma işlemi; ad ve açıklama sunucudan istek dilinde gelir. */
+export interface AiWriteTool {
+  name: string;
+  title: string;
+  description: string;
+  kind: WriteKind;
+  needsApproval: boolean;
+}
+
 export interface AiConnection {
+  /** Eski sunucularda alan yok. */
+  allCategories?: boolean;
+  /** İzinli araçlar; yazma kapalıyken de doludur. */
+  writeTools?: string[];
+  /** Yalnız yöneticiye dolu gelir. */
+  approvedBy?: { membershipId: string; name: string; at: string } | null;
   id: string;
   name: string;
   prefix: string;
@@ -414,7 +451,7 @@ export const useConnections = (f: { all?: boolean; archived?: boolean }, enabled
 // ---------------------------------------------------------------------------
 
 export type WriteStatus = 'PENDING' | 'APPLIED' | 'REJECTED' | 'UNDONE' | 'FAILED';
-export type WriteKind = 'INVOICE_DRAFT' | 'COLLECTION_DRAFT' | 'PARTY_CREATE' | 'PARTY_UPDATE' | 'SHIFT_DRAFT';
+export type WriteKind = 'INVOICE_DRAFT' | 'COLLECTION_DRAFT' | 'PARTY_CREATE' | 'PARTY_UPDATE' | 'SHIFT_DRAFT' | 'LINE_MATCH' | 'STOCK_ITEM';
 
 export interface AiWriteAction {
   id: string;
@@ -431,6 +468,8 @@ export interface AiWriteAction {
   summary: string;
   payload: Record<string, unknown>;
   before: Record<string, unknown> | null;
+  /** Satır eşlemesi ve stok kartı önerisinde okunur alanlar. */
+  details?: { field: string; label: string; value: string }[] | null;
   entityId: string | null;
   path: string | null;
   error: string | null;
@@ -448,20 +487,38 @@ export interface AiWriteActionList {
   pageSize: number;
   pending: number;
   canManage: boolean;
+  /** Süzgeç seçenekleri; eski sunucularda alan yok. */
+  kinds?: { key: WriteKind; label: string }[];
+  deciders?: { id: string; name: string }[];
 }
 
 export interface WriteFilter {
+  from?: string;
+  to?: string;
+  kind?: WriteKind | '';
+  decidedById?: string;
   all?: boolean;
   status?: WriteStatus | '';
   page?: number;
 }
 
 export function writeQuery(f: WriteFilter): string {
-  return qs({ all: f.all ? 'true' : undefined, status: f.status || undefined, page: f.page && f.page > 1 ? String(f.page) : undefined });
+  return qs({ all: f.all ? 'true' : undefined, status: f.status || undefined, from: f.from || undefined, to: f.to || undefined, kind: f.kind || undefined, decidedById: f.decidedById || undefined, page: f.page && f.page > 1 ? String(f.page) : undefined });
 }
 
+export interface AiCallList {
+  page: number;
+  pageSize: number;
+  total: number;
+  errors: number;
+  days: { day: string; calls: number; errors: number }[];
+  items: AiConnectionCall[];
+}
+export const useConnectionCalls = (f: { from: string; to: string; connectionId: string; result: string; all: boolean; page: number }) =>
+  useAccountListQuery<AiCallList>('ai-connections', `/ai/connections/calls${qs({ from: f.from || undefined, to: f.to || undefined, connectionId: f.connectionId || undefined, result: f.result || undefined, all: f.all ? 'true' : undefined, page: f.page > 1 ? String(f.page) : undefined })}`);
+
 export const useWriteActions = (f: WriteFilter, enabled = true) =>
-  useAccountQuery<AiWriteActionList>('ai-write-actions', `/ai/write-actions${writeQuery(f)}`, enabled, [!!f.all, f.status ?? '', f.page ?? 1]);
+  useAccountListQuery<AiWriteActionList>('ai-write-actions', `/ai/write-actions${writeQuery(f)}`, enabled);
 
 export const WRITE_STATUS_TONE: Record<WriteStatus, 'ahead' | 'ontrack' | 'behind' | 'critical' | 'locked'> = {
   PENDING: 'behind',
@@ -700,7 +757,8 @@ export function parseTrNumber(v: string | number): number | null {
 
 export interface ChartData {
   column: string;
-  points: { label: string; value: number }[];
+  /** `text`: tablodaki yazılışı (para birimi ya da birimiyle). */
+  points: { label: string; value: number; text?: string }[];
 }
 
 /**
@@ -712,8 +770,9 @@ export function chartable(table: AiMessage['table']): ChartData | null {
   const rows = table.rows.slice(0, 12);
   for (let c = 1; c < table.columns.length; c++) {
     const values = rows.map((r) => parseTrNumber(r[c] ?? ''));
-    if (values.every((v): v is number => v !== null)) {
-      return { column: table.columns[c]!, points: rows.map((r, i) => ({ label: String(r[0] ?? ''), value: values[i] as number })) };
+    // Hepsi sıfırsa çizilecek bir şey yoktur; sonraki sayısal sütuna bakılır.
+    if (values.every((v): v is number => v !== null) && values.some((v) => v !== 0)) {
+      return { column: table.columns[c]!, points: rows.map((r, i) => ({ label: String(r[0] ?? ''), value: values[i] as number, text: String(r[c]) })) };
     }
   }
   return null;

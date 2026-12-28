@@ -235,6 +235,9 @@ const deliveries = (scope: SalesScope, range: DayRange) => {
 const IS_DELIVERY = sql`(s.order_type = 'DELIVERY' OR dv.dchannel IS NOT NULL)`;
 /** Kanal payları raporundaki "Paket platformları" satırı ile şube raporundaki platform sütunu aynı adı kullanır. */
 const PLATFORM = sql`COALESCE(dv.platform, dv.dchannel, s.channel, 'Kanal bilgisi yok')`;
+/** İade öncesi satış tutarı: "Ortalama hesap" her raporda bunun fiş sayısına bölümüdür. */
+const GROSS = sql`COALESCE(SUM(${REVENUE}) FILTER (WHERE s.type = 'SALE'), 0)::float8`;
+const average = (gross: number, receipts: number) => (receipts ? Math.round(gross / receipts) : 0);
 const signed = (col: Sql) => sql`(CASE WHEN s.type = 'RETURN' THEN -(${col}) ELSE (${col}) END)`;
 const RECEIPT = sql`COALESCE(s.receipt_no, s.external_id)`;
 const ITEM_STAFF = sql`COALESCE(i.staff_name, s.staff_name, ${NO_STAFF})`;
@@ -1987,7 +1990,7 @@ export class SalesDepthService {
     const load = async (day: string) => {
       const W = and([this.ids(ctx.scope), this.days({ fromDay: day, toDay: day }), DONE, this.untilFilter(until), ...this.saleFilters(ctx.q)]);
       const [[t], pays, channels] = await Promise.all([
-        ctx.tx.$queryRaw<Row[]>(sql`SELECT COALESCE(SUM(${SIGNED}), 0)::float8 AS net, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts, COALESCE(SUM(s.guest_count) FILTER (WHERE s.type = 'SALE'), 0)::int AS guests, COALESCE(SUM(s.discount_total), 0)::float8 AS discount ${FROM} WHERE ${W}`),
+        ctx.tx.$queryRaw<Row[]>(sql`SELECT COALESCE(SUM(${SIGNED}), 0)::float8 AS net, ${GROSS} AS gross, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts, COALESCE(SUM(s.guest_count) FILTER (WHERE s.type = 'SALE'), 0)::int AS guests, COALESCE(SUM(s.discount_total), 0)::float8 AS discount ${FROM} WHERE ${W}`),
         ctx.tx.$queryRaw<Row[]>(sql`SELECT COALESCE(NULLIF(p.label, ''), p.method::text) AS label, COALESCE(SUM(${signed(sql`p.amount`)}), 0)::float8 AS amount, COUNT(DISTINCT s.id)::int AS n ${FROM} JOIN sale_payments p ON p.sale_id = s.id WHERE ${W} GROUP BY 1`),
         ctx.tx.$queryRaw<Row[]>(sql`SELECT COALESCE(s.channel, 'Kanal bilgisi yok') AS label, COALESCE(SUM(${SIGNED}), 0)::float8 AS amount, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS n ${FROM} WHERE ${W} GROUP BY 1`),
       ]);
@@ -2000,7 +2003,7 @@ export class SalesDepthService {
     line('Toplam', 'Net ciro', num(A.t.net), num(B.t.net), 'money', num(A.t.receipts), num(B.t.receipts));
     line('Toplam', 'Fiş', num(A.t.receipts), num(B.t.receipts), 'number');
     line('Toplam', 'Kişi', num(A.t.guests), num(B.t.guests), 'number');
-    line('Toplam', 'Ortalama hesap', num(A.t.receipts) ? Math.round(num(A.t.net) / num(A.t.receipts)) : 0, num(B.t.receipts) ? Math.round(num(B.t.net) / num(B.t.receipts)) : 0, 'money');
+    line('Toplam', 'Ortalama hesap', average(num(A.t.gross), num(A.t.receipts)), average(num(B.t.gross), num(B.t.receipts)), 'money');
     line('Toplam', 'İndirim', num(A.t.discount), num(B.t.discount), 'money');
     const merge = (section: string, a: Row[], b: Row[], method: boolean) => {
       const labels = [...new Set([...a, ...b].map((r) => String(r.label)))];
@@ -2212,7 +2215,7 @@ export class SalesDepthService {
     const [raw, [none], openNow] = await Promise.all([
       ctx.tx.$queryRaw<Row[]>(sql`
         SELECT s.branch_id::text AS branch_id, br.name AS branch, s.table_key AS key, MAX(s.table_name) AS name, MAX(s.table_section) AS section,
-          COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts, COALESCE(SUM(s.guest_count) FILTER (WHERE s.type = 'SALE'), 0)::int AS guests, COALESCE(SUM(${SIGNED}), 0)::float8 AS net,
+          COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts, COALESCE(SUM(s.guest_count) FILTER (WHERE s.type = 'SALE'), 0)::int AS guests, COALESCE(SUM(${SIGNED}), 0)::float8 AS net, ${GROSS} AS gross,
           AVG(EXTRACT(EPOCH FROM (COALESCE(s.closed_at, s.sold_at) - s.opened_at)) / 60) FILTER (WHERE s.type = 'SALE' AND s.opened_at IS NOT NULL AND COALESCE(s.closed_at, s.sold_at) >= s.opened_at)::float8 AS avg_min,
           ${this.tableMetrics(ctx)},
           COUNT(DISTINCT s.business_date)::int AS days, ${stamp(sql`MAX(${LOCAL})`)} AS last
@@ -2227,7 +2230,7 @@ export class SalesDepthService {
     const total = raw.reduce((a, r) => a + num(r.net), 0);
     const rows = raw.map((r) => ({
       table: r.name, section: r.section, branch: r.branch, open: num(openOf(r.branch_id, r.key)?.n), today: num(r.today), receipts: num(r.receipts), guests: num(r.guests), net: num(r.net), share: pct(num(r.net), total),
-      avgBill: num(r.receipts) ? Math.round(num(r.net) / num(r.receipts)) : 0, perGuest: num(r.guests) ? Math.round(num(r.net) / num(r.guests)) : null,
+      _gross: num(r.gross), avgBill: average(num(r.gross), num(r.receipts)), perGuest: num(r.guests) ? Math.round(num(r.net) / num(r.guests)) : null,
       avgMinutes: r.avg_min === null ? null : Math.round(num(r.avg_min)), turnover: num(r.days) ? Math.round((num(r.receipts) / num(r.days)) * 10) / 10 : 0, last: r.last,
       _link: { slug: 'table-history', params: { table: String(r.key), branchId: String(r.branch_id) } },
     }));
@@ -2245,7 +2248,7 @@ export class SalesDepthService {
         if (seen.has(`pos:${t.id}`)) continue;
         idle++;
         rows.push({
-          table: t.name, section: t.section, branch: t.branch, open: num(openOf(t.branch_id, `pos:${t.id}`)?.n), today: 0, receipts: 0, guests: 0, net: 0, share: 0, avgBill: 0, perGuest: null, avgMinutes: null, turnover: 0, last: null,
+          table: t.name, section: t.section, branch: t.branch, open: num(openOf(t.branch_id, `pos:${t.id}`)?.n), today: 0, receipts: 0, guests: 0, net: 0, share: 0, _gross: 0, avgBill: 0, perGuest: null, avgMinutes: null, turnover: 0, last: null,
           _link: { slug: 'table-history', params: { table: `pos:${t.id}`, branchId: String(t.branch_id) } },
         } as (typeof rows)[number]);
       }
@@ -2264,7 +2267,7 @@ export class SalesDepthService {
         { key: 'tables', label: 'Satış yapılan masa', value: rows.length - idle, kind: 'number' },
         ...(idle ? [{ key: 'idle', label: 'Adisyon açılmayan masa', value: idle, kind: 'number' as const, hint: 'Satış ekranındaki masalardan bu aralıkta hiç adisyon açılmayanlar (listede sıfırla)' }] : []),
         { key: 'net', label: 'Masa cirosu', value: total, kind: 'money' },
-        { key: 'avg', label: 'Ortalama hesap', value: receipts ? Math.round(total / receipts) : 0, kind: 'money' },
+        { key: 'avg', label: 'Ortalama hesap', value: average(rows.reduce((a, r) => a + r._gross, 0), receipts), kind: 'money' },
         { key: 'minutes', label: 'Ortalama oturma', value: timed.length ? Math.round(timed.reduce((a, r) => a + num(r.avgMinutes) * r.receipts, 0) / Math.max(1, timed.reduce((a, r) => a + r.receipts, 0))) : null, kind: 'minutes', hint: 'Açılış saati gelen adisyonlardan' },
         { key: 'none', label: 'Masasız satış', value: num(none.net), kind: 'money', hint: `${num(none.n)} fiş (paket, gel-al, masa bilgisi yok); ayrıntısı "Masasız" sekmesinde` },
       ],
@@ -2288,7 +2291,7 @@ export class SalesDepthService {
           (SELECT string_agg(COALESCE(p.label, p.method::text), ', ' ORDER BY p.amount DESC) FROM sale_payments p WHERE p.sale_id = s.id) AS pays
         ${FROM} WHERE ${W} ORDER BY s.sold_at DESC, s.id ${this.page(ctx)}`),
       ctx.tx.$queryRaw<Row[]>(sql`
-        SELECT ${this.tableMetrics(ctx)}, COUNT(*)::int AS n, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts, COALESCE(SUM(${SIGNED}), 0)::float8 AS net, COALESCE(SUM(s.discount_total), 0)::float8 AS discount
+        SELECT ${this.tableMetrics(ctx)}, COUNT(*)::int AS n, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts, COALESCE(SUM(${SIGNED}), 0)::float8 AS net, ${GROSS} AS gross, COALESCE(SUM(s.discount_total), 0)::float8 AS discount
         ${FROM} WHERE ${W}`),
       ctx.tx.$queryRaw<Row[]>(sql`
         SELECT ${TYPE} AS k, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts, COALESCE(SUM(${SIGNED}), 0)::float8 AS net ${FROM} WHERE ${W} GROUP BY 1 ORDER BY 3 DESC`),
@@ -2313,7 +2316,7 @@ export class SalesDepthService {
         ...this.tableCards(t),
         { key: 'net', label: ctx.q.orderType === 'TAKEAWAY' ? 'Gel-al cirosu' : 'Masasız ciro', value: net, kind: 'money' },
         { key: 'receipts', label: 'Fiş', value: receipts, kind: 'number' },
-        { key: 'avg', label: 'Ortalama hesap', value: receipts ? Math.round(net / receipts) : 0, kind: 'money' },
+        { key: 'avg', label: 'Ortalama hesap', value: average(num(t.gross), receipts), kind: 'money' },
         { key: 'share', label: 'Toplam cirodaki payı', value: pct(net, num(all.net)), kind: 'percent', hint: 'Aynı aralıkta bütün tamamlanan satışlara göre' },
       ],
       sections: [
@@ -2711,14 +2714,14 @@ export class SalesDepthService {
     const bk = this.bucket(bucket);
     const raw = await ctx.tx.$queryRaw<Row[]>(sql`
       SELECT ${bk.key} AS k, ${GROUP} AS g, CASE WHEN ${IS_DELIVERY} THEN ${PLATFORM} END AS label, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts,
-        COALESCE(SUM(s.guest_count) FILTER (WHERE s.type = 'SALE'), 0)::int AS guests, COALESCE(SUM(${SIGNED}), 0)::float8 AS net, COALESCE(SUM(${COMMISSION}), 0)::float8 AS commission, ${MISSING} AS missing
+        COALESCE(SUM(s.guest_count) FILTER (WHERE s.type = 'SALE'), 0)::int AS guests, COALESCE(SUM(${SIGNED}), 0)::float8 AS net, ${GROSS} AS gross, COALESCE(SUM(${COMMISSION}), 0)::float8 AS commission, ${MISSING} AS missing
       ${FROM} ${deliveries(ctx.scope, range)} ${CHANNEL_RATE} WHERE ${W} GROUP BY 1, 2, 3`);
     const collect = (rows: Row[], keyOf: (r: Row) => string) => {
-      const out = new Map<string, { receipts: number; guests: number; net: number; commission: number; missing: number; market: boolean }>();
+      const out = new Map<string, { receipts: number; guests: number; net: number; gross: number; commission: number; missing: number; market: boolean }>();
       for (const r of rows) {
         const k = keyOf(r);
-        const cur = out.get(k) ?? { receipts: 0, guests: 0, net: 0, commission: 0, missing: 0, market: false };
-        out.set(k, { receipts: cur.receipts + num(r.receipts), guests: cur.guests + num(r.guests), net: cur.net + num(r.net), commission: cur.commission + num(r.commission), missing: cur.missing + num(r.missing), market: cur.market || r.g === 'market' });
+        const cur = out.get(k) ?? { receipts: 0, guests: 0, net: 0, gross: 0, commission: 0, missing: 0, market: false };
+        out.set(k, { receipts: cur.receipts + num(r.receipts), guests: cur.guests + num(r.guests), net: cur.net + num(r.net), gross: cur.gross + num(r.gross), commission: cur.commission + num(r.commission), missing: cur.missing + num(r.missing), market: cur.market || r.g === 'market' });
       }
       return out;
     };
@@ -2747,7 +2750,7 @@ export class SalesDepthService {
     const rows = order.filter((g) => get(g)).map((g) => {
       const r = get(g)!;
       const net = num(r.net), receipts = num(r.receipts);
-      return { label: LABEL[g], receipts, guests: num(r.guests), net, share: pct(net, total), avg: receipts ? Math.round(net / receipts) : 0, ...afterCommission(r) };
+      return { label: LABEL[g], receipts, guests: num(r.guests), net, share: pct(net, total), avg: average(r.gross, receipts), ...afterCommission(r) };
     });
     const missing = [...groups.values()].reduce((a, r) => a + r.missing, 0);
     const all = afterCommission({ net: total, commission: [...groups.values()].reduce((a, r) => a + r.commission, 0), missing });
@@ -2760,7 +2763,7 @@ export class SalesDepthService {
       bucket,
       columns: [c('label', 'Kanal'), c('receipts', 'Fiş', 'number'), c('guests', 'Kişi', 'number'), c('net', 'Ciro', 'money'), c('share', 'Pay', 'percent'), c('avg', 'Ortalama hesap', 'money'), c('commission', 'Tahmini komisyon', 'money'), c('after', 'Komisyon sonrası', 'money')],
       rows,
-      totals: { receipts: rows.reduce((a, r) => a + r.receipts, 0), guests: rows.reduce((a, r) => a + r.guests, 0), net: total, share: total ? 100 : 0, ...all },
+      totals: { receipts: rows.reduce((a, r) => a + r.receipts, 0), guests: rows.reduce((a, r) => a + r.guests, 0), net: total, share: total ? 100 : 0, avg: average([...groups.values()].reduce((a, r) => a + r.gross, 0), rows.reduce((a, r) => a + r.receipts, 0)), ...all },
       cards: [
         { key: 'hall', label: 'Salon payı', value: pct(num(get('hall')?.net), total), kind: 'percent' },
         { key: 'takeaway', label: 'Gel-al payı', value: pct(num(get('takeaway')?.net), total), kind: 'percent' },

@@ -1,7 +1,7 @@
 import { tableArea } from '../ticketPrices';
 import { APP_HEADERS } from '../../../config';
 import { paymentProof, transferredPaymentProof } from './paymentProof';
-import { externalRecord, type RecordOptions } from './externalReview';
+import { externalRecord, type RecordOptions, recordTaken } from './externalReview';
 import { consistentBalance, ResultQueue, partialSettlement, settlementProof } from './hub/cloudResult';
 import type { CloudResult } from './hub/protocol';
 import { fillWords } from '../terminalWords';
@@ -1649,7 +1649,7 @@ export class OfflineRuntime {
     } else await this.printReviews.markCharged(row, true, true);
     const charged: PrintReview = { ...row, external: 'CHARGED' };
     if (!current()) return false;
-    await api.command(row.ticketId, body);
+    await recordTaken(api, row.ticketId, body);
     if (!current() || await this.inspectPaymentReview(charged, member) !== 'recorded' || !current()) return false;
     if (ticket.split?.mode === 'ITEMS' || row.recovery?.allocated) {
       const tr = 'Tutar kişiye veya ürüne yazılmadı. Kalanı tutarla kapatın.';
@@ -1716,7 +1716,7 @@ export class OfflineRuntime {
         stored.methodId !== row.methodId || stored.amount !== row.amount || stored.tip !== row.tip || stored.at !== row.at) return false;
     // Aynı işlem anahtarını koru. Pay ve kasiyer devri sunucuda çevrimiçi denetlenir.
     try {
-      await api.command(row.ticketId, { type: 'PAY', mode: keepShare ? 'SPLIT' : 'AMOUNT',
+      await recordTaken(api, row.ticketId, { type: 'PAY', mode: keepShare ? 'SPLIT' : 'AMOUNT',
         ...(row.tendered !== undefined && { tendered: row.tendered }),
         ...(!share && !allocationChanged && !other && { offline: true, clientAt: row.at }),
         ...(other && { startedByMembershipId: row.membershipId, ...(options.approval && { approval: options.approval }) }),

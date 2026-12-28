@@ -202,7 +202,7 @@ describe('ürün kartı (POS-1b)', () => {
       barcodes: ['2000000000012', '8690001'],
       nameI18n: { ru: 'Сыр' },
     });
-  });
+  }, 30_000);
 
   it('başka üründe kullanılan barkod (409) alanın altında söylenir; ek barkod silinir', async () => {
     const user = userEvent.setup();

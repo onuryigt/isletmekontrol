@@ -17,7 +17,7 @@ const actions: Record<ModuleKey, [string, string]> = {
   POS: ['/panel/satis-ekrani/kurulum', 'POS_MANAGE'],
   QR: ['/panel/satis-ekrani/paket/menu', 'POS_MANAGE'],
   CHANNELS: ['/panel/satis-ekrani/paket/ayarlar', 'POS_MANAGE'],
-  RESERVATION: ['/panel/satis-ekrani/salon', 'POS_MANAGE'],
+  RESERVATION: ['/panel/satis-ekrani/rezervasyonlar', 'POS_RESERVATION'],
 };
 
 type Integration = {

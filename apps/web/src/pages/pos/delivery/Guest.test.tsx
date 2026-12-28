@@ -226,6 +226,12 @@ it('tutar biçimindeki bahşiş önerisi ve hazırlama süresi görünür, sepet
   expect(screen.getByText(/Sepet toplamı/)).toHaveTextContent('10,00');
 });
 
+it('geniş görsel varsa kartın üstünde tek başına görünür, yoksa kare görsel kalır', () => {
+  const items = [{ ...item, imageUrl: '/pos/images/kare.png', wideImageUrl: '/pos/images/genis.png' }, { ...item, id: 'kare', name: 'Kare', imageUrl: '/pos/images/yalniz.png' }];
+  const { container } = render(<GuestMenu menu={{ ...menu, items }} api={guest().api} />);
+  expect([...container.querySelectorAll('article img')].map(i => [i.className, i.getAttribute('src')])).toEqual([
+    ['wide-photo', expect.stringContaining('/pos/images/genis.png')], ['photo', expect.stringContaining('/pos/images/yalniz.png')]]);
+});
 it('X-23/01 · işletme menüsünde şube seçilir, masa siparişi sunulmaz', () => {
   render(<BranchChoices menu={{ name: 'Örnek işletme', branches: [{ name: 'Deneme şubesi', token: 'kod' }] }} />);
   expect(screen.getByRole('link', { name: 'Deneme şubesi' })).toHaveAttribute('href', '#kod');

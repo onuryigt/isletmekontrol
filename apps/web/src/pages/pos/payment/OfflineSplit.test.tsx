@@ -76,6 +76,28 @@ async function endSplit() {
 }
 
 describe('kesintide eşit nakit bölme (gerçek ekran ve kuyruk)', () => {
+  it('yöntem kuralı: ilk kişinin notu kuyruğa gider, ikinci kişide yeniden istenir', async () => {
+    const previous = pkg.paymentMethods[0];
+    pkg.paymentMethods[0] = { ...previous, noteMode: 'REQUIRED', notePresets: ['Birinci kişi'] };
+    try {
+      const srv = offlineServer({ replay: true });
+      renderPos(srv, { signedIn: true });
+      await offlineTicket(srv, ['Çay', 'Tost'], '₺75,00');
+      await openSplit(3);
+      const first = await openShare('Kişi 1/3', '₺25,00');
+      expect(confirm(first)).toBeDisabled();
+      await userEvent.click(within(first).getByRole('button', { name: 'Birinci kişi' }));
+      await userEvent.click(confirm(first));
+      const next = await openShare('Kişi 2/3', '₺25,00');
+      expect(confirm(next)).toBeDisabled();
+      srv.net.down = false;
+      await waitFor(() => expect(pays(srv)).toHaveLength(1));
+      expect(pays(srv)[0]).toMatchObject({ note: 'Birinci kişi', amount: 2500 });
+    } finally {
+      pkg.paymentMethods[0] = previous;
+    }
+  });
+
   it('nakit sınırı kesintide payları toplar, aşımı bildirir ama alınmış parayı engellemez', async () => {
     const srv = offlineServer({ replay: true, ops: { cashLimit: { mode: 'BLOCK', limit: 2500 } } });
     renderPos(srv, { signedIn: true });

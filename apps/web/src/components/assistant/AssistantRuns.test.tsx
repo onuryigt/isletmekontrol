@@ -28,6 +28,8 @@ const answer = message('a1', 'ASSISTANT', 'Üç ürünü çıkarın.', {
   reports: [
     { key: 'revenue_today', label: 'Satış özeti', path: '/panel/raporlar/ozet', ok: true, durationMs: 140 },
     { key: 'critical_stock', label: 'Stokta azalan ne var?', path: null, ok: false, durationMs: 5020 },
+    { key: 'overdue_tasks', label: 'Görevler', path: null, ok: true, durationMs: 100, partial: { rows: 15, of: 1217 } },
+    { key: 'overtime_pending', label: 'Fazla mesai', path: null, ok: true, durationMs: 100, partial: { rows: 15, of: null } },
   ],
 });
 const run = (over: Partial<AiRun> = {}): AiRun => ({
@@ -184,11 +186,13 @@ describe('Asistan yanıtı arka planda hazırlanır', () => {
     await panel.findByText('Üç ürünü çıkarın.');
     expect(panel.getByTestId('ai-user-message')).toHaveTextContent('8,4 sn · 2 deneme · 5 kredi');
     expect(panel.queryByText('Stokta azalan ne var?')).toBeNull();
-    await userEvent.click(panel.getByRole('button', { name: 'Okunan raporlar (2)' }));
+    await userEvent.click(panel.getByRole('button', { name: 'Okunan raporlar (4)' }));
     const reports = within(panel.getByRole('list', { name: 'Okunan raporlar' })).getAllByRole('listitem');
     expect(reports[0]).toHaveTextContent('Satış özeti · 0,1 sn');
     expect(within(reports[0]).getByRole('link', { name: 'Satış özeti' })).toHaveAttribute('href', '/panel/raporlar/ozet');
     expect(reports[1]).toHaveTextContent('Stokta azalan ne var? · okunamadı');
+    expect(reports[2]).toHaveTextContent('Görevler · 0,1 sn · kısmi görünüm: 1.217 satırın ilk 15 satırı');
+    expect(reports[3]).toHaveTextContent('Fazla mesai · 0,1 sn · kısmi görünüm: ilk 15 satır');
     await userEvent.click(panel.getByRole('button', { name: 'Yanıt bilgisi' }));
     const info = await screen.findByRole('dialog', { name: 'Yanıt bilgisi' });
     expect(info).toHaveTextContent('ModelBirinciSağlayıcıClaudeGiren birim4.120Çıkan birim380Yanıt ayrıntısıAyrıntılıSüre8,4 sn');

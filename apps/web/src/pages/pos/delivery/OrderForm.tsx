@@ -12,6 +12,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ticketPrices } from '../ticketPrices';
 import { useSharedText } from '../terminalLanguage';
 import { errorText } from '../../../components/common';
+import { useDeliveryQuote } from './useDeliveryQuote';
 import { fmtMoney } from '../../../lib/format';
 import type { SaleItem, SalePackage } from '../../../lib/pos';
 import { OptionDialog, type OptionDialogResult } from '../OptionDialog';
@@ -71,8 +72,13 @@ export function OrderForm({ api, b, phone, remote, done, orderTypes = [] }: { or
   const unavailable = prices.includes(null);
   const subtotal = prices.reduce<number>((sum, amount) => sum + (amount ?? 0), 0);
   const manualOnline = !platform && pay === 'ONLINE';
+  const zoned = !!(b.acceptsZones && b.zonesActive && !platform && type === 'DELIVERY');
+  const { quote, quoteError, retryQuote } = useDeliveryQuote(api, zoned ? customer?.addressId : undefined);
+  const waiting = zoned && !quote;
+  const missing = Math.max(0, (quote?.minimum ?? 0) - subtotal);
+  const total = subtotal + (quote?.fee ?? 0);
   // An earlier payment cannot be carried to another customer or basket, even at the same total.
-  useEffect(() => { setConfirmedOnline(false); }, [cart, subtotal, channel, customer, pay, typeName, invalidType]);
+  useEffect(() => { setConfirmedOnline(false); }, [cart, subtotal, channel, customer, pay, typeName, invalidType, quote, zoned]);
   function add(product: SaleItem) {
     if (product.saleUnit === 'KG' || needsDialog(product)) {
       setEditor({ item: product });
@@ -102,7 +108,7 @@ export function OrderForm({ api, b, phone, remote, done, orderTypes = [] }: { or
   const sourceAvailable = platform ? sources.includes(platform) : b.branch.phone;
   const courierAvailable = type !== 'DELIVERY' || choices.includes(courier);
   const needsAddress = type === 'DELIVERY' && courier !== 'PLATFORM' && !customer?.addressId;
-  const canSubmit = !invalidType && !needsAddress && sourceAvailable && courierAvailable && !!cart.length && !busy && !!pkg &&
+  const canSubmit = !waiting && !missing && !invalidType && !needsAddress && sourceAvailable && courierAvailable && !!cart.length && !busy && !!pkg &&
     !unavailable && !!pay && (!manualOnline || confirmedOnline);
   if (existing) return <section className="stack card order-entry">
     <h2>Sipariş daha önce kaydedildi</h2>
@@ -164,7 +170,7 @@ export function OrderForm({ api, b, phone, remote, done, orderTypes = [] }: { or
     </div></div>
     <div className="order-entry__section stack"><h3>Müşteri ve teslimat</h3>
     {customer ? <div className="order-entry__customer row spread"><div><strong>{customer.name}</strong><p>{type === 'DELIVERY' ? customer.address || 'Adres seçilmedi' : 'Gel-al'}</p></div><button onClick={() => { setLookup(phone); setCustomer(undefined); }}>Müşteri değiştir</button></div> :
-      <AddressBook key={lookup} api={api} phone={lookup} onPick={(c, a) => { setLookup(c.phone); setCustomer({ id: c.id, name: c.name, addressId: a?.id, address: a?.address }); setType(a ? 'DELIVERY' : 'TAKEAWAY'); }}
+      <AddressBook zonesActive={zoned} key={lookup} api={api} phone={lookup} onPick={(c, a) => { setLookup(c.phone); setCustomer({ id: c.id, name: c.name, addressId: a?.id, address: a?.address }); setType(a ? 'DELIVERY' : 'TAKEAWAY'); }}
         onRepeat={c => {
           const last = c.last!;
           const address = c.addresses.find(a => a.id === last.addressId);
@@ -183,10 +189,10 @@ export function OrderForm({ api, b, phone, remote, done, orderTypes = [] }: { or
       setError('');
       setBusy(true);
       try {
-        const result = await api.post<{ id: string; duplicate: boolean; droppedNotes?: DroppedNote[] }>(platform ? '/pull' : '/orders', {
+        const result = await api.post<{ id: string; duplicate: boolean; total?: number; droppedNotes?: DroppedNote[] }>(platform ? '/pull' : '/orders', {
           clientOpId: op, orderType: type, items: cart, paymentChannel: pay, customerId: customer?.id,
           ...(typeName && !platform ? { typeName } : {}),
-          ...(manualOnline ? { confirmedOnlineKurus: subtotal } : {}),
+          ...(manualOnline ? { confirmedOnlineKurus: total } : {}),
           addressId: type === 'DELIVERY' ? customer?.addressId : undefined, courier: type === 'DELIVERY' ? courier : undefined,
           note, promisedLocal: f.get('time') || undefined, ...(platform ? { platform, externalId: f.get('external'), productCode: f.get('code') || undefined } : {}),
         });
@@ -194,10 +200,16 @@ export function OrderForm({ api, b, phone, remote, done, orderTypes = [] }: { or
         if (result.duplicate) {
           setDropped(notice ?? null);
           setExisting({ id: result.id, conflict: false });
-        } else done(result.id, notice);
+        } else {
+          const changed = !platform && type === 'DELIVERY' && result.total !== undefined && result.total !== total
+            ? 'Sipariş kaydedildi. Tutar değişti, tahsilattan önce kontrol edin: ' + fmtMoney(result.total) : '';
+          done(result.id, [changed, notice].filter(Boolean).join(' ') || undefined);
+        }
       } catch (e) {
         setConfirmedOnline(false);
         setBusy(false);
+        if (zoned && e instanceof ApiError && ['DELIVERY_ONLINE_CONFIRMATION', 'DELIVERY_ZONE_MINIMUM',
+          'DELIVERY_OUT_OF_ZONE', 'DELIVERY_ZONE_UNKNOWN'].includes(e.code ?? '')) retryQuote();
         if (e instanceof ApiError && e.code === 'DELIVERY_ORDER_CONFLICT') {
           const id = (e.details as { deliveryId?: unknown } | undefined)?.deliveryId;
           setExisting({ id: typeof id === 'string' ? id : undefined, conflict: true });
@@ -228,10 +240,17 @@ export function OrderForm({ api, b, phone, remote, done, orderTypes = [] }: { or
           : b.branch.scheduledOrders !== false && <OptionalDeliveryTime busy={busy} />}
       </div>
       {!pay && <small role="status">Önceki ödeme aktarılmadı. Yeni sipariş için ödeme yöntemini seçin.</small>}
-      {manualOnline && !!cart.length && pkg && !unavailable &&
+      {zoned && customer?.addressId && <div className="stack">
+        {quoteError ? <div role="alert">{quoteError} <button type="button" onClick={retryQuote}>Yeniden hesapla</button></div>
+          : !quote ? <small role="status">Teslimat ücreti hesaplanıyor…</small>
+          : <><div className="row spread"><span>Teslimat ücreti{quote.zone && <> · <bdi>{quote.zone.name}</bdi></>}</span>
+            <strong>{fmtMoney(quote.fee)}</strong></div>
+            {!!missing && <small role="status">En az {fmtMoney(quote.minimum)} tutarında ürün gerekli. Sepete {fmtMoney(missing)} daha ekleyin.</small>}</>}
+      </div>}
+      {manualOnline && !waiting && !missing && !!cart.length && pkg && !unavailable &&
         <label><input type="checkbox" disabled={busy} checked={confirmedOnline}
           onChange={e => setConfirmedOnline(e.target.checked)} />
-          Bu sipariş için {fmtMoney(subtotal)} tahsil edildiğini kontrol ettim.
+          Bu sipariş için {fmtMoney(total)} tahsil edildiğini kontrol ettim.
         </label>}
       <div className="row">{noteChoices.map(({ text, on, blocked, next }) =>
         <button type="button" key={text} aria-pressed={on} disabled={blocked || busy} onClick={() => setNote(next)}>{text}</button>
@@ -249,7 +268,7 @@ export function OrderForm({ api, b, phone, remote, done, orderTypes = [] }: { or
       {!courierAvailable && <p role="alert">Teslimat bağlantısı kapatıldı. Başka bir teslimat yöntemi seçin.</p>}
       {pkg && unavailable && <p role="alert">Bu kanalda bulunmayan ürünleri sepetten çıkarın.</p>}
       {error && <p role="alert">{error}</p>}
-      <button className="go order-entry__submit" disabled={!canSubmit}>{platform ? 'Deneme siparişini al' : 'Siparişi aç'}{!!cart.length && !unavailable && ' · ' + fmtMoney(subtotal)}</button>
+      <button className="go order-entry__submit" disabled={!canSubmit}>{platform ? 'Deneme siparişini al' : 'Siparişi aç'}{!!cart.length && !unavailable && !waiting && ' · ' + fmtMoney(total)}</button>
     </form>
     </div></div>
     {select && (select.item.kind === 'SET'

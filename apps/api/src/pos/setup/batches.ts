@@ -33,10 +33,11 @@ export interface UndoPlan { remove: Entry[]; kept: Kept[]; groups: Entry[] }
 type Batch = { businessId: string; itemIds: string[]; groupIds: string[]; createdAt: Date };
 
 /** Eklemeyi geri alınabilsin diye kaydeder. Eklenen yoksa kayıt açılmaz. */
-export async function recordBatch(tx: Tx, access: Access, d: { businessId: string; branchId?: string; source: BatchSource; itemIds: string[]; groupIds: string[] }) {
+export async function recordBatch(tx: Tx, access: Access, d: { id?: string; businessId: string; branchId?: string; source: BatchSource; itemIds: string[]; groupIds: string[] }) {
   if (!d.itemIds.length && !d.groupIds.length) return null;
   const row = await tx.posSetupBatch.create({
     data: {
+      ...(d.id ? { id: d.id } : {}),
       accountId: access.accountId, businessId: d.businessId, branchId: d.branchId ?? null, kind: d.source === 'TABLES' ? 'TABLES' : 'MENU', source: d.source,
       itemIds: d.itemIds, groupIds: d.groupIds, createdByName: await actorName(tx, access), createdAt: new Date(),
     },

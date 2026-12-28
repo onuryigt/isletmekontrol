@@ -3,6 +3,7 @@ import type { ReportQuery, ReportSection, Selection } from './ReportLists.types'
 
 export type ReportJob = ReportQuery & Selection & {
   clientRequestId: string;
+  printerId?: string;
   sections: ReportSection[];
   language: PosLanguage;
 };
@@ -27,10 +28,10 @@ export function readPrint(key?: string): ReportJob | undefined {
         !Array.isArray(sections) || !sections.length || sections.length > 3 ||
         sections.some(v => !['PRODUCTS', 'SUMMARY', 'COURIERS'].includes(v))) return;
     const value: ReportJob = { clientRequestId, scope, sections, language, categories, options };
-    for (const field of ['from', 'to', 'terminalId', 'memberId'] as const) {
+    for (const field of ['from', 'to', 'terminalId', 'memberId', 'areaId', 'printerId'] as const) {
       const v = job[field];
       if (v === undefined) continue;
-      if (scope !== 'branch' || typeof v !== 'string' || v.length > 128) return;
+      if ((field !== 'printerId' && scope !== 'branch') || typeof v !== 'string' || v.length > 128) return;
       value[field] = v;
     }
     return value;

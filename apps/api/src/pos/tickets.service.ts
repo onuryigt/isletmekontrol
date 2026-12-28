@@ -2306,6 +2306,8 @@ export class PosTicketsService {
     }
     const lines = await tx.posTicketLine.findMany({ where: { ticketId: t.id }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
     const after = lines.filter((l) => !l.removedAt);
+    // Kaydedilmeden vazgeçilen adisyon (tutarsız iptal) iptal satış değildir: satış kaydı kalmaz, izi adisyonda ve olaylarındadır.
+    const abandoned = ev.type === 'CANCEL_TICKET' && ev.amount == null && !t.reopenedAt && !paidRows.length;
     const pricing = pricingOf({ lines, discountType: pick('discountType'), discountValue: pick('discountValue'), discountMaxAmount: pick('discountMaxAmount'), extraDiscounts: pick('extraDiscounts'), serviceChargeType: pick('serviceChargeType'), serviceChargeValue: pick('serviceChargeValue'), guestCount: pick('guestCount'), promoDiscount: pick('promoDiscount') });
     fits(Math.max(pricing.subtotal, pricing.total));
     // POS-5: ödemeli açık adisyonun toplamı ödenenin altına düşemez (indirim, iptal, taşıma): önce ödeme silinir.
@@ -2336,8 +2338,9 @@ export class PosTicketsService {
     });
     const event = await this.writeTicketEvent(tx, ctx, t.id, version, ev);
 
+    const traced = lines.some((l) => l.removeKind === 'VOID' || l.removeKind === 'WASTE');
     // Satış kaydı: kalemi (ya da iptal/zayi izi) olan adisyon yazılır; kalmayan açık adisyonun kaydı silinir.
-    if (mirror === 'NOW' && (after.length || updated.saleId || lines.some((l) => l.removeKind === 'VOID' || l.removeKind === 'WASTE'))) {
+    if (mirror === 'NOW' && ((after.length && !abandoned) || updated.saleId || traced)) {
       const payments = paidRows;
       const mirrorPayments = payments.map((p) => ({ ...p, allocation: (p.allocation as { lineId: string; amount: number }[] | null) ?? null }));
       const itemIds = [...new Set(after.map((l) => l.menuItemId).filter((x): x is string => !!x))];
@@ -2357,14 +2360,15 @@ export class PosTicketsService {
       for (const l of after) if (l.addedByMembershipId) staff.set(l.addedByMembershipId, l.addedByName);
       for (const p of payments) if (p.takenByMembershipId) staff.set(p.takenByMembershipId, p.takenByName);
       const table = updated.tableId ? (updated.tableId === t.tableId ? t.table : await tx.posTable.findUnique({ where: { id: updated.tableId }, select: { id: true, name: true, areaId: true, area: { select: { name: true } } } })) : null;
-      const sale = merged
+      const sale = merged || (abandoned && !traced)
         ? null
         : ticketToSale(
             { ...updated, ...(erased ? { customerRef: null } : {}), status: updated.status as 'OPEN' | 'PAID' | 'CANCELLED', tableName: table?.name ?? null, areaName: table?.area.name ?? null },
-            lines.map((l) => ({ ...l, quantity: Number(l.quantity), ...(l.menuItemId ? { nonRevenue: nonRevenueItems.has(l.menuItemId) } : {}) })),
+            // Önceden gerçek iptali ya da zayisi olan adisyonun yalnız o izi kalır; vazgeçilen taslak kalemler yazılmaz.
+            (abandoned ? lines.filter((l) => l.removedAt) : lines).map((l) => ({ ...l, quantity: Number(l.quantity), ...(l.menuItemId ? { nonRevenue: nonRevenueItems.has(l.menuItemId) } : {}) })),
             mirrorPayments,
             t.terminal?.name ?? null,
-            pricing,
+            abandoned ? pricingOf({ lines: [], extraDiscounts: null, promoDiscount: 0 }) : pricing,
           );
       // Kapanmış fişin ciro dışı işareti satıştaki gibi kalır: iade ya da ödeme düzeltmesi, sonradan değişen menü kategorisini geçmişe yazmaz.
       if (sale && t.status === 'PAID' && t.saleId) {

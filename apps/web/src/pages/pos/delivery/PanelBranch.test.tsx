@@ -6,7 +6,8 @@ import DeliveryPanel from './DeliveryPanel';
 const branch = { id: 'a', name: 'Alsancak', businessId: '1' };
 const branches = [branch];
 const access = { data: { modules: {} as Record<string, boolean> } };
-vi.mock('../../../lib/session', () => ({ useSession: () => ({ api: {} }), useAccess: () => access }));
+const api = { get: vi.fn(async (path: string): Promise<unknown> => path.endsWith('/zones') ? { zones: [] } : { acceptsZones: true, branch: { minimum: 0 } }) };
+vi.mock('../../../lib/session', () => ({ useSession: () => ({ api }), useAccess: () => access }));
 vi.mock('./FeedbackForms', () => ({ FeedbackForms: () => null }));
 vi.mock('../../panel/pos/common', async importOriginal => ({
   ...await importOriginal<typeof import('../../panel/pos/common')>(),
@@ -32,4 +33,13 @@ it('QR modülü kapalıysa QR menü sekmesi gizlenir, bağlantıyla gelene modü
   expect(screen.queryByRole('link', { name: 'QR ve mobil menü' })).toBeNull();
   expect(screen.getByRole('link', { name: 'Sipariş karşılaştırma' })).toBeVisible();
   expect(screen.getByRole('alert')).toHaveTextContent('QR menü ve kiosk modülü bu hesapta kapalı.');
+});
+
+it('teslimat bölgeleri seçili şubenin kayıtlarını okur', async () => {
+  branches.length = 1;
+  render(<MemoryRouter initialEntries={['/bolgeler']}><Routes><Route path="/:section" element={<DeliveryPanel />} /></Routes></MemoryRouter>);
+  expect(await screen.findByRole('button', { name: 'Bölge ekle' })).toBeVisible();
+  expect(api.get).toHaveBeenCalledWith('/pos/delivery/a/zones');
+  expect(screen.getByRole('link', { name: 'Teslimat bölgeleri' })).toHaveAttribute('aria-current', 'page');
+  expect(screen.getByRole('link', { name: 'Kurye raporu' })).toBeVisible();
 });

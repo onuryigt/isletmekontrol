@@ -23,6 +23,8 @@ export const POS_PATHS = {
   myPin: '/panel/satis-ekrani/pinim',
   /** POS-3: salon bölümleri ve masa krokisi. */
   floor: '/panel/satis-ekrani/salon',
+  /** Rezervasyon, bekleme listesi ve misafir kartı. */
+  reservations: '/panel/satis-ekrani/rezervasyonlar',
   /** POS-3: işletme geneli satış ekranı ayarları ve terminal profilleri. */
   settings: '/panel/satis-ekrani/ayarlar',
   /** POS-4: servis ücreti, indirim türleri, sebepler, onay kuralları, rol limitleri. */

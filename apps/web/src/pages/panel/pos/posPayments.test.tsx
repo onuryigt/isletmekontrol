@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -133,6 +133,30 @@ describe('ödeme yöntemleri (POS-5)', () => {
     const body = api.find('PATCH', '/pos/payment-methods/pm1')[0].body;
     if (change) expect(body.printReceipt).toBe(false);
     else expect(body).not.toHaveProperty('printReceipt');
+  });
+
+  it('yöntem kuralı: ödeme onayı, not ve hazır metin sınırları', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/odeme-yontemleri', { ...signedIn, routes: routes({
+      'GET /pos/payment-methods': { ...methods, methods: [{ ...methods.methods[0], askConfirm: false, noteMode: 'NONE', notePresets: [] }] },
+      'PATCH /pos/payment-methods/pm1': { ok: true },
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Nakit yöntemini düzenle' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('switch', { name: 'Ödeme onayı' }));
+    await user.click(dialog.getByRole('combobox', { name: 'Ödeme notu' }));
+    await user.click(await screen.findByRole('option', { name: 'Zorunlu' }));
+    const notes = dialog.getByLabelText('Hazır ödeme notları');
+    const save = dialog.getByRole('button', { name: 'Kaydet' });
+    fireEvent.change(notes, { target: { value: 'a'.repeat(61) } });
+    expect(save).toBeDisabled();
+    fireEvent.change(notes, { target: { value: Array.from({ length: 13 }, (_, i) => i).join('\n') } });
+    expect(save).toBeDisabled();
+    fireEvent.change(notes, { target: { value: '  Avans \n\n İş  yemeği ' } });
+    await user.click(save);
+    await waitFor(() => expect(api.find('PATCH', '/pos/payment-methods/pm1')[0]?.body).toMatchObject({
+      askConfirm: true, noteMode: 'REQUIRED', notePresets: ['Avans', 'İş yemeği'],
+    }));
   });
 
   it('kayıtlı bahşiş tavanını gösterir ve boşaltınca kaldırır', async () => {
