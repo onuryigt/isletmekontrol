@@ -7,7 +7,7 @@ type Reply = { jobs?: PrintJob[]; clientRequestId?: string; status?: string; err
 type Translate = (tr: string, en: string) => string;
 
 // Yanıt kaybolduğunda iş yazıcıya ulaşmış olabilir. Yeni bir baskı önermeden önce çıktıyı kontrol ettir.
-export async function printRequest(api: PosApi, body: { clientRequestId: string; kind: string; paymentId?: string; ticketId?: string; printerId?: string; message?: string; tableId?: string }, tr: Translate, queued: string) {
+export async function printRequest(api: PosApi, body: { clientRequestId: string; kind: string; paymentId?: string; ticketId?: string; printerId?: string; message?: string; tableId?: string }, tr: Translate, queued: string, current: () => boolean = () => true) {
   const uncertain = () => new UserError(tr('Teslim belirsiz. Çıktıyı kontrol edin.', 'Delivery uncertain. Check the printout.'));
   // Eski sunucular kimlik döndürmeyebilir. Varsa yalnız bizim isteğimizi kabul et.
   const wrongId = (reply: Reply) => reply.clientRequestId !== undefined && reply.clientRequestId !== body.clientRequestId;
@@ -20,6 +20,7 @@ export async function printRequest(api: PosApi, body: { clientRequestId: string;
     if (!lost) throw error;
   }
   if (!result || wrongId(result) || (!result.status && !result.errorCode && !result.error && result.noBridge === undefined)) {
+    if (!current()) throw uncertain();
     try {
       // Ödeme fişi ödeme kimliğiyle tekilleşir. Otomatik fiş için istek sorgusu bulunmayabilir.
       result = body.kind === 'PAYMENT_RECEIPT' && body.paymentId

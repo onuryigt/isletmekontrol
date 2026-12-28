@@ -78,3 +78,42 @@ it('fiş doğrulanamazsa çekmece ve masa geçişi durur, ödeme kapanışı kay
   expect(post).not.toHaveBeenCalled();
   expect(runPay).toHaveBeenCalledTimes(1);
 });
+
+it.each(['kasiyer değişirse', 'bağlantı kesilip geri gelirse'] as const)(
+  'fiş yanıtı kaybolurken %s eski ödeme için tekrar baskı, çekmece ve geçiş yok', async durum => {
+    const { deps, runPay, kitchenPost, post, submit, update } = await open();
+    let lost!: () => void;
+    kitchenPost.mockImplementationOnce(() => new Promise((_, reject) => { lost = () => reject(new TypeError('lost')); }));
+    fireEvent.click(submit);
+    await waitFor(() => expect(kitchenPost).toHaveBeenCalledTimes(1));
+    if (durum === 'kasiyer değişirse') update({ cashierId: 'm2' });
+    else {
+      update({ online: false });
+      update({ online: true });
+    }
+    await act(async () => lost());
+    expect(kitchenPost).toHaveBeenCalledTimes(1);
+    expect(post).not.toHaveBeenCalled();
+    expect(runPay).toHaveBeenCalledTimes(1);
+    if (durum === 'kasiyer değişirse') expect(deps.onPaid).not.toHaveBeenCalled();
+    else expect(deps.onPaid).toHaveBeenCalledWith(expect.objectContaining({ status: 'PAID' }), undefined);
+    expect(deps.notify).toHaveBeenCalledWith(expect.objectContaining({ sticky: true }));
+  },
+);
+
+it('çekmece yanıtı beklenirken kesinti yaşanırsa ödeme korunur ve otomatik geçiş yapılmaz', async () => {
+  const { deps, runPay, post, submit, update } = await open();
+  let finish!: () => void;
+  post.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ type: 'DRAWER_OPEN', status: 'OK', ok: true });
+  }));
+  fireEvent.click(submit);
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  update({ online: false });
+  update({ online: true });
+  await act(async () => finish());
+  expect(deps.onPaid).toHaveBeenCalledWith(expect.objectContaining({ status: 'PAID' }), undefined);
+  expect(deps.notify).toHaveBeenCalledWith(expect.objectContaining({ sticky: true }));
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(runPay).toHaveBeenCalledTimes(1);
+});

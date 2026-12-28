@@ -31,10 +31,12 @@ export function ButtonPayment({ choice, deps, valid, submit, done }: {
   latest.current = { deps, valid, submit, done };
   const { button, method, ticket, cashier } = choice;
   const active = useRef(false);
+  // Bağlantı geri gelse bile önceki onayla cihaz işlemlerine devam etme.
+  const interrupted = useRef(false);
   const cancel = useRef<(() => void) | undefined>(undefined);
   const current = () => {
     const d = latest.current.deps;
-    return active.current && d.cashierId === cashier && d.server?.id === ticket.id &&
+    return active.current && !interrupted.current && d.cashierId === cashier && d.server?.id === ticket.id &&
       d.online && !d.queue?.active && !d.queue?.hubCash && d.payAllowed && !d.readOnly &&
       d.settings?.payButtons?.some(b => JSON.stringify(b) === JSON.stringify(button)) === true;
   };
@@ -42,8 +44,9 @@ export function ButtonPayment({ choice, deps, valid, submit, done }: {
     active.current = true;
     return () => { active.current = false; cancel.current?.(); };
   }, []);
-  useEffect(() => {
-    if (!current() || (cash && !valid(cash.ticket))) cancel.current?.();
+  useLayoutEffect(() => {
+    if (!current()) interrupted.current = true;
+    if (interrupted.current || (cash && !valid(cash.ticket))) cancel.current?.();
   });
   useEffect(() => {
     let disposed = false;
@@ -94,7 +97,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done }: {
       },
       async after(step, ticketId, paymentId) {
         if (step.type === 'GO') { go = step.to; return true; }
-        return paymentDevice(latest.current.deps.api, step.type, { ticketId, paymentId, paymentMethodId: method.id }, t, false);
+        return paymentDevice(latest.current.deps.api, step.type, { ticketId, paymentId, paymentMethodId: method.id }, t, false, () => !disposed && current());
       },
     });
     async function start() {
@@ -106,7 +109,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done }: {
         if (!current() || !latest.current.valid(ticket)) throw new Error(t('Adisyon değişti.', 'Ticket changed.'));
         const result = await run();
         if (result === 'invalid' || result === 'changed') message = t('Adisyon değişti.', 'Ticket changed.');
-        if (receipt && result !== 'done') message = t('Ödemeyi tekrar almayın. Fişi ve çekmeceyi kontrol edin.', 'Do not collect again. Check the receipt and drawer.');
+        if (receipt && (result !== 'done' || !current())) message = t('Ödemeyi tekrar almayın. Fişi ve çekmeceyi kontrol edin.', 'Do not collect again. Check the receipt and drawer.');
       } catch (err) {
         message = receipt ? t('Ödemeyi tekrar almayın. Fişi ve çekmeceyi kontrol edin.', 'Do not collect again. Check the receipt and drawer.') : payErrorText(err, t);
       } finally {
