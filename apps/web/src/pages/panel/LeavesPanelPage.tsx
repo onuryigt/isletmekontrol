@@ -563,6 +563,7 @@ function DecideDialog({ deciding, onClose }: { deciding: Deciding; onClose(): vo
     LEAVE_KEYS,
   );
   const approve = deciding.decision === 'APPROVED';
+  const needsReason = !approve && !!deciding.leave.rejectReasonRequired;
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{approve ? translate('İzni onayla') : translate('İzni reddet')}</DialogTitle>
@@ -571,14 +572,14 @@ function DecideDialog({ deciding, onClose }: { deciding: Deciding; onClose(): vo
         <Typography sx={{ mb: 2 }}>
           {deciding.leave.personName} · {translate(LEAVE_TYPE_LABEL[deciding.leave.type])} · {leaveRange(deciding.leave)}
         </Typography>
-        <TextField fullWidth label={translate('Not (isteğe bağlı)')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} />
+        <TextField fullWidth label={approve ? translate('Not (isteğe bağlı)') : needsReason ? translate('Neden') : translate('Neden (isteğe bağlı)')} required={needsReason} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} helperText={translate('Kişiye bildirimle gider.')} slotProps={{ htmlInput: { maxLength: 500 } }} />
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button
           variant="contained"
           color={approve ? 'success' : 'error'}
-          disabled={decide.isPending}
+          disabled={decide.isPending || (needsReason && !note.trim())}
           onClick={() => decide.mutate({ decision: deciding.decision, note: note.trim() || undefined }, { onSuccess: onClose })}
         >
           {approve ? translate('Onayla') : translate('Reddet')}

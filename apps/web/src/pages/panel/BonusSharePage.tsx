@@ -39,6 +39,7 @@ import {
   amountInput,
   kurusFromInput,
   type PlanPool,
+  type TipPool,
   SHARE_METHOD_HELP,
   SHARE_METHOD_LABEL,
   type ShareMethod,
@@ -46,6 +47,7 @@ import {
   useBonusShare,
   useBonusShareMutation,
   useBonusShares,
+  useTipPool,
 } from '../../lib/bonusShare';
 import { fmtDate, fmtNumber } from '../../lib/format';
 import { useBonusPlanList, useBranches, useBusinesses, useRoles } from '../../lib/queries';
@@ -94,6 +96,7 @@ function ShareList({ onOpen }: { onOpen(id: string): void }) {
             amount: tl(r.poolAmount),
             badge: <StatusBadge status={r.status === 'FINAL' ? 'ahead' : 'info'} label={r.status === 'FINAL' ? translate('Aktarıldı|prim') : translate('Taslak')} />,
             fields: [
+              !!r.tipPool && { label: translate('Havuz'), value: translate('Tahsil edilen bahşiş') },
               { label: translate('Kural'), value: r.methodLabel },
               { label: translate('Pay alan'), value: r.people },
             ],
@@ -120,6 +123,11 @@ function ShareList({ onOpen }: { onOpen(id: string): void }) {
                       <Typography variant="body2" fontWeight={600}>
                         {r.name}
                       </Typography>
+                      {r.tipPool && (
+                        <Typography variant="caption" color="text.secondary">
+                          {translate('Tahsil edilen bahşiş')}
+                        </Typography>
+                      )}
                     </TableCell>
                     <TableCell>
                       {fmtDate(r.periodStart)} – {fmtDate(r.periodEnd)}
@@ -140,6 +148,7 @@ function ShareList({ onOpen }: { onOpen(id: string): void }) {
       )}
       {creating && (
         <CreateDialog
+          tipsKnown={rows.some((r) => 'tipPool' in r)}
           onClose={() => setCreating(false)}
           onCreated={(id) => {
             setCreating(false);
@@ -151,7 +160,46 @@ function ShareList({ onOpen }: { onOpen(id: string): void }) {
   );
 }
 
-function CreateDialog({ onClose, onCreated }: { onClose(): void; onCreated(id: string): void }) {
+/** Tahsil edilen bahşişin özeti: tutar, dolu günler, iki kez dağıtım ve bitmemiş gün uyarısı. */
+function TipPoolSummary({ tips }: { tips: TipPool }) {
+  return (
+    <Stack spacing={1}>
+      <Box role="status">
+        <Typography variant="body2" color="text.secondary">
+          {translate('Bu dönemde tahsil edilen bahşiş')}
+        </Typography>
+        <Typography variant="h6" component="p" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+          {tl(tips.amount)}
+        </Typography>
+        {tips.cashPayout > 0 && (
+          <Typography variant="body2" color="text.secondary">
+            {translate('Bunun {tutar} kadarı nakit dışı alındı; ekibe kasadan nakit verilir.', { tutar: tl(tips.cashPayout) })}
+          </Typography>
+        )}
+      </Box>
+      {tips.taken.length > 0 && (
+        <Alert severity="error">
+          {translate('Dönemin bazı günleri başka havuzda. Dönemi değiştirin:')}
+          <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+            {tips.taken.map((x) => (
+              <li key={`${x.branchId}-${x.from}`}>
+                {x.branchName} · {x.from === x.to ? fmtDate(x.from) : `${fmtDate(x.from)} – ${fmtDate(x.to)}`}
+                {x.shareName ? ` · ${x.shareName}` : ''}
+              </li>
+            ))}
+          </Box>
+        </Alert>
+      )}
+      {tips.amount <= 0 && !tips.taken.length && <Alert severity="info">{translate('Bu dönemde tahsil edilmiş bahşiş yok.')}</Alert>}
+      {tips.rule !== 'POOL' && (
+        <Alert severity="warning">{translate('İşletmenin bahşiş kuralı "{kural}": bahşiş raporu tutarı zaten kişilere yazıyor. Aynı bahşişi iki kez dağıtmamaya dikkat edin.', { kural: tips.ruleLabel })}</Alert>
+      )}
+      {!tips.ended && <Alert severity="info">{translate('Son gün henüz bitmedi. Paylaşım taslak olarak açılır, gün bitince aktarabilirsiniz.')}</Alert>}
+    </Stack>
+  );
+}
+
+function CreateDialog({ onClose, onCreated, tipsKnown }: { onClose(): void; onCreated(id: string): void; tipsKnown: boolean }) {
   const { api } = useSession();
   const businesses = useBusinesses();
   const branches = useBranches();
@@ -170,6 +218,12 @@ function CreateDialog({ onClose, onCreated }: { onClose(): void; onCreated(id: s
   const [planPool, setPlanPool] = useState<PlanPool | null>(null);
   const [planError, setPlanError] = useState<unknown>(null);
   const biz = businessId || businesses.data?.[0]?.id || '';
+  const [source, setSource] = useState<'MANUAL' | 'TIPS'>('MANUAL');
+  const fromTips = source === 'TIPS';
+  // Eski sunucu bu ucu tanımaz: yanıt gelmeden seçenek gösterilmez.
+  const tips = useTipPool({ businessId: biz, branchId, from, to }, fromTips || !tipsKnown);
+  const [tipsSeen, setTipsSeen] = useState(tipsKnown);
+  if (tips.isSuccess && !tipsSeen) setTipsSeen(true);
   const targetPlans = [...(plans.data ?? []), ...(pastPlans.data ?? [])].filter((p) => p.businessId === biz && p.kind === 'TARGET');
   const create = useBonusShareMutation<void, { id: string }>((api) =>
     api.post<{ id: string }>('/bonus/shares', {
@@ -178,11 +232,12 @@ function CreateDialog({ onClose, onCreated }: { onClose(): void; onCreated(id: s
       name: name.trim(),
       periodStart: from,
       periodEnd: to,
-      poolAmount: kurusFromInput(pool),
+      // Bahşişte ekranda görünen tutar gider; bu arada değiştiyse sunucu kaydetmez.
+      ...(fromTips ? { tipPool: true, poolAmount: tips.data?.amount } : { poolAmount: kurusFromInput(pool) }),
       method,
       hoursSource,
       minMinutes: Math.round(Number(minHours.replace(',', '.') || 0) * 60),
-      sourcePlanId: planId || null,
+      sourcePlanId: fromTips ? null : planId || null,
     }),
   );
   async function pickPlan(id: string) {
@@ -203,9 +258,9 @@ function CreateDialog({ onClose, onCreated }: { onClose(): void; onCreated(id: s
   }
   function submit(e: FormEvent) {
     e.preventDefault();
-    create.mutate(undefined, { onSuccess: (r) => onCreated(r.id) });
+    create.mutate(undefined, { onSuccess: (r) => onCreated(r.id), onError: () => fromTips && void tips.refetch() });
   }
-  const poolOk = (kurusFromInput(pool) ?? 0) > 0;
+  const poolOk = fromTips ? tips.isSuccess && !tips.isFetching && tips.data.amount > 0 && !tips.data.taken.length : (kurusFromInput(pool) ?? 0) > 0;
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth component="form" onSubmit={submit}>
       <DialogTitle>{translate('Yeni prim paylaşımı')}</DialogTitle>
@@ -230,7 +285,13 @@ function CreateDialog({ onClose, onCreated }: { onClose(): void; onCreated(id: s
                 </MenuItem>
               ))}
           </TextField>
-          {targetPlans.length > 0 && (
+          {tipsSeen && (
+            <TextField select label={translate('Havuzun kaynağı')} value={source} onChange={(e) => setSource(e.target.value as typeof source)} helperText={fromTips ? translate('Tutarı satış ekranında alınan bahşişten sistem hesaplar; seçilen günler başka havuza giremez.') : undefined}>
+              <MenuItem value="MANUAL">{translate('Tutarı ben yazacağım')}</MenuItem>
+              <MenuItem value="TIPS">{translate('Tahsil edilen bahşiş')}</MenuItem>
+            </TextField>
+          )}
+          {!fromTips && targetPlans.length > 0 && (
             <TextField select label={translate('Havuzu prim planından al (isteğe bağlı)')} value={planId} onChange={(e) => pickPlan(e.target.value)} helperText={translate('Planın dönem sonucundaki toplam prim havuz olur; dönem de plandan gelir.')}>
               <MenuItem value="">{translate('Elle gireceğim')}</MenuItem>
               {targetPlans.map((p) => (
@@ -241,13 +302,14 @@ function CreateDialog({ onClose, onCreated }: { onClose(): void; onCreated(id: s
             </TextField>
           )}
           <ErrorAlert error={planError} />
-          {planPool && !planPool.ended && <Alert severity="info">{translate('Planın dönemi henüz bitmedi; tutar şu ana kadarki sonuçtur.')}</Alert>}
+          {!fromTips && planPool && !planPool.ended && <Alert severity="info">{translate('Planın dönemi henüz bitmedi; tutar şu ana kadarki sonuçtur.')}</Alert>}
           <TextField label={translate('Ad')} value={name} onChange={(e) => setName(e.target.value)} required placeholder={translate('Aralık bahşiş havuzu')} inputProps={{ maxLength: 120, minLength: 2 }} />
           <Stack direction="row" spacing={2}>
             <TextField label={translate('Başlangıç')} type="date" value={from} onChange={(e) => setFrom(e.target.value)} required InputLabelProps={{ shrink: true }} sx={{ flex: 1 }} />
             <TextField label={translate('Bitiş')} type="date" value={to} onChange={(e) => setTo(e.target.value)} required InputLabelProps={{ shrink: true }} sx={{ flex: 1 }} />
           </Stack>
-          <TextField label={translate('Havuz (₺)')} value={pool} onChange={(e) => setPool(e.target.value)} required inputMode="decimal" placeholder={amountInput(1_250_000)} error={!!pool && !poolOk} />
+          {fromTips && (tips.isFetching ? <Loading rows={1} /> : tips.isError ? <ErrorAlert error={tips.error} onRetry={() => void tips.refetch()} /> : from > to ? <Alert severity="warning">{translate('Bitiş, başlangıçtan önce olamaz.')}</Alert> : tips.data && <TipPoolSummary tips={tips.data} />)}
+          {!fromTips && <TextField label={translate('Havuz (₺)')} value={pool} onChange={(e) => setPool(e.target.value)} required inputMode="decimal" placeholder={amountInput(1_250_000)} error={!!pool && !poolOk} />}
           <TextField select label={translate('Dağıtım kuralı')} value={method} onChange={(e) => setMethod(e.target.value as ShareMethod)} helperText={translate(SHARE_METHOD_HELP[method])}>
             {METHODS.map((m) => (
               <MenuItem key={m} value={m}>
@@ -292,6 +354,7 @@ function ShareDetail({ id, onBack }: { id: string; onBack(): void }) {
 
 function DetailBody({ share: s, onBack }: { share: BonusShareDetail; onBack(): void }) {
   const roles = useRoles();
+  const branches = useBranches(!!s.tips);
   const draft = s.status === 'DRAFT';
   const [confirm, setConfirm] = useState<'finalize' | 'reopen' | 'archive' | null>(null);
   const act = useBonusShareMutation<'finalize' | 'reopen' | 'archive' | 'calculate'>((api, a) => (a === 'archive' ? api.delete(`/bonus/shares/${s.id}`) : api.post(`/bonus/shares/${s.id}/${a}`)));
@@ -322,7 +385,7 @@ function DetailBody({ share: s, onBack }: { share: BonusShareDetail; onBack(): v
             )}
             {draft && <Button onClick={() => act.mutate('calculate')}>{translate('Yeniden hesapla')}</Button>}
             {draft ? (
-              <Button variant="contained" onClick={() => setConfirm('finalize')} disabled={s.warnings.length > 0}>
+              <Button variant="contained" onClick={() => setConfirm('finalize')} disabled={s.warnings.length > 0 || s.tips?.ended === false}>
                 {translate('Personel ödemelerine aktar')}
               </Button>
             ) : (
@@ -333,7 +396,7 @@ function DetailBody({ share: s, onBack }: { share: BonusShareDetail; onBack(): v
       />
       <Stack spacing={2}>
         <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' } }}>
-          <StatTile label={translate('Havuz')} value={tl(s.poolAmount)} note={s.sourcePlanName ? translate('Kaynak: {plan}', { plan: s.sourcePlanName }) : undefined} />
+          <StatTile label={translate('Havuz')} value={tl(s.poolAmount)} note={s.tipPool ? translate('Tahsil edilen bahşiş') : s.sourcePlanName ? translate('Kaynak: {plan}', { plan: s.sourcePlanName }) : undefined} />
           <StatTile label={translate('Dağıtılan')} value={tl(s.totals.distributed)} />
           <StatTile label={translate('Pay alan')} value={s.totals.people} note={translate('{length} kişi listede', { length: s.lines.length })} />
           <StatTile label={translate('Toplam süre')} value={hoursOf(s.totals.minutes)} />
@@ -343,6 +406,12 @@ function DetailBody({ share: s, onBack }: { share: BonusShareDetail; onBack(): v
             {w}
           </Alert>
         ))}
+        {draft && s.tips?.ended === false && <Alert severity="info">{translate('Son gün henüz bitmedi; gün bitince yeniden hesaplayıp aktarabilirsiniz.')}</Alert>}
+        {s.tips && s.tips.cashPayout > 0 && (
+          <Typography variant="body2" color="text.secondary">
+            {translate('Bunun {tutar} kadarı nakit dışı alındı; ekibe kasadan nakit verilir.', { tutar: tl(s.tips.cashPayout) })}
+          </Typography>
+        )}
         {!draft && (
           <Alert severity="success">
             {s.finalizedAt
@@ -429,6 +498,21 @@ function DetailBody({ share: s, onBack }: { share: BonusShareDetail; onBack(): v
           <Typography variant="body2" color={s.totals.percentTotal === 100 ? 'text.secondary' : 'error'}>
             {translate('Elle yüzdelerin toplamı: %{oran}', { oran: fmtNumber(s.totals.percentTotal) })}
           </Typography>
+        )}
+        {!!s.tips?.days.length && (
+          <SectionCard title={translate('Günlere göre bahşiş')}>
+            {s.tips.days.map((d) => (
+              <Stack key={`${d.branchId}-${d.businessDate}`} direction="row" justifyContent="space-between" spacing={2} sx={{ py: 0.25 }}>
+                <Typography variant="body2">
+                  {fmtDate(d.businessDate)}
+                  {s.branchId ? '' : ` · ${branches.data?.find((b) => b.id === d.branchId)?.name ?? ''}`}
+                </Typography>
+                <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                  {tl(d.amount)}
+                </Typography>
+              </Stack>
+            ))}
+          </SectionCard>
         )}
         <Typography variant="caption" color="text.secondary">
           {translate('Kuruş kalanları en büyük küsurattan başlayarak dağıtılır; paylar toplamı havuza tam eşittir. İşletme sahibi paya girmez.')}

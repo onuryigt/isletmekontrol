@@ -2,14 +2,14 @@
 import type { Task } from '../../api/types';
 import { t as translate } from '../../i18n';
 
-type TaskLike = Pick<Task, 'status' | 'dueAt'> & { completedAt?: string | null; urgent?: boolean };
+type TaskLike = Pick<Task, 'status' | 'dueAt'> & { completedAt?: string | null; urgent?: boolean; awaitingApproval?: boolean };
 
 export type Urgency = 'overdue' | 'today' | 'later' | 'none';
 
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 
 export function urgencyOf(t: TaskLike, now = new Date()): Urgency {
-  if (!t.dueAt) return 'none';
+  if (!t.dueAt || t.awaitingApproval) return 'none';
   const due = new Date(t.dueAt);
   if (due < now) return 'overdue';
   return sameDay(due, now) ? 'today' : 'later';
@@ -20,7 +20,7 @@ const RANK: Record<Urgency, number> = { overdue: 0, today: 1, later: 2, none: 3 
 /** Acil görevler en üstte; sonra gecikenler, bugün bitenler, sonrakiler (son tarihe göre), tarihsizler. */
 export function sortByUrgency<T extends TaskLike>(tasks: T[], now = new Date()): T[] {
   return [...tasks].sort(
-    (a, b) => Number(!!b.urgent) - Number(!!a.urgent) || RANK[urgencyOf(a, now)] - RANK[urgencyOf(b, now)] || (a.dueAt ?? '').localeCompare(b.dueAt ?? ''),
+    (a, b) => Number(!!a.awaitingApproval) - Number(!!b.awaitingApproval) || Number(!!b.urgent) - Number(!!a.urgent) || RANK[urgencyOf(a, now)] - RANK[urgencyOf(b, now)] || (a.dueAt ?? '').localeCompare(b.dueAt ?? ''),
   );
 }
 

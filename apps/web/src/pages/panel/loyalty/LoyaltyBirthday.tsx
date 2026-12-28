@@ -13,7 +13,7 @@ import { ErrorAlert, errorText } from '../../../components/common';
 import { SectionCard, type Status, StatusBadge } from '../../../components/ui';
 import { t as translate } from '../../../i18n';
 import { fmtDate, fmtDateTime } from '../../../lib/format';
-import { BIRTHDAY_INVALIDATE, BLOCK_LABEL, type BirthdaySend, type BirthdayTodayItem, daysIn, MONTHS, previewMessage, SEND_STATUS_LABEL, useBirthdaySettings, useBirthdaysToday, useMemberBirthday } from '../../../lib/loyaltyBirthday';
+import { BIRTHDAY_INVALIDATE, BLOCK_LABEL, type BirthdaySend, type BirthdayTodayItem, daysIn, type Gender, GENDER_LABEL, MONTHS, previewMessage, SEND_STATUS_LABEL, useBirthdaySettings, useBirthdaysToday, useMemberBirthday } from '../../../lib/loyaltyBirthday';
 import { useAccountMutation } from '../../../lib/queries';
 
 const STATUS_TONE: Record<BirthdaySend['status'], Status> = { SENT: 'ahead', FAILED: 'critical', PENDING: 'info' };
@@ -166,15 +166,20 @@ function BirthdaySettingsForm({ s, canEdit }: { s: NonNullable<ReturnType<typeof
 // Üyenin doğum günü ve iletişim izni
 // ---------------------------------------------------------------------------
 
-function MemberBirthdayDialog({ memberId, initial, onClose }: { memberId: string; initial: { month: number | null; day: number | null; consent: boolean }; onClose(): void }) {
+function MemberBirthdayDialog({ memberId, initial, onClose }: { memberId: string; initial: { month: number | null; day: number | null; consent: boolean; year?: number | null; gender?: Gender | null }; onClose(): void }) {
   const [month, setMonth] = useState(initial.month ? String(initial.month) : '');
   const [day, setDay] = useState(initial.day ? String(initial.day) : '');
   const [consent, setConsent] = useState(initial.consent);
+  // Eski sunucu bu iki alanı bilmez; alan gelmediyse sorulmaz ve gönderilmez.
+  const personal = initial.year !== undefined;
+  const [year, setYear] = useState(initial.year ? String(initial.year) : '');
+  const [gender, setGender] = useState<Gender | ''>(initial.gender ?? '');
+  const yearBad = !!year && !(/^\d{4}$/.test(year) && Number(year) >= 1900 && Number(year) <= new Date().getFullYear());
   const save = useAccountMutation((api, body: object) => api.put(`/loyalty/members/${memberId}/birthday`, body), BIRTHDAY_INVALIDATE);
   const max = month ? daysIn(Number(month)) : 31;
   const half = !!month !== !!day;
   const submit = () =>
-    save.mutate({ birthMonth: month ? Number(month) : null, birthDay: day ? Number(day) : null, contactConsent: consent }, { onSuccess: onClose });
+    save.mutate({ birthMonth: month ? Number(month) : null, birthDay: day ? Number(day) : null, contactConsent: consent, ...(personal ? { birthYear: year ? Number(year) : null, gender: gender || null } : {}) }, { onSuccess: onClose });
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="member-birthday-title">
       <DialogTitle id="member-birthday-title">{translate('Doğum günü ve iletişim izni')}</DialogTitle>
@@ -209,8 +214,17 @@ function MemberBirthdayDialog({ memberId, initial, onClose }: { memberId: string
             </TextField>
           </Stack>
           <Typography variant="caption" color="text.secondary">
-            {translate('Yalnız ay ve gün saklanır; doğum yılı sorulmaz.')}
+            {personal ? translate('Bu bilgilerin hepsi isteğe bağlıdır; üye silinince onlar da silinir.') : translate('Yalnız ay ve gün saklanır; doğum yılı sorulmaz.')}
           </Typography>
+          {personal && (
+            <Stack direction="row" spacing={1.5}>
+              <TextField size="small" label={translate('Doğum yılı')} value={year} onChange={(e) => setYear(e.target.value.replace(/\D/g, '').slice(0, 4))} error={yearBad} helperText={yearBad ? translate('1900 ile bu yıl arasında yazın.') : undefined} sx={{ flex: 1 }} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+              <TextField select size="small" label={translate('Cinsiyet')} value={gender} onChange={(e) => setGender(e.target.value as Gender | '')} sx={{ flex: 1 }} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+                <MenuItem value="">{translate('Belirtilmedi')}</MenuItem>
+                {(Object.keys(GENDER_LABEL) as Gender[]).map((g) => <MenuItem key={g} value={g}>{translate(GENDER_LABEL[g])}</MenuItem>)}
+              </TextField>
+            </Stack>
+          )}
           <FormControlLabel
             control={<Checkbox checked={consent} onChange={(e) => setConsent(e.target.checked)} />}
             label={translate('Üye kutlama ve kampanya mesajı almayı kabul etti (iletişim izni)')}
@@ -221,7 +235,7 @@ function MemberBirthdayDialog({ memberId, initial, onClose }: { memberId: string
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{translate('Vazgeç')}</Button>
-        <Button variant="contained" onClick={submit} disabled={half || save.isPending}>
+        <Button variant="contained" onClick={submit} disabled={half || yearBad || save.isPending}>
           {translate('Kaydet')}
         </Button>
       </DialogActions>
@@ -235,7 +249,7 @@ export function MemberBirthdayPanel({ memberId }: { memberId: string }) {
   const d = q.data;
   if (q.error) return <ErrorAlert error={q.error} />;
   if (!d) return null;
-  const date = d.birthMonth && d.birthDay ? `${d.birthDay} ${translate(MONTHS[d.birthMonth - 1])}` : translate('belirtilmedi');
+  const date = d.birthMonth && d.birthDay ? `${d.birthDay} ${translate(MONTHS[d.birthMonth - 1])}${d.birthYear ? ` ${d.birthYear}` : ''}` : translate('belirtilmedi');
   return (
     <Card variant="outlined" sx={{ p: 2 }}>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="space-between" alignItems={{ sm: 'center' }}>
@@ -264,7 +278,7 @@ export function MemberBirthdayPanel({ memberId }: { memberId: string }) {
           ))}
         </Box>
       )}
-      {open && <MemberBirthdayDialog memberId={memberId} initial={{ month: d.birthMonth, day: d.birthDay, consent: !!d.contactConsentAt }} onClose={() => setOpen(false)} />}
+      {open && <MemberBirthdayDialog memberId={memberId} initial={{ month: d.birthMonth, day: d.birthDay, consent: !!d.contactConsentAt, year: d.birthYear, gender: d.gender }} onClose={() => setOpen(false)} />}
     </Card>
   );
 }

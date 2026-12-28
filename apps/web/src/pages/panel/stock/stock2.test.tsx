@@ -1,14 +1,13 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
-import { countDifference, marginTone, profitOf, transferLineTotal } from '../../../lib/stock2';
-import { BRANCH_ID, BUSINESS_ID, reply, staffAccess } from '../../../test/fakeApi';
+import { countDifference, discountBpOf, marginTone, profitOf, transferLineTotal } from '../../../lib/stock2';
+import { BRANCH_ID, BUSINESS_ID, gate, reply, staffAccess } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import { visibleCards } from '../../staff/StaffHome';
 import { baseRoutes, lookup, signedIn, stockAccess, WH_BAR, WH_MAIN } from './fixtures';
-import { discountBpOf } from './TransfersPage';
 
 /** Sayım yapan personel: yalnızca sayım izni, stok görme yok (kör sayım). */
 function countOnlyAccess(): MyAccess {
@@ -342,6 +341,129 @@ describe('envanter sayımı', () => {
     total: { lineCount: 1, countedCount: 0, approvedCount: 0, diffAmount: null, plus: null, minus: null },
     can: { count: true, submit: true, approve: false, reopen: false, archive: true },
     ...over,
+  });
+
+  const entriesPath = '/stock/counts/c-1/entries';
+  function rapidCount(first: ReturnType<typeof gate>) {
+    const lines = Array.from({ length: 6 }, (_, i) => line({ id: 'l' + i, productId: 'p' + i, productName: 'Ürün ' + i, countedQuantity: 1 }));
+    const current = detail({ lines, total: { ...detail().total, lineCount: 6, countedCount: 6 } });
+    let n = 0;
+    return renderApp('/panel/stok/sayim/c-1', { ...signedIn, routes: {
+      ...baseRoutes(countOnlyAccess()), 'GET /stock/counts/c-1': () => current,
+      ['POST ' + entriesPath]: () => n++ === 0 ? first.route() : { saved: 1 },
+    } }).api;
+  }
+  const qtyField = (i: number) => screen.getByLabelText('Ürün ' + i + ': sayılan miktar (adet)');
+  const submitCount = () => screen.getByRole('button', { name: 'Onaya gönder' });
+  it('altı satırda hızlı Tab girişi odağı düşürmez, yazım bitmeden onay açılmaz', async () => {
+    const first = gate({ saved: 1 });
+    const api = rapidCount(first);
+    const user = userEvent.setup({ delay: null });
+    await screen.findByRole('table', { name: 'Sayım satırları' });
+    await user.click(qtyField(0));
+    for (let i = 0; i < 6; i++) {
+      expect(qtyField(i)).toHaveFocus();
+      await user.clear(qtyField(i));
+      await user.keyboard(String(i + 2));
+      await user.tab();
+      if (i < 5) await user.tab();
+    }
+    expect(submitCount()).toBeDisabled();
+    first.open();
+    await waitFor(() => expect(submitCount()).toBeEnabled());
+    expect(api.find('POST', entriesPath).map(r => r.body.entries[0].quantity)).toEqual([2, 3, 4, 5, 6, 7]);
+  });
+
+  it('aynı satırda ilk kayıt dönmeden eski miktara düzeltme de sırayla yazılır', async () => {
+    const first = gate({ saved: 1 });
+    const api = rapidCount(first);
+    await screen.findByRole('table', { name: 'Sayım satırları' });
+    for (const value of ['3', '1']) {
+      fireEvent.change(qtyField(0), { target: { value } });
+      fireEvent.blur(qtyField(0));
+    }
+    await waitFor(() => expect(api.find('POST', entriesPath)).toHaveLength(1));
+    first.open();
+    await waitFor(() => expect(submitCount()).toBeEnabled());
+    expect(api.find('POST', entriesPath).map(r => r.body.entries[0].quantity)).toEqual([3, 1]);
+  });
+
+  it('geçersiz sayı onayı durdurur, düzeltilince yalnız doğru değer gider', async () => {
+    const first = gate({ saved: 1 });
+    const api = rapidCount(first);
+    await screen.findByRole('table', { name: 'Sayım satırları' });
+    fireEvent.change(qtyField(0), { target: { value: '-2' } });
+    fireEvent.blur(qtyField(0));
+    expect(qtyField(0)).toBeInvalid();
+    expect(submitCount()).toBeDisabled();
+    expect(api.find('POST', entriesPath)).toHaveLength(0);
+    fireEvent.change(qtyField(0), { target: { value: '2' } });
+    fireEvent.blur(qtyField(0));
+    first.open();
+    await waitFor(() => expect(submitCount()).toBeEnabled());
+    expect(api.find('POST', entriesPath).map(r => r.body.entries[0].quantity)).toEqual([2]);
+  });
+
+  it('iki anlama gelen 1.500 kutuda kalır, nedeni yazar ve onayı durdurur', async () => {
+    const first = gate({ saved: 1 });
+    const api = rapidCount(first);
+    await screen.findByRole('table', { name: 'Sayım satırları' });
+    fireEvent.change(qtyField(0), { target: { value: '1.500' } });
+    fireEvent.blur(qtyField(0));
+    expect(qtyField(0)).toHaveValue('1.500');
+    expect(qtyField(0)).toHaveAccessibleDescription('1500 ya da 1,500 yazın.');
+    expect(submitCount()).toBeDisabled();
+    expect(api.find('POST', entriesPath)).toHaveLength(0);
+    fireEvent.change(qtyField(0), { target: { value: '1,500' } });
+    fireEvent.blur(qtyField(0));
+    first.open();
+    await waitFor(() => expect(submitCount()).toBeEnabled());
+    expect(api.find('POST', entriesPath).map(r => r.body.entries[0].quantity)).toEqual([1.5]);
+  });
+
+  it('ikinci sayımda belirsiz miktar nedenini yazar, kaydetmez', async () => {
+    renderApp('/panel/stok/sayim/c-1', { ...signedIn, routes: {
+      ...baseRoutes(countOnlyAccess()),
+      'GET /stock/counts/c-1': () => detail({ status: 'SUBMITTED', can: { ...detail().can, count: false, submit: false, approve: true, recount: true }, lines: [line({ countedQuantity: 1, needsRecount: true })] }),
+    } });
+    fireEvent.click(await screen.findByRole('button', { name: /ikinci sayım/ }));
+    const dialog = await screen.findByRole('dialog');
+    const box = within(dialog).getByLabelText(/^İkinci sayım \(/);
+    fireEvent.change(box, { target: { value: '1.500' } });
+    expect(box).toHaveAccessibleDescription('1500 ya da 1,500 yazın.');
+    expect(within(dialog).getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    fireEvent.change(box, { target: { value: '1,500' } });
+    expect(within(dialog).getByRole('button', { name: 'Kaydet' })).toBeEnabled();
+  });
+
+  it('stokta yok kaydı başarısızsa aynı işaretle yeniden dener', async () => {
+    const first = gate(reply(400, { message: 'Sayım kaydedilemedi' }));
+    const api = rapidCount(first);
+    await screen.findByRole('table', { name: 'Sayım satırları' });
+    const box = screen.getByLabelText('Ürün 0: stokta yok');
+    fireEvent.click(box);
+    first.open();
+    await screen.findByText('Sayım kaydedilemedi');
+    expect(box).toBeChecked();
+    expect(submitCount()).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Yeniden dene' }));
+    await waitFor(() => expect(submitCount()).toBeEnabled());
+    expect(api.find('POST', entriesPath).map(r => r.body.entries[0].outOfStock)).toEqual([true, true]);
+  });
+
+  it('başarısız miktarı korur ve kayıt yenilenene kadar onay vermez', async () => {
+    const first = gate(reply(400, { message: 'Sayım kaydedilemedi' }));
+    const api = rapidCount(first);
+    await screen.findByRole('table', { name: 'Sayım satırları' });
+    fireEvent.change(qtyField(0), { target: { value: '8' } });
+    fireEvent.blur(qtyField(0));
+    first.open();
+    await screen.findByText('Sayım kaydedilemedi');
+    expect(qtyField(0)).toHaveValue('8');
+    expect(submitCount()).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Yeniden dene' }));
+    await waitFor(() => expect(submitCount()).toBeEnabled());
+    expect(api.find('POST', entriesPath)).toHaveLength(2);
   });
 
   it('kör sayımda beklenen miktar görünmez; sayılan kaydedilir ve onaya gönderilir', async () => {

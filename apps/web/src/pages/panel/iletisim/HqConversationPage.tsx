@@ -30,10 +30,12 @@ import { Link as RouterLink, useParams } from 'react-router-dom';
 
 import { ErrorAlert, Loading } from '../../../components/common';
 import { fmtDateTime } from '../../../lib/format';
-import { HQ_KEYS, HQ_PATH, HqConversationDetail, SIDE_LABEL, useHqConversation, waitText } from '../../../lib/iletisim';
-import { fileSizeText, SUPPORT_CATEGORY_OPTIONS, useSupportLimitMb } from '../../../lib/phase54';
-import { useSession } from '../../../lib/session';
-import { ReplyBox, saveDownload } from '../support/SupportThread';
+import { HQ_KEYS, HQ_PATH, HqConversationDetail, sideName, useHqConversation, waitText } from '../../../lib/iletisim';
+import { can } from '../../../lib/permissions';
+import { SUPPORT_CATEGORY_OPTIONS, useSupportLimitMb } from '../../../lib/phase54';
+import { useAccess, useSession } from '../../../lib/session';
+import { appendFiles, HQ_MAX_FILES, HqReplyBox, MessageFiles } from './HqFiles';
+import { HqTracking } from './HqTracking';
 import { t } from '../../../i18n';
 
 export function HqConversationPage() {
@@ -41,25 +43,27 @@ export function HqConversationPage() {
   const { api } = useSession();
   const qc = useQueryClient();
   const conv = useHqConversation(id);
-  const maxMb = useSupportLimitMb();
+  const { data: access } = useAccess();
+  const maxMb = useSupportLimitMb(can(access, 'SUPPORT_CREATE'));
   const [dialog, setDialog] = useState<'task' | 'ticket' | null>(null);
   const refresh = () => Promise.all(HQ_KEYS.map((k) => qc.invalidateQueries({ queryKey: [k] })));
   const last = conv.data?.lastMessageAt;
+  const readOnly = conv.data?.readOnly;
 
   // Açılınca ve yeni mesaj geldikçe kişinin yanı için okundu yazılır.
   useEffect(() => {
-    if (!id || !last) return;
+    if (!id || !last || readOnly) return;
     api.post(`/hq-messages/${id}/read`, {}).then(() => qc.invalidateQueries({ queryKey: ['hq-messages'] })).catch(() => undefined);
-  }, [api, id, last, qc]);
+  }, [api, id, last, qc, readOnly]);
 
   const status = useMutation({
     mutationFn: (open: boolean) => api.post(`/hq-messages/${id}/${open ? 'reopen' : 'close'}`, {}),
     onSuccess: refresh,
   });
-  const send = async (body: string, file: File | null) => {
+  const send = async (body: string, files: File[]) => {
     const form = new FormData();
     form.append('body', body);
-    if (file) form.append('file', file);
+    appendFiles(form, files, !!conv.data?.firstReply);
     await api.upload(`/hq-messages/${id}/messages`, form);
     await refresh();
   };
@@ -68,7 +72,8 @@ export function HqConversationPage() {
   if (conv.error || !conv.data) return <ErrorAlert error={conv.error} />;
   const c = conv.data;
   const wait = waitText(c);
-  const other = t(SIDE_LABEL[c.mySide === 'HQ' ? 'BRANCH' : 'HQ']);
+  const other = sideName(c, c.mySide === 'HQ' ? 'BRANCH' : 'HQ');
+  const modern = !!c.firstReply;
 
   return (
     <Box sx={{ maxWidth: 1100 }}>
@@ -83,7 +88,9 @@ export function HqConversationPage() {
             </Typography>
             {c.urgent && <Chip size="small" color="error" variant="outlined" label={t('Acil')} />}
             <Chip size="small" color={c.status === 'OPEN' ? 'warning' : 'default'} label={c.status === 'OPEN' ? t('Süren') : t('Kapandı')} />
-            {wait && <Chip size="small" variant="outlined" color={c.overdue ? 'error' : 'default'} label={wait} />}
+            {c.readOnly && <Chip size="small" variant="outlined" label={t('Yalnız okuma')} />}
+            {c.resolveOverdue && <Chip size="small" color="error" variant="outlined" label={t('Çözüm hedefi geçti')} />}
+            {wait && <Chip sx={{ height: 'auto', minHeight: 24, '& .MuiChip-label': { whiteSpace: 'normal' } }} size="small" variant="outlined" color={c.overdue ? 'error' : 'default'} label={wait} />}
           </Stack>
           <Stack spacing={1.5} aria-label={t('Mesajlar')} component="section" data-tour="k-hq-mesajlar">
             {c.messages.map((m) => (
@@ -101,11 +108,7 @@ export function HqConversationPage() {
                 <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', mt: 0.5 }}>
                   {m.body}
                 </Typography>
-                {m.file && (
-                  <Link component="button" variant="body2" onClick={() => saveDownload(api.download(`/hq-messages/attachments/${m.id}`, m.file!.name))} sx={{ mt: 0.5 }}>
-                    {m.file.name} ({fileSizeText(m.file.size)})
-                  </Link>
-                )}
+                <MessageFiles message={m} />
                 {m.mine && (
                   <Typography variant="caption" color={m.seenAt ? 'success.main' : 'text.secondary'} component="div" sx={{ mt: 0.5, display: 'flex', alignItems: 'center', gap: 0.5 }}>
                     {m.seenAt ? (
@@ -123,10 +126,20 @@ export function HqConversationPage() {
           <Box sx={{ mt: 2 }}>
             {c.status === 'CLOSED' && (
               <Alert severity="info" sx={{ mb: 1 }}>
-                {t('Bu yazışma kapandı. Yazarsanız yeniden açılır.')}
+                {c.readOnly ? t('Bu yazışma kapandı.') : t('Bu yazışma kapandı. Yazarsanız yeniden açılır.')}
               </Alert>
             )}
-            <ReplyBox maxMb={maxMb} label={t('Mesajınız')} submitLabel={c.status === 'CLOSED' ? t('Yaz ve yeniden aç') : t('Gönder')} send={send} />
+            {c.readOnly ? (
+              <Alert severity="info">{t('Bu yazışmayı yalnız okuyabilirsiniz.')}</Alert>
+            ) : (
+              <HqReplyBox
+                max={modern ? HQ_MAX_FILES : 1}
+                maxMb={maxMb}
+                submitLabel={c.status === 'CLOSED' ? t('Yaz ve yeniden aç') : t('Gönder')}
+                note={c.peerBranchId && c.mySide ? t('{sube} şubesi adına yazıyorsunuz.', { sube: sideName(c, c.mySide) }) : undefined}
+                send={send}
+              />
+            )}
           </Box>
         </Grid>
         <Grid size={{ xs: 12, md: 4 }}>
@@ -135,10 +148,10 @@ export function HqConversationPage() {
               {t('Yazışma')}
             </Typography>
             <Stack spacing={0.5} sx={{ mb: 1.5 }}>
-              <Typography variant="body2">{t('Şube:')}{' '}{c.branchName}</Typography>
-              <Typography variant="body2">{t('Tür:')}{' '}{c.categoryLabel}</Typography>
+              <Typography variant="body2">{t('Şube:')}{' '}{c.peerBranchName ? `${c.branchName} ↔ ${c.peerBranchName}` : c.branchName}</Typography>
+              <Typography variant="body2">{t('Tür:')}{' '}{t(c.categoryLabel)}</Typography>
               <Typography variant="body2">
-                {t('Açan:')}{' '}{c.createdByName} ({t(SIDE_LABEL[c.startedBy])})
+                {t('Açan:')}{' '}{c.createdByName} ({sideName(c, c.startedBy)})
               </Typography>
               <Typography variant="body2">{t('Açılış:')}{' '}{fmtDateTime(c.createdAt)}</Typography>
               {c.replyDueAt && <Typography variant="body2">{t('Yanıt beklenen:')}{' '}{fmtDateTime(c.replyDueAt)}</Typography>}
@@ -154,6 +167,7 @@ export function HqConversationPage() {
                 </Link>
               )}
             </Stack>
+            {modern && <HqTracking c={c} />}
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
               {c.canConvertToTask && (
                 <Button variant="outlined" onClick={() => setDialog('task')}>
@@ -165,9 +179,11 @@ export function HqConversationPage() {
                   {t('Destek talebine çevir')}
                 </Button>
               )}
-              <Button variant="outlined" color="inherit" disabled={status.isPending} onClick={() => status.mutate(c.status === 'CLOSED')}>
-                {c.status === 'CLOSED' ? t('Yeniden aç') : t('Kapat')}
-              </Button>
+              {!c.readOnly && (
+                <Button variant="outlined" color="inherit" disabled={status.isPending} onClick={() => status.mutate(c.status === 'CLOSED')}>
+                  {c.status === 'CLOSED' ? t('Yeniden aç') : t('Kapat')}
+                </Button>
+              )}
             </Stack>
             <ErrorAlert error={status.error} />
           </Card>

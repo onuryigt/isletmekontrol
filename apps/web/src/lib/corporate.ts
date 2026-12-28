@@ -2,6 +2,7 @@
  * Anlaşmalı şirket / kurumsal yemek: yanıt tipleri, sorgular ve formun saf
  * yardımcıları. Tutarlar kuruştur; sübvansiyon oranı on bindedir.
  */
+import { readKurus } from './numberInput';
 import { useAccountQuery } from './queries';
 import { numberFormat, t as translate, tx } from '../i18n';
 
@@ -118,11 +119,9 @@ export const useCorporateUsage = (businessId: string | undefined, from: string, 
 
 /** "1.250,50" ya da "1250.5" → kuruş; boş → null; geçersiz → NaN. */
 export function parseTl(text: string): number | null {
-  const t = text.trim().replace(/\s|₺/g, '');
-  if (!t) return null;
-  const normalized = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t;
-  if (!/^\d+(\.\d{1,2})?$/.test(normalized)) return Number.NaN;
-  return Math.round(Number(normalized) * 100);
+  if (!text.trim()) return null;
+  const kurus = readKurus(text);
+  return kurus === null || kurus < 0 ? Number.NaN : kurus;
 }
 
 /** Kuruş → form metni ("1250,5" değil "1250,50"); null → boş. */

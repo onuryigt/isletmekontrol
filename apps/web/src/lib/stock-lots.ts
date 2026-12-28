@@ -11,7 +11,7 @@ import { t, tx } from '../i18n';
 export type ExpiryState = 'EXPIRED' | 'SOON' | 'OK' | 'NONE';
 export type LotState = 'ACTIVE' | 'SOON' | 'EXPIRED' | 'RECALLED' | 'EMPTY' | 'ALL';
 export type RecallSource = 'SUPPLIER' | 'INTERNAL' | 'OFFICIAL';
-export type RecallDisposition = 'WASTED' | 'RETURNED' | 'RELEASED';
+export type RecallDisposition = 'WASTED' | 'RETURNED' | 'RELEASED' | 'SPLIT';
 
 export interface Lot {
   id: string;
@@ -19,6 +19,10 @@ export interface Lot {
   expiryDate: string | null;
   expiryState: ExpiryState;
   daysLeft: number | null;
+  /** Son gün elle yazılmadı, ürünün raf ömründen hesaplandı. */
+  expiryComputed?: boolean;
+  /** Bu partide "yaklaşan" sayılan gün. */
+  warnDays?: number;
   product: { id: string; name: string; code: string; unit: string };
   warehouse: { id: string; name: string };
   branch: { id: string; name: string };
@@ -82,12 +86,19 @@ export interface Recall {
   closeNote: string | null;
   canClose: boolean;
   openedByMe: boolean;
+  photoRequired?: boolean;
+  reportNo?: string | null;
+  authorityNotifiedOn?: string | null;
+  customersNotifiedOn?: string | null;
+  canEdit?: boolean;
 }
 
 export interface RecallList {
+  /** İmha/iade bölmesi, üretim zinciri, bildirim ve yapılacaklar; yoksa sunucu bilmez. */
+  acceptsSplit?: boolean;
   openCount: number;
   canManage: boolean;
-  items: (Recall & { lotCount: number; remaining: number | null })[];
+  items: (Recall & { lotCount: number; remaining: number | null; openTaskCount?: number })[];
 }
 
 export interface RecallDetail {
@@ -109,6 +120,21 @@ export const DISPOSITION_OPTIONS: { key: RecallDisposition; label: string; help:
   { key: 'RETURNED', label: tx('Tedarikçiye iade edildi'), help: tx('Kalan miktar elle düzeltmeyle stoktan düşülür.') },
   { key: 'RELEASED', label: tx('Sorun yok, kullanıma aç'), help: tx('Stok değişmez; parti yeniden satış ve transferde kullanılır.') },
 ];
+
+export const SPLIT_OPTION = { key: 'SPLIT' as const, label: tx('Bir kısmı imha, bir kısmı iade'), help: tx('Her parti için imha ve iade miktarını yazarsınız; toplamı kalana eşit olmalı.') };
+
+const RESULT_LABEL: Record<RecallDisposition, string> = {
+  WASTED: tx('Kalan miktar zayi yazıldı'),
+  RETURNED: tx('Kalan miktar tedarikçiye iade edildi'),
+  RELEASED: tx('Sorun yok, parti kullanıma açıldı'),
+  SPLIT: tx('Kalan miktar imha ve iade arasında bölündü'),
+};
+/** Kapanış sonucu ve kaynak, panel dilinde; tanınmayan değerde sunucunun metni. */
+export const recallResult = (r: Pick<Recall, 'disposition' | 'dispositionLabel'>) => (r.disposition && RESULT_LABEL[r.disposition] ? t(RESULT_LABEL[r.disposition]) : r.dispositionLabel);
+export const recallSource = (r: { source: string; sourceLabel: string }) => {
+  const o = RECALL_SOURCE_OPTIONS.find((x) => x.key === r.source);
+  return o ? t(o.label) : r.sourceLabel;
+};
 
 export const LOT_STATE_OPTIONS: { key: LotState; label: string }[] = [
   { key: 'ACTIVE', label: tx('Stokta olanlar') },
@@ -149,5 +175,5 @@ function useLotQuery<T>(name: string, path: string, enabled = true, keep = false
 export const useLots = (f: { businessId?: string; branchId?: string; warehouseId?: string; productId?: string; q?: string; state?: LotState; soonDays?: number }, enabled = true) =>
   useLotQuery<LotList>('stock-lots', `/stock/lots${stockQs(f)}`, enabled, true);
 export const useLot = (id: string | null) => useLotQuery<LotDetail>('stock-lot', `/stock/lots/${id}`, !!id);
-export const useRecalls = (f: { businessId?: string; status?: 'OPEN' | 'CLOSED' | 'ALL' }) => useLotQuery<RecallList>('stock-recalls', `/stock/recalls${stockQs(f)}`, true, true);
+export const useRecalls = (f: { businessId?: string; status?: 'OPEN' | 'CLOSED' | 'ALL' }, enabled = true) => useLotQuery<RecallList>('stock-recalls', `/stock/recalls${stockQs(f)}`, enabled, true);
 export const useRecall = (id: string | null) => useLotQuery<RecallDetail>('stock-recall', `/stock/recalls/${id}`, !!id);

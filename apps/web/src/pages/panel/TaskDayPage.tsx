@@ -51,6 +51,7 @@ type DayTask = Task & { carried: boolean };
 
 function statusOf(task: DayTask, now: number): { status: 'ahead' | 'critical' | 'behind' | 'info'; label: string } {
   if (task.status === 'DONE') return task.onTime === false ? { status: 'behind', label: translate('Geç tamamlandı') } : { status: 'ahead', label: translate('Tamamlandı') };
+  if (task.awaitingApproval) return { status: 'info', label: translate('Merkez onayında') };
   if (task.dueAt && Date.parse(task.dueAt) < now) return { status: 'critical', label: translate('Gecikti') };
   return { status: 'info', label: translate('Açık') };
 }

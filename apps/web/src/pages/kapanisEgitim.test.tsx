@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import type { BonusShareDetail, BonusShareRow } from '../lib/bonusShare';
 import { kurusFromInput, tl } from '../lib/bonusShare';
 import type { MyTrainingDetail, MyTrainingList, TrainingCourseRow } from '../lib/training';
-import { ACCOUNT_ID, ownerAccess, signedInRoutes, staffAccess } from '../test/fakeApi';
+import { ACCOUNT_ID, BRANCH_ID, ownerAccess, reply, type Route, signedInRoutes, staffAccess } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -153,5 +153,45 @@ describe('Prim paylaşımı', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Personel ödemelerine aktar' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Aktar' }));
     await waitFor(() => expect(api.find('POST', '/bonus/shares/s1/finalize')).toHaveLength(1));
+  });
+
+  const pool = { amount: 230_100, cashPayout: 180_100, ended: true, rule: 'POOL', ruleLabel: 'Havuz', days: [], taken: [] };
+  const openForm = async (routes: Record<string, Route>) => {
+    const r = renderApp('/panel/prim-paylasimi', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /bonus/shares': [], 'GET /bonus/plans': [], ...routes } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Yeni paylaşım' }));
+    return { ...r, box: await screen.findByRole('dialog') };
+  };
+  const pickTips = async (box: HTMLElement) => {
+    await userEvent.click(await within(box).findByRole('combobox', { name: 'Havuzun kaynağı' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Tahsil edilen bahşiş' }));
+  };
+
+  it('havuz tahsil edilen bahşişten gelir; görünen tutar gönderilir', async () => {
+    const { api, box } = await openForm({ 'GET /bonus/shares/tip-pool': pool, 'POST /bonus/shares': reply(201, { id: 's1' }), 'GET /bonus/shares/s1': { ...detail, tipPool: true, tips: { collected: 230_100, difference: 0, cashPayout: 180_100, ended: false, days: [{ branchId: BRANCH_ID, businessDate: '2026-12-01', amount: 230_100 }] } } });
+    await pickTips(box);
+    expect(await within(box).findByText('₺2.301,00')).toBeInTheDocument();
+    expect(within(box).getByText(/₺1.801,00 kadarı nakit dışı alındı/)).toBeInTheDocument();
+    expect(within(box).queryByRole('textbox', { name: /Havuz/ })).not.toBeInTheDocument();
+    await userEvent.type(within(box).getByRole('textbox', { name: /^Ad/ }), 'Aralık');
+    await userEvent.click(within(box).getByRole('button', { name: 'Hesapla' }));
+    await waitFor(() => expect(api.find('POST', '/bonus/shares')).toHaveLength(1));
+    expect(api.find('POST', '/bonus/shares')[0].body).toMatchObject({ tipPool: true, poolAmount: 230_100, sourcePlanId: null });
+    // Son gün bitmeden aktarılamaz.
+    expect(await screen.findByRole('button', { name: 'Personel ödemelerine aktar' })).toBeDisabled();
+    expect(screen.getByText('Günlere göre bahşiş')).toBeInTheDocument();
+  });
+
+  it('dolu günlerde kaydedilmez, kişiye yazan kuralda uyarır; eski sunucuda seçenek yok', async () => {
+    const first = await openForm({ 'GET /bonus/shares/tip-pool': { ...pool, rule: 'TAKER', ruleLabel: 'Alan kişiye', taken: [{ branchId: BRANCH_ID, branchName: 'Kadıköy', from: '2026-12-03', to: '2026-12-03', shareId: 's0', shareName: 'Ay başı' }] } });
+    await pickTips(first.box);
+    expect(await within(first.box).findByText(/Kadıköy · .* · Ay başı/)).toBeInTheDocument();
+    expect(within(first.box).getByText(/kuralı "Alan kişiye"/)).toBeInTheDocument();
+    await userEvent.type(within(first.box).getByRole('textbox', { name: /^Ad/ }), 'Aralık');
+    expect(within(first.box).getByRole('button', { name: 'Hesapla' })).toBeDisabled();
+    first.unmount();
+    const old = await openForm({ 'GET /bonus/shares/tip-pool': reply(400, { message: 'Geçersiz kimlik.' }) });
+    await waitFor(() => expect(old.api.find('GET', '/bonus/shares/tip-pool')).toHaveLength(1));
+    expect(within(old.box).getByRole('textbox', { name: /Havuz/ })).toBeInTheDocument();
+    expect(within(old.box).queryByRole('combobox', { name: 'Havuzun kaynağı' })).not.toBeInTheDocument();
   });
 });

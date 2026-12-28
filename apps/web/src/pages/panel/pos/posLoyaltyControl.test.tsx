@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -185,4 +185,57 @@ describe('Kasada sadakat denetimi', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Excel (.xlsx)' }));
     await waitFor(() => expect(api.find('GET', '/pos-admin/loyalty/records/export').some((r) => r.query.get('view') === 'history' && r.query.get('format') === 'xlsx')).toBe(true));
   }, 20000);
+});
+
+describe('Sadakat onay eşiği', () => {
+  const path = '/pos-admin/loyalty/control/settings';
+  const save = () => screen.getByRole('button', { name: 'Kaydet' });
+  const open = async (type: 'POINTS' | 'STAMP', put = async () => ({ saved: true })) => {
+    const { api } = renderApp('/panel/sadakat/kasa', { token: 'oturum', accountId: ACCOUNT_ID, routes: {
+      ...routes,
+      'GET /pos-admin/loyalty/control/insights': { ...insights, programType: type },
+      [`PUT ${path}`]: put,
+    } });
+    await userEvent.click(await screen.findByRole('tab', { name: 'Denetim' }));
+    const field = await screen.findByLabelText(/^Onay gereken düzeltme/);
+    return { api, field, edit: (value: string) => fireEvent.change(field, { target: { value } }) };
+  };
+
+  it('geçersiz metin onayı kapatmaz, tutar yuvarlanmaz', async () => {
+    const { api, edit } = await open('POINTS');
+    for (const invalid of ['abc', '  ', '-10', '1,005', '25,', '1.000,00', '1000000,01']) {
+      edit(invalid);
+      expect(save(), invalid).toBeDisabled();
+    }
+    expect(api.find('PUT', path)).toHaveLength(0);
+    edit('');
+    await userEvent.click(save());
+    await waitFor(() => expect(api.find('PUT', path)[0]?.body).toEqual({ businessId, adjustApprovalLimit: null }));
+  });
+
+  it('damga için kesirli sayı kabul edilmez', async () => {
+    const { api, edit } = await open('STAMP');
+    edit('2,6');
+    expect(save()).toBeDisabled();
+    edit('3');
+    await userEvent.click(save());
+    await waitFor(() => expect(api.find('PUT', path)[0]?.body).toEqual({ businessId, adjustApprovalLimit: 3 }));
+  });
+
+  it('kayıt sürerken ikinci eşik gönderilmez', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const { api, field, edit } = await open('POINTS', async () => { await gate; return { saved: true }; });
+    try {
+      edit('12,34');
+      await userEvent.click(save());
+      await waitFor(() => expect(api.find('PUT', path)[0]?.body).toEqual({ businessId, adjustApprovalLimit: 1234 }));
+      expect(field).toBeDisabled();
+      expect(save()).toBeDisabled();
+    } finally {
+      release();
+    }
+    await waitFor(() => expect(field).toBeEnabled());
+    expect(api.find('PUT', path)).toHaveLength(1);
+  });
 });

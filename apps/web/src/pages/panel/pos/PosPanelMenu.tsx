@@ -13,10 +13,10 @@ import { POS6_PATHS } from '../../pos/pos6Routes';
 // Bölüm adları kabuk sözlüğünden gelir, çizimde t() ile çevrilir. Bağlantı adları PanelLayout'ta zaten çevrilmiş gelir.
 const sections: { title: string; paths: string[] }[] = [
   { title: tx('Kasa ve salon'), paths: [
-    POS_PATHS.setup, '/panel/satis-ekrani/kasa', POS_PATHS.floor, POS_PATHS.paymentMethods, '/panel/satis-ekrani/mali', POS_PATHS.myPin,
+    POS_PATHS.setup, '/panel/satis-ekrani/kasa', POS_PATHS.floor, POS_PATHS.revenueCenters, POS_PATHS.paymentMethods, '/panel/satis-ekrani/mali', POS_PATHS.myPin,
   ] },
   { title: tx('Menü ve fiyatlar'), paths: [
-    POS_PATHS.catalog, POS_PATHS.options, POS_PATHS.stockOuts, '/panel/satis-ekrani/fiyat-versiyonlari', POS_PATHS.promotions, '/panel/satis-ekrani/paket/menu', '/panel/satis-ekrani/sikayetler', POS6_PATHS.labels,
+    POS_PATHS.catalog, POS_PATHS.itemProposals, POS_PATHS.options, POS_PATHS.stockOuts, '/panel/satis-ekrani/fiyat-listeleri', '/panel/satis-ekrani/fiyat-versiyonlari', POS_PATHS.promotions, '/panel/satis-ekrani/paket/menu', '/panel/satis-ekrani/sikayetler', POS6_PATHS.labels,
   ] },
   { title: tx('Paket servis'), paths: [
     '/panel/satis-ekrani/paket/siparisler', '/panel/satis-ekrani/paket/mutabakat', '/panel/satis-ekrani/paket/ayarlar', '/panel/satis-ekrani/paket/fiyatlar',
@@ -28,7 +28,7 @@ const sections: { title: string; paths: string[] }[] = [
     POS_PATHS.settings, POS_PATHS.terminals, POS6_PATHS.boards, POS6_PATHS.displays, POS6_PATHS.callButtons,
   ] },
   { title: tx('Kurallar ve onaylar'), paths: [
-    '/panel/satis-ekrani/onaylar', POS_PATHS.approvals, POS_PATHS.opsRules, '/panel/sadakat/kasa', POS_PATHS.staffPoints, POS_PATHS.staffWallets,
+    '/panel/satis-ekrani/onaylar', POS_PATHS.approvals, POS_PATHS.opsRules, POS_PATHS.cashLimits, '/panel/sadakat/kasa', POS_PATHS.staffPoints, POS_PATHS.staffWallets,
   ] },
   { title: tx('Raporlar ve kayıtlar'), paths: [
     POS_PATHS.paymentReports, POS6_PATHS.kitchenReport, POS6_PATHS.drawerLog, POS_PATHS.opsLog,

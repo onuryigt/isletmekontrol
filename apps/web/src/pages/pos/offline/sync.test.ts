@@ -174,6 +174,25 @@ function setup(opts: { offline?: boolean; tokens?: Record<string, string>; db?: 
 }
 
 describe('eşitleyici (sync)', () => {
+  it.each(['submit', 'enqueue'] as const)('açılış geçici numara beklerken gelen ürün ve ödeme onun önüne geçmez (%s)', async yol => {
+    const s = setup();
+    const id = uuid();
+    const kayitlar = [
+      s.base({ kind: 'OPEN', ticketId: id, offline: false, open: { id } }),
+      s.base({ ticketId: id, cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } }),
+      s.base({ ticketId: id, cmd: { type: 'ADD_ITEM', menuItemId: 'tost' } }),
+    ];
+    await Promise.all(kayitlar.map(async (k) => { await s.engine[yol](k); }));
+    expect(s.outbox.entries().map((e) => e.opId)).toEqual(kayitlar.map((k) => k.opId));
+    expect(s.outbox.entries()[0].open).toMatchObject({ tempNumber: 1 });
+
+    s.flags.offline = false;
+    await s.engine.wake();
+    await vi.waitFor(() => expect(s.outbox.size).toBe(0));
+    expect(s.events.filter((e) => e.type === 'conflict')).toEqual([]);
+    expect(s.srv.tickets.get(id)?.lines).toHaveLength(2);
+  });
+
   it.each(['sorgu', 'ekran', 'yazım', 'doğrulama'])('aynı zaman damgasında kalan değişirse eski karar uygulanamaz (%s)', async yol => {
     const factory = new IDBFactory();
     const s = setup({ db: createPosDb(factory), offline: false });
