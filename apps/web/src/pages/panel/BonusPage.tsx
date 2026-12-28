@@ -189,8 +189,8 @@ function PlanCard({ plan, onOpen }: { plan: BonusPlan; onOpen(): void }) {
       <CardActionArea onClick={onOpen} sx={{ height: '100%' }}>
         <CardContent>
           <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
-            <Chip size="small" label={plan.kindLabel} color={plan.kind === 'TARGET' ? 'primary' : 'secondary'} variant="outlined" />
-            <Chip size="small" label={planRangeText(plan) ?? plan.periodLabel} variant="outlined" />
+            <Chip size="small" label={translate(KIND_LABEL[plan.kind])} color={plan.kind === 'TARGET' ? 'primary' : 'secondary'} variant="outlined" />
+            <Chip size="small" label={planRangeText(plan) ?? translate(PERIOD_LABEL[plan.period])} variant="outlined" />
             {plan.kind === 'TARGET' && plan.targetScope && plan.targetScope !== 'ALL' && <Chip size="small" label={plan.targetScopeLabel} variant="outlined" />}
           </Stack>
           <Typography variant="h6">{plan.name}</Typography>
@@ -291,7 +291,7 @@ function PlanDetail({ id, onBack }: { id: string; onBack(): void }) {
         <CardContent>
           <Typography variant="h6">{p.name}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-            {p.kindLabel} · {p.periodLabel} · {scopeText(p)}
+            {translate(KIND_LABEL[p.kind])} · {translate(PERIOD_LABEL[p.period])} · {scopeText(p)}
             {p.roleNames.length > 0 && ` · ${p.roleNames.join(', ')}`}
           </Typography>
           <PlanRules plan={p} />
@@ -548,7 +548,7 @@ function MemberFilters({ q, setQ, sort, setSort, total, shown }: { q: string; se
       <TextField size="small" select label={translate('Sırala')} value={sort} onChange={(e) => setSort(e.target.value as BonusSort)} sx={{ minWidth: 200 }}>
         {BONUS_SORTS.map((o) => (
           <MenuItem key={o.value} value={o.value}>
-            {o.label}
+            {translate(o.label)}
           </MenuItem>
         ))}
       </TextField>

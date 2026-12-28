@@ -6,7 +6,7 @@ import { Alert, Box, Card, CardContent, Chip, Divider, LinearProgress, Stack, Ty
 
 import type { MyBonusPeriod, MyBonusPlan } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading } from '../../components/common';
-import { targetText, fmtMetric, fmtNum, fmtTl, tierRange, tierReward } from '../../lib/bonus';
+import { targetText, fmtMetric, fmtNum, fmtTl, tierRange, tierReward, PERIOD_LABEL } from '../../lib/bonus';
 import { historySummary, paceLines } from './myBonusInsights';
 import { useLiveBonus } from './MyTargetCard';
 import { StaffShell } from './StaffShell';
@@ -38,7 +38,7 @@ function Header({ plan }: { plan: MyBonusPlan }) {
         <Typography variant="h6" sx={{ flex: 1 }}>
           {plan.name}
         </Typography>
-        <Chip size="small" variant="outlined" label={plan.periodLabel} />
+        <Chip size="small" variant="outlined" label={translate(PERIOD_LABEL[plan.period])} />
       </Stack>
       <Typography variant="body2" color="text.secondary">
         {plan.businessName}
