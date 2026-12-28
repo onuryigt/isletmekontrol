@@ -31,6 +31,7 @@ import {
   Suggestion,
   tlText,
   TREASURY_READERS,
+  IBAN_INVALID,
   validIban,
   fxText,
   rateText,
@@ -71,7 +72,7 @@ export class BankService {
 
   private ibanOf(raw: string | null | undefined): string | null {
     const iban = normalizeIban(raw);
-    if (iban && !validIban(iban)) throw new BadRequestException('IBAN geçersiz: ülke kodu, uzunluk ya da sağlama hanesi tutmuyor.');
+    if (iban && !validIban(iban)) throw new BadRequestException(IBAN_INVALID);
     return iban;
   }
 

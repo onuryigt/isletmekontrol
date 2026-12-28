@@ -17,7 +17,7 @@ import { t } from '../../i18n/dictionary';
 import type { Lang } from '../../i18n/language';
 import { tmsg } from '../../i18n/msg';
 import { actorName, requireAny } from '../../finance/finance-common';
-import { coversAnyBranch, LEDGER_READERS, LedgerFile, ledgerScope, nameKey, PARTY_WRITERS } from '../../finance/ledger-common';
+import { assertTaxId, coversAnyBranch, LEDGER_READERS, LedgerFile, ledgerScope, nameKey, PARTY_WRITERS } from '../../finance/ledger-common';
 import { fileSlug, PDF_MIME, pdfDate, pdfMoney, PdfReport } from '../../pdf/pdf';
 import { csvCell } from '../../reports/csv';
 import { buildXlsx, type XlsxCell } from '../../timesheet/xlsx';
@@ -113,10 +113,13 @@ export class CorporateService {
     return rows.filter((r) => !r.branchId || set.has(r.branchId));
   }
 
-  private fields(dto: CompanyFieldsDto): Prisma.CorporateCompanyUncheckedUpdateInput {
+  private fields(dto: CompanyFieldsDto, currentTaxId: string | null = null): Prisma.CorporateCompanyUncheckedUpdateInput {
     const out: Prisma.CorporateCompanyUncheckedUpdateInput = {};
     if (dto.title !== undefined) out.title = dto.title.replace(/\s+/g, ' ');
-    if (dto.taxId !== undefined) out.taxId = dto.taxId || null;
+    if (dto.taxId !== undefined) {
+      out.taxId = dto.taxId || null;
+      assertTaxId(out.taxId, currentTaxId);
+    }
     if (dto.taxOffice !== undefined) out.taxOffice = dto.taxOffice || null;
     if (dto.contactName !== undefined) out.contactName = dto.contactName || null;
     if (dto.contactPhone !== undefined) out.contactPhone = dto.contactPhone || null;
@@ -261,7 +264,7 @@ export class CorporateService {
     return this.db.run(access, async (tx) => {
       const c = await this.loadCompany(tx, access, id);
       await this.mustManage(tx, access, c.businessId);
-      const data = this.fields(dto);
+      const data = this.fields(dto, c.taxId);
       const merged = { ...c, ...data } as CorporateCompany;
       this.validate(merged);
       const row = await tx.corporateCompany.update({ where: { id }, data });

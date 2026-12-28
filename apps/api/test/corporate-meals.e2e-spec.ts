@@ -77,6 +77,7 @@ describe('anlaşmalı şirket / kurumsal yemek', () => {
     expect(empty).toMatchObject({ items: [], canManage: true, accountsEnabled: true });
     await api(A).post('/finance/corporate/companies').send({ businessId: A.businessId }).expect(400);
     await api(A).post('/finance/corporate/companies').send({ businessId: A.businessId, title: 'Örnek Yazılım A.Ş.', taxId: '123' }).expect(400);
+    expect((await api(A).post('/finance/corporate/companies').send({ businessId: A.businessId, title: 'Örnek Yazılım A.Ş.', taxId: '1234567891' }).expect(400)).body.code).toBe('TAX_ID_INVALID');
     await api(A).post('/finance/corporate/companies').send({ businessId: A.businessId, title: 'X', contractStart: '2027-02-01', contractEnd: '2027-01-01' }).expect(400);
     const created = (
       await api(A)

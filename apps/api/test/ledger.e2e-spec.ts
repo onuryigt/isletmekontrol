@@ -190,6 +190,7 @@ describe('cari ve fatura', () => {
       expect(bad.body.code).toBe('TAX_ID_INVALID');
       await api(bm).post('/finance/parties').send({ businessId: A.businessId, name: 'Hatalı', taxId: '12345' }).expect(400);
       await api(bm).post('/finance/parties').send({ businessId: A.businessId, name: 'Hatalı', iban: 'TR12' }).expect(400);
+      await api(bm).post('/finance/parties').send({ businessId: A.businessId, name: 'Hatalı', iban: 'TR33 0006 1005 1978 6457 8413 62' }).expect(400);
       await api(bm).post('/finance/parties').send({ businessId: A.businessId, name: 'Hatalı', isSupplier: false, isCustomer: false }).expect(400);
 
       const created = await api(bm)
