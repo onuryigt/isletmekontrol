@@ -84,11 +84,13 @@ export function ReservationForm({ branchId, d, shown, mode, r, onClose }: { bran
   // Yalnız masası olmayan onaylı kayda kendiliğinden masa verilir; istek onaylanana kadar masa tutmaz.
   const auto = mode === 'confirm' || (mode === 'create' && status === 'CONFIRMED');
   const suggested = suggestion.data?.suggested ?? [];
-  const chosen = picked ?? (auto ? suggested : []);
+  // Gönderilen masa, yanıtı belli olana kadar sabittir: kayıt yazılmışsa sunucu artık başka masa önerir.
+  const [sent, setSent] = useState<string[]>([]);
+  const chosen = locked ? sent : picked ?? (auto ? suggested : []);
   const chosenTables = chosen.flatMap((id) => tables.filter((x) => x.id === id));
   // Ekrandaki öneri eski kişi sayısının ya da saatin olabilir; kendiliğinden seçilen masa yenisi gelmeden kaydedilmez.
-  const suggesting = !!question && auto && picked === null && !suggestion.error && (suggestion.isPlaceholderData || JSON.stringify(question) !== JSON.stringify(ask));
-  const taken = chosenTables.filter((x) => !x.free);
+  const suggesting = !locked && !!question && auto && picked === null && !suggestion.error && (suggestion.isPlaceholderData || JSON.stringify(question) !== JSON.stringify(ask));
+  const taken = locked ? [] : chosenTables.filter((x) => !x.free);
   const seats = chosenTables.reduce((n, x) => n + x.seats, 0);
 
   const number = mode !== 'confirm' && phone.replace(/\D/g, '').length >= 10 ? phone.trim() : null;
@@ -112,7 +114,9 @@ export function ReservationForm({ branchId, d, shown, mode, r, onClose }: { bran
     if (mode !== 'confirm' && !name.trim()) return setError(t('Misafirin adını yazın.'));
     if (partySize < 1) return setError(t('Kişi sayısını yazın.'));
     if (slotted && (!day || !time)) return setError(t('Günü ve saati seçin.'));
+    if (suggesting) return;
     setError(null);
+    setSent(chosen);
     const accept = acceptBlocked ? { acceptBlocked: true } : {};
     if (mode === 'create') {
       const body = { name: name.trim(), partySize, status, ...(phone.trim() ? { phone: phone.trim() } : {}), ...(note.trim() ? { note: note.trim() } : {}), ...(slotted ? { day, time, durationMinutes: duration, tableIds: chosen } : {}), ...accept };
@@ -137,6 +141,7 @@ export function ReservationForm({ branchId, d, shown, mode, r, onClose }: { bran
     return save.mutate({ path: `/${was.id}`, body: { version: was.version, ...body, ...accept } }, { onSuccess: onClose });
   };
 
+  const waitForTable = save.isPending || suggesting;
   const title = mode === 'create' ? t('Rezervasyon al') : mode === 'edit' ? t('Rezervasyonu düzelt') : r?.status === 'PENDING' ? t('İsteği onayla') : r?.status === 'WAITING' ? t('Masa ver') : t('Rezervasyonu geri aç');
   const go = save.uncertain ? t('Yeniden dene') : mode !== 'confirm' ? t('Kaydet') : r?.status === 'PENDING' ? t('Onayla') : r?.status === 'WAITING' ? t('Masayı ver') : t('Geri aç');
   return (
@@ -200,13 +205,13 @@ export function ReservationForm({ branchId, d, shown, mode, r, onClose }: { bran
         </Stack>
         <Box sx={{ mt: 2 }}>
           {blocked ? (
-            <Alert severity="warning" action={<Button color="inherit" onClick={() => submit(true)} disabled={save.isPending}>{t('Yine de al')}</Button>}>{(save.error as ApiError).message}</Alert>
+            <Alert severity="warning" action={<Button color="inherit" onClick={() => submit(true)} disabled={waitForTable}>{t('Yine de al')}</Button>}>{(save.error as ApiError).message}</Alert>
           ) : <ErrorAlert error={save.error} />}
         </Box>
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
-        <Button variant="contained" onClick={() => submit()} disabled={save.isPending || (suggesting && !save.uncertain)}>{go}</Button>
+        <Button variant="contained" onClick={() => submit()} disabled={waitForTable}>{go}</Button>
       </DialogActions>
     </Dialog>
   );
