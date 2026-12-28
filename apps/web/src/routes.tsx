@@ -110,6 +110,7 @@ const ShiftRequestsPage = lazy(() => import('./pages/panel/ShiftRequestsPage').t
 const ShiftRequestPage = lazy(() => import('./pages/staff/ShiftRequestPage').then((m) => ({ default: m.ShiftRequestPage })));
 const ShiftPlanPage = lazy(() => import('./pages/panel/ShiftPlanPage').then((m) => ({ default: m.ShiftPlanPage })));
 const TasksPanelPage = lazy(() => import('./pages/panel/TasksPanelPage').then((m) => ({ default: m.TasksPanelPage })));
+const TaskCalendarPage = lazy(() => import('./pages/panel/TaskCalendarPage').then((m) => ({ default: m.TaskCalendarPage })));
 const TaskDayPage = lazy(() => import('./pages/panel/TaskDayPage').then((m) => ({ default: m.TaskDayPage })));
 const TaskReportPage = lazy(() => import('./pages/panel/TaskReportPage').then((m) => ({ default: m.TaskReportPage })));
 const TaskSingleReportPage = lazy(() => import('./pages/panel/TaskSingleReportPage').then((m) => ({ default: m.TaskSingleReportPage })));
@@ -586,6 +587,7 @@ export function AppRoutes() {
           <Route path="giris-cikis/kiosk" element={<RequirePermission permission="ATTENDANCE_MANAGE"><KiosksPage /></RequirePermission>} />
           <Route path="gorevler" element={<TasksPanelPage />} />
           <Route path="gorevler/bugun" element={<RequirePermission permission="TASK_MANAGE"><TaskDayPage /></RequirePermission>} />
+          <Route path="gorevler/takvim" element={<RequirePermission permission="TASK_MANAGE"><TaskCalendarPage /></RequirePermission>} />
           <Route path="gorevler/rapor" element={<RequirePermission permission="TASK_MANAGE"><TaskReportPage /></RequirePermission>} />
           <Route path="gorevler/rapor/gorev" element={<RequirePermission permission="TASK_MANAGE"><TaskSingleReportPage /></RequirePermission>} />
           <Route path="gorevler/sablonlar" element={<RequirePermission permission="TASK_MANAGE"><TaskLibraryPage /></RequirePermission>} />

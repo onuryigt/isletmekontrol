@@ -572,7 +572,7 @@ export interface Shift {
 
 // ---- Vardiya çakışma ve uyarıları (36. aşama) ----
 
-export type ShiftIssueKind = 'OVERLAP' | 'LEAVE' | 'REST' | 'WEEKLY_HOURS' | 'AVAILABILITY' | 'CONSECUTIVE_DAYS' | 'STAFFING';
+export type ShiftIssueKind = 'OVERLAP' | 'LEAVE' | 'REST' | 'WEEKLY_HOURS' | 'AVAILABILITY' | 'CONSECUTIVE_DAYS' | 'STAFFING' | 'STATION';
 
 /** Bir vardiya yazılırken çıkan engel (BLOCK) ya da onayla geçilen uyarı (WARN). */
 export interface ShiftIssue {
@@ -1010,6 +1010,25 @@ export interface Task {
   waitingHours?: number | null;
   overdueHours?: number | null;
   lastRemindedAt?: string | null;
+  // ---- Başlama, süre ve merkez onayı (eski sunucuda yok) ----
+  plannedStartAt?: string | null;
+  startedAt?: string | null;
+  startedByName?: string | null;
+  plannedMinutes?: number | null;
+  actualMinutes?: number | null;
+  /** Gerçek eksi planlı; artı ise uzun sürdü. */
+  durationDifferenceMinutes?: number | null;
+  approvalRequired?: boolean;
+  /** Şube bitirdi, merkezin onayı bekleniyor (`status` OPEN kalır). */
+  awaitingApproval?: boolean;
+  submittedAt?: string | null;
+  submittedByName?: string | null;
+  approvedAt?: string | null;
+  approvedByName?: string | null;
+  returned?: { reason: string | null; at: string; byName: string | null } | null;
+  canApprove?: boolean;
+  canWithdraw?: boolean;
+  canSetApproval?: boolean;
 }
 
 export interface TaskPhoto {
@@ -1129,6 +1148,8 @@ export interface TaskDay {
     byKind: Record<TaskTargetKind, number>;
   };
   tasks: (Task & { carried: boolean })[];
+  /** Sunucu merkez onayını destekliyor. */
+  acceptsApproval?: boolean;
 }
 
 export interface TaskReviewQueue {
@@ -1261,6 +1282,8 @@ export interface Leave {
   /** Yalnızca onaylayan listesinde. */
   shiftConflicts?: number;
   canDecide?: boolean;
+  /** Reddederken neden yazmak zorunlu (izin ayarı). */
+  rejectReasonRequired?: boolean;
   /** Onaylayan listesinde karar bağlamı. */
   branchNames?: string[];
   /** Aynı yıl içinde kullandığı onaylı gün (bu talep hariç). */

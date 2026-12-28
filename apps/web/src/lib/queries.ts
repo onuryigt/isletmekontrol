@@ -78,7 +78,7 @@ export function useAccountQuery<T>(name: string, path: string, enabled = true, e
  * satırlar yerinde kalır (liste boşalıp dolmaz). Hesap değişmişse önceki
  * hesabın verisi gösterilmez.
  */
-function useAccountListQuery<T>(name: string, path: string, enabled = true) {
+export function useAccountListQuery<T>(name: string, path: string, enabled = true) {
   const { api, accountId } = useSession();
   return useQuery<T>({
     queryKey: [name, accountId, path],
@@ -237,6 +237,8 @@ export interface ShiftCheckInput {
   startsAt: string;
   endsAt: string;
   exceptShiftId?: string;
+  /** Seçilirse istasyon dışı uyarısı da önceden görünür. */
+  stationId?: string;
 }
 
 /**
