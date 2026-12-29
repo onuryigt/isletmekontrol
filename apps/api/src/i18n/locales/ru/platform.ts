@@ -801,6 +801,16 @@ const sozluk: Record<string, string> = {
   "Kişinin geçmişinde {sayi} fiş var; puan için en az {gerek} fiş gerekir.": "В истории сотрудника чеков: {sayi}; для оценки нужно не менее {gerek}.",
   "Şubenin geçmişinde {sayi} fiş var; puan için en az {gerek} fiş gerekir.": "В истории филиала чеков: {sayi}; для оценки нужно не менее {gerek}.",
   "Seçilen alıcılardan biri bu şubenin satışlarını göremiyor. Listeyi yenileyip yeniden seçin.": "Один из выбранных получателей не видит продажи этого филиала. Обновите список и выберите снова.",
+  "E-posta gönderimi bu kurulumda kapalı. Dosyayı indirin.": "Отправка писем в этой установке отключена. Скачайте файл.",
+  "Dosyaya girecek ürün yok.": "Нет товаров для файла.",
+  "Terazi dosyası: {sube}": "Файл для весов: {sube}",
+  "{adet} ürünün kodu, adı ve kg fiyatı ektedir. Dosyayı terazinin programına yükleyin.": "Во вложении коды, названия и цены за кг для {adet} товаров. Загрузите файл в программу весов.",
+  "{adet} ürün dosyaya giremedi; nedenlerini paneldeki terazi dosyası penceresinde görürsünüz.": "{adet} товаров не вошли в файл; причины показаны в панели, в окне файла для весов.",
+  "E-posta gönderilemedi. Yeniden deneyin ya da dosyayı indirin.": "Не удалось отправить письмо. Попробуйте ещё раз или скачайте файл.",
+  "Para birimi {eski} yerine {yeni} oldu. Tutarı kontrol edip yeniden deneyin.": "Валюта изменилась с {eski} на {yeni}. Проверьте сумму и повторите попытку.",
+  "Bu işlem kaydedilmeden kapatılmış. Gerekiyorsa yeniden girin.": "Эта операция закрыта без записи. При необходимости введите её заново.",
+  'Para birimi ilk satış ya da para kaydından sonra değişmez; eski tutarlar başka birimde görünürdü. Başka birimle çalışmak için yeni bir işletme açın.': 'Валюту нельзя изменить после первой продажи или денежной записи: старые суммы отображались бы в другой валюте. Чтобы работать в другой валюте, создайте новый бизнес.',
+  'Yeni işletme şimdilik yalnız Türk lirasıyla açılır, açılmış işletmenin para birimi değişmez. Döviz tahsilatı ödeme ekranında açıktır.': 'Пока новый бизнес может вести учёт только в турецких лирах, а валюту существующего бизнеса изменить нельзя. Оплату в иностранной валюте по-прежнему можно принять на экране оплаты.',
 };
 
 export default sozluk;

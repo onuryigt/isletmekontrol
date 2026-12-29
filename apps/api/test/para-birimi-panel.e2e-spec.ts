@@ -8,6 +8,7 @@ import { Client } from 'pg';
 import request from 'supertest';
 
 import type { MemoryMailSender as Memory } from '../src/mail/mail';
+import { eskiBirimDegisimi } from './birim-kit';
 import { as, createTestApp, setBusinessModel, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 // Uygulama kodu test ortamı kurulduktan sonra yüklenmeli: sıra önemli.
 import type { Access } from '../src/access/access';
@@ -73,7 +74,7 @@ describe('panelde ve bildirimlerde para birimi', () => {
     const src = await api(who).post('/sales-sources').send({ businessId, name: `Kasa ${branchId.slice(0, 4)}`, kind: 'API' }).expect(201);
     return (await api(who).post(`/sales-sources/${src.body.id}/keys`).send({ branchId, name: 'Kasa' }).expect(201)).body.key as string;
   }
-  const setCurrency = (who: SignedUp, currency: string, businessId = who.businessId) => api(who).patch(`/businesses/${businessId}`).send({ currency }).expect(200);
+  const setCurrency = (who: SignedUp, currency: string, businessId = who.businessId) => eskiBirimDegisimi(businessId, currency);
   const newBranch = async (who: SignedUp, businessId: string, name: string) => (await api(who).post('/branches').send({ businessId, name }).expect(201)).body.id as string;
   const accessOf = async (userId: string, accountId: string) => ((await app.get(AccessService).load(userId, accountId)) as { access: Access }).access;
 

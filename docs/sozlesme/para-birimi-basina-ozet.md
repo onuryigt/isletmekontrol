@@ -74,7 +74,7 @@ Kök bugünkü gövdeyle aynıdır, yanına `byCurrency` eklenir: tek birimde bi
 
 ## Kapanmış fişin birimi
 
-`GET /pos/tickets/:id`, adisyon komutlarının yanıtı (`ticket`), `GET /pos/receipts` satırları ve `GET /pos/receipts/:id` (hem satırda hem `ticket` içinde) kapanmış fişte `currency` verir: satış kaydındaki birimdir, işletmenin birimi sonradan değişse de aynı kalır. Açık adisyonda ve satış kaydı olmayan kapanmış adisyonda alan gelmez; açık adisyonun birimi `GET /pos/menu` içindeki `terminal.currency` değeridir. Ödeme düzeltmesi ve iade kayıtlı birimi değiştirmez; iade satışı da asıl satışın birimindedir.
+`GET /pos/tickets/:id`, adisyon komutlarının yanıtı (`ticket`), `GET /pos/tickets?view=RECENT` satırları, `GET /pos/receipts` satırları ve `GET /pos/receipts/:id` (hem satırda hem `ticket` içinde) kapanmış fişte `currency` verir: satış kaydındaki birimdir, işletmenin birimi sonradan değişse de aynı kalır. Açık adisyonda ve satış kaydı olmayan kapanmış adisyonda alan gelmez; açık adisyonun birimi `GET /pos/menu` içindeki `terminal.currency` değeridir. Ödeme düzeltmesi ve iade kayıtlı birimi değiştirmez; iade satışı da asıl satışın birimindedir.
 
 `GET /pos/receipts` içindeki `summary.currency` süzgece uyan bütün ödenmiş fişlerin (bütün sayfalar) ortak birimidir. Fişlerin birimleri farklıysa, birinin satış kaydı yoksa ya da ödenmiş fiş yoksa alan gelmez; o durumda toplamı birimle göstermeyin.
 
@@ -90,3 +90,23 @@ Kök bugünkü gövdeyle aynıdır, yanına `byCurrency` eklenir: tek birimde bi
 - Onay özeti, açıklamaları ve bildirimi tutarı kendi biriminde yazar ("45,00 €"). Satışı yazılmış
   adisyonda satışın kayıtlı birimi, açık adisyonda işletmenin ayarı geçerlidir. Uzaktan onay
   talebinin `snapshot.currency` alanı onaylayanın ekranındaki tutarların birimidir; eski taleplerde yoktur.
+
+## Lira dışı ana birim
+
+Varsayılan kapalıdır. `POST /businesses`, `PATCH /businesses/:id` ve `PUT /onboarding/business` TRY dışında yeni bir birim için 400 `CURRENCY_CLOSED` döner, hiçbir alan yazılmaz. İşletmenin zaten kullandığı birim kabul edilir; önceden başka birimle açılmış işletme çalışmayı sürdürür ama birimi, para kaydı olmasa da, liraya bile çevrilmez. Sunucuda `FOREIGN_BASE_CURRENCY=on` sınırı kaldırır. Dövizle ödeme bundan ayrıdır ve açıktır.
+
+## Para birimini değiştirme
+
+`PATCH /businesses/:id` ve `PUT /onboarding/business`: işletmede ilk para kaydı oluştuktan sonra farklı bir `currency` 409 `CURRENCY_IN_USE` alır ve hiçbir alan kaydedilmez. Para kaydı: satış, adisyon, kasa oturumu, cari hareketi, hediye kartı ya da üye bakiyesi, personel ödemesi, gider ve öbür finans kayıtları, maliyetli stok kaydı (tam liste `apps/api/src/sales/currency-lock.ts`). Kapanmış ya da silinmiş kayıt da sayılır. Aynı birim ya da birimsiz istek etkilenmez. Menü fiyatı, sınır ve hedef gibi ayarlar engellemez. Başka birimle çalışmak için yeni işletme açılır. Bağlantısı kesik kasanın bekleyen ödemesi, kasa bunu sunucuya bildirdiyse sayılır.
+
+## Günlük ciro hedefi
+
+`GET /sales-targets` şube satırında `currency` vardır: hedefin, `recent` ve `alerts` tutarlarının birimi. Başka birimde satışı olan günler bu iki listeye girmez. Excel dökümünde ortalama yalnız işletmenin birimindeki satıştan hesaplanır ve "Para birimi" sütunu gelir.
+
+## Uzaktan onay listesi
+
+`GET /pos/approvals` ve kasadaki liste:
+
+- `snapshot.currency`: talebin birimi. Alan eklenmeden önce açılmış talepte adisyonun satışındaki birim yazılır; satışı yoksa alan gelmez.
+- `snapshot.voids` ve `snapshot.treats`: bütün işlemler aynı birimdeyse `currency` vardır, karışıksa gelmez. İşlem yoksa işletmenin birimidir.
+- `requesters[].amounts`: `[{ "currency": "EUR", "amount": 100000 }]`; birimi bilinmeyenler `currency: null` satırındadır. `amount` ham toplamdır, birden çok birimde gösterilmez.

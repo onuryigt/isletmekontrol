@@ -63,7 +63,7 @@ export function layout(opts: { heading: string; preheader: string; body: string;
 /** "Merhaba Ayşe," */
 export const hello = (lang: Lang, name: string) => t(lang, 'Merhaba {ad},', { ad: name });
 
-const autoFooter = (lang: Lang) => t(lang, 'Bu e-posta otomatik gönderildi; yanıtlamanıza gerek yok.');
+export const autoFooter = (lang: Lang) => t(lang, 'Bu e-posta otomatik gönderildi; yanıtlamanıza gerek yok.');
 const notifyFooter = (lang: Lang) =>
   t(lang, 'Hangi bildirimlerin e-postayla geleceğini uygulamada zil simgesindeki Bildirim ayarlarından değiştirebilirsiniz.');
 

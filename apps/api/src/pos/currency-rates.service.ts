@@ -10,6 +10,7 @@ import { onCommit } from '../db/request-context';
 import { visibleBranches } from '../finance/finance-common';
 import { tmsg } from '../i18n/msg';
 import { currencyCode } from '../sales/currency';
+import { assertCurrencyOpen, hasMoneyRecords } from '../sales/currency-lock';
 import { actorName } from '../stock/stock-common';
 import type { PutCurrencyRatesDto } from './currency-rates.controller';
 import { PosEventsService } from './events.service';
@@ -30,8 +31,15 @@ const lockRates = (tx: Tx, businessId: string) => tx.$executeRaw`SELECT pg_advis
 export async function closeRatesOnCurrencyChange(tx: Tx, businessId: string, next: string | undefined, events: PosEventsService) {
   if (!next) return;
   await lockRates(tx, businessId);
+  // Yeni adisyon işletme satırını yabancı anahtarla, kasa açılışı ve fişsiz kayıtlar açıkça paylaşımlı kilitler: süren biter, yenisi bekler.
+  await tx.$queryRaw`SELECT id FROM businesses WHERE id = ${businessId}::uuid FOR UPDATE`;
   const { currency } = await tx.business.findUniqueOrThrow({ where: { id: businessId }, select: { currency: true } });
   if (currencyCode(currency) === currencyCode(next)) return;
+  assertCurrencyOpen(next, currency);
+  if (await hasMoneyRecords(tx, businessId)) {
+    throw new ConflictException({ statusCode: 409, code: 'CURRENCY_IN_USE',
+      message: tmsg('Para birimi ilk satış ya da para kaydından sonra değişmez; eski tutarlar başka birimde görünürdü. Başka birimle çalışmak için yeni bir işletme açın.') });
+  }
   await tx.posCurrencyRate.updateMany({ where: { businessId, active: true }, data: { active: false } });
   const ids = (await tx.branch.findMany({ where: { businessId }, select: { id: true } })).map((b) => b.id);
   if (ids.length) onCommit(() => events.publish(ids, { type: 'menu' }));

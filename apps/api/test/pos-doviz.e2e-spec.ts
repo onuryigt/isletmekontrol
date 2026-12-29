@@ -38,9 +38,12 @@ describe('dövizle ödeme', () => {
   });
 
   it('işletmenin para birimi değişince eski kurlar kapanır; eski ekranın kaydı geri çevrilir', async () => {
-    const at = async () => (await k.kit.api(k.A).get('/pos-admin/currency-rates').query({ businessId: k.A.businessId }).expect(200)).body;
-    const currency = (code: string) => k.kit.api(k.A).patch(`/businesses/${k.A.businessId}`).send({ currency: code }).expect(200);
-    await rates([{ code: 'EUR', rate: 44 }]);
+    // Birim yalnız para kaydı olmayan işletmede değişir.
+    const businessId = (await k.kit.api(k.A).post('/businesses').send({ name: 'Kaydı olmayan' }).expect(201)).body.id;
+    const branchId = (await k.kit.api(k.A).post('/branches').send({ businessId, name: 'Yeni şube' }).expect(201)).body.id;
+    const at = async () => (await k.kit.api(k.A).get('/pos-admin/currency-rates').query({ businessId }).expect(200)).body;
+    const currency = (code: string) => k.kit.api(k.A).patch(`/businesses/${businessId}`).send({ currency: code }).expect(200);
+    await k.kit.api(k.A).put('/pos-admin/currency-rates').send({ businessId, rates: [{ code: 'EUR', rate: 44 }] }).expect(200);
     // Ad gibi başka bir alan ya da aynı birim kurlara dokunmaz.
     await currency('TRY');
     const old = await at();
@@ -50,10 +53,10 @@ describe('dövizle ödeme', () => {
     await currency('TRY');
     expect(told).not.toHaveBeenCalled();
     await currency('USD');
-    expect(told).toHaveBeenCalledWith(expect.arrayContaining([k.A.branchId]), { type: 'menu' });
+    expect(told).toHaveBeenCalledWith(expect.arrayContaining([branchId]), { type: 'menu' });
     told.mockRestore();
     expect(await at()).toMatchObject({ currency: 'USD', rates: [] });
-    const stale = (body: object) => k.kit.api(k.A).put('/pos-admin/currency-rates').send({ businessId: k.A.businessId, rates: [{ code: 'EUR', rate: 44 }], ...body });
+    const stale = (body: object) => k.kit.api(k.A).put('/pos-admin/currency-rates').send({ businessId, rates: [{ code: 'EUR', rate: 44 }], ...body });
     expect((await stale({ expectedRevision: old.revision }).expect(409)).body.current).toMatchObject({ currency: 'USD', rates: [] });
     // Eski listede yeni ana birim varsa da neden "liste değişti"dir.
     expect((await stale({ expectedRevision: old.revision, rates: [{ code: 'USD', rate: 40 }] }).expect(409)).body.code).toBe('POS_CURRENCY_RATES_STALE');

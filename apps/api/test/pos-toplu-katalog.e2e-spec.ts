@@ -8,11 +8,22 @@ import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 
 import { createTestApp, signup, SignedUp, testEnv } from './helpers';
+import type { MailMessage, MailSender } from '../src/mail/mail';
 import { Person, posKit } from './pos-helpers';
 
 jest.setTimeout(240_000);
 
+/** Dışarı gönderen sürücü gibi davranır; iletiler bellekte kalır. */
+class RealMail implements MailSender {
+  readonly driver = 'smtp';
+  readonly sent: MailMessage[] = [];
+  async send(m: MailMessage) {
+    this.sent.push(m);
+  }
+}
+
 describe('Toplu katalog işleri', () => {
+  const mail = new RealMail();
   let app: INestApplication;
   let db: Client;
   let A: SignedUp;
@@ -39,7 +50,7 @@ describe('Toplu katalog işleri', () => {
   const audits = async (action: string, ids: string[]) => (await db.query('SELECT entity_id, meta FROM audit_logs WHERE account_id = $1 AND action = $2 AND entity_id = ANY($3::text[])', [A.accountId, action, ids])).rows;
 
   beforeAll(async () => {
-    app = await createTestApp();
+    app = await createTestApp({ mail });
     db = new Client({ connectionString: testEnv().ownerUrl });
     await db.connect();
     A = await signup(app, 'Toplu Market');
@@ -450,6 +461,31 @@ describe('Toplu katalog işleri', () => {
       await api(B, B).get('/pos/menu/scale-export').query({ branchId: second }).expect(404);
       await get({ prefix: '20' }).expect(400);
     });
+  });
+
+  it('terazi dosyası isteyenin kendi adresine ekli gider; başlık işletmenin birimindedir', async () => {
+    const send = (q: object, as?: Person) => (as ? api(as) : api(A)).post('/pos/menu/scale-export/mail').send({ branchId: second, prefix: '27', format: 'csv', ...q });
+    const me = (await db.query('SELECT email FROM users WHERE id = $1', [A.userId])).rows[0].email;
+    expect((await api(A).get('/pos/menu/scale-export').query({ branchId: second, format: 'json' }).expect(200)).body).toMatchObject({ mailTo: me, currency: 'TRY' });
+    await db.query(`UPDATE businesses SET currency = 'EUR' WHERE id = $1`, [A.businessId]);
+    mail.sent.length = 0;
+    expect((await send({}).expect(200)).body).toEqual({ to: me, items: 2 });
+    expect(mail.sent).toHaveLength(1);
+    expect(mail.sent[0]).toMatchObject({ to: me, attachments: [{ filename: expect.stringMatching(/^terazi-27.*csv$/) }] });
+    const text = mail.sent[0].attachments![0].content.toString('utf8');
+    expect(text).toContain('Kg fiyatı (EUR)');
+    expect(text).toContain('00012;Tartılı peynir;450');
+    expect(mail.sent[0].subject).toBe('Terazi dosyası: İkinci');
+    await send({}, manager).expect(200);
+    await send({}, cashier).expect(403);
+    await send({ branchId: A.branchId }, manager).expect(403);
+    await api(B, B).post('/pos/menu/scale-export/mail').send({ branchId: second }).expect(404);
+    // Adres seçilemez: dosya yalnız isteyene gider.
+    await send({ to: 'baska@example.com' }).expect(400);
+    // Dosyaya girecek ürün yoksa boş e-posta gitmez.
+    expect((await api(B, B).post('/pos/menu/scale-export/mail').send({ branchId: B.branchId })).body.message).toBe('Dosyaya girecek ürün yok.');
+    expect(mail.sent).toHaveLength(2);
+    await db.query(`UPDATE businesses SET currency = 'TRY' WHERE id = $1`, [A.businessId]);
   });
 
   describe('kasada çok satanlar', () => {

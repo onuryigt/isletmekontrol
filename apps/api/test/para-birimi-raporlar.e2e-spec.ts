@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import request from 'supertest';
 
+import { eskiBirimDegisimi } from './birim-kit';
 import { as, createTestApp, setBusinessModel, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 import { pos5Setup, Pos5 } from './pos5-kit';
 // Uygulama kodu test ortamı kurulduktan sonra yüklenmeli: sıra önemli.
@@ -71,7 +72,7 @@ describe('satış raporlarında para birimi', () => {
     const src = await api(who).post('/sales-sources').send({ businessId, name: `Kasa ${branchId.slice(0, 4)}`, kind: 'API' }).expect(201);
     return (await api(who).post(`/sales-sources/${src.body.id}/keys`).send({ branchId, name: 'Kasa' }).expect(201)).body.key as string;
   }
-  const setCurrency = (who: SignedUp, businessId: string, currency: string) => api(who).patch(`/businesses/${businessId}`).send({ currency }).expect(200);
+  const setCurrency = (who: SignedUp, businessId: string, currency: string) => eskiBirimDegisimi(businessId, currency);
 
   async function newBusiness(who: SignedUp, name: string, currency: string) {
     const businessId = (await api(who).post('/businesses').send({ name, currency }).expect(201)).body.id as string;
@@ -496,7 +497,8 @@ describe('satış ekranı iadesinde para birimi', () => {
     const first = await sold();
     const orphan = await sold();
     expect((await k.saleOf(first.id)).currency).toBe('TRY');
-    await k.kit.api(k.A).patch(`/businesses/${k.A.businessId}`).send({ currency: 'EUR' }).expect(200);
+    // Açık kasada panel birimi değiştirmez; eski karışık kayıt veritabanından kurulur.
+    await k.db.query(`UPDATE businesses SET currency = 'EUR' WHERE id = $1`, [k.A.businessId]);
     await refund(first);
     expect(await k.saleOf(`${first.id}:refund:1`)).toMatchObject({ type: 'RETURN', currency: 'TRY' });
     await k.db.query(`UPDATE pos_tickets SET sale_id = NULL WHERE id = $1`, [orphan.id]);

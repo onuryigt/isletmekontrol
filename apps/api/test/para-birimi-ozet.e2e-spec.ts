@@ -7,6 +7,7 @@ import { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import request from 'supertest';
 
+import { eskiBirimDegisimi } from './birim-kit';
 import { as, createTestApp, setBusinessModel, signup, SignedUp, testEnv } from './helpers';
 // Uygulama kodu test ortamı kurulduktan sonra yüklenmeli: sıra önemli.
 import type { Access } from '../src/access/access';
@@ -27,7 +28,7 @@ describe('özetlerde para birimi', () => {
   let db: Client;
   let no = 0;
   const api = (who: SignedUp) => as(app, who.token, who.accountId);
-  const setCurrency = (who: SignedUp, currency: string, businessId = who.businessId) => api(who).patch(`/businesses/${businessId}`).send({ currency }).expect(200);
+  const setCurrency = (who: SignedUp, currency: string, businessId = who.businessId) => eskiBirimDegisimi(businessId, currency);
   const keyFor = async (who: SignedUp, businessId = who.businessId, branchId = who.branchId) => {
     const src = await api(who).post('/sales-sources').send({ businessId, name: `Kasa ${++no}`, kind: 'API' }).expect(201);
     return (await api(who).post(`/sales-sources/${src.body.id}/keys`).send({ branchId, name: 'Kasa' }).expect(201)).body.key as string;
@@ -187,6 +188,10 @@ describe('özetlerde para birimi', () => {
       const [view] = (await api(C).get('/sales-targets').expect(200)).body;
       expect(view).toMatchObject({ recent: [], alerts: [] });
       expect(await notes(C, 'SALES_TARGET_MISSED')).toEqual([]);
+      // Önceki birimde kaydedilmiş sonuç yeni birimle yan yana gösterilmez.
+      await db.query(`INSERT INTO branch_sales_target_results (id, account_id, branch_id, day, target, net, receipts, status)
+        VALUES (gen_random_uuid(), $1, $2, $3::date, 20000, 25000, 1, 'MET')`, [C.accountId, C.branchId, day(2)]);
+      expect((await api(C).get('/sales-targets').expect(200)).body).toMatchObject([{ currency: 'EUR', recent: [] }]);
       // Yeni birimin ilk tam gününden sonra kontrol sürer.
       expect(await svc().checkAccount(C.accountId, at(day(4), '09:30'))).toMatchObject([{ status: 'MET' }]);
     });

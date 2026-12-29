@@ -818,6 +818,7 @@ export const AUDIT_ACTIONS = {
   'pos.offline_sync': 'Satış terminali çevrimdışı kuyruğu eşitledi',
   'pos.offline_cash_diff': 'Çevrimdışı alınan nakit adisyona işlenemedi: kasa farkı yazıldı',
   'pos.cash_diff_declared': 'Kasa farkındaki nakit için kasada başka karar yazıldı, fark değişmedi',
+  'pos.op_closed': 'Sonucu bilinmeyen fişsiz iade ya da zayi kaydedilmeden kapatıldı',
   'pos.payment_abandoned': 'Yanıtı kaybolan ödeme "alınmadı" diye kapatıldı',
   'pos.payment_device_returned': 'Yanıtı kaybolan kart ödemesi cihazdan iade edildi diye kapatıldı',
   'pos.payment_abandoned_late': '"Alınmadı" diye kapatılan ödeme sonradan geldi, adisyona işlenmedi',
