@@ -93,3 +93,19 @@ it.each(['kısıt', 'ret'] as const)('geç okunan eski izin sunucunun kararını
   await act(async () => { finish([]); await disk; });
   expect(result.current.paymentRestrictions).toEqual(expected);
 });
+
+it('menü birimi değişince fiyat kurallarının ilk alınma süresi uzamaz', async () => {
+  vi.useFakeTimers();
+  const rt = terminal();
+  const ops = vi.fn().mockResolvedValue({ policy: {}, can: {} });
+  const api = { ops } as unknown as PosApi;
+  const live = { subscribe: () => () => {} } as unknown as LiveHub;
+  const { rerender } = renderHook((code) => useTerminalOps(api, live, () => false, 'personel', true, code), { initialProps: 'EUR' });
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  const first = rt.notePricing.mock.calls.at(-1)?.[0];
+  expect(first?.currency).toBe('EUR');
+  await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+  rerender('USD');
+  expect(rt.notePricing.mock.calls.at(-1)?.[0]).toMatchObject({ currency: 'USD', fetchedAt: first.fetchedAt });
+  expect(ops).toHaveBeenCalledTimes(1);
+});

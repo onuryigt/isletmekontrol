@@ -943,10 +943,11 @@ export class OfflineRuntime {
     if (next) {
       const { serviceChargeType, serviceChargeValue, serviceChargeOrderTypes, serviceChargeAuto } = next.policy;
       const fetchedAt = next.fetchedAt ?? Date.now();
+      const previous = this.pricing;
       this.pricing = { offline: this.offline, policy: { serviceChargeType, serviceChargeValue, serviceChargeOrderTypes, serviceChargeAuto },
-        autoPromotions: next.autoPromotions, fetchedAt,
+        currency: next.currency, autoPromotions: next.autoPromotions, fetchedAt,
         expiresAt: Math.min(next.expiresAt ?? Infinity, fetchedAt + this.policy.maxMinutes * 60_000) };
-      if (fromServer) trackPriceLifetime(this.pricing);
+      if (fromServer) trackPriceLifetime(this.pricing, previous);
     } else this.pricing = null;
     if (fromServer && this.hubOwner) void this.snapshots.save(`pricing:${this.hubOwner}`, this.pricing);
     this.menuCache = null;
