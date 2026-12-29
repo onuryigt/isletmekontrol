@@ -142,6 +142,7 @@ export interface TicketOpsDeps {
   switchTo(t: Ticket | null): void;
   membershipId: string;
   settings: PosSettingsValues;
+  settingsVersion?: string;
   live: LiveHub;
   online: boolean;
   readOnly: boolean;
@@ -218,7 +219,9 @@ export function useTicketOps(d: TicketOpsDeps) {
   const closeRemoveUndo = useCallback(() => setRemoveUndo(null), []);
 
   const floorOn = flow?.kind === 'pick' || flow?.kind === 'confirm';
-  const floor = useFloor(d.api, d.live, fatal, floorOn, d.membershipId);
+  const floor = useFloor(d.api, d.live, fatal, floorOn, d.membershipId, {
+    areaIds: d.settings.areaIds, startAreaId: d.settings.startAreaId, version: d.settingsVersion,
+  });
 
   const blocked = !d.online ? OFFLINE_TEXT : d.readOnly ? 'Adisyon salt okunur.' : null;
   // Bağlantı dönmüş olsa bile önceki isteğin gecikmiş onayı tekrar açılmasın.

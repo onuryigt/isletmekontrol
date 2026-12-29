@@ -130,6 +130,8 @@ export function valueText<K extends SettingKey>(key: K, value: PosSettingsValues
   if (value === null) return t('Seçimsiz');
   if (typeof value === 'boolean') return value ? t('Açık|anahtar') : t('Kapalı|anahtar');
   switch (key) {
+    case 'areaIds':
+      return (value as string[] | undefined)?.length ? t('Görünecek bölümler') + ' · ' + (value as string[]).length : t('Tüm bölümler');
     case 'languages':
       return (value as PosSettingsValues['languages']).map(code => languageNames[code]).join(', ');
     case 'guestMix':

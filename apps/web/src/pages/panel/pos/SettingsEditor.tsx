@@ -4,6 +4,7 @@
  * anahtarları tutar; değiştirilmeyen ayarın yanında üstteki değer yazar
  * ("İşletmeden: Açık") ve tek düğmeyle üste bırakılır.
  */
+import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import { decimal, kurus } from '../../pos/drawer/types';
 import { applyProfile, profiles } from '../../../lib/registerProfiles';
 import { Box, Button, FormControlLabel, MenuItem, Stack, Switch, TextField, Typography } from '@mui/material';
@@ -101,6 +102,7 @@ export function SettingsEditor({
     if (key === 'orderTypes' || key === 'orderTypeRequired') {
       return parent === 'default' && known?.has('orderTypes') && known.has('orderTypeRequired');
     }
+    if (key === 'areaIds') return !!plan && known?.has(key);
     return key === 'openingPresets' || isBusinessChoiceKey(key) ? known?.has(key) : !known || known.has(key);
   };
   const visible = SETTING_META.filter(m => supports(m.key) &&
@@ -116,6 +118,22 @@ export function SettingsEditor({
     switch (k) {
       case 'selfServiceTable':
         return <TextField size="small" label={label} value={value(k)} disabled={disabled} onChange={e => set(k, e.target.value)} />;
+      case 'areaIds': {
+        if (!plan || plan.isPending) return null;
+        if (plan.error || !active.length) return <Typography>{translate('Bölüm kullanılamıyor')}</Typography>;
+        const ids = restricted.map(a => a.id);
+        return <Stack role="group" aria-label={label} direction="row" flexWrap="wrap" gap={1} sx={{ maxHeight: 224, overflowY: 'auto', p: 0.5 }}>
+          <Button startIcon={!ids.length ? <CheckRoundedIcon /> : undefined} aria-pressed={!ids.length} variant={ids.length ? 'outlined' : 'contained'}
+            sx={{ minHeight: 44 }} disabled={disabled} onClick={() => set(k, [])}>{translate('Tüm bölümler')}</Button>
+          {active.map(a => {
+            const selected = ids.includes(a.id);
+            return <Button key={a.id} startIcon={selected ? <CheckRoundedIcon /> : undefined} aria-pressed={selected} variant={selected ? 'contained' : 'outlined'}
+              sx={{ minHeight: 44, maxWidth: '100%', overflowWrap: 'anywhere', ...(selected && { '&.Mui-disabled': { color: 'primary.contrastText', bgcolor: 'primary.main' } }) }}
+              disabled={disabled || (selected ? ids.length === 1 : ids.length >= 50)}
+              onClick={() => set(k, selected ? ids.filter(id => id !== a.id) : [...ids, a.id])}>{a.name}</Button>;
+          })}
+        </Stack>;
+      }
       case 'languages': {
         const active = value(k);
         return <Stack>

@@ -108,7 +108,9 @@ export function TerminalApp({
   const sells = canSell(cfg.role);
   const tableSales = settings.tableSales && sells;
   const membershipId = session.staff.membershipId;
-  const floor = useFloor(api, live, fatal, tableSales, membershipId);
+  const floor = useFloor(api, live, fatal, tableSales, membershipId, {
+    areaIds: settings.areaIds, startAreaId: settings.startAreaId, version: cfg.version,
+  });
 
 
   // POS-10a: çevrimdışı ayarı (eski sunucuda yok: açık, 240 dk), devralma yetkisi, deneme kipi yetkisi.

@@ -102,14 +102,39 @@ export interface FloorState {
  * Masa planı özeti. Olay gelince (adisyon, masa, ayar) kısa bir gecikmeyle
  * yeniden okunur; akış yokken 5 sn'de bir yoklanır.
  */
-export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => void, enabled = true, membershipId?: string): FloorState {
+export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => void, enabled = true, membershipId?: string,
+  scope?: { areaIds: readonly string[]; startAreaId: string; version?: string }): FloorState {
   const rt = useOfflineOptional()?.rt;
   const viewer = JSON.stringify([rt?.terminalId, membershipId]);
-  const [saved, setSaved] = useState<{ viewer: string; value: FloorView; access?: CachedAccess; fromDisk?: boolean } | null>(null);
+  const [saved, setSaved] = useState<{ viewer: string; value: FloorView; access?: CachedAccess; fromDisk?: boolean; interrupted?: boolean } | null>(null);
+  const offline = !!rt?.offline;
+  const interruptions = useRef(0);
+  useEffect(() => {
+    if (offline) interruptions.current++;
+  }, [offline]);
+  // Kısa kesintide yoklama yapılmadan bağlantı dönebilir. Yeni plan
+  // doğrulanıncaya kadar bellekteki plan da kayıtlı yetkiyle gösterilir.
+  const checkMemory = saved?.viewer === viewer && (!saved.access || saved.interrupted === true);
+  useEffect(() => {
+    if (!offline || !rt || !checkMemory) return;
+    const interruption = interruptions.current;
+    setSaved(cur => cur?.viewer === viewer ? { ...cur, access: 'denied', interrupted: true } : cur);
+    void rt.snapshots.cachedAccess(rt.terminalId, membershipId ?? '').then(access => {
+      if (interruption !== interruptions.current) return;
+      setSaved(cur => cur?.viewer === viewer && cur.interrupted ? { ...cur, access } : cur);
+    }, () => { /* Okunamayan yetki kapalı kalır. */ });
+  }, [offline, rt, viewer, membershipId, checkMemory]);
+  const cachedPlan = offline || !!saved?.access;
+  const { areaIds, startAreaId, version } = scope ?? {};
   const floor = useMemo(() => {
     if (saved?.viewer !== viewer) return null;
-    return saved.access ? cachedFloor(saved.value, membershipId ?? '', saved.access, true) : saved.value;
-  }, [saved, viewer, membershipId]);
+    const plan = cachedPlan ? cachedFloor(saved.value, membershipId ?? '', saved.access ?? 'denied', true) : saved.value;
+    // Ayar ve plan ayrı çağrılardan gelir. Kesintide eski planı yeni seçimle
+    // kesiştir. Aynı sürümde arşivlenen bölümlerin yerini sunucu belirler.
+    if (!cachedPlan || !areaIds?.length || (version && version === plan.settingsVersion)) return plan;
+    const areas = plan.areas.filter(area => areaIds.includes(area.id));
+    return { ...plan, areas, startAreaId: areas.find(area => area.id === startAreaId)?.id ?? null };
+  }, [saved, viewer, membershipId, cachedPlan, areaIds, startAreaId, version]);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [dayStatusStale, setDayStatusStale] = useState(false);
@@ -128,8 +153,14 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
     const run = (async () => {
       try {
         // POS-10a: kesikken sunucu yoklanmaz; son bilinen masa planı.
-        if (rt?.offline && import.meta.env.VITE_IN_MEMORY_FLOOR !== '1') throw new TypeError('Çevrimdışı');
+        const inMemory = import.meta.env.VITE_IN_MEMORY_FLOOR === '1';
+        if (rt?.offline && !inMemory) throw new TypeError('Çevrimdışı');
+        const started = interruptions.current;
         const f = await api.floor();
+        // Kesinti öncesinde yola çıkan plan yeni bir bağlantı doğrulaması değildir.
+        if (!inMemory && (started !== interruptions.current || rt?.offline)) {
+          throw new TypeError('Plan alınırken bağlantı kesildi');
+        }
         refused.current.delete(viewer);
         clockRef.current = serverClock(f.serverNow, Date.now());
         setSaved({ viewer, value: f });
@@ -149,7 +180,7 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
           const access = await rt.snapshots.cachedAccess(rt.terminalId, membershipId ?? '');
           const snap = await rt.snapshots.load('floor');
           setSaved(cur => {
-            if (cur?.viewer === viewer && (!cur.fromDisk || !snap)) return { ...cur, access };
+            if (cur?.viewer === viewer && (!cur.fromDisk || !snap)) return { ...cur, access, interrupted: false };
             // Eski günün kapanışını diskten taşıma.
             return snap ? { viewer, access, fromDisk: true, value: { ...snap, dayClosed: undefined } } : null;
           });
@@ -189,6 +220,17 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
     };
   }, [enabled, refresh, live]);
 
+  // Kısa kesintide canlı akış yeniden kurulmayabilir. Tarayıcı geri
+  // geldiğinde ilk planı olay beklemeden doğrula.
+  const wasOffline = useRef(offline);
+  useEffect(() => {
+    const restored = wasOffline.current && !offline;
+    wasOffline.current = offline;
+    if (!enabled || !restored) return;
+    const timer = setTimeout(() => void refresh(), 120);
+    return () => clearTimeout(timer);
+  }, [enabled, offline, refresh]);
+
   // İş günü değişimi canlı akışta olay üretmeyebilir. Yalnız kapalıyken ayrıca doğrula.
   useEffect(() => {
     if (!enabled || (live.status === 'live' && !floor?.dayClosed)) return;
@@ -197,5 +239,5 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
   }, [enabled, live.status, refresh, floor?.dayClosed]);
 
   const now = useCallback(() => clockRef.current(), []);
-  return { floor, cached: saved?.viewer === viewer && !!saved.access, dayStatusStale, error, loading: loading && !floor, now, refresh };
+  return { floor, cached: saved?.viewer === viewer && cachedPlan, dayStatusStale, error, loading: loading && !floor, now, refresh };
 }

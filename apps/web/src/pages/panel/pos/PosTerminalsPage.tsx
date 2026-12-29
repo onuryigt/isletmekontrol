@@ -48,7 +48,7 @@ import { HubSelectCard } from './HubSelectCard';
 import { TerminalSummary } from './TerminalSummary';
 import { PinCoverButton } from './PinCoverDialog';
 import { SettingsEditor, useTipDraft } from './SettingsEditor';
-import { colorRulesProblem, effectiveOf, type Layer, overrideCount, PREVIEW_KEYS, sameLayer, valueText } from './settingsLayers';
+import { colorRulesProblem, effectiveOf, type Layer, overrideCount, PREVIEW_KEYS, sameLayer, setKey, valueText } from './settingsLayers';
 import { t as translate, tx } from '../../../i18n';
 import { mark, richText } from './richText';
 
@@ -476,12 +476,21 @@ const SHORT_LABEL: Partial<Record<keyof ReturnType<typeof terminalEffective>, st
 function TerminalSettingsDialog({ terminal: t, settings, onClose }: { terminal: PosTerminal; settings: PosSettingsAdmin; onClose(): void }) {
   const profile = profileOf(t, settings);
   const tips = useTipDraft();
-  const plan = usePosFloorPlan(settings.keys?.includes('startAreaId') ? t.branchId : undefined);
+  const plan = usePosFloorPlan(settings.keys?.some(key => key === 'startAreaId' || key === 'areaIds') ? t.branchId : undefined);
   const [layer, setLayer] = useState<Layer>(t.settings ?? {});
   const save = useAccountMutation((api, body: { settings: Layer | null }) => api.patch<PosTerminal>(`/pos/terminals/${t.id}`, body), POS_SETTINGS_INVALIDATE);
   const inherited = effectiveOf(settings.defaults, settings.settings, profile?.settings);
   const problem = layer.colorRules ? colorRulesProblem(layer.colorRules) : null;
   const unchanged = sameLayer(layer, t.settings ?? {});
+  function update(next: Layer) {
+    const ids = next.areaIds ?? inherited.areaIds ?? [];
+    const start = next.startAreaId ?? inherited.startAreaId;
+    // Bölüm kısıtı değişince gizlenen açılış bölümünü kaydetme.
+    if (next.areaIds !== layer.areaIds && ids.length && start && !ids.includes(start) && settings.keys.includes('startAreaId')) {
+      next = setKey(next, 'startAreaId', '', inherited);
+    }
+    setLayer(next);
+  }
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth scroll="paper" aria-labelledby="pos-term-settings">
       <DialogTitle id="pos-term-settings" sx={{ overflowWrap: 'anywhere' }}>{translate('{terminal}: bu terminale özel ayarlar', { terminal: t.name })}</DialogTitle>
@@ -490,7 +499,7 @@ function TerminalSettingsDialog({ terminal: t, settings, onClose }: { terminal: 
           {profile ? translate('Bu terminal "{name}" profilini kullanıyor. ', { name: profile.name }) : translate('Bu terminalin profili yok; işletme ayarlarını kullanıyor. ')}
           {translate('Burada yalnız bu terminalde farklı olmasını istediğiniz ayarları değiştirin.')}
         </DialogContentText>
-        <SettingsEditor terminalPlan={plan.data && plan.data.branch.id !== t.branchId ? undefined : plan} tips={tips} terminalRole={profile?.role ?? t.role ?? 'CASHIER'} layer={layer} inherited={inherited} parent={profile ? 'profile' : 'business'} keys={settings.keys} onChange={setLayer} disabled={save.isPending} />
+        <SettingsEditor terminalPlan={plan.data && plan.data.branch.id !== t.branchId ? undefined : plan} tips={tips} terminalRole={profile?.role ?? t.role ?? 'CASHIER'} layer={layer} inherited={inherited} parent={profile ? 'profile' : 'business'} keys={settings.keys} onChange={update} disabled={save.isPending} />
         <Box sx={{ mt: 2 }}>
           <ErrorAlert error={save.error} />
         </Box>
