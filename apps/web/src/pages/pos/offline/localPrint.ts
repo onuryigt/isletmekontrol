@@ -555,6 +555,9 @@ function taxParts(l: ViewLike['lines'][number], gross: number): TaxPart[] | null
   return parts;
 }
 
+/** Ana kasanın yayınından okunan kalem: ekranda seçenekler addadır (`of`), fişte ayrı satırdır. Seçim değişince ad da değişir ve geçersizleşir. */
+export interface PrintAs extends Pick<LocalLine, 'name' | 'children'> { of: string }
+
 interface ViewLike extends Omit<LocalTicket, 'ticketNote'> {
   ticketNote?: string | null;
   lines: {
@@ -563,6 +566,7 @@ interface ViewLike extends Omit<LocalTicket, 'ticketNote'> {
     course?: number | null;
     kind?: string; localTaxIncomplete?: boolean; promo?: { amount: number } | null;
     children: PrintChild[];
+    printAs?: PrintAs;
   }[];
 }
 
@@ -576,6 +580,7 @@ export function toLocalLines(lines: ViewLike['lines']): LocalLine[] {
       ...(l.children.length || l.kind === 'SET' || l.localTaxIncomplete ? { taxParts: taxParts(l, total) } : {}),
       ...(l.promo?.amount ? { promoDiscount: l.promo.amount } : {}),
       children: l.children.map((c) => ({ kind: c.kind, name: c.name, quantity: c.quantity, groupName: c.groupName, ...(c.optionId ? { optionId: c.optionId, paid: !!(c.unitPrice || c.priceDelta) } : {}) })),
+      ...(l.printAs?.of === l.name ? { name: l.printAs.name, children: l.printAs.children } : {}),
     };
   });
 }
