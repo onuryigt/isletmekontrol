@@ -9947,6 +9947,10 @@ model PosDiscount {
   maxAmount    Int?     @map("max_amount")
   /// Bu tür seçilince açıklama zorunlu.
   noteRequired Boolean  @default(false) @map("note_required")
+  /// İndirimin hangi çalışan için yapıldığı sorulur.
+  staffRequired     Boolean @default(false) @map("staff_required")
+  /// Referans numarası (oda, kart, kupon no) sorulur.
+  referenceRequired Boolean @default(false) @map("reference_required")
   /// Bu türü kullanabilecek roller; boş: herkes.
   roleIds      String[] @default([]) @map("role_ids") @db.Uuid
   /// Geçerli olduğu şubeler; boş: hepsi.

@@ -45,8 +45,20 @@ describe('Gün yeniden açılır', () => {
     expect((await parts(k))[0].reopened_at).toBeNull();
   });
 
+  it('eski ekrandan gelen istek başka bir gün sonunu açmaz; kapalı günün kimliği ve onaylayabilecekler ekrana gider', async () => {
+    const state = await k.state();
+    expect(state.dayReopen).toEqual({ day: state.day, part: 1, needsApproval: false, approvers: [] });
+    const asCashier = (await k.W().get('/pos/day-end').expect(200)).body.dayReopen;
+    expect(asCashier).toEqual({ day: state.day, part: 1, needsApproval: true, approvers: [{ membershipId: k.k.manager.membershipId, name: 'Mine Müdür' }] });
+    const yesterday = new Date(Date.parse(state.day) - 86400_000).toISOString().slice(0, 10);
+    for (const expected of [{ day: state.day, part: 2 }, { day: yesterday, part: 1 }])
+      expect(await reopen(k, { reason: REASON, expected })).toMatchObject({ status: 409, body: { code: 'DAY_CHANGED' } });
+    expect(await reopen(k, { reason: REASON, expected: { day: 'dün', part: 1 } })).toMatchObject({ status: 400 });
+    expect((await parts(k))[0].reopened_at).toBeNull();
+  });
+
   it('kasiyer yöneticinin PIN\'iyle açar; gerekçe, hareket ve işlem kaydı yazılır', async () => {
-    const done = await reopen(k, { reason: ` ${REASON} `, approval: { membershipId: k.k.manager.membershipId, pin: '8642' } }, k.W());
+    const done = await reopen(k, { reason: ` ${REASON} `, approval: { membershipId: k.k.manager.membershipId, pin: '8642' }, expected: { day: (await k.state()).day, part: 1 } }, k.W());
     expect(done).toMatchObject({ status: 200, body: { part: 2, reopenedAt: expect.any(String) } });
     expect(await parts(k)).toEqual([expect.objectContaining({ part: 1, reopened_at: expect.any(Date), reopened_by: 'Mine Müdür', reopen_reason: REASON, day_close_id: z1.id })]);
     expect((await closings(k))[0]).toMatchObject({ status: 'REOPENED', reopen_reason: REASON });
@@ -55,6 +67,7 @@ describe('Gün yeniden açılır', () => {
     expect(log).toEqual([{ meta: expect.objectContaining({ part: 1, reason: REASON, requestedBy: 'Ali Kasa', reopenedBy: 'Mine Müdür', closing: expect.objectContaining({ countedCash: 31000 }) }) }]);
     expect((await reopen(k)).body.code).toBe('DAY_NOT_CLOSED');
     expect(await k.state()).toMatchObject({ closed: false, session: null, part: 2, suggested: 1000, canReopenDay: false, reopened: [{ part: 1, by: 'Mine Müdür', reason: REASON }] });
+    expect(await k.state()).not.toHaveProperty('dayReopen');
     // Gün açıkken panelden kapanış girilemez.
     await k.kit.api(k.A).put('/finance/closings').send({ branchId: k.A.branchId, businessDate: done.body.day, openingFloat: 0, countedCash: 0, carryOver: 0, lines: [], submit: true, acknowledgeWarnings: true }).expect(409)
       .expect(r => expect(r.body.message).toBe('Önce satış ekranında gün sonunu alın.'));

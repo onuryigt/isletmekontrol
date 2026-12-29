@@ -226,6 +226,7 @@ describe('anasayfa: şube kartları', () => {
       const { trend } = await period();
       expect(trend.movers).toEqual({
         comparison: { from: last, to: addDays(last, 6), previousFrom: previous, previousTo: addDays(previous, 6) },
+        flatPct: 0,
         risingCount: 1,
         fallingCount: 1,
         unchangedCount: 0,
@@ -245,6 +246,14 @@ describe('anasayfa: şube kartları', () => {
       const weekOf = (w: string) => trend.weeks.find((x: any) => x.week === w);
       expect(weekOf(last)).toEqual({ week: last, net: 29_000, partial: false });
       expect(weekOf(previous)).toEqual({ week: previous, net: 80_000, partial: false });
+    });
+
+    it('seçilen eşiğin içindeki değişim aynı kaldı sayılır, öne çıkanlara ve cümleye de girmez', async () => {
+      const { trend } = await period(A, { flatPct: 20 });
+      expect(trend.movers).toMatchObject({ flatPct: 20, risingCount: 0, rising: [], unchangedCount: 1, fallingCount: 1, notComparedCount: 2 });
+      expect(trend.topRiser).toBeNull();
+      expect(trend.sentence).not.toContain('Merkez');
+      for (const flatPct of [-1, 51, 'x', 2.5]) await api(A).get('/overview/period').query({ flatPct }).expect(400);
     });
 
     it('seçilen dönemden etkilenmez; tek şubede karşılaştırma yoktur', async () => {

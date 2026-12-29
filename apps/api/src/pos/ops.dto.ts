@@ -46,6 +46,9 @@ export class CreateDiscountDto {
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(100_000_000) maxAmount?: number | null;
   /** Bu tür seçilince açıklama zorunlu. */
   @IsOptional() @IsBoolean() noteRequired?: boolean;
+  /** Hangi çalışan için yapıldığı ve referans numarası zorunlu. */
+  @IsOptional() @IsBoolean() staffRequired?: boolean;
+  @IsOptional() @IsBoolean() referenceRequired?: boolean;
   /** Bu türü kullanabilecek roller; boş: herkes. */
   @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true }) roleIds?: string[];
   /** Pasif tür terminalde görünmez ve kullanılamaz (arşivden ayrı). */
@@ -67,6 +70,9 @@ export class UpdateDiscountDto {
   // ---- POS-4b ----
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(100_000_000) maxAmount?: number | null;
   @IsOptional() @IsBoolean() noteRequired?: boolean;
+  /** Hangi çalışan için yapıldığı ve referans numarası zorunlu. */
+  @IsOptional() @IsBoolean() staffRequired?: boolean;
+  @IsOptional() @IsBoolean() referenceRequired?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true }) roleIds?: string[];
   @IsOptional() @IsBoolean() active?: boolean;
   /** Geçerli olduğu şubeler; boş: hepsi. */

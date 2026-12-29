@@ -37,6 +37,14 @@ describe('yükselen ve düşen şubeler', () => {
     expect(m.rising.map((r) => r.id)).toEqual(['Artan']);
   });
 
+  it('eşiğin içinde kalan değişim aynı kaldı sayılır; eşik değeri de dahildir', () => {
+    const rows = [row('A', 105, 100), row('B', 95, 100), row('C', 106, 100), row('D', 94, 100), row('E', 100, 100)];
+    expect(branchMovers(rows, MONDAY)).toMatchObject({ risingCount: 2, fallingCount: 2, unchangedCount: 1, flatPct: 0 });
+    const m = branchMovers(rows, MONDAY, 5)!;
+    expect(m).toMatchObject({ risingCount: 1, fallingCount: 1, unchangedCount: 3, flatPct: 5 });
+    expect([...m.rising, ...m.falling].map((r) => r.id)).toEqual(['C', 'D']);
+  });
+
   it('listeler en çok beş satır, sayılar tamdır; eşitlikte Türkçe ad', () => {
     const up = ['Şile', 'Ilgaz', 'İzmir', 'Çeşme', 'Söke', 'Zara'].map((n) => row(n, 110, 100));
     const down = [1, 2, 3, 4, 5, 6].map((i) => row(`D${i}`, 100 - i * 10, 100));

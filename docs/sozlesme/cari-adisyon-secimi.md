@@ -1,6 +1,6 @@
 # Caride adisyon seçerek kapatma ve carinin aldığı ürünler: ekran sözleşmesi
 
-Sunucu hazır, ekran yapılmadı. Kurallar `docs/pos-5.md` "Cari tahsilatın adisyonlarla eşleşmesi" bölümündedir. Tutarlar kuruştur.
+Kasa ekranı yapıldı; panelin tahsilat ekranı (7. bölüm) yapılmadı. Kurallar `docs/pos-5.md` "Cari tahsilatın adisyonlarla eşleşmesi" bölümündedir. Tutarlar kuruştur.
 
 **Yetenek bayrakları** `GET /pos/accounts` ve `GET /pos/accounts/:id` kökündedir:
 
@@ -111,3 +111,19 @@ Kartla alınan tahsilatta cihaza iade gönderilmez; kart iadesi cihazdan ayrıca
 `SERVICE` "Servis ücreti", `UNLISTED` "Ürünü kayıtlı olmayan satış" yazılır. Hesabın yarısı cariye yazıldıysa miktar da yarımdır. İade, satışın iş gününden düşer.
 
 Dosya: `GET /finance/parties/:id/pos-products/export?format=csv|xlsx&from=&to=`.
+
+## 7. Panelden tahsilat (cari sayfası)
+
+Panel oturumuyla çalışır, terminal kimliği istemez. Yol: `/pos-admin/branches/:branchId/accounts/...`; `branchId` parayı alan şubedir, carinin işletmesinden seçtirilir. Yetki o şubede `POS_ACCOUNT_MANAGE` (`403`). Uç yoksa (`404`, `code` alanı boş) sunucu eskidir, düğmeyi göstermeyin.
+
+| Uç | İş |
+| --- | --- |
+| `GET :id/open-tickets` | 1. bölümdeki nesne ve `methods: [{ key, label }]`, `canDiscount`, `canReverseCollection` |
+| `POST :id/collect` | 2. bölüm; `sessionId` göndermeyin, `clientRequestId`, `expectedBalance` ve `tickets[].remaining` her zaman gönderilir |
+| `GET requests/:clientRequestId` | Yanıtı kaybolan tahsilatın sonucu (`recorded`) |
+| `POST :id/match` | 3. bölüm |
+| `POST :id/collections/:entryId/reverse` | 4. bölüm; `sessionId` göndermeyin |
+
+- Panelden yalnız `methods` içindekiler alınır: EFT / havale, hesaba ödeme, diğer. Bu para hiçbir kasaya girmez, kasanın beklenen nakdini değiştirmez; o iş gününün cari tahsilat toplamında görünür.
+- Nakit ve kart çekmecede ve cihazın gün sonunda sayılır. Panelden alınmak ya da geri verilmek istenirse `409 COLLECTION_NEEDS_TILL`; kişiye "Nakit ve kart tahsilatını kasadan alın" deyin.
+- Buradaki bakiye satış ekranı carisidir (veresiye). Faturalı cari hesabın tahsilatından ayrıdır; iki tutarı toplamayın.

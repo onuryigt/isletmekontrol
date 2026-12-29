@@ -304,6 +304,36 @@ describe('P14 · teslimat bölgesi ve kurye sınırı', () => {
       await a.act(jobs[4], 'call', {}, 400);
     });
 
+    it('hazır paket kurye beklerken belirlenen dakikada uyarır; kurye atanınca uyarı kalkar, ayar eski ekranda silinmez', async () => {
+      const save = (courierMinutes?: number, status?: number) => a.save('/settings', { ...defaults.branch, assign: true, couriers: [a.membershipId, other.membershipId], ...(courierMinutes === undefined ? {} : { courierMinutes }) }, status);
+      const board = async () => (await a.get()).body;
+      // Hiç ayarlanmamış şubede ekran, alanı 0 görerek bu sunucunun ayarı tanıdığını anlar.
+      expect((await a.api.get(a.panel).expect(200)).body.branch.courierMinutes).toBe(0);
+      await save(5);
+      const id = await ready();
+      const seen = async () => (await board()).orders.find((o: any) => o.id === id);
+      expect(await seen()).toMatchObject({ courierWait: 0, courierLate: false });
+      await db.query(`UPDATE pos_deliveries SET timeline = (SELECT jsonb_agg(CASE WHEN x->>'action' = 'prepared' THEN jsonb_set(x, '{at}', to_jsonb((now() - interval '6 minutes')::timestamptz)) ELSE x END ORDER BY n) FROM jsonb_array_elements(timeline::jsonb) WITH ORDINALITY AS t(x, n)) WHERE id = $1`, [id]);
+      expect(await seen()).toMatchObject({ courierWait: 6, courierLate: true });
+      expect((await board()).courierLate).toEqual([id]);
+      await save();
+      expect((await board()).branch.courierMinutes).toBe(5);
+      await save(0);
+      expect(await seen()).toMatchObject({ courierWait: 6, courierLate: false });
+      await save(5);
+      // Platformun iptal ettiği hazır paket yola çıkmayacak: süre de uyarı da yok.
+      const external = randomUUID();
+      await db.query(`INSERT INTO pos_external_orders (id, account_id, branch_id, delivery_id, platform, external_id, raw) SELECT $2::uuid, account_id, branch_id, id, 'GETIR', ($2::uuid)::text, '{"source":"bridge-v1","remoteCancelled":true}' FROM pos_deliveries WHERE id = $1`, [id, external]);
+      expect(await seen()).toMatchObject({ remoteCancelled: true, courierWait: null, courierLate: false });
+      expect((await board()).courierLate).toEqual([]);
+      await db.query('DELETE FROM pos_external_orders WHERE id = $1', [external]);
+      expect(await seen()).toMatchObject({ courierLate: true });
+      await a.act(id, 'call', { shiftId: first });
+      expect(await seen()).toMatchObject({ courierWait: null, courierLate: false });
+      expect((await board()).courierLate).toEqual([]);
+      await save(181, 400);
+    });
+
     it('iki kasa aynı anda atasa da sınır aşılmaz', async () => {
       await limit(2);
       const jobs = [];

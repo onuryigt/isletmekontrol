@@ -28,9 +28,9 @@ import { useAccess } from '../../lib/session';
 import { BranchError, branchBody, validateBranch, type BranchForm } from './BranchesPage';
 import { BranchFields } from './BranchFields';
 
-const PARTS = ['FLOOR', 'STATIONS', 'PRICES'] as const;
+const PARTS = ['FLOOR', 'STATIONS', 'PRICES', 'HOURS', 'RECEIPTS', 'DELIVERY'] as const;
 type Part = (typeof PARTS)[number];
-type Counts = { areas: number; tables: number; stations: number; prices: number; channelPrices: number; routes?: number; optionPrices?: number; priceLists?: number };
+type Counts = { areas: number; tables: number; stations: number; prices: number; channelPrices: number; routes?: number; optionPrices?: number; priceLists?: number; workingDays?: number; specialDays?: number; receipts?: number; receiptsSkipped?: number; deliveryZones?: number; deliverySettings?: number };
 type Person = { membershipId: string; name: string | null; roleName?: string };
 
 export interface BranchCopyPreview {
@@ -38,7 +38,8 @@ export interface BranchCopyPreview {
   copies: Counts;
   shared: { stations: number; profiles: number };
   scheduledPrices: number;
-  canCopy: Record<Part, boolean>;
+  /** Eski sunucu son üç bölümü bilmez; anahtarı olmayan bölüm gösterilmez ve gönderilmez. */
+  canCopy: Partial<Record<Part, boolean>>;
   capacity: { active: number; limit: number | null; full: boolean };
   members: (Person & { canCopy: boolean; reason: string | null; message: string | null })[];
 }
@@ -52,22 +53,28 @@ export interface BranchCopyResult {
   members: { added: (Person & { pinRemoved?: boolean })[]; skipped: (Person & { reason: string; message: string | null })[] };
 }
 
-const PART_LABEL: Record<Part, string> = { FLOOR: tx('Salon bölümleri ve masalar'), STATIONS: tx('Şubeye özel istasyonlar'), PRICES: tx('Şube fiyatları') };
+const PART_LABEL: Record<Part, string> = { FLOOR: tx('Salon bölümleri ve masalar'), STATIONS: tx('Şubeye özel istasyonlar'), PRICES: tx('Şube fiyatları'), HOURS: tx('Çalışma saatleri ve özel günler'), RECEIPTS: tx('Şubeye özel fiş tasarımları'), DELIVERY: tx('Paket servis ayarları ve bölgeleri') };
 /** Bir istekte en çok bu kadar kişi eklenir. */
 const MAX_MEMBERS = 200;
 
 /** Bölümün sayıları, "Masa: 24" biçiminde: çoğul eki her dilde doğru kalır. */
 function counts(part: Part, c: Counts): string {
-  const rows: [string, number | undefined][] =
-    part === 'FLOOR'
-      ? [[t('Bölüm'), c.areas], [t('Masa'), c.tables]]
-      : part === 'STATIONS'
-        ? [[t('İstasyon'), c.stations], [t('Yönlendirme'), c.routes]]
-        : [[t('Ürün fiyatı'), c.prices], [t('Kanal fiyatı'), c.channelPrices], [t('Seçenek fiyatı'), c.optionPrices], [t('Fiyat listesi'), c.priceLists]];
-  return rows.filter(([, n]) => n !== undefined).map(([label, n]) => `${label}: ${fmtNumber(n!)}`).join(' · ');
+  const rows: Record<Part, [string, number | undefined][]> = {
+    FLOOR: [[t('Bölüm'), c.areas], [t('Masa'), c.tables]],
+    STATIONS: [[t('İstasyon'), c.stations], [t('Yönlendirme'), c.routes]],
+    PRICES: [[t('Ürün fiyatı'), c.prices], [t('Kanal fiyatı'), c.channelPrices], [t('Seçenek fiyatı'), c.optionPrices], [t('Fiyat listesi'), c.priceLists]],
+    HOURS: [[t('Gün'), c.workingDays], [t('Özel gün'), c.specialDays]],
+    RECEIPTS: [[t('Tasarım'), c.receipts]],
+    DELIVERY: [[t('Teslimat bölgesi'), c.deliveryZones]],
+  };
+  return rows[part].filter(([, n]) => n !== undefined).map(([label, n]) => `${label}: ${fmtNumber(n!)}`).join(' · ');
 }
 
-const moved = (part: Part, c: Counts) => (part === 'FLOOR' ? c.areas + c.tables : part === 'STATIONS' ? c.stations : c.prices + c.channelPrices + (c.optionPrices ?? 0) + (c.priceLists ?? 0)) > 0;
+const moved = (part: Part, c: Counts) => {
+  const total = (...n: (number | undefined)[]) => n.reduce<number>((a, x) => a + (x ?? 0), 0);
+  return { FLOOR: total(c.areas, c.tables), STATIONS: c.stations, PRICES: total(c.prices, c.channelPrices, c.optionPrices, c.priceLists), HOURS: total(c.workingDays, c.specialDays),
+    RECEIPTS: total(c.receipts, c.receiptsSkipped), DELIVERY: total(c.deliveryZones, c.deliverySettings) }[part] > 0;
+};
 
 /** Bir şubenin salonunu, istasyonlarını, fiyatlarını ve seçilen kişileri yeni bir şubeye taşır. */
 export function BranchCopyDialog({ source, owner, onClose }: { source: Branch; owner: boolean; onClose(): void }) {
@@ -135,7 +142,7 @@ export function BranchCopyDialog({ source, owner, onClose }: { source: Branch; o
 
                 <Box component="fieldset" sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
                   <Typography component="legend" variant="subtitle1" fontWeight={700}>{t('Taşınacaklar')}</Typography>
-                  {PARTS.map((p) => {
+                  {PARTS.filter((p) => p in data.canCopy).map((p) => {
                     const allowed = data.canCopy[p];
                     return (
                       <Box key={p} sx={{ py: 0.5 }}>
@@ -144,7 +151,7 @@ export function BranchCopyDialog({ source, owner, onClose }: { source: Branch; o
                           control={<Checkbox checked={parts.includes(p)} disabled={!allowed || busy} onChange={(_, on) => setOff((cur) => (on ? cur.filter((x) => x !== p) : [...cur, p]))} />}
                         />
                         <Typography variant="body2" color="text.secondary" sx={{ paddingInlineStart: 4 }}>
-                          {allowed ? counts(p, data.copies) : t('Bunu taşımak için satış ekranını yönetme yetkisi gerekir.')}
+                          {allowed ? counts(p, data.copies) : p === 'HOURS' ? t('Bunu taşımak için şubeyi düzenleme yetkisi gerekir.') : t('Bunu taşımak için satış ekranını yönetme yetkisi gerekir.')}
                         </Typography>
                       </Box>
                     );
@@ -190,7 +197,9 @@ export function BranchCopyDialog({ source, owner, onClose }: { source: Branch; o
                   </Box>
                 )}
                 <Typography variant="body2" color="text.secondary">
-                  {t('Yazıcılar, kasalar, cihazlar, çalışma saatleri ve paket servis ayarları taşınmaz. {sube} değişmez.', { sube: source.name })}
+                  {'DELIVERY' in data.canCopy
+                    ? t('Yazıcılar, kasalar, cihazlar, kuryeler, platform bağlantıları ve QR menü taşınmaz. {sube} değişmez.', { sube: source.name })
+                    : t('Yazıcılar, kasalar, cihazlar, çalışma saatleri ve paket servis ayarları taşınmaz. {sube} değişmez.', { sube: source.name })}
                 </Typography>
               </Stack>
             )
@@ -223,6 +232,7 @@ function CopyResult({ result, parts, onClose }: { result: BranchCopyResult; part
             <Box key={p}>
               <Typography fontWeight={700}>{t(PART_LABEL[p])}</Typography>
               <Typography variant="body2" color="text.secondary">{counts(p, result.copied)}</Typography>
+              {p === 'RECEIPTS' && !!result.copied.receiptsSkipped && <Typography variant="body2">{t('İstasyonu taşınmadığı için atlanan tasarım: {n}', { n: fmtNumber(result.copied.receiptsSkipped) })}</Typography>}
               {p === 'STATIONS' && result.stations.map((s) => <Typography key={s.id} variant="body2">{t('{eski} yeni şubede "{yeni}" adını aldı.', { eski: s.from, yeni: s.name })}</Typography>)}
             </Box>
           ))}

@@ -11,14 +11,16 @@ import QRCode from 'qrcode';
 import { Prisma } from '@prisma/client';
 import { tmsg } from '../i18n/msg';
 
+import type { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
-import { accountsDisabled, accountsEnabled, accountSummaries, COLLECT_METHOD_LABEL, CollectMethod, DEFAULT_TERM_DAYS, discountNote, entryLabel, noteView, reversalView } from './accounts';
+import { accountsDisabled, accountsEnabled, accountSummaries, COLLECT_METHOD_LABEL, CollectMethod, PANEL_COLLECT_METHODS, DEFAULT_TERM_DAYS, discountNote, entryLabel, noteView, reversalView } from './accounts';
 import { collectionResult, discountOf, findCollection, picksOf, openTill, refuseReusedCollection, sameTill, undoCollection } from './collection-repeat';
 import { entryMatches, aging, link, loadBook, lockParty, matchOldest, releaseCredits, ticketRows, wanted, type MatchBook } from './account-matching';
 import { takeCash } from './cash-limit';
 import { businessDayAt } from './drawer/session-day';
 import { loyaltyQuote } from './loyalty-pay';
+import { panelCtx } from './panel-ctx';
 import type { StaffCtx } from './pos-auth.service';
 import { DEFAULT_SETTINGS, readLayer } from './settings';
 import { assertTicketsVisible } from './ticket-visibility';
@@ -86,6 +88,22 @@ export class PosAccountsService {
 
   private run<T>(ctx: StaffCtx, fn: (tx: Tx) => Promise<T>) {
     return this.db.run({ accountId: ctx.accountId }, fn);
+  }
+
+  /** Panelden işlem yapan kişinin bağlamı; yetki aynı kurallarla denetlenir. */
+  panel(access: Access, branchId: string) {
+    return this.db.run(access, (tx) => panelCtx(tx, access, branchId));
+  }
+
+  /** Nakit çekmecede, kart cihazın gün sonunda sayılır: ikisi de yalnız kasadan alınır ve geri verilir. */
+  private requireTill(ctx: StaffCtx, method: string | null) {
+    if (ctx.terminalId || PANEL_COLLECT_METHODS.includes(method as CollectMethod)) return;
+    throw new ConflictException({ statusCode: 409, code: 'COLLECTION_NEEDS_TILL', message: tmsg('Nakit ve kart tahsilatı yalnız kasadan alınır ve geri verilir.') });
+  }
+
+  /** Panelin cari sayfası: açık adisyonlar ve kişinin buradan yapabilecekleri. */
+  async panelSheet(ctx: StaffCtx, id: string) {
+    return { ...await this.openTickets(ctx, id), methods: PANEL_COLLECT_METHODS.map((key) => ({ key, label: COLLECT_METHOD_LABEL[key] })), canDiscount: this.canDiscount(ctx), canReverseCollection: this.canReverse(ctx) };
   }
 
   private branch(ctx: StaffCtx) {
@@ -268,6 +286,7 @@ export class PosAccountsService {
         return { account, discount: saved.discount, net: saved.entry.amount, entry: entryRows([saved.entry], new Map(), saved.opening)[0], ...(dto.tickets && result ? { matching: result } : {}), duplicate: true };
       }
       await this.requireEnabled(tx, ctx);
+      this.requireTill(ctx, dto.method);
       const discount = dto.discount ?? 0;
       if (discount && !this.canDiscount(ctx)) throw new ForbiddenException('Tahsilat indirimi için indirim ve onay yetkisi gerekli.');
       if (discount >= dto.amount) throw new BadRequestException('İndirim tutardan küçük olmalı.');
@@ -418,6 +437,7 @@ export class PosAccountsService {
       };
       if (e.reversal || e.reversedAt) return answer(e, { duplicate: true });
       if (e.branchId !== ctx.branchId) throw new ConflictException({ statusCode: 409, code: 'COLLECTION_OTHER_BRANCH', message: tmsg('Bu tahsilatı yalnız alındığı şube geri alabilir.') });
+      this.requireTill(ctx, e.method);
       await sameTill(tx, ctx, dto.sessionId, e.method === 'CASH');
       const now = new Date();
       const { reversal, back } = await undoCollection(tx, ctx, e, dto.reason, now);

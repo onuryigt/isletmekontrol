@@ -30,11 +30,9 @@ import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
-import { currentRequestMeta } from '../db/request-context';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { moduleDisabled } from '../modules/errors';
 import { eventPayloadFor, seesCost } from '../stock/cost-access';
-import { actorName } from '../stock/stock-common';
 import { effectivePrice } from './catalog.service';
 import { applyChannel } from './delivery/channels';
 import { EVENT_LABEL } from './event-labels';
@@ -42,6 +40,7 @@ import { amountOf, fits } from './line-amount';
 import { loadMenuDefs } from './option-defs';
 import { OPEN_RETURN, refundParts } from './payments';
 import type { ApprovalPinDto, TicketCommandDto } from './pos.dto';
+import { PANEL_TERMINAL_NAME, panelCtx } from './panel-ctx';
 import type { StaffCtx } from './pos-auth.service';
 import { applyDuePrices } from './price-schedule';
 import { type ResolvedChild, resolveSelection, SelectionError } from './selection';
@@ -55,9 +54,6 @@ import { foldTr } from '../db/tr-search';
 /** Kapanmış adisyonda panelden düzeltme süresi (Kardo: 14 gün). */
 export const PANEL_EDIT_WINDOW_DAYS = 14;
 const DAY_MS = 86_400_000;
-const PANEL_TERMINAL_NAME = 'Panel';
-/** Motor terminalsiz bağlamı (`terminalId: null`) panel işlemi sayar. */
-const NO_TERMINAL = null as unknown as StaffCtx['terminalId'];
 
 const conflict = (code: string, message: string, extra: object = {}) => new ConflictException({ statusCode: 409, code, message, ...extra });
 
@@ -171,28 +167,8 @@ export class PosPanelTicketsService {
   }
 
   /** Panel kullanıcısının adisyonun şubesindeki personel bağlamı. */
-  private async ctxFor(tx: Tx, access: Access, t: { branchId: string; businessId: string }): Promise<StaffCtx> {
-    const branch = await tx.branch.findUnique({
-      where: { id: t.branchId },
-      select: { name: true, timezone: true, business: { select: { name: true, timezone: true, currency: true } } },
-    });
-    if (!branch) throw new NotFoundException('Şube bulunamadı.');
-    currentRequestMeta().branchId = t.branchId;
-    return {
-      accountId: access.accountId,
-      businessId: t.businessId,
-      branchId: t.branchId,
-      terminalId: NO_TERMINAL,
-      terminalName: PANEL_TERMINAL_NAME,
-      branchName: branch.name,
-      businessName: branch.business.name,
-      timezone: branch.timezone ?? branch.business.timezone,
-      currency: branch.business.currency,
-      membershipId: access.membershipId,
-      userId: access.userId,
-      staffName: (await actorName(tx, access)) || 'Panel',
-      access,
-    };
+  private ctxFor(tx: Tx, access: Access, t: { branchId: string }): Promise<StaffCtx> {
+    return panelCtx(tx, access, t.branchId);
   }
 
   /** O şube + iş gününün kasa kapanışı onaylıysa 409 CLOSING_LOCKED. */

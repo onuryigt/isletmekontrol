@@ -85,6 +85,23 @@ describe('kapanış turu: eğitim oturumu ve eğitim ihtiyacı', () => {
       expect(n.rows[0].n).toBe(1);
     });
 
+    it('arama oturum, eğitmen, yer, kurs ve katılımcı adında bulur; görülmeyen kişinin adı aranamaz', async () => {
+      const find = async (q: string, p: { token: string } = A) => (await api(p).get('/training-sessions').query({ q }).expect(200)).body.items.map((x: any) => x.id);
+      for (const q of ['yangin', 'İTFAİYE', 'depo', 'ayşe', 'BURAK otu']) expect({ q, found: await find(q) }).toEqual({ q, found: [sessionId] });
+      expect(await find('Zeynep')).toEqual([]);
+      expect(await find('%')).toEqual([]);
+      // Oturumu başka bir katılımcı sayesinde gören kişi, göremediği katılımcıyı adından bulamaz.
+      const { TrainingService } = await import('../src/training/training.service');
+      const service = app.get(TrainingService), sees = service.sees.bind(service);
+      const manage = jest.spyOn(app.get((await import('../src/training/training-sessions.service')).TrainingSessionService) as any, 'canManageSession').mockReturnValue(false);
+      const spy = jest.spyOn(service, 'sees').mockImplementation((access, person) => person.membershipId !== s1.membershipId && sees(access, person));
+      try {
+        expect(await find('ayşe')).toEqual([]);
+        expect(await find('burak')).toEqual([sessionId]);
+      } finally { spy.mockRestore(); manage.mockRestore(); }
+      await api(A).get('/training-sessions').query({ q: 'x'.repeat(101) }).expect(400);
+    });
+
     it('kontenjan dolunca bekleme listesi; yer boşalınca sıradaki alınır', async () => {
       expect((await api(s1).post(`/training-sessions/my/${sessionId}/respond`).send({ answer: 'ACCEPT' }).expect(200)).body.rsvp).toBe('ACCEPTED');
       expect((await api(s2).post(`/training-sessions/my/${sessionId}/respond`).send({ answer: 'ACCEPT' }).expect(200)).body.rsvp).toBe('WAITLIST');

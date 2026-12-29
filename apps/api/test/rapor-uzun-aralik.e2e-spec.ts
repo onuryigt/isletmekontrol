@@ -107,4 +107,25 @@ describe('yoğun şubede uzun aralıklı raporlar', () => {
       }
     }
   });
+
+  it('tek masanın geçmişi iki yıldan eskiye de iner; masa seçilmeden bütün zamanlar istenemez', async () => {
+    // Masa 7'nin 1.000, başka masanın 1.500 gün önceki fişi.
+    await k.db.query(`UPDATE sales SET business_date = $1::date - 1000, sold_at = sold_at - interval '1000 days', opened_at = opened_at - interval '1000 days', closed_at = closed_at - interval '1000 days' WHERE id = md5('uzun-satis7')::uuid`, [istDay(0)]);
+    await k.db.query(`UPDATE sales SET business_date = $1::date - 1500 WHERE id = md5('uzun-satis8')::uuid`, [istDay(0)]);
+    const get = (query: object, status = 200) => k.kit.api(k.A).get('/sales-reports/table-history').query(query).expect(status);
+    const { rows: [{ n }] } = await k.db.query(`SELECT COUNT(*)::int AS n FROM sales WHERE table_key = 'masa-7'`);
+    const all = (await get({ table: 'masa-7', allTime: 'yes' })).body;
+    expect(all).toMatchObject({ range: { fromDay: istDay(1000), toDay: istDay(0) }, count: n });
+    // Seçili tarih bütün zamanları daraltmaz.
+    expect((await get({ table: 'masa-7', allTime: 'yes', from: istDay(3), to: istDay(1) })).body).toMatchObject({ range: all.range, count: n });
+    expect((await get({ table: 'masa-7', from: istDay(DAYS - 1), to: istDay(0) })).body.count).toBe(n - 1);
+    // Hiç adisyonu olmayan masa: boş liste, aralık bugün.
+    expect((await get({ table: 'yok', allTime: 'yes' })).body).toMatchObject({ range: { fromDay: istDay(0), toDay: istDay(0) }, count: 0, rows: [] });
+    expect((await get({ allTime: 'yes' }, 400)).body.message).toBe('Bütün zamanlar için bir masa seçin.');
+    expect((await k.kit.api(k.A).get('/sales-reports').expect(200)).body.filter((r: any) => r.allTime).map((r: any) => r.slug)).toEqual(['table-history']);
+    // Dosya da aynı aralığı yazar.
+    const csv = await k.kit.api(k.A).get('/sales-reports/table-history/export').query({ table: 'masa-7', allTime: 'yes', format: 'csv' });
+    expect(csv.status).toBe(200);
+    expect(csv.text.trim().split('\n').length).toBeGreaterThanOrEqual(n);
+  });
 });
