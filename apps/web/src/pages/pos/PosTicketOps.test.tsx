@@ -1356,6 +1356,67 @@ describe('kalem işlemleri ekleri (POS-4b)', () => {
     expect(await screen.findByText('1 kalem değişti (₺20,00), 1 atlandı (Çay (büyük): Fiyat zaten aynı).')).toBeInTheDocument();
   });
 
+  it('kategori indirimi genel oran sıfırken ürünün oranıyla uygulanır', async () => {
+    const ops = baseOps({ discounts: [{ id: 'cat', name: 'Sıcak', type: 'PERCENT', value: 0, scope: 'ANY',
+      categoryRates: [{ categoryId: 'c1', value: 2000 }] }] });
+    const srv = opsServer({ ops });
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await openLineTools('Çay');
+    await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Çay' })).getByRole('menuitem', { name: 'İndirim' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Çay: indirim' });
+    await userEvent.click(within(dlg).getByRole('tab', { name: 'Tanımlı' }));
+    await userEvent.click(within(dlg).getByRole('radio', { name: /Sıcak, Kategoriye göre/ }));
+    await userEvent.click(within(dlg).getByRole('button', { name: 'İndirim uygula · −₺6,00' }));
+    await waitFor(() => expect(srv.cmds.at(-1)?.body).toMatchObject({ type: 'DISCOUNT', lineId: 'l-cay', discountId: 'cat' }));
+    expect(srv.cmds.at(-1)?.body).not.toHaveProperty('discountValue');
+  });
+
+  it('kategori indirimi toplu seçimde en yüksek oranla onay ister ve kapsam dışı üründe durur', async () => {
+    const { BulkLinesDialog } = await import('./BulkLinesDialog');
+    const ticket = ticketOf({ lines: [
+      line({ id: 'a', name: 'Çay', menuItemId: ITEM_CAY, unitPrice: 1000 }),
+      line({ id: 'b', name: 'Tost', menuItemId: ITEM_TOST, unitPrice: 9000 }),
+    ] });
+    const ops = baseOps({ discounts: [0, 500].map(value => ({
+      id: String(value), name: value ? 'Genel' : 'Sıcak', type: 'PERCENT', value, scope: 'ANY',
+      categoryRates: [{ categoryId: 'c1', value: 3000 }],
+    })), limit: { maxDiscountPercent: 20, maxDiscountAmount: null, maxTreatDaily: null,
+      maxVoidCountDaily: null, maxVoidAmountDaily: null, maxPriceDropPercent: null } });
+    const menu = { items: [{ id: ITEM_CAY, categoryId: 'c1' }, { id: ITEM_TOST, categoryId: null }], categories: [{ id: 'c1' }] };
+    const submit = vi.fn();
+    render(<BulkLinesDialog menu={menu} ticket={ticket} ops={ops} settings={DEFAULT_SETTINGS}
+      blocked={null} onClose={() => {}} submit={submit} />);
+    for (const name of [/Çay/, /Tost/]) fireEvent.click(screen.getByRole('checkbox', { name }));
+    fireEvent.click(screen.getByRole('button', { name: 'İndirim uygula' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Tanımlı' }));
+    fireEvent.click(screen.getByRole('radio', { name: /^Genel,/ }));
+    expect(screen.getByLabelText('Yeni tutar')).toHaveTextContent('₺92,50');
+    expect(screen.getByText(/Rol limitiniz en çok %20/)).toBeVisible();
+    fireEvent.click(screen.getByRole('radio', { name: /^Sıcak,/ }));
+    expect(screen.getByRole('button', { name: 'İndirim uygula' })).toBeDisabled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('kategori indirimi adisyonda yalnız uygun ürüne dağıtılır', async () => {
+    const ops = baseOps({ discounts: [{ id: 'cat', name: 'Sıcak', type: 'PERCENT', value: 0, scope: 'TICKET',
+      categoryRates: [{ categoryId: 'c1', value: 2000 }] }] });
+    const srv = opsServer({ ops, lines: [line({ quantity: 2 }), line({ id: 'b', menuItemId: null, name: 'Diğer' })] });
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await openBasketTools();
+    await userEvent.click(screen.getByRole('button', { name: 'Adisyon işlemleri' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Adisyon işlemleri' })).getByRole('menuitem', { name: /^Adisyon indirimi/ }));
+    const dlg = within(await screen.findByRole('dialog', { name: /^Adisyon #.*: indirim/ }));
+    await userEvent.click(dlg.getByRole('tab', { name: 'Tanımlı' }));
+    await userEvent.click(dlg.getByRole('radio', { name: /Sıcak, Kategoriye göre/ }));
+    expect(dlg.getByLabelText('Yeni tutar')).toHaveTextContent('₺39,00');
+    await userEvent.click(dlg.getByRole('button', { name: 'İndirim uygula · −₺6,00' }));
+    await waitFor(() => expect(srv.cmds.at(-1)?.body).toMatchObject({ type: 'DISCOUNT', discountId: 'cat' }));
+    expect(srv.cmds.at(-1)?.body).not.toHaveProperty('lineId');
+  });
+
   it('indirim türleri: pasif/arşivli görünmez; üst sınır önizlemede uygulanır; not zorunlu tür açıklama ister; rol kısıtlı tür rozetle onaya düşeceğini söyler', async () => {
     const ops = baseOps({
       discounts: [
