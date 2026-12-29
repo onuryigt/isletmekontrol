@@ -74,7 +74,7 @@ Kök bugünkü gövdeyle aynıdır, yanına `byCurrency` eklenir: tek birimde bi
 
 ## Kapanmış fişin birimi
 
-`GET /pos/tickets/:id`, adisyon komutlarının yanıtı (`ticket`), `GET /pos/receipts` satırları ve `GET /pos/receipts/:id` (hem satırda hem `ticket` içinde) kapanmış fişte `currency` verir: satış kaydındaki birimdir, işletmenin birimi sonradan değişse de aynı kalır. Açık adisyonda ve satış kaydı olmayan kapanmış adisyonda alan gelmez; açık adisyonun birimi `GET /pos/menu` içindeki `terminal.currency` değeridir. Ödeme düzeltmesi ve iade kayıtlı birimi değiştirmez; iade satışı da asıl satışın birimindedir.
+`GET /pos/tickets/:id`, adisyon komutlarının yanıtı (`ticket`), `GET /pos/tickets?view=RECENT` satırları, `GET /pos/receipts` satırları ve `GET /pos/receipts/:id` (hem satırda hem `ticket` içinde) kapanmış fişte `currency` verir: satış kaydındaki birimdir, işletmenin birimi sonradan değişse de aynı kalır. Açık adisyonda ve satış kaydı olmayan kapanmış adisyonda alan gelmez; açık adisyonun birimi `GET /pos/menu` içindeki `terminal.currency` değeridir. Ödeme düzeltmesi ve iade kayıtlı birimi değiştirmez; iade satışı da asıl satışın birimindedir.
 
 `GET /pos/receipts` içindeki `summary.currency` süzgece uyan bütün ödenmiş fişlerin (bütün sayfalar) ortak birimidir. Fişlerin birimleri farklıysa, birinin satış kaydı yoksa ya da ödenmiş fiş yoksa alan gelmez; o durumda toplamı birimle göstermeyin.
 

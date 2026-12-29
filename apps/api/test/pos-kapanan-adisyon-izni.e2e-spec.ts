@@ -38,6 +38,16 @@ describe('kapanan adisyonları görme', () => {
     expect(await recent()).toEqual(ids([old, paid, voided]));
   });
 
+  it('son kapananlar her adisyonu satışının kayıtlı birimiyle verir; iadeyi buradan açan ekran birimi okur', async () => {
+    const units = async () => Object.fromEntries((await k.W().get('/pos/tickets').query({ view: 'RECENT' }).expect(200)).body.map((t: any) => [t.id, t.currency]));
+    expect(await units()).toMatchObject({ [old.id]: 'TRY', [paid.id]: 'TRY' });
+    await k.db.query(`UPDATE sales SET currency = 'EUR' WHERE id = (SELECT sale_id FROM pos_tickets WHERE id = $1)`, [old.id]);
+    expect(await units()).toMatchObject({ [old.id]: 'EUR', [paid.id]: 'TRY' });
+    await k.db.query(`UPDATE sales SET currency = 'TRY' WHERE id = (SELECT sale_id FROM pos_tickets WHERE id = $1)`, [old.id]);
+    const open = (await k.W().get('/pos/tickets').query({ view: 'OPEN' }).expect(200)).body.find((t: any) => t.id === live.id);
+    expect(open).not.toHaveProperty('currency');
+  });
+
   it('eski adisyon izni kapalıysa yalnız açık kasada kapananlar gelir, toplam da onlarındır', async () => {
     await deny('POS_VIEW_PAST_TICKETS');
     expect(await can()).toMatchObject({ viewClosedTickets: true, viewPastTickets: false });
