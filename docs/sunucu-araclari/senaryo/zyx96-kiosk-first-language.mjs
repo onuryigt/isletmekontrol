@@ -1,0 +1,24 @@
+/** Kioskta dil ilk ekranda seçilir, siparişe taşınır; vazgeçince, sipariş bitince ve boş kalınca Türkçeye döner; QR menü etkilenmez (#614). */
+import { ownerApi } from '../lib/http.mjs';
+import { sql } from '../lib/db.mjs';
+import { pair, sleep } from '../lib/pos.mjs';
+import { newTerminal, seed } from '../lib/seed.mjs';
+const QR = { published: true, orders: true, calls: true, gps: false, showRequestPrice: true, validateProductRequest: false, start: '00:00', end: '00:00', color: '#167461', theme: 'LIGHT', wifi: '', social: '', reviews: '', logo: '', cover: '', products: [], kiosk: true, direct: true };
+export default { name: 'zyx96', title: 'Kioskta ilk ekranda dil', timeoutMs: 280_000, async run(t) {
+  const s = await seed(); const api = ownerApi(s.owner); const { branchId, businessId } = s.owner; await api.put('/modules/QR', { enabled: true });
+  for (const [ad, n] of [['Çay', { de: 'Tee', ar: 'شاي' }], ['Tost', { de: 'Toast', ar: 'توست' }]]) await api.patch(`/pos/menu/items/${s.items[ad].id ?? s.items[ad]}`, { nameI18n: n });
+  await api.post('/pos/menu/publish', { businessId }); await api.post(`/pos/delivery/${branchId}/menu`, QR); await api.put(`/pos/delivery/${branchId}/kiosk`, { askPlace: true, idleSeconds: 15, callNumber: 'OFF' });
+  const prof = await api.post('/pos/terminal-profiles', { businessId, name: 'Kiosk', role: 'KIOSK' }); const term = await newTerminal(s.owner, 'K'); await api.patch('/pos/terminals/' + term.id, { profileId: prof.id });
+  const { page: p } = await t.newDevice('kiosk', { contextOptions: { viewport: { width: 1080, height: 1920 } } }); p.setDefaultTimeout(9000); p.on('pageerror', (e) => t.log('SAYFA HATASI ' + e.message)); await pair(p, term.code).catch(() => {}); await p.reload();
+  const B = (n) => p.getByRole('button', { name: n }); const dil = () => p.locator('main select').first();
+  const hal = async (n) => t.log(n + ': ' + JSON.stringify(await p.evaluate(() => { const m = document.querySelector('main'); return { dil: m.querySelector('select')?.value ?? 'yok', lang: m.lang, dir: m.dir, tasma: document.documentElement.scrollWidth - innerWidth, yazi: m.innerText.replace(/\s+/g, ' ').slice(0, 190) }; })));
+  await B('Siparişe başla').waitFor({ timeout: 25000 }); await hal('karşılama'); await dil().selectOption('ar'); await sleep(500); await hal('karşılama ar'); await p.screenshot({ path: `${process.env.OUT}-zyx96-ar.png` });
+  await dil().selectOption('de'); await B('Bestellung starten').click(); await sleep(600); await hal('nerede de'); await p.screenshot({ path: `${process.env.OUT}-zyx96-yer.png` });
+  await dil().selectOption('ar'); await sleep(400); await dil().selectOption('de'); await sleep(300); await p.locator('main button.go').first().click(); await sleep(900); await hal('menü de');
+  await p.locator('main button').filter({ hasText: /Abbrechen|Vazgeç/ }).first().click().catch((e) => t.log('vazgeç ' + e.message.slice(0, 90))); await sleep(1500); await hal('vazgeçince');
+  await dil().selectOption('de'); await B('Bestellung starten').click(); await p.locator('main button.go').first().click(); await sleep(900); const tum = p.locator('main button').filter({ hasText: /ganze|gesamte|alle/i }); if (await tum.count()) await tum.first().click(); await sleep(400);
+  await p.getByRole('button', { name: /^Tee · In den Warenkorb/ }).first().click(); await sleep(1400); const go = p.locator('.basket .go'); t.log('gönder: ' + await go.innerText()); await go.dblclick(); await sleep(2500); await hal('takip'); await sleep(21000); await hal('takipten sonra');
+  await dil().selectOption('de').catch(() => {}); if (await B('Bestellung starten').count()) await B('Bestellung starten').click(); await sleep(500); await hal('bırakmadan önce'); await sleep(17000); await hal('15 sn boş kalınca');
+  await dil().selectOption('ar'); await sleep(63000); await hal('karşılamada 60 sn boş'); t.log('adisyon ' + JSON.stringify(await sql('SELECT l.name, l.quantity, k.total FROM pos_ticket_lines l JOIN pos_tickets k ON k.id=l.ticket_id WHERE k.branch_id=$1', [branchId])));
+  const links = (await api.get(`/pos/delivery/${branchId}`)).links ?? []; const l0 = links[0]; const url = l0?.url ?? l0?.path ?? l0?.href; t.log('qr ' + (url ? 'var' : JSON.stringify(l0)?.slice(0, 160))); if (url) { const q = await p.context().newPage(); await q.goto(url.replace(/^https?:\/\/[^/]+/, '')); await sleep(3500); t.log('QR menü: ' + JSON.stringify(await q.evaluate(() => ({ dil: document.querySelector('main select')?.value ?? 'yok', secenek: [...document.querySelectorAll('main select option')].map((o) => o.textContent), yazi: document.body.innerText.replace(/\s+/g, ' ').slice(0, 130) })))); await q.locator('main select').first().selectOption('de').catch((e) => t.log('QR dil ' + e.message.slice(0, 80))); await sleep(500); t.log('QR de: ' + (await q.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 130)); }
+} };
