@@ -1,3 +1,4 @@
+import { lineUnchanged } from './offline/rebase';
 import { CashWarning } from './drawer/CashWarning';
 import { ItemCurrency } from './itemCurrency';
 import { useLegacyMenu } from './useLegacyMenu';
@@ -95,7 +96,7 @@ import { useTicketOps } from './useTicketOps';
 
 type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string; sticky?: boolean; reviewOpId?: string };
 /** Seçim penceresi: yeni kalem ya da adisyondaki kalemin düzenlenmesi. */
-type ChoiceDialog = { mode: 'add'; item: SaleItem; seq: number; quantity?: number; flash?: string; selection?: OptionSelection; /** POS-4: açık fiyatlı ürünün girilen fiyatı. */ unitPrice?: number } | { mode: 'edit'; item: SaleItem; line: ViewLine; seq: number };
+type ChoiceDialog = { mode: 'add'; item: SaleItem; seq: number; quantity?: number; flash?: string; selection?: OptionSelection; /** POS-4: açık fiyatlı ürünün girilen fiyatı. */ unitPrice?: number } | { mode: 'edit'; ticketId: string; item: SaleItem; line: ViewLine; seq: number };
 /** Kg miktar penceresi: yeni kalem ya da kalemin miktarı. */
 type KgState = { mode: 'add'; item: SaleItem; unitPrice?: number } | { mode: 'edit'; item: SaleItem; line: ViewLine };
 type ChoiceResult = SelectionPayload & { note: string | null; quantity: number; units?: UnitSelection[] };
@@ -516,7 +517,18 @@ export function SaleScreen({
   const [detailError, setDetailError] = useState<string | null>(null);
   // d1c: çoklu barkod eşleşmesinde seçim listesi.
   const [barcodeChoice, setBarcodeChoice] = useState<BarcodeChoice | null>(null);
-  const [noteLine, setNoteLine] = useState<ViewLine | null>(null);
+  const [noteTarget, setNoteTarget] = useState<{ ticketId: string; line: ViewLine } | null>(null);
+  const noteLine = noteTarget?.line;
+  // Çatışma sonrası eski taslak yeni adisyon sürümüne uygulanmamalı.
+  function editStale({ ticketId, line }: { ticketId: string; line: ViewLine }) {
+    const current = lines.find(l => l.id === line.id);
+    return ticketId !== view?.id || readOnly || !current || current.configKey !== line.configKey ||
+      current.menuItemId !== line.menuItemId ||
+      !lineUnchanged({ quantity: line.quantity, note: line.note ?? null, sent: !!line.sent }, current);
+  }
+  const noteStale = !!noteTarget && editStale(noteTarget);
+  const choiceStale = choice?.mode === 'edit' && editStale(choice);
+  const editWarning = tr('Adisyon değişti. Sepeti yeniden kontrol edin.', 'Ticket changed. Check the basket again.');
   const [noteBusy, setNoteBusy] = useState(false);
   const [noteError, setNoteError] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -968,7 +980,7 @@ export function SaleScreen({
   const submitChoice = useCallback(
     async (r: ChoiceResult) => {
       const d = choice;
-      if (!d || choiceBusy) return;
+      if (!d || choiceBusy || choiceStale) return;
       const selection: SelectionPayload = r.components ? { components: r.components } : { options: r.options ?? [] };
       setChoiceBusy(true);
       setChoiceError(null);
@@ -1014,7 +1026,7 @@ export function SaleScreen({
         setChoiceBusy(false);
       }
     },
-    [choice, choiceBusy, ticket.server, send, onFatal, keepOpen, priceScope, closeChoice, fail, refreshPkg],
+    [choice, choiceBusy, choiceStale, ticket.server, send, onFatal, keepOpen, priceScope, closeChoice, fail, refreshPkg],
   );
 
   // Pencere açılırken bir kez: son seçim ve düzenlenen kalemin seçimi.
@@ -1058,28 +1070,28 @@ export function SaleScreen({
       const item = line.menuItemId ? itemMap.get(line.menuItemId) : undefined;
       if (!item || line.pending) return;
       setChoiceError(null);
-      setChoice({ mode: 'edit', item, line, seq: ++dialogSeq });
+      if (view?.id) setChoice({ mode: 'edit', ticketId: view.id, item, line, seq: ++dialogSeq });
     },
-    [itemMap],
+    [itemMap, view?.id],
   );
 
   const saveNote = useCallback(
     async (note: string | null) => {
       const line = noteLine;
-      if (!line || noteBusy) return;
+      if (!line || noteBusy || noteStale) return;
       setNoteBusy(true);
       setNoteError(null);
       try {
         await send({ type: 'SET_NOTE', lineId: line.id, note });
-        setNoteLine(null);
+        setNoteTarget(null);
       } catch (err) {
-        if (onFatal(err)) return setNoteLine(null);
+        if (onFatal(err)) return setNoteTarget(null);
         setNoteError(errorText(err));
       } finally {
         setNoteBusy(false);
       }
     },
-    [noteLine, noteBusy, send, onFatal],
+    [noteLine, noteBusy, noteStale, send, onFatal],
   );
 
   const searchEnter = useCallback(() => {
@@ -1689,8 +1701,8 @@ export function SaleScreen({
   // Adisyondaki kalem listesi `memo`lu: ona giden değerler çizimler arasında aynı kalsın.
   const openNote = useCallback((l: ViewLine) => {
     setNoteError(null);
-    setNoteLine(l);
-  }, []);
+    if (view?.id) setNoteTarget({ ticketId: view.id, line: l });
+  }, [view?.id]);
   const panelTicket = useMemo(
     () => (language !== 'tr' && view ? { ...view, lines: view.lines.map(l => ({ ...l, name: l.menuItemId && itemMap.get(l.menuItemId)?.name || l.name })) } : view),
     [language, view, itemMap],
@@ -2295,7 +2307,8 @@ export function SaleScreen({
             initial={editInitial ? { selection: editInitial.set, note: editInitial.note, quantity: editInitial.quantity } : choice.mode === 'add' && choice.quantity ? { quantity: choice.quantity } : undefined}
             lastChoice={lastChoice}
             busy={choiceBusy}
-            error={choiceError}
+            stale={choiceStale}
+            error={choiceStale && !choiceBusy ? editWarning : choiceError}
             keepOpen={keepOpen}
             onKeepOpen={setKeepOpen}
             flash={choice.mode === 'add' ? choice.flash : null}
@@ -2312,7 +2325,8 @@ export function SaleScreen({
             initial={editInitial ? { selection: editInitial.options, note: editInitial.note, quantity: editInitial.quantity } : choice.mode === 'add' ? { quantity: choice.quantity, selection: choice.selection } : undefined}
             lastChoice={lastChoice}
             busy={choiceBusy}
-            error={choiceError}
+            stale={choiceStale}
+            error={choiceStale && !choiceBusy ? editWarning : choiceError}
             keepOpen={keepOpen}
             onKeepOpen={setKeepOpen}
             flash={choice.mode === 'add' ? choice.flash : null}
@@ -2363,8 +2377,9 @@ export function SaleScreen({
           initial={noteLine.note}
           presets={notesFor(noteLine.menuItemId)}
           busy={noteBusy}
-          error={noteError}
-          onClose={() => setNoteLine(null)}
+          stale={noteStale}
+          error={noteStale && !noteBusy ? editWarning : noteError}
+          onClose={() => setNoteTarget(null)}
           onSave={(n) => void saveNote(n)}
         />
       )}

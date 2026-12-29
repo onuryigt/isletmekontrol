@@ -72,6 +72,7 @@ export interface OptionDialogProps {
   /** Bu terminalde ürün için son kullanılan seçim. */
   lastChoice?: SelectionPayload | null;
   busy?: boolean;
+  stale?: boolean;
   error?: string | null;
   /** POS-2b: "Eklemeden sonra açık kalsın" (yalnız eklemede). */
   keepOpen?: boolean;
@@ -142,7 +143,7 @@ interface UnitDraft {
   note: string;
 }
 
-export function OptionDialog({ deliveryWeight, item, groups, notePresets, notePlaceholder, mode, initial, lastChoice, busy, error, keepOpen, onKeepOpen, flash, onClose, onSubmit }: OptionDialogProps) {
+export function OptionDialog({ deliveryWeight, item, groups, notePresets, notePlaceholder, mode, initial, lastChoice, busy, stale, error, keepOpen, onKeepOpen, flash, onClose, onSubmit }: OptionDialogProps) {
   const currency = useItemCurrency();
   const ds = useDs();
   const ring = useFocusRing();
@@ -259,7 +260,7 @@ export function OptionDialog({ deliveryWeight, item, groups, notePresets, notePl
   };
 
   const submit = () => {
-    if (busy || overLimit || weightInvalid) return;
+    if (stale || busy || overLimit || weightInvalid) return;
     if (!valid) {
       setTried(true);
       if (split && badUnit !== idx) setCur(badUnit);
@@ -435,7 +436,7 @@ export function OptionDialog({ deliveryWeight, item, groups, notePresets, notePl
         unitPrice={unit}
         primaryLabel={primary}
         primaryRef={addRef}
-        canSubmit={valid}
+        canSubmit={!stale && valid}
         busy={busy}
         onSubmit={submit}
         onCancel={onClose}
