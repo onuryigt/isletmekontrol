@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
-import { fmtDuration, fmtMoney } from '../../../lib/format';
+import { fmtDuration, fmtMoney as formatMoney } from '../../../lib/format';
 import { qs, useMyBranches } from '../../../lib/queries';
 import { ApiError } from '../../../api/client';
 import { useSession } from '../../../lib/session';
@@ -11,15 +11,19 @@ import { colors, space } from '../../../ui/theme';
 import { branchLabel, ChoiceChips } from '../TeamTasksScreen';
 import { paymentLabels } from './Approvals';
 
+/** Sunucu birim vermediyse lira varsayılmaz, yalnız sayı yazılır. */
+const fmtMoney = (kurus: number, currency: string | null | undefined) => formatMoney(kurus, currency ?? null);
+
+type Unit = { currency?: string | null };
 type Period = { period: string; from?: string; to?: string };
 type Dates = { localFrom: string; localTo: string; timezone: string };
-type Ref = { ticketId: string; number: number };
-type Group = { name: string; quantity: number; total: number; percent: number };
+type Ref = Unit & { ticketId: string; number: number };
+type Group = Unit & { name: string; quantity: number; total: number; percent: number };
 type Attendance = Dates & { rows: {
   id: string; name: string; start: string; end?: string; missing: boolean; minutes: number; pause: number; resting: boolean; late?: number; early?: number;
 }[] };
-type Sales = Dates & {
-  revenue: number; receipts: number; perReceipt: number; cost: { amount: number; missing: number; untracked: number } | null;
+type Sales = Dates & Unit & {
+  currencyTotals?: CurrencyTotal[]; revenue: number | null; receipts: number; perReceipt: number; cost: { amount: number; missing: number; untracked: number } | null;
   open: (Ref & { name: string; total: number; unpaid: number; at: string; staff: string })[];
   losses: (Ref & { at: string; kind: string; name: string; staff: string; quantity: number; total: number; note: string; reason: string })[];
   payments: (Ref & { name: string; status: string; kind: string; amount: number; card?: string; bankName?: string; staffName?: string;
@@ -28,6 +32,7 @@ type Sales = Dates & {
     createdAt: string; promisedAt?: string; completedAt?: string; note?: string; reason?: string })[];
   lossTotals: Group[]; breakdowns: Record<string, Group[]>;
 };
+type CurrencyTotal = { currency: string; revenue: number; receipts: number };
 type Ticket = {
   number: number; tableName?: string; openedByName: string; serviceChargeTotal: number; total: number; paidTotal: number; remaining: number;
   pendingTotal: number; discountTotal: number; promoTotal: number; treatTotal: number; ticketNote?: string;
@@ -44,8 +49,9 @@ function clock(s: string, timeZone: string) {
 function TicketDetail({ id, timezone, back }: { id: string; timezone: string; back(): void }) {
   const { api, accountId, user } = useSession();
   const query = useQuery({ queryKey: ['pos-ticket', accountId, user?.id, id], staleTime: 0,
-    queryFn: () => api.get<{ ticket: Ticket }>('/pos-admin/tickets/' + id) });
+    queryFn: () => api.get<{ ticket: Ticket } & Unit>('/pos-admin/tickets/' + id) });
   const t = query.data?.ticket;
+  const money = (kurus: number) => fmtMoney(kurus, query.data?.currency);
   return <Screen refreshing={query.isRefetching} onRefresh={() => void query.refetch()}>
     <Button title="Listeye dön" tone="plain" onPress={back} />
     <ErrorBanner error={query.error} />
@@ -54,20 +60,20 @@ function TicketDetail({ id, timezone, back }: { id: string; timezone: string; ba
       <Card style={{ gap: 6 }}>
         <Text style={{ fontSize: 19, fontWeight: '700' }}>#{t.number} · {t.tableName ?? 'Masasız'} · {t.openedByName}</Text>
         {t.ticketNote && <Text>{t.ticketNote}</Text>}
-        {t.lines.map(l => <Text key={l.id}>{l.quantity} × {l.name} · {fmtMoney(l.netTotal)} {l.children.map(c => c.name).join(', ')} {l.note}</Text>)}
+        {t.lines.map(l => <Text key={l.id}>{l.quantity} × {l.name} · {money(l.netTotal)} {l.children.map(c => c.name).join(', ')} {l.note}</Text>)}
         {t.removed.map(l => <Text key={l.id}>{l.kind === 'WASTE' ? 'Zayi' : 'İptal'} · {l.quantity} × {l.name} · {l.byName} · {l.reason} {l.note}</Text>)}
-        <Text>İndirim {fmtMoney(t.discountTotal)} · Kampanya {fmtMoney(t.promoTotal)}</Text>
-        <Text>İkram {fmtMoney(t.treatTotal)} · Servis {fmtMoney(t.serviceChargeTotal)}</Text>
-        <Text>Toplam {fmtMoney(t.total)} · Ödenen {fmtMoney(t.paidTotal)}</Text>
-        <Text style={{ fontWeight: '700' }}>Kalan {fmtMoney(t.remaining)} · Bekleyen {fmtMoney(t.pendingTotal)}</Text>
+        <Text>İndirim {money(t.discountTotal)} · Kampanya {money(t.promoTotal)}</Text>
+        <Text>İkram {money(t.treatTotal)} · Servis {money(t.serviceChargeTotal)}</Text>
+        <Text>Toplam {money(t.total)} · Ödenen {money(t.paidTotal)}</Text>
+        <Text style={{ fontWeight: '700' }}>Kalan {money(t.remaining)} · Bekleyen {money(t.pendingTotal)}</Text>
       </Card>
       <SectionTitle>Ödeme geçmişi</SectionTitle>
       {!t.payments.length && <Empty title="Ödeme yok" />}
       {t.payments.map(p => <Card key={p.id} style={{ marginBottom: 8 }}>
-        <Text>{p.name} · {fmtMoney(p.amount)} · {paymentLabels[p.status] ?? p.status}</Text>
+        <Text>{p.name} · {money(p.amount)} · {paymentLabels[p.status] ?? p.status}</Text>
         <Text>{clock(p.createdAt, timezone)} · {p.takenByName} {p.voidReason}</Text>
         {!!p.staffName && <Text>Personel alımı · {p.staffName}</Text>}
-        {!!p.refundedAmount && <Text>İade {fmtMoney(p.refundedAmount)}</Text>}
+        {!!p.refundedAmount && <Text>İade {money(p.refundedAmount)}</Text>}
         {(p.bankName || p.cardLast4) && <Text>{p.bankName} {p.cardLast4 && /^\d{4}$/.test(p.cardLast4) && '•••• ' + p.cardLast4}</Text>}
       </Card>)}
     </>}
@@ -93,10 +99,10 @@ function SalesList({ data, show }: { data: Sales; show(id: string): void }) {
   const when = (s: string) => clock(s, data.timezone);
   const rows: { key: string; title: string; detail: string; id?: string }[] = [];
   function add(r: Ref, label: string, amount: number, detail: string) {
-    rows.push({ id: r.ticketId, key: r.ticketId + '-' + rows.length, title: '#' + r.number + ' · ' + label + ' · ' + fmtMoney(amount), detail });
+    rows.push({ id: r.ticketId, key: r.ticketId + '-' + rows.length, title: '#' + r.number + ' · ' + label + ' · ' + fmtMoney(amount, r.currency), detail });
   }
   if (tab === 'Açık adisyonlar') {
-    for (const r of data.open) add(r, r.name, r.total, when(r.at) + ' · ' + r.staff + ' · Kalan ' + fmtMoney(r.unpaid));
+    for (const r of data.open) add(r, r.name, r.total, when(r.at) + ' · ' + r.staff + ' · Kalan ' + fmtMoney(r.unpaid, r.currency));
   } else if (tab === 'Paketler') {
     for (const r of data.orders) add(r, r.channel, r.total, [when(r.createdAt), orderStates[r.status] ?? r.status, orderStates[r.courier] ?? r.courier,
       orderStates[r.paymentChannel] ?? r.paymentChannel, r.collected ? 'Tahsil edildi' : 'Tahsil edilmedi', r.promisedAt && 'Söz verilen ' + when(r.promisedAt),
@@ -109,25 +115,26 @@ function SalesList({ data, show }: { data: Sales; show(id: string): void }) {
       if (tab === 'Kartlar' && !p.card && !['CARD', 'MEAL_CARD'].includes(p.kind)) continue;
       if (tab === 'Personel alımı' && p.kind !== 'STAFF_POINTS') continue;
       add(p, p.name, p.amount, [when(p.settledAt ?? p.createdAt), paymentLabels[p.status] ?? p.status, p.staffName, p.bankName, p.card,
-        p.refundedAmount ? 'İade ' + fmtMoney(p.refundedAmount) : ''].filter(Boolean).join(' · '));
+        p.refundedAmount ? 'İade ' + fmtMoney(p.refundedAmount, p.currency) : ''].filter(Boolean).join(' · '));
     }
   } else {
-    for (const g of data.breakdowns[tab] ?? []) rows.push({ key: g.name, title: g.name + ' · ' + fmtMoney(g.total),
+    for (const g of data.breakdowns[tab] ?? []) rows.push({ key: g.name + '-' + g.currency, title: g.name + ' · ' + fmtMoney(g.total, g.currency),
       detail: 'Miktar ' + g.quantity.toLocaleString('tr-TR') + ' · Pay %' + g.percent.toLocaleString('tr-TR') });
   }
   const tabs = ['Açık adisyonlar', ...loss, 'Paketler', 'Ödemeler', 'Kartlar', 'Personel alımı', ...Object.keys(data.breakdowns)];
   return <>
     <Card style={{ gap: 6 }}>
-      <Text style={{ fontWeight: '800', fontSize: 24 }}>Net ciro {fmtMoney(data.revenue)}</Text>
+      <Text style={{ fontWeight: '800', fontSize: 24 }}>Net ciro {totalText(data)}</Text>
       <Text>{data.receipts} fiş · Hesap başına {data.perReceipt.toLocaleString('tr-TR')} ürün</Text>
-      {data.cost && <Text>Stok hareketi maliyeti {fmtMoney(data.cost.amount)} · {data.cost.missing} eksik fiyat · {data.cost.untracked} takipsiz fiş</Text>}
+      {data.cost && <Text>Stok hareketi maliyeti {fmtMoney(data.cost.amount, data.currency)} · {data.cost.missing} eksik fiyat · {data.cost.untracked} takipsiz fiş</Text>}
     </Card>
+    {data.currency === undefined && <Banner tone="warning">Para birimi bu sunucudan gelmiyor. Tutarlar birimsiz yazıldı.</Banner>}
     <SectionTitle>Satış ayrıntıları</SectionTitle>
     <ScrollView horizontal showsHorizontalScrollIndicator>
       <ChoiceChips label="Görünüm" value={tab} onChange={v => { setTab(v); setLimit(30); setPerson(''); }}
         items={tabs.map(key => {
-          const total = data.lossTotals.find(l => l.name === key);
-          return { key, label: total ? key + ' ' + fmtMoney(total.total) : key };
+          const totals = data.lossTotals.filter(l => l.name === key).map(l => fmtMoney(l.total, l.currency));
+          return { key, label: [key, totals.join(' + ')].filter(Boolean).join(' ') };
         })} />
     </ScrollView>
     {loss.includes(tab) && entries.length > 0 && <ChoiceChips label="İşlemi yapan" value={person} onChange={setPerson}
@@ -144,12 +151,12 @@ function SalesList({ data, show }: { data: Sales; show(id: string): void }) {
   </>;
 }
 
-type Totals = { currency: string | null; revenue: number | null; receipts: number; currencyTotals: { currency: string; revenue: number; receipts: number }[] };
+type Totals = { currency: string | null; revenue: number | null; receipts: number; currencyTotals: CurrencyTotal[] };
 type AllSales = Totals & { branches: (Totals & { branchId: string; branch: string; business: string; localFrom: string; localTo: string })[] };
 
 /** Tutar; birden çok para birimi varsa toplanmaz, her birim ayrı yazılır. */
-const totalText = (x: Totals) => x.revenue !== null ? fmtMoney(x.revenue, x.currency ?? undefined)
-  : x.currencyTotals.map(c => fmtMoney(c.revenue, c.currency)).join(' + ');
+const totalText = (x: Unit & { revenue: number | null; currencyTotals?: CurrencyTotal[] }) => x.revenue !== null ? fmtMoney(x.revenue, x.currency)
+  : (x.currencyTotals ?? []).map(c => fmtMoney(c.revenue, c.currency)).join(' + ');
 const span = (b: { localFrom: string; localTo: string }) => b.localFrom.replace('T', ' ') + ' – ' + b.localTo.replace('T', ' ');
 
 /** Kapsamdaki bütün şubelerin toplamı ve şube satırları; satıra dokununca o şubenin ayrıntısı açılır. */

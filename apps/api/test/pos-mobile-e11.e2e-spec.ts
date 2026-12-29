@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { createTestApp, signup, SignedUp } from './helpers';
+import { pos5Setup } from './pos5-kit';
 import { posKit } from './pos-helpers';
 
 jest.setTimeout(120000);
@@ -73,5 +74,39 @@ describe('E11 · yönetici telefonu', () => {
     await api(manager).post(url).send(decision).expect(409);
     const history = (await api(manager).get('/pos/approvals').expect(200)).body.rows;
     expect(history).toContainEqual(expect.objectContaining({ id, decidedVia: 'APP', decisionNote: decision.note, decision: 'REJECTED' }));
+  });
+});
+
+describe('E11 · tek şubede birden çok para birimi', () => {
+  let k: Awaited<ReturnType<typeof pos5Setup>>;
+  beforeAll(async () => { k = await pos5Setup('Birim', ['STOCK']); });
+  afterAll(async () => { await k?.close(); });
+
+  it('eski birimli satış ve açık adisyon kendi biriminde kalır, toplanmaz', async () => {
+    const { A, M, items, methods, db } = k, panel = k.kit.api(A);
+    const report = async () => (await panel.get(`/pos-admin/mobile/${A.branchId}/sales`).query({ period: 'today' }).expect(200)).body;
+    const unit = async (id: string) => (await panel.get('/pos-admin/tickets/' + id).expect(200)).body.currency;
+    expect(await report()).toMatchObject({ revenue: 0, currency: 'TRY', currencies: [], currencyTotals: [] });
+
+    const sold = [];
+    for (let i = 0; i < 2; i++) sold.push((await k.kit.cmd(M(), await k.ticketWith(M(), [[items.tatli, 1]], false), { type: 'PAY', paymentMethodId: methods.cash.id })).ticket);
+    const open = await k.ticketWith(M(), [[items.tatli, 1]]);
+    const total = sold[0].total;
+    const one = await report();
+    expect(one).toMatchObject({ revenue: 2 * total, receipts: 2, currency: 'TRY', currencies: ['TRY'] });
+    expect(one.cost).not.toBeNull();
+
+    // İşletmenin birimi eskiden avroydu: ilk satışın kayıtlı birimi avro kaldı.
+    await db.query(`UPDATE sales SET currency = 'EUR' WHERE id = (SELECT sale_id FROM pos_tickets WHERE id = $1)`, [sold[0].id]);
+    const mixed = await report();
+    expect(mixed).toMatchObject({ revenue: null, receipts: 2, currency: null, currencies: ['EUR', 'TRY'], cost: null,
+      currencyTotals: [{ currency: 'EUR', revenue: total, receipts: 1 }, { currency: 'TRY', revenue: total, receipts: 1 }] });
+    expect(mixed.open).toEqual([expect.objectContaining({ ticketId: open.id, currency: 'TRY' })]);
+    expect(Object.fromEntries(mixed.payments.map((p: any) => [p.ticketId, p.currency]))).toEqual({ [sold[0].id]: 'EUR', [sold[1].id]: 'TRY' });
+    expect(mixed.payments[0]).not.toHaveProperty('saleId');
+    for (const name of ['Ürünler', 'Ödeme tipleri', 'Kanallar', 'Personel satışları']) {
+      expect(mixed.breakdowns[name].map((g: any) => [g.currency, g.total, g.percent]).sort()).toEqual([['EUR', total, 100], ['TRY', total, 100]]);
+    }
+    expect(await Promise.all([sold[0], sold[1], open].map(t => unit(t.id)))).toEqual(['EUR', 'TRY', 'TRY']);
   });
 });

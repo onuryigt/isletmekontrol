@@ -78,7 +78,7 @@ export class MobilePosController {
     return this.db.run(access, async tx => {
       const branch = await coveredBranch(tx, access, id, ['SALES_VIEW']);
       await requirePosBranch(tx, access.accountId, branch.id);
-      return mobileReport(tx, access.accountId, id, mobilePeriod(branch, query, new Date()), access.coversBranch('STOCK_VIEW', branch));
+      return mobileReport(tx, access.accountId, branch, mobilePeriod(branch, query, new Date()), access.coversBranch('STOCK_VIEW', branch));
     }, { timeoutMs: 30000 });
   }
 
