@@ -30,6 +30,19 @@ function show(initial: DrawerView, changes: Partial<State> = {}, openingPresets?
   return { post, get, lock };
 }
 describe('Kasa ekranı', () => {
+  it('kasa sınırı aşılınca tutar açıklamadan uyarır, gider girişini engellemez', async () => {
+    const cashLimit = { over: true, cash: 987654, limit: 900000, excess: 87654 };
+    show('expense', { canReport: false, cashLimit });
+    const alert = await screen.findByText(/Kasada nakit birikti/);
+    expect(alert.closest('[role="status"]')).toBeVisible();
+    expect(alert.textContent).not.toMatch(/\d/);
+    expect(screen.getByText('Sarf')).toBeVisible();
+  });
+  it.each([undefined, { over: false }])('sınır aşılmadığında veya eski sunucuda uyarmaz (%j)', async cashLimit => {
+    show('expense', { cashLimit });
+    await screen.findByText('Sarf');
+    expect(screen.queryByText(/Kasada nakit birikti/)).toBeNull();
+  });
   it('sonuç gösterildikten 10 saniye sonra PIN ekranına döner', () => {
     vi.useFakeTimers();
     const dismiss = vi.fn();
