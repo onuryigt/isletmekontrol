@@ -1,3 +1,4 @@
+import { useItemCurrency } from './itemCurrency';
 /**
  * Bir seçim grubunun bölümü (seçenek penceresi ve set menü penceresi ortak):
  * başlık, kural rozeti ("Zorunlu · 1 seçin"), seçenek düğmeleri.
@@ -34,6 +35,7 @@ export const OptionGroupSection = forwardRef<HTMLElement, OptionGroupSectionProp
   { group, picks, state, onToggle, onStep, active, headingLevel = 'h3', titlePrefix, onFocusGroup },
   ref,
 ) {
+  const currency = useItemCurrency();
   const ds = useDs();
   const ring = useFocusRing();
   const headingId = useId();
@@ -121,7 +123,7 @@ export const OptionGroupSection = forwardRef<HTMLElement, OptionGroupSectionProp
           const soldOut = !!o.soldOut;
           const blocked = !on && ((!single && state.full) || soldOut);
           const repeat = group.allowRepeat && !single;
-          const delta = deltaText(o.priceDelta);
+          const delta = deltaText(o.priceDelta, currency);
           return (
             <Box key={o.id} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }}>
               <ButtonBase

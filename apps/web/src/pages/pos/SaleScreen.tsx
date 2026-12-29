@@ -1,3 +1,4 @@
+import { ItemCurrency } from './itemCurrency';
 import { useLegacyMenu } from './useLegacyMenu';
 import { touchKeyboardDevice } from './keyboardPolicy';
 import { fmtMoney } from '../../lib/format';
@@ -2016,6 +2017,7 @@ export function SaleScreen({
           }}
         />
         <CatalogPane
+          currency={pkg?.terminal?.currency}
           timezone={pkg?.terminal?.timezone}
           tabs={legacy.notice || typeSelector ? <>{tabs}{typeSelector}{legacy.notice}</> : tabs}
           subtract={subtract}
@@ -2038,6 +2040,7 @@ export function SaleScreen({
           onDetail={openDetail}
         />
         <TicketPanel
+          currency={pkg?.terminal?.currency}
           awaitingPrices={!pkg && !!legacy.notice && !lines.length && off.entries.some(e => e.cmd?.type === 'ADD_ITEM')}
           orderType={typeName || (tableMode ? tr('Masada', 'Dine in') : tr('Hızlı satış', 'Quick sale'))}
           onSplit={payAllowed ? () => showPayment(true) : undefined}
@@ -2212,6 +2215,7 @@ export function SaleScreen({
         <Button sx={{ ...footerButtonSx(ds, !receipt), minHeight: 52, fontSize: 15 }} color="inherit" disabled={orderBlocked || (!tableMode && !basket.length) || !lines.length || readOnly} aria-describedby={sendHint ? sendHintId : undefined} onClick={() => void sendOrder()}>{tr('Gönder', 'Send')}</Button>
       </Box>}
 
+      <ItemCurrency.Provider value={pkg?.terminal?.currency}>
       {choice &&
         (choice.item.kind === 'SET' ? (
           <SetMenuDialog
@@ -2285,6 +2289,7 @@ export function SaleScreen({
           onSubmit={(v) => void submitDetail(v)}
         />
       )}
+      </ItemCurrency.Provider>
       {noteLine && (
         <NoteDialog
           lineName={noteLine.name}

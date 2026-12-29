@@ -1,3 +1,4 @@
+import { useItemCurrency } from './itemCurrency';
 /**
  * D1-8 (A·S-08, B·S3): seçeneksiz ürünü eklemeden önce ayrıntı penceresi —
  * not, hazır notlar ve adet. Ürün kutucuğuna uzun basınca ya da köşedeki
@@ -33,6 +34,7 @@ export function DetailAddDialog({
   onClose(): void;
   onSubmit(v: { quantity: number; note: string | null }): void;
 }) {
+  const currency = useItemCurrency();
   const ds = useDs();
   const { t } = useLanguage();
   const food = productFood(item, t);
@@ -52,7 +54,7 @@ export function DetailAddDialog({
         </DialogTitle>
         <DialogContent>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Ayrıntıyla ekle · {fmtMoney(item.price)}
+            Ayrıntıyla ekle · {fmtMoney(item.price, currency)}
           </Typography>
           {food && <Typography sx={{ mb: 1.5, fontWeight: 600, overflowWrap: 'anywhere' }}>{food}</Typography>}
           <NoteField value={note} onChange={setNote} presets={presets} autoFocus onSubmit={() => submit()} />
@@ -77,7 +79,7 @@ export function DetailAddDialog({
             <Button type="submit" variant="contained" disabled={busy || overLimit} sx={{ flex: 2, minHeight: 52, fontWeight: 700, fontSize: 16, justifyContent: 'space-between' }} aria-keyshortcuts="Enter">
               <span>{busy ? 'Ekleniyor…' : 'Adisyona ekle'}</span>
               <Box component="span" sx={{ ...displayNumberSx, fontSize: 16, color: 'inherit', ml: 1 }}>
-                {fmtMoney(item.price * qty)}
+                {fmtMoney(item.price * qty, currency)}
               </Box>
             </Button>
           </Stack>

@@ -102,9 +102,9 @@ export function Initials({ text, size = 40, muted }: { text: string; size?: numb
 }
 
 /** Seçim fiyat farkı: "+₺15,00", "−₺10,00"; sıfırsa boş. */
-export function deltaText(kurus: number): string {
+export function deltaText(kurus: number, currency?: string): string {
   if (!kurus) return '';
-  return `${kurus > 0 ? '+' : '−'}${fmtMoney(Math.abs(kurus))}`;
+  return `${kurus > 0 ? '+' : '−'}${fmtMoney(Math.abs(kurus), currency)}`;
 }
 
 /** Dokunmaya uygun adet ayarı (−, adet, +). */

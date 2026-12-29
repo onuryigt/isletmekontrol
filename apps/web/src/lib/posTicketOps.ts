@@ -238,8 +238,8 @@ export function ticketDiscountBase(ticket: Pick<Ticket, 'lines' | 'promoTotal'>)
 export const percentText = (bp: number) => `%${(bp / 100).toLocaleString(currentLocale(), { maximumFractionDigits: 2 })}`;
 
 /** İndirim etiketi: "-%10", "-₺15,00". */
-export function discountLabel(d: { type: DiscountType | string; value: number }): string {
-  return d.type === 'PERCENT' ? `-${percentText(d.value)}` : `-${fmtMoney(d.value)}`;
+export function discountLabel(d: { type: DiscountType | string; value: number }, currency?: string): string {
+  return d.type === 'PERCENT' ? `-${percentText(d.value)}` : `-${fmtMoney(d.value, currency)}`;
 }
 
 /** Yüzde girişi: "10", "12,5", "%7.5" → on binde (1250). 0 < yüzde ≤ 100, en çok 2 ondalık. */
@@ -251,12 +251,12 @@ export function parsePercentInput(text: string): number | null {
 }
 
 /** Servis ücreti tanımı: "%10", "₺50,00 sabit", "kişi başı ₺20,00". */
-export function serviceChargeText(p: { serviceChargeType: string; serviceChargeValue: number } | { type: string; value: number }): string {
+export function serviceChargeText(p: { serviceChargeType: string; serviceChargeValue: number } | { type: string; value: number }, currency?: string): string {
   const type = 'type' in p ? p.type : p.serviceChargeType;
   const value = 'value' in p ? p.value : p.serviceChargeValue;
   if (type === 'PERCENT') return percentText(value);
-  if (type === 'PER_GUEST') return translate('kişi başı {tutar}', { tutar: fmtMoney(value) });
-  if (type === 'FIXED') return `${fmtMoney(value)} sabit`;
+  if (type === 'PER_GUEST') return translate('kişi başı {tutar}', { tutar: fmtMoney(value, currency) });
+  if (type === 'FIXED') return `${fmtMoney(value, currency)} sabit`;
   return '';
 }
 

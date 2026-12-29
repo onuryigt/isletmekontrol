@@ -319,6 +319,21 @@ describe('ödeme ekranı (POS-5)', () => {
     expect(screen.queryByText('Yeni müşteri')).toBeNull();
   });
 
+  it.each(['USD', 'EUR'])('ürün kutusu ve adisyon oturumdaki eski lira yerine güncel menü birimini gösterir (%s)', async currency => {
+    const srv = payServer();
+    const symbol = currency === 'EUR' ? '€' : '$';
+    renderPos({ ...srv.routes, 'GET /pos/menu/terminal': { ...pkg, terminal: { ...terminal, currency } } });
+    await addItems(srv, ['Tost']);
+    const tile = screen.getByRole('button', { name: /^Tost, [^0-9]/ });
+    expect(tile.getAttribute('aria-label')).toContain(symbol + '60,00');
+    expect(tile).toHaveTextContent(symbol + '60');
+    const line = screen.getByRole('button', { name: /^Tost, 1 adet/ });
+    expect(line.getAttribute('aria-label')).toContain(symbol + '60,00');
+    await userEvent.click(screen.getByRole('button', { name: 'Toplam dökümü' }));
+    expect(screen.getByLabelText('KDV')).toHaveTextContent(symbol);
+    expect(document.body.textContent).not.toContain('₺60');
+  });
+
   it('nakit sınırı eşit ilk payı geçirir, ikinci pay ve F8 toplam sınırını aşamaz', async () => {
     const srv = payServer({ ops: { ...opsOf(), cashLimit: { mode: 'BLOCK', limit: 3750 } } });
     renderPos(srv.routes);
