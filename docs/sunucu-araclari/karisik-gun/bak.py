@@ -39,6 +39,8 @@ for t in T:
 bad('ödeme toplam',sum(P.values()),g-r)
 # 28 Aralık kuralı: tamamen ödenmeze düşen adisyonda ikram liste değeridir; indirimi ve servisi ayrıca sayılmaz.
 full=[t for t in paid if up(t) and up(t)==t['total']];Fd=sum(t['discountTotal'] for t in full);U+=Fd-sum(t['serviceChargeTotal'] for t in full)
+# Kısmen ödenmezde de ikram ürün değeridir: servis payı düşer.
+U-=sum(round(up(t)*t['serviceChargeTotal']/t['total']) for t in paid if up(t) and up(t)!=t['total'])
 bad('indirim',(L['discount'],A['branches']['totals']['discount'],A['summary']['totals']['discount'],sl['discount']),(sum(t['discountTotal'] for t in paid)+Pu-Fd,)*4)
 bad('ikram',(L['treat'],A['treats']['totals']['value'],sl['treatValue']),(sum(t['treatTotal'] for t in paid)+U,)*3)
 bad('bahşiş',L['tip'],sum(t['tipTotal'] for t in paid))
