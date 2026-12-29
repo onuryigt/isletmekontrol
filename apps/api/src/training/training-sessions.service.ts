@@ -5,6 +5,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { changeRows, rowsOf } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { foldTr, trContains } from '../db/tr-search';
 import { NotificationsService } from '../notifications/notifications.service';
 import { memberAccesses } from '../notifications/recipients';
 import { coversPerson } from '../workforce/workplace';
@@ -142,6 +143,14 @@ export class TrainingSessionService {
     });
   }
 
+  /** Kişinin görebildiği katılımcılar; arama da yalnız bunların adına bakar. */
+  private shownAttendees(access: Access, rows: AttendeeRow[], ctx: TrainingCtx, canManage: boolean): AttendeeRow[] {
+    return rows.filter((r) => {
+      const p = ctx.personById.get(r.membershipId);
+      return canManage || (p ? this.training.sees(access, p) : false);
+    });
+  }
+
   private async loadSession(tx: Tx, id: string): Promise<SessionRow> {
     const s = await tx.trainingSession.findUnique({ where: { id } });
     if (!s) throw new NotFoundException('Oturum bulunamadı.');
@@ -256,8 +265,14 @@ export class TrainingSessionService {
     this.requireRead(access);
     return this.db.run(access, async (tx) => {
       const ctx = await this.training.context(tx);
+      const term = q.q?.trim();
+      // Aday oturumlar veritabanında seçilir: liste sınırının dışında kalan eski oturum da bulunur.
+      const courses = term ? (await tx.trainingCourse.findMany({ where: trContains('title', term), select: { id: true } })).map((c) => c.id) : [];
+      const people = term ? [...ctx.personById.values()].filter((p) => foldTr(p.name).includes(foldTr(term))).map((p) => p.membershipId) : [];
+      const invited = term ? (await tx.trainingSessionAttendee.findMany({ where: { OR: [{ membershipId: { in: people } }, trContains('personName', term)] }, select: { sessionId: true }, distinct: ['sessionId'] })).map((a) => a.sessionId) : [];
       const sessions = await tx.trainingSession.findMany({
-        where: { ...(q.status ? { status: q.status } : {}), ...(q.branchId ? { branchId: q.branchId } : {}), ...(q.courseId ? { courseId: q.courseId } : {}) },
+        where: { ...(q.status ? { status: q.status } : {}), ...(q.branchId ? { branchId: q.branchId } : {}), ...(q.courseId ? { courseId: q.courseId } : {}),
+          ...(term ? { OR: [trContains('title', term), trContains('trainerName', term), trContains('location', term), { courseId: { in: courses } }, { id: { in: invited } }] } : {}) },
         orderBy: { startsAt: 'desc' },
         take: 300,
       });
@@ -266,7 +281,10 @@ export class TrainingSessionService {
       const by = new Map<string, AttendeeRow[]>();
       for (const a of att) by.set(a.sessionId, [...(by.get(a.sessionId) ?? []), a]);
       const titles = await this.courseTitles(tx, sessions.map((s) => s.courseId));
-      const visible = sessions.filter((s) => this.canSeeSession(access, s, by.get(s.id) ?? [], ctx));
+      const has = (text: string | null | undefined) => !!text && foldTr(text).includes(foldTr(term!));
+      const found = (s: SessionRow) => !term || has(s.title) || has(s.trainerName) || has(s.location) || has(s.courseId && titles.get(s.courseId))
+        || this.shownAttendees(access, by.get(s.id) ?? [], ctx, this.canManageSession(access, s, ctx)).some((r) => has(ctx.personById.get(r.membershipId)?.name ?? r.personName));
+      const visible = sessions.filter((s) => this.canSeeSession(access, s, by.get(s.id) ?? [], ctx) && found(s));
       return {
         canManage: access.has(MANAGE),
         items: visible.map((s) => ({ ...this.sessionView(s, by.get(s.id) ?? [], ctx, s.courseId ? (titles.get(s.courseId) ?? null) : null), canManage: this.canManageSession(access, s, ctx) })),
@@ -290,11 +308,7 @@ export class TrainingSessionService {
         canManage,
         checkInCode: canManage && s.status === 'PLANNED' ? s.checkInCode : null,
         checkInOpen: checkInOpen(s, new Date()),
-        attendees: rows
-          .filter((r) => {
-            const p = ctx.personById.get(r.membershipId);
-            return canManage || (p ? this.training.sees(access, p) : false);
-          })
+        attendees: this.shownAttendees(access, rows, ctx, canManage)
           .sort((a, b) => (order[a.rsvp] ?? 9) - (order[b.rsvp] ?? 9) || (a.waitlistedAt?.getTime() ?? 0) - (b.waitlistedAt?.getTime() ?? 0) || a.personName.localeCompare(b.personName, 'tr'))
           .map((r) => ({
             membershipId: r.membershipId,
