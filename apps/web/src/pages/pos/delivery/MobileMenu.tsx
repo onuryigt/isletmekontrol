@@ -410,7 +410,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage }: { onLangu
         const result = await api.post<Receipt>('/order', { session, ...coords, ...(line ? { line } : { lines: cart }), ticketToken: m.ticketToken, requestId: requestId.current,
           ...(guestName.trim() ? { guestName: guestName.trim() } : {}), ...(askPlace && place ? { place } : {}), ...(callNumber && number ? { callNumber: number } : {}),
           ...(member ? { member: true } : {}), ...(points ? { loyaltyAmount: points.amount } : {}), ...(points?.rewards ? { loyaltyLine: spend.line ?? points.rewards[0].line } : {}) });
-        change([]); setCurrent(''); setReceipts(prev => [{ ...result, id: result.id || requestId.current, status: result.status ?? 'PENDING' }, ...prev]);
+        change([]); setCurrent(''); setReceipts(prev => [{ ...result, currency: result.currency ?? m.currency, id: result.id || requestId.current, status: result.status ?? 'PENDING' }, ...prev]);
       } else {
         await api.post('/call', { session, ...coords, kind }); setNotice('İsteğiniz iletildi.');
       }
@@ -450,7 +450,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage }: { onLangu
     observer.observe(node);
     return () => { active = false; observer.disconnect(); setBasketTitleVisible(false); };
   }, [watchBasket]);
-  if (reset && receipts[0]) return <main className="p7 full kiosk"><Tracking currency={m.currency} lang={lang} api={api} session={session} receipt={receipts[0]} reset={reset} /></main>;
+  if (reset && receipts[0]) return <main className="p7 full kiosk"><Tracking lang={lang} api={api} session={session} receipt={receipts[0]} reset={reset} /></main>;
   if (reset && askPlace && !place) return <PlaceChoice lang={lang} name={m.name} theme={q.theme} onPick={setPlace} onCancel={reset} />;
   if (reset && login && entry) return <MemberEntry login={login} only={entry === 'sms' ? 'sms' : undefined} theme={q.theme} api={api} auth={{ session, ticketToken: m.ticketToken }} reset={reset}
     onDone={who => { setNotice(''); signIn(who); }} onClose={() => setEntry(undefined)}
@@ -476,7 +476,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage }: { onLangu
         {login && orderable && !member && <button disabled={busy} onClick={() => setEntry('any')}>Üye girişi</button>}
         {!!home?.length && (area || narrowed) && <button onClick={() => { setSearch(''); setPicked([]); setCurrent(''); setArea(null); }}>{w.home}</button>}
       </div>}
-      {receipts.map(r => <Tracking currency={m.currency} lang={lang} key={r.id} receipt={r} api={api} session={session} />)}
+      {receipts.map(r => <Tracking lang={lang} key={r.id} receipt={r} api={api} session={session} />)}
       {m.wifiNetworks?.length ? <WifiCards networks={m.wifiNetworks} /> : q.wifi && <details><summary>Wi-Fi</summary>{q.wifi}</details>}
       {q.calls && m.table && <nav>{[['WAITER', w.waiter], ['BILL', w.bill], ['WATER', w.water]].map(([k, t]) => <button key={k} disabled={busy} onClick={() => send(k)}>{t}</button>)}</nav>}
       {m.table && q.orders && !m.ticketToken && <p>Masada açık adisyon yok. <button onClick={() => window.location.reload()}>Yenile</button></p>}

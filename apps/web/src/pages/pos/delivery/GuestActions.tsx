@@ -8,8 +8,9 @@ import { CustomFeedback, useGuestForm } from './GuestFeedbackForm';
 type Payment = { amount: number; points: number; remaining: number; paid: boolean };
 type OrderState = { number: string; status: string };
 type TrackingResult = OrderState & { payment?: (Payment & { refunded: number }) | null };
-export type Receipt = OrderState & { id: string; orderNumber?: string; loyalty?: Payment };
-export function Tracking({ currency, receipt, api, session, reset, lang = 'tr' }: { currency?: string; lang?: string; receipt: Receipt; api: Client; session: string; reset?: () => void }) {
+export type Receipt = OrderState & { currency?: string; id: string; orderNumber?: string; loyalty?: Payment };
+export function Tracking({ receipt, api, session, reset, lang = 'tr' }: { lang?: string; receipt: Receipt; api: Client; session: string; reset?: () => void }) {
+  const { currency } = receipt;
   const w = guestWords(lang);
   const stages: Record<string, string> = {
     PENDING: w.pending, APPROVED: w.approved, REJECTED: w.rejected, QUEUED: w.queued,
