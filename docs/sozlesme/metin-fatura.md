@@ -25,7 +25,8 @@ birimi ve genel toplama karşılık gelir. Belge bilgisi `Fatura No;A1` ya da `F
 
 Tedarikçinin adı ve vergi numarası yalnız dosyada dayanağı varsa yazılır: `Satıcı`, `Tedarikçi` ya da `Firma` yazısının
 altında, adı satıcıyı söyleyen alanda ya da alıcının numarası ayrıca yazılıysa ondan önceki tek numarada. `Alıcı`, `Sayın`,
-`Fatura Adresi`, `Teslimat` gibi yazıların altındaki numara tedarikçiye yazılmaz. Kimin olduğu belli olmayan numara boş kalır ve
+`Fatura Adresi`, `Teslimat` gibi yazıların altındaki numara tedarikçiye yazılmaz. Satıcının adından sonra adres, iletişim ya da tanınan alan
+olmayan bir yazı gelirse (`Abone`, `Yetkili Kişi`) satıcının bölümü orada biter. Kimin olduğu belli olmayan numara boş kalır ve
 `supplierTaxId` işaretlenir; kişi elle seçer.
 
 Serbest metin: her satırda `Domates 5 kg x 40,00 TL KDV %1`.
@@ -45,6 +46,9 @@ sütunlar kaymış olabilir: satırın alanları işaretlenir ve `draft.warnings
 Para birimi yazılı alandan, yoksa tutarların ya da sütun başlığının yanındaki işaretten (`12,50 USD`, `€40`, `Birim Fiyat
 (USD)`) okunur. Dosyada hiç yazmıyorsa `draft.currency` null döner ve tutarlar işletmenin para biriminde sayılır; birden çok
 para birimi varsa `currency` işaretlenir.
+
+Kalem tablosunun içindeki toplam ve vergi satırları (`Hesaplanan KDV`, `KDV Matrahı`, `Toplam İskonto`) ürün sayılmaz: adı yalnız bu
+sözcüklerden oluşan ve yanında tek sayı bulunan satır atlanır. Kalemler ödenecek tutarı tutturmuyorsa taslak uyarır.
 
 ## JSON
 

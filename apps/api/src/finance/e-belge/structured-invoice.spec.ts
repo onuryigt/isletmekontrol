@@ -84,6 +84,15 @@ describe('HTML faturadan taslak', () => {
     expect(two.supplierTaxId).toBe('1234567890');
   });
 
+  it('aynı tabloda satıcıdan sonra gelen başka bölümün numarası yazılmaz; toplam satırı ürün olmaz', () => {
+    const items = '<table><tr><th>Ürün<th>Miktar<th>Fiyat<th>Tutar<tr><td>Un<td>2<td>10,00<td>20,00<tr><td colspan=3>Hesaplanan KDV<td>4,00</table>';
+    const at = (rows: string[]) => draftFromFile(Buffer.from(`<table>${rows.map((r) => `<tr><td>${r}</td></tr>`).join('')}</table>${items}`));
+    for (const title of ['Sipariş Veren', 'Muhatap', 'Nihai Tüketici', 'Abone']) expect(at(['Satıcı', 'Un Ltd', title, 'VKN: 9999999999']).supplierTaxId).toBeNull();
+    expect(at(['Satıcı', 'Un Ltd', 'VKN: 1234567890', 'Muhatap', 'VKN: 9999999999']).supplierTaxId).toBe('1234567890');
+    expect(at(['Satıcı<td>Abone', 'Un Ltd<td>Ali', '<td>VKN: 9999999999']).supplierTaxId).toBeNull();
+    expect(at(['Satıcı']).lines.map((l) => l.productName)).toEqual(['Un']);
+  });
+
   it('yan yana iki taraf aynı satırdaysa hangisinin olduğu tahmin edilmez', () => {
     for (const row of ['<td>Satıcı<td>Alıcı', '<td>Alıcı<td>Satıcı']) expect(html(`<table><tr>${row}<tr><td>VKN: 9999999999<td></table>${LINES}`).supplierTaxId).toBeNull();
   });
