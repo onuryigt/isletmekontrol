@@ -14,3 +14,14 @@ export function discountServiceMatches(ticket: Ticket, goodsNet: number, before?
   const amount = serviceChargeAmount(goodsNet, charge.type, charge.value, ticket.guestCount);
   return Number.isSafeInteger(amount) && charge.amount === amount && ticket.serviceChargeTotal === amount;
 }
+
+/** Yalnız servisi değiştirirken ürünlerin neti, teslimat ve önceki ödeme sabit kalır. */
+export function serviceChangeMatches(before: Ticket, after: Ticket, remove: boolean) {
+  const net = before.total - (before.serviceChargeTotal ?? before.serviceCharge?.amount ?? 0);
+  const fees = before.lines.reduce((sum, line) => line.kind === 'FEE'
+    ? sum + (line.netTotal ?? line.displayTotal ?? line.total) : sum, 0);
+  if (!Number.isSafeInteger(net) || net < 0 || before.paidTotal !== after.paidTotal) return false;
+  if (remove) return after.serviceCharge === null && after.serviceChargeTotal === 0 && after.total === net;
+  return !!after.serviceCharge && (after.serviceCharge.type !== 'PER_GUEST' || before.guestCount === after.guestCount) &&
+    discountServiceMatches(after, net - fees) && after.total === net + after.serviceCharge.amount;
+}

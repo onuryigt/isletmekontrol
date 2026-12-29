@@ -1,3 +1,4 @@
+import { serviceChangeMatches } from './discountService';
 import { ReasonDialog, type ReasonResult } from '../ReasonDialog';
 import { approvalHint, approvalRequest, errorCode, reasonError } from '../../../lib/posTicketOps';
 import { useApproval } from './useApproval';
@@ -219,6 +220,9 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
             : { type: 'SERVICE_CHARGE', serviceCharge: step.action });
           if (!result) return null;
         }
+        if (step.type === 'SERVICE_CHARGE' && !serviceChangeMatches(opened, result, removing)) {
+          throw new UserError(t('Adisyon değişti. Önceki adımları kontrol edin.', 'Ticket changed. Review completed steps.'));
+        }
         if (discount && !(discount.categoryRates?.length
           ? categoryTicketMatches(latest.current.deps.discountMenu, result, discount, opened)
           : ticketDiscountMatches(result, discount, opened))) {
@@ -232,6 +236,12 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
         }
         changed = true;
         if (!await waitForTicket(result)) throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
+        if (step.type === 'SERVICE_CHARGE') {
+          const shown = latest.current.deps.server;
+          if (!shown || shown.total !== result.total || !serviceChangeMatches(opened, shown, removing)) {
+            throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
+          }
+        }
         if (discount?.categoryRates?.length) {
           const { server: shown, discountMenu } = latest.current.deps;
           if (!shown || shown.total !== result.total || !categoryTicketMatches(discountMenu, shown, discount, opened)) {

@@ -430,7 +430,7 @@ async function beforePayment(first: PayButton['steps'][number], initial = ticket
 
 it.each(['indirim', 'servis', 'kasiyer değişti', 'tutar değişti'] as const)('sunucu yanıtından sonra ekran güncellenmeden tahsilat açılmaz (%s)', async scenario => {
   const service = scenario === 'servis';
-  const next = service ? { ...ticket, version: 6, total: 5500 } : discounted;
+  const next = service ? { ...withService, version: 6 } : discounted;
   const { run, update, runPay, notify } = await beforePayment(service
     ? { type: 'SERVICE_CHARGE', action: 'APPLY' } : { type: 'DISCOUNT', discountId: 'meal' });
   const accept = await screen.findByRole('button', { name: 'Devam et' });
@@ -918,6 +918,30 @@ it.each(['vazgeç', 'adisyon değişti', 'bağlantı kesildi'])('servis sebebi s
   expect(runPay).not.toHaveBeenCalled();
   expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
 });
+
+it.each(['yanlış ücret', 'yanlış toplam', 'ödenen değişti', 'kaldırma', 'ekranda kaldı', 'teslimat'] as const)(
+  'servis komutunda tutarlı görünen hatalı bakiye tahsilata geçmez (%s)', async scenario => {
+    const remove = scenario === 'kaldırma' || scenario === 'ekranda kaldı';
+    const base = scenario === 'teslimat' ? { ...ticket, total: 5600, lines: [...ticket.lines,
+      { ...ticket.lines[0], id: 'fee', name: 'Teslimat', kind: 'FEE', menuItemId: null, total: 600 }] } : ticket;
+    const { run, update, runPay, notify } = await beforePayment({ type: 'SERVICE_CHARGE', action: remove ? 'REMOVE' : 'APPLY' },
+      remove ? withService : base);
+    if (remove) fireEvent.click(await screen.findByText('Misafir talebi'));
+    const accept = await screen.findByRole('button', { name: remove ? /Servis ücretini kaldır ·/ : 'Devam et' });
+    const amount = scenario === 'yanlış ücret' ? 800 : scenario === 'teslimat' ? 560 : 500;
+    const next = remove ? { ...withoutService, total: scenario === 'kaldırma' ? 5500 : 5000 } : {
+      ...base, version: 6, paidTotal: scenario === 'ödenen değişti' ? 100 : 0,
+      total: scenario === 'yanlış toplam' ? 5900 : base.total + amount,
+      serviceCharge: { ...withService.serviceCharge!, amount }, serviceChargeTotal: amount };
+    run.mockResolvedValue(next);
+    await act(async () => { fireEvent.click(accept); });
+    update({ server: scenario === 'ekranda kaldı' ? { ...next, serviceCharge: withService.serviceCharge } : next });
+    await waitFor(() => expect(notify.mock.calls.length > 0 || screen.queryByLabelText('Alınan nakit') !== null).toBe(true));
+    expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+    expect(runPay).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalled();
+  },
+);
 
 it('servis kaldırmada çift basış tek komut gönderir ve güncel tutarı bekler', async () => {
   const { run, runPay, update } = await beforePayment({ type: 'SERVICE_CHARGE', action: 'REMOVE' }, withService);
