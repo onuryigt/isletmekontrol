@@ -1,4 +1,4 @@
-import { ticketBuyer } from '../delivery/customer-card';
+import { ticketBuyer, ticketBuyers } from '../delivery/customer-card';
 import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, Headers, NotFoundException, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Access } from '../../access/access';
@@ -314,7 +314,7 @@ export class FiscalTerminal {
       const orders = await this.service.cloud.orders(tx,c,id);
       const {businessId} = c;
       const mayBill = c.access.coversBranch('POS_TAKE_PAYMENT',{id:branchId,businessId});
-      return {state,documents,offices,groups,lines,orders,buyer:mayBill ? await ticketBuyer(tx,c,id) : null};
+      return {state,documents,offices,groups,lines,orders,buyer:mayBill ? await ticketBuyer(tx,c,id) : null,buyers:mayBill ? await ticketBuyers(tx,c,id) : []};
     });
   }
   @Post('buyer')

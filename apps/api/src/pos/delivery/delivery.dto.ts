@@ -59,6 +59,10 @@ export class CustomerTaxDto {
   @IsOptional() @IsString() @MaxLength(400) address?: string;
   @IsOptional() @IsEmail() @MaxLength(254) email?: string;
 }
+/** Kartın ana kaydı dışındaki fatura bilgisi; adıyla seçilir. */
+export class CustomerTaxEntryDto extends CustomerTaxDto {
+  @IsString() @MaxLength(40) @Matches(/\S/) label!: string;
+}
 /** İşletmenin kendi alanı, ör. "Araç plakası". */
 export class CustomerExtraDto {
   @IsString() @MaxLength(40) @Matches(/\S/) label!: string;
@@ -74,6 +78,8 @@ export class CardFields {
   @IsOptional() @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => CustomerExtraDto) extra?: CustomerExtraDto[] | null;
   @IsOptional() @IsUUID() typeId?: string | null;
   @IsOptional() @IsObject() @ValidateNested() @Type(() => CustomerTaxDto) tax?: CustomerTaxDto | null;
+  /** Ek fatura kayıtları; bütün olarak yazılır, boş dizi hepsini kaldırır. */
+  @IsOptional() @IsArray() @ArrayMaxSize(9) @ValidateNested({ each: true }) @Type(() => CustomerTaxEntryDto) taxes?: CustomerTaxEntryDto[] | null;
   @IsOptional() @IsUUID() partyId?: string | null;
   @IsOptional() @IsUUID() memberId?: string | null;
 }

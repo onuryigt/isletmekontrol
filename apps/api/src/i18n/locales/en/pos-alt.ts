@@ -723,6 +723,7 @@ const sozluk: Record<string, string> = {
   "Müşteriyi cariye ya da üyeye bağlama yetkiniz yok.": "You do not have permission to link a customer to an account or a member.",
   "Üye bu işletmede bulunamadı.": "The member was not found in this business.",
   "Üyenin telefonu yok. Önce üye kartına telefon ekleyin.": "The member has no phone number. Add one to the member's card first.",
+  "Aynı adlı iki fatura kaydı var.": "Two billing records have the same name.",
   "Aynı ek alan iki kez yazılmış.": "The same extra field is entered twice.",
   "Bu müşteri kodu başka bir müşteride.": "This customer code belongs to another customer.",
   "Öteki bütün adresleri zaten {bölge} bölgesi alıyor.": "All other addresses are already covered by the {bölge} zone.",

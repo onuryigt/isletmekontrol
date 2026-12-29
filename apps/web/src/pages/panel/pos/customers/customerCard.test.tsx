@@ -122,6 +122,35 @@ describe('müşteri kartı', () => {
     await waitFor(() => expect(put).toHaveBeenCalledWith('/pos/delivery/s1/customers/c1', { gender: null, extra: [{ label: 'araç PLAKASI', value: '35 X 1' }] }));
   });
 
+  it('ek fatura kaydı eklenir, eksik alan uyarır, ana kayıtla yer değiştirir', async () => {
+    openCard({ taxes: [{ label: 'Yazlık', taxId: '1234567890', kind: 'VKN', title: 'Yazlık Gıda' }], taxCount: 1, promotions: [{ id: 'k1', name: 'Vip indirimi' }] });
+    const info = within(await screen.findByRole('region', { name: 'Müşteri bilgileri' }));
+    expect(info.getByText('Yazlık · 1234567890')).toBeInTheDocument();
+    expect(info.getByText('Vip indirimi')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Düzenle' }));
+    const box = within(screen.getByRole('region', { name: 'Ek fatura kayıtları' }));
+    fireEvent.click(box.getByRole('button', { name: 'Fatura kaydı ekle' }));
+    const second = within(box.getByRole('group', { name: 'Fatura kaydı 2' }));
+    fireEvent.change(second.getByRole('textbox', { name: /Kaydın adı/ }), { target: { value: 'yazlık ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+    expect(second.getByText('Bu ad yukarıda var.')).toBeInTheDocument();
+    expect(second.getByText('Bu alan gerekli.')).toBeInTheDocument();
+    expect(put).not.toHaveBeenCalled();
+    fireEvent.click(box.getByRole('button', { name: 'Fatura kaydı 2: kaldır' }));
+    fireEvent.click(box.getByRole('button', { name: 'Fatura kaydı 1: ana kayıt yap' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(put).toHaveBeenCalledWith('/pos/delivery/s1/customers/c1', {
+      tax: { taxId: '1234567890', title: 'Yazlık Gıda' }, taxes: [{ label: 'Örnek Gıda', taxId: '1234567890', title: 'Örnek Gıda', city: 'İzmir' }],
+    }));
+  });
+
+  it('ek fatura kayıtları eski sunucuda ve yetkisi olmayana forma çıkmaz', async () => {
+    openCard({ taxes: null, taxCount: 2, tax: null, billing: null });
+    expect(await screen.findAllByText('Kayıtlı; görme yetkiniz yok')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Düzenle' }));
+    expect(screen.queryByRole('region', { name: 'Ek fatura kayıtları' })).toBeNull();
+  });
+
   it('eski sunucuda ek bilgi alanları çıkmaz; boş satır gönderilmez, yarım satır uyarır', async () => {
     openCard();
     fireEvent.click(await screen.findByRole('button', { name: 'Düzenle' }));
