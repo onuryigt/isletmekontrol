@@ -11,6 +11,7 @@ import { type KeyboardEvent, useEffect, useId, useRef } from 'react';
 import { useDs } from '../../design/ds';
 import type { BarcodeCandidate } from '../../lib/pos';
 import { fmtMoney } from '../../lib/format';
+import { useItemCurrency } from './itemCurrency';
 
 export interface BarcodeChoice {
   code: string;
@@ -27,6 +28,7 @@ export function barcodeCandidatesOf(details: unknown): BarcodeCandidate[] {
 }
 
 export function BarcodeChoiceDialog({ choice, onPick, onClose }: { choice: BarcodeChoice; onPick(c: BarcodeCandidate): void; onClose(): void }) {
+  const currency = useItemCurrency();
   const ds = useDs();
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'));
@@ -74,7 +76,7 @@ export function BarcodeChoiceDialog({ choice, onPick, onClose }: { choice: Barco
                   refs.current[i] = el;
                 }}
                 onClick={() => onPick(c)}
-                aria-label={`${c.name} (${c.portionName}), ${fmtMoney(c.unitPrice)}`}
+                aria-label={`${c.name} (${c.portionName}), ${fmtMoney(c.unitPrice, currency)}`}
                 aria-keyshortcuts={i < 9 ? String(i + 1) : undefined}
                 sx={{
                   width: '100%',
@@ -109,7 +111,7 @@ export function BarcodeChoiceDialog({ choice, onPick, onClose }: { choice: Barco
                   </Typography>
                 </Box>
                 <Typography fontWeight={600} sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                  {fmtMoney(c.unitPrice)}
+                  {fmtMoney(c.unitPrice, currency)}
                 </Typography>
               </Box>
             </li>

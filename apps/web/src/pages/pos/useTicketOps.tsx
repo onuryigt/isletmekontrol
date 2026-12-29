@@ -101,12 +101,12 @@ interface Pending {
 export const ticketPlace = (name: string | null | undefined, number: number) => (name ? `${name} (#${number})` : `#${number}`);
 
 /** POS-4b: çoklu fiyat değişikliğinin tek bildirimi: "3 kalem değişti, 1 atlandı (Menü ürünü: Kahvaltı tabağı)". */
-export function priceResultText(result: Record<string, unknown> | null, asked: number, price: number): string {
+export function priceResultText(result: Record<string, unknown> | null, asked: number, price: number, currency?: string): string {
   const r = (result ?? {}) as { changed?: number; skipped?: number; skippedLines?: { name: string; message?: string; reason?: string }[] };
   const changed = typeof r.changed === 'number' ? r.changed : asked;
   const skipped = r.skippedLines ?? [];
   const why = skipped.map((x) => `${x.name}: ${(x.message ?? x.reason ?? '').replace(/\.$/, '')}`).join('; ');
-  return `${changed} kalem değişti (${fmtMoney(price)})${skipped.length ? `, ${skipped.length} atlandı (${why})` : ''}.`;
+  return `${changed} kalem değişti (${fmtMoney(price, currency)})${skipped.length ? `, ${skipped.length} atlandı (${why})` : ''}.`;
 }
 
 /** Geri alma bildirimi ve menü metni. */
@@ -134,6 +134,7 @@ const offlineError = () => new ApiError(0, OFFLINE_TEXT, 'OFFLINE');
 let flowSeq = 0;
 
 export interface TicketOpsDeps {
+  currency?: string;
   opsState: OpsState;
   api: PosApi;
   server: Ticket | null;
@@ -303,7 +304,7 @@ export function useTicketOps(d: TicketOpsDeps) {
         quantity: whole ? { max: unpaid, initial: Math.min(qty ?? unpaid, unpaid) } : undefined,
         reasonOptional: (k) => k === 'VOID' && draft,
         effect: (k, q) => ({ label: `${k === 'WASTE' ? 'Zayi' : 'İptal'} edilecek tutar`, amount: lineShare(line, whole ? q : unpaid) }),
-        confirmLabel: (k, q) => `${k === 'WASTE' ? 'Zayi olarak düş' : 'İptal et'} · ${fmtMoney(lineShare(line, whole ? q : unpaid))}`,
+        confirmLabel: (k, q) => `${k === 'WASTE' ? 'Zayi olarak düş' : 'İptal et'} · ${fmtMoney(lineShare(line, whole ? q : unpaid), depsRef.current.currency)}`,
         danger: () => true,
         approvalHint: (k, q) => (k === 'VOID' && draft ? null : approvalHint(ops, k === 'WASTE' ? 'WASTE' : 'LINE_VOID', lineShare(line, whole ? q : unpaid))),
         submit: async (r) => {
@@ -332,7 +333,7 @@ export function useTicketOps(d: TicketOpsDeps) {
         modes: [{ kind: 'TREAT', label: 'İkram' }],
         quantity: whole ? { max: line.quantity, initial: line.quantity } : undefined,
         effect: (_k, q) => ({ label: 'İkram tutarı', amount: lineShare(line, whole ? q : line.quantity) }),
-        confirmLabel: (_k, q) => `İkram et · ${fmtMoney(lineShare(line, whole ? q : line.quantity))}`,
+        confirmLabel: (_k, q) => `İkram et · ${fmtMoney(lineShare(line, whole ? q : line.quantity), depsRef.current.currency)}`,
         approvalHint: (_k, q) => approvalHint(ops, 'TREAT', lineShare(line, whole ? q : line.quantity)),
         submit: async (r) => {
           const partial = whole && r.quantity < line.quantity;
@@ -360,7 +361,7 @@ export function useTicketOps(d: TicketOpsDeps) {
       danger: () => true,
       approvalHint: () => (allDraft ? null : approvalHint(ops, 'TICKET_CANCEL', t.total)),
       submit: async (r) => {
-        const res = await exec({ type: 'CANCEL_TICKET', ...(r.reason ? { reason: r.reason } : {}), ...(r.note ? { reasonNote: r.note } : {}) }, `Adisyon #${t.number} · ${fmtMoney(t.total)}`);
+        const res = await exec({ type: 'CANCEL_TICKET', ...(r.reason ? { reason: r.reason } : {}), ...(r.note ? { reasonNote: r.note } : {}) }, `Adisyon #${t.number} · ${fmtMoney(t.total, depsRef.current.currency)}`);
         if (!res) return;
         setFlow(null);
         depsRef.current.notify({ severity: 'success', text: `Adisyon #${res.number} iptal edildi.` });
@@ -377,10 +378,10 @@ export function useTicketOps(d: TicketOpsDeps) {
       title: 'Servis ücretini kaldır',
       modes: [{ kind: 'DISCOUNT', label: 'Servis ücreti' }],
       effect: () => ({ label: 'Kaldırılacak servis ücreti', amount }),
-      confirmLabel: () => `Servis ücretini kaldır · ${fmtMoney(amount)}`,
+      confirmLabel: () => `Servis ücretini kaldır · ${fmtMoney(amount, depsRef.current.currency)}`,
       approvalHint: () => approvalHint(ops, 'DISCOUNT', amount),
       submit: async (r) => {
-        const res = await exec({ type: 'SERVICE_CHARGE', serviceCharge: 'REMOVE', ...(r.reason ? { reason: r.reason } : {}), ...(r.note ? { reasonNote: r.note } : {}) }, `Servis ücreti ${fmtMoney(amount)}`);
+        const res = await exec({ type: 'SERVICE_CHARGE', serviceCharge: 'REMOVE', ...(r.reason ? { reason: r.reason } : {}), ...(r.note ? { reasonNote: r.note } : {}) }, `Servis ücreti ${fmtMoney(amount, depsRef.current.currency)}`);
         if (!res) return;
         setFlow(null);
         depsRef.current.notify({ severity: 'success', text: 'Servis ücreti kaldırıldı.' });
@@ -788,10 +789,10 @@ export function useTicketOps(d: TicketOpsDeps) {
         blocked={blocked}
         onClose={close}
         onSubmit={async (price, why, note, ids) => {
-          const t = await exec({ type: 'PRICE_OVERRIDE', lineIds: ids ?? [], unitPrice: price, reason: why ?? undefined, ...(note ? { reasonNote: note } : {}) }, `${ids?.length ?? 0} kalem → ${fmtMoney(price)}`);
+          const t = await exec({ type: 'PRICE_OVERRIDE', lineIds: ids ?? [], unitPrice: price, reason: why ?? undefined, ...(note ? { reasonNote: note } : {}) }, `${ids?.length ?? 0} kalem → ${fmtMoney(price, d.currency)}`);
           if (!t) return;
           setFlow(null);
-          depsRef.current.notify({ severity: 'success', text: priceResultText(lastResult('PRICE_OVERRIDE'), ids?.length ?? 0, price) });
+          depsRef.current.notify({ severity: 'success', text: priceResultText(lastResult('PRICE_OVERRIDE'), ids?.length ?? 0, price, d.currency) });
         }}
       />
     );
@@ -809,10 +810,10 @@ export function useTicketOps(d: TicketOpsDeps) {
         blocked={blocked}
         onClose={close}
         onSubmit={async (price, why, note) => {
-          const t = await exec({ type: 'PRICE_OVERRIDE', lineId: line.id, unitPrice: price, reason: why ?? undefined, ...(note ? { reasonNote: note } : {}) }, `${line.name}: ${fmtMoney(line.unitPrice)} → ${fmtMoney(price)}`);
+          const t = await exec({ type: 'PRICE_OVERRIDE', lineId: line.id, unitPrice: price, reason: why ?? undefined, ...(note ? { reasonNote: note } : {}) }, `${line.name}: ${fmtMoney(line.unitPrice, d.currency)} → ${fmtMoney(price, d.currency)}`);
           if (!t) return;
           setFlow(null);
-          depsRef.current.notify({ severity: 'success', text: `${line.name}: fiyat ${fmtMoney(price)} oldu.` });
+          depsRef.current.notify({ severity: 'success', text: `${line.name}: fiyat ${fmtMoney(price, d.currency)} oldu.` });
         }}
       />
     );
@@ -902,6 +903,7 @@ export function useTicketOps(d: TicketOpsDeps) {
 
   const approval = pending ? (
     <ApprovalDialog
+      currency={d.currency}
       key={pending.clientOpId}
       request={pending.req}
       offline={!d.online || d.server?.id !== pending.ticketId || d.membershipId !== pending.membershipId}

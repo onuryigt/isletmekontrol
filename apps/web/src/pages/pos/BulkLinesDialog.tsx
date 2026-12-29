@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import { Alert, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Stack, Typography } from '@mui/material';
 import { fmtMoney } from '../../lib/format';
+import { useItemCurrency } from './itemCurrency';
 import type { Ticket, TicketCommand, TicketLine } from '../../lib/pos';
 import type { PosSettingsValues } from '../../lib/posFloor';
 import { approvalHint, opsErrorText, type TerminalOps } from '../../lib/posTicketOps';
@@ -27,6 +28,7 @@ export function BulkLinesDialog({ ticket, ops, settings, blocked, onClose, submi
   ticket: Ticket; ops: TerminalOps; settings: PosSettingsValues; blocked: string | null;
   onClose(): void; submit(command: TicketCommand, summary: string): Promise<void>;
 }) {
+  const currency = useItemCurrency();
   const title = useId();
   const [ids, setIds] = useState<string[]>([]);
   const [action, setAction] = useState<Action>();
@@ -63,7 +65,7 @@ export function BulkLinesDialog({ ticket, ops, settings, blocked, onClose, submi
     return <ReasonDialog title={`${ids.length} kalem · ${label}`} subtitle={summary}
       modes={[{ kind, label }]} reasons={ops.reasons} settings={settings} ticketNote={ticket.ticketNote}
       effect={() => ({ label: 'Seçilen kalemlerin brüt tutarı', amount: total })}
-      confirmLabel={() => `${label} · ${fmtMoney(total)}`} danger={() => kind !== 'TREAT'}
+      confirmLabel={() => `${label} · ${fmtMoney(total, currency)}`} danger={() => kind !== 'TREAT'}
       approvalHint={() => approvalHint(ops, kind === 'VOID' ? 'LINE_VOID' : kind, total)}
       blocked={blocked} onClose={back}
       onSubmit={({ reason, note }) => send({ type: action, lineIds: ids,
@@ -82,10 +84,10 @@ export function BulkLinesDialog({ ticket, ops, settings, blocked, onClose, submi
           return <FormControlLabel key={l.id} sx={{ width: '100%', minHeight: 48, m: 0 }}
             disabled={paid(l) || (!checked && ids.length >= 100)}
             control={<Checkbox checked={checked} onChange={(_, on) => setIds(old => on ? [...old, l.id] : old.filter(id => id !== l.id))} />}
-            label={`${qtyText(l.quantity)} × ${l.name} · ${fmtMoney(gross(l))}${paid(l) ? ' · Ödeme var' : l.treat ? ' · İkram' : l.discount ? ' · İndirimli' : ''}${l.note ? ' · ' + l.note : ''}`} />;
+            label={`${qtyText(l.quantity)} × ${l.name} · ${fmtMoney(gross(l), currency)}${paid(l) ? ' · Ödeme var' : l.treat ? ' · İkram' : l.discount ? ' · İndirimli' : ''}${l.note ? ' · ' + l.note : ''}`} />;
         })}
       </>}
-      <Typography role="status" sx={{ mt: 1 }}>{ids.length} kalem · Brüt {fmtMoney(total)}</Typography>
+      <Typography role="status" sx={{ mt: 1 }}>{ids.length} kalem · Brüt {fmtMoney(total, currency)}</Typography>
       {!remove && valid && !options.length && <Alert severity="info">Seçilen kalemlerde ortak bir işlem yok.</Alert>}
       {!remove && valid && <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1} mt={1}>
         {options.map(([a, text]) => <Button key={a} variant="outlined" sx={{ minHeight: 48, flexGrow: 1 }}

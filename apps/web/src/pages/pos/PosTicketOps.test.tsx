@@ -1531,3 +1531,41 @@ describe('toplu kalem', () => {
     await waitFor(() => expect(commands).toEqual([{ type: 'REMOVE_DISCOUNT', lineIds: ['a', 'b'] }]));
   });
 });
+
+describe('adisyon işlem para birimi', () => {
+  function openWithCurrency(currency: string) {
+    const srv = opsServer({ kalem: true, ops: baseOps(), lines: [line({ quantity: 2 }),
+      line({ id: 'l-tost', menuItemId: ITEM_TOST, name: 'Tost', unitPrice: 6000 })] });
+    const api = renderPos({ ...srv.routes, 'GET /pos/menu/terminal': { ...pkg, terminal: { ...terminal, currency } } });
+    return openTable1(api);
+  }
+
+  it('avro menüde işlem ve indirim tutarı aynı birimde kalır', async () => {
+    await openWithCurrency('EUR');
+    await openLineTools('Çay');
+    await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
+    const menu = await screen.findByRole('dialog', { name: 'Çay' });
+    expect.soft(menu).toHaveTextContent('€30,00');
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'İndirim' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Çay: indirim' });
+    await userEvent.click(within(dlg).getByRole('tab', { name: 'Tutar' }));
+    const pad = within(dlg).getByRole('group', { name: 'Tutar tuş takımı' });
+    await userEvent.click(within(pad).getByRole('button', { name: '5' }));
+    expect(dlg).toHaveTextContent('EUR');
+    expect(dlg).not.toHaveTextContent('₺');
+    expect(within(dlg).getByLabelText('İndirim tutarı')).toHaveTextContent('−€5,00');
+    expect(within(dlg).getByLabelText('Yeni tutar')).toHaveTextContent('€25,00');
+  });
+
+  it('dolar menüde çoklu fiyat listesi ve giriş alanı liraya dönmez', async () => {
+    await openWithCurrency('USD');
+    await userEvent.keyboard('{F6}');
+    const menu = await screen.findByRole('dialog', { name: 'Adisyon işlemleri' });
+    expect.soft(menu).toHaveTextContent('$90,00');
+    await userEvent.click(within(menu).getByRole('menuitem', { name: /^Fiyat değiştir \(çoklu\)/ }));
+    const dlg = await screen.findByRole('dialog', { name: 'Fiyat değiştir (çoklu)' });
+    expect(dlg).toHaveTextContent('$15,00');
+    expect(dlg).toHaveTextContent('USD');
+    expect(dlg).not.toHaveTextContent('₺');
+  });
+});

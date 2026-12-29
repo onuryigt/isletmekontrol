@@ -14,6 +14,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
+import { useItemCurrency } from './itemCurrency';
 import type { PosSettingsValues } from '../../lib/posFloor';
 import { coveredByTicketNote, errorCode, noteRequired, opsErrorText, type OpsReason, reasonError, type ReasonKind } from '../../lib/posTicketOps';
 import { Kbd, QtyStepper, useFocusRing } from './ui';
@@ -75,6 +76,7 @@ export function ReasonDialog({
   onSubmit(r: ReasonResult): Promise<void>;
   onClose(): void;
 }) {
+  const currency = useItemCurrency();
   const ds = useDs();
   const ring = useFocusRing();
   const titleId = useId();
@@ -256,7 +258,7 @@ export function ReasonDialog({
             <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ px: 1.5, py: 1, borderRadius: '10px', bgcolor: ds.surface2 }}>
               <Typography color="text.secondary">{fx.label}</Typography>
               <Typography aria-label={fx.label} sx={{ fontWeight: 700, fontSize: 20, fontVariantNumeric: 'tabular-nums' }}>
-                {fmtMoney(fx.amount)}
+                {fmtMoney(fx.amount, currency)}
               </Typography>
             </Stack>
           )}
