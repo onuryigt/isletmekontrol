@@ -74,6 +74,17 @@ describe('kurulum sihirbazı', () => {
     expect(biz.body).toMatchObject({ name: 'Kurulum Kafe & Fırın', legalName: 'Kurulum Gıda Ltd. Şti.' });
   });
 
+  it('kurulumda para birimi değişince önceki birime göre girilmiş kurlar kapanır', async () => {
+    const C = await signup(app, 'Birim Kafe', undefined, { branchName: null });
+    const rates = async () => (await api(C).get('/pos-admin/currency-rates').query({ businessId: C.businessId }).expect(200)).body;
+    const save = (currency: string) => api(C).put('/onboarding/business').send({ name: 'Birim Kafe', currency }).expect(200);
+    await api(C).put('/pos-admin/currency-rates').send({ businessId: C.businessId, rates: [{ code: 'EUR', rate: 44 }] }).expect(200);
+    await save('TRY');
+    expect((await rates()).rates).toHaveLength(1);
+    await save('USD');
+    expect(await rates()).toMatchObject({ currency: 'USD', rates: [] });
+  });
+
   it('elle adı verilmiş ya da birden çok şubesi olan işletmede şube adına dokunulmaz', async () => {
     const C = await signup(app, 'Üçüncü Kafe');
     expect((await api(C).get('/onboarding').expect(200)).body.branch.name).toBe('Merkez');
