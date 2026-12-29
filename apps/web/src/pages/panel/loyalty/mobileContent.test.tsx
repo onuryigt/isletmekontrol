@@ -129,3 +129,14 @@ it('eski sunucu: yeni bölümler çıkmaz, yeni alanlar gönderilmez', async () 
   expect(body).toMatchObject({ sortOrder: 0 });
   expect(body).not.toHaveProperty('coverUrl');
 });
+
+it('içerikler tutamaçla da sıralanır; tek içerikte tutamaç çıkmaz', async () => {
+  const api = open(overview({ contents: [content('a', 'Bir'), content('b', 'İki', { sortOrder: 1 }), content('c', 'Üç', { sortOrder: 2 })], intro: [content('t', 'Tek', { kind: 'INTRO' })] }), { 'PUT /mobile-admin/contents/order': {} });
+  const box = await card('Slider');
+  const handle = () => within(box).getByRole('button', { name: 'Bir: sırasını değiştir' });
+  fireEvent.keyDown(handle(), { key: ' ' });
+  fireEvent.keyDown(handle(), { key: 'End' });
+  fireEvent.keyDown(handle(), { key: ' ' });
+  await waitFor(() => expect(api.find('PUT', '/mobile-admin/contents/order')[0]!.body).toEqual({ businessId: 'bz', kind: 'SLIDER', ids: ['b', 'c', 'a'] }));
+  expect(screen.queryByRole('button', { name: 'Tek: sırasını değiştir' })).toBeNull();
+});
