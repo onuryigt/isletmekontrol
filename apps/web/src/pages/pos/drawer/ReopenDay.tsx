@@ -1,5 +1,5 @@
 import { Alert, Box, Button, Stack, TextField } from '@mui/material';
-import { useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { ApiError } from '../../../api/client';
 import { NoteKeyboard } from '../NoteKeyboard';
 import { useLanguage } from '../terminalLanguage';
@@ -19,6 +19,18 @@ export function ReopenDay({ state, api, disabled, run, refresh, currentCashier, 
   const [manager, select] = useState('');
   const [pin, enter] = useState('');
   const [stale, block] = useState<State>();
+  // Yenileme başarısız olsa bile önceki onay yeni denemeye taşınmaz.
+  useLayoutEffect(() => { enter(''); }, [disabled, state]);
+  useEffect(() => {
+    const clearPin = () => enter('');
+    const onVisibility = () => { if (document.hidden) clearPin(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', clearPin);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', clearPin);
+    };
+  }, []);
   const spec = state.dayReopen;
   if (!spec || !state.closed || state.session || spec.day !== state.day || spec.part !== state.part ||
     !Number.isSafeInteger(spec.part) || spec.part < 1 || typeof spec.needsApproval !== 'boolean' ||

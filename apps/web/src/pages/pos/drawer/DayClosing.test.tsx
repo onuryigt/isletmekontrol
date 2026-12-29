@@ -913,6 +913,39 @@ describe('kapanmış iş gününü yeniden açma', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])('yenileme sonrası önceki yönetici PIN ile gün açılamaz (bağlantı hatası %s)', async offline => {
+    const { get, post } = show('cash', { ...closed, dayReopen: { ...spec, needsApproval: true,
+      approvers: [{ membershipId: 'm', name: 'Ada' }] } });
+    const confirm = await begin();
+    fireEvent.click(await button('Ada'));
+    fireEvent.change(screen.getByLabelText('Yönetici PIN'), { target: { value: '1527' } });
+    expect(confirm).toBeEnabled();
+    if (offline) get.mockRejectedValueOnce(new TypeError('offline'));
+    const refresh = await button('Yenile');
+    fireEvent.click(refresh);
+    await waitFor(() => expect(refresh).toBeEnabled());
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText('Yönetici PIN')).toHaveValue('');
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it.each(['visibilitychange', 'pagehide'])('kasa arka plana gidince yönetici PIN silinir, gerekçe korunur (%s)', async event => {
+    const { post } = show('cash', { ...closed, dayReopen: { ...spec, needsApproval: true,
+      approvers: [{ membershipId: 'm', name: 'Ada' }] } });
+    const confirm = await begin();
+    fireEvent.click(await button('Ada'));
+    fireEvent.change(screen.getByLabelText('Yönetici PIN'), { target: { value: '1527' } });
+    expect(confirm).toBeEnabled();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    try { fireEvent(event === 'pagehide' ? window : document, new Event(event)); } finally { hidden.mockRestore(); }
+    expect(screen.getByLabelText('Yönetici PIN')).toHaveValue('');
+    expect(screen.getByLabelText('Neden')).toHaveValue('  Son teslimat  ');
+    expect(confirm).toBeDisabled();
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it('değişen kapanışta yeni bölüme otomatik göndermez', async () => {
     const { server, post } = show('cash', closed);
     const confirm = await begin();
