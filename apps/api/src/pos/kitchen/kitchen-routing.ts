@@ -28,6 +28,8 @@ export interface RouteLine {
   note: string | null;
   course: number | null;
   sortOrder: number;
+  /** Mutfak fişine yazılmaz, mutfak ekranında görünür. */
+  noPrint?: boolean;
 }
 
 export interface RouteRule {
@@ -109,9 +111,9 @@ function detailOf(lines: RouteLine[], id: string, withComponents: boolean): Rece
     if (c.kind === 'COMPONENT') {
       if (!withComponents) continue;
       out.push({ kind: 'COMPONENT', name: c.name, ...(c.unitQuantity !== 1 ? { quantity: c.unitQuantity } : {}) });
-      for (const o of children(lines, c.id)) out.push({ kind: o.kind, name: o.name, group: o.groupName, ...(o.unitQuantity !== 1 ? { quantity: o.unitQuantity } : {}) });
+      for (const o of children(lines, c.id)) out.push({ kind: o.kind, name: o.name, group: o.groupName, ...(o.unitQuantity !== 1 ? { quantity: o.unitQuantity } : {}), ...(o.noPrint ? { noPrint: true } : {}) });
     } else {
-      out.push({ kind: c.kind, name: c.name, group: c.groupName, ...(c.unitQuantity !== 1 ? { quantity: c.unitQuantity } : {}) });
+      out.push({ kind: c.kind, name: c.name, group: c.groupName, ...(c.unitQuantity !== 1 ? { quantity: c.unitQuantity } : {}), ...(c.noPrint ? { noPrint: true } : {}) });
     }
   }
   return out;

@@ -21,6 +21,7 @@ import { BadRequestException, ConflictException, Injectable, OnModuleInit } from
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
+import { hiddenOptions } from '../option-print';
 import type { Tx } from '../../db/prisma.service';
 import { i18nOf } from '../catalog-extras';
 import { CALL_NUMBER, callNumberClash } from '../call-number';
@@ -278,7 +279,8 @@ export class PosKitchenService implements OnModuleInit {
     if (!topIds.length) return { sent: 0, held: 0, batchId: null };
     const lines = await tx.posTicketLine.findMany({ where: { ticketId: env.ticket.id, removedAt: null } });
     const r = await this.routing(env, lines.map((l) => l.menuItemId));
-    const units = routeUnits(lines.map(routeLine), topIds, r.ctx);
+    const hidden = lines.some((l) => l.optionId) ? new Set((await hiddenOptions(tx, ctx.businessId)).kitchen) : null;
+    const units = routeUnits(lines.map((l) => ({ ...routeLine(l), ...(l.optionId && hidden?.has(l.optionId) ? { noPrint: true } : {}) })), topIds, r.ctx);
     if (!units.length) return { sent: 0, held: 0, batchId: null };
     const existing = await tx.posTicketCourse.findMany({ where: { ticketId: env.ticket.id } });
     const delayed = new Set(waiting);

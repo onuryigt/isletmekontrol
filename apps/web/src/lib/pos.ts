@@ -369,6 +369,10 @@ export interface OptionAdmin {
   sourceItemId?: string | null;
   /** Seçeneğin kendi KDV oranı (on binde); null: ürünün oranı. Eski yanıtta yok. */
   taxRateBp?: number | null;
+  /** false: ücretsizse hesap fişine yazılmaz. Eski yanıtta yok. */
+  printBill?: boolean;
+  /** false: mutfak fişine yazılmaz, mutfak ekranında görünür. Eski yanıtta yok. */
+  printKitchen?: boolean;
   /** Boyun çarpanı (1,5 porsiyon); null: yok. Eski yanıtta yok. */
   multiplier?: number | null;
   /** Merkezden ayrı fiyatı olan şubeler. Eski yanıtta yok. */
@@ -432,6 +436,8 @@ export interface OptionInput {
   active?: boolean;
   /** Seçeneğin kendi KDV oranı (yalnız seçenekte); null ürünün oranı. */
   taxRateBp?: number | null;
+  printBill?: boolean;
+  printKitchen?: boolean;
   /** Boy çarpanı (yalnız porsiyonda); null kaldırır. */
   multiplier?: number | null;
   /** Porsiyon barkodu (yalnız porsiyon grubunda); null kaldırır. */

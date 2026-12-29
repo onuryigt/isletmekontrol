@@ -71,6 +71,8 @@ const FIELDS: Record<string, readonly [label: string, kind: ChangeKind]> = {
   priceDelta: [tmsg('Fiyat farkı'), 'money'],
   taxRateBp: [tmsg('KDV oranı'), 'rateBp'],
   vatRate: [tmsg('KDV oranı'), 'percent'],
+  printBill: [tmsg('Hesap fişinde yaz'), 'bool'],
+  printKitchen: [tmsg('Mutfak fişinde yaz'), 'bool'],
   active: [tmsg('Etkin'), 'bool'],
   enabled: [tmsg('Etkin'), 'bool'],
   archived: [tmsg('Arşivde'), 'bool'],

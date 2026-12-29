@@ -25,6 +25,8 @@ export interface PrintKit {
   business: BillReceiptData['business'];
   itemNames?: Record<string, Record<string, string>>;
   weighedItemIds?: string[];
+  /** Fişe yazılmayacak seçenekler; hiçbiri yoksa alan gelmez. */
+  hiddenOptions?: { bill: string[]; kitchen: string[] };
   billLogoByColumns?: Partial<Record<number, PrintLine['raster']>>;
   branchName: string;
   terminalName: string;
@@ -86,7 +88,7 @@ export interface LocalLine {
   discount?: number;
   taxParts?: TaxPart[] | null;
   promoDiscount?: number;
-  children: { kind: string; name: string; quantity: number; groupName: string | null }[];
+  children: { kind: string; name: string; quantity: number; groupName: string | null; optionId?: string | null; paid?: boolean }[];
 }
 
 export interface LocalTicket {
@@ -115,7 +117,11 @@ export interface LocalTicket {
   payments?: (LocalPayment & { status?: string })[];
 }
 
-const detail = (l: LocalLine): ReceiptDetail[] => l.children.map((c) => ({ kind: c.kind, name: c.name, quantity: c.quantity, group: c.groupName }));
+/** Ücretli seçenek hesapta hep yazılır (sunucudaki `isHiddenOnBill`). */
+const detail = (l: LocalLine, kit: PrintKit, slip: 'bill' | 'kitchen'): ReceiptDetail[] => l.children.map((c) => ({
+  kind: c.kind, name: c.name, quantity: c.quantity, group: c.groupName,
+  ...(c.optionId && kit.hiddenOptions?.[slip].includes(c.optionId) && !(slip === 'bill' && c.paid) ? { noPrint: true } : {}),
+}));
 
 export function channelOf(t: Pick<LocalTicket, 'orderType' | 'tableId'>): PrintChannel {
   if (t.tableId || t.orderType === 'DINE_IN') return 'DINE_IN';
@@ -231,7 +237,7 @@ export function kitchenPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: 
         ticketNote: t.ticketNote ?? null,
         reason: null,
         items: items.map((l) => ({
-          name: l.name, quantity: l.quantity, detail: detail(l), note: l.note,
+          name: l.name, quantity: l.quantity, detail: detail(l, kit, 'kitchen'), note: l.note,
           ...grouping(l),
           names: l.menuItemId ? kit.itemNames?.[l.menuItemId] : undefined,
         })),
@@ -359,7 +365,7 @@ function receiptPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: LocalLi
       ticketNote: t.ticketNote ?? null,
       lines: lines.map((l) => ({
         name: l.name, quantity: l.quantity, unitPrice: l.unitPrice, total: l.total,
-        detail: detail(l), note: l.note, treat: !!l.treat, discount: l.discount ?? 0,
+        detail: detail(l, kit, 'bill'), note: l.note, treat: !!l.treat, discount: l.discount ?? 0,
         ...grouping(l),
       })),
       subtotal: t.subtotal ?? lines.reduce((s, l) => s + l.total, 0),
@@ -519,6 +525,7 @@ interface TaxPart { gross: number; rate: number }
 interface PrintChild {
   kind: string; name: string; quantity: number; groupName: string | null;
   total?: number; taxRateBp?: number; children?: PrintChild[];
+  optionId?: string | null; unitPrice?: number; priceDelta?: number;
 }
 
 function taxParts(l: ViewLike['lines'][number], gross: number): TaxPart[] | null {
@@ -556,7 +563,7 @@ export function toLocalLines(lines: ViewLike['lines']): LocalLine[] {
       treat: !!l.treat, discount: l.treat || l.netTotal === undefined ? 0 : Math.max(0, total - l.netTotal),
       ...(l.children.length || l.kind === 'SET' || l.localTaxIncomplete ? { taxParts: taxParts(l, total) } : {}),
       ...(l.promo?.amount ? { promoDiscount: l.promo.amount } : {}),
-      children: l.children.map((c) => ({ kind: c.kind, name: c.name, quantity: c.quantity, groupName: c.groupName })),
+      children: l.children.map((c) => ({ kind: c.kind, name: c.name, quantity: c.quantity, groupName: c.groupName, ...(c.optionId ? { optionId: c.optionId, paid: !!(c.unitPrice || c.priceDelta) } : {}) })),
     };
   });
 }

@@ -466,6 +466,10 @@ export class OptionInputDto {
   @IsOptional() @ValidateIf(nullable) @IsUUID() stockOptionId?: string | null;
   /** Seçeneğin kendi KDV oranı (yalnız seçenek grubunda; null: ürünün oranı, verilmezse değişmez). */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(10_000) taxRateBp?: number | null;
+  /** false: ücretsizse hesap fişine yazılmaz. Verilmezse değişmez. */
+  @IsOptional() @IsBoolean() printBill?: boolean;
+  /** false: mutfak fişine yazılmaz, mutfak ekranında görünür. Verilmezse değişmez. */
+  @IsOptional() @IsBoolean() printKitchen?: boolean;
   /** Boyun çarpanı (yalnız porsiyon grubunda; 1.5 = 1,5 porsiyon): fiyat ve reçete bu kadar katlanır. null: çarpan yok, verilmezse değişmez. */
   @IsOptional() @ValidateIf(nullable) @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001) @Max(MULTIPLIER_MAX) multiplier?: number | null;
   /** Porsiyon barkodu (yalnız porsiyon grubunda): okutulunca ürün bu boyla eklenir. */

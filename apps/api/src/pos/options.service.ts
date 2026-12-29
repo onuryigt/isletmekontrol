@@ -155,7 +155,7 @@ export class PosOptionsService {
           sourceCategoryId: g.sourceCategoryId,
           options: g.options.map((o) => {
             const s = stock.get(o.saleKey) ?? null;
-            return { id: o.id, name: o.name, nameI18n: i18nOf(o.nameI18n), priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, barcode: o.barcode, sourceItemId: o.sourceItemId, taxRateBp: o.taxRateBp, multiplier: o.multiplierMilli === null ? null : o.multiplierMilli / 1000, branchPrices: pricesOf.get(o.id) ?? [], stock: s ? { optionId: s.optionId, label: s.label, cost: showCost ? s.cost : null } : null };
+            return { id: o.id, name: o.name, nameI18n: i18nOf(o.nameI18n), priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, barcode: o.barcode, sourceItemId: o.sourceItemId, taxRateBp: o.taxRateBp, printBill: o.printBill, printKitchen: o.printKitchen, multiplier: o.multiplierMilli === null ? null : o.multiplierMilli / 1000, branchPrices: pricesOf.get(o.id) ?? [], stock: s ? { optionId: s.optionId, label: s.label, cost: showCost ? s.cost : null } : null };
           }),
           items: links.filter((l) => l.groupId === g.id && !l.item.archivedAt).map((l) => ({ id: l.item.id, name: l.item.name, ...(hasLimits(l) ? { minSelect: l.minSelect, maxSelect: l.maxSelect } : {}) })),
         })),
@@ -179,14 +179,14 @@ export class PosOptionsService {
     await this.checkBarcodes(tx, groupId, input);
     const keep = new Set<string>();
     const rows: ChangeRow[] = [];
-    const audited = (o: { name: string; priceDelta: number; active: boolean; taxRateBp: number | null }) => ({ name: o.name, priceDelta: o.priceDelta, taxRateBp: o.taxRateBp, active: o.active });
+    const audited = (o: { name: string; priceDelta: number; active: boolean; taxRateBp: number | null; printBill: boolean; printKitchen: boolean }) => ({ name: o.name, priceDelta: o.priceDelta, taxRateBp: o.taxRateBp, active: o.active, printBill: o.printBill, printKitchen: o.printKitchen });
     for (const [i, o] of input.entries()) {
       let saleKey: string | undefined;
       if (o.stockOptionId) saleKey = await this.linkStock(tx, access, o.stockOptionId, optionSaleKey(groupName, o.name));
       const cur = o.id ? existing.find((x) => x.id === o.id) : undefined;
       // menu2: kategoriden gelen seçeneğin adı ürünü izler; fiyat, varsayılan ve durum değişir.
       const named = cur?.sourceItemId ? {} : { name: o.name, ...(o.nameI18n !== undefined ? { nameI18n: json(names(o.nameI18n, 80, cur?.nameI18n)) } : {}) };
-      const data = { ...named, priceDelta: o.priceDelta ?? 0, isDefault: o.isDefault ?? false, active: o.active ?? true, sortOrder: i, ...(o.barcode !== undefined ? { barcode: o.barcode || null } : {}), ...(o.taxRateBp !== undefined ? { taxRateBp: o.taxRateBp } : {}), ...(o.multiplier !== undefined ? { multiplierMilli: milliOf(o.multiplier) } : {}) };
+      const data = { ...named, priceDelta: o.priceDelta ?? 0, isDefault: o.isDefault ?? false, active: o.active ?? true, sortOrder: i, ...(o.barcode !== undefined ? { barcode: o.barcode || null } : {}), ...(o.taxRateBp !== undefined ? { taxRateBp: o.taxRateBp } : {}), ...(o.multiplier !== undefined ? { multiplierMilli: milliOf(o.multiplier) } : {}), ...(o.printBill !== undefined ? { printBill: o.printBill } : {}), ...(o.printKitchen !== undefined ? { printKitchen: o.printKitchen } : {}) };
       if (o.id) {
         if (!cur) throw bad(tmsg('Seçenek bu gruba ait değil.'));
         keep.add(o.id);
@@ -379,7 +379,7 @@ export class PosOptionsService {
       // Barkod kopyalanmaz (tekil olmalı). Kategoriden gelen seçenek kaynağıyla kopyalanır.
       const prices: Prisma.PosOptionPriceCreateManyInput[] = [];
       for (const o of g.options) {
-        const made = await tx.posOption.create({ data: { accountId: access.accountId, groupId: copy.id, name: o.name, nameI18n: o.nameI18n ?? Prisma.DbNull, priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, sortOrder: o.sortOrder, sourceItemId: o.sourceItemId, taxRateBp: o.taxRateBp, multiplierMilli: o.multiplierMilli } });
+        const made = await tx.posOption.create({ data: { accountId: access.accountId, groupId: copy.id, name: o.name, nameI18n: o.nameI18n ?? Prisma.DbNull, priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, sortOrder: o.sortOrder, sourceItemId: o.sourceItemId, taxRateBp: o.taxRateBp, multiplierMilli: o.multiplierMilli, printBill: o.printBill, printKitchen: o.printKitchen } });
         prices.push(...o.prices.map((p) => ({ accountId: access.accountId, optionId: made.id, branchId: p.branchId, priceDelta: p.priceDelta, updatedByName: p.updatedByName })));
       }
       if (prices.length) await tx.posOptionPrice.createMany({ data: prices });

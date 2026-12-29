@@ -225,6 +225,24 @@ describe('seçenekte KDV ve boy çarpanı', () => {
     expect(options.every((o) => !('multiplier' in o))).toBe(true);
   });
 
+  it('seçeneğin hesap ve mutfak fişinde yazılması ayrı kapatılır; ücretli seçenek hesapta hep yazılır', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(PAGE, { ...signedIn, routes: routes({ [`PATCH /pos/option-groups/${SOS}`]: group({}) }) });
+    const dialog = await edit(user, 'Yanında');
+    const box = (o: string, slip: string) => dialog.getByRole('checkbox', { name: `${o}: ${slip} fişinde yaz` });
+    expect(box('Ketçap', 'hesap')).toBeChecked();
+    expect(box('Şarap', 'hesap')).toBeChecked();
+    expect(box('Şarap', 'hesap')).toBeDisabled();
+    await user.click(box('Ketçap', 'hesap'));
+    await user.click(box('Şarap', 'mutfak'));
+    await user.click(dialog.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', `/pos/option-groups/${SOS}`)).toHaveLength(1));
+    expect((api.find('PATCH', `/pos/option-groups/${SOS}`)[0].body as { options: unknown[] }).options).toEqual([
+      expect.objectContaining({ id: KETCAP, printBill: false, printKitchen: true }),
+      expect.objectContaining({ id: SARAP, printBill: true, printKitchen: false }),
+    ]);
+  });
+
   it('boya çarpan yazılır; aralık denetlenir, stok bağı varken uyarılır', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(PAGE, { ...signedIn, routes: routes({ [`PATCH /pos/option-groups/${BOY}`]: { id: BOY } }) });

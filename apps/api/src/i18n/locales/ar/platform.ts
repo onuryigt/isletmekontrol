@@ -812,6 +812,8 @@ const sozluk: Record<string, string> = {
   "Bu günde birden çok para birimiyle satış var ({birimler}). Sistem tutarı ve fark hesaplanmadı.": "توجد في هذا اليوم مبيعات بأكثر من عملة ({birimler}). لم يُحسب مبلغ النظام ولا الفرق.",
   'Para birimi ilk satış ya da para kaydından sonra değişmez; eski tutarlar başka birimde görünürdü. Başka birimle çalışmak için yeni bir işletme açın.': 'لا يمكن تغيير العملة بعد أول عملية بيع أو أول قيد مالي، لأن المبالغ القديمة ستظهر بعملة أخرى. للعمل بعملة أخرى، أنشئ نشاطًا تجاريًا جديدًا.',
   'Şimdilik yalnız Türk lirasıyla çalışan işletme açılır. Döviz tahsilatı ödeme ekranında açıktır.': 'في الوقت الحالي يمكن للنشاط التجاري أن يعمل بالليرة التركية فقط. ويظل قبول العملات الأجنبية متاحًا في شاشة الدفع.',
+  "Hesap fişinde yaz": "اطبعه في فاتورة الحساب",
+  "Mutfak fişinde yaz": "اطبعه في تذكرة المطبخ",
 };
 
 export default sozluk;

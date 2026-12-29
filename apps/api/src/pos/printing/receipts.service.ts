@@ -14,6 +14,7 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 
+import { hiddenOptions, isHiddenOnBill } from '../option-print';
 import type { Tx } from '../../db/prisma.service';
 import { allocate, vatOf } from '../money';
 import { i18nOf } from '../catalog-extras';
@@ -176,10 +177,11 @@ export class PosReceiptsService {
     const pricing = priceOf(t);
     const kids = new Map<string, typeof live>();
     for (const l of live) if (l.parentLineId) kids.set(l.parentLineId, [...(kids.get(l.parentLineId) ?? []), l]);
+    const hidden = new Set((await hiddenOptions(tx, scope.businessId)).bill);
     const detailOf = (id: string): ReceiptDetail[] =>
       (kids.get(id) ?? []).flatMap((c) => {
         const uq = c.unitQuantity === null ? 1 : Number(c.unitQuantity);
-        return [{ kind: c.kind, name: c.name, ...(uq !== 1 ? { quantity: uq } : {}), group: c.groupName ?? c.slotName ?? null }, ...detailOf(c.id)];
+        return [{ kind: c.kind, name: c.name, ...(uq !== 1 ? { quantity: uq } : {}), group: c.groupName ?? c.slotName ?? null, ...(isHiddenOnBill(c, hidden) ? { noPrint: true } : {}) }, ...detailOf(c.id)];
       });
     const tops = live.filter((l) => !l.parentLineId);
     const setIds = [...new Set(tops.filter((l) => l.kind === 'SET' && l.menuItemId).map((l) => l.menuItemId!))];

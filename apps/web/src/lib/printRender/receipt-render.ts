@@ -334,6 +334,7 @@ function mergeItems(d: KitchenReceiptData, languages: string[]): KitchenReceiptD
 function detailLines(detail: ReceiptDetail[], showOptions: boolean, singleLine: boolean): string[] {
   const out: string[] = [];
   for (const d of detail) {
+    if (d.noPrint) continue;
     if (d.kind === 'COMPONENT') {
       if (singleLine) continue;
       out.push(`- ${d.quantity && d.quantity !== 1 ? `${qty(d.quantity)} x ` : ''}${d.name}`);
