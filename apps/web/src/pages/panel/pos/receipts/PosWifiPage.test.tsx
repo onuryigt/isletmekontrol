@@ -125,3 +125,39 @@ it('kayıt izin yüzünden reddedilince liste yeniden sorulur ve kapanır', asyn
   await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Kafe-Misafir', hidden: true })).toBeNull());
   expect((await screen.findAllByText('Yetkiniz yok.'))[0]).toBeVisible();
 });
+
+it.each([
+  ['ağ listesi', `GET ${URL}`],
+  ['şube listesi', 'GET /me/branches'],
+])('%s reddedildikten sonra gelen geçici hata eski bilgiyi geri getirmez; yeni başarılı yanıt getirir', async (_, path) => {
+  const now: Record<string, unknown> = { [`GET ${URL}`]: list('v1', [net('Kafe-Misafir', 'kahve2026')]), 'GET /me/branches': [{ id: BRANCH_ID, name: 'Şube', businessId: BUSINESS_ID, businessName: 'Deneme' }] };
+  const calls = vi.fn();
+  open(Object.fromEntries(Object.keys(now).map((k) => [k, () => { if (k === path) calls(); return now[k]; }])));
+  await screen.findByRole('listitem', { name: 'Kafe-Misafir' });
+  const allowed = now[path];
+  const renew = async () => {
+    const before = calls.mock.calls.length;
+    await act(async () => { focusManager.setFocused(false); focusManager.setFocused(true); });
+    await waitFor(() => expect(calls.mock.calls.length).toBeGreaterThan(before));
+  };
+  now[path] = reply(403, { statusCode: 403, message: 'Yetkiniz yok.' });
+  await renew();
+  await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Kafe-Misafir' })).toBeNull());
+  now[path] = reply(503, { statusCode: 503, message: 'Sunucu meşgul.' });
+  await renew();
+  expect((await screen.findAllByText('Sunucu meşgul.', undefined, { timeout: 8000 }))[0]).toBeVisible();
+  expect(screen.queryByRole('listitem', { name: 'Kafe-Misafir' })).toBeNull();
+  now[path] = allowed;
+  await renew();
+  expect(await screen.findByRole('listitem', { name: 'Kafe-Misafir' })).toBeVisible();
+}, 20_000);
+
+it('kayıt reddedilip liste de okunamazsa eski bilgi kapalı kalır', async () => {
+  let state: unknown = list('v1', [net('Kafe-Misafir', 'kahve2026')]);
+  open({ [`GET ${URL}`]: () => state, [`PUT ${URL}`]: () => { state = reply(503, { statusCode: 503, message: 'Sunucu meşgul.' }); return reply(403, { statusCode: 403, message: 'Yetkiniz yok.' }); } });
+  const card = await screen.findByRole('listitem', { name: 'Kafe-Misafir' });
+  fireEvent.click(within(card).getByRole('button', { name: 'Sil' }));
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Sil' }));
+  expect((await screen.findAllByText('Sunucu meşgul.', undefined, { timeout: 8000 }))[0]).toBeInTheDocument();
+  expect(screen.queryByRole('listitem', { name: 'Kafe-Misafir', hidden: true })).toBeNull();
+}, 20_000);

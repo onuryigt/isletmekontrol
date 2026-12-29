@@ -23,19 +23,41 @@ interface Wifi { branchId: string; branchName: string; limit: number; version: s
 const byteLength = (v: string) => new TextEncoder().encode(v).length;
 const plain = ({ ssid, password, label }: Network): Network => ({ ssid, password, label });
 
-/** Sayfa açık kaldıkça izin yeniden sorulur: izni kalkan kişinin ekranında şifre kalmaz. */
+const denied = (error: unknown) => error instanceof ApiError && [401, 403, 404].includes(error.status);
+/** Ret, önceden okunan verinin yerine geçer: sonraki geçici hata eski şifreyi geri getiremez. */
+type Guarded<T> = { value: T } | { refused: unknown };
+
+/** Sayfa açık kaldıkça izin yeniden sorulur; sayfadan çıkınca okunan bilgi bellekte tutulmaz. */
 function useGuarded<T>(name: string, path: string, key: unknown[] = []) {
   const { api, accountId } = useSession();
-  return useQuery({ queryKey: [name, accountId, ...key], queryFn: () => api.get<T>(path), enabled: !!accountId, refetchOnWindowFocus: 'always', refetchInterval: 60_000 });
+  const q = useQuery<Guarded<T>>({
+    queryKey: [name, accountId, ...key],
+    queryFn: async () => {
+      try {
+        return { value: await api.get<T>(path) };
+      } catch (err) {
+        if (denied(err)) return { refused: err };
+        throw err;
+      }
+    },
+    enabled: !!accountId,
+    refetchOnWindowFocus: 'always',
+    refetchInterval: 60_000,
+    gcTime: 0,
+  });
+  return {
+    data: q.data && 'value' in q.data ? q.data.value : undefined,
+    error: q.error ?? (q.data && 'refused' in q.data ? q.data.refused : null),
+    isPending: q.isPending,
+    refetch: q.refetch,
+  };
 }
-/** Reddedilen istekten sonra önceden okunan veri gösterilmez. */
-const denied = (error: unknown) => error instanceof ApiError && [401, 403, 404].includes(error.status);
 
 export function PosWifiPage() {
   const { accountId } = useSession();
   const list = useGuarded<PosUnitBranch[]>('wifi-branches', '/me/branches?permission=POS_WIFI');
   const [stored, setBranchId] = useSharedBranch(list.data);
-  const branches = denied(list.error) ? undefined : list.data;
+  const branches = list.data;
   const branch = branches?.find((b) => b.id === stored) ?? branches?.[0];
   return (
     <>
@@ -76,11 +98,12 @@ function BranchWifi({ branchId }: { branchId: string }) {
     setError(null);
     try {
       const next = await api.put<Wifi>(`/pos/branch-info/${branchId}/wifi`, { version: data.version, wifi: change(data.wifi.map(plain)) });
-      cache.setQueryData(['pos-wifi', accountId, branchId], next);
+      cache.setQueryData<Guarded<Wifi>>(['pos-wifi', accountId, branchId], { value: next });
       setEditing(null);
       setRemoving(null);
     } catch (err) {
       setError(err);
+      if (denied(err)) cache.setQueryData<Guarded<Wifi>>(['pos-wifi', accountId, branchId], { refused: err });
       if (err instanceof ApiError && (err.code === 'POS_WIFI_CHANGED' || denied(err))) await q.refetch();
     } finally {
       running.current = false;
@@ -89,7 +112,7 @@ function BranchWifi({ branchId }: { branchId: string }) {
   }
 
   if (q.isPending) return <Loading />;
-  if (!data || denied(q.error)) return <ErrorAlert error={q.error} onRetry={() => q.refetch()} />;
+  if (!data) return <ErrorAlert error={q.error} onRetry={() => q.refetch()} />;
   const full = data.wifi.length >= data.limit;
   const add = (
     <Button variant="contained" startIcon={<AddIcon />} disabled={full} onClick={() => setEditing('new')} sx={{ minHeight: 44 }}>
