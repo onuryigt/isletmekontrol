@@ -296,12 +296,18 @@ export function Taxes({d,save,post}:Props & {post?:Post}) {
 
 function Documents({d,save,post,done}:Props & {post:Post;done:()=>void}) {
   const [id,setId] = useState('');
-  const [issued,setIssued] = useState<FiscalDoc>();
+  const [issued,setIssued] = useState<FiscalDoc[]>([]);
   const row = d.tickets.find(r=>r.id===id);
+  // Yazma yanıtındaki belge tutulur; form `post` değişince alıcıyı yeniden okuduğu için kimliği sabittir.
+  const send:Post = useCallback(async <T,>(part:string,body:unknown) => {
+    const res = await post<T>(part,body);
+    const doc = part.startsWith('document/') ? res as unknown as FiscalDoc : undefined;
+    if (doc?.id && doc.status==='OK') setIssued(list=>[doc,...list.filter(x=>x.id!==doc.id)]);
+    return res;
+  },[post]);
   // Yeni belge listeye geç yansıyabilir. İptal edilmiş belgeyi geri getirme.
-  const listed = issued && d.documents.find(r=>r.id===issued.id);
-  const documents = issued && (!listed || listed.status==='FAILED')
-    ? [issued,...d.documents.filter(r=>r.id!==issued.id)] : d.documents;
+  const late = issued.filter(x=>{const listed=d.documents.find(r=>r.id===x.id);return !listed || listed.status==='FAILED';});
+  const documents = [...late,...d.documents.filter(r=>!late.some(x=>x.id===r.id))];
   // Aynı satışa ikinci alıcı yazılamaz; sunucu ilk belgeyi geri verir.
   const document = row && documents.find(r=>r.ticketId===row.id && r.status==='OK' &&
     (row.status==='OPEN' ? r.kind==='ADDITION' : r.kind==='INVOICE' || r.kind==='ARCHIVE'));
@@ -315,8 +321,8 @@ function Documents({d,save,post,done}:Props & {post:Post;done:()=>void}) {
           <Stack spacing={2}>{row.lines.map(l=><Select key={l.id} label={l.name} name={l.id} value="" values={{'':translate('Ürün kartı · %')+l.taxRateBp/100,...byName(d.groups)}}/>)}
             <Button type="submit">{translate('Paket KDV seçimini kaydet')}</Button></Stack></form>}
         {document ? <Alert severity="info">{translate('Bu satışın belgesi düzenlendi. Başka alıcı için yeni belge düzenlenemez.')}</Alert>
-          : <BuyerForm key={id} id={id} open={row.status==='OPEN'} offices={d.offices} post={post}
-            done={(doc?:FiscalDoc)=>{if(doc?.status==='OK')setIssued(doc);done();}}/>}
+          : <BuyerForm key={id} id={id} open={row.status==='OPEN'} offices={d.offices} post={send}
+            done={done}/>}
         {row.status==='PAID' && <Button onClick={()=>void save('transfer/'+id,{},'post')}>{translate('Muhasebeye aktar')}</Button>}
       </>}
       <Divider/>

@@ -1,4 +1,6 @@
 const dict: Record<string, string> = {
+  "Online / paket platformu": "Plateforme en ligne / de livraison",
+  "Mobil ödeme": "Paiement mobile",
   "Kayıtlar": "Enregistrements",
   "Ürün ve kategori": "Produit et catégorie",
   "Masa ve misafir": "Table et client",

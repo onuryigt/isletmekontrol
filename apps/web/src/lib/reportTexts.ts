@@ -85,6 +85,10 @@ export function localizeReport(report: SalesReport): SalesReport {
       }),
     };
   }
+  if (report.slug === 'ledger-day') {
+    // Başlık ve sütunlar sunucudan ekran dilinde gelir; KDV bölümünün sabit satır adları Türkçedir.
+    return { ...report, sections: report.sections?.map((s) => (s.columns.some((c) => c.key === 'rate') ? { ...s, rows: s.rows.map((r) => ({ ...r, rate: newText(String(r.rate)) })) } : s)) };
+  }
   if (!SLUGS.includes(report.slug)) return report;
   return {
     ...report,

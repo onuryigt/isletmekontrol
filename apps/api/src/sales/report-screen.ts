@@ -12,7 +12,7 @@ import type { CatalogEntry, Card, Col, ReportResult } from './sales-depth.servic
 /** Yazılarını panel kendi sözlüğünden çevirdiği raporlar (`reportTexts.ts`); Türkçe adla tanıdığı için dokunulmaz. */
 const PANEL_TRANSLATES = new Set(['menu-engineering', 'branch-sell-counts', 'branch-count-diff', 'branch-vat', 'branch-invoices']);
 
-/** Kasa özetinin panelde Türkçe adından tanınıp çevrilen bölümleri. */
+/** Yalnız kasa özetinin (`register`) panelde Türkçe adından tanınıp çevrilen bölümleri. */
 const PANEL_SECTIONS = new Set(['KDV dökümü', 'Sebebe göre iptal ve iade']);
 
 export function screenEntry(entry: CatalogEntry, lang: Lang): CatalogEntry {
@@ -31,7 +31,10 @@ export function screenReport<T extends ReportResult & { slug: string; title: str
   const label = (s: string): string => {
     const until = /^(.+) \((\d{2}:\d{2}) itibarıyla\)$/.exec(s);
     if (until) return tr(lang, '{gun} ({saat} itibarıyla)', { gun: label(until[1]!), saat: until[2]! });
-    const dated = /^(.+) \((\d{4}-\d{2}-\d{2})\)$/.exec(s);
+    const rate = /^KDV %(\d+(?:[.,]\d+)?)?$/.exec(s);
+    if (rate) return `${name('KDV')} ${rate[1] ?? ''}%`;
+    // "Fiş (2026-12-29)", "Tutar (2026-12-01 / 2026-12-07)", "Diğer (4)": ayraç içi tarih ya da sayıdır.
+    const dated = /^(.+) \(([\d\s/–-]+)\)$/.exec(s);
     if (dated) return `${name(dated[1]!)} (${dated[2]})`;
     const day = /^(\d{4}-\d{2}-\d{2}) (\S+)$/.exec(s);
     return day ? `${day[1]} ${name(day[2]!)}` : name(s);
@@ -50,7 +53,7 @@ export function screenReport<T extends ReportResult & { slug: string; title: str
     ...(res.notes ? { notes: res.notes.map(text) } : {}),
     ...(res.basis ? { basis: text(res.basis) } : {}),
     ...(res.costInfo ? { costInfo: { ...res.costInfo, text: text(res.costInfo.text) } } : {}),
-    ...(res.sections ? { sections: res.sections.map((s) => (PANEL_SECTIONS.has(s.title) ? s : { ...s, title: text(s.title), columns: cols(s.columns) })) } : {}),
+    ...(res.sections ? { sections: res.sections.map((s) => (res.slug === 'register' && PANEL_SECTIONS.has(s.title) ? s : { ...s, title: text(s.title), columns: cols(s.columns) })) } : {}),
     ...(res.chart ? { chart: { ...res.chart, series: res.chart.series.map((s) => (own.has(s.name) ? { ...s, name: name(s.name) } : s)) } } : {}),
   };
 }

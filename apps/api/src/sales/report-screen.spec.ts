@@ -40,6 +40,21 @@ describe('satış raporu ekran dili', () => {
     expect(out[1].title).not.toBe('Gelir kaynakları');
   });
 
+  it('KDV bölümü öbür raporlarda çevrilir; ödeme, oran ve iki dönem sütunlarının adı altı dilde Türkçe kalmaz', () => {
+    const labels = ['Online / paket platformu', 'Mobil ödeme', 'KDV %', 'KDV %20', 'Adet (2026-12-01 / 2026-12-07)', 'Tutar (2026-12-01 / 2026-12-07)', 'Diğer (4)'];
+    const columns = labels.map((label, i) => ({ key: `c${i}`, label, kind: 'text' as const }));
+    const sections = [{ title: 'KDV dökümü', columns: ['Oran', 'Matrah', 'KDV'].map((label, i) => ({ key: `s${i}`, label, kind: 'text' as const })), rows: [] }];
+    for (const lang of TRANSLATED_LANGUAGES) {
+      const out = screenReport(report({ slug: 'ledger-day', columns, sections }), lang);
+      expect(out.columns.map((c) => c.label).filter((l) => labels.includes(l))).toEqual([]);
+      expect(out.sections![0]!.title).not.toBe('KDV dökümü');
+      expect(out.sections![0]!.columns.map((c) => c.label).filter((l) => ['Oran', 'Matrah', 'KDV'].includes(l))).toEqual([]);
+    }
+    const en = screenReport(report({ slug: 'ledger', columns }), 'en');
+    expect(en.columns[3]!.label).toBe('VAT 20%');
+    expect(en.columns[4]!.label).toMatch(/ \(2026-12-01 \/ 2026-12-07\)$/);
+  });
+
   it('gün sütununda yalnız günün adı ve saat sözü çevrilir; bilinmeyen kısa ad başka cümleye benzetilmez', () => {
     const labels = ['2026-12-29 Salı', '2026-12-29 (14:00 itibarıyla)', 'Fiş (2026-12-29)', 'Kesinti oranı', 'Kesinti benzeri ad'];
     const out = screenReport(report({ columns: labels.map((label, i) => ({ key: `c${i}`, label, kind: 'text' as const })) }), 'en');
