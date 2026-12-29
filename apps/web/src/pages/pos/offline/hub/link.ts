@@ -15,7 +15,7 @@
  *   gönderebilir (sunucu tek kaydeder).
  */
 import type { Ticket, TicketCommand } from '../../../../lib/pos';
-import { paymentPrintState, uncertainPrint, kitchenPlan, loadKit, receiptJobs, type LocalLine, type LocalTicket, markSent, printedMarks, unsentLines } from '../localPrint';
+import { paymentPrintState, uncertainPrint, kitchenPlan, loadKit, receiptPlan, type LocalLine, type LocalTicket, markSent, printedMarks, unsentLines } from '../localPrint';
 import { resolvePaymentPrint, ticketCommand, type HubPrintIntent, isTmpLine, type NewOutboxEntry, type Outbox, type OutboxEntry, type OutboxRelay, tmpOwner } from '../outbox';
 import { printOnTill, tillAlive, type TillJob, type TillResult } from '../tillPrint';
 import type { OpError } from '../rebase';
@@ -879,10 +879,11 @@ export class HubLink {
       const p = ticketCommand(entry);
       if (p?.type !== 'PAY' || !p.amount) return [];
       const method = kit.methods.find(x => x.id === p.paymentMethodId);
-      return [{ name: method?.name ?? 'Ödeme', amount: p.amount, tendered: p.tendered,
+      return [{ name: method?.name ?? 'Ödeme', paymentCurrency: entry.paymentCurrency, amount: p.amount, tendered: p.tendered,
         change: Math.max(0, (p.tendered ?? 0) - p.amount - (p.tip ?? 0)) }];
     });
     const ticket: LocalTicket = {
+      currency: t.currency,
       paidTotal: view.ticket.paid,
       localReceiptDeferred: !!view.ticket.paid && view.ticket.paidConfirmed !== true,
       payments: [...(t.payments ?? []), ...prior],
@@ -928,10 +929,11 @@ export class HubLink {
     const missed: HubPrintReport['missed'] = plan.missed.map(m => ({ station: m.station, reason: 'NO_PRINTER' }));
     // Çekmeceyi yalnız parayı alan cihaz açar. İstemcinin kendi fişini tekrarlama.
     const hasReceipt = marks.some(mark => mark.endsWith(':RECEIPT'));
-    const bills = hasReceipt ? [] : receiptJobs(kit, opId, ticket, lines, [{
-      name: m?.name ?? 'Nakit', amount, tendered: cmd.tendered ?? null, change, printReceipt: m?.printReceipt ?? true, openDrawer: false,
+    const bill = hasReceipt ? null : receiptPlan(kit, opId, ticket, lines, [{
+      name: m?.name ?? 'Nakit', amount, paymentCurrency: e.paymentCurrency, tendered: cmd.tendered ?? null, change, printReceipt: m?.printReceipt ?? true, openDrawer: false,
     }], e.staffName, closes, when);
-    const jobs = [...plan.jobs, ...bills];
+    if (bill?.deferred) missed.push({ station: 'Kapanış fişi', reason: 'FAILED' });
+    const jobs = [...plan.jobs, ...(bill?.jobs ?? [])];
     if (!jobs.length) return release({
       by: missed.length || check.kitchenCheck ? 'hub' : 'none', done: true, marks: [], missed, ...check,
     }, label, who);
