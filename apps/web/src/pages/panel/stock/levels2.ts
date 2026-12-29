@@ -60,6 +60,8 @@ export interface CriticalRow {
   suggestionBasis: 'MAX' | 'CRITICAL';
   lastCost: number | null;
   suggestionValue: number | null;
+  /** Miktarın depolara dağılımı; eski sunucu göndermez. */
+  warehouses?: { id: string; name: string; quantity: number }[];
 }
 
 export interface CrossBranchCritical {
