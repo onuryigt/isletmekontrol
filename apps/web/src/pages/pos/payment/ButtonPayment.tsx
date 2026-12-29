@@ -1,5 +1,6 @@
+import { serviceChangeMatches } from './discountService';
 import { ReasonDialog, type ReasonResult } from '../ReasonDialog';
-import { approvalHint, approvalRequest, errorCode, reasonError } from '../../../lib/posTicketOps';
+import { approvalHint, approvalRequest, errorCode, reasonError, percentText } from '../../../lib/posTicketOps';
 import { useApproval } from './useApproval';
 import { UserError } from '../../../lib/userError';
 import { ApiError } from '../../../api/client';
@@ -10,7 +11,8 @@ import type { Ticket, TicketCommand } from '../../../lib/pos';
 import { fmtMoney } from '../../../lib/format';
 import { PaymentDialog, type PayConfirm } from '../PaymentDialog';
 import { useLanguage } from '../terminalLanguage';
-import { categoryDiscountApplied } from '../categoryDiscount';
+import { categoryTicketMatches } from '../categoryDiscount';
+import { ticketDiscountMatches } from './ticketDiscountCheck';
 import { cashRoom } from './cashRoom';
 import { TerminalWait } from './TerminalWait';
 import { buttonMethod, isExternalCard, type Method, payErrorText } from './paymentModel';
@@ -27,6 +29,13 @@ type Confirmation = { requireNote: boolean; initialTendered?: number; initialNot
 // Sıfır tutarlı bir servis tanımı hâlâ kaldırma onayı gerektirir.
 function noServiceCharge(ticket: Ticket) {
   return ticket.serviceCharge === null && ticket.serviceChargeTotal === 0;
+}
+
+function serviceApplied(ticket: Ticket | null | undefined, approved: { type: string; value: number }) {
+  const charge = ticket?.serviceCharge;
+  return !!charge && !ticket.serviceChargeRemoved && !charge.guestCountMissing &&
+    charge.type === approved.type && charge.value === approved.value &&
+    Number.isSafeInteger(charge.amount) && charge.amount >= 0 && charge.amount === ticket.serviceChargeTotal;
 }
 
 export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, openDrawer }: {
@@ -119,31 +128,39 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
           throw new UserError(t('İndirim için adisyon işlemlerini kullanın.', 'Use ticket actions for this discount.'));
         }
         if (discount && (opened.discount || opened.discounts?.length)) {
-          const existing = opened.discounts?.length ? opened.discounts : [opened.discount];
-          const applied = existing[0];
-          // Kategori oranları satırlara dağılır. Aynı adlı adisyon indirimi
-          // bu adımın daha önce uygulandığını göstermez.
-          if (!discount.categoryRates?.length && existing.length === 1 && applied && applied.name === discount.name && applied.type === discount.type &&
-              applied.value === discount.value && (applied.maxAmount ?? null) === (discount.maxAmount ?? null) &&
-              latest.current.valid(opened)) return opened;
+          if (ticketDiscountMatches(opened, discount) && latest.current.valid(opened)) return opened;
           throw new UserError(t('İndirim için adisyon işlemlerini kullanın.', 'Use ticket actions for this discount.'));
         }
-        if (discount && categoryDiscountApplied(latest.current.deps.discountMenu, opened.lines, discount) &&
+        if (discount && categoryTicketMatches(latest.current.deps.discountMenu, opened, discount) &&
             latest.current.valid(opened)) return opened;
         if (step.type === 'SERVICE_CHARGE' && step.action === 'REMOVE' && noServiceCharge(opened) &&
             !opened.needsGuestCount && latest.current.valid(opened)) return opened;
         if (step.type === 'SERVICE_CHARGE' && (!ops || ops.policy.serviceChargeType === 'NONE' || opened.needsGuestCount)) {
           throw new UserError(t('Servis ücreti ayarlarını kontrol edin.', 'Check service charge settings.'));
         }
+        const service = step.type === 'SERVICE_CHARGE' && step.action === 'APPLY' && ops
+          ? { type: ops.policy.serviceChargeType, value: ops.policy.serviceChargeValue } : null;
+        if (service && (!Number.isSafeInteger(service.value) || service.value <= 0)) {
+          throw new UserError(t('Servis ücreti ayarlarını kontrol edin.', 'Check service charge settings.'));
+        }
+        const fee = !service ? '' : service.type === 'PERCENT' ? percentText(service.value)
+          : service.type === 'PER_GUEST' ? t('Kişi başı ücret', 'Fee per guest') + ' ' + fmtMoney(service.value, currency)
+          : fmtMoney(service.value, currency);
         const text = step.type === 'CONFIRM' ? step.text : step.type === 'DISCOUNT'
           ? t('İndirim uygula', 'Apply discount') + ' · ' + discount?.name
-          : step.action === 'APPLY' ? t('Servis ücretini uygula', 'Apply service charge') : t('Servis ücretini kaldır', 'Remove service charge');
+          : service ? t('Servis ücretini uygula', 'Apply service charge') + ' · ' + fee : t('Servis ücretini kaldır', 'Remove service charge');
         const confirmedDiscount = discount && JSON.stringify(discount);
         const removing = step.type === 'SERVICE_CHARGE' && step.action === 'REMOVE';
-        const accepted = removing || await ask(text);
+        const accepted = removing || await ask(service ? text + ' · ' + t('Kalan', 'Remaining') : text);
         if (disposed) return null;
         setQuestion(undefined);
         if (!accepted || !current() || !latest.current.valid(opened)) return null;
+        if (service) {
+          const policy = latest.current.deps.ops?.policy;
+          if (policy?.serviceChargeType !== service.type || policy.serviceChargeValue !== service.value) {
+            throw new UserError(t('Servis ücreti ayarlarını kontrol edin.', 'Check service charge settings.'));
+          }
+        }
         if (step.type === 'CONFIRM') return opened;
         if (step.type === 'DISCOUNT') {
           // Onay penceresi açıkken yetki veya tanım yenilenmiş olabilir.
@@ -224,14 +241,44 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
             : { type: 'SERVICE_CHARGE', serviceCharge: step.action });
           if (!result) return null;
         }
+        if (step.type === 'SERVICE_CHARGE' && !serviceChangeMatches(opened, result, removing)) {
+          throw new UserError(t('Adisyon değişti. Önceki adımları kontrol edin.', 'Ticket changed. Review completed steps.'));
+        }
+        if (discount && !(discount.categoryRates?.length
+          ? categoryTicketMatches(latest.current.deps.discountMenu, result, discount, opened)
+          : ticketDiscountMatches(result, discount, opened))) {
+          throw new UserError(t('Adisyon değişti. Önceki adımları kontrol edin.', 'Ticket changed. Review completed steps.'));
+        }
         // Önceden uygulanmış indirim yukarıda komut göndermeden döner.
         // Yeni bir indirim veya servis komutu ise adisyon sürümünü ilerletir.
         if (!result || result.id !== opened.id || !Number.isSafeInteger(result.version) || result.version <= opened.version ||
-            (removing && !noServiceCharge(result))) {
+            (removing && !noServiceCharge(result)) ||
+            (service && !serviceApplied(result, service))) {
           throw new UserError(t('Adisyon değişti. Önceki adımları kontrol edin.', 'Ticket changed. Review completed steps.'));
         }
         changed = true;
         if (!await waitForTicket(result)) throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
+        if (step.type === 'SERVICE_CHARGE') {
+          const shown = latest.current.deps.server;
+          if (!shown || shown.total !== result.total || !serviceChangeMatches(opened, shown, removing)) {
+            throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
+          }
+        }
+        if (discount?.categoryRates?.length) {
+          const { server: shown, discountMenu } = latest.current.deps;
+          if (!shown || shown.total !== result.total || !categoryTicketMatches(discountMenu, shown, discount, opened)) {
+            throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
+          }
+        } else if (discount) {
+          const shown = latest.current.deps.server;
+          if (!shown || shown.total !== result.total || !ticketDiscountMatches(shown, discount, opened) || (shown.discounts?.[0] ?? shown.discount)?.amount !== (result.discounts?.[0] ?? result.discount)?.amount) {
+            throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
+          }
+        }
+        const displayed = latest.current.deps.server;
+        if (service && (!serviceApplied(displayed, service) || displayed?.serviceChargeTotal !== result.serviceChargeTotal)) {
+          throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
+        }
         return result;
       },
       async pay(step, opened) {
@@ -387,7 +434,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
   return <Dialog open fullWidth maxWidth="xs" onClose={() => question.resolve(false)} aria-labelledby="button-confirm">
     <DialogTitle id="button-confirm">{button.name}</DialogTitle>
     <DialogContent>{question.text} · {fmtMoney((deps.server?.total ?? 0) - (deps.server?.paidTotal ?? 0), currency)}</DialogContent>
-    <DialogActions>
+    <DialogActions data-payment-answer="">
       <Button sx={{ minHeight: 48 }} onClick={() => question.resolve(false)}>{t('Vazgeç', 'Cancel')}</Button>
       <Button sx={{ minHeight: 48 }} variant="contained" onClick={() => question.resolve(true)}>{t('Devam et', 'Continue')}</Button>
     </DialogActions>

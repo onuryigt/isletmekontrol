@@ -6,17 +6,20 @@ import { connectLive } from '../liveStream';
 const FULL_REFRESH_MS = 30_000;
 
 export interface Item {
+  menuItemId?: string | null;
   sentAt?: string | null; targetMinutes?: number; warnMinutes?: number;
   id: string; name: string; quantity: number; version: number; status: string; note?: string;
-  detail: { name: string }[]; changeNote?: string; voidReason?: string;
+  detail: { name: string; group?: string | null; kind?: string; quantity?: number }[]; changeNote?: string; voidReason?: string;
 }
 export interface Order {
+  course?: number | null;
   sentAt?: string;
   remoteCancelled?: boolean; ticketId?: string;
   id: string; number: string; stationId: string; courseName?: string; tableName?: string;
   channel?: string; ticketNote?: string; waiterName?: string; ageSec: number | null; items: Item[];
 }
 interface State {
+  cardFields?: { waiter?: boolean; channel?: boolean; station?: boolean };
   screens: { id: string; name: string; stationId: string | null }[];
   stations: { id: string; name: string; warnMinutes: number; targetMinutes: number }[];
   counters: { active: number; done: number }; orders: Order[]; removed?: string[];

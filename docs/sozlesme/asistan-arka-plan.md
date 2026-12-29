@@ -26,6 +26,7 @@ Bütün uçlar `AI_USE` ister. Başkasının sohbeti ve işi `404` döner.
 
 - `requestId` ekranda soru başına bir kez üretilir (`crypto.randomUUID()`). Bağlantı koparsa **aynı kimlikle** yeniden gönderilir; aynı iş döner, ikinci kez çalışmaz ve kredi düşmez.
 - `effort` verilmezse sohbette saklanan derinlik, o da yoksa `medium` kullanılır.
+- `editedFrom` (isteğe bağlı): soru, aynı sohbetteki bir sorunun düzenlenmiş hâliyse o sorunun kimliği. Eski soru ve yanıtı sohbette kalır; yeni soruda `editedFrom` döner ve ekran "Düzenlendi" yazar. Metin aynıysa ya da kimlik bu sohbetin bir sorusu değilse saklanmaz, soru yine yanıtlanır.
 
 ## 2. Durum: `GET /ai/runs/:id`
 

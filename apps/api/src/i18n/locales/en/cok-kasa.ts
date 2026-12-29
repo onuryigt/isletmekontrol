@@ -3,6 +3,7 @@ const sozluk: Record<string, string> = {
   "Bu cihaz başka kasaya bağlı. O kasada yalnız yönetici işlem yapabilir.": "This device belongs to another till. Only a manager can work on that till.",
   "Bu kasa zaten açık.": "This till is already open.",
   "Paranın gideceği kasa aynı iş gününde açık olmalı.": "The till receiving the money must be open on the same business day.",
+  "Paranın gideceği kasa bu arada kapanıp yeniden açıldı. Bu işlem kaydedilmedi. Kasa ekranını yenileyip yeniden girin.": "The till receiving the money was closed and reopened in the meantime. This transaction was not saved. Refresh the till screen and enter it again.",
   "Başka bir kasa seçin.": "Choose a different till.",
   "Kasa bu şubede bulunamadı.": "The till was not found in this branch.",
   "Cihazın kasası açık. Önce kasayı kapatın.": "This device's till is open. Close the till first.",

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
 import type { AiConnection, AiConnectionList, AiOverview, AiWriteAction, AiWriteActionList } from '../../../lib/ai';
+import { VIEW_KEY } from '../../../lib/session';
 import { ACCOUNT_ID, ownerAccess, reply, type Route, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 
@@ -55,6 +56,19 @@ function open(over: Record<string, Route> = {}) {
 
 describe('dış asistan izinleri', () => {
   beforeEach(() => sessionStorage.clear());
+
+  it('salt okunur görüntülemede bağlantı ve öneri düğmeleri kapalıdır, nedeni yazar', async () => {
+    sessionStorage.setItem(VIEW_KEY, JSON.stringify({ token: 'goruntuleme', accountId: ACCOUNT_ID, accountName: 'Yılmaz Gıda', sessionId: 's1', expiresAt: new Date(Date.now() + 600_000).toISOString() }));
+    const { api } = open();
+    expect(await screen.findByText('Salt okunur görüntüleme: bağlantılar ve öneriler burada değiştirilemez.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Asistan bağla' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Depo adını değiştir' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Depo yazma izinleri' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'İptal et' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Onayla' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Reddet' })).toBeDisabled();
+    expect(api.calls.filter((c) => c.method !== 'GET')).toEqual([]);
+  });
 
   it('yeni bağlantıda veri grubu seçilmeden anahtar oluşmaz; araçlar tek tek gönderilir', async () => {
     const { api } = open({ 'POST /ai/connections': reply(201, { token: 'ikm_x', connection: conn }) });

@@ -22,13 +22,22 @@ export async function closedTills(tx: Tx, branchId: string, businessDate: Date, 
 const targetClosed = (): never => conflict('TRANSFER_TARGET_CLOSED', tmsg('Paranın gideceği kasa aynı iş gününde açık olmalı.'));
 
 /** Aktarımın öteki ucu. İki hareket aynı `reference` değerini taşır; ayrıntıda iki kasanın adı durur. */
-export async function cashTransfer(tx: Tx, from: PosDrawerSession, toDrawerId: string | undefined, reference: string = randomUUID()) {
+export async function cashTransfer(tx: Tx, from: PosDrawerSession, { toDrawerId, toSessionId }: { toDrawerId?: string; toSessionId?: string }, reference: string = randomUUID()) {
   if (!toDrawerId || toDrawerId === from.drawerId) throw new BadRequestException({ statusCode: 400, code: 'TRANSFER_SAME_TILL', message: tmsg('Başka bir kasa seçin.') });
   const target = await tx.posDrawerSession.findFirst({ where: { branchId: from.branchId, drawerId: toDrawerId, businessDate: from.businessDate, closedAt: null } });
   if (!target) return targetClosed();
+  if (toSessionId && toSessionId.toLowerCase() !== target.id) conflict('TRANSFER_TARGET_CHANGED', tmsg('Paranın gideceği kasa bu arada kapanıp yeniden açıldı. Bu işlem kaydedilmedi. Kasa ekranını yenileyip yeniden girin.'));
   const names = await tillNames(tx, from.branchId);
   const till = (s: PosDrawerSession) => ({ drawerId: s.drawerId, name: names.get(s.drawerId) });
   return { target, reference, detail: { transfer: { from: till(from), to: till(target) } } };
+}
+
+/** Yazılmış aktarımın gittiği kasa ve oturum; başka kasa hareketinde boştur. */
+export async function transferTarget(tx: Tx, branchId: string, out: { kind: string; reference: string | null; detail: Prisma.JsonValue }) {
+  const to = (out.detail as { transfer?: { to?: { drawerId: string; name: string } } } | null)?.transfer?.to;
+  if (out.kind !== 'OUT' || !out.reference || !to) return null;
+  const received = await tx.posCashMovement.findFirst({ where: { branchId, reference: out.reference, kind: 'IN' }, select: { sessionId: true } });
+  return { ...to, sessionId: received?.sessionId ?? null };
 }
 
 /**

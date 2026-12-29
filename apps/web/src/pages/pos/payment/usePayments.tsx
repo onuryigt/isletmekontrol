@@ -12,6 +12,7 @@
 import { Alert, Button, Dialog, DialogActions, DialogContent, ToggleButton, ToggleButtonGroup } from '@mui/material';
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import { inconsistentService } from './discountService';
 import { restored, sameCashDetails } from './restoreResult';
 import { canRestore, RestorePayment } from './RestorePayment';
 import { ButtonPayment, type ButtonChoice, type ButtonReceipt, type Destination } from './ButtonPayment';
@@ -195,7 +196,7 @@ function onlineRates(d: PaymentDeps) {
 
 function paymentScopeValid(opened: Ticket, method: Method, d: PaymentDeps) {
   const current = d.queue?.active && d.view ? d.view : d.server;
-  if (!current || repeatedPayment(current) || !d.payAllowed || d.readOnly || current.status !== 'OPEN' ||
+  if (!current || repeatedPayment(current) || inconsistentService(current) || !d.payAllowed || d.readOnly || current.status !== 'OPEN' ||
     !sameItems(opened, current, d.resolveLine) || current.id !== opened.id || (current.tableId ?? null) !== (opened.tableId ?? null) ||
     (current.customerLabel ?? null) !== (opened.customerLabel ?? null) || current.total !== opened.total ||
     amountsOf(current).remaining !== amountsOf(opened).remaining) return false;
@@ -470,6 +471,7 @@ export function usePayments(d: PaymentDeps) {
     if (repeatedPayment(t)) return CHECK_HISTORY;
     if (t.status !== 'OPEN') return 'Adisyon açık değil.';
     if (queued && t.needsGuestCount) return 'Servis bedeli için kişi sayısını girin.';
+    if (inconsistentService(t)) return 'Net tutar doğrulanamadı. Ödeme almayın.';
     if (t.localPriceIssue) return d.queue?.cashBlock ?? 'Net tutar doğrulanamadı. Ödeme almayın.';
     if (d.readOnly) return 'Adisyon salt okunur; önce devralın.';
     if (!t.lines.length) return 'Adisyon boş.';
@@ -607,6 +609,7 @@ export function usePayments(d: PaymentDeps) {
       }
       const cur = viaQueue && dd.view ? dd.view : dd.server;
       if (!cur) return null;
+      if (!cardTaken && inconsistentService(cur)) throw new ApiError(409, CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
       if (repeatedPayment(cur)) throw new ApiError(409, cardWarning ?? CHECK_HISTORY, 'POS_PAYMENT_CHANGED');
       const before = new Set(cur.payments.map((p) => p.id));
       const cmd = {
@@ -1236,8 +1239,22 @@ export function usePayments(d: PaymentDeps) {
       onClose={() => setSpecial(null)} onRefunded={d.onRefunded} onReopened={d.onReopened} notify={d.notify} />;
   }
 
+  // Pencereler portalda olsa da tıklama React ağacında bu katmandan geçer.
+  // Kapanan onayın altındaki tuşa düşen ikinci dokunuş tutarı değiştirmesin.
+  const answerTap = useRef<{ x: number; y: number; at: number } | null>(null);
   const layer = (
-    <>
+    <div style={{ display: 'contents' }} onClickCapture={event => {
+      if (!event.detail) return; // Klavye ve yardımcı teknolojiyle etkinleştirme.
+      const { clientX: x, clientY: y, timeStamp: at } = event;
+      const last = answerTap.current;
+      if (last && at >= last.at && at - last.at < 400 && Math.hypot(x - last.x, y - last.y) <= 32) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      answerTap.current = event.target instanceof Element && event.target.closest('[data-payment-answer] button')
+        ? { x, y, at } : null;
+    }}>
       {cashSplitOpen && <OfflineSplit cashRoom={room} ticket={t} methods={splitCash} available={offlineSplit}
         shared={!!d.queue?.shared} busy={paying || d.busy} onClose={summary => {
           setCashSplitOpen(false);
@@ -1361,7 +1378,7 @@ export function usePayments(d: PaymentDeps) {
       {approval.layer}
       <PendingPayments api={d.api} open={pendingOpen} onClose={() => setPendingOpen(false)} onOpenTicket={d.onOpenTicket ? (id) => { setPendingOpen(false); setScreen(false); d.onOpenTicket!(id); } : undefined} />
       {accountsOpen && <AccountsScreen api={d.api} currency={d.currency} open onClose={() => setAccountsScope(null)} />}
-    </>
+    </div>
   );
 
   return {

@@ -5,10 +5,11 @@ import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { AiService } from './ai.service';
-import { AskDto, ConnectionCallQueryDto, ConnectionQueryDto, RateMessageDto, RenameConnectionDto, ReportCommentDto, ConversationQueryDto, QuoteFileDto, RetryFileRunDto, RetryRunDto, StartFileRunDto, StartRunDto, CreateConnectionDto, InvoiceDraftQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
+import { AskDto, ConnectionCallQueryDto, ConnectionQueryDto, RateMessageDto, RenameConnectionDto, ReportCommentDto, MonthlyAdviceDto, ConversationQueryDto, QuoteFileDto, RetryFileRunDto, RetryRunDto, StartFileRunDto, StartRunDto, CreateConnectionDto, InvoiceDraftQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
 import type { UploadedXml } from '../finance/e-belge/einvoice.service';
 import { FinanceDocumentUploadInterceptor } from '../finance/finance-document-upload.interceptor';
 import { AiInvoiceDraftService } from './invoice-draft.service';
+import { MonthlyAdviceService } from './monthly-advice.service';
 import { ReportCommentService } from './report-comment.service';
 import { AiFileQuestionService } from './file-question.service';
 import { RateLimit } from '../common/rate-limit';
@@ -34,6 +35,7 @@ export class AiController {
     private readonly runs: AiRunsService,
     private readonly files: AiFileQuestionService,
     private readonly reportComments: ReportCommentService,
+    private readonly monthly: MonthlyAdviceService,
   ) {}
 
   @Get()
@@ -197,6 +199,15 @@ export class AiController {
   @RateLimit(REPORT_COMMENTS)
   async reportComment(@CurrentAccess() access: Access, @Body() dto: ReportCommentDto) {
     return this.reportComments.comment(access, dto, await requestLanguage());
+  }
+
+  /** Seçilen kapanmış ayın önerisi yeni sohbet olarak yazılır. */
+  @Post('monthly-advice')
+  @HttpCode(200)
+  @RequirePermission('AI_USE')
+  @RateLimit(REPORT_COMMENTS)
+  async monthlyAdvice(@CurrentAccess() access: Access, @Body() dto: MonthlyAdviceDto) {
+    return this.monthly.forMonth(access, dto, await requestLanguage());
   }
 
   // --- Dış asistan bağlantıları ---

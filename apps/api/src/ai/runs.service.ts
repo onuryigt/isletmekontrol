@@ -117,7 +117,7 @@ export class AiRunsService implements OnApplicationShutdown {
 
   async start(access: Access, dto: StartRunDto) {
     const { requestId, ...ask } = dto;
-    const requestHash = hashOf([ask.conversationId ?? null, ask.text, ask.tool ?? null, ask.model ?? null, ask.effort ?? null, ask.attachment ?? null]);
+    const requestHash = hashOf([ask.conversationId ?? null, ask.text, ask.tool ?? null, ask.model ?? null, ask.effort ?? null, ask.attachment ?? null, ...(ask.editedFrom ? [ask.editedFrom] : [])]);
     const again = await this.repeated(access, requestId, requestHash);
     if (again) return this.get(access, again.id);
     await this.ai.assertAskable(access, ask);

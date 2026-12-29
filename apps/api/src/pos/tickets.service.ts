@@ -478,6 +478,11 @@ const NO_LOCK = { lockMembershipId: null, lockName: null, lockTerminalId: null, 
 export { maskCustomer };
 
 const bad = (code: string, message: string, extra: object = {}) => new BadRequestException({ statusCode: 400, code, message, ...extra });
+/** Masasız adisyona ad verme kapalı olabilir. Kesintide verilmiş ad, ayar o arada değişse de kaybolmaz. */
+function assertNamed(cfg: { settings: { namedTickets: boolean }; offline?: { enabled?: boolean } | null }, dto: { offline?: boolean }) {
+  if (!cfg.settings.namedTickets && !(dto.offline && cfg.offline?.enabled)) throw bad('POS_NAMED_TICKETS_OFF', tmsg('Bu kasada isme adisyon açma kapalı.'));
+}
+
 /** Seçilen sipariş türünün listedeki adı. Kesintide seçilen tür bu arada listeden çıkmışsa yine yazılır. */
 function orderTypeName(dto: { typeName?: string | null; offline?: boolean }, types: string[]): string | null {
   if (!dto.typeName) return null;
@@ -751,6 +756,8 @@ export class PosTicketsService {
       table = row;
     } else if (!cfg.settings.quickSales) {
       throw bad('POS_QUICK_SALES_OFF', tmsg('Bu terminalde hızlı satış kapalı; masa seçin.'));
+    } else if (dto.customerName?.trim()) {
+      assertNamed(cfg, dto);
     }
     // Şubede artan numara: aynı anda açılan iki adisyon aynı numarayı almasın.
     const number = await this.nextNumber(tx, ctx.branchId);
@@ -1055,8 +1062,10 @@ export class PosTicketsService {
         { table: { is: trContains('name', term) } },
       ] })),
     };
+    // Gel-al siparişinin garsonu yoktur; isme açılan hızlı satışta açan kişidir.
+    const named: Prisma.PosTicketWhereInput = { tableId: null, orderType: 'TAKEAWAY', waiterMembershipId: { not: null }, customerName: { gt: '' } };
     return {
-      AND: [found, visibleTickets(ctx), ...(q.view === 'RECENT' ? [await visibleClosed(tx, ctx)] : [])],
+      AND: [found, visibleTickets(ctx), ...(q.named === 'true' ? [named] : []), ...(q.view === 'RECENT' ? [await visibleClosed(tx, ctx)] : [])],
       branchId: ctx.branchId,
       ...(q.view === 'RECENT' ? { status: { in: ['PAID', 'CANCELLED'] }, closedAt: { gte: new Date(Date.now() - 24 * 3600_000) } } : { status: 'OPEN', deliveries: { none: {} } }),
     };
@@ -2247,7 +2256,12 @@ export class PosTicketsService {
           ticketData.guestCount = dto.guestCount;
           if (dto.guestCount !== t.guestCount) ticketData.guestMix = Prisma.DbNull;
         }
-        if (dto.customerName !== undefined) ticketData.customerName = dto.customerName?.trim() || null;
+        if (dto.customerName !== undefined) {
+          const name = dto.customerName?.trim() || null;
+          // Aynı adı yeniden gönderen ya da adı silen kayıt, isme açma kapalıyken de geçer.
+          if (name && name !== t.customerName && !t.tableId && t.orderType === 'TAKEAWAY' && t.waiterMembershipId) assertNamed(cfg, dto);
+          ticketData.customerName = name;
+        }
         if (dto.typeName !== undefined) ticketData.typeName = orderTypeName(dto, cfg.settings.orderTypes);
         if (dto.guestCount === undefined && !dto.guests && dto.customerName === undefined && dto.typeName === undefined) throw bad('POS_COMMAND_INVALID', tmsg('Kişi sayısı ya da müşteri adı girin.'));
         payload = { from, to: { guestCount: ticketData.guestCount ?? from.guestCount, customerName: ticketData.customerName === undefined ? from.customerName : ticketData.customerName, ...(dto.guests ? { guests: { ...dto.guests } } : {}), ...(dto.typeName !== undefined ? { typeName: ticketData.typeName } : {}) } };

@@ -166,6 +166,8 @@ export interface AiMessage {
   model: string | null;
   credits: number;
   attachmentName: string | null;
+  /** Soru başka bir sorunun düzenlenmiş hâliyse o sorunun kimliği; eski sunucuda yoktur. */
+  editedFrom?: string | null;
   createdAt: string;
   /** 1 beğenildi, -1 beğenilmedi, null puan yok. */
   rating?: 1 | -1 | null;
