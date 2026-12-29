@@ -55,6 +55,7 @@ import { AiWriteLog } from './AiWriteLog';
 import { categoryBody, CategoryChoice, hasCategory, NO_CATEGORY, RenameDialog, WriteToolChoice, WriteToolsDialog } from './ConnectionPermissions';
 import { t, tx } from '../../../i18n';
 
+const STATUS_LABEL = { ACTIVE: tx('Etkin'), EXPIRED: tx('Süresi doldu'), REVOKED: tx('İptal edildi') } as const;
 const STATUS_TONE = { ACTIVE: 'ahead', EXPIRED: 'behind', REVOKED: 'locked' } as const;
 
 function CopyField({ label, value, multiline = false }: { label: string; value: string; multiline?: boolean }) {
@@ -352,7 +353,7 @@ export function AiConnectionsTab() {
                     </TableCell>
                     {all && <TableCell>{c.personName}</TableCell>}
                     <TableCell>
-                      <StatusBadge status={STATUS_TONE[c.status]} label={c.statusLabel} />
+                      <StatusBadge status={STATUS_TONE[c.status]} label={t(STATUS_LABEL[c.status])} />
                     </TableCell>
                     <TableCell>{c.allCategories === false || c.categories.length ? c.categories.map((k) => t(CATEGORY_LABEL[k])).join(', ') || '–' : t('Hepsi')}</TableCell>
                     <TableCell>
