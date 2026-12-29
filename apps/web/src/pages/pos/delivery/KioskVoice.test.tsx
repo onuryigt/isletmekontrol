@@ -1,0 +1,80 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { SalesKiosk } from './SalesKiosk';
+
+afterEach(() => vi.unstubAllGlobals());
+
+function device() {
+  const voices = [{ lang: 'tr-TR', localService: false }, { lang: 'en-US', localService: true }];
+  const synth = Object.assign(new EventTarget(), { getVoices: () => voices, speak: vi.fn(), cancel: vi.fn() });
+  vi.stubGlobal('speechSynthesis', synth);
+  vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) {} });
+  const enable = () => act(() => {
+    voices.push({ lang: 'tr-TR', localService: true });
+    synth.dispatchEvent(new Event('voiceschanged'));
+  });
+  const menu = { name: 'Özel işletme', session: 'gizli', ticketToken: 'gizli', open: true,
+    kioskSettings: { askPlace: true }, style: { orders: true, direct: true },
+    items: [{ id: 'a', name: 'Özel ürün', groups: [], slots: [], price: 1000, discount: 0, soldOut: false }] };
+  const api = { get: vi.fn().mockResolvedValue(menu), post: vi.fn().mockResolvedValue({ total: 1000, amounts: [1000] }) };
+  return { synth, enable, api };
+}
+const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const label = 'Sesli yönlendirme';
+
+it('yerel Türkçe ses gelmeden açılmaz, seçilince yalnız sabit adımları okur, iptalde susar', async () => {
+  const { synth, enable, api } = device();
+  render(<SalesKiosk api={api as never} />);
+  await screen.findByText('Siparişe başla');
+  expect(screen.queryByText(label)).toBeNull();
+  enable();
+  expect(synth.speak).not.toHaveBeenCalled();
+  click(label);
+  expect(synth.speak.mock.lastCall?.[0]).toMatchObject({ lang: 'tr-TR', voice: { localService: true, lang: 'tr-TR' }, text: expect.stringMatching(/başla/) });
+  click('Siparişe başla');
+  expect(synth.speak.mock.lastCall?.[0].text).toMatch(/paket/i);
+  click('Burada yiyeceğim');
+  expect(synth.speak.mock.lastCall?.[0].text).toMatch(/ürün/i);
+  click('Özel ürün · Sepete ekle');
+  await waitFor(() => expect(synth.speak.mock.lastCall?.[0].text).toMatch(/Sepeti kontrol/i));
+  const calls = synth.speak.mock.calls.length;
+  const quotes = api.post.mock.calls.length;
+  fireEvent.click(screen.getByRole('button', { name: 'Özel ürün artır' }));
+  await waitFor(() => expect(api.post.mock.calls.length).toBeGreaterThan(quotes));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Siparişi gönder' })).toBeEnabled());
+  expect(synth.speak).toHaveBeenCalledTimes(calls);
+  expect(synth.speak.mock.calls.map(([u]) => u.text).join(' ')).not.toMatch(/Özel|gizli/);
+  synth.cancel.mockClear();
+  click('Vazgeç ve başa dön');
+  await screen.findByText('Siparişe başla');
+  expect(synth.cancel).toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: label, pressed: false })).toBeVisible();
+});
+
+it('ses hatası siparişi kilitlemez', async () => {
+  const { synth, enable, api } = device();
+  enable();
+  synth.speak.mockImplementation(() => { throw new Error(); });
+  render(<SalesKiosk api={api as never} />);
+  await screen.findByText('Siparişe başla');
+  click(label);
+  expect(screen.getByRole('button', { name: label, pressed: false })).toBeVisible();
+  click('Siparişe başla');
+  expect(screen.getByText('Burada yiyeceğim')).toBeVisible();
+});
+
+it('ses kapatıldığında adım değişse de konuşmaz ve geciken hata yeni sesi kapatmaz', async () => {
+  const { synth, enable, api } = device();
+  enable();
+  render(<SalesKiosk api={api as never} />);
+  await screen.findByText('Siparişe başla');
+  click(label);
+  const old = synth.speak.mock.lastCall?.[0];
+  click(label);
+  click('Siparişe başla');
+  expect(synth.speak).toHaveBeenCalledTimes(1);
+  click(label);
+  act(() => old.onerror());
+  expect(screen.getByRole('button', { name: label, pressed: true })).toBeVisible();
+  expect(synth.speak).toHaveBeenCalledTimes(2);
+});

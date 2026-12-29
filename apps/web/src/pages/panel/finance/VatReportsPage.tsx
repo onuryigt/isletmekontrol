@@ -15,6 +15,7 @@ import { financeQs } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { LEDGER_INVALIDATE, useVatGroups, useVatReport, type VatGroup, type VatTotals } from '../../../lib/ledger';
 import { can } from '../../../lib/permissions';
+import { copyName } from '../../../lib/posOptionPages';
 import { useAccountMutation } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
 import { ExportButtons, FilterBar, useRange } from './common';
@@ -224,9 +225,14 @@ function Report({ side }: { side: 'SUPPLIER' | 'CUSTOMER' }) {
   );
 }
 
-function GroupDialog({ group, businessId, onClose }: { group: VatGroup | null; businessId: string; onClose(): void }) {
-  const [name, setName] = useState(group?.name ?? '');
-  const [rate, setRate] = useState(group ? String(group.rate) : '20');
+/** `copyOf` verilirse oranı ondan alan yeni grup açılır; ad değiştirilebilir, sıra sona eklenir. */
+function GroupDialog({ group, copyOf, businessId, onClose }: { group: VatGroup | null; copyOf?: VatGroup | null; businessId: string; onClose(): void }) {
+  const [typed, setName] = useState<string | null>(group?.name ?? null);
+  // Sunucu arşivdeki adı da dolu sayar: öneri bütün adlara bakar.
+  const all = useVatGroups(copyOf ? businessId : '', true);
+  const waiting = !!copyOf && typed === null && all.isFetching;
+  const name = typed ?? (copyOf ? copyName(copyOf.name, all.data?.items.filter((g) => g.businessId === businessId).map((g) => g.name)) : '');
+  const [rate, setRate] = useState(String((group ?? copyOf)?.rate ?? 20));
   const [sortOrder, setSortOrder] = useState(group ? String(group.sortOrder) : '');
   const [error, setError] = useState<string | null>(null);
   const save = useAccountMutation(
@@ -244,10 +250,10 @@ function GroupDialog({ group, businessId, onClose }: { group: VatGroup | null; b
   };
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>{group ? translate('KDV grubunu düzenle') : translate('KDV grubu ekle')}</DialogTitle>
+      <DialogTitle>{group ? translate('KDV grubunu düzenle') : copyOf ? translate('KDV grubunu kopyala') : translate('KDV grubu ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField size="small" label={translate('Grup adı')} value={name} onChange={(e) => setName(e.target.value)} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 60 } }} />
+          <TextField size="small" label={translate('Grup adı')} value={name} onChange={(e) => setName(e.target.value)} helperText={copyOf ? translate('Kopyalanan grup: {name}', { name: copyOf.name }) : undefined} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 60 } }} />
           <Stack direction="row" spacing={2}>
             <TextField size="small" label={translate('KDV oranı (%)')} value={rate} onChange={(e) => setRate(e.target.value)} required fullWidth slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 3 } }} />
             <TextField size="small" label={translate('Sıra')} value={sortOrder} onChange={(e) => setSortOrder(e.target.value)} fullWidth slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 4 } }} />
@@ -259,7 +265,7 @@ function GroupDialog({ group, businessId, onClose }: { group: VatGroup | null; b
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{translate('Vazgeç')}</Button>
-        <Button variant="contained" onClick={submit} disabled={save.isPending}>
+        <Button variant="contained" onClick={submit} disabled={save.isPending || waiting}>
           {translate('Kaydet')}
         </Button>
       </DialogActions>
@@ -271,6 +277,7 @@ function Groups() {
   const scope = useLedgerBranches();
   const [includeArchived, setIncludeArchived] = useState(false);
   const [editing, setEditing] = useState<VatGroup | 'new' | null>(null);
+  const [copying, setCopying] = useState<VatGroup | null>(null);
   const [toggling, setToggling] = useState<VatGroup | null>(null);
   const groups = useVatGroups(scope.businessId, includeArchived);
   const toggle = useAccountMutation((api, g: VatGroup) => api.post(`/finance/vat-groups/${g.id}/${g.archived ? 'restore' : 'archive'}`, {}), LEDGER_INVALIDATE);
@@ -308,6 +315,11 @@ function Groups() {
                     {translate('Düzenle')}
                   </Button>
                 )}
+                {data.canManage && (
+                  <Button size="small" onClick={() => setCopying(g)} aria-label={translate('{name} grubunu kopyala', { name: g.name })}>
+                    {translate('Kopyala')}
+                  </Button>
+                )}
                 <Button size="small" color={g.archived ? 'primary' : 'error'} onClick={() => setToggling(g)} aria-label={g.archived ? translate('{name} grubunu arşivden geri al', { name: g.name }) : translate('{name} grubunu arşivle', { name: g.name })}>
                   {g.archived ? translate('Geri al|arşiv') : translate('Arşivle')}
                 </Button>
@@ -342,6 +354,11 @@ function Groups() {
                         {translate('Düzenle')}
                       </Button>
                     )}
+                    {data.canManage && (
+                      <Button size="small" onClick={() => setCopying(g)} aria-label={translate('{name} grubunu kopyala', { name: g.name })}>
+                        {translate('Kopyala')}
+                      </Button>
+                    )}
                     {g.canManage && (
                       <Button size="small" color={g.archived ? 'primary' : 'error'} onClick={() => setToggling(g)} aria-label={g.archived ? translate('{name} grubunu arşivden geri al', { name: g.name }) : translate('{name} grubunu arşivle', { name: g.name })}>
                         {g.archived ? translate('Geri al|arşiv') : translate('Arşivle')}
@@ -356,6 +373,7 @@ function Groups() {
         </ResponsiveTable>
       )}
       {editing && scope.businessId && <GroupDialog key={editing === 'new' ? 'new' : editing.id} group={editing === 'new' ? null : editing} businessId={scope.businessId} onClose={() => setEditing(null)} />}
+      {copying && scope.businessId && <GroupDialog key={`kopya-${copying.id}`} group={null} copyOf={copying} businessId={scope.businessId} onClose={() => setCopying(null)} />}
       <ConfirmDialog
         open={!!toggling}
         title={toggling?.archived ? translate('KDV grubu arşivden geri alınsın mı?') : translate('KDV grubu arşivlensin mi?')}

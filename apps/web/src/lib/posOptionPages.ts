@@ -53,8 +53,17 @@ export function alphabeticalOrder<T extends { id: string; text: string }>(notes:
   return sorted.every((id, i) => id === notes[i]?.id) ? null : sorted;
 }
 
-/** Kopya için önerilen ad (en çok 60 karakter). */
-export const copyName = (name: string) => `${name} (kopya)`.slice(0, 60);
+const COPY_NAME_MAX = 60;
+const nameKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('tr');
+/** Kopya için önerilen ad: en çok 60 karakter, "(kopya)" eki hiç kesilmez; `taken` içindeki adlarla çakışırsa "(kopya 2)" diye sürer. */
+export function copyName(name: string, taken: readonly string[] = []): string {
+  const used = new Set(taken.map(nameKey));
+  for (let i = 1; ; i++) {
+    const suffix = i === 1 ? ' (kopya)' : ` (kopya ${i})`;
+    const out = name.trim().slice(0, COPY_NAME_MAX - suffix.length).trimEnd() + suffix;
+    if (!used.has(nameKey(out))) return out;
+  }
+}
 
 function useAccountGet<T>(name: string, path: string | null) {
   const { api, accountId } = useSession();

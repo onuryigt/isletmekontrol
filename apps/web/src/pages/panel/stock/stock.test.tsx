@@ -397,7 +397,7 @@ describe('ürün kartları', () => {
       routes: {
         ...baseRoutes(stockAccess()),
         'GET /stock/products/p-un': detail,
-        'GET /stock/movements': { from: '2026-09-15', to: '2026-12-13', page: 1, pageSize: 100, count: 1, items: [movement()], byType: [{ type: 'PURCHASE', label: 'Stok girişi', count: 1, quantity: 25000 }], types: [] },
+        'GET /stock/movements': { from: '2026-09-15', to: '2026-12-13', page: 1, pageSize: 100, count: 1, items: [movement()], byType: [{ type: 'PURCHASE', label: 'Stok girişi', count: 1, quantity: 25000 }], types: [{ type: 'PURCHASE', label: 'Stok girişi', reserved: false }, { type: 'WASTE', label: 'Zayi', reserved: false }] },
       },
     });
     expect(await screen.findByRole('heading', { name: 'Un', level: 1 })).toBeInTheDocument();
@@ -411,6 +411,12 @@ describe('ürün kartları', () => {
     expect(within(table).getByText('25 kg olarak girildi')).toBeInTheDocument();
     expect(api.find('GET', '/stock/movements')[0].query.get('productId')).toBe('p-un');
     expect(screen.getByTestId('location').dataset.search).toBe('?sekme=hareketler');
+    // Tür seçilince sorguya yazılır, ürün süzgeci kalır.
+    expect(api.find('GET', '/stock/movements')[0].query.has('types')).toBe(false);
+    await user.click(screen.getByRole('combobox', { name: 'Hareket türü' }));
+    await user.click(await screen.findByRole('option', { name: 'Zayi' }));
+    await waitFor(() => expect(Object.fromEntries(api.find('GET', '/stock/movements').at(-1)!.query)).toMatchObject({ productId: 'p-un', types: 'WASTE' }));
+    expect(await screen.findByRole('table', { name: 'Stok hareketleri' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'Depo bakiyeleri' }));
     const levelsTable = await screen.findByRole('table', { name: 'Depo bakiyeleri' });

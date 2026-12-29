@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { PosApi } from '../posApi';
 import { Drawer } from './Drawer';
+import { Timeline } from './Report';
 
 beforeEach(() => sessionStorage.clear());
 function scene() {
@@ -144,4 +145,73 @@ it('yenileme sonrası kayıt bulunamasa bile değişen gerekçeyi eski işleme y
   await screen.findByText('Kayıt doğrulanamadı.');
   expect(post).toHaveBeenCalledTimes(1);
   expect(screen.getByText('Sonucu öğren')).toBeEnabled();
+});
+
+it.each([
+  [true, 22000, true], [true, 22001, false], [true, undefined, false], [false, 22000, false],
+] as const)('rapor yetkisi %s, beklenen %s olduğunda kasa aktarım uyarısı %s', async (canReport, cash, warn) => {
+  const { state, mount, post } = scene();
+  Object.assign(state, { canReport, cashLimit: { over: false, cash } });
+  mount();
+  expect(await choose()).toBeEnabled();
+  const warning = screen.queryByText(/Beklenen nakit/);
+  if (warn) expect(warning).toHaveTextContent('Beklenen nakit ₺220,00. Aktarmak istediğiniz ₺220,01 bu tutarı aşıyor.');
+  else expect(warning).toBeNull();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it('aktarımı iki yönde de kaynak ve hedefle gösterir, sıradan ya da eksik hareketi aktarım saymaz', () => {
+  const transfer = { from: { drawerId: 'a', name: 'Salon' }, to: { drawerId: 'b', name: 'Paket' } };
+  const rows = ['OUT', 'IN', 'DROP', 'IN', 'OUT'].map((kind, i) => ({
+    id: String(i), actor: 'Ada', kind, amount: 200, createdAt: '2026-01-02T12:00:00Z',
+    transfer: i === 4 ? undefined : i === 3 ? { ...transfer, to: transfer.from } : transfer,
+  }));
+  render(<Timeline rows={rows} tz="Europe/Istanbul"/>);
+  expect(screen.getAllByText('Salon')).toHaveLength(2);
+  expect(screen.getAllByText('Paket')).toHaveLength(2);
+  expect(screen.getAllByText('Salon')[0].parentElement).toHaveTextContent('Salon → Paket');
+});
+
+it.each([
+  [true, 22000, undefined, '220,00'],
+  [true, 0, 50000, '0,00'],
+  [true, 22001, 10000, null],
+  [false, 22000, undefined, null],
+  [false, 0, 10000, null],
+] as const)('güncel nakit önceliklidir: rapor %s, nakit %s, eski alan %s', async (canReport, expectedCash, cash, shown) => {
+  const { state, mount, post } = scene();
+  Object.assign(state, { canReport, expectedCash, ...(cash === undefined ? {} : { cashLimit: { over: false, cash } }) });
+  mount();
+  expect(await choose()).toBeEnabled();
+  const warning = screen.queryByText(/Beklenen nakit/);
+  if (shown === null) expect(warning).toBeNull();
+  else expect(warning).toHaveTextContent('Beklenen nakit ₺' + shown);
+  expect(post).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('aktarım doğrulandıktan sonra liste gelmezse eski nakitle yeni işlem başlatmaz (sorguyla %s)', async lookup => {
+  const { source, target, state, mount, get, post } = scene();
+  Object.assign(state, { expectedCash: 40000 });
+  if (lookup) post.mockRejectedValueOnce(new TypeError('lost'));
+  mount();
+  const ok = await choose();
+  if (lookup) get.mockResolvedValueOnce({ recorded: true, kind: 'OUT', sessionId: source.session.id, amount: 22001,
+    createdAt: '2026-01-02T10:00:00Z', transfer: { drawerId: target.id, name: target.name, sessionId: target.session.id } });
+  get.mockRejectedValueOnce(new TypeError('offline'));
+  fireEvent.click(ok);
+  if (lookup) fireEvent.click(await screen.findByText('Sonucu öğren'));
+  await screen.findByText(lookup ? /Kayıt bulundu.*Paket/ : 'Kasa hareketi kaydedildi.');
+  expect(screen.queryByRole('button', { name: 'Kasa aktarımı' })).toBeNull();
+  expect(screen.getByText(/Kayıt doğrulandı\. Güncel liste için/)).toBeVisible();
+  const refresh = await screen.findByRole('button', { name: 'Yenile' });
+  get.mockRejectedValueOnce(new TypeError('offline'));
+  fireEvent.click(refresh);
+  await waitFor(() => expect(refresh).toBeEnabled());
+  expect(screen.getByText(/Kayıt doğrulandı\. Güncel liste için/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Kasa aktarımı' })).toBeNull();
+  get.mockResolvedValueOnce({ ...state, expectedCash: 17999 });
+  fireEvent.click(refresh);
+  await choose();
+  expect(screen.getByText(/Beklenen nakit/)).toHaveTextContent('₺179,99');
+  expect(post).toHaveBeenCalledTimes(1);
 });
