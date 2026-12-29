@@ -67,3 +67,24 @@ it('salon boşsa bile gecikmiş kopyadaki kapanmış adisyonu eklemez', () => {
   const view = withLocalTickets(floor, [], [copy('bitti')], () => ({ status: 'PAID', version: 2 }))!;
   expect(view.quickTickets).toEqual([]);
 });
+
+describe('sunucuda hâlâ açık olan ödeme çakışması', () => {
+  const rejected = { ...pay('masa', true), state: 'conflict' as const };
+  const plan = withLocalTickets(floor, [], [{ ...copy('masa', 'm1'), total: 8000 }])!;
+  it('80 liralık masa 20 liralık ödeme reddedilince boş görünmez', () => {
+    const view = withLocalTickets(plan, [{ ...rejected, cmd: { ...rejected.cmd!, amount: 2000 } as OutboxEntry['cmd'] }])!;
+    expect(view.areas[0].tables[0]).toMatchObject({ state: 'OPEN', tickets: [{ id: 'masa', total: 8000, paymentConflict: true }] });
+    expect(plan.areas[0].tables[0].tickets[0]).not.toHaveProperty('paymentConflict');
+  });
+  it('ana kasa kopyası ve yerel hızlı satış işaretlenir, diğer adisyona taşmaz', () => {
+    const view = withLocalTickets(floor, [rejected, open('h'), { ...pay('h', false), state: 'conflict' }], [copy('masa', 'm1'), copy('b', 'm1')])!;
+    expect(view.quickTickets[0]).toMatchObject({ id: 'h', paymentConflict: true });
+    const [first, second] = view.areas[0].tables[0].tickets;
+    expect(first).toMatchObject({ paymentConflict: true });
+    expect(second).not.toHaveProperty('paymentConflict');
+  });
+  it('kesinleşmiş kapanışı geri açmaz, yeniden kuyruğa alınan kapanış da gizlenir', () => {
+    expect(withLocalTickets(plan, [rejected], [], () => ({ status: 'PAID', version: 9 }))!.areas[0].tables[0].tickets).toEqual([]);
+    expect(withLocalTickets(plan, [{ ...rejected, state: 'queued' }])!.areas[0].tables[0].tickets).toEqual([]);
+  });
+});

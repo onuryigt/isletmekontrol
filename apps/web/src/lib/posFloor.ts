@@ -520,6 +520,7 @@ export interface TicketLock {
 
 /** GET /pos/floor: masadaki açık adisyonun özeti. */
 export interface FloorTicket {
+  paymentConflict?: boolean;
   ownerMembershipId?: string | null;
   amountUnknown?: boolean;
   fromHub?: boolean;
@@ -674,8 +675,9 @@ export function matchTable(t: { name: string }, area: { name: string }, q: strin
 /** Uzun süre açık adisyon eşiği (dk): Kardo'da 19 saatlik adisyon uyarısız kalıyordu. */
 export const STALE_MINUTES = 12 * 60;
 
-export type TicketWarning = 'STALE' | 'NEGATIVE' | 'ZERO';
+export type TicketWarning = 'PAYMENT_CONFLICT' | 'STALE' | 'NEGATIVE' | 'ZERO';
 export const TICKET_WARNING_LABEL: Record<TicketWarning, string> = {
+  PAYMENT_CONFLICT: tx('Çakışma'),
   STALE: tx('12 saatten uzun açık'),
   NEGATIVE: tx('Toplam eksi'),
   ZERO: tx('Kalemli ama toplam sıfır'),
@@ -685,11 +687,12 @@ export const TICKET_WARNING_LABEL: Record<TicketWarning, string> = {
 export const STALE_CHOICES = [120, 240, 360, 480, 720, 960, 1440, 2880] as const;
 export const staleText = (min: number) => (min % 60 ? durationText(min) : translate('{n} saat', { n: min / 60 }));
 /** Uyarı metni; uzun açık eşiği ayardan. */
-export const warningText = (w: TicketWarning, staleMin: number = STALE_MINUTES) => (w !== 'STALE' ? translate(TICKET_WARNING_LABEL[w]) : staleMin % 60 ? translate('{durationText} üstü açık', { durationText: durationText(staleMin) }) : translate('{deger} saatten uzun açık', { deger: staleMin / 60 }));
+export const warningText = (w: TicketWarning, staleMin: number = STALE_MINUTES) => (w === 'PAYMENT_CONFLICT' ? translate('Ödeme') + ' · ' + translate(TICKET_WARNING_LABEL[w]) : w !== 'STALE' ? translate(TICKET_WARNING_LABEL[w]) : staleMin % 60 ? translate('{durationText} üstü açık', { durationText: durationText(staleMin) }) : translate('{deger} saatten uzun açık', { deger: staleMin / 60 }));
 
 /** Adisyon anomalisi: çok uzun açık (eşik ayardan), eksi toplam, kalemli ama sıfır toplam. */
-export function ticketWarnings(t: { openedAt: string; total: number; itemCount: number }, now: number, staleMin: number = STALE_MINUTES): TicketWarning[] {
+export function ticketWarnings(t: { paymentConflict?: boolean; hidden?: boolean; openedAt: string; total: number; itemCount: number }, now: number, staleMin: number = STALE_MINUTES): TicketWarning[] {
   const out: TicketWarning[] = [];
+  if (t.paymentConflict && !t.hidden) out.push('PAYMENT_CONFLICT');
   if ((minutesSince(t.openedAt, now) ?? 0) >= staleMin) out.push('STALE');
   if (t.total < 0) out.push('NEGATIVE');
   else if (t.total === 0 && t.itemCount > 0) out.push('ZERO');
