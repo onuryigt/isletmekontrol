@@ -708,3 +708,61 @@ it('kasa kapalıysa veya önceki sunucu yetki bildirmiyorsa geri almayı açmaz'
   await show(api);
   expect(screen.queryByText('Tahsilatı geri al')).toBeNull();
 });
+
+function reverseWithReason() {
+  fireEvent.click(screen.getByText('Tahsilatı geri al'));
+  fireEvent.change(screen.getByLabelText('Geri alma nedeni'), { target: { value: 'Düzeltme' } });
+  fireEvent.click(screen.getByText('Geri almayı onayla'));
+}
+
+it('kayıp geri alma yanıtını aynı hareketten doğrular, ikinci kez para verdirmez', async () => {
+  const api = reversalApi();
+  await show(api);
+  api.reverseCollection.mockRejectedValue(new ApiError(0, 'Kesildi'));
+  api.account.mockResolvedValue({ account, entries: [{ ...receipt, reversal: { entryId: 'new' } }] });
+  reverseWithReason();
+  await screen.findByText(/Geri alma kayıtlarda görünüyor/);
+  expect(screen.queryByText(/Geri alma sonucu doğrulanamadı/)).toBeNull();
+  expect(api.reverseCollection).toHaveBeenCalledTimes(1);
+});
+
+it('geri alma ve sonraki okuma kesilince uyarıyı korur, yeniden açınca sadece sorgular', async () => {
+  const api = reversalApi();
+  const first = await show(api);
+  api.reverseCollection.mockRejectedValue(new ApiError(0, 'Kesildi'));
+  api.account.mockRejectedValueOnce(new ApiError(0, 'Kesildi'));
+  reverseWithReason();
+  await screen.findByText('Sonucu kontrol et');
+  expect(screen.getByText(/Geri alma sonucu doğrulanamadı/)).toBeVisible();
+  first.unmount();
+  api.account.mockResolvedValue({ account, entries: [{ ...receipt, reversed: true }] });
+  await show(api);
+  await screen.findByText(/Geri alma kayıtlarda görünüyor/);
+  expect(api.reverseCollection).toHaveBeenCalledTimes(1);
+});
+
+it('ilk okuma eski kaldığında yeniden yazmadan aynı hareketi elle kontrol eder', async () => {
+  const api = reversalApi();
+  api.reverseCollection.mockRejectedValue(new ApiError(0, 'Kesildi'));
+  await show(api);
+  reverseWithReason();
+  const check = await screen.findByText('Sonucu kontrol et');
+  expect(screen.queryByText('Tahsilatı geri al')).toBeNull();
+  await waitFor(() => expect(check).toBeEnabled());
+  fireEvent.click(check);
+  await screen.findByText(/Son kontrolde geri alma görünmüyor/);
+  expect(api.reverseCollection).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('Tahsilatı geri al')).toBeVisible();
+});
+
+it('listeden çıkan tahsilatı aynı hesaba ait hareket kimliğiyle doğrular', async () => {
+  const api = reversalApi();
+  await show(api);
+  api.reverseCollection.mockRejectedValue(new ApiError(0, 'Kesildi'));
+  api.account.mockResolvedValue({ account, entries: [], acceptsRequestId: true });
+  api.collectionResult.mockResolvedValue({ ...saved, reversed: true, net: 2900 });
+  reverseWithReason();
+  await screen.findByText(/Geri alma kayıtlarda görünüyor/);
+  expect(api.collectionResult).toHaveBeenCalledWith('r1');
+  expect(api.reverseCollection).toHaveBeenCalledTimes(1);
+});

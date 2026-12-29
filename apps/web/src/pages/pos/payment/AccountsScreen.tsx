@@ -174,6 +174,14 @@ export function AccountsScreen({ api, currency, open, onClose }: { api: PosApi; 
   );
 }
 
+// Yalnız hareket kimliği kalır. Yanıt kaybolursa para hareketi tekrarlanmaz.
+const undoKey = (accountId: string, branchId?: string) =>
+  'pos.collection.undo.' + accountId + '.' + (branchId ?? '');
+const unknownUndo = 'Geri alma sonucu doğrulanamadı. Para vermeden önce kasa hareketlerini kontrol edin.';
+function clearUndo(key: string, id: string) {
+  if (localStorage.getItem(key) === id) localStorage.removeItem(key);
+}
+
 const unknownCollection = 'Tahsilatın sonucu bilinmiyor. Yeniden ödeme almadan önce sonucu kontrol edin.';
 
 type CollectionNotice = { severity: 'success' | 'warning' | 'info'; message: string };
@@ -201,6 +209,7 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
   const [discount, setDiscount] = useState('');
   const [percent, setPercent] = useState(false);
   const [undo, setUndo] = useState<Entry | null>(null);
+  const [uncertainUndo, setUncertainUndo] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const [method, setMethod] = useState<string>('CASH');
   const [note, setNote] = useState('');
@@ -228,7 +237,7 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
   const [branchWarning, setBranchWarning] = useState('');
   const branch = useRef<string | undefined>(undefined);
   const drawer = useRef<string | null | undefined>(undefined);
-  const load = useCallback(async (reason?: string) => {
+  const load = useCallback(async (reason?: string, checkUndo = false) => {
     let checking = false;
     const request = ++generation.current;
     setFlags(null);
@@ -254,7 +263,26 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
         return;
       }
       setAcc(a);
-      setEntries(listOf<Entry>(r, 'entries', 'movements'));
+      const rows = listOf<Entry>(r, 'entries', 'movements');
+      setEntries(rows);
+      const key = undoKey(account.id, r.branchId);
+      const uncertain = localStorage.getItem(key);
+      const original = rows.find(e => e.id === uncertain && e.kind === 'COLLECTION' && e.amount > 0);
+      // Liste son hareketlerle sınırlı. Satır listeden çıktıysa kendi kimliğiyle sorgula.
+      const archived = uncertain && !original && r.acceptsRequestId
+        ? await lookupCollection(api, account.id, uncertain).catch(() => null) : null;
+      if (generation.current !== request) return;
+      if (uncertain && (original?.reversed || original?.reversal || archived?.reversed)) {
+        clearUndo(key, uncertain);
+        setUncertainUndo(null);
+        setNotice({ severity: 'info', message: 'Geri alma kayıtlarda görünüyor. Tekrar ödeme yapmayın.' });
+      } else if (uncertain && checkUndo && (original || archived)) {
+        clearUndo(key, uncertain);
+        setUncertainUndo(null);
+        setNotice({ severity: 'warning', message: 'Son kontrolde geri alma görünmüyor. Para vermeden önce kasayı kontrol edin.' });
+      } else {
+        setUncertainUndo(uncertain);
+      }
       branch.current = r.branchId;
       // Yanıt gecikirken kasa kapanmış olabilir. Aynı istek numarasını
       // koru ama önceki kasanın tutarını, indirimini ve notunu taşıma.
@@ -364,28 +392,39 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
   };
 
   const reversible = (entry: Entry) => flags?.canReverseCollection === true && flags.acceptsSessionId === true &&
-    !retryId && !unresolved && entry.kind === 'COLLECTION' && entry.amount > 0 && !entry.reversed && !entry.reversal && !entry.reversesId;
+    !uncertainUndo && !retryId && !unresolved &&
+    entry.kind === 'COLLECTION' && entry.amount > 0 && !entry.reversed && !entry.reversal && !entry.reversesId;
   const reverse = async () => {
     if (!undo || !reversible(undo) || !flags?.drawerSessionId || sending.current || !reason.trim() || reason.trim().length > 200) return;
     const request = generation.current;
+    const key = undoKey(account.id, flags.branchId);
     sending.current = true;
     setBusy(true);
     setNotice(null);
     setError(null);
     try {
       if (pendingCollection(account.id, flags.branchId) || collectionRevision(account.id) !== flags.revision) throw new CollectionChanged();
+      const pending = localStorage.getItem(key);
+      if (pending) throw new CollectionChanged();
+      localStorage.setItem(key, undo.id);
       const reply = await api.reverseCollection(account.id, undo.id, { reason: reason.trim(), sessionId: flags.drawerSessionId });
       if (generation.current !== request) return;
       if (reply?.account?.id !== account.id || reply.entry?.id !== undo.id || !(reply.entry.reversed || reply.entry.reversal)) {
         throw new Error('Geri alma doğrulanamadı.');
       }
+      clearUndo(key, undo.id);
+      setUncertainUndo(null);
       setNotice(reply.duplicate ? { severity: 'info', message: 'Bu tahsilat zaten geri alınmış. Tekrar ödeme yapmayın.' }
         : { severity: 'success', message: reply.entry.reversal?.entryId
           ? 'Tahsilat geri alındı. Önceki sayım korundu, bugüne ters kayıt işlendi.' : 'Tahsilat geri alındı.' });
     } catch (err) {
       if (generation.current !== request) return;
-      setError(err instanceof CollectionChanged || collectionRejected(err) ? err.message
-        : 'Geri alma sonucu doğrulanamadı. Para vermeden önce kasa hareketlerini kontrol edin.');
+      if (err instanceof CollectionChanged || collectionRejected(err)) {
+        if (collectionRejected(err) && !uncertainUndo) clearUndo(key, undo.id);
+        setError(err.message);
+      } else {
+        setUncertainUndo(undo.id);
+      }
     } finally {
       if (generation.current === request) {
         setUndo(null);
@@ -533,7 +572,8 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
             label={fmtMoney(advance, currency) + ' avans olarak kaydedilsin'}
           />
         )}
-        {unresolved && <Button onClick={() => { setError(null); void load(); }}>Sonucu kontrol et</Button>}
+        {uncertainUndo && <Alert severity="warning">{unknownUndo}</Alert>}
+        {(unresolved || uncertainUndo) && <Button type="button" disabled={busy || (!flags && !unresolved)} onClick={() => { setError(null); void load(undefined, !!uncertainUndo); }}>Sonucu kontrol et</Button>}
         {!!discount && !selectionInvalid && <Typography sx={{ mt: 1 }} color={invalid ? 'error' : undefined}>
           {percent && (cut === null || net <= 0) ? '%100’den küçük bir oran seçin. İndirim ve net tahsilat sıfıra yuvarlanmamalı.'
             : invalid ? 'İndirim tutardan küçük olmalı ve brüt tutar borcu aşmamalı.' : (percent ? 'İndirim ' + fmtMoney(cut ?? 0, currency) + ' · ' : '') + 'Net tahsilat ' + fmtMoney(net, currency) + ' · Son bakiye ' + fmtMoney(acc.balance + (value ?? 0), currency)}
