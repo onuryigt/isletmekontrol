@@ -11,6 +11,7 @@ import { fmtMoney } from '../../../lib/format';
 import { PaymentDialog, type PayConfirm } from '../PaymentDialog';
 import { useLanguage } from '../terminalLanguage';
 import { categoryDiscountApplied } from '../categoryDiscount';
+import { ticketDiscountMatches } from './ticketDiscountCheck';
 import { cashRoom } from './cashRoom';
 import { TerminalWait } from './TerminalWait';
 import { buttonMethod, isExternalCard, type Method, payErrorText } from './paymentModel';
@@ -119,13 +120,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
           throw new UserError(t('İndirim için adisyon işlemlerini kullanın.', 'Use ticket actions for this discount.'));
         }
         if (discount && (opened.discount || opened.discounts?.length)) {
-          const existing = opened.discounts?.length ? opened.discounts : [opened.discount];
-          const applied = existing[0];
-          // Kategori oranları satırlara dağılır. Aynı adlı adisyon indirimi
-          // bu adımın daha önce uygulandığını göstermez.
-          if (!discount.categoryRates?.length && existing.length === 1 && applied && applied.name === discount.name && applied.type === discount.type &&
-              applied.value === discount.value && (applied.maxAmount ?? null) === (discount.maxAmount ?? null) &&
-              latest.current.valid(opened)) return opened;
+          if (ticketDiscountMatches(opened, discount) && latest.current.valid(opened)) return opened;
           throw new UserError(t('İndirim için adisyon işlemlerini kullanın.', 'Use ticket actions for this discount.'));
         }
         if (discount && categoryDiscountApplied(latest.current.deps.discountMenu, opened.lines, discount) &&
@@ -224,6 +219,9 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
             : { type: 'SERVICE_CHARGE', serviceCharge: step.action });
           if (!result) return null;
         }
+        if (discount && !discount.categoryRates?.length && !ticketDiscountMatches(result, discount)) {
+          throw new UserError(t('Adisyon değişti. Önceki adımları kontrol edin.', 'Ticket changed. Review completed steps.'));
+        }
         // Önceden uygulanmış indirim yukarıda komut göndermeden döner.
         // Yeni bir indirim veya servis komutu ise adisyon sürümünü ilerletir.
         if (!result || result.id !== opened.id || !Number.isSafeInteger(result.version) || result.version <= opened.version ||
@@ -232,6 +230,12 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
         }
         changed = true;
         if (!await waitForTicket(result)) throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
+        if (discount && !discount.categoryRates?.length) {
+          const shown = latest.current.deps.server;
+          if (!shown || !ticketDiscountMatches(shown, discount) || (shown.discounts?.[0] ?? shown.discount)?.amount !== (result.discounts?.[0] ?? result.discount)?.amount) {
+            throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
+          }
+        }
         return result;
       },
       async pay(step, opened) {
