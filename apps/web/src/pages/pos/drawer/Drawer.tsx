@@ -1,6 +1,6 @@
 import { cashDenominations } from '../../../lib/cashDenominations';
 import { countCurrencies, currencies, CurrencyInputs } from './ForeignCount';
-import { cashAttempt, cashRequestId, keepDraft, pastCash, readCash, readDraft, writeCash, type CashAction, type CashBody } from './cashRequests';
+import { matchesTransfer, transferChoices, transferAmount, cashAmount, cashAttempt, cashRequestId, keepDraft, pastCash, readCash, readDraft, writeCash, type CashAction, type CashBody } from './cashRequests';
 import { AbandonedCash, cashKind, cashLabel, PastCash, PendingCash, useAlertFocus } from './PendingCash';
 import { useCloseGuard } from './useCloseGuard';
 import { Alert, Box, Button, Checkbox, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
@@ -98,6 +98,7 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
   const [shiftChanged, setShiftChanged] = useState(false);
   const [values, setValues] = useState<Record<string,string>>({});
   const [focus, setFocus] = useState('opening');
+  const [destination, setDestination] = useState('');
   const [move, setMove] = useState('IN');
   const [why, setWhy] = useState('');
   const [next, setNext] = useState('');
@@ -137,6 +138,7 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
   const refresh = useCallback(async () => {
     // Yeni bir yetki listesi eskiden verilen onayı devralmaz.
     setConfirmClose(false);
+    setDestination('');
     setManager('');
     setPin('');
     const result = await api.drawer.get<State>('/day-end');
@@ -217,6 +219,9 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
   const currency = /^[A-Z]{3}$/.test(code) ? code : '';
   const unit = currency === 'TRY' ? '₺' : currency;
   const amountLabel = (label: string) => unit ? `${label} (${unit})` : label;
+  const targets = transferChoices(state);
+  const target = targets.find(d => d.session === destination);
+  const transferSum = transferAmount(values.movement ?? '');
   const money = (amount: number) => fmtMoney(amount, currency);
   const input = (key: string, label: string) => <TextField key={key} label={label} size="small" value={values[key] ?? ''}
     error={key.startsWith('coin') && !validCount(values[key] ?? '')}
@@ -271,7 +276,12 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
     const prior = readCash(api, marker);
     const priorId = cashRequestId(prior);
     // Aynı taslak yeniden gönderiliyorsa içerik zaten aynıdır.
-    const attempt = !supported ? null : again && priorId ? { id: priorId, marker: prior } : await cashAttempt(action, body, prior);
+    const transfer = body.kind === 'TRANSFER';
+    const attempt = !supported ? null : again && priorId && !transfer ? { id: priorId, marker: prior }
+      : await cashAttempt(action, body, prior, state?.session?.id);
+    if (transfer && (!attempt || !state?.acceptsSessionId || (again && !priorId))) {
+      throw new Error(t('Kayıt doğrulanamadı.', 'Could not verify the record.'));
+    }
     // İstek hazırlanırken kasiyer değişirse yeni oturumun anahtarıyla yazma.
     if (!currentCashier()) throw new Error(t('Kasa oturumu değişti.', 'Register session changed.'));
     if (prior && (!attempt || review)) {
@@ -298,6 +308,14 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
       return result;
     } catch (e) {
       if (!currentCashier()) throw e;
+      if (transfer && e instanceof ApiError && e.status === 409 &&
+          (e.code === 'TRANSFER_TARGET_CHANGED' || e.code === 'TRANSFER_TARGET_CLOSED')) {
+        // Sunucu aynı kimlikli başarılı işlemi hedefi sınamadan önce bulur.
+        mark('');
+        setDestination('');
+        await refresh().catch(() => undefined);
+        throw e;
+      }
       if (e instanceof ApiError && e.status === 409 && e.code === 'POS_DRAWER_SESSION_CHANGED') {
         // Sunucu önce kaydedilmiş tekrarı arar: bu yanıt ilk isteğin de yazılmadığını,
         // geç kalan kopyasının yazılamayacağını söyler. İşlem yeni kasaya kendiliğinden gitmez.
@@ -325,6 +343,7 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
   };
   const switchTab = (v: DrawerView) => {
     if (expired && v === 'cash') { setMove('HANDOVER'); setNext(''); }
+    setDestination('');
     setTab(v); setError(''); setNotice(''); setWhy('');
     setPin(''); setManager(''); setQueueAck(false);
     if (state) setFocus(startField(v, state, count));
@@ -345,17 +364,24 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
     setMove('IN');
     if (!state?.session) set('opening', decimal(state?.suggested ?? 0));
   };
+  type Saved = { recorded: true; kind: string; amount: number | null; createdAt: string; sessionId?: string | null;
+    transfer?: { drawerId: string; name: string; sessionId: string | null } };
   const askServer = async (value: string) => {
-    const result = await api.drawer.get<{ recorded: false } | { recorded: true; kind: string; amount: number | null; createdAt: string; sessionId?: string | null }>(
+    const result = await api.drawer.get<{ recorded: false } | Saved>(
       '/drawers/requests/' + cashRequestId(value));
-    if (result.recorded !== false && (result.recorded !== true || result.kind !== value.split('|')[0] ||
+    // Eski kayıtlarda ve vardiya devrinde karşılaştırılacak tutar olmayabilir.
+    const expectedAmount = cashAmount(value);
+    if (result.recorded !== false && (result.recorded !== true || (value.startsWith('TRANSFER|')
+        ? !matchesTransfer(value, result) : result.kind !== value.split('|')[0] || result.transfer !== undefined) ||
       typeof result.createdAt !== 'string' || !Number.isFinite(Date.parse(result.createdAt)) ||
+      (expectedAmount !== undefined && result.amount !== expectedAmount) ||
       (result.amount !== null && !Number.isSafeInteger(result.amount)))) {
       throw new Error(t('Kayıt doğrulanamadı.', 'Could not verify the record.'));
     }
     return result;
   };
-  const foundText = (result: { kind: string; amount: number | null; createdAt: string }) => [t('Kayıt bulundu','Record found'), cashKind(result.kind, t),
+  const foundText = (result: Saved) => [t('Kayıt bulundu','Record found'),
+    cashKind(result.transfer ? 'TRANSFER' : result.kind, t), result.transfer?.name,
     result.amount === null ? '' : countMoney(result.amount, state?.currency),
     localInput(result.createdAt, state!.timezone).replace('T', ' ')].filter(Boolean).join(' · ');
   const previousTill = () => ' · ' + t('Önceki kasaya yazıldı', 'Saved to the previous register session');
@@ -408,6 +434,7 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
   const sendMovement = async (body: CashBody, again?: boolean) => {
     await postCash('movements', body, again);
     if (body.kind === 'HANDOVER') return lock();
+    setDestination('');
     setNotice(t('Kasa hareketi kaydedildi.','Register movement recorded.'));
     setWhy(''); set('movement',''); await refresh();
   };
@@ -431,6 +458,10 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
     amount: remove ? undefined : kurus(values.expense ?? ''), approval: manager ? { membershipId: manager, pin } : undefined,
   }, photo));
   const draft = readDraft(api, marker, pending);
+  // Yenilemede taslak kaybolur. Sunucu kayıt bulamadıysa aynı bilgileri forma
+  // girerek aynı kimlikle tekrar denemeye izin ver. cashAttempt değişen içeriği reddeder.
+  const transferBlocked = !target || !transferSum ||
+    (!!pending && !(missing && lookupId && !draft && pending.startsWith('TRANSFER|')));
   const retryPending = async () => {
     if (!draft || !state) return;
     if (draft.action === 'open') return sendOpening(draft.body, true);
@@ -458,6 +489,8 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
     </Box>)}
   </Stack>;
   const s = state?.session;
+  const matches = state?.tills && state.tills.length > 1 ? state.tills.filter(row => row.id === state.id) : [];
+  const tillName = matches.length === 1 && matches[0].session?.id === s?.id ? matches[0].name?.trim() : undefined;
   const control = state?.control;
   const queued = state ? pendingQueues(state) : [];
   const acknowledged = queueAck && queued.length > 0;
@@ -596,10 +629,14 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
     ...touch,
     '& .MuiTab-root, & .MuiDialogContent-root .MuiInputBase-root, & .MuiIconButton-root': { minHeight: 48, minWidth: 48 },
     '& .MuiInputLabel-root:not(.MuiInputLabel-shrink)': { mt: '4px' },
-    '& .MuiDialog-paper': { mx: { xs: 1, sm: 4 }, width: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 64px)' } },
+    '& .MuiDialog-paper': { mx: { xs: 1, sm: 4 }, width: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 64px)' },
+      '@media (max-height: 420px)': { my: 0.5, maxHeight: 'calc(100dvh - 8px)' } },
     '& .MuiDialogContent-root': { px: { xs: 1.75, sm: 3 } },
   }} onClose={busy ? undefined : dismiss} aria-labelledby="drawer-title">
-    <DialogTitle id="drawer-title" sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, px: { xs: 1.75, sm: 3 } }}>{t('Kasa ve gün sonu','Register and day end')} {state && ' · ' + state.day}
+    <DialogTitle id="drawer-title" sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, px: { xs: 1.75, sm: 3 },
+      '@media (max-height: 420px)': { py: 0.5, rowGap: 0.25, fontSize: 16, maxHeight: '30dvh', overflowY: 'auto' },
+    }}>{t('Kasa ve gün sonu','Register and day end')} {state && ' · ' + state.day}
+      {tillName && <Typography component="bdi" dir="auto" fontWeight={700} sx={{ overflowWrap: 'anywhere', maxWidth: '100%' }}>{tillName}</Typography>}
       {s && <Chip sx={{ maxWidth: '100%', height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal', overflowWrap: 'anywhere', py: 0.5 } }}
         label={s.cashier + ' · ' + t('Açılış','Opening') + ' ' + countMoney(s.opening, state?.currency)}/>}</DialogTitle>
     {state && <Tabs variant="scrollable" value={view} onChange={(_,v: DrawerView) => { if (busy) return; switchTab(v); }}>
@@ -664,7 +701,15 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
             </> : <>
               {!expired && <Box sx={wrap}>
                 {['IN','OUT','DROP','HANDOVER',...(state.canOpenDrawer ? ['NO_SALE'] : [])].map((k,i) =>
-                  <Button key={k} variant={move === k ? 'contained' : 'outlined'} onClick={() => { setMove(k); setFocus('movement'); }}>{[t('Para girişi','Cash in'),t('Para çıkışı','Cash out'),t('Ara çekim','Cash drop'),t('Vardiya devri','Handover'),t('Çekmeceyi aç','Open drawer')][i]}</Button>)}
+                  <Button key={k} variant={move === k ? 'contained' : 'outlined'} onClick={() => { if (move === 'TRANSFER') { set('movement', ''); setWhy(''); } setMove(k); setDestination(''); setFocus('movement'); }}>{[t('Para girişi','Cash in'),t('Para çıkışı','Cash out'),t('Ara çekim','Cash drop'),t('Vardiya devri','Handover'),t('Çekmeceyi aç','Open drawer')][i]}</Button>)}
+                {(targets.length > 0 || move === 'TRANSFER') && <Button variant={move === 'TRANSFER' ? 'contained' : 'outlined'}
+                  onClick={() => { setMove('TRANSFER'); setFocus('movement'); setDestination(''); set('movement', ''); setWhy(''); }}>
+                  {t('Kasa aktarımı', 'Cash transfer')}</Button>}
+              </Box>}
+              {move === 'TRANSFER' && <Box sx={wrap}>
+                {targets.map(d => <Button key={d.session} aria-pressed={target === d}
+                  variant={target === d ? 'contained' : 'outlined'} sx={{ minHeight: 48, overflowWrap: 'anywhere' }}
+                  onClick={() => setDestination(d.session)}>{d.name}</Button>)}
               </Box>}
               {move === 'HANDOVER' ? <TextField select label={t('Yeni kasiyer','New cashier')} value={next} onChange={e => setNext(e.target.value)}>
                 {state.people.filter(p => p.id !== s.cashierId).map(p => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
@@ -672,7 +717,11 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
               <NoteKeyboard value={why} onChange={setWhy} label={t('Neden','Reason')} maxLength={move === 'NO_SALE' ? 200 : 300}>
                 <TextField label={t('Neden','Reason')} value={why} onChange={e => setWhy(e.target.value)}/>
               </NoteKeyboard>
-              <Button variant="contained" disabled={!why.trim() || (move === 'HANDOVER' && !state.people.some(p => p.id === next && next !== s.cashierId))} onClick={() => run(async () => {
+              <Button variant="contained" disabled={!why.trim() || (move === 'TRANSFER' && transferBlocked) || (move === 'HANDOVER' && !state.people.some(p => p.id === next && next !== s.cashierId))} onClick={() => run(async () => {
+                if (move === 'TRANSFER') {
+                  if (!target || transferBlocked) return;
+                  return sendMovement({ kind: move, amount: transferSum, reason: why, toDrawerId: target.id, toSessionId: target.session });
+                }
                 if (move === 'NO_SALE') {
                   const command = await api.drawer.post<{ status: string }>('/drawer/open', { reason: move, note: why, clientRequestId: newOpId() });
                   setNotice(t('Çekmece komutu', 'Drawer command') + ' · ' + command.status);
@@ -680,7 +729,7 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
                   return;
                 }
                 await sendMovement({ kind: move, reason: why, ...(move === 'HANDOVER' ? { cashierId: next } : { amount: kurus(values.movement ?? '') }) });
-              })}>{move === 'NO_SALE' ? t('Açma isteği gönder','Request opening') : missing && pending.startsWith(move + '|') ? t('Hareketi tekrar gönder','Retry movement') : t('Kaydet','Save')}</Button>
+              })}>{move === 'TRANSFER' && target && transferSum ? target.from + ' → ' + target.name + ' · ' + money(transferSum) : move === 'NO_SALE' ? t('Açma isteği gönder','Request opening') : missing && pending.startsWith(move + '|') ? t('Hareketi tekrar gönder','Retry movement') : t('Kaydet','Save')}</Button>
             </>)}
             {view === 'expense' && <>
               <Box sx={wrap}>{state.categories.map(c => <Chip key={c.id} label={c.name} onClick={() => { setCategory(c.id); if (!description) setDescription(c.name); }}
@@ -784,6 +833,7 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
       <DialogContent id="end-day-message">
         {carryNotice}
         <Typography>{state.day} · {s?.cashier}</Typography>
+        {tillName && <Typography component="bdi" dir="auto" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{tillName}</Typography>}
         {split && <FormControlLabel control={<Checkbox checked={print} onChange={e => setPrint(e.target.checked)}/>} label={t('Kapanış fişini yazdır','Print closing receipt')}/>}
         <Alert severity="warning" sx={{ mt: 2 }}>{t('Gün sonu alındığında bu şubede aynı iş günü içinde tekrar satış yapılamaz.', 'After closing, this branch cannot make more sales for this business day.')}</Alert>
       </DialogContent>
@@ -793,7 +843,7 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
           onClick={event => { if (closeGuard.accepts(event)) void confirmCountAndDay(); }}>{t('Günü kapat','Close day')}</Button>
       </DialogActions>
     </Dialog>}
-    {choice && state && <ClosePrompt carry={carriesTickets(state, choice.day)} choice={choice} busy={busy} cancel={() => setChoice(undefined)} accept={confirm}/>}
+    {choice && state && <ClosePrompt tillName={tillName} carry={carriesTickets(state, choice.day)} choice={choice} busy={busy} cancel={() => setChoice(undefined)} accept={confirm}/>}
     {finished && <Dialog open maxWidth="sm" fullWidth sx={touch} onClose={() => setFinished(undefined)} aria-labelledby="finished-day-title">
       <DialogTitle id="finished-day-title">{t('Gün sonu', 'Day end')}</DialogTitle>
       <DialogContent dividers><Result data={finished}/></DialogContent>

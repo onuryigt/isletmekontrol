@@ -388,7 +388,7 @@ function ProfileDialog({ data, editing, onClose }: { data: PosSettingsAdmin; edi
                 ))}
               </TextField>
             </Stack>
-            <SettingsEditor tips={tips} layer={layer} inherited={inherited} parent="business" keys={data.keys} onChange={setLayer} disabled={save.isPending} />
+            <SettingsEditor profileRole={role} tips={tips} layer={layer} inherited={inherited} parent="business" keys={data.keys} onChange={setLayer} disabled={save.isPending} />
             <ErrorAlert error={save.error} />
           </Stack>
         </DialogContent>

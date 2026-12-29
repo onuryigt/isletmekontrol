@@ -34,6 +34,27 @@ it('mutfakta sipariş ve kalem notlarını ayrı gösterir, görünüm düğmesi
   expect(screen.getByRole('button', { name: 'Kapat' })).toBeVisible();
 });
 
+it.each([undefined, 0, 1, 2, 3, 4, 5, 6, 7])('kart alanları ayrı seçilebilir, aşama ve uyarılar korunur (%s)', async mask => {
+  writeTerminalToken('deneme');
+  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+  const flags = mask ?? 7;
+  vi.spyOn(device, 'get').mockResolvedValue({
+    cardFields: mask === undefined ? undefined : { waiter: !!(mask & 1), channel: !!(mask & 2), station: !!(mask & 4) },
+    screens: [], stations: [{ id: 'bar', name: 'Soğuk bar', targetMinutes: 2, warnMinutes: 1 }],
+    heldCourses: [], notifications: [], cursor: 1, counters: { active: 1, done: 0 },
+    orders: [{ id: 'siparis', number: '12', tableName: 'Teras 3', ageSec: 145, stationId: 'bar',
+      waiterName: 'İpek', courseName: 'Başlangıç', channel: 'DELIVERY', ticketNote: 'Alerji uyarısı',
+      items: [{ id: 'a', name: 'Meze', quantity: 1, version: 1, status: 'SENT', detail: [], changeNote: 'Yoğurtsuz' }] }],
+  });
+  render(<KdsPage />);
+  const card = (await screen.findByRole('heading', { name: '#12 Teras 3' })).closest('#siparis')!;
+  for (const [index, field] of ['İpek', 'Paket', 'Soğuk bar'].entries()) {
+    expect(card.textContent?.includes(field)).toBe(!!(flags & (1 << index)));
+  }
+  for (const text of ['Başlangıç', 'Alerji uyarısı', 'Yoğurtsuz', 'Gecikti', 'Meze']) expect(card).toHaveTextContent(text);
+  expect(screen.getByRole('combobox', { name: 'Sipariş kanalı' })).toBeEnabled();
+});
+
 it('istasyon hedefine göre gecikenleri süzer ve yalnız sıradaki kalemleri başlatır', async () => {
   writeTerminalToken('deneme');
   vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
@@ -57,7 +78,7 @@ it('istasyon hedefine göre gecikenleri süzer ve yalnız sıradaki kalemleri ba
   expect(await screen.findByText('#2')).toBeVisible();
 });
 
-const item = { id: 'pide', name: 'Pide', quantity: 2, version: 1, status: 'SENT', detail: [] };
+const item = { id: 'pide', menuItemId: 'menu-pide', name: 'Pide', quantity: 2, version: 1, status: 'SENT', detail: [] };
 const cancelled = {
   id: 'stopped', number: '17', ticketId: 't1', channel: 'DELIVERY', ageSec: 999, remoteCancelled: true,
   items: [item, { ...item, id: 'ayran', status: 'PREPARING' }, { ...item, id: 'su', status: 'READY' }],
@@ -157,4 +178,52 @@ it('gecikmeyi her ürünün kendi gönderim zamanı ve hedefine göre süzer', a
   expect(screen.queryByText('#21')).toBeNull();
   expect(screen.getByText('#22')).toBeVisible();
   expect(screen.getByText('Gecikti')).toBeVisible();
+});
+
+it('hazırlık listesi yalnız etkinleri toplar, iptali dışlar, yazmadan karta gider', async () => {
+  writeTerminalToken('deneme');
+  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+  vi.spyOn(device, 'get').mockResolvedValue({ ...snapshot, orders: [...snapshot.orders,
+    { id: 'more', number: '19', ageSec: 3, items: [{ ...item, id: 'extra', quantity: 1.5 }, { ...item, id: 'void', status: 'VOIDED' }] },
+  ] });
+  const post = vi.spyOn(device, 'post');
+  render(<KdsPage />);
+  await screen.findByRole('heading', { name: '#19' });
+  fireEvent.click(screen.getByRole('button', { name: 'Hazırlık listesi' }));
+  const list = within(screen.getByRole('region', { name: 'Hazırlık listesi' }));
+  expect(list.getAllByRole('listitem')).toHaveLength(1);
+  expect(list.getByText('6,5 × Pide')).toBeVisible();
+  expect(list.getByText('Sırada 3,5')).toBeVisible();
+  expect(list.getByText('Hazırlanıyor 3')).toBeVisible();
+  expect(list.queryByText(/#17/)).toBeNull();
+  fireEvent.click(list.getByRole('button', { name: /#19/ }));
+  expect(document.getElementById('more')).toHaveFocus();
+  expect(document.getElementById('more')).toHaveAttribute('aria-current', 'true');
+  expect(post).not.toHaveBeenCalled();
+});
+
+it('farklı istasyon, aşama, seçenek, ad ve notları birleştirmez, geciken kartları izler', async () => {
+  writeTerminalToken('deneme');
+  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+  const first = { id: 'base', number: '1', stationId: 'oven', ageSec: 10, channel: 'DINE_IN', items: [item] };
+  const variants = [
+    { ticketNote: 'Alerji' }, { course: 2 }, { stationId: 'bar' }, { channel: 'DELIVERY' },
+    ...[{ note: 'Soğansız' }, { changeNote: 'Peynir çıkarıldı' }, { menuItemId: 'other' }, { name: 'Lahmacun' },
+      { detail: [{ name: 'Peynir', quantity: 2 }] }, { detail: [{ name: 'Peynir', quantity: 1 }] },
+    ].map((variant, i) => ({ items: [{ ...item, id: 'line' + i, ...variant }] })),
+  ];
+  vi.spyOn(device, 'get').mockResolvedValue({ ...snapshot, stations: [{ id: 'oven', name: 'Fırın', targetMinutes: 2, warnMinutes: 1 }],
+    orders: [{ ...first, ageSec: 150 }, ...variants.map((v, i) => ({ ...first, ...v, id: 'o' + i, number: String(i + 2) }))] });
+  render(<KdsPage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Hazırlık listesi' }));
+  const list = within(screen.getByRole('region', { name: 'Hazırlık listesi' }));
+  expect(list.getAllByRole('listitem')).toHaveLength(11);
+  for (const text of ['Sipariş notu · Alerji', 'Kalem notu · Soğansız', 'Değişti · Peynir çıkarıldı', '2 × Peynir']) {
+    expect(list.getByText(text)).toBeVisible();
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Gecikenler (1)' }));
+  expect(list.getAllByRole('listitem')).toHaveLength(1);
+  expect(list.getByText('2 × Pide')).toBeVisible();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Tamamlananlar/ })); });
+  expect(screen.queryByRole('region', { name: 'Hazırlık listesi' })).toBeNull();
 });

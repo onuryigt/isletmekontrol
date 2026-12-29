@@ -29,6 +29,8 @@ export type AnnouncementBucket = AnnouncementStatus | 'ARCHIVED';
 
 export interface AnnouncementOptions {
   accountScope: boolean;
+  /** Gönderme izni; eski sunucuda yok, açık sayılır. */
+  canSend?: boolean;
   branches: { id: string; name: string; businessName: string; timeZone: string }[];
   people: { id: string; name: string; roleName: string; isOwner: boolean; branchIds: string[]; allBranches: boolean }[];
   templates: number;
@@ -81,6 +83,9 @@ export interface AnnouncementDetail extends AnnouncementSummary {
   canEditText?: boolean;
   /** Eski sunucuda yok: yalnız taslak silinir. */
   canDelete?: boolean;
+  /** Arşivleme ve gönderme izinleri; eski sunucuda yok, açık sayılır. */
+  canArchive?: boolean;
+  canSend?: boolean;
   recipients: AnnouncementRecipient[];
   viewerIsSender: boolean;
 }

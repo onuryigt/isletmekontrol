@@ -844,7 +844,7 @@ export class AiService {
             data: { accountId: access.accountId, membershipId: access.membershipId, title: titleOf(dto.text), topic: topicOf(dto.text, reply.toolKey), lastMessageAt: now },
           });
       const userMsg = await tx.aiMessage.create({
-        data: { accountId: access.accountId, conversationId: conv.id, role: 'USER', content: dto.text, data: { scope }, attachmentName: dto.attachment?.name ?? null, createdAt: now },
+        data: { accountId: access.accountId, conversationId: conv.id, role: 'USER', content: dto.text, data: { scope, ...(await this.editedFrom(tx, conv.id, dto)) }, attachmentName: dto.attachment?.name ?? null, createdAt: now },
       });
       const { answer, spent } = await this.writeAnswer(tx, access, conv.id, userMsg.id, reply, new Date(now.getTime() + 1));
       await tx.aiConversation.update({
@@ -895,6 +895,13 @@ export class AiService {
     return { answer, spent };
   }
 
+  /** Düzenlenen soru aynı sohbette ve metni farklıysa saklanır; değilse etiketsiz yeni sorudur. */
+  private async editedFrom(tx: Tx, conversationId: string, dto: AskDto) {
+    if (!dto.editedFrom) return {};
+    const old = await tx.aiMessage.findFirst({ where: { id: dto.editedFrom, conversationId, role: 'USER' }, select: { content: true } });
+    return old && old.content !== dto.text ? { editedFrom: dto.editedFrom } : {};
+  }
+
   /** Arka planda yanıtlanacak soruyu hemen konuşmaya yazar; konuşma yoksa açar. */
   async writeQuestion(tx: Tx, access: Access, dto: AskDto, toolKey: string | null, file?: { name: string; type: string }) {
     const now = this.now();
@@ -906,7 +913,7 @@ export class AiService {
         });
     const at = dto.conversationId ? after(conv.lastMessageAt, now) : now;
     const question = await tx.aiMessage.create({
-      data: { accountId: access.accountId, conversationId: conv.id, role: 'USER', content: dto.text, data: { scope: conversationScope(access), ...(file ? { fileType: file.type } : {}) }, attachmentName: file?.name ?? dto.attachment?.name ?? null, createdAt: at },
+      data: { accountId: access.accountId, conversationId: conv.id, role: 'USER', content: dto.text, data: { scope: conversationScope(access), ...(await this.editedFrom(tx, conv.id, dto)), ...(file ? { fileType: file.type } : {}) }, attachmentName: file?.name ?? dto.attachment?.name ?? null, createdAt: at },
     });
     await tx.aiConversation.update({
       where: { id: conv.id },
@@ -1085,7 +1092,11 @@ export class AiService {
   // Vardiya önerisi açıklaması
   // -------------------------------------------------------------------------
 
-  /** "Neden bu öneri": kural tabanlı önerinin yapay zekâyla açıklaması (kredi harcar). */
+  async assertAssistantOn(access: Access) {
+    const settings = await this.db.run(access, (tx) => loadAiSettings(tx, access.accountId));
+    if (!settings.assistantEnabled) throw featureOff('Asistan yapay zekâ ayarlarında kapalı.');
+  }
+
   async assertCommentable(access: Access) {
     const settings = await this.db.run(access, (tx) => loadAiSettings(tx, access.accountId));
     if (!settings.assistantEnabled || !settings.freeTextEnabled) throw featureOff('Asistan yapay zekâ ayarlarında kapalı.');
@@ -1100,6 +1111,7 @@ export class AiService {
     return { ...result, credits };
   }
 
+  /** "Neden bu öneri": kural tabanlı önerinin yapay zekâyla açıklaması (kredi harcar). */
   async shiftExplain(access: Access, dto: ShiftExplainDto) {
     if (!access.has('SHIFT_MANAGE')) throw new ForbiddenException('Vardiya yönetimi yetkiniz yok.');
     const preview = await this.suggest.preview(access, { branchId: dto.branchId, weekStart: dto.weekStart });
@@ -1166,6 +1178,8 @@ export function messageView(m: StoredMessage, tries: ReturnType<typeof triesOf> 
     truncated: (m.data as { truncated?: boolean } | null)?.truncated ?? false,
     /** Yanıtın sorusu; eski kayıtlarda ve kişinin sorusunda null. */
     questionId: (m.data as { questionId?: string } | null)?.questionId ?? null,
+    /** Bu sorunun düzenlenmeden önceki hâli (sohbette durur); düzenlenmediyse ve yanıtta null. */
+    editedFrom: (m.data as { editedFrom?: string } | null)?.editedFrom ?? null,
     /** Yanıtı hazırlayan iş: yeniden deneme bununla istenir. Ekranın beklediği yanıtta, eski kayıtta ve soruda null. */
     runId,
     createdAt: m.createdAt,

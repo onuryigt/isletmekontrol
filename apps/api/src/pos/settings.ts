@@ -59,6 +59,8 @@ export interface PosSettingsValues {
   tableSales: boolean;
   /** Hızlı (masasız) satış açık mı. */
   quickSales: boolean;
+  /** Masasız adisyon müşteri adıyla açılabilir mi. */
+  namedTickets: boolean;
   deliveryShortcut: boolean;
   /** PIN sonrası açılan sayfa. */
   startPage: 'TABLES' | 'QUICK';
@@ -103,6 +105,10 @@ export interface PosSettingsValues {
   showImages: boolean;
   /** Yeni siparişte bu terminalde zil (POS-6/7). */
   orderBell: boolean;
+  /** Mutfak ekranı kartında garson adı, sipariş türü ve istasyon. Masa, süre, not, iptal ve değişiklik gizlenmez. */
+  kdsShowWaiter: boolean;
+  kdsShowChannel: boolean;
+  kdsShowStation: boolean;
   /** Yalnız satış terminali açıkça seçerse test köprüsünü izle. */
   marketplaceWatch: boolean;
   /** Ekran klavyesini gizle (dokunmatik cihazda sistem klavyesi açılmasın). */
@@ -186,6 +192,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   selfServiceTable: 'Self Servis',
   tableSales: true,
   quickSales: true,
+  namedTickets: true,
   deliveryShortcut: true,
   startPage: 'TABLES',
   afterOrder: 'TABLES',
@@ -213,6 +220,9 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   layout: 'AUTO',
   showImages: true,
   orderBell: false,
+  kdsShowWaiter: true,
+  kdsShowChannel: true,
+  kdsShowStation: true,
   marketplaceWatch: false,
   hideSoftKeyboard: false,
   waiterCalls: false,

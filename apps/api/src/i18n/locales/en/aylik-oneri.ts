@@ -4,7 +4,6 @@ const dict: Record<string, string> = {
   "Ay raporlarınıza göre hazırlandı.": "Prepared from your monthly reports.",
   "Aylık öneri için erişebildiğiniz bir şube seçin.": "Choose a branch you can access for the monthly suggestion.",
   "Bu ay": "This month",
-  "Önceki ay": "Previous month",
   "Ciro önceki aya göre {oran} düştü.": "Revenue fell {oran} compared with the previous month.",
   "Asıl düşüş fiş sayısında: misafir çekecek saat ve günlere kampanya planlayın.": "The main drop is in the number of receipts: plan campaigns for the hours and days that can bring in guests.",
   "Asıl düşüş ortalama hesapta: ek ürün önerisini ve menü fiyatlarını gözden geçirin.": "The main drop is in the average check: review add-on suggestions and menu prices.",
@@ -14,5 +13,7 @@ const dict: Record<string, string> = {
   "Bu ay öne çıkan bir sorun görünmüyor.": "No notable problem this month.",
   "En çok ciroyu {urun} getirdi: {tutar}.": "{urun} brought in the most revenue: {tutar}.",
   "Yapay zekâ yorumu hazırlanamadı; kredi düşülmedi.": "The AI comment could not be prepared; no credit was used.",
+  "Kapanmış bir ay seçin; en çok iki yıl geriye gidilir.": "Choose a month that has closed; you can go back up to two years.",
+  "Bu ayda ve önceki ayda satış yok; öneri hazırlanamadı.": "There are no sales in this month or the month before, so advice could not be prepared.",
 };
 export default dict;

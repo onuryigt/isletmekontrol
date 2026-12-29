@@ -2,7 +2,18 @@ import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
 const words: Record<string, [string, string, string, string, string, string]> = {
+  "Allergens and calories": ["Allergenen en calorieën", "Аллергены и калории", "Allergenlar va kaloriyalar", "Alergeny i kalorie", "Alergeni și calorii", "Alergeni i kalorije"],
+  "Information unavailable on this register. Refresh the menu.": ["Geen informatie op deze kassa. Vernieuw het menu.", "На этой кассе нет данных. Обновите меню.", "Bu kassada ma’lumot yo‘q. Menyuni yangilang.", "Brak informacji na tej kasie. Odśwież menu.", "Informații indisponibile pe această casă. Actualizați meniul.", "Na ovoj kasi nema podataka. Osvežite meni."],
+  "Not recorded": ["Niet ingevuld", "Нет данных", "Kiritilmagan", "Brak danych", "Nespecificat", "Nije uneto"],
+  "The offline menu may be outdated.": ["Het offline menu is mogelijk verouderd.", "Офлайн-меню может устареть.", "Oflayn menyu eskirgan bo‘lishi mumkin.", "Menu offline może być nieaktualne.", "Meniul offline poate fi învechit.", "Meni van mreže može biti zastareo."],
+  "Extras and portions may change these values. Confirm allergies with the kitchen.": ["Extra’s en porties kunnen deze waarden veranderen. Bespreek allergieën met de keuken.", "Значения зависят от добавок и порций. Уточните аллергены на кухне.", "Qo‘shimchalar va porsiyalar qiymatlarni o‘zgartirishi mumkin. Allergenlarni oshxonadan aniqlang.", "Dodatki i porcje mogą zmienić te wartości. Potwierdź alergeny w kuchni.", "Adaosurile și porțiile pot schimba valorile. Confirmați alergenii cu bucătăria.", "Dodaci i porcije mogu promeniti vrednosti. Proverite alergene sa kuhinjom."],
+  "Calories": ["Calorieën", "Калории", "Kaloriya", "Kalorie", "Calorii", "Kalorije"],
   "An item is no longer on the menu. The server will calculate the discount.": ["Een artikel staat niet meer op het menu. De server berekent de korting.", "Одной из позиций больше нет в меню. Сервер рассчитает скидку.", "Mahsulot menyuda yo‘q. Chegirmani server hisoblaydi.", "Pozycji nie ma już w menu. Serwer obliczy rabat.", "Un produs nu mai este în meniu. Serverul va calcula reducerea.", "Stavka više nije na meniju. Server će izračunati popust."],
+  "Item view": ["Artikelweergave", "Вид позиций", "Mahsulotlar ko‘rinishi", "Widok pozycji", "Afișare articole", "Prikaz stavki"],
+  "List": ["Lijst", "Список", "Ro‘yxat", "Lista", "Listă", "Lista"],
+  "Order time": ["Besteltijd", "Время заказа", "Buyurtma vaqti", "Godzina zamówienia", "Ora comenzii", "Vreme porudžbine"],
+  "Time unknown": ["Tijd onbekend", "Время неизвестно", "Vaqt noma’lum", "Nieznana godzina", "Oră necunoscută", "Nepoznato vreme"],
+  "Uncategorized": ["Zonder categorie", "Без категории", "Toifasiz", "Bez kategorii", "Fără categorie", "Bez kategorije"],
   "By category": ["Per categorie", "По категориям", "Toifa bo‘yicha", "Według kategorii", "Pe categorii", "Po kategoriji"],
   "Missing product information. Refresh the menu.": ["Productgegevens ontbreken. Vernieuw het menu.", "Нет данных о товаре. Обновите меню.", "Mahsulot ma’lumoti yetishmayapti. Menyuni yangilang.", "Brak danych produktu. Odśwież menu.", "Lipsesc datele produsului. Actualizați meniul.", "Nedostaju podaci o proizvodu. Osvežite meni."],
   "This discount cannot be applied to the selected items.": ["Deze korting geldt niet voor de geselecteerde artikelen.", "Эта скидка не применяется к выбранным позициям.", "Tanlangan mahsulotlarga bu chegirmani qo‘llab bo‘lmaydi.", "Nie można zastosować tego rabatu do wybranych pozycji.", "Reducerea nu se aplică produselor selectate.", "Ovaj popust ne važi za izabrane stavke."],
@@ -692,6 +703,7 @@ const words: Record<string, [string, string, string, string, string, string]> = 
   "Cash in": ["Geld in kas", "Внесение наличных", "Kassaga kirim", "Wpłata do kasy", "Intrare numerar", "Uplata u kasu"],
   "Cash out": ["Geld uit kas", "Выдача наличных", "Kassadan chiqim", "Wypłata z kasy", "Ieșire numerar", "Isplata iz kase"],
   "Cash drop": ["Afstorten", "Инкассация", "Inkassatsiya", "Odprowadzenie gotówki", "Retragere intermediară", "Izdvajanje gotovine"],
+  "Cash transfer": ["Kasoverdracht", "Перевод между кассами", "Kassalararo o‘tkazma", "Przesunięcie między kasami", "Transfer între case", "Prenos između kasa"],
   "Opening": ["Kassaopening", "Открытие кассы", "Kassani ochish", "Otwarcie kasy", "Deschiderea casei", "Otvaranje kase"],
   "Handover": ["Overdracht", "Передача смены", "Smenani topshirish", "Przekazanie zmiany", "Predarea turei", "Primopredaja smene"],
   "Expense": ["Uitgave", "Расход", "Xarajat", "Wydatek", "Cheltuială", "Trošak"],

@@ -219,7 +219,7 @@ describe('asistan çekmecesi', () => {
       }),
     });
     const model = await screen.findByRole('combobox', { name: 'Model' });
-    expect(model).toHaveTextContent('Otomatik');
+    expect(model).toHaveValue('Otomatik');
     await userEvent.click(model);
     expect(screen.getByRole('option', { name: 'Dengeli · ×1 · Önerilen' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('option', { name: 'Derin · ×3' }));
@@ -562,6 +562,13 @@ describe('yapay zekâ sayfası', () => {
     expect(within(card).getByText('Yapılandırılmadı')).toBeInTheDocument();
     expect(screen.getByText(/kendi anahtarınız kullanılmıyor/i)).toBeInTheDocument();
     expect(within(card).getByRole('link', { name: /Anahtar al/ })).toHaveAttribute('target', '_blank');
+    // Her kartta o sağlayıcının adımları vardır.
+    for (const [ad, soz] of [['Claude', 'Create key'], ['OpenAI', 'Create new secret key'], ['xAI', 'API Keys'], ['Gemini', 'Create API key']]) {
+      const kart = screen.getByRole('region', { name: new RegExp(`^${ad}.*anahtarı$`) });
+      expect(within(kart).getByText('Anahtar nasıl alınır?')).toBeInTheDocument();
+      expect(kart.querySelectorAll('ol > li')).toHaveLength(4);
+      expect(kart.querySelector('ol')).toHaveTextContent(soz!);
+    }
 
     const field = within(card).getByLabelText('API anahtarı');
     expect(field).toHaveAttribute('type', 'password');

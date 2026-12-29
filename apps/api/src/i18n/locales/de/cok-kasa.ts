@@ -3,6 +3,7 @@ const sozluk: Record<string, string> = {
   "Bu cihaz başka kasaya bağlı. O kasada yalnız yönetici işlem yapabilir.": "Dieses Gerät gehört zu einer anderen Kasse. An dieser Kasse darf nur eine Führungskraft arbeiten.",
   "Bu kasa zaten açık.": "Diese Kasse ist bereits geöffnet.",
   "Paranın gideceği kasa aynı iş gününde açık olmalı.": "Die Kasse, die das Geld erhält, muss am selben Geschäftstag geöffnet sein.",
+  "Paranın gideceği kasa bu arada kapanıp yeniden açıldı. Bu işlem kaydedilmedi. Kasa ekranını yenileyip yeniden girin.": "Die Kasse, die das Geld erhält, wurde inzwischen geschlossen und wieder geöffnet. Dieser Vorgang wurde nicht gespeichert. Aktualisieren Sie den Kassenbildschirm und geben Sie ihn erneut ein.",
   "Başka bir kasa seçin.": "Wählen Sie eine andere Kasse.",
   "Kasa bu şubede bulunamadı.": "Die Kasse wurde in dieser Filiale nicht gefunden.",
   "Cihazın kasası açık. Önce kasayı kapatın.": "Die Kasse dieses Geräts ist geöffnet. Schließen Sie zuerst die Kasse.",

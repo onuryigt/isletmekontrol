@@ -128,7 +128,7 @@ it('yoldaki siparişlerle sadece nakdi devreder ve yeni vardiyayı gösterir', a
   expect(dialog).toHaveTextContent('₺150,50');
   post.mockImplementationOnce(async () => {
     get.mockResolvedValue({ ...board, couriers: [{ ...carrying, id: 'yeni', cash: 0, canHandOver: false }] });
-    return { ...carrying, movedDeliveries: 2 };
+    return { ...carrying, closedAt: '2026-01-01T10:00:00Z', movedDeliveries: 2 };
   });
   fireEvent.click(within(dialog).getByText(confirm));
   expect(await screen.findByText(/2 paket yeni vardiyaya/)).toBeVisible();

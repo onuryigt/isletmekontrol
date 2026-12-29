@@ -117,7 +117,7 @@ export class AiRunsService implements OnApplicationShutdown {
 
   async start(access: Access, dto: StartRunDto) {
     const { requestId, ...ask } = dto;
-    const requestHash = hashOf([ask.conversationId ?? null, ask.text, ask.tool ?? null, ask.model ?? null, ask.effort ?? null, ask.attachment ?? null]);
+    const requestHash = hashOf([ask.conversationId ?? null, ask.text, ask.tool ?? null, ask.model ?? null, ask.effort ?? null, ask.attachment ?? null, ...(ask.editedFrom ? [ask.editedFrom] : [])]);
     const again = await this.repeated(access, requestId, requestHash);
     if (again) return this.get(access, again.id);
     await this.ai.assertAskable(access, ask);
@@ -136,7 +136,7 @@ export class AiRunsService implements OnApplicationShutdown {
     const { requestId, approvedCredits, conversationId } = dto;
     const text = normalizeQuestion(dto.text);
     const digest = digestOf(bytes);
-    const requestHash = hashOf(['file', conversationId ?? null, text, dto.model ?? null, dto.effort ?? null, approvedCredits, digest]);
+    const requestHash = hashOf(['file', conversationId ?? null, text, dto.model ?? null, dto.effort ?? null, approvedCredits, digest, ...(dto.editedFrom ? [dto.editedFrom] : [])]);
     const again = await this.repeated(access, requestId, requestHash);
     if (again) return this.get(access, again.id);
     const { file, ...opened } = await this.files.open(access, { text, conversationId, model: dto.model, effort: dto.effort }, approvedCredits, bytes!);
@@ -144,7 +144,7 @@ export class AiRunsService implements OnApplicationShutdown {
     const id = await this.db.run(access, async (tx) => {
       const same = await this.admit(tx, access, requestId, requestHash, conversationId);
       if (same) return same.id;
-      const { conversationId: conv, question } = await this.ai.writeQuestion(tx, access, { text, conversationId, effort: dto.effort }, null, { name, type: opened.fileType });
+      const { conversationId: conv, question } = await this.ai.writeQuestion(tx, access, { text, conversationId, effort: dto.effort, editedFrom: dto.editedFrom }, null, { name, type: opened.fileType });
       return this.create(tx, access, { ...opened, conversationId: conv, questionId: question.id, requestId, requestHash, fileHash: hashOf([question.id, digest]) }, file);
     });
     return this.get(access, id);

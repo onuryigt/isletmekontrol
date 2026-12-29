@@ -131,9 +131,9 @@ describe('POS-6 fiş şablonları ve yazdırma ayarları', () => {
   it('şube bilgisi: sınırlar, https QR; fişe Wi-Fi, alt metin ve QR yansır', async () => {
     const url = `/pos/branch-info/${w.A.branchId}`;
     const empty = (await api().get(url).expect(200)).body;
-    expect(empty).toMatchObject({ wifi: [], receiptFooter: null, qrUrl: null, limits: { wifi: 5, receiptFooter: 300 } });
-    const six = Array.from({ length: 6 }, (_, i) => ({ ssid: `Ag${i}` }));
-    await api().put(url).send({ wifi: six }).expect(400);
+    expect(empty).toMatchObject({ wifi: [], receiptFooter: null, qrUrl: null, limits: { wifi: 30, receiptFooter: 300 } });
+    const tooMany = Array.from({ length: 31 }, (_, i) => ({ ssid: `Ag${i}` }));
+    await api().put(url).send({ wifi: tooMany }).expect(400);
     await api().put(url).send({ receiptFooter: 'x'.repeat(301) }).expect(400);
     const http = await api().put(url).send({ qrUrl: 'http://ornek.example/a' }).expect(400);
     expect(http.body.code).toBe('POS_BRANCH_INFO_INVALID');

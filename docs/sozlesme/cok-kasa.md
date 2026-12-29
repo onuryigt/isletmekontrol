@@ -45,9 +45,15 @@ Henüz para almamış cihaz gün içinde de başka kasaya bağlanabilir.
 
 ### Kasalar arası aktarım
 
-`POST /pos/drawers/:id/movements` `{ "kind": "TRANSFER", "toDrawerId": "…", "amount": 20000, "reason": "Bozuk para" }`
+`POST /pos/drawers/:id/movements` `{ "kind": "TRANSFER", "toDrawerId": "…", "toSessionId": "…", "amount": 20000, "reason": "Bozuk para" }`
 
 Kaynakta çıkış, hedefte giriş aynı anda yazılır; ikisi aynı `reference` değerini ve `detail.transfer: { from, to }` bilgisini taşır. Şubenin toplamı değişmez. 400 `TRANSFER_SAME_TILL`, 409 `TRANSFER_TARGET_CLOSED` (hedef aynı iş gününde açık değil).
+
+`toSessionId` isteğe bağlıdır: ekranda görülen hedef kasanın açık oturumu (`GET /pos/day-end` içindeki `tills[].session.id`). Hedef bu arada kapanıp yeniden açıldıysa 409 `TRANSFER_TARGET_CHANGED` döner ve hiçbir şey yazılmaz. Daha önce yazılmış istek aynı `clientRequestId` ile yinelenirse hedef değişmiş olsa da `{ "ok": true, "duplicate": true }` döner.
+
+Hareket listesinde (`timeline`, yalnız rapor yetkisi olana) aktarımın iki satırı da `transfer: { from: { drawerId, name }, to: { drawerId, name } }` taşır; adlar aktarım anındakidir. Başka satırlarda alan yoktur.
+
+Yanıtı kaybolan aktarım `GET /pos/drawers/requests/:clientRequestId` ile sorulur; yanıtta `sessionId` kaynağı, `transfer: { drawerId, name, sessionId }` paranın yazıldığı hedefi söyler.
 
 ### Kurye nakdi
 

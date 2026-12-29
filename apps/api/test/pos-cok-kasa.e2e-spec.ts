@@ -129,10 +129,23 @@ describe('İki kasalı gün', () => {
     for (const toDrawerId of [undefined, drawerId]) expect((await move({ toDrawerId }, 400)).body.code).toBe('TRANSFER_SAME_TILL');
     expect((await move({ toDrawerId: randomUUID() }, 409)).body.code).toBe('TRANSFER_TARGET_CLOSED');
     const clientRequestId = randomUUID();
-    await move({ toDrawerId: g.till.id, clientRequestId }, 200);
-    expect((await move({ toDrawerId: g.till.id, clientRequestId }, 200)).body).toEqual({ ok: true, duplicate: true });
+    // Ekranın gördüğü hedef oturum artık açık değilse para yeni açılışa yazılmaz.
+    expect((await move({ toDrawerId: g.till.id, toSessionId: randomUUID(), clientRequestId }, 409)).body).toMatchObject({ code: 'TRANSFER_TARGET_CHANGED', message: expect.stringContaining('Bu işlem kaydedilmedi') });
+    const asked = async (id: string) => (await M().get('/pos/drawers/requests/' + id).expect(200)).body;
+    expect(await asked(clientRequestId)).toEqual({ recorded: false });
+    await move({ toDrawerId: g.till.id, toSessionId: side.id.toUpperCase(), clientRequestId }, 200);
+    // Yazılmış istek, hedef bu arada değişmiş görünse de ikinci kez yazılmaz.
+    for (const toSessionId of [undefined, side.id, randomUUID()]) expect((await move({ toDrawerId: g.till.id, toSessionId, clientRequestId }, 200)).body).toEqual({ ok: true, duplicate: true });
+    expect(await asked(clientRequestId)).toEqual({ recorded: true, kind: 'OUT', amount: 5000, createdAt: expect.any(String), sessionId: main.id,
+      transfer: { drawerId: g.till.id, name: 'Bahçe kasası', sessionId: side.id } });
     const moves = await k.rows(`SELECT kind, amount, session_id, reference, detail->'transfer'->'to'->>'name' AS to FROM pos_cash_movements WHERE branch_id = $1 AND kind IN ('IN','OUT') ORDER BY kind`);
     expect(moves).toEqual([{ kind: 'IN', amount: 5000, session_id: side.id, reference: clientRequestId, to: 'Bahçe kasası' }, { kind: 'OUT', amount: 5000, session_id: main.id, reference: clientRequestId, to: 'Bahçe kasası' }]);
+
+    // Hareket listesinde iki satır da paranın hangi kasadan hangisine geçtiğini söyler.
+    const transfer = { from: { drawerId, name: 'Ana kasa' }, to: { drawerId: g.till.id, name: 'Bahçe kasası' } };
+    const listed = (await stateOf(M())).timeline as { kind: string; transfer?: unknown }[];
+    expect(listed.filter((x) => x.kind === 'IN' || x.kind === 'OUT').map((x) => [x.kind, x.transfer]).sort()).toEqual([['IN', transfer], ['OUT', transfer]]);
+    expect(listed.filter((x) => x.kind !== 'IN' && x.kind !== 'OUT').every((x) => !('transfer' in x))).toBe(true);
 
     const { categories } = await stateOf(b);
     await b.post(`/pos/drawers/${g.till.id}/expenses`).send({ description: 'Buz', categoryId: categories[0].id, amount: 500 }).expect(200);

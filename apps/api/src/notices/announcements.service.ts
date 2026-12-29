@@ -88,6 +88,8 @@ function csvCell(v: string): string {
 /** Zildeki bildirimde duyuru metninin başı görünür. */
 const bellText = (body: string) => (body.length > 200 ? `${body.slice(0, 197)}...` : body);
 
+type NoticePermission = 'ANNOUNCEMENT_MANAGE' | 'ANNOUNCEMENT_SEND' | 'ANNOUNCEMENT_EDIT' | 'ANNOUNCEMENT_DELETE';
+
 @Injectable()
 export class AnnouncementsService {
   private readonly logger = new Logger('Announcements');
@@ -117,25 +119,48 @@ export class AnnouncementsService {
     });
   }
 
-  private isAccountScope(access: Access) {
-    return access.scopeOf('ANNOUNCEMENT_MANAGE') === 'ACCOUNT';
+  private isAccountScope(access: Access, permission: NoticePermission = 'ANNOUNCEMENT_MANAGE') {
+    return access.scopeOf(permission) === 'ACCOUNT';
   }
 
   /** Yöneticinin duyuru gönderebileceği şubeler. */
-  private coveredBranches(access: Access, branches: WorkBranch[]) {
-    return branches.filter((b) => access.coversBranch('ANNOUNCEMENT_MANAGE', b));
+  private coveredBranches(access: Access, branches: WorkBranch[], permission: NoticePermission = 'ANNOUNCEMENT_MANAGE') {
+    return branches.filter((b) => access.coversBranch(permission, b));
   }
 
   /** Yönetici bu duyuruyu görebilir mi? Hesap kapsamı her şeyi; diğerleri bütün şubeleri kapsadıkları ya da kendi yazdıklarını. */
   private canSee(access: Access, a: Pick<Announcement, 'branchIds' | 'createdByMembershipId'>, branches: WorkBranch[]) {
-    if (this.isAccountScope(access)) return true;
-    if (a.createdByMembershipId === access.membershipId) return true;
-    if (!a.branchIds.length) return false;
+    return a.createdByMembershipId === access.membershipId || this.covers(access, 'ANNOUNCEMENT_MANAGE', a, branches);
+  }
+
+  /** İznin kapsamı duyurunun bütün şubelerini içeriyor mu? Şubesi seçilmemiş duyuru hesap kapsamı ister. */
+  private covers(access: Access, permission: NoticePermission, a: Pick<Announcement, 'branchIds'>, branches: WorkBranch[]) {
+    if (this.isAccountScope(access, permission)) return true;
+    if (!access.has(permission) || !a.branchIds.length) return false;
     const byId = new Map(branches.map((b) => [b.id, b]));
     return a.branchIds.every((id) => {
       const b = byId.get(id);
-      return !b || access.coversBranch('ANNOUNCEMENT_MANAGE', b);
+      return !b || access.coversBranch(permission, b);
     });
+  }
+
+  /** Kişinin bu duyuruda yapabilecekleri. Kendi taslağını değiştirmek ve silmek ayrı izin istemez. */
+  private rights(access: Access, a: Announcement, branches: WorkBranch[]) {
+    const own = a.createdByMembershipId === access.membershipId;
+    const ownDraft = own && a.status === 'DRAFT';
+    // Kendi duyurusunda izni olması yeter: sonradan şube değiştiren kişi yazdığını yine düzeltir ve siler.
+    const may = (p: NoticePermission) => (own && access.has(p)) || this.covers(access, p, a, branches);
+    const send = this.covers(access, 'ANNOUNCEMENT_SEND', a, branches);
+    return {
+      send,
+      // Zamanlanmış duyuru kendiliğinden gider: değiştirmek göndermek demektir.
+      edit: ownDraft || (may('ANNOUNCEMENT_EDIT') && (a.status !== 'SCHEDULED' || send)),
+      remove: ownDraft || may('ANNOUNCEMENT_DELETE'),
+    };
+  }
+
+  private require(allowed: boolean, message: string) {
+    if (!allowed) throw new ForbiddenException(message);
   }
 
   private async load(tx: Tx, access: Access, id: string, branches: WorkBranch[]) {
@@ -154,14 +179,15 @@ export class AnnouncementsService {
     input: { audience: AnnouncementAudience; branchIds?: string[]; memberIds?: string[] },
     branches: WorkBranch[],
     people: Person[],
+    permission: NoticePermission = 'ANNOUNCEMENT_MANAGE',
   ) {
-    const covered = this.coveredBranches(access, branches);
+    const covered = this.coveredBranches(access, branches, permission);
     let branchIds = uniq(input.branchIds);
     for (const id of branchIds) {
       if (!branches.some((b) => b.id === id)) throw new BadRequestException('Seçilen şubelerden biri bulunamadı.');
       if (!covered.some((b) => b.id === id)) throw new ForbiddenException('Seçilen şubelerden birine duyuru gönderme yetkiniz yok.');
     }
-    if (!branchIds.length && !this.isAccountScope(access)) {
+    if (!branchIds.length && !this.isAccountScope(access, permission)) {
       if (!covered.length) throw new ForbiddenException('Duyuru gönderebileceğiniz bir şube yok.');
       branchIds = covered.map((b) => b.id);
     }
@@ -173,7 +199,7 @@ export class AnnouncementsService {
       for (const id of memberIds) {
         const p = people.find((x) => x.id === id);
         if (!p) throw new BadRequestException('Seçilen kişilerden biri hesapta etkin değil.');
-        if (!coversPerson(access, 'ANNOUNCEMENT_MANAGE', p)) throw new ForbiddenException(tmsg('{ad} kişisine duyuru gönderme yetkiniz yok.', { ad: p.name }));
+        if (!coversPerson(access, permission, p)) throw new ForbiddenException(tmsg('{ad} kişisine duyuru gönderme yetkiniz yok.', { ad: p.name }));
       }
     }
     void tx;
@@ -268,6 +294,7 @@ export class AnnouncementsService {
       const templates = await tx.announcementTemplate.count({ where: { archivedAt: null } });
       return {
         accountScope: this.isAccountScope(access),
+        canSend: access.has('ANNOUNCEMENT_SEND'),
         branches: covered.map((b) => ({ id: b.id, name: b.name, businessName: b.businessName, timeZone: b.timezone })),
         people: people
           .filter((p) => p.id !== access.membershipId && coversPerson(access, 'ANNOUNCEMENT_MANAGE', p))
@@ -363,6 +390,7 @@ export class AnnouncementsService {
     const read = recipients.filter((r) => r.readAt).length;
     const template = a.templateId ? await tx.announcementTemplate.findUnique({ where: { id: a.templateId }, select: { id: true, name: true } }) : null;
     const wait = a.lastReminderAt ? Math.max(0, Math.ceil((a.lastReminderAt.getTime() + ANNOUNCEMENT_REMIND_COOLDOWN_MS - this.now().getTime()) / 60_000)) : 0;
+    const can = this.rights(access, a, branches);
     return {
       ...this.listView(a, read, branches),
       memberIds: a.memberIds,
@@ -370,10 +398,13 @@ export class AnnouncementsService {
       template,
       image: a.imageKey ? { mime: a.imageMime, size: a.imageSize } : null,
       remindWaitMinutes: a.status === 'SENT' ? wait : null,
-      canEdit: a.status !== 'SENT' && !a.archivedAt,
+      canEdit: can.edit && a.status !== 'SENT' && !a.archivedAt,
       /** Gönderilmiş duyuruda yalnız başlık ve metin değişir; kitle ve görsel değişmez. */
-      canEditText: !a.archivedAt,
-      canDelete: a.status !== 'SCHEDULED',
+      canEditText: can.edit && !a.archivedAt,
+      canDelete: can.remove && a.status !== 'SCHEDULED',
+      canArchive: can.remove && a.status !== 'SCHEDULED',
+      /** Gönderme, zamanlamayı kaldırma ve hatırlatma. */
+      canSend: can.send,
       recipients: recipients.map((r) => {
         const p = personOf.get(r.membershipId);
         return {
@@ -440,6 +471,7 @@ export class AnnouncementsService {
     return this.db.run(access, async (tx) => {
       const branches = await activeBranches(tx);
       const a = await this.load(tx, access, id, branches);
+      this.require(this.rights(access, a, branches).edit, 'Bu duyuruyu düzenleme yetkiniz yok.');
       if (a.status === 'SENT') return this.updateSent(tx, access, a, dto, branches);
       const people = await this.people(tx, branches);
       const audience = dto.audience ?? a.audience;
@@ -481,6 +513,7 @@ export class AnnouncementsService {
     const key = await this.db.run(access, async (tx) => {
       const branches = await activeBranches(tx);
       const a = await this.load(tx, access, id, branches);
+      this.require(this.rights(access, a, branches).remove, 'Bu duyuruyu silme yetkiniz yok.');
       if (a.status === 'SCHEDULED') throw new ConflictException('Zamanlanmış duyuruyu silmeden önce zamanlamasını kaldırın.');
       const sent = a.status === 'SENT';
       const read = sent ? await tx.announcementRecipient.count({ where: { announcementId: id, readAt: { not: null } } }) : 0;
@@ -516,6 +549,7 @@ export class AnnouncementsService {
       const out = await this.db.run(access, async (tx) => {
         const branches = await activeBranches(tx);
         const a = await this.load(tx, access, id, branches);
+        this.require(this.rights(access, a, branches).edit, 'Bu duyuruyu düzenleme yetkiniz yok.');
         if (a.status === 'SENT') throw new ConflictException('Gönderilmiş duyurunun görseli değiştirilemez.');
         old = a.imageKey;
         const next = await tx.announcement.update({ where: { id }, data: { imageKey: key, imageMime: kind.mime, imageSize: file!.size } });
@@ -534,6 +568,7 @@ export class AnnouncementsService {
     const out = await this.db.run(access, async (tx) => {
       const branches = await activeBranches(tx);
       const a = await this.load(tx, access, id, branches);
+      this.require(this.rights(access, a, branches).edit, 'Bu duyuruyu düzenleme yetkiniz yok.');
       if (a.status === 'SENT') throw new ConflictException('Gönderilmiş duyurunun görseli değiştirilemez.');
       old = a.imageKey;
       const next = await tx.announcement.update({ where: { id }, data: { imageKey: null, imageMime: null, imageSize: null } });
@@ -557,11 +592,12 @@ export class AnnouncementsService {
     return this.db.run(access, async (tx) => {
       const branches = await activeBranches(tx);
       const a = await this.load(tx, access, id, branches);
+      this.require(this.rights(access, a, branches).send, 'Bu duyuruyu gönderme yetkiniz yok.');
       if (a.archivedAt) throw new ConflictException('Arşivdeki duyuru gönderilemez.');
       if (a.status === 'SENT') throw new ConflictException('Bu duyuru zaten gönderildi.');
       const people = await this.people(tx, branches);
       // Gönderen yetkisini kaybetmiş olabilir: hedefi yeniden doğrula.
-      const v = await this.validateAudience(tx, access, a, branches, people);
+      const v = await this.validateAudience(tx, access, a, branches, people, 'ANNOUNCEMENT_SEND');
       const at = sendAt ? new Date(sendAt) : null;
       if (at && at.getTime() > now.getTime() + 60_000) {
         if (at.getTime() > now.getTime() + MAX_SCHEDULE_DAYS * DAY) throw new BadRequestException(tmsg('Duyuru en çok {gun} gün ileriye zamanlanabilir.', { gun: MAX_SCHEDULE_DAYS }));
@@ -607,6 +643,7 @@ export class AnnouncementsService {
     return this.db.run(access, async (tx) => {
       const branches = await activeBranches(tx);
       const a = await this.load(tx, access, id, branches);
+      this.require(this.rights(access, a, branches).send, 'Bu duyuruyu gönderme yetkiniz yok.');
       if (a.status !== 'SCHEDULED') throw new ConflictException('Yalnızca zamanlanmış duyurunun zamanlaması kaldırılabilir.');
       const next = await tx.announcement.update({ where: { id }, data: { status: 'DRAFT', sendAt: null } });
       await audit(tx, access, { action: 'announcement.cancelled', entityType: 'ANNOUNCEMENT', entityId: id, meta: { sendAt: a.sendAt?.toISOString() ?? null } });
@@ -656,6 +693,7 @@ export class AnnouncementsService {
     return this.db.run(access, async (tx) => {
       const branches = await activeBranches(tx);
       const a = await this.load(tx, access, id, branches);
+      this.require(this.rights(access, a, branches).send, 'Bu duyuruyu gönderme yetkiniz yok.');
       if (a.status !== 'SENT' || a.archivedAt) throw new ConflictException('Yalnızca gönderilmiş duyuru için hatırlatma gönderilir.');
       if (a.lastReminderAt && now.getTime() - a.lastReminderAt.getTime() < ANNOUNCEMENT_REMIND_COOLDOWN_MS) {
         const wait = Math.ceil((a.lastReminderAt.getTime() + ANNOUNCEMENT_REMIND_COOLDOWN_MS - now.getTime()) / 60_000);
@@ -685,6 +723,7 @@ export class AnnouncementsService {
     return this.db.run(access, async (tx) => {
       const branches = await activeBranches(tx);
       const a = await this.load(tx, access, id, branches);
+      this.require(this.rights(access, a, branches).remove, 'Bu duyuruyu silme yetkiniz yok.');
       if (archived && a.status === 'SCHEDULED') throw new ConflictException('Zamanlanmış duyuruyu arşivlemeden önce zamanlamasını kaldırın.');
       const next = await tx.announcement.update({ where: { id }, data: { archivedAt: archived ? new Date() : null } });
       await audit(tx, access, { action: archived ? 'announcement.archived' : 'announcement.restored', entityType: 'ANNOUNCEMENT', entityId: id, meta: { title: a.title } });

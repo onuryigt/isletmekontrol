@@ -558,6 +558,7 @@ const sozluk: Record<string, string> = {
   "Kişi bulunamadı ya da pasif.": "Person nicht gefunden oder inaktiv.",
   "Kişi sayısı 2 ile 999 arasında olmalı.": "Die Personenzahl muss zwischen 2 und 999 liegen.",
   "Kişi sayısı ya da müşteri adı girin.": "Geben Sie die Personenzahl oder den Kundennamen ein.",
+  "Bu kasada isme adisyon açma kapalı.": "Das Öffnen von Rechnungen auf Namen ist an dieser Kasse ausgeschaltet.",
   "Kişi sayısı zorunlu.": "Die Personenzahl ist erforderlich.",
   "Kişi sayısını girin.": "Geben Sie die Personenzahl ein.",
   "Kişi seçtiğinizde ürün payını ve adetleri de gönderin.": "Wenn Sie Personen auswählen, senden Sie auch den Artikelanteil und die Mengen.",

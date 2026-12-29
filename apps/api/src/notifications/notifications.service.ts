@@ -676,7 +676,7 @@ export class NotificationsService {
         tx.notificationPreference.findUnique({ where: { accountId_membershipId: { accountId: access.accountId, membershipId: access.membershipId } } }),
         tx.pushDevice.count({ where: { membershipId: access.membershipId } }),
       ]);
-      return { ...this.preferencesView(access, pref, devices, await this.mutedKindsView(tx, access, pref)), ...briefView(pref, branches), ...monthlyView(pref, branches) };
+      return { ...this.preferencesView(access, pref, devices, await this.mutedKindsView(tx, access, pref)), ...briefView(pref, branches), ...monthlyView(pref, branches, this.now()) };
     });
   }
 
@@ -702,7 +702,7 @@ export class NotificationsService {
         || !inAppOn(row, BRIEF_KIND)) {
         await tx.notificationOutbox.deleteMany({ where: { membershipId: access.membershipId, kind: BRIEF_KIND } });
       }
-      return { ...this.preferencesView(access, row, devices, await this.mutedKindsView(tx, access, row)), ...briefView(row, branches), ...monthlyView(row, branches) };
+      return { ...this.preferencesView(access, row, devices, await this.mutedKindsView(tx, access, row)), ...briefView(row, branches), ...monthlyView(row, branches, this.now()) };
     });
   }
 
@@ -731,7 +731,7 @@ export class NotificationsService {
       if (kind === BRIEF_KIND && choice !== 'unmute') {
         await tx.notificationOutbox.deleteMany({ where: { membershipId: access.membershipId, kind: BRIEF_KIND } });
       }
-      return { ...this.preferencesView(access, row, devices, await this.mutedKindsView(tx, access, row)), ...briefView(row, branches), ...monthlyView(row, branches) };
+      return { ...this.preferencesView(access, row, devices, await this.mutedKindsView(tx, access, row)), ...briefView(row, branches), ...monthlyView(row, branches, this.now()) };
     });
   }
 

@@ -69,6 +69,71 @@ describe('Asistana dosyayla soru', () => {
     expect(panel.getByLabelText('Sorunuzu yazın')).toHaveValue('');
   });
 
+  const answered = message('a1', 'ASSISTANT', 'Toplam 120 TL.', { questionId: 'q1', intent: 'document' });
+  const done = run({ status: 'READY', answer: answered, finishedAt: '2026-12-28T07:00:05.000Z' });
+
+  it('dosyalı soru düzenlenir: dosya duruyorsa yeniden eklenir, tutar yeniden onaylanır', async () => {
+    const { api, panel } = await open({
+      'GET /ai/runs/r1': done, [`GET /ai/conversations/${CHAT}`]: { id: CHAT, title: 'Fiş', effort: null, messages: [question, answered], run: null },
+    });
+    attach(panel, photo);
+    await type(panel, 'Fişin toplamı ne?');
+    await userEvent.click(await panel.findByRole('button', { name: 'Onayla ve gönder' }));
+    await panel.findByText('Toplam 120 TL.');
+    await userEvent.click(panel.getByRole('button', { name: 'Soruyu düzenle' }));
+    expect(within(panel.getByRole('group', { name: 'Dosyayla soru' })).getByText('fis.jpg')).toBeVisible();
+    const box = panel.getByLabelText('Sorunuzu yazın');
+    // Vazgeçilince dosya da kalkar.
+    await userEvent.type(box, '{Escape}');
+    expect(panel.queryByRole('group', { name: 'Dosyayla soru' })).toBeNull();
+    await userEvent.click(panel.getByRole('button', { name: 'Soruyu düzenle' }));
+    await userEvent.clear(box);
+    await userEvent.type(box, 'Ara toplam ne?{Enter}');
+    await userEvent.click(await panel.findByRole('button', { name: 'Onayla ve gönder' }));
+    await waitFor(() => expect(api.find('POST', '/ai/runs/file')).toHaveLength(2));
+    const [first, second] = api.find('POST', '/ai/runs/file').map(fields);
+    expect(first).not.toHaveProperty('editedFrom');
+    expect(second).toMatchObject({ text: 'Ara toplam ne?', editedFrom: 'q1', conversationId: CHAT });
+    expect((second!.file as File).name).toBe('fis.jpg');
+  });
+
+  it('dosya bu ekranda durmuyorsa düzenlerken yeniden eklenmesi istenir', async () => {
+    const { api, panel } = await open({
+      [`GET /ai/conversations/${CHAT}`]: { id: CHAT, title: 'Fiş', effort: null, messages: [question, answered], run: null },
+      'GET /ai/conversations': { retentionDays: 90, topics: [], archivedCount: 0, unread: 0, items: [{ id: CHAT, title: 'Fişteki toplam', topic: 'OTHER', messageCount: 2, creditsUsed: 1, lastMessageAt: '2026-12-28T07:00:05.000Z', archivedAt: null, unread: 0 }] },
+    });
+    await userEvent.click(await panel.findByRole('button', { name: /Fişteki toplam/ }));
+    await userEvent.click(await panel.findByRole('button', { name: 'Soruyu düzenle' }));
+    expect(panel.getByText('Bu soruda "fis.jpg" vardı. Belge saklanmadığı için yeniden ekleyin.')).toBeVisible();
+    expect(panel.getByRole('button', { name: 'Belge ekle' })).toBeEnabled();
+    attach(panel, photo);
+    expect(panel.queryByText(/yeniden ekleyin/)).toBeNull();
+    await userEvent.type(panel.getByLabelText('Sorunuzu yazın'), ' Kısa yaz{Enter}');
+    await userEvent.click(await panel.findByRole('button', { name: 'Onayla ve gönder' }));
+    await waitFor(() => expect(api.find('POST', '/ai/runs/file')).toHaveLength(1));
+    expect(fields(api.find('POST', '/ai/runs/file')[0])).toMatchObject({ text: 'Fişin toplamı ne? Kısa yaz', editedFrom: 'q1' });
+  });
+
+  it('metin belgeli soru düzenlenirken belge soruyla birlikte yeniden gider', async () => {
+    const asked = message('q1', 'USER', 'Özetle', { attachmentName: 'not.txt' });
+    const { api, panel } = await open({
+      'POST /ai/runs': reply(202, run({ question: asked })), 'GET /ai/runs/r1': { ...done, question: asked },
+      [`GET /ai/conversations/${CHAT}`]: { id: CHAT, title: 'Not', effort: null, messages: [asked, answered], run: null },
+    });
+    const note = new File(['Kira 500 TL'], 'not.txt', { type: 'text/plain' });
+    // jsdom File.text() sağlamaz.
+    Object.defineProperty(note, 'text', { value: async () => 'Kira 500 TL' });
+    attach(panel, note);
+    await panel.findByText('Belge: not.txt');
+    await type(panel, 'Özetle');
+    await panel.findByText('Toplam 120 TL.');
+    await userEvent.click(panel.getByRole('button', { name: 'Soruyu düzenle' }));
+    expect(panel.getByText('Belge: not.txt')).toBeVisible();
+    await userEvent.type(panel.getByLabelText('Sorunuzu yazın'), ' kısaca{Enter}');
+    await waitFor(() => expect(api.find('POST', '/ai/runs')).toHaveLength(2));
+    expect(api.find('POST', '/ai/runs')[1].body).toMatchObject({ text: 'Özetle kısaca', editedFrom: 'q1', attachment: { name: 'not.txt', text: 'Kira 500 TL' } });
+  });
+
   it('soru ya da yanıt ayrıntısı değişince eski tutar düşer', async () => {
     const { api, panel } = await open();
     attach(panel, photo);

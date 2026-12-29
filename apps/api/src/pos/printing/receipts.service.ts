@@ -285,7 +285,7 @@ export class PosReceiptsService {
       payments: t.payments.filter(p => p.status === 'SUCCESS' || p.status === 'PENDING_DEVICE_VOID').map((p) => ({ name: p.name, amount: p.amount, tendered: p.tendered, change: p.change, ...(p.foreignCode ? { foreign: { code: p.foreignCode, amount: p.foreignAmount!, rate: Number(p.foreignRate) } } : {}) })),
       paidTotal: t.paidTotal,
       ...(online || t.payments.some((p) => p.status === 'PENDING') ? { paymentStarted: true } : {}),
-      wifi: parseWifi(info?.wifi),
+      wifi: shownWifi(info?.wifi),
       qr: info?.qrUrl ? { url: info.qrUrl, caption: null } : null,
       footer: await footerOf(tx, scope, t.id, info?.receiptFooter ?? null),
       currency: sold?.currency ?? biz.currency,
@@ -300,6 +300,10 @@ export function parseWifi(raw: unknown): { ssid: string; password: string | null
     .filter((w): w is Record<string, unknown> => typeof w === 'object' && w !== null && typeof (w as { ssid?: unknown }).ssid === 'string')
     .map((w) => ({ ssid: String(w.ssid), password: typeof w.password === 'string' && w.password ? w.password : null, label: typeof w.label === 'string' && w.label ? w.label : null }));
 }
+
+/** Fiş ve müşteri ekranı uzamasın: listenin ilk ağları yazılır, tamamı QR menüdedir. */
+export const SHOWN_WIFI = 5;
+export const shownWifi = (raw: unknown) => parseWifi(raw).slice(0, SHOWN_WIFI);
 
 export const WIFI_HIDDEN = '••••••••';
 const escaped = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

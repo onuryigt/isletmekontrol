@@ -11,6 +11,8 @@ const dict: Dictionary = {
   '{ad} bölgesini sil': 'Eliminar la zona {ad}',
   '{cash} nakit': '{cash} en efectivo',
   '{n} mahalle. Virgülle ayrılmış listeyi de yapıştırabilirsiniz.': '{n} barrios. También puede pegar una lista separada por comas.',
+  '{amount} sayılmış kasada kaldı.': '{amount} quedaron en la caja ya contada.',
+  '{drawer} · alınan nakit {amount}.': '{drawer} · Efectivo recibido {amount}.',
   '{name} nakdi devretti · {cash}.': '{name} entregó el efectivo · {cash}.',
   '{name} nakdi devretti. {count} paket yeni vardiyaya aktarıldı.': '{name} entregó el efectivo. {count} pedidos pasaron al nuevo turno.',
   '{name} vardiyası {cash} ile kapandı. Onayladığınız tutar {seen} idi. Farkı kuryeyle kontrol edin.': 'El turno de {name} se cerró con {cash}. Usted confirmó {seen}. Compruebe la diferencia con el repartidor.',

@@ -866,3 +866,80 @@ describe('Adisyon başlangıç numarası', () => {
     expect(section.queryByLabelText(label)).toBeNull();
   });
 });
+
+describe('Mutfak kartı alanları', () => {
+  const waiter = 'Mutfak kartında garsonu göster';
+  const station = 'Mutfak kartında istasyonu göster';
+  const channel = 'Mutfak kartında sipariş kanalını göster';
+
+  it.each([true, false])('işletme seçenekleri sunucu desteğine bağlıdır (%s)', async supported => {
+    const data = settings({ keys: settings().keys.filter(k => supported || !k.startsWith('kdsShow')) });
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': data, 'PUT /pos/settings': data,
+    }) });
+    const editor = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    for (const label of [waiter, station, channel]) {
+      if (supported) expect(editor.getByLabelText(label)).toBeChecked();
+      else expect(editor.queryByLabelText(label)).toBeNull();
+    }
+    if (!supported) return;
+    await userEvent.click(editor.getByLabelText(waiter));
+    await userEvent.click(editor.getByRole('button', { name: 'Ayarları kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')[0]?.body.settings).toEqual({ kdsShowWaiter: false }));
+  });
+
+  it('mutfak profili işletmenin kapattığı kanalı kendi ekranlarında açabilir', async () => {
+    const kitchen = profile({ role: 'KDS', settings: {}, name: 'Hazırlık' });
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': settings({ settings: { kdsShowChannel: false }, effective: { ...DEFAULT_SETTINGS, kdsShowChannel: false }, profiles: [kitchen] }),
+      [`PATCH /pos/terminal-profiles/${P1}`]: kitchen,
+    }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Hazırlık profilini düzenle' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Hazırlık profili' }));
+    expect(dialog.getByLabelText(channel)).not.toBeChecked();
+    await userEvent.click(dialog.getByLabelText(channel));
+    await userEvent.click(dialog.getByRole('button', { name: 'Profili kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', `/pos/terminal-profiles/${P1}`)[0]?.body.settings).toEqual({ kdsShowChannel: true }));
+  });
+
+  it.each(['CASHIER', 'KDS'] as const)('cihazda yalnız mutfak rolü için değiştirilebilir (%s)', async role => {
+    const t = terminal({ role });
+    const { api } = renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes({
+      'GET /pos/terminals': [t], [`PATCH /pos/terminals/${T1}`]: t,
+    }) });
+    const name = 'Bar kasası: bu terminale özel ayarlar';
+    await userEvent.click(await screen.findByRole('button', { name }));
+    const dialog = within(await screen.findByRole('dialog', { name }));
+    if (role === 'CASHIER') {
+      expect(dialog.queryByLabelText(station)).toBeNull();
+      return;
+    }
+    await userEvent.click(dialog.getByLabelText(station));
+    await userEvent.click(dialog.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', `/pos/terminals/${T1}`)[0]?.body).toEqual({ settings: { kdsShowStation: false } }));
+  });
+});
+
+it('özel ödeme düğmelerini klavye ve dokunmayla taşırken adımlarını ve odağı korur', async () => {
+  const first = { name: 'Kart', steps: [{ type: 'PAY' as const, paymentMethodId: T1 }] };
+  const second = { name: 'Öğlen', steps: [{ type: 'PAY' as const, paymentMethodId: P1 }, { type: 'PRINT' as const }] };
+  const data = settings({ keys: ['payButtons'], settings: { payButtons: [first, second] } });
+  const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+    'GET /pos/settings': data, 'PUT /pos/settings': data,
+    'GET /pos/payment-methods': { methods: [P1, T1].map(id => ({ id, name: id, kind: 'MEAL_CARD', terminalType: 'NONE' })) },
+  }) });
+  fireEvent.click(await screen.findByRole('button', { name: /Ödeme düğmeleri/ }));
+  const move = (name: string) => screen.getByRole('button', { name });
+  expect(move('Kart · Yukarı taşı')).toBeDisabled();
+  expect(move('Öğlen · Aşağı taşı')).toBeDisabled();
+  const user = userEvent.setup();
+  act(() => move('Öğlen · Yukarı taşı').focus());
+  await user.keyboard('{Enter}');
+  expect(move('Öğlen · Aşağı taşı')).toHaveFocus();
+  expect(screen.getAllByLabelText('Düğme adı')[0]).toHaveValue('Öğlen');
+  await user.click(move('Öğlen · Aşağı taşı'));
+  expect(screen.getAllByLabelText('Düğme adı')[0]).toHaveValue('Kart');
+  await user.click(move('Kart · Aşağı taşı'));
+  fireEvent.click(screen.getByText('Ayarları kaydet'));
+  await waitFor(() => expect(api.find('PUT', '/pos/settings')[0]?.body).toMatchObject({ settings: { payButtons: [second, first] } }));
+});

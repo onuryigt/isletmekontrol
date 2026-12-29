@@ -67,6 +67,8 @@ export class AskDto {
   @IsOptional() @ValidateNested() @Type(() => AttachmentDto) attachment?: AttachmentDto;
   /** Yanıtın ayrıntısı: kısa, dengeli ya da ayrıntılı (yanıt uzunluğu ve yönerge). */
   @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high';
+  /** Bu soru sohbetteki hangi sorunun düzenlenmiş hâli; yalnız etiket içindir, yanıtı değiştirmez. */
+  @IsOptional() @IsUUID() editedFrom?: string;
 }
 
 /** Arka planda yanıtlanan soru. `requestId`: yinelenen istek aynı işi döndürür. */
@@ -110,6 +112,8 @@ export class StartFileRunDto extends RetryFileRunDto {
   @IsString() @MaxLength(20_000, { message: 'Soru 1 ile 8000 karakter arasında olmalı.' }) text!: string;
   @IsOptional() @IsUUID() conversationId?: string;
   @IsOptional() @Transform(trim) @IsString() @Length(1, 120) @Storable() fileName?: string;
+  /** Sohbetteki hangi sorunun düzenlenmiş hâli; yalnız etiket içindir. */
+  @IsOptional() @IsUUID() editedFrom?: string;
 }
 
 export class ConversationQueryDto {
@@ -205,6 +209,16 @@ export class ReportCommentDto {
   @IsOptional() @IsString() @MaxLength(60) @Storable() model?: string;
   /** Yanıtı kaybolan istek aynı kimlikle yinelenir; ikinci kez kredi harcanmaz. */
   @IsOptional() @IsUUID() clientRequestId?: string;
+}
+
+/** Kişinin seçtiği kapanmış ay için öneri. */
+export class MonthlyAdviceDto {
+  /** Yanıtı kaybolan istek aynı kimlikle yinelenir; ikinci sohbet açılmaz, kredi düşmez. */
+  @IsUUID() requestId!: string;
+  @IsUUID() branchId!: string;
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'Ay YYYY-AA biçiminde olmalı.' }) month!: string;
+  /** Yapay zekâ yorumu; kredi harcar. */
+  @IsBoolean() comment!: boolean;
 }
 
 export class RateMessageDto {

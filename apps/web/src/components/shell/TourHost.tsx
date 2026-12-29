@@ -12,7 +12,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 
 import type { MyAccess } from '../../api/types';
 import { useDs } from '../../design/ds';
-import { findTour, nextTour, suggestedTour, tourIsHere, type TourDef, useGuideMutations, useGuideProgress } from '../../lib/guides';
+import { findTour, nextTour, suggestedTour, tourIsHere, type TourDef, useGuideMutations, useGuideProgress, withMenuStops } from '../../lib/guides';
 import type { MenuGroupLike } from '../../lib/navMenu';
 import { TOUR_EVENT } from './events';
 import { t, useLanguage } from '../../i18n';
@@ -290,6 +290,12 @@ function NextBox({ tour: source, onStart, onHide }: { tour: TourDef; onStart(): 
 const stepPath = (tour: TourDef, step: number) => tour.steps[step]?.path ?? tour.path;
 const stepIsHere = (tour: TourDef, step: number, here: string) => tourIsHere({ path: stepPath(tour, step) }, here);
 
+/** Menü ekranda mı: telefonda kapalı çekmecedeyken menü durakları gösterilemez. */
+const menuShown = () => {
+  const el = document.querySelector('[data-nav-group]');
+  return !!el && (el.checkVisibility?.({ visibilityProperty: true }) ?? true);
+};
+
 export function TourHost({ access, groups }: { access: MyAccess | undefined; groups?: readonly MenuGroupLike[] }) {
   const { pathname, search } = useLocation();
   // Sorgu da adresin parçası: sekmesi menüde ayrı satır olan sayfanın turu (`?sekme=`) yalnız o sekmede açılır.
@@ -304,14 +310,15 @@ export function TourHost({ access, groups }: { access: MyAccess | undefined; gro
   const [finished, setFinished] = useState<TourDef | null>(null);
 
   const begin = useCallback(
-    (tour: TourDef, from = 0) => {
+    (source: TourDef, from = 0) => {
+      const tour = menuShown() ? withMenuStops(source, groups) : source;
       const step = Math.min(Math.max(0, from), tour.steps.length - 1);
       setFinished(null);
       if (!stepIsHere(tour, step, here)) navigate(stepPath(tour, step));
       setActive({ tour, step });
       save({ key: tour.key, status: 'STARTED', step });
     },
-    [here, navigate, save],
+    [here, navigate, save, groups],
   );
 
   useEffect(() => {
@@ -358,13 +365,14 @@ export function TourHost({ access, groups }: { access: MyAccess | undefined; gro
   const next = finished && !progress.data?.suggestionsOff ? nextTour(access, finished, progress.data) : undefined;
   if (next) return <NextBox tour={next} onStart={() => begin(next)} onHide={() => setFinished(null)} />;
 
-  const suggestion = suggestedTour(access, here, progress.data);
-  if (!suggestion || hidden.has(suggestion.key)) return null;
+  const found = suggestedTour(access, here, progress.data);
+  if (!found || hidden.has(found.key)) return null;
+  const suggestion = menuShown() ? withMenuStops(found, groups) : found;
   const hide = () => setHidden((h) => new Set(h).add(suggestion.key));
   return (
     <SuggestBox
       tour={suggestion}
-      onStart={() => begin(suggestion)}
+      onStart={() => begin(found)}
       onSnooze={() => {
         hide();
         save({ key: suggestion.key, status: 'SNOOZED', remindDays: 1 });
