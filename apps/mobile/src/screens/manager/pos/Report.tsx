@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { fmtDuration, fmtMoney } from '../../../lib/format';
 import { qs, useMyBranches } from '../../../lib/queries';
+import { ApiError } from '../../../api/client';
 import { useSession } from '../../../lib/session';
 import { Banner, Button, Card, Empty, ErrorBanner, Field, Loading, SectionTitle } from '../../../ui/components';
 import { Screen } from '../../../ui/Screen';
@@ -143,19 +144,58 @@ function SalesList({ data, show }: { data: Sales; show(id: string): void }) {
   </>;
 }
 
+type Totals = { currency: string | null; revenue: number | null; receipts: number; currencyTotals: { currency: string; revenue: number; receipts: number }[] };
+type AllSales = Totals & { branches: (Totals & { branchId: string; branch: string; business: string; localFrom: string; localTo: string })[] };
+
+/** Tutar; birden çok para birimi varsa toplanmaz, her birim ayrı yazılır. */
+const totalText = (x: Totals) => x.revenue !== null ? fmtMoney(x.revenue, x.currency ?? undefined)
+  : x.currencyTotals.map(c => fmtMoney(c.revenue, c.currency)).join(' + ');
+const span = (b: { localFrom: string; localTo: string }) => b.localFrom.replace('T', ' ') + ' – ' + b.localTo.replace('T', ' ');
+
+/** Kapsamdaki bütün şubelerin toplamı ve şube satırları; satıra dokununca o şubenin ayrıntısı açılır. */
+function AllBranches({ data, open }: { data: AllSales; open(id: string): void }) {
+  if (!data.branches.length) return <Empty title="Satış ekranı açık şube yok" />;
+  const same = data.branches.every(b => span(b) === span(data.branches[0]));
+  const mixed = new Set(data.branches.map(b => b.business)).size > 1;
+  return <>
+    {same && <Text style={{ color: colors.muted, marginBottom: 8 }}>{span(data.branches[0])}</Text>}
+    <Card style={{ gap: 6 }}>
+      <Text style={{ fontWeight: '800', fontSize: 24 }}>Net ciro {totalText(data)}</Text>
+      <Text>{data.receipts} fiş · {data.branches.length} şube</Text>
+    </Card>
+    <SectionTitle>Şubeler</SectionTitle>
+    {data.branches.map(b => <Pressable key={b.branchId} accessibilityRole="button" accessibilityLabel={b.branch + ', ' + totalText(b)} onPress={() => open(b.branchId)}>
+      <Card style={{ marginBottom: 8, gap: 4 }}>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Text style={{ flex: 1, fontWeight: '700', color: colors.primary }}>{mixed ? b.business + ' · ' + b.branch : b.branch}</Text>
+          <Text style={{ fontWeight: '700' }}>{totalText(b)}</Text>
+        </View>
+        <Text style={{ color: colors.muted }}>{b.receipts} fiş{same ? '' : ' · ' + span(b)}</Text>
+      </Card>
+    </Pressable>)}
+  </>;
+}
+
+/** Şube seçimindeki "Bütün şubeler" anahtarı. */
+const ALL = 'all';
+
 export function PosReport({ attendance, initialBranch, ticketId }: { attendance: boolean; initialBranch?: string; ticketId?: string }) {
   const { api, accountId, user } = useSession();
   const branches = useMyBranches(attendance ? 'ATTENDANCE_VIEW' : 'SALES_VIEW');
   const [selected, setSelected] = useState(initialBranch);
   const branch = selected ?? branches.data?.[0]?.id;
-  const valid = !!branch && branches.data?.some(b => b.id === branch);
+  const all = branch === ALL && !attendance && (branches.data?.length ?? 0) > 1;
+  const valid = all || (!!branch && branches.data?.some(b => b.id === branch));
   const [period, setPeriod] = useState<Period>({ period: 'today' });
   const [custom, setCustom] = useState<Period>();
   const [id, show] = useState(ticketId);
-  const path = '/pos-admin/mobile/' + branch + (attendance ? '/attendance' : '/sales') + qs(period);
+  const path = '/pos-admin/mobile/' + (all ? 'total' : branch + (attendance ? '/attendance' : '/sales')) + qs(period);
   const query = useQuery({ queryKey: ['pos-mobile', accountId, user?.id, path], enabled: !!accountId && !!valid,
-    queryFn: () => api.get<Attendance | Sales>(path) });
-  const data = query.data;
+    queryFn: () => api.get<Attendance | Sales | AllSales>(path) });
+  const total = query.data && 'branches' in query.data ? query.data : undefined;
+  const data = query.data && !('branches' in query.data) ? query.data : undefined;
+  const range = data ?? total?.branches[0];
+  const oldServer = all && query.error instanceof ApiError && query.error.status === 404;
   const detail = id && data && valid && !attendance ? { id, timezone: data.timezone } : null;
   return <>
     {detail && <TicketDetail {...detail} back={() => show(undefined)} />}
@@ -164,19 +204,22 @@ export function PosReport({ attendance, initialBranch, ticketId }: { attendance:
         <ErrorBanner error={branches.error} />
         {branches.isPending && <Loading />}
         {branches.data && !valid && <Empty title="Şubeye erişilemiyor" />}
-        {branches.data && <ChoiceChips label="Şube" items={branches.data.map(b => ({ key: b.id, label: branchLabel(b, branches.data) }))}
+        {branches.data && <ChoiceChips label="Şube" items={[
+          ...(!attendance && branches.data.length > 1 ? [{ key: ALL, label: 'Bütün şubeler' }] : []),
+          ...branches.data.map(b => ({ key: b.id, label: branchLabel(b, branches.data) }))]}
           value={branch ?? ''} onChange={v => { setSelected(v); show(undefined); setCustom(undefined); }} />}
         <ChoiceChips label="Dönem" items={periods} value={custom?.period ?? period.period} onChange={v => {
-          if (v === 'custom') setCustom({ period: v, from: data?.localFrom, to: data?.localTo });
+          if (v === 'custom') setCustom({ period: v, from: range?.localFrom, to: range?.localTo });
           else { setCustom(undefined); setPeriod({ period: v }); }
         }} />
         {custom && <Card>
-          <Text>Şube saati · YYYY-AA-GG SS:DD · En fazla 45 gün</Text>
+          <Text>{all ? 'Her şubenin kendi saati' : 'Şube saati'} · YYYY-AA-GG SS:DD · En fazla 45 gün</Text>
           <Field label="Başlangıç" value={custom.from?.replace('T', ' ')} onChangeText={v => setCustom({ ...custom, from: v.trimStart().replace(' ', 'T') })} />
           <Field label="Bitiş (hariç)" value={custom.to?.replace('T', ' ')} onChangeText={v => setCustom({ ...custom, to: v.trimStart().replace(' ', 'T') })} />
           <Button title="Dönemi uygula" disabled={!custom.from || !custom.to} onPress={() => { setPeriod(custom); setCustom(undefined); }} />
         </Card>}
-        <ErrorBanner error={query.error} />
+        {oldServer ? <Empty title="Bütün şubelerin toplamı bu sunucuda henüz yok. Bir şube seçin." /> : <ErrorBanner error={query.error} />}
+        {total && all && !custom && <AllBranches data={total} open={v => { setSelected(v); show(undefined); }} />}
         {valid && query.isPending && <Loading />}
         {data && valid && !custom && <>
           <Text style={{ color: colors.muted, marginBottom: 8 }}>{data.localFrom.replace('T', ' ')} – {data.localTo.replace('T', ' ')} · {data.timezone}</Text>

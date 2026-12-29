@@ -117,8 +117,9 @@ const moneyFmt = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: '
 const moneyFmtExact = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** Kuruş → "₺12.345" (küçük tutarlarda kuruşuyla: "₺45,50"). */
-export function fmtMoney(kurus: number): string {
+export function fmtMoney(kurus: number, currency = 'TRY'): string {
   const tl = kurus / 100;
+  if (currency !== 'TRY') return `${tl.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
   return Math.abs(tl) < 1000 && kurus % 100 !== 0 ? moneyFmtExact.format(tl) : moneyFmt.format(tl);
 }
 

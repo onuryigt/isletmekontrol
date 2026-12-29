@@ -101,36 +101,36 @@ describe('işletmenin para birimi', () => {
   }
 
   it('değişiklik sonucu söylenmeden kaydedilmez; vazgeçince form ve seçim durur', async () => {
-    const { api, form, choose, save } = await edit();
-    await choose('Euro (EUR)');
+    const { api, form, choose, save } = await edit('EUR');
+    await choose('Türk lirası (TRY)');
     await save();
     const question = await screen.findByRole('dialog', { name: QUESTION });
-    expect(question).toHaveTextContent('TRY → EUR. Eski satışlar eski para biriminde kalır. Tutarlar çevrilmez. İki dönemi kapsayan raporlarda tek toplam gösterilmez. Tanımlı döviz kurları kapanır; yeniden girmeniz gerekir.');
+    expect(question).toHaveTextContent('EUR → TRY. Eski satışlar eski para biriminde kalır. Tutarlar çevrilmez. İki dönemi kapsayan raporlarda tek toplam gösterilmez. Tanımlı döviz kurları kapanır; yeniden girmeniz gerekir.');
     expect(api.find('PATCH', PATCH)).toHaveLength(0);
 
     await userEvent.click(within(question).getByRole('button', { name: 'Vazgeç' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: QUESTION })).not.toBeInTheDocument());
     expect(api.find('PATCH', PATCH)).toHaveLength(0);
-    expect(within(form).getByRole('combobox', { name: 'Para birimi' })).toHaveTextContent('Euro (EUR)');
+    expect(within(form).getByRole('combobox', { name: 'Para birimi' })).toHaveTextContent('Türk lirası (TRY)');
   });
 
-  it('onaylanınca bir kez kaydedilir ve kart yeni birimi gösterir', async () => {
-    const { api, choose, save } = await edit();
-    await choose('Euro (EUR)');
+  it('onaylanınca bir kez kaydedilir ve kartta eski birim kalmaz', async () => {
+    const { api, choose, save } = await edit('EUR');
+    await choose('Türk lirası (TRY)');
     await save();
     await userEvent.click(within(await screen.findByRole('dialog', { name: QUESTION })).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(api.find('PATCH', PATCH).map((c) => c.body.currency)).toEqual(['EUR']);
-    expect(await within(screen.getByRole('region', { name: 'Yılmaz Kafe işletmesi' })).findByText('EUR')).toBeInTheDocument();
+    expect(api.find('PATCH', PATCH).map((c) => c.body.currency)).toEqual(['TRY']);
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Yılmaz Kafe işletmesi' })).queryByText('EUR')).not.toBeInTheDocument());
   });
 
   it('onaydan sonra kayıt başarısızsa pencere hatayla açık kalır', async () => {
-    const { api, form, choose, save } = await edit('TRY', () => reply(400, { message: 'Para birimi değiştirilemedi.' }));
-    await choose('Euro (EUR)');
+    const { api, form, choose, save } = await edit('EUR', () => reply(400, { message: 'Para birimi değiştirilemedi.' }));
+    await choose('Türk lirası (TRY)');
     await save();
     await userEvent.click(within(await screen.findByRole('dialog', { name: QUESTION })).getByRole('button', { name: 'Kaydet' }));
     expect(await within(form).findByText('Para birimi değiştirilemedi.')).toBeInTheDocument();
-    expect(within(form).getByRole('combobox', { name: 'Para birimi' })).toHaveTextContent('Euro (EUR)');
+    expect(within(form).getByRole('combobox', { name: 'Para birimi' })).toHaveTextContent('Türk lirası (TRY)');
     expect(api.find('PATCH', PATCH)).toHaveLength(1);
   });
 
@@ -139,11 +139,21 @@ describe('işletmenin para birimi', () => {
     const currency = within(form).getByRole('combobox', { name: 'Para birimi' });
     expect(currency).toHaveTextContent('GBP');
     // Başka birime geçip geri dönmek de değişiklik sayılmaz.
-    await choose('ABD doları (USD)');
+    await choose('Türk lirası (TRY)');
     await choose('GBP');
     await save();
     await waitFor(() => expect(api.find('PATCH', PATCH)).toHaveLength(1));
     expect(api.find('PATCH', PATCH)[0].body.currency).toBe('GBP');
     expect(screen.queryByRole('dialog', { name: QUESTION })).not.toBeInTheDocument();
+  });
+
+  it('lira işletmesinde birim yalnız okunur', async () => {
+    const { api, form, save } = await edit();
+    const currency = within(form).getByRole('textbox', { name: 'Para birimi' });
+    expect(currency).toHaveValue('Türk lirası (TRY)');
+    expect(currency).toHaveAttribute('readonly');
+    await save();
+    await waitFor(() => expect(api.find('PATCH', PATCH)).toHaveLength(1));
+    expect(api.find('PATCH', PATCH)[0].body.currency).toBe('TRY');
   });
 });

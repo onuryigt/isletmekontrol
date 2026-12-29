@@ -40,6 +40,9 @@ type Form = {
   phone?: string;
   contactEmail?: string;
 };
+const CURRENCY_NAME: Record<string, string> = { TRY: tx('Türk lirası (TRY)'), EUR: tx('Euro (EUR)'), USD: tx('ABD doları (USD)') };
+const currencyName = (code: string) => (CURRENCY_NAME[code] ? t(CURRENCY_NAME[code]) : code);
+
 const EMPTY: Form = { name: '', legalName: '', taxNumber: '', taxOffice: '', sector: '', currency: 'TRY', companyType: '', address: '', city: '', district: '', phone: '', contactEmail: '' };
 
 /** Şirket türleri (54. aşama). */
@@ -276,6 +279,8 @@ export function BusinessesPage() {
 
 function BusinessDialog({ business, onClose }: { business: Business | null; onClose(): void }) {
   const [confirmCurrency, setConfirmCurrency] = useState(false);
+  // Yeni işletme lirayla açılır; önceden başka birimle açılmış olan kendi biriminde kalır ya da liraya döner.
+  const currencies = [...new Set([business?.currency ?? 'TRY', 'TRY'])];
   const [f, setF] = useState<Form>(business ? toForm(business) : EMPTY);
   const save = useAccountMutation<Form>(
     (api, form) => (business ? api.patch(`/businesses/${business.id}`, businessBody(form, true)) : api.post('/businesses', businessBody(form, false))),
@@ -337,14 +342,17 @@ function BusinessDialog({ business, onClose }: { business: Business | null; onCl
               <TextField label={t('Telefon')} type="tel" value={f.phone ?? ''} onChange={set('phone')} fullWidth />
               <TextField label={t('İletişim e-postası')} type="email" value={f.contactEmail ?? ''} onChange={set('contactEmail')} fullWidth />
             </Stack>
-            <TextField select label={t('Para birimi')} value={f.currency} onChange={set('currency')}>
-              {business && !['TRY', 'EUR', 'USD'].includes(business.currency) && (
-                <MenuItem value={business.currency}>{business.currency}</MenuItem>
-              )}
-              <MenuItem value="TRY">{t('Türk lirası (TRY)')}</MenuItem>
-              <MenuItem value="EUR">{t('Euro (EUR)')}</MenuItem>
-              <MenuItem value="USD">{t('ABD doları (USD)')}</MenuItem>
-            </TextField>
+            {currencies.length > 1 ? (
+              <TextField select label={t('Para birimi')} value={f.currency} onChange={set('currency')}>
+                {currencies.map((c) => (
+                  <MenuItem key={c} value={c}>
+                    {currencyName(c)}
+                  </MenuItem>
+                ))}
+              </TextField>
+            ) : (
+              <TextField label={t('Para birimi')} value={currencyName('TRY')} slotProps={{ input: { readOnly: true } }} />
+            )}
           </Stack>
         </DialogContent>
         <DialogActions>

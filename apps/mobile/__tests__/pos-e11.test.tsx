@@ -192,3 +192,39 @@ it('E·S-05/05–11 · şubede mola, net süre, eksik çıkış ve gecikme', asy
   for (const text of [/13:15.*Çıkış —/, /Molada · 5 dk/, /Geç giriş 2 dk/]) expect(screen.getByText(text)).toBeTruthy();
   expect(f.calls.some(c => c.path.includes('/sales'))).toBe(false);
 });
+
+describe('bütün şubelerin toplamı', () => {
+  const two = [...branches, { id: 's2', name: 'Şube B', businessId: 'i', businessName: 'Örnek' }];
+  const row = (branchId: string, branch: string, revenue: number, currency = 'TRY') => ({
+    ...dates, branchId, branch, businessId: 'i', business: 'Örnek', currency, currencies: [currency], revenue, receipts: 2, currencyTotals: [{ currency, revenue, receipts: 2 }],
+  });
+  const total = (over: object) => ({ accountId: 'acc-1', period: 'today', receipts: 4, currency: 'TRY', currencies: ['TRY'], currencyTotals: [], revenue: 500000,
+    branches: [row('s', 'Şube A', 200000), row('s2', 'Şube B', 300000)], ...over });
+  const open = async (reply: unknown) => {
+    const f = fakeFetch({ ...base, 'GET /me/branches': two, 'GET /pos-admin/mobile/s/sales': sales, 'GET /pos-admin/mobile/s2/sales': sales, ...(reply ? { 'GET /pos-admin/mobile/total': reply } : {}) });
+    await renderWithSession(<PosReport attendance={false} />, f.impl);
+    await fireEvent.press(await screen.findByText('Bütün şubeler'));
+    return f;
+  };
+
+  it('toplam ve şube satırları gelir, satıra dokununca o şube açılır', async () => {
+    const f = await open(total({}));
+    await screen.findByText('Net ciro ₺5.000');
+    expect(screen.getByText('4 fiş · 2 şube')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Dün'));
+    await waitFor(() => expect(f.calls.some(c => c.path.startsWith('/pos-admin/mobile/total') && c.path.includes('period=yesterday'))).toBe(true));
+    await fireEvent.press(await screen.findByLabelText('Şube B, ₺3.000'));
+    await waitFor(() => expect(f.calls.some(c => c.path.startsWith('/pos-admin/mobile/s2/sales'))).toBe(true));
+  });
+
+  it('iki para birimi toplanmaz, ayrı yazılır', async () => {
+    await open(total({ currency: null, revenue: null, currencyTotals: [{ currency: 'EUR', revenue: 20000, receipts: 1 }, { currency: 'TRY', revenue: 150000, receipts: 3 }], branches: [row('s', 'Şube A', 150000), row('s2', 'Şube B', 20000, 'EUR')] }));
+    await screen.findByText('Net ciro 200,00 EUR + ₺1.500');
+    expect(screen.getByLabelText('Şube B, 200,00 EUR')).toBeTruthy();
+  });
+
+  it('eski sunucuda açıklama yazar', async () => {
+    await open(null);
+    await screen.findByText(/bu sunucuda henüz yok/);
+  });
+});
