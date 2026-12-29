@@ -24,6 +24,11 @@ const labels: Record<string, string> = {
 
 export function Timeline({ rows, tz, currency }: { currency?: string | null; rows: Entry[]; tz: string }) {
   const t = useSharedText();
+  const movement = (kind: string) => {
+    if (kind === 'DAY_REOPEN') return t('Yeniden açıldı', 'Reopened');
+    if (kind === 'COUNT') return t('Ara sayım', 'Spot count');
+    return t(labels[kind] ?? kind);
+  };
   const [person, setPerson] = useState('');
   return <Stack spacing={1}>
     <TextField select label={t('Kasiyer')} value={person} onChange={e => setPerson(e.target.value)}>
@@ -33,7 +38,7 @@ export function Timeline({ rows, tz, currency }: { currency?: string | null; row
     {!rows.length && <Alert severity="info">{t('Bu aralıkta kasa hareketi yok.')}</Alert>}
     {rows.filter(r => !person || r.actor === person).map(r => <Box key={r.id} sx={{ ...wrap, py: 1, borderBottom: 1, borderColor: 'divider' }}>
       <Typography variant="body2" color="text.secondary">{localInput(r.createdAt, tz).replace('T', ' ')}</Typography>
-      <Chip label={r.kind === 'COUNT' ? t('Ara sayım', 'Spot count') : t(labels[r.kind] ?? r.kind)}/><b>{r.actor}</b><span>{r.reason}</span>
+      <Chip label={movement(r.kind)}/><b>{r.actor}</b><span>{r.reason}</span>
       {r.kind === 'COUNT' || r.diff != null ? <Box sx={{ marginInlineStart: 'auto' }}>
         {countMoney(r.amount, currency)}
         {r.diff != null && <> · {t('Fark', 'Difference')} {countMoney(r.diff, currency)}</>}
