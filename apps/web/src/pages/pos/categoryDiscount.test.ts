@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { OpsDiscount } from '../../lib/posTicketOps';
-import { categoryIndex, categoryPreview } from './categoryDiscount';
+import { categoryDiscountApplied, categoryIndex, categoryPreview } from './categoryDiscount';
 
 const index = categoryIndex({
   categories: [{ id: 'hot', parentId: 'drink' }, { id: 'drink' }, { id: 'cold', parentId: 'drink' }, { id: 'other' }],
@@ -33,4 +33,25 @@ it('açık seçimde bir uygunsuz ürün bütün işlemi engeller', () => {
 it('eksik menü ve döngüde genel oranı varsaymaz', () => {
   const cycle = categoryIndex({ items: [{ id: 'hot', categoryId: 'a' }], categories: [{ id: 'a', parentId: 'a' }] });
   for (const menu of [categoryIndex(), cycle]) expect(categoryPreview(menu, [hot], true, 102, d)).toMatchObject({ empty: true, unknown: true });
+});
+
+const capped = { ...d, maxAmount: 30 };
+const menu = { categories: [{ id: 'hot', parentId: 'drink' }, { id: 'drink' }], items: [{ id: 'hot', categoryId: 'hot' }] };
+const discounted = (amount: number, maxAmount = amount) => ({
+  ...hot, discount: { name: d.name, type: 'PERCENT' as const, value: 2500, amount, maxAmount, reason: null, byName: null },
+});
+
+it('iki satırda tek adisyon tavanı vardır, önizleme iki kez sınır uygulamaz', () => {
+  expect(categoryPreview(index, [hot, hot], true, 204, capped))
+    .toMatchObject({ amount: 30, after: 174, count: 2, capped: true });
+});
+
+it('sunucunun kalemlere paylaştırdığı tavanın toplamını denetler', () => {
+  expect(categoryDiscountApplied(menu, [discounted(15), discounted(15)], capped)).toBe(true);
+  expect(categoryDiscountApplied(menu, [discounted(14), discounted(15)], capped)).toBe(false);
+  expect(categoryDiscountApplied(menu, [discounted(15), discounted(16)], capped)).toBe(false);
+});
+
+it('her kaleme ayrı üst sınır yazılmışsa ödeme adımını açmaz', () => {
+  expect(categoryDiscountApplied(menu, [discounted(26, 30), discounted(26, 30)], capped)).toBe(false);
 });

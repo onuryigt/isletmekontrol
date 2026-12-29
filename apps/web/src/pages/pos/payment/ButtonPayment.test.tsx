@@ -1155,3 +1155,31 @@ it('personel indirimi uygulanmışsa yeni indirim veya ödeme başlatmadan ödem
   expect(run.mock.calls.filter(([cmd]) => cmd.type === 'DISCOUNT')).toEqual([]);
   expect(runPay).not.toHaveBeenCalled();
 });
+
+it.each([500, 1000, 499])('iki kahvede ortak 10 TL tavanı doğrulamadan ödeme açılmaz (pay %i kuruş)', async share => {
+  const definition = { ...drinksCut, maxAmount: 1000 };
+  const initial = { ...ticket, subtotal: 12000, total: 12000, lines: [coffee, { ...coffee, id: 'ikinci' }] };
+  const { run, runPay, update, notify } = await beforePayment(drinksStep, initial, true, false, definition, drinksMenu);
+  const lines = initial.lines.map(line => ({
+    ...line, netTotal: line.total - share,
+    discount: { ...reducedCoffee.discount, amount: share, maxAmount: share },
+  }));
+  const next = { ...initial, version: 6, lines, discountTotal: share * 2, total: initial.total - share * 2 };
+  run.mockResolvedValue(next);
+  const accept = await screen.findByRole('button', { name: 'Devam et' });
+  await act(async () => { fireEvent.click(accept); });
+  update({ server: next });
+  if (share === 500) {
+    const cash = await screen.findByLabelText('Alınan nakit');
+    expect(cash).toHaveAttribute('placeholder', '110,00');
+    fireEvent.click(within(cash.closest<HTMLElement>('[role="dialog"]')!).getByRole('button', { name: 'Vazgeç' }));
+    await waitFor(() => expect(screen.queryByLabelText('Alınan nakit')).toBeNull());
+    fireEvent.click(await screen.findByRole('button', { name: 'Menü' }));
+    expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '110,00');
+    expect(run.mock.calls.filter(([cmd]) => cmd.type === 'DISCOUNT')).toHaveLength(1);
+  } else {
+    await waitFor(() => expect(notify).toHaveBeenCalled());
+    expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  }
+  expect(runPay).not.toHaveBeenCalled();
+});

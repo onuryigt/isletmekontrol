@@ -34,7 +34,10 @@ export function categoryDiscountApplied(menu: DiscountMenu | null | undefined, l
   if (!menu || !d.categoryRates?.length || d.type !== 'PERCENT') return false;
   const index = categoryIndex(menu);
   const rates = new Map(d.categoryRates.map(r => [r.categoryId, r.value]));
+  const cap = d.maxAmount;
+  if (cap != null && (!Number.isSafeInteger(cap) || cap <= 0)) return false;
   let matched = false;
+  let expected = 0, actual = 0;
   for (const line of lines) {
     if (line.treat || line.paidQuantity || (line.displayTotal ?? line.total) <= 0) continue;
     const rate = categoryRate(index, rates, line, d.value);
@@ -45,13 +48,18 @@ export function categoryDiscountApplied(menu: DiscountMenu | null | undefined, l
       continue;
     }
     if (applied.name !== d.name) continue;
-    if (rate <= 0 || applied.type !== d.type || applied.value !== rate || !(applied.amount > 0) ||
-        (applied.maxAmount ?? null) !== (d.maxAmount ?? null)) return false;
+    if (rate <= 0 || applied.type !== d.type || applied.value !== rate ||
+        !Number.isSafeInteger(applied.amount) || applied.amount <= 0) return false;
     const raw = discountAmount(line.displayTotal ?? line.total, d.type, rate);
-    if (applied.amount !== Math.min(raw, d.maxAmount ?? raw)) return false;
+    const share = applied.maxAmount;
+    if (cap == null ? share != null : share == null || !Number.isSafeInteger(share) || share <= 0 || share > cap) return false;
+    if (applied.amount !== Math.min(raw, share ?? raw)) return false;
+    expected += raw;
+    actual += applied.amount;
     matched = true;
   }
-  return matched;
+  // Kalemin payı ile tanımın adisyon genelindeki tavanı farklıdır.
+  return matched && Number.isSafeInteger(expected) && actual === Math.min(expected, cap ?? expected);
 }
 
 // Kategori indirimi kalemlere yazılır. Aynı isimli eski bir kalem yeni
@@ -107,5 +115,9 @@ export function categoryPreview(index: ReturnType<typeof categoryIndex>, lines: 
     percent = Math.max(percent, row.percent);
     count++;
   }
-  return { amount, after: base - amount, percent, capped: false, empty: !count, count, unknown: false, serverOnly: false };
+  const cap = d.maxAmount;
+  if (cap != null && (!Number.isSafeInteger(cap) || cap <= 0)) return empty;
+  const capped = cap != null && amount > cap;
+  if (capped) amount = cap;
+  return { amount, after: base - amount, percent, capped, empty: !count, count, unknown: false, serverOnly: false };
 }
