@@ -4,6 +4,13 @@ import { ApiError } from '../../../api/client';
 import { createPosApi, type PosApi } from '../posApi';
 import { AccountsScreen } from './AccountsScreen';
 
+const testRuntime = vi.hoisted(() => ({ refreshDrawer: vi.fn() }));
+const { refreshDrawer } = testRuntime;
+vi.mock('../offline/OfflineContext', async importOriginal => ({
+  ...await importOriginal<typeof import('../offline/OfflineContext')>(),
+  useOfflineOptional: () => ({ rt: testRuntime }),
+}));
+
 const account = { id: 'a', name: 'Deneme Cari', balance: -10000, canDiscount: true };
 const saved = { recorded: true, kind: 'COLLECTION', partyId: 'a', amount: 10000, discount: 1000, net: 9000, method: 'CASH' };
 const setup = () => ({
@@ -25,6 +32,7 @@ const submit = () => {
   fireEvent.click(screen.getByText('Tahsil et'));
 };
 it('yanıt kesildikten sonra aynı işlemle yeniden dener, sonraki tahsilata yeni kimlik verir', async () => {
+  refreshDrawer.mockClear();
   const api = setup();
   await show(api);
   submit();
@@ -32,20 +40,24 @@ it('yanıt kesildikten sonra aynı işlemle yeniden dener, sonraki tahsilata yen
   const body = api.collect.mock.calls[0][1];
   expect(body).toEqual({ clientRequestId: expect.stringMatching(/^[a-f0-9-]{36}$/), sessionId: 'd1', method: 'CASH', amount: 10000, discount: 1000 });
   await screen.findByText(/Kayıt bulunamadı/);
+  expect(refreshDrawer).not.toHaveBeenCalled();
   api.collect.mockResolvedValue({ net: 9000 });
   submit();
   await screen.findByText(/tahsil edildi/);
+  expect(refreshDrawer).toHaveBeenCalledTimes(1);
   expect(api.collect.mock.calls[1][1]).toEqual(body);
   submit();
   await waitFor(() => expect(api.collect).toHaveBeenCalledTimes(3));
   expect(api.collect.mock.calls[2][1].clientRequestId).not.toBe(body.clientRequestId);
 });
 it('kayıt varsa tutarı doğrular ve ikinci kez yazmaz', async () => {
+  refreshDrawer.mockClear();
   const api = setup();
   api.collectionResult.mockResolvedValue(saved);
   await show(api);
   submit();
   await screen.findByText(/Önceki tahsilat kaydedilmiş/);
+  expect(refreshDrawer).toHaveBeenCalledTimes(1);
   expect(api.collectionResult).toHaveBeenCalledWith(api.collect.mock.calls[0][1].clientRequestId);
   expect(api.collect).toHaveBeenCalledTimes(1);
   expect(screen.getByLabelText('Tutar')).toHaveValue('');

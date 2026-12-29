@@ -731,9 +731,10 @@ export function TerminalApp({
           ops={opsState.ops}
           can={{ refund: historyAction.kind === 'refund', reopen: historyAction.kind === 'reopen' }}
           onClose={() => setHistoryAction(null)}
-          onRefunded={() => setHistoryRevision(n => n + 1)}
+          onRefunded={() => { void rt.refreshDrawer(); setHistoryRevision(n => n + 1); }}
           notify={setNotice}
           onReopened={(ticket) => {
+            void rt.refreshDrawer();
             setHistoryAction(null);
             setHistoryOpen(false);
             setHDetail(null);
