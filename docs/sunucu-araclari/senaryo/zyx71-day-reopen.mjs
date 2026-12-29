@@ -1,0 +1,28 @@
+/** Kasada iş gününü yeniden açma (#585 + #590): onaylı kasiyer, yanlış PIN, çift dokunma, kaybolan yanıt, ikinci cihazda eski görüntü. */
+import { ownerApi, terminalApi } from '../lib/http.mjs';
+import { addMudur } from '../lib/mudur.mjs';
+import { sql } from '../lib/db.mjs';
+import { deviceToken, enterPin, pair, sleep } from '../lib/pos.mjs';
+import { newTerminal, seed } from '../lib/seed.mjs';
+export default { name: 'zyx71', title: 'Kasada günü yeniden açma', timeoutMs: 280_000, async run(t) {
+  const s = await seed(); const api = ownerApi(s.owner); const { branchId } = s.owner; const uye = await addMudur(api, branchId); const O = process.env.OUT;
+  const t2 = await newTerminal(s.owner, 'İki'); const cihaz = async (ad, kod) => { const { page, context } = await t.newDevice(ad); page.on('pageerror', (e) => t.log('SAYFA HATASI ' + e.message)); await pair(page, kod).catch(() => {}); return { page, context, d: await deviceToken(page) }; };
+  const A = await cihaz('A', s.terminals[0].code), B = await cihaz('B', t2.code); let post = 0; A.context.on('request', (r) => { if (r.method() === 'POST' && /day-end\/reopen/.test(r.url())) post++; });
+  const mud = async () => terminalApi(B.d, await terminalApi(B.d).login(uye, '8642'));
+  const kapatGun = async () => { const k = await mud(); let g = await k.get('/pos/day-end'); if (!g.session) { await k.post(`/pos/drawers/${g.id}/open`, { opening: 10000 }); g = await k.get('/pos/day-end'); } await k.post(`/pos/drawers/${g.id}/close`, { sessionId: g.session.id, cash: 10000, banks: [], mobile: 0, carryOver: 0, endDay: true, reason: 'Deneme' }).catch((e) => t.log('kapatma ' + e.message.slice(0, 200))); };
+  const durum = async () => JSON.stringify(await sql('SELECT part, reopened_at IS NOT NULL AS acildi, reopened_by, reopen_reason FROM pos_drawer_days WHERE branch_id=$1 ORDER BY part', [branchId]).catch((e) => e.message));
+  const ac = async (p) => { await sleep(2500); if (!await p.locator('#drawer-title').count()) { await p.getByRole('button', { name: 'Diğer işlemler' }).click(); await p.getByRole('menuitem', { name: 'Kasa ve vardiya' }).click(); } await sleep(1500); const D = p.getByRole('dialog').last();  return D; };
+  const metin = async (D) => (await D.innerText()).replace(/\s+/g, ' ').slice(0, 700);
+  await kapatGun(); t.log('1 ' + await durum());
+  const kisi = s.staff.lead; await enterPin(A.page, kisi.name, kisi.pin); let D = await ac(A.page); t.log('açılış: ' + await metin(D)); const dug = D.getByRole('button', { name: 'İş gününü yeniden aç' }); t.log('düğme ' + await dug.count()); if (!await dug.count()) { await A.page.screenshot({ path: `${O}-zyx71-yok.png` }); return; }
+  await dug.click(); await D.getByRole('textbox', { name: 'Neden' }).fill('Geç gelen masa'); const onay = D.getByRole('button', { name: 'Yeniden açmayı onayla' }); t.log('onaysız basılır mı ' + await onay.isEnabled());
+  const grup = D.getByRole('group', { name: 'Onaylayan' }); t.log('onaylayanlar ' + JSON.stringify(await grup.getByRole('button').allInnerTexts())); await grup.getByRole('button', { name: 'Mine Müdür' }).click(); const pin = D.getByLabel('Yönetici PIN'); await pin.fill('1111'); await A.page.screenshot({ path: `${O}-zyx71-form.png` }); await onay.click(); await sleep(1500);
+  t.log('yanlış PIN: ' + JSON.stringify(await A.page.getByRole('alert').allInnerTexts()) + ' istek ' + post + ' neden duruyor: ' + (await D.getByRole('textbox', { name: 'Neden' }).inputValue().catch(() => 'YOK')) + ' ' + await durum());
+  await pin.fill('8642'); await onay.dblclick(); await sleep(2500); t.log('doğru PIN istek ' + post + ' ' + await durum()); t.log('sonra: ' + await metin(A.page.getByRole('dialog').last())); await A.page.screenshot({ path: `${O}-zyx71-acildi.png` });
+  // Kaybolan yanıt
+  await kapatGun(); await A.page.reload(); await sleep(2500); if (await A.page.getByText('Kim satış yapıyor?').count()) await enterPin(A.page, kisi.name, kisi.pin); D = await ac(A.page); let kaybet = true; await A.context.route(/day-end\/reopen/, async (r) => { if (!kaybet) return r.continue(); kaybet = false; await r.fetch(); await r.abort(); }); post = 0;
+  const doldur = async (D) => { await D.getByRole('button', { name: 'İş gününü yeniden aç' }).click(); await D.getByRole('textbox', { name: 'Neden' }).fill('İkinci kez'); await D.getByRole('group', { name: 'Onaylayan' }).getByRole('button', { name: 'Mine Müdür' }).click(); await D.getByLabel('Yönetici PIN').fill('8642'); };
+  await doldur(D); await D.getByRole('button', { name: 'Yeniden açmayı onayla' }).click(); await sleep(3000); t.log('kayıp yanıt istek ' + post + ' ' + JSON.stringify(await A.page.getByRole('alert').allInnerTexts()) + ' ' + await durum()); t.log('ekran: ' + await metin(A.page.getByRole('dialog').last())); await A.page.screenshot({ path: `${O}-zyx71-kayip.png` });
+  // Eski görüntü: A formu açıkken başka cihaz günü açıp yeniden kapatır
+  await kapatGun(); await A.page.reload(); await sleep(2500); if (await A.page.getByText('Kim satış yapıyor?').count()) await enterPin(A.page, kisi.name, kisi.pin); D = await ac(A.page); await doldur(D); await A.context.route(/pos\/day-end(\?|$)/, (r) => r.abort()); const k = await mud(); await k.post('/pos/day-end/reopen', { reason: 'Başka cihaz' }); await kapatGun(); await A.context.unroute(/pos\/day-end(\?|$)/); post = 0; const b = D.getByRole('button', { name: 'Yeniden açmayı onayla' }); if (await b.count()) await b.click({ timeout: 3000 }).catch(() => t.log('düğme kapalı')); await sleep(2500); t.log('eski görüntü istek ' + post + ' ' + JSON.stringify(await A.page.getByRole('alert').allInnerTexts()) + ' ' + await durum());
+} };
