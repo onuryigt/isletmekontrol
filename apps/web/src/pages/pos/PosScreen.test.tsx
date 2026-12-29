@@ -1158,6 +1158,28 @@ describe('satış ekranı (/satis)', () => {
     };
     const lastCmd = (server: ReturnType<typeof posServer>) => server.commands.at(-1)!.body;
 
+    it('alerjen ve kaloriyi sepete eklemeden gösterir, arama ve Enter satış başlatmaz', async () => {
+      const server = posServer({ ...pkg1b, items: pkg1b.items.map(i => i.id === ITEM_PEYNIR
+        ? { ...i, allergens: ['MILK', 'SESAME'], calories: 0 } : i) });
+      renderPos(server.routes, { signedIn: true });
+      const search = await screen.findByRole('textbox', { name: 'Ürün ara' });
+      fireEvent.change(search, { target: { value: 'peynir' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Alerjen ve kalori' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Alerjen ve kalori' }));
+      expect(dialog.getByText(/Süt .*Susam/)).toBeVisible();
+      expect(dialog.getByText('0 kcal')).toBeVisible();
+      const field = dialog.getByRole('textbox');
+      fireEvent.change(field, { target: { value: '2000000000015' } });
+      fireEvent.keyDown(field, { key: 'Enter' });
+      expect(dialog.getByText('Çay')).toBeVisible();
+      expect(dialog.getAllByText('Bilgi girilmemiş')).toHaveLength(2);
+      expect(dialog.queryByText(/Süt/)).toBeNull();
+      fireEvent.click(dialog.getByRole('button', { name: 'Kapat' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(search).toHaveValue('peynir');
+      expect(server.commands).toHaveLength(0);
+    });
+
     it('üst kategoride doğrudan ürün yoksa görünür alt kategorileri hemen listeler', async () => {
       const server = posServer({ ...pkg1b, items: pkg1b.items.filter(i => i.categoryId !== 'c-icecek') });
       renderPos(server.routes, { signedIn: true });
