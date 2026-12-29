@@ -1055,3 +1055,15 @@ it('yarım kalan 503 akış yanıtı bağlantı döngüsünü kilitlemez', {time
     server.close();
   }
 });
+
+it('yerel deneme paketi ajanın bütün kaynak dosyalarını içerir', () => {
+  const kok = new URL('../', import.meta.url);
+  const liste = new Set(readFileSync(new URL('../../scripts/local-agent-files.txt', kok), 'utf8').trim().split(/\r?\n/));
+  for (const klasor of ['bin/', 'src/']) {
+    for (const d of readdirSync(new URL(klasor, kok), { recursive: true, withFileTypes: true })) {
+      if (!d.isFile()) continue;
+      const yol = join(d.parentPath, d.name).replaceAll('\\', '/').split('/apps/kasa-ajani/').at(-1);
+      assert.ok(liste.has(`apps/kasa-ajani/${yol}`), `${yol} scripts/local-agent-files.txt içinde yok`);
+    }
+  }
+});
