@@ -339,7 +339,7 @@ export function GuestMenu({ menu: m, api, reset, onStep }: { menu: Menu; api: Cl
   // Arama ve etiket süzgeci bütün menüde çalışır.
   const narrowed = !!search.trim() || !!filter.length;
   const visible = m.items.filter(i => filter.every(id => i.tagIds?.includes(id)) && (narrowed || under(area ?? [])(i)));
-  const numberLabel = callNumber?.kind === 'TABLE' ? 'Masa numarası' : 'İşaretçi numarası';
+  const numberLabel = callNumber?.kind === 'TABLE' ? w.table : w.marker;
   const typeNumber = (v: string) => { setNumber(v.replace(/[^\p{L}\p{N}-]/gu, '').slice(0, callNumber?.maxLength ?? 12)); setNumberError(''); };
   const nameMissing = !!q.requireName && !guestName.trim();
   const langs = [...new Set(['tr', ...m.items.flatMap(i => Object.keys(i.names ?? {}))])];
@@ -463,7 +463,7 @@ export function GuestMenu({ menu: m, api, reset, onStep }: { menu: Menu; api: Cl
     const item = m.items.find(i => i.id === id);
     return item?.names?.[lang] || item?.name;
   };
-  return <main lang={lang} dir={lang.startsWith('ar') ? 'rtl' : 'ltr'} className={'p7 full ' + (q.theme ?? '').toLowerCase()} style={{ borderTop: '6px solid ' + q.color }}>
+  return <main data-basket-fields={reset && (callNumber || q.requireName) ? true : undefined} lang={lang} dir={lang.startsWith('ar') ? 'rtl' : 'ltr'} className={'p7 full ' + (q.theme ?? '').toLowerCase()} style={{ borderTop: '6px solid ' + q.color }}>
     <div className="guest stack">
       {q.cover && <img className="cover" src={API_BASE + q.cover} alt="" />}
       <header className="row spread">{q.logo && <img alt="" src={API_BASE + q.logo} className="photo" />}
@@ -512,17 +512,17 @@ export function GuestMenu({ menu: m, api, reset, onStep }: { menu: Menu; api: Cl
           <p>Kasada iletebilirsiniz. Sepete eklenmez.</p>
           <div className="row">{tips.options.map(o => <span className="tag" key={o.value}>{tips.kind === 'PERCENT' && `%${o.value} · `}{fmtMoney(o.amount)}{o.value === tips.default && ' · Önerilen'}</span>)}</div>
         </details>}
-        {q.requireName && <label>Adınız (siparişte görünür)
+        {q.requireName && <label>{w.guestName}
           <input name="guestName" autoComplete="given-name" maxLength={40} required value={guestName} onChange={e => setGuestName(e.target.value.replace(/\d/g, ''))}
             aria-describedby="guest-name-hint" />
-          <small id="guest-name-hint">Yalnız adınız istenir; telefon numarası gerekmez.</small></label>}
+          <small id="guest-name-hint">{w.guestHint}</small></label>}
         {member && <MemberBox member={member} loyalty={price?.loyalty} spend={spend} busy={busy} canVerify={!!login?.sms} onSpend={spendAs} onVerify={() => setEntry('sms')} onLeave={() => signIn(undefined)} />}
         {reset && callNumber && <div className="stack">
-          <NoteKeyboard value={number} onChange={typeNumber} label={numberLabel} maxLength={callNumber.maxLength}><label>{numberLabel}{!callNumber.required && ' (isteğe bağlı)'}
+          <NoteKeyboard value={number} onChange={typeNumber} label={numberLabel} maxLength={callNumber.maxLength}><label>{numberLabel}{!callNumber.required && ' (' + w.optional + ')'}
             <input autoComplete="off" inputMode="numeric" maxLength={callNumber.maxLength} required={callNumber.required} value={number} aria-invalid={!!numberError} aria-describedby="kiosk-number-hint"
               onChange={e => typeNumber(e.target.value)} /></label></NoteKeyboard>
           {numberError ? <small id="kiosk-number-hint" role="alert">{numberError}</small>
-            : <small id="kiosk-number-hint">{callNumber.kind === 'TABLE' ? 'Oturduğunuz masanın numarası.' : 'Tezgâhtan aldığınız işaretçinin üzerindeki numara.'}</small>}
+            : <small id="kiosk-number-hint">{callNumber.kind === 'TABLE' ? w.tableHint : w.markerHint}</small>}
         </div>}
         <button className="go" disabled={!price || busy || nameMissing || (spend.on && !!spend.draft) || !!(reset && callNumber?.required && !number)} onClick={() => send('ORDER')}>{!price && !quoteError ? w.calc : q.direct ? w.send : w.approve}</button>
       </section>}
