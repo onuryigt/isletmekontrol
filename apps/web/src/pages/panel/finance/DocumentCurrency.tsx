@@ -1,14 +1,20 @@
 import { documentRate } from '../../../lib/documentRate';
-import { Alert, FormControlLabel, Radio, RadioGroup, Stack, TextField, Typography } from '@mui/material';
-import { useState } from 'react';
+import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
+import { Alert, Box, FormControlLabel, Radio, RadioGroup, Stack, TextField, Typography } from '@mui/material';
+import { type ReactNode, useState } from 'react';
 import { ApiError } from '../../../api/client';
 import { t, tx } from '../../../i18n';
-import { recordedCurrency } from '../../../lib/format';
+import { fmtMoney, recordedCurrency } from '../../../lib/format';
 
 export type CurrencyHint = { businessCurrency?: string; currency?: string | null; currencyMismatch?: boolean; suggestedRate?: number | null };
+
+/** Okuyucunun uyarısı; belge henüz aktarılmadığı için "TL olarak aktarıldı" demek yanlış olur, kur kararı ayrıca sorulur. */
+export const isStaleCurrencyWarning = (text: string, hint: CurrencyHint) =>
+  hint.currencyMismatch !== undefined && text === `Belge ${hint.currency} cinsinden; tutarlar TL olarak aktarıldı, kontrol edin.`;
+
 type Answer = { key: string; mode?: string; rate?: string };
 
-export function useDocumentCurrency(id: string, hint: CurrencyHint | undefined, error: unknown, busy: boolean) {
+export function useDocumentCurrency(id: string, hint: CurrencyHint | undefined, error: unknown, busy: boolean, total?: number | null) {
   const [answer, setAnswer] = useState<Answer>();
   const conflict = error instanceof ApiError && error.status === 409 && error.code === 'CURRENCY_MISMATCH';
   const info = (conflict ? error.details : null) as { documentCurrency?: string; businessCurrency?: string; suggestedRate?: number } | null;
@@ -22,6 +28,9 @@ export function useDocumentCurrency(id: string, hint: CurrencyHint | undefined, 
   if (!hint?.currencyMismatch && !conflict) return { ready: true, body: {}, fields: null };
   const raw = choice.mode === 'raw';
   const convert = choice.mode === 'convert';
+  const preview = convert && rate !== null && source && target && typeof total === 'number'
+    ? t('Belgedeki {belge}, taslakta yaklaşık {isletme} olur.', { belge: fmtMoney(total, source), isletme: fmtMoney(Math.round(total * rate), target) })
+    : null;
   return {
     ready: !!source && (raw || (convert && rate !== null)),
     body: raw ? { acknowledgeCurrency: true } : { exchangeRate: rate },
@@ -33,6 +42,7 @@ export function useDocumentCurrency(id: string, hint: CurrencyHint | undefined, 
           onChange={e => setAnswer({ ...choice, rate: e.target.value })}
           error={convert && rate === null} slotProps={{ htmlInput: { inputMode: 'decimal' } }}
           helperText={t('1 {birim} için işletme para birimindeki karşılığı yazın. En fazla 6 ondalık basamak.', { birim: source ?? '?' })} />
+        {preview && <Typography variant="body2" role="status" sx={{ mt: 1 }}>{preview}</Typography>}
         <FormControlLabel disabled={busy} value="raw" control={<Radio />} label={t('Çevirmeden taslağa aktar')} />
       </RadioGroup>
       {raw && <Alert severity="warning">{t('Tutarlar aynı kalır. Onaylamadan önce taslaktaki fiyatları düzeltin.')}</Alert>}
@@ -57,4 +67,15 @@ export function UncertainFields({ fields = [] }: { fields?: string[] }) {
   return <Alert severity="warning">
     {Array.from(new Set(labels)).map(label => <Typography variant="body2" key={label}>{t('Kontrol edin: {alan}', { alan: label })}</Typography>)}
   </Alert>;
+}
+
+/** Okuyucunun emin olmadığı değer: rengin yanında simgesi ve adı da vardır. */
+export function Unsure({ on, children }: { on: boolean; children: ReactNode }) {
+  if (!on) return <>{children}</>;
+  return (
+    <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+      <HelpOutlineIcon color="warning" sx={{ fontSize: 16 }} titleAccess={t('Emin olunamadı')} />
+      <span>{children}</span>
+    </Box>
+  );
 }

@@ -243,7 +243,7 @@ function ConvertForm({ detail, branches, onDone, onCancel }: { detail: IncomingD
     (api, body: object) => api.post<{ invoiceId: string; difference: number }>(`/finance/e-belge/incoming/${detail.id}/convert`, body),
     EBELGE_INVALIDATE,
   );
-  const decision = useDocumentCurrency(detail.id, detail, convert.error, convert.isPending);
+  const decision = useDocumentCurrency(detail.id, detail, convert.error, convert.isPending, detail.payableAmount);
   const submit = () => {
     const lines = detail.lines
       .filter((l) => !l.match && l.suggestion && useSuggestion[l.index])

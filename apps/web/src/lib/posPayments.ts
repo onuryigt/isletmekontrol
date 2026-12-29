@@ -856,6 +856,13 @@ export function paymentsDrillSearch(day: string, methodId: string | null, branch
   return `?${new URLSearchParams(f).toString()}`;
 }
 
+/** Günlük hesapta silinen ve atık hücrelerinin indiği kalem listesi (o gün, o tür). */
+export function linesDrillSearch(day: string, kind: 'voided' | 'waste', branchId: string): string {
+  const f: Record<string, string> = { sekme: 'satilan-urunler', bas: day, bit: day, [kind === 'voided' ? 'iptal' : 'atik']: 'yes' };
+  if (branchId) f.sube = branchId;
+  return `?${new URLSearchParams(f).toString()}`;
+}
+
 export const reportRows = (d: ReportPage | undefined) => d?.rows ?? d?.items ?? [];
 
 export function useReport(path: string, enabled: boolean) {

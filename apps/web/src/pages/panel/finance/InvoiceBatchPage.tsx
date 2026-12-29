@@ -47,9 +47,9 @@ import { INVOICE_FILE_ACCEPT, INVOICE_TEXT_ACCEPT } from '../../../lib/ai';
 import { saveBlob } from '../../../lib/download';
 import { EBELGE_INVALIDATE, EBELGE_PATHS } from '../../../lib/ebelge';
 import { financeQs } from '../../../lib/finance';
-import { useDocumentCurrency, UncertainFields, type CurrencyHint } from './DocumentCurrency';
+import { type CurrencyHint, isStaleCurrencyWarning, UncertainFields, Unsure, useDocumentCurrency } from './DocumentCurrency';
 import { fmtDate, fmtDateTime, fmtRecordedMoney } from '../../../lib/format';
-import { invoicePath } from '../../../lib/ledger';
+import { invoicePath, useLedgerScope } from '../../../lib/ledger';
 import { moduleOn } from '../../../lib/modules';
 import { can, canAny } from '../../../lib/permissions';
 import { useAccountMutation } from '../../../lib/queries';
@@ -157,12 +157,19 @@ function useBatchQuery<T>(key: string, path: string | null, poll = false) {
   });
 }
 
-/** Belge uyarıları: mükerrer, toplam farkı, okuma hatası. */
+const waitsRate = (i: BatchItem) => i.status === 'READ' && !!i.currencyMismatch;
+const unsureCount = (i: BatchItem) => (i.status === 'READ' ? (i.uncertainFields?.length ?? 0) : 0);
+const hasGap = (i: BatchItem) => i.totalGap !== null && Math.abs(i.totalGap) > 100;
+const hasFlags = (i: BatchItem) => !!i.duplicate || !!i.error || hasGap(i) || waitsRate(i) || unsureCount(i) > 0;
+
+/** Belge uyarıları: mükerrer, toplam farkı, kur gereken belge, kesin okunamayan alanlar, okuma hatası. */
 function Flags({ item }: { item: BatchItem }) {
   return (
     <Stack spacing={0.5}>
       {item.duplicate && <Chip size="small" color="warning" label={t('Olası mükerrer')} title={item.duplicate} />}
-      {item.totalGap !== null && Math.abs(item.totalGap) > 100 && <Chip size="small" color="warning" label={t('Toplam farkı {tutar}', { tutar: fmtRecordedMoney(item.totalGap, item.currency) })} title={t('Belgedeki toplam ile okunan kalemlerin toplamı farklı')} />}
+      {item.totalGap !== null && hasGap(item) && <Chip size="small" color="warning" label={t('Toplam farkı {tutar}', { tutar: fmtRecordedMoney(item.totalGap, item.currency) })} title={t('Belgedeki toplam ile okunan kalemlerin toplamı farklı')} />}
+      {waitsRate(item) && <Chip size="small" color="warning" label={t('{para} belge, kur gerekli', { para: item.currency ?? '?' })} />}
+      {unsureCount(item) > 0 && <Chip size="small" variant="outlined" color="warning" label={t('{n} alan kesin okunamadı', { n: unsureCount(item) })} />}
       {item.error && (
         <Typography variant="caption" color="error.main">
           {item.error}
@@ -293,6 +300,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
         {t('Eşleşme yok')}
       </Typography>
     );
+  const unsure = (l: ItemLine, ...fields: string[]) => d?.status === 'READ' && fields.some((f) => !!d.uncertainFields?.includes(`lines.${l.index}.${f}`));
   const no = documentNo ?? d?.documentNo ?? '';
   const day = documentDate ?? d?.documentDate ?? '';
   const busy = confirm.isPending || setWarehouse.isPending;
@@ -319,7 +327,8 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
       setFileError(e);
     }
   };
-  const decision = useDocumentCurrency(id, d, confirm.error, busy);
+  const businessCurrency = useLedgerScope().data?.businesses.find((b) => b.id === businessId)?.currency;
+  const decision = useDocumentCurrency(id, d && { ...d, businessCurrency }, confirm.error, busy, d?.draftTotal);
   const ready = !changed && decision.ready && d?.id === id && (!d.businessId || d.businessId === businessId) && d.status === 'READ' && !!branchId && !!day && (partyMode !== 'pick' || !!picked) && !matchesPending;
   return (
     <Dialog open onClose={onClose} maxWidth="lg" fullWidth aria-labelledby="batch-item-title">
@@ -362,7 +371,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
                 {t('Belgedeki toplam {belge}, okunan kalemlerin toplamı {okunan}. Kalemleri belgeyle karşılaştırın.', { belge: fmtRecordedMoney(d.expectedTotal ?? 0, d.currency), okunan: fmtRecordedMoney(d.draftTotal ?? 0, d.currency) })}
               </Alert>
             )}
-            {d.warnings.map((w) => (
+            {d.warnings.filter((w) => !isStaleCurrencyWarning(w, d)).map((w) => (
               <Alert key={w} severity="info">
                 {w}
               </Alert>
@@ -373,12 +382,12 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
               rows={lines}
               rowKey={(l) => String(l.index)}
               card={(l) => ({
-                title: l.productName,
-                amount: fmtRecordedMoney(l.unitPrice, d.currency),
+                title: <Unsure on={unsure(l, 'productName')}>{l.productName}</Unsure>,
+                amount: <Unsure on={unsure(l, 'unitPrice')}>{fmtRecordedMoney(l.unitPrice, d.currency)}</Unsure>,
                 amountLabel: t('Birim fiyat'),
                 fields: [
-                  { label: t('Miktar'), value: `${l.quantity} ${l.unit}` },
-                  { label: t('KDV'), value: `%${l.vatRate}` },
+                  { label: t('Miktar'), value: <Unsure on={unsure(l, 'quantity', 'unit')}>{l.quantity} {l.unit}</Unsure> },
+                  { label: t('KDV'), value: <Unsure on={unsure(l, 'vatRate')}>%{l.vatRate}</Unsure> },
                   d.stockEnabled && { label: t('Stok kartı'), value: matchText(l) },
                 ],
               })}
@@ -396,12 +405,12 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
                 <TableBody>
                   {lines.map((l) => (
                     <TableRow key={l.index}>
-                      <TableCell>{l.productName}</TableCell>
+                      <TableCell><Unsure on={unsure(l, 'productName')}>{l.productName}</Unsure></TableCell>
                       <TableCell align="right">
-                        {l.quantity} {l.unit}
+                        <Unsure on={unsure(l, 'quantity', 'unit')}>{l.quantity} {l.unit}</Unsure>
                       </TableCell>
-                      <TableCell align="right">{fmtRecordedMoney(l.unitPrice, d.currency)}</TableCell>
-                      <TableCell align="right">%{l.vatRate}</TableCell>
+                      <TableCell align="right"><Unsure on={unsure(l, 'unitPrice')}>{fmtRecordedMoney(l.unitPrice, d.currency)}</Unsure></TableCell>
+                      <TableCell align="right"><Unsure on={unsure(l, 'vatRate')}>%{l.vatRate}</Unsure></TableCell>
                       {d.stockEnabled && (
                         <TableCell>
                           {matchText(l)}
@@ -639,9 +648,9 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
               subtitle: [i.supplierName, i.documentNo, i.documentDate ? fmtDate(i.documentDate) : null].filter(Boolean).join(' · ') || undefined,
               badge: <Chip size="small" color={TONE[i.status]} label={i.statusLabel} />,
               amount: i.draftTotal !== null ? fmtRecordedMoney(i.draftTotal, i.currency) : undefined,
-              fields: [{ label: t('Sıra'), value: String(index + 1) }, wh.ok && { label: t('Depo'), value: i.warehouseSet ? whName(i.warehouseId) : `${whName(b.defaultWarehouseId)} (parti)` }, (!!i.duplicate || !!i.error || (i.totalGap !== null && Math.abs(i.totalGap) > 100)) && { label: t('Uyarı'), value: <Flags item={i} /> }],
+              fields: [{ label: t('Sıra'), value: String(index + 1) }, wh.ok && { label: t('Depo'), value: i.warehouseSet ? whName(i.warehouseId) : `${whName(b.defaultWarehouseId)} (parti)` }, hasFlags(i) && { label: t('Uyarı'), value: <Flags item={i} /> }],
               actions: actions(i, index),
-              tone: i.status === 'FAILED' ? 'error' : i.duplicate ? 'warning' : undefined,
+              tone: i.status === 'FAILED' ? 'error' : i.duplicate || waitsRate(i) ? 'warning' : undefined,
             })}
           >
             <TableContainer>
