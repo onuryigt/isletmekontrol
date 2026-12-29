@@ -1289,3 +1289,37 @@ it.each(['satır neti', 'kampanya toplamı', 'indirim toplamı'])('kategori indi
   fireEvent.click(await screen.findByRole('button', { name: /Nakit/ }));
   expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '29,00');
 });
+
+
+it('geri alınan satırla 30 TL tavan 42 TL olursa nakit ve F8 durur, farklı tanımlar ayrı sayılır', async () => {
+  const lines = [1200, 1800, 1200].map((amount, index) => ({
+    ...coffee, id: 'l' + index, total: 6000, netTotal: 6000 - amount,
+    discount: { ...reducedCoffee.discount, discountId: drinksCut.id, amount, maxAmount: amount },
+  }));
+  const wrong = { ...ticket, version: 6, lines, subtotal: 18000, total: 13800, discountTotal: 4200, promoTotal: 0, treatTotal: 0,
+    serviceCharge: null, serviceChargeTotal: 0 };
+  const def = { ...drinksCut, maxAmount: 3000 };
+  const { runPay, update } = await beforePayment(drinksStep, ticket, true, false, def, drinksMenu, vi.fn(), [{ ...def, id: 'other' }]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Vazgeç' }));
+  update({ server: wrong });
+  const cash = await screen.findByRole('button', { name: /Nakit/ });
+  expect(cash).toBeDisabled();
+  fireEvent.click(cash);
+  fireEvent.keyDown(window, { key: 'F8' });
+  expect(runPay).not.toHaveBeenCalled();
+  update({ server: { ...wrong, version: 7, lines: lines.map((l, i) => i !== 2 ? l :
+    { ...l, discount: { ...l.discount, discountId: 'other' } }) } });
+  fireEvent.click(await screen.findByRole('button', { name: /Nakit/ }));
+  expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '138,00');
+});
+
+it.each([false, true])('onay penceresi açıkken tanım yenilenip sınır aşılırsa işlem başlamaz (kart %s)', async card => {
+  const ops = { ...terminalOps({ discounts: [{ ...drinksCut, maxAmount: 3000 }] }), discountRateCap: true };
+  const server = { ...ticket, total: 3000, lines: [{ ...reducedCoffee,
+    discount: { ...reducedCoffee.discount, discountId: drinksCut.id, maxAmount: 3000 } }] };
+  const { update, runPay, submit } = await open(card, { ops, server });
+  update({ ops: { ...ops, discounts: [{ ...drinksCut, maxAmount: 2999 }] } });
+  fireEvent.click(submit);
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: card ? 'Kart ile ödeme' : 'Nakit ile ödeme' })).toBeNull());
+  expect(runPay).not.toHaveBeenCalled();
+});

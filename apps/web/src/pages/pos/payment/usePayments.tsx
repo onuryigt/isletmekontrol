@@ -194,9 +194,23 @@ function onlineRates(d: PaymentDeps) {
     ? d.currencyRates : undefined;
 }
 
+// Geri alınan ya da başka kasadan gelen kalem, kullanılan indirimi
+// yeniden ekleyebilir. Ada bakarak farklı tanımları birleştirme.
+function exceedsCategoryCap(ticket: Ticket, ops: TerminalOps | null) {
+  if (!ops?.discountRateCap) return false;
+  const used = new Map<string, number>();
+  for (const line of ticket.lines) {
+    const discount = line.discount;
+    if (line.treat || !discount?.discountId) continue;
+    used.set(discount.discountId, (used.get(discount.discountId) ?? 0) + discount.amount);
+  }
+  return ops.discounts.some(d => d.type === 'PERCENT' && d.categoryRates?.length && d.maxAmount != null &&
+    (used.get(d.id) ?? 0) > d.maxAmount);
+}
+
 function paymentScopeValid(opened: Ticket, method: Method, d: PaymentDeps) {
   const current = d.queue?.active && d.view ? d.view : d.server;
-  if (!current || repeatedPayment(current) || inconsistentService(current) || !d.payAllowed || d.readOnly || current.status !== 'OPEN' ||
+  if (!current || repeatedPayment(current) || inconsistentService(current) || exceedsCategoryCap(current, d.ops) || !d.payAllowed || d.readOnly || current.status !== 'OPEN' ||
     !sameItems(opened, current, d.resolveLine) || current.id !== opened.id || (current.tableId ?? null) !== (opened.tableId ?? null) ||
     (current.customerLabel ?? null) !== (opened.customerLabel ?? null) || current.total !== opened.total ||
     amountsOf(current).remaining !== amountsOf(opened).remaining) return false;
@@ -471,6 +485,7 @@ export function usePayments(d: PaymentDeps) {
     if (repeatedPayment(t)) return CHECK_HISTORY;
     if (t.status !== 'OPEN') return 'Adisyon açık değil.';
     if (queued && t.needsGuestCount) return 'Servis bedeli için kişi sayısını girin.';
+    if (exceedsCategoryCap(t, d.ops)) return 'İndirim üst sınırı aşıldı. Ödeme almadan önce kalem indirimlerini kontrol edin.';
     if (inconsistentService(t)) return 'Net tutar doğrulanamadı. Ödeme almayın.';
     if (t.localPriceIssue) return d.queue?.cashBlock ?? 'Net tutar doğrulanamadı. Ödeme almayın.';
     if (d.readOnly) return 'Adisyon salt okunur; önce devralın.';
@@ -481,7 +496,7 @@ export function usePayments(d: PaymentDeps) {
     }
     return null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t, queued, d.payAllowed, d.readOnly, s.payRequiresSaved, d.isDraft, d.queue?.cashBlock]);
+  }, [t, queued, d.ops, d.payAllowed, d.readOnly, s.payRequiresSaved, d.isDraft, d.queue?.cashBlock]);
 
   /** POS-10b: kuyruk kipinde bu yöntemle (null: ödeme ekranı) ödeme alınabilir mi. */
   const offlineOk = (m: Method | null): boolean => {
@@ -609,7 +624,7 @@ export function usePayments(d: PaymentDeps) {
       }
       const cur = viaQueue && dd.view ? dd.view : dd.server;
       if (!cur) return null;
-      if (!cardTaken && inconsistentService(cur)) throw new ApiError(409, CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
+      if (!cardTaken && (inconsistentService(cur) || exceedsCategoryCap(cur, dd.ops))) throw new ApiError(409, CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
       if (repeatedPayment(cur)) throw new ApiError(409, cardWarning ?? CHECK_HISTORY, 'POS_PAYMENT_CHANGED');
       const before = new Set(cur.payments.map((p) => p.id));
       const cmd = {
