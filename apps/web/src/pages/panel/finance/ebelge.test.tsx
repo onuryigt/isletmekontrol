@@ -315,7 +315,11 @@ describe('tam sayfa alış faturası', () => {
     });
     const group = await screen.findByRole('group', { name: 'Belgeden doldur' });
     expect(await within(group).findByText(/Belge okuyucu bağlı değil/)).toBeInTheDocument();
-    expect(within(group).getByText('Belgeden oku').closest('label')).toHaveClass('Mui-disabled');
+    // Okuyucu bağlı değilken sunucunun kendi okuduğu türler seçilebilir; fotoğraf ve PDF seçilemez.
+    const local = within(group).getByLabelText('Okunacak fatura dosyası');
+    expect(local.closest('label')).not.toHaveClass('Mui-disabled');
+    expect(local.getAttribute('accept')).toMatch(/\.html.*\.csv.*\.json/);
+    expect(local.getAttribute('accept')).not.toMatch(/pdf|image/);
     fireEvent.change(within(group).getByLabelText('e-Fatura XML dosyası'), { target: { files: [new File(['<Invoice/>'], 'f.xml', { type: 'text/xml' })] } });
     expect(await screen.findByText(/1 kalem dolduruldu, 1 kalem stok kartına eşlendi/)).toBeInTheDocument();
     expect(api.find('POST', '/finance/line-matches/resolve')[0].body).toMatchObject({ businessId: BUSINESS_ID, supplierTaxId: '4810058590', lines: [{ name: 'Un 25 kg' }] });

@@ -852,7 +852,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     e.target.value = '';
     if (!f || disabled || !canInvoice) return;
     if (!isInvoiceFile(f) && !isInvoiceText(f)) {
-      setAttachError(translate('Fatura için fotoğraf (JPEG, PNG, WebP), PDF, e-Fatura XML, CSV ya da metin dosyası seçin.'));
+      setAttachError(translate('Fatura için fotoğraf (JPEG, PNG, WebP, GIF), PDF, e-Fatura XML, CSV, JSON, HTML ya da metin dosyası seçin.'));
       return;
     }
     setAttachError(null);
@@ -877,7 +877,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
       return;
     }
     if (!canDoc) {
-      setAttachError(translate('Fatura için fotoğraf (JPEG, PNG, WebP), PDF, e-Fatura XML, CSV ya da metin dosyası seçin.'));
+      setAttachError(translate('Fatura için fotoğraf (JPEG, PNG, WebP, GIF), PDF, e-Fatura XML, CSV, JSON, HTML ya da metin dosyası seçin.'));
       return;
     }
     setReadingFile(true);

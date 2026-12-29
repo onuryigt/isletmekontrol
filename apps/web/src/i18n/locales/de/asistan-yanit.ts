@@ -21,7 +21,7 @@ const dict: Dictionary = {
   'Dosyayı seçip yeniden dene': 'Datei auswählen und erneut versuchen',
   'Dosyayla ilgili sorunuzu aşağıya yazın.': 'Schreiben Sie unten Ihre Frage zur Datei.',
   'Dosyayla soru': 'Frage mit Datei',
-  'Fatura için fotoğraf (JPEG, PNG, WebP), PDF, e-Fatura XML, CSV ya da metin dosyası seçin.': 'Wählen Sie für eine Rechnung ein Foto (JPEG, PNG, WebP), eine PDF-, E-Rechnungs-XML-, CSV- oder Textdatei.',
+  'Fatura için fotoğraf (JPEG, PNG, WebP, GIF), PDF, e-Fatura XML, CSV, JSON, HTML ya da metin dosyası seçin.': 'Wählen Sie für eine Rechnung ein Foto (JPEG, PNG, WebP, GIF), eine PDF-, E-Rechnungs-XML-, CSV, JSON, HTML- oder Textdatei.',
   'Fatura taslağı çıkar': 'Rechnungsentwurf erstellen',
   'Fotoğraf ya da PDF seçin.': 'Wählen Sie ein Foto oder eine PDF-Datei.',
   'Giren birim': 'Eingabe-Tokens',

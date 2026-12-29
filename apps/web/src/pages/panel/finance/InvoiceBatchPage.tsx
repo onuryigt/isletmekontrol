@@ -42,6 +42,7 @@ import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
+import { INVOICE_FILE_ACCEPT, INVOICE_TEXT_ACCEPT } from '../../../lib/ai';
 import { saveBlob } from '../../../lib/download';
 import { EBELGE_INVALIDATE, EBELGE_PATHS } from '../../../lib/ebelge';
 import { financeQs } from '../../../lib/finance';
@@ -663,7 +664,7 @@ export function InvoiceBatchPage() {
     <>
       <PageHeader
         title={t('Toplu fatura okuma')}
-        subtitle={t('Birden çok fatura fotoğrafını, PDF\'i ya da e-Fatura XML\'ini birlikte yükleyin; sırayla okunur, eşleşmeleri onayladığınız belge taslak alış faturası olur.')}
+        subtitle={t('Birden çok faturayı birlikte yükleyin (fotoğraf, PDF, e-Fatura XML, CSV, JSON, HTML ya da metin); sırayla okunur, eşleşmeleri onayladığınız belge taslak alış faturası olur.')}
         action={
           <Stack data-tour="muh-toplu-okuma-yukle" direction="row" spacing={1} useFlexGap flexWrap="wrap">
             <Button variant="outlined" component={RouterLink} to={EBELGE_PATHS.incoming}>
@@ -676,7 +677,7 @@ export function InvoiceBatchPage() {
                   type="file"
                   hidden
                   multiple
-                  accept="image/jpeg,image/png,image/webp,application/pdf,.xml,application/xml,text/xml"
+                  accept={`${INVOICE_FILE_ACCEPT},${INVOICE_TEXT_ACCEPT}`}
                   aria-label={t('Fatura belgeleri')}
                   onChange={(e) => {
                     const files = Array.from(e.target.files ?? []);

@@ -139,6 +139,11 @@ describe('Asistan günlük işleri', () => {
       'POST /ai/invoice-draft': { conversation: { id: 'chat', title: 'Fatura', topic: 'FINANCE' }, messages: [answer], via: 'TEXT', result: { status: 'APPLIED', invoiceId: 'i-1' }, reading },
       'GET /ai/conversations/chat': { id: 'chat', messages: [answer] },
     });
+    // JSON, HTML ve GIF fatura da seçilebilir.
+    for (const [name, type] of [['f.json', 'application/json'], ['f.html', 'text/html'], ['f.gif', 'image/gif']]) {
+      await userEvent.upload(panel.getByTestId('ai-invoice-file'), new File(['x'], name!, { type }));
+      expect(await panel.findByTestId('ai-invoice-draft')).toHaveTextContent(name!);
+    }
     await userEvent.upload(panel.getByTestId('ai-invoice-file'), new File(['Ürün;Miktar'], 'hal.csv', { type: 'text/csv' }));
     await userEvent.click(within(await panel.findByTestId('ai-invoice-draft')).getByRole('button', { name: 'Taslak çıkar' }));
     const card = within(await panel.findByRole('group', { name: 'Okunan fatura' }));

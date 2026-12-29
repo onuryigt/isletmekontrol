@@ -1,6 +1,6 @@
-# CSV ve düz metin faturadan taslak
+# CSV, JSON, HTML ve düz metin faturadan taslak
 
-Fotoğraf, PDF ve e-Fatura XML kabul eden üç uç artık CSV ve düz metin de alır. Metin sunucuda okunur: dışarı
+Fotoğraf, PDF ve e-Fatura XML kabul eden üç uç artık CSV, JSON, HTML ve düz metin de alır. Metin sunucuda okunur: dışarı
 gönderilmez, kredi harcamaz ve belge okuyucu bağlı olmasa da çalışır.
 
 | Uç | Dosya alanı | Yetki |
@@ -11,7 +11,10 @@ gönderilmez, kredi harcamaz ve belge okuyucu bağlı olmasa da çalışır.
 
 Yanıttaki `via` artık `XML`, `READER` ya da `TEXT` olabilir. Toplu okumada belge satırının `mimeType` değeri
 `text/csv` ya da `text/plain` olur; dosyası aynı uçtan geri iner. Yetenek bayrağı yoktur: eski sunucu bu dosyaları 400
-ile (toplu okumada `FAILED` satırıyla) reddeder. Dosya seçiciye `.csv,.txt` eklenir.
+ile (toplu okumada `FAILED` satırıyla) reddeder. Dosya seçiciye `.csv,.txt,.json,.html,.htm,.gif` eklenir.
+JSON ve HTML `text/plain` olarak saklanır ve iner: yüklenen sayfa bizim adresimizde sayfa olarak açılmaz.
+
+GIF fatura sunucuda PNG'ye çevrilip (ilk kare) belge okuyucuya fotoğraf gibi gider; kredi kuralı fotoğrafla aynıdır.
 
 ## Okunan biçim
 
@@ -38,11 +41,28 @@ Para birimi yazılı alandan, yoksa tutarların ya da sütun başlığının yan
 (USD)`) okunur. Dosyada hiç yazmıyorsa `draft.currency` null döner ve tutarlar işletmenin para biriminde sayılır; birden çok
 para birimi varsa `currency` işaretlenir.
 
+## JSON
+
+Alan adları yukarıdaki sütun adlarıyla aynıdır; `birim_fiyat`, `birimFiyat` ve `unitPrice` yazımları tanınır, iç içe nesneler
+okunur (`supplier.name`, `product.barcode`, `quantity.value`). Kalem listesi, ürün adı yanında miktar ya da birim fiyat
+taşıyan listedir; yalnız ad ve tutar taşıyan liste (ödemeler, vergi dökümü) kalem sayılmaz. Tutarlar lira yazılır, kuruş değil.
+`customer`, `alıcı` gibi alıcı alanlarındaki ad ve vergi numarası tedarikçiye yazılmaz. `kdvDahil: true` ya da `taxIncluded: true`
+fiyatları KDV dahil sayar. Belge bilgisi farklı birden çok liste varsa dosya "birden çok fatura" diye reddedilir.
+
+## HTML
+
+Kalem tablosu başlığından bulunur; aynı başlıkla süren tablolar birleşir. Belge bilgisi sayfanın yazısından ve öteki
+tablolardan okunur. "Sayın" ya da "Alıcı" yazısından sonraki ad ve vergi numarası tedarikçi sayılmaz; sayfada hangisinin
+satıcıya ait olduğu belli olmayan birden çok vergi numarası varsa alan boş bırakılır ve işaretlenir. Sayfadaki kod çalıştırılmaz,
+dış adreslere gidilmez.
+
+İade faturası JSON, HTML ve metinden ayırt edilmez: `isReturn` her zaman `false` döner.
+
 ## Hatalar (400)
 
 | Kod | Ne zaman |
 |---|---|
-| `UNSUPPORTED_DOCUMENT` | Excel, Word, GIF, HEIC, RTF ya da tanınmayan ikili dosya |
+| `UNSUPPORTED_DOCUMENT` | Excel, Word, bozuk GIF, HEIC, RTF ya da tanınmayan ikili dosya |
 | `NO_INVOICE_IN_TEXT` | Metinde fatura kalemi yok, birden çok fatura numarası var ya da dosya 1 MB'tan büyük |
 
 `message` istek dilinde gelir ve olduğu gibi gösterilir.

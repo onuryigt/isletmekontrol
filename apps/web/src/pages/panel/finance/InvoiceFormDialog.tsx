@@ -9,6 +9,7 @@
  * PDF) doldurulabilir; okunan kalemler kullanıcı kaydedene kadar hiçbir
  * yere yazılmaz. Fatura satırı eşleşmeleri kalemlere kendiliğinden uygulanır.
  */
+import { INVOICE_FILE_ACCEPT, INVOICE_LOCAL_ACCEPT, INVOICE_TEXT_ACCEPT } from '../../../lib/ai';
 import { useSafePost } from '../../../lib/safePost';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
@@ -448,7 +449,8 @@ export function InvoiceFormDialog(props: {
       if (recorded.current) return;
       await fillFrom(r.draft, r.party, r.via === 'XML' ? translate("e-Fatura XML'i") : translate('Belge okuyucu'));
       // Okunan görsel ya da PDF faturaya belge olarak da eklenir.
-      if (!recorded.current && r.via === 'READER') setFile(previous => previous ?? f);
+      // GIF fatura belgesi olarak saklanmaz.
+      if (!recorded.current && r.via === 'READER' && !/\.gif$/i.test(f.name)) setFile(previous => previous ?? f);
     } catch (e) {
       setImportError(e);
     } finally {
@@ -858,13 +860,13 @@ export function InvoiceFormDialog(props: {
                 }}
               />
             </Button>
-            <Button component="label" size="small" variant="outlined" disabled={matching || importing || !businessId || reader.data?.enabled === false}>
+            <Button component="label" size="small" variant="outlined" disabled={matching || importing || !businessId}>
               {translate('Belgeden oku')}
               <input
                 type="file"
                 hidden
-                accept="image/png,image/jpeg,image/webp,application/pdf"
-                aria-label={translate('Okunacak fatura görseli ya da PDF')}
+                accept={reader.data?.enabled === false ? INVOICE_LOCAL_ACCEPT : `${INVOICE_FILE_ACCEPT},${INVOICE_TEXT_ACCEPT}`}
+                aria-label={translate('Okunacak fatura dosyası')}
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   e.target.value = '';
@@ -876,7 +878,7 @@ export function InvoiceFormDialog(props: {
               {importing
                 ? translate('Okunuyor…')
                 : reader.data?.enabled === false
-                  ? `${reader.data.reason ?? translate('Belge okuyucu bağlı değil.')} ${translate("e-Fatura XML'ini aktarabilir ya da kalemleri elle girebilirsiniz.")}`
+                  ? `${reader.data.reason ?? translate('Belge okuyucu bağlı değil.')} ${translate('Fotoğraf ve PDF okunmaz; e-Fatura XML, CSV, JSON, HTML ve metin dosyaları yine okunur.')}`
                   : translate('Okunan kalemleri kontrol edin; kaydedene kadar hiçbir şey yazılmaz.')}
             </Typography>
           </Stack>
