@@ -90,6 +90,21 @@ it('form listesi görülmemiş sayısını, sonuçlar ise yanıtları tek tek g�
   await waitFor(() => expect(post).toHaveBeenCalledExactlyOnceWith('/feedback/seen', { ids: ['r1'], asOf }));
 });
 
+it('uzun yanıt listesinde yalnız ekrana gelen yanıtlar birlikte işaretlenir', async () => {
+  const rows = Array.from({ length: 51 }, (_, i) => ({ id: `r${i + 1}`, createdAt: '2026-11-19T12:00:00.000Z', table: null, answers: { q1: `Yanıt ${i + 1}` }, ...fresh }));
+  const post = vi.fn().mockResolvedValue({ updated: 50, unseen: 1, items: [] });
+  const results = { form: { id: 'f1', name: 'Akşam', active: true, archived: false }, range, timezone: 'UTC', asOf, unseen: 51, responses: 51,
+    questions: [{ id: 'q1', kind: 'TEXT', label: 'Notunuz', required: false, archived: false, count: 51, latest: [] }], rows };
+  render(<FormResults api={{ get: vi.fn().mockResolvedValue(results), post }} id="f1" back={vi.fn()} />);
+  await screen.findByText('Yanıt 50');
+  expect(screen.queryByText('Yanıt 51')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Listedekileri görüldü yap (50)' }));
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+  expect(post.mock.calls[0][1].ids).toEqual(rows.slice(0, 50).map(r => r.id));
+  fireEvent.click(screen.getByRole('button', { name: '1 yanıt daha göster' }));
+  expect(await screen.findByRole('button', { name: 'Listedekileri görüldü yap (51)' })).toBeVisible();
+});
+
 it('sorular tutamaçla sıralanır ve yeni sırayla kaydedilir', async () => {
   const detail = { id: 'f1', name: 'Akşam', welcome: '', active: true, i18n: { name: {}, welcome: {} }, archived: [],
     questions: ['Puan', 'Not', 'Öneri'].map((label, i) => ({ id: 'q' + i, kind: 'TEXT', label, i18n: {}, required: false, answers: 0, options: [] })) };

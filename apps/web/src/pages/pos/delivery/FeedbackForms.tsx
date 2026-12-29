@@ -275,19 +275,21 @@ function FormAnswers({ api, id, report, refresh }: { api: Client; id: string; re
   const source = unseenOnly ? waiting.data : report;
   if (!report.responses) return null;
   const rows = source?.rows ?? [];
+  // Birlikte işaretleme yalnız ekrana gelen yanıtlar içindir; altta kalan okunmadan görüldü olmasın.
+  const shown = rows.slice(0, limit);
   const pick = (only: boolean) => { setUnseenOnly(only); setLimit(PAGE); };
   return <section className="card stack" aria-labelledby="qr-form-answers">
     <h3 id="qr-form-answers">{translate('Tek tek yanıtlar')}</h3>
     {report.unseen !== undefined && <div className="row" role="group" aria-label={translate('Yanıt süzgeci')}>
       <button type="button" aria-pressed={!unseenOnly} onClick={() => pick(false)}>{translate('Tümü')}</button>
       <button type="button" aria-pressed={unseenOnly} onClick={() => pick(true)}>{translate('Görülmemiş ({n})', { n: report.unseen })}</button>
-      <SeenAll rows={rows} asOf={source?.asOf} seen={seen} />
+      <SeenAll rows={shown} asOf={source?.asOf} seen={seen} />
     </div>}
     {seen.message}
     {unseenOnly && waiting.error && <p role="alert">{waiting.error}</p>}
     {!source && !waiting.error && <p role="status">{translate('Yanıtlar yükleniyor…')}</p>}
     {source && !rows.length && <p>{translate('Bu süzgece uyan yanıt yok.')}</p>}
-    {rows.slice(0, limit).map(row => <article key={row.id} className="rule">
+    {shown.map(row => <article key={row.id} className="rule">
       <small>{when(row.createdAt, report.timezone)}{row.table ? ' · ' + translate('Masa') + ' ' + row.table : ''}</small>
       {report.questions.filter(q => row.answers[q.id]).map(q => <p key={q.id}>{q.label}: <span>{q.kind === 'STARS' ? row.answers[q.id] + ' / 5 ★' : q.kind === 'YES_NO' ? (row.answers[q.id] === 'Evet' ? translate('Evet') : translate('Hayır')) : row.answers[q.id]}</span></p>)}
       <SeenLine id={row.id} entry={row} timezone={report.timezone} asOf={source?.asOf} seen={seen} />
