@@ -37,7 +37,7 @@ export default {
     assert.equal((await tickets(3)).length, 1);
     // Garsonun masası, başkasının adisyonunu göremeyen sorumlu.
     for (const p of [page, other]) if (await dlg(p).count()) await dlg(p).getByRole('button', { name: 'Kapat' }).click();
-    await other.getByRole('button', { name: /kilitle/i }).first().click().catch(() => {}); await sleep(800); await enterPin(other, staff.waiter.name, staff.waiter.pin); await openTable(other, tables[4].name); await addItem(other, 'Tost'); await until(() => noPendingLines(other)); await back(other);
+    await other.getByRole('button', { name: /kilitle/i }).first().click().catch(() => {}); await sleep(800); await enterPin(other, staff.waiter.name, staff.waiter.pin); if (await sel.products(other).isVisible().catch(() => false)) await back(other); await goFloor(other); await openTable(other, tables[4].name); await addItem(other, 'Tost'); await until(() => noPendingLines(other)); await back(other);
     await api.put(`/members/${staff.lead.membershipId ?? staff.lead.id}/permission-overrides/POS_VIEW_ALL_TICKETS`, { effect: 'REVOKE', note: 'deneme' });
     await page.reload(); await sleep(1500); await enterPin(page, staff.lead.name, staff.lead.pin).catch(() => {}); await goFloor(page); await visible(seatOf(page, 4), 10_000); await seatOf(page, 4).click(); await go(page).click(); await sleep(2500); await shot('gizli');
     t.log('5 gizli ' + JSON.stringify([await dlg(page).allInnerTexts(), (await state(R[4])).status]));
