@@ -1,15 +1,22 @@
 /** Müşteri kartının tipleri ve istek gövdesi (docs/sozlesme/musteri-karti.md). Tutarlar kuruştur. */
 import { tx } from '../../../../i18n';
 import type { OrderType } from '../../../../lib/posOps';
+import { searchKey } from '../../../../lib/searchKey';
 import { validateTaxId } from '../../../../lib/taxId';
 import type { Address } from '../../../pos/delivery/types';
 
 export interface CustomerType { id: string; name: string; sortOrder: number; customers: number }
 export interface CustomerTypes { types: CustomerType[]; freeTexts: { name: string; customers: number }[] }
 export interface CustomerTax { taxId: string; kind?: 'VKN' | 'TCKN'; title?: string; firstName?: string; lastName?: string; taxOffice?: string; city?: string; district?: string; address?: string; email?: string }
-export interface CardLinks { typeId?: string | null; party?: { id: string; name: string } | null; member?: { id: string; name: string; code: string } | null; hasTax?: boolean }
+export type Gender = 'FEMALE' | 'MALE';
+export interface Extra { label: string; value: string }
+export const GENDER_TEXT: Record<Gender, string> = { FEMALE: tx('Kadın|cinsiyet'), MALE: tx('Erkek|cinsiyet') };
+export const MAX_EXTRA = 10;
+export interface CardLinks { code?: string | null; typeId?: string | null; party?: { id: string; name: string } | null; member?: { id: string; name: string; code: string } | null; hasTax?: boolean }
 export interface CardCustomer extends CardLinks {
   id: string; name: string; kind: string; typeId: string | null; createdAt: string; phone: string;
+  /** Eski sunucu bunları ve müşteri kodunu döndürmez; o zaman ekranda da çıkmaz. */
+  email?: string | null; gender?: Gender | null; extra?: Extra[];
   tax: CustomerTax | null; billing: ({ source: 'CUSTOMER' | 'PARTY' } & CustomerTax) | null; memberLinked: boolean; addresses: Address[];
 }
 export interface CardOrder {
@@ -38,9 +45,11 @@ export interface CardDraft {
   /** "t:<tür kimliği>" ya da "k:<serbest metin>". */
   type: string;
   tax: TaxDraft; partyId: string | null; memberId: string | null;
+  code: string; email: string; gender: Gender | ''; extra: Extra[];
 }
 export const cardDraft = (c: CardCustomer): CardDraft => ({
   name: c.name, phone: c.phone, type: c.typeId ? 't:' + c.typeId : 'k:' + c.kind, tax: taxDraft(c.tax), partyId: c.party?.id ?? null, memberId: c.memberLinked ? (c.member?.id ?? null) : null,
+  code: c.code ?? '', email: c.email ?? '', gender: c.gender ?? '', extra: c.extra ?? [],
 });
 
 const digits = (v: string) => v.replace(/\D/g, '');
@@ -53,7 +62,24 @@ export function taxErrors(x: TaxDraft): Partial<Record<keyof TaxDraft, string>> 
   if (!id.ok) return { taxId: id.message };
   const e: Partial<Record<keyof TaxDraft, string>> = {};
   for (const k of id.kind === 'VKN' ? (['title'] as const) : (['firstName', 'lastName'] as const)) if (!x[k].trim()) e[k] = tx('Bu alan gerekli.');
-  if (x.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x.email.trim())) e.email = tx('Geçerli bir e-posta adresi yazın.');
+  if (x.email.trim() && !EMAIL.test(x.email.trim())) e.email = tx('Geçerli bir e-posta adresi yazın.');
+  return e;
+}
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const extraBody = (rows: Extra[]) => rows.map((r) => ({ label: r.label.trim(), value: r.value.trim() })).filter((r) => r.label || r.value);
+/** Ek bilgilerin hataları; ek alanlarda anahtar satırın sırasıdır. */
+export function detailErrors(d: Pick<CardDraft, 'code' | 'email' | 'extra'>): Record<string, string> {
+  const e: Record<string, string> = {};
+  if (d.code.trim() && !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,29}$/.test(d.code.trim())) e.code = tx('Yalnız İngilizce harf, rakam, nokta, tire ve eğik çizgi kullanın.');
+  if (d.email.trim() && !EMAIL.test(d.email.trim())) e.email = tx('Geçerli bir e-posta adresi yazın.');
+  const seen = new Set<string>();
+  d.extra.forEach((r, i) => {
+    const label = searchKey(r.label);
+    if (!label !== !r.value.trim()) e[`extra.${i}`] = tx('Alanın adını ve değerini birlikte yazın.');
+    else if (label && seen.has(label)) e[`extra.${i}`] = tx('Bu ad yukarıda var.');
+    if (label) seen.add(label);
+  });
   return e;
 }
 
@@ -74,5 +100,9 @@ export function cardChanges(before: CardDraft, d: CardDraft): Record<string, unk
   if (JSON.stringify(taxBody(d.tax)) !== JSON.stringify(taxBody(before.tax))) body.tax = taxBody(d.tax);
   if (d.partyId !== before.partyId) body.partyId = d.partyId;
   if (d.memberId !== before.memberId) body.memberId = d.memberId;
+  if (d.code.trim().toUpperCase() !== before.code) body.code = d.code.trim() || null;
+  if (d.email.trim().toLowerCase() !== before.email) body.email = d.email.trim() || null;
+  if (d.gender !== before.gender) body.gender = d.gender || null;
+  if (JSON.stringify(extraBody(d.extra)) !== JSON.stringify(extraBody(before.extra))) body.extra = extraBody(d.extra);
   return body;
 }

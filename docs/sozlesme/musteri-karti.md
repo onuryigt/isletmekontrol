@@ -1,17 +1,17 @@
 # Müşteri kartı, sipariş geçmişi ve müşteri türü: ekran sözleşmesi
 
-Sunucu hazır, ekran yapılmadı. Yeni alanların hepsi isteğe bağlıdır; bu alanları göndermeyen ekran kartı boşaltmaz. Tutarlar kuruştur, oranlar baz puandır (`1000` = %10). Kart şubenindir; tür, cari ve üye işletmenindir.
+Yeni alanların hepsi isteğe bağlıdır; bu alanları göndermeyen ekran kartı boşaltmaz. Tutarlar kuruştur, oranlar baz puandır (`1000` = %10). Kart şubenindir; tür, cari ve üye işletmenindir.
 
-**Yetenek bayrağı:** `acceptsCustomerCards: true`, paket panosu `GET /pos/terminal/delivery` ve yönetim `GET /pos/delivery/:branchId` kökünde. Yoksa sunucu eskidir, yeni alan göndermeyin.
+**Yetenek bayrağı:** `acceptsCustomerCards: true`, paket panosu `GET /pos/terminal/delivery` ve yönetim `GET /pos/delivery/:branchId` kökünde. Yoksa sunucu eskidir, yeni alan göndermeyin. Müşteri kodu, e-posta, cinsiyet ve ek alanlar için `acceptsCustomerDetails: true` aranır.
 
 `K` = `/pos/terminal/delivery` (kasa oturumu) ya da `/pos/delivery/:branchId` (panel, `POS_MANAGE`). İki yerde aynı uçlar aynı yanıtı verir. Başka hesabın ya da şubenin kaydı `404`.
 
 ## 1. Arama ve kaydetme
 
-`POST K/customers` `{ "query": "ışıl" }`: ad, tür, tam telefon ya da telefonun bir parçası; ada göre en çok 30 kayıt. Kayda eklenen alanlar:
+`POST K/customers` `{ "query": "ışıl" }`: ad, tür, müşteri kodu, tam telefon ya da telefonun bir parçası; ada göre en çok 30 kayıt. Kayda eklenen alanlar:
 
 ```json
-{ "typeId": "…", "party": { "id": "…", "name": "Örnek Cari" }, "member": { "id": "…", "name": "…", "code": "…" }, "hasTax": true }
+{ "code": "VIP-12", "typeId": "…", "party": { "id": "…", "name": "Örnek Cari" }, "member": { "id": "…", "name": "…", "code": "…" }, "hasTax": true }
 ```
 
 `kind` her zaman gösterilecek türdür: tür bağlıysa onun adı, değilse eski serbest metin (`typeId: null`).
@@ -57,6 +57,7 @@ Ekran iki seçenek sunmalı ve isteği satırda `onNameConflict` ile yeniden gö
 - `orders` ödenmiş siparişleri sayar. İptal (`cancelled`), açık (`open`) ve tamamı iade edilen (`refundedOrders`) ayrı sayılır, `orders` içinde değildir. Listede hepsi görünür; toplam sayısı `history.count`.
 - `status`: `OPEN`, `PAID`, `CANCELLED`. `deliveryId` boşsa kasada açılmış adisyondur; müşterinin telefonundan ya da üyesinden bulunur.
 - `billing` faturaya hazır alıcıdır: `source` `CUSTOMER` karttan, `PARTY` bağlı cariden gelir; bilgi yoksa `null`.
+- `customer` içinde `code`, `email`, `gender` ve `extra` da döner. E-posta, cinsiyet ve ek alanlar şifreli saklanır; denetim izine yalnız alanın adı yazılır.
 - `tax` ve `billing` yalnız tahsilat ya da yönetim yetkisi olana döner. Ötekine `null` gelir, `hasTax` kartta bilgi olduğunu söyler; ekran "bilgi yok" yazmamalıdır.
 - `memberLinked: false` ve `member` doluysa üye aynı telefondan kendiliğinden bulunmuştur.
 
@@ -67,6 +68,9 @@ Ekran iki seçenek sunmalı ve isteği satırda `onNameConflict` ile yeniden gö
 | `name`, `kind`, `phone` | 1-80, 1-35 harf, cep telefonu. `null` olmaz. |
 | `typeId` | Tanımlı tür; `null` türü kaldırır, adı metin olarak kalır |
 | `tax` | `taxId` zorunlu. Vergi numarasında `title`, T.C. kimlik numarasında `firstName` ve `lastName` zorunlu. İsteğe bağlı: `taxOffice`, `city`, `district`, `address`, `email`. Bütün olarak yazılır. |
+| `code` | Müşteri kodu: en çok 30 İngilizce harf, rakam, `.`, `_`, `/`, `-`. Büyük harfe çevrilir, şubede tekildir. |
+| `email`, `gender` | E-posta; `FEMALE` ya da `MALE` |
+| `extra` | İşletmenin kendi alanları: `[{ "label": "Araç plakası", "value": "34 ABC 01" }]`. En çok 10; aynı ad iki kez olmaz. Bütün olarak yazılır. |
 | `partyId`, `memberId` | İşletmenin carisi ve üyesi. Kasada yalnız yönetici (`POS_MANAGE`) değiştirir. |
 
 Aynı üyeye birden çok kart bağlıysa üyenin telefonu ya da kart koduyla açılmış kasa adisyonları, telefonu üyeninkiyle aynı olan kartta görünür; öyle bir kart yoksa hiçbirinde görünmez. Paket siparişi her zaman siparişi veren karttadır.
@@ -80,6 +84,7 @@ Telefon değişince paket siparişleri kartta kalır; eski telefonla açılmış
 | `403 CUSTOMER_LINK_NOT_ALLOWED` | Cari ya da üye bağını kurma yetkisi yok |
 | `409 CUSTOMER_MEMBER_NO_PHONE` | Üyenin telefonu yok; siparişe üye olarak yazılamaz |
 | `409 CUSTOMER_PHONE_IN_USE` | Telefon başka müşteride |
+| `409 CUSTOMER_CODE_IN_USE`, `400 CUSTOMER_EXTRA_REPEATED` | Kod başka müşteride; aynı ek alan iki kez yazılmış |
 
 ## 3. Yeni sipariş
 

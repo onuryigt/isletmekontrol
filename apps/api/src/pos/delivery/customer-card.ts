@@ -21,8 +21,9 @@ import { holdTypes } from './customer-types';
 import { settings } from './settings';
 
 export type CardScope = Scope & { businessId: string };
-type Row = Pick<PosCustomer, 'id' | 'kind' | 'typeId' | 'phoneHash'>;
+type Row = Pick<PosCustomer, 'id' | 'kind' | 'typeId' | 'phoneHash' | 'detailsCipher'>;
 const taxKey = (s: Scope, id: string) => connectionId(s, id) + ':tax';
+const detailsKey = (s: Scope, id: string) => connectionId(s, id) + ':details';
 
 const clean = (v: string) => v.trim().replace(/\s+/g, ' ');
 const optional = (v?: string) => (v && clean(v)) || undefined;
@@ -40,6 +41,23 @@ export function taxOf(dto: CustomerTaxDto) {
 }
 export type CustomerTax = ReturnType<typeof taxOf>;
 export const readTax = (s: Scope, c: Pick<PosCustomer, 'id' | 'taxCipher'>) => (c.taxCipher ? openConnectionSecret<CustomerTax>(taxKey(s, c.id), c.taxCipher) : null);
+
+/** Kartın ek bilgileri; hepsi kişisel veridir, yalnız şifreli durur. */
+export const DETAILS = ['email', 'gender', 'extra'] as const;
+type Details = { email: string | null; gender: string | null; extra: { label: string; value: string }[] };
+export function readDetails(s: Scope, c: Pick<PosCustomer, 'id' | 'detailsCipher'>): Details {
+  return { email: null, gender: null, extra: [], ...(c.detailsCipher ? openConnectionSecret<Partial<Details>>(detailsKey(s, c.id), c.detailsCipher) : {}) };
+}
+/** Gönderilmeyen bilgi kayıtlı değeriyle kalır; hiçbiri kalmadıysa sütun boşalır. */
+function sealDetails(s: Scope, id: string, known: Row | null, dto: CardFields) {
+  const now = known ? readDetails(s, known) : { email: null, gender: null, extra: [] };
+  const extra = dto.extra === undefined ? now.extra : (dto.extra ?? []).map(x => ({ label: clean(x.label), value: clean(x.value) }));
+  if (new Set(extra.map(x => foldTr(x.label))).size < extra.length) {
+    throw new BadRequestException({ statusCode: 400, code: 'CUSTOMER_EXTRA_REPEATED', message: tmsg('Aynı ek alan iki kez yazılmış.') });
+  }
+  const next: Details = { email: dto.email === undefined ? now.email : dto.email, gender: dto.gender === undefined ? now.gender : dto.gender, extra };
+  return next.email || next.gender || extra.length ? sealConnectionSecret(detailsKey(s, id), next) : null;
+}
 
 const PARTY = { id: true, name: true, taxId: true, taxOffice: true, city: true } as const;
 const MEMBER = { id: true, name: true, code: true, phoneHash: true } as const;
@@ -160,6 +178,13 @@ export async function cardData(tx: Tx, s: CardScope, dto: CardFields & { kind?: 
     Object.assign(data, { typeId: type?.id ?? null, kind: type?.name ?? kind });
   }
   if (dto.tax !== undefined) data.taxCipher = dto.tax ? sealConnectionSecret(taxKey(s, id), taxOf(dto.tax)) : null;
+  if (DETAILS.some(k => dto[k] !== undefined)) data.detailsCipher = sealDetails(s, id, known, dto);
+  if (dto.code !== undefined) {
+    data.code = dto.code ? clean(dto.code).toUpperCase() : null;
+    if (data.code && await tx.posCustomer.count({ where: { branchId: s.branchId, code: data.code, id: { not: id } } })) {
+      throw new ConflictException({ statusCode: 409, code: 'CUSTOMER_CODE_IN_USE', message: tmsg('Bu müşteri kodu başka bir müşteride.') });
+    }
+  }
   if (dto.partyId === undefined && dto.memberId === undefined) return data;
   if (!mayLink) throw new ForbiddenException({ statusCode: 403, code: 'CUSTOMER_LINK_NOT_ALLOWED', message: tmsg('Müşteriyi cariye ya da üyeye bağlama yetkiniz yok.') });
   if (dto.partyId && !await tx.ledgerParty.count({ where: { ...partyWhere(s), id: dto.partyId } })) {
@@ -199,10 +224,14 @@ export async function updateCustomer(tx: Tx, s: CardScope, actor: AuditActor, id
       Object.assign(data, { phoneHash, phoneCipher: sealConnectionSecret(connectionId(s, id), phone) });
     }
   }
-  const { phoneCipher: _cipher, taxCipher, ...plain } = data;
+  const { phoneCipher: _cipher, taxCipher, detailsCipher, ...plain } = data;
   // Şifreli metin her seferinde başkadır; eşitlik açık hâliyle bakılır.
   const fields = Object.keys(plain).filter(k => plain[k as keyof typeof plain] !== c[k as keyof PosCustomer]).map(k => (k === 'phoneHash' ? 'phone' : k));
   if (taxCipher !== undefined && JSON.stringify(readTax(s, c)) !== JSON.stringify(readTax(s, { id, taxCipher: taxCipher as string | null }))) fields.push('tax');
+  if (detailsCipher !== undefined) {
+    const was = readDetails(s, c), now = readDetails(s, { id, detailsCipher: detailsCipher as string | null });
+    fields.push(...DETAILS.filter(k => JSON.stringify(was[k]) !== JSON.stringify(now[k])));
+  }
   if (fields.length) {
     await tx.posCustomer.update({ where: { id, branchId: s.branchId }, data });
     await audit(tx, actor, { action: 'pos.customer_updated', entityType: 'PosCustomer', entityId: id, meta: { branchId: s.branchId, fields: fields.sort() } });
@@ -250,7 +279,7 @@ export async function customerDetail(tx: Tx, s: CardScope, id: string, mayBill: 
   const total = Number(sum.total);
   return {
     customer: {
-      id, name: c.name, kind: c.kind, typeId: c.typeId, createdAt: c.createdAt, phone: openConnectionSecret<string>(connectionId(s, id), c.phoneCipher),
+      id, name: c.name, code: c.code, ...readDetails(s, c), kind: c.kind, typeId: c.typeId, createdAt: c.createdAt, phone: openConnectionSecret<string>(connectionId(s, id), c.phoneCipher),
       tax: mayBill ? readTax(s, c) : null, billing: mayBill ? billing(s, c, links.party) : null, hasTax: !!c.taxCipher, ...linkView(links),
       /** Üye bağı elle mi kuruldu; değilse aynı telefondan bulundu. */
       memberLinked: !!links.member && links.member.id === c.memberId,

@@ -117,3 +117,5 @@
 20270301282100_kapatilan_islemler 4ee9c44647a836fd7d31a8a9e34344d548c3166bf0eb6c41f3f8cc53c69fde69
 # Üç yeni alan (ikisi varsayılanı açık, biri boş olabilir); eski sürüm okumaz, yazmadığında varsayılan geçer.
 20270301282200_secenek_ayrintilari d3430a2ab0cb358b9d5edd6eca6be825bb6b4a213398c4e407afd1c305866579
+# Boş olabilen iki yeni alan; eski sürüm okumaz ve yazmaz.
+20270301282300_musteri_ayrintilari 000175376fa3f4746edbc599c87a914d81f1eeb35aa5571ea89545db0ebfcbca
