@@ -407,7 +407,7 @@ const discounted = { ...ticket, version: 6, total: 4500, discount: {
 async function beforePayment(first: PayButton['steps'][number], initial = ticket, canDiscount = true, closed = false, definition: OpsDiscount = meal, discountMenu?: PaymentDeps['discountMenu']) {
   const onDrawer = vi.fn();
   const runPay = vi.fn();
-  const run = vi.fn().mockResolvedValue(ticket);
+  const run = vi.fn().mockResolvedValue(initial);
   const notify = vi.fn();
   const ops = terminalOps({ discounts: [definition] });
   ops.can.discount = canDiscount;
@@ -695,5 +695,32 @@ it.each(['indirim', 'servis', 'yönetici onayı', 'sürümsüz', 'önceki sürü
   expect(run.mock.calls.at(-1)?.[0].type).toBe(scenario === 'servis' ? 'SERVICE_CHARGE' : 'DISCOUNT');
   expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
   await waitFor(() => expect(notify).toHaveBeenCalled());
+  expect(runPay).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('servis kaldırma kısayolu ücret yoksa doğrudan doğru bakiyeyi açar (önceden kaldırıldı %s)', async removed => {
+  const { run, runPay } = await beforePayment({ type: 'SERVICE_CHARGE', action: 'REMOVE' },
+    { ...ticket, serviceCharge: null, serviceChargeTotal: 0, serviceChargeRemoved: removed, paidTotal: 1000 });
+  expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '40,00');
+  expect(run.mock.calls.some(([cmd]) => cmd.type === 'SERVICE_CHARGE')).toBe(false);
+  expect(runPay).not.toHaveBeenCalled();
+});
+
+it.each([0, 500])('servis kaldırma kısayolu tanımlı ücreti atlamaz ve cevabı doğrular (tutar %i)', async amount => {
+  const initial = { ...ticket, serviceCharge: { type: 'PERCENT' as const, value: 1000, amount, guestCountMissing: false },
+    serviceChargeTotal: amount, total: ticket.total + amount };
+  const { run, runPay, update, notify } = await beforePayment({ type: 'SERVICE_CHARGE', action: 'REMOVE' }, initial);
+  const accept = await screen.findByRole('button', { name: 'Devam et' });
+  const next = amount ? { ...initial, version: 6 } : { ...ticket, version: 6, serviceCharge: null, serviceChargeTotal: 0 };
+  run.mockResolvedValue(next);
+  await act(async () => { fireEvent.click(accept); });
+  expect(run.mock.calls.at(-1)?.[0]).toEqual({ type: 'SERVICE_CHARGE', serviceCharge: 'REMOVE' });
+  update({ server: next });
+  if (amount) {
+    await waitFor(() => expect(notify).toHaveBeenCalled());
+    expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  } else {
+    expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '50,00');
+  }
   expect(runPay).not.toHaveBeenCalled();
 });
