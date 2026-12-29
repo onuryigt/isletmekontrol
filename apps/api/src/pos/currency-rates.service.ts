@@ -16,8 +16,21 @@ import { FOREIGN_CODES } from './foreign-cash';
 
 const text = (rows: { code: string; rate: unknown }[]) => rows.map((r) => `${r.code} ${Number(r.rate)}`).join(', ') || null;
 
-/** Kur listesinin sürümü: aynı döviz ve kurlar aynı değeri verir. */
-const revisionOf = (rows: { code: string; rate: unknown }[]) => createHash('sha256').update(text(rows) ?? '').digest('hex').slice(0, 16);
+/** Kur listesinin sürümü: aynı ana birim, döviz ve kurlar aynı değeri verir. */
+const revisionOf = (currency: string, rows: { code: string; rate: unknown }[]) => createHash('sha256').update(`${currency}: ${text(rows) ?? ''}`).digest('hex').slice(0, 16);
+
+const lockRates = (tx: Tx, businessId: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('pos-kur:' || ${businessId}::text, 0))`;
+
+/**
+ * İşletmenin para birimi değişiyorsa eski kurlar kapanır: 1 EUR = 44 TL, 44 dolar sayılmamalı.
+ * İşletme satırı yazılmadan önce çağrılır; süren kur kaydı bitene kadar bekler.
+ */
+export async function closeRatesOnCurrencyChange(tx: Tx, businessId: string, next: string | undefined) {
+  if (!next) return;
+  await lockRates(tx, businessId);
+  const { currency } = await tx.business.findUniqueOrThrow({ where: { id: businessId }, select: { currency: true } });
+  if (currencyCode(currency) !== currencyCode(next)) await tx.posCurrencyRate.updateMany({ where: { businessId, active: true }, data: { active: false } });
+}
 
 @Injectable()
 export class CurrencyRatesService {
@@ -34,17 +47,17 @@ export class CurrencyRatesService {
     const currency = currencyCode(business.currency);
     const rows = await tx.posCurrencyRate.findMany({ where: { businessId, active: true }, orderBy: { code: 'asc' } });
     const rates = rows.filter((r) => r.code !== currency);
-    return { currency, revision: revisionOf(rates), codes: FOREIGN_CODES.filter((c) => c !== currency), canEdit: access.coversBusiness('POS_MANAGE', businessId),
+    return { currency, revision: revisionOf(currency, rates), codes: FOREIGN_CODES.filter((c) => c !== currency), canEdit: access.coversBusiness('POS_MANAGE', businessId),
       rates: rates.map((r) => ({ code: r.code, rate: Number(r.rate), updatedByName: r.updatedByName, updatedAt: r.updatedAt })) };
   }
 
   async put(access: Access, { businessId, rates, expectedRevision }: PutCurrencyRatesDto) {
     const { view, ids } = await this.db.run(access, async (tx) => {
+      await lockRates(tx, businessId);
       const business = await tx.business.findUnique({ where: { id: businessId }, select: { currency: true } });
       if (!business) throw new NotFoundException('İşletme bulunamadı.');
       if (!access.coversBusiness('POS_MANAGE', businessId)) throw new ForbiddenException('Bu işletmenin satış ekranı işlem kurallarını yönetme yetkiniz yok.');
       if (rates.some((r) => r.code === currencyCode(business.currency))) throw new BadRequestException(tmsg('İşletmenin kendi para birimi döviz olarak eklenmez.'));
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('pos-kur:' || ${businessId}::text, 0))`;
       if (expectedRevision !== undefined) {
         const current = await this.view(tx, access, businessId);
         if (current.revision !== expectedRevision) throw new ConflictException({ statusCode: 409, code: 'POS_CURRENCY_RATES_STALE', message: tmsg('Kurlar bu arada değişti. Güncel listeyi görüp yeniden kaydedin.'), current });

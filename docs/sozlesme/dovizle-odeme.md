@@ -5,7 +5,8 @@ Sunucu hazır, ekran yapılmadı. Döviz tutarları dövizin yüzde biridir (25,
 ## Kurlar (panel)
 - `GET /pos-admin/currency-rates?businessId=` → `{ currency, revision, codes, canEdit, rates: [{ code, rate, updatedByName, updatedAt }] }`. `codes`: seçilebilen dövizler.
 - `PUT /pos-admin/currency-rates` `{ businessId, rates: [{ code, rate }] }`. Tam listedir; gönderilmeyen döviz kapanır. `rate`: 1 dövizin işletme birimindeki karşılığı, elle girilir. Yetki: işletme genelinde `POS_MANAGE`.
-- `PUT` isteğinde `expectedRevision`: ekranda görülen listenin `revision` değeri. Liste bu arada değiştiyse 409 `POS_CURRENCY_RATES_STALE` ve `current` (GET yanıtının aynısı) döner, hiçbir şey yazılmaz. Gönderilmezse denetlenmez (eski ekran).
+- `PUT` isteğinde `expectedRevision`: ekranda görülen listenin `revision` değeri. Liste bu arada değiştiyse 409 `POS_CURRENCY_RATES_STALE` ve `current` (GET yanıtının aynısı) döner, hiçbir şey yazılmaz. Gönderilmezse denetlenmez (eski ekran). Sürüme ana para birimi de girer.
+- İşletmenin para birimi değişince bütün kurlar kapanır; yeniden girilir.
 
 ## Ödeme (kasa)
 - `GET /pos/menu/terminal` yanıtında `currencyRates: [{ code, rate }]`. Boşsa döviz düğmesi görünmez. Kur değişince `menu` olayı gelir.
