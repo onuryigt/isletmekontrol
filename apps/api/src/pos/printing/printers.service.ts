@@ -18,6 +18,7 @@ import { PosEventsService } from '../events.service';
 import { PosBridgeRegistry } from './bridge-registry';
 import { BRIDGE_CONNECTIONS, jobView, PosPrintQueueService, printerHealth } from './print-queue.service';
 import { testDocument } from './print-queue-docs';
+import { hideWifiPasswords, parseWifi } from './receipts.service';
 import { TerminalPrintDto, CreatePrinterDto, PRINTER_COLUMNS, PrinterOrderDto, PrinterQueryDto, PrintJobQueryDto, UpdatePrinterDto } from './printers.dto';
 import { tmsg } from '../../i18n/msg';
 import { escapeLike } from '../../db/tr-search';
@@ -725,12 +726,15 @@ export class PosPrintersService {
     return this.db.run(access, async (tx) => {
       const j = await tx.posPrintJob.findUnique({ where: { id } });
       if (!j) throw new NotFoundException('Yazdırma işi bulunamadı.');
-      await this.branch(tx, access, j.branchId);
+      const b = await this.branch(tx, access, j.branchId);
       const names = await this.queue.printerNames(tx, [j.printerId]);
+      // Kâğıda basılan değişmez; ekranda şifreyi yalnız Wi-Fi izni olan görür.
+      const content = access.coversBranch('POS_WIFI', b) ? j.content
+        : hideWifiPasswords(j.content, parseWifi((await tx.posBranchInfo.findUnique({ where: { branchId: b.id }, select: { wifi: true } }))?.wifi));
       return {
         ...jobView(j, names.get(j.printerId) ?? null),
-        content: j.content,
-        document: j.document,
+        content,
+        document: content === j.content ? j.document : null,
         history: j.history ?? [],
       };
     });

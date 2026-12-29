@@ -56,10 +56,21 @@ Ekran iki seçenek sunmalı ve isteği satırda `onNameConflict` ile yeniden gö
 - `stats` bütün geçmişindir, sayfaya bağlı değildir. `total` iadesi düşülmüş ödenen tutardır; `average = total / orders`, sipariş yoksa `null`.
 - `orders` ödenmiş siparişleri sayar. İptal (`cancelled`), açık (`open`) ve tamamı iade edilen (`refundedOrders`) ayrı sayılır, `orders` içinde değildir. Listede hepsi görünür; toplam sayısı `history.count`.
 - `status`: `OPEN`, `PAID`, `CANCELLED`. `deliveryId` boşsa kasada açılmış adisyondur; müşterinin telefonundan ya da üyesinden bulunur.
+- `repeat` paket siparişini yeniden açmak içindir: `{ items, addressId, paymentChannel, note, createdAt, ticket: { orderType, total } }`, arama yanıtındaki `last` ile aynı biçim. `items` yeni siparişe olduğu gibi gönderilir; fiyat ve stok o anda yeniden hesaplanır. Kasada açılmış adisyonda `null`. Kasadaki müşteri aramasında "Geçmiş siparişler" bunu kullanır.
 - `billing` faturaya hazır alıcıdır: `source` `CUSTOMER` karttan, `PARTY` bağlı cariden gelir; bilgi yoksa `null`.
 - `customer` içinde `code`, `email`, `gender` ve `extra` da döner. E-posta, cinsiyet ve ek alanlar şifreli saklanır; denetim izine yalnız alanın adı yazılır.
 - `tax` ve `billing` yalnız tahsilat ya da yönetim yetkisi olana döner. Ötekine `null` gelir, `hasTax` kartta bilgi olduğunu söyler; ekran "bilgi yok" yazmamalıdır.
 - `memberLinked: false` ve `member` doluysa üye aynı telefondan kendiliğinden bulunmuştur.
+
+`GET /pos/delivery/:branchId/customers/:id/cost` (yalnız panel) ödenmiş siparişlerin tahmini maliyetini verir:
+
+```json
+{ "state": "OK", "text": "Tahmini maliyet: …", "cost": 12000, "base": 27273, "grossProfit": 15273, "margin": 56, "covered": 2, "lines": 2 }
+```
+
+- Hesap ürün satış raporuyla aynıdır: satış günündeki malzeme fiyatı, bugünkü reçete, KDV hariç gelir (`base`), iade düşülür. Kâra yalnız maliyeti bilinen kalem girer (`covered`/`lines`); hiçbiri bilinmiyorsa tutarlar `null`.
+- `state`: `STOCK_OFF` stok modülü kapalı, `NO_PERMISSION` kişi şubenin stok değerini göremiyor; tutarlar `null` gelir, ekran bölümü göstermez.
+- Ayrı istektir: kart bu hesabı beklemez.
 
 `PUT K/customers/:id`: yalnız gönderilen alan değişir, `null` boşaltır; `200` ve kartın ilk sayfası döner. Ekran değişmeyen alanı göndermemelidir.
 

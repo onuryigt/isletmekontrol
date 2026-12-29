@@ -741,6 +741,8 @@ const sozluk: Record<string, string> = {
   "İndirim oranı ya da tutarı sıfır olamaz.": "لا يمكن أن تكون نسبة الخصم أو مبلغه صفرًا.",
   "İndirimdeki kategori bu işletmede bulunamadı.": "لم يتم العثور على فئة الخصم في هذه المنشأة.",
   "İndirimdeki şube bu işletmede bulunamadı.": "لم يتم العثور على فرع الخصم في هذه المنشأة.",
+  "Wi-Fi listesi siz düzenlerken değişti. Güncel listeyi kontrol edip yeniden deneyin.": "تغيّرت قائمة Wi-Fi أثناء تعديلك لها. راجع القائمة الحالية وحاول مرة أخرى.",
+  "Bu şubenin Wi-Fi bilgilerini yönetme yetkiniz yok.": "ليس لديك صلاحية إدارة بيانات Wi-Fi لهذا الفرع.",
 };
 
 export default sozluk;

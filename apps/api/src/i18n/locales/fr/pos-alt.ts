@@ -741,6 +741,8 @@ const sozluk: Record<string, string> = {
   "İndirim oranı ya da tutarı sıfır olamaz.": "Le taux ou le montant de la remise ne peut pas être nul.",
   "İndirimdeki kategori bu işletmede bulunamadı.": "La catégorie de la remise est introuvable dans cet établissement.",
   "İndirimdeki şube bu işletmede bulunamadı.": "La succursale de la remise est introuvable dans cet établissement.",
+  "Wi-Fi listesi siz düzenlerken değişti. Güncel listeyi kontrol edip yeniden deneyin.": "La liste Wi-Fi a changé pendant votre modification. Vérifiez la liste actuelle et réessayez.",
+  "Bu şubenin Wi-Fi bilgilerini yönetme yetkiniz yok.": "Vous n’êtes pas autorisé à gérer le Wi-Fi de cet établissement.",
 };
 
 export default sozluk;

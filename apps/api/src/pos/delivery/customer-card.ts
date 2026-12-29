@@ -7,13 +7,18 @@
  */
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Prisma, type PosCustomer } from '@prisma/client';
+import type { Access } from '../../access/access';
 import { audit, type AuditActor } from '../../audit/audit';
 import { holdMember } from '../../loyalty/loyalty-pool';
 import type { Tx } from '../../db/prisma.service';
 import { foldTr } from '../../db/tr-search';
 import { tmsg } from '../../i18n/msg';
+import { isModuleEnabled } from '../../modules/module-state';
 import { openConnectionSecret, sealConnectionSecret } from '../../pos-hub/secret';
 import { normalizeMobile, phoneRefHash } from '../../sales/customer-ref';
+import { type CostState, noCostInfo, productCosts } from '../../sales/product-cost';
+import { ITEM_BASE, ITEM_REVENUE, loadCostParts, signed } from '../../sales/product-cost-data';
+import { seesCost } from '../../stock/cost-access';
 import { validateTaxId } from '../tax-id';
 import type { CardFields, CustomerTaxDto, UpdateCustomerDto } from './delivery.dto';
 import { connectionId, type Scope } from './drivers';
@@ -242,6 +247,19 @@ export async function updateCustomer(tx: Tx, s: CardScope, actor: AuditActor, id
 const PAGE = 20;
 export const pageSizeOf = (v?: string) => (v && /^\d{1,3}$/.test(v) ? Math.min(Math.max(Number(v), 1), 100) : PAGE);
 
+/** Müşterinin adisyonları (`t`) ve paket kaydı (`d`): FROM ve WHERE. */
+async function ticketsOf(tx: Tx, s: CardScope, c: PosCustomer, links: Links) {
+  const { accountId, branchId } = s;
+  // Ortak üyelikte üyenin kasadaki adisyonları tek kartta sayılır.
+  const refs = refsOf(c, links.member && (await memberCard(tx, s, links.member))?.id === c.id ? links.member : null);
+  return Prisma.sql`
+    FROM pos_tickets t LEFT JOIN pos_deliveries d ON d.account_id = t.account_id AND d.ticket_id = t.id
+    WHERE t.account_id = ${accountId}::uuid AND t.branch_id = ${branchId}::uuid AND t.status <> 'MERGED'
+      AND t.id IN (SELECT ticket_id FROM pos_deliveries WHERE account_id = ${accountId}::uuid AND branch_id = ${branchId}::uuid AND customer_id = ${c.id}::uuid
+        UNION SELECT x.id FROM pos_tickets x WHERE x.account_id = ${accountId}::uuid AND x.branch_id = ${branchId}::uuid AND x.customer_ref = ANY(${refs}::text[]))
+      AND (d.customer_id IS NULL OR d.customer_id = ${c.id}::uuid)`;
+}
+
 /**
  * Kart ve sipariş geçmişi. Paket siparişleri müşteri kimliğinden, kasadaki
  * adisyonlar telefonundan ya da üyesinden bulunur. İptal ve birleştirilmiş
@@ -252,15 +270,7 @@ export async function customerDetail(tx: Tx, s: CardScope, id: string, mayBill: 
   const c = await customerOf(tx, s, id);
   const links = (await linksOf(tx, s, [c])).get(id)!;
   const addresses = await tx.posAddress.findMany({ where: { branchId: s.branchId, customerId: id, expiresAt: { gt: new Date() } }, orderBy: { createdAt: 'desc' } });
-  const { accountId, branchId } = s;
-  // Ortak üyelikte üyenin kasadaki adisyonları tek kartta sayılır.
-  const refs = refsOf(c, links.member && (await memberCard(tx, s, links.member))?.id === id ? links.member : null);
-  const mine = Prisma.sql`
-    FROM pos_tickets t LEFT JOIN pos_deliveries d ON d.account_id = t.account_id AND d.ticket_id = t.id
-    WHERE t.account_id = ${accountId}::uuid AND t.branch_id = ${branchId}::uuid AND t.status <> 'MERGED'
-      AND t.id IN (SELECT ticket_id FROM pos_deliveries WHERE account_id = ${accountId}::uuid AND branch_id = ${branchId}::uuid AND customer_id = ${id}::uuid
-        UNION SELECT x.id FROM pos_tickets x WHERE x.account_id = ${accountId}::uuid AND x.branch_id = ${branchId}::uuid AND x.customer_ref = ANY(${refs}::text[]))
-      AND (d.customer_id IS NULL OR d.customer_id = ${id}::uuid)`;
+  const mine = await ticketsOf(tx, s, c, links);
   const back = Prisma.sql`(t.status = 'PAID' AND t.refunded_total > 0 AND t.refunded_total >= t.total)`;
   const [sum] = await tx.$queryRaw<{ rows: number; orders: number; total: bigint; refunded: bigint; cancelled: number; open: number; refundedOrders: number; firstAt: Date | null; lastAt: Date | null }[]>(Prisma.sql`
     SELECT count(*)::int AS rows,
@@ -271,9 +281,10 @@ export async function customerDetail(tx: Tx, s: CardScope, id: string, mayBill: 
       count(*) FILTER (WHERE t.status = 'OPEN')::int AS open,
       count(*) FILTER (WHERE ${back})::int AS "refundedOrders",
       min(t.opened_at) FILTER (WHERE t.status = 'PAID') AS "firstAt", max(t.opened_at) FILTER (WHERE t.status = 'PAID') AS "lastAt" ${mine}`);
-  const orders = await tx.$queryRaw<{ ticketId: string; number: number; at: Date; closedAt: Date | null; orderType: string; channel: string | null; status: string; total: number; refunded: number; deliveryId: string | null; deliveryStatus: string | null; paymentChannel: string | null }[]>(Prisma.sql`
+  const orders = await tx.$queryRaw<{ ticketId: string; number: number; at: Date; closedAt: Date | null; orderType: string; channel: string | null; status: string; total: number; refunded: number; deliveryId: string | null; deliveryStatus: string | null; paymentChannel: string | null; cart: Prisma.JsonValue; addressId: string | null; note: string | null }[]>(Prisma.sql`
     SELECT t.id AS "ticketId", t.number, t.opened_at AS at, t.closed_at AS "closedAt", t.order_type AS "orderType", t.channel, t.status, t.total, t.refunded_total AS refunded,
-      d.id AS "deliveryId", d.status AS "deliveryStatus", d.payment_channel AS "paymentChannel" ${mine}
+      d.id AS "deliveryId", d.status AS "deliveryStatus", d.payment_channel AS "paymentChannel",
+      d.items AS cart, d.address_id AS "addressId", d.note ${mine}
     ORDER BY t.opened_at DESC, t.id DESC LIMIT ${pageSize} OFFSET ${page * pageSize}`);
   const lines = orders.length ? await tx.posTicketLine.findMany({ where: { ticketId: { in: orders.map(o => o.ticketId) }, parentLineId: null, removedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { ticketId: true, name: true, quantity: true, total: true } }) : [];
   const total = Number(sum.total);
@@ -288,7 +299,34 @@ export async function customerDetail(tx: Tx, s: CardScope, id: string, mayBill: 
     },
     stats: { orders: sum.orders, total, refunded: Number(sum.refunded), average: sum.orders ? Math.round(total / sum.orders) : null,
       cancelled: sum.cancelled, open: sum.open, refundedOrders: sum.refundedOrders, firstAt: sum.firstAt, lastAt: sum.lastAt },
-    history: { page, pageSize, count: sum.rows, orders: orders.map(({ total, refunded, ...o }) => ({ ...o, total, refunded, net: o.status === 'PAID' ? total - refunded : 0,
+    history: { page, pageSize, count: sum.rows, orders: orders.map(({ total, refunded, cart, addressId, note, ...o }) => ({ ...o, total, refunded, net: o.status === 'PAID' ? total - refunded : 0,
+      /** Yeni siparişe olduğu gibi gönderilecek sepet; arama yanıtındaki `last` ile aynı biçim. */
+      repeat: Array.isArray(cart) && cart.length ? { items: cart, addressId, paymentChannel: o.paymentChannel, note, createdAt: o.at, ticket: { orderType: o.orderType, total } } : null,
       items: lines.filter(l => l.ticketId === o.ticketId).map(l => ({ name: l.name, quantity: Number(l.quantity), total: l.total })) })) },
   };
+}
+
+/**
+ * Müşterinin ödenmiş siparişlerinin tahmini maliyeti ve kârı: satış raporuyla aynı
+ * hesap (satış günündeki malzeme fiyatı, bugünkü reçete, KDV hariç gelir, iade düşülür).
+ * Bilinmeyen maliyet boştur; kapsam `covered`/`lines` ile döner.
+ */
+export async function customerCost(tx: Tx, access: Access, s: CardScope, id: string) {
+  const c = await customerOf(tx, s, id);
+  const none = (state: Exclude<CostState, 'OK'>) => ({ state, text: noCostInfo(state).text, cost: null, base: null, grossProfit: null, margin: null, covered: 0, lines: 0 });
+  const { accountId, branchId, businessId } = s;
+  if (!(await isModuleEnabled(tx, 'STOCK')) || access.moduleBlockedAt('STOCK', branchId)) return none('STOCK_OFF');
+  if (!seesCost(access, [{ id: branchId, businessId }])) return none('NO_PERMISSION');
+  const mine = await ticketsOf(tx, s, c, (await linksOf(tx, s, [c])).get(id)!);
+  const sales = (await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
+    WITH p AS (SELECT t.id, t.sale_id ${mine} AND t.status = 'PAID')
+    SELECT sale_id AS id FROM p WHERE sale_id IS NOT NULL
+    UNION SELECT r.sale_id FROM pos_refunds r JOIN p ON p.id = r.ticket_id WHERE r.account_id = ${accountId}::uuid AND r.sale_id IS NOT NULL`)).map(r => r.id);
+  const { currency } = await tx.business.findFirstOrThrow({ where: { id: businessId }, select: { currency: true } });
+  const { parts, basis } = await loadCostParts(tx, {
+    label: Prisma.sql`''`, from: Prisma.sql`FROM sales s`, sales: Prisma.sql`s.account_id = ${accountId}::uuid AND s.id = ANY(${sales}::uuid[]) AND s.status = 'COMPLETED'`,
+    items: Prisma.sql`TRUE`, revenue: signed(ITEM_REVENUE), base: ITEM_BASE,
+  }, [{ id: businessId, currency }], currency);
+  const { totals, info } = productCosts(parts, [''], false, basis);
+  return { state: 'OK' as const, text: info.text, cost: totals.cost, base: totals.costBase, grossProfit: totals.grossProfit, margin: totals.margin, covered: totals.covered, lines: totals.lines };
 }

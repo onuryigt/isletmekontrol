@@ -7,7 +7,7 @@ import { Prisma } from '@prisma/client';
 
 jest.mock('../modules/module-state', () => ({ isModuleEnabled: jest.fn() }));
 // Ürün maliyetinin kendisi product-cost.spec.ts'te ve urun-maliyeti.e2e-spec.ts'te sınanır.
-jest.mock('./product-cost-data', () => ({ loadCostParts: jest.fn() }));
+jest.mock('./product-cost-data', () => ({ ...jest.requireActual<object>('./product-cost-data'), loadCostParts: jest.fn() }));
 
 import { isModuleEnabled } from '../modules/module-state';
 import { PosStaffAccountReportsService } from '../pos/pos5-reports.service';

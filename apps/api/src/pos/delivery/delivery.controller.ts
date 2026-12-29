@@ -27,7 +27,7 @@ import { actorName } from '../../finance/finance-common';
 import { CommissionDto, commissionOn, commissionView, setCommission } from './commission';
 import { customers, exportAddresses, phoneOf, removeAddress, saveCustomers } from './customers';
 import { ActionDto, BranchDto, CustomerDto, DecisionDto, ImportDto, MenuDto, OrderDto, PhoneDto, PlatformDto, PrepTimeDto, PriceDto, PROVIDERS, PullDto, RegisterDto, SearchDto, ShiftCloseDto, ShiftDto, SwitchDto, UpdateCustomerDto, ZoneDto, ZoneQuoteDto } from './delivery.dto';
-import { customerDetail, pageSizeOf, updateCustomer } from './customer-card';
+import { customerCost, customerDetail, pageSizeOf, updateCustomer } from './customer-card';
 import { listTypes } from './customer-types';
 import { courierReport } from './courier-report';
 import { listZones, quoteZone, removeZone, saveZone } from './zones';
@@ -228,6 +228,9 @@ export class DeliveryAdminController {
   customer(@CurrentAccess() a: Access, @Id('branchId') branch: string, @Id() id: string, @Query('page') page = '', @Query('pageSize') size?: string) {
     return this.run(a, branch, (tx, s) => customerDetail(tx, s, id, true, pageOf(page), pageSizeOf(size)));
   }
+  /** Tahmini maliyet ayrı istektir: hesabı uzun sürse de kart beklemez. */
+  @Get('customers/:id/cost')
+  customerCost(@CurrentAccess() a: Access, @Id('branchId') branch: string, @Id() id: string) { return this.run(a, branch, (tx, s) => customerCost(tx, a, s, id)); }
   @Put('customers/:id')
   editCustomer(@CurrentAccess() a: Access, @Id('branchId') branch: string, @Id() id: string, @Body() dto: UpdateCustomerDto) {
     return this.run(a, branch, (tx, s) => updateCustomer(tx, s, a, id, dto, { link: true, bill: true }));

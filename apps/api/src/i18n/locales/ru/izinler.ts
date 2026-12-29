@@ -79,6 +79,7 @@ const sozluk: Record<string, string> = {
   "Satış ekranında ürünü ya da seçeneği \"tükendi\" işaretle ve kaldır": "Отмечать на экране продаж товар или опцию как закончившиеся и снимать отметку",
   "Satış ekranında masayı (adisyonu) başka personele ata": "Назначать стол (чек) другому сотруднику на экране продаж",
   "Rezervasyonları, bekleme listesini ve misafir kartını gör ve yönet": "Просматривать и вести бронирования, лист ожидания и карточку гостя",
+  "Şubenin Wi-Fi adını ve şifresini gör, ekle, değiştir ve sil": "Просматривать, добавлять, изменять и удалять имя и пароль Wi-Fi филиала",
   "Misafirin gelmeme geçmişini ve engel notunu gör, misafiri engelle": "Видеть неявки гостя и заметку о блокировке, блокировать гостя",
   "Satış ekranında adisyonu başka masaya taşı": "Переносить чек на другой стол на экране продаж",
   "Satış ekranında masaları (adisyonları) birleştir ve birleştirmeyi geri al": "Объединять столы (чеки) и отменять объединение на экране продаж",

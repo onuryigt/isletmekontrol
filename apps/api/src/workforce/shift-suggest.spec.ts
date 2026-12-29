@@ -1,7 +1,7 @@
 import { zonedInstant } from '../common/clock';
 import { DEFAULT_PLANNING_RULES } from './planning-rules';
 import { BusinessLimits, effectiveLimits, LimitValues } from './planning-limits';
-import { bestSlot, slotInstant, suggestionSummary, suggestWeek, SuggestInput, SuggestPerson, SuggestSlot } from './shift-suggest';
+import { bestSlot, slotInstant, suggestionSummary, suggestWeek, unmetTargets, SuggestInput, SuggestPerson, SuggestSlot } from './shift-suggest';
 
 const TZ = 'Europe/Istanbul';
 const WEEK = '2027-02-01'; // Pazartesi
@@ -74,7 +74,7 @@ describe('kural tabanlı vardiya önerisi', () => {
     const r = suggestWeek(base({ fillTargets: false, people: [person('A')] }));
     expect(r.uncovered.length).toBeGreaterThan(0);
     expect(r.uncovered[0]).toMatchObject({ required: 2, planned: 1 });
-    expect(suggestionSummary(r)).toContain('açık kapanmadı');
+    expect(suggestionSummary(r, 2)).toContain('açık kapanmadı');
   });
 
   it('planlı vardiyalar kadroya sayılır', () => {
@@ -87,7 +87,7 @@ describe('kural tabanlı vardiya önerisi', () => {
     }).flat();
     const r = suggestWeek(base({ fillTargets: false, branchShifts }));
     expect(r.items).toEqual([]);
-    expect(suggestionSummary(r)).toContain('önerilecek vardiya yok');
+    expect(suggestionSummary(r, 2)).toContain('önerilecek vardiya yok');
   });
 
   it('haftalık hedefi doldurur, aşmaz; istenmezse doldurmaz', () => {
@@ -96,6 +96,18 @@ describe('kural tabanlı vardiya önerisi', () => {
     expect(r.items.every((i) => i.kind === 'TARGET')).toBe(true);
     expect(r.people[0]).toMatchObject({ suggestedMinutes: 960, targetMinutes: 960 });
     expect(suggestWeek(base({ staffing: [], fillTargets: false, people: [person('A', { weeklyTargetMinutes: 960 })] })).items).toEqual([]);
+  });
+
+  it('öneri çıkmayınca hedefi dolmayan kişiyi ve eksik hazır vardiyayı söyler', () => {
+    const short = suggestWeek(base({ staffing: [], slots: [], people: [person('A', { weeklyTargetMinutes: 24 * 60 }), person('B')] }));
+    expect(short.items).toEqual([]);
+    expect(unmetTargets(short)).toBe(1);
+    expect(suggestionSummary(short, 0)).toBe('Hazır vardiya olmadığı için öneri yapılamadı. Önce hazır vardiya ekleyin.');
+    const closed = suggestWeek(base({ staffing: [], slots: [SABAH], people: [person('A', { weeklyTargetMinutes: 960, dailyMaxMinutes: 6 * 60 })] }));
+    expect(suggestionSummary(closed, 1)).toBe('Bu hafta için vardiya önerilemedi. Haftalık hedefi dolmayan kişi: 1.');
+    const full = suggestWeek(base({ staffing: [], people: [person('B')] }));
+    expect(unmetTargets(full)).toBe(0);
+    expect(suggestionSummary(full, 2)).toContain('önerilecek vardiya yok');
   });
 
   it('dinlenme süresi ve günlük sınır', () => {

@@ -905,6 +905,9 @@ const sozluk: Record<string, string> = {
   "{adet} yeni görev": "{adet} new tasks",
   "{ad} izinli ama vardiyası duruyor": "{ad} is on leave but still has a shift",
   "Vardiyayı kaldırın ya da başkasına verin.": "Remove the shift or give it to someone else.",
+  "Hazır vardiya olmadığı için öneri yapılamadı. Önce hazır vardiya ekleyin.": "No suggestion could be made because there are no preset shifts. Add a preset shift first.",
+  "Bu hafta için vardiya önerilemedi. Haftalık hedefi dolmayan kişi: {n}.": "No shifts could be suggested for this week. People below their weekly target: {n}.",
+  "Geri alınacak vardiya kalmadı.": "There are no shifts left to undo.",
 };
 
 export default sozluk;

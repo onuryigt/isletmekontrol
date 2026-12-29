@@ -177,6 +177,7 @@ export const PERMISSIONS = [
   { key: 'POS_REPRINT', label: 'Satış ekranında hesap fişini yeniden yazdır', group: 'Satış ekranı', scopes: ABR },
   // Rezervasyon: gelmeme geçmişi ve engel notu ayrı izindir; izni olmayana varlığı da söylenmez.
   { key: 'POS_RESERVATION', label: 'Rezervasyonları, bekleme listesini ve misafir kartını gör ve yönet', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_WIFI', label: 'Şubenin Wi-Fi adını ve şifresini gör, ekle, değiştir ve sil', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_GUEST_HISTORY', label: 'Misafirin gelmeme geçmişini ve engel notunu gör, misafiri engelle', group: 'Satış ekranı', scopes: ABR },
 ] as const satisfies readonly PermissionDef[];
 

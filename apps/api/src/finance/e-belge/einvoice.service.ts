@@ -17,7 +17,7 @@ import { coversAnyBranch, openRange, dateWhere } from '../ledger-common';
 import { CreateInvoiceDto, InvoiceLineDto } from '../ledger.dto';
 import { applyResolved, resolveLines, ResolvedLine } from '../line-matches.service';
 import { PartiesService } from '../parties.service';
-import { ConvertDto, EInvoicePaymentType, EInvoiceSettingsDto, IncomingQueryDto, LinkInvoiceDto, PAYMENT_TYPES, RespondDto } from './einvoice.dto';
+import { ConvertAmountsDto, ConvertDto, EInvoicePaymentType, EInvoiceSettingsDto, IncomingQueryDto, LinkInvoiceDto, PAYMENT_TYPES, RespondDto } from './einvoice.dto';
 import { EINVOICE_PROVIDERS, EInvoiceCredentials, EInvoiceProvider, EInvoiceProviderError } from './einvoice-provider';
 import { DECISION_STATUS, isCommercial, remainingMs, RESPONSE_WINDOW_DAYS, respondBlock, responseDeadline, revertBlock } from './einvoice-response';
 import { INVOICE_READER, InvoiceReader, InvoiceReaderError } from './invoice-reader';
@@ -26,7 +26,7 @@ import { localDay } from '../../reports/local-stamp';
 import { ExportFile, exportFile, XLSX_MIME } from '../../stock/stock-products.service';
 import { buildXlsx, XlsxCell } from '../../timesheet/xlsx';
 import { einvoiceSecretHint, openEInvoiceSecret, sealEInvoiceSecret } from './secret';
-import { convertDraft, convertLineAmounts, documentRate } from './document-currency';
+import { convertDraft, convertLineAmounts, currencyDiffers, documentRate, rateHint } from './document-currency';
 import { draftFromFile, isHtml, textOf } from './structured-invoice';
 import { refusedKind, TextInvoiceError } from './text-invoice';
 import { draftFromEInvoice, InvoiceDraft, InvoiceDraftLine, ParsedEInvoice, parseUblInvoice, UblError } from './ubl';
@@ -1188,11 +1188,27 @@ export class EInvoiceService {
     }
     const durationMs = Math.round(performance.now() - startedAt);
     return this.db.run(access, async (tx) => {
-      await this.assertBusiness(tx, access, businessId, CONVERTERS);
+      const { currency } = await this.assertBusiness(tx, access, businessId, CONVERTERS);
       const taxId = normalizeTaxId(draft.supplierTaxId);
       const party = taxId ? await tx.ledgerParty.findFirst({ where: { businessId, taxId, isSupplier: true, archivedAt: null }, select: { id: true, name: true } }) : null;
       await audit(tx, access, { action: 'einvoice.document_read', entityType: 'BUSINESS', entityId: businessId, meta: { via, lines: draft.lines.length, documentNo: draft.documentNo } });
-      return { via, model, durationMs, draft, party };
+      return { via, model, durationMs, draft, party, businessCurrency: currency, currencyMismatch: currencyDiffers(draft.currency, currency), suggestedRate: rateHint(draft.exchangeRate, currency) };
+    });
+  }
+
+  /** Formdaki dövizli belgenin tutarları; toplu aktarmayla aynı kur ve yuvarlama. */
+  convertAmounts(access: Access, dto: ConvertAmountsDto) {
+    requireAny(access, CONVERTERS);
+    return this.db.run(access, async (tx) => {
+      const { currency } = await this.assertBusiness(tx, access, dto.businessId, CONVERTERS);
+      const rate = documentRate(dto.currency, currency, dto);
+      return {
+        businessCurrency: currency,
+        exchangeRate: rate,
+        lines: dto.lines.map((l) => convertLineAmounts({ unitPrice: l.unitPrice, discount: l.discount ?? 0 }, rate)),
+        discount: Math.round((dto.discount ?? 0) * rate),
+        expectedTotal: dto.expectedTotal == null ? null : Math.round(dto.expectedTotal * rate),
+      };
     });
   }
 }

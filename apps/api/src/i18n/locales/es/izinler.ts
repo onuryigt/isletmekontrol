@@ -79,6 +79,7 @@ const sozluk: Record<string, string> = {
   "Satış ekranında ürünü ya da seçeneği \"tükendi\" işaretle ve kaldır": "Marcar un producto u opción como agotado en la pantalla de ventas y quitar la marca",
   "Satış ekranında masayı (adisyonu) başka personele ata": "Asignar una mesa (cuenta) a otro empleado en la pantalla de ventas",
   "Rezervasyonları, bekleme listesini ve misafir kartını gör ve yönet": "Ver y gestionar las reservas, la lista de espera y la ficha del cliente",
+  "Şubenin Wi-Fi adını ve şifresini gör, ekle, değiştir ve sil": "Ver, añadir, cambiar y eliminar el nombre y la contraseña del Wi-Fi del local",
   "Misafirin gelmeme geçmişini ve engel notunu gör, misafiri engelle": "Ver las ausencias y la nota de bloqueo de un cliente, y bloquear al cliente",
   "Satış ekranında adisyonu başka masaya taşı": "Mover una cuenta a otra mesa en la pantalla de ventas",
   "Satış ekranında masaları (adisyonları) birleştir ve birleştirmeyi geri al": "Unir mesas (cuentas) y deshacer la unión en la pantalla de ventas",

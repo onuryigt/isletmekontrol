@@ -25,7 +25,7 @@ const sections: { title: string; paths: string[] }[] = [
     POS6_PATHS.stations, POS6_PATHS.printers, POS6_PATHS.printSettings, POS6_PATHS.templates, POS6_PATHS.printQueue,
   ] },
   { title: tx('Cihazlar ve ayarlar'), paths: [
-    POS_PATHS.settings, POS_PATHS.terminals, POS6_PATHS.boards, POS6_PATHS.displays, POS6_PATHS.callButtons,
+    POS_PATHS.settings, POS_PATHS.terminals, POS6_PATHS.boards, POS6_PATHS.displays, POS6_PATHS.wifi, POS6_PATHS.callButtons,
   ] },
   { title: tx('Kurallar ve onaylar'), paths: [
     '/panel/satis-ekrani/onaylar', POS_PATHS.approvals, POS_PATHS.opsRules, POS_PATHS.cashLimits, '/panel/sadakat/kasa', POS_PATHS.staffPoints, POS_PATHS.staffWallets,

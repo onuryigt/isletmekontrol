@@ -24,5 +24,6 @@ apps/kasa-ajani/src/yazdirma/suruculer/index.js
 apps/kasa-ajani/src/yazdirma/suruculer/sahte.js
 apps/kasa-ajani/src/yazdirma/suruculer/usb.js
 apps/kasa-ajani/src/yazdirma/tarti.js
+apps/kasa-ajani/src/yazdirma/yazici-bul.js
 apps/kasa-ajani/windows/kaldir.cmd
 apps/kasa-ajani/windows/kur.cmd

@@ -226,6 +226,18 @@ const POS_TOURS: TourDef[] = [
     ],
   },
   {
+    key: 'pos-wifi',
+    title: tx('Wi-Fi bilgileri'),
+    path: POS6_PATHS.wifi,
+    section: tx('POS ayarları'),
+    summary: tx('Misafire gösterilen ağ adları ve şifreler.'),
+    permission: 'POS_WIFI',
+    steps: [
+      { target: TITLE, title: tx('Wi-Fi bilgileri'), text: tx('Buraya yazdığınız ağlar fişte ve müşteri ekranında görünür. QR menüde görünmesi için menü ayarında Wi-Fi karekodunu açın.') },
+      { target: anchor('pos-wifi-liste'), optional: true, title: tx('Ağlar'), text: tx('Şifreyi gösterin, kopyalayın ya da misafirin telefonuyla okutacağı karekodu açın. Ağı düzenlemek ve silmek de buradan.') },
+    ],
+  },
+  {
     key: 'pos-fis-sablonlari',
     title: tx('Fiş şablonları'),
     path: POS6_PATHS.templates,

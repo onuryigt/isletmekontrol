@@ -81,6 +81,7 @@ export type PermissionKey =
   | 'AI_MANAGE'
   | 'POS_SELL'
   | 'POS_MANAGE'
+  | 'POS_WIFI'
   | 'POS_TABLE_TAKEOVER'
   | 'POS_STOCK_OUT'
   | 'POS_ASSIGN_WAITER'
@@ -184,6 +185,7 @@ const MANAGEMENT: PermissionKey[] = [
   'API_MANAGE',
   'AUDIT_VIEW',
   'POS_MANAGE',
+  'POS_WIFI',
 ];
 
 export function isManager(access: MyAccess | undefined | null): boolean {

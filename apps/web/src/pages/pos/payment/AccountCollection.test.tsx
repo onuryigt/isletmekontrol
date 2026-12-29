@@ -44,7 +44,7 @@ it('yanıt kesildikten sonra aynı işlemle yeniden dener, sonraki tahsilata yen
   api.collect.mockResolvedValue({ net: 9000 });
   submit();
   await screen.findByText(/tahsil edildi/);
-  expect(refreshDrawer).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(refreshDrawer).toHaveBeenCalledTimes(1));
   expect(api.collect.mock.calls[1][1]).toEqual(body);
   submit();
   await waitFor(() => expect(api.collect).toHaveBeenCalledTimes(3));
@@ -57,7 +57,7 @@ it('kayıt varsa tutarı doğrular ve ikinci kez yazmaz', async () => {
   await show(api);
   submit();
   await screen.findByText(/Önceki tahsilat kaydedilmiş/);
-  expect(refreshDrawer).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(refreshDrawer).toHaveBeenCalledTimes(1));
   expect(api.collectionResult).toHaveBeenCalledWith(api.collect.mock.calls[0][1].clientRequestId);
   expect(api.collect).toHaveBeenCalledTimes(1);
   expect(screen.getByLabelText('Tutar')).toHaveValue('');

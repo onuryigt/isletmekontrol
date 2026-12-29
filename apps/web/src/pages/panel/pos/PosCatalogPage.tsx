@@ -1590,7 +1590,7 @@ function ItemMenuInfoFields(p: {
         label={translate('Hazırlama süresi')}
         value={p.prep}
         onChange={(e) => p.onPrep(e.target.value.replace(/[^0-9]/g, ''))}
-        helperText={translate('Misafire "yaklaşık … dakikada hazır" yazılır; boşsa bir şey yazılmaz.')}
+        helperText={translate('Misafir menüsünde yazar, mutfak ekranında hedef süre olur. Boşsa menüde yazmaz, mutfakta istasyonun süresi geçer.')}
         slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 3 }, input: { endAdornment: <InputAdornment position="end">{translate('dk')}</InputAdornment> } }}
         sx={{ maxWidth: { sm: 300 } }}
       />}
