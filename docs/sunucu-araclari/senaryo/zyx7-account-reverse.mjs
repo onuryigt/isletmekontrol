@@ -1,0 +1,40 @@
+import { sql } from '../lib/db.mjs';
+import { call, ownerApi, terminalApi } from '../lib/http.mjs';
+import { enterPin, pair, visible } from '../lib/pos.mjs';
+import { PASSWORD, seed } from '../lib/seed.mjs';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export default { name: 'zyx7', title: 'Cari tahsilatı geri alma ve yüzde indirim', timeoutMs: 400_000, async run(t) {
+  const { owner, terminals: [till, till2] } = await seed(); const api = ownerApi(owner); const biz = owner.businessId;
+  await api.put('/pos/ops/policy', { businessId: biz, serviceChargeType: 'NONE', serviceChargeValue: 0, serviceChargeAuto: false, serviceChargeOrderTypes: ['DINE_IN'], allowedDiscountRates: [], onlyDefinedDiscounts: false, accountsEnabled: true });
+  const role = (await api.get('/roles')).find((r) => r.name === 'Şube Müdürü');
+  const inv = await api.post('/invitations', { email: `cari.${Date.now()}@ornek.test`, roleId: role.id, units: [{ branchId: owner.branchId }] });
+  const joined = await call('POST', '/invitations/accept', { body: { token: inv.token, fullName: 'Mine Müdür', password: PASSWORD, acceptTerms: true, acceptPrivacyNotice: true }, expect: 200 });
+  await api.put(`/pos/staff/${joined.membershipId}/pin`, { pin: '8642' });
+  const mk = async (ad) => { const [p] = await sql(`INSERT INTO ledger_parties (id, account_id, business_id, name, is_customer, is_supplier, pos_account, created_by_id, created_by_name, updated_at) VALUES (gen_random_uuid(),$1,$2,$3,true,false,true,$4,'x',now()) RETURNING id`, [owner.accountId, biz, ad, joined.membershipId]);
+    await sql(`INSERT INTO pos_account_entries (id, account_id, business_id, party_id, branch_id, kind, amount, by_name) VALUES (gen_random_uuid(),$1,$2,$3,$4,'CHARGE',-50000,'x')`, [owner.accountId, biz, p.id, owner.branchId]); return p.id; };
+  const no = Date.now() % 100000; const ali = await mk('Ali Cari ' + no);
+  const say = async () => JSON.stringify((await sql("SELECT kind k, amount a, method m FROM pos_account_entries WHERE party_id=$1 AND kind<>'CHARGE' ORDER BY created_at", [ali])).map((x) => `${x.k} ${x.a}`));
+  const { page } = await t.newDevice('Kasa'); const O = process.env.OUT;
+  await pair(page, till.code); await enterPin(page, 'Mine Müdür', '8642'); await sleep(1500);
+  const quick = page.getByRole('button', { name: /Hızlı satış/ }); if (await quick.count()) await quick.first().click(); await sleep(1200);
+  // kasayı aç (cihazın kendi jetonuyla)
+  const tok = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage).concat(Object.entries(sessionStorage)).filter(([k]) => /pos/i.test(k)).map(([k, v]) => [k, v.slice(0, 40)]))); t.log('anahtarlar ' + Object.keys(tok).join(','));
+  const [dr] = await sql('SELECT id FROM pos_drawers WHERE branch_id=$1 LIMIT 1', [owner.branchId]).catch(() => []);
+  const { deviceToken: d2 } = await call('POST', '/pos/terminal/pair', { body: { code: till2.code }, expect: 200 });
+  let k = terminalApi(d2, await terminalApi(d2).login(joined.membershipId, '8642')); await k.ensureDrawer();
+  const degis = async () => { const g = await k.get('/pos/day-end'); const c = await k.post(`/pos/drawers/${g.id}/close`, { sessionId: g.session.id, cash: 0, banks: [], mobile: 0, carryOver: 0, endDay: false, reason: 'Deneme' }).then(() => 'kapandı', (e) => e.message); k = terminalApi(d2, await terminalApi(d2).login(joined.membershipId, '8642')); await k.ensureDrawer(); t.log('kasa değişti ' + c); };
+  const posts = []; let mode = 'normal';
+  await page.route('**/collections/*/reverse', async (r) => { posts.push(r.request().postDataJSON().reason); const m = mode; mode = 'normal'; if (m === 'yazildi') await r.fetch(); return m === 'normal' ? r.continue() : r.abort('connectionreset'); });
+  const ac = async () => { await page.getByRole('button', { name: 'Diğer işlemler' }).first().click(); await sleep(500); await page.getByRole('menuitem', { name: 'Cari hesaplar' }).click(); await sleep(1000); await page.getByText('Ali Cari ' + no).first().click(); await sleep(1500); };
+  const dlg = page.getByRole('dialog').filter({ hasText: 'Geri almayı onayla' }); const f = (n) => page.getByRole('textbox', { name: n }).first(); const geri = page.getByRole('button', { name: 'Tahsilatı geri al' });
+  const satir = async () => JSON.stringify((await sql("SELECT kind k, amount a FROM pos_account_entries WHERE party_id=$1 AND kind<>'CHARGE' ORDER BY created_at", [ali])).map((x) => `${x.k} ${x.a}`));
+  const nakit = async () => JSON.stringify(await sql('SELECT kind, amount FROM pos_cash_movements WHERE branch_id=$1 ORDER BY created_at', [owner.branchId]));
+  const st = async (n) => { t.log(`${n}: ${(await page.getByRole('alert').allInnerTexts()).join(' | ')} · geri düğmesi ${await geri.count()} · istek ${posts.length} · kayıt ${await satir()} · nakit ${await nakit()}`); await page.screenshot({ path: `${O}-${n.replace(/\W+/g, '')}.png` }); };
+  await ac(); await page.getByRole('button', { name: 'Yüzde', exact: true }).click(); await f('Tutar').fill('99,99'); await f('İndirim (%)').fill('12,5'); await sleep(400); t.log('özet: ' + (await page.getByText(/Net tahsilat/).allInnerTexts()).join()); await f('İndirim (%)').fill('100'); await sleep(300); t.log('%100: düğme ' + await page.getByRole('button', { name: 'Tahsil et' }).isEnabled()); await f('İndirim (%)').fill('12,5'); await page.getByRole('button', { name: 'Tahsil et' }).dblclick(); await sleep(2500); await st('1 yüzde');
+  const al = async (n) => { await f('Tutar').fill(n); await page.getByRole('button', { name: 'Tahsil et' }).click(); await sleep(2500); };
+  const don = async (m) => { mode = m; await geri.first().click(); await visible(dlg); await f('Geri alma nedeni').fill('Yanlış müşteri'); await page.getByRole('button', { name: 'Geri almayı onayla' }).dblclick(); await sleep(2800); };
+  await don('normal'); await st('2 geri alındı');
+  await al('60'); await don('yazildi'); await st('3 yanıt kayboldu'); const kontrol = page.getByRole('button', { name: 'Sonucu kontrol et' }); if (await kontrol.count()) { await kontrol.click(); await sleep(1500); await st('3 kontrol'); }
+  await al('70'); await don('gitmedi'); await st('4 hiç gitmedi'); if (await kontrol.count()) { await kontrol.click(); await sleep(1500); } await st('4 kontrol'); await page.getByRole('button', { name: 'Kapat' }).last().click(); await sleep(500); await ac(); await don('normal'); await st('4 yeniden');
+  await al('80'); await degis(); await sleep(500); await page.getByRole('button', { name: 'Kapat' }).last().click(); await sleep(500); await ac(); await don('normal'); await st('5 sayımdan sonra');
+}};

@@ -66,7 +66,7 @@ Y={
 'kurulum-rapor-24':('eşit','Ekip kartında çalışanlar, mola, izin ve görevler var. Molayı aşan yazıyla ayrılır ve öne gelir; biten görevde bitiren kişi ve notu görünür.',KD,T(W+'overview.test.tsx','molayı aşan yazıyla ayrılır ve öne gelir; biten görevler notuyla görünür')),
 'kurulum-rapor-40':(None,'Masa başına ciro, oturma süresi, devir ve ürün adedi iki yıla kadar açılır. Adisyon açılmayan masalar ve masa geçmişi ayrı görünür.','Ayrıntıda bütün zamanlar seçeneği yok.',T(W+'sales-reports/reportIntegrity.test.tsx','kırılımı yazmayan eski sunucuda gün ve 92 gün sınırı kalır; masa raporu iki yıla açılır')),
 'simpra-urun-stok-68':('eşit','Merkez bir modülü şubede izinli, yasak ya da zorunlu yapar; ödeyen taraf ve onay kuralı belirlenir. Zorunlu modül şubede kapatılamaz.',SD,T(W+'market/FranchisePage.test.tsx','sunucu tanıyorsa modülü zorunlu yapar; talep kapanınca zorunluluk da kalkar')),
-'simpra-satis-4':(None,None,'Kasada kadın, erkek ve çocuk sayısı girilir; ama bunu açan işletme ayarı ve raporun ekranı yok.',T(P+'PosTables.test.tsx','kişi dağılımı açılış ve düzenlemede toplamla birlikte gider (%s)')),
+'simpra-satis-4':('eşit','Kişi sayısı sorulur ve zorunlu yapılabilir. İstenirse kadın, erkek ve çocuk ayrı girilir; toplamı kendiliğinden hesaplanır. Ayar satış ekranı ayarlarındadır.',SD,T(P+'PosTables.test.tsx','kişi dağılımı açılış ve düzenlemede toplamla birlikte gider (%s)')),
 'isletme-177':(None,None,'Son faturaları türe göre sekmeleme yok. Doğum günleri artık 30 gün önceden görünür.',''),
 'kurulum-rapor-22':('eşit','Satış, kanal, ödeme, en çok satan ürün ve seçilen dönemin saatlere göre satışı aynı tarihlerle ilgili rapora bağlanır. Açık masa sayısı canlıdır, dönemden etkilenmez.',KD,T(W+'pano/panoCanliDagilim.test.tsx','dönemin saatleri ve dönemden bağımsız açık masa; rapor bağlantısı aynı tarihleri taşır')),
 'kurulum-rapor-25':('eşit','Dikkat isteyen durumlar ilgili sayfaya bağlanır. Yüksek ikram ve iptal uyarısı açılınca fişi, masası, kişisi ve tutarı; reçete uyarısında birimi yanlış reçeteler görünür.',KD,T(W+'overview.test.tsx','uyarının dayandığı fişler ve reçeteler isteyince açılır; yapan bilinmiyorsa fişi açan yerine yazılmaz')),
@@ -118,7 +118,6 @@ Y={
 'bildirim-mobil-86':(None,'Yeni kullanıcı ve kurulum, seçilen dönemde gün, hafta ve ay kırılımıyla görünür; aynı dönem ve kırılım dosyaya iner.','Yıl kırılımı, bir yıldan uzun dönem ve yöntem bazında yükleme yok.',T(W+'loyalty/appReport.test.tsx','hafta seçilince dönemin günleriyle okur ve dosya aynı dönem ve dağılımla iner')),
 'simpra-rapor-personel-44':(None,'Çalışan e-posta daveti ve parolayla ya da süreli QR okutarak girer. Yönetici cihazı ve son etkinliği görür, oturumu kapatır.','Telefon uygulaması sürümünü yollamadığı için yönetici sürümü göremez.',T(W+'person/memberSignIn.test.tsx','QR bir kez gösterilir; kullanılınca "bağlandı" yazar'.split(' "')[0],'oturumlar listelenir; tek oturum ve hepsi onayla kapanır')),
 'simpra-musteri-baglanti-58':(None,'Şube, personel, vardiya, satış, stok ve ürün okunur; ürün, müşteri, adisyon ve paket siparişi yazılır. İzinler panelde anahtar açılırken tek tek seçilir. Satış denemeli kipte de yollanır.','Ayrı test ortamı yok.',T(W+'api-access/webhooks.test.tsx','ödeme izni adisyon iznini de seçer; izin seçilmeden anahtar açılmaz')),
-'simpra-ek-8':(None,'Ürüne hazırlama süresi yazılır. Hedef ve uyarı süresi mutfak istasyonuna verilir; mutfak kartı süreyi aşınca renk değiştirir.','Mutfak ekranı ürünün kendi süresini hedef almıyor. Süre listesini dış programa veren bağlantı yok.',None),
 'simpra-ek-7':('eşit','Bağlı uygulama açık adisyona not ekler; izni panelde anahtar açılırken verilir.',SD,T(W+'api-access/webhooks.test.tsx','ödeme izni adisyon iznini de seçer; izin seçilmeden anahtar açılmaz')),
 'simpra-urun-stok-110':('eşit','Dış program ürün, seçenek ve fiyat yazar; izin panelde anahtar açılırken seçilir, okuma anahtarı yazamaz.',SD+" Çok dilli ad, ek barkod, görsel ve reçete dışarıdan yazılmaz.",T(W+'api-access/webhooks.test.tsx','okuma anahtarında yazma izinleri gönderilmez')),
 'isletme-43':('eşit','Yıldız, evet ya da hayır, seçmeli ve kısa metin soruları; çeviri ve sürükleyerek sıralama. Yanıtlar tek tek ya da birlikte görüldü işaretlenir, görülmemişler süzülür, yanıt şikâyete çevrilir.',KD,T(P+'delivery/FeedbackSeen.test.tsx','görülmemişler sunucudan süzülür, toplam sayı düğmede yazar ve hepsi birlikte işaretlenir','sorular tutamaçla sıralanır ve yeni sırayla kaydedilir')),
@@ -129,15 +128,29 @@ Y={
 'simpra-urun-stok-115':('eşit','Kira ve elektrik gibi giderler girilir, ödendi ya da atlandı diye işaretlenir. İstenirse dönemi gelince faturası kendiliğinden açılır.',KD+" Simpra gider kaydı kanıtlanmadı.",T(W+'finance/recurringDetail.test.tsx','ayar KDV oranıyla kaydedilir; geçersiz oran gönderilmez','açık faturası olan ödeme ödendi ya da atla denmeden faturaya götürür; ötekinin faturası elle açılır')),
 'simpra-rapor-personel-49':('eşit','PIN ekranındaki süreli QR telefonla okutulunca kasaya girilir. Kişi için PIN kapatılıp yalnız QR ile giriş seçilir; PIN açık olanlar internet yokken PIN kullanır.',SD,T(W+'person/personPosPin.test.tsx','yalnız QR ayarı açıkken PIN verilemez ve değişiklik onaysız gönderilmez (%s)')+' · '+T(P+'offline/offlinePin.test.ts','yalnız QR durumunda eski PIN giriş vermez ve kayıt yeniden oluşmaz')),
 'bildirim-mobil-73':('eşit','Üye uygulamadan serbest öneri yazar; işletme panelden yanıtlar, yanıt uygulamada ve telefonda görünür. Ziyaret değerlendirmesi, QR menüde sorulu form ve sorumlusu ile süresi olan şikâyet takibi de var.',KD,T(P+'MemberAppMore.test.tsx','öneri: yanıtı kaybolan gönderim aynı kimlikle yinelenir; işletmenin yanıtı görünür')+' · '+T(W+'pos/complaints/ComplaintsPage.test.tsx','uygulama önerisi: gönderen üye yazar, açıklama beklemeden uygulamadan yanıtlanır')),
+'simpra-ek-8':(None,'Ürüne hazırlama süresi yazılır; mutfak ekranı kartı ve her ürünü kendi süresine göre uyarır. Süresi olmayan ürün istasyonun hedefini kullanır.','Süre listesini dış programa veren bağlantı yok.',T(P+'kds/KdsPage.test.tsx','gecikmeyi her ürünün kendi gönderim zamanı ve hedefine göre süzer')),
+'isletme-33':('eşit','Önek, başlangıç ve sandalye sayısıyla bir seferde 200 masaya kadar açılır. Bağlantı koparsa ikinci kez eklenmez.',ID,T(W+'pos/posFloor.test.tsx','200 masa isteğini bir kez yollar ve sığan masa sayısını gösterir','toplu ekleme yanıtı kaybolunca planı yeniden okuyup kontrol edilene kadar ikinci gönderimi durdurur')),
+'simpra-satis-47':('eşit','İlk adisyon numarası satış ekranı ayarlarından yazılır; numara geri gitmez.',SD,T(W+'pos/posSettings.test.tsx','hatalı giriş varken diğer tercihleri kaydetmez, üst sınırı sayı olarak gönderir')),
+'simpra-satis-102':('eşit','Her terminalde görünecek bölümler ve açılış bölümü seçilir; masalı ya da hızlı satış ayrıca kapatılır. Seçilmeyen bölümün masası o cihazdan açılmaz.',SD,T(W+'pos/posSettings.test.tsx','yalnız seçilen bölümü kaydeder, görünmeyen açılış bölümünü ve arşivi dışarıda tutar')),
+'simpra-urun-stok-62':('eşit','Şube adı, adresi, konumu ve giriş-çıkış alanı girilir. Kasanın açık kalma süresi ve kasada birikebilecek nakit şube başına seçilir; sınır aşılınca kasa uyarır, satış durmaz. Diğer ayarlar kendi sayfalarındadır.',SD,T(P+'PosScreen.test.tsx','sınır aşımında kasa tutarını göstermeden uyarır ve nakit ödemeyi açık tutar')),
+'simpra-musteri-baglanti-9':('eşit','Tek seferde 1-10.000 tek kullanımlık kod, istenirse ön ekle üretilir. Kodla aranır, sıralanır, süzülür, iptal edilir; CSV ve Excel iner. Art arda yanlış kod girilince deneme bir süre durur.',SD,T(W+'pos/posPromos.test.tsx','kodlar: ön ekle üretir, kodla arar, sıralar; oluşturma ve kullanılma tarihini ayrı gösterir')),
+'bildirim-mobil-80':('eşit','Tek kullanımlık kodlar topluca üretilir; kullanıldı, ayrıldı ve iptal durumu, oluşturma ve kullanım tarihi ayrı görünür, sıralama seçilir.',KD,T(W+'pos/posPromos.test.tsx','kodlar: ön ekle üretir, kodla arar, sıralar; oluşturma ve kullanılma tarihini ayrı gösterir')),
+'bildirim-mobil-1':('eşit','Zilde son 50 bildirim, Tümü ve Okunmamış seçimi, yeni ya da eski sırası, açmadan okundu sayma ve onayla silme var. Bildirime basınca ilgili sayfa açılır.',KD+' Kardo dosyayı zilden indirir, bizde dosyanın sayfası açılır ve oradan iner.',T(C+'notifications.test.tsx','zilde yalnız okunmamışlar süzülür, eskiden yeniye sıralanır; satır açmadan okundu sayılır, onayla silinir')),
+'isletme-111':(None,'Kasada tahsilat, tutar ya da yüzdeyle indirim, borç sınırı ve hareketler var. Yanlış tahsilat gerekçeyle geri alınır; bağlantı koparsa para ikinci kez verdirilmez.','Kardo %100 indirime izin veriyor; bizde en az bir kuruş tahsilat gerekir.',T(P+'payment/AccountCollection.test.tsx','yüzdeyi brüt tutardan kuruşa yuvarlar ve yalnız hesaplanan indirimi yollar','kayıp geri alma yanıtını aynı hareketten doğrular, ikinci kez para verdirmez')),
 }
-Kx=['ileri','eşit','eksik','bilinmiyor'];yon=None;say=collections.defaultdict(collections.Counter);hz=[];ks=[];done=set()
+Kx=['ileri','eşit','eksik','bilinmiyor'];yon=None;say=collections.defaultdict(collections.Counter);hz=[];ks=[];done=set(); ERTELE=set((__import__('os').environ.get('ERTELE') or '').split(',')); dus=[]
 for i,l in enumerate(s):
     if l.startswith('## '):
         m=re.match(r'## (\d+)\. ',l); yon=int(m[1]) if m else None
     m=re.match(r'\| ([a-z][a-z-]*-\d+) \|',l)
     if not(m and yon): continue
     k=m[1]; c=re.split(r'(?<!\\)\|',l); assert len(c)==10
-    if k in Y:
+    if k in Y and __import__('os').environ.get('AYIR'):
+        for g,ns in re.findall(r'(apps/\S+?\.(?:e2e-spec|spec|test)\.tsx?) ("[^·]*)',Y[k][3] or ''):
+            o=oku(g) or ''
+            if not all(n in o for n in re.findall(r'"([^"]+)"',ns)): ERTELE.add(k)
+    if k in Y and k in ERTELE: dus.append(k); done.add(k)
+    elif k in Y:
         st,b,f,ev=Y[k]; assert c[6].strip()=='eksik',k; done.add(k)
         for q in re.findall(r'docs/sozlesme/[\w-]+\.md',b or ''): assert oku(q),q
         for g,ns in re.findall(r'(apps/\S+?\.(?:e2e-spec|spec|test)\.tsx?) ("[^·]*)',ev or ''):
@@ -159,8 +172,10 @@ for i,l in enumerate(s):
     if m: r=say[int(m[1])]; s[i]=f"| {m[1]}. {m[2]} | "+' | '.join(str(r[k]) for k in Kx)+f" | {sum(r.values())} |"
     elif l.startswith('| **Toplam**'): s[i]='| **Toplam** | '+' | '.join(f'**{q[k]}**' for k in Kx)+f" | **{sum(q.values())}** |"
 t='\n'.join(s)
-yeni=sum(1 for v in Y.values() if v[0]=='eşit'); t,n0=re.subn(r'Son güncelleme: [^\n]*? 30\. güncellemede [^\n]*?eşit oldu\.',f'Son güncelleme: {__import__('os').environ['TARIH']}. 31. güncellemede hediye kartı, döviz, iade, yardım, bildirim, ana sayfa uyarıları, şube kopyalama, duyuru, şube favorisi ve sabit gider faturası işlendi; {yeni} satır eşit oldu.',t); assert n0==1
+yeni=sum(1 for k,v in Y.items() if v[0]=='eşit' and k not in ERTELE); t,n0=re.subn(r'Son güncelleme: [^\n]*? 30\. güncellemede [^\n]*?eşit oldu\.',f'Son güncelleme: {__import__('os').environ['TARIH']}. 31. güncellemede hediye kartı, döviz, iade, yardım, bildirim, ana sayfa uyarıları, şube kopyalama, duyuru, şube favorisi ve sabit gider faturası işlendi; {yeni} satır eşit oldu.',t); assert n0==1
 t,n=re.subn(r'\*\*\d+\*\* "eksik" satırın sunucusu hazır ve testli, yalnız ekranı bekliyor; \d+ satırda',f'**{len(hz)}** "eksik" satırın sunucusu hazır ve testli, yalnız ekranı bekliyor; {len(ks)} satırda',t); assert n==1
 
 if len(__import__('sys').argv)>2: open(p,'w').write(t)
 print(yeni,q,sum(q.values()),len(hz),len(ks))
+
+print('ERTELENEN',','.join(dus))

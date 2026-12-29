@@ -1,5 +1,4 @@
 /** Bir lira, bir euro işletmesi: hangi rapor iki birimi tek rakamda topluyor? Tutarlar ayırt edilebilir: 123,45 ve 77,77. */
-// Ortam: TEK=1 tek işletmede birim değişir; PRIM=1 prim planı; KISI=1 personel kartı; KIMLIK=1 tek kimlikli yollar (/tmp/uclar-id.txt); DISA=1 indirme yolları (/tmp/uclar-disa.txt); SON=1 satış raporları; EKRAN=/panel/… sayfada arar. /tmp/uclar.txt: apps/api/src içindeki kimliksiz @Get yolları.
 import { writeFileSync, readFileSync } from 'node:fs';
 import { ownerApi, terminalApi } from '../lib/http.mjs';
 import { sql } from '../lib/db.mjs';
@@ -9,12 +8,12 @@ export default { name: 'zyz', title: 'Raporlarda karışık para birimi', timeou
   const { owner, terminals: [t1], staff } = await seed(); const api = ownerApi(owner);
   await sql("UPDATE accounts SET business_model='FRANCHISE' WHERE id=$1", [owner.accountId]);
   for (const m of ['FINANCE', 'STOCK', 'LOYALTY', 'CHANNELS', 'AI', 'PAYROLL', 'FRANCHISE', 'BONUS', 'SHIFTS']) await api.put(`/modules/${m}`, { enabled: true }).catch(() => {});
-  const b2 = await api.post('/businesses', { name: 'Berlin' }); const br2 = await api.post('/branches', { businessId: b2.id, name: 'Berlin Şube' }); await api.patch(`/businesses/${b2.id}`, { currency: 'EUR' });
+  const b2 = await api.post('/businesses', { name: 'Berlin' }); const br2 = await api.post('/branches', { businessId: b2.id, name: 'Berlin Şube' }); await sql("UPDATE businesses SET currency='EUR' WHERE id=$1", [b2.id]);
   await api.put('/pos/settings', { businessId: b2.id, settings: { askGuestCount: false } }).catch((e) => t.log(e.message));
   const o2 = process.env.TEK ? owner : { ...owner, businessId: b2.id, branchId: br2.id }; const t2 = await newTerminal(o2, 'Kasa Berlin');
   const mid = ((r) => (r.rows ?? r)[0].id)(await sql('SELECT id FROM memberships WHERE account_id=$1 AND user_id=$2', [owner.accountId, owner.userId])); await api.put(`/pos/staff/${mid}/pin`, { pin: '8642' });
   for (const [o, term, fiyat, birim] of [[owner, t1, 12345, 'TRY'], [o2, t2, 7777, 'EUR']]) {
-    if (process.env.TEK && birim === 'EUR') await api.patch(`/businesses/${owner.businessId}`, { currency: 'EUR' });
+    if (process.env.TEK && birim === 'EUR') await sql("UPDATE businesses SET currency='EUR' WHERE id=$1", [owner.businessId]);
     const c = await api.post('/pos/menu/categories', { businessId: o.businessId, name: 'Deneme ' + birim }); const it = await api.post('/pos/menu/items', { businessId: o.businessId, name: 'Deneme ürün ' + birim, price: fiyat, taxRateBp: 1000, menuCategoryId: c.id });
     const { page: p } = await t.newDevice('Kasa ' + birim); await pair(p, term.code).catch(() => {}); await sleep(800); const d = await deviceToken(p); const k = terminalApi(d, await terminalApi(d).login(mid, '8642')); await k.ensureDrawer();
     const a = await k.post('/pos/tickets', { clientOpId: crypto.randomUUID() }); const id = (a.ticket ?? a).id; await k.cmd(id, { type: 'ADD_ITEM', menuItemId: it.id, quantity: 1 });
