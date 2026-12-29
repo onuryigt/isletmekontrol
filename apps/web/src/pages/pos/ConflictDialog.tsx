@@ -16,8 +16,8 @@ import { FONT_DISPLAY } from '../../design/tokens';
 import { timeOf } from '../../lib/format';
 import { useOffline } from './offline/OfflineContext';
 import { paymentDecisionKey, type OutboxEntry } from './offline/outbox';
-import { fmtMoney } from '../../lib/format';
-import { CASH_DECISION_NOTICE, type ConflictOption, OPTION_HINT, OPTION_LABEL, paymentReview, payOptionText } from './offline/rebase';
+import { fmtRecordedMoney } from '../../lib/format';
+import { CASH_DECISION_NOTICE, type ConflictOption, OPTION_HINT, OPTION_LABEL, paymentBalanceMessage, paymentReview, payOptionText } from './offline/rebase';
 
 /** POS-10b: geri alınamayan seçenekler ikinci dokunuşla onaylanır. */
 const CONFIRM: ConflictOption[] = ['discard', 'keep_server', 'pay_part_refunded', 'pay_diff_refunded', 'pay_diff_kept'];
@@ -90,9 +90,14 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
 
   const dropCount = confirm === 'discard' && ticketLevel ? affected.filter((x) => x.cmd?.type !== 'PAY').length : 1;
   const pay = c.kind === 'payment' ? c.pay : undefined;
+  const currency = pay?.currency ?? entry.paymentCurrency;
+  const money = (n: number) => fmtRecordedMoney(n, currency);
+  // Eski kayıtta başlığa sabit lira simgesi yazılmış olabilir.
+  const message = pay && c.message?.startsWith('Ödeme işlenemedi: sunucuda kalan ')
+    ? paymentBalanceMessage({ ...pay, currency }) : c.message;
   const text = (o: ConflictOption) => {
     if (entry.cashDiffRequest && !review) return { label: 'Onaylı kasa farkı kaydını tamamla', hint: 'Aynı kayıt gönderilir. Müşteriye ikinci kez para vermeyin.' };
-    return pay ? payOptionText(o, pay, fmtMoney) : { label: OPTION_LABEL[o], hint: OPTION_HINT[o] };
+    return pay ? payOptionText(o, pay, money) : { label: OPTION_LABEL[o], hint: OPTION_HINT[o] };
   };
   return (
     <Box component="section" aria-label={`Çakışma: ${name}`} sx={{ p: 1.5, borderRadius: '12px', border: `1px solid ${ds.critSoft}`, bgcolor: ds.surface }}>
@@ -100,7 +105,7 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
         <ReportProblemOutlinedIcon sx={{ color: ds.crit, mt: '2px' }} aria-hidden />
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <Typography fontWeight={700}>{name}</Typography>
-          <Typography sx={{ fontWeight: 600 }}>{c.code === 'POS_CASH_DECISION_REQUIRED' ? translateNotice(CASH_DECISION_NOTICE.tr, CASH_DECISION_NOTICE.en) : paymentReview(c.code, c.message) || c.message}</Typography>
+          <Typography sx={{ fontWeight: 600 }}>{c.code === 'POS_CASH_DECISION_REQUIRED' ? translateNotice(CASH_DECISION_NOTICE.tr, CASH_DECISION_NOTICE.en) : paymentReview(c.code, c.message) || message}</Typography>
           <Typography variant="body2" color="text.secondary">
             {entry.staffName} · {timeOf(entry.createdAt)} · {rt.describe(entry)}
           </Typography>
@@ -109,18 +114,18 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
       {entry.cashDiffRequest && !review && (
         <Alert severity="warning" role="note" aria-label="Onaylanan kasa farkı" sx={{ mt: 1 }}>
           {entry.cashDiffRequest.resolution === 'REFUNDED' ? 'İade kaydı' : 'Kasada kalan fark'}
-          {' · '}<b>{fmtMoney(entry.cashDiffRequest.amount)}</b>
+          {' · '}<b>{money(entry.cashDiffRequest.amount)}</b>
           {entry.cashDiffRequest.reason === 'OVERPAID' && pay?.remaining != null && (
-            <Box>Adisyona işlenecek tutar · <b>{fmtMoney(pay.remaining)}</b></Box>
+            <Box>Adisyona işlenecek tutar · <b>{money(pay.remaining)}</b></Box>
           )}
           <Box>Sunucudan yanıt bekleniyor. Yeniden para almayın veya iade yapmayın.</Box>
         </Alert>
       )}
       {pay && !review && !entry.cashDiffRequest && (
         <Alert severity="info" icon={false} sx={{ mt: 1 }} role="note">
-          Bu cihazda alınan: <b>{fmtMoney(pay.amount)}</b>
-          {pay.expectedRemaining !== null ? ` (o an kalan ${fmtMoney(pay.expectedRemaining)})` : ''}.{' '}
-          {pay.closed ? 'Adisyon artık açık değil.' : pay.remaining !== null ? `Sunucudaki güncel kalan: ${fmtMoney(pay.remaining)}.` : ''} Ödeme kaydı silinmez: ya adisyona işlenir ya kasa farkı olarak kaydedilir.
+          Bu cihazda alınan: <b>{money(pay.amount)}</b>
+          {pay.expectedRemaining !== null ? ` (o an kalan ${money(pay.expectedRemaining)})` : ''}.{' '}
+          {pay.closed ? 'Adisyon artık açık değil.' : pay.remaining !== null ? `Sunucudaki güncel kalan: ${money(pay.remaining)}.` : ''} Ödeme kaydı silinmez: ya adisyona işlenir ya kasa farkı olarak kaydedilir.
         </Alert>
       )}
       {items.length > 0 && (

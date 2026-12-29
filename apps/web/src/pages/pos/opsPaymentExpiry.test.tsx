@@ -3,6 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
 import type { LiveHub } from './floorHooks';
 import type { PosApi } from './posApi';
+import { OfflineRuntime } from './offline/runtime';
+import type { PriceRules } from './automaticPricing';
 import { OPS_TTL, Snapshots } from './offline/snapshots';
 import { useTerminalOps } from './opsHooks';
 
@@ -92,4 +94,44 @@ it.each(['kısıt', 'ret'] as const)('geç okunan eski izin sunucunun kararını
   expect(result.current.paymentRestrictions).toEqual(expected);
   await act(async () => { finish([]); await disk; });
   expect(result.current.paymentRestrictions).toEqual(expected);
+});
+
+it('menü birimi değişince fiyat kurallarının ilk alınma süresi uzamaz', async () => {
+  vi.useFakeTimers();
+  const rt = terminal();
+  const ops = vi.fn().mockResolvedValue({ policy: {}, can: {} });
+  const api = { ops } as unknown as PosApi;
+  const live = { subscribe: () => () => {} } as unknown as LiveHub;
+  const { rerender } = renderHook((code) => useTerminalOps(api, live, () => false, 'personel', true, code), { initialProps: 'EUR' });
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  const first = rt.notePricing.mock.calls.at(-1)?.[0];
+  expect(first?.currency).toBe('EUR');
+  await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+  rerender('USD');
+  expect(rt.notePricing.mock.calls.at(-1)?.[0]).toMatchObject({ currency: 'USD', fetchedAt: first.fetchedAt });
+  expect(ops).toHaveBeenCalledTimes(1);
+});
+
+it.each([undefined, 'USD'])('kesintide eski fiyat kaydının birimi eksikse terminalden tamamlanır (%s)', async currency => {
+  const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: null, fetchImpl: vi.fn(), getDeviceToken: () => 'ipt', getSessionToken: () => null });
+  await rt.outbox.ready;
+  rt.setTerminal('terminal', { businessId: 'isletme', accountId: 'hesap' });
+  const fetchedAt = Date.now() - 2000;
+  const cached = { currency, policy: {}, fetchedAt, expiresAt: fetchedAt + 60000 } as PriceRules;
+  rt.conn.setBrowserOnline(false);
+  const key = 'pricing:["hesap","isletme","terminal"]';
+  await rt.snapshots.save(key, cached);
+  await rt.snapshots.save('pricing:["hesap","isletme","baska"]', { ...cached, currency: 'TRY' });
+  offline.mockReturnValue({ rt });
+  const api = { ops: vi.fn().mockRejectedValue(new ApiError(0, 'Kesinti')) } as unknown as PosApi;
+  const live = { subscribe: () => () => {} } as unknown as LiveHub;
+  const ui = renderHook(() => useTerminalOps(api, live, () => false, 'personel', true, 'EUR'));
+  try {
+    await act(async () => {});
+    expect(rt.pricing).toMatchObject({ offline: true, currency: currency ?? 'EUR', fetchedAt, expiresAt: cached.expiresAt });
+    expect(rt.snapshots.peek(key)?.currency).toBe(currency);
+  } finally {
+    ui.unmount();
+    rt.stop();
+  }
 });

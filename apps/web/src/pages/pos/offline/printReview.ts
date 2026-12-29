@@ -3,6 +3,7 @@ import type { PosDb } from './idb';
 
 // Gerçek ödeme kuyruğundan ayrı tutulur. Bu kayıt hiçbir zaman PAY'e dönüşmez.
 export interface PrintReview {
+  paymentCurrency?: string;
   external?: 'ASK' | 'CHARGED';
   // Sonucu belirsiz veya yolda olan kapatmalar. Eski true kaydı da bir denemedir.
   closingExternal?: true | number;

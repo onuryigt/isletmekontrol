@@ -850,7 +850,7 @@ it('inceleme açıkken kasiyer değişirse önceki kasiyerin kapatma ekranı dev
 async function remoteReview(member: string, supported = true) {
   const ctx = await recovered(member, supported);
   const { rt, entry, command, query, ticket } = ctx;
-  const remote = { ...entry, originTerminalId: 'remote', originTerminalName: 'Teras', card: true,
+  const remote = { ...entry, paymentCurrency: 'TRY', originTerminalId: 'remote', originTerminalName: 'Teras', card: true,
     scope: undefined, recovery: undefined };
   await rt.printReviews.remove('k', 'op');
   await rt.printReviews.restore(remote);
@@ -1582,4 +1582,15 @@ it('nakit kaydına erişim reddedilince yetkili personele yönlendirir ve kayıt
   expect(await screen.findByText(/Yetkili personel giriş/)).toBeVisible();
   expect(await rt.printReviews.interrupted('k')).toHaveLength(1);
   expect(command).toHaveBeenCalledOnce();
+});
+
+it.each([['EUR', '€35,00'], [undefined, '35,00']] as const)('yarım kalan kart işleminde kayıt birimini korur (%s)', async (paymentCurrency, display) => {
+  const { rt, remote } = await remoteReview('first');
+  await rt.printReviews.remove('k', 'op');
+  await rt.printReviews.restore({ ...remote, paymentCurrency });
+  render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog).toHaveTextContent(display);
+  expect(dialog).not.toHaveTextContent('₺');
 });

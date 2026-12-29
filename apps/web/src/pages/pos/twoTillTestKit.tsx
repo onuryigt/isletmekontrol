@@ -238,8 +238,8 @@ export interface Kasa {
 /** Cihaza inen menü (varsayılan: ortak menü, o cihazın adıyla). */
 export type MenuSec = (terminalId: string) => SalePackage;
 
-function kasaAc(srv: Server, id: string, ad: string, rol: 'hub' | 'client', o: { depo?: IDBFactory; payButtons?: PayButton[]; kartSonra?: boolean; menu?: MenuSec; masasiz?: boolean } = {}): Kasa {
-  const terminal = { ...home.terminal, id, name: ad };
+function kasaAc(srv: Server, id: string, ad: string, rol: 'hub' | 'client', o: { depo?: IDBFactory; payButtons?: PayButton[]; kartSonra?: boolean; menu?: MenuSec; currency?: 'TRY' | 'EUR'; masasiz?: boolean } = {}): Kasa {
+  const terminal = { ...home.terminal, id, name: ad, currency: o.currency ?? home.terminal.currency };
   const yanit = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
   const ag = { kopuk: false };
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -350,7 +350,7 @@ export async function ikinciyiYenidenAc(s: Sahne): Promise<Kasa> {
 }
 
 /** Kasaları internet varken açar, rolleri öğrenmelerini bekler. */
-export async function sahne(o: { anaMenusu?: boolean; payButtons?: PayButton[]; ownTicket?: boolean; ikinci?: boolean; kartSonra?: boolean; menu?: MenuSec; masasiz?: boolean } = {}): Promise<Sahne> {
+export async function sahne(o: { anaMenusu?: boolean; payButtons?: PayButton[]; ownTicket?: boolean; ikinci?: boolean; kartSonra?: boolean; menu?: MenuSec; currency?: 'TRY' | 'EUR'; masasiz?: boolean } = {}): Promise<Sahne> {
   let fark = 0;
   const gercek = Date.now.bind(Date);
   const saat = vi.spyOn(Date, 'now').mockImplementation(() => gercek() + fark);
@@ -360,19 +360,20 @@ export async function sahne(o: { anaMenusu?: boolean; payButtons?: PayButton[]; 
   const kabuk = new Kabuk();
   const acik: Kasa[] = [];
   const ac = (id: string, ad: string, rol: 'hub' | 'client', depo?: IDBFactory) => {
-    const k = kasaAc(srv, id, ad, rol, { depo, payButtons: o.payButtons, kartSonra: o.kartSonra, menu: o.menu, masasiz: o.masasiz });
+    const k = kasaAc(srv, id, ad, rol, { depo, payButtons: o.payButtons, kartSonra: o.kartSonra, menu: o.menu, currency: o.currency, masasiz: o.masasiz });
     acik.push(k);
     return k;
   };
   const ana = ac(ANA, 'Kasa 1', 'hub');
-  await ana.q.findByRole('button', { name: /^Tost, ₺/ }, { timeout: 20_000 });
+  const tostAdi = o.currency === 'EUR' ? /^Tost, €/ : /^Tost, ₺/;
+  await ana.q.findByRole('button', { name: tostAdi }, { timeout: 20_000 });
   await waitFor(() => expect(localStorage.getItem(HUB_KEYS.state)).not.toBeNull(), { timeout: 20_000 });
   // İki sanal cihaz aynı localStorage'ı kullanıyor. Ana kasa kendi paketinden
   // fiyat okuyacaksa ikinci ekran açıldıktan sonra özgün paketi geri koy.
   const key = POS_PACKAGE_KEY + '.TAKEAWAY';
   const anaMenu = o.anaMenusu ? localStorage.getItem(key) : null;
   const ikinci = o.ikinci ? ac(IKINCI, 'Kasa 2', 'client') : null;
-  if (ikinci) await ikinci.q.findByRole('button', { name: /^Tost, ₺/ }, { timeout: 20_000 });
+  if (ikinci) await ikinci.q.findByRole('button', { name: tostAdi }, { timeout: 20_000 });
   if (o.anaMenusu) {
     if (!anaMenu || JSON.parse(anaMenu).terminal.id !== ANA) throw new Error('Ana kasa menüsü bulunamadı');
     localStorage.setItem(key, anaMenu);
@@ -447,7 +448,7 @@ export async function anaKasayiKes(s: Sahne) {
 /** Kasada ürünleri ekler (kesinti sürerken); adisyon ana kasanın yayınına girince kimliği döner. */
 export async function adisyon(kasa: Kasa, urunler: string[], tutar: string): Promise<string> {
   const once = new Set(oku<Json>(HUB_KEYS.state, { tickets: [] }).tickets.map((t: Json) => t.id));
-  for (const ad of urunler) fireEvent.click(kasa.q.getByRole('button', { name: new RegExp(`^${ad}, ₺`) }));
+  for (const ad of urunler) fireEvent.click(kasa.q.getByRole('button', { name: new RegExp(`^${ad}, ${tutar.startsWith('€') ? '€' : '₺'}`) }));
   await waitFor(() => expect(kasa.q.getByLabelText('Toplam')).toHaveTextContent(tutar), { timeout: 20_000 });
   let id = '';
   await waitFor(() => {

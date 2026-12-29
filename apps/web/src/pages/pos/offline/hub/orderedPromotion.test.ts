@@ -46,3 +46,14 @@ it.each([[before, 11800], [start, 10800]] as const)('eşitleme sonrasında iki k
     expect(localTaxes(view, toLocalLines(view.lines)), name).toEqual(serverTaxes(server));
   }
 });
+
+it.each([['EUR', '€'], ['USD', '$'], ['TRY', '₺']])('kesintide indirim açıklaması kasanın biriminde kalır %s', (currency, symbol) => {
+  const defs = [autoPromo({ createdAt: start })];
+  const row = { id: 'a', menuItemId: 'cay', quantity: 1, total: 10000, orderedAt: after };
+  const rules = { ...rulesOf(defs), currency, offline: true };
+  const local = evaluateAutomatic(serverTicket([]), [row], items, rules, after);
+  expect(local.result?.notes[0]?.text).toContain('10,00 ' + symbol);
+  const server = serverPrice([{ id: 'a', item: 'cay', qty: 1, tax: 1000, unit: 10000, at: after }], { currency }, defs);
+  expect(local.result?.notes[0]?.text).toBe(server.promo.notes[0]?.text);
+  expect(local.result?.notes[0]?.amount).toBe(1000);
+});

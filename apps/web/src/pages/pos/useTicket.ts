@@ -101,7 +101,7 @@ const PAID_ELSEWHERE = {
 export function useTicket(
   api: PosApi,
   items: ReadonlyMap<string, SaleItem>,
-  opts?: Pick<CommandQueueOptions, 'retryDelays' | 'sleep' | 'onResult'> & { timezone?: string; /** Kesikte kasadan basım sorunu (kasiyere gösterilir). */ onLocalPrint?: (text: string) => void },
+  opts?: Pick<CommandQueueOptions, 'retryDelays' | 'sleep' | 'onResult'> & { currency?: string; timezone?: string; /** Kesikte kasadan basım sorunu (kasiyere gösterilir). */ onLocalPrint?: (text: string) => void },
   groups?: ReadonlyMap<string, SaleOptionGroup>,
   /** POS-3: masa planından açılan adisyonla başla. */
   initial: Ticket | null = null,
@@ -492,6 +492,7 @@ export function useTicket(
         opId, terminalId: rt.terminalId, ticketId: tid, kind: 'COMMAND', cmd, membershipId: staff.membershipId, staffName: staff.name,
         // Harici cihazdan kesintide çekilen kart, bağlantı dönse de eşleme kuyruğuna aittir.
         createdAt: new Date().toISOString(), offline: rt.offline || !!cmd.matchLater, closes,
+        paymentCurrency: before.currency ?? optsRef.current?.currency,
       };
       // §24: ikinci kasa ana kasa yolundaysa nakit, parayı almadan (fiş, çekmece) ÖNCE ana kasadan
       // kısa süreli ayırma istenir (ödeme oluşmaz). Para alınınca kesin kayıt fiş işaretiyle gider.
@@ -629,7 +630,7 @@ export function useTicket(
             beforePayment: async () => {
               await rt.printReviews.begin({
                 opId, ticketId: tid, terminalId: draft.terminalId, ticket: rt.ticketName(tid),
-                membershipId: staff.membershipId, staffName: staff.name, amount: cmd.amount ?? left, card: !!cmd.matchLater, at: draft.createdAt,
+                membershipId: staff.membershipId, staffName: staff.name, amount: cmd.amount ?? left, card: !!cmd.matchLater, at: draft.createdAt, paymentCurrency: draft.paymentCurrency,
               });
               reserved = true;
               // Disk yazımı beklerken başka sekme ödeme almış olabilir.
@@ -846,13 +847,14 @@ export function useTicket(
       throw new ApiError(409, PAID_ELSEWHERE.tr, 'POS_HUB_PAY_STALE', { words: PAID_ELSEWHERE });
     }
     const hold: NewOutboxEntry = {
+      paymentCurrency: ticket.currency ?? optsRef.current?.currency,
       opId: newOpId(), terminalId, ticketId: ticket.id, kind: 'COMMAND', membershipId: staff.membershipId,
       staffName: staff.name, createdAt: new Date().toISOString(), offline: false,
       cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: methodId, amount, expectedRemaining: remaining },
     };
     // Pencere gösterilmeden önce aynı kimlikle yeniden bulunabilecek bir iz bırak.
     await rt.printReviews.begin({
-      opId: hold.opId, ticketId: ticket.id, terminalId, membershipId: staff.membershipId, staffName: staff.name,
+      opId: hold.opId, paymentCurrency: hold.paymentCurrency, ticketId: ticket.id, terminalId, membershipId: staff.membershipId, staffName: staff.name,
       amount, at: hold.createdAt, ticket: rt.ticketName(ticket.id), card: true, confirmation: true,
       external: 'ASK', ...(local ? { reservedHere: true } : { reservedHub: true }), methodId, expectedRemaining: remaining, scope: externalScope(ticket), recovery: recoveryFields(intent),
     });
@@ -932,6 +934,7 @@ export function useTicket(
         }
       };
       const prepared = external.current;
+      const paymentCurrency = prepared?.paymentCurrency ?? (seen?.id === ticketId ? seen.currency : undefined) ?? optsRef.current?.currency;
       if (prepared && (prepared.cmd?.type !== 'PAY' || prepared.terminalId !== terminalId ||
           prepared.membershipId !== staff.membershipId || prepared.ticketId !== ticketId || o.queue ||
           prepared.cmd.paymentMethodId !== cmd.paymentMethodId || prepared.cmd.amount !== cmd.amount ||
@@ -950,6 +953,7 @@ export function useTicket(
       const simpleCash = !!o.cashFallback && !cmd.approval && (!cmd.mode || cmd.mode === 'AMOUNT' || cmd.mode === 'FULL') && !cmd.lines?.length;
       const opId = prepared?.opId ?? newOpId();
       return rt.printReviews.confirm({
+        paymentCurrency,
         ...(!o.queue && !o.card && { simpleCash, expectedRemaining,
           ...((o.cashMethod || o.cashFallback) && !simpleCash && !cashShare && { manualCash: true }),
           ...(cashShare && { cashShare }),
@@ -1070,7 +1074,7 @@ export function useTicket(
             }
           }
           retain();
-          await rt.rememberLostOp({ opId, ticketId, terminalId, methodId: cmd.paymentMethodId, tip: cmd.tip ?? 0, amount: cmd.amount ?? expectedRemaining, card: o.card, label: o.label ?? 'Ödeme', at: new Date().toISOString(), membershipId: staff.membershipId });
+          await rt.rememberLostOp({ opId, paymentCurrency, ticketId, terminalId, methodId: cmd.paymentMethodId, tip: cmd.tip ?? 0, amount: cmd.amount ?? expectedRemaining, card: o.card, label: o.label ?? 'Ödeme', at: new Date().toISOString(), membershipId: staff.membershipId });
           throw new ApiError(409, 'Ödemenin sonucu bilinmiyor. Yeniden tahsil etmeyin. Bağlantıyı ve ödeme geçmişini kontrol edin.', 'POS_PAY_UNKNOWN', { reviewOpId: opId });
         }
       });
