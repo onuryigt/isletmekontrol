@@ -219,6 +219,9 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
   const currency = /^[A-Z]{3}$/.test(code) ? code : '';
   const unit = currency === 'TRY' ? '₺' : currency;
   const amountLabel = (label: string) => unit ? `${label} (${unit})` : label;
+  const targets = transferChoices(state);
+  const target = targets.find(d => d.session === destination);
+  const transferSum = transferAmount(values.movement ?? '');
   const money = (amount: number) => fmtMoney(amount, currency);
   const input = (key: string, label: string) => <TextField key={key} label={label} size="small" value={values[key] ?? ''}
     error={key.startsWith('coin') && !validCount(values[key] ?? '')}
@@ -482,9 +485,6 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
     </Box>)}
   </Stack>;
   const s = state?.session;
-  const targets = transferChoices(state);
-  const target = targets.find(d => d.session === destination);
-  const transferSum = transferAmount(values.movement ?? '');
   const control = state?.control;
   const queued = state ? pendingQueues(state) : [];
   const acknowledged = queueAck && queued.length > 0;
