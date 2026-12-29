@@ -149,6 +149,34 @@ it('hizmet dışı kiosk bunu yazar; dakikada bir yenilenir ve açılınca başl
   expect(screen.getByRole('button', { name: 'Siparişe başla' })).toBeVisible();
 });
 
+it('önceki misafirin geç dönen hizmet dışı yanıtı yeni sepeti silmez', async () => {
+  vi.useFakeTimers();
+  let fail!: (error: Error) => void;
+  const pending = new Promise<never>((_, reject) => { fail = reject; });
+  const { api, bodies } = guest({}, () => pending);
+  const get = vi.fn().mockResolvedValueOnce(kioskOf({ idleSeconds: 15 }))
+    .mockResolvedValue(kioskOf({ idleSeconds: 15 }, { session: 'iki' }));
+  render(<SalesKiosk api={{ ...(api as object), get } as never} />);
+  await act(() => vi.advanceTimersByTimeAsync(10));
+  click('Siparişe başla');
+  click('Kola · Sepete ekle');
+  await act(() => vi.advanceTimersByTimeAsync(200));
+  click('Siparişi gönder');
+  expect(bodies('/order')[0]).toMatchObject({ session: 'bir' });
+  await act(() => vi.advanceTimersByTimeAsync(15_000));
+  click('Siparişe başla');
+  click('Burger · Sepete ekle');
+  await act(() => vi.advanceTimersByTimeAsync(200));
+  expect(bodies('/quote').at(-1)).toMatchObject({ session: 'iki' });
+  await act(async () => { fail(new ApiError(403, 'Hizmet dışı.', 'POS_KIOSK_OUT_OF_SERVICE')); });
+  expect(get).toHaveBeenCalledTimes(2);
+  expect(screen.getByText('Sepet · 1 ürün')).toBeVisible();
+  expect(bodies('/order')).toHaveLength(1);
+  click('Vazgeç ve başa dön');
+  await act(() => vi.advanceTimersByTimeAsync(10));
+  expect(screen.getByText('Siparişe başla')).toBeVisible();
+});
+
 it('boşta süresi panelden gelir', async () => {
   vi.useFakeTimers();
   const { api } = guest();

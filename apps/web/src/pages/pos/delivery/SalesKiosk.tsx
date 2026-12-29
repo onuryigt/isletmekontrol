@@ -7,7 +7,8 @@ import type { Client } from './types';
 
 export function SalesKiosk({ api }: { api: Client }) {
   const [turn, setTurn] = useState(0);
-  const reset = useCallback(() => setTurn(n => n + 1), []);
+  // Önceki oturumun geç yanıtı sonraki misafirin sepetini sıfırlamamalı.
+  const reset = useCallback(() => setTurn(n => n === turn ? n + 1 : n), [turn]);
   return <KioskSession key={turn} api={api} reset={reset} />;
 }
 
