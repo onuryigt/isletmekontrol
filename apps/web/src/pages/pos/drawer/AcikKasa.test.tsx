@@ -18,12 +18,12 @@ const shift = { id: 's', businessDate: '2026-01-02', openedBy: 'Ayşe', openedAt
 type Item = Omit<typeof pulse, 'openTooLong' | 'tills' | 'drawer'> & Partial<Pick<typeof pulse, 'openTooLong' | 'tills'>> & { drawer: object | null };
 
 /** Sunucu gibi: kural kaydedilince sonraki okumada yeni değer döner. */
-async function panel(item: Item = pulse, sessions: object[] = [], timeline: object[] = [], spotCountsToDecide: string[] = []) {
+async function panel(item: Item = pulse, sessions: object[] = [], timeline: object[] = [], spotCountsToDecide: string[] = [], days?: object[]) {
   const access = { ...ownerAccess(), modules: { POS: true } } as MyAccess;
   access.permissions = { ...access.permissions, POS_MANAGE: 'ACCOUNT', POS_REPORTS_VIEW: 'ACCOUNT' };
   const { api } = renderApp('/panel/satis-ekrani/kasa', { token: 'tok', accountId: ACCOUNT_ID, routes: {
     ...signedInRoutes(access), 'GET /pos-admin/drawers': () => [item],
-    ['GET /pos-admin/drawers/' + BRANCH_ID]: { stats, issues: [], manage: true, timeline, sessions, spotCountsToDecide },
+    ['GET /pos-admin/drawers/' + BRANCH_ID]: { stats, issues: [], manage: true, timeline, sessions, spotCountsToDecide, days },
     [`POST /pos-admin/drawers/${BRANCH_ID}/spot-counts/mid/decision`]: () => {
       spotCountsToDecide.splice(0);
       return { id: 'mid', approval: { decision: 'APPROVED', at: from, byName: 'Yönetici' } };
@@ -130,7 +130,7 @@ describe('Ana sayfadaki açık kasa satırı', () => {
 
   it.each(PANEL_LANGUAGES.filter(l => l !== 'tr'))('%s dilinde yeni metinler Türkçe kalmaz', async language => {
     await setLanguage(language, { remember: false });
-    for (const text of ['Çevrim içi ödeme', 'Sayımı onayla', 'Sayımı reddet', 'Sayılan türlerin farkı',
+    for (const text of ['İş günü', 'Kapatıldı', 'Yeniden açıldı', 'Yeniden açma nedeni', 'Z raporu', 'Çevrim içi ödeme', 'Sayımı onayla', 'Sayımı reddet', 'Sayılan türlerin farkı',
       'Her türün toplamını girin. Saymadığınızı boş bırakın. İade fazlaysa eksi tutar girin.',
       'Ara sayım', 'Beklenen nakit', 'Fark', 'Açık kasa uyarısı (saat)', 'Kasa açık kalma süresini aştı.', 'Kasa önceki iş gününden açık kaldı.',
       '1–48 saat. Boş bırakırsanız yalnızca iş günü bitince uyarı verilir.']) expect(t(text)).not.toBe(text);
@@ -150,4 +150,32 @@ it('panelde ayrı yetkili şubenin kapanmış vardiyasındaki sayımı onaylar',
   expect(calls.filter(c => c.method === 'POST')).toEqual([expect.objectContaining({
     path: '/pos-admin/drawers/' + BRANCH_ID + '/spot-counts/mid/decision', body: { decision: 'APPROVED' },
   })]);
+});
+
+it('yeniden açılan günün her kapanışını bir kez, şubenin saati ve gerekçesiyle gösterir', async () => {
+  const first = { businessDate: shift.businessDate, part: 1, closedBy: 'Ada', closedAt: '2026-01-02T22:00:00Z', zNo: 'Z-101',
+    reopenedAt: '2026-01-02T22:09:00Z', reopenedBy: 'Ece', reopenReason: 'Son teslimat eksik' };
+  const second = { businessDate: shift.businessDate, part: 2, closedBy: 'Can', closedAt: '2026-01-02T23:00:00Z', zNo: 'Z-102' };
+  await panel(pulse, [shift, { ...shift, id: 's2' }], [
+    { id: 'event', actor: 'Can', kind: 'DAY_REOPEN', createdAt: first.reopenedAt, amount: 0 },
+  ], [], [second, first, { ...second, businessDate: '2026-01-01', part: 1, zNo: 'Z-100' }]);
+  const history = screen.getByRole('region', { name: 'İş günü · 2026-01-02' });
+  const rows = within(history).getAllByRole('listitem');
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toHaveTextContent(/2026-01-03 01:00.*Ada.*Z-101/);
+  expect(rows[0]).toHaveTextContent(/Yeniden açıldı.*2026-01-03 01:09.*Ece.*Yeniden açma nedeni.*Son teslimat eksik/);
+  expect(rows[1]).toHaveTextContent(/2026-01-03 02:00.*Can.*Z-102/);
+  expect(rows[1]).not.toHaveTextContent('Yeniden açıldı');
+  expect(screen.queryByText(/Z-100/)).toBeNull();
+  expect(screen.queryByText('DAY_REOPEN')).toBeNull();
+  expect(screen.getAllByText('Yeniden açıldı')).toHaveLength(2);
+});
+
+it('yeni kapanış henüz yoksa onaylanmış gibi göstermez ve Z numarası uydurmaz', async () => {
+  await panel(pulse, [shift], [], [], [{ businessDate: shift.businessDate, part: 1, closedAt: from,
+    closedBy: 'Can', reopenedAt: '2026-01-02T03:00:00Z', reopenedBy: 'Ece', zNo: null }]);
+  const row = screen.getByRole('region', { name: 'İş günü · 2026-01-02' });
+  expect(within(row).getAllByRole('listitem')).toHaveLength(1);
+  expect(row).toHaveTextContent('Yeniden açıldı');
+  expect(row).not.toHaveTextContent(/Onaylandı|Z raporu|Yeniden açma nedeni/);
 });

@@ -114,7 +114,12 @@ export interface Pulse {
   noSale: number; ratio: number; past: number; alerts: string[]; missing: number; issues: Issue[]; drawer?: Rules; staleMinutes: number;
   diff: number; closing?: string; z: { zNo: string | null; total: number }[];
 }
+export interface DayPart {
+  businessDate: string; part: number; closedAt: string; closedBy: string; zNo?: string | null;
+  reopenedAt?: string | null; reopenedBy?: string | null; reopenReason?: string | null;
+}
 export interface Panel {
+  days?: DayPart[];
   spotCountsToDecide?: string[];
   stats: Stats; issues: Issue[]; manage: boolean; timeline: Entry[];
   /** `drawerName` yalnız çok kasalı şubede gelir (docs/sozlesme/cok-kasa.md). */
