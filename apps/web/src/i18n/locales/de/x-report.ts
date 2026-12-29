@@ -3,6 +3,10 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Açık adisyonlar ciroya dahil değildir. Ödemeler ön ödemedir.': 'Offene Bons zählen nicht zum Umsatz. Zahlungen gelten als Anzahlungen.',
+  'Açık adisyonlardaki ürünler': 'Artikel auf offenen Bons',
+  'Kapalı adisyonlar': 'Geschlossene Bons',
+  'Adisyon durumu doğrulanamadı. Raporu yenileyin.': 'Der Bonstatus konnte nicht überprüft werden. Aktualisieren Sie den Bericht.',
   '{toplam} satırın ilk {n} satırına göre yorumlandı.': 'Beruht auf den ersten {n} von {toplam} Zeilen.',
   'açık adisyon': 'offene Rechnungen',
   'Açık adisyon yok.': 'Keine offenen Rechnungen.',
