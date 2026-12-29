@@ -78,7 +78,13 @@ describe('kasada para birimi', () => {
     expect(cancelled.ticket.status).toBe('CANCELLED');
     const detail = (await k.M().get('/pos/receipts/' + lira).expect(200)).body;
     expect([detail.currency, detail.ticket.currency]).toEqual(['TRY', 'TRY']);
-    const list = (await k.M().get('/pos/receipts').expect(200)).body.rows;
+    const receipts = async (q: string) => (await k.M().get('/pos/receipts' + q).expect(200)).body;
+    const list = (await receipts('')).rows;
+    // Özet bütün sayfaları kapsar: birim yalnız ödenmiş fişlerin hepsinde aynıysa gelir.
+    expect((await receipts('?status=PAID')).summary).not.toHaveProperty('currency');
+    const number = (await get(lira)).number;
+    expect((await receipts('?number=' + number)).summary).toMatchObject({ currency: 'TRY', paidCount: 1 });
+    expect((await receipts('?status=CANCELLED')).summary).not.toHaveProperty('currency');
     expect(Object.fromEntries(list.filter((r: any) => [lira, avro].includes(r.id)).map((r: any) => [r.id, r.currency]))).toEqual({ [lira]: 'TRY', [avro]: 'EUR' });
 
     const other = (await k.kit.api(k.A).post('/pos/payment-methods').send({ businessId: k.A.businessId, kind: 'OTHER', name: 'Çek' }).expect(201)).body.id;

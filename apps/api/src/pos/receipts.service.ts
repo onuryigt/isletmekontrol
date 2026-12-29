@@ -9,7 +9,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { zonedInstant } from '../common/clock';
-import { PrismaService } from '../db/prisma.service';
+import { PrismaService, type Tx } from '../db/prisma.service';
 import { eventPayloadFor, seesCost } from '../stock/cost-access';
 import { assertClosedVisible, visibleClosed } from './closed-visibility';
 import { TERMINAL_EVENT_LABEL } from './event-labels';
@@ -95,6 +95,7 @@ export class PosReceiptsService {
         tx.posTicket.findMany({ where, include: INCLUDE, orderBy: [{ closedAt: 'desc' }, { number: 'desc' }], skip: (page - 1) * pageSize, take: pageSize }),
         tx.posTicket.aggregate({ where: { ...where, status: { in: status.filter(s => s === 'PAID') } }, _sum: { total: true, paidTotal: true, refundedTotal: true }, _count: true }),
       ]);
+      const currency = sums._count ? await sharedCurrency(tx, where) : null;
       return {
         from: range.fromDay,
         to: range.toDay,
@@ -103,7 +104,7 @@ export class PosReceiptsService {
         total,
         pages: Math.max(1, Math.ceil(total / pageSize)),
         /** Süzgece uyan ödenmiş adisyonların toplamı (sayfadan bağımsız). */
-        summary: { paidCount: sums._count, total: sums._sum.total ?? 0, paidTotal: sums._sum.paidTotal ?? 0,
+        summary: { ...(currency ? { currency } : {}), paidCount: sums._count, total: sums._sum.total ?? 0, paidTotal: sums._sum.paidTotal ?? 0,
           ...(sums._sum.refundedTotal ? { refundedTotal: sums._sum.refundedTotal, netTotal: (sums._sum.total ?? 0) - sums._sum.refundedTotal } : {}) },
         rows: (await withSaleCurrency(tx, rows)).map((t) => receiptRow(ticketView(t))),
       };
@@ -146,6 +147,14 @@ export class PosReceiptsService {
       };
     }, { snapshot: true });
   }
+}
+
+/** Süzgece uyan bütün ödenmiş fişlerin ortak birimi; biri farklıysa ya da satış kaydı yoksa null. */
+async function sharedCurrency(tx: Tx, where: Prisma.PosTicketWhereInput): Promise<string | null> {
+  const paid = await tx.posTicket.findMany({ where: { AND: [where, { status: 'PAID' }] }, select: { saleId: true } });
+  if (paid.some((t) => !t.saleId)) return null;
+  const found = await tx.$queryRaw<{ currency: string }[]>(Prisma.sql`SELECT DISTINCT currency FROM sales WHERE id = ANY(${paid.map((t) => t.saleId)}::uuid[])`);
+  return found.length === 1 ? found[0].currency : null;
 }
 
 /**
