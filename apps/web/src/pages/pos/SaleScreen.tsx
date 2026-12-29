@@ -2,7 +2,7 @@ import { CashWarning } from './drawer/CashWarning';
 import { ItemCurrency } from './itemCurrency';
 import { useLegacyMenu } from './useLegacyMenu';
 import { touchKeyboardDevice } from './keyboardPolicy';
-import { fmtMoney } from '../../lib/format';
+import { fmtMoney, fmtRecordedMoney } from '../../lib/format';
 import { lineNet } from './TicketOpsView';
 import { FiscalBadge, FiscalTools } from './FiscalTools';
 /**
@@ -2351,10 +2351,10 @@ export function SaleScreen({
             {closedPreview.lines.map(line => (
               <Box key={line.id} sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, mb: 1 }}>
                 <span>{quantityText(line.quantity, unitOf(line))} × {line.name}</span>
-                <span>{fmtMoney(lineNet(line), pkg?.terminal.currency)}</span>
+                <span>{fmtRecordedMoney(lineNet(line), closedPreview.currency)}</span>
               </Box>
             ))}
-            <Typography fontWeight={700}>{tr('Toplam', 'Total')} · {fmtMoney(closedPreview.total, pkg?.terminal.currency)}</Typography>
+            <Typography fontWeight={700}>{tr('Toplam', 'Total')} · {fmtRecordedMoney(closedPreview.total, closedPreview.currency)}</Typography>
           </DialogContent>
           <DialogActions>
             <Button sx={{ minHeight: 48 }} onClick={() => setClosedPreview(null)}>{tr('Kapat', 'Close')}</Button>
@@ -2437,6 +2437,7 @@ export function SaleScreen({
       <PaidScreen currency={pkg?.terminal.currency} persistent={rt.db.persistent} ticket={paid} onNew={newSale} onRefund={payAllowed && !paid?.queuedClose ? (t) => netGate('iade', () => payments.refund(t))() : undefined} onReopen={payAllowed && !paid?.queuedClose ? (t) => netGate('yeniden açma', () => payments.reopen(t))() : undefined} />
       <CustomerDialog open={customerOpen} current={view?.customerLabel ?? null} onClose={() => setCustomerOpen(false)} onSave={saveCustomer} />
       <TicketsDrawer
+        currency={pkg?.terminal.currency}
         onCompleteCount={drawerTickets === openTickets ? setCompleteCount : undefined}
         mode={drawer}
         tickets={drawerTickets}
