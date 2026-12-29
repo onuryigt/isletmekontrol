@@ -425,6 +425,20 @@ export function GuestMenu({ menu: m, api, reset, onStep }: { menu: Menu; api: Cl
     : nameMissing ? 'name' : callNumber?.required && !number ? 'number'
     : spend.on && spend.draft ? 'points' : 'basket';
   useEffect(() => { if (reset && (step !== 'basket' || price)) onStep?.(step); }, [reset, step, price, onStep]);
+  const [basketTitleVisible, setBasketTitleVisible] = useState(false);
+  const watchBasket = !!reset && !!cart.length && !receipts[0] && !(askPlace && !place) && !(login && entry);
+  useEffect(() => {
+    const node = basketTitle.current;
+    if (!watchBasket || !node || typeof IntersectionObserver === 'undefined') return;
+    let active = true;
+    // Gönder düğmesi görünürken ürün adedi ekranın üstünde kalabilir.
+    const threshold = 0.95;
+    const observer = new IntersectionObserver(entries => {
+      if (active && entries.length) setBasketTitleVisible(entries[entries.length - 1].intersectionRatio >= threshold);
+    }, { threshold });
+    observer.observe(node);
+    return () => { active = false; observer.disconnect(); setBasketTitleVisible(false); };
+  }, [watchBasket]);
   if (reset && receipts[0]) return <main className="p7 full kiosk"><Tracking api={api} session={session} receipt={receipts[0]} reset={reset} /></main>;
   if (reset && askPlace && !place) return <PlaceChoice name={m.name} theme={q.theme} onPick={setPlace} onCancel={reset} />;
   if (reset && login && entry) return <MemberEntry login={login} only={entry === 'sms' ? 'sms' : undefined} theme={q.theme} api={api} auth={{ session, ticketToken: m.ticketToken }} reset={reset}
@@ -551,7 +565,7 @@ export function GuestMenu({ menu: m, api, reset, onStep }: { menu: Menu; api: Cl
         {q.facebook && <a href={q.facebook} rel="noreferrer">Facebook</a>}
         {q.website && <a href={q.website} rel="noreferrer">Web sitesi</a>}{q.social && <a href={q.social} rel="noreferrer">Sosyal medya</a>}{q.reviews && <a href={q.reviews} rel="noreferrer">Google'da yorum yap</a>}</footer>}
     </div>
-    {reset && !!cart.length && <button type="button" className="go kiosk-basket-link" onClick={() => {
+    {watchBasket && !basketTitleVisible && <button type="button" className="go kiosk-basket-link" onClick={() => {
       basketTitle.current?.focus({ preventScroll: true });
       basketTitle.current?.scrollIntoView?.({ block: 'start' });
     }}>
