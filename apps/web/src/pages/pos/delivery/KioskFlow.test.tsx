@@ -247,30 +247,36 @@ it('kioskta sepete dönüş adet ve tutarı günceller, sepeti odaklar ve sipari
   expect(bodies('/order')).toHaveLength(0);
 });
 
-it('sepet görünürken sepet kısayolu kapanır, ürünlere dönünce geri gelir', async () => {
-  let visibility!: (visible: boolean) => void;
+it('sepet başlığı kesilince altta sipariş düğmesi görünse de ürün adedi kısayolda güncellenir', async () => {
+  let visibility!: (ratio: number) => void;
   const disconnect = vi.fn();
   vi.stubGlobal('IntersectionObserver', class {
     constructor(private callback: IntersectionObserverCallback) {}
     observe(target: Element) {
-      if (target.classList.contains('basket')) visibility = visible =>
-        this.callback([{ target, isIntersecting: visible } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+      if (target.closest('.basket')) visibility = ratio =>
+        this.callback([{ target, isIntersecting: true, intersectionRatio: target.matches('.basket h2') ? ratio : 0.25 } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
     }
     disconnect = disconnect;
   });
   try {
     const { api, bodies } = guest(() => ({ total: 1800, amounts: [1800] }));
-    render(<SalesKiosk api={{ ...(api as object), get: vi.fn().mockResolvedValue(kioskOf({})) } as never} />);
+    render(<SalesKiosk api={{ ...(api as object), get: vi.fn().mockResolvedValue(kioskOf({}, { items: [item("kola", "Kola"), item("tost", "Tost")] })) } as never} />);
     await screen.findByText('Siparişe başla');
     click('Alçak ekran');
+    click('Büyük yazı');
     click('Siparişe başla');
     click('Kola · Sepete ekle');
     await screen.findByRole('button', { name: /Sepeti gör.*₺18,00/ });
-    act(() => visibility(true));
+    act(() => visibility(1));
     expect(screen.queryByRole('button', { name: /Sepeti gör/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Siparişi gönder' })).toBeEnabled();
-    act(() => visibility(false));
-    expect(screen.getByRole('button', { name: /Sepeti gör/ })).toBeVisible();
+    act(() => visibility(0.3));
+    expect(screen.getByRole('button', { name: /Sepeti gör · 1 ürün/ })).toBeVisible();
+    act(() => visibility(0));
+    click('Tost · Sepete ekle');
+    expect(await screen.findByRole('button', { name: /Sepeti gör · 2 ürün/ })).toBeVisible();
+    act(() => visibility(1));
+    expect(screen.queryByRole('button', { name: /Sepeti gör/ })).toBeNull();
     click('Temizle');
     expect(disconnect).toHaveBeenCalled();
     expect(bodies('/order')).toHaveLength(0);
