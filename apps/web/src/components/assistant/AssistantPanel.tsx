@@ -15,6 +15,7 @@ import UnarchiveIcon from '@mui/icons-material/UnarchiveOutlined';
 import HistoryIcon from '@mui/icons-material/History';
 import AddCommentIcon from '@mui/icons-material/AddCommentOutlined';
 import SendIcon from '@mui/icons-material/Send';
+import GraphicEqIcon from '@mui/icons-material/GraphicEq';
 import MicIcon from '@mui/icons-material/Mic';
 import StopIcon from '@mui/icons-material/StopCircleOutlined';
 import DockIcon from '@mui/icons-material/ViewSidebarOutlined';
@@ -1225,7 +1226,6 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
             {dictation.error && (
               <Alert severity="warning" sx={{ mb: 1 }} onClose={dictation.clearError}>
                 {translate(dictation.error)}
-                {!!navigator.mediaDevices?.getUserMedia && <Button color="inherit" sx={{ minHeight: 44, display: 'flex' }} onClick={() => setMicCheck(true)}>{translate('Mikrofonu dene')}</Button>}
               </Alert>
             )}
             {micCheck && <MicCheck onClose={() => setMicCheck(false)} />}
@@ -1279,6 +1279,12 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                 },
               }}
             />
+            {!!navigator.mediaDevices?.getUserMedia && (
+              <Button type="button" size="small" color="inherit" startIcon={<GraphicEqIcon />}
+                sx={{ minHeight: 44 }} disabled={listening || micCheck} onClick={() => setMicCheck(true)}>
+                {translate('Mikrofonu dene')}
+              </Button>
+            )}
             <input
               ref={fileRef}
               type="file"

@@ -13,6 +13,7 @@
  * da çizelgedeki vardiyayı açıp değiştirir ya da siler (haftalık ızgaranın
  * penceresi), günün taslaklarını görür ve düzenler.
  */
+import { shiftSourceLabel } from './ShiftOrigin';
 import AddIcon from '@mui/icons-material/Add';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
@@ -836,6 +837,7 @@ export function ShiftDayView({
                 {timeline.rows.flatMap((r) =>
                   r.blocks.map((b) => {
                     const leave = leaveOf(r.membershipId);
+                    const source = shiftSourceLabel(b.shift.source);
                     const off = offOf(r.membershipId);
                     return (
                       <TableRow key={b.shift.id}>
@@ -852,6 +854,11 @@ export function ShiftDayView({
                         <TableCell sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                           {timeOf(b.shift.startsAt)}–{timeOf(b.shift.endsAt)}
                           {b.after ? translate(' (ertesi gün)') : b.before ? translate(' (önceki günden)') : ''}
+                          {source && (
+                            <Typography component="div" variant="caption" color="text.secondary">
+                              {source}
+                            </Typography>
+                          )}
                         </TableCell>
                         <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtHours(hoursOf(b.shift))}</TableCell>
                         <TableCell>

@@ -71,44 +71,14 @@ export function TaskCalendarPage() {
   const businesses = useBusinesses();
   const [params, patch] = useUrlFilters();
   const [branchId, setBranchId] = useSharedBranch(branches.data);
-  const thisWeek = dayKey(startOfWeek(new Date()));
-  const from = dayKey(startOfWeek(validDay(params.get('hafta')) ? noon(params.get('hafta')!) : new Date()));
-  const to = dayKey(addDays(noon(from), 6));
   const staff = useBranchStaff(branchId || undefined);
   const wanted = validId(params.get('kisi'));
   const person = staff.data?.some((s) => s.membershipId === wanted) ? wanted : '';
-  const q = useTaskCalendar({ from, to, branchId: branchId || undefined, membershipId: person || undefined });
-  const [openId, setOpenId] = useState<string | null>(null);
-  const week = (shift: number) => {
-    const next = dayKey(addDays(noon(from), shift * 7));
-    patch({ hafta: next === thisWeek ? null : next });
-  };
-  const items = q.data?.items ?? [];
-  const opened = items.find((i) => i.id === openId);
-  const today = dayKey(new Date());
-  const s = q.data?.summary;
-
   return (
     <>
       <PageHeader title={t('Görev takvimi')} subtitle={t('Haftanın görevleri gün gün. Planlanan süreyle gerçek süreyi yan yana görün.')} />
       <TaskSubNav current="calendar" />
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }} sx={{ mb: 2, ...filterRowSx }} flexWrap="wrap" useFlexGap>
-        <Stack direction="row" spacing={0.5} alignItems="center">
-          <IconButton aria-label={t('Önceki hafta')} onClick={() => week(-1)}>
-            <ChevronLeftIcon sx={flip} />
-          </IconButton>
-          <Typography component="h2" sx={{ fontWeight: 600, textAlign: 'center', minWidth: 190 }}>
-            {fmtDate(from)} – {fmtDate(to)}
-          </Typography>
-          <IconButton aria-label={t('Sonraki hafta')} onClick={() => week(1)}>
-            <ChevronRightIcon sx={flip} />
-          </IconButton>
-          {from !== thisWeek && (
-            <Button size="small" onClick={() => patch({ hafta: null })}>
-              {t('Bu haftaya dön')}
-            </Button>
-          )}
-        </Stack>
+      <TaskWeek branchId={branchId || undefined} membershipId={person || undefined}>
         <BranchSelect
           branches={branches.data ?? []}
           businesses={businesses.data ?? []}
@@ -129,9 +99,54 @@ export function TaskCalendarPage() {
             ))}
           </TextField>
         )}
+      </TaskWeek>
+    </>
+  );
+}
+
+export function TaskWeek({ branchId, membershipId, children }: { branchId?: string; membershipId?: string; children?: React.ReactNode }) {
+  const [params, patch] = useUrlFilters();
+  const thisWeek = dayKey(startOfWeek(new Date()));
+  const from = dayKey(startOfWeek(validDay(params.get('hafta')) ? noon(params.get('hafta')!) : new Date()));
+  const to = dayKey(addDays(noon(from), 6));
+  const q = useTaskCalendar({ from, to, branchId, membershipId });
+  const [openId, setOpenId] = useState<string | null>(null);
+  const week = (shift: number) => {
+    const next = dayKey(addDays(noon(from), shift * 7));
+    patch({ hafta: next === thisWeek ? null : next });
+  };
+  // Önceki hafta veya başka bir kişinin özeti yeni seçimin altında kalmasın.
+  const data = q.isPlaceholderData || q.error ? undefined : q.data;
+  const mismatch = data && (data.from !== from || data.to !== to ||
+    data.items.some(item => (membershipId && item.assigneeId !== membershipId) || (branchId && item.branchId !== branchId)));
+  const items = mismatch ? [] : data?.items ?? [];
+  const opened = items.find((i) => i.id === openId);
+  const today = dayKey(new Date());
+  const s = mismatch ? undefined : data?.summary;
+
+  return (
+    <>
+      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }} sx={{ mb: 2, ...filterRowSx }} flexWrap="wrap" useFlexGap>
+        <Stack direction="row" spacing={0.5} alignItems="center">
+          <IconButton aria-label={t('Önceki hafta')} onClick={() => week(-1)}>
+            <ChevronLeftIcon sx={flip} />
+          </IconButton>
+          <Typography component="h2" sx={{ fontWeight: 600, textAlign: 'center', minWidth: 190 }}>
+            {fmtDate(from)} – {fmtDate(to)}
+          </Typography>
+          <IconButton aria-label={t('Sonraki hafta')} onClick={() => week(1)}>
+            <ChevronRightIcon sx={flip} />
+          </IconButton>
+          {from !== thisWeek && (
+            <Button size="small" onClick={() => patch({ hafta: null })}>
+              {t('Bu haftaya dön')}
+            </Button>
+          )}
+        </Stack>
+        {children}
       </Stack>
-      <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
-      {q.isPending && <Loading />}
+      <ErrorAlert error={q.error ?? (mismatch ? new Error(t('yüklenemedi')) : null)} onRetry={() => q.refetch()} />
+      {(q.isPending || q.isPlaceholderData) && <Loading />}
       {s && (
         <>
           <Grid container spacing={1.5} sx={{ mb: 2 }}>
@@ -148,7 +163,7 @@ export function TaskCalendarPage() {
               <StatTile label={t('Gerçek süre')} value={fmtDuration(s.actualMinutes)} note={t('başlandı işaretlenip bitenler')} />
             </Grid>
           </Grid>
-          {q.data!.truncated && (
+          {data?.truncated && (
             <Alert severity="warning" sx={{ mb: 2 }}>
               {t('Bu haftada gösterilenden fazla görev var. Şube ya da kişi seçerek daraltın.')}
             </Alert>

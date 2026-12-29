@@ -1,4 +1,3 @@
-import { useDocumentCurrency, UncertainFields, type CurrencyHint } from './DocumentCurrency';
 /**
  * Toplu fatura okuma: birden çok fotoğraf, PDF ya da e-Fatura XML'i tek
  * partide yüklenir, sırayla okunur. Her belgenin tedarikçisi ve kalem
@@ -32,6 +31,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
   TextField,
@@ -47,6 +47,7 @@ import { INVOICE_FILE_ACCEPT, INVOICE_TEXT_ACCEPT } from '../../../lib/ai';
 import { saveBlob } from '../../../lib/download';
 import { EBELGE_INVALIDATE, EBELGE_PATHS } from '../../../lib/ebelge';
 import { financeQs } from '../../../lib/finance';
+import { useDocumentCurrency, UncertainFields, type CurrencyHint } from './DocumentCurrency';
 import { fmtDate, fmtDateTime, fmtRecordedMoney } from '../../../lib/format';
 import { invoicePath } from '../../../lib/ledger';
 import { moduleOn } from '../../../lib/modules';
@@ -125,6 +126,8 @@ interface ItemDetail extends BatchItem {
   stockEnabled: boolean;
   warnings: string[];
   supplier: { id: string; name: string; isSupplier: boolean; archived: boolean } | null;
+  /** Belgede vergi numarası yokken adı birebir tutan tedarikçi; eski sunucuda alan yoktur. */
+  suggestedSupplier?: { id: string; name: string } | null;
   lines: ItemLine[];
 }
 
@@ -230,7 +233,7 @@ function useBusinessWarehouses(businessId: string) {
 /** Belge penceresinde yazılıp henüz onaylanmayan alanlar: öbür belgeye geçince yerinde durur. */
 interface ItemEdits {
   branchId?: string;
-  mode?: 'found' | 'create' | 'pick';
+  mode?: 'found' | 'suggested' | 'create' | 'pick';
   picked?: string | null;
   documentNo?: string;
   documentDate?: string;
@@ -252,7 +255,44 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
   const whValue = !d ? '__inherit' : d.warehouseSet ? (d.warehouseId ?? '') : '__inherit';
   const defaultName = defaultWarehouseId ? (wh.items.find((w) => w.id === defaultWarehouseId)?.name ?? t('seçili depo')) : t('stoğa işleme');
   const supplierOk = !!d?.supplier && d.supplier.isSupplier && !d.supplier.archived;
-  const partyMode = mode ?? (supplierOk ? 'found' : d?.supplierTaxId && !d?.supplier ? 'create' : 'pick');
+  const suggested = d?.supplier ? null : (d?.suggestedSupplier ?? null);
+  const partyMode = mode ?? (supplierOk ? 'found' : suggested ? 'suggested' : d?.supplierTaxId && !d?.supplier ? 'create' : 'pick');
+  // Öğrenilmiş eşleşmeler tedarikçiye göre değişir: listeden seçilen için yeniden sorulur.
+  const chosenId = partyMode === 'pick' && d?.status === 'READ' && d.suggestedSupplier !== undefined && picked !== suggested?.id ? picked : null;
+  const chosen = useBatchQuery<ItemDetail>('invoice-batch-item', chosenId ? `${BASE}/items/${id}?partyId=${chosenId}` : null);
+  // İlk yanıttaki eşleşmeler önerilen tedarikçinindir; başka seçimde onun gibi gösterilmez.
+  const unknownMatches = d?.status === 'READ' && !!suggested && (partyMode === 'create' || (partyMode === 'pick' && !picked));
+  // Tedarikçi seçilirken belge yeniden okunmuş veya başka kasada aktarılmış olabilir.
+  const selected = chosenId ? chosen.data : undefined;
+  const changed = !!selected && (selected.id !== id || selected.status !== 'READ' ||
+    (!!selected.businessId && selected.businessId !== businessId) ||
+    (selected.currency ?? null) !== (d?.currency ?? null) ||
+    !!selected.currencyMismatch !== !!d?.currencyMismatch);
+  const lines = (changed ? null : selected?.lines) ?? d?.lines ?? [];
+  // Kişi görmediği öneriyi kabul etmiş olmasın: yanıt beklenirken onay kapalı, eşleşmeler görünmüyorsa öneri kabulü kapalı.
+  const matchesPending = !!d?.stockEnabled && !!chosenId && chosen.isFetching && !chosen.data;
+  const matchesHidden = changed || unknownMatches || (!!chosenId && !chosen.data);
+  const accepting = acceptSuggestions && !matchesHidden;
+  const matchText = (l: ItemLine) =>
+    changed ? '–' : chosenId && !chosen.data ? (
+      <Typography variant="body2" color="text.secondary">
+        {chosen.isError ? '–' : t('Yükleniyor…')}
+      </Typography>
+    ) : unknownMatches ? (
+      <Typography variant="body2" color="text.secondary">
+        {t('Tedarikçiye göre belirlenir')}
+      </Typography>
+    ) : l.match ? (
+      <Typography variant="body2">{l.match.productName || t('Eşleşti')}</Typography>
+    ) : l.suggestion ? (
+      <Typography variant="body2" color="text.secondary">
+        {t('Öneri:')}{' '}{l.suggestion.productName}
+      </Typography>
+    ) : (
+      <Typography variant="body2" color="text.secondary">
+        {t('Eşleşme yok')}
+      </Typography>
+    );
   const no = documentNo ?? d?.documentNo ?? '';
   const day = documentDate ?? d?.documentDate ?? '';
   const busy = confirm.isPending || setWarehouse.isPending;
@@ -280,7 +320,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
     }
   };
   const decision = useDocumentCurrency(id, d, confirm.error, busy);
-  const ready = decision.ready && d?.id === id && (!d.businessId || d.businessId === businessId) && d.status === 'READ' && !!branchId && !!day && (partyMode !== 'pick' || !!picked);
+  const ready = !changed && decision.ready && d?.id === id && (!d.businessId || d.businessId === businessId) && d.status === 'READ' && !!branchId && !!day && (partyMode !== 'pick' || !!picked) && !matchesPending;
   return (
     <Dialog open onClose={onClose} maxWidth="lg" fullWidth aria-labelledby="batch-item-title">
       <DialogTitle id="batch-item-title">{d ? `${d.fileName}${d.supplierName ? ` · ${d.supplierName}` : ''}` : t('Belge')}</DialogTitle>
@@ -322,50 +362,58 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
                 {t('Belgedeki toplam {belge}, okunan kalemlerin toplamı {okunan}. Kalemleri belgeyle karşılaştırın.', { belge: fmtRecordedMoney(d.expectedTotal ?? 0, d.currency), okunan: fmtRecordedMoney(d.draftTotal ?? 0, d.currency) })}
               </Alert>
             )}
-            <UncertainFields fields={d.uncertainFields} />
             {d.warnings.map((w) => (
               <Alert key={w} severity="info">
                 {w}
               </Alert>
             ))}
-            <Table size="small" aria-label={t('Okunan kalemler')}>
-              <TableHead>
-                <TableRow>
-                  <TableCell>{t('Kalem|belge')}</TableCell>
-                  <TableCell align="right">{t('Miktar')}</TableCell>
-                  <TableCell align="right">{t('Birim fiyat')}</TableCell>
-                  <TableCell align="right">{t('KDV')}</TableCell>
-                  {d.stockEnabled && <TableCell>{t('Stok kartı')}</TableCell>}
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {d.lines.map((l) => (
-                  <TableRow key={l.index}>
-                    <TableCell>{l.productName}</TableCell>
-                    <TableCell align="right">
-                      {l.quantity} {l.unit}
-                    </TableCell>
-                    <TableCell align="right">{fmtRecordedMoney(l.unitPrice, d.currency)}</TableCell>
-                    <TableCell align="right">%{l.vatRate}</TableCell>
-                    {d.stockEnabled && (
-                      <TableCell>
-                        {l.match ? (
-                          <Typography variant="body2">{l.match.productName || t('Eşleşti')}</Typography>
-                        ) : l.suggestion ? (
-                          <Typography variant="body2" color="text.secondary">
-                            {t('Öneri:')}{' '}{l.suggestion.productName}
-                          </Typography>
-                        ) : (
-                          <Typography variant="body2" color="text.secondary">
-                            {t('Eşleşme yok')}
-                          </Typography>
-                        )}
-                      </TableCell>
-                    )}
+            <UncertainFields fields={d.uncertainFields} />
+            <ResponsiveTable
+              label={t('Okunan kalemler')}
+              rows={lines}
+              rowKey={(l) => String(l.index)}
+              card={(l) => ({
+                title: l.productName,
+                amount: fmtRecordedMoney(l.unitPrice, d.currency),
+                amountLabel: t('Birim fiyat'),
+                fields: [
+                  { label: t('Miktar'), value: `${l.quantity} ${l.unit}` },
+                  { label: t('KDV'), value: `%${l.vatRate}` },
+                  d.stockEnabled && { label: t('Stok kartı'), value: matchText(l) },
+                ],
+              })}
+            >
+              <Table size="small" aria-label={t('Okunan kalemler')}>
+                <TableHead>
+                  <TableRow>
+                    <TableCell>{t('Kalem|belge')}</TableCell>
+                    <TableCell align="right">{t('Miktar')}</TableCell>
+                    <TableCell align="right">{t('Birim fiyat')}</TableCell>
+                    <TableCell align="right">{t('KDV')}</TableCell>
+                    {d.stockEnabled && <TableCell>{t('Stok kartı')}</TableCell>}
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHead>
+                <TableBody>
+                  {lines.map((l) => (
+                    <TableRow key={l.index}>
+                      <TableCell>{l.productName}</TableCell>
+                      <TableCell align="right">
+                        {l.quantity} {l.unit}
+                      </TableCell>
+                      <TableCell align="right">{fmtRecordedMoney(l.unitPrice, d.currency)}</TableCell>
+                      <TableCell align="right">%{l.vatRate}</TableCell>
+                      {d.stockEnabled && (
+                        <TableCell>
+                          {matchText(l)}
+                        </TableCell>
+                      )}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </ResponsiveTable>
+            {changed && <Alert severity="error">{t('Belge bilgileri değişti. Belgeyi kapatıp yeniden açın.')}</Alert>}
+            <ErrorAlert error={chosen.error} onRetry={() => void chosen.refetch()} />
             {d.status === 'READ' && (
               <Stack spacing={1.5}>
                 {writable.length === 0 ? (
@@ -381,12 +429,13 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
                   <Typography variant="subtitle2">{t('Tedarikçi')}</Typography>
                   <RadioGroup value={partyMode} onChange={(e) => edit({ mode: e.target.value as ItemEdits['mode'] })}>
                     {supplierOk && <FormControlLabel value="found" control={<Radio />} label={t('{name} (vergi numarasıyla bulundu)', { name: d.supplier!.name })} />}
+                    {suggested && <FormControlLabel value="suggested" control={<Radio />} label={t('{name} (belgedeki adla aynı)', { name: suggested.name })} />}
                     {!d.supplier && d.supplierName && <FormControlLabel value="create" control={<Radio />} label={t('Yeni tedarikçi kartı aç: {ad}', { ad: d.supplierTaxId ? `${d.supplierName} (VKN ${d.supplierTaxId})` : d.supplierName })} />}
                     <FormControlLabel value="pick" control={<Radio />} label={t('Tedarikçi seç')} />
                   </RadioGroup>
                   {partyMode === 'pick' && <PartySelect businessId={businessId} role="SUPPLIER" value={picked} onChange={(p) => edit({ picked: p?.id ?? null })} label={t('Tedarikçi')} required />}
                 </Box>
-                {d.stockEnabled && <FormControlLabel control={<Checkbox checked={acceptSuggestions} onChange={(e) => edit({ acceptSuggestions: e.target.checked })} />} label={t('Önerilen stok kartlarını da kabul et')} />}
+                {d.stockEnabled && <FormControlLabel control={<Checkbox checked={accepting} disabled={matchesHidden} onChange={(e) => edit({ acceptSuggestions: e.target.checked })} />} label={t('Önerilen stok kartlarını da kabul et')} />}
                 {d.stockEnabled && wh.ok && (
                   <Box data-tour="muh-toplu-okuma-depo">
                     <WarehouseSelect
@@ -418,12 +467,12 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
             onClick={() =>
               confirm.mutate(
                 {
-                  branchId,
                   ...decision.body,
+                  branchId,
                   documentNo: no.trim() || null,
                   documentDate: day,
-                  acceptSuggestions,
-                  ...(partyMode === 'pick' ? { partyId: picked } : partyMode === 'create' ? { createParty: true } : {}),
+                  acceptSuggestions: accepting,
+                  ...(partyMode === 'pick' ? { partyId: picked } : partyMode === 'suggested' ? { partyId: suggested?.id } : partyMode === 'create' ? { createParty: true } : {}),
                 },
                 { onSuccess: afterConfirm },
               )
@@ -595,48 +644,50 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
               tone: i.status === 'FAILED' ? 'error' : i.duplicate ? 'warning' : undefined,
             })}
           >
-            <Table size="small" aria-label={t('Partideki belgeler')}>
-              <TableHead>
-                <TableRow>
-                  <TableCell>{t('Sıra')}</TableCell>
-                  <TableCell>{t('Dosya')}</TableCell>
-                  <TableCell>{t('Durum')}</TableCell>
-                  <TableCell>{t('Tedarikçi')}</TableCell>
-                  <TableCell>{t('Belge')}</TableCell>
-                  <TableCell align="right">{t('Okunan toplam')}</TableCell>
-                  {wh.ok && <TableCell>{t('Depo')}</TableCell>}
-                  <TableCell>{t('Uyarı')}</TableCell>
-                  <TableCell />
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {b.items.map((i, index) => (
-                  <TableRow key={i.id}>
-                    <TableCell>{index + 1}</TableCell>
-                    <TableCell>{i.fileName}</TableCell>
-                    <TableCell>
-                      <Chip size="small" color={TONE[i.status]} label={i.statusLabel} />
-                    </TableCell>
-                    <TableCell>{i.supplierName ?? '—'}</TableCell>
-                    <TableCell>{[i.documentNo, i.documentDate ? fmtDate(i.documentDate) : null].filter(Boolean).join(' · ') || '—'}</TableCell>
-                    <TableCell align="right">{i.draftTotal !== null ? fmtRecordedMoney(i.draftTotal, i.currency) : '—'}</TableCell>
-                    {wh.ok && (
-                      <TableCell>
-                        {i.warehouseSet ? whName(i.warehouseId) : (
-                          <Typography variant="body2" color="text.secondary">
-                            {whName(b.defaultWarehouseId)}{' '}{t('(parti)')}
-                          </Typography>
-                        )}
-                      </TableCell>
-                    )}
-                    <TableCell>
-                      <Flags item={i} />
-                    </TableCell>
-                    <TableCell>{actions(i, index)}</TableCell>
+            <TableContainer>
+              <Table size="small" aria-label={t('Partideki belgeler')}>
+                <TableHead>
+                  <TableRow>
+                    <TableCell>{t('Sıra')}</TableCell>
+                    <TableCell>{t('Dosya')}</TableCell>
+                    <TableCell>{t('Durum')}</TableCell>
+                    <TableCell>{t('Tedarikçi')}</TableCell>
+                    <TableCell>{t('Belge')}</TableCell>
+                    <TableCell align="right">{t('Okunan toplam')}</TableCell>
+                    {wh.ok && <TableCell>{t('Depo')}</TableCell>}
+                    <TableCell>{t('Uyarı')}</TableCell>
+                    <TableCell />
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHead>
+                <TableBody>
+                  {b.items.map((i, index) => (
+                    <TableRow key={i.id}>
+                      <TableCell>{index + 1}</TableCell>
+                      <TableCell>{i.fileName}</TableCell>
+                      <TableCell>
+                        <Chip size="small" color={TONE[i.status]} label={i.statusLabel} />
+                      </TableCell>
+                      <TableCell>{i.supplierName ?? '—'}</TableCell>
+                      <TableCell>{[i.documentNo, i.documentDate ? fmtDate(i.documentDate) : null].filter(Boolean).join(' · ') || '—'}</TableCell>
+                      <TableCell align="right">{i.draftTotal !== null ? fmtRecordedMoney(i.draftTotal, i.currency) : '—'}</TableCell>
+                      {wh.ok && (
+                        <TableCell>
+                          {i.warehouseSet ? whName(i.warehouseId) : (
+                            <Typography variant="body2" color="text.secondary">
+                              {whName(b.defaultWarehouseId)}{' '}{t('(parti)')}
+                            </Typography>
+                          )}
+                        </TableCell>
+                      )}
+                      <TableCell>
+                        <Flags item={i} />
+                      </TableCell>
+                      <TableCell>{actions(i, index)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
           </ResponsiveTable>
           {open && <ItemDialog id={open} siblings={b.items} onOpen={setOpen} branches={branches} businessId={b.businessId} defaultWarehouseId={b.defaultWarehouseId} onClose={() => setOpen(null)} />}
           {confirmAll && <ConfirmAllDialog batch={b} branches={branches} onClose={() => setConfirmAll(false)} />}

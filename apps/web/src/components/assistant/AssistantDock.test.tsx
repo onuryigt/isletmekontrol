@@ -96,6 +96,11 @@ describe('asistan yanda açık kalır', () => {
 });
 
 describe('sesle sorma', () => {
+  const original = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+  afterEach(() => {
+    if (original) Object.defineProperty(navigator, 'mediaDevices', original);
+    else Reflect.deleteProperty(navigator, 'mediaDevices');
+  });
   type Rec = { continuous: boolean; interimResults: boolean; onresult(e: unknown): void; onerror(e: { error: string }): void; onend(): void; start(): void; stop: ReturnType<typeof vi.fn> };
   const speech = () => {
     const made: Rec[] = [];
@@ -139,6 +144,49 @@ describe('sesle sorma', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Sesle sor' }));
     act(() => { made[0].onerror({ error }); made[0].onend(); });
     expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it('sesle soru sürerken mikrofon denemesi başlatmaz', async () => {
+    const getUserMedia = vi.fn();
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
+    speech();
+    start();
+    await openPanel();
+    const check = await screen.findByRole('button', { name: 'Mikrofonu dene' });
+    await userEvent.click(screen.getByRole('button', { name: 'Sesle sor' }));
+    expect(check).toBeDisabled();
+    expect(getUserMedia).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Dinlemeyi bitir' }));
+    expect(check).toBeEnabled();
+  });
+
+  it('sesli soru desteği olmasa da yalnız dokununca izin ister ve geç gelen akışı kapatır', async () => {
+    let allow!: (stream: unknown) => void;
+    const getUserMedia = vi.fn(() => new Promise(resolve => { allow = resolve; }));
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
+    start();
+    await openPanel();
+    const button = await screen.findByRole('button', { name: 'Mikrofonu dene' });
+    expect(getUserMedia).not.toHaveBeenCalled();
+    await userEvent.click(button);
+    const dialog = await screen.findByRole('dialog', { name: 'Mikrofonu dene' });
+    expect(getUserMedia).toHaveBeenCalledWith({ audio: true });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kapat' }));
+    const stop = vi.fn();
+    await act(async () => { allow({ getTracks: () => [{ stop }] }); });
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('aygıt listesi alınamazsa pencere açıkken bile mikrofonu bırakır', async () => {
+    const stop = vi.fn();
+    const getUserMedia = async () => ({ getTracks: () => [{ stop }], getAudioTracks: () => [] });
+    const enumerateDevices = vi.fn().mockRejectedValue(new Error('liste yok'));
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia, enumerateDevices } });
+    start();
+    await openPanel();
+    await userEvent.click(await screen.findByRole('button', { name: 'Mikrofonu dene' }));
+    expect(await screen.findByText(/Mikrofon açılamadı/)).toBeVisible();
+    expect(stop).toHaveBeenCalledTimes(1);
   });
 });
 

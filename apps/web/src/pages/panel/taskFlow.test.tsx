@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { Leave, Task } from '../../api/types';
 import { addDays, dayKey, startOfWeek } from '../../lib/format';
 import { ACCOUNT_ID, branch, type FakeRequest, BRANCH_ID, BUSINESS_ID, ownerAccess, reply, signedInRoutes } from '../../test/fakeApi';
+import { detailRoutes, ID } from '../../test/personnelFixtures';
 import { renderApp } from '../../test/render';
 import { groupOpen, isOverdue, taskStats } from './taskInsights';
 
@@ -116,6 +117,59 @@ describe('görev akışı', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('PATCH', '/tasks/t1')).toHaveLength(1));
     expect(Object.keys(api.find('PATCH', '/tasks/t1')[0].body).sort()).toEqual(['assigneeId', 'urgent']);
+  });
+
+  it('kişi kartı haftayı değiştirirken yalnız karttaki kişinin görevlerini ister', async () => {
+    const monday = dayKey(startOfWeek(new Date()));
+    const { api } = renderApp(`/panel/kisiler/${ID}?sekme=gorevler&kisi=baska&sube=baska`, {
+      ...signedIn,
+      routes: {
+        ...detailRoutes(ownerAccess()),
+        'GET /tasks': [],
+        'GET /tasks/calendar': ({ query }: FakeRequest) => {
+          const from = query.get('from')!;
+          return {
+            from, to: query.get('to'), truncated: false,
+            summary: { total: 1, open: 1, inProgress: 0, done: 0, plannedMinutes: 90, actualMinutes: 0 },
+            items: [{ ...task({ assigneeId: from === monday ? ID : 'baska', title: from === monday ? 'Vitrin' : 'Başka görev' }), day: from }],
+          };
+        },
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Takvim' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Vitrin, Açık' }));
+    expect(await screen.findByRole('dialog', { name: 'Vitrin' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Kapat' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Sonraki hafta' }));
+    expect(await screen.findByRole('button', { name: 'Tekrar dene' })).toBeInTheDocument();
+    expect(screen.queryByText('Başka görev')).not.toBeInTheDocument();
+    expect(screen.queryByText('Toplam görev')).not.toBeInTheDocument();
+    const calls = api.find('GET', '/tasks/calendar');
+    expect(new Set(calls.map(c => c.query.get('from'))).size).toBe(2);
+    for (const { query } of calls) {
+      expect(query.get('membershipId')).toBe(ID);
+      expect(query.has('branchId')).toBe(false);
+    }
+    await userEvent.click(screen.getByRole('button', { name: 'Liste' }));
+    expect(await screen.findByText('Açık görev yok')).toBeInTheDocument();
+  });
+
+  it('doğrudan görev takvimine gelince önceki haftanın verisini ve listeyi açmaz', async () => {
+    const { api } = renderApp(`/panel/kisiler/${ID}?sekme=gorevler&gorevGorunumu=takvim&hafta=2026-12-21`, {
+      ...signedIn,
+      routes: {
+        ...detailRoutes(ownerAccess()),
+        'GET /tasks/calendar': {
+          from: '2026-12-14', to: '2026-12-20', truncated: false,
+          summary: { total: 1, open: 1, inProgress: 0, done: 0, plannedMinutes: 90, actualMinutes: 0 },
+          items: [{ ...task({ assigneeId: ID }), day: '2026-12-14' }],
+        },
+      },
+    });
+    expect(await screen.findByRole('button', { name: 'Tekrar dene' })).toBeInTheDocument();
+    expect(api.find('GET', '/tasks/calendar')[0].query.get('from')).toBe('2026-12-21');
+    expect(api.find('GET', '/tasks')).toHaveLength(0);
+    expect(screen.queryByText('Toplam görev')).not.toBeInTheDocument();
   });
 
   it('takvim görevi gününde gösterir, haftayı değiştirir', async () => {

@@ -905,6 +905,16 @@ const dict: Dictionary = {
   'Silinen ödeme geri alınsın mı?': 'Restore the deleted payment?',
   '{yontem} · {tutar} adisyona geri eklenecek. Müşteriden tekrar para alınmayacak. Kalan tutar {kalan}.': '{yontem} · {tutar} will be restored to the bill. The customer will not be charged again. Remaining balance: {kalan}.',
   '{name} ödemesini geri al': 'Restore payment for {name}',
+  'Tezgâh': 'Counter service',
+  'Masa servisi': 'Table service',
+  'Bu adımlar artık hazır değil.': 'These steps need attention again.',
+  'Kurulum başka bir ekranda değişti. Seçimlerinizi kontrol edip yeniden kaydedin.': 'Setup changed on another screen. Check your selections and save again.',
+  'Yazıdan masa taslağı': 'Draft tables from text',
+  'Bölüm adları ve masa sayıları': 'Section names and table counts',
+  'Örnek: Salon 12, Bahçe 8. Kişisel veri yazmayın.': 'Example: Hall 12, Garden 8. Do not include personal data.',
+  'Masa tarifimin {recipient} gönderilmesini ve gösterilen kredi tutarını onaylıyorum.': 'I agree to send my table description to {recipient} and use the credits shown.',
+  'Doğrula: {ad} · {n} masa': 'Confirm: {ad} · {n} tables',
+  'En fazla 20 bölüm eklenebilir.': 'You can add up to 20 sections.',
 };
 
 export default dict;

@@ -745,24 +745,33 @@ describe('ödeme ekranı (POS-5)', () => {
     };
     renderPos(srv.routes);
     await addItems(srv, ['Tost']);
-    await userEvent.click(screen.getByRole('button', { name: 'Ödeme ekranı' }));
+    // Yalnız ilgili düğmenin erişilebilir adını denetle. Her PIN tuşunda
+    // arka plandaki bütün ödeme yöntemlerini yeniden taramak gerekmiyor.
+    const user = userEvent.setup();
+    const press = async (root: HTMLElement, label: string) => {
+      const key = within(root).getByLabelText(label, { selector: 'button' });
+      expect(key).toBeVisible();
+      expect(key).toHaveAccessibleName(label);
+      await user.click(key);
+    };
+    await press(document.body, 'Ödeme ekranı');
     const ps = await payScreen();
-    await userEvent.click(within(ps).getByRole('button', { name: '2' }));
-    await userEvent.click(within(ps).getByRole('button', { name: '0' }));
-    await userEvent.click(within(ps).getByRole('button', { name: 'Kredi kartı ile öde' }));
-    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Kredi kartı ile ödeme' })).getByRole('button', { name: /Terminale gönder/ }));
+    await press(ps, '2');
+    await press(ps, '0');
+    await press(ps, 'Kredi kartı ile öde');
+    await user.click(within(await screen.findByRole('dialog', { name: 'Kredi kartı ile ödeme' })).getByRole('button', { name: /Terminale gönder/ }));
     await waitFor(() => expect(srv.pays()).toHaveLength(1));
 
-    await userEvent.click(await within(ps).findByRole('button', { name: 'Kredi kartı ₺20,00 ödemesini sil' }));
+    await user.click(await within(ps).findByRole('button', { name: 'Kredi kartı ₺20,00 ödemesini sil' }));
     const rp = await screen.findByRole('dialog', { name: /Ödemeyi sil/ });
-    await userEvent.click(within(rp).getByRole('button', { name: 'Ödemeyi sil' }));
+    await user.click(within(rp).getByRole('button', { name: 'Ödemeyi sil' }));
     expect(within(rp).getByText('Sebep seçin.')).toBeInTheDocument();
-    await userEvent.click(within(rp).getByRole('radio', { name: 'Yanlış tutar' }));
-    await userEvent.click(within(rp).getByRole('button', { name: 'Ödemeyi sil' }));
+    await user.click(within(rp).getByRole('radio', { name: 'Yanlış tutar' }));
+    await user.click(within(rp).getByRole('button', { name: 'Ödemeyi sil' }));
 
     const ap = await screen.findByRole('dialog', { name: 'Yönetici onayı' });
-    for (const k of '2468') await userEvent.click(within(ap).getByRole('button', { name: k }));
-    await userEvent.click(within(ap).getByRole('button', { name: 'Onayla' }));
+    for (const k of '2468') await press(ap, k);
+    await user.click(within(ap).getByRole('button', { name: 'Onayla' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Yönetici onayı' })).not.toBeInTheDocument());
 
     const voids = srv.cmds.filter((c) => c.body.type === 'PAYMENT_VOID').map((c) => c.body);

@@ -1,17 +1,17 @@
 import { QueryClient } from '@tanstack/react-query';
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { MyAccess } from '../../../api/types';
 import { VIEW_KEY } from '../../../lib/session';
 import { POS_TERMINAL_KEY } from '../../../lib/posTerminal';
 import { POS_PATHS } from '../../../lib/posPanel';
-import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
+import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 
 const other='66666666-6666-4666-8666-666666666666';
 const path=(branch:string)=>'/pos/onboarding/'+branch+'/readiness';
-function app(step:string, hub:boolean, wrong=false, branchQuery='&sube='+BRANCH_ID, single=false, paused=false, market=true) {
+function app(step:string, hub:boolean, wrong=false, branchQuery='&sube='+BRANCH_ID, single=false, paused=false, market=true, extra: Record<string, unknown> = {}) {
   const owner=ownerAccess();
   const access:MyAccess={...owner,permissions:{...owner.permissions,ACCOUNT_MANAGE:market?'ACCOUNT':undefined,POS_MANAGE:'ACCOUNT',POS_HUB_MANAGE:hub?'ACCOUNT':undefined},modules:{POS:true,POS_HUB:hub}};
   const branch={id:BRANCH_ID,name:'Merkez',businessId:BUSINESS_ID,businessName:'Deneme'};
@@ -26,7 +26,7 @@ function app(step:string, hub:boolean, wrong=false, branchQuery='&sube='+BRANCH_
   };
   const trial={key:'login',title:'Kasa erişimi',required:true,revision:0,status:'pending',checkedAt:null};
   return renderApp(POS_PATHS.setup+'?adim='+step+branchQuery,{token:'tok',accountId:ACCOUNT_ID,routes:{
-    ...signedInRoutes(access),
+    ...signedInRoutes(access), ...extra,
     ['GET /pos/onboarding/'+BRANCH_ID+'/field']:{branchId:BRANCH_ID,items:[trial]},
     ['GET /pos/onboarding/'+other+'/field']:{branchId:other,items:[trial]},
     ['PUT /pos/onboarding/'+BRANCH_ID+'/field']:{branchId:BRANCH_ID,items:[{...trial,status:'passed',revision:1,checkedAt:'2026-01-01T12:01:00Z'}]},
@@ -231,5 +231,97 @@ describe('Kurulumdan kasa açma', () => {
       expect(screen.queryByText('Kasayı aç')).toBeNull();
       expect(screen.queryByText('Kontrol raporunu indir')).toBeNull();
     }finally{sessionStorage.removeItem(VIEW_KEY);}
+  });
+});
+
+describe('şubede kayıtlı kurulum', () => {
+  const path = '/pos/setup/' + BRANCH_ID;
+  const snapshot = (currentStep = 'BUSINESS', version = 1) => ({
+    branchId: BRANCH_ID, businessId: BUSINESS_ID, version, currentStep, finishedAt: null,
+    steps: ['BUSINESS','HOURS','MENU','TABLES','PAYMENT','TEAM','DEVICES','TRIAL'].map(key => ({
+      key, relevant: key !== 'TABLES', required: ['BUSINESS','MENU','PAYMENT'].includes(key),
+      ready: key !== 'HOURS', status: key === 'HOURS' ? 'DONE' : 'OPEN', help: 'Bilgi ' + key,
+      answer: {}, summary: key === 'BUSINESS' ? { suggestedServices: ['counter'] } : {},
+    })),
+  });
+  async function open(routes: Record<string, unknown>) {
+    const { api } = app('isletme', true, false, '&sube='+BRANCH_ID, true, false, true, routes);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Kurulum sihirbazı' }));
+    const dialog = within(await screen.findByRole('dialog', { name: /Kurulum sihirbazı/ }));
+    return { api, user, dialog };
+  }
+  it('bozulan adımdan ayarlara gidip aynı adıma döner, başka bir sıra numarası göstermez', async () => {
+    const { user, dialog, api } = await open({ ['GET '+path]: snapshot('TRIAL') });
+    await user.click(await dialog.findByRole('button', { name: 'Çalışma saatleri' }));
+    expect(dialog.getByText('Bilgi HOURS')).toBeVisible();
+    await user.click(dialog.getByRole('button', { name: 'Ayarları düzenle' }));
+    const nav = within(await screen.findByRole('navigation', { name: 'Kurulum adımları' }));
+    expect(nav.queryByRole('button', { name: /^\d+\./ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Kuruluma devam et' }));
+    const resumed = within(await screen.findByRole('dialog', { name: /Kurulum sihirbazı/ }));
+    expect(await resumed.findByText('Bilgi HOURS')).toBeVisible();
+    expect(api.find('GET', path)).toHaveLength(2);
+    expect(api.find('PUT', path+'/steps/HOURS')).toHaveLength(0);
+    await user.click(resumed.getByRole('button', { name: 'Kapat' }));
+    expect(await screen.findByRole('button', { name: 'Kurulum sihirbazı' })).toBeVisible();
+  });
+  it('kaldığı adımı açar, hazır olmayan eski kaydı uyarır ve yalnız isteğe bağlı adımı atlar', async () => {
+    const { api, user, dialog } = await open({
+      ['GET '+path]: snapshot('HOURS'), ['POST '+path+'/steps/HOURS/skip']: snapshot('MENU', 2),
+    });
+    expect(await dialog.findByText('Bilgi HOURS')).toBeVisible();
+    expect(dialog.getByText(/artık hazır değil/)).toBeVisible();
+    await user.click(dialog.getByRole('button', { name: 'Atla' }));
+    expect(await dialog.findByText('Bilgi MENU')).toBeVisible();
+    expect(dialog.queryByRole('button', { name: 'Atla' })).toBeNull();
+    expect(api.find('POST', path+'/steps/HOURS/skip')[0].body).toEqual({ version: 1 });
+  });
+  it('çakışmada hizmet seçimini korur, yeni sürüme kendiliğinden yazmaz', async () => {
+    let version = 1;
+    const { api, user, dialog } = await open({
+      ['GET '+path]: () => snapshot('BUSINESS', version),
+      ['PUT '+path+'/steps/BUSINESS']: () => {
+        if (version === 1) { version++; return reply(409, { code: 'SETUP_CHANGED', message: 'Değişti' }); }
+        return snapshot('MENU', 3);
+      },
+    });
+    await user.click(await dialog.findByRole('checkbox', { name: 'Paket servis' }));
+    const save = () => dialog.getByRole('button', { name: 'Kaydet ve devam et' });
+    await user.click(save());
+    expect(await dialog.findByText(/başka bir ekranda değişti/)).toBeVisible();
+    expect(dialog.getByRole('checkbox', { name: 'Paket servis' })).toBeChecked();
+    expect(api.find('PUT', path+'/steps/BUSINESS')).toHaveLength(1);
+    await user.click(save());
+    expect(await dialog.findByText('Bilgi MENU')).toBeVisible();
+    expect(api.find('PUT', path+'/steps/BUSINESS')[1].body).toEqual({ version: 2, services: ['counter','delivery'] });
+  });
+  it('zorunlu ödeme hazır değilse bitirmez ve masa adımını hizmete göre gizler', async () => {
+    const data = snapshot('PAYMENT');
+    data.steps.find(s => s.key === 'PAYMENT')!.ready = false;
+    const { user, dialog } = await open({ ['GET '+path]: data });
+    expect(await dialog.findByRole('button', { name: 'Kurulumu tamamla' })).toBeDisabled();
+    expect(dialog.getByRole('button', { name: 'Kaydet ve devam et' })).toBeDisabled();
+    await user.click(dialog.getByRole('combobox', { name: 'Adım' }));
+    expect(await screen.findAllByRole('option')).toHaveLength(7);
+    expect(screen.queryByRole('option', { name: /Salon ve masalar/ })).toBeNull();
+  });
+  it('bitirme ve tekrar açma sunucunun son sürümüyle yapılır', async () => {
+    const { user, dialog, api } = await open({
+      ['GET '+path]: snapshot('TRIAL'),
+      ['POST '+path+'/finish']: { ...snapshot('TRIAL', 2), finishedAt: '2026-12-28T09:00:00Z' },
+      ['POST '+path+'/reopen']: snapshot('PAYMENT', 3),
+    });
+    await user.click(await dialog.findByRole('button', { name: 'Kurulumu tamamla' }));
+    await user.click(await dialog.findByRole('button', { name: 'Yeniden aç' }));
+    expect(await dialog.findByText('Bilgi PAYMENT')).toBeVisible();
+    expect(api.find('POST', path+'/finish')[0].body).toEqual({version: 1});
+    expect(api.find('POST', path+'/reopen')[0].body).toEqual({version: 2});
+  });
+  it('başka şubenin cevabını göstermez veya kaydetmez', async () => {
+    const { dialog } = await open({ ['GET '+path]: { ...snapshot(), branchId: other } });
+    expect(await dialog.findByRole('button', { name: 'Tekrar dene' })).toBeVisible();
+    expect(dialog.queryByText('Bilgi BUSINESS')).toBeNull();
+    expect(dialog.queryByRole('button', { name: 'Kaydet ve devam et' })).toBeNull();
   });
 });

@@ -1,3 +1,5 @@
+import { approvalRequest } from '../../../lib/posTicketOps';
+import { useApproval } from './useApproval';
 import { UserError } from '../../../lib/userError';
 import { ApiError } from '../../../api/client';
 import { Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
@@ -7,6 +9,7 @@ import type { Ticket } from '../../../lib/pos';
 import { fmtMoney } from '../../../lib/format';
 import { PaymentDialog, type PayConfirm } from '../PaymentDialog';
 import { useLanguage } from '../terminalLanguage';
+import { categoryDiscountApplied } from '../categoryDiscount';
 import { cashRoom } from './cashRoom';
 import { TerminalWait } from './TerminalWait';
 import { buttonMethod, isExternalCard, type Method, payErrorText } from './paymentModel';
@@ -19,6 +22,11 @@ export type ButtonReceipt = { ticket: Ticket; paymentId?: string | null; queued?
 export type ButtonChoice = { button: PayButton; method: Method; ticket: Ticket; currency?: string; cashier?: string };
 type Question = { text: string; resolve(ok: boolean): void };
 type Confirmation = { requireNote: boolean; initialTendered?: number; initialNote?: string; ticket: Ticket; resolve(confirm: PayConfirm | null): void };
+
+// Sıfır tutarlı bir servis tanımı hâlâ kaldırma onayı gerektirir.
+function noServiceCharge(ticket: Ticket) {
+  return ticket.serviceCharge === null && ticket.serviceChargeTotal === 0;
+}
 
 export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, openDrawer }: {
   cardWarning: string;
@@ -39,6 +47,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
   const latest = useRef({ deps, valid, submit, done });
   latest.current = { deps, valid, submit, done };
   const { button, method, ticket, cashier, currency } = choice;
+  const approval = useApproval(deps.api, deps.online, currency);
   const external = isExternalCard(method);
   // İkinci kasa henüz ana kasadan yanıt almamışsa doğrudan kart onayına geçilmez.
   const holdRoute = (d: PaymentDeps) => d.queue?.onlineHold ? 'online' : d.queue?.shared ? 'shared' : d.queue?.cardCheckPending ? 'waiting' : 'direct';
@@ -107,25 +116,76 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
         if (discount && (opened.discount || opened.discounts?.length)) {
           const existing = opened.discounts?.length ? opened.discounts : [opened.discount];
           const applied = existing[0];
-          if (existing.length === 1 && applied && applied.name === discount.name && applied.type === discount.type &&
+          // Kategori oranları satırlara dağılır. Aynı adlı adisyon indirimi
+          // bu adımın daha önce uygulandığını göstermez.
+          if (!discount.categoryRates?.length && existing.length === 1 && applied && applied.name === discount.name && applied.type === discount.type &&
               applied.value === discount.value && (applied.maxAmount ?? null) === (discount.maxAmount ?? null) &&
               latest.current.valid(opened)) return opened;
           throw new UserError(t('İndirim için adisyon işlemlerini kullanın.', 'Use ticket actions for this discount.'));
         }
+        if (discount && categoryDiscountApplied(latest.current.deps.discountMenu, opened.lines, discount) &&
+            latest.current.valid(opened)) return opened;
+        if (step.type === 'SERVICE_CHARGE' && step.action === 'REMOVE' && noServiceCharge(opened) &&
+            !opened.needsGuestCount && latest.current.valid(opened)) return opened;
         if (step.type === 'SERVICE_CHARGE' && (!ops || ops.policy.serviceChargeType === 'NONE' || opened.needsGuestCount)) {
           throw new UserError(t('Servis ücreti ayarlarını kontrol edin.', 'Check service charge settings.'));
         }
         const text = step.type === 'CONFIRM' ? step.text : step.type === 'DISCOUNT'
           ? t('İndirim uygula', 'Apply discount') + ' · ' + discount?.name
           : step.action === 'APPLY' ? t('Servis ücretini uygula', 'Apply service charge') : t('Servis ücretini kaldır', 'Remove service charge');
+        const confirmedDiscount = discount && JSON.stringify(discount);
         const accepted = await ask(text);
         if (disposed) return null;
         setQuestion(undefined);
         if (!accepted || !current() || !latest.current.valid(opened)) return null;
         if (step.type === 'CONFIRM') return opened;
-        const result = await latest.current.deps.run(step.type === 'DISCOUNT'
-          ? { type: 'DISCOUNT', discountId: step.discountId }
-          : { type: 'SERVICE_CHARGE', serviceCharge: step.action });
+        if (step.type === 'DISCOUNT') {
+          // Onay penceresi açıkken yetki veya tanım yenilenmiş olabilir.
+          const now = latest.current.deps.ops;
+          const currentDiscount = now?.discounts.find(d => d.id === step.discountId);
+          if (!now?.can.discount || !currentDiscount || JSON.stringify(currentDiscount) !== confirmedDiscount) {
+            throw new UserError(t('İndirim için adisyon işlemlerini kullanın.', 'Use ticket actions for this discount.'));
+          }
+        }
+        const cmd = step.type === 'DISCOUNT'
+          ? { type: 'DISCOUNT' as const, discountId: step.discountId }
+          : { type: 'SERVICE_CHARGE' as const, serviceCharge: step.action };
+        let result: Ticket | null;
+        try {
+          result = await latest.current.deps.run(cmd);
+        } catch (err) {
+          const req = approvalRequest(err);
+          if (cmd.type !== 'DISCOUNT' || req?.action !== 'DISCOUNT') throw err;
+          if (latest.current.deps.busy && !await waitForTicket(opened)) return null;
+          const valid = () => {
+            const ops = latest.current.deps.ops;
+            return !disposed && current() && latest.current.valid(opened) && !!ops?.can.discount &&
+              JSON.stringify(ops.discounts.find(d => d.id === cmd.discountId)) === confirmedDiscount;
+          };
+          // Onaylı komut sürerken kendi meşgul durumumuz pencereyi düşürmesin.
+          let sending = false;
+          result = await approval.run(async input => {
+            if (!input || !valid()) throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
+            sending = true;
+            try {
+              return await latest.current.deps.run({ ...cmd, approval: {
+                ...input, ...(req.requestedAt ? { requestedAt: req.requestedAt } : {}),
+              } });
+            } finally {
+              sending = false;
+            }
+          }, text, req, {
+            ticket: opened, cmd, valid: () => sending || valid(),
+            sent: () => latest.current.deps.notify({ severity: 'info', text: t('Talep gönderildi. Sonucu Onaylar bölümünde izleyebilirsiniz.', 'Request sent. Track it in Approvals.') }),
+          });
+          if (!result) return null;
+        }
+        // Önceden uygulanmış indirim yukarıda komut göndermeden döner.
+        // Yeni bir indirim veya servis komutu ise adisyon sürümünü ilerletir.
+        if (!result || result.id !== opened.id || !Number.isSafeInteger(result.version) || result.version <= opened.version ||
+            (cmd.type === 'SERVICE_CHARGE' && cmd.serviceCharge === 'REMOVE' && !noServiceCharge(result))) {
+          throw new UserError(t('Adisyon değişti. Önceki adımları kontrol edin.', 'Ticket changed. Review completed steps.'));
+        }
         changed = true;
         if (!await waitForTicket(result)) throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
         return result;
@@ -244,6 +304,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
     void Promise.resolve().then(() => { if (!disposed) void start(); });
     return () => { disposed = true; cancel.current?.(); };
   }, [choice]);
+  if (approval.layer) return approval.layer;
   if (terminal) {
     const server = deps.server;
     const seen = server?.id === terminal.ticket.id && server.version >= terminal.ticket.version ? server : terminal.ticket;

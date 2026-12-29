@@ -3,6 +3,7 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Belge bilgileri değişti. Belgeyi kapatıp yeniden açın.': "تغيّرت بيانات المستند. أغلق المستند ثم أعد فتحه.",
   "Ürün değiştiği için stok kartı bağlantısı kaldırıldı.": "أُزيل الربط بصنف المخزون لأن المنتج تغيّر.",
   'Depoyu yeniden seçin': 'أعد اختيار المستودع',
   'Bu depo kullanılamıyor. Şubenin bir deposunu seçin veya stok girişini kaldırın.': 'هذا المستودع غير متاح. اختر مستودعًا لهذا الفرع أو ألغِ إدخال المخزون.',

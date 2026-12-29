@@ -1,3 +1,4 @@
+import { SetupProgress } from './SetupProgress';
 import {ChannelLab} from './ChannelLab';
 import {FieldTrials} from './FieldTrials';
 import { Alert, Box, Button, Card, Checkbox, Chip, FormControlLabel, LinearProgress, Stack, Typography } from '@mui/material';
@@ -209,6 +210,13 @@ function Center({branch,source,slug,go}: {branch:PosUnitBranch;source:OpeningOri
   const customersPaused = paused.some(c=>c.key==='customers');
   const nextProblem = list.find(s => stageChecks(s).some(c => c.required && c.status !== 'configured'));
   const time = fmtDateTime(r.checkedAt);
+  function openStep(step: string) {
+    go(step);
+    requestAnimationFrame(() => {
+      stepHeading.current?.focus({ preventScroll: true });
+      stepHeading.current?.scrollIntoView?.({ block: 'start' });
+    });
+  }
   function report(data:Readiness) {
     const content = [
       branch.businessName+' · '+branch.name, time, translate('Ayar kontrolü. Canlı satış onayı verilmedi.'),
@@ -218,13 +226,8 @@ function Center({branch,source,slug,go}: {branch:PosUnitBranch;source:OpeningOri
     saveBlob(new Blob(['\ufeff',content],{type:'text/plain;charset=utf-8'}),'kurulum-kontrolu.txt');
   }
   return <Stack spacing={2}>
-    <SetupGuide branchId={branch.id} checks={r.checks} steps={list} trial={trial} go={step => {
-      go(step);
-      requestAnimationFrame(() => {
-        stepHeading.current?.focus({ preventScroll: true });
-        stepHeading.current?.scrollIntoView?.({ block: 'start' });
-      });
-    }} />
+    <SetupProgress branch={branch} go={openStep} />
+    <SetupGuide branchId={branch.id} checks={r.checks} steps={list} trial={trial} go={openStep} />
     <Card data-tour="pos-kurulum-durum" sx={{p:2}}>
       <Stack direction={{xs:'column',sm:'row'}} alignItems={{sm:'center'}} justifyContent="space-between" gap={1}>
         <Box aria-live="polite">
@@ -246,12 +249,12 @@ function Center({branch,source,slug,go}: {branch:PosUnitBranch;source:OpeningOri
     </Alert>
     <Box sx={{display:'grid',gridTemplateColumns:{xs:'minmax(0,1fr)',md:'252px minmax(0,1fr)'},gap:2,alignItems:'start'}}>
       <Card data-tour="pos-kurulum-adimlar" component="nav" aria-label={translate('Kurulum adımları')} sx={{p:1,display:'flex',gap:.5,flexDirection:{xs:'row',md:'column'},overflowX:'auto'}}>
-        {list.map((step,i) => {
+        {list.map(step => {
           const checks = stageChecks(step);
           const ok = checks.length > 0 && checks.every(c=>c.status==='configured');
           return <Button key={step.slug} aria-current={current===step?'step':undefined} onClick={() => go(step.slug)}
             color={current===step?'primary':'inherit'} sx={{minHeight:46,flexShrink:0,whiteSpace:'nowrap',justifyContent:'flex-start',bgcolor:current===step?'action.selected':undefined}}>
-            {i+1}. {step.title}{ok && <CheckCircleOutline sx={{ml:1,fontSize:18}} color="success"/>}
+            {step.title}{ok && <CheckCircleOutline sx={{ml:1,fontSize:18}} color="success"/>}
           </Button>;
         })}
       </Card>
