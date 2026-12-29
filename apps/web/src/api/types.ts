@@ -2819,6 +2819,8 @@ export interface BonusMemberResult {
   next?: BonusNext | null;
   salesPoints?: number | null;
   taskPoints?: number;
+  /** Bitirilip onay bekleyen görevlerin puanı; toplama dahil değildir. Eski sunucuda yok. */
+  pendingTaskPoints?: number;
   manualPoints?: number;
   rewardsEarned?: BonusReward[];
   nextReward?: (BonusReward & { remaining: number }) | null;
@@ -2834,7 +2836,7 @@ export interface BonusResults {
   salesUnavailable: BonusUnavailable;
   salesUnavailableText: string | null;
   unattributed: number | null;
-  totals: { people: number; amount?: number; paid?: number; unpaid?: number; rewardsEarned?: number; rewardsGiven?: number };
+  totals: { people: number; amount?: number; paid?: number; unpaid?: number; rewardsEarned?: number; rewardsGiven?: number; pendingTaskPoints?: number };
   members: BonusMemberResult[];
 }
 
@@ -2868,6 +2870,8 @@ export interface MyBonusPeriod {
   // Puan
   salesPoints?: number | null;
   taskPoints?: number;
+  /** Bitirilip onay bekleyen görevlerin puanı; toplama dahil değildir. Eski sunucuda yok. */
+  pendingTaskPoints?: number;
   manualPoints?: number;
   rewardsEarned?: (BonusReward & { given: boolean })[];
   nextReward?: (BonusReward & { remaining: number }) | null;

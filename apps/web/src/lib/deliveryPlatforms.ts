@@ -97,3 +97,54 @@ export function usePlatformRequests(f: RequestFilters) {
   const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v).map(([k, v]) => [k, String(v)])).toString();
   return useQuery({ queryKey: ['delivery-platform-requests', accountId, qs], queryFn: () => api.get<PlatformRequests>(`/pos/delivery-platforms/requests?${qs}`), enabled: !!accountId, retry: false, placeholderData: keepPreviousData });
 }
+
+export type MappingKind = 'ITEM' | 'OPTION';
+export interface MappingTarget { kind: MappingKind; id: string; name: string; group: string | null }
+export interface MappingRow extends MappingTarget { codes: string[] }
+/** Platformdaki ürün ve seçenek kodlarının kataloğa bağı. docs/sozlesme/platform-eslemesi.md */
+export interface PlatformMappings { platform: string; counts: { mapped: number; unmapped: number }; items: MappingRow[]; stale: { kind: MappingKind; code: string }[] }
+/** Hedefsiz satır kodu kaldırır; seçenek koduysa `option` gerekir. */
+export interface MappingChange { code: string; itemId?: string; optionId?: string; option?: true }
+export interface MappingResult { added: number; moved: number; removed: number; unchanged: number }
+export interface MappingSuggestion {
+  code: string; name: string; option: boolean; match: 'MAPPED' | 'EXACT' | 'CLOSE' | 'NONE';
+  target: MappingTarget | null; candidates: MappingTarget[]; alike: string[];
+}
+/** Sunucunun bir istekte aldığı en çok satır. */
+export const MAX_MAPPING_ROWS = 500;
+const mappingPath = (branchId: string, platform: string) => `/pos/delivery/${branchId}/mappings/${platform}`;
+export const mapCode = (code: string, x: MappingTarget): MappingChange => (x.kind === 'OPTION' ? { code, optionId: x.id } : { code, itemId: x.id });
+export const dropCode = (code: string, kind: MappingKind): MappingChange => (kind === 'OPTION' ? { code, option: true } : { code });
+
+export function usePlatformMappings(branchId: string, platform: string) {
+  const { api, accountId } = useSession();
+  return useQuery({ queryKey: ['delivery-platform-mappings', accountId, branchId, platform], queryFn: () => api.get<PlatformMappings>(mappingPath(branchId, platform)), enabled: !!accountId && !!branchId && !!platform, retry: false });
+}
+export const saveMappings = (api: Pick<Api, 'put'>, branchId: string, platform: string, set: MappingChange[]) => api.put<MappingResult>(mappingPath(branchId, platform), { set });
+export const suggestMappings = (api: Pick<Api, 'post'>, branchId: string, platform: string, rows: { code: string; name: string; option?: true }[]) =>
+  api.post<{ rows: MappingSuggestion[] }>(`${mappingPath(branchId, platform)}/suggest`, { rows });
+
+const HEAD = { code: /(^|\s)(kod|kodu|code|id|sku|barkod|barcode)(\s|$)/i, name: /(^|\s)(ad|adı|isim|ismi|name|title|ürün|başlık)(\s|$)/i };
+/** Dosyadaki kod ve ad sütununu başlıktan bulur; başlık yoksa ilk iki sütun. */
+export function guessMappingColumns(head: (string | number | null)[] | undefined): { code: number; name: number; header: boolean } {
+  const cells = (head ?? []).map((c) => String(c ?? '').replace(/[_-]+/g, ' ').trim());
+  const code = cells.findIndex((c) => HEAD.code.test(c));
+  const name = cells.findIndex((c, i) => i !== code && HEAD.name.test(c));
+  if (code < 0 || name < 0) return { code: 0, name: Math.min(1, Math.max(0, cells.length - 1)), header: false };
+  return { code, name, header: true };
+}
+/** Boş ve yinelenen kodları ayıklar; sunucunun kabul etmeyeceği satır `skipped` sayılır. */
+export function mappingRows(table: (string | number | null)[][], c: { code: number; name: number; header: boolean }) {
+  const seen = new Set<string>();
+  const rows: { code: string; name: string }[] = [];
+  let skipped = 0;
+  const clean = (v: string | number | null | undefined) => String(v ?? '').replace(/\p{Cc}+/gu, ' ').trim();
+  for (const r of c.header ? table.slice(1) : table) {
+    const code = clean(r[c.code]), name = clean(r[c.name]).slice(0, 200).trim();
+    if (!code && !name) continue;
+    if (!code || !name || code.length > 80 || seen.has(code)) { skipped++; continue; }
+    seen.add(code);
+    rows.push({ code, name });
+  }
+  return { rows, skipped };
+}

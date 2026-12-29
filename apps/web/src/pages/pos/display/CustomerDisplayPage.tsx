@@ -2,14 +2,16 @@ import { Alert, Box, Stack, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { DEFAULT_DESIGN, displayColors, DisplayStage, type DisplayDesign, type Slide } from './DisplayStage';
 import { ScreenLogo } from '../ScreenLogo';
+import { equivalent, type ForeignCash } from '../payment/foreignCash';
 import { fmtMoney } from '../../../lib/format';
 import { device, deviceHeaders, DeviceScreen, useClock } from '../deviceScreen';
 import { connectLive } from '../liveStream';
 
 export interface Display {
+  currency?: string;
   business: { name: string; hasLogo?: boolean; logoUpdatedAt?: string | null }; design?: DisplayDesign; mode: string; setup?: { steps: string[]; terminalName: string }; serverNow: string;
   slides: Slide[]; wifi: { ssid: string; password: string }[]; changeDue?: number;
-  cart?: { number: number; total: number; treatTotal?: number; remaining: number; lines: { id: string; name: string; quantity: number; net: number; detail?: string[] }[] };
+  cart?: { foreign?: ForeignCash; number: number; total: number; treatTotal?: number; remaining: number; lines: { id: string; name: string; quantity: number; net: number; detail?: string[] }[] };
   qr?: { image: string; expiresAt: string };
 }
 export function CustomerDisplayPage() {
@@ -66,7 +68,9 @@ function Screen({ link }: { link?: string }) {
     return () => clearTimeout(t);
   }, [slide?.id, slide?.durationSec, slides.length, index]);
   const logo = design.showLogo && data?.business.hasLogo !== false && <ScreenLogo key={data?.business.logoUpdatedAt} size={80} />;
-  const stage = data && <DisplayStage design={design} name={data.business.name} logo={logo}
+  const foreign = data?.cart?.foreign;
+  const local = foreign && data?.currency && foreign.code !== data.currency ? equivalent(foreign, foreign.amount) : null;
+  const stage = data && <DisplayStage currency={data.currency} design={design} name={data.business.name} logo={logo}
     slide={slide} onFailure={id => postpone(old => ({ ...old, [id]: Date.now() + 60000 }))} />;
   const aside = qr || (slide && data?.mode === 'PAYING');
   return <Stack component="main" sx={{ height: 'var(--rp-screen-height, 100dvh)', overflow: 'hidden', ...displayColors(design.background),
@@ -90,16 +94,19 @@ function Screen({ link }: { link?: string }) {
               <Box sx={{ flex: 1, minHeight: '2em', overflow: 'auto' }}>
                 {data.cart.lines.map(l => <Box key={l.id} sx={{ display: 'flex', gap: 2, justifyContent: 'space-between', py: '1vmin', borderBottom: '1px solid currentColor' }}>
                   <span>{l.quantity} × {l.name} <small>{l.detail?.join(', ')}</small></span>
-                  <span style={{ whiteSpace: 'nowrap' }}>{fmtMoney(l.net)}</span>
+                  <span style={{ whiteSpace: 'nowrap' }}>{fmtMoney(l.net, data.currency)}</span>
                 </Box>)}
               </Box>
-              <strong>Toplam {fmtMoney(data.cart.total)}</strong>
-              {data.mode === 'PAYING' && <strong style={{ fontSize: '1.5em' }}>Ödenecek {fmtMoney(data.cart.remaining)}</strong>}
+              <strong>Toplam {fmtMoney(data.cart.total, data.currency)}</strong>
+              {foreign && local !== null && <Typography role="status" fontSize="1em">
+                Son ödeme · {fmtMoney(foreign.amount, foreign.code)} = {fmtMoney(local, data.currency)} · 1 {foreign.code} = {foreign.rate.toLocaleString('tr-TR', { maximumFractionDigits: 6 })} {data.currency}
+              </Typography>}
+              {data.mode === 'PAYING' && <strong style={{ fontSize: '1.5em' }}>Ödenecek {fmtMoney(data.cart.remaining, data.currency)}</strong>}
             </>}
             {data.mode === 'DONE' && <Typography fontSize="1.5em" fontWeight={700}>
               {data.cart?.total === 0
                 ? (data.cart.treatTotal ? 'İkramla kapatıldı' : 'Adisyon kapatıldı')
-                : `Ödeme tamamlandı · Para üstü ${fmtMoney(data.changeDue ?? 0)}`}
+                : `Ödeme tamamlandı · Para üstü ${fmtMoney(data.changeDue ?? 0, data.currency)}`}
             </Typography>}
           </Stack>
           {qr ? <Box sx={{ p: '4vmin', minHeight: 0, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>

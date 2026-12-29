@@ -26,6 +26,7 @@ import { can, canAny } from '../../../lib/permissions';
 import { useBranches, useBusinesses } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
 import { DrawerPulse, MissingRecipes } from '../../pos/drawer/Panel';
+import { BranchMoversCard } from './BranchMoversCard';
 import { PanoBreakdowns } from './PanoBreakdowns';
 import { BirthdaysCard, LeavesCard, LiveBadge, RecentEntriesCard, StockPulseRows } from './PanoPeopleCards';
 import { useStockOverview } from '../../../lib/stock';
@@ -34,6 +35,7 @@ import { navFor } from '../PanelLayout';
 import { PanoShortcuts } from './PanoShortcuts';
 import { MemberBirthdaysCard } from '../loyalty/LoyaltyBirthday';
 import { coverageState } from '../stock/criticalCoverage';
+import { outlookText } from '../stock/outlook';
 import { currentLocale, t as translate, tx } from '../../../i18n';
 
 const PRESET_BUTTONS: { key: Exclude<PanoPreset, 'custom'>; label: string }[] = [
@@ -372,18 +374,21 @@ function StockCard({ branchId, filter, range }: { branchId?: string; filter: Pan
       </Stack>
       {can(access, 'POS_REPORTS_VIEW') && <MissingRecipes branchId={branchId}/>}
       {s.critical.slice(0, 4).map((c) => (
-        <Stack key={`${c.productId}-${c.branchId}`} direction="row" justifyContent="space-between" sx={{ py: 0.5, fontSize: 14 }}>
-          <Link component={RouterLink} to={`/panel/stok/urunler/${c.productId}`} underline="hover" color="text.primary" noWrap sx={{ minWidth: 0 }}>
-            {c.name}
-            <Box component="span" sx={{ color: 'text.secondary' }}>
-              {' '}
-              · {c.branchName}
+        <Box key={`${c.productId}-${c.branchId}`} sx={{ py: 0.5 }}>
+          <Stack direction="row" justifyContent="space-between" sx={{ fontSize: 14 }}>
+            <Link component={RouterLink} to={`/panel/stok/urunler/${c.productId}`} underline="hover" color="text.primary" noWrap sx={{ minWidth: 0 }}>
+              {c.name}
+              <Box component="span" sx={{ color: 'text.secondary' }}>
+                {' '}
+                · {c.branchName}
+              </Box>
+            </Link>
+            <Box component="span" sx={{ ...num, color: 'text.secondary', ml: 1 }}>
+              {c.quantity.toLocaleString(currentLocale())} / {c.criticalLevel.toLocaleString(currentLocale())} {c.unit}
             </Box>
-          </Link>
-          <Box component="span" sx={{ ...num, color: 'text.secondary', ml: 1 }}>
-            {c.quantity.toLocaleString(currentLocale())} / {c.criticalLevel.toLocaleString(currentLocale())} {c.unit}
-          </Box>
-        </Stack>
+          </Stack>
+          {c.outlook && <Typography variant="caption" component="p" color="text.secondary">{outlookText(c.outlook, c.unit)}</Typography>}
+        </Box>
       ))}
     </SectionCard>
   );
@@ -566,6 +571,11 @@ function PeriodContent() {
         )}
         {d?.labor && <LaborCard d={d} />}
         {d?.trend && d.trend.weeks.some((w) => w.net !== 0) && <TrendCard d={d} />}
+        {d?.trend?.movers && (
+          <Grid size={{ xs: 12 }}>
+            <BranchMoversCard movers={d.trend.movers} currency={d.currency} />
+          </Grid>
+        )}
         {salesOn && (
           <Card>
             <FreshnessCard branchId={branchId} />

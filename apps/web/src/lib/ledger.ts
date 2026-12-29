@@ -347,6 +347,22 @@ export interface InvoiceDetail extends Invoice {
   returnSummary?: { state: ReturnState; returnedTotal: number; pendingTotal: number; remainingTotal: number; returns: ReturnRef[] } | null;
   /** Alan varsa sunucu onayda açık siparişi sorar; eski sunucuda yok. */
   openOrderWarning?: OpenOrderWarning | null;
+  /** Tedarikçi anlaşmasından pahalı kalemler. Alan varsa sunucu onayda sorabilir; eski sunucuda yok. */
+  agreementWarnings?: AgreementWarning[];
+}
+
+/** Belge günündeki tedarikçi anlaşmasından pahalı fatura kalemi (tutarlar kuruş). */
+export interface AgreementWarning {
+  lineId: string;
+  productName: string;
+  supplierPriceId: string;
+  unitNet: number;
+  agreedUnitPrice: number;
+  unit: string;
+  overPct: number;
+  overAmount: number;
+  validFrom: string;
+  validTo: string | null;
 }
 
 export interface InvoiceList {

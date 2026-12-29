@@ -1089,7 +1089,7 @@ export function SaleScreen({
       if (delta < 0 && o?.available && !o.isDraft(line)) return o.openRemove(line, Math.min(-delta, line.quantity));
       const next = line.quantity + delta;
       if (delta > 0 && !line.menuItemId && line.unitPrice * next > 100_000_000) {
-        return setNotice({ severity: 'warning', text: tr('Satır sınırı', 'Line limit') + ' · ' + fmtMoney(100_000_000) });
+        return setNotice({ severity: 'warning', text: tr('Satır sınırı', 'Line limit') + ' · ' + fmtMoney(100_000_000, pkg?.terminal.currency) });
       }
       void (next <= 0 ? send({ type: 'REMOVE_LINE', lineId: line.id }) : send({ type: 'SET_QUANTITY', lineId: line.id, quantity: next })).catch(fail);
     },
@@ -1166,6 +1166,9 @@ export function SaleScreen({
   const directCard = online && !ticket.queued && ticket.server && !ticket.server.localOnly &&
     rt.hub.directCard && !rt.hub.unsettledTicket(ticket.server);
   const payments = usePayments({
+    currency: pkg?.terminal.currency,
+    currencyRates: verifiedMenu?.currencyRates,
+    refreshRates: refreshPkg,
     onOrderTypeRequired: requestOrderType,
     cashierId: session.staff.membershipId,
     lineImage: settings.showImages === false ? undefined : lineImage,
@@ -1222,7 +1225,7 @@ export function SaleScreen({
     onOpenTicket: (id) => requestLeave(() => void resume(id)),
     retryDelays,
   });
-  const kitchen = useKitchenTicket(api, ticket.server, payments.paying, paid);
+  const kitchen = useKitchenTicket(api, ticket.server, payments.paying, paid, pkg?.terminal.currency);
   const held = kitchen?.courses.find(c => c.status === 'HELD' && c.pending);
 
   // Marş başka terminalden gönderilirse pencereyle birlikte kilit beklemesi de biter.
@@ -1834,7 +1837,7 @@ export function SaleScreen({
                 border: '1px solid ' + (current ? ds.surface : ds.line),
                 bgcolor: current ? ds.surface : 'transparent', color: current ? ds.ink : ds.ink2 }}>
               {numbered ? <span>{numbered[1]}<strong>{numbered[2]}</strong></span> : t.tableName || ticketLabel(t)}
-              {!phone && <Typography component="span" sx={{ fontSize: 13 }}>{fmtMoney(t.total)}</Typography>}
+              {!phone && <Typography component="span" sx={{ fontSize: 13 }}>{fmtMoney(t.total, pkg?.terminal.currency)}</Typography>}
             </Button>
           );
         })}
@@ -2226,8 +2229,8 @@ export function SaleScreen({
         <Button sx={{ ...footerButtonSx(ds), minHeight: 52, gap: 0.5, flexWrap: 'wrap', fontSize: 15 }} color="inherit" onClick={() => setReceipt(!receipt)}>
           {receipt ? tr('Ürünler', 'Products') : <>
             <Box component="span" sx={{ overflowWrap: 'anywhere' }}>{tr('Adisyon', 'Ticket')} {lines.length}</Box>
-            <span>{fmtMoney(view?.total ?? 0)} →</span>
-            {basket.length > 0 && <Box component="span" sx={{ fontSize: 12 }}>{tr('Sepet', 'Basket')} {basket.length} · {fmtMoney(basket.reduce((sum, line) => sum + lineNet(line), 0))}</Box>}
+            <span>{fmtMoney(view?.total ?? 0, pkg?.terminal.currency)} →</span>
+            {basket.length > 0 && <Box component="span" sx={{ fontSize: 12 }}>{tr('Sepet', 'Basket')} {basket.length} · {fmtMoney(basket.reduce((sum, line) => sum + lineNet(line), 0), pkg?.terminal.currency)}</Box>}
           </>}
         </Button>
         <Button sx={{ ...footerButtonSx(ds, !receipt), minHeight: 52, fontSize: 15 }} color="inherit" disabled={orderBlocked || (!tableMode && !basket.length) || !lines.length || readOnly} aria-describedby={sendHint ? sendHintId : undefined} onClick={() => void sendOrder()}>{tr('Gönder', 'Send')}</Button>
@@ -2343,10 +2346,10 @@ export function SaleScreen({
             {closedPreview.lines.map(line => (
               <Box key={line.id} sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, mb: 1 }}>
                 <span>{quantityText(line.quantity, unitOf(line))} × {line.name}</span>
-                <span>{fmtMoney(lineNet(line))}</span>
+                <span>{fmtMoney(lineNet(line), pkg?.terminal.currency)}</span>
               </Box>
             ))}
-            <Typography fontWeight={700}>{tr('Toplam', 'Total')} · {fmtMoney(closedPreview.total)}</Typography>
+            <Typography fontWeight={700}>{tr('Toplam', 'Total')} · {fmtMoney(closedPreview.total, pkg?.terminal.currency)}</Typography>
           </DialogContent>
           <DialogActions>
             <Button sx={{ minHeight: 48 }} onClick={() => setClosedPreview(null)}>{tr('Kapat', 'Close')}</Button>
@@ -2425,7 +2428,7 @@ export function SaleScreen({
       )}
       {cfg?.can?.stockOut && <StockOutDialog open={stockOpen} pkg={pkg} onClose={() => setStockOpen(false)} onToggle={toggleStockOut} loadMarks={api.stockOuts} />}
       {opsCtl.layer}
-      <PaidScreen persistent={rt.db.persistent} ticket={paid} onNew={newSale} onRefund={payAllowed && !paid?.queuedClose ? (t) => netGate('iade', () => payments.refund(t))() : undefined} onReopen={payAllowed && !paid?.queuedClose ? (t) => netGate('yeniden açma', () => payments.reopen(t))() : undefined} />
+      <PaidScreen currency={pkg?.terminal.currency} persistent={rt.db.persistent} ticket={paid} onNew={newSale} onRefund={payAllowed && !paid?.queuedClose ? (t) => netGate('iade', () => payments.refund(t))() : undefined} onReopen={payAllowed && !paid?.queuedClose ? (t) => netGate('yeniden açma', () => payments.reopen(t))() : undefined} />
       <CustomerDialog open={customerOpen} current={view?.customerLabel ?? null} onClose={() => setCustomerOpen(false)} onSave={saveCustomer} />
       <TicketsDrawer
         onCompleteCount={drawerTickets === openTickets ? setCompleteCount : undefined}

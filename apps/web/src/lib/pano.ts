@@ -62,6 +62,27 @@ export function canCompareLabor(d: OverviewCurrency): boolean {
   return d.currency !== null && d.laborCurrency !== null && (d.currency ?? 'TRY') === (d.laborCurrency ?? 'TRY');
 }
 
+export interface BranchMover {
+  id: string;
+  name: string;
+  businessName: string;
+  net: number;
+  previousNet: number;
+  changePct: number;
+}
+
+/** Son biten hafta, önceki haftaya göre. Listeler en çok beş şubedir, sayılar hepsini kapsar. */
+export interface BranchMovers {
+  comparison: { from: string; to: string; previousFrom: string; previousTo: string };
+  risingCount: number;
+  fallingCount: number;
+  unchangedCount: number;
+  notComparedCount: number;
+  rising: BranchMover[];
+  falling: BranchMover[];
+  notCompared: { id: string; name: string; businessName: string; reason: 'NO_SALES_LAST_WEEK' | 'NO_POSITIVE_BASE' | 'NO_SALES_PREVIOUS_WEEK' | 'NO_SALES' }[];
+}
+
 export interface PanoPeriod extends OverviewCurrency {
   period: PanoPeriodInfo;
   timeZone: string;
@@ -91,6 +112,8 @@ export interface PanoPeriod extends OverviewCurrency {
     sentence: string;
     topRiser: { id: string; name: string; changePct: number } | null;
     topFaller: { id: string; name: string; changePct: number } | null;
+    /** Tek şubede `null`, eski sunucuda yoktur. */
+    movers?: BranchMovers | null;
   } | null;
 }
 

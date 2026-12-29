@@ -337,7 +337,7 @@ export function AnnouncementEditor({
           {formError && <Alert severity="warning">{formError}</Alert>}
           {confirmSend && (
             <Alert severity="info">
-              {translate('Duyuru şimdi {n} kişiye gönderilecek ve telefonlarına bildirim gidecek. Gönderilen duyuru değiştirilemez. Onaylamak için yeniden "Şimdi gönder"e basın.', { n: count?.count ?? 0 })}
+              {translate('Duyuru şimdi {n} kişiye gönderilecek ve telefonlarına bildirim gidecek. Kime gittiği sonradan değiştirilemez. Onaylamak için yeniden "Şimdi gönder"e basın.', { n: count?.count ?? 0 })}
             </Alert>
           )}
           <ErrorAlert error={save.error} />

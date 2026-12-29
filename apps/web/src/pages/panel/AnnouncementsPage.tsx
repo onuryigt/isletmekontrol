@@ -45,6 +45,7 @@ import { saveBlob } from '../../lib/download';
 import { addDays, dayKey, fmtDate, fmtDateTime } from '../../lib/format';
 import {
   type AnnouncementBucket,
+  type AnnouncementDetail,
   type AnnouncementSummary,
   type AnnouncementTemplate,
   announcementState,
@@ -354,6 +355,7 @@ function AnnouncementDrawer({ id, onClose, onEdit, onFlash, onOpen }: { id: stri
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [readFilter, setReadFilter] = useState<'all' | 'read' | 'unread'>('all');
   const [templateOpen, setTemplateOpen] = useState(false);
+  const [textOpen, setTextOpen] = useState(false);
   const [templateName, setTemplateName] = useState('');
   const act = useAccountMutation(async (x, kind: Exclude<Confirm, null> | 'duplicate' | 'template') => {
     if (kind === 'send') return x.post(`/announcements/${id}/send`, {});
@@ -371,7 +373,7 @@ function AnnouncementDrawer({ id, onClose, onEdit, onFlash, onOpen }: { id: stri
     remind: translate('Okumayanlara hatırlatma gönderildi.'),
     archive: translate('Duyuru arşivlendi.'),
     restore: translate('Duyuru arşivden çıkarıldı.'),
-    delete: translate('Taslak silindi.'),
+    delete: a?.status === 'SENT' ? translate('Duyuru silindi.') : translate('Taslak silindi.'),
     template: translate('Şablon kaydedildi.'),
   };
   function run(kind: Exclude<Confirm, null> | 'duplicate' | 'template') {
@@ -458,7 +460,8 @@ function AnnouncementDrawer({ id, onClose, onEdit, onFlash, onOpen }: { id: stri
               >
                 {translate('Şablon olarak kaydet')}
               </Button>
-              {a.status === 'DRAFT' && <Button color="error" onClick={() => setConfirm('delete')}>{translate('Sil')}</Button>}
+              {!a.canEdit && a.canEditText && <Button onClick={() => setTextOpen(true)}>{translate('Yazıyı düzelt')}</Button>}
+              {(a.canDelete ?? a.status === 'DRAFT') && <Button color="error" onClick={() => setConfirm('delete')}>{translate('Sil')}</Button>}
               {a.status !== 'SCHEDULED' && (a.archived ? <Button onClick={() => setConfirm('restore')}>{translate('Arşivden çıkar')}</Button> : <Button onClick={() => setConfirm('archive')}>{translate('Arşivle')}</Button>)}
             </Stack>
 
@@ -516,14 +519,16 @@ function AnnouncementDrawer({ id, onClose, onEdit, onFlash, onOpen }: { id: stri
       {a && (
         <ConfirmDialog
           open={!!confirm}
-          title={translate(CONFIRM_TITLE[confirm ?? 'send'])}
+          title={confirm === 'delete' && a.status === 'SENT' ? translate('Gönderilmiş duyuru silinsin mi?') : translate(CONFIRM_TITLE[confirm ?? 'send'])}
           text={
             confirm === 'send'
-              ? translate('Duyuru şimdi hedef kitleye gönderilecek ve telefonlarına bildirim gidecek. Gönderilen duyuru değiştirilemez.')
+              ? translate('Duyuru şimdi hedef kitleye gönderilecek ve telefonlarına bildirim gidecek. Kime gittiği sonradan değiştirilemez.')
               : confirm === 'remind'
                 ? translate('Duyuruyu okumayan {unreadCount} kişiye hatırlatma bildirimi gider. Aynı duyuru için 6 saatte bir gönderilebilir.', { unreadCount: a.unreadCount })
                 : confirm === 'delete'
-                  ? translate('Taslak ve görseli kalıcı olarak silinir. Bu işlem geri alınamaz.')
+                  ? a.status === 'SENT'
+                    ? translate('Duyuru ve okundu listesi kalıcı olarak silinir, ekibin listesinden kalkar. Telefona düşen bildirim geri alınamaz. Okundu listesi gerekiyorsa önce CSV olarak indirin ya da duyuruyu arşivleyin.')
+                    : translate('Taslak ve görseli kalıcı olarak silinir. Bu işlem geri alınamaz.')
                   : confirm === 'archive'
                     ? translate('Duyuru arşive taşınır ve personelin listesinden kalkar. Arşivden geri alabilirsiniz.')
                     : confirm === 'restore'
@@ -539,6 +544,16 @@ function AnnouncementDrawer({ id, onClose, onEdit, onFlash, onOpen }: { id: stri
             act.reset();
           }}
           onConfirm={() => confirm && run(confirm)}
+        />
+      )}
+      {a && textOpen && (
+        <SentTextDialog
+          announcement={a}
+          onClose={() => setTextOpen(false)}
+          onSaved={() => {
+            setTextOpen(false);
+            onFlash(translate('Duyurunun yazısı düzeltildi.'));
+          }}
         />
       )}
       <Dialog open={templateOpen} onClose={() => setTemplateOpen(false)} maxWidth="xs" fullWidth>
@@ -557,6 +572,36 @@ function AnnouncementDrawer({ id, onClose, onEdit, onFlash, onOpen }: { id: stri
         </DialogActions>
       </Dialog>
     </Drawer>
+  );
+}
+
+/** Gönderilmiş duyurunun başlığını ve metnini düzeltir; kime gittiği ve kimin okuduğu değişmez. */
+function SentTextDialog({ announcement: a, onClose, onSaved }: { announcement: AnnouncementDetail; onClose(): void; onSaved(): void }) {
+  const limits = useAnnouncementOptions().data?.limits;
+  const [title, setTitle] = useState(a.title);
+  const [body, setBody] = useState(a.body);
+  const save = useAccountMutation((x) => x.put(`/announcements/${a.id}`, { title: title.trim(), body: body.trim() }), NOTICE_INVALIDATE);
+  const same = title.trim() === a.title && body.trim() === a.body;
+  return (
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>{translate('Duyurunun yazısını düzelt')}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <Typography variant="body2" color="text.secondary">
+            {translate('Yeniden bildirim gitmez, okuyanlar okumuş kalır. Uygulamadaki duyuru ve bildirim yeni yazıyla görünür; telefona düşen bildirim eski kalır.')}
+          </Typography>
+          <TextField label={translate('Başlık')} value={title} onChange={(e) => setTitle(e.target.value)} slotProps={{ htmlInput: { maxLength: limits?.title ?? 120 } }} required fullWidth />
+          <TextField label={translate('Metin')} value={body} onChange={(e) => setBody(e.target.value)} slotProps={{ htmlInput: { maxLength: limits?.body ?? 2000 } }} multiline minRows={4} required fullWidth />
+          <ErrorAlert error={save.error} />
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
+        <Button variant="contained" disabled={save.isPending || same || !title.trim() || !body.trim()} onClick={() => save.mutate(undefined, { onSuccess: onSaved })}>
+          {translate('Kaydet')}
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 }
 

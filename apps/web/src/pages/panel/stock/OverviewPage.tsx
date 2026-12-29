@@ -12,6 +12,7 @@ import { fmtQty, productPath, STOCK_PATHS, stockQs, useStockOverview } from '../
 import { useLots } from '../../../lib/stock-lots';
 import { coverageState, EmptyCriticalInline, missingNote } from './criticalCoverage';
 import { BranchSelect, Filters, numCell, useStockScope } from './common';
+import { outlookText } from './outlook';
 import { signedQty } from './MovementsPage';
 import { t } from '../../../i18n';
 
@@ -141,6 +142,7 @@ export function StockOverviewPage() {
                           </Typography>
                         </Stack>
                         <Meter value={Math.max(0, c.quantity)} max={c.criticalLevel || 1} label={t('{name}: kritik seviye {miktar} {unit}, eldeki {fmtQty2} {unit2}', { name: c.name, miktar: fmtQty(c.criticalLevel), unit: c.unit, fmtQty2: fmtQty(c.quantity), unit2: c.unit })} height={6} />
+                        {c.outlook && <Typography variant="caption" component="p" color="text.secondary" sx={{ mt: 0.5 }}>{outlookText(c.outlook, c.unit)}</Typography>}
                       </div>
                     ))}
                     {data.criticalCount > data.critical.length && (

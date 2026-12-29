@@ -19,7 +19,7 @@ const insights = {
   programType: 'POINTS', programActive: true, verifyEmail: true, adjustApprovalLimit: 10000, openFlags: 1,
 };
 const flag = { memberId: 'm1', memberName: 'Hızlı üye', memberCode: '12345678', rule: 'RAPID_REDEEM', ruleLabel: 'Bir saat içinde üç ya da daha çok harcama', windowKey: '2026-12-20', count: 3, firstAt: '2026-12-20T09:00:00Z', lastAt: '2026-12-20T09:40:00Z', frozen: false, review: null };
-const request = { id: 'r1', memberId: 'm2', memberName: 'Düzeltme üyesi', memberCode: '87654321', balance: 500, points: 20000, note: 'Fiş kayboldu', status: 'PENDING', requestedByName: 'Ayşe', createdAt: '2026-12-20T10:00:00Z', decidedByName: null, decisionNote: null, mine: false };
+const request = { id: 'r1', memberId: 'm2', memberName: 'Düzeltme üyesi', memberCode: '87654321', balance: 500, programBranchName: 'Havalimanı', points: 20000, note: 'Fiş kayboldu', status: 'PENDING', requestedByName: 'Ayşe', createdAt: '2026-12-20T10:00:00Z', decidedByName: null, decisionNote: null, mine: false };
 const routes = {
   ...signedInRoutes(access),
   'GET /me/branches': [{ id: BRANCH_ID, name: 'Şube', businessId, businessName: 'Deneme' }],
@@ -142,6 +142,7 @@ describe('Kasada sadakat denetimi', () => {
     const { api } = setup();
     await user.click(await screen.findByRole('tab', { name: 'Denetim' }));
     const requests = await screen.findByRole('table', { name: 'Bakiye düzeltme talepleri' });
+    expect(requests).toHaveTextContent('Havalimanı programı');
     await user.click(within(requests).getByRole('button', { name: 'Onayla' }));
     const approve = await screen.findByRole('dialog', { name: 'Düzeltmeyi onayla' });
     await user.type(within(approve).getByLabelText('Not (isteğe bağlı)'), 'Fiş görüldü');

@@ -8,6 +8,7 @@ import AddIcon from '@mui/icons-material/Add';
 import TourIcon from '@mui/icons-material/TourOutlined';
 import { MenuItem } from '@mui/material';
 import {
+  Alert,
   Box,
   Button,
   Card,
@@ -40,6 +41,7 @@ import { AreaTables } from './AreaTables';
 import { startTour } from '../../../components/shell/events';
 import { COLOR_BASE_LABEL, type ColorBase } from '../../../lib/posFloor';
 import { colorRulesProblem, rulesText, sortRules } from './settingsLayers';
+import { BulkTablesDialog, SetupBatchesDialog } from './SetupBulk';
 import { draggingSx, useSortable } from './Sortable';
 import { currentLocale, t as translate } from '../../../i18n';
 
@@ -49,6 +51,8 @@ export function PosFloorPage() {
   const [picked, setPicked] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [bulk, setBulk] = useState<'add' | 'undo' | null>(null);
+  const [added, setAdded] = useState<number | null>(null);
   const [dirty, setDirty] = useState(false);
   const leave = useLeaveGuard(dirty, translate('Krokide kaydedilmemiş değişiklikler var. Çıkarsanız bu değişiklikler kaybolur.'));
   const onDirtyChange = useCallback((d: boolean) => setDirty(d), []);
@@ -86,8 +90,23 @@ export function PosFloorPage() {
       ) : (
         <>
           <Stack direction="row" spacing={1.5} sx={{ mb: 2 }}>
-            <BranchPicker branches={units.branches} value={branch.id} onChange={(id) => leave.guard(() => { setBranchId(id); setPicked(null); })} />
+            <BranchPicker branches={units.branches} value={branch.id} onChange={(id) => leave.guard(() => { setBranchId(id); setPicked(null); setAdded(null); })} />
           </Stack>
+          {data && (
+            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
+              <Button sx={{ minHeight: 44 }} variant="outlined" disabled={dirty} onClick={() => setBulk('add')}>
+                {translate('Bütün bölümlere masa aç')}
+              </Button>
+              <Button sx={{ minHeight: 44 }} disabled={dirty} onClick={() => setBulk('undo')}>
+                {translate('Toplu eklemeyi geri al')}
+              </Button>
+            </Stack>
+          )}
+          {added !== null && (
+            <Alert severity="success" sx={{ mb: 2 }} onClose={() => setAdded(null)}>
+              {translate('Eklenen masa: {n}. Yerlerini krokide değiştirebilirsiniz.', { n: added })}
+            </Alert>
+          )}
           {plan.isError ? (
             <ErrorAlert error={plan.error} />
           ) : !data ? (
@@ -136,6 +155,19 @@ export function PosFloorPage() {
           }}
         />
       )}
+      {bulk === 'add' && branch && (
+        <BulkTablesDialog
+          branchId={branch.id}
+          branchName={branch.name}
+          areas={active.map((a) => ({ name: a.name, tables: a.tables.length }))}
+          onClose={() => setBulk(null)}
+          onDone={(n) => {
+            setBulk(null);
+            setAdded(n);
+          }}
+        />
+      )}
+      {bulk === 'undo' && branch && <SetupBatchesDialog branchId={branch.id} kind="TABLES" onClose={() => setBulk(null)} />}
       {leave.dialog}
     </>
   );

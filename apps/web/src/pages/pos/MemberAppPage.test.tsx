@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it } from 'vitest';
 import { currentLanguage, setLanguage, t, LANGUAGE_NAMES, PANEL_LANGUAGES } from '../../i18n';
 
-import { ACCOUNT_ID, ownerAccess, signedInRoutes } from '../../test/fakeApi';
+import { ACCOUNT_ID, ownerAccess, reply, signedInRoutes } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 import type { MyAccess } from '../../api/types';
 
@@ -357,4 +357,71 @@ it('panel: açılış duyurusu görsel, bağlantı ve yayın tarihleriyle ekleni
   const row = (await within(card).findByText('Yılbaşı')).closest('tr, li, .MuiCard-root') as HTMLElement;
   expect(row).toHaveTextContent('Yayında');
   expect(row).toHaveTextContent('7');
+});
+
+it('sonucu bekleyen ödeme ve yanıtı kaybolan hediye aynı kimlikle yinelenir', async () => {
+  localStorage.setItem('uye-uygulama', TOKEN);
+  localStorage.setItem('uye-oturum:b1', 'oturum');
+  localStorage.setItem('uye-duyuru:p1:2026-12-01T00:00:00Z', '1');
+  let pays = 0;
+  let gifts = 0;
+  const { api } = renderApp('/uye', { routes: {
+    'GET /mobile-app/home': home,
+    'GET /mobile-app/me': { ...me, acceptsRequestId: true, pendingPayments: [{ id: 'x', amount: 7700, note: 'Masa 9', createdAt: '2026-12-01T00:00:00Z' }] },
+    'POST /mobile-app/payments': () => (++pays === 1 ? reply(409, { statusCode: 409, code: 'PAYMENT_PENDING', message: 'Ödemenin sonucu bekleniyor.' }) : { id: 'p', status: 'PAID', provider: 'FAKE', duplicate: true }),
+    'POST /mobile-app/gifts': () => (++gifts === 1 ? reply(503, { statusCode: 503, message: 'Kapalı' }) : { id: 'g', balance: 1000, ...(gifts === 2 ? { duplicate: true } : {}) }),
+  } });
+  expect(await screen.findByRole('list', { name: 'Sonucu beklenen ödemeler' })).toHaveTextContent('Masa 9');
+  fireEvent.change(screen.getByLabelText('Tutar (TL)'), { target: { value: '50' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Öde' }));
+  // İlk yanıt "sonuç bekleniyor": kişi bir şey yapmadan aynı istek yeniden sorulur.
+  expect(await screen.findByText('Ödeme alındı.', {}, { timeout: 5000 })).toBeVisible();
+  const paid = api.find('POST', '/mobile-app/payments').map((x) => (x.body as { clientRequestId: string }).clientRequestId);
+  expect(paid).toHaveLength(2);
+  expect(paid[1]).toBe(paid[0]);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Hediye' }));
+  fireEvent.change(screen.getByLabelText('Alıcının kart kodu'), { target: { value: '87654321' } });
+  fireEvent.change(screen.getByLabelText('Puan (TL)'), { target: { value: '5' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Gönder' }));
+  expect(await screen.findByText(/Hediye gitmiş olabilir/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Yeniden dene' }));
+  // Sunucu ilk hediyeyi döndürdü: yeni hediye gitmiş gibi yazılmaz.
+  expect(await screen.findByText('Bu istek daha önce alınmıştı, ikinci kez yapılmadı.')).toBeVisible();
+  expect(screen.queryByText('Hediye gönderildi.')).toBeNull();
+  // Aynı bilgilerle bilerek yapılan sonraki hediye gerçekten yeni işlemdir.
+  fireEvent.change(screen.getByLabelText('Alıcının kart kodu'), { target: { value: '87654321' } });
+  fireEvent.change(screen.getByLabelText('Puan (TL)'), { target: { value: '5' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Gönder' }));
+  expect(await screen.findByText('Hediye gönderildi.')).toBeVisible();
+  const sent = api.find('POST', '/mobile-app/gifts').map((x) => (x.body as { clientRequestId: string }).clientRequestId);
+  expect(sent[1]).toBe(sent[0]);
+  expect(sent[2]).not.toBe(sent[0]);
+  expect(sent[0]).not.toBe(paid[0]);
+}, 15_000);
+
+it('yanıtı kaybolan ödeme yinelenince yeni ödeme gibi yazılmaz; sonraki ödeme yeni kimlikle gider', async () => {
+  localStorage.setItem('uye-uygulama', TOKEN);
+  localStorage.setItem('uye-oturum:b1', 'oturum');
+  localStorage.setItem('uye-duyuru:p1:2026-12-01T00:00:00Z', '1');
+  let pays = 0;
+  const { api } = renderApp('/uye', { routes: {
+    'GET /mobile-app/home': home,
+    'GET /mobile-app/me': { ...me, acceptsRequestId: true },
+    'POST /mobile-app/payments': () => (++pays === 1 ? reply(503, { statusCode: 503, message: 'Kapalı' }) : { id: 'p', status: 'PAID', provider: 'FAKE', ...(pays === 2 ? { duplicate: true } : {}) }),
+  } });
+  const press = async (name: string) => {
+    fireEvent.change(await screen.findByLabelText('Tutar (TL)'), { target: { value: '60' } });
+    fireEvent.click(screen.getByRole('button', { name }));
+  };
+  await press('Öde');
+  expect(await screen.findByText(/Ödeme alınmış olabilir/)).toBeVisible();
+  await press('Yeniden dene');
+  expect(await screen.findByText('Bu istek daha önce alınmıştı, ikinci kez yapılmadı.')).toBeVisible();
+  expect(screen.queryByText('Ödeme alındı.')).toBeNull();
+  await press('Öde');
+  expect(await screen.findByText('Ödeme alındı.')).toBeVisible();
+  const ids = api.find('POST', '/mobile-app/payments').map((x) => (x.body as { clientRequestId: string }).clientRequestId);
+  expect(ids[1]).toBe(ids[0]);
+  expect(ids[2]).not.toBe(ids[0]);
 });

@@ -12,6 +12,8 @@ import {
   Tab,
   Tabs,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
@@ -54,6 +56,10 @@ const TABS: { value: SalesTab; label: string; csv?: string }[] = [
   { value: 'tax', label: tx('KDV'), csv: 'tax' },
   { value: 'receipts', label: tx('Fişler') },
 ];
+const SPLIT_TABS: SalesTab[] = ['branches', 'businesses', 'days', 'payments', 'products', 'categories'];
+
+/** `byCurrency=1` yanıtı (docs/sozlesme/para-birimi-basina-ozet.md): kökte toplam yoktur. */
+interface SalesByCurrency { period: SalesSummary['period']; currencies?: string[]; byCurrency?: Omit<SalesSummary, 'period' | 'currencies'>[] }
 
 /** Ürün sekmesinin süzgeci: ad ya da kod araması, kategori ve sıralama. */
 export function filterProducts(products: SalesSummary['products'], search: string, category: string, sort: 'revenue' | 'quantity') {
@@ -69,7 +75,7 @@ export function SalesPage() {
   const access = useAccess();
   const businesses = useBusinesses();
   const branches = useBranches();
-  const [tab, setTab] = useState<SalesTab>('branches');
+  const [pickedTab, setTab] = useState<SalesTab>('branches');
   const [filters, setFilters] = useState<SalesFilters>(() => defaultSalesFilters());
   const [downloadFailure, setDownloadFailure] = useState<{ scope: string; error: unknown } | null>(null);
   const downloadScope = useRef<string | null>(null);
@@ -87,15 +93,30 @@ export function SalesPage() {
     enabled: !!accountId && !invalid,
   });
 
+  // Kapsamda birden çok para birimi varsa her birimin özeti ayrı istenir; eski sunucu `400` döner ve uyarı kalır.
+  const isMixed = !invalid && isMixedCurrency(summary.error);
+  const splitPath = `${path}&byCurrency=1`;
+  const split = useQuery({
+    queryKey: ['sales-summary', accountId, splitPath],
+    queryFn: () => api.get<SalesByCurrency>(splitPath),
+    enabled: !!accountId && isMixed,
+    retry: false,
+  });
+  const [picked, setPicked] = useState('');
+  const parts = isMixed && split.isSuccess ? (split.data.byCurrency ?? []) : [];
+  const part = parts.find((x) => x.currency === picked) ?? parts[0];
   const ready = !!accountId && !invalid && summary.isSuccess;
+  // Saat, personel, KDV ve fişler birim başına gelmez; bu sekmeler tek birimde açılır.
+  const tabs = part ? TABS.filter((x) => SPLIT_TABS.includes(x.value)) : TABS;
+  const tab = tabs.some((x) => x.value === pickedTab) ? pickedTab : 'branches';
   const needsBreakdown = tab === 'hours' || tab === 'tax' || tab === 'staff';
   const breakdown = useBreakdown(filters, ready && needsBreakdown);
   const detail = useProductDetail(filters, ready ? product : null);
   const scope = accountId + ':' + path;
   const downloadError = downloadFailure?.scope === scope ? downloadFailure.error : null;
   // Bütün sekmeler aynı tarih ve şube kapsamını paylaşır. Tek bir 409 tüm raporu geçersiz kılar.
-  const mixed = [summary.error, downloadError, needsBreakdown && breakdown.error, product && detail.error].find(isMixedCurrency);
-  const data = ready && !mixed ? summary.data : undefined;
+  const mixed = part ? undefined : [summary.error, downloadError, needsBreakdown && breakdown.error, product && detail.error].find(isMixedCurrency);
+  const data: SalesSummary | undefined = part ? { ...part, period: split.data!.period, currencies: split.data!.currencies } : ready && !mixed ? summary.data : undefined;
 
   const set = (patch: Partial<SalesFilters>) => {
     setProduct(null);
@@ -107,12 +128,12 @@ export function SalesPage() {
   useSyncSharedBranch(filters.branchId, (id) => set({ branchId: id }), branches.data ? branchList : undefined);
   const csvTable = TABS.find((t) => t.value === tab)?.csv;
 
-  const canDownload = !!csvTable && !!data && !downloading && (!needsBreakdown || breakdown.isSuccess);
+  const canDownload = !!csvTable && !!data && !part && !downloading && (!needsBreakdown || breakdown.isSuccess);
   // Bekleyen dosya yeni şubeye ya da para birimi karışık bir ekrana taşınmasın.
   useLayoutEffect(() => {
-    downloadScope.current = data ? scope : null;
+    downloadScope.current = data && !part ? scope : null;
     return () => { downloadScope.current = null; };
-  }, [data, scope]);
+  }, [data, part, scope]);
 
   async function downloadCsv() {
     if (!csvTable || !canDownload) return;
@@ -171,15 +192,31 @@ export function SalesPage() {
           {invalid}
         </Alert>
       )}
-      {mixed ? (
+      {part && (
+        <Card sx={{ p: 2, mb: 2 }}>
+          <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }}>
+            <ToggleButtonGroup exclusive size="small" value={part.currency} onChange={(_, v: string | null) => { if (v) setPicked(v); }} aria-label={translate('Para birimi')} sx={{ flexWrap: 'wrap', flexShrink: { md: 0 } }}>
+              {parts.map((x) => (
+                <ToggleButton key={x.currency} value={x.currency ?? ''} sx={{ minHeight: 44, px: 2, textTransform: 'none' }}>
+                  <bdi>{x.currency} · {fmtMoney(x.totals.net, x.currency)}</bdi>
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+            <Typography variant="body2" color="text.secondary">
+              {translate('Para birimleri toplanmaz, her biri ayrı gösterilir. Saat, personel, KDV, fiş ve dosya için tek para birimli bir işletme ya da şube seçin.')}
+            </Typography>
+          </Stack>
+        </Card>
+      )}
+      {isMixed && split.isPending ? null : mixed ? (
         <MixedCurrencyNotice error={mixed} />
       ) : (
         <>
           <ErrorAlert error={downloadError} />
-          <ErrorAlert error={summary.error} />
+          {!part && <ErrorAlert error={summary.error} />}
         </>
       )}
-      {!invalid && summary.isPending && <Loading />}
+      {!invalid && (summary.isPending || (isMixed && split.isPending)) && <Loading />}
       {data && (
         <>
           <Kpis data={data} />
@@ -216,7 +253,7 @@ export function SalesPage() {
             </Card>
           )}
           <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2 }}>
-            {TABS.map((t) => (
+            {tabs.map((t) => (
               <Tab key={t.value} value={t.value} label={translate(t.label)} />
             ))}
           </Tabs>
@@ -275,9 +312,9 @@ export function SalesPage() {
                 {products.map((p) => (
                   <Row
                     key={p.name}
-                    onClick={() => setProduct(p.name)}
+                    onClick={part ? undefined : () => setProduct(p.name)}
                     cells={[
-                      <Button key="n" size="small" variant="text" onClick={(e) => { e.stopPropagation(); setProduct(p.name); }} sx={{ p: 0, minWidth: 0, fontWeight: 600, textAlign: 'left' }}>
+                      part ? p.name : <Button key="n" size="small" variant="text" onClick={(e) => { e.stopPropagation(); setProduct(p.name); }} sx={{ p: 0, minWidth: 0, fontWeight: 600, textAlign: 'left' }}>
                         {p.name}
                       </Button>,
                       p.category ?? '–',
