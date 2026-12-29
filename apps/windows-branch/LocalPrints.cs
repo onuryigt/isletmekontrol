@@ -25,6 +25,7 @@ internal sealed class LocalPrints
     /// <summary>
     /// Runs in the page: (results to add, till is paired, take the queue). Returns
     /// { saved: results are stored, jobs: what was taken }. A queue too large to carry stays; the page takes it back.
+    /// Jobs in such a queue that no page waits for any more (60 s) are recorded as not printed and dropped, so it cannot block later receipts.
     /// </summary>
     public const string PageFunction =
         "function(w,b,t){var s=localStorage,J=JSON,r={};" +
@@ -34,7 +35,10 @@ internal sealed class LocalPrints
         "for(var k in w){w[k].at=Date.now();m[k]=w[k];n++;}" +
         "if(n){s.setItem('ik.pos.lp.r',J.stringify(m));r.saved=true;}}catch(e){}" +
         "if(t)try{var q=s.getItem('ik.pos.lp.q')||'[]';if(q.length<=4000000){var j=J.parse(q);" +
-        "if(j.length){s.setItem('ik.pos.lp.q','[]');r.jobs=j;}}}catch(e){}" +
+        "if(j.length){s.setItem('ik.pos.lp.q','[]');r.jobs=j;}}" +
+        "else if(m){var a=J.parse(q),l=a.filter(function(x){return!(Math.abs(Date.now()-x.at)>60000);});" +
+        "if(l.length<a.length){a.forEach(function(x){if(l.indexOf(x)<0)m[x.id]={ok:false,code:'TIMEOUT',error:'Fiş zamanında alınamadı.',at:Date.now()};});" +
+        "s.setItem('ik.pos.lp.r',J.stringify(m));s.setItem('ik.pos.lp.q',J.stringify(l));}}}catch(e){}" +
         "return r;}";
 
     private readonly object gate = new object();

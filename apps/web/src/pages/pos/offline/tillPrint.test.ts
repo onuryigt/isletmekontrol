@@ -61,6 +61,18 @@ describe('kasa uygulamasının tur betiği', () => {
     expect(data.get(QUEUE_KEY)).toBe(big);
   });
 
+  it('taşınamayacak kadar büyük kuyrukta bekleyeni kalmamış iş "basılmadı" yazılıp çıkarılır, yeni fişin yolu açılır', () => {
+    const big = { ...job('eski'), at: now - 60_001, text: 'a'.repeat(4_000_001) } as TillJob;
+    data.set(QUEUE_KEY, JSON.stringify([big, job('yeni')]));
+    data.set(RESULT_KEY, JSON.stringify({ eski: { ok: false, waiting: true, at: now - 60_001 } }));
+    expect(turn({}, true, false)).toEqual({});
+    expect(get(QUEUE_KEY)).toHaveLength(2);
+    expect(turn({}, true, true)).toEqual({});
+    expect(get(QUEUE_KEY)).toEqual([job('yeni')]);
+    expect(get(RESULT_KEY)).toEqual({ eski: { ok: false, code: 'TIMEOUT', error: 'Fiş zamanında alınamadı.', at: now } });
+    expect(turn({}, true, true).jobs?.map((j) => j.id)).toEqual(['yeni']);
+  });
+
   it('sonucu ancak gerçekten yazınca "yazıldı" der; öbür sonuçlara dokunmaz, bozuk kaydı yeniler', () => {
     full = true;
     expect(turn({ x: { ok: true } }, true, true)).toEqual({});
