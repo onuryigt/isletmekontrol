@@ -1,4 +1,4 @@
-/** Vardiya önerisi: taslağa yaz, geri al, yeniden aç, birini değiştir, onayla, onaylananı geri alma dokunmaz, 8 haftadan eski açılmaz. */
+/** HAZIRSIZ=1: hazır vardiya tanımlı değilken uyarı. Vardiya önerisi: taslağa yaz, geri al, yeniden aç, birini değiştir, onayla, onaylananı geri alma dokunmaz, 8 haftadan eski açılmaz. */
 import { sql } from '../lib/db.mjs';
 import { ownerApi } from '../lib/http.mjs';
 import { sleep } from '../lib/pos.mjs';
@@ -6,14 +6,15 @@ import { PASSWORD, seed } from '../lib/seed.mjs';
 export default { name: 'zyx31', title: 'Vardiya önerisini taslağa al, geri al, yeniden aç, onayla', timeoutMs: 240_000, async run(t) {
   const s = await seed(); const { businessId, branchId, accountId } = s.owner; const api = ownerApi(s.owner); const ali = s.staff.waiter.membershipId ?? s.staff.waiter.id;
   await api.put(`/planning/limits/people/${ali}`, { weeklyTargetMinutes: 1440 });
-  await api.post('/planning/quick-shifts', { businessId, name: 'Sabah', startMinute: 540, endMinute: 1020 }).catch((e) => t.log('hazır vardiya: ' + e.message.slice(0, 160)));
+  const hazir = () => api.post('/planning/quick-shifts', { businessId, name: 'Sabah', startMinute: 540, endMinute: 1020 }).catch((e) => t.log('hazır vardiya: ' + e.message.slice(0, 160)));
+  if (!process.env.HAZIRSIZ) await hazir();
   const { page: p } = await t.newDevice('panel'); p.setDefaultTimeout(12000); p.on('pageerror', (e) => t.log('SAYFA HATASI ' + e.message)); p.on('response', async (r) => { if (r.status() >= 400 && /shift/.test(r.url())) t.log('RET ' + r.status() + ' ' + (await r.text()).slice(0, 180)); });
   await p.goto('/giris'); await p.getByLabel(/E-posta/).fill(s.owner.email); await p.getByLabel(/^Parola/).first().fill(PASSWORD); await p.getByRole('button', { name: 'Giriş yap' }).click(); await sleep(3500); await p.keyboard.press('Escape');
   await p.goto(`/panel/vardiya?isletme=${businessId}&sube=${branchId}`); await sleep(3500); const so = p.getByRole('button', { name: 'Sonra', exact: true }); if (await so.count()) await so.first().click().catch(() => {});
   await p.getByRole('button', { name: /Sonraki hafta/ }).first().click().catch((e) => t.log('sonraki hafta yok ' + e.message.slice(0, 60))); await sleep(1200);
   const say = async (e) => t.log('   ' + e + ' taslak ' + (await sql('SELECT count(*)::int n FROM shift_drafts WHERE account_id=$1', [accountId]).catch(async () => [{ n: '?' }]))[0].n + ' vardiya ' + (await sql('SELECT count(*)::int n FROM shifts WHERE account_id=$1', [accountId]))[0].n + ' bildirim ' + (await sql("SELECT count(*)::int n FROM notifications WHERE account_id=$1 AND type LIKE 'SHIFT%'", [accountId]).catch(() => [{ n: '?' }]))[0].n);
   const d = p.getByRole('dialog').last(); const yaz = async (e) => t.log(e + ': ' + (await d.innerText().catch(() => '(kapalı)')).replace(/\s+/g, ' ').slice(0, 900)); const ac = async () => { await p.getByRole('button', { name: 'Plan öner', exact: true }).first().click(); await sleep(2000); };
-  await ac(); await yaz('öneri'); await p.screenshot({ path: `${process.env.OUT}-zyx31-1.png` });
+  await ac(); await yaz('öneri'); if (process.env.HAZIRSIZ) { const kutu = async (e) => t.log(e + ' kutu: ' + JSON.stringify(await d.getByRole('alert').evaluateAll((x) => x.map((y) => (/(Warning|Success|Info|Error)/.exec(y.className) ?? [])[0] + ' ' + y.innerText.replace(/\s+/g, ' '))))); await kutu('hazır vardiya yok'); await p.screenshot({ path: `${process.env.OUT}-zyx31-0.png` }); await d.getByRole('switch').or(d.getByRole('checkbox')).first().click(); await sleep(1500); await kutu('hedef doldurma kapalı'); await hazir(); await d.getByRole('button', { name: 'Kapat' }).click(); await ac(); await kutu('hazır vardiya eklenince'); return; } await p.screenshot({ path: `${process.env.OUT}-zyx31-1.png` });
   await d.getByRole('button', { name: /vardiyayı taslağa yaz/ }).dblclick(); await sleep(2000); await yaz('yazılınca'); await say('taslağa yazıldı');
   await d.getByRole('button', { name: 'Önerilere dön' }).click(); await sleep(1500); await d.getByRole('button', { name: 'Geri al', exact: true }).first().click(); await sleep(500); await yaz('geri al onayı'); await p.getByRole('dialog').last().getByRole('button', { name: 'Geri al', exact: true }).click(); await sleep(2000); await say('geri alındı');
   if (!(await p.getByRole('dialog').count())) await ac(); await yaz('geri alınınca liste'); await d.getByRole('button', { name: /önerisini yeniden taslağa aç/ }).first().dblclick(); await sleep(2000); await yaz('yeniden açınca'); await say('yeniden açıldı'); await p.screenshot({ path: `${process.env.OUT}-zyx31-2.png` });

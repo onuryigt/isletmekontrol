@@ -1,0 +1,23 @@
+/** Kasada müşterinin geçmiş siparişini tekrarlama: fiyat değişmiş, ürün satıştan kalkmış; kayıt yeni fiyatla ve tek. */
+import { sql } from '../lib/db.mjs';
+import { ownerApi, terminalApi } from '../lib/http.mjs';
+import { addMudur } from '../lib/mudur.mjs';
+import { deviceToken, enterPin, pair, sleep } from '../lib/pos.mjs';
+import { seed } from '../lib/seed.mjs';
+export default { name: 'zyx35', title: 'Geçmiş siparişi tekrarla', timeoutMs: 240_000, async run(t) {
+  const s = await seed(); const { branchId, accountId } = s.owner; const api = ownerApi(s.owner); const mudur = await addMudur(api, branchId); await api.put('/modules/CHANNELS', { enabled: true }).catch((e) => t.log('kanal ' + e.message.slice(0, 90))); await api.put('/modules/STOCK', { enabled: true }).catch(() => {});
+  const { page: a } = await t.newDevice('A'); a.setDefaultTimeout(12000); a.on('pageerror', (e) => t.log('SAYFA HATASI ' + e.message)); a.on('response', (r) => { if (r.status() >= 400 && /delivery/.test(r.url())) r.text().then((x) => t.log('RET ' + r.status() + ' ' + r.url().split('/api')[1]?.slice(0, 70) + ' ' + x.slice(0, 200))).catch(() => {}); });
+  await a.goto('/kasa'); await pair(a, s.terminals[0].code).catch(() => {}); await enterPin(a, 'Mine Müdür', '8642'); const tok = await deviceToken(a); const k = terminalApi(tok, await terminalApi(tok).login(mudur, '8642')); await k.ensureDrawer().catch((e) => t.log('kasa ' + e.message.slice(0, 80)));
+  const tel = '05321112233'; await k.post('/pos/terminal/delivery/customer', { name: 'Ece Deneme', kind: 'Bireysel', phone: tel }); const c = (await k.post('/pos/terminal/delivery/customers', { query: tel }))[0];
+  const ver = async (items, note) => k.post('/pos/terminal/delivery/orders', { clientOpId: crypto.randomUUID(), orderType: 'TAKEAWAY', customerId: c.id, items, paymentChannel: 'CASH', note }).catch((e) => t.log('sipariş ' + e.message.slice(0, 300)));
+  const id = (n) => s.items[n].id ?? s.items[n]; await ver([{ menuItemId: id('Çay'), quantity: 3, options: [] }, { menuItemId: id('Tost'), quantity: 1, options: [] }], 'Zile basma'); await ver([{ menuItemId: id('Simit'), quantity: 2, options: [] }], ''); for (let i = 0; i < 5; i++) await ver([{ menuItemId: id('Su'), quantity: 1 + i, options: [] }], '');
+  await api.patch(`/pos/menu/items/${id('Çay')}`, { price: 2500 }); await api.patch(`/pos/menu/items/${id('Simit')}`, { archived: true }).catch((e) => t.log('arşiv ' + e.message.slice(0, 160)));
+  const say = async (e) => t.log(e + ' ' + JSON.stringify(await sql('SELECT t.number, t.total, d.note, d.payment_channel pc FROM pos_tickets t JOIN pos_deliveries d ON d.ticket_id=t.id WHERE t.account_id=$1 ORDER BY t.opened_at DESC LIMIT 2', [accountId])) + ' sayı ' + (await sql('SELECT count(*)::int n FROM pos_deliveries WHERE account_id=$1', [accountId]))[0].n); await say('başta');
+  await a.goto('/satis/paket'); await sleep(2500); const form = async () => { await a.getByRole('button', { name: /telefon siparişi/i }).first().click(); await sleep(900); await a.getByRole('searchbox', { name: 'Müşteri ara' }).fill(tel); await sleep(1500); await a.getByRole('button', { name: 'Geçmiş siparişler' }).click(); await sleep(1200); };
+  const liste = async (e) => t.log(e + ': ' + (await a.getByRole('list', { name: /geçmiş siparişler/ }).innerText().catch((x) => x.message.slice(0, 80))).replace(/\s+/g, ' ').slice(0, 600)); await form(); await liste('ilk sayfa'); await a.screenshot({ path: `${process.env.OUT}-zyx35-1.png` });
+  await a.getByRole('button', { name: 'Daha eski siparişler' }).click(); await sleep(1200); await liste('ikinci sayfa'); const li = a.getByRole('list', { name: /geçmiş siparişler/ }).getByRole('listitem');
+  const durum = async (e) => t.log(e + ': ' + (await a.locator('.order-entry, form').first().innerText()).replace(/\s+/g, ' ').slice(-520) + ' | düğme ' + await a.locator('.order-entry__submit').isEnabled());
+  await li.filter({ hasText: 'Simit' }).getByRole('button', { name: 'Bunu tekrarla' }).click(); await sleep(1500); await durum('satıştan kalkan ürün'); await a.screenshot({ path: `${process.env.OUT}-zyx35-2.png` });
+  await a.goto('/satis/paket'); await sleep(2500); await form(); await a.getByRole('button', { name: 'Daha eski siparişler' }).click(); await sleep(1200); await li.filter({ hasText: 'Tost' }).getByRole('button', { name: 'Bunu tekrarla' }).click(); await sleep(1500); await durum('zamlı çay (165 beklenir)'); await a.locator('.order-entry__submit').dblclick(); await sleep(2500); await say('siparişten sonra');
+  t.log('maliyet ' + JSON.stringify(await api.get(`/pos/delivery/${branchId}/customers/${c.id}/cost`)));
+} };
