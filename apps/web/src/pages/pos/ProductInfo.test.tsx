@@ -14,11 +14,34 @@ const props = { initialQuery: '', categoryNames: new Map([['cat', 'Tatlılar']])
 it('eski çevrimdışı kayıt ve boş listeyi alerjensiz saymaz, güncel pakette uyarı kalkar', () => {
   const { rerender } = render(<ProductInfo {...props} offline items={[item, { ...item, id: 'b', allergens: undefined, calories: undefined }]} />);
   expect(screen.getByRole('status')).toHaveTextContent('Çevrimdışı menü güncel olmayabilir.');
-  expect(screen.getAllByText('Bilgi girilmemiş')).toHaveLength(4);
+  expect(screen.getAllByText('Bilgi girilmemiş')).toHaveLength(2);
+  expect(screen.getAllByText('Bu kasada bilgi yok. Menüyü yenileyin.')).toHaveLength(2);
   rerender(<ProductInfo {...props} items={[{ ...item, allergens: ['EGGS', 'EGGS', 'OTHER'], calories: 122 }]} />);
   expect(screen.queryByRole('status')).toBeNull();
   expect(screen.getAllByRole('listitem').map(li => li.textContent)).toEqual(['Yumurta', 'OTHER']);
   expect(screen.getByText('122 kcal')).toBeVisible();
+});
+
+it('çevrimiçi eski pakette yalnız eksik gelen alanın yenilenmesini ister', () => {
+  const { rerender } = render(<ProductInfo {...props} items={[{ ...item, allergens: undefined, calories: 0 }]} />);
+  expect(screen.getByText('Bu kasada bilgi yok. Menüyü yenileyin.')).toBeVisible();
+  expect(screen.getByText('0 kcal')).toBeVisible();
+  expect(screen.queryByText('Bilgi girilmemiş')).toBeNull();
+  rerender(<ProductInfo {...props} items={[{ ...item, allergens: ['EGGS'], calories: undefined }]} />);
+  expect(screen.getByText('Yumurta')).toBeVisible();
+  expect(screen.getByText('Bu kasada bilgi yok. Menüyü yenileyin.')).toBeVisible();
+  rerender(<ProductInfo {...props} items={[item]} />);
+  expect(screen.getAllByText('Bilgi girilmemiş')).toHaveLength(2);
+  expect(screen.queryByText('Bu kasada bilgi yok. Menüyü yenileyin.')).toBeNull();
+});
+
+it('tam barkod eşleşmesi varken benzer barkodlu başka ürünün alerjenlerini sunmaz', () => {
+  render(<ProductInfo {...props} initialQuery="23987" items={[
+    { ...item, id: 'b', barcode: '123987', allergens: ['EGGS'] },
+    { ...item, barcodes: ['23987'], allergens: ['FISH'] },
+  ]} />);
+  expect(screen.getByText('Balık')).toBeVisible();
+  expect(screen.queryByText('Yumurta')).toBeNull();
 });
 
 it('ürün listesi sayfalanır ve arama tüm ürünlerde çalışır', () => {

@@ -3,7 +3,7 @@ import { useId, useMemo, useState } from 'react';
 
 import { productFoodData } from './productFood';
 import type { SaleItem } from '../../lib/pos';
-import { ALL, filterItems } from './CatalogPane';
+import { ALL, filterItems, matchesBarcode } from './CatalogPane';
 import { useOskField } from './OnScreenKeyboard';
 import { useLanguage } from './terminalLanguage';
 
@@ -19,7 +19,12 @@ export function ProductInfo({ items, initialQuery, categoryNames, hidden, offlin
   const change = (value: string) => { setQuery(value); setLimit(page); };
   const label = t('Ürün ara', 'Search products');
   const osk = useOskField({ value: query, onChange: change, label });
-  const found = useMemo(() => filterItems(items, ALL, query, { hidden }), [items, query, hidden]);
+  const found = useMemo(() => {
+    const code = query.trim();
+    const exact = code ? items.filter(item => matchesBarcode(item, code)) : [];
+    return exact.length ? exact : filterItems(items, ALL, query, { hidden });
+  }, [items, query, hidden]);
+  const unavailable = t('Bu kasada bilgi yok. Menüyü yenileyin.', 'Information unavailable on this register. Refresh the menu.');
   const missing = t('Bilgi girilmemiş', 'Not recorded');
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby={title} slotProps={{ paper: { sx: { m: 1, width: 'calc(100% - 16px)' } } }}>
@@ -38,11 +43,11 @@ export function ProductInfo({ items, initialQuery, categoryNames, hidden, offlin
             <Box key={item.id} component="article" sx={{ py: 1.5, overflowWrap: 'anywhere', '& + article': { borderTop: 1, borderColor: 'divider' } }}>
               <Typography component="h3" fontWeight={700}>{item.name}</Typography>
               <Typography variant="body2" color="text.secondary">{[item.categoryId && categoryNames.get(item.categoryId), item.code || item.barcode].filter(Boolean).join(' · ')}</Typography>
-              <Typography variant="body2">{t('Alerjenler', 'Allergens')}{!allergens.length && <> · <strong>{missing}</strong></>}</Typography>
+              <Typography variant="body2">{t('Alerjenler', 'Allergens')}{!allergens.length && <> · <strong>{item.allergens === undefined ? unavailable : missing}</strong></>}</Typography>
               {!!allergens.length && <Box component="ul" sx={{ m: 0, p: 0, display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
                 {allergens.map((name, index) => <Typography key={index} component="li" variant="body2" sx={{ listStyle: 'none', px: 1, py: 0.25, bgcolor: 'action.hover', borderRadius: 1, fontWeight: 600 }}>{name}</Typography>)}
               </Box>}
-              <Typography variant="body2">{t('Kalori', 'Calories')} · <strong>{calories || missing}</strong></Typography>
+              <Typography variant="body2">{t('Kalori', 'Calories')} · <strong>{calories || (item.calories === undefined ? unavailable : missing)}</strong></Typography>
             </Box>
           );
         })}

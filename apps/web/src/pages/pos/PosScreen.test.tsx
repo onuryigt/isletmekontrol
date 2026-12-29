@@ -1172,7 +1172,7 @@ describe('satış ekranı (/satis)', () => {
       fireEvent.change(field, { target: { value: '2000000000015' } });
       fireEvent.keyDown(field, { key: 'Enter' });
       expect(dialog.getByText('Çay')).toBeVisible();
-      expect(dialog.getAllByText('Bilgi girilmemiş')).toHaveLength(2);
+      expect(dialog.getAllByText('Bu kasada bilgi yok. Menüyü yenileyin.')).toHaveLength(2);
       expect(dialog.queryByText(/Süt/)).toBeNull();
       fireEvent.click(dialog.getByRole('button', { name: 'Kapat' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
