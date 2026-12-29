@@ -40,6 +40,7 @@ it('yazı listeden açılır; izinsiz içerik gösterilmez', async () => {
   fireEvent.click(await screen.findByRole('button', { name: /Kış çorbası/ }));
   const d = await screen.findByRole('dialog');
   expect(await within(d).findByRole('heading', { name: 'Malzeme' })).toBeVisible();
+  expect(d).toHaveAccessibleName(a.title);
   expect(d.querySelector('img')).toBeNull();
 });
 

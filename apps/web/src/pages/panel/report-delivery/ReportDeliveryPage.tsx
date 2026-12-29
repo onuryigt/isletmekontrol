@@ -65,6 +65,7 @@ import {
 import { reportText } from '../../../lib/reportTexts';
 import { reportQs, REPORTS_PATH, withColumns } from '../../../lib/salesReports';
 import { useSession } from '../../../lib/session';
+import { OpeningReturn, useOpeningOrigin } from '../OpeningReturn';
 import { currentLocale, t as translate, tx } from '../../../i18n';
 import { DeliveryFiles, periodRange } from './DeliveryFiles';
 import { PreviewBody, SubscriptionDialog } from './SubscriptionDialog';
@@ -82,16 +83,18 @@ export function ReportDeliveryPage() {
 
 function AccountReports() {
   const [params, setParams] = useSearchParams();
+  const origin = useOpeningOrigin();
   const tab = params.get('sekme') === 'abonelikler' ? 'abonelikler' : 'dosyalar';
   const file = params.get('dosya');
   const downloads = useFileDownloads();
   return (
     <Box>
+      <OpeningReturn origin={origin} />
       <PageHeader title={translate('Rapor dosyaları ve abonelikler')} subtitle={translate('Büyük raporları arka planda hazırlayın, özetleri e-postayla düzenli alın.')} />
       <Tabs
         data-tour="e-rapor-dosya-sekme"
         value={tab}
-        onChange={(_, v: string) => setParams(v === 'dosyalar' ? {} : { sekme: v }, { replace: true })}
+        onChange={(_, v: string) => setParams(v === 'dosyalar' ? {} : { sekme: v }, { replace: true, state: origin })}
         variant="scrollable"
         allowScrollButtonsMobile
         sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}
@@ -328,6 +331,7 @@ function periodText(p: Record<string, string>): string | null {
 // ---------------------------------------------------------------------------
 
 export function SubscriptionsTab() {
+  const source = useOpeningOrigin()?.opening;
   const subs = useSubscriptions();
   const catalog = useSubscriptionCatalog();
   const branches = useBranches();
@@ -344,6 +348,20 @@ export function SubscriptionsTab() {
     [REPORT_SUBS_KEY],
   );
 
+  const scopeError = source ? branches.error ?? businesses.error : null;
+  const scopeAlert = scopeError && <ErrorAlert error={scopeError} onRetry={() => {
+    if (branches.error && !branches.isFetching) void branches.refetch();
+    if (businesses.error && !businesses.isFetching) void businesses.refetch();
+  }} />;
+  if (source) {
+    if (branches.isPending || businesses.isPending) return <Loading />;
+    // Arka plan sorgusu başarısız olsa da doğrulanmış kapsamın açık taslağını koru.
+    if (scopeAlert && (!editing || !branches.data || !businesses.data)) return scopeAlert;
+    if (!businesses.data?.some(b => b.id === source.businessId) ||
+        !branches.data?.some(b => b.id === source.branchId && b.businessId === source.businessId && !b.archivedAt)) {
+      return <Alert severity="warning">{translate('Şube bilgileri doğrulanamadı. Bağlantıyı ve yetkinizi kontrol edin.')}</Alert>;
+    }
+  }
   const scopeLabel = (s: ReportSubscription) => {
     if (s.branchId) return branches.data?.find((b) => b.id === s.branchId)?.name ?? translate('Şube');
     if (s.businessId) return translate('{isletme} (bütün şubeler)', { isletme: businesses.data?.find((b) => b.id === s.businessId)?.name ?? translate('İşletme') });
@@ -448,7 +466,8 @@ export function SubscriptionsTab() {
           ))}
         </Stack>
       )}
-      {editing && <SubscriptionDialog initial={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && <SubscriptionDialog key={source?.branchId} initial={editing === 'new' ? null : editing}
+        preset={source ? { branchId: source.branchId } : undefined} onClose={() => setEditing(null)} />}
       {previewOf && <PreviewDialog title={previewOf.name} id={previewOf.id} onClose={() => setPreviewOf(null)} />}
       {historyOf && <DeliveriesDialog sub={historyOf} onClose={() => setHistoryOf(null)} />}
       <ConfirmDialog

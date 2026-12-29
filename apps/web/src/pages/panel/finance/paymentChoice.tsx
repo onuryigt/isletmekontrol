@@ -13,9 +13,16 @@ type MethodQuery = {
   refetch(): Promise<unknown>;
 };
 
+const methods = new Set<PaymentMethodKey>(['CASH_REGISTER', 'CASH', 'CARD', 'BANK_TRANSFER', 'OTHER']);
+
 // Varsayılan yöntem listede yoksa kendiliğinden başka bir hesaba geçme.
-export function paymentChoice(meta: MethodQuery, method: PaymentMethodKey, change: (key: PaymentMethodKey) => void) {
-  const options = meta.isError ? [] : meta.data?.paymentMethods ?? [];
+export function paymentChoice(meta: MethodQuery, method: PaymentMethodKey, change: (key: PaymentMethodKey) => void, context: 'expense' | 'ledger' = 'expense') {
+  // Kasa nakdi kapanış giderine aittir. Hatalı bir liste cari belgeye bu seçeneği açmamalı.
+  const list = meta.data?.paymentMethods;
+  const options = meta.isError || meta.isPending || !Array.isArray(list) ? [] : list.filter(m =>
+    m && methods.has(m.key) && typeof m.label === 'string' && m.label.trim() &&
+    !(context === 'ledger' && m.key === 'CASH_REGISTER'),
+  );
   const valid = options.some(m => m.key === method);
   const retry = !meta.isPending && !options.length;
   const field = (
