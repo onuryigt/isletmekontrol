@@ -71,7 +71,7 @@ function KioskSession({ api, reset }: { api: Client; reset: () => void }) {
           {current?.kind === 'VIDEO' && current.url ? <video key={current.id} src={API_BASE + current.url} autoPlay muted playsInline loop aria-label={current.title ?? w.kioskVideo} />
             : current?.kind === 'PRODUCT' && current.product ? <figure key={current.id} className="kiosk-product" aria-label={current.title ?? current.product.name}>
               {current.product.imageUrl && <img src={API_BASE + current.product.imageUrl} alt="" />}
-              <figcaption><strong>{current.title || current.product.name}</strong> <span>{fmtMoney(current.product.price)}</span></figcaption>
+              <figcaption><strong>{current.title || current.product.name}</strong> <span>{fmtMoney(current.product.price, data?.currency)}</span></figcaption>
             </figure>
             : (current?.url || cover) ? <img key={current?.id ?? 'cover'} src={API_BASE + (current?.url || cover)} alt={current?.title ?? ''} /> : null}
           <div className="card stack">
