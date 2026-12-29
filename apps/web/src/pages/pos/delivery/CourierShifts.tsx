@@ -50,7 +50,7 @@ function confirmsShift(result: Closure | null, shift: Shift): result is Closure 
       (result.alreadyClosed && (result.receivedBy !== undefined || result.movedDeliveries))) return false;
   const till = result.receivedBy;
   return till === undefined || (!!till && typeof till.drawerId === 'string' && !!till.drawerId.trim() &&
-    typeof till.name === 'string' && !!till.name.trim() && till.cash === result.cash);
+    typeof till.name === 'string' && !!till.name.trim() && Number.isSafeInteger(till.cash) && till.cash >= 0 && till.cash <= result.cash);
 }
 
 function outcome(name: string, cash: number, result?: { movedDeliveries?: number; alreadyClosed?: boolean }) {
@@ -146,8 +146,12 @@ export function CourierShifts({ board, api, courier, membershipId, visible, stal
               setWarning(t('{name} vardiyası {cash} ile kapandı. Onayladığınız tutar {seen} idi. Farkı kuryeyle kontrol edin.',
                 { name: person.name, cash: fmtMoney(result.cash), seen: fmtMoney(seen) }));
             } else {
-              const receipt = result.receivedBy && seen > 0 && !result.alreadyClosed
-                ? ' · ' + t('Kasa') + ' · ' + result.receivedBy.name : '';
+              const till = result.receivedBy;
+              let receipt = '';
+              if (till && seen > 0) {
+                receipt = ' ' + t('{drawer} kasasına alınan nakit · {amount}.', { drawer: till.name, amount: fmtMoney(till.cash) });
+                if (till.cash < seen) receipt += ' ' + t('{amount} sayılmış kasada kaldı.', { amount: fmtMoney(seen - till.cash) });
+              }
               setMessage(outcome(person.name, seen, result) + receipt);
             }
           }

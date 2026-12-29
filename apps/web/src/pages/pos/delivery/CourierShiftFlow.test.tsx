@@ -180,14 +180,27 @@ it('çok kasalı şubede kurye nakdinin hangi kasaya gittiğini bildirir', async
   expect(status).toHaveTextContent('₺150,50');
 });
 
-it.each([{}, { ...closed, alreadyClosed: true, movedDeliveries: 2 }, { ...closed, movedDeliveries: '2' }, shift, { ...closed, closedAt: 'geçersiz' }, { ...closed, receivedBy: null },
+it.each([{}, ...[-1, 2.5, '10'].map(cash => ({ ...closed, receivedBy: { drawerId: 'd', name: 'Bahçe', cash } })),
+  { ...closed, alreadyClosed: true, movedDeliveries: 2 }, { ...closed, movedDeliveries: '2' }, shift, { ...closed, closedAt: 'geçersiz' }, { ...closed, receivedBy: null },
   { ...closed, receivedBy: { drawerId: 'd', name: ' ', cash: 15050 } },
   { ...closed, id: 'eski' }, { ...closed, membershipId: 'öteki' }, { ...closed, cash: null },
-  { ...closed, receivedBy: { drawerId: 'd', name: 'Bahçe', cash: 15049 } },
+  { ...closed, receivedBy: { drawerId: 'd', name: 'Bahçe', cash: 15051 } },
 ])('kurye devrinde yanlış veya eksik sonuç başarı sayılmaz (%j)', async answer => {
   const { post } = start(board, { ...board, couriers: [] }, answer);
   await handOver();
   expect(screen.queryByRole('status')).toBeNull();
   expect(screen.getByRole('alert')).toBeVisible();
+  expect(post).toHaveBeenCalledOnce();
+});
+
+it.each([0, 1, 5000, 15049])('kurye nakdinin sayılmış kasada kalan kısmını ayırır (%i)', async cash => {
+  const { post } = start(board, { ...board, couriers: [] }, { ...closed, receivedBy: { drawerId: 'd', name: 'Bahçe', cash } });
+  await handOver();
+  const status = screen.getByRole('status');
+  const money = (v: number) => '₺' + (v / 100).toFixed(2).replace('.', ',');
+  expect(status).toHaveTextContent('Bahçe');
+  expect(status).toHaveTextContent(money(cash));
+  expect(status).toHaveTextContent(money(15050 - cash) + ' sayılmış kasada kaldı');
+  expect(screen.queryByRole('alert')).toBeNull();
   expect(post).toHaveBeenCalledOnce();
 });
