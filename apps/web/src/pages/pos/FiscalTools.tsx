@@ -12,7 +12,8 @@ import { useLanguage, useSharedText } from './terminalLanguage';
 export type Office = {id:string; code?:string|null; name:string; city:string; version:number};
 export type FiscalDoc = {id:string; ticketId:string; number?:string; kind:string; amount:number; status:string; ettn?:string; error?:string; attempts:number; reason?:string};
 export type FiscalState = {ticketId:string; state:string; owner?:string; number?:string; single?:boolean; copy?:boolean; decision?:string};
-type Detail = {lines?:{id:string;name:string;taxRateBp:number}[];groups?:{id:string;name:string;rateBp:number}[];state?:FiscalState; documents:FiscalDoc[]; offices:Office[]};
+type Recipient = Partial<Omit<BuyerFields, 'officeId'>> & { taxId: string; taxOffice?: string };
+type Detail = {buyer?:Recipient|null; buyers?:Recipient[];lines?:{id:string;name:string;taxRateBp:number}[];groups?:{id:string;name:string;rateBp:number}[];state?:FiscalState; documents:FiscalDoc[]; offices:Office[]};
 type Heartbeat = {bridgeMs?:number|null; bridgeRemainingMs?:number|null; bridgeOnline?:boolean|null; enabled:boolean; online:boolean; manage:boolean; mode:string; brand:string; protocol:string; error?:string; single:boolean; states:FiscalState[]};
 type BuyerFields = {
   firstName: string; middleName: string; lastName: string; title: string;
@@ -101,8 +102,10 @@ function maskedPhone(text: string) {
   return [text.slice(0, 4), text.slice(4, 7), text.slice(7, 9), text.slice(9)].filter(Boolean).join(' ');
 }
 
-export function BuyerForm({id,open,offices,post,done}:{id:string;open:boolean;offices:Office[];post:Post;done:()=>void}) {
+export function BuyerForm({id,open,offices,post,done,buyers = []}:{buyers?:Recipient[];id:string;open:boolean;offices:Office[];post:Post;done:()=>void}) {
   const t = useSharedText();
+  const [selected, select] = useState<Recipient>();
+  const card = selected && buyers.includes(selected) ? selected : undefined;
   const [input, setInput] = useState('');
   const [who, setWho] = useState<Lookup>();
   const [fields, setFields] = useState(emptyBuyer);
@@ -110,7 +113,7 @@ export function BuyerForm({id,open,offices,post,done}:{id:string;open:boolean;of
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const valid = validateTaxId(input);
+  const valid = validateTaxId(selected && !card ? '' : input);
   const taxId = valid.ok ? valid.value : '';
   const person = valid.ok && valid.kind === 'TCKN';
   useEffect(() => {
@@ -119,17 +122,25 @@ export function BuyerForm({id,open,offices,post,done}:{id:string;open:boolean;of
     if (taxId) void post<Lookup>('buyer', { taxId }).then(r => {
       if (!active || r.taxId !== taxId) return;
       setWho(r);
-      const city = r.saved?.city || r.party?.city || r.businessCity || '';
-      const office = offices.find(o => o.city === city && o.name === r.party?.taxOffice);
+      const city = card?.city || r.saved?.city || r.party?.city || r.businessCity || '';
+      const office = offices.find(o => o.city === city && o.name === (card?.taxOffice || r.party?.taxOffice));
       const parts = person ? r.party?.name.trim().split(/\s+/) ?? [] : [];
       setFields({
         ...emptyBuyer, firstName: parts[0] ?? '', lastName: parts.length > 1 ? parts.at(-1)! : '',
         middleName: parts.slice(1, -1).join(' '), officeId: office?.id ?? '', ...r.saved,
-        city, title: person ? '' : r.party?.name || r.saved?.title || '',
+        city, title: person ? '' : r.party?.name || card?.title || r.saved?.title || '',
+        ...(card && {
+          officeId: office?.id ?? (r.saved?.city === city && !card.taxOffice ? r.saved.officeId ?? '' : ''),
+          district: card.district || '', address: card.address || '', phone: phoneDigits(card.phone || ''),
+          email: card.email || '', country: card.country || emptyBuyer.country,
+          firstName: person ? card.firstName || r.saved?.firstName || parts[0] || '' : '',
+          middleName: person ? card.middleName || '' : '',
+          lastName: person ? card.lastName || r.saved?.lastName || parts.at(-1) || '' : '',
+        }),
       });
     }, e => { if (active) setError(errorText(e)); });
     return () => { active = false; };
-  }, [taxId, person, post, offices]);
+  }, [taxId, person, post, offices, card]);
   const phoneError = !!fields.phone && !/^0[2-5]\d{9}$/.test(fields.phone);
   const emailError = !!fields.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.email.trim());
   const disabled = busy || !taxId || who?.taxId !== taxId || emailError || phoneError ||
@@ -171,11 +182,25 @@ export function BuyerForm({id,open,offices,post,done}:{id:string;open:boolean;of
   const registered = !!(who?.saved || who?.party);
   return <Stack spacing={1.5}>
     <Typography fontWeight={700}>{t('Fatura müşterisi','Invoice recipient')}</Typography>
-    <TextField label={t('VKN / TCKN')} value={input} disabled={busy} onChange={e=>setInput(e.target.value)} error={!!input && !valid.ok}
-      helperText={input && !valid.ok ? t(valid.message) : valid.ok ? person ? t('Bireysel|müşteri','Individual') : t('Kurumsal','Company') : null}/>
+    {buyers.map((row, index) => {
+      const parsed = validateTaxId(row.taxId);
+      if (!parsed.ok) return null;
+      const locations = [row.district, row.city];
+      if (buyers.some(other => other !== row && other.taxId === row.taxId && other.district === row.district && other.city === row.city)) {
+        locations.push(row.address);
+      }
+      const label = row.title || [row.firstName, row.middleName, row.lastName].filter(Boolean).join(' ');
+      return <Button key={index} disabled={busy} aria-pressed={selected === row}
+        variant={selected === row ? 'contained' : 'outlined'} sx={{ minHeight: 48, overflowWrap: 'anywhere' }}
+        onClick={() => { select(row); setInput(row.taxId); }}>
+        {[label, '••••' + parsed.value.slice(-4), ...locations].filter(Boolean).join(' · ')}
+      </Button>;
+    })}
+    <TextField label={t('VKN / TCKN')} value={selected && !card ? '' : input} disabled={busy} onChange={e=>{select(undefined); setInput(e.target.value);}} error={!!input && !valid.ok && !selected}
+      helperText={input && !valid.ok && !selected ? t(valid.message) : valid.ok ? person ? t('Bireysel|müşteri','Individual') : t('Kurumsal','Company') : null}/>
     {who && <>
       <Typography variant="body2">{who.taxpayer ? t('Deneme · e-Fatura mükellefi','Test · Registered') : t('Deneme · e-Arşiv','Test · Archive')}</Typography>
-      {registered && <Button disabled={busy} onClick={() => setInput('')}>{t('Kayıtlı alıcıyı kaldır','Clear recipient')}</Button>}
+      {(registered || selected) && <Button disabled={busy} onClick={() => { select(undefined); setInput(''); }}>{t('Kayıtlı alıcıyı kaldır','Clear recipient')}</Button>}
       {person ? <>
         {field('firstName', t('Ad','First name'), 60, true)}
         {field('middleName', t('İkinci ad','Middle name'), 60)}
@@ -226,6 +251,7 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
   },[id,api,show,tick]);
   if (!ctx || !api) return null;
   const beat = ctx.beat;
+  const close = () => { setShow(false); setData(undefined); };
   const state = data?.state;
   const tsm = beat?.protocol === 'TSM';
   const reload = () => {setTick(n=>n+1);ctx.refresh();};
@@ -242,7 +268,7 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
     <Button onClick={()=>setShow(true)}>{t('ÖKC ve belge','Fiscal documents')}</Button>
     {showBadge && <FiscalBadge id={id}/>}
     {open && beat?.mode==='ask' && !show && <Button onClick={()=>setShow(true)}>{t('Gönderim seç','Choose dispatch')}</Button>}
-    <Dialog open={show} onClose={()=>setShow(false)} fullWidth maxWidth="xs" sx={{zIndex:theme=>theme.zIndex.modal+3}}>
+    <Dialog open={show} onClose={close} fullWidth maxWidth="xs" sx={{zIndex:theme=>theme.zIndex.modal+3}}>
       <DialogTitle>{t('ÖKC ve satış belgesi','Fiscal documents')}</DialogTitle>
       <DialogContent><Stack spacing={1.5}>
         {beat?.bridgeOnline === false && <Alert severity="warning">{t('Köprü servisi bağlı değil.','Bridge disconnected.')}</Alert>}
@@ -284,10 +310,10 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
           </>}
           <DocumentList rows={data.documents}/>
           {data.documents.length>0 && button('PRINT',t('Fişi yazdır','Print receipt'))}
-          <BuyerForm key={id} id={id} open={open} post={api.post} offices={data.offices} done={reload}/>
+          <BuyerForm key={id} id={id} open={open} post={api.post} offices={data.offices} buyers={data.buyers ?? (data.buyer ? [data.buyer] : [])} done={reload}/>
         </>}
       </Stack></DialogContent>
-      <DialogActions><Button onClick={()=>setShow(false)}>{t('Kapat','Close')}</Button></DialogActions>
+      <DialogActions><Button onClick={close}>{t('Kapat','Close')}</Button></DialogActions>
     </Dialog>
   </Box>;
 }

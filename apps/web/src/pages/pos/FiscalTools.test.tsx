@@ -165,3 +165,82 @@ it('X-26/02 · yeni cihaz yanıtı sessiz köprünün altı saniyesini uzatmaz',
   await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
   expect(screen.getByText('down / down')).toBeVisible();
 });
+
+const company = { taxId: '0123456789', source: 'CUSTOMER', title: 'Deneme Lokantası', city: 'Deneme ili', taxOffice: 'Deneme dairesi' };
+const individual = { taxId: '19090909018', source: 'CUSTOMER', firstName: 'Örnek', lastName: 'Kişi' };
+function openBuyer(data: object, lookup = async (taxId: string) => ({ taxId, taxpayer: false })) {
+  const post = vi.fn(async (path: string, body: { taxId: string }) =>
+    path === 'heartbeat' ? beat : path === 'buyer' ? lookup(body.taxId) : doc);
+  const get = vi.fn().mockResolvedValue({ documents: [], offices, ...data });
+  const api = { fiscal: { post, get } } as unknown as PosApi;
+  render(<FiscalBoundary api={api}><FiscalTools id="t" open={false}/></FiscalBoundary>);
+  fireEvent.click(screen.getByText('ÖKC ve belge'));
+  return { post, get };
+}
+
+it('birden çok alıcıda seçimden önce sorgulamaz, yalnız seçilenin belge alanlarını gönderir', async () => {
+  const { post } = openBuyer({ buyer: individual, buyers: [individual, company] });
+  const pick = await screen.findByRole('button', { name: /Deneme Lokantası/ });
+  expect(pick).not.toHaveTextContent(company.taxId);
+  expect(screen.getByLabelText('VKN / TCKN')).toHaveValue('');
+  expect(post).not.toHaveBeenCalledWith('buyer', expect.anything());
+  fireEvent.click(pick);
+  expect(await screen.findByDisplayValue(company.title)).toBeInTheDocument();
+  expect(post).toHaveBeenCalledWith('buyer', { taxId: company.taxId });
+  expect(post).not.toHaveBeenCalledWith('document/t', expect.anything());
+  fireEvent.click(screen.getByRole('button', { name: 'e-Arşiv' }));
+  expect(post).toHaveBeenCalledWith('document/t', {
+    taxId: company.taxId, title: company.title, kind: 'ARCHIVE', city: company.city, officeId: 'v', country: 'Türkiye',
+  });
+});
+
+it('geç dönen ilk sorgu ikinci alıcının bilgilerini değiştiremez', async () => {
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  openBuyer({ buyers: [company, individual] }, async taxId => {
+    if (taxId === company.taxId) await pending;
+    return { taxId, taxpayer: false };
+  });
+  fireEvent.click(await screen.findByRole('button', { name: /Deneme Lokantası/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Örnek Kişi/ }));
+  expect(await screen.findByDisplayValue('Örnek')).toBeInTheDocument();
+  await act(async () => release());
+  expect(screen.getByLabelText('VKN / TCKN')).toHaveValue(individual.taxId);
+  expect(screen.queryByDisplayValue(company.title)).toBeNull();
+  expect(screen.getByLabelText('Şehir')).toHaveValue('');
+});
+
+it('tek alıcılı eski yanıttan sonra yeni açılışta kart yetkisi kalktıysa bilgi kalmaz', async () => {
+  const user = userEvent.setup();
+  const { get } = openBuyer({ buyer: company });
+  await user.click(await screen.findByRole('button', { name: /Deneme Lokantası/ }));
+  await screen.findByDisplayValue(company.title);
+  await user.click(screen.getByText('Kapat'));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  get.mockResolvedValueOnce({ documents: [], offices, buyer: null, buyers: [] });
+  await user.click(screen.getByText('ÖKC ve belge'));
+  expect(await screen.findByLabelText('VKN / TCKN')).toHaveValue('');
+  expect(screen.queryByText(/Deneme Lokantası/)).toBeNull();
+});
+
+it('aynı vergi numaralı iki adresi ayırır ve önceki adresi yeni belgeye taşımaz', async () => {
+  const { post } = openBuyer({ buyers: [
+    { ...company, district: 'Bornova', address: 'Birinci sokak' },
+    { ...company, district: 'Konak', address: 'İkinci sokak' },
+  ] });
+  fireEvent.click(await screen.findByRole('button', { name: /Bornova/ }));
+  await screen.findByDisplayValue('Birinci sokak');
+  fireEvent.click(screen.getByRole('button', { name: /Konak/ }));
+  await screen.findByDisplayValue('İkinci sokak');
+  expect(screen.queryByDisplayValue('Birinci sokak')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'e-Arşiv' }));
+  expect(post).toHaveBeenCalledWith('document/t', expect.objectContaining({ district: 'Konak', address: 'İkinci sokak' }));
+});
+
+it('boş yetkili listede eski tek alıcıyı göstermeden elle girişe izin verir', async () => {
+  const { post } = openBuyer({ buyer: company, buyers: [] });
+  expect(await screen.findByLabelText('VKN / TCKN')).toHaveValue('');
+  expect(screen.queryByText(/Deneme Lokantası/)).toBeNull();
+  expect(post).not.toHaveBeenCalledWith('buyer', expect.anything());
+  expect(screen.getByRole('button', { name: 'e-Arşiv' })).toBeDisabled();
+});
