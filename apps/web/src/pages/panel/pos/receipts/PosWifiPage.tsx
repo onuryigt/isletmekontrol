@@ -5,7 +5,7 @@
  */
 import AddIcon from '@mui/icons-material/Add';
 import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 
 import { ApiError } from '../../../../api/client';
@@ -13,7 +13,6 @@ import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../.
 import { SectionCard } from '../../../../components/ui';
 import { t } from '../../../../i18n';
 import type { PosUnitBranch } from '../../../../lib/posPanel';
-import { useAccountQuery } from '../../../../lib/queries';
 import { useSession } from '../../../../lib/session';
 import { useSharedBranch } from '../../../../lib/sharedBranch';
 import { BranchPicker } from '../common';
@@ -24,21 +23,30 @@ interface Wifi { branchId: string; branchName: string; limit: number; version: s
 const byteLength = (v: string) => new TextEncoder().encode(v).length;
 const plain = ({ ssid, password, label }: Network): Network => ({ ssid, password, label });
 
+/** Sayfa açık kaldıkça izin yeniden sorulur: izni kalkan kişinin ekranında şifre kalmaz. */
+function useGuarded<T>(name: string, path: string, key: unknown[] = []) {
+  const { api, accountId } = useSession();
+  return useQuery({ queryKey: [name, accountId, ...key], queryFn: () => api.get<T>(path), enabled: !!accountId, refetchOnWindowFocus: 'always', refetchInterval: 60_000 });
+}
+/** Reddedilen istekten sonra önceden okunan veri gösterilmez. */
+const denied = (error: unknown) => error instanceof ApiError && [401, 403, 404].includes(error.status);
+
 export function PosWifiPage() {
   const { accountId } = useSession();
-  const list = useAccountQuery<PosUnitBranch[]>('wifi-branches', '/me/branches?permission=POS_WIFI');
+  const list = useGuarded<PosUnitBranch[]>('wifi-branches', '/me/branches?permission=POS_WIFI');
   const [stored, setBranchId] = useSharedBranch(list.data);
-  const branch = list.data?.find((b) => b.id === stored) ?? list.data?.[0];
+  const branches = denied(list.error) ? undefined : list.data;
+  const branch = branches?.find((b) => b.id === stored) ?? branches?.[0];
   return (
     <>
       <PageHeader
         title={t('Wi-Fi bilgileri')}
         subtitle={t('Bu ağlar fişte ve müşteri ekranında görünür. QR menüde görünmesi menü ayarından açılır.')}
-        action={list.data && <BranchPicker branches={list.data} value={branch?.id} onChange={setBranchId} />}
+        action={branches && <BranchPicker branches={branches} value={branch?.id} onChange={setBranchId} />}
       />
       <ErrorAlert error={list.error} onRetry={() => list.refetch()} />
       {list.isPending && <Loading />}
-      {list.data && !branch && <Alert severity="info">{t('Yönetebileceğiniz etkin şube bulunamadı.')}</Alert>}
+      {branches && !branch && <Alert severity="info">{t('Yönetebileceğiniz etkin şube bulunamadı.')}</Alert>}
       {branch && <BranchWifi key={`${accountId}-${branch.id}`} branchId={branch.id} />}
     </>
   );
@@ -47,7 +55,7 @@ export function PosWifiPage() {
 function BranchWifi({ branchId }: { branchId: string }) {
   const { api, accountId } = useSession();
   const cache = useQueryClient();
-  const q = useAccountQuery<Wifi>('pos-wifi', `/pos/branch-info/${branchId}/wifi`, true, [branchId]);
+  const q = useGuarded<Wifi>('pos-wifi', `/pos/branch-info/${branchId}/wifi`, [branchId]);
   const [editing, setEditing] = useState<Network | 'new' | null>(null);
   const [removing, setRemoving] = useState<Network | null>(null);
   const [busy, setBusy] = useState(false);
@@ -73,7 +81,7 @@ function BranchWifi({ branchId }: { branchId: string }) {
       setRemoving(null);
     } catch (err) {
       setError(err);
-      if (err instanceof ApiError && err.code === 'POS_WIFI_CHANGED') await q.refetch();
+      if (err instanceof ApiError && (err.code === 'POS_WIFI_CHANGED' || denied(err))) await q.refetch();
     } finally {
       running.current = false;
       setBusy(false);
@@ -81,7 +89,7 @@ function BranchWifi({ branchId }: { branchId: string }) {
   }
 
   if (q.isPending) return <Loading />;
-  if (!data) return <ErrorAlert error={q.error} onRetry={() => q.refetch()} />;
+  if (!data || denied(q.error)) return <ErrorAlert error={q.error} onRetry={() => q.refetch()} />;
   const full = data.wifi.length >= data.limit;
   const add = (
     <Button variant="contained" startIcon={<AddIcon />} disabled={full} onClick={() => setEditing('new')} sx={{ minHeight: 44 }}>

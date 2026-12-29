@@ -301,6 +301,18 @@ export function parseWifi(raw: unknown): { ssid: string; password: string | null
     .map((w) => ({ ssid: String(w.ssid), password: typeof w.password === 'string' && w.password ? w.password : null, label: typeof w.label === 'string' && w.label ? w.label : null }));
 }
 
+export const WIFI_HIDDEN = '••••••••';
+const escaped = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/**
+ * Basılmış fiş metninde Wi-Fi şifresini gizler. Kayıtlı şifre alt satıra bölünmüşse de
+ * bulunur; sonradan değişen şifrenin de fişteki yeri kapanır.
+ */
+export function hideWifiPasswords(content: string, wifi: { password: string | null }[]): string {
+  const known = wifi.flatMap((w) => (w.password ? [[...w.password].map(escaped).join('\\s*')] : [])).sort((a, b) => b.length - a.length);
+  const out = known.length ? content.replace(new RegExp(`(Şifre:\\s*)(?:${known.join('|')})`, 'g'), `$1${WIFI_HIDDEN}`) : content;
+  return out.replace(/^([ \t]*WiFi:[^\n]*?(?:\n[^\n]*?)??Şifre:\s*)[^\n]+/gm, `$1${WIFI_HIDDEN}`);
+}
+
 /** Adisyon verisinden mutfak/iptal/taşıma fişi verisi (ön izlemede "son adisyonla"). */
 export function kitchenFromBill(bill: BillReceiptData, kind: KitchenReceiptData['kind']): KitchenReceiptData {
   return {

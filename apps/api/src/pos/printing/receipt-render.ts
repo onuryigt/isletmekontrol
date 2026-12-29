@@ -367,6 +367,7 @@ function renderBill(out: Out, b: ReceiptBlock, d: BillReceiptData, cfg: RenderSe
       if (opt(b, 'staff') && cfg.staffName && staff) out.text(`Personel: ${staff}`, st);
       const customer = d.customerName || d.customerLabel;
       if (opt(b, 'customer') && (customer || d.guestCount)) out.text(`Müşteri: ${[customer, d.guestCount ? `${d.guestCount} kişi` : null].filter(Boolean).join(', ')}`, st);
+      // Satırın biçimi değişirse `hideWifiPasswords` de değişmeli.
       if (opt(b, 'wifi')) for (const w of d.wifi) out.text(`WiFi: ${w.label ? `${w.label} ` : ''}${w.ssid}${w.password ? ` / Şifre: ${w.password}` : ''}`, st);
       return;
     }

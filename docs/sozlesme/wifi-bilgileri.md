@@ -5,6 +5,7 @@
 - `GET /pos/branch-info/:branchId/wifi` → `{ branchId, branchName, limit, version, wifi: [{ ssid, password, label, qr }] }`. `qr` telefonun ağa bağlanmayı önerdiği karekodun SVG veri adresidir.
 - `PUT /pos/branch-info/:branchId/wifi` `{ version, wifi: [{ ssid, password?, label? }] }`: listenin tamamını yazar, güncel hâlini döner. `version` okunan listeninki değilse `409 POS_WIFI_CHANGED`, hiçbir şey yazılmaz.
 - `GET /pos/branch-info/:branchId` içindeki `wifi`, kişide `POS_WIFI` yoksa boş gelir; `PUT` içinde `wifi` göndermek de bu izni ister. Fiş alt metni ve QR bağlantısı `POS_MANAGE` ile kalır.
+- `POS_WIFI` olmayan yönetici fiş ön izlemesinde (`receipt-templates/preview` ve `test`) ve yazdırma kuyruğundaki işin metninde (`print-jobs/:id`) şifre yerine `••••••••` görür; o işte `document` `null` gelir. Kasadan misafire basılan fiş ve müşteri ekranı değişmez.
 - Şubede en çok 5 ağ; aynı ad iki kez yazılamaz. İşlem geçmişine yalnız ağ adları yazılır.
 
-Ekran: `/panel/satis-ekrani/wifi`.
+Ekran: `/panel/satis-ekrani/wifi`. Açık kaldıkça dakikada bir ve pencereye dönünce izni yeniden sorar; istek reddedilince ağlar ve açık pencereler kapanır.

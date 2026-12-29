@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { focusManager } from '@tanstack/react-query';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 
 import type { MyAccess } from '../../../../api/types';
@@ -94,4 +95,33 @@ it('liste bu sırada değiştiyse yazılanlar durur, güncel liste okunur ve yen
   expect(within(dialog).getByLabelText(/Wi-Fi ağı/)).toHaveValue('Benim');
   fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
   await waitFor(() => expect(state.wifi.map((w) => w.ssid)).toEqual(['Baska', 'Benim']));
+});
+
+it.each([
+  ['ağ listesi', `GET ${URL}`],
+  ['şube listesi', 'GET /me/branches'],
+])('izin kalkıp %s reddedilince açık şifre, karekod ve düzenleme penceresi ekrandan kalkar', async (_, denied) => {
+  const now: Record<string, unknown> = { [`GET ${URL}`]: list('v1', [net('Kafe-Misafir', 'kahve2026')]), 'GET /me/branches': [{ id: BRANCH_ID, name: 'Şube', businessId: BUSINESS_ID, businessName: 'Deneme' }] };
+  open(Object.fromEntries(Object.keys(now).map((k) => [k, () => now[k]])));
+  const card = await screen.findByRole('listitem', { name: 'Kafe-Misafir' });
+  fireEvent.click(within(card).getByRole('button', { name: 'Şifreyi göster' }));
+  fireEvent.click(within(card).getByRole('button', { name: 'Karekodu göster' }));
+  fireEvent.click(within(card).getByRole('button', { name: 'Düzenle' }));
+  expect(await screen.findByRole('dialog')).toBeVisible();
+  now[denied] = reply(403, { statusCode: 403, message: 'Yetkiniz yok.' });
+  await act(async () => { focusManager.setFocused(false); focusManager.setFocused(true); });
+  await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Kafe-Misafir', hidden: true })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(document.body).not.toHaveTextContent('kahve2026');
+  expect((await screen.findAllByText('Yetkiniz yok.'))[0]).toBeVisible();
+});
+
+it('kayıt izin yüzünden reddedilince liste yeniden sorulur ve kapanır', async () => {
+  let state: unknown = list('v1', [net('Kafe-Misafir', 'kahve2026')]);
+  open({ [`GET ${URL}`]: () => state, [`PUT ${URL}`]: () => { state = reply(403, { statusCode: 403, message: 'Yetkiniz yok.' }); return state; } });
+  const card = await screen.findByRole('listitem', { name: 'Kafe-Misafir' });
+  fireEvent.click(within(card).getByRole('button', { name: 'Sil' }));
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Sil' }));
+  await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Kafe-Misafir', hidden: true })).toBeNull());
+  expect((await screen.findAllByText('Yetkiniz yok.'))[0]).toBeVisible();
 });
