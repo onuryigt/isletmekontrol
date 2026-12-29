@@ -1,6 +1,6 @@
 import re,collections,subprocess
 S='/tmp/claude-0/s/973493848732/scratchpad'
-p=S+'/kanal/docs/ustunluk.md'; s=open(p).read().split('\n'); SUR=__import__('sys').argv[1]
+p=__import__('os').environ.get('TABLO') or S+'/kanal/docs/ustunluk.md'; s=open(p).read().split('\n'); SUR=__import__('sys').argv[1]
 def oku(f):
     r=subprocess.run(['git','-C','/home/user/isletmekontrol','show',f'{SUR}:{f}'],capture_output=True,text=True); return r.stdout if r.returncode==0 else None
 H=lambda x:f'Sunucusu hazır ve testli, ekranı bekliyor (docs/sozlesme/{x}.md).'
