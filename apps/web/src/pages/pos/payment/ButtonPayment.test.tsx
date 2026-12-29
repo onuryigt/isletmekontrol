@@ -412,6 +412,7 @@ async function beforePayment(first: PayButton['steps'][number], initial = ticket
   const ops = terminalOps({ discounts: [definition] });
   ops.can.discount = canDiscount;
   ops.policy.serviceChargeType = 'PERCENT';
+  ops.reasons.DISCOUNT = [{ name: 'Misafir talebi', needsNote: false }, { name: 'Diğer', needsNote: true }];
   const deps = { api: { drawer: { get: vi.fn().mockResolvedValue({ open: !closed }) } },
     cashierId: 'm1', methods: [{ id: 'cash', kind: 'CASH', name: 'Nakit' }], ops, staff: { name: 'Kasiyer' },
     server: initial, discountMenu, settings: { payButtons: [{ name: 'Menü', steps: [first, { type: 'PAY', paymentMethodId: 'cash' }] }] },
@@ -710,11 +711,12 @@ it.each([0, 500])('servis kaldırma kısayolu tanımlı ücreti atlamaz ve cevab
   const initial = { ...ticket, serviceCharge: { type: 'PERCENT' as const, value: 1000, amount, guestCountMissing: false },
     serviceChargeTotal: amount, total: ticket.total + amount };
   const { run, runPay, update, notify } = await beforePayment({ type: 'SERVICE_CHARGE', action: 'REMOVE' }, initial);
-  const accept = await screen.findByRole('button', { name: 'Devam et' });
+  fireEvent.click(await screen.findByText('Misafir talebi'));
+  const accept = screen.getByRole('button', { name: /Servis ücretini kaldır ·/ });
   const next = amount ? { ...initial, version: 6 } : { ...ticket, version: 6, serviceCharge: null, serviceChargeTotal: 0 };
   run.mockResolvedValue(next);
   await act(async () => { fireEvent.click(accept); });
-  expect(run.mock.calls.at(-1)?.[0]).toEqual({ type: 'SERVICE_CHARGE', serviceCharge: 'REMOVE' });
+  expect(run.mock.calls.at(-1)?.[0]).toEqual({ type: 'SERVICE_CHARGE', serviceCharge: 'REMOVE', reason: 'Misafir talebi' });
   update({ server: next });
   if (amount) {
     await waitFor(() => expect(notify).toHaveBeenCalled());
@@ -722,5 +724,94 @@ it.each([0, 500])('servis kaldırma kısayolu tanımlı ücreti atlamaz ve cevab
   } else {
     expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '50,00');
   }
+  expect(runPay).not.toHaveBeenCalled();
+});
+
+const withService: Ticket = { ...ticket, total: 5500, serviceChargeTotal: 500,
+  serviceCharge: { type: 'PERCENT', value: 1000, amount: 500, guestCountMissing: false } };
+const withoutService = { ...ticket, version: 6, serviceCharge: null, serviceChargeTotal: 0 };
+
+it('servis kaldırmada gerekçe ve zorunlu not olmadan komut göndermez, değişen listeyi yeniden sunar', async () => {
+  const { run, runPay, update } = await beforePayment({ type: 'SERVICE_CHARGE', action: 'REMOVE' }, withService);
+  run.mockClear();
+  run.mockImplementation(async cmd => {
+    if (!cmd.reason) throw new ApiError(400, 'Sebep seçin.', 'POS_REASON_REQUIRED');
+    if (cmd.reason !== 'Yeni neden') throw new ApiError(400, 'Sebep değişti.', 'POS_REASON_INVALID', {
+      kind: 'DISCOUNT', options: [{ name: 'Yeni neden', needsNote: false }],
+    });
+    return withoutService;
+  });
+  const accept = await screen.findByRole('button', { name: /Servis ücretini kaldır ·/ });
+  fireEvent.click(accept);
+  fireEvent.click(screen.getByText('Diğer'));
+  fireEvent.click(accept);
+  expect(run).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText(/Açıklama \(zorunlu\)/), { target: { value: '  Müşteri istedi  ' } });
+  fireEvent.click(accept);
+  fireEvent.click(await screen.findByText('Yeni neden'));
+  expect(run.mock.calls[0][0]).toMatchObject({ reason: 'Diğer', reasonNote: 'Müşteri istedi' });
+  await act(async () => { fireEvent.click(accept); });
+  expect(run.mock.calls[1][0].reason).toBe('Yeni neden');
+  update({ server: withoutService });
+  expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '50,00');
+  expect(runPay).not.toHaveBeenCalled();
+});
+
+it.each(['onay', 'kasiyer değişti', 'iptal'])('servis kaldırmada yönetici onayı gerekçeyi ve adisyonu korur (%s)', async scenario => {
+  const { run, runPay, update } = await beforePayment({ type: 'SERVICE_CHARGE', action: 'REMOVE' }, withService, false);
+  run.mockClear();
+  run.mockRejectedValueOnce(new ApiError(403, 'Onay gerekli.', 'POS_APPROVAL_REQUIRED', {
+    action: 'DISCOUNT', actionLabel: 'İndirim', amount: 500, reasons: ['RULE'], requestedAt,
+    details: [], approvers: [{ membershipId: 'manager', name: 'Yetkili' }],
+  })).mockResolvedValueOnce(withoutService);
+  fireEvent.click(await screen.findByText('Misafir talebi'));
+  fireEvent.click(screen.getByRole('button', { name: /Servis ücretini kaldır ·/ }));
+  const dialog = await screen.findByRole('dialog', { name: 'Yönetici onayı' });
+  if (scenario === 'onay') {
+    for (const key of '2468') fireEvent.click(within(dialog).getByRole('button', { name: key }));
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Onayla' })); });
+    expect(run.mock.calls[1][0]).toEqual({ type: 'SERVICE_CHARGE', serviceCharge: 'REMOVE', reason: 'Misafir talebi',
+      approval: { membershipId: 'manager', pin: '2468', requestedAt } });
+    expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+    update({ server: withoutService });
+    expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '50,00');
+  } else {
+    if (scenario === 'iptal') fireEvent.click(within(dialog).getByRole('button', { name: /Vazgeç/ }));
+    else update({ cashierId: 'm2' });
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  }
+  expect(runPay).not.toHaveBeenCalled();
+});
+
+it.each(['vazgeç', 'adisyon değişti', 'bağlantı kesildi'])('servis sebebi seçilirken işlemden çıkınca ücret ve ödeme değişmez (%s)', async scenario => {
+  const { run, runPay, update } = await beforePayment({ type: 'SERVICE_CHARGE', action: 'REMOVE' }, withService);
+  run.mockClear();
+  const dialog = await screen.findByRole('dialog', { name: 'Servis ücretini kaldır' });
+  fireEvent.click(within(dialog).getByText('Misafir talebi'));
+  if (scenario === 'vazgeç') fireEvent.click(within(dialog).getByRole('button', { name: /Vazgeç/ }));
+  else if (scenario === 'adisyon değişti') update({ server: { ...withService, version: 7 } });
+  else update({ online: false });
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  expect(run).not.toHaveBeenCalled();
+  expect(runPay).not.toHaveBeenCalled();
+  expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+});
+
+it('servis kaldırmada çift basış tek komut gönderir ve güncel tutarı bekler', async () => {
+  const { run, runPay, update } = await beforePayment({ type: 'SERVICE_CHARGE', action: 'REMOVE' }, withService);
+  run.mockClear();
+  let finish!: (value: Ticket) => void;
+  run.mockReturnValueOnce(new Promise<Ticket>(resolve => { finish = resolve; }));
+  fireEvent.click(await screen.findByText('Misafir talebi'));
+  const accept = screen.getByRole('button', { name: /Servis ücretini kaldır ·/ });
+  fireEvent.click(accept);
+  fireEvent.click(accept);
+  expect(run).toHaveBeenCalledTimes(1);
+  await act(async () => finish(withoutService));
+  expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  update({ server: withoutService });
+  expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '50,00');
   expect(runPay).not.toHaveBeenCalled();
 });
