@@ -70,10 +70,10 @@ export async function hasMoneyRecords(tx: Tx, businessId: string): Promise<boole
 
 /**
  * Ekranların ve dökümlerin bir bölümü tutarı hâlâ lira yazar; hepsi bitene kadar işletme yalnız lirayla açılır.
- * `FOREIGN_BASE_CURRENCY=on` sınırı kaldırır. Önceden başka birimle açılmış işletme kendi biriminde çalışmayı sürdürür.
+ * `FOREIGN_BASE_CURRENCY=on` sınırı kaldırır. Önceden başka birimle açılmış işletme kendi biriminde
+ * çalışmayı sürdürür; liraya da çevrilmez, yoksa tam o anda gelen ilk tahsilat eski tutarıyla lira sayılırdı.
  */
 export function assertCurrencyOpen(next: string | undefined, current?: string) {
-  if (!next || currencyCode(next) === 'TRY' || process.env.FOREIGN_BASE_CURRENCY === 'on') return;
-  if (current !== undefined && currencyCode(next) === currencyCode(current)) return;
-  throw new BadRequestException({ statusCode: 400, code: 'CURRENCY_CLOSED', message: tmsg('Şimdilik yalnız Türk lirasıyla çalışan işletme açılır. Döviz tahsilatı ödeme ekranında açıktır.') });
+  if (!next || process.env.FOREIGN_BASE_CURRENCY === 'on' || currencyCode(next) === currencyCode(current ?? 'TRY')) return;
+  throw new BadRequestException({ statusCode: 400, code: 'CURRENCY_CLOSED', message: tmsg('Yeni işletme şimdilik yalnız Türk lirasıyla açılır, açılmış işletmenin para birimi değişmez. Döviz tahsilatı ödeme ekranında açıktır.') });
 }

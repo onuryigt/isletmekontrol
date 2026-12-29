@@ -93,7 +93,7 @@ Kök bugünkü gövdeyle aynıdır, yanına `byCurrency` eklenir: tek birimde bi
 
 ## Lira dışı ana birim
 
-Varsayılan kapalıdır. `POST /businesses`, `PATCH /businesses/:id` ve `PUT /onboarding/business` TRY dışında yeni bir birim için 400 `CURRENCY_CLOSED` döner, hiçbir alan yazılmaz. İşletmenin zaten kullandığı birim kabul edilir; önceden başka birimle açılmış işletme çalışmayı sürdürür. Sunucuda `FOREIGN_BASE_CURRENCY=on` sınırı kaldırır. Dövizle ödeme bundan ayrıdır ve açıktır.
+Varsayılan kapalıdır. `POST /businesses`, `PATCH /businesses/:id` ve `PUT /onboarding/business` TRY dışında yeni bir birim için 400 `CURRENCY_CLOSED` döner, hiçbir alan yazılmaz. İşletmenin zaten kullandığı birim kabul edilir; önceden başka birimle açılmış işletme çalışmayı sürdürür ama birimi, para kaydı olmasa da, liraya bile çevrilmez. Sunucuda `FOREIGN_BASE_CURRENCY=on` sınırı kaldırır. Dövizle ödeme bundan ayrıdır ve açıktır.
 
 ## Para birimini değiştirme
 

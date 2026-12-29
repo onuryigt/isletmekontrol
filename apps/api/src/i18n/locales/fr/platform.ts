@@ -810,7 +810,7 @@ const sozluk: Record<string, string> = {
   "Para birimi {eski} yerine {yeni} oldu. Tutarı kontrol edip yeniden deneyin.": "La devise est passée de {eski} à {yeni}. Vérifiez le montant et réessayez.",
   "Bu işlem kaydedilmeden kapatılmış. Gerekiyorsa yeniden girin.": "Cette opération a été fermée sans être enregistrée. Saisissez-la à nouveau si nécessaire.",
   'Para birimi ilk satış ya da para kaydından sonra değişmez; eski tutarlar başka birimde görünürdü. Başka birimle çalışmak için yeni bir işletme açın.': 'La devise ne peut plus changer après la première vente ou le premier enregistrement d’argent ; les anciens montants apparaîtraient dans une autre devise. Pour travailler dans une autre devise, créez une nouvelle entreprise.',
-  'Şimdilik yalnız Türk lirasıyla çalışan işletme açılır. Döviz tahsilatı ödeme ekranında açıktır.': 'Pour l’instant, une entreprise ne peut fonctionner qu’en livre turque. Les devises restent acceptées sur l’écran de paiement.',
+  'Yeni işletme şimdilik yalnız Türk lirasıyla açılır, açılmış işletmenin para birimi değişmez. Döviz tahsilatı ödeme ekranında açıktır.': 'Pour l’instant, une nouvelle entreprise ne peut fonctionner qu’en livre turque et la devise d’une entreprise existante ne change pas. Les devises restent acceptées sur l’écran de paiement.',
 };
 
 export default sozluk;
