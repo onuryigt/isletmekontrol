@@ -33,15 +33,20 @@ it('başka kasa hesabın tamamını alınca ana kasadaki açık ekran o adisyona
   expect(ozet(await odemeler(s.ana, id))).toEqual([[IKINCI, 6000]]);
 });
 
-it('hesap başka kasada bittikten sonra gelen kesin nakit kaydı reddedilmez, fazlası ana kasada görünür', async () => {
-  s = await sahne();
+it.each([['TRY', '₺'], ['EUR', '€']] as const)('kapanan hesaba gelen fazla nakit ana kasada ve kuyrukta doğru birimde kalır (%s)', async (currency, symbol) => {
+  s = await sahne({ currency });
   await kes(s);
-  const id = await adisyon(s.ana, ['Tost'], '₺60,00');
+  const id = await adisyon(s.ana, ['Tost'], symbol + '60,00');
   expect(await kesinKayit(s, id, IKINCI, 6000, 6000)).toMatchObject({ result: 'accepted' });
   expect(await ayir(s, id, UCUNCU, 2500, 6000)).toMatchObject({ result: 'rejected' });
   expect(await kesinKayit(s, id, UCUNCU, 2500, 6000)).toMatchObject({ result: 'accepted' });
   expect(ozet(await odemeler(s.ana, id))).toEqual([[IKINCI, 6000], [UCUNCU, 2500]]);
-  await waitFor(() => expect(fazlaUyarisi(s.ana, '₺25,00')).not.toEqual([]), UZUN);
+  const db = createPosDb(s.ana.depo);
+  try {
+    const rows = (await db.getAll<OutboxEntry>('outbox')).filter(e => e.ticketId === id && e.cmd?.type === 'PAY');
+    expect(rows.map(e => e.paymentCurrency)).toEqual([currency, currency]);
+  } finally { db.close(); }
+  await waitFor(() => expect(fazlaUyarisi(s.ana, symbol + '25,00 fazla tahsilat')).not.toEqual([]), UZUN);
 });
 
 it('kısmi ödeme adisyonu kapatmaz: ana kasa ürün eklemeye devam eder', async () => {

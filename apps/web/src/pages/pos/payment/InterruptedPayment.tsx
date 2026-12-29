@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError } from '../../../api/client';
 import { errorCode } from '../../../lib/posTicketOps';
 import { ApprovalDialog } from '../ApprovalDialog';
-import { fmtMoney } from '../../../lib/format';
+import { fmtRecordedMoney } from '../../../lib/format';
 import type { PrintReview } from '../offline/printReview';
 import type { ChargeChange, RecordOptions } from '../offline/externalReview';
 import type { OpStatus } from '../offline/sync';
@@ -157,7 +157,8 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
   const remote = !!entry.originTerminalId;
   const source = remote && <>{entry.external === 'CHARGED' ? t('Çekimi bildiren kasa', 'Reporting till') : t('İşlemi başlatan kasa', 'Originating till')} · <bdi>{entry.originTerminalName || t('Diğer kasa', 'Other till')}</bdi></>;
   const recorded = !!rt.outbox.byOp(entry.opId);
-  const label = `${entry.ticket} · ${fmtMoney(entry.amount)}`;
+  const money = (n: number) => fmtRecordedMoney(n, entry.paymentCurrency);
+  const label = `${entry.ticket} · ${money(entry.amount)}`;
   const parts = difference?.clientOpId === entry.opId ? [difference.cashDiff, difference.cashDiffRest]
     .filter((part): part is NonNullable<OpStatus['cashDiff']> => !!part && !!part.id && Number.isSafeInteger(part.amount) && part.amount > 0) : [];
   const sum = parts.reduce((n, part) => n + part.amount, 0);
@@ -316,8 +317,8 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
           {cash ? t('Hesap değişti. Alınan nakdi ve yeni bakiyeyi doğrulayın.', 'The bill changed. Verify the cash received and the new balance.')
             : remote ? t('Bahşiş ve kişi dağılımı aktarılmaz. Yalnızca cihaz fişi tutarla eşleşiyorsa ve iade yapılmadıysa onaylayın.', 'Tips and guest allocations are excluded. Confirm only if the terminal slip matches the amount and no refund was made.')
             : t('Hesap veya ödeme dağılımı değişti. Çekilen tutar adisyona yazılacak.', 'Bill or allocation changed. The charge will be applied as an amount.')}
-          {' '}{change.cashConflict ? t('Yeni bakiye', 'New balance') : t('Kalan', 'Remaining')} {fmtMoney(change.remaining)}
-          {change.remaining >= entry.amount && <> · {t('Kayıttan sonra', 'After recording')} {fmtMoney(change.remaining - entry.amount)}</>}
+          {' '}{change.cashConflict ? t('Yeni bakiye', 'New balance') : t('Kalan', 'Remaining')} {money(change.remaining)}
+          {change.remaining >= entry.amount && <> · {t('Kayıttan sonra', 'After recording')} {money(change.remaining - entry.amount)}</>}
           {change.split === 'EQUAL' ? ' ' + t('Eşit bölme sona erecek.', 'Equal split will end.')
             : (change.split === 'ITEMS' || change.allocated) && ' ' + t('Tutar kişiye veya ürüne yazılmayacak. Kalanı tutarla kapatın.', 'No item or guest allocation. Settle the rest by amount.')}
         </Alert>}
@@ -330,8 +331,8 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
         {parts.length > 0 && new Set(parts.map(p => p.id)).size === parts.length && Number.isSafeInteger(sum) &&
           <div>
             {parts.map(part => <Typography key={part.id}>{part.resolution === 'REFUNDED' ? t('İade edildi', 'Refunded')
-              : part.resolution === 'KEPT' ? t('Kasada kaldı', 'Kept in drawer') : t('Kontrol et', 'Review')} · {fmtMoney(part.amount)}</Typography>)}
-            {parts.length > 1 && <Typography>{t('Görünen farkların toplamı', 'Sum of displayed differences')} · {fmtMoney(sum)}</Typography>}
+              : part.resolution === 'KEPT' ? t('Kasada kaldı', 'Kept in drawer') : t('Kontrol et', 'Review')} · {money(part.amount)}</Typography>)}
+            {parts.length > 1 && <Typography>{t('Görünen farkların toplamı', 'Sum of displayed differences')} · {money(sum)}</Typography>}
           </div>}
         {(error || (reason?.id === entry.opId && reason.message)) && allowed && <Alert severity="error">{reason?.id === entry.opId && reason.message ? reason.message
           : reason?.id === entry.opId && reason.status === 403 && cash
@@ -356,14 +357,14 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
             : t('Cihazdaki iptal veya iadeyi bildir', 'Report terminal reversal')}</Button>}
         {remote && !returning && returnConflict !== entry.opId && canRecord && !recorded && !rt.offline && missing === entry.opId && !entry.abandonBy && !entry.returnedBy &&
           <Button disabled={busy} onClick={() => change ? setChargePin(scope) : void recordExternal()}>
-            {change ? t('Fişi doğruladım, hesaba yaz', 'Slip verified, record payment') : remoteAction} · {fmtMoney(entry.amount)}
+            {change ? t('Fişi doğruladım, hesaba yaz', 'Slip verified, record payment') : remoteAction} · {money(entry.amount)}
           </Button>}
         {!remote && canRecord && !entry.returnedBy && !entry.closingExternal && cannotRecord !== entry.opId && entry.external && entry.recovery && !recorded && !entry.abandonBy && !rt.offline && missing === entry.opId &&
           <Button disabled={busy} onClick={() => void recordExternal()}>{change ? t('Tutar olarak kaydet', 'Record as amount')
-            : own ? t('Karttan çekildi, kaydet', 'Already charged, record payment') : t('Önceki kasiyerin çekimini kaydet', 'Record previous cashier’s charge')} · {fmtMoney(entry.amount)}</Button>}
+            : own ? t('Karttan çekildi, kaydet', 'Already charged, record payment') : t('Önceki kasiyerin çekimini kaydet', 'Record previous cashier’s charge')} · {money(entry.amount)}</Button>}
         {missing === entry.opId && !rt.offline && !recorded && cash && canRecord && !change?.manualCash &&
           <Button disabled={busy || !!change && change.remaining < entry.amount}
-            onClick={() => !own && change?.cashConflict ? setChargePin(scope) : void recordExternal()}>{change ? t('Yeni bakiyeyi onayla ve kaydet', 'Confirm balance and record') : t('Para alındı, kaydet', 'Record collected cash')} · {fmtMoney(entry.amount)}</Button>}
+            onClick={() => !own && change?.cashConflict ? setChargePin(scope) : void recordExternal()}>{change ? t('Yeni bakiyeyi onayla ve kaydet', 'Confirm balance and record') : t('Para alındı, kaydet', 'Record collected cash')} · {money(entry.amount)}</Button>}
         {pendingRemote && !recorded && !rt.offline && missing === entry.opId &&
           <Button disabled={busy} onClick={() => setPinFor(scope)}>
             {t('Cihazda çekim olmadığını doğruladım, kapat', 'Verified no charge on terminal, close')}
