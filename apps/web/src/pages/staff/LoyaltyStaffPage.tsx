@@ -12,6 +12,7 @@ import { moduleOn } from '../../lib/modules';
 import { canAny } from '../../lib/permissions';
 import { useAccess } from '../../lib/session';
 import { balanceLabel, LOYALTY_ALL, type LoyaltyMember, useLoyaltyMember, useLoyaltyMembers, useLoyaltyProgram } from '../../lib/loyalty';
+import { LoyaltyCurrency } from '../../lib/loyaltyCurrency';
 import { BalanceView, MemberCreateDialog, OperatePanel, TierLine, UnitSelects, useLoyaltyUnits, useMemberAt } from '../panel/loyalty/common';
 import { StaffShell } from './StaffShell';
 import { t } from '../../i18n';
@@ -31,6 +32,7 @@ export function LoyaltyStaffPage() {
 
 function LoyaltyStaff() {
   const units = useLoyaltyUnits();
+  const currency = units.business?.currency;
   const program = useLoyaltyProgram(units.businessId);
   const [q, setQ] = useState('');
   const term = q.trim();
@@ -44,6 +46,7 @@ function LoyaltyStaff() {
   const m = at.member;
 
   return (
+    <LoyaltyCurrency.Provider value={currency}>
     <StaffShell title={t('Sadakat')}>
       <Stack spacing={2}>
         {(units.scope.isPending || program.isPending) && <Loading />}
@@ -72,7 +75,7 @@ function LoyaltyStaff() {
                       {m.phone ? ` · ${m.phone}` : ''}
                     </Typography>
                   </Box>
-                  {at.own ? <Typography variant="body2">{t('{program} bakiyesi: {bakiye}', { program: at.own.name, bakiye: balanceLabel(p.type, m.balance) })}</Typography> : <BalanceView program={p} member={m} />}
+                  {at.own ? <Typography variant="body2">{t('{program} bakiyesi: {bakiye}', { program: at.own.name, bakiye: balanceLabel(p.type, m.balance, currency) })}</Typography> : <BalanceView program={p} member={m} />}
                   {!at.own && <TierLine tier={m.tier} />}
                   <OperatePanel key={units.branch.id} member={m} program={p} branchId={units.branch.id} smsEnabled={p.smsEnabled} ownRules={!!at.own || !!m.tier} />
                 </Stack>
@@ -109,7 +112,7 @@ function LoyaltyStaff() {
                             {x.phone ? ` · ${x.phone}` : ''}
                           </Typography>
                         </Box>
-                        <Typography sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{balanceLabel(p?.type, x.balance)}</Typography>
+                        <Typography sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{balanceLabel(p?.type, x.balance, currency)}</Typography>
                       </Stack>
                     </CardContent>
                   </CardActionArea>
@@ -135,5 +138,6 @@ function LoyaltyStaff() {
         />
       )}
     </StaffShell>
+    </LoyaltyCurrency.Provider>
   );
 }

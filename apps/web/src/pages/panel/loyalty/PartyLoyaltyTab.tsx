@@ -19,6 +19,7 @@ export function PartyLoyaltyTab({ partyId }: { partyId: string }) {
   if (q.error) return <ErrorAlert error={q.error} />;
   if (!d) return null;
   const type = d.program.type;
+  const currency = d.currency;
   return (
     <Stack spacing={2}>
       {d.members.length === 0 ? (
@@ -54,7 +55,7 @@ export function PartyLoyaltyTab({ partyId }: { partyId: string }) {
                     </Typography>
                   </TableCell>
                   <TableCell align="right" sx={NUM}>
-                    {balanceLabel(type, m.balance)}
+                    {balanceLabel(type, m.balance, currency)}
                   </TableCell>
                   <TableCell align="right" sx={NUM}>
                     {m.visitCount}
@@ -92,7 +93,7 @@ export function PartyLoyaltyTab({ partyId }: { partyId: string }) {
                       )}
                     </TableCell>
                     <TableCell align="right" sx={NUM}>
-                      {pointsLabel(type, t.points)}
+                      {pointsLabel(type, t.points, currency)}
                     </TableCell>
                   </TableRow>
                 ))}

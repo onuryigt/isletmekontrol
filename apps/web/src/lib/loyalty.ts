@@ -150,6 +150,8 @@ export interface LoyaltyReport {
 }
 
 export interface PartyLoyalty {
+  /** Eski sunucuda yok: lira sayılır. */
+  currency?: string;
   partyId: string;
   isCustomer: boolean;
   program: LoyaltyProgram;
@@ -159,7 +161,7 @@ export interface PartyLoyalty {
 
 export interface LoyaltyScope {
   items: { branchId: string; branchName: string; businessId: string; businessName: string; canManage: boolean; ownProgram?: { name: string; active: boolean } | null }[];
-  businesses: { id: string; name: string; canManage: boolean; programActive: boolean; programType: ProgramType | null; programName: string | null }[];
+  businesses: { id: string; name: string; canManage: boolean; programActive: boolean; programType: ProgramType | null; programName: string | null; /** Eski sunucuda yok: lira sayılır. */ currency?: string }[];
   smsEnabled: boolean;
   /** Üye raporu, üye serisi ve hareket kaynağı süzgeci; eski sunucuda yok. */
   memberReport?: boolean;
@@ -264,9 +266,9 @@ export function bpOf(text: string): number | null {
 }
 
 /** Bakiyenin programa göre okunuşu: "4 damga", "12,50 TL puan". */
-export function balanceLabel(type: ProgramType | null | undefined, balance: number): string {
+export function balanceLabel(type: ProgramType | null | undefined, balance: number, currency?: string): string {
   if (type === 'STAMP') return translate('{n} damga', { n: numberFormat().format(balance) });
-  if (type === 'POINTS') return translate('{puan} puan', { puan: fmtMoney(balance) });
+  if (type === 'POINTS') return translate('{puan} puan', { puan: fmtMoney(balance, currency) });
   return '–';
 }
 
@@ -278,10 +280,10 @@ export function kindText(t: LoyaltyTx) {
 }
 
 /** Hareketteki puanın okunuşu (işaretli). */
-export function pointsLabel(type: ProgramType | null | undefined, points: number): string {
+export function pointsLabel(type: ProgramType | null | undefined, points: number, currency?: string): string {
   if (!points) return '–';
   const sign = points > 0 ? '+' : '−';
-  return type === 'POINTS' ? `${sign}${fmtMoney(Math.abs(points))}` : `${sign}${Math.abs(points)}`;
+  return type === 'POINTS' ? `${sign}${fmtMoney(Math.abs(points), currency)}` : `${sign}${Math.abs(points)}`;
 }
 
 /** Rapor tablosunda puan miktarı: para puanda tutar, damgada adet. */

@@ -202,6 +202,7 @@ export class LoyaltyService {
       const programs = ids.length ? await tx.loyaltyProgram.findMany({ where: { businessId: { in: ids } }, select: { businessId: true, type: true, active: true, name: true } }) : [];
       const programOf = new Map(programs.map((p) => [p.businessId, p]));
       const owns = new Map((ids.length ? await tx.loyaltyBranchProgram.findMany({ where: { businessId: { in: ids }, endedAt: null }, select: { branchId: true, name: true, active: true } }) : []).map(({ branchId, ...o }) => [branchId, o]));
+      const currencyOf = new Map((ids.length ? await tx.business.findMany({ where: { id: { in: ids } }, select: { id: true, currency: true } }) : []).map((b) => [b.id, b.currency]));
       const businesses = ids.map((id) => {
         const p = programOf.get(id);
         return {
@@ -211,6 +212,7 @@ export class LoyaltyService {
           programActive: !!p?.active,
           programType: p?.type ?? null,
           programName: p?.name ?? null,
+          currency: currencyOf.get(id),
         };
       });
       return { items: items.map((i) => ({ ...i, ownProgram: owns.get(i.branchId) ?? null })), businesses, smsEnabled: this.sms.enabled, memberReport: true, tiers: true, branchPrograms: true };
@@ -992,7 +994,7 @@ export class LoyaltyService {
   forParty(access: Access, partyId: string) {
     requireLoyalty(access, MANAGE);
     return this.db.run(access, async (tx) => {
-      const party = await tx.ledgerParty.findUnique({ where: { id: partyId }, select: { id: true, businessId: true, isCustomer: true } });
+      const party = await tx.ledgerParty.findUnique({ where: { id: partyId }, select: { id: true, businessId: true, isCustomer: true, business: { select: { currency: true } } } });
       if (!party) throw new NotFoundException('Cari kart bulunamadı.');
       await this.assertBusiness(tx, access, party.businessId, MANAGE);
       const program = await this.programOf(tx, party.businessId);
@@ -1003,6 +1005,7 @@ export class LoyaltyService {
       return {
         partyId,
         isCustomer: party.isCustomer,
+        currency: party.business.currency,
         program: this.programView(access, party.businessId, program),
         members: members.map((m) => this.memberView(access, m, program)),
         transactions: txs.map((t) => this.txView(t, branches, nameOf.get(t.memberId))),

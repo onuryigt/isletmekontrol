@@ -20,6 +20,7 @@ import { ReportsTab } from './AppReport';
 import { UnitSelects, useLoyaltyUnits } from './common';
 import { AutoRulesTab, BranchesTab, CatalogTab, OrdersTab } from './MobileAppExtras';
 import { resultUnknown, wasRepeat, withRequestId } from '../../../lib/requestIds';
+import { LoyaltyCurrency, useLoyaltyCurrency } from '../../../lib/loyaltyCurrency';
 import { PartialRefundDialog } from './MobilePaymentRefund';
 import { useApproval } from '../../pos/payment/useApproval';
 import { t, tx } from '../../../i18n';
@@ -30,8 +31,9 @@ interface Payment { id: string; memberName: string; amount: number; note: string
 export const MOBILE_APP_PATH = '/panel/sadakat/mobil-uygulama';
 const PAY_LABEL: Record<Payment['status'], string> = { PENDING: tx('Sonucu bekleniyor'), PAID: tx('Alındı'), FAILED: tx('Reddedildi'), REFUNDED: tx('İade edildi'), CANCELLED: tx('İptal edildi') };
 function GiftsTab({ businessId, type }: { businessId: string; type?: string }) {
+  const currency = useLoyaltyCurrency();
   const q = useAdmin<{ items: Gift[] }>('mobile-gifts', '/mobile-admin/gifts', businessId);
-  const unit = (n: number) => (type === 'STAMP' ? t('{n} damga', { n: fmtNumber(n) }) : fmtMoney(n));
+  const unit = (n: number) => (type === 'STAMP' ? t('{n} damga', { n: fmtNumber(n) }) : fmtMoney(n, currency));
   if (q.isPending) return <Loading />;
   if (!q.data) return <ErrorAlert error={q.error} />;
   if (!q.data.items.length) return <EmptyState title={t('Henüz hediye yok')} text={t('Üyeler uygulamada kart kodunu girerek birbirine puan gönderebilir (günde en çok 3).')} />;
@@ -46,6 +48,7 @@ function GiftsTab({ businessId, type }: { businessId: string; type?: string }) {
 }
 
 function PaymentsTab({ businessId }: { businessId: string }) {
+  const currency = useLoyaltyCurrency();
   const q = useAdmin<{ items: Payment[]; pending?: Payment[]; provider: string; acceptsRequestId?: boolean }>('mobile-payments', '/mobile-admin/payments', businessId);
   const approval = useApproval(null);
   const close = useAccountMutation((api, v: { id: string; action: 'REFUND' | 'CANCEL' }) => withRequestId(q.data?.acceptsRequestId, ['close', v.id, v.action], (id) => approval.run((ok) => api.post(`/mobile-admin/payments/${v.id}/close`, { businessId, action: v.action, reason: v.action === 'REFUND' ? 'Panelden iade' : 'Panelden iptal', ...id, ...(ok ? { approval: ok } : {}) }))), KEYS);
@@ -63,7 +66,7 @@ function PaymentsTab({ businessId }: { businessId: string }) {
     {!r.refundPending && !r.refundFailed && <><Button size="small" disabled={close.isPending} onClick={() => closeNow(r.id, 'REFUND')}>{t('İade et')}</Button><Button size="small" color="error" disabled={close.isPending} onClick={() => closeNow(r.id, 'CANCEL')}>{t('İptal|eylem')}</Button></>}
   </> : null);
   const paymentLabel = (r: Payment) => (r.provider === 'FAKE' ? t('Deneme') + ' · ' : '') + t(PAY_LABEL[r.status]);
-  const refunded = (r: Payment) => (r.refundFailed ? ` · ${t('Para geri dönmedi')}` : r.refundPending ? ` · ${t('İade sürüyor')}` : r.status === 'PAID' && r.refundedAmount ? ` · ${t('İade edilen')} ${fmtMoney(r.refundedAmount)}` : '');
+  const refunded = (r: Payment) => (r.refundFailed ? ` · ${t('Para geri dönmedi')}` : r.refundPending ? ` · ${t('İade sürüyor')}` : r.status === 'PAID' && r.refundedAmount ? ` · ${t('İade edilen')} ${fmtMoney(r.refundedAmount, currency)}` : '');
   return (
     <Stack spacing={2}>
       {!available && <Alert severity="info">{t('Uygulama ödemeleri kapalı. Geçmiş işlemler yalnızca görüntülenebilir.')}</Alert>}
@@ -75,10 +78,10 @@ function PaymentsTab({ businessId }: { businessId: string }) {
       {partial && available && q.data.items.some(r => r.id === partial && r.provider === provider && r.status === 'PAID') && <PartialRefundDialog businessId={businessId} paymentId={partial} invalidate={KEYS} onClose={() => setPartial(undefined)} />}
       {rows.some((r) => r.refundFailed) && <Alert severity="warning">{t('Bazı iadelerde para üyeye dönmedi. İadeye bakıp yeniden deneyin.')}</Alert>}
       {!rows.length ? <EmptyState title={t('Henüz uygulama ödemesi yok')} /> : (
-        <ResponsiveTable label={t('Uygulama ödemeleri')} rows={rows} rowKey={(r) => r.id} card={(r) => ({ title: r.memberName, subtitle: fmtDateTime(r.createdAt), amount: fmtMoney(r.amount), badge: <StatusBadge status={r.refundFailed ? 'behind' : r.status === 'PAID' ? 'ontrack' : 'info'} label={paymentLabel(r) + refunded(r)} />, fields: [!!r.note && { label: t('Not'), value: r.note }, !!r.closedByName && { label: t('Kapatan'), value: `${r.closedByName} · ${r.closeReason ?? ''}` }], actions: actions(r) })}>
+        <ResponsiveTable label={t('Uygulama ödemeleri')} rows={rows} rowKey={(r) => r.id} card={(r) => ({ title: r.memberName, subtitle: fmtDateTime(r.createdAt), amount: fmtMoney(r.amount, currency), badge: <StatusBadge status={r.refundFailed ? 'behind' : r.status === 'PAID' ? 'ontrack' : 'info'} label={paymentLabel(r) + refunded(r)} />, fields: [!!r.note && { label: t('Not'), value: r.note }, !!r.closedByName && { label: t('Kapatan'), value: `${r.closedByName} · ${r.closeReason ?? ''}` }], actions: actions(r) })}>
           <Table size="small" aria-label={t('Uygulama ödemeleri')}>
             <TableHead><TableRow><TableCell>{t('Zaman')}</TableCell><TableCell>{t('Üye')}</TableCell><TableCell align="right">{t('Tutar')}</TableCell><TableCell>{t('Durum')}</TableCell><TableCell>{t('Not')}</TableCell><TableCell align="right">{t('İşlem')}</TableCell></TableRow></TableHead>
-            <TableBody>{rows.map((r) => <TableRow key={r.id}><TableCell>{fmtDateTime(r.createdAt)}</TableCell><TableCell>{r.memberName}</TableCell><TableCell align="right">{fmtMoney(r.amount)}</TableCell><TableCell>{paymentLabel(r)}{refunded(r)}{r.closedByName ? ` · ${r.closedByName}` : ''}</TableCell><TableCell>{r.note ?? ''}</TableCell><TableCell align="right">{actions(r)}</TableCell></TableRow>)}</TableBody>
+            <TableBody>{rows.map((r) => <TableRow key={r.id}><TableCell>{fmtDateTime(r.createdAt)}</TableCell><TableCell>{r.memberName}</TableCell><TableCell align="right">{fmtMoney(r.amount, currency)}</TableCell><TableCell>{paymentLabel(r)}{refunded(r)}{r.closedByName ? ` · ${r.closedByName}` : ''}</TableCell><TableCell>{r.note ?? ''}</TableCell><TableCell align="right">{actions(r)}</TableCell></TableRow>)}</TableBody>
           </Table>
         </ResponsiveTable>
       )}
@@ -99,7 +102,8 @@ export const APP_TAB_SLUG: Record<TabKey, string> = { content: 'icerik', notify:
 /** İşletmeler sadakat kapsamından gelir; yalnız içerik, bildirim ya da ödeme izni olan kişi de seçebilir. */
 export function MobileAppPage() {
   const units = useLoyaltyUnits(true);
-  return <AppAdmin businessId={units.businessId} branches={units.businessBranches} pending={units.scope.isPending} error={units.scope.error} select={<UnitSelects units={units} showBranch={false} />} />;
+  const currency = units.business?.currency;
+  return <LoyaltyCurrency.Provider value={currency}><AppAdmin businessId={units.businessId} branches={units.businessBranches} pending={units.scope.isPending} error={units.scope.error} select={<UnitSelects units={units} showBranch={false} />} /></LoyaltyCurrency.Provider>;
 }
 
 function AppAdmin({ businessId, branches, pending, error, select }: { businessId: string | undefined; branches: { id: string; name: string }[]; pending: boolean; error: unknown; select: ReactNode }) {

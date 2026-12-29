@@ -9,9 +9,10 @@ import { useEffect, useState } from 'react';
 import { ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard } from '../../../components/ui';
 import { kurusOf, tlInput } from '../../../lib/finance';
-import { fmtDateTime, fmtMoney } from '../../../lib/format';
+import { fmtDateTime, fmtMoney, fmtMoneyWhole } from '../../../lib/format';
 import { bpOf, FREQUENCY_LABEL, type Frequency, LOYALTY_INVALIDATE, type LoyaltyProgram, pctOfBp, PROGRAM_TYPE_LABEL, PROGRAM_TYPE_TEXT, type ProgramType, useLoyaltyProgram } from '../../../lib/loyalty';
 import { useAccountMutation } from '../../../lib/queries';
+import { LoyaltyCurrency, unitLabel, useLoyaltyCurrency } from '../../../lib/loyaltyCurrency';
 import { UnitSelects, useLoyaltyUnits } from './common';
 import { t as translate } from '../../../i18n';
 import { BranchProgramsCard } from './BranchPrograms';
@@ -54,6 +55,7 @@ const formOf = (p: LoyaltyProgram): Form => ({
 });
 
 function ProgramForm({ program }: { program: LoyaltyProgram }) {
+  const currency = useLoyaltyCurrency();
   const [f, setF] = useState<Form>(() => formOf(program));
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -135,12 +137,12 @@ function ProgramForm({ program }: { program: LoyaltyProgram }) {
             </Stack>
           )}
           {f.type === 'POINTS' && (
-            <TextField size="small" label={translate('Puan oranı (%)')} value={f.earnRate} onChange={(e) => set({ earnRate: e.target.value })} disabled={ro} helperText={translate('Harcamanın bu yüzdesi para puan olur. 100 TL\'lik alışverişte {puan} puan.', { puan: bpOf(f.earnRate) ? fmtMoney(Math.floor((10_000 * (bpOf(f.earnRate) as number)) / 10_000)) : '–' })} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 6 } }} />
+            <TextField size="small" label={translate('Puan oranı (%)')} value={f.earnRate} onChange={(e) => set({ earnRate: e.target.value })} disabled={ro} helperText={translate('Harcamanın bu yüzdesi para puan olur. {tutar} alışverişte {puan} puan.', { tutar: fmtMoneyWhole(10_000, currency), puan: bpOf(f.earnRate) ? fmtMoney(Math.floor((10_000 * (bpOf(f.earnRate) as number)) / 10_000), currency) : '–' })} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 6 } }} />
           )}
           {f.type === 'DISCOUNT' && (
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <TextField size="small" label={translate('İndirim oranı (%)')} value={f.discountRate} onChange={(e) => set({ discountRate: e.target.value })} disabled={ro} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 6 } }} />
-              <TextField size="small" label={translate('En çok indirim (TL)')} value={f.discountCap} onChange={(e) => set({ discountCap: e.target.value })} disabled={ro} helperText={translate('Boş: sınırsız.')} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }} />
+              <TextField size="small" label={unitLabel(translate('En çok indirim (TL)'), currency)} value={f.discountCap} onChange={(e) => set({ discountCap: e.target.value })} disabled={ro} helperText={translate('Boş: sınırsız.')} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }} />
               <TextField select size="small" label={translate('Kullanım sıklığı')} value={f.discountFrequency} onChange={(e) => set({ discountFrequency: e.target.value as Frequency })} disabled={ro} sx={{ minWidth: 160 }}>
                 {(Object.keys(FREQUENCY_LABEL) as Frequency[]).map((k) => (
                   <MenuItem key={k} value={k}>
@@ -151,7 +153,7 @@ function ProgramForm({ program }: { program: LoyaltyProgram }) {
             </Stack>
           )}
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField data-tour="c-sadakat-en-az" size="small" label={translate('En az harcama (TL)')} value={f.minSpend} onChange={(e) => set({ minSpend: e.target.value })} disabled={ro} helperText={translate('Altındaki alışveriş sayılmaz. Boş: sınır yok.')} fullWidth slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }} />
+            <TextField data-tour="c-sadakat-en-az" size="small" label={unitLabel(translate('En az harcama (TL)'), currency)} value={f.minSpend} onChange={(e) => set({ minSpend: e.target.value })} disabled={ro} helperText={translate('Altındaki alışveriş sayılmaz. Boş: sınır yok.')} fullWidth slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }} />
             <TextField size="small" label={translate('Süre dolumu (gün)')} value={f.expiryDays} onChange={(e) => set({ expiryDays: e.target.value.replace(/\D/g, '') })} disabled={ro} helperText={translate('Son hareketten bu kadar gün sonra bakiye düşer. Boş: süresiz.')} fullWidth slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 4 } }} />
           </Stack>
         </Stack>
@@ -202,9 +204,10 @@ function ProgramForm({ program }: { program: LoyaltyProgram }) {
 
 export function LoyaltyProgramPage() {
   const units = useLoyaltyUnits();
+  const currency = units.business?.currency;
   const program = useLoyaltyProgram(units.businessId);
   return (
-    <>
+    <LoyaltyCurrency.Provider value={currency}>
       <PageHeader title={translate('Sadakat programı')} subtitle={translate('Müşterilerin geri gelmesi için damga kartı, para puan ya da yüzde indirim. İşletme başına bir program.')} />
       <Stack direction="row" spacing={1.5} sx={{ mb: 2 }}>
         <UnitSelects units={units} showBranch={false} />
@@ -227,6 +230,6 @@ export function LoyaltyProgramPage() {
           <BirthdaySettingsCard businessId={program.data.businessId} canEdit={program.data.canEdit} />
         </Box>
       )}
-    </>
+    </LoyaltyCurrency.Provider>
   );
 }

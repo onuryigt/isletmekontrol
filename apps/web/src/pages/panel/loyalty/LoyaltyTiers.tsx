@@ -11,6 +11,7 @@ import { fmtDateTime } from '../../../lib/format';
 import { bpOf, LOYALTY_INVALIDATE } from '../../../lib/loyalty';
 import { type LoyaltyTiers, MAX_TIERS, useLoyaltyTiers } from '../../../lib/loyaltyPrograms';
 import { useAccountMutation } from '../../../lib/queries';
+import { unitLabel, useLoyaltyCurrency } from '../../../lib/loyaltyCurrency';
 
 interface Row {
   key: number;
@@ -29,6 +30,7 @@ const rowsOf = (d: LoyaltyTiers): Row[] =>
 const rateOf = (text: string) => (/^\s*%?0+([.,]0+)?\s*$/.test(text) ? 0 : bpOf(text));
 
 function TiersForm({ data, branchId }: { data: LoyaltyTiers; branchId?: string }) {
+  const currency = useLoyaltyCurrency();
   const [rows, setRows] = useState(() => rowsOf(data));
   const [enabled, setEnabled] = useState(data.enabled);
   const [months, setMonths] = useState(data.resetMonths ? String(data.resetMonths) : '');
@@ -81,7 +83,7 @@ function TiersForm({ data, branchId }: { data: LoyaltyTiers; branchId?: string }
           <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', lg: '1fr 1fr 1fr' } }}>
             <TextField label={t('Kademe adı')} value={r.name} onChange={(e) => set(r.key, { name: e.target.value })} disabled={ro} required slotProps={{ htmlInput: { maxLength: 40 } }} />
             <TextField
-              label={t('Harcama sınırı (TL)')}
+              label={unitLabel(t('Harcama sınırı (TL)'), currency)}
               value={i === 0 ? '0' : r.threshold}
               onChange={(e) => set(r.key, { threshold: e.target.value })}
               disabled={ro || i === 0}
@@ -90,9 +92,9 @@ function TiersForm({ data, branchId }: { data: LoyaltyTiers; branchId?: string }
               slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }}
             />
             <TextField label={points ? t('Puan oranı (%)') : t('İndirim oranı (%)')} value={r.rate} onChange={(e) => set(r.key, { rate: e.target.value })} disabled={ro} required slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 6 } }} />
-            <TextField label={t('En az harcama (TL)')} value={r.minSpend} onChange={(e) => set(r.key, { minSpend: e.target.value })} disabled={ro} helperText={t('Boş: programınki.')} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }} />
+            <TextField label={unitLabel(t('En az harcama (TL)'), currency)} value={r.minSpend} onChange={(e) => set(r.key, { minSpend: e.target.value })} disabled={ro} helperText={t('Boş: programınki.')} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }} />
             <TextField
-              label={points ? t('En çok puan (TL)') : t('En çok indirim (TL)')}
+              label={points ? unitLabel(t('En çok puan (TL)'), currency) : unitLabel(t('En çok indirim (TL)'), currency)}
               value={r.cap}
               onChange={(e) => set(r.key, { cap: e.target.value })}
               disabled={ro}
