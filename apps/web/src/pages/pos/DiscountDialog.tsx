@@ -7,6 +7,7 @@
  */
 import { touchKeyboardDevice } from './keyboardPolicy';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import { useDiscountDetails, type LoadDiscountStaff } from './DiscountDetails';
 import { NoteKeyboard } from './NoteKeyboard';
 import { Alert, Box, Button, ButtonBase, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { type ReactNode, useId, useMemo, useRef, useState } from 'react';
@@ -47,7 +48,8 @@ export const SHORT = '@media (min-width: 700px) and (max-height: 820px)';
 const twoCol = { display: 'grid', gap: 2, [SHORT]: { gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', alignItems: 'start', columnGap: 3 } } as const;
 const widePaper = { sx: { [SHORT]: { maxWidth: 860 } } } as const;
 
-export type DiscountChoice = { discountId: string } | { discountType: DiscountType; discountValue: number };
+
+export type DiscountChoice = { discountId: string; discountStaffId?: string; discountReference?: string } | { discountType: DiscountType; discountValue: number };
 
 /** Sekmeler: yalnız tanımlı indirimde tek sekme; tanımlı indirim yoksa o sekme yok. */
 /** POS-4b: pencerede görünen tanımlı türler: pasif ve arşivli türler görünmez. */
@@ -110,7 +112,7 @@ function ReasonChips({ id, label, options, value, onChange, optional }: { id: st
 
 export function DiscountDialog({
   title,
-  lines = [], menu, additional, ticketPromo,
+  lines = [], menu, additional, ticketPromo, loadStaff,
   scope,
   bases,
   base,
@@ -120,10 +122,12 @@ export function DiscountDialog({
   current,
   promo,
   blocked,
+  waitReason,
   onSubmit,
   onClose,
 }: {
   title: string;
+  loadStaff?: LoadDiscountStaff;
   lines?: import('../../lib/pos').TicketLine[];
   menu?: DiscountMenu | null;
   additional?: boolean;
@@ -140,6 +144,8 @@ export function DiscountDialog({
   /** Kalemdeki otomatik promosyon (elle indirim onun yerine geçer). */
   promo?: { name: string; amount: number } | null;
   blocked?: string | null;
+  /** Kayıt sürerken alanlar korunur, güncel tutar doğrulanmadan gönderilmez. */
+  waitReason?: string | null;
   onSubmit(choice: DiscountChoice, reason: string | null, note: string | null): Promise<void>;
   onClose(): void;
 }) {
@@ -195,6 +201,7 @@ export function DiscountDialog({
   const needsNote = forceNote || !!picked?.def?.noteRequired || noteRequired('DISCOUNT', reason, options, settings);
   const missingReason = !reasonOptional && !reason;
   const missingNote = needsNote && !note.trim();
+  const { fields, details, missing } = useDiscountDetails(picked?.def, loadStaff, blocked, busy, tried);
   const combined = previous + (preview?.amount ?? 0);
   // Toplu işlemde küçük kalemin indirim oranı ortalamada kaybolmasın.
   const percentWhole = (bases || category) && preview ? Math.ceil(preview.percent - 1e-9)
@@ -204,14 +211,17 @@ export function DiscountDialog({
 
   const submit = async () => {
     setTried(true);
-    if (busy || blocked || invalid || missingReason || missingNote) {
+    if (busy || !!waitReason || blocked || invalid || missingReason || missingNote || missing) {
       if (!invalid && !missingReason && missingNote && !touchKeyboardDevice()) noteRef.current?.focus();
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      const choice: DiscountChoice = picked!.def ? { discountId: picked!.def.id } : { discountType: picked!.type, discountValue: picked!.value };
+      const choice: DiscountChoice = picked!.def ? {
+        discountId: picked!.def.id,
+        ...details,
+      } : { discountType: picked!.type, discountValue: picked!.value };
       await onSubmit(choice, reason, note.trim() || null);
     } catch (err) {
       const re = reasonError(err);
@@ -241,7 +251,7 @@ export function DiscountDialog({
       maxWidth="sm"
       PaperProps={widePaper}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !(e.target instanceof HTMLButtonElement)) {
+        if (e.key === 'Enter' && !(e.target instanceof HTMLSelectElement) && !(e.target instanceof HTMLTextAreaElement) && !(e.target instanceof HTMLButtonElement)) {
           e.preventDefault();
           void submit();
         }
@@ -268,7 +278,7 @@ export function DiscountDialog({
           </Alert>
         )}
         {tabs.length > 1 && (
-          <Tabs value={tab} onChange={(_, v: DiscountTab) => setTab(v)} variant="fullWidth" aria-label="İndirim türü" sx={{ mb: 2, borderBottom: `1px solid ${ds.line}` }}>
+          <Tabs value={tab} onChange={(_, v: DiscountTab) => { setTried(false); setTab(v); }} variant="fullWidth" aria-label="İndirim türü" sx={{ mb: 2, borderBottom: `1px solid ${ds.line}` }}>
             {tabs.map((t) => (
               <Tab key={t} value={t} label={TAB_LABEL[t]} sx={{ minHeight: 48, fontWeight: 700 }} />
             ))}
@@ -349,7 +359,7 @@ export function DiscountDialog({
                       role="radio"
                       aria-checked={on}
                       aria-label={`${d.name}, ${label}${amt == null ? '' : `, indirim ${fmtMoney(amt, currency)}`}${limits ? `, ${limits}` : ''}${who ? `, ${who}` : ''}`}
-                      onClick={() => setDefinedId(d.id)}
+                      onClick={() => { if (!on) { setTried(false); setDefinedId(d.id); } }}
                       sx={{ display: 'block', textAlign: 'left', p: 1.25, minHeight: 64, borderRadius: '10px', border: `2px solid ${on ? ds.accent : ds.line2}`, bgcolor: on ? ds.accentSoft : ds.surface, ...ring }}
                     >
                       <Typography fontWeight={700}>
@@ -379,6 +389,7 @@ export function DiscountDialog({
 
           </Stack>
           <Stack spacing={2} sx={{ minWidth: 0 }}>
+          {fields}
           {percentNotAllowed && (
             <Typography role="alert" variant="body2" sx={{ color: ds.crit }}>
               İzinli oranlar: {rates.map((r) => `%${r}`).join(', ')}.
@@ -433,6 +444,7 @@ export function DiscountDialog({
               {hint}
             </Alert>
           )}
+          {waitReason && !blocked && <Alert severity="info" role="status">{waitReason}</Alert>}
           {blocked && <Alert severity="warning">{blocked}</Alert>}
           {error && (
             <Alert severity="error" role="alert">
@@ -446,7 +458,7 @@ export function DiscountDialog({
         <Button onClick={onClose} disabled={busy} sx={{ flex: 1, minHeight: 52 }} aria-keyshortcuts="Escape">
           Vazgeç <Kbd sx={{ ml: 1 }}>Esc</Kbd>
         </Button>
-        <Button variant="contained" onClick={() => void submit()} disabled={busy || !!blocked || invalid} aria-keyshortcuts="Enter" sx={{ flex: 2, minHeight: 52, fontSize: 16, fontWeight: 700, ml: '0 !important' }}>
+        <Button variant="contained" onClick={() => void submit()} disabled={busy || !!waitReason || !!blocked || invalid} aria-keyshortcuts="Enter" sx={{ flex: 2, minHeight: 52, fontSize: 16, fontWeight: 700, ml: '0 !important' }}>
           {preview?.amount && !invalid ? `İndirim uygula · −${fmtMoney(preview.amount, currency)}` : 'İndirim uygula'}
         </Button>
       </DialogActions>

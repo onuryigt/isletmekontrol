@@ -436,7 +436,7 @@ const meal = { id: 'meal', name: 'Öğlen', scope: 'TICKET', type: 'PERCENT', va
 const discounted = { ...ticket, version: 6, total: 4500, discount: {
   name: meal.name, type: meal.type, value: meal.value, amount: 500, reason: null, byName: 'Kasiyer',
 } };
-async function beforePayment(first: PayButton['steps'][number], initial = ticket, canDiscount = true, closed = false, definition: OpsDiscount = meal, discountMenu?: PaymentDeps['discountMenu']) {
+async function beforePayment(first: PayButton['steps'][number], initial = ticket, canDiscount = true, closed = false, definition: OpsDiscount = meal, discountMenu?: PaymentDeps['discountMenu'], discountStaff = vi.fn()) {
   const onDrawer = vi.fn();
   const runPay = vi.fn();
   const run = vi.fn().mockResolvedValue(initial);
@@ -446,7 +446,7 @@ async function beforePayment(first: PayButton['steps'][number], initial = ticket
   ops.policy.serviceChargeType = 'PERCENT';
   ops.policy.serviceChargeValue = 1000;
   ops.reasons.DISCOUNT = [{ name: 'Misafir talebi', needsNote: false }, { name: 'Diğer', needsNote: true }];
-  const deps = { api: { drawer: { get: vi.fn().mockResolvedValue({ open: !closed }) } },
+  const deps = { api: { discountStaff, drawer: { get: vi.fn().mockResolvedValue({ open: !closed }) } },
     cashierId: 'm1', methods: [{ id: 'cash', kind: 'CASH', name: 'Nakit' }], ops, staff: { name: 'Kasiyer' },
     server: initial, discountMenu, settings: { payButtons: [{ name: 'Menü', steps: [first, { type: 'PAY', paymentMethodId: 'cash' }] }] },
     online: true, busy: false, readOnly: false, payAllowed: true, isDraft: () => false, run, runPay,
@@ -1120,4 +1120,38 @@ it('tam dökümde uygulanmış tarifenin bedeli sıfırlanırsa elle ve F8 ile e
   update({ server: { ...withService, version: 7 } });
   fireEvent.click(await screen.findByRole('button', { name: /Nakit/ }));
   expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '55,00');
+});
+
+it.each(['staffRequired', 'referenceRequired'] as const)('kısayol %s isteyen indirimden vazgeçilince işlemi durdurur', async field => {
+  const load = vi.fn().mockResolvedValue([{ id: 'u5', name: 'Ece' }]);
+  const { run, runPay } = await beforePayment({ type: 'DISCOUNT', discountId: meal.id },
+    ticket, true, false, { ...meal, [field]: true }, undefined, load);
+  const next = await screen.findByRole('button', { name: 'Devam et' }, { timeout: 1500 });
+  expect(next).toBeDisabled();
+  expect(load).toHaveBeenCalledTimes(field === 'staffRequired' ? 1 : 0);
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' })));
+  expect(run.mock.calls.filter(([cmd]) => cmd.type !== 'SET_STAGE')).toEqual([]);
+  expect(runPay).not.toHaveBeenCalled();
+  expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+});
+
+it('kısayol seçilen kişi ve referansı tek indirim komutunda taşır', async () => {
+  const load = vi.fn().mockResolvedValue([{ id: 'u5', name: 'Ece' }]);
+  const { run } = await beforePayment({ type: 'DISCOUNT', discountId: meal.id },
+    ticket, true, false, { ...meal, staffRequired: true, referenceRequired: true }, undefined, load);
+  await screen.findByRole('option', { name: 'Ece' }, { timeout: 1500 });
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'u5' } });
+  expect(screen.getByRole('button', { name: 'Devam et' })).toBeDisabled();
+  fireEvent.change(screen.getByRole('textbox', { name: /Referans/ }), { target: { value: ' 1234 ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Devam et' }));
+  await waitFor(() => expect(run.mock.calls.filter(([cmd]) => cmd.type === 'DISCOUNT')).toEqual([
+    [{ type: 'DISCOUNT', discountId: meal.id, discountStaffId: 'u5', discountReference: '1234' }],
+  ]));
+});
+
+it('personel indirimi uygulanmışsa yeni indirim veya ödeme başlatmadan ödeme türüne yönlendirir', async () => {
+  const { notify, run, runPay } = await beforePayment({ type: 'DISCOUNT', discountId: meal.id }, discounted, true, false, { ...meal, staffRequired: true });
+  await waitFor(() => expect(notify).toHaveBeenCalledWith(expect.objectContaining({ text: 'İndirim uygulandı. Ödeme türünü seçin.' })));
+  expect(run.mock.calls.filter(([cmd]) => cmd.type === 'DISCOUNT')).toEqual([]);
+  expect(runPay).not.toHaveBeenCalled();
 });
