@@ -279,6 +279,7 @@ const words: Record<string, [string, string, string, string, string, string]> = 
   'Recent sales': ['Recente verkopen','Недавние продажи','Oxirgi savdolar','Ostatnie transakcje','Vânzări recente','Poslednje prodaje'],
   'Ticket': ['Bon','Счёт','Hisob','Rachunek','Notă','Račun'],
   'New sale': ['Nieuwe verkoop','Новая продажа','Yangi savdo','Nowa sprzedaż','Vânzare nouă','Nova prodaja'],
+  'Reopened': ['Heropend','Открыто повторно','Qayta ochildi','Otwarto ponownie','Redeschis','Ponovo otvoreno'],
   'Opened': ['Geopend','Открыт','Ochildi','Otwarto','Deschis','Otvoreno'],
   'items': ['artikelen','позиций','mahsulot','pozycji','produse','stavki'],
   'Empty ticket': ['Lege bon','Пустой счёт','Hisob bo‘sh','Pusty rachunek','Notă goală','Prazan račun'],

@@ -3,7 +3,7 @@
  * hareketler, girişler ve depo bakiyeleri sekmeleri.
  */
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import { Box, Button, Card, Chip, Grid, Link, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, Typography } from '@mui/material';
+import { Box, Button, Card, Chip, Grid, Link, MenuItem, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Typography } from '@mui/material';
 import { type ReactNode, useState } from 'react';
 import { Link as RouterLink, useParams } from 'react-router-dom';
 
@@ -191,9 +191,12 @@ function useTabRange() {
 function MovementsTab({ productId }: { productId: string }) {
   const { range, setRange, today } = useTabRange();
   const [page, setPage] = useState(1);
-  const filter = { productId, from: range.from, to: range.to };
+  const [type, setType] = useState('');
+  const filter = { productId, types: type || undefined, from: range.from, to: range.to };
   const list = useMovements({ ...filter, page }, range.from <= range.to);
-  const data = list.data;
+  // Süzgeç ya da sayfa değişince önceki yanıt yalnız tür listesini besler, satırları yeni seçimin altında durmaz.
+  const types = list.data?.types ?? [];
+  const data = list.isPlaceholderData ? undefined : list.data;
   return (
     <>
       <Filters>
@@ -205,8 +208,26 @@ function MovementsTab({ productId }: { productId: string }) {
           }}
           today={today}
         />
+        <TextField
+          select
+          size="small"
+          label={translate('Hareket türü')}
+          value={types.some((x) => x.type === type) ? type : ''}
+          onChange={(e) => {
+            setType(e.target.value);
+            setPage(1);
+          }}
+          sx={{ minWidth: 190 }}
+        >
+          <MenuItem value="">{translate('Bütün türler')}</MenuItem>
+          {types.map((x) => (
+            <MenuItem key={x.type} value={x.type}>
+              {x.label}
+            </MenuItem>
+          ))}
+        </TextField>
       </Filters>
-      {list.isPending && <Loading />}
+      {(list.isPending || list.isPlaceholderData) && range.from <= range.to && <Loading />}
       <ErrorAlert error={list.error} />
       {data && (
         <>
@@ -217,7 +238,7 @@ function MovementsTab({ productId }: { productId: string }) {
             <ExportButtons path={`/stock/movements/export${stockQs(filter)}`} name="urun-hareketleri" disabled={data.count === 0} />
           </Stack>
           {data.items.length === 0 ? (
-            <EmptyState title={translate('Bu aralıkta hareket yok')} text={translate('Tarih aralığını genişletin.')} />
+            <EmptyState title={translate('Bu aralıkta hareket yok')} text={translate('Tarih aralığını genişletin ya da süzgeçleri değiştirin.')} />
           ) : (
             <>
               <MovementTable items={data.items} showProduct={false} showBranch />

@@ -546,8 +546,9 @@ describe('envanter sayımı', () => {
     });
     const table = await screen.findByRole('table', { name: 'Sayım kontrolü' });
     const cells = (name: RegExp) => within(within(table).getByRole('row', { name })).getAllByRole('cell').slice(1).map((c) => c.textContent);
-    expect(cells(/^Çekirdek/)).toEqual(['9,2Önceki 10 · tüketim 2,5', '9,2 kg', '9,5', '-0,3', '-₺210,00']);
+    expect(cells(/^Çekirdek/)).toEqual(['9,2Önceki 10 · tüketim 2,5', '9,2 kg', '9,5', '-0,3Hata %3,2', '-₺210,00']);
     expect(cells(/^Un/)[0]).toBe('4');
+    expect(cells(/^Un/)[3]).toBe('0');
     expect(screen.getByText(/sürekli eksik çıkan ürünler: Çekirdek \(3 kez, -₺630,00\)/)).toBeInTheDocument();
     expect(Object.fromEntries(api.find('GET', '/stock/counts/check')[0].query)).toEqual({ branchId: BRANCH_ID, date: '2026-12-12' });
   });
