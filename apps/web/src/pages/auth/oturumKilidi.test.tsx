@@ -286,6 +286,18 @@ describe('kilit dururken', () => {
     expect(screen.getByText('Zeynep Ak')).toBeInTheDocument();
   });
 
+  it('kilitten çıkınca giren sonraki kişi önceki kişinin sayfasına düşmez', async () => {
+    await kilitle(oturumSunucusu());
+    cikis();
+    await girisSayfasi();
+    fireEvent.change(await screen.findByLabelText(/E-posta/), { target: { value: user.email } });
+    fireEvent.change(screen.getByLabelText(/Parola/), { target: { value: 'dogru-parola' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Giriş yap' }));
+    await ilerlet(SN);
+    await waitFor(() => expect(screen.getByTestId('location')).not.toHaveTextContent('/giris'));
+    expect(screen.getByTestId('location')).not.toHaveTextContent('/panel/isletmeler');
+  });
+
   it('kimin oturumu olduğu yazar; yanlış paroladan sonra imleç alana döner', async () => {
     await kilitle(oturumSunucusu());
     const pencere = within(kilit()!);

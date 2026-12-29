@@ -1,5 +1,5 @@
 import { Alert, Box, Button, Stack } from '@mui/material';
-import { lazy, type ReactNode, Suspense, useEffect } from 'react';
+import { lazy, type ReactNode, Suspense, useEffect, useRef } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
 
 import { CameraEntry } from './components/CameraEntry';
@@ -23,7 +23,7 @@ import { can, canAny, homePath, isManager, isOwner, MOBILE_APP_PERMS, Permission
 import { useAccess, useSession, VIEW_ENDED_PATH } from './lib/session';
 import { roofShortcut } from './lib/roofShortcuts';
 import { TanitimSayfasi } from './lib/tanitimSitesi';
-import { adminPath, customerSiteUrl, isStaffSite, moduleTarget, LEGACY_ADMIN_BASE, STAFF_ADMIN_BASE, staffAdminUrl } from './lib/staffSite';
+import { adminPath, customerSiteUrl, isStaffSite, moduleTarget, returnTarget, LEGACY_ADMIN_BASE, STAFF_ADMIN_BASE, staffAdminUrl } from './lib/staffSite';
 import { AcceptInvitePage } from './pages/auth/AcceptInvitePage';
 import { PhoneLinkPage } from './pages/auth/PhoneLinkPage';
 import { ViewEndedPage } from './pages/auth/ViewEndedPage';
@@ -260,13 +260,19 @@ const MyTrainingCoursePage = lazy(() => import('./pages/staff/MyTrainingPage').t
 const BonusSharePage = lazy(() => import('./pages/panel/BonusSharePage').then((m) => ({ default: m.BonusSharePage })));
 
 function RequireAuth({ children }: { children: ReactNode }) {
-  const { token, loading, setInteractive } = useSession();
+  const { token, loading, user, setInteractive } = useSession();
   useEffect(() => {
     setInteractive(true);
     return () => setInteractive(false);
   }, [setInteractive]);
   const location = useLocation();
-  if (!token) return <Navigate to="/giris" replace state={{ from: moduleTarget(location.pathname + location.search) ?? location.pathname }} />;
+  // Sayfa açıldıktan sonra biten oturum çıkıştır: sonraki kişi önceki kişinin sayfasına düşmesin.
+  const opened = useRef(false);
+  if (token && !loading && user) opened.current = true;
+  if (!token) {
+    const known = moduleTarget(location.pathname + location.search);
+    return <Navigate to="/giris" replace state={{ from: known ?? (opened.current && returnTarget(location.pathname) ? null : location.pathname) }} />;
+  }
   if (loading) return <Loading />;
   return <>{children}</>;
 }
@@ -442,7 +448,7 @@ function GuestOnly({ children }: { children: ReactNode }) {
   const { token, accounts, loading } = useSession();
   const location = useLocation();
   // Oturum değişikliği, giriş formundaki yönlendirmeden önce işlenebilir.
-  const target = moduleTarget(location.state?.from);
+  const target = returnTarget(location.state?.from);
   if (target && loading && !isStaffSite()) return <Loading />;
   if (token && !isStaffSite() && target && accounts.length) {
     return <Navigate to={accounts.length === 1 ? target : '/hesaplar'} state={{ from: target }} replace />;

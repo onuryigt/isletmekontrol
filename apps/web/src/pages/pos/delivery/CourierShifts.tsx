@@ -149,7 +149,8 @@ export function CourierShifts({ board, api, courier, membershipId, visible, stal
               const till = result.receivedBy;
               let receipt = '';
               if (till && seen > 0) {
-                receipt = ' ' + t('{drawer} kasasına alınan nakit · {amount}.', { drawer: till.name, amount: fmtMoney(till.cash) });
+                receipt = till.cash === seen && !result.movedDeliveries ? ' ' + till.name
+                  : ' ' + t('{drawer} · alınan nakit {amount}.', { drawer: till.name, amount: fmtMoney(till.cash) });
                 if (till.cash < seen) receipt += ' ' + t('{amount} sayılmış kasada kaldı.', { amount: fmtMoney(seen - till.cash) });
               }
               setMessage(outcome(person.name, seen, result) + receipt);

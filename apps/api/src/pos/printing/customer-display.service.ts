@@ -31,7 +31,7 @@ import { terminalSettings } from '../profiles.service';
 import { canSell, ROLE_LABEL, type TerminalRole } from '../settings';
 import { PosCustomerDisplayEvents } from './customer-display-events';
 import { effectivePrintSettings } from './print-settings';
-import { parseWifi } from './receipts.service';
+import { shownWifi } from './receipts.service';
 import QRCode from 'qrcode';
 import { activeSlides } from './slides.service';
 
@@ -90,7 +90,7 @@ export class PosCustomerDisplayService {
         design: parseDesign(pref?.customerDisplay) ?? DEFAULT_DESIGN,
         showTicket: effectivePrintSettings(pref?.settings).customerDisplayTicket,
         slides: await activeSlides(tx, ctx.businessId, ctx.branchId),
-        wifi: parseWifi(info?.wifi),
+        wifi: shownWifi(info?.wifi),
       };
     });
   }
@@ -111,7 +111,7 @@ export class PosCustomerDisplayService {
         design: parseDesign(settings?.customerDisplay) ?? DEFAULT_DESIGN,
         branchName: ctx.branchName,
         currency: ctx.currency,
-        wifi: parseWifi(info?.wifi).map((w) => ({ ssid: w.ssid, password: w.password, label: w.label })),
+        wifi: shownWifi(info?.wifi).map((w) => ({ ssid: w.ssid, password: w.password, label: w.label })),
         slides,
       };
       if (!row || !row.sourceTerminalId) {

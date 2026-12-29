@@ -919,3 +919,27 @@ describe('Mutfak kartı alanları', () => {
     await waitFor(() => expect(api.find('PATCH', `/pos/terminals/${T1}`)[0]?.body).toEqual({ settings: { kdsShowStation: false } }));
   });
 });
+
+it('özel ödeme düğmelerini klavye ve dokunmayla taşırken adımlarını ve odağı korur', async () => {
+  const first = { name: 'Kart', steps: [{ type: 'PAY' as const, paymentMethodId: T1 }] };
+  const second = { name: 'Öğlen', steps: [{ type: 'PAY' as const, paymentMethodId: P1 }, { type: 'PRINT' as const }] };
+  const data = settings({ keys: ['payButtons'], settings: { payButtons: [first, second] } });
+  const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+    'GET /pos/settings': data, 'PUT /pos/settings': data,
+    'GET /pos/payment-methods': { methods: [P1, T1].map(id => ({ id, name: id, kind: 'MEAL_CARD', terminalType: 'NONE' })) },
+  }) });
+  fireEvent.click(await screen.findByRole('button', { name: /Ödeme düğmeleri/ }));
+  const move = (name: string) => screen.getByRole('button', { name });
+  expect(move('Kart · Yukarı taşı')).toBeDisabled();
+  expect(move('Öğlen · Aşağı taşı')).toBeDisabled();
+  const user = userEvent.setup();
+  act(() => move('Öğlen · Yukarı taşı').focus());
+  await user.keyboard('{Enter}');
+  expect(move('Öğlen · Aşağı taşı')).toHaveFocus();
+  expect(screen.getAllByLabelText('Düğme adı')[0]).toHaveValue('Öğlen');
+  await user.click(move('Öğlen · Aşağı taşı'));
+  expect(screen.getAllByLabelText('Düğme adı')[0]).toHaveValue('Kart');
+  await user.click(move('Kart · Aşağı taşı'));
+  fireEvent.click(screen.getByText('Ayarları kaydet'));
+  await waitFor(() => expect(api.find('PUT', '/pos/settings')[0]?.body).toMatchObject({ settings: { payButtons: [second, first] } }));
+});

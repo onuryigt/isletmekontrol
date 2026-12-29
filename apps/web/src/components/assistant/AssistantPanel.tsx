@@ -344,13 +344,14 @@ type TopicTab = ConversationTopic | 'ALL' | 'ARCHIVE';
 
 /** Bu konuşmanın son tamamlanmış metin çifti; `back` 1 ise bir önceki.
  * Belge, fatura ve eksik yanıtlar yeniden gönderilemez. */
-function questionPair(messages: AiMessage[], back: number) {
+/** `files`: belgeli sorular da sayılır (yalnız düzenleme için). */
+function questionPair(messages: AiMessage[], back: number, files = false) {
   if (messages.at(-1)?.role !== 'ASSISTANT') return null;
   const answer = messages.filter((m) => m.role === 'ASSISTANT').at(-1 - back);
   // Yeniden denenen sorunun yanıtları art arda durur; soru kimliğinden bulunur.
   const question = answer && (messages.find((m) => m.id === answer.questionId) ?? messages[messages.indexOf(answer) - 1]);
   if (question?.role !== 'USER' || answer?.role !== 'ASSISTANT' || !question.content.trim()
-      || question.attachmentName || answer.attachmentName || answer.intent === 'invoice_draft' || answer.intent === 'document') return null;
+      || answer.intent === 'invoice_draft' || (!files && (question.attachmentName || answer.attachmentName || answer.intent === 'document'))) return null;
   return { question, answer };
 }
 
@@ -690,6 +691,8 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
   const ask = useMutation({
     mutationFn: (body: AskBody) => api.post<AskResponse>('/ai/ask', body),
     onSuccess: async (res, body) => {
+      const asked = res.messages.find((m) => m.role === 'USER');
+      if (body.attachment && asked) sentAttachment.current = { questionId: asked.id, attachment: body.attachment };
       setConversationId(res.conversation.id);
       setPending(res.messages);
       if (!body.tool || editingId) {
@@ -743,9 +746,12 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
   const limits = background && overview.data?.fileQuestions?.types.length ? overview.data.fileQuestions : null;
   const fileQuestion = useFileQuestion({
     limits,
-    choice: { text, model, effort, conversationId },
+    choice: { text, model, effort, conversationId, editedFrom: editingId },
     onAccepted: async (res, retried) => {
-      if (!retried) setText('');
+      if (!retried) {
+        setText('');
+        setEditingId(null);
+      }
       await accepted(res);
     },
     onRefused: refused,
@@ -839,7 +845,28 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
   const disabled = busy || preparing || !o.features.assistant || !!supportView;
   const composingInvoice = !!invoiceFile && canInvoice;
   const last = questionPair(messages, 0);
-  const editing = last && editingId === last.question.id ? last : null;
+  const editable = questionPair(messages, 0, true);
+  const editing = editable && editingId === editable.question.id ? editable : null;
+  /** Düzenlenen soru belgeliydi, belge bu ekranda yok: yeniden eklenmesi istenir. */
+  const missingFile = editing?.question.attachmentName && !attachment && !fileQuestion.picked ? editing.question.attachmentName : null;
+  const stopEditing = () => {
+    setEditingId(null);
+    setText('');
+    if (editing?.question.attachmentName) {
+      setAttachment(null);
+      fileQuestion.clear();
+    }
+  };
+  const startEditing = (asked: AiMessage) => {
+    setText(asked.content);
+    setEditingId(asked.id);
+    setAttachError(null);
+    // Belge sunucuda saklanmaz; bu ekranda duruyorsa soruyla birlikte geri gelir.
+    const file = asked.fileType && limits ? fileQuestion.kept(asked.id) : null;
+    if (file) setAttachError(fileQuestion.pick(file));
+    else if (canDoc && sentAttachment.current?.questionId === asked.id) setAttachment(sentAttachment.current.attachment);
+    inputRef.current?.focus();
+  };
   const repeatTool = editing && text.trim() === editing.question.content.trim() && !attachment
     ? o.presets.find((p) => p.key === editing.answer.intent)?.key : undefined;
 
@@ -924,6 +951,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     // Fotoğraf ve PDF metin olarak okunmaz: fatura taslağı yoluna gider.
     // CSV ve metin soruya eklenebiliyorsa soruya gider; faturası kendi düğmesinden seçilir.
     if (canInvoice && (isInvoiceFile(f) || (!canDoc && isInvoiceText(f)))) {
+      if (editing) stopEditing();
       setAttachError(null);
       invoiceDraft.reset();
       setInvoiceFile(f);
@@ -1075,17 +1103,13 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                 ))}
               </Stack>
             )}
-            {last && !supportView && !conversation.error && !preparing && !failed && (
+            {editable && !supportView && !conversation.error && !preparing && !failed && (
               <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-                {canFree && !invoiceFile && !attachment && !text && !listening && (
-                  <Button startIcon={<EditIcon />} disabled={disabled} sx={{ minHeight: 44 }} onClick={() => {
-                    setText(last.question.content);
-                    setEditingId(last.question.id);
-                    inputRef.current?.focus();
-                  }}>{translate('Soruyu düzenle')}</Button>
+                {(editable.question.attachmentName ? canDoc : canFree) && !invoiceFile && !attachment && !fileQuestion.picked && !text && !listening && (
+                  <Button startIcon={<EditIcon />} disabled={disabled} sx={{ minHeight: 44 }} onClick={() => startEditing(editable.question)}>{translate('Soruyu düzenle')}</Button>
                 )}
-                {retryAnswer && !text && !invoiceFile && <RetryAnswer answer={last.answer} models={o.models} disabled={disabled} onRetry={retryAnswer} />}
-                <CompareAnswers key={last.answer.id} messages={messages} models={o.models} />
+                {retryAnswer && last && !text && !invoiceFile && <RetryAnswer answer={last.answer} models={o.models} disabled={disabled} onRetry={retryAnswer} />}
+                <CompareAnswers key={editable.answer.id} messages={messages} models={o.models} />
               </Stack>
             )}
             {preparing ? <RunProgress run={run!} /> : sending && <Typography variant="body2" role="status">{translate('Hazırlanıyor…')}</Typography>}
@@ -1224,15 +1248,15 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
             {editing && text && !composingInvoice && (
               <Stack direction="row" alignItems="center" sx={{ mb: 1, gap: 1 }}>
                 <Typography variant="caption" role="status" color="text.secondary" sx={{ flex: 1 }}>
-                  {repeatTool ? translate('Hazır sorular kredi harcamaz.') : translate('Önceki yanıt korunur. Tekrar göndermek kredi harcayabilir.')}
+                  {missingFile ? translate('Bu soruda "{ad}" vardı. Belge saklanmadığı için yeniden ekleyin.', { ad: missingFile }) : repeatTool ? translate('Hazır sorular kredi harcamaz.') : translate('Önceki yanıt korunur. Tekrar göndermek kredi harcayabilir.')}
                 </Typography>
-                <Button sx={{ minHeight: 44 }} disabled={busy} onClick={() => { setEditingId(null); setText(''); }}>
+                <Button sx={{ minHeight: 44 }} disabled={busy} onClick={stopEditing}>
                   {translate('Vazgeç')}
                 </Button>
               </Stack>
             )}
             <FileQuestionCard q={fileQuestion} disabled={disabled}
-              onInvoice={canInvoice ? (f) => { fileQuestion.clear(); invoiceDraft.reset(); setInvoiceFile(f); } : undefined} />
+              onInvoice={canInvoice ? (f) => { if (editing) stopEditing(); fileQuestion.clear(); invoiceDraft.reset(); setInvoiceFile(f); } : undefined} />
             {attachment && (
               <Chip size="small" sx={{ mb: 1, maxWidth: '100%' }} disabled={busy} label={translate('Belge: {name}', { name: attachment.name })} onDelete={() => setAttachment(null)} />
             )}
@@ -1260,15 +1284,15 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
               onChange={(e) => {
                 setText(e.target.value.slice(0, MAX_QUESTION));
                 beforeDictation.current = e.target.value.slice(0, MAX_QUESTION);
-                if (!e.target.value) setEditingId(null);
+                // Belgesi ekli düzenleme, metin baştan yazılırken bırakılmaz.
+                if (!e.target.value && !attachment && !fileQuestion.picked) setEditingId(null);
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit(e);
                 if (e.key === 'Escape' && editing) {
                   // Asistan penceresi kapanmasın; yalnız düzenlemeden çıkılır.
                   e.stopPropagation();
-                  setEditingId(null);
-                  setText('');
+                  stopEditing();
                 }
               }}
               disabled={disabled || composingInvoice}
@@ -1278,7 +1302,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                     <InputAdornment position="end">
                       <Tooltip title={canDoc ? (canInvoice ? translate('Belge ekle (.txt, .csv, .md, .json; fatura fotoğrafı ya da PDF)') : limits ? translate('Belge, fotoğraf ya da PDF ekle') : translate('Belge ekle (.txt, .csv, .md, .json)')) : canInvoice ? translate('Fatura fotoğrafı ya da PDF\'inden taslak') : translate('Belge okuma için sağlayıcı gerekir')}>
                         <span>
-                          <IconButton aria-label={translate('Belge ekle')} onClick={() => fileRef.current?.click()} disabled={disabled || composingInvoice || !!editing || (!canDoc && !canInvoice) || !!attachment || !!fileQuestion.picked}>
+                          <IconButton aria-label={translate('Belge ekle')} onClick={() => fileRef.current?.click()} disabled={disabled || composingInvoice || (!!editing && !canDoc) || (!canDoc && !canInvoice) || !!attachment || !!fileQuestion.picked}>
                             <AttachFileIcon fontSize="small" />
                           </IconButton>
                         </span>

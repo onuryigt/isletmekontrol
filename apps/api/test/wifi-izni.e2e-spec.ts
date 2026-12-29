@@ -41,9 +41,9 @@ describe('Wi-Fi bilgileri', () => {
     await w?.app.close();
   });
 
-  it('ağ eklenir, okunur, karekodu gelir; aynı ad, altıncı ağ ve başka hesap reddedilir', async () => {
+  it('ağ eklenir, okunur, karekodu gelir; aynı ad, otuz birinci ağ ve başka hesap reddedilir', async () => {
     const empty = (await api().get(url(A.branchId)).expect(200)).body;
-    expect(empty).toMatchObject({ branchId: A.branchId, wifi: [], limit: 5, version: expect.any(String) });
+    expect(empty).toMatchObject({ branchId: A.branchId, wifi: [], limit: 30, shown: 5, version: expect.any(String) });
     const saved = (await api().put(url(A.branchId)).send({ version: empty.version, wifi: [{ ssid: 'Kafe;Misafir', password: 'kahve2026', label: 'Salon' }, { ssid: 'Acik' }] }).expect(200)).body;
     expect(saved.wifi).toEqual([
       { ssid: 'Kafe;Misafir', password: 'kahve2026', label: 'Salon', qr: expect.stringMatching(/^data:image\/svg\+xml;base64,/) },
@@ -53,7 +53,7 @@ describe('Wi-Fi bilgileri', () => {
     expect((await api().get(url(A.branchId)).expect(200)).body).toEqual(saved);
     const send = (wifi: unknown) => api().put(url(A.branchId)).send({ version: saved.version, wifi });
     expect((await send([{ ssid: 'X' }, { ssid: 'X' }]).expect(400)).body.code).toBe('POS_BRANCH_INFO_INVALID');
-    await send(Array.from({ length: 6 }, (_, i) => ({ ssid: `Ag${i}` }))).expect(400);
+    await send(Array.from({ length: 31 }, (_, i) => ({ ssid: `Ag${i}` }))).expect(400);
     await api(B, B).get(url(A.branchId)).expect(404);
     await api(B, B).put(url(A.branchId)).send({ version: saved.version, wifi: [] }).expect(404);
   });
@@ -118,6 +118,20 @@ describe('Wi-Fi bilgileri', () => {
     const after = (await api().get(url(A.branchId)).expect(200)).body;
     await api().put(url(A.branchId)).send({ version: after.version, wifi: [{ ssid: 'Yeni', password: '12345678' }] }).expect(200);
     expect((await job(printed, p)).content).not.toContain('gizli-kahve');
+  });
+
+  it('otuz ağ yazılır; fişe ve müşteri ekranına listenin ilk beşi girer', async () => {
+    const now = (await api().get(url(A.branchId)).expect(200)).body;
+    const wifi = Array.from({ length: 30 }, (_, i) => ({ ssid: `Oda${i + 1}`, password: `sifre-${i + 100}` }));
+    const saved = (await api().put(url(A.branchId)).send({ version: now.version, wifi }).expect(200)).body;
+    expect(saved.wifi).toHaveLength(30);
+    const till = await sellingTerminal(w, 'Kasa 2');
+    const ilk = ['Oda1', 'Oda2', 'Oda3', 'Oda4', 'Oda5'];
+    const ssids = (rows: { ssid: string }[]) => rows.map((r) => r.ssid);
+    expect(ssids((await till.client.get('/pos/customer-display/local').expect(200)).body.wifi)).toEqual(ilk);
+    await ticketWith(w, till.client, [{ item: 'Latte' }]);
+    const text = (await api().post('/pos/receipt-templates/preview').send({ businessId: A.businessId, branchId: A.branchId, kind: 'BILL', source: 'LAST_TICKET', columns: 42 }).expect(200)).body.text as string;
+    expect(text.match(/Oda\d+/g)).toEqual(ilk);
   });
 
   it('işlem geçmişine ağ adı yazılır, şifre yazılmaz', async () => {
