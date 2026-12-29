@@ -730,3 +730,18 @@ it('kurye bekleme süresi sipariş yaşından ayrıdır, acil siparişte bir kez
     expect(post.mock.calls.some(([path]) => path === '/orders/d')).toBe(false);
   } finally { vi.unstubAllGlobals(); }
 });
+
+it.each([true, false])('ses aygıtı açılamasa da paket panosu kullanılabilir, platform iptali %s', async remoteCancelled => {
+  const audio = vi.fn(function () { throw new Error('Ses aygıtı kapalı'); });
+  vi.stubGlobal('AudioContext', audio);
+  try {
+    const { api, post } = setup(undefined, { ...board, courierLate: ['d'], orders: [
+      { ...row, courier: 'OWN', status: 'READY', urgent: false, courierWait: 6, courierLate: true, remoteCancelled },
+    ] });
+    render(<DeliveryScreen {...props} api={api} />);
+    expect(await screen.findByText(remoteCancelled ? 'Platform iptali · Hazırlamayın' : 'Kurye bekliyor · 6 dk')).toBeVisible();
+    expect(audio).toHaveBeenCalledTimes(remoteCancelled ? 0 : 1);
+    if (remoteCancelled) expect(screen.queryByText(/Kurye bekliyor/)).toBeNull();
+    expect(post.mock.calls.map(([path]) => path)).toEqual(['/push']);
+  } finally { vi.unstubAllGlobals(); }
+});
