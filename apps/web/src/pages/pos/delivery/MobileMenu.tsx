@@ -299,6 +299,7 @@ export function GuestMenu({ menu: m, api, reset, onStep }: { menu: Menu; api: Cl
   const [search, setSearch] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
   const opened = useRef(false);
+  const basketTitle = useRef<HTMLHeadingElement>(null);
   const [cart, setCart] = useState<Line[]>([]);
   const [price, setPrice] = useState<Quote>();
   // Eski sunucu yalnız yüzde listesini yollar.
@@ -432,6 +433,7 @@ export function GuestMenu({ menu: m, api, reset, onStep }: { menu: Menu; api: Cl
   const orderable = m.open && (m.table || reset) && m.ticketToken && q.orders;
   const canOrder = orderable;
   const weighted = (id: string) => m.items.some(i => i.id === id && i.saleUnit === 'KG');
+  const itemCount = cart.reduce((n, l) => n + (weighted(l.menuItemId) ? 1 : l.quantity), 0);
   const itemName = (id: string) => {
     const item = m.items.find(i => i.id === id);
     return item?.names?.[lang] || item?.name;
@@ -460,7 +462,7 @@ export function GuestMenu({ menu: m, api, reset, onStep }: { menu: Menu; api: Cl
       {!!m.tags?.length && <TagFilter tags={m.tags} value={filter} onChange={setPicked} lang={lang} />}
       {!!filter.length && !visible.length && <p role="status">Bu seçime uyan ürün yok.</p>}
       {!!cart.length && <section className={'card stack basket' + (member ? ' member' : '')}>
-        <div className="row spread"><h2>Sepet · {cart.reduce((n, l) => n + (weighted(l.menuItemId) ? 1 : l.quantity), 0)} ürün</h2>
+        <div className="row spread"><h2 ref={basketTitle} tabIndex={reset ? -1 : undefined}>Sepet · {itemCount} ürün</h2>
           <button disabled={busy} onClick={() => change([])}>Temizle</button></div>
         <div className="scroll">{cart.map((l, i) => <div className="row spread rule" key={i}>
           <span>{itemName(l.menuItemId)} <small>{choicesOf(m.items.find(i => i.id === l.menuItemId), l)}</small> {l.note} {price?.amounts?.[i] != null && fmtMoney(price.amounts[i])}</span>
@@ -549,5 +551,11 @@ export function GuestMenu({ menu: m, api, reset, onStep }: { menu: Menu; api: Cl
         {q.facebook && <a href={q.facebook} rel="noreferrer">Facebook</a>}
         {q.website && <a href={q.website} rel="noreferrer">Web sitesi</a>}{q.social && <a href={q.social} rel="noreferrer">Sosyal medya</a>}{q.reviews && <a href={q.reviews} rel="noreferrer">Google'da yorum yap</a>}</footer>}
     </div>
+    {reset && !!cart.length && <button type="button" className="go kiosk-basket-link" onClick={() => {
+      basketTitle.current?.focus({ preventScroll: true });
+      basketTitle.current?.scrollIntoView?.({ block: 'start' });
+    }}>
+      <span aria-live="polite" aria-atomic="true">Sepeti gör · {itemCount} ürün{price?.total != null && ' · ' + fmtMoney(price.total)}</span>
+    </button>}
   </main>;
 }
