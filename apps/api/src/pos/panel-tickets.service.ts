@@ -481,10 +481,10 @@ export class PosPanelTicketsService {
   }
 
   /** Ödeme sil (yalnız açık adisyonda; motor kuralları). */
-  async voidPayment(access: Access, id: string, paymentId: string, body: ReasonBody & { approval?: ApprovalPinDto }) {
+  async voidPayment(access: Access, id: string, paymentId: string, body: ReasonBody & { approval?: ApprovalPinDto; expectedVersion?: number }) {
     const { t, ctx } = await this.prepare(access, id, 'POS_PAYMENT_VOID', { money: true });
     try {
-      const res = await this.run(ctx, id, t.version, { type: 'PAYMENT_VOID', paymentId, reason: body.reason, reasonNote: body.reasonNote ?? null, ...(body.approval ? { approval: body.approval } : {}) } as TicketCommandDto);
+      const res = await this.run(ctx, id, body.expectedVersion ?? t.version, { type: 'PAYMENT_VOID', paymentId, reason: body.reason, reasonNote: body.reasonNote ?? null, ...(body.approval ? { approval: body.approval } : {}) } as TicketCommandDto);
       return { ticket: res.ticket };
     } finally {
       await this.release(ctx, id);
@@ -492,10 +492,10 @@ export class PosPanelTicketsService {
   }
 
   /** Yanlışlıkla silinen ödemeyi geri getirir (motor kuralları). */
-  async restorePayment(access: Access, id: string, paymentId: string) {
+  async restorePayment(access: Access, id: string, paymentId: string, expectedVersion?: number) {
     const { t, ctx } = await this.prepare(access, id, 'POS_PAYMENT_VOID', { money: true });
     try {
-      return { ticket: (await this.run(ctx, id, t.version, { type: 'PAYMENT_RESTORE', paymentId } as TicketCommandDto)).ticket };
+      return { ticket: (await this.run(ctx, id, expectedVersion ?? t.version, { type: 'PAYMENT_RESTORE', paymentId } as TicketCommandDto)).ticket };
     } finally {
       await this.release(ctx, id);
     }
@@ -505,10 +505,10 @@ export class PosPanelTicketsService {
    * Kasası sayılmış ödemeyi açık adisyonda iade et (iadenin yetkisi ve onay
    * kuralı). Para bugünden çıktığı için onaylı eski kapanış buna engel değildir.
    */
-  async returnPayment(access: Access, id: string, paymentId: string, body: ReasonBody & { approval?: ApprovalPinDto }) {
+  async returnPayment(access: Access, id: string, paymentId: string, body: ReasonBody & { approval?: ApprovalPinDto; expectedVersion?: number }) {
     const { t, ctx } = await this.prepare(access, id, 'POS_REFUND');
     try {
-      const res = await this.run(ctx, id, t.version, { type: 'PAYMENT_RETURN', paymentId, reason: body.reason, reasonNote: body.reasonNote ?? null, ...(body.approval ? { approval: body.approval } : {}) } as TicketCommandDto);
+      const res = await this.run(ctx, id, body.expectedVersion ?? t.version, { type: 'PAYMENT_RETURN', paymentId, reason: body.reason, reasonNote: body.reasonNote ?? null, ...(body.approval ? { approval: body.approval } : {}) } as TicketCommandDto);
       return { ticket: res.ticket };
     } finally {
       await this.release(ctx, id);

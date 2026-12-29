@@ -250,6 +250,26 @@ describe('POS-6 müşteri ekranı ve slaytlar', () => {
       stream.close();
     });
 
+    it('dövizle alınan son ödemeyi gösterir; ardından yerel ödeme gelince döviz satırı kalkar', async () => {
+      await api().put('/pos-admin/currency-rates').send({ businessId: w.A.businessId, rates: [{ code: 'EUR', rate: 44 }] }).expect(200);
+      let t = await ticketWith(w, kasa.client, [{ item: 'Latte' }]);
+      await push({ ticketId: t.id, mode: 'PAYING' }).expect(200);
+      expect((await D().expect(200)).body.cart.foreign).toBeNull();
+      const pay = async (body: object) => { t = (await w.kit.cmd(kasa.client, t, { type: 'PAY', paymentMethodId: w.cash.id, ...body })).ticket; };
+      await pay({ mode: 'FULL', foreign: { code: 'EUR', amount: 100, rate: 44 } });
+      expect((await D().expect(200)).body).toMatchObject({
+        mode: 'PAYING', currency: 'TRY', cart: { remaining: t.total - 4_400, foreign: { code: 'EUR', amount: 100, rate: 44 } },
+      });
+      await pay({ mode: 'AMOUNT', amount: 1_000 });
+      expect((await D().expect(200)).body.cart).toMatchObject({ remaining: t.total - 5_400, foreign: null });
+      await pay({ mode: 'FULL', foreign: { code: 'EUR', amount: 1_000, rate: 44 } });
+      await push({ ticketId: t.id, mode: 'DONE' }).expect(200);
+      expect((await D().expect(200)).body).toMatchObject({
+        mode: 'DONE', changeDue: 44_000 - (t.total - 5_400), cart: { foreign: { code: 'EUR', amount: 1_000, rate: 44 } },
+      });
+      await push({ mode: 'IDLE' }).expect(200);
+    });
+
     it('"arka ekranda adisyon göster" kapalı: hep boşta slayt; müşteri ekranı push yapamaz', async () => {
       const t = await ticketWith(w, kasa.client, [{ item: 'Latte' }]);
       await api().put('/pos/print-settings').send({ businessId: w.A.businessId, values: { customerDisplayTicket: false } }).expect(200);

@@ -1,16 +1,19 @@
 // qr2: QR geri bildirim formları. Form listesi, sıralı soru düzenleyicisi ve soru bazlı sonuçlar.
+import { Box } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { errorText, Loading } from '../../../components/common';
 import { ExportMenu } from '../../../components/table/ExportMenu';
 import type { ExportTable } from '../../../components/table/exportTable';
 import { LANG_LABEL, LANGS } from '../../../lib/posCatalog';
 import type { QuestionKind } from './GuestFeedbackForm';
+import { draggingSx, useSortable } from '../../panel/pos/Sortable';
+import { SeenAll, SeenLine, useSeen, type SeenMark } from './FeedbackSeen';
 import { useRead } from './shared';
 import { numberFormat, t as translate, tx } from '../../../i18n';
 import { fmtPct } from '../../../lib/format';
-import { panelWhen as when, type Client } from './types';
+import { panelPath, panelWhen as when, type Client } from './types';
 
-type FormRow = { id: string; name: string; welcome?: string | null; active: boolean; questions: number; responses: number; lastResponseAt: string | null };
+type FormRow = { id: string; name: string; welcome?: string | null; active: boolean; questions: number; responses: number; lastResponseAt: string | null; unseen?: number };
 type Names = Record<string, string>;
 type DetailQuestion = { id: string; kind: QuestionKind; label: string; i18n: Names; required: boolean; answers: number; options: { id: string; label: string; i18n?: Names; answers: number }[] };
 type Detail = { id: string; name: string; welcome: string; active: boolean; i18n: { name: Names; welcome: Names }; questions: DetailQuestion[]; archived: { id: string; label: string; answers: number }[] };
@@ -25,7 +28,8 @@ type Result = {
 };
 export type FormReport = {
   form: { id: string; name: string; active: boolean; archived: boolean }; range: { from: string; to: string }; timezone: string;
-  responses: number; questions: Result[]; rows: { id: string; createdAt: string; table: string | null; answers: Record<string, string> }[];
+  responses: number; questions: Result[]; rows: ({ id: string; createdAt: string; table: string | null; answers: Record<string, string> } & SeenMark)[];
+  asOf?: string; unseen?: number;
 };
 
 export const KIND_LABEL: Record<QuestionKind, string> = { STARS: tx('Yıldız (1–5)'), YES_NO: tx('Evet / Hayır'), CHOICE: tx('Çoktan seçmeli (tek seçim)'), TEXT: tx('Kısa metin') };
@@ -45,7 +49,7 @@ export function FeedbackForms({ api }: { api: Client }) {
 }
 
 function FormList({ api, notice, open }: { api: Client; notice: string; open: (v: View) => void }) {
-  const { data, error, setError, refresh } = useRead<{ forms: FormRow[]; timezone?: string }>(api, '/feedback-forms');
+  const { data, error, setError, refresh } = useRead<{ forms: FormRow[]; timezone?: string; unseen?: number }>(api, '/feedback-forms');
   const [busy, setBusy] = useState('');
   const [archiving, setArchiving] = useState('');
   const [message, setMessage] = useState(notice);
@@ -62,12 +66,13 @@ function FormList({ api, notice, open }: { api: Client; notice: string; open: (v
       <p className="hint">{translate('Misafir QR menüde aynı anda bu şubenin tek etkin formunu görür. Etkin form yoksa standart form (yıldız, ruh hali, tavsiye, yorum) gösterilir.')}</p></div>
       <button type="button" data-tour="g-geri-bildirim-yeni" onClick={() => open({ mode: 'edit' })}>{translate('Yeni form')}</button></div>
     <p className="card" role="note" data-tour="g-geri-bildirim-etkin">{active ? <>{translate('Misafire gösterilen form')}: <strong>{active.name}</strong></> : translate('Şu an standart form gösteriliyor.')}</p>
+    {!!data.unseen && <div className="row"><span>{translate('Bu şubede görülmemiş {n} görüş var.', { n: data.unseen })}</span> <a className="link" href={panelPath + 'rapor'}>{translate('Görüşleri aç')}</a></div>}
     {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
     {!data.forms.length && <div className="card stack"><p>{translate('Henüz form yok. Yeni form oluşturup sorularınızı sıralayın, sonra “Misafire aç” ile yayınlayın.')}</p></div>}
     <div className="grid">{data.forms.map(f => <article key={f.id} className="card stack" aria-label={f.name}>
       <div className="row spread"><h3>{f.name}</h3><span className="tag">{f.active ? translate('Misafire açık') : translate('Kapalı')}</span></div>
       {f.welcome && <p className="hint">{f.welcome}</p>}
-      <small>{translate('{n} soru', { n: f.questions })} · {translate('{n} yanıt', { n: f.responses })}{f.lastResponseAt ? ' · ' + translate('son yanıt') + ' ' + when(f.lastResponseAt, data.timezone ?? 'Europe/Istanbul') : ''}</small>
+      <small>{translate('{n} soru', { n: f.questions })} · {translate('{n} yanıt', { n: f.responses })}{f.unseen ? ' · ' + translate('{n} görülmemiş', { n: f.unseen }) : ''}{f.lastResponseAt ? ' · ' + translate('son yanıt') + ' ' + when(f.lastResponseAt, data.timezone ?? 'Europe/Istanbul') : ''}</small>
       <div className="row">
         <button type="button" onClick={() => open({ mode: 'edit', id: f.id })}>{translate('Düzenle')}</button>
         <button type="button" onClick={() => open({ mode: 'results', id: f.id })}>{translate('Sonuçlar')}</button>
@@ -120,6 +125,8 @@ export function FormEditor({ api, id, done }: { api: Client; id?: string; done: 
     }).catch(e => { if (live) setLoadError(errorText(e)); });
     return () => { live = false; };
   }, [api, id]);
+  const sort = useSortable<DraftQuestion>({ items: questions, getId: q => q.key, getLabel: q => q.label.trim() || translate(KIND_LABEL[q.kind]),
+    onReorder: keys => setQuestions(qs => keys.map(k => qs.find(q => q.key === k)!)), disabled: questions.length < 2 });
   if (loadError) return <p role="alert">{loadError} <button type="button" onClick={() => done()}>{translate('Listeye dön')}</button></p>;
   if (!loaded) return <Loading />;
   const change = (k: string, patch: Partial<DraftQuestion>) => setQuestions(qs => qs.map(q => q.key === k ? { ...q, ...patch } : q));
@@ -158,8 +165,9 @@ export function FormEditor({ api, id, done }: { api: Client; id?: string; done: 
     </div>
     <h3>{translate('Sorular')}</h3>
     {!questions.length && <p>{translate('Henüz soru yok. Aşağıdan bir soru türü ekleyin.')}</p>}
-    <ol className="stack">{questions.map((q, i) => <li key={q.key} className="card stack" aria-label={translate('{n}. soru', { n: i + 1 })}>
-      <div className="row spread"><strong>{translate('{n}. soru', { n: i + 1 })} · {translate(KIND_LABEL[q.kind])}</strong>
+    {questions.length > 1 && sort.live}
+    <ol className="stack">{sort.ordered.map((q, i) => <Box component="li" key={q.key} className="card stack" {...sort.rowProps(q)} sx={draggingSx} aria-label={translate('{n}. soru', { n: i + 1 })}>
+      <div className="row spread"><strong className="row">{questions.length > 1 && sort.handle(q)}{translate('{n}. soru', { n: i + 1 })} · {translate(KIND_LABEL[q.kind])}</strong>
         <div className="row">
           <button type="button" aria-label={translate('{n}. soruyu yukarı taşı', { n: i + 1 })} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
           <button type="button" aria-label={translate('{n}. soruyu aşağı taşı', { n: i + 1 })} disabled={i === questions.length - 1} onClick={() => move(i, 1)}>↓</button>
@@ -181,7 +189,7 @@ export function FormEditor({ api, id, done }: { api: Client; id?: string; done: 
         </div>)}
         <button type="button" disabled={q.options.length >= 12} onClick={() => change(q.key, { options: [...q.options, { key: key(), label: '', i18n: {}, answers: 0 }] })}>{translate('Seçenek ekle')}</button>
       </fieldset>}
-    </li>)}</ol>
+    </Box>)}</ol>
     <div className="row" role="group" aria-label={translate('Soru ekle')}>{(Object.keys(KIND_LABEL) as QuestionKind[]).map(k =>
       <button type="button" key={k} disabled={questions.length >= 30} onClick={() => setQuestions(qs => [...qs, blank(k)])}>+ {translate(KIND_LABEL[k])}</button>)}</div>
     {!!archived.length && <details><summary>{translate('Arşivdeki sorular')} ({archived.length})</summary>
@@ -252,6 +260,40 @@ export function FormResults({ api, id, back }: { api: Client; id: string; back: 
         <p className="amount">{q.count}</p><small>{translate('metin yanıtı')}</small>
         {!!q.latest?.length && <ul>{q.latest.map((t, i) => <li key={i}><small>{when(t.createdAt, r.timezone)}</small> {t.text}</li>)}</ul>}
       </>}
-    </article>)}</div></>}
+    </article>)}</div>
+    <FormAnswers api={api} id={id} report={r} refresh={refresh} /></>}
+  </section>;
+}
+
+const PAGE = 50;
+/** Yanıtlar tek tek: kimin gördüğü yazar, görülmemişler süzülür. */
+function FormAnswers({ api, id, report, refresh }: { api: Client; id: string; report: FormReport; refresh: () => Promise<unknown> }) {
+  const [unseenOnly, setUnseenOnly] = useState(false);
+  const [limit, setLimit] = useState(PAGE);
+  const waiting = useRead<FormReport>(api, unseenOnly ? `/feedback-forms/${id}/report?from=${report.range.from}&to=${report.range.to}&seen=false` : null);
+  const seen = useSeen(api, () => Promise.all([refresh(), waiting.refresh()]));
+  const source = unseenOnly ? waiting.data : report;
+  if (!report.responses) return null;
+  const rows = source?.rows ?? [];
+  // Birlikte işaretleme yalnız ekrana gelen yanıtlar içindir; altta kalan okunmadan görüldü olmasın.
+  const shown = rows.slice(0, limit);
+  const pick = (only: boolean) => { setUnseenOnly(only); setLimit(PAGE); };
+  return <section className="card stack" aria-labelledby="qr-form-answers">
+    <h3 id="qr-form-answers">{translate('Tek tek yanıtlar')}</h3>
+    {report.unseen !== undefined && <div className="row" role="group" aria-label={translate('Yanıt süzgeci')}>
+      <button type="button" aria-pressed={!unseenOnly} onClick={() => pick(false)}>{translate('Tümü')}</button>
+      <button type="button" aria-pressed={unseenOnly} onClick={() => pick(true)}>{translate('Görülmemiş ({n})', { n: report.unseen })}</button>
+      <SeenAll rows={shown} asOf={source?.asOf} seen={seen} />
+    </div>}
+    {seen.message}
+    {unseenOnly && waiting.error && <p role="alert">{waiting.error}</p>}
+    {!source && !waiting.error && <p role="status">{translate('Yanıtlar yükleniyor…')}</p>}
+    {source && !rows.length && <p>{translate('Bu süzgece uyan yanıt yok.')}</p>}
+    {shown.map(row => <article key={row.id} className="rule">
+      <small>{when(row.createdAt, report.timezone)}{row.table ? ' · ' + translate('Masa') + ' ' + row.table : ''}</small>
+      {report.questions.filter(q => row.answers[q.id]).map(q => <p key={q.id}>{q.label}: <span>{q.kind === 'STARS' ? row.answers[q.id] + ' / 5 ★' : q.kind === 'YES_NO' ? (row.answers[q.id] === 'Evet' ? translate('Evet') : translate('Hayır')) : row.answers[q.id]}</span></p>)}
+      <SeenLine id={row.id} entry={row} timezone={report.timezone} asOf={source?.asOf} seen={seen} />
+    </article>)}
+    {rows.length > limit && <button type="button" onClick={() => setLimit(limit + PAGE)}>{translate('{n} yanıt daha göster', { n: Math.min(PAGE, rows.length - limit) })}</button>}
   </section>;
 }

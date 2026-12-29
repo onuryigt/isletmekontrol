@@ -4,6 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import { PosEventsService } from '../src/pos/events.service';
 import { Till, tillKit } from './pos-kasa-gun-kit';
 import { pos5Setup, Pos5 } from './pos5-kit';
 
@@ -44,10 +45,18 @@ describe('dövizle ödeme', () => {
     await currency('TRY');
     const old = await at();
     expect(old.rates).toHaveLength(1);
+    // Açık kasalar yeni birimi hemen öğrensin; aynı birim haber vermez.
+    const told = jest.spyOn(k.app.get(PosEventsService), 'publish');
+    await currency('TRY');
+    expect(told).not.toHaveBeenCalled();
     await currency('USD');
+    expect(told).toHaveBeenCalledWith(expect.arrayContaining([k.A.branchId]), { type: 'menu' });
+    told.mockRestore();
     expect(await at()).toMatchObject({ currency: 'USD', rates: [] });
     const stale = (body: object) => k.kit.api(k.A).put('/pos-admin/currency-rates').send({ businessId: k.A.businessId, rates: [{ code: 'EUR', rate: 44 }], ...body });
     expect((await stale({ expectedRevision: old.revision }).expect(409)).body.current).toMatchObject({ currency: 'USD', rates: [] });
+    // Eski listede yeni ana birim varsa da neden "liste değişti"dir.
+    expect((await stale({ expectedRevision: old.revision, rates: [{ code: 'USD', rate: 40 }] }).expect(409)).body.code).toBe('POS_CURRENCY_RATES_STALE');
     // Boş liste de birime bağlıdır.
     const empty = (await at()).revision;
     await currency('TRY');
