@@ -465,7 +465,7 @@ export function AiConnectionsTab() {
         onClose={() => setConfirmWrite(null)}
       />
       <CreateDialog open={creating} onClose={() => setCreating(false)} maxDays={d.maxDays} writeTools={external?.writeTools} />
-      {guide && <ConnectGuideDialog guideKey={guide} known={d.items.map((c) => c.id)} question={examples.some((p) => p.category === 'SALES') ? t('Dünkü ciro ne kadardı?') : examples[0]?.question ?? t('Dünkü ciro ne kadardı?')} copyField={(label, value) => <CopyField label={label} value={value} />} onClose={() => setGuide(null)} />}
+      {guide && <ConnectGuideDialog guideKey={guide} question={examples.some((p) => p.category === 'SALES') ? t('Dünkü ciro ne kadardı?') : examples[0]?.question ?? t('Dünkü ciro ne kadardı?')} copyField={(label, value) => <CopyField label={label} value={value} />} onClose={() => setGuide(null)} />}
       {again && <CreateDialog open from={again} onClose={() => setAgain(null)} maxDays={d.maxDays} writeTools={external?.writeTools} />}
       {renaming && <RenameDialog c={renaming} onClose={() => setRenaming(null)} />}
       {writing && external && <WriteToolsDialog c={writing} tools={external.writeTools} onClose={() => setWriting(null)} />}

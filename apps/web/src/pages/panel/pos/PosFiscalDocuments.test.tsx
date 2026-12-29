@@ -68,3 +68,28 @@ it('belge düzenlenince form yerini nota bırakır, satışa ikinci istek gitmez
   await waitFor(() => expect(screen.queryByRole('button', { name: 'e-Arşiv' })).toBeNull());
   expect(api.calls.filter((c) => c.path.endsWith('/document/t1'))).toHaveLength(1);
 });
+
+it('liste gecikse de belgesi kesilen her satış kapalı kalır; listede iptal görünen satış açılır', async () => {
+  let documents: object[] = [];
+  const second = { ...doc, id: 'd9', number: 'D-9', ticketId: 't3' };
+  const { pick, user } = await open(() => documents, {
+    [`POST /pos/fiscal/${BRANCH_ID}/document/t1`]: doc,
+    [`POST /pos/fiscal/${BRANCH_ID}/document/t3`]: second,
+  });
+  for (const number of [11, 13]) {
+    await pick(number);
+    await user.type(await screen.findByLabelText('VKN / TCKN'), '0123456789');
+    await screen.findByDisplayValue('Deneme cari');
+    await user.click(screen.getByRole('button', { name: 'e-Arşiv' }));
+    expect(await screen.findByText(NOTE)).toBeVisible();
+  }
+  await pick(11);
+  expect(await screen.findByText(/D-1/)).toBeVisible();
+  expect(screen.getByText(NOTE)).toBeVisible();
+  expect(screen.queryByLabelText('VKN / TCKN')).toBeNull();
+  documents = [{ ...doc, status: 'VOID' }];
+  await user.click(screen.getByRole('button', { name: 'Yenile' }));
+  expect(await screen.findByLabelText('VKN / TCKN')).toBeVisible();
+  await pick(13);
+  expect(await screen.findByText(NOTE)).toBeVisible();
+});

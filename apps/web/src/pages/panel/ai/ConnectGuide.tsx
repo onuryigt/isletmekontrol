@@ -106,24 +106,27 @@ function Steps({ guide, after }: { guide: Guide; /** Adımın altına eklenen i�
 const POLL_MS = 4000;
 const live = (c: AiConnection) => c.mine && c.clientKind === 'OAUTH' && c.status === 'ACTIVE' && !c.oauthPending;
 
-export function ConnectGuideDialog({ guideKey, known, question, copyField, onClose }: {
+export function ConnectGuideDialog({ guideKey, question, copyField, onClose }: {
   guideKey: GuideKey;
-  /** Pencere açılırken listede olan bağlantılar: yalnız sonradan geleni yenidir. */
-  known: readonly string[];
   question: string;
   copyField: (label: string, value: string) => ReactNode;
   onClose(): void;
 }) {
   const guide = CONNECT_GUIDES.find((g) => g.key === guideKey)!;
-  const [before] = useState(() => new Set(known));
+  // Pencere açılınca okunan etkin bağlantılar: yalnız sonradan geleni yenidir. Sayfadaki liste arşivi gösteriyor olabilir.
+  const [before, setBefore] = useState<ReadonlySet<string> | null>(null);
   const list = useConnections({});
-  const added = list.data?.items.find((c) => live(c) && !before.has(c.id));
+  const added = before && list.data?.items.find((c) => live(c) && !before.has(c.id));
   const { refetch } = list;
   const waiting = !added;
   useEffect(() => {
     if (!waiting) return undefined;
     // Kişi asistanın sekmesindeyken istek atılmaz; dönünce hemen bakılır.
-    const look = () => { if (document.visibilityState === 'visible') void refetch(); };
+    const read = () => refetch().then((r) => {
+      if (r.isSuccess) setBefore((b) => b ?? new Set(r.data.items.filter(live).map((c) => c.id)));
+    });
+    const look = () => { if (document.visibilityState === 'visible') void read(); };
+    void read();
     const timer = setInterval(look, POLL_MS);
     document.addEventListener('visibilitychange', look);
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', look); };

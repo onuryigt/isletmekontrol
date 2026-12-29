@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { MyAccess } from '../../../api/types';
 import type { AiConnection, AiConnectionList, AiOverview, AiWriteAction, AiWriteActionList } from '../../../lib/ai';
 import { VIEW_KEY } from '../../../lib/session';
-import { ACCOUNT_ID, ownerAccess, reply, type Route, signedInRoutes } from '../../../test/fakeApi';
+import { ACCOUNT_ID, type FakeRequest, ownerAccess, reply, type Route, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -235,6 +235,23 @@ describe('dış asistan bağlama anlatımı', () => {
     document.dispatchEvent(new Event('visibilitychange'));
     const done = await screen.findByRole('dialog', { name: 'Claude bağlandı' });
     expect(within(done).getByLabelText('Örnek soru')).toHaveValue('Dünkü ciro ne kadardı?');
+  });
+
+  it('arşiv görünümünden açılınca eski etkin bağlantıyı yeni saymaz; yarım kalan bağlantı tamamlanınca sayar', async () => {
+    const half = { ...oauth, id: 'yarim', oauthPending: true };
+    let now: AiConnectionList = { ...none, items: [oauth, half], totals: { ...none.totals, active: 1 } };
+    const { api } = open({ 'GET /ai/connections': (r: FakeRequest) => (r.query.get('archived') === 'true' ? { ...now, items: [] } : now) });
+    fireEvent.click(await screen.findByRole('switch', { name: 'Arşivdekiler' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Claude için adım adım bağla' }));
+    await screen.findByRole('dialog', { name: 'Claude ile bağlama' });
+    const seen = () => api.calls.filter((c) => c.path === '/ai/connections').length;
+    const n = seen();
+    document.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(() => expect(seen()).toBeGreaterThan(n));
+    expect(screen.getByRole('dialog', { name: 'Claude ile bağlama' })).toBeInTheDocument();
+    now = { ...now, items: [oauth, { ...half, oauthPending: false }] };
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(await screen.findByRole('dialog', { name: 'Claude bağlandı' })).toBeInTheDocument();
   });
 
   it('ayar kapalıysa yönetici ayara gider, destek isteği konusu dolu açılır; adım adım bağlama çıkmaz', async () => {
