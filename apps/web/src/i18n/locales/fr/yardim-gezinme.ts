@@ -184,6 +184,7 @@ const dict: Dictionary = {
   'Ürün, masa, ödeme yöntemi ve PIN: dört sayfada satışa hazır olun.': 'Produits, tables, modes de paiement et code PIN : prêt à vendre en quatre pages.',
   'Üründe {adet} değişiklik kaydedilmedi. Kapatırsanız kaybolur.': 'Modifications non enregistrées sur ce produit : {adet}. Elles seront perdues si vous fermez.',
   'Ürünlerinizi ekleyin': 'Ajoutez vos produits',
+  'Üst sınırı olan indirime kategori oranı eklenemez. Eklemek için önce üst sınırı silin.': 'Impossible d’ajouter des taux par catégorie à une remise plafonnée. Effacez d’abord le plafond.',
   'WhatsApp\'tan yazın': 'Écrivez-nous sur WhatsApp',
   'Wi-Fi bilgileri': 'Informations Wi-Fi',
   'Wi-Fi şifresi genellikle en az 8 karakterdir. Doğru yazdığınızı kontrol edin.': 'Un mot de passe Wi-Fi compte en général au moins 8 caractères. Vérifiez la saisie.',

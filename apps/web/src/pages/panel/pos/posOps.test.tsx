@@ -710,6 +710,27 @@ describe('işlem ekleri: indirim türü, zayi nedenleri, günlük (POS-4b)', () 
     expect(api.find('PATCH', '/pos/ops/discounts/d1')[0].body).toEqual({ branchIds: [BRANCH2], categoryRates: [{ categoryId: CAT_COFFEE, value: 0 }], nameI18n: { en: 'Staff' } });
   });
 
+  it('üst sınırı olan indirime kategori oranı eklenemez; sınır yalnız kişi silerse kalkar', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${RULES}?sekme=indirimler`, { ...signedIn, routes: scopeRoutes([scoped({ maxAmount: 5000 })]) });
+    await user.click(await screen.findByRole('button', { name: 'Personel indirimini düzenle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'İndirim türünü düzenle' });
+    const add = within(dialog).getByRole('button', { name: 'Kategori oranı ekle' });
+    expect(add).toBeDisabled();
+    expect(add).toHaveAccessibleDescription('Üst sınırı olan indirime kategori oranı eklenemez. Eklemek için önce üst sınırı silin.');
+    // Başka alan değişince sınır korunur, gövdede yer almaz.
+    await user.type(within(dialog).getByRole('textbox', { name: /^Ad/ }), ' 2');
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/pos/ops/discounts/d1')).toHaveLength(1));
+    expect(api.find('PATCH', '/pos/ops/discounts/d1')[0].body).toEqual({ name: 'Personel 2' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    // Kişi sınırı kendisi silince eklenebilir.
+    await user.click(screen.getByRole('button', { name: 'Personel indirimini düzenle' }));
+    const again = await screen.findByRole('dialog', { name: 'İndirim türünü düzenle' });
+    await user.clear(within(again).getByRole('textbox', { name: 'Üst sınır' }));
+    expect(within(again).getByRole('button', { name: 'Kategori oranı ekle' })).toBeEnabled();
+  });
+
   it('yalnız kategorilerde geçen indirimin genel oranı 0 olabilir, listede "%0" yazmaz', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(`${RULES}?sekme=indirimler`, { ...signedIn, routes: scopeRoutes([scoped({ value: 0, branchIds: [BRANCH2], categoryRates: [{ categoryId: CAT_DRINK, value: 5000 }] })]) });
