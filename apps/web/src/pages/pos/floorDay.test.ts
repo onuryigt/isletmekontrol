@@ -269,7 +269,8 @@ it.each(['own', 'denied', 'all'])('kısa kesintiden sonra yeni plan gelene kadar
   expect(result.current.floor?.quickTickets.map(t => t.id)).toEqual(access === 'all' ? ['ali', 'ayse'] : access === 'own' ? ['ali'] : []);
   if (access !== 'all') expect(result.current.floor?.areas[0].tables[0].tickets[1]).toMatchObject({ hidden: true, total: 0, customerName: null });
   expect(result.current.cached).toBe(true);
-  await act(async () => { await result.current.refresh(); });
+  await act(() => vi.advanceTimersByTimeAsync(120));
+  expect(api.floor).toHaveBeenCalledTimes(2);
   expect(result.current.cached).toBe(false);
   expect(result.current.floor?.quickTickets).toHaveLength(2);
 });

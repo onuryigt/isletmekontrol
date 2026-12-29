@@ -220,6 +220,17 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
     };
   }, [enabled, refresh, live]);
 
+  // Kısa kesintide canlı akış yeniden kurulmayabilir. Tarayıcı geri
+  // geldiğinde ilk planı olay beklemeden doğrula.
+  const wasOffline = useRef(offline);
+  useEffect(() => {
+    const restored = wasOffline.current && !offline;
+    wasOffline.current = offline;
+    if (!enabled || !restored) return;
+    const timer = setTimeout(() => void refresh(), 120);
+    return () => clearTimeout(timer);
+  }, [enabled, offline, refresh]);
+
   // İş günü değişimi canlı akışta olay üretmeyebilir. Yalnız kapalıyken ayrıca doğrula.
   useEffect(() => {
     if (!enabled || (live.status === 'live' && !floor?.dayClosed)) return;
