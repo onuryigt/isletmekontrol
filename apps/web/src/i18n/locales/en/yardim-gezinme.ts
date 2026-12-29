@@ -86,6 +86,7 @@ const dict: Dictionary = {
   'Bu ayarları satış ekranını yöneten kişi değiştirir.': 'These settings are changed by whoever manages the sales screen.',
   'Bu gün {n} kişilik boş saat yok. Başka bir gün ya da kişi sayısı deneyin.': 'No times are available for {n} on this day. Try another day or party size.',
   'Bu gün kapalıyız. Başka bir gün seçin.': 'We are closed on this day. Choose another day.',
+  'Bu indirim bütün adisyonda bu tutarı geçmez; tutar kalemlere paylaştırılır. Boş: sınırsız.': 'This discount never exceeds this amount across the whole check; the amount is shared among the items. Empty: no limit.',
   'Bu istekler yalnız izlendiği için geçti. Program bu verilere ihtiyaç duyuyorsa izin verin, duymuyorsa engellemeye geçin.': 'These requests went through only because the key is being watched. If the program needs this data, grant access; if not, switch to blocking.',
   'Bu rezervasyon kapandı.': 'This reservation is closed.',
   'Bu sayfanın adresini saklayın; rezervasyonunuzu buradan izler ya da iptal edersiniz.': 'Save the address of this page; you can follow or cancel your reservation here.',
