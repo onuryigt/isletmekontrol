@@ -6,7 +6,7 @@ import { CurrentAccess } from '../../common/decorators';
 import { FinanceDocumentUploadInterceptor } from '../finance-document-upload.interceptor';
 import { AcceptSuggestionsDto, ArchiveUnusedDto, LineMatchQueryDto, ResolveDto, SaveLineMatchDto, UnmatchedQueryDto } from '../line-matches.dto';
 import { LineMatchesService } from '../line-matches.service';
-import { BusinessQueryDto, ConvertDto, EInvoiceSettingsDto, IncomingExportQueryDto, IncomingQueryDto, LinkInvoiceDto, RespondDto } from './einvoice.dto';
+import { BusinessQueryDto, ConvertAmountsDto, ConvertDto, EInvoiceSettingsDto, IncomingExportQueryDto, IncomingQueryDto, LinkInvoiceDto, RespondDto } from './einvoice.dto';
 import { EInvoiceService, UploadedXml } from './einvoice.service';
 import { requestLanguage } from '../../i18n/language';
 
@@ -130,6 +130,12 @@ export class EInvoiceController {
   @UseInterceptors(FinanceDocumentUploadInterceptor)
   read(@CurrentAccess() access: Access, @Query() q: BusinessQueryDto, @UploadedFile() file: UploadedXml | undefined) {
     return this.einvoice.readDocument(access, q.businessId, file);
+  }
+
+  @Post('invoice-reader/convert')
+  @HttpCode(200)
+  convertAmounts(@CurrentAccess() access: Access, @Body() dto: ConvertAmountsDto) {
+    return this.einvoice.convertAmounts(access, dto);
   }
 
   // --- Fatura satırı eşleşmeleri ---

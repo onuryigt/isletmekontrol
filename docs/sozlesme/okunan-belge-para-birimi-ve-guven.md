@@ -23,6 +23,12 @@ Eski okumalarda `currency` null, `uncertainFields` boştur.
 varsayılanla dolduysa, vergi numarasının denetim hanesi ya da genel toplam tutmuyorsa eklenir. Ekran bu alanları
 işaretler; kayıt engellenmez.
 
+## Tek belge
+
+- `POST /finance/invoice-reader/read` yanıtında `businessCurrency`, `currencyMismatch` ve `suggestedRate` gelir. Alanlar yoksa sunucu eskidir.
+- `GET /finance/ledger/scope` içindeki her işletmede `currency` vardır.
+- `POST /finance/invoice-reader/convert` `{ businessId, currency, lines: [{ unitPrice, discount }], discount, expectedTotal, exchangeRate? , acknowledgeCurrency? }` → `{ businessCurrency, exchangeRate, lines, discount, expectedTotal }`. Toplu aktarmayla aynı kur ve yuvarlama; satır sırası korunur, hiçbir şey kaydedilmez. Karar yoksa aynı `409 CURRENCY_MISMATCH`. Belgenin yuvarlama önerisi (`rounding`) kurla çevrilince geçersizdir, sıfırlayın.
+
 ## Aktarma
 
 `POST /finance/invoice-reader/batches/items/:id/confirm` ve `POST /finance/e-belge/incoming/:id/convert` gövdesine
