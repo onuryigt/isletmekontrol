@@ -55,3 +55,28 @@ it('sunucunun kalemlere paylaştırdığı tavanın toplamını denetler', () =>
 it('her kaleme ayrı üst sınır yazılmışsa ödeme adımını açmaz', () => {
   expect(categoryDiscountApplied(menu, [discounted(26, 30), discounted(26, 30)], capped)).toBe(false);
 });
+
+it('ödenmiş satırın indirimi tavanı ikinci kez kullanıma açmaz', () => {
+  const paid = { ...discounted(15), paidQuantity: 1 };
+  expect(categoryDiscountApplied(menu, [paid, discounted(15)], capped)).toBe(true);
+  expect(categoryDiscountApplied(menu, [paid, discounted(26)], capped)).toBe(false);
+  expect(categoryPreview(index, [paid, hot], true, 102, capped)).toMatchObject({ amount: 15, after: 87, count: 1, capped: true });
+});
+
+it('üst sınır dolduğunda sonradan eklenen kahve için ikinci indirim önerilmez', () => {
+  const lines = [discounted(15), discounted(15), hot];
+  expect(categoryPreview(index, lines, true, 276, capped)).toMatchObject({ amount: 0, empty: true });
+});
+
+it('başka kampanyanın payı bu kampanyanın tavanını tüketmez', () => {
+  const unrelated = discounted(15);
+  unrelated.discount.name = 'Farklı';
+  expect(categoryPreview(index, [unrelated, hot], true, 189, capped)).toMatchObject({ amount: 26, after: 163 });
+});
+
+it('tekli ve çoklu seçimde yalnız seçilmeyen kalemlerin payı düşer', () => {
+  expect(categoryPreview(index, [discounted(8), hot], false, 204, capped, [discounted(10)]))
+    .toMatchObject({ amount: 20, after: 184, count: 2 });
+  expect(categoryPreview(index, [discounted(8)], false, 102, capped, [discounted(10)]))
+    .toMatchObject({ amount: 20, after: 82, count: 1 });
+});

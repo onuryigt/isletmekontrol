@@ -37,9 +37,17 @@ export function categoryDiscountApplied(menu: DiscountMenu | null | undefined, l
   const cap = d.maxAmount;
   if (cap != null && (!Number.isSafeInteger(cap) || cap <= 0)) return false;
   let matched = false;
-  let expected = 0, actual = 0;
+  let expected = 0, actual = 0, paid = 0;
   for (const line of lines) {
-    if (line.treat || line.paidQuantity || (line.displayTotal ?? line.total) <= 0) continue;
+    if (line.treat || (line.displayTotal ?? line.total) <= 0) continue;
+    if (line.paidQuantity) {
+      if (cap != null && line.discount?.name === d.name) {
+        const amount = line.discount.amount;
+        if (!Number.isSafeInteger(amount) || amount < 0) return false;
+        paid += amount;
+      }
+      continue;
+    }
     const rate = categoryRate(index, rates, line, d.value);
     if (rate === null) return false;
     const applied = line.discount;
@@ -59,7 +67,7 @@ export function categoryDiscountApplied(menu: DiscountMenu | null | undefined, l
     matched = true;
   }
   // Kalemin payı ile tanımın adisyon genelindeki tavanı farklıdır.
-  return matched && Number.isSafeInteger(expected) && actual === Math.min(expected, cap ?? expected);
+  return matched && Number.isSafeInteger(expected) && actual === Math.min(expected, cap == null ? expected : cap - paid);
 }
 
 // Kategori indirimi kalemlere yazılır. Aynı isimli eski bir kalem yeni
@@ -97,7 +105,7 @@ export function categoryTicketMatches(menu: DiscountMenu | null | undefined, tic
     discountServiceMatches(ticket, gross - treated - cut - promo - fees, before ?? ticket) && ticket.total === gross - treated - cut - promo + service;
 }
 
-export function categoryPreview(index: ReturnType<typeof categoryIndex>, lines: Row[], spread: boolean, base: number, d: OpsDiscount) {
+export function categoryPreview(index: ReturnType<typeof categoryIndex>, lines: Row[], spread: boolean, base: number, d: OpsDiscount, otherLines: Row[] = []) {
   const rates = new Map(d.categoryRates?.map(r => [r.categoryId, r.value]));
   const empty = { amount: 0, after: base, percent: 0, capped: false, empty: true, count: 0, unknown: false, serverOnly: false };
   let amount = 0, percent = 0, count = 0;
@@ -117,7 +125,20 @@ export function categoryPreview(index: ReturnType<typeof categoryIndex>, lines: 
   }
   const cap = d.maxAmount;
   if (cap != null && (!Number.isSafeInteger(cap) || cap <= 0)) return empty;
-  const capped = cap != null && amount > cap;
-  if (capped) amount = cap;
+  // Açık seçimde seçilen satırların eski indirimi değişir. Bunun dışında
+  // aynı indirimin kullanılmış tutarı, ödenmiş satırlarda da korunur.
+  let capped = false;
+  if (cap != null) {
+    let left = cap;
+    for (const line of spread ? lines : otherLines) {
+      if (line.treat || line.discount?.name !== d.name) continue;
+      const used = line.discount.amount;
+      if (!Number.isSafeInteger(used) || used < 0) return { ...empty, unknown: true };
+      left -= used;
+    }
+    if (left <= 0) return { ...empty, capped: true };
+    capped = amount > left;
+    amount = Math.min(amount, left);
+  }
   return { amount, after: base - amount, percent, capped, empty: !count, count, unknown: false, serverOnly: false };
 }

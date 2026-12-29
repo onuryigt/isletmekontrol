@@ -708,6 +708,7 @@ export function useTicketOps(d: TicketOpsDeps) {
         waitReason={d.pendingCount ? tr('Kaydediliyor…', 'Saving…') : server.version !== flow.version ? changed : null}
         loadStaff={d.api.discountStaff}
         lines={line ? [line] : server.lines}
+        otherLines={line ? server.lines.filter(l => l.id !== line.id) : undefined}
         menu={d.discountMenu}
         additional={!!add}
         ticketPromo={!!server.promoTotal}
