@@ -90,3 +90,40 @@ it('kuponu aynı anda iki kez gönderince tek komut çıkar', async () => {
   await userEvent.type(input, 'YENI{Enter}');
   expect(run).toHaveBeenCalledTimes(2);
 });
+
+it('garson ürün ekleyince yazılan kupon ve uyarı korunur, müşteri değişince ikisi de silinir', async () => {
+  const load = vi.fn().mockResolvedValue({ promotions: [], customerRights: [right] });
+  const run = vi.fn().mockRejectedValue(new Error('geçersiz'));
+  const view = (version: number, customerLabel = 'Deniz') =>
+    <PromoDialog ticket={{ ...memberTicket, version, customerLabel }} load={load} run={run} onClose={vi.fn()} />;
+  const { rerender } = render(view(1));
+  const field = screen.getByLabelText('Kupon kodu');
+  await userEvent.type(field, 'kis');
+  load.mockResolvedValue({ promotions: [], customerRights: [{ ...right, left: 1 }] });
+  rerender(view(2));
+  expect(await screen.findByText('Kalan hak: 1')).toBeVisible();
+  expect(field).toHaveValue('KIS');
+  await userEvent.type(field, '24{Enter}');
+  const message = (await screen.findByRole('alert')).textContent!;
+  rerender(view(3));
+  expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  expect(field).toHaveValue('KIS24');
+  rerender(view(4, 'Ece'));
+  await screen.findByText('Kalan hak: 1');
+  expect(field).toHaveValue('');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('kupon başarılı olduğunda komuttan önce sürüm yenilense bile alan temizlenir', async () => {
+  let release!: (accepted: boolean) => void;
+  const run = vi.fn(() => new Promise<boolean>(resolve => { release = resolve; }));
+  const view = (version: number) =>
+    <PromoDialog ticket={{ ...memberTicket, version }} load={async () => ({ promotions: [] })} run={run} onClose={vi.fn()} />;
+  const { rerender } = render(view(1));
+  const field = screen.getByLabelText('Kupon kodu');
+  await userEvent.type(field, 'kis{Enter}');
+  rerender(view(2));
+  expect(field).toHaveValue('KIS');
+  await act(async () => release(true));
+  expect(field).toHaveValue('');
+});

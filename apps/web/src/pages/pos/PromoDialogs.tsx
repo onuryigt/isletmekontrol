@@ -108,6 +108,7 @@ export function PromoDialog({
   const list = data?.promotions;
   const rights = ticket.customerLabel && !offline ? data?.customerRights : undefined;
   const request = useRef(0);
+  const customerScope = useRef(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const sending = useRef(false);
@@ -138,27 +139,31 @@ export function PromoDialog({
     setCode('');
     setCodeError(null);
     setSaid('');
+    return () => { customerScope.current++; };
+  }, [ticket.id, ticket.customerLabel, ticket.customerName, offline]);
+  // Başka kasadan eklenen kalem hakkı değiştirebilir, yazılmakta olan kodu silmemeli.
+  useLayoutEffect(() => {
     setError(null);
     void reload();
     return () => { request.current++; };
-  }, [reload, ticket.id, ticket.version, ticket.customerLabel]);
+  }, [reload, ticket.id, ticket.version, ticket.customerLabel, ticket.customerName]);
 
   const act = async (key: string, cmd: TicketCommand, done: string, onError: (t: string) => void) => {
     // Aynı çizimden önce iki kez gelen Enter için düğmenin kapanmasını bekleme.
     if (sending.current || blocked || offline) return;
     sending.current = true;
-    const started = request.current;
+    const started = customerScope.current;
     setBusyId(key);
     setError(null);
     setCodeError(null);
     try {
-      if (await run(cmd, done) && started === request.current) {
+      if (await run(cmd, done) && started === customerScope.current) {
         setSaid(done);
         if (cmd.type === 'APPLY_PROMOTION' && cmd.couponCode) setCode('');
         await reload();
       }
     } catch (err) {
-      if (started === request.current) onError(opsErrorText(err));
+      if (started === customerScope.current) onError(opsErrorText(err));
     } finally {
       sending.current = false;
       setBusyId(null);
