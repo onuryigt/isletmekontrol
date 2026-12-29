@@ -13,6 +13,7 @@ import { newOpId, type PosApi } from '../posApi';
 type ApprovalInput = { membershipId: string; pin: string };
 
 interface Pending {
+  currency?: string;
   req: ApprovalRequest;
   remote?: () => Promise<void>;
   valid?: () => boolean;
@@ -25,7 +26,7 @@ interface Pending {
 const APPROVAL_ERRORS = new Set(['POS_APPROVER_PIN_INVALID', 'POS_PIN_LOCKED', 'POS_APPROVER_INVALID', 'POS_APPROVER_SELF', 'POS_APPROVAL_REQUIRED']);
 
 /** `api` verilmezse (panel) uzaktan onay sunulmaz, onaycılar yalnız sunucu yanıtından gelir. */
-export function useApproval(api: PosApi | null, online = true) {
+export function useApproval(api: PosApi | null, online = true, currency?: string) {
   const [pending, setPending] = useState<Pending | null>(null);
   const ref = useRef(pending);
   ref.current = pending;
@@ -53,7 +54,7 @@ export function useApproval(api: PosApi | null, online = true) {
           target.sent();
           resolve(null);
         } : undefined;
-        setPending({ req, summary, remote, valid: target?.valid, send: (a) => send(a), resolve: resolve as (v: unknown) => void, reject });
+        setPending({ req, currency, summary, remote, valid: target?.valid, send: (a) => send(a), resolve: resolve as (v: unknown) => void, reject });
       });
     if (manual) return open(manual);
     return send().catch((err) => {
@@ -61,12 +62,13 @@ export function useApproval(api: PosApi | null, online = true) {
       if (!req) throw err;
       return open(req);
     });
-  }, [api]);
+  }, [api, currency]);
 
   const layer = pending ? (
     <ApprovalDialog
       key={pending.req.action}
       request={pending.req}
+      currency={pending.currency}
       offline={!online || navigator.onLine === false}
       remote={pending.remote}
       summary={pending.summary}

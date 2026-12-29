@@ -87,6 +87,8 @@ export interface RecentEntry {
 
 export interface RecentEntries {
   items: RecentEntry[];
+  /** Süzülebilen türler; alan yoksa sunucu eskidir, sekme gösterilmez. */
+  kinds?: string[];
   canInvoices: boolean;
   canExpenses: boolean;
 }
@@ -96,8 +98,8 @@ const periodQs = (f: PanoFilter) => qs({ preset: f.preset, from: f.preset === 'c
 export const useStockPulse = (f: PanoFilter, enabled = true) =>
   useAccountQuery<StockPulse>('pano-stock-pulse', `/overview/stock-pulse${periodQs(f)}`, enabled, [f.preset, f.from, f.to, f.branchId]);
 export const useHomePeople = (branchId?: string, enabled = true) => useAccountQuery<HomePeople>('pano-people', `/overview/people${qs({ branchId })}`, enabled, [branchId]);
-export const useRecentEntries = (branchId?: string, enabled = true) =>
-  useAccountQuery<RecentEntries>('pano-recent-entries', `/overview/recent-entries${qs({ branchId })}`, enabled, [branchId]);
+export const useRecentEntries = (branchId?: string, kind?: string, enabled = true) =>
+  useAccountQuery<RecentEntries>('pano-recent-entries', `/overview/recent-entries${qs({ branchId, kind })}`, enabled, [branchId, kind]);
 
 /** Pano sorgularının adları: tazelik rozeti bunları birlikte tazeler. */
 export const PANO_QUERY_NAMES = ['pano-period', 'pano-freshness', 'pano-stock-pulse', 'pano-people', 'pano-recent-entries', 'stock-overview', 'activity', 'sales-report'];

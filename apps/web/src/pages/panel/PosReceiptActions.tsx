@@ -33,6 +33,7 @@ import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, useId, useMemo, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
+import { UserError } from '../../lib/userError';
 import { ConfirmDialog, ErrorAlert, Loading } from '../../components/common';
 import { StatusBadge } from '../../components/ui';
 import { dsOf } from '../../design/ds';
@@ -82,6 +83,13 @@ function Title({ children, action }: { children: ReactNode; action?: ReactNode }
 
 const statusOf = (p: AdminTicketPayment): AdminPaymentStatus => p.status ?? 'SUCCESS';
 
+function samePayment(a: AdminTicketPayment, b: AdminTicketPayment) {
+  return a.id === b.id && a.amount === b.amount && a.kind === b.kind && a.source === b.source &&
+    a.paymentMethodId === b.paymentMethodId && (a.tip ?? 0) === (b.tip ?? 0) &&
+    (a.tendered ?? null) === (b.tendered ?? null) && (a.change ?? 0) === (b.change ?? 0) &&
+    a.foreign?.code === b.foreign?.code && a.foreign?.rate === b.foreign?.rate && a.foreign?.amount === b.foreign?.amount;
+}
+
 function eligiblePayment({ ticket: t, panel }: AdminTicketResponse, p: AdminTicketPayment) {
   return t.status === 'OPEN' && Number.isSafeInteger(t.version) && panel?.editable && panel.closingLocked === false &&
     panel.can.addPayment === true && panel.can.voidPayment === true && !t.pendingTotal &&
@@ -116,19 +124,29 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
   const q = useAdminTicket(saleId, true);
   const [confirmClose, setConfirmClose] = useState('');
   const [adding, setAdding] = useState(false);
+  const [stalePayment, setStalePayment] = useState(false);
   const [reasonFor, setReasonFor] = useState<ReasonTarget | null>(null);
+  const startPaymentChange = (target: Extract<ReasonTarget, { kind: 'return' | 'void' }>) => {
+    setStalePayment(false);
+    setReasonFor(target);
+  };
   const [changing, setChanging] = useState<ChangeTarget | null>(null);
   const close =useAccountMutation((api, id: string) => api.post(`/pos-admin/tickets/${id}/close`, {}), POS_ADMIN_TICKET_INVALIDATE);
   const restore = useAccountMutation((api, v: { id: string; lineId: string }) => api.post(`/pos-admin/tickets/${v.id}/lines/${v.lineId}/restore`, {}), POS_ADMIN_TICKET_INVALIDATE);
   const { accountId } = useSession();
-  const [selected, select] = useState<{ account: typeof accountId; ticket: string; version?: number; payment: AdminTicketPayment } | null>(null);
+  const [selected, select] = useState<{ account: typeof accountId; ticket: string; version?: number; currency?: string | null; payment: AdminTicketPayment } | null>(null);
   const sending = useRef(false);
-  const undo = useAccountMutation(async (api, v: { id: string; p: AdminTicketPayment }) => {
-    const { ticket } = await api.post<{ ticket: AdminTicket }>(`/pos-admin/tickets/${v.id}/payments/${v.p.id}/restore`, {});
-    const rows = ticket?.payments?.filter(row => row.id === v.p.id);
-    if (ticket?.id !== v.id || rows?.length !== 1 || rows[0].status !== 'SUCCESS' ||
-        rows[0].amount !== v.p.amount || rows[0].kind !== v.p.kind) {
-      throw new Error(translate('Ödeme doğrulanamadı. Fişi yeniden kontrol edin.'));
+  const undo = useAccountMutation(async (api, v: { id: string; p: AdminTicketPayment; before: AdminTicket }) => {
+    const result = await api.post<{ ticket: AdminTicket } | null>(`/pos-admin/tickets/${v.id}/payments/${v.p.id}/restore`, { expectedVersion: v.before.version });
+    const ticket = result?.ticket;
+    const rows = Array.isArray(ticket?.payments) ? ticket.payments.filter(row => row?.id === v.p.id) : [];
+    const paid = v.before.paidTotal + v.p.amount;
+    const left = v.before.total - paid;
+    if (ticket?.id !== v.id || rows.length !== 1 || rows[0].status !== 'SUCCESS' || !samePayment(rows[0], v.p) ||
+        !Number.isSafeInteger(ticket.version) || (ticket.version ?? 0) <= (v.before.version ?? 0) ||
+        ticket.total !== v.before.total || ticket.paidTotal !== paid || ticket.pendingTotal !== 0 ||
+        ticket.remaining !== left || !(ticket.status === 'OPEN' || (ticket.status === 'PAID' && left === 0))) {
+      throw new UserError(translate('Ödeme doğrulanamadı. Fişi yeniden kontrol edin.'));
     }
   }, POS_ADMIN_TICKET_INVALIDATE);
   const closeHintId = useId();
@@ -150,9 +168,8 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
   const currency = data.currency ?? saleCurrency;
   const panel = data.panel;
   const can = panel?.can ?? { addPayment: false, close: false, removeLine: false, reopen: false, voidPayment: false, returnPayment: false };
-  const chosen = selected && selected.account === accountId && selected.ticket === t.id && selected.version === t.version
-    ? t.payments.find(p => p.id === selected.payment.id && p.amount === selected.payment.amount &&
-      p.kind === selected.payment.kind && p.source === selected.payment.source && eligiblePayment(data, p)) : undefined;
+  const chosen = selected && selected.account === accountId && selected.ticket === t.id && selected.version === t.version && selected.currency === currency
+    ? t.payments.find(p => samePayment(p, selected.payment) && p.voidedAt === selected.payment.voidedAt && eligiblePayment(data, p)) : undefined;
   const rest = remainingOf(t);
   const blocker = closeBlocker(t, currency);
   const locked = !!panel?.closingLocked;
@@ -188,20 +205,34 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
           {panel?.closingApprovedByName ? translate('Bu iş gününün kasa kapanışı {kisi} tarafından onaylandı; ödeme eklenemez, ödeme silinemez ve kalem kaldırılamaz. Önce kapanışın onayını geri alın.', { kisi: panel.closingApprovedByName }) : translate('Bu iş gününün kasa kapanışı onaylandı; ödeme eklenemez, ödeme silinemez ve kalem kaldırılamaz. Önce kapanışın onayını geri alın.')}
         </Alert>
       )}
+      {stalePayment && <Alert severity="warning" onClose={() => setStalePayment(false)}>
+        {translate('Ödeme doğrulanamadı. Fişi yeniden kontrol edin.')}
+      </Alert>}
       <ErrorAlert error={close.error ?? restore.error ?? (!chosen ? undo.error : null)} />
       {chosen && <ConfirmDialog open
         title={translate('Silinen ödeme geri alınsın mı?')}
         text={translate('{yontem} · {tutar} adisyona geri eklenecek. Müşteriden tekrar para alınmayacak. Kalan tutar {kalan}.', {
-          yontem: chosen.name, tutar: fmtMoney(chosen.amount, currency), kalan: fmtMoney(rest - chosen.amount, currency),
+          yontem: chosen.foreign ? [
+            chosen.name, translate('Alınan') + ' ' + fmtMoney(chosen.foreign.amount, chosen.foreign.code) +
+              (chosen.tendered != null ? ' = ' + fmtMoney(chosen.tendered, currency) : ''),
+            chosen.change ? translate('Para üstü') + ' ' + fmtMoney(chosen.change, currency) : null,
+          ].filter(Boolean).join(' · ') : chosen.name, tutar: fmtMoney(chosen.amount, currency), kalan: fmtMoney(rest - chosen.amount, currency),
         })}
         confirmLabel={translate('Geri al')} busy={undo.isPending} error={undo.error}
         onClose={() => { if (!sending.current) select(null); }}
         onConfirm={() => {
           if (sending.current) return;
           sending.current = true;
-          undo.mutate({ id: t.id, p: chosen }, {
+          undo.mutate({ id: t.id, p: chosen, before: t }, {
             onSuccess: () => select(null),
-            onError: () => { select(null); void q.refetch(); },
+            onError: (err) => {
+              select(null);
+              if (err instanceof ApiError && err.code === 'TICKET_VERSION') {
+                undo.reset();
+                setStalePayment(true);
+              }
+              void q.refetch();
+            },
             onSettled: () => { sending.current = false; },
           });
         }} />}
@@ -261,9 +292,9 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
               {t.payments.map((p) => {
                 const s = statusOf(p);
                 const badge = PAYMENT_STATUS_TEXT[s] ?? { label: s, status: 'locked' as const };
-                const voidable = open && can.voidPayment && !locked && !p.returnable && (s === 'SUCCESS' || s === 'PENDING');
+                const voidable = Number.isSafeInteger(t.version) && open && can.voidPayment && !locked && !p.returnable && (s === 'SUCCESS' || s === 'PENDING');
                 // Kasası sayılmış ödeme silinmez; para bugünden iade edilir, eski günün kapanışı değişmez.
-                const returnable = open && !!can.returnPayment && !!p.returnable;
+                const returnable = Number.isSafeInteger(t.version) && open && !!can.returnPayment && !!p.returnable;
                 return (
                   <TableRow key={p.id}>
                     <TableCell>
@@ -290,16 +321,17 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
                         <Button size="small" disabled={undo.isPending} aria-label={translate('{name} ödemesini geri al', { name: p.name })}
                           onClick={() => {
                             undo.reset();
-                            select({ account: accountId, ticket: t.id, version: t.version, payment: p });
+                            setStalePayment(false);
+                            select({ account: accountId, ticket: t.id, version: t.version, currency, payment: p });
                           }}>
                           {translate('Geri al')}
                         </Button>
                       ) : returnable ? (
-                        <Button size="small" color="error" onClick={() => setReasonFor({ kind: 'return', ticketId: t.id, paymentId: p.id, label: `${p.name} ${fmtMoney(p.amount, currency)}` })} aria-label={translate('{name} ödemesini iade et', { name: p.name })}>
+                        <Button size="small" color="error" onClick={() => startPaymentChange({ kind: 'return', ticketId: t.id, expectedVersion: t.version!, paymentId: p.id, label: `${p.name} ${fmtMoney(p.amount, currency)}` })} aria-label={translate('{name} ödemesini iade et', { name: p.name })}>
                           {translate('İade et')}
                         </Button>
                       ) : voidable ? (
-                        <Button size="small" color="error" onClick={() => setReasonFor({ kind: 'void', ticketId: t.id, paymentId: p.id, label: `${p.name} ${fmtMoney(p.amount, currency)}` })} aria-label={translate('{name} ödemesini sil', { name: p.name })}>
+                        <Button size="small" color="error" onClick={() => startPaymentChange({ kind: 'void', ticketId: t.id, expectedVersion: t.version!, paymentId: p.id, label: `${p.name} ${fmtMoney(p.amount, currency)}` })} aria-label={translate('{name} ödemesini sil', { name: p.name })}>
                           {translate('Sil')}
                         </Button>
                       ) : (
@@ -496,7 +528,11 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
       )}
 
       {adding && <AddPaymentDrawer ticket={t} branchId={branchId} currency={currency} given={data.paymentMethods} remaining={rest} onClose={() => setAdding(false)} />}
-      {reasonFor && <ReasonDialog target={reasonFor} onClose={() => setReasonFor(null)} />}
+      {reasonFor && <ReasonDialog target={reasonFor} onVersionConflict={() => {
+        setReasonFor(null);
+        setStalePayment(true);
+        void q.refetch();
+      }} onClose={() => setReasonFor(null)} />}
       {changing && <PosLineProductDialog target={changing} currency={currency} onClose={() => setChanging(null)} />}
     </Box>
   );
@@ -598,8 +634,8 @@ function AddPaymentDrawer({ ticket, branchId, currency, given, remaining, onClos
 
 type ReasonTarget =
   | { kind: 'remove'; ticketId: string; lineId: string; label: string; max: number }
-  | { kind: 'void'; ticketId: string; paymentId: string; label: string }
-  | { kind: 'return'; ticketId: string; paymentId: string; label: string }
+  | { kind: 'void'; ticketId: string; expectedVersion: number; paymentId: string; label: string }
+  | { kind: 'return'; ticketId: string; expectedVersion: number; paymentId: string; label: string }
   | { kind: 'reopen'; ticketId: string };
 
 const REASON_COPY: Record<ReasonTarget['kind'], { title: string; action: string; reasons: string[]; hint: string }> = {
@@ -609,7 +645,7 @@ const REASON_COPY: Record<ReasonTarget['kind'], { title: string; action: string;
   reopen: { title: tx('Adisyonu yeniden aç'), action: tx('Yeniden aç'), reasons: [tx('Ödeme düzeltme'), tx('Ürün eklenecek'), tx('Yanlış kapatıldı'), tx('Diğer')], hint: tx('Adisyon açılır; ödemeler kalır. Düzeltmeden sonra yeniden kapatın.') },
 };
 
-function ReasonDialog({ target, onClose }: { target: ReasonTarget; onClose(): void }) {
+function ReasonDialog({ target, onClose, onVersionConflict }: { target: ReasonTarget; onClose(): void; onVersionConflict(): void }) {
   const copy = REASON_COPY[target.kind];
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
@@ -619,7 +655,7 @@ function ReasonDialog({ target, onClose }: { target: ReasonTarget; onClose(): vo
   const approval = useApproval(null);
   const run = useAccountMutation((api, body: Record<string, unknown>): Promise<unknown> => {
     if (target.kind === 'remove') return api.post(`/pos-admin/tickets/${target.ticketId}/lines/${target.lineId}/remove`, body);
-    if (target.kind === 'void' || target.kind === 'return') return approval.run((ok) => api.post<object>(`/pos-admin/tickets/${target.ticketId}/payments/${target.paymentId}/${target.kind}`, { ...body, ...(ok ? { approval: ok } : {}) }), target.label);
+    if (target.kind === 'void' || target.kind === 'return') return approval.run((ok) => api.post<object>(`/pos-admin/tickets/${target.ticketId}/payments/${target.paymentId}/${target.kind}`, { ...body, expectedVersion: target.expectedVersion, ...(ok ? { approval: ok } : {}) }), target.label);
     return api.post(`/pos-admin/tickets/${target.ticketId}/reopen`, body);
   }, POS_ADMIN_TICKET_INVALIDATE);
   const titleId = useId();
@@ -635,7 +671,12 @@ function ReasonDialog({ target, onClose }: { target: ReasonTarget; onClose(): vo
       if (n !== target.max) body.quantity = n;
     }
     setProblem(null);
-    run.mutate(body, { onSuccess: (done) => { if ((target.kind !== 'void' && target.kind !== 'return') || done) onClose(); } });
+    run.mutate(body, {
+      onSuccess: (done) => { if ((target.kind !== 'void' && target.kind !== 'return') || done) onClose(); },
+      onError: (err) => {
+        if ((target.kind === 'void' || target.kind === 'return') && err instanceof ApiError && err.code === 'TICKET_VERSION') onVersionConflict();
+      },
+    });
   };
   return (
     <>

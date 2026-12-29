@@ -155,12 +155,13 @@ export class PosCustomerDisplayService {
   private async cart(tx: Tx, ticketId: string, branchId: string) {
     const t = await tx.posTicket.findUnique({ where: { id: ticketId }, include: {
       lines: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
-      payments: { orderBy: { createdAt: 'asc' }, select: { status: true, amount: true, change: true, tip: true } },
+      payments: { orderBy: { createdAt: 'asc' }, select: { status: true, amount: true, change: true, tip: true, foreignCode: true, foreignAmount: true, foreignRate: true } },
     } });
     if (!t || t.branchId !== branchId) return null;
     const live = t.lines.filter((l) => !l.removedAt);
     const pricing = priceOf(t);
     const sums = paymentSums(t.payments);
+    const last = t.payments.filter((p) => p.status === 'SUCCESS').at(-1);
     const kids = new Map<string, typeof live>();
     for (const l of live) if (l.parentLineId) kids.set(l.parentLineId, [...(kids.get(l.parentLineId) ?? []), l]);
     const names = (id: string): string[] => (kids.get(id) ?? []).flatMap((c) => [c.name, ...names(c.id)]);
@@ -183,7 +184,9 @@ export class PosCustomerDisplayService {
       total: t.status === 'OPEN' ? pricing.total : t.total,
       paidTotal: sums.paid,
       remaining: Math.max(0, (t.status === 'OPEN' ? pricing.total : t.total) - sums.paid - sums.pending),
-      changeDue: t.payments.filter(p => p.status === 'SUCCESS').at(-1)?.change ?? 0,
+      changeDue: last?.change ?? 0,
+      /** Son ödeme dövizle alındıysa; tutar dövizin yüzde biridir. */
+      foreign: last?.foreignCode ? { code: last.foreignCode, amount: last.foreignAmount, rate: Number(last.foreignRate) } : null,
     };
   }
 

@@ -31,6 +31,15 @@ function move<T>(arr: T[], from: number, to: number): T[] {
 
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
+/** Kaydırmanın başladığı kenar payı ve her adımda kayan piksel. */
+const EDGE = 72;
+const STEP = 10;
+function scrollParent(el?: HTMLElement): HTMLElement | Window | null {
+  for (let p = el?.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement)
+    if (p.scrollHeight > p.clientHeight && /auto|scroll/.test(getComputedStyle(p).overflowY)) return p;
+  return el ? window : null;
+}
+
 export interface SortableOptions<T> {
   items: T[];
   getId(item: T): string;
@@ -129,16 +138,38 @@ export function useSortable<T>({ items, getId, getLabel, onReorder, disabled }: 
   const onPointerDown = (id: string) => (e: PointerEvent<HTMLElement>) => {
     if (disabled || pending || e.button !== 0) return;
     e.currentTarget.setPointerCapture?.(e.pointerId);
+    point.current = { x: e.clientX, y: window.innerHeight / 2 };
     setDraft(ids);
     setActive({ id, mode: 'pointer' });
   };
-  const onPointerMove = (id: string) => (e: PointerEvent<HTMLElement>) => {
-    if (active?.id !== id || active.mode !== 'pointer') return;
-    const hit = document.elementFromPoint?.(e.clientX, e.clientY)?.closest<HTMLElement>('[data-sort-id]');
+  const over = (id: string, x: number, y: number) => {
+    const hit = document.elementFromPoint?.(x, y)?.closest<HTMLElement>('[data-sort-id]');
     const target = hit?.dataset.sortList === listId ? hit.dataset.sortId : undefined;
     if (!target || target === id) return;
     const cur = draft ?? ids;
     shift(id, cur.indexOf(target));
+  };
+  const overRef = useRef(over);
+  overRef.current = over;
+  // Uzun listede hedef ekranın dışındaysa: tutamaç kenardayken sayfa kendiliğinden kayar.
+  const point = useRef({ x: 0, y: 0 });
+  const dragging = active?.mode === 'pointer' ? active.id : null;
+  useEffect(() => {
+    if (!dragging) return;
+    const timer = window.setInterval(() => {
+      const { x, y } = point.current;
+      const step = y < EDGE ? -STEP : y > window.innerHeight - EDGE ? STEP : 0;
+      if (!step) return;
+      scrollParent(handles.current.get(dragging))?.scrollBy(0, step);
+      overRef.current(dragging, x, y);
+    }, 16);
+    return () => window.clearInterval(timer);
+  }, [dragging]);
+
+  const onPointerMove = (id: string) => (e: PointerEvent<HTMLElement>) => {
+    if (active?.id !== id || active.mode !== 'pointer') return;
+    point.current = { x: e.clientX, y: e.clientY };
+    over(id, e.clientX, e.clientY);
   };
   const onPointerUp = (id: string) => () => {
     if (active?.id !== id || active.mode !== 'pointer') return;

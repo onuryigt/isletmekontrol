@@ -49,6 +49,7 @@ const initialsOf = (name: string) =>
     .join('');
 
 export function ApprovalDialog({
+  currency,
   request,
   summary,
   onSubmit,
@@ -57,6 +58,7 @@ export function ApprovalDialog({
   remote,
   offline,
 }: {
+  currency?: string;
   remote?(): Promise<void>;
   offline?: boolean;
   request: Omit<ApprovalRequest, 'action'> & { action: ApprovalRequest['action'] | 'PAYMENT_ABANDONED' | 'CHARGE_RECORD' };
@@ -195,7 +197,7 @@ export function ApprovalDialog({
             <Typography fontWeight={700}>{request.actionLabel}</Typography>
             {request.amount > 0 && (
               <Typography fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                {fmtMoney(request.amount)}
+                {fmtMoney(request.amount, currency)}
               </Typography>
             )}
           </Stack>

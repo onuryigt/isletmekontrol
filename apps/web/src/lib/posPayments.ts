@@ -148,6 +148,10 @@ export interface AdminTicketLine {
 }
 
 export interface AdminTicketPayment {
+  paymentMethodId?: string | null;
+  foreign?: { code: string; rate: number; amount: number };
+  tendered?: number | null;
+  change?: number;
   id: string;
   kind: string;
   name: string;
