@@ -252,7 +252,7 @@ export class PosPromoService {
   }
 
   private async business(tx: Tx, businessId: string) {
-    const b = await tx.business.findUnique({ where: { id: businessId }, select: { id: true, name: true, timezone: true, archivedAt: true } });
+    const b = await tx.business.findUnique({ where: { id: businessId }, select: { id: true, name: true, timezone: true, currency: true, archivedAt: true } });
     if (!b || b.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
     return b;
   }
@@ -435,7 +435,7 @@ export class PosPromoService {
       const branchId = dto.branchId ?? '';
       const evalDefs = defs.map((d) => ({ ...d, createdAt: null, ...(!dto.branchId && { branchIds: [] }) }));
       const promoLines: PromoLine[] = lines.map((l) => ({ id: l.key, menuItemId: l.item.id, categoryId: l.categoryId, quantity: l.quantity, unitGross: l.unitPrice, gross: l.gross, at: l.at, excluded: l.excluded }));
-      const res = applyPromotions(evalDefs, promoLines, { now: at, timezone, orderType: dto.orderType ?? 'DINE_IN', branchId, hasCustomer: !!dto.hasCustomer || !!dto.customerTypeId || !!dto.memberId, customerTypeId: dto.customerTypeId, memberId: dto.memberId, selectedIds: [...selected], usage, explainAll: true });
+      const res = applyPromotions(evalDefs, promoLines, { currency: b.currency, now: at, timezone, orderType: dto.orderType ?? 'DINE_IN', branchId, hasCustomer: !!dto.hasCustomer || !!dto.customerTypeId || !!dto.memberId, customerTypeId: dto.customerTypeId, memberId: dto.memberId, selectedIds: [...selected], usage, explainAll: true });
       const pricing = priceTicket(
         lines.map((l) => ({ id: l.key, parentLineId: null, unitPrice: l.unitPrice, quantity: l.quantity, taxRateBp: l.item.taxRateBp, promoAmount: res.lines.get(l.key)?.amount ?? 0 })),
         { promoAmount: res.ticket.amount },

@@ -12,6 +12,7 @@ import { appUrl } from '../mail/mail';
 import { isModuleEnabled } from '../modules/module-state';
 import { dayIn } from '../workforce/dates';
 import { tierOf } from './loyalty-products';
+import { moneyText } from './money';
 import { t } from '../i18n/dictionary';
 import { accountLanguage, type Lang } from '../i18n/language';
 
@@ -264,7 +265,8 @@ export async function insightsFor(tx: Tx, businessId: string, program: { type: s
     tx.loyaltyAdjustRequest.count({ where: { businessId, status: 'PENDING' } }),
     tx.loyaltyMember.count({ where: { businessId, deletedAt: null, createdAt: { gte: new Date(now.getTime() - 30 * 86_400_000) } } }),
   ]);
-  const unit = (n: number) => (stamp ? n.toLocaleString('tr-TR') + ' damga' : (n / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₺ puan');
+  const { currency } = await tx.business.findUniqueOrThrow({ where: { id: businessId }, select: { currency: true } });
+  const unit = (n: number) => (stamp ? n.toLocaleString('tr-TR') + ' damga' : moneyText(n, currency) + ' puan');
   const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
   const notes: { tone: 'info' | 'warning' | 'success'; text: string }[] = [];
   if (!live.length) notes.push({ tone: 'info', text: 'Henüz üye yok. Kasada müşterinin telefonunu girin ya da katılım QR kodunu masalara koyun.' });

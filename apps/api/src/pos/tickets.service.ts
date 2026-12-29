@@ -130,6 +130,10 @@ export async function withSaleCurrency<T extends Pick<TicketRow, 'status' | 'sal
   return tickets;
 }
 
+/** Satışı yazılmış adisyonda satışın kayıtlı birimi; satışı yoksa boş (kasanınki geçerli). */
+export const saleCurrencyOf = async (tx: Tx, t: { saleId: string | null }): Promise<string | undefined> =>
+  t.saleId ? (await tx.sale.findUnique({ where: { id: t.saleId }, select: { currency: true } }))?.currency : undefined;
+
 type LineRow = TicketRow['lines'][number];
 
 interface AddEffects {
@@ -1277,8 +1281,8 @@ export class PosTicketsService {
     return new ConflictException({
       statusCode: 409, code: dto.offline ? 'POS_OFFLINE_PAY_STALE' : 'POS_PROMO_CHANGED', ticket, total, remaining,
       message: back
-        ? tmsg('{name}: kullanım hakkı doldu, yeni tutar {total}. Ödemeyi yeniden geri alın; ardından {rest} kalır.', { name: lost.names.join(', '), total: tl(total), rest: tl(Math.max(0, remaining - back.amount)) })
-        : tmsg('{name}: kullanım hakkı doldu. Yeni tutar {total}; ödeme alınmadı.', { name: lost.names.join(', '), total: tl(total) }),
+        ? tmsg('{name}: kullanım hakkı doldu, yeni tutar {total}. Ödemeyi yeniden geri alın; ardından {rest} kalır.', { name: lost.names.join(', '), total: tl(total, { ctx }), rest: tl(Math.max(0, remaining - back.amount), { ctx }) })
+        : tmsg('{name}: kullanım hakkı doldu. Yeni tutar {total}; ödeme alınmadı.', { name: lost.names.join(', '), total: tl(total, { ctx }) }),
       ...(dto.offline ? { expectedRemaining: dto.expectedRemaining, amount: dto.amount ?? null } : {}),
     });
   }
@@ -1996,7 +2000,7 @@ export class PosTicketsService {
     let bulk: NonNullable<OpsEnv['extra']> = [];
     // POS-4: işlemler ayrı dosyada (ticket-ops.ts).
     if (POS4_COMMANDS.has(dto.type)) {
-      const env: OpsEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, couponLocked, peer };
+      const env: OpsEnv = { tx, ctx, currency: await saleCurrencyOf(tx, t), t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, couponLocked, peer };
       payload = await runOp(env);
       bulk = env.extra ?? [];
     }
@@ -2016,7 +2020,7 @@ export class PosTicketsService {
           message: 'Bu adisyon için bekleyen cihaz iadesi sonuçlandırılmalı.', ticket: ticketView(t),
         });
       }
-      const env: PayEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, role: cfg.role, cardLaterAllowed: !!cfg.offline?.enabled && cfg.offline.cardLater, terminal: this.terminal, notifications: this.notifications, after, proof, appRefund, taken };
+      const env: PayEnv = { tx, ctx, currency: await saleCurrencyOf(tx, t), t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, role: cfg.role, cardLaterAllowed: !!cfg.offline?.enabled && cfg.offline.cardLater, terminal: this.terminal, notifications: this.notifications, after, proof, appRefund, taken };
       payload = await runPayment(env);
     }
     // POS-6: mutfak komutları (gönder, marş, yeniden gönder, hesap fişi) ayrı dosyada.
@@ -2447,6 +2451,7 @@ export class PosTicketsService {
       return;
     }
     const res = applyPromotions(promos, promoLines, {
+      currency: ctx.currency,
       now: at,
       timezone: await branchTimezone(tx, ctx.branchId),
       orderType: info.orderType,

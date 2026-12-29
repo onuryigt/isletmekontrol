@@ -1,6 +1,10 @@
 /**
  * Aylık ciro bütçesi (u-rapor-isletme).
  *
+ * Para birimi: bütçe işletmenin bugünkü ayarındadır; gerçekleşen yalnız o
+ * birimdeki satıştan sayılır, başka birimde satış varsa `otherCurrencies` söyler.
+ * Farklı birimli şubeler tek toplamda birleşmez (`currencyTotals`).
+ *
  * Yetki: görmek SALES_VIEW, girmek SALES_MANAGE (ikisi de şube kapsamı;
  * sunucu her şubeyi ayrı denetler). Gerçekleşen net ciro satış
  * kayıtlarından, şubenin iş günü (`business_date`, yoksa şubenin saat
@@ -23,8 +27,9 @@ import { isModuleEnabled } from '../modules/module-state';
 import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringBranch } from '../notifications/recipients';
 import { buildXlsx } from '../timesheet/xlsx';
-import { BUDGET_HEADERS, BudgetImportBranch, MONTH_LABELS, monthState, MonthState, pct, planBudgetImport, shouldAlert } from './budgets';
+import { BudgetImportBranch, MONTH_LABELS, monthState, MonthState, pct, planBudgetImport, shouldAlert } from './budgets';
 import { ImportBudgetsDto, SaveBudgetsDto } from './budgets.dto';
+import { currencyCode, moneyUnit } from './currency';
 import { localDayHour } from './targets';
 import { tmsg } from '../i18n/msg';
 import { budgetAlertText } from './budget-alert-text';
@@ -34,13 +39,17 @@ const VIEW = 'SALES_VIEW';
 const MANAGE = 'SALES_MANAGE';
 const DEFAULT_THRESHOLD = 90;
 
-type BranchRow = Prisma.BranchGetPayload<{ include: { business: { select: { name: true; timezone: true } }; salesTarget: true } }>;
+type BranchRow = Prisma.BranchGetPayload<{ include: { business: { select: { name: true; timezone: true; currency: true } }; salesTarget: true } }>;
 
 export interface BudgetBranchView {
   branchId: string;
   branchName: string;
   businessId: string;
   businessName: string;
+  /** Bütçenin ve tutarların birimi: işletmenin bugünkü ayarı. */
+  currency: string;
+  /** Gösterilen iki yılda sayılmayan başka birimli satışların birimleri. */
+  otherCurrencies: string[];
   canManage: boolean;
   today: string;
   alertThresholdPct: number;
@@ -48,29 +57,51 @@ export interface BudgetBranchView {
   year: { budget: number; actual: number; progressPct: number | null; lastYear: number; changeVsLastYear: number | null };
 }
 
-/** Şubelerin iki yıllık (seçilen ve önceki) aylık net cirosu: anahtar `${branchId}:${yıl}:${ay}`. */
-export async function monthlyNet(tx: Tx, branchIds: string[], year: number): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
-  if (!branchIds.length) return out;
+/**
+ * Şubelerin iki yıllık (seçilen ve önceki) aylık net cirosu, işletmenin biriminde:
+ * `net` anahtarı `${branchId}:${yıl}:${ay}`. `others`: şubede sayılmayan başka birimler.
+ */
+async function monthlyNet(tx: Tx, branches: Pick<BranchRow, 'id' | 'business'>[], year: number) {
+  const net = new Map<string, number>();
+  const others = new Map<string, Set<string>>();
+  if (!branches.length) return { net, others };
+  const unit = new Map(branches.map((b) => [b.id, currencyCode(b.business.currency)]));
   const from = new Date(Date.UTC(year - 1, 0, 1) - 2 * 86_400_000);
   const to = new Date(Date.UTC(year + 1, 0, 1) + 2 * 86_400_000);
-  const rows = await tx.$queryRaw<{ branch_id: string; y: number; m: number; net: number }[]>(Prisma.sql`
-    SELECT x.branch_id::text AS branch_id, EXTRACT(YEAR FROM x.d)::int AS y, EXTRACT(MONTH FROM x.d)::int AS m,
+  const rows = await tx.$queryRaw<{ branch_id: string; currency: string; y: number; m: number; net: number }[]>(Prisma.sql`
+    SELECT x.branch_id::text AS branch_id, x.currency, EXTRACT(YEAR FROM x.d)::int AS y, EXTRACT(MONTH FROM x.d)::int AS m,
       SUM(CASE WHEN x.type = 'SALE' THEN x.total ELSE -x.total END)::float8 AS net
     FROM (
-      SELECT s.branch_id, s.type, s.total - s.non_revenue_total AS total,
+      SELECT s.branch_id, s.currency, s.type, s.total - s.non_revenue_total AS total,
         COALESCE(s.business_date, ((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(b.timezone, bu.timezone))::date) AS d
       FROM sales s
       JOIN branches b ON b.id = s.branch_id
       JOIN businesses bu ON bu.id = b.business_id
-      WHERE s.branch_id IN (${Prisma.join(branchIds.map((id) => Prisma.sql`${id}::uuid`))})
+      WHERE s.branch_id IN (${Prisma.join(branches.map((b) => Prisma.sql`${b.id}::uuid`))})
         AND s.status = 'COMPLETED'
         AND s.sold_at >= (${from.toISOString()}::timestamptz AT TIME ZONE 'UTC') AND s.sold_at < (${to.toISOString()}::timestamptz AT TIME ZONE 'UTC')
     ) x
     WHERE EXTRACT(YEAR FROM x.d) IN (${year - 1}, ${year})
-    GROUP BY 1, 2, 3`);
-  for (const r of rows) out.set(`${r.branch_id}:${r.y}:${r.m}`, Math.round(Number(r.net)));
-  return out;
+    GROUP BY 1, 2, 3, 4`);
+  for (const r of rows) {
+    const code = currencyCode(r.currency);
+    if (code === unit.get(r.branch_id)) net.set(`${r.branch_id}:${r.y}:${r.m}`, Math.round(Number(r.net)));
+    else others.set(r.branch_id, (others.get(r.branch_id) ?? new Set()).add(code));
+  }
+  return { net, others };
+}
+
+/** Aynı birimdeki şubelerin ay ay ve yıl toplamı. */
+function totalsOf(branches: BudgetBranchView[]) {
+  const totals = MONTH_LABELS.map((_, i) => {
+    const budget = branches.reduce((a, b) => a + (b.months[i].budget ?? 0), 0);
+    const actual = branches.reduce((a, b) => a + b.months[i].actual, 0);
+    const lastYear = branches.reduce((a, b) => a + b.months[i].lastYear, 0);
+    return { month: i + 1, budget, actual, lastYear, progressPct: budget ? pct(actual, budget) : null };
+  });
+  const budget = totals.reduce((a, t) => a + t.budget, 0);
+  const actual = totals.reduce((a, t) => a + t.actual, 0);
+  return { totals, total: { budget, actual, progressPct: budget ? pct(actual, budget) : null } };
 }
 
 @Injectable()
@@ -87,7 +118,7 @@ export class SalesBudgetsService {
     if (!where) throw new ForbiddenException('Satışları görme yetkiniz yok.');
     return tx.branch.findMany({
       where: { AND: [where, { archivedAt: null, business: { archivedAt: null } }] },
-      include: { business: { select: { name: true, timezone: true } }, salesTarget: true },
+      include: { business: { select: { name: true, timezone: true, currency: true } }, salesTarget: true },
       orderBy: [{ business: { name: 'asc' } }, { name: 'asc' }],
     });
   }
@@ -96,7 +127,7 @@ export class SalesBudgetsService {
     const branches = await this.branches(tx, access);
     const ids = branches.map((b) => b.id);
     const budgets = ids.length ? await tx.branchRevenueBudget.findMany({ where: { branchId: { in: ids }, year } }) : [];
-    const net = await monthlyNet(tx, ids, year);
+    const { net, others } = await monthlyNet(tx, branches, year);
     const views: BudgetBranchView[] = branches.map((b) => {
       const tz = b.timezone ?? b.business.timezone;
       const today = localDayHour(now, tz).day;
@@ -116,6 +147,8 @@ export class SalesBudgetsService {
         branchName: b.name,
         businessId: b.businessId,
         businessName: b.business.name,
+        currency: currencyCode(b.business.currency),
+        otherCurrencies: [...(others.get(b.id) ?? [])].sort(),
         canManage: access.coversBranch(MANAGE, { id: b.id, businessId: b.businessId }),
         today,
         alertThresholdPct: threshold,
@@ -130,21 +163,20 @@ export class SalesBudgetsService {
   async overview(access: Access, year: number, now = new Date()) {
     return this.db.run(access, async (tx) => {
       const branches = await this.build(tx, access, year, now);
-      const totals = MONTH_LABELS.map((_, i) => {
-        const budget = branches.reduce((a, b) => a + (b.months[i].budget ?? 0), 0);
-        const actual = branches.reduce((a, b) => a + b.months[i].actual, 0);
-        const lastYear = branches.reduce((a, b) => a + b.months[i].lastYear, 0);
-        return { month: i + 1, budget, actual, lastYear, progressPct: budget ? pct(actual, budget) : null };
-      });
-      const yb = totals.reduce((a, t) => a + t.budget, 0);
-      const ya = totals.reduce((a, t) => a + t.actual, 0);
+      const units = [...new Set(branches.map((b) => b.currency))].sort();
+      const currencyTotals = units.map((currency) => ({ currency, ...totalsOf(branches.filter((b) => b.currency === currency)) }));
+      const none = { budget: null, actual: null, progressPct: null };
+      const shown = units.length > 1 ? { totals: MONTH_LABELS.map((_, i) => ({ month: i + 1, ...none, lastYear: null })), total: none } : totalsOf(branches);
       return {
         year,
         months: MONTH_LABELS,
         canManage: branches.some((b) => b.canManage),
+        currency: units.length === 1 ? units[0] : null,
+        /** Birden çok birim varsa her birimin kendi toplamı; `totals` ve `total` tutarları o zaman null'dur. */
+        currencyTotals: units.length > 1 ? currencyTotals : [],
         branches,
-        totals,
-        total: { budget: yb, actual: ya, progressPct: yb ? pct(ya, yb) : null, behind: branches.filter((b) => b.months.some((m) => m.status === 'BEHIND')).length },
+        totals: shown.totals,
+        total: { ...shown.total, behind: branches.filter((b) => b.months.some((m) => m.status === 'BEHIND')).length },
       };
     });
   }
@@ -203,15 +235,19 @@ export class SalesBudgetsService {
     return this.db.run(access, async (tx) => {
       const views = await this.build(tx, access, year, now);
       const tl = (k: number | null) => (k === null ? null : Math.round(k) / 100);
-      const widths = [22, 22, 38, ...MONTH_LABELS.map(() => 14), 16];
-      const head = (suffix: string) => ['İşletme', 'Şube', 'Şube kimliği', ...MONTH_LABELS.map((m) => `${m} (${suffix})`), `Yıl toplamı (${suffix})`];
+      // Birimler farklıysa başlığa birim yazılmaz, her satır kendi birimini söyler.
+      const mixed = new Set(views.map((b) => b.currency)).size > 1;
+      const unit = mixed ? 'para biriminde' : moneyUnit(views[0]?.currency);
+      const widths = [22, 22, 38, ...(mixed ? [14] : []), ...MONTH_LABELS.map(() => 14), 16];
+      const column = <T,>(row: T[], cell: T) => (mixed ? [...row.slice(0, 3), cell, ...row.slice(3)] : row);
+      const head = (suffix: string) => column(['İşletme', 'Şube', 'Şube kimliği', ...MONTH_LABELS.map((m) => `${m} (${suffix})`), `Yıl toplamı (${suffix})`], 'Para birimi');
       const sheet = (pick: (m: BudgetBranchView['months'][number]) => number | null) =>
-        views.map((b) => [b.businessName, b.branchName, b.branchId, ...b.months.map((m) => tl(pick(m))), tl(b.months.reduce((a, m) => a + (pick(m) ?? 0), 0))]);
+        views.map((b) => column<string | number | null>([b.businessName, b.branchName, b.branchId, ...b.months.map((m) => tl(pick(m))), tl(b.months.reduce((a, m) => a + (pick(m) ?? 0), 0))], moneyUnit(b.currency)));
       const body = buildXlsx([
-        { name: `Bütçe ${year}`, rows: [BUDGET_HEADERS, ...sheet((m) => m.budget)], widths },
-        { name: `Gerçekleşen ${year}`, rows: [head('TL'), ...sheet((m) => m.actual)], widths },
-        { name: `İlerleme ${year}`, rows: [head('%'), ...views.map((b) => [b.businessName, b.branchName, b.branchId, ...b.months.map((m) => m.progressPct), b.year.progressPct])], widths },
-        { name: `Gerçekleşen ${year - 1}`, rows: [head('TL'), ...sheet((m) => m.lastYear)], widths },
+        { name: `Bütçe ${year}`, rows: [head(unit), ...sheet((m) => m.budget)], widths },
+        { name: `Gerçekleşen ${year}`, rows: [head(unit), ...sheet((m) => m.actual)], widths },
+        { name: `İlerleme ${year}`, rows: [head('%'), ...views.map((b) => column<string | number | null>([b.businessName, b.branchName, b.branchId, ...b.months.map((m) => m.progressPct), b.year.progressPct], moneyUnit(b.currency)))], widths },
+        { name: `Gerçekleşen ${year - 1}`, rows: [head(unit), ...sheet((m) => m.lastYear)], widths },
       ]);
       return { filename: `ciro-butcesi-${year}.xlsx`, body };
     });
@@ -291,7 +327,7 @@ export class SalesBudgetsService {
       if (!(await isModuleEnabled(tx, 'SALES'))) return [];
       const branches = await tx.branch.findMany({
         where: { archivedAt: null, business: { archivedAt: null } },
-        include: { business: { select: { timezone: true } }, salesTarget: true },
+        include: { business: { select: { name: true, timezone: true, currency: true } }, salesTarget: true },
       });
       const out: { accountId: string; branchId: string; year: number; month: number; notified: number }[] = [];
       for (const b of branches) {
@@ -300,7 +336,7 @@ export class SalesBudgetsService {
         const month = Number(today.slice(5, 7));
         const row = await tx.branchRevenueBudget.findUnique({ where: { branchId_year_month: { branchId: b.id, year, month } } });
         if (!row || row.alertedAt) continue;
-        const net = await monthlyNet(tx, [b.id], year);
+        const { net } = await monthlyNet(tx, [b], year);
         const s = monthState({ year, month, budget: row.amount, actual: net.get(`${b.id}:${year}:${month}`) ?? 0, today, thresholdPct: row.alertThresholdPct, dailyAmounts: b.salesTarget?.dailyAmounts ?? null });
         if (!shouldAlert(s, today, false)) continue;
         // Aynı anda iki zamanlayıcı çalışsa bile tek bildirim: koşullu güncelleme.
@@ -310,7 +346,7 @@ export class SalesBudgetsService {
         // Her alıcı kendi dilinde: dil başına bir bildirim.
         let notified = 0;
         for (const [lang, group] of await recipientsByLanguage(tx, accountId, recipients)) {
-          const text = budgetAlertText(lang, { branch: b.name, month, actual: s.actual, expected: s.actual - (s.gap ?? 0), expectedPct: s.expectedPct ?? 0, budget: row.amount, forecast: s.forecast });
+          const text = budgetAlertText(lang, { unit: moneyUnit(b.business.currency), branch: b.name, month, actual: s.actual, expected: s.actual - (s.gap ?? 0), expectedPct: s.expectedPct ?? 0, budget: row.amount, forecast: s.forecast });
           notified += await this.notifications.notify(tx, accountId, {
             kind: 'SALES_BUDGET_BEHIND',
             title: text.title,

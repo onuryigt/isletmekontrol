@@ -36,7 +36,7 @@ import type { MemberAccess } from './members';
 import { QR_ONLY_PIN, WITH_PIN } from './pin';
 import { membersWithAccess } from './members';
 import { amountOf } from './line-amount';
-import { isValidQuantity, lineTotal } from './money';
+import { isValidQuantity, lineTotal, moneyText } from './money';
 import { ensureWasteReasons } from '../stock/stock-common';
 import { DEFAULT_WASTE_REASONS } from '../stock/stock';
 import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, ApprovalAction, DAILY_EVENT_TYPES, decide, defaultReasonOptions, GATE_ONLY_LABEL, GateAction, MERGE_UNDO_MS, MOVE_UNDO_MS, NOTE_SETTING, overRefundLimit, ReasonKind, ReasonOption, RoleLimitValues, TICKET_NOTE_COVERS, UNDO_REMOVE_MS, undoExpired } from './ops-policy';
@@ -96,6 +96,8 @@ export interface OpsHost {
 export interface AppRefund { amount?: number; approver?: MemberAccess | null }
 
 export interface OpsEnv {
+  /** Satışı yazılmış adisyonda satışın kayıtlı para birimi; boşsa kasanınki. */
+  currency?: string;
   tx: Tx;
   ctx: StaffCtx;
   t: TicketRowLike;
@@ -129,7 +131,8 @@ export const TWO_TICKET_COMMANDS = new Set(['MERGE', 'UNDO_MERGE', 'MOVE_LINES',
 
 const bad = (code: string, message: string, extra: object = {}) => new BadRequestException({ statusCode: 400, code, message, ...extra });
 const NO_LOCK = { lockMembershipId: null, lockName: null, lockTerminalId: null, lockTerminalName: null, lockSince: null, lockExpiresAt: null };
-const tl = (k: number) => `${(k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
+/** Tutarın yazısı: kapanmış satışta satışın kayıtlı birimi, açık adisyonda kasanınki. */
+const tl = (k: number, env: Pick<OpsEnv, 'currency' | 'ctx'>) => moneyText(k, env.currency ?? env.ctx.currency);
 const roundQty = (q: number) => Math.round(q * 1000) / 1000;
 
 /** Etkin kira (tickets.service `lockView` ile aynı kural). */
@@ -367,7 +370,7 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
     refundedToday = await refundedSince(tx, env.t.id, today);
     if (second?.paymentVoidApproval) voidedToday = await voidedSince(tx, env.t.id, today);
   }
-  const d = decide({ action: i.action, amount: i.amount, percent: i.percent, hasPermission, isApprover, limit, usedToday, rule, bindsApprover, refundedToday, voidedToday, payoutRule, tip: i.tip, count: i.count });
+  const d = decide({ currency: env.currency ?? ctx.currency, action: i.action, amount: i.amount, percent: i.percent, hasPermission, isApprover, limit, usedToday, rule, bindsApprover, refundedToday, voidedToday, payoutRule, tip: i.tip, count: i.count });
   const roleOk = (roleId: string) => !i.roleOnly || !i.roleOnly.roleIds.length || i.roleOnly.roleIds.includes(roleId);
   if (!roleOk(ctx.access.roleId)) {
     d.required = true;
@@ -462,7 +465,7 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
 
 /** Uygulama ödemesinin iadesinde iade kuralı. `ruleOnly`: iade yetkisi aranmaz (ödeme silinir ya da adisyonda yoktur). */
 export const gateAppAmount = (env: OpsEnv, amount: number, ruleOnly: boolean) =>
-  gate(env, { action: 'REFUND', amount, ruleOnly, summary: `Uygulama ödemesi iadesi #${env.t.number} ${tl(amount)}` });
+  gate(env, { action: 'REFUND', amount, ruleOnly, summary: `Uygulama ödemesi iadesi #${env.t.number} ${tl(amount, env)}` });
 
 /**
  * Adisyon komutundan geçmeyen uygulama ödemesi iadesi: aynı iade kuralı, aynı onay
@@ -550,7 +553,7 @@ async function treat(env: OpsEnv) {
   const qty = dto.quantity !== undefined && dto.quantity < Number(line.quantity) ? dto.quantity : Number(line.quantity);
   paidGuard(line, qty);
   const amount = Math.round((grossOf(subtree(env.live, line.id)) * qty) / Number(line.quantity));
-  await gate(env, { action: 'TREAT', amount, summary: `İkram: ${qty} × ${line.name} (${tl(amount)}) · ${r.reason}` });
+  await gate(env, { action: 'TREAT', amount, summary: `İkram: ${qty} × ${line.name} (${tl(amount, env)}) · ${r.reason}` });
   if (qty < Number(line.quantity)) {
     line = await splitLine(env, line, qty);
     env.live.push(...(await tx.posTicketLine.findMany({ where: { ticketId: env.t.id, removedAt: null, id: { notIn: env.live.map((l) => l.id) } } })));
@@ -584,7 +587,7 @@ async function voidLine(env: OpsEnv, waste: boolean) {
   const kind: ReasonKind = waste ? 'WASTE' : 'VOID';
   const r = !waste && draft ? await takeReason(env, kind, { optional: true }) : await takeReason(env, kind);
   const amount = Math.round((grossOf(subtree(env.live, line.id)) * qty) / Number(line.quantity));
-  if (waste || !draft) await gate(env, { action: waste ? 'WASTE' : 'LINE_VOID', amount, summary: `${waste ? 'Zayi' : 'İptal'}: ${qty} × ${line.name} (${tl(amount)}) · ${r.reason ?? ''}` });
+  if (waste || !draft) await gate(env, { action: waste ? 'WASTE' : 'LINE_VOID', amount, summary: `${waste ? 'Zayi' : 'İptal'}: ${qty} × ${line.name} (${tl(amount, env)}) · ${r.reason ?? ''}` });
   let split: { keptLineId: string; keptQty: number; kept?: LineFingerprint } | null = null;
   if (qty < Number(line.quantity)) {
     const keptLineId = line.id;
@@ -742,8 +745,8 @@ async function discount(env: OpsEnv) {
   const { amount, capped } = cappedDiscount(base - before, type, value, maxAmount);
   if (amount <= 0) throw bad('POS_DISCOUNT_INVALID', tmsg('İndirim tutarı sıfır.'));
   const percent = percentOf(before + amount, base);
-  const label = type === 'PERCENT' ? `%${(value / 100).toLocaleString('tr-TR')}` : tl(value);
-  await gate(env, { action: 'DISCOUNT', amount: before + amount, percent, roleOnly, summary: `${forLine ? `Kalem indirimi: ${line!.name}` : before ? 'Ek adisyon indirimi' : 'Adisyon indirimi'} ${label} (${tl(amount)}${before ? `, toplam ${tl(before + amount)}` : ''}) · ${r.reason ?? ''}` });
+  const label = type === 'PERCENT' ? `%${(value / 100).toLocaleString('tr-TR')}` : tl(value, env);
+  await gate(env, { action: 'DISCOUNT', amount: before + amount, percent, roleOnly, summary: `${forLine ? `Kalem indirimi: ${line!.name}` : before ? 'Ek adisyon indirimi' : 'Adisyon indirimi'} ${label} (${tl(amount, env)}${before ? `, toplam ${tl(before + amount, env)}` : ''}) · ${r.reason ?? ''}` });
   const fields = { discountType: type, discountValue: value, discountMaxAmount: type === 'PERCENT' ? maxAmount : null, discountName: name, discountReason: r.reason, discountId, discountByName: ctx.staffName };
   const from = line ? { type: line.discountType, value: line.discountValue, name: line.discountName } : { type: env.t.discountType, value: env.t.discountValue, name: env.t.discountName };
   if (line) await tx.posTicketLine.update({ where: { id: line.id }, data: fields });
@@ -808,7 +811,7 @@ async function serviceCharge(env: OpsEnv) {
   if (!t.serviceChargeType) throw bad('POS_NO_SERVICE_CHARGE', tmsg('Adisyonda servis ücreti yok.'));
   const amount = t.serviceChargeTotal;
   const r = await takeReason(env, 'DISCOUNT');
-  await gate(env, { action: 'DISCOUNT', amount, summary: `Servis ücreti kaldırıldı (${tl(amount)}) · ${r.reason}` });
+  await gate(env, { action: 'DISCOUNT', amount, summary: `Servis ücreti kaldırıldı (${tl(amount, env)}) · ${r.reason}` });
   Object.assign(env.ticketData, { serviceChargeType: null, serviceChargeValue: null, serviceChargeRemoved: true });
   env.event.amount = amount;
   return { action: 'REMOVE', amount, from: { type: t.serviceChargeType, value: t.serviceChargeValue }, reason: r.reason, ...(r.note ? { note: r.note } : {}) };
@@ -836,7 +839,7 @@ async function priceOverride(env: OpsEnv) {
   }
   const r = await takeReason(env, 'PRICE');
   const what = plan.changes.length === 1 ? plan.changes[0].line.name : `${plan.changes.length} kalem`;
-  const summary = `Fiyat: ${what} → ${tl(unitPrice)} · ${r.reason}`;
+  const summary = `Fiyat: ${what} → ${tl(unitPrice, env)} · ${r.reason}`;
   const needsIncrease = plan.increase && !ctx.access.coversBranch(ACTION_PERMISSION.PRICE_INCREASE, branchOf(ctx));
   const dropApproval = plan.totalDrop > 0 && await gate(env, { action: 'PRICE_DROP', amount: plan.totalDrop, percent: plan.maxPercent, summary, needsIncrease });
   if (plan.increase && !dropApproval) await gate(env, { action: 'PRICE_INCREASE', amount: 0, summary });
@@ -875,7 +878,7 @@ async function cancelTicket(env: OpsEnv) {
   const allDraft = env.top.every((l) => isDraft(l, t, ctx.membershipId));
   const r = allDraft ? await takeReason(env, 'CANCEL', { optional: true }) : await takeReason(env, 'CANCEL');
   const amount = t.total;
-  if (!allDraft) await gate(env, { action: 'TICKET_CANCEL', amount, summary: `Adisyon iptali #${t.number} (${tl(amount)}) · ${r.reason}` });
+  if (!allDraft) await gate(env, { action: 'TICKET_CANCEL', amount, summary: `Adisyon iptali #${t.number} (${tl(amount, env)}) · ${r.reason}` });
   Object.assign(env.ticketData, { status: 'CANCELLED', closedAt: now, closedByName: ctx.staffName, cancelReason: r.reason, cancelNote: r.note, cancelledByName: ctx.staffName, billRequestedAt: null, payingAt: null, ...NO_LOCK });
   // Kalemler adisyonda kalır: satış kaydı "iptal" olarak ürünleriyle görünür. Kalan adet sayaçları geri döner.
   await lockCounters(env.tx, ctx, env.top.map((l) => l.menuItemId), false);
@@ -1283,7 +1286,7 @@ async function runBulk(env: OpsEnv, dtos: TicketCommandDto[], label: string): Pr
   if (collect.length) {
     const percents = collect.flatMap((i) => (i.percent === undefined ? [] : [i.percent]));
     const amount = sum(collect);
-    await gate(env, { ...collect[0], amount, count: collect.length, ...(percents.length ? { percent: Math.max(...percents) } : {}), summary: `${label}: ${collect.length} kalem (${tl(amount)})${env.dto.reason ? ` · ${env.dto.reason}` : ''}` });
+    await gate(env, { ...collect[0], amount, count: collect.length, ...(percents.length ? { percent: Math.max(...percents) } : {}), summary: `${label}: ${collect.length} kalem (${tl(amount, env)})${env.dto.reason ? ` · ${env.dto.reason}` : ''}` });
   }
   const [first, ...rest] = done;
   env.event.amount = first.amount;
