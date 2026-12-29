@@ -1,8 +1,10 @@
 /** POS-2 geriye dönük (d1c): seçim grubu detayında seçenek malzemeleri; grubu geçici kapatma. */
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, UploadedFile, UseInterceptors } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
+import { PosItemImageInterceptor } from './catalog-tools.controller';
+import type { ImageUpload } from './catalog-tools.service';
 import { PosOptionRecipesService } from './option-recipes.service';
 import { PosOptionsService } from './options.service';
 import { PosOptionPricesService } from './option-prices.service';
@@ -29,6 +31,20 @@ export class PosOptionExtrasController {
   @RequirePermission('POS_MANAGE')
   optionRecipes(@CurrentAccess() access: Access, @Id() id: string) {
     return this.recipes.recipes(access, id);
+  }
+
+  @Post('options/:id/image')
+  @HttpCode(200)
+  @RequirePermission('POS_MANAGE')
+  @UseInterceptors(PosItemImageInterceptor)
+  setImage(@CurrentAccess() access: Access, @Id() id: string, @UploadedFile() file: ImageUpload | undefined) {
+    return this.options.setOptionImage(access, id, file);
+  }
+
+  @Delete('options/:id/image')
+  @RequirePermission('POS_MANAGE')
+  removeImage(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.options.removeOptionImage(access, id);
   }
 
   @Put('option-groups/:id/options/:optionId/recipe')

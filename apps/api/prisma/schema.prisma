@@ -9591,6 +9591,8 @@ model PosOption {
   printBill    Boolean @default(true) @map("print_bill")
   /// false: mutfak fişine yazılmaz; mutfak ekranında görünür.
   printKitchen Boolean @default(true) @map("print_kitchen")
+  /// Görselin dosya anahtarı; boşsa kategoriden gelen seçenek ürününün görselini gösterir.
+  imageKey     String? @map("image_key")
 
   account Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
   group   PosOptionGroup @relation(fields: [accountId, groupId], references: [accountId, id], onDelete: Cascade)

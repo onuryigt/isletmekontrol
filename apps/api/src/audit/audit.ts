@@ -754,6 +754,8 @@ export const AUDIT_ACTIONS = {
   // D1b: katalog ekleri (kopyalama, kategori görseli, toplu fiyatı geri alma)
   'pos.item_copied': 'Ürün kopyalandı',
   'pos.menu_category_copied': 'Kategori kopyalandı',
+  'pos.option_image_set': 'Seçenek görseli yüklendi',
+  'pos.option_image_removed': 'Seçenek görseli kaldırıldı',
   'pos.menu_category_image_set': 'Kategori görseli yüklendi',
   'pos.menu_category_image_removed': 'Kategori görseli kaldırıldı',
   'pos.prices_bulk_undone': 'Toplu fiyat değişikliği geri alındı',

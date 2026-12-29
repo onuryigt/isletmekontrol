@@ -38,6 +38,8 @@ export interface CatalogOption {
   taxRateBp?: number;
   /** Boyun çarpanı, binde (1500 = 1,5 porsiyon). Boşsa boy yalnız fark ekler. */
   multiplierMilli?: number;
+  /** Seçeneğin görseli (yoksa kategoriden geldiği ürünün görseli). */
+  imageUrl?: string;
   /** Stok reçetesindeki bir opsiyona bağlı (satış kaydında ayrı satır yazılır). */
   linked?: boolean;
 }

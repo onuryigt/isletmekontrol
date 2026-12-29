@@ -72,11 +72,27 @@ describe('para kaydından sonra para birimi', () => {
     expect((await k.kit.api(k.A).patch('/businesses/' + other.id).send({ currency: 'EUR' }).expect(200)).body.currency).toBe('EUR');
   });
 
-  it.each([
+  it.each<[string, (id: string) => Promise<void | (() => Promise<unknown>)>]>([
     ['cari borcu', async (id: string) => { await entry(id); }],
     ['hediye kartı bakiyesi', async (id: string) => {
       await k.db.query("INSERT INTO pos_gift_card_groups(id,account_id,business_id,party_id,name,created_by_name) VALUES($1,$2,$3,$4,'Hediye','Deneme')", [id, k.A.accountId, k.A.businessId, party]);
       await k.db.query("INSERT INTO pos_gift_cards(id,account_id,business_id,group_id,number,balance,balance_day) VALUES($1,$2,$3,$4,'A123',5000,now())", [randomUUID(), k.A.accountId, k.A.businessId, id]);
+    }],
+    ['elle kasa sayımı', async (id: string) => {
+      const branch = randomUUID();
+      await k.db.query("INSERT INTO branches(id,account_id,business_id,name,updated_at) VALUES($1,$2,$3,'Sayım',now())", [branch, k.A.accountId, k.A.businessId]);
+      await k.db.query("INSERT INTO count_templates(id,account_id,business_id,name,updated_at) VALUES($1,$2,$3,'Kasa',now())", [id, k.A.accountId, k.A.businessId]);
+      await k.db.query("INSERT INTO count_template_items(id,account_id,template_id,kind,name,updated_at) VALUES($1,$2,$1,'CASH','Nakit',now())", [id, k.A.accountId]);
+      await k.db.query("INSERT INTO count_sessions(id,account_id,business_id,branch_id,template_id,template_name,business_date,counted_by_id,counted_by_name) VALUES($1,$2,$3,$4,$1,'Kasa',now(),$1,'Deneme')", [id, k.A.accountId, k.A.businessId, branch]);
+      await k.db.query("INSERT INTO count_entries(id,account_id,session_id,item_id,kind,name,expectation,counted_amount) VALUES($1,$2,$1,$1,'CASH','Nakit','NONE',9000)", [id, k.A.accountId]);
+    }],
+    ['ödenen prim', async (id: string) => {
+      await k.db.query("INSERT INTO bonus_plans(id,account_id,business_id,name,kind,updated_at) SELECT $1,$2,$3,'Prim',(enum_range(NULL::\"BonusPlanKind\"))[1],now()", [id, k.A.accountId, k.A.businessId]);
+      await k.db.query("INSERT INTO bonus_payouts(id,account_id,plan_id,membership_id,period_start,period_end,value,amount,paid_by_name) SELECT $1,$2,$1,id,now(),now(),1,9000,'Deneme' FROM memberships WHERE account_id = $2 LIMIT 1", [id, k.A.accountId]);
+    }],
+    ['birime bağlı olmayan kişinin avansı', async (id: string) => {
+      await k.db.query("INSERT INTO staff_ledger_entries(id,account_id,membership_id,kind,category,amount,entry_date,created_by_name,updated_at) SELECT $1,$2,m.id,'PAYMENT','ADVANCE',9000,now(),'Deneme',now() FROM memberships m WHERE m.account_id = $2 AND NOT EXISTS (SELECT 1 FROM membership_units u WHERE u.membership_id = m.id) LIMIT 1", [id, k.A.accountId]);
+      return () => k.db.query('DELETE FROM staff_ledger_entries WHERE id = $1', [id]);
     }],
   ])('tek başına %s de kilitler', async (_, add) => {
     const id = randomUUID();
@@ -85,8 +101,9 @@ describe('para kaydından sonra para birimi', () => {
     k.A.businessId = other;
     try {
       await patch({ currency: 'TRY' }).expect(200);
-      await add(id);
+      const undo = await add(id);
       await blocked();
+      if (undo) await undo();
     } finally { k.A.businessId = first; }
   });
 

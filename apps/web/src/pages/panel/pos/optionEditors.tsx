@@ -42,7 +42,7 @@ import { groupProblem, marginStatus, netPrice, optionRowProblems, POS_GROUPS_INV
 import { i18nPayload, type Lang } from '../../../lib/posCatalog';
 import { sourceCategoryChoices, sourceItemsOf } from '../../../lib/posOptionPages';
 import { useAccountMutation } from '../../../lib/queries';
-import { I18nFields } from './CatalogExtras';
+import { I18nFields, ItemImageField } from './CatalogExtras';
 import { PromptI18nFields } from './optionShared';
 import { useNarrow } from './common';
 import { draggingSx, useSortable } from './Sortable';
@@ -77,6 +77,8 @@ interface OptionRow {
   /** Hesap ve mutfak fişinde yazılsın mı. */
   printBill: boolean;
   printKitchen: boolean;
+  /** Kayıtlı görsel; sunucu göndermiyorsa undefined (alan çıkmaz). */
+  imageUrl?: string | null;
   /** Boy çarpanının giriş metni; boş: çarpan yok. */
   multiplier: string;
   /** Merkezden ayrı fiyatı olan şubeler. */
@@ -163,6 +165,7 @@ function rowFromOption(o: OptionGroupAdmin['options'][number]): OptionRow {
     taxRateBp: o.taxRateBp ?? null,
     printBill: o.printBill ?? true,
     printKitchen: o.printKitchen ?? true,
+    imageUrl: o.imageUrl,
     multiplier: o.multiplier == null ? '' : String(o.multiplier).replace('.', ','),
     branchIds: (o.branchPrices ?? []).map((p) => p.branchId),
     i18n: o.nameI18n ?? {},
@@ -344,7 +347,10 @@ export function OptionGroupDialog({
       if (r.id && r.stockChanged) o.stockOptionId = r.stock?.id ?? null;
       if (portion) o.barcode = r.barcode.trim() || null;
       if (canTax) o.taxRateBp = r.taxRateBp;
-      if (!portion) Object.assign(o, { printBill: r.printBill, printKitchen: r.printKitchen });
+      // Fiş tercihi yalnız değiştiyse gider (gönderilmeyen alan sunucuda korunur).
+      const saved = group?.options.find((x) => x.id === r.id);
+      if (!portion && r.printBill !== (saved?.printBill ?? true)) o.printBill = r.printBill;
+      if (!portion && r.printKitchen !== (saved?.printKitchen ?? true)) o.printKitchen = r.printKitchen;
       if (canMultiply) o.multiplier = multiplierOf(r.multiplier, multiplierMax);
       const names = r.sourced ? null : i18nPayload(r.i18n, r.i18nInitial);
       if (names) o.nameI18n = names;
@@ -663,6 +669,9 @@ export function OptionGroupDialog({
                               {!!parsed[i].priceDelta && !r.printBill && <Typography variant="caption" color="text.secondary">{translate('Ücretli seçenek hesapta hep yazılır.')}</Typography>}
                             </Stack>
                           )}
+                          {r.id && r.imageUrl !== undefined && (
+                            <ItemImageField compact itemId={r.id} imageUrl={r.imageUrl} endpoint={`/pos/options/${r.id}/image`} label={translate('{etiket} görseli', { etiket: label })} noun={translate('Seçenek')} invalidate={POS_GROUPS_INVALIDATE} />
+                          )}
                           {r.stock && <OptionCostHint cost={r.stock.cost} delta={parsed[i].priceDelta} taxBp={r.taxRateBp ?? taxBp} multiplied={!!times} />}
                           {!!times && (
                             <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0 }}>
@@ -682,6 +691,11 @@ export function OptionGroupDialog({
                   );
                 })}
               </Stack>
+              {rows.some((r) => !r.id) && (
+                <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }}>
+                  {translate('Yeni eklenen satıra görsel, grup kaydedildikten sonra yüklenir.')}
+                </Typography>
+              )}
               <Button startIcon={<AddIcon />} onClick={() => addRow()} sx={{ mt: 1 }}>
                 {portion ? translate('Boy ekle') : translate('Seçenek ekle')}
               </Button>

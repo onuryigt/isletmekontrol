@@ -51,6 +51,17 @@ it('kategori yolu yoksa eski düz liste', () => {
   expect(sections).toEqual([{ path: '', items: [{ category: 'A' }, { category: 'B' }] }]);
 });
 
+it('seçeneğin görseli adının yanında durur; görseli olmayan yalnız adıyla', () => {
+  const options = [{ id: 'buz', name: 'Buz', active: true, isDefault: false, priceDelta: 0, imageUrl: '/pos/images/a/buz.webp' }, { id: 'limon', name: 'Limon', active: true, isDefault: false, priceDelta: 0 }];
+  const groups = [{ id: 'g', name: 'Yanında', kind: 'OPTION', minSelect: 0, maxSelect: null, allowRepeat: false, options }];
+  const m = { ...menu, ticketToken: 't', table: 'M1', style: { orders: true }, items: [{ ...menu.items[0], groups }] } as unknown as Menu;
+  const { container } = render(<GuestMenu menu={m} api={{ get: vi.fn(), post: vi.fn().mockResolvedValue({}) }} />);
+  fireEvent.click(within(container).getByRole('button', { name: /^Latte/ }));
+  const label = (name: string) => within(container).getByRole('checkbox', { name, hidden: true }).closest('label')!;
+  expect(label('Buz').querySelector('img')).toHaveAttribute('src', expect.stringContaining('/pos/images/a/buz.webp'));
+  expect(label('Limon').querySelector('img')).toBeNull();
+});
+
 describe('ürün etiketleri (docs/sozlesme/urun-etiketleri.md)', () => {
   const tagged = {
     ...menu,

@@ -10,8 +10,11 @@ const SCOPE = {
   business: 't.business_id = $B',
   branch: 't.branch_id IN (SELECT id FROM branches WHERE business_id = $B)',
   transfer: '$B IN (t.source_business_id, t.target_business_id)',
-  // Avans ve maaş ödemesi kişiye yazılır; kişinin çalıştığı işletme ya da şubeden bulunur.
-  member: 't.membership_id IN (SELECT membership_id FROM membership_units WHERE business_id = $B OR branch_id IN (SELECT id FROM branches WHERE business_id = $B))',
+  // Avans ve maaş ödemesi kişiye yazılır; kişinin çalıştığı işletme ya da şubeden bulunur. Hiçbir birime bağlı
+  // olmayan kişinin (hesap yetkilisi, birimden çıkarılan) kaydı hesabın bütün işletmelerinde sayılır.
+  member: '(t.membership_id IN (SELECT membership_id FROM membership_units WHERE business_id = $B OR branch_id IN (SELECT id FROM branches WHERE business_id = $B)) OR NOT EXISTS (SELECT 1 FROM membership_units u WHERE u.membership_id = t.membership_id))',
+  count: 't.session_id IN (SELECT id FROM count_sessions WHERE business_id = $B)',
+  bonusPlan: 't.plan_id IN (SELECT id FROM bonus_plans WHERE business_id = $B)',
 } as const;
 
 /**
@@ -31,7 +34,8 @@ const LOCKS: { [table: string]: keyof typeof SCOPE | [keyof typeof SCOPE, string
   // Finans
   cash_closings: 'business', manual_revenues: 'business', expenses: 'business', recurring_costs: 'business', other_payments: 'business', ledger_invoices: 'business', ledger_payment_plans: 'business',
   ledger_payment_promises: 'business', cheques: 'business', fixed_assets: 'business', tax_calendar_entries: ['business', 't.amount IS NOT NULL OR t.paid_amount IS NOT NULL'],
-  franchise_ledger_entries: 'branch', franchise_fee_bills: 'branch', bonus_shares: 'business', staff_ledger_entries: 'member',
+  franchise_ledger_entries: 'branch', franchise_fee_bills: 'branch', bonus_shares: 'business', bonus_payouts: ['bonusPlan', 't.amount <> 0'], staff_ledger_entries: 'member',
+  count_entries: ['count', 't.counted_amount IS NOT NULL OR t.opening_amount IS NOT NULL OR t.cash_out_total <> 0'],
   // Stok ve satın alma
   stock_entries: 'business', stock_movements: ['business', 't.unit_cost IS NOT NULL'], stock_cost_records: 'business', stock_transfers: 'transfer', stock_cuttings: 'business',
   production_work_orders: 'business', purchase_orders: 'business',
@@ -52,8 +56,16 @@ export const FREE_TABLES = [
   'pos_day_closes', 'pos_account_allocations', 'pos_approvals', 'pos_approval_requests', 'pos_cash_limit_breaches', 'pos_till_cash_alerts', 'pos_ticket_reviews', 'pos_accounting_runs', 'pos_accounting_transfers',
   'branch_sales_target_results', 'branch_sales_alerts', 'recurring_cost_occurrences', 'stock_daily_totals', 'stock_wastes', 'stock_counts', 'accounting_periods', 'vat_declaration_locks', 'mobile_payment_refunds',
   'bonus_share_tip_days', 'franchise_statement_acks', 'ledger_invoice_disputes', 'ledger_due_reminder_sends', 'invoice_read_items',
+  // Üst kaydıyla birlikte doğar; üst kayıt zaten kilitler ya da yukarıda serbesttir.
+  'sale_items', 'sale_payments', 'sale_removed_items', 'sale_void_payments', 'cash_closing_lines', 'ledger_invoice_lines', 'ledger_allocations', 'ledger_payment_plan_installments', 'ledger_statement_letters',
+  'stock_entry_lines', 'stock_count_lines', 'stock_transfer_lines', 'stock_cutting_lines', 'incoming_einvoice_lines', 'pos_ticket_lines', 'pos_ticket_payments', 'pos_ticket_events', 'production_work_order_events',
+  'purchase_order_lines', 'purchase_receipt_lines', 'purchase_invoice_line_links', 'bonus_share_lines', 'pos_gift_card_batches',
+  // İşletmeye bağlı olmayan ayar: yeni birimle yeniden düzenlenir.
+  'member_pay_rates', 'count_template_items', 'stock_recipe_options', 'stock_recipe_costs', 'pos_options', 'pos_set_menu_slot_items', 'pos_price_list_prices', 'sales_report_settings',
+  // Roof POS aboneliği ve yapay zekâ hakkı: işletmenin parası değil.
+  'payments', 'invoices', 'ai_credit_entries', 'ai_own_keys',
   // Para değil: kişi sayısı ve puan.
-  'mobile_push_campaigns', 'inspection_survey_responses',
+  'mobile_push_campaigns', 'inspection_survey_responses', 'pos_qr_feedback_answers', 'training_attempts',
 ];
 
 /** İşletmede birimsiz saklanan bir para kaydı var mı. */

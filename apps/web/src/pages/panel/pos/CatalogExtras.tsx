@@ -82,6 +82,8 @@ export function ItemImageField({
   label = translate('Görsel'),
   noun = translate('Ürün'),
   resultKey = 'imageUrl',
+  invalidate = POS_MENU_INVALIDATE,
+  compact,
 }: {
   itemId: string | null;
   imageUrl: string | null;
@@ -92,6 +94,9 @@ export function ItemImageField({
   noun?: string;
   /** menu2: yanıttaki görsel alanı (kiosk görselinde `kioskImageUrl`). */
   resultKey?: 'imageUrl' | 'kioskImageUrl';
+  invalidate?: typeof POS_MENU_INVALIDATE;
+  /** Liste satırında: küçük kutu, biçim notu yok. */
+  compact?: boolean;
 }) {
   const path = endpoint ?? `/pos/menu/items/${itemId}/image`;
   const ds = useDs();
@@ -106,8 +111,8 @@ export function ItemImageField({
     const ext = blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg';
     form.append('file', blob, `urun.${ext}`);
     return api.upload<Partial<Record<'imageUrl' | 'kioskImageUrl', string | null>>>(path, form);
-  }, POS_MENU_INVALIDATE);
-  const remove = useAccountMutation((api) => api.delete<{ imageUrl: null }>(path), POS_MENU_INVALIDATE);
+  }, invalidate);
+  const remove = useAccountMutation((api) => api.delete<{ imageUrl: null }>(path), invalidate);
   const previewUrl = useMemo(() => (pending && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(pending) : null), [pending]);
   useEffect(() => () => void (previewUrl && URL.revokeObjectURL?.(previewUrl)), [previewUrl]);
   const shown = previewUrl ?? (current ? imageSrc(current) : null);
@@ -142,7 +147,7 @@ export function ItemImageField({
         {label}
       </Typography>
       <Stack direction="row" spacing={1.5} alignItems="center">
-        <Box sx={{ width: 96, height: 72, borderRadius: 2, border: `1px solid ${ds.line2}`, bgcolor: ds.surface2, overflow: 'hidden', display: 'grid', placeItems: 'center', flex: 'none' }}>
+        <Box sx={{ width: compact ? 56 : 96, height: compact ? 44 : 72, borderRadius: 2, border: `1px solid ${ds.line2}`, bgcolor: ds.surface2, overflow: 'hidden', display: 'grid', placeItems: 'center', flex: 'none' }}>
           {shown ? <Box component="img" src={shown} alt={translate('{noun} görseli ön izlemesi', { noun })} sx={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <ImageOutlinedIcon sx={{ color: ds.ink3 }} aria-hidden />}
         </Box>
         <Stack spacing={0.5} alignItems="flex-start">
@@ -156,9 +161,9 @@ export function ItemImageField({
               </Button>
             )}
           </Stack>
-          <Typography variant="caption" color="text.secondary">
+          {!compact && <Typography variant="caption" color="text.secondary">
             {translate('JPEG, PNG ya da WebP; en çok 2 MB. Yüklemeden önce 800 piksele küçültülür.')}{!itemId && pending ? translate(' {noun} kaydedilince yüklenir.', { noun }) : ''}
-          </Typography>
+          </Typography>}
         </Stack>
       </Stack>
       <input
@@ -166,7 +171,7 @@ export function ItemImageField({
         type="file"
         accept={IMAGE_TYPES.join(',')}
         hidden
-        aria-label={resultKey === 'kioskImageUrl' ? translate('{etiket} dosyası', { etiket: label }) : translate('Görsel dosyası')}
+        aria-label={compact || resultKey === 'kioskImageUrl' ? translate('{etiket} dosyası', { etiket: label }) : translate('Görsel dosyası')}
         onChange={(e) => {
           void pick(e.target.files?.[0]);
           e.target.value = '';

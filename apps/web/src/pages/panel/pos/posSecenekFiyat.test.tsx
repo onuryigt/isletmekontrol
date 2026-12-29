@@ -237,10 +237,28 @@ describe('seçenekte KDV ve boy çarpanı', () => {
     await user.click(box('Şarap', 'mutfak'));
     await user.click(dialog.getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('PATCH', `/pos/option-groups/${SOS}`)).toHaveLength(1));
-    expect((api.find('PATCH', `/pos/option-groups/${SOS}`)[0].body as { options: unknown[] }).options).toEqual([
-      expect.objectContaining({ id: KETCAP, printBill: false, printKitchen: true }),
-      expect.objectContaining({ id: SARAP, printBill: true, printKitchen: false }),
-    ]);
+    // Değişmeyen tercih gönderilmez.
+    const { options } = api.find('PATCH', `/pos/option-groups/${SOS}`)[0].body as { options: { id: string; printBill?: boolean; printKitchen?: boolean }[] };
+    expect(options.map((o) => [o.id, o.printBill, o.printKitchen])).toEqual([[KETCAP, false, undefined], [SARAP, undefined, false]]);
+  });
+
+  it('kayıtlı seçeneğe görsel satırından yüklenir ve kaldırılır; yeni satıra kayıttan sonra', async () => {
+    const user = userEvent.setup();
+    const path = `/pos/options/${KETCAP}/image`;
+    const withImages = [group({ options: [option(KETCAP, 'Ketçap', { imageUrl: null }), option(SARAP, 'Şarap', { imageUrl: '/pos/images/a/b.webp' })] })];
+    const { api } = renderApp(PAGE, { ...signedIn, routes: routes({ 'GET /pos/option-groups': { groups: withImages, ...caps }, [`POST ${path}`]: { imageUrl: '/pos/images/a/c.png' }, [`DELETE ${path}`]: { imageUrl: null } }) });
+    const dialog = await edit(user, 'Yanında');
+    const field = within(dialog.getByRole('group', { name: 'Ketçap görseli' }));
+    expect(within(dialog.getByRole('group', { name: 'Şarap görseli' })).getByRole('img')).toHaveAttribute('src', expect.stringContaining('/pos/images/a/b.webp'));
+    expect(field.queryByRole('img')).toBeNull();
+    await user.upload(field.getByLabelText('Ketçap görseli dosyası'), new File(['x'], 'k.png', { type: 'image/png' }));
+    await waitFor(() => expect(api.find('POST', path)).toHaveLength(1));
+    await user.click(await field.findByRole('button', { name: 'Görseli kaldır' }));
+    await waitFor(() => expect(api.find('DELETE', path)).toHaveLength(1));
+    expect(dialog.queryByText(/grup kaydedildikten sonra yüklenir/)).toBeNull();
+    await user.click(dialog.getByRole('button', { name: 'Seçenek ekle' }));
+    expect(dialog.getByText('Yeni eklenen satıra görsel, grup kaydedildikten sonra yüklenir.')).toBeInTheDocument();
+    expect(dialog.getAllByRole('group', { name: /görseli$/ })).toHaveLength(2);
   });
 
   it('boya çarpan yazılır; aralık denetlenir, stok bağı varken uyarılır', async () => {

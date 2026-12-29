@@ -5,6 +5,7 @@ import type { Dictionary } from '../../languages';
 const dict: Dictionary = {
   '{ad}: bu şubede favori': '{ad}: избранное в этом филиале',
   '{email} adresine onay bağlantısı gönderdik. Bağlantıya tıklayınca adresiniz değişir ve doğrulanır.': 'Мы отправили ссылку для подтверждения на {email}. Перейдите по ней, чтобы изменить и подтвердить адрес.',
+  '{etiket} görseli': 'Изображение: {etiket}',
   '{etiket}: hesap fişinde yaz': '{etiket}: печатать в счёте',
   '{etiket}: mutfak fişinde yaz': '{etiket}: печатать в кухонном чеке',
   '{menu} kendi sırasıyla görünür; ortak sıra değişince etkilenmez.': '{menu}: свой порядок, изменения общего порядка на него не влияют.',
@@ -105,6 +106,7 @@ const dict: Dictionary = {
   'Yanıt süzgeci': 'Фильтр ответов',
   'Yanıtlar yükleniyor…': 'Загрузка ответов…',
   'Yanlış işletmede olabilirsiniz': 'Возможно, вы не в том заведении',
+  'Yeni eklenen satıra görsel, grup kaydedildikten sonra yüklenir.': 'Изображение для новой строки можно добавить после сохранения группы.',
   'Yeni|görüş': 'Новый',
   'Yıldız, ürünü yalnız bu şubenin satış ekranında Favoriler sekmesine koyar ya da oradan çıkarır.': 'Звезда добавляет товар на вкладку «Избранное» или убирает его только на экране продаж этого филиала.',
   'Yukarı ve aşağı': 'Вверх и вниз',

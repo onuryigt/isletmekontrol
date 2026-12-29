@@ -1,4 +1,4 @@
--- Seçeneğin fişte görünmesi (docs/sozlesme/secenek-fis-tercihi.md): varsayılan bugünkü davranış, hepsi yazılır.
+-- Seçeneğin fişte görünmesi ve görseli (docs/sozlesme/secenek-fis-tercihi.md): varsayılan bugünkü davranış, hepsi yazılır, görsel yok.
 -- Kilit kısa beklenir; alınamazsa eldeki bırakılıp yeniden denenir, satış uzun süre beklemez.
 DO $$
 DECLARE
@@ -19,4 +19,5 @@ END $$;
 
 ALTER TABLE pos_options
   ADD COLUMN print_bill boolean NOT NULL DEFAULT true,
-  ADD COLUMN print_kitchen boolean NOT NULL DEFAULT true;
+  ADD COLUMN print_kitchen boolean NOT NULL DEFAULT true,
+  ADD COLUMN image_key text;

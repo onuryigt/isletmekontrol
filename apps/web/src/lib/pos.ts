@@ -373,6 +373,8 @@ export interface OptionAdmin {
   printBill?: boolean;
   /** false: mutfak fişine yazılmaz, mutfak ekranında görünür. Eski yanıtta yok. */
   printKitchen?: boolean;
+  /** Misafir menüsünde ve kioskta adının yanında duran görsel. Eski yanıtta yok. */
+  imageUrl?: string | null;
   /** Boyun çarpanı (1,5 porsiyon); null: yok. Eski yanıtta yok. */
   multiplier?: number | null;
   /** Merkezden ayrı fiyatı olan şubeler. Eski yanıtta yok. */
@@ -691,7 +693,7 @@ export interface SaleOptionGroup {
   minSelect: number;
   maxSelect: number | null;
   allowRepeat: boolean;
-  options: { id: string; name: string; priceDelta: number; multiplier?: number | null; isDefault: boolean; /** POS-3: tükendi (pencerede pasif). */ soldOut?: boolean }[];
+  options: { id: string; name: string; priceDelta: number; multiplier?: number | null; isDefault: boolean; /** POS-3: tükendi (pencerede pasif). */ soldOut?: boolean; /** Seçeneğin görseli (yoksa gelmez). */ imageUrl?: string }[];
   /**
    * POS-2b: bu üründe grup yalnız bu seçeneklerden biri seçiliyken sorulur.
    * Pakette gelmez (koşul ürünün bağına aittir); `resolveGroups` ürünün
