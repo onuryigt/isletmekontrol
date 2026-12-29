@@ -116,3 +116,50 @@ it.each([false, true])('geç gelen geri alma yanıtı yeni adisyon sürümünü 
   expect(onTicket).toHaveBeenCalledTimes(1);
   expect(onResult).not.toHaveBeenCalled();
 });
+
+it('geri alma düğmesi ve onayı ana para biriminde, alınan döviz kendi biriminde gösterilir', () => {
+  const { update } = start({ ...before, payments: [{ ...before.payments[0], foreign: { code: 'EUR', amount: 1000, rate: 1.25 }, tendered: 1250, change: 150 }] });
+  update({ currency: 'USD' });
+  expect(action()).toHaveAccessibleName(/\$10,00/);
+  fireEvent.click(action()!);
+  const dialog = screen.getByRole('dialog', { name: 'Silinen ödemeyi geri al' });
+  expect(dialog).toHaveTextContent('$10,00');
+  expect(dialog).toHaveTextContent('$1,00');
+  expect(dialog).toHaveTextContent('€10,00');
+  expect(dialog).toHaveTextContent('$1,50');
+  expect(dialog).not.toHaveTextContent('₺');
+});
+
+it('işletme para birimi değişince eski geri alma onayı kapanır', () => {
+  const { update, run } = start();
+  update({ currency: 'USD' });
+  fireEvent.click(action()!);
+  update({ currency: 'TRY' });
+  expect(screen.queryByText('Kaydı geri al')).toBeNull();
+  expect(run).not.toHaveBeenCalled();
+});
+
+const euro = { code: 'EUR', amount: 1000, rate: 1.25 };
+const euroCash = { foreign: euro, tendered: 1250, change: 150 };
+it.each([
+  { foreign: { ...euro, amount: 1001 } },
+  { foreign: { ...euro, rate: 1.26 } },
+  { foreign: { ...euro, code: 'GBP' } },
+  { foreign: null },
+  { tendered: 1251 },
+  { change: 149 },
+])('geri alınan nakit ayrıntısı farklıysa başarı göstermez %#', async patch => {
+  const { run, notify } = start({ ...before, payments: [{ ...before.payments[0], ...euroCash }] });
+  run.mockResolvedValue({ ...next, payments: [{ ...next.payments[0], ...euroCash, ...patch }] });
+  fireEvent.click(action()!); fireEvent.click(confirm());
+  await waitFor(() => expect(notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning' })));
+  expect(run).toHaveBeenCalledTimes(1);
+});
+
+it('aynı döviz ve para üstü ile geri alınan ödemeyi doğrular', async () => {
+  const { run, notify } = start({ ...before, payments: [{ ...before.payments[0], ...euroCash }] });
+  run.mockResolvedValue({ ...next, payments: [{ ...next.payments[0], ...euroCash }] });
+  fireEvent.click(action()!); fireEvent.click(confirm());
+  await waitFor(() => expect(notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' })));
+  expect(run).toHaveBeenCalledExactlyOnceWith({ type: 'PAYMENT_RESTORE', paymentId: 'p' });
+});

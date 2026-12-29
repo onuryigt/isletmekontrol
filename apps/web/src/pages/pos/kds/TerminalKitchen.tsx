@@ -13,7 +13,7 @@ import type { PosSettingsValues } from '../../../lib/posFloor';
 import { Check, Pick, Row, callKinds, names } from '../../panel/pos/KitchenPanel';
 import { ring, useClock } from '../deviceScreen';
 import type { Display } from '../display/CustomerDisplayPage';
-import { lastChange, paymentQr } from '../payment/paymentModel';
+import { lastChange, paymentQr, paymentStatus } from '../payment/paymentModel';
 import { connectLive } from '../liveStream';
 import { newOpId, type PosApi } from '../posApi';
 
@@ -40,7 +40,7 @@ interface Events {
 const Ctx = createContext<Events>({ calls: [], revision: 0, refresh: () => { } });
 export const useStationEvents = () => useContext(Ctx);
 
-export function KitchenEvents({ api, settings, children }: { api: PosApi; settings: PosSettingsValues; children: ReactNode }) {
+export function KitchenEvents({ api, settings, children, currency }: { currency?: string; api: PosApi; settings: PosSettingsValues; children: ReactNode }) {
   const [status, set] = useState<Status>();
   const [calls, list] = useState<Call[]>([]);
   const [routing, setRouting] = useState<{ api: PosApi; enabled: boolean }>();
@@ -65,14 +65,14 @@ export function KitchenEvents({ api, settings, children }: { api: PosApi; settin
   // Never retain or replay a cart after its SaleScreen has unmounted.
   const saleMounted = useRef(false);
   const idle = () => channel.current?.postMessage(background.current && navigator.onLine
-    ? { ...background.current, mode: 'IDLE', serverNow: new Date().toISOString() } : null);
+    ? { ...background.current, currency, mode: 'IDLE', serverNow: new Date().toISOString() } : null);
   const project = (data: Display | null) => {
     saleMounted.current = !!data;
     if (!data) return idle();
     const options = background.current;
     if (!options || !navigator.onLine) return channel.current?.postMessage(null);
     const state = options.showTicket ? data : { mode: 'IDLE', serverNow: data.serverNow };
-    channel.current?.postMessage({ ...state, ...options });
+    channel.current?.postMessage({ ...state, ...options, currency: data.currency ?? currency });
   };
   useEffect(() => {
     if (!windowKey) return;
@@ -89,7 +89,7 @@ export function KitchenEvents({ api, settings, children }: { api: PosApi; settin
     const timer = setInterval(load, 15000);
     const heartbeat = setInterval(() => { if (!saleMounted.current) idle(); }, 2000);
     return () => { active = false; clearInterval(timer); clearInterval(heartbeat); };
-  }, [windowKey, api]);
+  }, [windowKey, api, currency]);
   const second = () => {
     channel.current?.postMessage(null);
     channel.current?.close();
@@ -160,7 +160,7 @@ export function CallBadge({ id }: { id: string }) {
     {call && <Box component="span" sx={{ fontWeight: 700 }}>Çağrı: <span>{call.kindLabel}</span></Box>}</>;
 }
 
-export function useKitchenTicket(api: PosApi, ticket: Ticket | null | undefined, paying: boolean, paid: Ticket | null) {
+export function useKitchenTicket(api: PosApi, ticket: Ticket | null | undefined, paying: boolean, paid: Ticket | null, currency?: string) {
   const events = useStationEvents();
   const [summary, set] = useState<Summary>();
   const id = ticket?.id;
@@ -176,6 +176,7 @@ export function useKitchenTicket(api: PosApi, ticket: Ticket | null | undefined,
   }, [api, id, ticket?.version, events.revision]);
   const mode = paid ? 'DONE' : !ticket ? 'IDLE' : paying ? 'PAYING' : 'CART';
   const t = paid ?? ticket;
+  const last = t?.payments?.filter(p => paymentStatus(p) === 'SUCCESS').at(-1)?.foreign;
   const changeDue = paid ? lastChange(paid) : undefined;
   // Terminal karekodu ilk bekleme bildiriminden sonra aynı adisyon sürümüne yazabilir.
   const qrPayment = mode === 'PAYING' ? t?.payments.filter(p => p.source === 'QR').at(-1) : undefined;
@@ -183,14 +184,16 @@ export function useKitchenTicket(api: PosApi, ticket: Ticket | null | undefined,
   project.current = events.project;
   useEffect(() => {
     const update = () => project.current?.({
-      mode, serverNow: new Date().toISOString(), business: { name: '' }, slides: [], wifi: [], changeDue,
+      mode, currency, serverNow: new Date().toISOString(), business: { name: '' }, slides: [], wifi: [], changeDue,
       qr: paymentQr(qrPayment, Date.now()),
-      cart: t ? { number: t.number, total: t.total, treatTotal: t.treatTotal, remaining: t.remaining ?? Math.max(0, t.total - t.paidTotal), lines: t.lines.map(l => ({ id: l.id, name: l.name, quantity: l.quantity, net: l.netAfterDiscounts ?? l.netTotal ?? l.displayTotal })) } : undefined,
+      cart: t ? {
+        ...(last && { foreign: { code: last.code, amount: last.amount, rate: last.rate } }),
+        number: t.number, total: t.total, treatTotal: t.treatTotal, remaining: t.remaining ?? Math.max(0, t.total - t.paidTotal), lines: t.lines.map(l => ({ id: l.id, name: l.name, quantity: l.quantity, net: l.netAfterDiscounts ?? l.netTotal ?? l.displayTotal })) } : undefined,
     });
     update();
     const timer = setInterval(update, 2000);
     return () => clearInterval(timer);
-  }, [t, mode, qrPayment, changeDue]);
+  }, [t, mode, qrPayment, changeDue, currency]);
   useEffect(() => {
     const timer = setTimeout(() => void api.kitchenPost('customer-display/push', { mode, ticketId: t?.id, displayId: events.displayId || undefined })
       .catch(() => { if (events.displayId) events.displayError?.('Seçili müşteri ekranına ulaşılamadı. Eşlemeyi kontrol edin.'); }), 80);

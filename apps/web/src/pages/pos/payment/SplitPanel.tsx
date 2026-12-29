@@ -20,6 +20,7 @@ import { lineSelectionAmount, lineUnpaid, type Selection } from './paymentModel'
 type ItemsSplit = Extract<TicketSplit, { mode: 'ITEMS' }>;
 
 export function SplitPanel({
+  currency,
   lineImage,
   lines,
   selection,
@@ -32,6 +33,7 @@ export function SplitPanel({
   onPayGroup,
   disabled,
 }: {
+  currency?: string;
   lineImage?(id: string): string | null | undefined;
   lines: readonly TicketLine[];
   selection: Selection;
@@ -98,7 +100,7 @@ export function SplitPanel({
                   disabled={disabled || u.paid}
                   role="checkbox"
                   aria-checked={on}
-                  aria-label={`${l.name}, ${u.paid ? 'ödendi' : `${qtyText(u.quantity)} adet ödenmedi, ${fmtMoney(u.net)}`}`}
+                  aria-label={`${l.name}, ${u.paid ? 'ödendi' : `${qtyText(u.quantity)} adet ödenmedi, ${fmtMoney(u.net, currency)}`}`}
                   sx={{
                     width: '100%', minHeight: 72, px: 0.5, py: { xs: 1, lg: 1.75 },
                     justifyContent: 'flex-start', textAlign: 'left', gap: { xs: 1, lg: 1.5 },
@@ -116,7 +118,7 @@ export function SplitPanel({
                       {l.name}
                     </Typography>
                     <Typography variant="body2" sx={{ color: ds.ink2 }}>
-                      {qtyText(l.quantity)} × {fmtMoney(l.displayUnitPrice ?? l.unitPrice)}
+                      {qtyText(l.quantity)} × {fmtMoney(l.displayUnitPrice ?? l.unitPrice, currency)}
                     </Typography>
                     {paidQ > 0 && !u.paid && (
                       <Typography variant="body2" sx={{ color: ds.ink3 }}>
@@ -127,7 +129,7 @@ export function SplitPanel({
                   {u.paid ? (
                     <Chip size="small" label="Ödendi" sx={{ bgcolor: ds.goodSoft, color: ds.good, fontWeight: 700 }} />
                   ) : (
-                    <Typography sx={{ fontSize: { xs: 15, lg: 17 }, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(on ? lineSelectionAmount(u, q) : u.net)}</Typography>
+                    <Typography sx={{ fontSize: { xs: 15, lg: 17 }, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(on ? lineSelectionAmount(u, q) : u.net, currency)}</Typography>
                   )}
                 </ButtonBase>
                 {on && whole && (
@@ -143,19 +145,21 @@ export function SplitPanel({
           })}
         </Box>
       ) : (
-        <PeoplePanel lines={lines} split={itemsSplit} onSave={onSaveGroups} onPayGroup={onPayGroup} disabled={disabled} />
+        <PeoplePanel currency={currency} lines={lines} split={itemsSplit} onSave={onSaveGroups} onPayGroup={onPayGroup} disabled={disabled} />
       )}
     </Box>
   );
 }
 
 function PeoplePanel({
+  currency,
   lines,
   split,
   onSave,
   onPayGroup,
   disabled,
 }: {
+  currency?: string;
   lines: readonly TicketLine[];
   split: ItemsSplit | null;
   onSave(groups: { label: string; lines: { lineId: string; quantity: number }[] }[] | null): void;
@@ -187,7 +191,7 @@ function PeoplePanel({
             <Box component="li" key={i} sx={{ p: 1.5, border: `1px solid ${ds.line}`, borderRadius: '12px', opacity: g.paid ? 0.6 : 1 }}>
               <Stack direction="row" alignItems="center" spacing={1}>
                 <Typography sx={{ fontWeight: 700, flex: 1 }}>{g.label}</Typography>
-                <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(g.amount)}</Typography>
+                <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(g.amount, currency)}</Typography>
                 {g.paid ? (
                   <Chip size="small" label="Ödendi" sx={{ bgcolor: ds.goodSoft, color: ds.good, fontWeight: 700 }} />
                 ) : (
@@ -255,7 +259,7 @@ function PeoplePanel({
         {rows.map(({ line: l, open, canDivide, quantities, left, editing }) => (
           <Box component="li" key={l.id} sx={{ py: 1, borderBottom: `1px solid ${ds.line}` }}>
             <Typography sx={{ fontWeight: 600 }}>
-              {qtyText(open.quantity)} × {l.name} · {fmtMoney(open.net)}
+              {qtyText(open.quantity)} × {l.name} · {fmtMoney(open.net, currency)}
             </Typography>
             <Stack direction="row" useFlexGap spacing={0.75} sx={{ mt: 0.5, flexWrap: 'wrap' }} role="radiogroup" aria-label={`${l.name} kime`}>
               {Array.from({ length: people }, (_, i) => {
@@ -307,7 +311,7 @@ function PeoplePanel({
       <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1} sx={{ mt: 1 }} aria-live="polite">
         {groups.map(g => (
           <Typography key={g.label} variant="body2" fontWeight={700}>
-            {g.label} · {fmtMoney(g.amount)}
+            {g.label} · {fmtMoney(g.amount, currency)}
           </Typography>
         ))}
       </Stack>

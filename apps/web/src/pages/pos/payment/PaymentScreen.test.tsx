@@ -480,6 +480,22 @@ describe('ödeme ekranı (POS-5)', () => {
     expect(cash.queryByRole('checkbox', { name: /Üstü kalsın/ })).toBeNull();
   });
 
+  it('dövizle kısmi ödeme yalnız ekrandaki kur ve döviz tutarıyla gider', async () => {
+    const srv = payServer();
+    renderPos({ ...srv.routes, 'GET /pos/menu/terminal': { ...pkg, currencyRates: [{ code: 'EUR', rate: 40 }] } });
+    await addItems(srv, ['Tost', 'Çay']);
+    await userEvent.click(screen.getByRole('button', { name: 'Nakit ile öde' }));
+    const cash = within(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' }));
+    await userEvent.click(cash.getByRole('button', { name: 'EUR' }));
+    await userEvent.type(cash.getByLabelText('Alınan nakit'), '1,25');
+    await userEvent.click(cash.getByRole('button', { name: /₺50,00 al, kalanı bırak/ }));
+    await waitFor(() => expect(srv.pays()).toHaveLength(1));
+    expect(srv.pays()[0]).toMatchObject({ paymentMethodId: PM_CASH, mode: 'AMOUNT', amount: 5000,
+      foreign: { code: 'EUR', rate: 40, amount: 125 } });
+    expect(srv.pays()[0]).not.toHaveProperty('tendered');
+    expect(await screen.findByLabelText('Kalan')).toHaveTextContent('Kalan ₺25,00');
+  });
+
   it('kısmi nakit: alınan kalan tutardan azsa "kalan X kalacak" uyarısı; ödeme sonrası panelde ödenen ve kalan', async () => {
     const srv = payServer();
     renderPos(srv.routes);
