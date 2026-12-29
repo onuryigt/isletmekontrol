@@ -2,7 +2,7 @@
  * Canlı rozet tıklanınca ve canlı olay gelince kanal, ödeme, en çok satan ve açık
  * adisyon kartları ('sales-report' sorgusu) da tazelenir.
  */
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -86,6 +86,32 @@ describe('artan ve düşen şubeler, kritik stok', () => {
     expect(screen.getByText('Beşiktaş: Geçen hafta satış yok')).toBeInTheDocument();
     expect(screen.getByText('Listede olmayan şube: 6')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Şube raporu' })).toHaveAttribute('href', '/panel/satis-raporlari/branches?from=2026-12-14&to=2026-12-20');
+  });
+
+  it('aynı kaldı sınırı seçilince o sınırla yeniden sorulur, seçim hatırlanır; eski sunucuda seçici yoktur', async () => {
+    const user = userEvent.setup();
+    const answer = (req: FakeRequest) => {
+      const flatPct = Number(req.query.get('flatPct') ?? 0);
+      return { ...period('last7'), trend: { ...trend, movers: flatPct ? { ...movers, flatPct, risingCount: 0, rising: [], unchangedCount: 9 } : { ...movers, flatPct } } };
+    };
+    const open = () => renderApp('/panel?donem=last7', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /overview/period': answer } });
+    const { api, unmount } = open();
+    const pick = await screen.findByRole('combobox', { name: 'Aynı kaldı sayılan değişim' });
+    expect(pick).toHaveTextContent('Yalnız hiç değişmeyen');
+    expect(api.find('GET', '/overview/period').every((c) => !c.query.has('flatPct'))).toBe(true);
+    await user.click(pick);
+    await user.click(await screen.findByRole('option', { name: '%5 ve altı' }));
+    expect(await screen.findByText(/Aynı kalan şube: 9/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Kadıköy' })).toBeNull();
+    expect(api.find('GET', '/overview/period').at(-1)!.query.get('flatPct')).toBe('5');
+    unmount();
+    open();
+    expect(await screen.findByText(/Aynı kalan şube: 9/)).toBeInTheDocument();
+    cleanup();
+    mount({ trend: { ...trend, movers } });
+    expect(await screen.findByRole('link', { name: 'Kadıköy' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Aynı kaldı sayılan değişim' })).toBeNull();
+    localStorage.removeItem('ik.panel.sube-sabit');
   });
 
   it('tek şubede ve eski sunucuda kart çıkmaz', async () => {

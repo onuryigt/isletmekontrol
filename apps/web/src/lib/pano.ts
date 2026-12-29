@@ -74,6 +74,8 @@ export interface BranchMover {
 /** Son biten hafta, önceki haftaya göre. Listeler en çok beş şubedir, sayılar hepsini kapsar. */
 export interface BranchMovers {
   comparison: { from: string; to: string; previousFrom: string; previousTo: string };
+  /** Bu yüzdeye kadar değişen şube aynı kaldı sayılır; eski sunucuda yoktur. */
+  flatPct?: number;
   risingCount: number;
   fallingCount: number;
   unchangedCount: number;
@@ -210,6 +212,9 @@ export interface PanoFilter {
 const periodQs = (f: PanoFilter) => qs({ preset: f.preset, from: f.preset === 'custom' ? f.from : undefined, to: f.preset === 'custom' ? f.to : undefined, branchId: f.branchId });
 
 export const usePanoPeriod = (f: PanoFilter, enabled = true) => useAccountQuery<PanoPeriod>('pano-period', `/overview/period${periodQs(f)}`, enabled, [f.preset, f.from, f.to, f.branchId]);
+/** Aynı dönem, başka "aynı kaldı" sınırıyla; yalnız sınırı bildiren sunucuya sorulur. */
+export const usePanoMovers = (f: PanoFilter, flatPct: number, enabled: boolean) =>
+  useAccountQuery<PanoPeriod>('pano-period', `/overview/period${periodQs(f)}&flatPct=${flatPct}`, enabled, [f.preset, f.from, f.to, f.branchId, flatPct]);
 export const usePanoFreshness = (branchId: string | undefined, enabled = true) =>
   useAccountQuery<PanoFreshness>('pano-freshness', `/overview/freshness${qs({ branchId })}`, enabled, [branchId]);
 // Genel özet 50 satırla sınırlı. Raporda görünen şubeleri hesap ve süzgeçle birlikte sorgula.
