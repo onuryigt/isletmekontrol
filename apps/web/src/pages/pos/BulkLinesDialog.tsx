@@ -58,7 +58,7 @@ export function BulkLinesDialog({ loadStaff, menu, ticket, ops, settings, blocke
     finally { sending.current = false; setBusy(false); }
   };
   if (action === 'DISCOUNT' && label && valid) return (
-    <DiscountDialog loadStaff={loadStaff} lines={lines} menu={menu} title={`${ids.length} kaleme indirim`} scope="LINE" base={total} bases={lines.map(gross)}
+    <DiscountDialog loadStaff={loadStaff} lines={lines} otherLines={ticket.lines.filter(l => !ids.includes(l.id))} menu={menu} title={`${ids.length} kaleme indirim`} scope="LINE" base={total} bases={lines.map(gross)}
       settings={settings} ops={ops} blocked={blocked} onClose={back}
       onSubmit={(choice, reason, note) => send({ type: 'DISCOUNT', lineIds: ids, ...choice,
         ...(reason ? { reason } : {}), ...(note ? { reasonNote: note } : {}) })} />

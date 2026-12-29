@@ -100,7 +100,8 @@ function addedLines(e: OutboxEntry, a: AddItem, itemName: (id: string) => string
 // Personel adı, indirim ve ikram gerekçeleri yayınlanmaz.
 function shareDiscount(d: LineDiscount | null | undefined, amount?: number): HubDiscount | null {
   if (!d) return null;
-  return { type: d.type, value: d.value, maxAmount: d.maxAmount, amount: amount ?? d.amount, name: d.name };
+  return { type: d.type, value: d.value, maxAmount: d.maxAmount, amount: amount ?? d.amount, name: d.name,
+    ...(d.discountId === undefined ? {} : { discountId: d.discountId }) };
 }
 
 function readDiscount(d: HubDiscount | null | undefined): LineDiscount | null {

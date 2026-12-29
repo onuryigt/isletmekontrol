@@ -13,7 +13,7 @@
 import LocalOfferOutlinedIcon from '@mui/icons-material/LocalOfferOutlined';
 import SellOutlinedIcon from '@mui/icons-material/SellOutlined';
 import { Alert, Box, Button, ButtonBase, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useId, useRef, useState } from 'react';
 
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
@@ -22,6 +22,7 @@ import { useItemCurrency } from './itemCurrency';
 import type { ManualPromotion, Ticket, TicketCommand } from '../../lib/pos';
 import { t as translate } from '../../i18n';
 import { opsErrorText } from '../../lib/posTicketOps';
+import type { TerminalPromotions } from './posApi';
 import { moneyText } from './TicketOpsView';
 import { Kbd, srOnly, useFocusRing } from './ui';
 
@@ -92,7 +93,7 @@ export function PromoDialog({
   onClose,
 }: {
   ticket: Ticket;
-  load(): Promise<ManualPromotion[]>;
+  load(): Promise<TerminalPromotions>;
   /** Komutu gönderir (onay gerekirse onay penceresi); hata fırlatırsa pencere gösterir. */
   run(cmd: TicketCommand, done: string): Promise<boolean>;
   blocked?: string | null;
@@ -103,9 +104,14 @@ export function PromoDialog({
   const currency = useItemCurrency();
   const ds = useDs();
   const titleId = useId();
-  const [list, setList] = useState<ManualPromotion[] | null>(null);
+  const [data, setData] = useState<TerminalPromotions | null>(null);
+  const list = data?.promotions;
+  const rights = ticket.customerLabel && !offline ? data?.customerRights : undefined;
+  const request = useRef(0);
+  const customerScope = useRef(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const sending = useRef(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [said, setSaid] = useState('');
@@ -115,34 +121,51 @@ export function PromoDialog({
   loadRef.current = load;
 
   const reload = useCallback(async () => {
-    setLoading(true);
+    const id = ++request.current;
+    setData(null);
     setLoadError(null);
+    setLoading(!offline);
+    if (offline) return;
     try {
-      setList(await loadRef.current());
+      const response = await loadRef.current();
+      if (id === request.current) setData(response);
     } catch (err) {
-      setLoadError(opsErrorText(err));
+      if (id === request.current) setLoadError(opsErrorText(err));
     } finally {
-      setLoading(false);
+      if (id === request.current) setLoading(false);
     }
-  }, []);
-  useEffect(() => {
+  }, [offline]);
+  useLayoutEffect(() => {
+    setCode('');
+    setCodeError(null);
+    setSaid('');
+    return () => { customerScope.current++; };
+  }, [ticket.id, ticket.customerLabel, ticket.customerName, offline]);
+  // Başka kasadan eklenen kalem hakkı değiştirebilir, yazılmakta olan kodu silmemeli.
+  useLayoutEffect(() => {
+    setError(null);
     void reload();
-  }, [reload]);
+    return () => { request.current++; };
+  }, [reload, ticket.id, ticket.version, ticket.customerLabel, ticket.customerName]);
 
   const act = async (key: string, cmd: TicketCommand, done: string, onError: (t: string) => void) => {
-    if (busyId || blocked) return;
+    // Aynı çizimden önce iki kez gelen Enter için düğmenin kapanmasını bekleme.
+    if (sending.current || blocked || offline) return;
+    sending.current = true;
+    const started = customerScope.current;
     setBusyId(key);
     setError(null);
     setCodeError(null);
     try {
-      if (await run(cmd, done)) {
+      if (await run(cmd, done) && started === customerScope.current) {
         setSaid(done);
         if (cmd.type === 'APPLY_PROMOTION' && cmd.couponCode) setCode('');
         await reload();
       }
     } catch (err) {
-      onError(opsErrorText(err));
+      if (started === customerScope.current) onError(opsErrorText(err));
     } finally {
+      sending.current = false;
       setBusyId(null);
     }
   };
@@ -202,7 +225,7 @@ export function PromoDialog({
               setCodeError(null);
             }}
             fullWidth
-            disabled={offline}
+            disabled={offline || !!busyId}
             autoComplete="off"
             error={!!codeError}
             helperText={codeError ?? ' '}
@@ -213,6 +236,32 @@ export function PromoDialog({
           </Button>
         </Box>
 
+        {!!rights?.length && (
+          <Box component="section" aria-label={translate('Kampanyaları ve kalan hakkı')} sx={{ mb: 2 }}>
+            <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
+              <Typography component="h3" fontWeight={700}>{translate('Kampanyaları ve kalan hakkı')}</Typography>
+              <Button onClick={() => void reload()} disabled={!!busyId} sx={{ minHeight: 44 }}>{translate('Yenile')}</Button>
+            </Stack>
+            <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+              {rights.map(r => (
+                <Box component="li" key={r.id} sx={{ borderTop: `1px solid ${ds.line}`, py: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 1 }}>
+                  <Box sx={{ flex: '1 1 150px', minWidth: 0, overflowWrap: 'anywhere' }}>
+                    <Typography fontWeight={600}>{r.name}</Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      {[r.personal && translate('Kişiye özel'), r.limitDays && translate('son {n} gün içinde', { n: r.limitDays }),
+                        r.applyMode === 'AUTO' ? translate('Otomatik') : r.applyMode === 'COUPON' ? translate('Kupon') : translate('Elle'),
+                        endText(r.endsAt)].filter(Boolean).join(' · ')}
+                    </Typography>
+                  </Box>
+                  <Typography fontWeight={700} color={r.left === 0 ? ds.warn : ds.ink} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                    {r.left === null ? translate('Sınırsız') : translate('Kalan hak: {n}', { n: r.left })}
+                  </Typography>
+                </Box>
+              ))}
+            </Box>
+          </Box>
+        )}
+
         {coupons.length > 0 && (
           <Box component="ul" aria-label="Uygulanan kuponlar" sx={{ listStyle: 'none', m: 0, p: 0, mb: 2, display: 'grid', gap: 1 }}>
             {coupons.map((n) => (
@@ -221,14 +270,14 @@ export function PromoDialog({
                 p={{ id: n.promotionId, name: `Kupon: ${n.name}`, description: null, selected: true, eligible: n.applied, amount: n.amount, reason: n.applied ? null : n.text, itemIds: [], categoryIds: [], endsAt: null }}
                 action="Kaldır"
                 busy={busyId === n.promotionId}
-                disabled={!!blocked || (!!busyId && busyId !== n.promotionId)}
+                disabled={offline || !!blocked || (!!busyId && busyId !== n.promotionId)}
                 onAction={() => void act(n.promotionId, { type: 'REMOVE_PROMOTION', promotionId: n.promotionId }, `${n.name} kaldırıldı.`, setError)}
               />
             ))}
           </Box>
         )}
 
-        {loading && !list ? (
+        {offline ? null : loading && !list ? (
           <Box sx={{ display: 'grid', placeItems: 'center', py: 3 }}>
             <CircularProgress aria-label="Kampanyalar yükleniyor" />
           </Box>
@@ -243,7 +292,7 @@ export function PromoDialog({
           >
             Kampanyalar alınamadı. {loadError}
           </Alert>
-        ) : !manual.length ? (
+        ) : !manual.length && rights?.length ? null : !manual.length ? (
           <Typography color="text.secondary" sx={{ py: 1 }}>
             Bu şubede elle seçilen kampanya yok. Kampanyalar Panel › Satış ekranı › Promosyonlar'dan tanımlanır.
           </Typography>
