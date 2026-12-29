@@ -97,7 +97,7 @@ describe('ürün etiketleri (docs/sozlesme/urun-etiketleri.md)', () => {
     expect(screen.getByRole('button', { name: 'Plant-based' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Dietary' })).toBeInTheDocument();
     for (const q of ['plant', 'vegan']) {
-      fireEvent.change(screen.getByLabelText('Menüde ara'), { target: { value: q } });
+      fireEvent.change(screen.getByLabelText('Search menu'), { target: { value: q } });
       expect(names()).toEqual(['Latte', 'Tea']);
     }
   });

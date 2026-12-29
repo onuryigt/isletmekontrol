@@ -276,13 +276,13 @@ it('QR menü çevirisi, alerjen, sipariş, tükendi ve su çağrısı', async ()
   render(<GuestMenu menu={menu} api={{ post, get: vi.fn() } as Client} />);
   fireEvent.change(screen.getByLabelText('Menü dili'), { target: { value: 'en' } });
   expect(screen.getAllByText('Alerjenler · Yok')).toHaveLength(2);
-  fireEvent.click(screen.getByText('Tükendi'));
-  expect(screen.queryByText('Garson onayına gönder')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByText('Water · Ayrıntılar'));
-  fireEvent.click(screen.getByText('Garson onayına gönder'));
+  fireEvent.click(screen.getByText('Sold out'));
+  expect(screen.queryByText('Send for waiter approval')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText('Water · Details'));
+  fireEvent.click(screen.getByText('Send for waiter approval'));
   expect(await screen.findByText(/garson onayı bekliyor/)).toBeInTheDocument();
   expect(post).toHaveBeenCalledWith('/order', expect.objectContaining({ line: expect.objectContaining({ menuItemId: 'su', quantity: 1 }) }));
-  fireEvent.click(screen.getByText('Su iste'));
+  fireEvent.click(screen.getByText('Request water'));
   await waitFor(() => expect(post).toHaveBeenCalledWith('/call', expect.objectContaining({ kind: 'WATER' })));
 });
 

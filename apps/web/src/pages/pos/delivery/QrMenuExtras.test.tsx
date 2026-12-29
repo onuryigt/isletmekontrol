@@ -108,7 +108,7 @@ it('misafir: seçilen dilde grup sorusu ve seçenek, saat dışı ürün sipari�
   expect(screen.queryByText('Omlet · Sepete ekle')).toBeNull();
   fireEvent.change(screen.getByLabelText('Menü dili'), { target: { value: 'en' } });
   expect(screen.getByText('Drinks')).toBeVisible();
-  fireEvent.click(screen.getByText('Tea · Ayrıntılar'));
+  fireEvent.click(screen.getByText('Tea · Details'));
   expect(screen.getByText(/Sugar ·/)).toBeVisible();
   expect(screen.getByText('Sugar?')).toBeVisible();
   expect(screen.getByText(/With sugar/)).toBeVisible();
