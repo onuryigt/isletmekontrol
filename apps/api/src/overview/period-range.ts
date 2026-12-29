@@ -251,6 +251,8 @@ export type NotComparedReason = (typeof NOT_COMPARED)[number];
 
 export interface BranchMovers {
   comparison: { from: string; to: string; previousFrom: string; previousTo: string };
+  /** Bu yüzdeye kadar (dahil) değişim aynı kaldı sayılır. */
+  flatPct: number;
   risingCount: number;
   fallingCount: number;
   unchangedCount: number;
@@ -273,7 +275,7 @@ function notComparedReason(r: MoverInput): NotComparedReason | null {
  * olmayan şube %-100 düşmüş sayılmaz, nedeniyle ayrı listelenir.
  * `thisMonday` içinde bulunulan haftanın pazartesisidir. Tek şubede null.
  */
-export function branchMovers(rows: readonly MoverInput[], thisMonday: string): BranchMovers | null {
+export function branchMovers(rows: readonly MoverInput[], thisMonday: string, flatPct = 0): BranchMovers | null {
   if (rows.length < 2) return null;
   const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'tr');
   const compared: MoverRow[] = [];
@@ -283,11 +285,12 @@ export function branchMovers(rows: readonly MoverInput[], thisMonday: string): B
     if (reason) notCompared.push({ id: r.id, name: r.name, businessName: r.businessName, reason });
     else compared.push({ ...r, changePct: changePct(r.net, r.previousNet)! });
   }
-  const rising = compared.filter((r) => r.changePct > 0).sort((a, b) => b.changePct - a.changePct || byName(a, b));
-  const falling = compared.filter((r) => r.changePct < 0).sort((a, b) => a.changePct - b.changePct || byName(a, b));
+  const rising = compared.filter((r) => r.changePct > flatPct).sort((a, b) => b.changePct - a.changePct || byName(a, b));
+  const falling = compared.filter((r) => r.changePct < -flatPct).sort((a, b) => a.changePct - b.changePct || byName(a, b));
   notCompared.sort((a, b) => NOT_COMPARED.indexOf(a.reason) - NOT_COMPARED.indexOf(b.reason) || byName(a, b));
   return {
     comparison: { from: addDays(thisMonday, -7), to: addDays(thisMonday, -1), previousFrom: addDays(thisMonday, -14), previousTo: addDays(thisMonday, -8) },
+    flatPct,
     risingCount: rising.length,
     fallingCount: falling.length,
     unchangedCount: compared.length - rising.length - falling.length,

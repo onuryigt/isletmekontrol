@@ -43,11 +43,11 @@ export async function cashInTill(tx: Tx, p: Period, session: PosDrawerSession) {
 }
 
 export interface TillCash { limit: number; cash: number; over: boolean; excess: number }
-/** Kasa sınırına göre durum; sınır yoksa hesap yapılmaz. Sınıra eşit para uyarı vermez. */
-export async function tillCash(tx: Tx, site: FinBranch, session: PosDrawerSession, now: Date): Promise<TillCash | null> {
+/** Kasa sınırına göre durum; sınır yoksa hesap yapılmaz. `known`: az önce hesaplanmış kasa parası. Sınıra eşit para uyarı vermez. */
+export async function tillCash(tx: Tx, site: FinBranch, session: PosDrawerSession, now: Date, known?: number): Promise<TillCash | null> {
   const { till: limit } = await cashLimits(tx, site.businessId, site.id);
   if (!limit) return null;
-  const { cash } = await cashInTill(tx, await period(tx, site, now, dayOf(session.businessDate)), session);
+  const cash = known ?? (await cashInTill(tx, await period(tx, site, now, dayOf(session.businessDate)), session)).cash;
   return { limit, cash, over: cash > limit, excess: Math.max(0, cash - limit) };
 }
 

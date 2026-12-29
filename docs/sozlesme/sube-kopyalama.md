@@ -46,7 +46,7 @@ Yetki: kaynak şubeyi görmek (`BRANCH_VIEW`) ve o işletmede `BRANCH_CREATE`. Y
 | `name` | 2-120 harf, işletmenin açık şubelerinde tek | zorunlu |
 | `address`, `city`, `district`, `latitude`, `longitude`, `geofenceRadiusM` | şube ekleme ile aynı | boş |
 | `timezone` | saat dilimi | kaynağın değeri |
-| `parts` | `FLOOR`, `STATIONS`, `PRICES`; `[]` hiçbiri | hepsi |
+| `parts` | `FLOOR`, `STATIONS`, `PRICES`, `HOURS`, `RECEIPTS`, `DELIVERY`; `[]` hiçbiri | ilk üçü |
 | `memberIds` | en çok 200 kişi (`membershipId`) | hiç kimse |
 
 ```json
@@ -70,8 +70,13 @@ Yetki: kaynak şubeyi görmek (`BRANCH_VIEW`) ve o işletmede `BRANCH_CREATE`. Y
 | `FLOOR` | Açık bölümler ve masalar: yerleşim, kişi sayısı, sıra, renk kuralı, aksesuar. "Temizlenecek" işareti ve arşiv taşınmaz. |
 | `STATIONS` | Yalnız kaynağa özel istasyonlar ve onlara giden ürün/kategori yönlendirmesi. İstasyon adı işletmede tek olduğundan sonuna yeni şubenin adı eklenir (`stations`). |
 | `PRICES` | Ürünün şube fiyatı, satışa kapalılığı, personel puanı, kanal fiyatları ve şubeye özel ürün sırası |
+| `HOURS` | Haftalık çalışma saatleri, tatil kuralı ve bugünden sonraki özel günler. İki şubede de `BRANCH_UPDATE` ister. |
+| `RECEIPTS` | Yalnız kaynağa özel fiş tasarımları, etkinliğiyle. İşletme geneli tasarım zaten geçerlidir. İstasyonu taşınmayan mutfak tasarımı atlanır (`copied.receiptsSkipped`). |
+| `DELIVERY` | Paket servis ayarları ve teslimat bölgeleri. Kurye listesi boş, kurye zorunluluğu kapalı gelir; platform bağlantıları, anahtarları ve QR menü taşınmaz. |
 
-İş günü kesim saati de kaynaktan gelir. Yazıcı, kasa, terminal, çalışma saati, bölge, format, onay kuralı, fiş şablonu ve paket servis ayarı taşınmaz; kayıttan sonra "Yazıcıları ve kasaları ekleyin" diye yönlendirin.
+Son üç bölüm yalnız `canCopy` içinde anahtarı varsa gösterilir ve gönderilir; eski sunucu bilmez. `copies` ve `copied`: `workingDays`, `specialDays`, `receipts`, `deliveryZones`, `deliverySettings` (0 ya da 1).
+
+İş günü kesim saati de kaynaktan gelir. Yazıcı, kasa, terminal, bölge, format ve onay kuralı taşınmaz; kayıttan sonra "Yazıcıları ve kasaları ekleyin" diye yönlendirin.
 
 - Hepsi tek işlemdir: hata dönerse hiçbir şey açılmamıştır. Kaynak şube değişmez.
 - Seçilen kişiye aynı rolle yeni şube **eklenir**, eski şubesi kalır. Atlanan kişi kaydı durdurmaz; `skipped` doluysa kişileri `message` ile listeleyin.

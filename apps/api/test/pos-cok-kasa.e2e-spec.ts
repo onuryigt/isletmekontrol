@@ -141,6 +141,11 @@ describe('İki kasalı gün', () => {
     const moves = await k.rows(`SELECT kind, amount, session_id, reference, detail->'transfer'->'to'->>'name' AS to FROM pos_cash_movements WHERE branch_id = $1 AND kind IN ('IN','OUT') ORDER BY kind`);
     expect(moves).toEqual([{ kind: 'IN', amount: 5000, session_id: side.id, reference: clientRequestId, to: 'Bahçe kasası' }, { kind: 'OUT', amount: 5000, session_id: main.id, reference: clientRequestId, to: 'Bahçe kasası' }]);
 
+    // Kasadaki para sınır tanımlı olmasa da rapor yetkisi olana gelir; yetkisi olmayana hiç gelmez.
+    expect(await stateOf(M())).toMatchObject({ canReport: true, expectedCash: 35000 });
+    expect(await stateOf(b)).toMatchObject({ canReport: false });
+    expect(await stateOf(b)).not.toHaveProperty('expectedCash');
+
     // Hareket listesinde iki satır da paranın hangi kasadan hangisine geçtiğini söyler.
     const transfer = { from: { drawerId, name: 'Ana kasa' }, to: { drawerId: g.till.id, name: 'Bahçe kasası' } };
     const listed = (await stateOf(M())).timeline as { kind: string; transfer?: unknown }[];

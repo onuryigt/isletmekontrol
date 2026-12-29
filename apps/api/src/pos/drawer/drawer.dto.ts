@@ -115,9 +115,16 @@ export class FinishDay {
 }
 
 /** Bugün alınan gün sonunu geri açar; tarih gönderilmez. `approval`, isteyen yönetici değilse gerekir. */
+/** Ekranda görülen kapanış: arada gün değiştiyse ya da yeniden kapandıysa istek reddedilir. */
+export class ExpectedDay {
+  @Matches(/^\d{4}-\d{2}-\d{2}$/) day!: string;
+  @IsInt() @Min(1) @Max(1000) part!: number;
+}
+
 export class ReopenDay {
   @IsOptional() @IsString() @MaxLength(300) reason?: string;
   @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
+  @IsOptional() @ValidateNested() @Type(() => ExpectedDay) expected?: ExpectedDay;
 }
 
 export const TICKET_STATES = ['OPEN', 'CLOSED'] as const;

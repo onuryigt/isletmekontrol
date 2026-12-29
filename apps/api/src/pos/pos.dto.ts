@@ -821,6 +821,9 @@ export class TicketCommandDto {
   @IsOptional() @IsUUID() discountId?: string;
   @IsOptional() @IsIn(['PERCENT', 'AMOUNT']) discountType?: 'PERCENT' | 'AMOUNT';
   @IsOptional() @IsInt() @Min(1) @Max(100_000_000) discountValue?: number;
+  /** DISCOUNT (tanımlı tür): indirimin yapıldığı çalışan (`GET /pos/terminal/discount-staff`) ve referans numarası. */
+  @IsOptional() @IsUUID() discountStaffId?: string;
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 60) discountReference?: string;
   /** DISCOUNT (adisyon): var olan indirimin yerine geçmez, kalan tutara eklenir. */
   @IsOptional() @IsBoolean() addDiscount?: boolean;
   /** REMOVE_DISCOUNT (adisyon): yalnız bu indirim (`discounts[].id`). Verilmezse hepsi kalkar. */

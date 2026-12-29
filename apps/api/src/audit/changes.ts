@@ -96,6 +96,8 @@ const FIELDS: Record<string, readonly [label: string, kind: ChangeKind]> = {
   effectType: [tmsg('Etki'), 'code'],
   maxAmount: [tmsg('En çok indirim tutarı'), 'money'],
   noteRequired: [tmsg('Açıklama zorunlu'), 'bool'],
+  staffRequired: [tmsg('Personel seçimi zorunlu'), 'bool'],
+  referenceRequired: [tmsg('Referans numarası zorunlu'), 'bool'],
   allowedDiscountRates: [tmsg('İzin verilen indirim oranları'), 'list'],
   onlyDefinedDiscounts: [tmsg('Yalnız tanımlı indirimler'), 'bool'],
   serviceChargeType: [tmsg('Servis ücreti türü'), 'code'],

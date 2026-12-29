@@ -32,7 +32,7 @@ import { allowedReasons, manager } from './orders.service';
 import { BranchScope, settings, staffList } from './settings';
 import { effectivePrintSettings, effectiveRules, targetsFor } from '../printing/print-settings';
 import { zonesOn } from './zones';
-import { deliveryTimeSource, LABELS, nextActions, timing } from './workflow';
+import { courierWait, deliveryTimeSource, LABELS, nextActions, timing } from './workflow';
 
 function compatible(c: Connection) {
   return c.driver === 'bridge' ? bridgeMode() && marketplaces.includes(c.platform) : deliveryDemoEnabled();
@@ -76,8 +76,14 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     include: { ticket: { select: { number: true, total: true, taxTotal: true, orderType: true, typeName: true } }, externalOrders: { select: { externalId: true, raw:true } } }, orderBy: { createdAt: 'desc' }
   });
   const all = rows.map(d => ({ ...d, ...timing(d, now, cfg.platforms[d.channel]?.alertMinutes ?? cfg.branch.alertMinutes) }));
+  const platformCancelled = (d: typeof all[number]) => d.externalOrders.some(row => wasCancelled(row.raw));
+  // Platformun iptal ettiği paket yola çıkmayacak; kurye beklemez.
+  const waiting = (d: typeof all[number]) => {
+    const minutes = cfg.branch.assign && !platformCancelled(d) ? courierWait(d, now) : null;
+    return { courierWait: minutes, courierLate: minutes !== null && !!cfg.branch.courierMinutes && minutes >= cfg.branch.courierMinutes };
+  };
   const keys = ['ALL', 'REMOTE_STOP', 'PENDING', 'PREPARING', 'ROAD', 'DONE', 'CANCELLED', 'SCHEDULED', 'LATE'];
-  const matches = (d: typeof all[number], key: string) => key === 'ALL' || (key === 'REMOTE_STOP' && !d.completedAt && d.externalOrders.some(row=>wasCancelled(row.raw))) || key === d.group || (key === 'SCHEDULED' && d.scheduled) || (key === 'LATE' && d.late);
+  const matches = (d: typeof all[number], key: string) => key === 'ALL' || (key === 'REMOTE_STOP' && !d.completedAt && platformCancelled(d)) || key === d.group || (key === 'SCHEDULED' && d.scheduled) || (key === 'LATE' && d.late);
   const counts = Object.fromEntries(keys.map(key => [key, all.filter(d => matches(d, key)).length]));
   const filtered = all.filter(d => matches(d, filter));
   const slice = filtered.slice(page * 25, page * 25 + 25);
@@ -89,7 +95,7 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     where: { businessId: s.businessId, id: { in: lineItemIds }, saleUnit: 'KG' }, select: { id: true },
   })).map(i => i.id) : []);
   const orders = slice.map(d => {
-    const remoteCancelled = d.externalOrders.some(row=>wasCancelled(row.raw));
+    const remoteCancelled = platformCancelled(d);
     const actions = nextActions(d, cfg.branch.assign);
     const customer = clients.find(c => c.id === d.customerId);
     const address = addresses.find(a => a.id === d.addressId);
@@ -99,7 +105,7 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
       name: customer?.name, phone: customer ? openConnectionSecret<string>(connectionId(s, customer.id), customer.phoneCipher) : null,
       addressLabel: address?.label, contact: address && addressContact(s, address), address: address?.address, location: address?.location, addressNote: address?.note, note: d.note,
       zoneName: d.zoneName, deliveryFee: d.deliveryFee,
-      scheduled: d.scheduled, age: d.age, late: d.late, urgent: d.urgent, promisedAt: d.promisedAt, timeSource: deliveryTimeSource(d), kitchenAt: d.kitchenAt, kitchenDue: d.kitchenDue,
+      scheduled: d.scheduled, age: d.age, late: d.late, urgent: d.urgent, ...waiting(d), promisedAt: d.promisedAt, timeSource: deliveryTimeSource(d), kitchenAt: d.kitchenAt, kitchenDue: d.kitchenDue,
       timeline: d.timeline, courierReceipt: lastCourierReceipt(d.timeline), reason: d.reason, courier: d.courier, shiftId: d.shiftId,
       lines: lines.filter(l => l.ticketId === d.ticketId).map(({ menuItemId, ...l }) => ({ ...l, quantity: Number(l.quantity), ...(menuItemId && weighed.has(menuItemId) ? { saleUnit: 'KG' } : {}) })),
       ...(remoteCancelled ? {remoteCancelled:true}:{}), nextActions: remoteCancelled ? afterCancellation(actions,!ctx || manager(ctx)) : actions,
@@ -129,7 +135,7 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     bridgePlatforms: bridgeMode() ? marketplaces.filter(p => cfg.platforms[p]?.enabled && cfg.platforms[p].driver === 'bridge') : [],
     counts, orders, couriers, staff, platforms, branch: cfg.branch, timezone: s.timezone, labels: LABELS,
     acceptsTypeName: true, acceptsPrepTime: true, prepMinutes: PREP_MINUTES, acceptsZones: true, acceptsEverywhereZone: true, acceptsCustomerCards: true, acceptsCustomerDetails: true, zonesActive: await zonesOn(tx, s),
-    canManage: !ctx || manager(ctx), urgent: all.filter(d => d.urgent).map(d => d.id)
+    canManage: !ctx || manager(ctx), urgent: all.filter(d => d.urgent).map(d => d.id), courierLate: all.filter(d => waiting(d).courierLate).map(d => d.id)
   };
   if (ctx) return base;
 
@@ -320,7 +326,7 @@ export async function panel(tx: Tx, s: BranchScope) {
   const fallbackReceivers = terminals.filter(t => !t.chosen).map(t => t.name);
   return {
     printPolicy: deliveryPrintPolicy(await tx.posPrintSettings.findUnique({ where: { businessId }, select: { settings: true, rules: true } })),
-    bridgeMode: bridgeMode(), acceptsMappingEditor: true, acceptsZones: true, acceptsEverywhereZone: true, channelRank: true, acceptsCustomerCards: true, acceptsCustomerDetails: true, acceptsKioskSettings: true, acceptsKioskMembers: true, acceptsAppSettings: true, acceptsWideImage: true, acceptsSalesCounter: true, contentChannels: CONTENT_CHANNELS, acceptsMenuDraft: true, priceSources: PRICE_SOURCES, zonesActive: await zonesOn(tx, s), branch: cfg.branch, qr: cfg.qr, labels: LABELS, platforms, receivers, fallbackReceivers, staff: await staffList(tx, s), links: menuLinks(s, await tables(tx, s)),
+    bridgeMode: bridgeMode(), acceptsMappingEditor: true, acceptsZones: true, acceptsEverywhereZone: true, channelRank: true, acceptsCustomerCards: true, acceptsCustomerDetails: true, acceptsKioskSettings: true, acceptsKioskMembers: true, acceptsAppSettings: true, acceptsWideImage: true, acceptsSalesCounter: true, contentChannels: CONTENT_CHANNELS, acceptsMenuDraft: true, priceSources: PRICE_SOURCES, zonesActive: await zonesOn(tx, s), branch: { ...cfg.branch, courierMinutes: cfg.branch.courierMinutes ?? 0 }, qr: cfg.qr, labels: LABELS, platforms, receivers, fallbackReceivers, staff: await staffList(tx, s), links: menuLinks(s, await tables(tx, s)),
     targets: channelPrices(defs.items.values(), new Map()), prices: await tx.posChannelPrice.findMany({ where: { branchId } }),
     items: items.map(i => ({ id: i.id, name: i.name, imageUrl: imageUrlOf(i.imageKey) }))
   };
