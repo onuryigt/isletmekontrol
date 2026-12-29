@@ -1083,7 +1083,7 @@ export class PosTicketsService {
         take: recent ? 30 : 100,
       });
       await prepareLanguage(tx);
-      return rows.map(ticketView);
+      return (await withSaleCurrency(tx, rows)).map((t) => ticketView(t));
     }, { snapshot: true });
   }
 
