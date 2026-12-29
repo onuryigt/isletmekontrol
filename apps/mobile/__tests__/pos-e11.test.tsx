@@ -262,6 +262,19 @@ describe('bütün şubelerin toplamı', () => {
     expect(screen.getByText('POS · ₺1.500')).toBeTruthy();
   });
 
+  it('bin liranın üstünde ve eksi tutarda kuruş yuvarlanmaz: toplam, şube, fiş listesi ve ayrıntı', async () => {
+    const detail = ticket('TRY');
+    Object.assign(detail.ticket, { total: 150075, paidTotal: 100050, remaining: 50025 });
+    await open(total({ revenue: 150075, branches: [row('s', 'Şube A', -100025), row('s2', 'Şube B', 250100)] }), {
+      'GET /pos-admin/mobile/s/sales': { ...sales, revenue: -100025, open: [{ ...sales.open[0], total: 150075, unpaid: 100050 }] }, 'GET /pos-admin/tickets/t': detail });
+    await screen.findByText('Net ciro ₺1.500,75');
+    expect(screen.getByLabelText('Şube B, ₺2.501')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Şube A, -₺1.000,25'));
+    await screen.findByText('Net ciro -₺1.000,25');
+    await fireEvent.press(screen.getByText('#7 · Salon · ₺1.500,75'));
+    await screen.findByText('Toplam ₺1.500,75 · Ödenen ₺1.000,50');
+  });
+
   it('birim gelmezse lira varsayılmaz: satışsız toplam ve eski sunucu yalnız sayı yazar', async () => {
     const none = { currency: null, currencies: [], revenue: 0, receipts: 0, currencyTotals: [] };
     const bare = JSON.parse(JSON.stringify(inUnit('EUR'), (k, v) => k.startsWith('currenc') ? undefined : v));
