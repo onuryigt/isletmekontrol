@@ -815,4 +815,3 @@ const sozluk: Record<string, string> = {
 };
 
 export default sozluk;
-};

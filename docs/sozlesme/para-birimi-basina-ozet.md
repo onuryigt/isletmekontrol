@@ -95,6 +95,8 @@ Kök bugünkü gövdeyle aynıdır, yanına `byCurrency` eklenir: tek birimde bi
 
 Varsayılan kapalıdır. `POST /businesses`, `PATCH /businesses/:id` ve `PUT /onboarding/business` TRY dışında yeni bir birim için 400 `CURRENCY_CLOSED` döner, hiçbir alan yazılmaz. İşletmenin zaten kullandığı birim kabul edilir; önceden başka birimle açılmış işletme çalışmayı sürdürür. Sunucuda `FOREIGN_BASE_CURRENCY=on` sınırı kaldırır. Dövizle ödeme bundan ayrıdır ve açıktır.
 
+Sınırı açmadan önce iki şart: ilk cari, kart, üye ve stok kaydı birim değişikliğiyle aynı işletme kilidinde sıraya girmeli (yarış testiyle; bugün yalnız adisyon, kasa açılışı ve fişsiz kayıt sıraya girer) ve ekranlarla dökümlerde sabit lira kalmamalı.
+
 ## Para birimini değiştirme
 
 `PATCH /businesses/:id` ve `PUT /onboarding/business`: işletmede ilk para kaydı oluştuktan sonra farklı bir `currency` 409 `CURRENCY_IN_USE` alır ve hiçbir alan kaydedilmez. Para kaydı: satış, adisyon, kasa oturumu, cari hareketi, hediye kartı ya da üye bakiyesi, personel ödemesi, gider ve öbür finans kayıtları, maliyetli stok kaydı (tam liste `apps/api/src/sales/currency-lock.ts`). Kapanmış ya da silinmiş kayıt da sayılır. Aynı birim ya da birimsiz istek etkilenmez. Menü fiyatı, sınır ve hedef gibi ayarlar engellemez. Başka birimle çalışmak için yeni işletme açılır. Bağlantısı kesik kasanın bekleyen ödemesi, kasa bunu sunucuya bildirdiyse sayılır.
