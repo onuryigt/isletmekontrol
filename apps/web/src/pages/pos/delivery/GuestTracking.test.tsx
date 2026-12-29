@@ -74,7 +74,8 @@ it.each(['CLOSED', 'SERVED'])('son takip yanıtında iade var (%s), ödeme tamam
   expect(screen.getByText(/İade edilen/)).toHaveTextContent('12,34');
   expect(screen.queryAllByText(/Kasada ödenecek|Ödemeniz tamamlandı|Puanla ödenen/)).toHaveLength(0);
   await act(() => vi.advanceTimersByTimeAsync(5000));
-  expect(post).toHaveBeenCalledTimes(1);
+  expect(post).toHaveBeenCalledTimes(status === 'CLOSED' ? 1 : 2);
+  expect(screen.getByText(/İade edilen/)).toHaveTextContent('12,34');
 });
 
 it('üyesiz siparişte tutar içermeyen kasa yönlendirmesi ilk sorgudan sonra kalır, kapanınca kalkar', async () => {
@@ -92,4 +93,27 @@ it('üyesiz siparişte tutar içermeyen kasa yönlendirmesi ilk sorgudan sonra k
   await act(() => vi.advanceTimersByTimeAsync(3000));
   expect(screen.getByText('Sipariş kapandı.')).toBeVisible();
   expect(screen.queryByText(/Ödemeyi kasada yapabilirsiniz/)).toBeNull();
+});
+
+it('teslimden sonra kasada alınan ödemeyi kiosk görür, aynı tutarı tekrar istemez', async () => {
+  vi.useFakeTimers();
+  const served = { number: '71', status: 'SERVED' };
+  const post = vi.fn()
+    .mockResolvedValueOnce({ ...served, payment: { ...receipt.loyalty, paid: false, remaining: 1000, refunded: 0 } })
+    .mockResolvedValueOnce({ ...served, payment: { ...receipt.loyalty, paid: true, remaining: 0, refunded: 0 } });
+  render(<Tracking api={{ post, get: vi.fn() }} session="s" reset={vi.fn()} receipt={receipt} />);
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+  expect(screen.getByText(/Kasada ödenecek/)).toHaveTextContent('10,00');
+  await act(() => vi.advanceTimersByTimeAsync(4000));
+  expect(screen.queryByText(/Kasada ödenecek/)).toBeNull();
+  expect(screen.getByText(/Ödemeniz tamamlandı/)).toBeVisible();
+});
+
+it('kişisel QR menüsünde teslim sonrası sorgu sürmez', async () => {
+  vi.useFakeTimers();
+  const post = vi.fn().mockResolvedValue({ number: '71', status: 'SERVED' });
+  render(<Tracking api={{ post, get: vi.fn() }} session="s" receipt={receipt} />);
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+  await act(() => vi.advanceTimersByTimeAsync(8000));
+  expect(post).toHaveBeenCalledTimes(1);
 });

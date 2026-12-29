@@ -25,8 +25,10 @@ export function Tracking({ receipt, api, session, reset }: { receipt: Receipt; a
   // İlk sorgudan sonra tutar gizlenmişse ilk siparişe geri dönme.
   const payment = offline ? undefined : tracked ? tracked.payment : receipt.loyalty;
   const refunded = offline ? 0 : tracked?.payment?.refunded ?? 0;
+  // Mutfak teslimi tahsilatı bitirmez. Kiosk 20 saniyede sıfırlanana dek ödemeyi izle.
+  const stopTracking = ended || (current.status === 'SERVED' && !reset);
   useEffect(() => {
-    if (!receipt.id || ['SERVED', 'CLOSED', 'REJECTED'].includes(current.status)) return;
+    if (!receipt.id || stopTracking) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
@@ -38,7 +40,7 @@ export function Tracking({ receipt, api, session, reset }: { receipt: Receipt; a
     }
     timer = setTimeout(poll, 3000);
     return () => { stopped = true; clearTimeout(timer); };
-  }, [api, session, receipt.id, current.status]);
+  }, [api, session, receipt.id, current.status, stopTracking]);
   useEffect(() => {
     if (reset) {
       const timer = setTimeout(reset, 20000);
