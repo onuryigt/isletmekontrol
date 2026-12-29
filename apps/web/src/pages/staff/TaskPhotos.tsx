@@ -44,23 +44,24 @@ export async function shrinkPhoto(file: File, maxSide = 1600, quality = 0.82): P
 export function usePhotoUrl(taskId: string, photoId: string) {
   const { api, accountId } = useSession();
   const blob = useQuery({
-    queryKey: ['task-photo', accountId, photoId],
+    queryKey: ['task-photo', accountId, taskId, photoId],
     queryFn: async () => (await api.download(`/tasks/${taskId}/photos/${photoId}`, 'foto.jpg')).blob,
     staleTime: Infinity,
     gcTime: 10 * 60_000,
   });
-  const [url, setUrl] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ blob: Blob; url: string } | null>(null);
   useEffect(() => {
-    if (!blob.data || typeof URL.createObjectURL !== 'function') return;
+    if (!blob.data || typeof URL.createObjectURL !== 'function') { setPreview(null); return; }
     const u = URL.createObjectURL(blob.data);
-    setUrl(u);
+    setPreview({ blob: blob.data, url: u });
     return () => URL.revokeObjectURL(u);
   }, [blob.data]);
-  return { url, loading: blob.isPending, error: blob.error };
+  const url = blob.isSuccess && preview?.blob === blob.data ? preview.url : null;
+  return { url, loading: blob.isPending, error: blob.error, retry: () => void blob.refetch() };
 }
 
 function PhotoThumb({ task, photo, canRemove, small }: { task: Task; photo: TaskPhoto; canRemove: boolean; small?: boolean }) {
-  const { url, loading } = usePhotoUrl(task.id, photo.id);
+  const { url, loading, error, retry } = usePhotoUrl(task.id, photo.id);
   const [open, setOpen] = useState(false);
   const remove = useAccountMutation((api, id: string) => api.delete<Task>(`/tasks/${task.id}/photos/${id}`), ['tasks']);
   const label = t('Fotoğraf: {deger}, {zaman}', { deger: photo.uploadedByName ?? 'bilinmiyor', zaman: fmtDateTime(photo.createdAt) });
@@ -79,11 +80,13 @@ function PhotoThumb({ task, photo, canRemove, small }: { task: Task; photo: Task
           <Typography variant="caption">{t('Foto')}</Typography>
         )}
       </ButtonBase>
-      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="md" fullWidth aria-label={t('Fotoğraf')}>
+      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="md" fullWidth slotProps={{ paper: { 'aria-label': t('Fotoğraf') } }}>
         <DialogContent sx={{ p: 1, position: 'relative' }}>
           <IconButton aria-label={t('Kapat')} onClick={() => setOpen(false)} sx={{ position: 'absolute', right: 8, top: 8, bgcolor: 'background.paper' }}>
             <CloseIcon />
           </IconButton>
+          {loading && <Box sx={{ p: 3, textAlign: 'center' }}><CircularProgress size={24} /></Box>}
+          {error && <Box sx={{ pt: 6 }}><ErrorAlert error={error} onRetry={retry} /></Box>}
           {url && <Box component="img" src={url} alt={task.title} sx={{ width: '100%', display: 'block', borderRadius: 1 }} />}
           <Stack direction="row" alignItems="center" spacing={1} sx={{ mt: 1, px: 1 }}>
             <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>

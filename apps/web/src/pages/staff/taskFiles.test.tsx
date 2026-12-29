@@ -65,3 +65,15 @@ describe('görev dosyaları', () => {
     expect(screen.queryByRole('button', { name: 'PDF ya da görsel ekle' })).not.toBeInTheDocument();
   });
 });
+
+it('personel görev fotoğrafı açılamayınca adlandırılmış pencerede nedeni gösterir', async () => {
+  mount(task({ photos: [{ id: 'p1', createdAt: '2026-12-01T00:00:00Z', uploadedByName: 'Ali', mine: false }] }), {
+    'GET /tasks/g1/photos/p1': reply(404, { statusCode: 404, message: 'Görev fotoğrafı bulunamadı.' }),
+  });
+  await userEvent.click(await screen.findByRole('button', { name: /^Fotoğraf: Ali/ }));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(screen.getByRole('dialog')).toHaveAccessibleName('Fotoğraf');
+  expect(await dialog.findByText('Görev fotoğrafı bulunamadı.')).toBeVisible();
+  await userEvent.click(dialog.getByRole('button', { name: 'Kapat' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
