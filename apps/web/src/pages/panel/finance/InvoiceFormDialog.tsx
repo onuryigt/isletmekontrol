@@ -615,7 +615,7 @@ export function InvoiceFormDialog(props: {
     set({ allocations: next });
   };
 
-  const choice = paymentChoice(meta, d.paymentMethod, paymentMethod => set({ paymentMethod }));
+  const choice = paymentChoice(meta, d.paymentMethod, paymentMethod => set({ paymentMethod }), 'ledger');
   const saveBlocked = save.isPending || importing || matching || warehouseBlocked || categoryBlocked || (money && !choice.valid);
   const submit = (send: boolean) => {
     if (saveBlocked) return;

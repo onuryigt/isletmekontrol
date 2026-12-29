@@ -265,3 +265,37 @@ describe('ödeme formu: iskonto', () => {
     });
   });
 });
+
+it.each(['PAYMENT', 'COLLECTION'] as const)('%s belgesinde kasadan nakit kaydedilemez, geçerli yöntem seçilmelidir', async kind => {
+  const user = userEvent.setup();
+  const old = detail({
+    kind, kindLabel: kind === 'PAYMENT' ? 'Ödeme' : 'Tahsilat',
+    partyType: kind === 'PAYMENT' ? 'SUPPLIER' : 'CUSTOMER',
+    paymentMethod: 'CASH_REGISTER', paymentMethodLabel: 'Kasadan nakit',
+    lines: [], grandTotal: 75000, subtotal: 75000,
+  });
+  const { api } = renderApp('/panel/finans/faturalar/i1/duzenle', {
+    ...signedIn,
+    routes: {
+      ...baseRoutes(ledgerAccess()),
+      'GET /finance/invoices/i1': old,
+      'GET /finance/invoices/open': { total: 0, items: [] },
+      'GET /finance/ledger/meta': { paymentMethods: [
+        { key: 'CASH_REGISTER', label: 'Kasadan nakit' },
+        { key: 'CARD', label: 'Kart' },
+        { key: 'BANK_TRANSFER', label: '  ' },
+        { key: 'INVALID', label: 'Geçersiz' },
+      ] },
+    },
+  });
+  const method = await screen.findByRole('combobox', { name: 'Ödeme şekli' });
+  await waitFor(() => expect(method).not.toHaveAttribute('aria-disabled', 'true'));
+  const save = screen.getByRole('button', { name: 'Taslak kaydet' });
+  expect(save).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Kaydet ve onaya gönder' })).toBeDisabled();
+  await user.click(method);
+  expect((await screen.findAllByRole('option')).map(o => o.textContent)).toEqual(['Kart']);
+  await user.click(screen.getByRole('option', { name: 'Kart' }));
+  expect(save).toBeEnabled();
+  expect(api.find('PATCH', '/finance/invoices/i1')).toHaveLength(0);
+});
