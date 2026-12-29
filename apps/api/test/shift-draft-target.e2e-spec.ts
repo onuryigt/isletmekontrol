@@ -176,8 +176,10 @@ describe('taslağa yazma: Plan öner ve şablon', () => {
       await db.query(`INSERT INTO shift_suggestion_runs (id, account_id, branch_id, week_start, status, summary, created_by_id, created_at)
         SELECT gen_random_uuid(), account_id, branch_id, week_start, 'APPLIED', '{"target":"draft","items":[]}', created_by_id, created_at + g * interval '1 millisecond'
         FROM shift_suggestion_runs, generate_series(1, 25) g WHERE id = $1`, [second.id]);
+      expect(await open(`&weekStart=${week1}`)).toEqual([second.id]);
       expect((await api(mgr).post(`/shift-suggestions/${first.id}/undo`).expect(409)).body.message).toBe('Yalnızca en son uygulanan öneri geri alınabilir.');
       await api(mgr).post(`/shift-suggestions/${second.id}/undo`).expect(200);
+      expect(await open(`&weekStart=${week1}`)).toEqual([first.id]);
       await api(mgr).post(`/shift-suggestions/${first.id}/undo`).expect(200);
       expect(await open(`&weekStart=${week2}`)).toEqual([other.id]);
       await api(mgr).post(`/shift-suggestions/${other.id}/undo`).expect(200);

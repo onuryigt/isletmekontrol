@@ -413,11 +413,19 @@ export class ShiftSuggestService {
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: 20,
       });
+      // Geri alınabilir öneri son 20 kaydın gerisinde kaldıysa da listede görünür.
+      const weeks = weekStart ? [new Date(`${weekStart}T00:00:00.000Z`).getTime()] : rows.map((r) => r.weekStart.getTime());
+      const latest = new Set<string>();
+      for (const week of new Set(weeks)) {
+        const run = await this.undoable(tx, branchId, new Date(week), now);
+        if (!run) continue;
+        latest.add(run.id);
+        if (!rows.some((r) => r.id === run.id)) rows.push(run);
+      }
+      rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
       const userIds = [...new Set(rows.flatMap((r) => [r.createdById, r.undoneById].filter((x): x is string => !!x)))];
       const users = userIds.length ? await tx.user.findMany({ where: { id: { in: userIds } }, select: { id: true, fullName: true } }) : [];
       const nameOf = new Map(users.map((u) => [u.id, u.fullName]));
-      const latest = new Set<string | null>();
-      for (const week of new Set(rows.map((r) => r.weekStart.getTime()))) latest.add(await this.undoable(tx, branchId, new Date(week), now));
       return rows.map((r) => {
         const s = r.summary as unknown as RunSummary;
         const draft = s.target === 'draft';
@@ -463,7 +471,7 @@ export class ShiftSuggestService {
     const take = 20;
     for (let skip = 0; ; skip += take) {
       const runs = await tx.shiftSuggestionRun.findMany({ where: { branchId, weekStart, status: 'APPLIED' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip, take });
-      for (const run of runs) if ((await this.removable(tx, run, now)).length) return run.id;
+      for (const run of runs) if ((await this.removable(tx, run, now)).length) return run;
       if (runs.length < take) return null;
     }
   }
@@ -478,7 +486,7 @@ export class ShiftSuggestService {
       if (run.status !== 'APPLIED') throw new ConflictException('Bu öneri zaten geri alınmış.');
       const removable = await this.removable(tx, run, now);
       if (!removable.length) throw new ConflictException('Geri alınacak vardiya kalmadı.');
-      if ((await this.undoable(tx, run.branchId, run.weekStart, now)) !== id) throw new ConflictException('Yalnızca en son uygulanan öneri geri alınabilir.');
+      if ((await this.undoable(tx, run.branchId, run.weekStart, now))?.id !== id) throw new ConflictException('Yalnızca en son uygulanan öneri geri alınabilir.');
       const summary = run.summary as unknown as RunSummary;
       if (summary.target === 'draft') {
         // Taslağa yazılmış öneri: hâlâ duran ve değişmemiş taslaklar silinir. Onaylanıp
