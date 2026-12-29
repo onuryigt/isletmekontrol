@@ -29,6 +29,7 @@ import { type ReactNode, useId } from 'react';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
+import { useItemCurrency } from './itemCurrency';
 import type { Ticket } from '../../lib/pos';
 import { type ApprovalAction, discountLabel, type OpsCan, serviceChargeText, type TerminalOps } from '../../lib/posTicketOps';
 import { qtyText, shownTotal, type ViewLine } from './ticketModel';
@@ -147,6 +148,7 @@ export function LineActionsDialog({
   onPick(a: LineAction): void;
   onClose(): void;
 }) {
+  const currency = useItemCurrency();
   const titleId = useId();
   const items: MenuItem<LineAction>[] = [];
   const off: true | null = blocked ? true : null;
@@ -157,10 +159,10 @@ export function LineActionsDialog({
   items.push({ action: 'WASTE', label: 'Zayi', hint: 'Hazırlandı ama satılmadı (döküldü, bozuk)', icon: <DeleteSweepOutlinedIcon />, danger: true, needsApproval: lacks(ops, 'waste'), disabled: off });
   const noDiscount = line.treat ? 'İkram kaleme indirim yapılmaz' : null;
   if (line.discount) {
-    items.push({ action: 'DISCOUNT', label: 'İndirimi değiştir', hint: `Şimdiki: ${discountLabel(line.discount)}`, icon: <LocalOfferOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off });
-    items.push({ action: 'REMOVE_DISCOUNT', label: 'İndirimi kaldır', hint: `${discountLabel(line.discount)} · ${fmtMoney(line.discount.amount)}`, icon: <BlockOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off });
+    items.push({ action: 'DISCOUNT', label: 'İndirimi değiştir', hint: `Şimdiki: ${discountLabel(line.discount, currency)}`, icon: <LocalOfferOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off });
+    items.push({ action: 'REMOVE_DISCOUNT', label: 'İndirimi kaldır', hint: `${discountLabel(line.discount, currency)} · ${fmtMoney(line.discount.amount, currency)}`, icon: <BlockOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off });
   } else items.push({ action: 'DISCOUNT', label: 'İndirim', hint: 'Yüzde, tutar ya da tanımlı indirim', icon: <LocalOfferOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off ?? noDiscount });
-  items.push({ action: 'PRICE', label: 'Fiyat değiştir', hint: line.listUnitPrice && line.listUnitPrice !== line.unitPrice ? `Liste fiyatı ${fmtMoney(line.listUnitPrice)}` : `Birim fiyat ${fmtMoney(line.unitPrice)}`, icon: <PriceChangeOutlinedIcon />, needsApproval: lacks(ops, 'priceOverride') && !ops?.can.priceIncrease, disabled: off ?? (line.kind === 'SET' ? 'Menü ürününün fiyatı değişmez' : null) });
+  items.push({ action: 'PRICE', label: 'Fiyat değiştir', hint: line.listUnitPrice && line.listUnitPrice !== line.unitPrice ? `Liste fiyatı ${fmtMoney(line.listUnitPrice, currency)}` : `Birim fiyat ${fmtMoney(line.unitPrice, currency)}`, icon: <PriceChangeOutlinedIcon />, needsApproval: lacks(ops, 'priceOverride') && !ops?.can.priceIncrease, disabled: off ?? (line.kind === 'SET' ? 'Menü ürününün fiyatı değişmez' : null) });
   if (canMove) items.push({ action: 'MOVE', label: 'Ürünü taşı', hint: 'Başka masaya ya da adisyona', icon: <DriveFileMoveOutlinedIcon />, needsApproval: lacks(ops, 'moveLines'), disabled: off });
   return (
     <Dialog open onClose={onClose} aria-labelledby={titleId} fullWidth maxWidth="sm">
@@ -169,7 +171,7 @@ export function LineActionsDialog({
       </DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5, fontVariantNumeric: 'tabular-nums' }}>
-          {qtyText(line.quantity)} adet · {fmtMoney(shownTotal(line))}
+          {qtyText(line.quantity)} adet · {fmtMoney(shownTotal(line), currency)}
           {line.sent ? ' · kayda geçti' : draft && line.sent === false ? ' · gönderilmedi' : ''}
         </Typography>
         {blocked && (
@@ -211,6 +213,7 @@ export function TicketMenuDialog({
   onPick(a: TicketAction): void;
   onClose(): void;
 }) {
+  const currency = useItemCurrency();
   const titleId = useId();
   const off: true | null = blocked ? true : null;
   const hasLines = ticket.lines.length > 0;
@@ -226,16 +229,16 @@ export function TicketMenuDialog({
   }
   if (ticket.discount && applied.length > 1) {
     applied.forEach((d, i) => {
-      if (d.id) items.push({ action: `REMOVE_ONE:${d.id}`, label: `${i + 1}. indirimi kaldır`, hint: `${d.name || discountLabel(d)} · ${fmtMoney(d.amount)}`, icon: <BlockOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off });
+      if (d.id) items.push({ action: `REMOVE_ONE:${d.id}`, label: `${i + 1}. indirimi kaldır`, hint: `${d.name || discountLabel(d, currency)} · ${fmtMoney(d.amount, currency)}`, icon: <BlockOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off });
     });
   } else if (ticket.discount) {
-    items.push({ action: 'DISCOUNT', label: 'Adisyon indirimini değiştir', hint: `Şimdiki: ${discountLabel(ticket.discount)}`, icon: <LocalOfferOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off });
-    items.push({ action: 'REMOVE_DISCOUNT', label: 'Adisyon indirimini kaldır', hint: `${discountLabel(ticket.discount)} · ${fmtMoney(ticket.discount.amount)}`, icon: <BlockOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off });
+    items.push({ action: 'DISCOUNT', label: 'Adisyon indirimini değiştir', hint: `Şimdiki: ${discountLabel(ticket.discount, currency)}`, icon: <LocalOfferOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off });
+    items.push({ action: 'REMOVE_DISCOUNT', label: 'Adisyon indirimini kaldır', hint: `${discountLabel(ticket.discount, currency)} · ${fmtMoney(ticket.discount.amount, currency)}`, icon: <BlockOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off });
   } else items.push({ action: 'DISCOUNT', label: 'Adisyon indirimi', hint: 'Bütün adisyona yüzde ya da tutar', icon: <LocalOfferOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off ?? (hasLines ? null : 'Adisyon boş') });
   const policy = ops?.policy;
   if (policy && policy.serviceChargeType !== 'NONE') {
-    if (ticket.serviceCharge) items.push({ action: 'SERVICE_REMOVE', label: 'Servis ücretini kaldır', hint: `${cap(serviceChargeText(ticket.serviceCharge))} · ${fmtMoney(ticket.serviceCharge.amount)}`, icon: <RoomServiceOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off });
-    else items.push({ action: 'SERVICE_APPLY', label: 'Servis ücreti uygula', hint: cap(serviceChargeText(policy)), icon: <RoomServiceOutlinedIcon />, disabled: off ?? (hasLines ? null : 'Adisyon boş') });
+    if (ticket.serviceCharge) items.push({ action: 'SERVICE_REMOVE', label: 'Servis ücretini kaldır', hint: `${cap(serviceChargeText(ticket.serviceCharge, currency))} · ${fmtMoney(ticket.serviceCharge.amount, currency)}`, icon: <RoomServiceOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off });
+    else items.push({ action: 'SERVICE_APPLY', label: 'Servis ücreti uygula', hint: cap(serviceChargeText(policy, currency)), icon: <RoomServiceOutlinedIcon />, disabled: off ?? (hasLines ? null : 'Adisyon boş') });
   }
   // POS-4b: birden çok kaleme tek fiyat (düşürme ve artırma ayrı yetki).
   if (ticket.lines.length > 1 && canBulk(ops)) items.push({ action: 'BULK', label: 'Toplu işlem', hint: 'İkram, indirim, iptal veya zayi', icon: <PriceChangeOutlinedIcon />, disabled: off ?? (ticket.lines.filter(l => !l.paidAmount && !l.paidQuantity).length < 2 ? 'En az iki ödenmemiş kalem gerekir' : null) });
@@ -266,7 +269,7 @@ export function TicketMenuDialog({
       </DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5, fontVariantNumeric: 'tabular-nums' }}>
-          {ticket.tableName ? `${ticket.tableName} · ` : ''}#{ticket.number} · {fmtMoney(ticket.total)}
+          {ticket.tableName ? `${ticket.tableName} · ` : ''}#{ticket.number} · {fmtMoney(ticket.total, currency)}
         </Typography>
         {blocked && (
           <Alert severity="warning" sx={{ mb: 1.5 }}>

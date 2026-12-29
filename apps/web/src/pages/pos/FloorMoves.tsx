@@ -22,6 +22,7 @@ import { type ReactNode, useCallback, useId, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
 import { FONT_DISPLAY } from '../../design/tokens';
+import { ItemCurrency } from './itemCurrency';
 import { fmtMoney } from '../../lib/format';
 import type { Ticket, TicketCommand, TicketResult } from '../../lib/pos';
 import type { FloorArea, FloorTable, FloorView } from '../../lib/posFloor';
@@ -58,6 +59,7 @@ interface Pending {
 const APPROVAL_ERRORS = new Set(['POS_APPROVER_PIN_INVALID', 'POS_PIN_LOCKED', 'POS_APPROVER_INVALID', 'POS_APPROVER_SELF', 'POS_APPROVAL_REQUIRED']);
 
 export interface FloorMovesDeps {
+  currency?: string;
   api: PosApi;
   ops: TerminalOps | null;
   floor: FloorView | null;
@@ -273,7 +275,7 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
     const offline = !d.online ? 'Bağlantı yok' : null;
     const u = one ? undoFor(one.id) : null;
     const items: MenuItem<MenuAction>[] = [
-      { action: 'OPEN', label: table.tickets.length ? 'Adisyonu aç' : 'Masayı aç', hint: one ? `#${one.number} · ${fmtMoney(one.total)}` : many ? `${table.tickets.length} adisyon` : 'Yeni adisyon', icon: <OpenInNewIcon /> },
+      { action: 'OPEN', label: table.tickets.length ? 'Adisyonu aç' : 'Masayı aç', hint: one ? `#${one.number} · ${fmtMoney(one.total, d.currency)}` : many ? `${table.tickets.length} adisyon` : 'Yeni adisyon', icon: <OpenInNewIcon /> },
     ];
     if (u && (u.kind !== 'move' || u.tableId || u.eventId) && u.kind !== 'lines') items.push({ action: 'UNDO', label: undoTexts(u).menu, hint: `${minutesLeft(u.expiresAt, Date.now())} dk içinde geri alınabilir`, icon: <UndoOutlinedIcon />, disabled: offline });
     if (table.tickets.length) {
@@ -301,7 +303,7 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
         </DialogTitle>
         <DialogContent>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-            {one ? `#${one.number} · ${fmtMoney(one.total)}${one.guestCount ? ` · ${one.guestCount} kişi` : ''}` : many ? `${table.tickets.length} açık adisyon` : 'Boş masa'}
+            {one ? `#${one.number} · ${fmtMoney(one.total, d.currency)}${one.guestCount ? ` · ${one.guestCount} kişi` : ''}` : many ? `${table.tickets.length} açık adisyon` : 'Boş masa'}
           </Typography>
           <ActionGrid label={`${table.name} işlemleri`} items={items} onPick={pick} />
           <DrawerShortcut />
@@ -409,7 +411,7 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
     moves,
     openMenu: (table, area) => setFlow({ kind: 'menu', spot: { table, area } }),
     layer: (
-      <>
+      <ItemCurrency.Provider value={d.currency}>
         {layer}
         {approval}
         <Snackbar open={!!su} autoHideDuration={15_000} onClose={(_, r) => r !== 'clickaway' && setSnack(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}>
@@ -429,7 +431,7 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
             </Alert>
           ) : undefined}
         </Snackbar>
-      </>
+      </ItemCurrency.Provider>
     ),
   };
 }
