@@ -11,7 +11,7 @@ import { ClosedTicketAction } from './usePayments';
 afterEach(() => { cleanup(); localStorage.clear(); });
 
 /** 300 + 100'lük hesap: 120 puan + 280 nakit. */
-const ticket = {
+const ticket = { currency: 'TRY',
   id: 't', version: 7, number: 4, status: 'PAID', total: 40000, refundableTotal: 40000, refundedTotal: 0, refunds: [], refundAttempts: [],
   lines: [
     { id: 'k', name: 'Kebap', quantity: 1, total: 30000, refundable: { quantity: 1, amount: 30000, service: 0 } },

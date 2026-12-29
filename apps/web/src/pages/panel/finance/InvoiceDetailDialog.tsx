@@ -252,6 +252,11 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
                                 {[l.vatIncluded ? translate('KDV dahil fiyat') : null, l.discount ? translate('iskonto {tutar}', { tutar: fmtMoney(l.discount) }) : null, l.otv ? translate('ÖTV {tutar}', { tutar: fmtMoney(l.otv) }) : null].filter(Boolean).join(' · ')}
                               </Typography>
                             )}
+                            {(!!l.withheld || !!l.exemptionCode) && (
+                              <Typography variant="caption" color="text.secondary" component="div">
+                                {[l.withheld ? translate('Tevkifat {oran}/10 (kod {kod}): {tutar}', { oran: l.withholdingRate ?? '–', kod: l.withholdingCode ?? '–', tutar: fmtMoney(l.withheld) }) : null, l.exemptionCode ? translate('KDV istisna kodu {kod}', { kod: l.exemptionCode }) : null].filter(Boolean).join(' · ')}
+                              </Typography>
+                            )}
                             <TagChips tags={l.tags} />
                           </TableCell>
                           <TableCell align="right" sx={NUM}>
@@ -281,10 +286,11 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
                 {inv.vatBreakdown.map((b) => (
                   <Row key={b.rate} k={translate('KDV %{oran} (matrah {matrah})', { oran: b.rate, matrah: fmtMoney(b.base) })} v={fmtMoney(b.vat)} />
                 ))}
+                {!!inv.withheldVat && <Row k={translate('Tevkif edilen KDV')} v={fmtMoney(-inv.withheldVat)} />}
                 {inv.rounding !== 0 && <Row k={translate('Yuvarlama farkı')} v={fmtMoney(inv.rounding)} />}
                 <Divider sx={{ my: 0.5 }} />
                 <Stack direction="row" justifyContent="space-between">
-                  <Typography sx={{ fontWeight: 700 }}>{money ? (inv.kind === 'COLLECTION' ? translate('Tahsil edilen') : translate('Ödenen')) : translate('Genel toplam')}</Typography>
+                  <Typography sx={{ fontWeight: 700 }}>{money ? (inv.kind === 'COLLECTION' ? translate('Tahsil edilen') : translate('Ödenen')) : inv.withheldVat ? translate('Ödenecek tutar') : translate('Genel toplam')}</Typography>
                   <Typography sx={{ ...NUM, fontWeight: 700 }}>{fmtMoney(inv.grandTotal)}</Typography>
                 </Stack>
                 {money && discount > 0 && (

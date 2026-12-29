@@ -16,7 +16,7 @@ import type { PaymentDeps } from './usePayments';
 
 export type Destination = 'TABLES' | 'PIN' | 'QUICK';
 export type ButtonReceipt = { ticket: Ticket; paymentId?: string | null; queued?: boolean };
-export type ButtonChoice = { button: PayButton; method: Method; ticket: Ticket; cashier?: string };
+export type ButtonChoice = { button: PayButton; method: Method; ticket: Ticket; currency?: string; cashier?: string };
 type Question = { text: string; resolve(ok: boolean): void };
 type Confirmation = { requireNote: boolean; initialTendered?: number; initialNote?: string; ticket: Ticket; resolve(confirm: PayConfirm | null): void };
 
@@ -38,7 +38,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
   }>();
   const latest = useRef({ deps, valid, submit, done });
   latest.current = { deps, valid, submit, done };
-  const { button, method, ticket, cashier } = choice;
+  const { button, method, ticket, cashier, currency } = choice;
   const external = isExternalCard(method);
   // İkinci kasa henüz ana kasadan yanıt almamışsa doğrudan kart onayına geçilmez.
   const holdRoute = (d: PaymentDeps) => d.queue?.onlineHold ? 'online' : d.queue?.shared ? 'shared' : d.queue?.cardCheckPending ? 'waiting' : 'direct';
@@ -50,7 +50,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
   const cancel = useRef<(() => void) | undefined>(undefined);
   const current = () => {
     const d = latest.current.deps;
-    return active.current && !interrupted.current && d.cashierId === cashier && d.server?.id === ticket.id &&
+    return active.current && !interrupted.current && d.cashierId === cashier && d.currency === currency && d.server?.id === ticket.id &&
       d.online && !d.queue?.active && !d.queue?.hubCash && d.payAllowed && !d.readOnly &&
       (method.kind === 'CASH' || !d.hubOutdated) && (!external || initialHold.current === holdRoute(d)) &&
       d.methods.some(m => m.id === method.id && m.kind === method.kind && m.terminalType === method.terminalType &&
@@ -247,7 +247,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
   if (terminal) {
     const server = deps.server;
     const seen = server?.id === terminal.ticket.id && server.version >= terminal.ticket.version ? server : terminal.ticket;
-    return <TerminalWait api={deps.api} ticket={seen} paymentId={terminal.id}
+    return <TerminalWait currency={currency} api={deps.api} ticket={seen} paymentId={terminal.id}
       onTicket={updated => {
         const latestTicket = latest.current.deps.server;
         if (current() && updated.id === ticket.id && latestTicket && updated.version >= latestTicket.version &&
@@ -259,7 +259,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
   }
   if (prompt) {
     const amount = prompt.ticket.total - prompt.ticket.paidTotal;
-    return <PaymentDialog key={prompt.requireNote ? 'note' : 'initial'} cashRoom={cashRoom(prompt.ticket, deps.ops?.cashLimit, deps.online)}
+    return <PaymentDialog currency={currency} key={prompt.requireNote ? 'note' : 'initial'} cashRoom={cashRoom(prompt.ticket, deps.ops?.cashLimit, deps.online)}
       step={{ ticket: prompt.ticket, fullPaymentOnly: true, initialNote: prompt.initialNote, initialTendered: prompt.initialTendered, requireNote: prompt.requireNote, reserved: external, method, mode: 'FULL', amount, remaining: amount, tip: 0, confirm: true }}
       onClose={() => prompt.resolve(null)} onConfirm={async value => {
         if (value.amount !== amount || value.mode !== 'FULL') throw new UserError(t('Tam tutarı girin.', 'Enter the full amount.'));
@@ -271,7 +271,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
   </Dialog>;
   return <Dialog open fullWidth maxWidth="xs" onClose={() => question.resolve(false)} aria-labelledby="button-confirm">
     <DialogTitle id="button-confirm">{button.name}</DialogTitle>
-    <DialogContent>{question.text} · {fmtMoney((deps.server?.total ?? 0) - (deps.server?.paidTotal ?? 0))}</DialogContent>
+    <DialogContent>{question.text} · {fmtMoney((deps.server?.total ?? 0) - (deps.server?.paidTotal ?? 0), currency)}</DialogContent>
     <DialogActions>
       <Button sx={{ minHeight: 48 }} onClick={() => question.resolve(false)}>{t('Vazgeç', 'Cancel')}</Button>
       <Button sx={{ minHeight: 48 }} variant="contained" onClick={() => question.resolve(true)}>{t('Devam et', 'Continue')}</Button>

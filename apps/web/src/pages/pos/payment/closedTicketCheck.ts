@@ -4,7 +4,7 @@ import type { Ticket } from '../../../lib/pos';
 // gördüğü ödeme, kalem ve iade bilgilerini yeni sürüme taşımadan karşılaştır.
 function closedSnapshot(t: Ticket) {
   return JSON.stringify([
-    t.id, t.number, t.status, t.closedAt, t.businessDate, t.orderType, t.reopenCount ?? 0,
+    t.id, t.currency, t.number, t.status, t.closedAt, t.businessDate, t.orderType, t.reopenCount ?? 0,
     t.total, t.paidTotal, t.pendingTotal ?? 0, t.refundedTotal ?? 0, t.refundableTotal,
     t.refundableService, t.serviceChargeTotal ?? 0,
     t.payments.map(p => [

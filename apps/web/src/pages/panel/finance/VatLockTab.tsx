@@ -233,6 +233,12 @@ export function VatLockTab() {
               <StatTile label={t('Onaylı fatura')} value={String(p.totals.invoiceCount)} />
             </Grid>
           </Grid>
+          {(!!p.totals.withheldSales || !!p.totals.withheldPurchases) && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              {!!p.totals.withheldSales && <div>{t('Satışta tevkif edilen KDV {tutar}: bunu alıcılarınız beyan eder, hesaplanan KDV’den düşüldü.', { tutar: fmtMoney(p.totals.withheldSales) })}</div>}
+              {!!p.totals.withheldPurchases && <div>{t('Alışta sizin tevkif ettiğiniz KDV {tutar}: ayrı bir beyannameyle siz yatırırsınız, buradaki ödenecek KDV’ye katılmadı.', { tutar: fmtMoney(p.totals.withheldPurchases) })}</div>}
+            </Alert>
+          )}
           <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
             {p.closes.map((c) => (
               <Chip key={c.month} size="small" color={c.closed ? 'success' : 'default'} label={`${c.label}: ${c.closed ? t('maliyet kapanışı yapıldı') : t('kapanış yapılmadı')}`} />

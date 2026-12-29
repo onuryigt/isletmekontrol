@@ -57,6 +57,8 @@ it('çevrimiçi bekletilen sipariş kesintide yeniden mutfağa basılmaz, yalnı
   await userEvent.click((await screen.findAllByRole('button', { name: /devam et$/ }))[0]);
   await ekle('Tost');
   await mutfaga();
+  // Yazıcı çağrısı, kasa gönderim kaydını tamamlamadan dönebilir.
+  expect(await screen.findByText(/^Mutfak fişi kasadan basıldı/, {}, uzun)).toBeVisible();
   await waitFor(() => expect(fisler(kasa)).toEqual([{ Tost: 1 }]), uzun);
   await baglan(srv);
 }, 90_000);

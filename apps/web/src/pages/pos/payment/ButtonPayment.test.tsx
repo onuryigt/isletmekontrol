@@ -36,7 +36,9 @@ async function open(integrated: boolean | 'external' = false, overrides: Partial
   const shortcut = screen.getByRole('button', { name: 'Öğle' });
   expect(shortcut).toBeEnabled();
   act(() => { shortcut.click(); shortcut.click(); });
-  fireEvent.click(await screen.findByRole('button', { name: 'Devam et' }));
+  const proceed = await screen.findByRole('button', { name: 'Devam et' });
+  if (overrides.currency === 'EUR') expect(screen.getByText(/Kimlik görüldü/)).toHaveTextContent('€');
+  fireEvent.click(proceed);
   const submit = beforeDialog ? shortcut : within(await screen.findByRole('dialog', {
     name: integrated ? 'Kart ile ödeme' : 'Nakit ile ödeme',
   })).getByRole('button', { name: integrated === 'external' ? 'Cihazda onaylandı, kaydet' : integrated ? 'Terminale gönder' : /^Ödemeyi al/ });
@@ -182,13 +184,14 @@ it('kart isteği yanıtsız kalırsa kasiyeri ikinci çekime yönlendirmez', asy
 });
 
 const shared = { active: false, onlineHold: true, allowCash: true, cardLater: false };
-it.each(['onay', 'çekilmedi', 'bağlantı', 'ana kasa kaybı', 'yöntem', 'yanıt kaybı'] as const)(
+it.each(['onay', 'çekilmedi', 'para birimi', 'bağlantı', 'ana kasa kaybı', 'yöntem', 'yanıt kaybı'] as const)(
   'ayrı kart cihazı için tutar ayrılır, yalnız açık vazgeçiş ayırmayı bırakır (%s)', async scenario => {
     const prepareExternal = vi.fn().mockResolvedValue(undefined);
     const cancelExternal = vi.fn();
     const { deps, runPay, submit, post, kitchenPost, update } = await open('external', { queue: shared, prepareExternal, cancelExternal });
     expect(prepareExternal).toHaveBeenCalledWith('card', 5000, ticket, { mode: 'FULL', tip: 0 });
     expect(runPay).not.toHaveBeenCalled();
+    if (scenario === 'para birimi') update({ currency: 'EUR' });
     if (scenario === 'çekilmedi') fireEvent.click(screen.getByRole('button', { name: 'Çekim yapılmadı' }));
     if (scenario === 'bağlantı') update({ online: false });
     if (scenario === 'ana kasa kaybı') update({ queue: { ...shared, cardCheckPending: true, onlineHold: false } });
@@ -490,4 +493,31 @@ it('ikinci kasada bağlantı kurulmadan harici kart onayına geçmez', async () 
   await waitFor(() => expect(prepareExternal).toHaveBeenCalledOnce());
   expect(screen.queryByText('Cihazda onaylandı, kaydet')).toBeNull();
   expect(runPay).not.toHaveBeenCalled();
+});
+
+
+it.each([false, true])('birim değişip geri gelince özel tuş eski ödemeyi göndermez (terminal %s)', async integrated => {
+  const { update, submit, runPay, post, kitchenPost } = await open(integrated, { currency: 'USD' });
+  update({ currency: 'EUR' });
+  update({ currency: 'USD' });
+  fireEvent.click(submit);
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: /ile ödeme/ })).toBeNull());
+  expect(runPay).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+  expect(kitchenPost).not.toHaveBeenCalled();
+});
+
+it('özel tuş onayı ve nakit ekranı işletme biriminde açılır', async () => {
+  await open(false, { currency: 'EUR' });
+  const dialog = screen.getByRole('dialog', { name: 'Nakit ile ödeme' });
+  expect(dialog).toHaveTextContent('€');
+  expect(dialog).not.toHaveTextContent('₺');
+});
+
+it('terminal beklerken özel tuşta çekilecek tutar işletme birimindedir', async () => {
+  const { submit, runPay } = await open(true, { currency: 'USD' });
+  runPay.mockResolvedValue({ ticket: pending, paymentId: 'c1' });
+  fireEvent.click(submit);
+  await screen.findByText('Terminal bekleniyor');
+  expect(screen.getByLabelText('Çekilecek tutar')).toHaveTextContent('$');
 });

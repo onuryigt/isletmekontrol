@@ -13,7 +13,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useSharedText } from './terminalLanguage';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
-import { fmtMoney } from '../../lib/format';
+import { fmtMoney, fmtRecordedMoney } from '../../lib/format';
 import { APPROVAL_REASON_LABEL, type ApprovalRequest, type Approver, errorCode, opsErrorText } from '../../lib/posTicketOps';
 
 /** Kısa ekran (tablet yatay): tuşlar ve boşluklar küçülür, pencere kaydırma istemez. */
@@ -58,7 +58,7 @@ export function ApprovalDialog({
   remote,
   offline,
 }: {
-  currency?: string;
+  currency?: string | null;
   remote?(): Promise<void>;
   offline?: boolean;
   request: Omit<ApprovalRequest, 'action'> & { action: ApprovalRequest['action'] | 'PAYMENT_ABANDONED' | 'CHARGE_RECORD' };
@@ -197,7 +197,7 @@ export function ApprovalDialog({
             <Typography fontWeight={700}>{request.actionLabel}</Typography>
             {request.amount > 0 && (
               <Typography fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                {fmtMoney(request.amount, currency)}
+                {currency === null ? fmtRecordedMoney(request.amount) : fmtMoney(request.amount, currency)}
               </Typography>
             )}
           </Stack>

@@ -281,11 +281,54 @@ describe('⋮ menü ve durum (D1-3, D1-15)', () => {
 });
 
 const row = (n: number, over: Partial<ReceiptRow> = {}): ReceiptRow => ({
-  id: `r${n}`, number: n, status: 'PAID', tableName: null, areaName: null, customerLabel: null, customerName: null, guestCount: null, items: [{ name: 'Çay', quantity: 2 }], itemCount: 2, productTotal: 3000, total: 3000, paymentTotal: 3000, changeGiven: 0, paymentDiff: 0, paymentNames: ['Nakit'],
+  id: `r${n}`, number: n, status: 'PAID', currency: 'TRY', tableName: null, areaName: null, customerLabel: null, customerName: null, guestCount: null, items: [{ name: 'Çay', quantity: 2 }], itemCount: 2, productTotal: 3000, total: 3000, paymentTotal: 3000, changeGiven: 0, paymentDiff: 0, paymentNames: ['Nakit'],
   openedAt: '2026-12-13T09:00:00.000Z', openedByName: 'Görevli Bir', closedAt: '2026-12-13T09:10:00.000Z', closedByName: 'Görevli Bir', waiterName: null, terminalName: 'Kasa 1', ...over,
 });
 
 describe('önceki adisyonlar (D1-2)', () => {
+  it.each([false, true])('iadeden sonra geçmiş listesini ve net tutarı günceller (ilk yenileme hatalı: %s)', async fail => {
+    window.history.replaceState(null, '', '/satis?ekran=onceki&adisyon=r7');
+    const s = server();
+    s.routes['GET /pos/terminal/ops'] = opsOf({ viewClosedTickets: true, viewPastTickets: true });
+    const receipt = row(7, { currency: 'EUR' });
+    const ticket = {
+      ...receipt, version: 3, orderType: 'TAKEAWAY', taxTotal: 273, paidTotal: 3000, hasSale: true, refundableTotal: 3000,
+      lines: [{ id: 'l7', name: 'Çay', quantity: 2, total: 3000, unitPrice: 1500, displayTotal: 3000, children: [], refundable: { quantity: 2, amount: 3000, service: 0 } }],
+      payments: [{ id: 'p6', kind: 'CASH', name: 'Nakit', amount: 3000, status: 'SUCCESS', createdAt: receipt.closedAt }],
+    };
+    let refundedTotal = 0;
+    const amounts = () => ({ refundedTotal, netTotal: 3000 - refundedTotal });
+    s.routes['GET /pos/receipts'] = () => {
+      if (refundedTotal && fail) return reply(500, { message: 'Liste alınamadı' });
+      return { page: 1, pages: 1, total: 1, summary: { paidCount: 1, total: 3000, currency: 'EUR', ...amounts() }, rows: [{ ...receipt, ...amounts() }] };
+    };
+    s.routes['GET /pos/receipts/r7'] = () => ({ ...receipt, ...amounts(), ticket: { ...ticket, ...amounts() }, events: [], removedLines: [], priceChanges: [], can: { refund: true } });
+    s.routes['GET /pos/tickets/r7'] = ticket;
+    s.routes['POST /pos/tickets/r7/refund-preview'] = { version: 3, kind: 'FULL', amount: 3000, service: 0,
+      lines: [{ lineId: 'l7', amount: 3000, service: 0, quantity: 2 }], payments: [{ paymentId: 'p6', kind: 'CASH', amount: 3000 }] };
+    s.routes['POST /pos/tickets/r7/commands'] = () => {
+      refundedTotal = 3000;
+      return { ticket: { ...ticket, version: 4, refundedTotal, refundableTotal: 0 } };
+    };
+    const api = renderPos(s.routes);
+    await userEvent.click(await screen.findByRole('button', { name: 'İade al' }));
+    const refund = await screen.findByRole('dialog', { name: 'Adisyon #7: iade' });
+    await userEvent.click(within(refund).getAllByRole('radio')[0]);
+    await userEvent.click(await within(refund).findByRole('button', { name: 'İade et · €30,00' }));
+    await waitFor(() => expect(refundedTotal).toBe(3000));
+    expect(api.find('POST', '/pos/tickets/r7/commands')).toHaveLength(1);
+    await userEvent.click(await screen.findByRole('button', { name: 'Ayrıntıyı kapat' }));
+    if (fail) {
+      await screen.findByText(/Adisyonlar yüklenemedi/);
+      expect(screen.queryByText(/ödenen 1 adisyon/)).toBeNull();
+      fail = false;
+      await userEvent.click(await screen.findByRole('button', { name: 'Yeniden dene' }));
+    }
+    expect(await screen.findByText(/ödenen 1 adisyon/)).toHaveTextContent('net €0,00');
+    expect(await screen.findByRole('table', { name: 'Önceki adisyonlar' })).toHaveTextContent('İade €30,00 · net €0,00');
+    expect(api.find('POST', '/pos/tickets/r7/commands')).toHaveLength(1);
+  });
+
   it('tam iade edilen adisyonda brüt ödemeyi korur, iadeyi ve net tutarı belirtir', async () => {
     const s = server();
     s.routes['GET /pos/terminal/ops'] = opsOf({ viewClosedTickets: true, viewPastTickets: true });
@@ -314,7 +357,7 @@ describe('önceki adisyonlar (D1-2)', () => {
       ...row(100, { paymentDiff: 500, paymentTotal: 3500 }),
       ticket: { id: 'r100', number: 100, status: 'PAID', version: 3, orderType: 'TAKEAWAY', openedAt: '2026-12-13T09:00:00.000Z', openedByName: 'Görevli Bir', closedAt: '2026-12-13T09:10:00.000Z', closedByName: 'Görevli Bir', terminalName: 'Kasa 1', businessDate: '2026-12-13', total: 3000, taxTotal: 273, paidTotal: 3500, changeGiven: 0, itemCount: 2, customerLabel: null, hasSale: true,
         lines: [{ id: 'l1', menuItemId: ITEM_CAY, kind: 'ITEM', name: 'Çay', code: null, categoryName: null, unitPrice: 1500, quantity: 2, total: 3000, taxRateBp: 1000, addedByName: 'Görevli Bir', note: 'Demli', configKey: null, children: [], displayUnitPrice: 1500, displayTotal: 3000 }],
-        payments: [{ id: 'p1', kind: 'CASH', name: 'Nakit', amount: 3500, tendered: 4000, change: 500, takenByName: 'Görevli İki', createdAt: '2026-12-13T09:10:00.000Z' }] },
+        payments: [{ id: 'p1', kind: 'CASH', name: 'Nakit', amount: 3500, tendered: 4000, change: 500, foreign: { code: 'EUR', amount: 100, rate: 40 }, takenByName: 'Görevli İki', createdAt: '2026-12-13T09:10:00.000Z' }] },
       removedLines: [],
       events: [{ id: 'e1', type: 'ADD_ITEM', label: 'Ürün eklendi', actorName: 'Görevli Bir', createdAt: '2026-12-13T09:01:00.000Z', payload: null }],
       priceChanges: [],
@@ -362,10 +405,16 @@ describe('önceki adisyonlar (D1-2)', () => {
     // Detay.
     await userEvent.click(within(dlg).getAllByRole('button', { name: 'Adisyon #100 ayrıntısı' })[0]);
     const drawer = await screen.findByRole('dialog', { name: 'Adisyon #100' });
+    // Aynı katmanda açılış sırası geçerli olmalı. Aksi halde panel iade penceresini örter.
+    const layer = (el: HTMLElement) => Number(getComputedStyle(el.closest('.MuiModal-root')!).zIndex);
+    expect(layer(drawer)).toBeGreaterThan(0);
+    expect(layer(drawer)).toBe(layer(dlg));
     expect(window.location.search).toContain('adisyon=r100');
     expect(within(drawer).getByText('2 × Çay')).toBeInTheDocument();
     expect(within(drawer).getByText('Not: Demli')).toBeInTheDocument();
     expect(within(drawer).getByText(/Nakit · Görevli İki/)).toBeInTheDocument();
+    expect(drawer).toHaveTextContent('€1,00 × 40');
+    expect(drawer).toHaveTextContent('₺40,00 / ₺5,00');
     expect(within(drawer).getByText(/Fazla ödeme: ₺5,00/)).toBeInTheDocument();
     expect(within(drawer).getByRole('button', { name: 'Tekrar yazdır' })).toBeDisabled();
     expect(within(drawer).queryByRole('button', { name: 'Yeniden aç' })).not.toBeInTheDocument();
@@ -1643,4 +1692,35 @@ describe('Menü dışı satış', () => {
     expect(s.commands[0].body).toMatchObject({ type: 'ADD_ITEM', customItem: { name: 'Özel Pasta', price: 5025, taxRateBp: 1000 }, quantity: 2, note: 'Mumlu' });
     expect(s.commands[0].body).not.toHaveProperty('menuItemId');
   });
+});
+
+it.each([
+  ['karma', ['EUR', 'USD'], 2],
+  ['bilinmeyen', ['EUR', undefined], 2],
+  ['sayfalı', ['EUR', 'EUR'], 3],
+] as const)('geçmiş fişlerde birimi doğrulanamayan toplam gösterilmez (%s)', async (_, codes, total) => {
+  const s = server();
+  s.routes['GET /pos/terminal/ops'] = opsOf({ viewClosedTickets: true, viewPastTickets: true });
+  s.routes['GET /pos/receipts'] = { total, pages: total === 2 ? 1 : 2, page: 1, summary: { paidCount: total, total: total * 3000 },
+    rows: codes.map((currency, i) => ({ ...row(i + 1), currency })) };
+  renderPos(s.routes);
+  await userEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
+  await userEvent.click(await screen.findByText('Önceki adisyonlar'));
+  const table = await screen.findByRole('table', { name: 'Önceki adisyonlar' });
+  expect(table).toHaveTextContent('€30,00');
+  expect(table).not.toHaveTextContent('₺');
+  if (codes[1] === 'USD') expect(table).toHaveTextContent('$30,00');
+  expect(screen.getByText(/ödenen \d adisyon/)).not.toHaveTextContent(/60,00|90,00/);
+});
+
+it('sayfalı geçmişte bütün sonuçların ortak para birimi doğrulanmışsa net toplamı gösterir', async () => {
+  const s = server();
+  s.routes['GET /pos/terminal/ops'] = opsOf({ viewClosedTickets: true, viewPastTickets: true });
+  s.routes['GET /pos/receipts'] = { total: 2, pages: 2, page: 1,
+    summary: { paidCount: 2, total: 6000, refundedTotal: 500, netTotal: 5500, currency: 'EUR' },
+    rows: [row(1, { currency: 'EUR' })] };
+  renderPos(s.routes);
+  await userEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
+  await userEvent.click(await screen.findByText('Önceki adisyonlar'));
+  expect(await screen.findByText(/ödenen 2 adisyon/)).toHaveTextContent('€60,00 · net €55,00');
 });
