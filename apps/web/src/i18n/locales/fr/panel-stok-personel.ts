@@ -1649,6 +1649,7 @@ const dict: Dictionary = {
   'Seçmezseniz en eski borçtan başlanır.': 'Sans sélection, on commence par la dette la plus ancienne.',
   'Seçtiğim miktarlar': 'Quantités choisies',
   'Seçtiğim üyeler': 'Membres que je choisis',
+  'Seçtiğiniz adisyon bu arada kapandı. Adisyonu ve tutarı yeniden seçin.': 'L’addition sélectionnée a été clôturée entre-temps. Choisissez à nouveau l’addition et le montant.',
   'Seçtiğiniz depodan hedef depoya giden malın fiyatı, maliyetine bu oran eklenerek önerilir. Kural değişince eski, hazırlanan ve yoldaki sevkiyatlar değişmez.': 'Le prix de la marchandise envoyée de l’entrepôt choisi vers la destination est suggéré en ajoutant ce pourcentage au coût. Modifier la règle ne change pas les expéditions passées, en préparation ou en route.',
   'Seçtiğiniz şubenin günlük satış özeti ve riskleri.': 'Résumé quotidien des ventes et risques de la succursale choisie.',
   'Seçtiğiniz türde bildirim yok': 'Aucune notification du type choisi',

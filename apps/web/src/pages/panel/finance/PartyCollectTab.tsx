@@ -67,13 +67,23 @@ function CollectForm({ sheet, path, onDone, onStale }: { sheet: AccountSheet; pa
   const [method, setMethod] = useState(sheet.methods[0]?.key ?? '');
   const [note, setNote] = useState('');
   const [advanceOk, setAdvanceOk] = useState(false);
+  const [dropped, setDropped] = useState(false);
   /** Yanıtı kaybolan istek: sonucu öğrenilene kadar form kilitli kalır, yeniden gönderilirse aynı kimlikle gider. */
   const [lost, setLost] = useState<{ body: CollectionBody; missing: boolean } | null>(null);
   const collect = useAccountMutation((api, body: CollectionBody) => api.post<CollectionResult>(`${path}/collect`, body), COLLECTION_INVALIDATE);
   const check = useAccountMutation((api, id: string) => api.get<{ recorded: boolean; net?: number; reversed?: boolean }>(`${path.replace(/[^/]+$/, '')}requests/${id}`), COLLECTION_INVALIDATE);
 
   const debt = Math.max(0, -sheet.totals.balance);
-  // Bu arada kapanan adisyon listeden düşer; seçim de onunla birlikte düşer.
+  const busy = collect.isPending || check.isPending;
+  const locked = busy || !!lost;
+  // Seçilen adisyon bu arada kapandıysa yazılan tutar başka borca gitmesin: seçim, tutar ve indirim birlikte silinir.
+  if (!locked && ids.some((id) => !sheet.items.some((r) => r.id === id && r.due > 0))) {
+    setIds([]);
+    setAmount('');
+    setDiscount('');
+    setAdvanceOk(false);
+    setDropped(true);
+  }
   const picked = ids.flatMap((id) => sheet.items.find((r) => r.id === id) ?? []);
   const pickedDue = picked.reduce((a, r) => a + r.due, 0);
   const value = kurusOf(amount) ?? 0;
@@ -86,11 +96,10 @@ function CollectForm({ sheet, path, onDone, onStale }: { sheet: AccountSheet; pa
         : value > 0 && cut >= value ? t('İndirim tutardan küçük olmalı.')
           : cut > 0 && value > debt ? t('İndirimli tahsilat borcu aşamaz.')
             : null;
-  const busy = collect.isPending || check.isPending;
-  const locked = busy || !!lost;
 
   const choose = (next: string[]) => {
     setIds(next);
+    setDropped(false);
     const due = next.reduce((a, id) => a + (sheet.items.find((r) => r.id === id)?.due ?? 0), 0);
     setAmount(due ? tlInput(Math.min(due, debt || due)) : '');
     setDiscount('');
@@ -153,7 +162,7 @@ function CollectForm({ sheet, path, onDone, onStale }: { sheet: AccountSheet; pa
         </Box>
       )}
       <Grid container spacing={2}>
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}><MoneyField label={t('Tutar')} value={amount} onChange={(v) => { setAmount(v); setAdvanceOk(false); }} disabled={locked} required fullWidth /></Grid>
+        <Grid size={{ xs: 12, sm: 6, md: 3 }}><MoneyField label={t('Tutar')} value={amount} onChange={(v) => { setAmount(v); setAdvanceOk(false); setDropped(false); }} disabled={locked} required fullWidth /></Grid>
         {sheet.canDiscount && <Grid size={{ xs: 12, sm: 6, md: 3 }}><MoneyField label={t('İndirim (isteğe bağlı)')} value={discount} onChange={setDiscount} disabled={locked} helperText={cut && value > cut ? t('Alınacak para: {tutar}', { tutar: fmtMoney(value - cut) }) : t('Tutarın içindedir, borcu kapatır.')} fullWidth /></Grid>}
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <TextField select size="small" label={t('Yöntem')} value={method} onChange={(e) => setMethod(e.target.value)} disabled={locked} helperText={t('Nakit ve kart kasadan alınır.')} fullWidth>
@@ -162,6 +171,7 @@ function CollectForm({ sheet, path, onDone, onStale }: { sheet: AccountSheet; pa
         </Grid>
         <Grid size={{ xs: 12, sm: 6, md: 3 }}><TextField size="small" label={t('Not')} value={note} onChange={(e) => setNote(e.target.value)} disabled={locked} slotProps={{ htmlInput: { maxLength: 200 } }} fullWidth /></Grid>
       </Grid>
+      {dropped && !lost && <Alert severity="warning">{t('Seçtiğiniz adisyon bu arada kapandı. Adisyonu ve tutarı yeniden seçin.')}</Alert>}
       {problem && <Alert severity="warning">{problem}</Alert>}
       {!problem && advance > 0 && <FormControlLabel sx={touch} control={<Checkbox checked={advanceOk} disabled={locked} onChange={(_, on) => setAdvanceOk(on)} />} label={t('Borçtan fazla olan {tutar} avans olarak kalsın', { tutar: fmtMoney(advance) })} />}
       {lost ? (
