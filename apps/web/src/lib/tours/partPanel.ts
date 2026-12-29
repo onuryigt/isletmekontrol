@@ -67,4 +67,13 @@ const REPORT_TOURS: TourDef[] = [
   report('treats', tx('İkramlar'), tx('İkram edilen ürünlerin adedi, liste değeri ve maliyeti.'), tx('İkramın bedelini görün'), tx('Ürüne, garsona ya da güne göre toplayın. Maliyet, reçetesi olan ürünlerde hesaplanır.')),
 ];
 
-export const PART_PANEL_TOURS: TourDef[] = [...APP_TOURS, ...REPORT_TOURS];
+const STOCK_REPORTS_TOUR: TourDef = {
+  key: 'p-stok-raporlari', path: '/panel/stok/raporlar', title: tx('Stok raporları'), section: tx('Raporlar'), permission: 'STOCK_VIEW',
+  summary: tx('Aradığınız stok raporunu tek listeden açın.'),
+  steps: [
+    { target: anchor('stok-rapor-ara'), title: tx('Raporu arayın'), text: tx('Adından ya da ne işe yaradığından bir sözcük yazın; örneğin zayi ya da tedarikçi.') },
+    { target: anchor('stok-rapor-liste'), title: tx('Karta basın'), text: tx('Kart, raporu kendi sayfasında doğru görünümle açar. Süzgeçler ve dosya indirme o sayfadadır.') },
+  ],
+};
+
+export const PART_PANEL_TOURS: TourDef[] = [...APP_TOURS, ...REPORT_TOURS, STOCK_REPORTS_TOUR];

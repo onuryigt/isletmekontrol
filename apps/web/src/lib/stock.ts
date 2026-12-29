@@ -598,6 +598,7 @@ export const STOCK_PATHS = {
   wastes: '/panel/stok/zayi',
   settings: '/panel/stok/tanimlar',
   lots: '/panel/stok/partiler',
+  reports: '/panel/stok/raporlar',
 } as const;
 
 export const productPath = (id: string, tab?: string) => `${STOCK_PATHS.products}/${id}${tab ? `?sekme=${tab}` : ''}`;

@@ -226,7 +226,14 @@ function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismis
   );
 }
 
-function SuggestBox({ tour: source, onStart, onSnooze, onDismiss, onHide }: { tour: TourDef; onStart(): void; onSnooze(): void; onDismiss(): void; onHide(): void }) {
+/** Panele ilk giriş: sahibine ve sonradan eklenen kişiye ayrı söz. */
+export function welcomeText(access: MyAccess): string {
+  return access.role.isOwner
+    ? t('{hesap} hazır. Önce sayfaları tanıyın; ekibinizi ve ürünlerinizi istediğiniz zaman ekleyebilirsiniz.', { hesap: access.account.name })
+    : t('{hesap} ekibine eklendiniz. Menüde rolünüzün ({rol}) izin verdiği sayfalar görünür; eksik bir sayfa varsa yöneticinize söyleyin.', { hesap: access.account.name, rol: access.role.name });
+}
+
+function SuggestBox({ tour: source, welcome, onStart, onSnooze, onDismiss, onHide }: { tour: TourDef; welcome?: string; onStart(): void; onSnooze(): void; onDismiss(): void; onHide(): void }) {
   const tour = localizeTour(source);
   return (
     <Paper
@@ -237,7 +244,13 @@ function SuggestBox({ tour: source, onStart, onSnooze, onDismiss, onHide }: { to
     >
       <Stack direction="row" spacing={1.25} alignItems="flex-start">
         <TourIcon color="action" sx={{ mt: 0.25 }} />
-        <Box sx={{ flex: 1 }}>
+        <Box sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+          {welcome && (
+            <Box sx={{ mb: 1.5 }}>
+              <Typography sx={{ fontWeight: 600, fontSize: 16 }}>{t('Hoş geldiniz')}</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>{welcome}</Typography>
+            </Box>
+          )}
           <Typography sx={{ fontWeight: 600, fontSize: 14.5 }}>{t('Kısa bir tur ister misiniz?')}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
             {tour.title}: {tour.summary} {t('{n} adım.', { n: tour.steps.length })}
@@ -372,6 +385,8 @@ export function TourHost({ access, groups }: { access: MyAccess | undefined; gro
   return (
     <SuggestBox
       tour={suggestion}
+      // Hiç rehber kaydı yoksa kişi panele ilk kez giriyordur; kutuya verilen her yanıt kayıt bırakır.
+      welcome={access && !progress.data?.items.length && !hidden.size ? welcomeText(access) : undefined}
       onStart={() => begin(found)}
       onSnooze={() => {
         hide();

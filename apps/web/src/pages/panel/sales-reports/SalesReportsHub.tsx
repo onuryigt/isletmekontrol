@@ -18,7 +18,7 @@ import { t } from '../../../i18n';
 
 const fold = (s: string) => s.toLocaleLowerCase('tr');
 
-function ReportCardLink({ to, title, description }: { to: string; title: string; description: string }) {
+export function ReportCardLink({ to, title, description }: { to: string; title: string; description: string }) {
   const ds = useDs();
   return (
     <Card sx={{ height: '100%' }}>
@@ -35,7 +35,7 @@ function ReportCardLink({ to, title, description }: { to: string; title: string;
   );
 }
 
-const grid = { display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)' } } as const;
+export const reportGrid = { display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)' } } as const;
 
 export function SalesReportsHub() {
   const catalog = useSalesReportCatalog();
@@ -70,7 +70,7 @@ export function SalesReportsHub() {
             <Typography component="h2" sx={{ fontSize: 15, fontWeight: 600, color: 'text.secondary', mb: 1.25 }}>
               {group}
             </Typography>
-            <Box sx={grid}>
+            <Box sx={reportGrid}>
               {items.map((r) => (
                 <ReportCardLink key={r.slug} to={`${REPORTS_PATH}/${r.slug}`} title={r.title} description={r.description} />
               ))}
@@ -82,7 +82,7 @@ export function SalesReportsHub() {
             <Typography component="h2" sx={{ fontSize: 15, fontWeight: 600, color: 'text.secondary', mb: 1.25 }}>
               {t('Ayarlar')}
             </Typography>
-            <Box sx={grid}>
+            <Box sx={reportGrid}>
               <ReportCardLink to={`${REPORTS_PATH}/gruplar`} title={t('Ürün rapor grupları')} description={t('Kendi ürün kümelerinizi ve muhasebe grup kodlarını kurun; ürün raporlarında süzgeç ve gruplama olarak kullanın.')} />
               <ReportCardLink
                 to={`${REPORTS_PATH}/is-gunu`}

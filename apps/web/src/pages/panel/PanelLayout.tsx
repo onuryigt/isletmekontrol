@@ -465,6 +465,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/panel/raporlar', label: 'Rapor merkezi', icon: <ReportIcon />, permission: 'REPORT_VIEW', keywords: 'raporlar özet karşılaştırma' },
       { to: '/panel/satis-raporlari', label: 'Satış raporları', icon: <QueryStatsIcon />, permission: 'SALES_VIEW', section: 'Satış' },
+      { to: STOCK_PATHS.reports, label: 'Stok raporları', icon: <Inventory2Icon />, permission: 'STOCK_VIEW', section: 'Ürün', keywords: 'stok hareket tüketim zayi sayım satın alma maliyet parçalama kritik yıllık alış' },
       { to: LOYALTY_PATHS.report, label: 'Sadakat raporu', icon: <InsightsIcon />, permission: 'LOYALTY_MANAGE', section: 'Satış' },
       { to: '/panel/finans/raporlar', label: 'Gider ve kasa raporları', icon: <InsightsIcon />, permission: 'FINANCE_VIEW', section: 'Finans' },
       { to: '/panel/finans/kdv-raporlari', label: 'KDV raporları', icon: <PercentIcon />, anyOf: DEFINITION_READERS, section: 'Finans' },
