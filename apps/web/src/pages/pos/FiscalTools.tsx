@@ -2,7 +2,7 @@ import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, Dia
 import { NoteKeyboard } from './NoteKeyboard';
 import { createContext, ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
 import { errorText } from '../../components/common';
-import { fmtMoney } from '../../lib/format';
+import { fmtRecordedMoney } from '../../lib/format';
 import { validateTaxId } from '../../lib/taxId';
 import type { PosApi } from './posApi';
 import type { LiveHub } from './floorHooks';
@@ -10,7 +10,7 @@ import { PosShellContext, usePosShell } from './PosShell';
 import { useLanguage, useSharedText } from './terminalLanguage';
 
 export type Office = {id:string; code?:string|null; name:string; city:string; version:number};
-export type FiscalDoc = {id:string; ticketId:string; number?:string; kind:string; amount:number; status:string; ettn?:string; error?:string; attempts:number; reason?:string};
+export type FiscalDoc = {currency?:string|null; id:string; ticketId:string; number?:string; kind:string; amount:number; status:string; ettn?:string; error?:string; attempts:number; reason?:string};
 export type FiscalState = {ticketId:string; state:string; owner?:string; number?:string; single?:boolean; copy?:boolean; decision?:string};
 type Detail = {lines?:{id:string;name:string;taxRateBp:number}[];groups?:{id:string;name:string;rateBp:number}[];state?:FiscalState; documents:FiscalDoc[]; offices:Office[]};
 type Heartbeat = {bridgeMs?:number|null; bridgeRemainingMs?:number|null; bridgeOnline?:boolean|null; enabled:boolean; online:boolean; manage:boolean; mode:string; brand:string; protocol:string; error?:string; single:boolean; states:FiscalState[]};
@@ -82,7 +82,7 @@ export function DocumentList({rows}:{rows:FiscalDoc[]}) {
   const names:Record<string,string> = {ARCHIVE:t('e-Arşiv'),INVOICE:t('e-Fatura'),ADDITION:t('e-Adisyon'),TRANSFER:t('Aktarım','Transfer'),
     REFUND:t('İade','Refund'),RECEIPT:t('Mali fiş','Receipt'),BYPASS:t('Kesinti|bağlantı','Outage')};
   return <Stack spacing={1}>{rows.map(r => <Box key={r.id} sx={{overflowWrap:'anywhere'}}>
-    <Typography variant="body2" fontWeight={600}>{names[r.kind] ?? r.kind} · {r.number} {fmtMoney(r.amount)} {r.status === 'VOID' && t('İptal|durum','Void')}</Typography>
+    <Typography variant="body2" fontWeight={600}>{names[r.kind] ?? r.kind} · {r.number} {fmtRecordedMoney(r.amount, r.currency)} {r.status === 'VOID' && t('İptal|durum','Void')}</Typography>
     {r.ettn && <Typography variant="caption">{t('ETTN')} {r.ettn}</Typography>}
     {r.error && <Alert severity="error">{r.error}</Alert>}
   </Box>)}</Stack>;

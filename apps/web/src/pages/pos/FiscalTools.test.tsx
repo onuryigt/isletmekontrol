@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
+import { fmtRecordedMoney } from '../../lib/format';
 import { BuyerForm, DocumentList, FiscalBoundary, FiscalTools, Post } from './FiscalTools';
 import type { PosApi } from './posApi';
 import { PosShellContext, usePosShell } from './PosShell';
@@ -164,4 +165,10 @@ it('X-26/02 · yeni cihaz yanıtı sessiz köprünün altı saniyesini uzatmaz',
   expect(screen.getByText('down / ok')).toBeVisible();
   await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
   expect(screen.getByText('down / down')).toBeVisible();
+});
+
+it.each(['EUR', 'USD', 'TRY', undefined, null, '???'])('belge tutarı kayıtlı para birimi ile gösterilir (%s)', currency => {
+  const row = { ...doc, currency };
+  render(<DocumentList rows={[row]} />);
+  expect(screen.getByText(/D-1/).textContent?.trim()).toBe('e-Arşiv · D-1 ' + fmtRecordedMoney(row.amount, currency));
 });
