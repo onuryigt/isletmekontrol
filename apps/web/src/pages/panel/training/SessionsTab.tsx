@@ -82,8 +82,8 @@ export function SessionsTab() {
     <Stack spacing={2}>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} justifyContent="space-between">
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ flex: 1, minWidth: 0 }}>
-        <TextField type="search" size="small" label={t('Oturum ara')} placeholder={t('Eğitim, eğitmen ya da yer')} value={search} onChange={(e) => setSearch(e.target.value)} helperText={words.length && all.length >= SESSION_LIMIT ? t('En yeni {n} oturumda aranıyor.', { n: SESSION_LIMIT }) : undefined} sx={{ flex: 1, maxWidth: { sm: 360 } }} slotProps={{ htmlInput: { maxLength: 80 } }} />
-        <TextField select size="small" label={t('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 180 }} data-tour="egitim-oturum-suzgec">
+        <TextField type="search" size="small" label={t('Oturum ara')} placeholder={t('Eğitim, eğitmen ya da yer')} value={search} onChange={(e) => setSearch(e.target.value)} helperText={words.length && all.length >= SESSION_LIMIT ? t('En yeni {n} oturumda aranıyor.', { n: SESSION_LIMIT }) : undefined} sx={{ flex: 1, minWidth: { sm: 200 }, maxWidth: { sm: 360 } }} slotProps={{ htmlInput: { maxLength: 80 } }} />
+        <TextField select size="small" label={t('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ width: { sm: 180 }, flexShrink: 0 }} data-tour="egitim-oturum-suzgec">
           <MenuItem value="">{t('Tümü')}</MenuItem>
           {(Object.keys(SESSION_STATUS_LABEL) as (keyof typeof SESSION_STATUS_LABEL)[]).map((k) => (
             <MenuItem key={k} value={k}>
