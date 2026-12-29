@@ -230,9 +230,35 @@ describe('Asistan günlük işleri', () => {
     const bodies = api.find('POST', '/ai/ask').map((c) => c.body as Record<string, unknown>);
     expect(bodies[0]).not.toHaveProperty('editedFrom');
     expect(bodies[1]).toMatchObject({ text: 'Bugün ciro ne kadar?', editedFrom: 'q' });
-    // İlk soru yerinde ve etiketsiz durur.
+    // İlk soru yerinde, "Önceki soru" diye ayrılır.
+    expect(panel.getAllByText('Önceki soru')).toHaveLength(1);
+    expect(panel.getByText('Bugün ciro ne?').closest('[data-testid="ai-user-message"]')).toHaveTextContent('Önceki soru');
     expect(panel.getAllByText('Düzenlendi')).toHaveLength(1);
     expect(panel.getByText('Bugün ciro ne?')).toBeVisible();
+  });
+
+  it('model yazarak aranır; seçilen model soruyla gider, Otomatik modeli göndermez', async () => {
+    const model = (key: string, label: string, provider: string, over = {}) => ({ key, label, provider, providerLabel: provider, speed: 2, creditMultiplier: 1, recommended: false, description: '', ...over });
+    const { panel, api } = await open({ 'GET /ai': { ...overview, models: [model('a-1', 'Hızlı', 'Birinci'), model('a-2', 'Derin', 'Birinci', { recommended: true, creditMultiplier: 3 }), model('b-1', 'Geniş', 'İkinci')] } });
+    const box = panel.getByRole('combobox', { name: 'Model' });
+    expect(box).toHaveValue('Otomatik');
+    await userEvent.click(box);
+    expect(screen.getAllByRole('option')).toHaveLength(4);
+    expect(screen.getByText('İkinci')).toBeVisible();
+    await userEvent.clear(box);
+    await userEvent.type(box, 'der');
+    expect(screen.getAllByRole('option').map((x) => x.textContent)).toEqual(['Derin · ×3 · Önerilen']);
+    await userEvent.click(screen.getByRole('option'));
+    expect(box).toHaveValue('Derin');
+    await userEvent.type(panel.getByLabelText('Sorunuzu yazın'), 'Bugün ciro ne?{Enter}');
+    await waitFor(() => expect(api.find('POST', '/ai/ask')).toHaveLength(1));
+    expect(api.find('POST', '/ai/ask')[0].body).toMatchObject({ model: 'a-2' });
+    // Sağlayıcının adıyla da bulunur; seçilmeden bırakılan yazı seçimi değiştirmez.
+    await userEvent.clear(box);
+    await userEvent.type(box, 'ikinci');
+    expect(screen.getAllByRole('option').map((x) => x.textContent)).toEqual([expect.stringContaining('Geniş')]);
+    await userEvent.tab();
+    expect(box).toHaveValue('Derin');
   });
 
   it('son iki yanıt tarih ve modeliyle yan yana açılır; tek yanıtta düğme yoktur', async () => {
