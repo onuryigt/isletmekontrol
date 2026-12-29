@@ -1,3 +1,4 @@
+import { SeenAll, SeenLine, useSeen } from './FeedbackSeen';
 import { useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Alert } from '@mui/material';
@@ -212,7 +213,7 @@ export function Reports({ api, convert, download }: {
   api: Client; convert?: (feedbackId: string) => Promise<unknown>; download?: (query: string) => Promise<{ blob: Blob; filename: string }>;
 }) {
   const [period, setPeriod] = useState<{ from: string; to: string }>();
-  const [show, setShow] = useState<'ALL' | 'NEGATIVE' | 'COMMENT'>('ALL');
+  const [show, setShow] = useState<'ALL' | 'UNSEEN' | 'NEGATIVE' | 'COMMENT'>('ALL');
   const [items, setItems] = useState<string[]>([]);
   const [saveError, setSaveError] = useState('');
   const [busy, setBusy] = useState('');
@@ -224,6 +225,9 @@ export function Reports({ api, convert, download }: {
   const range = period ?? r?.range;
   const query = range ? `from=${range.from}&to=${range.to}` + (items.length ? '&items=' + items.join(',') : '') : '';
   const narrow = useRead<QrReport>(api, items.length && query && !invalid ? '/report?' + query : null);
+  // Görülmemişler sunucudan süzülür: rapor yalnız son 300 görüşü taşır.
+  const waiting = useRead<QrReport>(api, show === 'UNSEEN' && range && !invalid ? `/report?from=${range.from}&to=${range.to}&seen=false` : null);
+  const seen = useSeen(api, () => Promise.all([refresh(), waiting.refresh()]));
   const products = useRef(new Map<string, string>());
   if (r?.items) products.current = new Map([
     ...items.map(id => [id, products.current.get(id) ?? id] as const),
@@ -234,7 +238,8 @@ export function Reports({ api, convert, download }: {
   const shown = items.length ? narrow.data : r;
   const ready = !!r && !!shown && !error && !invalid && [r, shown].every(x => !period || (x.range?.from === period.from && x.range.to === period.to));
   const t = shown?.totals;
-  const list = (r?.feedback ?? []).filter(f => show === 'ALL' || (show === 'NEGATIVE' ? negativeEntry(f) : !!f.comment?.trim()));
+  const source = show === 'UNSEEN' ? waiting.data : r;
+  const list = (source?.feedback ?? []).filter(f => show === 'ALL' || show === 'UNSEEN' || (show === 'NEGATIVE' ? negativeEntry(f) : !!f.comment?.trim()));
   async function toComplaint(id: string) {
     if (!convert) return;
     setBusy(id); setNotice('');
@@ -275,11 +280,15 @@ export function Reports({ api, convert, download }: {
       <section className="card stack"><div className="row spread"><h2>{translate('Misafir görüşleri')}</h2>
         {!!r.feedback?.length && <button type="button" onClick={() => saveBlob(new Blob([feedbackCsv(list, r.timezone)], { type: 'text/csv;charset=utf-8' }), `qr_gorusler_${range?.from ?? ''}_${range?.to ?? ''}.csv`)}>{translate('CSV indir')}</button>}</div>
         {!!r.feedback?.length && <div className="row" role="group" aria-label={translate('Görüş süzgeci')}>
-          {([['ALL', translate('Tümü')], ['NEGATIVE', translate('Olumsuz')], ['COMMENT', translate('Yorumlu')]] as const).map(([k, label]) => <button type="button" key={k} aria-pressed={show === k} onClick={() => setShow(k)}>{label}</button>)}
+          {([['ALL', translate('Tümü')], ...(r.totals?.unseen === undefined ? [] : [['UNSEEN', translate('Görülmemiş ({n})', { n: r.totals.unseen })] as const]), ['NEGATIVE', translate('Olumsuz')], ['COMMENT', translate('Yorumlu')]] as const).map(([k, label]) => <button type="button" key={k} aria-pressed={show === k} onClick={() => setShow(k)}>{label}</button>)}
         </div>}
         <small>{translate('Soru bazlı sonuçlar için')} <a className="link" href={panelPath + 'formlar'}>{translate('Geri bildirim formları')}</a>.</small>
         {!r.feedback?.length && <p>{translate('Bu aralıkta görüş yok. Görüşler QR menüdeki “Geri bildirim ver” düğmesinden gelir.')}</p>}
-        {!!r.feedback?.length && !list.length && <p>{translate('Bu süzgece uyan görüş yok.')}</p>}
+        <SeenAll rows={list} asOf={source?.asOf} seen={seen} />
+        {seen.message}
+        {show === 'UNSEEN' && waiting.error && <p role="alert">{waiting.error}</p>}
+        {show === 'UNSEEN' && !source && !waiting.error && <p role="status">{translate('Görüşler yükleniyor…')}</p>}
+        {!!r.feedback?.length && source && !list.length && <p>{translate('Bu süzgece uyan görüş yok.')}</p>}
         {list.map((entry, i) => <article key={entry.id ?? i} className="rule">
           <small>{when(entry.createdAt, r.timezone)}{entry.table ? ' · ' + translate('Masa') + ' ' + entry.table : ''}</small>
           <p>{entry.stars && entry.stars + ' / 5 ★'} {entry.mood && translate(moods[entry.mood])}
@@ -287,6 +296,7 @@ export function Reports({ api, convert, download }: {
           {entry.comment}
           {entry.complaint ? <p><Link className="link" to="/panel/satis-ekrani/sikayetler">{translate('Şikâyet #{n}', { n: entry.complaint.number })}</Link></p>
             : convert && entry.id && <p><button type="button" disabled={busy === entry.id} onClick={() => void toComplaint(entry.id!)}>{translate('Şikâyete çevir')}</button></p>}
+          <SeenLine id={entry.id} entry={entry} timezone={r.timezone} asOf={source?.asOf} seen={seen} />
         </article>)}
       </section>
       {!!r.items && <TopProducts products={shown.products} />}
