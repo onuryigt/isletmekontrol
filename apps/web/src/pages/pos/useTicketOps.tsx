@@ -863,7 +863,8 @@ export function useTicketOps(d: TicketOpsDeps) {
     layer = (
       <PromoDialog
         ticket={server}
-        load={async () => (await d.api.promotions(server.id)).promotions ?? []}
+        key={JSON.stringify([d.membershipId, server.id])}
+        load={() => d.api.promotions(server.id)}
         blocked={blocked}
         offline={!d.online}
         onClose={close}

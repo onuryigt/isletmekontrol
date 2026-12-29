@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 
@@ -9,7 +9,7 @@ const ticket = { id: 't1', number: 5, tableName: null, total: 20_000, promotions
 
 it('kesintide kupon kodu girilemez, neden yazar; bağlantı varken kod gönderilir', async () => {
   const run = vi.fn(async () => true);
-  const view = (offline: boolean) => <PromoDialog ticket={ticket} load={async () => []} run={run} offline={offline} onClose={() => {}} />;
+  const view = (offline: boolean) => <PromoDialog ticket={ticket} load={async () => ({ promotions: [] })} run={run} offline={offline} onClose={() => {}} />;
   const { rerender } = render(view(true));
   expect(await screen.findByText(/Bağlantı yokken kupon kodu girilemez/)).toBeInTheDocument();
   expect(screen.getByLabelText('Kupon kodu')).toBeDisabled();
@@ -18,4 +18,75 @@ it('kesintide kupon kodu girilemez, neden yazar; bağlantı varken kod gönderil
   expect(screen.queryByText(/Bağlantı yokken kupon kodu girilemez/)).not.toBeInTheDocument();
   await userEvent.type(screen.getByLabelText('Kupon kodu'), 'abcde-23456{Enter}');
   expect(run).toHaveBeenCalledWith({ type: 'APPLY_PROMOTION', couponCode: 'ABCDE-23456' }, expect.any(String));
+});
+
+const memberTicket = { ...ticket, customerLabel: 'Deniz', version: 1 };
+const right = { id: 'coffee', name: 'İlk kahve', personal: true, applyMode: 'AUTO', endsAt: null,
+  limit: 5, used: 1, limitDays: 30, left: 2 };
+const rightsView = (current: Ticket, load: () => Promise<{ promotions: never[]; customerRights?: typeof right[] }>, offline = false) =>
+  <PromoDialog ticket={current} load={load} run={vi.fn()} offline={offline} onClose={vi.fn()} />;
+
+it('kalan hakta müşteri limitini değil sunucunun genel sınırla birlikte hesapladığı değeri gösterir', async () => {
+  const load = vi.fn().mockResolvedValue({ promotions: [], customerRights: [right,
+    { ...right, id: 'gift', name: 'Hediye', applyMode: 'COUPON', left: null, limit: null, limitDays: null, used: null },
+    { ...right, id: 'tea', name: 'İkindi', applyMode: 'MANUAL', left: 0, personal: false }] });
+  render(rightsView(memberTicket, load));
+  expect(await screen.findByText('Kalan hak: 2')).toBeVisible();
+  expect(screen.getByText(/Kişiye özel.*son 30 gün içinde/)).toBeVisible();
+  expect(screen.getByText('Sınırsız')).toBeVisible();
+  expect(screen.getByText('Kalan hak: 0')).toBeVisible();
+  expect(screen.queryByText('Kalan hak: 4')).toBeNull();
+});
+
+it('adisyon sürümü değişince geç gelen eski müşteri yanıtı yenisini ezmez', async () => {
+  let resolve!: (r: unknown) => void;
+  const load = vi.fn().mockReturnValueOnce(new Promise(r => { resolve = r; }))
+    .mockResolvedValue({ promotions: [], customerRights: [{ ...right, name: 'Yeni hak' }] });
+  const { rerender } = render(rightsView(memberTicket, load));
+  rerender(rightsView({ ...memberTicket, version: 2 }, load));
+  await act(async () => resolve({ promotions: [], customerRights: [right] }));
+  expect(await screen.findByText('Yeni hak')).toBeVisible();
+  expect(screen.queryByText(right.name)).toBeNull();
+});
+
+it('kesilince veya müşteri ayrılınca hakkı siler, bağlantı dönünce tekrar okur', async () => {
+  const load = vi.fn().mockResolvedValue({ promotions: [], customerRights: [right] });
+  const { rerender } = render(rightsView(memberTicket, load));
+  expect(await screen.findByText(right.name)).toBeVisible();
+  rerender(rightsView(memberTicket, load, true));
+  expect(screen.queryByText(right.name)).toBeNull();
+  expect(load).toHaveBeenCalledTimes(1);
+  rerender(rightsView(memberTicket, load));
+  expect(await screen.findByText(right.name)).toBeVisible();
+  expect(load).toHaveBeenCalledTimes(2);
+  rerender(rightsView({ ...memberTicket, customerLabel: null }, load));
+  await screen.findByText(/Bu şubede elle seçilen/);
+  expect(screen.queryByText(right.name)).toBeNull();
+});
+
+it('yenilemede hata olursa eski hakkı saklamaz, yeniden deneyince doğru kalan gelir', async () => {
+  const load = vi.fn().mockResolvedValueOnce({ promotions: [], customerRights: [right] })
+    .mockRejectedValueOnce(new Error('Hata'))
+    .mockResolvedValueOnce({ promotions: [], customerRights: [{ ...right, left: 0 }] });
+  render(rightsView(memberTicket, load));
+  await userEvent.click(await screen.findByRole('button', { name: 'Yenile' }));
+  expect(await screen.findByText(/Kampanyalar alınamadı/)).toBeVisible();
+  expect(screen.queryByText('Kalan hak: 2')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Yeniden dene' }));
+  expect(await screen.findByText('Kalan hak: 0')).toBeVisible();
+});
+
+it('kuponu aynı anda iki kez gönderince tek komut çıkar', async () => {
+  const run = vi.fn(async () => true);
+  render(<PromoDialog ticket={memberTicket} load={async () => ({ promotions: [] })} run={run} onClose={vi.fn()} />);
+  const input = screen.getByLabelText('Kupon kodu');
+  await userEvent.type(input, 'DENEME');
+  const form = input.closest('form')!;
+  await act(async () => {
+    form.requestSubmit();
+    form.requestSubmit();
+  });
+  expect(run).toHaveBeenCalledTimes(1);
+  await userEvent.type(input, 'YENI{Enter}');
+  expect(run).toHaveBeenCalledTimes(2);
 });
