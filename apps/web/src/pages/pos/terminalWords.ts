@@ -1,7 +1,14 @@
+import { additionalText, isAdditionalLocale, type AdditionalLocale } from './terminalAdditional';
 import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
 const words: Record<string, [string, string, string, string, string, string]> = {
+  "Do not charge the card again. Verify the previous transaction for {amount} on the device. Save only an approved transaction for matching.": ["Belast de kaart niet opnieuw. Controleer de vorige transactie van {amount} op het apparaat. Sla alleen een goedgekeurde transactie op voor afstemming.", "Не списывайте деньги с карты повторно. Проверьте предыдущую операцию на {amount} на терминале. Для сверки сохраните только одобренную операцию.", "Kartadan qayta pul yechmang. Qurilmada avvalgi {amount} miqdoridagi amalni tekshiring. Solishtirish uchun faqat tasdiqlangan amalni saqlang.", "Nie obciążaj karty ponownie. Sprawdź poprzednią transakcję na {amount} na terminalu. Do uzgodnienia zapisz tylko zatwierdzoną transakcję.", "Nu debita cardul din nou. Verifică pe dispozitiv tranzacția anterioară de {amount}. Salvează pentru reconciliere numai tranzacția aprobată.", "Ne naplaćujte ponovo sa kartice. Proverite prethodnu transakciju od {amount} na uređaju. Za usklađivanje sačuvajte samo odobrenu transakciju."],
+  "Device record verified, save": ["Transactie gecontroleerd, opslaan", "Операция проверена на терминале, сохранить", "Qurilma yozuvi tekshirildi, saqlash", "Sprawdzono na terminalu, zapisz", "Verificat pe dispozitiv, salvează", "Provereno na uređaju, sačuvaj"],
+  "Card charged, match later": ["Kaart belast, later afstemmen", "Средства списаны, сверить позже", "Kartadan yechildi, keyin solishtirish", "Karta obciążona, uzgodnij później", "Card debitat, reconciliază ulterior", "Kartica zadužena, uskladi kasnije"],
+  "Approved on device, save": ["Goedgekeurd op apparaat, opslaan", "Одобрено на терминале, сохранить", "Qurilmada tasdiqlandi, saqlash", "Zatwierdzono na terminalu, zapisz", "Aprobat pe dispozitiv, salvează", "Odobreno na uređaju, sačuvaj"],
+  "Send to terminal": ["Naar terminal sturen", "Отправить на терминал", "Terminalga yuborish", "Wyślij do terminala", "Trimite la terminal", "Pošalji na terminal"],
+  "Collect anyway": ["Toch afrekenen", "Всё равно принять оплату", "Baribir to‘lovni olish", "Mimo to pobierz płatność", "Încasează oricum", "Ipak naplati"],
   "Discount applied. Choose a payment method.": ["Korting toegepast. Kies een betaalmethode.", "Скидка применена. Выберите способ оплаты.", "Chegirma qo‘llandi. To‘lov usulini tanlang.", "Rabat naliczony. Wybierz metodę płatności.", "Reducere aplicată. Alege metoda de plată.", "Popust je primenjen. Izaberite način plaćanja."],
   "Ticket changed. Check the basket and reopen the discount.": ["Bon gewijzigd. Controleer het mandje en open de korting opnieuw.", "Счёт изменён. Проверьте корзину и снова откройте скидку.", "Hisob o‘zgardi. Savatni tekshirib, chegirmani qayta oching.", "Rachunek zmieniony. Sprawdź koszyk i ponownie otwórz rabat.", "Nota s-a schimbat. Verifică coșul și redeschide reducerea.", "Račun je izmenjen. Proverite korpu i ponovo otvorite popust."],
   "Loading staff…": ["Personeel laden…", "Загрузка сотрудников…", "Xodimlar yuklanmoqda…", "Ładowanie personelu…", "Se încarcă personalul…", "Učitavanje osoblja…"],
@@ -854,9 +861,12 @@ const words: Record<string, [string, string, string, string, string, string]> = 
 /** `{ad}` yerlerini doldurur. */
 export const fillWords = (text: string, vars: Record<string, string>) => text.replace(/\{(\w+)\}/g, (all, k: string) => vars[k] ?? all);
 
-export function translate(language: PosLanguage, tr: string, english: string): string {
+export function translate(language: PosLanguage | AdditionalLocale, tr: string, english: string): string {
   if (language === 'tr') return tr;
   if (language === 'en') return english;
+  if (isAdditionalLocale(language)) {
+    return additionalText(language, english) ?? english;
+  }
   const index = { nl: 0, ru: 1, uz: 2, pl: 3, ro: 4, sr: 5 }[language];
   return words[english]?.[index] ?? tr;
 }
