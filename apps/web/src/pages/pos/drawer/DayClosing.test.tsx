@@ -816,3 +816,28 @@ it.each([{ units: [] }, { units: [50000] }])('geçerli küpür yoksa elle girile
   expect(post.mock.calls[0][1]).toMatchObject({ endDay: false, cash: 0 });
   expect(post.mock.calls[0][1]).not.toHaveProperty('denominations');
 });
+
+describe('Birden çok kasada sayılan çekmece', () => {
+  const garden = { ...row(0, true), name: 'Bahçe kasası' };
+  const other = { ...row(0), id: 'other' };
+  it.each(['Yalnız kasayı kapat', 'Sayımı kaydet ve Z al'])('ilk sıradaki değil oturumu eşleşen kasa başlıkta ve onayda görünür (%s)', async action => {
+    const { post } = show('close', { ...opened, tills: [other, garden] });
+    await button(action);
+    const heading = screen.getByRole('heading', { name: /Kasa ve gün sonu/ });
+    expect(heading).toHaveTextContent(garden.name);
+    expect(heading).not.toHaveTextContent(other.name);
+    typeCash('110');
+    fireEvent.click(await button(action));
+    const dialog = await screen.findByRole('dialog', { name: action === 'Yalnız kasayı kapat' ? action : 'İş günü kapatılsın mı?' });
+    expect(within(dialog).getByText(garden.name)).toBeVisible();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it.each([[garden], [garden, { ...garden, name: other.name }], [other, { ...garden, session: { ...garden.session!, id: 'old' } }], [other, { ...garden, id: 'wrong' }]])(
+    'tek kasada veya eşleşme yoksa ad göstermez (%#)', async (...rows) => {
+      show('cash', { ...opened, tills: rows });
+      const heading = await screen.findByRole('heading', { name: /Kasa ve gün sonu.*Ayşe/ });
+      expect(heading).not.toHaveTextContent(garden.name);
+      expect(heading).not.toHaveTextContent(other.name);
+    });
+});
