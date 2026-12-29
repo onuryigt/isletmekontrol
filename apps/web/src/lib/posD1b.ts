@@ -62,6 +62,8 @@ export interface CatalogPref {
   view?: 'urunler' | 'toplu' | 'onizleme' | 'subeler' | 'sira' | 'etiketler' | 'alanlar';
   /** Ön izlemede düzenleme kipi açık mı. */
   editPreview?: boolean;
+  /** Ürün listesinde görünen sütunlar; yoksa baştaki düzen. */
+  columns?: string[];
 }
 
 export function readCatalogPref(key: string | null): CatalogPref {

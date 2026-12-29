@@ -114,6 +114,8 @@ export interface AiFileQuestions {
 
 export interface AiOverview {
   greeting: string;
+  /** Kişi birden çok şubeyi görüyor; eski sunucularda alan yok. */
+  manyBranches?: boolean;
   driver: string;
   providerAvailable: boolean;
   /** Hesabın kendi anahtarı etkinse özeti; yoksa null. Eski sunucularda alan olmayabilir. */
@@ -777,6 +779,9 @@ export function chartable(table: AiMessage['table']): ChartData | null {
   }
   return null;
 }
+
+/** Bir soruda en çok karakter; sunucudaki sınırla aynıdır. */
+export const MAX_QUESTION = 8000;
 
 /** Tarayıcının konuşma tanıma desteği (yoksa düğme gösterilmez). */
 export function speechRecognitionCtor(w: unknown = typeof window === 'undefined' ? undefined : window): (new () => unknown) | null {

@@ -81,6 +81,31 @@ describe('satış raporu yorumu', () => {
     expect(usage.rows).toEqual([{ amount: -13, feature: 'ASSISTANT' }]);
   });
 
+  it('yanıtı kaybolan ya da çift gönderilen istek bir kez sorulur, bir kez kredi harcar', async () => {
+    answer = () => reply('Tek yorum.');
+    const ask = (clientRequestId: string, over: object = {}, who = api()) => who.post('/ai/report-comment').send({ slug: 'sell-counts', params: { ...RANGE, groupBy: 'product' }, clientRequestId, ...over });
+    const before = (await balance()).balance;
+    const n = calls.length;
+    const id = randomUUID();
+    const [one, two] = await Promise.all([ask(id).expect(200), ask(id).expect(200)]);
+    const later = await ask(id).expect(200);
+    expect([two.body, later.body]).toEqual([one.body, one.body]);
+    expect(calls.length).toBe(n + 1);
+    expect((await balance()).balance).toBe(before - one.body.credits);
+    // Aynı kimlik başka rapora ya da başka kişiye eski yorumu vermez.
+    await ask(id, { params: { ...RANGE, groupBy: 'category' } }).expect(200);
+    await ask(randomUUID()).expect(200);
+    expect(calls.length).toBe(n + 3);
+    await (await member('AI_USE')).post('/ai/report-comment').send({ slug: 'sell-counts', params: { ...RANGE, groupBy: 'product' }, clientRequestId: id }).expect(403);
+    // Başarısız istek saklanmaz: aynı kimlikle yeniden denenince yanıt gelir.
+    const failed = randomUUID();
+    answer = () => ({ status: 500, json: {} });
+    await ask(failed).expect(502);
+    answer = () => reply('Sonra geldi.');
+    expect((await ask(failed).expect(200)).body.text).toBe('Sonra geldi.');
+    await ask('kimlik-değil').expect(400);
+  });
+
   it('kişi adı hiçbir raporda modele gitmez; yanıtta geri gelir', async () => {
     answer = () => reply('@1 öne çıktı.');
     const cases: [string, Record<string, string>][] = [

@@ -1073,7 +1073,7 @@ export class OfflineRuntime {
       tableId: o.tableId ?? null,
       tableName: o.tableName ?? table?.tableName ?? null,
       areaName: o.areaName ?? table?.areaName ?? null,
-      guestCount: o.guestCount ?? null,
+      guestCount: o.guestCount ?? null, ...(o.guests ? { guests: o.guests } : {}),
       customerName: o.customerName ?? null,
       waiterMembershipId: e.membershipId,
       waiterName: e.staffName,
@@ -1150,7 +1150,7 @@ export class OfflineRuntime {
   }
 
   /** Yeni adisyon açılışını kuyruğa yazar (çevrimdışı ya da çevrimiçi hızlı satış). */
-  async newOpenEntry(spec: { tableId?: string; tableName?: string | null; areaName?: string | null; guestCount?: number; customerName?: string }, offline: boolean): Promise<NewOutboxEntry> {
+  async newOpenEntry(spec: { tableId?: string; tableName?: string | null; areaName?: string | null; guestCount?: number; guests?: import('../../../lib/pos').GuestMix; customerName?: string }, offline: boolean): Promise<NewOutboxEntry> {
     if (offline) {
       const err = this.policyError();
       if (err) throw err;
@@ -1175,7 +1175,7 @@ export class OfflineRuntime {
   }
 
   /** Masayı / hızlı satışı yerelde açar (kesikken). */
-  async openLocal(spec: { tableId?: string; tableName?: string | null; areaName?: string | null; guestCount?: number; customerName?: string }): Promise<LocalTicket> {
+  async openLocal(spec: { tableId?: string; tableName?: string | null; areaName?: string | null; guestCount?: number; guests?: import('../../../lib/pos').GuestMix; customerName?: string }): Promise<LocalTicket> {
     const entry = await this.newOpenEntry(spec, true);
     const stored = await this.enqueue(entry);
     return this.localTicket(stored);

@@ -528,6 +528,32 @@ describe('Otomatik hatırlatma ayarları', () => {
     expect(await within(card).findByText('Ayarlar kaydedildi.')).toBeInTheDocument();
   });
 
+  it('mesaiye gelmeyen anahtarı yalnız yeni sunucuda çıkar ve yalnız dokunulunca gönderilir', async () => {
+    const puts: FakeRequest[] = [];
+    const withNoShow = { ...policy, noShowEnabled: true };
+    renderApp('/panel/hatirlatmalar', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /reminder-settings': { defaults: withNoShow, items: [{ ...settings().items[0], policy: withNoShow }] },
+        [`PUT /reminder-settings/${BUSINESS_ID}`]: (req: FakeRequest) => {
+          puts.push(req);
+          return { businessId: BUSINESS_ID, policy: { ...withNoShow, ...req.body }, customized: true, updatedAt: '2026-12-13T08:00:00Z' };
+        },
+      },
+    });
+    const card = await screen.findByRole('region', { name: 'Yılmaz Gıda' });
+    const save = within(card).getByRole('button', { name: 'Kaydet' });
+    await userEvent.click(within(card).getByRole('switch', { name: 'Onaylanmamış vardiyalar için de hatırlat' }));
+    await userEvent.click(save);
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0].body).not.toHaveProperty('noShowEnabled');
+    await userEvent.click(within(card).getByRole('switch', { name: 'Gün bittiğinde mesaiye hiç gelmeyenleri yöneticiye bildir' }));
+    await userEvent.click(save);
+    await waitFor(() => expect(puts).toHaveLength(2));
+    expect(puts[1].body).toMatchObject({ noShowEnabled: false });
+  });
+
   it('düzenleme yetkisi yoksa alanlar kapalıdır', async () => {
     renderApp('/panel/hatirlatmalar', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /reminder-settings': settings(false) } });
     const card = await screen.findByRole('region', { name: 'Yılmaz Gıda' });

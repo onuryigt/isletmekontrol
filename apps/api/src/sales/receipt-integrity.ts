@@ -32,17 +32,17 @@ function linesFor(ticket: Prisma.Sql) {
   return sql`JOIN LATERAL (
   SELECT l.id, l.name, l.product_key, l.product_code, l.category, l.quantity, l.unit_price,
     l.total, l.gross_total, l.discount_total, l.discount_name, l.discount_reason, l.tax_rate_bp,
-    l.treat, l.in_bundle, l.non_revenue, l.staff_ref, l.staff_name, l.note,
+    l.treat, l.treat_part, l.in_bundle, l.non_revenue, l.staff_ref, l.staff_name, l.note,
     false AS deleted, false AS waste, NULL::boolean AS sent, NULL::text AS removed_by, false AS draft
   FROM sale_items l WHERE l.account_id=s.account_id AND l.sale_id=s.id
   UNION ALL
   SELECT r.id, r.name, r.product_key, r.product_code, r.category, r.quantity, r.unit_price,
-    0, r.total, 0, NULL, NULL, NULL, false, false, false, r.staff_ref, r.staff_name, COALESCE(r.note,r.reason),
+    0, r.total, 0, NULL, NULL, NULL, false, 0, false, false, r.staff_ref, r.staff_name, COALESCE(r.note,r.reason),
     true, r.waste, r.sent_to_kitchen, r.removed_by_name, false
   FROM sale_removed_items r WHERE r.account_id=s.account_id AND r.sale_id=s.id
   UNION ALL
   SELECT l.id, l.name, l.product_key, l.code, l.category_name, l.quantity, l.unit_price,
-    0, l.total, 0, NULL, NULL, l.tax_rate_bp, false, false, false, 'i:' || l.added_by_membership_id::text, l.added_by_name, COALESCE(l.remove_note, CASE WHEN l.removed_at IS NULL THEN t.cancel_reason END),
+    0, l.total, 0, NULL, NULL, l.tax_rate_bp, false, 0, false, false, 'i:' || l.added_by_membership_id::text, l.added_by_name, COALESCE(l.remove_note, CASE WHEN l.removed_at IS NULL THEN t.cancel_reason END),
     true, false, false, COALESCE(l.removed_by_name, t.cancelled_by_name), true
   FROM pos_tickets t JOIN pos_ticket_lines l ON l.account_id=t.account_id AND l.ticket_id=t.id
   WHERE t.account_id=s.account_id AND t.branch_id=s.branch_id AND ${ticket}

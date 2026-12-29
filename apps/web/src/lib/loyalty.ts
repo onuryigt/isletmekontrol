@@ -310,7 +310,7 @@ export function useLoyaltyQuery<T>(name: string, path: string, enabled = true) {
   });
 }
 
-export const useLoyaltyScope = (enabled = true) => useLoyaltyQuery<LoyaltyScope>('loyalty-scope', '/loyalty/scope', enabled);
+export const useLoyaltyScope = (enabled = true, app = false) => useLoyaltyQuery<LoyaltyScope>('loyalty-scope', `/loyalty/scope${app ? '?app=true' : ''}`, enabled);
 export const useLoyaltyProgram = (businessId: string | undefined) => useLoyaltyQuery<LoyaltyProgram>('loyalty-program', `/loyalty/program${financeQs({ businessId })}`, !!businessId);
 export const useLoyaltyMembers = (f: { businessId?: string; q?: string; archived?: boolean; sort?: string; limit?: number; offset?: number; branchId?: string }, enabled = true) =>
   useLoyaltyQuery<MemberList>('loyalty-members', `/loyalty/members${financeQs(f)}`, enabled && !!f.businessId);

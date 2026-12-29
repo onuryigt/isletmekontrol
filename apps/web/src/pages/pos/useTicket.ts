@@ -307,9 +307,35 @@ export function useTicket(
       if (QUEUEABLE_COMMANDS.has(input.type) && !rt.policy.enabled && rt.offline) {
         throw new ApiError(0, 'Bu işletmede çevrimdışı satış kapalı: işlem kuyruğa alınmadı. Bağlantı gelince yeniden deneyin.', 'POS_OFFLINE_DISABLED');
       }
+      if (input.type === 'SET_INFO' && input.guests && rt.hub.role !== 'none') {
+        if (!rt.offline && rt.hub.route !== 'hub') return runDirect(input);
+        throw new ApiError(409, tr('Kişi dağılımı için bağlantı gerekli.', 'Reconnect to save guest details.'), 'POS_HUB_GUEST_MIX');
+      }
       if (input.type === 'SET_INFO' && input.typeName !== undefined && rt.hub.lacksOrderTypes) {
         if (!rt.offline && rt.hub.route !== 'hub') return runDirect(input);
         throw new ApiError(409, tr('Ana kasa sipariş türünü desteklemiyor. Bağlantıyı bekleyin veya ana kasayı güncelleyin.', 'Order types require a newer main register. Reconnect or update it.'), 'POS_HUB_ORDER_TYPE');
+      }
+      if (input.type === 'PAYMENT_RESTORE') {
+        const original = serverRef.current;
+        const member = rt.staff?.membershipId;
+        const terminal = rt.terminalId;
+        if (!original || !member || rt.offline) throw new ApiError(409, ONLINE_ONLY_TEXT);
+        const verify = () => {
+          if (rt.offline || rt.staff?.membershipId !== member || rt.terminalId !== terminal ||
+              serverRef.current?.id !== original.id || serverRef.current.version !== original.version) {
+            throw new ApiError(409, 'Adisyon veya kasiyer değişti. Ödeme geçmişini kontrol edin.', 'POS_PAY_CHANGED');
+          }
+        };
+        await rt.verifyBeforePayment(original.id);
+        verify();
+        return runDirect(input, newOpId(), current => {
+          verify();
+          if (!current || current.id !== original.id || current.version !== original.version || current.status !== 'OPEN' ||
+              rt.hub.route === 'hub' || rt.hub.unsettledTicket(current) || rt.outbox.forTicket(current.id).length ||
+              !current.payments.some(p => p.id === input.paymentId && p.status === 'VOIDED')) {
+            throw new ApiError(409, 'Adisyonu ve bekleyen ödemeleri kontrol edin.', 'POS_PAY_CHANGED');
+          }
+        });
       }
       if (!QUEUEABLE_COMMANDS.has(input.type) || !rt.policy.enabled) return runDirect(input);
       const staff = rt.staff;

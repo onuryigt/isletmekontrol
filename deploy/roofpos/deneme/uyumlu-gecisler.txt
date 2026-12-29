@@ -107,3 +107,7 @@
 20270301281600_ucretsiz_sure 635f02dec8aefbdb30fa6632e3e64d7b9be28d01d44f059d8046b0bd0b433613
 # Boş bırakılabilen yeni sütun; eski sürüm okumaz ve yazmaz.
 20270301281700_zayi_icerigi 87ac898fae3dac40d0099f61771c2c00c213c7ea0b983c21a20c7ac942fec46a
+# Varsayılanı 0 olan yeni sütun; eski sürüm okumaz, yazdığı satırda 0 kalır.
+20270301281800_kismi_ikram 8fd3909235b10ba272acf92c58c89d26cb7b62a0984d4349c1c0e845b134eac2
+# Boş bırakılabilen iki yeni sütun ve yalnız onları sınayan kural; eski sürüm okumaz ve yazmaz.
+20270301281900_duyuru_bandi 2bc1291496bc17e3d197a19df2f95f413708582e5e70982e9148daa63aaa6d84

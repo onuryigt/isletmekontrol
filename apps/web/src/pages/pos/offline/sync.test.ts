@@ -1477,3 +1477,18 @@ it('gizli masa çakışmasında ürün ve alınan nakit kendi işlem numaraları
   expect(cash.ticketId).toBe(start.ticketId);
   expect(cash.cmd).toMatchObject({ type: 'PAY', amount: 1000 });
 });
+
+it('kişi dağılımı bağlantı gelince açılış ve düzenleme sırasında korunur', async () => {
+  const s = setup({ offline: true });
+  const id = uuid();
+  const guests = { women: 1, men: 1, children: 0 };
+  await s.engine.enqueue(s.base({ kind: 'OPEN', ticketId: id, open: { id, tempNumber: 2, guests, guestCount: 2 } }));
+  await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'SET_INFO', guests: { ...guests, children: 1 }, guestCount: 3 } }));
+  s.flags.offline = false;
+  await s.engine.drain();
+  expect(s.srv.replays[0]).toMatchObject([
+    { kind: 'OPEN', body: { guests, guestCount: 2 } },
+    { kind: 'COMMAND', body: { guests: { ...guests, children: 1 }, guestCount: 3 } },
+  ]);
+  expect(s.outbox.size).toBe(0);
+});

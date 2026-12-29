@@ -2,6 +2,8 @@
 
 Ekranlar için uçların ve kuralların özeti. Tutarlar kuruştur.
 
+Panel ekranı hazır: Muhasebe, Hediye kartları (`/panel/finans/hediye-kartlari`). Satış ekranında kart okutma, yükleme ve kartla ödeme henüz yok.
+
 ## Para nasıl yürür
 
 - Her kart grubunun bir carisi vardır; kartın parası orada durur. Carinin bakiyesi her zaman grubun kart bakiyelerinin toplamıdır.
@@ -42,6 +44,7 @@ Dosyayı ekran okur, satırları `cards` olarak gönderir.
 |---|---|
 | `POST lookup {number}` | Bakiye, durum, son 20 hareket. `usable, validHere, smsRequired, canLoad, canReverse, phoneEnd` |
 | `POST :id/load` | `clientRequestId, amount, method, note?, sessionId?`. Nakit ve kart için ödeme alma yetkisi yeter; öteki yöntemler cari yönetme yetkisi ister |
+| `GET loads/:id` | `id`: yüklemenin `clientRequestId`'si. Hiçbir şey yazmaz; süren istek varsa bitmesini bekler. `{ recorded: false }` ya da `{ recorded: true, cardId, amount, method, note, createdAt, reversed }`. Yalnız bu şubenin yüklemesi; ödeme alma yetkisi |
 | `POST loads/:id/reverse` | `reason, sessionId?`. Ödeme silme yetkisi. Yüklenen para harcandıysa 409 `GIFT_CARD_BALANCE_LOW` |
 | `POST :id/code` | Kart sahibine SMS kodu (5 dakika, tek kullanım) |
 

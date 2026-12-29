@@ -12,6 +12,8 @@
 import { ToggleButton, ToggleButtonGroup } from '@mui/material';
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import { restored } from './restoreResult';
+import { canRestore, RestorePayment } from './RestorePayment';
 import { ButtonPayment, type ButtonChoice, type ButtonReceipt, type Destination } from './ButtonPayment';
 import { usePosShell } from '../PosShell';
 import { ApiError } from '../../../api/client';
@@ -93,6 +95,7 @@ export interface PaymentDeps {
   onOrderTypeRequired?(): void;
   notify(n: Notice): void;
   /** Adisyon ödenip kapandı. */
+  onRestored?(t: Ticket, notice: Notice): void;
   onPaid(t: Ticket, destination?: Destination): void;
   /** `result`: iadenin sonucu; ekran bu sırada değişiyorsa yeni ekranda gösterilir. */
   onRefunded?(t: Ticket, result: Notice): void;
@@ -122,7 +125,7 @@ export interface PaymentDeps {
 /** POS-10b: kesikte "sonra eşle" ile alınabilen kart türleri (sunucu `CARD_LATER_KINDS`). */
 export const CARD_LATER_KINDS = new Set(['CARD', 'MEAL_CARD']);
 
-type Correction = { kind: 'void' | 'edit' | 'return'; ticket: Ticket; payment: TicketPayment; methods: Method[] };
+type Correction = { cashier?: string; kind: 'restore' | 'void' | 'edit' | 'return'; ticket: Ticket; payment: TicketPayment; methods: Method[] };
 type SpecialPayment =
   | { kind: 'unpaid'; ticket: Ticket; method: Method; intent: PayIntent }
   | { kind: 'gift'; cashier: string; ticket: Ticket; method: Method; intent: PayIntent }
@@ -237,7 +240,9 @@ function correctionValid(action: Correction, d: PaymentDeps) {
     ticket.id !== action.ticket.id || ticket.version !== action.ticket.version ||
     ticket.tableId !== action.ticket.tableId || ticket.paidTotal !== action.ticket.paidTotal) return false;
   const current = ticket.payments.find(p => p.id === before.id);
-  if (!current || paymentStatus(current) !== 'SUCCESS' || current.kind !== before.kind ||
+  if (action.kind === 'restore' && (!current || d.cashierId !== action.cashier || !canRestore(d, current) ||
+      ticket.total !== action.ticket.total || current.voidedAt !== before.voidedAt)) return false;
+  if (!current || paymentStatus(current) !== (action.kind === 'restore' ? 'VOIDED' : 'SUCCESS') || current.kind !== before.kind ||
     current.paymentMethodId !== before.paymentMethodId || current.amount !== before.amount ||
     current.tip !== before.tip || current.source !== before.source || current.cardLast4 !== before.cardLast4) return false;
   return action.kind === 'void' || (action.methods.length === d.methods.length && action.methods.every(m =>
@@ -316,7 +321,9 @@ export function usePayments(d: PaymentDeps) {
   const correction = useRef<Correction | null>(null);
   correction.current = special && 'payment' in special ? special : null;
   const isCurrent = (action: Correction) => correction.current === action && correctionValid(action, ref.current);
-  const invalid = correction.current && !isCurrent(correction.current) ? correction.current : null;
+  const restoring = useRef<Correction | null>(null);
+  useLayoutEffect(() => () => { restoring.current = null; }, [d.cashierId, d.server?.id]);
+  const invalid = correction.current !== restoring.current && correction.current && !isCurrent(correction.current) ? correction.current : null;
   useEffect(() => {
     if (!invalid) return;
     setSpecial(null);
@@ -1066,6 +1073,39 @@ export function usePayments(d: PaymentDeps) {
         }}
       />
     );
+  } else if (sp?.kind === 'restore') {
+    specialLayer = <RestorePayment payment={sp.payment} cancel={() => setSpecial(null)} submit={async () => {
+      if (restoring.current) return;
+      const current = ref.current;
+      if (!isCurrent(sp) || current.busy || payLock.current) { setSpecial(null); return; }
+      restoring.current = sp;
+      try {
+        const result = await current.run({ type: 'PAYMENT_RESTORE', paymentId: sp.payment.id });
+        const dd = ref.current;
+        if (restoring.current !== sp) return;
+        if (!dd.server || stalePaymentResult(result, dd.server) || !restored(sp.ticket, sp.payment, result)) {
+          throw new Error(CHECK_PAYMENT);
+        }
+        const notice: Notice = { severity: 'success', text: tr('Silinen ödeme geri alındı. Yeniden tahsilat yapmayın.', 'Payment restored. Do not collect it again.') };
+        if (result.status === 'PAID') {
+          closeAll();
+          if (dd.onRestored) return dd.onRestored(result, notice);
+          dd.onPaid(result);
+        }
+        dd.notify(notice);
+      } catch (err) {
+        const dd = ref.current;
+        if (restoring.current === sp && !dd.onFatal(err)) {
+          dd.notify({ severity: 'warning', sticky: true, text: err instanceof ApiError && err.status >= 400 && err.status < 500
+            ? err.message : CHECK_PAYMENT });
+        }
+      } finally {
+        if (restoring.current === sp) {
+          restoring.current = null;
+          setSpecial(prev => prev === sp ? null : prev);
+        }
+      }
+    }} />;
   } else if (sp?.kind === 'void') {
     const p = sp.payment;
     specialLayer = (
@@ -1216,6 +1256,8 @@ export function usePayments(d: PaymentDeps) {
         onSplit={setSplit}
         onSplitGroups={setGroups}
         onCloseTicket={closeTicket}
+        restore={p => t && !d.busy && !paying && canRestore(d, p)
+          ? () => setSpecial({ kind: 'restore', ticket: t, methods: d.methods, payment: p, cashier: d.cashierId }) : undefined}
         onVoid={(p) => t && setSpecial({ kind: 'void', ticket: t, methods: d.methods, payment: p })}
         onEdit={(p) => t && setSpecial({ kind: 'edit', ticket: t, methods: d.methods, payment: p })}
         onReturn={(p) => t && setSpecial({ kind: 'return', ticket: t, methods: d.methods, payment: p })}

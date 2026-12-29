@@ -90,10 +90,12 @@ describe('merkezden platform yönetimi', () => {
     const real = A.drivers.provider.bind(A.drivers);
     const order: string[] = [];
     const after = (ms: number) => new Promise(r => setTimeout(r, ms));
-    // Birinci hemen yazar, ikinci 15 ms sonra teknik hata verir, üçüncü 45 ms sonra yazar.
+    // Sıra saatle değil işaretle kurulur: ikinci birincinin bitmesini, üçüncü ikincinin teknik hatasını bekler.
+    const signal = () => { let done!: () => void; const wait = new Promise<void>((ok) => { done = ok; }); return { done, wait }; };
+    const [first, failed] = [signal(), signal()];
     const spy = jest.spyOn(A.drivers, 'provider').mockImplementation(((s: any, c: any) => ({ ...real(s, c), test: async () => {
-      if (s.branchId === second) { await after(15); order.push('B'); throw Object.assign(new Error('10.0.0.7:5432 parola'), { code: 'ECONNREFUSED' }); }
-      if (s.branchId === third) { await after(45); order.push('C'); } else order.push('A');
+      if (s.branchId === second) { await first.wait; order.push('B'); failed.done(); throw Object.assign(new Error('10.0.0.7:5432 parola'), { code: 'ECONNREFUSED' }); }
+      if (s.branchId === third) { await failed.wait; await after(30); order.push('C'); } else { order.push('A'); first.done(); }
       return true;
     } })) as any);
     const log = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);

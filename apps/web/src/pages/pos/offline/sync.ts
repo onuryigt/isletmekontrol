@@ -35,7 +35,7 @@ export interface OpenBody {
   clientOpId: string;
   id?: string;
   tableId?: string;
-  guestCount?: number;
+  guestCount?: number; guests?: import('../../../lib/pos').GuestMix;
   customerName?: string;
   offline?: true;
   clientAt?: string;
@@ -913,6 +913,7 @@ export class SyncEngine {
       clientOpId: e.opId,
       id: o.id,
       ...(o.tableId ? { tableId: o.tableId } : {}),
+      ...(o.guests ? { guests: o.guests } : {}),
       ...(o.guestCount ? { guestCount: o.guestCount } : {}),
       ...(o.customerName ? { customerName: o.customerName } : {}),
       ...(e.offline ? { offline: true as const, clientAt: e.createdAt, ...(o.tempNumber ? { tempNumber: o.tempNumber } : {}) } : {}),

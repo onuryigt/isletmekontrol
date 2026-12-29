@@ -185,7 +185,7 @@ const GUIDES = [
     steps: [
       tx('ChatGPT ayarlarında bağlayıcılar (connectors) bölümünü açın ve özel bağlayıcı ekleyin.'),
       tx('Sunucu adresi olarak aşağıdaki gelişmiş bölümdeki adresi girin; kimlik doğrulamada OAuth seçin.'),
-      tx('Açılan İşletme Kontrol onay ekranında veri gruplarını, yazma iznini ve süreyi seçip onaylayın. Anahtar kopyalamanız gerekmez.'),
+      tx('Açılan onay ekranında veri gruplarını, yazma iznini ve süreyi seçip onaylayın. Anahtar kopyalamanız gerekmez.'),
       tx('Sohbette "dünkü ciro ne kadardı?" gibi sorun; yanıt sizin yetkinizdeki veriden gelir.'),
     ],
   },
@@ -211,7 +211,11 @@ export function AiConnectionsTab() {
     if (v.kind === 'archiveInactive') return api.post(`/ai/connections/archive-inactive${all ? '?all=true' : ''}`);
     return api.post(`/ai/connections/${v.id}/${v.kind}`);
   }, AI_INVALIDATE);
-  const external = useAiOverview().data?.externalAssistants;
+  const overview = useAiOverview().data;
+  const external = overview?.externalAssistants;
+  // Her veri grubundan bir soru; öne çıkanlar önce. Liste zaten kişinin yetkisine göre gelir.
+  const examples = [...(overview?.presets ?? [])].sort((a, b) => Number(b.featured) - Number(a.featured))
+    .filter((p, i, all) => all.findIndex((x) => x.category === p.category) === i).slice(0, 6);
   const [renaming, setRenaming] = useState<AiConnection | null>(null);
   const [writing, setWriting] = useState<AiConnection | null>(null);
   const [confirmWrite, setConfirmWrite] = useState<AiConnection | null>(null);
@@ -424,6 +428,18 @@ export function AiConnectionsTab() {
           </Grid>
         ))}
       </Grid>
+
+      {examples.length > 0 && (
+        <SectionCard title={t('Örnek sorular')} subtitle={t('Bağladıktan sonra asistana bunlar gibi sorabilirsiniz. Yanıt sizin yetkinizdeki veriden gelir.')}>
+          <Grid container spacing={1.5}>
+            {examples.map((p) => (
+              <Grid key={p.key} size={{ xs: 12, md: 6 }}>
+                <CopyField label={p.categoryLabel} value={p.question} />
+              </Grid>
+            ))}
+          </Grid>
+        </SectionCard>
+      )}
 
       <SectionCard title={t('Gelişmiş')} subtitle={t('MCP destekleyen her istemci aynı bilgilerle bağlanır. Anahtar yerine kendi anahtarınızı yazın.')}>
         <Stack spacing={2}>

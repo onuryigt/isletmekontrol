@@ -1,0 +1,166 @@
+/** Asistanı yanda açık tutma, sesle yazma ve yanıttaki tabloyu indirme. */
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { AiMessage, AiOverview } from '../../lib/ai';
+import { ACCOUNT_ID, ownerAccess, signedInRoutes } from '../../test/fakeApi';
+import { renderApp } from '../../test/render';
+
+const saved = vi.hoisted(() => [] as { blob: Blob; name: string }[]);
+vi.mock('../../lib/download', () => ({ saveBlob: (blob: Blob, name: string) => saved.push({ blob, name }) }));
+
+const CHAT = 'cccccccc-0000-4000-8000-000000000001';
+const overview: AiOverview = {
+  greeting: 'Günaydın', driver: 'fake', providerAvailable: true, canManage: true,
+  features: { assistant: true, freeText: true, document: true, invoiceRead: false, shiftExplain: false, connections: false },
+  models: [], balance: { period: '2026-12', balance: 98, monthly: { granted: 100, used: 2, remaining: 98 }, extra: 0, low: false, exhausted: false },
+  monthlyCredits: 100, me: { used: 2, limit: null }, retentionDays: 90, settings: null, presets: [], categories: [], backgroundAnswers: { pollSeconds: 0.02 },
+};
+const message = (id: string, role: AiMessage['role'], content: string, over: Partial<AiMessage> = {}): AiMessage => ({
+  id, role, content, sources: [], table: null, suggestions: null, intent: null, model: null, credits: 0, attachmentName: null, createdAt: '2026-12-28T07:00:00.000Z', ...over,
+});
+const messages = [
+  message('q1', 'USER', 'Günlere göre ciro'),
+  message('a1', 'ASSISTANT', 'İki günün cirosu.', { questionId: 'q1', table: { columns: ['Gün', 'Ciro'], rows: [['=Pzt', '1.200,00'], ['Sal', '900,00']] } }),
+];
+
+function start(path = '/panel') {
+  const access = ownerAccess();
+  access.permissions.AI_USE = 'ACCOUNT';
+  return renderApp(path, {
+    accountId: ACCOUNT_ID, token: 'token',
+    routes: {
+      ...signedInRoutes(access), 'GET /ai': overview, 'GET /ai/unread-count': { unread: 0 },
+      'GET /ai/conversations': { retentionDays: 90, topics: [], archivedCount: 0, unread: 0, items: [{ id: CHAT, title: 'Ciro', model: null, topic: 'SALES', archivedAt: null, messageCount: 2, creditsUsed: 0, lastMessageAt: '2026-12-28T07:00:00.000Z', createdAt: '2026-12-28T07:00:00.000Z', unreadCount: 0, running: false, effort: null }] },
+      [`GET /ai/conversations/${CHAT}`]: { id: CHAT, title: 'Ciro', effort: 'high', messages, run: null },
+    },
+  });
+}
+const openPanel = async () => userEvent.click(await screen.findByRole('button', { name: 'Asistanı aç' }));
+
+const textOf = (blob: Blob) => new Promise<string>((done) => { const r = new FileReader(); r.onload = () => done(String(r.result)); r.readAsText(blob); });
+
+const realMedia = window.matchMedia;
+/** Geniş ekran: `min-width` soruları tutar. */
+const wide = () => {
+  window.matchMedia = ((q: string) => ({ ...realMedia(q), matches: /min-width/.test(q) && !/max-width/.test(q), addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {} })) as typeof window.matchMedia;
+};
+beforeEach(() => { localStorage.clear(); saved.length = 0; window.innerWidth = 1600; });
+afterEach(() => { window.matchMedia = realMedia; window.innerWidth = 1024; delete (window as { SpeechRecognition?: unknown }).SpeechRecognition; });
+
+describe('asistan yanda açık kalır', () => {
+  it('geniş ekranda yana sabitlenir, sayfa değişince ve yenilenince açık kalır, genişliği klavyeyle değişir', async () => {
+    wide();
+    const user = userEvent.setup();
+    const first = start();
+    await openPanel();
+    await user.click(await screen.findByRole('button', { name: 'Yanda açık tut' }));
+    const dock = await screen.findByRole('complementary', { name: 'Asistan' });
+    expect(screen.queryByRole('dialog', { name: 'Asistan' })).not.toBeInTheDocument();
+    const width = () => document.documentElement.style.getPropertyValue('--assistant-dock');
+    expect(width()).toBe('416px');
+    const edge = within(dock).getByRole('separator', { name: 'Asistan genişliği' });
+    fireEvent.keyDown(edge, { key: 'ArrowLeft' });
+    expect(width()).toBe('448px');
+    // Sayfaya en az 720 piksel kalır.
+    fireEvent.keyDown(edge, { key: 'End' });
+    expect(width()).toBe('612px');
+    fireEvent.keyDown(edge, { key: 'Home' });
+    expect(width()).toBe('416px');
+    fireEvent.keyDown(edge, { key: 'ArrowLeft' });
+
+    const before = screen.getByTestId('location').textContent;
+    await user.click(screen.getAllByRole('link').find((a) => a.getAttribute('href')?.startsWith('/panel/'))!);
+    await waitFor(() => expect(screen.getByTestId('location').textContent).not.toBe(before));
+    expect(await screen.findByRole('complementary', { name: 'Asistan' })).toBeInTheDocument();
+    first.unmount();
+    expect(width()).toBe('');
+
+    start();
+    const again = await screen.findByRole('complementary', { name: 'Asistan' });
+    expect(width()).toBe('448px');
+    // Yüklenirken görünen kapatma düğmesi, panel gelince yerini başlıktakine bırakır.
+    await within(again).findByRole('button', { name: 'Yandan ayır' });
+    await user.click(within(again).getByRole('button', { name: 'Asistanı kapat' }));
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Asistan' })).not.toBeInTheDocument());
+    expect(width()).toBe('');
+  });
+
+  it('dar ekranda sabitleme düğmesi çıkmaz', async () => {
+    start();
+    await openPanel();
+    await screen.findByLabelText('Sorunuzu yazın');
+    expect(screen.queryByRole('button', { name: 'Yanda açık tut' })).not.toBeInTheDocument();
+  });
+});
+
+describe('sesle sorma', () => {
+  type Rec = { continuous: boolean; interimResults: boolean; onresult(e: unknown): void; onerror(e: { error: string }): void; onend(): void; start(): void; stop: ReturnType<typeof vi.fn> };
+  const speech = () => {
+    const made: Rec[] = [];
+    (window as { SpeechRecognition?: unknown }).SpeechRecognition = class {
+      stop = vi.fn(() => (this as unknown as Rec).onend());
+      abort = vi.fn();
+      start = vi.fn();
+      constructor() { made.push(this as unknown as Rec); }
+    };
+    return made;
+  };
+  const result = (text: string, isFinal: boolean) => Object.assign([{ transcript: text }], { isFinal });
+
+  it('durdurana kadar dinler, kesinleşen sözleri ekler, konuşurken yazılanı gösterir', async () => {
+    const made = speech();
+    const user = userEvent.setup();
+    start();
+    await openPanel();
+    await user.click(await screen.findByRole('button', { name: 'Sesle sor' }));
+    expect(made[0].continuous).toBe(true);
+    act(() => made[0].onresult({ resultIndex: 0, results: [result('bugünkü', false)] }));
+    expect(screen.getByText('bugünkü')).toBeInTheDocument();
+    act(() => made[0].onresult({ resultIndex: 0, results: [result('bugünkü ciro', true)] }));
+    act(() => made[0].onresult({ resultIndex: 1, results: [result('bugünkü ciro', true), result(' ne kadar', true)] }));
+    expect(screen.getByLabelText('Sorunuzu yazın')).toHaveValue('bugünkü ciro ne kadar');
+    await user.click(screen.getByRole('button', { name: 'Dinlemeyi bitir' }));
+    expect(made[0].stop).toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Sesle sor' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['not-allowed', /Mikrofon izni verilmedi/],
+    ['audio-capture', /Mikrofon bulunamadı/],
+    ['network', /internet bağlantısı/],
+    ['language-not-supported', /bu dilde/],
+    ['no-speech', /Ses duyulmadı/],
+  ])('%s hatasında ne yapılacağını yazar', async (error, text) => {
+    const made = speech();
+    start();
+    await openPanel();
+    await userEvent.click(await screen.findByRole('button', { name: 'Sesle sor' }));
+    act(() => { made[0].onerror({ error }); made[0].onend(); });
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+});
+
+describe('yanıtı indirme', () => {
+  it('tablo Excel ve CSV olarak, açık grafik SVG olarak iner', async () => {
+    const user = userEvent.setup();
+    start();
+    await openPanel();
+    await user.click(await screen.findByRole('button', { name: 'Ciro' }));
+    const answer = within(await screen.findByTestId('ai-answer'));
+    await user.click(answer.getByRole('button', { name: 'Yanıtı indir' }));
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Tablo: Excel', 'Tablo: CSV']);
+    await user.click(screen.getByRole('menuitem', { name: 'Tablo: CSV' }));
+    expect(saved[0].name).toMatch(/\.csv$/);
+    // Formül gibi başlayan hücre çalışmaz hâle gelir.
+    expect(await textOf(saved[0].blob)).toContain("'=Pzt;1.200,00");
+
+    await user.click(answer.getByRole('button', { name: 'Çizgi' }));
+    await user.click(answer.getByRole('button', { name: 'Yanıtı indir' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Grafik: SVG' }));
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(saved[1].name).toMatch(/\.svg$/);
+    expect(await textOf(saved[1].blob)).toContain('<svg');
+  });
+});

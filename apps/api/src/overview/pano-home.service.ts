@@ -42,7 +42,7 @@ import { FOUND_CURRENCIES, isMixed } from './overview-currency';
 import { notifyLocalized } from '../notices/localized-notify';
 
 const DEFAULT_TZ = 'Europe/Istanbul';
-const BIRTHDAY_DAYS = 7;
+const BIRTHDAY_DAYS = 30;
 const RECENT_LIMIT = 8;
 const PENDING_SHOWN = 5;
 const APPROVED_SHOWN = 8;

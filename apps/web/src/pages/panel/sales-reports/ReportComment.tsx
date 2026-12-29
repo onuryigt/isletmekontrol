@@ -14,8 +14,10 @@ import { SectionCard } from '../../../components/ui';
 import { t } from '../../../i18n';
 import { AI_PATH, fmtCredits, useAiOverview } from '../../../lib/ai';
 import { can, isOwner } from '../../../lib/permissions';
+import { answerLost } from '../../../lib/safePost';
 import type { SalesReport } from '../../../lib/salesReports';
 import { useAccess, useSession } from '../../../lib/session';
+import { newOpId } from '../../pos/posApi';
 
 interface Comment {
   text: string;
@@ -31,12 +33,15 @@ export function ReportComment({ slug, qs, totals, disabled, onRefresh }: { slug:
   const [seen, setSeen] = useState(totals);
   // Çift tıklamanın ikinci olayı düğme kapanmadan gelir; her soru kredi harcar.
   const asking = useRef(false);
+  // Yanıtı kaybolan soru aynı kimlikle yinelenir; ikinci kez kredi harcamaz.
+  const requestId = useRef<string | undefined>(undefined);
   const qc = useQueryClient();
   const ask = useMutation({
-    mutationFn: () => api.post<Comment>('/ai/report-comment', { slug, params: Object.fromEntries(new URLSearchParams(qs)) }),
+    mutationFn: () => api.post<Comment>('/ai/report-comment', { slug, params: Object.fromEntries(new URLSearchParams(qs)), clientRequestId: (requestId.current ??= newOpId()) }),
     // Kalan kredi değişti.
-    onSettled: () => {
+    onSettled: (_, err) => {
       asking.current = false;
+      if (!err || !answerLost(err)) requestId.current = undefined;
       for (const key of ['ai', 'ai-usage']) void qc.invalidateQueries({ queryKey: [key] });
     },
   });

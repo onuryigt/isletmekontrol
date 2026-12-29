@@ -20,8 +20,10 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
 import type { NotificationItem, NotificationList } from '../api/types';
 import { fmtDateTime } from '../lib/format';
+import { useLiveNotices } from '../lib/liveNotices';
 import { useSession } from '../lib/session';
 import { ErrorAlert } from './common';
+import { NoticeToasts } from './NoticeToasts';
 import { NotificationSettingsDialog } from './NotificationSettings';
 import { t } from '../i18n';
 
@@ -72,6 +74,12 @@ export function notificationTarget(
     const id = n.entityType === 'SUPPORT_TICKET' && n.entityId && /^[0-9a-f-]{36}$/i.test(n.entityId) ? n.entityId : null;
     return id ? `/panel/destek/${id}` : '/panel/destek';
   }
+  // Gün bitince açık kalan adisyon: şubenin kasa özeti.
+  if (n.kind === 'POS_OPEN_TICKETS') {
+    if (variant !== 'panel') return null;
+    const id = n.entityType === 'BRANCH' && n.entityId && /^[0-9a-f-]{36}$/i.test(n.entityId) ? n.entityId : null;
+    return '/panel/satis-ekrani/kasa' + (id ? `?sube=${id}` : '');
+  }
   // Gün sonu sayımında fark (33. aşama): ilgili sayım açılır.
   if (n.kind === 'COUNT_VARIANCE') {
     if (variant !== 'panel') return null;
@@ -89,6 +97,10 @@ export function notificationTarget(
   // Gider ve kasa (47. aşama): sunucu kapanışın şubesini ve gününü bağlantıya yazar.
   // Bu bildirimleri alan herkes kasa kapanışı ekranına girebilir.
   // Fatura bildirimleri (48. aşama) belgeyi açar; adres yalnızca belge kimliğiyle kurulur.
+  if (n.kind === 'FINANCE_INVOICE_BATCH_READ') {
+    if (variant !== 'panel') return null;
+    return n.link && /^\/panel\/finans\/toplu-fatura-okuma\?parti=[0-9a-f-]{36}$/i.test(n.link) ? n.link : '/panel/finans/toplu-fatura-okuma';
+  }
   if (n.kind.startsWith('FINANCE_INVOICE_')) {
     if (variant !== 'panel') return null;
     return n.entityType === 'INVOICE' && n.entityId ? `/panel/finans/faturalar?belge=${encodeURIComponent(n.entityId)}` : '/panel/finans/faturalar';
@@ -159,6 +171,8 @@ export function notificationTarget(
     if (toCard) return variant === 'panel' ? n.link! : null;
     return '/m/dosyam';
   }
+  // Alıcı günlerce yanıt vermediği için duran olay bildirimi: adresler sekmesi açılır.
+  if (n.kind === 'WEBHOOK_PAUSED') return variant === 'panel' ? '/panel/ayarlar/api?sekme=bildirimler' : null;
   if (n.kind === 'OWNERSHIP_TRANSFERRED') return variant === 'panel' ? '/panel/kisiler' : null;
   // Duyurular (42. aşama): duyuru ve okuma hatırlatması kişinin duyuru sayfasını açar.
   if (n.kind === 'ANNOUNCEMENT' || n.kind === 'ANNOUNCEMENT_REMINDER') {
@@ -200,6 +214,7 @@ export function notificationTarget(
     TASK_COMPLETED: '/panel/gorevler',
     INVITATION_ACCEPTED: '/panel/kisiler',
     ATTENDANCE_NOT_STARTED_TEAM: '/panel/gec-kalanlar',
+    ATTENDANCE_NO_SHOW_TEAM: '/panel/gec-kalanlar',
     ATTENDANCE_LATE_ARRIVAL_TEAM: '/panel/gec-kalanlar',
     ATTENDANCE_CLOCKOUT_FORGOTTEN_TEAM: '/panel/giris-cikis',
     TASK_OVERDUE_TEAM: '/panel/gorevler',
@@ -226,6 +241,7 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
   const navigate = useNavigate();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const { toasts, drop } = useLiveNotices();
 
   const count = useQuery({
     queryKey: ['notifications-count', accountId],
@@ -354,6 +370,13 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
           </>
         )}
       </Popover>
+      <NoticeToasts
+        items={toasts}
+        target={(n) => notificationTarget(n, variant)}
+        onOpen={(n) => { drop(n.id); open(n); }}
+        onClose={(n) => { drop(n.id); markOne.mutate(n.id); }}
+        onExpire={(n) => drop(n.id)}
+      />
       {settingsOpen && <NotificationSettingsDialog onClose={() => setSettingsOpen(false)} />}
     </>
   );

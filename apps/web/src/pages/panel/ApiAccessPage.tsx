@@ -38,21 +38,27 @@ import { useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import type { ApiKeyList, ApiKeyScope, ApiRequestPage, ApiUsage, ApiWritePage, CreatedApiKey, DataApiKey } from '../../api/types';
+import { ApiError } from '../../api/client';
 import { BarChart } from '../../components/charts/BarChart';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { ResponsiveTable } from '../../components/ResponsiveTable';
 import { filterRowSx, SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { API_BASE } from '../../config';
 import { dayEdge, durationText, EVENT_KIND_LABEL, KEY_STATUS, query, SCOPE_LABEL, shortDay } from '../../lib/apiAccess';
 import { fmtDateTime, fmtNumber } from '../../lib/format';
 import { ago } from '../../lib/posHub';
-import { useAccountMutation, useBranches } from '../../lib/queries';
+import { useAccountMutation, useBranches, useOnce } from '../../lib/queries';
 import { useSession } from '../../lib/session';
+import { GroupsField, groupsText, RotateKeyDialog, sentGroups } from './api-access/KeyGroups';
+import { SecretDialog } from './api-access/SecretDialog';
+import { useWebhooks, WebhooksTab } from './api-access/WebhooksTab';
 import { ApiReleaseNotesTab } from './help/ReleaseNotesPage';
 import { currentLocale, t as translate, tx } from '../../i18n';
 
-type TabKey = 'anahtarlar' | 'kullanim' | 'yazma' | 'yenilikler';
+type TabKey = 'anahtarlar' | 'bildirimler' | 'kullanim' | 'yazma' | 'yenilikler';
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'anahtarlar', label: tx('Anahtarlar') },
+  { key: 'bildirimler', label: tx('Olay bildirimleri') },
   { key: 'kullanim', label: tx('Kullanım') },
   { key: 'yazma', label: tx('Yazma kayıtları') },
   { key: 'yenilikler', label: tx('Yenilikler') },
@@ -83,7 +89,10 @@ function useKeys(archived: boolean) {
 
 export function ApiAccessPage() {
   const [params, setParams] = useSearchParams();
-  const tab: TabKey = TABS.find((t) => t.key === params.get('sekme'))?.key ?? 'anahtarlar';
+  // Olay bildirimini bilmeyen eski sunucuda sekme çıkmaz.
+  const hooks = useWebhooks();
+  const tabs = hooks.error instanceof ApiError && hooks.error.status === 404 ? TABS.filter((t) => t.key !== 'bildirimler') : TABS;
+  const tab: TabKey = tabs.find((t) => t.key === params.get('sekme'))?.key ?? 'anahtarlar';
   const go = (next: Record<string, string | null>) => {
     const p = new URLSearchParams(params);
     for (const [k, v] of Object.entries(next)) {
@@ -99,11 +108,12 @@ export function ApiAccessPage() {
         subtitle={translate('Muhasebe, raporlama ya da kendi yazılımlarınızın verilerinize erişmesi için anahtarlar. Her isteğin sonucu ve dış bağlantıların yazdığı her kayıt burada.')}
       />
       <Tabs data-tour="c-api-bolumler" value={tab} onChange={(_, v: TabKey) => go({ sekme: v === 'anahtarlar' ? null : v })} sx={{ mb: 3 }} aria-label={translate('API bölümleri')}>
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <Tab key={t.key} value={t.key} label={translate(t.label)} />
         ))}
       </Tabs>
       {tab === 'anahtarlar' && <KeysTab showArchived={params.get('arsiv') === '1'} onArchived={(v) => go({ arsiv: v ? '1' : null })} />}
+      {tab === 'bildirimler' && <WebhooksTab />}
       {tab === 'kullanim' && <UsageTab params={params} go={go} />}
       {tab === 'yazma' && <WritesTab params={params} go={go} />}
       {tab === 'yenilikler' && <ApiReleaseNotesTab />}
@@ -115,10 +125,14 @@ export function ApiAccessPage() {
 // Anahtarlar
 // ---------------------------------------------------------------------------
 
+/** Yeni açılan ya da yenilenen anahtar; yenilemede eskisinin kapanacağı an. */
+type Shown = CreatedApiKey & { oldClosesAt?: string };
+
 function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchived(v: boolean): void }) {
   const keys = useKeys(showArchived);
   const [creating, setCreating] = useState(false);
-  const [created, setCreated] = useState<CreatedApiKey | null>(null);
+  const [created, setCreated] = useState<Shown | null>(null);
+  const [rotating, setRotating] = useState<DataApiKey | null>(null);
   const [revoking, setRevoking] = useState<DataApiKey | null>(null);
   const [editing, setEditing] = useState<DataApiKey | null>(null);
   const [archiving, setArchiving] = useState(false);
@@ -128,6 +142,80 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const base = /^https?:\/\//.test(API_BASE) ? API_BASE : `${origin}${API_BASE}`;
   const data = keys.data;
+  // Aynı bilgi geniş ekranda tablo hücresi, telefonda kart alanıdır.
+  const title = (k: DataApiKey) => (
+    <>
+      <Typography variant="body2" sx={{ fontWeight: 500 }}>
+        {k.name}
+      </Typography>
+      <Typography variant="caption" color="text.secondary" component="div">
+        {k.prefix}… · {fmtDateTime(k.createdAt)}
+        {k.createdByName ? `, ${k.createdByName}` : ''}
+      </Typography>
+      {k.note && (
+        <Typography variant="caption" color="text.secondary" component="div">
+          {k.note}
+        </Typography>
+      )}
+    </>
+  );
+  const powers = (k: DataApiKey) => (
+    <>
+      {translate(SCOPE_LABEL[k.scope])}
+      {groupsText(k) && <Typography variant="caption" color="text.secondary" component="div">{groupsText(k)}</Typography>}
+      <Typography variant="caption" color="text.secondary" component="div">
+        {k.scope !== 'POS_READ' && (k.allBranches ? translate('Bütün şubeler') : k.branches.map((b) => b.name).join(', '))}
+        {k.scope === 'POS_READ' && k.branches.map(b => (
+          <Box component="span" key={b.id} sx={{ display: 'block', overflowWrap: 'anywhere', userSelect: 'all' }}>{b.name} · {b.id}</Box>
+        ))}
+        {k.expiresAt ? ` · ${translate('{tarih} tarihine kadar', { tarih: fmtDateTime(k.expiresAt) })}` : ''}
+      </Typography>
+    </>
+  );
+  const state = (k: DataApiKey) => (
+    <>
+      <StatusBadge status={k.archivedAt ? 'locked' : KEY_STATUS[k.status].status} label={k.archivedAt ? translate('Arşivde') : translate(KEY_STATUS[k.status].label)} />
+      {k.rotatedToId && k.status === 'ACTIVE' && <Typography variant="caption" color="text.secondary" component="div">{translate('Yenilendi, bu anahtar kapanacak')}</Typography>}
+    </>
+  );
+  const usage = (k: DataApiKey) => (
+    <>
+      {k.remainingRequests !== undefined && <Typography variant="caption" display="block">
+        {k.remainingRequests === null ? translate('API kredisi · Sınırsız') : translate('API kredisi · {n} istek kaldı', { n: k.remainingRequests })}
+      </Typography>}
+      {k.today.requests.toLocaleString(currentLocale())}
+      {k.dailyLimit ? ` / ${k.dailyLimit.toLocaleString(currentLocale())}` : ''}
+      {k.today.rejected ? ` ${translate('({n} ret)', { n: k.today.rejected })}` : ''}
+      {k.dailyLimit && dailyCapReached(k) && (
+        <Typography variant="caption" color="error" display="block">{translate('Günlük tavan doldu; gece yarısı açılır')}</Typography>
+      )}
+    </>
+  );
+  const actions = (k: DataApiKey) => (
+    <>
+      {k.archivedAt ? (
+        <Button size="small" onClick={() => restore.mutate(k.id)} disabled={restore.isPending}>
+          {translate('Geri al|arşiv')}
+        </Button>
+      ) : (
+        <>
+          <Button size="small" onClick={() => setEditing(k)}>
+            {translate('Düzenle')}
+          </Button>
+          {data?.acceptsRotation && k.status === 'ACTIVE' && !k.rotatedToId && (
+            <Button size="small" onClick={() => setRotating(k)}>
+              {translate('Yenile|anahtar')}
+            </Button>
+          )}
+          {k.status !== 'REVOKED' && (
+            <Button size="small" color="error" onClick={() => setRevoking(k)}>
+              {translate('İptal et')}
+            </Button>
+          )}
+        </>
+      )}
+    </>
+  );
 
   return (
     <Stack spacing={2}>
@@ -167,83 +255,41 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
               text={translate('Bir anahtar oluşturup kendi yazılımınıza ya da muhasebe aracınıza verin. Okuma anahtarı veri değiştiremez; şubelerle sınırlayabilir, son kullanma tarihi koyabilirsiniz.')}
             />
           ) : (
-            <TableContainer>
-              <Table data-tour="c-api-anahtarlar" size="small" aria-label={translate('API anahtarları')}>
-                <TableHead>
-                  <TableRow>
-                    <TableCell>{translate('Ad')}</TableCell>
-                    <TableCell>{translate('Yetki ve kapsam')}</TableCell>
-                    <TableCell>{translate('Durum')}</TableCell>
-                    <TableCell>{translate('Son kullanım')}</TableCell>
-                    <TableCell align="right">{translate('Bugün')}</TableCell>
-                    <TableCell />
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {data.keys.map((k) => (
-                    <TableRow key={k.id} data-testid={`api-key-${k.id}`}>
-                      <TableCell>
-                        <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                          {k.name}
-                        </Typography>
-                        <Typography variant="caption" color="text.secondary" component="div">
-                          {k.prefix}… · {fmtDateTime(k.createdAt)}
-                          {k.createdByName ? `, ${k.createdByName}` : ''}
-                        </Typography>
-                        {k.note && (
-                          <Typography variant="caption" color="text.secondary" component="div">
-                            {k.note}
-                          </Typography>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        {translate(SCOPE_LABEL[k.scope])}
-                        <Typography variant="caption" color="text.secondary" component="div">
-                          {k.scope !== 'POS_READ' && (k.allBranches ? translate('Bütün şubeler') : k.branches.map((b) => b.name).join(', '))}
-                          {k.scope === 'POS_READ' && k.branches.map(b => (
-                            <Box component="span" key={b.id} sx={{ display: 'block', overflowWrap: 'anywhere', userSelect: 'all' }}>{b.name} · {b.id}</Box>
-                          ))}
-                          {k.expiresAt ? ` · ${translate('{tarih} tarihine kadar', { tarih: fmtDateTime(k.expiresAt) })}` : ''}
-                        </Typography>
-                      </TableCell>
-                      <TableCell>
-                        <StatusBadge status={k.archivedAt ? 'locked' : KEY_STATUS[k.status].status} label={k.archivedAt ? translate('Arşivde') : translate(KEY_STATUS[k.status].label)} />
-                      </TableCell>
-                      <TableCell>{k.lastUsedAt ? ago(k.lastUsedAt) : translate('hiç')}</TableCell>
-                      <TableCell align="right">
-                        {k.remainingRequests !== undefined && <Typography variant="caption" display="block">
-                          {k.remainingRequests === null ? translate('API kredisi · Sınırsız') : translate('API kredisi · {n} istek kaldı', { n: k.remainingRequests })}
-                        </Typography>}
-                        {k.today.requests.toLocaleString(currentLocale())}
-                        {k.dailyLimit ? ` / ${k.dailyLimit.toLocaleString(currentLocale())}` : ''}
-                        {k.today.rejected ? ` ${translate('({n} ret)', { n: k.today.rejected })}` : ''}
-                        {k.dailyLimit && dailyCapReached(k) && (
-                          <Typography variant="caption" color="error" display="block">{translate('Günlük tavan doldu; gece yarısı açılır')}</Typography>
-                        )}
-                      </TableCell>
-                      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                        {k.archivedAt ? (
-                          <Button size="small" onClick={() => restore.mutate(k.id)} disabled={restore.isPending}>
-                            {translate('Geri al|arşiv')}
-                          </Button>
-                        ) : (
-                          <>
-                            <Button size="small" onClick={() => setEditing(k)}>
-                              {translate('Düzenle')}
-                            </Button>
-                            {k.status !== 'REVOKED' && (
-                              <Button size="small" color="error" onClick={() => setRevoking(k)}>
-                                {translate('İptal et')}
-                              </Button>
-                            )}
-                          </>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
+            <Box data-tour="c-api-anahtarlar">
+              <ResponsiveTable
+                label={translate('API anahtarları')}
+                rows={data.keys}
+                rowKey={(k) => k.id}
+                card={(k) => ({ label: k.name, title: title(k), badge: state(k), fields: [{ label: translate('Yetki ve kapsam'), value: powers(k) }, { label: translate('Son kullanım'), value: k.lastUsedAt ? ago(k.lastUsedAt) : translate('hiç') }, { label: translate('Bugün'), value: usage(k) }], actions: actions(k) })}
+              >
+                <TableContainer>
+                  <Table size="small" aria-label={translate('API anahtarları')}>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>{translate('Ad')}</TableCell>
+                        <TableCell>{translate('Yetki ve kapsam')}</TableCell>
+                        <TableCell>{translate('Durum')}</TableCell>
+                        <TableCell>{translate('Son kullanım')}</TableCell>
+                        <TableCell align="right">{translate('Bugün')}</TableCell>
+                        <TableCell />
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {data.keys.map((k) => (
+                        <TableRow key={k.id} data-testid={`api-key-${k.id}`}>
+                          <TableCell>{title(k)}</TableCell>
+                          <TableCell>{powers(k)}</TableCell>
+                          <TableCell>{state(k)}</TableCell>
+                          <TableCell>{k.lastUsedAt ? ago(k.lastUsedAt) : translate('hiç')}</TableCell>
+                          <TableCell align="right">{usage(k)}</TableCell>
+                          <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{actions(k)}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </ResponsiveTable>
+            </Box>
           )}
 
           <SectionCard title={translate('Kasa anahtarları')} subtitle={translate('Kasa yazılımının ve yerel ajanın satış göndermek için kullandığı anahtarlar. Bunlar Satış kaynakları sayfasından yönetilir.')}>
@@ -311,8 +357,19 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
           </SectionCard>
         </>
       )}
-      {creating && (
+      {rotating && (
+        <RotateKeyDialog
+          apiKey={rotating}
+          onClose={() => setRotating(null)}
+          onDone={(k, oldClosesAt) => {
+            setRotating(null);
+            setCreated({ ...k, oldClosesAt });
+          }}
+        />
+      )}
+      {creating && data && (
         <CreateKeyDialog
+          list={data}
           onClose={() => setCreating(false)}
           onCreated={(k) => {
             setCreating(false);
@@ -380,7 +437,7 @@ function DailyLimitField({ value, onChange }: { value: string; onChange(v: strin
   );
 }
 
-function CreateKeyDialog({ onClose, onCreated }: { onClose(): void; onCreated(k: CreatedApiKey): void }) {
+function CreateKeyDialog({ list, onClose, onCreated }: { list: ApiKeyList; onClose(): void; onCreated(k: CreatedApiKey): void }) {
   const branches = useBranches();
   const open = (branches.data ?? []).filter((b) => !b.archivedAt);
   const [name, setName] = useState('');
@@ -389,6 +446,8 @@ function CreateKeyDialog({ onClose, onCreated }: { onClose(): void; onCreated(k:
   const [all, setAll] = useState(true);
   const allBranches = scope !== 'POS_READ' && all;
   const [picked, setPicked] = useState<string[]>([]);
+  const [groups, setGroups] = useState<string[] | null>(null);
+  const dataGroups = sentGroups(groups, scope);
   const [expires, setExpires] = useState('');
   const [limit, setLimit] = useState('');
   const limitValue = parseDailyLimit(limit);
@@ -399,12 +458,14 @@ function CreateKeyDialog({ onClose, onCreated }: { onClose(): void; onCreated(k:
         ...(note.trim() ? { note: note.trim() } : {}),
         scope,
         branchIds: allBranches ? [] : picked,
+        ...(dataGroups ? { dataGroups } : {}),
         ...(expires ? { expiresAt: dayEdge(expires, 'end') } : {}),
         ...(typeof limitValue === 'number' ? { dailyLimit: limitValue } : {}),
       }),
     KEY_QUERIES,
   );
-  const ready = name.trim().length >= 2 && (allBranches || picked.length > 0) && limitValue !== 'invalid';
+  const createOnce = useOnce(create);
+  const ready = name.trim().length >= 2 && (allBranches || picked.length > 0) && limitValue !== 'invalid' && (!dataGroups || dataGroups.length > 0);
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{translate('Anahtar oluştur')}</DialogTitle>
@@ -418,6 +479,7 @@ function CreateKeyDialog({ onClose, onCreated }: { onClose(): void; onCreated(k:
             <FormControlLabel value="READ" control={<Radio />} label={translate('Okuma: şube, personel, vardiya, giriş-çıkış, satış ve stok verisini okur')} />
             <FormControlLabel value="READ_WRITE" control={<Radio />} label={translate('Okuma ve yazma: ayrıca satış yazabilir (her yazma kayda geçer)')} />
           </RadioGroup>
+          <GroupsField list={list} scope={scope} value={groups} onChange={setGroups} allBranches={allBranches} />
           {scope === 'POS_READ'
             ? <Alert severity="info">{translate('Yalnızca seçilen şubelere erişir. Personel, vardiya ve stok verilerini okuyamaz. Kayıt oluşturamaz.')}</Alert>
             : <FormControlLabel control={<Checkbox checked={all} onChange={(e) => setAll(e.target.checked)} />} label={translate('Bütün şubeler (sonradan açılanlar dahil)')} />}
@@ -451,7 +513,7 @@ function CreateKeyDialog({ onClose, onCreated }: { onClose(): void; onCreated(k:
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{translate('Vazgeç')}</Button>
-        <Button variant="contained" disabled={!ready || create.isPending} onClick={() => create.mutate(undefined, { onSuccess: onCreated })}>
+        <Button variant="contained" disabled={!ready || create.isPending} onClick={() => createOnce(undefined, onCreated)}>
           {translate('Oluştur')}
         </Button>
       </DialogActions>
@@ -459,38 +521,17 @@ function CreateKeyDialog({ onClose, onCreated }: { onClose(): void; onCreated(k:
   );
 }
 
-function CreatedKeyDialog({ created, onClose }: { created: CreatedApiKey; onClose(): void }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard?.writeText(created.key);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
-  };
+function CreatedKeyDialog({ created, onClose }: { created: Shown; onClose(): void }) {
+  const until = created.expiresAt ? ` · ${translate('{tarih} tarihine kadar', { tarih: fmtDateTime(created.expiresAt) })}` : '';
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>{translate('Anahtar oluşturuldu')}</DialogTitle>
-      <DialogContent>
-        <Alert severity="warning" sx={{ mb: 2 }}>
-          {translate('Anahtarı şimdi kopyalayın. Bu pencere kapanınca bir daha gösterilmez; kaybederseniz iptal edip yenisini oluşturursunuz.')}
-        </Alert>
-        <Typography data-testid="api-created-key" sx={{ fontFamily: 'monospace', wordBreak: 'break-all', p: 1.5, bgcolor: 'action.hover', borderRadius: 1 }}>
-          {created.key}
-        </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-          {created.name} · {translate(SCOPE_LABEL[created.scope])}
-          {created.expiresAt ? ` · ${translate('{tarih} tarihine kadar', { tarih: fmtDateTime(created.expiresAt) })}` : ''}
-        </Typography>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={copy}>{copied ? translate('Kopyalandı') : translate('Kopyala')}</Button>
-        <Button variant="contained" onClick={onClose}>
-          {translate('Kopyaladım, kapat')}
-        </Button>
-      </DialogActions>
-    </Dialog>
+    <SecretDialog
+      testId="api-created-key"
+      title={created.oldClosesAt ? translate('Anahtar yenilendi') : translate('Anahtar oluşturuldu')}
+      warning={translate('Anahtarı şimdi kopyalayın. Bu pencere kapanınca bir daha gösterilmez; kaybederseniz iptal edip yenisini oluşturursunuz.')}
+      value={created.key}
+      note={`${created.name} · ${translate(SCOPE_LABEL[created.scope])}${until}${created.oldClosesAt ? ` · ${translate('eski anahtar {tarih} anında kapanır', { tarih: fmtDateTime(created.oldClosesAt) })}` : ''}`}
+      onClose={onClose}
+    />
   );
 }
 

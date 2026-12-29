@@ -65,6 +65,8 @@ export interface WasteBody {
   reason?: string;
   reasonNote: string | null;
 }
+export interface LooseRefundBody extends WasteBody { methodId: string; amount: number; restock: boolean }
+export interface LooseRefundReceipt { ticketId: string; number: number; refundId: string; amount: number; restock: boolean; duplicate: boolean; payments: { methodId: string; amount: number; status: string }[] }
 export interface WasteReceipt { ticketId: string; number: number; amount: number; count: number; undoUntil: string; duplicate: boolean }
 
 export interface PosApiDeps {
@@ -221,6 +223,8 @@ export function createPosApi(deps: PosApiDeps) {
     receipt: (id: string) => api.get<ReceiptDetail>(`/pos/receipts/${encodeURIComponent(id)}`, staff()),
     // ---- POS-4 ----
     /** Sebepler, indirim türleri, politika, onay kuralları ve kişinin yetki bayrakları. */
+    looseRefund: (body: LooseRefundBody, approval?: { membershipId: string; pin: string }) =>
+      api.post<LooseRefundReceipt>('/pos/loose-refunds', { ...body, approval }, staff()),
     waste: (body: WasteBody, approval?: { membershipId: string; pin: string }) =>
       api.post<WasteReceipt>('/pos/waste', { ...body, approval }, staff()),
     undoWaste: (ticketId: string, clientOpId: string) =>
@@ -285,7 +289,7 @@ export type PosApi = ReturnType<typeof createPosApi>;
 
 export interface OpenOptions {
   tableId?: string;
-  guestCount?: number;
+  guestCount?: number; guests?: import('../../lib/pos').GuestMix;
   customerName?: string;
 }
 

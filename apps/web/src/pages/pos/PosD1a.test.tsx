@@ -171,6 +171,32 @@ describe('PIN ekranı (D1-11)', () => {
 });
 
 describe('⋮ menü ve durum (D1-3, D1-15)', () => {
+  it.each([[false, true], [true, false], [true, true]])('fişsiz iade ayarı %s ve ödeme yetkisi %s iken görünürlüğü ve kaydı doğrular', async (enabled, authorized) => {
+    const s = server({ cfg: cfgOf({ looseRefund: enabled }) });
+    const post = vi.fn((_request: FakeRequest) => ({ ticketId: 't', number: 44, refundId: 'r', amount: 1000, restock: false,
+      payments: [{ methodId: PM_CASH, amount: 1000, status: 'SUCCESS' }], duplicate: false }));
+    renderPos({ ...s.routes, 'GET /pos/terminal/ops': opsOf({ takePayment: authorized }), 'POST /pos/loose-refunds': post });
+    await userEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
+    await screen.findByText('Zayi kaydı');
+    if (!enabled || !authorized) {
+      expect(screen.queryByText('Fişsiz iade')).toBeNull();
+      return;
+    }
+    await userEvent.click(screen.getByText('Fişsiz iade'));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Fişsiz iade' }));
+    await userEvent.click(await dialog.findByText('Çay'));
+    await userEvent.click(await screen.findByRole('button', { name: /^Ekle/ }));
+    await userEvent.click(await dialog.findByText('Nakit'));
+    fireEvent.change(dialog.getByLabelText('İade tutarı (TL)'), { target: { value: '10' } });
+    await userEvent.click(dialog.getByText('Sebep seç (1)'));
+    await userEvent.click(await screen.findByText('Müşteri iade etti'));
+    await userEvent.click(screen.getByText('İadeyi kaydet'));
+    await dialog.findByText(/İade kaydedildi/);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0][0].body).toMatchObject({ amount: 1000, methodId: PM_CASH, items: [{ menuItemId: ITEM_CAY, quantity: 1 }] });
+    expect(s.commands).toHaveLength(0);
+  });
+
   it.each(['allowed', 'restricted', 'noPermission'])('hediye kartı menüsü yönteme ve yetkiye bağlı (%s)', async role => {
     const s = server({ methods: [{ ...METHODS[0], kind: 'ACCOUNT', name: 'Kartım', provider: 'GIFT_CARD' }] });
     const ops = opsOf();

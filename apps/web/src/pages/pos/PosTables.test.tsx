@@ -1154,3 +1154,40 @@ describe('rezervasyondan oturtma', () => {
     expect(api.find('POST', post)).toHaveLength(0);
   });
 });
+
+it.each(['CHILD', 'ADULTS'] as const)('kişi dağılımı açılış ve düzenlemede toplamla birlikte gider (%s)', async guestMix => {
+  const cfg = cfgOf({ startPage: 'TABLES', askGuestCount: true, guestCountRequired: true });
+  Object.assign(cfg.settings, { guestMix });
+  let current = ticketOf();
+  const api = renderPos(baseRoutes(cfg, () => floorOf([table({})]), {
+    'POST /pos/tickets': ({ body }: FakeRequest) => {
+      current = ticketOf({ guestCount: body.guestCount, guests: body.guests });
+      return { ticket: current, duplicate: false };
+    },
+    'POST /pos/tickets/tk-1/lock': () => ({ ticket: current }),
+    'POST /pos/tickets/tk-1/commands': ({ body }: FakeRequest) => {
+      current = { ...current, version: current.version + 1, guestCount: body.guestCount, guests: body.guests };
+      return { ticket: current, duplicate: false };
+    },
+  }));
+  await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+  const dlg = within(await screen.findByRole('dialog', { name: 'Salon · Masa 1' }));
+  expect(dlg.getByText('Kişi sayısını seçin')).toBeDisabled();
+  await userEvent.click(dlg.getByLabelText('Kadın artır'));
+  await userEvent.click(dlg.getByLabelText('Erkek artır'));
+  const children = guestMix === 'CHILD' ? 1 : 0;
+  if (children) await userEvent.click(dlg.getByLabelText('Çocuk artır'));
+  else expect(dlg.queryByLabelText('Çocuk artır')).toBeNull();
+  await userEvent.click(dlg.getByText('Masayı aç'));
+  const guestCount = 2 + children;
+  await screen.findByRole('heading', { name: 'Masa 1 · #41' });
+  expect(api.find('POST', '/pos/tickets')[0].body).toMatchObject({ guestCount, guests: { women: 1, men: 1, children } });
+  await userEvent.click(screen.getByLabelText(`Kişi sayısı ${guestCount}, değiştir`));
+  const edit = within(await screen.findByRole('dialog', { name: 'Kişi sayısı ve müşteri' }));
+  await userEvent.click(edit.getByLabelText('Erkek azalt'));
+  await userEvent.click(edit.getByText('Kaydet'));
+  await waitFor(() => expect(api.find('POST', '/pos/tickets/tk-1/commands')[0]?.body).toMatchObject({
+    type: 'SET_INFO', guestCount: guestCount - 1, guests: { women: 1, men: 0, children },
+  }));
+  expect(api.find('POST', '/pos/tickets/tk-1/commands')[0].body).not.toHaveProperty('customerName');
+});

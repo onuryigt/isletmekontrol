@@ -2210,6 +2210,8 @@ model SaleItem {
   // ---- 38. aşama ----
   /// İkram: müşteriden alınmaz; `total` 0'dır, liste değeri `grossTotal`dadır.
   treat             Boolean @default(false)
+  /// Satırın yalnız bir kısmı ödenmeze düştüyse o kısım (kuruş): ikramdır, `discountTotal`a girmez.
+  treatPart         Int     @default(0) @map("treat_part")
   /// Menü (set) içinde satıldı.
   inBundle          Boolean @default(false) @map("in_bundle")
   /// İndirim ve ikram öncesi satır tutarı (kuruş); verilmediyse boş.
@@ -7451,6 +7453,10 @@ model ReleaseNote {
   notifiedAt    DateTime?        @map("notified_at")
   /// Yayında da bildirim gönderilsin mi (kırıcı olmayan notlar için isteğe bağlı).
   notify        Boolean          @default(false)
+  /// Panelin üstündeki duyuru bandı: INFO, SUCCESS, WARNING ya da ERROR; boşsa bant yok.
+  banner        String?
+  /// Bandın kalkacağı an (`banner` ile birlikte dolar).
+  bannerUntil   DateTime?        @map("banner_until")
   createdById   String?          @map("created_by_id") @db.Uuid
   createdByName String?          @map("created_by_name")
   archivedAt    DateTime?        @map("archived_at")

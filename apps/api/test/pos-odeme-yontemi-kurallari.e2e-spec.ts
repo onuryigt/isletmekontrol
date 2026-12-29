@@ -95,6 +95,11 @@ describe('ödeme yöntemi kuralları', () => {
     expect((await pay(k.W(), t, k.methods.cash, { note: '  ' }, 400)).code).toBe('POS_PAY_NOTE_REQUIRED');
     const paid = (await pay(k.W(), t, k.methods.cash, { note: ' Ev sahibi ' })).ticket;
     expect(paid.payments[0].note).toBe('Ev sahibi');
+    // Sebebin açıklaması ödeme notunu silmez; ikisi de kalır, aynıysa bir kez yazılır.
+    for (const [reasonNote, kept] of [['Müdür onayladı', 'Müdür onayladı · Ev sahibi'], ['Ev sahibi', 'Ev sahibi']] as const) {
+      const free = (await pay(k.M(), await ticket(), k.methods.unpaid, { reason: 'İşletme hesabı', reasonNote, note: 'Ev sahibi' })).ticket;
+      expect(free.payments[0].note).toBe(kept);
+    }
     const off = await ticket();
     expect((await pay(k.W(), off, k.methods.cash, { mode: 'AMOUNT', amount: off.total, expectedRemaining: off.total, offline: true, clientAt: new Date().toISOString() })).ticket.status).toBe('PAID');
     await patch(k.methods.cash.id, { askConfirm: false, noteMode: 'NONE', notePresets: [] }).expect(200);

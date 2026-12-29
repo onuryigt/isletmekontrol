@@ -21,6 +21,40 @@ describe('dövizle ödeme', () => {
   });
   afterAll(async () => k?.close());
 
+  it('iki yönetici aynı listeyi kaydederse ikincisi 409 alır; öbürünün kuru silinmez', async () => {
+    const at = () => k.kit.api(k.A).get('/pos-admin/currency-rates').query({ businessId: k.A.businessId }).expect(200);
+    const save = (list: object[], expectedRevision: string, status: number) => k.kit.api(k.A).put('/pos-admin/currency-rates').send({ businessId: k.A.businessId, rates: list, expectedRevision }).expect(status);
+    const { revision } = (await at()).body;
+    const replies = await Promise.all([[{ code: 'EUR', rate: 44 }], [{ code: 'USD', rate: 40 }]].map((list) => k.kit.api(k.A).put('/pos-admin/currency-rates').send({ businessId: k.A.businessId, rates: list, expectedRevision: revision })));
+    expect(replies.map((r) => r.status).sort()).toEqual([200, 409]);
+    const won = replies.find((r) => r.status === 200)!.body, lost = replies.find((r) => r.status === 409)!.body;
+    expect(lost).toMatchObject({ code: 'POS_CURRENCY_RATES_STALE', current: { revision: won.revision, rates: won.rates } });
+    expect((await at()).body).toMatchObject({ revision: won.revision, rates: won.rates });
+    await save([], won.revision, 200);
+    expect((await at()).body.rates).toEqual([]);
+    // Sürüm göndermeyen eski ekran eskisi gibi kaydeder.
+    await rates([]);
+  });
+
+  it('işletmenin para birimi değişince eski kurlar kapanır; eski ekranın kaydı geri çevrilir', async () => {
+    const at = async () => (await k.kit.api(k.A).get('/pos-admin/currency-rates').query({ businessId: k.A.businessId }).expect(200)).body;
+    const currency = (code: string) => k.kit.api(k.A).patch(`/businesses/${k.A.businessId}`).send({ currency: code }).expect(200);
+    await rates([{ code: 'EUR', rate: 44 }]);
+    // Ad gibi başka bir alan ya da aynı birim kurlara dokunmaz.
+    await currency('TRY');
+    const old = await at();
+    expect(old.rates).toHaveLength(1);
+    await currency('USD');
+    expect(await at()).toMatchObject({ currency: 'USD', rates: [] });
+    const stale = (body: object) => k.kit.api(k.A).put('/pos-admin/currency-rates').send({ businessId: k.A.businessId, rates: [{ code: 'EUR', rate: 44 }], ...body });
+    expect((await stale({ expectedRevision: old.revision }).expect(409)).body.current).toMatchObject({ currency: 'USD', rates: [] });
+    // Boş liste de birime bağlıdır.
+    const empty = (await at()).revision;
+    await currency('TRY');
+    expect((await stale({ expectedRevision: empty }).expect(409)).body.code).toBe('POS_CURRENCY_RATES_STALE');
+    expect((await at()).rates).toEqual([]);
+  });
+
   it('kurlar panelden yazılır, satış ekranına gider; başka hesap ve kendi birimi geri çevrilir', async () => {
     const t = await kebap();
     expect((await pay(t, { mode: 'FULL', foreign: { code: 'EUR', amount: 1_000, rate: 44 } }, 409)).code).toBe('POS_CURRENCY_CLOSED');

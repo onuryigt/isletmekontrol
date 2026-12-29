@@ -45,9 +45,9 @@ import { useAccountMutation } from '../../../lib/queries';
 import { useSharedBranch } from '../../../lib/sharedBranch';
 import { t } from '../../../i18n';
 
-/** Kişinin sadakat ekranlarında seçebildiği işletme ve şube; seçim ekranlar arasında korunur. */
-export function useLoyaltyUnits() {
-  const scope = useLoyaltyScope();
+/** Kişinin sadakat ekranlarında seçebildiği işletme ve şube; seçim ekranlar arasında korunur. `app`: müşteri uygulaması sayfası. */
+export function useLoyaltyUnits(app = false) {
+  const scope = useLoyaltyScope(true, app);
   const branches = useMemo(() => (scope.data?.items ?? []).map((b) => ({ id: b.branchId, name: b.branchName, businessId: b.businessId, businessName: b.businessName, canManage: b.canManage, ownProgram: b.ownProgram ?? null })), [scope.data]);
   const [branchId, setBranchId] = useSharedBranch(scope.data ? branches : undefined);
   const businesses = scope.data?.businesses ?? [];

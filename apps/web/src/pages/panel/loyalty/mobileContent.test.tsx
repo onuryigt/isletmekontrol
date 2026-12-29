@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, expect, it, vi } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
-import { ACCOUNT_ID, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
+import { ACCOUNT_ID, ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 
 // jsdom metin düzenleme komutlarını tanımaz; düzenleyicinin yazdığı HTML `input` olayıyla gelir.
@@ -105,9 +105,11 @@ it('seçili üyeler: izni olmayanlar gönderimden önce söylenir', async () => 
 });
 
 it('yalnız bildirim izni olan kişi yalnız bildirimleri görür', async () => {
-  open(overview({ permissions: { content: false, notify: true, payment: false, loyalty: false } }), { 'GET /businesses': [{ id: 'bz', name: 'Deneme' }] }, { MOBILE_NOTIFY: 'ACCOUNT', BUSINESS_VIEW: 'ACCOUNT' });
+  // İşletme listesi (`/businesses`) bu kişiye kapalıdır.
+  const api = open(overview({ permissions: { content: false, notify: true, payment: false, loyalty: false } }), { 'GET /businesses': reply(403, { message: 'Yetki yok' }) }, { MOBILE_NOTIFY: 'ACCOUNT' });
   expect(await screen.findByRole('tab', { name: 'Bildirimler' })).toBeVisible();
   expect(screen.getAllByRole('tab').map((x) => x.textContent)).toEqual(['Bildirimler', 'Otomatik']);
+  expect(api.find('GET', '/loyalty/scope').map((c) => c.query.get('app'))).toEqual(['true']);
   fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Kitle' }));
   expect(screen.queryByRole('option', { name: 'Seçtiğim üyeler' })).toBeNull();
 });

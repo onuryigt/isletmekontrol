@@ -32,6 +32,7 @@ import { errorCode } from '../../lib/posTicketOps';
 import { OPEN_PAGE_SIZE, readOpenTickets, watchOpenTickets } from './openTickets';
 import { type LiveHub } from './floorHooks';
 import { footerButtonSx, LockBanner, TableContext } from './TableContext';
+import { guestMode, type TableInfo } from './guestMix';
 import { GuestDialog, WaiterDialog } from './TableDialogs';
 import { StockOutDialog } from './StockOutDialog';
 import type { StockOutReason } from '../../lib/stockOutReasons';
@@ -126,6 +127,7 @@ export function SaleScreen({
   initialTicket = null,
   onFloor,
   onFloorNotice,
+  onPinRestoreNotice,
   onOccupied,
   onTableTicket,
 }: {
@@ -154,6 +156,7 @@ export function SaleScreen({
   onFloor?(): void;
   /** Masa planına dönerken kaybolmaması gereken sonuç (iade tutarı, verilecek nakit). */
   onFloorNotice?(n: Notice): void;
+  onPinRestoreNotice?(message: string): void;
 }) {
   const settings = cfg?.settings ?? DEFAULT_SETTINGS;
   const role = cfg?.role ?? 'CASHIER';
@@ -1129,11 +1132,11 @@ export function SaleScreen({
   }, [lines, clearBlocked, tr]);
 
   const paidDone = useCallback(
-    (res: Ticket, destination?: 'PIN' | 'QUICK' | 'TABLES') => {
+    (res: Ticket, destination?: 'PIN' | 'QUICK' | 'TABLES', restored = false) => {
       if (res.status !== 'PAID') return;
       setNotice(current => current?.sticky ? null : current);
       // Para üstünü teslim etmeden yeni satışa geçme. PIN kilidi daima öncelikli.
-      const showChange = destination && destination !== 'PIN' && settings.afterPayment !== 'PIN' && lastChange(res) > 0;
+      const showChange = !restored && destination && destination !== 'PIN' && settings.afterPayment !== 'PIN' && lastChange(res) > 0;
       setAfterChange(showChange ? destination : undefined);
       setPaid(destination && !showChange ? null : res);
       // POS-10b: kuyrukta kapanan adisyon: açık listelerden çıkar, masa yerelde boşalır.
@@ -1198,6 +1201,12 @@ export function SaleScreen({
     onFatal,
     notify: setNotice,
     onPaid: paidDone,
+    onRestored: (res, notice) => {
+      paidDone(res, res.tableId ? 'TABLES' : 'QUICK', true);
+      if (settings.afterPayment === 'PIN') onPinRestoreNotice?.(notice.text);
+      else if (res.tableId && onFloor) onFloorNotice?.(notice);
+      else setNotice(notice);
+    },
     onRefunded: (t, result) => {
       if (paid?.id !== t.id) return;
       if (settings.afterPayment !== 'PIN' && (settings.afterPayment === 'TABLES' || t.tableId) && onFloor) onFloorNotice?.(result);
@@ -1306,11 +1315,20 @@ export function SaleScreen({
   }, [ticket.server, readOnly, send, fail]);
 
   const saveGuests = useCallback(
-    async (v: { guestCount: number | null; customerName: string | null }) => {
+    async (v: TableInfo) => {
+      // Başka kasanın güncellediği kuver veya adı, kuyruktaki eski değerle ezme.
+      const countChanged = v.guestCount !== (view?.guestCount ?? null) || !!v.guests;
+      const nameChanged = v.customerName !== (view?.customerName?.trim() || null);
+      if (!countChanged && !nameChanged) return setGuestOpen(false);
       setGuestBusy(true);
       setGuestError(null);
       try {
-        await send({ type: 'SET_INFO', guestCount: v.guestCount, customerName: v.customerName });
+        await send({
+          type: 'SET_INFO',
+          ...(countChanged ? { guestCount: v.guestCount } : {}),
+          ...(v.guests ? { guests: v.guests } : {}),
+          ...(nameChanged ? { customerName: v.customerName } : {}),
+        });
         setGuestOpen(false);
       } catch (err) {
         if (onFatal(err)) return setGuestOpen(false);
@@ -1319,7 +1337,7 @@ export function SaleScreen({
         setGuestBusy(false);
       }
     },
-    [send, onFatal],
+    [send, onFatal, view?.guestCount, view?.customerName],
   );
 
   const pickWaiter = useCallback(
@@ -2351,13 +2369,14 @@ export function SaleScreen({
       </Dialog>
       {payments.layer}
       <GuestDialog
+        mode={rt.hub.role !== 'none' && !online ? 'OFF' : guestMode(settings)}
         open={guestOpen}
         title={tr('Kişi sayısı ve müşteri', 'Guests and customer')}
         askGuests
         guestsRequired={settings.guestCountRequired || !!(queueActive && view?.serviceCharge?.type === 'PER_GUEST')}
         askName
         hideSoftKeyboard={settings.hideSoftKeyboard}
-        initial={{ guestCount: view?.guestCount ?? null, customerName: view?.customerName ?? null }}
+        initial={{ guests: view?.guests, guestCount: view?.guestCount ?? null, customerName: view?.customerName ?? null }}
         busy={guestBusy}
         error={guestError}
         submitLabel="Kaydet"

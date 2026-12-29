@@ -70,6 +70,34 @@ describe('E14 rapor denetimleri', () => {
     await waitFor(() => expect(api.find('GET', '/sales-reports/' + slug).at(-1)!.query.get('to')).toBe(end));
   });
 
+  it('kırılım seçilmediyse sunucunun kullandığı görünür; gün seçilince adrese yazılır ve sınır daralır', async () => {
+    const { api } = page('matrix', ['range', 'dim', 'bucket'], { bucket: 'month', range: { fromDay: '2025-01-01', toDay: '2026-01-05' } });
+    const pick = await screen.findByRole('combobox', { name: 'Sütunlar' });
+    await waitFor(() => expect(pick).toHaveTextContent('Ay'));
+    const apply = screen.getByText('Tarihi uygula');
+    fireEvent.change(screen.getByLabelText('Başlangıç'), { target: { value: '2023-01-01' } });
+    expect(apply).toBeEnabled();
+    await userEvent.click(pick);
+    await userEvent.click(await screen.findByRole('option', { name: 'Gün' }));
+    await waitFor(() => expect(api.find('GET', '/sales-reports/matrix').at(-1)!.query.get('bucket')).toBe('day'));
+    fireEvent.change(screen.getByLabelText('Başlangıç'), { target: { value: '2023-01-01' } });
+    expect(apply).toBeDisabled();
+  });
+
+  it('kırılımı yazmayan eski sunucuda gün ve 92 gün sınırı kalır; masa raporu iki yıla açılır', async () => {
+    const old = page('matrix', ['range', 'bucket']);
+    expect(await screen.findByRole('combobox', { name: 'Sütunlar' })).toHaveTextContent('Gün');
+    fireEvent.change(screen.getByLabelText('Başlangıç'), { target: { value: '2025-01-01' } });
+    expect(screen.getByText('Tarihi uygula')).toBeDisabled();
+    old.unmount();
+    page('tables', ['range']);
+    const apply = await screen.findByText('Tarihi uygula');
+    fireEvent.change(screen.getByLabelText('Başlangıç'), { target: { value: '2024-01-06' } });
+    expect(apply).toBeEnabled();
+    fireEvent.change(screen.getByLabelText('Başlangıç'), { target: { value: '2024-01-05' } });
+    expect(apply).toBeDisabled();
+  });
+
   it('X-R01/17–19,26–27,30 POS ve Paket, platform ve çalışan süzgeçleri', async () => {
     const {api} = page('sell-counts',['channel']);
     const last = () => api.find('GET','/sales-reports/sell-counts').at(-1)!.query;

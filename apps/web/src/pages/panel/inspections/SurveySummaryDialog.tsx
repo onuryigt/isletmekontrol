@@ -20,9 +20,9 @@ export interface SurveySummary {
   /** `weightedYesPct`: soru ağırlığıyla evet yüzdesi (kapatma turu, P19); `yesPct` düz. */
   totals: { responses: number; yesPct: number | null; weightedYesPct?: number | null };
   days: { day: string; responses: number; yesPct: number | null; weightedYesPct?: number | null; noCount: number; shiftPeople: number; missing: number }[];
-  questions: { questionId: string; text: string; weight?: number; yes: number; no: number; yesPct: number | null }[];
+  questions: { questionId: string; text: string; weight?: number; yes: number; no: number; yesPct: number | null; reasonCount?: number }[];
   people: { membershipId: string; personName: string; responses: number; yesPct: number | null; weightedYesPct?: number | null }[];
-  responses: { day: string; personName: string; branchName: string; yesCount: number; total: number; no: string[]; createdAt: string }[];
+  responses: { day: string; personName: string; branchName: string; yesCount: number; total: number; no: string[]; createdAt: string; reasons?: { questionId: string; text: string; yes: boolean; reason: string }[] }[];
 }
 
 const pctText = (v: number | null) => (v == null ? '–' : `%${fmtNumber(v)}`);
@@ -46,6 +46,9 @@ export function SurveySummaryDialog({ form, branches, onClose }: { form: Pick<Fo
   const q = useAccountQuery<SurveySummary>('survey-summary', path, true, [path]);
   const s = q.data;
   const days = (s?.days ?? []).filter((d) => d.responses > 0 || d.shiftPeople > 0).reverse();
+  const explains = !!s?.questions.some((x) => x.reasonCount !== undefined);
+  // Gerekçe "Evet"e de yazılabilir; o yanıtlar da burada görünür.
+  const noted = (s?.responses ?? []).filter((r) => r.no.length || r.reasons?.length);
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="md" aria-labelledby="survey-summary-title">
       <DialogTitle id="survey-summary-title">{translate('Anket sonuçları: {form}', { form: form.name })}</DialogTitle>
@@ -128,26 +131,44 @@ export function SurveySummaryDialog({ form, branches, onClose }: { form: Pick<Fo
               <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
                 {translate('Sorular (en çok "hayır" alan önce)')}
               </Typography>
-              <Table size="small" aria-label={translate('Soru başına anket özeti')}>
-                <TableHead>
-                  <TableRow>
-                    <TableCell>{translate('Soru')}</TableCell>
-                    <TableCell align="right">{translate('Ağırlık')}</TableCell>
-                    <TableCell align="right">{translate('Evet')}</TableCell>
-                    <TableCell align="right">{translate('"Hayır"')}</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {s.questions.map((x) => (
-                    <TableRow key={x.questionId}>
-                      <TableCell>{x.text}</TableCell>
-                      <TableCell align="right">{x.weight ?? 1}</TableCell>
-                      <TableCell align="right">{pctText(x.yesPct)}</TableCell>
-                      <TableCell align="right">{x.no}</TableCell>
+              <ResponsiveTable
+                label={translate('Soru başına anket özeti')}
+                rows={s.questions}
+                rowKey={(x) => x.questionId}
+                card={(x) => ({
+                  title: x.text,
+                  amount: pctText(x.yesPct),
+                  amountLabel: translate('Evet'),
+                  fields: [
+                    { label: translate('Ağırlık'), value: x.weight ?? 1 },
+                    { label: translate('"Hayır"'), value: x.no },
+                    ...(explains ? [{ label: translate('Gerekçe'), value: x.reasonCount ?? 0 }] : []),
+                  ],
+                })}
+              >
+                <Table size="small" aria-label={translate('Soru başına anket özeti')}>
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>{translate('Soru')}</TableCell>
+                      <TableCell align="right">{translate('Ağırlık')}</TableCell>
+                      <TableCell align="right">{translate('Evet')}</TableCell>
+                      <TableCell align="right">{translate('"Hayır"')}</TableCell>
+                      {explains && <TableCell align="right">{translate('Gerekçe')}</TableCell>}
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHead>
+                  <TableBody>
+                    {s.questions.map((x) => (
+                      <TableRow key={x.questionId}>
+                        <TableCell>{x.text}</TableCell>
+                        <TableCell align="right">{x.weight ?? 1}</TableCell>
+                        <TableCell align="right">{pctText(x.yesPct)}</TableCell>
+                        <TableCell align="right">{x.no}</TableCell>
+                        {explains && <TableCell align="right">{x.reasonCount ?? 0}</TableCell>}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </ResponsiveTable>
             </Box>
             <Box>
               <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
@@ -165,23 +186,31 @@ export function SurveySummaryDialog({ form, branches, onClose }: { form: Pick<Fo
             </Box>
             <Box>
               <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-                {translate('"Hayır" içeren son yanıtlar')}
+                {explains ? translate('"Hayır" ya da gerekçe içeren son yanıtlar') : translate('"Hayır" içeren son yanıtlar')}
               </Typography>
-              {s.responses.filter((r) => r.no.length).length === 0 ? (
+              {noted.length === 0 ? (
                 <Typography variant="body2" color="text.secondary">
                   {translate('Bütün yanıtlar "Evet".')}
                 </Typography>
               ) : (
                 <Stack spacing={0.5}>
-                  {s.responses
-                    .filter((r) => r.no.length)
-                    .slice(0, 30)
-                    .map((r, i) => (
-                      <Typography key={`${r.day}-${r.personName}-${i}`} variant="body2">
+                  {noted.slice(0, 30).map((r, i) => (
+                    <Box key={`${r.day}-${r.personName}-${i}`}>
+                      <Typography variant="body2">
                         {dayText(r.day)} · {r.personName}
-                        {r.branchName ? ` (${r.branchName})` : ''}: {r.no.join(', ')}
+                        {r.branchName ? ` (${r.branchName})` : ''}: {r.no.length ? r.no.join(', ') : translate('Bütün yanıtlar "Evet".')}
                       </Typography>
-                    ))}
+                      {!!r.reasons?.length && (
+                        <Box component="ul" sx={{ m: 0, pl: 2.5, color: 'text.secondary', typography: 'body2', overflowWrap: 'anywhere' }}>
+                          {r.reasons.map((x) => (
+                            <li key={x.questionId}>
+                              {x.text} ({x.yes ? translate('Evet') : translate('Hayır')}): {x.reason}
+                            </li>
+                          ))}
+                        </Box>
+                      )}
+                    </Box>
+                  ))}
                 </Stack>
               )}
             </Box>

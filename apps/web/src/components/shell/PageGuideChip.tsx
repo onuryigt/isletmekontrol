@@ -5,16 +5,16 @@
  * rehber Rehberler sayfasından yeniden başlatılabilir.
  */
 import PlayArrowIcon from '@mui/icons-material/PlayArrowRounded';
-import { Badge, Box, Button, Chip, IconButton, Popover, Stack, Tooltip, Typography } from '@mui/material';
-import { useState } from 'react';
+import { Badge, Box, Button, Chip, Divider, IconButton, List, ListItemButton, ListItemText, Popover, Stack, Tooltip, Typography } from '@mui/material';
+import { useEffect, useState } from 'react';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
 
 import type { MyAccess } from '../../api/types';
-import { isUnfinished, pageTourFor, useGuideMutations, useGuideProgress, type TourDef } from '../../lib/guides';
+import { isUnfinished, lockOf, pageTourFor, useGuideMutations, useGuideProgress, type TourDef, toursForPath } from '../../lib/guides';
 import type { MenuGroupLike } from '../../lib/navMenu';
 import { startTour } from './events';
 import { t as translate } from '../../i18n';
-import { localizeTour } from './tourText';
+import { localizeTour, tourTitle } from './tourText';
 
 /** Rehberin tahmini süresi: adım başına ~20 saniye, en az 1 dakika. */
 export function tourMinutes(t: Pick<TourDef, 'steps'>): number {
@@ -29,9 +29,13 @@ export function PageGuideChip({ access, compact, groups }: { access: MyAccess | 
   const progress = useGuideProgress(!!tour);
   const { set } = useGuideMutations();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  // Kart açıkken palet ya da geri tuşuyla sayfa değişirse önceki sayfanın kartı kalmaz.
+  useEffect(() => setAnchor(null), [pathname]);
   if (!tour) return null;
   const row = progress.data?.items.find((i) => i.guideKey === tour.key);
   const unfinished = isUnfinished(row);
+  const lock = lockOf(tour, progress.data);
+  const others = toursForPath(access, pathname + search).filter((t) => t.key !== tour.key);
   const minutes = tourMinutes(tour);
   const text = translate('Rehber · ~{n} dk', { n: minutes });
   const label = unfinished
@@ -89,10 +93,21 @@ export function PageGuideChip({ access, compact, groups }: { access: MyAccess | 
           {row?.status === 'SKIPPED' && (translate(' · atlandı'))}
           {row?.status === 'STARTED' && (translate(' · {v}. adımda kaldı', { v: row.step + 1 }))}
         </Typography>
+        {lock && (
+          <Typography variant="body2" sx={{ mt: 1, fontWeight: 600 }}>
+            {translate('{neden}; rehber ondan sonra başlar.', { neden: translate(lock.text) })}
+          </Typography>
+        )}
         <Stack direction="row" spacing={1} sx={{ mt: 1.5 }} alignItems="center">
+          {lock ? (
+            <Button variant="contained" size="small" component={RouterLink} to={lock.to} onClick={() => setAnchor(null)}>
+              {translate(lock.action)}
+            </Button>
+          ) : (
           <Button variant="contained" size="small" startIcon={<PlayArrowIcon />} onClick={start}>
             {row?.status === 'DONE' || row?.status === 'SKIPPED' ? translate('Tekrar izle') : row?.status === 'STARTED' ? translate('Devam et') : translate('Başlat')}
           </Button>
+          )}
           {unfinished && (
             <Button
               size="small"
@@ -111,6 +126,28 @@ export function PageGuideChip({ access, compact, groups }: { access: MyAccess | 
             {translate('Tüm rehberler')}
           </Button>
         </Stack>
+        {others.length > 0 && (
+          <>
+            <Divider sx={{ mt: 1.5 }} />
+            <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }}>
+              {translate('Bu sayfanın öbür rehberleri')}
+            </Typography>
+            <List dense disablePadding sx={{ mx: -2, maxHeight: 220, overflowY: 'auto' }}>
+              {others.map((t) => (
+                <ListItemButton
+                  key={t.key}
+                  onClick={() => {
+                    const saved = progress.data?.items.find((i) => i.guideKey === t.key);
+                    setAnchor(null);
+                    startTour(t.key, saved?.status === 'STARTED' ? saved.step : 0);
+                  }}
+                >
+                  <ListItemText primary={tourTitle(t)} secondary={translate('~{n} dk', { n: tourMinutes(t) })} />
+                </ListItemButton>
+              ))}
+            </List>
+          </>
+        )}
       </Popover>
     </>
   );

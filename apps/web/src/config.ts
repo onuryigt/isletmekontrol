@@ -14,6 +14,9 @@ export const API_BASE = isRoofDomain ? '/api' : (import.meta.env.VITE_API_URL as
 /** D1-11: satış ekranında (PIN ekranı ve ⋮ menü) gösterilen destek telefonu; boşsa yalnız yardım bağlantıları. */
 export const SUPPORT_PHONE = (import.meta.env.VITE_SUPPORT_PHONE as string | undefined)?.trim() || null;
 
+/** Panelin yardım balonundaki WhatsApp destek numarası (ülke koduyla, ör. 905321234567); boşsa satır görünmez. */
+export const SUPPORT_WHATSAPP = (import.meta.env.VITE_SUPPORT_WHATSAPP as string | undefined)?.replace(/\D/g, '') || null;
+
 /** Vite `define` (vite.config.ts); testte ve eski derlemede olmayabilir. */
 declare const __APP_VERSION__: string | undefined;
 

@@ -15,6 +15,9 @@ export interface GuideProgressView {
   suggest: boolean;
 }
 
+/** Bazı rehberlerin ön koşulu olan kayıtlar (ör. promosyon turu ürün ister). */
+export type GuideNeed = 'PRODUCT' | 'TABLE' | 'STOCK_ITEM';
+
 /**
  * Kişinin rehber ilerlemesi. Her kayıt yalnızca kişinin kendisine aittir:
  * sorgular hem hesapla (satır düzeyi güvenlik) hem kullanıcı kimliğiyle
@@ -30,9 +33,17 @@ export class GuidesService {
   }
 
   async list(access: Access, now = new Date()) {
-    const rows = await this.db.run(access, (tx) =>
-      tx.guideProgress.findMany({ where: { userId: access.userId }, orderBy: { updatedAt: 'desc' } }),
-    );
+    const { rows, missing } = await this.db.run(access, async (tx) => {
+      const rows = await tx.guideProgress.findMany({ where: { userId: access.userId }, orderBy: { updatedAt: 'desc' } });
+      // Yalnız "var mı" bilgisi: sayı ya da kayıt adı dönmez, izin gerekmez.
+      const one = { where: { accountId: access.accountId, archivedAt: null }, select: { id: true } } as const;
+      const found: [GuideNeed, unknown][] = [
+        ['PRODUCT', await tx.posMenuItem.findFirst(one)],
+        ['TABLE', await tx.posTable.findFirst(one)],
+        ['STOCK_ITEM', await tx.stockProduct.findFirst(one)],
+      ];
+      return { rows, missing: found.filter(([, hit]) => !hit).map(([need]) => need) };
+    });
     const allDismissed = rows.some((r) => r.guideKey === ALL_GUIDES_KEY && r.status === 'DISMISSED');
     const items: GuideProgressView[] = rows
       .filter((r) => r.guideKey !== ALL_GUIDES_KEY)
@@ -49,6 +60,8 @@ export class GuidesService {
       suggestionsOff: allDismissed,
       items,
       done: items.filter((i) => i.status === 'DONE').length,
+      /** Hesapta henüz olmayan kayıt türleri; bunları isteyen rehber kilitli görünür. */
+      missing,
     };
   }
 

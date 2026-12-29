@@ -157,13 +157,14 @@ import { EmailVerifyBanner } from '../../components/EmailVerification';
 import { SetupNotice } from './FirstSteps';
 import { NotificationBell } from '../../components/NotificationBell';
 import { AssistantButton } from '../../components/assistant/AssistantButton';
-import { LanguageDirection, useLanguage } from '../../i18n';
+import { dateFormat, LanguageDirection, useLanguage } from '../../i18n';
 import { LanguageMenu, usePanelLanguageSync } from '../../components/shell/LanguageMenu';
 import { ConversationEstimate } from '../../components/shell/ConversationEstimate';
 import { AI_PATH } from '../../lib/ai';
 import { POS_PATHS } from '../../lib/posPanel';
 import { supportLink } from '../../lib/phase54';
 import { CommandPalette } from '../../components/shell/CommandPalette';
+import { AnnouncementBand } from '../../components/shell/AnnouncementBand';
 import { PulseStrip } from '../../components/shell/PulseStrip';
 import { ReleaseNotesBadge } from '../../components/shell/ReleaseNotesBadge';
 import { ShellCrumbs } from '../../components/shell/ShellCrumbs';
@@ -404,6 +405,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: TREASURY_PATHS.treasury, label: 'Hazine ve nakit akışı', icon: <ShowChartIcon />, anyOf: TREASURY_READERS },
       { to: TREASURY_PATHS.tax, label: 'Vergi takvimi', icon: <EventNoteIcon />, anyOf: TREASURY_READERS },
       { to: '/panel/finans/anlasmali-sirketler', label: 'Anlaşmalı şirketler', icon: <BadgeIcon />, anyOf: LEDGER_READERS },
+      { to: '/panel/finans/hediye-kartlari', label: 'Hediye kartları', icon: <CardGiftcardIcon />, anyOf: LEDGER_READERS, desc: 'Hediye ve ön ödemeli kart üretme, bakiye ve hareketler', keywords: 'hediye kartı ön ödemeli kart çeki bakiye yükleme gift card' },
       // k-merkez: genel merkez ile şubeler arası cari, mahsup, ekstre ve ücret faturaları.
       { to: '/panel/finans/merkez-ofis', label: 'Merkez ofis muhasebesi', icon: <AccountBalanceIcon />, permission: 'FINANCE_VIEW', needsModule: 'FINANCE', models: WITH_BRANCHES, desc: 'Şube carileri, mahsup, ekstre ve şube ücret faturaları', keywords: 'franchise genel merkez şube cari mahsup ekstre royalty hizmet pazarlama payı ücret faturası ortak gider' },
     ],
@@ -756,7 +758,7 @@ function PanelShell({ pos }: { pos: boolean }) {
   );
 
   return (
-    <Box sx={{ display: 'flex', minHeight: 'var(--rp-screen-height, 100dvh)' }}>
+    <Box sx={{ display: 'flex', minHeight: 'var(--rp-screen-height, 100dvh)', pr: 'var(--assistant-dock, 0px)', '@media print': { pr: 0 } }}>
       {/* LanguageDirection sağdan sola dillerde menüyü ve kenarlığı birlikte çevirir. */}
       <ThemeProvider theme={navTheme}>
       <Drawer
@@ -840,6 +842,22 @@ function PanelShell({ pos }: { pos: boolean }) {
             {daysLeft === 0 ? t('Deneme süreniz bugün bitiyor.') : t('Deneme sürenizin bitmesine {n} gün var.', { n: daysLeft })} {t('Abone olursanız kalan deneme günleri kaybolmaz.')}
           </Alert>
         )}
+        {owner && access?.account.paymentDue && !onBillingPage && (
+          <Alert
+            severity="error"
+            square
+            action={
+              <Button color="inherit" size="small" component={NavLink} to="/panel/abonelik">
+                {t('Ödemeyi tamamla')}
+              </Button>
+            }
+          >
+            {access.account.paymentDue.until
+              ? t('Abonelik ödemeniz alınamadı. {tarih} tarihine kadar ödenmezse hesap salt okunur olur.', { tarih: dateFormat({ day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(access.account.paymentDue.until)) })
+              : t('Abonelik ödemeniz alınamadı. Kartınızı kontrol edip yeniden deneyin.')}
+          </Alert>
+        )}
+        <AnnouncementBand />
         <EmailVerifyBanner />
         <SetupNotice />
         <Box component="main" key={location.pathname} sx={{
