@@ -13,9 +13,9 @@ const methods: Parameters<typeof TicketPanel>[0]['methods'] = [
   { id: 'meal', kind: 'MEAL_CARD', name: 'Yemek kartı' },
 ] as Parameters<typeof TicketPanel>[0]['methods'];
 
-function panel(selected: string | null = line.id, shown = ticket, currency?: string) {
+function panel(selected: string | null = line.id, shown = ticket, currency?: string, timeZone?: string) {
   const onSelectLine = vi.fn(), onQuantity = vi.fn(), onRemove = vi.fn(), onPay = vi.fn(), onSend = vi.fn(), onPayScreen = vi.fn();
-  render(<TicketPanel currency={currency} ticket={shown} methods={methods} selectedLineId={selected} onSelectLine={onSelectLine}
+  render(<TicketPanel timeZone={timeZone} currency={currency} ticket={shown} methods={methods} selectedLineId={selected} onSelectLine={onSelectLine}
     onQuantity={onQuantity} onRemove={onRemove} onPay={onPay} onPayScreen={onPayScreen} onCloseTicket={vi.fn()}
     onCustomer={vi.fn()} onSend={onSend} onHold={vi.fn()} onClear={vi.fn()} busy={false} />);
   return { onSelectLine, onQuantity, onRemove, onPay, onSend, onPayScreen, panel: within(screen.getByRole('complementary', { name: 'Adisyon' })) };
@@ -101,4 +101,52 @@ it('tekrarlanan işlem kimliğiyle adisyonu kapatma ve ödeme geçmişi düğmel
   const p = panel(null, { ...ticket, paidTotal: 2000, remaining: 0, payments: [row, row] });
   expect(p.panel.getByRole('button', { name: 'Adisyonu kapat' })).toBeDisabled();
   expect(p.panel.getByRole('button', { name: 'Ödemeler' })).toBeDisabled();
+});
+
+describe('adisyon görünümü', () => {
+  const tea = { ...line, categoryName: 'İçecek', orderedAt: '2026-01-01T20:59:42Z' };
+  const food = { ...line, id: 'pide', name: 'Pide', categoryName: 'Fırın', sent: true, createdAt: '2026-01-01T21:04:00Z' };
+  const coffee = { ...tea, id: 'kahve', name: 'Kahve', orderedAt: '2026-01-01T20:59:02Z' };
+  const lines = [tea, food, coffee, { ...line, id: 'extra', name: 'Ek', orderedAt: 'invalid' }];
+  const rows = () => screen.getAllByRole('listitem').map(row => row.getAttribute('data-line'));
+  const headings = () => within(screen.getByRole('list', { name: 'Kalemler' })).queryAllByRole('heading').map(el => el.textContent);
+  const choose = async (name: string) => {
+    const button = screen.getByRole('button', { name: 'Sepet araçları' });
+    if (button.getAttribute('aria-expanded') !== 'true') await userEvent.click(button);
+    await userEvent.click(screen.getByRole('button', { name }));
+  };
+
+  it('kategori aynı kalemleri toplar, adet doğru ürüne gider ve listeye dönünce sıra değişmez', async () => {
+    const p = panel(line.id, { ...ticket, lines });
+    expect(headings()).toEqual([]);
+    await choose('Kategori');
+    expect(headings()).toEqual(['İçecek', 'Fırın', 'Kategorisiz']);
+    expect(rows()).toEqual(['cay', 'kahve', 'pide', 'extra']);
+    await userEvent.click(screen.getByRole('button', { name: 'Çay adedini artır' }));
+    expect(p.onQuantity).toHaveBeenCalledWith(tea, 1);
+    await choose('Tek liste');
+    expect(rows()).toEqual(lines.map(l => l.id));
+    expect(headings()).toEqual([]);
+    expect(p.onPay).not.toHaveBeenCalled();
+  });
+
+  it('şube saatiyle gece yarısını ayırır, tarihi bilinmeyene saat uydurmaz ve sepet sekmesini korur', async () => {
+    panel(null, { ...ticket, lines }, 'TRY', 'Europe/Istanbul');
+    await choose('Sipariş saati');
+    expect(headings()).toEqual(['01.01.2026 · 23:59', '02.01.2026 · 00:04', 'Saat bilinmiyor']);
+    await userEvent.click(screen.getByRole('tab', { name: /Geçmiş/ }));
+    expect(rows()).toEqual(['pide']);
+    expect(headings()).toEqual(['02.01.2026 · 00:04']);
+    await userEvent.click(screen.getByRole('tab', { name: /Sepet/ }));
+    expect(rows()).toEqual(['cay', 'kahve', 'extra']);
+  });
+});
+
+it('şube saati çözülemezse cihazın saatini sipariş saati gibi yazmaz', async () => {
+  const lines = [line, { ...line, id: 'su', name: 'Su', orderedAt: '2026-01-01T20:59:42Z' }];
+  panel(null, { ...ticket, lines }, 'TRY', 'bad/timezone');
+  await userEvent.click(screen.getByRole('button', { name: 'Sepet araçları' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Sipariş saati' }));
+  expect(screen.getAllByRole('heading', { name: 'Saat bilinmiyor' })).toHaveLength(1);
+  expect(screen.getAllByRole('listitem')).toHaveLength(2);
 });
