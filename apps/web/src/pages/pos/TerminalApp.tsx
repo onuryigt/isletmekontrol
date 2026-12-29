@@ -565,7 +565,7 @@ export function TerminalApp({
         api={api} currency={home.terminal.currency} onFatal={onFatal} close={() => setGiftFor(undefined)} />}
       {wasteFor === wasteScope && <WasteDialog key={wasteScope} scope={wasteScope} api={api} settings={settings}
         online={online} onFatal={onFatal} onClose={() => setWasteFor(undefined)} />}
-      {drawerView && <Drawer openingPresets={settings.openingPresets} initial={drawerView} api={api} memberId={membershipId} dismiss={() => setDrawerView(undefined)} lock={onLock} onDayEnd={onDayEnd}/>}
+      {drawerView && <Drawer openingPresets={settings.openingPresets} initial={drawerView} api={api} memberId={membershipId} dismiss={() => { setDrawerView(undefined); void rt.refreshDrawer(); }} lock={onLock} onDayEnd={onDayEnd}/>}
       <VersionBanner minimum={home.minimumVersion} occupied={openBusy || (view.kind === 'sale' && occupied)} />
       {startShift && <Alert sx={{ position: 'fixed', zIndex: theme => theme.zIndex.modal - 1, top: 'var(--rp-demo-height, 0px)', right: 0 }} onClose={() => setStartShift(false)}
         action={<Button onClick={() => void api.clockIn().then(() => setStartShift(false), e => { setStartShift(false); setNotice({ severity: 'error', text: errorText(e) }); })}>{tr('Başlat', 'Clock in')}</Button>}>

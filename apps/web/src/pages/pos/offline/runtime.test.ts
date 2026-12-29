@@ -10,6 +10,29 @@ import { toHubEntry } from './hub/client';
 const session = (id: string, token: string) => ({ sessionToken: token, expiresAt: new Date(Date.now() + 3600_000).toISOString(), staff: { membershipId: id, name: id, initials: 'X' } });
 
 describe('çalışma ortamı (runtime)', () => {
+  it('nakit uyarısı yalnız son duruma aittir, kasa kapanınca ve eski sunucuda silinir', async () => {
+    const fetchImpl = vi.fn();
+    const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: null, fetchImpl, getDeviceToken: () => 'ipt', getSessionToken: () => 'pss' });
+    const above = { open: true, cashLimit: { over: true, cash: 987654 } };
+    try {
+      for (const status of [above, { open: true, cashLimit: { over: false } }, above, { open: true }, above]) {
+        fetchImpl.mockResolvedValueOnce(Response.json(status));
+        await rt.refreshDrawer();
+        expect(rt.cashWarning).toBe(status === above);
+        expect(rt.drawer.state).toBe('open');
+        expect(rt.drawer).not.toHaveProperty('cashLimit');
+      }
+      rt.setStaff({ membershipId: 'next', name: 'Yeni' });
+      expect(rt.cashWarning).toBe(false);
+      fetchImpl.mockResolvedValueOnce(Response.json(above));
+      const late = rt.refreshDrawer();
+      rt.noteDrawer('closed');
+      await late;
+      expect(rt.cashWarning).toBe(false);
+      expect(rt.drawer.state).toBe('closed');
+    } finally { rt.stop(); }
+  });
+
   it('fiş ilk iadenin kimliğinden kalan ödemenin baskısına ulaşır', async () => {
     const root = '00000000-0000-4000-8000-000000000001';
     const rest = '00000000-0000-8000-8000-000000000002';

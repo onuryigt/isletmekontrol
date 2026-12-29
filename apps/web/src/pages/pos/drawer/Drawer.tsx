@@ -14,6 +14,7 @@ import { RegisterReport } from './RegisterReport';
 import { countMoney } from './countMoney';
 import { AwaitingClose, carriesTickets, ClosePrompt, type CloseChoice, countBlocked, dayPaymentBlock, sameCarry, finishBlocked, pendingQueues, queuesCovered, refusedQueues, seenQueues, splitClose, TillInformation, withQueues } from './DayClosing';
 import { ApiError } from '../../../api/client';
+import { CashWarning } from './CashWarning';
 import { CountPad, validCount } from './CountPad';
 import { SpotCountForm, allowsSpot } from './SpotCountForm';
 import { DrawerHistory } from './DrawerHistory';
@@ -626,6 +627,7 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
       {shiftChanged && <Alert severity="warning" onClose={() => setShiftChanged(false)}>
         {t('Kasa oturumu değişti. Yeni sayım için tutarları tekrar girin.', 'Register session changed. Enter fresh amounts for this count.')}
       </Alert>}
+      {s && state?.cashLimit?.over === true && <CashWarning/>}
       {s?.overdue && <Alert severity="warning" sx={{ mb: 1 }}>
         {t('Kasa önceki iş gününden açık kaldı.', 'The register is still open from the previous business day.')}
         {s.openedMinutes != null && ' · ' + s.openedMinutes + ' ' + t('dk', 'min')}

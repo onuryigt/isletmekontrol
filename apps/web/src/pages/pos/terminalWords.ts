@@ -2,6 +2,7 @@ import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
 const words: Record<string, [string, string, string, string, string, string]> = {
+  "Cash in the till exceeds the limit. Notify the manager.": ["Er zit te veel geld in de kassa. Waarschuw de leidinggevende.", "Превышен лимит наличных в кассе. Сообщите руководителю.", "Kassadagi naqd pul limitdan oshdi. Mas’ulga xabar bering.", "Przekroczono limit gotówki w kasie. Powiadom kierownika.", "Numerarul din casă depășește limita. Anunțați responsabilul.", "Gotovina u kasi prelazi limit. Obavestite odgovorno lice."],
   "Delivery fee (included in total)": ["Bezorgkosten (inbegrepen in totaal)", "Стоимость доставки (включена в итоговую сумму)", "Yetkazib berish narxi (jami summaga kiritilgan)", "Koszt dostawy (wliczony w sumę)", "Taxă de livrare (inclusă în total)", "Cena dostave (uračunata u ukupan iznos)"],
   "Waste recorded": ["Derving geregistreerd", "Списание зарегистрировано", "Chiqit qayd etildi", "Zapisano stratę", "Pierdere înregistrată", "Otpis evidentiran"],
   "Waste reversed": ["Derving teruggedraaid", "Списание отменено", "Chiqit bekor qilindi", "Cofnięto stratę", "Pierdere anulată", "Otpis poništen"],
