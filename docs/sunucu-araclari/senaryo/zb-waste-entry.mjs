@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 
 import { sql } from '../lib/db.mjs';
 import { call, ownerApi } from '../lib/http.mjs';
-import { addItem, enterPin, goQuickSale, noPendingLines, pair, sel, until, visible } from '../lib/pos.mjs';
+import { addItem, enterPin, goQuickSale, noPendingLines, pair, sel, sleep, until, visible } from '../lib/pos.mjs';
 import { PASSWORD, seed } from '../lib/seed.mjs';
 
 const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Istanbul' }).format(new Date());
@@ -85,7 +85,9 @@ export default {
     await dialog.getByRole('button', { name: /[Ee]kle/ }).last().click();
     await visible(waste.getByRole('button', { name: 'Sebep seç (2)' }));
     let lost = false;
+    let sent = 0;
     await page.route('**/pos/waste', async (route) => {
+      sent += 1;
       const answer = await route.fetch();
       // Yalnız kaydedilen işlemin yanıtı bir kez kaybolur; onay isteği geçer.
       if (lost || !answer.ok()) return route.fulfill({ response: answer });
@@ -98,7 +100,19 @@ export default {
     await visible(page.getByRole('dialog', { name: 'Yönetici onayı' }).getByText(manager.name), 10_000, 'müdür onayı istenir');
     await page.keyboard.type(manager.pin, { delay: 40 });
     await page.getByRole('button', { name: 'Onayla', exact: true }).click();
-    await waste.getByRole('button', { name: 'Sonucu kontrol et' }).click();
+    const ask = waste.getByRole('button', { name: 'Zayi kaydını sorgula' });
+    const again = waste.getByRole('button', { name: /^(Sonucu kontrol et|Aynı zayiyi yeniden gönder)$/ });
+    await visible(again, 10_000, 'sonuç belirsiz uyarısı');
+    if (await ask.count()) {
+      // Sorgu yalnız okur: yazma isteği ve stok hareketi eklemez.
+      const [before, stock] = [sent, await moves()];
+      await ask.dblclick();
+      await sleep(2000);
+      assert.equal(sent, before, 'sorgu yazma isteği göndermez');
+      assert.deepEqual(await moves(), stock, 'sorgu stok hareketi eklemez');
+      t.log(`sorgudan sonra: ${(await waste.innerText()).replace(/\s+/g, ' ').slice(0, 260)}`);
+    }
+    if (await again.count()) await again.dblclick();
     await visible(waste.getByText(/Zayi kaydedildi/));
     assert.deepEqual(await moves(), ['Ekmek WASTE -2', 'Kalıp peynir WASTE -0.35'], 'stok bir kez düşer');
     t.log('tartılan ürün ve set menü zayi: stok bir kez düştü');
