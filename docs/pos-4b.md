@@ -122,8 +122,8 @@ Kod: `pos/promo-admin.ts`, `pos/promo-ops.ts`, `pos/promo.controller.ts`, `pos/p
 | `PATCH /pos/ops/promotions/:id` | `{active?, archived?}` |
 | `PUT /pos/ops/promotions/order` | öncelik sırası |
 | `POST /pos/ops/promotions/simulate` | örnek sepet |
-| `POST /pos/ops/promotions/:id/coupons` | `{requestId, count}`: kod partisi üretir |
-| `GET /pos/ops/promotions/:id/coupons?status=&from=&to=&ticket=&cashier=&batchId=&q=&page=` | kod listesi ve durum sayıları |
+| `POST /pos/ops/promotions/:id/coupons` | `{requestId, count, prefix?}`: kod partisi üretir; `prefix` en çok 8 harf ya da rakam |
+| `GET /pos/ops/promotions/:id/coupons?status=&from=&to=&ticket=&cashier=&batchId=&q=&sort=&dir=&page=` | kod listesi ve durum sayıları |
 | `GET …/:id/coupons/export?format=csv\|xlsx` | süzülen kodlar |
 | `POST …/:id/coupons/cancel` | `{ids}` ya da `{batchId}`: yalnız kullanılmamış kodlar |
 | `GET /pos/terminal/promotions?ticketId=` | elle kampanya listesi |
