@@ -564,6 +564,7 @@ export interface PosPaymentMethodsResponse {
 // ---- Terminal (/satis) ----
 
 export interface TerminalInfo {
+  acceptsExpectedCurrency?: boolean;
   accountId?: string;
   businessId?: string;
   id: string;
