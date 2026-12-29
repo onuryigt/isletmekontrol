@@ -1,0 +1,22 @@
+/** Müşteri kartında tahmini maliyet ve kâr: stok kapalı, reçete yok, bir ürün reçeteli, iade; ekran = sunucu. */
+import { sql } from '../lib/db.mjs';
+import { ownerApi, terminalApi } from '../lib/http.mjs';
+import { addMudur } from '../lib/mudur.mjs';
+import { deviceToken, enterPin, pair, sleep } from '../lib/pos.mjs';
+import { PASSWORD, seed } from '../lib/seed.mjs';
+export default { name: 'zyx44', title: 'Müşteri maliyeti', timeoutMs: 260_000, async run(t) {
+  const s = await seed(); const { businessId, branchId } = s.owner; const api = ownerApi(s.owner); const id = (n) => s.items[n].id ?? s.items[n]; const mudur = await addMudur(api, branchId); await api.put('/modules/CHANNELS', { enabled: true });
+  const { page: a } = await t.newDevice('A'); await a.goto('/kasa'); await pair(a, s.terminals[0].code).catch(() => {}); await enterPin(a, 'Mine Müdür', '8642'); const tok = await deviceToken(a); const k = terminalApi(tok, await terminalApi(tok).login(mudur, '8642')); await k.ensureDrawer().catch(() => {});
+  const tel = '05321112233'; await k.post('/pos/terminal/delivery/customer', { name: 'Ece Deneme', kind: 'Bireysel', phone: tel }); const c = (await k.post('/pos/terminal/delivery/customers', { query: tel }))[0];
+  const nakit = (await api.get(`/pos/payment-methods?businessId=${businessId}`)).methods.find((m) => m.kind === 'CASH').id;
+  const sat = async (kalem) => { let x = (await k.post('/pos/tickets', { clientOpId: crypto.randomUUID() })).ticket; const run = async (b) => { x = (await k.cmd(x.id, b))?.ticket ?? await k.get('/pos/tickets/' + x.id); }; await run({ type: 'SET_CUSTOMER', customer: tel }); for (const [n, q] of kalem) await run({ type: 'ADD_ITEM', menuItemId: id(n), quantity: q, options: [] }); x = await k.get('/pos/tickets/' + x.id); await run({ type: 'PAY', paymentMethodId: nakit, amount: x.total }); return k.get('/pos/tickets/' + x.id); };
+  const x = await sat([['Çay', 3], ['Tost', 1]]); t.log('adisyon ' + x.status + ' ' + x.total);
+  const p = a.context().newPage ? await (await t.newDevice('Panel', { contextOptions: { viewport: { width: 1366, height: 768 } } })).page : a; p.setDefaultTimeout(12000); p.on('pageerror', (e) => t.log('SAYFA HATASI ' + e.message));
+  await p.goto('/giris'); await p.getByLabel(/E-posta/).fill(s.owner.email); await p.getByLabel(/^Parola/).first().fill(PASSWORD); await p.getByRole('button', { name: 'Giriş yap' }).click(); await sleep(3500); await p.keyboard.press('Escape');
+  const bak = async (e) => { await p.goto('/panel/satis-ekrani/paket/adresler'); await sleep(2500); await p.getByRole('button', { name: 'Sonra', exact: true }).click({ timeout: 1500 }).catch(() => {}); await p.getByPlaceholder(/./).first().waitFor({ timeout: 2000 }).catch(() => {}); await p.getByRole('textbox', { name: 'Müşteri ara' }).or(p.getByRole('searchbox', { name: 'Müşteri ara' })).first().fill(tel); await p.keyboard.press('Enter'); await sleep(1500); await p.getByRole('button', { name: 'Ece Deneme müşteri kartını aç' }).first().click(); await sleep(1800); t.log(e + ' EKRAN ' + (await p.getByRole('dialog').first().innerText()).replace(/\s+/g, ' ').slice(0, 520)); t.log(e + ' SUNUCU ' + JSON.stringify(await api.get(`/pos/delivery/${branchId}/customers/${c.id}/cost`))); await p.screenshot({ path: `${process.env.OUT}-zyx44-${e}.png` }); };
+  await bak('stok-kapali'); await api.put('/modules/STOCK', { enabled: true }); await bak('recete-yok');
+  const unitId = (await api.get('/stock/units')).items.find((u) => u.abbreviation === 'adet').id; const categoryId = (await api.post('/stock/categories', { businessId, name: 'Hammadde' })).id; const productId = (await api.post('/stock/products', { businessId, categoryId, name: 'Çay yaprağı', unitId, type: 'RAW' })).id; await api.post(`/stock/products/${productId}/costs`, { unitId, unitCost: 300 });
+  const key = (await api.get(`/pos/menu?businessId=${businessId}`)).items.find((i) => i.id === id('Çay')).productKey; await api.post('/stock/recipes', { businessId, kind: 'MENU', productKey: key, name: 'Çay', lines: [{ productId, quantity: 1, unitId }] }); await bak('kismi');
+  const l = x.lines.find((y) => y.name === 'Çay').id; await k.cmd(x.id, { type: 'REFUND', lines: [{ lineId: l, quantity: 1 }], reason: 'Ürün hatalı', restock: false }).catch((e) => t.log('iade ' + e.message.slice(0, 250))); await bak('iade');
+  t.log('satış ' + JSON.stringify(await sql('SELECT total, status FROM sales WHERE business_id=$1', [businessId]).catch((e) => e.message)));
+} };
