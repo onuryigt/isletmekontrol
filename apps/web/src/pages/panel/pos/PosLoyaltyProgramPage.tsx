@@ -3,13 +3,15 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
+import { type BarPoint, BarChart } from '../../../components/charts/BarChart';
 import { Barcode128 } from '../../../components/Barcode128';
 import { ConfirmDialog, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { startTour } from '../../../components/shell/events';
 import { SectionCard } from '../../../components/ui';
 import { loyaltyCardInk, POS_LOYALTY_COLORS as themes } from '../../../design/tokens';
-import { fmtMoney, fmtNumber } from '../../../lib/format';
-import { LOYALTY_INVALIDATE, type LoyaltyProgram, useLoyaltyProgram, useLoyaltyReport } from '../../../lib/loyalty';
+import { parseDay } from '../../../lib/dateRange';
+import { addDays, dayKey, fmtDateTime, fmtDay, fmtMoney, fmtNumber } from '../../../lib/format';
+import { balanceLabel, kindText, LOYALTY_INVALIDATE, type LoyaltyProgram, type LoyaltyReport, pointsLabel, type ProgramType, useLoyaltyMembers, useLoyaltyProgram, useLoyaltyReport, useLoyaltyTransactions } from '../../../lib/loyalty';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { UnitSelects, useLoyaltyUnits } from '../loyalty/common';
@@ -125,7 +127,7 @@ function Program({ program: p, data, openControl }: { program: LoyaltyProgram; d
   const caption = f.productMode ? translate('İlk üründen {puan} puan', { puan: example }) : f.type === 'STAMP' ? translate('Her uygun satışta bir damga')
     : f.type === 'POINTS' ? translate('100 TL alışverişte {puan} puan', { puan: fmtMoney(f.earnRateBp) }) : translate('100 TL alışverişte {indirim} indirim', { indirim: fmtMoney(f.discountRateBp) });
   return <Stack spacing={2}>
-    {!data.rules && <SetupEmpty start={() => go(0)} />}
+    {!data.rules && <SetupEmpty canEdit={data.canEdit} start={() => go(0)} />}
     {data.rules && <Summary businessId={p.businessId} type={p.type} openControl={openControl} />}
     <SectionCard title={translate('{adet} etkin üye', { adet: data.count })} subtitle={translate('Toplam bakiye {bakiye}', { bakiye: fmtNumber(data.balance) }) + ' · ' + (p.active ? translate('Program etkin') : translate('Program kapalı'))}
       action={<Button size="small" onClick={() => startTour('c-sadakat-program')}>{translate('Nasıl kullanılır?')}</Button>}>
@@ -244,7 +246,10 @@ function Program({ program: p, data, openControl }: { program: LoyaltyProgram; d
 }
 
 /** Kurulum bitmeden yönlendiren boş durum. */
-function SetupEmpty({ start }: { start(): void }) {
+function SetupEmpty({ canEdit, start }: { canEdit: boolean; start(): void }) {
+  if (!canEdit) return <SectionCard title={translate('Sadakat programı henüz kurulmadı')}>
+    <Typography>{translate('Programı işletmenin tamamını yöneten kişi kurar. Kurulum bitince özet burada görünür; şubede yapmanız gereken bir şey yok.')}</Typography>
+  </SectionCard>;
   const todo = [translate('Program türünü ve oranı seçin'), translate('Kart görünümünü ve kod biçimini belirleyin'), translate('Kazanım ve ödül ürünlerini ekleyin (ürün puanında)'), translate('Programı etkinleştirip kaydedin')];
   return <SectionCard title={translate('Sadakat programı henüz kurulmadı')} subtitle={translate('Dört adımda kurulur; kaydedene kadar kasada görünmez.')}>
     <Stack component="ol" spacing={0.5} sx={{ pl: 3, my: 1 }}>{todo.map((t) => <Typography component="li" key={t}>{t}</Typography>)}</Stack>
@@ -280,8 +285,67 @@ function Summary({ businessId, type, openControl }: { businessId: string; type: 
       </Box>
       {i.totals.members > 0 && <TierDistribution data={i} />}
       {i.notes.slice(0, 2).map((n) => <Alert key={n.text} severity={n.tone}>{n.text}</Alert>)}
+      <DailyVisits from={r.from} to={r.to} daily={r.daily} total={r.visits} />
+      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0,1fr)', md: 'repeat(2, minmax(0,1fr))' } }}>
+        <RecentMembers businessId={businessId} type={r.programType} />
+        <RecentMoves businessId={businessId} type={r.programType} />
+      </Box>
     </Stack>}
   </SectionCard>;
+}
+
+/** Günlere göre ziyaret; ziyaret olmayan gün de sıfır olarak yerini alır. */
+function DailyVisits({ from, to, daily, total }: { from: string; to: string; daily: LoyaltyReport['daily']; total: number }) {
+  if (!total) return null;
+  const byDay = new Map(daily.map((d) => [d.day, d]));
+  const last = parseDay(to);
+  const points: BarPoint[] = [];
+  for (let d = parseDay(from); d && last && d <= last && points.length < 62; d = addDays(d, 1)) {
+    const key = dayKey(d);
+    const x = byDay.get(key);
+    points.push({
+      key, label: String(d.getDate()), value: x?.visits ?? 0, title: fmtDay(d),
+      detail: translate('{n} ziyaret', { n: fmtNumber(x?.visits ?? 0) }) + (x?.redemptions ? translate(' · {n} ödül', { n: fmtNumber(x.redemptions) }) : ''),
+    });
+  }
+  return <Box><BarChart title={translate('Günlük ziyaret')} total={translate('{n} ziyaret', { n: fmtNumber(total) })} axis={(v) => (Number.isInteger(v) ? fmtNumber(v) : '')} points={points} /></Box>;
+}
+
+const RECENT = 5;
+
+function RecentList({ title, to, query, rows }: { title: string; to: string; query: { isPending: boolean; error: unknown }; rows: { id: string; name: string; note: string; value: string; sub?: string }[] }) {
+  return <Box component="section" aria-label={title} sx={{ minWidth: 0 }}>
+    <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
+      <Typography component="h3" sx={{ fontSize: 13, fontWeight: 600 }}>{title}</Typography>
+      <Button component={Link} to={to} sx={{ minHeight: 44 }} aria-label={translate('{baslik}: tümünü gör', { baslik: title })}>{translate('Tümünü gör')}</Button>
+    </Stack>
+    <ErrorAlert error={query.error} />
+    {query.isPending ? <Loading rows={2} /> : !query.error && !rows.length ? <Typography variant="body2" color="text.secondary">{translate('Henüz yok.')}</Typography>
+      : <Stack component="ul" sx={{ m: 0, p: 0, listStyle: 'none' }}>{rows.map((x) => <Stack key={x.id} component="li" direction="row" spacing={1.5} justifyContent="space-between" sx={{ py: 1, borderTop: 1, borderColor: 'divider' }}>
+        <Box sx={{ minWidth: 0 }}>
+          <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{x.name}</Typography>
+          <Typography variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: 'anywhere' }}>{x.note}</Typography>
+        </Box>
+        <Box sx={{ textAlign: 'end', flexShrink: 0 }}>
+          <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>{x.value}</Typography>
+          {x.sub && <Typography variant="caption" color="text.secondary" component="div">{x.sub}</Typography>}
+        </Box>
+      </Stack>)}</Stack>}
+  </Box>;
+}
+
+function RecentMembers({ businessId, type }: { businessId: string; type: ProgramType | null }) {
+  const list = useLoyaltyMembers({ businessId, limit: RECENT });
+  // Hiç gelmemiş üyeler listenin sonundadır; "son gelen" sayılmaz.
+  const rows = (list.data?.items ?? []).filter((m) => m.lastVisitAt).slice(0, RECENT);
+  return <RecentList title={translate('Son gelen üyeler')} to="/panel/sadakat/uyeler" query={list}
+    rows={rows.map((m) => ({ id: m.id, name: m.name, note: fmtDateTime(m.lastVisitAt!), value: translate('{n} ziyaret', { n: fmtNumber(m.visitCount) }), sub: type === 'POINTS' || type === 'STAMP' ? balanceLabel(type, m.balance) : undefined }))} />;
+}
+
+function RecentMoves({ businessId, type }: { businessId: string; type: ProgramType | null }) {
+  const list = useLoyaltyTransactions({ businessId, limit: RECENT });
+  return <RecentList title={translate('Son hareketler')} to="/panel/sadakat/hareketler" query={list}
+    rows={(list.data?.items ?? []).slice(0, RECENT).map((x) => ({ id: x.id, name: x.memberName ?? '–', note: [fmtDateTime(x.createdAt), kindText(x), x.reversed && translate('Geri alındı')].filter(Boolean).join(' · '), value: pointsLabel(type, x.points), sub: x.amount !== null ? fmtMoney(x.amount) : undefined }))} />;
 }
 
 function Products({ items, rows, change }: { items: Item[]; rows: Rule[]; change(rows: Rule[]): void }) {

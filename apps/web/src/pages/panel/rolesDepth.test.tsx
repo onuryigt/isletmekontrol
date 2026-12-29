@@ -63,6 +63,13 @@ describe('kişininkinden geniş rol', () => {
     expect(roleIsWider(manager, ownerAccess())).toBe(false);
   });
 
+  it('sunucu kararı bildirirse o geçerlidir', async () => {
+    const closed = me({ modules: { PAYROLL: false } });
+    renderApp('/panel/roller', { ...signedIn, routes: { ...signedInRoutes(closed), 'GET /roles': [owner, { ...staff, canEdit: false }, { ...manager, canEdit: true }], 'GET /permissions': catalog, 'GET /members': [] } });
+    expect(await screen.findByRole('button', { name: 'Garson rolünün izinlerini gör' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Şube Müdürü rolünün izinlerini gör' })).not.toBeInTheDocument();
+  });
+
   it('kart baştan kilitlidir: nedeni yazar, izinler yalnız okunur açılır', async () => {
     renderApp('/panel/roller', { ...signedIn, routes: { ...signedInRoutes(me()), 'GET /roles': [owner, manager, staff], 'GET /permissions': catalog, 'GET /members': [] } });
     expect(await screen.findByText('Bu rolün izinleri sizinkinden geniş; daha yetkili bir yönetici değiştirebilir.')).toBeInTheDocument();

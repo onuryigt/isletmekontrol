@@ -268,6 +268,13 @@ export function balanceLabel(type: ProgramType | null | undefined, balance: numb
   return '–';
 }
 
+/** Hareketin türü, kaynağı ve nasıl doğrulandığı. */
+export function kindText(t: LoyaltyTx) {
+  const source = t.source ? ` · ${translate(SOURCE_LABEL[t.source])}${t.ticketNumber ? ` #${t.ticketNumber}` : ''}` : t.fromSale ? translate(' (satıştan)') : '';
+  const verified = t.verifiedBy ? ` · ${t.verifiedBy === 'SMS' ? translate('SMS kodu') : translate('Kart kodu')}` : '';
+  return `${translate(TX_KIND_LABEL[t.kind])}${source}${verified}`;
+}
+
 /** Hareketteki puanın okunuşu (işaretli). */
 export function pointsLabel(type: ProgramType | null | undefined, points: number): string {
   if (!points) return '–';
@@ -315,7 +322,7 @@ export const useLoyaltyProgram = (businessId: string | undefined) => useLoyaltyQ
 export const useLoyaltyMembers = (f: { businessId?: string; q?: string; archived?: boolean; sort?: string; limit?: number; offset?: number; branchId?: string }, enabled = true) =>
   useLoyaltyQuery<MemberList>('loyalty-members', `/loyalty/members${financeQs(f)}`, enabled && !!f.businessId);
 export const useLoyaltyMember = (id: string | null | undefined) => useLoyaltyQuery<MemberDetail>('loyalty-member', `/loyalty/members/${id}`, !!id);
-export const useLoyaltyTransactions = (f: { businessId?: string; memberId?: string; branchId?: string; kind?: string; source?: string; from?: string; to?: string }, enabled = true) =>
+export const useLoyaltyTransactions = (f: { businessId?: string; memberId?: string; branchId?: string; kind?: string; source?: string; from?: string; to?: string; limit?: number }, enabled = true) =>
   useLoyaltyQuery<{ total: number; from: string; to: string; items: LoyaltyTx[] }>('loyalty-transactions', `/loyalty/transactions${financeQs(f)}`, enabled && !!f.businessId);
 export const useLoyaltyReport = (f: { businessId?: string; branchId?: string; from?: string; to?: string }, enabled = true) =>
   useLoyaltyQuery<LoyaltyReport>('loyalty-report', `/loyalty/report${financeQs(f)}`, enabled && !!f.businessId);

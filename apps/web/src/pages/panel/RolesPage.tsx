@@ -144,7 +144,7 @@ function RoleList({ access }: { access: MyAccess }) {
         <Grid container spacing={2}>
           {roles.data.map((role) => {
             const own = role.id === access?.role.id;
-            const wider = !own && !role.isOwner && roleIsWider(role, access);
+            const wider = !own && !role.isOwner && (role.canEdit === undefined ? roleIsWider(role, access) : !role.canEdit);
             const editable = canManage && !role.isOwner && !wider && (!own || access?.role.isOwner);
             const lockNote = !canManage || role.isOwner || editable ? null : own ? t('Kendi rolünüzü değiştiremezsiniz.') : t('Bu rolün izinleri sizinkinden geniş; daha yetkili bir yönetici değiştirebilir.');
             const count = role._count?.memberships ?? 0;

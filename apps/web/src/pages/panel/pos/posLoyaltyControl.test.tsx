@@ -25,7 +25,12 @@ const routes = {
   'GET /me/branches': [{ id: BRANCH_ID, name: 'Şube', businessId, businessName: 'Deneme' }],
   'GET /loyalty/scope': { businesses: [{ id: businessId, name: 'Deneme' }], items: [] },
   'GET /loyalty/program': { businessId, type: 'POINTS', name: 'Üyelik', active: true, stampThreshold: 10, earnRateBp: 500, discountRateBp: 1000, codeFormat: 'BARCODE' },
-  'GET /loyalty/report': { visits: 9, returnRate: 0.5, earned: 4000, redeemed: 1000, totalMembers: 4 },
+  'GET /loyalty/report': { from: '2026-12-01', to: '2026-12-30', programType: 'POINTS', daily: [{ day: '2026-12-05', visits: 6, redemptions: 2 }, { day: '2026-12-20', visits: 3, redemptions: 0 }], visits: 9, returnRate: 0.5, earned: 4000, redeemed: 1000, totalMembers: 4 },
+  'GET /loyalty/members': { total: 2, searchOnly: false, items: [
+    { id: 'm1', name: 'Hızlı üye', visitCount: 7, balance: 2500, lastVisitAt: '2026-12-20T09:40:00Z' },
+    { id: 'm9', name: 'Hiç gelmeyen', visitCount: 0, balance: 0, lastVisitAt: null },
+  ] },
+  'GET /loyalty/transactions': { total: 1, from: '2026-12-01', to: '2026-12-30', items: [{ id: 't1', memberId: 'm1', memberName: 'Hızlı üye', kind: 'REDEEM', points: -1000, amount: 4000, fromSale: true, source: 'SALE', ticketNumber: 41, verifiedBy: null, reversed: true, createdAt: '2026-12-20T09:40:00Z' }] },
   'GET /pos-admin/loyalty': {
     items: [], canEdit: true, qr: 'data:image/png;base64,AA==', methods: [], count: 4, balance: 12000, withBalance: 3, qrTopUp: false,
     rules: { productMode: false, earn: [], rewards: [], theme: 'Lavanta', icon: 'Kahve', location: '', verifyEmail: true, appleLogo: '', samsungLogo: '', samsungColor: '#123456' },
@@ -90,6 +95,25 @@ describe('Kasada sadakat denetimi', () => {
     await waitFor(() => expect(api.find('POST', '/pos-admin/loyalty/control/reset')).toHaveLength(1));
     expect(api.find('POST', '/pos-admin/loyalty/control/reset')[0].body).toEqual({ businessId });
   }, 20000);
+
+  it('özette günlük ziyaret, son gelen üyeler ve son hareketler vardır', async () => {
+    const { api } = setup();
+    expect(await screen.findByRole('img', { name: /^Günlük ziyaret/ })).toBeVisible();
+    const members = screen.getByRole('region', { name: 'Son gelen üyeler' });
+    await waitFor(() => expect(within(members).getAllByRole('listitem')).toHaveLength(1));
+    expect(members).toHaveTextContent(/Hızlı üye.*7 ziyaret.*25,00/);
+    expect(members).not.toHaveTextContent('Hiç gelmeyen');
+    const moves = screen.getByRole('region', { name: 'Son hareketler' });
+    await waitFor(() => expect(moves).toHaveTextContent(/Kullanım · Satış #41 · Geri alındı.*−.*10,00/));
+    expect(within(moves).getByRole('link', { name: 'Son hareketler: tümünü gör' })).toHaveAttribute('href', '/panel/sadakat/hareketler');
+    expect(api.find('GET', '/loyalty/transactions')[0].query.get('limit')).toBe('5');
+  });
+
+  it('kurulum yetkisi olmayana adımları değil, kimin kuracağını söyler', async () => {
+    renderApp('/panel/sadakat/kasa', { token: 'oturum', accountId: ACCOUNT_ID, routes: { ...routes, 'GET /pos-admin/loyalty': { ...routes['GET /pos-admin/loyalty'], rules: null, canEdit: false } } });
+    expect(await screen.findByText(/Programı işletmenin tamamını yöneten kişi kurar/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Kuruluma başla' })).toBeNull();
+  });
 
   it('sıfırlamadan sonra kurulum ilk adıma döner, program kapalı ve üyeler yerinde görünür', async () => {
     const user = userEvent.setup();
