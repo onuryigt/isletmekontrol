@@ -41,6 +41,16 @@ bad('ödeme toplam',sum(P.values()),g-r)
 full=[t for t in paid if up(t) and up(t)==t['total']];Fd=sum(t['discountTotal'] for t in full);U+=Fd-sum(t['serviceChargeTotal'] for t in full)
 # Kısmen ödenmezde de ikram ürün değeridir: servis payı düşer.
 U-=sum(round(up(t)*t['serviceChargeTotal']/t['total']) for t in paid if up(t) and up(t)!=t['total'])
+# Kısmen ödenmezde ödenmez payındaki indirim ikrama geçer: yalnız toplamın (indirim + ikram) değişmemesi ve adisyonun kapanması beklenir.
+for s_ in done:
+  if s_['type']=='SALE' and s_['treat_total'] and s_['total']:
+    t=next((t for t in paid if t['id']==s_['external_id']),None)
+    if t and up(t):
+      x=t['discountTotal']-s_['discount_total']; assert 0<=x<=t['discountTotal'],t['number']; Fd+=x; U+=x
+# Puanla ödenen servis payı ürün raporunda yoktur (servis ürün değildir).
+Ps=sum(s_['discount_total']-sum(i['discount_total'] or 0 for i in d['items'] if i['sale_id']==s_['id']) for s_ in done if s_['type']=='SALE')
+sl['discount']+=Ps
+print('ürün raporunda olmayan servis indirimi',Ps)
 bad('indirim',(L['discount'],A['branches']['totals']['discount'],A['summary']['totals']['discount'],sl['discount']),(sum(t['discountTotal'] for t in paid)+Pu-Fd,)*4)
 bad('ikram',(L['treat'],A['treats']['totals']['value'],sl['treatValue']),(sum(t['treatTotal'] for t in paid)+U,)*3)
 bad('bahşiş',L['tip'],sum(t['tipTotal'] for t in paid))
