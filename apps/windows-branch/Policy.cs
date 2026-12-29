@@ -41,6 +41,28 @@ internal sealed class Policy
         return url;
     }
 
+    public static int CustomerMonitor(int count, int cashier)
+    {
+        return count == 2 && (cashier == 0 || cashier == 1) ? 1 - cashier : -1;
+    }
+
+    public bool DisplayWindow(string source, string address, bool userInitiated)
+    {
+        var from = SameSite(source);
+        if (!userInitiated || from == null ||
+            (from.AbsolutePath != "/satis" && from.AbsolutePath != "/satis/paket")) return false;
+        var prefix = Origin + "/satis/musteri-ekrani#";
+        return address != null && address.StartsWith(prefix, StringComparison.Ordinal) &&
+            Regex.IsMatch(address.Substring(prefix.Length),
+                @"\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z");
+    }
+
+    public bool DisplayRoute(string address)
+    {
+        var url = SameSite(address);
+        return url != null && url.AbsolutePath.TrimEnd('/') == "/satis/musteri-ekrani";
+    }
+
     public bool Screen(string address)
     {
         var url = SameSite(address);

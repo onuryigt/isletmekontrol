@@ -4,6 +4,12 @@ Kurulum ve kesinti adımları [BASLA.txt](BASLA.txt) içinde. Bu başlatıcı y�
 
 Yönetici modu 64 bit `HKLM\SOFTWARE\IsletmeKontrol\Kasa` altında `Origin` (REG_SZ) değerini kaydeder. Bu anahtarın ve uygulama dizininin yazma yetkisini yöneticilerle sınırlayın. Standart kullanıcı komut satırından adres belirleyemez. WebView2 verileri ve terminal yetkileri Windows kullanıcı profiline ve sunucuya özeldir. `%LOCALAPPDATA%\IsletmeKontrol\BranchTest\<SHA256>\WebView2` dizinini kopyalamayın. Sunucu değiştirmek eski profili silmez. Kaldırırken önce eşitlemeyi ve panelden terminal iptalini doğrulayın, uygulamayı kapatın, ardından yönetici olarak Origin değerini ve program klasörünü kaldırın.
 
+## İkinci müşteri ekranı
+
+Windows’ta iki monitörü genişletilmiş masaüstü olarak ayarlayın. Satışta müşteri ekranını açınca yalnız diğer monitörde ayrı bir pencere açılır. Tek ekran veya ikiden fazla ekran varsa kasa tarafında taşınabilir bir pencere açılır. Doğru monitöre taşıyın. Ekranı yeniden açmak önceki pencereyi kapatır. Pencere satış sekmesiyle aynı profili kullanır, yalnız o açılışa ait kanalı dinler. Yerel yazıcı ve ödeme köprüsüne bağlanmaz.
+
+Cihaz kontrolü için örnek bir adisyon açın. Ürün ve tutarın ikinci ekrana geldiğini, kasada ürün eklenebildiğini, adisyon kapanınca tutarın silindiğini kontrol edin. İkinci pencereyi kapatıp yeniden açın, tek pencere kaldığını ve kasa kapanınca onun da kapandığını doğrulayın. Tek monitörde ve iki farklı ölçekli monitörde tekrarlayın.
+
 ## Derleme ve kontroller
 
 .NET 8 çalıştırıcısı ile Python 3.9+ gerekir. Derleme betiği komşu Windows örneğindeki SHA-256 sabitlenmiş NuGet paketlerini kullanır. Eksik paketleri NuGet'ten alır. Çıktı dizini depo dışında olmalıdır.
