@@ -181,3 +181,40 @@ it('erişim reddinden sonra bağlantı kopsa da aynı görevliye eski plan dönm
   await act(async () => { await result.current.refresh(); });
   expect(result.current.floor).toEqual(floor);
 });
+
+it.each(['disk', 'bellek'])('kesinti yeni bölüm ayarından önceki geniş planı geri getirmez (%s)', async source => {
+  const before = { ...floor, startAreaId: 'salon', areas: [{ id: 'salon', tables: [] }, { id: 'teras', tables: [] }] };
+  runtime.offline = source === 'disk';
+  runtime.snapshots.load.mockResolvedValue(before);
+  const get = vi.fn().mockResolvedValue(before);
+  const api = { floor: get } as unknown as PosApi;
+  const { result, rerender } = renderHook(({ ids }) => useFloor(api, live, vi.fn(), true, 'ali',
+    { areaIds: ids, startAreaId: 'teras', version: '2' }), { initialProps: { ids: ['teras'] } });
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  if (source === 'bellek') {
+    runtime.offline = true;
+    rerender({ ids: ['teras'] });
+  }
+  expect(result.current.floor?.areas.map(a => a.id)).toEqual(['teras']);
+  expect(result.current.floor?.startAreaId).toBe('teras');
+  rerender({ ids: ['bahce'] });
+  expect(result.current.floor?.areas).toEqual([]);
+  expect(before.areas).toHaveLength(2);
+  runtime.offline = false;
+  rerender({ ids: ['bahce'] });
+  expect(result.current.floor?.areas).toEqual([]);
+  get.mockResolvedValueOnce({ ...floor, settingsVersion: '2', areas: [{ id: 'bahce', tables: [] }] });
+  await act(async () => { await result.current.refresh(); });
+  expect(result.current.floor?.areas.map(a => a.id)).toEqual(['bahce']);
+});
+
+it('aynı ayardaki son plan tüm seçimler arşivlendiğinde sunucunun döndürdüğü bölümleri korur', async () => {
+  runtime.offline = true;
+  const current = { ...floor, areas: [{ id: 'salon', tables: [] }] };
+  runtime.snapshots.load.mockResolvedValueOnce(current);
+  const api = { floor: vi.fn() } as unknown as PosApi;
+  const { result } = renderHook(() => useFloor(api, live, vi.fn(), true, 'ali',
+    { areaIds: ['arsiv'], startAreaId: '', version: '1' }));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(result.current.floor?.areas).toEqual(current.areas);
+});

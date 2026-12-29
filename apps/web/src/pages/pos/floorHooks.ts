@@ -102,14 +102,27 @@ export interface FloorState {
  * Masa planı özeti. Olay gelince (adisyon, masa, ayar) kısa bir gecikmeyle
  * yeniden okunur; akış yokken 5 sn'de bir yoklanır.
  */
-export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => void, enabled = true, membershipId?: string): FloorState {
+export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => void, enabled = true, membershipId?: string,
+  scope?: { areaIds: readonly string[]; startAreaId: string; version?: string }): FloorState {
   const rt = useOfflineOptional()?.rt;
   const viewer = JSON.stringify([rt?.terminalId, membershipId]);
-  const [saved, setSaved] = useState<{ viewer: string; value: FloorView; access?: CachedAccess; fromDisk?: boolean } | null>(null);
+  const [saved, setSaved] = useState<{ viewer: string; value: FloorView; access?: CachedAccess; fromDisk?: boolean; interrupted?: boolean } | null>(null);
+  const offline = !!rt?.offline;
+  // Bağlantı geri geldiğinde ilk yeni plan gelene kadar eski görünümü genişletme.
+  useEffect(() => {
+    if (offline) setSaved(last => last && !last.interrupted ? { ...last, interrupted: true } : last);
+  }, [offline, saved?.value]);
+  const cachedPlan = offline || !!saved?.interrupted || !!saved?.access;
+  const { areaIds, startAreaId, version } = scope ?? {};
   const floor = useMemo(() => {
     if (saved?.viewer !== viewer) return null;
-    return saved.access ? cachedFloor(saved.value, membershipId ?? '', saved.access, true) : saved.value;
-  }, [saved, viewer, membershipId]);
+    const plan = saved.access ? cachedFloor(saved.value, membershipId ?? '', saved.access, true) : saved.value;
+    // Ayar ve plan ayrı çağrılardan gelir. Kesintide eski planı yeni seçimle
+    // kesiştir. Aynı sürümde arşivlenen bölümlerin yerini sunucu belirler.
+    if (!cachedPlan || !areaIds?.length || (version && version === plan.settingsVersion)) return plan;
+    const areas = plan.areas.filter(area => areaIds.includes(area.id));
+    return { ...plan, areas, startAreaId: areas.find(area => area.id === startAreaId)?.id ?? null };
+  }, [saved, viewer, membershipId, cachedPlan, areaIds, startAreaId, version]);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [dayStatusStale, setDayStatusStale] = useState(false);

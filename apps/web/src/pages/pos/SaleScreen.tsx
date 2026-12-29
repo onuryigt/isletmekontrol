@@ -563,6 +563,7 @@ export function SaleScreen({
   const loyalty = payAllowed && ticket.server?.status === 'OPEN' && lines.length > 0 && (ticket.server.remaining ?? 1) > 0
     ? methods.find(m => m.kind === 'LOYALTY') : undefined;
   const opsCtl = useTicketOps({
+    settingsVersion: cfg?.version,
     currency: pkg?.terminal?.currency,
     opsState,
     notePresets: ticketNotes,
