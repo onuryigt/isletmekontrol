@@ -144,6 +144,41 @@ export class PosPaymentExtrasTerminalController {
   }
 }
 
+/** Panel: carinin açık adisyonları ve kasaya girmeyen tahsilat (docs/sozlesme/cari-adisyon-secimi.md). */
+@Controller('pos-admin/branches/:branchId/accounts')
+@RequirePermission('POS_ACCOUNT_MANAGE')
+export class PosAccountsPanelController {
+  constructor(private readonly accounts: PosAccountsService) {}
+
+  @Get('requests/:requestId')
+  async result(@CurrentAccess() access: Access, @Id('branchId') branchId: string, @Id('requestId') requestId: string) {
+    return this.accounts.collectResult(await this.accounts.panel(access, branchId), requestId);
+  }
+
+  @Get(':id/open-tickets')
+  async openTickets(@CurrentAccess() access: Access, @Id('branchId') branchId: string, @Id() id: string) {
+    return this.accounts.panelSheet(await this.accounts.panel(access, branchId), id);
+  }
+
+  @Post(':id/collect')
+  @HttpCode(200)
+  async collect(@CurrentAccess() access: Access, @Id('branchId') branchId: string, @Id() id: string, @Body() dto: CollectDto) {
+    return this.accounts.collect(await this.accounts.panel(access, branchId), id, dto);
+  }
+
+  @Post(':id/match')
+  @HttpCode(200)
+  async match(@CurrentAccess() access: Access, @Id('branchId') branchId: string, @Id() id: string, @Body() dto: MatchAccountDto) {
+    return this.accounts.match(await this.accounts.panel(access, branchId), id, dto);
+  }
+
+  @Post(':id/collections/:entryId/reverse')
+  @HttpCode(200)
+  async reverse(@CurrentAccess() access: Access, @Id('branchId') branchId: string, @Id() id: string, @Id('entryId') entryId: string, @Body() dto: ReverseCollectionDto) {
+    return this.accounts.reverseCollection(await this.accounts.panel(access, branchId), id, entryId, dto);
+  }
+}
+
 /** Personel telefonu (`/m/puanim`): panel oturumu (JWT). */
 @Controller('me/staff-points')
 export class MyStaffPointsController {

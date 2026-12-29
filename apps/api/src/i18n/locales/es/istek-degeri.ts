@@ -10,6 +10,7 @@ const dict: Record<string, string> = {
   "Referans numarası zorunlu": "Número de referencia obligatorio",
   "Çalışma saatlerini taşımak için iki şubeyi de düzenleme yetkisi gerekir.": "Para copiar el horario necesita permiso para editar ambas sucursales.",
   "Bütün zamanlar için bir masa seçin.": "Elija una mesa para ver todo el historial.",
+  "Nakit ve kart tahsilatı yalnız kasadan alınır ve geri verilir.": "Los cobros en efectivo y con tarjeta solo se reciben y devuelven en la caja.",
 };
 
 export default dict;

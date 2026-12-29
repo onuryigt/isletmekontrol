@@ -25,6 +25,8 @@ import { moneyText } from './money';
 /** Tahsilat yöntemleri (Kardo AddBalance: K kod/B:170). */
 export const COLLECT_METHODS = ['CASH', 'CARD', 'EFT', 'PAID_TO_ACCOUNT', 'OTHER'] as const;
 export type CollectMethod = (typeof COLLECT_METHODS)[number];
+/** Panelden alınabilenler: hiçbir kasaya girmeyen para. Nakit çekmecede, kart cihazın gün sonunda sayılır. */
+export const PANEL_COLLECT_METHODS: readonly CollectMethod[] = ['EFT', 'PAID_TO_ACCOUNT', 'OTHER'];
 export const COLLECT_METHOD_LABEL: Record<CollectMethod, string> = {
   CASH: 'Nakit',
   CARD: 'Kredi kartı',

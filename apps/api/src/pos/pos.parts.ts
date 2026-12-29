@@ -72,12 +72,12 @@ export const POS_PROVIDERS = [RemoteApprovalService, ApprovalDevices, PosAuthSer
 
 // POS-5: cari hesap, sadakatle ödeme ve personel puanı (satış ekranı, personel telefonu, panel, raporlar).
 import { PosAccountsService } from './accounts.service';
-import { MyStaffPointsController, PosPaymentExtrasTerminalController, PosStaffAccountReportsController, PosStaffPointsAdminController } from './staff-points.controller';
+import { MyStaffPointsController, PosAccountsPanelController, PosPaymentExtrasTerminalController, PosStaffAccountReportsController, PosStaffPointsAdminController } from './staff-points.controller';
 import { PosStaffAccountReportsService } from './pos5-reports.service';
 import { PosStaffPointsService } from './staff-points.service';
 // Rapor uçları genel `pos-admin/reports/:report` ucundan önce eşleşsin diye başa.
 (POS_CONTROLLERS as unknown[]).unshift(PosStaffAccountReportsController);
-(POS_CONTROLLERS as unknown[]).push(PosPaymentExtrasTerminalController, MyStaffPointsController, PosStaffPointsAdminController);
+(POS_CONTROLLERS as unknown[]).push(PosPaymentExtrasTerminalController, PosAccountsPanelController, MyStaffPointsController, PosStaffPointsAdminController);
 (POS_PROVIDERS as unknown[]).push(PosAccountsService, PosStaffPointsService, PosStaffAccountReportsService);
 
 // POS-9: ödeme, mutfak, paket ve uzaktan onay aynı mali kilide uyar.
