@@ -20,8 +20,18 @@ describe('geçmiş ay önerisinin istek kimliği', () => {
     expect(b.heldRequestId('h1', choice)).toBe(id);
     expect(b.heldRequestId('h2', choice)).not.toBe(id);
     for (const other of [{ comment: false }, { month: '2026-09' }, { branchId: 's2' }]) expect(b.heldRequestId('h1', { ...choice, ...other })).not.toBe(id);
-    b.releaseRequestId('h1', choice);
+    b.releaseRequestId('h1', choice, id);
     expect((await reloaded()).heldRequestId('h1', choice)).not.toBe(id);
+  });
+
+  it('geç gelen eski sonuç, sonradan açılan isteğin kimliğini silmez', async () => {
+    const a = await reloaded();
+    const old = a.heldRequestId('h1', choice);
+    a.releaseRequestId('h1', choice, old);
+    const next = a.heldRequestId('h1', choice);
+    a.releaseRequestId('h1', choice, old);
+    expect(a.heldRequestId('h1', choice)).toBe(next);
+    expect((await reloaded()).heldRequestId('h1', choice)).toBe(next);
   });
 
   it('tarayıcı kayda izin vermezse sayfa açık kaldıkça aynı kalır', async () => {
@@ -29,7 +39,7 @@ describe('geçmiş ay önerisinin istek kimliği', () => {
     const a = await reloaded();
     const id = a.heldRequestId('h1', choice);
     expect(a.heldRequestId('h1', choice)).toBe(id);
-    a.releaseRequestId('h1', choice);
+    a.releaseRequestId('h1', choice, id);
     expect(a.heldRequestId('h1', choice)).not.toBe(id);
   });
 });

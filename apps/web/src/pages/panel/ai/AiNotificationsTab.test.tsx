@@ -270,6 +270,39 @@ describe('Asistan özetleri', () => {
       expect(id(fresh.api, 0)).not.toBe(id(first.api, 0));
     });
 
+    it('ilk isteğin geç gelen yanıtı, sonra istenen önerinin kimliğini silmez', async () => {
+      let late = (_: unknown) => {};
+      const answers: (() => unknown)[] = [
+        () => new Promise((done) => { late = done; }),
+        () => ({ conversationId: CHAT }),
+        () => reply(504, { message: 'Zaman aşımı' }),
+        () => reply(504, { message: 'Zaman aşımı' }),
+      ];
+      const { api } = open(ready, { 'POST /ai/monthly-advice': () => answers.shift()!(), [`GET /ai/conversations/${CHAT}`]: { id: CHAT, title: 'Aylık öneri', messages: [] } });
+      const sent = () => api.find('POST', '/ai/monthly-advice').map((c) => (c.body as { requestId: string }).requestId);
+      await start();
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      await tab('Dış asistan bağlantısı');
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Geçmiş bir ay için öneri' })).toBeNull());
+      await tab('Özetler ve bildirimler');
+      await start();
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveAttribute('data-search', `?sekme=asistan&sohbet=${CHAT}`));
+      await tab('Özetler ve bildirimler');
+      await start();
+      await waitFor(() => expect(sent()).toHaveLength(3));
+      await waitFor(async () => expect((await past()).getByRole('button', { name: 'Öneriyi hazırla' })).toBeEnabled());
+      await act(async () => {
+        late({ conversationId: CHAT });
+        await new Promise((done) => setTimeout(done, 100));
+      });
+      await start();
+      await waitFor(() => expect(sent()).toHaveLength(4));
+      const [a, a2, b, b2] = sent();
+      expect(a2).toBe(a);
+      expect(b).not.toBe(a);
+      expect(b2).toBe(b);
+    });
+
     it('hazırlanırken başka sekmeye geçen kişi oradan alınmaz', async () => {
       let finish = (_: unknown) => {};
       const { api } = open(ready, { 'POST /ai/monthly-advice': () => new Promise((done) => { finish = done; }) });

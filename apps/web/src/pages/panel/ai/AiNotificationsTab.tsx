@@ -91,9 +91,12 @@ function PastMonthForm({ branches, choices }: { branches: Branch[]; choices: Non
     return () => { shown.current = false; };
   }, []);
   const prepare = useMutation({
-    mutationFn: (choice: PastMonth) => api.post<{ conversationId: string }>('/ai/monthly-advice', { requestId: heldRequestId(accountId, choice), ...choice }),
-    onSuccess: async ({ conversationId }, choice) => {
-      releaseRequestId(accountId, choice);
+    mutationFn: async (choice: PastMonth) => {
+      const requestId = heldRequestId(accountId, choice);
+      return { requestId, ...(await api.post<{ conversationId: string }>('/ai/monthly-advice', { requestId, ...choice })) };
+    },
+    onSuccess: async ({ conversationId, requestId }, choice) => {
+      releaseRequestId(accountId, choice, requestId);
       await Promise.all(AI_INVALIDATE.map((k) => client.invalidateQueries({ queryKey: [k] })));
       // Kişi bu arada başka sekmeye ya da hesaba geçtiyse oradan alınmaz; öneri sohbet listesinde durur.
       if (shown.current) navigate(`${AI_PATH}?sekme=asistan&sohbet=${conversationId}`);

@@ -12,13 +12,19 @@ const PREFIX = 'ik.aylik-oneri:';
 const memory = new Map<string, string>();
 const keyOf = (accountId: string | null, { branchId, month, comment }: PastMonth) => PREFIX + JSON.stringify([accountId, branchId, month, comment]);
 
+function read(key: string): string | null {
+  const id = memory.get(key);
+  if (id) return id;
+  try {
+    return sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
 export function heldRequestId(accountId: string | null, choice: PastMonth): string {
   const key = keyOf(accountId, choice);
-  let id = memory.get(key) ?? null;
-  try {
-    id ??= sessionStorage.getItem(key);
-  } catch { /* yalnız bellek */ }
-  id ??= newOpId();
+  const id = read(key) ?? newOpId();
   memory.set(key, id);
   try {
     sessionStorage.setItem(key, id);
@@ -26,8 +32,10 @@ export function heldRequestId(accountId: string | null, choice: PastMonth): stri
   return id;
 }
 
-export function releaseRequestId(accountId: string | null, choice: PastMonth) {
+/** `id`: sonucu alınan istek. Geç gelen eski sonuç, sonradan açılmış isteğin kimliğini silmez. */
+export function releaseRequestId(accountId: string | null, choice: PastMonth, id: string) {
   const key = keyOf(accountId, choice);
+  if (read(key) !== id) return;
   memory.delete(key);
   try {
     sessionStorage.removeItem(key);
