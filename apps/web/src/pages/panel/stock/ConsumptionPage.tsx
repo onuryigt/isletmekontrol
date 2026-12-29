@@ -50,7 +50,9 @@ const SORT_KEYS = ['product', 'consumption', 'value', 'purchase'] as const;
 function ConsumptionTable({ filter }: { filter: Record<string, string | undefined> }) {
   const report = useConsumption(filter);
   const [sort, onSort] = useSort(SORT_KEYS, { key: 'value', dir: 'desc' });
-  const d = report.data;
+  // Süzgeç değişince önceki yanıt yeni seçimin altında durmaz.
+  const loading = report.isPending || report.isPlaceholderData;
+  const d = loading ? undefined : report.data;
   const rows = useMemo(
     () =>
       d
@@ -58,7 +60,7 @@ function ConsumptionTable({ filter }: { filter: Record<string, string | undefine
         : [],
     [d, sort],
   );
-  if (report.isPending) return <Loading />;
+  if (loading) return <Loading />;
   if (!d) return <ErrorAlert error={report.error} />;
   return (
     <>
@@ -226,12 +228,14 @@ function UsageChart({ data, measure }: { data: UsageReport; measure: Measure }) 
 
 function UsageTable({ filter, period, onPeriod, businessId, warehouses }: { filter: Record<string, string | undefined>; period: UsagePeriod; onPeriod(p: UsagePeriod): void; businessId?: string; warehouses: { id: string; name: string; branchId: string }[] }) {
   const report = useUsage({ ...filter, period });
-  const d = report.data;
+  // Önceki dönemin ya da deponun rakamı ve düğmeleri yeni seçimin altında durmaz.
+  const loading = report.isPending || report.isPlaceholderData;
+  const d = loading ? undefined : report.data;
   const access = useAccess();
   const canCount = can(access.data, 'STOCK_COUNT');
   const [measure, setMeasure] = useState<Measure>('actual');
   const [details, setDetails] = useState<string | null>(null);
-  const supported = d?.periodExport === true && can(access.data, 'STOCK_VIEW') && !report.isPlaceholderData && !report.isError;
+  const supported = d?.periodExport === true && can(access.data, 'STOCK_VIEW') && !report.isError;
   const exportPath = '/stock/usage/export' + stockQs({ ...filter, period, measure });
   const [counting, setCounting] = useState<{ productId: string; productName: string } | null>(null);
   const flagged = d?.items.filter((r) => r.overThreshold).length ?? 0;
@@ -263,7 +267,7 @@ function UsageTable({ filter, period, onPeriod, businessId, warehouses }: { filt
           {translate('{n} ürünün sapması %{pct} eşiğini aşıyor: sayım isteyin ya da reçetesini düzeltin.', { n: flagged, pct: d.threshold })}
         </Alert>
       )}
-      {report.isPending && <Loading />}
+      {loading && <Loading />}
       <ErrorAlert error={report.error} />
       {d &&
         (d.periods.length === 0 || !d.total ? (
