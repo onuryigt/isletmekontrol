@@ -27,7 +27,7 @@ import { numberFormat, t, tx } from '../../i18n';
 import { MemberLanguage } from './MemberLanguage';
 import { kurusOf } from '../../lib/finance';
 import { fmtDateTime, fmtMoney } from '../../lib/format';
-import { resultUnknown, withRequestId } from '../../lib/requestIds';
+import { requestHeld, resultUnknown, wasRepeat, withRequestId } from '../../lib/requestIds';
 import { useSession } from '../../lib/session';
 import { ArticlesCard, CouponsCard, Intro, type IntroItem, SuggestionBox } from './MemberAppMore';
 import { BadgesCard, CatalogSection, ContactConsentCard, OrderSection, ProfileCard, RateBox, SuggestionsCard, useExtras } from './MemberAppExtras';
@@ -417,7 +417,7 @@ function GiftCard({ session, me, onDone }: { session: string; me: Me; onDone(): 
           <TextField label={t('Alıcının kart kodu')} value={to} onChange={(e) => setTo(e.target.value)} inputMode="numeric" />
           <TextField label={type === 'STAMP' ? t('Damga') : t('Puan (TL)')} value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" />
           <TextField label={t('Not (isteğe bağlı)')} value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 140 } }} />
-          {send.isSuccess && <Alert severity="success">{t('Hediye gönderildi.')}</Alert>}
+          {send.isSuccess && (wasRepeat(send.data) ? <Alert severity="info">{t('Bu istek daha önce alınmıştı, ikinci kez yapılmadı.')}</Alert> : <Alert severity="success">{t('Hediye gönderildi.')}</Alert>)}
           <ErrorAlert error={send.error} />
           {lost && <Alert severity="info">{t('Hediye gitmiş olabilir. Aynı bilgilerle yeniden gönderin; ikinci kez gönderilmez.')}</Alert>}
           <Button variant="contained" disabled={!to || points <= 0 || (!lost && (points > me.member.balance || me.giftsLeftToday === 0)) || send.isPending} onClick={() => send.mutate()}>{lost ? t('Yeniden dene') : t('Gönder')}</Button>
@@ -442,10 +442,14 @@ function PayCard({ session, accepts, waiting, onDone }: { session: string; accep
   const [note, setNote] = useState('');
   const kurus = kurusOf(amount) ?? 0;
   const pay = useMutation({
+    // Dönen değer: bu basış önceki bir isteğin tekrarı mıydı. Basışın kendi beklemesi tekrar sayılmaz.
     mutationFn: async () => {
+      const content = ['pay', session, kurus, note];
+      const again = requestHeld(content);
       for (let left = PENDING_TRIES; ; left--) {
         try {
-          return await withRequestId(accepts, ['pay', session, kurus, note], (id) => api.post('/mobile-app/payments', { amount: kurus, note: note || null, ...id }, { account: false, headers: { 'x-member-session': session } }));
+          const paid = await withRequestId(accepts, content, (id) => api.post('/mobile-app/payments', { amount: kurus, note: note || null, ...id }, { account: false, headers: { 'x-member-session': session } }));
+          return again && wasRepeat(paid);
         } catch (err) {
           if (!accepts || !isPending(err) || left <= 1) throw err;
           await new Promise((done) => setTimeout(done, PENDING_WAIT_MS));
@@ -462,7 +466,7 @@ function PayCard({ session, accepts, waiting, onDone }: { session: string; accep
         <Alert severity="warning">{t('Deneme kipi: gerçek tahsilat yapılmaz.')}</Alert>
         <TextField label={t('Tutar (TL)')} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
         <TextField label={t('Not (ör. Masa 4)')} value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 140 } }} />
-        {pay.isSuccess && <Alert severity="success">{t('Ödeme alındı.')}</Alert>}
+        {pay.isSuccess && (pay.data ? <Alert severity="info">{t('Bu istek daha önce alınmıştı, ikinci kez yapılmadı.')}</Alert> : <Alert severity="success">{t('Ödeme alındı.')}</Alert>)}
         {isPending(pay.error) ? <Alert severity="info">{t('Ödemenin sonucu bekleniyor. Yeni ödeme başlatmayın; sonuç burada görünür.')}</Alert> : <ErrorAlert error={pay.error} />}
         {lost && !isPending(pay.error) && <Alert severity="info">{t('Ödeme alınmış olabilir. Aynı tutar ve notla yeniden deneyin; ikinci kez alınmaz.')}</Alert>}
         {waiting.length > 0 && (

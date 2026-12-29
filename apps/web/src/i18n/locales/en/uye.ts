@@ -31,6 +31,7 @@ const dict: Dictionary = {
   'Bildirimler açık ({n} cihaz).': 'Notifications on. Devices: {n}.',
   'Bildirimleri aç': 'Enable notifications',
   'Bu bağlantı masaya ait değil. Masadaki QR kodu okutun.': 'This link is not for a table. Scan the QR code on your table.',
+  'Bu istek daha önce alınmıştı, ikinci kez yapılmadı.': 'This request had already been received; it was not done a second time.',
   'Bu işletmenin üyelik ve puan takibi için adımı ve kart hareketlerimi kaydetmesine izin veriyorum.': 'I allow this business to record my name and card activity to manage my membership and track my points.',
   'Bu kod zaten kuponlarınızda.': 'This code is already in your coupons.',
   'Bu programda hediye edilecek puan yok.': 'This programme has no points to give away.',

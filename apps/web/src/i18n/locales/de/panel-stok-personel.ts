@@ -492,6 +492,7 @@ const dict: Dictionary = {
   'Bu hafta görev yok': 'Keine Aufgaben in dieser Woche',
   'Bu haftada gösterilenden fazla görev var. Şube ya da kişi seçerek daraltın.': 'In dieser Woche gibt es mehr Aufgaben als angezeigt. Grenzen Sie nach Filiale oder Person ein.',
   'Bu hesapta açık oturumu yok.': 'Keine offenen Sitzungen in diesem Konto.',
+  'Bu istek daha önce alınmıştı, ikinci kez yapılmadı.': 'Diese Anfrage war bereits eingegangen; sie wurde kein zweites Mal ausgeführt.',
   'Bu kademedeki üye: {n}': 'Mitglieder in dieser Stufe: {n}',
   'Bu kalem stok kartına bağlı değil. Bağlamak için önce faturayı düzenleyip kartını seçin.': 'Diese Zeile hat keine Lagerkarte. Bearbeiten Sie zuerst die Rechnung und wählen Sie die Karte.',
   'Bu kişiler, siz işaretlemedikçe pasife alınmaz.': 'Diese Personen werden nur deaktiviert, wenn Sie sie ankreuzen.',

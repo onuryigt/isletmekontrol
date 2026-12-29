@@ -51,6 +51,26 @@ describe('iadenin tekrarı ve geri dönmeyen para', () => {
     expect(sent(2)).not.toBe(sent(0));
   });
 
+  it('sunucu önceki iadeyi döndürürse yeni iade yapılmış gibi yazılmaz; sonraki iade yeni kimlikle gider', async () => {
+    post.mockRejectedValueOnce(new ApiError(0, 'Bağlantı koptu')).mockResolvedValueOnce({ duplicate: true, refund: { status: 'DONE' } }).mockResolvedValue({ refund: { status: 'DONE' } });
+    mount({ ...open, acceptsRequestId: true });
+    const press = async (n: number) => {
+      const go = await fill('14');
+      await waitFor(() => expect(go).toBeEnabled());
+      fireEvent.click(go);
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(n));
+    };
+    await press(1);
+    await screen.findByText(/ikinci kez iade edilmez/);
+    await press(2);
+    expect(await screen.findByText('Bu istek daha önce alınmıştı, ikinci kez yapılmadı.')).toBeInTheDocument();
+    expect(screen.queryByText('Kısmi iade yapıldı.')).toBeNull();
+    await press(3);
+    expect(await screen.findByText('Kısmi iade yapıldı.')).toBeInTheDocument();
+    expect(sent(1)).toBe(sent(0));
+    expect(sent(2)).not.toBe(sent(0));
+  });
+
   it('kesin ret kimliği bırakır; aynı iade yeni kimlikle denenir', async () => {
     post.mockRejectedValue(new ApiError(409, 'Kart kapalı', 'REFUND_FAILED'));
     mount({ ...open, acceptsRequestId: true });

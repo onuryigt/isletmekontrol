@@ -13,6 +13,12 @@ const held = new Map<string, string>();
 /** Sonuç belli değil: ağ ya da sunucu hatası, ya da ödeme kuruluşu henüz yanıt vermedi. */
 export const resultUnknown = (err: unknown): boolean => answerLost(err) || (err instanceof ApiError && err.code === 'PAYMENT_PENDING');
 
+/** Sunucu yeni işlem yapmadı, önceki isteğin sonucunu döndürdü: ekran bunu yeni işlem gibi bildirmez. */
+export const wasRepeat = (result: unknown): boolean => (result as { duplicate?: boolean } | null | undefined)?.duplicate === true;
+
+/** Bu içeriğin sonucu belirsiz bir isteği duruyor mu. */
+export const requestHeld = (content: readonly unknown[]): boolean => held.has(JSON.stringify(content));
+
 /** `accepts` yoksa (eski sunucu) kimlik gönderilmez. */
 export async function withRequestId<T>(accepts: boolean | undefined, content: readonly unknown[], call: (extra: { clientRequestId?: string }) => Promise<T>): Promise<T> {
   if (!accepts) return call({});
