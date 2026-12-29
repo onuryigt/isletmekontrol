@@ -16,7 +16,7 @@ import { QUEUEABLE_COMMANDS } from './rebase';
 import { kitchenSend } from './kitchenGuard';
 import { forgetSent, loadKit, saveKit } from './localPrint';
 import { ApiError } from '../../../api/client';
-import { fmtRecordedMoney } from '../../../lib/format';
+import { fmtRecordedMoney, recordedCurrency } from '../../../lib/format';
 import { type PrintDriver, type PrintJob, PrintQueue, printJobId, statusFromServer } from './printQueue';
 import type { StaffSession, Ticket, TicketCommand } from '../../../lib/pos';
 import { cachedMenuRevision, POS_PACKAGE_KEY, readCachedPackage, readTerminalToken } from '../../../lib/posTerminal';
@@ -300,6 +300,7 @@ export class OfflineRuntime {
   private waitingForFirstReply = false;
   get running() { return this.started; }
   terminalId = '';
+  private terminalCurrency?: string;
   private hubOwner = '';
   staff: { membershipId: string; name: string } | null = null;
   policy: OfflinePolicy = DEFAULT_OFFLINE_POLICY;
@@ -406,6 +407,7 @@ export class OfflineRuntime {
       cloudPayment: async (e, phase) => {
         const terminalId = this.terminalId;
         const originTerminalId = e.origin.terminalId;
+        const paymentCurrency = this.terminalCurrency;
         if (e.cmd?.type !== 'PAY' || !e.cmd.amount || !originTerminalId || !terminalId) return false;
         const { amount, paymentMethodId, expectedRemaining } = e.cmd;
         const receiptKey = 'cloudReceipt:' + terminalId;
@@ -472,7 +474,7 @@ export class OfflineRuntime {
             if (this.terminalId !== terminalId || !this.db.persistent || !paymentMethodId || !expectedRemaining || amount <= 0) return false;
             // Ana kasa bu adisyonu hiç görmemiş olabilir. Yalnız doğrulama kaydı oluştur.
             await this.printReviews.restore({
-              terminalId, originTerminalId, originTerminalName: e.origin.terminalName?.trim(), opId: e.opId, ticketId: e.ticketId, methodId: paymentMethodId, expectedRemaining,
+              terminalId, paymentCurrency, originTerminalId, originTerminalName: e.origin.terminalName?.trim(), opId: e.opId, ticketId: e.ticketId, methodId: paymentMethodId, expectedRemaining,
               membershipId: e.membershipId, staffName: e.staffName, ticket: this.ticketName(e.ticketId),
               card: true, confirmation: true, amount, at: new Date().toISOString(), external: 'CHARGED',
             });
@@ -513,7 +515,7 @@ export class OfflineRuntime {
           }
         }
         await this.printReviews.begin({
-          terminalId, originTerminalId, originTerminalName: e.origin.terminalName?.trim(), opId: e.opId, ticketId: e.ticketId, methodId: e.cmd.paymentMethodId, expectedRemaining: e.cmd.expectedRemaining,
+          terminalId, paymentCurrency, originTerminalId, originTerminalName: e.origin.terminalName?.trim(), opId: e.opId, ticketId: e.ticketId, methodId: e.cmd.paymentMethodId, expectedRemaining: e.cmd.expectedRemaining,
           membershipId: e.membershipId, staffName: e.staffName, ticket: this.ticketName(e.ticketId),
           card: true, confirmation: true, amount, at: new Date().toISOString(),
         });
@@ -524,7 +526,9 @@ export class OfflineRuntime {
       cloudReachable: () => !this.conn.offline,
       outbox: this.outbox,
       relayLog: idbRelayLog(this.db),
-      enqueueRelayed: async (e) => {
+      enqueueRelayed: async (incoming) => {
+        // Ana kasa kendi şubesinin birimini kaydeder. Sonraki ayar değişikliği eski tutarı değiştirmez.
+        const e = incoming.cmd?.type === 'PAY' ? { ...incoming, paymentCurrency: this.terminalCurrency } : incoming;
         try {
           await this.engine.enqueue(e);
           if (e.hubUnverified && e.cmd?.type === 'PAY') this.unverifiedPayment(e, !!e.hubOtherTill);
@@ -877,7 +881,8 @@ export class OfflineRuntime {
     this.noteDrawer('closed');
   }
 
-  setTerminal(id: string, scope?: { accountId?: string; businessId?: string }) {
+  setTerminal(id: string, scope?: { accountId?: string; businessId?: string; currency?: string }) {
+    this.terminalCurrency = id ? recordedCurrency(scope?.currency) ?? undefined : undefined;
     const owner = JSON.stringify([scope?.accountId, scope?.businessId, id]);
     if (id === this.terminalId && owner === this.hubOwner) return;
     this.pendingReports = [];
