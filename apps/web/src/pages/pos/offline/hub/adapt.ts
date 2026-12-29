@@ -272,6 +272,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     ownerMembershipId: base.ownerMembershipId !== undefined ? base.ownerMembershipId : base.waiterMembershipId ?? undefined,
     ...(base.tempNumber ? { tempNumber: base.tempNumber } : {}),
     ...(base.number ? { number: base.number } : {}),
+    ...(base.status === 'OPEN' && !base.tempNumber && base.version > 0 ? { serverVersion: base.version } : {}),
     version: base.version + entries.length,
     ...(projected?.hubAdjustedAdds?.length ? { adjustedAdds: projected.hubAdjustedAdds } : {}),
     lines,

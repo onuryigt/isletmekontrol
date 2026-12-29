@@ -53,9 +53,10 @@ export function withLocalTickets(
   knownTicket?: (id: string) => Pick<Ticket, 'status' | 'version'> | undefined,
 ): FloorView | null {
   if (!floor) return null;
-  const closed = closedIds(entries);
+  const pending = closedIds(entries);
+  const closed = new Set(pending);
   // Eşitleme kapanış yanıtını kuyruğu silmeden önce saklar. Ana kasanın
-  // sürümü yerel işlemleri de sayar, yalnız sunucu planıyla sürüm kıyaslanır.
+  // sürümü yerel işlemleri de sayar, bu yüzden eski plan satırını önce çıkar.
   if (knownTicket) {
     const check = (ticket: FloorTicket) => {
       const known = knownTicket(ticket.id);
@@ -68,7 +69,12 @@ export function withLocalTickets(
   // Ana kasanın geciken kopyası, bu cihazda kapanmış adisyonu yeniden açmasın.
   const current = hub.filter(t => {
     const known = knownTicket?.(t.id);
-    return !closed.has(t.id) && (!known || known.status === 'OPEN');
+    if (pending.has(t.id)) return false;
+    if (!known || known.status === 'OPEN') return true;
+    // Yalnız görünürlük: kuyruktaki işlemleri sayan version tek başına
+    // yeniden açılış kanıtı değildir. Tahsilatın doğrulaması değişmez.
+    return (known.status === 'PAID' || known.status === 'MERGED') && typeof t.serverVersion === 'number' &&
+      Number.isSafeInteger(t.serverVersion) && t.serverVersion > known.version && t.serverVersion <= t.version;
   });
   const plan = withHubTickets(localPlan(floor, entries, closed), current);
   const conflicts = new Set(entries.filter(isPaymentConflict).map(e => e.ticketId));

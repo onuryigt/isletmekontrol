@@ -134,6 +134,7 @@ const offlineError = () => new ApiError(0, OFFLINE_TEXT, 'OFFLINE');
 let flowSeq = 0;
 
 export interface TicketOpsDeps {
+  discountMenu?: import('./categoryDiscount').DiscountMenu | null;
   currency?: string;
   opsState: OpsState;
   api: PosApi;
@@ -654,7 +655,7 @@ export function useTicketOps(d: TicketOpsDeps) {
     layer = <TicketMenuDialog ticket={server} ops={ops} tableSales={d.tableSales} canAssignWaiter={d.canAssignWaiter} canUseLoyalty={!!d.onLoyalty} undo={undoItem} blocked={blocked} onPick={pickTicket} onClose={close} />;
   } else if (flow?.kind === 'bulk' && server && ops && server.id === flow.id && flow.member === d.membershipId) {
     const changed = 'Adisyon değişti. Kalemleri yeniden seçin.';
-    layer = <BulkLinesDialog ticket={server} ops={ops} settings={s} onClose={close}
+    layer = <BulkLinesDialog ticket={server} menu={d.discountMenu} ops={ops} settings={s} onClose={close}
       blocked={blocked ?? (server.version !== flow.version ? changed : null)}
       submit={async (cmd, summary) => {
         const now = depsRef.current;
@@ -691,6 +692,10 @@ export function useTicketOps(d: TicketOpsDeps) {
     const add = !line && flow.add;
     layer = (
       <DiscountDialog
+        lines={line ? [line] : server.lines}
+        menu={d.discountMenu}
+        additional={!!add}
+        ticketPromo={!!server.promoTotal}
         title={line ? `${line.name}: indirim` : `Adisyon #${server.number}: ${add ? 'ek indirim' : 'indirim'}`}
         scope={line ? 'LINE' : 'TICKET'}
         base={line ? (line.displayTotal ?? line.total) : Math.max(0, ticketDiscountBase(server) - (add ? server.discount?.amount ?? 0 : 0))}

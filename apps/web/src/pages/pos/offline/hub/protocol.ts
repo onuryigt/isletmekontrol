@@ -243,6 +243,8 @@ export interface HubLease {
 }
 
 export interface HubTicket {
+  /** Kuyruk eklenmeden önceki açık sunucu adisyonunun sürümü. Eski ana kasada yok. */
+  serverVersion?: number;
   openedAt?: string;
   ownerMembershipId?: string | null;
   /** Bu adisyona sunucuda işlenmiş istemci komutları. */
