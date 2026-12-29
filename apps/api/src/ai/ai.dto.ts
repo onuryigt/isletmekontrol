@@ -67,6 +67,8 @@ export class AskDto {
   @IsOptional() @ValidateNested() @Type(() => AttachmentDto) attachment?: AttachmentDto;
   /** Yanıtın ayrıntısı: kısa, dengeli ya da ayrıntılı (yanıt uzunluğu ve yönerge). */
   @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high';
+  /** Bu soru sohbetteki hangi sorunun düzenlenmiş hâli; yalnız etiket içindir, yanıtı değiştirmez. */
+  @IsOptional() @IsUUID() editedFrom?: string;
 }
 
 /** Arka planda yanıtlanan soru. `requestId`: yinelenen istek aynı işi döndürür. */

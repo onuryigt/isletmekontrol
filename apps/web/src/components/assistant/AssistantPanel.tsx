@@ -284,6 +284,7 @@ function MessageBubble({ m, turn, superseded, models = [], onPick, onRate, disab
           </Stack>
         )}
       </Box>
+      {mine && m.editedFrom && <Typography variant="caption" color="text.secondary" component="div" sx={{ textAlign: 'end' }}>{translate('Düzenlendi')}</Typography>}
       {turn && <TurnCost answer={turn} />}
       {!mine && (
         <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 0.5, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -329,7 +330,7 @@ function MessageBubble({ m, turn, superseded, models = [], onPick, onRate, disab
   );
 }
 
-type AskBody = { text: string; tool?: string; conversationId?: string; model?: string; effort?: AiEffort; attachment?: { name: string; text: string } };
+type AskBody = { text: string; /** Düzenlenen sorunun kimliği. */ editedFrom?: string; tool?: string; conversationId?: string; model?: string; effort?: AiEffort; attachment?: { name: string; text: string } };
 type TopicTab = ConversationTopic | 'ALL' | 'ARCHIVE';
 
 /** Bu konuşmanın son tamamlanmış metin çifti; `back` 1 ise bir önceki.
@@ -618,6 +619,8 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
   const [rated, setRated] = useState<Record<string, 1 | -1 | null>>({});
   const dictation = useDictation((said) => said && setText((v) => `${v ? `${v} ` : ''}${said}`.slice(0, MAX_QUESTION)));
   const listening = dictation.listening;
+  /** Dinleme başlamadan önceki metin; dinlerken elle yazılırsa o metin. İptalde buna dönülür. */
+  const beforeDictation = useRef('');
   const [micCheck, setMicCheck] = useState(false);
   const rate = useMutation({
     mutationFn: (v: { id: string; rating: 1 | -1 }) => api.post<{ rating: 1 | -1 | null }>(`/ai/messages/${v.id}/rating`, { rating: v.rating }),
@@ -847,6 +850,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
       // Arka planda verilmeyen derinlik sohbette saklanandan alınır: seçim her zaman yazılır.
       ...(!body.tool && (background || effort !== 'medium') ? { effort } : {}),
       ...(!body.tool && attachment ? { attachment } : {}),
+      ...(!body.tool && editing && conversationId && body.text !== editing.question.content.trim() ? { editedFrom: editing.question.id } : {}),
     });
   };
   sendRef.current = send;
@@ -1223,6 +1227,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
               <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
                 <Typography variant="body2" color="error">{translate('Dinleniyor…')}</Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{dictation.interim}</Typography>
+                <Button sx={{ minHeight: 44, flexShrink: 0 }} aria-label={translate('Dinlemeyi iptal et')} onClick={() => { dictation.cancel(); setText(beforeDictation.current); inputRef.current?.focus(); }}>{translate('Vazgeç')}</Button>
               </Stack>
             )}
             {dictation.error && (
@@ -1241,6 +1246,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
               value={text}
               onChange={(e) => {
                 setText(e.target.value.slice(0, MAX_QUESTION));
+                beforeDictation.current = e.target.value.slice(0, MAX_QUESTION);
                 if (!e.target.value) setEditingId(null);
               }}
               onKeyDown={(e) => {
@@ -1267,7 +1273,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                       {dictation.supported && (
                         <Tooltip title={listening ? translate('Dinlemeyi bitir') : translate('Sesle sor')}>
                           <span>
-                            <IconButton aria-label={listening ? translate('Dinlemeyi bitir') : translate('Sesle sor')} color={listening ? 'error' : 'default'} onClick={listening ? dictation.stop : dictation.start} disabled={disabled || composingInvoice}>
+                            <IconButton aria-label={listening ? translate('Dinlemeyi bitir') : translate('Sesle sor')} color={listening ? 'error' : 'default'} onClick={listening ? dictation.stop : () => { beforeDictation.current = text; dictation.start(); }} disabled={disabled || composingInvoice}>
                               {listening ? <StopIcon fontSize="small" /> : <MicIcon fontSize="small" />}
                             </IconButton>
                           </span>

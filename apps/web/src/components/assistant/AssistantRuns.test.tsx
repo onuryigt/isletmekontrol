@@ -144,6 +144,22 @@ describe('Asistan yanıtı arka planda hazırlanır', () => {
     expect(panel.queryByText('Sağlayıcıya ulaşılamadı.')).toBeNull();
   });
 
+  it('hatanın teknik ayrıntısı kapalı gelir; açılınca kod, işlem no ve deneme sayısı okunur', async () => {
+    const failed = run({ status: 'FAILED', errorCode: 'AI_PROVIDER_UNREACHABLE', error: 'Sağlayıcıya ulaşılamadı.', attempts: 2, finishedAt: '2026-12-21T07:31:00.000Z' });
+    const { panel } = await open({ 'POST /ai/runs': reply(202, run()), 'GET /ai/runs/r1': failed });
+    await type(panel, 'Menümü sadeleştir');
+    const open_ = await panel.findByRole('button', { name: 'Teknik ayrıntı' });
+    expect(open_).toHaveAttribute('aria-expanded', 'false');
+    expect(panel.queryByText('AI_PROVIDER_UNREACHABLE')).toBeNull();
+    await userEvent.click(open_);
+    expect(open_).toHaveAttribute('aria-expanded', 'true');
+    const detail = panel.getByLabelText('Hatanın teknik ayrıntısı');
+    expect(detail).toHaveTextContent('Hata koduAI_PROVIDER_UNREACHABLE');
+    expect(detail).toHaveTextContent('İşlem nor1');
+    expect(detail).toHaveTextContent('Deneme sayısı2');
+    expect(detail).toHaveTextContent('Zaman');
+  });
+
   it.each([
     ['AI_CREDITS_EXHAUSTED', 'Kredi bitti.', false],
     ['AI_PROVIDER_CONTEXT_LIMIT', 'Soru modele sığmıyor.', true],

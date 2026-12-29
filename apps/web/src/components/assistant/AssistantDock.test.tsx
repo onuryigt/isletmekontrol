@@ -131,6 +131,35 @@ describe('sesle sorma', () => {
     expect(screen.getByRole('button', { name: 'Sesle sor' })).toBeInTheDocument();
   });
 
+  it('dinleme iptal edilince söylenen silinir, önceden yazılan metin geri gelir', async () => {
+    const made = speech();
+    start();
+    await openPanel();
+    const box = await screen.findByLabelText('Sorunuzu yazın');
+    await userEvent.type(box, 'Dünkü');
+    await userEvent.click(screen.getByRole('button', { name: 'Sesle sor' }));
+    act(() => made[0].onresult({ resultIndex: 0, results: [result('yanlış anlaşılan', true)] }));
+    expect(box).toHaveValue('Dünkü yanlış anlaşılan');
+    await userEvent.click(screen.getByRole('button', { name: 'Dinlemeyi iptal et' }));
+    expect(box).toHaveValue('Dünkü');
+    // İptalden sonra gelen söz yazılmaz.
+    act(() => made[0].onresult({ resultIndex: 1, results: [result('yanlış anlaşılan', true), result('geç kalan', true)] }));
+    expect(box).toHaveValue('Dünkü');
+    expect(screen.queryByText('Dinleniyor…')).toBeNull();
+  });
+
+  it('dinlerken elle yazılan, iptalde silinmez', async () => {
+    const made = speech();
+    start();
+    await openPanel();
+    const box = await screen.findByLabelText('Sorunuzu yazın');
+    await userEvent.click(screen.getByRole('button', { name: 'Sesle sor' }));
+    await userEvent.type(box, 'Elle');
+    act(() => made[0].onresult({ resultIndex: 0, results: [result('sesle', true)] }));
+    await userEvent.click(screen.getByRole('button', { name: 'Dinlemeyi iptal et' }));
+    expect(box).toHaveValue('Elle');
+  });
+
   it.each([
     ['not-allowed', /Mikrofon izni verilmedi/],
     ['audio-capture', /Mikrofon bulunamadı/],

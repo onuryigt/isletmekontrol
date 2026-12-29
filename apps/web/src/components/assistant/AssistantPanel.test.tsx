@@ -212,6 +212,29 @@ describe('Asistan günlük işleri', () => {
     expect(panel.getByRole('button', { name: 'Soruyu düzenle' })).toBeVisible();
   });
 
+  it('düzenlenen soru hangi sorudan geldiğini bildirir ve "Düzenlendi" yazar', async () => {
+    const q = { ...messages[0]!, id: 'q', role: 'USER', content: 'Bugün ciro ne?', createdAt: '2026-12-21T07:10:00.000Z', sources: [], suggestions: null };
+    const a = { ...messages[0]!, createdAt: '2026-12-21T07:10:01.000Z', intent: 'free', suggestions: null };
+    const edited = [{ ...q, id: 'q2', content: 'Bugün ciro ne kadar?', editedFrom: 'q' }, { ...a, id: 'a2', questionId: 'q2' }];
+    let sent = 0;
+    const { panel, api } = await open({
+      'POST /ai/ask': () => ({ conversation: { id: 'chat' }, messages: sent++ ? edited : [q, a], credits: 0 }),
+      'GET /ai/conversations/chat': () => ({ id: 'chat', messages: sent > 1 ? [q, a, ...edited] : [q, a] }),
+    });
+    const box = panel.getByLabelText('Sorunuzu yazın');
+    await userEvent.type(box, 'Bugün ciro ne?{Enter}');
+    await userEvent.click(await panel.findByRole('button', { name: 'Soruyu düzenle' }));
+    expect(panel.queryByText('Düzenlendi')).toBeNull();
+    await userEvent.type(box, '{Backspace} kadar?{Enter}');
+    expect(await panel.findByText('Düzenlendi')).toBeVisible();
+    const bodies = api.find('POST', '/ai/ask').map((c) => c.body as Record<string, unknown>);
+    expect(bodies[0]).not.toHaveProperty('editedFrom');
+    expect(bodies[1]).toMatchObject({ text: 'Bugün ciro ne kadar?', editedFrom: 'q' });
+    // İlk soru yerinde ve etiketsiz durur.
+    expect(panel.getAllByText('Düzenlendi')).toHaveLength(1);
+    expect(panel.getByText('Bugün ciro ne?')).toBeVisible();
+  });
+
   it('son iki yanıt tarih ve modeliyle yan yana açılır; tek yanıtta düğme yoktur', async () => {
     const at = (min: string) => `2026-12-21T07:${min}:00.000Z`;
     const pair = (n: string, question: string, answer: string, model: string | null) => [
