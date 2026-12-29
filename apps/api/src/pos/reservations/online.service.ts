@@ -139,8 +139,15 @@ export class OnlineReservationsService {
     const soon = plus(now, OCCUPIED_WARNING);
     return starts.filter(({ at }) => {
       const end = plus(at, rules.durationMinutes);
-      const held = new Set(holds.filter((h) => h.startsAt < end && h.endsAt > at).flatMap((h) => h.tableIds));
-      return suggestTables(tables.filter((x) => !held.has(x.id) && !(at <= soon && occupied.has(x.id))), partySize).length > 0;
+      const overlapping = holds.filter((h) => h.startsAt < end && h.endsAt > at);
+      const held = new Set(overlapping.flatMap((h) => h.tableIds));
+      let free = tables.filter((x) => !held.has(x.id) && !(at <= soon && occupied.has(x.id)));
+      // Masası seçilmeden onaylanan rezervasyon da yer ister: önerilecek masalar onun için ayrılmış sayılır, kalabalık önce.
+      for (const h of overlapping.filter((x) => x.status === 'CONFIRMED' && !x.tableIds.length).sort((a, b) => b.partySize - a.partySize)) {
+        const taken = suggestTables(free, h.partySize);
+        free = free.filter((x) => !taken.includes(x.id));
+      }
+      return suggestTables(free, partySize).length > 0;
     }).map((x) => x.time);
   }
   slots(token: string, dto: OnlineSlotsDto) {

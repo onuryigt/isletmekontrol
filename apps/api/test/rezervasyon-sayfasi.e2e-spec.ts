@@ -166,6 +166,18 @@ describe('internetten rezervasyon', () => {
     await save();
   });
 
+  it('masası seçilmeden onaylanan rezervasyon da yer tutar: son masa gidince saat önerilmez', async () => {
+    const day = later(8);
+    const book = (extra: object) => api(manager, A).post(panel()).send({ clientRequestId: randomUUID(), name: 'Masasız', partySize: 2, day, time: '19:00', ...extra }).expect(201);
+    await book({});
+    expect((await slots(day)).times).toContain('19:00');
+    await book({ tableIds: [T.M1] });
+    const { times } = await slots(day);
+    expect(times).not.toContain('19:00');
+    expect(times).toContain('21:00');
+    expect((await ask({ day, phone: '0532 700 00 11' }, 409)).code).toBe('RESERVATION_SLOT_TAKEN');
+  });
+
   it('modül şubede kapalıysa sayfa da kapanır', async () => {
     await db.query(`INSERT INTO branch_module_policies (account_id, branch_id, revision, blocked) VALUES ($1, $2, 1, '{RESERVATION}') ON CONFLICT (account_id, branch_id) DO UPDATE SET blocked = '{RESERVATION}'`, [A.accountId, A.branchId]);
     await web().get('/public/rezervasyon/' + token).expect(403);

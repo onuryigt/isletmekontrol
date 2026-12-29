@@ -190,7 +190,7 @@ Silme ekranında "kişinin bütün izleri silindi" denmemelidir.
 
 ## 8. Misafirin internet sayfası
 
-Şube başına herkese açık bir sayfa. Misafir kişi, gün ve boş saat seçer, ad ve telefonla istek bırakır. İstek `PENDING` açılır, **masa tutmaz**; personel onaylayınca kesinleşir. Sayfa kapalı gelir. Listede bu kayıtlarda `online: true` vardır.
+Şube başına herkese açık bir sayfa. Misafir kişi, gün ve boş saat seçer, ad ve telefonla istek bırakır. İstek `PENDING` açılır, **masa tutmaz**; personel onaylayınca kesinleşir. Masası seçilmeden onaylanan rezervasyon da boş saat hesabında yer tutar: kişi sayısına yetecek masalar onun için ayrılmış sayılır. Sayfa kapalı gelir. Listede bu kayıtlarda `online: true` vardır.
 
 **Ayar (panel).** `GET` ve `PUT /pos/reservations/:branchId/page`. Okumak `POS_RESERVATION`, değiştirmek `POS_MANAGE` ister (`canEdit`).
 

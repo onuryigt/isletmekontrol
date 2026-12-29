@@ -548,6 +548,8 @@ async function rejoin(env: OpsEnv, kept: LineRow, piece: LineRow, live: LineRow[
   await env.tx.posTicketLine.delete({ where: { id: piece.id } });
 }
 
+const NO_LINE_DISCOUNT = { discountType: null, discountValue: null, discountMaxAmount: null, discountName: null, discountReason: null, discountId: null, discountByName: null };
+
 async function treat(env: OpsEnv) {
   const { tx, ctx, dto } = env;
   let line = topLine(env, dto.lineId);
@@ -563,7 +565,7 @@ async function treat(env: OpsEnv) {
   }
   // POS-4b: ikram edilen adedin reçete maliyeti (opsiyon ve menü bileşenleri dahil; reçete yoksa boş).
   const cost = await treatCostOf(tx, ctx.businessId, subtree(env.live, line.id));
-  await tx.posTicketLine.update({ where: { id: line.id }, data: { treat: true, treatReason: r.reason, treatNote: r.note, treatedByName: ctx.staffName, treatCost: cost, discountType: null, discountValue: null, discountMaxAmount: null, discountName: null, discountReason: null, discountId: null, discountByName: null } });
+  await tx.posTicketLine.update({ where: { id: line.id }, data: { treat: true, treatReason: r.reason, treatNote: r.note, treatedByName: ctx.staffName, treatCost: cost, ...NO_LINE_DISCOUNT } });
   env.event.amount = amount;
   return { lineId: line.id, name: line.name, quantity: qty, amount, cost, reason: r.reason, ...(r.note ? { note: r.note } : {}) };
 }
@@ -634,8 +636,10 @@ export function ticketDiscounts(t: Pick<PosTicket, 'discountType' | 'discountVal
   return [{ id: 'FIRST', type: t.discountType as ExtraDiscount['type'], value: t.discountValue ?? 0, maxAmount: t.discountMaxAmount, name: t.discountName, reason: t.discountReason, discountId: t.discountId, byName: t.discountByName }, ...extraDiscountsOf(t.extraDiscounts)];
 }
 
+const priceable = (live: LineRow[]) => live.map((l) => ({ ...l, quantity: Number(l.quantity), promoAmount: l.parentLineId ? 0 : l.promoDiscount }));
+
 const ticketPricing = (env: OpsEnv, over: PriceTicket = {}) =>
-  priceTicket(env.live.map((l) => ({ ...l, quantity: Number(l.quantity), promoAmount: l.parentLineId ? 0 : l.promoDiscount })), { ...env.t, ...over, promoAmount: env.t.promoDiscount });
+  priceTicket(priceable(env.live), { ...env.t, ...over, promoAmount: env.t.promoDiscount });
 
 const notForItem = (name: string) => bad('POS_DISCOUNT_NOT_FOR_ITEM', tmsg('"{name}" indirimi bu ürünlerde geçerli değil.', { name }));
 
@@ -693,6 +697,32 @@ async function capShares(env: OpsEnv, ids: string[]): Promise<Map<string, number
   for (const l of others) if (l.discountMaxAmount !== amountOf(l)) await tx.posTicketLine.update({ where: { id: l.id }, data: { discountMaxAmount: amountOf(l) } });
   const shares = allocate(left, amounts);
   return new Map(picked.map((l, i) => [l.id, shares[i]]));
+}
+
+/**
+ * Silinen ya da taşınan kalem geri gelince adisyon sınırı yeniden tutturulur: o arada aynı indirim
+ * başka kaleme verildiyse dönen kalem yalnız kalan tutarı alır, kalan yoksa indirimsiz döner.
+ */
+async function fitCaps(tx: Tx, ticketId: string, returned: string[]) {
+  const live = await tx.posTicketLine.findMany({ where: { ticketId, removedAt: null }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] });
+  const capped = live.filter((l) => !l.parentLineId && !l.treat && l.discountId && l.discountMaxAmount !== null);
+  const back = capped.filter((l) => returned.includes(l.id));
+  if (!back.length) return;
+  const { tops } = priceTicket(priceable(live));
+  const amountOf = (l: LineRow) => tops.get(l.id)?.lineDiscount ?? 0;
+  const defs = await tx.posDiscount.findMany({ where: { id: { in: [...new Set(back.map((l) => l.discountId!))] } } });
+  for (const d of defs) {
+    if (d.type !== 'PERCENT' || d.maxAmount === null || !categoryRatesOf(d.categoryRates).length) continue;
+    const all = capped.filter((l) => l.discountId === d.id);
+    if (all.reduce((a, l) => a + l.discountMaxAmount!, 0) <= d.maxAmount) continue;
+    const mine = back.filter((l) => l.discountId === d.id);
+    const others = all.filter((l) => !mine.includes(l));
+    const left = Math.max(0, d.maxAmount - others.reduce((a, l) => a + amountOf(l), 0));
+    for (const l of others) if (l.discountMaxAmount !== amountOf(l)) await tx.posTicketLine.update({ where: { id: l.id }, data: { discountMaxAmount: amountOf(l) } });
+    const amounts = mine.map(amountOf);
+    const shares = left && amounts.some(Boolean) ? allocate(left, amounts) : amounts.map(() => 0);
+    for (const [i, l] of mine.entries()) await tx.posTicketLine.update({ where: { id: l.id }, data: shares[i] ? { discountMaxAmount: shares[i] } : NO_LINE_DISCOUNT });
+  }
 }
 
 async function discount(env: OpsEnv) {
@@ -1188,6 +1218,7 @@ async function undoRemove(env: OpsEnv) {
   } else {
     await tx.posTicketLine.updateMany({ where: { id: { in: rowIds } }, data: { removedAt: null, removedByName: null, removedByMembershipId: null, removeKind: null, removeReason: null, removeNote: null } });
   }
+  await fitCaps(tx, t.id, [kept?.id ?? root.id]);
   return { eventId: ev.id, undoneType: ev.type, lineId: kept?.id ?? root.id, name: root.name, quantity: qty, amount: ev.amount, ...(await approvalInfo(tx, ev.approvalId)) };
 }
 
@@ -1290,6 +1321,7 @@ async function undoMoveLines(env: OpsEnv, ev: EventRow) {
       if (kept && piece && Number(kept.quantity) === s.keptQty && (!s.kept || sameFingerprint(kept, s.kept))) await rejoin(env, kept, piece, live);
     }
   }
+  await fitCaps(tx, src.id, [...ids, ...(p.splits ?? []).map((s) => s.keptLineId)]);
   const srcData: Prisma.PosTicketUncheckedUpdateInput = p.emptied ? { status: 'OPEN', mergedIntoId: null, closedAt: null, closedByName: null } : {};
   // Taşımayla açılan hedef adisyon boş kaldıysa kapanır (masa boşalır).
   const left = await tx.posTicketLine.count({ where: { ticketId: dst.id, removedAt: null } });

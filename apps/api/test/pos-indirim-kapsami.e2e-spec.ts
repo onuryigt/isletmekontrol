@@ -97,6 +97,41 @@ describe('tanımlı indirimin kapsamı', () => {
     expect(await k.kit.cmd(k.W(), w, { type: 'DISCOUNT', discountId: id }, 403)).toMatchObject({ code: 'POS_APPROVAL_REQUIRED', amount: 5_500 });
   });
 
+  it('silinen ya da taşınan kalem geri alınınca kalan sınır kadar indirimle döner; hakkı kalmadıysa indirimsiz döner', async () => {
+    const id = (await create({ name: 'Geri alınan', value: 0, maxAmount: 3_000, categoryRates: [{ categoryId: drinks, value: 5_000 }, { categoryId: food, value: 5_000 }] })).body.id;
+    const back = async (type: 'VOID_LINE' | 'MOVE_LINES') => {
+      const t = (await run(await three(), { discountId: id })).ticket;
+      expect(t.discountTotal).toBe(3_000);
+      const cay = lineOf(t, 'Çay');
+      const gone = await k.kit.cmd(k.M(), t, type === 'VOID_LINE' ? { type, lineId: cay.id, reason: 'Yanlış giriş' } : { type, lines: [{ lineId: cay.id }], targetTicketId: (await k.ticketWith(k.M(), [[k.items.tatli, 1]])).id });
+      const more = (await k.kit.cmd(k.M(), gone.ticket, { type: 'ADD_ITEM', menuItemId: k.items.kebap, quantity: 1 })).ticket;
+      const again = (await run(more, { discountId: id, lineId: more.lines.find((l: any) => l.name === 'Kebap' && !l.discount).id })).ticket;
+      expect(again.discountTotal).toBe(3_000);
+      const undone = (await k.kit.cmd(k.M(), again, { type: type === 'VOID_LINE' ? 'UNDO_REMOVE' : 'UNDO_MOVE', eventId: gone.eventId })).ticket;
+      expect(undone.discountTotal).toBe(3_000);
+      expect(lineOf(undone, 'Çay').discount).toBeNull();
+      expect(undone.lines.filter((l: any) => l.name === 'Kebap').map((l: any) => l.discount.amount)).toEqual(again.lines.filter((l: any) => l.name === 'Kebap').map((l: any) => l.discount.amount));
+    };
+    await back('VOID_LINE');
+    await back('MOVE_LINES');
+    // Yer varsa kalem eski indirimiyle döner.
+    const t = (await run(await three(), { discountId: id })).ticket;
+    const gone = await k.kit.cmd(k.M(), t, { type: 'VOID_LINE', lineId: lineOf(t, 'Çay').id, reason: 'Yanlış giriş' });
+    const same = (await k.kit.cmd(k.M(), gone.ticket, { type: 'UNDO_REMOVE', eventId: gone.eventId })).ticket;
+    expect(lineOf(same, 'Çay').discount.amount).toBe(lineOf(t, 'Çay').discount.amount);
+    // Kalan sınır kalemin eski indiriminden azsa kalem kalanla döner: 17.500 − (15.000 + 1.000).
+    const wide = (await create({ name: 'Geniş geri alma', value: 0, maxAmount: 17_500, categoryRates: [{ categoryId: drinks, value: 5_000 }, { categoryId: food, value: 5_000 }] })).body.id;
+    const w = (await run(await three(), { discountId: wide })).ticket;
+    expect(w.discountTotal).toBe(17_000);
+    const out = await k.kit.cmd(k.M(), w, { type: 'VOID_LINE', lineId: lineOf(w, 'Çay').id, reason: 'Yanlış giriş' });
+    const extra = (await k.kit.cmd(k.M(), out.ticket, { type: 'ADD_ITEM', menuItemId: k.items.cay, quantity: 1 })).ticket;
+    const part = (await run(extra, { discountId: wide, lineId: lineOf(extra, 'Çay').id })).ticket;
+    expect(part.discountTotal).toBe(16_000);
+    const last = (await k.kit.cmd(k.M(), part, { type: 'UNDO_REMOVE', eventId: out.eventId })).ticket;
+    expect(last.lines.find((l: any) => l.id === lineOf(w, 'Çay').id).discount.amount).toBe(1_500);
+    expect(last.discountTotal).toBe(17_500);
+  });
+
   it('adisyon hangi indirim türünün uygulandığını söyler: aynı adlı iki tür ayrılır, elle girilen boştur', async () => {
     const rates = [{ categoryId: drinks, value: 1_000 }];
     const one = (await create({ name: 'Aynı ad', value: 0, categoryRates: rates })).body.id;
