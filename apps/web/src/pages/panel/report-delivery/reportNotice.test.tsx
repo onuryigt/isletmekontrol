@@ -78,8 +78,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.restoreAllMocks();
-  Reflect.deleteProperty(URL, 'createObjectURL');
-  Reflect.deleteProperty(URL, 'revokeObjectURL');
+  // Adres indirmeden bir saniye sonra bırakılır: taklit, sınama bitince de yerinde kalır.
   sessionStorage.removeItem(VIEW_KEY);
 });
 
