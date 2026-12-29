@@ -22,6 +22,7 @@
  * Adaylar arasında: haftalık hedefine en uzak olan, ana istasyonu uyan, bu
  * hafta en az çalışan önce gelir (eşitlikte ada göre).
  */
+import { tmsg } from '../i18n/msg';
 import { zonedInstant } from '../common/clock';
 import { addDays, checkAvailability, isoWeekday, localParts, SlotLike, WEEKDAY_LONG } from './availability';
 import { hoursText } from './shift-issues';
@@ -386,8 +387,16 @@ export function suggestWeek(input: SuggestInput): SuggestResult {
   };
 }
 
-/** Önerinin okunur özeti ("neden bu öneri" metninin kural tabanlı hali). */
-export function suggestionSummary(r: SuggestResult): string {
+/** Öneriyle birlikte de haftalık hedefine ulaşamayan kişi sayısı. */
+export const unmetTargets = (r: SuggestResult): number => r.people.filter((p) => p.targetMinutes !== null && p.plannedMinutes + p.suggestedMinutes < p.targetMinutes).length;
+
+/** Önerinin okunur özeti ("neden bu öneri" metninin kural tabanlı hali). `slots`: tanımlı hazır vardiya sayısı. */
+export function suggestionSummary(r: SuggestResult, slots: number): string {
+  const unmet = unmetTargets(r);
+  if (!r.items.length && !r.uncovered.length && unmet) {
+    // Haftalık hedef yalnız hazır vardiyalarla doldurulur.
+    return slots ? tmsg('Bu hafta için vardiya önerilemedi. Haftalık hedefi dolmayan kişi: {n}.', { n: unmet }) : tmsg('Hazır vardiya olmadığı için öneri yapılamadı. Önce hazır vardiya ekleyin.');
+  }
   if (!r.items.length && !r.uncovered.length) return 'Bu hafta için önerilecek vardiya yok: kadro kuralları karşılanmış ve haftalık hedefler dolu (ya da tanımlı değil).';
   const parts: string[] = [];
   const staffing = r.items.filter((i) => i.kind === 'STAFFING').length;

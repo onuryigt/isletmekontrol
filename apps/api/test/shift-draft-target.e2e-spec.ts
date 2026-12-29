@@ -142,6 +142,23 @@ describe('taslağa yazma: Plan öner ve şablon', () => {
       await db.query('DELETE FROM shift_drafts WHERE account_id = $1', [A.accountId]);
     });
 
+    it('geri alınacak taslağı kalmayan öneri geri alınamaz; önceki öneri geri alınabilir', async () => {
+      const apply = async (day: string) => (await api(mgr).post('/shift-suggestions/apply').send({ branchId: A.branchId, weekStart: week1, target: 'draft', items: [item(ayse, day)] }).expect(201)).body;
+      await apply(addDays(week1, 2));
+      await apply(addDays(week1, 3));
+      const list = async () => (await api(mgr).get(`/shift-suggestions?branchId=${A.branchId}`).expect(200)).body as { id: string; status: string; canUndo: boolean }[];
+      const [last, first] = await list();
+      expect([last.canUndo, first.canUndo]).toEqual([true, false]);
+      // Son önerinin taslağı onaylandı ya da silindi.
+      await db.query('DELETE FROM shift_drafts WHERE account_id = $1 AND starts_at = $2', [A.accountId, at(addDays(week1, 3), '09:00')]);
+      expect((await list()).slice(0, 2).map((r) => r.canUndo)).toEqual([false, true]);
+      const refused = (await api(mgr).post(`/shift-suggestions/${last.id}/undo`).expect(409)).body;
+      expect(refused.message).toBe('Geri alınacak vardiya kalmadı.');
+      expect((await list())[0].status).toBe('APPLIED');
+      expect((await api(mgr).post(`/shift-suggestions/${first.id}/undo`).expect(200)).body).toEqual({ id: first.id, removed: 1, kept: 0 });
+      await db.query('DELETE FROM shift_drafts WHERE account_id = $1', [A.accountId]);
+    });
+
     it('varsayılan yol değişmedi: target verilmezse vardiya yayınlanır', async () => {
       const res = await api(mgr).post('/shift-suggestions/apply').send({ branchId: A.branchId, weekStart: week1, items: [item(ayse, addDays(week1, 2))] }).expect(201);
       expect(res.body).toMatchObject({ created: 1, notified: false });

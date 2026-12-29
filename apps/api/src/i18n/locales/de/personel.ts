@@ -907,6 +907,9 @@ const sozluk: Record<string, string> = {
   "{adet} yeni görev": "{adet} neue Aufgaben",
   "{ad} izinli ama vardiyası duruyor": "{ad} ist im Urlaub, hat aber noch eine Schicht",
   "Vardiyayı kaldırın ya da başkasına verin.": "Entfernen Sie die Schicht oder geben Sie sie jemand anderem.",
+  "Hazır vardiya olmadığı için öneri yapılamadı. Önce hazır vardiya ekleyin.": "Kein Vorschlag möglich, da keine vorgefertigten Schichten vorhanden sind. Legen Sie zuerst eine an.",
+  "Bu hafta için vardiya önerilemedi. Haftalık hedefi dolmayan kişi: {n}.": "Für diese Woche konnten keine Schichten vorgeschlagen werden. Personen unter ihrem Wochenziel: {n}.",
+  "Geri alınacak vardiya kalmadı.": "Es gibt keine Schichten mehr, die rückgängig gemacht werden können.",
 };
 
 export default sozluk;
