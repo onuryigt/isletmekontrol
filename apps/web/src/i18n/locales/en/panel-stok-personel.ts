@@ -1643,6 +1643,7 @@ const dict: Dictionary = {
   'Seçmezseniz en eski borçtan başlanır.': 'If you select none, the oldest debt is paid first.',
   'Seçtiğim miktarlar': 'Quantities I choose',
   'Seçtiğim üyeler': 'Members I choose',
+  'Seçtiğiniz adisyon bu arada kapandı. Adisyonu ve tutarı yeniden seçin.': 'The check you selected has been closed in the meantime. Select the check and the amount again.',
   'Seçtiğiniz depodan hedef depoya giden malın fiyatı, maliyetine bu oran eklenerek önerilir. Kural değişince eski, hazırlanan ve yoldaki sevkiyatlar değişmez.': 'Goods sent from the selected warehouse to the target are priced at cost plus this percentage. Changing a rule does not affect past shipments or those being prepared or in transit.',
   'Seçtiğiniz şubenin günlük satış özeti ve riskleri.': 'Daily sales summary and risks for the branch you choose.',
   'Seçtiğiniz türde bildirim yok': 'No notifications of the selected type',
