@@ -991,6 +991,47 @@ describe('POS fişi: panelden düzeltme (POS-5)', () => {
   const restoreName = 'Nakit ödemesini geri al';
   const beforeRestore = { ...ticket().ticket, version: 7, payments: [...ticket().ticket.payments, deletedPayment] };
 
+  const dollarCash = { ...deletedPayment, paymentMethodId: 'cash', foreign: { code: 'EUR', rate: 1.25, amount: 2000 },
+    tendered: 2500, change: 500, tip: 0 };
+  const prior = { ...beforeRestore, payments: [beforeRestore.payments[0], dollarCash] };
+  const after = { ...prior, version: 8, paidTotal: 8000, remaining: 2000,
+    payments: [prior.payments[0], { ...dollarCash, status: 'SUCCESS' }] };
+  async function restoreReview(result: object) {
+    const user = userEvent.setup();
+    const { api } = renderApp(`/panel/fisler?fis=${SALE_P}`, { ...signedIn, routes: posRoutes({
+      [bySale]: ticket({ ticket: prior, currency: 'USD' }), [`POST ${restorePath}`]: { ticket: result },
+    }) });
+    await user.click(await screen.findByRole('button', { name: restoreName }));
+    const dialog = await screen.findByRole('dialog', { name: 'Silinen ödeme geri alınsın mı?' });
+    return { api, dialog, confirm: () => user.click(within(dialog).getByRole('button', { name: 'Geri al' })) };
+  }
+
+  it('panel geri alma onayı alınan döviz ile karşılığını gösterir', async () => {
+    const { dialog, confirm, api } = await restoreReview(after);
+    expect(dialog).toHaveTextContent('€20,00');
+    expect(dialog).toHaveTextContent('$25,00');
+    expect(dialog).toHaveTextContent('Para üstü $5,00');
+    await confirm();
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(api.find('POST', restorePath)).toHaveLength(1);
+    expect(screen.queryByText(/Ödeme doğrulanamadı/)).toBeNull();
+  });
+
+  it.each([
+    { payments: {} }, { payments: [null] }, { version: 7 }, { total: 10001 }, { paidTotal: 8001 }, { remaining: 0 }, { status: 'PAID' },
+    { pendingTotal: 100 }, ...[{ tip: 100 }, { paymentMethodId: 'other' }, { tendered: 2600 }, { change: 400 },
+      { foreign: { ...dollarCash.foreign, code: 'GBP' } }, { foreign: { ...dollarCash.foreign, rate: 1.26 } },
+      { foreign: { ...dollarCash.foreign, amount: 2001 } }].map(patch => ({
+        payments: [after.payments[0], { ...after.payments[1], ...patch }],
+      })),
+  ])('panel geri alma tutarsız yanıtı başarı saymaz %#', async patch => {
+    const { api, confirm } = await restoreReview({ ...after, ...patch });
+    await confirm();
+    await waitFor(() => expect(api.find('GET', bySale.slice(4)).length).toBeGreaterThan(1));
+    expect(screen.getByText(/Ödeme doğrulanamadı/)).toBeInTheDocument();
+    expect(api.find('POST', restorePath)).toHaveLength(1);
+  });
+
   it('silinen ödeme önce onay ister, çift tıklamada tek kayıt geri gelir ve fiş yenilenir', async () => {
     let current = beforeRestore;
     const user = userEvent.setup();
