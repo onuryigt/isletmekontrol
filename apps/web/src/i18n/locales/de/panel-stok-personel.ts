@@ -539,6 +539,8 @@ const dict: Dictionary = {
   'Bu adisyona puan yazılmamış.': 'Für diese Rechnung wurden keine Punkte gebucht.',
   'Bu adisyonda sadakat indirimi yok.': 'Kein Treuerabatt auf dieser Rechnung.',
   'Bu alan gerekli.': 'Dieses Feld ist erforderlich.',
+  'Bu arada {fiyat} oldu': 'Inzwischen auf {fiyat} geändert',
+  'Bu arada listeden çıkarıldı': 'Inzwischen aus der Liste entfernt',
   'Bu aralıkta alışveriş yapan üye yok': 'Kein Mitglied hat in diesem Zeitraum eingekauft',
   'Bu aralıkta bir kez gelen üye yok': 'Kein Mitglied kam in diesem Zeitraum genau einmal',
   'Bu aralıkta karşılaştırılacak kişi yok': 'In diesem Zeitraum gibt es niemanden zum Vergleichen',
