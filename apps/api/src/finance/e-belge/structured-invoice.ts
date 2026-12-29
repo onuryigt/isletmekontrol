@@ -3,8 +3,8 @@
  * işaretleri kullanılır (bkz. text-invoice.ts). Dışarı bağlanmaz, kredi harcamaz, sayfadaki kodu çalıştırmaz.
  */
 import {
-  AMOUNTS, amountTitles, bestTable, Cells, Column, columnOf, decodeText, draftFromText, draftOf, HEAD, headFromLines, headPairs, key,
-  MANY_DOCUMENTS, MAX_ROWS, MAX_TEXT_BYTES, NO_LINES, RawLine, tableLines, TextInvoiceError, TOO_BIG,
+  AMOUNTS, amountTitles, bestTable, Cells, Column, columnOf, decodeText, draftFromText, draftOf, HEAD, headFromLines, headReader, isFirm, key,
+  MANY_DOCUMENTS, MAX_ROWS, MAX_TEXT_BYTES, NO_LINES, PARTY, Party, partyOf, RawLine, tableLines, TextInvoiceError, TOO_BIG,
 } from './text-invoice';
 import type { InvoiceDraft } from './ubl';
 
@@ -41,9 +41,6 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
 const MAX_DEPTH = 8;
 const words = (k: string) => k.replace(/([\p{Ll}\d])(\p{Lu})/gu, '$1 $2');
-/** Alıcının (bizim) ad ve vergi numarası tedarikçi sanılmasın. */
-const BUYER = /^(alici|musteri|buyer|customer|receiver|recipient|bill to|ship to|sayin|fatura edilen)\b/;
-const SELLER = /^(satici|tedarikci|gonderen|seller|supplier|vendor)\b/;
 const GROSS = /^(is )?(kdv dahil( mi)?|(vat|tax) included|(prices )?includes? (vat|tax))$/;
 /** Başka nesnenin içinde tek başına anlam taşımayan adlar (`tax.name`, `payment.amount`). */
 const GENERIC: Column[] = ['productName', 'sellerCode', 'lineTotal'];
@@ -60,21 +57,30 @@ function columnFor(parent: string, name: string): Column | null {
   return alone && (owner === 'productName' || !GENERIC.includes(alone)) ? alone : null;
 }
 
-/** Nesnenin tanınan alanları; sığ olan önce gelir. İçindeki diziler (kalemler, ödemeler) sayılmaz. */
-function fields(node: Obj): { cells: Cells; gross: boolean } {
+/**
+ * Nesnenin tanınan alanları; sığ olan önce gelir. İçindeki diziler (kalemler, ödemeler) sayılmaz.
+ * Ad ve vergi numarası yalnız satıcının nesnesindeyse ya da alan adı satıcıyı söylüyorsa alınır; adı tanınmayan
+ * nesnedeki numara alıcının olabilir.
+ */
+function fields(node: Obj, title = ''): { cells: Cells; gross: boolean } {
   const cells: Cells = {};
   let gross = false;
-  let level: [string, Obj][] = [['', node]];
+  let level: [string, Obj, Party | null][] = [['', node, partyOf(title)]];
   for (let depth = 0; level.length && depth < MAX_DEPTH; depth += 1) {
-    const next: [string, Obj][] = [];
-    for (const [parent, obj] of level) {
+    const next: [string, Obj, Party | null][] = [];
+    for (const [parent, obj, side] of level) {
+      const labels = Object.entries(obj).filter(([, v]) => typeof v === 'string' || typeof v === 'number').map(([k]) => words(k));
+      const sides = labels.map((l) => (PARTY.includes(columnOf(l)!) || partyOf(l) === 'BUYER' ? partyOf(l) : null));
+      const own = side ?? (!sides.includes('BUYER') && (sides.includes('SELLER') || (!parent && labels.some(isFirm))) ? 'SELLER' : null);
       for (const [k, v] of Object.entries(obj)) {
         const name = words(k);
         if (isObj(v)) {
-          if (!BUYER.test(key(name))) next.push([name, v]);
+          const inner = partyOf(name) ?? side;
+          if (inner !== 'BUYER' || (side === 'BUYER' && !partyOf(name))) next.push([name, v, inner]);
         } else if (v === true) gross ||= GROSS.test(key(name));
         else if (typeof v === 'string' || (typeof v === 'number' && Math.abs(v) < 1e15)) {
           const column = columnFor(parent, name);
+          if (column && PARTY.includes(column) && (partyOf(name) ?? own) !== 'SELLER') continue;
           // JSON sayısının ondalığı bellidir: `1.125` bin yüz yirmi beş diye okunmasın.
           const cell = typeof v === 'number' && column && NUMERIC.includes(column) ? v.toFixed(6) : String(v).trim();
           if (column && cell) cells[column] ??= cell;
@@ -86,24 +92,25 @@ function fields(node: Obj): { cells: Cells; gross: boolean } {
   return { cells, gross };
 }
 
+interface Owner { name: string; obj: Obj }
 interface ItemList {
   path: string;
   lines: { cells: Cells; gross: boolean }[];
   /** Listeyi taşıyan nesneler, yakından uzağa. */
-  owners: Obj[];
+  owners: Owner[];
   score: number;
 }
 
-function itemLists(node: unknown, path: string, owners: Obj[], out: ItemList[]) {
+function itemLists(node: unknown, path: string, owners: Owner[], out: ItemList[], name = '') {
   if (owners.length > MAX_DEPTH || path.length > 1_000) return;
   if (Array.isArray(node)) {
-    const lines = node.slice(0, MAX_ROWS).filter(isObj).map(fields);
+    const lines = node.slice(0, MAX_ROWS).filter(isObj).map((l) => fields(l));
     const columns = new Set(lines.flatMap((l) => Object.keys(l.cells)));
     // Ad ve tutar tek başına kalem değildir: ödeme ya da vergi dökümü de böyledir.
     if (columns.has('productName') && ['quantity', 'unitPrice', 'grossPrice'].some((c) => columns.has(c))) out.push({ path, lines, owners, score: columns.size });
-    for (const v of node.slice(0, MAX_ROWS)) if (isObj(v)) itemLists(v, `${path}[]`, owners, out);
+    for (const v of node.slice(0, MAX_ROWS)) if (isObj(v)) itemLists(v, `${path}[]`, owners, out, name);
   } else if (isObj(node)) {
-    for (const [k, v] of Object.entries(node)) if (v && typeof v === 'object') itemLists(v, `${path}.${k}`, [node, ...owners], out);
+    for (const [k, v] of Object.entries(node)) if (v && typeof v === 'object') itemLists(v, `${path}.${k}`, [{ name, obj: node }, ...owners], out, words(k));
   }
 }
 
@@ -117,7 +124,7 @@ export function draftFromJson(data: unknown): InvoiceDraft {
     const head: Cells = {};
     let gross = false;
     for (const owner of l.owners) {
-      const f = fields(owner);
+      const f = fields(owner.obj, owner.name);
       gross ||= f.gross;
       for (const c of HEAD) if (f.cells[c] !== undefined) head[c] ??= f.cells[c];
       // Belgenin kendi `total` alanı; kalemlerle tutmazsa taslak zaten uyarır.
@@ -251,21 +258,7 @@ function draftFromHtml(html: string): InvoiceDraft {
   if (!top) throw new TextInvoiceError(NO_LINES);
 
   const raw: RawLine[] = [];
-  const values = new Map<Column, Set<string>>();
-  let buyer = false;
-  const readHead = (cells: string[]) => {
-    for (const c of cells) {
-      if (BUYER.test(key(c))) buyer = true;
-      else if (SELLER.test(key(c))) buyer = false;
-    }
-    for (const [c, v] of headPairs(cells)) {
-      if (buyer && (c === 'supplierName' || c === 'supplierTaxId')) continue;
-      if (!values.has(c)) values.set(c, new Set());
-      values.get(c)!.add(v);
-      if (c === 'documentNo' && /^(fatura|invoice)/.test(key(cells.join(' ')))) numbers.add(v);
-    }
-  };
-  const numbers = new Set<string>();
+  const reader = headReader();
   const layout = JSON.stringify(top.columns);
   for (const [i, rows] of tables.entries()) {
     // Sayfa sonunda bölünen kalem tablosu aynı başlıkla sürer.
@@ -273,18 +266,17 @@ function draftFromHtml(html: string): InvoiceDraft {
     if (own && JSON.stringify(own.columns) === layout) {
       const read = tableLines(own);
       raw.push(...read.raw);
-      read.rest.forEach(readHead);
+      read.rest.forEach(reader.read);
       continue;
     }
+    if (rows.length > 1) reader.section();
     for (const row of blocks[i]) {
-      if (row.some((c) => c.includes('\n'))) for (const c of row) for (const l of c.split('\n')) readHead([l]);
-      else readHead(row);
+      if (row.some((c) => c.includes('\n'))) for (const c of row) for (const l of c.split('\n')) reader.read([l]);
+      else reader.read(row);
     }
   }
-  if (numbers.size > 1) throw new TextInvoiceError(MANY_DOCUMENTS);
-  // Birden çok vergi numarasının hangisi satıcının belli değilse hiçbiri yazılmaz.
-  if ((values.get('supplierTaxId')?.size ?? 0) > 1) values.delete('supplierTaxId');
-  const head: Cells = Object.fromEntries([...values].map(([c, v]) => [c, [...v][0]]));
+  if (reader.documentNos.size > 1) throw new TextInvoiceError(MANY_DOCUMENTS);
+  const head = reader.head();
   headFromLines(head, raw);
   return draftOf(head, raw, amountTitles(top));
 }

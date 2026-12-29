@@ -87,6 +87,62 @@ export const columnOf = (v: string) => COLUMN_OF.get(key(v)) ?? COLUMN_OF.get(ke
 export const AMOUNTS: Column[] = ['unitPrice', 'grossPrice', 'discount', 'lineTotal', 'grossTotal', 'expectedTotal'];
 export const HEAD: Column[] = ['documentNo', 'documentDate', 'dueDate', 'supplierName', 'supplierTaxId', 'currency', 'expectedTotal'];
 
+/** Alıcının (bizim) ya da teslimatın bilgisini açan başlık ve alan adları. */
+const BUYER = /(^| )(alici\w*|musteri\w*|sayin|fatura (edilen|kesilen|adres\w*)|teslim (alan|alici|edilen|adresi|yeri)|teslimat\w*|sevk\w*|buyer|customer|client|receiver|recipient|consignee|bill(ed|ing)?( to)?|ship(ping|ped)?( to)?|deliver\w*)( |$)/;
+const SELLER = /(^| )(satici\w*|tedarikci\w*|gonderen|gonderici|duzenleyen|seller|supplier|vendor|issuer)( |$)/;
+export type Party = 'SELLER' | 'BUYER';
+/** Başlığın ya da alan adının gösterdiği taraf; belli değilse null. */
+export function partyOf(label: string): Party | null {
+  const k = key(label);
+  if (/(^| )musteri hizmet/.test(k)) return null;
+  return BUYER.test(k) ? 'BUYER' : SELLER.test(k) ? 'SELLER' : null;
+}
+/** Kime ait olduğu tek başına anlaşılmayan ad; başka tarafın altında yazmıyorsa satıcınındır. */
+export const isFirm = (label: string) => /^firma( adi)?$/.test(key(label));
+export const PARTY: Column[] = ['supplierName', 'supplierTaxId'];
+
+/**
+ * Satır satır belge bilgisi. Satıcının adı ve vergi numarası yalnız dayanağı varsa yazılır: satıcı başlığının altında,
+ * satıcı adını taşıyan alanda ya da alıcının numarası ayrıca yazılıysa ondan önceki tek numarada. Yanlış tarafı seçmek
+ * boş bırakmaktan kötüdür.
+ */
+export function headReader() {
+  const head: Cells = {};
+  const documentNos = new Set<string>();
+  const seller = new Set<string>();
+  const unknown = new Set<string>();
+  const buyer = new Set<string>();
+  let side: Party | null = null;
+  return {
+    documentNos,
+    /** Yeni bölüm: önceki satıcı başlığı artık geçerli sayılmaz. */
+    section() { if (side === 'SELLER') side = null; },
+    read(cells: string[]) {
+      const labels = cells.map((c) => c.replace(/:.*$/s, ''));
+      const sides = new Set(labels.map(partyOf));
+      if (sides.has('BUYER')) side = 'BUYER';
+      else if (sides.has('SELLER') || (side !== 'BUYER' && labels.some(isFirm))) side = 'SELLER';
+      for (const [c, v, label] of headPairs(cells)) {
+        if (!PARTY.includes(c)) {
+          head[c] ??= v;
+          if (c === 'documentNo' && /^(fatura|invoice)/.test(key(cells.join(' ')))) documentNos.add(v);
+          continue;
+        }
+        const owner = partyOf(label) ?? side;
+        if (c === 'supplierName') {
+          if (owner === 'SELLER') head.supplierName ??= v;
+        } else (owner === 'SELLER' ? seller : owner === 'BUYER' ? buyer : unknown).add(v);
+      }
+    },
+    head(): Cells {
+      const found = seller.size ? seller : buyer.size ? new Set([...unknown].filter((v) => !buyer.has(v))) : new Set<string>();
+      // Birden çok vergi numarasının hangisi satıcının belli değilse hiçbiri yazılmaz.
+      if (found.size === 1) head.supplierTaxId = [...found][0];
+      return head;
+    },
+  };
+}
+
 /** Tırnaklı alanları ayıran satır bölücü (tırnak içinde satır sonu desteklenir). */
 function table(text: string, sep: string): string[][] {
   const rows: string[][] = [[]];
@@ -191,13 +247,13 @@ export function bestTable(tables: Iterable<string[][]>): ItemTable | null {
 }
 
 /** `Fatura No: A1`, `Fatura No;A1` ya da `Fatura No;A1;Tarih;01.03.2027` satırındaki belge bilgisi. */
-export function headPairs(cells: string[]): [Column, string][] {
+export function headPairs(cells: string[]): [Column, string, string][] {
   const parts = cells.flatMap((c) => (/:/.test(c) ? [c.slice(0, c.indexOf(':')), c.slice(c.indexOf(':') + 1)] : [c])).map((c) => c.trim()).filter(Boolean);
-  const pairs: [Column, string][] = [];
+  const pairs: [Column, string, string][] = [];
   for (let i = 0; i + 1 < parts.length; i += 1) {
     const column = columnOf(parts[i]);
     if (!column || !HEAD.includes(column)) continue;
-    pairs.push([column, parts[i + 1]]);
+    pairs.push([column, parts[i + 1], parts[i]]);
     i += 1;
   }
   return pairs;
@@ -210,9 +266,13 @@ export function headFromLines(head: Cells, raw: RawLine[]) {
 }
 
 /** Tablonun kalemleri; kalem olmayan satırlar (`rest`) belge bilgisi taşıyabilir. */
-export function tableLines({ rows, at, columns }: ItemTable): { raw: RawLine[]; rest: string[][] } {
+export function tableLines({ rows, at, columns: named }: ItemTable): { raw: RawLine[]; rest: string[][] } {
   const raw: RawLine[] = [];
   const rest: string[][] = [];
+  // Sütun başlığı "VKN" ise kimin olduğunu yanındaki sütunlar söyler.
+  const sides = rows[at].map(partyOf);
+  const sellerTable = !sides.includes('BUYER') && rows[at].some((c, i) => sides[i] === 'SELLER' || isFirm(c));
+  const columns = named.map((c, i) => (c && PARTY.includes(c) && sides[i] !== 'SELLER' && !sellerTable ? null : c));
   for (const [i, row] of rows.entries()) {
     if (i === at) continue;
     const cells: Cells = {};
@@ -232,22 +292,22 @@ export function draftFromText(buf: Buffer): InvoiceDraft {
   const text = decodeText(buf)?.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   if (!text) throw new TextInvoiceError(NO_LINES);
 
-  const head: Cells = {};
+  const reader = headReader();
   const raw: RawLine[] = [];
-  const readHead = (cells: string[]) => { for (const [c, v] of headPairs(cells)) head[c] ??= v; };
   const found = bestTable([';', '\t', '|', ','].map((sep) => table(text, sep)));
   if (found) {
     const read = tableLines(found);
-    read.rest.forEach(readHead);
+    read.rest.forEach(reader.read);
     raw.push(...read.raw);
-    headFromLines(head, raw);
   } else {
     for (const line of text.split('\n').slice(0, MAX_ROWS)) {
       const m = line.length <= 500 ? line.trim().match(FREE_LINE)?.groups : undefined;
       if (m) raw.push({ cells: { productName: m.name, quantity: m.qty, unit: m.unit, unitPrice: m.price, vatRate: m.vat } });
-      else readHead([line]);
+      else reader.read([line]);
     }
   }
+  const head = reader.head();
+  if (found) headFromLines(head, raw);
   return draftOf(head, raw, found ? amountTitles(found) : []);
 }
 

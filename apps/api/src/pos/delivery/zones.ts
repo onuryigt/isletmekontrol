@@ -31,7 +31,8 @@ export type ZoneMatch<Z> = { zone: Z; neighborhood: string | null } | { zone: nu
 
 /**
  * Mahalle alanı doluysa yalnız o geçerlidir. Boşsa açık adreste "… Mah." yazımından önceki ad
- * okunur (bugünkü ekran mahalleyi ayrı sormaz). Birden çok ad uyarsa en uzunu; iki ayrı bölge kalırsa belirsizdir.
+ * okunur (bugünkü ekran mahalleyi ayrı sormaz). Birden çok ad uyarsa en uzunu; iki ayrı bölge kalırsa ya da
+ * işaretlerden yalnız biri listedeyse belirsizdir.
  * Mahallesiz bölge öteki bütün adresleri alır. Adreste listedeki bir ad geçiyor ama mahalle olduğu yazmıyorsa
  * ücret tahmin edilmez, mahalle sorulur.
  */
@@ -45,7 +46,7 @@ export function matchZone<Z extends ZoneLike>(zones: Z[], address: { neighborhoo
     return hit ? { zone: hit.zone, neighborhood: hit.neighborhood } : out();
   }
   const parts = words(address.address ?? '').split(' ');
-  const marks = parts.flatMap((w, i) => i > 0 && MARK.test(w) ? [i] : []);
+  const marks = parts.flatMap((w, i) => i > 0 && MARK.test(w) && !(i > 1 && MARK.test(parts[i - 1])) ? [i] : []);
   const hits = marks.flatMap(at => {
     const before = parts.slice(0, at).join(' ');
     const fits = names.filter(n => before === n.key || before.endsWith(' ' + n.key)).sort((a, b) => b.key.length - a.key.length);
@@ -56,7 +57,7 @@ export function matchZone<Z extends ZoneLike>(zones: Z[], address: { neighborhoo
     const text = ` ${parts.join(' ')} `;
     return rest && !names.some(n => text.includes(` ${n.key} `)) ? out() : { zone: null, reason: 'UNKNOWN' };
   }
-  return new Set(hits.map(h => h.zone)).size > 1 ? { zone: null, reason: 'UNKNOWN' } : { zone: hits[0].zone, neighborhood: hits[0].neighborhood };
+  return hits.length < marks.length || new Set(hits.map(h => h.zone)).size > 1 ? { zone: null, reason: 'UNKNOWN' } : { zone: hits[0].zone, neighborhood: hits[0].neighborhood };
 }
 
 const activeZones = (tx: Tx, s: Scope) =>
