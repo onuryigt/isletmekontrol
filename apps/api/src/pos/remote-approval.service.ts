@@ -15,6 +15,7 @@ import { verifyPin } from './pin-check';
 import { StaffCtx } from './pos-auth.service';
 import { assertTicketsVisible, seesAllTickets, visibleTickets } from './ticket-visibility';
 import { ApprovalPinDto, TicketCommandDto } from './pos.dto';
+import { currencyCode } from '../sales/currency';
 import { PosTicketsService, saleCurrencyOf } from './tickets.service';
 import { guard as guardFiscal } from './edocument/fiscal.service';
 import { quoteRefund } from './refund-quote';
@@ -187,9 +188,13 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       const now = new Date();
       const undone = [...await undoneEvents(tx, { membershipId: requesterId }, startOfDay(ctx.timezone, now))];
       const daily = async (types: string[]) => {
-        const v = await tx.posTicketEvent.aggregate({ where: { membershipId: requesterId, ticket: { branchId }, type: { in: types }, id: { notIn: undone },
-          createdAt: { gte: startOfDay(ctx.timezone, now), lte: now } }, _sum: { amount: true }, _count: true });
-        return { count: v._count, amount: v._sum.amount ?? 0 };
+        const events = await tx.posTicketEvent.findMany({ where: { membershipId: requesterId, ticket: { branchId }, type: { in: types }, id: { notIn: undone },
+          createdAt: { gte: startOfDay(ctx.timezone, now), lte: now } }, select: { amount: true, ticket: { select: { saleId: true } } } });
+        // Satışı yazılmış adisyon kendi biriminde, açık adisyon işletmenin birimindedir. Birim karışıksa tutarın birimi yoktur.
+        const sales = new Set(events.flatMap((e) => (e.ticket.saleId ? [e.ticket.saleId] : [])));
+        const units = new Set((await tx.sale.findMany({ where: { id: { in: [...sales] } }, select: { currency: true }, distinct: ['currency'] })).map((x) => currencyCode(x.currency)));
+        if (!events.length || events.some((e) => !e.ticket.saleId)) units.add(currencyCode(ctx.currency));
+        return { count: events.length, amount: events.reduce((n, e) => n + (e.amount ?? 0), 0), ...(units.size === 1 ? { currency: [...units][0] } : {}) };
       };
       const voids = await daily(['VOID_LINE', 'CANCEL_TICKET', 'WASTE_LINE']);
       const treats = await daily(['TREAT']);
@@ -435,13 +440,16 @@ async function fillCurrency(tx: Tx, rows: PosApprovalRequest[]): Promise<void> {
 /**
  * Talep edene göre özet: kaç talep, kaçı onaylandı / reddedildi / süresi
  * doldu, toplam tutar ve onaylanma oranı (en çok talep edenden aza).
+ * `amounts` toplamı birimlere ayırır; birimi bilinmeyen eski talepler `null` altındadır.
  */
-export function requesterSummary(rows: { requesterId: string; requesterName: string; decision: string; amount: number }[]) {
-  const map = new Map<string, { requesterId: string; name: string; total: number; approved: number; rejected: number; expired: number; pending: number; amount: number }>();
+export function requesterSummary(rows: { requesterId: string; requesterName: string; decision: string; amount: number; snapshot?: unknown }[]) {
+  const map = new Map<string, { requesterId: string; name: string; total: number; approved: number; rejected: number; expired: number; pending: number; amount: number; units: Map<string | null, number> }>();
   for (const r of rows) {
-    const s = map.get(r.requesterId) ?? { requesterId: r.requesterId, name: r.requesterName, total: 0, approved: 0, rejected: 0, expired: 0, pending: 0, amount: 0 };
+    const s = map.get(r.requesterId) ?? { requesterId: r.requesterId, name: r.requesterName, total: 0, approved: 0, rejected: 0, expired: 0, pending: 0, amount: 0, units: new Map<string | null, number>() };
     s.total++;
     s.amount += r.amount;
+    const unit = (r.snapshot as { currency?: string } | null | undefined)?.currency ?? null;
+    s.units.set(unit, (s.units.get(unit) ?? 0) + r.amount);
     if (r.decision === 'APPROVED') s.approved++;
     else if (r.decision === 'REJECTED') s.rejected++;
     else if (r.decision === 'EXPIRED') s.expired++;
@@ -449,6 +457,6 @@ export function requesterSummary(rows: { requesterId: string; requesterName: str
     map.set(r.requesterId, s);
   }
   return [...map.values()]
-    .map((s) => ({ ...s, approvalRate: s.approved + s.rejected ? Math.round((s.approved / (s.approved + s.rejected)) * 100) : null }))
+    .map(({ units, ...s }) => ({ ...s, amounts: [...units].map(([currency, amount]) => ({ currency, amount })).sort((a, b) => (a.currency ?? '~').localeCompare(b.currency ?? '~')), approvalRate: s.approved + s.rejected ? Math.round((s.approved / (s.approved + s.rejected)) * 100) : null }))
     .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'tr'));
 }

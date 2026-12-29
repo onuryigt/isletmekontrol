@@ -52,6 +52,37 @@ describe('onay yazılarında para birimi', () => {
     for (const n of note) expect(n.body).toContain('1.000,00 €');
   });
 
+  it('günlük iptal ve kişi özeti birimlere ayrılır; karışık günde günlük tutarın birimi gelmez', async () => {
+    const ask = async () => {
+      const t = (await k.kit.cmd(k.M(), await paid(), { type: 'REOPEN', reason: 'Ödeme düzeltme' })).ticket;
+      const { id } = (await k.M().post('/pos/terminal/approvals/ticket/' + t.id).send({ type: 'PAYMENT_VOID', paymentId: t.payments[0].id, reason: 'Yanlış tutar', clientOpId: randomUUID(), version: t.version }).expect(201)).body;
+      const { rows, requesters } = (await owner().get('/pos/approvals').expect(200)).body;
+      return { snapshot: rows.find((r: any) => r.id === id).snapshot, requesters };
+    };
+    const treat = async () => {
+      const t = await k.ticketWith(k.M(), [[k.items.cay, 1]]);
+      await k.kit.cmd(k.M(), t, { type: 'TREAT', lineId: t.lines[0].id, reason: 'Sadık müşteri' });
+    };
+    await treat();
+    const euro = await ask();
+    expect(euro.snapshot.treats).toMatchObject({ count: 1, currency: 'EUR' });
+    // Hiç işlem yoksa birim yine bellidir.
+    expect(euro.snapshot.voids).toEqual({ count: 0, amount: 0, currency: 'EUR' });
+    const [mine] = euro.requesters;
+    expect(mine.amounts).toEqual([{ currency: 'EUR', amount: mine.amount }]);
+
+    // Avro satışı yazılmış adisyondaki ikram avro kalır, yeni ikram dolardır.
+    await k.db.query(`UPDATE pos_tickets SET sale_id = (SELECT id FROM sales WHERE account_id = $1 AND currency = 'EUR' LIMIT 1)
+      WHERE id IN (SELECT ticket_id FROM pos_ticket_events WHERE account_id = $1 AND type = 'TREAT')`, [k.A.accountId]);
+    await setCurrency('USD');
+    await treat();
+    const mixed = await ask();
+    expect(mixed.snapshot.treats).toMatchObject({ count: 2 });
+    expect(mixed.snapshot.treats.currency).toBeUndefined();
+    expect(mixed.requesters[0].amounts.map((a: any) => a.currency)).toEqual(['EUR', 'USD']);
+    await setCurrency('EUR');
+  });
+
   it('birim liraya dönse de avro satışın iadesi avro yazılır', async () => {
     const t = await paid();
     await setCurrency('TRY');

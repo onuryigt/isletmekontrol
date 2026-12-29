@@ -98,3 +98,11 @@ Kök bugünkü gövdeyle aynıdır, yanına `byCurrency` eklenir: tek birimde bi
 ## Günlük ciro hedefi
 
 `GET /sales-targets` şube satırında `currency` vardır: hedefin, `recent` ve `alerts` tutarlarının birimi. Başka birimde satışı olan günler bu iki listeye girmez. Excel dökümünde ortalama yalnız işletmenin birimindeki satıştan hesaplanır ve "Para birimi" sütunu gelir.
+
+## Uzaktan onay listesi
+
+`GET /pos/approvals` ve kasadaki liste:
+
+- `snapshot.currency`: talebin birimi. Alan eklenmeden önce açılmış talepte adisyonun satışındaki birim yazılır; satışı yoksa alan gelmez.
+- `snapshot.voids` ve `snapshot.treats`: bütün işlemler aynı birimdeyse `currency` vardır, karışıksa gelmez. İşlem yoksa işletmenin birimidir.
+- `requesters[].amounts`: `[{ "currency": "EUR", "amount": 100000 }]`; birimi bilinmeyenler `currency: null` satırındadır. `amount` ham toplamdır, birden çok birimde gösterilmez.
