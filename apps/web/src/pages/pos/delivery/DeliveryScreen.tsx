@@ -48,6 +48,16 @@ function ring() {
 export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, onClaim, headerCalls, children, watchMarketplace = false, onOrderBell = ring }: { headerCalls?: boolean; onClaim?(busy: boolean): void; watchMarketplace?: boolean; children?: React.ReactNode; onPhone?: (phone: string) => void; phoneBusy?: boolean; onOrderBell?: () => void } & Props) {
   const { data, refresh, tryRefresh, setError, error } = useRead<Inbox>(api.delivery, '/inbox', 5000, onFatal);
   const seen = useRef(new Set<string>());
+  const [incoming, setIncoming] = useState<string[]>([]);
+  useEffect(() => {
+    seen.current.clear();
+    setIncoming([]);
+  }, [api.delivery]);
+  useEffect(() => {
+    if (!incoming.length) return;
+    const timer = setTimeout(() => setIncoming([]), 6000);
+    return () => clearTimeout(timer);
+  }, [incoming]);
   const claimLock = useRef(false);
   const [claiming, setClaiming] = useState(false);
   // Yanıtlandıktan sonraki ilk liste isteği gecikebilir veya eski kayıtla dönebilir.
@@ -84,11 +94,14 @@ export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, onClaim, head
   }, [api]);
   useEffect(() => {
     if (!data?.calls) return;
+    const fresh: string[] = [];
     for (const c of data.calls) if (!seen.current.has(c.id)) {
+      if (headerCalls && c.kind === 'PHONE' && c.phone) fresh.push(c.id);
       if (data.bell && !c.phone) ring();
       seen.current.add(c.id);
     }
-  }, [data]);
+    if (fresh.length) setIncoming(fresh);
+  }, [data, headerCalls]);
   async function answer(path: string, body = {}, call?: { id: string; phone?: string }) {
     const scope = generation.current;
     if (call && (claimLock.current || answered.has(call.id) || (call.phone && phoneBusy))) return;
@@ -134,7 +147,7 @@ export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, onClaim, head
   }
   const active = (data?.calls ?? []).filter(c => !answered.has(c.id));
   const numbers: PhoneNotice[] = active.flatMap(c => c.kind === 'PHONE' && c.phone
-    ? [{ id: c.id, phone: c.phone, createdAt: c.createdAt, missed: false }] : []);
+    ? [{ id: c.id, phone: c.phone, createdAt: c.createdAt, missed: false, announce: incoming.includes(c.id) }] : []);
   const activeIds = new Set(numbers.map(c => c.id));
   const missed = (data?.missedCalls ?? []).filter(c => !activeIds.has(c.id) && !answered.has(c.id));
   const header = headerCalls && !error ? [...numbers, ...missed.map(c => ({ ...c, missed: true }))] : [];

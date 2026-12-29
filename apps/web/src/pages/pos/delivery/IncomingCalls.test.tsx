@@ -55,7 +55,9 @@ it('eski aramalar üst çubukta maskelenir ve beş dakika sınırında aynı ça
   const api = apiFor();
   vi.mocked(api.delivery.get).mockResolvedValue({ calls, missedCalls: [calls[0], past], requests: [], tables: [] });
   render(view(api));
-  fireEvent.click(await screen.findByRole('button', { name: /Telefon.*3/ }));
+  const badge = await screen.findByRole('button', { name: /Telefon.*2/ });
+  expect(badge).toHaveTextContent('2');
+  fireEvent.click(badge);
   expect(screen.getAllByRole('listitem')).toHaveLength(3);
   expect(screen.getByText(/••• 3333/)).toBeVisible();
   expect(document.body.innerHTML).not.toContain(past.phone);
@@ -131,4 +133,34 @@ it('yanıttan sonra liste gecikirse aynı numaranın eski aramaları düşer, ye
   expect(screen.getByText('16:33')).toBeVisible();
   expect(screen.getByText(other.phone)).toBeVisible();
   expect(screen.getByText('Çağrı kaydı (2)')).toBeVisible();
+});
+
+it('yalnız yeni aramayı kısa süre duyurur, süre bitince sayaç kalır ve aynı çağrı tekrar duyurulmaz', async () => {
+  vi.useFakeTimers();
+  try {
+    const api = apiFor([]);
+    vi.mocked(api.delivery.get).mockResolvedValueOnce({ calls: [], missedCalls: [past], tables: [], requests: [] })
+      .mockResolvedValue({ calls: [calls[0]], missedCalls: [past], tables: [], requests: [] });
+    const go = vi.fn();
+    render(view(api, go));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(screen.getByRole('button', { name: /Telefon.*Çağrı kaydı/ })).toBeVisible();
+    expect(screen.queryByText(/Gelen arama/)).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(5100));
+    expect(screen.getByText(/Gelen arama/).closest('[role="status"]')).toHaveTextContent('••• 1234');
+    expect(document.body.innerHTML).not.toContain(calls[0].phone);
+    expect(screen.getByRole('button', { name: /Telefon.*Gelen arama.*1/ })).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(11000));
+    expect(screen.queryByText(/Gelen arama/)).toBeNull();
+    expect(screen.getByRole('button', { name: /Telefon.*Gelen arama.*1/ })).toBeVisible();
+    vi.mocked(api.delivery.get).mockResolvedValue({
+      calls: [calls[0], calls[2]], missedCalls: [past], tables: [], requests: [],
+    });
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(screen.getByText(/Gelen arama/).closest('[role="status"]')).toHaveTextContent('••• 5678');
+    expect(screen.getByRole('button', { name: /Telefon.*Gelen arama.*2/ })).toBeVisible();
+    expect(go).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
 });

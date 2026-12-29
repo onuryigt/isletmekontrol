@@ -4,7 +4,7 @@ import { useContext, useState } from 'react';
 import PhoneCallbackOutlinedIcon from '@mui/icons-material/PhoneCallbackOutlined';
 import PhoneMissedOutlinedIcon from '@mui/icons-material/PhoneMissedOutlined';
 import { Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
-import { PhoneNotices, type PhoneNotice } from './delivery/CallBadge';
+import { kinds, PhoneNotices, type PhoneNotice } from './delivery/CallBadge';
 import { t as panelText } from '../../i18n';
 import { registerActions } from '../../design/tokens';
 import StorefrontRoundedIcon from '@mui/icons-material/StorefrontRounded';
@@ -57,13 +57,27 @@ function TopButton({ label, text, icon, ...rest }: { label: string; text?: React
 function CallsMenu({ calls, onDelivery }: { calls: PhoneNotice[]; onDelivery?(): void }) {
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
-  const label = panelText('Telefon') + ' · ' + t('Bekleyen', 'Pending') + ' (' + calls.length + ')';
+  const active = calls.filter(c => !c.missed);
+  const fresh = active.filter(c => c.announce);
+  const count = active.length || calls.length;
+  const caption = active.length ? panelText(kinds.PHONE) : panelText('Çağrı kaydı');
+  const label = panelText('Telefon') + ' · ' + caption + ' (' + count + ')';
   return <>
+    <Box role="status" aria-live="polite" aria-atomic="true"
+      sx={{ position: 'fixed', pointerEvents: 'none', zIndex: theme => theme.zIndex.modal - 1,
+        top: 'calc(var(--rp-demo-height, 0px) + 64px)', right: 12, maxWidth: 'calc(100vw - 24px)' }}>
+      {!open && fresh.length > 0 && <Box key={fresh[0].id} sx={{ bgcolor: 'info.main', color: 'info.contrastText',
+        borderRadius: 2, px: 2, py: 1, fontWeight: 700, boxShadow: 3 }}>
+        {caption} <bdi dir="ltr">••• {fresh[0].phone.slice(-4)}</bdi>{fresh.length > 1 && ' +' + (fresh.length - 1)}
+      </Box>}
+    </Box>
     <TopButton label={label} text={panelText('Telefon')} color="inherit" aria-haspopup="dialog"
-      icon={<Badge color="warning" badgeContent={calls.length} max={99}><PhoneCallbackOutlinedIcon /></Badge>}
+      icon={<Badge color={active.length ? 'error' : 'warning'} badgeContent={count} max={99}>
+        {active.length ? <PhoneCallbackOutlinedIcon /> : <PhoneMissedOutlinedIcon />}
+      </Badge>}
       onClick={() => setOpen(true)} />
     <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="xs" aria-label={label}>
-      <DialogTitle>{label}</DialogTitle>
+      <DialogTitle>{panelText('Telefon')} ({calls.length})</DialogTitle>
       <DialogContent dividers>
         <Stack component="ul" sx={{ m: 0, p: 0, fontVariantNumeric: 'tabular-nums' }}>
           {calls.map(call => (
