@@ -76,3 +76,25 @@ it('elle girilen maliyet nedeniyle iptal edilir; belgeden gelen kayıtta düğme
   expect(await screen.findByText(/İptal nedeni: Yanlış girildi · Onur/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /tarihli maliyeti iptal et/ })).toBeNull();
 });
+
+it('maliyet geçmişinde işaretlenen iki kaydın farkı eskiden yeniye yazılır; üçüncü seçim ilkini bırakır', async () => {
+  const user = userEvent.setup();
+  const rec = (id: string, effectiveDate: string, unitCost: number) => ({ id, effectiveDate, unitCost, previousCost: null, source: 'ENTRY', sourceLabel: 'Stok girişi', sourceId: 'e', status: 'ACTIVE', note: null, createdByName: 'Ayşe', createdAt: `${effectiveDate}T09:00:00.000Z` });
+  renderApp('/panel/stok/urunler/p-un?sekme=maliyet', { ...signedIn, routes: {
+    ...baseRoutes(stockAccess()),
+    'GET /stock/products/p-un': { product: product(), levels: [], recent: [] },
+    'GET /stock/products/p-un/costs': { unit: 'kg', canManage: true, lastCost: 3300, lastCostAt: null, items: [rec('c', '2026-12-12', 3300), rec('b', '2026-12-10', 2400), rec('a', '2026-12-08', 3000)] },
+    'GET /stock/products/p-un/insights': { unit: 'kg', lastCost: 3300, lastCostAt: null, averageCost90: null, purchaseQuantity90: 0, movingAverageCost: null, costMethod: 'LAST', recipeCost: null, semiRecipeId: null, usedIn: [] },
+  } });
+  const [c, b, a] = await screen.findAllByRole('checkbox', { name: /kaydını karşılaştır/ });
+  expect(screen.getByText('Farkı görmek için iki kayıt işaretleyin.')).toBeInTheDocument();
+  await user.click(c);
+  expect(screen.getByText('Farkı görmek için bir kayıt daha işaretleyin.')).toBeInTheDocument();
+  await user.click(a);
+  expect(screen.getByText(/Fark:/)).toHaveTextContent('Fark: +₺3,00 / kg (+%10)');
+  await user.click(b);
+  expect(c).not.toBeChecked();
+  expect(screen.getByText(/Fark:/)).toHaveTextContent('Fark: -₺6,00 / kg (-%20)');
+  await user.click(screen.getByRole('button', { name: 'Seçimi temizle' }));
+  expect(a).not.toBeChecked();
+});
