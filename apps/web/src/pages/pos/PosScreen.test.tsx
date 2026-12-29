@@ -262,6 +262,9 @@ function posServer(pkg: SalePackage = basePkg) {
         next.lines[i] = line;
         break;
       }
+      case 'SET_INFO':
+        next.customerName = body.customerName;
+        break;
       case 'SET_NOTE':
         next.lines = next.lines.map((l) => (l.id === body.lineId ? { ...l, note: body.note?.trim() || null } : l));
         break;
@@ -305,7 +308,7 @@ function posServer(pkg: SalePackage = basePkg) {
     'GET /pos/tickets': () => (ticket && ticket.status === 'OPEN' ? [ticket] : []),
     'POST /pos/tickets': (req: FakeRequest) => {
       if (seen.has(req.body.clientOpId)) return { ticket: seen.get(req.body.clientOpId), duplicate: true };
-      ticket = { id: 't1', number: 12, status: 'OPEN', version: 1, orderType: 'TAKEAWAY', openedAt: new Date().toISOString(), openedByName: 'Ayşe Yılmaz', closedAt: null, closedByName: null, terminalName: 'Kasa 1', businessDate: '2026-12-13', total: 0, taxTotal: 0, paidTotal: 0, changeGiven: 0, itemCount: 0, customerLabel: null, hasSale: false, lines: [], payments: [] };
+      ticket = { customerName: req.body.customerName, id: 't1', number: 12, status: 'OPEN', version: 1, orderType: 'TAKEAWAY', openedAt: new Date().toISOString(), openedByName: 'Ayşe Yılmaz', closedAt: null, closedByName: null, terminalName: 'Kasa 1', businessDate: '2026-12-13', total: 0, taxTotal: 0, paidTotal: 0, changeGiven: 0, itemCount: 0, customerLabel: null, hasSale: false, lines: [], payments: [] };
       seen.set(req.body.clientOpId, ticket);
       return { ticket, duplicate: false };
     },
@@ -695,6 +698,45 @@ describe('satış ekranı (/satis)', () => {
     expect(await screen.findByText('Satışta ürün yok')).toBeInTheDocument();
     expect(screen.getByText(/Panel › Satış ekranı › Katalog/)).toBeInTheDocument();
     expect(payButton('Nakit ile öde')).toBeDisabled();
+  });
+
+  it('isme açarken boş adla satış başlatmaz, kişi sayısına dokunmadan adı saklar', async () => {
+    const server = posServer();
+    renderPos(server.routes, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: 'İsme aç' }));
+    const input = await screen.findByRole('textbox', { name: /Müşteri adı/ });
+    await userEvent.type(input, '   {Enter}');
+    expect(server.ticket).toBeFalsy();
+    await userEvent.type(input, 'Işıl  {Enter}');
+    expect(await screen.findByRole('button', { name: 'Adisyon adını değiştir: Işıl' })).toBeEnabled();
+    expect(server.commands).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Adisyon adını değiştir: Işıl' }));
+    const edit = await screen.findByRole('textbox', { name: /Müşteri adı/ });
+    await userEvent.clear(edit);
+    await userEvent.type(edit, 'Ece{Enter}');
+    await waitFor(() => expect(server.commands[0]?.body).toMatchObject({ type: 'SET_INFO', customerName: 'Ece' }));
+    expect(server.commands[0].body).not.toHaveProperty('guestCount');
+  });
+
+  it('ürün eklemeden isimli adisyonu bekletir, aynı hesaba dönüp ilk ürünü ekler', async () => {
+    const server = posServer();
+    server.routes['GET /pos/tickets/t1'] = () => server.ticket;
+    renderPos(server.routes, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: 'İsme aç' }));
+    await userEvent.type(await screen.findByRole('textbox', { name: /Müşteri adı/ }), 'Ela{Enter}');
+    await screen.findByRole('button', { name: 'Adisyon adını değiştir: Ela' });
+    await openBasketTools();
+    const hold = await screen.findByRole('button', { name: 'Beklet' });
+    expect(hold).toBeEnabled();
+    await userEvent.click(hold);
+    await userEvent.click(await screen.findByRole('button', { name: 'Bekleyenler (1)' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'İsme açılanlar' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Adisyon #12 devam et' }));
+    await screen.findByRole('button', { name: 'Adisyon adını değiştir: Ela' });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay,/ }));
+    await waitFor(() => expect(server.ticket?.itemCount).toBe(1));
+    expect(server.ticket?.customerName).toBe('Ela');
+    expect(server.commands.map(c => c.body.type)).toEqual(['ADD_ITEM']);
   });
 
   it('Beklet adisyonu açık bırakır; Bekleyenler\'den devam edilir', async () => {

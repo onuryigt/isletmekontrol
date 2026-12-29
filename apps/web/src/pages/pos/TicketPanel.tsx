@@ -51,6 +51,7 @@ export function TicketPanel({
   onCustomer,
   onLoyalty,
   onHold,
+  canHoldEmpty,
   onSend,
   onClear,
   busy,
@@ -98,6 +99,7 @@ export function TicketPanel({
   onCustomer(): void;
   onLoyalty?(): void;
   onHold(): void;
+  canHoldEmpty?: boolean;
   onSend?(): void;
   onClear(): void;
   busy: boolean;
@@ -309,7 +311,7 @@ export function TicketPanel({
           </IconButton>}
           {headerAction}
           {!tableFooter && <>
-            <Button onClick={onHold} disabled={!hasLines || busy} sx={{ minHeight: 44 }}>{t('Beklet', 'Hold')}</Button>
+            <Button onClick={onHold} disabled={(!hasLines && !canHoldEmpty) || busy} sx={{ minHeight: 44 }}>{t('Beklet', 'Hold')}</Button>
             <Button color="error" onClick={onClear} disabled={!ticket || busy || locked} sx={{ minHeight: 44 }}>{t('Temizle', 'Clear')}</Button>
           </>}
         </Stack>

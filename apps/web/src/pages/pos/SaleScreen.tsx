@@ -80,7 +80,7 @@ import { type DrawerMode, keepLatest, ticketSearchMatch, TicketsDrawer } from '.
 import { OpsRetry } from './OpsRetry';
 import { TopBar } from './TopBar';
 import { PosShellContext, shellNav, usePosShell } from './PosShell';
-import type { ViewLine } from './ticketModel';
+import { isOpenQuickSale, type ViewLine } from './ticketModel';
 import { usePosBarHeight } from './usePosBarHeight';
 import { ambiguousMultiplier, quantityText } from '../../lib/posCatalog';
 import { isEditableTarget, useBarcode } from './useBarcode';
@@ -242,9 +242,7 @@ export function SaleScreen({
   [rt, terminal.id, session.staff.membershipId]);
   const activeKey = `ik.pos.active.${terminal.id}`;
   const isQuick = (t: Ticket | null | undefined): t is Ticket =>
-    !!t && t.status === 'OPEN' && !t.tableId && t.orderType === 'TAKEAWAY' &&
-    // Paket ve gel-al siparişinde garson yoktur (null); hızlı satışta açan kişidir.
-    t.waiterMembershipId !== null && (!t.terminalName || t.terminalName === terminal.name) &&
+    !!t && isOpenQuickSale(t) && (!t.terminalName || t.terminalName === terminal.name) &&
     !(t as { fromHub?: true }).fromHub && !rt.outbox.closedTickets().has(t.id);
   const restored = useRef(false);
   const restoringId = useRef<string | null>(null);
@@ -368,8 +366,14 @@ export function SaleScreen({
   if (unknownHubType !== !!ticket.server?.hubTypeUnknown) setUnknownHubType(!!ticket.server?.hubTypeUnknown);
   const occupied = ticket.busy || (ticket.server?.status === 'OPEN' && !!lines.length);
   useEffect(() => { onOccupied?.(occupied); }, [occupied, onOccupied]);
-  const [guestOpen, setGuestOpen] = useState(false);
+  const [guestOpen, setGuestOpen] = useState<boolean | 'name'>(false);
+  const naming = guestOpen === 'name';
+  const canName = !view || isOpenQuickSale(view);
   const [guestBusy, setGuestBusy] = useState(false);
+  const nameTarget = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (naming && !guestBusy && (!canName || readOnly || activeTicketId !== nameTarget.current)) setGuestOpen(false);
+  }, [naming, guestBusy, canName, readOnly, activeTicketId]);
   const [guestError, setGuestError] = useState<string | null>(null);
   const [waiterOpen, setWaiterOpen] = useState(false);
   const [waiterBusy, setWaiterBusy] = useState(false);
@@ -1340,7 +1344,8 @@ export function SaleScreen({
   const saveGuests = useCallback(
     async (v: TableInfo) => {
       // Başka kasanın güncellediği kuver veya adı, kuyruktaki eski değerle ezme.
-      const countChanged = v.guestCount !== (view?.guestCount ?? null) || !!v.guests;
+      if (naming && (readOnly || !canName || activeTicketId !== nameTarget.current)) return setGuestOpen(false);
+      const countChanged = !naming && (v.guestCount !== (view?.guestCount ?? null) || !!v.guests);
       const nameChanged = v.customerName !== (view?.customerName?.trim() || null);
       if (!countChanged && !nameChanged) return setGuestOpen(false);
       setGuestBusy(true);
@@ -1360,7 +1365,7 @@ export function SaleScreen({
         setGuestBusy(false);
       }
     },
-    [send, onFatal, view?.guestCount, view?.customerName],
+    [send, onFatal, view?.guestCount, view?.customerName, naming, readOnly, canName, activeTicketId],
   );
 
   const pickWaiter = useCallback(
@@ -1393,14 +1398,16 @@ export function SaleScreen({
     [api, onFatal, refreshPkg],
   );
 
+  const canHoldEmpty = !!ticket.server && view?.id === ticket.server.id && isOpenQuickSale(view) &&
+    !!view.customerName?.trim() && !readOnly && !view.queuedClose;
   const hold = useCallback(() => {
     const t = ticket.server;
-    if (!t || !lines.length || ticket.busy) return;
+    if (!t || (!lines.length && !canHoldEmpty) || ticket.busy) return;
     ticket.switchTo(null);
     setSelectedLineId(null);
     setNotice({ severity: 'info', text: tr(`Adisyon ${ticketLabel(t)} bekletildi. Bekleyenler'den devam edebilirsiniz.`, 'Ticket {id} on hold.').replace('{id}', ticketLabel(t)) });
     void loadOpen();
-  }, [ticket, lines.length, loadOpen]);
+  }, [ticket, lines.length, canHoldEmpty, loadOpen]);
 
   const clear = useCallback(async () => {
     setConfirmClear(false);
@@ -1644,7 +1651,7 @@ export function SaleScreen({
     if (!customOpen) setCustomScope(null);
     else if (firstCustom) setCustomScope({ context: saleContext, id: activeId });
   }, [customOpen, firstCustom, saleContext, activeId]);
-  const dialogOpen = customOpen || typePrompt || legacy.open || !!closedPreview || !!opening || sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
+  const dialogOpen = customOpen || typePrompt || legacy.open || !!closedPreview || !!opening || sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || !!guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
   // D1-14: açık pencere / giden komut kilidi bekletir; POS-10a: kesikte kuyruk boşalamaz, kilit yine düşer.
   useIdleHold((dialogOpen && !opening) || ticket.busy || (queued > 0 && online));
   // POS-4: F4 seçili kalemin işlemleri, F6 adisyon işlemleri.
@@ -2106,6 +2113,7 @@ export function SaleScreen({
           onPay={quickPay}
           onCustomer={() => setCustomerOpen(true)}
           onLoyalty={loyalty ? openLoyalty : undefined}
+          canHoldEmpty={canHoldEmpty}
           onHold={basket.length ? () => requestLeave(hold) : hold}
           onSend={!tableMode && basket.length && !orderBlocked && !readOnly ? () => void sendOrder() : undefined}
           onClear={askClear}
@@ -2119,10 +2127,17 @@ export function SaleScreen({
           onLineActions={opsCtl.available ? lineActions : undefined}
           isDraft={opsCtl.available ? opsCtl.isDraft : undefined}
           onPromotions={opsOn ? opsCtl.openPromotions : undefined}
-          guestAction={tableMode && ticket.server && <Button color="inherit" disabled={readOnly} aria-label={tr('Kişi sayısı', 'Guest count')}
+          guestAction={tableMode && ticket.server ? <Button color="inherit" disabled={readOnly} aria-label={tr('Kişi sayısı', 'Guest count')}
             onClick={() => { setGuestError(null); setGuestOpen(true); }}
             sx={{ minHeight: 44, minWidth: 44, px: 0, fontSize: 'inherit', fontWeight: 'inherit' }}>
             {view?.guestCount || '+'} {tr('kişi', 'guests')}
+          </Button> : canName && <Button color="inherit" disabled={readOnly || ticket.busy || sending}
+            aria-label={view?.customerName ? tr(`Adisyon adını değiştir: ${view.customerName}`, `Edit ticket name: ${view.customerName}`) : tr('İsme aç', 'Open by name')}
+            onClick={() => { nameTarget.current = activeTicketId; setGuestError(null); setGuestOpen('name'); }}
+            sx={{ minHeight: 44, maxWidth: '100%', px: 0, fontSize: 'inherit' }}>
+            <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {view?.customerName || tr('İsme aç', 'Open by name')}
+            </Box>
           </Button>}
           quickActions={<>
             {opsOn && (
@@ -2397,9 +2412,10 @@ export function SaleScreen({
       {payments.layer}
       <GuestDialog
         mode={rt.hub.role !== 'none' && !online ? 'OFF' : guestMode(settings)}
-        open={guestOpen}
-        title={tr('Kişi sayısı ve müşteri', 'Guests and customer')}
-        askGuests
+        open={!!guestOpen}
+        title={naming ? tr('Adisyon adı', 'Ticket name') : tr('Kişi sayısı ve müşteri', 'Guests and customer')}
+        askGuests={!naming}
+        nameRequired={naming && !view?.customerName}
         guestsRequired={settings.guestCountRequired || !!(queueActive && view?.serviceCharge?.type === 'PER_GUEST')}
         askName
         hideSoftKeyboard={settings.hideSoftKeyboard}

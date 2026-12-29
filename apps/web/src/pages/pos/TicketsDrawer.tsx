@@ -11,6 +11,7 @@ import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtDuration, fmtMoney, fmtRecordedMoney, minutesBetween, timeOf } from '../../lib/format';
 import type { Ticket } from '../../lib/pos';
+import { isOpenQuickSale } from './ticketModel';
 import { ticketLabel } from './offline/labels';
 import { displayNumberSx } from './ui';
 import { HistoryButton } from './HistoryButton';
@@ -19,7 +20,7 @@ export type DrawerMode = 'OPEN' | 'RECENT';
 
 const orders = { default: 'NEWEST', old: 'OLDEST', new: 'NEWEST', total: 'TOTAL_DESC', low: 'TOTAL_ASC' } as const;
 type Sort = keyof typeof orders;
-type LoadPage = (q: string, sort: typeof orders[Sort], skip: number, previous?: Ticket[]) =>
+type LoadPage = (q: string, sort: typeof orders[Sort], skip: number, previous?: Ticket[], namedOnly?: boolean) =>
   Promise<{ tickets: Ticket[]; count: number; previous?: Ticket[] }>;
 
 const fold = (text: string) => text.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').normalize('NFD').replace(/\p{M}/gu, '').trim();
@@ -48,6 +49,7 @@ function TicketList({
   currency,
   mode,
   loadPage,
+  namedPaging,
   onCompleteCount,
   transferred,
   tickets,
@@ -64,6 +66,7 @@ function TicketList({
   const open = mode === 'OPEN';
   const title = open ? 'Bekleyen adisyonlar' : 'Son satışlar';
   const { t: tr } = useLanguage();
+  const [namedOnly, setNamedOnly] = useState(false);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<Sort>('default');
   const label = tr('Adisyon, masa, müşteri veya görevli', 'Ticket, table, customer or staff');
@@ -74,16 +77,20 @@ function TicketList({
   // Bağlantı kesilince sayfalama kapanır. Yerel listeyi etkileyen seçimi gizleme.
   const showFilters = open || !!loadPage || !!term || sort !== 'default';
   const order = orders[sort];
-  const key = JSON.stringify([term, order, !!loadPage]);
+  // Genel listenin ilk yüz kaydı isim sekmesinin ilk sayfası değildir.
+  const namedQuery = open && namedOnly && !!namedPaging && !!loadPage;
+  const key = JSON.stringify([term, order, !!loadPage, namedQuery]);
   const loader = useRef(loadPage);
-  loader.current = loadPage;
+  loader.current = namedQuery && loadPage
+    ? (q, sort, skip, previous) => loadPage(q, sort, skip, previous, true)
+    : loadPage;
   const generation = useRef(0);
   const [page, setPage] = useState<{ key: string; rows: Ticket[]; skip: number; more: boolean; busy: boolean; error?: unknown; superseded?: Map<string, number> }>();
   const current = page?.key === key ? page : undefined;
   const fetchPage = async (skip: number, initial: Ticket[], serial: number) => {
     if (!loader.current || serial !== generation.current) return;
     // İlk sayfayı satış ekranı yükler. Yerel hesaplar sunucudaki satır sırasına dahil değildir.
-    if (open && !term && order === 'NEWEST' && skip === pageSize && !initial.length) {
+    if (open && !namedQuery && !term && order === 'NEWEST' && skip === pageSize && !initial.length) {
       const first = (tickets ?? []).filter(row => !('localOnly' in row && row.localOnly));
       // Kesintide bu kasada kapananlar ilk yüzden düşer. Sayfa tümüyle
       // boşaldığında da sunucunun yeni ilk satırından devam et.
@@ -137,7 +144,7 @@ function TicketList({
   useEffect(() => {
     const serial = ++generation.current;
     setPage(undefined);
-    const timer = loader.current && (term || order !== 'NEWEST')
+    const timer = loader.current && (term || namedQuery || order !== 'NEWEST')
       ? setTimeout(() => void fetchPage(0, [], serial), 250) : undefined;
     return () => { generation.current++; clearTimeout(timer); };
   }, [key]);
@@ -153,14 +160,15 @@ function TicketList({
     keepLatest(byId, row);
     if (byId.get(row.id) === row) remote.add(row.id);
   }
-  const rows = [...byId.values()].filter(row => !transferred?.has(row.id) &&
+  const matches = [...byId.values()].filter(row => !transferred?.has(row.id) &&
     (!term || remote.has(row.id) || matchesTerm(row)));
+  const rows = open && namedOnly ? matches.filter(row => isOpenQuickSale(row) && row.customerName?.trim()) : matches;
   // Yalnız son sayfası gelen süzülmemiş açık liste genel sayacı günceller.
-  const complete = open && !term && current && !current.more && !current.busy && !current.error;
+  const complete = open && !namedQuery && !term && current && !current.more && !current.busy && !current.error;
   useEffect(() => {
-    if (complete) onCompleteCount?.(rows.length);
-  }, [complete, onCompleteCount, rows.length]);
-  const searching = !!loadPage && !current && (!!term || order !== 'NEWEST');
+    if (complete) onCompleteCount?.(matches.length);
+  }, [complete, onCompleteCount, matches.length]);
+  const searching = !!loadPage && !current && (!!term || namedQuery || order !== 'NEWEST');
   const time = (row: Ticket) => Date.parse(open ? row.openedAt : row.closedAt ?? row.openedAt);
   if (sort === 'total' || sort === 'low') rows.sort((a, b) => sort === 'low' ? a.total - b.total : b.total - a.total);
   if (sort === 'old' || sort === 'new') rows.sort((a, b) => (sort === 'old' ? 1 : -1) * (time(a) - time(b)));
@@ -176,6 +184,13 @@ function TicketList({
       </Stack>
       {showFilters && !error && (available.length > 0 || loadPage) && (
         <Stack spacing={1.5} sx={{ px: 1.5, pt: 2 }}>
+          {open && <Stack direction="row" spacing={1}>
+            {[false, true].map(named => <Button key={String(named)} fullWidth aria-pressed={namedOnly === named}
+              variant={namedOnly === named ? 'contained' : 'outlined'} sx={{ minHeight: 44 }}
+              onClick={() => setNamedOnly(named)}>
+              {named ? tr('İsme açılanlar', 'Named tickets') : tr('Tümü', 'All')}
+            </Button>)}
+          </Stack>}
           <TextField type="text" size="small" label={label} value={query} onChange={e => changeQuery(e.target.value)}
             autoComplete="off" inputProps={{ inputMode: 'search', ...keyboard }}
             InputProps={{ endAdornment: query && <InputAdornment position="end">
@@ -193,7 +208,7 @@ function TicketList({
           </Stack>
         </Stack>
       )}
-      <Box sx={{ p: 1.5, overflow: 'auto' }}>
+      <Box sx={{ p: 1.5, overflow: 'auto', minHeight: 144 }}>
         {error ? (
           <Alert severity="warning">{errorText(error)}</Alert>
         ) : loading && !tickets ? (
@@ -204,7 +219,8 @@ function TicketList({
           </Stack>
         ) : !rows.length && (searching || current?.busy || current?.error) ? null : !rows.length ? (
           <Typography color="text.secondary" sx={{ textAlign: 'center', py: 6 }}>
-            {available.length ? tr('Eşleşen adisyon yok.', 'No matching tickets.') : open ? 'Bekleyen adisyon yok.' : 'Son 24 saatte kapanan satış yok.'}
+            {open && namedOnly && loadPage && (current?.more ?? true) ? tr('Yüklenen adisyonlarda eşleşme yok.', 'No match in the tickets loaded so far.') :
+              available.length ? tr('Eşleşen adisyon yok.', 'No matching tickets.') : open ? 'Bekleyen adisyon yok.' : 'Son 24 saatte kapanan satış yok.'}
           </Typography>
         ) : (
           <Stack component="ul" spacing={1} aria-label={title} sx={{ listStyle: 'none', m: 0, p: 0 }}>
@@ -273,6 +289,7 @@ function TicketList({
 interface DrawerProps {
   currency?: string | null;
   loadPage?: LoadPage;
+  namedPaging?: boolean;
   onCompleteCount?: (count: number) => void;
   transferred?: ReadonlySet<string>;
   mode: DrawerMode | null;
