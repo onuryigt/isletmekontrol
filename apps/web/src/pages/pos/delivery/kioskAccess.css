@@ -1,0 +1,30 @@
+/* Alt sıradaki iki kontrol, ürünler kayarken de erişilebilir kalır. */
+.sales-kiosk {
+  display: flex;
+  flex-direction: column-reverse;
+  height: 100dvh;
+  background: var(--pos-surface2, #f1f1f1);
+}
+.sales-kiosk[data-low=true] { padding-top: clamp(0px, 100dvh - 480px, 35dvh); box-sizing: border-box }
+.sales-kiosk .p7.kiosk-tools {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 8px max(8px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+.sales-kiosk .kiosk-tools button { min-height: 48px; font-size: 18px }
+.sales-kiosk .kiosk-tools button[aria-pressed=true] { text-decoration: underline; text-underline-offset: 4px }
+.kiosk-viewport { flex: 1; overflow: auto; overscroll-behavior: contain; container-type: size }
+.sales-kiosk .kiosk-viewport .p7.full { min-height: 100%; box-sizing: border-box }
+.sales-kiosk .p7.kiosk :is(img, video) { height: min(46cqh, 50dvh) }
+.sales-kiosk .kiosk-viewport .p7 .basket { max-height: 46cqh }
+.sales-kiosk[data-large=true] .p7 { font-size: 21px }
+.sales-kiosk[data-large=true] .p7 :is(label, input, select, small, .hint, .tag, button) { font-size: 1em }
+.sales-kiosk[data-large=true] .p7 :is(h3, .amount) { font-size: 24px }
+.sales-kiosk[data-large=true] .p7 h2 { font-size: max(26px, 1.3em) }
+.sales-kiosk[data-large=true] .p7.kiosk h2 { font-size: clamp(36px, 7vw, 64px) }
+.sales-kiosk[data-large=true] .p7.kiosk button { font-size: 28px }
+.sales-kiosk[data-large=true] .p7 h1 { font-size: clamp(29px, 4vw, 38px) }
+.sales-kiosk[data-large=true] .p7 .kiosk-home button { font-size: 26px }
+.sales-kiosk .kiosk-viewport .p7.kiosk { align-content: safe center }

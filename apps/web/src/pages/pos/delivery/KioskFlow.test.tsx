@@ -155,9 +155,13 @@ it('boşta süresi panelden gelir', async () => {
   render(<SalesKiosk api={{ ...(api as object), get: vi.fn().mockResolvedValue(kioskOf({ idleSeconds: 200 })) } as never} />);
   await act(() => vi.advanceTimersByTimeAsync(10));
   click('Siparişe başla');
+  click('Alçak ekran');
+  click('Büyük yazı');
   await act(() => vi.advanceTimersByTimeAsync(150_000));
   expect(screen.getByLabelText('Menüde ara')).toBeVisible();
   await act(() => vi.advanceTimersByTimeAsync(51_000));
+  expect(screen.getByRole('button', { name: 'Alçak ekran', pressed: false })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Büyük yazı', pressed: false })).toBeVisible();
   expect(screen.getByRole('button', { name: 'Siparişe başla' })).toBeVisible();
 });
 
@@ -195,4 +199,32 @@ it('bugün satılan sayısı yalnız sunucu verince yazılır', () => {
   const { api } = guest();
   render(<GuestMenu menu={menuOf({ items: [item('a', 'Çay', { soldToday: 37 }), item('b', 'Su')] })} api={api} />);
   expect(screen.getAllByText(/^Bugün/).map((e) => e.textContent)).toEqual(['Bugün 37 adet satıldı']);
+});
+
+it('alçak ekran ve büyük yazı siparişi korur, sonraki misafire taşınmaz', async () => {
+  const { api, post } = guest();
+  const get = vi.fn().mockResolvedValue(kioskOf({}));
+  render(<SalesKiosk api={{ ...(api as object), get } as never} />);
+  await screen.findByText('Siparişe başla');
+  const low = screen.getByRole('button', { name: 'Alçak ekran' });
+  const large = screen.getByRole('button', { name: 'Büyük yazı' });
+  expect(low).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.click(low);
+  click('Siparişe başla');
+  expect(low).toHaveAttribute('aria-pressed', 'true');
+  click('Kola · Sepete ekle');
+  await screen.findByText('Siparişi gönder');
+  fireEvent.click(large);
+  fireEvent.click(low);
+  expect(large).toHaveAttribute('aria-pressed', 'true');
+  expect(low).toHaveAttribute('aria-pressed', 'false');
+  expect(screen.getByText('Temizle')).toBeVisible();
+  expect(get).toHaveBeenCalledTimes(1);
+  expect(post).not.toHaveBeenCalledWith('/order', expect.anything());
+  fireEvent.click(low);
+  click('Vazgeç ve başa dön');
+  await screen.findByText('Siparişe başla');
+  for (const name of ['Alçak ekran', 'Büyük yazı']) {
+    expect(screen.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'false');
+  }
 });
