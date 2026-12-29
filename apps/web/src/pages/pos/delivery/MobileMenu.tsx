@@ -37,7 +37,8 @@ export type Item = {
 export type GuestWifi = { ssid: string; label: string | null; password: string | null; qr: string };
 /** Menüdeki ürünlerde kullanılan etiketler (docs/sozlesme/urun-etiketleri.md); `quick` olan menünün üstünde düğmedir. */
 export type GuestTag = { id: string; name: string; names?: Names; quick: boolean; group?: string; groupNames?: Names };
-export type Menu = { tags?: GuestTag[]; minimum?: number; session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; items: Item[]; style: Style; wifiNetworks?: GuestWifi[]; kioskSettings?: KioskSettings };
+/** `menuId`: gösterilen menü görünümü (ana menüde null); eski sunucu göndermez. */
+export type Menu = { menuId?: string | null; tags?: GuestTag[]; minimum?: number; session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; items: Item[]; style: Style; wifiNetworks?: GuestWifi[]; kioskSettings?: KioskSettings };
 
 /** Ağ karekodu: başka cihazın kamerası okutunca ağa katılır; bu telefonda şifre kopyalanır. */
 export function WifiCards({ networks }: { networks: GuestWifi[] }) {
@@ -343,13 +344,15 @@ export function GuestMenu({ menu: m, api, reset, onStep }: { menu: Menu; api: Cl
     document.getElementById('guest-item-' + target)?.scrollIntoView?.({ block: 'center' });
     setTarget('');
   }, [target]);
+  // Rapor menüye göre süzülür. Alanı göndermeyen eski sunucu bilmediği alanı geri çevirir.
+  const seenMenu = m.menuId === undefined ? {} : { menuId: m.menuId };
   function openItem(i: Item) {
     setSearch(''); setPicked([]); setArea([]); setCurrent(i.id); setTarget(i.id);
   }
   useEffect(() => {
     if (reset || opened.current) return;
     opened.current = true;
-    void api.post('/visit', { session }).catch(() => undefined);
+    void api.post('/visit', { session, ...seenMenu }).catch(() => undefined);
   }, [session, api, reset]);
   useEffect(() => {
     if (!cart.length || (reset && askPlace && !place)) return;
@@ -548,12 +551,12 @@ export function GuestMenu({ menu: m, api, reset, onStep }: { menu: Menu; api: Cl
           <button aria-expanded={i.id === current} onClick={() => {
             if (current === i.id) return setCurrent('');
             setCurrent(i.id);
-            if (!reset) void api.post('/visit', { session, itemId: i.id }).catch(() => undefined);
+            if (!reset) void api.post('/visit', { session, itemId: i.id, ...seenMenu }).catch(() => undefined);
           }}>{i.soldOut ? 'Tükendi' : current === i.id ? 'Kapat' : name + (canOrder && i.saleUnit === 'KG' ? ' · Miktar gir' : ' · Ayrıntılar')}</button>
           {canOrder && !i.soldOut && current !== i.id && oneTouch(i) &&
             <button className="go" disabled={busy || cart.length >= 40} onClick={() => {
               change([...cart, { menuItemId: i.id, quantity: 1 }]);
-              if (!reset) void api.post('/visit', { session, itemId: i.id }).catch(() => undefined);
+              if (!reset) void api.post('/visit', { session, itemId: i.id, ...seenMenu }).catch(() => undefined);
             }}>{name} · Sepete ekle</button>}
           {current === i.id && (canOrder && !i.soldOut ? <GuestForm item={i} lang={lang} quick={!cart.length && !q.direct && !q.requireName} busy={busy || cart.length >= 40} send={(line, quick) => {
             if (quick) void send('ORDER', line);

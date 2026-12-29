@@ -43,6 +43,17 @@ it('E·P-10/15,18,22 · tek dokunuşla farklı ürünler, promosyon ve tek istek
   expect(screen.queryByText(/Sepet toplamı/)).toBeNull();
 });
 
+it('ziyaret hangi menüden geldiğini söyler; menüyü bildirmeyen eski sunucuya alan gitmez', () => {
+  for (const [menuId, body] of [['ogle', { menuId: 'ogle' }], [null, { menuId: null }], [undefined, {}]] as const) {
+    const { api, post } = guest();
+    const view = render(<GuestMenu menu={{ ...menu, menuId }} api={api} />);
+    click('Çay · Ayrıntılar');
+    const seen = post.mock.calls.filter(c => c[0] === '/visit').map(c => (c as unknown[])[1]);
+    expect(seen).toEqual([{ session: expect.any(String), ...body }, { session: expect.any(String), itemId: 'a', ...body }]);
+    view.unmount();
+  }
+});
+
 it('E·P-11/10–12,17–20 · bağlantılar, yıldız, ifade, olumsuz yanıt ve metin rapora taşınır', async () => {
   const { api, post } = guest();
   const view = render(<GuestMenu menu={menu} api={api} />);

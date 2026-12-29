@@ -342,20 +342,38 @@ export function reportItems(raw: unknown): string[] {
   return ids;
 }
 
+/** Raporun menü süzgeci: görünüm kimliği ya da ana menü için `main`. */
+export function reportMenu(raw: unknown): string | undefined {
+  if (raw === undefined || raw === '') return undefined;
+  if (raw !== 'main' && !isUUID(raw)) throw new BadRequestException('Menü süzgeci geçersiz.');
+  return String(raw).toLowerCase();
+}
+
 /**
  * QR menü raporu. `items` verilirse tıklama, ürün, kategori ve saat sayıları yalnız
  * o ürünleri sayar; menü açılışı, doluluk ve görüşler ürüne bağlı olmadığından değişmez.
+ * `menu` açılış, tıklama, oturum ve saatleri tek menüye daraltır; görüşler menüye bağlı değildir.
  */
-export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: string, items: string[] = [], seen?: boolean) {
+export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: string, items: string[] = [], seen?: boolean, menu?: string) {
   const asOf = new Date();
   const { branchId } = s;
   if (items.length && await tx.posMenuItem.count({ where: { businessId: s.businessId, id: { in: items } } }) !== items.length) throw new NotFoundException('Ürün bulunamadı.');
+  const views = await tx.posQrMenuView.findMany({ where: { accountId: s.accountId, branchId }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true, archivedAt: true } });
+  if (menu && menu !== 'main' && !views.some(v => v.id === menu)) throw new NotFoundException('Menü görünümü bulunamadı.');
   const today = localClock(new Date(), s.timezone).day;
   const [y, m, d] = today.split('-').map(Number);
   const range = deliveryReportRange(from ?? (to ? undefined : new Date(Date.UTC(y, m - 1, d - 29)).toISOString().slice(0, 10)), to, s.timezone);
   const createdAt = { gte: range.fromAt, lt: range.until };
+  const perMenu = await tx.posQrVisit.groupBy({ by: ['menuKnown', 'menuId'], where: { branchId, createdAt }, _count: { _all: true, itemId: true } });
+  const menuRow = (id: string | null, name: string | null) => {
+    const n = perMenu.find(x => x.menuKnown && x.menuId === id)?._count;
+    return { id, name, opens: (n?._all ?? 0) - (n?.itemId ?? 0), clicks: n?.itemId ?? 0 };
+  };
+  // Kaldırılan görünüm ancak bu aralıkta kaydı varsa listelenir.
+  const menus = [menuRow(null, null), ...views.map(v => ({ ...menuRow(v.id, v.name), gone: !!v.archivedAt })).filter(v => !v.gone || v.opens + v.clicks).map(({ gone: _gone, ...v }) => v)];
+  const menuUnknown = perMenu.filter(x => !x.menuKnown).reduce((n, x) => n + x._count._all, 0);
   const visits = await tx.posQrVisit.findMany({
-    where: { branchId, createdAt, ...(items.length ? { OR: [{ itemId: null }, { itemId: { in: items } }] } : {}) },
+    where: { branchId, createdAt, ...(menu ? { menuKnown: true, menuId: menu === 'main' ? null : menu } : {}), ...(items.length ? { OR: [{ itemId: null }, { itemId: { in: items } }] } : {}) },
     select: { itemId: true, sessionHash: true, occupancyBp: true, createdAt: true },
   });
   const allFeedback = await tx.posQrFeedback.findMany({
@@ -422,7 +440,7 @@ export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: strin
   const byCategory = new Map<string, number>();
   for (const p of productRows) byCategory.set(p.category ?? '', (byCategory.get(p.category ?? '') ?? 0) + p.clicks);
   return {
-    range: { from: range.from, to: range.to }, items, asOf,
+    range: { from: range.from, to: range.to }, items, menu: menu ?? null, menuName: views.find(v => v.id === menu)?.name ?? null, menus, menuUnknown, asOf,
     totals: {
       opens, clicks, sessions: new Set(visits.filter(v => !items.length || v.itemId).map(v => v.sessionHash)).size, feedback: allFeedback.length, unseen: allFeedback.filter(f => !f.seenAt).length,
       avgStars: rated.length ? Math.round(rated.reduce((n, f) => n + f.stars!, 0) * 10 / rated.length) / 10 : null,

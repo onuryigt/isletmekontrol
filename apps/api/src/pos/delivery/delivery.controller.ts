@@ -33,7 +33,7 @@ import { courierReport } from './courier-report';
 import { listZones, quoteZone, removeZone, saveZone } from './zones';
 import { connectionId, DeliveryDrivers } from './drivers';
 import { manager, OrdersService, type PollResult } from './orders.service';
-import { board, channelProfit, deliveryChannelCsv, inbox, panel, qrReport, reportItems, tables } from './reports';
+import { board, channelProfit, deliveryChannelCsv, inbox, panel, qrReport, reportItems, reportMenu, tables } from './reports';
 import { PlatformBulkDto, platformsBulk, platformsOverview } from './platforms-overview';
 import { ChannelRequestQueryDto, listChannelRequests } from './channel-requests';
 import { listMappings, MappingQueryDto, MappingSetDto, MappingSuggestDto, setMappings, suggestMappings } from './platform-mapping';
@@ -94,14 +94,14 @@ export class DeliveryAdminController {
   @HttpCode(200)
   fixPayment(@CurrentAccess() a: Access, @Id('branchId') branch: string, @Id() id: string, @Body() dto: PaymentFixDto) { return this.run(a, branch, (tx, s) => fixPayment(tx, s, a, id, dto)); }
   @Get('report')
-  report(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('from') from?: string, @Query('to') to?: string, @Query('items') items?: string, @Query('seen') seen?: string) {
-    return this.run(a, id, (tx, s) => qrReport(tx, s, from || undefined, to || undefined, reportItems(items), seenFilter(seen)));
+  report(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('from') from?: string, @Query('to') to?: string, @Query('items') items?: string, @Query('seen') seen?: string, @Query('menu') menu?: string) {
+    return this.run(a, id, (tx, s) => qrReport(tx, s, from || undefined, to || undefined, reportItems(items), seenFilter(seen), reportMenu(menu)));
   }
   /** Raporun tablosu Excel ya da CSV olarak; sayılar `report` yanıtıyla aynıdır. */
   @Get('report/export')
-  async exportReport(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('from') from?: string, @Query('to') to?: string, @Query('items') items?: string, @Query('format') format?: string, @Query('table') table?: string) {
+  async exportReport(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('from') from?: string, @Query('to') to?: string, @Query('items') items?: string, @Query('format') format?: string, @Query('table') table?: string, @Query('menu') menu?: string) {
     const lang = await requestLanguage();
-    const file = await this.run(a, id, async (tx, s) => qrReportFile(await qrReport(tx, s, from || undefined, to || undefined, reportItems(items)), lang, format || undefined, table || undefined));
+    const file = await this.run(a, id, async (tx, s) => qrReportFile(await qrReport(tx, s, from || undefined, to || undefined, reportItems(items), undefined, reportMenu(menu)), lang, format || undefined, table || undefined));
     return new StreamableFile(file.body, { type: file.mime, disposition: `attachment; filename="${file.filename}"` });
   }
   @Post('image')

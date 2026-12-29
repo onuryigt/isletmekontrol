@@ -26,6 +26,7 @@ const dict: Dictionary = {
   '{n} görüş görüldü olarak işaretlendi.': 'Marked as read: {n}.',
   '{n} görüş işaretlenmedi: misafir yanıtını bu arada değiştirdi. Yeniden okuyun.': '{n} not marked: the guest changed their answer in the meantime. Please read again.',
   '{n} gün yalnız izle': 'Watch only for {n} days',
+  '{n} kaydın hangi menüden geldiği bilinmiyor; seçili menünün sayısına girmez.': '{n} records have no known menu and are not counted for the selected menu.',
   '{n} yanıt daha göster': 'Show {n} more answers',
   '{n}. kalem istisna kodu': 'Line {n} exemption code',
   '{n}. kalem tevkifat kodu': 'Line {n} withholding code',

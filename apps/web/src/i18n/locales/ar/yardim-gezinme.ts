@@ -26,6 +26,7 @@ const dict: Dictionary = {
   '{n} görüş görüldü olarak işaretlendi.': 'تم التعليم كمقروء: {n}.',
   '{n} görüş işaretlenmedi: misafir yanıtını bu arada değiştirdi. Yeniden okuyun.': 'لم يتم تعليم {n}: غيّر الضيف إجابته في هذه الأثناء. يرجى القراءة مجددًا.',
   '{n} gün yalnız izle': 'المراقبة فقط لمدة {n} يومًا',
+  '{n} kaydın hangi menüden geldiği bilinmiyor; seçili menünün sayısına girmez.': 'لا يُعرف مصدر {n} من السجلات؛ ولا تُحتسب ضمن القائمة المختارة.',
   '{n} yanıt daha göster': 'عرض {n} إجابات أخرى',
   '{n}. kalem istisna kodu': 'البند {n}: رمز الإعفاء',
   '{n}. kalem tevkifat kodu': 'البند {n}: رمز الاستقطاع',

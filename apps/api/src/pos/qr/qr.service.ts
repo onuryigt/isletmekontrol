@@ -284,7 +284,7 @@ export class QrService {
           style: { ...style, ...look, kiosk: true, slides, gps: false, orders: true, direct: true, calls: false }, kioskSlides, items, wifiNetworks: wifi };
       }
       if (noImages) Object.assign(style, { logo: '', cover: '' });
-      return { name: branch.name, ...loyalty, ...tags, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, style, items, wifiNetworks: wifi };
+      return { name: branch.name, menuId: view?.id ?? null, ...loyalty, ...tags, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, style, items, wifiNetworks: wifi };
     }, { timeoutMs: 15_000 });
   }
 
@@ -292,7 +292,7 @@ export class QrService {
     const s = readToken(token);
     const { accountId, branchId, tableId } = s;
     return this.db.run(s, async tx => {
-      const { qr, branch } = await this.context(tx, s);
+      const { qr, branch, table, timezone } = await this.context(tx, s);
       const sessionHash = sha256(token + ':' + input.session);
       if (kind !== 'visit') {
         if (!tableId) throw closed();
@@ -316,7 +316,11 @@ export class QrService {
           const used = await tx.posTable.count({ where: { ...scope, tickets: { some: { status: 'OPEN' } } } });
           if (total) occupancyBp = Math.round(10000 * used / total);
         }
-        await tx.posQrVisit.create({ data: { accountId, branchId, itemId, sessionHash, occupancyBp } });
+        // Eski sayfa menüyü göndermez: masada o an geçerli görünüm yazılır. Özel adresin menüsü sunucuda bilinemez, boş kalır.
+        const asked = (input as VisitDto).menuId;
+        const menuId = asked === undefined && table ? (await tableView(tx, s, table, new Date(), timezone))?.id ?? null : asked;
+        const menuKnown = menuId === null || !!menuId && !!await tx.posQrMenuView.count({ where: { id: menuId, accountId, branchId } });
+        await tx.posQrVisit.create({ data: { accountId, branchId, itemId, sessionHash, occupancyBp, menuId: menuKnown ? menuId : null, menuKnown } });
         return { ok: true };
       }
     });

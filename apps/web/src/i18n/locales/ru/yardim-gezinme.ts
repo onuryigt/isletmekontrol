@@ -26,6 +26,7 @@ const dict: Dictionary = {
   '{n} görüş görüldü olarak işaretlendi.': 'Отмечено прочитанными: {n}.',
   '{n} görüş işaretlenmedi: misafir yanıtını bu arada değiştirdi. Yeniden okuyun.': 'Не отмечено: {n}. Гость тем временем изменил ответ. Прочитайте ещё раз.',
   '{n} gün yalnız izle': 'Только наблюдать, дней: {n}',
+  '{n} kaydın hangi menüden geldiği bilinmiyor; seçili menünün sayısına girmez.': 'Для {n} записей меню неизвестно; они не учитываются в выбранном меню.',
   '{n} yanıt daha göster': 'Показать ещё ответов: {n}',
   '{n}. kalem istisna kodu': 'Позиция {n}: код освобождения',
   '{n}. kalem tevkifat kodu': 'Позиция {n}: код удержания',

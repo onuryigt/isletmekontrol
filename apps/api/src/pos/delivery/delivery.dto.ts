@@ -245,6 +245,8 @@ export class GuestDto {
 }
 export class VisitDto extends GuestDto {
   @IsOptional() @IsUUID() itemId?: string;
+  /** Menü yanıtındaki `menuId` (ana menüde null). Eski sayfa göndermez. */
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() menuId?: string | null;
 }
 export class RequestDto extends GuestDto {
   @IsUUID() requestId!: string;
