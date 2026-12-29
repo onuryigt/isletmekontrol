@@ -274,12 +274,12 @@ export function DiscountDialog({
 
         {serverOnly ? <Alert severity="info">{t('Menüde olmayan ürün var. İndirim tutarını sunucu hesaplayacak.', 'An item is no longer on the menu. The server will calculate the discount.')}</Alert>
           : category?.empty ? <Alert severity="warning">{category.capped
-          ? 'Bu adisyonda indirim üst sınırı doldu.'
+          ? t('Bu adisyonda indirim üst sınırı doldu.', 'The discount limit for this ticket has been reached.')
           : category.unknown
           ? t('Ürün bilgisi eksik. Menüyü yenileyin.', 'Missing product information. Refresh the menu.')
           : t('Bu indirim seçilen ürünlere uygulanamıyor.', 'This discount cannot be applied to the selected items.')}</Alert>
           : spread && category && <Alert severity="info">{t('Uygun kalemler', 'Eligible items')} · {category.count}. {t('Sonradan eklenen ürünleri kapsamaz.', 'Items added later are excluded.')}</Alert>}
-        {bases && <Alert severity="info">{category && picked?.def?.maxAmount != null ? 'Üst sınır adisyonun tamamı için geçerlidir.' : picked?.type === 'AMOUNT' ? `Her kalemden ${fmtMoney(picked.value, currency)} · ${bases.length} kalem` : 'İndirim her kaleme ayrı uygulanır.'} Önceki kalem indirimlerinin ve promosyonlarının yerine geçer.</Alert>}
+        {bases && <Alert severity="info">{category && picked?.def?.maxAmount != null ? t('Üst sınır adisyonun tamamı için geçerlidir.', 'The limit applies to the entire ticket.') : picked?.type === 'AMOUNT' ? `Her kalemden ${fmtMoney(picked.value, currency)} · ${bases.length} kalem` : 'İndirim her kaleme ayrı uygulanır.'} Önceki kalem indirimlerinin ve promosyonlarının yerine geçer.</Alert>}
         {promo && promo.amount > 0 && (
           <Alert severity="info" sx={{ mb: 1.5, py: 0 }}>
             Bu kalemde otomatik promosyon var ({promo.name}, −{fmtMoney(promo.amount, currency)}). Elle indirim promosyonun yerine geçer; ikisi birlikte uygulanmaz.

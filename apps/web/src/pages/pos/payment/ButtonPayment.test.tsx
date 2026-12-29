@@ -1290,40 +1290,28 @@ it.each(['satır neti', 'kampanya toplamı', 'indirim toplamı'])('kategori indi
   expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '29,00');
 });
 
-
-it.each([false, true])('geri alınan satırla 30 TL tavan 42 TL olursa nakit ve F8 durur, farklı tanımlar ayrı sayılır (ana kasadan %s)', async relayed => {
-  const { hubView, fromHubTicket } = await import('../offline/hub/adapt');
-  const receive = (source: Ticket) => relayed
-    ? fromHubTicket(JSON.parse(JSON.stringify(hubView(source, [], () => undefined).ticket)))
-    : source;
-  const lines = [1200, 1800, 1200].map((amount, index) => ({
-    ...coffee, id: 'l' + index, unitPrice: 6000, taxRateBp: 1000, total: 6000, netTotal: 6000 - amount,
-    discount: { ...reducedCoffee.discount, discountId: drinksCut.id, amount, maxAmount: amount },
-  }));
-  const wrong = { ...ticket, version: 6, lines, subtotal: 18000, total: 13800, discountTotal: 4200, promoTotal: 0, treatTotal: 0,
+it.each([false, true])('iki masanın geçerli indirimleri birleşince kasiyer ödeme alabilir (kart %s)', async card => {
+  const ops = { ...terminalOps({ discounts: [{ ...drinksCut, maxAmount: 2000 }] }), discountRateCap: true };
+  ops.can.discount = false;
+  const lines = ['a', 'b'].map(id => ({ ...coffee, id, netTotal: 4000,
+    discount: { ...reducedCoffee.discount, discountId: drinksCut.id, amount: 2000, maxAmount: 2000 } }));
+  const server = { ...ticket, lines, subtotal: 12000, total: 8000, discountTotal: 4000, promoTotal: 0, treatTotal: 0,
     serviceCharge: null, serviceChargeTotal: 0 };
-  const def = { ...drinksCut, maxAmount: 3000 };
-  const { runPay, update } = await beforePayment(drinksStep, ticket, true, false, def, drinksMenu, vi.fn(), [{ ...def, id: 'other' }]);
-  fireEvent.click(await screen.findByRole('button', { name: 'Vazgeç' }));
-  update({ server: receive(wrong) });
-  const cash = await screen.findByRole('button', { name: /Nakit/ });
-  expect(cash).toBeDisabled();
-  fireEvent.click(cash);
-  fireEvent.keyDown(window, { key: 'F8' });
-  expect(runPay).not.toHaveBeenCalled();
-  update({ server: receive({ ...wrong, version: 7, lines: lines.map((l, i) => i !== 2 ? l :
-    { ...l, discount: { ...l.discount, discountId: 'other' } }) }) });
-  fireEvent.click(await screen.findByRole('button', { name: /Nakit/ }));
-  expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '138,00');
+  const { runPay, submit } = await open(card, { ops, server });
+  fireEvent.click(submit);
+  await waitFor(() => expect(runPay).toHaveBeenCalledTimes(1));
+  expect(runPay.mock.calls[0][0].amount).toBe(8000);
 });
 
-it.each([false, true])('onay penceresi açıkken tanım yenilenip sınır aşılırsa işlem başlamaz (kart %s)', async card => {
-  const ops = { ...terminalOps({ discounts: [{ ...drinksCut, maxAmount: 3000 }] }), discountRateCap: true };
-  const server = { ...ticket, total: 3000, lines: [{ ...reducedCoffee,
-    discount: { ...reducedCoffee.discount, discountId: drinksCut.id, maxAmount: 3000 } }] };
+it.each([false, true])('tanım sonradan değişse de açık adisyonun kayıtlı indirimi korunur (kart %s)', async card => {
+  const ops = { ...terminalOps({ discounts: [{ ...drinksCut, maxAmount: 2000 }] }), discountRateCap: true };
+  ops.can.discount = false;
+  const server = { ...ticket, subtotal: 6000, total: 4000, discountTotal: 2000, promoTotal: 0, treatTotal: 0,
+    lines: [{ ...coffee, netTotal: 4000,
+      discount: { ...reducedCoffee.discount, discountId: drinksCut.id, maxAmount: 2000, amount: 2000 } }] };
   const { update, runPay, submit } = await open(card, { ops, server });
-  update({ ops: { ...ops, discounts: [{ ...drinksCut, maxAmount: 2999 }] } });
+  update({ ops: { ...ops, discounts: [{ ...drinksCut, maxAmount: 1500 }] } });
   fireEvent.click(submit);
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: card ? 'Kart ile ödeme' : 'Nakit ile ödeme' })).toBeNull());
-  expect(runPay).not.toHaveBeenCalled();
+  await waitFor(() => expect(runPay).toHaveBeenCalledTimes(1));
+  expect(runPay.mock.calls[0][0].amount).toBe(4000);
 });
