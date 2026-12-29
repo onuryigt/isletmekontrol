@@ -1291,9 +1291,13 @@ it.each(['satır neti', 'kampanya toplamı', 'indirim toplamı'])('kategori indi
 });
 
 
-it('geri alınan satırla 30 TL tavan 42 TL olursa nakit ve F8 durur, farklı tanımlar ayrı sayılır', async () => {
+it.each([false, true])('geri alınan satırla 30 TL tavan 42 TL olursa nakit ve F8 durur, farklı tanımlar ayrı sayılır (ana kasadan %s)', async relayed => {
+  const { hubView, fromHubTicket } = await import('../offline/hub/adapt');
+  const receive = (source: Ticket) => relayed
+    ? fromHubTicket(JSON.parse(JSON.stringify(hubView(source, [], () => undefined).ticket)))
+    : source;
   const lines = [1200, 1800, 1200].map((amount, index) => ({
-    ...coffee, id: 'l' + index, total: 6000, netTotal: 6000 - amount,
+    ...coffee, id: 'l' + index, unitPrice: 6000, taxRateBp: 1000, total: 6000, netTotal: 6000 - amount,
     discount: { ...reducedCoffee.discount, discountId: drinksCut.id, amount, maxAmount: amount },
   }));
   const wrong = { ...ticket, version: 6, lines, subtotal: 18000, total: 13800, discountTotal: 4200, promoTotal: 0, treatTotal: 0,
@@ -1301,14 +1305,14 @@ it('geri alınan satırla 30 TL tavan 42 TL olursa nakit ve F8 durur, farklı ta
   const def = { ...drinksCut, maxAmount: 3000 };
   const { runPay, update } = await beforePayment(drinksStep, ticket, true, false, def, drinksMenu, vi.fn(), [{ ...def, id: 'other' }]);
   fireEvent.click(await screen.findByRole('button', { name: 'Vazgeç' }));
-  update({ server: wrong });
+  update({ server: receive(wrong) });
   const cash = await screen.findByRole('button', { name: /Nakit/ });
   expect(cash).toBeDisabled();
   fireEvent.click(cash);
   fireEvent.keyDown(window, { key: 'F8' });
   expect(runPay).not.toHaveBeenCalled();
-  update({ server: { ...wrong, version: 7, lines: lines.map((l, i) => i !== 2 ? l :
-    { ...l, discount: { ...l.discount, discountId: 'other' } }) } });
+  update({ server: receive({ ...wrong, version: 7, lines: lines.map((l, i) => i !== 2 ? l :
+    { ...l, discount: { ...l.discount, discountId: 'other' } }) }) });
   fireEvent.click(await screen.findByRole('button', { name: /Nakit/ }));
   expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '138,00');
 });
