@@ -23,6 +23,11 @@ export type ButtonChoice = { button: PayButton; method: Method; ticket: Ticket; 
 type Question = { text: string; resolve(ok: boolean): void };
 type Confirmation = { requireNote: boolean; initialTendered?: number; initialNote?: string; ticket: Ticket; resolve(confirm: PayConfirm | null): void };
 
+// Sıfır tutarlı bir servis tanımı hâlâ kaldırma onayı gerektirir.
+function noServiceCharge(ticket: Ticket) {
+  return ticket.serviceCharge === null && ticket.serviceChargeTotal === 0;
+}
+
 export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, openDrawer }: {
   cardWarning: string;
   openDrawer?: () => void;
@@ -120,6 +125,8 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
         }
         if (discount && categoryDiscountApplied(latest.current.deps.discountMenu, opened.lines, discount) &&
             latest.current.valid(opened)) return opened;
+        if (step.type === 'SERVICE_CHARGE' && step.action === 'REMOVE' && noServiceCharge(opened) &&
+            !opened.needsGuestCount && latest.current.valid(opened)) return opened;
         if (step.type === 'SERVICE_CHARGE' && (!ops || ops.policy.serviceChargeType === 'NONE' || opened.needsGuestCount)) {
           throw new UserError(t('Servis ücreti ayarlarını kontrol edin.', 'Check service charge settings.'));
         }
@@ -175,7 +182,8 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
         }
         // Önceden uygulanmış indirim yukarıda komut göndermeden döner.
         // Yeni bir indirim veya servis komutu ise adisyon sürümünü ilerletir.
-        if (!result || result.id !== opened.id || !Number.isSafeInteger(result.version) || result.version <= opened.version) {
+        if (!result || result.id !== opened.id || !Number.isSafeInteger(result.version) || result.version <= opened.version ||
+            (cmd.type === 'SERVICE_CHARGE' && cmd.serviceCharge === 'REMOVE' && !noServiceCharge(result))) {
           throw new UserError(t('Adisyon değişti. Önceki adımları kontrol edin.', 'Ticket changed. Review completed steps.'));
         }
         changed = true;
