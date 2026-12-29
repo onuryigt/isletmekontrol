@@ -23,6 +23,7 @@ import { blankRow, changeText, type MenuContent, type MenuDraftState, newRanks, 
 import { GuestMenu, type Menu } from './MobileMenu';
 import { ProductHours } from './ProductHours';
 import type { ChannelContent, Panel, QrProduct } from './types';
+import { WideCrop } from './WideCrop';
 
 type Upload = (file: File) => Promise<string>;
 const KEY = 'pos-qr-draft';
@@ -224,17 +225,27 @@ function Look({ content: c, p, set, upload }: { content: MenuContent; p: Panel; 
   </>;
 }
 
-function FileButton({ label, upload, onDone }: { label: string; upload: Upload; onDone(url: string): void }) {
+function FileButton({ label, upload, onDone, crop }: { label: string; upload: Upload; onDone(url: string): void; /** Yüklemeden önce 7:2 kırptırır. */ crop?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  return <label>{t('{ad} yükle', { ad: label })}<input type="file" disabled={busy} accept="image/png,image/jpeg,image/webp" onChange={async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const [cropping, setCropping] = useState<File | null>(null);
+  const send = async (file: File) => {
+    setCropping(null);
     setBusy(true);
     setError('');
     try { onDone(await upload(file)); } catch (err) { setError(errorText(err)); } finally { setBusy(false); }
-  }} />{busy && <small role="status">{t('Yükleniyor')}</small>}{error && <small role="alert">{error}</small>}</label>;
+  };
+  return <>
+    <label>{t('{ad} yükle', { ad: label })}<input type="file" disabled={busy} accept="image/png,image/jpeg,image/webp" onChange={(e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      setError('');
+      if (crop) setCropping(file);
+      else void send(file);
+    }} />{busy && <small role="status">{t('Yükleniyor')}</small>}{error && <small role="alert">{error}</small>}</label>
+    {cropping && <WideCrop file={cropping} onDone={(file) => void send(file)} onClose={() => setCropping(null)} />}
+  </>;
 }
 
 function ImageField({ label, value, p, upload, onChange, empty = t('Görsel yok'), wide }: { wide?: boolean; label: string; value: string; p: Panel; upload: Upload; onChange(url: string): void; empty?: string }) {
@@ -242,9 +253,9 @@ function ImageField({ label, value, p, upload, onChange, empty = t('Görsel yok'
     <label>{label}<select value={value} onChange={(e) => onChange(e.target.value)}><option value="">{empty}</option>
       {value && !p.items.some((i) => i.imageUrl === value) && <option value={value}>{t('Yüklenen görsel')}</option>}
       {p.items.filter((i) => i.imageUrl).map((i) => <option value={i.imageUrl} key={i.id}>{i.name}</option>)}</select></label>
-    <FileButton label={label} upload={upload} onDone={onChange} />
+    <FileButton label={label} upload={upload} onDone={onChange} crop={wide} />
     {value && <img className={wide ? 'wide-photo' : 'photo'} src={API_BASE + value} alt={label} />}
-    {wide && <small>{t('Ürün kartının üstünde boydan boya görünür. Önerilen boyut 1050x300; taşan kenarlar kırpılır.')}</small>}
+    {wide && <small>{t('Ürün kartının üstünde boydan boya görünür. Yüklerken görünecek bölümü siz seçersiniz; en iyi sonuç için en az 1050 piksel genişlikte görsel kullanın.')}</small>}
   </div>;
 }
 

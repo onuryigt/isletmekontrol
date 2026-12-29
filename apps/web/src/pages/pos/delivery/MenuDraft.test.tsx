@@ -1,7 +1,7 @@
 /** QR menü taslağı (docs/sozlesme/qr-menu-taslagi.md) ve kanala özel içerik (qr-menu-icerigi.md). */
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
@@ -99,6 +99,9 @@ describe('QR menü taslağı', () => {
   it('geniş görsel taslağa yazılır ve kaldırılır; sunucu bilmiyorsa alan çıkmaz', async () => {
     const user = userEvent.setup({ delay: null });
     const wide = '/pos/images/a/b.png';
+    Object.assign(URL, { createObjectURL: () => 'blob:g', revokeObjectURL: () => undefined });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn(), fillRect: vi.fn() } as never);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb) => cb(new Blob(['x'], { type: 'image/jpeg' })));
     const { api, unmount } = renderApp(PAGE, { ...signedIn, routes: routes({
       [`GET ${BASE}`]: panel({ acceptsWideImage: true }), [`POST ${BASE}/image`]: { url: wide },
       [`PUT ${DRAFT}`]: draftOf(),
@@ -106,6 +109,12 @@ describe('QR menü taslağı', () => {
     const box = await section();
     await user.click(await box.findByText('Çay: ayrıntılar'));
     await user.upload(box.getAllByLabelText('Geniş görsel yükle')[0], new File(['x'], 'g.png', { type: 'image/png' }));
+    // Yüklemeden önce kırptırılır; vazgeçilirse istek gitmez.
+    expect(api.find('POST', `${BASE}/image`)).toHaveLength(0);
+    const img = await screen.findByRole('img', { name: 'Kırpılacak görsel' });
+    Object.defineProperties(img, { naturalWidth: { value: 1400 }, naturalHeight: { value: 800 } });
+    fireEvent.load(img);
+    await user.click(screen.getByRole('button', { name: 'Kırp ve yükle' }));
     expect(await box.findByRole('img', { name: 'Geniş görsel' })).toHaveAttribute('src', expect.stringContaining(wide));
     await user.click(box.getByRole('button', { name: 'Taslağı kaydet' }));
     await waitFor(() => expect(api.find('PUT', DRAFT)[0]?.body.content.products.find((x: { itemId: string }) => x.itemId === CAY).wideImageUrl).toBe(wide));

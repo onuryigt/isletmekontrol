@@ -49,6 +49,7 @@ export const POS_PANEL_FILES = [
   'pages/pos/delivery/CommissionSettings.tsx',
   'pages/pos/delivery/CourierReport.tsx',
   'pages/pos/delivery/DeliveryPanel.tsx',
+  'pages/pos/delivery/WideCrop.tsx',
   'pages/pos/delivery/DeliveryZones.tsx',
   'pages/pos/delivery/FeedbackForms.tsx',
   'pages/pos/delivery/FeedbackSeen.tsx',
