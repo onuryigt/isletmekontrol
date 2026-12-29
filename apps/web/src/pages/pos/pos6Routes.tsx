@@ -19,6 +19,7 @@ const PosCallButtonsPage = p(() => import('../panel/pos/printers/PosCallButtonsP
 const PosTemplatesPage = p(() => import('../panel/pos/receipts/PosTemplatesPage'), 'PosTemplatesPage');
 const PosTemplateEditorPage = p(() => import('../panel/pos/receipts/PosTemplateEditorPage'), 'PosTemplateEditorPage');
 const PosPrintSettingsPage = p(() => import('../panel/pos/receipts/PosPrintSettingsPage'), 'PosPrintSettingsPage');
+const PosWifiPage = p(() => import('../panel/pos/receipts/PosWifiPage'), 'PosWifiPage');
 const PosBoardsPage = p(() => import('../panel/pos/receipts/PosBoardsPage'), 'PosBoardsPage');
 const PosDisplaysPage = p(() => import('../panel/pos/receipts/PosDisplaysPage'), 'PosDisplaysPage');
 const PosLabelsPage = p(() => import('../panel/pos/receipts/PosLabelsPage'), 'PosLabelsPage');
@@ -36,6 +37,7 @@ export const POS6_PATHS = {
   callButtons: '/panel/satis-ekrani/garson-zilleri',
   templates: '/panel/satis-ekrani/fis-sablonlari',
   printSettings: '/panel/satis-ekrani/yazdirma-ayarlari',
+  wifi: '/panel/satis-ekrani/wifi',
   boards: '/panel/satis-ekrani/numarator',
   displays: '/panel/satis-ekrani/musteri-ekrani',
   labels: '/panel/satis-ekrani/etiketler',
@@ -54,6 +56,7 @@ const PANEL: { path: string; permission: PermissionKey; Page: ComponentType }[] 
   { path: 'satis-ekrani/fis-sablonlari', permission: 'POS_MANAGE', Page: PosTemplatesPage },
   { path: 'satis-ekrani/fis-sablonlari/:id', permission: 'POS_MANAGE', Page: PosTemplateEditorPage },
   { path: 'satis-ekrani/yazdirma-ayarlari', permission: 'POS_MANAGE', Page: PosPrintSettingsPage },
+  { path: 'satis-ekrani/wifi', permission: 'POS_WIFI', Page: PosWifiPage },
   { path: 'satis-ekrani/numarator', permission: 'POS_MANAGE', Page: PosBoardsPage },
   { path: 'satis-ekrani/musteri-ekrani', permission: 'POS_MANAGE', Page: PosDisplaysPage },
   { path: 'satis-ekrani/etiketler', permission: 'POS_MANAGE', Page: PosLabelsPage },

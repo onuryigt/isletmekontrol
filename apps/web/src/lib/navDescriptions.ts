@@ -75,6 +75,7 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   [POS6_PATHS.printSettings]: 'Fiş, adisyon ve mutfak çıktısı ayarları',
   [POS6_PATHS.templates]: 'Fiş ve adisyon şablonlarını düzenleyin',
   [POS6_PATHS.printQueue]: 'Gönderilen ve bekleyen yazdırma işleri',
+  [POS6_PATHS.wifi]: 'Misafire gösterilen ağ adları, şifreler ve karekod',
   [POS6_PATHS.boards]: 'Sipariş numarası ekranları',
   [POS6_PATHS.displays]: 'Müşteriye dönük ekran ve slaytlar',
   [POS6_PATHS.labels]: 'Ürün etiketi tasarımı ve basımı',

@@ -1,7 +1,11 @@
 import { Alert, Box, Button, TextField } from '@mui/material';
 import { useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 import { ErrorAlert } from '../../../../components/common';
 import { Check, Count, KitchenPanel, Multi, Pick, Row, Section, channels, names, useRead, useSave, type BranchProps, type Printer } from '../KitchenPanel';
+import { can } from '../../../../lib/permissions';
+import { useAccess } from '../../../../lib/session';
+import { POS6_PATHS } from '../../../pos/pos6Routes';
 import { t, tx } from '../../../../i18n';
 
 const flags: Record<string, string> = {
@@ -15,7 +19,7 @@ const flags: Record<string, string> = {
 interface Rule { id: string; event: string; enabled: boolean; channels: string[]; target: string; copies: number; printerId?: string | null }
 interface Choice { key: string; label: string }
 interface Settings { values: Record<string, boolean | number | string | string[]>; rules: Rule[]; presets: Choice[]; targets: Choice[]; events: Choice[]; warnings: { message: string }[] }
-interface Info { wifi: { ssid: string; password: string; label?: string }[]; receiptFooter: string; qrUrl: string }
+interface Info { receiptFooter: string; qrUrl: string }
 const options = (items: Choice[]) => Object.fromEntries(items.map(i => [i.key, i.label]));
 export function PosPrintSettingsPage() {
   return <KitchenPanel title={t('Yazdırma ayarları')} subtitle={t('Kurallar işletme genelinde geçerlidir. Ön izleme seçili şubenin yazıcılarını kullanır.')}>{p => <SettingsForm {...p} />}</KitchenPanel>;
@@ -30,6 +34,7 @@ function SettingsForm({ branchId, businessId }: BranchProps) {
   const [local, change] = useState<Info>();
   const [channel, select] = useState('DINE_IN');
   const save = useSave();
+  const { data: access } = useAccess();
   const path = '/pos/print-settings';
   const s = q.data;
   const b = local ?? info.data;
@@ -78,15 +83,10 @@ function SettingsForm({ branchId, businessId }: BranchProps) {
       </Section>
     </>}
     {b && <Section title={t('Şube bilgileri')}>
-      {b.wifi.map((w, i) => <Row key={i}>
-        <TextField size="small" label={t('Wi-Fi ağı')} value={w.ssid} onChange={e => change({ ...b, wifi: b.wifi.map(x => x === w ? { ...x, ssid: e.target.value } : x) })} />
-        <TextField size="small" type="password" label={t('Wi-Fi şifresi')} value={w.password ?? ''} onChange={e => change({ ...b, wifi: b.wifi.map(x => x === w ? { ...x, password: e.target.value } : x) })} />
-        <Button onClick={() => change({ ...b, wifi: b.wifi.filter(x => x !== w) })}>{t('Ağı kaldır')}</Button>
-      </Row>)}
-      <Button onClick={() => change({ ...b, wifi: [...b.wifi, { ssid: '', password: '' }] })}>{t('Wi-Fi ağı ekle')}</Button>
+      {can(access, 'POS_WIFI') && <Button component={RouterLink} to={POS6_PATHS.wifi} sx={{ alignSelf: 'start' }}>{t('Wi-Fi bilgileri')}</Button>}
       <TextField label={t('Fiş alt metni')} multiline value={b.receiptFooter ?? ''} onChange={e => change({ ...b, receiptFooter: e.target.value })} />
       <TextField label={t('QR bağlantısı (https)')} value={b.qrUrl ?? ''} onChange={e => change({ ...b, qrUrl: e.target.value })} />
-      <Button onClick={() => save.run(async a => { await a.put('/pos/branch-info/' + branchId, { wifi: b.wifi, qrUrl: b.qrUrl || null, receiptFooter: b.receiptFooter }); change(undefined); })}>{t('Şube bilgilerini kaydet')}</Button>
+      <Button onClick={() => save.run(async a => { await a.put('/pos/branch-info/' + branchId, { qrUrl: b.qrUrl || null, receiptFooter: b.receiptFooter }); change(undefined); })}>{t('Şube bilgilerini kaydet')}</Button>
     </Section>}
   </>;
 }

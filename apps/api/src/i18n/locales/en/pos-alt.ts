@@ -741,6 +741,8 @@ const sozluk: Record<string, string> = {
   "İndirim oranı ya da tutarı sıfır olamaz.": "The discount rate or amount cannot be zero.",
   "İndirimdeki kategori bu işletmede bulunamadı.": "The category in the discount was not found in this business.",
   "İndirimdeki şube bu işletmede bulunamadı.": "The branch in the discount was not found in this business.",
+  "Wi-Fi listesi siz düzenlerken değişti. Güncel listeyi kontrol edip yeniden deneyin.": "The Wi-Fi list changed while you were editing. Check the current list and try again.",
+  "Bu şubenin Wi-Fi bilgilerini yönetme yetkiniz yok.": "You do not have permission to manage this branch’s Wi-Fi details.",
 };
 
 export default sozluk;

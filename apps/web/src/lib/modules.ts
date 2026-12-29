@@ -69,6 +69,7 @@ const MODULE_OF: Partial<Record<PermissionKey, ModuleKey>> = {
   POS_CASH_DRAWER: 'POS',
   POS_SELL: 'POS',
   POS_MANAGE: 'POS',
+  POS_WIFI: 'POS',
   POS_TABLE_TAKEOVER: 'POS',
   POS_STOCK_OUT: 'POS',
   POS_ASSIGN_WAITER: 'POS',
