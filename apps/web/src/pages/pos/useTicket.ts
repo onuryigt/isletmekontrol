@@ -101,7 +101,7 @@ const PAID_ELSEWHERE = {
 export function useTicket(
   api: PosApi,
   items: ReadonlyMap<string, SaleItem>,
-  opts?: Pick<CommandQueueOptions, 'retryDelays' | 'sleep' | 'onResult'> & { timezone?: string; /** Kesikte kasadan basım sorunu (kasiyere gösterilir). */ onLocalPrint?: (text: string) => void },
+  opts?: Pick<CommandQueueOptions, 'retryDelays' | 'sleep' | 'onResult'> & { currency?: string; timezone?: string; /** Kesikte kasadan basım sorunu (kasiyere gösterilir). */ onLocalPrint?: (text: string) => void },
   groups?: ReadonlyMap<string, SaleOptionGroup>,
   /** POS-3: masa planından açılan adisyonla başla. */
   initial: Ticket | null = null,
@@ -492,6 +492,7 @@ export function useTicket(
         opId, terminalId: rt.terminalId, ticketId: tid, kind: 'COMMAND', cmd, membershipId: staff.membershipId, staffName: staff.name,
         // Harici cihazdan kesintide çekilen kart, bağlantı dönse de eşleme kuyruğuna aittir.
         createdAt: new Date().toISOString(), offline: rt.offline || !!cmd.matchLater, closes,
+        paymentCurrency: before.currency ?? optsRef.current?.currency,
       };
       // §24: ikinci kasa ana kasa yolundaysa nakit, parayı almadan (fiş, çekmece) ÖNCE ana kasadan
       // kısa süreli ayırma istenir (ödeme oluşmaz). Para alınınca kesin kayıt fiş işaretiyle gider.
