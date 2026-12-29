@@ -50,6 +50,16 @@ export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, onClaim, head
   const seen = useRef(new Set<string>());
   const claimLock = useRef(false);
   const [claiming, setClaiming] = useState(false);
+  // Yanıtlandıktan sonraki ilk liste isteği gecikebilir veya eski kayıtla dönebilir.
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    const pending = new Set([...(data?.calls ?? []), ...(data?.missedCalls ?? [])].map(c => c.id));
+    setAnswered(previous => {
+      if (!previous.size) return previous;
+      const keep = new Set([...previous].filter(id => pending.has(id)));
+      return keep.size === previous.size ? previous : keep;
+    });
+  }, [data]);
   // Şube değiştiğinde eski yanıt form açamaz veya yeni çağrının kilidini kaldıramaz.
   const generation = useRef(0);
   useLayoutEffect(() => {
@@ -79,11 +89,10 @@ export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, onClaim, head
       seen.current.add(c.id);
     }
   }, [data]);
-  async function answer(path: string, body = {}, phone?: string, closing = false) {
+  async function answer(path: string, body = {}, call?: { id: string; phone?: string }) {
     const scope = generation.current;
-    const isCall = !!phone || closing;
-    if (isCall && (claimLock.current || (phone && phoneBusy))) return;
-    if (isCall) {
+    if (call && (claimLock.current || answered.has(call.id) || (call.phone && phoneBusy))) return;
+    if (call) {
       claimLock.current = true;
       setClaiming(true);
       onClaim?.(true);
@@ -91,31 +100,37 @@ export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, onClaim, head
     try {
       await api.delivery.post(path, body);
       if (scope !== generation.current) return;
-      if (phone) onPhone?.(phone);
+      if (call) setAnswered(previous => new Set(previous).add(call.id));
+      if (call?.phone) onPhone?.(call.phone);
       await refresh();
     } catch (e) {
-      if (scope === generation.current && !onFatal(e)) setError(errorText(e));
+      if (scope !== generation.current || onFatal(e)) return;
+      if (call && e instanceof ApiError && e.status === 404) {
+        setAnswered(previous => new Set(previous).add(call.id));
+        await refresh();
+      }
+      if (scope === generation.current) setError(errorText(e));
     } finally {
-      if (isCall && scope === generation.current) {
+      if (call && scope === generation.current) {
         claimLock.current = false;
         setClaiming(false);
         onClaim?.(false);
       }
     }
   }
-  const active = data?.calls ?? [];
+  const active = (data?.calls ?? []).filter(c => !answered.has(c.id));
   const numbers: PhoneNotice[] = active.flatMap(c => c.kind === 'PHONE' && c.phone
     ? [{ id: c.id, phone: c.phone, createdAt: c.createdAt, missed: false }] : []);
   const activeIds = new Set(numbers.map(c => c.id));
-  const missed = (data?.missedCalls ?? []).filter(c => !activeIds.has(c.id));
+  const missed = (data?.missedCalls ?? []).filter(c => !activeIds.has(c.id) && !answered.has(c.id));
   const header = headerCalls && !error ? [...numbers, ...missed.map(c => ({ ...c, missed: true }))] : [];
   const notices = headerCalls ? active.filter(c => c.kind !== 'PHONE') : active;
-  const visible = !!(notices.length || data?.requests?.length || (onPhone && (data?.tables.length || missed.length)));
+  const visible = !!(notices.length || data?.requests?.length || (onPhone && (data?.tables.length || missed.length || error)));
   function phoneActions(id: string, phone: string) {
     return <>
-      <button disabled={phoneBusy || claiming} onClick={() => answer('/answer/' + id, {}, phone)}>Müşteriyi ara</button>
+      <button disabled={phoneBusy || claiming} onClick={() => answer('/answer/' + id, {}, { id, phone })}>Müşteriyi ara</button>
       {phoneBusy && <small>Önce açık siparişi tamamlayın veya kapatın.</small>}
-      <button disabled={claiming} onClick={() => answer('/answer/' + id, {}, undefined, true)}>Çağrıyı kapat</button>
+      <button disabled={claiming} onClick={() => answer('/answer/' + id, {}, { id })}>Çağrıyı kapat</button>
     </>;
   }
   return <TableCalls.Provider value={active}>

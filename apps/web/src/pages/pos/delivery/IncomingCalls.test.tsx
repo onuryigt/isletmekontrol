@@ -1,3 +1,4 @@
+import { ApiError } from '../../../api/client';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { TopBar } from '../TopBar';
@@ -89,4 +90,29 @@ it('önceki şubeden geç gelen çağrı onayı yeni ekranda müşteri açmaz', 
   await act(async () => release());
   expect(onPhone).not.toHaveBeenCalled();
   expect(await screen.findByText('Müşteriyi ara')).toBeEnabled();
+});
+
+it('başka kasada yanıtlanan aramayı hemen düşürür, diğer aramayı ve uyarıyı korur', async () => {
+  const api = apiFor([calls[2]]);
+  vi.mocked(api.delivery.get).mockResolvedValueOnce({ calls, requests: [], tables: [] });
+  vi.mocked(api.delivery.post).mockResolvedValueOnce({}).mockRejectedValueOnce(new ApiError(404, 'Açık çağrı bulunamadı.'));
+  const onPhone = vi.fn();
+  render(<ServiceNotices api={api} onFatal={() => false} onPhone={onPhone} />);
+  fireEvent.click((await screen.findAllByText('Müşteriyi ara'))[0]);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Açık çağrı bulunamadı.');
+  expect(screen.queryByText(/905551231234/)).toBeNull();
+  expect(screen.getByText(/905550005678/)).toBeVisible();
+  expect(onPhone).not.toHaveBeenCalled();
+});
+
+it('kapatma başarılı ama liste yenilenemiyorsa aynı arama tekrar alınamaz', async () => {
+  const api = apiFor([]);
+  vi.mocked(api.delivery.get).mockResolvedValueOnce({ calls: [], missedCalls: [past], requests: [], tables: [] })
+    .mockRejectedValueOnce(new Error('Bağlantı koptu'));
+  render(<ServiceNotices api={api} onFatal={() => false} onPhone={vi.fn()} />);
+  fireEvent.click(await screen.findByText('Çağrı kaydı (1)'));
+  fireEvent.click(screen.getByText('Çağrıyı kapat'));
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(screen.queryByText(past.phone)).toBeNull();
+  expect(screen.queryByText('Müşteriyi ara')).toBeNull();
 });
