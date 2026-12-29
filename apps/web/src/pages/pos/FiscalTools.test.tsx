@@ -27,6 +27,12 @@ it('sağlama anında uyarır, yalnız geçerli VKN için kayıtlı müşteri ile
   expect(post).toHaveBeenLastCalledWith('document/t',{taxId:'0123456789',kind:'INVOICE',officeId:'v',title:'Deneme cari',city:'Deneme ili',country:'Türkiye'});
 });
 
+it.each(['EUR', 'USD', 'TRY', undefined, null, '???'])('belge tutarı kayıtlı para birimi ile gösterilir (%s)', currency => {
+  const row = { ...doc, currency };
+  render(<DocumentList rows={[row]} />);
+  expect(screen.getByText(/D-1/).textContent?.trim()).toBe('e-Arşiv · D-1 ' + fmtRecordedMoney(row.amount, currency));
+});
+
 it('ETTN ve başarısız belgenin çözüm metni görünür',()=>{
   render(<DocumentList rows={[doc,{...doc,id:'b',ettn:undefined,error:'Ne yapmalı? Bağlantıyı sınayın.'}]}/>);
   expect(screen.getByText('ETTN deneme-ettn')).toBeInTheDocument();
@@ -165,10 +171,4 @@ it('X-26/02 · yeni cihaz yanıtı sessiz köprünün altı saniyesini uzatmaz',
   expect(screen.getByText('down / ok')).toBeVisible();
   await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
   expect(screen.getByText('down / down')).toBeVisible();
-});
-
-it.each(['EUR', 'USD', 'TRY', undefined, null, '???'])('belge tutarı kayıtlı para birimi ile gösterilir (%s)', currency => {
-  const row = { ...doc, currency };
-  render(<DocumentList rows={[row]} />);
-  expect(screen.getByText(/D-1/).textContent?.trim()).toBe('e-Arşiv · D-1 ' + fmtRecordedMoney(row.amount, currency));
 });
