@@ -51,6 +51,7 @@ import {
   LAST_STATUS,
   REPORT_FILES_KEY,
   REPORT_SUBS_KEY,
+  reportFileRef,
   type ReportFile,
   type ReportSubscription,
   scheduleText,
@@ -275,6 +276,11 @@ function FilesTab({ file, downloads }: { file: string | null; downloads: ReturnT
                   {f.status === 'FAILED' && f.error && (
                     <Typography variant="body2" color="error" sx={{ mt: 0.5 }}>
                       {f.error}
+                    </Typography>
+                  )}
+                  {f.status === 'FAILED' && (
+                    <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0 }}>
+                      {translate('Referans kodu: {kod}', { kod: reportFileRef(f.id) })}
                     </Typography>
                   )}
                 </Box>

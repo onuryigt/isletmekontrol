@@ -87,6 +87,7 @@ import {
   useUrlParam,
 } from './common';
 import { BulkRequestableDialog } from './BulkRequestable';
+import { ProductPricesDialog } from './ProductPrices';
 import { groupIndent, groupTree } from '../../../lib/productLists';
 import { useRecalls } from '../../../lib/stock-lots';
 import { t as translate, tx } from '../../../i18n';
@@ -487,6 +488,7 @@ export function StockProductsPage() {
   const [editing, setEditing] = useState<Product | 'new' | null>(null);
   const [importing, setImporting] = useState(false);
   const [opening, setOpening] = useState(false);
+  const [pricing, setPricing] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ p: ProductRow; action: 'archive' | 'restore' } | null>(null);
   const archived = tab === 'arsiv';
@@ -570,6 +572,11 @@ export function StockProductsPage() {
               {translate('{n} ürün', { n: rows.length })}{data.truncated ? translate(' · Liste çok uzun: ilk kayıtlar gösteriliyor, tamamı için dışa aktarın.') : ''}
             </Typography>
             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" justifyContent="flex-end">
+              {data.canManage && !archived && rows.length > 0 && (
+                <Button size="small" onClick={() => setPricing(true)}>
+                  {translate('Fiyatları düzenle')}
+                </Button>
+              )}
               {data.canManage && !!data.bulkMax && !archived && rows.length > 0 && (
                 <Button size="small" onClick={() => setOpening(true)}>
                   {translate('Talep izni')}
@@ -760,6 +767,16 @@ export function StockProductsPage() {
           onClose={() => setOpening(false)}
           onDone={(text) => {
             setOpening(false);
+            setDone(text);
+          }}
+        />
+      )}
+      {pricing && (
+        <ProductPricesDialog
+          products={rows}
+          onClose={() => setPricing(false)}
+          onDone={(text) => {
+            setPricing(false);
             setDone(text);
           }}
         />
