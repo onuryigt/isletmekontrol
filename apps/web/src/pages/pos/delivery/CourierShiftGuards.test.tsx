@@ -137,7 +137,7 @@ it('sunucunun ret nedenini kasiyere gösterir', async () => {
 
 it.each([0, null, -1, 1.5, '2'])('taşınan paket sayısı geçersizse paket mesajı yazmaz (%j)', async movedDeliveries => {
   const { post } = start();
-  post.mockResolvedValue({ movedDeliveries });
+  post.mockResolvedValue({ ...shift, closedAt: '2026-01-01T10:00:00Z', movedDeliveries });
   fireEvent.click(within(await review()).getByText(confirm));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(post).toHaveBeenCalledTimes(1);

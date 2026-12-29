@@ -4,6 +4,8 @@
  * süresi ve sonucuyla listelenir, kredi hareketi yalnız kişinin kendi
  * sohbetini gösterir. Sahte taşıyıcıyla çalışır; gerçek sağlayıcıya gidilmez.
  */
+import { randomUUID } from 'node:crypto';
+
 import { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import request from 'supertest';
@@ -115,6 +117,30 @@ describe('asistan yanıtının ayrıntısı', () => {
     expect((await ask({ text: 'Birimsiz' })).messages[1]).toMatchObject({ provider: 'claude', inputTokens: null, outputTokens: null, effort: 'medium' });
     await db.query('UPDATE ai_messages SET provider=NULL, input_tokens=NULL, output_tokens=NULL, effort=NULL, duration_ms=NULL WHERE conversation_id=$1', [r.conversation.id]);
     expect((await read())[1]).toMatchObject({ content: 'Yanıt.', ...empty });
+  });
+
+  it('düzenlenen soru eskisinin kimliğini taşır; başka sohbetin ya da değişmemiş sorunun kimliği saklanmaz', async () => {
+    const first = await ask({ text: 'Menümü sadeleştir' });
+    const conversationId = first.conversation.id;
+    const old = first.messages[0].id;
+    expect(first.messages[0].editedFrom).toBeNull();
+    const edited = await ask({ conversationId, text: 'Menümü üç ürüne indir', editedFrom: old });
+    expect(edited.messages.map((m: { editedFrom: string | null }) => m.editedFrom)).toEqual([old, null]);
+    const read = async () => (await api().get(`/ai/conversations/${conversationId}`).expect(200)).body.messages.filter((m: { role: string }) => m.role === 'USER');
+    expect((await read()).map((m: { content: string; editedFrom: string | null }) => [m.content, m.editedFrom])).toEqual([['Menümü sadeleştir', null], ['Menümü üç ürüne indir', old]]);
+
+    // Aynı metin düzenleme sayılmaz; yanıtın ya da başka sohbetin iletisi kabul edilmez.
+    expect((await ask({ conversationId, text: 'Menümü sadeleştir', editedFrom: old })).messages[0].editedFrom).toBeNull();
+    expect((await ask({ conversationId, text: 'Başka', editedFrom: first.messages[1].id })).messages[0].editedFrom).toBeNull();
+    const other = await ask({ text: 'Yeni sohbet', editedFrom: old });
+    expect(other.messages[0].editedFrom).toBeNull();
+    await api().post('/ai/ask').send({ conversationId, text: 'Bozuk', editedFrom: 'x' }).expect(400);
+
+    // Arka planda yanıtlanan soruda da aynı; aynı istek kimliği aynı işi döndürür.
+    const body = { requestId: randomUUID(), conversationId, text: 'Menümü ikiye böl', editedFrom: old };
+    const run = (await api().post('/ai/runs').send(body).expect(202)).body;
+    expect(run.question.editedFrom).toBe(old);
+    expect((await api().post('/ai/runs').send(body).expect(202)).body.id).toBe(run.id);
   });
 
   it('okunan her rapor süresi ve sonucuyla listelenir; biri okunamazsa ötekiler yanıtlanır', async () => {

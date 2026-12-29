@@ -22,6 +22,7 @@ import DockIcon from '@mui/icons-material/ViewSidebarOutlined';
 import ThumbDownIcon from '@mui/icons-material/ThumbDownOutlined';
 import ThumbUpIcon from '@mui/icons-material/ThumbUpOutlined';
 import {
+  Autocomplete,
   Alert,
   Box,
   Button,
@@ -35,7 +36,6 @@ import {
   DialogTitle,
   IconButton,
   InputAdornment,
-  ListSubheader,
   MenuItem,
   Select,
   Stack,
@@ -92,6 +92,7 @@ import {
   useConversations,
   useRun,
 } from '../../lib/ai';
+import { fold } from '../../lib/fold';
 import { fmtDateTime } from '../../lib/format';
 import { can, isOwner } from '../../lib/permissions';
 import { useBranches } from '../../lib/queries';
@@ -193,15 +194,17 @@ export function AnswerLine({ data }: { data: ChartData }) {
   );
 }
 
-function MessageBubble({ m, turn, superseded, models = [], onPick, onRate, disabled }: { m: AiMessage; /** Kişinin sorusunda son yanıt: süre ve toplam kredi. */ turn?: AiMessage; /** Aynı sorunun daha yeni yanıtı var. */ superseded?: boolean; models?: AiModel[]; disabled: boolean; onPick(key: string, question: string): void; onRate?(id: string, rating: 1 | -1): void }) {
+function MessageBubble({ m, turn, superseded, models = [], onPick, onRate, disabled }: { m: AiMessage; /** Kişinin sorusunda son yanıt: süre ve toplam kredi. */ turn?: AiMessage; /** Aynı sorunun daha yeni yanıtı ya da düzenlenmiş hâli var. */ superseded?: boolean; models?: AiModel[]; disabled: boolean; onPick(key: string, question: string): void; onRate?(id: string, rating: 1 | -1): void }) {
   const linked = m.sources.filter((s) => isPanelSource(s.path));
   const mine = m.role === 'USER';
   const locale = currentLocale();
   const series = useMemo(() => mine ? [] : chartOptions(m.table), [mine, m.table, locale]);
   const [measure, setMeasure] = useState('');
   const chart = series.find(s => s.column === measure) ?? series[0];
-  const [shape, setShape] = useState<'table' | 'chart' | 'line'>('table');
-  const asChart = shape !== 'table';
+  const [shape, setShape] = useState<'table' | 'chart' | 'line'>('chart');
+  const asChart = !!chart && shape !== 'table';
+  // Grafik tek ölçü gösterir; başka sütunu olan yanıtta tablo da altında kalır.
+  const asTable = !asChart || (m.table?.columns.length ?? 0) > 2;
   const bubble = useRef<HTMLDivElement>(null);
   return (
     <Box ref={bubble} sx={{ alignSelf: mine ? 'flex-end' : 'stretch', maxWidth: mine ? '85%' : '100%' }} data-testid={mine ? 'ai-user-message' : 'ai-answer'}>
@@ -215,13 +218,13 @@ function MessageBubble({ m, turn, superseded, models = [], onPick, onRate, disab
           bgcolor: mine ? t.palette.action.hover : 'background.paper',
         })}
       >
-        {superseded && <Typography variant="overline" component="div" color="text.secondary" sx={{ lineHeight: 1.6 }}>{translate('Önceki yanıt')}</Typography>}
+        {superseded && <Typography variant="overline" component="div" color="text.secondary" sx={{ lineHeight: 1.6 }}>{mine ? translate('Önceki soru') : translate('Önceki yanıt')}</Typography>}
         {m.attachmentName && (
           <Typography variant="caption" color="text.secondary" component="div">
             {translate('Eklenen belge:')}{' '}{m.attachmentName}
           </Typography>
         )}
-        <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+        <Typography variant="body2" color={mine && superseded ? 'text.secondary' : undefined} sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
           {mine ? m.content : <AnswerText content={m.content} sources={m.sources} />}
         </Typography>
         {!mine && m.truncated && <Typography variant="caption" component="div" color="warning.dark">{translate('Yanıt uzunluk sınırında kesildi.')}</Typography>}
@@ -249,7 +252,7 @@ function MessageBubble({ m, turn, superseded, models = [], onPick, onRate, disab
             )}
           </>
         )}
-        {m.table && m.table.rows.length > 0 && !(chart && asChart) && (
+        {m.table && m.table.rows.length > 0 && asTable && (
           <TableContainer sx={{ mt: 1, maxHeight: 260 }}>
             <Table size="small" aria-label={translate('Yanıt tablosu')}>
               <TableHead>
@@ -282,6 +285,7 @@ function MessageBubble({ m, turn, superseded, models = [], onPick, onRate, disab
           </Stack>
         )}
       </Box>
+      {mine && m.editedFrom && <Typography variant="caption" color="text.secondary" component="div" sx={{ textAlign: 'end' }}>{translate('Düzenlendi')}</Typography>}
       {turn && <TurnCost answer={turn} />}
       {!mine && (
         <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 0.5, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -327,7 +331,15 @@ function MessageBubble({ m, turn, superseded, models = [], onPick, onRate, disab
   );
 }
 
-type AskBody = { text: string; tool?: string; conversationId?: string; model?: string; effort?: AiEffort; attachment?: { name: string; text: string } };
+type ModelChoice = AiModel | { key: 'auto' };
+const AUTO_MODEL: ModelChoice = { key: 'auto' };
+/** Model ve sağlayıcı adında arar. */
+const findModels = (options: ModelChoice[], { inputValue }: { inputValue: string }) => {
+  const q = fold(inputValue.trim());
+  return q ? options.filter((m) => fold('provider' in m ? `${m.label} ${m.providerLabel}` : translate('Otomatik')).includes(q)) : options;
+};
+
+type AskBody = { text: string; /** Düzenlenen sorunun kimliği. */ editedFrom?: string; tool?: string; conversationId?: string; model?: string; effort?: AiEffort; attachment?: { name: string; text: string } };
 type TopicTab = ConversationTopic | 'ALL' | 'ARCHIVE';
 
 /** Bu konuşmanın son tamamlanmış metin çifti; `back` 1 ise bir önceki.
@@ -616,6 +628,8 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
   const [rated, setRated] = useState<Record<string, 1 | -1 | null>>({});
   const dictation = useDictation((said) => said && setText((v) => `${v ? `${v} ` : ''}${said}`.slice(0, MAX_QUESTION)));
   const listening = dictation.listening;
+  /** Dinleme başlamadan önceki metin; dinlerken elle yazılırsa o metin. İptalde buna dönülür. */
+  const beforeDictation = useRef('');
   const [micCheck, setMicCheck] = useState(false);
   const rate = useMutation({
     mutationFn: (v: { id: string; rating: 1 | -1 }) => api.post<{ rating: 1 | -1 | null }>(`/ai/messages/${v.id}/rating`, { rating: v.rating }),
@@ -845,6 +859,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
       // Arka planda verilmeyen derinlik sohbette saklanandan alınır: seçim her zaman yazılır.
       ...(!body.tool && (background || effort !== 'medium') ? { effort } : {}),
       ...(!body.tool && attachment ? { attachment } : {}),
+      ...(!body.tool && editing && conversationId && body.text !== editing.question.content.trim() ? { editedFrom: editing.question.id } : {}),
     });
   };
   sendRef.current = send;
@@ -1045,7 +1060,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                   <MessageBubble
                     models={o.models}
                     turn={m.role === 'USER' ? messages.filter((a) => a.role === 'ASSISTANT' && a.questionId === m.id).at(-1) : undefined}
-                    superseded={m.role === 'ASSISTANT' && !!m.questionId && messages.filter((a) => a.role === 'ASSISTANT' && a.questionId === m.questionId).at(-1) !== m}
+                    superseded={m.role === 'USER' ? messages.some((q) => q.editedFrom === m.id) : !!m.questionId && messages.filter((a) => a.role === 'ASSISTANT' && a.questionId === m.questionId).at(-1) !== m}
                     disabled={disabled || composingInvoice || !!editing}
                     m={{
                       ...m,
@@ -1185,18 +1200,22 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                 <Typography variant="caption" color="text.secondary">
                   {translate('Model')}
                 </Typography>
-                <Select size="small" value={model} onChange={(e) => setModel(e.target.value)} inputProps={{ 'aria-label': translate('Model') }} sx={{ minWidth: 160, maxWidth: '100%' }}>
-                  <MenuItem value="auto">{translate('Otomatik')}</MenuItem>
-                  {modelsByProvider(o.models).flatMap((g) => [
-                    <ListSubheader key={`h-${g.provider}`}>{g.label}</ListSubheader>,
-                    ...g.models.map((m) => (
-                      <MenuItem key={m.key} value={m.key}>
-                        {m.label} · {multiplierLabel(m.creditMultiplier)}
-                        {m.recommended ? translate(' · Önerilen') : ''}
-                      </MenuItem>
-                    )),
-                  ])}
-                </Select>
+                <Autocomplete size="small" disableClearable autoHighlight sx={{ width: 240, maxWidth: '100%' }}
+                  options={[AUTO_MODEL, ...modelsByProvider(o.models).flatMap((g) => g.models)]}
+                  value={o.models.find((m) => m.key === model) ?? AUTO_MODEL}
+                  onChange={(_e, m) => setModel(m.key)}
+                  isOptionEqualToValue={(a, b) => a.key === b.key}
+                  getOptionLabel={(m) => ('provider' in m ? m.label : translate('Otomatik'))}
+                  groupBy={(m) => ('provider' in m ? m.providerLabel : '')}
+                  filterOptions={findModels}
+                  noOptionsText={translate('Model bulunamadı')}
+                  renderOption={({ key: _key, ...props }, m) => (
+                    <li key={m.key} {...props}>
+                      {'provider' in m ? `${m.label} · ${multiplierLabel(m.creditMultiplier)}${m.recommended ? translate(' · Önerilen') : ''}` : translate('Otomatik')}
+                    </li>
+                  )}
+                  renderInput={(params) => <TextField {...params} inputProps={{ ...params.inputProps, 'aria-label': translate('Model') }} />}
+                />
               </Stack>
             )}
             <div ref={endRef} />
@@ -1221,6 +1240,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
               <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
                 <Typography variant="body2" color="error">{translate('Dinleniyor…')}</Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{dictation.interim}</Typography>
+                <Button sx={{ minHeight: 44, flexShrink: 0 }} aria-label={translate('Dinlemeyi iptal et')} onClick={() => { dictation.cancel(); setText(beforeDictation.current); inputRef.current?.focus(); }}>{translate('Vazgeç')}</Button>
               </Stack>
             )}
             {dictation.error && (
@@ -1239,6 +1259,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
               value={text}
               onChange={(e) => {
                 setText(e.target.value.slice(0, MAX_QUESTION));
+                beforeDictation.current = e.target.value.slice(0, MAX_QUESTION);
                 if (!e.target.value) setEditingId(null);
               }}
               onKeyDown={(e) => {
@@ -1265,7 +1286,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                       {dictation.supported && (
                         <Tooltip title={listening ? translate('Dinlemeyi bitir') : translate('Sesle sor')}>
                           <span>
-                            <IconButton aria-label={listening ? translate('Dinlemeyi bitir') : translate('Sesle sor')} color={listening ? 'error' : 'default'} onClick={listening ? dictation.stop : dictation.start} disabled={disabled || composingInvoice}>
+                            <IconButton aria-label={listening ? translate('Dinlemeyi bitir') : translate('Sesle sor')} color={listening ? 'error' : 'default'} onClick={listening ? dictation.stop : () => { beforeDictation.current = text; dictation.start(); }} disabled={disabled || composingInvoice}>
                               {listening ? <StopIcon fontSize="small" /> : <MicIcon fontSize="small" />}
                             </IconButton>
                           </span>

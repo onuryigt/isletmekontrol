@@ -159,10 +159,11 @@ export function createPosApi(deps: PosApiDeps) {
     menu: () => api.get<SalePackage>(TERMINAL_MENU, staff()),
     openTicket: (clientOpId: string) => api.post<TicketResult>('/pos/tickets', { clientOpId }, staff()),
     countOpenTickets: () => api.get<{ count: number }>('/pos/tickets/count?view=OPEN', staff()),
-    listTickets: (view: 'OPEN' | 'RECENT', page?: { q: string; sort: 'NEWEST' | 'OLDEST' | 'TOTAL_DESC' | 'TOTAL_ASC'; skip: number }) => {
+    listTickets: (view: 'OPEN' | 'RECENT', page?: { q: string; sort: 'NEWEST' | 'OLDEST' | 'TOTAL_DESC' | 'TOTAL_ASC'; skip: number; named?: boolean }) => {
       const params = new URLSearchParams({ view });
       if (page) {
         if (page.q) params.set('q', page.q);
+        if (view === 'OPEN' && page.named) params.set('named', 'true');
         params.set('sort', page.sort);
         params.set('skip', String(page.skip));
       }

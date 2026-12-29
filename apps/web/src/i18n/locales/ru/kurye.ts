@@ -11,6 +11,8 @@ const dict: Dictionary = {
   '{ad} bölgesini sil': 'Удалить зону {ad}',
   '{cash} nakit': '{cash} наличными',
   '{n} mahalle. Virgülle ayrılmış listeyi de yapıştırabilirsiniz.': 'Районов: {n}. Можно вставить список через запятую.',
+  '{amount} sayılmış kasada kaldı.': 'В уже пересчитанной кассе осталось {amount}.',
+  '{drawer} kasasına alınan nakit · {amount}.': 'В кассу «{drawer}» принято наличными · {amount}.',
   '{name} nakdi devretti · {cash}.': 'Наличные приняты: {name} · {cash}.',
   '{name} nakdi devretti. {count} paket yeni vardiyaya aktarıldı.': 'Наличные приняты: {name}. Перенесено в новую смену заказов: {count}.',
   '{name} vardiyası {cash} ile kapandı. Onayladığınız tutar {seen} idi. Farkı kuryeyle kontrol edin.': 'Смена {name} закрыта с суммой {cash}. Вы подтвердили {seen}. Проверьте разницу с курьером.',

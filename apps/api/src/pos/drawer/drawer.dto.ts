@@ -23,6 +23,8 @@ export class Movement {
   @IsIn(['IN', 'OUT', 'DROP', 'HANDOVER', 'TRANSFER']) kind!: 'IN' | 'OUT' | 'DROP' | 'HANDOVER' | 'TRANSFER';
   /** Yalnız TRANSFER: paranın gittiği kasa. */
   @IsOptional() @IsUUID() toDrawerId?: string;
+  /** Yalnız TRANSFER: ekranda görülen hedef kasanın açık oturumu. Hedef kapanıp yeniden açıldıysa hiçbir şey yazılmaz. */
+  @IsOptional() @IsUUID() toSessionId?: string;
   @IsOptional() @IsUUID() cashierId?: string;
   @IsOptional() @IsInt() @Min(1) @Max(2_000_000_000) amount?: number;
   @IsString() @MaxLength(300) reason!: string;

@@ -37,7 +37,7 @@ import { cashLines, countForeign } from '../foreign-cash';
 import { coverAtClose, dayExpired, tillState } from './session-day';
 import { cashInTill, clearTillCash, onlySession, systemTotals, tillCash, tillCashView } from './till-cash';
 import { listTills, mainTill, openMinutes, overdueTill, terminalTillId, tillName, tillNames, tillScope } from './tills';
-import { cashTransfer, closedTills } from './transfers';
+import { cashTransfer, closedTills, transferTarget } from './transfers';
 import { assignMoney, dayMoney, type Late, lateRefunds, lateSum, lateView, lockUnassigned, loose, type MoneyRows, oneUnit, outsideTotals, type OutsideTotals, sessionMoney, share, type Share } from './sessions';
 import { isDayClosed, unfinishedDays } from './days';
 import { seesAllTickets, visibleTickets } from '../ticket-visibility';
@@ -360,8 +360,11 @@ export class DrawerService {
     return this.db.run(ctx, async tx => {
       await lock(tx, ctx.branchId);
       if (!await canPayHere(tx, ctx)) throw new ForbiddenException();
-      const row = await tx.posCashMovement.findFirst({ where: { id: clientRequestId, branchId: ctx.branchId }, select: { kind: true, amount: true, createdAt: true, sessionId: true } });
-      return row ? { recorded: true, ...row } : { recorded: false };
+      const row = await tx.posCashMovement.findFirst({ where: { id: clientRequestId, branchId: ctx.branchId }, select: { kind: true, amount: true, createdAt: true, sessionId: true, reference: true, detail: true } });
+      if (!row) return { recorded: false };
+      const { reference, detail, ...saved } = row;
+      const transfer = await transferTarget(tx, ctx.branchId, { kind: saved.kind, reference, detail });
+      return { recorded: true, ...saved, ...(transfer ? { transfer } : {}) };
     });
   }
 
@@ -383,7 +386,7 @@ export class DrawerService {
         if (!body.amount) throw new BadRequestException('Pozitif tutar girin.');
         await this.accepting(tx, ctx, session);
         if (body.kind === 'TRANSFER') {
-          const { target, reference, detail } = await cashTransfer(tx, session, body.toDrawerId, key?.id);
+          const { target, reference, detail } = await cashTransfer(tx, session, body, key?.id);
           await log(tx, ctx, session, 'OUT', body.amount, why, reference, detail, key);
           await log(tx, ctx, target, 'IN', body.amount, why, reference, detail);
         } else await log(tx, ctx, session, body.kind, body.amount, why, undefined, undefined, key);

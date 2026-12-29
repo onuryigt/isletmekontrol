@@ -2,7 +2,7 @@
  * Kesintide ana kasa hesabın tutarını bilemiyorsa (menüsü kayıp, ürün menüsünde yok,
  * seçim düzenlenmiş) ne olur? Gerçek satış ekranları, gerçek kalıcı kuyruk, gerçek ana kasa.
  */
-import { fireEvent, waitFor } from '@testing-library/react';
+import { fireEvent, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { cihazBasinaMenu, menuKutulariniBosalt, menuyuSil } from '../cihazMenusu';
@@ -78,7 +78,7 @@ const gunluk = async (k: Kasa) => {
 };
 
 describe('ana kasanın menüsü kayıpken', () => {
-  it('₺35,00 alınmış hesaptan eski ₺75,00 alınmaz, "Yine de al" çıkmaz; menü dönünce tam ₺40,00 alınır', async () => {
+  it.each(['önce', 'sonra'])('yayın onaydan %s gelirken ₺35,00 alınmış hesaptan eski ₺75,00 alınmaz, "Yine de al" çıkmaz; menü dönünce tam ₺40,00 alınır', async (sira) => {
     s = await sahne({ ikinci: true });
     await kes(s);
     const { id } = await agdanAc(UCUNCU);
@@ -87,8 +87,15 @@ describe('ana kasanın menüsü kayıpken', () => {
     const p = await nakitPenceresi(s.ikinci!);
     const geri = menuyuSil(ANA);
     menuYenidenOkunsun();
+    s.kabuk.yayinTut = sira === 'sonra';
     expect(y(await kesinKayit(s, id, UCUNCU, 3500, 7500))).toBe('accepted');
-    onayla(p);
+    if (sira === 'önce') {
+      await waitFor(() => expect(within(p).getByRole('alert')).toHaveTextContent('Adisyon değişti'), UZUN);
+      expect(within(p).queryByRole('button', { name: /^Ödemeyi al|al, kalanı bırak|^Kart çekildi/ })).toBeNull();
+    } else {
+      onayla(p);
+      s.kabuk.yayinTut = false;
+    }
     await waitFor(() => expect(uyarilar(s.ikinci!).join(' ')).toMatch(/Para almayın|yeniden girin|değiş/), UZUN);
     expect(yineDe(s.ikinci!)).toBeNull();
     expect(ozet(await odemeler(s.ana, id))).toEqual([[UCUNCU, 3500]]);

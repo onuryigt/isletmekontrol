@@ -6,8 +6,9 @@ import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { Box, Button, ButtonBase, IconButton, Stack, type SxProps, type Theme, Typography } from '@mui/material';
-import { type ComponentProps, memo, type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Fragment, type ComponentProps, memo, type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
 
+import { ticketRows, type TicketGrouping } from './ticketGroups';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
@@ -45,7 +46,7 @@ export function TicketPanel({
   onEdit,
   onNote,
   isEditable,
-  unitOf,
+  unitOf, localCategory,
   onEditQuantity,
   onPay,
   onCustomer,
@@ -92,6 +93,7 @@ export function TicketPanel({
   /** Kalemin seçim penceresi var mı (ürün seçimli ya da menü). */
   isEditable?(line: ViewLine): boolean;
   /** Kalemin satış birimi (kg kaleminde +/− yerine miktar düzenlenir). */
+  localCategory?(id: string): string | undefined;
   unitOf?(line: ViewLine): SaleUnit;
   /** Kg kaleminin miktar penceresi. */
   onEditQuantity?(line: ViewLine): void;
@@ -152,7 +154,7 @@ export function TicketPanel({
   onPromotions?(): void;
   pendingLines?: string[];
 }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const locked = readOnly;
   const ds = useDs();
   const ring = useFocusRing();
@@ -160,6 +162,7 @@ export function TicketPanel({
   const lines = ticket?.lines ?? NO_LINES;
   const [tab, setTab] = useState<'basket' | 'history' | 'all'>();
   const [units, setUnits] = useState<string>();
+  const [grouping, setGrouping] = useState<TicketGrouping>('list');
   const [toolsOpen, setToolsOpen] = useState(false);
   const toolsId = useId();
   const draft = (l: ViewLine) => !l.sent;
@@ -168,6 +171,8 @@ export function TicketPanel({
   const selectedTab = tab ?? (basket.length && history ? 'all' : basket.length ? 'basket' : 'history');
   const separate = lines.some(l => l.sent !== undefined || l.queued);
   const shown = useMemo(() => (separate && selectedTab !== 'all' ? lines.filter(l => !l.sent === (selectedTab === 'basket')) : lines), [lines, separate, selectedTab]);
+  const unknown = grouping === 'time' ? t('Saat bilinmiyor', 'Time unknown') : t('Kategorisiz', 'Uncategorized');
+  const rows = useMemo(() => ticketRows(shown, grouping, timeZone, unknown, language, localCategory), [shown, grouping, timeZone, unknown, language, localCategory]);
   const lastTap = useRef({ id: '', at: 0 });
   const editTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(editTimer.current), [ticket?.id, locked, busy]);
@@ -237,7 +242,7 @@ export function TicketPanel({
     if (!el || !selectedLineId) return;
     const row = [...el.querySelectorAll<HTMLElement>('[data-line]')].find((n) => n.dataset.line === selectedLineId);
     row?.scrollIntoView?.({ block: 'nearest' });
-  }, [selectedLineId, lines.length]);
+  }, [selectedLineId, lines.length, grouping]);
 
   return (
     <Box
@@ -294,6 +299,16 @@ export function TicketPanel({
         </Button>
       </Stack>}
       <Box id={toolsId} hidden={!toolsOpen} sx={{ bgcolor: ds.surface2, mx: 'calc(-1 * var(--pad))', px: 'var(--pad)', py: 1, borderTop: `1px solid ${ds.line}` }}>
+        {(lines.length > 1 || grouping !== 'list') && (
+          <Stack direction="row" role="group" aria-label={t('Kalem görünümü', 'Item view')} useFlexGap flexWrap="wrap" gap={0.5}>
+            {(['list', 'time', 'category'] as const).map(mode => (
+              <Button key={mode} aria-pressed={grouping === mode} color="inherit" onClick={() => setGrouping(mode)}
+                sx={{ minHeight: 44, px: 1, flex: '1 0 auto', bgcolor: grouping === mode ? ds.accentSoft : undefined, ...ring }}>
+                {mode === 'list' ? t('Tek liste', 'List') : mode === 'time' ? t('Sipariş saati', 'Order time') : t('Kategori', 'By category')}
+              </Button>
+            ))}
+          </Stack>
+        )}
         {orderType && <Stack direction="row" useFlexGap flexWrap="wrap" sx={{ columnGap: 1.5, rowGap: 0.25, py: 0.5, fontSize: 14, color: ds.ink2 }}>
           <span title={t('Sipariş tipi', 'Order type')}>{orderType}</span>
           <span>{qtyText(ticket?.itemCount ?? 0)} {t('ürün', 'items')}</span>
@@ -340,7 +355,7 @@ export function TicketPanel({
         {shown.length ? (
           <TicketLines
             currency={currency}
-            shown={shown} mixed={selectedTab === 'all' && !!basket.length && !!history} selectedLineId={selectedLineId} onEdit={onEdit} isEditable={isEditable}
+            rows={rows} mixed={selectedTab === 'all' && !!basket.length && !!history} selectedLineId={selectedLineId} onEdit={onEdit} isEditable={isEditable}
             locked={locked} unitOf={unitOf} isDraft={isDraft} onLineActions={onLineActions} busy={busy} onVoid={onVoid} onSelectLine={onSelectLine}
             pendingLines={pendingLines} onEditQuantity={onEditQuantity} onQuantity={onQuantity} onNote={onNote} onRemove={onRemove}
             units={units} setUnits={setUnits} listRef={listRef} lastTap={lastTap} editTimer={editTimer}
@@ -465,11 +480,11 @@ export function TicketPanel({
  * ilgisiz durumlar değişirken kalem satırları yeniden çizilmez.
  */
 const TicketLines = memo(function TicketLines({
-  shown, mixed, selectedLineId, onEdit, isEditable, locked, unitOf, isDraft, onLineActions, busy, onVoid, currency,
+  rows, mixed, selectedLineId, onEdit, isEditable, locked, unitOf, isDraft, onLineActions, busy, onVoid, currency,
   onSelectLine, pendingLines, onEditQuantity, onQuantity, onNote, onRemove, units, setUnits,
   listRef, lastTap, editTimer,
 }: {
-  shown: ViewLine[];
+  rows: ReturnType<typeof ticketRows>;
   currency?: string;
   /** Gönderilmiş ve gönderilmemiş kalemler bir arada: gönderilmemişi yazıyla ayır. */
   mixed: boolean;
@@ -500,7 +515,7 @@ const TicketLines = memo(function TicketLines({
   return (
 
     <Box component="ul" ref={listRef} aria-label="Kalemler" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-      {shown.map((l) => {
+      {rows.map(({ line: l, heading }) => {
         const selected = l.id === selectedLineId;
         const editable = !!onEdit && !!isEditable?.(l) && !l.pending && !locked;
         const rows = childRows(l.children ?? []);
@@ -516,8 +531,11 @@ const TicketLines = memo(function TicketLines({
         const off = !!l.pending || locked;
         const sentLine = !!isDraft && !l.pending && !isDraft(l);
         return (
+          <Fragment key={l.id}>
+          {heading && <Box component="li" role="presentation" sx={{ px: 'var(--pad)', py: 1, bgcolor: ds.surface2 }}>
+            <Typography component="h3" sx={{ fontSize: 15, fontWeight: 700, overflowWrap: 'anywhere' }}>{heading}</Typography>
+          </Box>}
           <LineItem
-            key={l.id}
             id={l.id}
             selected={selected}
             pending={!!l.pending}
@@ -605,6 +623,7 @@ const TicketLines = memo(function TicketLines({
             </Stack>}
             {selected && units === l.id && onVoid && <Box sx={{ px: 'var(--pad)', pb: 1.5 }}><UnitList line={l} disabled={busy || off} onVoid={() => onVoid(l, 1)} /></Box>}
           </LineItem>
+          </Fragment>
         );
       })}
     </Box>
