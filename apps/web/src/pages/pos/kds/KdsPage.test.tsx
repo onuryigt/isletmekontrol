@@ -203,6 +203,6 @@ it('farklı istasyon, aşama, seçenek, ad ve notları birleştirmez, geciken ka
   fireEvent.click(screen.getByRole('button', { name: 'Gecikenler (1)' }));
   expect(list.getAllByRole('listitem')).toHaveLength(1);
   expect(list.getByText('2 × Pide')).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: /Tamamlananlar/ }));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Tamamlananlar/ })); });
   expect(screen.queryByRole('region', { name: 'Hazırlık listesi' })).toBeNull();
 });

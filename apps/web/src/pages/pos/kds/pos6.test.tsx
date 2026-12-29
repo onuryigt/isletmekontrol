@@ -670,3 +670,42 @@ it.each(['foreign', 'local', 'hidden'])('ikinci ekran yalnız son başarılı ö
   if (mode === 'hidden') expect(message).not.toHaveProperty('cart');
   expect(JSON.stringify(message)).not.toContain('gizli');
 });
+
+it('mutfak yenilenemediğinde eski toplamı gizler, yeniden bağlandığında iptali ve kaldırılan kartı düşer', async () => {
+  const second = { ...order, id: 'ikinci', number: '16', items: [{ ...item, id: 'b', quantity: 3 }] };
+  const third = { ...order, id: 'üçüncü', number: '17', items: [{ ...item, id: 'c', quantity: 4 }] };
+  const get = vi.spyOn(device, 'get').mockResolvedValue({ ...state, orders: [order, second, third] });
+  const post = vi.spyOn(device, 'post');
+  render(<KdsPage />);
+  await tick();
+  fireEvent.click(screen.getByRole('button', { name: 'Hazırlık listesi' }));
+  const summary = () => screen.queryByRole('region', { name: 'Hazırlık listesi' });
+  expect(summary()).toHaveTextContent('#16');
+  expect(screen.getByText('Görünen kartlarda hazırlanacak ürün · 9')).toBeVisible();
+  silent = true;
+  get.mockRejectedValue(new Error('Okuma başarısız'));
+  await tick(8000);
+  expect(screen.getByText(/Bağlantı yok/)).toBeVisible();
+  expect(summary()).toBeNull();
+  expect(screen.getByText(/Son okunan kartlar/)).toBeVisible();
+  for (const button of screen.getAllByRole('button', { name: /^(Tümü hazır|Başla|Hazır|Hazırlamaya başla)$/ })) {
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+  }
+  expect(screen.queryByText(/Görünen kartlarda hazırlanacak ürün/)).toBeNull();
+  get.mockResolvedValue({ ...state, orders: [order, { ...second, remoteCancelled: true }] });
+  await tick(6000);
+  expect(screen.getByText('Görünen kartlarda hazırlanacak ürün · 2')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Tümü hazır' })).toBeEnabled();
+  expect(summary()).toHaveTextContent('#15');
+  expect(summary()).not.toHaveTextContent(/#16|#17/);
+  expect(screen.getByText('Platform iptali · Hazırlamayın')).toBeVisible();
+  event('hello');
+  await tick();
+  get.mockResolvedValue({ ...state, orders: [], removed: [order.id] });
+  event('kitchen');
+  await tick();
+  expect(summary()).toBeNull();
+  expect(screen.getByText('Görünen kartlarda hazırlanacak ürün · 0')).toBeVisible();
+  expect(post).not.toHaveBeenCalled();
+});
