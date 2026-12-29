@@ -2,6 +2,14 @@
 export const additionalLocales = ['de', 'fr', 'ar', 'es'] as const;
 export type AdditionalLocale = typeof additionalLocales[number];
 const messages: Record<string, readonly [string, string, string, string]> = {
+  "Payment received": ["Zahlung erhalten", "Paiement reçu", "تم استلام الدفعة", "Pago recibido"],
+  "Ticket closed": ["Bon geschlossen", "Addition clôturée", "أُغلقت الفاتورة", "Cuenta cerrada"],
+  "Closed as complimentary": ["Auf Kosten des Hauses abgeschlossen", "Clôturée aux frais de la maison", "أُغلقت الفاتورة على حساب المطعم", "Cerrada por cortesía de la casa"],
+  "Closed (queued).": ["Geschlossen (in Warteschlange).", "Clôturée (en attente).", "أُغلقت (بانتظار الإرسال).", "Cerrada (en cola)."],
+  "Payment saved on this device. It will be sent to the server when the connection returns.": ["Zahlung auf diesem Gerät gespeichert. Sobald die Verbindung wieder besteht, wird sie an den Server gesendet.", "Paiement enregistré sur cet appareil. Il sera envoyé au serveur dès le retour de la connexion.", "حُفظت الدفعة على هذا الجهاز وستُرسل إلى الخادم عند عودة الاتصال.", "Pago guardado en este dispositivo. Se enviará al servidor cuando se restablezca la conexión."],
+  "Payment is only in memory. Do not close or reload this page until syncing finishes.": ["Zahlung nur im Arbeitsspeicher. Diese Seite bis zum Ende der Synchronisierung weder schließen noch neu laden.", "Paiement uniquement en mémoire vive. Ne fermez pas et ne rechargez pas cette page avant la fin de la synchronisation.", "الدفعة في الذاكرة المؤقتة فقط. لا تغلق هذه الصفحة ولا تُعد تحميلها حتى تكتمل المزامنة.", "El pago solo está en la memoria temporal. No cierres ni recargues esta página hasta que termine la sincronización."],
+  "Change due": ["Rückgeld auszahlen", "Monnaie à rendre", "الباقي المستحق للعميل", "Cambio a devolver"],
+  "Reopen": ["Wieder öffnen", "Rouvrir", "إعادة فتح", "Reabrir"],
   "Cannot read payment records. Do not collect payment.": ["Zahlungen nicht lesbar. Kein Geld annehmen.", "Impossible de lire les paiements. N’encaissez rien.", "تعذرت قراءة سجلات الدفع. لا تحصّل أي مبلغ.", "No se pueden leer los pagos. No cobres."],
   "Reporting till": ["Meldende Kasse", "Caisse qui signale l’incident", "الصندوق المُبلّغ", "Caja que informa"],
   "Originating till": ["Ursprüngliche Kasse", "Caisse d’origine", "الصندوق الأصلي", "Caja de origen"],

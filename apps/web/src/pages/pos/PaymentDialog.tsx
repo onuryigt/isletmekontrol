@@ -485,6 +485,7 @@ function focusWithoutScroll(button: HTMLButtonElement | null) {
  */
 export function PaidScreen({ currency, ticket, onNew, onRefund, onReopen, persistent = true }: { currency?: string; persistent?: boolean; ticket: Ticket | null; onNew(): void; onRefund?(t: Ticket): void; onReopen?(t: Ticket): void }) {
   const ds = useDs();
+  const { t } = useLanguage();
   const payments = (ticket?.payments ?? []).filter((p) => paymentStatus(p) === 'SUCCESS');
   const payment = payments[payments.length - 1];
   const change = lastChange(ticket);
@@ -497,33 +498,38 @@ export function PaidScreen({ currency, ticket, onNew, onRefund, onReopen, persis
     <Dialog open={!!ticket} fullScreen onClose={onNew} aria-labelledby="pos-paid-title" slotProps={{ paper: { sx: { bgcolor: ds.bg } } }}>
       {ticket && (
         <Box sx={{ minHeight: '100%', flexShrink: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', placeItems: 'center', p: 3, textAlign: 'center', [shortScreen]: { p: 1.5 } }}>
-          <Stack alignItems="center" sx={{ gap: 1.5, maxWidth: 640, width: '100%', [shortScreen]: { gap: 1 } }}>
+          <Stack alignItems="center" sx={{ gap: 1.5, maxWidth: 640, width: '100%', overflowWrap: 'anywhere', [shortScreen]: { gap: 1 } }}>
             <CheckCircleRoundedIcon sx={{ fontSize: 72, color: ds.good, [shortScreen]: { display: 'none' } }} />
             <Typography id="pos-paid-title" variant="h4" component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, [shortScreen]: { fontSize: 24 } }}>
-              {zero ? (ticket.treatTotal ? 'İkramla kapatıldı' : 'Adisyon kapatıldı') : 'Ödeme alındı'}
+              {zero
+                ? ticket.treatTotal ? t('İkramla kapatıldı', 'Closed as complimentary') : t('Adisyon kapatıldı', 'Ticket closed')
+                : t('Ödeme alındı', 'Payment received')}
             </Typography>
             {ticket.queuedClose && (
               <Alert severity="warning" icon={<CloudOffIcon />} role="status" sx={paidWarningSx}>
-                <b>Kapandı (kuyrukta).</b> {persistent ? 'Ödeme bu cihazda kayıtlı. Bağlantı gelince sunucuya gönderilecek.' : 'Ödeme yalnızca bellekte. Eşitleme bitene kadar bu sayfayı kapatmayın veya yenilemeyin.'}
+                <b>{t('Kapandı (kuyrukta).', 'Closed (queued).')}</b>{' '}
+                {persistent
+                  ? t('Ödeme bu cihazda kayıtlı. Bağlantı gelince sunucuya gönderilecek.', 'Payment saved on this device. It will be sent to the server when the connection returns.')
+                  : t('Ödeme yalnızca bellekte. Eşitleme bitene kadar bu sayfayı kapatmayın veya yenilemeyin.', 'Payment is only in memory. Do not close or reload this page until syncing finishes.')}
               </Alert>
             )}
             {ticket.localPrintWarning && (
               <Alert severity="warning" sx={paidWarningSx}>{ticket.localPrintWarning}</Alert>
             )}
             <Typography color="text.secondary" sx={{ fontSize: 18, [shortScreen]: { fontSize: 16 } }}>
-              Fiş {ticketLabel(ticket)} · {fmtMoney(ticket.total, currency)}
-              {payments.length === 1 && payment ? ` · ${payment.name}` : payments.length > 1 ? ` · ${payments.length} ödeme` : ''}
-              {payments.length === 1 && payment?.tendered ? ` · Alınan ${payment.foreign ? fmtMoney(payment.foreign.amount, payment.foreign.code) + ' = ' : ''}${fmtMoney(payment.tendered, currency)}` : ''}
-              {tipTotal ? ` · Bahşiş ${fmtMoney(tipTotal, currency)}` : ''}
+              {t('Fiş', 'Ticket')} {ticketLabel(ticket)} · {fmtMoney(ticket.total, currency)}
+              {payments.length === 1 && payment ? ` · ${payment.name}` : payments.length > 1 ? ` · ${payments.length} ${t('ödeme', 'payments')}` : ''}
+              {payments.length === 1 && payment?.tendered ? ` · ${t('Alınan', 'Received')} ${payment.foreign ? fmtMoney(payment.foreign.amount, payment.foreign.code) + ' = ' : ''}${fmtMoney(payment.tendered, currency)}` : ''}
+              {tipTotal ? ` · ${t('Bahşiş', 'Tip')} ${fmtMoney(tipTotal, currency)}` : ''}
             </Typography>
             {!zero && <Box sx={{ maxWidth: '100%', px: 2, py: 3, [shortScreen]: { py: 1 }, borderRadius: '20px', bgcolor: change > 0 ? ds.goodSoft : ds.surface, border: `1px solid ${ds.line}` }}>
-              <Typography sx={{ fontWeight: 700, letterSpacing: '0.08em', color: ds.ink2 }}>PARA ÜSTÜ</Typography>
-              <Typography aria-label="Verilecek para üstü" aria-live="polite" sx={{ ...displayNumberSx, fontSize: { xs: `min(64px, ${changeSize})`, sm: `min(96px, ${changeSize})` }, [shortScreen]: { fontSize: `min(48px, ${changeSize})` }, lineHeight: 1.05, color: change > 0 ? ds.good : ds.ink }}>
+              <Typography sx={{ fontWeight: 700, letterSpacing: '0.08em', color: ds.ink2 }}>{t('PARA ÜSTÜ', 'Change')}</Typography>
+              <Typography aria-label={t('Verilecek para üstü', 'Change due')} aria-live="polite" sx={{ ...displayNumberSx, fontSize: { xs: `min(64px, ${changeSize})`, sm: `min(96px, ${changeSize})` }, [shortScreen]: { fontSize: `min(48px, ${changeSize})` }, lineHeight: 1.05, color: change > 0 ? ds.good : ds.ink }}>
                 {changeLabel}
               </Typography>
             </Box>}
             {payments.length > 1 && (
-              <Box component="ul" aria-label="Ödemeler" sx={{ listStyle: 'none', p: 0, m: 0, width: '100%', maxWidth: 420, textAlign: 'left' }}>
+              <Box component="ul" aria-label={t('Ödemeler', 'Payments')} sx={{ listStyle: 'none', p: 0, m: 0, width: '100%', maxWidth: 420, textAlign: 'left' }}>
                 {payments.map((p) => (
                   <Box component="li" key={p.id} sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, py: 0.5, borderBottom: `1px solid ${ds.line}`, fontVariantNumeric: 'tabular-nums' }}>
                     <span>
@@ -542,19 +548,19 @@ export function PaidScreen({ currency, ticket, onNew, onRefund, onReopen, persis
                 ))}
               </Box>
             )}
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-              <Button variant="contained" size="large" onClick={onNew} ref={focusWithoutScroll} aria-keyshortcuts="Enter" sx={{ minWidth: 260, minHeight: 60, fontSize: 18, fontWeight: 700 }}>
-                Yeni satış
+            <Stack direction={{ xs: 'column', sm: 'row' }} useFlexGap spacing={1} sx={{ maxWidth: '100%', flexWrap: 'wrap', justifyContent: 'center' }}>
+              <Button variant="contained" size="large" onClick={onNew} ref={focusWithoutScroll} aria-keyshortcuts="Enter" sx={{ minWidth: 'min(260px, 100%)', minHeight: 60, fontSize: 18, fontWeight: 700 }}>
+                {t('Yeni satış', 'New sale')}
                 <Kbd sx={{ ml: 1.5, bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 }}>Enter</Kbd>
               </Button>
               {onRefund && !zero && (
                 <Button variant="outlined" color="inherit" size="large" onClick={() => onRefund(ticket)} sx={{ minHeight: 60, borderColor: ds.line2 }}>
-                  İade
+                  {t('İade', 'Refund')}
                 </Button>
               )}
               {onReopen && (
                 <Button variant="outlined" color="inherit" size="large" onClick={() => onReopen(ticket)} sx={{ minHeight: 60, borderColor: ds.line2 }}>
-                  Yeniden aç
+                  {t('Yeniden aç', 'Reopen')}
                 </Button>
               )}
             </Stack>
