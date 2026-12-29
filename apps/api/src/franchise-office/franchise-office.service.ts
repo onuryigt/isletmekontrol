@@ -27,6 +27,7 @@ import { Access } from '../access/access';
 import { assertPeriodOpen } from '../accounting/period-lock';
 import { requireBranches } from '../accounts/business-model';
 import { audit } from '../audit/audit';
+import { currencyCode, MixedCurrencyException } from '../sales/currency';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { refuseReused, requestKey, requestReused, seenRequest } from '../db/request-repeat';
 import { caseFiles, CaseFilesService, caseFileView, UploadedCaseFile } from '../finance/case-files';
@@ -62,6 +63,7 @@ interface BranchInfo {
   name: string;
   businessId: string;
   businessName: string;
+  currency: string;
 }
 
 /**
@@ -126,19 +128,19 @@ export class FranchiseOfficeService {
     const where = access.branchWhere(permission);
     if (!where) throw new ForbiddenException('Merkez ofis muhasebesini görme yetkiniz yok.');
     const hq = (await this.settings(tx)).hqBranchId;
-    const rows = (await tx.branch.findMany({ where: { AND: [where, { archivedAt: null }] }, select: { id: true, name: true, businessId: true, business: { select: { name: true } } }, orderBy: { name: 'asc' } })).filter((b) => b.id !== hq && (permission !== WRITE || canWrite(access, b)));
-    return rows.map((b) => ({ id: b.id, name: b.name, businessId: b.businessId, businessName: b.business.name }));
+    const rows = (await tx.branch.findMany({ where: { AND: [where, { archivedAt: null }] }, select: { id: true, name: true, businessId: true, business: { select: { name: true, currency: true } } }, orderBy: { name: 'asc' } })).filter((b) => b.id !== hq && (permission !== WRITE || canWrite(access, b)));
+    return rows.map((b) => ({ id: b.id, name: b.name, businessId: b.businessId, businessName: b.business.name, currency: currencyCode(b.business.currency) }));
   }
 
   private async branch(tx: Tx, access: Access, branchId: string, permission: string): Promise<BranchInfo> {
     await requireBranches(tx, access.accountId);
-    const b = await tx.branch.findUnique({ where: { id: branchId }, select: { id: true, name: true, businessId: true, archivedAt: true, business: { select: { name: true } } } });
+    const b = await tx.branch.findUnique({ where: { id: branchId }, select: { id: true, name: true, businessId: true, archivedAt: true, business: { select: { name: true, currency: true } } } });
     if (!b) throw new NotFoundException('Şube bulunamadı.');
     if ((await this.settings(tx)).hqBranchId === b.id) throw new BadRequestException('Merkez şubesinin merkez carisi tutulmaz.');
     if (!(permission === WRITE ? canWrite(access, b) : access.coversBranch(permission, { id: b.id, businessId: b.businessId }))) {
       throw new ForbiddenException(permission === WRITE ? 'Bu şubenin merkez carisine yazamazsınız.' : 'Bu şubenin merkez carisini göremezsiniz.');
     }
-    return { id: b.id, name: b.name, businessId: b.businessId, businessName: b.business.name };
+    return { id: b.id, name: b.name, businessId: b.businessId, businessName: b.business.name, currency: currencyCode(b.business.currency) };
   }
 
   /** Hesabın merkez ofis ayarı (yoksa varsayılan). */
@@ -196,19 +198,27 @@ export class FranchiseOfficeService {
     return me?.fullName ?? 'Kullanıcı';
   }
 
-  /** Şube başına günlük net ciro (iadeler düşülmüş, ciro dışı satırlar hariç). */
-  private async dailyNet(tx: Tx, branchIds: string[], from: string, to: string): Promise<Map<string, Map<string, number>>> {
-    const out = new Map<string, Map<string, number>>();
+  /**
+   * Şube başına günlük net ciro (iadeler düşülmüş, ciro dışı satırlar hariç), yalnız işletmenin para biriminde:
+   * telif yüzdesi iki birimin toplamından hesaplanmaz. Sayılmayan birimler `other` içindedir.
+   */
+  private async dailyNet(tx: Tx, branchIds: string[], from: string, to: string) {
+    const out = { net: new Map<string, Map<string, number>>(), currency: new Map<string, string>(), other: new Map<string, string[]>() };
     if (!branchIds.length) return out;
-    const rows = await tx.$queryRaw<{ br: string; d: string; net: number }[]>(sql`
-      SELECT s.branch_id::text AS br, to_char(s.business_date, 'YYYY-MM-DD') AS d,
+    for (const b of await tx.branch.findMany({ where: { id: { in: branchIds } }, select: { id: true, business: { select: { currency: true } } } })) out.currency.set(b.id, currencyCode(b.business.currency));
+    const rows = await tx.$queryRaw<{ br: string; d: string; unit: string; net: number }[]>(sql`
+      SELECT s.branch_id::text AS br, to_char(s.business_date, 'YYYY-MM-DD') AS d, upper(trim(s.currency)) AS unit,
         COALESCE(SUM(CASE WHEN s.type = 'RETURN' THEN -(s.total - s.non_revenue_total) ELSE (s.total - s.non_revenue_total) END), 0)::float8 AS net
       FROM sales s
       WHERE s.branch_id = ANY(${branchIds}::uuid[]) AND s.status = 'COMPLETED' AND s.business_date >= ${from}::date AND s.business_date <= ${to}::date
-      GROUP BY 1, 2`);
+      GROUP BY 1, 2, 3`);
     for (const r of rows) {
-      if (!out.has(r.br)) out.set(r.br, new Map());
-      out.get(r.br)!.set(r.d, Number(r.net));
+      if (r.unit !== out.currency.get(r.br)) {
+        out.other.set(r.br, [...new Set([...(out.other.get(r.br) ?? []), r.unit])].sort());
+        continue;
+      }
+      if (!out.net.has(r.br)) out.net.set(r.br, new Map());
+      out.net.get(r.br)!.set(r.d, Number(r.net));
     }
     return out;
   }
@@ -474,7 +484,10 @@ export class FranchiseOfficeService {
     if (dto.method === 'REVENUE') {
       range = requireRange(dto.revenueFrom, dto.revenueTo);
       const daily = await this.dailyNet(tx, ids, range.from, range.to);
-      weights = branches.map((b) => ({ id: b.id, weight: [...(daily.get(b.id)?.values() ?? [])].reduce((a, n) => a + n, 0) }));
+      // Payları ciro belirler: birimler farklıysa oran kurulamaz.
+      const units = [...new Set([...daily.currency.values(), ...[...daily.other.values()].flat()])].sort();
+      if (units.length > 1) throw new MixedCurrencyException(units);
+      weights = branches.map((b) => ({ id: b.id, weight: [...(daily.net.get(b.id)?.values() ?? [])].reduce((a, n) => a + n, 0) }));
       if (weights.every((w) => w.weight <= 0)) throw new BadRequestException('Seçilen aralıkta bu şubelerin cirosu yok; eşit dağıtımı seçin.');
     }
     const split = splitAmount(dto.amount, weights);
@@ -638,12 +651,12 @@ export class FranchiseOfficeService {
     // Şube royalty oranı tarihlidir (s-rapor): her oran kendi günlerine uygulanır.
     const rate = new Map<string, RoyaltyRate[]>();
     for (const r of rates) rate.set(r.branchId, [...(rate.get(r.branchId) ?? []), { validFrom: dayOf(r.validFrom), rateBp: r.rateBp }]);
-    const out = new Map<string, { lines: BillLine[]; total: number; netRevenue: number; itemCount: number }>();
+    const out = new Map<string, { lines: BillLine[]; total: number; netRevenue: number; itemCount: number; currency: string; otherCurrencies: string[] }>();
     for (const id of branchIds) {
       const mine: FeeItemInput[] = items
         .filter((i) => i.branchId === id)
         .map((i) => ({ id: i.id, kind: i.kind as FeeKind, name: i.name, basis: i.basis as FeeBasis, rateBp: i.rateBp, amount: i.amount, minAmount: i.minAmount, validFrom: dayOf(i.validFrom), validTo: i.validTo ? dayOf(i.validTo) : null }));
-      out.set(id, { ...computeBill(mine, start, end, daily.get(id) ?? new Map(), rate.get(id) ?? []), itemCount: mine.length });
+      out.set(id, { ...computeBill(mine, start, end, daily.net.get(id) ?? new Map(), rate.get(id) ?? []), itemCount: mine.length, currency: daily.currency.get(id) ?? 'TRY', otherCurrencies: daily.other.get(id) ?? [] });
     }
     return out;
   }
@@ -718,8 +731,22 @@ export class FranchiseOfficeService {
         take: 500,
       });
       const { vatRate } = await this.settings(tx);
-      return rows.map((r) => this.billView(r, bmap.get(r.branchId), access, vatRate));
+      const other = await this.uncounted(tx, rows);
+      return rows.map((r) => this.billView(r, bmap.get(r.branchId), access, vatRate, other.get(r.id)));
     });
+  }
+
+  /** Taslak faturaların döneminde sayılmayan (işletmenin biriminde olmayan) satışların birimleri; kesmeden önce söylenir. */
+  private async uncounted(tx: Tx, bills: { id: string; status: string }[]): Promise<Map<string, string[]>> {
+    const ids = bills.filter((b) => b.status === 'DRAFT').map((b) => b.id);
+    if (!ids.length) return new Map();
+    const rows = await tx.$queryRaw<{ id: string; units: string[] }[]>(sql`
+      SELECT f.id::text AS id, array_agg(DISTINCT upper(trim(s.currency))) AS units
+      FROM franchise_fee_bills f JOIN branches b ON b.id = f.branch_id JOIN businesses w ON w.id = b.business_id
+        JOIN sales s ON s.branch_id = f.branch_id AND s.status = 'COMPLETED' AND s.business_date BETWEEN f.period_start AND f.period_end
+      WHERE f.id = ANY(${ids}::uuid[]) AND upper(trim(s.currency)) <> upper(trim(w.currency))
+      GROUP BY 1`);
+    return new Map(rows.map((r) => [r.id, r.units]));
   }
 
   private billView(
@@ -727,6 +754,7 @@ export class FranchiseOfficeService {
     b: BranchInfo | undefined,
     access: Access,
     vatRate: number,
+    otherCurrencies: string[] = [],
   ) {
     // Taslakta KDV güncel ayarla tahmin edilir; kesilmiş faturada kesimdeki değer durur.
     const draft = r.status === 'DRAFT';
@@ -745,6 +773,8 @@ export class FranchiseOfficeService {
       periodEnd: dayOf(r.periodEnd),
       status: r.status,
       number: r.number,
+      currency: b?.currency ?? null,
+      otherCurrencies,
       netRevenue: r.netRevenue,
       total: r.total,
       lines: (r.lines ?? []) as unknown as BillLine[],
@@ -763,7 +793,7 @@ export class FranchiseOfficeService {
       const r = await tx.franchiseFeeBill.findUnique({ where: { id } });
       if (!r) throw new NotFoundException('Fatura bulunamadı.');
       const b = await this.branch(tx, access, r.branchId, READ);
-      return this.billView(r, b, access, (await this.settings(tx)).vatRate);
+      return this.billView(r, b, access, (await this.settings(tx)).vatRate, (await this.uncounted(tx, [r])).get(r.id));
     });
   }
 

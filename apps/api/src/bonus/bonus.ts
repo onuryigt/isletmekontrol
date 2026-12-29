@@ -298,6 +298,7 @@ export interface SaleFact {
   type: 'SALE' | 'RETURN';
   /** Kuruş, pozitif. */
   total: number;
+  currency?: string;
   items: SaleItemFact[];
   /** Fişin garsonunun eşlendiği personel (34. aşama). */
   staffId?: string | null;
