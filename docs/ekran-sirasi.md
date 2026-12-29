@@ -1,6 +1,6 @@
 # Ekran bekleyen işler
 
-Kaynak: `docs/ustunluk.md`, otuz birinci güncelleme. Her satır bir sözleşme (`docs/sozlesme/<ad>.md`), yani tek ekran işi. En çok satırı kapatan üstte. "Tam" satırların yalnız ekranı eksik; "kısmi" satırlarda başka eksik de var. Bir satır iki sözleşmeye bağlıysa ikisinde de görünür.
+Kaynak: `docs/ustunluk.md`, otuz ikinci güncelleme. Her satır bir sözleşme (`docs/sozlesme/<ad>.md`), yani tek ekran işi. En çok satırı kapatan üstte. "Tam" satırların yalnız ekranı eksik; "kısmi" satırlarda başka eksik de var. Bir satır iki sözleşmeye bağlıysa ikisinde de görünür.
 
 | Sözleşme | Tam | Kısmi | Satırlar |
 | --- | --- | --- | --- |
@@ -12,11 +12,11 @@ Kaynak: `docs/ustunluk.md`, otuz birinci güncelleme. Her satır bir sözleşme 
 | fatura-iadesi | 1 | 0 | isletme-146 Mal kabul |
 | kisiye-ozel-kampanya | 1 | 0 | simpra-musteri-baglanti-5 Müşteriye özel ve dönemlik sınırlı indirim |
 | asistan-yedek-model | 0 | 2 | kısmi: asistan-53, isletme-59 |
-| cari-adisyon-secimi | 0 | 2 | kısmi: simpra-musteri-baglanti-12, isletme-111 |
 | ilk-adimlar | 0 | 2 | kısmi: kurulum-rapor-1, bildirim-mobil-42 |
 | musteri-karti | 0 | 2 | kısmi: simpra-musteri-baglanti-1, simpra-musteri-baglanti-2 |
 | asistan-aylik-oneri | 0 | 1 | kısmi: simpra-rapor-personel-36 |
 | bahsis-havuzu | 0 | 1 | kısmi: bildirim-mobil-79 |
+| cari-adisyon-secimi | 0 | 1 | kısmi: simpra-musteri-baglanti-12 |
 | cari-kimligiyle-satir-eslesmesi | 0 | 1 | kısmi: asistan-27 |
 | fiyat-listeleri | 0 | 1 | kısmi: simpra-urun-stok-14 |
 | okunan-belge-para-birimi-ve-guven | 0 | 1 | kısmi: isletme-105 |
@@ -25,6 +25,5 @@ Kaynak: `docs/ustunluk.md`, otuz birinci güncelleme. Her satır bir sözleşme 
 | rapor-suzgec-sutun-pdf | 0 | 1 | kısmi: simpra-rapor-personel-21 |
 | sube-urun-talebi | 0 | 1 | kısmi: isletme-5 |
 | tedarikci-fiyat-ve-siparis-postasi | 0 | 1 | kısmi: simpra-rapor-personel-34 |
-| urun-hazirlama-suresi | 0 | 1 | kısmi: simpra-ek-8 |
 | vade-ve-acik-bildirim | 0 | 1 | kısmi: bildirim-mobil-10 |
 | x-raporu-suzgec | 0 | 1 | kısmi: simpra-rapor-personel-30 |
