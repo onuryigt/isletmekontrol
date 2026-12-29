@@ -9,6 +9,7 @@ import { ACCOUNT_ID, BRANCH_ID, ownerAccess, reply, signedInRoutes } from '../..
 import '../../test/gunOrtasi';
 import { renderApp } from '../../test/render';
 import { dayCellLabel, dayExtras, dayTimeline, dayTotalsOf, draftTotalsOf, monthGrid, parseDay } from './ShiftCalendarViews';
+import { shiftSourceLabel } from './ShiftOrigin';
 import { draftBadge, type ShiftDraft } from './ShiftDrafts';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -371,6 +372,33 @@ describe('vardiya planı: ay görünümü taslakları', () => {
 });
 
 describe('vardiya planı: gün görünümünde düzenleme', () => {
+  it.each([
+    ['MANUAL', 'Elle'], ['SUGGESTION', 'Öneri'], ['TEMPLATE', 'Şablon'],
+    ['COPY', 'Kopya'], ['OPEN_SHIFT', 'Açık vardiya'], ['FIXED', 'Sabit mesai'],
+    [null, null], [undefined, null],
+  ] as const)('kaynak etiketini sunucu kaydından alır (%s)', (source, label) => {
+    expect(shiftSourceLabel(source)).toBe(label);
+  });
+
+  it('vardiyanın kaynağı, hazırlayanı ve onaylayanı yalnız ilgili kayıtta okunur', async () => {
+    const shifts = [{ ...dayShifts[0], source: 'TEMPLATE', proposedByName: 'Ali Usta', approvedByName: 'Elif Şef' }, dayShifts[1],
+      { ...dayShifts[2], source: 'FIXED', proposedByName: null, approvedByName: null }];
+    renderApp(`/panel/vardiya?gorunum=gun&tarih=${todayKey}`, { ...signedIn, routes: calendarRoutes({ 'GET /shifts': shifts }) });
+    const row = await screen.findByRole('row', { name: /Ayşe Yılmaz.*09:00/ });
+    expect(row).toHaveTextContent('Şablon');
+    expect(row).not.toHaveTextContent('Ali Usta');
+    expect(screen.getByRole('row', { name: /Can Demir.*12:00/ })).toHaveTextContent('Sabit mesai');
+    await userEvent.click(screen.getByTestId('timeline-s1'));
+    const dialog = await screen.findByRole('dialog', { name: 'Vardiyayı düzenle' });
+    expect(dialog).toHaveTextContent(/Kaynak\s*Şablon/);
+    expect(dialog).toHaveTextContent(/Hazırlayan\s*Ali Usta/);
+    expect(dialog).toHaveTextContent(/Onaylayan\s*Elif Şef/);
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    await userEvent.click(screen.getByTestId('timeline-s2'));
+    expect(await screen.findByRole('dialog', { name: 'Vardiyayı düzenle' })).not.toHaveTextContent(/Kaynak|Ali Usta|Elif Şef/);
+  });
+
   it('tablodaki düğmeyle vardiyayı açar ve kaydeder; çizelgedeki bloğa tıklamak da açar', async () => {
     const { api } = renderApp(`/panel/vardiya?gorunum=gun&tarih=${todayKey}`, { ...signedIn, routes: calendarRoutes({ ...okCheck, 'PATCH /shifts/s3': dayShifts[2] }) });
     await userEvent.click(await screen.findByRole('button', { name: 'Can Demir 12:00–20:00 vardiyasını düzenle' }));

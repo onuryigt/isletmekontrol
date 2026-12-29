@@ -1,3 +1,4 @@
+import { ShiftOrigin } from './ShiftOrigin';
 import AddIcon from '@mui/icons-material/Add';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import DownloadIcon from '@mui/icons-material/Download';
@@ -673,6 +674,7 @@ export function ShiftDialog({
         <DialogContent>
           <ErrorAlert error={(handled(save.error) || raceBlocks ? null : save.error) ?? remove.error} />
           <Stack spacing={2} sx={{ mt: 1 }}>
+            {s && <ShiftOrigin shift={s} />}
             <TextField select label={translate('Kişi')} value={membershipId} onChange={(e) => setMember(e.target.value)}>
               {people.map((p) => (
                 <MenuItem key={p.membershipId} value={p.membershipId}>
