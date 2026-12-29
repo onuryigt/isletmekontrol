@@ -26,7 +26,8 @@ birimi ve genel toplama karşılık gelir. Belge bilgisi `Fatura No;A1` ya da `F
 Tedarikçinin adı ve vergi numarası yalnız dosyada dayanağı varsa yazılır: `Satıcı`, `Tedarikçi` ya da `Firma` yazısının
 altında, adı satıcıyı söyleyen alanda ya da alıcının numarası ayrıca yazılıysa ondan önceki tek numarada. `Alıcı`, `Sayın`,
 `Fatura Adresi`, `Teslimat` gibi yazıların altındaki numara tedarikçiye yazılmaz. Satıcının adından sonra adres, iletişim ya da tanınan alan
-olmayan bir yazı gelirse (`Abone`, `Yetkili Kişi`) satıcının bölümü orada biter. Kimin olduğu belli olmayan numara boş kalır ve
+olmayan bir yazı gelirse (`Abone`, `Yetkili Kişi`) satıcının bölümü orada biter. Başlığın hemen
+altındaki etiketsiz yazı da ancak şirket adına benziyorsa (`Ltd`, `Şti`, `A.Ş.`) ad sayılır. Satıcı başlığının sağındaki sütunda duran numara yazılmaz. Kimin olduğu belli olmayan numara boş kalır ve
 `supplierTaxId` işaretlenir; kişi elle seçer.
 
 Serbest metin: her satırda `Domates 5 kg x 40,00 TL KDV %1`.

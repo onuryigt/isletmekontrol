@@ -82,6 +82,14 @@ describe('CSV ve metin faturadan taslak', () => {
     expect(at(`Satıcı\nUn Ltd\nAtatürk Mah. 5. Cad. No: 3\nTel: 0212 000 00 00\nVergi Dairesi: Kadıköy\nVKN: 1234567890\n${title}\nVKN: 9999999999`)).toBe('1234567890');
   });
 
+  it.each(['Abone', 'Yetkili Kişi', 'Ahmet Yılmaz'])('satıcı başlığının hemen altındaki "%s" ad sayılmaz, geçerli numara da yazılmaz', (title) => {
+    const d = draftFromText(Buffer.from(`Satıcı\n${title}\nVKN: 1234567890\nUn 2 kg x 10,00 TL`));
+    expect(d.supplierTaxId).toBeNull();
+    expect(d.uncertainFields).toContain('supplierTaxId');
+    expect(draftFromText(Buffer.from('Satıcı\nHal Sebze San. Tic. A.Ş.\nVKN: 1234567890\nUn 2 kg x 10,00 TL')).supplierTaxId).toBe('1234567890');
+    expect(draftFromText(Buffer.from('Satıcı\nVKN: 1234567890\nUn 2 kg x 10,00 TL')).supplierTaxId).toBe('1234567890');
+  });
+
   it('kalem tablosunda satıcı ile numara arasına giren tanınmayan sütun satıcıyı belirsiz yapar', () => {
     const at = (head: string) => draftFromText(Buffer.from(`${head};Ürün;Miktar;Fiyat\nUn Ltd;Ali;9999999999;Un;1;10,00`)).supplierTaxId;
     expect(at('Satıcı;Abone;VKN')).toBeNull();
