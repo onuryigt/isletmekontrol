@@ -11,11 +11,14 @@ import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { opsErrorText } from '../../lib/posTicketOps';
 import { applyKey, Numpad } from './QuantityDialogs';
+import { GuestDialog } from './TableDialogs';
+import type { GuestMode } from './guestMix';
+import type { GuestMix } from '../../lib/pos';
 import { displayNumberSx, Kbd } from './ui';
 
 const QUICK = [1, 2, 3, 4, 5, 6, 8, 10];
 
-export function GuestCountDialog({ title, text, initial, submitLabel = 'Kaydet', onSubmit, onClose }: { title: string; text?: string; initial?: number | null; submitLabel?: string; onSubmit(n: number): Promise<void>; onClose(): void }) {
+export function GuestCountDialog({ mode, guests, title, text, initial, submitLabel = 'Kaydet', onSubmit, onClose }: { mode?: GuestMode; guests?: GuestMix | null; title: string; text?: string; initial?: number | null; submitLabel?: string; onSubmit(n: number, mix?: GuestMix): Promise<void>; onClose(): void }) {
   const ds = useDs();
   const titleId = useId();
   const [value, setValue] = useState(initial ? String(initial) : '');
@@ -35,6 +38,18 @@ export function GuestCountDialog({ title, text, initial, submitLabel = 'Kaydet',
       setBusy(false);
     }
   };
+  if (mode && mode !== 'OFF') return (
+    <GuestDialog open title={title} mode={mode} askGuests guestsRequired askName={false}
+      initial={{ guestCount: initial ?? null, guests, customerName: null }}
+      busy={busy} error={error} submitLabel={submitLabel} onClose={onClose}
+      onSubmit={async v => {
+        if (busy || !v.guestCount) return;
+        setBusy(true); setError(null);
+        try { await onSubmit(v.guestCount, v.guests ?? undefined); }
+        catch (err) { setError(opsErrorText(err)); }
+        finally { setBusy(false); }
+      }} />
+  );
   return (
     <Dialog
       open
