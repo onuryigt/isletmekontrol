@@ -6,10 +6,12 @@ import { connectLive } from '../liveStream';
 const FULL_REFRESH_MS = 30_000;
 
 export interface Item {
+  sentAt?: string | null; targetMinutes?: number; warnMinutes?: number;
   id: string; name: string; quantity: number; version: number; status: string; note?: string;
   detail: { name: string }[]; changeNote?: string; voidReason?: string;
 }
 export interface Order {
+  sentAt?: string;
   remoteCancelled?: boolean; ticketId?: string;
   id: string; number: string; stationId: string; courseName?: string; tableName?: string;
   channel?: string; ticketNote?: string; waiterName?: string; ageSec: number | null; items: Item[];

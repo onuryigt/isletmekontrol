@@ -132,3 +132,29 @@ it('adetleri ayrı göster açıkken çok adetli kalemi tek tek satırlara böle
   expect(screen.queryByText('3 × Köfte')).toBeNull();
   localStorage.removeItem('ik.kds.adet');
 });
+
+it('gecikmeyi her ürünün kendi gönderim zamanı ve hedefine göre süzer', async () => {
+  writeTerminalToken('deneme');
+  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+  const early = '2026-01-01T12:00:00Z';
+  const later = '2026-01-01T12:04:00Z';
+  const slow = { ...item, sentAt: early, targetMinutes: 12, warnMinutes: 8 };
+  const fast = { ...item, id: 'tea', name: 'Çay', targetMinutes: 2, warnMinutes: 1 };
+  const order = { stationId: 'bar', ageSec: 300, sentAt: early };
+  vi.spyOn(device, 'get').mockResolvedValue({
+    screens: [], stations: [{ id: 'bar', targetMinutes: 4, warnMinutes: 2 }], heldCourses: [], notifications: [], cursor: 1,
+    counters: { active: 2, done: 0 }, orders: [
+      { ...order, id: 'one', number: '21', items: [slow, { ...fast, sentAt: later }, { ...fast, id: 'ready', status: 'READY' }] },
+      { ...order, id: 'two', number: '22', ageSec: 120, items: [{ ...fast, id: 'late', sentAt: null }] },
+    ],
+  });
+  render(<KdsPage />);
+  await screen.findByText('#21');
+  expect(screen.getByText('Hedef yaklaşıyor')).toBeVisible();
+  expect(screen.getByText('1:00 / 2 dk')).toBeVisible();
+  expect(screen.getByText('5:00 / 12 dk')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Gecikenler (1)' }));
+  expect(screen.queryByText('#21')).toBeNull();
+  expect(screen.getByText('#22')).toBeVisible();
+  expect(screen.getByText('Gecikti')).toBeVisible();
+});
