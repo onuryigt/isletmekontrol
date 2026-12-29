@@ -44,7 +44,7 @@ import { ApiError } from '../../../api/client';
 import { ambiguousQuantityHint } from '../../../lib/numberInput';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
-import { fmtDate, fmtDateTime } from '../../../lib/format';
+import { fmtDate, fmtDateTime, fmtPct } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { fmtQty, parseQty, stockQs, useCategories } from '../../../lib/stock';
@@ -53,6 +53,18 @@ import { initialWarehouse, BranchSelect, DayField, ExportButtons, Filters, kurus
 import { t as translate } from '../../../i18n';
 
 const TONE: Record<CountStatus, 'info' | 'behind' | 'ahead'> = { OPEN: 'info', SUBMITTED: 'behind', APPROVED: 'ahead' };
+
+/** Farkın beklenene oranı; fark yoksa ya da beklenen sıfırsa yazılmaz. */
+const hasErrorRate = <T extends { diff: number | null; errorRate: number | null }>(r: T): r is T & { errorRate: number } => !!r.diff && r.errorRate != null;
+
+function ErrorRate({ row }: { row: { diff: number | null; errorRate: number | null } }) {
+  if (!hasErrorRate(row)) return null;
+  return (
+    <Typography variant="caption" color="text.secondary" display="block">
+      {translate('Hata {oran}', { oran: fmtPct(row.errorRate) })}
+    </Typography>
+  );
+}
 
 function NewCountDialog({ scope, selectedWarehouse, onClose, onCreated }: { selectedWarehouse?: string; scope: StockScope; onClose(): void; onCreated(ids: string[]): void }) {
   const warehouses = scope.warehouses.filter((w) => !scope.branchId || w.branchId === scope.branchId);
@@ -623,6 +635,7 @@ function CountEditor({ id }: { id?: string }) {
             { label: translate('Sayılan'), value: quantityCell(l) },
             !c.blind && { label: translate('Beklenen'), value: l.expectedQuantity === null ? '–' : `${fmtQty(l.expectedQuantity)} ${l.unit}` },
             !c.blind && { label: translate('Fark'), value: l.diff === null ? '–' : `${l.diff > 0 ? '+' : ''}${fmtQty(l.diff)} ${l.unit}` },
+            !c.blind && hasErrorRate(l) && { label: translate('Hata oranı'), value: fmtPct(l.errorRate) },
             !!l.countedByName && { label: translate('Sayan'), value: l.countedByName },
             l.firstCountedQuantity !== null && l.firstCountedQuantity !== undefined && { label: translate('İlk sayım'), value: `${fmtQty(l.firstCountedQuantity)} ${l.unit}${l.firstCountedByName ? ` (${l.firstCountedByName})` : ''}` },
             l.needsRecount && { label: translate('Durum'), value: <Chip size="small" color="warning" label={translate('İkinci sayım gerekli')} /> },
@@ -717,6 +730,7 @@ function CountEditor({ id }: { id?: string }) {
                     </TableCell>
                     <TableCell align="right" sx={{ ...numCell, color: l.diff ? (l.diff < 0 ? 'error.main' : 'success.main') : undefined }}>
                       {l.diff === null ? '–' : `${l.diff > 0 ? '+' : ''}${fmtQty(l.diff)} ${l.unit}`}
+                      <ErrorRate row={l} />
                     </TableCell>
                     <TableCell align="right" sx={numCell}>
                       <Money v={l.diffAmount} />
@@ -845,6 +859,7 @@ export function StockCountCheckPage() {
                   { label: translate('Toplam sayılan'), value: i.counted === null ? '–' : `${fmtQty(i.counted)} ${i.unit}` },
                   !d.blind && { label: translate('Beklenen'), value: i.expected === null ? '–' : fmtQty(i.expected) },
                   !d.blind && { label: translate('Fark'), value: i.diff === null ? '–' : fmtQty(i.diff) },
+                  !d.blind && hasErrorRate(i) && { label: translate('Hata oranı'), value: fmtPct(i.errorRate) },
                 ],
               })}
             >
@@ -898,6 +913,7 @@ export function StockCountCheckPage() {
                           </TableCell>
                           <TableCell align="right" sx={numCell}>
                             {i.diff === null ? '–' : fmtQty(i.diff)}
+                            <ErrorRate row={i} />
                           </TableCell>
                           <TableCell align="right" sx={numCell}>
                             <Money v={i.diffAmount} />
