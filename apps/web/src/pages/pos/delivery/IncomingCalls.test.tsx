@@ -147,7 +147,9 @@ it('yalnız yeni aramayı kısa süre duyurur, süre bitince sayaç kalır ve ay
     expect(screen.getByRole('button', { name: /Telefon.*Çağrı kaydı/ })).toBeVisible();
     expect(screen.queryByText(/Gelen arama/)).toBeNull();
     await act(() => vi.advanceTimersByTimeAsync(5100));
-    expect(screen.getByText(/Gelen arama/).closest('[role="status"]')).toHaveTextContent('••• 1234');
+    const announcement = screen.getByText(/Gelen arama/).closest('[role="status"]');
+    expect(announcement).toHaveTextContent('••• 1234');
+    expect(announcement?.closest('.pos-title')).toContainElement(screen.getByRole('heading', { name: 'Ana kasa' }));
     expect(document.body.innerHTML).not.toContain(calls[0].phone);
     expect(screen.getByRole('button', { name: /Telefon.*Gelen arama.*1/ })).toBeVisible();
     await act(() => vi.advanceTimersByTimeAsync(11000));

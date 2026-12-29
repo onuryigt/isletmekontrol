@@ -58,19 +58,10 @@ function CallsMenu({ calls, onDelivery }: { calls: PhoneNotice[]; onDelivery?():
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
   const active = calls.filter(c => !c.missed);
-  const fresh = active.filter(c => c.announce);
   const count = active.length || calls.length;
   const caption = active.length ? panelText(kinds.PHONE) : panelText('Çağrı kaydı');
   const label = panelText('Telefon') + ' · ' + caption + ' (' + count + ')';
   return <>
-    <Box role="status" aria-live="polite" aria-atomic="true"
-      sx={{ position: 'fixed', pointerEvents: 'none', zIndex: theme => theme.zIndex.modal - 1,
-        top: 'calc(var(--rp-demo-height, 0px) + 64px)', right: 12, maxWidth: 'calc(100vw - 24px)' }}>
-      {!open && fresh.length > 0 && <Box key={fresh[0].id} sx={{ bgcolor: 'info.main', color: 'info.contrastText',
-        borderRadius: 2, px: 2, py: 1, fontWeight: 700, boxShadow: 3 }}>
-        {caption} <bdi dir="ltr">••• {fresh[0].phone.slice(-4)}</bdi>{fresh.length > 1 && ' +' + (fresh.length - 1)}
-      </Box>}
-    </Box>
     <TopButton label={label} text={panelText('Telefon')} color="inherit" aria-haspopup="dialog"
       icon={<Badge color={active.length ? 'error' : 'warning'} badgeContent={count} max={99}>
         {active.length ? <PhoneCallbackOutlinedIcon /> : <PhoneMissedOutlinedIcon />}
@@ -156,6 +147,7 @@ export function TopBar({
   const compact = useMediaQuery(useTheme().breakpoints.down('md'));
   const deliveries = useContext(OpenDeliveryCount);
   const calls = useContext(PhoneNotices);
+  const incoming = online ? calls.filter(c => c.announce && !c.missed) : [];
   const now = useClock();
   const location = [trail?.area, trail?.table].filter((part): part is string => !!part);
   const details = trail?.ticket ? [...location, trail.ticket] : location;
@@ -227,22 +219,37 @@ export function TopBar({
         <Typography component="h1" noWrap title={`${branchName} · ${terminalName}`} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: { xs: 16, lg: 20 }, letterSpacing: '-.035em', lineHeight: 1.2 }}>
           {trail?.table || terminalName}
         </Typography>
-        <Typography variant="caption" color="text.secondary" noWrap component="nav" aria-label={t('Sayfa yolu', 'Page path')}
-          sx={{
-            display: 'flex',
-            '& > span': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'pre' },
-            ...(!!trail?.ticket && !trail.table && {
-              '@media (max-width: 599.95px)': {
-                '& > span:not([aria-current])': { position: 'absolute', clipPath: 'inset(50%)', width: '1px', height: '1px' },
-                '& > [aria-current] > span': { display: 'none' },
-              },
-            }),
-            '& > [aria-current]': { flexShrink: 0, maxWidth: '75%' },
-          }}
-          title={[branchName, terminalName, modeLabel, ...details].join(' › ')}>
-          {visiblePath.map((part, i, path) =>
-            <span key={i} aria-current={i === path.length - 1 ? 'page' : undefined}>{i > 0 && <span>{trail ? ' › ' : ' / '}</span>}{part}</span>)}
-        </Typography>
+        <Box sx={{ position: 'relative', containerType: 'inline-size' }}>
+          <Typography variant="caption" color="text.secondary" noWrap component="nav" aria-label={t('Sayfa yolu', 'Page path')}
+            sx={{
+              display: 'flex', opacity: incoming.length ? 0 : 1,
+              '& > span': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'pre' },
+              ...(!!trail?.ticket && !trail.table && {
+                '@media (max-width: 599.95px)': {
+                  '& > span:not([aria-current])': { position: 'absolute', clipPath: 'inset(50%)', width: '1px', height: '1px' },
+                  '& > [aria-current] > span': { display: 'none' },
+                },
+              }),
+              '& > [aria-current]': { flexShrink: 0, maxWidth: '75%' },
+            }}
+            title={[branchName, terminalName, modeLabel, ...details].join(' › ')}>
+            {visiblePath.map((part, i, path) =>
+              <span key={i} aria-current={i === path.length - 1 ? 'page' : undefined}>{i > 0 && <span>{trail ? ' › ' : ' / '}</span>}{part}</span>)}
+          </Typography>
+          <Box role={incoming.length ? 'status' : undefined} aria-live="polite" aria-atomic="true"
+            sx={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden' }}>
+            {incoming.length > 0 && <Box key={incoming[0].id} sx={{
+              display: 'flex', width: 'fit-content', maxWidth: '100%', alignItems: 'center', gap: 0.5,
+              bgcolor: 'info.main', color: 'info.contrastText', borderRadius: 1, px: 0.5,
+              fontSize: 12, lineHeight: '18px', fontWeight: 700, whiteSpace: 'nowrap',
+              '@container (max-width: 154px)': { '& > span': { position: 'absolute', clipPath: 'inset(50%)' } },
+            }}>
+              <span>{panelText(kinds.PHONE)}</span>
+              <bdi dir="ltr">••• {incoming[0].phone.slice(-4)}</bdi>
+              {incoming.length > 1 && <span>+{incoming.length - 1}</span>}
+            </Box>}
+          </Box>
+        </Box>
       </Box>
       {search && <Box sx={{
         flex: '3 1 280px', minWidth: 240, maxWidth: 540, mx: 'auto',
