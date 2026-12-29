@@ -190,6 +190,16 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
             fail(unverified);
             return;
           }
+          // Eski sunucu kaydın birimini döndürmez. En azından yazma sırasında
+          // değişen birimi yakala. Bu kontrol sunucudaki işlem kilidinin yerini tutmaz.
+          const resultCurrency = receipt.currency === undefined
+            ? await api.menu().then(menu => menu.terminal?.currency, () => undefined)
+            : receipt.currency;
+          if (!active.current) return;
+          if (resultCurrency !== pendingCurrency) {
+            fail(unverified);
+            return;
+          }
           setRows([]); filter(''); setAmount(''); setRestock(false); setMethod('');
           persist({ receipts: [] });
           notify((receipt.duplicate

@@ -243,3 +243,30 @@ it('eski bekleyen iadeye yeni para birimi atamaz ve aynı tutarı yeniden gönde
   expect(sessionStorage.getItem('pos:loose-refund:a')).toBe(raw);
   expect(api.looseRefund).not.toHaveBeenCalled();
 });
+
+it.each(['USD', null, undefined])('yanıtın birimi farklı veya doğrulanamazsa ödeme yaptırmaz (%s)', async currency => {
+  const { api, view } = setup('EUR');
+  api.looseRefund.mockImplementationOnce(async () => {
+    api.menu.mockResolvedValue({ terminal: { currency: 'USD' }, items: [item], optionGroups: [], paymentMethods: [] });
+    return { ...result, currency };
+  });
+  render(view());
+  await submit('EUR');
+  expect(await screen.findByText(/İade doğrulanamadı/)).toBeVisible();
+  expect(screen.queryByText(/İade kaydedildi/)).toBeNull();
+  const saved = JSON.parse(sessionStorage.getItem('pos:loose-refund:a')!);
+  expect(saved.pending.clientOpId).toBe(api.looseRefund.mock.calls[0][0].clientOpId);
+  expect(saved.pendingCurrency).toBe('EUR');
+});
+
+it('yanıt kaydı doğru birimi içeriyorsa işletme değişse de iade birimi korunur', async () => {
+  const { api, view } = setup('EUR');
+  api.looseRefund.mockImplementationOnce(async () => {
+    api.menu.mockResolvedValue({ terminal: { currency: 'USD' }, items: [item], optionGroups: [], paymentMethods: [] });
+    return { ...result, currency: 'EUR' };
+  });
+  render(view());
+  await submit('EUR');
+  expect(await screen.findByText(/İade kaydedildi/)).toHaveTextContent('€30,50');
+  expect(api.menu).toHaveBeenCalledTimes(2);
+});

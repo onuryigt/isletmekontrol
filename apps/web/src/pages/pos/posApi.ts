@@ -66,7 +66,7 @@ export interface WasteBody {
   reasonNote: string | null;
 }
 export interface LooseRefundBody extends WasteBody { methodId: string; amount: number; restock: boolean }
-export interface LooseRefundReceipt { ticketId: string; number: number; refundId: string; amount: number; restock: boolean; duplicate: boolean; payments: { methodId: string; amount: number; status: string }[] }
+export interface LooseRefundReceipt { currency?: string | null; ticketId: string; number: number; refundId: string; amount: number; restock: boolean; duplicate: boolean; payments: { methodId: string; amount: number; status: string }[] }
 export interface WasteReceipt { ticketId: string; number: number; amount: number; count: number; undoUntil: string; duplicate: boolean }
 
 export interface PosApiDeps {
