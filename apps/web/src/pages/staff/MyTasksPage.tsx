@@ -13,6 +13,7 @@ import { useAccountMutation, useTasks } from '../../lib/queries';
 import { StaffShell } from './StaffShell';
 import { completionGap, dueText, sortByUrgency, taskCounts, urgencyOf } from './myTaskInsights';
 import { TaskApproval, TaskReturned, TaskTimes } from './TaskFlow';
+import { TaskFiles } from './TaskFiles';
 import { TaskPhotos } from './TaskPhotos';
 import { t as translate } from '../../i18n';
 
@@ -164,6 +165,7 @@ export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactN
           </Box>
         )}
         <TaskPhotos task={task} />
+        <TaskFiles task={task} />
         <TaskTimes task={task} />
         {(done || waiting) && task.completionNote && (
           <Typography variant="body2" sx={{ mt: 1, whiteSpace: 'pre-line' }}>

@@ -131,6 +131,7 @@ describe('anasayfa kartları: stok nabzı, izinler, doğum günleri, son muhaseb
       await api(A).put(`/personnel/people/${staff.membershipId}/profile`).send({ birthDate: `1990-${today.slice(5)}` }).expect(200);
 
       const res = await api(A).get('/overview/people').expect(200);
+      expect(res.body.birthdays).toMatchObject({ from: today, to: istDay(-29) });
       expect(res.body.leaves.approvedCount).toBe(1);
       expect(res.body.leaves.onLeaveToday).toBe(1);
       expect(res.body.leaves.approved[0]).toMatchObject({ personName: 'Selin Kasa', typeLabel: 'Yıllık izin', startDate: today });

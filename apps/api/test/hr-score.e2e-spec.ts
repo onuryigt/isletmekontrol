@@ -137,6 +137,20 @@ describe('İK karnesi', () => {
     expect(r.body.rows.map((x: any) => x.membershipId)).toEqual(expect.arrayContaining([ayse.membershipId, mehmet.membershipId]));
   });
 
+  it('denetim puanı yalnız dönemdeki çalışmayla ağırlıklanır; dönem sonrası giriş puanı değiştirmez', async () => {
+    const other = (await api(A).post('/branches').send({ businessId: A.businessId, name: 'İkinci şube' }).expect(201)).body.id;
+    const form = (await db.query(`INSERT INTO inspection_forms (id, account_id, name, created_by_id, updated_at) VALUES (gen_random_uuid(), $1, 'Form', $2, now()) RETURNING id`, [A.accountId, A.userId])).rows[0].id;
+    for (const [branch, pct] of [[A.branchId, 100], [other, 0]]) {
+      await db.query(`INSERT INTO inspections (id, account_id, branch_id, form_id, form_name, status, planned_day, completed_at, pass_pct, score_pct, created_by_id, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, 'Form', 'COMPLETED', $4, $5, 70, $6, $7, now())`, [A.accountId, branch, form, day(2), at(2, 12), pct, A.userId]);
+    }
+    const work = (branch: string, i: number) => db.query(`INSERT INTO attendance_records (id, account_id, branch_id, membership_id, clock_in_at, clock_out_at, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, now())`, [A.accountId, branch, mgr.membershipId, at(i, 9), at(i, 17)]);
+    const score = async () => (await api(A).get(`/hr-score?from=${from}&to=${to}`).expect(200)).body.rows.find((x: any) => x.membershipId === mgr.membershipId).metrics.inspection;
+    await work(A.branchId, 9);
+    expect(await score()).toBe(5);
+    await work(other, 10); // dönem 9. günde bitti
+    expect(await score()).toBe(5);
+  });
+
   it('Excel ve PDF dışa aktarılır', async () => {
     const bin = (req: request.Test) =>
       req.buffer(true).parse((res, cb) => {

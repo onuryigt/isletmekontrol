@@ -53,6 +53,23 @@ describe('bu sayfayı neden göremiyorum', () => {
     expect(await screen.findByText(/İsteğiniz hesap sahibine bildirim olarak gitti/)).toBeInTheDocument();
   });
 
+  it('başka işletmede de kaydı varsa oraya geçmeyi önerir; tek işletmede çıkmaz', async () => {
+    const user = userEvent.setup();
+    const routes = { ...signedInRoutes(manager()), 'POST /notifications/access-explain': explanation };
+    const one = renderApp('/panel/kisiler/kisi-1', { ...signedIn, routes });
+    await screen.findByText(/"Kişileri gör" iznini içermiyor/);
+    expect(screen.queryByText('Yanlış işletmede olabilirsiniz')).not.toBeInTheDocument();
+    one.unmount();
+    const mine = { ...manager().account, role: manager().role };
+    renderApp('/panel/kisiler/kisi-1', {
+      ...signedIn,
+      routes: { ...routes, 'GET /me': { user: { id: 'u1', email: 'a@b.co', fullName: 'Ayşe', phone: null }, accounts: [mine, { ...mine, id: 'acc-iki', name: 'Moda Kafe' }] } },
+    });
+    expect(await screen.findByText('Yanlış işletmede olabilirsiniz')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Moda Kafe' }));
+    await waitFor(() => expect(localStorage.getItem('ik.account')).toBe('acc-iki'));
+  });
+
   it('24 saat içinde tekrar istenmişse bunu söyler', async () => {
     const user = userEvent.setup();
     renderApp('/panel/kisiler/kisi-1', {

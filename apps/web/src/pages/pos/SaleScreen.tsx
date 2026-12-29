@@ -32,6 +32,7 @@ import { errorCode } from '../../lib/posTicketOps';
 import { OPEN_PAGE_SIZE, readOpenTickets, watchOpenTickets } from './openTickets';
 import { type LiveHub } from './floorHooks';
 import { footerButtonSx, LockBanner, TableContext } from './TableContext';
+import { guestMode, type TableInfo } from './guestMix';
 import { GuestDialog, WaiterDialog } from './TableDialogs';
 import { StockOutDialog } from './StockOutDialog';
 import type { StockOutReason } from '../../lib/stockOutReasons';
@@ -1317,11 +1318,20 @@ export function SaleScreen({
   }, [ticket.server, readOnly, send, fail]);
 
   const saveGuests = useCallback(
-    async (v: { guestCount: number | null; customerName: string | null }) => {
+    async (v: TableInfo) => {
+      // Başka kasanın güncellediği kuver veya adı, kuyruktaki eski değerle ezme.
+      const countChanged = v.guestCount !== (view?.guestCount ?? null) || !!v.guests;
+      const nameChanged = v.customerName !== (view?.customerName?.trim() || null);
+      if (!countChanged && !nameChanged) return setGuestOpen(false);
       setGuestBusy(true);
       setGuestError(null);
       try {
-        await send({ type: 'SET_INFO', guestCount: v.guestCount, customerName: v.customerName });
+        await send({
+          type: 'SET_INFO',
+          ...(countChanged ? { guestCount: v.guestCount } : {}),
+          ...(v.guests ? { guests: v.guests } : {}),
+          ...(nameChanged ? { customerName: v.customerName } : {}),
+        });
         setGuestOpen(false);
       } catch (err) {
         if (onFatal(err)) return setGuestOpen(false);
@@ -1330,7 +1340,7 @@ export function SaleScreen({
         setGuestBusy(false);
       }
     },
-    [send, onFatal],
+    [send, onFatal, view?.guestCount, view?.customerName],
   );
 
   const pickWaiter = useCallback(
@@ -2362,13 +2372,14 @@ export function SaleScreen({
       </Dialog>
       {payments.layer}
       <GuestDialog
+        mode={rt.hub.role !== 'none' && !online ? 'OFF' : guestMode(settings)}
         open={guestOpen}
         title={tr('Kişi sayısı ve müşteri', 'Guests and customer')}
         askGuests
         guestsRequired={settings.guestCountRequired || !!(queueActive && view?.serviceCharge?.type === 'PER_GUEST')}
         askName
         hideSoftKeyboard={settings.hideSoftKeyboard}
-        initial={{ guestCount: view?.guestCount ?? null, customerName: view?.customerName ?? null }}
+        initial={{ guests: view?.guests, guestCount: view?.guestCount ?? null, customerName: view?.customerName ?? null }}
         busy={guestBusy}
         error={guestError}
         submitLabel="Kaydet"

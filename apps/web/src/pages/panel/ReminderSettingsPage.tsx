@@ -26,8 +26,8 @@ import { useAccountMutation } from '../../lib/queries';
 import { t, tx } from '../../i18n';
 
 type Item = ReminderSettings['items'][number];
-type NumKey = { [K in keyof ReminderPolicy]: ReminderPolicy[K] extends number ? K : never }[keyof ReminderPolicy];
-type BoolKey = { [K in keyof ReminderPolicy]: ReminderPolicy[K] extends boolean ? K : never }[keyof ReminderPolicy];
+type NumKey = { [K in keyof ReminderPolicy]-?: ReminderPolicy[K] extends number ? K : never }[keyof ReminderPolicy];
+type BoolKey = { [K in keyof ReminderPolicy]-?: ReminderPolicy[K] extends boolean ? K : never }[keyof ReminderPolicy];
 
 const LIMITS: Partial<Record<NumKey, [number, number]>> = {
   shiftBeforeMinutes: [5, 720],
@@ -151,6 +151,14 @@ function PolicyCard({ item }: { item: Item }) {
         {num('lateToleranceMinutes', t('Geç sayılma eşiği'))}
         {toggle('notStartedEnabled', t('Vardiya başladığı halde giriş yapılmadıysa çalışana ve yöneticiye bildir'))}
         {num('notStartedMinutes', t('Vardiya başladıktan sonra'), 'dakika', !form.notStartedEnabled)}
+        {form.noShowEnabled !== undefined && (
+          <Box>
+            <FormControlLabel control={<Switch checked={form.noShowEnabled} onChange={(e) => set('noShowEnabled', e.target.checked)} disabled={ro} />} label={t('Gün bittiğinde mesaiye hiç gelmeyenleri yöneticiye bildir')} />
+            <Typography variant="body2" color="text.secondary" sx={{ ml: 6, mt: -0.5 }}>
+              {t('Şubede giriş-çıkış kullanılmaya başlayınca kendiliğinden gider. İzinli olanlar yazılmaz.')}
+            </Typography>
+          </Box>
+        )}
         {toggle('lateArrivalEnabled', t('Geç giriş yapıldığında yöneticiye bildir'))}
         {num('lateArrivalMinutes', t('En az gecikme'), 'dakika', !form.lateArrivalEnabled)}
       </Group>
@@ -189,9 +197,14 @@ function PolicyCard({ item }: { item: Item }) {
             <Button
               variant="contained"
               disabled={!dirty || problems.length > 0 || save.isPending}
-              onClick={() =>
-                save.mutate({ ...form, shiftEveningMinute: eveningMinute!, taskDigestMinute: digestMinute! }, { onSuccess: () => setSaved(true) })
-              }
+              onClick={() => {
+                const { noShowEnabled, ...rest } = form;
+                save.mutate(
+                  // Bu anahtar bir kez gönderilince "giriş yapılmadı" ayarını izlemeyi bırakır; dokunulmadıysa gönderilmez.
+                  { ...rest, ...(noShowEnabled !== item.policy.noShowEnabled ? { noShowEnabled } : {}), shiftEveningMinute: eveningMinute!, taskDigestMinute: digestMinute! },
+                  { onSuccess: () => setSaved(true) },
+                );
+              }}
             >
               {t('Kaydet')}
             </Button>

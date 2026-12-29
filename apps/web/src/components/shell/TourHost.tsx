@@ -12,7 +12,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 
 import type { MyAccess } from '../../api/types';
 import { useDs } from '../../design/ds';
-import { findTour, suggestedTour, tourIsHere, type TourDef, useGuideMutations, useGuideProgress } from '../../lib/guides';
+import { findTour, nextTour, suggestedTour, tourIsHere, type TourDef, useGuideMutations, useGuideProgress } from '../../lib/guides';
 import type { MenuGroupLike } from '../../lib/navMenu';
 import { TOUR_EVENT } from './events';
 import { t, useLanguage } from '../../i18n';
@@ -20,7 +20,7 @@ import { findTourTarget, localizeTour } from './tourText';
 
 const BALLOON_W = 340;
 
-function useTargetRect(selector: string | undefined, step: number) {
+export function useTargetRect(selector: string | undefined, step: number) {
   const [rect, setRect] = useState<DOMRect | null>(null);
   /** Öğenin arandığı ve bulunamadığı adım (isteğe bağlı adım bunun üzerine atlanır). */
   const [missingAt, setMissingAt] = useState<number | null>(null);
@@ -34,7 +34,9 @@ function useTargetRect(selector: string | undefined, step: number) {
     const update = () => {
       if (!el) return;
       const r = el.getBoundingClientRect();
-      setRect(r.width || r.height ? r : null);
+      const next = r.width || r.height ? r : null;
+      // Aynı yerdeyse durum değişmez: izleme boşuna çizim yaptırmaz.
+      setRect((p) => (p && next && p.top === next.top && p.left === next.left && p.width === next.width && p.height === next.height ? p : next));
     };
     // Sayfa geç yüklenebilir (tur başka sayfadan başlatıldıysa): öğe birkaç kez aranır.
     const find = () => {
@@ -43,8 +45,20 @@ function useTargetRect(selector: string | undefined, step: number) {
       if (el) {
         el.scrollIntoView?.({ block: 'center', behavior: 'auto' });
         update();
+        timer = setTimeout(watch, 250);
       } else if (tries++ < 10) timer = setTimeout(find, 200);
       else setMissingAt(step);
+    };
+    // Öğe önceki sayfanınsa ya da liste yeniden çizilirse kalkar: yenisi aranır; yer değiştirirse izlenir.
+    const watch = () => {
+      if (el?.isConnected) {
+        update();
+        timer = setTimeout(watch, 250);
+        return;
+      }
+      tries = 0;
+      setRect(null);
+      find();
     };
     find();
     window.addEventListener('resize', update);
@@ -248,6 +262,34 @@ function SuggestBox({ tour: source, onStart, onSnooze, onDismiss, onHide }: { to
   );
 }
 
+/** Tur bitince: sıradaki rehber. Kapatılırsa bu bitiş için bir daha çıkmaz. */
+function NextBox({ tour: source, onStart, onHide }: { tour: TourDef; onStart(): void; onHide(): void }) {
+  const tour = localizeTour(source);
+  return (
+    <Paper role="region" aria-label={t('Sıradaki rehber')} elevation={6} sx={{ position: 'fixed', right: { xs: 12, sm: 24 }, bottom: { xs: 12, sm: 88 }, zIndex: 1200, width: { xs: 'calc(100vw - 24px)', sm: 340 }, p: 2 }}>
+      <Typography variant="caption" color="text.secondary" component="p">
+        {t('Rehber tamamlandı. Sıradaki:')}
+      </Typography>
+      <Typography sx={{ fontWeight: 600, fontSize: 14.5 }}>{tour.title}</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
+        {tour.summary}
+      </Typography>
+      <Stack direction="row" spacing={0.5} justifyContent="flex-end" sx={{ mt: 1.5 }}>
+        <Button size="small" color="inherit" onClick={onHide}>
+          {t('Kapat')}
+        </Button>
+        <Button size="small" variant="contained" onClick={onStart}>
+          {t('Başlat')}
+        </Button>
+      </Stack>
+    </Paper>
+  );
+}
+
+/** Adımın sayfası: kendi yolu yoksa turunki. */
+const stepPath = (tour: TourDef, step: number) => tour.steps[step]?.path ?? tour.path;
+const stepIsHere = (tour: TourDef, step: number, here: string) => tourIsHere({ path: stepPath(tour, step) }, here);
+
 export function TourHost({ access, groups }: { access: MyAccess | undefined; groups?: readonly MenuGroupLike[] }) {
   const { pathname, search } = useLocation();
   // Sorgu da adresin parçası: sekmesi menüde ayrı satır olan sayfanın turu (`?sekme=`) yalnız o sekmede açılır.
@@ -258,11 +300,14 @@ export function TourHost({ access, groups }: { access: MyAccess | undefined; gro
   const [active, setActive] = useState<{ tour: TourDef; step: number } | null>(null);
   const [hidden, setHidden] = useState<Set<string>>(() => new Set());
   const save = set.mutate;
+  /** Az önce biten tur: ardından sıradaki rehber önerilir. */
+  const [finished, setFinished] = useState<TourDef | null>(null);
 
   const begin = useCallback(
     (tour: TourDef, from = 0) => {
       const step = Math.min(Math.max(0, from), tour.steps.length - 1);
-      if (!tourIsHere(tour, here)) navigate(tour.path);
+      setFinished(null);
+      if (!stepIsHere(tour, step, here)) navigate(stepPath(tour, step));
       setActive({ tour, step });
       save({ key: tour.key, status: 'STARTED', step });
     },
@@ -281,13 +326,16 @@ export function TourHost({ access, groups }: { access: MyAccess | undefined; gro
 
   // Sayfa değişince yarım kalan tur balonu kapanır (tur başka sayfanın öğelerini göstermesin).
   useEffect(() => {
-    setActive((a) => (a && !tourIsHere(a.tour, here) ? null : a));
+    setActive((a) => (a && !stepIsHere(a.tour, a.step, here) ? null : a));
+    setFinished(null);
   }, [here]);
 
   if (active) {
     const { tour, step } = active;
     const end = (status: 'DONE' | 'SKIPPED' | 'SNOOZED' | 'DISMISSED') => {
       setActive(null);
+      // Kısa sayfa tanıtımı kendi başına durur; zinciri yazılmış turlar başlatır.
+      if (status === 'DONE' && !tour.intro) setFinished(tour);
       save({ key: tour.key, status, step, remindDays: status === 'SNOOZED' ? 1 : undefined });
     };
     return (
@@ -296,6 +344,7 @@ export function TourHost({ access, groups }: { access: MyAccess | undefined; gro
         step={step}
         onStep={(n) => {
           setActive({ tour, step: n });
+          if (!stepIsHere(tour, n, here)) navigate(stepPath(tour, n));
           save({ key: tour.key, status: 'STARTED', step: n });
         }}
         onFinish={() => end('DONE')}
@@ -305,6 +354,9 @@ export function TourHost({ access, groups }: { access: MyAccess | undefined; gro
       />
     );
   }
+
+  const next = finished && !progress.data?.suggestionsOff ? nextTour(access, finished, progress.data) : undefined;
+  if (next) return <NextBox tour={next} onStart={() => begin(next)} onHide={() => setFinished(null)} />;
 
   const suggestion = suggestedTour(access, here, progress.data);
   if (!suggestion || hidden.has(suggestion.key)) return null;

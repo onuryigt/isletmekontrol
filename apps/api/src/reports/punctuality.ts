@@ -14,6 +14,13 @@ import { breakMinutesWithin, type BreakIn } from '../workforce/breaks';
 import { countedEnd } from '../workforce/open-record';
 
 export const EARLY_WINDOW_MS = 3 * 3_600_000;
+/**
+ * Dönemin son gününde başlayan vardiyaya ertesi gün (gece yarısından sonra) girilebilir. Girişler dönem
+ * sonundan bu kadar sonrasına kadar okunur, yoksa gelen kişi "gelmedi" sayılır; vardiyaya ait olmayanı
+ * `evaluateShift` eler. Bir vardiya en çok bir gün sürer.
+ */
+export const LATE_WINDOW_MS = 24 * 3_600_000;
+export const recordsUntil = (periodEnd: Date) => new Date(periodEnd.getTime() + LATE_WINDOW_MS);
 
 export type ShiftOutcome = 'ON_TIME' | 'LATE' | 'ABSENT' | 'ON_LEAVE' | 'PENDING';
 

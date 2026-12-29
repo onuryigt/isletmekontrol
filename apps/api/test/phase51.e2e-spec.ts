@@ -270,6 +270,19 @@ describe('51. aşama: pano, kabuk, rehberler ve yenilikler', () => {
       expect(reset.body.removed).toBe(4);
     });
 
+    it('rehberin ön koşulu: hesapta henüz olmayan kayıt türleri döner; eklenince düşer, öbür hesap etkilenmez', async () => {
+      const missing = async (who: Parameters<typeof api>[0], account = A) => (await api(who, account).get('/guides/progress').expect(200)).body.missing;
+      const before = await missing(A);
+      expect(before).toEqual(expect.arrayContaining(['PRODUCT', 'TABLE']));
+      await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Rehber çay', price: 1000, taxRateBp: 1000 }).expect(201);
+      expect(await missing(A)).not.toContain('PRODUCT');
+      expect(await missing(A)).toContain('TABLE');
+      // Kaydet yanıtı da aynı alanı taşır; öbür hesap etkilenmez.
+      expect((await api(A).put('/guides/progress/kabuk').send({ status: 'STARTED' }).expect(200)).body.missing).not.toContain('PRODUCT');
+      expect(await missing(B, B)).toContain('PRODUCT');
+      await api(A).delete('/guides/progress/kabuk').expect(200);
+    });
+
     it('ikinci hesap birinci hesabın rehber satırlarını göremez ve silemez (RLS)', async () => {
       await api(A).put('/guides/progress/genel-bakis').send({ status: 'DONE' }).expect(200);
       await api(B, B).put('/guides/progress/genel-bakis').send({ status: 'STARTED' }).expect(200);
@@ -441,6 +454,28 @@ describe('51. aşama: pano, kabuk, rehberler ve yenilikler', () => {
       const now = await pf(admin, adminSession).post(`/platform/release-notes/${note.body.id}/publish`).send({}).expect(200);
       expect(now.body.notifiedAccounts).toBeGreaterThanOrEqual(1);
       await api(A).get(`/release-notes/${note.body.slug}`).expect(200);
+    });
+
+    it('duyuru bandı: bütün müşterilere süresi bitene kadar görünür, kişi kapatınca yalnız onda kalkar', async () => {
+      const pa = pf(admin, adminSession);
+      const base = { title: 'Bu gece bakım var', summary: '03.00 ile 03.10 arasında açılmayabilir.', body: 'Ayrıntılar', kind: 'NEW' };
+      const until = new Date(Date.now() + 86_400_000).toISOString();
+      const bands = async (who: SignedUp, acc?: SignedUp) => (await api(who, acc).get('/release-notes/unread-count').expect(200)).body.banners as any[];
+      await pa.post('/platform/release-notes').send({ ...base, banner: 'WARNING' }).expect(400);
+      await pa.post('/platform/release-notes').send({ ...base, banner: 'KIRMIZI', bannerUntil: until }).expect(400);
+      const n = (await pa.post('/platform/release-notes').send({ ...base, banner: 'WARNING', bannerUntil: until }).expect(201)).body;
+      expect(n).toMatchObject({ banner: 'WARNING', bannerUntil: until });
+      expect(await bands(A)).toEqual([]);
+      await pa.post(`/platform/release-notes/${n.id}/publish`).send({}).expect(200);
+      const row = { id: n.id, slug: n.slug, title: base.title, summary: base.summary, tone: 'WARNING' };
+      expect(await bands(A)).toEqual([row]);
+      expect(await bands(B, B)).toEqual([row]);
+      expect((await api(A).post(`/release-notes/${n.id}/read`).expect(200)).body.banners).toEqual([]);
+      expect(await bands(B, B)).toEqual([row]);
+      await pa.put(`/platform/release-notes/${n.id}`).send({ ...base, banner: 'WARNING', bannerUntil: new Date(Date.now() - 60_000).toISOString() }).expect(200);
+      expect(await bands(B, B)).toEqual([]);
+      const off = await pa.put(`/platform/release-notes/${n.id}`).send({ ...base, banner: null, bannerUntil: until }).expect(200);
+      expect(off.body).toMatchObject({ banner: null, bannerUntil: null });
     });
 
     it('uygulama rolü yeniliği değiştiremez; taslak doğrudan okunamaz (RLS)', async () => {

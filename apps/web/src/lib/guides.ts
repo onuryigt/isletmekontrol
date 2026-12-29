@@ -14,6 +14,7 @@ import { modelAllows } from './businessModel';
 import { moduleOn } from './modules';
 import { activeItem, itemMatches, type MenuGroupLike } from './navMenu';
 import { can, canAny, isOwner } from './permissions';
+import { POS_PATHS } from './posPanel';
 import { useAccountQuery } from './queries';
 import { useSession } from './session';
 import { PART_A_TOURS } from './tours/partA';
@@ -29,6 +30,7 @@ import { PART_K_TOURS } from './tours/partK';
 import { PART_AG_TOURS } from './tours/partAg';
 import { PART_K_EGITIM_TOURS } from './tours/partKegitim';
 import { PART_MERKEZ_TOURS } from './tours/partMerkez';
+import { type GuideNeed, needOf } from './guideNeeds';
 import { MENU, PRIMARY, TABLE, TABS, TITLE, TOUR_SECTIONS, type TourDef } from './tours/types';
 import { t as translate, tx } from '../i18n';
 
@@ -51,7 +53,11 @@ export interface GuideProgressList {
   suggestionsOff: boolean;
   items: GuideProgress[];
   done: number;
+  /** Hesapta henüz olmayan kayıt türleri (eski sunucuda alan yok: hiçbir rehber kilitlenmez). */
+  missing?: GuideNeed[];
 }
+
+export type { GuideNeed } from './guideNeeds';
 
 /** Elle yazılmış ilk turlar; bölüm dosyalarındakiler `TOURS` içinde arkasına eklenir. */
 const CORE_TOURS: TourDef[] = [
@@ -67,6 +73,21 @@ const CORE_TOURS: TourDef[] = [
       { target: '[data-tour="search"]', title: tx('Her şeyi arayın'), text: tx('Ctrl+K (Mac\'te Cmd+K) ile sayfa, ayar, kişi, fiş, fatura ya da ürün arayın; Enter ile açın.') },
       { target: '[data-tour="notifications"]', title: tx('Bildirimler'), text: tx('Onay bekleyen işler ve hatırlatmalar burada toplanır.') },
       { target: '[data-tour="help"]', title: tx('Yardım'), text: tx('Bu sayfanın turu, rehberler, yenilikler ve kısayollar bu düğmenin altındadır.') },
+    ],
+  },
+  {
+    key: 'ilk-satis',
+    title: tx('İlk satışa hazırlık'),
+    path: '/panel/satis-ekrani/katalog',
+    section: tx('Başlangıç'),
+    summary: tx('Ürün, masa, ödeme yöntemi ve PIN: dört sayfada satışa hazır olun.'),
+    permission: 'POS_MANAGE',
+    journey: true,
+    steps: [
+      { target: PRIMARY, title: tx('Ürünlerinizi ekleyin'), text: tx('Satış ekranında yalnız buradaki ürünler görünür. Birkaç ürün ekleyip sonraki adıma geçin; kalanını sonra tamamlarsınız.') },
+      { path: '/panel/satis-ekrani/salon', target: '[data-tour="salon-add-area"]', title: tx('Masalarınızı yerleştirin'), text: tx('Bölüm ekleyip masaları yerleştirin. Masasız çalışıyorsanız bu adımı geçin; hızlı satış masa istemez.') },
+      { path: POS_PATHS.paymentMethods, target: TITLE, title: tx('Ödeme yöntemlerini seçin'), text: tx('Kasada kullanacağınız nakit, kart ve yemek kartı düğmelerini burada açın.') },
+      { path: POS_PATHS.terminals, target: TITLE, title: tx('Kasayı ve PIN\'i hazırlayın'), text: tx('Kasa cihazını tanıtın ve çalışanlara PIN verin. Satış ekranı bu PIN ile açılır.') },
     ],
   },
   {
@@ -323,7 +344,7 @@ export function tourForPath(access: MyAccess | undefined | null, pathname: strin
   const visible = toursFor(access);
   return (
     visible.find((t) => t.path.includes('?') && itemMatches({ to: t.path, end: true }, clean, search)) ??
-    visible.find((t) => t.path === clean && t.key !== 'kabuk') ??
+    visible.find((t) => t.path === clean && t.key !== 'kabuk' && !t.journey) ??
     visible.find((t) => t.path === clean)
   );
 }
@@ -374,6 +395,31 @@ export function pageTourFor(access: MyAccess | undefined | null, pathname: strin
   return tourForPath(access, pathname) ?? (access ? introTourFor(groups, pathname) : undefined);
 }
 
+/** Sayfanın bütün rehberleri: önce sayfanın kendi turu, sonra aynı sayfadaki öbür turlar (panel turu hariç). */
+export function toursForPath(access: MyAccess | undefined | null, pathname: string): TourDef[] {
+  const first = tourForPath(access, pathname);
+  if (!first) return [];
+  const [clean] = splitPath(pathname);
+  const rest = toursFor(access).filter((t) => t.key !== first.key && t.key !== 'kabuk' && splitPath(t.path)[0] === clean);
+  return [first, ...rest.filter((t) => !t.journey), ...rest.filter((t) => t.journey)];
+}
+
+/** Rehberin eksik ön koşulu; başlatılabiliyorsa `undefined`. */
+export function lockOf(tour: Pick<TourDef, 'key'>, progress: Pick<GuideProgressList, 'missing'> | undefined) {
+  const need = needOf(tour.key);
+  return need && progress?.missing?.includes(need.need) ? need : undefined;
+}
+
+/** Biten rehberin ardından önerilecek olan: aynı bölümde sırada bekleyen, yoksa sonraki bölümün ilki. */
+export function nextTour(access: MyAccess | undefined | null, after: Pick<TourDef, 'key' | 'section'>, progress: GuideProgressList | undefined): TourDef | undefined {
+  const all = toursFor(access);
+  const at = all.findIndex((t) => t.key === after.key);
+  // Bölümün kalanı, bölümün başı, sonraki bölümler, önceki bölümler.
+  const later = [...all.slice(at + 1), ...all.slice(0, Math.max(0, at))];
+  const order = [...later.filter((t) => t.section === after.section), ...later.filter((t) => t.section !== after.section)];
+  return order.find((t) => t.key !== after.key && isUnfinished(progress?.items.find((i) => i.guideKey === t.key)) && !lockOf(t, progress));
+}
+
 /** Olayla gelen anahtarın turu: kişinin görebildiği turlar ya da bulunulan sayfanın tanıtımı. */
 export function findTour(access: MyAccess | undefined | null, key: string, pathname: string, groups?: readonly MenuGroupLike[]): TourDef | undefined {
   const tour = toursFor(access).find((t) => t.key === key);
@@ -409,7 +455,8 @@ export function suggestedTour(access: MyAccess | undefined | null, pathname: str
   if (!progress || progress.suggestionsOff) return undefined;
   // Sekmeye özgü tur (`?sekme=`) sayfanın genel turundan önce önerilir.
   const here = toursFor(access).filter((t) => tourIsHere(t, pathname));
-  return [...here.filter((t) => t.path.includes('?')), ...here.filter((t) => !t.path.includes('?'))].find((t) => {
+  return [...here.filter((t) => t.path.includes('?')), ...here.filter((t) => !t.path.includes('?') && !t.journey), ...here.filter((t) => t.journey)].find((t) => {
+    if (lockOf(t, progress)) return false;
     const row = progress.items.find((i) => i.guideKey === t.key);
     return !row || row.suggest;
   });
