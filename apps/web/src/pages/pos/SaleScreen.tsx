@@ -367,14 +367,17 @@ export function SaleScreen({
   if (unknownHubType !== !!ticket.server?.hubTypeUnknown) setUnknownHubType(!!ticket.server?.hubTypeUnknown);
   const occupied = ticket.busy || (ticket.server?.status === 'OPEN' && !!lines.length);
   useEffect(() => { onOccupied?.(occupied); }, [occupied, onOccupied]);
-  const [guestOpen, setGuestOpen] = useState<boolean | 'name'>(false);
-  const naming = guestOpen === 'name';
-  const canName = !view || isOpenQuickSale(view);
+  const [guestOpen, setGuestOpen] = useState<boolean | 'name' | { remove: string }>(false);
+  const removing = typeof guestOpen === 'object';
+  const naming = guestOpen === 'name' || removing;
+  const allowName = settings.namedTickets !== false || !!view?.tableId;
+  const canName = (!view || isOpenQuickSale(view)) && (allowName || !!view?.customerName);
+  const validNameAction = canName && (removing ? !allowName && guestOpen.remove === view?.customerName : allowName);
   const [guestBusy, setGuestBusy] = useState(false);
   const nameTarget = useRef<string | null>(null);
   useLayoutEffect(() => {
-    if (naming && !guestBusy && (!canName || readOnly || activeTicketId !== nameTarget.current)) setGuestOpen(false);
-  }, [naming, guestBusy, canName, readOnly, activeTicketId]);
+    if (naming && !guestBusy && (!validNameAction || readOnly || activeTicketId !== nameTarget.current)) setGuestOpen(false);
+  }, [naming, guestBusy, validNameAction, readOnly, activeTicketId]);
   const [guestError, setGuestError] = useState<string | null>(null);
   const [waiterOpen, setWaiterOpen] = useState(false);
   const [waiterBusy, setWaiterBusy] = useState(false);
@@ -1349,9 +1352,9 @@ export function SaleScreen({
   const saveGuests = useCallback(
     async (v: TableInfo) => {
       // Başka kasanın güncellediği kuver veya adı, kuyruktaki eski değerle ezme.
-      if (naming && (readOnly || !canName || activeTicketId !== nameTarget.current)) return setGuestOpen(false);
+      if (naming && (readOnly || !validNameAction || activeTicketId !== nameTarget.current)) return setGuestOpen(false);
       const countChanged = !naming && (v.guestCount !== (view?.guestCount ?? null) || !!v.guests);
-      const nameChanged = v.customerName !== (view?.customerName?.trim() || null);
+      const nameChanged = (allowName || removing) && v.customerName !== (view?.customerName?.trim() || null);
       if (!countChanged && !nameChanged) return setGuestOpen(false);
       setGuestBusy(true);
       setGuestError(null);
@@ -1370,7 +1373,7 @@ export function SaleScreen({
         setGuestBusy(false);
       }
     },
-    [send, onFatal, view?.guestCount, view?.customerName, naming, readOnly, canName, activeTicketId],
+    [send, onFatal, view?.guestCount, view?.customerName, naming, readOnly, validNameAction, allowName, removing, activeTicketId],
   );
 
   const pickWaiter = useCallback(
@@ -2140,8 +2143,8 @@ export function SaleScreen({
             sx={{ minHeight: 44, minWidth: 44, px: 0, fontSize: 'inherit', fontWeight: 'inherit' }}>
             {view?.guestCount || '+'} {tr('kişi', 'guests')}
           </Button> : canName && <Button color="inherit" disabled={readOnly || ticket.busy || sending}
-            aria-label={view?.customerName ? tr(`Adisyon adını değiştir: ${view.customerName}`, `Edit ticket name: ${view.customerName}`) : tr('İsme aç', 'Open by name')}
-            onClick={() => { nameTarget.current = activeTicketId; setGuestError(null); setGuestOpen('name'); }}
+            aria-label={!allowName ? tr('Adisyon adı', 'Ticket name') + ': ' + view?.customerName : view?.customerName ? tr(`Adisyon adını değiştir: ${view.customerName}`, `Edit ticket name: ${view.customerName}`) : tr('İsme aç', 'Open by name')}
+            onClick={() => { nameTarget.current = activeTicketId; setGuestError(null); setGuestOpen(!allowName && view?.customerName ? { remove: view.customerName } : 'name'); }}
             sx={{ minHeight: 44, maxWidth: '100%', px: 0, fontSize: 'inherit' }}>
             <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {view?.customerName || tr('İsme aç', 'Open by name')}
@@ -2421,12 +2424,13 @@ export function SaleScreen({
       {infoOpen && <ProductInfo items={items} hidden={nav.hidden} initialQuery={query} categoryNames={categoryNames} offline={!online} onClose={() => setInfoOpen(false)} />}
       <GuestDialog
         mode={rt.hub.role !== 'none' && !online ? 'OFF' : guestMode(settings)}
-        open={!!guestOpen}
-        title={naming ? tr('Adisyon adı', 'Ticket name') : tr('Kişi sayısı ve müşteri', 'Guests and customer')}
+        open={!!guestOpen && !removing}
+        title={naming ? tr('Adisyon adı', 'Ticket name') :
+          allowName ? tr('Kişi sayısı ve müşteri', 'Guests and customer') : tr('Kişi sayısı', 'Guest count')}
         askGuests={!naming}
         nameRequired={naming && !view?.customerName}
         guestsRequired={settings.guestCountRequired || !!(queueActive && view?.serviceCharge?.type === 'PER_GUEST')}
-        askName
+        askName={allowName && !removing}
         hideSoftKeyboard={settings.hideSoftKeyboard}
         initial={{ guests: view?.guests, guestCount: view?.guestCount ?? null, customerName: view?.customerName ?? null }}
         busy={guestBusy}
@@ -2435,6 +2439,19 @@ export function SaleScreen({
         onClose={() => setGuestOpen(false)}
         onSubmit={(v) => void saveGuests(v)}
       />
+      {removing && <Dialog open onClose={guestBusy ? undefined : () => setGuestOpen(false)} aria-labelledby="remove-ticket-name">
+        <DialogTitle id="remove-ticket-name">{tr('Adisyon adı', 'Ticket name')}</DialogTitle>
+        <DialogContent sx={{ overflowWrap: 'anywhere' }}>
+          {guestOpen.remove}
+          {guestError && <Alert severity="error">{guestError}</Alert>}
+        </DialogContent>
+        <DialogActions>
+          <Button autoFocus disabled={guestBusy} onClick={() => setGuestOpen(false)}>{tr('Vazgeç', 'Cancel')}</Button>
+          <Button color="error" disabled={guestBusy || !validNameAction} onClick={() => void saveGuests({ guestCount: null, customerName: null })}>
+            {tr('Sil', 'Delete')}
+          </Button>
+        </DialogActions>
+      </Dialog>}
       <WaiterDialog
         open={waiterOpen}
         staff={cfg?.can?.assignWaiter ? staff : staff.filter((s) => s.membershipId === session.staff.membershipId)}
@@ -2481,11 +2498,12 @@ export function SaleScreen({
         mode={drawer}
         tickets={drawerTickets}
         transferred={transferred}
-        loadPage={drawer && canPage && !rt.offline ? async (q, sort, skip, previous = []) => {
+        namedPaging={cfg?.version !== 'yerel' && typeof cfg?.settings.namedTickets === 'boolean'}
+        loadPage={drawer && canPage && !rt.offline ? async (q, sort, skip, previous = [], namedOnly = false) => {
           try {
             const request = drawerRequest.current;
             const before = drawer === 'OPEN' ? new Set((await rt.snapshots.openTickets()).map(t => t.id)) : undefined;
-            const rows = await api.listTickets(drawer, { q, sort, skip });
+            const rows = await api.listTickets(drawer, { q, sort, skip, named: namedOnly });
             if (drawer !== 'OPEN') return { tickets: rows, count: rows.length };
             const member = opsCtl.ops?.can.viewAllTickets === true ? undefined : session.staff.membershipId;
             // İlk sayfa da aramaya katılır. Arama temizlenince eski bilgi geri gelmesin.

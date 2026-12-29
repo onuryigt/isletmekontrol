@@ -1,3 +1,4 @@
+import { DEFAULT_SETTINGS } from '../../lib/posFloor';
 import { openBasketTools, openLineTools } from './ticketPanelTestTools';
 import { CacheProvider } from '@emotion/react';
 import { ThemeProvider } from '@mui/material/styles';
@@ -699,6 +700,42 @@ describe('satış ekranı (/satis)', () => {
     expect(screen.getByText(/Panel › Satış ekranı › Katalog/)).toBeInTheDocument();
     expect(payButton('Nakit ile öde')).toBeDisabled();
   });
+
+  it('isim kapalıyken yeni ad istemez, ilk yüzün dışındaki eski adı bulur ve yalnız onayla kaldırır', async () => {
+    const server = posServer();
+    server.routes['GET /pos/terminal'] = { ...home, settings: { role: 'CASHIER', version: 'v2', source: {},
+      settings: { ...DEFAULT_SETTINGS, namedTickets: false, tableSales: false, startPage: 'QUICK' } } };
+    const old = { id: 't1', number: 12, status: 'OPEN', version: 1, orderType: 'TAKEAWAY', openedAt: new Date().toISOString(),
+      waiterMembershipId: 'm-ayse', openedByName: 'Ayşe Yılmaz', terminalName: 'Kasa 1', customerName: 'Ela', total: 0,
+      taxTotal: 0, paidTotal: 0, changeGiven: 0, itemCount: 0, lines: [], payments: [] };
+    const queries: string[] = [];
+    server.routes['GET /pos/tickets'] = ({ query }: FakeRequest) => {
+      if (query.get('named') === 'true') { queries.push(query.toString()); return [old]; }
+      return Array.from({ length: 100 }, (_, n) => ({ ...old, id: 'b' + n, number: 100 + n, customerName: null }));
+    };
+    server.routes['GET /pos/tickets/t1'] = old;
+    const changes: unknown[] = [];
+    server.routes['POST /pos/tickets/t1/commands'] = ({ body }: FakeRequest) => {
+      changes.push(body);
+      return { ticket: { ...old, version: 2, customerName: null }, duplicate: false };
+    };
+    renderPos(server.routes, { signedIn: true });
+    const held = await screen.findByRole('button', { name: /Bekleyenler/ });
+    expect(screen.queryByRole('button', { name: 'İsme aç' })).toBeNull();
+    await userEvent.click(held);
+    await userEvent.click(await screen.findByRole('button', { name: 'İsme açılanlar' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Adisyon #12 devam et' }, { timeout: 4000 }));
+    expect(queries[0]).toContain('skip=0');
+    const clear = await screen.findByRole('button', { name: /Adisyon adı: Ela/ });
+    await userEvent.click(clear);
+    expect(screen.queryByRole('textbox', { name: /Müşteri adı/ })).toBeNull();
+    await userEvent.click(await screen.findByRole('button', { name: 'Vazgeç' }));
+    expect(changes).toHaveLength(0);
+    await userEvent.click(clear);
+    await userEvent.click(await screen.findByRole('button', { name: 'Sil' }));
+    await waitFor(() => expect(changes[0]).toMatchObject({ type: 'SET_INFO', customerName: null }));
+    expect(changes[0]).not.toHaveProperty('guestCount');
+  }, 20000);
 
   it('isme açarken boş adla satış başlatmaz, kişi sayısına dokunmadan adı saklar', async () => {
     const server = posServer();
