@@ -92,6 +92,7 @@ const sozluk: Record<string, string> = {
   "Biçim pdf, svg ya da zip olmalı.": "يجب أن يكون التنسيق pdf أو svg أو zip.",
   "Bloklar liste olmalı.": "يجب أن تكون الكتل قائمة.",
   "Bu adisyon zaten faturalı.": "هذا الطلب مفوتر بالفعل.",
+  "Bu adisyonun belgesi başka bir alıcıya düzenlenmiş. Belge listesini yenileyin.": "صدر مستند هذا الطلب لمشترٍ آخر. حدّث قائمة المستندات.",
   "Bu adisyonun mutfak fişi yok.": "لا يوجد إيصال مطبخ لهذا الطلب.",
   "Bu adla bir cari kart var; şirketi o cariye bağlayın.": "توجد بطاقة حساب بهذا الاسم؛ اربط الشركة بذلك الحساب.",
   "Bu adla bir şablon zaten var.": "يوجد قالب بهذا الاسم بالفعل.",

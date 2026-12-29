@@ -168,6 +168,9 @@ export class SalesDocuments implements OnModuleInit, OnModuleDestroy {
     const prior = await tx.posFiscalDocument.findUnique({ where });
     if (prior?.status === 'OK') {
       if (prior.kind !== dto.kind) throw new ConflictException('Bu adisyon zaten faturalı.');
+      // Yanıtı kaybolan aynı istek önceki sonucu alır; ikinci kasanın başka alıcısı "kesildi" sanmamalı. Kesilen alıcı söylenmez.
+      const issued = (prior.payload as {buyer?:{taxId?:string}} | null)?.buyer?.taxId;
+      if (issued && issued !== buyer.taxId) fail(409,'POS_DOCUMENT_BUYER',tmsg('Bu adisyonun belgesi başka bir alıcıya düzenlenmiş. Belge listesini yenileyin.'));
       return prior;
     }
     const settings = await tx.eInvoiceSettings.findUnique({ where:{businessId}, select:{provider:true} });

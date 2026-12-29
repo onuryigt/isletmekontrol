@@ -72,6 +72,20 @@ describe('Satış belgesi · alıcı, aktarım ve hesap sınırı',()=>{
     expect(await seen(open.id)).toEqual([['TRY'],['TRY']]);
   });
 
+  it('kesilmiş belgeye başka alıcı gelirse çakışma döner, belge ve ilk alıcı açılmaz; aynı istek önceki sonuçtur',async()=>{
+    const paid=await f.sale(),open=await f.sale();
+    await f.pay(paid);
+    const other={taxId:'10000000146',firstName:'Başka',lastName:'Alıcı'};
+    for (const [id,kind] of [[paid.id,'ARCHIVE'],[open.id,'ADDITION']]) {
+      const url=root+'document/'+id;
+      const doc=(await k.M().post(url).send({...body,kind}).expect(201)).body;
+      const clash=(await f.api.post(f.url+'/document/'+id).send({...other,kind}).expect(409)).body;
+      expect(clash).toMatchObject({code:'POS_DOCUMENT_BUYER'});
+      expect(JSON.stringify(clash)).not.toMatch(new RegExp([body.taxId,body.name,doc.number,doc.ettn].join('|')));
+      expect((await k.M().post(url).send({...body,kind}).expect(201)).body).toMatchObject({id:doc.id,number:doc.number,attempts:1});
+    }
+  });
+
   it('e-Arşiv hatası kılavuzla saklanır ve tekrar aynı belge numarasıyla tekilleşir',async()=>{
     const t=await f.sale();await f.pay(t);
     const url=f.url+'/document/'+t.id;
