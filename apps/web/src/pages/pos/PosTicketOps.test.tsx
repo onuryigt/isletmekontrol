@@ -1844,7 +1844,7 @@ it.each([500, 800])('toplu seçimde ödenen kalemin kullandığı payı da hesab
     line({ id: 'a', name: 'Çay', unitPrice: 1000 }),
     line({ id: 'b', name: 'Kahve', unitPrice: 1000 }),
   ] });
-  const ops = baseOps({ discounts: [{ id: 'cat', name: 'Sıcak', scope: 'ANY', type: 'PERCENT', value: 0,
+  const ops = baseOps({ discountRateCap: true, discounts: [{ id: 'cat', name: 'Sıcak', scope: 'ANY', type: 'PERCENT', value: 0,
     categoryRates: [{ categoryId: 'c1', value: 5000 }], maxAmount }] });
   const submit = vi.fn();
   render(<BulkLinesDialog menu={{ items: [{ id: ITEM_CAY, categoryId: 'c1' }], categories: [{ id: 'c1' }] }}

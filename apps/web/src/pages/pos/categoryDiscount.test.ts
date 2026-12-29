@@ -80,3 +80,31 @@ it('tekli ve çoklu seçimde yalnız seçilmeyen kalemlerin payı düşer', () =
   expect(categoryPreview(index, [discounted(8)], false, 102, capped, [discounted(10)]))
     .toMatchObject({ amount: 20, after: 82, count: 1 });
 });
+
+function identified(discountId: string | null, name = d.name) {
+  const row = discounted(15);
+  return { ...row, discount: { ...row.discount, discountId, name } };
+}
+
+it.each(['other', null])('aynı ad ve oran, farklı veya elle girilmiş indirim (%s) için kanıt olmaz', id => {
+  const other = identified(id);
+  expect(categoryDiscountApplied(menu, [other, other], capped)).toBe(false);
+  expect(categoryPreview(index, [other, hot], true, 189, capped)).toMatchObject({ amount: 26 });
+});
+
+it('adı değişen tanımın kullanılmış payı aynı kimlikle kalır', () => {
+  const previous = identified(d.id, 'Eski ad');
+  expect(categoryPreview(index, [previous, hot], true, 189, capped)).toMatchObject({ amount: 15 });
+  expect(categoryDiscountApplied(menu, [previous, identified(d.id)], capped)).toBe(true);
+});
+
+it('bir kuruşun iki eşit kalemde yalnız son kaleme düştüğünü doğrular', () => {
+  const one = { ...d, maxAmount: 1 };
+  expect(categoryPreview(index, [hot, hot], true, 204, one)).toMatchObject({ count: 1, amount: 1, after: 203 });
+  expect(categoryDiscountApplied(menu, [hot, discounted(1)], one)).toBe(true);
+  expect(categoryDiscountApplied(menu, [hot, discounted(1)], capped)).toBe(false);
+});
+
+it('toplam doğru olsa dahi üst sınır payları toplamı tavanı aşamaz', () => {
+  expect(categoryDiscountApplied(menu, [discounted(26, 30), discounted(4)], capped)).toBe(false);
+});

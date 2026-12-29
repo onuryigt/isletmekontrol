@@ -156,7 +156,8 @@ export function DiscountDialog({
   const titleId = useId();
   const noteRef = useRef<HTMLInputElement>(null);
   const { language, t } = useLanguage();
-  const available = additional ? { ...ops, discounts: ops.discounts.filter(d => !d.categoryRates?.length) } : ops;
+  const available = { ...ops, discounts: ops.discounts.filter(d =>
+    !d.categoryRates?.length || (!additional && (d.maxAmount == null || ops.discountRateCap === true))) };
   const tabs = discountTabs(available, scope);
   const defined = localize(shownDiscounts(available, scope), language);
   const index = useMemo(() => categoryIndex(menu), [menu]);

@@ -842,6 +842,8 @@ export interface ManualPromotion {
 
 /** POS-4: kalem ya da adisyon indirimi. PERCENT: on binde (1000 = %10); AMOUNT: kuruş. */
 export interface LineDiscount {
+  /** Tanım kimliği. Elle girilende null, eski sunucuda alan yoktur. */
+  discountId?: string | null;
   /** Yüzde indirimin en çok tutarı (kuruş). */
   maxAmount?: number | null;
   type: DiscountType;
