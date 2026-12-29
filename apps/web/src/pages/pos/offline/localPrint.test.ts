@@ -492,6 +492,23 @@ describe('kasa uygulamasıyla yazdırma kanalı', () => {
     } finally { render.mockRestore(); }
   });
 
+  it.each([[3000, 50000, 20000], [3000, 30000, 0], [0, 50000, 23000]])('yerel fişte bahşiş para üstüne katılmaz (%i)', async (tip, tendered, change) => {
+    const store = new Mem();
+    const c = clock();
+    saveKit(kit(), store);
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    const render = vi.spyOn(renderer, 'renderReceipt');
+    try {
+      const payment = { methodId: 'cash', amount: 27000, tendered, tip, closes: true };
+      await printLocally('bahsis', { ...ticket(), lines: [line('a', 'pide', 'Pide', 1, 27000)] }, 'Mine', payment, {
+        store, now: c.now, sleep: c.sleep,
+      });
+      expect(render.mock.calls.at(-1)?.[2]).toMatchObject({
+        total: 27000, paidTotal: 27000, payments: [{ amount: 27000, tendered, change }],
+      });
+    } finally { render.mockRestore(); }
+  });
+
   it('bekleyen ilk taksit farklı birimdeyse fişi sunucuya bırakır', async () => {
     const store = new Mem();
     const c = clock();

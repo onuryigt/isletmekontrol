@@ -3,6 +3,7 @@ import { newOpId, type PosApi } from '../posApi';
 
 export type CollectionFlags = {
   branchId?: string;
+  canReverseCollection?: boolean;
   acceptsRequestId?: boolean;
   acceptsSessionId?: boolean;
   acceptsTickets?: boolean;

@@ -15,7 +15,7 @@
  *   gönderebilir (sunucu tek kaydeder).
  */
 import type { Ticket, TicketCommand } from '../../../../lib/pos';
-import { paymentPrintState, uncertainPrint, kitchenPlan, loadKit, receiptPlan, type LocalLine, type LocalTicket, markSent, printedMarks, unsentLines } from '../localPrint';
+import { paymentPrintState, uncertainPrint, kitchenPlan, loadKit, receiptChange, receiptPlan, type LocalLine, type LocalTicket, markSent, printedMarks, unsentLines } from '../localPrint';
 import { resolvePaymentPrint, ticketCommand, type HubPrintIntent, isTmpLine, type NewOutboxEntry, type Outbox, type OutboxEntry, type OutboxRelay, tmpOwner } from '../outbox';
 import { printOnTill, tillAlive, type TillJob, type TillResult } from '../tillPrint';
 import type { OpError } from '../rebase';
@@ -842,7 +842,7 @@ export class HubLink {
   private async payMarksJob(opId: string, marks: string[]): Promise<HubKitchenJob | null> {
     const e = this.d.outbox.byOp(opId);
     if (!e?.relayed || !e.awaitMarks || !e.cmd || e.cmd.type !== 'PAY') return null;
-    const cmd = e.cmd as TicketCommand & { amount?: number; tendered?: number; paymentMethodId?: string; localPrinted?: string[] };
+    const cmd = e.cmd as TicketCommand & { amount?: number; tip?: number; tendered?: number; paymentMethodId?: string; localPrinted?: string[] };
     const reported = marks.filter(m => m.includes(':KITCHEN:'));
     const clientKitchen = new Set(reported.map(m => m.split(':')[0]));
     const release = async (report: HubPrintReport, label?: string, who?: string): Promise<HubKitchenJob> => {
@@ -880,7 +880,7 @@ export class HubLink {
       if (p?.type !== 'PAY' || !p.amount) return [];
       const method = kit.methods.find(x => x.id === p.paymentMethodId);
       return [{ name: method?.name ?? 'Ödeme', paymentCurrency: entry.paymentCurrency, amount: p.amount, tendered: p.tendered,
-        change: Math.max(0, (p.tendered ?? 0) - p.amount - (p.tip ?? 0)) }];
+        change: receiptChange(p.tendered, p.amount, p.tip) }];
     });
     const ticket: LocalTicket = {
       currency: t.currency,
@@ -900,7 +900,7 @@ export class HubLink {
       total: l.total ?? 0, taxRateBp: l.taxRateBp ?? 0, note: l.note, children: hubOptions(l),
     }));
     const m = kit.methods.find((x) => x.id === cmd.paymentMethodId);
-    const change = typeof cmd.tendered === 'number' && cmd.tendered > amount ? cmd.tendered - amount : 0;
+    const change = receiptChange(cmd.tendered, amount, cmd.tip);
     // İstemcinin ödemenin yanında basmadığı mutfak fişini ayır. Önceki PAY ve
     // SEND kayıtları hubView içinde, yazıcıdaki adetler unsentLines içinde düşülür.
     const when = new Date(this.now());

@@ -15,6 +15,31 @@ const labels: Record<string, string> = { SENT: 'Sırada', PREPARING: 'Hazırlan�
 const channels: Record<string, string> = { DINE_IN: 'Masa', QUICK: 'Hızlı satış', TAKEAWAY: 'Gel-al', DELIVERY: 'Paket' };
 const pickerSlots = { select: { MenuProps: { sx: { '& .MuiMenuItem-root': { minHeight: 48 } } } } };
 
+// Sunucu kartın yaşını en eski etkin kalemden başlatır. Sonradan çıkan
+// ürünlerin bekleme süresini cihazın saatine bağlı olmadan hesapla.
+function itemTimers(items: Item[], sentAt: string | undefined, age: number | null,
+  station?: { targetMinutes: number; warnMinutes: number }) {
+  if (age === null) return [];
+  const starts = items.map(i => Date.parse(i.sentAt ?? sentAt ?? ''));
+  const oldest = Math.min(...starts.filter(Number.isFinite));
+  return items.map((item, index) => {
+    const offset = Number.isFinite(starts[index]) ? Math.round((starts[index] - oldest) / 1000) : 0;
+    const seconds = Math.max(0, age - offset);
+    const target = item.targetMinutes ?? station?.targetMinutes ?? 10;
+    const late = seconds >= target * 60;
+    const warn = late || seconds >= (item.warnMinutes ?? station?.warnMinutes ?? 5) * 60;
+    return { late, warn, label: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} / ${target} dk` };
+  });
+}
+
+function ItemTimer({ timer }: { timer: ReturnType<typeof itemTimers>[number] | undefined }) {
+  if (!timer) return null;
+  return <>
+    <Typography sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{timer.label}</Typography>
+    {timer.warn && <Chip size="small" color="warning" label={timer.late ? 'Gecikti' : 'Hedef yaklaşıyor'} />}
+  </>;
+}
+
 function KitchenNote({ label, text }: { label: string; text: string }) {
   return <Box sx={{ my: 1, py: 0.75, px: 1.25, borderRadius: 1, bgcolor: 'warning.light', color: 'text.primary' }}>
     <Typography component="div" variant="body2" fontWeight={700}>{label}</Typography>
@@ -49,9 +74,12 @@ function Kitchen() {
   const cards = (data?.orders ?? []).filter(o => !channel || o.channel === channel).map(o => {
     const s = data?.stations.find(s => s.id === o.stationId);
     const age = o.remoteCancelled || o.ageSec === null ? null : o.ageSec + Math.max(0, Math.floor((now - received) / 1000));
-    const late = age !== null && age >= (s?.targetMinutes ?? 10) * 60;
-    const warn = age !== null && age >= (s?.warnMinutes ?? 5) * 60;
-    return { o, s, age, late, warn };
+    const active = o.items.filter(i => i.status === 'SENT' || i.status === 'PREPARING');
+    const timers = itemTimers(active, o.sentAt, age, s);
+    const late = timers.some(t => t.late);
+    const warn = timers.some(t => t.warn);
+    const mixed = timers.some(t => t.label !== timers[0].label || t.warn !== timers[0].warn);
+    return { o, s, active, timers, mixed, late, warn };
   });
   const lateCards = cards.filter(card => card.late);
   const displayed = !done && lateOnly ? lateCards : cards;
@@ -168,22 +196,21 @@ function Kitchen() {
     {data && !!data.orders.length && !displayed.length && <Alert severity="info">Seçili filtrelere uygun sipariş yok.</Alert>}
     {data && !data.orders.length && <Alert severity="info">{done ? 'Tamamlanan sipariş yok.' : 'Bekleyen sipariş yok.'}</Alert>}
     <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,330px),1fr))', gap: 2, alignItems: 'start' }}>
-      {displayed.map(({ o, s, age, late, warn }) => {
+      {displayed.map(({ o, s, active, timers, mixed, late, warn }) => {
         // Safran bant dikkat ister (gecikti ya da hedef yaklaşıyor); hangisi olduğunu kartta yazı söyler.
         const color = o.remoteCancelled ? 'error.main' : warn ? brandColors.saffron : 'divider';
         const queued = o.items.filter(i => i.status === 'SENT');
-        const active = o.items.filter(i => ['SENT', 'PREPARING'].includes(i.status));
         const ready = o.items.filter(i => i.status === 'READY');
         return <Paper key={o.id} id={o.id} aria-current={focus?.id === o.id || undefined} variant="outlined" sx={{ p: 2, borderTop: 6, borderTopColor: color, outline: focus?.id === o.id ? '4px solid' : undefined, outlineColor: 'warning.main' }}>
           <Stack {...toolbar} justifyContent="space-between">
             <Typography component="h2" variant="h5" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>#{o.number} {o.tableName}</Typography>
-            {age !== null && <Typography variant="h6" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{Math.floor(age / 60)}:{String(age % 60).padStart(2, '0')} / {s?.targetMinutes ?? 10} dk</Typography>}
+            {!mixed && timers.length > 0 && <Typography variant="h6" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{timers[0].label}</Typography>}
           </Stack>
           {o.remoteCancelled && <Alert severity="error" variant="filled" sx={{ my: 1 }}>
             <Typography fontWeight={800}>Platform iptali · Hazırlamayın</Typography>
             Yerel onay bekleniyor. Kasayla görüşün.
           </Alert>}
-          {warn && <Chip size="small" color="warning" sx={{ mr: 1, ...(late && { bgcolor: brandColors.saffron, color: brandColors.ink }) }} label={late ? 'Gecikti' : 'Hedef yaklaşıyor'} />}
+          {!mixed && warn && <Chip size="small" color="warning" sx={{ mr: 1, ...(late && { bgcolor: brandColors.saffron, color: brandColors.ink }) }} label={late ? 'Gecikti' : 'Hedef yaklaşıyor'} />}
           {[o.channel && channels[o.channel], s?.name, o.courseName, o.waiterName].filter(Boolean).join(' · ')}
           {o.ticketNote && <KitchenNote label="Sipariş notu" text={o.ticketNote} />}
           {o.items.map(i => <Box key={i.id} sx={{ py: 1, borderBottom: 1, borderColor: 'divider' }}>
@@ -198,6 +225,7 @@ function Kitchen() {
             </Box>}
             {i.note && <KitchenNote label="Kalem notu" text={i.note} />}
             {!o.remoteCancelled && <Stack {...toolbar} alignItems="center">
+              {mixed && <ItemTimer timer={timers[active.indexOf(i)]} />}
               {labels[pending?.ids.includes(i.id) ? pending.status : i.status]}
               {individual && i.status === 'SENT' && <Button disabled={!!pending} onClick={() => mark([i], 'PREPARING')}>Başla</Button>}
               {individual && active.includes(i) && <Button disabled={!!pending} variant="contained" color="success" onClick={() => mark([i], 'READY')}>Hazır</Button>}

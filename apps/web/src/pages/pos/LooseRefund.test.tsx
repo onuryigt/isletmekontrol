@@ -5,6 +5,13 @@ import type { PosSettingsValues } from '../../lib/posFloor';
 import type { PosApi } from './posApi';
 import { WasteDialog } from './WasteDialog';
 
+const testRuntime = vi.hoisted(() => ({ refreshDrawer: vi.fn() }));
+const { refreshDrawer } = testRuntime;
+vi.mock('./offline/OfflineContext', async importOriginal => ({
+  ...await importOriginal<typeof import('./offline/OfflineContext')>(),
+  useOfflineOptional: () => ({ rt: testRuntime }),
+}));
+
 const item = { id: 'p', name: 'Çay', categoryId: null, price: 5000, code: null, barcode: null, taxRateBp: 1000,
   color: null, sortOrder: 0, kind: 'ITEM', groupIds: [], slots: [], soldOut: true, remaining: 0 };
 
@@ -50,11 +57,13 @@ it('adisyon arar, bağlı cihazı, kısıtlı yöntemi ve puanı sunmaz', async 
 });
 it('yanıt kaybında aynı iade ile devam eder, ikinci kez para verdirmez', async () => {
   const { api, view } = setup();
+  refreshDrawer.mockClear();
   api.looseRefund.mockRejectedValueOnce(new TypeError()).mockResolvedValueOnce({ ...result, duplicate: true });
   const ui = render(view());
   await submit();
   await screen.findByText('Aynı iadeyi yeniden gönder');
   expect(api.looseRefund).toHaveBeenCalledTimes(1);
+  expect(refreshDrawer).not.toHaveBeenCalled();
   expect(api.waste).not.toHaveBeenCalled();
   const body = api.looseRefund.mock.calls[0][0];
   expect(body).toMatchObject({ amount: 3050, methodId: 'cash', restock: false, items: [{ menuItemId: 'p', quantity: 1 }], reason: 'Kusurlu' });
@@ -66,6 +75,7 @@ it('yanıt kaybında aynı iade ile devam eder, ikinci kez para verdirmez', asyn
   ui.rerender(view());
   fireEvent.click(screen.getByText('Aynı iadeyi yeniden gönder'));
   await screen.findByText(/Tekrar ödeme yapmayın/);
+  expect(refreshDrawer).toHaveBeenCalledTimes(1);
   expect(api.looseRefund.mock.calls[1][0]).toEqual(body);
   expect(screen.queryByText('Geri al')).toBeNull();
 });

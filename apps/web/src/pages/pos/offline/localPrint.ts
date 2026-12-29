@@ -306,6 +306,11 @@ export function localTaxes(t: LocalTicket, lines: LocalLine[]): BillReceiptData[
   }).filter(row => row.base + row.tax > 0).sort((a, b) => a.rateBp - b.rateBp);
 }
 
+/** Adisyon payı bahşişi içermez. İkisi de verilen nakitten düşülür. */
+export function receiptChange(tendered: number | null | undefined, amount: number, tip = 0) {
+  return Math.max(0, (tendered ?? 0) - amount - tip);
+}
+
 // Yalnız yeni tahsilat yazıcı ve çekmeceyi tetikler. Öncekiler sadece fişin içeriğidir.
 function priorPayments(paid: number, rows: LocalPayment[]): LocalPayment[] {
   if (!paid) return [];
@@ -646,7 +651,7 @@ export async function printLocally(
   opId: string,
   view: ViewLike,
   staffName: string,
-  payment: { methodId: string; paymentCurrency?: string; amount: number; tendered?: number | null; closes: boolean } | null,
+  payment: { methodId: string; paymentCurrency?: string; amount: number; tendered?: number | null; tip?: number; closes: boolean } | null,
   o: TillOptions & { kitStore?: Store; earlier?: readonly OutboxEntry[]; beforePayment?: () => Promise<void>; beforeKitchen?: (marks: string[], lines: LocalLine[], routes?: KitchenPlan['routes']) => Promise<void> } = {},
 ): Promise<LocalPrintOutcome> {
   const store = (o.kitStore ?? o.store ?? localStorage) as Store;
@@ -668,7 +673,7 @@ export async function printLocally(
   let receiptDeferred = false;
   if (payment) {
     const m = kit.methods.find((x) => x.id === payment.methodId);
-    const change = payment.tendered && payment.tendered > payment.amount ? payment.tendered - payment.amount : 0;
+    const change = receiptChange(payment.tendered, payment.amount, payment.tip);
     const plan = receiptPlan(kit, opId, view, toLocalLines(view.lines), [{
       name: m?.name ?? 'Ödeme', amount: payment.amount, paymentCurrency: payment.paymentCurrency, tendered: payment.tendered ?? null, change, printReceipt: m?.printReceipt ?? true, openDrawer: m?.openDrawer ?? false,
     }], staffName, payment.closes, now, o.earlier);

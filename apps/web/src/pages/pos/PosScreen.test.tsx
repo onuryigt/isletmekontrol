@@ -407,6 +407,33 @@ describe('satış ekranı (/satis)', () => {
     }
   });
 
+  it('kasa penceresi kapandığında düşen bakiyeyi yeniden okur ve satıştaki uyarıyı kaldırır', async () => {
+    const previousUrl = window.location.href;
+    window.history.replaceState(null, '', '/satis?ekran=kasa');
+    const server = posServer();
+    let over = true;
+    server.routes['GET /pos/drawers/status'] = () => ({ open: true, cashLimit: { over } });
+    server.routes['GET /pos/day-end'] = {
+      day: '2026-04-01', timezone: 'Europe/Istanbul', from: '2026-04-01T02:00:00Z', to: '2026-04-02T02:00:00Z',
+      session: { id: 's', cashier: 'Ayşe', opening: 0 }, expenses: [], denominations: [], control: { open: [] },
+    };
+    const { api, unmount } = renderPos(server.routes, { signedIn: true });
+    try {
+      const dialog = await screen.findByRole('dialog');
+      expect(await screen.findByText(/Kasada nakit birikti/)).toBeInTheDocument();
+      const reads = () => api.find('GET', '/pos/drawers/status').length;
+      const before = reads();
+      over = false;
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Kapat' }));
+      await waitFor(() => expect(reads()).toBeGreaterThan(before));
+      await waitFor(() => expect(screen.queryByText(/Kasada nakit birikti/)).toBeNull());
+      expect(server.commands).toHaveLength(0);
+    } finally {
+      unmount();
+      window.history.replaceState(null, '', previousUrl);
+    }
+  });
+
   it('sınır aşımında kasa tutarını göstermeden uyarır ve nakit ödemeyi açık tutar', async () => {
     const server = posServer();
     server.routes['GET /pos/drawers/status'] = { open: true, cashLimit: { over: true, cash: 987654 } };
