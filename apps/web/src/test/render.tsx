@@ -1,6 +1,6 @@
 import { CacheProvider } from '@emotion/react';
 import { render } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 
 import { App, makeQueryClient } from '../App';
 import { freshEmotionCache } from './emotion';
@@ -8,8 +8,9 @@ import { fakeApi, Route } from './fakeApi';
 
 function LocationProbe() {
   const loc = useLocation();
+  const navigate = useNavigate();
   return (
-    <div data-testid="location" data-search={loc.search} data-hash={loc.hash}>
+    <div data-testid="location" data-search={loc.search} data-hash={loc.hash} onClick={() => navigate(-1)}>
       {loc.pathname}
     </div>
   );

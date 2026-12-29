@@ -10,9 +10,10 @@ import { ErrorAlert } from '../../../components/common';
 import { useDs } from '../../../design/ds';
 import { POS_TILE_COLORS } from '../../../design/tokens';
 import { pinProblem, type PosUnitBranch, usePosUnits } from '../../../lib/posPanel';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { readSharedBranch, useSharedBranch } from '../../../lib/sharedBranch';
-import { useSession } from '../../../lib/session';
+import { useAccess, useSession } from '../../../lib/session';
+import { isOwner } from '../../../lib/permissions';
 import { t as translate, tx } from '../../../i18n';
 
 /** Dar ekran (telefon): tablolar yerine kart listesi. */
@@ -63,9 +64,36 @@ export function BusinessPicker({ businesses, value, onChange }: { businesses: { 
 /** Seçili şube: panelde seçilen şube korunur; boşsa ilk şube. */
 export function usePosBranch() {
   const units = usePosUnits();
-  const [stored, setBranchId] = useSharedBranch(units.query.data ? units.branches : undefined);
-  const branch = units.branches.find((b) => b.id === stored) ?? units.branches[0];
-  return { units, branch, setBranchId };
+  const [stored, remember] = useSharedBranch(units.query.data ? units.branches : undefined);
+  const [params, navigate] = useSearchParams();
+  const { accountId, view } = useSession();
+  const guided = params.has('rehber');
+  const scoped = guided || params.has('sube');
+  const [initial] = useState(() => ({ accountId, id: readSharedBranch(accountId) }));
+  const fallback = scoped && !guided && !stored && accountId === initial.accountId ? initial.id : '';
+  // Kurulumdan gelen bağlantı eski veya geçersizse ilk şubeyi açmayın.
+  const branch = guided
+    ? (params.getAll('rehber').length === 1 && params.get('rehber') === '1' &&
+        params.getAll('sube').length === 1 && params.getAll('isletme').length === 1
+        ? units.branches.find(b => b.id === params.get('sube') && b.businessId === params.get('isletme'))
+        : undefined)
+    : units.branches.find(b => b.id === params.get('sube'))
+      ?? units.branches.find(b => b.id === stored)
+      ?? units.branches.find(b => b.id === fallback)
+      ?? units.branches[0];
+  const setBranchId: typeof remember = (id, opts) => {
+    if (scoped) {
+      const next = units.branches.find(b => b.id === id);
+      if (!next) return;
+      const q = new URLSearchParams(params);
+      q.set('sube', next.id);
+      if (guided) q.set('rehber', '1');
+      if (guided || q.has('isletme')) q.set('isletme', next.businessId);
+      navigate(q, { replace: true });
+    }
+    remember(id, view ? { remember: false } : opts);
+  };
+  return { units, branch, setBranchId: scoped || view ? setBranchId : remember };
 }
 
 export function BranchPicker({ branches, value, onChange }: { branches: PosUnitBranch[]; value: string | undefined; onChange(id: string): void }) {
@@ -82,8 +110,29 @@ export function BranchPicker({ branches, value, onChange }: { branches: PosUnitB
   );
 }
 
+function InvalidGuideBranch() {
+  const { data: access } = useAccess();
+  const { view } = useSession();
+  const { units, setBranchId } = usePosBranch();
+  const canReturn = !view && isOwner(access) && (access?.account.status === 'ACTIVE' || access?.account.status === 'TRIAL');
+  return (
+    <Stack spacing={2}>
+      <Alert severity="warning" action={canReturn && <Button component={Link} to="/panel?kurulum=1">{translate('Kurulum rehberi')}</Button>}>
+        {translate('Şube bilgileri doğrulanamadı. Bağlantıyı ve yetkinizi kontrol edin.')}
+      </Alert>
+      {!canReturn && access && units.branches.length > 0 && (
+        <TextField select label={translate('Şube')} value="" onChange={event => setBranchId(event.target.value)}>
+          {units.branches.map(b => <MenuItem key={b.id} value={b.id}>{b.businessName} · {b.name}</MenuItem>)}
+        </TextField>
+      )}
+    </Stack>
+  );
+}
+
 /** Yetkili şube yoksa gösterilir. */
 export function NoUnits() {
+  const [params] = useSearchParams();
+  if (params.has('rehber')) return <InvalidGuideBranch />;
   return (
     <Alert severity="info">
       {translate('Satış ekranını yönetebileceğiniz bir şube yok. Rolünüze "Satış kataloğunu, şube fiyatlarını, ödeme yöntemlerini, terminalleri ve personel PIN\'lerini yönet" izni bir şube ya da işletme için verilmeli.')}
