@@ -141,6 +141,10 @@ export function createPosApi(deps: PosApiDeps) {
       });
       if (!response.ok) throw new Error('Fotoğraf yüklenemedi.');
     },
+    discountStaff: async () => {
+      const { staff: people } = await api.get<{ staff: { membershipId: string; name: string }[] }>('/pos/terminal/discount-staff', staff());
+      return people.map(({ membershipId, name }) => ({ id: membershipId, name }));
+    },
     approvals: () => api.get<RequestList>('/pos/terminal/approvals', staff()),
     requestApproval: (id: string, body: CommandBody) => api.post<{ id: string }>('/pos/terminal/approvals/ticket/' + id, body, staff()),
     withdraw: (id: string) => api.post('/pos/terminal/approvals/' + id + '/withdraw', {}, staff()),
