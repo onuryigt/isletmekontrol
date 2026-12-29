@@ -329,10 +329,18 @@ describe('çevrimdışı nakit ödeme (POS-10b)', () => {
     expect(srv.applied.some((c) => c.type === 'ADD_ITEM' && c.menuItemId === ITEM_CAY)).toBe(true);
   });
 
-  it('ödeme çakışması: kesinti sırasında adisyona başka cihazdan ürün eklendiyse alınan nakit "bu adisyona işle" ile işlenir, adisyon açık kalır', async () => {
+  it.each([['TRY', '₺'], ['EUR', '€']])('ödeme çakışması (%s): kesinti sırasında adisyona başka cihazdan ürün eklendiyse alınan nakit "bu adisyona işle" ile işlenir, adisyon açık kalır', async (currency, symbol) => {
     const srv = offlineServer({ replay: true });
+    const send = srv.fetchImpl;
+    srv.fetchImpl = async (input, init) => {
+      const result = await send(input, init);
+      if (result.ok && String(input).includes('/pos/menu/terminal')) {
+        return Response.json({ ...pkg, terminal: { ...pkg.terminal, currency } });
+      }
+      return result;
+    };
     renderPos(srv, { signedIn: true });
-    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
+    await userEvent.click(await screen.findByRole('button', { name: new RegExp(`^Çay, ${symbol}`) }));
     await waitFor(() => expect(srv.applied).toHaveLength(1));
     const first = [...srv.tickets.values()][0];
 
@@ -347,8 +355,9 @@ describe('çevrimdışı nakit ödeme (POS-10b)', () => {
     srv.net.down = false;
     await userEvent.click(await screen.findByRole('button', { name: 'Çakışmayı aç' }, { timeout: 5000 }));
     const conflict = await screen.findByRole('dialog', { name: /^Çakışma/ });
-    expect(within(conflict).getByText(/sunucuda kalan ₺75,00, bu cihazda ₺15,00 görünüyordu/)).toBeInTheDocument();
-    await userEvent.click(within(conflict).getByRole('button', { name: /^Alınan ₺15,00 nakdi bu adisyona işle/ }));
+    if (currency === 'EUR') expect(conflict).not.toHaveTextContent('₺');
+    expect(within(conflict).getByText(new RegExp(`sunucuda kalan ${symbol}75,00, bu cihazda ${symbol}15,00 görünüyordu`))).toBeInTheDocument();
+    await userEvent.click(within(conflict).getByRole('button', { name: new RegExp(`^Alınan ${symbol}15,00 nakdi bu adisyona işle`) }));
     const confirm = within(conflict).queryByRole('button', { name: /onayla/ });
     if (confirm) await userEvent.click(confirm);
     await waitFor(() => expect(srv.paymentsByOp.size).toBe(1));

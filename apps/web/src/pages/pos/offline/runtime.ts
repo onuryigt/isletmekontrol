@@ -45,7 +45,7 @@ function missingCloseRoute(err: unknown, id: string) {
 
 const PAYMENT_REVIEW_DELAY_MS = 120_000;
 type SettlementCheck = { opId: string; ticketId: string; version: number };
-type LostPayment = { methodId?: string; tip?: number; amount?: number; card?: boolean; terminalId?: string; opId: string; ticketId: string; label: string; at: string; membershipId: string };
+type LostPayment = { paymentCurrency?: string; methodId?: string; tip?: number; amount?: number; card?: boolean; terminalId?: string; opId: string; ticketId: string; label: string; at: string; membershipId: string };
 
 type ServerPrintJob = NonNullable<OpStatus['print']>['jobs'][number];
 const UNCERTAIN = 'Teslim belirsiz. Çıktıyı kontrol edin.';
