@@ -35,11 +35,11 @@ export interface PosAccount {
 }
 
 /** "Limit ₺500 · kalan ₺320", "Veresiye kapalı", "Limitsiz". */
-export function limitText(a: PosAccount): { text: string; tone: 'ok' | 'warn' | 'crit' } {
-  if (a.allowNegative === false) return { text: a.balance > 0 ? `Ön ödemeli · ${fmtMoney(a.balance)}` : 'Veresiye kapalı', tone: a.balance > 0 ? 'ok' : 'crit' };
+export function limitText(a: PosAccount, currency?: string): { text: string; tone: 'ok' | 'warn' | 'crit' } {
+  if (a.allowNegative === false) return { text: a.balance > 0 ? `Ön ödemeli · ${fmtMoney(a.balance, currency)}` : 'Veresiye kapalı', tone: a.balance > 0 ? 'ok' : 'crit' };
   if (typeof a.creditLimit === 'number') {
     const left = typeof a.remainingLimit === 'number' ? a.remainingLimit : a.balance + a.creditLimit;
-    return { text: `Limit ${fmtMoney(a.creditLimit)} · kalan ${fmtMoney(Math.max(0, left))}`, tone: left <= 0 ? 'crit' : left < a.creditLimit * 0.2 ? 'warn' : 'ok' };
+    return { text: `Limit ${fmtMoney(a.creditLimit, currency)} · kalan ${fmtMoney(Math.max(0, left), currency)}`, tone: left <= 0 ? 'crit' : left < a.creditLimit * 0.2 ? 'warn' : 'ok' };
   }
   return { text: 'Limitsiz', tone: 'ok' };
 }
@@ -164,13 +164,13 @@ export function AccountPicker({
         ) : (
           <Box component="ul" aria-label="Cariler" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 0.75 }}>
             {rows.map((a) => {
-              const lim = limitText(a);
+              const lim = limitText(a, currency);
               return (
                 <Box component="li" key={a.id}>
                   <ButtonBase
                     onClick={() => { setError(null); setSelection({ account: a, override: false }); }}
                     disabled={!!busy}
-                    aria-label={`${a.name}, bakiye ${fmtMoney(a.balance)}, ${lim.text}`}
+                    aria-label={`${a.name}, bakiye ${fmtMoney(a.balance, currency)}, ${lim.text}`}
                     sx={{ width: '100%', minHeight: 56, px: 1.5, py: 1, gap: 1, justifyContent: 'flex-start', textAlign: 'left', border: `1px solid ${ds.line}`, borderRadius: '12px', ...ring }}
                   >
                     <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -182,7 +182,7 @@ export function AccountPicker({
                       </Typography>
                     </Box>
                     <Stack alignItems="flex-end" spacing={0.5}>
-                      <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: a.balance < 0 ? ds.crit : ds.ink }}>{fmtMoney(a.balance)}</Typography>
+                      <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: a.balance < 0 ? ds.crit : ds.ink }}>{fmtMoney(a.balance, currency)}</Typography>
                       <Chip
                         size="small"
                         label={lim.text}

@@ -348,7 +348,13 @@ export function usePayments(d: PaymentDeps) {
   };
   const [wait, setWait] = useState<Wait | null>(null);
   const [pendingOpen, setPendingOpen] = useState(false);
-  const [accountsOpen, setAccountsOpen] = useState(false);
+  const [accountsScope, setAccountsScope] = useState<Pick<PaymentDeps, 'currency' | 'cashierId'> | null>(null);
+  const accountsOpen = !!accountsScope && accountsScope.currency === d.currency && accountsScope.cashierId === d.cashierId;
+  useLayoutEffect(() => {
+    if (!accountsScope || accountsOpen) return;
+    setAccountsScope(null);
+    ref.current.notify({ severity: 'warning', text: 'Ödeme bilgileri veya erişim değişti. Ödeme geçmişini yeniden kontrol edin.' });
+  }, [accountsOpen, accountsScope]);
   const [choice, setChoice] = useState<ButtonChoice | null>(null);
   const [paying, setPaying] = useState(false);
   // React state is not a synchronous lock for two input events in one render.
@@ -1348,7 +1354,7 @@ export function usePayments(d: PaymentDeps) {
       )}
       {approval.layer}
       <PendingPayments api={d.api} open={pendingOpen} onClose={() => setPendingOpen(false)} onOpenTicket={d.onOpenTicket ? (id) => { setPendingOpen(false); setScreen(false); d.onOpenTicket!(id); } : undefined} />
-      <AccountsScreen api={d.api} open={accountsOpen} onClose={() => setAccountsOpen(false)} />
+      {accountsOpen && <AccountsScreen api={d.api} currency={d.currency} open onClose={() => setAccountsScope(null)} />}
     </>
   );
 
@@ -1373,7 +1379,7 @@ export function usePayments(d: PaymentDeps) {
     /** POS-10b: bu yöntemle (null: ödeme ekranı) şu an kuyruğa ödeme yazılabilir mi. */
     offlineOk,
     openPending: () => setPendingOpen(true),
-    openAccounts: () => setAccountsOpen(true),
+    openAccounts: () => setAccountsScope({ currency: d.currency, cashierId: d.cashierId }),
     layer,
   };
 }

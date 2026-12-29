@@ -496,3 +496,31 @@ it('hediye kartı tutarları avro görünür, birim değişince açık onay geç
   expect(deps.notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning' }));
   expect(run).not.toHaveBeenCalled();
 });
+
+it.each([{ currency: 'TRY' }, { cashierId: 'staff-2' }])('cari tahsilat taslağını yeni oturuma taşımaz (%o)', async patch => {
+  const account = { id: 'a', name: 'Deneme Cari', balance: -15000, canDiscount: true };
+  const api = { accounts: async () => ({ items: [account] }), account: async () => ({ account, entries: [] }), collect: vi.fn() };
+  const deps = {
+    currency: 'EUR', api, cashierId: 'staff', methods: [cash], ops: null, staff: { name: 'Kasiyer' },
+    server: initial, settings: {}, online: true, busy: false, readOnly: false, payAllowed: true,
+    isDraft: () => false, run: vi.fn(), adopt: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(),
+  } as unknown as PaymentDeps;
+  function Register({ data }: { data: PaymentDeps }) {
+    const payment = usePayments(data);
+    return <><button onClick={payment.openAccounts}>Cari aç</button>{payment.layer}</>;
+  }
+  const { rerender } = render(<Register data={deps} />);
+  fireEvent.click(screen.getByText('Cari aç'));
+  fireEvent.click(await screen.findByText(account.name));
+  fireEvent.change(await screen.findByLabelText('Tutar'), { target: { value: '150' } });
+  expect(screen.getByText('Tahsil et')).toBeEnabled();
+  fireEvent.change(screen.getByLabelText('İndirim (EUR)'), { target: { value: '10' } });
+  expect(screen.getByText(/Net tahsilat/)).toHaveTextContent('€140,00');
+  rerender(<Register data={{ ...deps, ...patch }} />);
+  expect(screen.queryByText('Tahsil et')).toBeNull();
+  expect(deps.notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning' }));
+  fireEvent.click(screen.getByText('Cari aç'));
+  fireEvent.click(await screen.findByText(account.name));
+  expect(await screen.findByLabelText('Tutar')).toHaveValue('');
+  expect(api.collect).not.toHaveBeenCalled();
+});
