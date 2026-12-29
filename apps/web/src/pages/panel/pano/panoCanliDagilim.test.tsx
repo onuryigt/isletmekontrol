@@ -41,6 +41,28 @@ const reportRoute = (req: FakeRequest) => {
   return report(String(slug), {});
 };
 
+describe('saatlik dağılım ve açık masa', () => {
+  const mount = (over: Partial<PanoPeriod>) => renderApp('/panel?donem=last7', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /overview/period': { ...period('last7'), ...over } } });
+  const sales = period('last7').sales!;
+  const days = [...sales.daily, { ...sales.daily[0], day: '2026-12-20' }];
+
+  it('dönemin saatleri ve dönemden bağımsız açık masa; rapor bağlantısı aynı tarihleri taşır', async () => {
+    const hourly = Array.from({ length: 24 }, (_, hour) => ({ hour, net: hour === 9 ? 700_000 : hour === 3 ? -500 : 0, receipts: hour === 9 ? 70 : 0, previousNet: 0 }));
+    mount({ sales: { ...sales, daily: days, hourly }, openNow: { tables: 3, tickets: 6 } });
+    expect(await screen.findByText('Şu an açık masa')).toBeInTheDocument();
+    expect(screen.getByText('Açık adisyon: 6')).toBeInTheDocument();
+    expect(screen.getByText('En yoğun saat · 09:00')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Saatlik raporu aç' })).toHaveAttribute('href', '/panel/satis-raporlari/matrix?bucket=hour&from=2026-12-15&to=2026-12-21');
+  });
+
+  it('eski sunucuda iki kart da görünmez', async () => {
+    mount({ sales: { ...sales, daily: days } });
+    await screen.findByText('Sepet ortalaması');
+    expect(screen.queryByText('Şu an açık masa')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Saatlik raporu aç' })).not.toBeInTheDocument();
+  });
+});
+
 describe('pano dağılım kartları', () => {
   const REPORTS = ['open-checks', 'sell-counts', 'register'];
   const setup = async () => {

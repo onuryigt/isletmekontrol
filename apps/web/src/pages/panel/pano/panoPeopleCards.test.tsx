@@ -154,7 +154,7 @@ describe('anasayfa kartları', () => {
     });
     const leaves = await screen.findByRole('region', { name: 'İzinler' });
     expect(await within(leaves).findByText('Bu hafta onaylı izin yok.')).toBeInTheDocument();
-    expect(screen.getByText('Önümüzdeki 7 günde doğum günü yok.')).toBeInTheDocument();
+    expect(screen.getByText('Önümüzdeki 30 günde doğum günü yok.')).toBeInTheDocument();
     expect(await screen.findByText('Henüz fatura, ödeme, tahsilat ya da gider kaydı yok.')).toBeInTheDocument();
   });
 

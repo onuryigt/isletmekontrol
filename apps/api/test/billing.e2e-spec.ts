@@ -263,12 +263,16 @@ describe('abonelik', () => {
       o = await api(u).get('/billing').expect(200);
       expect(o.body.subscription.status).toBe('PAST_DUE');
       expect(o.body.account.status).toBe('ACTIVE'); // ek süre içinde
+      // Panelin üstündeki uyarı için: yalnız hesap sahibine, son tarihiyle.
+      const late = await api(u).get('/me/access').expect(200);
+      expect(late.body.account.paymentDue).toEqual({ until: late.body.account.accessEndsAt });
       // Hemen tekrar denenmez.
       expect(await billing.renewAccount(u.accountId)).toBe('SKIPPED');
 
       await db.query(`UPDATE accounts SET access_ends_at = now() - interval '1 minute' WHERE id = $1`, [u.accountId]);
       const me = await api(u).get('/me/access').expect(200);
       expect(me.body.account).toMatchObject({ status: 'READ_ONLY', statusReason: 'SUBSCRIPTION_ENDED' });
+      expect(me.body.account.paymentDue).toBeNull(); // salt okunur uyarısı zaten çıkar
       // Sahip yeniden abone olabilir.
       const again = await api(u).post('/billing/checkout').send({ branches: 2, period: 'MONTHLY' }).expect(200);
       expect(again.body.status).toBe('ACTIVE');

@@ -121,13 +121,25 @@ describe('yardımcılar (ai2)', () => {
     const img = screen.getByRole('img', { name: 'Ciro grafiği' });
     expect(within(img as unknown as HTMLElement).getByText('Merkez')).toBeInTheDocument();
     expect(img.querySelectorAll('rect')).toHaveLength(2);
+    // Neyin çizildiği yalnız ekran okuyucuya değil, herkese yazılır.
+    expect(screen.getByText('Ciro')).toBeVisible();
   });
 
   it('çizgi grafik her satıra nokta koyar, en yükseği tablodaki yazılışıyla yazar', () => {
     render(<AnswerLine data={{ column: 'Ciro', points: [{ label: '1 Ara', value: 100, text: '₺100' }, { label: '2 Ara', value: 300, text: '₺300' }, { label: '3 Ara', value: -20, text: '-₺20' }] }} />);
     const img = screen.getByRole('img', { name: 'Ciro grafiği' });
     expect([...img.querySelectorAll('circle title')].map((x) => x.textContent)).toEqual(['1 Ara: ₺100', '2 Ara: ₺300', '3 Ara: -₺20']);
-    expect([...img.querySelectorAll('text')].map((x) => x.textContent)).toEqual(['₺300', '1 Ara', '3 Ara']);
+    expect([...img.querySelectorAll('text')].map((x) => x.textContent)).toEqual(['₺300', '1 Ara', '2 Ara', '3 Ara']);
+    expect(screen.getByText('Ciro')).toBeVisible();
+  });
+
+  it('çizgide adlar sığmazsa uçlar yazılır; noktaya dokununca o satır okunur', async () => {
+    const points = ['Izgara Köfte Porsiyon', 'Adana Kebap Porsiyon', 'Mercimek Çorbası', 'Künefe'].map((label, i) => ({ label, value: 10 - i, text: String(10 - i) }));
+    render(<AnswerLine data={{ column: 'Net miktar', points }} />);
+    const img = screen.getByRole('img', { name: 'Net miktar grafiği' });
+    expect([...img.querySelectorAll('text')].map((x) => x.textContent)).toEqual(['10', 'Izgara Köfte Pors…', 'Künefe']);
+    await userEvent.click(img.querySelectorAll('[data-point]')[1]!);
+    expect(screen.getByRole('status')).toHaveTextContent('Adana Kebap Porsiyon: 9');
   });
 });
 

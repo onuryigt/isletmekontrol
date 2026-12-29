@@ -12,9 +12,11 @@ import { t, tx } from '../../../i18n';
 
 const payers = { MASTER: tx('Merkez'), BRANCH: tx('Şube') };
 const decisions = { DENY: tx('Talep kapalı'), REQUEST_APPROVAL: tx('Onay gerekir'), AWAIT_PAYMENT: tx('Ödeme gerekir'), ALLOW: tx('Kural uygun') };
-type Rule = { payer: keyof typeof payers; allowed: boolean; approvalRequired: boolean };
+type Rule = { payer: keyof typeof payers; allowed: boolean; approvalRequired: boolean; /** Eski sunucuda yoktur. */ mandatory?: boolean };
 type Item = {
   key: string; label: string; default: Rule; defaultConfigured: boolean; override: Rule | null;
+  /** Geçerli zorunluluk ve modülün şu an çalışıp çalışmadığı; eski sunucuda yoktur. */
+  mandatory?: boolean; enabled?: boolean;
   revision: number; defaultRevision: number;
   preview: { decision: keyof typeof decisions; reason: string; payer: Rule['payer']; entitled: boolean };
 };
@@ -23,12 +25,12 @@ type Draft = { item: Item; rule: Rule | null };
 const path = '/modules/franchise';
 const defaults: Rule = { payer: 'MASTER', allowed: true, approvalRequired: true };
 const describe = (rule: Rule) => !rule.allowed ? t('Talep kapalı') :
-  t('{odeyen} öder', { odeyen: t(payers[rule.payer]) }) + ' · ' + (rule.approvalRequired ? t('Onay gerekir') : t('Ek onay yok'));
+  t('{odeyen} öder', { odeyen: t(payers[rule.payer]) }) + ' · ' + (rule.approvalRequired ? t('Onay gerekir') : t('Ek onay yok')) + (rule.mandatory ? ' · ' + t('Zorunlu modül') : '');
 
 function matchesRule(saved: Rule | null, expected: Rule | null) {
   if (expected === null) return saved === null;
   return saved?.allowed === expected.allowed && saved.payer === expected.payer &&
-    saved.approvalRequired === expected.approvalRequired;
+    saved.approvalRequired === expected.approvalRequired && !!saved.mandatory === !!expected.mandatory;
 }
 
 export default function FranchisePage() {
@@ -136,11 +138,15 @@ function Franchise() {
                 <Typography color="text.secondary" variant="caption">{t('Karar önizlemesi')}</Typography>
                 <Typography fontWeight={700}>{t(decisions[item.preview.decision])}</Typography>
                 <Typography variant="body2" color="text.secondary">{item.preview.reason}</Typography>
+                {item.mandatory && item.enabled === false && item.preview.decision === 'ALLOW' && <Typography variant="body2" sx={{ mt: 0.5 }}>
+                  {t('Zorunlu modül şu an kapalı.')}{' '}
+                  <Box component={Link} to={'/panel/ayarlar/moduller' + (branchId ? '?sube=' + encodeURIComponent(branchId) : '')} sx={{ color: 'inherit', fontWeight: 600 }}>{t('Modül ayarlarına git')}</Box>
+                </Typography>}
               </Box>
               <Stack spacing={0.5}>
                 <Button variant="outlined" disabled={!writable || result.isFetching}
                   aria-label={t('{ad} kuralını düzenle', { ad: item.label })}
-                  onClick={() => { setNotice(''); save.reset(); edit({ item, rule: active }); }}>
+                  onClick={() => { setNotice(''); save.reset(); edit({ item, rule: 'mandatory' in item ? { ...active, mandatory: !!active.mandatory } : active }); }}>
                   {branchId && !custom ? t('Şubeye özel kural') : t('Kuralı düzenle')}
                 </Button>
                 {custom && <Button disabled={!writable || result.isFetching}
@@ -158,7 +164,7 @@ function Franchise() {
         <Stack spacing={2}>
           {rule ? <>
             <FormControlLabel label={t('Modül talebine izin ver')} control={<Switch checked={rule.allowed} disabled={save.isPending}
-              onChange={(_, allowed) => edit({ ...draft, rule: { ...rule, allowed } })} />} />
+              onChange={(_, allowed) => edit({ ...draft, rule: { ...rule, allowed, ...(!allowed && rule.mandatory !== undefined ? { mandatory: false } : {}) } })} />} />
             <TextField select label={t('Ödemeyi üstlenen')} disabled={!rule.allowed || save.isPending} value={rule.payer}
               slotProps={{ select: { native: true } }}
               onChange={e => edit({ ...draft, rule: { ...rule, payer: e.target.value as Rule['payer'] } })}>
@@ -166,6 +172,11 @@ function Franchise() {
             </TextField>
             <FormControlLabel label={t('Merkez onayı iste')} control={<Switch checked={rule.approvalRequired} disabled={!rule.allowed || save.isPending}
               onChange={(_, approvalRequired) => edit({ ...draft, rule: { ...rule, approvalRequired } })} />} />
+            {rule.mandatory !== undefined && <Box>
+              <FormControlLabel label={t('Şubede zorunlu olsun')} control={<Switch checked={rule.mandatory} disabled={!rule.allowed || save.isPending}
+                onChange={(_, mandatory) => edit({ ...draft, rule: { ...rule, mandatory } })} />} />
+              <Typography variant="body2" color="text.secondary">{t('Zorunlu modül açıldıktan sonra kapatılamaz. Zorunluluk modülü kendiliğinden açmaz ve ödeme hakkı vermez.')}</Typography>
+            </Box>}
           </> : <Typography>{branchId ? t('Şubeye özel kural kaldırılacak ve hesap kuralı izlenecek.') : t('Hesap kuralı kaldırılacak. Şubeye özel kurallar korunacak.')}</Typography>}
           <Box sx={{ bgcolor: 'action.hover', p: 1.5, borderRadius: 1 }}>
             <Typography fontWeight={700}>{describe(rule ?? inherited)}</Typography>

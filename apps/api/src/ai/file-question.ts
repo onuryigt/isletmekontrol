@@ -68,7 +68,7 @@ const LONE_SURROGATE = /[\ud800-\udfff]/gu;
 /** Satır sonları tek biçime iner (dosyayla gelen metin CRLF taşır): tutar ve istek aynı metinle hesaplanır. */
 export function normalizeQuestion(raw: string): string {
   const text = raw.replace(/\r\n?/g, '\n').trim();
-  if (!text || [...text].length > 2000) throw new BadRequestException('Soru 1 ile 2000 karakter arasında olmalı.');
+  if (!text || [...text].length > 8000) throw new BadRequestException('Soru 1 ile 8000 karakter arasında olmalı.');
   if (text.includes('\0') || text.search(LONE_SURROGATE) !== -1) throw new BadRequestException('Metinde geçersiz karakter var.');
   return text;
 }

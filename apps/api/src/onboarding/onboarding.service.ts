@@ -8,6 +8,7 @@ import { OnboardingBusinessDto } from './dto';
 import { CELEBRATE_MS, findFirstSale } from './first-sale';
 import { markDone, markSkipped, progress, SAVED_STEPS, type SavedStep } from './steps';
 import { emailText } from '../members/login-type';
+import { closeRatesOnCurrencyChange } from '../pos/currency-rates.service';
 
 function validTimeZone(tz: string) {
   try {
@@ -134,6 +135,7 @@ export class OnboardingService {
         ...(dto.city ? { city: dto.city } : {}),
         ...(dto.district ? { district: dto.district } : {}),
       };
+      await closeRatesOnCurrencyChange(tx, business.id, dto.currency);
       await tx.business.update({ where: { id: business.id }, data });
       await audit(tx, access, { action: 'business.updated', entityType: 'Business', entityId: business.id, meta: { fields: Object.keys(data), via: 'onboarding' } });
       await followBusinessName(tx, access, business.name, data.name);

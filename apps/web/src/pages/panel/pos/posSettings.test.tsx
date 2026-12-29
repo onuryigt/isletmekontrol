@@ -82,6 +82,23 @@ const routes = (extra: Record<string, unknown> = {}) => ({
 const SETTINGS_PATH = '/panel/satis-ekrani/ayarlar';
 
 describe('satış ekranı ayarları ve profiller', () => {
+  it.each([true, false])('fişsiz iade yalnız destekleniyorsa açılır (%s)', async supported => {
+    const data = settings({ keys: settings().keys.filter(key => supported || key !== 'looseRefund') });
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': data, 'PUT /pos/settings': data,
+    }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    const option = section.queryByLabelText('Fişsiz iade');
+    if (!supported) {
+      expect(option).toBeNull();
+      return;
+    }
+    expect(option).not.toBeChecked();
+    await userEvent.click(option!);
+    await userEvent.click(section.getByRole('button', { name: 'Ayarları kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')[0]?.body).toEqual({ businessId: BUSINESS_ID, settings: { looseRefund: true } }));
+  });
+
   it('ödeme düğmeleri değişmedikçe gönderilmez, son düğme açıkça temizlenir', () => {
     const saved = { payButtons: [{ name: 'İş  yemeği', steps: [{ type: 'PAY' as const, paymentMethodId: P1 }] }] };
     expect(businessBody({ ...saved, autoLockSec: 30 }, saved)).toEqual({ autoLockSec: 30 });

@@ -299,7 +299,8 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
         base = { ...base, typeName: cmd.typeName };
         selectPrices();
       }
-      base = { ...base, ...(cmd.guestCount !== undefined ? { guestCount: cmd.guestCount } : {}),
+      base = { ...base, ...(cmd.guests ? { guests: cmd.guests } : cmd.guestCount !== undefined && cmd.guestCount !== base.guestCount ? { guests: null } : {}),
+        ...(cmd.guestCount !== undefined ? { guestCount: cmd.guestCount } : {}),
         ...(cmd.customerName !== undefined ? { customerName: cmd.customerName } : {}) };
       touched = true;
     } else if (cmd.type === 'SET_CUSTOMER') {

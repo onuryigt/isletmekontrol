@@ -592,6 +592,21 @@ export class GiftCardsService {
     }));
   }
 
+  /**
+   * Yanıtı kaybolan yüklemenin sonucu; hiçbir şey yazmaz. `id`: yüklemenin istek kimliği. Süren istek
+   * varsa onun bitmesini bekler; yalnız bu şubenin yüklemesini söyler.
+   */
+  loadResult(ctx: StaffCtx, id: string) {
+    this.requireTake(ctx);
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      await lockRequest(tx, id);
+      const e = await tx.posGiftCardEntry.findFirst({ where: { id: id.toLowerCase(), kind: 'LOAD', branchId: ctx.branchId } });
+      if (!e) return { recorded: false };
+      const reversed = (await tx.posGiftCardEntry.count({ where: { reversesId: e.id } })) > 0;
+      return { recorded: true, cardId: e.cardId, amount: e.amount, method: e.method, note: e.note, createdAt: e.createdAt, reversed };
+    });
+  }
+
   /** Yanlış yüklemeyi geri alır; yüklenen para karttan harcandıysa alınamaz. */
   reverseLoad(ctx: StaffCtx, entryId: string, dto: ReverseCollectionDto) {
     if (!this.may(ctx, 'POS_PAYMENT_VOID')) throw new ForbiddenException({ statusCode: 403, code: 'COLLECTION_REVERSE_NOT_ALLOWED', message: tmsg('Yüklemeyi geri almak için ödeme silme yetkisi gerekir.') });

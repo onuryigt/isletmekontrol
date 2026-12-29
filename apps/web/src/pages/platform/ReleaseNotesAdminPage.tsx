@@ -36,6 +36,7 @@ import { ApiError } from '../../api/client';
 import { ConfirmDialog, ErrorAlert, Loading } from '../../components/common';
 import { StatusBadge, type Status } from '../../components/ui';
 import { fmtDateTime } from '../../lib/format';
+import type { BannerTone } from '../../lib/releaseNotes';
 import { MODULE_LABEL, type ModuleKey } from '../../lib/modules';
 import { useSession } from '../../lib/session';
 import { usePlatform, usePlatformMe } from './platformApi';
@@ -60,6 +61,8 @@ interface AdminNote {
   publishedAt: string | null;
   notifiedAt: string | null;
   notify: boolean;
+  banner?: BannerTone | null;
+  bannerUntil?: string | null;
   createdByName: string | null;
   archivedAt: string | null;
   updatedAt: string;
@@ -87,9 +90,21 @@ interface Draft {
   breaking: boolean;
   effectiveAt: string;
   notify: boolean;
+  banner: BannerTone | '';
+  bannerUntil: string;
 }
 
-const EMPTY: Draft = { title: '', summary: '', body: '', kind: 'NEW', scope: 'PANEL', slug: '', relatedPath: '', moduleKey: '', permission: '', breaking: false, effectiveAt: '', notify: false };
+/** Bandın görünümü; sırası hafiften önemliye. */
+const BANNER_LABEL: Record<BannerTone, string> = { INFO: 'Bilgi', SUCCESS: 'İyi haber', WARNING: 'Uyarı', ERROR: 'Önemli' };
+
+/** Sunucudaki an, tarih-saat kutusunun beklediği yerel yazımla. */
+function localInput(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+const EMPTY: Draft = { title: '', summary: '', body: '', kind: 'NEW', scope: 'PANEL', slug: '', relatedPath: '', moduleKey: '', permission: '', breaking: false, effectiveAt: '', notify: false, banner: '', bannerUntil: '' };
 
 function draftOf(n: AdminNote): Draft {
   return {
@@ -105,6 +120,8 @@ function draftOf(n: AdminNote): Draft {
     breaking: n.breaking,
     effectiveAt: n.effectiveAt ? n.effectiveAt.slice(0, 10) : '',
     notify: n.notify,
+    banner: n.banner ?? '',
+    bannerUntil: localInput(n.bannerUntil),
   };
 }
 
@@ -149,6 +166,8 @@ function NoteDialog({ note, onClose }: { note: AdminNote | null; onClose(): void
         breaking: d.breaking,
         effectiveAt: d.breaking && d.effectiveAt ? d.effectiveAt : null,
         notify: d.notify,
+        banner: d.banner || null,
+        bannerUntil: d.banner && d.bannerUntil ? new Date(d.bannerUntil).toISOString() : null,
       };
       return note ? call<AdminNote>('PUT', `/platform/release-notes/${note.id}`, body) : call<AdminNote>('POST', '/platform/release-notes', body);
     },
@@ -224,6 +243,30 @@ function NoteDialog({ note, onClose }: { note: AdminNote | null; onClose(): void
               )}
             </Stack>
           </Grid>
+          <Grid size={{ xs: 12, md: 4 }}>
+            <TextField select label="Üstte duyuru bandı" fullWidth value={d.banner || 'YOK'} onChange={(e) => field('banner')(e.target.value === 'YOK' ? '' : (e.target.value as BannerTone))}>
+              <MenuItem value="YOK">Gösterme</MenuItem>
+              {(Object.keys(BANNER_LABEL) as BannerTone[]).map((k) => (
+                <MenuItem key={k} value={k}>
+                  {BANNER_LABEL[k]}
+                </MenuItem>
+              ))}
+            </TextField>
+          </Grid>
+          {d.banner && (
+            <Grid size={{ xs: 12, md: 8 }}>
+              <TextField
+                type="datetime-local"
+                label="Bandın bitişi"
+                required
+                fullWidth
+                value={d.bannerUntil}
+                onChange={(e) => field('bannerUntil')(e.target.value)}
+                helperText="Yayınlanınca bütün müşterilerin panelinde başlık ve özet görünür. Kişi kapatınca ya da bu anda kalkar."
+                slotProps={{ inputLabel: { shrink: true } }}
+              />
+            </Grid>
+          )}
           {d.breaking && (
             <Grid size={{ xs: 12 }}>
               <Alert severity="warning">Yayınlanınca hesap sahiplerine e-posta ve bildirimle yürürlük tarihi duyurulur. Bildirim gittikten sonra tarih öne çekilemez.</Alert>
@@ -233,7 +276,7 @@ function NoteDialog({ note, onClose }: { note: AdminNote | null; onClose(): void
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Vazgeç</Button>
-        <Button variant="contained" disabled={save.isPending || !d.title.trim() || !d.summary.trim() || !d.body.trim() || (d.breaking && !d.effectiveAt)} onClick={() => save.mutate()}>
+        <Button variant="contained" disabled={save.isPending || !d.title.trim() || !d.summary.trim() || !d.body.trim() || (d.breaking && !d.effectiveAt) || (!!d.banner && !d.bannerUntil)} onClick={() => save.mutate()}>
           Kaydet
         </Button>
       </DialogActions>
@@ -357,6 +400,7 @@ export function PlatformReleaseNotesPage() {
                       {n.moduleKey ? ` · ${MODULE_LABEL[n.moduleKey as ModuleKey] ?? n.moduleKey}` : ''}
                       {n.breaking ? ` · uyumsuz, yürürlük ${n.effectiveAt}` : ''}
                       {n.notifiedAt ? ' · bildirim gitti' : ''}
+                      {n.banner && n.bannerUntil ? ` · bant: ${BANNER_LABEL[n.banner]}, ${fmtDateTime(n.bannerUntil)} bitişli` : ''}
                     </Typography>
                   </TableCell>
                   <TableCell>

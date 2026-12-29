@@ -3,17 +3,21 @@
  * görebildiği sayfaların turları, tamamlanma durumuyla. Turlar bu sayfadan
  * yeniden başlatılır; sayfalarda tur önerisi kapatılıp açılabilir.
  */
-import { Box, Button, FormControlLabel, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
-import { useState } from 'react';
+import LockIcon from '@mui/icons-material/LockOutlined';
+import SearchIcon from '@mui/icons-material/Search';
+import { Box, Button, FormControlLabel, InputAdornment, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { useMemo, useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 
 import { ConfirmDialog, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { startTour } from '../../../components/shell/events';
 import { Meter, SectionCard, type Status, StatusBadge } from '../../../components/ui';
 import { fmtDateTime } from '../../../lib/format';
-import { GUIDE_STATUS_TEXT, type GuideStatus, sectionProgress, type TourDef, TOURS, toursFor, useGuideMutations, useGuideProgress, useTeamGuides } from '../../../lib/guides';
+import { GUIDE_STATUS_TEXT, type GuideStatus, lockOf, sectionProgress, type TourDef, TOURS, toursFor, useGuideMutations, useGuideProgress, useTeamGuides } from '../../../lib/guides';
 import { isOwner } from '../../../lib/permissions';
 import { useOnboarding } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
+import { searchPages } from '../../../lib/shellIndex';
 import { SetupWizard } from '../SetupWizard';
 import { t as translate } from '../../../i18n';
 
@@ -128,7 +132,14 @@ export function GuidesPage() {
   const tours = toursFor(access);
   const rowOf = (t: TourDef) => progress.data?.items.find((i) => i.guideKey === t.key);
   const done = tours.filter((t) => rowOf(t)?.status === 'DONE').length;
-  const perSection = sectionProgress(tours, progress.data);
+  const [q, setQ] = useState('');
+  const hits = useMemo(() => {
+    if (!q.trim()) return undefined;
+    const rows = toursFor(access).map((t) => ({ key: t.key, label: translate(t.title), group: translate(t.section), keywords: translate(t.summary) }));
+    return new Set(searchPages(rows, q, rows.length).map((r) => r.key));
+  }, [access, q]);
+  const shown = hits ? tours.filter((t) => hits.has(t.key)) : tours;
+  const perSection = sectionProgress(shown, progress.data);
   const suggestionsOn = !progress.data?.suggestionsOff;
 
   return (
@@ -170,6 +181,20 @@ export function GuidesPage() {
           }
         >
           <Meter value={done} max={Math.max(1, tours.length)} label={translate('Tamamlanan turlar')} />
+          <TextField
+            size="small"
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={translate('Rehberlerde ara')}
+            slotProps={{ htmlInput: { 'aria-label': translate('Rehberlerde ara') }, input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
+            sx={{ mt: 2, width: '100%', maxWidth: 360 }}
+          />
+          {!shown.length && (
+            <Typography role="status" variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+              {translate('Bu aramaya uyan rehber yok.')}
+            </Typography>
+          )}
           {perSection.map(({ section: sec, done: secDone, total: secTotal }) => (
             <Box key={sec} sx={{ mt: 2.5 }}>
               <Stack direction="row" alignItems="baseline" justifyContent="space-between" sx={{ mb: 0.5 }}>
@@ -191,10 +216,11 @@ export function GuidesPage() {
                     </TableRow>
                   </TableHead>
                   <TableBody>
-                    {tours
+                    {shown
                       .filter((t) => t.section === sec)
                       .map((t) => {
                         const row = rowOf(t);
+                        const lock = lockOf(t, progress.data);
                         return (
                           <TableRow key={t.key} hover>
                             <TableCell>
@@ -205,7 +231,9 @@ export function GuidesPage() {
                             </TableCell>
                             <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' }, fontVariantNumeric: 'tabular-nums' }}>{t.steps.length}</TableCell>
                             <TableCell>
-                              {row ? (
+                              {lock ? (
+                                <StatusBadge status="locked" label={translate(lock.text)} />
+                              ) : row ? (
                                 <Box>
                                   <StatusBadge status={STATUS_TONE[row.status]} label={row.status === 'STARTED' ? `${translate(GUIDE_STATUS_TEXT.STARTED)} (${row.step + 1}/${t.steps.length})` : translate(GUIDE_STATUS_TEXT[row.status])} />
                                   {row.status === 'DONE' && row.completedAt && (
@@ -219,9 +247,15 @@ export function GuidesPage() {
                               )}
                             </TableCell>
                             <TableCell align="right">
+                              {lock ? (
+                                <Button size="small" startIcon={<LockIcon />} component={RouterLink} to={lock.to}>
+                                  {translate(lock.action)}
+                                </Button>
+                              ) : (
                               <Button size="small" variant="outlined" onClick={() => startTour(t.key, row?.status === 'STARTED' ? row.step : 0)} aria-label={translate('{title} turunu başlat', { title: translate(t.title) })}>
                                 {row?.status === 'DONE' ? translate('Yeniden izle') : row?.status === 'STARTED' ? translate('Devam et') : translate('Başlat')}
                               </Button>
+                              )}
                             </TableCell>
                           </TableRow>
                         );

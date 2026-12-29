@@ -382,10 +382,10 @@ export function BirthdaysCard({ branchId }: { branchId?: string }) {
   const b = q.data?.birthdays;
   if (!b) return null;
   return (
-    <SectionCard title={translate('Doğum günleri')} subtitle={translate('Bugün ve önümüzdeki 7 gün')} padding={2}>
+    <SectionCard title={translate('Doğum günleri')} subtitle={translate('Bugün ve önümüzdeki 30 gün')} padding={2}>
       {b.items.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
-          {translate('Önümüzdeki 7 günde doğum günü yok.')}
+          {translate('Önümüzdeki 30 günde doğum günü yok.')}
         </Typography>
       ) : (
         <Box component="ul" aria-label={translate('Yaklaşan doğum günleri')} sx={{ m: 0, p: 0 }}>

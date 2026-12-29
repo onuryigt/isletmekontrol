@@ -388,6 +388,8 @@ export class AiService {
         : this.orderedModels(settings.modelOrder);
       return {
         greeting: greetingFor(now),
+        /** Kişi birden çok şubeyi görüyor; ekran genel merkez metniyle karşılar. */
+        manyBranches,
         driver: this.provider.driver,
         providerAvailable: available,
         ownKey: own,
