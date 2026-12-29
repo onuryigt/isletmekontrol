@@ -270,6 +270,49 @@ const row = (n: number, over: Partial<ReceiptRow> = {}): ReceiptRow => ({
 });
 
 describe('önceki adisyonlar (D1-2)', () => {
+  it.each([false, true])('iadeden sonra geçmiş listesini ve net tutarı günceller (ilk yenileme hatalı: %s)', async fail => {
+    window.history.replaceState(null, '', '/satis?ekran=onceki&adisyon=r7');
+    const s = server();
+    s.routes['GET /pos/terminal/ops'] = opsOf({ viewClosedTickets: true, viewPastTickets: true });
+    const receipt = row(7, { currency: 'EUR' });
+    const ticket = {
+      ...receipt, version: 3, orderType: 'TAKEAWAY', taxTotal: 273, paidTotal: 3000, hasSale: true, refundableTotal: 3000,
+      lines: [{ id: 'l7', name: 'Çay', quantity: 2, total: 3000, unitPrice: 1500, displayTotal: 3000, children: [], refundable: { quantity: 2, amount: 3000, service: 0 } }],
+      payments: [{ id: 'p6', kind: 'CASH', name: 'Nakit', amount: 3000, status: 'SUCCESS', createdAt: receipt.closedAt }],
+    };
+    let refundedTotal = 0;
+    const amounts = () => ({ refundedTotal, netTotal: 3000 - refundedTotal });
+    s.routes['GET /pos/receipts'] = () => {
+      if (refundedTotal && fail) return reply(500, { message: 'Liste alınamadı' });
+      return { page: 1, pages: 1, total: 1, summary: { paidCount: 1, total: 3000, currency: 'EUR', ...amounts() }, rows: [{ ...receipt, ...amounts() }] };
+    };
+    s.routes['GET /pos/receipts/r7'] = () => ({ ...receipt, ...amounts(), ticket: { ...ticket, ...amounts() }, events: [], removedLines: [], priceChanges: [], can: { refund: true } });
+    s.routes['GET /pos/tickets/r7'] = ticket;
+    s.routes['POST /pos/tickets/r7/refund-preview'] = { version: 3, kind: 'FULL', amount: 3000, service: 0,
+      lines: [{ lineId: 'l7', amount: 3000, service: 0, quantity: 2 }], payments: [{ paymentId: 'p6', kind: 'CASH', amount: 3000 }] };
+    s.routes['POST /pos/tickets/r7/commands'] = () => {
+      refundedTotal = 3000;
+      return { ticket: { ...ticket, version: 4, refundedTotal, refundableTotal: 0 } };
+    };
+    const api = renderPos(s.routes);
+    await userEvent.click(await screen.findByRole('button', { name: 'İade al' }));
+    const refund = await screen.findByRole('dialog', { name: 'Adisyon #7: iade' });
+    await userEvent.click(within(refund).getAllByRole('radio')[0]);
+    await userEvent.click(await within(refund).findByRole('button', { name: 'İade et · €30,00' }));
+    await waitFor(() => expect(refundedTotal).toBe(3000));
+    expect(api.find('POST', '/pos/tickets/r7/commands')).toHaveLength(1);
+    await userEvent.click(await screen.findByRole('button', { name: 'Ayrıntıyı kapat' }));
+    if (fail) {
+      await screen.findByText(/Adisyonlar yüklenemedi/);
+      expect(screen.queryByText(/ödenen 1 adisyon/)).toBeNull();
+      fail = false;
+      await userEvent.click(await screen.findByRole('button', { name: 'Yeniden dene' }));
+    }
+    expect(await screen.findByText(/ödenen 1 adisyon/)).toHaveTextContent('net €0,00');
+    expect(await screen.findByRole('table', { name: 'Önceki adisyonlar' })).toHaveTextContent('İade €30,00 · net €0,00');
+    expect(api.find('POST', '/pos/tickets/r7/commands')).toHaveLength(1);
+  });
+
   it('tam iade edilen adisyonda brüt ödemeyi korur, iadeyi ve net tutarı belirtir', async () => {
     const s = server();
     s.routes['GET /pos/terminal/ops'] = opsOf({ viewClosedTickets: true, viewPastTickets: true });

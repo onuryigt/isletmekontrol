@@ -77,6 +77,7 @@ interface ReceiptActions {
 
 export function HistoryScreen({
   allowDates = true,
+  revision = 0,
   onAction,
   onReprint,
   open,
@@ -91,6 +92,7 @@ export function HistoryScreen({
   onClose,
 }: ReceiptActions & {
   allowDates?: boolean;
+  revision?: number;
   open: boolean;
   filter: ReceiptFilter;
   detailId: string | null;
@@ -137,6 +139,7 @@ export function HistoryScreen({
   useEffect(() => {
     if (!open) return;
     const mine = ++seq.current;
+    setData(null);
     setLoading(true);
     setError(null);
     load(query).then(
@@ -151,7 +154,7 @@ export function HistoryScreen({
         setLoading(false);
       },
     );
-  }, [open, query, load, tick]);
+  }, [open, query, load, tick, revision]);
 
   const set = useCallback((patch: Partial<ReceiptFilter>) => onFilter({ ...filter, page: 1, ...patch }), [filter, onFilter]);
   const filtered = useMemo(() => {
