@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import type { Task, TaskDay, TaskGeneralReport, TaskPoolItem, TaskRates, TaskSingleReport, TaskTemplate } from '../../api/types';
-import { ACCOUNT_ID, BRANCH_ID, type FakeRequest, ownerAccess, signedInRoutes, staffAccess } from '../../test/fakeApi';
+import { ACCOUNT_ID, BRANCH_ID, type FakeRequest, ownerAccess, reply, signedInRoutes, staffAccess } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 import { spreadTimes } from './TaskRecurrences';
 
@@ -637,4 +637,21 @@ describe('Görevler ekranı: 43. aşama', () => {
     fireEvent.click(within(confirm).getByRole('button', { name: /Arşiv/ }));
     await waitFor(() => expect(api.find('POST', '/task-recurrences/r1/archive')).toHaveLength(1));
   });
+});
+
+it('panel görev fotoğrafı açılamayınca adlandırılmış pencereden yeniden denenebilir', async () => {
+  const report = single();
+  report.occurrences[0].photos = [{ id: 'p1', itemId: null }];
+  const path = '/tasks/' + report.occurrences[0].id + '/photos/p1';
+  const { api } = renderApp('/panel/gorevler/rapor/gorev?key=' + encodeURIComponent(RULE_KEY), {
+    ...signedIn,
+    routes: { ...base(), 'GET /task-reports/single': report,
+      ['GET ' + path]: reply(404, { statusCode: 404, message: 'Görev fotoğrafı bulunamadı.' }) },
+  });
+  fireEvent.click(await screen.findByRole('button', { name: /fotoğraf 1/ }));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(screen.getByRole('dialog')).toHaveAccessibleName('Fotoğraf');
+  expect(await dialog.findByText('Görev fotoğrafı bulunamadı.')).toBeVisible();
+  fireEvent.click(dialog.getByRole('button', { name: 'Tekrar dene' }));
+  await waitFor(() => expect(api.find('GET', path)).toHaveLength(2));
 });

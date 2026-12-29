@@ -1,3 +1,4 @@
+import { ticketStateLabel } from './reportTicketState';
 import { PaymentSummary } from './PaymentSummary';
 import { MixedCurrencyNotice } from '../../../components/MixedCurrencyNotice';
 import { paymentCurrency, reportCurrency, salesCurrency } from './types';
@@ -233,7 +234,10 @@ export function Report({ data, panel = false, printing, view }: {
       <Box sx={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>
         <Typography variant="subtitle2">{t('İş günü','Business day')} · {localInput(data.from, data.timezone).replace('T',' ')} – {localInput(new Date(+new Date(data.to) - 60000).toISOString(), data.timezone).replace('T',' ')} · {data.timezone}</Typography>
         {scope && <Typography variant="subtitle1" fontWeight={700}>
-          {[scope === 'shift' ? t('Vardiyam', 'My shift') : t('Şube', 'Branch'), member, device, data.applied?.areaName].filter(Boolean).join(' · ')}
+          {[scope === 'shift' ? t('Vardiyam', 'My shift') : t('Şube', 'Branch'), member, device, data.applied?.areaName, data.applied?.ticketState && ticketStateLabel(data.applied.ticketState, t)].filter(Boolean).join(' · ')}
+        </Typography>}
+        {data.applied?.ticketState === 'OPEN' && <Typography variant="body2">
+          {t('Açık adisyonlar ciroya dahil değildir. Ödemeler ön ödemedir.', 'Open tickets are excluded from revenue. Payments are advances.')}
         </Typography>}
         {scope === 'shift' && <Typography variant="body2" color="warning.main">
           {t('Yalnız sizin vardiyanız gösteriliyor. Tüm kasalar için Şube geneli seçin.', 'Only your shift is shown. Select Whole branch for all registers.')}
@@ -284,7 +288,7 @@ export function Report({ data, panel = false, printing, view }: {
         <Button key={k} aria-pressed={key === k} variant={key === k ? 'contained' : 'outlined'}
           onClick={() => setKey(k)}>{label(groups[k])}</Button>)}
     </Box>}
-    {active === 'PRODUCTS' && data.products && <ProductSales {...common} data={data.products}
+    {active === 'PRODUCTS' && data.products && <ProductSales {...common} openTickets={data.applied?.ticketState === 'OPEN'} data={data.products}
       personal={!!member || scope === 'shift' || !!printing?.query.memberId} selection={selection} change={setSelection}
       search={search} onSearch={setSearch}/>}
     {active === 'COURIERS' && data.couriers && <CourierSales {...common} data={data.couriers}

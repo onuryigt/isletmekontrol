@@ -26,7 +26,7 @@ import { FloorScreen, PendingTickets } from './FloorScreen';
 import { useTerminalOps } from './opsHooks';
 import { useIdleHold, useIdleLock, useTerminalMenus } from './hooks';
 import { ConnectionIndicator } from './ConnectionIndicator';
-import { withLocalTickets } from './offline/localFloor';
+import { isPaymentConflict, withLocalTickets } from './offline/localFloor';
 import { readOpenTickets, watchOpenTickets } from './openTickets';
 import { useOffline } from './offline/OfflineContext';
 import { offlinePolicyOf } from './offline/runtime';
@@ -227,12 +227,12 @@ export function TerminalApp({
   const stored = permission?.owner === owner ? permission.access : 'denied';
   const access = stored === 'all' && opsState.ops?.can.viewAllTickets === false ? 'own' : stored;
   const floorView = useMemo(() => {
-    const merged = withLocalTickets(floor.floor, off.entries, off.hub.tickets);
+    const merged = withLocalTickets(floor.floor, off.entries, off.hub.tickets, id => rt.engine.knownTicket(id));
     // Bağlantı kesildiği anda ekrandaki planı da süz, sonraki yoklamayı bekleme.
     const cached = !online || !!floor.cached;
     if (!merged || (!cached && !off.entries.length && !off.hub.tickets.length)) return merged;
     return cachedFloor(merged, membershipId, access, cached, cached ? undefined : floor.floor);
-  }, [floor.floor, floor.cached, online, off.entries, off.hub.tickets, membershipId, access]);
+  }, [floor.floor, floor.cached, online, off.entries, off.hub.tickets, membershipId, access, rt]);
   const charge = opsState.ops?.policy;
   const perGuest = !!charge?.serviceChargeAuto && charge.serviceChargeType === 'PER_GUEST'
     && charge.serviceChargeValue > 0 && charge.serviceChargeOrderTypes.includes('DINE_IN');
@@ -286,6 +286,10 @@ export function TerminalApp({
         return true;
       };
       if (restricted()) return;
+      if (rt.outbox.entries().some(e => e.ticketId === t.id && isPaymentConflict(e))) {
+        off.openConflicts();
+        return;
+      }
       const local = rt.outbox.entries().find((e) => e.ticketId === t.id && e.kind === 'OPEN');
       if (local) {
         const known = await lastKnown(t.id);
@@ -317,7 +321,7 @@ export function TerminalApp({
         setNotice({ severity: 'error', text: errorText(err) });
       }
     },
-    [api, floor, onFatal, rt, lastKnown, tr],
+    [api, floor, onFatal, rt, lastKnown, tr, off.openConflicts],
   );
 
   const [linkedTicket] = useState(() => route === 'adisyon' && !destination && window.location.pathname === '/satis'
@@ -388,7 +392,7 @@ export function TerminalApp({
   const onTable = useCallback(
     (table: FloorTable, area: FloorArea) => {
       if (!table.tickets.length) return startTable(table, area);
-      if (table.tickets.length === 1 && !settings.multiTicket) return void openTicket(table.tickets[0]);
+      if (table.tickets.length === 1 && (!settings.multiTicket || table.tickets[0].paymentConflict)) return void openTicket(table.tickets[0]);
       if (!settings.multiTicket && table.tickets.every(t => t.hidden && !t.amountUnknown)) return void openTicket(table.tickets[0]);
       setChooser(table.id);
     },

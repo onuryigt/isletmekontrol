@@ -895,7 +895,7 @@ function OpenTicketRow({ ticket, label, now, membershipId, onOpen, staleMin }: {
   const warnings = ticketWarnings(ticket, now, staleMin);
   return (
     <li>
-      <ButtonBase onClick={onOpen} aria-label={`Adisyon ${ticketLabel(ticket)}, ${label}, ${fmtMoney(ticket.total)}, ${durationText(minutes)}`} sx={{ width: '100%', justifyContent: 'stretch', textAlign: 'start', px: 2, py: 1.25, borderBottom: `1px solid ${ds.line}`, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', columnGap: 1.5, rowGap: 0.25, alignItems: 'baseline', ...ring }}>
+      <ButtonBase onClick={onOpen} aria-label={`Adisyon ${ticketLabel(ticket)}, ${label}, ${fmtMoney(ticket.total)}, ${durationText(minutes)}${ticket.paymentConflict && !ticket.hidden ? ', ' + warningText('PAYMENT_CONFLICT') : ''}`} sx={{ width: '100%', justifyContent: 'stretch', textAlign: 'start', px: 2, py: 1.25, borderBottom: `1px solid ${ds.line}`, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', columnGap: 1.5, rowGap: 0.25, alignItems: 'baseline', ...ring }}>
         <Typography fontWeight={700} noWrap>
           {label}
         </Typography>

@@ -1,3 +1,4 @@
+import { ticketStateLabel } from './reportTicketState';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { IconButton, useMediaQuery, Alert, Box, Button, CircularProgress, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
@@ -12,7 +13,7 @@ import type { ReportQuery } from './ReportLists.types';
 import { localInput, type State, type Stats } from './types';
 
 type Props = { api: PosApi; state: State; memberId?: string; lock(): void };
-type Filter = Required<Omit<ReportQuery, 'scope'>>;
+type Filter = Required<Omit<ReportQuery, 'scope' | 'ticketState'>> & { ticketState: NonNullable<ReportQuery['ticketState']> | '' };
 type Request = { query: ReportQuery; filter: Filter };
 
 function branchQuery(filter: Filter): ReportQuery {
@@ -20,6 +21,7 @@ function branchQuery(filter: Filter): ReportQuery {
   for (const key of ['from', 'to', 'memberId', 'terminalId', 'areaId'] as const) {
     if (filter[key]) query[key] = filter[key];
   }
+  if (filter.ticketState) query.ticketState = filter.ticketState;
   return query;
 }
 
@@ -29,7 +31,7 @@ export function RegisterReport({ api, state, memberId, lock }: Props) {
   const [expanded, setExpanded] = useState(false);
   const dayFilter: Filter = {
     from: localInput(state.from, state.timezone), to: localInput(state.to, state.timezone),
-    memberId: '', terminalId: '', areaId: '',
+    memberId: '', terminalId: '', areaId: '', ticketState: '',
   };
   const [filter, setFilter] = useState<Filter>(dayFilter);
   const [request, setRequest] = useState<Request>(() => ({ query: { scope: state.canApprove && state.canReport ? 'branch' : 'shift' }, filter }));
@@ -63,14 +65,19 @@ export function RegisterReport({ api, state, memberId, lock }: Props) {
     let live = true;
     const params = new URLSearchParams(request.query);
     void api.drawer.get<Stats>('/reports/x?' + params).then(stats => {
-      if (live) setReady({ request, stats });
+      if (!live) return;
+      if ((stats.applied?.ticketState ?? undefined) !== request.query.ticketState) {
+        setError(t('Adisyon durumu doğrulanamadı. Raporu yenileyin.', 'Ticket status could not be verified. Refresh the report.'));
+        return;
+      }
+      setReady({ request, stats });
     }, e => {
       if (!live) return;
       setError(errorText(e));
       if (e instanceof ApiError && e.status === 401) lock();
     });
     return () => { live = false; };
-  }, [api, request, lock]);
+  }, [api, request, lock, t]);
 
   const load = (query: ReportQuery, snapshot = filter) => {
     if (query !== request.query) setExpanded(false);
@@ -100,7 +107,7 @@ export function RegisterReport({ api, state, memberId, lock }: Props) {
   const dirty = (Object.keys(filter) as (keyof Filter)[]).some(key => request.filter[key] !== filter[key]);
   const disabled = loading || legacyBusy;
   const shift = request.query.scope === 'shift';
-  const branchDay = !shift && !request.query.from && !request.query.to && !request.query.memberId && !request.query.terminalId && !request.query.areaId;
+  const branchDay = !shift && !request.query.from && !request.query.to && !request.query.memberId && !request.query.terminalId && !request.query.areaId && !request.query.ticketState;
   const changeScope = (scope: ReportQuery['scope']) => {
     setFilter(dayFilter);
     load({ scope }, dayFilter);
@@ -116,6 +123,11 @@ export function RegisterReport({ api, state, memberId, lock }: Props) {
           <MenuItem value="">{t('Tümü', 'All')}</MenuItem>
           {(i ? state.terminals : state.people).map(p => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
         </TextField>)}
+      {!!state.reportTicketStates?.length && <TextField select label={t('Adisyon durumu', 'Ticket status')} value={filter.ticketState}
+        onChange={e => setFilter({ ...filter, ticketState: e.target.value as Filter['ticketState'] })}>
+        <MenuItem value="">{t('Tümü', 'All')}</MenuItem>
+        {state.reportTicketStates.map(status => <MenuItem key={status} value={status}>{ticketStateLabel(status, t)}</MenuItem>)}
+      </TextField>}
       {!!state.reportAreas?.length && <TextField select label={t('Salon', 'Area')} value={filter.areaId}
         onChange={e => setFilter({ ...filter, areaId: e.target.value })}>
         <MenuItem value="">{t('Tümü', 'All')}</MenuItem>

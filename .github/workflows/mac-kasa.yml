@@ -1,0 +1,80 @@
+name: Mac kasası
+
+# Roof POS ve Sanal Yazıcı'yı gerçek Apple Silicon Mac'te derler, kurar, panelden yazıcı
+# ekleyip satış yapar ve PDF'leri denetler. Yalnız bu uygulama değişince ya da elle çalışır.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'apps/mac-kasa/**'
+      - '.github/workflows/mac-kasa.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  # Sunucu ve ekran derlemesi her makinede aynı çıktıyı verir ama 6 GB bellek ister;
+  # GitHub'ın Mac'inde 7 GB var. Burada derlenir, Mac'e hazır gider.
+  derleme:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: --max-old-space-size=8192
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run prisma:generate -w apps/api
+      - run: npm run build
+        env:
+          VITE_POS_DEMO: '1'
+      - run: node --test apps/mac-kasa/test/*.test.js
+      - run: tar czf derleme.tgz apps/api/dist apps/web/dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: derleme
+          path: derleme.tgz
+          compression-level: 0
+          retention-days: 1
+
+  mac:
+    needs: derleme
+    # GitHub'ın Apple Silicon makineleri sık sık dolu ve iş 15 dakikada düşüyor. İki sürüm ayrı
+    # sıraya girer; karar macos-26'nındır, macos-15 makine bulursa ikinci kanıttır.
+    strategy:
+      fail-fast: false
+      matrix:
+        makine: [macos-26, macos-15]
+    continue-on-error: ${{ matrix.makine == 'macos-15' }}
+    runs-on: ${{ matrix.makine }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run prisma:generate -w apps/api
+      - uses: actions/download-artifact@v4
+        with:
+          name: derleme
+      - run: tar xzf derleme.tgz && rm derleme.tgz
+      - run: bash apps/mac-kasa/derle.sh "$RUNNER_TEMP/dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-uygulamalari-${{ matrix.makine }}
+          path: ${{ runner.temp }}/dmg
+          compression-level: 0
+      - name: Kur, aç ve dene
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm init -y >/dev/null && npm i --no-audit --no-fund playwright@1.56.1 && npx playwright install chromium
+          cd "$GITHUB_WORKSPACE" && NODE_PATH="$RUNNER_TEMP/pw/node_modules" bash apps/mac-kasa/sina/sina.sh "$RUNNER_TEMP/dmg" "$RUNNER_TEMP/kanit"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-kanit-${{ matrix.makine }}
+          path: ${{ runner.temp }}/kanit

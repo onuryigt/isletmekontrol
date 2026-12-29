@@ -2,6 +2,12 @@ import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
 const words: Record<string, [string, string, string, string, string, string]> = {
+  "An item is no longer on the menu. The server will calculate the discount.": ["Een artikel staat niet meer op het menu. De server berekent de korting.", "Одной из позиций больше нет в меню. Сервер рассчитает скидку.", "Mahsulot menyuda yo‘q. Chegirmani server hisoblaydi.", "Pozycji nie ma już w menu. Serwer obliczy rabat.", "Un produs nu mai este în meniu. Serverul va calcula reducerea.", "Stavka više nije na meniju. Server će izračunati popust."],
+  "By category": ["Per categorie", "По категориям", "Toifa bo‘yicha", "Według kategorii", "Pe categorii", "Po kategoriji"],
+  "Missing product information. Refresh the menu.": ["Productgegevens ontbreken. Vernieuw het menu.", "Нет данных о товаре. Обновите меню.", "Mahsulot ma’lumoti yetishmayapti. Menyuni yangilang.", "Brak danych produktu. Odśwież menu.", "Lipsesc datele produsului. Actualizați meniul.", "Nedostaju podaci o proizvodu. Osvežite meni."],
+  "This discount cannot be applied to the selected items.": ["Deze korting geldt niet voor de geselecteerde artikelen.", "Эта скидка не применяется к выбранным позициям.", "Tanlangan mahsulotlarga bu chegirmani qo‘llab bo‘lmaydi.", "Nie można zastosować tego rabatu do wybranych pozycji.", "Reducerea nu se aplică produselor selectate.", "Ovaj popust ne važi za izabrane stavke."],
+  "Eligible items": ["Artikelen met korting", "Подходящие позиции", "Mos mahsulotlar", "Kwalifikujące się pozycje", "Produse eligibile", "Odgovarajuće stavke"],
+  "Items added later are excluded.": ["Later toegevoegde artikelen vallen hierbuiten.", "Позиции, добавленные позже, не учитываются.", "Keyin qo‘shilgan mahsulotlar hisobga olinmaydi.", "Pozycje dodane później nie są uwzględniane.", "Produsele adăugate ulterior sunt excluse.", "Naknadno dodate stavke nisu uključene."],
   "Cash in the till exceeds the limit. Notify the manager.": ["Er zit te veel geld in de kassa. Waarschuw de leidinggevende.", "Превышен лимит наличных в кассе. Сообщите руководителю.", "Kassadagi naqd pul limitdan oshdi. Mas’ulga xabar bering.", "Przekroczono limit gotówki w kasie. Powiadom kierownika.", "Numerarul din casă depășește limita. Anunțați responsabilul.", "Gotovina u kasi prelazi limit. Obavestite odgovorno lice."],
   "Delivery fee (included in total)": ["Bezorgkosten (inbegrepen in totaal)", "Стоимость доставки (включена в итоговую сумму)", "Yetkazib berish narxi (jami summaga kiritilgan)", "Koszt dostawy (wliczony w sumę)", "Taxă de livrare (inclusă în total)", "Cena dostave (uračunata u ukupan iznos)"],
   "Waste recorded": ["Derving geregistreerd", "Списание зарегистрировано", "Chiqit qayd etildi", "Zapisano stratę", "Pierdere înregistrată", "Otpis evidentiran"],
@@ -234,6 +240,11 @@ const words: Record<string, [string, string, string, string, string, string]> = 
   'Guests': ['Gasten','Гости','Mehmonlar','Goście','Oaspeți','Gosti'],
   'seats': ['plaatsen','мест','joy','miejsc','locuri','mesta'],
   'Opening ticket': ['Bon openen', 'Открытие счёта', 'Hisob ochilmoqda', 'Otwieranie rachunku', 'Se deschide nota', 'Otvaranje računa'],
+  'Ticket status': ['Bonstatus', 'Статус счёта', 'Hisob holati', 'Status rachunku', 'Starea notei', 'Status računa'],
+  'Closed tickets': ['Gesloten bonnen', 'Закрытые счета', 'Yopilgan hisoblar', 'Zamknięte rachunki', 'Note închise', 'Zatvoreni računi'],
+  'Items on open tickets': ['Artikelen op open bonnen', 'Позиции открытых счетов', 'Ochiq hisoblardagi mahsulotlar', 'Pozycje na otwartych rachunkach', 'Produse pe note deschise', 'Stavke na otvorenim računima'],
+  'Open tickets are excluded from revenue. Payments are advances.': ['Open bonnen tellen niet mee voor de omzet. Betalingen zijn voorschotten.', 'Открытые счета не входят в выручку. Платежи считаются авансами.', 'Ochiq hisoblar tushumga kirmaydi. To‘lovlar avans hisoblanadi.', 'Otwarte rachunki nie wliczają się do obrotu. Wpłaty są zaliczkami.', 'Notele deschise nu intră în încasări. Plățile sunt avansuri.', 'Otvoreni računi se ne računaju u promet. Uplate su avansi.'],
+  'Ticket status could not be verified. Refresh the report.': ['Bonstatus niet bevestigd. Vernieuw het rapport.', 'Не удалось проверить статус счёта. Обновите отчёт.', 'Hisob holati tasdiqlanmadi. Hisobotni yangilang.', 'Nie udało się sprawdzić statusu rachunku. Odśwież raport.', 'Starea notei nu a putut fi verificată. Actualizați raportul.', 'Status računa nije potvrđen. Osvežite izveštaj.'],
   'Open tickets': ['Open bonnen','Открытые счета','Ochiq hisoblar','Otwarte rachunki','Note deschise','Otvoreni računi'],
   'Open total': ['Open bedrag','Сумма','Jami','Suma','Total deschis','Ukupno'],
   'No open tickets.': ['Geen open bonnen.','Нет открытых счетов.','Ochiq hisob yo‘q.','Brak rachunków.','Fără note deschise.','Nema računa.'],

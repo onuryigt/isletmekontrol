@@ -50,7 +50,7 @@ type StatusFilter = 'ALL' | 'DONE' | 'OPEN' | 'LATE';
 const KEY = /^(recurrence|group|task):[0-9a-f-]{36}$/i;
 
 function Photo({ taskId, photoId, label }: { taskId: string; photoId: string; label: string }) {
-  const { url, loading } = usePhotoUrl(taskId, photoId);
+  const { url, loading, error, retry } = usePhotoUrl(taskId, photoId);
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -61,11 +61,13 @@ function Photo({ taskId, photoId, label }: { taskId: string; photoId: string; la
       >
         {url ? <Box component="img" src={url} alt="" sx={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : loading ? <CircularProgress size={16} /> : <Typography variant="caption">{translate('Foto')}</Typography>}
       </ButtonBase>
-      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="md" fullWidth aria-label={translate('Fotoğraf')}>
+      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="md" fullWidth slotProps={{ paper: { 'aria-label': translate('Fotoğraf') } }}>
         <DialogContent sx={{ p: 1, position: 'relative' }}>
           <IconButton aria-label={translate('Kapat')} onClick={() => setOpen(false)} sx={{ position: 'absolute', right: 8, top: 8, bgcolor: 'background.paper' }}>
             <CloseIcon />
           </IconButton>
+          {loading && <Box sx={{ p: 3, textAlign: 'center' }}><CircularProgress size={24} /></Box>}
+          {error && <Box sx={{ pt: 6 }}><ErrorAlert error={error} onRetry={retry} /></Box>}
           {url && <Box component="img" src={url} alt={label} sx={{ width: '100%', display: 'block', borderRadius: 1 }} />}
         </DialogContent>
       </Dialog>

@@ -411,3 +411,14 @@ it.each(['ali', undefined])('başka sekmede devredilen hesabı geç liste kesint
   await a.saveOpenTickets([{ ...old, version: 5 }, other] as never[], scope, await a.openVersions());
   expect(await reopened.ticket(old.id)).toMatchObject({ version: 5 });
 });
+
+it('çakışan kapanış yeniden açılıştan sonra da yeni tahsilata kapalı kalır', async () => {
+  const factory = new IDBFactory();
+  const box = new Outbox(createPosDb(factory));
+  const pay = await box.add(entry({ cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 2000 }, closes: true }));
+  await box.update(pay.seq, { state: 'conflict' });
+  const reopened = new Outbox(createPosDb(factory));
+  await reopened.ready;
+  expect(reopened.forTicket('t1')[0].state).toBe('conflict');
+  expect(reopened.closedTickets().has('t1')).toBe(true);
+});

@@ -39,6 +39,8 @@ export interface OpsReason {
 export type DiscountScope = 'ANY' | 'LINE' | 'TICKET';
 
 export interface OpsDiscount {
+  categoryRates?: { categoryId: string; value: number }[];
+  nameI18n?: Record<string, string>;
   id: string;
   name: string;
   type: DiscountType;

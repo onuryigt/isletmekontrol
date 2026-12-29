@@ -199,9 +199,14 @@ function enqueue(jobs: TillJob[], store: Store, now: () => number, out: Record<s
   for (const id of pending.keys()) reserved[id] = { ...unknown(), waiting: true };
   let saved = false;
   try {
+    // Kasa.cs LocalRead kuyruğu boşalttıktan sonra zamanı da içeren zarfı
+    // denetler. Sınırı aşacak eklemeyi iki depo kaydına da dokunmadan reddet.
+    const next = JSON.stringify([...queue, ...pending.values()]);
+    const envelope = JSON.stringify({ now: now(), jobs: [] }).length - 2;
+    if (next.length + envelope > 4_000_000) throw new Error('PRINT_QUEUE_TOO_LARGE');
     store.setItem(RESULT_KEY, JSON.stringify(reserved));
     saved = true;
-    store.setItem(QUEUE_KEY, JSON.stringify([...queue, ...pending.values()]));
+    store.setItem(QUEUE_KEY, next);
   } catch {
     if (saved) {
       try { store.setItem(RESULT_KEY, JSON.stringify(previous)); } catch { /* belirsiz kalır */ }

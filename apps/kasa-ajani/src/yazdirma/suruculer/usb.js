@@ -6,6 +6,7 @@
 //   Baytlar geçici dosyaya yazılıp yazdırma kuyruğuna ham (RAW) gönderilir; paylaşım
 //   açmak gerekmez. `"yontem": "paylasim"` verilirse eski yol kullanılır: "usbAd" paylaşım
 //   adıdır ve `cmd /c copy /b <dosya> \\localhost\MUTFAK` çalışır.
+// - macOS: "usbAd" Mac'te kurulu yazıcının (CUPS kuyruğunun) adıdır. Baytlar `lp -o raw` ile gider.
 // - Diğer sistemler: UNSUPPORTED (ağ yazıcısı ya da Linux aygıt yolu kullanın).
 import { execFile } from 'node:child_process';
 import { open, rm, writeFile } from 'node:fs/promises';
@@ -84,6 +85,31 @@ export function createUsbDriver(p, o = {}) {
             writeTimeoutMs,
             'DELIVERY_UNKNOWN',
             `Windows yazıcısı ${Math.round(writeTimeoutMs / 1000)} sn içinde yanıt vermedi.`,
+          );
+        } finally {
+          await rm(file, { force: true });
+        }
+        return;
+      }
+      if (platform === 'darwin') {
+        // Ad seçenek gibi okunmasın; CUPS adında boşluk, "/" ve "#" olamaz.
+        if (!/^[^\s\-/#][^\s/#]{0,126}$/.test(target)) throw new PrintError('DRIVER_ERROR', `Yazıcı adı geçersiz: "${target}".`);
+        const file = join(tmpdir(), `kasa-ajani-${randomBytes(6).toString('hex')}.bin`);
+        await writeFile(file, bytes, { mode: 0o600 });
+        try {
+          await withTimeout(
+            new Promise((resolve, reject) => {
+              exec('/usr/bin/lp', ['-d', target, '-o', 'raw', file], { env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' } }, (err, _stdout, stderr) => {
+                if (!err) return resolve();
+                const text = `${stderr ?? ''}`.trim().slice(0, 200) || err.message;
+                if (/does not exist|unknown destination/i.test(text)) return reject(new PrintError('NO_PRINTER', `Mac'te "${target}" adlı yazıcı kurulu değil.`));
+                if (/not accepting/i.test(text)) return reject(new PrintError('OFFLINE', `"${target}" yazıcısı duraklatılmış.`));
+                reject(new PrintError('DELIVERY_UNKNOWN', `Mac yazıcısına gönderilemedi ("${target}"): ${text}`));
+              });
+            }),
+            writeTimeoutMs,
+            'DELIVERY_UNKNOWN',
+            `Mac yazıcısı ${Math.round(writeTimeoutMs / 1000)} sn içinde yanıt vermedi.`,
           );
         } finally {
           await rm(file, { force: true });

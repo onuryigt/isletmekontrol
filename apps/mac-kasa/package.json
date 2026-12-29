@@ -1,0 +1,6 @@
+{
+  "name": "mac-kasa",
+  "private": true,
+  "type": "module",
+  "description": "Roof POS Mac uygulaması ve Sanal Yazıcı"
+}

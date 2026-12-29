@@ -1,0 +1,37 @@
+ROOF POS • MAC KASASI (APPLE SILICON)
+
+Kurulum
+1. Roof POS simgesini yanındaki Applications klasörüne sürükleyin.
+2. Uygulamalar klasöründen açın. Uygulama henüz Apple onaylı değildir; Mac ilk
+   açılışta engeller. Sistem Ayarları › Gizlilik ve Güvenlik sayfasının altındaki
+   Yine de Aç düğmesine basın ve Mac parolanızı girin. Bu bir kez gerekir.
+
+Sıfırdan işletme kur
+Boş başlar. Yeni müşteri gibi kaydolur, menüyü, masaları, ekibi ve yazıcıları
+kendiniz kurarsınız. Veriler bu Mac'te kalır. E-postalar dışarı gitmez;
+doğrulama kodunuz üstteki Gelen kutusu düğmesindedir. Yapay zekâ için kendi
+Claude, OpenAI ya da Gemini API anahtarınızı girin; anahtar yoksa asistan yalnız
+örnek yanıt gösterir. Panelde Satış ekranı › Terminaller sayfasındaki "Bu cihazı
+terminal yap" düğmesi Kasa sekmesini açar.
+
+Örnek işletme
+Bu Mac'te hazır bir lokanta açar. İnternet ve hesap istemez. İlk açılış bir iki
+dakika sürebilir. Kasa PIN'i pencerenin sağ üstünde yazar. Ödemeler, kart ve
+yazarkasa gerçek değildir. Baştan başlamak için
+İşletme menüsünden Bu Mac'teki işletmeyi sıfırla seçilir.
+
+roofpos.com hesabım
+İnternetteki hesabınızı açar. Kasa eşlenene kadar Kasa sekmesinde Kayıt ol, Giriş
+yap ve Eşleme kodum var seçenekleri durur.
+
+İşletmeyi değiştirmek için pencerenin sol üstündeki listeyi kullanın.
+
+Yazıcılar
+Yönetim paneli sekmesinde Mutfak ve yazıcılar › Yazıcılar sayfasından eklenir.
+Ağ yazıcısında Bağlantı Ethernet ve yazıcının IP adresi, Mac'e USB ile bağlı
+yazıcıda Mac'teki yazıcı adı yazılır. Yeni yazıcı en geç 15 saniyede görülür.
+Fişler Roof POS açıkken basılır.
+
+Sınırlar
+İnternet kesilince fişi yerelden basma ve ana kasa bağlantısı yalnız Windows
+kasasındadır. Uygulama kendini güncellemez.

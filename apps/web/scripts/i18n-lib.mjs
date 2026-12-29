@@ -77,6 +77,7 @@ export const POS_PANEL_FILES = [
   'pages/pos/drawer/PaymentSummary.tsx',
   'pages/pos/drawer/Report.tsx',
   'pages/pos/drawer/ReportLists.tsx',
+  'pages/pos/drawer/reportTicketState.ts',
   'pages/pos/payment/useApproval.tsx',
   'pages/pos/rolePresets.ts',
 ];

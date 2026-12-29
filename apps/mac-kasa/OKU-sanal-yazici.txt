@@ -1,0 +1,16 @@
+SANAL YAZICI (APPLE SILICON)
+
+Ağ fişi yazıcısı gibi davranır. Kâğıda basmak yerine her yazdırmada bir PDF
+oluşturur. Roof POS'tan ayrı bir uygulamadır.
+
+Kurulum
+1. Sanal Yazici simgesini Applications klasörüne sürükleyin.
+2. Uygulamalar klasöründen açın. Mac engellerse Sistem Ayarları › Gizlilik ve
+   Güvenlik sayfasının altındaki Yine de Aç düğmesine basın.
+
+Kullanım
+1. Yazıcı ekleyin, örneğin Kasa 9100, Mutfak 9101, Bar 9102.
+2. Panelde Yazıcılar sayfasında aynı yazıcıyı ekleyin: Bağlantı Ethernet,
+   IP 127.0.0.1, Port buradaki kapı.
+3. Durum menüsünden Kâğıt bitti, Kapak açık ya da Kapalı seçerek arıza deneyin.
+PDF'ler ev klasörünüzdeki Sanal Yazıcı klasöründe durur.
