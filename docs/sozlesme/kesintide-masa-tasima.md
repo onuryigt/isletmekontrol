@@ -26,9 +26,11 @@ Kuyruktaki komut, bugünkü `MOVE_TABLE` ile aynı uçlardan gider (`/pos/replay
 
 - Adisyon eski masasında kalır. Ekran kaydı düşürür, `dropped.message` metnini gösterir ve eşitleme günlüğüne yazar.
 - Görülebilen kodlar: `TABLE_OCCUPIED`, `POS_TABLE_MOVED`, `POS_TABLE_SAME`, `POS_AREA_HIDDEN`, `POS_APPROVAL_REQUIRED`, `POS_NO_APPROVER`, `TICKET_LOCKED`, `TICKET_CLOSED`, `POS_TABLE_SALES_OFF`. Bilinmeyen kod da aynı biçimde ele alınır.
+- **Dolu masa:** `TABLE_OCCUPIED` yalnız kasada çoklu adisyon kapalıyken döner; açıkken taşıma dolu masaya da uygulanır, bugünkü gibi. Aynı masa `POS_TABLE_SAME`. Masasız satışa geri taşıma `MOVE_TABLE` ile yapılamaz; `tableId` boşsa `POS_COMMAND_INVALID` ile düşer, ekran bu seçeneği sunmaz.
 - Aynı paketteki sonraki işlemler sürer. Cihaz onların `version` değerini taşıma uygulanmış gibi yazar; sunucu düşen her taşıma için bir eksiltir. Sonraki pakette `ticket.version` esas alınır.
 - `TICKET_VERSION`, oturum (401), zaman aşımı ve sunucu hataları `error` kalır: taşıma, güncel sürümle ve aynı `clientOpId`, `fromTableId` ile yeniden gönderilir.
-- Yanıtı kaybolan düşmüş taşıma yeniden gelirse baştan denenir; masa o arada boşaldıysa uygulanır.
+- **A→B→C:** aynı pakette A→B düşerse sunucu B→C'nin `fromTableId` değerini gerçek masayla (A) değiştirir; adisyon C'ye gider. Ayrı pakette bunu ekran yapar: `dropped` gelince kuyruktaki sonraki taşımanın `fromTableId` değerini `ticket.tableId` ile yeniler. Nakit iki durumda da işlenir.
+- **Yanıt kaybı:** `dropped` saklanmaz ve ayrı bir durum sorgusu yoktur. Aynı paket yeniden gönderilir: uygulanmış işlemler `duplicate` olur, düşmüş taşıma baştan denenir. Adisyon kapanmışsa yeniden `dropped` döner. Açıksa ve sürümü ilerlemişse `TICKET_VERSION` gelir; ekran güncel sürümle, aynı `fromTableId` ile yeniden gönderir. Güncel masa her yanıtta `ticket.tableId`.
 - `/pos/tickets/:id/commands` ucunda davranış değişmez: hata döner.
 
 ## Ana kasa

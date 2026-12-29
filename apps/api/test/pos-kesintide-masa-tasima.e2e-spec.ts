@@ -79,6 +79,20 @@ describe('Kesintide masa taşıma', () => {
     }
   });
 
+  it('iki kez taşınan adisyonda ilki düşerse ikincisi gerçek masadan uygulanır; yinelenen paket nakdi bir kez yazar', async () => {
+    // M3 dolu (önceki deneme).
+    const t: Tkt = await s.ticket(s.M(), [pide], { table: 'M4' });
+    const ops = [move(t, 'M3'), move({ ...t, version: t.version + 1, tableId: s.tables.M3 }, 'M5'), pay(t.version + 2)];
+    const r = await replay(s.M, t.id, ...ops);
+    expect(r.map((x: { status: string; dropped?: { code: string } }) => [x.status, x.dropped?.code])).toEqual([['ok', 'TABLE_OCCUPIED'], ['ok', undefined], ['ok', undefined]]);
+    expect(await get(t.id)).toMatchObject({ status: 'PAID', tableId: s.tables.M5 });
+    // Yanıt kaybolmuş gibi aynı paket: düşen taşıma yeniden düşer, ötekiler tekrar sayılır.
+    const again = await replay(s.M, t.id, ...ops);
+    expect(again.map((x: { status: string; dropped?: object }) => [x.status, !!x.dropped])).toEqual([['ok', true], ['duplicate', false], ['duplicate', false]]);
+    expect((await k.db.query('SELECT count(*)::int AS n FROM pos_ticket_payments WHERE ticket_id = $1', [t.id])).rows[0].n).toBe(1);
+    expect(await get(t.id)).toMatchObject({ status: 'PAID', tableId: s.tables.M5 });
+  });
+
   it('sürüm değişmişse taşıma düşmez, çakışma döner; internet varken ret bugünkü gibi', async () => {
     const t: Tkt = await s.ticket(s.M(), [pide], { table: 'M7' });
     const [stale, next] = await replay(s.M, t.id, move({ ...t, version: t.version - 1 }, 'M8'), pay(t.version));
