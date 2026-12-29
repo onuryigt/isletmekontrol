@@ -20,6 +20,7 @@ export default { name: 'zyx34', title: 'Ödeme düğmesinde servis ücreti', tim
   await devam(); await yaz('servis uygulandı (165)'); await a.getByRole('dialog').last().getByRole('button', { name: 'Vazgeç' }).first().click().catch((e) => t.log('vazgeç ' + e.message.slice(0, 60))); await sleep(1200); await yaz('vazgeçince');
   await bas('Servisli nakit'); await devam(); await yaz('servis zaten varken'); await al();
   await ekle(); await bas('İndirim ve servis'); await devam(); await yaz('indirim ve servis (82,50)'); await al();
-  await ekle(); await bas('Servissiz nakit'); await devam(); await yaz('servis yokken kaldır'); await al();
+  await ekle(); await bas('Servissiz nakit'); await devam(); await yaz('servis yokken kaldır (150)'); await al();
+  await ekle(); await bas('Servisli nakit'); await devam(); await yaz('servis eklendi (165)'); await a.getByRole('dialog').last().getByRole('button', { name: 'Vazgeç' }).first().click(); await sleep(1200); await bas('Servissiz nakit'); await yaz('kaldırma onayı'); await devam(); await yaz('servis varken kaldır (150)'); await al();
   t.log(JSON.stringify(await sql('SELECT kind, amount, status FROM pos_ticket_payments WHERE account_id=$1 ORDER BY created_at', [accountId])));
 } };
