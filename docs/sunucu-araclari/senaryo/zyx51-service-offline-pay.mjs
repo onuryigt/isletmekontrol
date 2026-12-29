@@ -5,10 +5,10 @@ import { addMudur } from '../lib/mudur.mjs';
 import { addItem, enterPin, goFloor, noPendingLines, openTable, pair, sel, sleep, until, waitOfflineReady } from '../lib/pos.mjs';
 import { seed } from '../lib/seed.mjs';
 export default { name: 'zyx51', title: 'Servis ücretiyle kesintide ödeme', timeoutMs: 280_000, async run(t) {
-  for (const [tur, deger] of [['PERCENT', 1250], ['FIXED', 1500], ['PER_GUEST', 700]].filter((y) => !process.env.TUR || y[0] === process.env.TUR)) {
+  for (const [tur, deger] of [['PERCENT', 1250], ['FIXED', 1500], ['PER_GUEST', 700], ['NONE', 0]].filter((y) => !process.env.TUR || y[0] === process.env.TUR)) {
     const s = await seed(); const { businessId, branchId } = s.owner; const api = ownerApi(s.owner); await addMudur(api, branchId);
     await api.put('/pos/settings', { businessId, settings: { askGuestCount: tur === 'PER_GUEST' } });
-    await api.put('/pos/ops/policy', { businessId, serviceChargeType: tur, serviceChargeValue: deger, serviceChargeAuto: true, serviceChargeOrderTypes: ['DINE_IN'], allowedDiscountRates: [], onlyDefinedDiscounts: false, accountsEnabled: true });
+    await api.put('/pos/ops/policy', { businessId, serviceChargeType: tur, serviceChargeValue: deger, serviceChargeAuto: tur !== 'NONE', serviceChargeOrderTypes: ['DINE_IN'], allowedDiscountRates: [], onlyDefinedDiscounts: false, accountsEnabled: true });
     const { page: a, context } = await t.newDevice(tur); a.setDefaultTimeout(9000); await a.goto('/kasa'); await pair(a, s.terminals[0].code).catch(() => {}); await enterPin(a, 'Mine Müdür', '8642'); await sleep(1500);
     const yaz = async (e) => t.log(`${tur} ${e} ` + JSON.stringify((await a.locator('[role=dialog],[role=alert]').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').slice(0, 230)).filter(Boolean)) + JSON.stringify(await sql('SELECT total, service_charge_total sc, status, paid_total od FROM pos_tickets WHERE branch_id=$1 ORDER BY opened_at', [branchId])));
     await sel.table(a, 'Masa 1').click(); await sleep(900); const ac = a.getByRole('button', { name: 'Masayı aç' }); const uc = a.getByRole('dialog').getByText('3', { exact: true }); if (await uc.count()) { await uc.click(); await sleep(300); if (await ac.count()) await ac.click(); } await sleep(1200);

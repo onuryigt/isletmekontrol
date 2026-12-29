@@ -32,6 +32,10 @@ export default { name: 'zyx47', title: 'İndirim eşleşmesi, rastgele', timeout
     const d = inds[r(inds.length)]; const once = v; if (!(await cmd({ type: 'DISCOUNT', discountId: d.id, ...(d.noteRequired ? { reasonNote: 'x' } : {}) }))) continue; n++; say['ok ' + d.name] = (say['ok ' + d.name] ?? 0) + 1;
     if (!uyar(v, d, once) || !uyar(v, d)) { kotu++; if (kotu < 6) t.log('UYUŞMADI ' + d.name + ' ' + iz + ' ' + JSON.stringify({ kisi: v.guestCount, eksik: v.needsGuestCount, servis: v.serviceCharge, once: once.serviceCharge,  total: v.total, sc: v.serviceChargeTotal, promo: v.promoTotal, treat: v.treatTotal, discount: v.discount, lines: v.lines.slice(0, 2).map((l) => [l.name, l.quantity, l.displayTotal, l.netTotal, l.promo?.amount, !!l.treat, l.discount?.name, l.discount?.amount, l.paidQuantity]) })); }
     if (inds.some((o) => o.id !== d.id && uyar(v, o))) t.log('YANLIŞ EŞLEŞME ' + d.name);
+    // İndirimden sonra ikram, iptal ve yeni ürün: görünüm yine tutarlı kalmalı (indirimli satırın ikramı dahil).
+    if (r(3) === 0) { const l = v.lines.filter((y) => !y.treat); if (l.length > 1) await cmd({ type: 'TREAT', lineId: l[r(l.length)].id, quantity: 1, reason: 'Sadık müşteri' }); }
+    if (r(3) === 0 && v.lines.length > 1) await cmd({ type: 'VOID_LINE', lineId: v.lines[0].id, quantity: 1, reason: 'Yanlış giriş' });
+    if (r(3) === 0) await cmd({ type: 'ADD_ITEM', menuItemId: id(urun[r(5)]), quantity: 1, options: [] });
   }
   t.log(`görünüm ${bakilan}, ödemeyi durduran ${engel}`); t.log(`denenen ${n}, uyuşmayan ${kotu}, redler ${JSON.stringify(say)}`); if (kotu) throw new Error('uyuşmayan ' + kotu);
 } };
