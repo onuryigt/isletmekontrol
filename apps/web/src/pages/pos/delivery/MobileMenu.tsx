@@ -293,7 +293,7 @@ function TagFilter({ tags, value, onChange, lang }: { tags: GuestTag[]; value: s
   </div>;
 }
 interface Quote { tips?: { percent: number; amount: number }[]; tipOptions?: { kind: 'PERCENT' | 'AMOUNT'; options: { value: number; amount: number }[]; default: number | null }; subtotal: number; discount: number; service: number; total: number | null; amounts?: number[]; suggestions?: string[]; loyalty?: LoyaltyQuote }
-export function GuestMenu({ menu: m, api, reset, onStep }: { menu: Menu; api: Client; reset?: () => void; onStep?: (step: KioskStep) => void }) {
+export function GuestMenu({ menu: m, api, reset, onStep, onLanguage }: { onLanguage?: (lang: string) => void; menu: Menu; api: Client; reset?: () => void; onStep?: (step: KioskStep) => void }) {
   const [session] = useState(() => m.session ?? newOpId());
   const [lang, setLang] = useState('tr');
   const w = guestWords(lang);
@@ -468,7 +468,7 @@ export function GuestMenu({ menu: m, api, reset, onStep }: { menu: Menu; api: Cl
       {q.cover && <img className="cover" src={API_BASE + q.cover} alt="" />}
       <header className="row spread">{q.logo && <img alt="" src={API_BASE + q.logo} className="photo" />}
         <h1>{m.name} {m.table && '· ' + m.table}</h1>
-        <select aria-label={w.language} value={lang} onChange={e => setLang(e.target.value)}>{langs.map(l => <option value={l} key={l} lang={l}>{ownName(l)}</option>)}</select>
+        <select aria-label={w.language} value={lang} onChange={e => { setLang(e.target.value); onLanguage?.(e.target.value); }}>{langs.map(l => <option value={l} key={l} lang={l}>{ownName(l)}</option>)}</select>
       </header>
       {reset && <div className="row">
         <button disabled={busy} onClick={reset}>{w.cancel}</button>

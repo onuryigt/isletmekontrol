@@ -1,24 +1,13 @@
+import { guestWords } from './guestWords';
 import { useEffect, useState } from 'react';
 
 // Ortak cihazda kullanıcı girdisi, hesap bilgisi ve sunucu mesajı okunmaz.
-const prompts = {
-  welcome: 'Siparişe başla düğmesine dokunun.',
-  closed: 'Şu anda sipariş alınamıyor.',
-  place: 'Burada yemek veya paket için seçim yapın.',
-  member: 'Üye girişini tamamlayın veya menüye geri dönün.',
-  home: 'Bir kategori ya da ürün seçin veya tüm menüyü açın.',
-  menu: 'Ürünü bulun. Sepete ekle veya ayrıntılar düğmesine dokunun.',
-  option: 'Ürün seçeneklerini kontrol edin.',
-  name: 'Sipariş için adınızı girin.',
-  number: 'İstenen masa veya işaretçi numarasını girin.',
-  check: 'Devam etmek için ekrandaki uyarıyı kontrol edin.',
-  points: 'Devam etmek için puan seçimini tamamlayın.',
-  basket: 'Sepeti kontrol edin. Siparişi tamamlamak için gönder düğmesine dokunun.',
-  track: 'Sipariş durumunu ekrandan takip edin. Bitirdiğinizde yeni sipariş düğmesine dokunun.',
-};
-export type KioskStep = keyof typeof prompts;
+export type KioskStep = 'welcome' | 'closed' | 'place' | 'member' | 'home' | 'menu' | 'option' | 'name' | 'number' | 'check' | 'points' | 'basket' | 'track';
 
-export function KioskVoice({ step }: { step: KioskStep | undefined }) {
+export function KioskVoice({ step, lang = 'tr' }: { step: KioskStep | undefined; lang?: string }) {
+  const words = guestWords(lang);
+  const prompts = words.prompts;
+  const code = lang.toLowerCase().split(/[-_]/)[0];
   const [voice, select] = useState<SpeechSynthesisVoice>();
   const [on, toggle] = useState(false);
   const [failed, fail] = useState(false);
@@ -27,7 +16,7 @@ export function KioskVoice({ step }: { step: KioskStep | undefined }) {
     if (!synth || typeof SpeechSynthesisUtterance !== 'function') return;
     function refresh() {
       try {
-        const local = synth.getVoices().find(v => v.localService && /^tr([-_]|$)/i.test(v.lang));
+        const local = synth.getVoices().find(v => v.localService && v.lang.toLowerCase().split(/[-_]/)[0] === code && (code === 'tr' || words !== guestWords('tr')));
         select(local);
         if (!local) toggle(false);
       } catch { select(undefined); toggle(false); }
@@ -35,7 +24,7 @@ export function KioskVoice({ step }: { step: KioskStep | undefined }) {
     refresh();
     synth.addEventListener?.('voiceschanged', refresh);
     return () => synth.removeEventListener?.('voiceschanged', refresh);
-  }, []);
+  }, [code, words]);
   useEffect(() => {
     if (!on || !voice || !step) return;
     const synth = window.speechSynthesis;
@@ -52,10 +41,10 @@ export function KioskVoice({ step }: { step: KioskStep | undefined }) {
       active = false;
       try { synth.cancel(); } catch { /* Ses sürücüsü kapanmış olabilir. */ }
     };
-  }, [on, voice, step]);
+  }, [on, voice, step, prompts]);
   if (!voice) return null;
   return <>
-    <button aria-pressed={on} onClick={() => { fail(false); toggle(!on); }}>Sesli yönlendirme</button>
-    {failed && <small role="status">Ses açılamadı.</small>}
+    <button aria-pressed={on} onClick={() => { fail(false); toggle(!on); }}>{words.voice}</button>
+    {failed && <small role="status">{words.failed}</small>}
   </>;
 }
