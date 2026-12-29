@@ -274,7 +274,7 @@ export function Reports({ api, convert, download }: {
       <div className="card">{translate('Ürün tıklaması')}<p className="amount">{t.clicks}</p><small>{translate('Açılış başına {n}', { n: t.opens ? numberFormat({ minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(t.clicks / t.opens) : '—' })}</small></div>
       <div className="card">{translate('Ortalama puan')}<p className="amount">{t.avgStars == null ? '—' : numberFormat().format(t.avgStars) + ' / 5'}</p><small>{translate('{n} görüş', { n: t.feedback })}</small></div>
       <div className="card">{translate('Tavsiye oranı')}<p className="amount">{t.recommendBp == null ? '—' : fmtPct(t.recommendBp / 100, 2)}</p><small>🙂 {t.moods.GOOD} · 😐 {t.moods.OK} · 🙁 {t.moods.BAD}</small></div>
-      <div className="card">{translate('Şikâyete dönen')}<p className="amount">{t.complaints}</p><small><Link className="link" to="/panel/satis-ekrani/sikayetler">{translate('Şikâyetlere git')}</Link></small></div>
+      <div className="card">{translate('Şikâyete dönen')}<p className="amount">{t.complaints}</p><div className="row"><Link className="link" to="/panel/satis-ekrani/sikayetler">{translate('Şikâyetlere git')}</Link></div></div>
     </div>}
     {ready && r && shown && <div className="grid">
       <section className="card stack"><div className="row spread"><h2>{translate('Misafir görüşleri')}</h2>
@@ -282,7 +282,7 @@ export function Reports({ api, convert, download }: {
         {!!r.feedback?.length && <div className="row" role="group" aria-label={translate('Görüş süzgeci')}>
           {([['ALL', translate('Tümü')], ...(r.totals?.unseen === undefined ? [] : [['UNSEEN', translate('Görülmemiş ({n})', { n: r.totals.unseen })] as const]), ['NEGATIVE', translate('Olumsuz')], ['COMMENT', translate('Yorumlu')]] as const).map(([k, label]) => <button type="button" key={k} aria-pressed={show === k} onClick={() => setShow(k)}>{label}</button>)}
         </div>}
-        <small>{translate('Soru bazlı sonuçlar için')} <a className="link" href={panelPath + 'formlar'}>{translate('Geri bildirim formları')}</a>.</small>
+        <div className="row"><small>{translate('Soru bazlı sonuçlar için')}</small> <a className="link" href={panelPath + 'formlar'}>{translate('Geri bildirim formları')}</a></div>
         {!r.feedback?.length && <p>{translate('Bu aralıkta görüş yok. Görüşler QR menüdeki “Geri bildirim ver” düğmesinden gelir.')}</p>}
         <SeenAll rows={list} asOf={source?.asOf} seen={seen} />
         {seen.message}
@@ -294,7 +294,7 @@ export function Reports({ api, convert, download }: {
           <p>{entry.stars && entry.stars + ' / 5 ★'} {entry.mood && translate(moods[entry.mood])}
             {entry.recommend != null && ' · ' + (entry.recommend ? translate('Tavsiye ediyor') : translate('Tavsiye etmiyor'))}</p>
           {entry.comment}
-          {entry.complaint ? <p><Link className="link" to="/panel/satis-ekrani/sikayetler">{translate('Şikâyet #{n}', { n: entry.complaint.number })}</Link></p>
+          {entry.complaint ? <div className="row"><Link className="link" to="/panel/satis-ekrani/sikayetler">{translate('Şikâyet #{n}', { n: entry.complaint.number })}</Link></div>
             : convert && entry.id && <p><button type="button" disabled={busy === entry.id} onClick={() => void toComplaint(entry.id!)}>{translate('Şikâyete çevir')}</button></p>}
           <SeenLine id={entry.id} entry={entry} timezone={r.timezone} asOf={source?.asOf} seen={seen} />
         </article>)}
@@ -306,10 +306,10 @@ export function Reports({ api, convert, download }: {
         <p>{translate('Ortalama çağrı yanıtı')} · {translate('{n} sn', { n: r.answerSeconds ?? '—' })}</p>
       </section>
       {!!shown.categories?.length && <section className="card"><div className="row spread"><h2>{translate('Kategori ilgisi')}</h2>{csv('categories', translate('Kategori ilgisi'))}</div>
-        <table><thead><tr><th>{translate('Kategori')}</th><th>{translate('Tıklama')}</th><th>{translate('Pay')}</th></tr></thead><tbody>{shown.categories.map(c => <tr key={c.name ?? '-'}><td>{c.name ?? translate('Kategorisiz')}</td><td>{c.clicks}</td><td>{fmtPct(c.shareBp / 100, 2)}</td></tr>)}</tbody></table>
+        <div className="scroll" role="region" aria-label={translate('Kategori ilgisi')} tabIndex={0}><table><thead><tr><th>{translate('Kategori')}</th><th>{translate('Tıklama')}</th><th>{translate('Pay')}</th></tr></thead><tbody>{shown.categories.map(c => <tr key={c.name ?? '-'}><td>{c.name ?? translate('Kategorisiz')}</td><td>{c.clicks}</td><td>{fmtPct(c.shareBp / 100, 2)}</td></tr>)}</tbody></table></div>
       </section>}
       <section className="card"><div className="row spread"><h2>{translate('Saatlik QR trafiği')}</h2>{csv('hours', translate('Saatlik QR trafiği'))}</div>
-        <table><thead><tr><th>{translate('Saat')}</th><th>{translate('Açılış|menü')}</th><th>{translate('Ürün tıklaması')}</th><th>{translate('Pay')}</th><th>{translate('Açılışta masa doluluğu')}</th></tr></thead><tbody>{shown.hours.map(h => <tr key={h.hour}><td>{h.hour}.00</td><td>{h.opens}</td><td>{h.clicks}</td><td>{h.shareBp == null ? '—' : fmtPct(h.shareBp / 100, 2)}</td><td>{h.occupancyBp == null ? '—' : fmtPct(h.occupancyBp / 100, 2)}</td></tr>)}</tbody></table>
+        <div className="scroll" role="region" aria-label={translate('Saatlik QR trafiği')} tabIndex={0}><table><thead><tr><th>{translate('Saat')}</th><th>{translate('Açılış|menü')}</th><th>{translate('Ürün tıklaması')}</th><th>{translate('Pay')}</th><th>{translate('Açılışta masa doluluğu')}</th></tr></thead><tbody>{shown.hours.map(h => <tr key={h.hour}><td>{h.hour}.00</td><td>{h.opens}</td><td>{h.clicks}</td><td>{h.shareBp == null ? '—' : fmtPct(h.shareBp / 100, 2)}</td><td>{h.occupancyBp == null ? '—' : fmtPct(h.occupancyBp / 100, 2)}</td></tr>)}</tbody></table></div>
       </section>
     </div>}
   </div>;

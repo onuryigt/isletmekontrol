@@ -66,7 +66,7 @@ function FormList({ api, notice, open }: { api: Client; notice: string; open: (v
       <p className="hint">{translate('Misafir QR menüde aynı anda bu şubenin tek etkin formunu görür. Etkin form yoksa standart form (yıldız, ruh hali, tavsiye, yorum) gösterilir.')}</p></div>
       <button type="button" data-tour="g-geri-bildirim-yeni" onClick={() => open({ mode: 'edit' })}>{translate('Yeni form')}</button></div>
     <p className="card" role="note" data-tour="g-geri-bildirim-etkin">{active ? <>{translate('Misafire gösterilen form')}: <strong>{active.name}</strong></> : translate('Şu an standart form gösteriliyor.')}</p>
-    {!!data.unseen && <p>{translate('Bu şubede görülmemiş {n} görüş var.', { n: data.unseen })} <a className="link" href={panelPath + 'rapor'}>{translate('Görüşleri aç')}</a></p>}
+    {!!data.unseen && <div className="row"><span>{translate('Bu şubede görülmemiş {n} görüş var.', { n: data.unseen })}</span> <a className="link" href={panelPath + 'rapor'}>{translate('Görüşleri aç')}</a></div>}
     {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
     {!data.forms.length && <div className="card stack"><p>{translate('Henüz form yok. Yeni form oluşturup sorularınızı sıralayın, sonra “Misafire aç” ile yayınlayın.')}</p></div>}
     <div className="grid">{data.forms.map(f => <article key={f.id} className="card stack" aria-label={f.name}>
