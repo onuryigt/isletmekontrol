@@ -250,6 +250,7 @@ const dict: Dictionary = {
   'Önce ürün ekleyin': 'Add a product first',
   'Önceki belge': 'Previous document',
   'Önceki soru': 'Previous question',
+  'Öne çıkan': 'Featured',
   'Öne çıkar': 'Feature',
   'Öneriyi hazırla': 'Prepare advice',
   'Örneğin Bahçe ya da Üst kat. Fişte ağ adından önce yazılır.': 'For example Garden or Upstairs. It is printed before the network name on the receipt.',
