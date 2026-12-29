@@ -410,13 +410,14 @@ export class ShiftSuggestService {
       await this.plannerBranch(tx, access, branchId);
       const rows = await tx.shiftSuggestionRun.findMany({
         where: { branchId, ...(weekStart ? { weekStart: new Date(`${weekStart}T00:00:00.000Z`) } : {}) },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: 20,
       });
       const userIds = [...new Set(rows.flatMap((r) => [r.createdById, r.undoneById].filter((x): x is string => !!x)))];
       const users = userIds.length ? await tx.user.findMany({ where: { id: { in: userIds } }, select: { id: true, fullName: true } }) : [];
       const nameOf = new Map(users.map((u) => [u.id, u.fullName]));
-      const latest = await this.undoable(tx, rows, now);
+      const latest = new Set<string | null>();
+      for (const week of new Set(rows.map((r) => r.weekStart.getTime()))) latest.add(await this.undoable(tx, branchId, new Date(week), now));
       return rows.map((r) => {
         const s = r.summary as unknown as RunSummary;
         const draft = s.target === 'draft';
@@ -435,8 +436,8 @@ export class ShiftSuggestService {
           createdByName: nameOf.get(r.createdById) ?? null,
           undoneAt: r.undoneAt,
           undoneByName: r.undoneById ? (nameOf.get(r.undoneById) ?? null) : null,
-          /** Tek adımda geri alma: yalnızca geri alınacak vardiyası kalan en son öneri. */
-          canUndo: latest?.run.id === r.id,
+          /** Tek adımda geri alma: yalnızca haftanın geri alınacak vardiyası kalan en son önerisi. */
+          canUndo: latest.has(r.id),
           /** Son 8 haftanın önerisi ve en az bir hücresi ileride: yeniden taslağa açılabilir. */
           canReopen: isRecent(r.createdAt, now) && (s.items ?? []).some((i) => new Date(i.startsAt) > now),
         };
@@ -457,14 +458,14 @@ export class ShiftSuggestService {
     });
   }
 
-  /** Yeniden eskiye sıralı uygulamalardan geri alınacak kalemi olan ilki. Hepsi onaylanmış ya da silinmiş öneri öncekini kilitlemez. */
-  private async undoable(tx: Tx, runs: ShiftSuggestionRun[], now: Date) {
-    for (const run of runs) {
-      if (run.status !== 'APPLIED') continue;
-      const items = await this.removable(tx, run, now);
-      if (items.length) return { run, items };
+  /** Haftada geri alınacak vardiyası kalan en yeni öneri; liste ve geri alma aynı kuralı kullanır. Boşalmış öneri öncekini kilitlemez. */
+  private async undoable(tx: Tx, branchId: string, weekStart: Date, now: Date) {
+    const take = 20;
+    for (let skip = 0; ; skip += take) {
+      const runs = await tx.shiftSuggestionRun.findMany({ where: { branchId, weekStart, status: 'APPLIED' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip, take });
+      for (const run of runs) if ((await this.removable(tx, run, now)).length) return run.id;
+      if (runs.length < take) return null;
     }
-    return null;
   }
 
   /** Son uygulanan öneriyi geri alır: başlamamış ve değişmemiş vardiyaları siler. */
@@ -477,8 +478,7 @@ export class ShiftSuggestService {
       if (run.status !== 'APPLIED') throw new ConflictException('Bu öneri zaten geri alınmış.');
       const removable = await this.removable(tx, run, now);
       if (!removable.length) throw new ConflictException('Geri alınacak vardiya kalmadı.');
-      const newer = await tx.shiftSuggestionRun.findMany({ where: { branchId: run.branchId, status: 'APPLIED', createdAt: { gt: run.createdAt } }, orderBy: { createdAt: 'desc' }, take: 20 });
-      if (await this.undoable(tx, newer, now)) throw new ConflictException('Yalnızca en son uygulanan öneri geri alınabilir.');
+      if ((await this.undoable(tx, run.branchId, run.weekStart, now)) !== id) throw new ConflictException('Yalnızca en son uygulanan öneri geri alınabilir.');
       const summary = run.summary as unknown as RunSummary;
       if (summary.target === 'draft') {
         // Taslağa yazılmış öneri: hâlâ duran ve değişmemiş taslaklar silinir. Onaylanıp
