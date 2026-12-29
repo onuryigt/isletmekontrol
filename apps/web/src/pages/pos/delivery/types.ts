@@ -7,6 +7,8 @@ export interface Customer {
   id: string; name: string; kind: string; phone: string; addresses: Address[];
   last?: { items: Line[]; addressId?: string; paymentChannel: string; note: string; createdAt: string; ticket: { orderType: string; total: number | null } } | null;
 }
+/** Kart geçmişindeki sipariş (docs/sozlesme/musteri-karti.md). `repeat` yalnız paket siparişinde doludur. */
+export interface PastOrder { ticketId: string; number: number; at: string; status: string; total: number; items: { name: string; quantity: number }[]; repeat?: Customer['last'] }
 export type Staff = { membershipId: string; name: string };
 export type Branch = { scheduledOrders?: boolean; phone: boolean; assign: boolean; requireMinutes: boolean; printOnAccept: boolean; alertMinutes: number; minimum: number; retention: number; couriers: string[]; courierLimit?: number };
 export type Platform = {

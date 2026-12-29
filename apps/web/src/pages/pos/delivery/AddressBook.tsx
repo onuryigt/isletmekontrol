@@ -3,15 +3,51 @@ import { NoteKeyboard } from '../NoteKeyboard';
 import './order-entry.css';
 import { useEffect, useRef, useState } from 'react';
 import { errorText } from '../../../components/common';
-import { fmtMoney } from '../../../lib/format';
+import { fmtDateTime, fmtMoney } from '../../../lib/format';
 import { importAddressFile } from './addressFile';
-import type { Client, Customer, Address } from './types';
+import type { Client, Customer, Address, PastOrder } from './types';
 
 const empty = { name: '', kind: 'Bireysel', phone: '', address: '', location: '', note: '', label: '', contact: '' };
 const labels: Record<keyof typeof empty, string> = {
   name: 'Ad', kind: 'Müşteri tipi', phone: 'Telefon', address: 'Adres',
   location: 'Konum', note: 'Teslim notu', label: 'Adres adı', contact: 'İrtibat telefonu',
 };
+const PAST = 5;
+/** Müşterinin geçmiş siparişleri; paket siparişi sepeti, notu ve ödeme türüyle yeniden açılır. */
+function PastOrders({ api, c, onRepeat }: { api: Client; c: Customer; onRepeat: (c: Customer) => void }) {
+  const [open, setOpen] = useState(false);
+  const [page, setPage] = useState(0);
+  const [data, setData] = useState<{ count: number; orders: PastOrder[] } | null>(null);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    setError('');
+    api.get<{ history: { count: number; orders: PastOrder[] } }>(`/customers/${c.id}?page=${page}&pageSize=${PAST}`)
+      .then(r => { if (live) setData(r.history); }).catch(e => { if (live) setError(errorText(e)); });
+    return () => { live = false; };
+  }, [api, c.id, open, page, attempt]);
+  return <>
+    <div className="row"><button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>Geçmiş siparişler</button></div>
+    {open && <div className="stack">
+      {error && <p role="alert">{error} <button type="button" onClick={() => setAttempt(n => n + 1)}>Tekrar dene</button></p>}
+      {!data && !error && <small role="status">Geçmiş siparişler yükleniyor</small>}
+      {data && !data.orders.length && <small role="status">Bu müşterinin siparişi yok.</small>}
+      <ul className="address-book__past" aria-label={`${c.name} geçmiş siparişler`}>
+        {data?.orders.map(o => <li key={o.ticketId} className="stack address-book__address">
+          <p><strong>{fmtDateTime(o.at)}</strong> · {fmtMoney(o.total)}{o.status === 'CANCELLED' && ' · İptal'}{o.status === 'OPEN' && ' · Açık'}<br />
+            {o.items.map(i => `${i.quantity.toLocaleString('tr-TR')} × ${i.name}`).join(', ')}</p>
+          {o.repeat && <div className="row"><button type="button" onClick={() => onRepeat({ ...c, last: o.repeat })}>Bunu tekrarla</button></div>}
+        </li>)}
+      </ul>
+      {data && data.count > PAST && <div className="row">
+        {page > 0 && <button type="button" onClick={() => setPage(page - 1)}>Daha yeni siparişler</button>}
+        {(page + 1) * PAST < data.count && <button type="button" onClick={() => setPage(page + 1)}>Daha eski siparişler</button>}
+      </div>}
+    </div>}
+  </>;
+}
 export function AddressBook({ api, zonesActive, phone = '', onPick, onRepeat, download }: { api: Client; zonesActive?: boolean; phone?: string; onPick?: (c: Customer, a?: Address) => void; onRepeat?: (c: Customer) => void; download?: () => void }) {
   const [query, setQuery] = useState(phone);
   const [list, setList] = useState<Customer[]>([]);
@@ -115,6 +151,7 @@ export function AddressBook({ api, zonesActive, phone = '', onPick, onRepeat, do
           <button onClick={() => edit(c)}>Adres ekle</button>
           {c.last && <><small>Son sipariş{c.last.ticket.total != null && <> · {fmtMoney(c.last.ticket.total)}</>}</small>{onRepeat && <button onClick={() => onRepeat(c)}>Aynısını tekrarla</button>}</>}
         </div>
+        {onRepeat && <PastOrders api={api} c={c} onRepeat={onRepeat} />}
         {c.addresses.map(a => <div key={a.id} className="rule stack address-book__address">
           <p><strong>{a.label}</strong> {a.contact} {a.neighborhood && <>{a.neighborhood} · </>}{a.address} · {a.location} {a.note}</p>
           <div className="row">{onPick && <button onClick={() => onPick(c, a)}>Bu adrese gönder</button>}

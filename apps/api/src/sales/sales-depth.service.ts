@@ -42,7 +42,7 @@ import { BRANCH_ONLY, buildNetwork, EXTRA_PERMISSION, extraPermissionError, NETW
 import { OPTION_REPORT_MAX_DAYS, OptionReportCtx, optionGroups, optionSales, productOptions, setComponents } from './option-reports';
 import { classifyMenu, MENU_CLASS, MenuClass } from './menu-engineering';
 import { CostInfo, costRow, CostState, type CostTotals, noCostInfo, productCosts, recipeLink } from './product-cost';
-import { loadCostParts } from './product-cost-data';
+import { ITEM_BASE, ITEM_REVENUE, loadCostParts, signed } from './product-cost-data';
 import { labelKeyOf, ORDER_TYPE_LABEL, PAYMENT_LABEL, productKeyOf } from './normalized';
 import { COMMISSION_PLATFORMS, ORDER_RATE } from '../pos/delivery/commission';
 import { readLayer } from '../pos/settings';
@@ -186,7 +186,6 @@ const SALE = sql`s.status = 'COMPLETED' AND s.type = 'SALE'`;
 // Fiş ve KDV dökümlerinde tahsil edilen tutar, ciro kırılımlarında ciroya bağlı tutar.
 const RECEIPT_AMOUNT = sql`(CASE WHEN s.type = 'RETURN' THEN -s.total ELSE s.total END)`;
 const REVENUE = sql`(s.total - s.non_revenue_total)`;
-const ITEM_REVENUE = sql`(CASE WHEN i.non_revenue THEN 0 ELSE i.total END)`;
 const SIGNED = sql`(CASE WHEN s.type = 'RETURN' THEN -${REVENUE} ELSE ${REVENUE} END)`;
 /**
  * Satışı bulma süzgeçleri (kasadaki önceki adisyonlarla aynı). İade ayrı bir fiştir:
@@ -239,11 +238,8 @@ const PLATFORM = sql`COALESCE(dv.platform, dv.dchannel, s.channel, 'Kanal bilgis
 /** İade öncesi satış tutarı: "Ortalama hesap" her raporda bunun fiş sayısına bölümüdür. */
 const GROSS = sql`COALESCE(SUM(${REVENUE}) FILTER (WHERE s.type = 'SALE'), 0)::float8`;
 const average = (gross: number, receipts: number) => (receipts ? Math.round(gross / receipts) : 0);
-const signed = (col: Sql) => sql`(CASE WHEN s.type = 'RETURN' THEN -(${col}) ELSE (${col}) END)`;
 const RECEIPT = sql`COALESCE(s.receipt_no, s.external_id)`;
 const ITEM_STAFF = sql`COALESCE(i.staff_name, s.staff_name, ${NO_STAFF})`;
-/** Kalemin KDV hariç tutarı; oranı bilinmeyen kalemde 0. Satış ve maliyet sorgusu aynı yuvarlamayı kullanır. */
-const ITEM_BASE = sql`(CASE WHEN i.tax_rate_bp IS NOT NULL THEN ${signed(sql`ROUND(${ITEM_REVENUE}::numeric * 10000 / (10000+i.tax_rate_bp))`)} ELSE 0 END)`;
 const WEEKDAYS = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
 const METHODS = ['CASH', 'CARD', 'MEAL_CARD', 'ONLINE', 'OTHER', 'ACCOUNT', 'MOBILE', 'LOYALTY', 'UNPAID', 'STAFF_POINTS'] as const;
 const STATUS_LABEL: Record<string, string> = { COMPLETED: 'Tamamlandı', CANCELLED: 'İptal', OPEN: 'Açık' };
