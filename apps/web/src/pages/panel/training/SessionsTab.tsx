@@ -37,6 +37,7 @@ import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { can } from '../../../lib/permissions';
 import { saveBlob } from '../../../lib/download';
+import { searchKey } from '../../../lib/searchKey';
 import { useAccess, useSession } from '../../../lib/session';
 import { useTrainingCourses, useTrainingOptions } from '../../../lib/training';
 import {
@@ -57,6 +58,8 @@ import { useUrlParam } from '../stock/common';
 import { AttendeeActions, attendanceText } from './Attendance';
 import { t } from '../../../i18n';
 
+/** Sunucu en yeni bu kadar oturumu verir. */
+const SESSION_LIMIT = 300;
 const MARK = '\u0000';
 
 function withStrong(sentence: string, value: string) {
@@ -68,13 +71,18 @@ export function SessionsTab() {
   const { data: access } = useAccess();
   const canManage = can(access, 'PERSONNEL_MANAGE');
   const [status, setStatus] = useState('');
+  const [search, setSearch] = useState('');
   const [openId, setOpenId] = useUrlParam('oturum', '');
   const [creating, setCreating] = useState(false);
   const q = useTrainingSessions({ status: status || undefined });
-  const rows = q.data?.items ?? [];
+  const all = q.data?.items ?? [];
+  const words = searchKey(search).split(' ').filter(Boolean);
+  const rows = words.length ? all.filter((s) => { const key = searchKey([s.title, s.courseTitle, s.trainerName, s.location, s.branchName].filter(Boolean).join(' ')); return words.every((w) => key.includes(w)); }) : all;
   return (
     <Stack spacing={2}>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} justifyContent="space-between">
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ flex: 1, minWidth: 0 }}>
+        <TextField type="search" size="small" label={t('Oturum ara')} placeholder={t('Eğitim, eğitmen ya da yer')} value={search} onChange={(e) => setSearch(e.target.value)} helperText={words.length && all.length >= SESSION_LIMIT ? t('En yeni {n} oturumda aranıyor.', { n: SESSION_LIMIT }) : undefined} sx={{ flex: 1, maxWidth: { sm: 360 } }} slotProps={{ htmlInput: { maxLength: 80 } }} />
         <TextField select size="small" label={t('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 180 }} data-tour="egitim-oturum-suzgec">
           <MenuItem value="">{t('Tümü')}</MenuItem>
           {(Object.keys(SESSION_STATUS_LABEL) as (keyof typeof SESSION_STATUS_LABEL)[]).map((k) => (
@@ -83,6 +91,7 @@ export function SessionsTab() {
             </MenuItem>
           ))}
         </TextField>
+        </Stack>
         {canManage && (
           <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setCreating(true)} data-tour="egitim-oturum-ekle">
             {t('Yeni oturum')}
@@ -93,6 +102,8 @@ export function SessionsTab() {
         <Loading label={t('Oturumlar yükleniyor')} />
       ) : q.isError ? (
         <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
+      ) : !rows.length && words.length ? (
+        <EmptyState title={t('Aramaya uyan oturum yok')} text={status ? t('Aramayı değiştirin ya da durum süzgecini kaldırın.') : t('Aramayı değiştirin.')} />
       ) : !rows.length ? (
         <EmptyState
           title={t('Henüz oturum yok')}

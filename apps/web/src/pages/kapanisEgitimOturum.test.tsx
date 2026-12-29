@@ -86,6 +86,28 @@ const needs: NeedList = {
 const options = { accountScope: true, businesses: [], branches: [], roles: [], people: [{ id: 'm4', name: 'Deniz', roleName: 'Personel' }] };
 
 describe('Eğitim oturumları (yönetici)', () => {
+  it('oturum adı, eğitmen, yer ve kursla aranır', async () => {
+    const user = userEvent.setup();
+    renderApp('/panel/egitim?sekme=oturumlar', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /training-sessions': { canManage: true, items: [{ ...session, title: 'Hijyen günü', trainerName: 'Işık Demir', location: 'Depo' }, { ...session, id: 's2', title: 'Kahve sunumu', trainerName: 'Ece Kaya', location: 'Salon' }] },
+        'GET /training/options': options,
+        'GET /training/courses': [],
+      },
+    });
+    const search = await screen.findByRole('searchbox', { name: 'Oturum ara' });
+    const table = await screen.findByRole('table', { name: 'Oturumlar' });
+    await user.type(search, 'depo isik');
+    expect(within(table).getByText('Hijyen günü')).toBeInTheDocument();
+    expect(within(table).queryByText('Kahve sunumu')).toBeNull();
+    await user.clear(search);
+    await user.type(search, 'olmayan');
+    expect(await screen.findByText('Aramaya uyan oturum yok')).toBeInTheDocument();
+    expect(screen.queryByText('Henüz oturum yok')).toBeNull();
+  });
+
   it('oturum listesi ve ayrıntı: yoklama kodu, panelden yoklama, bitirme', async () => {
     const { api } = renderApp('/panel/egitim?sekme=oturumlar', {
       ...signedIn,
