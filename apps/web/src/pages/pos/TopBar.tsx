@@ -1,6 +1,11 @@
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
-import { useContext } from 'react';
+import { useContext, useState } from 'react';
+import PhoneCallbackOutlinedIcon from '@mui/icons-material/PhoneCallbackOutlined';
+import PhoneMissedOutlinedIcon from '@mui/icons-material/PhoneMissedOutlined';
+import { Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
+import { PhoneNotices, type PhoneNotice } from './delivery/CallBadge';
+import { t as panelText } from '../../i18n';
 import { registerActions } from '../../design/tokens';
 import StorefrontRoundedIcon from '@mui/icons-material/StorefrontRounded';
 import { OpenDeliveryCount, useRegister } from './RegisterWorkspace';
@@ -47,6 +52,36 @@ function TopButton({ label, text, icon, ...rest }: { label: string; text?: React
       </Box>
     </Button>
   );
+}
+
+function CallsMenu({ calls, onDelivery }: { calls: PhoneNotice[]; onDelivery?(): void }) {
+  const { t } = useLanguage();
+  const [open, setOpen] = useState(false);
+  const label = panelText('Telefon') + ' · ' + t('Bekleyen', 'Pending') + ' (' + calls.length + ')';
+  return <>
+    <TopButton label={label} text={panelText('Telefon')} color="inherit" aria-haspopup="dialog"
+      icon={<Badge color="warning" badgeContent={calls.length} max={99}><PhoneCallbackOutlinedIcon /></Badge>}
+      onClick={() => setOpen(true)} />
+    <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="xs" aria-label={label}>
+      <DialogTitle>{label}</DialogTitle>
+      <DialogContent dividers>
+        <Stack component="ul" sx={{ m: 0, p: 0, fontVariantNumeric: 'tabular-nums' }}>
+          {calls.map(call => (
+            <Stack component="li" direction="row" key={call.id} alignItems="center" spacing={1.5} sx={{ minHeight: 48 }}>
+              {call.missed ? <PhoneMissedOutlinedIcon color="warning" titleAccess={panelText('Çağrı kaydı')} /> : <PhoneCallbackOutlinedIcon />}
+              <Typography component="b" dir="ltr" sx={{ flex: 1 }}>••• {call.phone.slice(-4)}</Typography>
+              {call.createdAt && <time dateTime={call.createdAt}>{timeOf(call.createdAt)}</time>}
+            </Stack>
+          ))}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button sx={{ minHeight: 48 }} onClick={() => setOpen(false)}>{t('Kapat', 'Close')}</Button>
+        <Button variant="contained" sx={{ minHeight: 48 }} href={onDelivery ? undefined : '/satis/paket'}
+          onClick={() => { setOpen(false); onDelivery?.(); }}>{t('Paket servis', 'Delivery')}</Button>
+      </DialogActions>
+    </Dialog>
+  </>;
 }
 
 export function TopBar({
@@ -106,6 +141,7 @@ export function TopBar({
   const countLabel = openCountLimited && openCount > 0 ? `${openCount}+` : String(openCount);
   const compact = useMediaQuery(useTheme().breakpoints.down('md'));
   const deliveries = useContext(OpenDeliveryCount);
+  const calls = useContext(PhoneNotices);
   const now = useClock();
   const location = [trail?.area, trail?.table].filter((part): part is string => !!part);
   const details = trail?.ticket ? [...location, trail.ticket] : location;
@@ -223,6 +259,7 @@ export function TopBar({
         </Stack>
       )}
       </Box>
+      {online && calls.length > 0 && <CallsMenu calls={calls} onDelivery={onDelivery} />}
       {shell?.deliveryShortcut === false && !deliveries ? null : online ? (
         <TopButton sx={{ bgcolor: search ? 'transparent' : ds.accentSoft, color: search ? ds.ink : ds.accent, borderRadius: '8px', '&:hover': { bgcolor: ds.surface2 } }} href="/satis/paket" onClick={onDelivery ? (event) => { event.preventDefault(); onDelivery(); } : undefined} color="inherit" icon={<Badge color="warning" badgeContent={deliveries} max={99}><LocalShippingOutlinedIcon /></Badge>} label={t('Paket servis', 'Delivery')} />
       ) : (

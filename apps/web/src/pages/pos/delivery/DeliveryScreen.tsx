@@ -4,7 +4,7 @@ import { useLanguage } from '../terminalLanguage';
 import { RegisterInput } from '../RegisterInput';
 import { NoteKeyboard } from '../NoteKeyboard';
 import { FiscalBoundary, FiscalTools } from '../FiscalTools';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { useDs } from '../../../design/ds';
 import { OpenDeliveryCount, useRegister } from '../RegisterWorkspace';
 import './delivery-workspace.css';
@@ -20,7 +20,8 @@ import { t } from '../../../i18n';
 import { Detail, useBoard, useRead } from './shared';
 import { actions, carriers, panelPath, type Board, type Inbox, type Order } from './types';
 
-import { TableCalls, kinds } from './CallBadge';
+import { timeOf } from '../../../lib/format';
+import { PhoneNotices, TableCalls, kinds, type PhoneNotice } from './CallBadge';
 type Props = { api: PosApi; onFatal: (e: unknown) => boolean };
 function ring() {
   if (!window.AudioContext) return;
@@ -44,10 +45,21 @@ function ring() {
   }
 }
 
-export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, children, watchMarketplace = false, onOrderBell = ring }: { watchMarketplace?: boolean; children?: React.ReactNode; onPhone?: (phone: string) => void; phoneBusy?: boolean; onOrderBell?: () => void } & Props) {
+export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, onClaim, headerCalls, children, watchMarketplace = false, onOrderBell = ring }: { headerCalls?: boolean; onClaim?(busy: boolean): void; watchMarketplace?: boolean; children?: React.ReactNode; onPhone?: (phone: string) => void; phoneBusy?: boolean; onOrderBell?: () => void } & Props) {
   const { data, refresh, tryRefresh, setError, error } = useRead<Inbox>(api.delivery, '/inbox', 5000, onFatal);
   const seen = useRef(new Set<string>());
+  const claimLock = useRef(false);
   const [claiming, setClaiming] = useState(false);
+  // Şube değiştiğinde eski yanıt form açamaz veya yeni çağrının kilidini kaldıramaz.
+  const generation = useRef(0);
+  useLayoutEffect(() => {
+    setClaiming(false);
+    return () => {
+      generation.current++;
+      if (claimLock.current) onClaim?.(false);
+      claimLock.current = false;
+    };
+  }, [api.delivery, onClaim]);
   const lastOrders = useRef<Set<string> | null>(null);
   useEffect(() => {
     if (!data) return;
@@ -67,28 +79,66 @@ export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, children, wat
       seen.current.add(c.id);
     }
   }, [data]);
-  async function answer(path: string, body = {}, phone?: string) {
-    if (phone && (phoneBusy || claiming)) return;
-    if (phone) setClaiming(true);
-    try { await api.delivery.post(path, body); if (phone) onPhone?.(phone); await refresh(); }
-    catch (e) { if (!onFatal(e)) setError(errorText(e)); }
-    finally { if (phone) setClaiming(false); }
+  async function answer(path: string, body = {}, phone?: string, closing = false) {
+    const scope = generation.current;
+    const isCall = !!phone || closing;
+    if (isCall && (claimLock.current || (phone && phoneBusy))) return;
+    if (isCall) {
+      claimLock.current = true;
+      setClaiming(true);
+      onClaim?.(true);
+    }
+    try {
+      await api.delivery.post(path, body);
+      if (scope !== generation.current) return;
+      if (phone) onPhone?.(phone);
+      await refresh();
+    } catch (e) {
+      if (scope === generation.current && !onFatal(e)) setError(errorText(e));
+    } finally {
+      if (isCall && scope === generation.current) {
+        claimLock.current = false;
+        setClaiming(false);
+        onClaim?.(false);
+      }
+    }
   }
-  const visible = !!(data?.calls?.length || data?.requests?.length || (onPhone && data?.tables.length));
-  return <TableCalls.Provider value={data?.calls ?? []}>
+  const active = data?.calls ?? [];
+  const numbers: PhoneNotice[] = active.flatMap(c => c.kind === 'PHONE' && c.phone
+    ? [{ id: c.id, phone: c.phone, createdAt: c.createdAt, missed: false }] : []);
+  const activeIds = new Set(numbers.map(c => c.id));
+  const missed = (data?.missedCalls ?? []).filter(c => !activeIds.has(c.id));
+  const header = headerCalls && !error ? [...numbers, ...missed.map(c => ({ ...c, missed: true }))] : [];
+  const notices = headerCalls ? active.filter(c => c.kind !== 'PHONE') : active;
+  const visible = !!(notices.length || data?.requests?.length || (onPhone && (data?.tables.length || missed.length)));
+  function phoneActions(id: string, phone: string) {
+    return <>
+      <button disabled={phoneBusy || claiming} onClick={() => answer('/answer/' + id, {}, phone)}>Müşteriyi ara</button>
+      {phoneBusy && <small>Önce açık siparişi tamamlayın veya kapatın.</small>}
+      <button disabled={claiming} onClick={() => answer('/answer/' + id, {}, undefined, true)}>Çağrıyı kapat</button>
+    </>;
+  }
+  return <TableCalls.Provider value={active}>
     {watchMarketplace && data?.marketplace && <MarketplaceWatch api={api.delivery} refresh={tryRefresh}
       summary={data.marketplace} readFailed={!!error} onFatal={onFatal} />}
     <OpenDeliveryCount.Provider value={data?.orderBellIds?.filter(id => !data.requests?.some(r => r.id === id)).length ?? 0}>
-      {children}
+      <PhoneNotices.Provider value={header}>{children}</PhoneNotices.Provider>
     </OpenDeliveryCount.Provider>
     {visible && <aside className="p7 stack delivery-notices" aria-label="Servis çağrıları" style={onPhone ? { padding: 0 } : { position: 'fixed', bottom: 8, right: 8, zIndex: 1100, maxWidth: '95vw', maxHeight: '35vh', overflow: 'auto' }}>
       {error && <p role="alert">{error}</p>}
-      {data?.calls?.map(c => <div key={c.id} role="status" className="row card flash">
+      {notices.map(c => <div key={c.id} role="status" className="row card flash">
         <strong>{c.table ? c.table + ' · ' : ''}{kinds[c.kind]} {c.phone && (onPhone ? c.phone : '••• ' + c.phone.slice(-4))}</strong>
-        {c.phone && !onPhone ? <a href="/satis/paket">Paket servise git</a> : <button disabled={!!c.phone && (phoneBusy || claiming)} onClick={() => answer('/answer/' + c.id, {}, c.phone)}>{c.phone ? 'Müşteriyi ara' : 'Yanıtla'}</button>}
-        {c.phone && phoneBusy && <small>Önce açık siparişi tamamlayın veya kapatın.</small>}
-        {c.phone && onPhone && <button disabled={claiming} onClick={() => answer('/answer/' + c.id)}>Çağrıyı kapat</button>}
+        {c.phone ? onPhone ? phoneActions(c.id, c.phone) : <a href="/satis/paket">Paket servise git</a>
+          : <button onClick={() => answer('/answer/' + c.id)}>Yanıtla</button>}
       </div>)}
+      {onPhone && missed.length > 0 && <details>
+        <summary>{t('Çağrı kaydı')} ({missed.length})</summary>
+        {missed.map(c => <div className="row card" key={c.id}>
+          <time dateTime={c.createdAt}>{timeOf(c.createdAt)}</time>
+          <strong dir="ltr">{c.phone}</strong>
+          {phoneActions(c.id, c.phone)}
+        </div>)}
+      </details>}
       {data?.requests?.map(r => <div key={r.id} className="row card">
         <strong>QR · {r.table} #{r.number}{r.guestName && ' · ' + r.guestName}</strong>
         {(r.lines ?? [{ ...r.selection, name: r.name, saleUnit: undefined, componentText: undefined }]).map((l, i) => <span key={i}>
@@ -98,7 +148,7 @@ export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, children, wat
         <button onClick={() => answer('/qr/' + r.id, { approve: true })}>Onayla ve gönder</button>
         <button onClick={() => answer('/qr/' + r.id, { approve: false })}>Reddet</button>
       </div>)}
-      {onPhone && data && data.tables.length > 0 && <details><summary>Wi-Fi zili denemesi</summary><div className="row">
+      {onPhone && data && data.tables.length > 0 && <details className="bell-demo"><summary>Wi-Fi zili denemesi</summary><div className="row">
         {data.tables.map(t => <button key={t.id} onClick={() => answer('/bell/' + t.id)}>{t.name}</button>)}</div></details>}
     </aside>}
   </TableCalls.Provider>;
@@ -277,6 +327,7 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, or
   const register = useRegister();
   const { data: b, refresh, tryRefresh, readLatest, error, setError, tabs, list, order, pagination, select } = useBoard(api.delivery, true, onFatal, courier);
   const [form, setForm] = useState<string>();
+  const [claimPending, setClaimPending] = useState(false);
   const [remote, setRemote] = useState(false);
   /** k5-kapanis (9): son açılan siparişte ayıklanan kapsam dışı hazır not. */
   const [notice, setNotice] = useState<string>();
@@ -312,11 +363,11 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, or
     {b && <>
       {!courier && <>
         <MarketplaceSync api={api.delivery} board={b} refresh={tryRefresh} onFatal={onFatal} />
-        <ServiceNotices api={api} onFatal={onFatal} phoneBusy={form !== undefined} onPhone={n => { setForm(current => current ?? n); }} />
+        <ServiceNotices api={api} onFatal={onFatal} onClaim={setClaimPending} phoneBusy={form !== undefined} onPhone={n => { setForm(current => current ?? n); }} />
         {form === undefined && <div className="delivery-actions row">
-          {b.branch.phone && <><button className="go" onClick={() => { setRemote(false); setForm(''); }}>{b.counts.ALL ? 'Telefon siparişi' : 'Yeni telefon siparişi'}</button>
+          {b.branch.phone && <><button className="go" disabled={claimPending} onClick={() => { setRemote(false); setForm(''); }}>{b.counts.ALL ? 'Telefon siparişi' : 'Yeni telefon siparişi'}</button>
             {b.demoSettings?.simulateCalls && <details className="delivery-call-test"><summary>Arama simülasyonu</summary><div className="row"><RegisterInput numeric label="Arayan numara" type="tel" autoComplete="off" value={phone} onValue={setPhone} aria-label="Arayan numara" placeholder="05xx…" /><button onClick={() => send('/incoming', { phone })}>Çağrı dene</button></div></details>}</>}
-          {!b.bridgeMode && b.platforms.some(p => p.state === 'OPEN' && !carriers[p.platform]) && <button onClick={() => { setRemote(true); setForm(''); }}>Platform siparişi dene</button>}
+          {!b.bridgeMode && b.platforms.some(p => p.state === 'OPEN' && !carriers[p.platform]) && <button disabled={claimPending} onClick={() => { setRemote(true); setForm(''); }}>Platform siparişi dene</button>}
         {b.platforms.some(p => p.state !== 'NONE') && <details className="delivery-connections"><summary>Sipariş kanalları <span>{b.platforms.filter(p => p.state === 'OPEN').length}/{b.platforms.filter(p => p.state !== 'NONE').length} açık</span></summary>
         <nav aria-label="Platform bağlantıları">{b.platforms.filter(p => p.state !== 'NONE').map(p => <div className="row" key={p.platform}>
           <button className={'dot ' + p.state} disabled={!b.canManage || p.state === 'NONE'} onClick={() => send('/switch', { platform: p.platform, enabled: p.state !== 'OPEN' })}>

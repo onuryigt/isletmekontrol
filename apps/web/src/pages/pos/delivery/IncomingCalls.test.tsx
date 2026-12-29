@@ -1,0 +1,92 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { TopBar } from '../TopBar';
+import type { PosApi } from '../posApi';
+import { ServiceNotices } from './DeliveryScreen';
+
+const calls = [
+  { id: 'a', kind: 'PHONE', phone: '905551231234', createdAt: '2026-12-29T18:23:01' },
+  { id: 'b', kind: 'WATER', table: 'T1' },
+  { id: 'c', kind: 'PHONE', phone: '905550005678', createdAt: '2026-12-29T18:24:01' },
+];
+function apiFor(rows = calls) {
+  return { delivery: { get: vi.fn().mockResolvedValue({ calls: rows, requests: [], tables: [] }), post: vi.fn().mockResolvedValue({}) } } as unknown as PosApi;
+}
+function view(api: PosApi, onDelivery = vi.fn(), online = true) {
+  return <ServiceNotices headerCalls api={api} onFatal={() => false}>
+    <TopBar branchName="Merkez" terminalName="Ana kasa" staffName="Görevli" staffInitials="G"
+      openCount={0} online={online} onOpenTickets={vi.fn()} onRecent={vi.fn()} onLock={vi.fn()} onDelivery={onDelivery} />
+  </ServiceNotices>;
+}
+it('kasada yalnız aramaları sayar, numaralar gizli kalır, geçiş açık satış korumasını kullanır', async () => {
+  const api = apiFor();
+  const go = vi.fn();
+  render(view(api, go));
+  expect(await screen.findByText(/T1 · Su/)).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Paket servise git' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /Telefon.*2/ }));
+  const list = within(screen.getByRole('dialog'));
+  expect(list.getAllByRole('listitem')).toHaveLength(2);
+  expect(list.getByText(/1234/)).toBeVisible();
+  expect(list.getByText('18:24')).toBeVisible();
+  expect(document.body.innerHTML).not.toContain('90555');
+  expect(go).not.toHaveBeenCalled();
+  fireEvent.click(list.getByRole('button', { name: 'Paket servis' }));
+  expect(go).toHaveBeenCalledOnce();
+  expect(api.delivery.post).not.toHaveBeenCalledWith('/answer/a', {});
+});
+
+it('bağlantı kesilince ve şube değişince eski aramalar silinir', async () => {
+  const api = apiFor();
+  const { rerender } = render(view(api));
+  fireEvent.click(await screen.findByRole('button', { name: /Telefon.*2/ }));
+  rerender(view(api, vi.fn(), false));
+  expect(screen.queryByText(/1234/)).toBeNull();
+  rerender(view(apiFor([calls[1]])));
+  await screen.findByText(/T1 · Su/);
+  expect(screen.queryByText(/1234/)).toBeNull();
+  expect(screen.queryByRole('button', { name: /Telefon.*2/ })).toBeNull();
+});
+
+const past = { id: 'last', phone: '905551113333', createdAt: '2026-12-29T16:01:00' };
+
+it('eski aramalar üst çubukta maskelenir ve beş dakika sınırında aynı çağrı iki kez sayılmaz', async () => {
+  const api = apiFor();
+  vi.mocked(api.delivery.get).mockResolvedValue({ calls, missedCalls: [calls[0], past], requests: [], tables: [] });
+  render(view(api));
+  fireEvent.click(await screen.findByRole('button', { name: /Telefon.*3/ }));
+  expect(screen.getAllByRole('listitem')).toHaveLength(3);
+  expect(screen.getByText(/••• 3333/)).toBeVisible();
+  expect(document.body.innerHTML).not.toContain(past.phone);
+});
+
+it.each([true, false])('eski çağrıyı al veya kapat, yenilemeden sonra sayaçtan düşer (sipariş=%s)', async take => {
+  const api = apiFor([]);
+  const onPhone = vi.fn();
+  vi.mocked(api.delivery.get).mockResolvedValueOnce({ calls: [], missedCalls: [past], requests: [], tables: [] });
+  render(<ServiceNotices api={api} onFatal={() => false} onPhone={onPhone} />);
+  fireEvent.click(await screen.findByText('Çağrı kaydı (1)'));
+  expect(screen.getByText(past.phone)).toBeVisible();
+  fireEvent.click(screen.getByText(take ? 'Müşteriyi ara' : 'Çağrıyı kapat'));
+  await waitFor(() => expect(screen.queryByText(past.phone)).toBeNull());
+  expect(api.delivery.post).toHaveBeenCalledWith('/answer/last', {});
+  if (take) expect(onPhone).toHaveBeenCalledWith(past.phone);
+  else expect(onPhone).not.toHaveBeenCalled();
+});
+
+it('önceki şubeden geç gelen çağrı onayı yeni ekranda müşteri açmaz', async () => {
+  const api = apiFor();
+  let release!: () => void;
+  vi.mocked(api.delivery.post).mockImplementation(async (path: string) => {
+    if (path === '/answer/a') await new Promise<void>(resolve => { release = resolve; });
+    return {} as never;
+  });
+  const onPhone = vi.fn();
+  const viewFor = (client: PosApi) => <ServiceNotices api={client} onFatal={() => false} onPhone={onPhone} />;
+  const { rerender } = render(viewFor(api));
+  fireEvent.click((await screen.findAllByText('Müşteriyi ara'))[0]);
+  rerender(viewFor(apiFor([calls[2]])));
+  await act(async () => release());
+  expect(onPhone).not.toHaveBeenCalled();
+  expect(await screen.findByText('Müşteriyi ara')).toBeEnabled();
+});
