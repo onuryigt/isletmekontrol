@@ -9,7 +9,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { zonedInstant } from '../common/clock';
-import { PrismaService } from '../db/prisma.service';
+import { PrismaService, type Tx } from '../db/prisma.service';
 import { eventPayloadFor, seesCost } from '../stock/cost-access';
 import { assertClosedVisible, visibleClosed } from './closed-visibility';
 import { TERMINAL_EVENT_LABEL } from './event-labels';
@@ -18,7 +18,7 @@ import { assertTicketsVisible, visibleTickets } from './ticket-visibility';
 import type { ReceiptQueryDto } from './pos-d1a.dto';
 import { PAID_STATUSES } from './payments';
 import { prepareLanguage } from '../i18n/language';
-import { TICKET_INCLUDE as INCLUDE, removedRows, ticketView } from './tickets.service';
+import { TICKET_INCLUDE as INCLUDE, removedRows, ticketView, withSaleCurrency } from './tickets.service';
 
 export const RECEIPT_PAGE_SIZE = 20;
 /** Tarih verilmezse son 7 gün. Bir sorguda en çok 92 gün. */
@@ -95,6 +95,7 @@ export class PosReceiptsService {
         tx.posTicket.findMany({ where, include: INCLUDE, orderBy: [{ closedAt: 'desc' }, { number: 'desc' }], skip: (page - 1) * pageSize, take: pageSize }),
         tx.posTicket.aggregate({ where: { ...where, status: { in: status.filter(s => s === 'PAID') } }, _sum: { total: true, paidTotal: true, refundedTotal: true }, _count: true }),
       ]);
+      const currency = sums._count ? await sharedCurrency(tx, where) : null;
       return {
         from: range.fromDay,
         to: range.toDay,
@@ -103,9 +104,9 @@ export class PosReceiptsService {
         total,
         pages: Math.max(1, Math.ceil(total / pageSize)),
         /** Süzgece uyan ödenmiş adisyonların toplamı (sayfadan bağımsız). */
-        summary: { paidCount: sums._count, total: sums._sum.total ?? 0, paidTotal: sums._sum.paidTotal ?? 0,
+        summary: { ...(currency ? { currency } : {}), paidCount: sums._count, total: sums._sum.total ?? 0, paidTotal: sums._sum.paidTotal ?? 0,
           ...(sums._sum.refundedTotal ? { refundedTotal: sums._sum.refundedTotal, netTotal: (sums._sum.total ?? 0) - sums._sum.refundedTotal } : {}) },
-        rows: rows.map((t) => receiptRow(ticketView(t))),
+        rows: (await withSaleCurrency(tx, rows)).map((t) => receiptRow(ticketView(t))),
       };
     });
   }
@@ -122,6 +123,7 @@ export class PosReceiptsService {
       const approverOf = new Map((approvalIds.length ? await tx.posApproval.findMany({ where: { id: { in: approvalIds } }, select: { id: true, approverName: true } }) : []).map((a) => [a.id, a.approverName]));
       const branch = { id: ctx.branchId, businessId: ctx.businessId };
       const showCost = seesCost(ctx.access, [branch]);
+      await withSaleCurrency(tx, [t]);
       const view = ticketView(t);
       const removed = removedRows(t.lines)
         .map((l) => ({ id: l.id, name: l.name, quantity: Number(l.quantity), total: l.total, removedAt: l.removedAt, removedByName: l.removedByName, addedByName: l.addedByName }));
@@ -147,6 +149,14 @@ export class PosReceiptsService {
   }
 }
 
+/** Süzgece uyan bütün ödenmiş fişlerin ortak birimi; biri farklıysa ya da satış kaydı yoksa null. */
+async function sharedCurrency(tx: Tx, where: Prisma.PosTicketWhereInput): Promise<string | null> {
+  const paid = await tx.posTicket.findMany({ where: { AND: [where, { status: 'PAID' }] }, select: { saleId: true } });
+  if (paid.some((t) => !t.saleId)) return null;
+  const found = await tx.$queryRaw<{ currency: string }[]>(Prisma.sql`SELECT DISTINCT currency FROM sales WHERE id = ANY(${paid.map((t) => t.saleId)}::uuid[])`);
+  return found.length === 1 ? found[0].currency : null;
+}
+
 /**
  * Her üst kalemi kimin, ne zaman, kaçıncı siparişte girdiği. Sipariş, birlikte
  * kayda geçen kalemlerdir (`sentAt`); çıkarılanlar da sayılır ki sıra kaymasın.
@@ -169,6 +179,7 @@ export function receiptRow(v: View) {
     id: v.id,
     number: v.number,
     status: v.status,
+    ...(v.currency ? { currency: v.currency } : {}),
     tableName: v.tableName,
     areaName: v.areaName,
     customerLabel: v.customerLabel,

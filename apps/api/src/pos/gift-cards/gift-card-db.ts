@@ -19,6 +19,7 @@ import { codeLocked, countWrongCode, tooManyCodes } from '../code-misses';
 import { businessDayAt } from '../drawer/session-day';
 import type { KindInput, KindResult, PaymentRef } from '../payment-kinds';
 import type { StaffCtx } from '../pos-auth.service';
+import { moneyText } from '../money';
 
 /** Bu sağlayıcıyı taşıyan cari yöntemi yalnız kart numarasıyla ödeme alır. */
 export const GIFT_PROVIDER = 'GIFT_CARD';
@@ -30,7 +31,6 @@ export type GiftCard = PosGiftCard & { group: PosGiftCardGroup };
 
 export const dbDay = (day: string) => new Date(`${day}T00:00:00.000Z`);
 export const dayText = (d: Date) => d.toISOString().slice(0, 10);
-const tl = (k: number) => `${(k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
 
 /** Okutulan ya da elle yazılan numara: boşluk, tire ve büyük-küçük harf önemsizdir. */
 export const cardKey = (typed: string) => typed.replace(/[\s-]/g, '').toUpperCase();
@@ -191,7 +191,7 @@ export async function prepareGiftPayment(i: KindInput): Promise<KindResult> {
   const actor = actorOf(ctx);
   await rollDay(tx, actor, card.group, day, [card]);
   if (card.balance < i.amount) {
-    throw new UnprocessableEntityException({ statusCode: 422, code: 'GIFT_CARD_BALANCE', message: tmsg('Kartın bakiyesi yetmiyor: bakiye {bakiye}, ödeme {tutar}. Kalanı başka yöntemle alın.', { bakiye: tl(card.balance), tutar: tl(i.amount) }), balance: card.balance, amount: i.amount, approvable: false });
+    throw new UnprocessableEntityException({ statusCode: 422, code: 'GIFT_CARD_BALANCE', message: tmsg('Kartın bakiyesi yetmiyor: bakiye {bakiye}, ödeme {tutar}. Kalanı başka yöntemle alın.', { bakiye: moneyText(card.balance, ctx.currency), tutar: moneyText(i.amount, ctx.currency) }), balance: card.balance, amount: i.amount, approvable: false });
   }
   if (card.group.smsRequired) {
     const id = i.proof?.giftCard?.cardId === card.id ? i.proof.giftCard.codeId : undefined;

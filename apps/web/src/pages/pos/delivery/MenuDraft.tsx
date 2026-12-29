@@ -23,6 +23,7 @@ import { blankRow, changeText, type MenuContent, type MenuDraftState, newRanks, 
 import { GuestMenu, type Menu } from './MobileMenu';
 import { ProductHours } from './ProductHours';
 import type { ChannelContent, Panel, QrProduct } from './types';
+import { WideCrop } from './WideCrop';
 
 type Upload = (file: File) => Promise<string>;
 const KEY = 'pos-qr-draft';
@@ -224,17 +225,27 @@ function Look({ content: c, p, set, upload }: { content: MenuContent; p: Panel; 
   </>;
 }
 
-function FileButton({ label, upload, onDone }: { label: string; upload: Upload; onDone(url: string): void }) {
+function FileButton({ label, upload, onDone, crop }: { label: string; upload: Upload; onDone(url: string): void; /** Yüklemeden önce 7:2 kırptırır. */ crop?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  return <label>{t('{ad} yükle', { ad: label })}<input type="file" disabled={busy} accept="image/png,image/jpeg,image/webp" onChange={async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const [cropping, setCropping] = useState<File | null>(null);
+  const send = async (file: File) => {
+    setCropping(null);
     setBusy(true);
     setError('');
     try { onDone(await upload(file)); } catch (err) { setError(errorText(err)); } finally { setBusy(false); }
-  }} />{busy && <small role="status">{t('Yükleniyor')}</small>}{error && <small role="alert">{error}</small>}</label>;
+  };
+  return <>
+    <label>{t('{ad} yükle', { ad: label })}<input type="file" disabled={busy} accept="image/png,image/jpeg,image/webp" onChange={(e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      setError('');
+      if (crop) setCropping(file);
+      else void send(file);
+    }} />{busy && <small role="status">{t('Yükleniyor')}</small>}{error && <small role="alert">{error}</small>}</label>
+    {cropping && <WideCrop file={cropping} onDone={(file) => void send(file)} onClose={() => setCropping(null)} />}
+  </>;
 }
 
 function ImageField({ label, value, p, upload, onChange, empty = t('Görsel yok'), wide }: { wide?: boolean; label: string; value: string; p: Panel; upload: Upload; onChange(url: string): void; empty?: string }) {
@@ -242,9 +253,9 @@ function ImageField({ label, value, p, upload, onChange, empty = t('Görsel yok'
     <label>{label}<select value={value} onChange={(e) => onChange(e.target.value)}><option value="">{empty}</option>
       {value && !p.items.some((i) => i.imageUrl === value) && <option value={value}>{t('Yüklenen görsel')}</option>}
       {p.items.filter((i) => i.imageUrl).map((i) => <option value={i.imageUrl} key={i.id}>{i.name}</option>)}</select></label>
-    <FileButton label={label} upload={upload} onDone={onChange} />
+    <FileButton label={label} upload={upload} onDone={onChange} crop={wide} />
     {value && <img className={wide ? 'wide-photo' : 'photo'} src={API_BASE + value} alt={label} />}
-    {wide && <small>{t('Ürün kartının üstünde boydan boya görünür. Önerilen boyut 1050x300; taşan kenarlar kırpılır.')}</small>}
+    {wide && <small>{t('Ürün kartının üstünde boydan boya görünür. Yüklerken görünecek bölümü siz seçersiniz; en iyi sonuç için en az 1050 piksel genişlikte görsel kullanın.')}</small>}
   </div>;
 }
 
@@ -252,23 +263,45 @@ type Row = { item: MenuItem; row: QrProduct; saved: boolean };
 
 function Products({ content, p, menu, set, upload }: { content: MenuContent; p: Panel; menu: MenuAdmin; set(patch: Partial<MenuContent>): void; upload: Upload }) {
   const [search, setSearch] = useState('');
+  /** Boş: bütün menülerin ortak sırası. */
+  const [channel, setChannel] = useState('');
+  // Ayrı sıra bütün ürünlere satır yazar; sunucu bir menüde en çok 1000 satır alır.
+  const channels = p.channelRank && p.items.length <= 1000 ? (p.contentChannels ?? []) : [];
+  const rankOf = (row: QrProduct) => (channel ? row.channels?.[channel]?.rank : null) ?? row.rank;
   const own = new Map(content.products.map((r) => [r.itemId, r]));
   const sellable = new Set(p.items.map((i) => i.id));
-  const rows: Row[] = menu.items.filter((i) => sellable.has(i.id)).map((item) => ({ item, row: own.get(item.id) ?? blankRow(item.id, item.sortOrder), saved: own.has(item.id) })).sort((a, b) => a.row.rank - b.row.rank);
+  const rows: Row[] = menu.items.filter((i) => sellable.has(i.id)).map((item) => ({ item, row: own.get(item.id) ?? blankRow(item.id, item.sortOrder), saved: own.has(item.id) })).sort((a, b) => rankOf(a.row) - rankOf(b.row));
   const sections = new Map<string, Row[]>();
   for (const r of rows) sections.set(r.item.menuCategoryId ?? '', [...(sections.get(r.item.menuCategoryId ?? '') ?? []), r]);
   const write = (changed: Map<string, QrProduct>) => set({ products: [...content.products.map((r) => changed.get(r.itemId) ?? r), ...[...changed.values()].filter((r) => !own.has(r.itemId))] });
   /** Bütün menünün yeni sırası; yalnız numarası değişen satır yazılır. */
   const reorder = (order: string[]) => {
+    // Menünün kendi sırası bütün ürünlere yazılır; sonradan değişen ortak sıra araya karışmaz.
+    if (channel) {
+      const at = new Map(order.map((id, i) => [id, i]));
+      write(new Map(rows.map((r) => [r.item.id, { ...r.row, channels: { ...r.row.channels, [channel]: { ...r.row.channels?.[channel], rank: at.get(r.item.id)! } } }])));
+      return;
+    }
     const ranks = newRanks(rows.map((r) => ({ id: r.item.id, rank: r.row.rank })), order);
     write(new Map(rows.filter((r) => ranks.has(r.item.id)).map((r) => [r.item.id, { ...r.row, rank: ranks.get(r.item.id)! }])));
   };
+  const ranked = !!channel && content.products.some((r) => r.channels?.[channel]?.rank != null);
+  const shared = () => write(new Map(content.products.filter((r) => r.channels?.[channel]?.rank != null).map((r) => {
+    const { rank: _rank, ...rest } = r.channels![channel]!;
+    return [r.itemId, { ...r, channels: { ...r.channels, [channel]: rest } }];
+  })));
   const keys = [...sections.keys()];
   const q = searchKey(search);
   const hidden = rows.filter((r) => r.row.hidden).length;
   return <details open data-tour="c-qr-urunler"><summary>{t('Ürünler')} · {rows.length}{hidden ? ` · ${t('{adet} gizli', { adet: hidden })}` : ''}</summary>
     <div className="stack">
       <small>{t('Tutamaçtan sürükleyerek sıralayın. Kategoriler ilk ürünlerinin sırasıyla dizilir.')}</small>
+      {channels.length > 0 && <div className="row">
+        <label>{t('Sıralanan menü')}<select value={channel} onChange={(e) => setChannel(e.target.value)}>
+          <option value="">{t('Bütün menüler')}</option>{channels.map((c) => <option key={c} value={c}>{CHANNEL_LABEL(c)}</option>)}</select></label>
+        {ranked && <button type="button" onClick={shared}>{t('Ortak sıraya dön')}</button>}
+      </div>}
+      {!!channel && <small role="status">{ranked ? t('{menu} kendi sırasıyla görünür; ortak sıra değişince etkilenmez.', { menu: CHANNEL_LABEL(channel) }) : t('{menu} ortak sırayı izliyor. Sıralayınca yalnız bu menüde değişir.', { menu: CHANNEL_LABEL(channel) })}</small>}
       <label>{t('Ürün ara')}<input type="search" value={search} onChange={(e) => setSearch(e.target.value)} /></label>
       {keys.map((key, at) => {
         const all = sections.get(key)!;

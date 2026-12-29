@@ -17,8 +17,8 @@ export type Platform = {
   };
   driver?: 'bridge'; platform: string; configured: boolean; last: string | null; unmatched: number; enabled: boolean; autoAccept: boolean; minutes: number; alertMinutes: number; remoteBranch: string; commissionBp: number; commission?: { rateBp: number | null; history: { from: string | null; rateBp: number | null; byName: string }[] }; mappings: { code: string; itemId: string }[] };
 export type Product = { id: string; name: string; imageUrl?: string };
-/** Ürünün bir menüde görünen adı ve görseli; boş alan ürünün kendisininkidir. */
-export type ChannelContent = { name?: string | null; names?: Record<string, string> | null; imageUrl?: string | null };
+/** Ürünün bir menüde görünen adı, görseli ve sırası; boş alan ürünün kendisininkidir. */
+export type ChannelContent = { name?: string | null; names?: Record<string, string> | null; imageUrl?: string | null; rank?: number | null };
 export type QrProduct = {
   /** Uygulamada görünürlük; null ya da yoksa QR menüdeki geçer. */
   showOnApp?: boolean | null;
@@ -43,6 +43,8 @@ export interface Panel {
   acceptsSalesCounter?: boolean;
   /** Varsa ürüne menüye özel ad ve görsel verilebilir. */
   contentChannels?: string[];
+  /** Varsa ürünler menüye özel sıralanabilir. */
+  channelRank?: boolean;
   /** Varsa ürüne ayrı geniş görsel verilebilir. */
   acceptsWideImage?: boolean;
   /** Varsa misafirin gördüğü fiyatın kaynağı seçilir. */

@@ -116,7 +116,23 @@ export const TICKET_INCLUDE = {
   events: { where: { clientOpId: { not: null }, type: { not: PAYMENT_ABANDONED } }, select: { clientOpId: true, versionAfter: true }, orderBy: [{ versionAfter: 'asc' }, { clientOpId: 'asc' }] },
 } satisfies Prisma.PosTicketInclude;
 /** POS-5: `load` cari adlarını ve bekleyen banka QR ödemelerinin QR görselini (SVG) ekler. */
-type TicketRow = Prisma.PosTicketGetPayload<{ include: typeof TICKET_INCLUDE }> & { partyNames?: Record<string, string>; qrSvgs?: Record<string, string>; returnable?: string[] };
+type TicketRow = Prisma.PosTicketGetPayload<{ include: typeof TICKET_INCLUDE }> & { partyNames?: Record<string, string>; qrSvgs?: Record<string, string>; returnable?: string[]; saleCurrency?: string };
+
+/**
+ * Kapanmış adisyonlara satış kaydındaki para birimini ekler: işletmenin birimi
+ * sonradan değişse de eski fiş kendi biriminde kalır. Açık adisyonun birimi kasanınkidir.
+ */
+export async function withSaleCurrency<T extends Pick<TicketRow, 'status' | 'saleId' | 'saleCurrency'>>(tx: Tx, tickets: T[]): Promise<T[]> {
+  const closed = tickets.filter((t) => t.status !== 'OPEN' && t.saleId);
+  if (!closed.length) return tickets;
+  const of = new Map((await tx.sale.findMany({ where: { id: { in: closed.map((t) => t.saleId!) } }, select: { id: true, currency: true } })).map((s) => [s.id, s.currency]));
+  for (const t of closed) t.saleCurrency = of.get(t.saleId!);
+  return tickets;
+}
+
+/** Satışı yazılmış adisyonda satışın kayıtlı birimi; satışı yoksa boş (kasanınki geçerli). */
+export const saleCurrencyOf = async (tx: Tx, t: { saleId: string | null }): Promise<string | undefined> =>
+  t.saleId ? (await tx.sale.findUnique({ where: { id: t.saleId }, select: { currency: true } }))?.currency : undefined;
 
 type LineRow = TicketRow['lines'][number];
 
@@ -224,6 +240,7 @@ export function ticketView(t: TicketRow) {
     itemCount: active.reduce((a, l) => a + Number(l.quantity), 0),
     customerLabel: t.customerLabel,
     hasSale: !!t.saleId,
+    ...(t.saleCurrency ? { currency: t.saleCurrency } : {}),
     // POS-3: masa, kişi, garson, durum, düzenleme kirası
     tableId: t.tableId,
     tableName: t.table?.name ?? null,
@@ -531,6 +548,7 @@ export class PosTicketsService {
     if (qrs.length) t.qrSvgs = Object.fromEntries(await Promise.all(qrs.map(async (p) => [p.id, await QRCode.toString(p.qrPayload!, { type: 'svg', margin: 1, errorCorrectionLevel: 'H' })] as const)));
     if (t.status === 'OPEN' && t.payments.some((p) => p.status === 'SUCCESS')) t.returnable = await returnablePayments(tx, id);
     if (partyIds.length) t.partyNames = Object.fromEntries((await tx.ledgerParty.findMany({ where: { id: { in: partyIds } }, select: { id: true, name: true } })).map((p) => [p.id, p.name]));
+    await withSaleCurrency(tx, [t]);
     return t;
   }
 
@@ -1263,8 +1281,8 @@ export class PosTicketsService {
     return new ConflictException({
       statusCode: 409, code: dto.offline ? 'POS_OFFLINE_PAY_STALE' : 'POS_PROMO_CHANGED', ticket, total, remaining,
       message: back
-        ? tmsg('{name}: kullanım hakkı doldu, yeni tutar {total}. Ödemeyi yeniden geri alın; ardından {rest} kalır.', { name: lost.names.join(', '), total: tl(total), rest: tl(Math.max(0, remaining - back.amount)) })
-        : tmsg('{name}: kullanım hakkı doldu. Yeni tutar {total}; ödeme alınmadı.', { name: lost.names.join(', '), total: tl(total) }),
+        ? tmsg('{name}: kullanım hakkı doldu, yeni tutar {total}. Ödemeyi yeniden geri alın; ardından {rest} kalır.', { name: lost.names.join(', '), total: tl(total, { ctx }), rest: tl(Math.max(0, remaining - back.amount), { ctx }) })
+        : tmsg('{name}: kullanım hakkı doldu. Yeni tutar {total}; ödeme alınmadı.', { name: lost.names.join(', '), total: tl(total, { ctx }) }),
       ...(dto.offline ? { expectedRemaining: dto.expectedRemaining, amount: dto.amount ?? null } : {}),
     });
   }
@@ -1982,7 +2000,7 @@ export class PosTicketsService {
     let bulk: NonNullable<OpsEnv['extra']> = [];
     // POS-4: işlemler ayrı dosyada (ticket-ops.ts).
     if (POS4_COMMANDS.has(dto.type)) {
-      const env: OpsEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, couponLocked, peer };
+      const env: OpsEnv = { tx, ctx, currency: await saleCurrencyOf(tx, t), t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, couponLocked, peer };
       payload = await runOp(env);
       bulk = env.extra ?? [];
     }
@@ -2002,7 +2020,7 @@ export class PosTicketsService {
           message: 'Bu adisyon için bekleyen cihaz iadesi sonuçlandırılmalı.', ticket: ticketView(t),
         });
       }
-      const env: PayEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, role: cfg.role, cardLaterAllowed: !!cfg.offline?.enabled && cfg.offline.cardLater, terminal: this.terminal, notifications: this.notifications, after, proof, appRefund, taken };
+      const env: PayEnv = { tx, ctx, currency: await saleCurrencyOf(tx, t), t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, role: cfg.role, cardLaterAllowed: !!cfg.offline?.enabled && cfg.offline.cardLater, terminal: this.terminal, notifications: this.notifications, after, proof, appRefund, taken };
       payload = await runPayment(env);
     }
     // POS-6: mutfak komutları (gönder, marş, yeniden gönder, hesap fişi) ayrı dosyada.
@@ -2433,6 +2451,7 @@ export class PosTicketsService {
       return;
     }
     const res = applyPromotions(promos, promoLines, {
+      currency: ctx.currency,
       now: at,
       timezone: await branchTimezone(tx, ctx.branchId),
       orderType: info.orderType,

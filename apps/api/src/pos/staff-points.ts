@@ -13,7 +13,7 @@ import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
 import { dayIn } from '../workforce/dates';
-import { lineTotal } from './money';
+import { lineTotal, moneyText } from './money';
 import type { AllocationRow, KindInput, KindResult, PaymentRef } from './payment-kinds';
 import { isQrOnly, qrOnlyRefused } from './pin';
 import { lockPin, pinLockedUntil, tryPin } from './pin-guard';
@@ -130,7 +130,6 @@ export async function staffByPin(tx: Tx, membershipId: string, pin: string, term
   return { membershipId: m.id, name: m.user.fullName };
 }
 
-const tl = (k: number) => `${(k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
 
 const todayOf = async (tx: Tx, branchId: string, now = new Date()) => {
   const b = await tx.branch.findUnique({ where: { id: branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
@@ -244,7 +243,7 @@ export async function prepareStaffPointsPayment(i: KindInput): Promise<KindResul
       throw new UnprocessableEntityException({
         statusCode: 422,
         code: 'STAFF_MONTHLY_LIMIT',
-        message: tmsg('{name} bu ayki personel indirimi limitini aşıyor: limit {monthlyLimit}, kullanılan {used}, kalan {left}.', { name: staff.name || 'Personel', monthlyLimit: tl(wallet.monthlyLimit), used: tl(used), left: tl(left) }),
+        message: tmsg('{name} bu ayki personel indirimi limitini aşıyor: limit {monthlyLimit}, kullanılan {used}, kalan {left}.', { name: staff.name || 'Personel', monthlyLimit: moneyText(wallet.monthlyLimit, ctx.currency), used: moneyText(used, ctx.currency), left: moneyText(left, ctx.currency) }),
         limit: wallet.monthlyLimit,
         used,
         left,

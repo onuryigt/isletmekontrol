@@ -14,8 +14,8 @@ import type { Tx } from '../../db/prisma.service';
 import { tmsg } from '../../i18n/msg';
 import type { KindInput } from '../payment-kinds';
 import { companyShareCap, contractCovers, corporateCheck, dayIn, dbDay, effectiveAmount, employeeLimitOf, isValidCode, monthOfDay, normalizeCode, REASON_LABEL } from './corporate';
+import { moneyText } from '../money';
 
-const tl = (k: number) => `${(k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
 
 export interface UsageRow {
   id: string;
@@ -149,7 +149,7 @@ export async function corporateGate(i: KindInput, r: Resolved, record: RecordApp
   const cap = companyShareCap(t?.total ?? i.amount, r.company);
   if (cap !== null && s.chargedOnTicket + i.amount > cap) {
     const left = Math.max(0, cap - s.chargedOnTicket);
-    throw corpError('CORPORATE_SHARE_EXCEEDED', tmsg('Şirket bu adisyonda en çok {tutar} karşılar; kalanını başka yöntemle alın.', { tutar: tl(left) }), { companyShare: left, amount: i.amount, approvable: false });
+    throw corpError('CORPORATE_SHARE_EXCEEDED', tmsg('Şirket bu adisyonda en çok {tutar} karşılar; kalanını başka yöntemle alın.', { tutar: moneyText(left, ctx.currency) }), { companyShare: left, amount: i.amount, approvable: false });
   }
   const check = corporateCheck(s, i.amount);
   let approvalId: string | null = null;
@@ -169,7 +169,7 @@ export async function corporateGate(i: KindInput, r: Resolved, record: RecordApp
     if (!a.access.coversBranch('POS_ACCOUNT_MANAGE', { id: ctx.branchId, businessId: ctx.businessId })) {
       throw new ForbiddenException({ statusCode: 403, code: 'POS_APPROVER_INVALID', message: tmsg('{kisi} şirket limitini onaylayamaz (cari yönetme yetkisi yok).', { kisi: a.fullName }) });
     }
-    approvalId = await record({ action: 'CORPORATE_LIMIT', amount: i.amount, reasons: ['LIMIT'], approver: a, summary: `Anlaşmalı şirket limiti aşıldı: ${r.company.title} · ${tl(i.amount)} (${what})` });
+    approvalId = await record({ action: 'CORPORATE_LIMIT', amount: i.amount, reasons: ['LIMIT'], approver: a, summary: `Anlaşmalı şirket limiti aşıldı: ${r.company.title} · ${moneyText(i.amount, ctx.currency)} (${what})` });
   }
   return { resolved: r, day, month: s.month, approvalId };
 }

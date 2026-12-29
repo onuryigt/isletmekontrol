@@ -283,7 +283,7 @@ export async function manualChoices(tx: Tx, ctx: StaffCtx, ticketId: string | nu
   const { promoLines } = await ticketPromoLines(tx, ticket.id);
   return list.map((p) => {
     const defs = promos.some((d) => d.id === p.id) ? promos : [...promos, promoDefOf(p)];
-    const res = applyPromotions(defs, promoLines, { now, timezone, orderType: ticket.orderType, branchId: ctx.branchId, hasCustomer, customerTypeId, memberId, selectedIds: [...new Set([...ticket.selectedPromoIds, p.id])], usage, customerUsage, lostCoupons });
+    const res = applyPromotions(defs, promoLines, { currency: ctx.currency, now, timezone, orderType: ticket.orderType, branchId: ctx.branchId, hasCustomer, customerTypeId, memberId, selectedIds: [...new Set([...ticket.selectedPromoIds, p.id])], usage, customerUsage, lostCoupons });
     const note = res.notes.find((n) => n.promotionId === p.id);
     return { ...base(p), selected: ticket.selectedPromoIds.includes(p.id), eligible: !!note?.applied, amount: note?.applied ? note.amount : 0, reason: note?.applied ? null : promoNoteText(note?.text ?? 'Koşul sağlanmadı.') };
   });

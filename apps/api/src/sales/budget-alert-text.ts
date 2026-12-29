@@ -5,6 +5,8 @@ import { formatTl } from './targets';
 
 export interface BudgetAlertInput {
   branch: string;
+  /** Tutarların arkasındaki birim ('TL', 'USD'). */
+  unit?: string;
   /** 1–12 */
   month: number;
   /** Kuruş. */
@@ -25,17 +27,18 @@ function monthName(lang: Lang, month: number): string {
  * bildirimle bayt bayt aynıdır.
  */
 export function budgetAlertText(lang: Lang, i: BudgetAlertInput): { title: string; body: string } {
+  const money = (kurus: number) => formatTl(kurus, i.unit);
   const vars = {
-    gercek: formatTl(i.actual),
-    beklenen: formatTl(i.expected),
+    gercek: money(i.actual),
+    beklenen: money(i.expected),
     oran: i.expectedPct.toLocaleString('tr-TR'),
-    butce: formatTl(i.budget),
+    butce: money(i.budget),
   };
   return {
     title: t(lang, '{sube}: {ay} cirosu bütçenin gerisinde', { sube: i.branch, ay: monthName(lang, i.month) }),
     body:
       i.forecast !== null
-        ? t(lang, "Ay başından bu yana net ciro {gercek}; bu güne kadar beklenen {beklenen} (bütçenin %{oran}'i). Aylık bütçe {butce}, bu hızla ay sonu tahmini {tahmin}.", { ...vars, tahmin: formatTl(i.forecast) })
+        ? t(lang, "Ay başından bu yana net ciro {gercek}; bu güne kadar beklenen {beklenen} (bütçenin %{oran}'i). Aylık bütçe {butce}, bu hızla ay sonu tahmini {tahmin}.", { ...vars, tahmin: money(i.forecast) })
         : t(lang, "Ay başından bu yana net ciro {gercek}; bu güne kadar beklenen {beklenen} (bütçenin %{oran}'i). Aylık bütçe {butce}.", vars),
   };
 }

@@ -20,6 +20,7 @@ import type { StaffCtx } from './pos-auth.service';
 import { corporateFor, corporateGate, recordUsage } from './corporate/corporate-db';
 import { tmsg } from '../i18n/msg';
 import { GIFT_PROVIDER, prepareGiftPayment, returnToCard } from './gift-cards/gift-card-db';
+import { moneyText } from './money';
 
 /** Tahsilat yöntemleri (Kardo AddBalance: K kod/B:170). */
 export const COLLECT_METHODS = ['CASH', 'CARD', 'EFT', 'PAID_TO_ACCOUNT', 'OTHER'] as const;
@@ -43,7 +44,6 @@ export interface CollectionReversal { at: string; byName: string; reason: string
 export const DEFAULT_TERM_DAYS = 30;
 const DAY_MS = 86_400_000;
 
-const tl = (k: number) => `${(k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
 
 export interface LimitInfo {
   balance: number;
@@ -158,8 +158,8 @@ export async function prepareAccountPayment(i: KindInput): Promise<KindResult> {
         statusCode: 422,
         code: 'ACCOUNT_LIMIT',
         message: party.allowNegative
-          ? tmsg('{name} carisinin limiti yetmiyor: kalan limit {remaining}, ödeme {amount}. Cari yetkilisinin onayıyla aşılabilir.', { name: party.name, remaining: tl(check.remaining ?? 0), amount: tl(i.amount) })
-          : tmsg('{name} carisi eksi bakiyeye izin vermiyor: bakiye {balance}, ödeme {amount}. Cari yetkilisinin onayıyla aşılabilir.', { name: party.name, balance: tl(balance), amount: tl(i.amount) }),
+          ? tmsg('{name} carisinin limiti yetmiyor: kalan limit {remaining}, ödeme {amount}. Cari yetkilisinin onayıyla aşılabilir.', { name: party.name, remaining: moneyText(check.remaining ?? 0, ctx.currency), amount: moneyText(i.amount, ctx.currency) })
+          : tmsg('{name} carisi eksi bakiyeye izin vermiyor: bakiye {balance}, ödeme {amount}. Cari yetkilisinin onayıyla aşılabilir.', { name: party.name, balance: moneyText(balance, ctx.currency), amount: moneyText(i.amount, ctx.currency) }),
         partyId: party.id,
         partyName: party.name,
         balance,
@@ -179,7 +179,7 @@ export async function prepareAccountPayment(i: KindInput): Promise<KindResult> {
       amount: i.amount,
       reasons: ['LIMIT'],
       approver: a,
-      summary: `Cari limiti aşıldı: ${party.name} · ${tl(i.amount)} (bakiye ${tl(balance)} → ${tl(check.after)})`,
+      summary: `Cari limiti aşıldı: ${party.name} · ${moneyText(i.amount, ctx.currency)} (bakiye ${moneyText(balance, ctx.currency)} → ${moneyText(check.after, ctx.currency)})`,
     });
   }
   const charge = await tx.posAccountEntry.create({

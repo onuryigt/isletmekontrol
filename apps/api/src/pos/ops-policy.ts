@@ -16,6 +16,7 @@
  */
 
 import { tmsg } from '../i18n/msg';
+import { moneyText } from './money';
 
 /** Onay kuralı işlemleri: Kardo'nun 7 işlemi + iade; POS-5: ödeme düzenleme ve yeniden açma. */
 export const APPROVAL_ACTIONS = ['LINE_VOID', 'TICKET_CANCEL', 'TREAT', 'PRICE_DROP', 'PAYMENT_DELETE', 'WASTE', 'DISCOUNT', 'REFUND', 'PAYMENT_EDIT', 'REOPEN'] as const;
@@ -92,6 +93,8 @@ export interface Decision {
 
 export interface DecisionInput {
   action: GateAction;
+  /** Açıklamalardaki tutarların para birimi; boşsa lira. */
+  currency?: string;
   /** İşlemin parasal etkisi (kuruş). */
   amount: number;
   /** İndirim ya da fiyat düşüşü yüzdesi (tam yüzde). */
@@ -119,9 +122,9 @@ export interface DecisionInput {
 /** Aynı satıştan bugün çıkan parayla birlikte iade sınırı aşılıyor mu. */
 export const overRefundLimit = (rule: { enabled: boolean; threshold: number } | null | undefined, amount: number, before: number) => !!rule?.enabled && amount > 0 && before + amount >= rule.threshold;
 
-const tl = (k: number) => `${(k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
 
 export function decide(i: DecisionInput): Decision {
+  const tl = (k: number) => moneyText(k, i.currency);
   const reasons = new Set<ApprovalReason>();
   const details: string[] = [];
   if (!i.hasPermission) {

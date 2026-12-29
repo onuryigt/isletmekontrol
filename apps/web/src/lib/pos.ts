@@ -518,6 +518,8 @@ export interface MenuAdmin {
   tags?: MenuTag[];
   itemFields?: MenuField[];
   branchItemOrder?: boolean;
+  /** Varsa şube kendi favorilerini seçer. */
+  branchFavorites?: boolean;
   /** Varsa sunucu toplu düzenlemeyi ve şube farklarını merkeze döndürmeyi destekler; tek istekteki en çok ürün. */
   bulkMax?: number;
   printers?: { id: string; name: string; branchId: string; kind: string }[];

@@ -15,7 +15,7 @@ import { verifyPin } from './pin-check';
 import { StaffCtx } from './pos-auth.service';
 import { assertTicketsVisible, seesAllTickets, visibleTickets } from './ticket-visibility';
 import { ApprovalPinDto, TicketCommandDto } from './pos.dto';
-import { PosTicketsService } from './tickets.service';
+import { PosTicketsService, saleCurrencyOf } from './tickets.service';
 import { guard as guardFiscal } from './edocument/fiscal.service';
 import { quoteRefund } from './refund-quote';
 import { PAID_TICKET_COMMANDS } from './payments';
@@ -195,6 +195,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       // Onaycı, iade komutunun dağıtacağı ödemeleri görür. Biten iadede bütün parçalar başarılıdır; fiş kimliği aranmaz.
       const parts = gate.action === 'REFUND' && command.type === 'REFUND' ? quoteRefund(ticket, ticket.refunds.map(r => ({ ...r, saleId: null })), command.lines).parts : [];
       const snapshot = json({
+        currency: await saleCurrencyOf(tx, ticket) ?? ctx.currency,
         branchName: ctx.branchName, terminalName: ctx.terminalName, tableName: ticket.table?.name, number: ticket.number,
         ...targets.snapshot, version: ticket.version, total: ticket.total, discountTotal: ticket.discountTotal,
         lines: ticket.lines.map(l => ({ id: l.id, name: l.name, quantity: Number(l.quantity), refundedQuantity: Number(l.refundedQuantity),

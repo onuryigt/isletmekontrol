@@ -58,10 +58,10 @@ export async function looseRefund(env: PayEnv, input: LooseRefundInput) {
   const total = nets.reduce((a, x) => a + x, 0);
   const amount = input.amount ?? total;
   if (total <= 0) throw invalid(tmsg('İade tutarı sıfır.'));
-  if (amount > total) throw invalid(tmsg('İade tutarı ürünlerin toplamını ({tutar}) aşamaz.', { tutar: tl(total) }));
+  if (amount > total) throw invalid(tmsg('İade tutarı ürünlerin toplamını ({tutar}) aşamaz.', { tutar: tl(total, env) }));
 
   const r = await takeReason(env, 'REFUND');
-  const approvalId = await gate(env, { action: 'REFUND', amount, summary: `Fişsiz iade #${t.number} ${tl(amount)} · ${r.reason ?? ''}`, always: tmsg('Fişsiz iade her zaman başka bir yetkilinin onayını ister.') });
+  const approvalId = await gate(env, { action: 'REFUND', amount, summary: `Fişsiz iade #${t.number} ${tl(amount, env)} · ${r.reason ?? ''}`, always: tmsg('Fişsiz iade her zaman başka bir yetkilinin onayını ister.') });
 
   const shares = amount === total ? nets : allocate(amount, nets);
   const lines = top.map((l, i): RefundLine => ({ lineId: l.id, name: l.name, quantity: Number(l.quantity), amount: shares[i], productKey: l.productKey, taxRateBp: l.taxRateBp }));

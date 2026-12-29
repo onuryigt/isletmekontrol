@@ -80,6 +80,22 @@ describe('Misafir menüsünde ürün içeriği', () => {
     expect((await k.find('APP'))?.name).toBe('Örnek ürün');
   });
 
+  it('kanala yazılan sıra yalnız o menüde geçer; boş kanal ortak sırayı izler, eksi sayı reddedilir', async () => {
+    const other = (await k.api.post('/pos/menu/items').send({ businessId: k.businessId, name: 'İkinci ürün', price: 100, taxRateBp: 1000 }).expect(201)).body.id;
+    const rows = (rank?: number | null) => [k.product({ rank: 0, channels: { APP: { rank, name: 'Uygulama adı' } } }), { ...k.product({ rank: 1 }), itemId: other }];
+    const order = async (s: (typeof SURFACES)[number]) => (await k.page(s)).items.map((i: { id: string }) => i.id).filter((id: string) => [k.item, other].includes(id));
+    await k.save('/menu', { ...k.menu, products: rows(7) });
+    expect(await order('APP')).toEqual([other, k.item]);
+    for (const s of ['QR', 'KIOSK'] as const) expect(await order(s)).toEqual([k.item, other]);
+    const { qr, channelRank } = (await k.api.get(k.panel).expect(200)).body;
+    expect(channelRank).toBe(true);
+    expect(qr.products.find((p: { itemId: string }) => p.itemId === k.item).channels).toEqual({ APP: { name: 'Uygulama adı', rank: 7 } });
+    await k.save('/menu', { ...k.menu, products: rows(null) });
+    expect(await order('APP')).toEqual([k.item, other]);
+    await k.save('/menu', { ...k.menu, products: rows(-1) }, 400);
+    await k.save('/menu', k.menu);
+  });
+
   it('menü bileşeninde de kanal adı görünür', async () => {
     const part = (await k.api.post('/pos/menu/items').send({ businessId: k.businessId, name: 'Bileşen', price: 100, taxRateBp: 1000 }).expect(201)).body.id;
     const set = (await k.api.post('/pos/menu/items').send({ businessId: k.businessId, name: 'Kahvaltı menüsü', price: 5000, taxRateBp: 1000, kind: 'SET' }).expect(201)).body.id;
