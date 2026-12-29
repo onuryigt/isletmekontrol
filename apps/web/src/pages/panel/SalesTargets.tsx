@@ -41,7 +41,8 @@ import { useAccountMutation } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { parseTl } from './WageDialog';
 import { SalesTargetsTransfer } from './SalesTargetsTransfer';
-import { t as translate, tx, currentLocale } from '../../i18n';
+import { writeMoney } from '../../lib/numberInput';
+import { t as translate, tx } from '../../i18n';
 
 export const WEEKDAYS = [tx('Pazartesi'), tx('Salı'), tx('Çarşamba'), tx('Perşembe'), tx('Cuma'), tx('Cumartesi'), tx('Pazar')];
 
@@ -97,11 +98,10 @@ export function intradayError(v: { openHour: number; closeHour: number; intraday
 
 const ALERT_LABEL: Record<SalesAlertKind, string> = { BEHIND_TARGET: tx('Hedefin gerisinde'), NO_SALES: tx('Satış yok') };
 
-const toInput = (kurus: number) => (kurus ? (kurus / 100).toLocaleString(currentLocale(), { maximumFractionDigits: 2 }) : '');
 
 function TargetDialog({ row, onClose }: { row: BranchSalesTarget; onClose(): void }) {
   const t = row.target;
-  const [amounts, setAmounts] = useState<string[]>(() => (t ? t.dailyAmounts.map(toInput) : Array(7).fill('')));
+  const [amounts, setAmounts] = useState<string[]>(() => (t ? t.dailyAmounts.map((v) => writeMoney(v)) : Array(7).fill('')));
   const [alertEnabled, setAlertEnabled] = useState(t?.alertEnabled ?? true);
   const [threshold, setThreshold] = useState(String(t?.alertThresholdPct ?? 100));
   const [checkHour, setCheckHour] = useState(String(t?.checkHour ?? 9));
