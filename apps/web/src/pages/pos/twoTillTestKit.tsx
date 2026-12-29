@@ -78,6 +78,8 @@ export class Kabuk {
   istekKayip: (cmd: Json) => boolean = () => false;
   /** Ana kasanın ikinci kasaya yanıtı yolda beklesin mi; `yanitlariBirak` ile ulaşır. */
   yanitTut: (cmd: Json) => boolean = () => false;
+  /** Yalnız adisyon yayınını geciktirir. Bağlantı, istek ve yanıtlar sürer. */
+  yayinTut = false;
   private tutulanYanit: (() => void)[] = [];
   /** İkinci kasanın ana kasaya gönderdiği istekler. */
   giden: Json[] = [];
@@ -213,7 +215,7 @@ export class Kabuk {
     // Yayın ve bağlantı.
     const rec = oku<Json | null>(HUB_KEYS.state, null);
     if (rec) {
-      yaz(HUB_KEYS.relayState, answerState(rec as never, {}, 'test'));
+      if (!this.yayinTut) yaz(HUB_KEYS.relayState, answerState(rec as never, {}, 'test'));
       yaz(HUB_KEYS.relayLink, { at: now, ok: true, hubTerminalId: ANA });
     }
   }
