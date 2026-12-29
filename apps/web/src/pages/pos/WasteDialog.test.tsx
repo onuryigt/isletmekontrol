@@ -10,7 +10,7 @@ const item = { id: 'p', name: 'Çay', categoryId: null, price: 5000, code: null,
 const receipt = { ticketId: 't', number: 42, amount: 5000, count: 1, undoUntil: new Date(Date.now() + 1800000).toISOString() };
 function setup(onFatal?: (err: unknown) => boolean) {
   const api = {
-    menu: vi.fn().mockResolvedValue({ items: [item], optionGroups: [] }),
+    menu: vi.fn().mockResolvedValue({ terminal: { currency: 'TRY' }, items: [item], optionGroups: [] }),
     ops: vi.fn().mockResolvedValue({ reasons: { WASTE: [{ name: 'Döküldü', needsNote: false }] } }),
     waste: vi.fn().mockResolvedValue(receipt),
     undoWaste: vi.fn().mockResolvedValue({ ticketId: 't' }),
@@ -55,7 +55,7 @@ it('tükenmiş ürünü bir kez düşer, yanıt kaybında aynı işlemle doğrul
 });
 it('ürünü Türkçe harf farkıyla ve ek barkoduyla bulur', async () => {
   const { api, view } = setup();
-  api.menu.mockResolvedValue({ items: [item, { ...item, id: 's', name: 'Simit', barcodes: ['9876'] }], optionGroups: [] });
+  api.menu.mockResolvedValue({ terminal: { currency: 'TRY' }, items: [item, { ...item, id: 's', name: 'Simit', barcodes: ['9876'] }], optionGroups: [] });
   render(view());
   const search = await screen.findByLabelText('Ürün ara');
   for (const [value, name, other] of [['cay', 'Çay', 'Simit'], ['simıt', 'Simit', 'Çay'], ['9876', 'Simit', 'Çay']]) {
@@ -67,7 +67,7 @@ it('ürünü Türkçe harf farkıyla ve ek barkoduyla bulur', async () => {
 
 it('zayi listesinde porsiyonu gösterir, mutfak notu istemez', async () => {
   const { api, view } = setup();
-  api.menu.mockResolvedValue({ items: [{ ...item, groupIds: ['g'] }], optionGroups: [
+  api.menu.mockResolvedValue({ terminal: { currency: 'TRY' }, items: [{ ...item, groupIds: ['g'] }], optionGroups: [
     { id: 'g', name: 'Boy', kind: 'PORTION', prompt: null, minSelect: 1, maxSelect: 1, allowRepeat: false,
       options: [{ id: 'o', name: 'Buçuk', priceDelta: 0, isDefault: true }] },
   ] });
@@ -81,7 +81,7 @@ it('zayi listesinde porsiyonu gösterir, mutfak notu istemez', async () => {
 
 it('seti eklemeden önce seçilen içeriği ve zayi notunu doğrular', async () => {
   const { api, view } = setup();
-  api.menu.mockResolvedValue({ items: [{ ...item, name: 'Menü', kind: 'SET', slots: [
+  api.menu.mockResolvedValue({ terminal: { currency: 'TRY' }, items: [{ ...item, name: 'Menü', kind: 'SET', slots: [
     { id: 'a', name: 'İçecek', prompt: null, minSelect: 1, maxSelect: 1, allowRepeat: false, alternativeGroup: null,
       components: [{ menuItemId: 'c', name: 'Çay', listPrice: 5000, priceDelta: 0, isDefault: true, taxRateBp: 1000, groupIds: [] }] },
   ] }], optionGroups: [] });
@@ -94,7 +94,7 @@ it('seti eklemeden önce seçilen içeriği ve zayi notunu doğrular', async () 
 
 it('kilogramı ondalık gösterir ve aynı miktarla kaydeder', async () => {
   const { api, view } = setup();
-  api.menu.mockResolvedValue({ items: [{ ...item, saleUnit: 'KG' }], optionGroups: [] });
+  api.menu.mockResolvedValue({ terminal: { currency: 'TRY' }, items: [{ ...item, saleUnit: 'KG' }], optionGroups: [] });
   render(view());
   fireEvent.click(await screen.findByText('Çay'));
   fireEvent.change(await screen.findByLabelText('Miktar (kg)'), { target: { value: '0,375' } });
@@ -109,7 +109,7 @@ it('kilogramı ondalık gösterir ve aynı miktarla kaydeder', async () => {
 
 it('bekleyen setin içeriklerini, adetlerini ve alt seçimlerini gösterir', async () => {
   const { api, view } = setup();
-  api.menu.mockResolvedValue({ items: [{ ...item, kind: 'SET', name: 'Kahvaltı', slots: [
+  api.menu.mockResolvedValue({ terminal: { currency: 'TRY' }, items: [{ ...item, kind: 'SET', name: 'Kahvaltı', slots: [
     { id: 'a', name: 'İçecek', components: [{ menuItemId: 'c', name: 'Çay' }] },
   ] }], optionGroups: [{ id: 'g', options: [{ id: 'o', name: 'Açık' }] }] });
   sessionStorage.setItem('pos:waste:a', JSON.stringify({ receipts: [], pending: { clientOpId: 'op', items: [
@@ -154,7 +154,7 @@ it.each([false, true])('PIN onayı yereldir, işlem kimliği korunur, PIN kayded
 
 it('açık fiyatlı üründe birim fiyatı kuruş olarak gönderir', async () => {
   const { api, view } = setup();
-  api.menu.mockResolvedValue({ items: [{ ...item, openPrice: true, price: 0 }], optionGroups: [] });
+  api.menu.mockResolvedValue({ terminal: { currency: 'TRY' }, items: [{ ...item, openPrice: true, price: 0 }], optionGroups: [] });
   render(view());
   fireEvent.click(await screen.findByText('Çay'));
   const next = screen.getByText('Devam');
@@ -239,4 +239,19 @@ it('önceki pencereden geç dönen zayi geri alma, yeni kaydın numarasını sil
   fireEvent.click(await screen.findByText('Sonucu kontrol et'));
   await screen.findByText('Geri al');
   expect(api.waste.mock.calls[2][0]).toEqual(api.waste.mock.calls[1][0]);
+});
+
+it('avrolu zayi birim fiyatı, ürün seçimi ve sonuçta aynı birimi gösterir', async () => {
+  const { api, view } = setup();
+  api.menu.mockResolvedValue({ terminal: { currency: 'EUR' }, items: [{ ...item, openPrice: true, price: 0 }], optionGroups: [] });
+  render(view());
+  fireEvent.click(await screen.findByText('Çay'));
+  fireEvent.change(screen.getByLabelText('Birim fiyat (EUR)'), { target: { value: '50' } });
+  fireEvent.click(screen.getByText('Devam'));
+  fireEvent.click(await screen.findByRole('button', { name: /^Ekle.*€50,00/ }));
+  fireEvent.click(screen.getByText('Sebep seç (1)'));
+  fireEvent.click(screen.getByText('Döküldü'));
+  fireEvent.click(screen.getByText('Zayi kaydet'));
+  expect(await screen.findByText(/Zayi kaydedildi/)).toHaveTextContent('€50,00');
+  expect(screen.getByText(/Son geri alma/)).toHaveTextContent('€50,00');
 });
