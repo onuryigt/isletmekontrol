@@ -119,6 +119,7 @@ export function BuyerForm({ id, open, offices, post, done, onUncertain, onIssuin
   const [selected, select] = useState<Recipient>();
   const card = selected && buyers.includes(selected) ? selected : undefined;
   const [input, setInput] = useState('');
+  const [lookupAttempt, retryLookup] = useState(0);
   const [who, setWho] = useState<Lookup>();
   const [fields, setFields] = useState(emptyBuyer);
   const cities = useId();
@@ -152,7 +153,7 @@ export function BuyerForm({ id, open, offices, post, done, onUncertain, onIssuin
       });
     }, e => { if (active) setError(errorText(e)); });
     return () => { active = false; };
-  }, [taxId, person, post, offices, card]);
+  }, [taxId, person, post, offices, card, lookupAttempt]);
   const phoneError = !!fields.phone && !/^0[2-5]\d{9}$/.test(fields.phone);
   const emailError = !!fields.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.email.trim());
   const disabled = busy || !taxId || who?.taxId !== taxId || emailError || phoneError ||
@@ -238,7 +239,9 @@ export function BuyerForm({ id, open, offices, post, done, onUncertain, onIssuin
         {who.saved ? t('Alıcı kaydını güncelle','Update recipient') : t('Alıcıyı ayrıca kaydet','Save recipient separately')}
       </Button>
     </>}
-    {error && <Alert severity="error">{error}</Alert>}
+    {error && <Alert severity="error" action={!who && taxId
+      ? <Button onClick={() => retryLookup(n => n + 1)}>{t('Yeniden dene','Retry')}</Button>
+      : undefined}>{error}</Alert>}
     {notice && <Alert severity="success">{notice}</Alert>}
     {open ? <Button variant="contained" disabled={disabled} onClick={()=>void submit('ADDITION')}>{t('e-Adisyon')}</Button> :
       <Stack direction="row" spacing={1}><Button variant="contained" disabled={disabled} onClick={()=>void submit('ARCHIVE')}>{t('e-Arşiv')}</Button>

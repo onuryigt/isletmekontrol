@@ -349,3 +349,17 @@ it('belge gönderilirken kapatıp açmak ikinci alıcı formunu açmaz', async (
   expect(screen.queryByLabelText('VKN / TCKN')).toBeNull();
   expect(post.mock.calls.filter(([p]) => p === 'document/t')).toHaveLength(1);
 });
+
+it('alıcı sorgusu kesilince aynı alıcıyı yeniden yazmadan yalnız sorguyu tekrarlar', async () => {
+  const lookup = vi.fn(async (taxId: string) => ({ taxId, taxpayer: false }))
+    .mockRejectedValueOnce(new ApiError(0, 'Sorgu kesildi'));
+  const { post } = openBuyer({ buyers: [company] }, lookup);
+  fireEvent.click(await screen.findByRole('button', { name: /Deneme Lokantası/ }));
+  expect(await screen.findByText('Sorgu kesildi')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'e-Arşiv' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Yeniden dene' }));
+  expect(await screen.findByDisplayValue(company.title)).toBeVisible();
+  expect(screen.queryByText('Sorgu kesildi')).toBeNull();
+  expect(lookup.mock.calls).toEqual([[company.taxId], [company.taxId]]);
+  expect(post.mock.calls.some(([path]) => path === 'buyer/save' || path.startsWith('document/'))).toBe(false);
+});
