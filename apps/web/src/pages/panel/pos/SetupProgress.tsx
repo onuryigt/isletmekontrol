@@ -47,16 +47,35 @@ function checked(data: Setup, branch: PosUnitBranch, minimum = 0) {
 }
 
 export function SetupProgress({ branch, go }: { branch: PosUnitBranch; go(slug: string): void }) {
-  const { view } = useSession();
+  const { view, accountId, user } = useSession();
   const [open, setOpen] = useState(false);
+  const storageKey = JSON.stringify(['setup-return', accountId, user?.id, branch.id, branch.businessId]);
+  const [resume, setResume] = useState<Key | undefined>(() => {
+    try {
+      const key = sessionStorage.getItem(storageKey);
+      if (key && Object.hasOwn(labels, key)) return key as Key;
+    } catch { /* Depolama kapalıyken sayfa içi dönüş sürer. */ }
+    return undefined;
+  });
+  function leave(key?: Key) {
+    setOpen(false);
+    setResume(key);
+    try {
+      if (key) sessionStorage.setItem(storageKey, key);
+      else sessionStorage.removeItem(storageKey);
+    } catch { /* Geçici seçim bellekte kalır. */ }
+    if (key) go(routes[key]);
+  }
   if (view) return null;
   return <>
-    <Button sx={{ alignSelf: 'flex-start', minHeight: 44 }} variant="contained" onClick={() => setOpen(true)}>{t('Kurulum sihirbazı')}</Button>
-    {open && <ProgressDialog branch={branch} close={() => setOpen(false)} go={go} />}
+    <Button sx={{ alignSelf: 'flex-start', minHeight: 44 }} variant="contained" onClick={() => setOpen(true)}>
+      {resume ? t('Kuruluma devam et') : t('Kurulum sihirbazı')}
+    </Button>
+    {open && <ProgressDialog branch={branch} close={() => leave()} resume={resume} settings={leave} />}
   </>;
 }
 
-function ProgressDialog({ branch, close, go }: { branch: PosUnitBranch; close(): void; go(slug: string): void }) {
+function ProgressDialog({ branch, close, resume, settings }: { branch: PosUnitBranch; close(): void; resume?: Key; settings(key: Key): void }) {
   const { api, accountId, user } = useSession();
   const cache = useQueryClient();
   const path = '/pos/setup/' + branch.id;
@@ -64,7 +83,7 @@ function ProgressDialog({ branch, close, go }: { branch: PosUnitBranch; close():
   // Okunan sürüm düzenleme süresince sabit kalır. Arka planda yeni sürüme geçip eski seçimi üzerine yazma.
   const query = useQuery({ queryKey, queryFn: async () => checked(await api.get<Setup>(path), branch),
     retry: false, gcTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false });
-  const [selected, select] = useState<Key>();
+  const [selected, select] = useState<Key | undefined>(resume);
   const [draft, edit] = useState<Answer>();
   const [error, fail] = useState<unknown>();
   const [conflict, warn] = useState(false);
@@ -72,7 +91,7 @@ function ProgressDialog({ branch, close, go }: { branch: PosUnitBranch; close():
   const lock = useRef(false);
   const data = query.data;
   const steps = data?.steps.filter(s => s.relevant) ?? [];
-  const step = steps.find(s => s.key === (selected ?? data?.currentStep)) ?? steps[0];
+  const step = steps.find(s => s.key === selected) ?? steps.find(s => s.key === data?.currentStep) ?? steps[0];
   const missing = steps.filter(s => s.required && !s.ready);
   const stale = steps.filter(s => s.status === 'DONE' && !s.ready);
   const chosen = draft?.services ?? step?.answer.services ?? step?.summary.suggestedServices ?? [];
@@ -126,7 +145,9 @@ function ProgressDialog({ branch, close, go }: { branch: PosUnitBranch; close():
         {step && !query.isError && <>
           <LinearProgress aria-label={t('Kurulum sihirbazı')} variant="determinate" value={100 * done / steps.length} />
           {conflict && <Alert severity="warning">{t('Kurulum başka bir ekranda değişti. Seçimlerinizi kontrol edip yeniden kaydedin.')}</Alert>}
-          {!!stale.length && <Alert severity="warning">{t('Bu adımlar artık hazır değil.')} {stale.map(s => t(labels[s.key])).join(', ')}</Alert>}
+          {!!stale.length && <Alert severity="warning">{t('Bu adımlar artık hazır değil.')} <Stack direction="row" flexWrap="wrap">
+            {stale.map(s => <Button key={s.key} disabled={busy} sx={{ minHeight: 44 }} onClick={() => change(s.key)}>{t(labels[s.key])}</Button>)}
+          </Stack></Alert>}
           {finished && <Alert severity="success">{t('Tamamlandı')} · {t('Ayar kontrolü. Canlı satış onayı verilmedi.')}</Alert>}
           <TextField select label={t('Adım')} value={step.key} disabled={busy} onChange={e => change(e.target.value as Key)}>
             {steps.map((s,i) => <MenuItem key={s.key} value={s.key}>
@@ -146,7 +167,7 @@ function ProgressDialog({ branch, close, go }: { branch: PosUnitBranch; close():
             {!!step.summary.zeroPrice && <Alert severity="warning">{t('Ücretsiz ürün')} · {step.summary.zeroPrice}</Alert>}
           </>}
           {!finished && <Stack direction="row" flexWrap="wrap" gap={1}>
-            <Button disabled={busy} onClick={() => { close(); go(routes[step.key]); }}>{t('Ayarları düzenle')}</Button>
+            <Button disabled={busy} onClick={() => settings(step.key)}>{t('Ayarları düzenle')}</Button>
             {!step.required && <Button disabled={busy} onClick={() => void submit('skip')}>{t('Atla')}</Button>}
             <Button variant="contained" disabled={busy || !ready} onClick={() => void submit('save')}>{t('Kaydet ve devam et')}</Button>
           </Stack>}
