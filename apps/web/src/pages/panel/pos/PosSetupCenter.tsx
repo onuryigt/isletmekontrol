@@ -249,12 +249,12 @@ function Center({branch,source,slug,go}: {branch:PosUnitBranch;source:OpeningOri
     </Alert>
     <Box sx={{display:'grid',gridTemplateColumns:{xs:'minmax(0,1fr)',md:'252px minmax(0,1fr)'},gap:2,alignItems:'start'}}>
       <Card data-tour="pos-kurulum-adimlar" component="nav" aria-label={translate('Kurulum adımları')} sx={{p:1,display:'flex',gap:.5,flexDirection:{xs:'row',md:'column'},overflowX:'auto'}}>
-        {list.map((step,i) => {
+        {list.map(step => {
           const checks = stageChecks(step);
           const ok = checks.length > 0 && checks.every(c=>c.status==='configured');
           return <Button key={step.slug} aria-current={current===step?'step':undefined} onClick={() => go(step.slug)}
             color={current===step?'primary':'inherit'} sx={{minHeight:46,flexShrink:0,whiteSpace:'nowrap',justifyContent:'flex-start',bgcolor:current===step?'action.selected':undefined}}>
-            {i+1}. {step.title}{ok && <CheckCircleOutline sx={{ml:1,fontSize:18}} color="success"/>}
+            {step.title}{ok && <CheckCircleOutline sx={{ml:1,fontSize:18}} color="success"/>}
           </Button>;
         })}
       </Card>

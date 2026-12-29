@@ -59,7 +59,9 @@ describe('Uzaktan teslimat ayar izni', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await actor.click(screen.getByRole('combobox', { name: 'Şube' }));
     await actor.click(screen.getByRole('option', { name: 'İkinci' }));
-    await actor.click(await screen.findByRole('button', { name: /6. Paket ve kurye/ }));
+    const steps = within(await screen.findByRole('navigation', { name: 'Kurulum adımları' }));
+    await actor.click(steps.getByRole('button', { name: 'Paket ve kurye' }));
+    expect(await screen.findByRole('heading', { name: 'Paket ve kurye' })).toBeVisible();
     expect(await screen.findByText(/İkinci · İzin açık/)).toBeVisible();
     expect(api.find('POST', path)).toHaveLength(0);
     expect(api.find('DELETE', path)).toHaveLength(0);

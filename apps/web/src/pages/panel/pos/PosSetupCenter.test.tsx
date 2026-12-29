@@ -251,6 +251,21 @@ describe('şubede kayıtlı kurulum', () => {
     const dialog = within(await screen.findByRole('dialog', { name: /Kurulum sihirbazı/ }));
     return { api, user, dialog };
   }
+  it('bozulan adımdan ayarlara gidip aynı adıma döner, başka bir sıra numarası göstermez', async () => {
+    const { user, dialog, api } = await open({ ['GET '+path]: snapshot('TRIAL') });
+    await user.click(await dialog.findByRole('button', { name: 'Çalışma saatleri' }));
+    expect(dialog.getByText('Bilgi HOURS')).toBeVisible();
+    await user.click(dialog.getByRole('button', { name: 'Ayarları düzenle' }));
+    const nav = within(await screen.findByRole('navigation', { name: 'Kurulum adımları' }));
+    expect(nav.queryByRole('button', { name: /^\d+\./ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Kuruluma devam et' }));
+    const resumed = within(await screen.findByRole('dialog', { name: /Kurulum sihirbazı/ }));
+    expect(await resumed.findByText('Bilgi HOURS')).toBeVisible();
+    expect(api.find('GET', path)).toHaveLength(2);
+    expect(api.find('PUT', path+'/steps/HOURS')).toHaveLength(0);
+    await user.click(resumed.getByRole('button', { name: 'Kapat' }));
+    expect(await screen.findByRole('button', { name: 'Kurulum sihirbazı' })).toBeVisible();
+  });
   it('kaldığı adımı açar, hazır olmayan eski kaydı uyarır ve yalnız isteğe bağlı adımı atlar', async () => {
     const { api, user, dialog } = await open({
       ['GET '+path]: snapshot('HOURS'), ['POST '+path+'/steps/HOURS/skip']: snapshot('MENU', 2),
