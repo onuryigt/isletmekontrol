@@ -31,6 +31,7 @@ import { useQueries } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
+import { TaskWeek } from '../TaskCalendarPage';
 import type { Leave, Shift, Task } from '../../../api/types';
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { SectionCard, StatusBadge, type Status } from '../../../components/ui';
@@ -737,6 +738,28 @@ export function LeavesTab({ id, card }: PersonTabProps) {
 // ---------------------------------------------------------------------------
 
 export function TasksTab({ id }: PersonTabProps) {
+  const [params, setParams] = useSearchParams();
+  const calendar = params.get('gorevGorunumu') === 'takvim';
+  const change = (view: string | null) => {
+    if (!view) return;
+    const next = new URLSearchParams(params);
+    if (view === 'calendar') next.set('gorevGorunumu', 'takvim');
+    else next.delete('gorevGorunumu');
+    setParams(next, { replace: true });
+  };
+  return (
+    <>
+      <ToggleButtonGroup exclusive size="small" value={calendar ? 'calendar' : 'list'} aria-label={translate('Görevler')}
+        onChange={(_, view) => change(view)} sx={{ mb: 2 }}>
+        <ToggleButton value="list">{translate('Liste')}</ToggleButton>
+        <ToggleButton value="calendar">{translate('Takvim')}</ToggleButton>
+      </ToggleButtonGroup>
+      {calendar ? <TaskWeek key={id} membershipId={id} /> : <PersonTaskList id={id} />}
+    </>
+  );
+}
+
+function PersonTaskList({ id }: { id: string }) {
   const tasks = usePersonList<Task>('tasks', `/tasks?assigneeId=${id}`);
   const [status, setStatus] = useState<'OPEN' | 'DONE'>('OPEN');
   const all = tasks.data ?? [];
