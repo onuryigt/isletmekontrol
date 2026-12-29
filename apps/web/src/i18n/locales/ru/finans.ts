@@ -1921,6 +1921,15 @@ const dict: Dictionary = {
   'Zayi kayıtlarını aç': 'Открыть записи о потерях',
   'Zorunlu, en az 3 karakter (ör. Kendi hesaplar arası virman).': 'Обязательно, не менее 3 символов (напр. Перевод между собственными счетами).',
   'Zorunlu, en az 3 karakter. Gerekçe kayıt altına alınır.': 'Обязательно, не менее 3 символов. Причина фиксируется в журнале.',
+  'İşletme para birimi': 'Валюта предприятия',
+  'Kurla çevir': 'Пересчитать по курсу',
+  'Döviz kuru': 'Обменный курс',
+  '1 {birim} için işletme para birimindeki karşılığı yazın. En fazla 6 ondalık basamak.': 'Укажите стоимость 1 {birim} в валюте предприятия. До 6 знаков после запятой.',
+  'Çevirmeden taslağa aktar': 'Перенести в черновик без пересчёта',
+  'Tutarlar aynı kalır. Onaylamadan önce taslaktaki fiyatları düzeltin.': 'Суммы останутся без изменений. Исправьте цены в черновике до подтверждения.',
+  '{n}. satır · {alan}': 'Строка {n} · {alan}',
+  'Kontrol edin: {alan}': 'Проверьте: {alan}',
+  'Belgenin tekrar okunmasını ve olası kredi kullanımını onaylıyorum.': 'Согласен на повторное чтение документа и возможное списание кредитов.',
 };
 
 export default dict;

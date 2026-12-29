@@ -1921,6 +1921,15 @@ const dict: Dictionary = {
   'Zayi kayıtlarını aç': 'Open waste records',
   'Zorunlu, en az 3 karakter (ör. Kendi hesaplar arası virman).': 'Required, at least 3 characters (e.g. Transfer between own accounts).',
   'Zorunlu, en az 3 karakter. Gerekçe kayıt altına alınır.': 'Required, at least 3 characters. The reason is logged.',
+  'İşletme para birimi': 'Business currency',
+  'Kurla çevir': 'Convert at the exchange rate',
+  'Döviz kuru': 'Exchange rate',
+  '1 {birim} için işletme para birimindeki karşılığı yazın. En fazla 6 ondalık basamak.': 'Enter the value of 1 {birim} in the business currency. Up to 6 decimal places.',
+  'Çevirmeden taslağa aktar': 'Import as a draft without conversion',
+  'Tutarlar aynı kalır. Onaylamadan önce taslaktaki fiyatları düzeltin.': 'Amounts stay unchanged. Correct the draft prices before approval.',
+  '{n}. satır · {alan}': 'Line {n} · {alan}',
+  'Kontrol edin: {alan}': 'Check: {alan}',
+  'Belgenin tekrar okunmasını ve olası kredi kullanımını onaylıyorum.': 'I agree to read the document again, which may use credits.',
 };
 
 export default dict;

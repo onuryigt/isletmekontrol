@@ -185,6 +185,32 @@ describe('e-Belge ekranı', () => {
     expect(call.body).toBeInstanceOf(FormData);
   });
 
+  it('gelen faturada kur uyarısından sonra kullanıcının kararını bekler, çevirmeden aktarmada kur yollamaz', async () => {
+    const user = userEvent.setup();
+    const path = '/finance/e-belge/incoming/'+INCOMING_ID;
+    const { api } = renderApp('/panel/finans/e-belge?belge='+INCOMING_ID, {
+      ...signedIn, routes: {
+        ...baseRoutes(access()), ['GET '+path]: { ...detail(), currency: 'EUR' },
+        ['POST '+path+'/convert']: () => reply(409, { code: 'CURRENCY_MISMATCH', message: 'Farklı para birimi',
+          documentCurrency: 'EUR', businessCurrency: 'TRY', suggestedRate: 45.7 }),
+      },
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Toptancı Ahmet · ABC2026000000001' });
+    await user.click(within(dialog).getByRole('button', { name: 'Alış faturasına aktar' }));
+    const box = within(dialog);
+    const submit = box.getByRole('button', { name: 'Taslak faturayı aç' });
+    await user.click(submit);
+    expect(await box.findByLabelText('Döviz kuru')).toHaveValue('45,7');
+    expect(submit).toBeDisabled();
+    expect(api.find('POST', path+'/convert')).toHaveLength(1);
+    await user.click(box.getByRole('radio', { name: 'Çevirmeden taslağa aktar' }));
+    await user.click(submit);
+    await waitFor(() => expect(api.find('POST', path+'/convert')).toHaveLength(2));
+    const body = api.find('POST', path+'/convert')[1].body;
+    expect(body).toMatchObject({ acknowledgeCurrency: true });
+    expect(body).not.toHaveProperty('exchangeRate');
+  });
+
   it('e-Fatura açılır, eşleşmeler görünür ve alış faturasına aktarma gövdesi gönderilir', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(`/panel/finans/e-belge?belge=${INCOMING_ID}`, {
@@ -296,6 +322,7 @@ describe('tam sayfa alış faturası', () => {
         supplierName: 'Toptancı Ahmet',
         supplierTaxId: '4810058590',
         isReturn: false,
+        uncertainFields: ["lines.0.unitPrice"],
         lines: [{ productName: 'Un 25 kg', quantity: 2, unit: 'çuval', unitPrice: 26000, vatRate: 1, vatIncluded: false, discount: 0, barcode: null, sellerCode: null }],
         expectedTotal: 52520,
         rounding: 0,
@@ -322,6 +349,7 @@ describe('tam sayfa alış faturası', () => {
     expect(local.getAttribute('accept')).not.toMatch(/pdf|image/);
     fireEvent.change(within(group).getByLabelText('e-Fatura XML dosyası'), { target: { files: [new File(['<Invoice/>'], 'f.xml', { type: 'text/xml' })] } });
     expect(await screen.findByText(/1 kalem dolduruldu, 1 kalem stok kartına eşlendi/)).toBeInTheDocument();
+    expect(screen.getByText(/Kontrol edin: 1. satır · Birim fiyat/)).toBeVisible();
     expect(api.find('POST', '/finance/line-matches/resolve')[0].body).toMatchObject({ businessId: BUSINESS_ID, supplierTaxId: '4810058590', lines: [{ name: 'Un 25 kg' }] });
     await user.click(screen.getByRole('button', { name: 'Taslak kaydet' }));
     await waitFor(() => expect(api.find('POST', '/finance/invoices')).toHaveLength(1));

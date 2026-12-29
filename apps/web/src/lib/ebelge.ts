@@ -137,6 +137,9 @@ export interface ReadDraftLine {
 }
 
 export interface ReadDraft {
+  currency?: string | null;
+  exchangeRate?: number | null;
+  uncertainFields?: string[];
   documentNo: string | null;
   documentDate: string | null;
   dueDate: string | null;

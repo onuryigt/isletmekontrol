@@ -163,6 +163,34 @@ describe('Toplu fatura okuma', () => {
       return { ...app, dialog: await screen.findByRole('dialog', { name: /bir\.xml/ }) };
     };
 
+    it('dövizli belgede açık karar ister, belirsiz satırı gösterir ve kuru sonraki belgeye taşımaz', async () => {
+      const path = BASE+'/items/'+A;
+      const { api, dialog } = await openFirst({
+        ['GET '+path]: { ...detail, ...list[0], supplierTaxId: '1234567890', currency: 'USD', currencyMismatch: true,
+          suggestedRate: 40.5, uncertainFields: ['documentNo','lines.0.vatRate'] },
+        ['POST '+path+'/confirm']: { invoiceId: 'f1' },
+      });
+      const box = within(dialog);
+      const save = await box.findByRole('button', { name: 'Onayla ve taslak fatura aç' });
+      expect(save).toBeDisabled();
+      expect(box.getByText(/1\. satır · KDV/)).toBeVisible();
+      expect(box.getByText(/Kontrol edin: Belge no/)).toBeVisible();
+      expect(box.getByText(/Domates/).closest('tr')).not.toHaveTextContent('₺');
+      await userEvent.click(box.getByRole('radio', { name: 'Kurla çevir' }));
+      const field = box.getByLabelText('Döviz kuru');
+      expect(field).toHaveValue('40,5');
+      await userEvent.clear(field);
+      await userEvent.type(field, '0,0000001');
+      expect(save).toBeDisabled();
+      await userEvent.clear(field);
+      await userEvent.type(field, '41,123456');
+      await userEvent.click(save);
+      await screen.findByRole('dialog', { name: /uc\.xml/ });
+      expect(api.find('POST', path+'/confirm')[0].body).toMatchObject({ exchangeRate: 41.123456 });
+      expect(box.queryByLabelText('Döviz kuru')).toBeNull();
+      expect(box.getByRole('button', { name: 'Onayla ve taslak fatura aç' })).toBeEnabled();
+    });
+
     it('sıra ve toplam yazar, önceki ve sonraki belgeye pencereyi kapatmadan geçer', async () => {
       const { dialog } = await openFirst();
       expect(within(dialog).getByText('Belge 1 / 3')).toBeInTheDocument();

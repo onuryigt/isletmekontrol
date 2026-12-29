@@ -128,6 +128,35 @@ describe('Asistan günlük işleri', () => {
     expect(api.find('POST', '/ai/invoice-draft')).toHaveLength(0);
   });
 
+  it('dövizli faturayı kendiliğinden tekrar okutmaz, açık onayla düzeltilen kuru yollar', async () => {
+    const answer = { ...messages[0]!, id: 'doviz', content: 'Kur gerekli.', intent: 'invoice_draft', sources: [], suggestions: null };
+    const { api, panel } = await open({
+      'POST /ai/invoice-draft': { conversation: { id: 'chat', title: 'Fatura', topic: 'FINANCE' }, messages: [answer], via: 'TEXT',
+        result: { status: 'FAILED', code: 'CURRENCY_MISMATCH', documentCurrency: 'USD', businessCurrency: 'TRY', suggestedRate: 40.5 } },
+      'GET /ai/conversations/chat': { id: 'chat', messages: [answer] },
+    });
+    await userEvent.upload(panel.getByTestId('ai-invoice-file'), new File(['test'], 'doviz.pdf', { type: 'application/pdf' }));
+    const box = within(await panel.findByTestId('ai-invoice-draft'));
+    await box.findByText('Şube · ' + branch.name);
+    const submit = box.getByRole('button', { name: 'Taslak çıkar' });
+    await userEvent.click(submit);
+    const rate = await box.findByLabelText('Döviz kuru');
+    expect(rate).toHaveValue('40,5');
+    expect(submit).toBeDisabled();
+    await userEvent.clear(rate);
+    await userEvent.type(rate, '42,6');
+    expect(api.find('POST', '/ai/invoice-draft')).toHaveLength(1);
+    await userEvent.click(box.getByRole('checkbox', { name: /tekrar okunmasını/ }));
+    await userEvent.type(rate, '0');
+    expect(submit).toBeDisabled();
+    expect(box.getByRole('checkbox', { name: /tekrar okunmasını/ })).not.toBeChecked();
+    await userEvent.click(box.getByRole('checkbox', { name: /tekrar okunmasını/ }));
+    await userEvent.click(submit);
+    await waitFor(() => expect(api.find('POST', '/ai/invoice-draft')).toHaveLength(2));
+    expect(api.find('POST', '/ai/invoice-draft')[1].query.get('exchangeRate')).toBe('42.6');
+    expect(await box.findByRole('checkbox', { name: /tekrar okunmasını/ })).not.toBeChecked();
+  });
+
   it('CSV faturayı okutur, okunan belgenin özetini kartta gösterir', async () => {
     const reading = {
       supplierName: 'Manav Ali', documentNo: 'A-12', documentTotal: 44200, currency: 'TRY', lineCount: 2,

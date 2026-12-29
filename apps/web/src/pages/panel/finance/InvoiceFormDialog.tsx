@@ -34,6 +34,7 @@ import {
 } from '@mui/material';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import { UncertainFields } from './DocumentCurrency';
 import { ConfirmDialog, ErrorAlert, PageHeader } from '../../../components/common';
 import { applyMultiplier, type ReadDraft, type ReadResult, type ResolvedMatch, type UploadResult, useInvoiceReader } from '../../../lib/ebelge';
 import { FINANCE_READERS, kurusOf, type PaymentMethodKey, shiftDay, tlInput, useFinanceCategories } from '../../../lib/finance';
@@ -262,7 +263,7 @@ export function InvoiceFormDialog(props: {
   const [file, setFile] = useState<File | null>(null);
   /** XML'den doldurulduysa kayıttan sonra bağlanacak gelen e-Fatura. */
   const [incomingId, setIncomingId] = useState<string | null>(null);
-  const [importInfo, setImportInfo] = useState<{ severity: 'success' | 'warning' | 'info'; text: string; warnings: string[] } | null>(null);
+  const [importInfo, setImportInfo] = useState<{ severity: 'success' | 'warning' | 'info'; text: string; warnings: string[]; uncertainFields?: string[] } | null>(null);
   const [importError, setImportError] = useState<unknown>(null);
   const [importing, setImporting] = useState(false);
   const [matching, setMatching] = useState(false);
@@ -411,6 +412,7 @@ export function InvoiceFormDialog(props: {
     const notes = [...draft.warnings];
     if (!party && draft.supplierName) notes.push(translate('{ad} için tedarikçi kartı bulunamadı; tedarikçiyi seçin.', { ad: draft.supplierTaxId ? `${draft.supplierName} (VKN ${draft.supplierTaxId})` : draft.supplierName }));
     setImportInfo({
+      uncertainFields: draft.uncertainFields,
       severity: notes.length ? 'warning' : 'success',
       text: applied ? translate('{kaynak}: {n} kalem dolduruldu, {eslenen} kalem stok kartına eşlendi. Kontrol edip kaydedin; kaydedene kadar hiçbir şey yazılmaz.', { kaynak: source, n: resolved.length, eslenen: applied }) : translate('{kaynak}: {n} kalem dolduruldu. Kontrol edip kaydedin; kaydedene kadar hiçbir şey yazılmaz.', { kaynak: source, n: resolved.length }),
       warnings: notes,
@@ -882,6 +884,7 @@ export function InvoiceFormDialog(props: {
                   : translate('Okunan kalemleri kontrol edin; kaydedene kadar hiçbir şey yazılmaz.')}
             </Typography>
           </Stack>
+          <UncertainFields fields={importInfo?.uncertainFields} />
           {importInfo && (
             <Alert severity={importInfo.severity} sx={{ mt: 1 }} onClose={() => setImportInfo(null)}>
               {importInfo.text}

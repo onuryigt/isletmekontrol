@@ -1,3 +1,4 @@
+import { useDocumentCurrency, UncertainFields, type CurrencyHint } from './DocumentCurrency';
 /**
  * Toplu fatura okuma: birden çok fotoğraf, PDF ya da e-Fatura XML'i tek
  * partide yüklenir, sırayla okunur. Her belgenin tedarikçisi ve kalem
@@ -69,7 +70,8 @@ interface BatchHead {
   total: number;
 }
 
-interface BatchItem {
+interface BatchItem extends CurrencyHint {
+  uncertainFields?: string[];
   id: string;
   position: number;
   fileName: string;
@@ -157,7 +159,7 @@ function Flags({ item }: { item: BatchItem }) {
   return (
     <Stack spacing={0.5}>
       {item.duplicate && <Chip size="small" color="warning" label={t('Olası mükerrer')} title={item.duplicate} />}
-      {item.totalGap !== null && Math.abs(item.totalGap) > 100 && <Chip size="small" color="warning" label={t('Toplam farkı {tutar}', { tutar: fmtMoney(item.totalGap) })} title={t('Belgedeki toplam ile okunan kalemlerin toplamı farklı')} />}
+      {item.totalGap !== null && Math.abs(item.totalGap) > 100 && <Chip size="small" color="warning" label={t('Toplam farkı {tutar}', { tutar: fmtMoney(item.totalGap, item.currency) })} title={t('Belgedeki toplam ile okunan kalemlerin toplamı farklı')} />}
       {item.error && (
         <Typography variant="caption" color="error.main">
           {item.error}
@@ -277,7 +279,8 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
       setFileError(e);
     }
   };
-  const ready = d?.status === 'READ' && !!branchId && !!day && (partyMode !== 'pick' || !!picked);
+  const decision = useDocumentCurrency(id, d, confirm.error, busy);
+  const ready = decision.ready && d?.id === id && (!d.businessId || d.businessId === businessId) && d.status === 'READ' && !!branchId && !!day && (partyMode !== 'pick' || !!picked);
   return (
     <Dialog open onClose={onClose} maxWidth="lg" fullWidth aria-labelledby="batch-item-title">
       <DialogTitle id="batch-item-title">{d ? `${d.fileName}${d.supplierName ? ` · ${d.supplierName}` : ''}` : t('Belge')}</DialogTitle>
@@ -316,9 +319,10 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
             {d.duplicate && <Alert severity="warning">{t('Olası mükerrer:')}{' '}{d.duplicate}</Alert>}
             {d.totalGap !== null && Math.abs(d.totalGap) > 100 && (
               <Alert severity="warning">
-                {t('Belgedeki toplam {belge}, okunan kalemlerin toplamı {okunan}. Kalemleri belgeyle karşılaştırın.', { belge: fmtMoney(d.expectedTotal ?? 0), okunan: fmtMoney(d.draftTotal ?? 0) })}
+                {t('Belgedeki toplam {belge}, okunan kalemlerin toplamı {okunan}. Kalemleri belgeyle karşılaştırın.', { belge: fmtMoney(d.expectedTotal ?? 0, d.currency), okunan: fmtMoney(d.draftTotal ?? 0, d.currency) })}
               </Alert>
             )}
+            <UncertainFields fields={d.uncertainFields} />
             {d.warnings.map((w) => (
               <Alert key={w} severity="info">
                 {w}
@@ -341,7 +345,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
                     <TableCell align="right">
                       {l.quantity} {l.unit}
                     </TableCell>
-                    <TableCell align="right">{fmtMoney(l.unitPrice)}</TableCell>
+                    <TableCell align="right">{fmtMoney(l.unitPrice, d.currency)}</TableCell>
                     <TableCell align="right">%{l.vatRate}</TableCell>
                     {d.stockEnabled && (
                       <TableCell>
@@ -396,6 +400,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
                     />
                   </Box>
                 )}
+                {decision.fields}
                 <ErrorAlert error={confirm.error ?? setWarehouse.error} />
               </Stack>
             )}
@@ -414,6 +419,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
               confirm.mutate(
                 {
                   branchId,
+                  ...decision.body,
                   documentNo: no.trim() || null,
                   documentDate: day,
                   acceptSuggestions,
@@ -583,7 +589,7 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
               title: i.fileName,
               subtitle: [i.supplierName, i.documentNo, i.documentDate ? fmtDate(i.documentDate) : null].filter(Boolean).join(' · ') || undefined,
               badge: <Chip size="small" color={TONE[i.status]} label={i.statusLabel} />,
-              amount: i.draftTotal !== null ? fmtMoney(i.draftTotal) : undefined,
+              amount: i.draftTotal !== null ? fmtMoney(i.draftTotal, i.currency) : undefined,
               fields: [{ label: t('Sıra'), value: String(index + 1) }, wh.ok && { label: t('Depo'), value: i.warehouseSet ? whName(i.warehouseId) : `${whName(b.defaultWarehouseId)} (parti)` }, (!!i.duplicate || !!i.error || (i.totalGap !== null && Math.abs(i.totalGap) > 100)) && { label: t('Uyarı'), value: <Flags item={i} /> }],
               actions: actions(i, index),
               tone: i.status === 'FAILED' ? 'error' : i.duplicate ? 'warning' : undefined,
@@ -613,7 +619,7 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
                     </TableCell>
                     <TableCell>{i.supplierName ?? '—'}</TableCell>
                     <TableCell>{[i.documentNo, i.documentDate ? fmtDate(i.documentDate) : null].filter(Boolean).join(' · ') || '—'}</TableCell>
-                    <TableCell align="right">{i.draftTotal !== null ? fmtMoney(i.draftTotal) : '—'}</TableCell>
+                    <TableCell align="right">{i.draftTotal !== null ? fmtMoney(i.draftTotal, i.currency) : '—'}</TableCell>
                     {wh.ok && (
                       <TableCell>
                         {i.warehouseSet ? whName(i.warehouseId) : (

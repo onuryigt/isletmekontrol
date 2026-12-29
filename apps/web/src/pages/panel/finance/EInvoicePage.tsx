@@ -1,3 +1,4 @@
+import { useDocumentCurrency } from './DocumentCurrency';
 /**
  * e-Belge (55. aşama): entegratör ayarları, gelen e-Faturalar ve alış
  * faturasına aktarma. Entegratör bağlı değilken de UBL-TR XML dosyası
@@ -242,12 +243,14 @@ function ConvertForm({ detail, branches, onDone, onCancel }: { detail: IncomingD
     (api, body: object) => api.post<{ invoiceId: string; difference: number }>(`/finance/e-belge/incoming/${detail.id}/convert`, body),
     EBELGE_INVALIDATE,
   );
+  const decision = useDocumentCurrency(detail.id, detail, convert.error, convert.isPending);
   const submit = () => {
     const lines = detail.lines
       .filter((l) => !l.match && l.suggestion && useSuggestion[l.index])
       .map((l) => ({ index: l.index, stockProductId: l.suggestion!.productId, stockUnitId: l.suggestion!.unitId }));
     convert.mutate(
       {
+        ...decision.body,
         branchId,
         ...(partyMode === 'pick' && pickedParty ? { partyId: pickedParty } : {}),
         ...(partyMode === 'create' ? { createParty: true } : {}),
@@ -323,10 +326,11 @@ function ConvertForm({ detail, branches, onDone, onCancel }: { detail: IncomingD
           label={translate('Ödemesini de taslak olarak ekle ({paymentTypeLabel})', { paymentTypeLabel: detail.paymentTypeLabel ?? '' })}
         />
       )}
+      {decision.fields}
       <ErrorAlert error={convert.error} />
       <Stack direction="row" spacing={1} justifyContent="flex-end">
         <Button onClick={onCancel}>{translate('Vazgeç')}</Button>
-        <Button variant="contained" onClick={submit} disabled={convert.isPending || !branchId || (partyMode === 'pick' && !pickedParty)}>
+        <Button variant="contained" onClick={submit} disabled={!decision.ready || convert.isPending || !branchId || (partyMode === 'pick' && !pickedParty)}>
           {translate('Taslak faturayı aç')}
         </Button>
       </Stack>
@@ -442,7 +446,7 @@ function ResponseConfirmDialog({ action, onClose }: { action: ResponseAction; on
       <DialogContent>
         <Stack spacing={2}>
           <Typography variant="body2">
-            {i.senderName} · {i.documentNo} · {fmtMoney(i.payableAmount)}
+            {i.senderName} · {i.documentNo} · {fmtMoney(i.payableAmount, i.currency)}
           </Typography>
           {result ? (
             <Alert severity={result.sent ? 'success' : 'warning'}>{result.message}</Alert>
@@ -652,10 +656,10 @@ function IncomingDialog({ id, branches, canConvert, canRespond, onClose }: { id:
             </Stack>
             <Grid container spacing={2}>
               <Grid size={{ xs: 6, md: 3 }}>
-                <StatTile label={translate('Ödenecek tutar')} value={fmtMoney(d.payableAmount)} note={d.currency !== 'TRY' ? d.currency : undefined} />
+                <StatTile label={translate('Ödenecek tutar')} value={fmtMoney(d.payableAmount, d.currency)} note={d.currency !== 'TRY' ? d.currency : undefined} />
               </Grid>
               <Grid size={{ xs: 6, md: 3 }}>
-                <StatTile label={translate('KDV')} value={fmtMoney(d.taxTotal)} />
+                <StatTile label={translate('KDV')} value={fmtMoney(d.taxTotal, d.currency)} />
               </Grid>
               <Grid size={{ xs: 6, md: 3 }}>
                 <StatTile label={translate('Ödeme şekli')} value={d.paymentTypeLabel ?? '–'} note={d.paymentMeans ?? translate('Belgede yazmıyor')} />
@@ -717,13 +721,13 @@ function IncomingDialog({ id, branches, canConvert, canRespond, onClose }: { id:
                         {qtyInput(l.quantity)} {l.unit}
                       </TableCell>
                       <TableCell align="right" sx={NUM}>
-                        {fmtMoney(l.unitPrice)}
+                        {fmtMoney(l.unitPrice, d.currency)}
                       </TableCell>
                       <TableCell align="right" sx={NUM}>
                         %{l.vatRate}
                       </TableCell>
                       <TableCell align="right" sx={NUM}>
-                        {fmtMoney(l.lineTotal)}
+                        {fmtMoney(l.lineTotal, d.currency)}
                       </TableCell>
                       {d.stockEnabled && (
                         <TableCell>
@@ -977,7 +981,7 @@ export function EInvoicePage() {
                     </TableCell>
                     <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{i.documentNo}</TableCell>
                     <TableCell align="right" sx={NUM}>
-                      {fmtMoney(i.payableAmount)}
+                      {fmtMoney(i.payableAmount, i.currency)}
                     </TableCell>
                     <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{i.paymentTypeLabel ?? i.paymentMeans ?? '–'}</TableCell>
                     <TableCell>

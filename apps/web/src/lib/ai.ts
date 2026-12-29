@@ -244,7 +244,7 @@ export interface InvoiceDraftResponse {
   conversation: { id: string; title: string; topic: ConversationTopic };
   messages: AiMessage[];
   via: 'XML' | 'READER' | 'TEXT';
-  result: { status: 'APPLIED' | 'FAILED'; invoiceId?: string; path?: string | null; notes?: string[]; error?: string };
+  result: { status: 'APPLIED' | 'FAILED'; code?: string; documentCurrency?: string; businessCurrency?: string; suggestedRate?: number | null; invoiceId?: string; path?: string | null; notes?: string[]; error?: string };
   /** Eski sunucuda yok; konuşmaya kaydedilmez. */
   reading?: InvoiceReading | null;
 }
