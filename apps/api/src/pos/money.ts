@@ -31,6 +31,14 @@ export function isValidQuantity(quantity: unknown): quantity is number {
 /** Veritabanındaki tutar alanının sınırı. */
 export const MAX_AMOUNT = 2_147_483_647;
 
+const SIGN: Record<string, string> = { TRY: '₺', EUR: '€', USD: '$', GBP: '£' };
+
+/** Kasa yazılarındaki tutar: "1.250,00 ₺", "45,00 €"; işareti olmayan birim koduyla yazılır. */
+export function moneyText(kurus: number, currency: string | null | undefined): string {
+  const code = (currency ?? '').trim().toUpperCase() || 'TRY';
+  return `${(kurus / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${SIGN[code] ?? code}`;
+}
+
 /** Kalem tutarı: adet × birim fiyat, yarım kuruş yukarı yuvarlanır (pozitif tutarlar). */
 export function lineTotal(unitPrice: number, quantity: number): number {
   assertKurus(unitPrice, 'Birim fiyat');

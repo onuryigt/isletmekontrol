@@ -263,7 +263,7 @@ async function assertLoyaltyMethod({ tx, ctx, t }: PayEnv, method: { name: strin
 function assertTipLimit(env: PayEnv, method: { name: string; tipMaxPercent: number | null }, amount: number, tip: number) {
   if (method.tipMaxPercent === null || env.dto.offline) return;
   const maxTip = Math.floor((amount * method.tipMaxPercent) / 100);
-  if (tip > maxTip) throw bad('POS_TIP_LIMIT', tmsg('{name} ile bu ödemede en çok {max} bahşiş alınır (%{percent}).', { name: method.name, max: tl(maxTip), percent: method.tipMaxPercent }), { maxTip, percent: method.tipMaxPercent });
+  if (tip > maxTip) throw bad('POS_TIP_LIMIT', tmsg('{name} ile bu ödemede en çok {max} bahşiş alınır (%{percent}).', { name: method.name, max: tl(maxTip, env), percent: method.tipMaxPercent }), { maxTip, percent: method.tipMaxPercent });
 }
 
 function findPayment(env: PayEnv, id: string | undefined): PaymentRow {
@@ -488,7 +488,7 @@ async function pay(env: PayEnv) {
   }
   // Cihazın gördüğü kalan: farklıysa ödeme başka tutarla sessizce alınmaz.
   if (dto.expectedRemaining !== undefined && dto.expectedRemaining !== remaining) {
-    throw conflict('POS_OFFLINE_PAY_STALE', tmsg('Ödeme işlenmedi: adisyonda kalan {remaining}, cihazda {expectedRemaining} görünüyordu.', { remaining: tl(Math.max(0, remaining)), expectedRemaining: tl(dto.expectedRemaining) }), {
+    throw conflict('POS_OFFLINE_PAY_STALE', tmsg('Ödeme işlenmedi: adisyonda kalan {remaining}, cihazda {expectedRemaining} görünüyordu.', { remaining: tl(Math.max(0, remaining), env), expectedRemaining: tl(dto.expectedRemaining, env) }), {
       remaining: Math.max(0, remaining),
       expectedRemaining: dto.expectedRemaining,
       amount: dto.amount ?? null,
@@ -553,7 +553,7 @@ async function pay(env: PayEnv) {
   if (amount < 0 || (amount === 0 && total > 0)) throw bad('POS_PAYMENT_AMOUNT', tmsg('Ödenecek tutar yok.'), { remaining });
   if (amount > remaining) {
     if (remaining <= 0 && sums.pending > 0) throw conflict('PAYMENT_PENDING', tmsg('Bekleyen kart ödemesi var; sonucunu bekleyin.'), { pendingTotal: sums.pending });
-    throw unprocessable('PAYMENT_EXCEEDS_REMAINING', tmsg('Tutar kalan tutardan ({remaining}) fazla.', { remaining: tl(Math.max(0, remaining)) }), { remaining: Math.max(0, remaining), amount });
+    throw unprocessable('PAYMENT_EXCEEDS_REMAINING', tmsg('Tutar kalan tutardan ({remaining}) fazla.', { remaining: tl(Math.max(0, remaining), env) }), { remaining: Math.max(0, remaining), amount });
   }
   // Sadakatli adisyonda izinsiz yöntem (Kardo `loyalty_payment_method_not_allowed`).
   await assertLoyaltyMethod(env, method, live);
@@ -796,8 +796,8 @@ async function closeCommand(env: PayEnv) {
   const total = priceOf(env.t).total;
   const s = paymentSums(livePayments(env.t));
   if (env.t.payments.some(p => p.status === 'PENDING')) throw conflict('PAYMENT_PENDING', tmsg('Bekleyen kart ödemesi var; sonucu gelmeden adisyon kapanmaz.'), { pendingTotal: s.pending });
-  if (s.paid > total) throw conflict('TICKET_OVERPAID', tmsg('Ödenen ({paid}) adisyon toplamından ({total}) fazla; önce ödemeyi silin ya da iade edin.', { paid: tl(s.paid), total: tl(total) }), { total, paidTotal: s.paid });
-  if (s.paid !== total) throw conflict('TICKET_UNBALANCED', tmsg('Ödemeler adisyon toplamını tutmuyor: kalan {total}.', { total: tl(total - s.paid) }), { total, paidTotal: s.paid, remaining: total - s.paid });
+  if (s.paid > total) throw conflict('TICKET_OVERPAID', tmsg('Ödenen ({paid}) adisyon toplamından ({total}) fazla; önce ödemeyi silin ya da iade edin.', { paid: tl(s.paid, env), total: tl(total, env) }), { total, paidTotal: s.paid });
+  if (s.paid !== total) throw conflict('TICKET_UNBALANCED', tmsg('Ödemeler adisyon toplamını tutmuyor: kalan {total}.', { total: tl(total - s.paid, env) }), { total, paidTotal: s.paid, remaining: total - s.paid });
   await settleDrafts(env);
   await close(env);
   await finishTotals(env, total);
@@ -816,7 +816,7 @@ async function paymentVoid(env: PayEnv) {
   const out = !env.appRefund && (paidOut(p, env.t, now) || !!(await mobilePaymentOf(tx, p)));
   // Panelden iadede üyeye dönecek tutar iade kuralıyla, ödemeyi silme kendi yetkisiyle tartılır; tek PIN ikisine yeter.
   const refundApproval = env.appRefund ? await gateAppAmount(env, env.appRefund.amount ?? p.amount, true) : null;
-  const approvalId = await gate(env, { action: 'PAYMENT_DELETE', amount: p.amount, paidOut: out, tip: p.tip, summary: `Ödeme silme: ${p.name} ${tl(p.amount)} · ${r.reason ?? ''}` }) ?? refundApproval;
+  const approvalId = await gate(env, { action: 'PAYMENT_DELETE', amount: p.amount, paidOut: out, tip: p.tip, summary: `Ödeme silme: ${p.name} ${tl(p.amount, env)} · ${r.reason ?? ''}` }) ?? refundApproval;
   const device = TERMINAL_SOURCES.includes(p.source);
   if (device && !env.terminal.available) {
     throw conflict('POS_VOID_TERMINAL_UNAVAILABLE', tmsg('Cihazdan alınan ödeme iptal edilmeden önce ödeme cihazı bağlanmalı.'));
@@ -857,7 +857,7 @@ async function paymentRestore(env: PayEnv) {
   const total = pricing.total;
   const s = paymentSums(live);
   const remaining = total - s.paid - s.pending;
-  if (p.amount > remaining) throw conflict('POS_PAYMENT_EXCEEDS', tmsg('Silinen ödeme ({amount}) kalan tutardan ({remaining}) fazla. Kalan tutarı yeniden alın.', { amount: tl(p.amount), remaining: tl(Math.max(0, remaining)) }), { remaining });
+  if (p.amount > remaining) throw conflict('POS_PAYMENT_EXCEEDS', tmsg('Silinen ödeme ({amount}) kalan tutardan ({remaining}) fazla. Kalan tutarı yeniden alın.', { amount: tl(p.amount, env), remaining: tl(Math.max(0, remaining), env) }), { remaining });
   const lines = new Map(shareLines(env.t, pricing).map((l) => [l.id, l]));
   for (const x of (p.lineShares as { lineId: string; quantity: number; amount: number }[] | null) ?? []) {
     const line = lines.get(x.lineId);
@@ -892,7 +892,7 @@ async function paymentEdit(env: PayEnv) {
   assertMethodRole(env, method);
   if (p.tip > 0) assertTipLimit(env, method, p.amount, p.tip);
   const r = await takeReason(env, 'PAYMENT_VOID', { optional: true });
-  await gate(env, { action: 'PAYMENT_EDIT', amount: p.amount, summary: `Ödeme düzeltme: ${p.name} → ${method.name} ${tl(p.amount)}` });
+  await gate(env, { action: 'PAYMENT_EDIT', amount: p.amount, summary: `Ödeme düzeltme: ${p.name} → ${method.name} ${tl(p.amount, env)}` });
   const from = { kind: p.kind, name: p.name, paymentMethodId: p.paymentMethodId };
   const to = { kind: method.kind, name: method.name, paymentMethodId: method.id };
   const edits = [...((p.edits as unknown[] | null) ?? []), { at: now.toISOString(), byName: ctx.staffName, from, to, ...(r.reason ? { reason: r.reason } : {}) }];
@@ -969,7 +969,7 @@ async function paymentReturn(env: PayEnv) {
   }
   const r = await takeReason(env, 'REFUND');
   const approvalId = env.appRefund ? await gateAppAmount(env, env.appRefund.amount ?? p.amount, false)
-    : await gate(env, { action: 'REFUND', amount: p.amount, notCollected: NOT_COLLECTED.includes(p.kind), summary: `Ödeme iadesi #${t.number}: ${p.name} ${tl(p.amount)} · ${r.reason ?? ''}` });
+    : await gate(env, { action: 'REFUND', amount: p.amount, notCollected: NOT_COLLECTED.includes(p.kind), summary: `Ödeme iadesi #${t.number}: ${p.name} ${tl(p.amount, env)} · ${r.reason ?? ''}` });
   const info = { paymentId: p.id, kind: p.kind, name: p.name, amount: p.amount, ...(p.tip ? { tip: p.tip } : {}), reason: r.reason, ...(r.note ? { note: r.note } : {}), ...(env.appRefund ? { appRefund: true } : {}) };
   env.event.amount = p.amount;
   // Ödenmez, sadakat ve personel puanında kasaya para girmedi: yalnız hareketi geri alınır.
@@ -1022,7 +1022,7 @@ async function reopen(env: PayEnv) {
   if (t.status === 'OPEN') throw bad('POS_TICKET_OPEN', tmsg('Adisyon zaten açık.'));
   if (t.refundedTotal > 0) throw conflict('POS_REOPEN_REFUNDED', tmsg('İadesi yapılmış adisyon yeniden açılamaz.'));
   const r = await takeReason(env, 'REOPEN');
-  await gate(env, { action: 'REOPEN', amount: t.total, summary: `Yeniden açma #${t.number} (${tl(t.total)}) · ${r.reason ?? ''}` });
+  await gate(env, { action: 'REOPEN', amount: t.total, summary: `Yeniden açma #${t.number} (${tl(t.total, env)}) · ${r.reason ?? ''}` });
   if (t.tableId && !env.settings.multiTicket) {
     const open = await tx.posTicket.findFirst({ where: { tableId: t.tableId, status: 'OPEN', id: { not: t.id } }, select: { number: true } });
     if (open) throw conflict('TABLE_OCCUPIED', tmsg('Masada açık adisyon var (#{number}); yeniden açılamaz.', { number: open.number }));
@@ -1068,7 +1068,7 @@ async function refund(env: PayEnv) {
   const prior = await tx.posRefund.findMany({ where: { ticketId: t.id }, orderBy: { seq: 'asc' } });
   const { collectible } = refundablePayments(t);
   const { kind, amount, service, lines, parts: dist } = quoteRefund(t, prior, dto.lines);
-  const approvalId = await gate(env, { action: 'REFUND', amount, summary: `İade #${t.number} ${tl(amount)} · ${r.reason ?? ''}` });
+  const approvalId = await gate(env, { action: 'REFUND', amount, summary: `İade #${t.number} ${tl(amount, env)} · ${r.reason ?? ''}` });
 
   const refundId = randomUUID();
   const parts: RefundPart[] = dist.map((part) => {

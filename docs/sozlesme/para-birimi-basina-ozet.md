@@ -71,3 +71,22 @@ Kök bugünkü gövdeyle aynıdır, yanına `byCurrency` eklenir: tek birimde bi
 ```
 
 `currencies` yalnız bu durumda gelir. Yetki (`sales:read`) ve hata kodları aynıdır.
+
+## Kapanmış fişin birimi
+
+`GET /pos/tickets/:id`, adisyon komutlarının yanıtı (`ticket`), `GET /pos/receipts` satırları ve `GET /pos/receipts/:id` (hem satırda hem `ticket` içinde) kapanmış fişte `currency` verir: satış kaydındaki birimdir, işletmenin birimi sonradan değişse de aynı kalır. Açık adisyonda ve satış kaydı olmayan kapanmış adisyonda alan gelmez; açık adisyonun birimi `GET /pos/menu` içindeki `terminal.currency` değeridir. Ödeme düzeltmesi ve iade kayıtlı birimi değiştirmez; iade satışı da asıl satışın birimindedir.
+
+`GET /pos/receipts` içindeki `summary.currency` süzgece uyan bütün ödenmiş fişlerin (bütün sayfalar) ortak birimidir. Fişlerin birimleri farklıysa, birinin satış kaydı yoksa ya da ödenmiş fiş yoksa alan gelmez; o durumda toplamı birimle göstermeyin.
+
+## Aylık ciro bütçesi ve onay yazıları
+
+- `GET /sales-targets/budgets`: şube satırında `currency` (işletmenin bugünkü ayarı) ve
+  `otherCurrencies` (gösterilen iki yılda sayılmayan başka birimli satışlar). Bütçe, gerçekleşen,
+  geçen yıl ve tahmin yalnız `currency` birimindedir.
+- Şubelerin birimi aynıysa üstte `currency` dolu, `currencyTotals` boştur. Farklıysa `currency`,
+  `totals` ve `total` tutarları `null`, her birimin kendi toplamı `currencyTotals` içindedir:
+  `[{ currency, totals, total: { budget, actual, progressPct } }]`. `total.behind` hep doludur.
+- Excel'de tek birimde başlık o birimi yazar; farklı birimlerde "Para birimi" sütunu eklenir.
+- Onay özeti, açıklamaları ve bildirimi tutarı kendi biriminde yazar ("45,00 €"). Satışı yazılmış
+  adisyonda satışın kayıtlı birimi, açık adisyonda işletmenin ayarı geçerlidir. Uzaktan onay
+  talebinin `snapshot.currency` alanı onaylayanın ekranındaki tutarların birimidir; eski taleplerde yoktur.

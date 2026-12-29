@@ -10,7 +10,7 @@ import { i18nOf } from '../catalog-extras';
 import type { BranchScope } from '../delivery/settings';
 import { settings } from '../delivery/settings';
 import { menuToken } from './menu';
-import { contentOf } from './channel-content';
+import { contentOf, rankIn } from './channel-content';
 import { priceSourceOf } from './price-source';
 import { appUrl } from '../../mail/mail';
 import { categoryParents, hasWindow, viewAllows, windowText, type MenuView } from './menu-rules';
@@ -151,7 +151,7 @@ export async function printedMenu(tx: Tx, s: BranchScope, opts: PrintOptions) {
   const channelPrice = new Map(channel.map((p) => [p.target, p.price]));
   const sorted = rows.map(r => ({ r, meta: qr.products.find(p => p.itemId === r.id) }))
     .filter(({ r, meta }) => !meta?.hidden && effectivePrice(r, pricesOf(r.id)[0]).available && viewAllows(view, r, parents))
-    .sort((a, b) => (order.get(a.r.menuCategoryId ?? '') ?? 1e6) - (order.get(b.r.menuCategoryId ?? '') ?? 1e6) || (a.meta?.rank ?? a.r.sortOrder) - (b.meta?.rank ?? b.r.sortOrder));
+    .sort((a, b) => (order.get(a.r.menuCategoryId ?? '') ?? 1e6) - (order.get(b.r.menuCategoryId ?? '') ?? 1e6) || rankIn(a.meta, 'QR', a.r.sortOrder) - rankIn(b.meta, 'QR', b.r.sortOrder));
   for (const { r, meta } of sorted) {
     const cat = categories.find(c => c.id === r.menuCategoryId);
     const key = cat?.id ?? '-';

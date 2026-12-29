@@ -1,0 +1,50 @@
+/**
+ * Avroyla çalışan işletmede onay yazıları avrodur: kasadaki açıklama, onay
+ * kaydı ve yöneticiye giden bildirim. Kapanmış satışın iadesi, işletmenin
+ * bugünkü ayarına değil satışın kayıtlı birimine göre yazılır.
+ */
+import { randomUUID } from 'node:crypto';
+
+import { Pos5, pos5Setup } from './pos5-kit';
+
+jest.setTimeout(120_000);
+
+describe('onay yazılarında para birimi', () => {
+  let k: Pos5;
+  const owner = () => k.kit.api(k.A);
+  const setCurrency = (currency: string) => owner().patch('/businesses/' + k.A.businessId).send({ currency }).expect(200);
+  const paid = async () => (await k.kit.cmd(k.M(), await k.ticketWith(k.M(), [[k.items.buyuk, 1]]), { type: 'PAY', paymentMethodId: k.methods.cash.id })).ticket;
+
+  beforeAll(async () => {
+    k = await pos5Setup('Birim onayı');
+    await owner().put('/pos/ops/rules').send({ businessId: k.A.businessId, rules: [{ action: 'REFUND', enabled: true, threshold: 50_000 }] }).expect(200);
+    await owner().put('/pos/approvals/settings/' + k.A.branchId).send({ minutes: 5, timeout: 'WAIT', roles: [], people: [{ membershipId: k.manager.membershipId }], rules: [] }).expect(200);
+    await setCurrency('EUR');
+  });
+  afterAll(async () => k?.close());
+
+  it('ödeme silme onayı avro yazar: açıklama, onay kaydı ve bildirim', async () => {
+    const t = (await k.kit.cmd(k.M(), await paid(), { type: 'REOPEN', reason: 'Ödeme düzeltme' })).ticket;
+    const del = { type: 'PAYMENT_VOID', paymentId: t.payments[0].id, reason: 'Yanlış tutar' };
+    const need = await k.kit.cmd(k.M(), t, del, 403);
+    expect(need.summary).toContain('1.000,00 €');
+    expect(need.details.join(' ')).toContain('500,00 €');
+    expect(JSON.stringify(need)).not.toMatch(/₺|\bTL\b/);
+    const { id } = (await k.M().post('/pos/terminal/approvals/ticket/' + t.id).send({ ...del, clientOpId: randomUUID(), version: t.version }).expect(201)).body;
+    const row = (await owner().get('/pos/approvals').expect(200)).body.rows.find((r: any) => r.id === id);
+    expect(row.summary).toContain('1.000,00 €');
+    // Onaylayanın ekranı tutarları bu birimle yazar.
+    expect(row.snapshot.currency).toBe('EUR');
+    const note = (await k.db.query(`SELECT body FROM notifications WHERE account_id = $1 AND entity_id = $2`, [k.A.accountId, id])).rows;
+    expect(note.length).toBeGreaterThan(0);
+    for (const n of note) expect(n.body).toContain('1.000,00 €');
+  });
+
+  it('birim liraya dönse de avro satışın iadesi avro yazılır', async () => {
+    const t = await paid();
+    await setCurrency('TRY');
+    const need = await k.kit.cmd(k.M(), t, { type: 'REFUND', reason: 'Hatalı tahsilat', restock: false }, 403);
+    expect(need.summary).toContain('1.000,00 €');
+    expect(need.details.join(' ')).toContain('500,00 €');
+  });
+});

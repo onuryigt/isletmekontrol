@@ -29,7 +29,7 @@
  * - Haftalık program (`schedule`): gün başına saat aralığı; doluysa
  *   weekdays/dailyStart/dailyEnd yerine geçer.
  */
-import { allocate, lineTotal } from './money';
+import { allocate, lineTotal, moneyText } from './money';
 
 export interface PromotionDef {
   id: string;
@@ -116,6 +116,8 @@ export interface PromoLine {
 }
 
 export interface PromoContext {
+  /** Notlardaki tutarların para birimi; boşsa lira. */
+  currency?: string;
   now: Date;
   timezone: string;
   orderType: string;
@@ -166,7 +168,6 @@ export interface PromoResult {
   notes: PromoNote[];
 }
 
-const tl = (k: number) => `${(k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
 /** Yalnız belli müşterilere açık promosyon (tür ya da üye). */
 export const isPersonal = (p: Pick<PromotionDef, 'customerTypeIds' | 'memberIds'>) => !!p.customerTypeIds?.length || !!p.memberIds?.length;
 /** Hakkı ya da müşterisi yalnız sunucuda doğrulanan promosyon. */
@@ -385,6 +386,7 @@ function unitDiscount(price: number, type: string, value: number): number {
 }
 
 export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx: PromoContext): PromoResult {
+  const tl = (k: number) => moneyText(k, ctx.currency);
   const out: PromoResult = { lines: new Map(), ticket: { amount: 0, promotionIds: [], names: [] }, notes: [] };
   const taken = new Map<string, { stackable: boolean }>();
   let ticketLocked = false;

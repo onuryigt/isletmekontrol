@@ -24,6 +24,7 @@ export const CHECK_AFTER_MS = 10_000;
 export const CLOSE_AFTER_MS = 90_000;
 
 export function TerminalWait({
+  currency,
   api,
   ticket,
   paymentId,
@@ -33,6 +34,7 @@ export function TerminalWait({
   onRetry,
   onOther,
 }: {
+  currency?: string;
   api: PosApi;
   ticket: Ticket;
   paymentId: string;
@@ -107,11 +109,11 @@ export function TerminalWait({
             </Box>
           )}
           <Typography sx={{ ...displayNumberSx, fontSize: 36 }} aria-label="Çekilecek tutar">
-            {fmtMoney(amount)}
+            {fmtMoney(amount, currency)}
           </Typography>
           <Typography color="text.secondary">
             {payment?.name ?? 'Kart'}
-            {payment?.tip ? ` · bahşiş ${fmtMoney(payment.tip)} dahil` : ''}
+            {payment?.tip ? ` · bahşiş ${fmtMoney(payment.tip, currency)} dahil` : ''}
           </Typography>
           <Box role="status" aria-live="polite">
             {failed ? (

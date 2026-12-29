@@ -45,7 +45,7 @@ import { SMS_SENDER, type SmsSender } from '../../phone/sms';
 import type { MenuContentDto } from '../delivery/delivery.dto';
 import { withContent } from './menu-draft';
 import { guestTags, loadItemTags } from './item-tags';
-import { contentOf } from './channel-content';
+import { contentOf, rankIn } from './channel-content';
 import { priceSourceOf, type PriceSource } from './price-source';
 import { cartSuggestions, guestItemState, loadSuggestions, SUGGESTION_LIMIT } from './suggestions';
 import { programAt } from '../../loyalty/loyalty-pool';
@@ -233,7 +233,7 @@ export class QrService {
           // M40: kioskta kiosk görseli (varsa), yoksa ürün görseli.
           imageUrl: noImages ? null : content.imageUrl ?? imageUrlOf(term ? (row.kioskImageKey ?? row.imageKey) : row.imageKey),
           ...(meta?.wideImageUrl && !noImages ? { wideImageUrl: meta.wideImageUrl } : {}),
-          tag: meta?.tag, rank: meta?.rank ?? row.sortOrder,
+          tag: meta?.tag, rank: rankIn(meta, surface, row.sortOrder),
           description: ownText || row.description?.trim() || undefined,
           ...(!ownText && Object.keys(catalogText).length ? { descriptions: catalogText } : {}),
           allergens: ownAllergens || undefined,

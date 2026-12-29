@@ -650,6 +650,7 @@ export const AUDIT_ACTIONS = {
   'pos.revenue_center_archived': 'Gelir merkezi kaldırıldı',
   'pos.branch_item_order_set': 'Şubenin ürün sırası değişti',
   'pos.branch_item_order_cleared': 'Şubenin ürün sırası işletme sırasına döndü',
+  'pos.branch_favorite_set': 'Şubenin favori ürünü değişti',
   'pos.till_created': 'Şubeye kasa eklendi',
   'pos.till_updated': 'Kasanın adı değişti',
   'pos.till_archived': 'Kasa kaldırıldı',

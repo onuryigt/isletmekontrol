@@ -157,6 +157,54 @@ describe('u-rapor-isletme: aylık bütçe, abonelik bölümleri, personel indiri
     });
   });
 
+  describe('bütçede para birimi', () => {
+    const budgets = async () => (await api(B, B).get('/sales-targets/budgets').query({ year: Y }).expect(200)).body;
+
+    it('gerçekleşen yalnız işletmenin biriminden sayılır; başka birimde satış ayrıca söylenir', async () => {
+      const at = new Date(`${yesterday}T12:00:00+03:00`).toISOString();
+      const src = await api(B, B).post('/sales-sources').send({ businessId: B.businessId, name: 'Kasa', kind: 'API' }).expect(201);
+      const key = (await api(B, B).post(`/sales-sources/${src.body.id}/keys`).send({ branchId: B.branchId, name: 'Kasa 1' }).expect(201)).body.key;
+      const push = (externalId: string, total: number) => request(app.getHttpServer()).post('/integrations/sales').set('Authorization', `Bearer ${key}`).send({ sales: [{ externalId, soldAt: at, total }] }).expect(200);
+      await push('lira', 110);
+      const months = zeros();
+      months[M - 1] = 100;
+      await api(B, B).put('/sales-targets/budgets').send({ year: Y, rows: [{ branchId: B.branchId, months }] }).expect(200);
+      expect(await budgets()).toMatchObject({ currency: 'TRY', branches: [{ currency: 'TRY', otherCurrencies: [] }] });
+
+      await api(B, B).patch('/businesses/' + B.businessId).send({ currency: 'USD' }).expect(200);
+      await push('dolar', 60);
+      const v = await budgets();
+      expect(v.branches[0]).toMatchObject({ currency: 'USD', otherCurrencies: ['TRY'], year: { actual: 6_000, budget: 10_000 } });
+      expect(v.branches[0].months[M - 1]).toMatchObject({ actual: 6_000, progressPct: 60 });
+      expect(v).toMatchObject({ currency: 'USD', total: { actual: 6_000 } });
+    });
+
+    it('farklı birimli şubeler tek toplamda birleşmez', async () => {
+      const other = (await api(B, B).post('/businesses').send({ name: 'Lira İşletmesi' }).expect(201)).body;
+      const branch = (await api(B, B).post('/branches').send({ businessId: other.id, name: 'Lira Şubesi' }).expect(201)).body.id;
+      const months = zeros();
+      months[M - 1] = 500;
+      await api(B, B).put('/sales-targets/budgets').send({ year: Y, rows: [{ branchId: branch, months }] }).expect(200);
+      const v = await budgets();
+      expect(v).toMatchObject({ currency: null, total: { budget: null, actual: null, progressPct: null } });
+      expect(v.totals[M - 1]).toMatchObject({ budget: null, actual: null, lastYear: null, progressPct: null });
+      expect(v.currencyTotals.map((c: any) => [c.currency, c.total.budget, c.total.actual])).toEqual([['TRY', 50_000, 0], ['USD', 10_000, 6_000]]);
+    });
+
+    it('gerilik bildirimi işletmenin birimini yazar', async () => {
+      const svc = app.get(SalesBudgetsService);
+      const local = istDay(new Date());
+      const at = Number(local.slice(8, 10)) >= 10 ? new Date() : new Date(`${local.slice(0, 8)}10T12:00:00+03:00`);
+      const months = zeros();
+      months[Number(istDay(at).slice(5, 7)) - 1] = 100_000;
+      await api(B, B).put('/sales-targets/budgets').send({ year: Number(istDay(at).slice(0, 4)), rows: [{ branchId: B.branchId, months }] }).expect(200);
+      expect((await svc.runBudgetChecks(at)).filter((r) => r.branchId === B.branchId)).toHaveLength(1);
+      const { rows } = await db.query(`SELECT body FROM notifications WHERE account_id = $1 AND kind = 'SALES_BUDGET_BEHIND' AND entity_id = $2`, [B.accountId, B.branchId]);
+      expect(rows[0].body).toContain('100.000 USD');
+      expect(rows[0].body).not.toContain(' TL');
+    });
+  });
+
   describe('rapor aboneliği bölümleri', () => {
     it('katalogda bütçe ve müşteri uygulaması; önizlemede bütçe ilerlemesi', async () => {
       const cat = (await api(A).get('/report-subscriptions/catalog').expect(200)).body;

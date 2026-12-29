@@ -28,3 +28,19 @@ Bayrak: `GET /pos/menu` yanıtında `branchItemOrder: true` varsa uçlar açıkt
 | --- | --- |
 | `400 POS_ITEM_ORDER_INVALID` | Listede o kategoride olmayan ya da arşivlenmiş ürün var |
 | `404 POS_CATEGORY_NOT_FOUND` | Kategori bu işletmede yok ya da arşivli |
+
+## Şubenin favorileri
+
+Bayrak: `GET /pos/menu` yanıtında `branchFavorites: true`. Göç: `20270301282000_sube_favorileri`. Şube seçim yapmadıkça ürünün işletmedeki `favorite` değeri geçer.
+
+| Uç | Gövde |
+| --- | --- |
+| `GET /pos-admin/branch-favorites?branchId=…` | |
+| `PUT /pos-admin/branch-favorites` | `{ "branchId", "itemId", "favorite": true }` |
+
+İki uç da `{ "favorites": [{ "itemId", "favorite" }] }` verir: yalnız işletmeden ayrılan seçimler. İşletmeyle aynı değer yazılınca ayrı kayıt kalkar; ürün sonradan merkezde değişirse şube onu izler.
+
+- Kasa paketindeki `items[].favorite` şubenin geçerli değeridir; kasa ekranında iş yoktur.
+- `GET /pos/menu` işletmenin değerini göstermeye devam eder.
+- Şube kopyalanırken `PRICES` seçiliyse taşınır (`copied.favorites`).
+- Ürün bu işletmede yoksa ya da arşivliyse `404 POS_ITEM_NOT_FOUND`.

@@ -417,3 +417,14 @@ it.each([true, false])('ana para birimi değişen kasa eski nakit onayını kull
   expect(run).not.toHaveBeenCalled();
   expect(runPay).not.toHaveBeenCalled();
 });
+
+it('kısmi nakitte işlem etiketi, alınan ve kalan aynı işletme birimindedir', async () => {
+  const { update, notify } = await open(cash, false, 'EUR');
+  const runPay = vi.fn().mockResolvedValue({ ticket: { ...initial, version: 6, paidTotal: 2000, remaining: 3000,
+    payments: [{ id: 'p', kind: 'CASH', paymentMethodId: cash.id, amount: 2000, status: 'SUCCESS' }] }, paymentId: 'p' });
+  update({}, { runPay });
+  fireEvent.change(screen.getByLabelText('Alınan nakit'), { target: { value: '20' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /al, kalanı bırak/ })); });
+  expect(runPay).toHaveBeenCalledWith(expect.objectContaining({ amount: 2000 }), expect.objectContaining({ label: expect.stringContaining('€20,00') }));
+  expect(notify).toHaveBeenCalledWith(expect.objectContaining({ text: '€20,00 alındı · kalan €30,00' }));
+});

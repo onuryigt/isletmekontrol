@@ -52,7 +52,7 @@ import { applyChannel } from './delivery/channels';
 import { areaPrices, typePrices, type PriceScope } from './price-lists/price-lists';
 import { dailyLimits } from './daily-limits.service';
 import { noteUsage, packageNote, rankNotes } from './note-presets';
-import { inBranchOrder } from './branch-order/branch-order';
+import { branchFavorites, inBranchOrder } from './branch-order/branch-order';
 import { loadMenuDefs } from './option-defs';
 import { recordPriceChanges } from './sales-bridge';
 import { type CatalogGroup, type CatalogItem, pausedGroupBlocker, setSellable, visibleSlots } from './selection';
@@ -214,6 +214,8 @@ export class PosCatalogService {
         bulkMax: BULK_MAX,
         /** Varsa şubenin kendi ürün sırası uçları açıktır (docs/sozlesme/sube-urun-sirasi.md). */
         branchItemOrder: true,
+        /** Varsa şubenin kendi favorileri uçları açıktır (aynı sözleşme). */
+        branchFavorites: true,
         /** Varsa şubenin ürün önerisi uçları açıktır (docs/sozlesme/merkez-degisiklik-bildirimi.md). */
         itemProposals: {
           canPropose: editable.length > 0, canDecide: access.coversBusiness(PERM, businessId),
@@ -887,6 +889,7 @@ export class PosCatalogService {
         tx.posMenuItem.groupBy({ by: ['menuCategoryId'], where: { businessId: ctx.businessId, archivedAt: null, active: false } }),
       ]);
       const items = await inBranchOrder(tx, ctx.branchId, centralItems);
+      const ownFavorites = new Map((await branchFavorites(tx, ctx.branchId)).map((f) => [f.itemId, f.favorite]));
       const draftOnly = draftCategories(categories, items, drafts);
       await applyChannel(tx, ctx.branchId, channel, defs);
       // POS-2: seçim grupları bir kez, ürünler kimlikleriyle anar.
@@ -919,7 +922,7 @@ export class PosCatalogService {
           ...(defs.remaining.has(i.id) ? { remaining: defs.remaining.get(i.id) } : {}),
           saleUnit: i.saleUnit,
           // menu2: favori (satış ekranı sekmesi) ve servis sırası.
-          ...(i.favorite ? { favorite: true } : {}),
+          ...((ownFavorites.get(i.id) ?? i.favorite) ? { favorite: true } : {}),
           courseNo: i.courseNo ?? null,
           imageUrl: imageUrlOf(i.imageKey),
           barcodes: barcodesOf(i.id).map((b) => b.barcode),

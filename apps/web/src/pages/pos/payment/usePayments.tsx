@@ -18,7 +18,7 @@ import { ButtonPayment, type ButtonChoice, type ButtonReceipt, type Destination 
 import { usePosShell } from '../PosShell';
 import { ApiError } from '../../../api/client';
 import { payDirectly } from '../../../lib/posD1a';
-import { fmtMoney } from '../../../lib/format';
+import { fmtMoney, fmtRecordedMoney, recordedCurrency } from '../../../lib/format';
 import type { PayMode, TerminalHome, Ticket, TicketCommand, TicketLine, TicketPayment } from '../../../lib/pos';
 import type { PosSettingsValues } from '../../../lib/posFloor';
 import { type ApprovalAction, type ApprovalRequest, errorCode, type TerminalOps } from '../../../lib/posTicketOps';
@@ -549,9 +549,9 @@ export function usePayments(d: PaymentDeps) {
         return;
       }
       const left = amountsOf(res).remaining;
-      if (res.localPrintWarning) dd.notify({ severity: 'warning', sticky: true, text: `${paidNoticeText(fresh?.amount ?? amount, left)} ${res.localPrintWarning}` });
+      if (res.localPrintWarning) dd.notify({ severity: 'warning', sticky: true, text: `${paidNoticeText(fresh?.amount ?? amount, left, dd.currency)} ${res.localPrintWarning}` });
       else if (left === 0 && res.status === 'OPEN') dd.notify({ severity: 'info', text: 'Ödeme tamam. "Adisyonu kapat" ile kapatın.' });
-      else dd.notify({ severity: 'success', text: paidNoticeText(fresh?.amount ?? amount, left) });
+      else dd.notify({ severity: 'success', text: paidNoticeText(fresh?.amount ?? amount, left, dd.currency) });
     },
     [closeAll],
   );
@@ -611,7 +611,7 @@ export function usePayments(d: PaymentDeps) {
       if (!extra.tip) delete (cmd as { tip?: number }).tip;
       // POS-10b: kuyruğa yazılan ödeme tutarla (alınan nakit) ve cihazın gördüğü kalanla gider; sunucu başka tutar almaz.
       const queuedCmd = { ...cmd, mode: 'AMOUNT' as const, expectedRemaining: amountsOf(cur).remaining, ...(method.kind !== 'CASH' ? { matchLater: true } : {}) };
-      const label = `${cur.number ? `#${cur.number}` : 'Adisyon'} · ${method.name} ${fmtMoney(intent.amount)}`;
+      const label = `${cur.number ? `#${cur.number}` : 'Adisyon'} · ${method.name} ${fmtMoney(intent.amount, dd.currency)}`;
       if (payLock.current) return null;
       payLock.current = true;
       setPaying(true);
@@ -634,7 +634,7 @@ export function usePayments(d: PaymentDeps) {
             dd.onPaid(r.ticket);
           } else {
             const left = amountsOf(r.ticket).remaining;
-            const saved = `Kuyruğa yazıldı: ${method.name} ${fmtMoney(intent.amount)} alındı${left ? `, kalan ${fmtMoney(left)}` : ''}. Bağlantı gelince sunucuya gönderilir.`;
+            const saved = `Kuyruğa yazıldı: ${method.name} ${fmtMoney(intent.amount, dd.currency)} alındı${left ? `, kalan ${fmtMoney(left, dd.currency)}` : ''}. Bağlantı gelince sunucuya gönderilir.`;
             const warning = r.ticket.localPrintWarning;
             dd.notify(warning ? { severity: 'warning', sticky: true, text: `${saved} ${warning}` } : { severity: 'success', text: saved });
           }
@@ -650,7 +650,7 @@ export function usePayments(d: PaymentDeps) {
               ? dd.runPay({ ...cmd, ...(a ? { approval: a } : {}) } as Extract<TicketCommand, { type: 'PAY' }>, { queue: false, card: CARD_LATER_KINDS.has(method.kind), cashMethod: method.kind === 'CASH', cashFallback: method.kind === 'CASH' && !a && !extra.foreign, label })
               : { ticket: await dd.run({ ...cmd, ...(a ? { approval: a } : {}) } as TicketCommand) };
           },
-          override?.label ?? `${method.name} · ${fmtMoney(intent.amount)}`,
+          override?.label ?? `${method.name} · ${fmtMoney(intent.amount, dd.currency)}`,
           override?.request,
         );
         if (!result) return null;
@@ -1274,7 +1274,7 @@ export function usePayments(d: PaymentDeps) {
         onButton={(button, method) => {
           if (!t || blocked || choice || paying || payLock.current || drawerLock.current || !screen || d.busy ||
               !d.online || queued || d.queue?.hubCash || t.split || !buttonMethod(method, button.steps.some(s => s.type === 'DRAWER')) || !paymentScopeValid(t, method, d)) return;
-          setChoice({ ticket: t, method, button, cashier: d.cashierId });
+          setChoice({ ticket: t, method, button, currency: d.currency, cashier: d.cashierId });
         }}
         cashRoom={room}
         open={screen}
@@ -1314,6 +1314,7 @@ export function usePayments(d: PaymentDeps) {
       {wait && t && waitPayment && (
         <TerminalWait
           key={wait.paymentId}
+          currency={d.currency}
           api={d.api}
           ticket={t}
           paymentId={wait.paymentId}
@@ -1323,7 +1324,7 @@ export function usePayments(d: PaymentDeps) {
             if (x.status === 'PAID') {
               closeAll();
               ref.current.onPaid(x);
-            } else ref.current.notify({ severity: 'success', text: paidNoticeText(waitPayment.amount, amountsOf(x).remaining) });
+            } else ref.current.notify({ severity: 'success', text: paidNoticeText(waitPayment.amount, amountsOf(x).remaining, d.currency) });
           }}
           onClose={() => {
             setWait(null);
@@ -1385,11 +1386,11 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
     can: Pick<ReturnType<typeof payCan>, 'refund' | 'reopen'>;
     onClose(): void;
   }) {
-  const approval = useApproval(api);
   const { t } = useLanguage();
   // Listedeki adisyon eski olabilir: iade tutarı güncel hesapla gösterilir.
   const [fresh, setFresh] = useState<Ticket | null>(null);
   const current = fresh?.id === sp.ticket.id ? fresh : sp.ticket;
+  const approval = useApproval(api, true, recordedCurrency(current.currency));
   // Önizlemenin başlattığı ikinci okuma da seçim veya hesap değişince geçersizdir.
   const previewRead = useRef(0);
   useLayoutEffect(() => () => { previewRead.current++; }, [api, current, sp.kind]);
@@ -1475,7 +1476,7 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
           onClose();
           const amount = (res.refundedTotal ?? 0) - (tk.refundedTotal ?? 0);
           const split = pointsSplit((res.refunds ?? []).at(-1)?.payments ?? []);
-          const result: Notice = { severity: 'success', text: `Adisyon #${tk.number}: iade alındı${amount > 0 ? ` (${fmtMoney(amount)}${split ? ', ' + t('puan dahil', 'points included') : ''})` : ''}.${split ? ` ${t('Müşteriye verilecek nakit', 'Cash to give the customer')}: ${fmtMoney(split.cash)}.` : ''}` };
+          const result: Notice = { severity: 'success', text: `Adisyon #${tk.number}: iade alındı${amount > 0 ? ` (${fmtRecordedMoney(amount, tk.currency)}${split ? ', ' + t('puan dahil', 'points included') : ''})` : ''}.${split ? ` ${t('Müşteriye verilecek nakit', 'Cash to give the customer')}: ${fmtRecordedMoney(split.cash, tk.currency)}.` : ''}` };
           onRefunded?.(res, result);
           notify(result);
         }}
