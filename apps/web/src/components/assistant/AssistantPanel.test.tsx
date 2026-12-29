@@ -157,9 +157,9 @@ describe('Asistan günlük işleri', () => {
     expect(await box.findByRole('checkbox', { name: /tekrar okunmasını/ })).not.toBeChecked();
   });
 
-  it('CSV faturayı okutur, okunan belgenin özetini kartta gösterir', async () => {
+  it.each(['TRY', null])('CSV faturayı okutur, kartta yalnız kayıtlı para birimini gösterir (%s)', async currency => {
     const reading = {
-      supplierName: 'Manav Ali', documentNo: 'A-12', documentTotal: 44200, currency: 'TRY', lineCount: 2,
+      supplierName: 'Manav Ali', documentNo: 'A-12', documentTotal: 44200, currency, lineCount: 2,
       unmatchedLineCount: 1, uncertainFields: ['lines.0.vatRate'], model: null, durationMs: 3120,
     };
     const answer = { ...messages[0]!, id: 'taslak', content: 'Fatura taslağı yazıldı.', intent: 'invoice_draft',
@@ -176,7 +176,7 @@ describe('Asistan günlük işleri', () => {
     await userEvent.upload(panel.getByTestId('ai-invoice-file'), new File(['Ürün;Miktar'], 'hal.csv', { type: 'text/csv' }));
     await userEvent.click(within(await panel.findByTestId('ai-invoice-draft')).getByRole('button', { name: 'Taslak çıkar' }));
     const card = within(await panel.findByRole('group', { name: 'Okunan fatura' }));
-    for (const text of ['Manav Ali', 'A-12', '₺442,00', '3,1 sn']) expect(card.getByText(text)).toBeVisible();
+    for (const text of ['Manav Ali', 'A-12', currency ? '₺442,00' : '442,00', '3,1 sn']) expect(card.getByText(text)).toBeVisible();
     expect(card.getByText('Kalem').nextSibling).toHaveTextContent('2');
     expect(card.getByText('Stokla eşleşmeyen').nextSibling).toHaveTextContent('1');
     expect(card.getByText('1 alan kesin okunamadı. Taslakta kontrol edin.')).toBeVisible();

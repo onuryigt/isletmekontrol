@@ -47,7 +47,7 @@ import { INVOICE_FILE_ACCEPT, INVOICE_TEXT_ACCEPT } from '../../../lib/ai';
 import { saveBlob } from '../../../lib/download';
 import { EBELGE_INVALIDATE, EBELGE_PATHS } from '../../../lib/ebelge';
 import { financeQs } from '../../../lib/finance';
-import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
+import { fmtDate, fmtDateTime, fmtRecordedMoney } from '../../../lib/format';
 import { invoicePath } from '../../../lib/ledger';
 import { moduleOn } from '../../../lib/modules';
 import { can, canAny } from '../../../lib/permissions';
@@ -159,7 +159,7 @@ function Flags({ item }: { item: BatchItem }) {
   return (
     <Stack spacing={0.5}>
       {item.duplicate && <Chip size="small" color="warning" label={t('Olası mükerrer')} title={item.duplicate} />}
-      {item.totalGap !== null && Math.abs(item.totalGap) > 100 && <Chip size="small" color="warning" label={t('Toplam farkı {tutar}', { tutar: fmtMoney(item.totalGap, item.currency) })} title={t('Belgedeki toplam ile okunan kalemlerin toplamı farklı')} />}
+      {item.totalGap !== null && Math.abs(item.totalGap) > 100 && <Chip size="small" color="warning" label={t('Toplam farkı {tutar}', { tutar: fmtRecordedMoney(item.totalGap, item.currency) })} title={t('Belgedeki toplam ile okunan kalemlerin toplamı farklı')} />}
       {item.error && (
         <Typography variant="caption" color="error.main">
           {item.error}
@@ -319,7 +319,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
             {d.duplicate && <Alert severity="warning">{t('Olası mükerrer:')}{' '}{d.duplicate}</Alert>}
             {d.totalGap !== null && Math.abs(d.totalGap) > 100 && (
               <Alert severity="warning">
-                {t('Belgedeki toplam {belge}, okunan kalemlerin toplamı {okunan}. Kalemleri belgeyle karşılaştırın.', { belge: fmtMoney(d.expectedTotal ?? 0, d.currency), okunan: fmtMoney(d.draftTotal ?? 0, d.currency) })}
+                {t('Belgedeki toplam {belge}, okunan kalemlerin toplamı {okunan}. Kalemleri belgeyle karşılaştırın.', { belge: fmtRecordedMoney(d.expectedTotal ?? 0, d.currency), okunan: fmtRecordedMoney(d.draftTotal ?? 0, d.currency) })}
               </Alert>
             )}
             <UncertainFields fields={d.uncertainFields} />
@@ -345,7 +345,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
                     <TableCell align="right">
                       {l.quantity} {l.unit}
                     </TableCell>
-                    <TableCell align="right">{fmtMoney(l.unitPrice, d.currency)}</TableCell>
+                    <TableCell align="right">{fmtRecordedMoney(l.unitPrice, d.currency)}</TableCell>
                     <TableCell align="right">%{l.vatRate}</TableCell>
                     {d.stockEnabled && (
                       <TableCell>
@@ -589,7 +589,7 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
               title: i.fileName,
               subtitle: [i.supplierName, i.documentNo, i.documentDate ? fmtDate(i.documentDate) : null].filter(Boolean).join(' · ') || undefined,
               badge: <Chip size="small" color={TONE[i.status]} label={i.statusLabel} />,
-              amount: i.draftTotal !== null ? fmtMoney(i.draftTotal, i.currency) : undefined,
+              amount: i.draftTotal !== null ? fmtRecordedMoney(i.draftTotal, i.currency) : undefined,
               fields: [{ label: t('Sıra'), value: String(index + 1) }, wh.ok && { label: t('Depo'), value: i.warehouseSet ? whName(i.warehouseId) : `${whName(b.defaultWarehouseId)} (parti)` }, (!!i.duplicate || !!i.error || (i.totalGap !== null && Math.abs(i.totalGap) > 100)) && { label: t('Uyarı'), value: <Flags item={i} /> }],
               actions: actions(i, index),
               tone: i.status === 'FAILED' ? 'error' : i.duplicate ? 'warning' : undefined,
@@ -619,7 +619,7 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
                     </TableCell>
                     <TableCell>{i.supplierName ?? '—'}</TableCell>
                     <TableCell>{[i.documentNo, i.documentDate ? fmtDate(i.documentDate) : null].filter(Boolean).join(' · ') || '—'}</TableCell>
-                    <TableCell align="right">{i.draftTotal !== null ? fmtMoney(i.draftTotal, i.currency) : '—'}</TableCell>
+                    <TableCell align="right">{i.draftTotal !== null ? fmtRecordedMoney(i.draftTotal, i.currency) : '—'}</TableCell>
                     {wh.ok && (
                       <TableCell>
                         {i.warehouseSet ? whName(i.warehouseId) : (

@@ -116,6 +116,27 @@ describe('Toplu fatura okuma', () => {
     expect(api.find('POST', `${BASE}/${BATCH}/warehouse`)[0].body).toEqual({ warehouseId: 'w-cold' });
   });
 
+  it('para birimi okunmamışsa liste ve belge ayrıntısında lira simgesi eklemez', async () => {
+    const missing = { currency: null, expectedTotal: 12400, totalGap: 400 };
+    renderApp(`/panel/finans/toplu-fatura-okuma?parti=${BATCH}`, {
+      ...signedIn,
+      routes: routes({
+        [`GET ${BASE}/${BATCH}`]: batch({ items: [item(missing)] }),
+        [`GET ${BASE}/items/${ITEM}`]: { ...detail, ...missing, uncertainFields: ['currency'] },
+      }),
+    });
+    const button = await screen.findByRole('button', { name: 'Eşleşmeleri onayla' });
+    const row = button.closest('tr');
+    expect(row).toHaveTextContent('120,00');
+    expect(row).not.toHaveTextContent('₺');
+    await userEvent.click(button);
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText(/Kontrol edin: Para birimi/)).toBeVisible();
+    expect(dialog).toHaveTextContent('50,00');
+    expect(dialog).toHaveTextContent('124,00');
+    expect(dialog).not.toHaveTextContent('₺');
+  });
+
   it('belge penceresi fotoğrafı okunan alanların yanında önizler ve belgeye özel depo seçtirir', async () => {
     const { api } = renderApp(`/panel/finans/toplu-fatura-okuma?parti=${BATCH}`, {
       ...signedIn,
