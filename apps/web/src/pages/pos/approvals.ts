@@ -1,5 +1,5 @@
 import { tx } from '../../i18n';
-import { fmtMoney } from '../../lib/format';
+import { fmtRecordedMoney } from '../../lib/format';
 import type { ApprovalAction } from '../../lib/posTicketOps';
 import { type SharedText, turkishText } from './terminalLanguage';
 
@@ -18,7 +18,7 @@ export const failures: Record<string, string> = {
 };
 export const channels: Record<string, string> = { APP: tx('Yönetici uygulaması'), PANEL: tx('İşletme paneli'), VENUE_PANEL: tx('Şube paneli'), SMS_LINK: tx('SMS'), POS_PIN: tx('Yerinde PIN'), TERMINAL: tx('Terminal') };
 
-interface Daily { count: number; amount: number }
+interface Daily { count: number; amount: number; currency?: string }
 export interface RequestRow {
   hidden?: boolean;
   id: string; ticketId: string; action: ApprovalAction; summary: string; amount: number; expiresAt: string; decision: string;
@@ -29,6 +29,7 @@ export interface RequestRow {
   /** u-pano: sunucu saatiyle bekleme süresi (sn) ve uzun bekleme işareti; yalnız açık talepte. */
   waitedSeconds?: number | null; longWait?: boolean;
   snapshot?: {
+    currency?: string | null;
     number: number; branchName: string; tableName?: string; terminalName: string; version: number; total: number; discountTotal: number;
     reason?: string; note?: string; unitPrice?: number; discountType?: string; discountValue?: number; suspicious: boolean;
     targetNumber?: number; targetVersion?: number; targetTable?: string; targetTotal?: number;
@@ -49,7 +50,7 @@ export interface RequestList {
   branches: { id: string; name: string; manage?: boolean; requesters?: RequesterSummary[] }[];
 }
 export type Decide = (id: string, decision: string, note: string) => Promise<void>;
-export const dailyText = (value: Daily, t: SharedText = turkishText) => t('{n} işlem', { n: value.count }) + ' · ' + fmtMoney(value.amount);
+export const dailyText = (value: Daily, t: SharedText = turkishText) => t('{n} işlem', { n: value.count }) + ' · ' + fmtRecordedMoney(value.amount, value.currency);
 
 export function waitingForVoid(r: RequestRow) {
   const payments = r.snapshot?.payments;

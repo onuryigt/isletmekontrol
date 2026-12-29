@@ -23,7 +23,7 @@ const daily = { count: 0, amount: 0 };
 const row: RequestRow = {
   id, ticketId: 'a', requesterName: 'Satıcı Bir', requesterId: 'kimlik', branchId: 'b', canDecide: true,
   decision: 'PENDING', action: 'REFUND', amount: 1234, summary: 'Ürün iadesi', createdAt: time, expiresAt: '2032-03-15T08:05:00Z',
-  snapshot: { branchName: 'Şube', tableName: 'İlk masa', terminalName: 'Kasa', version: 1, number: 5, total: 3200,
+  snapshot: { currency: 'TRY', branchName: 'Şube', tableName: 'İlk masa', terminalName: 'Kasa', version: 1, number: 5, total: 3200,
     discountTotal: 300, suspicious: false, lines: [{ id: 'l', name: 'İçecek', quantity: 2, requestedQuantity: 1, unitPrice: 1750, selected: true }],
     payments: [{ id: 'p', name: 'Nakit', amount: 3200, selected: true, status: 'SUCCESS', refunded: 200, requestedRefund: 1234 }],
     paid: 3200, refundable: 3000, refunded: 200, restock: false, reason: 'Ürün hatalı', voids: daily, treats: daily },
@@ -392,4 +392,15 @@ it('gizli açık adisyonu gerçek sıfır bakiyeden ayırır', () => {
   expect(hidden).toHaveTextContent('Tutar gizli');
   expect(hidden).not.toHaveTextContent('0,00');
   expect(visible).toHaveTextContent('0,00');
+});
+
+it.each(['EUR', 'USD', undefined, 'bad'])('uzaktan iade talebinin tutarlarında kayıtlı birimi kullanır (%s)', currency => {
+  const snapshot = { ...row.snapshot!, currency, pending: 700 };
+  const { container } = render(<ApprovalCard expanded row={{ ...row, snapshot }} decide={vi.fn()} onToggle={vi.fn()} />);
+  expect(container.textContent).not.toContain('₺');
+  const symbol = currency === 'EUR' ? '€' : currency === 'USD' ? '$' : '';
+  for (const value of ['12,34', '32,00', '17,50', '3,00', '7,00', '30,00', '2,00']) {
+    expect(container.textContent).toContain(symbol + value);
+  }
+  if (!symbol) expect(container.textContent).not.toMatch(/[€$]/);
 });
