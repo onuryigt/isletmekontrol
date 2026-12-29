@@ -200,8 +200,10 @@ function MessageBubble({ m, turn, superseded, models = [], onPick, onRate, disab
   const series = useMemo(() => mine ? [] : chartOptions(m.table), [mine, m.table, locale]);
   const [measure, setMeasure] = useState('');
   const chart = series.find(s => s.column === measure) ?? series[0];
-  const [shape, setShape] = useState<'table' | 'chart' | 'line'>('table');
-  const asChart = shape !== 'table';
+  const [shape, setShape] = useState<'table' | 'chart' | 'line'>('chart');
+  const asChart = !!chart && shape !== 'table';
+  // Grafik tek ölçü gösterir; başka sütunu olan yanıtta tablo da altında kalır.
+  const asTable = !asChart || (m.table?.columns.length ?? 0) > 2;
   const bubble = useRef<HTMLDivElement>(null);
   return (
     <Box ref={bubble} sx={{ alignSelf: mine ? 'flex-end' : 'stretch', maxWidth: mine ? '85%' : '100%' }} data-testid={mine ? 'ai-user-message' : 'ai-answer'}>
@@ -249,7 +251,7 @@ function MessageBubble({ m, turn, superseded, models = [], onPick, onRate, disab
             )}
           </>
         )}
-        {m.table && m.table.rows.length > 0 && !(chart && asChart) && (
+        {m.table && m.table.rows.length > 0 && asTable && (
           <TableContainer sx={{ mt: 1, maxHeight: 260 }}>
             <Table size="small" aria-label={translate('Yanıt tablosu')}>
               <TableHead>

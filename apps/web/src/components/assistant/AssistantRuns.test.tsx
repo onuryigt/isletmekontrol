@@ -314,6 +314,7 @@ describe('Yanıtın kopyalanması ve görünümü', () => {
     const { panel } = await chatWith([question, report]);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write: vi.fn().mockResolvedValue(undefined) } });
     await openChat(panel);
+    await userEvent.click(await panel.findByRole('button', { name: 'Tablo' }));
     await userEvent.click(await panel.findByRole('button', { name: 'Yanıtı kopyala' }));
     expect(await panel.findByRole('button', { name: 'Kopyalandı' })).toBeVisible();
     const plain = await read(items[0]['text/plain']);

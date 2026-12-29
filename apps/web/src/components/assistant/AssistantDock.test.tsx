@@ -197,6 +197,7 @@ describe('yanıtı indirme', () => {
     await openPanel();
     await user.click(await screen.findByRole('button', { name: 'Ciro' }));
     const answer = within(await screen.findByTestId('ai-answer'));
+    await user.click(answer.getByRole('button', { name: 'Tablo' }));
     await user.click(answer.getByRole('button', { name: 'Yanıtı indir' }));
     expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Tablo: Excel', 'Tablo: CSV']);
     await user.click(screen.getByRole('menuitem', { name: 'Tablo: CSV' }));
