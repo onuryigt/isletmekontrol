@@ -13,7 +13,7 @@ import { newOpId, type PosApi } from '../posApi';
 type ApprovalInput = { membershipId: string; pin: string };
 
 interface Pending {
-  currency?: string;
+  currency?: string | null;
   req: ApprovalRequest;
   remote?: () => Promise<void>;
   valid?: () => boolean;
@@ -26,7 +26,7 @@ interface Pending {
 const APPROVAL_ERRORS = new Set(['POS_APPROVER_PIN_INVALID', 'POS_PIN_LOCKED', 'POS_APPROVER_INVALID', 'POS_APPROVER_SELF', 'POS_APPROVAL_REQUIRED']);
 
 /** `api` verilmezse (panel) uzaktan onay sunulmaz, onaycılar yalnız sunucu yanıtından gelir. */
-export function useApproval(api: PosApi | null, online = true, currency?: string) {
+export function useApproval(api: PosApi | null, online = true, currency?: string | null) {
   const [pending, setPending] = useState<Pending | null>(null);
   const ref = useRef(pending);
   ref.current = pending;

@@ -8,7 +8,7 @@ import { ClosedTicketAction } from './usePayments';
 import { RefundDialog } from './RefundDialog';
 import { readQuote } from './useRefundQuote';
 
-const ticket = {
+const ticket = { currency: 'TRY',
   id: 't', version: 7, number: 1, total: 48200, refundableTotal: 46200,
   lines: [
     { id: 'a', name: 'Pide', quantity: 2, total: 42000, refundable: { quantity: 2, amount: 42000, service: 4200 } },

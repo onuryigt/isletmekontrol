@@ -10,7 +10,7 @@ import { useState } from 'react';
 import { useDs } from '../../../design/ds';
 import { t as translate } from '../../../i18n';
 import { QTY_SCALE, toMilli } from '../../../lib/posPricing/money';
-import { fmtMoney } from '../../../lib/format';
+import { fmtRecordedMoney, recordedCurrency } from '../../../lib/format';
 import type { Ticket, TicketLine } from '../../../lib/pos';
 import { qtyText } from '../ticketModel';
 import { QtyStepper } from '../ui';
@@ -45,6 +45,8 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
   // Eski hesap yeni bir nesne olarak dönebilir. Aynı pencerede ikinci iade önermeyiz.
   const [unsettledId, setUnsettledId] = useState<Ticket['id'] | null>(null);
   const lines = ticket.lines.filter((l) => refundable(l) > 0);
+  const currency = recordedCurrency(ticket.currency);
+  const recorded = (value: number) => fmtRecordedMoney(value, currency);
   const fullAmount = ticket.refundableTotal ?? Math.max(0, ticket.total - (ticket.refundedTotal ?? 0));
   const returned = new Map<string, number>();
   for (const r of ticket.refunds ?? []) for (const l of r.lines) returned.set(l.lineId, (returned.get(l.lineId) ?? 0) + l.amount);
@@ -81,7 +83,7 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
     <>
       {error && <Alert severity="error" action={<Button color="inherit" onClick={retry} sx={{ minHeight: 48 }}>{t('Tekrar dene', 'Retry')}</Button>}>{t('İade tutarı doğrulanamadı. Adisyonu kontrol edin.', 'The refund amount could not be confirmed. Check the ticket.')}</Alert>}
       {quote && quote.service > 0 && <Stack direction="row" justifyContent="space-between" spacing={1} sx={{ my: 1 }}>
-        <Typography>{t('Toplama dahil servis ücreti', 'Service charge included in the total')}</Typography><Typography>{fmtMoney(quote.service)}</Typography>
+        <Typography>{t('Toplama dahil servis ücreti', 'Service charge included in the total')}</Typography><Typography>{recorded(quote.service)}</Typography>
       </Stack>}
       {!waiting && amount > 0 && (preview ? (
         <Stack component="section" aria-label={t('İade dağılımı', 'Refund breakdown')} spacing={0.75} sx={{ my: 1.5 }} aria-live="polite">
@@ -89,13 +91,13 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
           {rows.map(({ payment, amount: part }) => (
             <Stack key={payment.id} direction="row" justifyContent="space-between" spacing={1}>
               <Typography sx={{ overflowWrap: 'anywhere' }}>{refundDestination(payment, t)}</Typography>
-              <Typography fontWeight={700} sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(part)}</Typography>
+              <Typography fontWeight={700} sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{recorded(part)}</Typography>
             </Stack>
           ))}
           {split && (
             <Stack direction="row" justifyContent="space-between" spacing={1} sx={{ borderTop: `1px solid ${ds.line}`, pt: 0.75 }}>
               <Typography fontWeight={700}>{t('Müşteriye verilecek nakit', 'Cash to give the customer')}</Typography>
-              <Typography fontWeight={700} sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(split.cash)}</Typography>
+              <Typography fontWeight={700} sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{recorded(split.cash)}</Typography>
             </Stack>
           )}
           {device && <Alert severity="info">{t('Cihaz onayını bekleyin. İşlem sonuçlanmadan nakit vermeyin.', 'Wait for the device to confirm. Do not hand over cash before it finishes.')}</Alert>}
@@ -108,12 +110,12 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
   return (
     <ReasonPrompt
       title={`Adisyon #${ticket.number}: iade`}
-      subtitle={`Toplam ${fmtMoney(ticket.total)}${ticket.refundedTotal ? ` · daha önce iade ${fmtMoney(ticket.refundedTotal)}` : ''}`}
+      subtitle={`Toplam ${recorded(ticket.total)}${ticket.refundedTotal ? ` · daha önce iade ${recorded(ticket.refundedTotal)}` : ''}`}
       reasons={reasons}
       afterReason={breakdown}
-      effect={waiting || !amount ? null : { label: split ? t('İade edilecek tutar (puan dahil)', 'Amount to refund (points included)') : t('İade edilecek tutar', 'Amount to refund'), amount }}
+      effect={waiting || !amount ? null : { currency, label: split ? t('İade edilecek tutar (puan dahil)', 'Amount to refund (points included)') : t('İade edilecek tutar', 'Amount to refund'), amount }}
       confirmLabel={waiting ? t('İade bekliyor', 'Refund pending') : loading ? t('Hesaplanıyor…', 'Calculating…')
-        : t('İade et', 'Refund') + (amount ? ` · ${fmtMoney(amount)}` : '') + (split ? ` (${t('puan dahil', 'points included')})` : '')}
+        : t('İade et', 'Refund') + (amount ? ` · ${recorded(amount)}` : '') + (split ? ` (${t('puan dahil', 'points included')})` : '')}
       danger
       hint={hint}
       canSubmit={!waiting && amount > 0}
@@ -127,8 +129,8 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
       }}
       onClose={onClose}
     >
-      {pending.map((a) => <Alert key={a.id} severity="warning" sx={{ mb: 1 }}> {fmtMoney(a.amount)} tutarındaki iade işlemi bekliyor. Tekrar göndermeyin; cihazı kontrol edin.</Alert>)}
-      {failed.map((a) => <Alert key={a.id} severity="error" sx={{ mb: 1 }}>{fmtMoney(a.amount)} tutarındaki iade cihaz tarafından reddedildi. Cihazı kontrol edin.</Alert>)}
+      {pending.map((a) => <Alert key={a.id} severity="warning" sx={{ mb: 1 }}> {recorded(a.amount)} tutarındaki iade işlemi bekliyor. Tekrar göndermeyin; cihazı kontrol edin.</Alert>)}
+      {failed.map((a) => <Alert key={a.id} severity="error" sx={{ mb: 1 }}>{recorded(a.amount)} tutarındaki iade cihaz tarafından reddedildi. Cihazı kontrol edin.</Alert>)}
       <ToggleButtonGroup exclusive value={mode} onChange={(_, v) => v && setMode(v)} size="small" aria-label="İade türü" sx={{ mb: 1.5 }}>
         <ToggleButton value="FULL" sx={{ minHeight: 48, px: 2 }}>
           Tam iade
@@ -152,7 +154,7 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
                     {qtyText(max)} adet iade edilebilir
                     {q > 0 && (
                       <Box component="span" sx={{ display: 'block', fontVariantNumeric: 'tabular-nums' }}>
-                        {quote || legacy ? fmtMoney(quote?.shares.get(l.id) ?? share(l)) : '—'}
+                        {quote || legacy ? recorded(quote?.shares.get(l.id) ?? share(l)) : '—'}
                       </Box>
                     )}
                   </Typography>

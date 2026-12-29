@@ -11,6 +11,7 @@ import { currentLocale, t as translate, tx } from '../i18n';
 // ---- D1-2: önceki adisyonlar ----
 
 export interface ReceiptRow {
+  currency?: string | null;
   id: string;
   number: number;
   status: 'PAID' | 'CANCELLED' | 'OPEN';
@@ -46,7 +47,7 @@ export interface ReceiptPage {
   pageSize: number;
   total: number;
   pages: number;
-  summary: { refundedTotal?: number; netTotal?: number; paidCount: number; total: number; paidTotal: number };
+  summary: { currency?: string | null; refundedTotal?: number; netTotal?: number; paidCount: number; total: number; paidTotal: number };
   rows: ReceiptRow[];
 }
 

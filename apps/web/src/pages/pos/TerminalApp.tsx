@@ -408,6 +408,7 @@ export function TerminalApp({
 
   // ---- D1-2: önceki adisyonlar (durumu adreste: ?ekran=onceki&bas=…&sayfa=…&adisyon=…) ----
   const [historyAction, setHistoryAction] = useState<ClosedAction | null>(null);
+  const [historyRevision, setHistoryRevision] = useState(0);
   useIdleHold(historyVisible || !!opening || !!chooser || openBusy || (stockOpen && view.kind === 'floor' && !!cfg?.can?.stockOut));
   const tz = home.terminal.timezone;
   const [hFilter, setHFilter] = useState<ReceiptFilter>(() => filterFromSearch(window.location.search, new Date(), tz));
@@ -697,6 +698,7 @@ export function TerminalApp({
       {/* Normal kapatmada bekleyen baskı korunur. Yetki değişirse eski içerik atılır. */}
       {canHistory && <HistoryScreen
         key={historyScope}
+        revision={historyRevision}
         allowDates={allowDates}
         open={historyVisible}
         filter={historyFilter}
@@ -725,6 +727,7 @@ export function TerminalApp({
           ops={opsState.ops}
           can={{ refund: historyAction.kind === 'refund', reopen: historyAction.kind === 'reopen' }}
           onClose={() => setHistoryAction(null)}
+          onRefunded={() => setHistoryRevision(n => n + 1)}
           notify={setNotice}
           onReopened={(ticket) => {
             setHistoryAction(null);

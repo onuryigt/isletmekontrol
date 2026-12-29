@@ -26,6 +26,7 @@ describe('Kapanmış adisyonu yeniden açma ve iade kontrolü', () => {
     ] })).toBe(false);
   });
   it.each<[string, Partial<Ticket>]>([
+    ['para birimi', { currency: 'EUR' }],
     ['iade edilecek servis', { refundableService: 180 }],
     ['servis ücreti', { serviceChargeTotal: 200 }],
     ['başka adisyon', { id: 'r2' }],
