@@ -311,9 +311,9 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage }: { onLangu
   const tips = price?.tipOptions ?? (price?.tips && { kind: 'PERCENT', options: price.tips.map(t => ({ value: t.percent, amount: t.amount })), default: null });
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const requestId = useRef('');
-  // Konum izni eski masa kapandıktan sonra da sonuçlanabilir.
+  // Konum izni eski masa kapandıktan sonra da sonuçlanabilir. Aynı masada yenilenen ticketToken bağlamı değiştirmez.
   const menuRevision = useRef(0);
-  useLayoutEffect(() => () => { menuRevision.current++; }, [api, session, m.ticketToken, m.table]);
+  useLayoutEffect(() => () => { menuRevision.current++; }, [api, session, m.table]);
   const [quoteError, setQuoteError] = useState('');
   const [revision, retry] = useState(0);
   // qr2: siparişte ad (yalnız ad; telefon istenmez).
