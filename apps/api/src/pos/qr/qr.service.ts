@@ -40,7 +40,7 @@ import { signalFeedback } from './feedback-seen';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { checkInService, kioskCallNumber, kioskOrder, kioskOrderType, kioskView, memberLoginOf } from './kiosk-settings';
 import { soldToday } from './sales-counter';
-import { currentLogin, type KioskLogin, memberResult, quoteSpend, spend, useLogin } from './kiosk-members';
+import { currentLogin, type KioskLogin, memberPayment, memberResult, quoteSpend, spend, useLogin } from './kiosk-members';
 import { SMS_SENDER, type SmsSender } from '../../phone/sms';
 import type { MenuContentDto } from '../delivery/delivery.dto';
 import { withContent } from './menu-draft';
@@ -490,10 +490,11 @@ export class QrService {
     const s = scopeOf(token, term);
     const { accountId, branchId } = s;
     return this.db.run(s, async tx => {
-      await this.context(tx, s, term);
+      const { qr } = await this.context(tx, s, term);
+      const sessionHash = sessionOf(token, dto.session, term);
       const row = await tx.posQrRequest.findFirst({
-        where: { accountId, branchId, id: dto.id, sessionHash: sessionOf(token, dto.session, term), kiosk: !!term },
-        include: { ticket: { select: { status: true, number: true, callNumber: true } } },
+        where: { accountId, branchId, id: dto.id, sessionHash, kiosk: !!term },
+        include: { ticket: { select: { id: true, status: true, number: true, callNumber: true, refundedTotal: true } } },
       });
       if (!row) throw new NotFoundException('Sipariş bulunamadı.');
       const ids = row.lineIds.length ? row.lineIds : row.lineId ? [row.lineId] : [];
@@ -502,7 +503,8 @@ export class QrService {
       }, select: { status: true } });
       const status = ['CANCELLED', 'MERGED'].includes(row.ticket.status) || (row.status === 'PENDING' && row.ticket.status !== 'OPEN')
         ? 'CLOSED' : row.status === 'APPROVED' ? kitchenState(items.map(i => i.status)) : row.status;
-      return { status, number: row.ticket.callNumber || String(row.ticket.number) };
+      const payment = term && qr.showRequestPrice ? await memberPayment(tx, { term, sessionHash }, row.ticket) : undefined;
+      return { status, number: row.ticket.callNumber || String(row.ticket.number), ...(payment !== undefined ? { payment } : {}) };
     });
   }
 }
