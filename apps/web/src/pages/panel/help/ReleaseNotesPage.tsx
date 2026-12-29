@@ -58,7 +58,7 @@ const KIND_TEXT: Record<string, string> = { '': tx('Hepsi'), NEW: tx('Yeni'), IM
 function NoteMeta({ n }: { n: ReleaseNoteItem }) {
   return (
     <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
-      <StatusBadge status={n.kind === 'NEW' ? 'info' : n.kind === 'FIX' ? 'ontrack' : 'ahead'} label={n.kindLabel} />
+      <StatusBadge status={n.kind === 'NEW' ? 'info' : n.kind === 'FIX' ? 'ontrack' : 'ahead'} label={KIND_TEXT[n.kind] ? t(KIND_TEXT[n.kind]!) : n.kindLabel} />
       {n.scope === 'API' && <Chip size="small" variant="outlined" label="API" />}
       {n.moduleLabel && <Chip size="small" variant="outlined" label={n.moduleLabel} />}
       {n.breaking && <StatusBadge status="critical" label={n.effectiveAt ? t('Uyumsuz değişiklik · {effectiveText}', { effectiveText: effectiveText(n.effectiveAt) }) : t('Uyumsuz değişiklik')} />}
@@ -168,7 +168,7 @@ export function NotesTable({ items }: { items: ReleaseNoteItem[] }) {
               </TableCell>
               <TableCell>
                 <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
-                  <StatusBadge status={n.kind === 'NEW' ? 'info' : n.kind === 'FIX' ? 'ontrack' : 'ahead'} label={n.kindLabel} />
+                  <StatusBadge status={n.kind === 'NEW' ? 'info' : n.kind === 'FIX' ? 'ontrack' : 'ahead'} label={KIND_TEXT[n.kind] ? t(KIND_TEXT[n.kind]!) : n.kindLabel} />
                   {n.breaking && <StatusBadge status="critical" label={t('Uyumsuz')} />}
                 </Stack>
               </TableCell>
@@ -300,9 +300,11 @@ export function ReleaseNotesPage() {
             ))}
           </Box>
         )}
+        {/* Düğmeler baştan dizilir: sağ alttaki yardım düğmesinin altında kalmaz. */}
         {count > Number(PAGE_SIZES[0]) && (
           <TablePagination
             component="div"
+            sx={{ '& .MuiTablePagination-spacer': { display: 'none' }, '& .MuiIconButton-root': { width: 44, height: 44 }, '& .MuiTablePagination-select': { minHeight: 44, display: 'flex', alignItems: 'center' } }}
             count={count}
             page={page}
             rowsPerPage={size}
