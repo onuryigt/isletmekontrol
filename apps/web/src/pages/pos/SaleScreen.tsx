@@ -212,7 +212,7 @@ export function SaleScreen({
 
   // POS-4b: ADD_ITEM yanıtında ürünü kapsayan elle kampanyalar varsa "Kampanya seçiniz" (bkz. opsCtl.offerCampaigns).
   const onResultRef = useRef<(cmd: TicketCommand, res: TicketResult) => void>(() => undefined);
-  const ticketOpts = useMemo(() => ({ timezone: pkg?.terminal?.timezone, ...(retryDelays ? { retryDelays } : {}), onResult: (cmd: TicketCommand, res: TicketResult) => onResultRef.current(cmd, res), onLocalPrint: (text: string) => setNotice({ severity: 'warning', text }) }), [retryDelays, pkg?.terminal?.timezone]);
+  const ticketOpts = useMemo(() => ({ currency: pkg?.terminal?.currency, timezone: pkg?.terminal?.timezone, ...(retryDelays ? { retryDelays } : {}), onResult: (cmd: TicketCommand, res: TicketResult) => onResultRef.current(cmd, res), onLocalPrint: (text: string) => setNotice({ severity: 'warning', text }) }), [retryDelays, pkg?.terminal?.timezone, pkg?.terminal?.currency]);
   const catalog = useMemo(() => {
     if (!baseMenu || (!baseMenu.typePrices?.length && !baseMenu.areaPrices?.length)) return undefined;
     return { areaId, menu: { ...baseMenu,
@@ -563,6 +563,7 @@ export function SaleScreen({
   const loyalty = payAllowed && ticket.server?.status === 'OPEN' && lines.length > 0 && (ticket.server.remaining ?? 1) > 0
     ? methods.find(m => m.kind === 'LOYALTY') : undefined;
   const opsCtl = useTicketOps({
+    currency: pkg?.terminal?.currency,
     opsState,
     notePresets: ticketNotes,
     api,
@@ -2221,6 +2222,7 @@ export function SaleScreen({
         />
       </Box>
 
+      <ItemCurrency.Provider value={pkg?.terminal?.currency}>
       {barcodeChoice && <BarcodeChoiceDialog choice={barcodeChoice} onPick={pickBarcode} onClose={() => setBarcodeChoice(null)} />}
       <TerminalTools initialTool={initialTool} onFloor={backToFloor} onDelivery={delivery} onPending={setPendingLines} api={api} live={liveHub} ticketId={ticket.server?.id} onFatal={onFatal} />
       {phone && <Box ref={saleBar} component="nav" aria-label={tr('El terminali', 'Handheld')} sx={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr) auto', gap: 0.5, p: 1, pb: 'max(8px, env(safe-area-inset-bottom))', bgcolor: ds.surface, borderTop: '1px solid ' + ds.line }}>
@@ -2236,7 +2238,6 @@ export function SaleScreen({
         <Button sx={{ ...footerButtonSx(ds, !receipt), minHeight: 52, fontSize: 15 }} color="inherit" disabled={orderBlocked || (!tableMode && !basket.length) || !lines.length || readOnly} aria-describedby={sendHint ? sendHintId : undefined} onClick={() => void sendOrder()}>{tr('Gönder', 'Send')}</Button>
       </Box>}
 
-      <ItemCurrency.Provider value={pkg?.terminal?.currency}>
       {choice &&
         (choice.item.kind === 'SET' ? (
           <SetMenuDialog
@@ -2310,7 +2311,6 @@ export function SaleScreen({
           onSubmit={(v) => void submitDetail(v)}
         />
       )}
-      </ItemCurrency.Provider>
       {noteLine && (
         <NoteDialog
           lineName={noteLine.name}
@@ -2428,6 +2428,7 @@ export function SaleScreen({
       )}
       {cfg?.can?.stockOut && <StockOutDialog open={stockOpen} pkg={pkg} onClose={() => setStockOpen(false)} onToggle={toggleStockOut} loadMarks={api.stockOuts} />}
       {opsCtl.layer}
+      </ItemCurrency.Provider>
       <PaidScreen currency={pkg?.terminal.currency} persistent={rt.db.persistent} ticket={paid} onNew={newSale} onRefund={payAllowed && !paid?.queuedClose ? (t) => netGate('iade', () => payments.refund(t))() : undefined} onReopen={payAllowed && !paid?.queuedClose ? (t) => netGate('yeniden açma', () => payments.reopen(t))() : undefined} />
       <CustomerDialog open={customerOpen} current={view?.customerLabel ?? null} onClose={() => setCustomerOpen(false)} onSave={saveCustomer} />
       <TicketsDrawer

@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import request from 'supertest';
 
+import { eskiBirimDegisimi } from './birim-kit';
 import { as, createTestApp, setBusinessModel, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 import { pos5Setup, Pos5 } from './pos5-kit';
 // Uygulama kodu test ortamı kurulduktan sonra yüklenmeli: sıra önemli.
@@ -71,7 +72,7 @@ describe('satış raporlarında para birimi', () => {
     const src = await api(who).post('/sales-sources').send({ businessId, name: `Kasa ${branchId.slice(0, 4)}`, kind: 'API' }).expect(201);
     return (await api(who).post(`/sales-sources/${src.body.id}/keys`).send({ branchId, name: 'Kasa' }).expect(201)).body.key as string;
   }
-  const setCurrency = (who: SignedUp, businessId: string, currency: string) => api(who).patch(`/businesses/${businessId}`).send({ currency }).expect(200);
+  const setCurrency = (who: SignedUp, businessId: string, currency: string) => eskiBirimDegisimi(businessId, currency);
 
   async function newBusiness(who: SignedUp, name: string, currency: string) {
     const businessId = (await api(who).post('/businesses').send({ name, currency }).expect(201)).body.id as string;

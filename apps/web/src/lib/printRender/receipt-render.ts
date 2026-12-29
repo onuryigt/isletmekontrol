@@ -18,7 +18,7 @@
  * fiş verisindeki saat dilimindedir.
  */
 import { DEFAULT_PRINT_SETTINGS, type PrintSettingsValues } from './print-settings';
-import { moneyUnit } from './money-unit';
+import { moneyUnit, withSign } from './money-unit';
 import type { BillReceiptData, KitchenReceiptData, LabelReceiptData, PrintDocument, PrintLine, ReceiptBlock, ReceiptDetail, ReceiptKind, ReportReceiptData } from './print-types';
 import { escposSize } from './receipt-blocks';
 import { reportWords } from './report-words';
@@ -38,8 +38,8 @@ export function money(kurus: number): string {
   return `${sign}${lira},${String(abs % 100).padStart(2, '0')}`;
 }
 
-/** Kuruş → "₺1.234,50". */
-export const tl = (kurus: number) => (kurus < 0 ? `-₺${money(-kurus)}` : `₺${money(kurus)}`);
+/** Kuruş → "₺1.234,50"; başka birimde "€1.234,50". */
+export const tl = (kurus: number, currency?: string | null) => withSign(money(Math.abs(kurus)), kurus < 0, currency);
 
 /** Adet: 2 → "2", 1.5 → "1,5", 0.25 → "0,25". */
 export function qty(n: number): string {
@@ -397,10 +397,10 @@ function renderBill(out: Out, b: ReceiptBlock, d: BillReceiptData, cfg: RenderSe
       if (d.treatTotal) out.row('İkram', `-${money(d.treatTotal)}`, plain);
       if (d.discountTotal) out.row('İndirim', `-${money(d.discountTotal)}`, plain);
       if (d.serviceCharge) out.row('Servis ücreti', money(d.serviceCharge), plain);
-      out.row('GENEL TOPLAM', tl(d.total), { ...plain, bold: b.bold });
+      out.row('GENEL TOPLAM', tl(d.total, d.currency), { ...plain, bold: b.bold });
       if (d.paidTotal > 0) {
-        out.row('ÖDENEN TUTAR', tl(d.paidTotal), { ...plain, bold: b.bold });
-        out.row('KALAN TUTAR', tl(Math.max(0, d.total - d.paidTotal)), { ...plain, bold: b.bold });
+        out.row('ÖDENEN TUTAR', tl(d.paidTotal, d.currency), { ...plain, bold: b.bold });
+        out.row('KALAN TUTAR', tl(Math.max(0, d.total - d.paidTotal), d.currency), { ...plain, bold: b.bold });
       }
       const guests = d.guestCount ?? 0;
       if (opt(b, 'perPerson', false) && guests >= 2 && d.total > 0) {
@@ -744,11 +744,11 @@ function renderLabel(out: Out, b: ReceiptBlock, d: LabelReceiptData) {
       out.text(d.name, s);
       return;
     case 'PRICE':
-      out.text(`${tl(d.price)}${kg ? ' / kg' : ''}`, s);
+      out.text(`${tl(d.price, d.currency)}${kg ? ' / kg' : ''}`, s);
       return;
     case 'UNIT_PRICE': {
       const unit = d.unitPrice ?? (kg ? d.price : null);
-      if (unit !== null && unit !== undefined) out.text(`Birim fiyat: ${tl(unit)} / kg`, s);
+      if (unit !== null && unit !== undefined) out.text(`Birim fiyat: ${tl(unit, d.currency)} / kg`, s);
       return;
     }
     case 'BARCODE':

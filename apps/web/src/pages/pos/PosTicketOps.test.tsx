@@ -1531,3 +1531,65 @@ describe('toplu kalem', () => {
     await waitFor(() => expect(commands).toEqual([{ type: 'REMOVE_DISCOUNT', lineIds: ['a', 'b'] }]));
   });
 });
+
+describe('adisyon işlem para birimi', () => {
+  function openWithCurrency(currency: string) {
+    const srv = opsServer({ kalem: true, ops: baseOps(), lines: [line({ quantity: 2 }),
+      line({ id: 'l-tost', menuItemId: ITEM_TOST, name: 'Tost', unitPrice: 6000 })] });
+    const api = renderPos({ ...srv.routes, 'GET /pos/menu/terminal': { ...pkg, terminal: { ...terminal, currency } } });
+    return openTable1(api);
+  }
+
+  it('avro menüde işlem ve indirim tutarı aynı birimde kalır', async () => {
+    await openWithCurrency('EUR');
+    await openLineTools('Çay');
+    await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
+    const menu = await screen.findByRole('dialog', { name: 'Çay' });
+    expect.soft(menu).toHaveTextContent('€30,00');
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'İndirim' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Çay: indirim' });
+    await userEvent.click(within(dlg).getByRole('tab', { name: 'Tutar' }));
+    const pad = within(dlg).getByRole('group', { name: 'Tutar tuş takımı' });
+    await userEvent.click(within(pad).getByRole('button', { name: '5' }));
+    expect(dlg).toHaveTextContent('EUR');
+    expect(dlg).not.toHaveTextContent('₺');
+    expect(within(dlg).getByLabelText('İndirim tutarı')).toHaveTextContent('−€5,00');
+    expect(within(dlg).getByLabelText('Yeni tutar')).toHaveTextContent('€25,00');
+  });
+
+  it('dolar menüde çoklu fiyat listesi ve giriş alanı liraya dönmez', async () => {
+    await openWithCurrency('USD');
+    await userEvent.keyboard('{F6}');
+    const menu = await screen.findByRole('dialog', { name: 'Adisyon işlemleri' });
+    expect.soft(menu).toHaveTextContent('$90,00');
+    await userEvent.click(within(menu).getByRole('menuitem', { name: /^Fiyat değiştir \(çoklu\)/ }));
+    const dlg = await screen.findByRole('dialog', { name: 'Fiyat değiştir (çoklu)' });
+    expect(dlg).toHaveTextContent('$15,00');
+    expect(dlg).toHaveTextContent('USD');
+    expect(dlg).not.toHaveTextContent('₺');
+  });
+});
+
+it('salon para birimi masa menüsü, hedef liste ve birleşim özetinde korunur', async () => {
+  const srv = opsServer();
+  const eur = { ...terminal, currency: 'EUR' };
+  renderPos({ ...srv.routes, 'GET /pos/terminal': { ...srv.routes['GET /pos/terminal'] as TerminalHome, terminal: eur }, 'GET /pos/menu/terminal': { ...pkg, terminal: eur } });
+  fireEvent.contextMenu(await screen.findByRole('button', { name: /^Masa 1, Açık/ }));
+  const menu = await screen.findByRole('dialog', { name: 'Salon · Masa 1' });
+  expect.soft(menu).toHaveTextContent('€30,00');
+  await userEvent.click(within(menu).getByRole('menuitem', { name: /^Masa birleştir/ }));
+  const pick = await screen.findByRole('dialog', { name: 'Hangi adisyonla birleştirilsin?' });
+  const target = await within(pick).findByRole('button', { name: /^Masa 2, Açık/ });
+  expect.soft(target).toHaveAccessibleName(/€60,00/);
+  await userEvent.click(target);
+  expect(await screen.findByTestId('merge-summary')).toHaveTextContent('€90,00');
+});
+
+it('salon para birimi yönetici eşiğinde ve rol sınırında da korunur', async () => {
+  const { approvalHint } = await import('../../lib/posTicketOps');
+  const ops = baseOps({ rules: [{ action: 'DISCOUNT', threshold: 5000 }], limit: {
+    maxDiscountPercent: null, maxDiscountAmount: 2000, maxTreatDaily: null,
+    maxVoidCountDaily: null, maxVoidAmountDaily: null, maxPriceDropPercent: null } });
+  expect.soft(approvalHint(ops, 'DISCOUNT', 6000, undefined, 'EUR')).toContain('€50,00');
+  expect(approvalHint(ops, 'DISCOUNT', 3000, undefined, 'USD')).toContain('$20,00');
+});

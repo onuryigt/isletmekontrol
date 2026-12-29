@@ -13,6 +13,7 @@ import { type KeyboardEvent, useId, useMemo, useState } from 'react';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
+import { useItemCurrency } from './itemCurrency';
 import type { Ticket } from '../../lib/pos';
 import { type FloorArea, type FloorTable, type FloorTicket, type FloorView, lockedByOther, matchTable, TABLE_STATE_LABEL } from '../../lib/posFloor';
 import { conflictTickets, errorCode, lineShare, opsErrorText } from '../../lib/posTicketOps';
@@ -79,6 +80,7 @@ export function TablePickerDialog({
   /** POS-4b: sürükle-bırakta birden çok adisyonlu masa: doğrudan adisyon seçimiyle aç. */
   startTable?: { table: FloorTable; area: FloorArea } | null;
 }) {
+  const currency = useItemCurrency();
   const ds = useDs();
   const ring = useFocusRing();
   const titleId = useId();
@@ -121,7 +123,7 @@ export function TablePickerDialog({
       </DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-          {current.tableName ? `${current.tableName} · ` : ''}#{current.number} · {fmtMoney(current.total)}
+          {current.tableName ? `${current.tableName} · ` : ''}#{current.number} · {fmtMoney(current.total, currency)}
           {mode === 'MOVE_TABLE' ? ' · dolu masa seçilirse birleştirme önerilir' : mode === 'MOVE_LINES' ? ' · boş masaya taşınırsa yeni adisyon açılır' : ''}
         </Typography>
         {multi ? (
@@ -134,7 +136,7 @@ export function TablePickerDialog({
                     autoFocus={i === 0}
                     disabled={other}
                     onClick={() => onPick({ table: multi.table, area: multi.area, ticket: t })}
-                    aria-label={`Adisyon #${t.number}${t.customerName ? `, ${t.customerName}` : ''}, ${fmtMoney(t.total)}${other ? `, ${t.lock!.name} düzenliyor` : ''}`}
+                    aria-label={`Adisyon #${t.number}${t.customerName ? `, ${t.customerName}` : ''}, ${fmtMoney(t.total, currency)}${other ? `, ${t.lock!.name} düzenliyor` : ''}`}
                     sx={{ width: '100%', display: 'flex', justifyContent: 'space-between', p: 1.5, minHeight: 56, borderRadius: '10px', border: `1px solid ${ds.line2}`, opacity: other ? 0.5 : 1, ...ring }}
                   >
                     <Typography fontWeight={700}>
@@ -142,7 +144,7 @@ export function TablePickerDialog({
                       {t.customerName ? ` · ${t.customerName}` : ''}
                     </Typography>
                     <Typography fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                      {fmtMoney(t.total)}
+                      {fmtMoney(t.total, currency)}
                     </Typography>
                   </ButtonBase>
                 </li>
@@ -204,7 +206,7 @@ export function TablePickerDialog({
                             data-grid-item
                             disabled={!!why}
                             onClick={() => pickTable(t, area)}
-                            aria-label={`${t.name}, ${TABLE_STATE_LABEL[t.state]}${busy && !hidden ? `, ${fmtMoney(total)}` : ''}${guests ? `, ${guests} kişi` : ''}${mergeHint ? ', birleştirme önerilir' : ''}${why ? ` (${why})` : ''}`}
+                            aria-label={`${t.name}, ${TABLE_STATE_LABEL[t.state]}${busy && !hidden ? `, ${fmtMoney(total, currency)}` : ''}${guests ? `, ${guests} kişi` : ''}${mergeHint ? ', birleştirme önerilir' : ''}${why ? ` (${why})` : ''}`}
                             sx={{
                               display: 'block',
                               textAlign: 'left',
@@ -230,7 +232,7 @@ export function TablePickerDialog({
                             </Typography>
                             {busy && !hidden && (
                               <Typography variant="body2" fontWeight={600} sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                                {fmtMoney(total)}
+                                {fmtMoney(total, currency)}
                                 {guests ? ` · ${guests} kişi` : ''}
                               </Typography>
                             )}
@@ -254,12 +256,12 @@ export function TablePickerDialog({
                             data-grid-item
                             disabled={other}
                             onClick={() => onPick({ table: null, area: null, ticket: t })}
-                            aria-label={`Adisyon #${t.number}, ${fmtMoney(t.total)}${other ? `, ${t.lock!.name} düzenliyor` : ''}`}
+                            aria-label={`Adisyon #${t.number}, ${fmtMoney(t.total, currency)}${other ? `, ${t.lock!.name} düzenliyor` : ''}`}
                             sx={{ display: 'block', textAlign: 'left', p: 1.25, minHeight: 60, borderRadius: '12px', border: `1px solid ${ds.line2}`, opacity: other ? 0.45 : 1, ...ring }}
                           >
                             <Typography fontWeight={700}>#{t.number}</Typography>
                             <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                              {fmtMoney(t.total)}
+                              {fmtMoney(t.total, currency)}
                             </Typography>
                           </ButtonBase>
                         );
@@ -327,6 +329,7 @@ export function MoveConfirmDialog({
   onBack(): void;
   onClose(): void;
 }) {
+  const currency = useItemCurrency();
   const ds = useDs();
   const titleId = useId();
   const [picks, setPicks] = useState<Record<string, number>>(() => Object.fromEntries((initialLines ?? []).map((l) => [l.lineId, l.quantity])));
@@ -394,7 +397,7 @@ export function MoveConfirmDialog({
               {placeOf(source)} · #{source.number}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-              {pieces(itemCount, source.lines.length)} · {fmtMoney(source.total)}
+              {pieces(itemCount, source.lines.length)} · {fmtMoney(source.total, currency)}
               {source.guestCount ? ` · ${source.guestCount} kişi` : ''}
             </Typography>
           </Box>
@@ -410,7 +413,7 @@ export function MoveConfirmDialog({
             {target.ticket && (
               <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                 {target.ticket.itemCount !== undefined ? `${qtyText(target.ticket.itemCount)} adet · ` : ''}
-                {fmtMoney(target.ticket.total)}
+                {fmtMoney(target.ticket.total, currency)}
                 {target.ticket.guestCount ? ` · ${target.ticket.guestCount} kişi` : ''}
               </Typography>
             )}
@@ -419,7 +422,7 @@ export function MoveConfirmDialog({
 
         {mode === 'MERGE' && mergedTotal !== null && (
           <Typography sx={{ mb: 1.5 }} data-testid="merge-summary">
-            Birleşince {to}: <b>{fmtMoney(mergedTotal)}</b>
+            Birleşince {to}: <b>{fmtMoney(mergedTotal, currency)}</b>
             {mergedGuests ? `, ${mergedGuests} kişi` : ''}. Bu adisyon kapanır; {undoMinutes} dakika içinde geri alınabilir.
           </Typography>
         )}
@@ -443,7 +446,7 @@ export function MoveConfirmDialog({
                       {l.name}
                     </Typography>
                     <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                      {qtyText(l.quantity)} adet · {fmtMoney(l.netTotal ?? l.displayTotal)}
+                      {qtyText(l.quantity)} adet · {fmtMoney(l.netTotal ?? l.displayTotal, currency)}
                     </Typography>
                   </Box>
                   {/* Çok adetli kalemde adet seçici hep görünür (0 = taşınmaz). */}
@@ -456,7 +459,7 @@ export function MoveConfirmDialog({
         {mode === 'MOVE_LINES' && (
           <Typography sx={{ mb: 1.5, fontVariantNumeric: 'tabular-nums' }}>
             Taşınacak: <b>{chosen.length ? pieces(chosenQty, chosen.length) : 'seçilmedi'}</b>
-            {chosen.length ? ` · ${fmtMoney(movedTotal)}` : ''}
+            {chosen.length ? ` · ${fmtMoney(movedTotal, currency)}` : ''}
             {chosen.length && chosen.every((p) => lines.find((l) => l.id === p.lineId)?.quantity === p.quantity) && chosen.length === lines.length ? ' · bu adisyon boşalır ve hedefe karışır' : ''}
           </Typography>
         )}
@@ -480,7 +483,7 @@ export function MoveConfirmDialog({
           <Stack spacing={1} sx={{ mb: 1.5 }}>
             {occupied.map((t) => (
               <Button key={t.id} variant="contained" color="warning" onClick={() => onMergeInstead(t)} sx={{ minHeight: 48 }}>
-                #{t.number} ile birleştir{typeof t.total === 'number' ? ` (${fmtMoney(t.total)})` : ''}
+                #{t.number} ile birleştir{typeof t.total === 'number' ? ` (${fmtMoney(t.total, currency)})` : ''}
               </Button>
             ))}
           </Stack>
@@ -493,7 +496,7 @@ export function MoveConfirmDialog({
                   #{t.number}
                   {t.customerName ? ` · ${t.customerName}` : ''}
                 </span>
-                {typeof t.total === 'number' && <span>{fmtMoney(t.total)}</span>}
+                {typeof t.total === 'number' && <span>{fmtMoney(t.total, currency)}</span>}
               </Button>
             ))}
           </Stack>

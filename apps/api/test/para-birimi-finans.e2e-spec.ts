@@ -7,6 +7,7 @@ import { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import request from 'supertest';
 
+import { eskiBirimDegisimi } from './birim-kit';
 import { as, createTestApp, signup, SignedUp, testEnv } from './helpers';
 
 jest.setTimeout(120_000);
@@ -47,7 +48,7 @@ describe('finans ve personel ekranlarında para birimi', () => {
     const key = await keyFor(A.branchId, A.businessId);
     await push(key, `${day(-3)}T09:00:00Z`, 123.45);
     await push(key, `${mixedDay}T09:00:00Z`, 50);
-    await api().patch(`/businesses/${A.businessId}`).send({ currency: 'EUR' }).expect(200);
+    await eskiBirimDegisimi(A.businessId, 'EUR');
     await push(key, `${day(-2)}T09:00:00Z`, 77.77);
     await push(key, `${mixedDay}T10:00:00Z`, 20);
     await db.query('UPDATE sales SET staff_membership_id = $2 WHERE account_id = $1', [A.accountId, me]);

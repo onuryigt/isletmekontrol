@@ -6,6 +6,7 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 
+import { eskiBirimDegisimi } from './birim-kit';
 import { as, createTestApp, signup, SignedUp } from './helpers';
 
 jest.setTimeout(120_000);
@@ -19,7 +20,7 @@ describe('ödenecek tutarlarda para birimi', () => {
   let me: string;
   let no = 0;
   const api = () => as(app, A.token, A.accountId);
-  const setCurrency = (currency: string, id = A.businessId) => api().patch(`/businesses/${id}`).send({ currency }).expect(200);
+  const setCurrency = (currency: string, id = A.businessId) => eskiBirimDegisimi(id, currency);
 
   async function keyFor(branchId: string, businessId = A.businessId) {
     const src = (await api().post('/sales-sources').send({ businessId, name: `Kasa ${++no}`, kind: 'API' }).expect(201)).body.id;

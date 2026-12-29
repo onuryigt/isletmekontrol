@@ -91,9 +91,13 @@ Kök bugünkü gövdeyle aynıdır, yanına `byCurrency` eklenir: tek birimde bi
   adisyonda satışın kayıtlı birimi, açık adisyonda işletmenin ayarı geçerlidir. Uzaktan onay
   talebinin `snapshot.currency` alanı onaylayanın ekranındaki tutarların birimidir; eski taleplerde yoktur.
 
+## Lira dışı ana birim
+
+Varsayılan kapalıdır. `POST /businesses`, `PATCH /businesses/:id` ve `PUT /onboarding/business` TRY dışında yeni bir birim için 400 `CURRENCY_CLOSED` döner, hiçbir alan yazılmaz. İşletmenin zaten kullandığı birim kabul edilir; önceden başka birimle açılmış işletme çalışmayı sürdürür. Sunucuda `FOREIGN_BASE_CURRENCY=on` sınırı kaldırır. Dövizle ödeme bundan ayrıdır ve açıktır.
+
 ## Para birimini değiştirme
 
-`PATCH /businesses/:id` ve `PUT /onboarding/business`: işletmenin açık adisyonu ya da açık kasası varken farklı bir `currency` 409 `CURRENCY_IN_USE` alır ve hiçbir alan kaydedilmez: `{ "openTickets": 1, "openDrawers": 1 }`. Aynı birim ya da birimsiz istek etkilenmez. Bağlantısı kesik kasanın bekleyen işlemleri burada görünmez.
+`PATCH /businesses/:id` ve `PUT /onboarding/business`: işletmede ilk para kaydı oluştuktan sonra farklı bir `currency` 409 `CURRENCY_IN_USE` alır ve hiçbir alan kaydedilmez. Para kaydı: satış, adisyon, kasa oturumu, cari hareketi, hediye kartı ya da üye bakiyesi, personel ödemesi, gider ve öbür finans kayıtları, maliyetli stok kaydı (tam liste `apps/api/src/sales/currency-lock.ts`). Kapanmış ya da silinmiş kayıt da sayılır. Aynı birim ya da birimsiz istek etkilenmez. Menü fiyatı, sınır ve hedef gibi ayarlar engellemez. Başka birimle çalışmak için yeni işletme açılır. Bağlantısı kesik kasanın bekleyen ödemesi, kasa bunu sunucuya bildirdiyse sayılır.
 
 ## Günlük ciro hedefi
 

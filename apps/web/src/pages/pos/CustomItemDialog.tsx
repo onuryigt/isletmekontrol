@@ -3,6 +3,7 @@ import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack
 import { errorText } from '../../components/common';
 import { NOTE_MAX } from '../../lib/posOptions';
 import { fmtMoney } from '../../lib/format';
+import { useItemCurrency } from './itemCurrency';
 import type { TicketCommand } from '../../lib/pos';
 import { RegisterTextField } from './RegisterTextField';
 import { useLanguage } from './terminalLanguage';
@@ -15,6 +16,7 @@ export function CustomItemDialog({ rates, initialName, initialQuantity, onClose,
   onClose(): void;
   onSubmit(cmd: Extract<TicketCommand, { type: 'ADD_ITEM' }>): Promise<void>;
 }) {
+  const currency = useItemCurrency();
   const { t } = useLanguage();
   const [name, setName] = useState(initialName);
   const [price, setPrice] = useState('');
@@ -63,7 +65,7 @@ export function CustomItemDialog({ rates, initialName, initialQuantity, onClose,
           <RegisterTextField label={t('Adet', 'Quantity')} value={count} onValue={setCount} mode="numeric"
             error={!quantity || quantity > 2500} sx={{ width: 125 }} helperText={!quantity || quantity > 2500 ? '1–2500' : undefined} />
         </Stack>
-        {over && <Alert severity="error">{t('Satır sınırı', 'Line limit')} · {fmtMoney(100_000_000)}</Alert>}
+        {over && <Alert severity="error">{t('Satır sınırı', 'Line limit')} · {fmtMoney(100_000_000, currency)}</Alert>}
         <Stack spacing={1} role="group" aria-label={tax}>
           <Typography variant="subtitle2">{tax}</Typography>
           <Stack direction="row" flexWrap="wrap" gap={1}>
@@ -79,7 +81,7 @@ export function CustomItemDialog({ rates, initialName, initialQuantity, onClose,
     <DialogActions>
       <Button disabled={busy} onClick={onClose} sx={{ minHeight: 48 }}>{t('Vazgeç', 'Cancel')}</Button>
       <Button variant="contained" disabled={busy || !valid} onClick={submit} sx={{ minHeight: 48 }}>
-        {t('Ekle', 'Add')}{total > 0 && !over && ' · ' + fmtMoney(total)}
+        {t('Ekle', 'Add')}{total > 0 && !over && ' · ' + fmtMoney(total, currency)}
       </Button>
     </DialogActions>
   </Dialog>;

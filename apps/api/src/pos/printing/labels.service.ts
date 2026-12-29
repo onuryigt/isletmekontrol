@@ -123,7 +123,7 @@ export class PosLabelsService {
       const labels: LabelItem[] = [];
       for (const it of input.items) {
         const m = byId.get(it.menuItemId)!;
-        for (let i = 0; i < (it.copies ?? 1); i++) labels.push({ name: m.name, price: m.price, saleUnit: m.saleUnit, barcode: m.barcode, code: m.code });
+        for (let i = 0; i < (it.copies ?? 1); i++) labels.push({ name: m.name, price: m.price, saleUnit: m.saleUnit, barcode: m.barcode, code: m.code, currency: sc.currency });
       }
       const by = await actorName(tx, access);
       const history = ids.map(id => ({ accountId: access.accountId, businessId: sc.businessId, branchId: sc.branchId, menuItemId: id, price: byId.get(id)!.price, printedByName: by }));
