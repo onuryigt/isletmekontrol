@@ -4,7 +4,6 @@ const dict: Record<string, string> = {
   "Ay raporlarınıza göre hazırlandı.": "Auf Grundlage Ihrer Monatsberichte erstellt.",
   "Aylık öneri için erişebildiğiniz bir şube seçin.": "Wählen Sie für die Monatsempfehlung eine Filiale, auf die Sie Zugriff haben.",
   "Bu ay": "Dieser Monat",
-  "Önceki ay": "Vormonat",
   "Ciro önceki aya göre {oran} düştü.": "Der Umsatz ist gegenüber dem Vormonat um {oran} gesunken.",
   "Asıl düşüş fiş sayısında: misafir çekecek saat ve günlere kampanya planlayın.": "Der Rückgang liegt vor allem an der Zahl der Belege: Planen Sie Aktionen für Zeiten und Tage, die Gäste anziehen.",
   "Asıl düşüş ortalama hesapta: ek ürün önerisini ve menü fiyatlarını gözden geçirin.": "Der Rückgang liegt vor allem am Durchschnittsbon: Prüfen Sie Zusatzempfehlungen und Menüpreise.",

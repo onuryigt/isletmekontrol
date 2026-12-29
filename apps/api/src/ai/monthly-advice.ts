@@ -16,7 +16,7 @@ const DROP = 0.1;
 const GIVEN_AWAY = 0.05;
 const n = (v: unknown) => Number(v ?? 0);
 
-export function monthlyAdvice(now: MonthFigures, before: MonthFigures | null, currency: string | null, lang: Lang) {
+export function monthlyAdvice(now: MonthFigures, before: MonthFigures | null, names: { month: string; previous: string }, currency: string | null, lang: Lang) {
   const money = (v: unknown) => new Intl.NumberFormat(lang, { style: 'currency', currency: currency && /^[A-Z]{3}$/.test(currency) ? currency : 'TRY' }).format(n(v) / 100);
   const percent = new Intl.NumberFormat(lang, { style: 'percent', maximumFractionDigits: 1 });
   const count = new Intl.NumberFormat(lang);
@@ -43,7 +43,7 @@ export function monthlyAdvice(now: MonthFigures, before: MonthFigures | null, cu
 
   const line = (label: string, key: string, show: (v: unknown) => string) => [t(lang, label), show(cur[key]), prev ? show(prev[key]) : '-'];
   const table = {
-    columns: [t(lang, 'Gösterge'), t(lang, 'Bu ay'), t(lang, 'Önceki ay')],
+    columns: [t(lang, 'Gösterge'), names.month, names.previous],
     rows: [
       line('Net ciro', 'net', money), line('Fiş sayısı', 'receipts', (v) => count.format(n(v))), line('Ortalama hesap', 'avgBasket', money),
       line('İndirim', 'discount', money), line('İkram', 'treat', money), line('İptal', 'cancelled', money),

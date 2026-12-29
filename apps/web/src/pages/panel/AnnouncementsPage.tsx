@@ -438,13 +438,13 @@ function AnnouncementDrawer({ id, onClose, onEdit, onFlash, onOpen }: { id: stri
                   {translate('Düzenle')}
                 </Button>
               )}
-              {a.status === 'DRAFT' && !a.archived && (
+              {a.status === 'DRAFT' && !a.archived && a.canSend !== false && (
                 <Button variant="contained" onClick={() => setConfirm('send')}>
                   {translate('Şimdi gönder')}
                 </Button>
               )}
-              {a.status === 'SCHEDULED' && <Button onClick={() => setConfirm('unschedule')}>{translate('Zamanlamayı kaldır')}</Button>}
-              {a.status === 'SENT' && !a.archived && (
+              {a.status === 'SCHEDULED' && a.canSend !== false && <Button onClick={() => setConfirm('unschedule')}>{translate('Zamanlamayı kaldır')}</Button>}
+              {a.status === 'SENT' && !a.archived && a.canSend !== false && (
                 <Button variant="contained" disabled={a.unreadCount === 0 || (a.remindWaitMinutes ?? 0) > 0} onClick={() => setConfirm('remind')}>
                   {(a.remindWaitMinutes ?? 0) > 0 ? translate('Hatırlatma {remindWaitMinutes} dk sonra', { remindWaitMinutes: a.remindWaitMinutes ?? 0 }) : translate('Okumayanlara hatırlat')}
                 </Button>
@@ -462,7 +462,7 @@ function AnnouncementDrawer({ id, onClose, onEdit, onFlash, onOpen }: { id: stri
               </Button>
               {!a.canEdit && a.canEditText && <Button onClick={() => setTextOpen(true)}>{translate('Yazıyı düzelt')}</Button>}
               {(a.canDelete ?? a.status === 'DRAFT') && <Button color="error" onClick={() => setConfirm('delete')}>{translate('Sil')}</Button>}
-              {a.status !== 'SCHEDULED' && (a.archived ? <Button onClick={() => setConfirm('restore')}>{translate('Arşivden çıkar')}</Button> : <Button onClick={() => setConfirm('archive')}>{translate('Arşivle')}</Button>)}
+              {a.status !== 'SCHEDULED' && a.canArchive !== false && (a.archived ? <Button onClick={() => setConfirm('restore')}>{translate('Arşivden çıkar')}</Button> : <Button onClick={() => setConfirm('archive')}>{translate('Arşivle')}</Button>)}
             </Stack>
 
             {a.status === 'SENT' && (

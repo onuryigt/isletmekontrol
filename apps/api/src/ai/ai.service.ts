@@ -1092,7 +1092,6 @@ export class AiService {
   // Vardiya önerisi açıklaması
   // -------------------------------------------------------------------------
 
-  /** "Neden bu öneri": kural tabanlı önerinin yapay zekâyla açıklaması (kredi harcar). */
   async assertAssistantOn(access: Access) {
     const settings = await this.db.run(access, (tx) => loadAiSettings(tx, access.accountId));
     if (!settings.assistantEnabled) throw featureOff('Asistan yapay zekâ ayarlarında kapalı.');
@@ -1112,6 +1111,7 @@ export class AiService {
     return { ...result, credits };
   }
 
+  /** "Neden bu öneri": kural tabanlı önerinin yapay zekâyla açıklaması (kredi harcar). */
   async shiftExplain(access: Access, dto: ShiftExplainDto) {
     if (!access.has('SHIFT_MANAGE')) throw new ForbiddenException('Vardiya yönetimi yetkiniz yok.');
     const preview = await this.suggest.preview(access, { branchId: dto.branchId, weekStart: dto.weekStart });

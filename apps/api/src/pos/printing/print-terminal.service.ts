@@ -19,7 +19,7 @@ import { jobView, PosPrintQueueService, type JobView } from './print-queue.servi
 import { messageDocument, PRINTER_MESSAGE_MAX, testDocument } from './print-queue-docs';
 import type { PrintRequestDto } from './print-terminal.dto';
 import type { PrintDocument, ReceiptBlock } from './print-types';
-import { activeTemplate, parseWifi, PosReceiptsService } from './receipts.service';
+import { activeTemplate, shownWifi, PosReceiptsService } from './receipts.service';
 import { defaultBlocks, safeBlocks } from './receipt-blocks';
 import { destinationsFor, type RouteContext } from '../kitchen/kitchen-routing';
 import { tmsg } from '../../i18n/msg';
@@ -139,7 +139,7 @@ export class PosPrintTerminalService {
         terminalName: ctx.terminalName,
         timezone: ctx.timezone,
         currency: ctx.currency,
-        wifi: parseWifi(info?.wifi),
+        wifi: shownWifi(info?.wifi),
         footer: info?.receiptFooter ?? null,
         qr: info?.qrUrl ? { url: info.qrUrl, caption: null } : null,
         settings: values,

@@ -238,6 +238,32 @@ describe('destek talebi', () => {
     expect(dialog).not.toHaveTextContent('Dosya en fazla 10 MB olabilir.');
   });
 
+  const destekYollari = () => ({ ...signedInRoutes(owner()), 'GET /support/tickets': { items: [], seesAll: true } });
+
+  it('bağlantı türü, konuyu ve açıklamayı doldurur; kişi gönderene dek talep açılmaz, vazgeçince form boş açılır', async () => {
+    const { api } = renderApp(`/panel/destek?yeni=1&tur=training&konu=${encodeURIComponent('Stok eğitimi')}&aciklama=${encodeURIComponent('Sayım nasıl yapılır?')}`, { ...signedIn, routes: destekYollari() });
+    let dialog = await screen.findByRole('dialog', { name: 'Yeni destek talebi' });
+    expect(within(dialog).getByRole('combobox', { name: 'Talep türü' })).toHaveTextContent('Eğitim');
+    expect(within(dialog).getByLabelText('Konu')).toHaveValue('Stok eğitimi');
+    expect(within(dialog).getByLabelText('Açıklama')).toHaveValue('Sayım nasıl yapılır?');
+    expect(api.find('POST', '/support/tickets')).toHaveLength(0);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Vazgeç' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await userEvent.click(screen.getByRole('button', { name: 'Yeni destek talebi' }));
+    dialog = await screen.findByRole('dialog', { name: 'Yeni destek talebi' });
+    expect(within(dialog).getByRole('combobox', { name: 'Talep türü' })).toHaveTextContent('Teknik destek');
+    expect(within(dialog).getByLabelText('Konu')).toHaveValue('');
+    expect(within(dialog).getByLabelText('Açıklama')).toHaveValue('');
+  });
+
+  it('bağlantıdaki bilinmeyen tür teknik destek sayılır, uzun metin sınırda kesilir', async () => {
+    renderApp(`/panel/destek?yeni=1&tur=baska&konu=${'k'.repeat(200)}&aciklama=${'a'.repeat(5100)}`, { ...signedIn, routes: destekYollari() });
+    const dialog = await screen.findByRole('dialog', { name: 'Yeni destek talebi' });
+    expect(within(dialog).getByRole('combobox', { name: 'Talep türü' })).toHaveTextContent('Teknik destek');
+    expect(within(dialog).getByLabelText('Konu')).toHaveValue('k'.repeat(150));
+    expect(within(dialog).getByLabelText('Açıklama')).toHaveValue('a'.repeat(5000));
+  });
+
   it('talebe yazar ve onayla kapatır', async () => {
     const { api } = renderApp(`/panel/destek/${TICKET}`, {
       ...signedIn,

@@ -91,6 +91,13 @@ export function SupportPage() {
     setParams(next, { replace: true });
   };
 
+  /** Bağlantıdan gelen ön bilgi de silinir: yeniden açılan form boştur. */
+  const closeForm = () => {
+    const next = new URLSearchParams(params);
+    for (const k of ['yeni', 'tur', 'konu', 'aciklama']) next.delete(k);
+    setParams(next, { replace: true });
+  };
+
   return (
     <Box sx={{ maxWidth: 900 }}>
       <PageHeader
@@ -151,7 +158,8 @@ export function SupportPage() {
       {creating && (
         <NewTicketDialog
           fromPage={fromPage}
-          onClose={() => setParam('yeni', null)}
+          prefill={{ category: params.get('tur'), subject: params.get('konu'), body: params.get('aciklama') }}
+          onClose={closeForm}
           onCreated={(t) => navigate(`/panel/destek/${t.id}`)}
         />
       )}
@@ -159,14 +167,21 @@ export function SupportPage() {
   );
 }
 
-export function NewTicketDialog({ fromPage, onClose, onCreated }: { fromPage: string; onClose(): void; onCreated(t: SupportTicketDetail): void }) {
+/**
+ * Bağlantıdaki ön bilgi: `tur` (TECHNICAL, TRAINING…), `konu` ve `aciklama`.
+ * Yalnız formu doldurur; talebi kişi gönderir.
+ */
+export interface TicketPrefill { category?: string | null; subject?: string | null; body?: string | null }
+
+export function NewTicketDialog({ fromPage, prefill, onClose, onCreated }: { fromPage: string; prefill?: TicketPrefill; onClose(): void; onCreated(t: SupportTicketDetail): void }) {
   const { api, user } = useSession();
   const maxMb = useSupportLimitMb();
   const qc = useQueryClient();
-  const [category, setCategory] = useState(fromPage === 'partners' ? 'SETUP' : 'TECHNICAL');
-  const [subject, setSubject] = useState(fromPage === 'partners' ? translate('Bayi ve iş ortaklığı başvurusu') : '');
+  const asked = SUPPORT_CATEGORY_OPTIONS.find((o) => o.value === prefill?.category?.toUpperCase())?.value;
+  const [category, setCategory] = useState(asked ?? (fromPage === 'partners' ? 'SETUP' : 'TECHNICAL'));
+  const [subject, setSubject] = useState(prefill?.subject?.slice(0, 150) ?? (fromPage === 'partners' ? translate('Bayi ve iş ortaklığı başvurusu') : ''));
   const [phone, setPhone] = useState(user?.phone ?? '');
-  const [body, setBody] = useState('');
+  const [body, setBody] = useState(prefill?.body?.slice(0, 5000) ?? '');
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [touched, setTouched] = useState(false);

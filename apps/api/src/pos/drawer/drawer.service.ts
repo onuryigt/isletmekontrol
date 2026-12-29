@@ -143,7 +143,8 @@ async function history(tx: Tx, accountId: string, branchId: string, from: Date, 
   // Geçmişi yalnız rapor yetkisi olan görür; sayımın, kasa kapanışının ve Z'nin farkı bu yüzden satıra yazılabilir.
   const lines = moves.map(({ detail, ...m }) => {
     const diff = countDiff(m.kind, detail);
-    return diff === null ? m : { ...m, diff };
+    const transfer = (detail as { transfer?: { from: unknown; to: unknown } } | null)?.transfer;
+    return { ...m, ...(diff === null ? {} : { diff }), ...(transfer ? { transfer } : {}) };
   });
   return [...lines, ...commands.map(c => ({ id: c.id, actor: c.requestedByName, amount: 0, kind: 'NO_SALE',
     status: c.status, note: c.note, errorCode: c.errorCode, terminal: names.get(c.requestedTerminalId ?? ''),

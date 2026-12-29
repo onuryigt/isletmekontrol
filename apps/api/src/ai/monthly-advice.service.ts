@@ -25,8 +25,8 @@ import { commentPrompt } from './report-comment.service';
 const LEASE_MS = 30 * 60_000;
 const RECHECK_MS = 24 * 60 * 60_000;
 
-const titleOf = (lang: Lang, branch: string, from: string) =>
-  t(lang, 'Aylık öneri') + ' · ' + branch + ' · ' + new Intl.DateTimeFormat(lang, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(from));
+const monthName = (lang: Lang, from: string) => new Intl.DateTimeFormat(lang, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(from));
+const titleOf = (lang: Lang, branch: string, from: string) => t(lang, 'Aylık öneri') + ' · ' + branch + ' · ' + monthName(lang, from);
 
 /** Önceki kişinin yanıtı uzun sürdüyse sonrakinin süresi baştan geçmiş olmasın. */
 function clockFrom(now: Date) {
@@ -194,7 +194,7 @@ export class MonthlyAdviceService {
     if (!now.branches.totals?.receipts && !before?.branches.totals?.receipts) return { content: null, credits: 0, model: null, table: null as never, sources: [] };
     // Birimi değişen ayla kıyas yapılmaz.
     const past = before?.branches.totals?.receipts && before.currency === now.currency ? before : null;
-    const { advice, table } = monthlyAdvice(now.months, past?.months ?? null, now.currency, lang);
+    const { advice, table } = monthlyAdvice(now.months, past?.months ?? null, { month: monthName(lang, month.from), previous: monthName(lang, previous.from) }, now.currency, lang);
     let text: string | null = null, credits = 0, model: string | null = null;
     if (comment) {
       try {

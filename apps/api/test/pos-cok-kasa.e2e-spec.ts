@@ -141,6 +141,12 @@ describe('İki kasalı gün', () => {
     const moves = await k.rows(`SELECT kind, amount, session_id, reference, detail->'transfer'->'to'->>'name' AS to FROM pos_cash_movements WHERE branch_id = $1 AND kind IN ('IN','OUT') ORDER BY kind`);
     expect(moves).toEqual([{ kind: 'IN', amount: 5000, session_id: side.id, reference: clientRequestId, to: 'Bahçe kasası' }, { kind: 'OUT', amount: 5000, session_id: main.id, reference: clientRequestId, to: 'Bahçe kasası' }]);
 
+    // Hareket listesinde iki satır da paranın hangi kasadan hangisine geçtiğini söyler.
+    const transfer = { from: { drawerId, name: 'Ana kasa' }, to: { drawerId: g.till.id, name: 'Bahçe kasası' } };
+    const listed = (await stateOf(M())).timeline as { kind: string; transfer?: unknown }[];
+    expect(listed.filter((x) => x.kind === 'IN' || x.kind === 'OUT').map((x) => [x.kind, x.transfer]).sort()).toEqual([['IN', transfer], ['OUT', transfer]]);
+    expect(listed.filter((x) => x.kind !== 'IN' && x.kind !== 'OUT').every((x) => !('transfer' in x))).toBe(true);
+
     const { categories } = await stateOf(b);
     await b.post(`/pos/drawers/${g.till.id}/expenses`).send({ description: 'Buz', categoryId: categories[0].id, amount: 500 }).expect(200);
     await k.kit.api(k.A).post('/finance/expenses').send({ branchId: k.A.branchId, categoryId: categories[0].id, businessDate: istDay(), amount: 700, paymentMethod: 'CASH_REGISTER' }).expect(201);

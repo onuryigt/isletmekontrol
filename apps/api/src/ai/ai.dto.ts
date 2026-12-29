@@ -112,6 +112,8 @@ export class StartFileRunDto extends RetryFileRunDto {
   @IsString() @MaxLength(20_000, { message: 'Soru 1 ile 8000 karakter arasında olmalı.' }) text!: string;
   @IsOptional() @IsUUID() conversationId?: string;
   @IsOptional() @Transform(trim) @IsString() @Length(1, 120) @Storable() fileName?: string;
+  /** Sohbetteki hangi sorunun düzenlenmiş hâli; yalnız etiket içindir. */
+  @IsOptional() @IsUUID() editedFrom?: string;
 }
 
 export class ConversationQueryDto {

@@ -161,3 +161,13 @@ it('kayıt reddedilip liste de okunamazsa eski bilgi kapalı kalır', async () =
   expect((await screen.findAllByText('Sunucu meşgul.', undefined, { timeout: 8000 }))[0]).toBeInTheDocument();
   expect(screen.queryByRole('listitem', { name: 'Kafe-Misafir', hidden: true })).toBeNull();
 }, 20_000);
+
+it('fişe sığmayan ağlar varsa hangilerinin yazıldığı söylenir', async () => {
+  const many = Array.from({ length: 6 }, (_, i) => net(`Oda${i + 1}`));
+  const view = open({ [`GET ${URL}`]: { ...list('v1', many), limit: 30, shown: 5 } });
+  expect(await screen.findByText('Fişe ve müşteri ekranına listedeki ilk 5 ağ yazılır. QR menüde Wi-Fi açıksa hepsi görünür.')).toBeVisible();
+  view.unmount();
+  open({ [`GET ${URL}`]: { ...list('v1', many.slice(0, 5)), limit: 30, shown: 5 } });
+  await screen.findByRole('listitem', { name: 'Oda5' });
+  expect(screen.queryByText(/ilk 5 ağ/)).toBeNull();
+});
