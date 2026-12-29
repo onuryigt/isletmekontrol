@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest';
 import type { Ticket } from '../../../lib/pos';
 import { RefundDialog } from './RefundDialog';
 
-const ticket = { number: 12, total: 1500, refundableTotal: 0, lines: [], refunds: [] } as unknown as Ticket;
+const ticket = { currency: 'TRY', number: 12, total: 1500, refundableTotal: 0, lines: [], refunds: [] } as unknown as Ticket;
 
 it('kısmi iadede yönetici onayına adisyon toplamı yerine seçilen kalemin net tutarını aktarır', async () => {
   const submit = vi.fn();

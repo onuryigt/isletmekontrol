@@ -5,7 +5,7 @@ import { refundDestination, refundPreview } from './refundPreview';
 import type { Ticket, TicketPayment } from '../../../lib/pos';
 import { RefundDialog } from './RefundDialog';
 
-const ticket = { number: 12, total: 1500, refundableTotal: 0, lines: [], refunds: [] } as unknown as Ticket;
+const ticket = { currency: 'TRY', number: 12, total: 1500, refundableTotal: 0, lines: [], refunds: [] } as unknown as Ticket;
 
 describe('kısmi iadede servis ücreti', () => {
   const line = (id: string, over: object = {}) => ({ id, name: id, quantity: 2, total: 2000, netTotal: 2000, refundedQuantity: 0, ...over });
@@ -129,4 +129,12 @@ describe('İade dağılımı', () => {
     expect(screen.getByText(/ayrıca doğrulayın/)).toBeVisible();
     expect(screen.queryByText(/Cihaz onayını/)).toBeNull();
   });
+});
+
+it.each([['EUR', '€15,00'], [undefined, '15,00'], ['?', '15,00']] as const)('iade yalnız satışın kayıtlı birimini gösterir (%s)', (currency, label) => {
+  render(<RefundDialog ticket={{ ...ticket, currency, refundableTotal: 1500 }} reasons={['Hata']} onSubmit={vi.fn()} onClose={() => {}} />);
+  const dialog = screen.getByRole('dialog');
+  expect(dialog).not.toHaveTextContent('₺');
+  expect(screen.getByRole('button', { name: 'İade et · ' + label })).toBeVisible();
+  expect(dialog).toHaveTextContent('Toplam ' + label);
 });

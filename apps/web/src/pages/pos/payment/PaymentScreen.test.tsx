@@ -105,7 +105,7 @@ function payServer(opts: { voidedCash?: number; tableSale?: boolean; ops?: Termi
       ...t, lines, total, taxTotal: Math.round(total / 11), itemCount: lines.reduce((a, l) => a + l.quantity, 0), paidTotal, pendingTotal, remaining, split,
       tipTotal: ok.reduce((a, p) => a + (p.tip ?? 0), 0), changeGiven: ok.reduce((a, p) => a + p.change, 0), canClose: t.status === 'OPEN' && remaining === 0 && pendingTotal === 0,
     };
-    if (next.status === 'OPEN' && remaining === 0 && pendingTotal === 0 && paidTotal > 0 && cfg.settings.autoCloseOnPaid) return { ...next, status: 'PAID', refundableTotal: total, closedAt: new Date().toISOString(), closedByName: 'Ayşe Yılmaz', canClose: false };
+    if (next.status === 'OPEN' && remaining === 0 && pendingTotal === 0 && paidTotal > 0 && cfg.settings.autoCloseOnPaid) return { ...next, status: 'PAID', currency: 'TRY', refundableTotal: total, closedAt: new Date().toISOString(), closedByName: 'Ayşe Yılmaz', canClose: false };
     return next;
   };
 
@@ -196,7 +196,7 @@ function payServer(opts: { voidedCash?: number; tableSale?: boolean; ops?: Termi
         break;
       case 'CLOSE':
         if ((t.remaining ?? 0) !== 0) return bad(409, { code: 'TICKET_UNBALANCED', message: 'Kalan ödenmeden kapanmaz.' });
-        next = { ...next, status: 'PAID' };
+        next = { ...next, status: 'PAID', currency: 'TRY' };
         break;
     }
     ticket = recalc({ ...next, version: t.version + 1 });
@@ -1137,7 +1137,7 @@ describe('kapanmış adisyon', () => {
     expect(srv.cmds.filter(c => c.body.type === 'REFUND')).toHaveLength(0);
   });
 
-  it.each(['tutar', 'yöntem', 'bekleyen', 'bağlantı', 'servis payı', 'kalem hakkı'])('iade onayı güncel adisyonla uyuşmazsa komut göndermez (%s)', async durum => {
+  it.each(['tutar', 'yöntem', 'bekleyen', 'bağlantı', 'servis payı', 'kalem hakkı', 'para birimi'])('iade onayı güncel adisyonla uyuşmazsa komut göndermez (%s)', async durum => {
     const srv = payServer();
     renderPos(srv.routes);
     await addItems(srv, ['Çay']);
@@ -1151,6 +1151,7 @@ describe('kapanmış adisyon', () => {
       const t = srv.ticket;
       if (t.status !== 'PAID') return t;
       if (durum === 'bağlantı') return reply(503, { message: 'Geçici kesinti' });
+      if (durum === 'para birimi') return { ...t, currency: 'EUR' };
       if (durum === 'servis payı') return { ...t, refundableService: 100 };
       if (durum === 'kalem hakkı') return { ...t, lines: t.lines.map(l => ({ ...l, refundable: { quantity: 0, amount: 0, service: 0 } })) };
       if (durum === 'yöntem') return { ...t, payments: t.payments.map(p => ({ ...p, kind: 'CASH' })) };

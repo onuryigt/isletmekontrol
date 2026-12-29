@@ -18,7 +18,7 @@ import { ButtonPayment, type ButtonChoice, type ButtonReceipt, type Destination 
 import { usePosShell } from '../PosShell';
 import { ApiError } from '../../../api/client';
 import { payDirectly } from '../../../lib/posD1a';
-import { fmtMoney } from '../../../lib/format';
+import { fmtMoney, fmtRecordedMoney, recordedCurrency } from '../../../lib/format';
 import type { PayMode, TerminalHome, Ticket, TicketCommand, TicketLine, TicketPayment } from '../../../lib/pos';
 import type { PosSettingsValues } from '../../../lib/posFloor';
 import { type ApprovalAction, type ApprovalRequest, errorCode, type TerminalOps } from '../../../lib/posTicketOps';
@@ -1352,11 +1352,11 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
     can: Pick<ReturnType<typeof payCan>, 'refund' | 'reopen'>;
     onClose(): void;
   }) {
-  const approval = useApproval(api);
   const { t } = useLanguage();
   // Listedeki adisyon eski olabilir: iade tutarı güncel hesapla gösterilir.
   const [fresh, setFresh] = useState<Ticket | null>(null);
   const current = fresh?.id === sp.ticket.id ? fresh : sp.ticket;
+  const approval = useApproval(api, true, recordedCurrency(current.currency));
   // Önizlemenin başlattığı ikinci okuma da seçim veya hesap değişince geçersizdir.
   const previewRead = useRef(0);
   useLayoutEffect(() => () => { previewRead.current++; }, [api, current, sp.kind]);
@@ -1442,7 +1442,7 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
           onClose();
           const amount = (res.refundedTotal ?? 0) - (tk.refundedTotal ?? 0);
           const split = pointsSplit((res.refunds ?? []).at(-1)?.payments ?? []);
-          const result: Notice = { severity: 'success', text: `Adisyon #${tk.number}: iade alındı${amount > 0 ? ` (${fmtMoney(amount)}${split ? ', ' + t('puan dahil', 'points included') : ''})` : ''}.${split ? ` ${t('Müşteriye verilecek nakit', 'Cash to give the customer')}: ${fmtMoney(split.cash)}.` : ''}` };
+          const result: Notice = { severity: 'success', text: `Adisyon #${tk.number}: iade alındı${amount > 0 ? ` (${fmtRecordedMoney(amount, tk.currency)}${split ? ', ' + t('puan dahil', 'points included') : ''})` : ''}.${split ? ` ${t('Müşteriye verilecek nakit', 'Cash to give the customer')}: ${fmtRecordedMoney(split.cash, tk.currency)}.` : ''}` };
           onRefunded?.(res, result);
           notify(result);
         }}

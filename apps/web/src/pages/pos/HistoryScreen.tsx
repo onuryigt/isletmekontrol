@@ -46,7 +46,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
-import { fmtMoney } from '../../lib/format';
+import { fmtNumber, fmtRecordedMoney, recordedCurrency } from '../../lib/format';
 import { branchTime, type ReceiptDetail, type ReceiptFilter, type ReceiptPage, type ReceiptRow, defaultFilter, diffBadge, filterToQuery, itemsText } from '../../lib/posD1a';
 import { SALE_MARKS, searchAmount } from '../../lib/saleSearch';
 import { useOskField } from './OnScreenKeyboard';
@@ -259,7 +259,7 @@ export function HistoryScreen({
 
         <Stack direction={{ xs: 'column', sm: 'row' }} alignItems="center" spacing={1} sx={{ px: 2, py: 1, bgcolor: ds.surface, borderTop: `1px solid ${ds.line}` }}>
           <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }} aria-live="polite">
-            {data ? `${data.total.toLocaleString('tr-TR')} adisyon · ödenen ${data.summary.paidCount.toLocaleString('tr-TR')} adisyon, ${fmtMoney(data.summary.total)}${data.summary.refundedTotal ? ' · net ' + fmtMoney(data.summary.netTotal!) : ''}` : ' '}
+            {data ? receiptSummary(data) : ' '}
           </Typography>
           {data && data.pages > 1 && (
             <Pagination
@@ -279,6 +279,16 @@ export function HistoryScreen({
 }
 
 /** Tutar aralığı ve adisyonun özellikleri; hepsi birlikte uygulanır. Dar ekranda tek satır kayar, listeye yer kalır. */
+function receiptSummary({ rows, summary, total }: ReceiptPage) {
+  const counts = `${total.toLocaleString('tr-TR')} adisyon · ödenen ${summary.paidCount.toLocaleString('tr-TR')} adisyon`;
+  const paid = rows.filter(r => r.status === 'PAID');
+  // Bir sayfanın para birimi diğer sayfalara genellenemez.
+  const unit = summary.currency ?? (rows.length === total && paid.length === summary.paidCount ? paid[0]?.currency : null);
+  if (!recordedCurrency(unit) || paid.some(r => r.currency !== unit)) return counts;
+  const net = summary.refundedTotal && summary.netTotal != null ? ' · net ' + fmtRecordedMoney(summary.netTotal, unit) : '';
+  return counts + ', ' + fmtRecordedMoney(summary.total, unit) + net;
+}
+
 function SaleSearch({ filter, set }: { filter: ReceiptFilter; set(patch: Partial<ReceiptFilter>): void }) {
   const { t: tr } = useLanguage();
   const ds = useDs();
@@ -309,6 +319,7 @@ function AmountField({ label, value, onChange }: { label: string; value: string;
 }
 
 function StatusChips({ row }: { row: ReceiptRow }) {
+  const amount = (value: number) => fmtRecordedMoney(value, row.currency);
   const badge = diffBadge(row.paymentDiff);
   return (
     <>
@@ -318,10 +329,10 @@ function StatusChips({ row }: { row: ReceiptRow }) {
           <Chip size="small" variant="outlined" icon={<CloudOffIcon />} label="Çevrimdışı" />
         </Tooltip>
       )}
-      {!!row.refundedTotal && <Chip size="small" color="warning" label={`İade ${fmtMoney(row.refundedTotal)} · net ${fmtMoney(row.netTotal!)}`} />}
+      {!!row.refundedTotal && <Chip size="small" color="warning" label={`İade ${amount(row.refundedTotal)} · net ${amount(row.netTotal!)}`} />}
       {badge && (
-        <Tooltip title={`Ödeme toplamı ${fmtMoney(row.paymentTotal)}, tutar ${fmtMoney(row.total)}`}>
-          <Chip size="small" color={badge.kind === 'over' ? 'warning' : 'error'} label={`${badge.label} ${fmtMoney(Math.abs(row.paymentDiff))}`} />
+        <Tooltip title={`Ödeme toplamı ${amount(row.paymentTotal)}, tutar ${amount(row.total)}`}>
+          <Chip size="small" color={badge.kind === 'over' ? 'warning' : 'error'} label={`${badge.label} ${amount(Math.abs(row.paymentDiff))}`} />
         </Tooltip>
       )}
     </>
@@ -362,10 +373,10 @@ function ReceiptTable({ timeZone, rows, onOpen }: { timeZone?: string; rows: Rec
                 {itemsText(r.items) || '—'}
               </Typography>
             </TableCell>
-            <TableCell sx={num}>{fmtMoney(r.productTotal)}</TableCell>
-            <TableCell sx={{ ...num, fontWeight: 700, textDecoration: r.status === 'CANCELLED' ? 'line-through' : 'none' }}>{fmtMoney(r.total)}</TableCell>
+            <TableCell sx={num}>{fmtRecordedMoney(r.productTotal, r.currency)}</TableCell>
+            <TableCell sx={{ ...num, fontWeight: 700, textDecoration: r.status === 'CANCELLED' ? 'line-through' : 'none' }}>{fmtRecordedMoney(r.total, r.currency)}</TableCell>
             <TableCell sx={num}>
-              {fmtMoney(r.paymentTotal)}
+              {fmtRecordedMoney(r.paymentTotal, r.currency)}
               {r.paymentNames.length > 0 && (
                 <Typography variant="caption" color="text.secondary" component="span" sx={{ display: 'block' }}>
                   {r.paymentNames.join(', ')}
@@ -418,13 +429,13 @@ function ReceiptCards({ timeZone, rows, onOpen }: { timeZone?: string; rows: Rec
             </Typography>
             <StatusChips row={r} />
             <Box sx={{ flex: 1 }} />
-            <Typography sx={{ ...displayNumberSx, fontSize: 18, textDecoration: r.status === 'CANCELLED' ? 'line-through' : 'none' }}>{fmtMoney(r.total)}</Typography>
+            <Typography sx={{ ...displayNumberSx, fontSize: 18, textDecoration: r.status === 'CANCELLED' ? 'line-through' : 'none' }}>{fmtRecordedMoney(r.total, r.currency)}</Typography>
           </Stack>
           <Typography variant="body2" noWrap sx={{ mt: 0.5 }}>
             {itemsText(r.items) || '—'}
           </Typography>
           <Typography variant="caption" color="text.secondary">
-            {dateTime(r.closedAt, timeZone)} · {r.closedByName ?? ''} · ürün {fmtMoney(r.productTotal)} · ödeme {fmtMoney(r.paymentTotal)}
+            {dateTime(r.closedAt, timeZone)} · {r.closedByName ?? ''} · ürün {fmtRecordedMoney(r.productTotal, r.currency)} · ödeme {fmtRecordedMoney(r.paymentTotal, r.currency)}
             {r.paymentNames.length ? ` (${r.paymentNames.join(', ')})` : ''}
           </Typography>
           <Button size="small" sx={{ display: 'block', mt: 0.5, minHeight: 44 }} onClick={(e) => { e.stopPropagation(); onOpen(r.id); }} aria-label={`Adisyon #${r.number} ayrıntısı`}>
@@ -526,7 +537,10 @@ function ReceiptBody({ timeZone, d, onAction, onReprint, cooling }: ReceiptActio
       </Typography>
     );
   };
-  const t = d.ticket;
+  const currency = d.ticket.currency && d.currency && d.ticket.currency !== d.currency
+    ? null : recordedCurrency(d.ticket.currency ?? d.currency);
+  const t = { ...d.ticket, currency };
+  const recorded = (value: number) => fmtRecordedMoney(value, currency);
   const badge = diffBadge(d.paymentDiff);
   const row = (label: string, value: React.ReactNode, strong = false) => (
     <Stack direction="row" justifyContent="space-between" sx={{ py: 0.25 }}>
@@ -562,7 +576,7 @@ function ReceiptBody({ timeZone, d, onAction, onReprint, cooling }: ReceiptActio
                     {String(l.quantity).replace('.', ',')} × {l.name}
                   </Typography>
                   <Typography variant="body2" fontWeight={600}>
-                    {fmtMoney(l.displayTotal ?? l.total)}
+                    {recorded(l.displayTotal ?? l.total)}
                   </Typography>
                 </Stack>
                 {childRows(l.children ?? []).map((c, i) => (
@@ -585,21 +599,21 @@ function ReceiptBody({ timeZone, d, onAction, onReprint, cooling }: ReceiptActio
           </Typography>
         )}
         <Divider sx={{ my: 1 }} />
-        {row('Ürün toplamı', fmtMoney(d.productTotal))}
-        {!!t.treatTotal && row('İkram', fmtMoney(-t.treatTotal))}
-        {!!t.discountTotal && row('İndirim', fmtMoney(-t.discountTotal))}
-        {!!t.promoTotal && row('Promosyon', fmtMoney(-t.promoTotal))}
-        {!!t.serviceChargeTotal && row('Servis ücreti', fmtMoney(t.serviceChargeTotal))}
-        {row('KDV', fmtMoney(t.taxTotal))}
-        {row('Tutar', fmtMoney(d.total), true)}
-        {row('Ödeme toplamı', fmtMoney(d.paymentTotal), true)}
-        {!!t.tipTotal && row('Bahşiş', fmtMoney(t.tipTotal))}
-        {!!t.refundedTotal && row('İade', fmtMoney(t.refundedTotal))}
-        {d.status === 'PAID' && row('Kalan', fmtMoney(t.remaining ?? Math.max(0, -d.paymentDiff)))}
-        {d.changeGiven > 0 && row('Para üstü', fmtMoney(d.changeGiven))}
+        {row('Ürün toplamı', recorded(d.productTotal))}
+        {!!t.treatTotal && row('İkram', recorded(-t.treatTotal))}
+        {!!t.discountTotal && row('İndirim', recorded(-t.discountTotal))}
+        {!!t.promoTotal && row('Promosyon', recorded(-t.promoTotal))}
+        {!!t.serviceChargeTotal && row('Servis ücreti', recorded(t.serviceChargeTotal))}
+        {row('KDV', recorded(t.taxTotal))}
+        {row('Tutar', recorded(d.total), true)}
+        {row('Ödeme toplamı', recorded(d.paymentTotal), true)}
+        {!!t.tipTotal && row('Bahşiş', recorded(t.tipTotal))}
+        {!!t.refundedTotal && row('İade', recorded(t.refundedTotal))}
+        {d.status === 'PAID' && row('Kalan', recorded(t.remaining ?? Math.max(0, -d.paymentDiff)))}
+        {d.changeGiven > 0 && row('Para üstü', recorded(d.changeGiven))}
         {badge && (
           <Alert severity={badge.kind === 'over' ? 'warning' : 'error'} sx={{ mt: 1 }}>
-            {badge.label}: {fmtMoney(Math.abs(d.paymentDiff))}
+            {badge.label}: {recorded(Math.abs(d.paymentDiff))}
           </Alert>
         )}
         {d.customerLabel && row('Müşteri', d.customerLabel)}
@@ -616,9 +630,10 @@ function ReceiptBody({ timeZone, d, onAction, onReprint, cooling }: ReceiptActio
         {t.payments.length ? (
           t.payments.map((p) => (
             <Box key={p.id}>
-              {row(`${p.name} · ${p.takenByName} · ${branchTime(p.createdAt, timeZone)} · ${STATUS_LABEL[paymentStatus(p)]}${p.offline ? ' · çevrimdışı' : ''}${p.matchStatus === 'UNMATCHED' ? ' · kart eşlenecek' : ''}`, fmtMoney(p.amount))}
-              {!!p.tip && row('Bahşiş', fmtMoney(p.tip))}
-              {p.tendered ? row('Alınan / para üstü', `${fmtMoney(p.tendered)} / ${fmtMoney(p.change)}`) : null}
+              {row(`${p.name} · ${p.takenByName} · ${branchTime(p.createdAt, timeZone)} · ${STATUS_LABEL[paymentStatus(p)]}${p.offline ? ' · çevrimdışı' : ''}${p.matchStatus === 'UNMATCHED' ? ' · kart eşlenecek' : ''}`, recorded(p.amount))}
+              {!!p.tip && row('Bahşiş', recorded(p.tip))}
+              {p.foreign && row(tr('Döviz', 'Foreign currency'), fmtRecordedMoney(p.foreign.amount, p.foreign.code) + ' × ' + fmtNumber(p.foreign.rate, 6))}
+              {p.tendered ? row('Alınan / para üstü', `${recorded(p.tendered)} / ${recorded(p.change)}`) : null}
             </Box>
           ))
         ) : (
@@ -633,7 +648,7 @@ function ReceiptBody({ timeZone, d, onAction, onReprint, cooling }: ReceiptActio
           d.priceChanges.map((e) => {
             const change = e.payload as { name?: string; reason?: string; from?: unknown; to?: unknown } | null;
             const prices = e.type === 'PRICE_OVERRIDE' && typeof change?.from === 'number' && typeof change.to === 'number'
-              ? `${fmtMoney(change.from)} → ${fmtMoney(change.to)}` : e.amount != null ? fmtMoney(e.amount) : '';
+              ? `${recorded(change.from)} → ${recorded(change.to)}` : e.amount != null ? recorded(e.amount) : '';
             return (
               <Box key={e.id}>
                 {row([e.label, change?.name, e.actorName].filter(Boolean).join(' · '), branchTime(e.createdAt, timeZone))}
@@ -652,7 +667,7 @@ function ReceiptBody({ timeZone, d, onAction, onReprint, cooling }: ReceiptActio
       {d.removedLines.length > 0 && (
         <Section title="Çıkarılan kalemler">
           {d.removedLines.map((l) => (
-            <Box key={l.id}>{row(`${String(l.quantity).replace('.', ',')} × ${l.name} · ${l.removedByName ?? ''} · ${branchTime(l.removedAt, timeZone)}`, fmtMoney(l.total))}{entered(l.id)}</Box>
+            <Box key={l.id}>{row(`${String(l.quantity).replace('.', ',')} × ${l.name} · ${l.removedByName ?? ''} · ${branchTime(l.removedAt, timeZone)}`, recorded(l.total))}{entered(l.id)}</Box>
           ))}
         </Section>
       )}

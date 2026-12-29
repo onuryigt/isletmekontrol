@@ -135,6 +135,18 @@ function money(kurus: number, currency: string | null | undefined, digits: 0 | 2
 
 export const fmtMoney = (kurus: number, currency?: string | null) => money(kurus, currency, 2);
 
+export function recordedCurrency(currency?: string | null): string | null {
+  return typeof currency === 'string' && /^[A-Z]{3}$/.test(currency) ? currency : null;
+}
+
+/** Geçmiş fişte satış birimi bulunmuyorsa bugünkü birimi veya TL varsayma. */
+export function fmtRecordedMoney(kurus: number, currency?: string | null) {
+  const code = recordedCurrency(currency);
+  return code
+    ? fmtMoney(kurus, code)
+    : numberFormat({ minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(kurus / 100);
+}
+
 /** Değişim yüzdesi, Türkçe yazımla: "+%12,5", "-%3"; önceki dönem boşsa tire. */
 export function fmtChange(pct: number | null | undefined): string {
   return fmtSignedPct(pct);
