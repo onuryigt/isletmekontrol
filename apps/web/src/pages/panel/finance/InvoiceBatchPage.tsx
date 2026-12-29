@@ -122,6 +122,8 @@ interface ItemDetail extends BatchItem {
   stockEnabled: boolean;
   warnings: string[];
   supplier: { id: string; name: string; isSupplier: boolean; archived: boolean } | null;
+  /** Belgede vergi numarası yokken adı birebir tutan tedarikçi; eski sunucuda alan yoktur. */
+  suggestedSupplier?: { id: string; name: string } | null;
   lines: ItemLine[];
 }
 
@@ -227,7 +229,7 @@ function useBusinessWarehouses(businessId: string) {
 /** Belge penceresinde yazılıp henüz onaylanmayan alanlar: öbür belgeye geçince yerinde durur. */
 interface ItemEdits {
   branchId?: string;
-  mode?: 'found' | 'create' | 'pick';
+  mode?: 'found' | 'suggested' | 'create' | 'pick';
   picked?: string | null;
   documentNo?: string;
   documentDate?: string;
@@ -249,7 +251,14 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
   const whValue = !d ? '__inherit' : d.warehouseSet ? (d.warehouseId ?? '') : '__inherit';
   const defaultName = defaultWarehouseId ? (wh.items.find((w) => w.id === defaultWarehouseId)?.name ?? t('seçili depo')) : t('stoğa işleme');
   const supplierOk = !!d?.supplier && d.supplier.isSupplier && !d.supplier.archived;
-  const partyMode = mode ?? (supplierOk ? 'found' : d?.supplierTaxId && !d?.supplier ? 'create' : 'pick');
+  const suggested = d?.supplier ? null : (d?.suggestedSupplier ?? null);
+  const partyMode = mode ?? (supplierOk ? 'found' : suggested ? 'suggested' : d?.supplierTaxId && !d?.supplier ? 'create' : 'pick');
+  // Öğrenilmiş eşleşmeler tedarikçiye göre değişir: listeden seçilen için yeniden sorulur.
+  const chosenId = partyMode === 'pick' && d?.status === 'READ' && d.suggestedSupplier !== undefined && picked !== suggested?.id ? picked : null;
+  const chosen = useBatchQuery<ItemDetail>('invoice-batch-item', chosenId ? `${BASE}/items/${id}?partyId=${chosenId}` : null);
+  // İlk yanıttaki eşleşmeler önerilen tedarikçinindir; başka seçimde onun gibi gösterilmez.
+  const unknownMatches = d?.status === 'READ' && !!suggested && (partyMode === 'create' || (partyMode === 'pick' && !picked));
+  const lines = (chosenId ? chosen.data?.lines : null) ?? d?.lines ?? [];
   const no = documentNo ?? d?.documentNo ?? '';
   const day = documentDate ?? d?.documentDate ?? '';
   const busy = confirm.isPending || setWarehouse.isPending;
@@ -334,7 +343,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
                 </TableRow>
               </TableHead>
               <TableBody>
-                {d.lines.map((l) => (
+                {lines.map((l) => (
                   <TableRow key={l.index}>
                     <TableCell>{l.productName}</TableCell>
                     <TableCell align="right">
@@ -344,7 +353,15 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
                     <TableCell align="right">%{l.vatRate}</TableCell>
                     {d.stockEnabled && (
                       <TableCell>
-                        {l.match ? (
+                        {chosenId && !chosen.data ? (
+                          <Typography variant="body2" color="text.secondary">
+                            {chosen.isError ? '–' : t('Yükleniyor…')}
+                          </Typography>
+                        ) : unknownMatches ? (
+                          <Typography variant="body2" color="text.secondary">
+                            {t('Tedarikçiye göre belirlenir')}
+                          </Typography>
+                        ) : l.match ? (
                           <Typography variant="body2">{l.match.productName || t('Eşleşti')}</Typography>
                         ) : l.suggestion ? (
                           <Typography variant="body2" color="text.secondary">
@@ -361,6 +378,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
                 ))}
               </TableBody>
             </Table>
+            <ErrorAlert error={chosen.error} onRetry={() => void chosen.refetch()} />
             {d.status === 'READ' && (
               <Stack spacing={1.5}>
                 {writable.length === 0 ? (
@@ -376,6 +394,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
                   <Typography variant="subtitle2">{t('Tedarikçi')}</Typography>
                   <RadioGroup value={partyMode} onChange={(e) => edit({ mode: e.target.value as ItemEdits['mode'] })}>
                     {supplierOk && <FormControlLabel value="found" control={<Radio />} label={t('{name} (vergi numarasıyla bulundu)', { name: d.supplier!.name })} />}
+                    {suggested && <FormControlLabel value="suggested" control={<Radio />} label={t('{name} (belgedeki adla aynı)', { name: suggested.name })} />}
                     {!d.supplier && d.supplierName && <FormControlLabel value="create" control={<Radio />} label={t('Yeni tedarikçi kartı aç: {ad}', { ad: d.supplierTaxId ? `${d.supplierName} (VKN ${d.supplierTaxId})` : d.supplierName })} />}
                     <FormControlLabel value="pick" control={<Radio />} label={t('Tedarikçi seç')} />
                   </RadioGroup>
@@ -416,7 +435,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
                   documentNo: no.trim() || null,
                   documentDate: day,
                   acceptSuggestions,
-                  ...(partyMode === 'pick' ? { partyId: picked } : partyMode === 'create' ? { createParty: true } : {}),
+                  ...(partyMode === 'pick' ? { partyId: picked } : partyMode === 'suggested' ? { partyId: suggested?.id } : partyMode === 'create' ? { createParty: true } : {}),
                 },
                 { onSuccess: afterConfirm },
               )

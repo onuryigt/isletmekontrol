@@ -133,6 +133,55 @@ describe('Toplu fatura okuma', () => {
     expect(api.find('POST', `${BASE}/items/${ITEM}/warehouse`)[0].body).toEqual({ warehouseId: null });
   });
 
+  it('vergi numarası olmayan belgede adı tutan tedarikçi seçili gelir; başkası seçilince onun eşleşmeleri görünür', async () => {
+    const line = (productName: string | null) => [{ ...detail.lines[0], match: productName ? { productId: 'p1', productName, unitName: 'kg', multiplier: 1 } : null }];
+    const party = (id: string, name: string) => ({ id, name, isSupplier: true, archived: false });
+    const open = async (routesOver: Record<string, unknown>) => {
+      const r = renderApp(`/panel/finans/toplu-fatura-okuma?parti=${BATCH}`, {
+        ...signedIn,
+        routes: routes({
+          [`GET ${BASE}/items/${ITEM}`]: (req: FakeRequest) => ({ ...detail, suggestedSupplier: { id: 's1', name: 'Manav Ali' }, lines: line(req.query.get('partyId') === 's2' ? 'Pembe domates' : 'Salkım domates') }),
+          'GET /finance/parties': { items: [party('s1', 'Manav Ali'), party('s2', 'Hal Pazarı')], truncated: false, partialScope: false, cities: [], totals: { count: 2, payable: 0, receivable: 0, overduePayable: 0, overdueReceivable: 0 }, canCreate: true },
+          [`POST ${BASE}/items/${ITEM}/confirm`]: { invoiceId: 'inv1' },
+          ...routesOver,
+        }),
+      });
+      await userEvent.click(await screen.findByRole('button', { name: 'Eşleşmeleri onayla' }));
+      return { ...r, dialog: within(await screen.findByRole('dialog')) };
+    };
+    const { api, dialog } = await open({});
+    expect(await dialog.findByRole('radio', { name: 'Manav Ali (belgedeki adla aynı)' })).toBeChecked();
+    expect(dialog.getByText('Salkım domates')).toBeInTheDocument();
+    // Seçim yapılmadan önerilenin eşleşmesi başka tedarikçininmiş gibi durmaz.
+    await userEvent.click(dialog.getByRole('radio', { name: 'Tedarikçi seç' }));
+    expect(dialog.queryByText('Salkım domates')).toBeNull();
+    expect(dialog.getByText('Tedarikçiye göre belirlenir')).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Onayla ve taslak fatura aç' })).toBeDisabled();
+    await userEvent.click(dialog.getByRole('combobox', { name: /^Tedarikçi/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Hal Pazarı' }));
+    expect(await dialog.findByText('Pembe domates')).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('radio', { name: /belgedeki adla aynı/ }));
+    expect(dialog.getByText('Salkım domates')).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Onayla ve taslak fatura aç' }));
+    await waitFor(() => expect(api.find('POST', `${BASE}/items/${ITEM}/confirm`)).toHaveLength(1));
+    expect(api.find('POST', `${BASE}/items/${ITEM}/confirm`)[0].body).toMatchObject({ partyId: 's1' });
+  });
+
+  it('eski sunucuda öneri yoktur, seçilen tedarikçi için yeniden sorulmaz', async () => {
+    const { api } = renderApp(`/panel/finans/toplu-fatura-okuma?parti=${BATCH}`, {
+      ...signedIn,
+      routes: routes({ 'GET /finance/parties': { items: [{ id: 's2', name: 'Hal Pazarı', isSupplier: true, archived: false }], truncated: false, partialScope: false, cities: [], totals: { count: 1, payable: 0, receivable: 0, overduePayable: 0, overdueReceivable: 0 }, canCreate: true } }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Eşleşmeleri onayla' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByRole('radio', { name: 'Tedarikçi seç' })).toBeChecked();
+    expect(dialog.queryByText(/belgedeki adla aynı/)).toBeNull();
+    await userEvent.click(dialog.getByRole('combobox', { name: /^Tedarikçi/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Hal Pazarı' }));
+    expect(dialog.getByRole('button', { name: 'Onayla ve taslak fatura aç' })).toBeEnabled();
+    expect(api.find('GET', `${BASE}/items/${ITEM}`)).toHaveLength(1);
+  });
+
   it('PDF tarayıcının görüntüleyicisinde önizlenir', async () => {
     const pdf = { ...detail, fileName: 'fatura.pdf', mimeType: 'application/pdf' };
     renderApp(`/panel/finans/toplu-fatura-okuma?parti=${BATCH}`, { ...signedIn, routes: routes({ [`GET ${BASE}/items/${ITEM}`]: pdf }) });
