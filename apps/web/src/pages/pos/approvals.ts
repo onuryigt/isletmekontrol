@@ -1,5 +1,5 @@
 import { tx } from '../../i18n';
-import { fmtRecordedMoney } from '../../lib/format';
+import { fmtRecordedMoney, recordedCurrency } from '../../lib/format';
 import type { ApprovalAction } from '../../lib/posTicketOps';
 import { type SharedText, turkishText } from './terminalLanguage';
 
@@ -50,7 +50,8 @@ export interface RequestList {
   branches: { id: string; name: string; manage?: boolean; requesters?: RequesterSummary[] }[];
 }
 export type Decide = (id: string, decision: string, note: string) => Promise<void>;
-export const dailyText = (value: Daily, t: SharedText = turkishText) => t('{n} işlem', { n: value.count }) + ' · ' + fmtRecordedMoney(value.amount, value.currency);
+export const dailyText = (value: Daily, t: SharedText = turkishText) => t('{n} işlem', { n: value.count }) +
+  (recordedCurrency(value.currency) ? ' · ' + fmtRecordedMoney(value.amount, value.currency) : '');
 
 export function waitingForVoid(r: RequestRow) {
   const payments = r.snapshot?.payments;

@@ -14,7 +14,7 @@ import { ACCOUNT_ID, ownerAccess, signedInRoutes, type Route } from '../../test/
 import { renderApp } from '../../test/render';
 import { ApprovalCard } from './ApprovalCard';
 import { ApprovalNotices } from './ApprovalNotices';
-import { recentMonths, type RequestRow } from './approvals';
+import { dailyText, recentMonths, type RequestRow } from './approvals';
 import { posRolePresets } from './rolePresets';
 
 const id = '22222222-2222-4222-8222-222222222222';
@@ -403,4 +403,33 @@ it.each(['EUR', 'USD', undefined, 'bad'])('uzaktan iade talebinin tutarlarında 
     expect(container.textContent).toContain(symbol + value);
   }
   if (!symbol) expect(container.textContent).not.toMatch(/[€$]/);
+});
+
+it.each([
+  { unit: 'USD', total: 3, amount: 3702, expected: '€24,68 · $12,34' },
+  { unit: 'EUR', total: 3, amount: 3702, expected: '€37,02' },
+  { unit: null, total: 3, amount: 3702, expected: '—' },
+  { unit: 'USD', total: 4, amount: 4936, expected: '—' },
+  { unit: 'USD', total: 3, amount: 9999, expected: '—' },
+])('onay özetinde yalnız tam ve doğrulanmış tutarlar birimlerine göre gösterilir (%#)', async ({ unit, total, amount, expected }) => {
+  const rows = ['EUR', unit, 'EUR'].map((currency, index) => ({ ...row, id: String(index), decision: 'APPROVED', snapshot: { ...row.snapshot!, currency } }));
+  const requesters = [{ requesterId: 'kimlik', name: 'Satıcı Bir', total, approved: total, rejected: 0, expired: 0, pending: 0, amount, approvalRate: 100 }];
+  panel(rows, '?sekme=gecmis', { 'GET /pos/approvals': { branches: [{ id: 'b', name: 'Şube' }], rows, requesters } });
+  const table = await screen.findByRole('table', { name: 'Talep edene göre özet' });
+  expect(within(table).getAllByRole('cell').at(-1)?.textContent).toBe(expected);
+});
+
+it('günlük özette yalnız birimi doğrulanan tutar işlem sayısına eklenir', () => {
+  const total = { count: 3, amount: 3000 };
+  expect(dailyText(total)).toBe('3 işlem');
+  expect(dailyText({ ...total, currency: 'bad' })).toBe('3 işlem');
+  expect(dailyText({ ...total, currency: 'USD' })).toBe('3 işlem · $30,00');
+});
+
+it('aynı kişi iki şubede çalıştığında seçili şube tutarını kendi biriminde gösterir', async () => {
+  const rows = ['EUR', 'USD'].map((currency, i) => ({ ...row, id: String(i), branchId: i ? 'c' : 'b', decision: 'APPROVED', snapshot: { ...row.snapshot!, currency } }));
+  const requesters = [{ requesterId: 'kimlik', name: 'Satıcı Bir', total: 1, approved: 1, rejected: 0, expired: 0, pending: 0, amount: 1234, approvalRate: 100 }];
+  panel(rows, '?sekme=gecmis&sube=c', { 'GET /pos/approvals': { branches: [{ id: 'b', name: 'Merkez', requesters }, { id: 'c', name: 'Sahil', requesters }], rows } });
+  const table = await screen.findByRole('table', { name: 'Talep edene göre özet' });
+  expect(within(table).getAllByRole('cell').at(-1)?.textContent).toBe('$12,34');
 });
