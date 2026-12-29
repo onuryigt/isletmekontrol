@@ -103,7 +103,18 @@ function maskedPhone(text: string) {
   return [text.slice(0, 4), text.slice(4, 7), text.slice(7, 9), text.slice(9)].filter(Boolean).join(' ');
 }
 
-export function BuyerForm({id,open,offices,post,done,onUncertain,buyers = []}:{onUncertain?:(error:unknown)=>void;buyers?:Recipient[];id:string;open:boolean;offices:Office[];post:Post;done:(document:FiscalDoc)=>void}) {
+type BuyerFormProps = {
+  id: string;
+  open: boolean;
+  offices: Office[];
+  post: Post;
+  done: (document: FiscalDoc) => void;
+  buyers?: Recipient[];
+  onIssuing?: (pending: boolean) => void;
+  onUncertain?: (error: unknown) => void;
+};
+
+export function BuyerForm({ id, open, offices, post, done, onUncertain, onIssuing, buyers = [] }: BuyerFormProps) {
   const t = useSharedText();
   const [selected, select] = useState<Recipient>();
   const card = selected && buyers.includes(selected) ? selected : undefined;
@@ -155,6 +166,7 @@ export function BuyerForm({id,open,offices,post,done,onUncertain,buyers = []}:{o
     }));
     try {
       if (kind) {
+        onIssuing?.(true);
         const doc = await post<FiscalDoc>('document/' + id, { ...body, taxId, kind });
         setError(doc.error ?? '');
         done(doc);
@@ -165,7 +177,7 @@ export function BuyerForm({id,open,offices,post,done,onUncertain,buyers = []}:{o
     } catch (e) {
       if (kind && onUncertain && answerLost(e)) onUncertain(e);
       else setError(errorText(e));
-    } finally { setBusy(false); }
+    } finally { if (kind) onIssuing?.(false); setBusy(false); }
   };
   const change = (key: keyof BuyerFields, value: string) => {
     setNotice('');
@@ -241,6 +253,7 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
   const [data,setData] = useState<Detail>();
   const [uncertain,setUncertain] = useState('');
   const [readError,setReadError] = useState('');
+  const [issuing, setIssuing] = useState(false);
   const [issued, setIssued] = useState<FiscalDoc>();
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
@@ -284,9 +297,9 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
   const button = (action:string,label:string,extra:Record<string,unknown>={}) =>
     <Button variant="outlined" disabled={busy} onClick={()=>void act({action,...extra})}>{label}</Button>;
   return <Box sx={{px:1,display:'flex',alignItems:'center',flexWrap:'wrap',gap:1}}>
-    <Button onClick={()=>setShow(true)}>{t('ÖKC ve belge','Fiscal documents')}</Button>
+    <Button disabled={issuing} onClick={()=>setShow(true)}>{t('ÖKC ve belge','Fiscal documents')}</Button>
     {showBadge && <FiscalBadge id={id}/>}
-    {open && beat?.mode==='ask' && !show && <Button onClick={()=>setShow(true)}>{t('Gönderim seç','Choose dispatch')}</Button>}
+    {open && beat?.mode==='ask' && !show && <Button disabled={issuing} onClick={()=>setShow(true)}>{t('Gönderim seç','Choose dispatch')}</Button>}
     <Dialog open={show} onClose={close} fullWidth maxWidth="xs" sx={{zIndex:theme=>theme.zIndex.modal+3}}>
       <DialogTitle>{t('ÖKC ve satış belgesi','Fiscal documents')}</DialogTitle>
       <DialogContent><Stack spacing={1.5}>
@@ -334,6 +347,7 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
           {documents.length>0 && button('PRINT',t('Fişi yazdır','Print receipt'))}
           {!hasDocument && <BuyerForm key={id} id={id} open={open} post={api.post} offices={data.offices}
             buyers={data.buyers ?? (data.buyer ? [data.buyer] : [])}
+            onIssuing={setIssuing}
             onUncertain={e => {
               // Yanıt gelmese de belge düzenlenmiş olabilir. Yeni alıcıya geçmeden önce yalnızca oku.
               setData(undefined); setRetry(undefined); setNotice(''); setError(''); setUncertain(errorText(e)); reload();

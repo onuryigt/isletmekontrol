@@ -329,3 +329,23 @@ it('aynı firmanın fatura etiketini gösterir, alıcı etiketini ve kart bilgil
     officeId: 'v', country: 'Türkiye', email: 'yaz@example.com',
   });
 });
+
+it('belge gönderilirken kapatıp açmak ikinci alıcı formunu açmaz', async () => {
+  const { post } = openBuyer({ buyers: [company] });
+  fireEvent.click(await screen.findByRole('button', { name: /Deneme Lokantası/ }));
+  await screen.findByDisplayValue(company.title);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  post.mockImplementationOnce(async () => { await pending; return doc; });
+  fireEvent.click(screen.getByRole('button', { name: 'e-Arşiv' }));
+  fireEvent.click(screen.getByText('Kapat'));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  const button = screen.getByRole('button', { name: 'ÖKC ve belge' });
+  expect(button).toBeDisabled();
+  await act(async () => { release(); await pending; });
+  expect(button).toBeEnabled();
+  fireEvent.click(button);
+  expect(await screen.findByText(/D-1/)).toBeVisible();
+  expect(screen.queryByLabelText('VKN / TCKN')).toBeNull();
+  expect(post.mock.calls.filter(([p]) => p === 'document/t')).toHaveLength(1);
+});
