@@ -1641,6 +1641,9 @@ const dict: Dictionary = {
   'Zamanında': 'في الوقت المحدد',
   'Zil simgesiyle kişi başına bildirim seçilir.': 'يُحدَّد الإشعار لكل شخص برمز الجرس.',
   'Zorunlu kıldığınız roldeki kişiler, telefonlarındaki doğrulayıcı uygulamayla iki adımlı doğrulamayı açmadan bu hesaba giremez. Kendi rolünüz için zorunlu kılmadan önce kendiniz açın (Hesabım > Güvenlik).': 'لا يمكن للأشخاص في الدور الذي جعلته إلزاميًا الدخول إلى هذا الحساب قبل تفعيل التحقق بخطوتين عبر تطبيق المصادقة على هواتفهم. قبل جعله إلزاميًا لدورك فعّله بنفسك (حسابي > الأمان).',
+  '{n} kişinin haftalık hedefi için toplam {sure} eksik.': 'إجمالي الوقت المتبقي لتحقيق الأهداف الأسبوعية لعدد {n} من الموظفين هو {sure}.',
+  'Hedefleri doldurma seçeneği kapalı.': 'خيار إكمال الأهداف معطّل.',
+  'Önce hazır vardiya ekleyin.': 'أضف قالب وردية أولاً.',
 };
 
 export default dict;

@@ -171,6 +171,45 @@ describe('vardiya planı: plan öner', () => {
     expect(within(dialog).getByLabelText('Bitiş')).toHaveValue('15:00');
   });
 
+  it.each([0, 2])('hedef dolmamışken boş öneriyi başarı gibi göstermez (hazır vardiya %i)', async quickShifts => {
+    const empty = {
+      ...preview, items: [], uncovered: [], summary: 'Haftalık hedefler dolu.',
+      counts: { ...preview.counts, quickShifts, items: 0, uncovered: 0, minutes: 0 },
+      people: [
+        { ...preview.people[0], plannedMinutes: 0, suggestedMinutes: 0, targetMinutes: 1440 },
+        { ...preview.people[1], plannedMinutes: 0, suggestedMinutes: 0, targetMinutes: null },
+      ],
+    };
+    renderApp('/panel/vardiya', { ...signedIn, routes: routes({ 'POST /shift-suggestions/preview': empty }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Plan öner' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Plan öner' }));
+    const gap = await dialog.findByText(/1 kişinin haftalık hedefi için toplam 24 sa eksik/);
+    expect(gap.closest('[role="alert"]')).toHaveClass('MuiAlert-colorWarning');
+    expect(dialog.queryByText('Haftalık hedefler dolu.')).toBeNull();
+    if (quickShifts === 0) expect(gap).toHaveTextContent('Önce hazır vardiya ekleyin.');
+    else expect(gap).not.toHaveTextContent('Önce hazır vardiya ekleyin.');
+    await userEvent.click(dialog.getByRole('switch', {name: /Haftalık hedefi dolmayanlara/}));
+    expect(await dialog.findByText(/Hedefleri doldurma seçeneği kapalı/)).toBeVisible();
+    expect(dialog.queryByText(/Önce hazır vardiya ekleyin/)).toBeNull();
+  });
+
+  it('onay sırasında son taslak yayınlanırsa geri alma isteği göndermez', async () => {
+    let allowed = true;
+    const { api } = renderApp('/panel/vardiya', { ...signedIn, routes: routes({
+      'GET /shift-suggestions': () => [{ ...run, target: 'draft', canUndo: allowed }],
+    }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Plan öner' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Plan öner' }));
+    await userEvent.click(await dialog.findByRole('button', { name: 'Geri al' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Öneri geri alınsın mı?' });
+    allowed = false;
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Geri al' }));
+    await waitFor(() => expect(confirm).not.toBeInTheDocument());
+    expect(dialog.queryByRole('button', { name: 'Geri al' })).toBeNull();
+    expect(api.find('POST', '/shift-suggestions/run-1/undo')).toHaveLength(0);
+    expect(await dialog.findByText(/Plan siz bakarken değişti/)).toBeVisible();
+  });
+
   it('öneriyi gösterir, seçileni uygular ve bildirim tercihini gönderir', async () => {
     const { api } = renderApp('/panel/vardiya', {
       ...signedIn,

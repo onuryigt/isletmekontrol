@@ -25,7 +25,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
 import type { QuickShift } from '../../api/phase41';
@@ -36,11 +36,33 @@ import { fmtDateTime, fmtDay, shiftTimes } from '../../lib/format';
 import { useQuickShifts } from '../../lib/phase41';
 import { useAccountMutation } from '../../lib/queries';
 import { shiftBlockConflict, shiftWarningConflict } from '../../lib/shiftIssues';
-import { fmtHours, SUGGEST_INVALIDATE, type SuggestionDraftResult, type SuggestionItem, type SuggestionPreview, useSuggestionRuns } from '../../lib/shiftSuggest';
+import { fmtHours, SUGGEST_INVALIDATE, type SuggestionDraftResult, type SuggestionItem, type SuggestionPreview, type SuggestionRun, useSuggestionRuns } from '../../lib/shiftSuggest';
 import { DraftOutcome, type WriteTarget, WriteTargetChoice } from './ShiftDraftTarget';
 import { t } from '../../i18n';
 
 const SHIFT_INVALIDATE = [...SUGGEST_INVALIDATE, 'attendance-me'];
+
+function PreviewSummary({ preview: p, fillTargets }: { preview: SuggestionPreview; fillTargets: boolean }) {
+  const gaps = p.people
+    .map(x => (x.targetMinutes ?? 0) - x.plannedMinutes - x.suggestedMinutes)
+    .filter(minutes => minutes > 0);
+  const warning = gaps.length > 0 || p.uncovered.length > 0;
+  return (
+    <Alert severity={warning ? 'warning' : p.items.length ? 'info' : 'success'}>
+      {(!gaps.length || p.items.length > 0 || p.uncovered.length > 0) && <div>{p.summary}</div>}
+      {gaps.length > 0 && (
+        <Typography variant="body2">
+          {t('{n} kişinin haftalık hedefi için toplam {sure} eksik.', { n: gaps.length, sure: fmtHours(gaps.reduce((a, b) => a + b, 0)) })}{' '}
+          {!fillTargets ? t('Hedefleri doldurma seçeneği kapalı.') : p.counts.quickShifts === 0 ? t('Önce hazır vardiya ekleyin.') : null}
+        </Typography>
+      )}
+    </Alert>
+  );
+}
+
+function canUndo(r: SuggestionRun, weekStart: string) {
+  return r.weekStart === weekStart && r.status === 'APPLIED' && r.shiftCount > 0 && r.canUndo;
+}
 
 /** Öneri penceresi: önizleme, seçim, uygulama ve bu haftanın önceki uygulamaları (geri alma). */
 export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplied }: { open: boolean; onClose(): void; branchId: string; weekStart: string; onApplied(text: string): void }) {
@@ -59,18 +81,25 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
   const undo = useAccountMutation((api, id: string) => api.post<{ removed: number; kept: number }>(`/shift-suggestions/${id}/undo`), SHIFT_INVALIDATE);
   const runs = useSuggestionRuns(branchId, weekStart, open);
   const reopen = useAccountMutation((api, id: string) => api.post<SuggestionDraftResult>(`/shift-suggestions/${id}/reopen`), SHIFT_INVALIDATE);
-  const [undoing, setUndoing] = useState<string | null>(null);
-  const undoingDraft = runs.data?.find((r) => r.id === undoing)?.target === 'draft';
+  const [undoing, setUndoing] = useState<SuggestionRun | null>(null);
+  const undoingDraft = undoing?.target === 'draft';
+  const checking = useRef<symbol | null>(null);
+  const [verifying, setVerifying] = useState(false);
+  const [changed, setChanged] = useState(false);
 
   const run = (fill = fillTargets) =>
     preview.mutate({ branchId, weekStart, fillTargets: fill }, { onSuccess: (r) => setPicked(new Set(r.items.map((i) => i.key))) });
 
   useEffect(() => {
+    setUndoing(null);
+    setVerifying(false);
+    setChanged(false);
     if (open) {
       apply.reset();
       setDrafted(null);
       run();
     }
+    return () => { checking.current = null; };
     // Pencere her açıldığında yeni önizleme.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, branchId, weekStart]);
@@ -143,15 +172,15 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
             }
             label={t('Haftalık hedefi dolmayanlara da vardiya öner')}
           />
-          <ErrorAlert error={preview.error ?? apply.error} />
-          {apply.error instanceof ApiError && apply.error.code === 'SUGGESTION_CONFLICT' && (
+          <ErrorAlert error={preview.error ?? apply.error ?? runs.error} />
+          {(changed || (apply.error instanceof ApiError && apply.error.code === 'SUGGESTION_CONFLICT')) && (
             <Alert severity="info">{t('Plan siz bakarken değişti; öneri yenilendi.')}</Alert>
           )}
           {preview.isPending || !p ? (
             <Loading rows={3} />
           ) : (
             <>
-              <Alert severity={p.items.length ? 'info' : 'success'}>{p.summary}</Alert>
+              <PreviewSummary preview={p} fillTargets={fillTargets} />
               {byDay.length > 0 && (
                 <TableContainer>
                   <Table size="small" aria-label={t('Önerilen vardiyalar')}>
@@ -273,8 +302,8 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
                         {t('Yeniden aç|öneri')}
                       </Button>
                     )}
-                    {r.canUndo && (
-                      <Button size="small" onClick={() => setUndoing(r.id)}>
+                    {!runs.isError && canUndo(r, weekStart) && (
+                      <Button size="small" onClick={() => { undo.reset(); setChanged(false); setUndoing(r); }}>
                         {t('Geri al')}
                       </Button>
                     )}
@@ -315,11 +344,24 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
         }
         confirmLabel={t('Geri al')}
         danger
-        busy={undo.isPending}
+        busy={undo.isPending || verifying}
         error={undo.error}
-        onConfirm={() =>
-          undoing &&
-          undo.mutate(undoing, {
+        onConfirm={async () => {
+          if (!undoing || checking.current || undo.isPending) return;
+          const token = Symbol();
+          checking.current = token;
+          setVerifying(true);
+          const fresh = await runs.refetch();
+          if (checking.current !== token) return;
+          checking.current = null;
+          setVerifying(false);
+          if (fresh.isError || !fresh.data?.some(r => r.id === undoing.id && r.target === undoing.target && canUndo(r, weekStart))) {
+            setUndoing(null);
+            setChanged(!fresh.isError);
+            run();
+            return;
+          }
+          undo.mutate(undoing.id, {
             onSuccess: (r) => {
               setUndoing(null);
               onApplied(
@@ -332,9 +374,9 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
               setDrafted(null);
               run();
             },
-          })
-        }
-        onClose={() => setUndoing(null)}
+          });
+        }}
+        onClose={() => { checking.current = null; setVerifying(false); setUndoing(null); }}
       />
     </Dialog>
   );
