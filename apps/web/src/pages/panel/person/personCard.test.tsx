@@ -1,10 +1,13 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 import { ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
 import { card, change, detailRoutes, doc, ID, profile, signedIn } from '../../../test/personnelFixtures';
 import { renderApp } from '../../../test/render';
+
+// Sekme dosyaları ilk açılışta yüklenir; yüklenme süresi testin bekleme süresinden yenmesin.
+beforeAll(async () => { await Promise.all([import('./WorkTabs'), import('./RecordsTab'), import('./DocumentsTab'), import('./ProfileTab'), import('./AccountTab')]); }, 60_000);
 
 describe('personel kartı', () => {
   it('künyeyi, haftayı ve uyarıları gösterir; sekmeleri sunucu belirler, kapalı modül kilitli görünür', async () => {
