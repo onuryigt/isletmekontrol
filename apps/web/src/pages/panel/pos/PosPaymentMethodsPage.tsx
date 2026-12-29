@@ -45,6 +45,7 @@ import { usePosOps } from '../../../lib/posOps';
 import { useAccountMutation } from '../../../lib/queries';
 import { BusinessPicker, NoUnits, useNarrow, usePosBusiness } from './common';
 import { draggingSx, useSortable } from './Sortable';
+import { CurrencyRates } from './CurrencyRates';
 import { PAYMENT_SHORTCUTS } from '../../../lib/posD1a';
 import { t as translate } from '../../../i18n';
 
@@ -172,6 +173,7 @@ export function PosPaymentMethodsPage() {
         <>
           <Stack data-tour="pos-odeme-arac" direction="row" spacing={1.5} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap alignItems="center">
             <BusinessPicker businesses={units.businesses} value={businessId} onChange={setBusinessId} />
+            {businessId && <CurrencyRates key={businessId} businessId={businessId} name={units.businesses.find(b => b.id === businessId)?.name ?? ''} />}
             <Button aria-pressed={byName} onClick={() => setByName(!byName)}>{byName ? translate('Kasa sırasına dön') : translate('Ada göre sırala')}</Button>
             <ArchiveToggle value={view} onChange={setView} counts={{ active: active.length, archived: all.filter((m) => m.archived).length }} />
           </Stack>

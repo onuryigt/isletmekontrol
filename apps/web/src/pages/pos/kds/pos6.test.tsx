@@ -637,3 +637,36 @@ it('Hazır işlemi sırasında mutfak yetkisi kalkarsa kartları gizler ve tekra
   expect(get).toHaveBeenCalledTimes(before);
   expect(readTerminalToken()).toBe('deneme');
 });
+
+it.each(['foreign', 'local', 'hidden'])('ikinci ekran yalnız son başarılı ödemenin dövizini yayınlar (%s)', async mode => {
+  const sent = vi.fn();
+  vi.stubGlobal('BroadcastChannel', class { postMessage = sent; close = vi.fn(); });
+  vi.spyOn(window, 'open').mockReturnValue(null);
+  const background = { showTicket: mode !== 'hidden', slides: [], business: { name: 'Kafe' }, wifi: [] };
+  const api = {
+    kitchenGet: async (path: string) => path === 'customer-display/local' ? background : {},
+    kitchenPost: async () => ({}), streamHeaders: () => ({}),
+  } as unknown as PosApi;
+  const foreign = { code: 'USD', rate: 0.9, amount: 2000 };
+  const ticket = { id: 't', number: 7, total: 1800, lines: [], payments: [
+    { status: 'SUCCESS', foreign: { ...foreign, extra: 'özel' }, takenByName: 'gizli' },
+    { status: 'VOIDED', foreign: { ...foreign, amount: 5000 } },
+    ...(mode === 'local' ? [{ status: 'SUCCESS' }] : []),
+  ] } as unknown as Ticket;
+  function Sale({ unit }: { unit: string }) {
+    useKitchenTicket(api, ticket, false, ticket, unit);
+    return <button onClick={useStationEvents().second}>İkinci pencere</button>;
+  }
+  const view = (unit: string) => <KitchenEvents api={api} settings={{} as PosSettingsValues} currency="TRY"><Sale unit={unit} /></KitchenEvents>;
+  const { rerender } = render(view('TRY'));
+  fireEvent.click(screen.getByText('İkinci pencere'));
+  await tick(2200);
+  expect(sent.mock.calls.at(-1)?.[0].currency).toBe('TRY');
+  sent.mockClear();
+  rerender(view('EUR'));
+  const message = sent.mock.calls.at(-1)?.[0];
+  expect(message?.currency).toBe('EUR');
+  expect(message.cart?.foreign).toEqual(mode === 'foreign' ? foreign : undefined);
+  if (mode === 'hidden') expect(message).not.toHaveProperty('cart');
+  expect(JSON.stringify(message)).not.toContain('gizli');
+});

@@ -307,6 +307,10 @@ export function useTicket(
       if (QUEUEABLE_COMMANDS.has(input.type) && !rt.policy.enabled && rt.offline) {
         throw new ApiError(0, 'Bu işletmede çevrimdışı satış kapalı: işlem kuyruğa alınmadı. Bağlantı gelince yeniden deneyin.', 'POS_OFFLINE_DISABLED');
       }
+      if (input.type === 'SET_INFO' && input.guests && rt.hub.role !== 'none') {
+        if (!rt.offline && rt.hub.route !== 'hub') return runDirect(input);
+        throw new ApiError(409, tr('Kişi dağılımı için bağlantı gerekli.', 'Reconnect to save guest details.'), 'POS_HUB_GUEST_MIX');
+      }
       if (input.type === 'SET_INFO' && input.typeName !== undefined && rt.hub.lacksOrderTypes) {
         if (!rt.offline && rt.hub.route !== 'hub') return runDirect(input);
         throw new ApiError(409, tr('Ana kasa sipariş türünü desteklemiyor. Bağlantıyı bekleyin veya ana kasayı güncelleyin.', 'Order types require a newer main register. Reconnect or update it.'), 'POS_HUB_ORDER_TYPE');
@@ -908,6 +912,9 @@ export function useTicket(
             (cmd.matchLater && (!o.queue || !rt.policy.cardLater || rt.hub.role === 'client' || rt.hub.needsPaymentCheck)) ||
             ((!o.queue || cmd.matchLater) && (!unchanged(current) || !unchanged(serverRef.current)))) {
           throw new ApiError(409, 'Adisyon veya kasiyer değişti. Ödeme gönderilmedi.', 'POS_PAY_CHANGED');
+        }
+        if (cmd.foreign && (rt.offline || rt.hub.route === 'hub' || o.cashFallback || o.queue)) {
+          throw new ApiError(409, 'Döviz için bağlantıyı kontrol edin.', 'POS_PAY_CHANGED');
         }
         // Yalnız ana kasa kesikse sunucudaki kalan eskidir: ana kasada bekleyen para henüz ona ulaşmadı.
         const applied = new Set(current?.appliedOps?.map(id => id.toLowerCase()));

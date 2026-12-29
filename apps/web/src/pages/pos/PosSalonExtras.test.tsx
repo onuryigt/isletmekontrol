@@ -278,7 +278,11 @@ describe('adisyona sonradan ad (D3-7)', () => {
     await userEvent.type(within(dlg).getByLabelText(/Müşteri adı/), 'Mehmet Bey');
     await userEvent.click(within(dlg).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(t.cmds.some((c) => c.body.type === 'SET_INFO')).toBe(true));
-    expect(t.cmds.find((c) => c.body.type === 'SET_INFO')!.body).toMatchObject({ type: 'SET_INFO', guestCount: 2, customerName: 'Mehmet Bey' });
+    const patch = t.cmds.find((c) => c.body.type === 'SET_INFO')!.body;
+    expect(patch).toMatchObject({ type: 'SET_INFO', customerName: 'Mehmet Bey' });
+    expect(patch).not.toHaveProperty('guestCount');
+    expect(patch).not.toHaveProperty('guests');
+    expect(await screen.findByLabelText('Kişi sayısı 2, değiştir')).toBeVisible();
     expect(await screen.findByRole('button', { name: 'Adisyon adı Mehmet Bey, değiştir' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Adisyona ad ver' })).not.toBeInTheDocument();
   });

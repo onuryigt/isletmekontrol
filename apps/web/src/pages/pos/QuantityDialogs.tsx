@@ -1,3 +1,4 @@
+import { useItemCurrency } from './itemCurrency';
 /**
  * POS-1b: kg ürününe miktar girişi ve toplu kalem çarpanı. Dokunmatik tuş
  * takımı ve klavye birlikte çalışır; Enter onaylar, Esc kapatır.
@@ -91,6 +92,8 @@ export function KgDialog({
   onClose(): void;
   onSubmit(kg: number, measuredKg?: number): void;
 }) {
+  const currency = useItemCurrency();
+  const symbol = currency && currency !== 'TRY' ? currency : '₺';
   const ds = useDs();
   const { t } = useLanguage();
   const [amount, setAmount] = useState(false);
@@ -134,14 +137,14 @@ export function KgDialog({
         </DialogTitle>
         <DialogContent>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-            {t('Kilogram fiyatı', 'Price per kg')} {fmtMoney(item.price)}
+            {t('Kilogram fiyatı', 'Price per kg')} {fmtMoney(item.price, currency)}
           </Typography>
           <Stack direction="row" sx={{ mb: 1, '& button': { minHeight: 48 } }}>
             <Button aria-pressed={!amount} disabled={reading || busy} onClick={() => changeUnit(false)}>{t('Ağırlık', 'Weight')}</Button>
             <Button aria-pressed={amount} disabled={reading || busy || (rounded && !accept) || !item.price} onClick={() => changeUnit(true)}>{t('Tutardan hesapla', 'From amount')}</Button>
           </Stack>
           <TextField data-pos-decimal=""
-            label={amount ? t('Hedef tutar (₺)', 'Target amount (₺)') : t('Miktar (kg)', 'Weight (kg)')}
+            label={amount ? t('Hedef tutar (₺)', 'Target amount (₺)').replace('₺', symbol) : t('Miktar (kg)', 'Weight (kg)')}
             disabled={reading || !!warning || busy}
             value={text}
             onChange={(e) => change(e.target.value)}
@@ -153,7 +156,7 @@ export function KgDialog({
             helperText={overLimit ? t(`Tek seferde en fazla ${MAX_ENTRY} ürün girilebilir.`, 'Maximum per entry: {n}').replace('{n}', String(MAX_ENTRY)) : amount ? t('En yakın gramın satış tutarı gösterilir.', 'Total is rounded to the nearest gram.') :
               rounded ? t('Satış miktarı en çok 3 ondalık. Gramı onaylayın.', 'Confirm the weight in grams.') :
               t('En çok 5 ondalık veya tam gram (350 g).', 'Up to 5 decimals or whole grams (350 g).')}
-            slotProps={{ htmlInput: { inputMode: touchKeyboardDevice() ? 'none' : 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } }, input: { endAdornment: <Box sx={{ ml: 1, color: ds.ink3 }}>{amount ? '₺' : 'kg'}</Box> } }}
+            slotProps={{ htmlInput: { inputMode: touchKeyboardDevice() ? 'none' : 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } }, input: { endAdornment: <Box sx={{ ml: 1, color: ds.ink3 }}>{amount ? symbol : 'kg'}</Box> } }}
           />
           {alternatives.length > 0 && <Stack direction="row" spacing={1}>
             {alternatives.map(value => <Button type="button" key={value} variant="outlined" disabled={busy}
@@ -162,7 +165,7 @@ export function KgDialog({
           <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ my: 1.5 }}>
             <Typography color="text.secondary">{t('Tutar', 'Amount')}{kg !== null && (rounded || amount) && ' · ' + kg.toFixed(3).replace('.', ',') + ' kg'}</Typography>
             <Typography aria-label={t('Tutar', 'Amount')} aria-live="polite" sx={{ ...displayNumberSx, fontSize: 30 }}>
-              {kg !== null ? fmtMoney(previewLineTotal(item.price, kg)) : '—'}
+              {kg !== null ? fmtMoney(previewLineTotal(item.price, kg), currency) : '—'}
             </Typography>
           </Stack>
           {rounded && !overLimit && <Button aria-pressed={confirmed === text} onClick={() => setConfirmed(text)}>{Math.round(kg * 1000)} g · {t('Onayla', 'Confirm')}</Button>}

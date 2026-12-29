@@ -17,8 +17,8 @@ export function canRestore(d: PaymentDeps, p: TicketPayment) {
     p.amount <= amountsOf(t).remaining && p.amount <= t.total - t.paidTotal;
 }
 
-export function RestorePayment({ payment, submit, cancel }: {
-  payment: TicketPayment; submit(): Promise<void>; cancel(): void;
+export function RestorePayment({ payment, currency, submit, cancel }: {
+  payment: TicketPayment; currency?: string; submit(): Promise<void>; cancel(): void;
 }) {
   const { t } = useLanguage();
   const lock = useRef(false);
@@ -33,9 +33,14 @@ export function RestorePayment({ payment, submit, cancel }: {
     <DialogTitle id="restore-payment">{t('Silinen ödemeyi geri al', 'Restore deleted payment')}</DialogTitle>
     <DialogContent>
       <Stack spacing={1.5}>
-        <Typography variant="h6">{payment.name} · {fmtMoney(payment.amount)}</Typography>
+        <Typography variant="h6">{payment.name} · {fmtMoney(payment.amount, currency)}</Typography>
         <Typography>{payment.takenByName} · {timeOf(payment.createdAt)}</Typography>
-        {!!payment.tip && <Typography>{t('Bahşiş', 'Tip')} · {fmtMoney(payment.tip)}</Typography>}
+        {!!payment.tip && <Typography>{t('Bahşiş', 'Tip')} · {fmtMoney(payment.tip, currency)}</Typography>}
+        {payment.foreign && <Typography>
+          {t('Alınan', 'Received')} {fmtMoney(payment.foreign.amount, payment.foreign.code)}
+          {payment.tendered != null && <> = {fmtMoney(payment.tendered, currency)}</>}
+          {payment.change > 0 && <> · {t('Para üstü', 'Change')} {fmtMoney(payment.change, currency)}</>}
+        </Typography>}
         <Alert severity="warning">{t('Yalnızca daha önce alınmış parayı kayda geri ekleyin. Tekrar tahsilat yapmayın. Kalan tutar sıfırlanırsa adisyon kapanabilir.', 'Only restore money already received. Do not collect it again. The ticket may close if the balance reaches zero.')}</Alert>
       </Stack>
     </DialogContent>
