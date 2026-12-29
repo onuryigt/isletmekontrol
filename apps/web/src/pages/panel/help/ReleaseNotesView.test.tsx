@@ -67,4 +67,22 @@ describe('yenilikler görünümü', () => {
     await waitFor(() => expect(screen.queryByRole('table')).toBeNull());
     expect(screen.queryByRole('button', { name: 'Tablo görünümü' })).toBeNull();
   });
+
+  it('liste sayfalanır; süzgeç ilk sayfaya döner, nottan aynı sayfaya dönülür', async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 25 }, (_, i) => note({ id: `n${i + 1}`, slug: `not-${i + 1}`, title: `Not ${i + 1}`, read: true }));
+    renderApp('/panel/yenilikler?sayfa=9', { ...signedIn, routes: { ...routes(), 'GET /release-notes': list(many), 'GET /release-notes/not-21': { ...many[20]!, body: 'Metin', older: null, newer: null } } });
+    // Olmayan sayfa son sayfaya iner; sayfa numarası süzgeç sayılmaz.
+    expect(await screen.findByText('21–25 / 25')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Süzgeçleri temizle' })).toBeNull();
+    await user.click(screen.getByRole('link', { name: 'Not 21' }));
+    await user.click(await screen.findByRole('link', { name: '‹ Yenilikler' }));
+    expect(await screen.findByText('21–25 / 25')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Düzeltme' }));
+    expect(await screen.findByText('1–20 / 25')).toBeInTheDocument();
+    expect(screen.getAllByRole('article')).toHaveLength(20);
+    await user.click(screen.getByRole('combobox', { name: 'Sayfa başına' }));
+    await user.click(await screen.findByRole('option', { name: '10' }));
+    expect(await screen.findByText('1–10 / 25')).toBeInTheDocument();
+  });
 });
