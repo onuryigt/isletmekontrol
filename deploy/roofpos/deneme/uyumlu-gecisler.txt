@@ -139,3 +139,5 @@
 20270301283200_telefon_erisimi 4b123dcccb9cf5665bc70ad7648c7f00d808f77f1d6b6688f43a44df40a29e94
 # Planlama kuralına varsayılanı bugünkü davranış olan bir sütun eklenir; eski sürüm okumaz, günlük sınır orada yalnız uyarır.
 20270301283300_gunluk_sinir_kipi 8dea2cc1e26b6b74ffad4377e8f49afca27b90ec7be24c91ab6c73eda0c2d3af
+# Destek kodu ve görüntüleme oturumuna boş sütun eklenir; eski sürüm sınırlı kodu ve oturumu açamaz, sınırsız olanlar aynı çalışır.
+20270301283400_destek_isletme_siniri a7436d70e6db1a10cb80841f787178b5d4f3fcf9931ce195340e4029ff258dec

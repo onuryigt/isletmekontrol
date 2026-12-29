@@ -116,8 +116,10 @@ export class AuthController {
     // Salt okunur görüntüleme: yalnızca görüntülenen hesap görünür.
     return {
       ...out,
-      accounts: out.accounts.filter((a: { id: string }) => a.id === view.accountId),
-      platformView: { sessionId: view.sessionId, accountId: view.accountId, expiresAt: view.expiresAt },
+      accounts: out.accounts
+        .filter((a: { id: string }) => a.id === view.accountId)
+        .map((a) => (view.businessId ? { ...a, role: { ...a.role, isOwner: false } } : a)),
+      platformView: { sessionId: view.sessionId, accountId: view.accountId, ...(view.businessId && { businessId: view.businessId }), expiresAt: view.expiresAt },
     };
   }
 
@@ -128,8 +130,12 @@ export class AuthController {
    */
   @AllowWithoutTwoFactor()
   @Get('me/access')
-  async myAccess(@CurrentAccess() access: Access, @Req() req: { memberView?: MemberViewContext }) {
+  async myAccess(@CurrentAccess() access: Access, @Req() req: { memberView?: MemberViewContext; platformView?: PlatformViewContext }) {
     const out = await this.auth.myAccess(access);
+    // Tek işletmeyle sınırlı destek görüntülemesi sahibin rolünü taşımaz.
+    if (req.platformView?.businessId) {
+      return { ...out, role: out.role && { ...out.role, isOwner: false }, account: out.account && { ...out.account, paymentDue: null }, twoFactor: { required: false, enabled: false } };
+    }
     // Kişinin güvenlik ayarı görüntüleyene söylenmez, kurulum ekranı da açılmaz.
     return req.memberView ? { ...out, membershipId: req.memberView.membershipId, twoFactor: { required: false, enabled: false } } : out;
   }

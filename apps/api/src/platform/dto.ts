@@ -84,6 +84,8 @@ export class SettlePaymentDto extends ReasonDto {
 
 export class IssueSupportCodeDto {
   @IsIn([15, 30, 60]) minutes: number;
+  /** Doluysa görevli yalnız bu işletmeyi görür. */
+  @IsOptional() @IsUUID() businessId?: string;
 }
 
 export class StartViewDto {

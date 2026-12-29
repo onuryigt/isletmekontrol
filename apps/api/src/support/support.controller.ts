@@ -35,7 +35,7 @@ export class SupportController {
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
   issueCode(@CurrentAccess() access: Access, @Body() dto: IssueSupportCodeDto) {
-    return this.views.issue(access, dto.minutes);
+    return this.views.issue(access, dto.minutes, dto.businessId);
   }
 
   @OwnerOnly()

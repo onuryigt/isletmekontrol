@@ -7,7 +7,7 @@
 import { PermissionScope } from '@prisma/client';
 
 import { MODULE_KEYS, ModuleKey, moduleOfPermission } from '../modules/modules';
-import { SCOPE_RANK } from './permissions';
+import { PERMISSIONS, SCOPE_RANK } from './permissions';
 import { applyTillCeiling } from './till-permissions';
 
 export interface AccessInput {
@@ -166,6 +166,27 @@ export class Access {
       unitBusinessIds: [...this.directBusinessIds], unitBranches: this.unitBranches,
       modules: [...this.modules], about: as?.about ?? this.about,
       permissions: [...this.rolePerms].filter(([permission]) => keys.has(permission)).map(([permission, scope]) => ({ permission, scope })),
+    });
+    for (const [key, ids] of this.excluded) limited.excluded.set(key, ids);
+    limited.restrictedBranches = this.restrictedBranches;
+    return limited;
+  }
+
+  /**
+   * Hesap sahibinin yetkisi, tek işletmeyle sınırlı ve ona `as` kimliğiyle bakan
+   * destek görevlisi için. Yalnız işletme ya da şube düzeyinde verilebilen
+   * izinler kalır; hesabın tamamını ilgilendirenler (roller, abonelik, kayıtlar),
+   * kişisel olanlar ve `drop` düşer. Sahiplik taşınmaz.
+   */
+  withinBusiness(businessId: string, as: string, drop: ReadonlySet<string>): Access {
+    const permissions = PERMISSIONS.flatMap(({ key, scopes }) => {
+      if (!this.rolePerms.has(key) || drop.has(key)) return [];
+      const scope = (['BUSINESS', 'BRANCH'] as const).find((s) => (scopes as readonly PermissionScope[]).includes(s) && SCOPE_RANK[this.rolePerms.get(key)!] >= SCOPE_RANK[s]);
+      return scope ? [{ permission: key as string, scope }] : [];
+    });
+    const limited = new Access({
+      userId: as, accountId: this.accountId, membershipId: as, roleId: this.roleId, isOwner: false,
+      unitBusinessIds: [businessId], unitBranches: [], modules: [...this.modules], about: [], permissions,
     });
     for (const [key, ids] of this.excluded) limited.excluded.set(key, ids);
     limited.restrictedBranches = this.restrictedBranches;

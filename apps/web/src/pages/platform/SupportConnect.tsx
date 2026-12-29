@@ -64,10 +64,10 @@ function ConnectDialog({ account, ticketNumber, close }: ConnectProps & { close(
           !(Date.parse(v.expiresAt) > Date.now()) || tab.closed || tab.location.href !== 'about:blank') throw new Error();
       // Kimlik bilgisi URL'ye, kalıcı depoya veya sorgu önbelleğine girmez.
       tab.sessionStorage.setItem(VIEW_KEY, JSON.stringify({
-        token: v.viewToken, accountId: v.accountId, accountName: v.accountName, expiresAt: v.expiresAt, sessionId: v.viewSessionId,
+        token: v.viewToken, accountId: v.accountId, accountName: v.accountName, businessName: v.businessName, expiresAt: v.expiresAt, sessionId: v.viewSessionId,
       }));
       tab.location.replace('/panel');
-      setDone(v.accountName + ' için görüntüleme başladı. Oturum ' + timeOf(v.expiresAt) + ' saatinde kapanacak.');
+      setDone(v.accountName + (v.businessName ? ' hesabının ' + v.businessName + ' işletmesi' : '') + ' için görüntüleme başladı. Oturum ' + timeOf(v.expiresAt) + ' saatinde kapanacak.');
       void qc.invalidateQueries({ queryKey: ['platform'] });
     } catch (err) {
       tab?.close();
