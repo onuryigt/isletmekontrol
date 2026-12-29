@@ -66,6 +66,14 @@ describe('CSV ve metin faturadan taslak', () => {
     expect(cur('Ürün;Miktar;Birim Fiyat\nEUR palet;2;12,50')).toBeNull();
   });
 
+  it('alıcının vergi numarası satıcıya yazılmaz', () => {
+    const lines = 'Ürün;Miktar;Fiyat\nUn;1;10,00';
+    for (const top of ['Fatura Alıcısı;Bizim Kafe\nVKN;9999999999', 'VKN;9999999999', 'SAYIN\nFirma;Bizim Kafe\nVKN;9999999999']) expect(read(`${top}\n${lines}`)).toMatchObject({ supplierName: null, supplierTaxId: null });
+    expect(read(`Alıcı;Bizim Kafe\nVKN;9999999999\nSatıcı;Acme\nVKN;1234567890\n${lines}`)).toMatchObject({ supplierName: 'Acme', supplierTaxId: '1234567890' });
+    expect(read('Alıcı;VKN;Ürün;Miktar;Fiyat\nBizim Kafe;9999999999;Un;1;10,00').supplierTaxId).toBeNull();
+    expect(read('Tedarikçi;VKN;Ürün;Miktar;Fiyat\nAcme;1234567890;Un;1;10,00')).toMatchObject({ supplierName: 'Acme', supplierTaxId: '1234567890' });
+  });
+
   it('yüzde iskonto tutar sayılmaz; kayan sütun işaretlenir', () => {
     expect(read('Ürün;Miktar;Birim Fiyat;KDV;İskonto\nUn;5;40,00;1;%10').lines[0]).toMatchObject({ unitPrice: 4_000, discount: 2_000 });
     expect(read('Ürün;Miktar;Birim Fiyat;İskonto %;Tutar\nUn;5;40,00;10;180,00').lines[0]).toMatchObject({ unitPrice: 4_000, discount: 2_000 });

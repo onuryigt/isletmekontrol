@@ -22,6 +22,22 @@ describe('JSON faturadan taslak', () => {
     expect(json({ customer: { taxId: '9999999999' }, items: [{ name: 'Un', qty: 1, price: 2 }] }).supplierTaxId).toBeNull();
   });
 
+  it.each(['accountingCustomerParty', 'invoiceRecipient', 'faturaAlıcısı', 'deliveryAddress', 'teslimAlan', 'billingAddress', 'muhatap', 'company'])('%s satıcı sayılmaz', (name) => {
+    const items = [{ name: 'Un', qty: 1, price: 2 }];
+    expect(json({ [name]: { name: 'Bizim Kafe', taxId: '9999999999' }, items })).toMatchObject({ supplierName: null, supplierTaxId: null });
+    expect(json({ [name]: { party: { taxId: '9999999999' } }, supplier: { party: { taxId: '1234567890' } }, items }).supplierTaxId).toBe('1234567890');
+  });
+
+  it('kime ait olduğu yazmayan vergi numarası satıcıya yalnız dayanağı varsa yazılır', () => {
+    const items = [{ name: 'Un', qty: 1, price: 2 }];
+    expect(json({ taxId: '9999999999', items }).supplierTaxId).toBeNull();
+    expect(json({ customerName: 'Bizim Kafe', taxId: '9999999999', items }).supplierTaxId).toBeNull();
+    expect(json({ customerName: 'Bizim Kafe', supplierTaxId: '1234567890', items }).supplierTaxId).toBe('1234567890');
+    expect(json({ taxId: '9999999999', supplier: { taxId: '1234567890' }, items }).supplierTaxId).toBe('1234567890');
+    expect(json({ header: { supplierName: 'Acme', taxId: '1234567890' }, items })).toMatchObject({ supplierName: 'Acme', supplierTaxId: '1234567890' });
+    expect(json({ invoiceRecipient: { taxId: '9999999999', items } }).supplierTaxId).toBeNull();
+  });
+
   it('KDV dahil işareti fiyatı KDV dahil sayar', () => {
     expect(json({ kdvDahil: true, items: [{ name: 'Su', qty: 2, price: 11, vat: 10 }] }).lines[0]).toMatchObject({ unitPrice: 1_100, vatIncluded: true });
   });
@@ -59,6 +75,17 @@ describe('HTML faturadan taslak', () => {
     expect(d.supplierTaxId).toBeNull();
     expect(d.uncertainFields).toContain('supplierTaxId');
     expect(d.lines.map((l) => l.productName)).toEqual(['Un', 'Tuz']);
+  });
+
+  const LINES = '<table><tr><th>Ürün<th>Miktar<th>Fiyat<tr><td>Un<td>1<td>10,00</table>';
+  it.each(['Fatura Alıcısı', 'Fatura Adresi', 'Teslim Alan', 'Teslimat Adresi', 'Müşteri Bilgileri', 'SAYIN', 'Muhatap'])('"%s" altındaki vergi numarası satıcıya yazılmaz', (title) => {
+    expect(html(`<table><tr><td>${title}</td></tr><tr><td>VKN: 9999999999</td></tr></table>${LINES}`).supplierTaxId).toBeNull();
+    const two = html(`<table><tr><td>Satıcı</td></tr><tr><td>VKN: 1234567890</td></tr></table><table><tr><td>${title}</td></tr><tr><td>Bizim Kafe</td></tr></table>${LINES}`);
+    expect(two.supplierTaxId).toBe('1234567890');
+  });
+
+  it('yan yana iki taraf aynı satırdaysa hangisinin olduğu tahmin edilmez', () => {
+    for (const row of ['<td>Satıcı<td>Alıcı', '<td>Alıcı<td>Satıcı']) expect(html(`<table><tr>${row}<tr><td>VKN: 9999999999<td></table>${LINES}`).supplierTaxId).toBeNull();
   });
 
   it('iki faturalı, tablosuz ve kapanmayan sayfa', () => {

@@ -23,6 +23,11 @@ tutarı) sütunu bulunmalı. Tanınan sütunlar Türkçe ve İngilizce adlarıyl
 fiyat, KDV oranı, iskonto tutarı ya da yüzdesi (`%10`), tutar, barkod, ürün koduna; belge bilgisi fatura no, tarih, vade, tedarikçi, VKN, para
 birimi ve genel toplama karşılık gelir. Belge bilgisi `Fatura No;A1` ya da `Fatura No: A1` satırıyla da yazılabilir.
 
+Tedarikçinin adı ve vergi numarası yalnız dosyada dayanağı varsa yazılır: `Satıcı`, `Tedarikçi` ya da `Firma` yazısının
+altında, adı satıcıyı söyleyen alanda ya da alıcının numarası ayrıca yazılıysa ondan önceki tek numarada. `Alıcı`, `Sayın`,
+`Fatura Adresi`, `Teslimat` gibi yazıların altındaki numara tedarikçiye yazılmaz. Kimin olduğu belli olmayan numara boş kalır ve
+`supplierTaxId` işaretlenir; kişi elle seçer.
+
 Serbest metin: her satırda `Domates 5 kg x 40,00 TL KDV %1`.
 
 ```
@@ -46,14 +51,13 @@ para birimi varsa `currency` işaretlenir.
 Alan adları yukarıdaki sütun adlarıyla aynıdır; `birim_fiyat`, `birimFiyat` ve `unitPrice` yazımları tanınır, iç içe nesneler
 okunur (`supplier.name`, `product.barcode`, `quantity.value`). Kalem listesi, ürün adı yanında miktar ya da birim fiyat
 taşıyan listedir; yalnız ad ve tutar taşıyan liste (ödemeler, vergi dökümü) kalem sayılmaz. Tutarlar lira yazılır, kuruş değil.
-`customer`, `alıcı` gibi alıcı alanlarındaki ad ve vergi numarası tedarikçiye yazılmaz. `kdvDahil: true` ya da `taxIncluded: true`
+`customer`, `faturaAlıcısı`, `deliveryAddress` gibi alanlardaki ad ve vergi numarası tedarikçiye yazılmaz; adı tanınmayan nesnedeki (`muhatap.taxId`) ya da belgenin kökünde satıcı adı olmadan duran numara da boş bırakılır. `kdvDahil: true` ya da `taxIncluded: true`
 fiyatları KDV dahil sayar. Belge bilgisi farklı birden çok liste varsa dosya "birden çok fatura" diye reddedilir.
 
 ## HTML
 
 Kalem tablosu başlığından bulunur; aynı başlıkla süren tablolar birleşir. Belge bilgisi sayfanın yazısından ve öteki
-tablolardan okunur. "Sayın" ya da "Alıcı" yazısından sonraki ad ve vergi numarası tedarikçi sayılmaz; sayfada hangisinin
-satıcıya ait olduğu belli olmayan birden çok vergi numarası varsa alan boş bırakılır ve işaretlenir. Sayfadaki kod çalıştırılmaz,
+tablolardan okunur. Tedarikçi kuralı yukarıdakiyle aynıdır. Sayfadaki kod çalıştırılmaz,
 dış adreslere gidilmez.
 
 İade faturası JSON, HTML ve metinden ayırt edilmez: `isReturn` her zaman `false` döner.

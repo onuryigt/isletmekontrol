@@ -35,7 +35,7 @@ Yönetim uçları `POS_MANAGE` ister (`403`); başka hesabın şubesi ya da böl
 
 `PUT` tam kayıttır: `minimum` ve `fee` gönderilmezse eski değer kalmaz.
 
-**Bütün adreslere tek ücret:** tek kayıt, `{ "name": "Bütün adresler", "everywhere": true, "fee": 4000, "taxRateBp": 2000 }` (`acceptsEverywhereZone: true` olan sunucuda). Mahalle sorulmaz, `quote` yanıtında `neighborhood` `null` gelir. Mahalleli bölgelerle birlikte de çalışır: önce onlar aranır. Adreste onlardan birinin adı mahalle olduğu yazmadan geçiyorsa ("Göztepe Sokak") ücret tahmin edilmez, `400 DELIVERY_ZONE_UNKNOWN` döner.
+**Bütün adreslere tek ücret:** tek kayıt, `{ "name": "Bütün adresler", "everywhere": true, "fee": 4000, "taxRateBp": 2000 }` (`acceptsEverywhereZone: true` olan sunucuda). Mahalle sorulmaz, `quote` yanıtında `neighborhood` `null` gelir. Mahalleli bölgelerle birlikte de çalışır: önce onlar aranır. Adreste onlardan birinin adı mahalle olduğu yazmadan geçiyorsa ("Göztepe Sokak") ya da adreste iki mahalle yazıp yalnız biri listedeyse ("Moda Mah. 5 Yeni Mah. 4") ücret tahmin edilmez, `400 DELIVERY_ZONE_UNKNOWN` döner.
 
 Hatalar: `409 DELIVERY_ZONE_NAME`; `409 DELIVERY_ZONE_EVERYWHERE` + `{ zoneName }` (şubede açık böyle bir bölge var); `409 DELIVERY_ZONE_OVERLAP` + `{ neighborhood, zoneName }` (mahalle başka etkin bölgede); ad, mahalle ya da KDV oranı eksikse `400`. Şube başına en çok 100 bölge.
 
