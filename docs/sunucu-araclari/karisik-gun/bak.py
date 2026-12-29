@@ -24,7 +24,7 @@ for i in d['items']:
   sg=-1 if s['type']=='RETURN' else 1
   it[i['name']][0]+=sg*abs(i['total']);it[i['name']][1]+=sg*abs(float(i['quantity']))
 svc=L['service'];nr=sum(s['non_revenue_total'] for s in done)
-bad('kalem toplam',sum(v[0] for v in it.values()),g-r-svc);bad('sell tutar',sl['revenue'],g-r);bad('sell adet',sl['quantity'],sum(v[1] for v in it.values()))
+bad('kalem toplam',sum(v[0] for v in it.values()),g-r-svc);bad('sell tutar',sl['revenue'],g-r-svc);bad('sell adet',sl['quantity'],sum(v[1] for v in it.values()))
 for row in A['sell']['rows']:
   if abs(it[row['label']][0]-row['revenue'])>0 : print('!! sell',row['label'],row['revenue'],it[row['label']])
 bad('kdv',L['taxBase']+L['tax'],g-r);bad('kdv fiş',L['tax'],sum((1 if s['type']=='SALE' else -1)*abs(s['tax_total'] or 0) for s in done));bad('kdv adisyon',sum(t['taxTotal'] for t in paid),sum(s['tax_total'] for s in done if s['type']=='SALE'))
