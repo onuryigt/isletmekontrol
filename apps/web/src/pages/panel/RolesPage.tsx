@@ -58,6 +58,20 @@ export function scopeOptions(def: PermissionDef, access: Pick<MyAccess, 'permiss
   return allowed.filter((s) => SCOPE_ORDER.indexOf(s) >= myRank);
 }
 
+/**
+ * Rolün izinleri kişininkinden geniş mi? Sunucu böyle bir rolü değiştirtmez
+ * (403 ROLE_WIDER_RIGHTS). Kapalı modülün izinleri kişinin listesinde hiç
+ * yoktur: kapalı modül varken eksik izin kanıt sayılmaz, kararı sunucu verir.
+ */
+export function roleIsWider(role: Pick<Role, 'permissions'>, access: Pick<MyAccess, 'permissions' | 'role' | 'modules'>): boolean {
+  if (access.role.isOwner) return false;
+  const someClosed = Object.values(access.modules ?? {}).some((on) => !on);
+  return role.permissions.some((p) => {
+    const mine = access.permissions[p.permission];
+    return mine ? SCOPE_ORDER.indexOf(mine) > SCOPE_ORDER.indexOf(p.scope) : !someClosed;
+  });
+}
+
 function groupCatalog(catalog: PermissionDef[]) {
   const groups = new Map<string, PermissionDef[]>();
   for (const def of catalog) {
@@ -82,6 +96,7 @@ function RoleList({ access }: { access: MyAccess }) {
   const roles = useRoles();
   const catalog = usePermissionCatalog();
   const [editing, setEditing] = useState<Role | 'new' | null>(null);
+  const [viewing, setViewing] = useState<Role | null>(null);
   const [copyFrom, setCopyFrom] = useState<Role | null>(null);
   const [view, setView] = useState<'cards' | 'matrix'>('cards');
   const members = useMembers(can(access, 'MEMBER_VIEW'));
@@ -129,7 +144,9 @@ function RoleList({ access }: { access: MyAccess }) {
         <Grid container spacing={2}>
           {roles.data.map((role) => {
             const own = role.id === access?.role.id;
-            const editable = canManage && !role.isOwner && (!own || access?.role.isOwner);
+            const wider = !own && !role.isOwner && roleIsWider(role, access);
+            const editable = canManage && !role.isOwner && !wider && (!own || access?.role.isOwner);
+            const lockNote = !canManage || role.isOwner || editable ? null : own ? t('Kendi rolünüzü değiştiremezsiniz.') : t('Bu rolün izinleri sizinkinden geniş; daha yetkili bir yönetici değiştirebilir.');
             const count = role._count?.memberships ?? 0;
             return (
               <Grid key={role.id} size={{ xs: 12, sm: 6, lg: 4 }}>
@@ -139,7 +156,7 @@ function RoleList({ access }: { access: MyAccess }) {
                       <Typography variant="h6" component="h2">
                         {role.name}
                       </Typography>
-                      {role.isOwner && <LockIcon fontSize="small" color="action" titleAccess={t('Değiştirilemez')} />}
+                      {(role.isOwner || lockNote) && <LockIcon fontSize="small" color="action" titleAccess={t('Değiştirilemez')} />}
                     </Stack>
                     {role.description && (
                       <Typography color="text.secondary" variant="body2" sx={{ mb: 1.5 }}>
@@ -161,23 +178,35 @@ function RoleList({ access }: { access: MyAccess }) {
                     )}
                     {sensitiveOf(role).length > 0 && (
                       <Typography variant="body2" color="warning.main" sx={{ mt: 1 }}>
-                        {t('Dikkat: {izinler}.', { izinler: sensitiveOf(role).join(', ') })}
+                        {t('Dikkat: {izinler}.', { izinler: sensitiveOf(role).map((x) => t(x)).join(', ') })}
+                      </Typography>
+                    )}
+                    {lockNote && (
+                      <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                        {lockNote}
                       </Typography>
                     )}
                     {members.data && count > 0 && (
                       <RolePeople people={membersOfRole(members.data, role.id)} onOpen={(id) => navigate(`/panel/kisiler/${id}`)} roleName={role.name} overrideCounts={overrideCounts} />
                     )}
                   </CardContent>
-                  {(editable || (canManage && !role.isOwner)) && (
+                  {!role.isOwner && (
                     <CardActions>
                       {editable && (
                         <Button onClick={() => setEditing(role)} disabled={!catalog.data}>
                           {t('Düzenle')}
                         </Button>
                       )}
-                      <Button onClick={() => setCopyFrom(role)} disabled={!catalog.data} aria-label={t('{name} rolünü kopyala', { name: role.name })}>
-                        {t('Kopyala')}
-                      </Button>
+                      {!editable && (
+                        <Button onClick={() => setViewing(role)} disabled={!catalog.data} aria-label={t('{name} rolünün izinlerini gör', { name: role.name })}>
+                          {t('İzinleri gör')}
+                        </Button>
+                      )}
+                      {canManage && (
+                        <Button onClick={() => setCopyFrom(role)} disabled={!catalog.data} aria-label={t('{name} rolünü kopyala', { name: role.name })}>
+                          {t('Kopyala')}
+                        </Button>
+                      )}
                       {editable && count === 0 && (
                         <Button color="error" onClick={() => setDeleting(role)}>
                           {t('Sil')}
@@ -194,6 +223,7 @@ function RoleList({ access }: { access: MyAccess }) {
       {editing && catalog.data && (
         <RoleDialog role={editing === 'new' ? null : editing} catalog={catalog.data} roles={roles.data ?? []} onClose={() => setEditing(null)} />
       )}
+      {viewing && catalog.data && <RolePermissions role={viewing} catalog={catalog.data} onClose={() => setViewing(null)} />}
       {copyFrom && catalog.data && <RoleDialog role={null} catalog={catalog.data} roles={roles.data ?? []} startFrom={copyFrom} onClose={() => setCopyFrom(null)} />}
       <ConfirmDialog
         open={!!deleting}
@@ -215,6 +245,44 @@ function RoleList({ access }: { access: MyAccess }) {
         </Box>
       )}
     </>
+  );
+}
+
+/** Değiştirilemeyen rolün açık izinleri, yalnız okunur. */
+function RolePermissions({ role, catalog, onClose }: { role: Role; catalog: PermissionDef[]; onClose(): void }) {
+  const scopes = new Map(role.permissions.map((p) => [p.permission, p.scope]));
+  const groups = groupCatalog(catalog.filter((d) => scopes.has(d.key)));
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="sm" scroll="paper">
+      <DialogTitle>{t('{name} rolünün izinleri', { name: role.name })}</DialogTitle>
+      <DialogContent dividers>
+        {groups.length === 0 && <Typography color="text.secondary">{t('Bu rolde açık izin yok.')}</Typography>}
+        <Stack spacing={2}>
+          {groups.map(([key, defs]) => (
+            <Box key={key} component="section" aria-label={t('{group} izinleri', { group: defs[0].group })}>
+              <Typography variant="subtitle2" component="h3" sx={{ mb: 0.5, pb: 0.5, borderBottom: 1, borderColor: 'divider' }}>
+                {defs[0].group}
+              </Typography>
+              <Stack component="ul" spacing={0.5} sx={{ m: 0, p: 0, listStyle: 'none' }}>
+                {defs.map((d) => (
+                  <Stack key={d.key} component="li" direction="row" spacing={2} justifyContent="space-between">
+                    <Typography variant="body2" sx={{ minWidth: 0 }}>
+                      {d.label}
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'end' }}>
+                      {t(SCOPE_LABEL[scopes.get(d.key)!])}
+                    </Typography>
+                  </Stack>
+                ))}
+              </Stack>
+            </Box>
+          ))}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>{t('Kapat')}</Button>
+      </DialogActions>
+    </Dialog>
   );
 }
 
@@ -473,7 +541,7 @@ function RolePeople({
           <Link component="button" type="button" onClick={() => onOpen(p.id)} sx={{ verticalAlign: 'baseline' }}>
             {p.name}
           </Link>
-          {(overrideCounts?.get(p.id) ?? 0) > 0 && ' (istisna)'}
+          {(overrideCounts?.get(p.id) ?? 0) > 0 && ` (${t('istisna|rol')})`}
         </Fragment>
       ))}
       {people.length > shown.length && t(' ve {kalan} kişi daha', { kalan: people.length - shown.length })}

@@ -1,11 +1,12 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
+import { setLanguage } from '../../i18n';
 import type { Member, PermissionDef, Role } from '../../api/types';
 import { ACCOUNT_ID, ownerAccess, reply, signedInRoutes, staffAccess } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
-import { scopeOptions } from './RolesPage';
+import { roleIsWider, scopeOptions } from './RolesPage';
 import { copyPermissions, membersOfRole, permissionMatrix, sensitiveOf } from './roleInsights';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -47,6 +48,41 @@ describe('rol yardımcıları', () => {
     delete me.permissions.PAYROLL_VIEW;
     const c = copyPermissions(manager, catalog, (def) => scopeOptions(def, me));
     expect(c).toEqual({ perms: { MEMBER_MANAGE: 'BRANCH', SHIFT_VIEW: 'BRANCH' }, dropped: 1, narrowed: 1 });
+  });
+});
+
+describe('kişininkinden geniş rol', () => {
+  const me = (over = {}) => ({ ...staffAccess(), permissions: { ROLE_VIEW: 'ACCOUNT', ROLE_MANAGE: 'ACCOUNT', MEMBER_MANAGE: 'BRANCH', SHIFT_VIEW: 'BRANCH' } as never, ...over });
+
+  it('daha dar kapsam kesin kilittir; kapalı modül varken eksik izin kanıt sayılmaz', () => {
+    expect(roleIsWider(manager, me())).toBe(true);
+    expect(roleIsWider(staff, me())).toBe(false);
+    const payroll = { permissions: [{ permission: 'PAYROLL_VIEW', scope: 'BRANCH' as const }] };
+    expect(roleIsWider(payroll, me({ modules: { PAYROLL: true } }))).toBe(true);
+    expect(roleIsWider(payroll, me({ modules: { PAYROLL: false } }))).toBe(false);
+    expect(roleIsWider(manager, ownerAccess())).toBe(false);
+  });
+
+  it('kart baştan kilitlidir: nedeni yazar, izinler yalnız okunur açılır', async () => {
+    renderApp('/panel/roller', { ...signedIn, routes: { ...signedInRoutes(me()), 'GET /roles': [owner, manager, staff], 'GET /permissions': catalog, 'GET /members': [] } });
+    expect(await screen.findByText('Bu rolün izinleri sizinkinden geniş; daha yetkili bir yönetici değiştirebilir.')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Düzenle' })).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Şube Müdürü rolünün izinlerini gör' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Şube Müdürü rolünün izinleri' });
+    expect(within(dialog).getAllByRole('listitem').map((li) => li.textContent)).toHaveLength(3);
+    expect(within(dialog).queryByRole('textbox')).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Kaydet' })).not.toBeInTheDocument();
+  });
+});
+
+describe('rol kartı başka dilde', () => {
+  it('hassas izin uyarısı seçili dilde yazılır', async () => {
+    renderApp('/panel/roller', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /roles': [owner, manager, staff], 'GET /permissions': catalog, 'GET /members': [] } });
+    await screen.findByText(/^Dikkat: /);
+    await act(() => setLanguage('en', { remember: false }));
+    expect(await screen.findByText(/adds and removes people/)).toBeInTheDocument();
+    expect(screen.queryByText(/kişi ekler/)).not.toBeInTheDocument();
+    await act(() => setLanguage('tr', { remember: false }));
   });
 });
 

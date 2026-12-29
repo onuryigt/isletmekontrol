@@ -27,6 +27,12 @@ export function useStockSave<V, R>(write: (api: Api, values: V) => Promise<R>, i
   });
 }
 
+function unknownOpenOrderField(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.status !== 400) return false;
+  const raw = (error.details as { message?: unknown } | undefined)?.message;
+  return [raw].flat().some((m) => typeof m === 'string' && /confirmOpenOrder should not exist/.test(m));
+}
+
 export function useStockCreate(onClose: () => void, path: StockPath, invalidate: string[]) {
   const { api, accountId, user, isCurrentSession } = useSession();
   const qc = useQueryClient();
@@ -34,9 +40,16 @@ export function useStockCreate(onClose: () => void, path: StockPath, invalidate:
   const draft = useMemo(() => createSafePost({ timeoutMs: 45_000 }), [accountId, user?.id, path]);
 
   async function create<T>(body: Record<string, unknown>) {
-    const { force, confirmPriceDeviation, ...fields } = body;
+    const { force, confirmPriceDeviation, confirmOpenOrder, ...fields } = body;
     try {
-      return await draft.post<T>(api, path, body, fields);
+      try {
+        return await draft.post<T>(api, path, body, fields);
+      } catch (error) {
+        // Açık siparişi sormayı bilmeyen eski sunucu alanı geri çevirir; doğrulamada takılan istek yazılmaz.
+        if (confirmOpenOrder === undefined || !unknownOpenOrderField(error)) throw error;
+        const { confirmOpenOrder: _, ...known } = body;
+        return await draft.post<T>(api, path, known, fields);
+      }
     } catch (error) {
       if (isCurrentSession() && (answerLost(error) || (error instanceof ApiError && error.code === 'REQUEST_ID_REUSED'))) {
         for (const key of invalidate) void qc.invalidateQueries({ queryKey: [key, accountId] });
