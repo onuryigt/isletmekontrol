@@ -22,11 +22,11 @@ function scene() {
   return { source, target, state, post, get, mount };
 }
 
-async function choose() {
+async function choose(retry = false) {
   fireEvent.click(await screen.findByRole('button', { name: 'Kasa aktarımı' }));
   fireEvent.change(screen.getByLabelText('Tutar (₺)'), { target: { value: '220,01' } });
   fireEvent.change(screen.getByLabelText('Neden'), { target: { value: 'Bozuk para' } });
-  expect(screen.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: retry ? 'Hareketi tekrar gönder' : 'Kaydet' })).toBeDisabled();
   for (const name of ['Salon', 'Kapalı', 'Dün']) expect(screen.queryByRole('button', { name })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Paket' }));
   return screen.getByRole('button', { name: /Salon → Paket.*220,01/ });
@@ -100,4 +100,48 @@ it('oturum koruması olmayan sunucuda aktarım seçeneği çıkmaz', async () =>
   mount();
   await screen.findByRole('button', { name: 'Para girişi' });
   expect(screen.queryByRole('button', { name: 'Kasa aktarımı' })).toBeNull();
+});
+
+it.each([false, true])('kayıt yoksa aynı işlem kimliğiyle tekrar gönderir (yenileme %s)', async reload => {
+  const { post, get, mount } = scene();
+  post.mockRejectedValueOnce(new TypeError('lost'));
+  const view = mount();
+  fireEvent.click(await choose());
+  await screen.findByText('Sonucu öğren');
+  if (reload) {
+    view.unmount();
+    mount();
+  }
+  const check = await screen.findByText('Sonucu öğren');
+  get.mockResolvedValueOnce({ recorded: false });
+  fireEvent.click(check);
+  await screen.findByText(/Kaydedilmemiş görünüyor/);
+  const retry = reload ? await choose(true) : screen.getByText('Aynı bilgilerle yeniden dene');
+  expect(retry).toBeEnabled();
+  fireEvent.click(retry);
+  await screen.findByText('Kasa hareketi kaydedildi.');
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(post.mock.calls[1]).toEqual(post.mock.calls[0]);
+  expect(screen.queryByText('Sonucu öğren')).toBeNull();
+});
+
+it('yenileme sonrası kayıt bulunamasa bile değişen gerekçeyi eski işleme yazmaz', async () => {
+  const { post, get, mount } = scene();
+  post.mockRejectedValueOnce(new TypeError('lost'));
+  const view = mount();
+  fireEvent.click(await choose());
+  await screen.findByText('Sonucu öğren');
+  view.unmount();
+  mount();
+  const check = await screen.findByText('Sonucu öğren');
+  expect(await choose()).toBeDisabled();
+  get.mockResolvedValueOnce({ recorded: false });
+  fireEvent.click(check);
+  await screen.findByText(/Kaydedilmemiş görünüyor/);
+  const retry = await choose(true);
+  fireEvent.change(screen.getByLabelText('Neden'), { target: { value: 'Başka işlem' } });
+  fireEvent.click(retry);
+  await screen.findByText('Kayıt doğrulanamadı.');
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('Sonucu öğren')).toBeEnabled();
 });

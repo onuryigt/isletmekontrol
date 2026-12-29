@@ -458,6 +458,10 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
     amount: remove ? undefined : kurus(values.expense ?? ''), approval: manager ? { membershipId: manager, pin } : undefined,
   }, photo));
   const draft = readDraft(api, marker, pending);
+  // Yenilemede taslak kaybolur. Sunucu kayıt bulamadıysa aynı bilgileri forma
+  // girerek aynı kimlikle tekrar denemeye izin ver. cashAttempt değişen içeriği reddeder.
+  const transferBlocked = !target || !transferSum ||
+    (!!pending && !(missing && lookupId && !draft && pending.startsWith('TRANSFER|')));
   const retryPending = async () => {
     if (!draft || !state) return;
     if (draft.action === 'open') return sendOpening(draft.body, true);
@@ -713,9 +717,9 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
               <NoteKeyboard value={why} onChange={setWhy} label={t('Neden','Reason')} maxLength={move === 'NO_SALE' ? 200 : 300}>
                 <TextField label={t('Neden','Reason')} value={why} onChange={e => setWhy(e.target.value)}/>
               </NoteKeyboard>
-              <Button variant="contained" disabled={!why.trim() || (move === 'TRANSFER' && (!target || !transferSum || !!pending)) || (move === 'HANDOVER' && !state.people.some(p => p.id === next && next !== s.cashierId))} onClick={() => run(async () => {
+              <Button variant="contained" disabled={!why.trim() || (move === 'TRANSFER' && transferBlocked) || (move === 'HANDOVER' && !state.people.some(p => p.id === next && next !== s.cashierId))} onClick={() => run(async () => {
                 if (move === 'TRANSFER') {
-                  if (!target || !transferSum || pending) return;
+                  if (!target || transferBlocked) return;
                   return sendMovement({ kind: move, amount: transferSum, reason: why, toDrawerId: target.id, toSessionId: target.session });
                 }
                 if (move === 'NO_SALE') {
