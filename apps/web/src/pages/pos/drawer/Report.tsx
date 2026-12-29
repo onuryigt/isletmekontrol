@@ -81,7 +81,7 @@ export function ZReport({ z, retry, currency }: { currency?: string; z: FiscalZ;
 export function Result({ data, retry, currency }: { currency?: string; data: Count; retry?: () => void }) {
   const t = useSharedText();
   const money = (amount: number) => amount == null ? '–' : countMoney(amount, currency ?? data.currency);
-  const labels = { cash: t('Nakit'), card: t('Kart'), mobile: t('Mobil') };
+  const paymentMethodText = { cash: t('Nakit'), card: t('Kart'), mobile: t('Mobil') };
   const methods = ['cash', 'card', 'mobile'] as const;
   const differences = data.countHidden ? [] : methods.filter(k => data.diff[k]);
   const visible = data.countHidden ? data.tills?.flatMap(({ name, cashier, sessionId, cash, totalDiff }) =>
@@ -96,7 +96,7 @@ export function Result({ data, retry, currency }: { currency?: string; data: Cou
     ) : <Alert severity={data.totalDiff || differences.length ? 'warning' : 'success'}>
       <strong>{t('Toplam fark')} {money(data.totalDiff)}</strong>
       {!!differences.length && <div>{differences.map(k =>
-        labels[k] + ' ' + (data.diff[k] > 0 ? '+' : '') + money(data.diff[k])).join(' · ')}</div>}
+        paymentMethodText[k] + ' ' + (data.diff[k] > 0 ? '+' : '') + money(data.diff[k])).join(' · ')}</div>}
     </Alert>}
     <CountSummary data={data}/>
     {data.fiscalZ ? <ZReport currency={currency ?? data.currency} z={data.fiscalZ} retry={retry}/> : data.zNo && <Typography variant="subtitle1">{t('Z')} · {data.zNo}</Typography>}
@@ -106,7 +106,7 @@ export function Result({ data, retry, currency }: { currency?: string; data: Cou
     </> : <>
     {data.note && <Typography>{data.note}</Typography>}
     {methods.map(k => <Typography key={k}>
-      <b>{labels[k]}</b> · {t('Sayılan')} {money(data[k])} · {t('Beklenen')} {money(data.system[k])} · {t('Fark')} {money(data.diff[k])}
+      <b>{paymentMethodText[k]}</b> · {t('Sayılan')} {money(data[k])} · {t('Beklenen')} {money(data.system[k])} · {t('Fark')} {money(data.diff[k])}
     </Typography>)}
     {data.banks.map(b => <Typography key={b.name}>{b.name} · {money(b.amount)}</Typography>)}
     <Typography variant="body2">{t('Cari tahsilat')} {money(data.system.collections)} · {t('Kurye nakdi')} {money(data.system.courier)} · {t('Kasadan bahşiş')} {money(data.system.cashPayout)} · {t('Gider')} {money(data.system.expenses)} · {t('İade')} {money(data.system.refund)} · {t('Net giriş')} {money(data.system.flow)}</Typography>
