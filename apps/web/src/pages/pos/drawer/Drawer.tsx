@@ -1,3 +1,4 @@
+import { ReopenDay } from './ReopenDay';
 import { cashDenominations } from '../../../lib/cashDenominations';
 import { countCurrencies, currencies, CurrencyInputs } from './ForeignCount';
 import { matchesTransfer, transferChoices, transferAmount, cashAmount, cashAttempt, cashRequestId, keepDraft, pastCash, readCash, readDraft, writeCash, type CashAction, type CashBody } from './cashRequests';
@@ -686,6 +687,8 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
             {view === 'cash' && (!s ? state.closed ? <>
               {(!state.fiscalZ || state.fiscalZ.status === 'NOT_CONFIGURED') && <Alert severity="info">{t('Bu iş günü kapandı.','This business day is closed.')}</Alert>}
               {state.fiscalZ && <ZReport currency={currency} z={state.fiscalZ}/>}
+              <ReopenDay key={JSON.stringify([state.id, state.dayReopen])} state={state} api={api} memberId={memberId}
+                disabled={busy || !!pending} run={run} refresh={refresh} currentCashier={currentCashier} notice={setNotice}/>
             </> : <>
               <Typography variant="h6">{t('Kasayı başlat','Start register')}</Typography>
               {input('opening', amountLabel(t('Açılış tutarı', 'Opening amount')))}

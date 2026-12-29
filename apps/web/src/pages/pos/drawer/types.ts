@@ -29,6 +29,8 @@ export interface TillStatus {
 }
 export type MoneyShare = { total: number | null; currencyTotals: { currency: string; total: number }[] };
 export interface State {
+  part?: number;
+  dayReopen?: { day: string; part: number; needsApproval: boolean; approvers: { membershipId: string; name: string }[] };
   foreignCurrencies?: string[];
   carriesOpenTickets?: boolean; carryOpenTicketDays?: string[];
   till?: { businessDate: string; acceptsUntil: string; expired: boolean } | null;

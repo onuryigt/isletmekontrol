@@ -7,6 +7,7 @@ import { translate } from '../terminalWords';
 import { formatShare } from './CountSummary';
 import { ClosePrompt } from './DayClosing';
 import dayClosingSource from './DayClosing.tsx?raw';
+import reopenSource from './ReopenDay.tsx?raw';
 import { DrawerHistory } from './DrawerHistory';
 import { ClosingResult, Drawer, type DrawerView } from './Drawer';
 import { Result } from './Report';
@@ -365,7 +366,7 @@ describe('Kapanış tutarları ve dili', () => {
     expect(screen.getByText('Gün farkı · -€2,50')).toBeVisible();
   });
   it('kapanış penceresinin bütün metinleri altı dilde vardır', () => {
-    const pairs = [...dayClosingSource.matchAll(/\bt\(\s*'([^']+)',\s*'([^']+)'/g)].map(m => [m[1], m[2]]);
+    const pairs = [...(dayClosingSource + reopenSource).matchAll(/\bt\(\s*'([^']+)',\s*'([^']+)'/g)].map(m => [m[1], m[2]]);
     pairs.push(['Yalnız kasayı kapat', 'Close register only'], ['Gün sonu bekliyor', 'Day end pending'],
       ['Kapanış bilgileri değişti. Yeniden kontrol edin.', 'Closing details changed. Check again.'],
       ['Vardiya bitiyorsa yalnız kasayı kapatın. Gün açık kalır.', 'For a shift change, close only the register. The day stays open.']);
@@ -862,4 +863,104 @@ describe('Birden çok kasada sayılan çekmece', () => {
       expect(heading).not.toHaveTextContent(garden.name);
       expect(heading).not.toHaveTextContent(other.name);
     });
+});
+
+describe('kapanmış iş gününü yeniden açma', () => {
+  const expected = { day: today, part: 2 };
+  const spec = { ...expected, needsApproval: false, approvers: [] };
+  const closed = { ...counted, closed: true, part: 2, canFinishDay: false, dayReopen: spec };
+  const label = 'İş gününü yeniden aç';
+  const begin = async () => {
+    fireEvent.click(await button(label));
+    const confirm = await button('Yeniden açmayı onayla');
+    expect(confirm).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Neden'), { target: { value: '  Son teslimat  ' } });
+    return confirm;
+  };
+
+  it.each([undefined, { ...spec, day: yesterday }, { ...spec, part: 1 }, { ...spec, needsApproval: true }])(
+    'sunucu desteği veya doğru onay olmadan açılmaz (%j)', async dayReopen => {
+      const { post } = show('cash', { ...closed, dayReopen });
+      await screen.findByText('Bu iş günü kapandı.');
+      expect(screen.queryByRole('button', { name: label })).toBeNull();
+      expect(post).not.toHaveBeenCalled();
+    });
+
+  it('iki dokunuşta tek istek gönderir, kasayı otomatik başlatmaz', async () => {
+    const { server, post } = show('cash', closed);
+    const confirm = await begin();
+    server.state = { ...counted, part: 3 };
+    post.mockResolvedValue({ day: today, part: 3, reopenedAt: '2026-01-02T12:00:00Z' });
+    act(() => { confirm.click(); confirm.click(); });
+    await screen.findByText('Kasayı başlat');
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith('/day-end/reopen', { reason: 'Son teslimat', expected });
+    expect(screen.getByText('Yeniden açıldı')).toBeVisible();
+  });
+
+  it('yönetici değişince önceki PIN silinir, iptal edilirse yazmaz', async () => {
+    const { post } = show('cash', { ...closed, dayReopen: { ...spec, needsApproval: true,
+      approvers: [{ membershipId: 'm', name: 'Ada' }, { membershipId: 'n', name: 'Ece' }] } });
+    const confirm = await begin();
+    expect(confirm).toBeDisabled();
+    fireEvent.click(await button('Ada'));
+    for (const digit of '1527') fireEvent.click(await button(digit));
+    expect(confirm).toBeEnabled();
+    fireEvent.click(await button('Ece'));
+    expect(confirm).toBeDisabled();
+    expect(screen.getByLabelText('Yönetici PIN')).toHaveValue('');
+    fireEvent.click(await button('Vazgeç'));
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('değişen kapanışta yeni bölüme otomatik göndermez', async () => {
+    const { server, post } = show('cash', closed);
+    const confirm = await begin();
+    server.state = { ...closed, part: 3, dayReopen: { ...spec, part: 3 } };
+    post.mockRejectedValue(refuse('DAY_CHANGED', 'Kapanış değişti.'));
+    fireEvent.click(confirm);
+    await button(label);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(screen.queryByDisplayValue(/Son teslimat/)).toBeNull();
+    expect(screen.queryByText('Yeniden açıldı')).toBeNull();
+  });
+  it('yanıt ve yenileme kaybolursa yalnızca durum sorgusu yapar', async () => {
+    const { server, get, post } = show('cash', closed);
+    const confirm = await begin();
+    post.mockRejectedValue(new TypeError('lost'));
+    get.mockRejectedValueOnce(new TypeError('offline'));
+    fireEvent.click(confirm);
+    await screen.findByText('Sonuç doğrulanamadı. İş gününü kontrol edin.');
+    expect(screen.queryByRole('button', { name: label })).toBeNull();
+    server.state = { ...counted, part: 3 };
+    fireEvent.click(await button('Yenile'));
+    await screen.findByText('Kasayı başlat');
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Yeniden açıldı')).toBeNull();
+  });
+
+  it('onay yetkisini ve PIN bilgisini yalnız gün açma isteğine ekler', async () => {
+    const { post, server } = show('cash', { ...closed, dayReopen: { ...spec, needsApproval: true,
+      approvers: [{ membershipId: 'm', name: 'Ada' }] } });
+    const confirm = await begin();
+    fireEvent.click(await button('Ada'));
+    const pin = '162487';
+    fireEvent.change(screen.getByLabelText('Yönetici PIN'), { target: { value: pin } });
+    server.state = { ...counted, part: 3 };
+    post.mockResolvedValue({ day: today, part: 3 });
+    fireEvent.click(confirm);
+    await screen.findByText('Yeniden açıldı');
+    expect(post).toHaveBeenCalledWith('/day-end/reopen', { expected, reason: 'Son teslimat', approval: { membershipId: 'm', pin } });
+    expect(screen.queryByLabelText('Yönetici PIN')).toBeNull();
+  });
+
+  it('gün bilgisi yanlış yanıta başarı demez', async () => {
+    const { post, server } = show('cash', closed);
+    const confirm = await begin();
+    server.state = { ...counted, part: 3 };
+    post.mockResolvedValue({ day: yesterday, part: 3 });
+    fireEvent.click(confirm);
+    await screen.findByText('Kapanış bilgileri değişti. Yeniden kontrol edin.');
+    expect(screen.queryByText('Yeniden açıldı')).toBeNull();
+  });
 });
