@@ -246,3 +246,33 @@ it('kioskta sepete dönüş adet ve tutarı günceller, sepeti odaklar ve sipari
   expect(screen.queryByRole('button', { name: /Sepeti gör/ })).toBeNull();
   expect(bodies('/order')).toHaveLength(0);
 });
+
+it('sepet görünürken sepet kısayolu kapanır, ürünlere dönünce geri gelir', async () => {
+  let visibility!: (visible: boolean) => void;
+  const disconnect = vi.fn();
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(private callback: IntersectionObserverCallback) {}
+    observe(target: Element) {
+      if (target.classList.contains('basket')) visibility = visible =>
+        this.callback([{ target, isIntersecting: visible } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+    }
+    disconnect = disconnect;
+  });
+  try {
+    const { api, bodies } = guest(() => ({ total: 1800, amounts: [1800] }));
+    render(<SalesKiosk api={{ ...(api as object), get: vi.fn().mockResolvedValue(kioskOf({})) } as never} />);
+    await screen.findByText('Siparişe başla');
+    click('Alçak ekran');
+    click('Siparişe başla');
+    click('Kola · Sepete ekle');
+    await screen.findByRole('button', { name: /Sepeti gör.*₺18,00/ });
+    act(() => visibility(true));
+    expect(screen.queryByRole('button', { name: /Sepeti gör/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Siparişi gönder' })).toBeEnabled();
+    act(() => visibility(false));
+    expect(screen.getByRole('button', { name: /Sepeti gör/ })).toBeVisible();
+    click('Temizle');
+    expect(disconnect).toHaveBeenCalled();
+    expect(bodies('/order')).toHaveLength(0);
+  } finally { vi.unstubAllGlobals(); }
+});

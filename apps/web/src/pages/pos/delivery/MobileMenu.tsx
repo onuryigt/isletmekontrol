@@ -425,6 +425,19 @@ export function GuestMenu({ menu: m, api, reset, onStep }: { menu: Menu; api: Cl
     : nameMissing ? 'name' : callNumber?.required && !number ? 'number'
     : spend.on && spend.draft ? 'points' : 'basket';
   useEffect(() => { if (reset && (step !== 'basket' || price)) onStep?.(step); }, [reset, step, price, onStep]);
+  const basket = useRef<HTMLElement>(null);
+  const [basketVisible, setBasketVisible] = useState(false);
+  const watchBasket = !!reset && !!cart.length && !receipts[0] && !(askPlace && !place) && !(login && entry);
+  useEffect(() => {
+    const node = basket.current;
+    if (!watchBasket || !node || typeof IntersectionObserver === 'undefined') return;
+    let active = true;
+    const observer = new IntersectionObserver(entries => {
+      if (active && entries.length) setBasketVisible(entries[entries.length - 1].isIntersecting);
+    });
+    observer.observe(node);
+    return () => { active = false; observer.disconnect(); setBasketVisible(false); };
+  }, [watchBasket]);
   if (reset && receipts[0]) return <main className="p7 full kiosk"><Tracking api={api} session={session} receipt={receipts[0]} reset={reset} /></main>;
   if (reset && askPlace && !place) return <PlaceChoice name={m.name} theme={q.theme} onPick={setPlace} onCancel={reset} />;
   if (reset && login && entry) return <MemberEntry login={login} only={entry === 'sms' ? 'sms' : undefined} theme={q.theme} api={api} auth={{ session, ticketToken: m.ticketToken }} reset={reset}
@@ -461,7 +474,7 @@ export function GuestMenu({ menu: m, api, reset, onStep }: { menu: Menu; api: Cl
       <input type="search" aria-label="Menüde ara" placeholder="Ürün veya kategori ara" value={search} onChange={e => setSearch(e.target.value)} />
       {!!m.tags?.length && <TagFilter tags={m.tags} value={filter} onChange={setPicked} lang={lang} />}
       {!!filter.length && !visible.length && <p role="status">Bu seçime uyan ürün yok.</p>}
-      {!!cart.length && <section className={'card stack basket' + (member ? ' member' : '')}>
+      {!!cart.length && <section ref={basket} className={'card stack basket' + (member ? ' member' : '')}>
         <div className="row spread"><h2 ref={basketTitle} tabIndex={reset ? -1 : undefined}>Sepet · {itemCount} ürün</h2>
           <button disabled={busy} onClick={() => change([])}>Temizle</button></div>
         <div className="scroll">{cart.map((l, i) => <div className="row spread rule" key={i}>
@@ -551,7 +564,7 @@ export function GuestMenu({ menu: m, api, reset, onStep }: { menu: Menu; api: Cl
         {q.facebook && <a href={q.facebook} rel="noreferrer">Facebook</a>}
         {q.website && <a href={q.website} rel="noreferrer">Web sitesi</a>}{q.social && <a href={q.social} rel="noreferrer">Sosyal medya</a>}{q.reviews && <a href={q.reviews} rel="noreferrer">Google'da yorum yap</a>}</footer>}
     </div>
-    {reset && !!cart.length && <button type="button" className="go kiosk-basket-link" onClick={() => {
+    {watchBasket && !basketVisible && <button type="button" className="go kiosk-basket-link" onClick={() => {
       basketTitle.current?.focus({ preventScroll: true });
       basketTitle.current?.scrollIntoView?.({ block: 'start' });
     }}>
