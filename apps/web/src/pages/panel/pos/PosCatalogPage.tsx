@@ -64,7 +64,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { type FormEvent, type ReactNode, useMemo, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { BarcodeConflicts, CloseForm, useArchiveConfirm, useCatalogSettings } from './CatalogSettings';
@@ -74,7 +74,7 @@ import { useAccess } from '../../../lib/session';
 import { can } from '../../../lib/permissions';
 import { REPORTS_PATH } from '../../../lib/salesReports';
 import { ApiError } from '../../../api/client';
-import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { ArchiveToggle } from '../../../components/table/ArchiveToggle';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { kurusOf, tlInput } from '../../../lib/finance';
@@ -1546,6 +1546,8 @@ function ItemMenuInfoFields(p: {
   /** Yoksa sunucu bilmiyordur; alan çıkmaz. */
   prep?: string;
   onPrep(v: string): void;
+  open: boolean;
+  onOpen(v: boolean): void;
 }) {
   const inherited = courseInheritance(p.menu.categories, p.categoryId || null);
   const filled = [p.description.trim(), p.allergens.length, p.calories, p.prep, Object.values(p.descI18n).some(Boolean)].filter(Boolean).length;
@@ -1553,7 +1555,7 @@ function ItemMenuInfoFields(p: {
     <>
       <CourseField value={p.courseNo} onChange={p.onCourseNo} inherited={inherited.value} inheritedFrom={inherited.from} />
       {/* Kapalıyken içerik çizilmez: form kısa kalır (360 px), açılınca alanlar gelir. */}
-      <Accordion disableGutters variant="outlined" defaultExpanded={filled > 0} slotProps={{ transition: { unmountOnExit: true } }} sx={{ borderRadius: 1.5, '&::before': { display: 'none' } }}>
+      <Accordion disableGutters variant="outlined" expanded={p.open} onChange={(_, v) => p.onOpen(v)} slotProps={{ transition: { unmountOnExit: true } }} sx={{ borderRadius: 1.5, '&::before': { display: 'none' } }}>
         <AccordionSummary expandIcon={<ExpandMoreIcon />} aria-controls="pos-item-menuinfo" id="pos-item-menuinfo-h">
           <Typography>
             {translate('Açıklama, alerjen ve kalori')}{filled ? ` (${filled})` : ''}
@@ -1573,6 +1575,7 @@ function ItemMenuInfoFields(p: {
       <I18nFields value={p.descI18n} onChange={p.onDescI18n} idPrefix="pos-item-desc" label={translate('Açıklama')} summary={translate('Açıklama: diğer diller')} fieldNoun={translate('açıklama')} maxLength={1000} />
       <AllergenField value={p.allergens} onChange={p.onAllergens} />
       <TextField
+        data-alan="calories"
         label={translate('Kalori')}
         value={p.calories}
         onChange={(e) => p.onCalories(e.target.value.replace(/[^0-9]/g, ''))}
@@ -1581,6 +1584,7 @@ function ItemMenuInfoFields(p: {
         sx={{ maxWidth: { sm: 200 } }}
       />
       {p.prep !== undefined && <TextField
+        data-alan="prep"
         label={translate('Hazırlama süresi')}
         value={p.prep}
         onChange={(e) => p.onPrep(e.target.value.replace(/[^0-9]/g, ''))}
@@ -1593,6 +1597,18 @@ function ItemMenuInfoFields(p: {
       </Accordion>
     </>
   );
+}
+
+/**
+ * Formda hatalı alana odaklanır: önce işaretli (`aria-invalid`) girdi, ek barkodda
+ * son boş kutu, ek alanda adı verilen kutu, yoksa bölümün ilk girdisi.
+ */
+function focusField(form: HTMLElement | null, field: string) {
+  const [key, label] = field.split(/:(.*)/s);
+  const inputs = [...(form?.querySelectorAll<HTMLInputElement>(`[data-alan="${key}"] :is(input, textarea, [role=combobox]):not([type=hidden], [aria-hidden=true], [disabled])`) ?? [])];
+  const named = label ? inputs.find((x) => [...(x.labels ?? [])].some((l) => l.textContent?.startsWith(label))) : undefined;
+  const empty = key === 'barcodes' ? inputs.filter((x) => !x.value).at(-1) : undefined;
+  (named ?? empty ?? inputs.find((x) => x.getAttribute('aria-invalid') === 'true') ?? inputs[0])?.focus();
 }
 
 export function ItemDialog({
@@ -1634,7 +1650,14 @@ export function ItemDialog({
   const [productCategoryId, setProductCategoryId] = useState(item?.productCategoryId ?? '');
   const [productKey, setProductKey] = useState('');
   const [priceReason, setPriceReason] = useState('');
-  const [problem, setProblem] = useState<string | null>(null);
+  /** Hatalı alan (`data-alan`); hata her yazıldığında odak oraya gider. */
+  const [problem, setProblem] = useState<{ text: string; field: string } | null>(null);
+  const [infoOpen, setInfoOpen] = useState(() => !!(item?.description || item?.allergens?.length || item?.calories != null || item?.prepMinutes || Object.values(item?.descriptionI18n ?? {}).some(Boolean)));
+  const [confirmClose, setConfirmClose] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (problem) focusField(formRef.current, problem.field);
+  }, [problem]);
   const [kind, setKind] = useState<ItemKind>(item?.kind ?? 'ITEM');
   const [groupIds, setGroupIds] = useState<string[]>(item?.optionGroupIds ?? []);
   // ---- POS-2b ----
@@ -1732,27 +1755,32 @@ export function ItemDialog({
   const liveMargin = cost !== null && net ? Math.round(((net - cost) / net) * 10_000) : null;
   const archivedId = save.error instanceof ApiError && save.error.code === 'POS_ITEM_ARCHIVED_EXISTS' ? ((save.error.details as { itemId?: string } | undefined)?.itemId ?? null) : null;
 
+  /** Hata kapalı bölümdeyse bölüm açılır, odak oraya gider. */
+  const showInfo = (p: { text: string; field: string }) => {
+    setInfoOpen(true);
+    setProblem(p);
+  };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
-    if (!name.trim()) return setProblem(translate('Ürünün adını yazın.'));
-    if (!categoryId) return setProblem(translate('Ürün kategorisini seçin.'));
-    if (priceK === null) return setProblem(translate('Fiyatı TL olarak yazın (ör. 85 ya da 85,50).'));
-    if (extras.some((b) => !b.trim())) return setProblem(translate('Ek barkod boş olamaz. Barkod girin veya boş satırı silin.'));
-    if (taxBp === null) return setProblem(translate('KDV oranını yüzde olarak yazın (ör. 8).'));
-    if (lonely.length) return setProblem(translate('"{lonely}" alternatif grubunda tek bölüm var; alternatif için en az iki bölüm aynı adı taşımalı.', { lonely: lonely[0] }));
+    if (!name.trim()) return setProblem({ text: translate('Ürünün adını yazın.'), field: 'name' });
+    if (!categoryId) return setProblem({ text: translate('Ürün kategorisini seçin.'), field: 'category' });
+    if (priceK === null) return setProblem({ text: translate('Fiyatı TL olarak yazın (ör. 85 ya da 85,50).'), field: 'price' });
+    if (extras.some((b) => !b.trim())) return setProblem({ text: translate('Ek barkod boş olamaz. Barkod girin veya boş satırı silin.'), field: 'barcodes' });
+    if (taxBp === null) return setProblem({ text: translate('KDV oranını yüzde olarak yazın (ör. 8).'), field: 'tax' });
+    if (lonely.length) return setProblem({ text: translate('"{lonely}" alternatif grubunda tek bölüm var; alternatif için en az iki bölüm aynı adı taşımalı.', { lonely: lonely[0] }), field: 'links' });
     const limitErr = isSet ? null : firstLimitProblem(groupsQ.data?.groups ?? [], groupIds, limits, groupsQ.data?.itemLimitMax ?? 0);
-    if (limitErr) return setProblem(limitErr);
+    if (limitErr) return setProblem({ text: limitErr, field: 'links' });
     const kcal = calories.trim() ? Number(calories.trim()) : null;
-    if (kcal !== null && !(Number.isInteger(kcal) && kcal >= 0 && kcal <= 20_000)) return setProblem(translate('Kaloriyi 0–20.000 arasında tam sayı olarak yazın ya da boş bırakın.'));
+    if (kcal !== null && !(Number.isInteger(kcal) && kcal >= 0 && kcal <= 20_000)) return showInfo({ text: translate('Kaloriyi 0–20.000 arasında tam sayı olarak yazın ya da boş bırakın.'), field: 'calories' });
     const prepMinutes = prep ? Number(prep) : null;
-    if (prepMinutes !== null && (prepMinutes < 1 || prepMinutes > 600)) return setProblem(translate('Hazırlama süresi 1 ile 600 dakika arasında olmalı.'));
+    if (prepMinutes !== null && (prepMinutes < 1 || prepMinutes > 600)) return showInfo({ text: translate('Hazırlama süresi 1 ile 600 dakika arasında olmalı.'), field: 'prep' });
     const windowProblem = saleWindowProblem(saleWindow);
-    if (windowProblem) return setProblem(windowProblem);
+    if (windowProblem) return setProblem({ text: windowProblem, field: 'window' });
     const fields: Record<string, string | null> = {};
     for (const f of itemFields) {
       const v = fieldPayload(f.kind, fieldValues[f.id] ?? '');
-      if (v === undefined) return setProblem(translate('"{alan}" alanına sayı yazın.', { alan: f.name }));
+      if (v === undefined) return setProblem({ text: translate('"{alan}" alanına sayı yazın.', { alan: f.name }), field: `fields:${f.name}` });
       if (v !== (item?.fields?.[f.id] ?? null)) fields[f.id] = v;
     }
     setProblem(null);
@@ -1773,7 +1801,7 @@ export function ItemDialog({
       const price = raw.trim() ? kurusOf(raw) : null;
       if (raw.trim() && (price === null || price > 100_000_000)) {
         setDeliveryBranch(branchId);
-        return setProblem(translate('Paket servis fiyatını TL olarak yazın ya da boş bırakın.'));
+        return setProblem({ text: translate('Paket servis fiyatını TL olarak yazın ya da boş bırakın.'), field: 'delivery' });
       }
       if (price !== deliveryOf(branchId)) deliveryPrices.push({ branchId, price });
     }
@@ -1833,6 +1861,15 @@ export function ItemDialog({
       },
     );
   };
+  // Kaydedilmemiş değişiklik sayısı: her satır formda bir alandır; açılıştaki değerle karşılaştırılır.
+  const values = [name.trim(), categoryId, code.trim(), barcode.trim(), price.trim(), isSet ? kind : [kind, taxId || taxMode, taxId || taxMode !== 'custom' ? '' : customTax.trim()], color, active, productCategoryId, productKey,
+    groupIds, conditions, hidden, limitList(groupIds, limits), splitUnits, openPrice, saleWindow, singleLine, slots, saleUnit, extras.filter((b) => b.trim()), i18n, courseNo, favorite, description.trim(), descI18n, allergens, tagIds,
+    calories, prep, suggested, priceReason.trim(), stock,
+    ...itemFields.map((f) => (fieldValues[f.id] ?? '').trim())].map((v) => JSON.stringify(v));
+  const [opened] = useState(values);
+  const deliveryChanges = Object.entries(deliveryDraft).filter(([id, raw]) => raw.trim() !== tlInput(deliveryOf(id))).length;
+  const changes = priceDrafted ? 0 : values.filter((v, i) => v !== opened[i]).length + deliveryChanges + Object.keys(settings.changes).length;
+  const close = () => (changes && !save.isPending ? setConfirmClose(true) : onClose());
   if (savedProduct) return <StockLinkDialog item={savedProduct} businessId={businessId} onClose={onClose} />;
   const droppedLinks =
     item && kind !== item.kind
@@ -1846,8 +1883,9 @@ export function ItemDialog({
       : null;
 
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="pos-item-title">
+    <Dialog open onClose={close} maxWidth="sm" fullWidth aria-labelledby="pos-item-title">
       <form
+        ref={formRef}
         onSubmit={submit}
         noValidate
         onKeyDown={(e) => {
@@ -1858,7 +1896,7 @@ export function ItemDialog({
           }
         }}
       >
-        <DialogTitle><span id="pos-item-title">{item ? translate('Ürünü düzenle') : translate('Ürün ekle')}</span><CloseForm onClose={onClose} /></DialogTitle>
+        <DialogTitle><span id="pos-item-title">{item ? translate('Ürünü düzenle') : translate('Ürün ekle')}</span><CloseForm onClose={close} /></DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
             {priceDrafted && (
@@ -1866,7 +1904,7 @@ export function ItemDialog({
                 {translate('Ürün kaydedildi. Yeni fiyat açık taslağa yazıldı; Fiyat versiyonları sayfasından yayınlanınca kasalara geçer.')}
               </Alert>
             )}
-            <TextField label={translate('Ürün adı')} value={name} onChange={(e) => setName(e.target.value)} required autoFocus slotProps={{ htmlInput: { maxLength: 120 } }} />
+            <TextField data-alan="name" error={tried && !name.trim()} label={translate('Ürün adı')} value={name} onChange={(e) => setName(e.target.value)} required autoFocus slotProps={{ htmlInput: { maxLength: 120 } }} />
             <Box>
               <FormControlLabel control={<Switch checked={isSet} onChange={(e) => { setKind(e.target.checked ? 'SET' : 'ITEM'); if (e.target.checked) setSaleUnit('PIECE'); }} />} label={translate('Menü ürünü (set menü)')} />
               {isSet && (
@@ -1880,7 +1918,7 @@ export function ItemDialog({
                 </Alert>
               )}
             </Box>
-            <TextField select required error={tried && !categoryId} label={translate('Kategori')} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}
+            <TextField data-alan="category" select required error={tried && !categoryId} label={translate('Kategori')} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}
               helperText={!menu.categories.some(c => !c.archived) ? translate('Önce katalogda bir kategori oluşturun.') : undefined}>
               {categoryTree(menu.categories.filter((c) => !c.archived || c.id === categoryId)).map(({ category: c, depth }) => (
                 <MenuItem key={c.id} value={c.id} sx={{ pl: 2 + depth * 1.5, whiteSpace: 'normal' }}>
@@ -1931,10 +1969,12 @@ export function ItemDialog({
               onCalories={setCalories}
               prep={prepKnown ? prep : undefined}
               onPrep={setPrep}
+              open={infoOpen}
+              onOpen={setInfoOpen}
             />
             {!!menu.suggestionLimit && <SuggestionField items={menu.items} itemId={item?.id} limit={menu.suggestionLimit} value={suggested} onChange={setSuggested} />}
             {!!menu.tags?.length && <TagPicker tags={menu.tags} value={tagIds} onChange={setTagIds} />}
-            {itemFields.length > 0 && <ItemFieldInputs fields={itemFields} value={fieldValues} onChange={setFieldValues} />}
+            {itemFields.length > 0 && <Box data-alan="fields"><ItemFieldInputs fields={itemFields} value={fieldValues} onChange={setFieldValues} /></Box>}
             {!isSet && !!menu.taxGroups?.length && <TextField select label={translate('KDV grubu')} value={taxId} onChange={e => setTaxId(e.target.value)}>
               <MenuItem value="">{translate('Oranı elle seç')}</MenuItem>
               {menu.taxGroups.map(g => <MenuItem key={g.id} value={g.id}>{g.name} · {taxLabel(g.rateBp)}</MenuItem>)}
@@ -1942,9 +1982,11 @@ export function ItemDialog({
             {!isSet && !item?.recipe && !productKey && access?.modules?.STOCK !== false && can(access, 'STOCK_MANAGE') &&
               <FormControlLabel control={<Switch checked={stock} onChange={e => setStock(e.target.checked)} />} label={translate('Stoğa ekle (kayıttan sonra kart seç)')} />}
             <TextField label={translate('Kısa kod')} value={code} onChange={(e) => setCode(e.target.value)} helperText={translate('Satış ekranında kodla hızlı bulmak için.')} slotProps={{ htmlInput: { maxLength: 30 } }} />
-            <BarcodesField businessId={businessId} main={barcode} onMain={setBarcode} extras={extras} onExtras={setExtras} taken={barcodeTaken(save.error)} generateRef={generateRef} />
+            <Box data-alan="barcodes"><BarcodesField businessId={businessId} main={barcode} onMain={setBarcode} extras={extras} onExtras={setExtras} taken={barcodeTaken(save.error)} generateRef={generateRef} /></Box>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'flex-start' }}>
               <TextField
+                data-alan="price"
+                error={tried && priceK === null}
                 label={translate('Fiyat (KDV dahil)')}
                 value={price}
                 onChange={(e) => setPrice(e.target.value)}
@@ -1967,7 +2009,7 @@ export function ItemDialog({
                   <ToggleButton value="custom">{translate('Özel')}</ToggleButton>
                 </ToggleButtonGroup>
                 {taxMode === 'custom' && (
-                  <TextField size="small" label={translate('KDV oranı (%)')} value={customTax} onChange={(e) => setCustomTax(e.target.value)} sx={{ mt: 1, display: 'block' }} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 6 } }} />
+                  <TextField data-alan="tax" error={tried && taxBp === null} size="small" label={translate('KDV oranı (%)')} value={customTax} onChange={(e) => setCustomTax(e.target.value)} sx={{ mt: 1, display: 'block' }} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 6 } }} />
                 )}
               </Box>
             </Stack>
@@ -1979,6 +2021,7 @@ export function ItemDialog({
                   </TextField>
                 )}
                 <TextField
+                  data-alan="delivery"
                   label={translate('Paket servis fiyatı (TL)')}
                   value={deliveryDraft[deliveryBranch] ?? tlInput(deliveryOf(deliveryBranch))}
                   onChange={(e) => setDeliveryDraft({ ...deliveryDraft, [deliveryBranch]: e.target.value })}
@@ -2024,11 +2067,13 @@ export function ItemDialog({
                 {translate('Bölümler değişti; maliyet aralığı kaydedince yeniden hesaplanır.')}
               </Typography>
             )}
+            <Box data-alan="links">
             {isSet ? (
               <SetSlotLinks businessId={businessId} value={slots} onChange={setSlots} tried={tried} />
             ) : (
               <OptionGroupLinks businessId={businessId} value={groupIds} onChange={setGroupIds} conditions={conditions} onConditions={setConditions} hidden={hidden} onHidden={setHidden} limits={limits} onLimits={setLimits} itemName={name.trim() || undefined} />
             )}
+            </Box>
             {isSet && slots.length === 0 && (
               <Alert severity="warning">{translate('Bölümü olmayan menü ürünü satış ekranında görünmez. En az bir bölüm ekleyin.')}</Alert>
             )}
@@ -2040,7 +2085,7 @@ export function ItemDialog({
                 </Typography>
               </Box>
             ) : null}
-            <SaleWindowField value={saleWindow} onChange={setSaleWindow} />
+            <Box data-alan="window"><SaleWindowField value={saleWindow} onChange={setSaleWindow} /></Box>
             {!isSet ? (
               <Box>
                 <FormControlLabel
@@ -2115,7 +2160,6 @@ export function ItemDialog({
                 {item.updatedByName ? `, ${item.updatedByName}` : ''}
               </Typography>
             )}
-            {problem && <Alert severity="error">{problem}</Alert>}
             {archivedId ? (
               <Alert
                 severity="warning"
@@ -2133,18 +2177,34 @@ export function ItemDialog({
             <ErrorAlert error={restore.error} />
           </Stack>
         </DialogContent>
+        {problem && <Alert severity="error" sx={{ mx: 3, mt: 1 }}>{problem.text}</Alert>}
+        {changes > 0 && (
+          <Typography variant="body2" color="text.secondary" sx={{ px: 3, pt: 1 }}>
+            {translate('{adet} değişiklik kaydedilmedi', { adet: changes })}
+          </Typography>
+        )}
         <DialogActions>
           {item && detailLink && (
-            <Button component={RouterLink} to={itemPath(item.id, businessId)} startIcon={<OpenInNewIcon />} sx={{ mr: 'auto' }}>
+            // Kaydedilmemiş değişiklik varken ayrıntı yeni sekmede açılır; form kaybolmaz.
+            <Button component={RouterLink} to={itemPath(item.id, businessId)} {...(changes ? { target: '_blank', rel: 'noopener' } : {})} startIcon={<OpenInNewIcon />} sx={{ mr: 'auto' }}>
               {translate('Ayrıntılar')}
             </Button>
           )}
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={close}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
             {item ? translate('Kaydet') : translate('Ürünü ekle')}
           </Button>
         </DialogActions>
       </form>
+      <ConfirmDialog
+        open={confirmClose}
+        title={translate('Kaydedilmemiş değişiklikler')}
+        text={translate('Üründe {adet} değişiklik kaydedilmedi. Kapatırsanız kaybolur.', { adet: changes })}
+        confirmLabel={translate('Değişiklikleri at')}
+        danger
+        onClose={() => setConfirmClose(false)}
+        onConfirm={onClose}
+      />
     </Dialog>
   );
 }

@@ -4,6 +4,7 @@ import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
   '{ad}: bu şubede favori': '{ad}: مفضّل في هذا الفرع',
+  '{adet} değişiklik kaydedilmedi': 'تغييرات غير محفوظة: {adet}',
   '{email} adresine onay bağlantısı gönderdik. Bağlantıya tıklayınca adresiniz değişir ve doğrulanır.': 'أرسلنا رابط تأكيد إلى {email}. بالنقر عليه يتغيّر عنوانك ويتم التحقق منه.',
   '{etiket} görseli': 'صورة {etiket}',
   '{etiket}: hesap fişinde yaz': '{etiket}: اطبعه في فاتورة الحساب',
@@ -99,6 +100,7 @@ const dict: Dictionary = {
   'Ücretli seçenek hesapta hep yazılır.': 'الخيار المدفوع يُطبع دائمًا في فاتورة الحساب.',
   'Ürün kartının üstünde boydan boya görünür. Yüklerken görünecek bölümü siz seçersiniz; en iyi sonuç için en az 1050 piksel genişlikte görsel kullanın.': 'تظهر بعرض بطاقة المنتج في الأعلى. تختار الجزء الظاهر عند الرفع؛ يُفضّل صورة بعرض 1050 بكسل على الأقل.',
   'Ürün, masa, ödeme yöntemi ve PIN: dört sayfada satışa hazır olun.': 'المنتجات والطاولات وطرق الدفع ورمز PIN: كن جاهزًا للبيع في أربع صفحات.',
+  'Üründe {adet} değişiklik kaydedilmedi. Kapatırsanız kaybolur.': 'تغييرات غير محفوظة في المنتج: {adet}. ستُفقد عند الإغلاق.',
   'Ürünlerinizi ekleyin': 'أضف منتجاتك',
   'WhatsApp\'tan yazın': 'راسلنا عبر واتساب',
   'Windows ve Edge bildirimleri': 'إشعارات ويندوز وإيدج',

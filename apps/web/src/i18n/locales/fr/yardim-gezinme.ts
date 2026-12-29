@@ -4,6 +4,7 @@ import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
   '{ad}: bu şubede favori': '{ad} : favori dans cet établissement',
+  '{adet} değişiklik kaydedilmedi': 'Modifications non enregistrées : {adet}',
   '{email} adresine onay bağlantısı gönderdik. Bağlantıya tıklayınca adresiniz değişir ve doğrulanır.': 'Nous avons envoyé un lien de confirmation à {email}. Cliquez dessus pour modifier et vérifier votre adresse.',
   '{etiket} görseli': 'Image de {etiket}',
   '{etiket}: hesap fişinde yaz': '{etiket} : imprimer sur l’addition',
@@ -99,6 +100,7 @@ const dict: Dictionary = {
   'Ücretli seçenek hesapta hep yazılır.': 'Une option payante figure toujours sur l’addition.',
   'Ürün kartının üstünde boydan boya görünür. Yüklerken görünecek bölümü siz seçersiniz; en iyi sonuç için en az 1050 piksel genişlikte görsel kullanın.': 'S\'affiche sur toute la largeur en haut de la fiche article. Vous choisissez la partie visible à l\'envoi ; idéalement, au moins 1050 pixels de large.',
   'Ürün, masa, ödeme yöntemi ve PIN: dört sayfada satışa hazır olun.': 'Produits, tables, modes de paiement et code PIN : prêt à vendre en quatre pages.',
+  'Üründe {adet} değişiklik kaydedilmedi. Kapatırsanız kaybolur.': 'Modifications non enregistrées sur ce produit : {adet}. Elles seront perdues si vous fermez.',
   'Ürünlerinizi ekleyin': 'Ajoutez vos produits',
   'WhatsApp\'tan yazın': 'Écrivez-nous sur WhatsApp',
   'Windows ve Edge bildirimleri': 'Notifications Windows et Edge',
