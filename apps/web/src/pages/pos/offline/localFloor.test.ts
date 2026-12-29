@@ -43,3 +43,27 @@ it('aynı masada kapanan adisyon gizlenir, kısmi ödeme ve yerel açılış kor
   expect(view.quickTickets).toHaveLength(1);
   expect(view.quickTickets[0].waiterMembershipId).toBe('m1');
 });
+
+it('ödeme eşitlenip kuyruk boşaldığında eski ana kasa ve salon kopyası kapalı hesabı geri getirmez', () => {
+  const hub = [copy('masa', 'm1'), copy('hizli'), copy('diger')];
+  const old = withLocalTickets(floor, [], hub);
+  const paid = (id: string) => id === 'diger' ? undefined : { status: 'PAID' as const, version: 3 };
+  const view = withLocalTickets(old, [], hub, paid)!;
+  expect(view.areas[0].tables[0]).toMatchObject({ state: 'EMPTY', tickets: [] });
+  expect(view.quickTickets.map(t => t.id)).toEqual(['diger']);
+});
+
+it('eski kapanış daha yeni sunucu planındaki açık adisyonu gizlemez', () => {
+  const hub = [copy('yeni'), copy('eski'), copy('kismi')];
+  const plan = withLocalTickets(floor, [], hub)!;
+  plan.quickTickets = plan.quickTickets.map(t => ({ ...t, fromHub: false, version: t.id === 'yeni' ? 4 : 2 }));
+  const view = withLocalTickets(plan, [], hub, id => ({
+    status: id === 'kismi' ? 'OPEN' : 'PAID', version: 3,
+  }))!;
+  expect(view.quickTickets.map(t => t.id)).toEqual(['yeni', 'kismi']);
+});
+
+it('salon boşsa bile gecikmiş kopyadaki kapanmış adisyonu eklemez', () => {
+  const view = withLocalTickets(floor, [], [copy('bitti')], () => ({ status: 'PAID', version: 2 }))!;
+  expect(view.quickTickets).toEqual([]);
+});

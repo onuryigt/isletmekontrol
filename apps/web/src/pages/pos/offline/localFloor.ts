@@ -2,6 +2,7 @@
  * POS-10a: masa planına kuyruktaki (sunucuya henüz ulaşmamış) açılışları
  * ekler: çevrimdışı açılan masa dolu, hızlı satış "Ç-2" olarak görünür.
  */
+import type { Ticket } from '../../../lib/pos';
 import type { FloorTicket, FloorView } from '../../../lib/posFloor';
 import { withHubTickets } from './hub/adapt';
 import type { HubTicket } from './hub/protocol';
@@ -41,11 +42,30 @@ function localFloorTicket(open: OutboxEntry, entries: OutboxEntry[]): FloorTicke
 const closedIds = (entries: OutboxEntry[]) => new Set(entries.filter((e) => e.closes && e.cmd?.type === 'PAY').map((e) => e.ticketId));
 
 /** Kuyruktaki açılışları masa planına ekler (aynı kimlik zaten varsa dokunmaz). */
-export function withLocalTickets(floor: FloorView | null, entries: OutboxEntry[], hub: readonly HubTicket[] = []): FloorView | null {
+export function withLocalTickets(
+  floor: FloorView | null,
+  entries: OutboxEntry[],
+  hub: readonly HubTicket[] = [],
+  knownTicket?: (id: string) => Pick<Ticket, 'status' | 'version'> | undefined,
+): FloorView | null {
   if (!floor) return null;
   const closed = closedIds(entries);
+  // Eşitleme kapanış yanıtını kuyruğu silmeden önce saklar. Ana kasanın
+  // sürümü yerel işlemleri de sayar, yalnız sunucu planıyla sürüm kıyaslanır.
+  if (knownTicket) {
+    const check = (ticket: FloorTicket) => {
+      const known = knownTicket(ticket.id);
+      if (!known || known.status === 'OPEN') return;
+      if (ticket.fromHub || ticket.version <= known.version) closed.add(ticket.id);
+    };
+    floor.quickTickets.forEach(check);
+    floor.areas.forEach(area => area.tables.forEach(table => table.tickets.forEach(check)));
+  }
   // Ana kasanın geciken kopyası, bu cihazda kapanmış adisyonu yeniden açmasın.
-  const current = closed.size ? hub.filter(t => !closed.has(t.id)) : hub;
+  const current = hub.filter(t => {
+    const known = knownTicket?.(t.id);
+    return !closed.has(t.id) && (!known || known.status === 'OPEN');
+  });
   return withHubTickets(localPlan(floor, entries, closed), current);
 }
 
