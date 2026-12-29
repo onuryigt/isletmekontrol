@@ -4,14 +4,18 @@ import { useEffect, useState } from 'react';
 // Ortak cihazda kullanıcı girdisi, hesap bilgisi ve sunucu mesajı okunmaz.
 export type { KioskStep } from './guestWords';
 
-export function KioskVoice({ step, lang = 'tr' }: { step: KioskStep | undefined; lang?: string }) {
+export function KioskVoice({ step, lang = 'tr', direct }: { direct: boolean; step: KioskStep | undefined; lang?: string }) {
   const words = guestWords(lang);
-  const prompts = words.prompts;
+  const prompt = step && words.prompts[step]
+    .replace('{add}', words.add)
+    .replace('{details}', words.details)
+    .replace('{submit}', direct ? words.send : words.approve);
   const code = lang.toLowerCase().split(/[-_]/)[0];
   const [voice, select] = useState<SpeechSynthesisVoice>();
   const [on, toggle] = useState(false);
   const [failed, fail] = useState(false);
   useEffect(() => {
+    fail(false);
     const synth = window.speechSynthesis;
     if (!synth || typeof SpeechSynthesisUtterance !== 'function') return;
     function refresh() {
@@ -26,12 +30,13 @@ export function KioskVoice({ step, lang = 'tr' }: { step: KioskStep | undefined;
     return () => synth.removeEventListener?.('voiceschanged', refresh);
   }, [code, words]);
   useEffect(() => {
-    if (!on || !voice || !step) return;
+    // Dil değiştiği ilk çizimde önceki ses hâlâ seçili olabilir.
+    if (!on || !voice || !prompt || voice.lang.toLowerCase().split(/[-_]/)[0] !== code) return;
     const synth = window.speechSynthesis;
     let active = true;
     const stop = () => { if (active) { toggle(false); fail(true); } };
     try {
-      const utterance = new SpeechSynthesisUtterance(prompts[step]);
+      const utterance = new SpeechSynthesisUtterance(prompt);
       utterance.voice = voice;
       utterance.lang = voice.lang;
       utterance.onerror = stop;
@@ -41,7 +46,7 @@ export function KioskVoice({ step, lang = 'tr' }: { step: KioskStep | undefined;
       active = false;
       try { synth.cancel(); } catch { /* Ses sürücüsü kapanmış olabilir. */ }
     };
-  }, [on, voice, step, prompts]);
+  }, [on, voice, code, prompt]);
   if (!voice) return null;
   return <>
     <button aria-pressed={on} onClick={() => { fail(false); toggle(!on); }}>{words.voice}</button>

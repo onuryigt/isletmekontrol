@@ -257,6 +257,7 @@ const dict: Dictionary = {
   'Önce ürün ekleyin': 'Zuerst ein Produkt hinzufügen',
   'Önceki belge': 'Vorheriger Beleg',
   'Önceki soru': 'Vorherige Frage',
+  'Öne çıkan': 'Empfohlen',
   'Öne çıkar': 'Hervorheben',
   'Öneriyi hazırla': 'Empfehlung erstellen',
   'Örneğin Bahçe ya da Üst kat. Fişte ağ adından önce yazılır.': 'Zum Beispiel Garten oder Obergeschoss. Steht auf dem Bon vor dem Netzwerknamen.',
