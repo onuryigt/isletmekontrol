@@ -978,3 +978,20 @@ it('servis kaldırmada çift basış tek komut gönderir ve güncel tutarı bekl
   expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '50,00');
   expect(runPay).not.toHaveBeenCalled();
 });
+
+it.each([false, true])('kişi sayısı atlanmışken 150 TL için 135 TL nakit açar, indirimi yinelemez (önceden uygulandı %s)', async applied => {
+  const initial = { ...ticket, total: 15000, lines: [{ ...ticket.lines[0], total: 15000 }],
+    guestCount: null, needsGuestCount: true, serviceChargeTotal: 0,
+    serviceCharge: { type: 'PER_GUEST' as const, value: 1250, amount: 0, guestCountMissing: true } };
+  const next = { ...initial, version: 6, total: 13500, discount: { ...discounted.discount!, amount: 1500 } };
+  const { run, update, runPay } = await beforePayment({ type: 'DISCOUNT', discountId: meal.id }, applied ? next : initial);
+  if (!applied) {
+    run.mockResolvedValue(next);
+    const accept = await screen.findByRole('button', { name: 'Devam et' });
+    await act(async () => { fireEvent.click(accept); });
+    update({ server: next });
+  }
+  expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '135,00');
+  expect(run.mock.calls.filter(([command]) => command.type === 'DISCOUNT')).toHaveLength(applied ? 0 : 1);
+  expect(runPay).not.toHaveBeenCalled();
+});

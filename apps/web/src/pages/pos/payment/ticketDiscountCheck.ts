@@ -20,5 +20,5 @@ export function ticketDiscountMatches(ticket: Ticket, definition: OpsDiscount, b
     ? Math.min(amount, definition.maxAmount) : amount;
   const service = ticket.serviceChargeTotal ?? ticket.serviceCharge?.amount ?? 0;
   return Number.isSafeInteger(base) && base >= 0 && applied.amount === capped &&
-    discountServiceMatches(ticket, base - capped, before) && ticket.total === base - capped + fees + service;
+    discountServiceMatches(ticket, base - capped, before ?? ticket) && ticket.total === base - capped + fees + service;
 }

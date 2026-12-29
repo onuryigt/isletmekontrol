@@ -86,7 +86,7 @@ export function categoryTicketMatches(menu: DiscountMenu | null | undefined, tic
   const service = ticket.serviceChargeTotal ?? ticket.serviceCharge?.amount ?? 0;
   return (!before || added) && (ticket.subtotal ?? gross) === gross && (ticket.discountTotal ?? cut) === cut &&
     (ticket.treatTotal ?? treated) === treated && Number.isSafeInteger(promo) && promo >= 0 && promo <= gross - treated - cut &&
-    discountServiceMatches(ticket, gross - treated - cut - promo - fees, before) && ticket.total === gross - treated - cut - promo + service;
+    discountServiceMatches(ticket, gross - treated - cut - promo - fees, before ?? ticket) && ticket.total === gross - treated - cut - promo + service;
 }
 
 export function categoryPreview(index: ReturnType<typeof categoryIndex>, lines: Row[], spread: boolean, base: number, d: OpsDiscount) {

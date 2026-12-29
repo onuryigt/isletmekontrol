@@ -1,6 +1,7 @@
+import { ticketDiscountMatches } from './ticketDiscountCheck';
 import { expect, it } from 'vitest';
 import type { Ticket } from '../../../lib/pos';
-import { discountServiceMatches, inconsistentService } from './discountService';
+import { discountServiceMatches, inconsistentService, serviceChangeMatches } from './discountService';
 
 function perGuest(count: number, paidTotal = 0): Ticket {
   const amount = count * 1250;
@@ -33,4 +34,21 @@ it('servis kaldırıldıktan sonra eski toplamla tahsilat yapılamaz', () => {
   expect(inconsistentService(fixed)).toBe(false);
   expect(inconsistentService({ ...fixed, total: 5800 })).toBe(true);
   expect(inconsistentService({ ...fixed, serviceChargeTotal: 2500 })).toBe(true);
+});
+
+it('kişi sayısı atlanmışsa aynı sıfır servisle indirime ve tekrarına izin verir, servis eklemez', () => {
+  const charge = { type: 'PER_GUEST', value: 1250, amount: 0, guestCountMissing: true } as const;
+  const before = { ...perGuest(0), guestCount: null, needsGuestCount: true, serviceCharge: charge,
+    total: 15000, lines: [{ total: 15000 }] } as Ticket;
+  const offer = { id: 'd', name: 'Öğlen', type: 'PERCENT', value: 1000, scope: 'TICKET' } as const;
+  const after = { ...before, discount: { ...offer, amount: 1500, reason: null, byName: null }, total: 13500 };
+  expect(ticketDiscountMatches(after, offer, before)).toBe(true);
+  expect(ticketDiscountMatches(after, offer)).toBe(true);
+  expect(serviceChangeMatches(before, before, false)).toBe(false);
+  for (const invalid of [{ needsGuestCount: false }, { serviceChargeTotal: 1 }, { guestCount: 1 },
+    { serviceChargeRemoved: true }, { serviceCharge: { ...charge, value: 999 } },
+    { serviceCharge: { ...charge, amount: 1 } }, { serviceCharge: { ...charge, guestCountMissing: false } }]) {
+    expect(ticketDiscountMatches(after, offer, { ...before, ...invalid })).toBe(false);
+    expect(ticketDiscountMatches({ ...after, ...invalid }, offer, before)).toBe(false);
+  }
 });

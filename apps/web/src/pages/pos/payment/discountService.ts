@@ -1,6 +1,13 @@
 import type { Ticket } from '../../../lib/pos';
 import { serviceChargeAmount } from '../../../lib/posPricing/pricing';
 
+function skippedGuestCharge(ticket: Ticket) {
+  const charge = ticket.serviceCharge;
+  return charge?.type === 'PER_GUEST' && charge.guestCountMissing === true &&
+    ticket.needsGuestCount === true && (ticket.guestCount == null || ticket.guestCount === 0) &&
+    !ticket.serviceChargeRemoved && charge.amount === 0 && ticket.serviceChargeTotal === 0;
+}
+
 /** İndirim, servisin matrahını değiştirebilir. Tarife ve kişi sayısı aynı kalır. */
 export function discountServiceMatches(ticket: Ticket, goodsNet: number, before?: Ticket) {
   if (!Number.isSafeInteger(goodsNet) || goodsNet < 0) return false;
@@ -8,8 +15,12 @@ export function discountServiceMatches(ticket: Ticket, goodsNet: number, before?
   if (before && (charge?.type !== before.serviceCharge?.type || charge?.value !== before.serviceCharge?.value ||
       ticket.paidTotal !== before.paidTotal || (charge?.type === 'PER_GUEST' && ticket.guestCount !== before.guestCount))) return false;
   if (!charge) return (ticket.serviceChargeTotal ?? 0) === 0 && !ticket.needsGuestCount;
-  if (ticket.serviceChargeRemoved || ticket.needsGuestCount || charge.guestCountMissing ||
+  if (ticket.serviceChargeRemoved ||
       !Number.isSafeInteger(charge.value) || charge.value <= 0) return false;
+  // Sayı sorusunu atlamak indirime engel olmaz. Servis eklemede önceki kayıt verilmez.
+  if (ticket.needsGuestCount || charge.guestCountMissing) {
+    return !!before && skippedGuestCharge(before) && skippedGuestCharge(ticket);
+  }
   if (charge.type === 'PER_GUEST' && (!Number.isSafeInteger(ticket.guestCount) || (ticket.guestCount ?? 0) < 1)) return false;
   const amount = serviceChargeAmount(goodsNet, charge.type, charge.value, ticket.guestCount);
   return Number.isSafeInteger(amount) && charge.amount === amount && ticket.serviceChargeTotal === amount;
