@@ -1,9 +1,11 @@
+import { discountServiceMatches, sameBasket } from './discountService';
 import type { LineDiscount, Ticket } from '../../../lib/pos';
 import { discountAmount, ticketDiscountBase, type OpsDiscount } from '../../../lib/posTicketOps';
 
 /** Tek adisyon indirimi bekleyen kısayol. Kategori oranları kalemlere uygulanır. */
-export function ticketDiscountMatches(ticket: Ticket, definition: OpsDiscount): boolean {
+export function ticketDiscountMatches(ticket: Ticket, definition: OpsDiscount, before?: Ticket): boolean {
   if (definition.categoryRates?.length || (ticket.discounts?.length ?? 0) > 1) return false;
+  if (before && !sameBasket(before, ticket)) return false;
   const applied = ticket.discounts?.[0] ?? ticket.discount;
   if (!applied || !Number.isSafeInteger(applied.amount) || applied.amount <= 0) return false;
   const matches = (d: LineDiscount) => d.name === definition.name && d.type === definition.type &&
@@ -19,5 +21,5 @@ export function ticketDiscountMatches(ticket: Ticket, definition: OpsDiscount): 
     ? Math.min(amount, definition.maxAmount) : amount;
   const service = ticket.serviceChargeTotal ?? ticket.serviceCharge?.amount ?? 0;
   return Number.isSafeInteger(base) && base >= 0 && applied.amount === capped &&
-    ticket.total === base - capped + fees + service;
+    discountServiceMatches(ticket, base - capped, before ?? ticket) && ticket.total === base - capped + fees + service;
 }
