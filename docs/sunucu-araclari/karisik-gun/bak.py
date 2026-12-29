@@ -82,7 +82,7 @@ if 'side' in d:
 
 if 'gift' in d:
   bad('kart bakiyesi = hareket',sum(c['balance'] for c in d['gift']),sum(c['entries'] for c in d['gift']));bad('kart bakiyesi = cari',sum(c['balance'] for c in d['gift']),d['giftParty'])
-  gp=sum(p['amount'] for p in d['tp'] if p['payment_method_id']==d['giftMethod'] and p['status']=='SUCCESS' and not p['voided_at']); gi=sum(p['amount'] for r in d['rf'] for p in r['payments'] if p.get('paymentMethodId',p.get('methodId'))==d['giftMethod'])
+  gp=sum(p['amount'] for p in d['tp'] if p['payment_method_id']==d['giftMethod'] and p['status']=='SUCCESS' and not p['voided_at']); pm={p['id']:p['payment_method_id'] for p in d['tp']};gi=sum(p['amount'] for r in d['rf'] for p in r['payments'] if (p.get('paymentMethodId') or p.get('methodId') or pm.get(p.get('paymentId')))==d['giftMethod'])
   ld=sum(l['amount'] for l in d['loads'] if not l['undone']);print('kart ödeme',gp,'iade',gi,'yükleme',ld,'geri alınan',sum(l['undone'] for l in d['loads']))
-  bad('kart beklenen bakiye',sum(c['balance'] for c in d['gift']),450000+ld-gp+gi);print('kart hareket',dict(C.Counter(e['kind'] for e in d['giftEntries'])))
+  bad('kart beklenen bakiye',sum(c['balance'] for c in d['gift']),sum(e['amount'] for e in d['giftEntries'] if e['kind']=='GRANT')+ld-gp+gi);print('kart hareket',dict(C.Counter(e['kind'] for e in d['giftEntries'])))
   bad('geri alınan ödeme kalanı düşürür',[x['before']-x['after'] for x in d['restored']],[x['amount'] for x in d['restored']]);print('geri alma',len(d['restored']),[x['kind'] for x in d['restored']])
