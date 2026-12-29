@@ -39,7 +39,11 @@ function localFloorTicket(open: OutboxEntry, entries: OutboxEntry[]): FloorTicke
 }
 
 /** Ödemesi kuyrukta olup cihazda kapanan adisyonlar. */
-const closedIds = (entries: OutboxEntry[]) => new Set(entries.filter((e) => e.closes && e.cmd?.type === 'PAY').map((e) => e.ticketId));
+export const isPaymentConflict = (e: OutboxEntry) => e.state === 'conflict' && e.cmd?.type === 'PAY';
+
+// Yalnız salon görünümü. Yeni tahsilatı engelleyen outbox.closedTickets
+// çakışan kapanışları da korur.
+const closedIds = (entries: OutboxEntry[]) => new Set(entries.filter((e) => e.closes && e.cmd?.type === 'PAY' && !isPaymentConflict(e)).map((e) => e.ticketId));
 
 /** Kuyruktaki açılışları masa planına ekler (aynı kimlik zaten varsa dokunmaz). */
 export function withLocalTickets(
@@ -66,7 +70,17 @@ export function withLocalTickets(
     const known = knownTicket?.(t.id);
     return !closed.has(t.id) && (!known || known.status === 'OPEN');
   });
-  return withHubTickets(localPlan(floor, entries, closed), current);
+  const plan = withHubTickets(localPlan(floor, entries, closed), current);
+  const conflicts = new Set(entries.filter(isPaymentConflict).map(e => e.ticketId));
+  if (!plan || !conflicts.size) return plan;
+  const mark = (t: FloorTicket) => conflicts.has(t.id) ? { ...t, paymentConflict: true } : t;
+  return {
+    ...plan,
+    quickTickets: plan.quickTickets.map(mark),
+    areas: plan.areas.map(area => ({ ...area, tables: area.tables.map(table => ({
+      ...table, tickets: table.tickets.map(mark),
+    })) })),
+  };
 }
 
 function localPlan(floor: FloorView, entries: OutboxEntry[], closed: ReadonlySet<string>): FloorView {

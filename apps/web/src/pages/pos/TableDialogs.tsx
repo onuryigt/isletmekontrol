@@ -11,7 +11,7 @@ import { useEffect, useId, useState } from 'react';
 
 import { useDs } from '../../design/ds';
 import { fmtMoney } from '../../lib/format';
-import { durationText, type FloorTicket, lockActive, minutesSince } from '../../lib/posFloor';
+import { durationText, type FloorTicket, warningText, lockActive, minutesSince } from '../../lib/posFloor';
 import { GuestNameField } from './GuestNameField';
 import { Initials, QtyStepper, useFocusRing } from './ui';
 import { ticketLabel } from './offline/labels';
@@ -201,6 +201,7 @@ export function TicketChooser({
       <DialogContent sx={{ px: 1.5 }}>
         <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1 }}>
           {tickets.map((t, i) => {
+            const conflict = t.paymentConflict && !t.hidden ? warningText('PAYMENT_CONFLICT') : '';
             const amount = t.amountUnknown ? tr('Tutar bilinmiyor', 'Amount unavailable') : fmtMoney(t.total);
             const other = lockActive(t.lock, now) && t.lock!.membershipId !== membershipId;
             return (
@@ -209,10 +210,10 @@ export function TicketChooser({
                   onClick={() => onPick(t)}
                   autoFocus={i === 0}
                   sx={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr auto', textAlign: 'left', gap: 0.25, p: 1.5, borderRadius: '10px', border: `1px solid ${ds.line2}`, ...ring }}
-                  aria-label={`Adisyon ${ticketLabel(t)}${t.customerName ? `, ${t.customerName}` : ''}, ${amount}${other ? `, ${t.lock!.name} düzenliyor` : ''}`}
+                  aria-label={`Adisyon ${ticketLabel(t)}${t.customerName ? `, ${t.customerName}` : ''}, ${amount}${conflict ? ', ' + conflict : ''}${other ? `, ${t.lock!.name} düzenliyor` : ''}`}
                 >
                   <Typography fontWeight={700}>
-                    {ticketLabel(t)}
+                    {ticketLabel(t)}{conflict && ' · ' + conflict}
                     {t.customerName ? ` · ${t.customerName}` : ''}
                   </Typography>
                   <Typography fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>

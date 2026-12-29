@@ -1,3 +1,6 @@
+import { IDBFactory } from 'fake-indexeddb';
+import { Outbox } from './offline/outbox';
+import { createPosDb } from './offline/idb';
 import { openBasketTools, openLineTools } from './ticketPanelTestTools';
 import { CacheProvider } from '@emotion/react';
 import { ThemeProvider } from '@mui/material/styles';
@@ -45,7 +48,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-function mount(extra: Record<string, Route> = {}, locked = false) {
+function mount(extra: Record<string, Route> = {}, locked = false, factory?: IDBFactory) {
   localStorage.setItem(POS_TERMINAL_KEY, 'ipt_deneme');
   if (!locked) sessionStorage.setItem(POS_SESSION_KEY, JSON.stringify(session));
   const api = fakeApi({
@@ -69,7 +72,7 @@ function mount(extra: Record<string, Route> = {}, locked = false) {
     ...extra,
   });
   render(<CacheProvider value={freshEmotionCache()}><ThemeProvider theme={makeTheme('light')}>
-    <PosScreen fetchImpl={(url, init) => String(url).endsWith('/pos/stream') ? Promise.resolve(new Response('{}', { status: 404 })) : api.fetchImpl(url, init)} />
+    <PosScreen idbFactory={factory} fetchImpl={(url, init) => String(url).endsWith('/pos/stream') ? Promise.resolve(new Response('{}', { status: 404 })) : api.fetchImpl(url, init)} />
   </ThemeProvider></CacheProvider>);
   return api;
 }
@@ -577,4 +580,25 @@ describe('E08 · satış ekranı', () => {
       expect(translations[1]).toBe(word);
     }
   });
+});
+
+it('yeniden başlayan kasada ödeme çakışmalı masaya dokununca tahsilat yerine çözüm açılır', async () => {
+  const factory = new IDBFactory();
+  const box = new Outbox(createPosDb(factory));
+  const payment = await box.add({
+    ticketId: 'tk', terminalId: 'd', opId: crypto.randomUUID(), kind: 'COMMAND',
+    membershipId: 's', staffName: staff.name, offline: true, createdAt: now, closes: true,
+    cmd: { type: 'PAY', amount: 2000, paymentMethodId: 'p' },
+  });
+  await box.update(payment.seq, { state: 'conflict', conflict: {
+    kind: 'payment', status: 409, at: now, message: 'Kalan tutar değişti.', options: ['retry'],
+  } });
+  const occupied = { ...table, state: 'OPEN', tickets: [{ ...ticket, total: 8000, lock: null }] };
+  const api = mount({
+    'GET /pos/floor': { serverNow: now, quickTickets: [], areas: [{ ...area, tables: [occupied] }] },
+  }, false, factory);
+  await userEvent.click(await screen.findByRole('button', { name: /^A, Açık,.*Ödeme · Çakışma/ }));
+  expect(await screen.findByRole('dialog', { name: /Çakışma: 1 işlem/ })).toBeVisible();
+  expect(api.find('POST', '/pos/tickets/tk/lock')).toHaveLength(0);
+  expect(api.find('POST', '/pos/tickets/tk/commands')).toHaveLength(0);
 });

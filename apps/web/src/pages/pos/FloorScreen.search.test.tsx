@@ -174,3 +174,16 @@ describe('salon klavyesi', () => {
     expect(onTable).toHaveBeenCalledOnce();
   });
 });
+
+it('ödeme çakışması masada görünür ve adisyon seçimine taşınır', () => {
+  const ticket = { id:'t', number:3, paymentConflict:true, total:8000, itemCount:2, openedAt:new Date().toISOString() };
+  const table = { id:'m', name:'Masa 1', state:'OPEN', tickets:[ticket], dirtyAt:null };
+  const floor = { areas:[{id:'a',name:'Salon',colorRules:[],fixtures:[],showPlan:false,tables:[table]}],quickTickets:[] } as unknown as FloorView;
+  const onTable = vi.fn();
+  render(<FloorScreen floor={floor} loading={false} error={null} now={Date.now} settings={DEFAULT_SETTINGS} membershipId="a" onRetry={vi.fn()} onTable={onTable} onTicket={vi.fn()} onClean={vi.fn()} />);
+  const card = screen.getByRole('button', { name: /^Masa 1, Açık,.*Ödeme · Çakışma/ });
+  expect(within(card).getByText('Ödeme · Çakışma')).toBeVisible();
+  expect(screen.getByRole('button', { name: /^Adisyon #3, Masa 1,.*Ödeme · Çakışma/ })).toBeVisible();
+  fireEvent.click(card);
+  expect(onTable.mock.calls[0][0].tickets[0].paymentConflict).toBe(true);
+});
