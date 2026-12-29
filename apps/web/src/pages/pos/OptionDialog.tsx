@@ -1,3 +1,4 @@
+import { useItemCurrency } from './itemCurrency';
 /**
  * Seçenek penceresi: seçim grubu olan ürüne dokununca açılır.
  *
@@ -142,6 +143,7 @@ interface UnitDraft {
 }
 
 export function OptionDialog({ deliveryWeight, item, groups, notePresets, notePlaceholder, mode, initial, lastChoice, busy, error, keepOpen, onKeepOpen, flash, onClose, onSubmit }: OptionDialogProps) {
+  const currency = useItemCurrency();
   const ds = useDs();
   const ring = useFocusRing();
   const theme = useTheme();
@@ -303,7 +305,7 @@ export function OptionDialog({ deliveryWeight, item, groups, notePresets, notePl
     setTimeout(() => tabRefs.current[k]?.focus(), 0);
   };
 
-  const primary = `${mode === 'edit' ? 'Kaydet' : 'Ekle'} · ${fmtMoney(total)}`;
+  const primary = `${mode === 'edit' ? 'Kaydet' : 'Ekle'} · ${fmtMoney(total, currency)}`;
 
   return (
     <Dialog
@@ -500,6 +502,7 @@ export function SelectionFooter({
   /** POS-2b: "Eklemeden sonra açık kalsın" anahtarı (terminalde hatırlanır). */
   keepOpen?: { checked: boolean; onChange(on: boolean): void };
 }) {
+  const currency = useItemCurrency();
   const ds = useDs();
   const ring = useFocusRing();
   const helperId = useId();
@@ -514,7 +517,7 @@ export function SelectionFooter({
         {quantity !== undefined && <QtyStepper label="Adet" value={quantity} onChange={onQuantity} min={1} max={99} />}
         <Box sx={{ flex: 1, minWidth: 120 }}>
           <Typography variant="caption" sx={{ color: ds.ink3, display: 'block' }}>
-            Birim {fmtMoney(unitPrice)}
+            Birim {fmtMoney(unitPrice, currency)}
           </Typography>
           {helper && (
             <Typography id={helperId} variant="body2" role="status" sx={{ color: emphasizeHelper ? ds.crit : ds.warn, fontWeight: 600 }}>

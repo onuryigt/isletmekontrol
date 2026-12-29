@@ -412,7 +412,7 @@ export function CategoryRail({
  * görünüm ayarları değişince çizilir.
  */
 const ProductGrid = memo(function ProductGrid({
-  timezone,
+  timezone, currency,
   loading,
   hasItems,
   items,
@@ -434,6 +434,7 @@ const ProductGrid = memo(function ProductGrid({
   /** Katalogda hiç ürün var mı (boş katalog uyarısı için). */
   hasItems: boolean;
   timezone?: string;
+  currency?: string;
   items: SaleItem[];
   error: unknown;
   onRetry?(): Promise<void>;
@@ -586,7 +587,7 @@ const ProductGrid = memo(function ProductGrid({
                   : undefined
               }
               disabled={readOnly || soldOut}
-              aria-label={`${item.name}, ${fmtMoney(item.price)}${kg ? ' / kg' : ''}${kindText}${food ? ', ' + food : ''}${daily ? ', ' + daily : ''}${closed ? ', ' + closedLabel : soldOut ? ', tükendi' : item.remaining ? `, ${item.remaining.toLocaleString('tr-TR')} ${kg ? 'kg' : 'adet'} kaldı` : ''}${count ? `, adisyonda ${qtyText(count)}${night ? ' gece' : ''}` : ''}`}
+              aria-label={`${item.name}, ${fmtMoney(item.price, currency)}${kg ? ' / kg' : ''}${kindText}${food ? ', ' + food : ''}${daily ? ', ' + daily : ''}${closed ? ', ' + closedLabel : soldOut ? ', tükendi' : item.remaining ? `, ${item.remaining.toLocaleString('tr-TR')} ${kg ? 'kg' : 'adet'} kaldı` : ''}${count ? `, adisyonda ${qtyText(count)}${night ? ' gece' : ''}` : ''}`}
               aria-haspopup={!readOnly && !soldOut && (isSet || hasOptions || kg) ? 'dialog' : undefined}
               sx={{
                 flex: 1, width: '100%', flexDirection: 'column', alignItems: 'stretch', textAlign: 'left', justifyContent: 'flex-start',
@@ -646,7 +647,7 @@ const ProductGrid = memo(function ProductGrid({
               )}
             <Box sx={{ mt: 'auto', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 0.5, px: { xs: 1, lg: 1.375 }, pt: 1, pb: 1.5 }}>
                 <Typography sx={{ ...displayNumberSx, fontSize: { xs: 14, lg: 16 }, lineHeight: 1.25, overflowWrap: 'anywhere', minWidth: 0 }}>
-                  {item.price % 100 === 0 ? fmtMoneyWhole(item.price) : fmtMoney(item.price)}
+                  {item.price % 100 === 0 ? fmtMoneyWhole(item.price, currency) : fmtMoney(item.price, currency)}
                   {(kg || night) && (
                     <Box component="span" sx={{ fontSize: 13, fontWeight: 600, color: ds.ink3, ml: 0.25 }}>
                       {kg ? '/kg' : '/gece'}
@@ -785,7 +786,7 @@ export function CatalogSearch({
 }
 
 export function CatalogPane({
-  timezone,
+  timezone, currency,
   tabs,
   items,
   showImages = true,
@@ -809,6 +810,7 @@ export function CatalogPane({
 }: {
   tabs?: React.ReactNode;
   timezone?: string;
+  currency?: string;
   items: SaleItem[];
   showImages?: boolean;
   allItems: SaleItem[];
@@ -863,6 +865,7 @@ export function CatalogPane({
   const body = (
     <ProductGrid
       timezone={timezone}
+      currency={currency}
       loading={loading}
       hasItems={allItems.length > 0}
       items={shownItems}

@@ -24,18 +24,18 @@ import { srOnly, useFocusRing } from './ui';
 export const lineNet = (l: TicketLine) => (l.treat ? 0 : (l.netTotal ?? shownTotal(l)));
 
 /** Ekran okuyucu için kalem işlemleri özeti. */
-export function lineOpsText(l: TicketLine): string {
+export function lineOpsText(l: TicketLine, currency?: string): string {
   const out: string[] = [];
   if (l.treat) out.push(`ikram${l.treat.reason ? ` (${l.treat.reason})` : ''}`);
-  if (l.promo) out.push(`promosyon ${l.promo.name}, ${fmtMoney(l.promo.amount)}`);
-  if (l.discount) out.push(`indirim ${discountLabel(l.discount)}, ${fmtMoney(l.discount.amount)}`);
-  if (l.listUnitPrice && l.listUnitPrice !== l.unitPrice) out.push(`fiyat değişti, liste fiyatı ${fmtMoney(l.listUnitPrice)}`);
+  if (l.promo) out.push(`promosyon ${l.promo.name}, ${fmtMoney(l.promo.amount, currency)}`);
+  if (l.discount) out.push(`indirim ${discountLabel(l.discount, currency)}, ${fmtMoney(l.discount.amount, currency)}`);
+  if (l.listUnitPrice && l.listUnitPrice !== l.unitPrice) out.push(`fiyat değişti, liste fiyatı ${fmtMoney(l.listUnitPrice, currency)}`);
   if (l.sent) out.push('kayda geçti');
   return out.join(', ');
 }
 
 /** Kalem rozetleri: "İkram", "-%10" (ipucunda sebep ve kim), fiyat değişikliği. */
-export function LineBadges({ line }: { line: TicketLine }) {
+export function LineBadges({ currency, line }: { currency?: string; line: TicketLine }) {
   const ds = useDs();
   const d = line.discount;
   const changed = !!line.listUnitPrice && line.listUnitPrice !== line.unitPrice;
@@ -50,17 +50,17 @@ export function LineBadges({ line }: { line: TicketLine }) {
       )}
       {promo && (
         <Tooltip title={`Otomatik promosyon: ${promo.name}`}>
-          <span aria-label={`Promosyon ${promo.name}, −${fmtMoney(promo.amount)}`}>{`${promo.name} −${fmtMoney(promo.amount)}`}</span>
+          <span aria-label={`Promosyon ${promo.name}, −${fmtMoney(promo.amount, currency)}`}>{`${promo.name} −${fmtMoney(promo.amount, currency)}`}</span>
         </Tooltip>
       )}
       {d && (
         <Tooltip title={[d.name, d.reason, d.byName ? `Yapan: ${d.byName}` : null].filter(Boolean).join(' · ') || 'İndirim'}>
-          <span aria-label={`İndirim ${discountLabel(d)}`}>{discountLabel(d)}</span>
+          <span aria-label={`İndirim ${discountLabel(d, currency)}`}>{discountLabel(d, currency)}</span>
         </Tooltip>
       )}
       {changed && (
         <Tooltip title={line.priceReason ? `Fiyat değişikliği: ${line.priceReason}` : 'Fiyat değiştirildi'}>
-          <Box component="s" sx={{ fontWeight: 500, color: ds.ink2 }}>{`Liste ${fmtMoney(line.listUnitPrice!)}`}</Box>
+          <Box component="s" sx={{ fontWeight: 500, color: ds.ink2 }}>{`Liste ${fmtMoney(line.listUnitPrice!, currency)}`}</Box>
         </Tooltip>
       )}
     </Box>
@@ -68,19 +68,19 @@ export function LineBadges({ line }: { line: TicketLine }) {
 }
 
 /** Fiş satırında para işareti yazmaz; toplamda yazar. */
-const plainMoney = (kurus: number) => fmtMoney(kurus).replace('₺', '');
+const plainMoney = (kurus: number, currency?: string) => fmtMoney(kurus, currency).replace('₺', '');
 
 /** Kalemin tutarı: ikram/indirimde net, altında üstü çizili brüt. */
-export function LineAmount({ line }: { line: TicketLine }) {
+export function LineAmount({ currency, line }: { currency?: string; line: TicketLine }) {
   const ds = useDs();
   const gross = shownTotal(line);
   const net = lineNet(line);
-  if (net === gross) return <>{plainMoney(gross)}</>;
+  if (net === gross) return <>{plainMoney(gross, currency)}</>;
   return (
     <Box component="span" sx={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-      <span>{plainMoney(net)}</span>
-      <Box component="s" aria-label={`Liste tutarı ${fmtMoney(gross)}`} sx={{ fontSize: 15, fontWeight: 500, color: ds.ink2 }}>
-        {plainMoney(gross)}
+      <span>{plainMoney(net, currency)}</span>
+      <Box component="s" aria-label={`Liste tutarı ${fmtMoney(gross, currency)}`} sx={{ fontSize: 15, fontWeight: 500, color: ds.ink2 }}>
+        {plainMoney(gross, currency)}
       </Box>
     </Box>
   );
@@ -90,7 +90,7 @@ export function LineAmount({ line }: { line: TicketLine }) {
 export const SentMark = () => <Box component="span" aria-label="Kayda geçti" sx={srOnly} />;
 
 /** POS-4 toplam dökümü; düzeltme yoksa null (eski iki satır kalır). */
-export function TotalsBreakdown({ ticket }: { ticket: Pick<Ticket, 'subtotal' | 'treatTotal' | 'discountTotal' | 'serviceChargeTotal' | 'discount' | 'discounts' | 'serviceCharge' | 'taxTotal' | 'total' | 'promoTotal' | 'promotions'> }) {
+export function TotalsBreakdown({ currency, ticket }: { currency?: string; ticket: Pick<Ticket, 'subtotal' | 'treatTotal' | 'discountTotal' | 'serviceChargeTotal' | 'discount' | 'discounts' | 'serviceCharge' | 'taxTotal' | 'total' | 'promoTotal' | 'promotions'> }) {
   const ds = useDs();
   const treat = ticket.treatTotal ?? 0;
   const disc = ticket.discountTotal ?? 0;
@@ -117,24 +117,24 @@ export function TotalsBreakdown({ ticket }: { ticket: Pick<Ticket, 'subtotal' | 
   );
   return (
     <Box component="dl" aria-label="Toplam dökümü" sx={{ m: 0, display: 'grid', gridTemplateColumns: '1fr auto', rowGap: 0.25, '& dt': { color: ds.ink2 }, '& dd': { m: 0, textAlign: 'right', fontVariantNumeric: 'tabular-nums' } }}>
-      {row('Ara toplam (KDV dahil)', fmtMoney(ticket.subtotal), { aria: 'Ara toplam' })}
-      {treat > 0 && row('İkram', `−${fmtMoney(treat)}`, { tone: ds.good })}
-      {promo > 0 && row('Promosyon', `−${fmtMoney(promo)}`, { tone: ds.good })}
-      {lineDisc > 0 && row('Kalem indirimleri', `−${fmtMoney(lineDisc)}`, { tone: ds.good })}
+      {row('Ara toplam (KDV dahil)', fmtMoney(ticket.subtotal, currency), { aria: 'Ara toplam' })}
+      {treat > 0 && row('İkram', `−${fmtMoney(treat, currency)}`, { tone: ds.good })}
+      {promo > 0 && row('Promosyon', `−${fmtMoney(promo, currency)}`, { tone: ds.good })}
+      {lineDisc > 0 && row('Kalem indirimleri', `−${fmtMoney(lineDisc, currency)}`, { tone: ds.good })}
       {ticket.discounts && ticket.discounts.length > 1 ? ticket.discounts.map((d, i) => (
         <Fragment key={d.id ?? i}>
-          {row(`${i + 1}. indirim (${d.name || discountLabel(d)})`, `−${fmtMoney(d.amount)}`, { tone: ds.good, aria: `${i + 1}. adisyon indirimi` })}
+          {row(`${i + 1}. indirim (${d.name || discountLabel(d, currency)})`, `−${fmtMoney(d.amount, currency)}`, { tone: ds.good, aria: `${i + 1}. adisyon indirimi` })}
         </Fragment>
-      )) : ticketDisc > 0 && row(`Adisyon indirimi (${discountLabel(ticket.discount!).replace(/^-/, '')})`, `−${fmtMoney(ticketDisc)}`, { tone: ds.good, aria: 'Adisyon indirimi' })}
+      )) : ticketDisc > 0 && row(`Adisyon indirimi (${discountLabel(ticket.discount!, currency).replace(/^-/, '')})`, `−${fmtMoney(ticketDisc, currency)}`, { tone: ds.good, aria: 'Adisyon indirimi' })}
       {svc > 0 &&
-        row(`Servis ücreti${ticket.serviceCharge ? ` (${serviceChargeText(ticket.serviceCharge)})` : ''}`, `+${fmtMoney(svc)}`, {
+        row(`Servis ücreti${ticket.serviceCharge ? ` (${serviceChargeText(ticket.serviceCharge, currency)})` : ''}`, `+${fmtMoney(svc, currency)}`, {
           aria: 'Servis ücreti',
           hint: ticket.serviceCharge?.guestCountMissing ? 'Kişi sayısı girilmedi; servis ücreti uygulanmadı.' : null,
         })}
-      {row('KDV (dahil)', fmtMoney(ticket.taxTotal), { aria: 'KDV' })}
+      {row('KDV (dahil)', fmtMoney(ticket.taxTotal, currency), { aria: 'KDV' })}
       {!!ticket.promotions?.length && (
         <Box sx={{ gridColumn: '1 / -1' }}>
-          <PromoNotes notes={ticket.promotions} />
+          <PromoNotes currency={currency} notes={ticket.promotions} />
         </Box>
       )}
     </Box>
@@ -145,7 +145,7 @@ export function TotalsBreakdown({ ticket }: { ticket: Pick<Ticket, 'subtotal' | 
 export const moneyText = (t: string) => t.replace(/(\d{1,3}(?:\.\d{3})*,\d{2})\s?(?:₺|TL)/g, '₺$1');
 
 /** "Neden bu indirim?": uygulanan promosyonlar tutarıyla, uygulanmayanlar nedeniyle (soluk). */
-export function PromoNotes({ notes }: { notes: NonNullable<Ticket['promotions']> }) {
+export function PromoNotes({ currency, notes }: { currency?: string; notes: NonNullable<Ticket['promotions']> }) {
   const ds = useDs();
   const ring = useFocusRing();
   const id = useId();
@@ -182,7 +182,7 @@ export function PromoNotes({ notes }: { notes: NonNullable<Ticket['promotions']>
                 )}
               </span>
               <Box component="span" sx={{ fontVariantNumeric: 'tabular-nums', color: n.applied ? ds.good : ds.ink3 }}>
-                {n.applied && n.amount > 0 ? `−${fmtMoney(n.amount)}` : '—'}
+                {n.applied && n.amount > 0 ? `−${fmtMoney(n.amount, currency)}` : '—'}
               </Box>
             </Box>
           ))}
@@ -193,7 +193,7 @@ export function PromoNotes({ notes }: { notes: NonNullable<Ticket['promotions']>
 }
 
 /** POS-4b: elle/kuponla seçilen kampanyalar (adisyon başında rozet); dokununca Kampanya / kupon penceresi. */
-export function SelectedPromotions({ notes, onOpen }: { notes: NonNullable<Ticket['promotions']>; onOpen?(): void }) {
+export function SelectedPromotions({ currency, notes, onOpen }: { currency?: string; notes: NonNullable<Ticket['promotions']>; onOpen?(): void }) {
   const ds = useDs();
   const picked = notes.filter((n) => n.selected);
   if (!picked.length) return null;
@@ -202,7 +202,7 @@ export function SelectedPromotions({ notes, onOpen }: { notes: NonNullable<Ticke
       {picked.map((n) => {
         const on = n.applied && n.amount > 0;
         const kind = n.mode === 'COUPON' ? 'Kupon' : 'Kampanya';
-        const text = `${kind}: ${n.name}${on ? ` −${fmtMoney(n.amount)}` : ' (uygulanmadı)'}`;
+        const text = `${kind}: ${n.name}${on ? ` −${fmtMoney(n.amount, currency)}` : ' (uygulanmadı)'}`;
         return (
           <li key={n.promotionId}>
             <Tooltip title={n.text ? moneyText(n.text) : text}>
@@ -228,7 +228,7 @@ const timeText = (iso: string) => {
 };
 
 /** İptal/zayi edilenler (katlanır). */
-export function RemovedList({ removed }: { removed: NonNullable<Ticket['removed']> }) {
+export function RemovedList({ currency, removed }: { currency?: string; removed: NonNullable<Ticket['removed']> }) {
   const ds = useDs();
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -243,7 +243,7 @@ export function RemovedList({ removed }: { removed: NonNullable<Ticket['removed'
         sx={{ width: '100%', justifyContent: 'space-between', px: 2, minHeight: 44, color: ds.ink2, fontSize: 14, fontWeight: 600 }}
       >
         <span>
-          İptal/zayi edilenler ({removed.length}) · {fmtMoney(total)}
+          İptal/zayi edilenler ({removed.length}) · {fmtMoney(total, currency)}
         </span>
         {open ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
       </ButtonBase>
@@ -255,7 +255,7 @@ export function RemovedList({ removed }: { removed: NonNullable<Ticket['removed'
                 {qtyText(r.quantity)} × {r.name}
               </Typography>
               <Typography variant="body2" sx={{ textDecoration: 'line-through', color: ds.ink3, fontVariantNumeric: 'tabular-nums' }}>
-                {fmtMoney(r.total)}
+                {fmtMoney(r.total, currency)}
               </Typography>
               <Typography variant="caption" sx={{ gridColumn: '1 / -1', color: ds.ink3 }}>
                 <Box component="span" sx={{ fontWeight: 700, color: r.kind === 'WASTE' ? ds.warn : ds.crit }}>
