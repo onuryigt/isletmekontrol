@@ -212,3 +212,48 @@ it('bağlantı sayfasında kişinin yetkisindeki her veri grubundan bir örnek s
   expect(screen.queryByDisplayValue('Dün ne sattık?')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Satış kopyala' })).toBeInTheDocument();
 });
+
+describe('dış asistan bağlama anlatımı', () => {
+  beforeEach(() => sessionStorage.clear());
+  const none = { ...list, items: [], totals: { ...list.totals, active: 0 } };
+  const oauth: AiConnection = { ...conn, id: 'k-9', name: 'Claude', clientKind: 'OAUTH', oauthPending: false };
+
+  it('hazırken üç koşulu yazar; adımlar bağlantı onaylanınca kendiliğinden son ekrana geçer', async () => {
+    let now: AiConnectionList = { ...none, items: [conn], totals: { ...none.totals, active: 1 } };
+    open({ 'GET /ai/connections': () => now });
+    expect(await screen.findByRole('region', { name: 'Bağlanmaya hazır' })).toHaveTextContent('Yeni bağlantı için yer var (1 / 10).');
+    fireEvent.click(screen.getByRole('button', { name: 'Claude için adım adım bağla' }));
+    const guide = await screen.findByRole('dialog', { name: 'Claude ile bağlama' });
+    expect(within(guide).getByLabelText('Sunucu adresi')).toHaveValue(`${window.location.origin}/api/mcp`);
+    expect(within(guide).getByRole('link', { name: 'Claude sayfasını aç' })).toHaveAttribute('target', '_blank');
+    // Onay ekranı açılmış ama tamamlanmamış bağlantı sayılmaz.
+    now = { ...now, items: [{ ...oauth, oauthPending: true }, conn] };
+    document.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(() => expect(screen.getAllByText(/tamamlanmadı/).length).toBeGreaterThan(0));
+    expect(screen.queryByRole('dialog', { name: 'Claude bağlandı' })).toBeNull();
+    now = { ...now, items: [oauth, conn] };
+    document.dispatchEvent(new Event('visibilitychange'));
+    const done = await screen.findByRole('dialog', { name: 'Claude bağlandı' });
+    expect(within(done).getByLabelText('Örnek soru')).toHaveValue('Dünkü ciro ne kadardı?');
+  });
+
+  it('ayar kapalıysa yönetici ayara gider, destek isteği konusu dolu açılır; adım adım bağlama çıkmaz', async () => {
+    const access = withAi(ownerAccess());
+    access.permissions.SUPPORT_CREATE = 'ACCOUNT';
+    open({ ...signedInRoutes(access), 'GET /ai': overview(false), 'GET /ai/connections': { ...none, connectionsEnabled: false } });
+    const box = await screen.findByRole('region', { name: 'Bağlanmak için eksik var' });
+    expect(box).toHaveTextContent('Dış asistan bağlantısı kapalı. Yapay zekâ ayarlarından açın.');
+    expect(box).not.toHaveTextContent('izniniz yok');
+    expect(within(box).getByRole('link', { name: 'Ayarı aç' })).toHaveAttribute('href', '/panel/yapay-zeka?sekme=ayarlar');
+    expect(within(box).getByRole('link', { name: 'Destek iste' }).getAttribute('href')).toMatch(/^\/panel\/destek\?yeni=1&.*konu=/);
+    expect(screen.queryByRole('button', { name: /adım adım bağla/ })).toBeNull();
+  });
+
+  it('izin yoksa ve sınır doluysa ikisini de söyler', async () => {
+    open({ 'GET /ai': { ...overview(false), canManage: false }, 'GET /ai/connections': { ...none, totals: { ...none.totals, active: 10 } } });
+    const box = await screen.findByRole('region', { name: 'Bağlanmak için eksik var' });
+    expect(box).toHaveTextContent('Asistan bağlama izniniz yok.');
+    expect(box).toHaveTextContent('Bağlantı sınırı doldu (10 / 10).');
+    expect(within(box).queryByRole('link', { name: 'Ayarı aç' })).toBeNull();
+  });
+});

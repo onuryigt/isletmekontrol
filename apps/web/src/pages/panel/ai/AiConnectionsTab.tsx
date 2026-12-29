@@ -49,10 +49,12 @@ import {
 } from '../../../lib/ai';
 import { fmtDate, fmtDateTime, fmtNumber } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
-import { useSession } from '../../../lib/session';
+import { useAccess, useSession } from '../../../lib/session';
 import { AiCallLog } from './AiCallLog';
 import { AiWriteLog } from './AiWriteLog';
 import { categoryBody, CategoryChoice, hasCategory, NO_CATEGORY, RenameDialog, WriteToolChoice, WriteToolsDialog } from './ConnectionPermissions';
+import { ConnectGuideDialog, GuideCards, Readiness } from './ConnectGuide';
+import { can } from '../../../lib/permissions';
 import { t, tx } from '../../../i18n';
 
 const STATUS_LABEL = { ACTIVE: tx('Etkin'), EXPIRED: tx('Süresi doldu'), REVOKED: tx('İptal edildi') } as const;
@@ -191,35 +193,15 @@ function CreateDialog({ open, from, onClose, maxDays, writeTools }: { open: bool
   );
 }
 
-const GUIDES = [
-  {
-    title: 'ChatGPT',
-    steps: [
-      tx('ChatGPT ayarlarında bağlayıcılar (connectors) bölümünü açın ve özel bağlayıcı ekleyin.'),
-      tx('Sunucu adresi olarak aşağıdaki gelişmiş bölümdeki adresi girin; kimlik doğrulamada OAuth seçin.'),
-      tx('Açılan onay ekranında veri gruplarını, yazma iznini ve süreyi seçip onaylayın. Anahtar kopyalamanız gerekmez.'),
-      tx('Sohbette "dünkü ciro ne kadardı?" gibi sorun; yanıt sizin yetkinizdeki veriden gelir.'),
-    ],
-  },
-  {
-    title: tx('Claude'),
-    steps: [
-      tx('Claude uygulamasında özel bağlayıcı olarak sunucu adresini ekleyin; onay ekranı açılır.'),
-      tx('Claude Code kullanıyorsanız gelişmiş bölümdeki tek satırlık komutu terminalde çalıştırın.'),
-      tx('Claude Desktop için yapılandırma dosyasına gelişmiş bölümdeki JSON parçasını ekleyin.'),
-      tx('Uygulamayı yeniden başlatın; araç listesinde "isletmekontrol" görünür.'),
-      tx('Sorularınızda işletme verisi gerektiğinde Claude bu araçları kendisi çağırır.'),
-    ],
-  },
-];
-
 export function AiConnectionsTab() {
   // Görüntüleme oturumunda sunucu yazmayı reddeder: düğmeler baştan kapalı gelir.
   const locked = !!useSession().view;
+  const { data: access } = useAccess();
   const [archived, setArchived] = useState(false);
   const [all, setAll] = useState(false);
   const list = useConnections({ all, archived });
   const [creating, setCreating] = useState(false);
+  const [guide, setGuide] = useState<'chatgpt' | 'claude' | null>(null);
   const [again, setAgain] = useState<AiConnection | null>(null);
   const [confirm, setConfirm] = useState<{ kind: 'revoke' | 'archive' | 'archiveInactive'; c?: AiConnection } | null>(null);
   const act = useAccountMutation((api, v: { kind: 'revoke' | 'archive' | 'archiveInactive'; id?: string }) => {
@@ -247,7 +229,11 @@ export function AiConnectionsTab() {
   return (
     <Stack spacing={3}>
       {locked && <Alert severity="info">{t('Salt okunur görüntüleme: bağlantılar ve öneriler burada değiştirilemez.')}</Alert>}
-      {!d.connectionsEnabled && <Alert severity="info">{t('Dış asistan bağlantısı yapay zekâ ayarlarında kapalı. Var olan bağlantılar şu an çalışmaz.')}</Alert>}
+      {!d.connectionsEnabled && (!external || locked || d.items.length > 0) && <Alert severity="info">{t('Dış asistan bağlantısı yapay zekâ ayarlarında kapalı. Var olan bağlantılar şu an çalışmaz.')}</Alert>}
+      {external && !locked && (
+        <Readiness list={d} canConnect={external.canConnect} settingsPath={overview?.canManage ? '/panel/yapay-zeka?sekme=ayarlar' : undefined}
+          supportPath={can(access, 'SUPPORT_CREATE') ? `/panel/destek?${new URLSearchParams({ yeni: '1', sayfa: '/panel/yapay-zeka?sekme=baglantilar', konu: t('Dış asistan bağlama') })}` : undefined} />
+      )}
 
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, md: 4 }}>
@@ -446,21 +432,7 @@ export function AiConnectionsTab() {
         )}
       </SectionCard>}
 
-      <Grid container spacing={2}>
-        {GUIDES.map((g) => (
-          <Grid key={g.title} size={{ xs: 12, md: 6 }}>
-            <SectionCard title={t('{asistan} ile bağlama', { asistan: g.title })}>
-              <Box component="ol" sx={{ pl: 2.5, m: 0 }}>
-                {g.steps.map((s) => (
-                  <Typography key={s} component="li" variant="body2" sx={{ mb: 0.75 }}>
-                    {t(s)}
-                  </Typography>
-                ))}
-              </Box>
-            </SectionCard>
-          </Grid>
-        ))}
-      </Grid>
+      <GuideCards onStart={canCreate && external ? setGuide : undefined} />
 
       {examples.length > 0 && (
         <SectionCard title={t('Örnek sorular')} subtitle={t('Bağladıktan sonra asistana bunlar gibi sorabilirsiniz. Yanıt sizin yetkinizdeki veriden gelir.')}>
@@ -493,6 +465,7 @@ export function AiConnectionsTab() {
         onClose={() => setConfirmWrite(null)}
       />
       <CreateDialog open={creating} onClose={() => setCreating(false)} maxDays={d.maxDays} writeTools={external?.writeTools} />
+      {guide && <ConnectGuideDialog guideKey={guide} known={d.items.map((c) => c.id)} question={examples.some((p) => p.category === 'SALES') ? t('Dünkü ciro ne kadardı?') : examples[0]?.question ?? t('Dünkü ciro ne kadardı?')} copyField={(label, value) => <CopyField label={label} value={value} />} onClose={() => setGuide(null)} />}
       {again && <CreateDialog open from={again} onClose={() => setAgain(null)} maxDays={d.maxDays} writeTools={external?.writeTools} />}
       {renaming && <RenameDialog c={renaming} onClose={() => setRenaming(null)} />}
       {writing && external && <WriteToolsDialog c={writing} tools={external.writeTools} onClose={() => setWriting(null)} />}
