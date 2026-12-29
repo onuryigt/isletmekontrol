@@ -479,4 +479,53 @@ describe('tam sayfa alış faturası', () => {
     await waitFor(() => expect(api.find('POST', `/finance/e-belge/incoming/${INCOMING_ID}/link`)).toHaveLength(1));
     expect(api.find('POST', `/finance/e-belge/incoming/${INCOMING_ID}/link`)[0].body).toEqual({ invoiceId: 'i9' });
   });
+
+  // İki pencere ve dört seçim: yüklü makinede varsayılan süreye sığmaz.
+  it('kartı olmayan tedarikçi okunan bilgiyle açılıp seçilir, eşleşmeyen kalemden stok kartı açılır', async () => {
+    const user = userEvent.setup();
+    const a = access();
+    const manager = { ...a, permissions: { ...a.permissions, STOCK_MANAGE: 'ACCOUNT' } } as MyAccess;
+    const draft = { currency: 'TRY', documentNo: 'YN-1', documentDate: '2026-12-01', dueDate: null, supplierName: 'Yeni Gıda', supplierTaxId: '4810058590', isReturn: false, lines: [{ productName: 'Bal 1 kg', quantity: 2, unit: 'kg', unitPrice: 30000, vatRate: 20, vatIncluded: false, discount: 0 }], expectedTotal: null, rounding: 0, discount: 0, warnings: [] }; // i18n-ignore: test verisi
+    let cards: object[] = [];
+    const party = { id: 'p-yeni', name: 'Yeni Gıda', isSupplier: true, isCustomer: false, paymentTermDays: null }; // i18n-ignore: test verisi
+    const { api } = renderApp('/panel/finans/faturalar/yeni?tur=alis', {
+      ...signedIn,
+      routes: {
+        ...formRoutes(manager, false),
+        'GET /finance/ledger/scope': { ...scope, businesses: [{ ...scope.businesses[0], currency: 'TRY' }] },
+        'POST /finance/e-belge/upload': reply(201, { incoming: incoming({ currency: 'TRY' }), draft, party: null }),
+        'POST /finance/line-matches/resolve': { lines: [{ match: null }] },
+        'POST /finance/parties': reply(201, party),
+        'GET /stock/products/lookup': () => ({ items: cards, units: [{ id: 'u-kg', name: 'Kilogram', abbreviation: 'kg', family: 'WEIGHT', ratio: 1000 }] }),
+        'GET /stock/units': { items: [{ id: 'u-kg', name: 'Kilogram', abbreviation: 'kg', family: 'WEIGHT', ratio: 1000, archived: false }] },
+        'GET /stock/categories': { items: [{ id: 'c1', name: 'Kuru', businessId: BUSINESS_ID }] },
+        'GET /stock/meta': { productTypes: [{ key: 'RAW', label: 'Hammadde' }] }, // i18n-ignore: test verisi
+        'POST /stock/products': () => { cards = [{ id: 'p-bal', name: 'Bal 1 kg', code: 'STK-9', unitId: 'u-kg', displayUnitId: null, family: 'WEIGHT' }]; return reply(201, { id: 'p-bal', name: 'Bal 1 kg', unit: { id: 'u-kg' }, displayUnit: null }); },
+      },
+    });
+    fireEvent.change(await screen.findByLabelText('e-Fatura XML dosyası'), { target: { files: [new File(['<Invoice/>'], 'f.xml', { type: 'text/xml' })] } });
+    await user.click(await screen.findByRole('button', { name: 'Yeni Gıda için tedarikçi kartı aç' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Tedarikçi ekle' });
+    expect(within(dialog).getByLabelText(/Firma adı/)).toHaveValue('Yeni Gıda');
+    expect(within(dialog).getByLabelText('VKN ya da TCKN')).toHaveValue('4810058590');
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: /^Tedarikçi/ })).toHaveValue('Yeni Gıda'));
+    expect(api.find('POST', '/finance/parties')[0].body).toMatchObject({ businessId: BUSINESS_ID, name: 'Yeni Gıda', taxId: '4810058590', isSupplier: true });
+    expect(screen.queryByText(/tedarikçi kartı bulunamadı/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Yeni Gıda için tedarikçi kartı aç' })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole('combobox', { name: /Stoğa giriş deposu/ }));
+    await user.click(await screen.findByRole('option', { name: /Ana depo/ }));
+    await user.click(await screen.findByRole('button', { name: 'Bal 1 kg için stok kartı aç' }));
+    const card = await screen.findByRole('dialog', { name: 'Ürün kartı ekle' });
+    expect(within(card).getByLabelText(/^Ürün adı/)).toHaveValue('Bal 1 kg');
+    await user.click(within(card).getByRole('combobox', { name: /Kategori/ }));
+    await user.click(await screen.findByRole('option', { name: 'Kuru' }));
+    await user.click(within(card).getByRole('combobox', { name: /^Stok birimi/ }));
+    await user.click(await screen.findByRole('option', { name: /Kilogram/ }));
+    await user.click(within(card).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: /1. kalemin stok kartı/ })).toHaveValue('Bal 1 kg'));
+    expect(api.find('POST', '/finance/invoices')).toHaveLength(0);
+  }, 20_000);
 });
