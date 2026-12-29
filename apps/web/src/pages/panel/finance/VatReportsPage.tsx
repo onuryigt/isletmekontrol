@@ -227,7 +227,11 @@ function Report({ side }: { side: 'SUPPLIER' | 'CUSTOMER' }) {
 
 /** `copyOf` verilirse oranı ondan alan yeni grup açılır; ad değiştirilebilir, sıra sona eklenir. */
 function GroupDialog({ group, copyOf, businessId, onClose }: { group: VatGroup | null; copyOf?: VatGroup | null; businessId: string; onClose(): void }) {
-  const [name, setName] = useState(group?.name ?? (copyOf ? copyName(copyOf.name) : ''));
+  const [typed, setName] = useState<string | null>(group?.name ?? null);
+  // Sunucu arşivdeki adı da dolu sayar: öneri bütün adlara bakar.
+  const all = useVatGroups(copyOf ? businessId : '', true);
+  const waiting = !!copyOf && typed === null && all.isFetching;
+  const name = typed ?? (copyOf ? copyName(copyOf.name, all.data?.items.filter((g) => g.businessId === businessId).map((g) => g.name)) : '');
   const [rate, setRate] = useState(String((group ?? copyOf)?.rate ?? 20));
   const [sortOrder, setSortOrder] = useState(group ? String(group.sortOrder) : '');
   const [error, setError] = useState<string | null>(null);
@@ -261,7 +265,7 @@ function GroupDialog({ group, copyOf, businessId, onClose }: { group: VatGroup |
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{translate('Vazgeç')}</Button>
-        <Button variant="contained" onClick={submit} disabled={save.isPending}>
+        <Button variant="contained" onClick={submit} disabled={save.isPending || waiting}>
           {translate('Kaydet')}
         </Button>
       </DialogActions>
