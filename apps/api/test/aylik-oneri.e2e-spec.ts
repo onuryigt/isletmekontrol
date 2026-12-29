@@ -170,6 +170,7 @@ describe('ay sonu önerisi', () => {
       const saved = (await api(p).get(`/ai/conversations/${a.body.conversationId}`).expect(200)).body;
       expect(saved.title).toContain('Ekim 2026');
       expect(saved.messages.at(-1)).toMatchObject({ credits: 13, content: expect.stringContaining('Ciro önceki aya göre %40 düştü') });
+      expect(saved.messages.at(-1).table.columns).toEqual(['Gösterge', 'Ekim 2026', 'Eylül 2026']);
       expect(saved.messages.at(-1).table.rows[0]).toEqual(['Net ciro', tl(60_000), tl(100_000)]);
       // Kişinin kendi istediği öneri için bildirim gitmez; aylık gönderim ayarına dokunulmaz.
       expect(await notices(p)).toEqual([]);
