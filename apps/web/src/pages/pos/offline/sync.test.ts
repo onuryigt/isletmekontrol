@@ -916,6 +916,27 @@ describe('eşitleyici (sync)', () => {
     expect(s.srv.tickets.get(id)!.lines[0].quantity).toBe(3);
   });
 
+  it.each([true, false])('başka kasanın adisyon notu kuyruktaki eski notla ezilmez (güncel sürüm biliniyor: %s)', async known => {
+    const s = setup();
+    const { id } = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    s.flags.offline = true;
+    const e = await s.engine.enqueue(s.base({
+      ticketId: id, cmd: { type: 'SET_TICKET_NOTE', ticketNote: 'Acele' }, base: { note: null },
+    }));
+    s.srv.edit(id, t => ({ ...t, ticketNote: 'Fındık alerjisi' }));
+    if (known) s.engine.noteTicket(s.srv.tickets.get(id)!);
+    s.flags.offline = false;
+    await s.engine.drain();
+    expect(s.srv.calls.filter(c => c.startsWith('command SET_TICKET_NOTE'))).toHaveLength(known ? 0 : 1);
+    expect(s.outbox.find(e.seq)?.conflict).toMatchObject({ options: ['keep_server'] });
+    await s.engine.resolve(e.seq, 'keep_server');
+    await s.engine.drain();
+    expect(s.outbox.size).toBe(0);
+    expect(s.srv.tickets.get(id)?.ticketNote).toBe('Fındık alerjisi');
+  });
+
   it('kalem başka cihazda değişti ve istemci güncel sürümü (canlı akıştan) zaten biliyor: komut gönderilmeden çakışma (üzerine yazılmaz)', async () => {
     const s = setup();
     const { id } = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }]);

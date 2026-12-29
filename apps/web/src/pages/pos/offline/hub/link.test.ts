@@ -1452,6 +1452,28 @@ describe('ana kasa: kesintide mutfak fişi', () => {
 });
 
 describe('ana kasa: kilit ekranında eşitleme', () => {
+  it('notun ilk hali biliniyorsa kilit ekranında yalnız sürümle üzerine yazılmaz', async () => {
+    const clock = { t: Date.now() };
+    const cloud = fakeCloud();
+    const id = '55555555-5555-4555-8555-555555555555';
+    cloud.tickets.set(id, { id, number: 1, version: 4, status: 'OPEN', lines: [], ticketNote: 'Alerji' } as unknown as Ticket);
+    cloud.transport.hubTickets = async () => ({ tickets: [{ id, version: 4, status: 'OPEN' }] });
+    const hub = device({ role: 'hub', cloud, clock, engineClock: clock, token: null });
+    await hub.outbox.ready;
+    await hub.link.refresh();
+    const e = await hub.engine.enqueue({ ...entry({ ticketId: id, cmd: { type: 'SET_TICKET_NOTE', ticketNote: 'Acele' } }),
+      base: { note: null }, origin: { ...ORIGIN }, relayed: true });
+    hub.flags.offline = false;
+    await hub.engine.drain();
+    expect(cloud.applied).toEqual([]);
+    expect(hub.outbox.byOp(e.opId)?.lastError?.code).toBe('HUB_READ_NEEDS_STAFF');
+    hub.engine.noteTicket(cloud.tickets.get(id)!);
+    clock.t += 120_000;
+    await hub.engine.drain();
+    expect(cloud.applied).toEqual([]);
+    expect(hub.outbox.byOp(e.opId)?.conflict?.options).toEqual(['keep_server']);
+  });
+
   it('kimse girişli değilken adisyon sürümü terminal kimliğiyle sorulur (yalnız sürüm); aktarım personelsiz sürer', async () => {
     const clock = { t: Date.now() };
     const cloud = fakeCloud();

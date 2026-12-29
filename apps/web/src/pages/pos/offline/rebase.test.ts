@@ -166,3 +166,14 @@ it.each([{ tickets: [{ id: 'secret', number: 42, hidden: true }] }, { ticket: { 
   expect(result).toMatchObject({ action: 'conflict', conflict: { options: ['to_new_ticket', 'discard'], message: 'Masa başka cihazda açıldı.' } });
   expect(JSON.stringify(result)).not.toContain('secret');
 });
+
+it('adisyon notu yalnız başlangıçtaki not değişmediyse güncel sürüme taşınır', () => {
+  const cmd = { type: 'SET_TICKET_NOTE', ticketNote: null } as const;
+  const run = (note: string | null, current: string | null) => rebase(
+    { kind: 'COMMAND', cmd, base: { note } },
+    err(409, 'TICKET_VERSION', { ticket: { ...ticket(), ticketNote: current } }), opts);
+  expect(run('Acele', 'Acele').action).toBe('resend');
+  expect(run('Acele', null).action).toBe('conflict');
+  expect(run(null, 'Alerji').action).toBe('conflict');
+  expect(run('Acele', 'Alerji').action).toBe('conflict');
+});

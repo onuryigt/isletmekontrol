@@ -76,7 +76,7 @@ type Flow =
   | { kind: 'openPrice'; item: SaleItem; suggested: number; resolve(price: number | null): void }
   | { kind: 'pick'; mode: MoveMode; lines?: LinePick[] }
   | { kind: 'confirm'; mode: MoveMode; target: MoveTarget; lines?: LinePick[] }
-  | { kind: 'note' }
+  | { kind: 'note'; id: string; member: string; initial: string | null }
   // ---- POS-4b ----
   | { kind: 'promo' }
   | { kind: 'campaign'; itemName: string; choices: ManualPromotion[] }
@@ -244,10 +244,17 @@ export function useTicketOps(d: TicketOpsDeps) {
   }, [d.online, d.membershipId, d.server?.id]);
   const close = useCallback(() => setFlow(null), []);
 
+  const openTicketNote = useCallback(() => {
+    const { server, membershipId } = depsRef.current;
+    if (server) setFlow({ kind: 'note', id: server.id, member: membershipId, initial: server.ticketNote ?? null });
+  }, []);
+
   // Adisyon değişince açık kalem menüsü eski kalemi göstermesin.
   useEffect(() => {
     if (flow?.kind === 'line' && !d.server?.lines.some((l) => l.id === flow.line.id)) setFlow(null);
-  }, [d.server, flow]);
+    if (flow?.kind === 'note' && (flow.id !== d.server?.id || flow.member !== d.membershipId ||
+      flow.initial !== (d.server.ticketNote ?? null))) setFlow(null);
+  }, [d.server, d.membershipId, flow]);
 
   /** Komutu gönderir; onay gerekirse onay penceresi sonucunu bekler (vazgeçilirse null). */
   const exec = useCallback(async (cmd: TicketCommand, summary: string | null = null): Promise<Ticket | null> => {
@@ -570,7 +577,7 @@ export function useTicketOps(d: TicketOpsDeps) {
         case 'MOVE_LINES':
           return setFlow({ kind: 'pick', mode: 'MOVE_LINES', lines: [] });
         case 'NOTE':
-          return setFlow({ kind: 'note' });
+          return openTicketNote();
         case 'LOYALTY':
           setFlow(null);
           return depsRef.current.onLoyalty?.();
@@ -591,7 +598,7 @@ export function useTicketOps(d: TicketOpsDeps) {
           return setFlow({ kind: 'mobileGift' });
       }
     },
-    [direct, removeServiceCharge, cancelTicket, runUndo, applyService],
+    [direct, removeServiceCharge, cancelTicket, runUndo, applyService, openTicketNote],
   );
 
   // ---- Taşıma / birleştirme ----
@@ -752,7 +759,7 @@ export function useTicketOps(d: TicketOpsDeps) {
         }}
       />
     );
-  } else if (flow?.kind === 'note' && server) {
+  } else if (flow?.kind === 'note' && server && flow.id === server.id && flow.member === d.membershipId && flow.initial === (server.ticketNote ?? null)) {
     layer = (
       <TicketNoteDialog
         number={server.number}
@@ -760,6 +767,9 @@ export function useTicketOps(d: TicketOpsDeps) {
         presets={d.notePresets}
         onClose={close}
         onSubmit={async (note) => {
+          const current = depsRef.current;
+          if (flow.id !== current.server?.id || flow.member !== current.membershipId ||
+            flow.initial !== (current.server.ticketNote ?? null)) return;
           const t = await exec({ type: 'SET_TICKET_NOTE', ticketNote: note }).catch((err) => {
             report(err);
             return null;
@@ -1003,7 +1013,7 @@ export function useTicketOps(d: TicketOpsDeps) {
     isDraft,
     dialogOpen: !!flow || !!pending,
     openLine: (line: ViewLine) => setFlow({ kind: 'line', line }),
-    openTicketNote: () => setFlow({ kind: 'note' }),
+    openTicketNote,
     openTicketMenu: () => setFlow({ kind: 'ticket' }),
     openRemove,
     cancelTicket,
