@@ -10,7 +10,7 @@ import { FormEvent, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import type { Business } from '../../api/types';
-import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { can, scopeOf } from '../../lib/permissions';
 import { StatTile } from '../../components/ui';
 import { useAccountMutation, useBranches, useBusinesses, useMembers } from '../../lib/queries';
@@ -278,9 +278,6 @@ export function BusinessesPage() {
 }
 
 function BusinessDialog({ business, onClose }: { business: Business | null; onClose(): void }) {
-  const [confirmCurrency, setConfirmCurrency] = useState(false);
-  // Yeni işletme lirayla açılır; önceden başka birimle açılmış olan kendi biriminde kalır ya da liraya döner.
-  const currencies = [...new Set([business?.currency ?? 'TRY', 'TRY'])];
   const [f, setF] = useState<Form>(business ? toForm(business) : EMPTY);
   const save = useAccountMutation<Form>(
     (api, form) => (business ? api.patch(`/businesses/${business.id}`, businessBody(form, true)) : api.post('/businesses', businessBody(form, false))),
@@ -293,7 +290,6 @@ function BusinessDialog({ business, onClose }: { business: Business | null; onCl
   function submit(e: FormEvent) {
     e.preventDefault();
     if (save.isPending || f.name.trim().length < 2) return;
-    if (business && business.currency !== f.currency) return setConfirmCurrency(true);
     save.mutate(f, { onSuccess: onClose });
   }
 
@@ -342,17 +338,8 @@ function BusinessDialog({ business, onClose }: { business: Business | null; onCl
               <TextField label={t('Telefon')} type="tel" value={f.phone ?? ''} onChange={set('phone')} fullWidth />
               <TextField label={t('İletişim e-postası')} type="email" value={f.contactEmail ?? ''} onChange={set('contactEmail')} fullWidth />
             </Stack>
-            {currencies.length > 1 ? (
-              <TextField select label={t('Para birimi')} value={f.currency} onChange={set('currency')}>
-                {currencies.map((c) => (
-                  <MenuItem key={c} value={c}>
-                    {currencyName(c)}
-                  </MenuItem>
-                ))}
-              </TextField>
-            ) : (
-              <TextField label={t('Para birimi')} value={currencyName('TRY')} slotProps={{ input: { readOnly: true } }} />
-            )}
+            {/* Yeni işletme lirayla açılır; açılmış işletmenin birimi değişmez, sunucu liraya dönüşü de reddeder. */}
+            <TextField label={t('Para birimi')} value={currencyName(f.currency)} slotProps={{ input: { readOnly: true } }} />
           </Stack>
         </DialogContent>
         <DialogActions>
@@ -362,19 +349,6 @@ function BusinessDialog({ business, onClose }: { business: Business | null; onCl
           </Button>
         </DialogActions>
       </form>
-      {business && confirmCurrency && (
-        <ConfirmDialog
-          open
-          title={t('Para birimi değişsin mi?')}
-          text={t('{old} → {next}. Eski satışlar eski para biriminde kalır. Tutarlar çevrilmez. İki dönemi kapsayan raporlarda tek toplam gösterilmez. Tanımlı döviz kurları kapanır; yeniden girmeniz gerekir.', { old: business.currency, next: f.currency })}
-          confirmLabel={t('Kaydet')}
-          onClose={() => setConfirmCurrency(false)}
-          onConfirm={() => {
-            setConfirmCurrency(false);
-            save.mutate(f, { onSuccess: onClose });
-          }}
-        />
-      )}
     </Dialog>
   );
 }
