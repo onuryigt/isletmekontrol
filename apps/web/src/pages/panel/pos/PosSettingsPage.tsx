@@ -124,19 +124,20 @@ function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onD
   }, [params, data.business.id]);
   const ds = useDs();
   const tips = useTipDraft();
+  const [invalidNumber, setInvalidNumber] = useState<string>();
   const [layer, setLayer] = useState<Layer>(data.settings);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const save = useAccountMutation((api, settings: Layer) => api.put<PosSettingsAdmin>('/pos/settings', { businessId: data.business.id, settings: businessBody(settings, data.settings) }), POS_SETTINGS_INVALIDATE);
   const saving = useRef(false);
   function saveSettings() {
-    if (saving.current || save.isPending) return;
+    if (invalidNumber !== undefined || saving.current || save.isPending) return;
     saving.current = true;
     save.mutate(layer, {
       onSuccess: r => { tips.setText(undefined); setLayer(r.settings); setSavedAt(new Date().toISOString()); },
       onSettled: () => { saving.current = false; },
     });
   }
-  const dirty = !!tips.problem || !sameLayer(layer, data.settings);
+  const dirty = invalidNumber !== undefined || !!tips.problem || !sameLayer(layer, data.settings);
   const nextNames = cleanOrderTypes(layer.orderTypes ?? []);
   const removed = data.settings.orderTypes?.filter(name => !nextNames.includes(name)) ?? [];
   const checkButtons = !!layer.payButtons?.length && !sameLayer({ payButtons: layer.payButtons }, { payButtons: data.settings.payButtons });
@@ -158,7 +159,7 @@ function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onD
         </Typography>
       )}
       <div ref={editor}>
-        <SettingsEditor tips={tips} layer={layer} inherited={data.defaults} parent="default" keys={data.keys} onChange={setLayer} disabled={save.isPending} />
+        <SettingsEditor numberDraft={{ invalid: invalidNumber, setInvalid: setInvalidNumber }} tips={tips} layer={layer} inherited={data.defaults} parent="default" keys={data.keys} onChange={setLayer} disabled={save.isPending} />
         {data.keys.includes('payButtons') && <PayButtonsEditor businessId={data.business.id} buttons={layer.payButtons ?? []}
           disabled={save.isPending} onChange={payButtons => setLayer(prev => ({ ...prev, payButtons }))} />}
       </div>
@@ -170,10 +171,10 @@ function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onD
             {t('Kaydederseniz şu adlara bağlı fiyatlar ve kampanyalar yeni adlara aktarılmaz: {adlar}.', { adlar: removed.join(', ') })}
           </Alert>
         )}
-        <Button disabled={!dirty || save.isPending} onClick={() => { tips.setText(undefined); setLayer(data.settings); }}>
+        <Button disabled={!dirty || save.isPending} onClick={() => { tips.setText(undefined); setInvalidNumber(undefined); setLayer(data.settings); }}>
           {t('Vazgeç')}
         </Button>
-        <Button variant="contained" disabled={!dirty || !!problem || !!tips.problem || (checkButtons && !methods.data) || save.isPending} onClick={saveSettings}>
+        <Button variant="contained" disabled={!dirty || invalidNumber !== undefined || !!problem || !!tips.problem || (checkButtons && !methods.data) || save.isPending} onClick={saveSettings}>
           {t('Ayarları kaydet')}
         </Button>
       </Stack>
