@@ -1,3 +1,4 @@
+import { additionalText, isAdditionalLocale, type AdditionalLocale } from './terminalAdditional';
 import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
@@ -834,9 +835,12 @@ const words: Record<string, [string, string, string, string, string, string]> = 
 /** `{ad}` yerlerini doldurur. */
 export const fillWords = (text: string, vars: Record<string, string>) => text.replace(/\{(\w+)\}/g, (all, k: string) => vars[k] ?? all);
 
-export function translate(language: PosLanguage, tr: string, english: string): string {
+export function translate(language: PosLanguage | AdditionalLocale, tr: string, english: string): string {
   if (language === 'tr') return tr;
   if (language === 'en') return english;
+  if (isAdditionalLocale(language)) {
+    return additionalText(language, english) ?? english;
+  }
   const index = { nl: 0, ru: 1, uz: 2, pl: 3, ro: 4, sr: 5 }[language];
   return words[english]?.[index] ?? tr;
 }

@@ -1,3 +1,4 @@
+import { additionalLocales, additionalText, isAdditionalLocale } from './terminalAdditional';
 import { expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
 import { createPosApi, type PosApi } from './posApi';
@@ -107,11 +108,12 @@ it.each([
   expect(kitchenPost).toHaveBeenCalledOnce();
 });
 
-it.each(POS_LANGUAGES)('baskı uyarıları ve başarı mesajları eksiksiz ve ayırt edilebilir (%s)', language => {
+it.each([...POS_LANGUAGES, ...additionalLocales])('baskı uyarıları ve başarı mesajları eksiksiz ve ayırt edilebilir (%s)', language => {
   const labels = [...source.matchAll(/\btr\('([^']+)',\s*'([^']+)'\)/g)];
   expect(labels.length).toBeGreaterThanOrEqual(9);
   const translated = labels.map(([, tr, en]) => {
     const text = translate(language, tr, en);
+    if (isAdditionalLocale(language)) expect(additionalText(language, en)).toBe(text);
     expect(text.trim()).not.toBe('');
     if (language !== 'tr') expect(text).not.toBe(tr);
     return text;
