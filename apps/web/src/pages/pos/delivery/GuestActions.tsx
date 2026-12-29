@@ -9,7 +9,7 @@ type Payment = { amount: number; points: number; remaining: number; paid: boolea
 type OrderState = { number: string; status: string };
 type TrackingResult = OrderState & { payment?: (Payment & { refunded: number }) | null };
 export type Receipt = OrderState & { id: string; orderNumber?: string; loyalty?: Payment };
-export function Tracking({ receipt, api, session, reset, lang = 'tr' }: { lang?: string; receipt: Receipt; api: Client; session: string; reset?: () => void }) {
+export function Tracking({ currency, receipt, api, session, reset, lang = 'tr' }: { currency?: string; lang?: string; receipt: Receipt; api: Client; session: string; reset?: () => void }) {
   const w = guestWords(lang);
   const stages: Record<string, string> = {
     PENDING: w.pending, APPROVED: w.approved, REJECTED: w.rejected, QUEUED: w.queued,
@@ -53,10 +53,10 @@ export function Tracking({ receipt, api, session, reset, lang = 'tr' }: { lang?:
     {orderNumber && orderNumber !== current.number && <p>{w.billNo} · {orderNumber}</p>}
     <strong>{stages[current.status]}</strong>
     {offline && w.retryStatus}
-    {reset && refunded > 0 && <p>{w.refund} · {fmtMoney(refunded)}</p>}
+    {reset && refunded > 0 && <p>{w.refund} · {fmtMoney(refunded, currency)}</p>}
     {reset && !ended && <>
-      {!!payment?.amount && <p>{w.paidPoints} · {fmtMoney(payment.amount)}</p>}
-      {payment && !payment.paid && payment.remaining > 0 && <p><strong>{w.dueCounter} · {fmtMoney(payment.remaining)}</strong></p>}
+      {!!payment?.amount && <p>{w.paidPoints} · {fmtMoney(payment.amount, currency)}</p>}
+      {payment && !payment.paid && payment.remaining > 0 && <p><strong>{w.dueCounter} · {fmtMoney(payment.remaining, currency)}</strong></p>}
       <p>{w.watchNumber}{!receipt.loyalty && tracked?.payment === undefined ? ' ' + w.payCounter : ''}</p>
       {payment?.paid && !refunded && <p>{w.paidFull}</p>}
     </>}

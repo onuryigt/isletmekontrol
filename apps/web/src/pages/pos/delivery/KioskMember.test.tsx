@@ -333,3 +333,12 @@ it('puan arada değişirse sipariş yazılmaz, üye yeni tutarı görüp yeniden
   expect(screen.getByText('Ödemeniz tamamlandı, kasaya gitmeniz gerekmez.')).toBeVisible();
   expect(screen.queryByText(/Ödemeyi kasada/)).toBeNull();
 });
+
+it('döviz kullanan işletmede puan tutarı alanı doğru birimi belirtir', async () => {
+  render(<GuestMenu menu={{ ...menuOf(BOTH), currency: 'EUR' }} api={kiosk().api} reset={vi.fn()} />);
+  click('Burger · Sepete ekle');
+  await bySms();
+  fireEvent.click(await (await box()).findByRole('checkbox', { name: /Puanımı kullan/ }));
+  expect(screen.getByRole('textbox', { name: /Kullanılacak tutar/ })).toHaveAccessibleName('Kullanılacak tutar (EUR)');
+  expect(document.body).not.toHaveTextContent('₺');
+});

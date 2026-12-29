@@ -262,9 +262,9 @@ export function bpOf(text: string): number | null {
 }
 
 /** Bakiyenin programa göre okunuşu: "4 damga", "12,50 TL puan". */
-export function balanceLabel(type: ProgramType | null | undefined, balance: number): string {
+export function balanceLabel(type: ProgramType | null | undefined, balance: number, currency?: string): string {
   if (type === 'STAMP') return translate('{n} damga', { n: numberFormat().format(balance) });
-  if (type === 'POINTS') return translate('{puan} puan', { puan: fmtMoney(balance) });
+  if (type === 'POINTS') return translate('{puan} puan', { puan: fmtMoney(balance, currency) });
   return '–';
 }
 
