@@ -76,7 +76,8 @@ function Details({ a }: { a: AiWriteAction }) {
 }
 
 export function AiWriteLog() {
-  const { api } = useSession();
+  const { api, view } = useSession();
+  const locked = !!view;
   const [all, setAll] = useState(false);
   const [status, setStatus] = useState<WriteStatus | ''>('');
   const [page, setPage] = useState(1);
@@ -229,10 +230,10 @@ export function AiWriteLog() {
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                     {a.status === 'PENDING' && (
                       <>
-                        <Button size="small" variant="contained" onClick={() => setConfirm({ act: 'approve', a })}>
+                        <Button size="small" variant="contained" disabled={locked} onClick={() => setConfirm({ act: 'approve', a })}>
                           {t('Onayla')}
                         </Button>
-                        <Button size="small" onClick={() => setConfirm({ act: 'reject', a })}>
+                        <Button size="small" disabled={locked} onClick={() => setConfirm({ act: 'reject', a })}>
                           {t('Reddet')}
                         </Button>
                       </>
@@ -243,7 +244,7 @@ export function AiWriteLog() {
                       </Button>
                     )}
                     {canUndo(a) && (
-                      <Button size="small" color="error" onClick={() => setConfirm({ act: 'undo', a })}>
+                      <Button size="small" color="error" disabled={locked} onClick={() => setConfirm({ act: 'undo', a })}>
                         {t('Geri al')}
                       </Button>
                     )}
