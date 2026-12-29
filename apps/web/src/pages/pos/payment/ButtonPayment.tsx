@@ -173,6 +173,11 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
           });
           if (!result) return null;
         }
+        // Önceden uygulanmış indirim yukarıda komut göndermeden döner.
+        // Yeni bir indirim veya servis komutu ise adisyon sürümünü ilerletir.
+        if (!result || result.id !== opened.id || !Number.isSafeInteger(result.version) || result.version <= opened.version) {
+          throw new UserError(t('Adisyon değişti. Önceki adımları kontrol edin.', 'Ticket changed. Review completed steps.'));
+        }
         changed = true;
         if (!await waitForTicket(result)) throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
         return result;

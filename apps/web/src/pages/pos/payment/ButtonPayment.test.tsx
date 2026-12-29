@@ -675,3 +675,25 @@ it('indirim reddi meşgul durumundan önce gelirse onay kaybolmaz ve yanlış PI
   expect(runPay).not.toHaveBeenCalled();
   expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
 });
+
+it.each(['indirim', 'servis', 'yönetici onayı', 'sürümsüz', 'önceki sürüm', 'başka adisyon'])('komut sonrası eski adisyon yanıtı ile tahsilat başlatmaz (%s)', async scenario => {
+  const { run, runPay, notify } = scenario === 'yönetici onayı'
+    ? await discountApproval()
+    : await beforePayment(scenario !== 'servis'
+      ? { type: 'DISCOUNT', discountId: 'meal' } : { type: 'SERVICE_CHARGE', action: 'APPLY' });
+  run.mockResolvedValueOnce(scenario === 'sürümsüz' ? { ...ticket, version: undefined }
+    : scenario === 'önceki sürüm' ? { ...ticket, version: ticket.version - 1 }
+    : scenario === 'başka adisyon' ? { ...discounted, id: 'other' } : ticket);
+  if (scenario === 'yönetici onayı') {
+    const dialog = within(screen.getByRole('dialog', { name: 'Yönetici onayı' }));
+    for (const key of '2468') fireEvent.click(dialog.getByRole('button', { name: key }));
+    await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Onayla' })); });
+  } else {
+    const accept = await screen.findByRole('button', { name: 'Devam et' });
+    await act(async () => { fireEvent.click(accept); });
+  }
+  expect(run.mock.calls.at(-1)?.[0].type).toBe(scenario === 'servis' ? 'SERVICE_CHARGE' : 'DISCOUNT');
+  expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  await waitFor(() => expect(notify).toHaveBeenCalled());
+  expect(runPay).not.toHaveBeenCalled();
+});
