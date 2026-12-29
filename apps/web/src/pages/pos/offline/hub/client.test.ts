@@ -201,6 +201,21 @@ describe('komut gönderimi', () => {
 });
 
 describe('yayın aynası', () => {
+  it('gecikmiş tam yayın aynı açılıştaki bekleyen kart işlemini silemez', () => {
+    const h = fakeHub();
+    const m = new HubMirror();
+    const old = h.server.stateFor({});
+    const unsettled = [{ ticketId: 'adisyon', opId: 'kart' }];
+    h.server.state.setStatus({ unsettled });
+    const latest = h.server.stateFor({});
+    expect(latest.hub.unsettled).toEqual(unsettled);
+    expect(m.apply(latest, h.clock.t).applied).toBe(true);
+    expect(m.apply(old, h.clock.t + 1).applied).toBe(false);
+    expect(m.hub?.unsettled).toEqual(unsettled);
+    expect(m.version).toBe(latest.version);
+    expect(m.apply({ ...old, boot: 'yeni' }, h.clock.t + 2).applied).toBe(true);
+  });
+
   it('tam görüntü, artımlı yanıt, sıra boşluğunda tam görüntü isteği', async () => {
     const h = fakeHub();
     const m = new HubMirror();
