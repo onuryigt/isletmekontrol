@@ -156,10 +156,10 @@ function NewFeedbackDialog({ fromPage, onClose }: { fromPage: string | null; onC
         <DialogContent>
           <ErrorAlert error={create.error} />
           <Stack spacing={2} sx={{ pt: 1 }}>
-            <TextField select label={t('Tür')} value={kind} onChange={(e) => setKind(e.target.value)} helperText={FEEDBACK_KINDS.find((k) => k.value === kind)?.hint}>
+            <TextField select label={t('Tür')} value={kind} onChange={(e) => setKind(e.target.value)} helperText={t(FEEDBACK_KINDS.find((k) => k.value === kind)?.hint ?? '')}>
               {FEEDBACK_KINDS.map((k) => (
                 <MenuItem key={k.value} value={k.value}>
-                  {k.label}
+                  {t(k.label)}
                 </MenuItem>
               ))}
             </TextField>

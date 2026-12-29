@@ -174,6 +174,8 @@ export interface LineMatch {
   businessId: string;
   supplierTaxId: string | null;
   supplierName: string | null;
+  /** Vergi numarası olmayan cari: kural yalnız onundur. Alan yoksa sunucu eskidir. */
+  supplierPartyId?: string | null;
   lineText: string | null;
   barcode: string | null;
   supplierCode: string | null;
@@ -198,6 +200,8 @@ export interface UnmatchedLine {
   name: string;
   supplierTaxId: string | null;
   supplierName: string | null;
+  /** Yalnız vergi numarası olmayan caride dolu; öneri kabulünde geri gönderilir. */
+  supplierPartyId?: string | null;
   barcode: string | null;
   code: string | null;
   count: number;

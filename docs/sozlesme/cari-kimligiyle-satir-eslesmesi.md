@@ -1,5 +1,7 @@
 # Vergi numarası olmayan tedarikçide fatura satırı eşleşmesi
 
+Ekran: `apps/web/src/pages/panel/finance/LineMatchesPage.tsx` carinin adını gösterir, `supplierPartyId` değerini korur ve öneri kabulünde geri gönderir.
+
 Vergi numarası yazılmamış tedarikçinin onaylı alış faturası da öğretir. Öğrenilen kural cari kartına bağlıdır ve
 yalnız o carinin satırlarına uygulanır. Karta sonradan vergi numarası yazılırsa öğrenilenler geçerli kalır.
 

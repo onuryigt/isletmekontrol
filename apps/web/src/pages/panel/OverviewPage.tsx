@@ -13,6 +13,7 @@ import { useBranches, useBusinesses, useMembers } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { AttentionCard } from './AttentionList';
 import { DailyOverview } from './DailyOverview';
+import { MoodQuestion } from './MoodQuestion';
 import { SetupCard } from './SetupWizard';
 import { TeamSection } from './TeamToday';
 import { PanoSection } from './pano/PanoSection';
@@ -144,6 +145,7 @@ export function OverviewPage() {
       )}
       <PanoSection />
       <AssistantSuggestions />
+      <MoodQuestion />
       <Grid container spacing={2} sx={{ mb: 3 }}>
         {can(access, 'BUSINESS_VIEW') && (
           <Grid size={{ xs: 12, sm: 4 }}>

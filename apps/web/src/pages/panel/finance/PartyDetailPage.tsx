@@ -7,8 +7,10 @@ import { Alert, Box, Button, Card, FormControlLabel, Grid, Link, MenuItem, Stack
 import { useState } from 'react';
 import { Link as RouterLink, useParams, useSearchParams } from 'react-router-dom';
 
+import { ApiError } from '../../../api/client';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
+import { isOldServer, useAccountSheet } from '../../../lib/accountCollection';
 import { financeQs } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { can } from '../../../lib/permissions';
@@ -20,6 +22,7 @@ import { InvoiceFormDialog } from './InvoiceFormDialog';
 import { NUM, PrintButton, TagChips, useLedgerBranches } from './ledgerCommon';
 import { PartyDialog } from './PartiesPage';
 import { PartyLoyaltyTab } from '../loyalty/PartyLoyaltyTab';
+import { PartyCollectTab } from './PartyCollectTab';
 import { PartyDisputesTab } from './PartyDisputesTab';
 import { PartyPlansTab } from './PartyPlansTab';
 import { PartyProductsTab } from './PartyProductsTab';
@@ -397,7 +400,15 @@ export function PartyDetailPage() {
   const loyaltyTab = !!party.data?.isCustomer && can(access, 'LOYALTY_MANAGE');
   // Satış ekranında cariye yazılan ürünler; hiç yazılmamış ve kapalı hesapta sekme kalabalık etmez.
   const productsTab = !!party.data?.pos && (party.data.pos.enabled || party.data.pos.entryCount > 0);
-  const tabs = [...TABS, ...(productsTab ? [{ value: 'urunler', label: tx('Aldığı ürünler') }] : []), ...(loyaltyTab ? [{ value: 'sadakat', label: tx('Sadakat') }] : [])];
+  // Veresiye borcunun panelden tahsili: para bir şubenin iş gününe yazılır. Uç yoksa sunucu eskidir, sekme çıkmaz.
+  const collectBranches = scope.branches.filter((b) => b.businessId === party.data?.businessId);
+  const [collectBranch, setCollectBranch] = useState('');
+  const collectAt = [collectBranch, scope.branchId].find((x) => collectBranches.some((b) => b.id === x)) ?? collectBranches[0]?.id ?? '';
+  const sheet = useAccountSheet(collectAt, id, !!party.data?.posAccount && !!party.data.pos?.enabled && can(access, 'POS_ACCOUNT_MANAGE'));
+  // İşletmede cari hesap kapalıysa hiç hareketi olmayan caride sekme çıkmaz; borcu varsa neden alınamadığı sekmede yazar.
+  const unused = sheet.error instanceof ApiError && sheet.error.code === 'ACCOUNTS_DISABLED' && !party.data?.pos?.entryCount;
+  const collectTab = !!sheet.data || (!!sheet.error && !isOldServer(sheet.error) && !unused) || (!!collectBranch && sheet.isPending);
+  const tabs = [...TABS, ...(collectTab ? [{ value: 'tahsilat', label: tx('Veresiye tahsilatı') }] : []), ...(productsTab ? [{ value: 'urunler', label: tx('Aldığı ürünler') }] : []), ...(loyaltyTab ? [{ value: 'sadakat', label: tx('Sadakat') }] : [])];
   const tab = tabs.some((t) => t.value === params.get('sekme')) ? (params.get('sekme') as string) : 'ozet';
   const openId = params.get('belge');
   const [editing, setEditing] = useState(false);
@@ -461,6 +472,7 @@ export function PartyDetailPage() {
           {tab === 'belgeler' && <Documents partyId={p.id} money={false} onOpen={(x) => setParam('belge', x)} />}
           {tab === 'odemeler' && <Documents partyId={p.id} money onOpen={(x) => setParam('belge', x)} />}
           {tab === 'ekstre' && <StatementTab p={p} onOpen={(x) => setParam('belge', x)} />}
+          {tab === 'tahsilat' && <PartyCollectTab partyId={p.id} archived={p.archived} sheet={sheet.data} error={sheet.error} branches={collectBranches} branchId={collectAt} onBranch={setCollectBranch} onRetry={() => void sheet.refetch()} />}
           {tab === 'urunler' && <PartyProductsTab partyId={p.id} />}
           {tab === 'sadakat' && loyaltyTab && <PartyLoyaltyTab partyId={p.id} />}
           {tab === 'plan' && <PartyPlansTab p={p} />}

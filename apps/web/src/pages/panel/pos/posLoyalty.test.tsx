@@ -71,6 +71,19 @@ describe('Kasada sadakat', () => {
     expect(api.find('PUT', '/pos-admin/loyalty')).toHaveLength(1);
   }, 20000);
 
+  it('kurulum adımı adreste durur; açılamayan adım en son açılabilene düşer', async () => {
+    const user = userEvent.setup();
+    const first = setup();
+    await user.click(await screen.findByRole('tab', { name: 'Kart görünümü' }));
+    expect(screen.getByTestId('location')).toHaveAttribute('data-search', '?adim=2');
+    await user.click(screen.getByRole('button', { name: 'Önceki adım' }));
+    expect(screen.getByTestId('location')).toHaveAttribute('data-search', '');
+    first.unmount();
+    renderApp('/panel/sadakat/kasa?adim=4', { ...signedIn, routes });
+    // Kazanım ürünü seçilmeden ödül adımı açılmaz.
+    expect(await screen.findByRole('tab', { name: 'Puan kazandıracak ürünler' })).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('X-L03 hazır temalarda ve özel kart renginde yazı okunur', () => {
     for (const bg of [...Object.values(POS_LOYALTY_COLORS), '#767676', '#777777']) {
       expect(contrastRatio(loyaltyCardInk(bg), bg)).toBeGreaterThanOrEqual(4.5);
