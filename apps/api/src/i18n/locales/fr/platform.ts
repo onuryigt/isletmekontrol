@@ -809,7 +809,7 @@ const sozluk: Record<string, string> = {
   "E-posta gönderilemedi. Yeniden deneyin ya da dosyayı indirin.": "L'e-mail n'a pas pu être envoyé. Réessayez ou téléchargez le fichier.",
   "Para birimi {eski} yerine {yeni} oldu. Tutarı kontrol edip yeniden deneyin.": "La devise est passée de {eski} à {yeni}. Vérifiez le montant et réessayez.",
   "Bu işlem kaydedilmeden kapatılmış. Gerekiyorsa yeniden girin.": "Cette opération a été fermée sans être enregistrée. Saisissez-la à nouveau si nécessaire.",
-  "Para birimi açık hesap ya da açık kasa varken değişmez. Önce hesapları ve kasaları kapatın. Açık hesap: {hesap}, açık kasa: {kasa}.": "La devise ne peut pas être modifiée tant que des additions ou des caisses sont ouvertes. Fermez-les d'abord. Additions ouvertes : {hesap}, caisses ouvertes : {kasa}.",
+  'Para birimi ilk satış ya da para kaydından sonra değişmez; eski tutarlar başka birimde görünürdü. Başka birimle çalışmak için yeni bir işletme açın.': 'La devise ne peut plus changer après la première vente ou le premier enregistrement d’argent ; les anciens montants apparaîtraient dans une autre devise. Pour travailler dans une autre devise, créez une nouvelle entreprise.',
 };
 
 export default sozluk;

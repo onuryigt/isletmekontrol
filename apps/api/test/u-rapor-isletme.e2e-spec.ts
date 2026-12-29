@@ -10,6 +10,7 @@ import { Client } from 'pg';
 import request from 'supertest';
 
 import { SalesBudgetsService } from '../src/sales/budgets.service';
+import { eskiBirimDegisimi } from './birim-kit';
 import { createTestApp, signup, SignedUp, testEnv } from './helpers';
 import { Person, posKit } from './pos-helpers';
 
@@ -171,7 +172,7 @@ describe('u-rapor-isletme: aylık bütçe, abonelik bölümleri, personel indiri
       await api(B, B).put('/sales-targets/budgets').send({ year: Y, rows: [{ branchId: B.branchId, months }] }).expect(200);
       expect(await budgets()).toMatchObject({ currency: 'TRY', branches: [{ currency: 'TRY', otherCurrencies: [] }] });
 
-      await api(B, B).patch('/businesses/' + B.businessId).send({ currency: 'USD' }).expect(200);
+      await eskiBirimDegisimi(B.businessId, 'USD');
       await push('dolar', 60);
       const v = await budgets();
       expect(v.branches[0]).toMatchObject({ currency: 'USD', otherCurrencies: ['TRY'], year: { actual: 6_000, budget: 10_000 } });

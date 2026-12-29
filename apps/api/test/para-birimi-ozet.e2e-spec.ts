@@ -7,6 +7,7 @@ import { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import request from 'supertest';
 
+import { eskiBirimDegisimi } from './birim-kit';
 import { as, createTestApp, setBusinessModel, signup, SignedUp, testEnv } from './helpers';
 // Uygulama kodu test ortamı kurulduktan sonra yüklenmeli: sıra önemli.
 import type { Access } from '../src/access/access';
@@ -27,7 +28,7 @@ describe('özetlerde para birimi', () => {
   let db: Client;
   let no = 0;
   const api = (who: SignedUp) => as(app, who.token, who.accountId);
-  const setCurrency = (who: SignedUp, currency: string, businessId = who.businessId) => api(who).patch(`/businesses/${businessId}`).send({ currency }).expect(200);
+  const setCurrency = (who: SignedUp, currency: string, businessId = who.businessId) => eskiBirimDegisimi(businessId, currency);
   const keyFor = async (who: SignedUp, businessId = who.businessId, branchId = who.branchId) => {
     const src = await api(who).post('/sales-sources').send({ businessId, name: `Kasa ${++no}`, kind: 'API' }).expect(201);
     return (await api(who).post(`/sales-sources/${src.body.id}/keys`).send({ branchId, name: 'Kasa' }).expect(201)).body.key as string;
