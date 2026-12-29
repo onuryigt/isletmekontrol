@@ -288,17 +288,17 @@ export const ACTION_CAN: Record<Exclude<ApprovalAction, 'PAYMENT_DELETE' | 'PAYM
  * yüzdesi/tutarı, fiyat düşüş yüzdesi) aşılıyorsa açıklamayı döner. Günlük
  * limitler sunucuda bugünkü toplamla tartılır; burada bilinmez.
  */
-export function approvalHint(ops: TerminalOps | null | undefined, action: keyof typeof ACTION_CAN, amount = 0, percent?: number): string | null {
+export function approvalHint(ops: TerminalOps | null | undefined, action: keyof typeof ACTION_CAN, amount = 0, percent?: number, currency?: string): string | null {
   if (!ops) return null;
   if (!ops.can[ACTION_CAN[action]]) return translate('Yetkiniz yok: yönetici onayı gerekir.');
   // Onaycı kendi işleminde kural ve limitlerden muaftır.
   if (ops.can.approve) return null;
   const rule = ops.rules.find((r) => r.action === action);
-  if (rule && amount > 0 && amount >= rule.threshold) return rule.threshold > 0 ? translate('{tutar} ve üstü yönetici onayı ister.', { tutar: fmtMoney(rule.threshold) }) : translate('Bu işlem her zaman yönetici onayı ister.');
+  if (rule && amount > 0 && amount >= rule.threshold) return rule.threshold > 0 ? translate('{tutar} ve üstü yönetici onayı ister.', { tutar: fmtMoney(rule.threshold, currency) }) : translate('Bu işlem her zaman yönetici onayı ister.');
   const l = ops.limit;
   if (l && action === 'DISCOUNT') {
     if (l.maxDiscountPercent !== null && percent !== undefined && percent > l.maxDiscountPercent) return translate('Rol limitiniz en çok %{maxDiscountPercent}: yönetici onayı gerekir.', { maxDiscountPercent: l.maxDiscountPercent });
-    if (l.maxDiscountAmount !== null && amount > l.maxDiscountAmount) return translate('Rol limitiniz en çok {tutar}: yönetici onayı gerekir.', { tutar: fmtMoney(l.maxDiscountAmount) });
+    if (l.maxDiscountAmount !== null && amount > l.maxDiscountAmount) return translate('Rol limitiniz en çok {tutar}: yönetici onayı gerekir.', { tutar: fmtMoney(l.maxDiscountAmount, currency) });
   }
   if (l && action === 'PRICE_DROP' && l.maxPriceDropPercent !== null && percent !== undefined && percent > l.maxPriceDropPercent) {
     return translate('Fiyat en çok %{maxPriceDropPercent} düşürülebilir: yönetici onayı gerekir.', { maxPriceDropPercent: l.maxPriceDropPercent });
