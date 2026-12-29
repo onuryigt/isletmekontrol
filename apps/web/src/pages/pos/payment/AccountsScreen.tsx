@@ -39,6 +39,7 @@ interface Entry {
   methodLabel?: string | null;
   reversed?: boolean;
   reversal?: unknown;
+  reversesId?: string;
   type?: string;
   note?: string | null;
   createdAt: string;
@@ -183,6 +184,14 @@ function previousCollection(net: number, reversed: boolean, currency?: string): 
     : { severity: 'info', message: 'Önceki tahsilat kaydedilmiş. ' + fmtMoney(net, currency) };
 }
 
+// Oran yüzde biriminde iki ondalığa kadar girilir. Kuruşa yalnız bir kez yuvarla.
+function percentCut(value: number | null, text: string) {
+  const rate = /^\d{1,3}([.,]\d{0,2})?$/.test(text) ? parseAmount(text) : null;
+  if (!value || value > 1_000_000_000 || rate === null || rate >= 10000) return null;
+  const cents = Math.round(value * rate / 10000);
+  return rate > 0 && !cents ? null : cents;
+}
+
 function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; currency?: string; account: PosAccount; onChanged(): void }) {
   const ds = useDs();
   const [acc, setAcc] = useState<PosAccount>(() => ({ ...account, qrTopUp: false }));
@@ -190,6 +199,9 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
   const [error, setError] = useState<string | null>(null);
   const [amount, setAmount] = useState('');
   const [discount, setDiscount] = useState('');
+  const [percent, setPercent] = useState(false);
+  const [undo, setUndo] = useState<Entry | null>(null);
+  const [reason, setReason] = useState('');
   const [method, setMethod] = useState<string>('CASH');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -208,6 +220,7 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
   const resetForm = () => {
     setAmount('');
     setDiscount('');
+    setPercent(false);
     setNote('');
     setRetryId(null);
   };
@@ -292,7 +305,7 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
   }, [load]);
 
   const value = parseAmount(amount);
-  const cut = discount ? parseAmount(discount) : 0;
+  const cut = !discount ? 0 : !acc.canDiscount ? null : percent ? percentCut(value, discount) : parseAmount(discount);
   const net = value && cut !== null ? value - cut : 0;
   const debt = Math.max(0, -acc.balance);
   const advance = Math.max(0, (value ?? 0) - debt);
@@ -304,6 +317,7 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
     const due = ids?.reduce((sum, id) => sum + (byId.get(id)?.due ?? 0), 0);
     setAmount(due ? amountText(Math.min(debt, due)) : '');
     setDiscount('');
+    setPercent(false);
     setAdvanceApproved(false);
   };
   const selectionInvalid = selection !== null && (rows.some(row => row.due <= 0) || !selection.length || selection.length !== rows.length ||
@@ -346,6 +360,42 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
     } finally {
       sending.current = false;
       setBusy(false);
+    }
+  };
+
+  const reversible = (entry: Entry) => flags?.canReverseCollection === true && flags.acceptsSessionId === true &&
+    !retryId && !unresolved && entry.kind === 'COLLECTION' && entry.amount > 0 && !entry.reversed && !entry.reversal && !entry.reversesId;
+  const reverse = async () => {
+    if (!undo || !reversible(undo) || !flags?.drawerSessionId || sending.current || !reason.trim() || reason.trim().length > 200) return;
+    const request = generation.current;
+    sending.current = true;
+    setBusy(true);
+    setNotice(null);
+    setError(null);
+    try {
+      if (pendingCollection(account.id, flags.branchId) || collectionRevision(account.id) !== flags.revision) throw new CollectionChanged();
+      const reply = await api.reverseCollection(account.id, undo.id, { reason: reason.trim(), sessionId: flags.drawerSessionId });
+      if (generation.current !== request) return;
+      if (reply?.account?.id !== account.id || reply.entry?.id !== undo.id || !(reply.entry.reversed || reply.entry.reversal)) {
+        throw new Error('Geri alma doğrulanamadı.');
+      }
+      setNotice(reply.duplicate ? { severity: 'info', message: 'Bu tahsilat zaten geri alınmış. Tekrar ödeme yapmayın.' }
+        : { severity: 'success', message: reply.entry.reversal?.entryId
+          ? 'Tahsilat geri alındı. Önceki sayım korundu, bugüne ters kayıt işlendi.' : 'Tahsilat geri alındı.' });
+    } catch (err) {
+      if (generation.current !== request) return;
+      setError(err instanceof CollectionChanged || collectionRejected(err) ? err.message
+        : 'Geri alma sonucu doğrulanamadı. Para vermeden önce kasa hareketlerini kontrol edin.');
+    } finally {
+      if (generation.current === request) {
+        setUndo(null);
+        setReason('');
+        resetForm();
+        await load();
+        onChanged();
+        sending.current = false;
+        setBusy(false);
+      }
     }
   };
 
@@ -441,6 +491,14 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
             </>}
           </Stack>
         )}
+        {acc.canDiscount && <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap" mb={1}>
+          <Typography variant="body2">İndirim türü</Typography>
+          {[false, true].map(rate => <Button key={String(rate)} type="button" disabled={busy} aria-pressed={percent === rate}
+            variant={percent === rate ? 'contained' : 'outlined'} sx={{ minHeight: 44 }}
+            onClick={() => { if (percent !== rate) { setPercent(rate); setDiscount(''); setAdvanceApproved(false); } }}>
+            {rate ? 'Yüzde' : 'Sabit tutar'}
+          </Button>)}
+        </Stack>}
         <Box sx={{
           display: 'grid', gap: 1, gridTemplateColumns: 'minmax(0, 1fr)',
           '@container (min-width: 440px)': {
@@ -448,7 +506,7 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
           },
         }}>
           <RegisterTextField label="Tutar" disabled={busy} value={amount} onValue={v => { setAmount(v); setAdvanceApproved(false); }} mode="decimal" error={!!amount && value === null} />
-          {acc.canDiscount && <RegisterTextField label={currency && currency !== 'TRY' ? `İndirim (${currency})` : 'İndirim (TL)'} disabled={busy} value={discount} onValue={v => { setDiscount(v); setAdvanceApproved(false); }} error={!!discount && invalid} mode="decimal" />}
+          {acc.canDiscount && <RegisterTextField label={percent ? 'İndirim (%)' : currency && currency !== 'TRY' ? `İndirim (${currency})` : 'İndirim (TL)'} disabled={busy} value={discount} onValue={v => { setDiscount(v); setAdvanceApproved(false); }} error={!!discount && invalid} mode="decimal" />}
           <TextField select label="Yöntem" disabled={busy} value={method} onChange={(e) => setMethod(e.target.value)}>
             {COLLECT_METHODS.map((m) => (
               <MenuItem key={m.value} value={m.value}>
@@ -477,7 +535,8 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
         )}
         {unresolved && <Button onClick={() => { setError(null); void load(); }}>Sonucu kontrol et</Button>}
         {!!discount && !selectionInvalid && <Typography sx={{ mt: 1 }} color={invalid ? 'error' : undefined}>
-          {invalid ? 'İndirim tutardan küçük olmalı ve brüt tutar borcu aşmamalı.' : 'Net tahsilat ' + fmtMoney(net, currency) + ' · Son bakiye ' + fmtMoney(acc.balance + (value ?? 0), currency)}
+          {percent && (cut === null || net <= 0) ? '%100’den küçük bir oran seçin. İndirim ve net tahsilat sıfıra yuvarlanmamalı.'
+            : invalid ? 'İndirim tutardan küçük olmalı ve brüt tutar borcu aşmamalı.' : (percent ? 'İndirim ' + fmtMoney(cut ?? 0, currency) + ' · ' : '') + 'Net tahsilat ' + fmtMoney(net, currency) + ' · Son bakiye ' + fmtMoney(acc.balance + (value ?? 0), currency)}
         </Typography>}
         {notice && (
           <Alert severity={notice.severity} sx={{ mt: 1 }}>
@@ -490,6 +549,19 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
           </Alert>
         )}
       </Box>
+      {undo && <Dialog open aria-label="Tahsilatı geri al" onClose={() => { if (!busy) setUndo(null); }} maxWidth="xs" fullWidth>
+        <Stack spacing={2} p={2}>
+          <Typography variant="h6">{acc.name} · {fmtMoney(undo.amount, currency)}</Typography>
+          <Typography>{undo.methodLabel} · {new Date(undo.createdAt).toLocaleDateString('tr-TR')} {timeOf(undo.createdAt)} · {undo.byName}</Typography>
+          <Alert severity="warning">Varsa bağlı indirim ve borç eşleşmeleri geri alınır. Sayım yapıldıysa bugüne ters kayıt düşülür.</Alert>
+          <NoteKeyboard label="Geri alma nedeni" value={reason} onChange={setReason} maxLength={200} disabled={busy}>
+            <RegisterTextField label="Geri alma nedeni" value={reason} onValue={setReason} disabled={busy} error={reason.trim().length > 200} fullWidth />
+          </NoteKeyboard>
+          <Button variant="contained" color="error" sx={{ minHeight: 48 }} disabled={busy || !reason.trim() || reason.trim().length > 200}
+            onClick={() => void reverse()}>Geri almayı onayla</Button>
+          <Button disabled={busy} sx={{ minHeight: 44 }} onClick={() => setUndo(null)}>Vazgeç</Button>
+        </Stack>
+      </Dialog>}
       {acc.qrTopUp && <TopUp currency={currency} api={api} accountId={account.id} options={acc.topUpOptions} disabled={!flags || busy} />}
       <Box>
         <Typography sx={{ fontWeight: 700, mb: 1 }}>Hareketler</Typography>
@@ -513,6 +585,9 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
                     {new Date(e.createdAt).toLocaleDateString('tr-TR')} {timeOf(e.createdAt)}
                     {e.byName ? ` · ${e.byName}` : ''}
                   </Typography>
+                  {reversible(e) && (flags?.drawerSessionId
+                    ? <Button disabled={busy} sx={{ minHeight: 44 }} onClick={() => { setReason(''); setUndo(e); }}>Tahsilatı geri al</Button>
+                    : <Typography variant="body2">Geri almak için kasa açın.</Typography>)}
                 </Box>
                 <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: e.amount < 0 ? ds.crit : ds.good }}>{fmtMoney(e.amount, currency)}</Typography>
               </Stack>
