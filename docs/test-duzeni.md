@@ -12,6 +12,14 @@ Kırık bir deneme atlanmaz, kapatılmaz. Seçim yalnız birleştirme öncesini 
 
 Veritabanı denemeleri "bugün"ü dosyanın başında hesaplar. İstanbul'da 23.56 ile 00.05 arasında başlayacak dosya `test/gece-yarisi.js` ile gün dönene kadar bekler (en çok 9 dakika); deneme atlanmaz. 28 ve 30 Aralık 2026 gecelerinde doğru kod bu yüzden kırmızı görünmüştü. Dört dakikadan uzun süren `demo-seed-yeniden` yine de ikiye bölünebilir. Gün, hafta ve ay dönümünün kendisini `saat-taramasi.sh` dener.
 
+## Test sırası
+
+`test/pos` dalına arka arkaya birleştirme yapıldığında GitHub çalışan denemeyi bitirir.
+Aynı sıraya yeni bir sürüm gelirse yalnız bekleme aşamasındaki önceki sürümün yerini alır.
+Sıradaki sürüm yine bütün denemelerden geçer. Yayın işareti için ayrıca dalın son sürümü
+olması gerekir. Elle yeniden başlatılan denemeler, `main` ve yayın dalları bu sıraya girmez.
+Normal PR denemeleri kendi PR numaralarına göre ayrı ayrı sıralanır.
+
 ## Betikler (`apps/api/scripts`)
 
 - `ci-secim.cjs`: GitHub'da hangi işlerin kaç makinede koşacağını yazar; taban okunamazsa her şey koşar.
