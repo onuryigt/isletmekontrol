@@ -51,22 +51,30 @@ export interface MatrixItem {
   /** Salon bölümünün ayrı fiyatı; satırı olmayan bölümde şubenin fiyatı geçer. */
   areaPrices?: { areaId: string; price: number }[];
 }
+export interface MatrixArea {
+  id: string;
+  name: string;
+  branchId: string;
+  listId: string;
+  revenueCenter: { id: string; name: string } | null;
+}
 export interface BranchMatrix {
   branches: { id: string; name: string }[];
   items: MatrixItem[];
   /** Kendi fiyat listesi olan bölümler; alan yoksa sunucu eskidir, tablo salt okunurdur. */
-  areas?: { id: string; name: string; branchId: string; listId: string; revenueCenter: { id: string; name: string } | null }[];
+  areas?: MatrixArea[];
   lists?: { id: string; name: string; branchIds: string[] }[];
 }
 
 /** Bu sapmanın üstü vurgulanır (on binde; 1000 = %10). */
 export const DEVIATION_ALERT_BP = 1000;
 
-export type MatrixFilter = 'all' | 'differs' | 'closed' | 'alert';
+export type MatrixFilter = 'all' | 'differs' | 'closed' | 'alert' | 'area';
 export const MATRIX_FILTERS: { value: MatrixFilter; label: string }[] = [
   { value: 'differs', label: tx('Şubelerde farklı') },
   { value: 'alert', label: tx('%10 üstü sapma') }, // DEVIATION_ALERT_BP = 1000
   { value: 'closed', label: tx('Bir şubede kapalı/tükendi') },
+  { value: 'area', label: tx('Bölümde ayrı fiyatı olan') },
   { value: 'all', label: tx('Tümü') },
 ];
 
@@ -77,6 +85,7 @@ export function filterMatrix(items: MatrixItem[], filter: MatrixFilter, query = 
     .filter((i) => {
       if (filter === 'differs') return i.spread > 0 || i.closedIn > 0;
       if (filter === 'alert') return i.cells.some((c) => c.available && Math.abs(c.deviationBp ?? 0) >= DEVIATION_ALERT_BP);
+      if (filter === 'area') return !!i.areaPrices?.length;
       if (filter === 'closed') return i.closedIn > 0 || i.soldOutIn > 0;
       return true;
     })
