@@ -822,7 +822,7 @@ describe('k4-muhasebe 49–50: tüketimden eyleme', () => {
     ];
     for (const o of outcomes) {
       const user = userEvent.setup({ delay: null });
-      const { unmount } = renderApp('/panel/stok/tuketim?gorunum=kullanim&depo=' + WH_MAIN, {
+      const { api, unmount } = renderApp('/panel/stok/tuketim?gorunum=kullanim&depo=' + WH_MAIN, {
         ...signedIn,
         routes: {
           ...baseRoutes(stockAccess()),
@@ -832,8 +832,9 @@ describe('k4-muhasebe 49–50: tüketimden eyleme', () => {
           'POST /stock/counts': { dryRun: false, created: [], skipped: [{ warehouseId: 'w-1', warehouseName: 'Merkez depo', countId: 'c-1' }], preview: [], results: [{ warehouseId: 'w-1', warehouseName: 'Merkez depo', countId: 'c-1', outcome: o.outcome, status: o.outcome === 'CLOSED' ? 'APPROVED' : 'OPEN', added: o.outcome === 'ADDED' ? 1 : 0 }] },
         },
       });
-      const table = await screen.findByRole('table', { name: 'Ürünlere göre kullanım' });
-      await user.click(within(table).getByRole('button', { name: 'Süt için sayım iste' }));
+      // Depolar gelmeden adresteki depo süzgece yazılmaz; önceki yanıtın düğmesi deponun yanıtında yenilenir.
+      await waitFor(() => expect(api.find('GET', '/stock/usage').at(-1)?.query.get('warehouseId')).toBe(WH_MAIN));
+      await user.click(await screen.findByRole('button', { name: 'Süt için sayım iste' }));
       const dialog = await screen.findByRole('dialog', { name: 'Süt için sayım iste' });
       await user.click(within(dialog).getByRole('button', { name: 'Sayım iste' }));
       expect(await within(dialog).findByText(o.text)).toBeInTheDocument();
@@ -903,6 +904,42 @@ describe('k4-muhasebe 49–50: tüketimden eyleme', () => {
     await waitFor(() => expect(last().get('categoryId')).toBe('c-sut'));
     expect(last().get('period')).toBe('year');
     expect(screen.getByTestId('location').dataset.search).toMatch(/donem=year.*kategori=c-sut/);
+  });
+
+  it.each([['Dönem', 'Haftalık'], ['Depo', 'Bar deposu']])('%s değişince yanıt gecikirse önceki grafik, rakam ve satır düğmeleri görünmez', async (field, option) => {
+    const user = userEvent.setup({ delay: null });
+    const late = gate({ ...usage, period: field === 'Dönem' ? 'week' : 'day', items: [], periods: [{ ...usage.periods[0], period: '2026-12-07' }] });
+    let n = 0;
+    const { api } = renderApp('/panel/stok/tuketim?gorunum=kullanim', { ...signedIn, routes: {
+      ...baseRoutes(stockAccess()),
+      'GET /stock/categories': { items: [] },
+      'GET /stock/usage': () => (n++ === 0 ? { ...usage, periodExport: true } : late.route()),
+    } });
+    await screen.findByRole('button', { name: 'Süt için sayım iste' });
+    await user.click(screen.getByRole('combobox', { name: field }));
+    await user.click(await screen.findByRole('option', { name: new RegExp(option) }));
+    await waitFor(() => expect(api.find('GET', '/stock/usage')).toHaveLength(2));
+    expect(screen.queryByRole('table', { name: 'Ürünlere göre kullanım' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Süt için sayım iste' })).toBeNull();
+    expect(screen.queryByTestId('bar-2026-12-01')).toBeNull();
+    expect(screen.queryByText(/eşiğini aşıyor/)).toBeNull();
+    late.open();
+    expect(await screen.findByRole('table', { name: 'Dönemlere göre kullanım' })).toHaveTextContent('7 Ara 2026');
+    expect(screen.queryByRole('button', { name: 'Süt için sayım iste' })).toBeNull();
+  });
+
+  it('hareket türüne göre tüketimde depo değişince yanıt gecikirse önceki rakamlar görünmez', async () => {
+    const user = userEvent.setup({ delay: null });
+    const page = (value: number) => ({ from: '2026-12-01', to: '2026-12-13', types: [], items: [], total: { products: 0, consumptionValue: value, purchaseValue: 0, closingValue: 0 } });
+    const late = gate(page(9900));
+    let n = 0;
+    renderApp('/panel/stok/tuketim', { ...signedIn, routes: { ...baseRoutes(stockAccess()), 'GET /stock/categories': { items: [] }, 'GET /stock/consumption': () => (n++ === 0 ? page(4400) : late.route()) } });
+    await screen.findByText('₺44,00');
+    await user.click(screen.getByRole('combobox', { name: 'Depo' }));
+    await user.click(await screen.findByRole('option', { name: /Bar deposu/ }));
+    await waitFor(() => expect(screen.queryByText('₺44,00')).toBeNull());
+    late.open();
+    expect(await screen.findByText('₺99,00')).toBeInTheDocument();
   });
 
   it('sapma eşiği işletme ayarından değiştirilir', async () => {
