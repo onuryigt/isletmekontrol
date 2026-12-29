@@ -1,0 +1,23 @@
+/** Kişi başı servis ücreti otomatikken kişi sayısı girilmemiş hızlı satışta indirimli ödeme düğmesi. */
+import { sql } from '../lib/db.mjs';
+import { ownerApi } from '../lib/http.mjs';
+import { addMudur } from '../lib/mudur.mjs';
+import { addItem, enterPin, goQuickSale, noPendingLines, pair, sleep, until } from '../lib/pos.mjs';
+import { seed } from '../lib/seed.mjs';
+export default { name: 'zyx50', title: 'Kişi başı servis ve indirimli ödeme düğmesi', timeoutMs: 290_000, async run(t) {
+  const s = await seed(); const { businessId, branchId, accountId } = s.owner; const api = ownerApi(s.owner); await addMudur(api, branchId);
+  await api.get(`/pos/payment-methods?businessId=${businessId}`); const nakit = (await sql("SELECT id FROM pos_payment_methods WHERE business_id=$1 AND kind='CASH'", [businessId]))[0].id;
+  const tarife = (serviceChargeType, serviceChargeValue) => api.put('/pos/ops/policy', { businessId, serviceChargeType, serviceChargeValue, serviceChargeAuto: serviceChargeType === 'PER_GUEST', serviceChargeOrderTypes: ['DINE_IN', 'TAKEAWAY'], allowedDiscountRates: [], onlyDefinedDiscounts: false, accountsEnabled: true }).catch((e) => t.log('tarife ' + e.message.slice(0, 200)));
+  await tarife('PER_GUEST', 700); await api.post('/pos/ops/discounts', { businessId, name: 'Onda bir', type: 'PERCENT', value: 1000, scope: 'ANY' }); const ind = (await sql('SELECT id FROM pos_discounts WHERE business_id=$1', [businessId]))[0].id; await api.put('/pos/settings', { businessId, settings: { payButtons: [{ name: 'İndirimli nakit', steps: [{ type: 'DISCOUNT', discountId: ind }, { type: 'PAY', paymentMethodId: nakit }] }] } });
+  const { page: a, context } = await t.newDevice('A'); a.setDefaultTimeout(9000); const istek = []; a.on('request', (r) => { const m = r.method() === 'POST' && /"type":"(\w+)"/.exec(r.postData() ?? ''); if (m) istek.push(m[1]); }); a.on('pageerror', (e) => t.log('SAYFA HATASI ' + e.message)); a.on('response', (r) => { if (r.status() >= 400) r.text().then((x) => t.log('RET ' + r.status() + ' ' + x.slice(0, 200))).catch(() => {}); });
+  let eski = null; await context.route(/\/pos\/terminal\/ops/, async (r) => { if (r.request().method() !== 'GET') return r.continue(); const y = await r.fetch(); if (y.status() !== 200) return r.fulfill({ response: y }); const j = await y.json(); if (eski) j.policy = { ...j.policy, ...eski }; return r.fulfill({ response: y, json: j }); });
+  await a.goto('/kasa'); await pair(a, s.terminals[0].code).catch(() => {}); await enterPin(a, 'Mine Müdür', '8642'); await goQuickSale(a);
+  const yaz = async (e) => t.log(e + ' ' + JSON.stringify((await a.locator('[role=dialog],[role=alert]').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').slice(0, 210)).filter(Boolean)) + ' ' + JSON.stringify(await sql('SELECT total, service_charge_total sc, status FROM pos_tickets WHERE branch_id=$1 ORDER BY opened_at DESC LIMIT 1', [branchId])) + ' ' + istek.splice(0));
+  const bas = async () => { const b = a.getByRole('button', { name: 'Ödeme ekranı' }); if (await b.count()) { await b.click(); await sleep(900); } await a.getByRole('button', { name: 'İndirimli nakit' }).click(); await sleep(1300); };
+  const devam = async () => { await a.getByRole('button', { name: 'Devam et' }).click(); await sleep(2000); };
+  const ekle = async () => { await addItem(a, 'Kahve'); await addItem(a, 'Tost'); await until(() => noPendingLines(a), { message: 'gitmedi' }); };
+  const al = async () => { const b = a.getByRole('dialog').last().getByRole('button', { name: /^Ödemeyi al/ }); if (!(await b.count())) return t.log('NAKİT EKRANI YOK'); await b.dblclick(); await sleep(2500); await yaz('  alındı'); await a.getByRole('button', { name: 'Yeni satış' }).click().catch(() => {}); await sleep(900); };
+  await ekle(); await sleep(700); await a.keyboard.press('Escape'); await sleep(700); await bas(); if (await a.getByRole('button', { name: 'Kasayı aç' }).count()) { await a.getByRole('textbox', { name: /Açılış tutarı/ }).first().fill('0'); await a.getByRole('button', { name: 'Kasayı aç' }).last().click(); await sleep(2000); await a.keyboard.press('Escape'); await sleep(1000); if (!(await a.getByRole('button', { name: 'Devam et' }).count())) await bas(); }
+  await yaz('onay'); await devam(); await yaz('indirimden sonra'); await a.screenshot({ path: `${process.env.OUT}-zyx50.png` }); if (!(await a.getByRole('button', { name: /^Ödemeyi al/ }).count())) { await bas(); await yaz('ikinci basış'); }
+  if (!(await a.getByRole('button', { name: /^Ödemeyi al/ }).count())) { await a.getByRole('dialog').first().getByRole('button', { name: /^Nakit/ }).click(); await sleep(1500); await yaz('normal nakit'); } await al();
+} };
