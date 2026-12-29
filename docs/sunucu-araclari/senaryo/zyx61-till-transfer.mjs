@@ -27,8 +27,8 @@ export default { name: 'zyx61', title: 'Kasalar arası aktarım', timeoutMs: 280
   // İstek hiç ulaşmaz, sayfa yenilenir.
   await doldur('30'); mod = 'istek'; await yolla().click(); await sleep(2200); await p.reload(); await sleep(1500); if (await p.getByText('Kim satış yapıyor?').count()) await enterPin(p, 'Mine Müdür', '8642'); await ac(); await D.getByRole('button', { name: /Sonucu öğren/ }).click(); await sleep(1500); t.log('3 ulaşmadı: ' + await uyari());
   await doldur('30'); t.log('3 yeniden girince düğme: ' + await yolla().innerText() + ' kapalı=' + await yolla().isDisabled()); await p.screenshot({ path: `${process.env.OUT}-zyx61-ulasmadi.png` });
-  if (await yolla().isDisabled()) { await D.getByRole('button', { name: 'Vazgeç' }).first().click(); await sleep(900); await p.getByRole('dialog').last().getByRole('button', { name: 'Vazgeç' }).click(); await sleep(1500); t.log('3 vazgeçince: ' + await uyari()); t.log('3 düğme kapalı=' + await yolla().isDisabled().catch(() => 'yok')); }
-  await yolla().click(); await sleep(1800); t.log('3 son: ' + JSON.stringify(await defter())); assert.equal((await defter()).length, 6);
+  assert.equal(await yolla().isDisabled(), false); await yolla().dblclick(); await sleep(1800); const [x1, x2] = giden.slice(-2); t.log('3 son: ' + JSON.stringify(await defter()) + ' aynı kimlik=' + (x1.clientRequestId === x2.clientRequestId) + ' ' + await uyari());
+  assert.equal((await defter()).length, 6); assert.equal(x1.clientRequestId, x2.clientRequestId);
   // Hedef kapanıp yeniden açılır.
   await doldur('10'); kb = await giris(B); const g = await kb.get('/pos/day-end'); await kb.post(`/pos/drawers/${pk.id}/close`, { sessionId: g.session.id, cash: 30001, banks: [], mobile: 0, carryOver: 0, endDay: false, reason: 'Deneme' }); kb = await giris(B); await kb.post(`/pos/drawers/${pk.id}/open`, { opening: 0 });
   await yolla().click(); await sleep(2000); t.log('4 hedef değişti: ' + await uyari() + ' ' + JSON.stringify((await defter()).length)); assert.equal((await defter()).length, 6);
