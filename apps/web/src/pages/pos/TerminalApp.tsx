@@ -227,12 +227,12 @@ export function TerminalApp({
   const stored = permission?.owner === owner ? permission.access : 'denied';
   const access = stored === 'all' && opsState.ops?.can.viewAllTickets === false ? 'own' : stored;
   const floorView = useMemo(() => {
-    const merged = withLocalTickets(floor.floor, off.entries, off.hub.tickets);
+    const merged = withLocalTickets(floor.floor, off.entries, off.hub.tickets, id => rt.engine.knownTicket(id));
     // Bağlantı kesildiği anda ekrandaki planı da süz, sonraki yoklamayı bekleme.
     const cached = !online || !!floor.cached;
     if (!merged || (!cached && !off.entries.length && !off.hub.tickets.length)) return merged;
     return cachedFloor(merged, membershipId, access, cached, cached ? undefined : floor.floor);
-  }, [floor.floor, floor.cached, online, off.entries, off.hub.tickets, membershipId, access]);
+  }, [floor.floor, floor.cached, online, off.entries, off.hub.tickets, membershipId, access, rt]);
   const charge = opsState.ops?.policy;
   const perGuest = !!charge?.serviceChargeAuto && charge.serviceChargeType === 'PER_GUEST'
     && charge.serviceChargeValue > 0 && charge.serviceChargeOrderTypes.includes('DINE_IN');
