@@ -6,6 +6,8 @@
  */
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
+import { parseDay } from './dateRange';
+import { addDays, dayKey, startOfWeek } from './format';
 import type { RecipeNutrition } from './nutrition';
 import { useSession } from './session';
 import { STOCK_INVALIDATE, stockQs } from './stock';
@@ -726,6 +728,15 @@ export interface ConsumptionBreakdown {
   items: (ConsumptionShare & { productKey: string; name: string; via: 'RECIPE' | 'OPTION'; soldQuantity: number })[];
   unmatched: ConsumptionShare;
   withoutRecipe: { count: number; items: { productKey: string; name: string; quantity: number }[] };
+}
+
+/** Aralıktaki bütün dönemlerin başlangıçları; hareketsiz dönem yanıtta gelmez, grafikte boş kalmalıdır. */
+export function usagePeriodStarts(from: string, to: string, period: UsagePeriod): string[] {
+  const first = parseDay(from);
+  let at = period === 'week' ? startOfWeek(first) : period === 'month' ? new Date(first.getFullYear(), first.getMonth(), 1) : period === 'year' ? new Date(first.getFullYear(), 0, 1) : first;
+  const out: string[] = [];
+  for (; dayKey(at) <= to; at = period === 'year' ? new Date(at.getFullYear() + 1, 0, 1) : period === 'month' ? new Date(at.getFullYear(), at.getMonth() + 1, 1) : addDays(at, period === 'week' ? 7 : 1)) out.push(dayKey(at));
+  return out;
 }
 
 export interface UsageReport {

@@ -31,22 +31,28 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { StatTile } from '../../../components/ui';
-import { fmtDate, fmtMoney } from '../../../lib/format';
+import { BarChart } from '../../../components/charts/BarChart';
+import { parseDay, rangeText } from '../../../lib/dateRange';
+import { addDays, dayKey, fmtDate, fmtMoney, fmtMoneyCompact } from '../../../lib/format';
 import { fmtQty, stockQs, useCategories } from '../../../lib/stock';
 import { useAccountMutation } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
 import { can } from '../../../lib/permissions';
-import { countPath, type SaleSettings, STOCK2_INVALIDATE, STOCK2_PATHS, useConsumption, useConsumptionBreakdown, type UsagePeriod, useSaleSettings, useUsage } from '../../../lib/stock2';
+import { countPath, type SaleSettings, STOCK2_INVALIDATE, STOCK2_PATHS, useConsumption, useConsumptionBreakdown, type UsagePeriod, usagePeriodStarts, type UsageReport, useSaleSettings, useUsage } from '../../../lib/stock2';
 import { BranchSelect, ExportButtons, Filters, Money, numCell, RangeFields, SearchField, SortCell, sortRows, useSort, useStockScope, useUrlParam, useUrlRange, WarehouseSelect } from './common';
-import { t as translate, tx } from '../../../i18n';
+import { dateFormat, t as translate, tx } from '../../../i18n';
 
 const PERIOD_LABEL: Record<UsagePeriod, string> = { day: tx('Günlük'), week: tx('Haftalık'), month: tx('Aylık'), year: tx('Yıllık') };
+const MEASURE_LABEL = { actual: tx('Gerçek kullanım'), recipe: tx('Reçeteden'), waste: tx('Zayi'), count: tx('Sayım farkı') };
+type Measure = keyof typeof MEASURE_LABEL;
 const SORT_KEYS = ['product', 'consumption', 'value', 'purchase'] as const;
 
 function ConsumptionTable({ filter }: { filter: Record<string, string | undefined> }) {
   const report = useConsumption(filter);
   const [sort, onSort] = useSort(SORT_KEYS, { key: 'value', dir: 'desc' });
-  const d = report.data;
+  // Süzgeç değişince önceki yanıt yeni seçimin altında durmaz.
+  const loading = report.isPending || report.isPlaceholderData;
+  const d = loading ? undefined : report.data;
   const rows = useMemo(
     () =>
       d
@@ -54,7 +60,7 @@ function ConsumptionTable({ filter }: { filter: Record<string, string | undefine
         : [],
     [d, sort],
   );
-  if (report.isPending) return <Loading />;
+  if (loading) return <Loading />;
   if (!d) return <ErrorAlert error={report.error} />;
   return (
     <>
@@ -196,14 +202,40 @@ function Breakdown({ id, filter, close }: { id: string; filter: Record<string, s
   );
 }
 
+/** Dönem dönem kullanım tutarı; hareketsiz dönem boş, sayım fazlası sıfırın altında durur. */
+function UsageChart({ data, measure }: { data: UsageReport; measure: Measure }) {
+  const key = `${measure}Value` as const;
+  const values = new Map(data.periods.map((p) => [p.period, p[key]]));
+  if (!data.periods.some((p) => p[key] !== 0)) return null;
+  const starts = usagePeriodStarts(data.from, data.to, data.period);
+  const text = (day: string) => {
+    if (data.period === 'year') return day.slice(0, 4);
+    if (data.period === 'month') return dateFormat({ month: 'long', year: 'numeric' }).format(parseDay(day));
+    return data.period === 'week' ? rangeText({ from: day, to: dayKey(addDays(parseDay(day), 6)) }) : fmtDate(day);
+  };
+  const short = (day: string) => (data.period === 'year' ? day.slice(0, 4) : dateFormat(data.period === 'month' ? { month: 'short' } : { day: 'numeric', month: 'numeric' }).format(parseDay(day)));
+  return (
+    <Card sx={{ p: 2, mb: 2 }}>
+      <BarChart
+        title={translate(MEASURE_LABEL[measure])}
+        total={fmtMoney(data.total?.[key] ?? 0)}
+        axis={(v) => fmtMoneyCompact(v)}
+        points={starts.map((day) => ({ key: day, label: short(day), value: values.get(day) ?? 0, title: text(day), detail: fmtMoney(values.get(day) ?? 0) }))}
+      />
+    </Card>
+  );
+}
+
 function UsageTable({ filter, period, onPeriod, businessId, warehouses }: { filter: Record<string, string | undefined>; period: UsagePeriod; onPeriod(p: UsagePeriod): void; businessId?: string; warehouses: { id: string; name: string; branchId: string }[] }) {
   const report = useUsage({ ...filter, period });
-  const d = report.data;
+  // Önceki dönemin ya da deponun rakamı ve düğmeleri yeni seçimin altında durmaz.
+  const loading = report.isPending || report.isPlaceholderData;
+  const d = loading ? undefined : report.data;
   const access = useAccess();
   const canCount = can(access.data, 'STOCK_COUNT');
-  const [measure, setMeasure] = useState('actual');
+  const [measure, setMeasure] = useState<Measure>('actual');
   const [details, setDetails] = useState<string | null>(null);
-  const supported = d?.periodExport === true && can(access.data, 'STOCK_VIEW') && !report.isPlaceholderData && !report.isError;
+  const supported = d?.periodExport === true && can(access.data, 'STOCK_VIEW') && !report.isError;
   const exportPath = '/stock/usage/export' + stockQs({ ...filter, period, measure });
   const [counting, setCounting] = useState<{ productId: string; productName: string } | null>(null);
   const flagged = d?.items.filter((r) => r.overThreshold).length ?? 0;
@@ -219,22 +251,23 @@ function UsageTable({ filter, period, onPeriod, businessId, warehouses }: { filt
         </TextField>
         {businessId && <UsageThresholdField businessId={businessId} />}
       </Stack>
-      {supported && <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1} mb={2}>
-        <TextField select size="small" label={translate('Ölçü')} value={measure} onChange={e => setMeasure(e.target.value)} sx={{ minWidth: 170 }}>
-          <MenuItem value="actual">{translate('Gerçek kullanım')}</MenuItem>
-          <MenuItem value="recipe">{translate('Reçeteden')}</MenuItem>
-          <MenuItem value="waste">{translate('Zayi')}</MenuItem>
-          <MenuItem value="count">{translate('Sayım farkı')}</MenuItem>
+      <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1} mb={2}>
+        <TextField select size="small" label={translate('Ölçü')} value={measure} onChange={e => setMeasure(e.target.value as Measure)} sx={{ minWidth: 170 }}>
+          {(Object.keys(MEASURE_LABEL) as Measure[]).map((m) => (
+            <MenuItem key={m} value={m}>
+              {translate(MEASURE_LABEL[m])}
+            </MenuItem>
+          ))}
         </TextField>
-        <ExportButtons key={exportPath} name="tuketim" path={exportPath} disabled={!d?.items.length || report.isFetching} />
-      </Stack>}
+        {supported && <ExportButtons key={exportPath} name="tuketim" path={exportPath} disabled={!d?.items.length || report.isFetching} />}
+      </Stack>
       {supported && details && <Breakdown id={details} filter={filter} close={() => setDetails(null)} />}
       {d && d.threshold != null && flagged > 0 && (
         <Alert severity="warning" sx={{ mb: 2 }}>
           {translate('{n} ürünün sapması %{pct} eşiğini aşıyor: sayım isteyin ya da reçetesini düzeltin.', { n: flagged, pct: d.threshold })}
         </Alert>
       )}
-      {report.isPending && <Loading />}
+      {loading && <Loading />}
       <ErrorAlert error={report.error} />
       {d &&
         (d.periods.length === 0 || !d.total ? (
@@ -255,6 +288,7 @@ function UsageTable({ filter, period, onPeriod, businessId, warehouses }: { filt
                 <StatTile label={translate('Sapma')} value={d.total.deviation === null ? '–' : `%${d.total.deviation}`} note={translate('Sayım farkı / reçeteden')} />
               </Grid>
             </Grid>
+            <UsageChart data={d} measure={measure} />
             <TableContainer component={Card} sx={{ mb: 2 }}>
               <Table size="small" aria-label={translate('Dönemlere göre kullanım')}>
                 <TableHead>

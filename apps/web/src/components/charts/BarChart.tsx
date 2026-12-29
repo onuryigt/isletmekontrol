@@ -50,13 +50,19 @@ export function BarChart({ title, points, axis, total }: { title: string; points
   }, [points.length > 0]);
 
   if (points.length === 0) return null;
-  const max = niceMax(Math.max(...points.map((p) => p.value)));
+  const high = Math.max(...points.map((p) => p.value));
+  const low = Math.min(...points.map((p) => p.value));
+  const max = high > 0 || low >= 0 ? niceMax(high) : 0;
+  // Eksi değer (ör. sayım fazlası) sıfır çizgisinin altına çizilir.
+  const min = low < 0 ? -niceMax(-low) : 0;
   const plotW = Math.max(120, width - PAD_LEFT);
   const plotH = HEIGHT - PAD_BOTTOM - PAD_TOP;
   const slot = plotW / points.length;
-  const barW = Math.max(3, Math.min(24, slot - 2));
-  const y = (v: number) => PAD_TOP + plotH - (Math.max(0, v) / max) * plotH;
-  const labelEvery = Math.max(1, Math.ceil(28 / slot));
+  const barW = slot >= 5 ? Math.min(24, slot - 2) : slot * 0.7;
+  const y = (v: number) => PAD_TOP + ((max - v) / (max - min)) * plotH;
+  const ticks = min < 0 ? [min, 0, ...(max > 0 ? [max] : [])] : [0, max / 2, max];
+  const labelW = Math.max(28, 10 + 6 * Math.max(...points.map((p) => p.label.length)));
+  const labelEvery = Math.max(1, Math.ceil(labelW / slot));
   const hp = hover === null ? null : points[hover];
 
   return (
@@ -65,7 +71,7 @@ export function BarChart({ title, points, axis, total }: { title: string; points
         <Typography id={titleId} component="h3" sx={{ fontSize: 13, fontWeight: 600 }}>
           {title}
           {total && (
-            <Box component="span" sx={{ fontWeight: 400, color: 'text.secondary', ml: 1 }}>
+            <Box component="span" sx={{ fontWeight: 400, color: 'text.secondary', ml: 1, display: 'inline-block', whiteSpace: 'nowrap' }}>
               {t('· Toplam {total}', { total })}
             </Box>
           )}
@@ -74,21 +80,31 @@ export function BarChart({ title, points, axis, total }: { title: string; points
       </Stack>
       <Box ref={ref} sx={{ position: 'relative', width: '100%' }} onMouseLeave={() => setHover(null)}>
         <svg ref={svgRef} width={width} height={HEIGHT} role="img" aria-labelledby={titleId} style={{ display: 'block', overflow: 'visible' }}>
-          {[0, 0.5, 1].map((f) => (
-            <g key={f}>
-              <line x1={PAD_LEFT} x2={PAD_LEFT + plotW} y1={y(max * f)} y2={y(max * f)} stroke={ds.line} strokeWidth={1} />
-              <text x={PAD_LEFT - 8} y={y(max * f) + 4} textAnchor="end" fontSize={11} fill={ds.ink3}>
-                {axis(max * f)}
-              </text>
+          {ticks.map((v) => (
+            <g key={v}>
+              <line x1={PAD_LEFT} x2={PAD_LEFT + plotW} y1={y(v)} y2={y(v)} stroke={ds.line} strokeWidth={1} />
+              {/* Sıfıra çok yakın uç sıfırın yazısına binmesin. */}
+              {(v === 0 || Math.abs(y(v) - y(0)) >= 12) && (
+                <text x={PAD_LEFT - 8} y={y(v) + 4} textAnchor="end" fontSize={11} fill={ds.ink3}>
+                  {axis(v)}
+                </text>
+              )}
             </g>
           ))}
           {points.map((p, i) => {
             const top = y(p.value);
             const x = PAD_LEFT + i * slot + (slot - barW) / 2;
-            const h = PAD_TOP + plotH - top;
+            const h = Math.abs(y(0) - top);
             const r = Math.min(4, barW / 2, h);
             return (
               <g key={p.key}>
+                {p.value < 0 && (
+                  <path
+                    d={`M${x},${top - h} V${top - r} Q${x},${top} ${x + r},${top} H${x + barW - r} Q${x + barW},${top} ${x + barW},${top - r} V${top - h} Z`}
+                    fill={ds.series1}
+                    opacity={hover === null || hover === i ? 1 : 0.7}
+                  />
+                )}
                 {p.value > 0 && (
                   <path
                     d={`M${x},${top + h} V${top + r} Q${x},${top} ${x + r},${top} H${x + barW - r} Q${x + barW},${top} ${x + barW},${top + r} V${top + h} Z`}

@@ -79,6 +79,13 @@ describe('satış raporları: yardımcılar', () => {
     expect(reportQs({ branchId: BRANCH_ID, from: undefined })).toBe(`branchId=${BRANCH_ID}`);
     const presets = datePresets(new Date(2026, 11, 13, 12));
     expect(presets.find((p) => p.key === '7')).toMatchObject({ from: '2026-12-07', to: '2026-12-13' });
+    // 13 Aralık 2026 pazar: hafta pazartesi başlar, geçen hafta yedi gündür.
+    expect(presets.find((p) => p.key === 'week')).toMatchObject({ label: 'Bu hafta', from: '2026-12-07', to: '2026-12-13' });
+    expect(presets.find((p) => p.key === 'prevWeek')).toMatchObject({ label: 'Geçen hafta', from: '2026-11-30', to: '2026-12-06' });
+    expect(presets.find((p) => p.key === 'prevYear')).toMatchObject({ label: 'Geçen yıl', from: '2025-01-01', to: '2025-12-31' });
+    // Yılın ilk haftası önceki yıla taşar; pazartesi günü "Bu hafta" tek gündür.
+    expect(datePresets(new Date(2027, 0, 1, 12)).find((p) => p.key === 'week')).toMatchObject({ from: '2026-12-28', to: '2027-01-01' });
+    expect(datePresets(new Date(2026, 11, 14, 12)).find((p) => p.key === 'week')).toMatchObject({ from: '2026-12-14', to: '2026-12-14' });
     expect(presets.find((p) => p.key === 'prevMonth')).toMatchObject({ from: '2026-11-01', to: '2026-11-30' });
     expect(dayRuleText({ effectiveHour: 0, source: 'NONE' })).toMatch(/takvim günüdür/);
     expect(dayRuleText({ effectiveHour: 4, source: 'BRANCH' })).toMatch(/04:00/);
