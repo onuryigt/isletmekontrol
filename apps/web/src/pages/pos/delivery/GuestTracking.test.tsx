@@ -76,3 +76,20 @@ it.each(['CLOSED', 'SERVED'])('son takip yanıtında iade var (%s), ödeme tamam
   await act(() => vi.advanceTimersByTimeAsync(5000));
   expect(post).toHaveBeenCalledTimes(1);
 });
+
+it('üyesiz siparişte tutar içermeyen kasa yönlendirmesi ilk sorgudan sonra kalır, kapanınca kalkar', async () => {
+  vi.useFakeTimers();
+  const post = vi.fn()
+    .mockResolvedValueOnce({ number: '71', status: 'PREPARING' })
+    .mockResolvedValueOnce({ number: '71', status: 'CLOSED' });
+  render(<Tracking api={{ post, get: vi.fn() }} session="s" reset={vi.fn()}
+    receipt={{ id: 'r', number: '71', status: 'APPROVED' }} />);
+  expect(screen.getByText(/Ödemeyi kasada yapabilirsiniz/)).toBeVisible();
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+  expect(screen.getByText('Hazırlanıyor')).toBeVisible();
+  expect(screen.getByText(/Ödemeyi kasada yapabilirsiniz/)).toBeVisible();
+  expect(screen.queryByText(/Kasada ödenecek/)).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+  expect(screen.getByText('Sipariş kapandı.')).toBeVisible();
+  expect(screen.queryByText(/Ödemeyi kasada yapabilirsiniz/)).toBeNull();
+});

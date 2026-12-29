@@ -54,7 +54,7 @@ export function Tracking({ receipt, api, session, reset }: { receipt: Receipt; a
     {reset && !ended && <>
       {!!payment?.amount && <p>Puanla ödenen · {fmtMoney(payment.amount)}</p>}
       {payment && !payment.paid && payment.remaining > 0 && <p><strong>Kasada ödenecek · {fmtMoney(payment.remaining)}</strong></p>}
-      <p>Numaranızı ekrandan takip edin.{!offline && !tracked && !payment ? ' Ödemeyi kasada yapabilirsiniz.' : ''}</p>
+      <p>Numaranızı ekrandan takip edin.{!receipt.loyalty && tracked?.payment === undefined ? ' Ödemeyi kasada yapabilirsiniz.' : ''}</p>
       {payment?.paid && !refunded && <p>Ödemeniz tamamlandı, kasaya gitmeniz gerekmez.</p>}
     </>}
     {reset && <button className="go" onClick={reset}>Yeni sipariş</button>}
