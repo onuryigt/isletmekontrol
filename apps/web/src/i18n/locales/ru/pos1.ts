@@ -945,6 +945,8 @@ const dict: Dictionary = {
   'Izgara boyutu (sütun × satır)': 'Размер сетки (столбцы × строки)',
   'Izgarada boş yer yok; ızgarayı büyütün ya da masaları sıkıştırın.': 'В сетке нет свободного места; увеличьте сетку или расставьте столы плотнее.',
   'Izgarada boş yer yok; ızgarayı büyütün.': 'В сетке нет свободного места; увеличьте сетку.',
+  'Masaları kontrol ettim': 'Столы проверены',
+  'Yanıt alınamadı. Masalar eklenmiş olabilir. Yeniden eklemeden önce güncel planı kontrol edin.': 'Нет ответа. Возможно, столы уже добавлены. Проверьте актуальный план зала, прежде чем добавлять их снова.',
   'Izgarada yer kalmadığı için {adet} masa eklendi.': 'Так как в сетке не осталось места, добавлено столов: {adet}.',
   'Izgarayı değiştirmeden önce yerleşimi kaydedin ya da vazgeçin.': 'Перед изменением сетки сохраните расстановку или откажитесь от неё.',
   'İç barkod üret': 'Создать внутренний штрихкод',
