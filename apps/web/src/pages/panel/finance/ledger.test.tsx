@@ -559,21 +559,25 @@ describe('faturalar', () => {
     });
     await user.click(await screen.findByRole('button', { name: 'Düzenle' }));
     const form = within(await screen.findByRole('dialog', { name: /düzenle/i }));
-    expect(form.getByLabelText('1. kalem tevkifat kodu')).toHaveValue('604');
-    expect(form.getByLabelText('Ödenecek tutar')).toHaveTextContent(fmtMoney(111000));
+    // Etiketle arama her çizimden sonra bütün formu yeniden tarar (~2 sn); alanlar bir kez bulunur.
+    const codeBox = form.getByLabelText('1. kalem tevkifat kodu');
+    const exemption = form.getByLabelText('2. kalem istisna kodu');
+    const due = form.getByLabelText('Ödenecek tutar');
+    expect(codeBox).toHaveValue('604');
+    expect(form.queryByLabelText('2. kalem tevkifat kodu')).toBeNull();
+    expect(due).toHaveTextContent(fmtMoney(111000));
 
     const save = () => user.click(form.getByRole('button', { name: 'Taslak kaydet' }));
-    const code = (v: string) => fireEvent.change(form.getByLabelText('1. kalem tevkifat kodu'), { target: { value: v } });
+    const code = (v: string) => fireEvent.change(codeBox, { target: { value: v } });
     code('801');
-    expect(form.getByLabelText('Ödenecek tutar')).toHaveTextContent(fmtMoney(101000));
-    expect(form.queryByLabelText('2. kalem tevkifat kodu')).toBeNull();
-    fireEvent.change(form.getByLabelText('2. kalem istisna kodu'), { target: { value: '351' } });
+    expect(due).toHaveTextContent(fmtMoney(101000));
+    fireEvent.change(exemption, { target: { value: '351' } });
     code('624');
     await save();
     expect(form.getByText('1. kalem: tevkifat kodunu ve oranını birlikte yazın.')).toBeVisible();
     fireEvent.mouseDown(within(form.getByRole('group', { name: '1. kalem' })).getByRole('combobox', { name: 'Tevkifat oranı' }));
     fireEvent.click(await screen.findByRole('option', { name: '2/10' }));
-    expect(form.getByLabelText('Ödenecek tutar')).toHaveTextContent(fmtMoney(117000));
+    expect(due).toHaveTextContent(fmtMoney(117000));
     await save();
     await waitFor(() => expect(api.find('PATCH', '/finance/invoices/i1')).toHaveLength(1));
     expect(api.find('PATCH', '/finance/invoices/i1')[0].body.lines[0]).toMatchObject({ withholdingCode: '624', withholdingRate: 2, exemptionCode: null });
