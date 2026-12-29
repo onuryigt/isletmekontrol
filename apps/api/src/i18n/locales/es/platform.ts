@@ -811,9 +811,9 @@ const sozluk: Record<string, string> = {
   "Bu işlem kaydedilmeden kapatılmış. Gerekiyorsa yeniden girin.": "Esta operación se cerró sin registrarse. Introdúzcala de nuevo si es necesario.",
   "Bu günde birden çok para birimiyle satış var ({birimler}). Sistem tutarı ve fark hesaplanmadı.": "En este día hay ventas en más de una moneda ({birimler}). No se calcularon el importe del sistema ni la diferencia.",
   'Para birimi ilk satış ya da para kaydından sonra değişmez; eski tutarlar başka birimde görünürdü. Başka birimle çalışmak için yeni bir işletme açın.': 'La moneda no se puede cambiar después de la primera venta o del primer registro de dinero; los importes antiguos aparecerían en otra moneda. Para trabajar con otra moneda, cree un nuevo negocio.',
-  'Şimdilik yalnız Türk lirasıyla çalışan işletme açılır. Döviz tahsilatı ödeme ekranında açıktır.': 'Por ahora, un negocio solo puede funcionar en liras turcas. En la pantalla de cobro se siguen aceptando divisas.',
   "Hesap fişinde yaz": "Imprimir en la cuenta",
   "Mutfak fişinde yaz": "Imprimir en la comanda de cocina",
+  'Yeni işletme şimdilik yalnız Türk lirasıyla açılır, açılmış işletmenin para birimi değişmez. Döviz tahsilatı ödeme ekranında açıktır.': 'Por ahora, un negocio nuevo solo puede funcionar en liras turcas y la moneda de un negocio existente no se cambia. En la pantalla de cobro se siguen aceptando divisas.',
 };
 
 export default sozluk;

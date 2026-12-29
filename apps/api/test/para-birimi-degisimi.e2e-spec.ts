@@ -108,20 +108,21 @@ describe('para kaydından sonra para birimi', () => {
       expect((await k.kit.api(k.A).put('/onboarding/business').send({ name: 'Birim değişimi', currency: 'EUR' }).expect(400)).body.code).toBe('CURRENCY_CLOSED');
     });
 
-    it('önceden avroyla açılmış işletme çalışmayı sürdürür; para kaydı yoksa liraya döner, başka dövize dönmez', async () => {
+    it('önceden avroyla açılmış işletme çalışmayı sürdürür; para kaydı olmasa da birimi değişmez', async () => {
       const id = (await add({}).expect(201)).body.id;
       const send = (body: object) => k.kit.api(k.A).patch('/businesses/' + id).send(body);
       await eskiBirimDegisimi(id, 'EUR');
       expect((await send({ currency: 'EUR', taxOffice: 'Kadıköy' }).expect(200)).body).toMatchObject({ currency: 'EUR', taxOffice: 'Kadıköy' });
-      await send({ currency: 'USD' }).expect(400);
-      expect((await send({ currency: 'TRY' }).expect(200)).body.currency).toBe('TRY');
+      for (const currency of ['USD', 'TRY']) expect((await send({ currency, taxOffice: 'Yazılmamalı' }).expect(400)).body.code).toBe('CURRENCY_CLOSED');
+      expect((await k.db.query('SELECT currency, tax_office FROM businesses WHERE id = $1', [id])).rows[0]).toEqual({ currency: 'EUR', tax_office: 'Kadıköy' });
     });
 
-    it('avroyla para kaydı varsa liraya da dönmez', async () => {
-      const id = (await add({}).expect(201)).body.id;
-      await eskiBirimDegisimi(id, 'EUR');
-      await k.db.query("INSERT INTO pos_account_entries(id,account_id,business_id,party_id,kind,amount,by_name) VALUES($1,$2,$3,$4,'CHARGE',-9000,'Deneme')", [randomUUID(), k.A.accountId, id, party]);
-      expect((await k.kit.api(k.A).patch('/businesses/' + id).send({ currency: 'TRY' }).expect(409)).body.code).toBe('CURRENCY_IN_USE');
+    it('kurulum sihirbazı da avrodan liraya çeviremez', async () => {
+      await eskiBirimDegisimi(k.A.businessId, 'EUR');
+      try {
+        expect((await k.kit.api(k.A).put('/onboarding/business').send({ name: 'Birim değişimi', currency: 'TRY' }).expect(400)).body.code).toBe('CURRENCY_CLOSED');
+        await k.kit.api(k.A).put('/onboarding/business').send({ name: 'Birim değişimi', currency: 'EUR' }).expect(200);
+      } finally { await eskiBirimDegisimi(k.A.businessId, 'TRY'); }
     });
   });
 });
