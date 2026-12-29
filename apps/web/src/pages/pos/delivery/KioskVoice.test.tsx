@@ -37,6 +37,12 @@ it('yerel Türkçe ses gelmeden açılmaz, seçilince yalnız sabit adımları o
   expect(synth.speak.mock.lastCall?.[0].text).toMatch(/ürün/i);
   click('Özel ürün · Sepete ekle');
   await waitFor(() => expect(synth.speak.mock.lastCall?.[0].text).toMatch(/Sepeti kontrol/i));
+  const calls = synth.speak.mock.calls.length;
+  const quotes = api.post.mock.calls.length;
+  fireEvent.click(screen.getByRole('button', { name: 'Özel ürün artır' }));
+  await waitFor(() => expect(api.post.mock.calls.length).toBeGreaterThan(quotes));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Siparişi gönder' })).toBeEnabled());
+  expect(synth.speak).toHaveBeenCalledTimes(calls);
   expect(synth.speak.mock.calls.map(([u]) => u.text).join(' ')).not.toMatch(/Özel|gizli/);
   synth.cancel.mockClear();
   click('Vazgeç ve başa dön');

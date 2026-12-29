@@ -12,7 +12,6 @@ const prompts = {
   name: 'Sipariş için adınızı girin.',
   number: 'İstenen masa veya işaretçi numarasını girin.',
   check: 'Devam etmek için ekrandaki uyarıyı kontrol edin.',
-  wait: 'Sepet hesaplanıyor.',
   points: 'Devam etmek için puan seçimini tamamlayın.',
   basket: 'Sepeti kontrol edin. Siparişi tamamlamak için gönder düğmesine dokunun.',
   track: 'Sipariş durumunu ekrandan takip edin. Bitirdiğinizde yeni sipariş düğmesine dokunun.',
