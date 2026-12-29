@@ -380,6 +380,7 @@ model Account {
   posSlides               PosSlide[]
   posCustomerDisplays     PosCustomerDisplay[]
   posReservations         PosReservation[]
+  posReservationPages PosReservationPage[]
   posReservationTables    PosReservationTable[]
   posReservationTickets   PosReservationTicket[]
   posWaiterCalls          PosWaiterCall[]
@@ -573,6 +574,7 @@ model Branch {
   posChannelRequests PosChannelRequest[]
   posCustomerRows PosCustomer[]
   posReservationRows PosReservation[]
+  posReservationPage PosReservationPage?
   posAddressRows PosAddress[]
   posCourierShiftRows PosCourierShift[]
   posDeliveryRows PosDelivery[]
@@ -10978,6 +10980,34 @@ model PosCustomer {
 }
 
 /// Rezervasyon ve bekleme listesi (docs/sozlesme/rezervasyon.md).
+/// Şubenin herkese açık rezervasyon sayfası. Satır yoksa sayfa kapalıdır.
+model PosReservationPage {
+  branchId        String   @id @map("branch_id") @db.Uuid
+  accountId       String   @map("account_id") @db.Uuid
+  enabled         Boolean  @default(false)
+  stepMinutes     Int      @map("step_minutes")
+  noticeMinutes   Int      @map("notice_minutes")
+  daysAhead       Int      @map("days_ahead")
+  maxParty        Int      @map("max_party")
+  durationMinutes Int      @map("duration_minutes")
+  /// Son oturma saati kapanıştan bu kadar dakika öncedir.
+  lastMinutes     Int      @map("last_minutes")
+  /// Misafirin arayacağı numara; sayfada görünür.
+  phone           String?
+  /// Misafirin sayfada okuduğu not.
+  note            String?
+  version         Int      @default(1)
+  updatedByName   String?  @map("updated_by_name")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch  Branch  @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade, map: "pos_reservation_pages_branch_fkey")
+
+  @@unique([accountId, branchId])
+  @@map("pos_reservation_pages")
+}
+
 model PosReservation {
   id            String    @id @default(uuid()) @db.Uuid
   accountId     String    @map("account_id") @db.Uuid
@@ -11006,6 +11036,8 @@ model PosReservation {
   createdByName String    @map("created_by_name")
   updatedByName String?   @map("updated_by_name")
   version       Int       @default(1)
+  /// Misafir internet sayfasından kendisi istedi.
+  online        Boolean   @default(false)
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 

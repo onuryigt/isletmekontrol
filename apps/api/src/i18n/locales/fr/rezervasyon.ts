@@ -25,6 +25,19 @@ const dict: Record<string, string> = {
   "Paket adisyonuna rezervasyon bağlanmaz.": "Une réservation ne peut pas être liée à une addition de livraison.",
   "\"{masa}\" masasına bağlı rezervasyon var (toplam {sayi}, en yakını {gun} {saat}). Önce rezervasyonlara başka masa verin ya da onları iptal edin.": "Des réservations sont liées à la table « {masa} » ({sayi} au total, la prochaine le {gun} à {saat}). Attribuez d'abord une autre table aux réservations ou annulez-les.",
   "Misafir kartı bu sırada değişti. Yeniden deneyin.": "La fiche du client a été modifiée entre-temps. Réessayez.",
+  "Rezervasyon bağlantısı geçersiz.": "Le lien de réservation n'est pas valide.",
+  "İnternetten rezervasyon şu an kapalı. Lütfen işletmeyi arayın.": "La réservation en ligne est fermée pour le moment. Veuillez appeler l'établissement.",
+  "Ayarlar bu arada değişti. Sayfayı yenileyip yeniden deneyin.": "Les réglages ont changé entre-temps. Actualisez la page et réessayez.",
+  "İnternetten en çok {n} kişilik rezervasyon alınır. Daha kalabalıksanız işletmeyi arayın.": "La réservation en ligne est limitée à {n} personnes. Pour un groupe plus grand, appelez l'établissement.",
+  "Onay bekleyen çok sayıda istek var. Yanıtı bekleyin ya da işletmeyi arayın.": "Trop de demandes sont en attente. Attendez une réponse ou appelez l'établissement.",
+  "Bu saat artık uygun değil. Başka bir saat seçin.": "Cette heure n'est plus disponible. Choisissez-en une autre.",
+  "Yeni rezervasyon isteği: {şube}": "Nouvelle demande de réservation : {şube}",
+  "Misafir rezervasyonunu iptal etti: {şube}": "Le client a annulé sa réservation : {şube}",
+  "{ad}, {gün} {saat}, {n} kişi": "{ad}, {gün} {saat}, {n} pers.",
+  "Bu rezervasyon artık buradan iptal edilemez. Lütfen işletmeyi arayın.": "Cette réservation ne peut plus être annulée ici. Veuillez appeler l'établissement.",
+  "Geçerli bir telefon girin.": "Saisissez un numéro de téléphone valide.",
+  "Adınızı girin (en çok 60 harf).": "Saisissez votre nom (60 caractères maximum).",
+  "Telefonunuzu girin.": "Saisissez votre numéro de téléphone.",
 };
 
 export default dict;

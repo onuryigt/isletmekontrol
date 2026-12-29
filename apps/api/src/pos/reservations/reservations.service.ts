@@ -27,10 +27,13 @@ import type { CloseReservationDto, ConfirmReservationDto, CreateReservationDto, 
 import { businessDayOf, dayRange, DEFAULT_DURATION, LATE_AFTER, MAX_DURATION, MINUTE, minutesBetween, OCCUPIED_WARNING, plus, startOf } from './time';
 
 export interface Desk extends BranchScope {
-  userId: string;
+  /** İnternet sayfasındaki misafirin hesabı yoktur. */
+  userId: string | null;
   name: string;
   /** POS_GUEST_HISTORY: gelmeme geçmişi ve engel. */
   history: boolean;
+  /** İsteği misafir internet sayfasından kendisi bıraktı. */
+  online?: boolean;
 }
 
 const INCLUDE = { tables: { orderBy: { sortOrder: 'asc' as const }, select: { tableId: true, table: { select: { id: true, name: true, seats: true, archivedAt: true, area: { select: { archivedAt: true } } } } } }, customer: true } satisfies Prisma.PosReservationInclude;
@@ -110,6 +113,8 @@ export class ReservationsService {
         late: status === 'CONFIRMED' && now >= plus(r.startsAt, LATE_AFTER),
         /** Saati yaklaştı ya da geldi ama masasında hâlâ açık adisyon var. */
         tableBusy: status === 'CONFIRMED' && r.startsAt <= soon && r.endsAt > now && r.tables.some((t) => busy.has(t.tableId)),
+        /** Misafir internet sayfasından kendisi istedi. */
+        online: r.online,
         ticket: ticket ? { id: ticket.id, number: ticket.number, status: ticket.status } : null,
         guest: r.customerId ? guests.get(r.customerId)! : null,
         seatedAt: r.seatedAt, createdAt: r.createdAt, createdByName: r.createdByName, updatedByName: veiled ? null : r.updatedByName,
@@ -211,7 +216,7 @@ export class ReservationsService {
     const tables = await this.hold(tx, s, dto.tableIds ?? []);
     if (status === 'CONFIRMED') await assertFree(tx, s, tables, startsAt, endsAt);
     const id = randomUUID();
-    await tx.posReservation.create({ data: { id, accountId: s.accountId, branchId: s.branchId, requestId: dto.clientRequestId, status, customerId: guest?.id ?? null, customerSetAt: guest ? now : null, name: dto.name, partySize: dto.partySize, startsAt, endsAt, note: dto.note || null, createdByName: s.name } });
+    await tx.posReservation.create({ data: { id, accountId: s.accountId, branchId: s.branchId, requestId: dto.clientRequestId, status, customerId: guest?.id ?? null, customerSetAt: guest ? now : null, name: dto.name, partySize: dto.partySize, startsAt, endsAt, note: dto.note || null, createdByName: s.name, online: !!s.online } });
     await this.assign(tx, s, id, tables.map((t) => t.id));
     await this.log(tx, s, 'pos.reservation_created', id, { status, partySize: dto.partySize, tables: tables.length });
     return this.one(tx, s, id);

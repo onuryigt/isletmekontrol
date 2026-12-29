@@ -34,6 +34,7 @@ export const AUDIT_ACTIONS = {
   'pos.customers_imported': 'Önceki kasadan müşteri ve adres kayıtları alındı',
   'pos.customer_updated': 'Müşteri kartı değişti',
   // İptal ile gelmeme, misafir notu ile engel notu aynı adla yazılır: gelmeme geçmişi ve engel işlem kaydından okunamaz.
+  'pos.reservation_page_updated': 'İnternetten rezervasyon ayarları değişti',
   'pos.reservation_created': 'Rezervasyon alındı',
   'pos.reservation_updated': 'Rezervasyon değişti',
   'pos.reservation_confirmed': 'Rezervasyon onaylandı',
