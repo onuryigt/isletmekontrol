@@ -1236,8 +1236,22 @@ export function usePayments(d: PaymentDeps) {
       onClose={() => setSpecial(null)} onRefunded={d.onRefunded} onReopened={d.onReopened} notify={d.notify} />;
   }
 
+  // Pencereler portalda olsa da tıklama React ağacında bu katmandan geçer.
+  // Kapanan onayın altındaki tuşa düşen ikinci dokunuş tutarı değiştirmesin.
+  const answerTap = useRef<{ x: number; y: number; at: number } | null>(null);
   const layer = (
-    <>
+    <div style={{ display: 'contents' }} onClickCapture={event => {
+      if (!event.detail) return; // Klavye ve yardımcı teknolojiyle etkinleştirme.
+      const { clientX: x, clientY: y, timeStamp: at } = event;
+      const last = answerTap.current;
+      if (last && at >= last.at && at - last.at < 400 && Math.hypot(x - last.x, y - last.y) <= 32) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      answerTap.current = event.target instanceof Element && event.target.closest('[data-payment-answer] button')
+        ? { x, y, at } : null;
+    }}>
       {cashSplitOpen && <OfflineSplit cashRoom={room} ticket={t} methods={splitCash} available={offlineSplit}
         shared={!!d.queue?.shared} busy={paying || d.busy} onClose={summary => {
           setCashSplitOpen(false);
@@ -1361,7 +1375,7 @@ export function usePayments(d: PaymentDeps) {
       {approval.layer}
       <PendingPayments api={d.api} open={pendingOpen} onClose={() => setPendingOpen(false)} onOpenTicket={d.onOpenTicket ? (id) => { setPendingOpen(false); setScreen(false); d.onOpenTicket!(id); } : undefined} />
       {accountsOpen && <AccountsScreen api={d.api} currency={d.currency} open onClose={() => setAccountsScope(null)} />}
-    </>
+    </div>
   );
 
   return {
