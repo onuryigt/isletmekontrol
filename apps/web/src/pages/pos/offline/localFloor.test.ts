@@ -21,3 +21,25 @@ describe('masa planında kuyruktaki adisyonlar', () => {
     expect(view.quickTickets.map((t) => t.id)).toEqual(['h1', 'h2']);
   });
 });
+
+const copy = (id: string, tableId: string | null = null) => ({
+  id, tableId, label: id, version: 1, total: 1000, lockedBy: null,
+  lines: [{ id: 'line', name: 'Çay', quantity: 1, note: null }],
+});
+
+it('ana kasanın geciken kopyası, cihazda kapanan masayı ve hızlı satışı geri getirmez', () => {
+  const old = withLocalTickets(floor, [], [copy('masa', 'm1'), copy('hizli')]);
+  const view = withLocalTickets(old, [pay('masa', true), pay('hizli', true)], [copy('masa', 'm1'), copy('hizli')])!;
+  expect(view.areas[0].tables[0]).toMatchObject({ state: 'EMPTY', tickets: [], minutesOpen: null });
+  expect(view.quickTickets).toEqual([]);
+});
+
+it('aynı masada kapanan adisyon gizlenir, kısmi ödeme ve yerel açılış korunur', () => {
+  const view = withLocalTickets(floor, [pay('bitti', true), pay('kalan', false), open('yeni')], [
+    copy('bitti', 'm1'), { ...copy('kalan', 'm1'), total: 2000 }, copy('yeni'),
+  ])!;
+  expect(view.areas[0].tables[0].tickets.map(t => t.id)).toEqual(['kalan']);
+  expect(view.areas[0].tables[0].state).toBe('OPEN');
+  expect(view.quickTickets).toHaveLength(1);
+  expect(view.quickTickets[0].waiterMembershipId).toBe('m1');
+});
