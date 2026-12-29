@@ -521,12 +521,14 @@ export interface OfflineSettings {
    * "Mutfağa gönder" sorulur).
    */
   kitchenOnSync: 'AUTO' | 'ASK';
+  /** Kesikken adisyonu boş masaya taşıma (docs/sozlesme/kesintide-masa-tasima.md). */
+  moveTable: boolean;
 }
 
 export const OFFLINE_MINUTES_MIN = 30;
 export const OFFLINE_MINUTES_MAX = 720;
 export const KITCHEN_ON_SYNC = ['AUTO', 'ASK'] as const;
-export const DEFAULT_OFFLINE: OfflineSettings = { enabled: true, maxMinutes: 240, allowCash: true, cardLater: false, kitchenOnSync: 'ASK' };
+export const DEFAULT_OFFLINE: OfflineSettings = { enabled: true, maxMinutes: 240, allowCash: true, cardLater: false, kitchenOnSync: 'ASK', moveTable: false };
 
 /** Saklanmış çevrimdışı ayarını sessizce okur: eksik ya da geçersiz alan varsayılanı alır. */
 export function readOffline(raw: unknown): OfflineSettings {
@@ -536,6 +538,7 @@ export function readOffline(raw: unknown): OfflineSettings {
   if (typeof r.enabled === 'boolean') out.enabled = r.enabled;
   if (typeof r.allowCash === 'boolean') out.allowCash = r.allowCash;
   if (typeof r.cardLater === 'boolean') out.cardLater = r.cardLater;
+  if (typeof r.moveTable === 'boolean') out.moveTable = r.moveTable;
   if (r.kitchenOnSync === 'AUTO' || r.kitchenOnSync === 'ASK') out.kitchenOnSync = r.kitchenOnSync;
   if (Number.isInteger(r.maxMinutes) && (r.maxMinutes as number) >= OFFLINE_MINUTES_MIN && (r.maxMinutes as number) <= OFFLINE_MINUTES_MAX) out.maxMinutes = r.maxMinutes as number;
   return out;

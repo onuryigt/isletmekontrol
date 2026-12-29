@@ -348,28 +348,28 @@ describe('POS-10a çevrimdışı kuyruk: yeniden oynatma ve eşitleme', () => {
 
   it('çevrimdışı ayarları: varsayılanlar terminalde; panelden değişir; aralık dışı 400; diğer ayarlar korunur', async () => {
     const home = (await terminal(deviceToken).get('/pos/terminal').expect(200)).body;
-    expect(home.settings.offline).toEqual({ enabled: true, maxMinutes: 240, allowCash: true, cardLater: false, kitchenOnSync: 'ASK' });
-    expect((await W().get('/pos/terminal/settings').expect(200)).body.offline).toEqual({ enabled: true, maxMinutes: 240, allowCash: true, cardLater: false, kitchenOnSync: 'ASK' });
+    expect(home.settings.offline).toEqual({ enabled: true, maxMinutes: 240, allowCash: true, cardLater: false, kitchenOnSync: 'ASK', moveTable: false });
+    expect((await W().get('/pos/terminal/settings').expect(200)).body.offline).toEqual({ enabled: true, maxMinutes: 240, allowCash: true, cardLater: false, kitchenOnSync: 'ASK', moveTable: false });
     const panel = (await api(A).get('/pos/settings').query({ businessId: A.businessId }).expect(200)).body;
-    expect(panel.offline).toEqual({ enabled: true, maxMinutes: 240, allowCash: true, cardLater: false, kitchenOnSync: 'ASK' });
-    expect(panel.offlineDefaults).toEqual({ enabled: true, maxMinutes: 240, allowCash: true, cardLater: false, kitchenOnSync: 'ASK' });
+    expect(panel.offline).toEqual({ enabled: true, maxMinutes: 240, allowCash: true, cardLater: false, kitchenOnSync: 'ASK', moveTable: false });
+    expect(panel.offlineDefaults).toEqual({ enabled: true, maxMinutes: 240, allowCash: true, cardLater: false, kitchenOnSync: 'ASK', moveTable: false });
 
     await api(A).put('/pos/settings').send({ businessId: A.businessId, settings: { multiTicket: true } }).expect(200);
     const v1 = (await W().get('/pos/terminal/settings').expect(200)).body.version;
     const put = (await api(A).put('/pos/settings').send({ businessId: A.businessId, offline: { maxMinutes: 60, allowCash: false } }).expect(200)).body;
-    expect(put.offline).toEqual({ enabled: true, maxMinutes: 60, allowCash: false, cardLater: false, kitchenOnSync: 'ASK' });
+    expect(put.offline).toEqual({ enabled: true, maxMinutes: 60, allowCash: false, cardLater: false, kitchenOnSync: 'ASK', moveTable: false });
     // Yalnız çevrimdışı ayarı gönderilince satış ekranı ayarları değişmez.
     expect(put.settings).toEqual({ multiTicket: true });
     const after = (await W().get('/pos/terminal/settings').expect(200)).body;
-    expect(after.offline).toEqual({ enabled: true, maxMinutes: 60, allowCash: false, cardLater: false, kitchenOnSync: 'ASK' });
+    expect(after.offline).toEqual({ enabled: true, maxMinutes: 60, allowCash: false, cardLater: false, kitchenOnSync: 'ASK', moveTable: false });
     expect(after.settings.multiTicket).toBe(true);
     expect(after.version).not.toBe(v1);
     await api(A).put('/pos/settings').send({ businessId: A.businessId, offline: { enabled: false } }).expect(200);
-    expect((await terminal(deviceToken).get('/pos/terminal').expect(200)).body.settings.offline).toEqual({ enabled: false, maxMinutes: 60, allowCash: false, cardLater: false, kitchenOnSync: 'ASK' });
+    expect((await terminal(deviceToken).get('/pos/terminal').expect(200)).body.settings.offline).toEqual({ enabled: false, maxMinutes: 60, allowCash: false, cardLater: false, kitchenOnSync: 'ASK', moveTable: false });
 
     // POS-10b: kart "sonra eşle" ve bağlantı gelince mutfağa gönderme.
     const p10b = (await api(A).put('/pos/settings').send({ businessId: A.businessId, offline: { cardLater: true, kitchenOnSync: 'AUTO' } }).expect(200)).body;
-    expect(p10b.offline).toEqual({ enabled: false, maxMinutes: 60, allowCash: false, cardLater: true, kitchenOnSync: 'AUTO' });
+    expect(p10b.offline).toEqual({ enabled: false, maxMinutes: 60, allowCash: false, cardLater: true, kitchenOnSync: 'AUTO', moveTable: false });
     await api(A).put('/pos/settings').send({ businessId: A.businessId, offline: { cardLater: false, kitchenOnSync: 'ASK' } }).expect(200);
     for (const bad of [{ maxMinutes: 29 }, { maxMinutes: 721 }, { maxMinutes: 60.5 }, { enabled: 'evet' }, { other: 1 }, { kitchenOnSync: 'BAZEN' }, { cardLater: 'evet' }]) {
       await api(A).put('/pos/settings').send({ businessId: A.businessId, offline: bad }).expect(400);

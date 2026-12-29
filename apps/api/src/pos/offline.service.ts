@@ -65,6 +65,11 @@ export interface ReplayResult {
   droppedNotes?: DroppedNote[];
   error?: ReplayError;
   /**
+   * Kesintide yapılmış masa taşıma uygulanamadı (dolu masa, yetki, başka kasada taşınmış): işlem çözülmüş
+   * sayılır, adisyon eski masasında kalır ve arkasındaki işlemler (nakit) sürer.
+   */
+  dropped?: { code?: string; message: string };
+  /**
    * §24: ana kasa üzerinden gelen nakit ödeme adisyona (tamamı ya da bir kısmı)
    * işlenemedi; işlenemeyen tutar kasa farkına "fazla tahsilat, iade/kontrol
    * gerekli" olarak yazıldı. İşlem çözülmüş sayılır (`status: 'ok'`), para kaybolmaz.
@@ -153,6 +158,10 @@ function withOriginalMethod<P extends { edits: Prisma.JsonValue }>({ edits, ...p
   return { ...payment, ...(first ? { originalPaymentMethodId: first.from.paymentMethodId } : {}) };
 }
 
+/** Yeniden denemeyle düzelebilen ya da istemcinin yeniden uygulayacağı ret: taşıma düşürülmez. */
+const retryable = (err: ReplayError) => err.status >= 500 || [401, 408, 429].includes(err.status) || err.code === 'TICKET_VERSION';
+const isOfflineMove = (op: ReplayOpDto) => op.kind === 'COMMAND' && op.body.offline === true && (op.body as TicketCommandDto).type === 'MOVE_TABLE';
+
 const isPayOp = (op: ReplayOpDto) => op.kind === 'COMMAND' && (op.body as TicketCommandDto).type === 'PAY';
 
 /** HttpException → istemciye dönen hata özeti. */
@@ -204,6 +213,8 @@ export class PosOfflineService {
     const results: ReplayResult[] = [];
     /** Bu pakette hata alan adisyonlar: sonraki işlemleri uygulanmaz. */
     const failed = new Set<string>();
+    /** Bu pakette düşen taşıma: cihaz sonraki işlemlerin sürümünü taşıma uygulanmış gibi yazdı. */
+    const behind = new Map<string, number>();
     let halted = false;
     for (const [index, op] of dto.ops.entries()) {
       const opId = op.body.clientOpId;
@@ -230,6 +241,7 @@ export class PosOfflineService {
         }
         const ctx = who.ctx;
         const at = who.at ?? null;
+        if (op.kind === 'COMMAND') (op.body as TicketCommandDto).version -= behind.get(op.ticketId!) ?? 0;
         // §24: ana kasanın kasa farkına aldığı ödeme bir daha işlenmez (öteki yoldan, ör. cihazın kendi kuyruğundan gelse de).
         if (isPayOp(op)) {
           const held = (await this.heldBefore(ctx, op)) ?? (relayTerminalId ? ((await this.holdRest(ctx, op)) ?? (await this.resolvedOnDevice(ctx, op))) : null);
@@ -256,6 +268,13 @@ export class PosOfflineService {
         } catch (e) {
           // §24: ana kasa üzerinden gelen nakit; para alınmıştır, ret yerine adisyona işlenir ya da kasa farkına yazılır.
           // Kimlik biz denerken kapatılıp nakdi farka yazıldıysa işlem çözülmüştür.
+          if (isOfflineMove(op) && e instanceof HttpException && !retryable(replayError(e))) {
+            const { code, message } = replayError(e);
+            const ticket = await this.db.run({ accountId: ctx.accountId }, (tx) => this.tickets.viewIn(tx, ctx, op.ticketId!));
+            behind.set(ticket.id, (behind.get(ticket.id) ?? 0) + 1);
+            results.push({ opId, status: 'ok', ticket, dropped: { ...(code ? { code } : {}), message } });
+            continue;
+          }
           const raced = isPayOp(op) ? await this.racedPay(ctx, op, e, !!relayTerminalId) : null;
           const held = raced ?? (relayTerminalId && isPayOp(op) ? await this.holdRelayedPay(ctx, op, e, exec) : null);
           if (!held) throw e;

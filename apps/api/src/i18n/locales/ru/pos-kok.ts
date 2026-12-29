@@ -1184,6 +1184,8 @@ const sozluk: Record<string, string> = {
   "Bu adda bir alan var.": "Поле с таким названием уже есть.",
   "Alan bulunamadı.": "Поле не найдено.",
   "Sıralamada bu işletmeye ait olmayan alan var.": "В порядке есть поле, которое не принадлежит этому заведению.",
+  "Adisyon başka bir kasada taşınmış; masası değiştirilmedi.": "Счёт гостя перемещён на другой кассе; стол не изменён.",
+  "Kesintide masa taşıma açık/kapalı olmalı.": "Перенос стола без связи должен быть включён или выключен.",
 };
 
 export default sozluk;

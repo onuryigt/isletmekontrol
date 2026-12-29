@@ -1150,6 +1150,8 @@ const sozluk: Record<string, string> = {
   "Bu adda bir alan var.": "A field with this name already exists.",
   "Alan bulunamadı.": "Field not found.",
   "Sıralamada bu işletmeye ait olmayan alan var.": "The order contains a field that does not belong to this business.",
+  "Adisyon başka bir kasada taşınmış; masası değiştirilmedi.": "The ticket was moved at another till; its table was not changed.",
+  "Kesintide masa taşıma açık/kapalı olmalı.": "Moving tables during an outage must be on or off.",
 };
 
 export default sozluk;

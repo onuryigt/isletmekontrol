@@ -5,6 +5,7 @@
  * işlem günlüğü ("şüpheli işlemler"). Terminal: sebepler, indirim türleri,
  * kurallar ve giriş yapan kişinin işlem yetkileri; onaylayabilecek kişiler.
  */
+import { canSell, isRole, readOffline } from './settings';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 
 import { Prisma, type PosDiscount, type PosOpsPolicy, type PosPromotion } from '@prisma/client';
@@ -782,8 +783,16 @@ export class PosOpsService {
       const local = Object.fromEntries(Object.entries(ACTION_PERMISSION).map(([key, permission]) => [key,
         managers.filter(m => m.access.coversBranch(permission, branch)).map(m => ({ membershipId: m.membershipId, name: m.fullName }))]));
       const has = (p: string) => ctx.access.coversBranch(p, branch);
+      const offline = readOffline((await tx.posSettings.findUnique({ where: { businessId: ctx.businessId }, select: { offline: true } }))?.offline);
+      const others = await tx.posTerminal.findMany({ where: { branchId: ctx.branchId, revokedAt: null, id: { not: ctx.terminalId } }, select: { profile: { select: { role: true, archivedAt: true } } } });
       return {
         reasons,
+        // Kesintide yapılabilen işlemler (docs/sozlesme/kesintide-masa-tasima.md); alan yoksa sunucu bilmiyor.
+        offlineOps: {
+          moveTable: offline.enabled && offline.moveTable,
+          // Tek satış kasası: ana kasa olmadan da masayı başka kasa dolduramaz.
+          soleTerminal: !others.some(({ profile: p }) => canSell(p && !p.archivedAt && isRole(p.role) ? p.role : 'CASHIER')),
+        },
         discountRateCap: true,
         discounts: discounts.map((d) => ({ id: d.id, name: d.name, type: d.type, value: d.value, scope: d.scope, maxAmount: d.maxAmount, noteRequired: d.noteRequired, staffRequired: d.staffRequired, referenceRequired: d.referenceRequired, categoryRates: categoryRatesOf(d.categoryRates), nameI18n: d.nameI18n, restricted: d.roleIds.length > 0 && !d.roleIds.includes(ctx.access.roleId) })),
         // POS-5: cari açık mı, personel puanı ayarları (ödeme ekranı).

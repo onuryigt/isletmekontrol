@@ -1178,6 +1178,8 @@ const sozluk: Record<string, string> = {
   "Bu adda bir alan var.": "Ya existe un campo con este nombre.",
   "Alan bulunamadı.": "Campo no encontrado.",
   "Sıralamada bu işletmeye ait olmayan alan var.": "El orden contiene un campo que no pertenece a este negocio.",
+  "Adisyon başka bir kasada taşınmış; masası değiştirilmedi.": "La comanda se movió en otra caja; no se cambió su mesa.",
+  "Kesintide masa taşıma açık/kapalı olmalı.": "El cambio de mesa sin conexión debe estar activado o desactivado.",
 };
 
 export default sozluk;

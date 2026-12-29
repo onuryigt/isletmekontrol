@@ -1178,6 +1178,8 @@ const sozluk: Record<string, string> = {
   "Bu adda bir alan var.": "Un champ portant ce nom existe déjà.",
   "Alan bulunamadı.": "Champ introuvable.",
   "Sıralamada bu işletmeye ait olmayan alan var.": "L’ordre contient un champ qui n’appartient pas à cet établissement.",
+  "Adisyon başka bir kasada taşınmış; masası değiştirilmedi.": "L’addition a été déplacée sur une autre caisse ; sa table n’a pas été changée.",
+  "Kesintide masa taşıma açık/kapalı olmalı.": "Le changement de table hors connexion doit être activé ou désactivé.",
 };
 
 export default sozluk;

@@ -1020,6 +1020,7 @@ async function moveTable(env: OpsEnv) {
   const { tx, ctx, t, dto } = env;
   if (!dto.tableId) throw bad('POS_COMMAND_INVALID', tmsg('Hedef masayı seçin.'));
   if (dto.tableId === t.tableId) throw bad('POS_TABLE_SAME', tmsg('Adisyon zaten bu masada.'));
+  if (dto.fromTableId !== undefined && dto.fromTableId !== t.tableId) throw new ConflictException({ statusCode: 409, code: 'POS_TABLE_MOVED', message: tmsg('Adisyon başka bir kasada taşınmış; masası değiştirilmedi.') });
   if (!env.settings.tableSales) throw bad('POS_TABLE_SALES_OFF', tmsg('Bu terminalde masalı satış kapalı.'));
   await gate(env, { action: 'MOVE_TABLE', amount: 0, summary: `Masa taşıma #${t.number}` });
   await tableLock(tx, [t.tableId, dto.tableId]);
