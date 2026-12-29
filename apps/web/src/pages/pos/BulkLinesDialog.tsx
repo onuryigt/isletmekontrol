@@ -24,7 +24,8 @@ export const canBulk = (ops: TerminalOps | null) => !!ops && allowed(ops).length
 const gross = (l: TicketLine) => l.displayTotal ?? l.total;
 const paid = (l: TicketLine) => !!(l.paidAmount || l.paidQuantity);
 
-export function BulkLinesDialog({ ticket, ops, settings, blocked, onClose, submit }: {
+export function BulkLinesDialog({ menu, ticket, ops, settings, blocked, onClose, submit }: {
+  menu?: import('./categoryDiscount').DiscountMenu | null;
   ticket: Ticket; ops: TerminalOps; settings: PosSettingsValues; blocked: string | null;
   onClose(): void; submit(command: TicketCommand, summary: string): Promise<void>;
 }) {
@@ -55,7 +56,7 @@ export function BulkLinesDialog({ ticket, ops, settings, blocked, onClose, submi
     finally { sending.current = false; setBusy(false); }
   };
   if (action === 'DISCOUNT' && label && valid) return (
-    <DiscountDialog title={`${ids.length} kaleme indirim`} scope="LINE" base={total} bases={lines.map(gross)}
+    <DiscountDialog lines={lines} menu={menu} title={`${ids.length} kaleme indirim`} scope="LINE" base={total} bases={lines.map(gross)}
       settings={settings} ops={ops} blocked={blocked} onClose={back}
       onSubmit={(choice, reason, note) => send({ type: 'DISCOUNT', lineIds: ids, ...choice,
         ...(reason ? { reason } : {}), ...(note ? { reasonNote: note } : {}) })} />
