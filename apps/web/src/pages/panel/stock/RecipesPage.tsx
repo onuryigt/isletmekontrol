@@ -57,7 +57,7 @@ import {
   useSaleProducts,
 } from '../../../lib/stock2';
 import { BusinessSelect, ExportButtons, Filters, kurusOf, Money, MoneyField, numCell, ProductPicker, QtyField, SearchField, sortRows, SortCell, tlInput, unitsOfFamily, useSort, useStockScope, useUrlParam } from './common';
-import { ExtraCostFields, extraDraft, extrasOut, NetGross, recipeLineDelete, recipeLineGrid, RecipeTrial, WasteField, wasteInput, wasteOf } from './recipeCosts';
+import { ExtraCostFields, extraDraft, extrasOut, knowsWasteQuantity, NetGross, recipeLineDelete, recipeLineGrid, RecipeTrial, type WasteDraft, wasteDraft, WasteField, wasteOut } from './recipeCosts';
 import { currentLocale, t, tx } from '../../../i18n';
 
 const STATUS_LABEL: Record<RecipeRow['status'], string> = { RECIPE: tx('Reçeteli'), MISSING: tx('Reçetesiz'), IGNORED: tx('Yok sayılıyor'), OPTION: tx('Opsiyon olarak eşli') };
@@ -67,13 +67,12 @@ const STATUS_TONE = { RECIPE: 'ahead', MISSING: 'behind', IGNORED: 'info', OPTIO
 // Düzenleyici
 // ---------------------------------------------------------------------------
 
-interface LineDraft {
+interface LineDraft extends WasteDraft {
   locked?: boolean;
   key: number;
   productId: string;
   quantity: string;
   unitId: string;
-  waste: string;
 }
 interface OptionDraft {
   key: number;
@@ -92,12 +91,12 @@ interface GroupDraft {
 }
 
 let seq = 0;
-const line = (l?: { productId: string; quantity: number; unitId: string; wastePercent?: number }): LineDraft => ({ key: ++seq, locked: !!l, productId: l?.productId ?? '', quantity: l ? String(l.quantity).replace('.', ',') : '', unitId: l?.unitId ?? '', waste: wasteInput(l?.wastePercent) });
+const line = (l?: { productId: string; quantity: number; unitId: string; wastePercent?: number; wasteQuantity?: number }): LineDraft => ({ key: ++seq, locked: !!l, productId: l?.productId ?? '', quantity: l ? String(l.quantity).replace('.', ',') : '', unitId: l?.unitId ?? '', ...wasteDraft(l) });
 const option = (isDefault = false): OptionDraft => ({ key: ++seq, name: '', saleKey: null, saleName: null, isDefault, extraPrice: '', lines: [line()] });
 const group = (): GroupDraft => ({ key: ++seq, name: '', required: true, options: [option(true), option()] });
 
 /** Ürün satırları: ürün, miktar, birim. Satır sayısı 1'den azsa boş satır eklenir. */
-function LinesEditor(props: { catalog?: boolean; lines: LineDraft[]; onChange(lines: LineDraft[]): void; products: LookupProduct[]; units: UnitRef[]; label: string; exclude?: string }) {
+function LinesEditor(props: { catalog?: boolean; lines: LineDraft[]; onChange(lines: LineDraft[]): void; products: LookupProduct[]; units: UnitRef[]; label: string; exclude?: string; wasteQuantity?: boolean }) {
   const [remove, setRemove] = useState<LineDraft>();
   const drop = (l: LineDraft) => props.onChange(props.lines.length > 1 ? props.lines.filter(x => x.key !== l.key) : [line()]);
   const set = (key: number, patch: Partial<LineDraft>) => props.onChange(props.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -109,6 +108,7 @@ function LinesEditor(props: { catalog?: boolean; lines: LineDraft[]; onChange(li
       {props.lines.map((l, i) => {
         const p = products.find((x) => x.id === l.productId);
         const options = p ? unitsOfFamily(props.units, p.family, p.displayUnitId ?? p.unitId) : [];
+        const unit = options.find((u) => u.id === l.unitId)?.abbreviation ?? '';
         return (
           <Box key={l.key} sx={recipeLineGrid}>
             <Box sx={{ gridColumn: { xs: '1 / -1', md: 'auto' } }}>
@@ -129,11 +129,11 @@ function LinesEditor(props: { catalog?: boolean; lines: LineDraft[]; onChange(li
                 </MenuItem>
               ))}
             </TextField>
-            <WasteField value={l.waste} onChange={(waste) => set(l.key, { waste })} disabled={!p} label={t('{label}: {sira}. satır fire (%)', { label: props.label, sira: i + 1 })} />
+            <WasteField value={l} quantity={l.quantity} onChange={({ waste, wasteIn }) => set(l.key, { waste, wasteIn })} disabled={!p} unit={props.wasteQuantity === false ? undefined : unit || t('Birim')} label={l.wasteIn === 'percent' ? t('{label}: {sira}. satır fire (%)', { label: props.label, sira: i + 1 }) : t('{label}: {sira}. satır fire ({birim})', { label: props.label, sira: i + 1, birim: unit })} />
             <IconButton aria-label={t('{label}: {sira}. satırı sil', { label: props.label, sira: i + 1 })} onClick={() => props.catalog && l.productId ? setRemove(l) : drop(l)} sx={recipeLineDelete}>
               <DeleteOutlineIcon fontSize="small" />
             </IconButton>
-            <NetGross quantity={l.quantity} waste={l.waste} unit={options.find((u) => u.id === l.unitId)?.abbreviation ?? ''} />
+            <NetGross quantity={l.quantity} waste={l} unit={unit} />
           </Box>
         );
       })}
@@ -205,6 +205,7 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
     })),
   );
   const [extras, setExtras] = useState(() => extraDraft(recipe));
+  const wasteQuantity = knowsWasteQuantity(recipe ? [...recipe.lines, ...recipe.groups.flatMap((g) => g.options.flatMap((o) => o.lines))] : []);
   const [error, setError] = useState<string | null>(null);
   const [saleQ, setSaleQ] = useState('');
   const saleProducts = useSaleProducts(businessId, saleQ, kind === 'MENU' && groups.length > 0);
@@ -222,16 +223,16 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
       ),
     );
 
-  const linesOut = (list: LineDraft[], where: string): { productId: string; quantity: number; unitId: string; wastePercent: number }[] | string => {
+  const linesOut = (list: LineDraft[], where: string): { productId: string; quantity: number; unitId: string; wastePercent: number; wasteQuantity?: number }[] | string => {
     const out = [];
     for (const [i, l] of list.filter((x) => x.productId).entries()) {
       const pname = products.find((p) => p.id === l.productId)?.name ?? t('{sira}. satır', { sira: i + 1 });
       const q = parseQty(l.quantity);
       if (!q || q <= 0) return t('{where}: {pname} için miktarı sıfırdan büyük bir sayı olarak girin.', { where, pname });
       if (!l.unitId) return t('{where}: {pname} için birimi seçin.', { where, pname });
-      const wastePercent = wasteOf(l.waste);
-      if (wastePercent === null) return t('{where}: {pname} için fire oranını 0 ile 95 arasında girin.', { where, pname });
-      out.push({ productId: l.productId, quantity: q, unitId: l.unitId, wastePercent });
+      const waste = wasteOut(l, wasteQuantity);
+      if (!waste) return l.wasteIn === 'percent' ? t('{where}: {pname} için fire oranını 0 ile 95 arasında girin.', { where, pname }) : t('{where}: {pname} için fire miktarını sayı olarak girin.', { where, pname });
+      out.push({ productId: l.productId, quantity: q, unitId: l.unitId, ...waste });
     }
     return out;
   };
@@ -266,7 +267,7 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
     }
     const yq = parseQty(yieldQty);
     if (kind === 'SEMI' && (!yq || yq <= 0)) return t('Verim miktarını sıfırdan büyük bir sayı olarak girin.');
-    const extraCosts = extrasOut(extras);
+    const extraCosts = extrasOut(extras, recipe);
     if (typeof extraCosts === 'string') return extraCosts;
     return {
       ...(recipe ? {} : { businessId, kind, ...(kind === 'MENU' ? { productKey: target.productKey ?? match?.key } : { stockProductId }) }),
@@ -375,7 +376,7 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
               <Typography variant="subtitle2" sx={{ mb: 1 }}>
                 {kind === 'MENU' ? t('Ana malzemeler') : t('Malzemeler (verim miktarı için)')}
               </Typography>
-              <LinesEditor catalog={target.catalog} lines={lines} onChange={setLines} products={products} units={units} label={t('Ana malzemeler')} exclude={recipe?.stockProductId ?? (stockProductId || undefined)} />
+              <LinesEditor wasteQuantity={wasteQuantity} catalog={target.catalog} lines={lines} onChange={setLines} products={products} units={units} label={t('Ana malzemeler')} exclude={recipe?.stockProductId ?? (stockProductId || undefined)} />
             </div>
             {kind === 'MENU' && (
               <div>
@@ -429,7 +430,7 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
                                 <DeleteOutlineIcon fontSize="small" />
                               </IconButton>
                             </Stack>
-                            <LinesEditor catalog={target.catalog} lines={o.lines} onChange={(ls) => setOption(g.key, o.key, { lines: ls })} products={products} units={units} label={`${g.name || t('{deger}. grup', { deger: gi + 1 })} / ${o.name || t('{deger}. seçenek', { deger: oi + 1 })}`} />
+                            <LinesEditor wasteQuantity={wasteQuantity} catalog={target.catalog} lines={o.lines} onChange={(ls) => setOption(g.key, o.key, { lines: ls })} products={products} units={units} label={`${g.name || t('{deger}. grup', { deger: gi + 1 })} / ${o.name || t('{deger}. seçenek', { deger: oi + 1 })}`} />
                           </Box>
                         ))}
                       </Stack>
@@ -441,7 +442,7 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
                 </Stack>
               </div>
             )}
-            <ExtraCostFields value={extras} onChange={setExtras} hint={kind === 'MENU' ? t('Bir porsiyon için. Maliyete eklenir, stoktan düşmez.') : t('Verim miktarı için. Maliyete eklenir, stoktan düşmez.')} />
+            <ExtraCostFields saved={recipe} value={extras} onChange={setExtras} hint={kind === 'MENU' ? t('Bir porsiyon için. Maliyete eklenir, stoktan düşmez.') : t('Verim miktarı için. Maliyete eklenir, stoktan düşmez.')} />
             <TextField size="small" label={t('Not')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
             {recipe?.cost && (
               <Alert severity={recipe.cost.incomplete ? 'warning' : 'info'}>

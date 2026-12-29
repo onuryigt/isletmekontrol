@@ -573,7 +573,7 @@ function PeriodContent() {
         {d?.trend && d.trend.weeks.some((w) => w.net !== 0) && <TrendCard d={d} />}
         {d?.trend?.movers && (
           <Grid size={{ xs: 12 }}>
-            <BranchMoversCard movers={d.trend.movers} currency={d.currency} />
+            <BranchMoversCard movers={d.trend.movers} filter={filter} currency={d.currency} />
           </Grid>
         )}
         {salesOn && (

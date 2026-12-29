@@ -12,10 +12,12 @@ import type { ReactNode } from 'react';
 import { useAccountMutation } from '../../../lib/queries';
 import {
   ORDER_STATUS_TONE,
+  orderStatusText,
   type OrderStatus,
   PURCHASE_INVALIDATE,
   type PurchaseSupplier,
   REQUEST_STATUS_TONE,
+  requestStatusText,
   type RequestStatus,
 } from '../../../lib/purchasing';
 import type { ProductListLine } from '../../../lib/productLists';
@@ -119,12 +121,12 @@ export function ResponsiveTable<T>(props: { label: string; rows: T[]; columns: C
 
 export function OrderStatusChip({ status, label }: { status: OrderStatus; label: string }) {
   const tone = ORDER_STATUS_TONE[status] ?? 'default';
-  return <Chip size="small" color={tone} variant={tone === 'default' ? 'outlined' : 'filled'} label={label} />;
+  return <Chip size="small" color={tone} variant={tone === 'default' ? 'outlined' : 'filled'} label={orderStatusText(status, label)} />;
 }
 
 export function RequestStatusChip({ status, label }: { status: RequestStatus; label: string }) {
   const tone = REQUEST_STATUS_TONE[status] ?? 'default';
-  return <Chip size="small" color={tone} variant={tone === 'default' ? 'outlined' : 'filled'} label={label} />;
+  return <Chip size="small" color={tone} variant={tone === 'default' ? 'outlined' : 'filled'} label={requestStatusText(status, label)} />;
 }
 
 export function SupplierSelect(props: { suppliers: PurchaseSupplier[]; value: string; onChange(id: string): void; label?: string; allLabel?: string; required?: boolean; fullWidth?: boolean; size?: 'small' | 'medium' }) {

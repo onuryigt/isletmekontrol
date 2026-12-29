@@ -11,7 +11,7 @@ import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { filterRowSx, Meter, SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, fmtPct } from '../../../lib/format';
-import { balanceLabel, type LoyaltyTx, pointsLabel, SOURCE_LABEL, TX_KIND_LABEL, type TxKind, type TxSource, useLoyaltyReport, useLoyaltyTransactions } from '../../../lib/loyalty';
+import { balanceLabel, kindText, type LoyaltyTx, pointsLabel, SOURCE_LABEL, TX_KIND_LABEL, type TxKind, type TxSource, useLoyaltyReport, useLoyaltyTransactions } from '../../../lib/loyalty';
 import { DayField } from '../finance/common';
 import { NUM } from '../finance/ledgerCommon';
 import { UnitSelects, useLoyaltyUnits } from './common';
@@ -26,12 +26,6 @@ function useBranchFilter(units: ReturnType<typeof useLoyaltyUnits>) {
 const itemsText = (items: NonNullable<LoyaltyTx['items']>) => items.map((x) => (x.quantity === 1 ? x.name : `${x.name} × ${fmtNumber(x.quantity)}`)).join(', ');
 
 /** "Kazanım · Satış #12 · Kart kodu"; kaynağı bilmeyen eski sunucuda "Kazanım (satıştan)". */
-function kindText(t: LoyaltyTx) {
-  const source = t.source ? ` · ${translate(SOURCE_LABEL[t.source])}${t.ticketNumber ? ` #${t.ticketNumber}` : ''}` : t.fromSale ? translate(' (satıştan)') : '';
-  const verified = t.verifiedBy ? ` · ${t.verifiedBy === 'SMS' ? translate('SMS kodu') : translate('Kart kodu')}` : '';
-  return `${translate(TX_KIND_LABEL[t.kind])}${source}${verified}`;
-}
-
 export function LoyaltyTransactionsPage() {
   const units = useLoyaltyUnits();
   const scope = useBranchFilter(units);

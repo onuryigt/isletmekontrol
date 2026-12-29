@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import { type OrderMail, type PriceComparison, type PurchaseOrder, type PurchasingMeta, type SupplierPrice, unitPriceInput, unitPriceOf } from '../../../lib/purchasing';
-import { BRANCH_ID, BUSINESS_ID, reply } from '../../../test/fakeApi';
+import { BRANCH_ID, BUSINESS_ID, gate, reply } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import { baseRoutes, lookup, signedIn, stockAccess, WH_MAIN } from '../stock/fixtures';
 
@@ -237,5 +237,49 @@ describe('siparişi e-postayla gönderme', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Yeniden gönder' }));
     expect(await screen.findByText(/ikinci e-posta gönderilmedi/)).toBeInTheDocument();
     expect(api.find('POST', `${ORDER}/send`)[0].body).toEqual({ via: 'EMAIL', to: 'yeni@degirmen.test', resendOf: 'mail-1' });
+  });
+});
+
+describe('yıllık alış sekmesi', () => {
+  const months = (...first: number[]) => Array.from({ length: 12 }, (_, i) => first[i] ?? 0);
+  const row = (over = {}) => ({ id: SUP_A, name: 'Değirmen', businessId: BUSINESS_ID, businessName: 'Moda', months: months(125000, 0, 50000), total: 175000, unpricedCount: 0, ...over });
+  const yearly = (year: number, over = {}) => ({
+    year, currency: 'TRY',
+    months: months(145000, 0, 50000).map((amount, i) => ({ month: `${year}-${String(i + 1).padStart(2, '0')}`, amount, unpricedCount: 0 })),
+    suppliers: [row(), row({ id: null, name: '', months: months(20000), total: 20000, unpricedCount: 2 })],
+    categories: [row({ id: 'k-1', name: 'Kuru gıda', months: months(145000, 0, 50000), total: 195000 })],
+    total: { amount: 195000, unpricedCount: 2 }, ...over,
+  });
+  const thisYear = new Date().getFullYear();
+  const open = (extra: Record<string, unknown> = {}) =>
+    renderApp(`${PATH}?sekme=yillik`, { ...signedIn, routes: routes({ 'GET /purchasing/yearly': (req: { query: URLSearchParams }) => yearly(Number(req.query.get('year'))), 'GET /stock/categories': { canManage: true, items: [{ id: 'k-1', name: 'Kuru gıda', archived: false }] }, ...extra }) });
+
+  it('12 ayı tedarikçiye göre verir, tedarikçisi yazılmamışı ve fiyatsız satırı söyler', async () => {
+    const { api } = open();
+    const table = await screen.findByRole('table', { name: 'Tedarikçiye göre yıllık alış' });
+    const [head, a, b, sum] = within(table).getAllByRole('row');
+    expect(within(head).getAllByRole('columnheader')).toHaveLength(14);
+    expect(a).toHaveTextContent(/^Değirmen.*1\.750,00.*1\.250,00–.*500,00/);
+    expect(b).toHaveTextContent('Belirtilmedi2 fiyatsız satır');
+    expect(sum).toHaveTextContent(/^Toplam.*1\.950,00/);
+    expect(screen.getByRole('alert')).toHaveTextContent('2 satırın fiyatı girilmemiş; toplamlar eksik olabilir.');
+    expect(screen.getByText(/Tedarikçiye iade düşülmez/)).toBeInTheDocument();
+    expect(api.find('GET', '/purchasing/yearly').at(-1)!.query.get('year')).toBe(String(thisYear));
+  });
+
+  it('ürün grubuna geçer; yıl değişince yanıt gelene kadar eski yılın rakamı durmaz', async () => {
+    const user = userEvent.setup();
+    const late = gate(yearly(thisYear - 1, { categories: [row({ id: 'k-1', name: 'Kuru gıda', total: 999900 })] }));
+    let answer: unknown = yearly(thisYear);
+    open({ 'GET /purchasing/yearly': (req: never) => (typeof answer === 'function' ? answer(req) : answer) });
+    await user.click(await screen.findByRole('button', { name: 'Ürün grubuna göre' }));
+    expect(await screen.findByRole('table', { name: 'Ürün grubuna göre yıllık alış' })).toHaveTextContent('Kuru gıda');
+    answer = late.route;
+    await user.click(screen.getByRole('combobox', { name: 'Yıl' }));
+    await user.click(screen.getByRole('option', { name: String(thisYear - 1) }));
+    await waitFor(() => expect(screen.queryByRole('table')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Excel' })).toBeDisabled();
+    late.open();
+    expect(await screen.findByRole('table', { name: 'Ürün grubuna göre yıllık alış' })).toHaveTextContent(/9\.999,00/);
   });
 });

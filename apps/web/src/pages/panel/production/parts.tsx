@@ -11,7 +11,7 @@ import { fmtMoney } from '../../../lib/format';
 import { fmtMinutes, type ProductionLine, type RecipeStep, type Requirement, STATUS_TONE, WORK_ORDER_STATUS_LABEL, type WorkOrderStatus } from '../../../lib/production';
 import { fmtQty, type LookupProduct, parseQty, type UnitRef } from '../../../lib/stock';
 import { numCell, ProductPicker, QtyField, unitsOfFamily } from '../stock/common';
-import { NetGross, recipeLineDelete, recipeLineGrid, WasteField, wasteInput, wasteOf } from '../stock/recipeCosts';
+import { NetGross, recipeLineDelete, recipeLineGrid, type WasteDraft, wasteDraft, WasteField, wasteOut } from '../stock/recipeCosts';
 import { t as translate } from '../../../i18n';
 
 export function StatusChip({ status, label }: { status: WorkOrderStatus; label?: string }) {
@@ -85,41 +85,40 @@ export function RequirementTable({ data, label = translate('Malzeme ihtiyacı') 
 // Reçete satırları
 // ---------------------------------------------------------------------------
 
-export interface LineDraft {
+export interface LineDraft extends WasteDraft {
   key: number;
   productId: string;
   quantity: string;
   unitId: string;
-  waste: string;
 }
 
 let seq = 0;
-export const newLine = (l?: { productId: string; quantity: number; unitId: string; wastePercent?: number }): LineDraft => ({
+export const newLine = (l?: { productId: string; quantity: number; unitId: string; wastePercent?: number; wasteQuantity?: number }): LineDraft => ({
   key: ++seq,
   productId: l?.productId ?? '',
   quantity: l ? String(l.quantity).replace('.', ',') : '',
   unitId: l?.unitId ?? '',
-  waste: wasteInput(l?.wastePercent),
+  ...wasteDraft(l),
 });
 
-/** Satırları gönderilecek biçime çevirir; hata varsa metni döner. */
-export function linesOut(lines: LineDraft[], products: LookupProduct[]): { productId: string; quantity: number; unitId: string; wastePercent: number }[] | string {
+/** Satırları gönderilecek biçime çevirir; hata varsa metni döner. `wasteQuantity`: bkz. knowsWasteQuantity. */
+export function linesOut(lines: LineDraft[], products: LookupProduct[], wasteQuantity?: boolean): { productId: string; quantity: number; unitId: string; wastePercent: number; wasteQuantity?: number }[] | string {
   const out = [];
   for (const [i, l] of lines.filter((x) => x.productId).entries()) {
     const name = products.find((p) => p.id === l.productId)?.name ?? translate('{sira}. satır', { sira: i + 1 });
     const q = parseQty(l.quantity);
     if (!q || q <= 0) return translate('{name} için miktarı sıfırdan büyük bir sayı olarak girin.', { name });
     if (!l.unitId) return translate('{name} için birimi seçin.', { name });
-    const wastePercent = wasteOf(l.waste);
-    if (wastePercent === null) return translate('{name} için fire oranını 0 ile 95 arasında girin.', { name });
-    out.push({ productId: l.productId, quantity: q, unitId: l.unitId, wastePercent });
+    const waste = wasteOut(l, wasteQuantity);
+    if (!waste) return l.wasteIn === 'percent' ? translate('{name} için fire oranını 0 ile 95 arasında girin.', { name }) : translate('{name} için fire miktarını sayı olarak girin.', { name });
+    out.push({ productId: l.productId, quantity: q, unitId: l.unitId, ...waste });
   }
   if (!out.length) return translate('Reçeteye en az bir malzeme ekleyin.');
   return out;
 }
 
 /** Malzeme satırları: ürün, miktar, birim (stok ekranlarındaki ürün seçiciyle). */
-export function LinesEditor(props: { lines: LineDraft[]; onChange(lines: LineDraft[]): void; products: LookupProduct[]; units: UnitRef[]; exclude?: string | null }) {
+export function LinesEditor(props: { lines: LineDraft[]; onChange(lines: LineDraft[]): void; products: LookupProduct[]; units: UnitRef[]; exclude?: string | null; wasteQuantity?: boolean }) {
   const products = props.exclude ? props.products.filter((p) => p.id !== props.exclude) : props.products;
   const set = (key: number, patch: Partial<LineDraft>) => props.onChange(props.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const drop = (key: number) => props.onChange(props.lines.length > 1 ? props.lines.filter((l) => l.key !== key) : [newLine()]);
@@ -128,6 +127,7 @@ export function LinesEditor(props: { lines: LineDraft[]; onChange(lines: LineDra
       {props.lines.map((l, i) => {
         const p = products.find((x) => x.id === l.productId);
         const options = p ? unitsOfFamily(props.units, p.family, p.displayUnitId ?? p.unitId) : [];
+        const unit = options.find((u) => u.id === l.unitId)?.abbreviation ?? '';
         return (
           <Box key={l.key} sx={recipeLineGrid}>
             <Box sx={{ gridColumn: { xs: '1 / -1', md: 'auto' } }}>
@@ -141,11 +141,11 @@ export function LinesEditor(props: { lines: LineDraft[]; onChange(lines: LineDra
                 </MenuItem>
               ))}
             </TextField>
-            <WasteField value={l.waste} onChange={(waste) => set(l.key, { waste })} disabled={!p} label={translate('{sira}. malzeme firesi (%)', { sira: i + 1 })} />
+            <WasteField value={l} quantity={l.quantity} onChange={({ waste, wasteIn }) => set(l.key, { waste, wasteIn })} disabled={!p} unit={props.wasteQuantity === false ? undefined : unit || translate('Birim')} label={l.wasteIn === 'percent' ? translate('{sira}. malzeme firesi (%)', { sira: i + 1 }) : translate('{sira}. malzeme firesi ({birim})', { sira: i + 1, birim: unit })} />
             <IconButton aria-label={translate('{sira}. malzemeyi sil', { sira: i + 1 })} onClick={() => drop(l.key)} sx={recipeLineDelete}>
               <DeleteOutlineIcon fontSize="small" />
             </IconButton>
-            <NetGross quantity={l.quantity} waste={l.waste} unit={options.find((u) => u.id === l.unitId)?.abbreviation ?? ''} />
+            <NetGross quantity={l.quantity} waste={l} unit={unit} />
           </Box>
         );
       })}
