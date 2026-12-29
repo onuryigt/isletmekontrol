@@ -295,19 +295,22 @@ describe('kenar durumları', () => {
       };
     });
 
-    it('A hesabı B kimlikleriyle bütün uçları dener: B verisi görünmez ve değişmez', async () => {
+    // Tek test yoğun makinede süre sınırına dayanıyordu. İstekler sırayla dört parçaya dağıtılır; hiçbiri atlanmaz.
+    const PARTS = 4;
+    it.each(Array.from({ length: PARTS }, (_, i) => i + 1))('A hesabı B kimlikleriyle bütün uçları dener, parça %i: B verisi görünmez ve değişmez', async (part) => {
       const before = await fingerprint();
       const routes = listRoutes(app).filter((r) => !r.meta(PUBLIC_KEY) && !r.meta(PLATFORM_KEY));
       const leaks: string[] = [];
       const writes: string[] = [];
       let okReads = 0;
-      const jobs: { r: (typeof routes)[number]; t: string }[] = [];
+      const all: { r: (typeof routes)[number]; t: string }[] = [];
       for (const r of routes) {
         // Kimlik almayan yazma uçları (çıkış yap, hesabı sil...) A'nın kendi oturumunu bozar; bunlar yalnızca A'yı etkiler.
         if (r.method !== 'GET' && !r.path.includes(':')) continue;
         const targets = r.path.includes(':') ? bIds.map((id) => fill(r.path, id)) : [r.path];
-        for (const t of targets) jobs.push({ r, t });
+        for (const t of targets) all.push({ r, t });
       }
+      const jobs = all.filter((_, i) => i % PARTS === part - 1);
       // Akış uçları (text/event-stream, ör. pano canlı akışı) bağlantıyı 5 dakikaya kadar açık tutar:
       // ilk parça okunup bağlantı kesilir. Sızıntı denetimi bu ilk parça üzerinde yapılır.
       const readHead = (res: any, cb: (err: Error | null, body: string) => void) => {
@@ -347,7 +350,8 @@ describe('kenar durumları', () => {
       );
       expect(leaks).toEqual([]);
       // Tarama boşa dönmesin: A kendi oturumuyla uçların çoğunu okuyabilmeli.
-      expect(okReads).toBeGreaterThan(20);
+      // Her parçada 5'ten çok okuma: toplam en az 24, tek taramadaki eşiğin (20) üstünde.
+      expect(okReads).toBeGreaterThan(20 / PARTS);
       const after = await fingerprint();
       expect(after).toBe(before);
       // Başka hesabın kaydına yazan uç 2xx dönmemeli; dönenler yalnızca kendi kullanıcısına ait işlemler olabilir.
