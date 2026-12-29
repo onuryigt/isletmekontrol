@@ -18,6 +18,7 @@ import TuneIcon from '@mui/icons-material/Tune';
 import EditNoteOutlinedIcon from '@mui/icons-material/EditNoteOutlined';
 import { Alert, Box, Button, ButtonBase, IconButton, InputAdornment, Skeleton, TextField, Typography } from '@mui/material';
 import { type KeyboardEvent, memo, type RefObject, useEffect, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import { useOskField } from './OnScreenKeyboard';
 
 import { errorText } from '../../components/common';
@@ -698,6 +699,7 @@ type CatalogSearchProps = {
   onSearchEnter(): void;
   searchRef: RefObject<HTMLInputElement | null>;
   camera?: React.ReactNode;
+  onInfo?(): void;
   multiplier?: number | null;
   multiplierDraft?: string;
   onClearMultiplier?(): void;
@@ -706,7 +708,7 @@ type CatalogSearchProps = {
 };
 
 export function CatalogSearch({
-  query, onQuery, onSearchEnter, searchRef, camera, multiplier, multiplierDraft,
+  query, onQuery, onSearchEnter, searchRef, camera, onInfo, multiplier, multiplierDraft,
   onClearMultiplier, onOpenMultiplier, readOnly,
 }: CatalogSearchProps) {
   const ds = useDs();
@@ -758,6 +760,8 @@ export function CatalogSearch({
             },
           }}
         />
+      {onInfo && <IconButton onClick={onInfo} aria-haspopup="dialog" aria-label={t('Alerjen ve kalori', 'Allergens and calories')}
+        title={t('Alerjen ve kalori', 'Allergens and calories')} sx={{ width: 44, height: 44 }}><InfoOutlinedIcon /></IconButton>}
       {(showMult || (!readOnly && onOpenMultiplier)) && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
           {onOpenMultiplier && (

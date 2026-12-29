@@ -116,10 +116,11 @@ export function upcomingRange(now = new Date()): { from: string; to: string } {
 const moneyFmt = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', maximumFractionDigits: 0 });
 const moneyFmtExact = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-/** Kuruş → "₺12.345" (küçük tutarlarda kuruşuyla: "₺45,50"). */
-export function fmtMoney(kurus: number): string {
+/** Kuruş → "₺12.345" (kuruşu varsa yuvarlanmaz: "₺1.500,75"). Birim bilinmiyorsa (null) yalnız sayı yazılır. */
+export function fmtMoney(kurus: number, currency: string | null = 'TRY'): string {
   const tl = kurus / 100;
-  return Math.abs(tl) < 1000 && kurus % 100 !== 0 ? moneyFmtExact.format(tl) : moneyFmt.format(tl);
+  if (currency !== 'TRY') return `${tl.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency ?? ''}`.trim();
+  return kurus % 100 !== 0 ? moneyFmtExact.format(tl) : moneyFmt.format(tl);
 }
 
 /** Yüzde değişim; karşılaştırılan değer 0 ise hesaplanmaz (null). */

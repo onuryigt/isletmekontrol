@@ -10,7 +10,7 @@ import { FormEvent, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import type { Business } from '../../api/types';
-import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { can, scopeOf } from '../../lib/permissions';
 import { StatTile } from '../../components/ui';
 import { useAccountMutation, useBranches, useBusinesses, useMembers } from '../../lib/queries';
@@ -40,6 +40,9 @@ type Form = {
   phone?: string;
   contactEmail?: string;
 };
+const CURRENCY_NAME: Record<string, string> = { TRY: tx('Türk lirası (TRY)'), EUR: tx('Euro (EUR)'), USD: tx('ABD doları (USD)') };
+const currencyName = (code: string) => (CURRENCY_NAME[code] ? t(CURRENCY_NAME[code]) : code);
+
 const EMPTY: Form = { name: '', legalName: '', taxNumber: '', taxOffice: '', sector: '', currency: 'TRY', companyType: '', address: '', city: '', district: '', phone: '', contactEmail: '' };
 
 /** Şirket türleri (54. aşama). */
@@ -275,7 +278,6 @@ export function BusinessesPage() {
 }
 
 function BusinessDialog({ business, onClose }: { business: Business | null; onClose(): void }) {
-  const [confirmCurrency, setConfirmCurrency] = useState(false);
   const [f, setF] = useState<Form>(business ? toForm(business) : EMPTY);
   const save = useAccountMutation<Form>(
     (api, form) => (business ? api.patch(`/businesses/${business.id}`, businessBody(form, true)) : api.post('/businesses', businessBody(form, false))),
@@ -288,7 +290,6 @@ function BusinessDialog({ business, onClose }: { business: Business | null; onCl
   function submit(e: FormEvent) {
     e.preventDefault();
     if (save.isPending || f.name.trim().length < 2) return;
-    if (business && business.currency !== f.currency) return setConfirmCurrency(true);
     save.mutate(f, { onSuccess: onClose });
   }
 
@@ -337,14 +338,8 @@ function BusinessDialog({ business, onClose }: { business: Business | null; onCl
               <TextField label={t('Telefon')} type="tel" value={f.phone ?? ''} onChange={set('phone')} fullWidth />
               <TextField label={t('İletişim e-postası')} type="email" value={f.contactEmail ?? ''} onChange={set('contactEmail')} fullWidth />
             </Stack>
-            <TextField select label={t('Para birimi')} value={f.currency} onChange={set('currency')}>
-              {business && !['TRY', 'EUR', 'USD'].includes(business.currency) && (
-                <MenuItem value={business.currency}>{business.currency}</MenuItem>
-              )}
-              <MenuItem value="TRY">{t('Türk lirası (TRY)')}</MenuItem>
-              <MenuItem value="EUR">{t('Euro (EUR)')}</MenuItem>
-              <MenuItem value="USD">{t('ABD doları (USD)')}</MenuItem>
-            </TextField>
+            {/* Yeni işletme lirayla açılır; açılmış işletmenin birimi değişmez, sunucu liraya dönüşü de reddeder. */}
+            <TextField label={t('Para birimi')} value={currencyName(f.currency)} slotProps={{ input: { readOnly: true } }} />
           </Stack>
         </DialogContent>
         <DialogActions>
@@ -354,19 +349,6 @@ function BusinessDialog({ business, onClose }: { business: Business | null; onCl
           </Button>
         </DialogActions>
       </form>
-      {business && confirmCurrency && (
-        <ConfirmDialog
-          open
-          title={t('Para birimi değişsin mi?')}
-          text={t('{old} → {next}. Eski satışlar eski para biriminde kalır. Tutarlar çevrilmez. İki dönemi kapsayan raporlarda tek toplam gösterilmez. Tanımlı döviz kurları kapanır; yeniden girmeniz gerekir.', { old: business.currency, next: f.currency })}
-          confirmLabel={t('Kaydet')}
-          onClose={() => setConfirmCurrency(false)}
-          onConfirm={() => {
-            setConfirmCurrency(false);
-            save.mutate(f, { onSuccess: onClose });
-          }}
-        />
-      )}
     </Dialog>
   );
 }

@@ -56,6 +56,7 @@ import {
   writeKeepOpen,
   writeLastChoice,
 } from '../../lib/posOptions';
+import { ProductInfo } from './ProductInfo';
 import { ALL, BEST_SELLERS, bestSellers, bestMatch, CatalogPane, CatalogSearch, catalogNav, CategoryRail, FAVORITES, filterItems, matchesBarcode, navDescendants } from './CatalogPane';
 import { CustomItemDialog } from './CustomItemDialog';
 import { CustomerDialog } from './CustomerDialog';
@@ -1025,6 +1026,10 @@ export function SaleScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [choice]);
 
+  const localCategory = useCallback((id: string) => {
+    const categoryId = itemMap.get(id)?.categoryId;
+    return categoryId ? categoryNames.get(categoryId) : undefined;
+  }, [itemMap, categoryNames]);
   const unitOf = useCallback((line: ViewLine) => (line.menuItemId ? (itemMap.get(line.menuItemId)?.saleUnit ?? 'PIECE') : 'PIECE'), [itemMap]);
 
   /** Kg kaleminde +/− yerine miktar penceresi. */
@@ -1651,7 +1656,8 @@ export function SaleScreen({
     if (!customOpen) setCustomScope(null);
     else if (firstCustom) setCustomScope({ context: saleContext, id: activeId });
   }, [customOpen, firstCustom, saleContext, activeId]);
-  const dialogOpen = customOpen || typePrompt || legacy.open || !!closedPreview || !!opening || sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || !!guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
+  const [infoOpen, setInfoOpen] = useState(false);
+  const dialogOpen = infoOpen || customOpen || typePrompt || legacy.open || !!closedPreview || !!opening || sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || !!guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
   // D1-14: açık pencere / giden komut kilidi bekletir; POS-10a: kesikte kuyruk boşalamaz, kilit yine düşer.
   useIdleHold((dialogOpen && !opening) || ticket.busy || (queued > 0 && online));
   // POS-4: F4 seçili kalemin işlemleri, F6 adisyon işlemleri.
@@ -2000,6 +2006,7 @@ export function SaleScreen({
       <TopBar
         search={
           <CatalogSearch
+            onInfo={pkg ? () => setInfoOpen(true) : undefined}
             camera={<SaleCamera disabled={dialogOpen || !pkg || readOnly} market={scanner.market} onScan={scan} />}
             query={query}
             onQuery={setQuery}
@@ -2108,6 +2115,7 @@ export function SaleScreen({
           onEdit={editLine}
           onNote={openNote}
           isEditable={isEditable}
+          localCategory={localCategory}
           unitOf={unitOf}
           onEditQuantity={editKg}
           onPay={quickPay}
@@ -2410,6 +2418,7 @@ export function SaleScreen({
         </>}
       </Dialog>
       {payments.layer}
+      {infoOpen && <ProductInfo items={items} hidden={nav.hidden} initialQuery={query} categoryNames={categoryNames} offline={!online} onClose={() => setInfoOpen(false)} />}
       <GuestDialog
         mode={rt.hub.role !== 'none' && !online ? 'OFF' : guestMode(settings)}
         open={!!guestOpen}
