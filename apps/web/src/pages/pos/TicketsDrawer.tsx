@@ -20,7 +20,7 @@ export type DrawerMode = 'OPEN' | 'RECENT';
 
 const orders = { default: 'NEWEST', old: 'OLDEST', new: 'NEWEST', total: 'TOTAL_DESC', low: 'TOTAL_ASC' } as const;
 type Sort = keyof typeof orders;
-type LoadPage = (q: string, sort: typeof orders[Sort], skip: number, previous?: Ticket[]) =>
+type LoadPage = (q: string, sort: typeof orders[Sort], skip: number, previous?: Ticket[], namedOnly?: boolean) =>
   Promise<{ tickets: Ticket[]; count: number; previous?: Ticket[] }>;
 
 const fold = (text: string) => text.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').normalize('NFD').replace(/\p{M}/gu, '').trim();
@@ -49,6 +49,7 @@ function TicketList({
   currency,
   mode,
   loadPage,
+  namedPaging,
   onCompleteCount,
   transferred,
   tickets,
@@ -76,16 +77,20 @@ function TicketList({
   // Bağlantı kesilince sayfalama kapanır. Yerel listeyi etkileyen seçimi gizleme.
   const showFilters = open || !!loadPage || !!term || sort !== 'default';
   const order = orders[sort];
-  const key = JSON.stringify([term, order, !!loadPage]);
+  // Genel listenin ilk yüz kaydı isim sekmesinin ilk sayfası değildir.
+  const namedQuery = open && namedOnly && !!namedPaging && !!loadPage;
+  const key = JSON.stringify([term, order, !!loadPage, namedQuery]);
   const loader = useRef(loadPage);
-  loader.current = loadPage;
+  loader.current = namedQuery && loadPage
+    ? (q, sort, skip, previous) => loadPage(q, sort, skip, previous, true)
+    : loadPage;
   const generation = useRef(0);
   const [page, setPage] = useState<{ key: string; rows: Ticket[]; skip: number; more: boolean; busy: boolean; error?: unknown; superseded?: Map<string, number> }>();
   const current = page?.key === key ? page : undefined;
   const fetchPage = async (skip: number, initial: Ticket[], serial: number) => {
     if (!loader.current || serial !== generation.current) return;
     // İlk sayfayı satış ekranı yükler. Yerel hesaplar sunucudaki satır sırasına dahil değildir.
-    if (open && !term && order === 'NEWEST' && skip === pageSize && !initial.length) {
+    if (open && !namedQuery && !term && order === 'NEWEST' && skip === pageSize && !initial.length) {
       const first = (tickets ?? []).filter(row => !('localOnly' in row && row.localOnly));
       // Kesintide bu kasada kapananlar ilk yüzden düşer. Sayfa tümüyle
       // boşaldığında da sunucunun yeni ilk satırından devam et.
@@ -139,7 +144,7 @@ function TicketList({
   useEffect(() => {
     const serial = ++generation.current;
     setPage(undefined);
-    const timer = loader.current && (term || order !== 'NEWEST')
+    const timer = loader.current && (term || namedQuery || order !== 'NEWEST')
       ? setTimeout(() => void fetchPage(0, [], serial), 250) : undefined;
     return () => { generation.current++; clearTimeout(timer); };
   }, [key]);
@@ -159,11 +164,11 @@ function TicketList({
     (!term || remote.has(row.id) || matchesTerm(row)));
   const rows = open && namedOnly ? matches.filter(row => isOpenQuickSale(row) && row.customerName?.trim()) : matches;
   // Yalnız son sayfası gelen süzülmemiş açık liste genel sayacı günceller.
-  const complete = open && !term && current && !current.more && !current.busy && !current.error;
+  const complete = open && !namedQuery && !term && current && !current.more && !current.busy && !current.error;
   useEffect(() => {
     if (complete) onCompleteCount?.(matches.length);
   }, [complete, onCompleteCount, matches.length]);
-  const searching = !!loadPage && !current && (!!term || order !== 'NEWEST');
+  const searching = !!loadPage && !current && (!!term || namedQuery || order !== 'NEWEST');
   const time = (row: Ticket) => Date.parse(open ? row.openedAt : row.closedAt ?? row.openedAt);
   if (sort === 'total' || sort === 'low') rows.sort((a, b) => sort === 'low' ? a.total - b.total : b.total - a.total);
   if (sort === 'old' || sort === 'new') rows.sort((a, b) => (sort === 'old' ? 1 : -1) * (time(a) - time(b)));
@@ -284,6 +289,7 @@ function TicketList({
 interface DrawerProps {
   currency?: string | null;
   loadPage?: LoadPage;
+  namedPaging?: boolean;
   onCompleteCount?: (count: number) => void;
   transferred?: ReadonlySet<string>;
   mode: DrawerMode | null;

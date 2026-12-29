@@ -204,7 +204,7 @@ it.each([false, true])('bildirilmeyen iki kapanışta arama hesap atlamaz (ilk l
   await screen.findByText('Deniz 100');
   await vi.waitFor(() => expect(page).toHaveBeenCalledTimes(1));
   live = all.slice(2);
-  await userEvent.click(screen.getByRole('button', { name: 'Daha fazla göster' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Daha fazla göster' }));
   expect(await screen.findByText('Deniz 101')).toBeVisible();
   expect(screen.queryByText('Deniz 1')).toBeNull();
   expect(screen.queryByText('Deniz 2')).toBeNull();
@@ -363,4 +363,38 @@ it('isme açılan sonraki sayfadan gelirse bulur, genel bekleyen sayısını aza
   expect(onCompleteCount).toHaveBeenCalledWith(2);
   await userEvent.click(screen.getByRole('button', { name: 'Tümü' }));
   expect(buttons()).toHaveLength(2);
+});
+
+it('isim sekmesini ilk isimli hesaptan yükler, yereli korur ve genel toplamı ezmez', async () => {
+  const named = { ...base, id: 'named', orderType: 'TAKEAWAY', customerName: 'Deniz', waiterMembershipId: 'm' };
+  const local = { ...named, localOnly: true, id: 'local', number: 0, tempNumber: 7, customerName: 'Ela' };
+  const onCompleteCount = vi.fn();
+  const page = vi.fn().mockResolvedValue({ tickets: [named], count: 1 });
+  render(<TicketsDrawer {...props} mode="OPEN" tickets={[base, local]} loadPage={page} namedPaging onCompleteCount={onCompleteCount} />);
+  await userEvent.click(screen.getByRole('button', { name: 'İsme açılanlar' }));
+  expect(await screen.findByText('Deniz')).toBeVisible();
+  expect(screen.getByText('Ela')).toBeVisible();
+  expect(page).toHaveBeenCalledWith('', 'NEWEST', 0, undefined, true);
+  expect(onCompleteCount).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Daha fazla göster' })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Tümü' }));
+  expect(screen.queryByText('Deniz')).toBeNull();
+  expect(buttons()).toHaveLength(2);
+  expect(screen.getByRole('button', { name: 'Daha fazla göster' })).toBeEnabled();
+});
+
+it('isim sekmesinden çıkınca geciken yanıt tüm hesapları değiştirmez', async () => {
+  let finish!: (result: { tickets: Ticket[]; count: number }) => void;
+  const pending = new Promise<{ tickets: Ticket[]; count: number }>(resolve => { finish = resolve; });
+  const page = vi.fn(() => pending);
+  const count = vi.fn();
+  render(<TicketsDrawer {...props} mode="OPEN" tickets={[base]} loadPage={page} namedPaging onCompleteCount={count} />);
+  await userEvent.click(screen.getByRole('button', { name: 'İsme açılanlar' }));
+  await vi.waitFor(() => expect(page).toHaveBeenCalledTimes(1));
+  await userEvent.click(screen.getByRole('button', { name: 'Tümü' }));
+  finish({ tickets: [{ ...base, id: 'late', customerName: 'Geç gelen', orderType: 'TAKEAWAY' }], count: 1 });
+  await pending;
+  expect(screen.queryByText('Geç gelen')).toBeNull();
+  expect(buttons()).toHaveLength(1);
+  expect(count).not.toHaveBeenCalled();
 });
