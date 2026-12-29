@@ -945,6 +945,8 @@ const dict: Dictionary = {
   'Izgara boyutu (sütun × satır)': 'Grid size (columns × rows)',
   'Izgarada boş yer yok; ızgarayı büyütün ya da masaları sıkıştırın.': 'No free space on the grid; enlarge the grid or compact the tables.',
   'Izgarada boş yer yok; ızgarayı büyütün.': 'No free space on the grid; enlarge the grid.',
+  'Masaları kontrol ettim': 'I checked the tables',
+  'Yanıt alınamadı. Masalar eklenmiş olabilir. Yeniden eklemeden önce güncel planı kontrol edin.': 'No response. The tables may have been added. Check the latest floor plan before adding them again.',
   'Izgarada yer kalmadığı için {adet} masa eklendi.': '{adet} tables were added because the grid ran out of space.',
   'Izgarayı değiştirmeden önce yerleşimi kaydedin ya da vazgeçin.': 'Save or discard the layout before changing the grid.',
   'İç barkod üret': 'Generate internal barcode',

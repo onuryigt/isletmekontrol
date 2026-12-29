@@ -5,3 +5,11 @@
 
 /** Yazılarda tutarın arkasına gelen birim: lira 'TL', diğerleri kodun kendisi. */
 export const moneyUnit = (code: string | null | undefined): string => (!code || code === 'TRY' ? 'TL' : code);
+
+const SIGN: Record<string, string> = { TRY: '₺', EUR: '€', USD: '$', GBP: '£' };
+
+/** Birim işaretiyle tutar: "₺1.234,50", "-€0,50"; işareti olmayan birim arkaya koduyla yazılır. `text` eksisiz tutardır. */
+export function withSign(text: string, negative: boolean, currency: string | null | undefined): string {
+  const code = (currency ?? '').trim().toUpperCase() || 'TRY';
+  return `${negative ? '-' : ''}${SIGN[code] ? SIGN[code] + text : `${text} ${code}`}`;
+}

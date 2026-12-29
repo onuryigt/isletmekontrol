@@ -476,6 +476,39 @@ describe('kasa uygulamasıyla yazdırma kanalı', () => {
     expect(report.marks).toEqual([`${OVEN}:KITCHEN:2000`]);
   });
 
+  it.each([['EUR', 'EUR'], [undefined, 'TRY']] as const)('fişe ödeme birimi gider, eski kayıtta paket kullanılır (%s)', async (paymentCurrency, currency) => {
+    const store = new Mem();
+    const c = clock();
+    saveKit(kit(), store);
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    const render = vi.spyOn(renderer, 'renderReceipt');
+    try {
+      const payment = { methodId: 'cash', amount: 27000, closes: true, paymentCurrency };
+      await printLocally('birim', { ...ticket(), lines: [line('a', 'pide', 'Pide', 1, 27000)] }, 'Mine', payment, {
+        store, now: c.now, sleep: c.sleep,
+      });
+      expect(render.mock.calls.at(-1)?.[2]).toMatchObject({ currency, total: 27000, paidTotal: 27000 });
+      expect(loadKit(store)?.currency).toBe('TRY');
+    } finally { render.mockRestore(); }
+  });
+
+  it('bekleyen ilk taksit farklı birimdeyse fişi sunucuya bırakır', async () => {
+    const store = new Mem();
+    const c = clock();
+    saveKit(kit(), store);
+    store.setItem(TILL_KEY, JSON.stringify({ at: c.now() }));
+    const view = { ...ticket({ paidTotal: 10000 }), lines: [line('a', 'pide', 'Pide', 1, 27000)] };
+    const result = await printLocally('son', view, 'Mine', {
+      methodId: 'card', amount: 17000, closes: true, paymentCurrency: 'EUR',
+    }, { store, now: c.now, sleep: c.sleep, earlier: [{
+      seq: 1, opId: 'ilk', terminalId: 'k', ticketId: view.id, kind: 'COMMAND', paymentCurrency: 'USD',
+      membershipId: 'm', staffName: 'Mine', createdAt: view.openedAt, offline: true, state: 'queued', attempts: 0,
+      cmd: { type: 'PAY', paymentMethodId: 'cash', mode: 'AMOUNT', amount: 10000 },
+    }] });
+    expect(result.receiptDeferred).toBe(true);
+    expect(result.jobs).toBe(0);
+  });
+
   it('kesikte eklenen kalemleri basar, işaretleri döndürür ve ikinci kez basmaz', async () => {
     const store = new Mem();
     const c = clock();
@@ -507,6 +540,27 @@ describe('kasa uygulamasıyla yazdırma kanalı', () => {
 describe('kesintide paylı kapanış', () => {
   const rows = [line('a', 'pide', 'Pide', 1, 27000)];
   const last = [{ name: 'Son kart', amount: 17000 }];
+  it('birimleri uyuşmayan tahsilatları tek satış fişinde toplamaz', () => {
+    const sale = ticket({ paidTotal: 10000, payments: [{ name: 'Nakit', amount: 10000, paymentCurrency: 'EUR' }] });
+    const jobs = receiptJobs(kit(), 'fark', sale, rows, [{ ...last[0], paymentCurrency: 'USD', openDrawer: true }], 'Mine', true);
+    expect(jobs.map(job => job.kind)).toEqual(['DRAWER']);
+  });
+
+  it('önceki satırlar ödenen tutarı aşsa bile farklı birimi özetin arkasında gizlemez', () => {
+    const sale = ticket({ paidTotal: 10000, payments: [
+      { name: 'Nakit', amount: 10000, paymentCurrency: 'USD' },
+      { name: 'Kart', amount: 10000, paymentCurrency: 'EUR' },
+    ] });
+    const jobs = receiptJobs(kit(), 'ozet', sale, rows, [{ ...last[0], paymentCurrency: 'USD' }], 'Mine', true);
+    expect(jobs).toEqual([]);
+  });
+
+  it('adisyonun kayıtlı birimi ödeme ile çelişiyorsa fişi erteler', () => {
+    const sale = ticket({ currency: 'EUR', paidTotal: 10000 });
+    const jobs = receiptJobs(kit(), 'kayit', sale, rows, [{ ...last[0], paymentCurrency: 'USD' }], 'Mine', true);
+    expect(jobs).toEqual([]);
+  });
+
   it('ilk nakdi ve son kartı ayrı gösterir, eski nakit çekmeceyi yeniden açmaz', () => {
     const sale = ticket({ paidTotal: 10000, payments: [
       { name: 'İlk nakit', amount: 10000, openDrawer: true, status: 'SUCCESS' },

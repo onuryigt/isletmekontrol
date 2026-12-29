@@ -512,6 +512,27 @@ describe('terazi dosyası', () => {
     expect([q.get('branchId'), q.get('prefix')]).toEqual([MODA, '28']);
   });
 
+  it('dosyayı kendi e-postasına gönderir; e-posta kapalıysa düğme çıkmaz', async () => {
+    const user = userEvent.setup();
+    const mail = { ...list, currency: 'EUR', mailTo: 'sahip@example.com' };
+    const first = renderApp(PATH, { ...signedIn, routes: routes({ 'GET /pos/menu/scale-export': mail, 'POST /pos/menu/scale-export/mail': { to: 'sahip@example.com', items: 1 } }, kg()) });
+    await user.click(await screen.findByRole('button', { name: 'Terazi dosyası' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Terazi dosyası' }));
+    expect(await dialog.findByRole('row', { name: '00012 Beyaz peynir €450,00' })).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'E-postama gönder' }));
+    expect(await dialog.findByText('Dosya sahip@example.com adresine gönderildi.')).toBeInTheDocument();
+    expect(first.api.find('POST', '/pos/menu/scale-export/mail').at(-1)!.body).toEqual({ branchId: BRANCH_ID, prefix: '27', format: 'csv' });
+    // Başka dosya seçilince eski sonuç kalmaz.
+    await choose(user, dialog, 'Terazi etiketi', '28 · tutar');
+    expect(dialog.queryByText(/adresine gönderildi/)).toBeNull();
+    expect(dialog.getByText('Tutar basan etikete en çok 999,99 EUR sığar.')).toBeInTheDocument();
+    first.unmount();
+    renderApp(PATH, { ...signedIn, routes: routes({ 'GET /pos/menu/scale-export': { ...mail, mailTo: null } }, kg()) });
+    await user.click(await screen.findByRole('button', { name: 'Terazi dosyası' }));
+    expect(await screen.findByText('1 ürün dosyaya girer.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'E-postama gönder' })).toBeNull();
+  });
+
   it('kilogramla satılan ürün ya da sunucu desteği yoksa düğme görünmez', async () => {
     const first = renderApp(PATH, { ...signedIn, routes: routes() });
     expect(await screen.findByRole('button', { name: 'Seç' })).toBeInTheDocument();

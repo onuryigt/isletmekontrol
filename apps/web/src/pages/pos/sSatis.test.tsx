@@ -81,6 +81,14 @@ describe('(2) anlaşmalı şirket çalışan kodu', () => {
     expect(corporateAmount({ ...found, companyShare: 20_000 }, 10_000)).toBe(10_000);
   });
 
+  it('avro adisyonunda şirket payı ve çalışandan alınacak tutar aynı birimde görünür', async () => {
+    const corporateLookup = vi.fn(async () => found);
+    wrap(<CorporateCode currency="EUR" api={{ corporateLookup } as unknown as PosApi} ticketId="t1" amount={10_000} onPay={vi.fn()} />);
+    await userEvent.type(screen.getByLabelText('Anlaşmalı şirket çalışan kodu'), 'AC-1001{Enter}');
+    expect(await screen.findByText(/Şirket payı €60,00; kalan €40,00/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Şirkete yaz · €60,00' })).toBeEnabled();
+  });
+
   it('kod sorgulanır (gövdede), çalışan ve şirket görünür, "Şirkete yaz" kod ve payla gönderir; limit aşımı yetkili onayıyla', async () => {
     const corporateLookup = vi.fn(async () => found);
     const onPay = vi.fn(async (_r: CorporateLookup, _c: string, _a: number, override: boolean) => {

@@ -46,7 +46,7 @@ import { StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { type AreaAdmin, FIXTURE_KINDS, FIXTURE_LABEL, type FixtureKind, footprint, GRID_MAX, GRID_MIN, GRID_PRESETS, type LayoutFixture } from '../../../lib/posFloor';
 import { POS_FLOOR_INVALIDATE } from '../../../lib/posPanel';
-import { useAccountMutation } from '../../../lib/queries';
+import { useAccountMutation, useOnce } from '../../../lib/queries';
 import { srOnly } from '../srOnly';
 import {
   addFixture,
@@ -164,6 +164,7 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
   const [conflict, setConflict] = useState(false);
   const [reloadWanted, setReloadWanted] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkCheck, setBulkCheck] = useState<'loading' | 'review' | null>(null);
   const [dropCell, setDropCell] = useState<{ x: number; y: number; kind: FixtureKind } | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef(new Map<string, HTMLElement>());
@@ -188,6 +189,15 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
   const selected = getItem(draft, sel);
 
   const qc = useQueryClient();
+  // Toplu ekleme tekrarlanabilir bir işlem değil. Belirsiz sonuçta yalnızca planı oku.
+  const checkBulk = async () => {
+    setBulkOpen(false);
+    setNotice(null);
+    setBulkCheck('loading');
+    // Okuma hatasında üst sayfa planı gizler ve yalnız okuma için tekrar deneme sunar.
+    await qc.invalidateQueries({ queryKey: POS_FLOOR_INVALIDATE });
+    setBulkCheck('review');
+  };
   const save = useAccountMutation((api, body: ReturnType<typeof layoutBody>) => api.put<AreaAdmin>(`/pos/areas/${area.id}/layout`, body), POS_FLOOR_INVALIDATE);
 
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
@@ -535,7 +545,7 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
         </Button>
         <Tooltip title={dirty ? translate('Önce yerleşimi kaydedin ya da vazgeçin.') : ''}>
           <span>
-            <Button variant="outlined" startIcon={<PlaylistAddIcon />} disabled={dirty} onClick={() => setBulkOpen(true)} aria-describedby={dirty ? `${helpId}-bulk` : undefined}>
+            <Button variant="outlined" startIcon={<PlaylistAddIcon />} disabled={dirty || !!bulkCheck} onClick={() => setBulkOpen(true)} aria-describedby={dirty ? `${helpId}-bulk` : undefined}>
               {translate('Toplu masa ekle')}
             </Button>
           </span>
@@ -599,6 +609,13 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
       {notice && (
         <Alert severity="info" sx={{ mb: 1.5 }} onClose={() => setNotice(null)}>
           {notice}
+        </Alert>
+      )}
+      {bulkCheck && (
+        <Alert severity="warning" sx={{ mb: 1.5 }} action={
+          <Button color="inherit" disabled={dirty || bulkCheck === 'loading'} onClick={() => setBulkCheck(null)}>{translate('Masaları kontrol ettim')}</Button>
+        }>
+          {translate('Yanıt alınamadı. Masalar eklenmiş olabilir. Yeniden eklemeden önce güncel planı kontrol edin.')}
         </Alert>
       )}
       <ErrorAlert error={saveError} />
@@ -693,7 +710,7 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
                       <Button variant="contained" startIcon={<AddIcon />} onClick={addOne}>
                         {translate('Masa ekle')}
                       </Button>
-                      <Button variant="outlined" startIcon={<PlaylistAddIcon />} disabled={dirty} onClick={() => setBulkOpen(true)}>
+                      <Button variant="outlined" startIcon={<PlaylistAddIcon />} disabled={dirty || !!bulkCheck} onClick={() => setBulkOpen(true)}>
                         {translate('Toplu ekle')}
                       </Button>
                     </Stack>
@@ -903,6 +920,7 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
 
       {bulkOpen && (
         <BulkDialog
+          onUncertain={checkBulk}
           areaId={area.id}
           onClose={() => setBulkOpen(false)}
           onDone={(a, asked) => {
@@ -1165,34 +1183,46 @@ function AreaSummary({ area, draft, dirty, seats, onAdopt }: { area: AreaAdmin; 
 
 // ---- Toplu masa ----
 
-function BulkDialog({ areaId, onClose, onDone }: { areaId: string; onClose(): void; onDone(a: AreaAdmin & { created?: string[] }, asked: number): void }) {
+const BULK_MAX = 200;
+
+function BulkDialog({ areaId, onClose, onDone, onUncertain }: { areaId: string; onUncertain(): void; onClose(): void; onDone(a: AreaAdmin & { created?: string[] }, asked: number): void }) {
   const [count, setCount] = useState('6');
   const [prefix, setPrefix] = useState('Masa'); // i18n-ignore kaydedilen masa adı öneki (veri)
   const [seats, setSeats] = useState('4');
-  const bulk = useAccountMutation((api, body: { count: number; prefix?: string; seats: number }) => api.post<AreaAdmin & { created?: string[] }>(`/pos/areas/${areaId}/tables`, body), POS_FLOOR_INVALIDATE);
+  const bulk = useAccountMutation(async (api, body: { count: number; prefix?: string; seats: number }) => {
+    try {
+      return await api.post<AreaAdmin & { created?: string[] }>(`/pos/areas/${areaId}/tables`, body);
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status === 0 || error.status === 408 || error.status >= 500) onUncertain();
+      throw error;
+    }
+  }, POS_FLOOR_INVALIDATE);
+  const create = useOnce(bulk);
   const n = Number(count);
   const s = Number(seats);
-  const valid = Number.isInteger(n) && n >= 1 && n <= 100 && Number.isInteger(s) && s >= 0 && s <= SEATS_MAX && prefix.trim().length <= 12;
+  const countValid = /^\d+$/.test(count) && n >= 1 && n <= BULK_MAX;
+  const seatsValid = /^\d+$/.test(seats) && s <= SEATS_MAX;
+  const valid = countValid && seatsValid && prefix.trim().length <= 12;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!valid) return;
-    bulk.mutate({ count: n, seats: s, ...(prefix.trim() ? { prefix: prefix.trim() } : {}) }, { onSuccess: (a) => onDone(a, n) });
+    create({ count: n, seats: s, ...(prefix.trim() ? { prefix: prefix.trim() } : {}) }, a => onDone(a, n));
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-bulk-title">
+    <Dialog open onClose={bulk.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="pos-bulk-title">
       <form onSubmit={submit} noValidate>
         <DialogTitle id="pos-bulk-title">{translate('Toplu masa ekle')}</DialogTitle>
         <DialogContent>
           <DialogContentText sx={{ mb: 2 }}>{translate('Masalar ızgaradaki ilk boş hücrelere eklenir; numara şubede kaldığı yerden devam eder (ör. Masa 7, Masa 8).')}</DialogContentText>
           <Stack spacing={2}>
-            <TextField autoFocus label={translate('Adet')} value={count} onChange={(e) => setCount(e.target.value.replace(/\D/g, '').slice(0, 3))} helperText="1–100" slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
-            <TextField label={translate('Ad öneki')} value={prefix} onChange={(e) => setPrefix(e.target.value.slice(0, 12))} helperText={translate('Örn. "Masa", "B", "Bahçe"')} />
-            <TextField label={translate('Sandalye')} value={seats} onChange={(e) => setSeats(e.target.value.replace(/\D/g, '').slice(0, 2))} helperText={`0–${SEATS_MAX}`} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+            <TextField autoFocus label={translate('Adet')} value={count} onChange={(e) => setCount(e.target.value)} error={!countValid} disabled={bulk.isPending} helperText={`1–${BULK_MAX}`} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+            <TextField label={translate('Ad öneki')} disabled={bulk.isPending} value={prefix} onChange={(e) => setPrefix(e.target.value.slice(0, 12))} helperText={translate('Örn. "Masa", "B", "Bahçe"')} />
+            <TextField label={translate('Sandalye')} value={seats} onChange={(e) => setSeats(e.target.value)} error={!seatsValid} disabled={bulk.isPending} helperText={`0–${SEATS_MAX}`} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
             <ErrorAlert error={bulk.error} />
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button disabled={bulk.isPending} onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={!valid || bulk.isPending}>
             {translate('Masaları ekle')}
           </Button>

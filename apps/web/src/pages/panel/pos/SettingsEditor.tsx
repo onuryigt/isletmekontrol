@@ -92,6 +92,7 @@ export function SettingsEditor({
   const areas = restricted.length ? restricted : active;
   const areaName = (id: string) => id ? areas.find(a => a.id === id)?.name ?? translate('Bölüm kullanılamıyor') : translate('Son bakılan bölüm');
   const supports = (key: SettingKey) => {
+    if (key === 'guestMix') return known?.has(key);
     if (key === 'startAreaId') return !!plan && known?.has(key);
     if (key === 'orderTypes' || key === 'orderTypeRequired') {
       return parent === 'default' && known?.has('orderTypes') && known.has('orderTypeRequired');
@@ -159,6 +160,13 @@ export function SettingsEditor({
           {areas.map(a => <MenuItem key={a.id} value={a.id}>{a.name}</MenuItem>)}
         </TextField>;
       }
+      case 'guestMix':
+        return <TextField select size="small" label={label} value={value(k) ?? 'OFF'} disabled={disabled}
+          sx={{ minWidth: 'min(100%, 200px)', maxWidth: '100%' }}
+          onChange={e => set(k, e.target.value as PosSettingsValues['guestMix'])}>
+          {(['OFF', 'ADULTS', 'CHILD'] as const).map(mode =>
+            <MenuItem key={mode} value={mode}>{valueText(k, mode)}</MenuItem>)}
+        </TextField>;
       case 'startPage':
         return <EnumField label={label} value={value('startPage')} options={START_PAGE_LABEL} disabled={disabled} onChange={(v) => set('startPage', v)} />;
       case 'afterOrder':

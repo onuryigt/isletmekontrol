@@ -15,6 +15,7 @@ describe('biçimler', () => {
     expect(money(-1_000_000_00)).toBe('-1.000.000,00');
     expect(tl(9_990)).toBe('₺99,90');
     expect(tl(-50)).toBe('-₺0,50');
+    expect([tl(9_990, 'TRY'), tl(9_990, 'EUR'), tl(-50, 'usd'), tl(100, 'GBP'), tl(9_990, 'CHF')]).toEqual(['₺99,90', '€99,90', '-$0,50', '£1,00', '99,90 CHF']);
     expect(qty(1.5)).toBe('1,5');
     expect(qty(2)).toBe('2');
   });
@@ -32,6 +33,20 @@ describe('biçimler', () => {
 
   it('tasarımcı punto → ESC/POS büyütme', () => {
     expect([12, 26, 29, 30, 34, 44, 47, 48, 60].map(escposSize)).toEqual([1, 1, 1, 2, 2, 2, 2, 3, 3]);
+  });
+});
+
+describe('fişin para birimi', () => {
+  it('genel toplam, ödenen, kalan ve etiket fiyatı kendi birimiyle yazılır', () => {
+    const bill = text('BILL', { ...sampleBill(), total: 27_000, paidTotal: 17_000, currency: 'EUR' }, 42);
+    expect(bill).toMatch(/GENEL TOPLAM +€270,00/);
+    expect(bill).toMatch(/ÖDENEN TUTAR +€170,00/);
+    expect(bill).toMatch(/KALAN TUTAR +€100,00/);
+    expect(bill).not.toContain('₺');
+    const label = text('LABEL', { ...sampleLabel(), price: 1_250, unitPrice: 5_000, currency: 'USD' }, 42);
+    expect(label).toContain('$ 1 2 , 5 0');
+    expect(label).toContain('$50,00 / kg');
+    expect(label).not.toContain('₺');
   });
 });
 

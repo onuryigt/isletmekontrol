@@ -801,6 +801,16 @@ const sozluk: Record<string, string> = {
   "Kişinin geçmişinde {sayi} fiş var; puan için en az {gerek} fiş gerekir.": "عدد الإيصالات في سجل الشخص {sayi}؛ يلزم {gerek} على الأقل لإعطاء درجة.",
   "Şubenin geçmişinde {sayi} fiş var; puan için en az {gerek} fiş gerekir.": "عدد الإيصالات في سجل الفرع {sayi}؛ يلزم {gerek} على الأقل لإعطاء درجة.",
   "Seçilen alıcılardan biri bu şubenin satışlarını göremiyor. Listeyi yenileyip yeniden seçin.": "أحد المستلمين المختارين لا يستطيع رؤية مبيعات هذا الفرع. حدّثوا القائمة واختاروا من جديد.",
+  "E-posta gönderimi bu kurulumda kapalı. Dosyayı indirin.": "إرسال البريد الإلكتروني متوقف في هذا التثبيت. نزّل الملف.",
+  "Dosyaya girecek ürün yok.": "لا توجد منتجات لإدراجها في الملف.",
+  "Terazi dosyası: {sube}": "ملف الميزان: {sube}",
+  "{adet} ürünün kodu, adı ve kg fiyatı ektedir. Dosyayı terazinin programına yükleyin.": "مرفق رموز {adet} من المنتجات وأسماؤها وأسعار الكيلوغرام. حمّل الملف في برنامج الميزان.",
+  "{adet} ürün dosyaya giremedi; nedenlerini paneldeki terazi dosyası penceresinde görürsünüz.": "تعذّر إدراج {adet} من المنتجات؛ ترى الأسباب في نافذة ملف الميزان في اللوحة.",
+  "E-posta gönderilemedi. Yeniden deneyin ya da dosyayı indirin.": "تعذّر إرسال البريد الإلكتروني. حاول مرة أخرى أو نزّل الملف.",
+  "Para birimi {eski} yerine {yeni} oldu. Tutarı kontrol edip yeniden deneyin.": "تغيّرت العملة من {eski} إلى {yeni}. تحقّق من المبلغ ثم أعد المحاولة.",
+  "Bu işlem kaydedilmeden kapatılmış. Gerekiyorsa yeniden girin.": "أُغلقت هذه العملية دون تسجيلها. أدخلها من جديد إذا لزم الأمر.",
+  'Para birimi ilk satış ya da para kaydından sonra değişmez; eski tutarlar başka birimde görünürdü. Başka birimle çalışmak için yeni bir işletme açın.': 'لا يمكن تغيير العملة بعد أول عملية بيع أو أول قيد مالي، لأن المبالغ القديمة ستظهر بعملة أخرى. للعمل بعملة أخرى، أنشئ نشاطًا تجاريًا جديدًا.',
+  'Yeni işletme şimdilik yalnız Türk lirasıyla açılır, açılmış işletmenin para birimi değişmez. Döviz tahsilatı ödeme ekranında açıktır.': 'في الوقت الحالي يمكن فتح نشاط تجاري جديد بالليرة التركية فقط، ولا يمكن تغيير عملة نشاط قائم. ويظل قبول العملات الأجنبية متاحًا في شاشة الدفع.',
 };
 
 export default sozluk;

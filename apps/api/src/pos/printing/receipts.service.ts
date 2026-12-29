@@ -218,6 +218,8 @@ export class PosReceiptsService {
     const online = await tx.posDelivery.count({ where: { accountId: scope.accountId, ticketId: t.id, OR: [{ collected: true }, { paymentChannel: 'ONLINE' }] } });
     const info = await tx.posBranchInfo.findUnique({ where: { branchId: t.branchId }, select: { wifi: true, receiptFooter: true, qrUrl: true } });
     const biz = t.business;
+    // Satışı yazılmış adisyon satıldığı birimde basılır; işletmenin ayarı sonradan farklı olabilir.
+    const sold = t.status === 'OPEN' || !t.saleId ? null : await tx.sale.findUnique({ where: { id: t.saleId }, select: { currency: true } });
     const place = [biz.district, biz.city].filter(Boolean).join('/');
     const now = new Date().toISOString();
     return {
@@ -284,7 +286,7 @@ export class PosReceiptsService {
       wifi: parseWifi(info?.wifi),
       qr: info?.qrUrl ? { url: info.qrUrl, caption: null } : null,
       footer: await footerOf(tx, scope, t.id, info?.receiptFooter ?? null),
-      currency: biz.currency,
+      currency: sold?.currency ?? biz.currency,
     };
   }
 }

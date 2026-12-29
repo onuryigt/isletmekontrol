@@ -147,6 +147,7 @@ export interface LabelItem {
   saleUnit: string;
   barcode: string | null;
   code: string | null;
+  currency: string;
 }
 
 export interface LabelFields {
@@ -215,11 +216,11 @@ function drawLabel(doc: PDFKit.PDFDocument, item: LabelItem, s: Slot, f: LabelFi
     y += 24 * k;
   }
   if (f.price) {
-    doc.font('B').fontSize(18 * k).text(`${tl(item.price)}${kg ? ' / kg' : ''}`, x, y, { width: w, lineBreak: false });
+    doc.font('B').fontSize(18 * k).text(`${tl(item.price, item.currency)}${kg ? ' / kg' : ''}`, x, y, { width: w, lineBreak: false });
     y += 22 * k;
   }
   if (f.unitPrice && kg) {
-    doc.font('R').fontSize(7 * k).text(`Birim fiyat: ${tl(item.price)} / kg`, x, y, { width: w, lineBreak: false });
+    doc.font('R').fontSize(7 * k).text(`Birim fiyat: ${tl(item.price, item.currency)} / kg`, x, y, { width: w, lineBreak: false });
     y += 10 * k;
   }
   const bar = f.barcode ? barcodeModules(item.barcode) : null;

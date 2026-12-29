@@ -8,6 +8,7 @@ import { followBusinessName } from '../accounts/account-name';
 import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
 import { closeRatesOnCurrencyChange } from '../pos/currency-rates.service';
+import { assertCurrencyOpen } from '../sales/currency-lock';
 import { PosEventsService } from '../pos/events.service';
 import { unfinishedDays } from '../pos/drawer/days';
 import { branchCards } from './branch-card';
@@ -50,6 +51,7 @@ export class BusinessesService {
   async createBusiness(access: Access, dto: CreateBusinessDto) {
     // BUSINESS_CREATE yalnızca hesap kapsamında verilebilir.
     if (access.scopeOf('BUSINESS_CREATE') !== 'ACCOUNT') throw new ForbiddenException();
+    assertCurrencyOpen(dto.currency);
     return this.db.run(access, async (tx) => {
       const b = await tx.business.create({ data: { ...dto, accountId: access.accountId } });
       await audit(tx, access, { action: 'business.created', entityType: 'Business', entityId: b.id, meta: { name: b.name } });

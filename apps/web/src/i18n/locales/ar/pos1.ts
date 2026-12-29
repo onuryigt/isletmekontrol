@@ -945,6 +945,8 @@ const dict: Dictionary = {
   'Izgara boyutu (sütun × satır)': 'حجم الشبكة (أعمدة × صفوف)',
   'Izgarada boş yer yok; ızgarayı büyütün ya da masaları sıkıştırın.': 'لا يوجد مكان فارغ في الشبكة؛ كبّر الشبكة أو قارب الطاولات.',
   'Izgarada boş yer yok; ızgarayı büyütün.': 'لا يوجد مكان فارغ في الشبكة؛ كبّر الشبكة.',
+  'Masaları kontrol ettim': 'راجعت الطاولات',
+  'Yanıt alınamadı. Masalar eklenmiş olabilir. Yeniden eklemeden önce güncel planı kontrol edin.': 'لم يصل رد. ربما أُضيفت الطاولات بالفعل. راجع مخطط الصالة المحدّث قبل إضافتها مرة أخرى.',
   'Izgarada yer kalmadığı için {adet} masa eklendi.': 'أُضيفت {adet} طاولات لعدم بقاء مكان في الشبكة.',
   'Izgarayı değiştirmeden önce yerleşimi kaydedin ya da vazgeçin.': 'قبل تغيير الشبكة احفظ التخطيط أو تخلَّ عنه.',
   'İç barkod üret': 'إنشاء باركود داخلي',

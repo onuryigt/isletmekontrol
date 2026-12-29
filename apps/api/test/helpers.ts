@@ -27,6 +27,8 @@ export async function createTestApp(
   process.env.APP_DATABASE_URL = pooled.toString();
   process.env.JWT_SECRET = 'test-secret-test-secret-test-secret-1234';
   // Özlük dosyasındaki hassas alanların şifreleme anahtarı (39. aşama): testlere özel.
+  // Lira dışı ana birim canlıda kapalıdır; denemeler açık koşar, kapalı hâli `para-birimi-degisimi` dener.
+  process.env.FOREIGN_BASE_CURRENCY ??= 'on';
   process.env.PERSONNEL_DATA_KEY ??= 'test-personnel-data-key-0123456789abcdef';
   // Modüller ortam değişkenleri ayarlandıktan sonra yüklenmeli.
   const { AppModule } = await import('../src/app.module');

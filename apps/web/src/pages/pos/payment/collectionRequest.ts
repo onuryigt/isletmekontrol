@@ -68,8 +68,8 @@ export async function sendCollection(api: PosApi, partyId: string, flags: Collec
       if (active()) clearCollection(partyId, id, flags.branchId);
       return result;
     } catch (err) {
-      // Kesin reddedilen ilk istek yazılmadı. Önceki denemenin sonucunu aynı hatadan çıkaramayız.
-      if (!pending && collectionRejected(err) && err.code !== 'REQUEST_ID_REUSED') clearCollection(partyId, id, flags.branchId);
+      // Ret ekranda gösterilemediyse veya önceki deneme belirsizse yeniden açılışta sonucu sorgula.
+      if (active() && !pending && collectionRejected(err) && err.code !== 'REQUEST_ID_REUSED') clearCollection(partyId, id, flags.branchId);
       throw err;
     }
   };

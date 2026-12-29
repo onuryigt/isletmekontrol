@@ -345,6 +345,8 @@ export class DrawerService {
       if (await isDayClosed(tx, accountId, branchId, day)) refuse(dayClosed(day));
       await ensureCategories(tx, accountId, businessId);
       await guardPosOpening(tx,ctx);
+      // Birim değişikliğiyle sıraya girer: açılan kasa ya görülür ya da yeni birimde açılır.
+      await tx.$queryRaw`SELECT id FROM businesses WHERE id = ${businessId}::uuid FOR SHARE`;
       const s = await tx.posDrawerSession.create({ data: { ...scope(ctx), drawerId: id, terminalId, cashierId: ctx.membershipId,
         cashier: ctx.staffName, openedBy: ctx.staffName, openedAt: now, businessDate: new Date(day), opening: body.opening,
         part: (await earlierParts(tx, accountId, branchId, day)).part } });

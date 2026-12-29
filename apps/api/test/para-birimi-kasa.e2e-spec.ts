@@ -13,7 +13,8 @@ describe('kasada para birimi', () => {
   const stats = async () => (await k.kit.api(k.A).get('/pos-admin/drawers/' + k.A.branchId).expect(200)).body.stats;
   const x = async (print = false) => (await k.M().get('/pos/reports/x?scope=branch' + (print ? '&print=yes' : '')).expect(200)).body;
   const till = async () => (await k.M().get('/pos/day-end').expect(200)).body;
-  const setCurrency = (currency: string) => k.kit.api(k.A).patch('/businesses/' + k.A.businessId).send({ currency }).expect(200);
+  // Açık kasada panel birimi değiştirmez (`CURRENCY_IN_USE`); kuraldan önce oluşmuş karışık günler veritabanından kurulur.
+  const setCurrency = (currency: string) => k.db.query('UPDATE businesses SET currency = $2 WHERE id = $1', [k.A.businessId, currency]);
   const sell = async () => {
     const t = await k.ticketWith(k.M(), [[k.items.cay, 1]]);
     await k.kit.cmd(k.M(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id });

@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../src/db/prisma.service';
 import { PosReceiptsService } from '../src/pos/printing/receipts.service';
 import { sampleBill, sampleKitchen } from '../src/pos/printing/receipt-blocks';
+import { eskiBirimDegisimi } from './birim-kit';
 import { receiptWorld, ReceiptWorld, sellingTerminal, ticketWith } from './pos6-receipt-kit';
 
 jest.setTimeout(120_000);
@@ -175,13 +176,18 @@ describe('POS-6 fiş şablonları ve yazdırma ayarları', () => {
     const report = (await api().post(T('/preview')).send({ businessId: w.A.businessId, kind: 'REPORT', source: 'LAST_TICKET' }).expect(200)).body;
     expect(report.source).toBe('SAMPLE');
     // billData: hizmet sözleşmesi.
-    const bill = await w.app.get(PrismaService).run({ accountId: w.A.accountId }, (tx) => w.app.get(PosReceiptsService).billData(tx, { accountId: w.A.accountId, businessId: w.A.businessId, branchId: w.A.branchId }, t.id, 'RECEIPT'));
+    const read = () => w.app.get(PrismaService).run({ accountId: w.A.accountId }, (tx) => w.app.get(PosReceiptsService).billData(tx, { accountId: w.A.accountId, businessId: w.A.businessId, branchId: w.A.branchId }, t.id, 'RECEIPT'));
+    const bill = await read();
     expect(bill).toMatchObject({ kind: 'RECEIPT', ticketNumber: t.number, total: t.total, paidTotal: t.total, wifi: [{ ssid: 'Kafe-Misafir' }], footer: 'Yine bekleriz' });
     expect(bill.lines.map((l) => [l.name, l.quantity])).toEqual([
       ['Latte', 2],
       ['Izgara köfte', 1],
     ]);
     expect(bill.taxes.reduce((a, x) => a + x.base + x.tax, 0)).toBe(t.total);
+    // İşletmenin birimi eskiden değişmişse kapanış fişi satıldığı birimde basılır.
+    expect(bill.currency).toBe('TRY');
+    await eskiBirimDegisimi(w.A.businessId, 'EUR');
+    try { expect((await read()).currency).toBe('TRY'); } finally { await eskiBirimDegisimi(w.A.businessId, 'TRY'); }
   });
 
   it('yazdırma ayarları: varsayılanlar, anahtar ↔ kural, numaratör uyarısı, işlem geçmişi', async () => {

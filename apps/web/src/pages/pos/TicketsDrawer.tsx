@@ -9,7 +9,7 @@ import { Alert, Box, Button, Drawer, IconButton, Skeleton, Stack, Typography } f
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
-import { fmtDuration, fmtMoney, minutesBetween, timeOf } from '../../lib/format';
+import { fmtDuration, fmtMoney, fmtRecordedMoney, minutesBetween, timeOf } from '../../lib/format';
 import type { Ticket } from '../../lib/pos';
 import { ticketLabel } from './offline/labels';
 import { displayNumberSx } from './ui';
@@ -45,6 +45,7 @@ export function TicketsDrawer(props: DrawerProps) {
 }
 
 function TicketList({
+  currency,
   mode,
   loadPage,
   onCompleteCount,
@@ -215,7 +216,7 @@ function TicketList({
                   <Box sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
                     <Stack direction="row" spacing={1} alignItems="baseline" flexWrap="wrap" useFlexGap>
                       <Typography fontWeight={700}>{ticketLabel(t)}</Typography>
-                      <Typography sx={{ ...displayNumberSx, fontSize: 18, fontWeight: 600, textDecoration: cancelled ? 'line-through' : 'none' }}>{fmtMoney(t.total)}</Typography>
+                      <Typography sx={{ ...displayNumberSx, fontSize: 18, fontWeight: 600, textDecoration: cancelled ? 'line-through' : 'none' }}>{open ? fmtMoney(t.total, currency) : fmtRecordedMoney(t.total, t.currency)}</Typography>
                       {cancelled && (
                         <Typography variant="caption" sx={{ color: ds.crit, fontWeight: 600 }}>
                           İptal
@@ -226,7 +227,7 @@ function TicketList({
                     <Typography variant="body2" color="text.secondary">
                       {open
                         ? `${[t.openedByName, t.waiterName !== t.openedByName && t.waiterName].filter(Boolean).join(' · ')} · ${t.itemCount.toLocaleString('tr-TR')} ürün · ${fmtDuration(minutesBetween(t.openedAt, now))}`
-                        : `${t.closedAt ? timeOf(t.closedAt) : ''} · ${t.closedByName ?? ''}${payment ? ` · ${payment}` : ''}${t.changeGiven ? ` · para üstü ${fmtMoney(t.changeGiven)}` : ''}`}
+                        : `${t.closedAt ? timeOf(t.closedAt) : ''} · ${t.closedByName ?? ''}${payment ? ` · ${payment}` : ''}${t.changeGiven ? ` · para üstü ${fmtRecordedMoney(t.changeGiven, t.currency)}` : ''}`}
                     </Typography>
                     {(t.customerLabel || t.customerName) && (
                       <Typography variant="caption" sx={{ color: ds.accent }}>
@@ -270,6 +271,7 @@ function TicketList({
 }
 
 interface DrawerProps {
+  currency?: string | null;
   loadPage?: LoadPage;
   onCompleteCount?: (count: number) => void;
   transferred?: ReadonlySet<string>;

@@ -58,6 +58,7 @@ export interface PosSettingsValues {
   startPage: 'TABLES' | 'QUICK';
   afterOrder: 'PIN' | 'TABLES' | 'STAY';
   autoLockSec: number;
+  guestMix: 'OFF' | 'ADULTS' | 'CHILD';
   askGuestCount: boolean;
   guestCountRequired: boolean;
   askCustomerName: boolean;
@@ -149,6 +150,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   startPage: 'TABLES',
   afterOrder: 'TABLES',
   autoLockSec: 300,
+  guestMix: 'OFF',
   askGuestCount: true,
   guestCountRequired: false,
   askCustomerName: false,
@@ -217,6 +219,7 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'afterOrder', label: tx('Masada "Kaydet" sonrası'), group: tx('Akış') },
   { key: 'autoLockSec', label: tx('Hareketsizlikte PIN ekranına dön'), group: tx('Akış') },
   { key: 'askGuestCount', label: tx('Masa açılışında kişi sayısı sor'), group: tx('Masa') },
+  { key: 'guestMix', label: tx('Kişi sayısı'), group: tx('Masa') },
   { key: 'guestCountRequired', label: tx('Kişi sayısı zorunlu'), group: tx('Masa') },
   { key: 'askCustomerName', label: tx('Masa açılışında müşteri adı sor'), group: tx('Masa') },
   { key: 'multiTicket', label: tx('Bir masada birden çok adisyon'), group: tx('Masa') },

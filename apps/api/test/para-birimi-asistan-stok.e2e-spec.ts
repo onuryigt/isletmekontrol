@@ -8,6 +8,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 
 import { productKeyOf } from '../src/sales/normalized';
+import { eskiBirimDegisimi } from './birim-kit';
 import { as, createTestApp, setBusinessModel, signup, SignedUp, uniqueEmail } from './helpers';
 
 const day = (back: number) =>
@@ -24,7 +25,7 @@ describe('asistan finans yanıtları ve stok kartında para birimi', () => {
   let n = 0;
 
   const api = (who: SignedUp, token = who.token) => as(app, token, who.accountId);
-  const setCurrency = (who: SignedUp, currency: string) => api(who).patch(`/businesses/${who.businessId}`).send({ currency }).expect(200);
+  const setCurrency = (who: SignedUp, currency: string) => eskiBirimDegisimi(who.businessId, currency);
   const ask = async (who: SignedUp, tool: string, token = who.token) => {
     const m = (await api(who, token).post('/ai/ask').send({ text: 'Durum nedir?', tool }).expect(200)).body.messages[1];
     expect(m.intent).toBe(tool);

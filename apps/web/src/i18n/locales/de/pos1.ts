@@ -945,6 +945,8 @@ const dict: Dictionary = {
   'Izgara boyutu (sütun × satır)': 'Rastergröße (Spalten × Zeilen)',
   'Izgarada boş yer yok; ızgarayı büyütün ya da masaları sıkıştırın.': 'Kein freier Platz im Raster; vergrößern Sie das Raster oder rücken Sie die Tische zusammen.',
   'Izgarada boş yer yok; ızgarayı büyütün.': 'Kein freier Platz im Raster; vergrößern Sie das Raster.',
+  'Masaları kontrol ettim': 'Tische geprüft',
+  'Yanıt alınamadı. Masalar eklenmiş olabilir. Yeniden eklemeden önce güncel planı kontrol edin.': 'Keine Antwort. Die Tische wurden möglicherweise hinzugefügt. Prüfen Sie den aktuellen Raumplan, bevor Sie sie erneut hinzufügen.',
   'Izgarada yer kalmadığı için {adet} masa eklendi.': '{adet} Tische wurden hinzugefügt, da im Raster kein Platz mehr war.',
   'Izgarayı değiştirmeden önce yerleşimi kaydedin ya da vazgeçin.': 'Speichern oder verwerfen Sie das Layout, bevor Sie das Raster ändern.',
   'İç barkod üret': 'Internen Barcode erzeugen',

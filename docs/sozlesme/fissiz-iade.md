@@ -18,7 +18,18 @@ Sunucu hazır, ekran yapılmadı. Müşteri ürünü getirir ama adisyon bulunam
 - `restock` boşsa ürün stoğa dönmez.
 - Sebepler `GET /pos/terminal/ops` içindeki `reasons.REFUND` listesidir.
 - Yöntem: nakit, kart, yemek kartı ya da mobil. Cari, puan, Ödenmez ve ödeme cihazına bağlı yöntem 400 `POS_REFUND_INVALID` alır.
-- Yanıt: `{ "ticketId", "number", "refundId", "saleId", "amount", "restock", "lines", "payments", "duplicate" }`. Aynı `clientOpId` ikinci kez yazılmaz.
+- Yanıt: `{ "ticketId", "number", "refundId", "saleId", "amount", "currency", "restock", "lines", "payments", "duplicate" }`. Aynı `clientOpId` ikinci kez yazılmaz.
+
+## Para birimi
+
+Adisyonsuz zayi (`POST /pos/waste`) için de aynıdır.
+
+- `expectedCurrency` (isteğe bağlı, üç harf): kasiyerin tutarı gördüğü birim. İşletmenin birimi bu arada değiştiyse hiçbir şey yazılmaz, 409 `POS_CURRENCY_CHANGED` döner: `{ "currency": "USD", "expectedCurrency": "EUR" }`. Alan verilmezse kayıt işletmenin o anki biriminde yazılır.
+- Önce `clientOpId` aranır. Kayıt varsa birim değişmiş olsa da ilk sonuç `duplicate: true` ve kendi birimiyle döner.
+- Yanıttaki `currency` kaydın birimidir; `POST /pos/waste/:id/undo` yanıtında da vardır.
+- Yazmadan sorgu: `GET /pos/ops/:clientOpId`. İşlem fişsiz iade ya da adisyonsuz zayiyse yanıta `loose` eklenir; içeriği o ucun `duplicate: true` yanıtıdır. `applied: false` kesin değildir: istek hâlâ yolda olabilir.
+- Vazgeçme: `POST /pos/ops/:clientOpId/close` (gövdesiz). İşlem yazılmışsa sorgunun `applied: true` yanıtı döner ve bir şey kapanmaz. Yazılmamışsa kimlik kapanır, yanıt `applied: false, closed: true` olur; sonra gelen aynı istek 409 `POS_OPERATION_CLOSED` alır ve yazılmaz. Kapanışın süresi yoktur, günler sonra gelen istek de aynı yanıtı alır. Yalnız fişsiz iade ve adisyonsuz zayi içindir; ödemede `abandon` kullanılır. Uç, yazılmamış bir kimliğin ödeme olduğunu bilemez; kapatılırsa aynı kimlikle gelen `PAY` komutu da 409 `POS_OPERATION_CLOSED` alır. Desteklendiği, sorgunun `applied: false` yanıtındaki `acceptsClose: true` ile anlaşılır.
+- Sunucunun desteklediği `GET /pos/terminal/menu` içindeki `terminal.acceptsExpectedCurrency: true` ile anlaşılır. Bu alan yoksa `expectedCurrency` gönderilmez; eski sunucu tanımadığı alana 400 verir.
 
 ## Onay
 

@@ -105,6 +105,8 @@ it('oturum değişince eski tahsilatı başka kasaya kendiliğinden yazmaz', asy
   await show(api);
   submit();
   await screen.findByText('Kasa değişti');
+  expect(screen.getByLabelText('Tutar')).toHaveValue('');
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
   expect(api.collect).toHaveBeenCalledTimes(1);
   expect(api.collectionResult).not.toHaveBeenCalled();
   expect(localStorage.getItem('pos.collection.pending.a')).toBeNull();
@@ -566,4 +568,51 @@ it('başka kasa bakiyeyi değiştirince eski tutarı ve avans onayını siler, y
   fireEvent.click(screen.getByText('Tahsil et'));
   await screen.findByText(/tahsil edildi/);
   expect(api.collect.mock.calls.map(([, b]) => b.expectedBalance)).toEqual([-10000, 0]);
+});
+
+it.each(['d2', null])('yanıt kesilip kasa oturumu değiştiğinde (%s) eski tahsilatı tek dokunuşla aktaramaz', async drawerSessionId => {
+  const api = setup();
+  await show(api);
+  api.account.mockResolvedValue({ account, entries: [], acceptsRequestId: true, acceptsSessionId: true, drawerSessionId });
+  submit();
+  await waitFor(() => expect(api.collectionResult).toHaveBeenCalledTimes(1));
+  expect(screen.getByLabelText('Tutar')).toHaveValue('');
+  expect(screen.getByLabelText('İndirim (TL)')).toHaveValue('');
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+  fireEvent.click(screen.getByText('Tahsil et'));
+  expect(api.collect).toHaveBeenCalledTimes(1);
+  expect(localStorage.getItem('pos.collection.pending.a')).toBe(api.collect.mock.calls[0][1].clientRequestId);
+  expect(screen.getByText(/Kasa oturumu değişti/)).toBeInTheDocument();
+});
+
+it('geç gelen eski oturum kaydını gösterir, yeni kasada tahsilatı tekrarlatmaz', async () => {
+  const api = setup();
+  await show(api);
+  api.account.mockResolvedValue({ account, entries: [], acceptsRequestId: true, acceptsSessionId: true, drawerSessionId: 'd2' });
+  api.collectionResult.mockResolvedValue({ ...saved, sessionId: 'd1' });
+  submit();
+  await screen.findByText(/Önceki tahsilat kaydedilmiş/);
+  expect(screen.getByLabelText('Tutar')).toHaveValue('');
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+  expect(api.collect).toHaveBeenCalledTimes(1);
+  expect(localStorage.getItem('pos.collection.pending.a')).toBeNull();
+});
+
+it('pencere kapandıktan sonra reddedilen tahsilatı yeniden açınca sorgular, kendiliğinden yazmaz', async () => {
+  const api = setup();
+  let reject!: (err: Error) => void;
+  api.collect = vi.fn(() => new Promise((_, fail) => { reject = fail; }));
+  const view = await show(api);
+  submit();
+  await waitFor(() => expect(api.collect).toHaveBeenCalledTimes(1));
+  const id = api.collect.mock.calls[0][1].clientRequestId;
+  view.unmount();
+  reject(new ApiError(409, 'Kasa değişti', 'POS_DRAWER_SESSION_CHANGED'));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  await show(api);
+  await waitFor(() => expect(api.collectionResult).toHaveBeenCalledWith(id));
+  expect(screen.getByText(/Kayıt bulunamadı/)).toBeVisible();
+  expect(screen.getByLabelText('Tutar')).toHaveValue('');
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+  expect(api.collect).toHaveBeenCalledTimes(1);
 });

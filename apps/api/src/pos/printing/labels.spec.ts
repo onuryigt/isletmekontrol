@@ -60,7 +60,7 @@ describe('barkod', () => {
   });
 
   it('PDF üretilir (sayfa sayısı düzene uyar)', async () => {
-    const item = { name: 'Kuru kayısı (Malatya)', price: 42_000, saleUnit: 'KG', barcode: '8690000000017', code: null };
+    const item = { name: 'Kuru kayısı (Malatya)', price: 42_000, saleUnit: 'KG', barcode: '8690000000017', code: null, currency: 'TRY' };
     const a4 = await labelsPdf(Array.from({ length: 25 }, () => item), 'A4');
     expect(a4.subarray(0, 5).toString()).toBe('%PDF-');
     expect((a4.toString('latin1').match(/\/Type \/Page\b/g) ?? []).length).toBe(2);
@@ -70,7 +70,7 @@ describe('barkod', () => {
 });
 
 describe('serbest ölçü ve yön', () => {
-  const item = { name: 'Kuru kayısı (Malatya) büyük boy', price: 142_000, saleUnit: 'KG', barcode: '8690000000012', code: null };
+  const item = { name: 'Kuru kayısı (Malatya) büyük boy', price: 142_000, saleUnit: 'KG', barcode: '8690000000012', code: null, currency: 'TRY' };
   const box = (pdf: Buffer) => /\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/.exec(pdf.toString('latin1'))!.slice(1).map(Number);
   const pages = (pdf: Buffer) => (pdf.toString('latin1').match(/\/Type \/Page\b/g) ?? []).length;
 

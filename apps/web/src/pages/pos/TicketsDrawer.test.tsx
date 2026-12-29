@@ -305,3 +305,31 @@ it.each([1, 2, 5, 100])('ilk yüz hesaptan %i yerel kapanış biliniyorsa sonrak
   expect(count).toHaveBeenLastCalledWith(live.length);
   expect(page).toHaveBeenCalledTimes(1);
 });
+
+it('son satışlarda toplam ve para üstü o satışın birimini taşır, iade aynı kaydı alır', () => {
+  const eur = { ...base, status: 'PAID' as const, currency: 'EUR', changeGiven: 500 };
+  const tl = { ...eur, id: 'tl', number: 15, currency: 'TRY' };
+  const onRefund = vi.fn();
+  render(<TicketsDrawer {...props} mode="RECENT" tickets={[eur, tl]} onRefund={onRefund} />);
+  for (const [sale, symbol] of [[eur, '€'], [tl, '₺']] as const) {
+    const button = screen.getByRole('button', { name: 'Adisyon #' + sale.number + ' iade' });
+    const row = button.closest('li');
+    expect(row).toHaveTextContent(symbol + '55,00');
+    expect(row).toHaveTextContent('para üstü ' + symbol + '5,00');
+    fireEvent.click(button);
+    expect(onRefund).toHaveBeenLastCalledWith(sale);
+  }
+});
+
+it.each([undefined, '?'])('eski satışta birim yoksa tutara ve para üstüne lira eklemez (%s)', currency => {
+  render(<TicketsDrawer {...props} mode="RECENT" tickets={[{ ...base, status: 'PAID', currency, changeGiven: 500 }]} />);
+  const row = screen.getByRole('listitem');
+  expect(row).toHaveTextContent('55,00');
+  expect(row).toHaveTextContent('para üstü 5,00');
+  expect(row).not.toHaveTextContent('₺');
+});
+
+it('bekleyen adisyonu terminal biriminde gösterir', () => {
+  render(<TicketsDrawer {...props} mode="OPEN" tickets={[base]} currency="EUR" />);
+  expect(screen.getByRole('listitem')).toHaveTextContent('€55,00');
+});

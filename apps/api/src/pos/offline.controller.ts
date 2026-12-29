@@ -42,6 +42,14 @@ export class PosOfflineController {
     return this.offline.opStatus(ctx, clientOpId);
   }
 
+  /** Sonucu bilinmeyen fişsiz iade ya da adisyonsuz zayiden vazgeçildi: yazılmadıysa kimliği kapanır, geç gelen istek yazılmaz. */
+  @Post('ops/:clientOpId/close')
+  @HttpCode(200)
+  async close(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Param('clientOpId', new ParseUUIDPipe()) clientOpId: string) {
+    const ctx = await this.auth.staff(authorization, session, { write: true });
+    return this.offline.closeOperation(ctx, clientOpId);
+  }
+
   /** Yanıtı kaybolan ödeme alınmadı: kimliği kapatılır, geç gelen aynı ödeme işlenmez. */
   @Post('ops/:clientOpId/abandon')
   @HttpCode(200)

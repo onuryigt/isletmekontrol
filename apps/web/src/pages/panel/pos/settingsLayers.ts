@@ -132,6 +132,10 @@ export function valueText<K extends SettingKey>(key: K, value: PosSettingsValues
   switch (key) {
     case 'languages':
       return (value as PosSettingsValues['languages']).map(code => languageNames[code]).join(', ');
+    case 'guestMix':
+      if (value === 'CHILD') return [t('Kadın'), t('Erkek'), t('Çocuk sayısı')].join(' · ');
+      if (value === 'ADULTS') return [t('Kadın'), t('Erkek')].join(' · ');
+      return t('Toplam');
     case 'startPage':
       return START_PAGE_LABEL[value as PosSettingsValues['startPage']];
     case 'afterPayment':
