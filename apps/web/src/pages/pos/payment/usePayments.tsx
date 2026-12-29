@@ -131,7 +131,7 @@ export const CARD_LATER_KINDS = new Set(['CARD', 'MEAL_CARD']);
 type Correction = { currency?: string; cashier?: string; kind: 'restore' | 'void' | 'edit' | 'return'; ticket: Ticket; payment: TicketPayment; methods: Method[] };
 type SpecialPayment =
   | { kind: 'unpaid'; ticket: Ticket; method: Method; intent: PayIntent }
-  | { kind: 'gift'; cashier: string; ticket: Ticket; method: Method; intent: PayIntent }
+  | { kind: 'gift'; currency?: string; cashier: string; ticket: Ticket; method: Method; intent: PayIntent }
   | { kind: 'account'; currency?: string; ticket: Ticket; method: Method; intent: PayIntent }
   | { kind: 'loyalty'; ticket: Ticket; method: Method; intent: PayIntent }
   | { kind: 'staff'; ticket: Ticket; method: Method };
@@ -376,7 +376,7 @@ export function usePayments(d: PaymentDeps) {
   const inFlight = paying || (special?.kind === 'staff' && staffPending);
   const staleSpecial = special && 'method' in special && !inFlight && (
     !paymentScopeValid(special.ticket, special.method, d) ||
-    (special.kind === 'gift' && (!d.online || queued || d.cashierId !== special.cashier)) ||
+    (special.kind === 'gift' && (special.currency !== d.currency || !d.online || queued || d.cashierId !== special.cashier)) ||
     (special.kind === 'account' && (!can.accountsEnabled || special.currency !== d.currency)) ||
     (special.kind === 'unpaid' && !can.unpaid)
   );
@@ -754,7 +754,7 @@ export function usePayments(d: PaymentDeps) {
         if (m.kind === 'ACCOUNT' && m.provider === 'GIFT_CARD') {
           const cashier = ref.current.cashierId;
           if (!cashier || !ref.current.online) return ref.current.notify({ severity: 'warning', text: CHECK_PAYMENT });
-          return setSpecial({ kind: 'gift', cashier, ticket, method: m, intent });
+          return setSpecial({ kind: 'gift', currency: ref.current.currency, cashier, ticket, method: m, intent });
         }
         if (m.kind === 'ACCOUNT') return setSpecial({ kind: 'account', currency: ref.current.currency, ticket, method: m, intent });
         if (m.kind === 'STAFF_POINTS') return setSpecial({ kind: 'staff', ticket, method: m });
@@ -1019,11 +1019,11 @@ export function usePayments(d: PaymentDeps) {
     );
   } else if (sp?.kind === 'gift') {
     specialLayer = <GiftCardPay key={JSON.stringify([sp.ticket.id, sp.cashier, sp.method.id, sp.intent])}
-      api={d.api} amount={sp.intent.amount} onFatal={d.onFatal} onClose={() => setSpecial(null)}
+      api={d.api} amount={sp.intent.amount} currency={sp.currency} onFatal={d.onFatal} onClose={() => setSpecial(null)}
       onPay={async (giftCardNumber, giftCardCode) => {
         const valid = () => {
           const current = ref.current;
-          return current.cashierId === sp.cashier && current.online && !current.queue?.active &&
+          return current.currency === sp.currency && current.cashierId === sp.cashier && current.online && !current.queue?.active &&
             paymentScopeValid(sp.ticket, sp.method, current);
         };
         if (!valid()) throw new ApiError(409, CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');

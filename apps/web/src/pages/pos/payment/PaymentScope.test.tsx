@@ -448,3 +448,30 @@ it('cari onayı açıkken terminal birimi değişirse tutar yeni birimle yazılm
   expect(deps.notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning' }));
   expect(run).not.toHaveBeenCalled();
 });
+
+it('hediye kartı tutarları avro görünür, birim değişince açık onay geçersiz olur', async () => {
+  const method: Method = { id: 'gift', kind: 'ACCOUNT', provider: 'GIFT_CARD', name: 'Hediye kartı' };
+  const run = vi.fn().mockResolvedValue(undefined);
+  const card = { id: 'gift', number: 'AB123456', groupName: 'Bahçe', balance: 8500, state: 'ACTIVE', usable: true, validHere: true, smsRequired: false };
+  const deps = {
+    currency: 'EUR', cashierId: 'staff', api: { giftLookup: async () => ({ card }) },
+    methods: [method], ops: null, staff: { name: 'Kasiyer' }, server: initial,
+    settings: {}, online: true, busy: false, readOnly: false, payAllowed: true,
+    isDraft: () => false, run, adopt: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(),
+  } as unknown as PaymentDeps;
+  const { rerender } = render(<Pos deps={deps} method={method} />);
+  fireEvent.click(screen.getByText('Öde'));
+  const field = await screen.findByLabelText('Kartı okutun veya numarayı girin');
+  fireEvent.change(field, { target: { value: card.number } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+  const confirm = await screen.findByRole('button', { name: /Ödemeyi onayla/ });
+  expect(screen.getByRole('dialog')).toHaveAccessibleName('Hediye kartı · €50,00');
+  expect(screen.getByText(/Bakiye ·/)).toHaveTextContent('€85,00');
+  expect(screen.getByText(/Ödemeden sonra/)).toHaveTextContent('€35,00');
+  expect(confirm).toHaveTextContent('€50,00');
+  run.mockClear();
+  rerender(<Pos deps={{ ...deps, currency: 'USD' }} method={method} />);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(deps.notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning' }));
+  expect(run).not.toHaveBeenCalled();
+});

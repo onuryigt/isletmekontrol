@@ -9,9 +9,10 @@ import { useLanguage } from '../terminalLanguage';
 type Card = Awaited<ReturnType<PosApi['giftLookup']>>['card'];
 const normalize = (s: string) => s.replace(/[\s-]/g, '').toUpperCase();
 
-export function GiftCardPay({ api, amount, onClose, onPay, onFatal }: {
+export function GiftCardPay({ api, amount, currency, onClose, onPay, onFatal }: {
   api: Pick<PosApi, 'giftLookup' | 'giftCode'>;
   amount: number;
+  currency?: string;
   onClose(): void;
   onPay(number: string, code?: string): Promise<void>;
   onFatal(error: unknown): boolean;
@@ -68,18 +69,18 @@ export function GiftCardPay({ api, amount, onClose, onPay, onFatal }: {
   }
 
   return <Dialog open fullWidth maxWidth="xs" onClose={busy ? undefined : onClose} aria-labelledby="gift-title">
-    <DialogTitle id="gift-title">{t('Hediye kartı', 'Gift card')} · {fmtMoney(amount)}</DialogTitle>
+    <DialogTitle id="gift-title">{t('Hediye kartı', 'Gift card')} · {fmtMoney(amount, currency)}</DialogTitle>
     <DialogContent dividers>
       <Stack spacing={2} sx={{ '& button': { minHeight: 48 } }}>
         {!card ? <RegisterTextField autoFocus autoComplete="off" label={t('Kartı okutun veya numarayı girin', 'Scan or enter card number')}
           value={number} disabled={busy} onValue={v => { setError(''); setNumber(v); }}
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); lookup(); } }} /> : <>
           <Typography>{card.groupName} · •••• {key.slice(-4)}</Typography>
-          <Typography variant="h6">{t('Bakiye', 'Balance')} · {fmtMoney(card.balance)}</Typography>
+          <Typography variant="h6">{t('Bakiye', 'Balance')} · {fmtMoney(card.balance, currency)}</Typography>
           {!usable ? <Alert severity="warning">{!card.validHere ? t('Bu kart bu şubede geçmiyor.', 'Card not valid at this branch.')
             : !card.usable || card.state !== 'ACTIVE' ? t('Bu kart kullanıma kapalı.', 'Card unavailable.')
             : t('Bakiye yetersiz. Ödeme ekranından daha düşük bir tutar seçin.', 'Insufficient balance. Select a lower payment amount.')}</Alert>
-            : <Typography>{t('Ödemeden sonra', 'After payment')} · {fmtMoney(card.balance - amount)}</Typography>}
+            : <Typography>{t('Ödemeden sonra', 'After payment')} · {fmtMoney(card.balance - amount, currency)}</Typography>}
           {usable && card.smsRequired && <>
             <Button variant="outlined" disabled={busy} onClick={() => void run(async () => {
               setCode(''); setSent(false);
@@ -101,7 +102,7 @@ export function GiftCardPay({ api, amount, onClose, onPay, onFatal }: {
     <DialogActions sx={{ '& button': { minHeight: 48 } }}>
       <Button disabled={busy} onClick={onClose}>{t('Vazgeç', 'Cancel')}</Button>
       {card ? <Button variant="contained" disabled={busy || !ready} onClick={() => void run(() => onPay(key, card.smsRequired ? code : undefined))}>
-        {fmtMoney(amount)} · {t('Ödemeyi onayla', 'Confirm payment')}
+        {fmtMoney(amount, currency)} · {t('Ödemeyi onayla', 'Confirm payment')}
       </Button> : <Button variant="contained" disabled={busy || !valid} onClick={lookup}>{t('Bakiye sorgula', 'Check balance')}</Button>}
     </DialogActions>
   </Dialog>;
