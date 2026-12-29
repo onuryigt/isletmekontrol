@@ -263,6 +263,9 @@ export function createPosApi(deps: PosApiDeps) {
     }>(`/pos/accounts/${encodeURIComponent(id)}/open-tickets`, staff()),
     collectionResult: (id: string) => api.get<{ recorded: false } | { recorded: true; kind: 'COLLECTION'; partyId: string; net: number; reversed?: boolean }>(
       '/pos/accounts/requests/' + encodeURIComponent(id), staff()),
+    reverseCollection: (id: string, entryId: string, body: { reason: string; sessionId: string }) =>
+      api.post<{ account: { id: string }; entry: { id: string; reversed?: boolean; reversal?: { entryId?: string | null } }; duplicate?: boolean }>(
+        `/pos/accounts/${encodeURIComponent(id)}/collections/${encodeURIComponent(entryId)}/reverse`, body, staff()),
     collect: (id: string, body: { amount: number; expectedBalance?: number; tickets?: { id: string; remaining: number; amount: number }[]; discount?: number; method: string; note?: string; clientRequestId?: string; sessionId?: string }) => api.post<unknown>(`/pos/accounts/${encodeURIComponent(id)}/collect`, body, staff()),
     loyaltyQuote: (ticketId: string) => api.get<unknown>(`/pos/tickets/${encodeURIComponent(ticketId)}/loyalty`, staff()),
     staffEligible: (ticketId: string) => api.get<unknown>(`/pos/staff-points/eligible?ticketId=${encodeURIComponent(ticketId)}`, staff()),
