@@ -252,10 +252,11 @@ function correctionValid(action: Correction, d: PaymentDeps) {
     ticket.id !== action.ticket.id || ticket.version !== action.ticket.version ||
     ticket.tableId !== action.ticket.tableId || ticket.paidTotal !== action.ticket.paidTotal) return false;
   const current = ticket.payments.find(p => p.id === before.id);
-  if (action.kind === 'restore' && (!current || d.currency !== action.currency || !sameCashDetails(current, before) ||
-      d.cashierId !== action.cashier || !canRestore(d, current) ||
+  if (d.currency !== action.currency || d.cashierId !== action.cashier || !current || !sameCashDetails(current, before) ||
+      !!current.returnable !== !!before.returnable) return false;
+  if (action.kind === 'restore' && (!canRestore(d, current) ||
       ticket.total !== action.ticket.total || current.voidedAt !== before.voidedAt)) return false;
-  if (!current || paymentStatus(current) !== (action.kind === 'restore' ? 'VOIDED' : 'SUCCESS') || current.kind !== before.kind ||
+  if (paymentStatus(current) !== (action.kind === 'restore' ? 'VOIDED' : 'SUCCESS') || current.kind !== before.kind ||
     current.paymentMethodId !== before.paymentMethodId || current.amount !== before.amount ||
     current.tip !== before.tip || current.source !== before.source || current.cardLast4 !== before.cardLast4) return false;
   return action.kind === 'void' || (action.methods.length === d.methods.length && action.methods.every(m =>
@@ -269,7 +270,7 @@ export function usePayments(d: PaymentDeps) {
   const checkCardOf = useCallback((m: Method) => (isTerminalMethod(m) && !isExternalCard(m) ? tr(CHECK_TERMINAL_CARD, CHECK_TERMINAL_CARD_EN) : tr(CHECK_CARD, CHECK_CARD_EN)), [tr]);
   const ref = useRef(d);
   ref.current = d;
-  const approval = useApproval(d.api, d.online);
+  const approval = useApproval(d.api, d.online, d.currency);
   const s = useMemo(() => paySettings(d.settings), [d.settings]);
   const can = useMemo(() => payCan(d.ops, d.can), [d.ops, d.can]);
   // Bir yöntem kapanınca tuşu başka bir tahsilata geçmemeli.
@@ -1145,10 +1146,10 @@ export function usePayments(d: PaymentDeps) {
     const p = sp.payment;
     specialLayer = (
       <ReasonPrompt
-        title={`Ödemeyi sil: ${p.name} · ${fmtMoney(p.amount)}`}
+        title={`Ödemeyi sil: ${p.name} · ${fmtMoney(p.amount, sp.currency)}`}
         subtitle={p.cardLast4 || p.authCode ? 'Kart ödemesi cihazda iptal edilir; iptal onaylanınca silinir.' : 'Silinen ödeme kayıtta "silindi" olarak kalır, toplamlara girmez.'}
         reasons={reasonsFor(reasonsOps, 'PAYMENT_VOID')}
-        effect={{ label: 'Silinecek tutar', amount: p.amount + (p.tip ?? 0) }}
+        effect={{ currency: sp.currency, label: 'Silinecek tutar', amount: p.amount + (p.tip ?? 0) }}
         confirmLabel="Ödemeyi sil"
         danger
         hint={hint(can.paymentVoid)}
@@ -1159,7 +1160,7 @@ export function usePayments(d: PaymentDeps) {
           const res = await approval.run(a => {
             checkCorrection(sp);
             return ref.current.run({ ...cmd, ...(a ? { approval: a } : {}) });
-          }, `${p.name} · ${fmtMoney(p.amount)} silme`, undefined,
+          }, `${p.name} · ${fmtMoney(p.amount, sp.currency)} silme`, undefined,
             dd.server ? { ticket: dd.server, cmd, valid: () => isCurrent(sp), sent: () => {
               setSpecial(null);
               dd.notify({ severity: 'info', text: 'Talep gönderildi. Sonucu Onaylar bölümünde izleyebilirsiniz.' });
@@ -1167,7 +1168,7 @@ export function usePayments(d: PaymentDeps) {
           if (!res) return;
           setSpecial(null);
           const now = res.payments.find((x) => x.id === p.id);
-          dd.notify({ severity: 'success', text: now && paymentStatus(now) === 'PENDING_DEVICE_VOID' ? 'Ödeme silindi; cihazda iptal bekleniyor.' : `${p.name} ${fmtMoney(p.amount)} silindi.` });
+          dd.notify({ severity: 'success', text: now && paymentStatus(now) === 'PENDING_DEVICE_VOID' ? 'Ödeme silindi; cihazda iptal bekleniyor.' : `${p.name} ${fmtMoney(p.amount, sp.currency)} silindi.` });
         }}
       />
     );
@@ -1175,10 +1176,10 @@ export function usePayments(d: PaymentDeps) {
     const p = sp.payment;
     specialLayer = (
       <ReasonPrompt
-        title={`Ödemeyi iade et: ${p.name} · ${fmtMoney(p.amount)}`}
+        title={`Ödemeyi iade et: ${p.name} · ${fmtMoney(p.amount, sp.currency)}`}
         subtitle={returnHint(p)}
         reasons={reasonsFor(reasonsOps, 'REFUND')}
-        effect={{ label: 'İade edilecek tutar', amount: p.amount }}
+        effect={{ currency: sp.currency, label: 'İade edilecek tutar', amount: p.amount }}
         confirmLabel="İade et"
         danger
         hint={hint(can.refund)}
@@ -1189,20 +1190,20 @@ export function usePayments(d: PaymentDeps) {
           const res = await approval.run(a => {
             checkCorrection(sp);
             return ref.current.run({ ...cmd, ...(a ? { approval: a } : {}) });
-          }, `${p.name} · ${fmtMoney(p.amount)} iade`, undefined,
+          }, `${p.name} · ${fmtMoney(p.amount, sp.currency)} iade`, undefined,
             dd.server ? { ticket: dd.server, cmd, valid: () => isCurrent(sp), sent: () => {
               setSpecial(null);
               dd.notify({ severity: 'info', text: 'Talep gönderildi. Sonucu Onaylar bölümünde izleyebilirsiniz.' });
             } } : undefined);
           if (!res) return;
           setSpecial(null);
-          dd.notify({ severity: 'success', text: `${p.name} ${fmtMoney(p.amount)} iade edildi.` });
+          dd.notify({ severity: 'success', text: `${p.name} ${fmtMoney(p.amount, sp.currency)} iade edildi.` });
         }}
       />
     );
   } else if (sp?.kind === 'edit') {
     const p = sp.payment;
-    specialLayer = <EditPaymentDialog payment={p} methods={d.methods} reasons={reasonsFor(reasonsOps, 'PAYMENT_EDIT')} hint={hint(can.paymentEdit)} onClose={() => setSpecial(null)} onSubmit={async (methodId, v) => {
+    specialLayer = <EditPaymentDialog currency={sp.currency} payment={p} methods={d.methods} reasons={reasonsFor(reasonsOps, 'PAYMENT_EDIT')} hint={hint(can.paymentEdit)} onClose={() => setSpecial(null)} onSubmit={async (methodId, v) => {
       const dd = ref.current;
       const cmd: TicketCommand = { type: 'PAYMENT_EDIT', paymentId: p.id, paymentMethodId: methodId, reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}) };
       const res = await approval.run(a => {
@@ -1294,9 +1295,9 @@ export function usePayments(d: PaymentDeps) {
         onCloseTicket={closeTicket}
         restore={p => t && !d.busy && !paying && canRestore(d, p)
           ? () => setSpecial({ kind: 'restore', currency: d.currency, ticket: t, methods: d.methods, payment: p, cashier: d.cashierId }) : undefined}
-        onVoid={(p) => t && setSpecial({ kind: 'void', ticket: t, methods: d.methods, payment: p })}
-        onEdit={(p) => t && setSpecial({ kind: 'edit', ticket: t, methods: d.methods, payment: p })}
-        onReturn={(p) => t && setSpecial({ kind: 'return', ticket: t, methods: d.methods, payment: p })}
+        onVoid={(p) => t && setSpecial({ kind: 'void', currency: d.currency, cashier: d.cashierId, ticket: t, methods: d.methods, payment: p })}
+        onEdit={(p) => t && setSpecial({ kind: 'edit', currency: d.currency, cashier: d.cashierId, ticket: t, methods: d.methods, payment: p })}
+        onReturn={(p) => t && setSpecial({ kind: 'return', currency: d.currency, cashier: d.cashierId, ticket: t, methods: d.methods, payment: p })}
         onWait={(p) => {
           if (!t) return;
           const method = d.methods.find(m => m.id === p.paymentMethodId && m.kind === p.kind);
@@ -1505,6 +1506,7 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
 
 /** Yöntemi düzelt: aynı tutar, başka yöntem (özel türler hariç) + sebep. */
 function EditPaymentDialog({
+  currency,
   payment,
   methods,
   reasons,
@@ -1512,6 +1514,7 @@ function EditPaymentDialog({
   onSubmit,
   onClose,
 }: {
+  currency?: string;
   payment: TicketPayment;
   methods: Method[];
   reasons: string[];
@@ -1528,7 +1531,7 @@ function EditPaymentDialog({
   });
   return (
     <ReasonPrompt
-      title={`Yöntemi düzelt: ${payment.name} · ${fmtMoney(payment.amount)}`}
+      title={`Yöntemi düzelt: ${payment.name} · ${fmtMoney(payment.amount, currency)}`}
       subtitle="Tutar aynı kalır. Cihaz onayı gereken işlemlerde önce ödemeyi silin, sonra yeniden alın."
       reasons={reasons}
       confirmLabel="Yöntemi düzelt"
@@ -1541,7 +1544,7 @@ function EditPaymentDialog({
         {options.map((m) => (
           <ToggleButton key={m.id} value={m.id} disabled={m.limit !== null} sx={{ minHeight: 48, px: 2, fontWeight: 600 }}>
             {m.name}
-            {m.limit !== null && <span> · {tr('En fazla bahşiş', 'Maximum tip')} {fmtMoney(m.limit)}</span>}
+            {m.limit !== null && <span> · {tr('En fazla bahşiş', 'Maximum tip')} {fmtMoney(m.limit, currency)}</span>}
           </ToggleButton>
         ))}
       </ToggleButtonGroup>
