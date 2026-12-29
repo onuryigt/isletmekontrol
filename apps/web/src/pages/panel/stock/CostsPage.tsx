@@ -14,7 +14,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, stockQs } from '../../../lib/stock';
 import { type CostLine, type CostRow, marginTone, type PriceTarget, STOCK2_INVALIDATE, useCost, useCosts } from '../../../lib/stock2';
 import { BranchSelect, BusinessSelect, ExportButtons, Filters, Money, numCell, SearchField, sortRows, SortCell, useSort, useStockScope, useUrlParam } from './common';
-import { extraRows, netGross } from './recipeCosts';
+import { extraRows, netGross, wasteText } from './recipeCosts';
 import { currentLocale, t, tx } from '../../../i18n';
 
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '–' : `%${v.toLocaleString(currentLocale())}`);
@@ -69,9 +69,9 @@ function LinesTable({ lines, label }: { lines: CostLine[]; label: string }) {
             </TableCell>
             <TableCell align="right" sx={numCell}>
               {fmtQty(l.quantity)} {l.unit}
-              {!!l.wastePercent && (
+              {!!wasteText(l) && (
                 <Typography variant="caption" color="text.secondary" display="block" sx={{ whiteSpace: 'normal', minWidth: 130 }}>
-                  {t('%{oran} fire', { oran: fmtQty(l.wastePercent) })} · {netGross(l.quantity, l.wastePercent, l.unit)}
+                  {wasteText(l)} · {netGross(l.quantity, l.wastePercent, l.unit, l.wasteQuantity)}
                 </Typography>
               )}
             </TableCell>

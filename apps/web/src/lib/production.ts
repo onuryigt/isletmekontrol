@@ -210,6 +210,8 @@ export interface Requirement {
 export interface VersionLine {
   /** Fire yüzdesi. */
   wastePercent?: number;
+  /** Fire miktarı, satırın birimiyle. Eski sunucuda gelmez. */
+  wasteQuantity?: number;
   productId: string;
   productName: string;
   quantity: number;
