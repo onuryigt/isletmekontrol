@@ -1,3 +1,4 @@
+import { ticketStateLabel } from './reportTicketState';
 import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../../api/client';
@@ -102,6 +103,7 @@ export function ReportPrint({ api, query, people, terminals, areas = [], printer
 
   // Pencere kapanınca rapordaki seçimler değişebilir. Belirsiz bir baskıyı
   // yeniden denerken gösterilen ve doğrulanan seçimler, ilk isteğe aittir.
+  const ticketState = (retry ?? query).ticketState;
   const shown = retry ?? selection;
   const shownSections = retry?.sections ?? sections;
   const includeProducts = shownSections.includes('PRODUCTS');
@@ -171,6 +173,7 @@ export function ReportPrint({ api, query, people, terminals, areas = [], printer
           {error && <Alert severity="error">{error}</Alert>}
           {pending && !busy && <Alert severity="warning">{pending.message ??
             t('Baskı sonucu alınamadı. Aynı istekle yeniden deneyin.', 'Print result unknown. Retry the same request.')}</Alert>}
+          {ticketState && <Typography fontWeight={700}>{ticketStateLabel(ticketState, t)}</Typography>}
           {retry && <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
             {[retry.scope === 'shift' ? t('Vardiyam', 'My shift') : t('Şube', 'Branch'),
               retry.from?.replace('T', ' '), retry.to?.replace('T', ' '), ...retry.categories].filter(Boolean).join(' · ')}

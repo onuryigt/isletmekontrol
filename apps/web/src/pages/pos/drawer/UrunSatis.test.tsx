@@ -1015,3 +1015,76 @@ describe('Gün sonu bilgi durumları', () => {
     }
   });
 });
+
+describe('X raporu adisyon durumu', () => {
+  const enabled: State = { ...state, reportTicketStates: ['OPEN', 'CLOSED'] };
+  const reply = async (path: string) => stats({ applied: { scope: 'branch', memberName: null, terminalName: null,
+    ticketState: path.includes('ticketState=OPEN') ? 'OPEN' : path.includes('ticketState=CLOSED') ? 'CLOSED' : undefined } });
+  it('salon, kapalı adisyon ve yazıcı aynı fişe gider', async () => {
+    const { post } = open(reply, queued, { ...enabled, reportAreas: [{ id: 'garden', name: 'Bahçe' }],
+      reportPrinters: [{ id: 'one', name: 'Alt' }, { id: 'two', name: 'Üst kat' }] });
+    await screen.findByText('₺1.130,20');
+    await pick('Salon', 'Bahçe');
+    await pick('Adisyon durumu', 'Kapalı adisyonlar');
+    tab('Filtrele');
+    await screen.findByText('Şube · Kapalı adisyonlar');
+    await printDialog();
+    await pick('Yazıcı', 'Üst kat');
+    fireEvent.click(inDialog('Yazdır'));
+    await waitFor(() => expect(post.mock.calls[0][1]).toMatchObject({ scope: 'branch', ticketState: 'CLOSED', areaId: 'garden', printerId: 'two' }));
+  });
+
+  it.each(POS_LANGUAGES.filter(l => l !== 'tr'))('durum alanı ve uyarı %s sözlüğünde var', language => {
+    for (const key of ['Ticket status', 'Closed tickets', 'Open tickets', 'Items on open tickets',
+      'Open tickets are excluded from revenue. Payments are advances.', 'Ticket status could not be verified. Refresh the report.']) {
+      expect(translate(language, 'eksik', key)).not.toBe('eksik');
+    }
+  });
+
+  it('açık adisyonları satıştan ayırır, bekleyen fiş son uygulanan durumu korur', async () => {
+    const first = open(reply, async () => { throw lost(); }, enabled);
+    await screen.findByText('₺1.130,20');
+    await pick('Adisyon durumu', 'Açık adisyonlar');
+    tab('Filtrele');
+    await screen.findByText('Şube · Açık adisyonlar');
+    expect(first.get.mock.calls.at(-1)![0]).toContain('ticketState=OPEN');
+    tab('Ürünler');
+    expect(screen.queryByText(/Açık adisyonlar listeye girmez/)).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Açık adisyonlardaki ürünler' })).toBeVisible();
+    await pick('Adisyon durumu', 'Kapalı adisyonlar');
+    await printDialog();
+    expect(within(dialog()).getByText('Açık adisyonlar')).toBeVisible();
+    fireEvent.click(inDialog('Yazdır'));
+    await waitFor(() => expect(first.post).toHaveBeenCalledTimes(1));
+    const job = first.post.mock.calls[0][1];
+    expect(job.ticketState).toBe('OPEN');
+    first.view.unmount();
+    const second = open(reply, queued, enabled);
+    await printDialog();
+    expect(within(dialog()).getByText('Açık adisyonlar')).toBeVisible();
+    fireEvent.click(inDialog('Yeniden dene'));
+    await waitFor(() => expect(second.post.mock.calls[0][1]).toEqual(job));
+  });
+  it('kapalı süzgeci vardiyaya taşınmaz, eski sunucuda seçenek yoktur', async () => {
+    const { get, view } = open(reply, queued, enabled);
+    await screen.findByText('₺1.130,20');
+    await pick('Adisyon durumu', 'Kapalı adisyonlar');
+    tab('Filtrele');
+    await screen.findByText('Şube · Kapalı adisyonlar');
+    tab('Vardiyam');
+    await waitFor(() => expect(get).toHaveBeenLastCalledWith('/reports/x?scope=shift'));
+    view.unmount();
+    open();
+    await screen.findByText('₺1.130,20');
+    expect(screen.queryByRole('combobox', { name: 'Adisyon durumu' })).toBeNull();
+  });
+  it('sunucu süzgeci uygulamadıysa yanlış ciroyu göstermez ve yazdırmaz', async () => {
+    open(undefined, queued, enabled);
+    await screen.findByText('₺1.130,20');
+    await pick('Adisyon durumu', 'Kapalı adisyonlar');
+    tab('Filtrele');
+    await screen.findByText('Adisyon durumu doğrulanamadı. Raporu yenileyin.');
+    expect(screen.queryByText('₺1.130,20')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Yazdır' })).toBeDisabled();
+  });
+});

@@ -28,6 +28,10 @@ export function readPrint(key?: string): ReportJob | undefined {
         !Array.isArray(sections) || !sections.length || sections.length > 3 ||
         sections.some(v => !['PRODUCTS', 'SUMMARY', 'COURIERS'].includes(v))) return;
     const value: ReportJob = { clientRequestId, scope, sections, language, categories, options };
+    if (job.ticketState !== undefined) {
+      if (scope !== 'branch' || (job.ticketState !== 'OPEN' && job.ticketState !== 'CLOSED')) return;
+      value.ticketState = job.ticketState;
+    }
     for (const field of ['from', 'to', 'terminalId', 'memberId', 'areaId', 'printerId'] as const) {
       const v = job[field];
       if (v === undefined) continue;
