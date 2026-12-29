@@ -41,6 +41,7 @@ import { type FormEvent, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert } from '../../../components/common';
+import { CategoryRateFields, DiscountNameFields, rateOf, type RateRow, rateRows } from './DiscountScopeFields';
 import { PART, withPart } from './common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
@@ -62,6 +63,7 @@ import {
 } from '../../../lib/posOps';
 import { POS_PATHS } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
+import { i18nPayload, type Lang } from '../../../lib/posCatalog';
 import { STOCK_PATHS } from '../../../lib/stock';
 import { t as translate, tx } from '../../../i18n';
 
@@ -97,11 +99,13 @@ export function DiscountsTab({ data }: { data: OpsAdmin }) {
   const live = all.filter((d) => !d.archived);
   const archived = all.filter((d) => d.archived);
   const roleName = new Map((data.roles ?? []).map((r) => [r.id, r.name]));
+  const branchName = new Map((data.branches ?? []).map((b) => [b.id, b.name]));
 
   const limits = (d: OpsDiscount) => {
     const parts: string[] = [];
     if (d.noteRequired) parts.push(translate('Açıklama zorunlu'));
     if (d.roleIds?.length) parts.push(translate('Yalnız {roller}', { roller: d.roleIds.map((id) => roleName.get(id) ?? translate('silinmiş rol')).join(', ') }));
+    if (d.branchIds?.length) parts.push(translate('Yalnız {subeler}', { subeler: d.branchIds.map((id) => branchName.get(id) ?? translate('kapalı şube')).join(', ') }));
     return parts.length ? parts.join(' · ') : '—';
   };
   const usageText = (d: OpsDiscount) => (d.usage ? (d.usage.count ? translate('{adet} kez · {tutar}', { adet: fmtNumber(d.usage.count), tutar: fmtMoney(d.usage.amount) }) : translate('Kullanılmadı')) : '—');
@@ -265,22 +269,30 @@ const sameIds = (a: string[], b: string[]) => a.length === b.length && [...a].so
 function DiscountDialog({ data, discount, onClose }: { data: OpsAdmin; discount: OpsDiscount | null; onClose(): void }) {
   const [name, setName] = useState(discount?.name ?? '');
   const [type, setType] = useState<OpsDiscountType>(discount?.type ?? 'PERCENT');
-  const [value, setValue] = useState(discount ? (discount.type === 'PERCENT' ? bpInput(discount.value) : kurusInput(discount.value)) : '');
+  const [value, setValue] = useState(discount ? (discount.type === 'PERCENT' ? (discount.value ? bpInput(discount.value) : '0') : kurusInput(discount.value)) : '');
   const [scope, setScope] = useState<DiscountScope>(discount?.scope ?? 'ANY');
   const [maxText, setMaxText] = useState(discount?.maxAmount ? kurusInput(discount.maxAmount) : '');
   const [noteRequired, setNoteRequired] = useState(discount?.noteRequired ?? false);
   const [roleIds, setRoleIds] = useState<string[]>(discount?.roleIds ?? []);
   const [active, setActive] = useState(discount?.active !== false);
+  // Eski sunucu bu alanları tanımaz: kayıtta yoksa gösterilmez ve gönderilmez.
+  const scoped = data.discounts.every((d) => d.categoryRates !== undefined);
+  const [branchIds, setBranchIds] = useState<string[]>(discount?.branchIds ?? []);
+  const [rates, setRates] = useState<RateRow[]>(() => rateRows(discount?.categoryRates));
+  const [names, setNames] = useState<Partial<Record<Lang, string>>>(discount?.nameI18n ?? {});
   const [tried, setTried] = useState(false);
   const roles = data.roles ?? [];
+  const branches = data.branches ?? [];
   const save = useAccountMutation(
     (api, body: Record<string, unknown>) => (discount ? api.patch(`/pos/ops/discounts/${discount.id}`, body) : api.post('/pos/ops/discounts', { businessId: data.business.id, ...body })),
     POS_OPS_INVALIDATE,
   );
-  const parsed = type === 'PERCENT' ? bpOf(value) : kurusOf(value);
-  const amount = parsed && parsed > 0 ? parsed : null;
-  const maxAmount = type === 'PERCENT' && maxText.trim() ? kurusOf(maxText) : null;
-  const badMax = type === 'PERCENT' && !!maxText.trim() && !(maxAmount && maxAmount > 0);
+  const byCategory = scoped && type === 'PERCENT' && rates.length > 0;
+  const parsed = type === 'PERCENT' ? (byCategory ? rateOf(value) : bpOf(value)) : kurusOf(value);
+  const amount = parsed !== null && (parsed > 0 || byCategory) ? parsed : null;
+  const categoryRates = byCategory ? rates.map((r) => ({ categoryId: r.categoryId, value: rateOf(r.text) })) : [];
+  const maxAmount = type === 'PERCENT' && !byCategory && maxText.trim() ? kurusOf(maxText) : null;
+  const badMax = type === 'PERCENT' && !byCategory && !!maxText.trim() && !(maxAmount && maxAmount > 0);
   const clash = data.discounts.some((d) => !d.archived && d.id !== discount?.id && fold(d.name) === fold(name));
   const problem = !name.trim()
     ? translate('İndirimin adını yazın.')
@@ -292,12 +304,18 @@ function DiscountDialog({ data, discount, onClose }: { data: OpsAdmin; discount:
           : translate('Tutarı TL olarak yazın (ör. 20 ya da 17,50).')
         : badMax
           ? translate('Üst sınırı TL olarak yazın (ör. 50; boş = sınırsız).')
-          : null;
+          : categoryRates.some((r) => !r.categoryId || r.value === null)
+            ? translate('Her satırda kategoriyi seçin ve oranı yazın (0 ile 100 arası).')
+            : amount === 0 && !categoryRates.some((r) => r.value)
+              ? translate('Genel oran 0 ise en az bir kategoriye sıfırdan büyük oran yazın.')
+              : null;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
     if (problem || amount === null) return;
     const body: Record<string, unknown> = { name: name.trim(), type, value: amount, scope, maxAmount, noteRequired, roleIds, active };
+    const nameI18n = scoped ? i18nPayload(names, discount?.nameI18n ?? {}) : null;
+    if (scoped) Object.assign(body, { branchIds, categoryRates, ...(nameI18n ? { nameI18n } : {}) });
     if (discount) {
       // Yalnız değişen alanlar.
       if (body.name === discount.name) delete body.name;
@@ -310,6 +328,9 @@ function DiscountDialog({ data, discount, onClose }: { data: OpsAdmin; discount:
       if (noteRequired === (discount.noteRequired ?? false)) delete body.noteRequired;
       if (sameIds(roleIds, discount.roleIds ?? [])) delete body.roleIds;
       if (active === (discount.active !== false)) delete body.active;
+      if (sameIds(branchIds, discount.branchIds ?? [])) delete body.branchIds;
+      const rateKeys = (v: { categoryId: string; value: number | null }[]) => v.map((r) => `${r.categoryId}:${r.value}`);
+      if (sameIds(rateKeys(categoryRates), rateKeys(discount.categoryRates ?? []))) delete body.categoryRates;
       if (!Object.keys(body).length) return onClose();
     }
     save.mutate(body, { onSuccess: onClose });
@@ -349,7 +370,7 @@ function DiscountDialog({ data, discount, onClose }: { data: OpsAdmin; discount:
                 sx={{ flex: 1 }}
               />
             </Stack>
-            {type === 'PERCENT' && (
+            {type === 'PERCENT' && !byCategory && (
               <TextField
                 label={translate('Üst sınır')}
                 value={maxText}
@@ -359,6 +380,7 @@ function DiscountDialog({ data, discount, onClose }: { data: OpsAdmin; discount:
                 slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 12 }, input: { endAdornment: <InputAdornment position="end">₺</InputAdornment> } }}
               />
             )}
+            {scoped && type === 'PERCENT' && <CategoryRateFields businessId={data.business.id} rows={rates} tried={tried} capped={!rates.length && !!maxText.trim()} onChange={setRates} />}
             <TextField select label={translate('Kapsam')} value={scope} onChange={(e) => setScope(e.target.value as DiscountScope)} helperText={translate(SCOPE_HINT[scope])}>
               {(Object.keys(DISCOUNT_SCOPE_LABEL) as DiscountScope[]).map((k) => (
                 <MenuItem key={k} value={k}>
@@ -380,6 +402,24 @@ function DiscountDialog({ data, discount, onClose }: { data: OpsAdmin; discount:
                 <TextField {...params} label={translate('Uygulayabilecek roller')} helperText={translate('Boş: herkes. Listede olmayan rol bu türü seçerse yöneticinin onayı gerekir.')} slotProps={{ htmlInput: { ...params.inputProps, 'aria-label': translate('Uygulayabilecek roller') } }} />
               )}
             />
+            {scoped && branches.length > 1 && (
+              <Autocomplete
+                multiple
+                options={branches}
+                value={branchIds.map((id) => branches.find((b) => b.id === id) ?? { id, name: translate('kapalı şube'), approverCount: 0 })}
+                getOptionLabel={(o) => o.name}
+                getOptionKey={(o) => o.id}
+                isOptionEqualToValue={(a, b) => a.id === b.id}
+                disableCloseOnSelect
+                filterSelectedOptions
+                onChange={(_, v) => setBranchIds(v.map((b) => b.id))}
+                noOptionsText={translate('Şube yok')}
+                renderInput={(params) => (
+                  <TextField {...params} label={translate('Geçerli şubeler')} helperText={translate('Boş: bütün şubeler. Öteki şubelerin satış ekranında görünmez.')} slotProps={{ htmlInput: { ...params.inputProps, 'aria-label': translate('Geçerli şubeler') } }} />
+                )}
+              />
+            )}
+            {scoped && <DiscountNameFields value={names} onChange={setNames} />}
             <FormControlLabel control={<Switch checked={noteRequired} onChange={(e) => setNoteRequired(e.target.checked)} />} label={translate('Açıklama zorunlu')} />
             <FormControlLabel control={<Switch checked={active} onChange={(e) => setActive(e.target.checked)} />} label={translate('Aktif (satış ekranında görünür)')} />
             {tried && problem && (

@@ -50,6 +50,21 @@ describe('müşteri kartı', () => {
     await waitFor(() => expect(get).toHaveBeenLastCalledWith('/pos/delivery/s1/customers/c1?page=1&pageSize=20'));
   });
 
+  it('tahmini maliyeti ve kârı gösterir; eksik reçeteyi söyler, yetkisi olmayana hiç göstermez', async () => {
+    const cost = { state: 'OK', text: 'Tahmini maliyet: açıklama', cost: 9000, base: 27273, grossProfit: 18273, margin: 67, covered: 2, lines: 3 };
+    get.mockImplementation(async (u: string) => (u.endsWith('/cost') ? cost : card()));
+    const view = wrap(<CustomerCardDialog id="c1" branchId="s1" businessId="b1" types={types.types} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(within(await screen.findByRole('region', { name: 'Tahmini maliyet' })).getByText('₺90,00')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Tahmini brüt kâr' })).getByText('₺182,73')).toBeInTheDocument();
+    expect(screen.getByText('Tahmini maliyet: açıklama')).toBeInTheDocument();
+    view.unmount();
+    get.mockImplementation(async (u: string) => (u.endsWith('/cost') ? { ...cost, state: 'NO_PERMISSION', cost: null, grossProfit: null } : card()));
+    wrap(<CustomerCardDialog id="c1" branchId="s1" businessId="b1" types={types.types} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await screen.findByRole('region', { name: 'Toplam harcama' });
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/pos/delivery/s1/customers/c1/cost'));
+    expect(screen.queryByRole('region', { name: 'Tahmini maliyet' })).toBeNull();
+  });
+
   it('yalnız değişen alanı gönderir', async () => {
     const onSaved = openCard();
     fireEvent.click(await screen.findByRole('button', { name: 'Düzenle' }));

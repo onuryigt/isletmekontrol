@@ -128,9 +128,38 @@ describe('Asistan günlük işleri', () => {
     expect(api.find('POST', '/ai/invoice-draft')).toHaveLength(0);
   });
 
-  it('CSV faturayı okutur, okunan belgenin özetini kartta gösterir', async () => {
+  it('dövizli faturayı kendiliğinden tekrar okutmaz, açık onayla düzeltilen kuru yollar', async () => {
+    const answer = { ...messages[0]!, id: 'doviz', content: 'Kur gerekli.', intent: 'invoice_draft', sources: [], suggestions: null };
+    const { api, panel } = await open({
+      'POST /ai/invoice-draft': { conversation: { id: 'chat', title: 'Fatura', topic: 'FINANCE' }, messages: [answer], via: 'TEXT',
+        result: { status: 'FAILED', code: 'CURRENCY_MISMATCH', documentCurrency: 'USD', businessCurrency: 'TRY', suggestedRate: 40.5 } },
+      'GET /ai/conversations/chat': { id: 'chat', messages: [answer] },
+    });
+    await userEvent.upload(panel.getByTestId('ai-invoice-file'), new File(['test'], 'doviz.pdf', { type: 'application/pdf' }));
+    const box = within(await panel.findByTestId('ai-invoice-draft'));
+    await box.findByText('Şube · ' + branch.name);
+    const submit = box.getByRole('button', { name: 'Taslak çıkar' });
+    await userEvent.click(submit);
+    const rate = await box.findByLabelText('Döviz kuru');
+    expect(rate).toHaveValue('40,5');
+    expect(submit).toBeDisabled();
+    await userEvent.clear(rate);
+    await userEvent.type(rate, '42,6');
+    expect(api.find('POST', '/ai/invoice-draft')).toHaveLength(1);
+    await userEvent.click(box.getByRole('checkbox', { name: /tekrar okunmasını/ }));
+    await userEvent.type(rate, '0');
+    expect(submit).toBeDisabled();
+    expect(box.getByRole('checkbox', { name: /tekrar okunmasını/ })).not.toBeChecked();
+    await userEvent.click(box.getByRole('checkbox', { name: /tekrar okunmasını/ }));
+    await userEvent.click(submit);
+    await waitFor(() => expect(api.find('POST', '/ai/invoice-draft')).toHaveLength(2));
+    expect(api.find('POST', '/ai/invoice-draft')[1].query.get('exchangeRate')).toBe('42.6');
+    expect(await box.findByRole('checkbox', { name: /tekrar okunmasını/ })).not.toBeChecked();
+  });
+
+  it.each(['TRY', null])('CSV faturayı okutur, kartta yalnız kayıtlı para birimini gösterir (%s)', async currency => {
     const reading = {
-      supplierName: 'Manav Ali', documentNo: 'A-12', documentTotal: 44200, currency: 'TRY', lineCount: 2,
+      supplierName: 'Manav Ali', documentNo: 'A-12', documentTotal: 44200, currency, lineCount: 2,
       unmatchedLineCount: 1, uncertainFields: ['lines.0.vatRate'], model: null, durationMs: 3120,
     };
     const answer = { ...messages[0]!, id: 'taslak', content: 'Fatura taslağı yazıldı.', intent: 'invoice_draft',
@@ -147,7 +176,7 @@ describe('Asistan günlük işleri', () => {
     await userEvent.upload(panel.getByTestId('ai-invoice-file'), new File(['Ürün;Miktar'], 'hal.csv', { type: 'text/csv' }));
     await userEvent.click(within(await panel.findByTestId('ai-invoice-draft')).getByRole('button', { name: 'Taslak çıkar' }));
     const card = within(await panel.findByRole('group', { name: 'Okunan fatura' }));
-    for (const text of ['Manav Ali', 'A-12', '₺442,00', '3,1 sn']) expect(card.getByText(text)).toBeVisible();
+    for (const text of ['Manav Ali', 'A-12', currency ? '₺442,00' : '442,00', '3,1 sn']) expect(card.getByText(text)).toBeVisible();
     expect(card.getByText('Kalem').nextSibling).toHaveTextContent('2');
     expect(card.getByText('Stokla eşleşmeyen').nextSibling).toHaveTextContent('1');
     expect(card.getByText('1 alan kesin okunamadı. Taslakta kontrol edin.')).toBeVisible();

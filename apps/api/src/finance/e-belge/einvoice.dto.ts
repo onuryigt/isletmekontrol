@@ -99,6 +99,23 @@ export class ConvertDto {
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => ConvertLineDto) lines?: ConvertLineDto[];
 }
 
+export class ConvertAmountsLineDto {
+  /** Kuruş, iki ondalık. */
+  @IsNumber({ maxDecimalPlaces: 2 }) @Min(-1_000_000_000_000) @Max(1_000_000_000_000) unitPrice!: number;
+  @IsOptional() @IsInt() @Min(0) @Max(1_000_000_000_000) discount?: number;
+}
+
+/** Okunan tek belgenin tutarlarını işletmenin para birimine çevirir; hiçbir şey kaydetmez. */
+export class ConvertAmountsDto {
+  @IsUUID() businessId!: string;
+  @Matches(/^[A-Z]{3}$/) currency!: string;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 6 }) @Min(0.000001) @Max(100_000) exchangeRate?: number;
+  @IsOptional() @IsBoolean() acknowledgeCurrency?: boolean;
+  @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => ConvertAmountsLineDto) lines!: ConvertAmountsLineDto[];
+  @IsOptional() @IsInt() @Min(0) @Max(1_000_000_000_000) discount?: number;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(-1_000_000_000_000) @Max(1_000_000_000_000) expectedTotal?: number | null;
+}
+
 export class LinkInvoiceDto {
   @IsUUID() invoiceId!: string;
 }

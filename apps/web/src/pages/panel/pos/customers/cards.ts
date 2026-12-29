@@ -29,6 +29,8 @@ export interface CustomerCard {
   stats: { orders: number; total: number; refunded: number; average: number | null; cancelled: number; open: number; refundedOrders: number; firstAt: string | null; lastAt: string | null };
   history: { page: number; pageSize: number; count: number; orders: CardOrder[] };
 }
+/** Tahmini maliyet; `state` OK değilse (stok kapalı, yetki yok) tutarlar boştur. */
+export interface CustomerCost { state: string; text: string; cost: number | null; base: number | null; grossProfit: number | null; margin: number | null; covered: number; lines: number }
 
 export const TAX_FIELDS = ['title', 'firstName', 'lastName', 'taxOffice', 'city', 'district', 'address', 'email'] as const;
 export type TaxDraft = Record<'taxId' | (typeof TAX_FIELDS)[number], string>;

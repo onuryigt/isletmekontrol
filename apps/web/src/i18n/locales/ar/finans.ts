@@ -3,6 +3,7 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Belge bilgileri değişti. Belgeyi kapatıp yeniden açın.': "تغيّرت بيانات المستند. أغلق المستند ثم أعد فتحه.",
   "Ürün değiştiği için stok kartı bağlantısı kaldırıldı.": "أُزيل الربط بصنف المخزون لأن المنتج تغيّر.",
   'Depoyu yeniden seçin': 'أعد اختيار المستودع',
   'Bu depo kullanılamıyor. Şubenin bir deposunu seçin veya stok girişini kaldırın.': 'هذا المستودع غير متاح. اختر مستودعًا لهذا الفرع أو ألغِ إدخال المخزون.',
@@ -1921,6 +1922,16 @@ const dict: Dictionary = {
   'Zayi kayıtlarını aç': 'فتح سجلات الهدر',
   'Zorunlu, en az 3 karakter (ör. Kendi hesaplar arası virman).': 'إلزامي، 3 أحرف على الأقل (مثل تحويل بين الحسابات الخاصة).',
   'Zorunlu, en az 3 karakter. Gerekçe kayıt altına alınır.': 'إلزامي، 3 أحرف على الأقل. يُسجَّل السبب.',
+  'İşletme para birimi': 'عملة المنشأة',
+  'Kurla çevir': 'تحويل بسعر الصرف',
+  'Döviz kuru': 'سعر الصرف',
+  '1 {birim} için işletme para birimindeki karşılığı yazın. En fazla 6 ondalık basamak.': 'أدخل قيمة 1 {birim} بعملة المنشأة. حتى 6 منازل عشرية.',
+  'Çevirmeden taslağa aktar': 'نقل إلى المسودة دون تحويل',
+  'Tutarlar aynı kalır. Onaylamadan önce taslaktaki fiyatları düzeltin.': 'ستبقى المبالغ كما هي. صحح أسعار المسودة قبل الاعتماد.',
+  '{n}. satır · {alan}': 'السطر {n} · {alan}',
+  'Kontrol edin: {alan}': 'راجع: {alan}',
+  'Belgenin tekrar okunmasını ve olası kredi kullanımını onaylıyorum.': 'أوافق على إعادة قراءة المستند واحتمال استهلاك الرصيد.',
+  'İşletmenin para birimi doğrulanamadı. Belge forma aktarılmadı.': 'تعذّر التحقق من عملة المنشأة. لم يُنقل المستند إلى النموذج.',
 };
 
 export default dict;

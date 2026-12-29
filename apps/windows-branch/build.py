@@ -15,10 +15,11 @@ sys.path.insert(0, str(HERE.parent / 'windows-pos'))
 from build import PACKAGES, package, run
 
 
-BRIDGE = [HERE / name for name in ['Json.cs', 'EscPos.cs', 'Bridge.cs', 'Fiscal.cs', 'Printing.cs', 'Hub.cs', 'HubShell.cs']]
+BRIDGE = [HERE / name for name in ['Json.cs', 'EscPos.cs', 'Bridge.cs', 'Fiscal.cs', 'Printing.cs', 'Hub.cs', 'HubShell.cs', 'LocalPrints.cs']]
 # Local hub checks run as their own program over loopback sockets (docs/pos-cevrimdisi.md §23.12),
-# including the window's hub channel (HubShell) against an in-memory page storage.
-HUB_TESTS = [HERE / name for name in ['HubTests.cs', 'Json.cs', 'Hub.cs', 'HubShell.cs']]
+# including the window's hub channel (HubShell) against an in-memory page storage
+# and the turns that go on while a receipt prints (LocalPrints).
+HUB_TESTS = [HERE / 'HubTests.cs', HERE / 'LocalPrintsTests.cs', *BRIDGE]
 
 
 def build(work, cache, output, keep_tests=None):

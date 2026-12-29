@@ -20,7 +20,7 @@ import { useAccountMutation } from '../../../../lib/queries';
 import { useAccess, useSession } from '../../../../lib/session';
 import { validateTaxId } from '../../../../lib/taxId';
 import { PartySelect } from '../../finance/ledgerCommon';
-import { type CardCustomer, cardChanges, cardDraft, type CardDraft, type CardOrder, type CustomerCard, type CustomerType, detailErrors, type Extra, GENDER_TEXT, type Gender, MAX_EXTRA, taxDraft, taxEmpty, taxErrors, type TaxDraft, TAX_LABEL, TAX_MAX } from './cards';
+import { type CardCustomer, cardChanges, cardDraft, type CardDraft, type CardOrder, type CustomerCard, type CustomerCost, type CustomerType, detailErrors, type Extra, GENDER_TEXT, type Gender, MAX_EXTRA, taxDraft, taxEmpty, taxErrors, type TaxDraft, TAX_LABEL, TAX_MAX } from './cards';
 
 const KEY = 'pos-customer-card';
 const PAGE = 20;
@@ -47,6 +47,7 @@ export function CustomerCardDialog({ id, branchId, businessId, types, onClose, o
   const [editing, setEditing] = useState(false);
   const url = `/pos/delivery/${branchId}/customers/${id}`;
   const q = useQuery({ queryKey: [KEY, accountId, url, page], queryFn: () => api.get<CustomerCard>(`${url}?page=${page}&pageSize=${PAGE}`), enabled: !!accountId, placeholderData: keepPreviousData });
+  const costs = useQuery({ queryKey: [KEY, accountId, url, 'cost'], queryFn: () => api.get<CustomerCost>(`${url}/cost`), enabled: !!accountId }).data;
   const c = q.data?.customer, s = q.data?.stats, h = q.data?.history;
   const notes = s ? [s.open && t('Açık sipariş: {n}', { n: s.open }), s.cancelled && t('İptal edilen sipariş: {n}', { n: s.cancelled }), s.refundedOrders && t('Tamamı iade edilen sipariş: {n}', { n: s.refundedOrders }), s.refunded && t('İade edilen tutar: {tutar}', { tutar: fmtMoney(s.refunded) })].filter(Boolean) : [];
   const pages = h ? Math.ceil(h.count / h.pageSize) : 0;
@@ -64,7 +65,12 @@ export function CustomerCardDialog({ id, branchId, businessId, types, onClose, o
               <StatTile label={t('Toplam harcama')} value={fmtMoney(s!.total)} note={s!.refunded ? t('İadeler düşüldü') : undefined} />
               <StatTile label={t('Ortalama sipariş')} value={s!.average === null ? '–' : fmtMoney(s!.average)} />
               <StatTile label={t('Son sipariş')} value={s!.lastAt ? fmtDate(s!.lastAt) : '–'} />
+              {costs?.state === 'OK' && <>
+                <StatTile label={t('Tahmini maliyet')} value={costs.cost === null ? '–' : fmtMoney(costs.cost)} note={costs.covered < costs.lines ? t('Reçetesi ya da fiyatı eksik ürün var') : undefined} />
+                <StatTile label={t('Tahmini brüt kâr')} value={costs.grossProfit === null ? '–' : fmtMoney(costs.grossProfit)} note={t('KDV hariç')} />
+              </>}
             </Box>
+            {costs?.state === 'OK' && <Typography variant="body2" color="text.secondary">{costs.text}</Typography>}
             {notes.length > 0 && <Typography variant="body2" color="text.secondary">{notes.join(' · ')}</Typography>}
             <Info c={c!} onEdit={() => setEditing(true)} />
             <Box>

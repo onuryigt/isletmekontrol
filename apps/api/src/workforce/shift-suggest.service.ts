@@ -11,7 +11,7 @@
 import { t } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, type ShiftSuggestionRun } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
@@ -28,7 +28,7 @@ import { clockOf } from './planning-rules';
 import { DraftWriteRow, SkippedDraft, writeShiftDrafts } from './shift-drafts.service';
 import { blockingIssues, loadShiftIssues, warningIssues } from './shift-issues';
 import { writtenBy } from './shift-source';
-import { SuggestPerson, suggestionSummary, suggestWeek } from './shift-suggest';
+import { SuggestPerson, suggestionSummary, suggestWeek, unmetTargets } from './shift-suggest';
 import { activeBranches, branchTimeZone, expandUnits, loadBranch } from './workplace';
 
 /** Bir uygulamada en çok bu kadar vardiya. */
@@ -159,7 +159,7 @@ export class ShiftSuggestService {
         branchName: branch.name,
         weekStart: dto.weekStart,
         timeZone: tz,
-        summary: suggestionSummary(result),
+        summary: suggestionSummary(result, quickShifts.length),
         counts: {
           items: result.items.length,
           minutes: result.items.reduce((a, i) => a + i.minutes, 0),
@@ -168,6 +168,8 @@ export class ShiftSuggestService {
           staffingRules: staffing.length,
           quickShifts: quickShifts.length,
           staff: staff.length,
+          /** Öneriyle de haftalık hedefi dolmayan kişi. */
+          unmetTargets: unmetTargets(result),
         },
         items: result.items.map((i) => ({
           ...i,
@@ -408,13 +410,22 @@ export class ShiftSuggestService {
       await this.plannerBranch(tx, access, branchId);
       const rows = await tx.shiftSuggestionRun.findMany({
         where: { branchId, ...(weekStart ? { weekStart: new Date(`${weekStart}T00:00:00.000Z`) } : {}) },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: 20,
       });
+      // Geri alınabilir öneri son 20 kaydın gerisinde kaldıysa da listede görünür.
+      const weeks = weekStart ? [new Date(`${weekStart}T00:00:00.000Z`).getTime()] : rows.map((r) => r.weekStart.getTime());
+      const latest = new Set<string>();
+      for (const week of new Set(weeks)) {
+        const run = await this.undoable(tx, branchId, new Date(week), now);
+        if (!run) continue;
+        latest.add(run.id);
+        if (!rows.some((r) => r.id === run.id)) rows.push(run);
+      }
+      rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
       const userIds = [...new Set(rows.flatMap((r) => [r.createdById, r.undoneById].filter((x): x is string => !!x)))];
       const users = userIds.length ? await tx.user.findMany({ where: { id: { in: userIds } }, select: { id: true, fullName: true } }) : [];
       const nameOf = new Map(users.map((u) => [u.id, u.fullName]));
-      const latest = rows.find((r) => r.status === 'APPLIED');
       return rows.map((r) => {
         const s = r.summary as unknown as RunSummary;
         const draft = s.target === 'draft';
@@ -433,13 +444,36 @@ export class ShiftSuggestService {
           createdByName: nameOf.get(r.createdById) ?? null,
           undoneAt: r.undoneAt,
           undoneByName: r.undoneById ? (nameOf.get(r.undoneById) ?? null) : null,
-          /** Tek adımda geri alma: yalnızca en son uygulanan geri alınabilir. */
-          canUndo: r.status === 'APPLIED' && latest?.id === r.id,
+          /** Tek adımda geri alma: yalnızca haftanın geri alınacak vardiyası kalan en son önerisi. */
+          canUndo: latest.has(r.id),
           /** Son 8 haftanın önerisi ve en az bir hücresi ileride: yeniden taslağa açılabilir. */
           canReopen: isRecent(r.createdAt, now) && (s.items ?? []).some((i) => new Date(i.startsAt) > now),
         };
       });
     });
+  }
+
+  /** Önerinin hâlâ duran ve değişmemiş kalemleri; yayınlanmış vardiya başladıysa geri alınmaz. */
+  private async removable(tx: Tx, run: ShiftSuggestionRun, now: Date) {
+    const s = run.summary as unknown as RunSummary;
+    const items = (s.items ?? []).map((i) => ({ ...i, sourceId: 'draftId' in i ? i.draftId : i.shiftId }));
+    if (!items.length) return [];
+    const query = { where: { id: { in: items.map((i) => i.sourceId) } }, select: { id: true, membershipId: true, startsAt: true, endsAt: true } };
+    const left = new Map((s.target === 'draft' ? await tx.shiftDraft.findMany(query) : await tx.shift.findMany(query)).map((x) => [x.id, x]));
+    return items.filter((i) => {
+      const x = left.get(i.sourceId);
+      return !!x && x.membershipId === i.membershipId && x.startsAt.toISOString() === i.startsAt && x.endsAt.toISOString() === i.endsAt && (s.target === 'draft' || x.startsAt > now);
+    });
+  }
+
+  /** Haftada geri alınacak vardiyası kalan en yeni öneri; liste ve geri alma aynı kuralı kullanır. Boşalmış öneri öncekini kilitlemez. */
+  private async undoable(tx: Tx, branchId: string, weekStart: Date, now: Date) {
+    const take = 20;
+    for (let skip = 0; ; skip += take) {
+      const runs = await tx.shiftSuggestionRun.findMany({ where: { branchId, weekStart, status: 'APPLIED' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip, take });
+      for (const run of runs) if ((await this.removable(tx, run, now)).length) return run;
+      if (runs.length < take) return null;
+    }
   }
 
   /** Son uygulanan öneriyi geri alır: başlamamış ve değişmemiş vardiyaları siler. */
@@ -450,21 +484,15 @@ export class ShiftSuggestService {
       if (!run) throw new NotFoundException('Öneri uygulaması bulunamadı.');
       const branch = await this.plannerBranch(tx, access, run.branchId);
       if (run.status !== 'APPLIED') throw new ConflictException('Bu öneri zaten geri alınmış.');
-      const newer = await tx.shiftSuggestionRun.findFirst({ where: { branchId: run.branchId, status: 'APPLIED', createdAt: { gt: run.createdAt } }, select: { id: true } });
-      if (newer) throw new ConflictException('Yalnızca en son uygulanan öneri geri alınabilir.');
+      const removable = await this.removable(tx, run, now);
+      if (!removable.length) throw new ConflictException('Geri alınacak vardiya kalmadı.');
+      if ((await this.undoable(tx, run.branchId, run.weekStart, now))?.id !== id) throw new ConflictException('Yalnızca en son uygulanan öneri geri alınabilir.');
       const summary = run.summary as unknown as RunSummary;
       if (summary.target === 'draft') {
         // Taslağa yazılmış öneri: hâlâ duran ve değişmemiş taslaklar silinir. Onaylanıp
         // yayınlanmış ya da elle değiştirilmiş taslaklar yerinde kalır; bildirim yoktur.
-        const drafts = (summary.items ?? []) as StoredDraft[];
-        const current = await tx.shiftDraft.findMany({ where: { id: { in: drafts.map((d) => d.draftId) } }, select: { id: true, membershipId: true, startsAt: true, endsAt: true } });
-        const byId = new Map(current.map((d) => [d.id, d]));
-        const removable = drafts.filter((i) => {
-          const d = byId.get(i.draftId);
-          return !!d && d.membershipId === i.membershipId && d.startsAt.toISOString() === i.startsAt && d.endsAt.toISOString() === i.endsAt;
-        });
-        if (removable.length) await tx.shiftDraft.deleteMany({ where: { id: { in: removable.map((i) => i.draftId) } } });
-        const kept = drafts.length - removable.length;
+        await tx.shiftDraft.deleteMany({ where: { id: { in: removable.map((i) => i.sourceId) } } });
+        const kept = (summary.items ?? []).length - removable.length;
         await tx.shiftSuggestionRun.update({
           where: { id },
           data: { status: 'UNDONE', undoneAt: now, undoneById: access.userId, summary: { ...summary, removed: removable.length, kept } as unknown as Prisma.InputJsonValue },
@@ -472,24 +500,17 @@ export class ShiftSuggestService {
         await audit(tx, access, { action: 'shift_suggestion.undone', entityType: 'SHIFT_SUGGESTION', entityId: id, meta: { branchId: run.branchId, target: 'draft', removed: removable.length, kept } });
         return { id, removed: removable.length, kept };
       }
-      const items = (summary.items ?? []) as StoredItem[];
-      const current = await tx.shift.findMany({ where: { id: { in: run.shiftIds } }, select: { id: true, membershipId: true, startsAt: true, endsAt: true } });
-      const byId = new Map(current.map((s) => [s.id, s]));
-      const removable = items.filter((i) => {
-        const s = byId.get(i.shiftId);
-        return !!s && s.membershipId === i.membershipId && s.startsAt.toISOString() === i.startsAt && s.endsAt.toISOString() === i.endsAt && s.startsAt > now;
-      });
-      if (removable.length) await tx.shift.deleteMany({ where: { id: { in: removable.map((i) => i.shiftId) } } });
-      const kept = items.length - removable.length;
+      await tx.shift.deleteMany({ where: { id: { in: removable.map((i) => i.sourceId) } } });
+      const kept = (summary.items ?? []).length - removable.length;
       await tx.shiftSuggestionRun.update({
         where: { id },
         data: { status: 'UNDONE', undoneAt: now, undoneById: access.userId, summary: { ...summary, removed: removable.length, kept } as unknown as Prisma.InputJsonValue },
       });
       await audit(tx, access, { action: 'shift_suggestion.undone', entityType: 'SHIFT_SUGGESTION', entityId: id, meta: { branchId: run.branchId, removed: removable.length, kept } });
-      if (summary.notified && removable.length) {
+      if (summary.notified) {
         const tz = branchTimeZone(branch);
-        const byPerson = new Map<string, StoredItem[]>();
-        for (const s of removable) byPerson.set(s.membershipId, [...(byPerson.get(s.membershipId) ?? []), s]);
+        const byPerson = new Map<string, typeof removable>();
+        for (const s of removable) if (s.membershipId) byPerson.set(s.membershipId, [...(byPerson.get(s.membershipId) ?? []), s]);
         for (const [membershipId, list] of byPerson) {
           await this.notifications.notifyLocalized(tx, access.accountId, {
             kind: 'SHIFT_CANCELLED',
@@ -503,7 +524,7 @@ export class ShiftSuggestService {
           });
         }
       } else {
-        this.notifications.signal('SHIFTS', removable.map((s) => s.membershipId));
+        this.notifications.signal('SHIFTS', removable.flatMap((s) => s.membershipId ?? []));
       }
       return { id, removed: removable.length, kept };
     });

@@ -1,3 +1,4 @@
+import { documentRate } from '../../lib/documentRate';
 /**
  * Asistan (56. aşama): üst çubuktaki çekmecede ve Yapay zekâ sayfasında
  * aynı bileşen. Hazır sorular kişinin kendi yetkisiyle, kredi harcamadan
@@ -25,6 +26,8 @@ import {
   Box,
   Button,
   ButtonBase,
+  Checkbox,
+  FormControlLabel,
   Chip,
   Dialog,
   DialogActions,
@@ -633,19 +636,39 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
   const branchList = (branches.data ?? []).filter((b) => !b.archivedAt);
   const draftBranch = branchList.length === 1 ? branchList[0]!.id : branchList.find((b) => b.id === invoiceBranch)?.id ?? '';
   const [reading, setReading] = useState<{ messageId: string; value: InvoiceReading } | null>(null);
+  type InvoiceRequest = { file: File; branchId: string; kind: 'PURCHASE' | 'SALES'; exchangeRate?: number };
+  const [fx, setFx] = useState<(InvoiceRequest & { pair: string; text: string; approved: boolean }) | null>(null);
+  const retry = fx && fx.file === invoiceFile ? fx : null;
+  const sameScope = retry?.branchId === draftBranch && retry.kind === invoiceKind;
+  const invoiceRate = sameScope ? documentRate(retry.text) : null;
+  useEffect(() => {
+    setFx(current => current?.file === invoiceFile
+      ? (current.branchId === draftBranch && current.kind === invoiceKind ? current : { ...current, approved: false })
+      : null);
+  }, [invoiceFile, draftBranch, invoiceKind]);
   const invoiceDraft = useMutation({
-    mutationFn: (v: { file: File; branchId: string; kind: 'PURCHASE' | 'SALES' }) => {
+    mutationFn: (v: InvoiceRequest) => {
       const form = new FormData();
       form.append('file', v.file);
       const q = new URLSearchParams({ branchId: v.branchId, kind: v.kind, ...(conversationId ? { conversationId } : {}) });
+      if (v.exchangeRate) q.set('exchangeRate', String(v.exchangeRate));
       return api.upload<InvoiceDraftResponse>(`/ai/invoice-draft?${q.toString()}`, form);
     },
-    onSuccess: async (res) => {
+    onMutate: () => setFx(current => current ? { ...current, approved: false } : null),
+    onSuccess: async (res, request) => {
       setConversationId(res.conversation.id);
       setPending(res.messages);
       const answer = res.messages.filter((m) => m.role === 'ASSISTANT').at(-1);
       setReading(res.reading && answer ? { messageId: answer.id, value: res.reading } : null);
-      setInvoiceFile(null);
+      const result = res.result;
+      if (result.status === 'FAILED' && result.code === 'CURRENCY_MISMATCH' && result.documentCurrency && result.businessCurrency) {
+        const suggested = String(result.suggestedRate ?? '');
+        setFx({ ...request, pair: result.documentCurrency + ' → ' + result.businessCurrency,
+          text: documentRate(suggested) ? suggested.replace('.', ',') : '', approved: false });
+      } else {
+        setFx(null);
+        setInvoiceFile(null);
+      }
       await Promise.all([...AI_INVALIDATE, 'ledger-invoices'].map((k) => qc.invalidateQueries({ queryKey: [k] })));
     },
   });
@@ -1110,9 +1133,21 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                     {translate('Belge fatura okuyucusuyla okunur (kredi ya da hesabınızın kendi yapay zekâ anahtarı). Taslak kesinleşmez; açıp kontrol edersiniz, geri alınabilir.')}
                   </Typography>
                   {invoiceKind === 'PURCHASE' && <Alert severity="info">{translate('Alış faturasında tedarikçi bulunamazsa yeni cari kart açılabilir.')}</Alert>}
+                  {retry && (
+                    <>
+                      {sameScope && (
+                        <TextField label={translate('Döviz kuru')} value={retry.text} disabled={busy}
+                          inputProps={{ inputMode: 'decimal' }} helperText={retry.pair} error={!!retry.text && !invoiceRate}
+                          onChange={e => setFx({ ...retry, text: e.target.value, approved: false })} />
+                      )}
+                      <FormControlLabel label={translate('Belgenin tekrar okunmasını ve olası kredi kullanımını onaylıyorum.')}
+                        control={<Checkbox checked={retry.approved} disabled={busy || (sameScope && !invoiceRate)}
+                          onChange={e => setFx({ ...retry, approved: e.target.checked })} />} />
+                    </>
+                  )}
                   <ErrorAlert error={invoiceDraft.error} />
-                  <Button variant="contained" onClick={() => invoiceDraft.mutate({ file: invoiceFile, branchId: draftBranch, kind: invoiceKind })}
-                    disabled={!draftBranch || disabled || !!branches.error || branches.isFetching}>
+                  <Button variant="contained" onClick={() => invoiceDraft.mutate({ file: invoiceFile, branchId: draftBranch, kind: invoiceKind, ...(invoiceRate ? { exchangeRate: invoiceRate } : {}) })}
+                    disabled={!!retry && (!retry.approved || (sameScope && !invoiceRate)) || !draftBranch || disabled || !!branches.error || branches.isFetching}>
                     {invoiceDraft.isPending ? translate('Okunuyor…') : translate('Taslak çıkar')}
                   </Button>
                 </Stack>

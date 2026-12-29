@@ -19,6 +19,12 @@ import type { CostBasis, CostPart, UnitCostResult } from './product-cost';
 type Sql = Prisma.Sql;
 const sql = Prisma.sql;
 
+/** `s` satışı, `i` kalemi: ciroya giren tutar; iade eksi yazılır. */
+export const ITEM_REVENUE = sql`(CASE WHEN i.non_revenue THEN 0 ELSE i.total END)`;
+export const signed = (col: Sql) => sql`(CASE WHEN s.type = 'RETURN' THEN -(${col}) ELSE (${col}) END)`;
+/** Kalemin KDV hariç tutarı; oranı bilinmeyen kalemde 0. Satış ve maliyet sorgusu aynı yuvarlamayı kullanır. */
+export const ITEM_BASE = sql`(CASE WHEN i.tax_rate_bp IS NOT NULL THEN ${signed(sql`ROUND(${ITEM_REVENUE}::numeric * 10000 / (10000+i.tax_rate_bp))`)} ELSE 0 END)`;
+
 /**
  * Bir ürünün maliyetini fişteki hangi başka satırlar değiştirir: menü ürününde
  * zorunlu grubun seçeneği, birden çok reçetede geçen seçenekte ana ürün.

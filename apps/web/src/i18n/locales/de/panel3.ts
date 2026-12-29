@@ -1641,6 +1641,9 @@ const dict: Dictionary = {
   'Zamanında': 'Pünktlich',
   'Zil simgesiyle kişi başına bildirim seçilir.': 'Über das Glockensymbol wählen Sie die Benachrichtigung pro Person.',
   'Zorunlu kıldığınız roldeki kişiler, telefonlarındaki doğrulayıcı uygulamayla iki adımlı doğrulamayı açmadan bu hesaba giremez. Kendi rolünüz için zorunlu kılmadan önce kendiniz açın (Hesabım > Güvenlik).': 'Personen in einer Rolle, für die Sie es verpflichtend machen, können sich ohne zweistufige Verifizierung per Authenticator-App auf dem Telefon nicht bei diesem Konto anmelden. Aktivieren Sie sie selbst, bevor Sie sie für Ihre eigene Rolle verpflichtend machen (Mein Konto > Sicherheit).',
+  '{n} kişinin haftalık hedefi için toplam {sure} eksik.': 'Für die Wochenziele von {n} Personen fehlen insgesamt {sure}.',
+  'Hedefleri doldurma seçeneği kapalı.': 'Das Auffüllen der Wochenziele ist deaktiviert.',
+  'Önce hazır vardiya ekleyin.': 'Fügen Sie zuerst eine Schichtvorlage hinzu.',
 };
 
 export default dict;

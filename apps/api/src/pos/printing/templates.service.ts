@@ -26,7 +26,7 @@ import { printKitChanged } from './print-kit-changed';
 import type { BillReceiptData, ReceiptBlock, ReceiptKind } from './print-types';
 import { BlockError, defaultBlocks, DEFAULT_TEMPLATE_NAME, KIND_LABEL, normalizeBlocks, RECEIPT_KINDS, safeBlocks, sampleData, templateSchema } from './receipt-blocks';
 import { documentToText, type ReceiptData } from './receipt-render';
-import { activeTemplate, kitchenFromBill, PosReceiptsService } from './receipts.service';
+import { activeTemplate, kitchenFromBill, PosReceiptsService, WIFI_HIDDEN } from './receipts.service';
 import { PosPrintQueueService } from './print-queue.service';
 import { TestTemplateDto, CopyTemplateDto, CreateTemplateDto, PreviewTemplateDto, UpdateTemplateDto } from './templates.dto';
 import { tmsg } from '../../i18n/msg';
@@ -342,6 +342,8 @@ export class PosTemplatesService {
           if (!last) fallback = 'Bu şubede henüz adisyon yok; örnek veri gösteriliyor.';
           else {
             const bill: BillReceiptData = await this.receipts.billData(tx, { accountId: access.accountId, businessId: dto.businessId, branchId: last.branchId }, last.id, last.status === 'PAID' ? 'RECEIPT' : 'BILL');
+            // Şifreyi yalnız Wi-Fi izni olan görür; ağ adı ve satır düzeni kalır.
+            if (!access.coversBranch('POS_WIFI', { id: last.branchId, businessId: dto.businessId })) bill.wifi = bill.wifi.map((w) => ({ ...w, password: w.password && WIFI_HIDDEN }));
             data = kind === 'BILL' ? bill : kitchenFromBill(bill, kind === 'VOID' ? 'VOID' : kind === 'MOVE' ? 'MOVE' : 'ORDER');
             source = 'LAST_TICKET';
             ticketId = last.id;

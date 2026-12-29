@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ApiError } from '../../api/client';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { PosSettingsValues } from '../../lib/posFloor';
@@ -75,7 +75,7 @@ it('yanıt kaybında aynı iade ile devam eder, ikinci kez para verdirmez', asyn
   ui.rerender(view());
   fireEvent.click(screen.getByText('Aynı iadeyi yeniden gönder'));
   await screen.findByText(/Tekrar ödeme yapmayın/);
-  expect(refreshDrawer).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(refreshDrawer).toHaveBeenCalledTimes(1));
   expect(api.looseRefund.mock.calls[1][0]).toEqual(body);
   expect(screen.queryByText('Geri al')).toBeNull();
 });

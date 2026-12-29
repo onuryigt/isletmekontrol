@@ -907,6 +907,9 @@ const sozluk: Record<string, string> = {
   "{adet} yeni görev": "Новых задач: {adet}",
   "{ad} izinli ama vardiyası duruyor": "{ad} в отпуске, но смена осталась",
   "Vardiyayı kaldırın ya da başkasına verin.": "Удалите смену или передайте её другому сотруднику.",
+  "Hazır vardiya olmadığı için öneri yapılamadı. Önce hazır vardiya ekleyin.": "Не удалось составить предложение: нет готовых смен. Сначала добавьте готовую смену.",
+  "Bu hafta için vardiya önerilemedi. Haftalık hedefi dolmayan kişi: {n}.": "На эту неделю не удалось предложить смены. Сотрудников, не достигших недельной цели: {n}.",
+  "Geri alınacak vardiya kalmadı.": "Не осталось смен для отмены.",
 };
 
 export default sozluk;

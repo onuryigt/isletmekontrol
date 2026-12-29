@@ -558,7 +558,7 @@ internal sealed class Bridge
         return fresh.Count > 0 ? fresh[0] : null;
     }
 
-    private async Task Deliver(PanelPrinter printer, byte[] bytes, string title)
+    private async Task Deliver(PanelPrinter printer, byte[] bytes, string title, Func<bool> late = null)
     {
         if (printer == null) throw new PrintException("NO_PRINTER", "Bu iş için yazıcı tanımlı değil.");
         if (printer.Problem != null) throw new PrintException("NO_PRINTER", printer.Problem);
@@ -566,14 +566,20 @@ internal sealed class Bridge
             await Once(printer, bytes, title).ConfigureAwait(false);
         } catch (PrintException e) {
             // Nothing was printed. Find out why; if the printer only changed its address, print there.
-            if (e.Code != "OFFLINE" || printer.Connection != "NETWORK") throw;
+            if (e.Code != "OFFLINE" || printer.Connection != "NETWORK" || (late != null && late())) throw;
             bool found;
             using (var limit = new CancellationTokenSource(20000)) {
-                try { found = await Check(printer, limit.Token).ConfigureAwait(false); }
+                try {
+                    var search = Check(printer, limit.Token);
+                    // The sale screen must hear "not printed" while it still waits: the search ends with the job's time.
+                    while (late != null && await Task.WhenAny(search, Task.Delay(250)).ConfigureAwait(false) != search)
+                        if (late()) limit.Cancel();
+                    found = await search.ConfigureAwait(false);
+                }
                 catch (Exception) { found = false; }
             }
             Notify();
-            if (!found) throw new PrintException("OFFLINE", printer.Offline ?? e.Message);
+            if (!found || (late != null && late())) throw new PrintException("OFFLINE", printer.Offline ?? e.Message);
             await Once(printer, bytes, title).ConfigureAwait(false);
         }
         if (printer.Connection == "NETWORK") {
@@ -648,8 +654,9 @@ internal sealed class Bridge
 
     /// <summary>Prints a receipt the sale screen built itself while the server was unreachable.
     /// The job carries its printer, so it works even when the till started without a connection.
-    /// Returns ok, or the error code and message for the cashier.</summary>
-    public async Task<Dictionary<string, object>> PrintLocal(object job)
+    /// Returns ok, or the error code and message for the cashier. `late`: the time to send the
+    /// job is over, so the search for a printer that does not answer ends and nothing more is sent.</summary>
+    public async Task<Dictionary<string, object>> PrintLocal(object job, Func<bool> late = null)
     {
         var id = Json.Text(job, "id") ?? "";
         var key = "yerel:" + id;
@@ -677,7 +684,7 @@ internal sealed class Bridge
             }
             lock (gate) started.Add(key);
             begun = true;
-            await Deliver(printer, bytes, "Fiş " + id).ConfigureAwait(false);
+            await Deliver(printer, bytes, "Fiş " + id, late).ConfigureAwait(false);
             lock (gate) { printed.Add(key); PrintedCount++; }
             return LocalResult(null);
         } catch (PrintException e) {

@@ -53,6 +53,8 @@ Ekranda: hazır vardiyalar listesinin altında "Sık kullandığınız saatler".
 - Saati geçen, izinli, çakışan, taslağı duran, şubeden ayrılan kişinin ya da kapanan istasyonun hücresi dışarıda kalır; nedeni `skipped[].reason` içindedir (en çok 100 satır, toplam `skippedCount`). Hiçbiri yazılamazsa `created: 0`, `id: null`.
 - `409 SUGGESTION_TOO_OLD`: 8 haftadan eski. `404`: kayıt yok ya da şube kapsam dışında.
 - `GET /shift-suggestions` satırında `canReopen`: son 8 haftadan ve en az bir hücresi ileride.
+- `canUndo`: hâlâ duran ve değişmemiş vardiyası (yayınlandıysa başlamamış) olan, haftanın en yeni uygulamasında `true`; başka haftanın önerisi etkilemez. `undo` aynı kuralı kullanır. Geri alınacak vardiyası kalmayan uygulama öncekini kilitlemez; `undo` o kayıtta `409` "Geri alınacak vardiya kalmadı." döner ve durum değişmez.
+- `POST /shift-suggestions/preview` yanıtında `counts.unmetTargets`: öneriyle de haftalık hedefi dolmayan kişi sayısı. `counts.quickShifts` 0 ise özet önce hazır vardiya eklenmesini söyler.
 
 ## 4. İzin reddinde neden
 

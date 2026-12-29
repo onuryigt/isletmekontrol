@@ -71,7 +71,8 @@ export class LedgerSetupService {
           canDelete: can('INVOICE_DELETE', b),
           canManage: can('FINANCE_MANAGE', b),
         }));
-      const businesses = [...new Map(items.map((b) => [b.businessId, { id: b.businessId, name: b.businessName, canManageDefinitions: access.coversBusiness('FINANCE_MANAGE', b.businessId) }])).values()];
+      const currencies = new Map((await tx.business.findMany({ where: { id: { in: [...new Set(items.map((b) => b.businessId))] } }, select: { id: true, currency: true } })).map((b) => [b.id, b.currency]));
+      const businesses = [...new Map(items.map((b) => [b.businessId, { id: b.businessId, name: b.businessName, currency: currencies.get(b.businessId)!, canManageDefinitions: access.coversBusiness('FINANCE_MANAGE', b.businessId) }])).values()];
       return { items, businesses };
     });
   }

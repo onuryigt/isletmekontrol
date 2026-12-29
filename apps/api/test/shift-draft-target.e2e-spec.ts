@@ -142,6 +142,50 @@ describe('taslağa yazma: Plan öner ve şablon', () => {
       await db.query('DELETE FROM shift_drafts WHERE account_id = $1', [A.accountId]);
     });
 
+    it('geri alınacak taslağı kalmayan öneri geri alınamaz; önceki öneri geri alınabilir', async () => {
+      const apply = async (day: string) => (await api(mgr).post('/shift-suggestions/apply').send({ branchId: A.branchId, weekStart: week1, target: 'draft', items: [item(ayse, day)] }).expect(201)).body;
+      await apply(addDays(week1, 2));
+      await apply(addDays(week1, 3));
+      const list = async () => (await api(mgr).get(`/shift-suggestions?branchId=${A.branchId}`).expect(200)).body as { id: string; status: string; canUndo: boolean }[];
+      const [last, first] = await list();
+      expect([last.canUndo, first.canUndo]).toEqual([true, false]);
+      // Son önerinin taslağı onaylandı ya da silindi.
+      await db.query('DELETE FROM shift_drafts WHERE account_id = $1 AND starts_at = $2', [A.accountId, at(addDays(week1, 3), '09:00')]);
+      expect((await list()).slice(0, 2).map((r) => r.canUndo)).toEqual([false, true]);
+      const refused = (await api(mgr).post(`/shift-suggestions/${last.id}/undo`).expect(409)).body;
+      expect(refused.message).toBe('Geri alınacak vardiya kalmadı.');
+      expect((await list())[0].status).toBe('APPLIED');
+      expect((await api(mgr).post(`/shift-suggestions/${first.id}/undo`).expect(200)).body).toEqual({ id: first.id, removed: 1, kept: 0 });
+      await db.query('DELETE FROM shift_drafts WHERE account_id = $1', [A.accountId]);
+    });
+
+    it('geri alma haftaya bağlıdır: sonraki haftanın önerisi ve boşalmış 25 yeni öneri engel olmaz', async () => {
+      const week2 = addDays(week1, 7);
+      const apply = (week: string, day: string) => api(mgr).post('/shift-suggestions/apply').send({ branchId: A.branchId, weekStart: week, target: 'draft', items: [item(ayse, day)] }).expect(201);
+      const list = async (query = '') => (await api(mgr).get(`/shift-suggestions?branchId=${A.branchId}${query}`).expect(200)).body as { id: string; weekStart: string; canUndo: boolean }[];
+      await apply(week1, addDays(week1, 2));
+      const [first] = await list(`&weekStart=${week1}`);
+      await apply(week1, addDays(week1, 3));
+      const [second] = await list(`&weekStart=${week1}`);
+      await apply(week2, addDays(week2, 2));
+      const [other] = await list(`&weekStart=${week2}`);
+      const open = async (query = '') => (await list(query)).filter((r) => r.canUndo).map((r) => r.id);
+      expect(await open(`&weekStart=${week1}`)).toEqual([second.id]);
+      expect(await open()).toEqual([other.id, second.id]);
+      // Aynı haftada duran daha yeni öneri sırayı korur; araya giren boş kayıtlar onu gizlemez.
+      await db.query(`INSERT INTO shift_suggestion_runs (id, account_id, branch_id, week_start, status, summary, created_by_id, created_at)
+        SELECT gen_random_uuid(), account_id, branch_id, week_start, 'APPLIED', '{"target":"draft","items":[]}', created_by_id, created_at + g * interval '1 millisecond'
+        FROM shift_suggestion_runs, generate_series(1, 25) g WHERE id = $1`, [second.id]);
+      expect(await open(`&weekStart=${week1}`)).toEqual([second.id]);
+      expect((await api(mgr).post(`/shift-suggestions/${first.id}/undo`).expect(409)).body.message).toBe('Yalnızca en son uygulanan öneri geri alınabilir.');
+      await api(mgr).post(`/shift-suggestions/${second.id}/undo`).expect(200);
+      expect(await open(`&weekStart=${week1}`)).toEqual([first.id]);
+      await api(mgr).post(`/shift-suggestions/${first.id}/undo`).expect(200);
+      expect(await open(`&weekStart=${week2}`)).toEqual([other.id]);
+      await api(mgr).post(`/shift-suggestions/${other.id}/undo`).expect(200);
+      await db.query("DELETE FROM shift_suggestion_runs WHERE account_id = $1 AND summary = '{\"target\":\"draft\",\"items\":[]}'", [A.accountId]);
+    });
+
     it('varsayılan yol değişmedi: target verilmezse vardiya yayınlanır', async () => {
       const res = await api(mgr).post('/shift-suggestions/apply').send({ branchId: A.branchId, weekStart: week1, items: [item(ayse, addDays(week1, 2))] }).expect(201);
       expect(res.body).toMatchObject({ created: 1, notified: false });

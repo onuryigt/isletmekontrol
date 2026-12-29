@@ -359,3 +359,17 @@ describe('hızlı nakit tutarları', () => {
     }
   });
 });
+
+it('isimli açılış yanıtı kaybolursa aynı isteği tekrarlar, yeni ürünü belirsiz hesaba eklemez', async () => {
+  const open = vi.fn().mockRejectedValueOnce(new ApiError(0, 'Bağlantı kesildi'))
+    .mockResolvedValueOnce({ ticket: ticket({ customerName: 'Ece' }), duplicate: true });
+  const send = vi.fn();
+  const queue = new CommandQueue(null, { open, send, retryDelays: [] });
+  await expect(queue.run({ type: 'SET_INFO', customerName: 'Ece' })).rejects.toThrow();
+  const pending = ['tea', 'coffee'].map(menuItemId => queue.run({ type: 'ADD_ITEM', menuItemId }));
+  await Promise.all(pending.map(job => expect(job).rejects.toThrow('Önceki isimli')));
+  expect(open.mock.calls[0][1]).toBe('Ece');
+  expect(open.mock.calls[1]).toEqual(open.mock.calls[0]);
+  expect(queue.ticket?.customerName).toBe('Ece');
+  expect(send).not.toHaveBeenCalled();
+});

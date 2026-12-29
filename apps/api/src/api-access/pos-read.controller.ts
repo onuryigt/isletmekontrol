@@ -64,7 +64,7 @@ export class PosReadController {
     return this.read(req.apiKey, q, async (tx, site, { id, take, limit }) => {
       const rows = await openItems((after, size) => tx.posMenuItem.findMany({
         where: { id: after ? { gt: after } : undefined, businessId: site.businessId, active: true, archivedAt: null },
-        select: { id: true, productKey: true, code: true, name: true, saleUnit: true, openPrice: true, price: true,
+        select: { id: true, productKey: true, code: true, name: true, saleUnit: true, openPrice: true, price: true, prepMinutes: true,
           taxRateBp: true, menuCategory: { select: { name: true } },
           prices: { where: { branchId: q.branchId }, select: { price: true, available: true }, take: 1 } },
         orderBy: { id: 'asc' }, take: size,

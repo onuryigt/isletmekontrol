@@ -121,3 +121,5 @@
 20270301282300_musteri_ayrintilari 000175376fa3f4746edbc599c87a914d81f1eeb35aa5571ea89545db0ebfcbca
 # Kısıt yalnız gevşer. Eski sürüm mahallesiz bölge yazmaz; böyle bölge varken geri dönülürse mahallesi yazmayan adrese sipariş almaz.
 20270301282400_her_yer_bolgesi 704605921c638fbc98dd4bd3cb8278661cc4d324eabe4dbcf72bed64c5ce9f8e
+# Yeni izin yalnız eklenir; eski sürüm tanımadığı izni okumaz.
+20270301282500_wifi_izni 1cc7ab7507bd4f6157ecb3d9decfb7ad378fe0ba382bc41100aac6787acc79fe

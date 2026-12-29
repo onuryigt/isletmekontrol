@@ -85,4 +85,26 @@ describe('döviz cinsinden belge', () => {
     expect(res.body.difference).toBe(0);
     expect(await total(res.body.invoiceId)).toBe(96_000);
   });
+
+  it('tek belge: işletmenin para birimi gelir; sunucu kurla çevirir, kaydetmez', async () => {
+    const scope = (await api(A).get('/finance/ledger/scope').expect(200)).body;
+    expect(scope.businesses).toEqual([expect.objectContaining({ id: A.businessId, currency: 'TRY' })]);
+    const one = (await api(A).post('/finance/invoice-reader/read').query({ businessId: A.businessId }).attach('file', xml({ no: 'TEK2027000000001', currency: 'USD', rate: '40.5', price: 10.05 }), 't.xml').expect(201)).body;
+    expect(one).toMatchObject({ businessCurrency: 'TRY', currencyMismatch: true, suggestedRate: 40.5, draft: { currency: 'USD' } });
+
+    const { lines, discount, expectedTotal, currency } = one.draft;
+    const body = { businessId: A.businessId, currency, discount, expectedTotal, lines: lines.map((l: any) => ({ unitPrice: l.unitPrice, discount: l.discount })) };
+    const convert = (extra: object, who: { token: string } = A) => api(who).post('/finance/invoice-reader/convert').send({ ...body, ...extra });
+    expect((await convert({}).expect(409)).body).toMatchObject({ code: 'CURRENCY_MISMATCH', documentCurrency: 'USD', businessCurrency: 'TRY' });
+    const out = (await convert({ exchangeRate: 40.5 }).expect(200)).body;
+    expect(out).toEqual({ businessCurrency: 'TRY', exchangeRate: 40.5, lines: [{ unitPrice: 40_702.5, discount: 0 }], discount: 0, expectedTotal: 97_686 });
+    expect((await convert({ acknowledgeCurrency: true }).expect(200)).body).toMatchObject({ exchangeRate: 1, expectedTotal: 2_412, lines: [{ unitPrice: 1_005 }] });
+    // Aynı para biriminde yazılan kur yok sayılır.
+    expect((await convert({ currency: 'TRY', exchangeRate: 40.5 }).expect(200)).body).toMatchObject({ exchangeRate: 1, expectedTotal: 2_412 });
+    await convert({ exchangeRate: 0 }).expect(400);
+    await convert({ exchangeRate: 40.5, currency: 'dolar' }).expect(400);
+    const B = await signup(app, 'Başka Hesap');
+    await api(B, B).put('/modules/FINANCE').send({ enabled: true }).expect(200);
+    await api(B, B).post('/finance/invoice-reader/convert').send({ ...body, exchangeRate: 40.5 }).expect(404);
+  });
 });

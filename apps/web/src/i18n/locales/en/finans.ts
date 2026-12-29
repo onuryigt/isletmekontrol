@@ -3,6 +3,7 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Belge bilgileri değişti. Belgeyi kapatıp yeniden açın.': "Document details changed. Close and reopen the document.",
   "Ürün değiştiği için stok kartı bağlantısı kaldırıldı.": "The stock item link was removed because the product changed.",
   'Depoyu yeniden seçin': 'Reselect the warehouse',
   'Bu depo kullanılamıyor. Şubenin bir deposunu seçin veya stok girişini kaldırın.': 'This warehouse is unavailable. Select a warehouse at this branch or skip stock entry.',
@@ -1921,6 +1922,16 @@ const dict: Dictionary = {
   'Zayi kayıtlarını aç': 'Open waste records',
   'Zorunlu, en az 3 karakter (ör. Kendi hesaplar arası virman).': 'Required, at least 3 characters (e.g. Transfer between own accounts).',
   'Zorunlu, en az 3 karakter. Gerekçe kayıt altına alınır.': 'Required, at least 3 characters. The reason is logged.',
+  'İşletme para birimi': 'Business currency',
+  'Kurla çevir': 'Convert at the exchange rate',
+  'Döviz kuru': 'Exchange rate',
+  '1 {birim} için işletme para birimindeki karşılığı yazın. En fazla 6 ondalık basamak.': 'Enter the value of 1 {birim} in the business currency. Up to 6 decimal places.',
+  'Çevirmeden taslağa aktar': 'Import as a draft without conversion',
+  'Tutarlar aynı kalır. Onaylamadan önce taslaktaki fiyatları düzeltin.': 'Amounts stay unchanged. Correct the draft prices before approval.',
+  '{n}. satır · {alan}': 'Line {n} · {alan}',
+  'Kontrol edin: {alan}': 'Check: {alan}',
+  'Belgenin tekrar okunmasını ve olası kredi kullanımını onaylıyorum.': 'I agree to read the document again, which may use credits.',
+  'İşletmenin para birimi doğrulanamadı. Belge forma aktarılmadı.': 'Could not verify the business currency. The document was not imported into the form.',
 };
 
 export default dict;

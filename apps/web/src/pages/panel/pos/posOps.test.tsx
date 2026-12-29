@@ -677,6 +677,88 @@ describe('işlem ekleri: indirim türü, zayi nedenleri, günlük (POS-4b)', () 
     expect(api.find('PATCH', '/pos/ops/discounts/d2')[0].body).toEqual({ maxAmount: 10000, noteRequired: true, roleIds: [ROLE_WAITER] });
   });
 
+  const CAT_DRINK = '99999999-9999-4999-8999-999999999991';
+  const CAT_COFFEE = '99999999-9999-4999-8999-999999999992';
+  const scoped = (over = {}) => ({ id: 'd1', name: 'Personel', type: 'PERCENT' as const, value: 1000, scope: 'ANY' as const, sortOrder: 0, archived: false, maxAmount: null, noteRequired: false, roleIds: [], active: true, branchIds: [], categoryRates: [], nameI18n: null, ...over });
+  const scopeRoutes = (discounts: OpsAdmin['discounts']) =>
+    routes({
+      'GET /pos/ops': ops({ discounts, branches: [{ id: BRANCH_ID, name: 'Kadıköy', approverCount: 1 }, { id: BRANCH2, name: 'Moda', approverCount: 1 }] }),
+      'GET /pos/menu': { business: { id: BUSINESS_ID, name: 'Yılmaz Kafe' }, items: [], categories: [
+        { id: CAT_DRINK, name: 'İçecekler', parentId: null, sortOrder: 0, archived: false },
+        { id: CAT_COFFEE, name: 'Kahve', parentId: CAT_DRINK, sortOrder: 0, archived: false },
+      ] },
+      'PATCH /pos/ops/discounts/d1': { ok: true },
+    });
+
+  it('indirime şube, kategori oranı ve ad çevirisi verilir; yalnız değişen alanlar gider', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${RULES}?sekme=indirimler`, { ...signedIn, routes: scopeRoutes([scoped()]) });
+    await user.click(await screen.findByRole('button', { name: 'Personel indirimini düzenle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'İndirim türünü düzenle' });
+    await user.click(within(dialog).getByRole('combobox', { name: 'Geçerli şubeler' }));
+    await user.click(await screen.findByRole('option', { name: 'Moda' }));
+    await user.keyboard('{Escape}');
+    await user.click(within(dialog).getByRole('button', { name: 'Kategori oranı ekle' }));
+    await user.click(await within(dialog).findByRole('combobox', { name: 'Kategori' }));
+    await user.click(await screen.findByRole('option', { name: 'İçecekler › Kahve' }));
+    await user.type(within(dialog).getByRole('textbox', { name: 'Kategori oranı' }), '0');
+    expect(within(dialog).queryByLabelText('Üst sınır')).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: /İndirim adı: diğer diller/ }));
+    await user.type(await within(dialog).findByLabelText('İngilizce ad'), 'Staff');
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/pos/ops/discounts/d1')).toHaveLength(1));
+    expect(api.find('PATCH', '/pos/ops/discounts/d1')[0].body).toEqual({ branchIds: [BRANCH2], categoryRates: [{ categoryId: CAT_COFFEE, value: 0 }], nameI18n: { en: 'Staff' } });
+  });
+
+  it('üst sınırı olan indirime kategori oranı eklenemez; sınır yalnız kişi silerse kalkar', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${RULES}?sekme=indirimler`, { ...signedIn, routes: scopeRoutes([scoped({ maxAmount: 5000 })]) });
+    await user.click(await screen.findByRole('button', { name: 'Personel indirimini düzenle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'İndirim türünü düzenle' });
+    const add = within(dialog).getByRole('button', { name: 'Kategori oranı ekle' });
+    expect(add).toBeDisabled();
+    expect(add).toHaveAccessibleDescription('Üst sınırı olan indirime kategori oranı eklenemez. Eklemek için önce üst sınırı silin.');
+    // Başka alan değişince sınır korunur, gövdede yer almaz.
+    await user.type(within(dialog).getByRole('textbox', { name: /^Ad/ }), ' 2');
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/pos/ops/discounts/d1')).toHaveLength(1));
+    expect(api.find('PATCH', '/pos/ops/discounts/d1')[0].body).toEqual({ name: 'Personel 2' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    // Kişi sınırı kendisi silince eklenebilir.
+    await user.click(screen.getByRole('button', { name: 'Personel indirimini düzenle' }));
+    const again = await screen.findByRole('dialog', { name: 'İndirim türünü düzenle' });
+    await user.clear(within(again).getByRole('textbox', { name: 'Üst sınır' }));
+    expect(within(again).getByRole('button', { name: 'Kategori oranı ekle' })).toBeEnabled();
+  });
+
+  it('yalnız kategorilerde geçen indirimin genel oranı 0 olabilir, listede "%0" yazmaz', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${RULES}?sekme=indirimler`, { ...signedIn, routes: scopeRoutes([scoped({ value: 0, branchIds: [BRANCH2], categoryRates: [{ categoryId: CAT_DRINK, value: 5000 }] })]) });
+    const table = await screen.findByRole('table', { name: 'İndirim türleri' });
+    expect(table).toHaveTextContent('Kategoriye göre');
+    expect(table).not.toHaveTextContent('%0');
+    expect(table).toHaveTextContent('Yalnız Moda');
+    await user.click(screen.getByRole('button', { name: 'Personel indirimini düzenle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'İndirim türünü düzenle' });
+    expect(within(dialog).getByRole('textbox', { name: /^Oran/ })).toHaveValue('0');
+    const rate = await within(dialog).findByRole('textbox', { name: 'Kategori oranı' });
+    expect(rate).toHaveValue('50');
+    // Bütün oranlar sıfır olamaz.
+    await user.clear(rate);
+    await user.type(rate, '0');
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    expect(await within(dialog).findByText('Genel oran 0 ise en az bir kategoriye sıfırdan büyük oran yazın.')).toBeInTheDocument();
+    expect(api.find('PATCH', '/pos/ops/discounts/d1')).toHaveLength(0);
+    // Tutar türünde kategori oranı kalkar; kaldırıldığı sunucuya da söylenir.
+    await user.click(within(dialog).getByRole('combobox', { name: 'Tür' }));
+    await user.click(await screen.findByRole('option', { name: 'Tutar' }));
+    expect(within(dialog).queryByRole('button', { name: 'Kategori oranı ekle' })).not.toBeInTheDocument();
+    await user.type(within(dialog).getByRole('textbox', { name: /^Tutar/ }), '20');
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/pos/ops/discounts/d1')).toHaveLength(1));
+    expect(api.find('PATCH', '/pos/ops/discounts/d1')[0].body).toEqual({ type: 'AMOUNT', value: 2000, categoryRates: [] });
+  });
+
   it('zayi nedenleri stokla ortak: not ve bağlantı, yerleşik neden kilitli, son neden hatası gösterilir', async () => {
     const user = userEvent.setup();
     renderApp(`${RULES}?sekme=sebepler`, {

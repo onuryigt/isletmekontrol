@@ -34,6 +34,9 @@ import {
 } from '@mui/material';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import { recordedCurrency } from '../../../lib/format';
+import { UserError } from '../../../lib/userError';
+import { useDocumentCurrency, UncertainFields } from './DocumentCurrency';
 import { ConfirmDialog, ErrorAlert, PageHeader } from '../../../components/common';
 import { applyMultiplier, type ReadDraft, type ReadResult, type ResolvedMatch, type UploadResult, useInvoiceReader } from '../../../lib/ebelge';
 import { FINANCE_READERS, kurusOf, type PaymentMethodKey, shiftDay, tlInput, useFinanceCategories } from '../../../lib/finance';
@@ -56,6 +59,7 @@ import {
   parseQty,
   qtyInput,
   useLedgerMeta,
+  useLedgerScope,
   useOpenInvoices,
   usePriceHints,
   useVatGroups,
@@ -262,7 +266,7 @@ export function InvoiceFormDialog(props: {
   const [file, setFile] = useState<File | null>(null);
   /** XML'den doldurulduysa kayıttan sonra bağlanacak gelen e-Fatura. */
   const [incomingId, setIncomingId] = useState<string | null>(null);
-  const [importInfo, setImportInfo] = useState<{ severity: 'success' | 'warning' | 'info'; text: string; warnings: string[] } | null>(null);
+  const [importInfo, setImportInfo] = useState<{ severity: 'success' | 'warning' | 'info'; text: string; warnings: string[]; uncertainFields?: string[] } | null>(null);
   const [importError, setImportError] = useState<unknown>(null);
   const [importing, setImporting] = useState(false);
   const [matching, setMatching] = useState(false);
@@ -411,10 +415,84 @@ export function InvoiceFormDialog(props: {
     const notes = [...draft.warnings];
     if (!party && draft.supplierName) notes.push(translate('{ad} için tedarikçi kartı bulunamadı; tedarikçiyi seçin.', { ad: draft.supplierTaxId ? `${draft.supplierName} (VKN ${draft.supplierTaxId})` : draft.supplierName }));
     setImportInfo({
+      uncertainFields: draft.uncertainFields,
       severity: notes.length ? 'warning' : 'success',
       text: applied ? translate('{kaynak}: {n} kalem dolduruldu, {eslenen} kalem stok kartına eşlendi. Kontrol edip kaydedin; kaydedene kadar hiçbir şey yazılmaz.', { kaynak: source, n: resolved.length, eslenen: applied }) : translate('{kaynak}: {n} kalem dolduruldu. Kontrol edip kaydedin; kaydedene kadar hiçbir şey yazılmaz.', { kaynak: source, n: resolved.length }),
       warnings: notes,
     });
+  };
+
+  type Import = { draft: ReadDraft; party: ReadResult['party']; source: string; incomingId?: string | null; file?: File };
+  const scope = useLedgerScope(importOk);
+  const ledgerCurrency = recordedCurrency(scope.data?.businesses.find(b => b.id === businessId)?.currency);
+  const [pending, setPending] = useState<(Import & { id: number; businessId: string; currency: string; target: string; rate?: number | null }) | null>(null);
+  const sequence = useRef(0);
+  const converting = useRef(false);
+  const decision = useDocumentCurrency(String(pending?.id), pending ? {
+    currencyMismatch: true, currency: pending.currency, businessCurrency: pending.target, suggestedRate: pending.rate,
+  } : undefined, importError, importing);
+  const finishImport = async (item: Import) => {
+    await fillFrom(item.draft, item.party, item.source);
+    if (recorded.current) return;
+    setIncomingId(item.incomingId ?? null);
+    const attachment = item.file;
+    if (attachment) setFile(previous => previous ?? attachment);
+  };
+  const prepareImport = async (item: Import, info?: ReadResult) => {
+    if (!businessId || recorded.current) return;
+    const currency = recordedCurrency(item.draft.currency);
+    const target = recordedCurrency(info?.businessCurrency) ?? ledgerCurrency;
+    if (currency && !target) throw new UserError(translate('İşletmenin para birimi doğrulanamadı. Belge forma aktarılmadı.'));
+    if ((info?.businessCurrency && !recordedCurrency(info.businessCurrency)) || (item.draft.currency && !currency) ||
+        (info?.currencyMismatch && (!currency || currency === target)) ||
+        (ledgerCurrency && target !== ledgerCurrency)) throw new UserError(translate('Beklenmeyen yanıt'));
+    if (currency && target && currency !== target) {
+      const rate = info?.suggestedRate ?? (target === 'TRY' ? item.draft.exchangeRate : null);
+      setPending({ ...item, id: ++sequence.current, businessId, currency, target, rate });
+      return;
+    }
+    if (currency && currency === target) {
+      const warnings = item.draft.warnings.filter(w => w !== `Belge ${currency} cinsinden; tutarlar TL olarak aktarıldı, kontrol edin.`);
+      await finishImport({ ...item, draft: { ...item.draft, warnings } });
+    } else await finishImport(item);
+  };
+  const applyCurrency = async () => {
+    if (!pending || !decision.ready || converting.current || importing || pending.businessId !== businessId || recorded.current) return;
+    converting.current = true;
+    setImporting(true);
+    setImportError(null);
+    try {
+      const { draft, currency, target } = pending;
+      const amounts = await api.post<{
+        businessCurrency: string; exchangeRate: number; lines: {unitPrice: number; discount: number}[];
+        discount: number; expectedTotal: number | null;
+      }>('/finance/invoice-reader/convert', {
+        businessId, currency, ...decision.body,
+        lines: draft.lines.map(({unitPrice,discount}) => ({unitPrice,discount})),
+        discount: draft.discount, expectedTotal: draft.expectedTotal,
+      });
+      if (amounts.businessCurrency !== target || (ledgerCurrency && ledgerCurrency !== target) ||
+          amounts.exchangeRate !== (decision.body.exchangeRate ?? 1) ||
+          !Array.isArray(amounts.lines) || amounts.lines.length !== draft.lines.length ||
+          amounts.lines.some(l => !Number.isFinite(l?.unitPrice) || !Number.isSafeInteger(l?.discount)) ||
+          !Number.isSafeInteger(amounts.discount) || (amounts.expectedTotal !== null && !Number.isSafeInteger(amounts.expectedTotal))) {
+        throw new UserError(translate('Beklenmeyen yanıt'));
+      }
+      const raw = decision.body.acknowledgeCurrency;
+      const warnings = draft.warnings.filter(w => w !== `Belge ${currency} cinsinden; tutarlar TL olarak aktarıldı, kontrol edin.`);
+      if (raw) warnings.push(translate('Tutarlar aynı kalır. Onaylamadan önce taslaktaki fiyatları düzeltin.'));
+      await finishImport({ ...pending, draft: {
+        ...draft, currency: target, warnings, rounding: raw ? draft.rounding : 0,
+        discount: amounts.discount, expectedTotal: amounts.expectedTotal,
+        lines: draft.lines.map((line, i) => ({ ...line, unitPrice: amounts.lines[i]!.unitPrice, discount: amounts.lines[i]!.discount })),
+      } });
+      setPending(null);
+    } catch (err) {
+      setImportError(err);
+    } finally {
+      converting.current = false;
+      setImporting(false);
+    }
   };
 
   const importXml = async (f: File) => {
@@ -430,8 +508,10 @@ export function InvoiceFormDialog(props: {
         return;
       }
       if (recorded.current) return;
-      setIncomingId(r.incoming.status === 'NEW' ? r.incoming.id : null);
-      await fillFrom(r.draft, r.party, translate("e-Fatura XML'i"));
+      if (r.incoming.businessId !== businessId || (r.draft.currency && r.incoming.currency !== r.draft.currency)) {
+        throw new UserError(translate('Beklenmeyen yanıt'));
+      }
+      await prepareImport({ draft: { ...r.draft, currency: r.draft.currency ?? r.incoming.currency }, party: r.party, incomingId: r.incoming.status === 'NEW' ? r.incoming.id : null, source: translate("e-Fatura XML'i") });
     } catch (e) {
       setImportError(e);
     } finally {
@@ -447,10 +527,8 @@ export function InvoiceFormDialog(props: {
       form.append('file', f);
       const r = await api.upload<ReadResult>(`/finance/invoice-reader/read?businessId=${businessId}`, form);
       if (recorded.current) return;
-      await fillFrom(r.draft, r.party, r.via === 'XML' ? translate("e-Fatura XML'i") : translate('Belge okuyucu'));
-      // Okunan görsel ya da PDF faturaya belge olarak da eklenir.
-      // GIF fatura belgesi olarak saklanmaz.
-      if (!recorded.current && r.via === 'READER' && !/\.gif$/i.test(f.name)) setFile(previous => previous ?? f);
+      await prepareImport({ draft: r.draft, party: r.party, source: r.via === 'XML' ? translate("e-Fatura XML'i") : translate('Belge okuyucu'),
+        file: r.via === 'READER' && !/\.gif$/i.test(f.name) ? f : undefined }, r);
     } catch (e) {
       setImportError(e);
     } finally {
@@ -618,7 +696,7 @@ export function InvoiceFormDialog(props: {
   };
 
   const choice = paymentChoice(meta, d.paymentMethod, paymentMethod => set({ paymentMethod }), 'ledger');
-  const saveBlocked = save.isPending || importing || matching || warehouseBlocked || categoryBlocked || (money && !choice.valid);
+  const saveBlocked = !!pending || save.isPending || importing || matching || warehouseBlocked || categoryBlocked || (money && !choice.valid);
   const submit = (send: boolean) => {
     if (saveBlocked) return;
     if (invoice ? invoice.branchId !== d.branchId : !writable.some(b => b.id === d.branchId)) return setError(translate('Şubeyi seçin.'));
@@ -770,7 +848,7 @@ export function InvoiceFormDialog(props: {
         </Alert>
       )}
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
-        <TextField select size="small" label={translate('Belge türü')} value={d.kind} onChange={(e) => pickKind(e.target.value as InvoiceKind)} fullWidth disabled={!!invoice}>
+        <TextField select size="small" label={translate('Belge türü')} value={d.kind} onChange={(e) => pickKind(e.target.value as InvoiceKind)} fullWidth disabled={!!invoice || !!pending || importing}>
           {KIND_OPTIONS.map((k) => (
             <MenuItem key={k.key} value={k.key}>
               {k.label}
@@ -794,9 +872,9 @@ export function InvoiceFormDialog(props: {
               }),
             } : {}),
           });
-        }} required fullWidth disabled={!!invoice || importing || matching || save.isPending} />
+        }} required fullWidth disabled={!!invoice || !!pending || importing || matching || save.isPending} />
         {PARTY_TYPES_OF[d.kind].length > 1 && (
-          <TextField select size="small" label={translate('Karşı taraf')} value={d.partyType} onChange={(e) => set({ partyType: e.target.value as PartyType, partyId: null, partyName: null })} fullWidth>
+          <TextField select size="small" label={translate('Karşı taraf')} disabled={!!pending || importing} value={d.partyType} onChange={(e) => set({ partyType: e.target.value as PartyType, partyId: null, partyName: null })} fullWidth>
             {PARTY_TYPES_OF[d.kind].map((t) => (
               <MenuItem key={t} value={t}>
                 {translate(PARTY_TYPE_LABEL[t])}
@@ -846,7 +924,7 @@ export function InvoiceFormDialog(props: {
       {importOk && (
         <Box role="group" aria-label={translate('Belgeden doldur')}>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
-            <Button component="label" size="small" variant="outlined" disabled={matching || importing || !businessId}>
+            <Button component="label" size="small" variant="outlined" disabled={!!pending || matching || importing || save.isPending || !businessId}>
               {translate('XML\'den aktar')}
               <input
                 type="file"
@@ -860,7 +938,7 @@ export function InvoiceFormDialog(props: {
                 }}
               />
             </Button>
-            <Button component="label" size="small" variant="outlined" disabled={matching || importing || !businessId}>
+            <Button component="label" size="small" variant="outlined" disabled={!!pending || matching || importing || save.isPending || !businessId}>
               {translate('Belgeden oku')}
               <input
                 type="file"
@@ -882,6 +960,14 @@ export function InvoiceFormDialog(props: {
                   : translate('Okunan kalemleri kontrol edin; kaydedene kadar hiçbir şey yazılmaz.')}
             </Typography>
           </Stack>
+          {pending && <Stack spacing={1} sx={{ mt: 1 }}>
+            {decision.fields}
+            <Stack direction="row" spacing={1}>
+              <Button disabled={importing} onClick={() => { setPending(null); setImportError(null); }}>{translate('Vazgeç')}</Button>
+              <Button variant="contained" disabled={importing || !decision.ready || pending.businessId !== businessId} onClick={() => void applyCurrency()}>{translate('Uygula')}</Button>
+            </Stack>
+          </Stack>}
+          <UncertainFields fields={importInfo?.uncertainFields} />
           {importInfo && (
             <Alert severity={importInfo.severity} sx={{ mt: 1 }} onClose={() => setImportInfo(null)}>
               {importInfo.text}
@@ -1141,7 +1227,7 @@ export function InvoiceFormDialog(props: {
               {translate('Kalem ekle')}
             </Button>
             {matchOk && !warehouseBlocked && d.stockWarehouseId && (
-              <Button size="small" sx={{ mt: 1, ml: 1 }} disabled={matching || importing} onClick={() => void applyMatchesNow()}>
+              <Button size="small" sx={{ mt: 1, ml: 1 }} disabled={!!pending || matching || importing} onClick={() => void applyMatchesNow()}>
                 {translate('Eşleşmeleri uygula')}
               </Button>
             )}

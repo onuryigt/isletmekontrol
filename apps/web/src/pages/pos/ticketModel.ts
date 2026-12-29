@@ -52,6 +52,11 @@ export type ViewLine = TicketLine & { pending?: boolean; queued?: true; localAdd
 /** POS-10a: çevrimdışı açılan adisyonun geçici numarası (`number` 0). */
 export type TicketView = Omit<Ticket, 'lines'> & { lines: ViewLine[]; tempNumber?: number; localOnly?: true };
 
+// Gel-al da TAKEAWAY olarak gelir ama garsonu yoktur. Eski yerel kayıtlarda alan eksik olabilir.
+export function isOpenQuickSale(ticket: Pick<Ticket, 'status' | 'tableId' | 'orderType' | 'waiterMembershipId'>) {
+  return ticket.status === 'OPEN' && !ticket.tableId && ticket.orderType === 'TAKEAWAY' && ticket.waiterMembershipId !== null;
+}
+
 const EMPTY: TicketView = {
   id: '',
   number: 0,

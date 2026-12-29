@@ -12,7 +12,7 @@ const till = (over: Partial<ConstructorParameters<typeof Access>[0]> = {}) =>
   });
 
 /** Kasa ekranı izinlerinden bilerek dışarıda bırakılanlar: onay, yönetim, rapor, cari, misafir geçmişi ve panel bildirimleri. */
-const POS_BUT_NOT_TILL = ['POS_APPROVE', 'POS_MANAGE', 'POS_REPORTS_VIEW', 'POS_ACCOUNT_MANAGE', 'POS_HUB_MANAGE', 'POS_ORDER_NOTIFY', 'POS_PAYMENT_NOTIFY', 'POS_GUEST_HISTORY'];
+const POS_BUT_NOT_TILL = ['POS_APPROVE', 'POS_MANAGE', 'POS_REPORTS_VIEW', 'POS_ACCOUNT_MANAGE', 'POS_HUB_MANAGE', 'POS_ORDER_NOTIFY', 'POS_PAYMENT_NOTIFY', 'POS_GUEST_HISTORY', 'POS_WIFI'];
 
 describe('kasa personelinin yetki tavanı', () => {
   it('hazır rollerden yalnız Personel verilebilir', () => {
@@ -99,9 +99,9 @@ describe('PIN oturumunun izinleri', () => {
     expect(PIN_PERMISSIONS.has('AI_USE')).toBe(false);
   });
 
-  it('kasa ekranının bütün izinleri sayılır; merkez kasa ve bildirim izinleri panel işidir', () => {
+  it('kasa ekranının bütün izinleri sayılır; merkez kasa, bildirim ve Wi-Fi izinleri panel işidir', () => {
     const left = PERMISSIONS.map(key).filter((p) => p.startsWith('POS_') && !PIN_PERMISSIONS.has(p)).sort();
-    expect(left).toEqual(['POS_HUB_MANAGE', 'POS_ORDER_NOTIFY', 'POS_PAYMENT_NOTIFY']);
+    expect(left).toEqual(['POS_HUB_MANAGE', 'POS_ORDER_NOTIFY', 'POS_PAYMENT_NOTIFY', 'POS_WIFI']);
   });
 
   it('daraltılan yetki hiçbir şey eklemez; birim, modül, şube kapaması ve sahiplik aynı kalır', () => {

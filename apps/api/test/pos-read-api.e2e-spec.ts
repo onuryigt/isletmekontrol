@@ -60,13 +60,14 @@ describe('POS veri aktarımı', () => {
     const hidden = await item('Gizli');
     await admin.put('/pos/menu/items/' + hidden + '/branches/' + branchId).send({ available: false }).expect(200);
     await admin.put('/pos/menu/items/' + tea + '/branches/' + branchId).send({ price: 3250 }).expect(200);
+    await admin.patch('/pos/menu/items/' + tea).send({ prepMinutes: 6 }).expect(200);
     const first = await get('pos/catalog').query({ branchId, limit: 1 }).expect(200);
     expect(first.headers['cache-control']).toBe('no-store');
     expect(first.body.items).toHaveLength(1);
     const next = await get('pos/catalog').query({ branchId, limit: 1, cursor: first.body.nextCursor }).expect(200);
     expect(next.body.nextCursor).toBeNull();
     expect([...first.body.items, ...next.body.items]).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: tea, branchId, listPrice: 32.5 }), expect.objectContaining({ id: water, listPrice: 30 }),
+      expect.objectContaining({ id: tea, branchId, listPrice: 32.5, prepMinutes: 6 }), expect.objectContaining({ id: water, listPrice: 30, prepMinutes: null }),
     ]));
     const person = await invite('Personel', [{ branchId }], 'Örnek Kasiyer');
     await api(person).post('/api-access/keys').send({ name: 'Yetkisiz', scope: 'POS_READ', branchIds: [branchId] }).expect(403);

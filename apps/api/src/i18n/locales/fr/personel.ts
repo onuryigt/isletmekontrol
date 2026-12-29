@@ -907,6 +907,9 @@ const sozluk: Record<string, string> = {
   "{adet} yeni görev": "{adet} nouvelles tâches",
   "{ad} izinli ama vardiyası duruyor": "{ad} est en congé mais a encore un service",
   "Vardiyayı kaldırın ya da başkasına verin.": "Supprimez le service ou confiez-le à une autre personne.",
+  "Hazır vardiya olmadığı için öneri yapılamadı. Önce hazır vardiya ekleyin.": "Aucune proposition possible, car il n’y a aucun créneau prédéfini. Ajoutez-en d’abord un.",
+  "Bu hafta için vardiya önerilemedi. Haftalık hedefi dolmayan kişi: {n}.": "Aucun créneau n’a pu être proposé pour cette semaine. Personnes sous leur objectif hebdomadaire : {n}.",
+  "Geri alınacak vardiya kalmadı.": "Il ne reste aucun créneau à annuler.",
 };
 
 export default sozluk;
