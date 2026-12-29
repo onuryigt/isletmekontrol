@@ -55,7 +55,7 @@ export interface VatLockPreview {
   cadence: 'MONTHLY' | 'QUARTERLY';
   pendingInvoices: number;
   locked: boolean;
-  totals: { output: number; input: number; invoiceCount: number; byRate: { side: 'OUT' | 'IN'; rate: number; base: number; vat: number }[] };
+  totals: { output: number; input: number; withheldSales?: number; withheldPurchases?: number; invoiceCount: number; byRate: { side: 'OUT' | 'IN'; rate: number; base: number; vat: number }[] };
   closes: { month: string; label: string; closed: boolean }[];
 }
 

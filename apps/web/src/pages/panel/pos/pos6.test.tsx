@@ -403,3 +403,34 @@ it('müşteri ekranı videosunda genel ayarlardaki dosya sınırını uygular', 
   expect(screen.getByText('Video en fazla 3 MB olabilir.')).toBeVisible();
   expect(screen.getByText('Slayt ekle')).toBeDisabled();
 });
+
+it('etikette serbest ölçü ve yön sınırlar içinde gider; eski sunucuda gönderilmez', async () => {
+  const menu = { categories: [], items: [{ id: 'a', name: 'Çorba', barcode: '001' }] };
+  const pdf = vi.fn(() => ({ ok: true }));
+  const { unmount } = panel(POS6_PATHS.labels, {
+    'GET /pos/labels/changed': { items: [{ menuItemId: 'a' }], size: '58x30' }, 'GET /pos/menu': menu,
+    'GET /pos/print-settings': { values: { labelSize: '58x30', labelOrientation: 'VERTICAL' }, labelLimits: { min: 20, max: 150, orientations: ['HORIZONTAL', 'VERTICAL'] } },
+    'POST /pos/labels/pdf': pdf,
+  });
+  // Son kullanılan ölçü hazır listede yok: "Özel ölçü" olarak dolu gelir.
+  expect(await screen.findByLabelText('En (mm)')).toHaveValue('58');
+  expect(screen.getByLabelText('Boy (mm)')).toHaveValue('30');
+  expect(screen.getByText(/barkodunu okutup deneyin/)).toBeVisible();
+  fireEvent.click(await screen.findByText(/Fiyatı değişenleri seç/));
+  fireEvent.change(screen.getByLabelText('En (mm)'), { target: { value: '19' } });
+  expect(screen.getByText('En ve boyu 20 ile 150 mm arasında tam sayı yazın.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'PDF indir' })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('En (mm)'), { target: { value: '58' } });
+  fireEvent.click(screen.getByRole('button', { name: 'PDF indir' }));
+  await waitFor(() => expect(pdf).toHaveBeenCalledWith(expect.objectContaining({ body: expect.objectContaining({ size: '58x30', orientation: 'VERTICAL' }) })));
+  unmount();
+
+  const old = vi.fn(() => ({ ok: true }));
+  panel(POS6_PATHS.labels, { 'GET /pos/labels/changed': { items: [{ menuItemId: 'a' }], size: '60x40' }, 'GET /pos/menu': menu, 'GET /pos/print-settings': { values: {} }, 'POST /pos/labels/pdf': old });
+  await screen.findByText(/\(1\)|seç \(1/);
+  fireEvent.click(screen.getByText(/Fiyatı değişenleri seç/));
+  expect(screen.queryByLabelText('Yazı yönü')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'PDF indir' }));
+  await waitFor(() => expect(old).toHaveBeenCalled());
+  expect((old.mock.calls as unknown as { body: object }[][])[0]![0]!.body).not.toHaveProperty('orientation');
+});
