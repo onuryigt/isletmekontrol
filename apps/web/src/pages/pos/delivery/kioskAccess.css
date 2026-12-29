@@ -18,7 +18,18 @@
 .kiosk-viewport { flex: 1; overflow: auto; overscroll-behavior: contain; container-type: size }
 .sales-kiosk .kiosk-viewport .p7.full { min-height: 100%; box-sizing: border-box }
 .sales-kiosk .p7.kiosk :is(img, video) { height: min(46cqh, 50dvh) }
-.sales-kiosk .kiosk-viewport .p7 .basket { max-height: 46cqh }
+/* Kısa alanda form ve sepeti iç içe kaydırma. Üye alanı normalde kendi 78dvh sınırını korur. */
+.sales-kiosk .p7 .basket:not(.member) { max-height: 46cqh }
+.sales-kiosk[data-low=true] .p7 .basket.member { max-height: 78cqh }
+.sales-kiosk .p7 .basket > .scroll { min-height: min(96px, 17dvh) }
+@container (max-height: 660px) {
+  .sales-kiosk .kiosk-viewport .p7 .basket.stack {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+  .sales-kiosk .p7 .basket > .scroll { min-height: auto; max-height: none; overflow: visible }
+}
 .sales-kiosk[data-large=true] .p7 { font-size: 21px }
 .sales-kiosk[data-large=true] .p7 :is(label, input, select, small, .hint, .tag, button) { font-size: 1em }
 .sales-kiosk[data-large=true] .p7 :is(h3, .amount) { font-size: 24px }
