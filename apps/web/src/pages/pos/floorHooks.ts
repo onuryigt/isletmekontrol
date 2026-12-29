@@ -108,6 +108,10 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
   const viewer = JSON.stringify([rt?.terminalId, membershipId]);
   const [saved, setSaved] = useState<{ viewer: string; value: FloorView; access?: CachedAccess; fromDisk?: boolean; interrupted?: boolean } | null>(null);
   const offline = !!rt?.offline;
+  const interruptions = useRef(0);
+  useEffect(() => {
+    if (offline) interruptions.current++;
+  }, [offline]);
   // Bağlantı geri geldiğinde ilk yeni plan gelene kadar eski görünümü genişletme.
   useEffect(() => {
     if (offline) setSaved(last => last && !last.interrupted ? { ...last, interrupted: true } : last);
@@ -141,8 +145,14 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
     const run = (async () => {
       try {
         // POS-10a: kesikken sunucu yoklanmaz; son bilinen masa planı.
-        if (rt?.offline && import.meta.env.VITE_IN_MEMORY_FLOOR !== '1') throw new TypeError('Çevrimdışı');
+        const inMemory = import.meta.env.VITE_IN_MEMORY_FLOOR === '1';
+        if (rt?.offline && !inMemory) throw new TypeError('Çevrimdışı');
+        const started = interruptions.current;
         const f = await api.floor();
+        // Kesinti öncesinde yola çıkan plan yeni bir bağlantı doğrulaması değildir.
+        if (!inMemory && (started !== interruptions.current || rt?.offline)) {
+          throw new TypeError('Plan alınırken bağlantı kesildi');
+        }
         refused.current.delete(viewer);
         clockRef.current = serverClock(f.serverNow, Date.now());
         setSaved({ viewer, value: f });

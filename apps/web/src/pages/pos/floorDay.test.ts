@@ -218,3 +218,32 @@ it('aynı ayardaki son plan tüm seçimler arşivlendiğinde sunucunun döndürd
   await act(() => vi.advanceTimersByTimeAsync(0));
   expect(result.current.floor?.areas).toEqual(current.areas);
 });
+
+it.each(['kesintide', 'bağlantı dönünce'])('kesintiden önce istenen plan %s gelirse yeni bölüm seçimini genişletmez', async when => {
+  const before = { ...floor, areas: [{ id: 'salon', tables: [] }, { id: 'teras', tables: [] }] };
+  runtime.snapshots.load.mockResolvedValueOnce(before);
+  let finish!: () => void;
+  const delayed = new Promise(resolve => { finish = () => resolve(before); });
+  const get = vi.fn().mockResolvedValueOnce(before).mockReturnValueOnce(delayed);
+  const api = { floor: get } as unknown as PosApi;
+  const { result, rerender } = renderHook(() => useFloor(api, live, vi.fn(), true, 'ali',
+    { areaIds: ['teras'], startAreaId: 'teras', version: '2' }));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  act(() => { void result.current.refresh(); });
+  runtime.offline = true;
+  rerender();
+  expect(result.current.floor?.areas.map(a => a.id)).toEqual(['teras']);
+  if (when === 'kesintide') await act(async () => finish());
+  runtime.offline = false;
+  rerender();
+  if (when === 'bağlantı dönünce') await act(async () => finish());
+  expect(result.current.floor?.areas.map(a => a.id)).toEqual(['teras']);
+  expect(runtime.snapshots.save).toHaveBeenCalledTimes(1);
+  expect(result.current.dayStatusStale).toBe(true);
+  expect(result.current.cached).toBe(true);
+  get.mockResolvedValueOnce({ ...before, settingsVersion: '2', areas: [before.areas[1]] });
+  await act(async () => { await result.current.refresh(); });
+  expect(result.current.floor?.areas.map(a => a.id)).toEqual(['teras']);
+  expect(result.current.dayStatusStale).toBe(false);
+  expect(result.current.cached).toBe(false);
+});
