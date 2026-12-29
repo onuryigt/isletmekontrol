@@ -738,6 +738,11 @@ describe('ödeme ekranı (POS-5)', () => {
 
   it('ödeme silme: sebep zorunlu, yönetici onayıyla aynı komut yeniden gider; geçmişte "Silindi"', async () => {
     const srv = payServer({ cfg: cfgOf({ autoCloseOnPaid: false }) });
+    let refreshed = false;
+    srv.routes['GET /pos/drawers/status'] = () => {
+      if (srv.cmds.at(-1)?.body.type === 'PAYMENT_VOID') refreshed = true;
+      return { open: true };
+    };
     renderPos(srv.routes);
     await addItems(srv, ['Tost']);
     await userEvent.click(screen.getByRole('button', { name: 'Ödeme ekranı' }));
@@ -767,6 +772,7 @@ describe('ödeme ekranı (POS-5)', () => {
     const hist = within(ps).getByRole('list', { name: 'Ödeme geçmişi' });
     expect(await within(hist).findByText('Silindi')).toBeInTheDocument();
     expect(within(ps).getByLabelText('Kalan')).toHaveTextContent('₺60,00');
+    await waitFor(() => expect(refreshed).toBe(true));
   });
 
   it.each(['TABLES', 'PIN'] as const)('masa kapandığında geri alındı mesajı yeni ekranda kalır (%s)', async afterPayment => {
@@ -806,6 +812,11 @@ describe('ödeme ekranı (POS-5)', () => {
   it('kasası sayılmış ödeme: silme ve düzeltme yerine tek düğmeyle iade edilir; kasa kapalıysa ne yapılacağı yazar', async () => {
     const till = { open: false };
     const srv = payServer({ cfg: cfgOf({ autoCloseOnPaid: false }), till });
+    let refreshed = false;
+    srv.routes['GET /pos/drawers/status'] = () => {
+      if (srv.cmds.at(-1)?.body.type === 'PAYMENT_RETURN') refreshed = true;
+      return { open: true };
+    };
     renderPos(srv.routes);
     await addItems(srv, ['Tost']);
     await userEvent.click(screen.getByRole('button', { name: 'Ödeme ekranı' }));
@@ -834,6 +845,7 @@ describe('ödeme ekranı (POS-5)', () => {
     expect(await within(hist).findByText('İade edildi')).toBeInTheDocument();
     expect(within(hist).queryByRole('button')).not.toBeInTheDocument();
     expect(within(ps).getByLabelText('Kalan')).toHaveTextContent('₺60,00');
+    await waitFor(() => expect(refreshed).toBe(true));
   });
 
   it('kasası sayılmış ödemenin iadesi onay isterse onay penceresi açılır, aynı iade PIN ile yeniden gider', async () => {
@@ -1234,6 +1246,11 @@ describe('kapanmış adisyon', () => {
 
   it('"Ödeme alındı" ekranından iade: sebep zorunlu, REFUND tam iade ve stoğa geri alma ile gider', async () => {
     const srv = payServer();
+    let refreshed = false;
+    srv.routes['GET /pos/drawers/status'] = () => {
+      if (srv.cmds.at(-1)?.body.type === 'REFUND') refreshed = true;
+      return { open: true };
+    };
     renderPos(srv.routes);
     await addItems(srv, ['Çay']);
     await userEvent.click(screen.getByRole('button', { name: /^Kredi kartı ile öde( |$)/ }));
@@ -1247,6 +1264,7 @@ describe('kapanmış adisyon', () => {
     expect(srv.cmds.at(-1)!.body.lines).toBeUndefined();
     expect(await screen.findByText(/Adisyon #12: iade alındı/)).toHaveTextContent('₺15,00');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ödeme alındı' })).toBeNull());
+    await waitFor(() => expect(refreshed).toBe(true));
   });
 
   it('iade sonrası masalara dönülse de iade sonucu görünür', async () => {

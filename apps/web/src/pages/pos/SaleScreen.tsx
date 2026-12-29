@@ -1195,7 +1195,13 @@ export function SaleScreen({
     readOnly,
     payAllowed,
     isDraft: (l) => (opsCtl.available ? opsCtl.isDraft(l) : false),
-    run: ticket.run,
+    run: async cmd => {
+      const result = await ticket.run(cmd);
+      // Yöntem düzeltmesinde eski veya yeni yöntem nakit olabilir.
+      if (cmd.type === 'PAYMENT_VOID' || cmd.type === 'PAYMENT_RETURN' ||
+          cmd.type === 'PAYMENT_EDIT' || cmd.type === 'PAYMENT_RESTORE') void rt.refreshDrawer();
+      return result;
+    },
     runPay: async (cmd, opts) => {
       const result = await ticket.runPay(cmd, directServer ? { ...opts, cashFallback: false } : opts);
       // Tam kapanışta paidDone, kuyrukta eşitleme yeniler.
@@ -1220,11 +1226,13 @@ export function SaleScreen({
       else setNotice(notice);
     },
     onRefunded: (t, result) => {
+      void rt.refreshDrawer();
       if (paid?.id !== t.id) return;
       if (settings.afterPayment !== 'PIN' && (settings.afterPayment === 'TABLES' || t.tableId) && onFloor) onFloorNotice?.(result);
       newSale();
     },
     onReopened: (t) => {
+      void rt.refreshDrawer();
       setPaid(null);
       setDrawer(null);
       ticket.switchTo(t);
