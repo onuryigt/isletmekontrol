@@ -7,6 +7,7 @@ import type { Ticket } from '../../../lib/pos';
 import { fmtMoney } from '../../../lib/format';
 import { PaymentDialog, type PayConfirm } from '../PaymentDialog';
 import { useLanguage } from '../terminalLanguage';
+import { categoryDiscountApplied } from '../categoryDiscount';
 import { cashRoom } from './cashRoom';
 import { TerminalWait } from './TerminalWait';
 import { buttonMethod, isExternalCard, type Method, payErrorText } from './paymentModel';
@@ -114,6 +115,8 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
               latest.current.valid(opened)) return opened;
           throw new UserError(t('İndirim için adisyon işlemlerini kullanın.', 'Use ticket actions for this discount.'));
         }
+        if (discount && categoryDiscountApplied(latest.current.deps.discountMenu, opened.lines, discount) &&
+            latest.current.valid(opened)) return opened;
         if (step.type === 'SERVICE_CHARGE' && (!ops || ops.policy.serviceChargeType === 'NONE' || opened.needsGuestCount)) {
           throw new UserError(t('Servis ücreti ayarlarını kontrol edin.', 'Check service charge settings.'));
         }

@@ -404,7 +404,7 @@ const meal = { id: 'meal', name: 'Öğlen', scope: 'TICKET', type: 'PERCENT', va
 const discounted = { ...ticket, version: 6, total: 4500, discount: {
   name: meal.name, type: meal.type, value: meal.value, amount: 500, reason: null, byName: 'Kasiyer',
 } };
-async function beforePayment(first: PayButton['steps'][number], initial = ticket, canDiscount = true, closed = false, definition: OpsDiscount = meal) {
+async function beforePayment(first: PayButton['steps'][number], initial = ticket, canDiscount = true, closed = false, definition: OpsDiscount = meal, discountMenu?: PaymentDeps['discountMenu']) {
   const onDrawer = vi.fn();
   const runPay = vi.fn();
   const run = vi.fn().mockResolvedValue(ticket);
@@ -414,7 +414,7 @@ async function beforePayment(first: PayButton['steps'][number], initial = ticket
   ops.policy.serviceChargeType = 'PERCENT';
   const deps = { api: { drawer: { get: vi.fn().mockResolvedValue({ open: !closed }) } },
     cashierId: 'm1', methods: [{ id: 'cash', kind: 'CASH', name: 'Nakit' }], ops, staff: { name: 'Kasiyer' },
-    server: initial, settings: { payButtons: [{ name: 'Menü', steps: [first, { type: 'PAY', paymentMethodId: 'cash' }] }] },
+    server: initial, discountMenu, settings: { payButtons: [{ name: 'Menü', steps: [first, { type: 'PAY', paymentMethodId: 'cash' }] }] },
     online: true, busy: false, readOnly: false, payAllowed: true, isDraft: () => false, run, runPay,
     adopt: vi.fn(), notify, onFatal: () => false, onPaid: vi.fn(),
   } as unknown as PaymentDeps;
@@ -558,5 +558,58 @@ it('kategori indirimi ödeme düğmesinde yalnız tanım kimliğiyle uygulanır 
   expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
   update({ server: next });
   expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '40,00');
+  expect(runPay).not.toHaveBeenCalled();
+});
+
+const drinksMenu = {
+  items: [{ id: 'coffee', categoryId: 'hot' }, { id: 'toast', categoryId: 'food' }],
+  categories: [{ id: 'hot', parentId: 'drinks' }, { id: 'drinks' }, { id: 'food' }],
+};
+const drinksCut = { ...meal, value: 0, name: 'İçecek 50', categoryRates: [{ categoryId: 'drinks', value: 5000 }] };
+const coffee = { ...ticket.lines[0], menuItemId: 'coffee', total: 6000 };
+const toast = { ...coffee, id: 'toast', name: 'Tost', menuItemId: 'toast', total: 9000 };
+const reducedCoffee = { ...coffee, discount: { ...discounted.discount, name: drinksCut.name, value: 5000, amount: 3000 } };
+const drinksStep = { type: 'DISCOUNT', discountId: 'meal' } as const;
+
+it('kategori indirimi sonrası nakitten vazgeçip aynı düğmeye basınca 120 TL ile devam eder', async () => {
+  const { update, run, runPay } = await beforePayment(drinksStep, { ...ticket, total: 15000, lines: [coffee, toast] }, true, false, drinksCut, drinksMenu);
+  const next = { ...ticket, version: 6, total: 12000, lines: [reducedCoffee, toast] };
+  run.mockResolvedValue(next);
+  const accept = await screen.findByRole('button', { name: 'Devam et' });
+  await act(async () => { fireEvent.click(accept); });
+  update({ server: next });
+  const cash = await screen.findByLabelText('Alınan nakit');
+  expect(cash).toHaveAttribute('placeholder', '120,00');
+  await act(async () => { fireEvent.click(within(cash.closest<HTMLElement>('[role="dialog"]')!).getByRole('button', { name: 'Vazgeç' })); });
+  await waitFor(() => expect(screen.queryByLabelText('Alınan nakit')).toBeNull());
+  fireEvent.click(await screen.findByRole('button', { name: 'Menü' }));
+  expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '120,00');
+  expect(run.mock.calls.filter(([cmd]) => cmd.type === 'DISCOUNT')).toHaveLength(1);
+  expect(runPay).not.toHaveBeenCalled();
+});
+
+it.each(['yeni kahve', 'menüde olmayan ürün', 'oran değişti', 'başka indirim'])('kategori indirimi kısayolu yeniden sunucu onayı ister (%s)', async scenario => {
+  const row = scenario === 'oran değişti' ? { ...reducedCoffee, discount: { ...reducedCoffee.discount, value: 2000 } }
+    : scenario === 'başka indirim' ? { ...reducedCoffee, discount: { ...reducedCoffee.discount, name: 'Başka' } } : reducedCoffee;
+  const added = scenario === 'yeni kahve' || scenario === 'menüde olmayan ürün'
+    ? [{ ...coffee, id: 'new', menuItemId: scenario === 'yeni kahve' ? 'coffee' : 'gone' }] : [];
+  const { runPay } = await beforePayment(drinksStep, { ...ticket, lines: [row, toast, ...added], total: 12000 + added.length * 6000 }, true, false, drinksCut, drinksMenu);
+  expect(await screen.findByRole('button', { name: 'Devam et' })).toBeVisible();
+  expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  expect(runPay).not.toHaveBeenCalled();
+});
+
+it('kategori indirimi yeni kahvede bir kez uygulanır, önceki kahveye ikinci indirim yapılmaz', async () => {
+  const added = { ...coffee, id: 'new' };
+  const initial = { ...ticket, version: 7, lines: [reducedCoffee, toast, added], total: 18000 };
+  const { update, run, runPay } = await beforePayment(drinksStep, initial, true, false, drinksCut, drinksMenu);
+  const accept = await screen.findByRole('button', { name: 'Devam et' });
+  const next = { ...initial, version: 8, lines: [reducedCoffee, toast, { ...reducedCoffee, id: 'new' }], total: 15000 };
+  run.mockResolvedValue(next);
+  await act(async () => { fireEvent.click(accept); });
+  expect(run.mock.calls.filter(([cmd]) => cmd.type === 'DISCOUNT')).toEqual([[drinksStep]]);
+  expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  update({ server: next });
+  expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '150,00');
   expect(runPay).not.toHaveBeenCalled();
 });

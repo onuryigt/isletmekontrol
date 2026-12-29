@@ -1173,6 +1173,7 @@ export function SaleScreen({
   const directCard = online && !ticket.queued && ticket.server && !ticket.server.localOnly &&
     rt.hub.directCard && !rt.hub.unsettledTicket(ticket.server);
   const payments = usePayments({
+    discountMenu: verifiedMenu,
     currency: pkg?.terminal.currency,
     currencyRates: verifiedMenu?.currencyRates,
     refreshRates: refreshPkg,
