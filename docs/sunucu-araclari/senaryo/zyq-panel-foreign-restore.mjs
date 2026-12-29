@@ -1,0 +1,41 @@
+/** Panelde silinen döviz ödemesini geri alma: döviz, kur ve para üstü aynen döner; onay açıkken fiş değişirse yazılmaz. */
+import { randomUUID } from 'node:crypto';
+import { sql } from '../lib/db.mjs';
+import { call, ownerApi, terminalApi } from '../lib/http.mjs';
+import { addItem, deviceToken, enterPin, noPendingLines, openTable, pair, sleep, until } from '../lib/pos.mjs';
+import { PASSWORD, seed } from '../lib/seed.mjs';
+async function addManager(api, branchId) {
+  const role = (await api.get('/roles')).find((r) => r.name === 'Şube Müdürü');
+  const invite = await api.post('/invitations', { email: `e2e-mudur.${Date.now()}@ornek.test`, roleId: role.id, units: [{ branchId }] });
+  const joined = await call('POST', '/invitations/accept', { body: { token: invite.token, fullName: 'Mine Müdür', password: PASSWORD, acceptTerms: true, acceptPrivacyNotice: true }, expect: 200 });
+  await api.put(`/pos/staff/${joined.membershipId}/pin`, { pin: '8642' });
+  return { id: joined.membershipId, name: 'Mine Müdür', pin: '8642' };
+}
+export default { name: 'zyq', title: 'Panelde silinen döviz ödemesi', timeoutMs: 200_000, async run(t) {
+  const { owner, items, terminals: [terminal] } = await seed(); const api = ownerApi(owner); const m = await addManager(api, owner.branchId);
+  const kur = (rate) => api.put('/pos-admin/currency-rates', { businessId: owner.businessId, rates: [{ code: 'EUR', rate }] }); await kur(44.255);
+  const { page: p } = await t.newDevice('Kasa'); const oku = async (l) => (await l.innerText()).replace(/\s+/g, ' ');
+  await pair(p, terminal.code); const device = await deviceToken(p); let ta = terminalApi(device); ta = terminalApi(device, await ta.login(m.id, m.pin)); await ta.ensureDrawer();
+  const nakit = (await sql("SELECT id FROM pos_payment_methods WHERE business_id=$1 AND kind='CASH'", [owner.businessId]))[0].id; const tost = items.Tost.id ?? items.Tost;
+  const odeme = (k) => sql('SELECT id, amount a, status s, tendered t, change ch, foreign_amount fa, foreign_rate fr FROM pos_ticket_payments WHERE ticket_id=$1 ORDER BY created_at', [k]);
+  const adisyon = async (k) => (await sql('SELECT status, total, paid_total, version FROM pos_tickets WHERE id=$1', [k]))[0];
+  const fis = async (masa, foreign, amount) => { const tid = (await sql('SELECT id FROM pos_tables WHERE branch_id=$1 AND name=$2', [owner.branchId, masa]))[0].id; const { ticket } = await ta.post('/pos/tickets', { clientOpId: randomUUID(), tableId: tid }); await ta.cmd(ticket.id, { type: 'ADD_ITEM', menuItemId: tost, quantity: 1 }); await ta.cmd(ticket.id, { type: 'PAY', paymentMethodId: nakit, amount, mode: 'AMOUNT', foreign }); if (amount < 9000) await ta.cmd(ticket.id, { type: 'PAY', paymentMethodId: nakit, amount: 9000 - amount, tendered: 9000 - amount, mode: 'AMOUNT' });
+    await api.post(`/pos-admin/tickets/${ticket.id}/reopen`, { reason: 'Ödeme düzeltme' }); const [o] = await odeme(ticket.id); await api.post(`/pos-admin/tickets/${ticket.id}/payments/${o.id}/void`, { reason: 'Yanlış yöntem' }); return ticket.id; };
+  const a = await fis('Masa 1', { code: 'EUR', amount: 300, rate: 44.255 }, 9000); const b = await fis('Masa 2', { code: 'EUR', amount: 100, rate: 44.255 }, 4426); const c = await fis('Masa 3', { code: 'EUR', amount: 100, rate: 44.255 }, 4426);
+  t.log('önce ' + JSON.stringify([await adisyon(a), await odeme(a), await adisyon(b), await odeme(b)])); await kur(50);
+  const { page: q } = await t.newDevice('Panel', { contextOptions: { viewport: { width: 1366, height: 900 } } }); q.setDefaultTimeout(9000); q.on('pageerror', (e) => t.log('PANEL HATASI ' + e.message));
+  await q.goto('/giris'); await q.getByLabel(/E-posta/).fill(owner.email); await q.getByLabel(/^Parola/).first().fill(PASSWORD); await q.getByRole('button', { name: 'Giriş yap' }).click(); await sleep(2500);
+  let n = 0; q.on('request', (r) => { if (/payments\/.*\/restore/.test(r.url()) && r.method() === 'POST') n++; }); const geri = q.getByRole('button', { name: /ödemesini geri al/ });
+  const ac = async (masa) => { await q.goto('/panel/fisler'); await sleep(2500); await q.getByRole('button', { name: 'Sonra', exact: true }).click({ timeout: 1500 }).catch(() => {}); await q.keyboard.press('Escape'); await q.locator('tbody tr').filter({ hasText: masa }).first().click({ position: { x: 60, y: 12 } }); await sleep(1800); if (!await geri.count()) { await q.locator('tbody tr').filter({ hasText: masa }).first().getByText(/^\d$/).first().click().catch(() => {}); await sleep(1800); } };
+  for (const [ad, masa, k] of [['tam €3', 'Masa 1', a], ['kısmi €1', 'Masa 2', b]]) { n = 0; await ac(masa); t.log(`${ad} düğme ${await geri.count()}`); await geri.first().click(); await sleep(400); t.log('pencere ' + (await oku(q.getByRole('dialog').last())).slice(0, 330)); await q.screenshot({ path: `${process.env.OUT}-zyq-${masa.slice(-1)}.png` }); await q.getByRole('button', { name: 'Geri al', exact: true }).last().dblclick(); await sleep(2500); await q.screenshot({ path: `${process.env.OUT}-zyq-${masa.slice(-1)}s.png` }); t.log(`${ad} istek ${n}, uyarı ${await q.getByText(/Ödeme doğrulanamadı/).count()} ` + JSON.stringify([await adisyon(k), await odeme(k)])); }
+  // Onay açıkken kasa fişe ürün ekler: eski onay yazmaz ya da fişi yeniden gösterir
+  n = 0; await ac('Masa 3'); await geri.first().click(); await sleep(300); await ta.cmd(c, { type: 'ADD_ITEM', menuItemId: tost, quantity: 1 }); await q.getByRole('button', { name: 'Geri al', exact: true }).last().click().catch(() => t.log('onay kapandı')); await sleep(2500); await q.screenshot({ path: `${process.env.OUT}-zyq-3.png` }); t.log(`araya giren istek ${n}, uyarı ${await q.getByText(/Ödeme doğrulanamadı/).count()} ` + JSON.stringify([await adisyon(c), await odeme(c)]));
+  // Aynı fişi iki yönetici açar: onay beklerken fiş değişir. Eski onay hiçbir şey yazmaz, tazelenen fişte yeniden denenir.
+  const d = await fis('Masa 4', { code: 'EUR', amount: 100, rate: 50 }, 5000); const [od] = await odeme(d); await ac('Masa 4');
+  await geri.first().click(); await sleep(300); await api.post(`/pos-admin/tickets/${d}/payments/${od.id}/restore`, {}); await api.post(`/pos-admin/tickets/${d}/reopen`, { reason: 'Ödeme düzeltme' }).catch(() => {}); await api.post(`/pos-admin/tickets/${d}/payments/${od.id}/void`, { reason: 'Yanlış yöntem' });
+  const once = await adisyon(d); n = 0; await q.getByRole('button', { name: 'Geri al', exact: true }).last().click().catch(() => t.log('onay kapandı')); await sleep(2500); await q.screenshot({ path: `${process.env.OUT}-zyq-4.png` }); t.log(`eski onayla geri alma: istek ${n}, uyarı ${await q.getByText(/Ödeme doğrulanamadı/).count()}, yazılmadı ${JSON.stringify(once) === JSON.stringify(await adisyon(d))} ${(await odeme(d))[0].s}`);
+  await geri.first().click(); await sleep(300); await q.getByRole('button', { name: 'Geri al', exact: true }).last().click(); await sleep(2500); t.log('tazelenince ' + JSON.stringify([await adisyon(d), (await odeme(d)).map((x) => x.s)]) + ' uyarı ' + await q.getByText(/Ödeme doğrulanamadı/).count());
+  await api.post(`/pos-admin/tickets/${d}/reopen`, { reason: 'Ödeme düzeltme' }); await ac('Masa 4'); const sil = q.getByRole('button', { name: /ödemesini sil$/ }); if (!await sil.count()) { await q.reload(); await sleep(2500); await ac('Masa 4'); }
+  await sil.first().click(); await sleep(400); await q.getByRole('dialog').last().getByRole('combobox', { name: /Sebep/ }).click(); await q.getByRole('option', { name: 'Yanlış yöntem' }).click(); await q.screenshot({ path: `${process.env.OUT}-zyq-5.png` }); await ta.cmd(d, { type: 'ADD_ITEM', menuItemId: tost, quantity: 1 }); await sleep(300); await q.getByRole('dialog').last().getByRole('button', { name: /sil/i }).last().click(); await sleep(2500); await q.screenshot({ path: `${process.env.OUT}-zyq-6.png` }); t.log(`eski onayla silme: uyarı ${await q.getByText(/Ödeme doğrulanamadı/).count()} ` + JSON.stringify([await adisyon(d), (await odeme(d)).map((x) => x.s)]) + ' pencere ' + await q.getByRole('dialog').count());
+  t.log('gövdesiz istek ' + await call('POST', `/pos-admin/tickets/${d}/payments/${od.id}/restore`, { token: owner.token ?? owner.accessToken, accountId: owner.accountId, account: owner.accountId }).then(() => 'yazdı', (e) => e.message.slice(0, 160)));
+} };
