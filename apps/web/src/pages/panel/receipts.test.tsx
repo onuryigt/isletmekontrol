@@ -985,6 +985,66 @@ describe('POS fişi: panelden düzeltme (POS-5)', () => {
     expect(open.api.find('POST', `/pos-admin/tickets/${TICKET}/lines/l1/remove`)[0].body).toEqual({ reason: 'Müşteri vazgeçti', reasonNote: null, quantity: 1 });
   });
 
+  const deletedPayment = { id: 'old', kind: 'CASH', name: 'Nakit', status: 'VOIDED', source: 'PANEL', amount: 2_000 };
+  const restorePath = `/pos-admin/tickets/${TICKET}/payments/old/restore`;
+  const bySale = `GET /pos-admin/tickets/by-sale/${SALE_P}`;
+  const restoreName = 'Nakit ödemesini geri al';
+  const beforeRestore = { ...ticket().ticket, version: 7, payments: [...ticket().ticket.payments, deletedPayment] };
+
+  it('silinen ödeme önce onay ister, çift tıklamada tek kayıt geri gelir ve fiş yenilenir', async () => {
+    let current = beforeRestore;
+    const user = userEvent.setup();
+    const { api } = renderApp(`/panel/fisler?fis=${SALE_P}`, { ...signedIn, routes: posRoutes({
+      [bySale]: () => ticket({ ticket: current }),
+      [`POST ${restorePath}`]: () => {
+        current = { ...beforeRestore, version: 8, paidTotal: 8_000, remaining: 2_000,
+          payments: [...ticket().ticket.payments, { ...deletedPayment, status: 'SUCCESS' }] };
+        return { ticket: current };
+      },
+    }) });
+    await user.click(await screen.findByRole('button', { name: restoreName }));
+    const dialog = await screen.findByRole('dialog', { name: 'Silinen ödeme geri alınsın mı?' });
+    expect(dialog).toHaveTextContent('tekrar para alınmayacak');
+    expect(api.find('POST', restorePath)).toHaveLength(0);
+    await user.dblClick(within(dialog).getByRole('button', { name: 'Geri al' }));
+    await waitFor(() => expect(screen.queryByText('Silinen ödeme geri alınsın mı?')).not.toBeInTheDocument());
+    expect(api.find('POST', restorePath)).toHaveLength(1);
+    expect(api.find('POST', restorePath)[0].body).toEqual({});
+    expect(api.find('GET', bySale.slice(4)).length).toBeGreaterThan(1);
+    expect(screen.queryByRole('button', { name: restoreName })).not.toBeInTheDocument();
+  });
+
+  it('ürünler değişmişse geri alma hatasını gösterir ve eski onayı kapatır', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`/panel/fisler?fis=${SALE_P}`, { ...signedIn, routes: posRoutes({
+      [bySale]: ticket({ ticket: beforeRestore }),
+      [`POST ${restorePath}`]: () => reply(409, { code: 'POS_PAYMENT_LINES_CHANGED', message: 'Ödeme kalemleri değişmiş.' }),
+    }) });
+    await user.click(await screen.findByRole('button', { name: restoreName }));
+    const dialog = await screen.findByRole('dialog', { name: 'Silinen ödeme geri alınsın mı?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Geri al' }));
+    await screen.findByText(/Ödeme kalemleri değişmiş/);
+    expect(screen.queryByText('Silinen ödeme geri alınsın mı?')).not.toBeInTheDocument();
+    expect(api.find('POST', restorePath)).toHaveLength(1);
+  });
+
+  it.each([
+    { panel: { ...ticket().panel, closingLocked: true } },
+    { panel: { ...ticket().panel, can: { ...ticket().panel.can, addPayment: false } } },
+    { panel: { ...ticket().panel, can: { ...ticket().panel.can, voidPayment: false } } },
+    { ticket: { ...beforeRestore, status: 'PAID' } },
+    { ticket: { ...beforeRestore, pendingTotal: 500 } },
+    { ticket: { ...beforeRestore, payments: [{ ...deletedPayment, amount: 4_001 }] } },
+    { ticket: { ...beforeRestore, payments: [{ ...deletedPayment, source: 'TERMINAL' }] } },
+    { ticket: { ...beforeRestore, payments: [{ ...deletedPayment, refundedAmount: 1 }] } },
+  ])('uygun olmayan ödemeye geri al göstermez (%#)', async (over) => {
+    renderApp(`/panel/fisler?fis=${SALE_P}`, { ...signedIn, routes: posRoutes({
+      [bySale]: ticket({ ticket: beforeRestore, ...over }),
+    }) });
+    await screen.findByText('Satış ekranı adisyonu #57');
+    expect(screen.queryByRole('button', { name: restoreName })).not.toBeInTheDocument();
+  });
+
   it('ödeme silmek onay isterse onay penceresi açılır; aynı silme başka yetkilinin PIN\'iyle yeniden gider', async () => {
     const user = userEvent.setup();
     const path = `/pos-admin/tickets/${TICKET}/payments/p1/void`;

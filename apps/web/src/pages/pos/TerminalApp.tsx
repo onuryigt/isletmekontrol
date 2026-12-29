@@ -65,6 +65,7 @@ export function TerminalApp({
   live,
   onFatal,
   onLock,
+  onPinRestoreNotice,
   onDayEnd,
   idleMs,
   retryDelays,
@@ -76,6 +77,7 @@ export function TerminalApp({
   live: LiveHub;
   onFatal(err: unknown): boolean;
   onLock(): void;
+  onPinRestoreNotice?(message: string): void;
   onDayEnd(request: Promise<Count>, staffEnded?: boolean, recheck?: () => Promise<unknown>): Promise<void>;
   /** Testler için hareketsizlik süresi; verilmezse terminal ayarı. */
   idleMs?: number;
@@ -482,11 +484,14 @@ export function TerminalApp({
   );
   const firstTool = useRef(destination === 'tasks' || destination === 'shift' ? destination : undefined);
   useEffect(() => { firstTool.current = undefined; }, []);
+  const [refundFor, setRefundFor] = useState<string>();
+  const allowLoose = settings.looseRefund && canTakePayment(cfg.role) && opsState.ops?.can.takePayment === true;
   const [wasteFor, setWasteFor] = useState<string>();
   const wasteScope = home.terminal.id + ':' + membershipId;
   const shell = useMemo<PosShell>(
     () => ({
       deliveryShortcut: settings.deliveryShortcut,
+      onLooseRefund: allowLoose ? () => setRefundFor(wasteScope) : undefined,
       onWaste: () => setWasteFor(wasteScope),
       onDrawer: canTakePayment(cfg.role) ? setDrawerView : undefined,
       onHistory: canHistory ? () => setHistoryOpen(true) : undefined,
@@ -496,7 +501,7 @@ export function TerminalApp({
       } : undefined,
       canManage: !!cfg.can?.manage, status, bridgeName: cfg.bridge?.name ?? null,
     }),
-    [wasteScope, cfg.role, cfg.can?.manage, status, cfg.bridge, settings.deliveryShortcut, tz, canHistory, allowDates],
+    [allowLoose, wasteScope, cfg.role, cfg.can?.manage, status, cfg.bridge, settings.deliveryShortcut, tz, canHistory, allowDates],
   );
 
   // POS-4b: masa planından taşıma/birleştirme (menü ve sürükle-bırak); yetkiler işlem ayarından.
@@ -541,6 +546,9 @@ export function TerminalApp({
     <OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}>
     <KitchenEvents api={api} settings={settings}>
       <InterruptedPayment rt={rt} terminalId={home.terminal.id} member={membershipId} />
+      {allowLoose && refundFor === wasteScope && <WasteDialog key={'refund:' + wasteScope} refund scope={wasteScope} api={api} settings={settings}
+        online={online} onFatal={onFatal} onClose={() => setRefundFor(undefined)}
+        onSearch={shell.onHistorySearch && (() => { setRefundFor(undefined); shell.onHistorySearch?.(); })} />}
       {wasteFor === wasteScope && <WasteDialog key={wasteScope} scope={wasteScope} api={api} settings={settings}
         online={online} onFatal={onFatal} onClose={() => setWasteFor(undefined)} />}
       {drawerView && <Drawer openingPresets={settings.openingPresets} initial={drawerView} api={api} memberId={membershipId} dismiss={() => setDrawerView(undefined)} lock={onLock} onDayEnd={onDayEnd}/>}
@@ -619,6 +627,7 @@ export function TerminalApp({
           initialTicket={view.ticket}
           onFloor={tableSales ? goFloor : undefined}
           onFloorNotice={setNotice}
+          onPinRestoreNotice={onPinRestoreNotice}
         />
       )}
       </ServiceNotices>

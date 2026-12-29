@@ -57,7 +57,7 @@ export function ControlSettingsCard({ businessId }: { businessId: string }) {
               </TextField>
             </Grid>
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-              <TextField fullWidth size="small" type="number" label={t('Vade hatırlatması (gün önce)')} error={parsed.dueReminderDays === null} helperText={t('Taksit ve ödeme sözü için bildirim; 0: vade günü (en çok 14).')} value={form.dueReminderDays} disabled={!manage} onChange={(e) => setForm({ ...form, dueReminderDays: e.target.value })} />
+              <TextField fullWidth size="small" type="number" label={t('Vade hatırlatması (gün önce)')} error={parsed.dueReminderDays === null} helperText={t('Taksit, ödeme sözü ve alış faturası için bildirim; 0: vade günü (en çok 14).')} value={form.dueReminderDays} disabled={!manage} onChange={(e) => setForm({ ...form, dueReminderDays: e.target.value })} />
             </Grid>
           </Grid>
           <Stack spacing={0.5}>

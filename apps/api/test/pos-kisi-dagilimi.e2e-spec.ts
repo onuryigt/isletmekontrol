@@ -38,6 +38,21 @@ describe('kişi dağılımı', () => {
     await run(t, { type: 'DISCARD' });
   });
 
+  it('kişi başı ücrette sorulan ayrım aynı istekte yazılır; yanlış toplam geri çevrilir', async () => {
+    const policy = (body: object) => k.kit.api(k.A).put('/pos/ops/policy').send({ businessId: k.A.businessId, serviceChargeAuto: false, serviceChargeOrderTypes: ['DINE_IN'], allowedDiscountRates: [], onlyDefinedDiscounts: false, ...body }).expect(200);
+    await policy({ serviceChargeType: 'PER_GUEST', serviceChargeValue: 500 });
+    let t = (await open({ tableId: tables[0] })).body.ticket;
+    t = (await run(t, { type: 'ADD_ITEM', menuItemId: k.items.cay })).ticket;
+    expect((await run(t, { type: 'SERVICE_CHARGE', serviceCharge: 'APPLY', guestCount: 4, guests: { women: 1, men: 2 } }, 400)).code).toBe('POS_GUEST_MIX_INVALID');
+    t = (await run(t, { type: 'SERVICE_CHARGE', serviceCharge: 'APPLY', guests: { women: 1, men: 2 } })).ticket;
+    expect(t).toMatchObject({ guestCount: 3, guests: { women: 1, men: 2, children: 0 }, serviceChargeTotal: 1_500 });
+    // Yalnız toplam gelirse eskisi gibi: sayı değişince ayrım silinir.
+    t = (await run(t, { type: 'SERVICE_CHARGE', serviceCharge: 'APPLY', guestCount: 4 })).ticket;
+    expect(t).toMatchObject({ guestCount: 4, guests: null, serviceChargeTotal: 2_000 });
+    await run(t, { type: 'CANCEL_TICKET', note: 'Deneme' });
+    await policy({ serviceChargeType: 'NONE', serviceChargeValue: 0 });
+  });
+
   it('birleştirme toplar, geri alma eskiyi getirir; rapor yalnız girilenleri sayar', async () => {
     const plain = await covers();
     expect(JSON.stringify(plain.sections)).not.toContain('Kişi türü');

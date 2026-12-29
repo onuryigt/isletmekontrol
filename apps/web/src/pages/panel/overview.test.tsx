@@ -158,6 +158,29 @@ describe('genel bakış ekranı', () => {
     },
   });
 
+  it('uyarının dayandığı fişler ve reçeteler isteyince açılır; yapan bilinmiyorsa fişi açan yerine yazılmaz', async () => {
+    const receipt = { kind: 'TREAT' as const, saleId: 's1', ticketId: 't1', receiptNo: '42', tableName: 'Masa 1', personName: null, staffName: 'Ali Kasa', at: '2026-12-11T09:40:00Z', minutes: null, amount: 30_000, currency: 'EUR', reason: 'İşletme ikramı', link: '/panel/fisler?fis=s1' };
+    const full: TodayOverview = {
+      ...todayData(),
+      attentionDetail: true,
+      attention: { total: 2, items: [
+        { id: 'a', kind: 'POS_TREAT_RATE', severity: 'warning', branchId: BRANCH_ID, branchName: 'Kadıköy', at: '', link: '/panel/satis-ekrani/kasa', data: { ratio: 23.1 }, receipts: { total: 14, items: [receipt, { ...receipt, saleId: 's2', receiptNo: '43', personName: 'Mine Müdür', link: null }] } },
+        { id: 'r', kind: 'RECIPE_UNIT', severity: 'warning', branchId: null, branchName: null, at: '', link: '/panel/stok/receteler', data: { count: 1, recipeName: 'Latte', businessName: 'Kafe' },
+          recipes: { total: 1, items: [{ recipeId: 'l', recipeName: 'Latte', recipeKind: 'MENU', optionName: null, productId: 'p', productName: 'Süt', quantity: 200, unit: 'ml', stockUnit: 'kg', reason: 'FAMILY' }] } },
+      ] },
+    };
+    const { api } = renderApp('/panel', { ...signedIn, routes: { ...routes(overview()), 'GET /overview/today': (req: { query: URLSearchParams }) => (req.query.get('detail') === 'true' ? full : { ...todayData(), attentionDetail: false }) } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Fişleri göster (14)' }));
+    expect(screen.getByRole('link', { name: '€300,00 · Masa 1 · Fiş 42' })).toHaveAttribute('href', '/panel/fisler?fis=s1');
+    expect(screen.getByText(/^yapan bilinmiyor · Fişi açan: Ali Kasa/)).toBeInTheDocument();
+    expect(screen.getByText(/^İkram eden: Mine Müdür/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Fiş 43/ })).not.toBeInTheDocument();
+    expect(screen.getByText('ve 12 fiş daha')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Satırları göster (1)' }));
+    expect(screen.getByText('Latte: Süt ml olarak girilmiş, ürünün stok birimi kg.')).toBeInTheDocument();
+    expect(api.find('GET', '/overview/today').map((c) => c.query.get('detail'))).toEqual([null, 'true']);
+  });
+
   it('bugünün cirosunu, aynı saate kadarki karşılaştırmayı, hedefi, dikkat listesini ve şubeleri gösterir', async () => {
     const o = overview({
       target: {
@@ -449,6 +472,20 @@ describe('günün ekibi ve satış eğilimi', () => {
     expect(order).toEqual(['Berk Can', 'Ayşe Kara', 'Ali Demir', 'Deniz Ak', 'Ece Su']);
     expect(teamSummary(teamDay())).toBe('5 vardiya · 4 kişi içeride · 1 molada · 1 gelmedi · 1 geç · 1 izinli · 1 plansız giriş');
     expect(teamSummary(teamDay({ shifts: [], unplanned: [], counts: { planned: 0, working: 0, onBreak: 0, late: 0, notArrived: 0, absent: 0, onLeave: 0, unplanned: 0 } }))).toBe('Bugün için vardiya yazılmamış');
+  });
+
+  it('molayı aşan yazıyla ayrılır ve öne gelir; biten görevler notuyla görünür', async () => {
+    const over = teamShift({ personName: 'Zeki Uz', state: 'ON_BREAK', break: { startedAt: '2026-12-11T09:00:00Z', limitMinutes: 15, over: true, overMinutes: 25 } });
+    expect(shiftBadge(over)).toEqual({ status: 'critical', label: 'Molada, 25 dakika aştı' });
+    expect(sortShifts([...teamDay().shifts!, over]).map((x) => x.personName).indexOf('Zeki Uz')).toBe(1);
+    const completed = [1, 2, 3, 4].map((n) => ({ id: `k${n}`, title: `İş ${n}`, branchName: 'Moda', completedAt: '2026-12-11T08:10:00Z', completedByName: n === 1 ? null : 'Mine Müdür', note: n === 1 ? 'Dolap 4 derece' : null }));
+    renderApp('/panel', { ...signedIn, routes: routes(teamDay({ tasks: { ...teamDay().tasks!, completed } })) });
+    const list = await screen.findByRole('list', { name: 'Biten görevler' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(3);
+    expect(within(list).getByText('Dolap 4 derece')).toBeInTheDocument();
+    expect(within(list).getByText('Hesaptan ayrılan kişi · Moda')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '1 görev daha' }));
+    expect(within(list).getAllByRole('listitem')).toHaveLength(4);
   });
 
   it('dönem aralığı seçilen güne göre', () => {

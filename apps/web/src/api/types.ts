@@ -127,6 +127,8 @@ export interface MyAccess {
     statusReason?: StatusReason | null;
     trialEndsAt: string | null;
     accessEndsAt?: string | null;
+    /** Abonelik yenileme ödemesi alınamadı; `until` gününe kadar alınmazsa hesap salt okunur olur (yalnız hesap sahibine). */
+    paymentDue?: { until: string | null } | null;
     /** İşletme türü; panel menüsü buna göre çizilir. Eski sunucu göndermezse her şey görünür. */
     businessModel?: BusinessModel;
     /** Panel dili: hesabın varsayılanı ve kişilerin seçebileceği diller (eski sunucu göndermez). */
@@ -209,6 +211,10 @@ export interface Branch {
   /** Eski sunucuda yoktur. */
   city?: string | null;
   district?: string | null;
+  /** Yalnız `summary=true` yanıtında ve satış görme yetkisinde; `null`: hiç satış yok. */
+  lastSaleAt?: string | null;
+  /** Yalnız `summary=true` yanıtında ve hesap sahibine; bütün şubelerde aynıdır. */
+  nextPaymentAt?: string | null;
   latitude: number | null;
   longitude: number | null;
   geofenceRadiusM: number | null;
@@ -977,6 +983,17 @@ export interface TaskReview {
   reviewedAt: string | null;
 }
 
+/** Göreve eklenen PDF ya da görsel; tür dosyanın içeriğinden bulunur. */
+export interface TaskFile {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
+  uploadedByName: string | null;
+  canRemove: boolean;
+}
+
 export interface Task {
   id: string;
   branchId: string;
@@ -996,6 +1013,8 @@ export interface Task {
   /** Tamamlarken en az bir fotoğraf zorunlu (31. aşama). */
   photoRequired: boolean;
   photos: TaskPhoto[];
+  /** Eski sunucu göndermez; o zaman dosya ekleme görünmez. */
+  files?: TaskFile[];
   /** Tekrarlı görevden üretildiyse kural, gün ve kısa açıklama. */
   recurrenceId: string | null;
   occurrenceDate: string | null;
@@ -1523,12 +1542,17 @@ export interface NotificationItem {
   createdAt: string;
   /** Bu tür sessize alınabilir mi (hesap bildirimleri alınamaz). Eski sunucu göndermez. */
   mutable?: boolean;
+  category?: string;
 }
 
 export interface NotificationList {
   unread: number;
   /** Kişinin bütün bildirimleri (süzgeçten bağımsız). */
   total?: number;
+  /** Süzgece uyanların sayısı. */
+  matching?: number;
+  /** Sonraki sayfanın imleci; null: son sayfa. Anahtar hiç yoksa sunucu eskidir. */
+  next?: { before: string; beforeId: string } | null;
   items: NotificationItem[];
 }
 
@@ -2176,7 +2200,41 @@ export type AttentionKind =
   | 'POS_NO_SALE'
   | 'POS_TREAT_RATE'
   | 'POS_CASH_DIFF'
-  | 'POS_STALE';
+  | 'POS_STALE'
+  | 'SALE_CANCELLED'
+  | 'RECIPE_UNIT';
+
+/** Uyarının dayandığı fiş ya da adisyon (yalnız `detail=true`). Tutar kendi para biriminde, kuruş. */
+export interface AttentionReceipt {
+  kind: 'TREAT' | 'OPEN' | 'CANCELLED' | 'CANCELLED_AFTER_CLOSE';
+  saleId: string | null;
+  ticketId: string | null;
+  receiptNo: string | null;
+  tableName: string | null;
+  /** İkram ya da iptal eden, açık adisyonda masanın garsonu; bilinmiyorsa null. */
+  personName: string | null;
+  staffName: string | null;
+  at: string;
+  minutes: number | null;
+  amount: number;
+  currency: string;
+  reason: string | null;
+  link: string | null;
+}
+
+/** Birimi ürünün stok birimine uymayan reçete satırı. */
+export interface AttentionRecipe {
+  recipeId: string;
+  recipeName: string;
+  recipeKind: 'MENU' | 'SEMI';
+  optionName: string | null;
+  productId: string;
+  productName: string;
+  quantity: number;
+  unit: string;
+  stockUnit: string;
+  reason: 'FAMILY' | 'AMOUNT';
+}
 
 /** "Dikkat isteyenler" satırı. Para alanları türüne göre: COUNT_DIFF TL, SALES_BEHIND kuruş. */
 export interface AttentionItem {
@@ -2188,6 +2246,8 @@ export interface AttentionItem {
   at: string;
   link: string;
   data: Record<string, string | number | null>;
+  receipts?: { total: number; items: AttentionReceipt[] };
+  recipes?: { total: number; items: AttentionRecipe[] };
 }
 
 /** GET /overview/today */
@@ -2195,6 +2255,8 @@ export interface TodayOverview {
   asOf: string;
   presence: { inside: number; onBreak: number } | null;
   attention: { items: AttentionItem[]; total: number };
+  /** Alan varsa sunucu `detail=true` isteğini tanır. */
+  attentionDetail?: boolean;
 }
 
 export type PayType = 'HOURLY' | 'MONTHLY';
@@ -2987,6 +3049,14 @@ export interface PosFlaggedReceipt {
 
 export type TeamShiftState = 'PLANNED' | 'UPCOMING' | 'NOT_ARRIVED' | 'WORKING' | 'ON_BREAK' | 'DONE' | 'ABSENT' | 'ON_LEAVE';
 
+/** Süren mola; sınırı aşıldıysa `over`. */
+export interface TeamBreak {
+  startedAt: string;
+  limitMinutes: number | null;
+  over: boolean;
+  overMinutes: number;
+}
+
 export interface TeamShift {
   id: string;
   branchId: string;
@@ -3002,6 +3072,7 @@ export interface TeamShift {
   earlyLeaveMinutes: number;
   firstClockIn: string | null;
   lastClockOut: string | null;
+  break?: TeamBreak | null;
 }
 
 export interface TeamUnplanned {
@@ -3013,6 +3084,7 @@ export interface TeamUnplanned {
   firstClockIn: string;
   lastClockOut: string | null;
   onBreak: boolean;
+  break?: TeamBreak | null;
 }
 
 export interface TeamTasks {
@@ -3023,6 +3095,8 @@ export interface TeamTasks {
   photoPending: number;
   branches: { branchId: string; branchName: string; total: number; done: number; overdue: number }[];
   next: { id: string; title: string; branchName: string; dueAt: string | null; assigneeName: string | null }[];
+  /** Günün en son biten görevleri (en çok 20). */
+  completed?: { id: string; title: string; branchName: string; completedAt: string; completedByName: string | null; note: string | null }[];
 }
 
 /** /overview/team: her bölüm kendi izniyle gelir; izin yoksa null. */

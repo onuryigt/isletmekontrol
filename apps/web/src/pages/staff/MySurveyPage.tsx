@@ -5,7 +5,7 @@
  * bekleyen anket varken görünür.
  */
 import ChecklistIcon from '@mui/icons-material/ChecklistOutlined';
-import { Alert, Box, Button, Card, CardActionArea, CardContent, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, CardActionArea, CardContent, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -33,9 +33,13 @@ export interface MySurveyItem {
   answeredAt: string | null;
   yesCount: number | null;
   total: number | null;
+  /** Bugün doldurulduysa kişinin kendi yanıtları; eski sunucu göndermez. */
+  answers?: { questionId: string; yes: boolean; reason: string | null }[] | null;
 }
 
-export const useMySurveys = () => useAccountQuery<{ items: MySurveyItem[] }>('my-surveys', '/inspection-surveys/my');
+const REASON_MAX = 500;
+
+export const useMySurveys = () => useAccountQuery<{ items: MySurveyItem[]; acceptsReason?: boolean }>('my-surveys', '/inspection-surveys/my');
 
 /** Aynı form iki şubede görünüyorsa tek satır: yanıtlanmışsa yanıtlanan şube, yoksa ilki. */
 export function surveyItems(items: MySurveyItem[]): MySurveyItem[] {
@@ -73,21 +77,36 @@ export function MySurveyCard() {
   );
 }
 
-function SurveyForm({ item }: { item: MySurveyItem }) {
+function SurveyForm({ item, reasons: canExplain }: { item: MySurveyItem; reasons: boolean }) {
   const { api } = useSession();
   const qc = useQueryClient();
   const [answers, setAnswers] = useState<Record<string, boolean>>({});
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [explained, setExplained] = useState<Record<string, boolean>>({});
   const submit = useMutation({
-    mutationFn: () => api.post<{ yesCount: number; total: number; no: string[] }>('/inspection-surveys/my', { formId: item.formId, branchId: item.branchId, answers: item.questions.map((q) => ({ questionId: q.id, yes: answers[q.id] })) }),
+    mutationFn: () => api.post<{ yesCount: number; total: number; no: string[] }>('/inspection-surveys/my', { formId: item.formId, branchId: item.branchId, answers: item.questions.map((q) => {
+          const reason = canExplain ? reasons[q.id]?.trim() : '';
+          return { questionId: q.id, yes: answers[q.id], ...(reason ? { reason } : {}) };
+        })  }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['my-surveys'] }),
   });
   const left = item.questions.filter((q) => answers[q.id] === undefined).length;
   if (item.answered || submit.data) {
     const r = submit.data ?? { yesCount: item.yesCount ?? 0, total: item.total ?? 0, no: [] };
+    const written = (item.answers ?? []).filter((a) => a.reason);
     return (
       <Alert severity={r.yesCount === r.total ? 'success' : 'warning'}>
         {t('Bugün doldurdunuz: {toplam} sorunun {evet} tanesine "Evet".', { toplam: r.total, evet: r.yesCount })}
         {r.no.length > 0 && <div>{t('"Hayır" dediğiniz maddeler yöneticinize iletildi: {maddeler}.', { maddeler: r.no.join(', ') })}</div>}
+        {written.length > 0 && (
+          <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.5 }}>
+            {written.map((a) => (
+              <li key={a.questionId}>
+                {item.questions.find((q) => q.id === a.questionId)?.text ?? t('Kaldırılan soru')}: {a.reason}
+              </li>
+            ))}
+          </Box>
+        )}
       </Alert>
     );
   }
@@ -117,6 +136,23 @@ function SurveyForm({ item }: { item: MySurveyItem }) {
               {t('Hayır')}
             </ToggleButton>
           </ToggleButtonGroup>
+          {canExplain && answers[q.id] !== undefined && (answers[q.id] === false || explained[q.id] ? (
+            <TextField
+              label={answers[q.id] ? t('Not (isteğe bağlı)') : t('Neden? (isteğe bağlı)')}
+              value={reasons[q.id] ?? ''}
+              onChange={(e) => setReasons((r) => ({ ...r, [q.id]: e.target.value }))}
+              multiline
+              maxRows={4}
+              fullWidth
+              size="small"
+              sx={{ mt: 1 }}
+              slotProps={{ htmlInput: { maxLength: REASON_MAX, 'aria-label': `${q.text}: ${answers[q.id] ? t('Not (isteğe bağlı)') : t('Neden? (isteğe bağlı)')}` } }}
+            />
+          ) : (
+            <Button size="small" sx={{ minHeight: 44 }} onClick={() => setExplained((x) => ({ ...x, [q.id]: true }))} aria-label={`${t('Not ekle')}: ${q.text}`}>
+              {t('Not ekle')}
+            </Button>
+          ))}
         </Box>
       ))}
       <ErrorAlert error={submit.error} />
@@ -147,7 +183,7 @@ export function MySurveyPage() {
                   {it.businessName} {it.branchName} · {new Date(`${it.day}T12:00:00Z`).toLocaleDateString(currentLocale(), { day: 'numeric', month: 'long', weekday: 'long' })}
                   {it.description ? ` · ${it.description}` : ''}
                 </Typography>
-                <SurveyForm item={it} />
+                <SurveyForm item={it} reasons={!!q.data?.acceptsReason} />
               </CardContent>
             </Card>
           ))}

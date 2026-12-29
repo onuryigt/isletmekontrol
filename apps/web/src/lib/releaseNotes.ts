@@ -7,6 +7,7 @@ import { useSession } from './session';
 import { tx } from '../i18n';
 
 export type ReleaseKind = 'NEW' | 'IMPROVEMENT' | 'FIX';
+export type BannerTone = 'INFO' | 'SUCCESS' | 'WARNING' | 'ERROR';
 export type ReleaseScope = 'PANEL' | 'API';
 
 export const KIND_LABEL: Record<ReleaseKind, string> = { NEW: tx('Yeni'), IMPROVEMENT: tx('İyileştirme'), FIX: tx('Düzeltme') };
@@ -47,6 +48,8 @@ export interface ReleaseNoteDetail extends ReleaseNoteItem {
 export interface UnreadCount {
   unread: number;
   unreadRelevant: number;
+  /** Kapatılmamış duyuru bantları; eski sunucu göndermez. */
+  banners?: { id: string; slug: string; title: string; summary: string; tone: BannerTone }[];
 }
 
 export interface ReleaseFilter {

@@ -14,6 +14,7 @@ import { MODE_LABEL, paymentStatus, SPECIAL_KINDS, STATUS_LABEL } from './paymen
 export function PaymentHistory({
   payments,
   editable,
+  restore,
   onVoid,
   onReturn,
   onEdit,
@@ -22,6 +23,7 @@ export function PaymentHistory({
   payments: readonly TicketPayment[];
   /** Adisyon açık: silme ve düzeltme yapılabilir. */
   editable: boolean;
+  restore?(payment: TicketPayment): (() => void) | undefined;
   onVoid?(p: TicketPayment): void;
   /** Kasası sayılmış ödeme: para açık kasadan geri verilir. */
   onReturn?(p: TicketPayment): void;
@@ -48,6 +50,7 @@ export function PaymentHistory({
     <Box component="ul" aria-label="Ödeme geçmişi" sx={{ listStyle: 'none', m: 0, p: 0 }}>
       {payments.map((p) => {
         const st = paymentStatus(p);
+        const undo = editable && st === 'VOIDED' && restore?.(p);
         const gone = st === 'VOIDED' || st === 'FAILED' || st === 'RETURNED';
         const detail = [
           p.takenByName,
@@ -94,6 +97,9 @@ export function PaymentHistory({
                 {p.voidReason ? ` · ${p.voidReason}` : ''}
               </Typography>
             )}
+            {undo && <Button variant="outlined" onClick={undo} aria-label={`${p.name} ${fmtMoney(p.amount)} ödemesini geri al`} sx={{ mt: 1, minHeight: 48 }}>
+              Geri al
+            </Button>}
             {editable && (st === 'SUCCESS' || st === 'PENDING') && (
               <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>
                 {st === 'PENDING' && onWait && (

@@ -76,6 +76,7 @@ import {
   type InvoiceReading,
   isInvoiceFile,
   isInvoiceText,
+  MAX_QUESTION,
   modelsByProvider,
   multiplierLabel,
   readAttachment,
@@ -120,6 +121,7 @@ export function AnswerChart({ data }: { data: ChartData }) {
   const fmt = new Intl.NumberFormat(currentLocale(), { maximumFractionDigits: 2 });
   return (
     <Box sx={{ mt: 1, overflowX: 'auto' }}>
+      <Typography variant="caption" component="div" color="text.secondary">{data.column}</Typography>
       <svg role="img" data-answer-chart aria-label={translate('{column} grafiği', { column: data.column })} viewBox={`0 0 ${width} ${data.points.length * row + 4}`} width="100%" style={{ maxWidth: width }}>
         {data.points.map((p, i) => {
           const w = Math.max(1, Math.round((Math.abs(p.value) / max) * barW));
@@ -153,18 +155,31 @@ export function AnswerLine({ data }: { data: ChartData }) {
   const peak = values.indexOf(Math.max(...values)), last = data.points.length - 1;
   const short = (s: string) => (s.length > 18 ? `${s.slice(0, 17)}…` : s);
   const anchor = (i: number) => (x(i) < width / 3 ? 'start' : x(i) > (2 * width) / 3 ? 'end' : 'middle');
+  const [picked, setPicked] = useState<number | null>(null);
+  // Ad başına düşen yer yetiyorsa hepsi yazılır; yetmezse uçlar, öbürleri noktaya dokununca okunur.
+  const slot = (width - 2 * pad) / Math.max(1, last);
+  const allFit = data.points.every((p) => short(p.label).length * 6.5 + 8 <= slot);
+  const named = data.points.map((_, i) => i).filter((i) => allFit || i === 0 || i === last);
   return (
     <Box sx={{ mt: 1, overflowX: 'auto' }}>
+      <Typography variant="caption" component="div" color="text.secondary">{data.column}</Typography>
       <svg role="img" data-answer-chart aria-label={translate('{column} grafiği', { column: data.column })} viewBox={`0 0 ${width} ${height}`} width="100%" style={{ maxWidth: width }}>
         <line x1={pad} x2={width - pad} y1={y(0)} y2={y(0)} stroke="currentColor" strokeOpacity={0.25} />
         <polyline fill="none" stroke={ASSISTANT_CHART_COLORS.positive} strokeWidth={2} strokeLinejoin="round" points={data.points.map((p, i) => `${x(i)},${y(p.value)}`).join(' ')} />
+        {data.points.map((_, i) => (
+          <rect key={i} data-point x={x(i) - slot / 2} y={0} width={slot} height={height} fill="transparent" style={{ cursor: 'pointer' }} onClick={() => setPicked(i)} />
+        ))}
         {data.points.map((p, i) => (
-          <circle key={i} cx={x(i)} cy={y(p.value)} r={4} fill={ASSISTANT_CHART_COLORS.positive}><title>{`${p.label}: ${text(i)}`}</title></circle>
+          <circle key={i} cx={x(i)} cy={y(p.value)} r={4} style={{ cursor: 'pointer' }} onClick={() => setPicked(i)} fill={ASSISTANT_CHART_COLORS.positive}><title>{`${p.label}: ${text(i)}`}</title></circle>
         ))}
         <text x={x(peak)} y={y(values[peak]!) - 9} textAnchor={anchor(peak)} fontSize="11" fill="currentColor">{text(peak)}</text>
-        <text x={pad} y={height - 6} fontSize="11" fill="currentColor">{short(data.points[0]!.label)}</text>
-        <text x={width - pad} y={height - 6} textAnchor="end" fontSize="11" fill="currentColor">{short(data.points[last]!.label)}</text>
+        {named.map((i) => (
+          <text key={i} x={x(i)} y={height - 6} textAnchor={i === 0 ? 'start' : i === last ? 'end' : 'middle'} fontSize="11" fill="currentColor">{short(data.points[i]!.label)}</text>
+        ))}
       </svg>
+      {picked !== null && data.points[picked] && (
+        <Typography role="status" variant="caption" component="div" sx={{ fontWeight: 600 }}>{`${data.points[picked].label}: ${text(picked)}`}</Typography>
+      )}
     </Box>
   );
 }
@@ -581,7 +596,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
   const [model, setModel] = useState('auto');
   const [effort, setEffort] = useState<AiEffort>('medium');
   const [rated, setRated] = useState<Record<string, 1 | -1 | null>>({});
-  const dictation = useDictation((said) => said && setText((v) => `${v ? `${v} ` : ''}${said}`.slice(0, 2000)));
+  const dictation = useDictation((said) => said && setText((v) => `${v ? `${v} ` : ''}${said}`.slice(0, MAX_QUESTION)));
   const listening = dictation.listening;
   const [micCheck, setMicCheck] = useState(false);
   const rate = useMutation({
@@ -1174,7 +1189,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
               label={translate('Sorunuzu yazın')}
               value={text}
               onChange={(e) => {
-                setText(e.target.value.slice(0, 2000));
+                setText(e.target.value.slice(0, MAX_QUESTION));
                 if (!e.target.value) setEditingId(null);
               }}
               onKeyDown={(e) => {

@@ -287,7 +287,7 @@ describe('fotoğraf ve PDF ile asistan sorusu', () => {
     ];
     for (const [file, code, body] of cases) expect((await send({ file, text: 'Tür' }, 9999).expect(code)).body).toMatchObject(body);
     await upload('/ai/runs/file', { text: 'Dosyasız', approvedCredits: 99 }, null, A).expect(400);
-    for (const bad of [{ text: '  ' }, { text: 'a\u0000b' }, { text: 'x'.repeat(2001) }, { approvedCredits: 'çok' }, { approvedCredits: -1 }, { fileName: 'x'.repeat(121) }, { fileName: 'a\u0000b' }, { mimeType: JPEG }, { conversationId: 'yok' }, { requestId: 'yok' }, { model: 'olmayan' }]) {
+    for (const bad of [{ text: '  ' }, { text: 'a\u0000b' }, { text: 'x'.repeat(8001) }, { approvedCredits: 'çok' }, { approvedCredits: -1 }, { fileName: 'x'.repeat(121) }, { fileName: 'a\u0000b' }, { mimeType: JPEG }, { conversationId: 'yok' }, { requestId: 'yok' }, { model: 'olmayan' }]) {
       expect({ bad, status: (await send({ file: img, text: 'Alan' }, 9999, A, bad)).status }).toEqual({ bad, status: 400 });
     }
     expect((await quote({ file: img, mimeType: 'image/heic', text: 'x' }).expect(415)).body.code).toBe('AI_FILE_TYPE');

@@ -16,9 +16,12 @@
  */
 import CloseIcon from '@mui/icons-material/Close';
 import HelpIcon from '@mui/icons-material/HelpOutline';
+import LockIcon from '@mui/icons-material/LockOutlined';
 import MenuBookIcon from '@mui/icons-material/MenuBookOutlined';
 import PlayArrowIcon from '@mui/icons-material/PlayArrowRounded';
 import SearchIcon from '@mui/icons-material/Search';
+import PhoneIcon from '@mui/icons-material/PhoneOutlined';
+import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import SupportAgentIcon from '@mui/icons-material/SupportAgentOutlined';
 import TourIcon from '@mui/icons-material/TourOutlined';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOffOutlined';
@@ -28,7 +31,8 @@ import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import type { MyAccess } from '../../api/types';
-import { canSeeTour, tourForPath, TOURS, useGuideProgress } from '../../lib/guides';
+import { SUPPORT_PHONE, SUPPORT_WHATSAPP } from '../../config';
+import { canSeeTour, lockOf, TOURS, toursForPath, useGuideProgress } from '../../lib/guides';
 import { can } from '../../lib/permissions';
 import { supportLink } from '../../lib/phase54';
 import { modKey, openPalette, startTour } from './events';
@@ -81,7 +85,7 @@ export function HelpBubble({ access, scope, page: source, hidden, onHide }: Help
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const tour = tourForPath(access, pathname + search);
+  const [tour, ...others] = toursForPath(access, pathname + search);
   const shellTour = TOURS.find((t) => t.key === 'kabuk' && canSeeTour(access, t));
   const progress = useGuideProgress(!!access && !!anchor);
   const theme = useTheme();
@@ -89,6 +93,7 @@ export function HelpBubble({ access, scope, page: source, hidden, onHide }: Help
   if (hidden) return null;
 
   const row = tour && progress.data?.items.find((i) => i.guideKey === tour.key);
+  const lock = tour && lockOf(tour, progress.data);
   const close = () => setAnchor(null);
   const go = (to: string) => {
     close();
@@ -100,6 +105,48 @@ export function HelpBubble({ access, scope, page: source, hidden, onHide }: Help
   };
   const titleId = `yardim-balonu-${scope.replace(/[^a-zA-Z0-9]/g, '')}`;
   const feedbackLink = `/panel/oneriler?yeni=1&sayfa=${encodeURIComponent(pathname)}`;
+
+  /** Sayfanın turu ve aynı sayfanın öbür rehberleri; ön koşulu eksikse gereken sayfaya götürür. */
+  const guideRows = tour && (
+    <>
+      <ListItemButton onClick={() => (lock ? go(lock.to) : run(tour.key))}>
+        <ListItemIcon>{lock ? <LockIcon /> : <PlayArrowIcon color="info" />}</ListItemIcon>
+        <ListItemText
+          primary={lock ? translate(lock.text) : translate('Bu sayfayı göster')}
+          secondary={`${tourTitle(tour)} · ${translate('~{n} dk', { n: tourMinutes(tour) })}${row?.status && STATUS_TEXT[row.status] ? ` · ${translate(STATUS_TEXT[row.status])}` : ''}`}
+        />
+      </ListItemButton>
+      {others.map((t) => (
+        <ListItemButton key={t.key} onClick={() => run(t.key)}>
+          <ListItemIcon>
+            <PlayArrowIcon />
+          </ListItemIcon>
+          <ListItemText primary={tourTitle(t)} secondary={translate('~{n} dk', { n: tourMinutes(t) })} />
+        </ListItemButton>
+      ))}
+    </>
+  );
+  /** Doğrudan destek yolları: numara tanımlıysa görünür. */
+  const contactRows = (
+    <>
+      {SUPPORT_WHATSAPP && (
+        <ListItemButton component="a" href={`https://wa.me/${SUPPORT_WHATSAPP}`} target="_blank" rel="noopener noreferrer">
+          <ListItemIcon>
+            <WhatsAppIcon />
+          </ListItemIcon>
+          <ListItemText primary={translate("WhatsApp'tan yazın")} />
+        </ListItemButton>
+      )}
+      {SUPPORT_PHONE && (
+        <ListItemButton component="a" href={`tel:${SUPPORT_PHONE.replace(/\s+/g, '')}`}>
+          <ListItemIcon>
+            <PhoneIcon />
+          </ListItemIcon>
+          <ListItemText primary={translate('Destek hattı')} secondary={SUPPORT_PHONE} />
+        </ListItemButton>
+      )}
+    </>
+  );
 
   if (phone) {
     return (
@@ -126,14 +173,7 @@ export function HelpBubble({ access, scope, page: source, hidden, onHide }: Help
             </IconButton>
           </Box>
           <List dense disablePadding sx={{ pb: 1 }}>
-            {tour && (
-              <ListItemButton onClick={() => run(tour.key)}>
-                <ListItemIcon>
-                  <PlayArrowIcon color="info" />
-                </ListItemIcon>
-                <ListItemText primary={translate('Bu sayfayı göster')} secondary={translate('~{tourMinutes} dk', { tourMinutes: tourMinutes(tour) })} />
-              </ListItemButton>
-            )}
+            {guideRows}
             {can(access, 'SUPPORT_CREATE') && (
               <ListItemButton onClick={() => go(supportLink(pathname))}>
                 <ListItemIcon>
@@ -142,6 +182,7 @@ export function HelpBubble({ access, scope, page: source, hidden, onHide }: Help
                 <ListItemText primary={translate('Destek talebi')} />
               </ListItemButton>
             )}
+            {contactRows}
             <ListItemButton onClick={() => go(feedbackLink)}>
               <ListItemIcon>
                 <LightbulbIcon />
@@ -232,17 +273,7 @@ export function HelpBubble({ access, scope, page: source, hidden, onHide }: Help
         </Box>
         <Divider />
         <List dense disablePadding sx={{ py: 0.5 }}>
-          {tour ? (
-            <ListItemButton onClick={() => run(tour.key)}>
-              <ListItemIcon>
-                <PlayArrowIcon color="info" />
-              </ListItemIcon>
-              <ListItemText
-                primary={translate('Bu sayfayı göster')}
-                secondary={`${tourTitle(tour)} · ${translate('~{n} dk', { n: tourMinutes(tour) })}${row?.status && STATUS_TEXT[row.status] ? ` · ${translate(STATUS_TEXT[row.status])}` : ''}`}
-              />
-            </ListItemButton>
-          ) : (
+          {guideRows ?? (
             <ListItemButton disabled>
               <ListItemIcon>
                 <PlayArrowIcon />
@@ -278,6 +309,7 @@ export function HelpBubble({ access, scope, page: source, hidden, onHide }: Help
               <ListItemText primary={translate('Bu sayfa için destek talebi')} secondary={translate('Açık olan sayfa talebe eklenir')} />
             </ListItemButton>
           )}
+          {contactRows}
           <ListItemButton onClick={() => go(feedbackLink)}>
             <ListItemIcon>
               <LightbulbIcon />
