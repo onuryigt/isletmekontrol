@@ -1025,6 +1025,10 @@ export function SaleScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [choice]);
 
+  const localCategory = useCallback((id: string) => {
+    const categoryId = itemMap.get(id)?.categoryId;
+    return categoryId ? categoryNames.get(categoryId) : undefined;
+  }, [itemMap, categoryNames]);
   const unitOf = useCallback((line: ViewLine) => (line.menuItemId ? (itemMap.get(line.menuItemId)?.saleUnit ?? 'PIECE') : 'PIECE'), [itemMap]);
 
   /** Kg kaleminde +/− yerine miktar penceresi. */
@@ -2108,6 +2112,7 @@ export function SaleScreen({
           onEdit={editLine}
           onNote={openNote}
           isEditable={isEditable}
+          localCategory={localCategory}
           unitOf={unitOf}
           onEditQuantity={editKg}
           onPay={quickPay}
