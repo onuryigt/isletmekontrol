@@ -625,7 +625,7 @@ export function useTicket(
         if (verifyCash) await verifyCash();
         // Kesikte fiş ve mutfak fişi kasadan basılır; sonuç ödemeyle birlikte kuyruğa yazılır.
         if (rt.offline && !cmd.localPrinted) {
-          const local = await printLocally(opId, sentAtHub(before, rt.hub.mirror.get(tid)), staff.name, { methodId: cmd.paymentMethodId, paymentCurrency: draft.paymentCurrency, amount: cmd.amount ?? left, tendered: cmd.tendered, closes }, {
+          const local = await printLocally(opId, sentAtHub(before, rt.hub.mirror.get(tid)), staff.name, { methodId: cmd.paymentMethodId, paymentCurrency: draft.paymentCurrency, amount: cmd.amount ?? left, tendered: cmd.tendered, tip: cmd.tip, closes }, {
             earlier: rt.outbox.forTicket(tid),
             beforePayment: async () => {
               await rt.printReviews.begin({
