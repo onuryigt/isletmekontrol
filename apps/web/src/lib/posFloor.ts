@@ -52,6 +52,8 @@ export interface PosSettingsValues {
   looseRefund: boolean;
   quickSales: boolean;
   customItems: boolean;
+  /** Masasız adisyon müşteri adıyla açılabilir mi. */
+  namedTickets: boolean;
   deliveryShortcut: boolean;
   areaIds: string[];
   ticketNumberStart: number;
@@ -145,6 +147,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   looseRefund: false,
   quickSales: true,
   customItems: false,
+  namedTickets: true,
   deliveryShortcut: true,
   areaIds: [],
   ticketNumberStart: 1,
@@ -215,6 +218,7 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'customItems', label: tx('Menü dışı ürün satışı'), group: tx('Akış') },
   { key: 'looseRefund', label: tx('Fişsiz iade'), hint: tx('Adisyon bulunamadığında kullanılır. Hesap sahibi dışındaki çalışanlar için başka bir yetkilinin onayı gerekir.'), group: tx('Akış') },
   { key: 'quickSales', label: tx('Hızlı (masasız) satış'), group: tx('Akış') },
+  { key: 'namedTickets', label: tx('Masasız satışta isme adisyon aç'), hint: tx('Kapalıysa masasız adisyona müşteri adı yazılamaz. Masadaki müşteri adı etkilenmez.'), group: tx('Akış') },
   { key: 'deliveryShortcut', label: tx('Paket servisi kasada göster'), hint: tx('Kısayolu gizlemek sipariş kanallarını kapatmaz. Bekleyen sipariş varsa kısayol görünür.'), group: tx('Akış') },
   { key: 'areaIds', label: tx('Görünecek bölümler'), hint: tx('Bu kasada gösterilecek en fazla 50 bölüm seçin. Bu ayar personel yetkilerini değiştirmez.'), group: tx('Masa') },
   { key: 'startPage', label: tx('PIN sonrası açılış'), group: tx('Akış') },
