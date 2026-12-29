@@ -89,6 +89,28 @@ describe('dış asistan izinleri', () => {
     expect(api.find('POST', '/ai/connections')[0].body).toEqual({ name: 'Kasa', days: 30, allCategories: true, writeTools: ['stok_kalemi_oner'] });
   });
 
+  it('süresi dolan bağlantı uyarılır ve eski izinleriyle yeniden bağlanır; yenisi varsa uyarı kalkar', async () => {
+    const old: AiConnection = { ...conn, status: 'EXPIRED', statusLabel: 'Süresi doldu', daysLeft: 0 }; // i18n-ignore: test verisi
+    const soon: AiConnection = { ...conn, id: 'k-2', name: 'Telefon', clientKind: 'OAUTH', daysLeft: 2 };
+    const other: AiConnection = { ...conn, id: 'k-3', name: 'Deniz', mine: false, daysLeft: 1 };
+    let items = [old, soon, other];
+    const { api } = open({
+      'GET /ai/connections': () => ({ ...list, items }),
+      'POST /ai/connections': () => { items = [{ ...conn, id: 'k-4', expiresAt: '2027-01-30T08:00:00Z' }, ...items]; return reply(201, { token: 'ikm_x', connection: conn }); },
+    });
+    expect(await screen.findByText(/"Depo" bağlantısının süresi doldu/)).toBeVisible();
+    expect(screen.getByText(/"Telefon" bağlantısının süresi .* yeniden onaylayın/)).toBeVisible();
+    expect(screen.queryByText(/"Deniz" bağlantısının/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Telefon için yeniden bağla' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Depo için yeniden bağla' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Depo yeniden bağlansın' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Anahtar oluştur' }));
+    await waitFor(() => expect(api.find('POST', '/ai/connections')[0]?.body).toEqual({ name: 'Depo', days: 30, categories: ['OPERATIONS'], writeTools: ['fatura_taslagi_yaz'] }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Tamam, anahtarı kopyaladım' }));
+    await waitFor(() => expect(screen.queryByText(/"Depo" bağlantısının/)).toBeNull());
+    expect(screen.getByText(/"Telefon" bağlantısının/)).toBeInTheDocument();
+  });
+
   it('bağlantının adı ve yazma araçları değişir; bağlanma günü ve onaylayan görünür', async () => {
     const { api } = open({ 'PATCH /ai/connections/k-1': conn, 'PUT /ai/connections/k-1/write': { ok: true } });
     const table = within(await screen.findByRole('table', { name: 'Bağlı asistanlar' }));
