@@ -380,7 +380,7 @@ function DiscountDialog({ data, discount, onClose }: { data: OpsAdmin; discount:
                 slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 12 }, input: { endAdornment: <InputAdornment position="end">₺</InputAdornment> } }}
               />
             )}
-            {scoped && type === 'PERCENT' && <CategoryRateFields businessId={data.business.id} rows={rates} tried={tried} onChange={setRates} />}
+            {scoped && type === 'PERCENT' && <CategoryRateFields businessId={data.business.id} rows={rates} tried={tried} capped={!rates.length && !!maxText.trim()} onChange={setRates} />}
             <TextField select label={translate('Kapsam')} value={scope} onChange={(e) => setScope(e.target.value as DiscountScope)} helperText={translate(SCOPE_HINT[scope])}>
               {(Object.keys(DISCOUNT_SCOPE_LABEL) as DiscountScope[]).map((k) => (
                 <MenuItem key={k} value={k}>

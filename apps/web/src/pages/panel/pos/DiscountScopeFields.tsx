@@ -17,7 +17,7 @@ export const rateRows = (rates: readonly OpsCategoryRate[] | undefined): RateRow
 /** Oran, on binde; 0 yazılabilir (indirilmez), boş ya da geçersiz metin null. */
 export const rateOf = (text: string): number | null => (/^%?0+([.,]0+)?$/.test(text.trim()) ? 0 : bpOf(text));
 
-export function CategoryRateFields({ businessId, rows, tried, onChange }: { businessId: string; rows: RateRow[]; tried: boolean; onChange(rows: RateRow[]): void }) {
+export function CategoryRateFields({ businessId, rows, tried, capped, onChange }: { businessId: string; rows: RateRow[]; tried: boolean; /** Üst sınır yazılı: ikisi birlikte olmaz, sınır sessizce silinmez. */ capped: boolean; onChange(rows: RateRow[]): void }) {
   const menu = usePosMenu(businessId);
   const categories = menu.data?.categories ?? [];
   const choices = sourceCategoryChoices(categories);
@@ -57,9 +57,10 @@ export function CategoryRateFields({ businessId, rows, tried, onChange }: { busi
         })}
       </Stack>
       <ErrorAlert error={menu.error} />
-      <Button startIcon={<AddIcon />} disabled={rows.length >= 200} onClick={() => onChange([...rows, { categoryId: '', text: '' }])} sx={{ mt: 1, minHeight: 44 }}>
+      <Button startIcon={<AddIcon />} disabled={capped || rows.length >= 200} aria-describedby={capped ? 'pos-discount-capped' : undefined} onClick={() => onChange([...rows, { categoryId: '', text: '' }])} sx={{ mt: 1, minHeight: 44 }}>
         {translate('Kategori oranı ekle')}
       </Button>
+      {capped && <Typography id="pos-discount-capped" variant="body2" color="text.secondary">{translate('Üst sınırı olan indirime kategori oranı eklenemez. Eklemek için önce üst sınırı silin.')}</Typography>}
     </Box>
   );
 }

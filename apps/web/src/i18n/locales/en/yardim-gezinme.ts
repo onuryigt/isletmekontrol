@@ -157,6 +157,7 @@ const dict: Dictionary = {
   'Ürün, masa, ödeme yöntemi ve PIN: dört sayfada satışa hazır olun.': 'Products, tables, payment methods and PIN: get ready to sell in four pages.',
   'Üründe {adet} değişiklik kaydedilmedi. Kapatırsanız kaybolur.': 'Unsaved changes to this product: {adet}. They will be lost if you close.',
   'Ürünlerinizi ekleyin': 'Add your products',
+  'Üst sınırı olan indirime kategori oranı eklenemez. Eklemek için önce üst sınırı silin.': 'You cannot add category rates to a discount with a maximum amount. Clear the maximum amount first.',
   'WhatsApp\'tan yazın': 'Write to us on WhatsApp',
   'Windows ve Edge bildirimleri': 'Windows and Edge notifications',
   'Yakınlık': 'Zoom',
