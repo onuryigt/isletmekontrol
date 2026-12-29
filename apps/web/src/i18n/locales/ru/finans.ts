@@ -1930,6 +1930,7 @@ const dict: Dictionary = {
   '{n}. satır · {alan}': 'Строка {n} · {alan}',
   'Kontrol edin: {alan}': 'Проверьте: {alan}',
   'Belgenin tekrar okunmasını ve olası kredi kullanımını onaylıyorum.': 'Согласен на повторное чтение документа и возможное списание кредитов.',
+  'İşletmenin para birimi doğrulanamadı. Belge forma aktarılmadı.': 'Не удалось проверить валюту предприятия. Документ не перенесён в форму.',
 };
 
 export default dict;

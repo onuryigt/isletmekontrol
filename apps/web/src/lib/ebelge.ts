@@ -161,6 +161,9 @@ export interface UploadResult {
 }
 
 export interface ReadResult {
+  businessCurrency?: string;
+  suggestedRate?: number | null;
+  currencyMismatch?: boolean;
   via: 'XML' | 'READER';
   draft: ReadDraft;
   party: { id: string; name: string } | null;

@@ -309,6 +309,90 @@ describe('tam sayfa alış faturası', () => {
     'GET /stock/products/lookup': { items: [], units: [] },
   });
 
+  it('birimi bilinmeyen işletmede XML tutarını yerel para gibi forma yazmaz', async () => {
+    const { api } = renderApp('/panel/finans/faturalar/yeni?tur=alis', { ...signedIn, routes: {
+      ...formRoutes(access(), false),
+      'POST /finance/e-belge/upload': { incoming: incoming({ currency:'EUR' }), draft: { documentNo:'YS-1', lines:[], warnings:[] }, party:null },
+    } });
+    const input = await screen.findByLabelText('e-Fatura XML dosyası');
+    fireEvent.change(input, { target: { files: [new File(['x'], 'x.xml', {type:'text/xml'})] } });
+    expect(await screen.findByText(/İşletmenin para birimi doğrulanamadı/)).toBeVisible();
+    expect(screen.queryByDisplayValue('YS-1')).toBeNull();
+    expect(api.find('POST','/finance/invoice-reader/convert')).toHaveLength(0);
+  });
+
+  it('kur yanıtındaki işletme birimi değişirse satırları aktarmadan bekler, vazgeçince önceki form korunur', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/finans/faturalar/yeni?tur=alis', { ...signedIn, routes: {
+      ...formRoutes(access(), true),
+      'POST /finance/invoice-reader/read': { via:'READER', party:null, businessCurrency:'EUR', currencyMismatch:true,
+        draft:{ currency:'USD', exchangeRate:40.5, documentNo:'YANLIS', warnings:[], discount:0, expectedTotal:1000,
+          lines:[{productName:'Un', unitPrice:1000, quantity:1, discount:0}] } },
+      'POST /finance/invoice-reader/convert': { businessCurrency:'TRY', exchangeRate:1, lines:[{unitPrice:1000,discount:0}], discount:0, expectedTotal:1000 },
+    } });
+    const original = await screen.findByLabelText(/Belge no/);
+    await user.type(original, 'ORIJINAL');
+    const input = await screen.findByLabelText('Okunacak fatura dosyası');
+    fireEvent.change(input, {target:{files:[new File(['x'],'x.pdf',{type:'application/pdf'})]}});
+    const group = within(await screen.findByRole('group',{name:'Belgeden doldur'}));
+    expect(await group.findByLabelText('Döviz kuru')).toHaveValue('');
+    await user.click(group.getByRole('radio',{name:'Çevirmeden taslağa aktar'}));
+    await user.click(group.getByRole('button',{name:'Uygula'}));
+    await waitFor(()=>expect(api.find('POST','/finance/invoice-reader/convert')).toHaveLength(1));
+    const request = api.find('POST','/finance/invoice-reader/convert')[0].body;
+    expect(request.acknowledgeCurrency).toBe(true);
+    expect(request).not.toHaveProperty('exchangeRate');
+    expect(original).toHaveValue('ORIJINAL');
+    expect(screen.getByRole('button',{name:'Taslak kaydet'})).toBeDisabled();
+    await user.click(group.getByRole('button',{name:'Vazgeç'}));
+    expect(group.queryByLabelText('Döviz kuru')).toBeNull();
+    expect(original).toHaveValue('ORIJINAL');
+    expect(api.find('POST','/finance/invoices')).toHaveLength(0);
+  });
+  it.each(['XML', 'READER'])('tek belge %s kur onayından önce formu değiştirmez, yeniden okutmadan çevirir', async via => {
+    const user = userEvent.setup();
+    const draft = {
+      currency: 'USD', exchangeRate: 40.5, documentNo: 'DOVIZ-1', documentDate: '2026-12-10', dueDate: null,
+      supplierName: 'Toptancı Ahmet', supplierTaxId: '4810058590', isReturn: false, warnings: [],
+      lines: [{ productName: 'Un', quantity: 2, unit: 'kg', unitPrice: 1005, discount: 0, vatIncluded: false, vatRate: 20 }],
+      discount: 0, expectedTotal: 2412, rounding: 1,
+    };
+    const upload = via === 'XML' ? '/finance/e-belge/upload' : '/finance/invoice-reader/read';
+    const convert = '/finance/invoice-reader/convert';
+    const { api } = renderApp('/panel/finans/faturalar/yeni?tur=alis', { ...signedIn, routes: {
+      ...formRoutes(access(), true),
+      'GET /finance/ledger/scope': { ...scope, businesses: [{ ...scope.businesses[0], currency: 'TRY' }] },
+      ['POST '+upload]: { via, draft, party: { id: 'p1', name: 'Toptancı Ahmet' },
+        ...(via === 'XML' ? { incoming: incoming({currency:'USD'}) } : { businessCurrency: 'TRY', currencyMismatch: true, suggestedRate: 40.5 }) },
+      ['POST '+convert]: { businessCurrency: 'TRY', exchangeRate: 40.5, lines: [{ unitPrice: 40702.5, discount: 0 }], discount: 0, expectedTotal: 97686 },
+      'POST /finance/line-matches/resolve': { lines: [] },
+      'POST /finance/invoices': (r:FakeRequest) => reply(201, { id:'i9', ...(r.body as object) }),
+      [`POST /finance/e-belge/incoming/${INCOMING_ID}/link`]: {ok:true},
+    } });
+    const input = await screen.findByLabelText(via === 'XML' ? 'e-Fatura XML dosyası' : 'Okunacak fatura dosyası');
+    fireEvent.change(input, { target: { files: [new File(['<Invoice/>'], 'f.xml', {type:'text/xml'})] } });
+    const group = within(await screen.findByRole('group', {name:'Belgeden doldur'}));
+    const apply = await group.findByRole('button', {name:'Uygula'});
+    expect(apply).toBeDisabled();
+    expect(screen.getByRole('button',{name:'Taslak kaydet'})).toBeDisabled();
+    expect(screen.queryByDisplayValue('DOVIZ-1')).toBeNull();
+    expect(api.find('POST', convert)).toHaveLength(0);
+    await user.click(group.getByRole('radio',{name:'Kurla çevir'}));
+    expect(group.getByLabelText('Döviz kuru')).toHaveValue('40,5');
+    await user.click(apply);
+    expect(await screen.findByDisplayValue('DOVIZ-1')).toBeVisible();
+    expect(api.find('POST', upload)).toHaveLength(1);
+    expect(api.find('POST', convert)[0].body).toEqual({ businessId: BUSINESS_ID, currency: 'USD', exchangeRate: 40.5,
+      lines: [{unitPrice:1005,discount:0}], discount:0, expectedTotal:2412 });
+    expect(api.find('POST','/finance/invoices')).toHaveLength(0);
+    if (via === 'XML') {
+      await user.click(screen.getByRole('button',{name:'Taslak kaydet'}));
+      await waitFor(()=>expect(api.find('POST','/finance/invoices')).toHaveLength(1));
+      const body = api.find('POST','/finance/invoices')[0].body;
+      expect(body.lines[0].unitPrice).toBe(40702.5);
+      expect(body.rounding ?? 0).toBe(0);
+    }
+  });
   it('belge okuyucu bağlı değilse düğme kapalıdır, XML aktarımı formu doldurur ve kayıttan sonra e-Faturaya bağlar', async () => {
     const user = userEvent.setup();
     const uploaded: UploadResult = {
@@ -334,6 +418,7 @@ describe('tam sayfa alış faturası', () => {
       ...signedIn,
       routes: {
         ...formRoutes(access(), false),
+        'GET /finance/ledger/scope': { ...scope, businesses: [{ ...scope.businesses[0], currency: 'TRY' }] },
         'POST /finance/e-belge/upload': reply(201, uploaded),
         'POST /finance/line-matches/resolve': { supplierTaxId: '4810058590', lines: [{ match: { id: 'lm1', basis: 'TEXT', productId: 'p-un', productName: 'Un', productCode: 'STK-0003', unitId: 'u-kg', unitName: 'Kilogram', multiplier: 25 }, suggestion: null }] },
         'POST /finance/invoices': (r: FakeRequest) => reply(201, { id: 'i9', ...(r.body as object) }),

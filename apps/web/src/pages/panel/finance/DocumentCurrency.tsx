@@ -5,7 +5,7 @@ import { ApiError } from '../../../api/client';
 import { t, tx } from '../../../i18n';
 import { recordedCurrency } from '../../../lib/format';
 
-export type CurrencyHint = { currency?: string | null; currencyMismatch?: boolean; suggestedRate?: number | null };
+export type CurrencyHint = { businessCurrency?: string; currency?: string | null; currencyMismatch?: boolean; suggestedRate?: number | null };
 type Answer = { key: string; mode?: string; rate?: string };
 
 export function useDocumentCurrency(id: string, hint: CurrencyHint | undefined, error: unknown, busy: boolean) {
@@ -13,7 +13,7 @@ export function useDocumentCurrency(id: string, hint: CurrencyHint | undefined, 
   const conflict = error instanceof ApiError && error.status === 409 && error.code === 'CURRENCY_MISMATCH';
   const info = (conflict ? error.details : null) as { documentCurrency?: string; businessCurrency?: string; suggestedRate?: number } | null;
   const source = recordedCurrency(info?.documentCurrency ?? hint?.currency);
-  const target = recordedCurrency(info?.businessCurrency);
+  const target = recordedCurrency(info?.businessCurrency ?? hint?.businessCurrency);
   const suggested = conflict ? info?.suggestedRate : hint?.suggestedRate;
   const key = JSON.stringify([id, source, target, suggested, conflict]);
   const choice = answer?.key === key ? answer : { key };
