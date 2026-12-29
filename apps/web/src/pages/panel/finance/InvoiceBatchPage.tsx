@@ -260,6 +260,10 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
   // İlk yanıttaki eşleşmeler önerilen tedarikçinindir; başka seçimde onun gibi gösterilmez.
   const unknownMatches = d?.status === 'READ' && !!suggested && (partyMode === 'create' || (partyMode === 'pick' && !picked));
   const lines = (chosenId ? chosen.data?.lines : null) ?? d?.lines ?? [];
+  // Kişi görmediği öneriyi kabul etmiş olmasın: yanıt beklenirken onay kapalı, eşleşmeler görünmüyorsa öneri kabulü kapalı.
+  const matchesPending = !!d?.stockEnabled && !!chosenId && chosen.isFetching && !chosen.data;
+  const matchesHidden = unknownMatches || (!!chosenId && !chosen.data);
+  const accepting = acceptSuggestions && !matchesHidden;
   const matchText = (l: ItemLine) =>
     chosenId && !chosen.data ? (
       <Typography variant="body2" color="text.secondary">
@@ -306,7 +310,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
       setFileError(e);
     }
   };
-  const ready = d?.status === 'READ' && !!branchId && !!day && (partyMode !== 'pick' || !!picked);
+  const ready = d?.status === 'READ' && !!branchId && !!day && (partyMode !== 'pick' || !!picked) && !matchesPending;
   return (
     <Dialog open onClose={onClose} maxWidth="lg" fullWidth aria-labelledby="batch-item-title">
       <DialogTitle id="batch-item-title">{d ? `${d.fileName}${d.supplierName ? ` · ${d.supplierName}` : ''}` : t('Belge')}</DialogTitle>
@@ -419,7 +423,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
                   </RadioGroup>
                   {partyMode === 'pick' && <PartySelect businessId={businessId} role="SUPPLIER" value={picked} onChange={(p) => edit({ picked: p?.id ?? null })} label={t('Tedarikçi')} required />}
                 </Box>
-                {d.stockEnabled && <FormControlLabel control={<Checkbox checked={acceptSuggestions} onChange={(e) => edit({ acceptSuggestions: e.target.checked })} />} label={t('Önerilen stok kartlarını da kabul et')} />}
+                {d.stockEnabled && <FormControlLabel control={<Checkbox checked={accepting} disabled={matchesHidden} onChange={(e) => edit({ acceptSuggestions: e.target.checked })} />} label={t('Önerilen stok kartlarını da kabul et')} />}
                 {d.stockEnabled && wh.ok && (
                   <Box data-tour="muh-toplu-okuma-depo">
                     <WarehouseSelect
@@ -453,7 +457,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
                   branchId,
                   documentNo: no.trim() || null,
                   documentDate: day,
-                  acceptSuggestions,
+                  acceptSuggestions: accepting,
                   ...(partyMode === 'pick' ? { partyId: picked } : partyMode === 'suggested' ? { partyId: suggested?.id } : partyMode === 'create' ? { createParty: true } : {}),
                 },
                 { onSuccess: afterConfirm },
