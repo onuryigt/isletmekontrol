@@ -266,7 +266,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
         prompt.resolve(value);
       }} />;
   }
-  if (!question) return <Dialog open aria-label={button.name}>
+  if (!question) return <Dialog open slotProps={{ paper: { 'aria-label': button.name } }}>
     <DialogContent role="status"><CircularProgress size={24} /> {button.name}</DialogContent>
   </Dialog>;
   return <Dialog open fullWidth maxWidth="xs" onClose={() => question.resolve(false)} aria-labelledby="button-confirm">

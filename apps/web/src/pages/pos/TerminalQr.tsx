@@ -18,7 +18,7 @@ export function TerminalQr({ api, onSession, qrOnly = false }: { api: PosApi; qr
   const label = qrOnly ? t('QR kodu göster', 'Show QR code') : t('Telefonla giriş', 'Sign in by phone');
   return <>
     <Button variant={qrOnly ? "contained" : "text"} startIcon={<QrCodeIcon />} sx={{ minHeight: 48 }} onClick={() => setOpen(true)}>{label}</Button>
-    {open && <Dialog open aria-label={label} onClose={() => setOpen(false)}>
+    {open && <Dialog open slotProps={{ paper: { 'aria-label': label } }} onClose={() => setOpen(false)}>
       <PhoneCode api={api} onSession={onSession} close={() => setOpen(false)} />
     </Dialog>}
   </>;

@@ -657,6 +657,7 @@ it('gerekçe ve açık kasa ile bir kez geri alır, bakiyeyi yeniden okur', asyn
   api.account.mockResolvedValue({ account: { ...account, balance: -12900 }, entries: [{ ...receipt, reversed: true }] });
   api.reverseCollection.mockResolvedValue({ account, entry: { ...receipt, reversed: true } });
   fireEvent.click(screen.getByText('Tahsilatı geri al'));
+  expect(screen.getByRole('dialog')).toHaveAccessibleName('Tahsilatı geri al');
   const confirm = screen.getByRole('button', { name: 'Geri almayı onayla' });
   expect(confirm).toBeDisabled();
   fireEvent.change(screen.getByLabelText('Geri alma nedeni'), { target: { value: ' Yanlış cari ' } });
