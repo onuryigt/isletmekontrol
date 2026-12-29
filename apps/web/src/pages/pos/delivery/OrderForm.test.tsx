@@ -167,6 +167,37 @@ it('geçmişteki bir siparişi seçip tekrarlar; kasadaki adisyonda tekrar düğ
   })));
 });
 
+it('geçmiş siparişte sayfa değişince, kapanınca ve hatada önceki sayfanın siparişi seçilemez', async () => {
+  const order = (n: number) => ({ ticketId: `t${n}`, number: n, at: '2026-12-01T10:00:00Z', status: 'PAID', total: 6000, items: [{ name: 'Çay', quantity: n }],
+    repeat: { items: [{ menuItemId: 'tea', quantity: n }], addressId: null, paymentChannel: 'CASH', note: '', ticket: { orderType: 'TAKEAWAY', total: 6000 } } });
+  let fail = false;
+  const get = vi.fn(async (path: string) => {
+    if (!path.startsWith('/customers/')) return [];
+    if (fail) throw new Error('Bağlantı yok');
+    return { history: { count: 6, orders: [order(path.includes('page=1') ? 2 : 9)] } };
+  });
+  mount([{ ...customersWithAddress[0], last: null }], undefined, get);
+  const toggle = await screen.findByRole('button', { name: 'Geçmiş siparişler' });
+  const again = () => screen.queryByRole('button', { name: 'Bunu tekrarla' });
+  fireEvent.click(toggle);
+  fireEvent.click(await screen.findByRole('button', { name: 'Daha eski siparişler' }));
+  expect(again()).toBeNull();
+  expect(await screen.findByText(/2 × Çay/)).toBeVisible();
+  fail = true;
+  fireEvent.click(screen.getByRole('button', { name: 'Daha yeni siparişler' }));
+  const retry = await screen.findByRole('button', { name: 'Tekrar dene' });
+  expect(again()).toBeNull();
+  fail = false;
+  fireEvent.click(retry);
+  expect(await screen.findByText(/9 × Çay/)).toBeVisible();
+  fail = true;
+  fireEvent.click(toggle);
+  fireEvent.click(toggle);
+  expect(again()).toBeNull();
+  await screen.findByRole('button', { name: 'Tekrar dene' });
+  expect(again()).toBeNull();
+});
+
 it('çevrimiçi tahsilat onayı sepet değişince silinir ve yalnız yeni tutarı iletir', async () => {
   const post = mount();
   await selectAddress();

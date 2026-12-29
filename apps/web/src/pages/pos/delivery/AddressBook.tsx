@@ -26,7 +26,8 @@ function PastOrders({ api, c, onRepeat }: { api: Client; c: Customer; onRepeat: 
     setError('');
     api.get<{ history: { count: number; orders: PastOrder[] } }>(`/customers/${c.id}?page=${page}&pageSize=${PAST}`)
       .then(r => { if (live) setData(r.history); }).catch(e => { if (live) setError(errorText(e)); });
-    return () => { live = false; };
+    // Önceki sayfanın siparişi, yenisi okunana kadar seçilemez.
+    return () => { live = false; setData(null); };
   }, [api, c.id, open, page, attempt]);
   return <>
     <div className="row"><button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>Geçmiş siparişler</button></div>
