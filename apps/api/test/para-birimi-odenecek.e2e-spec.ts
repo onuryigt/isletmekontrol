@@ -16,6 +16,7 @@ describe('ödenecek tutarlarda para birimi', () => {
   let app: INestApplication;
   let A: SignedUp;
   let second: string;
+  let me: string;
   let no = 0;
   const api = () => as(app, A.token, A.accountId);
   const setCurrency = (currency: string, id = A.businessId) => api().patch(`/businesses/${id}`).send({ currency }).expect(200);
@@ -34,6 +35,7 @@ describe('ödenecek tutarlarda para birimi', () => {
     await api().put('/modules/BONUS').send({ enabled: true }).expect(200);
     await api().put('/modules/FINANCE').send({ enabled: true }).expect(200);
     second = (await api().post('/branches').send({ businessId: A.businessId, name: 'İkinci' }).expect(201)).body.id;
+    me = (await api().get('/members').expect(200)).body[0].id;
     const key = await keyFor(A.branchId);
     const other = await keyFor(second);
     // 123,45 TL, sonra birim avroya döner ve 77,77 EUR.
@@ -47,7 +49,7 @@ describe('ödenecek tutarlarda para birimi', () => {
   afterAll(async () => app?.close());
 
   const plan = async (body: object) => (await api().post('/bonus/plans').send({
-    businessId: A.businessId, branchId: A.branchId, kind: 'TARGET', attribution: 'BRANCH', period: 'CUSTOM', startsOn: day(-10), endsOn: day(5), targetScope: 'ALL', memberIds: [A.membershipId], ...body,
+    businessId: A.businessId, branchId: A.branchId, kind: 'TARGET', attribution: 'BRANCH', period: 'CUSTOM', startsOn: day(-10), endsOn: day(5), targetScope: 'ALL', memberIds: [me], ...body,
   }).expect(201)).body.id as string;
 
   it('ciro primi yalnız işletmenin biriminden hesaplanır; sayılmayan birim söylenir', async () => {

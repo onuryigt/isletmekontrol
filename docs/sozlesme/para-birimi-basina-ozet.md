@@ -106,3 +106,13 @@ Kök bugünkü gövdeyle aynıdır, yanına `byCurrency` eklenir: tek birimde bi
 - `snapshot.currency`: talebin birimi. Alan eklenmeden önce açılmış talepte adisyonun satışındaki birim yazılır; satışı yoksa alan gelmez.
 - `snapshot.voids` ve `snapshot.treats`: bütün işlemler aynı birimdeyse `currency` vardır, karışıksa gelmez. İşlem yoksa işletmenin birimidir.
 - `requesters[].amounts`: `[{ "currency": "EUR", "amount": 100000 }]`; birimi bilinmeyenler `currency: null` satırındadır. `amount` ham toplamdır, birden çok birimde gösterilmez.
+
+## Ödenecek tutarlar: prim, bayi faturası, ortak gider
+
+İşletmenin birimi dönem ortasında değiştiyse tutar yalnız **bugünkü** birimin satışından hesaplanır, kalanı `otherCurrencies` ile söylenir (boş dizi: sayılmayan satış yok). Ekran bu dizi doluysa kesmeden ya da ödemeden önce uyarmalıdır.
+
+| Uç | Alan |
+|---|---|
+| `GET /bonus/plans`, `GET /bonus/plans/:id/results`, `GET /bonus/my` | plan ve sonuçta `currency`; `current.otherCurrencies` / `otherCurrencies`. Yalnız ciro hedefi süzülür; adet, fiş ve puan ölçütü bütün satışları sayar. `metricLabel` birimi taşır ("Ciro (EUR)"). |
+| `GET /franchise-office/bills/preview`, `/bills`, `/bills/:id` | `currency`, `otherCurrencies`. Kesilmiş ve iptal faturada `otherCurrencies` boştur, tutarı donmuştur. |
+| `POST /franchise-office/shared-costs`, `/preview` (`method: REVENUE`) | Şubelerin birimi farklıysa ya da dönemde başka birimde satış varsa 409 `MIXED_CURRENCY`, `currencies`. Eşit ve sabit dağıtım etkilenmez. |
