@@ -128,6 +128,40 @@ describe('QR menü taslağı', () => {
     expect(Object.fromEntries(products.map((x) => [x.itemId, x.rank]))).toEqual({ [KEK]: 0, [TOST]: 5, [CAY]: 9 });
   });
 
+  it('bir menü için ayrı sıra yazılır, ortak sıra değişmez; ortak sıraya dönülür', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(PAGE, { ...signedIn, routes: routes({ [`GET ${BASE}`]: panel({ channelRank: true }), [`PUT ${DRAFT}`]: draftOf() }) });
+    const box = await section();
+    const order = () => within(box.getByRole('region', { name: 'Yiyecekler' })).getAllByRole('listitem').map((x) => x.getAttribute('aria-label'));
+    await user.selectOptions(box.getByLabelText('Sıralanan menü'), 'Uygulama');
+    box.getByRole('button', { name: 'Kek: sırasını değiştir' }).focus();
+    await user.keyboard(' {ArrowUp} ');
+    await waitFor(() => expect(order()).toEqual(['Kek', 'Tost']));
+    await user.selectOptions(box.getByLabelText('Sıralanan menü'), 'Bütün menüler');
+    expect(order()).toEqual(['Tost', 'Kek']);
+    await user.click(box.getByRole('button', { name: 'Taslağı kaydet' }));
+    await waitFor(() => expect(api.find('PUT', DRAFT)).toHaveLength(1));
+    const { products } = (api.find('PUT', DRAFT)[0].body as { content: { products: { itemId: string; rank: number; channels?: { APP?: { rank?: number } } }[] } }).content;
+    expect(Object.fromEntries(products.map((x) => [x.itemId, [x.rank, x.channels?.APP?.rank]]))).toEqual({ [CAY]: [0, 0], [KEK]: [9, 1], [TOST]: [5, 2] });
+  });
+
+  it('ayrı sırası olan menü ortak sıraya döner; sunucu bilmiyorsa seçim çıkmaz', async () => {
+    const user = userEvent.setup();
+    const own = content({ products: [row(CAY, 0), row(TOST, 5, { channels: { KIOSK: { name: 'Kiosk tostu', rank: 9 } } }), row(KEK, 6, { channels: { KIOSK: { rank: 1 } } })] });
+    const { api, unmount } = renderApp(PAGE, { ...signedIn, routes: routes({ [`GET ${BASE}`]: panel({ channelRank: true }), [`GET ${DRAFT}`]: state({ live: own }), [`PUT ${DRAFT}`]: draftOf() }) });
+    const box = await section();
+    expect(box.queryByRole('button', { name: 'Ortak sıraya dön' })).toBeNull();
+    await user.selectOptions(box.getByLabelText('Sıralanan menü'), 'Kiosk');
+    await user.click(box.getByRole('button', { name: 'Ortak sıraya dön' }));
+    await user.click(box.getByRole('button', { name: 'Taslağı kaydet' }));
+    await waitFor(() => expect(api.find('PUT', DRAFT)).toHaveLength(1));
+    const { products } = (api.find('PUT', DRAFT)[0].body as { content: { products: { itemId: string; channels?: unknown }[] } }).content;
+    expect(products.map((x) => x.channels)).toEqual([undefined, { KIOSK: { name: 'Kiosk tostu' } }, { KIOSK: {} }]);
+    unmount();
+    renderApp(PAGE, { ...signedIn, routes: routes() });
+    expect((await section()).queryByLabelText('Sıralanan menü')).toBeNull();
+  });
+
   it('kaydedilmemiş değişiklik önce taslağa yazılır, sonra yayımlanır; menü arada değiştiyse yeniden sorulur', async () => {
     const user = userEvent.setup();
     let published = 0;

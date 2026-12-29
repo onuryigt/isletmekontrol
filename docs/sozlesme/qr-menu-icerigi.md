@@ -67,6 +67,7 @@ Bayrak: `contentChannels: ["QR", "APP", "KIOSK"]`. `POST /pos/delivery/:branchId
 - `names` yalnız `name` doluyken geçer; dilleri `GET /pos/menu` yanıtındaki `contentLanguages` listesidir. Çevirisi yazılmayan dilde kanal adı görünür.
 - Görsel `POST /pos/delivery/:branchId/image` ile yüklenir (`file` alanı, yanıt `{ "url": … }`). Başka hesabın görseli `400` döner.
 - `channels` bütün olarak yazılır: göndermezseniz kayıtlı içerik kalır, `null` hepsini kaldırır. Boş metin gönderilen alan silinir.
+- `rank` (0-10000, bayrak `channelRank: true`) ürünün yalnız o menüdeki sırasıdır; yazılmayan ya da `null` olan kanal satırın ortak `rank` değerini izler. Panel bir menüyü sıralarken numarayı bütün ürünlere yazar. Menü çıktısı QR sırasını kullanır; kioskun `categoryIds` seçimi kategori sırasında önceliklidir.
 - Adisyon, mutfak, fiş ve raporlar ürünün asıl adını kullanır. Garsona asıl adı göstermeye devam edin.
 
 ## Misafirin telefonunda bahşiş seçenekleri

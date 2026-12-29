@@ -320,7 +320,7 @@ export async function panel(tx: Tx, s: BranchScope) {
   const fallbackReceivers = terminals.filter(t => !t.chosen).map(t => t.name);
   return {
     printPolicy: deliveryPrintPolicy(await tx.posPrintSettings.findUnique({ where: { businessId }, select: { settings: true, rules: true } })),
-    bridgeMode: bridgeMode(), acceptsMappingEditor: true, acceptsZones: true, acceptsCustomerCards: true, acceptsKioskSettings: true, acceptsKioskMembers: true, acceptsAppSettings: true, acceptsWideImage: true, acceptsSalesCounter: true, contentChannels: CONTENT_CHANNELS, acceptsMenuDraft: true, priceSources: PRICE_SOURCES, zonesActive: await zonesOn(tx, s), branch: cfg.branch, qr: cfg.qr, labels: LABELS, platforms, receivers, fallbackReceivers, staff: await staffList(tx, s), links: menuLinks(s, await tables(tx, s)),
+    bridgeMode: bridgeMode(), acceptsMappingEditor: true, acceptsZones: true, channelRank: true, acceptsCustomerCards: true, acceptsKioskSettings: true, acceptsKioskMembers: true, acceptsAppSettings: true, acceptsWideImage: true, acceptsSalesCounter: true, contentChannels: CONTENT_CHANNELS, acceptsMenuDraft: true, priceSources: PRICE_SOURCES, zonesActive: await zonesOn(tx, s), branch: cfg.branch, qr: cfg.qr, labels: LABELS, platforms, receivers, fallbackReceivers, staff: await staffList(tx, s), links: menuLinks(s, await tables(tx, s)),
     targets: channelPrices(defs.items.values(), new Map()), prices: await tx.posChannelPrice.findMany({ where: { branchId } }),
     items: items.map(i => ({ id: i.id, name: i.name, imageUrl: imageUrlOf(i.imageKey) }))
   };
