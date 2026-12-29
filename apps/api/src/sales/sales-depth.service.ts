@@ -121,6 +121,8 @@ export interface CatalogEntry {
   paged?: boolean;
   /** Menüde gösterilmez; başka bir rapordan inilerek açılır. */
   hidden?: boolean;
+  /** `allTime=yes` kabul eder: seçilen masanın ilk adisyonundan bugüne. */
+  allTime?: boolean;
 }
 
 const GROUPS = { records: 'Kayıtlar', products: 'Ürün ve kategori', compare: 'Karşılaştırma', floor: 'Masa ve misafir', audit: 'Denetim', staff: 'Personel', options: 'Seçenek ve menü' };
@@ -144,7 +146,7 @@ export const DEPTH_CATALOG: CatalogEntry[] = [
   { slug: 'covers', title: 'Kuver (kişi sayısı)', group: GROUPS.floor, description: 'Kaç kişi ağırlandı, kişi başı ciro ne: günlük, haftalık, aylık ya da yıllık.', filters: ['range', 'bucket'] },
   { slug: 'tables', title: 'Masa raporu', group: GROUPS.floor, description: 'Masa masa ciro, fiş, kişi, ortalama hesap, oturma süresi ve devir. Masaya tıklayınca geçmişi açılır.', filters: ['range'] },
   { slug: 'tables-none', title: 'Masasız satışlar', group: GROUPS.floor, description: 'Masası olmayan fişler: gel-al, paket servis ve masa bilgisi gelmeyen satışlar; satış türüne ve kanala göre.', filters: ['range', 'orderType', 'channel', 'q'], paged: true, hidden: true },
-  { slug: 'table-history', title: 'Masa geçmişi', group: GROUPS.floor, description: 'Bir masanın adisyonları: açılış, kapanış, süre, kişi, garson, tutar.', filters: ['range', 'table'], paged: true },
+  { slug: 'table-history', title: 'Masa geçmişi', group: GROUPS.floor, description: 'Bir masanın adisyonları: açılış, kapanış, süre, kişi, garson, tutar.', filters: ['range', 'table'], paged: true, allTime: true },
   { slug: 'removed', title: 'Silinen ürünler', group: GROUPS.audit, description: 'Adisyondan silinen kalemler: kim, ne zaman, neden sildi; mutfağa gitmiş miydi, atık mı. Personel × gün tablosuyla.', filters: ['range', 'groupBy', 'line', 'category', 'q'], paged: true },
   { slug: 'price-changes', title: 'Fiyat değişiklikleri', group: GROUPS.audit, description: 'Kasada değiştirilen fiyatlar: eski ve yeni fiyat, fark, değiştiren kişi.', filters: ['range', 'q'], paged: true },
   { slug: 'discounts', title: 'İndirimler', group: GROUPS.audit, description: 'İndirimler adına, sebebine ya da garsona göre: kaç fişte, ne kadar; elle girilen indirim ayrı.', filters: ['range', 'groupBy', 'staffs', 'devices'] },
@@ -2332,8 +2334,19 @@ export class SalesDepthService {
     };
   }
 
+  /** Tek masanın bütün adisyonları; masa anahtarı dizinli olduğundan aralık sınırı yoktur. */
+  private async tableLifetime(ctx: Ctx): Promise<DayRange> {
+    if (!ctx.q.table) throw new BadRequestException('Bütün zamanlar için bir masa seçin.');
+    const toDay = ctx.scope.period.toDay;
+    const [found] = await ctx.tx.$queryRaw<{ first: string | null; currencies: string[] | null }[]>(sql`
+      SELECT to_char(MIN(s.business_date), 'YYYY-MM-DD') AS first, array_agg(DISTINCT s.currency) AS currencies
+      FROM sales s WHERE ${this.ids(ctx.scope)} AND s.table_key = ${ctx.q.table} AND s.business_date <= ${toDay}::date`);
+    this.setMoney(ctx, found.currencies ?? []);
+    return { fromDay: found.first ?? toDay, toDay };
+  }
+
   private async tableHistory(ctx: Ctx): Promise<ReportResult> {
-    const range = await this.tableRange(ctx);
+    const range = ctx.q.allTime ? await this.tableLifetime(ctx) : await this.tableRange(ctx);
     const W = and([this.ids(ctx.scope), this.days(range), sql`s.table_key IS NOT NULL`, ...this.saleFilters(ctx.q)]);
     const MIN = sql`CASE WHEN s.opened_at IS NOT NULL AND COALESCE(s.closed_at, s.sold_at) >= s.opened_at THEN ROUND(EXTRACT(EPOCH FROM (COALESCE(s.closed_at, s.sold_at) - s.opened_at)) / 60)::int END`;
     const [rows, [t]] = await Promise.all([

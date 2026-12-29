@@ -480,6 +480,8 @@ export class DepthQueryDto extends SalesQueryDto {
   @IsOptional() @IsIn(['DINE_IN', 'TAKEAWAY', 'DELIVERY']) orderType?: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
   /** Masa anahtarı (masa raporundaki satırdan gelir). */
   @IsOptional() @IsString() @MaxLength(200) table?: string;
+  /** Masa geçmişi: seçilen masanın ilk adisyonundan bugüne; tarih alanları yok sayılır. */
+  @IsOptional() @IsIn(['yes']) allTime?: 'yes';
   @IsOptional() @IsIn([...PAYMENT_FILTERS, 'MOBILE', 'ACCOUNT', 'LOYALTY', 'UNPAID', 'STAFF_POINTS']) method?: (typeof PAYMENT_FILTERS)[number] | 'MOBILE' | 'ACCOUNT' | 'LOYALTY' | 'UNPAID' | 'STAFF_POINTS';
   /** Ödeme durumu: geçerli, başarısız, bekleyen, silinen. */
   @IsOptional() @IsIn(['ok', 'failed', 'pending', 'removed']) payState?: 'ok' | 'failed' | 'pending' | 'removed';

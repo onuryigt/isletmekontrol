@@ -9,6 +9,7 @@ const dict: Record<string, string> = {
   "Personel seçimi zorunlu": "Mitarbeiterauswahl erforderlich",
   "Referans numarası zorunlu": "Referenznummer erforderlich",
   "Çalışma saatlerini taşımak için iki şubeyi de düzenleme yetkisi gerekir.": "Zum Übernehmen der Öffnungszeiten benötigen Sie die Berechtigung, beide Filialen zu bearbeiten.",
+  "Bütün zamanlar için bir masa seçin.": "Wählen Sie für den gesamten Zeitraum einen Tisch aus.",
 };
 
 export default dict;
