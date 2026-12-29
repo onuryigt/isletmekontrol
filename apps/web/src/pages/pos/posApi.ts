@@ -260,7 +260,7 @@ export type PosApi = ReturnType<typeof createPosApi>;
 
 export interface OpenOptions {
   tableId?: string;
-  guestCount?: number;
+  guestCount?: number; guests?: import('../../lib/pos').GuestMix;
   customerName?: string;
 }
 

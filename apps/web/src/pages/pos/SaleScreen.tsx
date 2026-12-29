@@ -1,3 +1,4 @@
+import { ItemCurrency } from './itemCurrency';
 import { useLegacyMenu } from './useLegacyMenu';
 import { touchKeyboardDevice } from './keyboardPolicy';
 import { fmtMoney } from '../../lib/format';
@@ -32,6 +33,7 @@ import { errorCode } from '../../lib/posTicketOps';
 import { OPEN_PAGE_SIZE, readOpenTickets, watchOpenTickets } from './openTickets';
 import { type LiveHub } from './floorHooks';
 import { footerButtonSx, LockBanner, TableContext } from './TableContext';
+import { guestMode, type TableInfo } from './guestMix';
 import { GuestDialog, WaiterDialog } from './TableDialogs';
 import { StockOutDialog } from './StockOutDialog';
 import type { StockOutReason } from '../../lib/stockOutReasons';
@@ -1314,11 +1316,20 @@ export function SaleScreen({
   }, [ticket.server, readOnly, send, fail]);
 
   const saveGuests = useCallback(
-    async (v: { guestCount: number | null; customerName: string | null }) => {
+    async (v: TableInfo) => {
+      // Başka kasanın güncellediği kuver veya adı, kuyruktaki eski değerle ezme.
+      const countChanged = v.guestCount !== (view?.guestCount ?? null) || !!v.guests;
+      const nameChanged = v.customerName !== (view?.customerName?.trim() || null);
+      if (!countChanged && !nameChanged) return setGuestOpen(false);
       setGuestBusy(true);
       setGuestError(null);
       try {
-        await send({ type: 'SET_INFO', guestCount: v.guestCount, customerName: v.customerName });
+        await send({
+          type: 'SET_INFO',
+          ...(countChanged ? { guestCount: v.guestCount } : {}),
+          ...(v.guests ? { guests: v.guests } : {}),
+          ...(nameChanged ? { customerName: v.customerName } : {}),
+        });
         setGuestOpen(false);
       } catch (err) {
         if (onFatal(err)) return setGuestOpen(false);
@@ -1327,7 +1338,7 @@ export function SaleScreen({
         setGuestBusy(false);
       }
     },
-    [send, onFatal],
+    [send, onFatal, view?.guestCount, view?.customerName],
   );
 
   const pickWaiter = useCallback(
@@ -2024,6 +2035,7 @@ export function SaleScreen({
           }}
         />
         <CatalogPane
+          currency={pkg?.terminal?.currency}
           timezone={pkg?.terminal?.timezone}
           tabs={legacy.notice || typeSelector ? <>{tabs}{typeSelector}{legacy.notice}</> : tabs}
           subtract={subtract}
@@ -2046,6 +2058,7 @@ export function SaleScreen({
           onDetail={openDetail}
         />
         <TicketPanel
+          currency={pkg?.terminal?.currency}
           awaitingPrices={!pkg && !!legacy.notice && !lines.length && off.entries.some(e => e.cmd?.type === 'ADD_ITEM')}
           orderType={typeName || (tableMode ? tr('Masada', 'Dine in') : tr('Hızlı satış', 'Quick sale'))}
           onSplit={payAllowed ? () => showPayment(true) : undefined}
@@ -2220,6 +2233,7 @@ export function SaleScreen({
         <Button sx={{ ...footerButtonSx(ds, !receipt), minHeight: 52, fontSize: 15 }} color="inherit" disabled={orderBlocked || (!tableMode && !basket.length) || !lines.length || readOnly} aria-describedby={sendHint ? sendHintId : undefined} onClick={() => void sendOrder()}>{tr('Gönder', 'Send')}</Button>
       </Box>}
 
+      <ItemCurrency.Provider value={pkg?.terminal?.currency}>
       {choice &&
         (choice.item.kind === 'SET' ? (
           <SetMenuDialog
@@ -2293,6 +2307,7 @@ export function SaleScreen({
           onSubmit={(v) => void submitDetail(v)}
         />
       )}
+      </ItemCurrency.Provider>
       {noteLine && (
         <NoteDialog
           lineName={noteLine.name}
@@ -2359,13 +2374,14 @@ export function SaleScreen({
       </Dialog>
       {payments.layer}
       <GuestDialog
+        mode={rt.hub.role !== 'none' && !online ? 'OFF' : guestMode(settings)}
         open={guestOpen}
         title={tr('Kişi sayısı ve müşteri', 'Guests and customer')}
         askGuests
         guestsRequired={settings.guestCountRequired || !!(queueActive && view?.serviceCharge?.type === 'PER_GUEST')}
         askName
         hideSoftKeyboard={settings.hideSoftKeyboard}
-        initial={{ guestCount: view?.guestCount ?? null, customerName: view?.customerName ?? null }}
+        initial={{ guests: view?.guests, guestCount: view?.guestCount ?? null, customerName: view?.customerName ?? null }}
         busy={guestBusy}
         error={guestError}
         submitLabel="Kaydet"

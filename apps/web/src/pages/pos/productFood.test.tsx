@@ -6,6 +6,8 @@ import type { SaleItem } from '../../lib/pos';
 import { POS_LANGUAGES } from '../../lib/posFloor';
 import { ALL, CatalogPane } from './CatalogPane';
 import { DetailAddDialog } from './DetailAddDialog';
+import { ItemCurrency } from './itemCurrency';
+import { KgDialog } from './QuantityDialogs';
 import { productFood } from './productFood';
 import { translate } from './terminalWords';
 
@@ -62,4 +64,21 @@ it('sınırı aşan başlangıç adedini sessizce değiştirmez, azaltılmadan g
   fireEvent.click(screen.getByRole('button', { name: 'Adet azalt' }));
   fireEvent.click(add);
   expect(onSubmit).toHaveBeenCalledWith({ quantity: 2500, note: null });
+});
+
+it('ayrıntı ve tartı ekranında fiyat ile hedef tutar aynı birimi kullanır', () => {
+  const view = render(<ItemCurrency.Provider value="EUR">
+    <DetailAddDialog item={item} presets={[]} initialQuantity={2} busy={false} error={null} onClose={vi.fn()} onSubmit={vi.fn()} />
+  </ItemCurrency.Provider>);
+  expect(screen.getByText(/Ayrıntıyla ekle · €90,00/)).toBeVisible();
+  expect(screen.getByText(/€180,00/)).toBeVisible();
+  view.unmount();
+  render(<ItemCurrency.Provider value="USD">
+    <KgDialog item={{ name: 'Tartım', price: 12000 }} mode="add" onClose={vi.fn()} onSubmit={vi.fn()} />
+  </ItemCurrency.Provider>);
+  expect(screen.getByText(/Kilogram fiyatı/)).toHaveTextContent('$120,00');
+  fireEvent.click(screen.getByText('Tutardan hesapla'));
+  fireEvent.change(screen.getByLabelText(/Hedef tutar .*USD/), { target: { value: '60' } });
+  expect(screen.getByText(/\$60,00/)).toBeVisible();
+  expect(screen.getByRole('dialog')).not.toHaveTextContent('₺');
 });

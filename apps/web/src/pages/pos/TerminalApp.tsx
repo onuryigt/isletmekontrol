@@ -35,6 +35,7 @@ import { canReadSnapshot, classifyPosError, newOpId, type PosApi } from './posAp
 import { SaleScreen } from './SaleScreen';
 import { RoleScreen } from './StatusScreens';
 import { ReservationSeat } from './ReservationSeat';
+import { guestMode, type TableInfo } from './guestMix';
 import { GuestDialog, TicketChooser } from './TableDialogs';
 import { FloorStockOut } from './FloorStockOut';
 import { printRequest } from './printRequest';
@@ -326,12 +327,13 @@ export function TerminalApp({
   }, [linkedTicket, tableSales, openTicket, rt]);
 
   const createTicket = useCallback(
-    async (table: FloorTable, v: { guestCount: number | null; customerName: string | null }) => {
+    async (table: FloorTable, v: TableInfo) => {
       setOpenBusy(true);
       setOpenError(null);
-      const opts = { tableId: table.id, ...(v.guestCount ? { guestCount: v.guestCount } : {}), ...(v.customerName ? { customerName: v.customerName } : {}) };
+      const opts = { tableId: table.id, ...(v.guests ? { guests: v.guests } : {}), ...(v.guestCount ? { guestCount: v.guestCount } : {}), ...(v.customerName ? { customerName: v.customerName } : {}) };
       // POS-10a: kesikken masa yerelde açılır (istemci kimliği + geçici numara), bağlantı gelince sunucuya gider.
       const openLocal = async () => {
+        if (v.guests && rt.hub.role !== 'none') throw new Error(tr('Bağlantı kesildi. Masayı toplam kişi sayısıyla yeniden açın.', 'Connection lost. Reopen the table using the guest total.'));
         const area = floor.floor?.areas.find((a) => a.tables.some((x) => x.id === table.id));
         const t = await rt.openLocal({ ...opts, tableName: table.name, areaName: area?.name ?? null });
         setOpening(null);
@@ -367,7 +369,7 @@ export function TerminalApp({
         setOpenBusy(false);
       }
     },
-    [api, floor, onFatal, rt, askGuests, settings.askCustomerName],
+    [api, floor, onFatal, rt, askGuests, settings.askCustomerName, tr],
   );
 
   const startTable = useCallback(
@@ -641,6 +643,7 @@ export function TerminalApp({
       )}
       {opening && (
         <GuestDialog
+          mode={rt.hub.role !== 'none' && !online ? 'OFF' : guestMode(settings)}
           open
           title={`${opening.area.name} · ${opening.table.name}`}
           askGuests={askGuests}
