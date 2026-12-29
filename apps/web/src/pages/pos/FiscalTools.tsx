@@ -12,7 +12,7 @@ import { useLanguage, useSharedText } from './terminalLanguage';
 export type Office = {id:string; code?:string|null; name:string; city:string; version:number};
 export type FiscalDoc = {id:string; ticketId:string; number?:string; kind:string; amount:number; status:string; ettn?:string; error?:string; attempts:number; reason?:string};
 export type FiscalState = {ticketId:string; state:string; owner?:string; number?:string; single?:boolean; copy?:boolean; decision?:string};
-type Recipient = Partial<Omit<BuyerFields, 'officeId'>> & { taxId: string; taxOffice?: string };
+type Recipient = Partial<Omit<BuyerFields, 'officeId'>> & { taxId: string; taxOffice?: string; label?: string | null };
 type Detail = {buyer?:Recipient|null; buyers?:Recipient[];lines?:{id:string;name:string;taxRateBp:number}[];groups?:{id:string;name:string;rateBp:number}[];state?:FiscalState; documents:FiscalDoc[]; offices:Office[]};
 type Heartbeat = {bridgeMs?:number|null; bridgeRemainingMs?:number|null; bridgeOnline?:boolean|null; enabled:boolean; online:boolean; manage:boolean; mode:string; brand:string; protocol:string; error?:string; single:boolean; states:FiscalState[]};
 type BuyerFields = {
@@ -193,7 +193,7 @@ export function BuyerForm({id,open,offices,post,done,buyers = []}:{buyers?:Recip
       return <Button key={index} disabled={busy} aria-pressed={selected === row}
         variant={selected === row ? 'contained' : 'outlined'} sx={{ minHeight: 48, overflowWrap: 'anywhere' }}
         onClick={() => { select(row); setInput(row.taxId); }}>
-        {[label, '••••' + parsed.value.slice(-4), ...locations].filter(Boolean).join(' · ')}
+        {[row.label?.trim(), label, '••••' + parsed.value.slice(-4), ...locations].filter(Boolean).join(' · ')}
       </Button>;
     })}
     <TextField label={t('VKN / TCKN')} value={selected && !card ? '' : input} disabled={busy} onChange={e=>{select(undefined); setInput(e.target.value);}} error={!!input && !valid.ok && !selected}

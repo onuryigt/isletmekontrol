@@ -282,3 +282,20 @@ it('yeniden deneme başarılıysa listedeki eski başarısız kayıt aynı numar
   expect(screen.getAllByText(/D-1/)).toHaveLength(1);
   expect(screen.queryByLabelText('VKN / TCKN')).toBeNull();
 });
+
+it('aynı firmanın fatura etiketini gösterir, alıcı etiketini ve kart bilgilerini belgeye göndermez', async () => {
+  const { post } = openBuyer({ buyer: company, buyers: [
+    { ...company, label: null, kind: 'VKN' },
+    { ...company, label: 'Yazlık şube', kind: 'VKN', email: 'yaz@example.com' },
+  ] });
+  const choice = await screen.findByRole('button', { name: /Yazlık şube/ });
+  expect(choice).not.toHaveTextContent(company.taxId);
+  expect(choice).not.toHaveTextContent('yaz@example.com');
+  fireEvent.click(choice);
+  await screen.findByDisplayValue('yaz@example.com');
+  fireEvent.click(screen.getByRole('button', { name: 'e-Arşiv' }));
+  expect(post).toHaveBeenCalledWith('document/t', {
+    taxId: company.taxId, kind: 'ARCHIVE', title: company.title, city: company.city,
+    officeId: 'v', country: 'Türkiye', email: 'yaz@example.com',
+  });
+});
