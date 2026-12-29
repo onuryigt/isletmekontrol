@@ -412,6 +412,7 @@ async function beforePayment(first: PayButton['steps'][number], initial = ticket
   const ops = terminalOps({ discounts: [definition] });
   ops.can.discount = canDiscount;
   ops.policy.serviceChargeType = 'PERCENT';
+  ops.policy.serviceChargeValue = 1000;
   ops.reasons.DISCOUNT = [{ name: 'Misafir talebi', needsNote: false }, { name: 'Diğer', needsNote: true }];
   const deps = { api: { drawer: { get: vi.fn().mockResolvedValue({ open: !closed }) } },
     cashierId: 'm1', methods: [{ id: 'cash', kind: 'CASH', name: 'Nakit' }], ops, staff: { name: 'Kasiyer' },
@@ -430,7 +431,7 @@ async function beforePayment(first: PayButton['steps'][number], initial = ticket
 
 it.each(['indirim', 'servis', 'kasiyer değişti', 'tutar değişti'] as const)('sunucu yanıtından sonra ekran güncellenmeden tahsilat açılmaz (%s)', async scenario => {
   const service = scenario === 'servis';
-  const next = service ? { ...ticket, version: 6, total: 5500 } : discounted;
+  const next = service ? { ...withService, version: 6 } : discounted;
   const { run, update, runPay, notify } = await beforePayment(service
     ? { type: 'SERVICE_CHARGE', action: 'APPLY' } : { type: 'DISCOUNT', discountId: 'meal' });
   const accept = await screen.findByRole('button', { name: 'Devam et' });
@@ -814,4 +815,35 @@ it('servis kaldırmada çift basış tek komut gönderir ve güncel tutarı bekl
   update({ server: withoutService });
   expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '50,00');
   expect(runPay).not.toHaveBeenCalled();
+});
+
+it.each(['oran', 'tür', 'kapalı'] as const)('servis ekleme onayında ayar değişirse komut gönderilmez (%s)', async change => {
+  const { run, runPay, notify, update } = await beforePayment({ type: 'SERVICE_CHARGE', action: 'APPLY' });
+  const accept = await screen.findByRole('button', { name: 'Devam et' });
+  expect(screen.getByText(/Servis ücretini uygula · %10 · Kalan/)).toBeVisible();
+  const ops = terminalOps();
+  ops.policy.serviceChargeType = change === 'kapalı' ? 'NONE' : change === 'tür' ? 'FIXED' : 'PERCENT';
+  ops.policy.serviceChargeValue = change === 'oran' ? 2000 : 1000;
+  update({ ops });
+  await act(async () => { fireEvent.click(accept); });
+  expect(run).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'SERVICE_CHARGE' }));
+  expect(runPay).not.toHaveBeenCalled();
+  expect(notify).toHaveBeenCalled();
+});
+
+it.each(['ücret yok', 'oran', 'tür', 'tutar', 'kişi eksik', 'kaldırılmış', 'ekran farklı', 'ekran tutarı farklı'] as const)('servis ekleme yanıtı onaylanan ücretle uyuşmazsa tahsilat açılmaz (%s)', async change => {
+  const { run, runPay, notify, update } = await beforePayment({ type: 'SERVICE_CHARGE', action: 'APPLY' });
+  const accept = await screen.findByRole('button', { name: 'Devam et' });
+  const next: Ticket = { ...withService, version: 6, serviceChargeRemoved: change === 'kaldırılmış',
+    serviceCharge: change === 'ücret yok' ? null : { ...withService.serviceCharge!,
+      type: change === 'tür' ? 'FIXED' : 'PERCENT', value: change === 'oran' ? 2000 : 1000,
+      amount: change === 'tutar' ? 499 : 500, guestCountMissing: change === 'kişi eksik' } };
+  run.mockResolvedValue(next);
+  await act(async () => { fireEvent.click(accept); });
+  const displayed = change === 'ekran farklı' ? { ...next, serviceCharge: null }
+    : change === 'ekran tutarı farklı' ? { ...next, serviceChargeTotal: 501, serviceCharge: { ...next.serviceCharge!, amount: 501 } } : next;
+  await act(async () => update({ server: displayed }));
+  expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  expect(runPay).not.toHaveBeenCalled();
+  expect(notify).toHaveBeenCalled();
 });
