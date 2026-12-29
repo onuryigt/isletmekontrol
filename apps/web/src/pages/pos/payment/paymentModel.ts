@@ -73,7 +73,6 @@ export function payCan(ops: TerminalOps | null | undefined, extra?: Record<strin
 
 // ---- Tutarlar ----
 
-/** Başarılı sayılan ödeme (eski sunucuda durum yok). */
 // Aynı tutarlı ayrı ödemeler geçerlidir. Yalnız işlem kimliği tekil olmalı.
 export function repeatedPayment(ticket: Pick<Ticket, 'payments'> | null | undefined) {
   const ids = new Set<string>();
@@ -84,6 +83,7 @@ export function repeatedPayment(ticket: Pick<Ticket, 'payments'> | null | undefi
   return false;
 }
 
+/** Başarılı sayılan ödeme (eski sunucuda durum yok). */
 export const paymentStatus = (p: Pick<TicketPayment, 'status'>): PaymentStatus => p.status ?? 'SUCCESS';
 
 /** Sunucudaki son başarılı tahsilatın kendi para üstü. */
