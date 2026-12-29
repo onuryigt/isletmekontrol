@@ -3,6 +3,7 @@
  * menüden türeyen sayfa tanıtımı, isteğe bağlı adımın atlanması, bölüm
  * bölüm tamamlanma ve Rehberler sayfasındaki yarıda kalanlar ile ekip durumu.
  */
+import { APP_TAB_SLUG } from '../pages/panel/loyalty/MobileAppPage';
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
@@ -42,6 +43,8 @@ describe('tur listesi', () => {
     const paths = new Set(NAV_GROUPS.flatMap((g) => g.items.map((i) => i.to)));
     paths.add('/panel/satis-raporlari/price-changes');
     paths.add('/panel/satis-raporlari/items');
+    for (const slug of ['sell-counts', 'register', 'payments', 'open-checks', 'channels', 'menu-engineering', 'category-compare', 'day-compare', 'tables', 'covers', 'removed', 'discounts', 'treats']) paths.add(`/panel/satis-raporlari/${slug}`);
+    for (const k of Object.values(APP_TAB_SLUG)) paths.add(`/panel/sadakat/mobil-uygulama?sekme=${k}`);
     for (const t of TOURS) expect(paths.has(t.path), `${t.key}: ${t.path}`).toBe(true);
   });
 
