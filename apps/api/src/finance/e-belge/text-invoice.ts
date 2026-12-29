@@ -88,7 +88,7 @@ export const AMOUNTS: Column[] = ['unitPrice', 'grossPrice', 'discount', 'lineTo
 export const HEAD: Column[] = ['documentNo', 'documentDate', 'dueDate', 'supplierName', 'supplierTaxId', 'currency', 'expectedTotal'];
 
 /** Alıcının (bizim) ya da teslimatın bilgisini açan başlık ve alan adları. */
-const BUYER = /(^| )(alici\w*|musteri\w*|sayin|fatura (edilen|kesilen|adres\w*)|teslim (alan|alici|edilen|adresi|yeri)|teslimat\w*|sevk\w*|buyer|customer|client|receiver|recipient|consignee|bill(ed|ing)?( to)?|ship(ping|ped)?( to)?|deliver\w*)( |$)/;
+const BUYER = /(^| )(alici\w*|musteri\w*|sayin|siparis (veren|eden)|muhatap|(nihai )?tuketici|fatura (edilen|kesilen|adres\w*)|teslim (alan|alici|edilen|adresi|yeri)|teslimat\w*|sevk\w*|buyer|customer|client|receiver|recipient|consignee|bill(ed|ing)?( to)?|ship(ping|ped)?( to)?|deliver\w*)( |$)/;
 const SELLER = /(^| )(satici\w*|tedarikci\w*|gonderen|gonderici|duzenleyen|seller|supplier|vendor|issuer)( |$)/;
 export type Party = 'SELLER' | 'BUYER';
 /** Başlığın ya da alan adının gösterdiği taraf; belli değilse null. */
@@ -101,6 +101,17 @@ export function partyOf(label: string): Party | null {
 export const isFirm = (label: string) => /^firma( adi)?$/.test(key(label));
 export const PARTY: Column[] = ['supplierName', 'supplierTaxId'];
 
+/** `Ad: değer` hücresini ikiye böler. */
+const split = (cell: string): { text: string; label: boolean }[] => {
+  const at = cell.indexOf(':');
+  return at < 0 ? [{ text: cell.trim(), label: false }] : [{ text: cell.slice(0, at).trim(), label: true }, { text: cell.slice(at + 1).trim(), label: false }];
+};
+/** Satıcının bölümünde geçebilen adres ve iletişim satırları; tanınmayan başka satır yeni bir bölümün başlığı olabilir. */
+const CONTACT = /^(vergi dairesi|v d|adres\w*|address|tel|telefon\w*|phone|gsm|cep|faks|fax|e posta|eposta|e mail|email|mail|web\w*|https?|mersis\w*|ticaret sicil\w*|sicil no|iban|banka|il|ilce|ulke|posta kodu)( no| numarasi)?$/;
+const PLACE = /(^| )(mah|mahallesi|cad|caddesi|cd|sok|sokak|sokagi|sk|bulvari|blv|kat|daire|apt|sitesi|osb|organize sanayi|vergi dairesi|v d|street|road|avenue)( |$)|(^| )no \d|(^| )\d{5}( |$)|^www /;
+/** Tanınan alan, adres, iletişim ya da harfsiz değer. */
+const known = (label: string) => !!columnOf(label) || CONTACT.test(key(label)) || !/\p{L}/u.test(label);
+
 /**
  * Satır satır belge bilgisi. Satıcının adı ve vergi numarası yalnız dayanağı varsa yazılır: satıcı başlığının altında,
  * satıcı adını taşıyan alanda ya da alıcının numarası ayrıca yazılıysa ondan önceki tek numarada. Yanlış tarafı seçmek
@@ -112,7 +123,26 @@ export function headReader() {
   const seller = new Set<string>();
   const unknown = new Set<string>();
   const buyer = new Set<string>();
-  let side: Party | null = null;
+  /** `OTHER`: satıcı başlığından sonra kimin olduğu bilinmeyen bölüm; oradaki numara hiçbir tarafa yazılmaz. */
+  let side: Party | 'OTHER' | null = null;
+  let named = false;
+  /** Satıcının bölümünde adından sonra gelen tanınmayan ilk yazı bölümü kapatır. */
+  const foreign = (cells: string[]) => {
+    const parts = cells.filter((c) => !PLACE.test(key(c)) && !c.includes('@')).flatMap(split).filter((p) => p.text);
+    for (let i = 0; i < parts.length; i += 1) {
+      const { text, label } = parts[i];
+      const next = parts[i + 1]?.text;
+      if (partyOf(text) === 'SELLER' || isFirm(text)) {
+        if (!next || known(next)) continue;
+        named = true;
+        i += 1; // Satıcının adı.
+      } else if (known(text)) {
+        if (/\p{L}/u.test(text)) i += 1; // Alanın değeri.
+      } else if (label || named) return true;
+      else named = true;
+    }
+    return false;
+  };
   return {
     documentNos,
     /** Yeni bölüm: önceki satıcı başlığı artık geçerli sayılmaz. */
@@ -121,7 +151,11 @@ export function headReader() {
       const labels = cells.map((c) => c.replace(/:.*$/s, ''));
       const sides = new Set(labels.map(partyOf));
       if (sides.has('BUYER')) side = 'BUYER';
-      else if (sides.has('SELLER') || (side !== 'BUYER' && labels.some(isFirm))) side = 'SELLER';
+      else if (sides.has('SELLER') || (side !== 'BUYER' && side !== 'OTHER' && labels.some(isFirm))) {
+        if (side !== 'SELLER') named = false;
+        side = 'SELLER';
+      }
+      if (side === 'SELLER' && foreign(cells)) side = 'OTHER';
       for (const [c, v, label] of headPairs(cells)) {
         if (!PARTY.includes(c)) {
           head[c] ??= v;
@@ -131,7 +165,7 @@ export function headReader() {
         const owner = partyOf(label) ?? side;
         if (c === 'supplierName') {
           if (owner === 'SELLER') head.supplierName ??= v;
-        } else (owner === 'SELLER' ? seller : owner === 'BUYER' ? buyer : unknown).add(v);
+        } else if (owner !== 'OTHER') (owner === 'SELLER' ? seller : owner === 'BUYER' ? buyer : unknown).add(v);
       }
     },
     head(): Cells {
@@ -248,7 +282,7 @@ export function bestTable(tables: Iterable<string[][]>): ItemTable | null {
 
 /** `Fatura No: A1`, `Fatura No;A1` ya da `Fatura No;A1;Tarih;01.03.2027` satırındaki belge bilgisi. */
 export function headPairs(cells: string[]): [Column, string, string][] {
-  const parts = cells.flatMap((c) => (/:/.test(c) ? [c.slice(0, c.indexOf(':')), c.slice(c.indexOf(':') + 1)] : [c])).map((c) => c.trim()).filter(Boolean);
+  const parts = cells.flatMap(split).map((p) => p.text).filter(Boolean);
   const pairs: [Column, string, string][] = [];
   for (let i = 0; i + 1 < parts.length; i += 1) {
     const column = columnOf(parts[i]);
@@ -265,6 +299,15 @@ export function headFromLines(head: Cells, raw: RawLine[]) {
   for (const { cells } of raw) for (const c of HEAD) if (cells[c] !== undefined) head[c] ??= cells[c];
 }
 
+const SUMMARY = /^(toplam|total|subtotal|kdv|vat|tax|vergi|vergiler|matrah|matrahi|iskonto|indirim|discount|tevkifat|yekun)$/;
+const SUMMARY_WORD = /^(hesaplanan|ara|genel|alt|net|brut|sub|grand|haric|dahil|mal|hizmet|odenecek|edilen|tevkif|otv|oiv|tutar|tutari|toplami|orani|amount|due|payable|ve|tl|try|usd|eur|gbp|%?\d*%?)$/;
+/** Toplam ya da vergi satırı mı: adı yalnız bu sözcüklerden oluşur ve yanında tek sayı vardır (`Hesaplanan KDV;;;4,00`). */
+export function isSummary(cells: Cells): boolean {
+  const w = key(cells.productName ?? '').split(' ');
+  if (!w.some((x) => SUMMARY.test(x)) || !w.every((x) => SUMMARY.test(x) || SUMMARY_WORD.test(x))) return false;
+  return [cells.quantity, cells.unitPrice ?? cells.grossPrice, cells.lineTotal ?? cells.grossTotal].filter(Boolean).length < 2;
+}
+
 /** Tablonun kalemleri; kalem olmayan satırlar (`rest`) belge bilgisi taşıyabilir. */
 export function tableLines({ rows, at, columns: named }: ItemTable): { raw: RawLine[]; rest: string[][] } {
   const raw: RawLine[] = [];
@@ -272,13 +315,15 @@ export function tableLines({ rows, at, columns: named }: ItemTable): { raw: RawL
   // Sütun başlığı "VKN" ise kimin olduğunu yanındaki sütunlar söyler.
   const sides = rows[at].map(partyOf);
   const sellerTable = !sides.includes('BUYER') && rows[at].some((c, i) => sides[i] === 'SELLER' || isFirm(c));
-  const columns = named.map((c, i) => (c && PARTY.includes(c) && sides[i] !== 'SELLER' && !sellerTable ? null : c));
+  // Satıcı sütunuyla numara arasına tanınmayan bir sütun girdiyse numara o sütundakinin olabilir.
+  const owned = (i: number) => sellerTable && rows[at].some((c, n) => (sides[n] === 'SELLER' || isFirm(c)) && rows[at].slice(Math.min(n, i) + 1, Math.max(n, i)).every((v) => !v || known(v)));
+  const columns = named.map((c, i) => (c && PARTY.includes(c) && sides[i] !== 'SELLER' && !owned(i) ? null : c));
   for (const [i, row] of rows.entries()) {
     if (i === at) continue;
     const cells: Cells = {};
     if (i > at) columns.forEach((c, n) => { if (c && row[n] && cells[c] === undefined) cells[c] = row[n]; });
     const item = cells.productName && !COLUMN_OF.has(key(cells.productName.replace(/:.*$/, ''))) && (cells.quantity ?? cells.unitPrice ?? cells.grossPrice ?? cells.lineTotal ?? cells.grossTotal);
-    if (item) raw.push({ cells, shifted: row.slice(columns.length).some(Boolean) });
+    if (item && !isSummary(cells)) raw.push({ cells, shifted: row.slice(columns.length).some(Boolean) });
     else rest.push(row);
   }
   return { raw, rest };

@@ -3,7 +3,7 @@
  * işaretleri kullanılır (bkz. text-invoice.ts). Dışarı bağlanmaz, kredi harcamaz, sayfadaki kodu çalıştırmaz.
  */
 import {
-  AMOUNTS, amountTitles, bestTable, Cells, Column, columnOf, decodeText, draftFromText, draftOf, HEAD, headFromLines, headReader, isFirm, key,
+  AMOUNTS, amountTitles, bestTable, Cells, Column, columnOf, decodeText, draftFromText, draftOf, HEAD, headFromLines, headReader, isFirm, isSummary, key,
   MANY_DOCUMENTS, MAX_ROWS, MAX_TEXT_BYTES, NO_LINES, PARTY, Party, partyOf, RawLine, tableLines, TextInvoiceError, TOO_BIG,
 } from './text-invoice';
 import type { InvoiceDraft } from './ubl';
@@ -139,7 +139,7 @@ export function draftFromJson(data: unknown): InvoiceDraft {
     const { unitPrice, lineTotal, ...cells } = l.cells;
     const row: Cells = gross || l.gross ? { grossPrice: unitPrice, grossTotal: lineTotal, ...cells } : { unitPrice, lineTotal, ...cells };
     return { cells: { ...row, productName: row.productName ?? '' } };
-  });
+  }).filter((l) => !isSummary(l.cells));
   headFromLines(head, raw);
   return draftOf(head, raw);
 }
