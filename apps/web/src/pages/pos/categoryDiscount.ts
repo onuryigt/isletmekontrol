@@ -17,13 +17,13 @@ type Row = Pick<TicketLine, 'menuItemId' | 'treat' | 'discount' | 'paidQuantity'
 
 export function categoryPreview(index: ReturnType<typeof categoryIndex>, lines: Row[], spread: boolean, base: number, d: OpsDiscount) {
   const rates = new Map(d.categoryRates?.map(r => [r.categoryId, r.value]));
-  const empty = { amount: 0, after: base, percent: 0, capped: false, empty: true, count: 0, unknown: false };
+  const empty = { amount: 0, after: base, percent: 0, capped: false, empty: true, count: 0, unknown: false, serverOnly: false };
   let amount = 0, percent = 0, count = 0;
   for (const line of lines) {
     const gross = line.displayTotal ?? line.total;
     if (!spread && (line.treat || line.paidQuantity)) return empty;
     if (spread && (line.treat || line.discount || line.paidQuantity || gross <= 0)) continue;
-    if (line.menuItemId && !index.items.has(line.menuItemId)) return { ...empty, unknown: true };
+    if (line.menuItemId && !index.items.has(line.menuItemId)) return { ...empty, unknown: true, serverOnly: spread };
     let id = line.menuItemId && index.items.get(line.menuItemId);
     const visited = new Set<string>();
     while (id && !rates.has(id)) {
@@ -40,5 +40,5 @@ export function categoryPreview(index: ReturnType<typeof categoryIndex>, lines: 
     percent = Math.max(percent, row.percent);
     count++;
   }
-  return { amount, after: base - amount, percent, capped: false, empty: !count, count, unknown: false };
+  return { amount, after: base - amount, percent, capped: false, empty: !count, count, unknown: false, serverOnly: false };
 }

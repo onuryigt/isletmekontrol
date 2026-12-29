@@ -2,6 +2,7 @@ import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
 const words: Record<string, [string, string, string, string, string, string]> = {
+  "An item is no longer on the menu. The server will calculate the discount.": ["Een artikel staat niet meer op het menu. De server berekent de korting.", "Одной из позиций больше нет в меню. Сервер рассчитает скидку.", "Mahsulot menyuda yo‘q. Chegirmani server hisoblaydi.", "Pozycji nie ma już w menu. Serwer obliczy rabat.", "Un produs nu mai este în meniu. Serverul va calcula reducerea.", "Stavka više nije na meniju. Server će izračunati popust."],
   "By category": ["Per categorie", "По категориям", "Toifa bo‘yicha", "Według kategorii", "Pe categorii", "Po kategoriji"],
   "Missing product information. Refresh the menu.": ["Productgegevens ontbreken. Vernieuw het menu.", "Нет данных о товаре. Обновите меню.", "Mahsulot ma’lumoti yetishmayapti. Menyuni yangilang.", "Brak danych produktu. Odśwież menu.", "Lipsesc datele produsului. Actualizați meniul.", "Nedostaju podaci o proizvodu. Osvežite meni."],
   "This discount cannot be applied to the selected items.": ["Deze korting geldt niet voor de geselecteerde artikelen.", "Эта скидка не применяется к выбранным позициям.", "Tanlangan mahsulotlarga bu chegirmani qo‘llab bo‘lmaydi.", "Nie można zastosować tego rabatu do wybranych pozycji.", "Reducerea nu se aplică produselor selectate.", "Ovaj popust ne važi za izabrane stavke."],

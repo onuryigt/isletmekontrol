@@ -1417,6 +1417,27 @@ describe('kalem işlemleri ekleri (POS-4b)', () => {
     expect(srv.cmds.at(-1)?.body).not.toHaveProperty('lineId');
   });
 
+  it('kategori indirimi arşivlenmiş ürün bulunan adisyonda sunucuya bırakılır', async () => {
+    const ops = baseOps({ discounts: [{ id: 'cat', name: 'Sıcak', type: 'PERCENT', value: 0, scope: 'TICKET',
+      categoryRates: [{ categoryId: 'c1', value: 2000 }] }] });
+    const srv = opsServer({ ops, lines: [line({ quantity: 2 }), line({ id: 'b', menuItemId: 'arsiv', name: 'Eski tost', unitPrice: 9000 })] });
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await openBasketTools();
+    await userEvent.click(screen.getByRole('button', { name: 'Adisyon işlemleri' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Adisyon işlemleri' })).getByRole('menuitem', { name: /^Adisyon indirimi/ }));
+    const dlg = within(await screen.findByRole('dialog', { name: /^Adisyon #.*: indirim/ }));
+    await userEvent.click(dlg.getByRole('tab', { name: 'Tanımlı' }));
+    await userEvent.click(dlg.getByRole('radio', { name: /Sıcak, Kategoriye göre/ }));
+    expect(dlg.getByText('Menüde olmayan ürün var. İndirim tutarını sunucu hesaplayacak.')).toBeVisible();
+    expect(dlg.queryByLabelText('Yeni tutar')).toBeNull();
+    expect(dlg.getByRole('radio', { name: /Sıcak, Kategoriye göre/ })).not.toHaveTextContent('₺');
+    await userEvent.click(dlg.getByRole('button', { name: 'İndirim uygula' }));
+    await waitFor(() => expect(srv.cmds.at(-1)?.body).toMatchObject({ type: 'DISCOUNT', discountId: 'cat' }));
+    const cmd = srv.cmds.at(-1)?.body;
+    for (const key of ['lineId', 'lineIds', 'discountValue', 'addDiscount']) expect(cmd).not.toHaveProperty(key);
+  });
+
   it('indirim türleri: pasif/arşivli görünmez; üst sınır önizlemede uygulanır; not zorunlu tür açıklama ister; rol kısıtlı tür rozetle onaya düşeceğini söyler', async () => {
     const ops = baseOps({
       discounts: [
