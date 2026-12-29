@@ -12,6 +12,7 @@ import { UserError } from '../../../lib/userError';
 import { newOpId } from '../posApi';
 import { Feedback, Tracking, type Receipt } from './GuestActions';
 import { type LoyaltyQuote, type Member, MemberBox, MemberEntry, type Spend } from './KioskMember';
+import type { KioskStep } from './KioskVoice';
 import { cartOffers, KioskHome, type KioskSettings, Offers, oneTouch, type Place, PlaceChoice, under } from './KioskParts';
 import { useRead } from './shared';
 import type { Client, Line, Style } from './types';
@@ -289,7 +290,7 @@ function TagFilter({ tags, value, onChange, lang }: { tags: GuestTag[]; value: s
   </div>;
 }
 interface Quote { tips?: { percent: number; amount: number }[]; tipOptions?: { kind: 'PERCENT' | 'AMOUNT'; options: { value: number; amount: number }[]; default: number | null }; subtotal: number; discount: number; service: number; total: number | null; amounts?: number[]; suggestions?: string[]; loyalty?: LoyaltyQuote }
-export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; reset?: () => void }) {
+export function GuestMenu({ menu: m, api, reset, onStep }: { menu: Menu; api: Client; reset?: () => void; onStep?: (step: KioskStep) => void }) {
   const [session] = useState(() => m.session ?? newOpId());
   const [lang, setLang] = useState('tr');
   const [current, setCurrent] = useState('');
@@ -298,6 +299,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
   const [search, setSearch] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
   const opened = useRef(false);
+  const basketTitle = useRef<HTMLHeadingElement>(null);
   const [cart, setCart] = useState<Line[]>([]);
   const [price, setPrice] = useState<Quote>();
   // Eski sunucu yalnız yüzde listesini yollar.
@@ -350,7 +352,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
     void api.post('/visit', { session }).catch(() => undefined);
   }, [session, api, reset]);
   useEffect(() => {
-    if (!cart.length) return;
+    if (!cart.length || (reset && askPlace && !place)) return;
     let stale = false;
     const timer = setTimeout(async () => {
       try {
@@ -368,13 +370,19 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
         if (stale) return;
         const code = e instanceof ApiError ? e.code : undefined;
         if (reset && code === 'POS_KIOSK_OUT_OF_SERVICE') return reset();
-        if (code === 'POS_KIOSK_PLACE_OFF') return setAskPlace(false);
+        if (code === 'POS_KIOSK_PLACE_OFF') return changePlaceRule(false);
         if (code === 'POS_KIOSK_MEMBER_EXPIRED') { signIn(undefined); return setNotice(errorText(e)); }
         setQuoteError(errorText(e));
       }
     }, 150);
     return () => { stale = true; clearTimeout(timer); };
   }, [cart, q.gps, revision, session, m.ticketToken, api, askPlace, place, reset, member, spend.amount, spend.line]);
+  function changePlaceRule(required: boolean) {
+    setAskPlace(required);
+    setPlace(undefined);
+    setPrice(undefined);
+    setQuoteError('');
+  }
   function signIn(who: Member | undefined) {
     setMember(who); setSpend({ on: false }); setPrice(undefined); setQuoteError(''); setEntry(undefined);
   }
@@ -406,8 +414,8 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
       if (reset && code === 'POS_KIOSK_OUT_OF_SERVICE') return reset();
       if (code === 'POS_KIOSK_CALL_NUMBER_REQUIRED') askNumber(prev => ({ kind: 'MARKER', maxLength: 12, ...prev, required: true }));
       if (code === 'POS_KIOSK_CALL_NUMBER_OFF') { askNumber(undefined); setNumber(''); }
-      if (code === 'POS_KIOSK_PLACE_REQUIRED') setAskPlace(true);
-      if (code === 'POS_KIOSK_PLACE_OFF') setAskPlace(false);
+      if (code === 'POS_KIOSK_PLACE_REQUIRED') changePlaceRule(true);
+      if (code === 'POS_KIOSK_PLACE_OFF') changePlaceRule(false);
       if (code === 'POS_KIOSK_MEMBER_EXPIRED') signIn(undefined);
       if (code === 'POS_KIOSK_LOYALTY_CHANGED') {
         setPrice(undefined); setSpend({ on: false }); retry(n => n + 1);
@@ -417,6 +425,26 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
     }
     finally { setBusy(false); }
   }
+  const step: KioskStep = receipts[0] ? 'track' : askPlace && !place ? 'place' : login && entry ? 'member'
+    : !m.open || !m.ticketToken || !q.orders ? 'closed' : numberError || quoteError || notice ? 'check'
+    : current ? 'option' : !cart.length ? (area === null && !narrowed ? 'home' : 'menu')
+    : nameMissing ? 'name' : callNumber?.required && !number ? 'number'
+    : spend.on && spend.draft ? 'points' : 'basket';
+  useEffect(() => { if (reset && (step !== 'basket' || price)) onStep?.(step); }, [reset, step, price, onStep]);
+  const [basketTitleVisible, setBasketTitleVisible] = useState(false);
+  const watchBasket = !!reset && !!cart.length && !receipts[0] && !(askPlace && !place) && !(login && entry);
+  useEffect(() => {
+    const node = basketTitle.current;
+    if (!watchBasket || !node || typeof IntersectionObserver === 'undefined') return;
+    let active = true;
+    // Gönder düğmesi görünürken ürün adedi ekranın üstünde kalabilir.
+    const threshold = 0.95;
+    const observer = new IntersectionObserver(entries => {
+      if (active && entries.length) setBasketTitleVisible(entries[entries.length - 1].intersectionRatio >= threshold);
+    }, { threshold });
+    observer.observe(node);
+    return () => { active = false; observer.disconnect(); setBasketTitleVisible(false); };
+  }, [watchBasket]);
   if (reset && receipts[0]) return <main className="p7 full kiosk"><Tracking api={api} session={session} receipt={receipts[0]} reset={reset} /></main>;
   if (reset && askPlace && !place) return <PlaceChoice name={m.name} theme={q.theme} onPick={setPlace} onCancel={reset} />;
   if (reset && login && entry) return <MemberEntry login={login} only={entry === 'sms' ? 'sms' : undefined} theme={q.theme} api={api} auth={{ session, ticketToken: m.ticketToken }} reset={reset}
@@ -425,6 +453,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
   const orderable = m.open && (m.table || reset) && m.ticketToken && q.orders;
   const canOrder = orderable;
   const weighted = (id: string) => m.items.some(i => i.id === id && i.saleUnit === 'KG');
+  const itemCount = cart.reduce((n, l) => n + (weighted(l.menuItemId) ? 1 : l.quantity), 0);
   const itemName = (id: string) => {
     const item = m.items.find(i => i.id === id);
     return item?.names?.[lang] || item?.name;
@@ -438,7 +467,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
       </header>
       {reset && <div className="row">
         <button disabled={busy} onClick={reset}>Vazgeç ve başa dön</button>
-        {askPlace && place && <button disabled={busy} onClick={() => { setPlace(undefined); setPrice(undefined); }}>{place === 'HERE' ? 'Burada yenecek' : 'Paket alınacak'} · Değiştir</button>}
+        {askPlace && place && <button disabled={busy} onClick={() => changePlaceRule(true)}>{place === 'HERE' ? 'Burada yenecek' : 'Paket alınacak'} · Değiştir</button>}
         {login && orderable && !member && <button disabled={busy} onClick={() => setEntry('any')}>Üye girişi</button>}
         {!!home?.length && (area || narrowed) && <button onClick={() => { setSearch(''); setPicked([]); setCurrent(''); setArea(null); }}>Ana sayfa</button>}
       </div>}
@@ -453,7 +482,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
       {!!m.tags?.length && <TagFilter tags={m.tags} value={filter} onChange={setPicked} lang={lang} />}
       {!!filter.length && !visible.length && <p role="status">Bu seçime uyan ürün yok.</p>}
       {!!cart.length && <section className={'card stack basket' + (member ? ' member' : '')}>
-        <div className="row spread"><h2>Sepet · {cart.reduce((n, l) => n + (weighted(l.menuItemId) ? 1 : l.quantity), 0)} ürün</h2>
+        <div className="row spread"><h2 ref={basketTitle} tabIndex={reset ? -1 : undefined}>Sepet · {itemCount} ürün</h2>
           <button disabled={busy} onClick={() => change([])}>Temizle</button></div>
         <div className="scroll">{cart.map((l, i) => <div className="row spread rule" key={i}>
           <span>{itemName(l.menuItemId)} <small>{choicesOf(m.items.find(i => i.id === l.menuItemId), l)}</small> {l.note} {price?.amounts?.[i] != null && fmtMoney(price.amounts[i])}</span>
@@ -542,5 +571,11 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
         {q.facebook && <a href={q.facebook} rel="noreferrer">Facebook</a>}
         {q.website && <a href={q.website} rel="noreferrer">Web sitesi</a>}{q.social && <a href={q.social} rel="noreferrer">Sosyal medya</a>}{q.reviews && <a href={q.reviews} rel="noreferrer">Google'da yorum yap</a>}</footer>}
     </div>
+    {watchBasket && !basketTitleVisible && <button type="button" className="go kiosk-basket-link" onClick={() => {
+      basketTitle.current?.focus({ preventScroll: true });
+      basketTitle.current?.scrollIntoView?.({ block: 'start' });
+    }}>
+      <span aria-live="polite" aria-atomic="true">Sepeti gör · {itemCount} ürün{price?.total != null && ' · ' + fmtMoney(price.total)}</span>
+    </button>}
   </main>;
 }
