@@ -1,0 +1,31 @@
+/** Mutfak hazırlık listesi (#569): not, seçenek, iptal, aşama ayrımı; numaraya dokunmak durum yazmaz; okuma hatasında işlem kapalı, düzelince güncel. */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { ownerApi, terminalApi } from '../lib/http.mjs';
+import { sql } from '../lib/db.mjs';
+import { addMudur } from '../lib/mudur.mjs';
+import { deviceToken, pair, sleep, until, visible } from '../lib/pos.mjs';
+import { newTerminal, seed } from '../lib/seed.mjs';
+export default { name: 'zyx54', title: 'Mutfak hazırlık listesi', timeoutMs: 200_000, async run(t) {
+  const s = await seed(); const { owner, staff, terminals: [till] } = s; const api = ownerApi(owner); const { businessId, branchId } = owner; const id = (n) => s.items[n].id ?? s.items[n];
+  const mudur = await addMudur(api, branchId);
+  const st = await api.post('/pos/stations', { businessId, name: 'Mutfak' }); await api.post('/pos/printers', { branchId, name: 'Mutfak ekranı', kind: 'KDS', connection: 'NONE', stationId: st.id });
+  const pr = await api.post('/pos/terminal-profiles', { businessId, name: 'Mutfak', role: 'KDS' }); const kt = await newTerminal(owner, 'Mutfak'); await api.patch(`/pos/terminals/${kt.id}`, { profileId: pr.id });
+  const { page: q } = await t.newDevice('Kasa'); await pair(q, till.code).catch(() => {}); const d = await deviceToken(q); const k = terminalApi(d, await terminalApi(d).login(mudur, '8642'));
+  const { page: m, context } = await t.newDevice('Mutfak'); await pair(m, kt.code).catch(() => {}); await m.getByText('Mutfak ekranını aç').click(); await sleep(1500);
+  const fis = async (kalemler) => { const tid = (await k.post('/pos/tickets', { clientOpId: randomUUID() })).ticket.id; for (const [n, quantity, note] of kalemler) await k.cmd(tid, { type: 'ADD_ITEM', menuItemId: id(n), quantity, ...(note && { note }) }); await k.cmd(tid, { type: 'SEND' }); return tid; };
+  const a = await fis([['Tost', 2], ['Çay', 1]]); const b = await fis([['Tost', 3], ['Tost', 1, 'Az pişmiş']]); await fis([['Kahve', 2]]);
+  await visible(m.getByText('2 × Kahve').first(), 15_000);
+  await m.getByRole('button', { name: 'Hazırlık listesi' }).click(); const L = m.getByRole('region', { name: 'Hazırlık listesi' }); const oku = async (n) => { const y = (await L.innerText()).replace(/\s+/g, ' '); t.log(n + ': ' + y); return y; };
+  let y = await oku('ilk'); assert.match(y, /5 × Tost Sırada 5/); assert.match(y, /1 × Tost Kalem notu · Az pişmiş/); assert.match(y, /2 × Kahve/);
+  await m.screenshot({ path: `${process.env.OUT}-zyx54-liste.png` });
+  const durum = async () => JSON.stringify(await sql(`SELECT status, count(*)::int n FROM pos_kitchen_items WHERE station_id=$1 GROUP BY 1 ORDER BY 1`, [st.id]).catch(async (e) => 'tablo? ' + e.message));
+  const once = await durum(); await L.getByRole('button', { name: /× 3/ }).click(); await sleep(500); t.log('odak ' + await m.evaluate(() => document.activeElement?.innerText?.replace(/\s+/g, ' ').slice(0, 80))); assert.equal(await durum(), once, 'numaraya dokunmak durum yazdı'); t.log('durum ' + once);
+  const line = (await sql('SELECT id FROM pos_ticket_lines WHERE ticket_id=$1 AND name=$2', [a, 'Tost']))[0].id; await k.cmd(a, { type: 'VOID_LINE', lineId: line, quantity: 1, reason: 'Yanlış giriş' }); 
+  await until(async () => /4 × Tost/.test((await L.innerText()).replace(/\s+/g, ' ')), { timeoutMs: 15_000, message: 'kısmi iptal listeye yansımadı' }); await oku('kısmi iptal');
+  await m.getByRole('button', { name: 'Hazırlamaya başla' }).first().click(); await sleep(2500); await oku('bir fiş başladı');
+  await context.route(/\/pos\/kds\/state/, (r) => r.fulfill({ status: 503, contentType: 'application/json', body: '{"statusCode":503,"code":"BUSY","message":"Meşgul"}' }));
+  await until(() => m.getByText(/Son okunan kartlar/).isVisible(), { timeoutMs: 45_000, message: 'hata uyarısı' }); assert.equal(await L.count(), 0); assert.ok(await m.getByRole('button', { name: 'Tümü hazır' }).first().isDisabled()); t.log('okuma hatasında liste gizli, düğmeler kapalı');
+  await fis([['Simit', 4]]); await context.unroute(/\/pos\/kds\/state/); const t0 = Date.now(); await until(async () => (await L.count()) && /4 × Simit/.test((await L.innerText()).replace(/\s+/g, ' ')), { timeoutMs: 45_000, message: 'düzelmedi' }); t.log('düzelme ' + (Date.now() - t0) + ' ms'); await oku('sonra');
+  await m.setViewportSize({ width: 390, height: 800 }); await sleep(500); t.log('taşma ' + await m.evaluate(() => document.documentElement.scrollWidth - innerWidth)); await m.screenshot({ path: `${process.env.OUT}-zyx54-dar.png` });
+} };
