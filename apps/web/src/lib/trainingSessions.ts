@@ -164,6 +164,9 @@ const qs = (o: Record<string, string | undefined>) => {
 
 export const useTrainingSessions = (o: { status?: string; branchId?: string } = {}, enabled = true) =>
   useAccountQuery<{ canManage: boolean; items: SessionRow[] }>('training-sessions', `/training-sessions${qs(o)}`, enabled, ['list', o.status, o.branchId]);
+/** Sunucu araması: oturum, eğitmen, yer, kurs ve katılımcı adı. Eski sunucu `400` verir. */
+export const useTrainingSessionSearch = (o: { status?: string; q: string }) =>
+  useAccountQuery<{ canManage: boolean; items: SessionRow[] }>('training-sessions', `/training-sessions${qs(o)}`, !!o.q, ['arama', o.status, o.q]);
 export const useTrainingSession = (id: string | undefined) => useAccountQuery<SessionDetail>('training-sessions', `/training-sessions/${id}`, !!id, ['detail', id]);
 export const useMyTrainingSessions = (enabled = true) => useAccountQuery<{ items: MySession[] }>('my-training-sessions', '/training-sessions/my', enabled);
 export const useTrainingNeeds = (o: { status?: string; branchId?: string; sourceId?: string } = {}, enabled = true) =>

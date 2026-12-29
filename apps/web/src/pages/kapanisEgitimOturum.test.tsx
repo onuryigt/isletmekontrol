@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { StaffEntry, StaffList } from '../lib/staffPayments';
 import type { MySession, NeedList, SessionDetail, SessionRow, TrainingNeed } from '../lib/trainingSessions';
-import { ACCOUNT_ID, ownerAccess, signedInRoutes, staffAccess } from '../test/fakeApi';
+import { ACCOUNT_ID, type FakeRequest, ownerAccess, reply, signedInRoutes, staffAccess } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -92,7 +92,8 @@ describe('Eğitim oturumları (yönetici)', () => {
       ...signedIn,
       routes: {
         ...signedInRoutes(ownerAccess()),
-        'GET /training-sessions': { canManage: true, items: [{ ...session, title: 'Hijyen günü', trainerName: 'Işık Demir', location: 'Depo' }, { ...session, id: 's2', title: 'Kahve sunumu', trainerName: 'Ece Kaya', location: 'Salon' }] },
+        // Aramayı bilmeyen eski sunucu: eldeki liste süzülür.
+        'GET /training-sessions': (r: FakeRequest) => (r.query.get('q') ? reply(400, { message: ['property q should not exist'] }) : { canManage: true, items: [{ ...session, title: 'Hijyen günü', trainerName: 'Işık Demir', location: 'Depo' }, { ...session, id: 's2', title: 'Kahve sunumu', trainerName: 'Ece Kaya', location: 'Salon' }] }),
         'GET /training/options': options,
         'GET /training/courses': [],
       },
@@ -106,6 +107,33 @@ describe('Eğitim oturumları (yönetici)', () => {
     await user.type(search, 'olmayan');
     expect(await screen.findByText('Aramaya uyan oturum yok')).toBeInTheDocument();
     expect(screen.queryByText('Henüz oturum yok')).toBeNull();
+  });
+
+  it('katılımcı adı sunucuda aranır; eski sunucuda eldeki liste süzülür', async () => {
+    const user = userEvent.setup();
+    let old = false;
+    const all = [{ ...session, title: 'Hijyen günü' }, { ...session, id: 's2', title: 'Kahve sunumu', trainerName: 'Ece Kaya', location: 'Salon' }];
+    const { api } = renderApp('/panel/egitim?sekme=oturumlar', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /training-sessions': (r: FakeRequest) => (!r.query.get('q') ? { canManage: true, items: all } : old ? reply(400, { message: ['property q should not exist'] }) : { canManage: true, items: [all[1]] }),
+        'GET /training/options': options,
+        'GET /training/courses': [],
+      },
+    });
+    const search = await screen.findByRole('searchbox', { name: 'Oturum ara' });
+    await screen.findByText('Hijyen günü');
+    await user.type(search, 'deniz');
+    expect(await screen.findByText('Kahve sunumu')).toBeInTheDocument();
+    expect(screen.queryByText('Hijyen günü')).toBeNull();
+    expect(api.find('GET', '/training-sessions').filter((c) => c.query.get('q')).map((c) => c.query.get('q'))).toEqual(['deniz']);
+    old = true;
+    await user.clear(search);
+    await user.type(search, 'hijyen');
+    await waitFor(() => expect(api.find('GET', '/training-sessions').at(-1)?.query.get('q')).toBe('hijyen'));
+    expect(await screen.findByText('Hijyen günü')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('oturum listesi ve ayrıntı: yoklama kodu, panelden yoklama, bitirme', async () => {

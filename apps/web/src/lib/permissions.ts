@@ -2,6 +2,7 @@ import type { MyAccess, Scope } from '../api/types';
 import { t, tx } from '../i18n';
 
 export type PermissionKey =
+  | 'POS_ACCOUNT_MANAGE'
   | 'BOSS_VIEW'
   | 'PANO_VIEW'
   | 'POS_ORDER_NOTIFY'

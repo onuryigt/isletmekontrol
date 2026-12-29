@@ -30,8 +30,9 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 
+import { ApiError } from '../../../api/client';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
@@ -53,6 +54,7 @@ import {
   useSessionMutation,
   useTrainingSession,
   useTrainingSessions,
+  useTrainingSessionSearch,
 } from '../../../lib/trainingSessions';
 import { useUrlParam } from '../stock/common';
 import { AttendeeActions, attendanceText } from './Attendance';
@@ -77,12 +79,24 @@ export function SessionsTab() {
   const q = useTrainingSessions({ status: status || undefined });
   const all = q.data?.items ?? [];
   const words = searchKey(search).split(' ').filter(Boolean);
-  const rows = words.length ? all.filter((s) => { const key = searchKey([s.title, s.courseTitle, s.trainerName, s.location, s.branchName].filter(Boolean).join(' ')); return words.every((w) => key.includes(w)); }) : all;
+  const [term, setTerm] = useState('');
+  const wanted = search.trim().replace(/\s+/g, ' ');
+  useEffect(() => {
+    const timer = setTimeout(() => setTerm(wanted), 300);
+    return () => clearTimeout(timer);
+  }, [wanted]);
+  // Katılımcı adını yalnız sunucu arar. Yanıt gelene kadar, eski sunucuda da hep, eldeki liste süzülür.
+  const found = useTrainingSessionSearch({ status: status || undefined, q: term });
+  const settled = term === wanted;
+  const oldServer = found.error instanceof ApiError && found.error.status === 400;
+  const served = settled && words.length ? found.data?.items : undefined;
+  const waiting = !!words.length && !served && !(settled && found.error);
+  const rows = served ?? (words.length ? all.filter((s) => { const key = searchKey([s.title, s.courseTitle, s.trainerName, s.location, s.branchName].filter(Boolean).join(' ')); return words.every((w) => key.includes(w)); }) : all);
   return (
     <Stack spacing={2}>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} justifyContent="space-between">
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ flex: 1, minWidth: 0 }}>
-        <TextField type="search" size="small" label={t('Oturum ara')} placeholder={t('Eğitim, eğitmen ya da yer')} value={search} onChange={(e) => setSearch(e.target.value)} helperText={words.length && all.length >= SESSION_LIMIT ? t('En yeni {n} oturumda aranıyor.', { n: SESSION_LIMIT }) : undefined} sx={{ flex: 1, minWidth: { sm: 200 }, maxWidth: { sm: 360 } }} slotProps={{ htmlInput: { maxLength: 80 } }} />
+        <TextField type="search" size="small" label={t('Oturum ara')} placeholder={t('Eğitim, kişi, eğitmen ya da yer')} value={search} onChange={(e) => setSearch(e.target.value)} helperText={oldServer && words.length && all.length >= SESSION_LIMIT ? t('En yeni {n} oturumda aranıyor.', { n: SESSION_LIMIT }) : undefined} sx={{ flex: 1, minWidth: { sm: 200 }, maxWidth: { sm: 360 } }} slotProps={{ htmlInput: { maxLength: 80 } }} />
         <TextField select size="small" label={t('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ width: { sm: 180 }, flexShrink: 0 }} data-tour="egitim-oturum-suzgec">
           <MenuItem value="">{t('Tümü')}</MenuItem>
           {(Object.keys(SESSION_STATUS_LABEL) as (keyof typeof SESSION_STATUS_LABEL)[]).map((k) => (
@@ -98,7 +112,8 @@ export function SessionsTab() {
           </Button>
         )}
       </Stack>
-      {q.isPending ? (
+      {!!found.error && !oldServer && settled && <ErrorAlert error={found.error} onRetry={() => void found.refetch()} />}
+      {q.isPending || (waiting && !rows.length) ? (
         <Loading label={t('Oturumlar yükleniyor')} />
       ) : q.isError ? (
         <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
