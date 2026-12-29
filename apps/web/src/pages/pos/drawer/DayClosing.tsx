@@ -112,8 +112,8 @@ export function TillInformation({ state }: { state: State }) {
 
 export type CloseChoice = { kind: 'till'; day: string; sessionId: string } | { kind: 'day'; day: string };
 
-export function ClosePrompt({ choice, busy, cancel, accept, carry }: {
-  choice: CloseChoice; carry: boolean; busy: boolean; cancel(): void; accept(print: boolean): void;
+export function ClosePrompt({ choice, busy, cancel, accept, carry, tillName }: {
+  choice: CloseChoice; tillName?: string; carry: boolean; busy: boolean; cancel(): void; accept(print: boolean): void;
 }) {
   const { t } = useLanguage();
   const [print, setPrint] = useState(false);
@@ -125,6 +125,7 @@ export function ClosePrompt({ choice, busy, cancel, accept, carry }: {
     <DialogContent dividers>
       <Stack spacing={1.5}>
         <Typography fontWeight={700}>{fmtDate(choice.day)}</Typography>
+        {till && tillName && <Typography component="bdi" dir="auto" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{tillName}</Typography>}
         {!till && carry && <Alert severity="info">{t('Açık adisyon varsa sonraki kasaya devredilir.', 'Any open checks will carry over to the next register.')}</Alert>}
         <Typography>{till
           ? t('Bu sayım kaydedilir. Gün açık kalır, Z raporu alınmaz. Satışa devam etmek için kasayı yeniden açabilirsiniz.', 'Saves this count without a Z report. You can reopen the register today.')
