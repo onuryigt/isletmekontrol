@@ -1,0 +1,32 @@
+/** Panelden veresiye tahsilatı ve şube fiyat tablosunda bölüm fiyatı (#608). */
+import { randomUUID } from 'node:crypto';
+import { ownerApi, terminalApi } from '../lib/http.mjs';
+import { deviceToken, enterPin, pair, sleep } from '../lib/pos.mjs';
+import { sql } from '../lib/db.mjs';
+import { addMudur } from '../lib/mudur.mjs';
+import { PASSWORD, seed } from '../lib/seed.mjs';
+export default { name: 'zyx89', title: 'Panelden veresiye tahsilatı ve bölüm fiyatı', timeoutMs: 290_000, async run(t) {
+  const s = await seed(); const api = ownerApi(s.owner); const { businessId, branchId } = s.owner; const O = process.env.OUT; const Q = `isletme=${businessId}&sube=${branchId}`; const id = (n) => s.items[n].id ?? s.items[n];
+  await api.put('/modules/FINANCE', { enabled: true }); await api.put('/pos/ops/policy', { businessId, serviceChargeType: 'NONE', serviceChargeValue: 0, serviceChargeAuto: false, serviceChargeOrderTypes: ['DINE_IN'], allowedDiscountRates: [], onlyDefinedDiscounts: false, accountsEnabled: true });
+  const m = await addMudur(api, branchId); const { page: a } = await t.newDevice('Kasa'); await pair(a, s.terminals[0].code).catch(() => {}); const dev = await deviceToken(a); const k = terminalApi(dev, await terminalApi(dev).login(m, '8642')); await k.ensureDrawer();
+  const m2 = await addMudur(api, branchId, 'Okan Müdür', '7531'); const cari = (await api.post('/pos/payment-methods', { businessId, kind: 'ACCOUNT', name: 'Cari' })).id ?? (await sql("SELECT id FROM pos_payment_methods WHERE business_id=$1 AND kind='ACCOUNT'", [businessId]))[0].id;
+  const acc = await api.post('/finance/parties', { businessId, name: 'Komşu Ofis', isCustomer: true, isSupplier: false }); const pid = acc.id ?? acc.party?.id; await api.patch(`/finance/parties/${pid}`, { posAccount: true }).catch((e) => t.log('açma ' + e.message.slice(0, 260)));
+  const borc = async (n) => { const tk = (await k.post('/pos/tickets', { clientOpId: randomUUID() })).ticket.id; await k.cmd(tk, { type: 'ADD_ITEM', menuItemId: id('Çay'), quantity: n }); await k.cmd(tk, { type: 'PAY', paymentMethodId: cari, amount: n * 2000, partyId: pid, approval: { membershipId: m2, pin: '7531' } }); };
+  await borc(5); await borc(10);
+  if (process.env.YALNIZ !== 'matris') {}
+  const { page: p, context } = await t.newDevice('panel', { contextOptions: { viewport: { width: 1366, height: 900 } } }); p.setDefaultTimeout(12000); p.on('pageerror', (e) => t.log('SAYFA HATASI ' + e.message)); p.on('response', async (r) => { if (r.status() >= 400 && /\/api\//.test(r.url())) t.log(r.status() + ' ' + r.url().split('/api')[1].slice(0, 80) + ' ' + (await r.text().catch(() => '')).slice(0, 200)); });
+  await p.goto('/giris'); await p.getByLabel(/E-posta/).fill(s.owner.email); await p.getByLabel(/^Parola/).first().fill(PASSWORD); await p.getByRole('button', { name: 'Giriş yap' }).click(); await sleep(3500); await p.keyboard.press('Escape');
+  const git = async (y) => { await p.goto(y); await sleep(2800); const so = p.getByRole('button', { name: 'Sonra', exact: true }); if (await so.count()) await so.first().click().catch(() => {}); }; const met = async (n = 900) => (await p.locator('main').first().innerText()).replace(/\s+/g, ' ').slice(-n); const kac = async () => JSON.stringify(await sql("SELECT kind, amount FROM pos_account_entries WHERE party_id=$1 ORDER BY created_at", [pid]).catch((e) => e.message));
+  await git(`/panel/finans/cariler/${pid}?${Q}&sekme=tahsilat`); t.log('sekme ' + await met(900)); await p.screenshot({ path: `${O}-zyx89-tahsilat.png`, fullPage: true });
+  await p.getByRole('checkbox', { name: /^#\d+ seç/ }).last().click(); await p.getByRole('textbox', { name: /^Tutar/ }).fill('150');
+  let kes = true; await context.route(/\/collect$/, async (r) => { await r.fetch(); if (kes) { kes = false; return r.abort(); } return r.continue(); });
+  await p.getByRole('button', { name: 'Tahsil et' }).dblclick(); await sleep(1800); t.log('yanıt kayıp ' + (await p.getByRole('alert').allInnerTexts()).join(' | ').slice(0, 300)); await p.getByRole('button', { name: 'Sonucu kontrol et' }).click(); await sleep(2000); t.log('kontrol ' + (await p.getByRole('alert').allInnerTexts()).join(' | ').slice(0, 300)); t.log('kayıt ' + await kac());
+  await p.getByRole('button', { name: /tahsilatını geri al/ }).first().click(); await sleep(500); const d = p.getByRole('dialog').last(); await d.getByRole('textbox').fill('Yanlış müşteri'); await d.getByRole('button', { name: 'Tahsilatı geri al' }).click(); await sleep(2000); t.log('geri alma ' + (await p.getByRole('alert').allInnerTexts()).join(' | ').slice(0, 200)); t.log('kayıt ' + await kac()); t.log('son ' + await met(500));
+  // Bölüm fiyatı
+  await enterPin(a, 'Mine Müdür', '8642').catch((e) => t.log('pin ' + e.message.slice(0, 100))); await sleep(6000);
+  const list = await api.post('/pos-admin/price-lists', { businessId, name: 'Bahçe' }); const lid = list.id ?? list.list?.id; await api.put(`/pos-admin/price-lists/${lid}/prices`, { prices: [{ target: 'item:' + id('Tost'), price: 12000 }] }); await api.put(`/pos-admin/price-lists/${lid}/links`, { branchIds: [], areaIds: [s.areaId] });
+  await git(`/panel/satis-ekrani/katalog?${Q}&sekme=subeler`); const sek = p.getByRole('tab', { name: 'Şube fiyatları' }); if (await sek.count()) await sek.click(); await sleep(1500); await p.getByRole('button', { name: 'Fiyatları düzenle' }).click(); await sleep(1200); t.log('kutular ' + JSON.stringify(await p.locator('table input').evaluateAll((x) => x.map((i) => i.getAttribute('aria-label')))).slice(0, 700));
+  const kut = p.getByRole('textbox', { name: /^Tost, / }); t.log('tost kutusu ' + await kut.count()); const bol = kut.last(); await bol.fill('130'); await sleep(600); t.log('uyarı ' + (await p.getByRole('group', { name: 'Değişiklikleri kaydet' }).innerText()).replace(/\s+/g, ' '));
+  await api.put(`/pos-admin/price-lists/${lid}/prices`, { prices: [{ target: 'item:' + id('Tost'), price: 12500 }] }); await p.getByRole('button', { name: 'Kaydet', exact: true }).click(); await sleep(2000); t.log('arada değişti ' + (await p.getByRole('alert').allInnerTexts()).join(' | ').slice(0, 250)); await p.screenshot({ path: `${O}-zyx89-matris.png` });
+  await p.getByRole('button', { name: 'Kaydet', exact: true }).dblclick(); await sleep(2000); t.log('ikinci kayıt ' + (await p.getByRole('alert').allInnerTexts()).join(' | ').slice(0, 250)); t.log('liste ' + JSON.stringify((await api.get(`/pos-admin/price-lists/${lid}`)).prices.map((x) => x.price)));
+} };
