@@ -18,7 +18,7 @@ import { assertTicketsVisible, visibleTickets } from './ticket-visibility';
 import type { ReceiptQueryDto } from './pos-d1a.dto';
 import { PAID_STATUSES } from './payments';
 import { prepareLanguage } from '../i18n/language';
-import { TICKET_INCLUDE as INCLUDE, removedRows, ticketView } from './tickets.service';
+import { TICKET_INCLUDE as INCLUDE, removedRows, ticketView, withSaleCurrency } from './tickets.service';
 
 export const RECEIPT_PAGE_SIZE = 20;
 /** Tarih verilmezse son 7 gün. Bir sorguda en çok 92 gün. */
@@ -105,7 +105,7 @@ export class PosReceiptsService {
         /** Süzgece uyan ödenmiş adisyonların toplamı (sayfadan bağımsız). */
         summary: { paidCount: sums._count, total: sums._sum.total ?? 0, paidTotal: sums._sum.paidTotal ?? 0,
           ...(sums._sum.refundedTotal ? { refundedTotal: sums._sum.refundedTotal, netTotal: (sums._sum.total ?? 0) - sums._sum.refundedTotal } : {}) },
-        rows: rows.map((t) => receiptRow(ticketView(t))),
+        rows: (await withSaleCurrency(tx, rows)).map((t) => receiptRow(ticketView(t))),
       };
     });
   }
@@ -122,6 +122,7 @@ export class PosReceiptsService {
       const approverOf = new Map((approvalIds.length ? await tx.posApproval.findMany({ where: { id: { in: approvalIds } }, select: { id: true, approverName: true } }) : []).map((a) => [a.id, a.approverName]));
       const branch = { id: ctx.branchId, businessId: ctx.businessId };
       const showCost = seesCost(ctx.access, [branch]);
+      await withSaleCurrency(tx, [t]);
       const view = ticketView(t);
       const removed = removedRows(t.lines)
         .map((l) => ({ id: l.id, name: l.name, quantity: Number(l.quantity), total: l.total, removedAt: l.removedAt, removedByName: l.removedByName, addedByName: l.addedByName }));
@@ -169,6 +170,7 @@ export function receiptRow(v: View) {
     id: v.id,
     number: v.number,
     status: v.status,
+    ...(v.currency ? { currency: v.currency } : {}),
     tableName: v.tableName,
     areaName: v.areaName,
     customerLabel: v.customerLabel,

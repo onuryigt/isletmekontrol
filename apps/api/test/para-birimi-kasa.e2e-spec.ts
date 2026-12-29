@@ -16,7 +16,7 @@ describe('kasada para birimi', () => {
   const setCurrency = (currency: string) => k.kit.api(k.A).patch('/businesses/' + k.A.businessId).send({ currency }).expect(200);
   const sell = async () => {
     const t = await k.ticketWith(k.M(), [[k.items.cay, 1]]);
-    await k.kit.cmd(k.M(), t, { type: 'PAY', paymentMethodId: k.methods.card.id });
+    await k.kit.cmd(k.M(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id });
     return t.total as number;
   };
   const printed = async (id: string) => JSON.stringify((await k.db.query('SELECT * FROM pos_print_jobs WHERE id = $1', [id])).rows[0]);
@@ -64,6 +64,30 @@ describe('kasada para birimi', () => {
     const report = await stats();
     expect(report).toMatchObject({ currency: null, currencies: ['EUR', 'TRY'], openCurrency: 'EUR' });
     expect(report.revenue).toBe(amount[0].total + amount[1].total);
+  });
+
+  it('kapanmış fiş kayıtlı birimini bildirir; ödeme düzeltmesi ve iade onu bugünkü ayara çevirmez', async () => {
+    const { rows } = await k.db.query(`SELECT t.id, s.currency FROM pos_tickets t JOIN sales s ON s.id = t.sale_id WHERE t.branch_id = $1`, [k.A.branchId]);
+    const [lira, avro] = ['TRY', 'EUR'].map((c) => rows.find((r) => r.currency === c)!.id as string);
+    const get = async (id: string) => (await k.M().get('/pos/tickets/' + id).expect(200)).body;
+    expect([(await get(lira)).currency, (await get(avro)).currency]).toEqual(['TRY', 'EUR']);
+    // Açık adisyonun birimi kasanın kendisidir; alan gelmez.
+    const open = await k.ticketWith(k.M(), [[k.items.cay, 1]]);
+    expect(await get(open.id)).not.toHaveProperty('currency');
+    const cancelled = await k.kit.cmd(k.M(), open, { type: 'CANCEL_TICKET', reason: 'Deneme' });
+    expect(cancelled.ticket.status).toBe('CANCELLED');
+    const detail = (await k.M().get('/pos/receipts/' + lira).expect(200)).body;
+    expect([detail.currency, detail.ticket.currency]).toEqual(['TRY', 'TRY']);
+    const list = (await k.M().get('/pos/receipts').expect(200)).body.rows;
+    expect(Object.fromEntries(list.filter((r: any) => [lira, avro].includes(r.id)).map((r: any) => [r.id, r.currency]))).toEqual({ [lira]: 'TRY', [avro]: 'EUR' });
+
+    const other = (await k.kit.api(k.A).post('/pos/payment-methods').send({ businessId: k.A.businessId, kind: 'OTHER', name: 'Çek' }).expect(201)).body.id;
+    const paid = await get(lira);
+    const edited = await k.kit.cmd(k.M(), paid, { type: 'PAYMENT_EDIT', paymentId: paid.payments[0].id, paymentMethodId: other, reason: 'Yanlış yöntem' });
+    expect(edited.ticket.currency).toBe('TRY');
+    const refunded = await k.kit.cmd(k.M(), edited.ticket, { type: 'REFUND', lines: [{ lineId: paid.lines[0].id, quantity: 1 }], reason: 'Müşteri iade etti' });
+    expect(refunded.ticket.currency).toBe('TRY');
+    expect((await k.db.query(`SELECT currency FROM sales WHERE id IN (SELECT sale_id FROM pos_tickets WHERE id = $1 UNION SELECT sale_id FROM pos_refunds WHERE ticket_id = $1)`, [lira])).rows).toEqual([{ currency: 'TRY' }, { currency: 'TRY' }]);
   });
 
   it('yalnız avro satılan günde fiş ve X raporu lira yazmaz', async () => {

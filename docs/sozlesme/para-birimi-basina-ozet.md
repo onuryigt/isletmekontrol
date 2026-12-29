@@ -71,3 +71,7 @@ Kök bugünkü gövdeyle aynıdır, yanına `byCurrency` eklenir: tek birimde bi
 ```
 
 `currencies` yalnız bu durumda gelir. Yetki (`sales:read`) ve hata kodları aynıdır.
+
+## Kapanmış fişin birimi
+
+`GET /pos/tickets/:id`, adisyon komutlarının yanıtı (`ticket`), `GET /pos/receipts` satırları ve `GET /pos/receipts/:id` (hem satırda hem `ticket` içinde) kapanmış fişte `currency` verir: satış kaydındaki birimdir, işletmenin birimi sonradan değişse de aynı kalır. Açık adisyonda ve satış kaydı olmayan kapanmış adisyonda alan gelmez; açık adisyonun birimi `GET /pos/menu` içindeki `terminal.currency` değeridir. Ödeme düzeltmesi ve iade kayıtlı birimi değiştirmez; iade satışı da asıl satışın birimindedir.

@@ -116,7 +116,19 @@ export const TICKET_INCLUDE = {
   events: { where: { clientOpId: { not: null }, type: { not: PAYMENT_ABANDONED } }, select: { clientOpId: true, versionAfter: true }, orderBy: [{ versionAfter: 'asc' }, { clientOpId: 'asc' }] },
 } satisfies Prisma.PosTicketInclude;
 /** POS-5: `load` cari adlarını ve bekleyen banka QR ödemelerinin QR görselini (SVG) ekler. */
-type TicketRow = Prisma.PosTicketGetPayload<{ include: typeof TICKET_INCLUDE }> & { partyNames?: Record<string, string>; qrSvgs?: Record<string, string>; returnable?: string[] };
+type TicketRow = Prisma.PosTicketGetPayload<{ include: typeof TICKET_INCLUDE }> & { partyNames?: Record<string, string>; qrSvgs?: Record<string, string>; returnable?: string[]; saleCurrency?: string };
+
+/**
+ * Kapanmış adisyonlara satış kaydındaki para birimini ekler: işletmenin birimi
+ * sonradan değişse de eski fiş kendi biriminde kalır. Açık adisyonun birimi kasanınkidir.
+ */
+export async function withSaleCurrency<T extends Pick<TicketRow, 'status' | 'saleId' | 'saleCurrency'>>(tx: Tx, tickets: T[]): Promise<T[]> {
+  const closed = tickets.filter((t) => t.status !== 'OPEN' && t.saleId);
+  if (!closed.length) return tickets;
+  const of = new Map((await tx.sale.findMany({ where: { id: { in: closed.map((t) => t.saleId!) } }, select: { id: true, currency: true } })).map((s) => [s.id, s.currency]));
+  for (const t of closed) t.saleCurrency = of.get(t.saleId!);
+  return tickets;
+}
 
 type LineRow = TicketRow['lines'][number];
 
@@ -224,6 +236,7 @@ export function ticketView(t: TicketRow) {
     itemCount: active.reduce((a, l) => a + Number(l.quantity), 0),
     customerLabel: t.customerLabel,
     hasSale: !!t.saleId,
+    ...(t.saleCurrency ? { currency: t.saleCurrency } : {}),
     // POS-3: masa, kişi, garson, durum, düzenleme kirası
     tableId: t.tableId,
     tableName: t.table?.name ?? null,
@@ -531,6 +544,7 @@ export class PosTicketsService {
     if (qrs.length) t.qrSvgs = Object.fromEntries(await Promise.all(qrs.map(async (p) => [p.id, await QRCode.toString(p.qrPayload!, { type: 'svg', margin: 1, errorCorrectionLevel: 'H' })] as const)));
     if (t.status === 'OPEN' && t.payments.some((p) => p.status === 'SUCCESS')) t.returnable = await returnablePayments(tx, id);
     if (partyIds.length) t.partyNames = Object.fromEntries((await tx.ledgerParty.findMany({ where: { id: { in: partyIds } }, select: { id: true, name: true } })).map((p) => [p.id, p.name]));
+    await withSaleCurrency(tx, [t]);
     return t;
   }
 
