@@ -1,8 +1,8 @@
-import { guestWords } from './guestWords';
+import { guestWords, type KioskStep } from './guestWords';
 import { useEffect, useState } from 'react';
 
 // Ortak cihazda kullanıcı girdisi, hesap bilgisi ve sunucu mesajı okunmaz.
-export type KioskStep = 'welcome' | 'closed' | 'place' | 'member' | 'home' | 'menu' | 'option' | 'name' | 'number' | 'check' | 'points' | 'basket' | 'track';
+export type { KioskStep } from './guestWords';
 
 export function KioskVoice({ step, lang = 'tr' }: { step: KioskStep | undefined; lang?: string }) {
   const words = guestWords(lang);

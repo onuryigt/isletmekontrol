@@ -1,3 +1,6 @@
+export type KioskStep = 'welcome' | 'closed' | 'place' | 'member' | 'home' | 'menu' | 'option' | 'name' | 'number' | 'check' | 'points' | 'basket' | 'track';
+type GuestLabels = Record<string, string | Record<KioskStep, string>> & { prompts: Record<KioskStep, string> };
+
 // Misafirin seçimi yalnız açık menüyü etkiler. Panelin ve kasanın dili değişmez.
 const words = {
   tr: {
@@ -567,7 +570,7 @@ const words = {
     water: 'طلب الماء',
     bill: 'طلب الحساب',
   },
-} satisfies Record<'tr' | 'en' | 'de' | 'fr' | 'es' | 'ru' | 'ar', Record<string, string>>;
+} satisfies Record<'tr' | 'en' | 'de' | 'fr' | 'es' | 'ru' | 'ar', GuestLabels>;
 
 export function guestWords(lang: string): typeof words.tr {
   const key = lang.toLowerCase().split(/[-_]/)[0];
