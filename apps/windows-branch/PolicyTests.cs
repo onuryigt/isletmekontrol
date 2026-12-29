@@ -16,6 +16,26 @@ static class Tests
         if (args.Length == 2 && args[0] == "--resim") { BridgeTests.Drawn(args[1]); return; }
         const string root = "https://branch.test";
         var site = Policy.Parse(root);
+        Check(Policy.CustomerMonitor(2, 0) == 1);
+        Check(Policy.CustomerMonitor(2, 1) == 0);
+        Check(Policy.CustomerMonitor(1, 0) == -1);
+        Check(Policy.CustomerMonitor(3, 1) == -1);
+        Check(Policy.CustomerMonitor(2, -1) == -1);
+        const string till = root + "/satis";
+        const string display = till + "/musteri-ekrani";
+        const string channel = "#daeb573c-26bb-40e6-80aa-c3325e84953a";
+        Check(site.DisplayWindow(till, display + channel, true));
+        Check(site.DisplayWindow(till + "/paket?ekran=1", display + channel, true));
+        Check(!site.DisplayWindow(till, display + channel, false));
+        foreach (var source in new[] { null, root + "/mutfak", display, "https://other.test/satis" })
+            Check(!site.DisplayWindow(source, display + channel, true));
+        foreach (var target in new[] { null, display, display + "#", display + "?x" + channel,
+            display + channel + "x", display + channel + "\n", display + channel.Replace("-4", "-1"),
+            display + channel.Replace("-8", "-0"), display + "/" + channel, till + channel,
+            display.Replace("branch.test", "branch.test:443") + channel, display.Replace("branch.test", "other.test") + channel })
+            Check(!site.DisplayWindow(till, target, true));
+        Check(site.DisplayRoute(display + "#invalid") && site.DisplayRoute(display + "/?x"));
+        Check(!site.DisplayRoute(till));
         Check(site.Origin == root);
         Check(site.Profile == Policy.Parse("https://BRANCH.test:443/").Profile);
         Check(site.Profile != Policy.Parse(root + ":8443").Profile);

@@ -431,6 +431,28 @@ export interface PriceComparison {
   truncated: boolean;
 }
 
+export interface YearlyPurchaseRow {
+  /** Boşsa cari kartı olmayan tedarikçi; `name` da boşsa tedarikçi yazılmamış. */
+  id: string | null;
+  name: string;
+  businessId: string;
+  businessName: string;
+  /** Ocaktan aralığa 12 tutar (kuruş). */
+  months: number[];
+  total: number;
+  unpricedCount: number;
+}
+
+/** Yıllık alış: iptal edilmemiş stok girişleri aylara göre. */
+export interface YearlyPurchases {
+  year: number;
+  currency: string | null;
+  months: { month: string; amount: number; unpricedCount: number }[];
+  suppliers: YearlyPurchaseRow[];
+  categories: YearlyPurchaseRow[];
+  total: { amount: number; unpricedCount: number };
+}
+
 // ---------------------------------------------------------------------------
 // Sabitler ve ekran hesapları
 // ---------------------------------------------------------------------------
@@ -461,6 +483,16 @@ export const ORDER_FILTERS: { key: OrderFilter; label: string }[] = [
   { key: 'CLOSED', label: tx('Eksikle kapatıldı') },
   { key: 'CANCELLED', label: tx('İptal edildi') },
 ];
+
+/** Durumun panel dilindeki adı; sunucunun yazısı Türkçedir ve yalnız bilinmeyen durumda kullanılır. */
+export function orderStatusText(status: string | undefined, fallback: string): string {
+  const known = ORDER_FILTERS.find((f) => f.key === status);
+  return known ? t(known.label) : fallback;
+}
+export function requestStatusText(status: string, fallback: string): string {
+  const known = REQUEST_FILTERS.find((f) => f.key === status);
+  return known ? t(known.label) : fallback;
+}
 
 export const ORDER_STATUS_TONE: Record<OrderStatus, 'default' | 'info' | 'success' | 'warning' | 'error' | 'primary'> = {
   DRAFT: 'default',
@@ -547,6 +579,7 @@ export const PURCHASE_INVALIDATE = [
   'purchase-summary',
   'supplier-prices',
   'supplier-price-compare',
+  'purchase-yearly',
   ...STOCK_INVALIDATE,
 ];
 
@@ -584,6 +617,8 @@ export const useSupplierPrices = (f: { businessId?: string; supplierId?: string;
   usePurchaseQuery<SupplierPriceList>('supplier-prices', `/purchasing/prices${stockQs(f)}`, enabled, true);
 export const usePriceComparison = (f: { businessId?: string; supplierId?: string }, enabled = true) =>
   usePurchaseQuery<PriceComparison>('supplier-price-compare', `/purchasing/prices/compare${stockQs(f)}`, enabled && !!f.businessId, true);
+export const useYearlyPurchases = (f: Scope & { year: number; supplierId?: string; categoryId?: string }, enabled = true) =>
+  usePurchaseQuery<YearlyPurchases>('purchase-yearly', `/purchasing/yearly${stockQs(f)}`, enabled, true);
 
 // ---------------------------------------------------------------------------
 // Tedarikçi fiyatı yazımı: gram gibi küçük birimlerde kuruşun altı da girilir

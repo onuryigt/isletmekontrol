@@ -62,6 +62,8 @@ export interface RecipeLineView {
   unit: string;
   /** Fire yüzdesi. */
   wastePercent?: number;
+  /** Fire miktarı, satırın birimiyle; yüzdeyle birlikte dolmaz. Eski sunucuda gelmez. */
+  wasteQuantity?: number;
   /** Fire dahil, stok birimiyle. */
   baseQuantity: number;
   baseUnit: string;
@@ -90,6 +92,8 @@ export interface ExtraCosts {
   laborCost: number;
   packagingCost: number;
   otherCost: number;
+  /** Eski sunucuda gelmez. */
+  transferCost?: number;
 }
 
 export interface CostBreakdown {
@@ -199,6 +203,7 @@ export interface CostLine {
   quantity: number;
   unit: string;
   wastePercent?: number;
+  wasteQuantity?: number;
   baseQuantity: number;
   baseUnit: string;
   unitCost: number | null;

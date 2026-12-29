@@ -233,7 +233,7 @@ export interface ReturnRef {
 /** Teslim bekleyen sipariş uyarısı: aynı mal iki kez stoğa girmesin. */
 export interface OpenOrderWarning {
   count: number;
-  orders: { id: string; no: string; statusLabel: string; supplier: { id: string; name: string }; orderDate: string; expectedDate: string | null; matchedBy: ('SUPPLIER' | 'PRODUCT')[]; lines: { orderLineId: string; product: { id: string; name: string }; remaining: number; unit: string; entering: boolean }[] | null }[];
+  orders: { id: string; no: string; status?: string; statusLabel: string; supplier: { id: string; name: string }; orderDate: string; expectedDate: string | null; matchedBy: ('SUPPLIER' | 'PRODUCT')[]; canReceive?: boolean; lines: { orderLineId: string; product: { id: string; name: string }; remaining: number; unit: string; entering: boolean }[] | null }[];
 }
 
 export interface Invoice {

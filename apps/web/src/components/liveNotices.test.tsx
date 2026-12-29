@@ -1,13 +1,14 @@
 import { QueryClient } from '@tanstack/react-query';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { NotificationItem } from '../api/types';
 import { freshItems, topicMatches } from '../lib/liveNotices';
 import { ACCOUNT_ID, ownerAccess, reply, signedInRoutes, type Route } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 import { notificationTarget } from './NotificationBell';
+import { TOAST_MS } from './NoticeToasts';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
 const item = (n: number, over: Partial<NotificationItem> = {}): NotificationItem => ({
@@ -54,6 +55,8 @@ const hide = (hidden: boolean) =>
     document.dispatchEvent(new Event('visibilitychange'));
   });
 afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   delete (document as { visibilityState?: unknown }).visibilityState;
 });
 
@@ -95,6 +98,34 @@ describe('canlı bildirim', () => {
     await user.click(screen.getByRole('button', { name: 'Kapat: Bildirim 5' }));
     await waitFor(() => expect(api.find('POST', `/notifications/${item(5).id}/read`)).toHaveLength(1));
     expect(screen.getAllByTestId(/^notice-toast-/)).toHaveLength(2);
+    unmount();
+  });
+
+  it('hazır rapor iletisi kapatılana kadar durur ve içinden indirilir; hazırlanamayanda referans kodu yazar', async () => {
+    const user = userEvent.setup();
+    const FILE = 'bbbbbbbb-0000-4000-8000-000000000001';
+    const report = (n: number, kind: string) => item(n, { kind, title: `Rapor ${n}`, entityType: 'REPORT_FILE', entityId: FILE, link: `/panel/raporlar/dosyalar?dosya=${FILE}&hesap=${ACCOUNT_ID}` });
+    const saved: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      if (this.download) saved.push(this.download);
+    });
+    Object.assign(URL, { createObjectURL: () => 'blob:rapor', revokeObjectURL: () => undefined });
+    const { api, state, count, push, unmount } = mount({ [`POST /notifications/${item(2).id}/read`]: {}, [`GET /report-files/${FILE}/download`]: { ok: true } });
+    await waitFor(() => expect(count('/notifications/stream')).toBe(1));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    state.items = [report(3, 'REPORT_FILE_FAILED'), report(2, 'REPORT_FILE_READY'), item(1)];
+    await push('notification', { count: 2 });
+    const ready = await screen.findByTestId(`notice-toast-${item(2).id}`);
+    const broken = screen.getByTestId(`notice-toast-${item(3).id}`);
+    await act(async () => vi.advanceTimersByTime(TOAST_MS * 2));
+    vi.useRealTimers();
+    expect(ready).toBeInTheDocument();
+    expect(broken).toHaveTextContent('Referans kodu: BBBBBBBB');
+    expect(within(broken).queryByRole('button', { name: /Dosyayı indir/ })).toBeNull();
+    await user.click(within(ready).getByRole('button', { name: 'Dosyayı indir: Rapor 2' }));
+    await waitFor(() => expect(api.find('POST', `/notifications/${item(2).id}/read`)).toHaveLength(1));
+    expect(saved).toHaveLength(1);
+    expect(screen.queryByTestId(`notice-toast-${item(2).id}`)).not.toBeInTheDocument();
     unmount();
   });
 

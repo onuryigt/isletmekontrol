@@ -54,7 +54,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, fmtUnitCost, parseQty, useProductLookup } from '../../../lib/stock';
 import { Filters, numCell, QtyField, ReasonDialog, SearchField, useUrlParam } from '../stock/common';
 import { type LineDraft, LinesEditor, linesOut, newLine, newStep, sameSteps, type StepDraft, StepsEditor, StepsList, stepsOut, stepsTotal } from './parts';
-import { costChanges, ExtraCostFields, extraDraft, extraRows, extrasOut, lineText, RecipeTrial } from '../stock/recipeCosts';
+import { costChanges, ExtraCostFields, extraDraft, extraRows, extrasOut, knowsWasteQuantity, lineText, RecipeTrial } from '../stock/recipeCosts';
 import { t, tx } from '../../../i18n';
 
 export const FOUR_EYES_HINT = tx('Öneren kişi onaylayamaz; ikinci bir yetkili karar vermeli.');
@@ -632,6 +632,7 @@ function ProposeForm({ d, businessId, onDone }: { d: VersionList; businessId: st
   const [steps, setSteps] = useState<StepDraft[]>(() => d.recipe.steps.map((st) => newStep(st)));
   const prodLines = useProductionLines({ businessId });
   const [extras, setExtras] = useState(() => extraDraft(d.recipe));
+  const wasteQuantity = knowsWasteQuantity(d.recipe.lines);
   /** Ek kalemler maliyettir; maliyeti göremeyene gelmez, o da değiştirmez. */
   const seesExtras = d.recipe.laborCost !== undefined;
   const [note, setNote] = useState('');
@@ -640,12 +641,12 @@ function ProposeForm({ d, businessId, onDone }: { d: VersionList; businessId: st
   const cost = () => {
     const y = parseQty(yieldQty);
     if (!y || y <= 0) return t('Verimi sıfırdan büyük bir sayı olarak girin.');
-    const out = linesOut(lines, products);
+    const out = linesOut(lines, products, wasteQuantity);
     if (typeof out === 'string') return out;
-    const e = extrasOut(extras);
+    const e = extrasOut(extras, d.recipe);
     if (typeof e === 'string') return e;
     // Kalemler değişmediyse gönderilmez: sürüm onlara dokunmaz.
-    const changed = seesExtras && (e.laborCost !== d.recipe.laborCost || e.packagingCost !== d.recipe.packagingCost || e.otherCost !== d.recipe.otherCost);
+    const changed = seesExtras && (e.laborCost !== d.recipe.laborCost || e.packagingCost !== d.recipe.packagingCost || e.otherCost !== d.recipe.otherCost || e.transferCost !== d.recipe.transferCost);
     return { yieldQuantity: y, lines: out, ...(changed ? e : {}) };
   };
   const built = cost();
@@ -678,8 +679,8 @@ function ProposeForm({ d, businessId, onDone }: { d: VersionList; businessId: st
             <QtyField label={t('Verim')} value={yieldQty} onChange={setYield} required fullWidth />
             <TextField size="small" label={t('Seferlik süre (dakika)')} value={minutes} onChange={(e) => setMinutes(e.target.value.replace(/\D/g, ''))} fullWidth slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 5 } }} />
           </Box>
-          <LinesEditor lines={lines} onChange={setLines} products={products} units={units} />
-          {seesExtras && <ExtraCostFields value={extras} onChange={setExtras} hint={t('Verim miktarı için. Maliyete eklenir, stoktan düşmez.')} />}
+          <LinesEditor lines={lines} onChange={setLines} products={products} units={units} wasteQuantity={wasteQuantity} />
+          {seesExtras && <ExtraCostFields saved={d.recipe} value={extras} onChange={setExtras} hint={t('Verim miktarı için. Maliyete eklenir, stoktan düşmez.')} />}
           <RecipeTrial body={trial} />
           <Typography variant="subtitle2">{t('Rota (adımlar)')}</Typography>
           <StepsEditor steps={steps} onChange={setSteps} lines={prodLines.data?.items ?? []} />

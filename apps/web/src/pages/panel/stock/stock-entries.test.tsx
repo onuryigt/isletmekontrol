@@ -35,6 +35,69 @@ describe('stok girişi', () => {
     return { ...utils, dialog, first };
   };
 
+  const fillOne = async (user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement, first: HTMLElement) => {
+    await user.click(first);
+    await user.paste('stk-0001');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(first).toHaveValue('Un'));
+    await user.type(within(dialog).getByLabelText('1. satır miktar'), '2');
+    await user.click(within(dialog).getByRole('button', { name: 'Girişi kaydet' }));
+  };
+  const waitingOrder = {
+    id: 'o-7', no: 'S-00007', status: 'APPROVED', statusLabel: 'Onaylandı', supplier: { id: 's-1', name: 'Güven Toptan' }, orderDate: '2026-12-10', expectedDate: null, matchedBy: ['PRODUCT'], canReceive: true, canMatch: true,
+    lines: [
+      { orderLineId: 'l-1', product: { id: 'p-un', name: 'Un' }, remaining: 25, unit: 'kg', entering: true },
+      { orderLineId: 'l-2', product: { id: 'p-sut', name: 'Süt' }, remaining: 4, unit: 'adet', entering: false },
+    ],
+  };
+  const openOrder = (over = {}) => reply(409, { statusCode: 409, code: 'OPEN_ORDER_EXISTS', message: 'Teslim bekleyen sipariş var.', count: 1, orders: [{ ...waitingOrder, ...over }] });
+  const sent = (api: Awaited<ReturnType<typeof openEntryDialog>>['api']) => api.find('POST', '/stock/entries').map((c) => c.body as { clientRequestId: string; confirmOpenOrder?: boolean; confirmPriceDeviation?: boolean });
+
+  it('teslim bekleyen siparişi sorar; bilerek devam edilince fiyat sorusunda da onay korunur', async () => {
+    const user = userEvent.setup();
+    const { api, dialog, first } = await openEntryDialog(user, '', (req: { body?: unknown }) => {
+      const b = req.body as { confirmOpenOrder?: boolean; confirmPriceDeviation?: boolean };
+      if (b.confirmOpenOrder === false) return openOrder();
+      if (!b.confirmPriceDeviation) return reply(409, { statusCode: 409, code: 'PRICE_DEVIATION', message: 'Fiyat sapıyor.', deviations: [] });
+      return { id: 'e-9' };
+    });
+    await fillOne(user, dialog, first);
+    const ask = await screen.findByRole('dialog', { name: 'Teslim bekleyen sipariş var' });
+    expect(within(ask).getByRole('listitem')).toHaveTextContent('S-00007 · Güven Toptan');
+    expect(ask).toHaveTextContent('Un: 25 kg bekliyor');
+    expect(ask).not.toHaveTextContent('Süt');
+    await user.click(within(ask).getByRole('button', { name: 'Ayrı bir mal, yine de kaydet' }));
+    await user.click(await screen.findByRole('button', { name: 'Doğru, kaydet' }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(sent(api).map((b) => [b.confirmOpenOrder, b.confirmPriceDeviation])).toEqual([[false, undefined], [true, undefined], [true, true]]);
+  });
+
+  it('siparişten teslim almaya götürür; izin yoksa yalnız uyarır ve giriş açık kalır', async () => {
+    const user = userEvent.setup();
+    let canReceive = false;
+    const { api, dialog, first } = await openEntryDialog(user, '', () => openOrder({ canReceive }));
+    await fillOne(user, dialog, first);
+    let ask = await screen.findByRole('dialog', { name: 'Teslim bekleyen sipariş var' });
+    expect(within(ask).queryByRole('link')).not.toBeInTheDocument();
+    await user.click(within(ask).getByRole('button', { name: 'Girişe dön' }));
+    await waitFor(() => expect(ask).not.toBeInTheDocument());
+    expect(within(dialog).getByLabelText('1. satır miktar')).toHaveValue('2');
+    expect(sent(api)).toHaveLength(1);
+    canReceive = true;
+    await user.click(within(dialog).getByRole('button', { name: 'Girişi kaydet' }));
+    ask = await screen.findByRole('dialog', { name: 'Teslim bekleyen sipariş var' });
+    expect(within(ask).getByRole('link', { name: 'S-00007 siparişinden teslim al' })).toHaveAttribute('href', '/panel/stok/satin-alma?sekme=teslim&siparis=o-7');
+  });
+
+  it('soruyu bilmeyen eski sunucuda giriş alansız ve bir kez kaydedilir', async () => {
+    const user = userEvent.setup();
+    const { api, dialog, first } = await openEntryDialog(user, '', (req: { body?: unknown }) =>
+      'confirmOpenOrder' in (req.body as object) ? reply(400, { statusCode: 400, message: ['property confirmOpenOrder should not exist'] }) : { id: 'e-9' });
+    await fillOne(user, dialog, first);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(sent(api).map((b) => 'confirmOpenOrder' in b)).toEqual([true, false]);
+  });
+
   it('yanıt kaybında aynı isteği yollar, farklı içerikte de kimliği korur ve çakışmayı açıklar', async () => {
     const user = userEvent.setup();
     let posts = 0;

@@ -559,6 +559,8 @@ export interface Role {
   name: string;
   description: string | null;
   isOwner: boolean;
+  /** Kişi bu rolü değiştirebilir mi; kararı sunucu verir (eski sunucuda alan yok). */
+  canEdit?: boolean;
   templateKey: string | null;
   permissions: { permission: string; scope: Scope }[];
   _count?: { memberships: number };

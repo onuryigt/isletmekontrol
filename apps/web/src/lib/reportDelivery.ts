@@ -288,3 +288,6 @@ export function parseEmails(text: string): { valid: string[]; invalid: string[] 
   const invalid = parts.filter((p) => !EMAIL_RE.test(p));
   return { valid, invalid };
 }
+
+/** Destek için okunur referans: dosya kimliğinin ilk parçası. */
+export const reportFileRef = (id: string) => id.slice(0, 8).toUpperCase();

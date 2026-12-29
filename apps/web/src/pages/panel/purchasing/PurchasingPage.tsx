@@ -18,9 +18,10 @@ import { SettingsTab } from './SettingsTab';
 import { SuggestionsTab } from './SuggestionsTab';
 import { SummaryTab } from './SummaryTab';
 import { SuppliersTab } from './SuppliersTab';
+import { YearlyTab } from './YearlyTab';
 import { t as translate, tx } from '../../../i18n';
 
-export type TabKey = 'ozet' | 'teslim' | 'talepler' | 'siparisler' | 'oneri' | 'tedarikciler' | 'fiyatlar' | 'ayarlar';
+export type TabKey = 'ozet' | 'teslim' | 'talepler' | 'siparisler' | 'oneri' | 'tedarikciler' | 'fiyatlar' | 'yillik' | 'ayarlar';
 
 /** Sekmelerin paylaştığı kapsam: seçili işletme ve şube, sekme ve süzgeç geçişi. */
 export interface PurchasingCtx {
@@ -41,11 +42,12 @@ const TAB_LABELS: Record<TabKey, string> = {
   oneri: tx('Sipariş önerisi'),
   tedarikciler: tx('Tedarikçiler'),
   fiyatlar: tx('Fiyatlar'),
+  yillik: tx('Yıllık alış'),
   ayarlar: tx('Ayarlar'),
 };
 
 /** Sekmeye özgü adres süzgeçleri: sekme değişince temizlenir. */
-const TAB_PARAMS = ['durum', 'talep', 'tedarikci', 'ara', 'bas', 'bit', 'depo', 'gun', 'siparis', 'gorunum', 'karne'];
+const TAB_PARAMS = ['durum', 'talep', 'tedarikci', 'ara', 'bas', 'bit', 'depo', 'gun', 'siparis', 'gorunum', 'karne', 'yil', 'grup'];
 
 export default function PurchasingPage() {
   const q = usePurchasingMeta();
@@ -61,7 +63,7 @@ export default function PurchasingPage() {
     if (meta.can.receive) t.push('teslim');
     t.push('talepler', 'siparisler');
     if (meta.can.prices) t.push('oneri', 'tedarikciler');
-    if (meta.can.prices && meta.acceptsSupplierPrices) t.push('fiyatlar');
+    if (meta.can.prices && meta.acceptsSupplierPrices) t.push('fiyatlar', 'yillik');
     if (meta.businesses.some((b) => b.canManage)) t.push('ayarlar');
     return t;
   }, [meta]);
@@ -183,6 +185,7 @@ export default function PurchasingPage() {
         {tab === 'oneri' && <SuggestionsTab ctx={ctx} />}
         {tab === 'tedarikciler' && <SuppliersTab ctx={ctx} />}
         {tab === 'fiyatlar' && <PricesTab ctx={ctx} />}
+        {tab === 'yillik' && <YearlyTab ctx={ctx} />}
         {tab === 'ayarlar' && <SettingsTab ctx={ctx} />}
       </Box>
     </Box>

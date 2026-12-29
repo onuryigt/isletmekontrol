@@ -180,3 +180,52 @@ describe('toplu talep izni', () => {
     expect(screen.queryByRole('button', { name: 'Talep izni' })).not.toBeInTheDocument();
   });
 });
+
+describe('fiyatları listeden düzenleme', () => {
+  const items = [product({ listPrice: 3000, branchPrice: null }), product({ id: 'p-sut', name: 'Süt', code: 'STK-0002', listPrice: null, branchPrice: 1250.5 }), product({ id: 'p-tuz', name: 'Tuz', code: 'STK-0003', listPrice: 500, branchPrice: null })];
+  const open = async (extra: object = {}) => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp('/panel/stok/urunler', { ...signedIn, routes: routes({ 'GET /stock/products': productList({ items }), 'PATCH /stock/products/p-un': {}, 'PATCH /stock/products/p-sut': {}, 'PATCH /stock/products/p-tuz': {}, ...extra }) });
+    await user.click(await screen.findByRole('button', { name: 'Fiyatlar' }));
+    return { user, api, box: within(await screen.findByRole('dialog', { name: 'Fiyatları düzenle' })) };
+  };
+  const fill = async (user: ReturnType<typeof userEvent.setup>, input: HTMLElement, text: string) => {
+    await user.clear(input);
+    if (text) await user.type(input, text);
+  };
+
+  it('yalnız değişen fiyat gider; boşaltılan fiyat silinir, geçersiz tutar kaydı durdurur', async () => {
+    const { user, api, box } = await open();
+    expect(box.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    expect(box.getByLabelText('Süt: Şube fiyatı')).toHaveValue('12,505');
+    // Aynı değerin başka yazımı değişiklik değildir.
+    await fill(user, box.getByLabelText('Tuz: Liste fiyatı'), '5');
+    expect(box.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    await fill(user, box.getByLabelText('Un: Liste fiyatı'), 'x');
+    expect(box.getByText('Geçerli bir tutar girin.')).toBeVisible();
+    await fill(user, box.getByLabelText('Un: Liste fiyatı'), '32,50');
+    await fill(user, box.getByLabelText('Süt: Şube fiyatı'), '');
+    await user.click(box.getByRole('button', { name: '2 kartı kaydet' }));
+    expect(await screen.findByText('2 kartın fiyatı güncellendi.')).toBeVisible();
+    expect(api.find('PATCH', '/stock/products/p-un').map((c) => c.body)).toEqual([{ listPrice: 3250 }]);
+    expect(api.find('PATCH', '/stock/products/p-sut').map((c) => c.body)).toEqual([{ branchPrice: null }]);
+    expect(api.find('PATCH', '/stock/products/p-tuz')).toHaveLength(0);
+  });
+
+  it('kaydedilemeyen kart nedeniyle kalır; yeniden denemede kaydedilen kart bir daha gitmez', async () => {
+    let n = 0;
+    const { user, api, box } = await open({ 'PATCH /stock/products/p-sut': () => (n++ ? {} : reply(409, { message: 'Kart başka biri tarafından değiştirildi.' })) }); // i18n-ignore: test verisi
+    await fill(user, box.getByLabelText('Un: Liste fiyatı'), '32,50');
+    await fill(user, box.getByLabelText('Süt: Liste fiyatı'), '40');
+    await user.click(box.getByRole('button', { name: '2 kartı kaydet' }));
+    expect(await box.findByText('Kart başka biri tarafından değiştirildi.')).toBeVisible();
+    expect(box.getByLabelText('Un: Liste fiyatı')).toHaveValue('32,50');
+    await user.type(box.getByLabelText('Ara'), 'tuz');
+    expect(box.getByLabelText('Süt: Liste fiyatı')).toHaveValue('40');
+    expect(box.queryByLabelText('Un: Liste fiyatı')).toBeNull();
+    await user.click(box.getByRole('button', { name: '1 kartı kaydet' }));
+    expect(await screen.findByText('1 kartın fiyatı güncellendi.')).toBeVisible();
+    expect(api.find('PATCH', '/stock/products/p-un')).toHaveLength(1);
+    expect(api.find('PATCH', '/stock/products/p-sut')).toHaveLength(2);
+  });
+});

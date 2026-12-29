@@ -39,6 +39,8 @@ import { StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { convertQty, costChangePct, type EntryDetail, fmtQty, fmtUnitCost, type LookupProduct, parseQty, STOCK_INVALIDATE, stockQs, useEntries, useEntry, useProductLookup } from '../../../lib/stock';
+import type { OpenOrderWarning } from '../../../lib/ledger';
+import { OpenOrderDialog } from './OpenOrderDialog';
 import { useStockCreate, useStockSave } from './useStockCreate';
 import { ApiError } from '../../../api/client';
 import {
@@ -103,6 +105,8 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
   const [error, setError] = useState<string | null>(null);
   /** Sunucunun fiyat sapması uyarısı (409 PRICE_DEVIATION): onaylanırsa aynı gövde onayla yeniden gönderilir. */
   const [deviation, setDeviation] = useState<{ body: Record<string, unknown>; message: string; rows: PriceDeviation[] } | null>(null);
+  /** Teslim bekleyen sipariş (409 OPEN_ORDER_EXISTS): kişi görüp onaylarsa aynı gövde onayla yeniden gönderilir. */
+  const [openOrder, setOpenOrder] = useState<{ body: Record<string, unknown>; warning: OpenOrderWarning } | null>(null);
   const warehouse = warehouses.find((w) => w.id === warehouseId);
   const lookup = useProductLookup(warehouse?.businessId);
   const products = lookup.data?.items ?? [];
@@ -138,7 +142,7 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
       out.push({ productId: l.productId, quantity, unitId: l.unitId, unitPrice: price, brand: l.brand.trim() || null, ...(tracked ? { lotNo: l.lotNo.trim() || null, expiryDate: l.expiryDate || null } : {}) });
     }
     setError(null);
-    send({ warehouseId, entryDate, supplierName: supplierName.trim() || null, invoiceNo: invoiceNo.trim() || null, note: note.trim() || null, lines: out });
+    send({ warehouseId, entryDate, supplierName: supplierName.trim() || null, invoiceNo: invoiceNo.trim() || null, note: note.trim() || null, lines: out, confirmOpenOrder: false });
   };
   const send = (body: Record<string, unknown>) =>
     save.mutate(body, {
@@ -147,6 +151,11 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
         if (err instanceof ApiError && err.code === 'PRICE_DEVIATION') {
           const d = err.details as { deviations?: PriceDeviation[] } | undefined;
           setDeviation({ body, message: err.message, rows: d?.deviations ?? [] });
+          save.reset();
+        } else if (err instanceof ApiError && err.code === 'OPEN_ORDER_EXISTS') {
+          const warning = err.details as OpenOrderWarning | undefined;
+          if (!warning?.orders?.length) return;
+          setOpenOrder({ body, warning });
           save.reset();
         }
       },
@@ -284,6 +293,16 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
           {t('Girişi kaydet')}
         </Button>
       </DialogActions>
+      {openOrder && (
+        <OpenOrderDialog
+          warning={openOrder.warning}
+          onClose={() => setOpenOrder(null)}
+          onSave={() => {
+            setOpenOrder(null);
+            send({ ...openOrder.body, confirmOpenOrder: true });
+          }}
+        />
+      )}
       {deviation && (
         <Dialog open onClose={() => setDeviation(null)} maxWidth="sm" fullWidth aria-labelledby="fiyat-sapmasi-baslik">
           <DialogTitle id="fiyat-sapmasi-baslik">{t('Fiyat son alıştan sapıyor')}</DialogTitle>
