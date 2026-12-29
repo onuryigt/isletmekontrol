@@ -18,6 +18,6 @@ for q in sorted(set(tam)|set(kis),key=lambda q:(-len(tam[q]),-len(kis[q]),q)):
     if kis[q]: t+=(' · ' if t else '')+'kısmi: '+', '.join(a for a,_ in kis[q])
     new.append(f'| {q} | {len(tam[q])} | {len(kis[q])} | {t} |')
 s[h+1:e]=new
-o='\n'.join(s).replace('yirmi yedinci güncelleme','yirmi sekizinci güncelleme'); open(p,'w').write(o)
+o='\n'.join(s).replace('yirmi dokuzuncu güncelleme','otuzuncu güncelleme'); open(p,'w').write(o)
 nn={l.split('|')[1].strip() for l in new}
 print(len(old),len(new),'cikan',sorted(set(old)-nn),'yeni',sorted(nn-set(old)))

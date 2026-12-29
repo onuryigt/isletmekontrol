@@ -13,17 +13,14 @@ Kaynak: `docs/ustunluk.md`, otuz ikinci güncelleme. Her satır bir sözleşme (
 | kisiye-ozel-kampanya | 1 | 0 | simpra-musteri-baglanti-5 Müşteriye özel ve dönemlik sınırlı indirim |
 | asistan-yedek-model | 0 | 2 | kısmi: asistan-53, isletme-59 |
 | ilk-adimlar | 0 | 2 | kısmi: kurulum-rapor-1, bildirim-mobil-42 |
-| musteri-karti | 0 | 2 | kısmi: simpra-musteri-baglanti-1, simpra-musteri-baglanti-2 |
 | asistan-aylik-oneri | 0 | 1 | kısmi: simpra-rapor-personel-36 |
 | bahsis-havuzu | 0 | 1 | kısmi: bildirim-mobil-79 |
 | cari-adisyon-secimi | 0 | 1 | kısmi: simpra-musteri-baglanti-12 |
 | cari-kimligiyle-satir-eslesmesi | 0 | 1 | kısmi: asistan-27 |
-| fiyat-listeleri | 0 | 1 | kısmi: simpra-urun-stok-14 |
+| musteri-karti | 0 | 1 | kısmi: simpra-musteri-baglanti-2 |
 | okunan-belge-para-birimi-ve-guven | 0 | 1 | kısmi: isletme-105 |
 | para-birimi-basina-ozet | 0 | 1 | kısmi: simpra-urun-stok-36 |
 | parcalama | 0 | 1 | kısmi: simpra-rapor-personel-34 |
-| rapor-suzgec-sutun-pdf | 0 | 1 | kısmi: simpra-rapor-personel-21 |
 | sube-urun-talebi | 0 | 1 | kısmi: isletme-5 |
 | tedarikci-fiyat-ve-siparis-postasi | 0 | 1 | kısmi: simpra-rapor-personel-34 |
 | vade-ve-acik-bildirim | 0 | 1 | kısmi: bildirim-mobil-10 |
-| x-raporu-suzgec | 0 | 1 | kısmi: simpra-rapor-personel-30 |

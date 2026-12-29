@@ -1,0 +1,19 @@
+/** Adisyon kalemlerini saat ve kategoriye göre gruplama: çevrimiçi, kesinti, adet, gönderilmiş kalem, toplam. */
+import { sql } from '../lib/db.mjs';
+import { addItem, enterPin, goQuickSale, pair, sleep, waitOfflineReady, waitQueueDrained } from '../lib/pos.mjs';
+import { seed } from '../lib/seed.mjs';
+export default { name: 'zyx42', title: 'Adisyonda saat ve kategori grupları', timeoutMs: 260_000, async run(t) {
+  const s = await seed(); const { page: p, context } = await t.newDevice('Kasa', { contextOptions: { viewport: { width: 1366, height: 768 } } }); p.setDefaultTimeout(9000); p.on('pageerror', (e) => t.log('SAYFA HATASI ' + e.message));
+  await p.goto('/kasa'); await pair(p, s.terminals[0].code).catch(() => {}); await enterPin(p, s.staff.waiter.name, s.staff.waiter.pin); await goQuickSale(p).catch(() => {}); await sleep(800);
+  const liste = async () => p.evaluate(() => [...document.querySelectorAll('ul[aria-label="Kalemler"] > li')].map((l) => (l.hasAttribute('data-line') ? '' : '## ') + l.innerText.replace(/\s+/g, ' ').slice(0, 46)));
+  const satir = () => sql('SELECT l.name, l.quantity, l.category_name, l.ordered_at, l.created_at FROM pos_ticket_lines l JOIN pos_tickets k ON k.id=l.ticket_id WHERE k.business_id=$1 ORDER BY l.created_at', [s.owner.businessId]).catch((e) => e.message);
+  const mod = async (n) => { const b = p.getByRole('group', { name: 'Kalem görünümü' }).getByRole('button', { name: n }); await b.dblclick(); await sleep(500); return b.getAttribute('aria-pressed'); };
+  for (const x of ['Çay', 'Tost', 'Kahve']) await addItem(p, x); await sleep(1200);
+  await p.getByRole('button', { name: 'Sepet araçları' }).click(); await sleep(400); t.log('düz ' + JSON.stringify(await liste())); await mod('Kategori'); t.log('kategori ' + JSON.stringify(await liste())); await p.screenshot({ path: `${process.env.OUT}-zyx42-a.png` });
+  await addItem(p, 'Simit'); await sleep(1000); t.log('gruplu iken ekle ' + JSON.stringify(await liste())); await addItem(p, 'Çay'); await sleep(1000); t.log('Çay bir daha ' + JSON.stringify(await liste()));
+  await waitOfflineReady(p, { requireIdb: false }); await context.setOffline(true); await sleep(1500); await addItem(p, 'Su'); await addItem(p, 'Tost'); await sleep(1200); t.log('kesintide ' + JSON.stringify(await liste())); await mod('Sipariş saati'); t.log('kesintide saat ' + JSON.stringify(await liste())); await p.screenshot({ path: `${process.env.OUT}-zyx42-b.png` });
+  await context.setOffline(false); await waitQueueDrained(p).catch((e) => t.log(e.message)); await sleep(2500); t.log('bağlanınca saat ' + JSON.stringify(await liste())); await mod('Kategori'); t.log('bağlanınca kategori ' + JSON.stringify(await liste())); t.log('sunucu ' + JSON.stringify(await satir()).slice(0, 1200));
+  t.log('toplam ' + JSON.stringify(await sql('SELECT number, total FROM pos_tickets WHERE business_id=$1', [s.owner.businessId]).catch((e) => e.message)));
+  await sql("UPDATE pos_ticket_lines l SET created_at = l.created_at - interval '1 day', ordered_at = l.ordered_at - interval '1 day' FROM pos_tickets k WHERE k.id=l.ticket_id AND k.business_id=$1 AND l.name='Kahve'", [s.owner.businessId]).catch((e) => t.log(e.message)); await p.reload(); await sleep(4000); t.log('yenileyince düz mü ' + JSON.stringify(await liste())); const ar = p.getByRole('button', { name: 'Sepet araçları' }); if (!(await p.getByRole('group', { name: 'Kalem görünümü' }).isVisible().catch(() => false))) await ar.click().catch(() => {}); await sleep(400); await mod('Sipariş saati').catch((e) => t.log(e.message.slice(0, 200))); t.log('dünden kalan ' + JSON.stringify(await liste())); await p.screenshot({ path: `${process.env.OUT}-zyx42-c.png` });
+  await mod('Tek liste').catch(() => {}); t.log('tek liste ' + JSON.stringify(await liste()));
+} };
