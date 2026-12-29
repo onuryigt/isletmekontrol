@@ -64,6 +64,7 @@ const dict: Dictionary = {
   'Dinlemeyi iptal et': 'إلغاء الاستماع',
   'Dosya {adres} adresine gönderildi.': 'أُرسل الملف إلى {adres}.',
   'Dosyayı indir: {title}': 'تنزيل الملف: {title}',
+  'Duyuru gönderme yetkiniz yok. Taslağı kaydedin; gönderme yetkisi olan biri gönderir.': 'ليست لديك صلاحية إرسال الإعلانات. احفظ المسودة وسيرسلها شخص لديه الصلاحية.',
   'Duyuruyu kapat': 'إغلاق الإعلان',
   'E-postama gönder': 'إرسال إلى بريدي',
   'Ek alan {n}': 'حقل إضافي {n}',

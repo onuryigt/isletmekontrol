@@ -239,6 +239,31 @@ describe('Duyurular: liste ve ayrıntı', () => {
     expect(screen.queryByRole('button', { name: 'Sil' })).not.toBeInTheDocument();
   });
 
+  it('gönderme izni olmayan taslak kaydeder; gönder, zamanla, hatırlat ve arşivle düğmelerini görmez', async () => {
+    const kapali = { canEdit: false, canEditText: false, canDelete: false, canArchive: false, canSend: false };
+    const { api, unmount } = renderApp('/panel/duyurular', {
+      ...signedIn,
+      routes: routes({ 'GET /announcements/options': { ...options, canSend: false }, 'POST /announcements/audience-preview': { count: 1, names: ['Deniz Kaya'] }, 'POST /announcements': detail({ id: ANN_2, status: 'DRAFT', sentAt: null, ...kapali }), [`GET /announcements/${ANN_2}`]: detail({ id: ANN_2, status: 'DRAFT', sentAt: null, ...kapali }) }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Yeni duyuru' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Yeni duyuru' });
+    expect(await within(dialog).findByText(/Duyuru gönderme yetkiniz yok/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Şimdi gönder' })).toBeNull();
+    expect(within(dialog).queryByLabelText('Gönderim zamanı')).toBeNull();
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Başlık/ }), { target: { value: 'Toplantı' } });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Metin/ }), { target: { value: 'Saat 10:00' } });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Taslak olarak kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/announcements')).toHaveLength(1));
+    unmount();
+
+    for (const durum of [{ status: 'DRAFT' as const, sentAt: null }, { status: 'SCHEDULED' as const, sentAt: null }, { status: 'SENT' as const }]) {
+      const ekran = renderApp(`/panel/duyurular?duyuru=${ANN_1}`, { ...signedIn, routes: routes({ [`GET /announcements/${ANN_1}`]: detail({ ...durum, ...kapali }) }) });
+      await screen.findByRole('button', { name: 'Kopyala' });
+      for (const name of ['Şimdi gönder', 'Zamanlamayı kaldır', 'Okumayanlara hatırlat', 'Arşivle', 'Sil', 'Düzenle', 'Yazıyı düzelt']) expect(screen.queryByRole('button', { name })).toBeNull();
+      ekran.unmount();
+    }
+  });
+
   it('boş sekme açıklama ve "Duyuru hazırla" düğmesi gösterir; arama listeyi süzer', async () => {
     const { api } = renderApp('/panel/duyurular?sekme=zamanlanmis', { ...signedIn, routes: routes({ 'GET /announcements': list([]) }) });
     expect(await screen.findByText('Zamanlanmış duyuru yok')).toBeInTheDocument();
