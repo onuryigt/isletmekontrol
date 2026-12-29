@@ -31,6 +31,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
   TextField,
@@ -259,6 +260,26 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
   // İlk yanıttaki eşleşmeler önerilen tedarikçinindir; başka seçimde onun gibi gösterilmez.
   const unknownMatches = d?.status === 'READ' && !!suggested && (partyMode === 'create' || (partyMode === 'pick' && !picked));
   const lines = (chosenId ? chosen.data?.lines : null) ?? d?.lines ?? [];
+  const matchText = (l: ItemLine) =>
+    chosenId && !chosen.data ? (
+      <Typography variant="body2" color="text.secondary">
+        {chosen.isError ? '–' : t('Yükleniyor…')}
+      </Typography>
+    ) : unknownMatches ? (
+      <Typography variant="body2" color="text.secondary">
+        {t('Tedarikçiye göre belirlenir')}
+      </Typography>
+    ) : l.match ? (
+      <Typography variant="body2">{l.match.productName || t('Eşleşti')}</Typography>
+    ) : l.suggestion ? (
+      <Typography variant="body2" color="text.secondary">
+        {t('Öneri:')}{' '}{l.suggestion.productName}
+      </Typography>
+    ) : (
+      <Typography variant="body2" color="text.secondary">
+        {t('Eşleşme yok')}
+      </Typography>
+    );
   const no = documentNo ?? d?.documentNo ?? '';
   const day = documentDate ?? d?.documentDate ?? '';
   const busy = confirm.isPending || setWarehouse.isPending;
@@ -332,52 +353,50 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
                 {w}
               </Alert>
             ))}
-            <Table size="small" aria-label={t('Okunan kalemler')}>
-              <TableHead>
-                <TableRow>
-                  <TableCell>{t('Kalem|belge')}</TableCell>
-                  <TableCell align="right">{t('Miktar')}</TableCell>
-                  <TableCell align="right">{t('Birim fiyat')}</TableCell>
-                  <TableCell align="right">{t('KDV')}</TableCell>
-                  {d.stockEnabled && <TableCell>{t('Stok kartı')}</TableCell>}
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {lines.map((l) => (
-                  <TableRow key={l.index}>
-                    <TableCell>{l.productName}</TableCell>
-                    <TableCell align="right">
-                      {l.quantity} {l.unit}
-                    </TableCell>
-                    <TableCell align="right">{fmtMoney(l.unitPrice)}</TableCell>
-                    <TableCell align="right">%{l.vatRate}</TableCell>
-                    {d.stockEnabled && (
-                      <TableCell>
-                        {chosenId && !chosen.data ? (
-                          <Typography variant="body2" color="text.secondary">
-                            {chosen.isError ? '–' : t('Yükleniyor…')}
-                          </Typography>
-                        ) : unknownMatches ? (
-                          <Typography variant="body2" color="text.secondary">
-                            {t('Tedarikçiye göre belirlenir')}
-                          </Typography>
-                        ) : l.match ? (
-                          <Typography variant="body2">{l.match.productName || t('Eşleşti')}</Typography>
-                        ) : l.suggestion ? (
-                          <Typography variant="body2" color="text.secondary">
-                            {t('Öneri:')}{' '}{l.suggestion.productName}
-                          </Typography>
-                        ) : (
-                          <Typography variant="body2" color="text.secondary">
-                            {t('Eşleşme yok')}
-                          </Typography>
-                        )}
-                      </TableCell>
-                    )}
+            <ResponsiveTable
+              label={t('Okunan kalemler')}
+              rows={lines}
+              rowKey={(l) => String(l.index)}
+              card={(l) => ({
+                title: l.productName,
+                amount: fmtMoney(l.unitPrice),
+                amountLabel: t('Birim fiyat'),
+                fields: [
+                  { label: t('Miktar'), value: `${l.quantity} ${l.unit}` },
+                  { label: t('KDV'), value: `%${l.vatRate}` },
+                  d.stockEnabled && { label: t('Stok kartı'), value: matchText(l) },
+                ],
+              })}
+            >
+              <Table size="small" aria-label={t('Okunan kalemler')}>
+                <TableHead>
+                  <TableRow>
+                    <TableCell>{t('Kalem|belge')}</TableCell>
+                    <TableCell align="right">{t('Miktar')}</TableCell>
+                    <TableCell align="right">{t('Birim fiyat')}</TableCell>
+                    <TableCell align="right">{t('KDV')}</TableCell>
+                    {d.stockEnabled && <TableCell>{t('Stok kartı')}</TableCell>}
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHead>
+                <TableBody>
+                  {lines.map((l) => (
+                    <TableRow key={l.index}>
+                      <TableCell>{l.productName}</TableCell>
+                      <TableCell align="right">
+                        {l.quantity} {l.unit}
+                      </TableCell>
+                      <TableCell align="right">{fmtMoney(l.unitPrice)}</TableCell>
+                      <TableCell align="right">%{l.vatRate}</TableCell>
+                      {d.stockEnabled && (
+                        <TableCell>
+                          {matchText(l)}
+                        </TableCell>
+                      )}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </ResponsiveTable>
             <ErrorAlert error={chosen.error} onRetry={() => void chosen.refetch()} />
             {d.status === 'READ' && (
               <Stack spacing={1.5}>
@@ -607,48 +626,50 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
               tone: i.status === 'FAILED' ? 'error' : i.duplicate ? 'warning' : undefined,
             })}
           >
-            <Table size="small" aria-label={t('Partideki belgeler')}>
-              <TableHead>
-                <TableRow>
-                  <TableCell>{t('Sıra')}</TableCell>
-                  <TableCell>{t('Dosya')}</TableCell>
-                  <TableCell>{t('Durum')}</TableCell>
-                  <TableCell>{t('Tedarikçi')}</TableCell>
-                  <TableCell>{t('Belge')}</TableCell>
-                  <TableCell align="right">{t('Okunan toplam')}</TableCell>
-                  {wh.ok && <TableCell>{t('Depo')}</TableCell>}
-                  <TableCell>{t('Uyarı')}</TableCell>
-                  <TableCell />
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {b.items.map((i, index) => (
-                  <TableRow key={i.id}>
-                    <TableCell>{index + 1}</TableCell>
-                    <TableCell>{i.fileName}</TableCell>
-                    <TableCell>
-                      <Chip size="small" color={TONE[i.status]} label={i.statusLabel} />
-                    </TableCell>
-                    <TableCell>{i.supplierName ?? '—'}</TableCell>
-                    <TableCell>{[i.documentNo, i.documentDate ? fmtDate(i.documentDate) : null].filter(Boolean).join(' · ') || '—'}</TableCell>
-                    <TableCell align="right">{i.draftTotal !== null ? fmtMoney(i.draftTotal) : '—'}</TableCell>
-                    {wh.ok && (
-                      <TableCell>
-                        {i.warehouseSet ? whName(i.warehouseId) : (
-                          <Typography variant="body2" color="text.secondary">
-                            {whName(b.defaultWarehouseId)}{' '}{t('(parti)')}
-                          </Typography>
-                        )}
-                      </TableCell>
-                    )}
-                    <TableCell>
-                      <Flags item={i} />
-                    </TableCell>
-                    <TableCell>{actions(i, index)}</TableCell>
+            <TableContainer>
+              <Table size="small" aria-label={t('Partideki belgeler')}>
+                <TableHead>
+                  <TableRow>
+                    <TableCell>{t('Sıra')}</TableCell>
+                    <TableCell>{t('Dosya')}</TableCell>
+                    <TableCell>{t('Durum')}</TableCell>
+                    <TableCell>{t('Tedarikçi')}</TableCell>
+                    <TableCell>{t('Belge')}</TableCell>
+                    <TableCell align="right">{t('Okunan toplam')}</TableCell>
+                    {wh.ok && <TableCell>{t('Depo')}</TableCell>}
+                    <TableCell>{t('Uyarı')}</TableCell>
+                    <TableCell />
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHead>
+                <TableBody>
+                  {b.items.map((i, index) => (
+                    <TableRow key={i.id}>
+                      <TableCell>{index + 1}</TableCell>
+                      <TableCell>{i.fileName}</TableCell>
+                      <TableCell>
+                        <Chip size="small" color={TONE[i.status]} label={i.statusLabel} />
+                      </TableCell>
+                      <TableCell>{i.supplierName ?? '—'}</TableCell>
+                      <TableCell>{[i.documentNo, i.documentDate ? fmtDate(i.documentDate) : null].filter(Boolean).join(' · ') || '—'}</TableCell>
+                      <TableCell align="right">{i.draftTotal !== null ? fmtMoney(i.draftTotal) : '—'}</TableCell>
+                      {wh.ok && (
+                        <TableCell>
+                          {i.warehouseSet ? whName(i.warehouseId) : (
+                            <Typography variant="body2" color="text.secondary">
+                              {whName(b.defaultWarehouseId)}{' '}{t('(parti)')}
+                            </Typography>
+                          )}
+                        </TableCell>
+                      )}
+                      <TableCell>
+                        <Flags item={i} />
+                      </TableCell>
+                      <TableCell>{actions(i, index)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
           </ResponsiveTable>
           {open && <ItemDialog id={open} siblings={b.items} onOpen={setOpen} branches={branches} businessId={b.businessId} defaultWarehouseId={b.defaultWarehouseId} onClose={() => setOpen(null)} />}
           {confirmAll && <ConfirmAllDialog batch={b} branches={branches} onClose={() => setConfirmAll(false)} />}
