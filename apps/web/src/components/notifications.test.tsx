@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
-import { ACCOUNT_ID, ownerAccess, signedInRoutes, staffAccess } from '../test/fakeApi';
+import { ACCOUNT_ID, type FakeRequest, ownerAccess, signedInRoutes, staffAccess } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 import { notificationTarget } from './NotificationBell';
 
@@ -103,6 +103,44 @@ describe('bildirimler', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Bildirimler, 1 okunmamış' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Tümünü okundu say' }));
     await waitFor(() => expect(api.find('POST', '/notifications/read-all')).toHaveLength(1));
+  });
+
+  it('zilde yalnız okunmamışlar süzülür, eskiden yeniye sıralanır; satır açmadan okundu sayılır, onayla silinir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /notifications/unread-count': { unread: 1 },
+        'GET /notifications': (r: FakeRequest) => (r.query.get('state') === 'UNREAD' ? { unread: 0, items: [] } : { unread: 1, items }),
+        'POST /notifications/n1/read': { id: 'n1', read: true },
+        'DELETE /notifications/n2': {},
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Bildirimler, 1 okunmamış' }));
+    const list = within(await screen.findByRole('list', { name: 'Bildirim listesi' }));
+    const query = () => Object.fromEntries(api.find('GET', '/notifications').at(-1)!.query);
+    expect(query()).toEqual({ limit: '50' });
+
+    // Okunmuş satırda düğme yoktur; basılınca sayfa değişmez, liste açık kalır.
+    expect(list.queryByRole('button', { name: 'Okundu say: Yeni görev: Kasa sayımı' })).toBeNull();
+    await user.click(list.getByRole('button', { name: 'Okundu say: Mehmet izin istedi' }));
+    await waitFor(() => expect(api.find('POST', '/notifications/n1/read')).toHaveLength(1));
+    expect(screen.getByTestId('location')).toHaveTextContent('/panel');
+    expect(screen.getByTestId('location')).not.toHaveTextContent('/panel/izinler');
+
+    await user.click(list.getByRole('button', { name: 'Sil: Yeni görev: Kasa sayımı' }));
+    const confirm = within(await screen.findByRole('dialog', { name: 'Bildirim silinsin mi?' }));
+    expect(api.find('DELETE', '/notifications/n2')).toHaveLength(0);
+    await user.click(confirm.getByRole('button', { name: 'Sil' }));
+    await waitFor(() => expect(api.find('DELETE', '/notifications/n2')).toHaveLength(1));
+
+    await user.click(await screen.findByRole('button', { name: 'Sıra: önce yeni' }));
+    await waitFor(() => expect(query()).toEqual({ limit: '50', order: 'asc' }));
+    expect(screen.getByRole('button', { name: 'Sıra: önce eski' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Okunmamış' }));
+    expect(await screen.findByText('Okunmamış bildirim yok')).toBeInTheDocument();
+    expect(query()).toEqual({ limit: '50', order: 'asc', state: 'UNREAD' });
   });
 
   it('bildirim ayarlarını değiştirir', async () => {

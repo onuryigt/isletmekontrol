@@ -56,6 +56,11 @@ export class NotificationQueryDto {
   @IsIn(['READ', 'UNREAD'])
   state?: 'READ' | 'UNREAD';
 
+  /** `asc` eskiden yeniye; imleç aynı yönde ilerler. */
+  @IsOptional()
+  @IsIn(['asc', 'desc'])
+  order?: 'asc' | 'desc';
+
   /** Kategoriler: virgülle ayrılır ya da yinelenir. */
   @IsOptional()
   @Transform(({ value }) => (Array.isArray(value) ? value : [value]).flatMap((v) => String(v).split(',')).filter(Boolean))
@@ -267,6 +272,7 @@ export class NotificationsController {
       limit: q.limit,
       before: q.before ? new Date(q.before) : undefined,
       beforeId: q.beforeId,
+      oldestFirst: q.order === 'asc',
     });
   }
 
