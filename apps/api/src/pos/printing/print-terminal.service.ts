@@ -6,6 +6,7 @@
 import { BadRequestException, ForbiddenException, HttpException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import type { PosPrinter, PosPrintJob } from '@prisma/client';
 
+import { hiddenOptions } from '../option-print';
 import { PrismaService, type Tx } from '../../db/prisma.service';
 import { i18nOf } from '../catalog-extras';
 import type { StaffCtx } from '../pos-auth.service';
@@ -115,6 +116,7 @@ export class PosPrintTerminalService {
         }
       }
       const merges = [billBlocks, ...slips].some((b) => on(b, 'mergeSame') === true);
+      const hidden = await hiddenOptions(tx, ctx.businessId);
       const tipRates = await this.receipts.tipRates(tx, scope, billBlocks);
       const place = [business?.district, business?.city].filter(Boolean).join('/');
       // Kasa yalnız kendi basabileceği yazıcıları görür (ağ ve USB; başka kasaya bağlı olanlar hariç).
@@ -154,6 +156,7 @@ export class PosPrintTerminalService {
         // Yalnız açık olan fiş seçeneklerinin verisi; hepsi kapalıysa paket eskisiyle aynıdır.
         ...(languages.size ? { itemNames } : {}),
         ...(merges ? { weighedItemIds: items.filter((i) => i.saleUnit === 'KG').map((i) => i.id) } : {}),
+        ...(hidden.bill.length || hidden.kitchen.length ? { hiddenOptions: hidden } : {}),
         ...(tipRates ? { tipRates } : {}),
       };
     });

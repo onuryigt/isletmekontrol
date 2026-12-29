@@ -42,7 +42,7 @@ import { groupProblem, marginStatus, netPrice, optionRowProblems, POS_GROUPS_INV
 import { i18nPayload, type Lang } from '../../../lib/posCatalog';
 import { sourceCategoryChoices, sourceItemsOf } from '../../../lib/posOptionPages';
 import { useAccountMutation } from '../../../lib/queries';
-import { I18nFields } from './CatalogExtras';
+import { I18nFields, ItemImageField } from './CatalogExtras';
 import { PromptI18nFields } from './optionShared';
 import { useNarrow } from './common';
 import { draggingSx, useSortable } from './Sortable';
@@ -74,6 +74,11 @@ interface OptionRow {
   barcode: string;
   /** Seçeneğin kendi KDV oranı; null ürünün oranı. */
   taxRateBp: number | null;
+  /** Hesap ve mutfak fişinde yazılsın mı. */
+  printBill: boolean;
+  printKitchen: boolean;
+  /** Kayıtlı görsel; sunucu göndermiyorsa undefined (alan çıkmaz). */
+  imageUrl?: string | null;
   /** Boy çarpanının giriş metni; boş: çarpan yok. */
   multiplier: string;
   /** Merkezden ayrı fiyatı olan şubeler. */
@@ -158,6 +163,9 @@ function rowFromOption(o: OptionGroupAdmin['options'][number]): OptionRow {
     stockChanged: false,
     barcode: o.barcode ?? '',
     taxRateBp: o.taxRateBp ?? null,
+    printBill: o.printBill ?? true,
+    printKitchen: o.printKitchen ?? true,
+    imageUrl: o.imageUrl,
     multiplier: o.multiplier == null ? '' : String(o.multiplier).replace('.', ','),
     branchIds: (o.branchPrices ?? []).map((p) => p.branchId),
     i18n: o.nameI18n ?? {},
@@ -166,7 +174,7 @@ function rowFromOption(o: OptionGroupAdmin['options'][number]): OptionRow {
   };
 }
 
-const emptyRow = (): OptionRow => ({ key: newKey(), name: '', price: '', isDefault: false, active: true, stock: null, stockChanged: false, barcode: '', taxRateBp: null, multiplier: '', branchIds: [], i18n: {}, i18nInitial: {} });
+const emptyRow = (): OptionRow => ({ key: newKey(), name: '', price: '', isDefault: false, active: true, stock: null, stockChanged: false, barcode: '', taxRateBp: null, printBill: true, printKitchen: true, multiplier: '', branchIds: [], i18n: {}, i18nInitial: {} });
 /** Çarpan metni: boş null, geçersiz NaN. */
 function multiplierOf(text: string, max: number): number | null {
   const s = text.trim().replace(',', '.');
@@ -339,6 +347,10 @@ export function OptionGroupDialog({
       if (r.id && r.stockChanged) o.stockOptionId = r.stock?.id ?? null;
       if (portion) o.barcode = r.barcode.trim() || null;
       if (canTax) o.taxRateBp = r.taxRateBp;
+      // Fiş tercihi yalnız değiştiyse gider (gönderilmeyen alan sunucuda korunur).
+      const saved = group?.options.find((x) => x.id === r.id);
+      if (!portion && r.printBill !== (saved?.printBill ?? true)) o.printBill = r.printBill;
+      if (!portion && r.printKitchen !== (saved?.printKitchen ?? true)) o.printKitchen = r.printKitchen;
       if (canMultiply) o.multiplier = multiplierOf(r.multiplier, multiplierMax);
       const names = r.sourced ? null : i18nPayload(r.i18n, r.i18nInitial);
       if (names) o.nameI18n = names;
@@ -643,6 +655,23 @@ export function OptionGroupDialog({
                               </IconButton>
                             </Stack>
                           </Stack>
+                          {!portion && (
+                            <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
+                              <FormControlLabel
+                                disabled={!!parsed[i].priceDelta}
+                                control={<Checkbox checked={r.printBill || !!parsed[i].priceDelta} onChange={(e) => setRow(r.key, { printBill: e.target.checked })} slotProps={{ input: { 'aria-label': translate('{etiket}: hesap fişinde yaz', { etiket: label }) } }} />}
+                                label={translate('Hesap fişinde yaz')}
+                              />
+                              <FormControlLabel
+                                control={<Checkbox checked={r.printKitchen} onChange={(e) => setRow(r.key, { printKitchen: e.target.checked })} slotProps={{ input: { 'aria-label': translate('{etiket}: mutfak fişinde yaz', { etiket: label }) } }} />}
+                                label={translate('Mutfak fişinde yaz')}
+                              />
+                              {!!parsed[i].priceDelta && !r.printBill && <Typography variant="caption" color="text.secondary">{translate('Ücretli seçenek hesapta hep yazılır.')}</Typography>}
+                            </Stack>
+                          )}
+                          {r.id && r.imageUrl !== undefined && (
+                            <ItemImageField compact itemId={r.id} imageUrl={r.imageUrl} endpoint={`/pos/options/${r.id}/image`} label={translate('{etiket} görseli', { etiket: label })} noun={translate('Seçenek')} invalidate={POS_GROUPS_INVALIDATE} />
+                          )}
                           {r.stock && <OptionCostHint cost={r.stock.cost} delta={parsed[i].priceDelta} taxBp={r.taxRateBp ?? taxBp} multiplied={!!times} />}
                           {!!times && (
                             <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0 }}>
@@ -662,6 +691,11 @@ export function OptionGroupDialog({
                   );
                 })}
               </Stack>
+              {rows.some((r) => !r.id) && (
+                <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }}>
+                  {translate('Yeni eklenen satıra görsel, grup kaydedildikten sonra yüklenir.')}
+                </Typography>
+              )}
               <Button startIcon={<AddIcon />} onClick={() => addRow()} sx={{ mt: 1 }}>
                 {portion ? translate('Boy ekle') : translate('Seçenek ekle')}
               </Button>

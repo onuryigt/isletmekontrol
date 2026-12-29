@@ -18,7 +18,7 @@ import type { Client, Line, Style } from './types';
 import { searchKey } from '../../../lib/searchKey';
 
 type Names = Record<string, string>;
-type Group = Omit<SaleOptionGroup, 'options'> & { prompt?: string | null; nameI18n?: Names; promptI18n?: Names; options: { id: string; active: boolean; name: string; names?: Names; priceDelta: number; isDefault: boolean }[] };
+type Group = Omit<SaleOptionGroup, 'options'> & { prompt?: string | null; nameI18n?: Names; promptI18n?: Names; options: { id: string; active: boolean; name: string; names?: Names; priceDelta: number; isDefault: boolean; imageUrl?: string }[] };
 export type Item = {
   id: string; name: string; saleUnit?: string; names?: Names; category?: string; categoryNames?: Names; description?: string; imageUrl?: string; wideImageUrl?: string; calories?: number;
   /** Hazırlama süresi (dakika); girilmemişse gelmez. */
@@ -96,6 +96,7 @@ function Choices({ groups, prefix, show, lang = 'tr' }: { groups: Group[]; prefi
     {g.prompt && <p className="hint">{local(g.prompt, g.promptI18n, lang)}</p>}
     {g.options.filter(o => o.active).map(o => <div key={o.id}><label><input type="checkbox" name={prefix} value={o.id} checked={chosen.includes(o.id)}
       onChange={e => set(e.target.checked ? [...chosen.filter(id => g.maxSelect !== 1 || !g.options.some(x => x.id === id)), o.id] : chosen.filter(id => id !== o.id))} />
+      {o.imageUrl && <img loading="lazy" className="option-photo" src={API_BASE + o.imageUrl} alt="" />}
       {local(o.name, o.names, lang)} {show && o.priceDelta !== 0 && fmtMoney(o.priceDelta)}</label>
       {g.allowRepeat && g.maxSelect !== 1 && chosen.includes(o.id) &&
         <RepeatCount name={prefix + ':' + o.id} label={local(o.name, o.names, lang)} max={g.maxSelect ?? 20} />}

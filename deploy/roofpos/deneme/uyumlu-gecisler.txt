@@ -115,3 +115,5 @@
 20270301282000_sube_favorileri 569281140ae482d5651de8c0320b4a5916a8d3c650709bc6581f89ea67026489
 # Yeni tablo; eski sürüm okumaz ve yazmaz.
 20270301282100_kapatilan_islemler 4ee9c44647a836fd7d31a8a9e34344d548c3166bf0eb6c41f3f8cc53c69fde69
+# Üç yeni alan (ikisi varsayılanı açık, biri boş olabilir); eski sürüm okumaz, yazmadığında varsayılan geçer.
+20270301282200_secenek_ayrintilari d3430a2ab0cb358b9d5edd6eca6be825bb6b4a213398c4e407afd1c305866579

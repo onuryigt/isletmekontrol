@@ -8,7 +8,9 @@
  * düşer, maliyeti grup listesinde görünür. Silme yoktur, arşivlenir:
  * geçmiş adisyonlar ve raporlar adları kaybetmez.
  */
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
@@ -18,7 +20,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { normKey } from '../sales/parse';
 import { seesRecipeCost } from '../stock/cost-access';
 import { actorName } from '../stock/stock-common';
-import { I18nError, i18nOf, lockedTexts, mergeI18n } from './catalog-extras';
+import { copyImage, I18nError, i18nOf, imageKeyFor, imageUrlOf, lockedTexts, MAX_ITEM_IMAGE_BYTES, mergeI18n, removeImage, saveImage } from './catalog-extras';
 import { recipeCost } from '../stock/stock-calc';
 import { loadRecipeData, toShape } from '../stock/stock-recipe-data';
 import {
@@ -43,6 +45,8 @@ import { applyStockOption } from './stock-option-items';
 import { checkNoteScope, NOTE_TOP, NOTE_USAGE_DAYS, noteUsage } from './note-presets';
 import { optionSaleKey, refreshSourceGroups, syncSourceGroup, type SyncResult } from './options-source';
 import { tmsg } from '../i18n/msg';
+import { detectImage } from '../workforce/task-photo-storage';
+import type { ImageUpload } from './catalog-tools.service';
 import { escapeLike } from '../db/tr-search';
 
 export { optionSaleKey } from './options-source';
@@ -155,7 +159,7 @@ export class PosOptionsService {
           sourceCategoryId: g.sourceCategoryId,
           options: g.options.map((o) => {
             const s = stock.get(o.saleKey) ?? null;
-            return { id: o.id, name: o.name, nameI18n: i18nOf(o.nameI18n), priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, barcode: o.barcode, sourceItemId: o.sourceItemId, taxRateBp: o.taxRateBp, multiplier: o.multiplierMilli === null ? null : o.multiplierMilli / 1000, branchPrices: pricesOf.get(o.id) ?? [], stock: s ? { optionId: s.optionId, label: s.label, cost: showCost ? s.cost : null } : null };
+            return { id: o.id, name: o.name, nameI18n: i18nOf(o.nameI18n), priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, barcode: o.barcode, sourceItemId: o.sourceItemId, taxRateBp: o.taxRateBp, printBill: o.printBill, printKitchen: o.printKitchen, imageUrl: imageUrlOf(o.imageKey), multiplier: o.multiplierMilli === null ? null : o.multiplierMilli / 1000, branchPrices: pricesOf.get(o.id) ?? [], stock: s ? { optionId: s.optionId, label: s.label, cost: showCost ? s.cost : null } : null };
           }),
           items: links.filter((l) => l.groupId === g.id && !l.item.archivedAt).map((l) => ({ id: l.item.id, name: l.item.name, ...(hasLimits(l) ? { minSelect: l.minSelect, maxSelect: l.maxSelect } : {}) })),
         })),
@@ -179,14 +183,14 @@ export class PosOptionsService {
     await this.checkBarcodes(tx, groupId, input);
     const keep = new Set<string>();
     const rows: ChangeRow[] = [];
-    const audited = (o: { name: string; priceDelta: number; active: boolean; taxRateBp: number | null }) => ({ name: o.name, priceDelta: o.priceDelta, taxRateBp: o.taxRateBp, active: o.active });
+    const audited = (o: { name: string; priceDelta: number; active: boolean; taxRateBp: number | null; printBill: boolean; printKitchen: boolean }) => ({ name: o.name, priceDelta: o.priceDelta, taxRateBp: o.taxRateBp, active: o.active, printBill: o.printBill, printKitchen: o.printKitchen });
     for (const [i, o] of input.entries()) {
       let saleKey: string | undefined;
       if (o.stockOptionId) saleKey = await this.linkStock(tx, access, o.stockOptionId, optionSaleKey(groupName, o.name));
       const cur = o.id ? existing.find((x) => x.id === o.id) : undefined;
       // menu2: kategoriden gelen seçeneğin adı ürünü izler; fiyat, varsayılan ve durum değişir.
       const named = cur?.sourceItemId ? {} : { name: o.name, ...(o.nameI18n !== undefined ? { nameI18n: json(names(o.nameI18n, 80, cur?.nameI18n)) } : {}) };
-      const data = { ...named, priceDelta: o.priceDelta ?? 0, isDefault: o.isDefault ?? false, active: o.active ?? true, sortOrder: i, ...(o.barcode !== undefined ? { barcode: o.barcode || null } : {}), ...(o.taxRateBp !== undefined ? { taxRateBp: o.taxRateBp } : {}), ...(o.multiplier !== undefined ? { multiplierMilli: milliOf(o.multiplier) } : {}) };
+      const data = { ...named, priceDelta: o.priceDelta ?? 0, isDefault: o.isDefault ?? false, active: o.active ?? true, sortOrder: i, ...(o.barcode !== undefined ? { barcode: o.barcode || null } : {}), ...(o.taxRateBp !== undefined ? { taxRateBp: o.taxRateBp } : {}), ...(o.multiplier !== undefined ? { multiplierMilli: milliOf(o.multiplier) } : {}), ...(o.printBill !== undefined ? { printBill: o.printBill } : {}), ...(o.printKitchen !== undefined ? { printKitchen: o.printKitchen } : {}) };
       if (o.id) {
         if (!cur) throw bad(tmsg('Seçenek bu gruba ait değil.'));
         keep.add(o.id);
@@ -379,13 +383,54 @@ export class PosOptionsService {
       // Barkod kopyalanmaz (tekil olmalı). Kategoriden gelen seçenek kaynağıyla kopyalanır.
       const prices: Prisma.PosOptionPriceCreateManyInput[] = [];
       for (const o of g.options) {
-        const made = await tx.posOption.create({ data: { accountId: access.accountId, groupId: copy.id, name: o.name, nameI18n: o.nameI18n ?? Prisma.DbNull, priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, sortOrder: o.sortOrder, sourceItemId: o.sourceItemId, taxRateBp: o.taxRateBp, multiplierMilli: o.multiplierMilli } });
+        const made = await tx.posOption.create({ data: { accountId: access.accountId, groupId: copy.id, name: o.name, nameI18n: o.nameI18n ?? Prisma.DbNull, priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, sortOrder: o.sortOrder, sourceItemId: o.sourceItemId, taxRateBp: o.taxRateBp, multiplierMilli: o.multiplierMilli, printBill: o.printBill, printKitchen: o.printKitchen, imageKey: await copyImage(access.accountId, o.imageKey) } });
         prices.push(...o.prices.map((p) => ({ accountId: access.accountId, optionId: made.id, branchId: p.branchId, priceDelta: p.priceDelta, updatedByName: p.updatedByName })));
       }
       if (prices.length) await tx.posOptionPrice.createMany({ data: prices });
       await audit(tx, access, { action: 'pos.option_group_copied', entityType: 'PosOptionGroup', entityId: copy.id, meta: { from: g.id, name: copy.name } });
       return { id: copy.id };
     });
+  }
+
+  /** Seçeneğin görseli: misafir menüsü ve kioskta adının yanında durur. */
+  async setOptionImage(access: Access, id: string, file: ImageUpload | undefined) {
+    if (!file?.buffer?.length) throw new BadRequestException('Görsel seçin.');
+    if (file.buffer.length > MAX_ITEM_IMAGE_BYTES) throw new PayloadTooLargeException({ statusCode: 413, code: 'FILE_TOO_LARGE', message: 'Ürün görseli en fazla 2 MB olabilir.' });
+    const image = detectImage(file.buffer);
+    if (!image) throw bad(tmsg('Yalnızca JPEG, PNG ya da WebP görsel yüklenebilir.'), 'PHOTO_TYPE');
+    // Önce yetki ve seçenek denetlenir, dosya sonra yazılır.
+    await this.db.run(access, (tx) => this.liveOption(tx, access, id));
+    const key = imageKeyFor(access.accountId, randomUUID(), image.ext);
+    await saveImage(key, file.buffer);
+    try {
+      await removeImage(await this.db.run(access, (tx) => this.writeOptionImage(tx, access, id, key)));
+    } catch (e) {
+      await removeImage(key);
+      throw e;
+    }
+    return { imageUrl: imageUrlOf(key) };
+  }
+
+  async removeOptionImage(access: Access, id: string) {
+    await removeImage(await this.db.run(access, (tx) => this.writeOptionImage(tx, access, id, null)));
+    return { imageUrl: null };
+  }
+
+  private async liveOption(tx: Tx, access: Access, id: string) {
+    const o = await tx.posOption.findFirst({ where: { id, archivedAt: null }, select: { name: true, imageKey: true, group: { select: { id: true, name: true, businessId: true } } } });
+    if (!o) throw new NotFoundException('Seçenek bulunamadı.');
+    this.assertBusiness(access, o.group.businessId);
+    return o;
+  }
+
+  /** Anahtarı değiştirir, eski dosyanın anahtarını döndürür. */
+  private async writeOptionImage(tx: Tx, access: Access, id: string, key: string | null) {
+    await tx.$executeRaw`SELECT id FROM pos_options WHERE account_id = ${access.accountId}::uuid AND id = ${id}::uuid FOR NO KEY UPDATE`;
+    const o = await this.liveOption(tx, access, id);
+    if (o.imageKey === key) return null;
+    await tx.posOption.update({ where: { id }, data: { imageKey: key } });
+    await audit(tx, access, { action: key ? 'pos.option_image_set' : 'pos.option_image_removed', entityType: 'PosOptionGroup', entityId: o.group.id, meta: { name: o.group.name, option: o.name } });
+    return o.imageKey;
   }
 
   /**

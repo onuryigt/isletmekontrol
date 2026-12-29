@@ -6,7 +6,7 @@ import type { AttendanceService } from '../workforce/attendance.service';
 import { MobilePosController } from './mobile.controller';
 import { mask, mobilePeriod, mobileReport } from './mobile-report';
 
-const site = { id: 's', name: 'Deneme', businessName: 'Deneme', businessId: 'i', archived: false, shift: 180, tz: 'Europe/Istanbul' };
+const site = { id: 's', name: 'Deneme', businessName: 'Deneme', businessId: 'i', archived: false, shift: 180, tz: 'Europe/Istanbul', currency: 'TRY' };
 const now = new Date('2026-03-02T23:30:00Z');
 const period = mobilePeriod(site, { period: 'today' }, now);
 
@@ -33,7 +33,7 @@ describe('E11 · mobil yönetici', () => {
   it('F·M-01/36–37 · yalnız aynı hesapta hem onay hem ilgili rapor yetkisi olan şubeler', async () => {
     const tills = [{ id: 'ana', branchId: 'a', name: null as string | null }];
     const tx = {
-      branch: { findMany: async () => ['a', 'b', 'c'].map(id => ({ id, business: { name: 'Deneme' } })) },
+      branch: { findMany: async () => ['a', 'b', 'c'].map(id => ({ id, business: { name: 'Deneme', currency: 'TRY' } })) },
       posDrawerSession: { findMany: jest.fn(async () => [{ branchId: 'a', drawerId: 'ana', openedAt: now }]) },
       posDrawer: { findMany: jest.fn(async () => tills) },
       posDelivery: { groupBy: jest.fn(async () => [{ branchId: 'b', _count: 3 }]) },
@@ -131,7 +131,7 @@ describe('Mobil günlük satış özeti', () => {
     const tx = {
       account: { findUnique: async () => null },
       $queryRaw: policy,
-      branch: { findUnique: async () => ({ ...site, timezone: site.tz, dayCutoffHour: 3, business: { name: 'İşletme' } }) },
+      branch: { findUnique: async () => ({ ...site, timezone: site.tz, dayCutoffHour: 3, business: { name: 'İşletme', currency: 'TRY' } }) },
       sale: { groupBy: aggregate },
     };
     const db = { run: (_: unknown, fn: Function) => fn(tx) } as unknown as PrismaService;
@@ -145,15 +145,15 @@ describe('Mobil günlük satış özeti', () => {
   it('şubenin gece kesimiyle net satış ve fiş sayısı verir, ayrıntı içermez', async () => {
     const { aggregate, controller, access } = setup();
     aggregate.mockResolvedValueOnce([
-      { type: 'SALE', _count: 3, _sum: { total: 84000, nonRevenueTotal: 1500 } },
-      { type: 'RETURN', _count: 1, _sum: { total: 23000, nonRevenueTotal: 500 } },
+      { type: 'SALE', currency: 'TRY', _count: 3, _sum: { total: 84000, nonRevenueTotal: 1500 } },
+      { type: 'RETURN', currency: 'TRY', _count: 1, _sum: { total: 23000, nonRevenueTotal: 500 } },
     ]);
     expect(await controller.summary(access, site.id)).toEqual({
       accountId: 'a', businessId: 'i', branchId: 's', localFrom: '2026-03-02T03:00', localTo: '2026-03-03T03:00',
-      revenue: 60000, receipts: 3,
+      currency: 'TRY', currencies: ['TRY'], revenue: 60000, receipts: 3,
     });
     expect(aggregate).toHaveBeenCalledWith({
-      by: ['type'], _count: true, _sum: { total: true, nonRevenueTotal: true },
+      by: ['type', 'currency'], _count: true, _sum: { total: true, nonRevenueTotal: true },
       where: { accountId: 'a', businessId: 'i', branchId: 's', source: { accountId: 'a', kind: 'POS' },
         status: 'COMPLETED', soldAt: { gte: period.from, lt: period.to } },
     });

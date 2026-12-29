@@ -154,7 +154,10 @@ export interface CouponRow {
   code: string;
   status: CouponStatus;
   batchId: string;
+  /** Son işlem: iptal, adisyona girilme ya da üretim. */
   at: string;
+  createdAt?: string;
+  usedAt?: string | null;
   ticketNumber: number | null;
   cashier: string | null;
   /** Müşterinin kodu uygulamasına eklediği an. */
@@ -178,7 +181,25 @@ export interface CouponFilter {
   ticket?: string;
   cashier?: string;
   batchId?: string;
+  /** Kodun bir bölümü; büyük-küçük harf, boşluk ve tire önemsizdir. */
+  q?: string;
+  sort?: 'at' | 'createdAt' | 'usedAt' | 'code';
+  dir?: 'asc' | 'desc';
 }
+
+/** Kod listesinin sıraları; ilki sunucunun varsayılanıdır ve gönderilmez. */
+export const COUPON_SORTS = [
+  { key: '', label: tx('Son işlem, önce yeni') },
+  { key: 'createdAt:desc', label: tx('Oluşturulma tarihi, önce yeni') },
+  { key: 'createdAt:asc', label: tx('Oluşturulma tarihi, önce eski') },
+  { key: 'usedAt:desc', label: tx('Kullanılma tarihi, önce yeni') },
+  { key: 'usedAt:asc', label: tx('Kullanılma tarihi, önce eski') },
+  { key: 'code:asc', label: tx('Koda göre') },
+] as const;
+
+/** Kodun başına gelen kısa ad: sunucudaki gibi büyük harfe çevrilir, boşluk ve tire atılır. */
+export const couponPrefix = (typed: string) => typed.toUpperCase().replace(/İ/g, 'I').replace(/[\s-]/g, '');
+export const COUPON_PREFIX = /^[A-Z0-9]{0,8}$/;
 
 export const couponPath = (promotionId: string, suffix: string, f: CouponFilter & { page?: number; format?: 'csv' | 'xlsx' }) =>
   `/pos/ops/promotions/${promotionId}/coupons${suffix}${financeQs({ ...f, page: f.page ? String(f.page) : undefined })}`;

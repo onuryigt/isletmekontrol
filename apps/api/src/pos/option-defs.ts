@@ -10,7 +10,7 @@ import type { Tx } from '../db/prisma.service';
 import { counterState } from './stock-counter';
 import { effectivePrice } from './catalog.service';
 import { byItem } from './catalog-rows';
-import { i18nOf } from './catalog-extras';
+import { i18nOf, imageUrlOf } from './catalog-extras';
 import { hasLimits, rulesInItem } from './item-groups';
 import { refreshSourceGroups } from './options-source';
 import { type CatalogComponent, type CatalogGroup, type CatalogItem, type CatalogSlot, groupMin, pausedGroupBlocker } from './selection';
@@ -139,6 +139,10 @@ export async function loadMenuDefs(tx: Tx, businessId: string, branchId: string,
   const optionIds = groups.flatMap((g) => g.options.map((o) => o.id));
   const branchDelta = new Map(optionIds.length ? (await tx.posOptionPrice.findMany({ where: { branchId, ...(rootIds ? { optionId: { in: optionIds } } : {}) }, select: { optionId: true, priceDelta: true } })).map((p) => [p.optionId, p.priceDelta]) : []);
   const linked = await linkedSaleKeys(tx, businessId, groups.flatMap((g) => g.options.map((o) => o.saleKey)));
+  // Kategoriden gelen seçenek kendi görseli yoksa ürünününkini gösterir (yalnız menü listelenirken; satış komutunda gerekmez).
+  const sourceIds = rootIds ? [] : groups.flatMap((g) => g.options.flatMap((o) => (o.sourceItemId && !o.imageKey ? [o.sourceItemId] : [])));
+  const sourceImage = new Map(sourceIds.length ? (await tx.posMenuItem.findMany({ where: { id: { in: [...new Set(sourceIds)] }, imageKey: { not: null } }, select: { id: true, imageKey: true } })).map((i) => [i.id, i.imageKey]) : []);
+  const imageOf = (o: { imageKey: string | null; sourceItemId: string | null }) => o.imageKey ?? (o.sourceItemId ? (sourceImage.get(o.sourceItemId) ?? null) : null);
   const groupsOf = new Map<string, CatalogGroup[]>();
   for (const l of groupLinks) {
     // Ürüne özgü sınır varsa grubun sınırının yerine geçer.
@@ -158,7 +162,7 @@ export async function loadMenuDefs(tx: Tx, businessId: string, branchId: string,
       maxSelect: g.maxSelect,
       allowRepeat: g.allowRepeat,
       // Tükendi seçenek seçilemez (seçim doğrulayıcı kapalı seçenek gibi reddeder).
-      options: g.options.map((o) => ({ id: o.id, name: o.name, priceDelta: branchDelta.get(o.id) ?? o.priceDelta, isDefault: o.isDefault, active: !paused && o.active && !out.options.has(o.id), saleKey: o.saleKey, linked: linked.has(o.saleKey), ...(o.taxRateBp !== null && g.kind !== 'PORTION' ? { taxRateBp: o.taxRateBp } : {}), ...(o.multiplierMilli !== null && g.kind === 'PORTION' ? { multiplierMilli: o.multiplierMilli } : {}) })),
+      options: g.options.map((o) => ({ id: o.id, name: o.name, priceDelta: branchDelta.get(o.id) ?? o.priceDelta, isDefault: o.isDefault, active: !paused && o.active && !out.options.has(o.id), saleKey: o.saleKey, linked: linked.has(o.saleKey), ...(o.taxRateBp !== null && g.kind !== 'PORTION' ? { taxRateBp: o.taxRateBp } : {}), ...(imageOf(o) ? { imageUrl: imageUrlOf(imageOf(o))! } : {}), ...(o.multiplierMilli !== null && g.kind === 'PORTION' ? { multiplierMilli: o.multiplierMilli } : {}) })),
       ...(g !== l.group && hasLimits(l) ? { ownLimits: true } : {}),
       ...(paused ? { paused: true } : {}),
       // POS-2b: koşullu grup (bu ürüne bağlanışına özgü).

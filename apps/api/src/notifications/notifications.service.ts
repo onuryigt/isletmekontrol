@@ -138,6 +138,8 @@ export interface NotificationListQuery {
   before?: Date;
   /** `before` anındaki son satır: aynı anda gelenler sayfa sınırında kaçmaz. */
   beforeId?: string;
+  /** Eskiden yeniye; imleç de ileri doğru gider. */
+  oldestFirst?: boolean;
 }
 
 const MAX_TITLE = 200;
@@ -444,6 +446,7 @@ export class NotificationsService {
 
   async list(access: Access, q: NotificationListQuery) {
     const limit = Math.min(Math.max(q.limit ?? 30, 1), 100);
+    const [dir, past] = q.oldestFirst ? (['asc', 'gt'] as const) : (['desc', 'lt'] as const);
     return this.db.run(access, async (tx) => {
       const mine = { membershipId: access.membershipId };
       const matching: Prisma.NotificationWhereInput = {
@@ -460,11 +463,11 @@ export class NotificationsService {
           ...(q.before
             ? q.beforeId
               ? // Üst sınır ayrıca yazılır: dizin imleçten başlar, atlanan sayfalar yeniden okunmaz.
-                { createdAt: { lte: q.before }, OR: [{ createdAt: { lt: q.before } }, { id: { lt: q.beforeId } }] }
-              : { createdAt: { lt: q.before } }
+                { createdAt: { [`${past}e`]: q.before }, OR: [{ createdAt: { [past]: q.before } }, { id: { [past]: q.beforeId } }] }
+              : { createdAt: { [past]: q.before } }
             : {}),
         },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        orderBy: [{ createdAt: dir }, { id: dir }],
         take: limit + 1,
       });
       const rows = found.slice(0, limit);

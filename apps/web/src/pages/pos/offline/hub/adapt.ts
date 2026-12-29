@@ -13,6 +13,7 @@ import { appliedIds, dropsLimited, evaluateAutomatic, type PriceRules } from '..
 import { lineTotal, type LineDiscount, type SaleItem, type SaleOptionGroup, type Ticket, type TicketCommand, type TicketLine } from '../../../../lib/pos';
 import type { FloorTicket, FloorView } from '../../../../lib/posFloor';
 import { kitchenSend, markKitchenLines } from '../kitchenGuard';
+import type { LocalLine, PrintAs } from '../localPrint';
 import { mergeUnits } from '../../../../lib/posOptions';
 import { applyOptimistic, pricingUnit, type ViewLine } from '../../ticketModel';
 import { addSentVersion, isTmpLine, type OutboxEntry, ticketCommand, tmpOwner } from '../outbox';
@@ -37,6 +38,19 @@ export interface HubMenu {
   pricing?: PriceRules | null;
   items: ReadonlyMap<string, SaleItem>;
   groups: ReadonlyMap<string, SaleOptionGroup>;
+}
+
+function shareOptions({ children }: Pick<TicketLine, 'children'>): Pick<HubLine, 'options' | 'optionRefs'> {
+  if (!children?.length) return {};
+  return { options: children.map((c) => c.name), optionRefs: children.map((c) => (c.optionId ? { id: c.optionId, ...(c.unitPrice || c.priceDelta ? { paid: true as const } : {}) } : null)) };
+}
+
+/** Yayındaki seçenekler fiş ayrıntısı olarak. Eski ana kasa kimlik göndermez: seçenek gizlenmez, adla eşleme yapılmaz. */
+export function hubOptions(l: HubLine): LocalLine['children'] {
+  const names = Array.isArray(l.options) ? l.options : [];
+  const refs = Array.isArray(l.optionRefs) && l.optionRefs.length === names.length ? l.optionRefs : [];
+  return names.flatMap((name, i) => typeof name === 'string'
+    ? [{ kind: 'OPTION', name, quantity: 1, groupName: null, ...(typeof refs[i]?.id === 'string' ? { optionId: refs[i].id, paid: !!refs[i].paid } : {}) }] : []);
 }
 
 const scaled = (l: HubLine, quantity: number): HubLine =>
@@ -73,7 +87,7 @@ function addedLines(e: OutboxEntry, a: AddItem, itemName: (id: string) => string
       return v.lines.map((l) => ({
         id: l.id, name: l.name, quantity: l.quantity, note: l.note, total: l.displayTotal ?? l.total,
         menuItemId: l.menuItemId, unitPrice: pricingUnit(l), taxRateBp: l.taxRateBp,
-        ...(l.children?.length ? { options: l.children.map((c) => c.name) } : {}),
+        ...shareOptions(l),
       }));
     }
   }
@@ -147,7 +161,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     ...(l.promo ? { promo: l.promo.amount } : {}),
     id: l.id, name: l.name, quantity: l.quantity, note: l.note, ...(l.sent !== undefined ? { sent: l.sent } : {}), total: l.displayTotal ?? l.total,
     menuItemId: l.menuItemId, unitPrice: pricingUnit(l), taxRateBp: l.taxRateBp,
-    ...(l.children?.length ? { options: l.children.map((c) => c.name) } : {}),
+    ...shareOptions(l),
   }));
   let open = base.status === 'OPEN';
   // §24: ödenen = sunucuda ödenen + bekleyen + kuyruktaki nakit ödemeler.
@@ -325,7 +339,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
       if (quantity <= 0) return [];
       return quantity === l.quantity ? [l] : [{ ...scaled(l, quantity), net: undefined }];
     })
-    .map((l): TicketLine & { incomplete?: true } => {
+    .map((l): TicketLine & { incomplete?: true; printAs?: PrintAs } => {
       const total = typeof l.total === 'number' ? l.total : 0;
       const unit = typeof l.unitPrice === 'number' ? l.unitPrice : l.quantity ? Math.round(total / l.quantity) : 0;
       const opts = Array.isArray(l.options) ? l.options.filter((x): x is string => typeof x === 'string') : [];
@@ -340,6 +354,8 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
         ...rowTerms(l),
         ...(typeof l.net === 'number' ? { netTotal: l.net } : {}),
         ...(opts.length ? { localTaxIncomplete: true } : {}),
+        // Seçenek ada yazılır; fişte ayrı satır olur ki gizlenen seçenek ayrılabilsin.
+        ...(opts.length && !incomplete && Array.isArray(l.optionRefs) ? { printAs: { of: `${l.name} (${opts.join(', ')})`, name: l.name, children: hubOptions(l) } } : {}),
         ...(Array.isArray(l.taxParts) ? { localTaxParts: l.taxParts } : {}),
         ...(incomplete ? { incomplete: true as const } : {}),
       };

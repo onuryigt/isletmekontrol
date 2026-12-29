@@ -1,3 +1,5 @@
+import DeleteIcon from '@mui/icons-material/DeleteOutline';
+import DoneIcon from '@mui/icons-material/Done';
 import NotificationsIcon from '@mui/icons-material/NotificationsNone';
 import SettingsIcon from '@mui/icons-material/SettingsOutlined';
 import {
@@ -8,10 +10,13 @@ import {
   Divider,
   IconButton,
   List,
+  ListItem,
   ListItemButton,
   ListItemText,
   Popover,
   Stack,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -22,7 +27,7 @@ import type { NotificationItem, NotificationList } from '../api/types';
 import { fmtDateTime } from '../lib/format';
 import { useLiveNotices } from '../lib/liveNotices';
 import { useSession } from '../lib/session';
-import { ErrorAlert } from './common';
+import { ConfirmDialog, ErrorAlert } from './common';
 import { NoticeToasts } from './NoticeToasts';
 import { NotificationSettingsDialog } from './NotificationSettings';
 import { t } from '../i18n';
@@ -241,6 +246,9 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
   const navigate = useNavigate();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [onlyUnread, setOnlyUnread] = useState(false);
+  const [oldestFirst, setOldestFirst] = useState(false);
+  const [deleting, setDeleting] = useState<NotificationItem | null>(null);
   const { toasts, drop } = useLiveNotices();
 
   const count = useQuery({
@@ -251,8 +259,8 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
     refetchOnWindowFocus: true,
   });
   const list = useQuery({
-    queryKey: ['notifications', accountId],
-    queryFn: () => api.get<NotificationList>('/notifications?limit=20'),
+    queryKey: ['notifications', accountId, onlyUnread, oldestFirst],
+    queryFn: () => api.get<NotificationList>(`/notifications?limit=50${onlyUnread ? '&state=UNREAD' : ''}${oldestFirst ? '&order=asc' : ''}`),
     enabled: !!accountId && !!anchor,
   });
   const refresh = () =>
@@ -261,6 +269,7 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
       qc.invalidateQueries({ queryKey: ['notifications'] }),
     ]);
   const markOne = useMutation({ mutationFn: (id: string) => api.post(`/notifications/${id}/read`), onSuccess: refresh });
+  const remove = useMutation({ mutationFn: (id: string) => api.delete(`/notifications/${id}`), onSuccess: () => { setDeleting(null); return refresh(); } });
   const markAll = useMutation({ mutationFn: () => api.post('/notifications/read-all'), onSuccess: refresh });
 
   const unread = list.data?.unread ?? count.data?.unread ?? 0;
@@ -318,9 +327,18 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
             <SettingsIcon fontSize="small" />
           </IconButton>
         </Stack>
+        <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ px: 2, pb: 1 }}>
+          <ToggleButtonGroup exclusive size="small" value={onlyUnread} onChange={(_, v: boolean | null) => v !== null && setOnlyUnread(v)} aria-label={t('Gösterilecek bildirimler')}>
+            <ToggleButton value={false} sx={{ minHeight: 40 }}>{t('Tümü')}</ToggleButton>
+            <ToggleButton value sx={{ minHeight: 40 }}>{t('Okunmamış')}</ToggleButton>
+          </ToggleButtonGroup>
+          <Button size="small" onClick={() => setOldestFirst((v) => !v)} sx={{ minHeight: 40 }}>
+            {oldestFirst ? t('Sıra: önce eski') : t('Sıra: önce yeni')}
+          </Button>
+        </Stack>
         <Divider />
         <Box sx={{ px: 2 }}>
-          <ErrorAlert error={list.error ?? markAll.error} />
+          <ErrorAlert error={list.error ?? markAll.error ?? markOne.error} />
         </Box>
         {list.isPending ? (
           <Box sx={{ display: 'grid', placeItems: 'center', py: 4 }}>
@@ -328,34 +346,42 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
           </Box>
         ) : items.length === 0 ? (
           <Typography color="text.secondary" sx={{ px: 2, py: 4, textAlign: 'center' }}>
-            {t('Henüz bildirim yok.')}
+            {onlyUnread ? t('Okunmamış bildirim yok') : t('Henüz bildirim yok.')}
           </Typography>
         ) : (
           <List dense sx={{ maxHeight: 420, overflow: 'auto', py: 0 }} aria-label={t('Bildirim listesi')}>
             {items.map((n) => (
-              <ListItemButton
-                key={n.id}
-                onClick={() => open(n)}
-                sx={{ alignItems: 'flex-start', bgcolor: n.read ? undefined : 'action.hover', borderBottom: '1px solid', borderColor: 'divider' }}
-              >
-                {!n.read && <Box component="span" aria-label={t('Okunmadı')} sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'info.main', mt: 1, mr: 1, flexShrink: 0 }} />}
-                <ListItemText
-                  primary={n.title}
-                  primaryTypographyProps={{ fontWeight: n.read ? 400 : 600 }}
-                  secondary={
-                    <>
-                      {n.body && (
-                        <Typography variant="body2" component="span" display="block" color="text.secondary">
-                          {n.body}
+              <ListItem key={n.id} disablePadding sx={{ alignItems: 'flex-start', bgcolor: n.read ? undefined : 'action.hover', borderBottom: '1px solid', borderColor: 'divider' }}>
+                <ListItemButton onClick={() => open(n)} sx={{ alignItems: 'flex-start', minWidth: 0 }}>
+                  {!n.read && <Box component="span" aria-label={t('Okunmadı')} sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'info.main', mt: 1, mr: 1, flexShrink: 0 }} />}
+                  <ListItemText
+                    primary={n.title}
+                    primaryTypographyProps={{ fontWeight: n.read ? 400 : 600 }}
+                    secondary={
+                      <>
+                        {n.body && (
+                          <Typography variant="body2" component="span" display="block" color="text.secondary">
+                            {n.body}
+                          </Typography>
+                        )}
+                        <Typography variant="caption" component="span" color="text.secondary">
+                          {fmtDateTime(n.createdAt)}
                         </Typography>
-                      )}
-                      <Typography variant="caption" component="span" color="text.secondary">
-                        {fmtDateTime(n.createdAt)}
-                      </Typography>
-                    </>
-                  }
-                />
-              </ListItemButton>
+                      </>
+                    }
+                  />
+                </ListItemButton>
+                <Stack sx={{ py: 0.5, pr: 0.5, flexShrink: 0 }}>
+                  {!n.read && (
+                    <IconButton aria-label={t('Okundu say: {title}', { title: n.title })} disabled={markOne.isPending} onClick={() => markOne.mutate(n.id)} sx={{ width: 40, height: 40 }}>
+                      <DoneIcon fontSize="small" />
+                    </IconButton>
+                  )}
+                  <IconButton aria-label={t('Sil: {title}', { title: n.title })} onClick={() => setDeleting(n)} sx={{ width: 40, height: 40 }}>
+                    <DeleteIcon fontSize="small" />
+                  </IconButton>
+                </Stack>
+              </ListItem>
             ))}
           </List>
         )}
@@ -376,6 +402,17 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
         onOpen={(n) => { drop(n.id); open(n); }}
         onClose={(n) => { drop(n.id); markOne.mutate(n.id); }}
         onExpire={(n) => drop(n.id)}
+      />
+      <ConfirmDialog
+        open={!!deleting}
+        title={t('Bildirim silinsin mi?')}
+        text={t('"{title}" bildirimi silinir. Bu işlem geri alınamaz.', { title: deleting?.title ?? '' })}
+        confirmLabel={t('Sil')}
+        danger
+        busy={remove.isPending}
+        error={remove.error}
+        onClose={() => { remove.reset(); setDeleting(null); }}
+        onConfirm={() => deleting && remove.mutate(deleting.id)}
       />
       {settingsOpen && <NotificationSettingsDialog onClose={() => setSettingsOpen(false)} />}
     </>

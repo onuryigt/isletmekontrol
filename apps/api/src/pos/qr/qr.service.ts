@@ -181,7 +181,7 @@ export class QrService {
       // Misafir yalnız seçim metnini görür. Stok anahtarları ve maliyetler çıkmaz.
       const groups = (values: CatalogGroup[], price: number) => pricedGroups(visibleGroups(values), price).map(({ hidden: _hidden, ownLimits: _own, ...g }) => ({
         ...g, options: g.options.map(o => ({
-          id: o.id, name: o.name, names: i18n.options.get(o.id), priceDelta: qr.showRequestPrice ? o.priceDelta : 0, active: o.active, isDefault: o.isDefault,
+          id: o.id, name: o.name, names: i18n.options.get(o.id), priceDelta: qr.showRequestPrice ? o.priceDelta : 0, active: o.active, isDefault: o.isDefault, ...(o.imageUrl && !noImages ? { imageUrl: o.imageUrl } : {}),
         }))
       }));
       const ticket = table && await tx.posTicket.findFirst({ where: { branchId: s.branchId, tableId: table.id, status: 'OPEN' }, orderBy: { openedAt: 'desc' }, select: { id: true } });

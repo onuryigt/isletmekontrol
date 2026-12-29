@@ -6,6 +6,7 @@ import { Access } from '../access/access';
 import { assertPeriodOpen } from '../accounting/period-lock';
 import { audit } from '../audit/audit';
 import { inChunks, ROW_CHUNK } from '../db/id-list';
+import { MixedCurrencyException, moneyHead, resolve } from '../sales/currency';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { refuseReused, requestKey, requestReused, seenRequest } from '../db/request-repeat';
 import { CsvColumn, toCsv } from '../reports/csv';
@@ -188,6 +189,10 @@ export class ExpensesService {
       const docs = await documentsOf(tx, 'EXPENSE', items.map((e) => e.id));
       const tags = await tagsOf(tx, 'EXPENSE', items.map((e) => e.id));
 
+      // Kasa giderleri işletmenin biriminde yazılır; birimler farklıysa ortak tutar yoktur.
+      const money = resolve(branches.map((b) => b.currency), []);
+      const single = money.currencies.length <= 1;
+      const otherCurrencies = new Set<string>();
       // Ciroya oran: yalnızca bütün listelenen şubelerde ciroyu görebilen için.
       const seesRevenue = branches.length > 0 && branches.every((b) => access.coversBranch('FINANCE_VIEW', b));
       let revenue: { net: number; ratioPct: number | null } | null = null;
@@ -199,20 +204,28 @@ export class ExpensesService {
           const [branchId, day] = k.split('|');
           net += lookup.of(branchId, day).net ?? 0;
         }
-        revenue = { net, ratioPct: ratioPct(total, net) };
+        for (const d of lookup.till.values()) for (const c of d.currencies ?? []) if (!money.currencies.includes(c)) otherCurrencies.add(c);
+        if (single && !otherCurrencies.size) revenue = { net, ratioPct: ratioPct(total, net) };
       }
+      const currencyOf = new Map(branches.map((b) => [b.id, b.currency]));
+      const share = <T extends { amount: number; count: number }>(r: T) => ({ ...r, amount: single ? r.amount : null });
       return {
+        ...money,
+        /** Dönemin satışında giderlerden başka birim varsa oran verilmez. */
+        otherCurrencies: [...otherCurrencies].sort(),
         from: range.from,
         to: range.to,
-        items: items.map((e) => this.view(e, docs, access.coversBranch('FINANCE_MANAGE', { id: e.branchId, businessId: e.businessId }), tags.get(e.id) ?? [])),
+        items: items.map((e) => ({ ...this.view(e, docs, access.coversBranch('FINANCE_MANAGE', { id: e.branchId, businessId: e.businessId }), tags.get(e.id) ?? []), currency: currencyOf.get(e.branchId)! })),
         truncated: rows.length > LIST_LIMIT,
-        total: { amount: total, count },
+        total: { amount: single ? total : null, count },
         byCategory: byCategory
-          .map((r) => ({ categoryId: r.categoryId, name: nameOf.get(r.categoryId) ?? '', amount: r._sum.amount ?? 0, count: r._count._all, sharePct: ratioPct(r._sum.amount ?? 0, total) ?? 0 }))
-          .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'tr')),
+          .map((r) => ({ categoryId: r.categoryId, name: nameOf.get(r.categoryId) ?? '', amount: r._sum.amount ?? 0, count: r._count._all, sharePct: single ? (ratioPct(r._sum.amount ?? 0, total) ?? 0) : null }))
+          .sort((a, b) => (single ? b.amount - a.amount : b.count - a.count) || a.name.localeCompare(b.name, 'tr'))
+          .map(share),
         byMethod: byMethod
           .map((r) => ({ method: r.paymentMethod, label: PAYMENT_METHOD_LABEL[r.paymentMethod as PaymentMethodKey], amount: r._sum.amount ?? 0, count: r._count._all }))
-          .sort((a, b) => b.amount - a.amount || a.label.localeCompare(b.label, 'tr')),
+          .sort((a, b) => (single ? b.amount - a.amount : b.count - a.count) || a.label.localeCompare(b.label, 'tr'))
+          .map(share),
         revenue,
         canCreate: branches.some((b) => access.coversBranch('FINANCE_MANAGE', b)),
       };
@@ -222,7 +235,7 @@ export class ExpensesService {
   /** Dışa aktarma satırları (CSV / Excel). */
   async export(access: Access, q: ExpenseListQueryDto, lang: Lang = 'tr'): Promise<{ filename: string; mime: string; body: string | Buffer; meta: Record<string, unknown> }> {
     requireAny(access, ['FINANCE_VIEW', 'FINANCE_MANAGE']);
-    const { rows, range } = await this.db.run(access, async (tx) => {
+    const { rows, range, currency } = await this.db.run(access, async (tx) => {
       const branches = await visibleBranches(tx, access, ['FINANCE_VIEW', 'FINANCE_MANAGE'], { ...q, includeArchived: true });
       const range = resolveRange(q.from, q.to, dayIn(this.now(), branches[0]?.tz ?? 'Europe/Istanbul'), 30);
       const { where: tagged, keep } = await tagFilter(tx, 'EXPENSE', q.tagId);
@@ -230,7 +243,9 @@ export class ExpensesService {
       // Bağlı kayıtlar satır başına iki değerle sorulur: 16 binden uzun dosya tek seferde açılamaz.
       const found = await tx.expense.findMany({ where: this.where(branches, range, q, tagged), select: { id: true }, orderBy, ...(keep ? {} : { take: EXPORT_LIMIT }) });
       const ids = (keep ? found.filter((e) => keep(e.id)) : found).slice(0, EXPORT_LIMIT).map((e) => e.id);
-      return { rows: await this.open(tx, ids, orderBy), range };
+      const { currency, currencies } = resolve(branches.map((b) => b.currency), []);
+      if (currencies.length > 1) throw new MixedCurrencyException(currencies);
+      return { rows: await this.open(tx, ids, orderBy), range, currency };
     }, { timeoutMs: 30_000 });
     const columns: CsvColumn<ExpenseRow>[] = [
       { header: t(lang, 'Tarih'), value: (e) => dayOf(e.businessDate) },
@@ -239,7 +254,7 @@ export class ExpensesService {
       { header: t(lang, 'Açıklama'), value: (e) => e.description },
       { header: t(lang, 'Tedarikçi'), value: (e) => e.supplierName },
       { header: t(lang, 'Ödeme şekli'), value: (e) => PAYMENT_METHOD_LABEL[e.paymentMethod as PaymentMethodKey] },
-      { header: t(lang, 'Tutar (TL)'), value: (e) => e.amount / 100 },
+      { header: moneyHead(t(lang, 'Tutar (TL)'), currency), value: (e) => e.amount / 100 },
       { header: t(lang, 'Kaynak'), value: (e) => EXPENSE_SOURCE_LABEL[e.source] },
       { header: t(lang, 'Giren'), value: (e) => e.createdByName },
     ];

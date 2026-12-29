@@ -4,11 +4,11 @@ import type { Ticket, TicketLine } from '../../../../lib/pos';
 import * as renderer from '../../../../lib/printRender/receipt-render';
 import { defaultBlocks } from '../../../../lib/printRender/receipt-blocks';
 import { memoryDb } from '../idb';
-import { type PrintKit, saveKit } from '../localPrint';
+import { type PrintKit, saveKit, toLocalLines } from '../localPrint';
 import type { TillJob, TillResult } from '../tillPrint';
 import { type NewOutboxEntry, Outbox, type OutboxEntry } from '../outbox';
 import { type OpenBody, type ReplayCommandBody, type ReplayOp, type ReplayResult, PAY_RACE_MAX_ATTEMPTS, SyncEngine, type SyncTransport } from '../sync';
-import { fromHubTicket } from './adapt';
+import { fromHubTicket, hubView } from './adapt';
 import { HUB_KEYS } from './channel';
 import { type RelayTransport, toHubEntry } from './client';
 import { type HubAssignment, HUB_PRINT_UNSURE_MS, HubLink, type HubLinkDeps, relayable } from './link';
@@ -1729,6 +1729,38 @@ describe('§24: ikinci kasadan kesintide nakit (ana kasaya önce sorulur)', () =
     // Aynı kesin kayıt yeniden gelirse yeniden basılmaz.
     await k.client.link.sendPay(draft.opId);
     expect(k.till.jobs.flat()).toHaveLength(1);
+  });
+
+  const secenek = (optionId: string, name: string, priceDelta = 0) => ({ id: 'c-' + optionId, kind: 'OPTION', name, groupName: null, slotName: null, optionId, menuItemId: null,
+    unitPrice: priceDelta, priceDelta, quantity: 1, unitQuantity: 1, total: priceDelta, children: [] });
+  const gizli = { bill: ['az', 'kasar'], kitchen: ['az'] };
+  const secenekli = [{ ...kebap, children: [secenek('az', 'Az pismis'), secenek('kasar', 'Kasar', 500), secenek('aci', 'Acili')] }] as unknown as Ticket['lines'];
+
+  it('ikinci kasanın kapanış fişinde gizlenen ücretsiz seçenek yazılmaz, ücretlisi ve ötekiler yazılır', async () => {
+    const k = await kitchenPair({ waitForever: false });
+    saveKit({ ...billKit(), hiddenOptions: gizli }, k.hub.store);
+    const t = { ...cloudTicket('s4g'), lines: secenekli };
+    k.hub.engine.noteTicket(t);
+    k.client.engine.noteTicket(t);
+    await k.client.link.slow();
+    expect((await take(k, payEntry('s4g', 30000, 30000), [])).kind).toBe('accepted');
+    await new Promise((res) => setTimeout(res, 0));
+    await k.hub.link.fast();
+    const [receipt] = k.till.jobs.flat().filter((j) => j.kind === 'RECEIPT');
+    const text = JSON.stringify(receipt.document);
+    expect(text).toContain('Kasar');
+    expect(text).toContain('Acili');
+    expect(text).not.toContain('Az pismis');
+  });
+
+  it('yayından okunan adisyonu kendi yazıcısından basan kasa da gizlenen seçeneği yazmaz; eski ana kasada ad değişmez', () => {
+    const view = hubView({ ...cloudTicket('s4h'), lines: secenekli }, [], () => undefined);
+    const seen = fromHubTicket(view.ticket as HubTicket);
+    expect(seen.lines[0].name).toBe(`${kebap.name} (Az pismis, Kasar, Acili)`);
+    expect(toLocalLines(seen.lines)[0]).toMatchObject({ name: kebap.name, children: [{ name: 'Az pismis', optionId: 'az', paid: false }, { name: 'Kasar', optionId: 'kasar', paid: true }, { name: 'Acili', optionId: 'aci', paid: false }] });
+    expect(toLocalLines([{ ...seen.lines[0], name: 'Kebap porsiyon' }])[0]).toMatchObject({ name: 'Kebap porsiyon', children: [] });
+    const old = { ...view.ticket, lines: view.ticket.lines.map(({ optionRefs: _yok, ...l }) => l) } as HubTicket;
+    expect(toLocalLines(fromHubTicket(old).lines)[0]).toMatchObject({ name: `${kebap.name} (Az pismis, Kasar, Acili)`, children: [] });
   });
 
   it('kendi yazıcısından bastıysa ana kasa basmaz, işareti kaydına yazar; işaretsiz kayıtta bekleme süre dolunca "fiş belirsiz" uyarısı', async () => {

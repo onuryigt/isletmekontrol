@@ -34,7 +34,7 @@ function fixture() {
       if (sql[0].includes('FROM open_api_keys')) return [entry];
       return policy();
     }),
-    branch: { findUnique: async () => ({ id: branchId, businessId, business: { timezone: 'Europe/Istanbul' } }) },
+    branch: { findUnique: async () => ({ id: branchId, businessId, business: { timezone: 'Europe/Istanbul', currency: 'TRY' } }) },
     business: { findUniqueOrThrow: async () => ({ currency: 'TRY' }) },
     account: { findUnique: async () => null },
     posMenuItem: { findMany: jest.fn().mockResolvedValue([]) },

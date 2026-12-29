@@ -809,7 +809,10 @@ const sozluk: Record<string, string> = {
   "E-posta gönderilemedi. Yeniden deneyin ya da dosyayı indirin.": "Die E-Mail konnte nicht gesendet werden. Versuchen Sie es erneut oder laden Sie die Datei herunter.",
   "Para birimi {eski} yerine {yeni} oldu. Tutarı kontrol edip yeniden deneyin.": "Die Währung wurde von {eski} auf {yeni} geändert. Prüfen Sie den Betrag und versuchen Sie es erneut.",
   "Bu işlem kaydedilmeden kapatılmış. Gerekiyorsa yeniden girin.": "Dieser Vorgang wurde geschlossen, ohne gespeichert zu werden. Geben Sie ihn bei Bedarf erneut ein.",
+  "Bu günde birden çok para birimiyle satış var ({birimler}). Sistem tutarı ve fark hesaplanmadı.": "An diesem Tag gibt es Verkäufe in mehreren Währungen ({birimler}). Systembetrag und Differenz wurden nicht berechnet.",
   'Para birimi ilk satış ya da para kaydından sonra değişmez; eski tutarlar başka birimde görünürdü. Başka birimle çalışmak için yeni bir işletme açın.': 'Die Währung kann nach dem ersten Verkauf oder Geldeintrag nicht mehr geändert werden; alte Beträge würden in einer anderen Währung erscheinen. Legen Sie für eine andere Währung einen neuen Betrieb an.',
+  "Hesap fişinde yaz": "Auf der Rechnung drucken",
+  "Mutfak fişinde yaz": "Auf dem Küchenbon drucken",
   'Yeni işletme şimdilik yalnız Türk lirasıyla açılır, açılmış işletmenin para birimi değişmez. Döviz tahsilatı ödeme ekranında açıktır.': 'Derzeit kann ein neuer Betrieb nur in Türkischer Lira geführt werden, und die Währung eines bestehenden Betriebs lässt sich nicht ändern. Fremdwährung kann weiterhin im Zahlungsbildschirm angenommen werden.',
 };
 

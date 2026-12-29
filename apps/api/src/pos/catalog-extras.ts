@@ -6,8 +6,8 @@
  */
 import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { randomInt } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { randomInt, randomUUID } from 'node:crypto';
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 
 import type { Tx } from '../db/prisma.service';
@@ -184,6 +184,18 @@ export async function saveImage(key: string, data: Buffer) {
   const full = imagePath(key);
   await mkdir(resolve(full, '..'), { recursive: true, mode: 0o750 });
   await writeFile(full, data, { flag: 'wx', mode: 0o640 });
+}
+
+/** Kopyanın kendi dosyası olur: asıl görsel kaldırılınca kopyanınki durur. Dosya yoksa kopya görselsiz kalır. */
+export async function copyImage(accountId: string, key: string | null): Promise<string | null> {
+  if (!key) return null;
+  const next = imageKeyFor(accountId, randomUUID(), key.slice(key.lastIndexOf('.') + 1));
+  try {
+    await copyFile(imagePath(key), imagePath(next));
+    return next;
+  } catch {
+    return null;
+  }
 }
 
 export const readImage = (key: string) => readFile(imagePath(key));

@@ -415,21 +415,27 @@ export class MemberProfileService {
         const scope = ok === null ? Prisma.sql`TRUE` : Prisma.sql`s.branch_id = ANY(${[...ok]}::uuid[])`;
         const period = Prisma.sql`s.business_date BETWEEN ${dates[0]}::date AND ${dates.at(-1)}::date AND s.status = 'COMPLETED'`;
         const signed = Prisma.sql`((CASE WHEN s.type = 'RETURN' THEN -1 ELSE 1 END) * (s.total - s.non_revenue_total))`;
+        // Kişinin satışı birden çok birimdeyse tutarlar toplanmaz: çok fişli birim gösterilir, ötekiler söylenir.
+        const units = (await tx.$queryRaw<{ currency: string }[]>(Prisma.sql`
+          SELECT upper(trim(s.currency)) AS currency FROM sales s
+          WHERE ${period} AND ${scope} AND s.staff_membership_id = ${m.id}::uuid
+          GROUP BY 1 ORDER BY COUNT(*) DESC, 1`)).map((r) => r.currency);
+        const own = units.length ? Prisma.sql`${period} AND upper(trim(s.currency)) = ${units[0]}` : period;
         const [team, byDay, top] = await Promise.all([
           tx.$queryRaw<{ mid: string; net: number; receipts: number }[]>(Prisma.sql`
             SELECT s.staff_membership_id::text AS mid, COALESCE(SUM(${signed}), 0)::float8 AS net,
               COUNT(*) FILTER (WHERE s.type <> 'RETURN')::int AS receipts
-            FROM sales s WHERE ${period} AND ${scope} AND s.staff_membership_id IS NOT NULL
+            FROM sales s WHERE ${own} AND ${scope} AND s.staff_membership_id IS NOT NULL
             GROUP BY 1`),
           tx.$queryRaw<{ day: string; net: number }[]>(Prisma.sql`
             SELECT to_char(s.business_date, 'YYYY-MM-DD') AS day, COALESCE(SUM(${signed}), 0)::float8 AS net
-            FROM sales s WHERE ${period} AND ${scope} AND s.staff_membership_id = ${m.id}::uuid
+            FROM sales s WHERE ${own} AND ${scope} AND s.staff_membership_id = ${m.id}::uuid
             GROUP BY 1`),
           tx.$queryRaw<{ name: string; quantity: number; revenue: number }[]>(Prisma.sql`
             SELECT i.name, COALESCE(SUM(CASE WHEN s.type = 'RETURN' THEN -i.quantity ELSE i.quantity END), 0)::float8 AS quantity,
               COALESCE(SUM(CASE WHEN s.type = 'RETURN' THEN -i.total ELSE i.total END), 0)::float8 AS revenue
             FROM sale_items i JOIN sales s ON s.id = i.sale_id
-            WHERE ${period} AND ${scope} AND s.staff_membership_id = ${m.id}::uuid
+            WHERE ${own} AND ${scope} AND s.staff_membership_id = ${m.id}::uuid
             GROUP BY i.name ORDER BY revenue DESC, i.name ASC LIMIT 5`),
         ]);
         const ranked = team.map((t) => ({ mid: t.mid, net: num(t.net), receipts: num(t.receipts) })).sort((a, b) => b.net - a.net);
@@ -438,6 +444,8 @@ export class MemberProfileService {
         const receipts = mine?.receipts ?? 0;
         const netByDay = new Map(byDay.map((r) => [r.day, num(r.net)]));
         sales = {
+          currency: units[0] ?? null,
+          otherCurrencies: units.slice(1),
           net,
           receipts,
           averageReceipt: receipts ? Math.round(net / receipts) : null,

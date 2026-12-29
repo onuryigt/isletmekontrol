@@ -560,6 +560,59 @@ describe('promosyon düzenleyici', { timeout: 30_000 }, () => {
     expect(Object.fromEntries(api.find('GET', '/pos/ops/promotions/p1/coupons/export')[0].query)).toEqual({ status: 'USED', ticket: '12', from: '2026-12-01', format: 'xlsx' });
   });
 
+  it('kodlar: ön ekle üretir, kodla arar, sıralar; oluşturma ve kullanılma tarihini ayrı gösterir', async () => {
+    const user = userEvent.setup();
+    const list = '/pos/ops/promotions/p1/coupons';
+    const row = (id: string, status: string, over: object = {}) => ({ id, code: `YAZ26-ABCDE-2345${id}`, status, batchId: 'b1', at: '2026-12-10T09:00:00.000Z', createdAt: '2026-12-10T09:00:00.000Z', usedAt: null, ticketNumber: null, cashier: null, ...over });
+    let fail = true;
+    const { api } = renderApp(PAGE, { ...signedIn, routes: routes({
+      'GET /pos/ops/promotions': { ...promos(), promotions: [promo({ name: 'Broşür', applyMode: 'COUPON', couponKind: 'SINGLE' })] },
+      [`GET ${list}`]: {
+        rows: [row('6', 'AVAILABLE'), row('7', 'USED', { at: '2026-12-11T10:30:00.000Z', usedAt: '2026-12-11T11:15:00.000Z' }), row('8', 'CANCELLED', { at: '2026-12-12T08:00:00.000Z' })],
+        counts: { AVAILABLE: 1, RESERVED: 0, USED: 1, CANCELLED: 1 }, total: 3, page: 1, pageSize: 50, batches: [{ id: 'b1', count: 3, createdAt: '2026-12-10T09:00:00.000Z', createdByName: 'Ayşe' }],
+      },
+      [`POST ${list}`]: () => (fail ? ((fail = false), reply(500, { message: 'Sunucuya ulaşılamadı.' })) : reply(201, { batch: { id: 'b2', count: 100 } })),
+      [`GET ${list}/export`]: reply(200, 'Kod'),
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Broşür kodları' }));
+    const dlg = within(await screen.findByRole('dialog', { name: 'Broşür: kodlar' }));
+    const rows = (await dlg.findAllByRole('listitem')).map((li) => li.textContent);
+    expect(rows[0]).toContain('Oluşturuldu: 10 Ara');
+    expect(rows[0]).not.toContain('Kullanıldı:');
+    expect(rows[1]).toMatch(/Oluşturuldu: 10 Ara.*Kullanıldı: 11 Ara.*:15/);
+    expect(rows[2]).toMatch(/Oluşturuldu: 10 Ara.*İptal edildi: 12 Ara/);
+
+    const prefix = dlg.getByLabelText('Ön ek (isteğe bağlı)');
+    const make = dlg.getByRole('button', { name: 'Kod üret' });
+    for (const bad of ['ÇAY', 'YAZ_26', 'DOKUZHANE']) {
+      fireEvent.change(prefix, { target: { value: bad } });
+      expect(make).toBeDisabled();
+    }
+    fireEvent.change(prefix, { target: { value: 'yaz-26' } });
+    expect(prefix).toHaveValue('YAZ26');
+    expect(prefix).toHaveAccessibleDescription(/YAZ26-ABCDE-23456/);
+    await user.click(make);
+    await waitFor(() => expect(api.find('POST', list)).toHaveLength(1));
+    await dlg.findByRole('alert');
+    // Yanıtı kaybolan istek aynı kimlikle, ön eki değişen istek yeni kimlikle gider.
+    fireEvent.change(prefix, { target: { value: 'KIS26' } });
+    await user.click(make);
+    await waitFor(() => expect(api.find('POST', list)).toHaveLength(2));
+    const [first, second] = api.find('POST', list).map((r) => r.body);
+    expect(first).toMatchObject({ count: 100, prefix: 'YAZ26' });
+    expect(second).toMatchObject({ count: 100, prefix: 'KIS26' });
+    expect(second.requestId).not.toBe(first.requestId);
+
+    fireEvent.change(dlg.getByLabelText('Kod ara'), { target: { value: 'yaz26 abc' } });
+    await user.click(dlg.getByRole('combobox', { name: 'Sırala' }));
+    await user.click(await screen.findByRole('option', { name: 'Kullanılma tarihi, önce yeni' }));
+    const last = () => Object.fromEntries(api.find('GET', list).at(-1)!.query);
+    await waitFor(() => expect(last()).toEqual({ q: 'yaz26 abc', sort: 'usedAt', dir: 'desc', page: '1' }));
+    await user.click(dlg.getByRole('button', { name: 'CSV indir' }));
+    await waitFor(() => expect(api.find('GET', `${list}/export`)).toHaveLength(1));
+    expect(Object.fromEntries(api.find('GET', `${list}/export`)[0].query)).toEqual({ q: 'yaz26 abc', sort: 'usedAt', dir: 'desc', format: 'csv' });
+  });
+
   it('elle kampanya şablonu: kural kurucuda birden çok koşul', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(PAGE, { ...signedIn, routes: routes({ 'POST /pos/ops/promotions': reply(201, { id: 'new' }) }) });

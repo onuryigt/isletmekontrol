@@ -303,6 +303,8 @@ export interface TillDay {
   received: number;
   receipts: number;
   payments: TillPayment[];
+  /** Günün satışlarının saklanan birimleri. Birden çoksa tutarlar toplanmış sayılmaz, kullanılmaz. */
+  currencies?: string[];
 }
 
 export interface ManualDay {
@@ -442,6 +444,8 @@ export type ClosingWarningCode =
   | 'STALE_DATA'
   | 'NO_TILL_DATA'
   | 'MANUAL_IGNORED'
+  // Gün içinde iki para birimiyle satış var: sistem tutarı yoktur, fark hesaplanmaz.
+  | 'MIXED_CURRENCY'
   // POS-10b: bir cihazın kuyruğunda gönderilmemiş ödeme var (onay gerekçe ister); gün içinde çevrimdışı alınan ödemeler,
   // eşlenmeyi bekleyen kart ödemeleri ve kasa farkları (bilgi).
   | 'POS_OFFLINE_QUEUE'

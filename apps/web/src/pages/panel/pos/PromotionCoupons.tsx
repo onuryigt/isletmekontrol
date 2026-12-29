@@ -11,7 +11,7 @@ import { useDs } from '../../../design/ds';
 import { currentLocale, t as translate } from '../../../i18n';
 import { saveBlob } from '../../../lib/download';
 import { fmtDateTime } from '../../../lib/format';
-import { COUPON_STATUS, type CouponFilter, couponPath, type CouponStatus, POS_PROMOS_INVALIDATE, type Promotion, useCoupons, ymdOf } from '../../../lib/posPromos';
+import { COUPON_PREFIX, COUPON_SORTS, COUPON_STATUS, type CouponFilter, couponPath, couponPrefix, type CouponRow, type CouponStatus, POS_PROMOS_INVALIDATE, type Promotion, useCoupons, ymdOf } from '../../../lib/posPromos';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { newOpId } from '../../pos/posApi';
@@ -20,6 +20,14 @@ import { DateField } from './PromotionEditor';
 
 const BADGE = { AVAILABLE: 'ahead', RESERVED: 'info', USED: 'locked', CANCELLED: 'behind' } as const;
 const MAX = 10_000;
+/** Durumun tarihi; oluşturulma ayrıca yazılır. */
+const datesOf = (r: CouponRow) => [
+  r.createdAt && translate('Oluşturuldu: {tarih}', { tarih: fmtDateTime(r.createdAt) }),
+  r.status === 'USED' ? translate('Kullanıldı: {tarih}', { tarih: fmtDateTime(r.usedAt ?? r.at) })
+    : r.status === 'RESERVED' ? translate('Adisyona girildi: {tarih}', { tarih: fmtDateTime(r.at) })
+      : r.status === 'CANCELLED' ? translate('İptal edildi: {tarih}', { tarih: fmtDateTime(r.at) })
+        : !r.createdAt && fmtDateTime(r.at),
+];
 const num = (n: number) => n.toLocaleString(currentLocale());
 
 export function CouponsDialog({ promotion, timezone, onClose }: { promotion: Promotion; timezone: string; onClose(): void }) {
@@ -27,6 +35,9 @@ export function CouponsDialog({ promotion, timezone, onClose }: { promotion: Pro
   const narrow = useNarrow();
   const { api } = useSession();
   const [count, setCount] = useState('100');
+  const [prefix, setPrefix] = useState('');
+  const [code, setCode] = useState('');
+  const [sort, setSort] = useState<(typeof COUPON_SORTS)[number]['key']>('');
   const [status, setStatus] = useState<CouponStatus | ''>('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -38,14 +49,15 @@ export function CouponsDialog({ promotion, timezone, onClose }: { promotion: Pro
   const [cancelling, setCancelling] = useState<{ ids: string[] } | { batchId: string } | null>(null);
   const [exportError, setExportError] = useState<unknown>(null);
   const filter: CouponFilter = {
-    status: status || undefined, from: ymdOf(from) ?? undefined, to: ymdOf(to) ?? undefined, ticket: ticket || undefined, cashier: cashier.trim() || undefined, batchId: batchId || undefined,
+    status: status || undefined, from: ymdOf(from) ?? undefined, to: ymdOf(to) ?? undefined, ticket: ticket || undefined, cashier: cashier.trim() || undefined, batchId: batchId || undefined, q: code.trim() || undefined,
+    ...(sort ? { sort: sort.split(':')[0] as CouponFilter['sort'], dir: sort.split(':')[1] as CouponFilter['dir'] } : {}),
   };
   const q = useCoupons(promotion.id, filter, page);
   // Yanıtı kaybolan üretim yeniden gönderilince sunucu aynı partiyi döner; istek kimliği sonuç gelene dek değişmez.
-  const request = useRef<{ id: string; count: number } | null>(null);
+  const request = useRef<{ id: string; count: number; prefix: string } | null>(null);
   const generate = useAccountMutation((a, n: number) => {
-    if (request.current?.count !== n) request.current = { id: newOpId(), count: n };
-    return a.post(`/pos/ops/promotions/${promotion.id}/coupons`, { requestId: request.current.id, count: n });
+    if (request.current?.count !== n || request.current.prefix !== prefix) request.current = { id: newOpId(), count: n, prefix };
+    return a.post(`/pos/ops/promotions/${promotion.id}/coupons`, { requestId: request.current.id, count: n, ...(prefix ? { prefix } : {}) });
   }, POS_PROMOS_INVALIDATE);
   const cancel = useAccountMutation((a, body: object) => a.post(`/pos/ops/promotions/${promotion.id}/coupons/cancel`, body), POS_PROMOS_INVALIDATE);
 
@@ -57,6 +69,7 @@ export function CouponsDialog({ promotion, timezone, onClose }: { promotion: Pro
   };
   const n = Number(count);
   const valid = Number.isInteger(n) && n >= 1 && n <= MAX;
+  const prefixOk = COUPON_PREFIX.test(prefix);
   const data = q.data;
   const batch = data?.batches.find((b) => b.id === batchId);
   const free = data?.counts.AVAILABLE ?? 0;
@@ -77,7 +90,7 @@ export function CouponsDialog({ promotion, timezone, onClose }: { promotion: Pro
         <Stack spacing={2}>
           {!promotion.archived && (
             <Stack component="form" direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'flex-start' }}
-              onSubmit={(e) => { e.preventDefault(); if (valid && !generate.isPending) generate.mutate(n, { onSuccess: () => { request.current = null; } }); }}>
+              onSubmit={(e) => { e.preventDefault(); if (valid && prefixOk && !generate.isPending) generate.mutate(n, { onSuccess: () => { request.current = null; } }); }}>
               <TextField
                 label={translate('Kaç kod')}
                 value={count}
@@ -85,9 +98,19 @@ export function CouponsDialog({ promotion, timezone, onClose }: { promotion: Pro
                 error={!valid}
                 helperText={translate('1 ile 10.000 arası. Her kod bir kez kullanılır.')}
                 slotProps={{ htmlInput: { inputMode: 'numeric' } }}
+                sx={{ width: { xs: '100%', sm: 220 } }}
+              />
+              <TextField
+                label={translate('Ön ek (isteğe bağlı)')}
+                value={prefix}
+                onChange={(e) => setPrefix(couponPrefix(e.target.value))}
+                disabled={generate.isPending}
+                error={!prefixOk}
+                helperText={prefixOk ? translate('Kod şöyle görünür: {kod}', { kod: [prefix, 'ABCDE-23456'].filter(Boolean).join('-') }) : translate('En çok 8 harf ya da rakam; Türkçe harf ve işaret kullanılmaz.')}
+                slotProps={{ htmlInput: { autoCapitalize: 'characters', autoComplete: 'off', spellCheck: false } }}
                 sx={{ width: { xs: '100%', sm: 300 } }}
               />
-              <Button type="submit" variant="contained" disabled={!valid || generate.isPending} sx={{ minHeight: 48 }}>
+              <Button type="submit" variant="contained" disabled={!valid || !prefixOk || generate.isPending} sx={{ minHeight: 48 }}>
                 {generate.isPending ? translate('Üretiliyor') : translate('Kod üret')}
               </Button>
             </Stack>
@@ -100,6 +123,7 @@ export function CouponsDialog({ promotion, timezone, onClose }: { promotion: Pro
             ))}
           </ToggleButtonGroup>
           <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
+            <TextField label={translate('Kod ara')} value={code} onChange={(e) => change(setCode)(e.target.value.slice(0, 32))} slotProps={{ htmlInput: { autoComplete: 'off', spellCheck: false } }} sx={{ width: 190 }} />
             <DateField label={translate('Başlangıç')} value={from} onChange={change(setFrom)} />
             <DateField label={translate('Bitiş')} value={to} onChange={change(setTo)} />
             <TextField label={translate('Adisyon no')} value={ticket} onChange={(e) => change(setTicket)(e.target.value.replace(/\D/g, '').slice(0, 9))} slotProps={{ htmlInput: { inputMode: 'numeric' } }} sx={{ width: 130 }} />
@@ -110,6 +134,9 @@ export function CouponsDialog({ promotion, timezone, onClose }: { promotion: Pro
                 {data.batches.map((b) => <MenuItem key={b.id} value={b.id}>{translate('{tarih} · {n} kod', { tarih: fmtDateTime(b.createdAt), n: num(b.count) })}</MenuItem>)}
               </TextField>
             )}
+            <TextField select label={translate('Sırala')} value={sort} onChange={(e) => change(setSort)(e.target.value as typeof sort)} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }} sx={{ width: 260 }}>
+              {COUPON_SORTS.map((o) => <MenuItem key={o.key} value={o.key}>{translate(o.label)}</MenuItem>)}
+            </TextField>
           </Stack>
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
             <Button variant="outlined" disabled={!data?.total} onClick={() => void download('csv')} sx={{ minHeight: 44 }}>{translate('CSV indir')}</Button>
@@ -134,7 +161,7 @@ export function CouponsDialog({ promotion, timezone, onClose }: { promotion: Pro
                     <Typography component="span" fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>{r.code}</Typography>
                     <StatusBadge status={BADGE[r.status]} label={translate(COUPON_STATUS[r.status])} />
                     <Typography component="span" sx={{ fontSize: 13, color: ds.ink2 }}>
-                      {[fmtDateTime(r.at), r.ticketNumber === null ? null : translate('Adisyon {no}', { no: r.ticketNumber }), r.cashier, r.claimedAt ? translate('Uygulamaya eklendi: {tarih}', { tarih: fmtDateTime(r.claimedAt) }) : null].filter(Boolean).join(' · ')}
+                      {[...datesOf(r), r.ticketNumber === null ? null : translate('Adisyon {no}', { no: r.ticketNumber }), r.cashier, r.claimedAt ? translate('Uygulamaya eklendi: {tarih}', { tarih: fmtDateTime(r.claimedAt) }) : null].filter(Boolean).join(' · ')}
                     </Typography>
                   </Box>
                 </Stack>

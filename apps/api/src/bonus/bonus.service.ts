@@ -5,6 +5,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { addDays, zonedInstant } from '../common/clock';
 import { idList } from '../db/id-list';
+import { currencyCode, moneyHead } from '../sales/currency';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { refuseReused, requestKey, requestReused, seenRequest } from '../db/request-repeat';
 import { t } from '../i18n/dictionary';
@@ -56,10 +57,10 @@ import { AdjustPointsDto, BonusPlanBaseDto, BonusPlanQueryDto, BonusResultsQuery
 import { countedEnd } from '../workforce/open-record';
 import { tmsg } from '../i18n/msg';
 
-type PlanRow = Prisma.BonusPlanGetPayload<{ include: { business: { select: { name: true; timezone: true } }; branch: { select: { name: true } } } }>;
+type PlanRow = Prisma.BonusPlanGetPayload<{ include: { business: { select: { name: true; timezone: true; currency: true } }; branch: { select: { name: true } } } }>;
 
 const PLAN_INCLUDE = {
-  business: { select: { name: true, timezone: true } },
+  business: { select: { name: true, timezone: true, currency: true } },
   branch: { select: { name: true } },
 } satisfies Prisma.BonusPlanInclude;
 
@@ -134,6 +135,8 @@ interface PeriodComputation {
   salesUnavailable: SalesUnavailable;
   /** SHIFT: mesaide uygun kimse yokken yapılan satışların katkısı (metrik biriminde / puan). */
   unattributed: number | null;
+  /** Ciro ölçütünde sayılmayan satışların birimleri; ölçüt para değilse boş. */
+  otherCurrencies: string[];
   members: MemberResult[];
 }
 
@@ -146,7 +149,7 @@ function push<T>(map: Map<string, T[]>, key: string, value: T) {
 
 /** Bir istekte birden çok planın paylaştığı okumalar: aynı şube ve dönemin fişleri bir kez okunur. */
 type Reads = Map<string, Promise<unknown>>;
-type SaleRow = { id: string; branchId: string; soldAt: Date; type: SaleFact['type']; total: number; staffMembershipId: string | null };
+type SaleRow = { id: string; branchId: string; soldAt: Date; type: SaleFact['type']; total: number; currency: string; staffMembershipId: string | null };
 
 /**
  * Prim ve hedef (35. aşama).
@@ -191,6 +194,7 @@ export class BonusService {
             totalAmount: p.kind === 'TARGET' ? toTl(c.members.reduce((a, m) => a + toKurus(m.amount ?? 0), 0)) : null,
             rewardsEarned: p.kind === 'POINTS' ? c.members.reduce((a, m) => a + (m.rewardsEarned?.length ?? 0), 0) : null,
             salesUnavailable: c.salesUnavailable,
+            otherCurrencies: c.otherCurrencies,
           },
         });
       }
@@ -282,6 +286,8 @@ export class BonusService {
         salesUnavailable: c.salesUnavailable,
         salesUnavailableText: unavailableText(c.salesUnavailable),
         unattributed: c.unattributed,
+        currency: currencyCode(p.business.currency),
+        otherCurrencies: c.otherCurrencies,
         totals: this.totals(p, c),
         members: c.members,
       };
@@ -544,6 +550,7 @@ export class BonusService {
           ended: c.ended,
           salesUnavailable: c.salesUnavailable,
           salesUnavailableText: unavailableText(c.salesUnavailable),
+          otherCurrencies: c.otherCurrencies,
           ...this.staffResult(p, m),
         });
       }
@@ -555,7 +562,8 @@ export class BonusService {
         period: p.period,
         periodLabel: PERIOD_LABEL[p.period],
         metric: p.kind === 'TARGET' ? p.metric : null,
-        metricLabel: p.kind === 'TARGET' ? METRIC_LABEL[p.metric] : null,
+        currency: currencyCode(p.business.currency),
+        metricLabel: p.kind === 'TARGET' ? moneyHead(METRIC_LABEL[p.metric], p.business.currency) : null,
         attribution: p.attribution,
         attributionLabel: attributionLabel(p.kind, p.metric, p.attribution),
         businessName: p.business.name,
@@ -612,12 +620,17 @@ export class BonusService {
 
     let byMember = new Map<string, number>();
     let unattributed: number | null = null;
+    let otherCurrencies: string[] = [];
     if (needSales && !salesUnavailable && from < until) {
-      const sales = await this.loadSales(tx, { accountId: p.accountId, branchIds: scopeBranchIds, from, to: until }, {
+      const found = await this.loadSales(tx, { accountId: p.accountId, branchIds: scopeBranchIds, from, to: until }, {
         items: measuredItems({ ...p, scope }, rules),
         byStaff: p.attribution === 'SHIFT',
         payments: p.kind === 'TARGET' && scope === 'PAYMENT' ? p.paymentMethods : null,
       }, opts.reads ?? new Map());
+      // Kademeler işletmenin birimindedir; başka birimin cirosu eklenirse prim yanlış çıkar. Adet ve fişte birim önemsizdir.
+      const unit = p.kind === 'TARGET' && p.metric === 'REVENUE' ? currencyCode(p.business.currency) : null;
+      const sales = unit ? found.filter((s) => (s.currency ?? unit) === unit) : found;
+      if (unit) otherCurrencies = [...new Set(found.map((s) => s.currency ?? unit))].filter((c) => c !== unit).sort();
       const shifts = p.attribution === 'SHIFT' ? await this.loadShifts(tx, scopeBranchIds, from, until, now) : [];
       const branchMembers = new Map<string, string[]>();
       for (const m of members) for (const b of m.branchIds) branchMembers.set(b, [...(branchMembers.get(b) ?? []), m.id]);
@@ -698,6 +711,7 @@ export class BonusService {
       label: periodLabel(period, p.period),
       ended,
       salesUnavailable,
+      otherCurrencies,
       unattributed: unattributed === null ? null : p.kind === 'TARGET' ? metricValue(p.metric, unattributed) : round2(unattributed),
       members: results,
     };
@@ -725,7 +739,7 @@ export class BonusService {
     };
     const inRange = Prisma.sql`s.account_id = ${range.accountId}::uuid AND s.branch_id = ANY(${range.branchIds}::uuid[]) AND s.sold_at >= ${range.from} AND s.sold_at < ${range.to} AND s.status = 'COMPLETED'`;
     const rows = await once('fiş', () => tx.$queryRaw<SaleRow[]>(Prisma.sql`
-      SELECT s.id, s.branch_id AS "branchId", s.sold_at AS "soldAt", s.type, s.total, s.staff_membership_id AS "staffMembershipId" FROM sales s WHERE ${inRange}`));
+      SELECT s.id, s.branch_id AS "branchId", s.sold_at AS "soldAt", s.type, s.total, s.currency, s.staff_membership_id AS "staffMembershipId" FROM sales s WHERE ${inRange}`));
 
     type Kind = { name: string; code: string | null; category: string | null; ours: string | null };
     const pick: Prisma.Sql[] = [];
@@ -770,6 +784,7 @@ export class BonusService {
       soldAt: r.soldAt,
       type: r.type,
       total: r.total,
+      currency: currencyCode(r.currency),
       staffId: r.staffMembershipId,
       items: bySale.get(r.id) ?? [],
       ...(need.payments ? { payments: paidBySale.get(r.id) ?? [] } : {}),
@@ -1038,7 +1053,9 @@ export class BonusService {
       period: p.period,
       periodLabel: PERIOD_LABEL[p.period],
       metric: p.metric,
-      metricLabel: METRIC_LABEL[p.metric],
+      /** Kademelerin, primlerin ve ciro değerinin birimi. */
+      currency: currencyCode(p.business.currency),
+      metricLabel: moneyHead(METRIC_LABEL[p.metric], p.business.currency),
       attribution: p.attribution,
       attributionLabel: attributionLabel(p.kind, p.metric, p.attribution),
       productMatch: p.productMatch,

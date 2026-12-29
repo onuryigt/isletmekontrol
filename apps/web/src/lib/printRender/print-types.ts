@@ -59,6 +59,8 @@ export interface ReceiptDetail {
   name: string;
   quantity?: number;
   group?: string | null;
+  /** Seçeneğin fiş tercihi: kayıtta ve mutfak ekranında durur, kâğıda yazılmaz. */
+  noPrint?: boolean;
 }
 
 /** Mutfak (ve iptal/taşıma) fişinin verisi. */

@@ -35,6 +35,7 @@ test/pos-kurye-gun-sonu.e2e-spec.ts
 test/pos-receipt.e2e-spec.ts
 test/pos-receipt-extras.e2e-spec.ts
 test/pos-receipt-tracking.e2e-spec.ts
+test/para-birimi-degisimi.e2e-spec.ts
 test/pos-print-queue.e2e-spec.ts
 test/pos-local-print.e2e-spec.ts
 test/pos-dijital-fis.e2e-spec.ts

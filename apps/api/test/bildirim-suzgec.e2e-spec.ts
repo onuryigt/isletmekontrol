@@ -100,6 +100,13 @@ describe('bildirim süzgeci', () => {
     expect((await list('?state=READ&limit=1')).matching).toBe(8);
   });
 
+  it('eskiden yeniye sıralanır; imleç aynı yönde ilerler', async () => {
+    const down = (await pages('&category=SHIFTS', 100)).map((n) => n.id);
+    // Aynı anda düşen beş satır sayfa sınırına denk gelir.
+    expect((await pages('&category=SHIFTS&order=asc', 2)).map((n) => n.id)).toEqual([...down].reverse());
+    expect((await list('?order=asc&limit=1')).items[0].createdAt).toBe((await pages('', 100)).at(-1).createdAt);
+  });
+
   it('bugünkü ekranın isteği aynı çalışır', async () => {
     const first = await list('?limit=10&unread=true');
     expect(first.items).toHaveLength(10);
@@ -110,7 +117,7 @@ describe('bildirim süzgeci', () => {
   });
 
   it('geçersiz süzgeç reddedilir', async () => {
-    for (const q of ['?category=YOK', '?category=SHIFTS,YOK', '?state=OLD', '?beforeId=x']) await api(me).get(`/notifications${q}`).expect(400);
+    for (const q of ['?category=YOK', '?category=SHIFTS,YOK', '?state=OLD', '?order=yeni', '?beforeId=x']) await api(me).get(`/notifications${q}`).expect(400);
   });
 
   it('okunmadıya çevrilen sayaçta görünür; başkasınınki ve başka işletmeninki çevrilmez', async () => {

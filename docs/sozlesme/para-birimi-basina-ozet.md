@@ -95,6 +95,8 @@ Kök bugünkü gövdeyle aynıdır, yanına `byCurrency` eklenir: tek birimde bi
 
 Varsayılan kapalıdır. `POST /businesses`, `PATCH /businesses/:id` ve `PUT /onboarding/business` TRY dışında yeni bir birim için 400 `CURRENCY_CLOSED` döner, hiçbir alan yazılmaz. İşletmenin zaten kullandığı birim kabul edilir; önceden başka birimle açılmış işletme çalışmayı sürdürür ama birimi, para kaydı olmasa da, liraya bile çevrilmez. Sunucuda `FOREIGN_BASE_CURRENCY=on` sınırı kaldırır. Dövizle ödeme bundan ayrıdır ve açıktır.
 
+Sınırı açmadan önce iki şart: ilk cari, kart, üye ve stok kaydı birim değişikliğiyle aynı işletme kilidinde sıraya girmeli (yarış testiyle; bugün yalnız adisyon, kasa açılışı ve fişsiz kayıt sıraya girer) ve ekranlarla dökümlerde sabit lira kalmamalı.
+
 ## Para birimini değiştirme
 
 `PATCH /businesses/:id` ve `PUT /onboarding/business`: işletmede ilk para kaydı oluştuktan sonra farklı bir `currency` 409 `CURRENCY_IN_USE` alır ve hiçbir alan kaydedilmez. Para kaydı: satış, adisyon, kasa oturumu, cari hareketi, hediye kartı ya da üye bakiyesi, personel ödemesi, gider ve öbür finans kayıtları, maliyetli stok kaydı (tam liste `apps/api/src/sales/currency-lock.ts`). Kapanmış ya da silinmiş kayıt da sayılır. Aynı birim ya da birimsiz istek etkilenmez. Menü fiyatı, sınır ve hedef gibi ayarlar engellemez. Başka birimle çalışmak için yeni işletme açılır. Bağlantısı kesik kasanın bekleyen ödemesi, kasa bunu sunucuya bildirdiyse sayılır.
@@ -110,3 +112,30 @@ Varsayılan kapalıdır. `POST /businesses`, `PATCH /businesses/:id` ve `PUT /on
 - `snapshot.currency`: talebin birimi. Alan eklenmeden önce açılmış talepte adisyonun satışındaki birim yazılır; satışı yoksa alan gelmez.
 - `snapshot.voids` ve `snapshot.treats`: bütün işlemler aynı birimdeyse `currency` vardır, karışıksa gelmez. İşlem yoksa işletmenin birimidir.
 - `requesters[].amounts`: `[{ "currency": "EUR", "amount": 100000 }]`; birimi bilinmeyenler `currency: null` satırındadır. `amount` ham toplamdır, birden çok birimde gösterilmez.
+
+## Ödenecek tutarlar: prim, bayi faturası, ortak gider
+
+İşletmenin birimi dönem ortasında değiştiyse tutar yalnız **bugünkü** birimin satışından hesaplanır, kalanı `otherCurrencies` ile söylenir (boş dizi: sayılmayan satış yok). Ekran bu dizi doluysa kesmeden ya da ödemeden önce uyarmalıdır.
+
+| Uç | Alan |
+|---|---|
+| `GET /bonus/plans`, `GET /bonus/plans/:id/results`, `GET /bonus/my` | plan ve sonuçta `currency`; `current.otherCurrencies` / `otherCurrencies`. Yalnız ciro hedefi süzülür; adet, fiş ve puan ölçütü bütün satışları sayar. `metricLabel` birimi taşır ("Ciro (EUR)"). |
+| `GET /franchise-office/bills/preview`, `/bills`, `/bills/:id` | `currency`, `otherCurrencies`. Kesilmiş ve iptal faturada `otherCurrencies` boştur, tutarı donmuştur. |
+| `POST /franchise-office/shared-costs`, `/preview` (`method: REVENUE`) | Şubelerin birimi farklıysa ya da dönemde başka birimde satış varsa 409 `MIXED_CURRENCY`, `currencies`. Eşit ve sabit dağıtım etkilenmez. |
+
+## Finans, personel ve genel merkez
+
+Gider, kasa kapanışı, elle ciro ve ücret kendi birimini saklamaz; işletmenin biriminde sayılır. Raporlarda işletmenin birimi, dönemdeki satışlarının birimidir; satış yoksa ayarıdır.
+
+| Uç | Davranış |
+|---|---|
+| `GET /finance/reports/daily`, `/daily/day`, `/expenses`, `/closing-expenses`, `/profit` ve dosyaları | `currency`. Kapsamda iki birim varsa 409 `MIXED_CURRENCY`, `currencies`. Dosya başlıkları birimi yazar: "Ciro (EUR)". |
+| `/finance/reports/expenses` | Önceki dönem başka birimdeyse `previousRevenueSources` ve `revenueSourceChanges` `null`. |
+| `GET /finance/expenses` | Liste her zaman açılır. `currency`, `currencies`, `otherCurrencies`; satırda `currency`. İşletmelerin birimi farklıysa `total.amount`, `byCategory[].amount/sharePct`, `byMethod[].amount` `null`, sıralama adede göredir. Dönemin satışı başka birimdeyse `revenue` `null`. Dosyası farklı birimlerde 409. |
+| `GET /finance/closings` | Satırda `currency` ve `currencies` (günün satışından, satış yoksa işletmeden). Aynı gün iki birim varsa `currency`, `systemTotal`, `totalDiff` `null`. `summary.currency`, `summary.totalDiff` (iki birimde `null`), `summary.totalDiffs: [{ currency, amount }]`. |
+| `GET /finance/closings/form` | Aynı gün iki birim varsa sistem tutarı gelmez, `warnings` içinde `MIXED_CURRENCY` (onayı durdurmaz). |
+| `GET /reports/labor-cost` | `currency`, `otherCurrencies`. `net` yalnız işletmenin birimindeki satıştır; başka birimde satış olan dönemin `ratio` değeri `null`. İşletmelerin birimi farklıysa 409. |
+| `GET /shifts/week-summary` | `currency`, `otherCurrencies`. Beklenen ciro yalnız işletmenin birimindeki satıştan. |
+| `GET /members/:id/profile` | `sales.currency`, `sales.otherCurrencies`. Kişinin en çok fişinin olduğu birim gösterilir, sıralama da o birimdedir. |
+| `GET /network/region-sales` | `currency`; iki birimde 409. Önceki dönem başka birimdeyse `previous` ve `changePct` `null`. |
+| `GET /pos-admin/mobile/:id/summary` | `currency`, `currencies`; iki birimde `currency` ve `revenue` `null`, fiş sayısı gelir. |

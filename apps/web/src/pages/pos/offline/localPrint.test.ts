@@ -719,6 +719,19 @@ describe('çevrimdışı fiş seçenekleri', () => {
     expect(kitchen(k, lines)).not.toMatch(/Flatbread|Fladenbrot/);
   });
 
+  it('seçeneğin fiş tercihi: ücretsiz seçenek hesapta, her seçenek mutfakta gizlenir; ücretli hesapta hep yazılır', () => {
+    const children = [['az', 'Az pişmiş', 0], ['pecete', 'Peçete', 0], ['kasar', 'Kaşar', 500]].map(([optionId, name, price]) =>
+      ({ kind: 'OPTION', name: name as string, quantity: 1, groupName: 'Ek', optionId: optionId as string, unitPrice: price as number, priceDelta: price as number }));
+    const lines = toLocalLines([{ id: 'a', menuItemId: 'pide', name: 'Pide', quantity: 1, unitPrice: 12000, total: 12500, taxRateBp: 1000, note: null, children }]);
+    const k = kit({ hiddenOptions: { bill: ['az', 'kasar'], kitchen: ['pecete'] } });
+    expect(bill(k, lines)).not.toContain('Az pişmiş');
+    expect(bill(k, lines)).toContain('Peçete');
+    expect(bill(k, lines)).toContain('Kaşar');
+    expect(kitchen(k, lines)).not.toContain('Peçete');
+    expect(kitchen(k, lines)).toContain('Az pişmiş');
+    expect(kitchen(kit(), lines)).toContain('Peçete');
+  });
+
   it('aynı adla satılan farklı ürünlerden birinin mutfak çevirisini kaybetmez', () => {
     const k = configured();
     k.itemNames = { et: { en: 'Beef' }, tavuk: { en: 'Chicken' } };

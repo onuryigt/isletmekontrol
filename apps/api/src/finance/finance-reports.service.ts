@@ -35,11 +35,12 @@ import {
   VERDICT_LABEL,
 } from './finance';
 import { seesCost } from '../stock/cost-access';
-import { coveredBranch, dayKey, dbDate, expenseDays, FinBranch, latestToday, mustDay, paymentLines, requireAny, resolveRange, revenueDays, visibleBranches } from './finance-common';
+import { coveredBranch, dayKey, dbDate, expenseDays, FinBranch, latestToday, mustDay, oneMoney, paymentLines, requireAny, resolveRange, revenueDays, visibleBranches } from './finance-common';
 import { tableFile } from './ledger-common';
 import { settingsOf } from './finance-setup.service';
 import { BranchDayQueryDto, RangeQueryDto, ReportQueryDto } from './finance.dto';
 import { t, type Lang } from '../i18n/dictionary';
+import { moneyHead } from '../sales/currency';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const CLOSING_STATUS_LABEL: Record<string, string> = { NOT_ENTERED: 'Girilmedi', DRAFT: 'Taslak', SUBMITTED: 'Onay bekliyor', APPROVED: 'Onaylandı', REOPENED: 'Yeniden açıldı' };
@@ -50,6 +51,9 @@ export interface ExportFile {
   body: string | Buffer;
   meta: Record<string, unknown>;
 }
+
+/** Başlıktaki "(TL)" raporun birimiyle yazılır. */
+const inCurrency = <C extends { header: string }>(columns: C[], currency: string | null): C[] => columns.map((c) => ({ ...c, header: moneyHead(c.header, currency) }));
 
 function exportFile<T>(format: 'csv' | 'xlsx' | undefined, base: string, sheet: string, columns: CsvColumn<T>[], rows: T[], meta: Record<string, unknown>): ExportFile {
   if (format === 'xlsx') {
@@ -112,6 +116,7 @@ export class FinanceReportsService {
     const { branches, range } = await this.scope(tx, access, q, 14);
     const ids = branches.map((b) => b.id);
     const revenue = await revenueDays(tx, branches, range.from, range.to, access.moduleEnabled('SALES'));
+    const { currency } = oneMoney(branches, revenue.till);
     const expenses = await expenseDays(tx, ids, range.from, range.to);
     const closings = ids.length
       ? await tx.cashClosing.findMany({ where: { branchId: { in: ids }, businessDate: { gte: dbDate(range.from), lte: dbDate(range.to) } }, include: { lines: true } })
@@ -157,14 +162,14 @@ export class FinanceReportsService {
         wasteUnpriced: waste.byDay.get(key)?.unpriced ?? 0,
       };
     };
-    return { branches, range, cell, wasteEnabled: waste.enabled };
+    return { branches, range, cell, currency, wasteEnabled: waste.enabled };
   }
 
   /** Gün gün ciro (kaynağıyla), giderler, kasa farkı ve ciro − gider; şube karşılaştırmasıyla. */
   daily(access: Access, q: RangeQueryDto) {
     requireAny(access, ['FINANCE_VIEW']);
     return this.db.run(access, async (tx) => {
-      const { branches, range, cell, wasteEnabled } = await this.dailyData(tx, access, q);
+      const { branches, range, cell, currency, wasteEnabled } = await this.dailyData(tx, access, q);
       const sumWaste = (cells: { wasteCost: number | null }[]) => (wasteEnabled ? cells.reduce((a, c) => a + (c.wasteCost ?? 0), 0) : null);
       const days = eachDay(range.from, range.to)
         .reverse()
@@ -217,6 +222,7 @@ export class FinanceReportsService {
       return {
         from: range.from,
         to: range.to,
+        currency,
         branches: branches.map((b) => ({ id: b.id, name: b.name, businessName: b.businessName })),
         days,
         byBranch,
@@ -244,10 +250,10 @@ export class FinanceReportsService {
 
   async dailyExport(access: Access, q: RangeQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, ['FINANCE_VIEW']);
-    const { rows, range, wasteEnabled } = await this.db.run(access, async (tx) => {
-      const { branches, range, cell, wasteEnabled } = await this.dailyData(tx, access, q);
+    const { rows, range, currency, wasteEnabled } = await this.db.run(access, async (tx) => {
+      const { branches, range, cell, currency, wasteEnabled } = await this.dailyData(tx, access, q);
       const rows = eachDay(range.from, range.to).flatMap((date) => branches.map((b) => ({ date, branchName: b.name, ...cell(b, date) })));
-      return { rows, range, wasteEnabled };
+      return { rows, range, currency, wasteEnabled };
     });
     type R = (typeof rows)[number];
     const columns: CsvColumn<R>[] = [
@@ -267,7 +273,7 @@ export class FinanceReportsService {
           ] as CsvColumn<R>[])
         : []),
     ];
-    return exportFile(q.format, `gunluk-ozet-${range.from}_${range.to}`, t(lang, 'Günlük özet'), columns, rows, { from: range.from, to: range.to, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: rows.length });
+    return exportFile(q.format, `gunluk-ozet-${range.from}_${range.to}`, t(lang, 'Günlük özet'), inCurrency(columns, currency), rows, { from: range.from, to: range.to, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: rows.length });
   }
 
   /** Bir şube-günün dökümü: ciro (kalem kalem), giderler, diğer ödemeler, kapanış. */
@@ -278,6 +284,7 @@ export class FinanceReportsService {
       const day = mustDay(q.businessDate);
       const lines = await paymentLines(tx, access.accountId, branch.businessId);
       const revenue = await revenueDays(tx, [branch], day, day, access.moduleEnabled('SALES'));
+      const { currency } = oneMoney([branch], revenue.till);
       const key = dayKey(branch.id, day);
       const resolved = revenue.of(branch.id, day);
       const system = systemByLine(lines, revenue.till.get(key), revenue.manual.get(key));
@@ -327,6 +334,7 @@ export class FinanceReportsService {
         };
       }
       return {
+        currency,
         branchId: branch.id,
         branchName: branch.name,
         businessDate: day,
@@ -419,6 +427,7 @@ export class FinanceReportsService {
         : [];
       const salesOn = access.moduleEnabled('SALES');
       const revenue = await revenueDays(tx, branches, range.from, range.to, salesOn);
+      const { currency } = oneMoney(branches, revenue.till);
       const revenueOf = new Map<string, number>();
       // s-finans: gelirin kaynağa göre kırılımı. Ciro günü tek kaynaktan sayılır
       // (kasa verisi varsa o, yoksa elle ciro); cari tahsilatı ciroya eklenmez, ayrı katmandır.
@@ -472,7 +481,7 @@ export class FinanceReportsService {
       // k4-muhasebe 41: önceki eş uzunluktaki döneme göre kaynak bazında değişim (tutar ve yüzde).
       const days = Math.round((Date.parse(`${range.to}T00:00:00Z`) - Date.parse(`${range.from}T00:00:00Z`)) / 86_400_000) + 1;
       const previousRange = { from: addDays(range.from, -days), to: addDays(range.from, -1) };
-      const previousSources = await this.revenueSourceTotals(tx, branches, previousRange.from, previousRange.to, salesOn);
+      const previousSources = await this.revenueSourceTotals(tx, branches, previousRange.from, previousRange.to, salesOn, currency);
       const total = buckets.reduce((a, b) => a + b.total, 0);
       const totalRevenue = buckets.reduce((a, b) => a + (b.revenue ?? 0), 0);
       const categories = [...catAcc.entries()]
@@ -482,6 +491,7 @@ export class FinanceReportsService {
         })
         .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'tr'));
       return {
+        currency,
         from: range.from,
         to: range.to,
         groupBy: size,
@@ -493,7 +503,7 @@ export class FinanceReportsService {
         revenueSourceLabels: { till: 'Satış ekranı', manual: 'Elle girilen ciro', collection: 'Cari tahsilat' },
         previousRange,
         previousRevenueSources: previousSources,
-        revenueSourceChanges: revenueSourceChanges(revenueSources, previousSources),
+        revenueSourceChanges: previousSources && revenueSourceChanges(revenueSources, previousSources),
       };
     });
   }
@@ -519,17 +529,19 @@ export class FinanceReportsService {
     const T = r.total;
     const S = r.revenueSources;
     const footer = [t(lang, 'Toplam'), T.revenue / 100, S.till / 100, S.manual / 100, S.collection / 100, T.amount / 100, T.manual / 100, T.recurring / 100, T.closing / 100, T.invoice / 100, T.ratioPct];
-    return tableFile(q.format, `gelir-gider-${r.from}_${r.to}`, t(lang, 'Gelir ve gider'), columns, r.buckets, { from: r.from, to: r.to, groupBy: r.groupBy, businessId: q.businessId ?? null, branchId: q.branchId ?? null }, footer);
+    return tableFile(q.format, `gelir-gider-${r.from}_${r.to}`, t(lang, 'Gelir ve gider'), inCurrency(columns, r.currency), r.buckets, { from: r.from, to: r.to, groupBy: r.groupBy, businessId: q.businessId ?? null, branchId: q.branchId ?? null }, footer);
   }
 
   /**
    * Bir aralıkta gelirin kaynağa göre toplamı; `expenseChart` ile aynı kural:
    * ciro günü tek kaynaktan (kasa verisi varsa o, yoksa elle ciro), cari tahsilatı ayrı.
+   * Dönem başka para birimindeyse karşılaştırılmaz, null döner.
    */
-  private async revenueSourceTotals(tx: Tx, branches: FinBranch[], from: string, to: string, salesOn: boolean): Promise<RevenueSourceTotals> {
+  private async revenueSourceTotals(tx: Tx, branches: FinBranch[], from: string, to: string, salesOn: boolean, currency: string | null): Promise<RevenueSourceTotals | null> {
     const out: RevenueSourceTotals = { till: 0, manual: 0, collection: 0 };
     if (!branches.length) return out;
     const revenue = await revenueDays(tx, branches, from, to, salesOn);
+    if ([...revenue.till.values()].some((d) => d.currencies?.some((c) => c !== currency))) return null;
     for (const k of new Set([...revenue.till.keys(), ...revenue.manual.keys()])) {
       const [branchId, day] = k.split('|');
       const r = revenue.of(branchId, day);
@@ -562,8 +574,9 @@ export class FinanceReportsService {
     // u-rapor-satis (44): kapanışı gönderilmiş/onaylanmış günlerin kasa açığı/fazlası (gün raporuyla aynı hesap).
     const submitted = closings.filter((c) => c.status === 'SUBMITTED' || c.status === 'APPROVED');
     const diffOf = new Map<string, { diff: number | null; verdict: string }>();
+    const revenue = await revenueDays(tx, branches, range.from, range.to, access.moduleEnabled('SALES'));
+    const { currency } = oneMoney(branches, revenue.till);
     if (submitted.length) {
-      const revenue = await revenueDays(tx, branches, range.from, range.to, access.moduleEnabled('SALES'));
       const expenses = await expenseDays(tx, ids, range.from, range.to);
       const settings = await settingsOf(tx, ids);
       for (const c of submitted) {
@@ -631,14 +644,14 @@ export class FinanceReportsService {
         dayDiff: diffOf.get(dayKey(e.branchId, dayOf(e.businessDate)))?.diff ?? null,
       };
     });
-    return { range, items, byClosing };
+    return { range, items, byClosing, currency };
   }
 
   /** Kasadan ödenen giderler (kasa kapanışına giren giderler): gider, tutar, tarih. */
   closingExpenses(access: Access, q: RangeQueryDto) {
     requireAny(access, ['FINANCE_VIEW']);
     return this.db.run(access, async (tx) => {
-      const { range, items, byClosing } = await this.closingExpenseRows(tx, access, q);
+      const { range, items, byClosing, currency } = await this.closingExpenseRows(tx, access, q);
       const byCategory = new Map<string, { name: string; amount: number; count: number }>();
       for (const i of items) {
         const c = byCategory.get(i.categoryName) ?? { name: i.categoryName, amount: 0, count: 0 };
@@ -659,6 +672,7 @@ export class FinanceReportsService {
       }
       const total = items.reduce((a, i) => a + i.amount, 0);
       return {
+        currency,
         from: range.from,
         to: range.to,
         items,
@@ -674,7 +688,7 @@ export class FinanceReportsService {
 
   async closingExpensesExport(access: Access, q: RangeQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, ['FINANCE_VIEW']);
-    const { range, items } = await this.db.run(access, (tx) => this.closingExpenseRows(tx, access, q));
+    const { range, items, currency } = await this.db.run(access, (tx) => this.closingExpenseRows(tx, access, q));
     type R = (typeof items)[number];
     const columns: CsvColumn<R>[] = [
       { header: t(lang, 'Tarih'), value: (r) => r.businessDate },
@@ -688,7 +702,7 @@ export class FinanceReportsService {
       { header: t(lang, 'Günün kasa farkı (TL)'), value: (r) => (r.dayDiff === null ? '' : r.dayDiff / 100) },
     ];
     const rows = [...items].reverse();
-    return exportFile(q.format, `kasa-kapanis-giderleri-${range.from}_${range.to}`, t(lang, 'Kasa giderleri'), columns, rows, { from: range.from, to: range.to, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: rows.length });
+    return exportFile(q.format, `kasa-kapanis-giderleri-${range.from}_${range.to}`, t(lang, 'Kasa giderleri'), inCurrency(columns, currency), rows, { from: range.from, to: range.to, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: rows.length });
   }
 
   // -------------------------------------------------------------------------
@@ -720,6 +734,7 @@ export class FinanceReportsService {
       const { branches, range, today } = await this.scope(tx, access, q, size === 'day' ? 30 : 365);
       const ids = branches.map((b) => b.id);
       const revenue = await revenueDays(tx, branches, range.from, range.to, access.moduleEnabled('SALES'));
+      const { currency } = oneMoney(branches, revenue.till);
       // Sabit maliyet ödemesinden oluşan giderler "sabit maliyet" satırında sayılır; burada yalnızca diğerleri.
       const expenseRows = ids.length
         ? await tx.expense.groupBy({
@@ -744,7 +759,7 @@ export class FinanceReportsService {
             _sum: { amount: true },
           })
         : [];
-      return { branches, range, today, revenue, expenseRows, occurrences, others };
+      return { branches, range, today, revenue, currency, expenseRows, occurrences, others };
     });
     const { branches, range, today } = base;
     const ids = new Set(branches.map((b) => b.id));
@@ -756,7 +771,7 @@ export class FinanceReportsService {
     let staff: 'OK' | 'NO_PERMISSION' | 'PARTIAL' | 'UNAVAILABLE' = 'NO_PERMISSION';
     if (access.has('PAYROLL_VIEW') && branches.length) {
       try {
-        const r = await this.labor.report(access, { from: range.from, to: range.to, groupBy: 'day', ...(q.businessId ? { businessId: q.businessId } : {}) }, this.now());
+        const r = await this.labor.report(access, { from: range.from, to: range.to, groupBy: 'day', ...(q.businessId ? { businessId: q.businessId } : {}) }, this.now(), { allBusinesses: true });
         const covered = new Set<string>();
         for (const p of r.periods) {
           for (const b of p.branches) {
@@ -846,6 +861,7 @@ export class FinanceReportsService {
     };
     const p = profitOf(totals);
     return {
+      currency: base.currency,
       from: range.from,
       to: range.to,
       today,
@@ -890,6 +906,6 @@ export class FinanceReportsService {
       // Eksik maliyet dosyada da söylenir: oranın neden boş, kârın neden yüksek olabileceği anlaşılsın.
       { header: t(lang, 'Personel maliyeti durumu'), value: () => staffNote },
     ];
-    return exportFile(q.format, `tahmini-kar-${r.from}_${r.to}`, t(lang, 'Tahmini kâr'), columns, r.rows, { from: r.from, to: r.to, groupBy: r.groupBy, spread: r.spread, businessId: q.businessId ?? null, branchId: q.branchId ?? null });
+    return exportFile(q.format, `tahmini-kar-${r.from}_${r.to}`, t(lang, 'Tahmini kâr'), inCurrency(columns, r.currency), r.rows, { from: r.from, to: r.to, groupBy: r.groupBy, spread: r.spread, businessId: q.businessId ?? null, branchId: q.branchId ?? null });
   }
 }

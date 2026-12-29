@@ -9587,6 +9587,12 @@ model PosOption {
   taxRateBp  Int?      @map("tax_rate_bp")
   /// Boyun çarpanı, binde (1500 = 1,5 porsiyon). Boşsa boy yalnız fark ekler.
   multiplierMilli Int?  @map("multiplier_milli")
+  /// false: hesap fişine yazılmaz (yalnız ücretsiz seçenekte; ücretli hep yazılır).
+  printBill    Boolean @default(true) @map("print_bill")
+  /// false: mutfak fişine yazılmaz; mutfak ekranında görünür.
+  printKitchen Boolean @default(true) @map("print_kitchen")
+  /// Görselin dosya anahtarı; boşsa kategoriden gelen seçenek ürününün görselini gösterir.
+  imageKey     String? @map("image_key")
 
   account Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
   group   PosOptionGroup @relation(fields: [accountId, groupId], references: [accountId, id], onDelete: Cascade)
