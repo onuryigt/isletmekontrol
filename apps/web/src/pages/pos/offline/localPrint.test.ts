@@ -546,6 +546,21 @@ describe('kesintide paylı kapanış', () => {
     expect(jobs.map(job => job.kind)).toEqual(['DRAWER']);
   });
 
+  it('önceki satırlar ödenen tutarı aşsa bile farklı birimi özetin arkasında gizlemez', () => {
+    const sale = ticket({ paidTotal: 10000, payments: [
+      { name: 'Nakit', amount: 10000, paymentCurrency: 'USD' },
+      { name: 'Kart', amount: 10000, paymentCurrency: 'EUR' },
+    ] });
+    const jobs = receiptJobs(kit(), 'ozet', sale, rows, [{ ...last[0], paymentCurrency: 'USD' }], 'Mine', true);
+    expect(jobs).toEqual([]);
+  });
+
+  it('adisyonun kayıtlı birimi ödeme ile çelişiyorsa fişi erteler', () => {
+    const sale = ticket({ currency: 'EUR', paidTotal: 10000 });
+    const jobs = receiptJobs(kit(), 'kayit', sale, rows, [{ ...last[0], paymentCurrency: 'USD' }], 'Mine', true);
+    expect(jobs).toEqual([]);
+  });
+
   it('ilk nakdi ve son kartı ayrı gösterir, eski nakit çekmeceyi yeniden açmaz', () => {
     const sale = ticket({ paidTotal: 10000, payments: [
       { name: 'İlk nakit', amount: 10000, openDrawer: true, status: 'SUCCESS' },

@@ -91,6 +91,7 @@ export interface LocalLine {
 }
 
 export interface LocalTicket {
+  currency?: string | null;
   id: string;
   number: number;
   tempNumber?: number | null;
@@ -300,10 +301,8 @@ export function localTaxes(t: LocalTicket, lines: LocalLine[]): BillReceiptData[
 }
 
 // Yalnız yeni tahsilat yazıcı ve çekmeceyi tetikler. Öncekiler sadece fişin içeriğidir.
-function priorPayments(t: LocalTicket): LocalPayment[] {
-  const paid = t.paidTotal ?? 0;
+function priorPayments(paid: number, rows: LocalPayment[]): LocalPayment[] {
   if (!paid) return [];
-  const rows = (t.payments ?? []).filter(p => (p.status == null || p.status === 'SUCCESS') && p.amount > 0);
   const known = rows.reduce((n, p) => n + p.amount, 0);
   // İkinci kasaya önceki ödeme yöntemleri iletilmez. Toplamı kasadaki son yönteme yazma.
   if (known > paid) return [{ name: 'Önceki ödemeler', amount: paid }];
@@ -329,7 +328,7 @@ export function receiptJobs(kit: PrintKit, opId: string, t: LocalTicket, lines: 
   return receiptPlan(kit, opId, t, lines, payments, staffName, closes, now).jobs;
 }
 
-function receiptPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: LocalLine[], payments: LocalPayment[], staffName: string, closes: boolean, now: Date, earlier: readonly OutboxEntry[] = []) {
+export function receiptPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: LocalLine[], payments: LocalPayment[], staffName: string, closes: boolean, now: Date, earlier: readonly OutboxEntry[] = []) {
   const v = values(kit);
   const channel = channelOf(t);
   const drawer = kit.paymentDrawer && payments.some((p) => p.openDrawer && p.amount > 0);
@@ -338,8 +337,10 @@ function receiptPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: LocalLi
   const on = closes && (channel === 'DINE_IN' ? v.printOnCloseTable : v.printOnCloseQuick) && payments.some((p) => p.printReceipt !== false);
   const paid = (t.paidTotal ?? 0) + payments.reduce((s, p) => s + p.amount, 0);
   // Yazıcı paketi menüden eski olabilir. Farklı birimleri tek fişte toplama.
-  const rows = [...priorPayments(t), ...payments];
-  const codes = new Set(rows.flatMap(p => p.paymentCurrency == null ? [] : [p.paymentCurrency]));
+  // Tutar tutmazsa önceki satırlar fişte özetlenir. Birimleri özetlemeden önce karşılaştır.
+  const prior = t.paidTotal ? (t.payments ?? []).filter(p => (p.status == null || p.status === 'SUCCESS') && p.amount > 0) : [];
+  const codes = new Set([...prior, ...payments].flatMap(p => p.paymentCurrency == null ? [] : [p.paymentCurrency]));
+  if (t.currency != null) codes.add(t.currency);
   // Yerel adisyon görünümündeki eski ödeme satırları birim taşımayabilir.
   for (const e of earlier) {
     if (e.ticketId === t.id && e.cmd?.type === 'PAY' && e.paymentCurrency != null) codes.add(e.paymentCurrency);
@@ -347,6 +348,7 @@ function receiptPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: LocalLi
   const currency = recordedCurrency(codes.size ? [...codes][0] : kit.currency);
   const deferred = on && (!currency || codes.size > 1 || !!t.localReceiptDeferred || !!t.pendingTotal || (t.paidTotal != null && paid !== t.total));
   if (on && !deferred && currency) {
+    const rows = [...priorPayments(t.paidTotal ?? 0, prior), ...payments];
     const grouping = printGrouping(kit, lines);
     const data: BillReceiptData = {
       kind: 'RECEIPT',

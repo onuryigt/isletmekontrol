@@ -1681,6 +1681,21 @@ describe('§24: ikinci kasadan kesintide nakit (ana kasaya önce sorulur)', () =
     } finally { render.mockRestore(); }
   });
 
+  it('ana kasa farklı birimdeki adisyonun fişini basmaz ve sessizce geçmez', async () => {
+    const k = await kitchenPair({ waitForever: false, paymentCurrency: 'USD' });
+    saveKit(billKit(), k.hub.store);
+    const sale = { ...cloudTicket('fark'), currency: 'EUR' };
+    k.hub.engine.noteTicket(sale);
+    k.client.engine.noteTicket(sale);
+    await k.client.link.slow();
+    const draft = payEntry('fark', 30000, 30000);
+    expect((await take(k, draft, [])).kind).toBe('accepted');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await k.hub.link.fast();
+    expect(k.till.jobs.flat()).toEqual([]);
+    expect(k.notes.hub.join(' ')).toMatch(/Kapanış fişi basılamadı/);
+  });
+
   it('yazıcısı olmayan ikinci kasanın fişini ana kasa basar (çekmeceyi açmaz); işaret iki kayda da yazılır, buluta bir kez', async () => {
     const k = await kitchenPair({ waitForever: false });
     saveKit(billKit(), k.hub.store);
