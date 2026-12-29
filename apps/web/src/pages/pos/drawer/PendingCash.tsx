@@ -10,7 +10,7 @@ const touch = { minHeight: 48 } as const;
 
 export function cashKind(kind: string, t: Translate) {
   const names: Record<string, string> = {
-    IN: t('Para girişi', 'Cash in'), OUT: t('Para çıkışı', 'Cash out'), DROP: t('Ara çekim', 'Cash drop'),
+    TRANSFER: t('Kasa aktarımı', 'Cash transfer'), IN: t('Para girişi', 'Cash in'), OUT: t('Para çıkışı', 'Cash out'), DROP: t('Ara çekim', 'Cash drop'),
     OPEN: t('Kasa açılışı', 'Opening'), HANDOVER: t('Vardiya devri', 'Handover'),
     EXPENSE: t('Gider', 'Expense'), EXPENSE_EDIT: t('Gider düzeltildi', 'Expense edited'),
     EXPENSE_DELETE: t('Gider silindi', 'Expense removed'),

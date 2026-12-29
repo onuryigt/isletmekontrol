@@ -704,6 +704,7 @@ const words: Record<string, [string, string, string, string, string, string]> = 
   "Cash in": ["Geld in kas", "Внесение наличных", "Kassaga kirim", "Wpłata do kasy", "Intrare numerar", "Uplata u kasu"],
   "Cash out": ["Geld uit kas", "Выдача наличных", "Kassadan chiqim", "Wypłata z kasy", "Ieșire numerar", "Isplata iz kase"],
   "Cash drop": ["Afstorten", "Инкассация", "Inkassatsiya", "Odprowadzenie gotówki", "Retragere intermediară", "Izdvajanje gotovine"],
+  "Cash transfer": ["Kasoverdracht", "Перевод между кассами", "Kassalararo o‘tkazma", "Przesunięcie między kasami", "Transfer între case", "Prenos između kasa"],
   "Opening": ["Kassaopening", "Открытие кассы", "Kassani ochish", "Otwarcie kasy", "Deschiderea casei", "Otvaranje kase"],
   "Handover": ["Overdracht", "Передача смены", "Smenani topshirish", "Przekazanie zmiany", "Predarea turei", "Primopredaja smene"],
   "Expense": ["Uitgave", "Расход", "Xarajat", "Wydatek", "Cheltuială", "Trošak"],
