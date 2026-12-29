@@ -103,6 +103,8 @@ import { prepareLanguage } from '../i18n/language';
 import { visibleClosed } from './closed-visibility';
 import { assertTicketsVisible, OWNER_FIELDS, publicTickets, seesAllTickets, seesTicket, ticketOwner, visibleTickets } from './ticket-visibility';
 import { tmsg } from '../i18n/msg';
+import { currencyCode } from '../sales/currency';
+import { assertOperationOpen, lockOperation } from './operation-close';
 
 /** Aynı kapatılmış kimlik için saklanan en çok geç ödeme kaydı (gönderen ve tutar başına bir satır). */
 const LATE_PAY_LIMIT = 5;
@@ -133,6 +135,29 @@ export async function withSaleCurrency<T extends Pick<TicketRow, 'status' | 'sal
 /** Satışı yazılmış adisyonda satışın kayıtlı birimi; satışı yoksa boş (kasanınki geçerli). */
 export const saleCurrencyOf = async (tx: Tx, t: { saleId: string | null }): Promise<string | undefined> =>
   t.saleId ? (await tx.sale.findUnique({ where: { id: t.saleId }, select: { currency: true } }))?.currency : undefined;
+
+const openingOf = async (tx: Tx, ticketId: string) =>
+  (await tx.posTicketEvent.findFirst({ where: { ticketId, type: 'OPEN' }, select: { payload: true } }))?.payload as { by?: string; currency?: string } | null | undefined;
+
+/** Fişsiz iade ve adisyonsuz zayinin kayıtlı birimi. Zayi geri alınınca satışı silinir; o yüzden önce açılış olayına bakılır. */
+const looseCurrency = async (tx: Tx, ticketId: string, saleId: string | null): Promise<string | null> =>
+  (await openingOf(tx, ticketId))?.currency ?? (await saleCurrencyOf(tx, { saleId })) ?? null;
+
+/**
+ * İşletmenin birimi, işlem bitene kadar değişemeyecek biçimde. Oturumdaki birim işlemden önce okunmuştur;
+ * kasiyerin gördüğü tutar başka birimdeyse yazmadan 409 verilir.
+ */
+async function currentCurrency(tx: Tx, ctx: StaffCtx, expected?: string): Promise<StaffCtx> {
+  const [row] = await tx.$queryRaw<{ currency: string }[]>(Prisma.sql`SELECT currency FROM businesses WHERE id = ${ctx.businessId}::uuid FOR SHARE`);
+  const currency = currencyCode(row?.currency ?? ctx.currency);
+  if (expected && expected !== currency) {
+    throw new ConflictException({
+      statusCode: 409, code: 'POS_CURRENCY_CHANGED', currency, expectedCurrency: expected,
+      message: tmsg('Para birimi {eski} yerine {yeni} oldu. Tutarı kontrol edip yeniden deneyin.', { eski: expected, yeni: currency }),
+    });
+  }
+  return { ...ctx, currency };
+}
 
 type LineRow = TicketRow['lines'][number];
 
@@ -837,27 +862,43 @@ export class PosTicketsService {
     return true;
   }
 
+  private async wasteResult(tx: Tx, ticketId: string, duplicate: boolean) {
+    const t = await tx.posTicket.findUniqueOrThrow({ where: { id: ticketId }, select: { id: true, number: true, saleId: true } });
+    const events = await tx.posTicketEvent.findMany({ where: { ticketId, type: 'WASTE_LINE' }, orderBy: { createdAt: 'asc' }, select: { amount: true, createdAt: true } });
+    return { ticketId: t.id, number: t.number, count: events.length, amount: events.reduce((a, e) => a + (e.amount ?? 0), 0), currency: await looseCurrency(tx, t.id, t.saleId), undoUntil: new Date(events[0].createdAt.getTime() + MOVE_UNDO_MS), duplicate };
+  }
+
+  /** Adisyonda fişsiz iade yoksa null. */
+  private async looseRefundResult(tx: Tx, ticketId: string, duplicate: boolean) {
+    const r = await tx.posRefund.findFirst({ where: { ticketId, kind: LOOSE_REFUND }, include: { ticket: { select: { number: true } } } });
+    if (!r) return null;
+    return { ticketId, number: r.ticket.number, refundId: r.id, saleId: r.saleId, amount: r.amount, currency: await looseCurrency(tx, ticketId, r.saleId), restock: r.restock, lines: r.lines, payments: r.payments, duplicate };
+  }
+
+  /** İşlem durumu sorgusu için: adisyonsuz zayi ya da fişsiz iadeyse kendi ucunun yanıtı, değilse null. */
+  async looseResult(tx: Tx, ticketId: string, type: string) {
+    if (type === 'REFUND') return this.looseRefundResult(tx, ticketId, true);
+    return type === 'WASTE_LINE' && (await openingOf(tx, ticketId))?.by === 'WASTE' ? this.wasteResult(tx, ticketId, true) : null;
+  }
+
   /**
    * Adisyon açmadan zayi: kırılan ya da dökülen ürün. Arkada numaralı bir adisyon açılır, ürünler zayi edilir ve
    * adisyon aynı işlemde kapanır; böylece reçete düşümü, onay, rol sınırı ve raporlar adisyondaki zayiyle aynı işler.
    * Mutfağa bir şey gitmez.
    */
-  async waste(ctx: StaffCtx, dto: WasteEntryDto) {
-    if (dto.approval?.membershipId === ctx.membershipId) throw bad('POS_APPROVER_SELF', tmsg('Kendi işleminizi onaylayamazsınız; başka bir yetkili PIN girmeli.'));
-    const approver = dto.approval ? await verifyPin(this.db, ctx, dto.approval.membershipId, dto.approval.pin, 'WASTE_LINE', null) : null;
-    const view = async (tx: Tx, ticketId: string, duplicate: boolean) => {
-      const t = await tx.posTicket.findUniqueOrThrow({ where: { id: ticketId }, select: { id: true, number: true } });
-      const events = await tx.posTicketEvent.findMany({ where: { ticketId, type: 'WASTE_LINE' }, orderBy: { createdAt: 'asc' }, select: { amount: true, createdAt: true } });
-      return { ticketId: t.id, number: t.number, count: events.length, amount: events.reduce((a, e) => a + (e.amount ?? 0), 0), undoUntil: new Date(events[0].createdAt.getTime() + MOVE_UNDO_MS), duplicate };
-    };
-    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+  async waste(session: StaffCtx, dto: WasteEntryDto) {
+    if (dto.approval?.membershipId === session.membershipId) throw bad('POS_APPROVER_SELF', tmsg('Kendi işleminizi onaylayamazsınız; başka bir yetkili PIN girmeli.'));
+    const approver = dto.approval ? await verifyPin(this.db, session, dto.approval.membershipId, dto.approval.pin, 'WASTE_LINE', null) : null;
+    return this.db.run({ accountId: session.accountId }, async (tx) => {
       // Aynı istek aynı anda iki kez gelirse ikincisi ilkinin sonucunu bekleyip onu alır.
-      await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-open:${ctx.accountId}:${dto.clientOpId.toLowerCase()}`}, 0))`);
-      const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true, type: true } });
+      await lockOperation(tx, session.accountId, dto.clientOpId);
+      const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: session.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true, type: true } });
       if (seen) {
         assertSameOperation(seen, 'WASTE_LINE');
-        return view(tx, seen.ticketId, true);
+        return this.wasteResult(tx, seen.ticketId, true);
       }
+      await assertOperationOpen(tx, session.accountId, dto.clientOpId);
+      const ctx = await currentCurrency(tx, session, dto.expectedCurrency);
       const cfg = await this.settingsFor(tx, ctx);
       if (!canSell(cfg.role)) throw roleError(cfg.role, 'satış yapamaz');
       const number = await this.nextNumber(tx, ctx.branchId);
@@ -867,7 +908,7 @@ export class PosTicketsService {
         openedByMembershipId: ctx.membershipId, openedByName: ctx.staffName, waiterMembershipId: ctx.membershipId, waiterName: ctx.staffName,
         ...this.lease(ctx, new Date()), lockSince: new Date(),
       } });
-      await this.writeTicketEvent(tx, ctx, id, 1, { clientOpId: null, type: 'OPEN', payload: { orderType: 'TAKEAWAY', by: 'WASTE' } });
+      await this.writeTicketEvent(tx, ctx, id, 1, { clientOpId: null, type: 'OPEN', payload: { orderType: 'TAKEAWAY', by: 'WASTE', currency: currencyCode(ctx.currency) } });
       // Satış saati dolmuş, tükenmiş ya da günlük sınırı bitmiş ürün de zayi edilebilir.
       const effects = { menu: false, waste: new Map<string, number>() };
       const lineIds = new Set<string>();
@@ -883,7 +924,7 @@ export class PosTicketsService {
         this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: null, version });
         if (effects.menu) this.events.publish(ctx.branchId, { type: 'menu' });
       });
-      return view(tx, id, false);
+      return this.wasteResult(tx, id, false);
     });
   }
 
@@ -891,21 +932,20 @@ export class PosTicketsService {
    * Fişsiz iade: asıl adisyon bulunamadığında ürün ve yöntem seçilir. Arkada numaralı bir adisyon açılır,
    * iade ona yazılır ve adisyon aynı işlemde kapanır; satış kaydında yalnız iade fişi görünür.
    */
-  async looseRefund(ctx: StaffCtx, dto: LooseRefundDto) {
-    if (dto.approval?.membershipId === ctx.membershipId) throw bad('POS_APPROVER_SELF', tmsg('Kendi işleminizi onaylayamazsınız; başka bir yetkili PIN girmeli.'));
-    const approver = dto.approval ? await verifyPin(this.db, ctx, dto.approval.membershipId, dto.approval.pin, 'REFUND', null) : null;
-    const view = async (tx: Tx, ticketId: string, duplicate: boolean) => {
-      const r = await tx.posRefund.findFirst({ where: { ticketId, kind: LOOSE_REFUND }, include: { ticket: { select: { number: true } } } });
-      if (!r) throw new ConflictException({ statusCode: 409, code: 'POS_OPERATION_CONFLICT', message: 'İşlem kimliği başka bir işlemde kullanılmış. Tekrar denemeden önce adisyonu ve ödemeleri kontrol edin.' });
-      return { ticketId, number: r.ticket.number, refundId: r.id, saleId: r.saleId, amount: r.amount, restock: r.restock, lines: r.lines, payments: r.payments, duplicate };
-    };
-    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
-      await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-open:${ctx.accountId}:${dto.clientOpId.toLowerCase()}`}, 0))`);
-      const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true, type: true } });
+  async looseRefund(session: StaffCtx, dto: LooseRefundDto) {
+    if (dto.approval?.membershipId === session.membershipId) throw bad('POS_APPROVER_SELF', tmsg('Kendi işleminizi onaylayamazsınız; başka bir yetkili PIN girmeli.'));
+    const approver = dto.approval ? await verifyPin(this.db, session, dto.approval.membershipId, dto.approval.pin, 'REFUND', null) : null;
+    return this.db.run({ accountId: session.accountId }, async (tx) => {
+      await lockOperation(tx, session.accountId, dto.clientOpId);
+      const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: session.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true, type: true } });
       if (seen) {
         assertSameOperation(seen, 'REFUND');
-        return view(tx, seen.ticketId, true);
+        const done = await this.looseRefundResult(tx, seen.ticketId, true);
+        if (!done) throw new ConflictException({ statusCode: 409, code: 'POS_OPERATION_CONFLICT', message: 'İşlem kimliği başka bir işlemde kullanılmış. Tekrar denemeden önce adisyonu ve ödemeleri kontrol edin.' });
+        return done;
       }
+      await assertOperationOpen(tx, session.accountId, dto.clientOpId);
+      const ctx = await currentCurrency(tx, session, dto.expectedCurrency);
       const cfg = await this.settingsFor(tx, ctx);
       if (!canSell(cfg.role)) throw roleError(cfg.role, 'satış yapamaz');
       await assertLooseRefund({ tx, ctx, settings: cfg.settings, role: cfg.role });
@@ -915,7 +955,7 @@ export class PosTicketsService {
         accountId: ctx.accountId, businessId: ctx.businessId, branchId: ctx.branchId, terminalId: ctx.terminalId, number, orderType: 'TAKEAWAY',
         openedByMembershipId: ctx.membershipId, openedByName: ctx.staffName, waiterMembershipId: ctx.membershipId, waiterName: ctx.staffName,
       } });
-      await this.writeTicketEvent(tx, ctx, id, 1, { clientOpId: null, type: 'OPEN', payload: { orderType: 'TAKEAWAY', by: 'LOOSE_REFUND' } });
+      await this.writeTicketEvent(tx, ctx, id, 1, { clientOpId: null, type: 'OPEN', payload: { orderType: 'TAKEAWAY', by: 'LOOSE_REFUND', currency: currencyCode(ctx.currency) } });
       const effects = { menu: false, floor: false, others: [], returned: true };
       for (const item of dto.items) {
         await this.addItem(tx, ctx, await this.load(tx, ctx, id), { type: 'ADD_ITEM', clientOpId: randomUUID(), version: 1, menuItemId: item.menuItemId, quantity: item.quantity, options: item.options, components: item.components, note: item.note, unitPrice: item.unitPrice }, effects);
@@ -928,7 +968,7 @@ export class PosTicketsService {
       // Satış olmadığı için adisyonun kendi satış kaydı yazılmaz; iptal edilmiş adisyon sayısına da girmez.
       const { version } = await this.commit(tx, ctx, await this.load(tx, ctx, id), { status: 'CANCELLED', closedAt: now, closedByName: ctx.staffName, cancelReason: 'Fişsiz iade', refundedTotal: payload.amount, ...NO_LOCK }, { clientOpId: dto.clientOpId, type: 'REFUND', payload, amount: env.event.amount, approvalId: env.event.approvalId }, false, 'NEVER');
       onCommit(() => this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: null, version }));
-      return view(tx, id, false);
+      return (await this.looseRefundResult(tx, id, false))!;
     });
   }
 
@@ -939,8 +979,9 @@ export class PosTicketsService {
       const t = await this.load(tx, ctx, id);
       const events = await tx.posTicketEvent.findMany({ where: { ticketId: id, type: { in: ['OPEN', 'WASTE_LINE', 'UNDO_REMOVE', 'DISCARD'] } }, orderBy: { createdAt: 'asc' } });
       if ((events.find((e) => e.type === 'OPEN')?.payload as { by?: string } | null)?.by !== 'WASTE') throw bad('POS_UNDO_INVALID', tmsg('Bu işlem geri alınamaz.'));
+      const currency = await looseCurrency(tx, id, t.saleId);
       const undone = events.filter((e) => e.type === 'UNDO_REMOVE');
-      if (undone.some((e) => e.clientOpId === dto.clientOpId)) return { ticketId: id, number: t.number, count: undone.length, duplicate: true };
+      if (undone.some((e) => e.clientOpId === dto.clientOpId)) return { ticketId: id, number: t.number, count: undone.length, currency, duplicate: true };
       if (undone.length) throw bad('POS_UNDO_INVALID', tmsg('Bu işlem zaten geri alındı.'));
       const wastes = events.filter((e) => e.type === 'WASTE_LINE');
       if (wastes.some((e) => e.membershipId !== ctx.membershipId)) throw new ForbiddenException({ statusCode: 403, code: 'POS_UNDO_NOT_YOURS', message: 'Yalnız işlemi yapan kişi geri alabilir.' });
@@ -957,7 +998,7 @@ export class PosTicketsService {
         this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: null, version });
         if (effects.menu) this.events.publish(ctx.branchId, { type: 'menu' });
       });
-      return { ticketId: id, number: t.number, count: wastes.length, duplicate: false };
+      return { ticketId: id, number: t.number, count: wastes.length, currency, duplicate: false };
     });
   }
 

@@ -247,7 +247,8 @@ describe('ürün satış raporunda maliyet', () => {
   });
 
   it('para birimi: avro işletme kendi biriminde, birimi değişen işletmede maliyet kullanılmaz, karışık satış 409', async () => {
-    const setCurrency = (currency: string) => api().patch(`/businesses/${A.businessId}`).send({ currency }).expect(200);
+    // Açık kasada panel birimi değiştirmez; eski karışık kayıt veritabanından kurulur.
+    const setCurrency = (currency: string) => k.db.query('UPDATE businesses SET currency = $2 WHERE id = $1', [A.businessId, currency]);
     await setCurrency('EUR');
     const other = await report();
     expect(other.currency).toBe('TRY');

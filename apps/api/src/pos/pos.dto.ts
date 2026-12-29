@@ -723,6 +723,8 @@ export class WasteEntryDto {
   @IsOptional() @Transform(trim) @IsString() @Length(1, 80) reason?: string;
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 200) reasonNote?: string | null;
   @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
+  /** Kasiyerin tutarı gördüğü birim; işletmeninki değiştiyse hiçbir şey yazılmaz. */
+  @IsOptional() @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value)) @Matches(/^[A-Z]{3}$/, { message: 'Para birimi üç harfli kod olmalı (TRY, EUR, USD).' }) expectedCurrency?: string;
 }
 
 /** Fişsiz iade: ürünler, para çıkan yöntem ve sebep. */

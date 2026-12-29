@@ -40,6 +40,9 @@ describe('dövizle ödeme', () => {
   it('işletmenin para birimi değişince eski kurlar kapanır; eski ekranın kaydı geri çevrilir', async () => {
     const at = async () => (await k.kit.api(k.A).get('/pos-admin/currency-rates').query({ businessId: k.A.businessId }).expect(200)).body;
     const currency = (code: string) => k.kit.api(k.A).patch(`/businesses/${k.A.businessId}`).send({ currency: code }).expect(200);
+    // Birim yalnız kasa kapalıyken değişir.
+    const till = (closedAt: Date | null) => k.db.query('UPDATE pos_drawer_sessions SET closed_at = $2 WHERE branch_id = $1', [k.A.branchId, closedAt]);
+    await till(new Date());
     await rates([{ code: 'EUR', rate: 44 }]);
     // Ad gibi başka bir alan ya da aynı birim kurlara dokunmaz.
     await currency('TRY');
@@ -62,6 +65,7 @@ describe('dövizle ödeme', () => {
     await currency('TRY');
     expect((await stale({ expectedRevision: empty }).expect(409)).body.code).toBe('POS_CURRENCY_RATES_STALE');
     expect((await at()).rates).toEqual([]);
+    await till(null);
   });
 
   it('kurlar panelden yazılır, satış ekranına gider; başka hesap ve kendi birimi geri çevrilir', async () => {

@@ -496,7 +496,8 @@ describe('satış ekranı iadesinde para birimi', () => {
     const first = await sold();
     const orphan = await sold();
     expect((await k.saleOf(first.id)).currency).toBe('TRY');
-    await k.kit.api(k.A).patch(`/businesses/${k.A.businessId}`).send({ currency: 'EUR' }).expect(200);
+    // Açık kasada panel birimi değiştirmez; eski karışık kayıt veritabanından kurulur.
+    await k.db.query(`UPDATE businesses SET currency = 'EUR' WHERE id = $1`, [k.A.businessId]);
     await refund(first);
     expect(await k.saleOf(`${first.id}:refund:1`)).toMatchObject({ type: 'RETURN', currency: 'TRY' });
     await k.db.query(`UPDATE pos_tickets SET sale_id = NULL WHERE id = $1`, [orphan.id]);

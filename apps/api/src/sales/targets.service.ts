@@ -54,7 +54,7 @@ import {
 } from './intraday';
 import { achievement, evaluateTarget, formatTl, localDayHour, targetOn, TargetStatus, weekdayIndex } from './targets';
 import { tmsg } from '../i18n/msg';
-import { moneyUnit, resolve, settingDiffers, storedCurrencies } from './currency';
+import { currencyCode, moneyUnit, resolve, settingDiffers, storedCurrencies } from './currency';
 
 const VIEW = 'SALES_VIEW';
 const MANAGE = 'SALES_MANAGE';
@@ -225,7 +225,7 @@ export class SalesTargetsService {
     return this.db.run(access, async (tx) => {
       const branches = await tx.branch.findMany({
         where: { AND: [where, { archivedAt: null, business: { archivedAt: null } }] },
-        include: { business: { select: { name: true, timezone: true } }, salesTarget: true },
+        include: { business: { select: { name: true, timezone: true, currency: true } }, salesTarget: true },
         orderBy: [{ business: { name: 'asc' } }, { name: 'asc' }],
       });
       const since = new Date(Date.now() - (RECENT_DAYS + 1) * DAY);
@@ -242,6 +242,16 @@ export class SalesTargetsService {
           })
         : [];
       const live = await liveBranchIds(tx, branches.map((b) => b.id), new Date());
+      // İşletmenin birimi değiştiyse önceki birimde satışı olan günlerin sonucu yeni birimle gösterilmez.
+      const other = branches.length
+        ? await tx.$queryRaw<{ key: string }[]>(Prisma.sql`
+            SELECT DISTINCT s.branch_id::text || ':' || to_char(s.business_date, 'YYYY-MM-DD') AS key
+            FROM sales s JOIN branches b ON b.id = s.branch_id JOIN businesses w ON w.id = b.business_id
+            WHERE s.branch_id = ANY(${branches.map((b) => b.id)}::uuid[]) AND s.business_date >= ${since.toISOString().slice(0, 10)}::date
+              AND upper(trim(s.currency)) <> upper(trim(w.currency))`)
+        : [];
+      const foreign = new Set(other.map((r) => r.key));
+      const sameUnit = (r: { branchId: string; day: Date }) => !foreign.has(`${r.branchId}:${r.day.toISOString().slice(0, 10)}`);
       return branches.map((b) => ({
         branchId: b.id,
         branchName: b.name,
@@ -249,9 +259,11 @@ export class SalesTargetsService {
         businessName: b.business.name,
         timeZone: b.timezone ?? b.business.timezone,
         canManage: access.coversBranch(MANAGE, { id: b.id, businessId: b.businessId }),
+        /** Hedefin, sonuçların ve uyarıların birimi. */
+        currency: currencyCode(b.business.currency),
         target: b.salesTarget ? toTargetView(b.salesTarget) : null,
         recent: results
-          .filter((r) => r.branchId === b.id)
+          .filter((r) => r.branchId === b.id && sameUnit(r))
           .slice(0, RECENT_DAYS)
           .map((r) => ({
             day: r.day.toISOString().slice(0, 10),
@@ -263,7 +275,7 @@ export class SalesTargetsService {
         /** Kasa bağlantısı son 7 günde veri gönderdi mi (gün içi uyarılar yalnızca bunda çalışır). */
         live: live.has(b.id),
         alerts: alerts
-          .filter((a) => a.branchId === b.id)
+          .filter((a) => a.branchId === b.id && sameUnit(a))
           .slice(0, 10)
           .map((a) => ({ day: a.day.toISOString().slice(0, 10), kind: a.kind, net: a.net, expected: a.expected, at: a.createdAt })),
       }));
@@ -330,14 +342,15 @@ export class SalesTargetsService {
     if (!where) throw new ForbiddenException('Satışları görme yetkiniz yok.');
     return tx.branch.findMany({
       where: { AND: [where, { archivedAt: null, business: { archivedAt: null } }] },
-      include: { business: { select: { name: true, timezone: true } }, salesTarget: true },
+      include: { business: { select: { name: true, timezone: true, currency: true } }, salesTarget: true },
       orderBy: [{ business: { name: 'asc' } }, { name: 'asc' }],
     });
   }
 
   /**
    * Hedefleri Excel'e aktarır. İkinci sayfada her şubenin son 4 haftadaki
-   * aynı günün gerçekleşen ortalama net cirosu (TL) yer alır.
+   * aynı günün gerçekleşen ortalama net cirosu, işletmenin para biriminde
+   * yer alır; başka birimdeki satış ortalamaya girmez.
    */
   async exportTargets(access: Access, now = new Date()) {
     return this.db.run(access, async (tx) => {
@@ -358,16 +371,16 @@ export class SalesTargetsService {
           SELECT EXTRACT(ISODOW FROM business_date)::int AS dow,
             (COALESCE(SUM(total - non_revenue_total) FILTER (WHERE type = 'SALE'), 0) - COALESCE(SUM(total - non_revenue_total) FILTER (WHERE type = 'RETURN'), 0))::float8 AS net
           FROM sales
-          WHERE branch_id = ${b.id}::uuid AND status = 'COMPLETED'
+          WHERE branch_id = ${b.id}::uuid AND status = 'COMPLETED' AND upper(trim(currency)) = ${currencyCode(b.business.currency)}
             AND sold_at >= (${from.toISOString()}::timestamptz AT TIME ZONE 'UTC')
             AND sold_at < (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC')
           GROUP BY 1`);
         const byDow = new Map(rows.map((r) => [Number(r.dow), Number(r.net)]));
-        actualRows.push([b.business.name, b.name, ...WEEKDAY_LABELS.map((_, i) => tl((byDow.get(i + 1) ?? 0) / 4))]);
+        actualRows.push([b.business.name, b.name, ...WEEKDAY_LABELS.map((_, i) => tl((byDow.get(i + 1) ?? 0) / 4)), moneyUnit(b.business.currency)]);
       }
       const body = buildXlsx([
         { name: 'Ciro hedefleri', rows: [EXPORT_HEADERS, ...targetRows], widths: [22, 22, 38, ...WEEKDAY_LABELS.map(() => 14), 18] },
-        { name: 'Son 4 hafta ortalaması', rows: [['İşletme', 'Şube', ...WEEKDAY_LABELS.map((d) => `${d} (TL)`)], ...actualRows], widths: [22, 22, ...WEEKDAY_LABELS.map(() => 14)] },
+        { name: 'Son 4 hafta ortalaması', rows: [['İşletme', 'Şube', ...WEEKDAY_LABELS, 'Para birimi'], ...actualRows], widths: [22, 22, ...WEEKDAY_LABELS.map(() => 14), 12] },
       ]);
       return { filename: `ciro-hedefleri-${now.toISOString().slice(0, 10)}.xlsx`, body, rows: branches.length };
     });

@@ -12,7 +12,8 @@ jest.setTimeout(120_000);
 describe('onay yazılarında para birimi', () => {
   let k: Pos5;
   const owner = () => k.kit.api(k.A);
-  const setCurrency = (currency: string) => owner().patch('/businesses/' + k.A.businessId).send({ currency }).expect(200);
+  // Açık kasada panel birimi değiştirmez (`CURRENCY_IN_USE`); kuraldan önce oluşmuş karışık günler veritabanından kurulur.
+  const setCurrency = (currency: string) => k.db.query('UPDATE businesses SET currency = $2 WHERE id = $1', [k.A.businessId, currency]);
   const paid = async () => (await k.kit.cmd(k.M(), await k.ticketWith(k.M(), [[k.items.buyuk, 1]]), { type: 'PAY', paymentMethodId: k.methods.cash.id })).ticket;
 
   beforeAll(async () => {

@@ -467,7 +467,7 @@ describe('Toplu katalog işleri', () => {
     const send = (q: object, as?: Person) => (as ? api(as) : api(A)).post('/pos/menu/scale-export/mail').send({ branchId: second, prefix: '27', format: 'csv', ...q });
     const me = (await db.query('SELECT email FROM users WHERE id = $1', [A.userId])).rows[0].email;
     expect((await api(A).get('/pos/menu/scale-export').query({ branchId: second, format: 'json' }).expect(200)).body).toMatchObject({ mailTo: me, currency: 'TRY' });
-    await api(A).patch('/businesses/' + A.businessId).send({ currency: 'EUR' }).expect(200);
+    await db.query(`UPDATE businesses SET currency = 'EUR' WHERE id = $1`, [A.businessId]);
     mail.sent.length = 0;
     expect((await send({}).expect(200)).body).toEqual({ to: me, items: 2 });
     expect(mail.sent).toHaveLength(1);
@@ -485,7 +485,7 @@ describe('Toplu katalog işleri', () => {
     // Dosyaya girecek ürün yoksa boş e-posta gitmez.
     expect((await api(B, B).post('/pos/menu/scale-export/mail').send({ branchId: B.branchId })).body.message).toBe('Dosyaya girecek ürün yok.');
     expect(mail.sent).toHaveLength(2);
-    await api(A).patch('/businesses/' + A.businessId).send({ currency: 'TRY' }).expect(200);
+    await db.query(`UPDATE businesses SET currency = 'TRY' WHERE id = $1`, [A.businessId]);
   });
 
   describe('kasada çok satanlar', () => {

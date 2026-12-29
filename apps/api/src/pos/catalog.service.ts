@@ -942,7 +942,7 @@ export class PosCatalogService {
       const [byArea, byType] = await Promise.all([areaPrices(tx, ctx.branchId), typePrices(tx, ctx.businessId)]);
       const rates = await tx.posCurrencyRate.findMany({ where: { businessId: ctx.businessId, active: true }, orderBy: { code: 'asc' } });
       const body = {
-        terminal: { id: ctx.terminalId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency },
+        terminal: { id: ctx.terminalId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency, acceptsExpectedCurrency: true },
         categories: categories.map((c) => ({ id: c.id, name: c.name, nameI18n: i18nOf(c.nameI18n), color: c.color, sortOrder: c.sortOrder, parentId: c.parentId && live.has(c.parentId) ? c.parentId : null, showOnPos: c.showOnPos && !draftOnly.has(c.id), kind: c.kind, imageUrl: imageUrlOf(c.imageKey), courseNo: c.courseNo ?? null })),
         items: sellable,
         topSellingItemIds: sellableTop(await topSellers(tx, ctx), sellable),

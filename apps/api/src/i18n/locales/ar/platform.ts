@@ -807,6 +807,9 @@ const sozluk: Record<string, string> = {
   "{adet} ürünün kodu, adı ve kg fiyatı ektedir. Dosyayı terazinin programına yükleyin.": "مرفق رموز {adet} من المنتجات وأسماؤها وأسعار الكيلوغرام. حمّل الملف في برنامج الميزان.",
   "{adet} ürün dosyaya giremedi; nedenlerini paneldeki terazi dosyası penceresinde görürsünüz.": "تعذّر إدراج {adet} من المنتجات؛ ترى الأسباب في نافذة ملف الميزان في اللوحة.",
   "E-posta gönderilemedi. Yeniden deneyin ya da dosyayı indirin.": "تعذّر إرسال البريد الإلكتروني. حاول مرة أخرى أو نزّل الملف.",
+  "Para birimi {eski} yerine {yeni} oldu. Tutarı kontrol edip yeniden deneyin.": "تغيّرت العملة من {eski} إلى {yeni}. تحقّق من المبلغ ثم أعد المحاولة.",
+  "Bu işlem kaydedilmeden kapatılmış. Gerekiyorsa yeniden girin.": "أُغلقت هذه العملية دون تسجيلها. أدخلها من جديد إذا لزم الأمر.",
+  "Para birimi açık hesap ya da açık kasa varken değişmez. Önce hesapları ve kasaları kapatın. Açık hesap: {hesap}, açık kasa: {kasa}.": "لا يمكن تغيير العملة مع وجود حسابات أو صناديق مفتوحة. أغلقها أولًا. الحسابات المفتوحة: {hesap}، الصناديق المفتوحة: {kasa}.",
 };
 
 export default sozluk;

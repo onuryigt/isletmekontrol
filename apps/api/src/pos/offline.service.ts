@@ -21,6 +21,7 @@ import { rejectedValue, saveableCopy } from '../common/unsaveable-value';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { relayMarkStorage } from '../db/request-context';
 import { tmsg } from '../i18n/msg';
+import { lockOperation, OP_CLOSED, operationClosed } from './operation-close';
 import { tillRefusal } from './drawer/rules';
 import { AbandonPaymentDto, CashDiffDto, QueueStatusDto, ReplayDto, ReplayOpDto, SyncReportDto } from './offline.dto';
 import { clampRequestedAt } from './approvals';
@@ -777,7 +778,7 @@ export class PosOfflineService {
       const cashDiff = diffView(diff ?? rest);
       const cashDiffRest = diff ? diffView(rest) : null;
       // Başka şubenin işlemi görünmez (aynı hesapta da).
-      if (!ev || ev.ticket.branchId !== ctx.branchId) return { clientOpId, applied: false as const, acceptsStartedBy: true as const, acceptsCashStarter: true as const, acceptsDeviceReturn: true as const, cashDiff, print: printJobs.length ? { status: requestStatus(printJobs), jobs: printJobs } : null };
+      if (!ev || ev.ticket.branchId !== ctx.branchId) return { clientOpId, applied: false as const, ...(!ev && (await operationClosed(tx, ctx.accountId, clientOpId)) ? { closed: true as const } : {}), acceptsClose: true as const, acceptsStartedBy: true as const, acceptsCashStarter: true as const, acceptsDeviceReturn: true as const, cashDiff, print: printJobs.length ? { status: requestStatus(printJobs), jobs: printJobs } : null };
       // Kişiye kapalı adisyonda (bu arada başkasına devredilmiş olabilir) paranın sonucu yine söylenir, adisyonun içeriği gelmez.
       const seen = seesTicket(ctx, ev.ticket);
       const ticket = seen ? await this.tickets.viewIn(tx, ctx, ev.ticketId) : null;
@@ -786,8 +787,24 @@ export class PosOfflineService {
       if (ev.type === PAYMENT_ABANDONED) return { clientOpId, applied: false as const, acceptsDeviceReturn: true as const, abandoned: { at: ev.createdAt, byName: ev.actorName, returnedOnDevice: await deviceReturn(tx, ev.ticketId, clientOpId) }, ticketId: ev.ticketId, ticket, ...hidden, cashDiff, ...(cashDiffRest ? { cashDiffRest } : {}), print: null };
       const row = await tx.posTicketPayment.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } }, select: { id: true, paymentMethodId: true, kind: true, name: true, amount: true, tip: true, tendered: true, change: true, status: true, offline: true, matchStatus: true, edits: true } });
       const payment = row && withOriginalMethod(row);
-      return { clientOpId, applied: true as const, type: ev.type, ticketId: ev.ticketId, appliedAt: ev.createdAt, offline: ev.offline, ticket, ...hidden, payment, cashDiff, print: printJobs.length ? { status: requestStatus(printJobs), jobs: printJobs } : null };
+      const loose = seen ? await this.tickets.looseResult(tx, ev.ticketId, ev.type) : null;
+      return { clientOpId, applied: true as const, type: ev.type, ticketId: ev.ticketId, appliedAt: ev.createdAt, offline: ev.offline, ticket, ...hidden, ...(loose ? { loose } : {}), payment, cashDiff, print: printJobs.length ? { status: requestStatus(printJobs), jobs: printJobs } : null };
     }, { snapshot: true });
+  }
+
+  /**
+   * `POST /pos/ops/:clientOpId/close`: `applied: false` yanıtı kesin değildir, istek hâlâ yolda olabilir. Bu uç yazan
+   * uçlarla (`waste`, `looseRefund`) aynı kilidi alır: işlem yazılmışsa sonucunu döner, yazılmamışsa kimliği kapatır.
+   */
+  async closeOperation(ctx: StaffCtx, clientOpId: string) {
+    const id = clientOpId.toLowerCase();
+    await this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      await lockOperation(tx, ctx.accountId, id);
+      const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: id } }, select: { id: true } });
+      if (seen || (await operationClosed(tx, ctx.accountId, id))) return;
+      await audit(tx, { accountId: ctx.accountId, userId: ctx.userId || null }, { action: OP_CLOSED, entityType: 'PosOperation', entityId: id, meta: { terminal: ctx.terminalName, staff: ctx.staffName } });
+    });
+    return this.opStatus(ctx, clientOpId);
   }
 
   /**

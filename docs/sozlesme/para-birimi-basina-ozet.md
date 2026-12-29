@@ -90,3 +90,11 @@ Kök bugünkü gövdeyle aynıdır, yanına `byCurrency` eklenir: tek birimde bi
 - Onay özeti, açıklamaları ve bildirimi tutarı kendi biriminde yazar ("45,00 €"). Satışı yazılmış
   adisyonda satışın kayıtlı birimi, açık adisyonda işletmenin ayarı geçerlidir. Uzaktan onay
   talebinin `snapshot.currency` alanı onaylayanın ekranındaki tutarların birimidir; eski taleplerde yoktur.
+
+## Para birimini değiştirme
+
+`PATCH /businesses/:id` ve `PUT /onboarding/business`: işletmenin açık adisyonu ya da açık kasası varken farklı bir `currency` 409 `CURRENCY_IN_USE` alır ve hiçbir alan kaydedilmez: `{ "openTickets": 1, "openDrawers": 1 }`. Aynı birim ya da birimsiz istek etkilenmez. Bağlantısı kesik kasanın bekleyen işlemleri burada görünmez.
+
+## Günlük ciro hedefi
+
+`GET /sales-targets` şube satırında `currency` vardır: hedefin, `recent` ve `alerts` tutarlarının birimi. Başka birimde satışı olan günler bu iki listeye girmez. Excel dökümünde ortalama yalnız işletmenin birimindeki satıştan hesaplanır ve "Para birimi" sütunu gelir.

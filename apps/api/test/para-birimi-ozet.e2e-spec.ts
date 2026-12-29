@@ -187,6 +187,10 @@ describe('özetlerde para birimi', () => {
       const [view] = (await api(C).get('/sales-targets').expect(200)).body;
       expect(view).toMatchObject({ recent: [], alerts: [] });
       expect(await notes(C, 'SALES_TARGET_MISSED')).toEqual([]);
+      // Önceki birimde kaydedilmiş sonuç yeni birimle yan yana gösterilmez.
+      await db.query(`INSERT INTO branch_sales_target_results (id, account_id, branch_id, day, target, net, receipts, status)
+        VALUES (gen_random_uuid(), $1, $2, $3::date, 20000, 25000, 1, 'MET')`, [C.accountId, C.branchId, day(2)]);
+      expect((await api(C).get('/sales-targets').expect(200)).body).toMatchObject([{ currency: 'EUR', recent: [] }]);
       // Yeni birimin ilk tam gününden sonra kontrol sürer.
       expect(await svc().checkAccount(C.accountId, at(day(4), '09:30'))).toMatchObject([{ status: 'MET' }]);
     });

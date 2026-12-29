@@ -807,6 +807,9 @@ const sozluk: Record<string, string> = {
   "{adet} ürünün kodu, adı ve kg fiyatı ektedir. Dosyayı terazinin programına yükleyin.": "The codes, names and prices per kg of {adet} products are attached. Load the file into your scale's software.",
   "{adet} ürün dosyaya giremedi; nedenlerini paneldeki terazi dosyası penceresinde görürsünüz.": "{adet} products could not be included; see the reasons in the scale file window of the panel.",
   "E-posta gönderilemedi. Yeniden deneyin ya da dosyayı indirin.": "The email could not be sent. Try again or download the file.",
+  "Para birimi {eski} yerine {yeni} oldu. Tutarı kontrol edip yeniden deneyin.": "The currency changed from {eski} to {yeni}. Check the amount and try again.",
+  "Bu işlem kaydedilmeden kapatılmış. Gerekiyorsa yeniden girin.": "This operation was closed without being recorded. Enter it again if needed.",
+  "Para birimi açık hesap ya da açık kasa varken değişmez. Önce hesapları ve kasaları kapatın. Açık hesap: {hesap}, açık kasa: {kasa}.": "The currency cannot be changed while there are open tickets or open tills. Close them first. Open tickets: {hesap}, open tills: {kasa}.",
 };
 
 export default sozluk;

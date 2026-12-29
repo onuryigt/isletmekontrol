@@ -22,6 +22,17 @@ const revisionOf = (currency: string, rows: { code: string; rate: unknown }[]) =
 
 const lockRates = (tx: Tx, businessId: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('pos-kur:' || ${businessId}::text, 0))`;
 
+/** Açık hesabın fiyatları ve açık kasanın sayımı eski birimdedir; birim değişirse 90 lira 90 avro sayılırdı. */
+async function assertNothingOpen(tx: Tx, businessId: string) {
+  const openTickets = await tx.posTicket.count({ where: { businessId, status: 'OPEN' } });
+  const openDrawers = await tx.posDrawerSession.count({ where: { closedAt: null, branchId: { in: (await tx.branch.findMany({ where: { businessId }, select: { id: true } })).map((b) => b.id) } } });
+  if (!openTickets && !openDrawers) return;
+  throw new ConflictException({
+    statusCode: 409, code: 'CURRENCY_IN_USE', openTickets, openDrawers,
+    message: tmsg('Para birimi açık hesap ya da açık kasa varken değişmez. Önce hesapları ve kasaları kapatın. Açık hesap: {hesap}, açık kasa: {kasa}.', { hesap: openTickets, kasa: openDrawers }),
+  });
+}
+
 /**
  * İşletmenin para birimi değişiyorsa eski kurlar kapanır: 1 EUR = 44 TL, 44 dolar sayılmamalı.
  * İşletme satırı yazılmadan önce çağrılır; süren kur kaydı bitene kadar bekler. Kayıt kesinleşince
@@ -30,8 +41,11 @@ const lockRates = (tx: Tx, businessId: string) => tx.$executeRaw`SELECT pg_advis
 export async function closeRatesOnCurrencyChange(tx: Tx, businessId: string, next: string | undefined, events: PosEventsService) {
   if (!next) return;
   await lockRates(tx, businessId);
+  // Yeni adisyon işletme satırını yabancı anahtarla, kasa açılışı ve fişsiz kayıtlar açıkça paylaşımlı kilitler: süren biter, yenisi bekler.
+  await tx.$queryRaw`SELECT id FROM businesses WHERE id = ${businessId}::uuid FOR UPDATE`;
   const { currency } = await tx.business.findUniqueOrThrow({ where: { id: businessId }, select: { currency: true } });
   if (currencyCode(currency) === currencyCode(next)) return;
+  await assertNothingOpen(tx, businessId);
   await tx.posCurrencyRate.updateMany({ where: { businessId, active: true }, data: { active: false } });
   const ids = (await tx.branch.findMany({ where: { businessId }, select: { id: true } })).map((b) => b.id);
   if (ids.length) onCommit(() => events.publish(ids, { type: 'menu' }));

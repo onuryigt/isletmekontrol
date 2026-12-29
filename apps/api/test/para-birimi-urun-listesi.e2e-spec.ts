@@ -21,7 +21,8 @@ describe('ürün listesinde para birimi', () => {
   let euro: any;
   const read = async () => (await k.M().get(X + '?scope=branch').expect(200)).body;
   const panel = async () => (await k.kit.api(k.A).get('/pos-admin/drawers/' + k.A.branchId).expect(200)).body.stats;
-  const setCurrency = (currency: string) => k.kit.api(k.A).patch('/businesses/' + k.A.businessId).send({ currency }).expect(200);
+  // Açık kasada panel birimi değiştirmez (`CURRENCY_IN_USE`); kuraldan önce oluşmuş karışık günler veritabanından kurulur.
+  const setCurrency = (currency: string) => k.db.query('UPDATE businesses SET currency = $2 WHERE id = $1', [k.A.businessId, currency]);
   const sell = async (lines: [string, number][]) => (await k.kit.cmd(k.M(), await k.ticketWith(k.M(), lines), { type: 'PAY', paymentMethodId: k.methods.card.id })).ticket;
   const document = async (id: string) => text((await k.db.query('SELECT document FROM pos_print_jobs WHERE id = $1', [id])).rows[0].document);
   const slip = async (sections: string[], extra: object = {}) => document((await k.M().post(X + '/print').send(print(sections, extra)).expect(200)).body.jobId);
@@ -165,7 +166,7 @@ describe('ürün listesinde para birimi', () => {
 describe('kurye özetinde para birimi', () => {
   let app: INestApplication, a: DeliveryKit, db: Client;
   const read = async (query = '') => (await a.t.get(X + '?scope=branch' + query).expect(200)).body.couriers;
-  const setCurrency = (currency: string) => a.kit.api(a.owner).patch('/businesses/' + a.owner.businessId).send({ currency }).expect(200);
+  const setCurrency = (currency: string) => db.query('UPDATE businesses SET currency = $2 WHERE id = $1', [a.owner.businessId, currency]);
   const deliver = async (shiftId: string, paymentChannel = 'CASH') => {
     const { id } = (await a.post('/orders', a.order({ ...await a.address(), orderType: 'DELIVERY', paymentChannel }))).body;
     await a.act(id, 'approve', { minutes: 15 });
