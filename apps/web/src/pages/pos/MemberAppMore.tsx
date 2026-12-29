@@ -88,7 +88,7 @@ function ArticleDialog({ token, id, onClose }: { token: string; id: string; onCl
   const q = useQuery({ queryKey: ['uye-yazi', token, id], retry: false, queryFn: () => api.get<Article & { html: string }>(`/mobile-app/articles/${id}`, { account: false, headers: { 'x-app-token': token } }) });
   const html = useMemo(() => cleanHtml(q.data?.html ?? ''), [q.data?.html]);
   return (
-    <Dialog open fullScreen onClose={onClose} aria-label={q.data?.title ?? t('Yazı')}>
+    <Dialog open fullScreen onClose={onClose} slotProps={{ paper: { 'aria-label': q.data?.title ?? t('Yazı') } }}>
       <DialogContent>
         <Container maxWidth="sm" disableGutters>
           {q.isPending && <Loading />}
