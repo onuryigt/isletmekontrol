@@ -6,7 +6,7 @@ import { openBasketTools, openLineTools } from './ticketPanelTestTools';
  */
 import { CacheProvider } from '@emotion/react';
 import { ThemeProvider } from '@mui/material/styles';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -1757,4 +1757,37 @@ it('kalem indiriminde terminalin döndürdüğü üyelik ve 60 karakterlik refer
     type: 'DISCOUNT', lineId: 'l-cay', discountId: 'd1', discountStaffId: 'm-ece', discountReference: 'a'.repeat(60),
   }));
   expect(api.find('GET', path)).toHaveLength(1);
+});
+
+it('toplu indirim geç gelen personeli yeni seçime taşımaz, tekrar dokununca iki komut göndermez', async () => {
+  const { BulkLinesDialog } = await import('./BulkLinesDialog');
+  const ticket = ticketOf({ lines: [
+    line({ id: 'a', name: 'Çay', menuItemId: ITEM_CAY, unitPrice: 1000 }),
+    line({ id: 'b', name: 'Tost', menuItemId: ITEM_TOST, unitPrice: 9000 }),
+  ] });
+  const ops = baseOps({ discounts: ['Öğle', 'Akşam'].map(name => ({
+    id: name, name, type: 'PERCENT', value: 500, scope: 'ANY', staffRequired: true, referenceRequired: true,
+  })) });
+  let finish!: (people: { id: string; name: string }[]) => void;
+  const load = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValue([{ id: 'u2', name: 'İpek' }]);
+  const submit = vi.fn().mockImplementation(() => new Promise(() => {}));
+  render(<BulkLinesDialog ticket={ticket} ops={ops} settings={DEFAULT_SETTINGS} loadStaff={load}
+    blocked={null} onClose={() => {}} submit={submit} />);
+  for (const name of [/Çay/, /Tost/]) fireEvent.click(screen.getByRole('checkbox', { name }));
+  fireEvent.click(screen.getByRole('button', { name: 'İndirim uygula' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Tanımlı' }));
+  fireEvent.click(screen.getByRole('radio', { name: /^Öğle,/ }));
+  fireEvent.click(screen.getByRole('radio', { name: /^Akşam,/ }));
+  await screen.findByRole('option', { name: 'İpek' });
+  await act(async () => { finish([{ id: 'u1', name: 'Ece' }]); });
+  expect(screen.queryByRole('option', { name: 'Ece' })).toBeNull();
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'u2' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /Referans/ }), { target: { value: ' R-1 ' } });
+  const save = screen.getByRole('button', { name: /^İndirim uygula/ });
+  fireEvent.click(save);
+  expect(save).toBeDisabled();
+  fireEvent.click(save);
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(submit.mock.calls[0][0]).toEqual({ type: 'DISCOUNT', lineIds: ['a', 'b'], discountId: 'Akşam', discountStaffId: 'u2', discountReference: 'R-1' });
 });
