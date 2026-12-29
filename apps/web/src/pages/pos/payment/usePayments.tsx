@@ -268,7 +268,7 @@ export function usePayments(d: PaymentDeps) {
   const checkCardOf = useCallback((m: Method) => (isTerminalMethod(m) && !isExternalCard(m) ? tr(CHECK_TERMINAL_CARD, CHECK_TERMINAL_CARD_EN) : tr(CHECK_CARD, CHECK_CARD_EN)), [tr]);
   const ref = useRef(d);
   ref.current = d;
-  const approval = useApproval(d.api, d.online);
+  const approval = useApproval(d.api, d.online, d.currency);
   const s = useMemo(() => paySettings(d.settings), [d.settings]);
   const can = useMemo(() => payCan(d.ops, d.can), [d.ops, d.can]);
   // Bir yöntem kapanınca tuşu başka bir tahsilata geçmemeli.

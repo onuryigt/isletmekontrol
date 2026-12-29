@@ -108,6 +108,7 @@ it('düzeltmede seçilen yöntem kaldırılınca eski hedefe kayıt gönderileme
 
 it('yönetici onayı beklenirken masa değişince önceki işlem kapatılır', async () => {
   const { run, update } = start();
+  update({ currency: 'EUR' });
   run.mockRejectedValueOnce(new ApiError(403, 'Onay gerekli.', 'POS_APPROVAL_REQUIRED', {
     action: 'PAYMENT_DELETE', actionLabel: 'Ödeme silme', amount: 1000, reasons: ['PERMISSION'],
     details: [], approvers: [{ membershipId: 'manager', name: 'Yetkili' }],
@@ -116,8 +117,11 @@ it('yönetici onayı beklenirken masa değişince önceki işlem kapatılır', a
   const dialog = within(screen.getByRole('dialog', { name: /Ödemeyi sil/ }));
   fireEvent.click(dialog.getByRole('radio', { name: 'Yanlış tutar' }));
   fireEvent.click(dialog.getByRole('button', { name: 'Ödemeyi sil' }));
-  expect(await screen.findByRole('dialog', { name: 'Yönetici onayı' })).toBeVisible();
-  update({ server: { ...paid, tableId: 'other' } });
+  const approval = await screen.findByRole('dialog', { name: 'Yönetici onayı' });
+  expect(approval).toBeVisible();
+  expect(approval).not.toHaveTextContent('₺');
+  expect(approval.textContent?.match(/€/g)).toHaveLength(2);
+  update({ currency: 'EUR', server: { ...paid, tableId: 'other' } });
   expect(screen.queryByRole('dialog', { name: 'Yönetici onayı' })).toBeNull();
   expect(run).toHaveBeenCalledOnce();
 });
