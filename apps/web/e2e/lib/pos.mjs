@@ -44,7 +44,8 @@ export async function visible(locator, timeoutMs = 10_000, what) {
   try {
     await locator.first().waitFor({ state: 'visible', timeout: timeoutMs });
   } catch (e) {
-    throw new Error(`Görünmedi: ${what ?? locator.toString()} (${timeoutMs / 1000} sn)`);
+    // Süre dolması dışındaki nedenler (sayfa kapandı, iki eş öğe) kendi iletisiyle görünür.
+    throw new Error(`Görünmedi: ${what ?? locator.toString()} ${e.name === 'TimeoutError' ? `(${timeoutMs / 1000} sn)` : `· ${e.message}`}`, { cause: e });
   }
 }
 
