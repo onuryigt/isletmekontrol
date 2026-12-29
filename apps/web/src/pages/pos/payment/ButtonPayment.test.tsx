@@ -400,6 +400,38 @@ it.each([
   expect(runPay).toHaveBeenCalledTimes(1);
 });
 
+it.each(['Vazgeç', 'Devam et'])('onay kapanırken ikinci dokunuş arkadaki ödeme tuşuna geçmez (%s)', async action => {
+  const { run, runPay } = await beforePayment({ type: 'DISCOUNT', discountId: 'meal' }, { ...ticket, total: 15000 });
+  const answer = await screen.findByRole('button', { name: action });
+  run.mockRejectedValue(new Error('İşlem durduruldu'));
+  const tap = { detail: 1, clientX: 180, clientY: 400 };
+  await act(async () => { fireEvent.click(answer, tap); });
+  const pad = screen.getByRole('group', { name: 'Tuş takımı' });
+  const key = within(pad).getByRole('button', { name: '2' });
+  expect(key).toBeEnabled();
+  fireEvent.click(key, { ...tap, clientX: 184 });
+  expect(screen.getByLabelText('Ödenecek tutar')).toHaveTextContent('₺150');
+  expect(runPay).not.toHaveBeenCalled();
+  // Farklı konumda yeni giriş gecikmesiz, normal çift rakamlar serbest.
+  fireEvent.click(key, { ...tap, clientY: 490 });
+  fireEvent.click(key, { ...tap, clientY: 490 });
+  expect(screen.getByLabelText('Ödenecek tutar')).toHaveTextContent('₺22');
+});
+
+it('onay sonrasında klavye ve süre geçince aynı konuma dokunma çalışır', async () => {
+  await beforePayment({ type: 'DISCOUNT', discountId: 'meal' });
+  const cancel = await screen.findByRole('button', { name: 'Vazgeç' });
+  const tap = { detail: 1, clientX: 180, clientY: 400 };
+  await act(async () => { fireEvent.click(cancel, tap); });
+  const pad = screen.getByRole('group', { name: 'Tuş takımı' });
+  const key = within(pad).getByRole('button', { name: '2' });
+  fireEvent.click(key, { ...tap, detail: 0 });
+  expect(screen.getByLabelText('Ödenecek tutar')).toHaveTextContent('₺2');
+  await new Promise(resolve => setTimeout(resolve, 420));
+  fireEvent.click(key, tap);
+  expect(screen.getByLabelText('Ödenecek tutar')).toHaveTextContent('₺22');
+});
+
 const meal = { id: 'meal', name: 'Öğlen', scope: 'TICKET', type: 'PERCENT', value: 1000 } as const;
 const discounted = { ...ticket, version: 6, total: 4500, discount: {
   name: meal.name, type: meal.type, value: meal.value, amount: 500, reason: null, byName: 'Kasiyer',

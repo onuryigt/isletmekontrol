@@ -413,7 +413,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
   return <Dialog open fullWidth maxWidth="xs" onClose={() => question.resolve(false)} aria-labelledby="button-confirm">
     <DialogTitle id="button-confirm">{button.name}</DialogTitle>
     <DialogContent>{question.text} · {fmtMoney((deps.server?.total ?? 0) - (deps.server?.paidTotal ?? 0), currency)}</DialogContent>
-    <DialogActions>
+    <DialogActions data-payment-answer="">
       <Button sx={{ minHeight: 48 }} onClick={() => question.resolve(false)}>{t('Vazgeç', 'Cancel')}</Button>
       <Button sx={{ minHeight: 48 }} variant="contained" onClick={() => question.resolve(true)}>{t('Devam et', 'Continue')}</Button>
     </DialogActions>
