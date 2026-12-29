@@ -65,7 +65,7 @@ import {
   AttachmentError,
   type AiEffort,
   balanceTone,
-  chartable,
+  chartOptions,
   type ChartData,
   type ConversationTopic,
   EFFORT_LABEL,
@@ -113,28 +113,33 @@ type View = 'chat' | 'history';
 
 /** Yanıt tablosunun basit çubuk grafiği (kütüphanesiz SVG). */
 export function AnswerChart({ data }: { data: ChartData }) {
-  const max = Math.max(...data.points.map((p) => Math.abs(p.value)), 1);
-  const row = 22;
-  const labelW = 120;
+  const values = data.points.map(p => p.value);
+  const min = Math.min(0, ...values);
+  const max = Math.max(0, ...values);
+  const row = 40;
   const width = 360;
-  const barW = width - labelW - 70;
+  const x = (v: number) => 2 + (v - min) / (max - min || 1) * (width - 4);
+  const zero = x(0);
   const fmt = new Intl.NumberFormat(currentLocale(), { maximumFractionDigits: 2 });
   return (
     <Box sx={{ mt: 1, overflowX: 'auto' }}>
       <Typography variant="caption" component="div" color="text.secondary">{data.column}</Typography>
-      <svg role="img" data-answer-chart aria-label={translate('{column} grafiği', { column: data.column })} viewBox={`0 0 ${width} ${data.points.length * row + 4}`} width="100%" style={{ maxWidth: width }}>
+      <svg direction="ltr" role="img" data-answer-chart aria-label={translate('{column} grafiği', { column: data.column })} viewBox={`0 0 ${width} ${data.points.length * row + 4}`} width="100%" style={{ maxWidth: width }}>
         {data.points.map((p, i) => {
-          const w = Math.max(1, Math.round((Math.abs(p.value) / max) * barW));
+          const end = x(p.value);
           const y = i * row + 2;
+          const text = p.text ?? fmt.format(p.value);
+          const labelLimit = Math.max(8, 42 - text.length);
           return (
             <g key={i}>
-              <text x={labelW - 6} y={y + 14} textAnchor="end" fontSize="11" fill="currentColor">
-                {p.label.length > 18 ? `${p.label.slice(0, 17)}…` : p.label}
+              <title>{p.label + ': ' + text}</title>
+              <text x={2} y={y + 14} fontSize="12" fill="currentColor">
+                {p.label.length > labelLimit ? p.label.slice(0, labelLimit - 1) + '…' : p.label}
               </text>
-              <rect x={labelW} y={y + 3} width={w} height={row - 8} rx={3} fill={p.value < 0 ? ASSISTANT_CHART_COLORS.negative : ASSISTANT_CHART_COLORS.positive} />
-              <text x={labelW + w + 4} y={y + 14} fontSize="11" fill="currentColor">
-                {p.text ?? fmt.format(p.value)}
-              </text>
+              <text x={width - 2} y={y + 14} textAnchor="end" fontSize="12" fill="currentColor">{text}</text>
+              <rect x={Math.min(zero, end)} y={y + 20} width={Math.abs(end - zero)} height={12} rx={2}
+                fill={p.value < 0 ? ASSISTANT_CHART_COLORS.negative : ASSISTANT_CHART_COLORS.positive} />
+              <line x1={zero} x2={zero} y1={y + 18} y2={y + 34} stroke="currentColor" strokeOpacity={0.65} />
             </g>
           );
         })}
@@ -163,7 +168,7 @@ export function AnswerLine({ data }: { data: ChartData }) {
   return (
     <Box sx={{ mt: 1, overflowX: 'auto' }}>
       <Typography variant="caption" component="div" color="text.secondary">{data.column}</Typography>
-      <svg role="img" data-answer-chart aria-label={translate('{column} grafiği', { column: data.column })} viewBox={`0 0 ${width} ${height}`} width="100%" style={{ maxWidth: width }}>
+      <svg direction="ltr" role="img" data-answer-chart aria-label={translate('{column} grafiği', { column: data.column })} viewBox={`0 0 ${width} ${height}`} width="100%" style={{ maxWidth: width }}>
         <line x1={pad} x2={width - pad} y1={y(0)} y2={y(0)} stroke="currentColor" strokeOpacity={0.25} />
         <polyline fill="none" stroke={ASSISTANT_CHART_COLORS.positive} strokeWidth={2} strokeLinejoin="round" points={data.points.map((p, i) => `${x(i)},${y(p.value)}`).join(' ')} />
         {data.points.map((_, i) => (
@@ -187,7 +192,10 @@ export function AnswerLine({ data }: { data: ChartData }) {
 function MessageBubble({ m, turn, superseded, models = [], onPick, onRate, disabled }: { m: AiMessage; /** Kişinin sorusunda son yanıt: süre ve toplam kredi. */ turn?: AiMessage; /** Aynı sorunun daha yeni yanıtı var. */ superseded?: boolean; models?: AiModel[]; disabled: boolean; onPick(key: string, question: string): void; onRate?(id: string, rating: 1 | -1): void }) {
   const linked = m.sources.filter((s) => isPanelSource(s.path));
   const mine = m.role === 'USER';
-  const chart = mine ? null : chartable(m.table);
+  const locale = currentLocale();
+  const series = useMemo(() => mine ? [] : chartOptions(m.table), [mine, m.table, locale]);
+  const [measure, setMeasure] = useState('');
+  const chart = series.find(s => s.column === measure) ?? series[0];
   const [shape, setShape] = useState<'table' | 'chart' | 'line'>('table');
   const asChart = shape !== 'table';
   const bubble = useRef<HTMLDivElement>(null);
@@ -223,7 +231,13 @@ function MessageBubble({ m, turn, superseded, models = [], onPick, onRate, disab
         )}
         {chart && asChart && (
           <>
-            {shape === 'line' ? <AnswerLine data={chart} /> : <AnswerChart data={chart} />}
+            {series.length > 1 && (
+              <TextField select fullWidth size="small" label={translate('Ölçü')} value={chart.column}
+                onChange={e => setMeasure(e.target.value)} sx={{ mt: 2 }}>
+                {series.map(data => <MenuItem key={data.column} value={data.column}>{data.column}</MenuItem>)}
+              </TextField>
+            )}
+            {shape === 'line' ? <AnswerLine key={chart.column} data={chart} /> : <AnswerChart data={chart} />}
             {m.table && chart.points.length < m.table.rows.length && (
               <Typography variant="caption" color="text.secondary">
                 {translate('Grafik ilk {n} satırı gösteriyor, {m} satır dışarıda kaldı. Tümü için tabloya geçin.', { n: chart.points.length, m: m.table.rows.length - chart.points.length })}

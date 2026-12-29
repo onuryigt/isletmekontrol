@@ -892,14 +892,18 @@ export function chartSeries(table: AiMessage['table']): ChartSeries[] {
   return series;
 }
 
-/** Tek seri kullanan çağıranlar için var olan dönüş biçimini koru. */
+/** Görünür satırları tümüyle sıfır olan serileri seçeneklere koyma. */
+export function chartOptions(table: AiMessage['table']): ChartData[] {
+  return chartSeries(table)
+    .filter(({ data }) => data.points.some(point => point.value !== 0))
+    .map(({ data, display }) => ({
+      column: data.column,
+      points: data.points.map((point, i) => ({ ...point, text: display[i] })),
+    }));
+}
+
 export function chartable(table: AiMessage['table']): ChartData | null {
-  const first = chartSeries(table).find(({ data }) => data.points.some((point) => point.value !== 0));
-  if (!first) return null;
-  return {
-    column: first.data.column,
-    points: first.data.points.map((point, i) => ({ ...point, text: first.display[i] })),
-  };
+  return chartOptions(table)[0] ?? null;
 }
 
 /** Bir soruda en çok karakter; sunucudaki sınırla aynıdır. */
