@@ -108,7 +108,7 @@ Aynı ayar gövdesine `courierMinutes` (0-180, `0`: kapalı) eklendi; gönderilm
 
 - `orders[].courierWait`: paketin kuryesiz beklediği dakika, beklemiyorsa `null`.
 - `orders[].courierLate`: süre doldu. Satırda "Kurye bekliyor · 6 dk" gösterin.
-- Panonun kökünde `courierLate: ["sipariş"]`: yeni kimlik gelince `urgent` gibi bir kez ses verin. Alan yoksa sunucu eskidir, ayarı göstermeyin ve göndermeyin.
+- Panonun kökünde `courierLate: ["sipariş"]`: yeni kimlik gelince `urgent` gibi bir kez ses verin. Panel yanıtında `branch.courierMinutes` hiç ayarlanmamış şubede `0` gelir; alan yoksa sunucu eskidir, ayarı göstermeyin ve göndermeyin.
 - Yalnız uyarıdır: sunucu kuryeyi kendiliğinden atamaz, siparişi durdurmaz.
 
 ## 7. Kurye teslimat raporu

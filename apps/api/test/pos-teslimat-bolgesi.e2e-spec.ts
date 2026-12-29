@@ -307,6 +307,8 @@ describe('P14 · teslimat bölgesi ve kurye sınırı', () => {
     it('hazır paket kurye beklerken belirlenen dakikada uyarır; kurye atanınca uyarı kalkar, ayar eski ekranda silinmez', async () => {
       const save = (courierMinutes?: number, status?: number) => a.save('/settings', { ...defaults.branch, assign: true, couriers: [a.membershipId, other.membershipId], ...(courierMinutes === undefined ? {} : { courierMinutes }) }, status);
       const board = async () => (await a.get()).body;
+      // Hiç ayarlanmamış şubede ekran, alanı 0 görerek bu sunucunun ayarı tanıdığını anlar.
+      expect((await a.api.get(a.panel).expect(200)).body.branch.courierMinutes).toBe(0);
       await save(5);
       const id = await ready();
       const seen = async () => (await board()).orders.find((o: any) => o.id === id);
