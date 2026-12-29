@@ -26,7 +26,7 @@ export function cartOffers(items: Item[], cart: Line[]): string[] {
   return [...new Set(cart.flatMap(l => items.find(i => i.id === l.menuItemId)?.suggestions ?? []))].filter(id => !inCart.has(id)).slice(0, 5);
 }
 
-export function Offers({ ids, items, lang, busy, onPick }: { ids: string[]; items: Item[]; lang: string; busy: boolean; onPick(i: Item): void }) {
+export function Offers({ currency, ids, items, lang, busy, onPick }: { currency?: string; ids: string[]; items: Item[]; lang: string; busy: boolean; onPick(i: Item): void }) {
   const w = guestWords(lang);
   const list = ids.flatMap(id => items.filter(i => i.id === id && open(i)));
   if (!list.length) return null;
@@ -35,15 +35,16 @@ export function Offers({ ids, items, lang, busy, onPick }: { ids: string[]; item
     <div className="row">{list.map(i => <button type="button" key={i.id} disabled={busy} onClick={() => onPick(i)}>
       {i.imageUrl && <img src={API_BASE + i.imageUrl} alt="" loading="lazy" />}
       <span lang={lang}>{i.names?.[lang] || i.name}</span>
-      {i.price !== null && <small>{fmtMoney(i.price)}{i.saleUnit === 'KG' && ' / kg'}</small>}
+      {i.price !== null && <small>{fmtMoney(i.price, currency)}{i.saleUnit === 'KG' && ' / kg'}</small>}
     </button>)}</div>
   </section>;
 }
 
-export function PlaceChoice({ lang, name, theme, onPick, onCancel }: { lang: string; name: string; theme?: string; onPick(p: Place): void; onCancel(): void }) {
+export function PlaceChoice({ lang, name, theme, onPick, onCancel, languagePicker }: { languagePicker?: React.ReactNode; lang: string; name: string; theme?: string; onPick(p: Place): void; onCancel(): void }) {
   const w = guestWords(lang);
   return <main lang={lang} dir={lang.startsWith('ar') ? 'rtl' : 'ltr'} className={'p7 full kiosk ' + (theme ?? '').toLowerCase()}><div className="card stack">
     <h1>{name}</h1>
+    {languagePicker}
     <p>{w.where}</p>
     <button className="go" onClick={() => onPick('HERE')}>{w.eat}</button>
     <button className="go" onClick={() => onPick('TAKEAWAY')}>{w.take}</button>
@@ -51,7 +52,7 @@ export function PlaceChoice({ lang, name, theme, onPick, onCancel }: { lang: str
   </div></main>;
 }
 
-export function KioskHome({ home, items, lang, onCategory, onItem, onAll }: { home: HomeEntry[]; items: Item[]; lang: string; onCategory(path: string[]): void; onItem(i: Item): void; onAll(): void }) {
+export function KioskHome({ currency, home, items, lang, onCategory, onItem, onAll }: { currency?: string; home: HomeEntry[]; items: Item[]; lang: string; onCategory(path: string[]): void; onItem(i: Item): void; onAll(): void }) {
   const w = guestWords(lang);
   return <section aria-label={w.home} className="kiosk-home">
     {home.map(h => {
@@ -62,7 +63,7 @@ export function KioskHome({ home, items, lang, onCategory, onItem, onAll }: { ho
       return <button type="button" className="card" key={h.kind + h.id} onClick={() => (h.kind === 'ITEM' ? onItem(item!) : onCategory(h.path))}>
         {image && <img src={API_BASE + image} alt="" />}
         <strong lang={lang}>{names?.[lang] || (h.kind === 'ITEM' ? item!.name : h.name)}</strong>
-        {item && item.price !== null && <span>{fmtMoney(item.price)}</span>}
+        {item && item.price !== null && <span>{fmtMoney(item.price, currency)}</span>}
       </button>;
     })}
     <button type="button" className="card" onClick={onAll}><strong>{w.all}</strong></button>

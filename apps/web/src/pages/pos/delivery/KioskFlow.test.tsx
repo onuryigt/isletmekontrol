@@ -2,6 +2,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
+import { fmtMoney } from '../../../lib/format';
 import { ApiError } from '../../../api/client';
 import { GuestMenu, type Menu } from './MobileMenu';
 import { SalesKiosk } from './SalesKiosk';
@@ -337,4 +338,30 @@ it('sepet başlığı kesilince altta sipariş düğmesi görünse de ürün ade
     expect(disconnect).toHaveBeenCalled();
     expect(bodies('/order')).toHaveLength(0);
   } finally { vi.unstubAllGlobals(); }
+});
+
+it('QR menü döviz tutarlarını ürün, öneri, alt sınır ve sepette aynı birimle gösterir', async () => {
+  const { api } = guest({ total: 1300, amounts: [1100], service: 250, discount: 50, suggestions: ['kola'] });
+  render(<GuestMenu menu={menuOf({ currency: 'EUR', minimum: 650, style: { orders: true, showRequestPrice: true } })} api={api} />);
+  click('Burger · Sepete ekle');
+  await waitFor(() => expect(document.body).toHaveTextContent(fmtMoney(1300, 'EUR')));
+  for (const amount of [650, 1000, 1100, 250, 50]) expect(document.body).toHaveTextContent(fmtMoney(amount, 'EUR'));
+  expect(offers()).toHaveTextContent(fmtMoney(1000, 'EUR'));
+  expect(document.body).not.toHaveTextContent('₺');
+});
+
+it('kiosk döviz birimini vitrin ve sipariş sonucuna taşır', async () => {
+  const { api } = guest({}, () => ({ id: 'sipariş', status: 'APPROVED', number: '71', loyalty: { amount: 500, remaining: 1300, paid: false } }));
+  const get = vi.fn().mockResolvedValue(kioskOf({}, { currency: 'USD', kioskSlides: [
+    { kind: 'PRODUCT', id: 'p', product: { id: 'burger', name: 'Burger', price: 1000, imageUrl: null }, durationSec: 10, title: null, url: null },
+  ] }));
+  render(<SalesKiosk api={{ ...(api as object), get } as never} />);
+  const start = await screen.findByRole('button', { name: 'Siparişe başla' });
+  expect(document.body).toHaveTextContent(fmtMoney(1000, 'USD'));
+  fireEvent.click(start);
+  click('Burger · Sepete ekle');
+  fireEvent.click(await screen.findByRole('button', { name: 'Siparişi gönder' }));
+  await waitFor(() => expect(document.body).toHaveTextContent(fmtMoney(1300, 'USD')));
+  expect(document.body).toHaveTextContent(fmtMoney(500, 'USD'));
+  expect(document.body).not.toHaveTextContent('₺');
 });
