@@ -613,3 +613,65 @@ it('kategori indirimi yeni kahvede bir kez uygulanır, önceki kahveye ikinci in
   expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '150,00');
   expect(runPay).not.toHaveBeenCalled();
 });
+
+const requestedAt = '2026-12-29T10:00:00.000Z';
+async function discountApproval() {
+  const state = await beforePayment({ type: 'DISCOUNT', discountId: 'meal' });
+  expect(state.run.mock.calls).toEqual([[{ type: 'SET_STAGE', stage: 'PAYING' }]]);
+  state.run.mockClear();
+  state.run.mockRejectedValueOnce(new ApiError(403, 'Onay gerekli.', 'POS_APPROVAL_REQUIRED', {
+    action: 'DISCOUNT', actionLabel: 'İndirim', amount: 500, reasons: ['RULE'], requestedAt,
+    details: [], approvers: [{ membershipId: 'manager', name: 'Yetkili' }],
+  }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Devam et' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Yönetici onayı' });
+  expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  return { ...state, dialog };
+}
+
+it('indirim kısayolunda yönetici onayı aynı indirimle gider, yeni tutar gelmeden tahsilat açılmaz', async () => {
+  const { run, update, runPay, dialog } = await discountApproval();
+  run.mockResolvedValueOnce(discounted);
+  for (const key of '2468') fireEvent.click(within(dialog).getByRole('button', { name: key }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Onayla' }));
+  await waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+  expect(run.mock.calls[1][0]).toEqual({ ...run.mock.calls[0][0], approval: { membershipId: 'manager', pin: '2468', requestedAt } });
+  expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  update({ server: discounted });
+  expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '45,00');
+  expect(runPay).not.toHaveBeenCalled();
+});
+
+it.each(['kasiyer', 'adisyon', 'oran', 'vazgeç'])('indirim kısayolu bekleyen onayı kapatır (%s)', async scenario => {
+  const { run, update, runPay, dialog } = await discountApproval();
+  if (scenario === 'kasiyer') update({ cashierId: 'other' });
+  if (scenario === 'adisyon') update({ server: { ...ticket, version: ticket.version + 1 } });
+  if (scenario === 'oran') update({ ops: terminalOps({ discounts: [{ ...meal, value: 2000 }] }) });
+  if (scenario === 'vazgeç') fireEvent.click(within(dialog).getByRole('button', { name: 'Vazgeç' }));
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  expect(run).toHaveBeenCalledOnce();
+  expect(runPay).not.toHaveBeenCalled();
+  expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+});
+
+it('indirim reddi meşgul durumundan önce gelirse onay kaybolmaz ve yanlış PIN tahsilat açmaz', async () => {
+  const { run, update, runPay } = await beforePayment({ type: 'DISCOUNT', discountId: 'meal' });
+  let reject!: (reason: unknown) => void;
+  run.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+  const confirm = await screen.findByRole('button', { name: 'Devam et' });
+  await act(async () => { fireEvent.click(confirm); });
+  update({ busy: true });
+  await act(async () => { reject(new ApiError(403, 'Onay gerekli.', 'POS_APPROVAL_REQUIRED', {
+    action: 'DISCOUNT', actionLabel: 'İndirim', amount: 500, reasons: ['RULE'], requestedAt,
+    details: [], approvers: [{ membershipId: 'manager', name: 'Yetkili' }],
+  })); });
+  update({ busy: false });
+  const dialog = await screen.findByRole('dialog', { name: 'Yönetici onayı' });
+  run.mockRejectedValueOnce(new ApiError(403, 'PIN hatalı.', 'POS_APPROVER_PIN_INVALID'));
+  for (const key of '1111') fireEvent.click(within(dialog).getByRole('button', { name: key }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Onayla' }));
+  expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+  expect(run.mock.calls.filter(([cmd]) => cmd.type === 'DISCOUNT')).toHaveLength(2);
+  expect(runPay).not.toHaveBeenCalled();
+  expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+});
