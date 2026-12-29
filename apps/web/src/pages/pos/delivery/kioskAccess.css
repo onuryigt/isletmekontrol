@@ -9,6 +9,7 @@
 .sales-kiosk .p7.kiosk-tools {
   display: flex;
   justify-content: center;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 8px 8px max(8px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);

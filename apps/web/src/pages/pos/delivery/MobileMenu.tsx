@@ -12,6 +12,7 @@ import { UserError } from '../../../lib/userError';
 import { newOpId } from '../posApi';
 import { Feedback, Tracking, type Receipt } from './GuestActions';
 import { type LoyaltyQuote, type Member, MemberBox, MemberEntry, type Spend } from './KioskMember';
+import type { KioskStep } from './KioskVoice';
 import { cartOffers, KioskHome, type KioskSettings, Offers, oneTouch, type Place, PlaceChoice, under } from './KioskParts';
 import { useRead } from './shared';
 import type { Client, Line, Style } from './types';
@@ -289,7 +290,7 @@ function TagFilter({ tags, value, onChange, lang }: { tags: GuestTag[]; value: s
   </div>;
 }
 interface Quote { tips?: { percent: number; amount: number }[]; tipOptions?: { kind: 'PERCENT' | 'AMOUNT'; options: { value: number; amount: number }[]; default: number | null }; subtotal: number; discount: number; service: number; total: number | null; amounts?: number[]; suggestions?: string[]; loyalty?: LoyaltyQuote }
-export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; reset?: () => void }) {
+export function GuestMenu({ menu: m, api, reset, onStep }: { menu: Menu; api: Client; reset?: () => void; onStep?: (step: KioskStep) => void }) {
   const [session] = useState(() => m.session ?? newOpId());
   const [lang, setLang] = useState('tr');
   const [current, setCurrent] = useState('');
@@ -418,6 +419,12 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
     }
     finally { setBusy(false); }
   }
+  const step: KioskStep = receipts[0] ? 'track' : askPlace && !place ? 'place' : login && entry ? 'member'
+    : !m.open || !m.ticketToken || !q.orders ? 'closed' : numberError || quoteError || notice ? 'check'
+    : current ? 'option' : !cart.length ? (area === null && !narrowed ? 'home' : 'menu')
+    : nameMissing ? 'name' : callNumber?.required && !number ? 'number'
+    : spend.on && spend.draft ? 'points' : 'basket';
+  useEffect(() => { if (reset && (step !== 'basket' || price)) onStep?.(step); }, [reset, step, price, onStep]);
   if (reset && receipts[0]) return <main className="p7 full kiosk"><Tracking api={api} session={session} receipt={receipts[0]} reset={reset} /></main>;
   if (reset && askPlace && !place) return <PlaceChoice name={m.name} theme={q.theme} onPick={setPlace} onCancel={reset} />;
   if (reset && login && entry) return <MemberEntry login={login} only={entry === 'sms' ? 'sms' : undefined} theme={q.theme} api={api} auth={{ session, ticketToken: m.ticketToken }} reset={reset}
