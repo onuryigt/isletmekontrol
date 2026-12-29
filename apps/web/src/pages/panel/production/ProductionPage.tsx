@@ -1,5 +1,5 @@
 /**
- * Üretim (merkez mutfak): iş emirleri, üretim planı, sürümlü üretim
+ * Üretim (merkez mutfak): iş emirleri, üretim planı, parçalama, sürümlü üretim
  * reçeteleri ve onayları, üretim hatları ve reçete kategorileri. Sekme
  * adreste (?sekme=) tutulur; bağlantı paylaşılınca aynı görünüm açılır.
  */
@@ -10,6 +10,7 @@ import { canAny } from '../../../lib/permissions';
 import { PRODUCTION_TABS, type ProductionTab, usePendingVersions, useProductionRecipes } from '../../../lib/production';
 import { useAccess } from '../../../lib/session';
 import { BranchSelect, BusinessSelect, Filters, useStockScope, useUrlParam } from '../stock/common';
+import { CuttingsTab } from './Cuttings';
 import { PlansTab } from './Plans';
 import { PendingTab, RecipesTab } from './Recipes';
 import { CategoriesTab, LinesTab } from './Setup';
@@ -28,7 +29,7 @@ export default function ProductionPage() {
 
   return (
     <>
-      <PageHeader title={translate('Üretim')} subtitle={translate('Merkez mutfak: iş emri, plan ve kapasite, sürümlü reçete ve onay, üretim hatları.')} />
+      <PageHeader title={translate('Üretim')} subtitle={translate('Merkez mutfak: iş emri, plan ve kapasite, parçalama, sürümlü reçete ve onay, üretim hatları.')} />
       <Filters>
         <BusinessSelect scope={scope} />
         <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel={translate('Bütün şubeler')} />
@@ -44,6 +45,8 @@ export default function ProductionPage() {
         <ErrorAlert error={scope.list.error} onRetry={() => scope.list.refetch()} />
       ) : tab === 'plan' ? (
         <PlansTab scope={scope} />
+      ) : tab === 'parcalama' ? (
+        <CuttingsTab scope={scope} />
       ) : tab === 'receteler' ? (
         <RecipesTab businessId={scope.businessId} />
       ) : tab === 'onay' ? (

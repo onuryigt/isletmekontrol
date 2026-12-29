@@ -42,8 +42,13 @@ import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../.
 import { CardSortControl, ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile, StatusBadge } from '../../../components/ui';
 import { fmtMoney } from '../../../lib/format';
+import { type NutritionDraft, nutritionDraft, type ProductNutrition, readNutrition } from '../../../lib/nutrition';
+import { discountBpOf } from '../../../lib/stock2';
 import { useAccountMutation } from '../../../lib/queries';
 import { BranchLevelsEditor } from './BranchLevelsEditor';
+import { EmptyCritical, missingNote } from './criticalCoverage';
+import { NutritionFields } from './Nutrition';
+import { percentText, readUnitPrice, roundPrice, unitPriceInput } from './TransferPrices';
 import {
   fmtUnitCost,
   parseQty,
@@ -81,7 +86,10 @@ import {
   useStockScope,
   useUrlParam,
 } from './common';
-import { t as translate } from '../../../i18n';
+import { BulkRequestableDialog } from './BulkRequestable';
+import { groupIndent, groupTree } from '../../../lib/productLists';
+import { useRecalls } from '../../../lib/stock-lots';
+import { t as translate, tx } from '../../../i18n';
 
 const MAX_BARCODES = 10;
 
@@ -166,14 +174,34 @@ interface Draft {
   criticalLevel: string;
   maxLevel: string;
   listPrice: string;
+  branchPrice: string;
+  branchDiscount: string;
   barcodes: string[];
   brand: string;
   notes: string;
   trackLots: boolean;
+  shelfLifeDays: string;
+  minShipDays: string;
+  expiryWarnDays: string;
+  priceDeviationPct: string;
+  quantityDeviationPct: string;
   requestable: boolean;
+  requestPack: string;
+  nutrition: NutritionDraft;
 }
 
-export function ProductDialog({ product, businessId, onClose }: { product: Product | null; businessId: string; onClose(saved?: Product): void }) {
+const LIMITS = [
+  { key: 'shelfLifeDays', label: tx('Raf ömrü (gün)'), help: tx('Son kullanma tarihi yazılmayan giriş ve üretimde son gün buradan hesaplanır.'), min: 1, max: 3650, lots: true },
+  { key: 'minShipDays', label: tx('Sevkte en az kalan gün'), help: tx('Daha az günü kalan parti sevk edilirken onay istenir.'), min: 0, max: 3650, lots: true },
+  { key: 'expiryWarnDays', label: tx('Yaklaşan uyarısı (gün)'), help: tx('Boşsa Partiler ekranındaki gün sayısı geçerlidir.'), min: 1, max: 365, lots: true },
+  { key: 'priceDeviationPct', label: tx('Fiyat sapma sınırı (%)'), help: tx('Alış fiyatı bu orandan çok değişirse onay istenir. 0: bu üründe sorulmaz. Boşsa genel ayar geçerlidir.'), min: 0, max: 500, lots: false },
+  { key: 'quantityDeviationPct', label: tx('Fazla teslim sınırı (%)'), help: tx('Teslimde siparişten bu orandan fazla mal gelirse onay istenir. 0: her fazlası sorulur. Boş: sorulmaz.'), min: 0, max: 500, lots: false },
+] as const;
+
+/** Sonradan eklenen alanlar; hiç gelmezse sunucu bilmez. */
+type CardExtras = ProductNutrition & { quantityDeviationPct?: number | null; requestPackQuantity?: number | null };
+
+export function ProductDialog({ product, businessId, branchPricing = product?.branchPrice !== undefined, nutritionOpen = (product as CardExtras | null)?.nutrition !== undefined, onClose }: { product: (Product & CardExtras) | null; businessId: string; /** Sunucu şube fiyatını biliyor mu; yeni kartta listeden anlaşılır. */ branchPricing?: boolean; /** Sunucu besin değerini biliyor mu; yeni kartta listeden anlaşılır. */ nutritionOpen?: boolean; onClose(saved?: Product): void }) {
   const meta = useStockMeta();
   const units = useUnits();
   const categories = useCategories(businessId);
@@ -187,26 +215,54 @@ export function ProductDialog({ product, businessId, onClose }: { product: Produ
     criticalLevel: qtyInput(product?.criticalLevel),
     maxLevel: qtyInput(product?.maxLevel),
     listPrice: tlInput(product?.listPrice),
+    branchPrice: product?.branchPrice == null ? '' : unitPriceInput(product.branchPrice),
+    branchDiscount: product?.branchDiscountBp ? percentText(product.branchDiscountBp) : '',
     barcodes: product?.barcodes ?? [],
     brand: product?.brand ?? '',
     notes: product?.notes ?? '',
     trackLots: product?.trackLots ?? false,
+    shelfLifeDays: String(product?.shelfLifeDays ?? ''),
+    minShipDays: String(product?.minShipDays ?? ''),
+    expiryWarnDays: String(product?.expiryWarnDays ?? ''),
+    priceDeviationPct: String(product?.priceDeviationPct ?? ''),
+    quantityDeviationPct: String(product?.quantityDeviationPct ?? ''),
     requestable: product?.requestable ?? false,
+    requestPack: qtyInput(product?.requestPackQuantity),
+    nutrition: nutritionDraft(product?.nutrition),
   }));
   const [error, setError] = useState<string | null>(null);
+  // Yeni kartta sunucunun raf ömrünü bilip bilmediği geri çağırma listesinden anlaşılır.
+  const recalls = useRecalls({ businessId, status: 'OPEN' }, !product);
+  const limitsOpen = product ? product.shelfLifeDays !== undefined : !!recalls.data?.acceptsSplit;
+  // Fazla teslim sınırı sunucuya besin değeriyle aynı sürümde geldi; yeni kartta ondan anlaşılır.
+  const quantityOpen = product ? product.quantityDeviationPct !== undefined : nutritionOpen;
+  const packOpen = product ? product.requestPackQuantity !== undefined : nutritionOpen;
+  const limits = LIMITS.filter((r) => (r.key === 'quantityDeviationPct' ? quantityOpen : limitsOpen));
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
   const save = useAccountMutation((api, body: Record<string, unknown>) => (product ? api.patch<Product>(`/stock/products/${product.id}`, body) : api.post<Product>('/stock/products', body)), STOCK_INVALIDATE);
 
   const allUnits = (units.data?.items ?? []).filter((u) => !u.archived || u.id === product?.unit.id || u.id === product?.displayUnit?.id);
   const unit = allUnits.find((u) => u.id === d.unitId);
+  /** Tartılandan ölçülene geçince eski besin değerleri geçmez (100 g ile 100 ml ayrı ölçüdür). */
+  const pickUnit = (unitId: string) => set({ unitId, displayUnitId: '', ...(unit && allUnits.find((u) => u.id === unitId)?.family !== unit.family ? { nutrition: {} } : {}) });
   const family = allUnits.filter((u) => unit && u.family === unit.family);
   const active = categories.data?.items ?? [];
   const categoryOptions = product && categories.data && !active.some((c) => c.id === product.category.id) ? [...active, { id: product.category.id, name: `${product.category.name} (arşivli)` }] : active;
+
+  const display = family.find((u) => u.id === d.displayUnitId);
+  const typedBranchPrice = readUnitPrice(d.branchPrice);
+  const branchPriceHelp = !unit
+    ? translate('Başka şubeye transferde önerilir, KDV hariç.')
+    : display && display.id !== unit.id && typedBranchPrice
+      ? translate('1 {birim} için, KDV hariç. 1 {buyuk} = {tutar}', { birim: unit.abbreviation, buyuk: display.abbreviation, tutar: fmtUnitCost(roundPrice((typedBranchPrice * display.ratio) / unit.ratio)) })
+      : translate('1 {birim} için, KDV hariç. Başka şubeye transferde önerilir.', { birim: unit.abbreviation });
 
   const submit = () => {
     const critical = d.criticalLevel.trim() ? parseQty(d.criticalLevel) : null;
     const max = d.maxLevel.trim() ? parseQty(d.maxLevel) : null;
     const price = d.listPrice.trim() ? kurusOf(d.listPrice) : null;
+    const branchPrice = d.branchPrice.trim() ? readUnitPrice(d.branchPrice) : null;
+    const branchDiscountBp = discountBpOf(d.branchDiscount);
     if (!d.name.trim()) return setError(translate('Ürün adını yazın.'));
     if (!d.categoryId) return setError(translate('Kategoriyi seçin.'));
     if (!d.unitId) return setError(translate('Stok birimini seçin.'));
@@ -214,19 +270,39 @@ export function ProductDialog({ product, businessId, onClose }: { product: Produ
     if (d.maxLevel.trim() && max === null) return setError(translate('Azami seviye geçerli bir sayı olmalı.'));
     if (critical !== null && max !== null && max < critical) return setError(translate('Azami seviye kritik seviyeden küçük olamaz.'));
     if (d.listPrice.trim() && price === null) return setError(translate('Liste fiyatı geçerli bir tutar olmalı.'));
+    if (d.branchPrice.trim() && branchPrice === null) return setError(translate('Şube fiyatı geçerli bir tutar olmalı.'));
+    if (branchDiscountBp === null) return setError(translate('Şube indirimi 0 ile 100 arasında yüzde olmalı.'));
+    const pack = d.requestPack.trim() ? parseQty(d.requestPack) : null;
+    if (packOpen && d.requestPack.trim() && !(pack && pack > 0)) return setError(translate('Talep koli miktarı sıfırdan büyük bir sayı olmalı.'));
+    const limitValues: Record<string, number | null> = {};
+    for (const r of limits) {
+      const text = d[r.key].trim();
+      const n = /^\d+$/.test(text) ? Number(text) : NaN;
+      if (text && !(n >= r.min && n <= r.max)) return setError(translate('{alan}: {min} ile {max} arasında tam sayı yazın.', { alan: translate(r.label), min: r.min, max: r.max }));
+      limitValues[r.key] = text ? n : null;
+    }
+    const nutrition = nutritionOpen ? readNutrition(d.nutrition, unit?.family) : null;
+    if (typeof nutrition === 'string') return setError(nutrition);
+    const nutritionChanged = nutritionOpen && JSON.stringify(nutrition) !== JSON.stringify(readNutrition(nutritionDraft(product?.nutrition), product?.unit.family));
     setError(null);
     const body: Record<string, unknown> = {
+      ...limitValues,
+      ...(nutritionChanged ? { nutrition } : {}),
       name: d.name.trim(),
       type: d.type,
       displayUnitId: d.displayUnitId || null,
       criticalLevel: critical,
       maxLevel: max,
       listPrice: price,
+      // Yeni kartta boş fiyat gönderilmez: şube fiyatını bilmeyen sunucu alanı reddeder.
+      ...((product ? branchPricing : branchPrice !== null) ? { branchPrice, branchDiscountBp } : {}),
       barcodes: d.barcodes,
       brand: d.brand.trim() || null,
       notes: d.notes.trim() || null,
       trackLots: d.trackLots,
       requestable: d.requestable,
+      // Birim değişince sunucu koli miktarını kendisi çevirir; dokunulmayan değer gönderilmez.
+      ...(packOpen && d.requestPack.trim() !== qtyInput(product?.requestPackQuantity) ? { requestPackQuantity: pack } : {}),
     };
     if (d.code.trim()) body.code = d.code.trim();
     if (!product) Object.assign(body, { businessId, categoryId: d.categoryId, unitId: d.unitId });
@@ -250,8 +326,8 @@ export function ProductDialog({ product, businessId, onClose }: { product: Produ
           </Grid>
           <Grid size={{ xs: 12, sm: 4 }}>
             <TextField select size="small" label={translate('Kategori')} value={categoryOptions.some((c) => c.id === d.categoryId) ? d.categoryId : ''} onChange={(e) => set({ categoryId: e.target.value })} required fullWidth>
-              {categoryOptions.map((c) => (
-                <MenuItem key={c.id} value={c.id}>
+              {groupTree(categoryOptions).map((c) => (
+                <MenuItem key={c.id} value={c.id} sx={groupIndent(c.level)}>
                   {c.name}
                 </MenuItem>
               ))}
@@ -275,7 +351,7 @@ export function ProductDialog({ product, businessId, onClose }: { product: Produ
               size="small"
               label={translate('Stok birimi')}
               value={allUnits.some((u) => u.id === d.unitId) ? d.unitId : ''}
-              onChange={(e) => set({ unitId: e.target.value, displayUnitId: '' })}
+              onChange={(e) => pickUnit(e.target.value)}
               required
               fullWidth
               helperText={translate('Bakiye bu birimle tutulur. İlk hareketten sonra değiştirilemez.')}
@@ -308,6 +384,16 @@ export function ProductDialog({ product, businessId, onClose }: { product: Produ
           <Grid size={{ xs: 12, sm: 4 }}>
             <MoneyField label={translate('Liste fiyatı')} value={d.listPrice} onChange={(listPrice) => set({ listPrice })} fullWidth helperText={unit ? translate('1 {abbreviation} için beklenen alış fiyatı.', { abbreviation: unit.abbreviation }) : translate('Beklenen alış fiyatı.')} />
           </Grid>
+          {branchPricing && (
+            <>
+              <Grid size={{ xs: 12, sm: 6 }}>
+                <MoneyField label={translate('Şube fiyatı')} value={d.branchPrice} onChange={(branchPrice) => set({ branchPrice })} fullWidth helperText={branchPriceHelp} />
+              </Grid>
+              <Grid size={{ xs: 12, sm: 6 }}>
+                <TextField size="small" label={translate('Şube indirimi (%)')} value={d.branchDiscount} onChange={(e) => set({ branchDiscount: e.target.value })} disabled={!d.branchPrice.trim()} fullWidth helperText={translate('Başka şubeye transferde şube fiyatından düşülür.')} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
+              </Grid>
+            </>
+          )}
           {product && (
             <Grid size={12}>
               <BranchLevelsEditor productId={product.id} />
@@ -322,12 +408,45 @@ export function ProductDialog({ product, businessId, onClose }: { product: Produ
               {translate('Açıkken stok girişinde parti numarası ve son kullanma tarihi sorulur; çıkışlar en yakın tarihli partiden düşer ve parti geri çağrılabilir.')}
             </Typography>
           </Grid>
+          {limits
+            .filter((r) => d.trackLots || !r.lots)
+            .map((r) => (
+              <Grid key={r.key} size={{ xs: 12, sm: 6 }}>
+                <TextField
+                  size="small"
+                  label={translate(r.label)}
+                  value={d[r.key]}
+                  onChange={(e) => set({ [r.key]: e.target.value })}
+                  fullWidth
+                  helperText={translate(r.help)}
+                  slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 4 } }}
+                />
+              </Grid>
+            ))}
+          {nutritionOpen && (
+            <Grid size={12}>
+              <NutritionFields value={d.nutrition} family={unit?.family} onChange={(nutrition) => set({ nutrition })} />
+            </Grid>
+          )}
           <Grid size={12}>
             <FormControlLabel control={<Switch checked={d.requestable} onChange={(e) => set({ requestable: e.target.checked })} />} label={translate('Talep edilebilir')} />
             <Typography variant="body2" color="text.secondary">
               {translate('Açıkken şubeler bu ürünü Ürün talepleri ekranından merkezden ya da başka depodan isteyebilir.')}
             </Typography>
           </Grid>
+          {packOpen && d.requestable && (
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <TextField
+                size="small"
+                label={`${translate('Talep koli miktarı')}${unit ? ` (${unit.abbreviation})` : ''}`}
+                value={d.requestPack}
+                onChange={(e) => set({ requestPack: e.target.value })}
+                fullWidth
+                helperText={translate('Sipariş kuralı olan depoda şubeler bunun katlarını ister. Boş: serbest.')}
+                slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 12 } }}
+              />
+            </Grid>
+          )}
           <Grid size={12}>
             <BarcodeInput value={d.barcodes} onChange={(barcodes) => set({ barcodes })} />
           </Grid>
@@ -367,6 +486,8 @@ export function StockProductsPage() {
   const [sort, toggleSort] = useSort<SortKey>(SORT_KEYS, { key: 'name', dir: 'asc' });
   const [editing, setEditing] = useState<Product | 'new' | null>(null);
   const [importing, setImporting] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ p: ProductRow; action: 'archive' | 'restore' } | null>(null);
   const archived = tab === 'arsiv';
   const filter = { businessId: scope.businessId, branchId: scope.branchId, categoryId, type, q: q.trim(), archived, critical: critical === '1' && !archived };
@@ -405,8 +526,8 @@ export function StockProductsPage() {
         <BranchSelect branches={scope.branches.filter((b) => b.businessId === scope.businessId)} value={scope.branchId} onChange={scope.setBranchId} allLabel={translate('Bütün şubeler')} />
         <TextField select size="small" label={translate('Kategori')} value={data?.categories.some((c) => c.id === categoryId) ? categoryId : ''} onChange={(e) => setCategoryId(e.target.value)} sx={{ minWidth: 170 }}>
           <MenuItem value="">{translate('Bütün kategoriler')}</MenuItem>
-          {(data?.categories ?? []).map((c) => (
-            <MenuItem key={c.id} value={c.id}>
+          {groupTree(data?.categories ?? []).map((c) => (
+            <MenuItem key={c.id} value={c.id} sx={groupIndent(c.level)}>
               {c.name}
             </MenuItem>
           ))}
@@ -434,7 +555,7 @@ export function StockProductsPage() {
                 <StatTile label={translate('Ürün')} value={data.total.count} />
               </Grid>
               <Grid size={{ xs: 6, md: 3 }}>
-                <StatTile label={translate('Kritik seviyede')} value={data.total.criticalCount} trend={data.total.criticalCount > 0 ? 'bad' : 'neutral'} />
+                <StatTile label={translate('Kritik seviyede')} value={data.total.criticalCount} trend={data.total.criticalCount > 0 ? 'bad' : 'neutral'} note={missingNote(data.total)} />
               </Grid>
               <Grid size={{ xs: 6, md: 3 }}>
                 <StatTile label={translate('Stok değeri')} value={fmtMoney(data.total.stockValue)} note={translate('Son alış fiyatıyla')} />
@@ -448,11 +569,25 @@ export function StockProductsPage() {
             <Typography variant="body2" color="text.secondary">
               {translate('{n} ürün', { n: rows.length })}{data.truncated ? translate(' · Liste çok uzun: ilk kayıtlar gösteriliyor, tamamı için dışa aktarın.') : ''}
             </Typography>
-            <ExportButtons path={`/stock/products/export${stockQs(filter)}`} name="urun-kartlari" disabled={rows.length === 0} />
+            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" justifyContent="flex-end">
+              {data.canManage && !!data.bulkMax && !archived && rows.length > 0 && (
+                <Button size="small" onClick={() => setOpening(true)}>
+                  {translate('Talep izni')}
+                </Button>
+              )}
+              <ExportButtons path={`/stock/products/export${stockQs(filter)}`} name="urun-kartlari" disabled={rows.length === 0} />
+            </Stack>
           </Stack>
+          {done && (
+            <Alert severity="success" onClose={() => setDone(null)} sx={{ mb: 1 }}>
+              {done}
+            </Alert>
+          )}
           {rows.length === 0 ? (
             archived ? (
               <EmptyState title={translate('Arşivde ürün yok')} text={translate('Arşivlenen ürün kartları burada görünür ve geri alınabilir.')} />
+            ) : critical === '1' ? (
+              <EmptyCritical coverage={data.total} filtered={!!(categoryId || type || q.trim())} fallback={{ title: translate('Süzgeçlere uyan ürün yok'), text: translate('Süzgeçleri değiştirin ya da aramayı temizleyin.') }} />
             ) : filtered ? (
               <EmptyState title={translate('Süzgeçlere uyan ürün yok')} text={translate('Süzgeçleri değiştirin ya da aramayı temizleyin.')} />
             ) : (
@@ -617,7 +752,18 @@ export function StockProductsPage() {
         </>
       )}
 
-      {editing && scope.businessId && <ProductDialog product={editing === 'new' ? null : editing} businessId={scope.businessId} onClose={() => setEditing(null)} />}
+      {editing && scope.businessId && <ProductDialog product={editing === 'new' ? null : editing} businessId={scope.businessId} branchPricing={rows.length === 0 || rows[0].branchPrice !== undefined} nutritionOpen={(rows[0] as ProductNutrition | undefined)?.nutrition !== undefined} onClose={() => setEditing(null)} />}
+      {opening && data?.bulkMax && (
+        <BulkRequestableDialog
+          products={rows}
+          max={data.bulkMax}
+          onClose={() => setOpening(false)}
+          onDone={(text) => {
+            setOpening(false);
+            setDone(text);
+          }}
+        />
+      )}
       {importing && scope.businessId && (
         <ImportDialog
           title={translate('Ürün kartlarını içe aktar')}

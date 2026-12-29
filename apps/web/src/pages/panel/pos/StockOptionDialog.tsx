@@ -10,6 +10,7 @@ import {
   Autocomplete,
   Box,
   Button,
+  Checkbox,
   Dialog,
   DialogActions,
   DialogContent,
@@ -25,10 +26,11 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { type FormEvent, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ErrorAlert, Loading } from '../../../components/common';
+import { fmtMoney } from '../../../lib/format';
 import { kurusOf } from '../../../lib/finance';
 import type { MenuAdmin, OptionGroupAdmin, StockOptionResult } from '../../../lib/pos';
 import { POS_LINKS_INVALIDATE } from '../../../lib/posPanel';
@@ -49,14 +51,16 @@ export function stockQuantityOf(text: string): number | null {
   return n > 0 && n <= 100_000 ? n : null;
 }
 
-/** Sonuç cümlesi: kaç ürüne eklendi, grup kaç ürüne yeni bağlandı, kaç reçete açıldı. */
-export function stockOptionResultText(name: string, r: Pick<StockOptionResult, 'items' | 'linked' | 'recipesCreated'>): string {
+/** Sonuç cümlesi: kaç ürüne eklendi, grup kaç ürüne yeni bağlandı, kaç reçete açıldı, kaç üründen kaldırıldı. */
+export function stockOptionResultText(name: string, r: Pick<StockOptionResult, 'items' | 'linked' | 'recipesCreated' | 'removed'>): string {
+  const removed = r.removed ? translate('"{secenek}" {n} üründen kaldırıldı.', { secenek: name, n: r.removed }) : '';
+  if (removed && !r.items) return removed;
   const linked = r.linked ? translate('grup {n} ürüne yeni bağlandı', { n: r.linked }) : translate('grup ürünlere zaten bağlıydı');
   const recipes = r.recipesCreated ? translate('{n} menü reçetesi açıldı.', { n: r.recipesCreated }) : translate('Yeni reçete açılmadı; mevcut reçetelere eklendi.');
-  return translate('"{secenek}" {n} ürüne eklendi; {grup}. {receteler}', { secenek: name, n: r.items, grup: linked, receteler: recipes });
+  return [translate('"{secenek}" {n} ürüne eklendi; {grup}. {receteler}', { secenek: name, n: r.items, grup: linked, receteler: recipes }), removed].filter(Boolean).join(' ');
 }
 
-export function StockOptionDialog({ menu, groups, onClose }: { menu: MenuAdmin; groups: OptionGroupAdmin[]; onClose(): void }) {
+export function StockOptionDialog({ menu, groups, canRemove = false, onClose }: { menu: MenuAdmin; groups: OptionGroupAdmin[]; /** Sunucu `removeItemIds` alanını destekliyor. */ canRemove?: boolean; onClose(): void }) {
   const narrow = useNarrow();
   const businessId = menu.business.id;
   const lookup = useProductLookup(businessId);
@@ -69,6 +73,7 @@ export function StockOptionDialog({ menu, groups, onClose }: { menu: MenuAdmin; 
   const [groupName, setGroupName] = useState(DEFAULT_GROUP);
   const [groupId, setGroupId] = useState('');
   const [itemIds, setItemIds] = useState<string[]>([]);
+  const [removeIds, setRemoveIds] = useState<string[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
 
@@ -80,6 +85,23 @@ export function StockOptionDialog({ menu, groups, onClose }: { menu: MenuAdmin; 
   const items = useMemo(() => menu.items.filter((i) => i.kind !== 'SET' && !i.archived), [menu.items]);
   const categoryOf = (id: string | null) => menu.categories.find((c) => c.id === id)?.name ?? translate('Kategorisiz');
 
+  // Kaldırma: seçenek seçili (ya da adı yazılı) grupta varsa, grubu kullanan ürünler arasından.
+  const same = (a: string, b: string) => a.trim().toLocaleLowerCase('tr') === b.trim().toLocaleLowerCase('tr');
+  const target = groupMode === 'existing' ? optionGroups.find((g) => g.id === groupId) : optionGroups.find((g) => same(g.name, groupName));
+  const current = card && target?.options.find(o => same(o.name, (optionName.trim() || card.name).slice(0, 80)));
+  const inTarget = canRemove && !!current;
+  const usedBy = new Set(inTarget ? target!.items.map((i) => i.id) : []);
+  const removable = items.filter((i) => usedBy.has(i.id) && !itemIds.includes(i.id));
+  const removing = removable.filter((i) => removeIds.includes(i.id)).map((i) => i.id);
+  const onlyRemoves = removing.length > 0 && !itemIds.length;
+  // Boş fiyat mevcut seçeneği korur. Sıfır ise açık bir fiyat değişikliğidir.
+  const delta = !onlyRemoves && price.trim() ? kurusOf(price) : undefined;
+  const change = current && delta != null && delta !== current.priceDelta
+    ? JSON.stringify([businessId, productId, target?.id, current.id, current.priceDelta, delta]) : null;
+  const [approved, setApproved] = useState<string | null>(null);
+  useEffect(() => { setApproved(null); }, [change]);
+  const needsApproval = !!change && approved !== change;
+
   const save = useAccountMutation((api, body: Record<string, unknown>) => api.post<StockOptionResult>('/pos/option-groups/from-stock', body), POS_LINKS_INVALIDATE);
 
   const reset = () => {
@@ -89,6 +111,7 @@ export function StockOptionDialog({ menu, groups, onClose }: { menu: MenuAdmin; 
     setOptionName('');
     setPrice('');
     setItemIds([]);
+    setRemoveIds([]);
     setResult(null);
     setProblem(null);
     save.reset();
@@ -96,8 +119,9 @@ export function StockOptionDialog({ menu, groups, onClose }: { menu: MenuAdmin; 
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const quantity = stockQuantityOf(qty);
-    const delta = price.trim() ? kurusOf(price) : 0;
+    // Yalnız kaldırmada miktar kullanılmaz; sunucu alanı yine de ister.
+    const quantity = onlyRemoves && !qty.trim() ? 1 : stockQuantityOf(qty);
+    if (needsApproval || save.isPending) return;
     const p = !card
       ? translate('Bir stok kartı seçin.')
       : quantity === null
@@ -110,7 +134,7 @@ export function StockOptionDialog({ menu, groups, onClose }: { menu: MenuAdmin; 
               ? translate('Var olan bir grup seçin.')
               : groupMode === 'new' && !groupName.trim()
                 ? translate('Grubun adını yazın.')
-                : !itemIds.length
+                : !itemIds.length && !removing.length
                   ? translate('En az bir ürün seçin.')
                   : null;
     setProblem(p);
@@ -122,9 +146,10 @@ export function StockOptionDialog({ menu, groups, onClose }: { menu: MenuAdmin; 
       quantity,
       unitId,
       ...(name ? { optionName: name } : {}),
-      priceDelta: delta,
+      ...(delta !== undefined ? { priceDelta: delta } : {}),
       ...(groupMode === 'existing' ? { groupId } : { groupName: groupName.trim() }),
       itemIds,
+      ...(removing.length ? { removeItemIds: removing } : {}),
     };
     save.mutate(body, { onSuccess: (r) => setResult(stockOptionResultText(name || card.name, r)) });
   };
@@ -160,7 +185,9 @@ export function StockOptionDialog({ menu, groups, onClose }: { menu: MenuAdmin; 
               <ProductPicker
                 products={products}
                 value={productId}
+                disabled={save.isPending}
                 onChange={(p) => {
+                  if (productId && p?.id !== productId) reset();
                   setProductId(p?.id ?? '');
                   setUnitId(p ? (p.displayUnitId ?? p.unitId) : '');
                 }}
@@ -174,7 +201,7 @@ export function StockOptionDialog({ menu, groups, onClose }: { menu: MenuAdmin; 
                   label={translate('Miktar')}
                   value={qty}
                   onChange={(e) => setQty(e.target.value)}
-                  required
+                  required={!onlyRemoves}
                   helperText={translate('Bir seçimde düşecek miktar')}
                   slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 12 } }}
                   fullWidth
@@ -201,8 +228,11 @@ export function StockOptionDialog({ menu, groups, onClose }: { menu: MenuAdmin; 
                   label={translate('Ek fiyat')}
                   value={price}
                   onChange={(e) => setPrice(e.target.value)}
-                  placeholder="0"
-                  helperText={translate('KDV dahil; boş: ücretsiz')}
+                  disabled={onlyRemoves}
+                  placeholder={current ? undefined : '0'}
+                  helperText={current
+                    ? translate('Mevcut ek fiyat {fiyat}. Boş bırakırsanız korunur.', { fiyat: fmtMoney(current.priceDelta) })
+                    : translate('KDV dahil; boş: ücretsiz')}
                   slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 }, input: { endAdornment: <InputAdornment position="end">{translate('TL')}</InputAdornment> } }}
                   fullWidth
                 />
@@ -246,9 +276,36 @@ export function StockOptionDialog({ menu, groups, onClose }: { menu: MenuAdmin; 
                 disableCloseOnSelect
                 noOptionsText={translate('Eklenecek ürün yok')}
                 renderInput={(params) => (
-                  <TextField {...params} label={translate('Ürünler')} required helperText={translate('Seçenek bu ürünlere eklenir. Menü ürünleri listelenmez; seçenekleri bileşen ürünlere ekleyin.')} />
+                  <TextField {...params} label={translate('Ürünler')} required={!onlyRemoves} helperText={translate('Seçenek bu ürünlere eklenir. Menü ürünleri listelenmez; seçenekleri bileşen ürünlere ekleyin.')} />
                 )}
               />
+              {removable.length > 0 && (
+                <Autocomplete
+                  multiple
+                  options={removable}
+                  value={removable.filter((i) => removing.includes(i.id))}
+                  onChange={(_, v) => setRemoveIds(v.map((i) => i.id))}
+                  getOptionLabel={(i) => i.name}
+                  getOptionKey={(i) => i.id}
+                  isOptionEqualToValue={(a, b) => a.id === b.id}
+                  groupBy={(i) => categoryOf(i.menuCategoryId)}
+                  filterSelectedOptions
+                  disableCloseOnSelect
+                  noOptionsText={translate('Kaldırılacak ürün yok')}
+                  renderInput={(params) => <TextField {...params} label={translate('Kaldırılacak ürünler')} helperText={translate('Seçenek bu ürünlerde sorulmaz ve stoktan düşmez. Diğer ürünler etkilenmez.')} />}
+                />
+              )}
+              {change && current && delta != null && (
+                <Alert severity="warning">
+                  <FormControlLabel
+                    control={<Checkbox checked={approved === change} disabled={save.isPending}
+                      onChange={(_, checked) => setApproved(checked ? change : null)} />}
+                    label={translate('{ad} için ek fiyat değişikliğini onaylıyorum. {eski} → {yeni}', {
+                      ad: current.name, eski: fmtMoney(current.priceDelta), yeni: fmtMoney(delta),
+                    })}
+                  />
+                </Alert>
+              )}
               {problem && (
                 <Alert severity="error" role="alert">
                   {problem}
@@ -269,8 +326,8 @@ export function StockOptionDialog({ menu, groups, onClose }: { menu: MenuAdmin; 
           ) : (
             <>
               <Button onClick={onClose}>{translate('Vazgeç')}</Button>
-              <Button type="submit" variant="contained" disabled={save.isPending || lookup.isPending || !products.length}>
-                {translate('Ekle')}
+              <Button type="submit" variant="contained" disabled={needsApproval || save.isPending || lookup.isPending || !products.length}>
+                {removing.length ? translate('Uygula') : translate('Ekle')}
               </Button>
             </>
           )}

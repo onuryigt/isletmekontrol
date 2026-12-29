@@ -52,6 +52,9 @@ export interface InspectionMeta {
   canPlan: boolean;
   canPerform: boolean;
   canViewReports: boolean;
+  /** Denetime itiraz (docs/sozlesme/denetim-itirazi.md); alan yoksa sunucu eskidir. */
+  acceptsAppeals?: boolean;
+  maxPhotosPerAnswer?: number;
   branches: InspectionBranch[];
   businesses: { id: string; name: string }[];
 }
@@ -196,6 +199,31 @@ export interface InspectionRow {
   canPerform: boolean;
   canManage: boolean;
   canOversee: boolean;
+  /** Bugünkü sonuca yapılan son itiraz. */
+  appealStatus?: AppealStatus | null;
+}
+
+export type AppealStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'WITHDRAWN';
+
+/** Düzeltilen yanıtın eski ve yeni değeri; yalnız sorunun türündeki alan gelir. */
+export type AppealValue = Partial<Pick<InspectionAnswer, 'yes' | 'scale' | 'number' | 'textValue'>> & { na: boolean };
+
+export interface InspectionAppeal {
+  id: string;
+  status: AppealStatus;
+  reason: string;
+  mine: boolean;
+  items: { answerId: string; text: string | null; note: string | null }[];
+  createdByName: string | null;
+  createdAt: string;
+  decidedByName: string | null;
+  decisionNote: string | null;
+  decidedAt: string | null;
+  scoreBefore: number | null;
+  scoreAfter: number | null;
+  passedBefore: boolean | null;
+  passedAfter: boolean | null;
+  changes: { answerId: string; text: string; before: AppealValue; after: AppealValue }[];
 }
 
 export interface InspectionList {
@@ -290,6 +318,9 @@ export interface InspectionDetail extends InspectionRow {
   sections: SectionScore[];
   previous: { id: string; plannedDay: string; scorePct: number | null; passed: boolean | null } | null;
   answers: InspectionAnswer[];
+  appeals?: InspectionAppeal[];
+  canAppeal?: boolean;
+  canDecideAppeal?: boolean;
 }
 
 export interface MyInspections {
@@ -434,6 +465,19 @@ export function answerText(a: Pick<InspectionAnswer, 'answered' | 'na' | 'answer
   if (a.answerType === 'NUMBER') return `${numberFormat({ maximumFractionDigits: 2 }).format(a.number ?? 0)}${a.numberUnit ? ` ${a.numberUnit}` : ''}`;
   return a.textValue ?? '';
 }
+
+/** İtirazda düzeltilen değerin metni; soru denetimde duruyorsa birimiyle yazılır. */
+export function appealValueText(v: AppealValue, a: InspectionAnswer | undefined): string {
+  const answerType: AnswerType = a?.answerType ?? ('yes' in v ? 'YES_NO' : 'scale' in v ? 'SCALE' : 'number' in v ? 'NUMBER' : 'TEXT');
+  return answerText({ answered: true, na: v.na, answerType, yes: v.yes ?? null, scale: v.scale ?? null, number: v.number ?? null, numberUnit: a?.numberUnit ?? null, textValue: v.textValue ?? null });
+}
+
+export const APPEAL_BADGE: Record<AppealStatus, { status: 'info' | 'ahead' | 'behind' | 'locked'; label: string }> = {
+  PENDING: { status: 'info', label: tx('İtiraz bekliyor') },
+  ACCEPTED: { status: 'ahead', label: tx('İtiraz kabul edildi') },
+  REJECTED: { status: 'behind', label: tx('İtiraz reddedildi') },
+  WITHDRAWN: { status: 'locked', label: tx('İtiraz geri alındı') },
+};
 
 export const WEEKDAYS = [tx('Pzt'), tx('Sal'), tx('Çar'), tx('Per'), tx('Cum'), tx('Cmt'), tx('Paz')];
 

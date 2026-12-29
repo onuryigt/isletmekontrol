@@ -24,7 +24,7 @@ type TabKey = 'asistan' | 'bildirimler' | 'ayarlar' | 'kredi' | 'baglantilar';
 
 export function AiPage() {
   const { data: access } = useAccess();
-  const { view } = useSession();
+  const { view, accountId } = useSession();
   const manage = can(access, 'AI_MANAGE');
   const briefs = !view && can(access, 'AI_USE') && can(access, 'SALES_VIEW');
   const tabs: { key: TabKey; label: string }[] = [
@@ -36,6 +36,16 @@ export function AiPage() {
   const [params, setParams] = useSearchParams();
   const pendingConsent = typeof sessionStorage === 'undefined' ? null : sessionStorage.getItem(OAUTH_PENDING_KEY);
   const tab: TabKey = tabs.find((t) => t.key === params.get('sekme'))?.key ?? 'asistan';
+  // Bildirimdeki bağlantı sohbeti açar; başka hesabın bağlantısı bu hesapta aranmaz.
+  const chat = params.get('sohbet');
+  const start = chat && /^[0-9a-f-]{36}$/i.test(chat) && [null, accountId].includes(params.get('hesap')) ? chat : null;
+  const question = params.get('soru');
+  const asked = () => {
+    // Sayfa yenilenince soru ikinci kez sorulmaz.
+    const p = new URLSearchParams(params);
+    p.delete('soru');
+    setParams(p, { replace: true });
+  };
   const go = (next: TabKey) => {
     const p = new URLSearchParams();
     if (next !== 'asistan') p.set('sekme', next);
@@ -67,7 +77,7 @@ export function AiPage() {
       {tab === 'asistan' && (
         <SectionCard>
           <Box data-tour="c-yz-asistan" sx={{ minHeight: 520, display: 'flex', flexDirection: 'column' }}>
-            <AssistantPanel />
+            <AssistantPanel key={start} start={start} ask={question} onAsked={asked} />
           </Box>
         </SectionCard>
       )}

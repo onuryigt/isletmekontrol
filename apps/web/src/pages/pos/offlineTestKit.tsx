@@ -57,7 +57,7 @@ export const terminalOps = (o: Partial<TerminalOps> = {}): TerminalOps => ({
 });
 
 /** Yeni sunucu (POS-10a): istemci kimlikli açılış, clientOpId tekrarı, toplu yeniden oynatma, eşitleme raporu. */
-export function offlineServer(opts: { appliedOps?: boolean; ticketOwner?: string | null; unsent?: boolean; replay?: boolean; allowCash?: boolean; cardLater?: boolean; drawerOpen?: boolean; ops?: Partial<TerminalOps> | null; serviceBp?: number; layout?: 'PHONE' } = {}) {
+export function offlineServer(opts: { customItems?: boolean; appliedOps?: boolean; ticketOwner?: string | null; unsent?: boolean; replay?: boolean; allowCash?: boolean; cardLater?: boolean; drawerOpen?: boolean; ops?: Partial<TerminalOps> | null; serviceBp?: number; layout?: 'PHONE' | 'AUTO'; priceForType?: (itemId: string, typeName?: string | null) => number | undefined } = {}) {
   const tickets = new Map<string, Ticket>();
   const seen = new Map<string, Ticket>();
   /** POS-10a sunucusu: eklemenin kalemi (tekrar gelen istekte de döner). */
@@ -105,11 +105,21 @@ export function offlineServer(opts: { appliedOps?: boolean; ticketOwner?: string
     if (body.version !== t.version) return err(409, 'TICKET_VERSION', 'Adisyon başka bir işlemle değişti; güncel hali yüklendi.', { ticket: t });
     applied.push({ ticketId: id, ...body });
     let lines = [...t.lines];
-    if (body.type === 'ADD_ITEM') {
-      const item = pkg.items.find((i) => i.id === body.menuItemId)!;
-      const i = lines.findIndex((l) => l.menuItemId === item.id);
+    if (body.type === 'ADD_ITEM' && body.customItem) {
+      const { name, price, taxRateBp } = body.customItem;
+      const quantity = body.quantity ?? 1;
+      const total = lineTotal(price, quantity);
+      const lineId = 'custom-' + body.clientOpId;
+      lines.push({ id: lineId, menuItemId: null, kind: 'ITEM', name, code: null, categoryName: null,
+        unitPrice: price, quantity, total, taxRateBp, addedByName: 'Ayşe Yılmaz', note: body.note ?? null,
+        configKey: null, children: [], displayUnitPrice: price, displayTotal: total });
+      added.set(body.clientOpId, [lineId]);
+    } else if (body.type === 'ADD_ITEM') {
+      const base = pkg.items.find((i) => i.id === body.menuItemId)!;
+      const item = { ...base, price: opts.priceForType?.(base.id, t.typeName) ?? base.price };
+      const i = lines.findIndex((l) => l.menuItemId === item.id && l.unitPrice === item.price);
       const qty = (i >= 0 ? lines[i].quantity : 0) + (body.quantity ?? 1);
-      const line: TicketLine = { ...(opts.unsent ? { sent: false } : {}), id: i >= 0 ? lines[i].id : `line-${item.id.slice(-1)}`, menuItemId: item.id, kind: 'ITEM', name: item.name, code: null, categoryName: null, unitPrice: item.price, quantity: qty, total: lineTotal(item.price, qty), taxRateBp: 1000, addedByName: 'Ayşe Yılmaz', note: null, configKey: null, children: [], displayUnitPrice: item.price, displayTotal: lineTotal(item.price, qty) };
+      const line: TicketLine = { ...(opts.unsent ? { sent: false } : {}), id: i >= 0 ? lines[i].id : `line-${item.id.slice(-1)}${opts.priceForType ? '-' + item.price : ''}`, menuItemId: item.id, kind: 'ITEM', name: item.name, code: null, categoryName: null, unitPrice: item.price, quantity: qty, total: lineTotal(item.price, qty), taxRateBp: 1000, addedByName: 'Ayşe Yılmaz', note: null, configKey: null, children: [], displayUnitPrice: item.price, displayTotal: lineTotal(item.price, qty) };
       if (i >= 0) lines[i] = line;
       else lines.push(line);
       added.set(body.clientOpId, [line.id]);
@@ -144,7 +154,7 @@ export function offlineServer(opts: { appliedOps?: boolean; ticketOwner?: string
       seen.set(body.clientOpId, next);
       return { status: 200, body: { ticket: next, duplicate: false } };
     }
-    const next = recalc({ ...t, lines, version: t.version + 1 });
+    const next = recalc({ ...t, ...(body.type === 'SET_INFO' && 'typeName' in body ? { typeName: body.typeName } : {}), lines, version: t.version + 1 });
     if (opts.appliedOps) next.appliedOps = [...(t.appliedOps ?? []), body.clientOpId];
     tickets.set(id, next);
     seen.set(body.clientOpId, next);
@@ -170,7 +180,7 @@ export function offlineServer(opts: { appliedOps?: boolean; ticketOwner?: string
     if (net.down) throw new TypeError('Failed to fetch');
     if (path === '/health') return json(200, { ok: true });
     if (path === '/pos/stream') return json(404, {});
-    if (method === 'GET' && path === '/pos/terminal') return json(200, opts.layout ? { ...home, settings: { role: 'CASHIER', roleLabel: 'Kasa', profile: null, bridge: null, settings: { ...DEFAULT_SETTINGS, tableSales: false, quickSales: true, startPage: 'QUICK', layout: opts.layout }, source: {}, version: 'telefon', offline: { enabled: true, maxMinutes: 240, allowCash: true } } } : opts.allowCash === false ? { ...home, settings: { role: 'CASHIER', roleLabel: 'Kasa', profile: null, bridge: null, settings: { ...DEFAULT_SETTINGS, tableSales: false, quickSales: true, startPage: 'QUICK' }, source: {}, version: 'nakitsiz', offline: { enabled: true, maxMinutes: 240, allowCash: false } } } : home);
+    if (method === 'GET' && path === '/pos/terminal') return json(200, opts.layout ? { ...home, settings: { role: 'CASHIER', roleLabel: 'Kasa', profile: null, bridge: null, settings: { ...DEFAULT_SETTINGS, tableSales: false, quickSales: true, startPage: 'QUICK', customItems: !!opts.customItems, layout: opts.layout }, source: {}, version: 'telefon', offline: { enabled: true, maxMinutes: 240, allowCash: true } } } : opts.allowCash === false ? { ...home, settings: { role: 'CASHIER', roleLabel: 'Kasa', profile: null, bridge: null, settings: { ...DEFAULT_SETTINGS, tableSales: false, quickSales: true, startPage: 'QUICK' }, source: {}, version: 'nakitsiz', offline: { enabled: true, maxMinutes: 240, allowCash: false } } } : home);
     if (method === 'GET' && path === '/pos/terminal/ops' && opts.ops !== null) return json(200, terminalOps(opts.ops));
     if (method === 'GET' && path === '/pos/menu/terminal') return json(200, pkg);
 

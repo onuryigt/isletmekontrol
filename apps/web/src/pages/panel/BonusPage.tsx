@@ -74,6 +74,7 @@ import { DeletedPlanCard, PLAN_TAB_EMPTY, planRangeText, PlanStateTabs, type Pla
 import { useAccess } from '../../lib/session';
 import { arrangeMembers, BONUS_SORTS, type BonusSort, bonusShareOfSales, nearNextTier, nearReward, periodElapsed, projectMember, tierDistribution } from './bonusInsights';
 import { BranchSelect } from './BranchFilter';
+import { readDecimal } from '../../lib/numberInput';
 import { currentLocale, t as translate } from '../../i18n';
 
 const INVALIDATE = ['bonus-plans', 'bonus-results', 'bonus-adjustments'];
@@ -188,8 +189,8 @@ function PlanCard({ plan, onOpen }: { plan: BonusPlan; onOpen(): void }) {
       <CardActionArea onClick={onOpen} sx={{ height: '100%' }}>
         <CardContent>
           <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
-            <Chip size="small" label={plan.kindLabel} color={plan.kind === 'TARGET' ? 'primary' : 'secondary'} variant="outlined" />
-            <Chip size="small" label={planRangeText(plan) ?? plan.periodLabel} variant="outlined" />
+            <Chip size="small" label={translate(KIND_LABEL[plan.kind])} color={plan.kind === 'TARGET' ? 'primary' : 'secondary'} variant="outlined" />
+            <Chip size="small" label={planRangeText(plan) ?? translate(PERIOD_LABEL[plan.period])} variant="outlined" />
             {plan.kind === 'TARGET' && plan.targetScope && plan.targetScope !== 'ALL' && <Chip size="small" label={plan.targetScopeLabel} variant="outlined" />}
           </Stack>
           <Typography variant="h6">{plan.name}</Typography>
@@ -215,7 +216,7 @@ function PlanCard({ plan, onOpen }: { plan: BonusPlan; onOpen(): void }) {
               </Box>
             </Stack>
           )}
-          {c && <PeriodMeter start={c.periodStart} end={c.periodEnd} ended={plan.state === 'PAST'} />}
+          {c && <PeriodMeter today={plan.businessToday} start={c.periodStart} end={c.periodEnd} ended={plan.state === 'PAST'} />}
           {c?.salesUnavailable && (
             <Typography variant="body2" color="warning.main" sx={{ mt: 1 }}>
               {c.salesUnavailable === 'LOYALTY_MODULE_OFF' ? translate('Sadakat modülü kapalı, yeni üye sayısı hesaplanmıyor.') : translate('Satış modülü kapalı, satışa bağlı değer hesaplanmıyor.')}
@@ -261,7 +262,7 @@ function PlanDetail({ id, onBack }: { id: string; onBack(): void }) {
     );
   const r = q.data;
   const p = r.plan;
-  const elapsed = periodElapsed(r.period);
+  const elapsed = periodElapsed(r.period, r.plan.businessToday);
 
   return (
     <>
@@ -290,7 +291,7 @@ function PlanDetail({ id, onBack }: { id: string; onBack(): void }) {
         <CardContent>
           <Typography variant="h6">{p.name}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-            {p.kindLabel} · {p.periodLabel} · {scopeText(p)}
+            {translate(KIND_LABEL[p.kind])} · {translate(PERIOD_LABEL[p.period])} · {scopeText(p)}
             {p.roleNames.length > 0 && ` · ${p.roleNames.join(', ')}`}
           </Typography>
           <PlanRules plan={p} />
@@ -314,7 +315,7 @@ function PlanDetail({ id, onBack }: { id: string; onBack(): void }) {
         )}
         {!r.period.ended && (
           <Box sx={{ flex: '1 1 160px', maxWidth: 260 }}>
-            <PeriodMeter start={r.period.start} end={r.period.end} ended={r.period.ended} />
+            <PeriodMeter today={r.plan.businessToday} start={r.period.start} end={r.period.end} ended={r.period.ended} />
           </Box>
         )}
       </Stack>
@@ -405,8 +406,8 @@ function PlanRules({ plan: p }: { plan: BonusPlan }) {
 }
 
 /** "Dönemin %40'ı geçti" çubuğu. */
-function PeriodMeter({ start, end, ended }: { start: string; end: string; ended: boolean }) {
-  const e = periodElapsed({ start, end, ended });
+function PeriodMeter({ start, end, ended, today }: { today: string | undefined; start: string; end: string; ended: boolean }) {
+  const e = periodElapsed({ start, end, ended }, today);
   const pct = Math.round(e * 100);
   return (
     <Box sx={{ mt: 1.5 }}>
@@ -547,7 +548,7 @@ function MemberFilters({ q, setQ, sort, setSort, total, shown }: { q: string; se
       <TextField size="small" select label={translate('Sırala')} value={sort} onChange={(e) => setSort(e.target.value as BonusSort)} sx={{ minWidth: 200 }}>
         {BONUS_SORTS.map((o) => (
           <MenuItem key={o.value} value={o.value}>
-            {o.label}
+            {translate(o.label)}
           </MenuItem>
         ))}
       </TextField>
@@ -696,6 +697,11 @@ function PointsTable({ r, openPerson }: { r: BonusResults; openPerson?: (id: str
   return (
     <>
       <ErrorAlert error={give.error} />
+      {!!r.totals.pendingTaskPoints && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          {translate('Onay bekleyen görev puanı: {n}', { n: fmtNum(r.totals.pendingTaskPoints) })}. {translate('Görevler onaylanınca toplama eklenir.')}
+        </Alert>
+      )}
       <MemberFilters q={q} setQ={setQ} sort={sort} setSort={setSort} total={r.members.length} shown={members.length} />
       <Card>
         <TableContainer>
@@ -724,7 +730,14 @@ function PointsTable({ r, openPerson }: { r: BonusResults; openPerson?: (id: str
                       </Typography>
                     </TableCell>
                     <TableCell align="right">{fmtNum(m.salesPoints)}</TableCell>
-                    <TableCell align="right">{fmtNum(m.taskPoints)}</TableCell>
+                    <TableCell align="right">
+                      {fmtNum(m.taskPoints)}
+                      {!!m.pendingTaskPoints && (
+                        <Typography variant="caption" color="text.secondary" display="block">
+                          {translate('Onay bekleyen: {n}', { n: fmtNum(m.pendingTaskPoints) })}
+                        </Typography>
+                      )}
+                    </TableCell>
                     <TableCell align="right">{fmtNum(m.manualPoints)}</TableCell>
                     <TableCell align="right">
                       <Typography fontWeight={700}>{fmtNum(m.value)}</Typography>
@@ -823,9 +836,8 @@ function AdjustDialog({ r, onClose }: { r: BonusResults; onClose(): void }) {
   const save = useAccountMutation((api, body: object) => safe.post(api, `/bonus/plans/${r.plan.id}/points`, body), INVALIDATE);
   function submit(e: FormEvent) {
     e.preventDefault();
-    const raw = points.trim().replace(/\s/g, '');
-    const n = /^[-−]?\d+$/.test(raw) ? Number(raw.replace('−', '-')) : Number.NaN;
-    if (!Number.isInteger(n) || n === 0) return setError(translate('Puan sıfırdan farklı bir tam sayı olmalı (düşmek için eksi yazın).'));
+    const n = readDecimal(points.replace('−', '-'), 0);
+    if (!n) return setError(translate('Puan sıfırdan farklı bir tam sayı olmalı (düşmek için eksi yazın).'));
     if (reason.trim().length < 3) return setError(translate('Nedenini kısaca yazın.'));
     setError(null);
     save.mutate({ membershipId, points: n, reason: reason.trim(), businessDate }, { onSuccess: onClose });

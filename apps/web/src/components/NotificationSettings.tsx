@@ -69,7 +69,7 @@ export function NotificationSettingsDialog({ onClose }: { onClose: () => void })
   const columns: { field: Field; label: string }[] = [
     { field: 'inApp', label: t('Uygulamada') },
     { field: 'push', label: t('Telefonda') },
-    { field: 'email', label: 'E-postada' },
+    { field: 'email', label: t('E-postada') },
   ];
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
@@ -111,14 +111,18 @@ export function NotificationSettingsDialog({ onClose }: { onClose: () => void })
               <TableBody>
                 {data.categories.map((cat) => {
                   const c = choices.find((x) => x.code === cat.code) ?? cat;
+                  const label = cat.code === 'REPORTS' ? t('Rapor dosyaları') : t(cat.label);
+                  const description = cat.code === 'REPORTS'
+                    ? t('Rapor dosyanız hazır olduğunda veya hazırlanamadığında haber alın.')
+                    : t(cat.description);
                   return (
                     <TableRow key={cat.code}>
                       <TableCell>
                         <Typography variant="body2" fontWeight={600}>
-                          {cat.label}
+                          {label}
                         </Typography>
                         <Typography variant="caption" color="text.secondary">
-                          {cat.locked ? t('{description} Kapatılamaz.', { description: cat.description }) : cat.description}
+                          {cat.locked ? t('{description} Kapatılamaz.', { description }) : description}
                         </Typography>
                       </TableCell>
                       {columns.map((col) => (
@@ -127,7 +131,7 @@ export function NotificationSettingsDialog({ onClose }: { onClose: () => void })
                             checked={c[col.field]}
                             disabled={cat.locked}
                             onChange={(e) => set(cat.code, col.field, e.target.checked)}
-                            slotProps={{ input: { 'aria-label': `${cat.label}: ${col.label.toLocaleLowerCase('tr')}` } }}
+                            slotProps={{ input: { 'aria-label': `${label}: ${col.label.toLocaleLowerCase('tr')}` } }}
                           />
                         </TableCell>
                       ))}

@@ -1,3 +1,4 @@
+import { useItemCurrency } from './itemCurrency';
 /**
  * Set menü penceresi: bölümler adım adım, en sonda özet.
  *
@@ -61,6 +62,7 @@ export interface SetMenuDialogProps {
   item: SaleItem;
   groups: GroupMap;
   notePresets: { id: string; text: string }[];
+  notePlaceholder?: string;
   mode: 'add' | 'edit';
   initial?: { selection?: SetSelection; note?: string | null; quantity?: number };
   lastChoice?: SelectionPayload | null;
@@ -74,7 +76,8 @@ export interface SetMenuDialogProps {
   onSubmit(r: SetMenuDialogResult): void;
 }
 
-export function SetMenuDialog({ item, groups, notePresets, mode, initial, lastChoice, busy, error, keepOpen, onKeepOpen, flash, onClose, onSubmit }: SetMenuDialogProps) {
+export function SetMenuDialog({ item, groups, notePresets, notePlaceholder, mode, initial, lastChoice, busy, error, keepOpen, onKeepOpen, flash, onClose, onSubmit }: SetMenuDialogProps) {
+  const currency = useItemCurrency();
   const ds = useDs();
   const ring = useFocusRing();
   const theme = useTheme();
@@ -184,7 +187,7 @@ export function SetMenuDialog({ item, groups, notePresets, mode, initial, lastCh
       onKeyDown={onKeyDown}
       slotProps={{ paper: { sx: { height: fullScreen ? '100%' : 'min(880px, calc(100% - 64px))', bgcolor: ds.bg } } }}
     >
-      <DialogHeader titleId={titleId} title={item.name} subtitle={`Menü · ${fmtMoney(item.price)}`} onClose={onClose}>
+      <DialogHeader titleId={titleId} title={item.name} subtitle={`Menü · ${fmtMoney(item.price, currency)}`} onClose={onClose}>
         {lastUsable && mode === 'add' && (
           <Button startIcon={<HistoryIcon />} onClick={() => {
               const next = setSelectionFromPicks(item, lastUsable.components, groups);
@@ -252,7 +255,7 @@ export function SetMenuDialog({ item, groups, notePresets, mode, initial, lastCh
         ) : (
           <Summary item={item} steps={steps} sel={sel} groups={groups} states={v.states} onEdit={setStepIdx}>
             <Box sx={{ bgcolor: ds.surface, border: `1px solid ${ds.line}`, borderRadius: '12px', p: 1.5 }}>
-              <NoteField value={note} onChange={setNote} presets={notePresets} />
+              <NoteField placeholder={notePlaceholder} value={note} onChange={setNote} presets={notePresets} />
             </Box>
           </Summary>
         )}
@@ -265,7 +268,7 @@ export function SetMenuDialog({ item, groups, notePresets, mode, initial, lastCh
         quantity={qty}
         onQuantity={setQty}
         unitPrice={unit}
-        primaryLabel={`${mode === 'edit' ? 'Kaydet' : 'Ekle'} · ${fmtMoney(lineTotal(unit, qty))}`}
+        primaryLabel={`${mode === 'edit' ? 'Kaydet' : 'Ekle'} · ${fmtMoney(lineTotal(unit, qty), currency)}`}
         primaryRef={addRef}
         canSubmit={v.valid}
         busy={busy}
@@ -304,6 +307,7 @@ function SlotStep({
   state: ReturnType<typeof validateSet>['states'][string];
   onPick(menuItemId: string): void;
 }) {
+  const currency = useItemCurrency();
   const ds = useDs();
   const ring = useFocusRing();
   const headingId = useId();
@@ -358,7 +362,7 @@ function SlotStep({
             const q = choice?.quantity ?? 0;
             const on = q > 0;
             const blocked = !on && !single && state.full;
-            const delta = deltaText(c.priceDelta);
+            const delta = deltaText(c.priceDelta, currency);
             const repeat = slot.allowRepeat && !single;
             return (
               <Box key={c.menuItemId} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
@@ -482,6 +486,7 @@ function Summary({
   onEdit(i: number): void;
   children: ReactNode;
 }) {
+  const currency = useItemCurrency();
   const ds = useDs();
   return (
     <>
@@ -497,7 +502,7 @@ function Summary({
             {item.name}
           </Typography>
           <Typography component="dd" sx={{ m: 0, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-            {fmtMoney(item.price)}
+            {fmtMoney(item.price, currency)}
           </Typography>
           {steps.map((st, i) => {
             const slot = activeSlot(st, sel);
@@ -523,7 +528,7 @@ function Summary({
                           </Typography>
                           {extra > 0 && (
                             <Typography component="span" variant="body2" sx={{ color: ds.ink2, ml: 1, fontVariantNumeric: 'tabular-nums' }}>
-                              {deltaText(extra * c.quantity)}
+                              {deltaText(extra * c.quantity, currency)}
                             </Typography>
                           )}
                           {opts.length > 0 && (

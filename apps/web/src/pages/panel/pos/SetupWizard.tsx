@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CreditHeader, useSetupWallet } from './SetupWallet';
 import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { Link } from 'react-router-dom';
@@ -6,18 +6,23 @@ import { ErrorAlert } from '../../../components/common';
 import { kurusOf, tlInput } from '../../../lib/finance';
 import type { MenuAdmin } from '../../../lib/pos';
 import { POS_MENU_INVALIDATE, POS_PATHS, TAX_CHOICES } from '../../../lib/posPanel';
+import { ApiError } from '../../../api/client';
 import { useSession } from '../../../lib/session';
 import { useAccountMutation } from '../../../lib/queries';
 
+import { type Draft, keyOf, prepareDraft } from './setupDraft';
 import { SetupSource } from './SetupSource';
 import { SetupStudio } from './SetupStudio';
 import { t as translate, tx } from '../../../i18n';
 
-type Draft = { name: string; category: string; price: number | null; description: string };
 type Row = Omit<Draft, 'price'> & { amount: string; tax: string };
 type Saved = { id: string; name: string; category: string };
 const blank: Row = { name: '', category: '', amount: '', tax: '', description: '' };
-const keyOf = (s: string) => s.trim().toLocaleLowerCase('tr-TR');
+type Field = 'name' | 'category' | 'description' | 'price' | 'tax';
+type Problem = { field: Field; text: string; inCatalog?: boolean };
+/** Sunucunun geri çevirdiği satırlar; aynı ad ya da kategori yeniden gönderilmesin. */
+type Refused = { names: string[]; categories: string[] };
+const nobody: Refused = { names: [], categories: [] };
 const stages = [tx('Menüyü getir'), tx('Ürünleri kontrol et'), tx('Fotoğrafları düzenle'), tx('Kasayı hazırla')];
 
 type WizardProps = { menu: MenuAdmin; close(): void; initialBranch?: string | null };
@@ -44,7 +49,20 @@ function ScopedWizard({ menu, close, initialBranch }: WizardProps) {
   const [studio, show] = useState<Saved[]>([]);
   const [discard, ask] = useState(false);
   const [page, paginate] = useState(0);
-  const size = 10;
+  const size = 25;
+  const [notes, note] = useState<{ renamed: string[]; repeated: number }>({ renamed: [], repeated: 0 });
+  const [refused, refuse] = useState<Refused>(nobody);
+  const [target, aim] = useState<{ row: number; fix: boolean } | null>(null);
+  const [remind, setRemind] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
+  const consent = useRef<HTMLInputElement>(null);
+  // Sayfa değişince listenin başına, düzeltme istenince sorunlu alana gidilir.
+  useEffect(() => {
+    if (!target) return;
+    const row = list.current?.querySelector<HTMLElement>(`[data-row="${target.row}"]`);
+    row?.scrollIntoView?.({ block: 'start' });
+    if (target.fix) row?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus({ preventScroll: true });
+  }, [target]);
   const root = '/pos/onboarding/' + branchId;
   const config = useSetupWallet(selected?.id ?? '');
   const wallet = config.isError ? undefined : config.data;
@@ -52,34 +70,78 @@ function ScopedWizard({ menu, close, initialBranch }: WizardProps) {
   const existing = menu.items.filter(i => !i.archived).map(i => ({
     id: i.id, name: i.name, category: menu.categories.find(c => c.id === i.menuCategoryId)?.name ?? '',
   }));
-  const used = new Set(menu.items.map(i => keyOf(i.name)));
+  // Arşivdeki ad burada elenmez: geri alınan yüklemenin ürünlerini sunucu yeniden açar.
+  const catalog = new Set([...existing.map(i => keyOf(i.name)), ...refused.names]);
+  const closed = new Set(refused.categories);
+  const used = new Set<string>();
   const items = rows.map(row => ({
     category: row.category.trim(), name: row.name.trim(), description: row.description.trim(),
     price: /^\d+([.,]\d{1,2})?$/.test(row.amount.trim()) ? kurusOf(row.amount) : null,
     taxRateBp: row.tax === '' ? null : Number(row.tax),
   }));
-  const errors = items.map(i => {
-    if (!i.name || i.name.length > 120 || !i.category || i.category.length > 60 || i.description.length > 300)
-      return translate('Ürün adını, kategoriyi ve açıklama uzunluğunu kontrol edin.');
-    if (used.has(keyOf(i.name))) return translate('Bu ad zaten var. Adı değiştirin veya satırı çıkarın.');
+  const problems = items.map((i): Problem | null => {
+    const text = translate('Ürün adını, kategoriyi ve açıklama uzunluğunu kontrol edin.');
+    if (!i.name || i.name.length > 120) return { field: 'name', text };
+    if (!i.category || i.category.length > 60) return { field: 'category', text };
+    if (i.description.length > 300) return { field: 'description', text };
+    if (catalog.has(keyOf(i.name))) return { field: 'name', inCatalog: true, text: translate('Bu ürün katalogda veya arşivde zaten var. Adı değiştirin veya satırı çıkarın.') };
+    if (used.has(keyOf(i.name))) return { field: 'name', text: translate('Bu ad listede başka bir satırda da var. Adı değiştirin veya satırı çıkarın.') };
     used.add(keyOf(i.name));
-    if (i.price === null || i.price > 100000000) return translate('TL fiyatını en fazla iki ondalık hane ile girin.');
-    return i.taxRateBp === null ? translate('KDV oranı seçin.') : '';
+    if (closed.has(keyOf(i.category))) return { field: 'category', text: translate('Bu kategori satışa uygun değil. Farklı bir kategori yazın.') };
+    if (i.price === null || i.price > 100000000) return { field: 'price', text: translate('TL fiyatını en fazla iki ondalık hane ile girin.') };
+    return i.taxRateBp === null ? { field: 'tax', text: translate('KDV oranı seçin.') } : null;
   });
   const apply = useAccountMutation<void, {items: Saved[]}>(
     a => a.post(root + '/apply', { items, confirmed: true }), POS_MENU_INVALIDATE);
   const change = (next: Row[]) => {
-    setRows(next); approve(false); apply.reset(); ask(false);
+    setRows(next); approve(false); setRemind(false); apply.reset(); ask(false);
     if (page * size >= next.length) paginate(Math.max(0, Math.ceil(next.length / size) - 1));
   };
-  const begin = (list: Draft[], notes: string[]) => {
-    change(list.length ? list.map(i => ({...i, amount: tlInput(i.price), tax: ''})) : [blank]);
-    warn(notes); paginate(0); go(1);
+  const begin = (list: Draft[], messages: string[]) => {
+    const draft = prepareDraft(list);
+    note(draft);
+    change(draft.items.length ? draft.items.map(i => ({...i, amount: tlInput(i.price), tax: ''})) : [blank]);
+    warn(messages); paginate(0); go(1); refuse(nobody);
   };
+  const turn = (next: number) => { paginate(next); aim({ row: next * size, fix: false }); };
   const exit = () => { if (!apply.isPending) step === 1 && !discard ? ask(true) : close(); };
   const saved = apply.isSuccess;
-  const firstError = errors.findIndex(Boolean);
   const busy = apply.isPending || charging;
+  const firstError = problems.findIndex(Boolean);
+  const bad = problems.filter(Boolean).length;
+  const inCatalog = problems.filter(p => p?.inCatalog).length;
+  const pages = Math.max(1, Math.ceil(rows.length / size));
+  // Üstünde durulan satırdan sonraki sorun; sona gelince baştan.
+  const fixNext = () => {
+    const from = target?.fix ? target.row : -1;
+    const after = problems.findIndex((p, i) => p && i > from);
+    const row = after >= 0 ? after : firstError;
+    if (row < 0) return;
+    paginate(Math.floor(row / size));
+    aim({ row, fix: true });
+  };
+  const save = () => {
+    if (firstError >= 0) return fixNext();
+    if (!approved) { setRemind(true); consent.current?.focus(); return; }
+    apply.mutate(undefined, {
+      onSuccess: result => { show(result.items); go(2); ask(false); },
+      onError: error => {
+        const found = error instanceof ApiError ? (error.details as { rows?: { row: number; reason: string }[] } | undefined)?.rows : undefined;
+        if (!Array.isArray(found) || !found.length) return;
+        const names = found.filter(f => f.reason === 'NAME').map(f => keyOf(items[f.row - 1]?.name ?? ''));
+        const categories = found.filter(f => f.reason === 'CATEGORY').map(f => keyOf(items[f.row - 1]?.category ?? ''));
+        refuse(old => ({ names: [...old.names, ...names], categories: [...old.categories, ...categories] }));
+        approve(false);
+        paginate(Math.floor((found[0].row - 1) / size));
+        aim({ row: found[0].row - 1, fix: true });
+      },
+    });
+  };
+  const pager = <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+    <Button disabled={busy || !page} onClick={() => turn(page-1)}>{translate('Önceki')}</Button>
+    <Typography>{translate('{ilk}-{son} / {toplam} ürün', { ilk: rows.length ? page*size+1 : 0, son: Math.min(rows.length, (page+1)*size), toplam: rows.length })}</Typography>
+    <Button disabled={busy || page+1 >= pages} onClick={() => turn(page+1)}>{translate('Sonraki')}</Button>
+  </Stack>;
   if (branchId && !selected) return <Dialog open onClose={close}>
     <DialogTitle>{translate('Şube erişimi değişti')}</DialogTitle>
     <DialogContent>{translate('Bu şubede kuruluma devam edilemiyor. Kaydedilen ürünleri kontrol edin ve asistanı yeniden açın.')}</DialogContent>
@@ -118,33 +180,41 @@ function ScopedWizard({ menu, close, initialBranch }: WizardProps) {
           <TextField disabled={busy} select label={translate('Tüm satırlara KDV uygula')} value="" onChange={e => change(rows.map(r => ({...r, tax: e.target.value})))}>
             {TAX_CHOICES.map(t => <MenuItem key={t} value={String(t)}>%{t/100}</MenuItem>)}
           </TextField>
+          {!!notes.renamed.length && <Alert severity="info">{translate('Aynı ad birden çok kategoride geçiyordu. Satışta karışmasın diye {n} ürünün adına kategorisi eklendi: {adlar}', { n: notes.renamed.length, adlar: notes.renamed.join(', ') })}</Alert>}
+          {!!notes.repeated && <Alert severity="info">{translate('Menüde birebir tekrar eden {n} satır bir kez alındı.', { n: notes.repeated })}</Alert>}
+          {bad > 0 && <Alert severity="warning" action={<Button color="inherit" disabled={busy} onClick={fixNext}>{translate('Sıradakine git')}</Button>}>
+            {translate('{toplam} üründen {n} tanesinde düzeltme gerekiyor. Hepsi düzelince kaydedebilirsiniz.', { toplam: rows.length, n: bad })}
+          </Alert>}
+          {inCatalog > 1 && <Button variant="outlined" disabled={busy} onClick={() => change(rows.filter((_,k) => !problems[k]?.inCatalog))}>{translate('Katalogda olan {n} satırı çıkar', { n: inCatalog })}</Button>}
+          {pager}
+          <Stack spacing={2} ref={list}>
           {rows.slice(page*size, (page+1)*size).map((r,j) => {
             const i = page*size+j;
             const edit = (patch: Partial<Row>) => change(rows.map((v,k) => k === i ? {...v,...patch} : v));
-            return <Stack key={i} spacing={1.5} sx={{borderBottom: 1,borderColor:'divider',pb:2}}>
+            const wrong = (field: Field) => problems[i]?.field === field;
+            return <Stack key={i} data-row={i} spacing={1.5} sx={{borderBottom: 1,borderColor:'divider',pt:1,pb:2}}>
               <Stack direction={{xs:'column',sm:'row'}} spacing={1}>
-                <TextField disabled={busy} fullWidth label={translate('Ürün adı')} value={r.name} onChange={e => edit({name:e.target.value})}/>
-                <TextField disabled={busy} fullWidth label={translate('Kategori')} value={r.category} onChange={e => edit({category:e.target.value})}/>
-                <TextField disabled={busy} label={translate('Fiyat (TL)')} inputProps={{ inputMode:'decimal' }} value={r.amount} onChange={e => edit({amount:e.target.value})}/>
-                <TextField disabled={busy} select label={translate('KDV')} sx={{minWidth:100}} value={r.tax} onChange={e => edit({tax:e.target.value})}>
+                <TextField disabled={busy} fullWidth error={wrong('name')} label={translate('Ürün adı')} value={r.name} onChange={e => edit({name:e.target.value})}/>
+                <TextField disabled={busy} fullWidth error={wrong('category')} label={translate('Kategori')} value={r.category} onChange={e => edit({category:e.target.value})}/>
+                <TextField disabled={busy} error={wrong('price')} label={translate('Fiyat (TL)')} inputProps={{ inputMode:'decimal' }} value={r.amount} onChange={e => edit({amount:e.target.value})}/>
+                <TextField disabled={busy} select error={wrong('tax')} label={translate('KDV')} sx={{minWidth:100}} value={r.tax} onChange={e => edit({tax:e.target.value})}>
                   {TAX_CHOICES.map(t => <MenuItem key={t} value={String(t)}>%{t/100}</MenuItem>)}
                 </TextField>
               </Stack>
-              <TextField disabled={busy} multiline label={translate('QR menü açıklaması')} value={r.description} onChange={e => edit({description:e.target.value})}/>
+              <TextField disabled={busy} multiline error={wrong('description')} label={translate('QR menü açıklaması')} value={r.description} onChange={e => edit({description:e.target.value})}/>
               <Stack direction="row" alignItems="center" justifyContent="space-between">
-                <Typography variant="body2" color="error">{errors[i]}</Typography>
+                <Typography variant="body2" color="error">{problems[i]?.text}</Typography>
                 <Button disabled={busy} onClick={() => change(rows.filter((_,k) => k !== i))}>{translate('Satırı çıkar')}</Button>
               </Stack>
             </Stack>;
           })}
-          <Stack direction="row" spacing={1} alignItems="center">
-            <Button disabled={busy || !page} onClick={() => paginate(page-1)}>{translate('Önceki')}</Button>
-            <Typography>{page+1} / {Math.max(1,Math.ceil(rows.length/size))}</Typography>
-            <Button disabled={busy || (page+1)*size >= rows.length} onClick={() => paginate(page+1)}>{translate('Sonraki')}</Button>
-            <Button disabled={busy || rows.length >= 500} onClick={() => {change([...rows,blank]); paginate(Math.floor(rows.length/size));}}>{translate('Satır ekle')}</Button>
           </Stack>
-          {firstError >= 0 && <Button onClick={() => paginate(Math.floor(firstError/size))}>{translate('İlk eksik satıra git (')}{firstError+1})</Button>}
-          <FormControlLabel control={<Checkbox disabled={busy || firstError >= 0} checked={approved} onChange={e => approve(e.target.checked)}/>} label={translate('Fiyatları, KDV oranlarını ve içerikleri kontrol ettim.')}/>
+          {pager}
+          <Button variant="outlined" sx={{alignSelf:'flex-start'}} disabled={busy || rows.length >= 500} onClick={() => {
+            change([...rows,blank]); paginate(Math.floor(rows.length/size)); aim({ row: rows.length, fix: true });
+          }}>{translate('Satır ekle')}</Button>
+          <FormControlLabel control={<Checkbox disabled={busy || firstError >= 0} checked={approved} slotProps={{ input: { ref: consent } }} onChange={e => { approve(e.target.checked); setRemind(false); }}/>} label={translate('Fiyatları, KDV oranlarını ve içerikleri kontrol ettim.')}/>
+          {remind && <Alert severity="warning">{translate('Kaydetmek için yukarıdaki onay kutusunu işaretleyin.')}</Alert>}
           {discard && <Alert severity="warning" action={<Button onClick={() => ask(false)}>{translate('Vazgeç')}</Button>}>{translate('Kapatırsanız taslak silinecek.')}</Alert>}
         </>}
         {step === 2 && <>
@@ -160,8 +230,7 @@ function ScopedWizard({ menu, close, initialBranch }: WizardProps) {
     </DialogContent>
     <DialogActions sx={{flexWrap:'wrap'}}>
       <Button disabled={busy} onClick={exit}>{discard ? translate('Taslağı sil ve kapat') : translate('Kapat')}</Button>
-      {step === 1 && <Button variant="contained" disabled={!approved || firstError>=0 || !rows.length || busy || rows.length>500}
-        onClick={() => apply.mutate(undefined,{onSuccess: result => { show(result.items); go(2); ask(false); }})}>{busy ? translate('Kaydediliyor…') : rows.length+translate(' ürünü kaydet')}</Button>}
+      {step === 1 && <Button variant="contained" disabled={!rows.length || busy || rows.length>500} onClick={save}>{busy ? translate('Kaydediliyor…') : rows.length+translate(' ürünü kaydet')}</Button>}
       {step === 2 && <Button variant="contained" disabled={busy} onClick={() => go(3)}>{translate('Kuruluma devam et')}</Button>}
     </DialogActions>
   </Dialog>;

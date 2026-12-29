@@ -11,6 +11,8 @@
  *  - Kapatma talebi varsa (silme tarihi atanmış) READ_ONLY (CLOSING).
  *  - ACTIVE: ücretli erişim bitiş anı (`accessEndsAt`) geçtiyse READ_ONLY
  *    (SUBSCRIPTION_ENDED).
+ *  - Platform ücretsiz standart süre tanımladıysa (`freeAccessFrom`–`freeAccessUntil`) biten
+ *    deneme ya da ödeme hesabı kapatmaz: süre dolana dek ACTIVE.
  *
  * Varsayılan karar: süre bitince hesap SALT OKUNUR olur. Veriler görünür,
  * değişiklik yapılamaz; abonelik ekranı hesap sahibine açık kalır.
@@ -23,6 +25,8 @@ export interface AccountState {
   status: StoredStatus;
   /** Hesap neden salt okunur ya da askıda. Etkin hesapta yok. */
   reason?: InactiveReason;
+  /** Denemesi ya da ödemesi bitmiş hesap platformun tanımladığı ücretsiz süreyle çalışıyor. */
+  granted?: true;
 }
 
 export function effectiveAccountState(
@@ -32,6 +36,8 @@ export function effectiveAccountState(
     accessEndsAt?: Date | null;
     trialDeniedReason?: string | null;
     deletionScheduledFor?: Date | null;
+    freeAccessFrom?: Date | null;
+    freeAccessUntil?: Date | null;
   },
   now: Date = new Date(),
 ): AccountState {
@@ -39,6 +45,8 @@ export function effectiveAccountState(
   if (account.deletionScheduledFor && account.status !== 'SUSPENDED') {
     return { status: 'READ_ONLY', reason: 'CLOSING' };
   }
+  // Ücretsiz süre yalnız biten denemenin ya da ödemenin yerini tutar; elle verilen durumu değiştirmez.
+  const free = !!account.freeAccessFrom && account.freeAccessFrom.getTime() <= now.getTime() && !!account.freeAccessUntil && account.freeAccessUntil.getTime() > now.getTime();
   switch (account.status) {
     case 'SUSPENDED':
       return { status: 'SUSPENDED', reason: 'MANUAL' };
@@ -46,11 +54,13 @@ export function effectiveAccountState(
       return { status: 'READ_ONLY', reason: 'MANUAL' };
     case 'TRIAL':
       if (account.trialEndsAt && account.trialEndsAt.getTime() <= now.getTime()) {
+        if (free) return { status: 'ACTIVE', granted: true };
         return { status: 'READ_ONLY', reason: account.trialDeniedReason ? 'TRIAL_NOT_AVAILABLE' : 'TRIAL_ENDED' };
       }
       return { status: 'TRIAL' };
     case 'ACTIVE':
       if (account.accessEndsAt && account.accessEndsAt.getTime() <= now.getTime()) {
+        if (free) return { status: 'ACTIVE', granted: true };
         return { status: 'READ_ONLY', reason: 'SUBSCRIPTION_ENDED' };
       }
       return { status: 'ACTIVE' };

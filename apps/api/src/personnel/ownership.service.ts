@@ -17,6 +17,7 @@ import { PrismaService } from '../db/prisma.service';
 import { lockRow } from '../db/row-lock';
 import { emailText, loginTypeOf, PANEL_USERS } from '../members/login-type';
 import { NotificationsService } from '../notifications/notifications.service';
+import { PosEventsService } from '../pos/events.service';
 import { beginMemberChange, finishMemberChange } from '../pos/member-change';
 import { removeGivenPin } from '../pos/pin-assign';
 import { runPinTx } from '../pos/pin-queue';
@@ -27,6 +28,7 @@ export class OwnershipService {
   constructor(
     private readonly db: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly events: PosEventsService,
   ) {}
 
   /** Devir ekranı için: devralabilecek kişiler ve devreden kişinin geçebileceği roller. */
@@ -98,7 +100,7 @@ export class OwnershipService {
         }
       }
       // Eski sahip yeni rolünde satış yapamayacaksa elindeki kurye nakdi önce teslim edilir.
-      await finishMemberChange(tx, access, change);
+      await finishMemberChange(tx, access, change, this.events);
       await audit(tx, access, {
         action: 'account.ownership_transferred',
         entityType: 'Account',

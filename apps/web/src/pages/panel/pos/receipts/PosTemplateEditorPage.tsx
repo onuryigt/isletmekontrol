@@ -1,5 +1,5 @@
-import { Alert, Box, Button, Grid, Stack, TextField } from '@mui/material';
-import { useEffect, useState } from 'react';
+import { Alert, Box, Button, Checkbox, FormControlLabel, FormHelperText, Grid, MenuItem, Stack, TextField } from '@mui/material';
+import { useEffect, useId, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ErrorAlert, Loading } from '../../../../components/common';
 import { useSession } from '../../../../lib/session';
@@ -9,10 +9,21 @@ import { Check, Count, KitchenPanel, Multi, Pick, Row, Section, names, useRead, 
 import { t } from '../../../../i18n';
 
 interface Block { type: string; enabled: boolean; align: string; bold: boolean; invert: boolean; font: string; size: number; divider: boolean; spaceAfter: string; options: Record<string, string | string[] | boolean> }
-interface Field { key: string; label: string; type: string; help?: string }
+interface Field { key: string; label: string; type: string; help?: string; choices?: { value: string; label: string }[] }
 interface Spec { type: string; label: string; help?: string; options: Field[] }
 interface Template { id: string; businessId: string; kind: string; name: string; version: number; stationIds: string[]; blocks: Block[] }
 interface Preview { logoWarning?: string; logoPreview?: string; document?: { lines: { kind?: string; align?: 'left' | 'center' | 'right'; family?: string }[] }; text: string; fallback?: string }
+function OptionCheck({ field, checked, change }: { field: Field; checked: boolean; change: (v: boolean) => void }) {
+  const helpId = useId();
+  if (!field.help) return <Check label={field.label} value={checked} onChange={change} />;
+  return <Box>
+    <FormControlLabel label={field.label} control={
+      <Checkbox checked={checked} onChange={e => change(e.target.checked)} slotProps={{ input: { 'aria-describedby': helpId } }} />
+    } />
+    <FormHelperText id={helpId} sx={{ mt: 0, marginInlineStart: 4 }}>{field.help}</FormHelperText>
+  </Box>;
+}
+
 export function PosTemplateEditorPage() {
   const { id } = useParams();
   return <KitchenPanel key={id} title={t('Fiş düzenleyici')}>{p => <Editor {...p} />}</KitchenPanel>;
@@ -88,10 +99,18 @@ function Editor({ branchId, businessId, dirty }: BranchProps) {
                     <Check label={t('Altına ayraç')} value={b.divider} onChange={divider => update({ divider })} />
                   </Row>
                   {spec?.options.map(f => {
-                    if (b.type === 'QR' && b.options.orderTracking && ['url', 'caption'].includes(f.key)) return null;
+                    if (b.type === 'QR' && (b.options.orderTracking || b.options.digitalReceipt) && ['url', 'caption'].includes(f.key)) return null;
                     const value = b.options[f.key];
                     const change = (v: string | string[] | boolean) => update({ options: { ...b.options, [f.key]: v } });
-                    return f.type === 'boolean' ? <Check key={f.key} label={f.label} value={!!value} onChange={change} /> : <TextField key={f.key} label={f.label} helperText={f.help} multiline={f.type === 'lines'} value={Array.isArray(value) ? value.join('\n') : value ?? ''} onChange={e => change(f.type === 'lines' ? e.target.value.split('\n') : e.target.value)} />;
+                    if (f.type === 'boolean') return <OptionCheck key={f.key} field={f} checked={!!value} change={change} />;
+                    if (f.type === 'select') return (
+                      <TextField key={f.key} select label={f.label} helperText={f.help} disabled={!f.choices?.length}
+                        value={value ?? ''} onChange={e => change(e.target.value)}
+                        slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+                        {f.choices?.map(choice => <MenuItem key={choice.value} value={choice.value}>{choice.label}</MenuItem>)}
+                      </TextField>
+                    );
+                    return <TextField key={f.key} label={f.label} helperText={f.help} multiline={f.type === 'lines'} value={Array.isArray(value) ? value.join('\n') : value ?? ''} onChange={e => change(f.type === 'lines' ? e.target.value.split('\n') : e.target.value)} />;
                   })}
                 </Stack>
               </details>

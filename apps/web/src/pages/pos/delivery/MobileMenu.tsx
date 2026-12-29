@@ -1,6 +1,6 @@
 import { NoteKeyboard } from '../NoteKeyboard';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { createApi } from '../../../api/client';
+import { ApiError, createApi } from '../../../api/client';
 import { errorText } from '../../../components/common';
 import { API_BASE } from '../../../config';
 import { t } from '../../../i18n';
@@ -11,24 +11,32 @@ import type { OptionPick, SaleOptionGroup } from '../../../lib/pos';
 import { UserError } from '../../../lib/userError';
 import { newOpId } from '../posApi';
 import { Feedback, Tracking, type Receipt } from './GuestActions';
+import { type LoyaltyQuote, type Member, MemberBox, MemberEntry, type Spend } from './KioskMember';
+import { cartOffers, KioskHome, type KioskSettings, Offers, oneTouch, type Place, PlaceChoice, under } from './KioskParts';
 import { useRead } from './shared';
 import type { Client, Line, Style } from './types';
 import { searchKey } from '../../../lib/searchKey';
 
 type Names = Record<string, string>;
 type Group = Omit<SaleOptionGroup, 'options'> & { prompt?: string | null; nameI18n?: Names; promptI18n?: Names; options: { id: string; active: boolean; name: string; names?: Names; priceDelta: number; isDefault: boolean }[] };
-type Item = {
-  id: string; name: string; saleUnit?: string; names?: Names; category?: string; categoryNames?: Names; description?: string; imageUrl?: string; calories?: number;
+export type Item = {
+  id: string; name: string; saleUnit?: string; names?: Names; category?: string; categoryNames?: Names; description?: string; imageUrl?: string; wideImageUrl?: string; calories?: number;
+  /** Hazırlama süresi (dakika); girilmemişse gelmez. */
+  prepMinutes?: number;
+  /** O anda yanında önerilebilecek ürünler (sırayla) ve bugün satılan adet; yoksa hiçbir şey yazılmaz. */
+  suggestions?: string[]; soldToday?: number;
   /** M11: kökten yaprağa kategori yolu. M31: katalog açıklamasının çevirileri ve alerjen kodları. */
   categoryPath?: string[]; categoryPathNames?: Names[]; descriptions?: Record<string, string>; allergenCodes?: string[];
-  tag?: string; allergens?: string; soldOut: boolean; price: number | null; discount: number; groups: Group[];
+  tag?: string; tagIds?: string[]; allergens?: string; soldOut: boolean; price: number | null; discount: number; groups: Group[];
   /** qr2: ürün şu an saat aralığı dışında; yalnız bu saatlerde sipariş edilir. */
   availableAt?: string;
   slots: { id: string; name: string; prompt?: string | null; nameI18n?: Names; promptI18n?: Names; minSelect?: number; maxSelect?: number; allowRepeat?: boolean; alternativeGroup?: string; components: { menuItemId: string; name: string; names?: Names; priceDelta: number; isDefault: boolean; groups: Group[] }[] }[]
 };
 /** u-sadakat-qr 53: şubenin Wi-Fi ağı ve standart Wi-Fi karekodu (SVG veri adresi). */
 export type GuestWifi = { ssid: string; label: string | null; password: string | null; qr: string };
-export type Menu = { minimum?: number; session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; items: Item[]; style: Style; wifiNetworks?: GuestWifi[] };
+/** Menüdeki ürünlerde kullanılan etiketler (docs/sozlesme/urun-etiketleri.md); `quick` olan menünün üstünde düğmedir. */
+export type GuestTag = { id: string; name: string; names?: Names; quick: boolean; group?: string; groupNames?: Names };
+export type Menu = { tags?: GuestTag[]; minimum?: number; session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; items: Item[]; style: Style; wifiNetworks?: GuestWifi[]; kioskSettings?: KioskSettings };
 
 /** Ağ karekodu: başka cihazın kamerası okutunca ağa katılır; bu telefonda şifre kopyalanır. */
 export function WifiCards({ networks }: { networks: GuestWifi[] }) {
@@ -51,6 +59,15 @@ export function WifiCards({ networks }: { networks: GuestWifi[] }) {
       </div>
     </div>)}
   </section>;
+}
+/** Dilin kendi dilindeki adı ("de" → "Deutsch"); misafir kendi dilini tanısın. */
+function ownName(code: string): string {
+  try {
+    const name = new Intl.DisplayNames([code], { type: 'language' }).of(code) ?? code;
+    return name.charAt(0).toLocaleUpperCase(code) + name.slice(1);
+  } catch {
+    return code.toUpperCase();
+  }
 }
 /** Seçilen dilde karşılık varsa onu, yoksa Türkçe adı gösterir. */
 export const local = (text: string, names: Names | undefined, lang: string) => (lang !== 'tr' && names?.[lang]) || text;
@@ -251,7 +268,26 @@ export function SlugMenu({ slug: given }: { slug?: string }) {
   return <><GuestMenu key={slug} menu={data} api={api} />
     <p className="hint" style={{ textAlign: 'center' }}>Sipariş için masanızdaki QR kodu okutun.</p></>;
 }
-interface Quote { tips?: { percent: number; amount: number }[]; subtotal: number; discount: number; service: number; total: number | null; amounts: number[] }
+/** Etiket süzgeci: hızlı etiketler düğme, öbürleri "Süzgeç" altında grup başlığıyla. */
+function TagFilter({ tags, value, onChange, lang }: { tags: GuestTag[]; value: string[]; onChange(ids: string[]): void; lang: string }) {
+  const toggle = (id: string) => onChange(value.includes(id) ? value.filter(v => v !== id) : [...value, id]);
+  const rest = new Map<string, GuestTag[]>();
+  for (const tag of tags) if (!tag.quick) rest.set(tag.group ?? '', [...(rest.get(tag.group ?? '') ?? []), tag]);
+  return <div className="stack" role="group" aria-label="Süzgeç">
+    <div className="row">
+      {tags.filter(tag => tag.quick).map(tag => <button key={tag.id} type="button" lang={lang} className={value.includes(tag.id) ? 'go' : undefined}
+        aria-pressed={value.includes(tag.id)} onClick={() => toggle(tag.id)}>{local(tag.name, tag.names, lang)}</button>)}
+      {!!value.length && <button type="button" onClick={() => onChange([])}>Süzgeci temizle</button>}
+    </div>
+    {!!rest.size && <details className="card"><summary>Süzgeç</summary>
+      {[...rest].map(([group, list]) => <fieldset key={group} lang={lang}>
+        <legend>{group ? local(group, list[0].groupNames, lang) : 'Diğer'}</legend>
+        {list.map(tag => <label key={tag.id}><input type="checkbox" checked={value.includes(tag.id)} onChange={() => toggle(tag.id)} /> {local(tag.name, tag.names, lang)}</label>)}
+      </fieldset>)}
+    </details>}
+  </div>;
+}
+interface Quote { tips?: { percent: number; amount: number }[]; tipOptions?: { kind: 'PERCENT' | 'AMOUNT'; options: { value: number; amount: number }[]; default: number | null }; subtotal: number; discount: number; service: number; total: number | null; amounts?: number[]; suggestions?: string[]; loyalty?: LoyaltyQuote }
 export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; reset?: () => void }) {
   const [session] = useState(() => m.session ?? newOpId());
   const [lang, setLang] = useState('tr');
@@ -259,18 +295,54 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
+  const [picked, setPicked] = useState<string[]>([]);
   const opened = useRef(false);
   const [cart, setCart] = useState<Line[]>([]);
   const [price, setPrice] = useState<Quote>();
+  // Eski sunucu yalnız yüzde listesini yollar.
+  const tips = price?.tipOptions ?? (price?.tips && { kind: 'PERCENT', options: price.tips.map(t => ({ value: t.percent, amount: t.amount })), default: null });
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const requestId = useRef('');
   const [quoteError, setQuoteError] = useState('');
   const [revision, retry] = useState(0);
   // qr2: siparişte ad (yalnız ad; telefon istenmez).
   const [guestName, setGuestName] = useState('');
+  // Kiosk: siparişte sorulanlar. Ayar menü açıkken değişebilir; sunucunun hata kodu soruyu açar ya da kapatır.
+  const [callNumber, askNumber] = useState(m.kioskSettings?.callNumber);
+  const [number, setNumber] = useState('');
+  const [numberError, setNumberError] = useState('');
+  const [askPlace, setAskPlace] = useState(!!m.kioskSettings?.askPlace);
+  const [place, setPlace] = useState<Place>();
+  // Kioskta tanınan üye. Yol kapatılırsa düğme kalkar, sipariş üyesiz sürer.
+  const [login, setLogin] = useState(reset && m.kioskSettings?.memberLogin);
+  const [entry, setEntry] = useState<'any' | 'sms'>();
+  const [member, setMember] = useState<Member>();
+  const [spend, setSpend] = useState<Spend>({ on: false });
+  const spendRef = useRef(spend);
+  spendRef.current = spend;
+  const home = m.kioskSettings?.home;
+  /** null: ana sayfa; boş yol: bütün menü. */
+  const [area, setArea] = useState<string[] | null>(home?.length ? null : []);
+  const [target, setTarget] = useState('');
   const q = m.style;
+  const tagsOf = (i: Item) => (m.tags ?? []).filter(tag => i.tagIds?.includes(tag.id));
+  // Menü yenilenince kalkan etiket süzmeye devam etmesin.
+  const filter = picked.filter(id => m.tags?.some(tag => tag.id === id));
+  // Arama ve etiket süzgeci bütün menüde çalışır.
+  const narrowed = !!search.trim() || !!filter.length;
+  const visible = m.items.filter(i => filter.every(id => i.tagIds?.includes(id)) && (narrowed || under(area ?? [])(i)));
+  const numberLabel = callNumber?.kind === 'TABLE' ? 'Masa numarası' : 'İşaretçi numarası';
+  const typeNumber = (v: string) => { setNumber(v.replace(/[^\p{L}\p{N}-]/gu, '').slice(0, callNumber?.maxLength ?? 12)); setNumberError(''); };
   const nameMissing = !!q.requireName && !guestName.trim();
   const langs = [...new Set(['tr', ...m.items.flatMap(i => Object.keys(i.names ?? {}))])];
+  useEffect(() => {
+    if (!target) return;
+    document.getElementById('guest-item-' + target)?.scrollIntoView?.({ block: 'center' });
+    setTarget('');
+  }, [target]);
+  function openItem(i: Item) {
+    setSearch(''); setPicked([]); setArea([]); setCurrent(i.id); setTarget(i.id);
+  }
   useEffect(() => {
     if (reset || opened.current) return;
     opened.current = true;
@@ -283,32 +355,72 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
       try {
         const coords = q.gps ? await locationOf() : {};
         if (stale) return;
-        const result = await api.post<Quote>('/quote', { ...coords, session, lines: cart, ticketToken: m.ticketToken, requestId: requestId.current });
-        if (!stale) setPrice(result);
-      } catch (e) { if (!stale) setQuoteError(errorText(e)); }
+        const result = await api.post<Quote>('/quote', { ...coords, session, lines: cart, ticketToken: m.ticketToken, requestId: requestId.current, ...(askPlace && place ? { place } : {}),
+          ...(member ? { member: true, ...(spend.amount ? { loyaltyAmount: spend.amount } : {}), ...(spend.line !== undefined ? { loyaltyLine: spend.line } : {}) } : {}) });
+        if (stale) return;
+        setPrice(result);
+        const now = spendRef.current;
+        if (now.on && !(result.loyalty?.canSpend && result.loyalty.amount === now.seen)) {
+          setSpend({ on: false }); setNotice('Kullanabileceğiniz tutar değişti. Puanınızı kullanmak için yeniden seçin.');
+        }
+      } catch (e) {
+        if (stale) return;
+        const code = e instanceof ApiError ? e.code : undefined;
+        if (reset && code === 'POS_KIOSK_OUT_OF_SERVICE') return reset();
+        if (code === 'POS_KIOSK_PLACE_OFF') return setAskPlace(false);
+        if (code === 'POS_KIOSK_MEMBER_EXPIRED') { signIn(undefined); return setNotice(errorText(e)); }
+        setQuoteError(errorText(e));
+      }
     }, 150);
     return () => { stale = true; clearTimeout(timer); };
-  }, [cart, q.gps, revision, session, m.ticketToken, api]);
+  }, [cart, q.gps, revision, session, m.ticketToken, api, askPlace, place, reset, member, spend.amount, spend.line]);
+  function signIn(who: Member | undefined) {
+    setMember(who); setSpend({ on: false }); setPrice(undefined); setQuoteError(''); setEntry(undefined);
+  }
+  function spendAs(next: Spend) {
+    if (next.amount !== spend.amount || next.line !== spend.line) setPrice(undefined);
+    setSpend(next);
+  }
   function change(lines: Line[]) {
-    setCart(lines); setPrice(undefined); setQuoteError(''); setNotice(''); requestId.current = newOpId();
+    setCart(lines); setPrice(undefined); setSpend({ on: false }); setQuoteError('');
+    setNotice(spend.on && lines.length ? 'Sepetiniz değişti. Puanınızı kullanmak için yeniden seçin.' : ''); requestId.current = newOpId();
   }
   async function send(kind: string, line?: Line) {
     if (kind === 'ORDER' && q.validateProductRequest && !confirm(q.direct ? 'Siparişi mutfağa gönderelim mi?' : 'Seçiminiz garson onayına gönderilsin mi?')) return;
-    setBusy(true); setNotice('');
+    setBusy(true); setNotice(''); setNumberError('');
     try {
       const coords = q.gps ? await locationOf() : {};
       if (kind === 'ORDER') {
         requestId.current ||= newOpId();
+        const points = member && spend.on && price?.loyalty?.canSpend ? price.loyalty : undefined;
         const result = await api.post<Receipt>('/order', { session, ...coords, ...(line ? { line } : { lines: cart }), ticketToken: m.ticketToken, requestId: requestId.current,
-          ...(guestName.trim() ? { guestName: guestName.trim() } : {}) });
+          ...(guestName.trim() ? { guestName: guestName.trim() } : {}), ...(askPlace && place ? { place } : {}), ...(callNumber && number ? { callNumber: number } : {}),
+          ...(member ? { member: true } : {}), ...(points ? { loyaltyAmount: points.amount } : {}), ...(points?.rewards ? { loyaltyLine: spend.line ?? points.rewards[0].line } : {}) });
         change([]); setCurrent(''); setReceipts(prev => [{ ...result, id: result.id || requestId.current, status: result.status ?? 'PENDING' }, ...prev]);
       } else {
         await api.post('/call', { session, ...coords, kind }); setNotice('İsteğiniz iletildi.');
       }
-    } catch (e) { setNotice(errorText(e)); }
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : undefined;
+      if (reset && code === 'POS_KIOSK_OUT_OF_SERVICE') return reset();
+      if (code === 'POS_KIOSK_CALL_NUMBER_REQUIRED') askNumber(prev => ({ kind: 'MARKER', maxLength: 12, ...prev, required: true }));
+      if (code === 'POS_KIOSK_CALL_NUMBER_OFF') { askNumber(undefined); setNumber(''); }
+      if (code === 'POS_KIOSK_PLACE_REQUIRED') setAskPlace(true);
+      if (code === 'POS_KIOSK_PLACE_OFF') setAskPlace(false);
+      if (code === 'POS_KIOSK_MEMBER_EXPIRED') signIn(undefined);
+      if (code === 'POS_KIOSK_LOYALTY_CHANGED') {
+        setPrice(undefined); setSpend({ on: false }); retry(n => n + 1);
+        setNotice('Kullanabileceğiniz puan değişti, siparişiniz gönderilmedi. Puanınızı yeniden seçip gönderin.');
+      } else if (code === 'POS_CALL_NUMBER_TAKEN' || code === 'POS_CALL_NUMBER_INVALID' || code === 'POS_KIOSK_CALL_NUMBER_REQUIRED') setNumberError(errorText(e));
+      else setNotice(errorText(e));
+    }
     finally { setBusy(false); }
   }
   if (reset && receipts[0]) return <main className="p7 full kiosk"><Tracking api={api} session={session} receipt={receipts[0]} reset={reset} /></main>;
+  if (reset && askPlace && !place) return <PlaceChoice name={m.name} theme={q.theme} onPick={setPlace} onCancel={reset} />;
+  if (reset && login && entry) return <MemberEntry login={login} only={entry === 'sms' ? 'sms' : undefined} theme={q.theme} api={api} auth={{ session, ticketToken: m.ticketToken }} reset={reset}
+    onDone={who => { setNotice(''); signIn(who); }} onClose={() => setEntry(undefined)}
+    onOff={() => { setLogin(undefined); setEntry(undefined); setNotice('Üye girişi şu an kapalı. Siparişinize üyeliksiz devam edebilirsiniz.'); }} />;
   const orderable = m.open && (m.table || reset) && m.ticketToken && q.orders;
   const canOrder = orderable;
   const weighted = (id: string) => m.items.some(i => i.id === id && i.saleUnit === 'KG');
@@ -321,9 +433,14 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
       {q.cover && <img className="cover" src={API_BASE + q.cover} alt="" />}
       <header className="row spread">{q.logo && <img alt="" src={API_BASE + q.logo} className="photo" />}
         <h1>{m.name} {m.table && '· ' + m.table}</h1>
-        <select aria-label="Menü dili" value={lang} onChange={e => setLang(e.target.value)}>{langs.map(l => <option value={l} key={l}>{l.toUpperCase()}</option>)}</select>
+        <select aria-label="Menü dili" value={lang} onChange={e => setLang(e.target.value)}>{langs.map(l => <option value={l} key={l} lang={l}>{ownName(l)}</option>)}</select>
       </header>
-      {reset && <button disabled={busy} onClick={reset}>Vazgeç ve başa dön</button>}
+      {reset && <div className="row">
+        <button disabled={busy} onClick={reset}>Vazgeç ve başa dön</button>
+        {askPlace && place && <button disabled={busy} onClick={() => { setPlace(undefined); setPrice(undefined); }}>{place === 'HERE' ? 'Burada yenecek' : 'Paket alınacak'} · Değiştir</button>}
+        {login && orderable && !member && <button disabled={busy} onClick={() => setEntry('any')}>Üye girişi</button>}
+        {!!home?.length && (area || narrowed) && <button onClick={() => { setSearch(''); setPicked([]); setCurrent(''); setArea(null); }}>Ana sayfa</button>}
+      </div>}
       {receipts.map(r => <Tracking key={r.id} receipt={r} api={api} session={session} />)}
       {m.wifiNetworks?.length ? <WifiCards networks={m.wifiNetworks} /> : q.wifi && <details><summary>Wi-Fi</summary>{q.wifi}</details>}
       {q.calls && m.table && <nav>{[['WAITER', 'Garson çağır'], ['BILL', 'Hesap iste'], ['WATER', 'Su iste']].map(([k, t]) => <button key={k} disabled={busy} onClick={() => send(k)}>{t}</button>)}</nav>}
@@ -332,11 +449,13 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
       {canOrder && !!m.minimum && q.showRequestPrice && <p>En az sepet tutarı · {fmtMoney(m.minimum)}</p>}
       {notice && <p role="status" className="card" style={{ position: 'sticky', top: 'calc(4px + var(--rp-demo-height, 0px))' }}>{notice}</p>}
       <input type="search" aria-label="Menüde ara" placeholder="Ürün veya kategori ara" value={search} onChange={e => setSearch(e.target.value)} />
-      {!!cart.length && <section className="card stack basket">
+      {!!m.tags?.length && <TagFilter tags={m.tags} value={filter} onChange={setPicked} lang={lang} />}
+      {!!filter.length && !visible.length && <p role="status">Bu seçime uyan ürün yok.</p>}
+      {!!cart.length && <section className={'card stack basket' + (member ? ' member' : '')}>
         <div className="row spread"><h2>Sepet · {cart.reduce((n, l) => n + (weighted(l.menuItemId) ? 1 : l.quantity), 0)} ürün</h2>
           <button disabled={busy} onClick={() => change([])}>Temizle</button></div>
         <div className="scroll">{cart.map((l, i) => <div className="row spread rule" key={i}>
-          <span>{itemName(l.menuItemId)} <small>{choicesOf(m.items.find(i => i.id === l.menuItemId), l)}</small> {l.note} {price?.amounts && fmtMoney(price.amounts[i])}</span>
+          <span>{itemName(l.menuItemId)} <small>{choicesOf(m.items.find(i => i.id === l.menuItemId), l)}</small> {l.note} {price?.amounts?.[i] != null && fmtMoney(price.amounts[i])}</span>
           {weighted(l.menuItemId) ? <div className="row">
             <span>{kgText(l.quantity)} kg</span>
             <button disabled={busy} onClick={() => change(cart.filter((_, n) => n !== i))}>Çıkar</button>
@@ -351,18 +470,29 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
           {price.discount > 0 && <span className="tag">Promosyon −{fmtMoney(price.discount)}</span>}
           {price.service > 0 && <span>Servis {fmtMoney(price.service)}</span>}
           <strong>Sepet toplamı · {fmtMoney(price.total)}</strong></div>}
-        {!reset && !!price?.tips?.length && <details className="card">
+        {orderable && cart.length < 40 && <Offers ids={price ? price.suggestions ?? [] : cartOffers(m.items, cart)} items={m.items} lang={lang} busy={busy}
+          onPick={i => oneTouch(i) ? change([...cart, { menuItemId: i.id, quantity: 1 }]) : openItem(i)} />}
+        {!reset && !!tips?.options.length && <details className="card">
           <summary>Bahşiş seçenekleri</summary>
           <p>Kasada iletebilirsiniz. Sepete eklenmez.</p>
-          <div className="row">{price.tips.map(t => <span className="tag" key={t.percent}>%{t.percent} · {fmtMoney(t.amount)}</span>)}</div>
+          <div className="row">{tips.options.map(o => <span className="tag" key={o.value}>{tips.kind === 'PERCENT' && `%${o.value} · `}{fmtMoney(o.amount)}{o.value === tips.default && ' · Önerilen'}</span>)}</div>
         </details>}
         {q.requireName && <label>Adınız (siparişte görünür)
           <input name="guestName" autoComplete="given-name" maxLength={40} required value={guestName} onChange={e => setGuestName(e.target.value.replace(/\d/g, ''))}
             aria-describedby="guest-name-hint" />
           <small id="guest-name-hint">Yalnız adınız istenir; telefon numarası gerekmez.</small></label>}
-        <button className="go" disabled={!price || busy || nameMissing} onClick={() => send('ORDER')}>{!price && !quoteError ? 'Hesaplanıyor…' : q.direct ? 'Siparişi gönder' : 'Garson onayına gönder'}</button>
+        {member && <MemberBox member={member} loyalty={price?.loyalty} spend={spend} busy={busy} canVerify={!!login?.sms} onSpend={spendAs} onVerify={() => setEntry('sms')} onLeave={() => signIn(undefined)} />}
+        {reset && callNumber && <div className="stack">
+          <NoteKeyboard value={number} onChange={typeNumber} label={numberLabel} maxLength={callNumber.maxLength}><label>{numberLabel}{!callNumber.required && ' (isteğe bağlı)'}
+            <input autoComplete="off" inputMode="numeric" maxLength={callNumber.maxLength} required={callNumber.required} value={number} aria-invalid={!!numberError} aria-describedby="kiosk-number-hint"
+              onChange={e => typeNumber(e.target.value)} /></label></NoteKeyboard>
+          {numberError ? <small id="kiosk-number-hint" role="alert">{numberError}</small>
+            : <small id="kiosk-number-hint">{callNumber.kind === 'TABLE' ? 'Oturduğunuz masanın numarası.' : 'Tezgâhtan aldığınız işaretçinin üzerindeki numara.'}</small>}
+        </div>}
+        <button className="go" disabled={!price || busy || nameMissing || (spend.on && !!spend.draft) || !!(reset && callNumber?.required && !number)} onClick={() => send('ORDER')}>{!price && !quoteError ? 'Hesaplanıyor…' : q.direct ? 'Siparişi gönder' : 'Garson onayına gönder'}</button>
       </section>}
-      {menuSections(m.items, i => searchText(i, lang), search).map(({ path, items }, _n, all) => {
+      {area === null && !narrowed ? <KioskHome home={home ?? []} items={m.items} lang={lang} onCategory={setArea} onItem={openItem} onAll={() => setArea([])} />
+      : menuSections(visible, i => [searchText(i, lang), ...tagsOf(i).map(tag => tag.name + ' ' + local(tag.name, tag.names, lang))].join(' '), search).map(({ path, items }, _n, all) => {
         const grouped = all.length > 1 || !!path;
         const Title = grouped ? 'h3' : 'h2';
         const list = items.map(i => {
@@ -372,22 +502,25 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
         const canOrder = orderable && !i.availableAt;
         const description = i.descriptions?.[lang] || i.description;
         const allergens = i.allergens || (i.allergenCodes?.length ? i.allergenCodes.map(allergenName).join(', ') : '');
-        return <article className="card stack" key={i.id}>
+        return <article className="card stack" key={i.id} id={'guest-item-' + i.id}>
+          {i.wideImageUrl && <img loading="lazy" className="wide-photo" src={API_BASE + i.wideImageUrl} alt="" />}
           <div className="row spread">
-            <div>{!grouped && category && <small>{category}</small>}<Title lang={lang}>{name}</Title>{i.tag && <span className="tag">{i.tag}</span>}
+            <div>{!grouped && category && <small>{category}</small>}<Title lang={lang}>{name}</Title>{i.tag && <span className="tag">{i.tag}</span>}{tagsOf(i).map(tag => <span className="tag" key={tag.id} lang={lang}>{local(tag.name, tag.names, lang)}</span>)}
               {i.availableAt && <span className="tag">Şu saatlerde: {i.availableAt}</span>}
               {i.price !== null && <span className="amount">{fmtMoney(i.price)}{i.saleUnit === 'KG' && ' / kg'} {i.discount > 0 && <small><s>{fmtMoney(i.price + i.discount)}</s></small>}</span>}
             </div>
-            {i.imageUrl && <img loading="lazy" className="photo" src={API_BASE + i.imageUrl} alt="" />}
+            {!i.wideImageUrl && i.imageUrl && <img loading="lazy" className="photo" src={API_BASE + i.imageUrl} alt="" />}
           </div>
           {(description || i.calories != null) && <p lang={i.descriptions?.[lang] ? lang : undefined}>{description} {i.calories != null && i.calories + ' kcal'}</p>}
+          {i.prepMinutes != null && <small>Yaklaşık {i.prepMinutes} dakikada hazır</small>}
+          {!!i.soldToday && <small>Bugün {i.soldToday} adet satıldı</small>}
           {allergens && <strong>Alerjenler · {allergens}</strong>}
           <button aria-expanded={i.id === current} onClick={() => {
             if (current === i.id) return setCurrent('');
             setCurrent(i.id);
             if (!reset) void api.post('/visit', { session, itemId: i.id }).catch(() => undefined);
           }}>{i.soldOut ? 'Tükendi' : current === i.id ? 'Kapat' : name + (canOrder && i.saleUnit === 'KG' ? ' · Miktar gir' : ' · Ayrıntılar')}</button>
-          {canOrder && !i.soldOut && current !== i.id && i.saleUnit !== 'KG' && !i.groups.length && !i.slots.length &&
+          {canOrder && !i.soldOut && current !== i.id && oneTouch(i) &&
             <button className="go" disabled={busy || cart.length >= 40} onClick={() => {
               change([...cart, { menuItemId: i.id, quantity: 1 }]);
               if (!reset) void api.post('/visit', { session, itemId: i.id }).catch(() => undefined);

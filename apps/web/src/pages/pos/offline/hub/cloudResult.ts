@@ -10,6 +10,15 @@ const pendingKey = (terminal: string) => 'hubCloudPending:' + terminal;
 type Message = { hold: NewOutboxEntry; result: CloudResult };
 const key = (terminal: string) => 'hubCloudResult:' + terminal;
 
+// Eski paketlerde kalan alanı yoktur. Varsa aynı adisyonun tutarlarıyla
+// uyuşmadan iki kasanın da inceleme kaydını kapatmasına izin verme.
+export function consistentBalance(ticket: Ticket) {
+  const pending = ticket.pendingTotal ?? 0;
+  if (![ticket.total, ticket.paidTotal, pending].every(n => Number.isSafeInteger(n) && n >= 0)) return false;
+  const calculated = Math.max(0, ticket.total - ticket.paidTotal - pending);
+  return ticket.remaining == null || ticket.remaining === calculated;
+}
+
 export class ResultQueue {
   private sending = new Set<string>();
   constructor(private db: PosDb, private hub: HubLink, private current: () => string) {}
@@ -32,7 +41,7 @@ export class ResultQueue {
       if (!p || p.amount !== cmd.amount || p.paymentMethodId !== cmd.paymentMethodId ||
           (p.status !== 'SUCCESS' && p.status !== 'FAILED' && p.status !== 'VOIDED' && p.status !== 'RETURNED')) continue;
       const remaining = ticket.remaining ?? ticket.total - ticket.paidTotal;
-      if (p.status === 'SUCCESS' && (ticket.pendingTotal || remaining < 0 || remaining + p.amount !== cmd.expectedRemaining)) continue;
+      if (p.status === 'SUCCESS' && (!consistentBalance(ticket) || ticket.pendingTotal || remaining < 0 || remaining + p.amount !== cmd.expectedRemaining)) continue;
       // Tam tahsilatta ana kasa çevrimiçi doğrulamaya kadar kilitli kalır.
       if (p.status !== 'SUCCESS' || remaining > 0) {
         const proof = p.status === 'SUCCESS' && this.hub.mirror.hub?.settlementProof ? settlementProof(ticket, paymentId) : undefined;
@@ -84,7 +93,7 @@ export function settlementProof(ticket: Ticket, paymentId?: string): SettlementP
 
 export function partialSettlement(base: Ticket, entry: HubEntry, result: CloudResult, method?: Pick<SalePaymentMethod, 'name' | 'id'> & Partial<Pick<SalePaymentMethod, 'kind'>>): Ticket | null {
   const cmd = entry.cmd;
-  if (result.status !== 'SUCCESS' || cmd?.type !== 'PAY' || !cmd.amount || base.id !== entry.ticketId) return null;
+  if (result.status !== 'SUCCESS' || cmd?.type !== 'PAY' || !cmd.amount || base.id !== entry.ticketId || !consistentBalance(base)) return null;
   const prior = base.payments.find(p => p.id === result.paymentId);
   const applied = base.appliedOps?.some(id => id.toLowerCase() === entry.opId.toLowerCase());
   const left = base.remaining ?? base.total - base.paidTotal;

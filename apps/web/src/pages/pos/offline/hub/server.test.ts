@@ -250,12 +250,18 @@ describe('ana kasa: durum yayını', () => {
     expect(body(await h.server.command(req(cmdEntry(o.ticketId, pay({ reserve: true }), kasa3))))).toMatchObject({ result: 'rejected', code: 'PAY_STALE', ticket: { id: o.ticketId, paid: 30000 } });
     // Para alınmış kesin kayıt hiç reddedilmez.
     expect(body(await h.server.command(req(cmdEntry(o.ticketId, pay({ localPrinted: [] }), kasa3))))).toMatchObject({ result: 'accepted' });
-    // Kesin kayıt gelmeyen ayırma süre sonunda düşer.
+    // Kuyruktaki üç kesin kayıt dururken eski sıfır bakiye yeni tahsilata izin vermez.
     v.ticket.paid = 0;
-    expect(body(await h.server.command(req(cmdEntry(o.ticketId, pay({ reserve: true }), kasa3))))).toMatchObject({ result: 'accepted' });
-    expect(body(await h.server.command(req(cmdEntry(o.ticketId, pay({ reserve: true }), kasa2))))).toMatchObject({ code: 'PAY_BUSY' });
+    expect(body(await h.server.command(req(cmdEntry(o.ticketId, pay({ reserve: true }), kasa3))))).toMatchObject({ result: 'rejected', code: 'PAY_STALE' });
+    // Kesin kayıt gelmeyen ayırmanın süresini ödemesiz başka bir adisyonda dene.
+    const fresh = openEntry();
+    await h.server.command(req(fresh));
+    const next = h.tickets.get(fresh.ticketId)!;
+    next.ticket = { ...v.ticket, id: fresh.ticketId };
+    expect(body(await h.server.command(req(cmdEntry(fresh.ticketId, pay({ reserve: true }), kasa3))))).toMatchObject({ result: 'accepted' });
+    expect(body(await h.server.command(req(cmdEntry(fresh.ticketId, pay({ reserve: true }), kasa2))))).toMatchObject({ code: 'PAY_BUSY' });
     h.clock.t += HUB_LIMITS.payReserveMs + 1;
-    expect(body(await h.server.command(req(cmdEntry(o.ticketId, pay({ reserve: true }), kasa2))))).toMatchObject({ result: 'accepted' });
+    expect(body(await h.server.command(req(cmdEntry(fresh.ticketId, pay({ reserve: true }), kasa2))))).toMatchObject({ result: 'accepted' });
     expect(h.queue.filter((e) => e.cmd?.type === 'PAY')).toHaveLength(3);
   });
 
@@ -332,6 +338,36 @@ describe('ana kasa: durum yayını', () => {
       expect(await sor(pay(id, 'kasa-3', 1000, kalan, false))).toMatchObject({ result: 'accepted' });
       expect(await sor(pay(id, 'kasa-2', tutar, kalan))).toMatchObject({ result: 'rejected', code: 'PAY_STALE', message: expect.stringMatching(/Para almayın/) });
       expect(h.queue).toHaveLength(1);
+    });
+
+    it.each([undefined, 0])('ana kasa eski hesabı açtığında diğer kasanın kuyruktaki payını yok saymaz (ödenen %s)', async paid => {
+      const { h, sor } = kur();
+      const id = uuid();
+      expect(await sor(pay(id, 'kasa-3', 1000, 7500, false))).toMatchObject({ result: 'accepted' });
+      const ticket = { id, label: 'Masa 3', tableId: null, lockedBy: null, version: 1, total: 7500, paid,
+        lines: [{ id: 'L', name: 'Çay', quantity: 1, note: null, total: 7500 }] };
+      h.tickets.set(id, { open: true, lines: [], ticket });
+      expect(await sor(pay(id, 'kasa-2', 7500, 7500))).toMatchObject({ result: 'rejected', code: 'PAY_STALE' });
+      expect(h.queue).toHaveLength(1);
+      h.tickets.set(id, { open: true, lines: [], ticket: { ...ticket, paid: 1000 } });
+      expect(await sor(pay(id, 'kasa-2', 6500, 6500))).toMatchObject({ result: 'accepted' });
+    });
+
+    it.each([{ amounts: [1000] }, { amounts: [400, 600] }])('diğer kasa ödemelerinin toplamı eski kopyadaki ödeneni aşarsa tahsilatı durdurur (%j)', async ({ amounts }) => {
+      const { h, sor } = kur();
+      const id = uuid();
+      let left = 7500;
+      for (const amount of amounts) {
+        expect(await sor(pay(id, 'kasa-3', amount, left, false))).toMatchObject({ result: 'accepted' });
+        left -= amount;
+      }
+      const ticket = { id, label: 'Masa 3', tableId: null, lockedBy: null, version: 2, total: 7500, paid: 999,
+        lines: [{ id: 'L', name: 'Çay', quantity: 1, note: null, total: 7500 }] };
+      h.tickets.set(id, { open: true, lines: [], ticket });
+      expect(await sor(pay(id, 'kasa-2', 6501, 6501))).toMatchObject({ result: 'rejected', code: 'PAY_STALE' });
+      expect(h.queue).toHaveLength(amounts.length);
+      h.tickets.set(id, { open: true, lines: [], ticket: { ...ticket, paid: 1000 } });
+      expect(await sor(pay(id, 'kasa-2', 6500, 6500))).toMatchObject({ result: 'accepted' });
     });
 
     it('kendi payını alan kasa kalanı da alır; başka hesaptaki ödeme bu hesabı durdurmaz', async () => {

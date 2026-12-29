@@ -4,11 +4,12 @@
  * Her kart kendi ucundan dolar; izni olmayan kart hiç görünmez (sunucu
  * 403 verir ya da bölümü boş döner).
  */
-import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Link, Skeleton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Link, Skeleton, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Tooltip, Typography } from '@mui/material';
 import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
+import { ApiError } from '../../../api/client';
 import { ErrorAlert, errorText } from '../../../components/common';
 import { MixedCurrencyNotice } from '../../../components/MixedCurrencyNotice';
 import { useSession } from '../../../lib/session';
@@ -19,7 +20,7 @@ import { fmtDate, fmtMoneyWhole } from '../../../lib/format';
 import { isMissing, type PanoFilter } from '../../../lib/pano';
 import { useAccountMutation } from '../../../lib/queries';
 import { birthdayText, clockOf, coverageText, type HomeLeave, PANO_QUERY_NAMES, pulseHref, type RecentEntry, useHomePeople, useRecentEntries, useStockPulse } from '../../../lib/panoHome';
-import { currentLocale, t as translate } from '../../../i18n';
+import { currentLocale, t as translate, tx } from '../../../i18n';
 
 const num = { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } as const;
 const REFRESH_MS = 5 * 60_000;
@@ -180,6 +181,8 @@ export function PendingLeaveRow({ l }: { l: HomeLeave }) {
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState('');
   const decide = useAccountMutation((api, v: { decision: 'APPROVED' | 'REJECTED'; note?: string }) => api.post(`/leaves/${l.id}/decide`, v), LEAVE_INVALIDATE);
+  // Kart ayarı bilmez; sunucu neden isterse alan zorunlu olur.
+  const needsReason = decide.error instanceof ApiError && decide.error.code === 'LEAVE_REJECT_REASON_REQUIRED';
   const who = `${l.personName}, ${l.typeLabel}, ${leaveSpan(l)}`;
   return (
     <Box component="li" sx={{ py: 0.5, fontSize: 14, listStyle: 'none' }}>
@@ -215,7 +218,7 @@ export function PendingLeaveRow({ l }: { l: HomeLeave }) {
           <Typography variant="body2" sx={{ mb: 1.5 }}>
             {who}
           </Typography>
-          <TextField label={translate('Not (isteğe bağlı)')} value={note} onChange={(e) => setNote(e.target.value)} fullWidth multiline minRows={2} inputProps={{ maxLength: 500 }} helperText={translate('Not kişiye bildirimle gider.')} />
+          <TextField label={needsReason ? translate('Neden') : translate('Neden (isteğe bağlı)')} required={needsReason} value={note} onChange={(e) => setNote(e.target.value)} fullWidth multiline minRows={2} inputProps={{ maxLength: 500 }} helperText={translate('Not kişiye bildirimle gider.')} />
           {decide.error && (
             <Alert severity="error" sx={{ mt: 1 }}>
               {errorText(decide.error)}
@@ -227,7 +230,7 @@ export function PendingLeaveRow({ l }: { l: HomeLeave }) {
           <Button
             color="error"
             variant="contained"
-            disabled={decide.isPending}
+            disabled={decide.isPending || (needsReason && !note.trim())}
             onClick={() =>
               decide.mutate(
                 { decision: 'REJECTED', ...(note.trim() ? { note: note.trim() } : {}) },
@@ -379,10 +382,10 @@ export function BirthdaysCard({ branchId }: { branchId?: string }) {
   const b = q.data?.birthdays;
   if (!b) return null;
   return (
-    <SectionCard title={translate('Doğum günleri')} subtitle={translate('Bugün ve önümüzdeki 7 gün')} padding={2}>
+    <SectionCard title={translate('Doğum günleri')} subtitle={translate('Bugün ve önümüzdeki 30 gün')} padding={2}>
       {b.items.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
-          {translate('Önümüzdeki 7 günde doğum günü yok.')}
+          {translate('Önümüzdeki 30 günde doğum günü yok.')}
         </Typography>
       ) : (
         <Box component="ul" aria-label={translate('Yaklaşan doğum günleri')} sx={{ m: 0, p: 0 }}>
@@ -411,9 +414,23 @@ export function BirthdaysCard({ branchId }: { branchId?: string }) {
 
 export const entryHref = (e: RecentEntry) => (e.source === 'EXPENSE' ? '/panel/finans/giderler' : `/panel/finans/faturalar?belge=${e.id}`);
 
+const ENTRY_KIND_LABEL: Record<string, string> = {
+  PURCHASE: tx('Gider faturası'), SALES: tx('Gelir faturası'), PAYMENT: tx('Ödeme'), COLLECTION: tx('Tahsilat'), DISPATCH: tx('İrsaliye'), EXPENSE: tx('Gider'),
+};
+
 export function RecentEntriesCard({ branchId, multiBranch, summary }: { branchId?: string; multiBranch: boolean; summary?: ReactNode }) {
   const ds = useDs();
-  const q = useRecentEntries(branchId);
+  const [kind, setKind] = useState('');
+  const q = useRecentEntries(branchId, kind || undefined);
+  // Tür değişirken sekmeler yerinde kalır; liste seçilen türün yanıtıyla gelir.
+  const [kinds, setKinds] = useState<string[]>([]);
+  const known = q.data?.kinds;
+  useEffect(() => {
+    if (!known) return;
+    setKinds(known);
+    // Yeni şubede bu türü görme yetkisi yoksa seçim kalkar.
+    setKind((k) => (known.includes(k) ? k : ''));
+  }, [known]);
   if (q.error && isMissing(q.error)) return null;
   return (
     <SectionCard
@@ -435,13 +452,21 @@ export function RecentEntriesCard({ branchId, multiBranch, summary }: { branchId
       padding={2}
     >
       {summary}
+      {kinds.length > 1 && (
+        <Tabs value={kind} onChange={(_, v: string) => setKind(v)} variant="scrollable" allowScrollButtonsMobile aria-label={translate('Kayıt türü')} sx={{ mb: 1 }}>
+          <Tab value="" label={translate('Tümü')} />
+          {kinds.filter((k) => ENTRY_KIND_LABEL[k]).map((k) => (
+            <Tab key={k} value={k} label={translate(ENTRY_KIND_LABEL[k])} />
+          ))}
+        </Tabs>
+      )}
       {q.error ? (
         <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
       ) : !q.data ? (
         <Loading label={translate('Muhasebe kayıtları yükleniyor')} />
       ) : q.data.items.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
-          {translate('Henüz fatura, ödeme, tahsilat ya da gider kaydı yok.')}
+          {kind ? translate('Bu türde kayıt yok.') : translate('Henüz fatura, ödeme, tahsilat ya da gider kaydı yok.')}
         </Typography>
       ) : (
         <Box component="ul" aria-label={translate('Son muhasebe kayıtları')} sx={{ m: 0, p: 0 }}>

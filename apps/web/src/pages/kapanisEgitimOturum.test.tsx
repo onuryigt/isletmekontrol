@@ -118,6 +118,39 @@ describe('Eğitim oturumları (yönetici)', () => {
     await waitFor(() => expect(api.find('POST', '/training-sessions/s1/close')).toHaveLength(1));
   });
 
+  it('katılmadı işareti ve puan; eski sunucuda ikisi de görünmez', async () => {
+    const yeni = { ...detail, counts: { ...detail.counts, absent: 0 }, attendees: detail.attendees.map((a) => ({ ...a, attendance: a.checkedInAt ? ('PRESENT' as const) : null, score: null })) };
+    const base = {
+      ...signedInRoutes(ownerAccess()),
+      'GET /training-sessions': { canManage: true, items: [session] },
+      'GET /training-sessions/s1': yeni,
+      'GET /training/options': options,
+      'GET /training/courses': [],
+      'POST /training-sessions/s1/check-in': { ok: true },
+      'PUT /training-sessions/s1/attendees/m1/score': { ok: true, score: 85 },
+    };
+    const { api, unmount } = renderApp('/panel/egitim?sekme=oturumlar&oturum=s1', { ...signedIn, routes: base });
+    const satir = async (ad: string) => within((await screen.findByRole('table', { name: 'Davetliler' })).querySelector('tbody')!).getByText(ad).closest('tr') as HTMLElement;
+    // Bekleme listesindeki kişiye "katılmadı" yazılmaz; puan yalnız yoklamada olana verilir.
+    expect(within(await satir('Cem')).queryByRole('button', { name: 'Katılmadı' })).not.toBeInTheDocument();
+    expect(within(await satir('Burak')).queryByRole('button', { name: 'Puan ver' })).not.toBeInTheDocument();
+    await userEvent.click(within(await satir('Burak')).getByRole('button', { name: 'Katılmadı' }));
+    await waitFor(() => expect(api.find('POST', '/training-sessions/s1/check-in')[0]?.body).toEqual({ membershipId: 'm2', present: false, absent: true }));
+    await userEvent.click(within(await satir('Ayşe')).getByRole('button', { name: 'Puan ver' }));
+    const kutu = await screen.findByRole('dialog', { name: 'Ayşe: puan' });
+    await userEvent.type(within(kutu).getByLabelText('Puan (0-100)'), '101');
+    expect(within(kutu).getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    await userEvent.clear(within(kutu).getByLabelText('Puan (0-100)'));
+    await userEvent.type(within(kutu).getByLabelText('Puan (0-100)'), '85');
+    await userEvent.click(within(kutu).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/training-sessions/s1/attendees/m1/score')[0]?.body).toEqual({ score: 85 }));
+    unmount();
+    renderApp('/panel/egitim?sekme=oturumlar&oturum=s1', { ...signedIn, routes: { ...base, 'GET /training-sessions/s1': detail } });
+    await satir('Burak');
+    expect(screen.queryByRole('button', { name: 'Katılmadı' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Puan ver' })).not.toBeInTheDocument();
+  });
+
   it('yeni oturum: kontenjan ve davetliler gider', async () => {
     const { api } = renderApp('/panel/egitim?sekme=oturumlar', {
       ...signedIn,

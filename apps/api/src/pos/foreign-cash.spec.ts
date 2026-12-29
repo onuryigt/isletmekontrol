@@ -6,6 +6,10 @@ describe('dövizle nakit', () => {
   it('karşılık kuruşa yuvarlanır', () => {
     expect(foreignValue(2_500, 44.25)).toBe(110_625);
     expect(foreignValue(333, 44.255)).toBe(14_737);
+    // Yarım kuruş yukarı yuvarlanır; büyük tutarda ondalık çarpım bunu kaçırıyordu.
+    expect(foreignValue(546_300, 40.285)).toBe(22_007_696);
+    expect(foreignValue(1, 0.499_999)).toBe(0);
+    expect(foreignValue(100_000_000, 44.123_456)).toBe(4_412_345_600);
   });
   it('gün içinde kur değişse de tam sayım fark vermez, eksik sayım ortalama kurla düşer', () => {
     const rows = [eur(1_000, 44_000), eur(1_000, 46_000), { kind: 'CASH', tendered: 5_000 }, { kind: 'CARD', tendered: null }];

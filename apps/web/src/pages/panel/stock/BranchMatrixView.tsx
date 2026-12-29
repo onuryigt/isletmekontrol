@@ -4,7 +4,7 @@
  * şubeye özel seviye işaretlenir. Toplam sütunu ve Excel dışa aktarma.
  * Kritik hücreden, fazlası olan başka şubenin deposundan sevk talebi açılır.
  */
-import { Alert, Box, Button, Card, Dialog, DialogActions, DialogContent, DialogTitle, Link, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Link, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material';
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
@@ -13,17 +13,18 @@ import { StatTile } from '../../../components/ui';
 import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
 import { fmtQty, parseQty, productPath, showQty, stockQs } from '../../../lib/stock';
 import { REQUEST_INVALIDATE, REQUEST_PATH } from '../../../lib/stockRequests';
-import { ExportButtons, numCell, QtyField } from './common';
-import { type MatrixCell, type MatrixFilter, type MatrixRow, STATUS_TEXT, useStockMatrix } from './levels2';
+import { ExportButtons, numCell, QtyField, useUrlParam } from './common';
+import { type MatrixCell, type MatrixFilter, type MatrixRow, statusText, useStockMatrix } from './levels2';
+import { EmptyCritical, missingNote } from './criticalCoverage';
 import { t } from '../../../i18n';
 
 const COLOR: Record<MatrixCell['status'], string | undefined> = { CRITICAL: 'error.main', OVER: 'warning.dark', OK: undefined, NONE: 'text.disabled' };
 
 function cellLabel(row: MatrixRow, branch: string, c: MatrixCell) {
   const u = row.unit.abbreviation;
-  const parts = [`${row.name}, ${branch}: ${c.status === 'NONE' ? t('hareket yok') : showQty(c.quantity, row.unit, row.displayUnit)}`, t(STATUS_TEXT[c.status])];
-  if (c.criticalLevel !== null) parts.push(`kritik ${fmtQty(c.criticalLevel)} ${u}`);
-  if (c.maxLevel !== null) parts.push(`azami ${fmtQty(c.maxLevel)} ${u}`);
+  const parts = [`${row.name}, ${branch}: ${c.status === 'NONE' ? t('hareket yok') : showQty(c.quantity, row.unit, row.displayUnit)}`, t(statusText(c.status, c.criticalLevel))];
+  if (c.criticalLevel !== null) parts.push(t('kritik {miktar}', { miktar: `${fmtQty(c.criticalLevel)} ${u}` }));
+  if (c.maxLevel !== null) parts.push(t('azami {miktar}', { miktar: `${fmtQty(c.maxLevel)} ${u}` }));
   if (c.overridden) parts.push(t('şubeye özel seviye'));
   return parts.join(' · ');
 }
@@ -121,20 +122,34 @@ function TransferRequestDialog({ productId, branchId, onClose }: { productId: st
   );
 }
 
-export function BranchMatrixView({ filter, filtered }: { filter: MatrixFilter; filtered: boolean }) {
+export function BranchMatrixView({ filter: base, filtered: narrowed }: { filter: MatrixFilter; filtered: boolean }) {
+  const [shown, setShown] = useUrlParam('arsiv');
+  const archived: MatrixFilter['archived'] = shown === 'include' || shown === 'only' ? shown : undefined;
+  const filter = { ...base, archived };
+  const filtered = narrowed || !!archived;
   const q = useStockMatrix(filter, !!filter.businessId);
   const data = q.data;
   const [transfer, setTransfer] = useState<{ productId: string; branchId: string } | null>(null);
+  // Eski sunucu süzgeci tanımaz ve satırda `archived` göndermez: seçim çizilmez.
+  const canPick = !!archived || data?.items.some((r) => r.archived !== undefined);
+  const picker = canPick && (
+    <TextField select size="small" label={t('Ürünler')} value={archived ?? ''} onChange={(e) => setShown(e.target.value)} sx={{ width: { xs: '100%', sm: 280 } }} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+      <MenuItem value="">{t('Etkin ürünler')}</MenuItem>
+      <MenuItem value="include">{t('Stoğu kalan arşivliler de')}</MenuItem>
+      <MenuItem value="only">{t('Yalnız stoğu kalan arşivliler')}</MenuItem>
+    </TextField>
+  );
   if (q.isPending && filter.businessId) return <Loading />;
-  if (q.error) return <ErrorAlert error={q.error} />;
+  if (q.error) return <Stack spacing={2} alignItems="flex-start">{picker}<ErrorAlert error={q.error} onRetry={() => void q.refetch()} /></Stack>;
   if (!data) return null;
   if (data.branches.length === 0) return <EmptyState title={t('Görebildiğiniz şube yok')} text={t('Matris, stok görme yetkiniz olan şubeleri sütun olarak gösterir.')} />;
 
   return (
     <>
+      {picker && <Box sx={{ mb: 2 }}>{picker}</Box>}
       <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(3, 1fr)' }, mb: 2 }}>
         <StatTile label={t('Ürün')} value={data.total.count} />
-        <StatTile label={t('Kritik ürün')} value={data.total.criticalProducts} trend={data.total.criticalProducts > 0 ? 'bad' : 'neutral'} />
+        <StatTile label={t('Kritik ürün')} value={data.total.criticalProducts} trend={data.total.criticalProducts > 0 ? 'bad' : 'neutral'} note={missingNote(data.total)} />
         <StatTile label={t('Kritik hücre')} value={data.total.criticalCells} note={t('Ürün × şube')} />
       </Box>
       <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'flex-start', sm: 'center' }} spacing={1} sx={{ mb: 1 }}>
@@ -143,7 +158,9 @@ export function BranchMatrixView({ filter, filtered }: { filter: MatrixFilter; f
         </Typography>
         <ExportButtons path={`/stock/levels/matrix/export${stockQs(filter)}`} name="sube-stok-matrisi" disabled={data.items.length === 0} />
       </Stack>
-      {data.items.length === 0 ? (
+      {data.items.length === 0 && base.critical ? (
+        <EmptyCritical coverage={data.total} filtered={!!(base.categoryId || base.q || archived)} fallback={{ title: t('Süzgeçlere uyan ürün yok'), text: t('Süzgeçleri değiştirin ya da aramayı temizleyin.') }} />
+      ) : data.items.length === 0 ? (
         <EmptyState title={filtered ? t('Süzgeçlere uyan ürün yok') : t('Henüz stokta izlenen ürün yok')} text={filtered ? t('Süzgeçleri değiştirin ya da aramayı temizleyin.') : t('Ürün kartı ekleyip stok girişi yapınca şube miktarları burada görünür.')} />
       ) : (
         <TableContainer component={Card} sx={{ maxHeight: '70vh' }}>
@@ -169,6 +186,7 @@ export function BranchMatrixView({ filter, filtered }: { filter: MatrixFilter; f
                     <Typography variant="caption" color="text.secondary" display="block">
                       {r.code}
                     </Typography>
+                    {r.archived && <Chip size="small" variant="outlined" label={t('Arşivde')} sx={{ mt: 0.5 }} />}
                   </TableCell>
                   {r.cells.map((c, i) => {
                     const label = cellLabel(r, data.branches[i].name, c);
@@ -189,7 +207,7 @@ export function BranchMatrixView({ filter, filtered }: { filter: MatrixFilter; f
                             {t('Kritik')}
                           </Typography>
                         )}
-                        {c.status === 'CRITICAL' && data.branches.length > 1 && (
+                        {c.status === 'CRITICAL' && !r.archived && data.branches.length > 1 && (
                           <Button size="small" sx={{ minWidth: 0, px: 0.5, py: 0 }} onClick={() => setTransfer({ productId: r.productId, branchId: c.branchId })} aria-label={t('{name}, {name2}: sevk talebi aç', { name: r.name, name2: data.branches[i].name })}>
                             {t('Sevk iste')}
                           </Button>

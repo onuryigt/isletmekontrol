@@ -23,6 +23,12 @@ export class PlatformKeyStore {
     private readonly clock: () => number = Date.now,
   ) {}
 
+  /** Önbelleği atar; süren okuma varsa bitmesini bekler ki eski değer geri yazılmasın. */
+  reset = async (): Promise<void> => {
+    await this.pending;
+    this.cached = null;
+  };
+
   /** Panel anahtarları (önbellekten ya da veritabanından). */
   read = async (): Promise<PanelKeys | null> => {
     const now = this.clock();

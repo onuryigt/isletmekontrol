@@ -35,9 +35,13 @@ export interface ReleaseNoteInput {
   breaking?: boolean;
   effectiveAt?: string | null;
   notify?: boolean;
+  banner?: string | null;
+  bannerUntil?: string | null;
 }
 
 const LIST_LIMIT = 200;
+/** Panelin üstünde aynı anda en çok bu kadar duyuru bandı durur. */
+const BANNER_LIMIT = 3;
 
 function mapDbError(e: unknown): never {
   const msg = String((e as { message?: string })?.message ?? '');
@@ -130,18 +134,23 @@ export class ReleaseNotesService {
     });
   }
 
-  /** Menü rozeti: okunmamış (ve açık modüllerle ilgili okunmamış) not sayısı. */
+  /** Menü rozeti (okunmamış ve açık modüllerle ilgili okunmamış not sayısı) ve kapatılmamış duyuru bantları. */
   async unreadCount(access: Access) {
     const now = this.now();
     return this.db.run(access, async (tx) => {
       const [notes, reads] = await Promise.all([
-        tx.releaseNote.findMany({ where: this.publishedWhere(now), select: { id: true, moduleKey: true } }),
+        tx.releaseNote.findMany({ where: this.publishedWhere(now), orderBy: { publishedAt: 'desc' }, select: { id: true, moduleKey: true, slug: true, title: true, summary: true, banner: true, bannerUntil: true } }),
         tx.releaseNoteRead.findMany({ where: { userId: access.userId }, select: { noteId: true } }),
       ]);
       const readIds = new Set(reads.map((r) => r.noteId));
       const unread = notes.filter((n) => !readIds.has(n.id));
       const enabled = (k: string) => (isModuleKey(k) ? access.moduleEnabled(k) : true);
-      return { unread: unread.length, unreadRelevant: unread.filter((n) => isRelevant(n.moduleKey, enabled)).length };
+      const relevant = unread.filter((n) => isRelevant(n.moduleKey, enabled));
+      const banners = relevant
+        .filter((n) => n.banner && n.bannerUntil && n.bannerUntil > now)
+        .slice(0, BANNER_LIMIT)
+        .map((n) => ({ id: n.id, slug: n.slug, title: n.title, summary: n.summary, tone: n.banner! }));
+      return { unread: unread.length, unreadRelevant: relevant.length, banners };
     });
   }
 
@@ -228,7 +237,10 @@ export class ReleaseNotesService {
     const breaking = !!dto.breaking;
     const effectiveAt = dto.effectiveAt ? new Date(`${dto.effectiveAt}T00:00:00Z`) : null;
     if (breaking && !effectiveAt) throw new BadRequestException('Kırıcı değişiklikte yürürlük tarihi zorunlu: sahiplere önceden haber verilir.');
-    return { title, summary, body, kind: dto.kind, scope, relatedPath, moduleKey, permission, breaking, effectiveAt, notify: !!dto.notify };
+    const banner = dto.banner ?? null;
+    if (banner && !dto.bannerUntil) throw new BadRequestException('Duyuru bandının ne zaman kalkacağını seçin.');
+    const bannerUntil = banner ? new Date(dto.bannerUntil!) : null;
+    return { title, summary, body, kind: dto.kind, scope, relatedPath, moduleKey, permission, breaking, effectiveAt, notify: !!dto.notify, banner, bannerUntil };
   }
 
   listAdmin(actor: PlatformActor, q: { state?: string; q?: string }) {

@@ -88,6 +88,30 @@ describe('Cari tahsilat tekrarı: denetim', () => {
     await k.count(open, { cash: 9000, endDay: false });
   });
 
+  it('ekrandaki bakiye değiştiyse tahsilat yazılmaz: iki kasa aynı borcu iki kez tahsil edemez', async () => {
+    const id = await party(30000), open = (await k.open(0)).id;
+    const seen = (await k.M().get(`/pos/accounts/${id}`).expect(200)).body;
+    expect(seen).toMatchObject({ acceptsExpectedBalance: true, branchId: k.A.branchId, account: { balance: -30000 } });
+    expect((await k.M().get('/pos/accounts').expect(200)).body.acceptsExpectedBalance).toBe(true);
+    const two = [1, 2].map(() => pay({ amount: 20000, method: 'EFT', sessionId: open, expectedBalance: -30000 }));
+    const got = await Promise.all(two.map(b => collect(id, b)));
+    expect(got.map(r => r.status).sort()).toEqual([200, 409]);
+    const [won, lost] = got[0].status === 200 ? [0, 1] : [1, 0];
+    expect(got[lost].body).toMatchObject({ code: 'ACCOUNT_BALANCE_CHANGED', expectedBalance: -30000, balance: -10000 });
+    expect(await rows(id)).toHaveLength(1);
+    // Yazılan isteğin tekrarı bakiye değişmiş olsa da ilk sonucu alır.
+    expect((await collect(id, two[won]).expect(200)).body.duplicate).toBe(true);
+    // Reddedilen kimlik tükenmez: kişi yeni bakiyeyi görüp onaylayınca aynı kimlikle yazılır. Avans yine alınabilir.
+    expect((await collect(id, { ...two[lost], expectedBalance: -10000 }).expect(200)).body.account.balance).toBe(10000);
+    await collect(id, pay({ amount: 100, method: 'EFT', expectedBalance: 0 })).expect(409);
+    await collect(id, pay({ amount: 100, method: 'EFT', expectedBalance: 10000 })).expect(200);
+    // Alanı bilmeyen ekran eskisi gibi çalışır.
+    await collect(id, pay({ amount: 100, method: 'EFT', expectedBalance: null })).expect(200);
+    await collect(id, pay({ amount: 100, method: 'EFT' })).expect(200);
+    await collect(id, pay({ amount: 100, method: 'EFT', expectedBalance: 1.5 })).expect(400);
+    await k.count(open, { cash: 0, endDay: false });
+  });
+
   it('tekrar edilen tahsilat cari limitini iki kez açmaz', async () => {
     const id = await party(0), open = (await k.open(0)).id;
     await k.kit.api(k.A).patch(`/finance/parties/${id}`).send({ allowNegative: true, creditLimit: 30000 }).expect(200);

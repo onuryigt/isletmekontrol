@@ -29,19 +29,15 @@ import type { PayRate, PayRateHistory, PayType } from '../../api/types';
 import { ErrorAlert, Loading } from '../../components/common';
 import { dayKey, fmtDate, fmtMoney } from '../../lib/format';
 import { can } from '../../lib/permissions';
+import { readMoney } from '../../lib/numberInput';
 import { useAccountMutation } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { t } from '../../i18n';
 
 /** "33.750,50", "33750.5", "150" → TL sayısı; geçersizse null. */
 export function parseTl(input: string): number | null {
-  let s = input.trim().replace(/\s|₺|TL/gi, '');
-  if (!s) return null;
-  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
-  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
-  if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
-  const n = Number(s);
-  return n > 0 ? n : null;
+  const tl = readMoney(input);
+  return tl !== null && tl > 0 ? tl : null;
 }
 
 export function rateText(r: PayRate): string {

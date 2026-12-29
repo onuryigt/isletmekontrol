@@ -50,6 +50,8 @@ interface Setup {
   qr: string;
   qrTopUp: boolean;
   branches?: { id: string; name: string; address: string | null; mapUrl: string | null }[];
+  /** Kayıtlarda sunucunun tanıdığı yeni süzgeçler; eski sunucuda yok. */
+  recordFilters?: string[];
 }
 const empty: Rules = {
   productMode: false, earn: [], rewards: [], theme: 'Kahve', icon: 'Kahve', // i18n-ignore tema ve simge kimliği
@@ -80,6 +82,7 @@ export function PosLoyaltyProgramPage() {
     {!businessId && !units.scope.isPending && <Alert severity="info">{translate('Yetkili olduğunuz işletme bulunamadı.')}</Alert>}
     {businessId && view === 'control' && <PosLoyaltyControl key={accountId + businessId} businessId={businessId} />}
     {businessId && view !== 'setup' && view !== 'control' && <PosLoyaltyRecords key={accountId + businessId + view + (member?.id ?? '')} businessId={businessId} view={view}
+      filterable={setup.data?.recordFilters} branches={units.businessBranches} programType={units.business?.programType}
       member={member} openMember={(m) => { setMember(m); setView('history'); }} clearMember={() => setMember(null)} />}
     {view === 'setup' && (units.scope.isPending || !!businessId && (program.isPending || setup.isPending)) && <Loading />}
     {view === 'setup' && businessId && program.data?.businessId === businessId && setup.data &&

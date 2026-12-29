@@ -10,6 +10,7 @@ import { FloorHandover, type FloorHandoverProps } from './FloorHandover';
  * `useFloor`'dan canlı gelir.
  */
 import { CallBadge } from './delivery/CallBadge';
+import EventSeatIcon from '@mui/icons-material/EventSeat';
 import SearchIcon from '@mui/icons-material/Search';
 import { Alert, Box, Button, ButtonBase, CircularProgress, Collapse, InputAdornment, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { Dialog, DialogActions, DialogContent, DialogTitle, Drawer, IconButton, useMediaQuery, useTheme } from '@mui/material';
@@ -69,21 +70,29 @@ export interface FloorMoves {
 type DropMark = 'MOVE_TABLE' | 'MERGE' | 'BAD';
 
 import { useLanguage } from './terminalLanguage';
+import { fillWords } from './terminalWords';
 
 export const PendingTickets = createContext<ReadonlySet<string>>(new Set());
 
 const MINE = '__mine__';
 const VIEW_KEY = 'ik.pos.floorView';
 
+interface ReservationLabel { text: string; details: string; timing: string | null }
+
 export interface FloorScreenProps {
   floor: FloorView | null;
   loading: boolean;
   dayStatusStale?: boolean;
+  timeZone?: string;
+  reservationsCached?: boolean;
+  onSeat?(table: FloorTable): void;
   error: unknown;
   /** Sunucu saatine göre şimdi. */
   now(): number;
   settings: PosSettingsValues;
   membershipId: string;
+  sessionArea?: string;
+  onAreaChange?(id: string): void;
   onRetry(): void;
   onTable(table: FloorTable, area: FloorArea): void;
   onTicket(ticket: FloorTicket): void;
@@ -107,7 +116,7 @@ function readView(): 'plan' | 'list' | null {
   }
 }
 
-export function FloorScreen({ floor, loading, dayStatusStale, error, now: serverNow, settings, membershipId, onRetry, onTable, onTicket, onClean, onQuick, onTableMenu, moves, handover }: FloorScreenProps) {
+export function FloorScreen({ sessionArea, onAreaChange, floor, timeZone, reservationsCached, onSeat, loading, dayStatusStale, error, now: serverNow, settings, membershipId, onRetry, onTable, onTicket, onClean, onQuick, onTableMenu, moves, handover }: FloorScreenProps) {
   const ds = useDs();
   const theme = useTheme();
   // D3-9: dar ekranda (telefon, el terminali) yan panel yerine "Açık adisyonlar" düğmesi ve çekmece.
@@ -119,15 +128,38 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
   useClock(30_000); // süreler yarım dakikada bir tazelensin
   const { t: tr } = useLanguage();
   const now = serverNow();
+  const clock = useMemo(() => {
+    if (!timeZone) return null;
+    try { return new Intl.DateTimeFormat('tr-TR', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); }
+    catch { return null; }
+  }, [timeZone]);
+  function reservationLabel(table: FloorTable) {
+    const r = table.reservation;
+    if (!r) return null;
+    const start = Date.parse(r.startsAt);
+    if (!Number.isFinite(start)) return null;
+    const minutes = Math.ceil((start - now) / 60_000);
+    // Sunucunun 15 dakikalık toleransı dolmadan gecikme uyarısı verme.
+    const timing = reservationsCached ? null : minutes > 0
+      ? fillWords(tr('{n} dk kaldı', '{n} min left'), { n: String(minutes) })
+      : r.late || minutes <= -15
+        ? fillWords(tr('Gecikti · {n} dk', 'Late · {n} min'), { n: String(-minutes) })
+        : null;
+    const heading = reservationsCached ? tr('Son bilinen rezervasyon', 'Last known reservation') : tr('Rezervasyon', 'Reservation');
+    const details = [clock?.format(start), r.partySize + ' ' + tr('kişi', 'guests')].filter(Boolean).join(' · ');
+    return { text: [heading, details, timing].filter(Boolean).join(' · '), details, timing };
+  }
   const areas = useMemo(() => floor?.areas ?? [], [floor]);
   // Siparişi gönderince garsonun çalıştığı salona dön.
   const areaKey = 'ik.pos.area.' + membershipId;
-  const [tab, selectTab] = useState<string | null>(() => {
+  const [chosenTab, selectTab] = useState<string>();
+  const [remembered] = useState<string | null>(() => {
     try { return sessionStorage.getItem(areaKey); } catch { return null; }
   });
   function setTab(id: string) {
     setQuery('');
     selectTab(id);
+    onAreaChange?.(id);
     try {
       if (id === MINE) sessionStorage.removeItem(areaKey);
       else sessionStorage.setItem(areaKey, id);
@@ -195,10 +227,12 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
   const markOf = (t: FloorTable): DropMark | null => (drag && drag.over?.table.id === t.id ? (drag.mark ?? 'BAD') : null);
   const menuFor = (t: FloorTable, a: FloorArea) => (onTableMenu && !t.tickets.some(x => x.hidden) ? () => onTableMenu(t, a) : undefined);
 
-  // Geçerli sekme: seçili bölüm yoksa ilki.
+  // Siparişten dönünce elle seçilen bölüm, yeni oturumda terminalin açılış bölümü önce gelir.
   const showMine = settings.myTablesTab;
-  const current = showMine && tab === MINE ? MINE
-    : (areas.find((a) => a.id === tab)?.id ?? areas[0]?.id ?? (showMine ? MINE : null));
+  const selected = chosenTab ?? sessionArea;
+  const current = showMine && selected === MINE ? MINE
+    : [selected, floor?.startAreaId, remembered].find(id => areas.some(a => a.id === id))
+      ?? areas[0]?.id ?? (showMine ? MINE : null);
   const area = areas.find((a) => a.id === current) ?? null;
   const shownView: 'plan' | 'list' = query || current === MINE || filter !== 'ALL' ? 'list'
     : view === 'plan' && area?.showPlan ? 'plan' : 'list';
@@ -429,12 +463,12 @@ export function FloorScreen({ floor, loading, dayStatusStale, error, now: server
               </Typography>
             </EmptyState>
           ) : shownView === 'plan' && area && area.tables.length ? (
-            <PlanGrid area={area} now={now} settings={settings} membershipId={membershipId} onTable={(t) => onTable(t, area)} onClean={onClean} menuFor={(t) => menuFor(t, area)} dragFor={(t) => dragFor(t, area)} markOf={markOf} />
+            <PlanGrid onSeat={onSeat} reservationLabel={reservationLabel} area={area} now={now} settings={settings} membershipId={membershipId} onTable={(t) => onTable(t, area)} onClean={onClean} menuFor={(t) => menuFor(t, area)} dragFor={(t) => dragFor(t, area)} markOf={markOf} />
           ) : sortedTables.length ? (
             <Box component="ul" aria-label="Masalar" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: { xs: 1, sm: 1.75 }, py: 1, gridTemplateColumns: { xs: 'repeat(auto-fill, minmax(min(100%, 150px), 1fr))', sm: 'repeat(auto-fill, minmax(168px, 1fr))', lg: 'repeat(auto-fill, minmax(190px, 1fr))' }, alignContent: 'start' }}>
               {sortedTables.map(({ t, a }) => (
                 <li key={t.id}>
-                  <TableCard table={t} area={a} showArea={!!query || current === MINE} now={now} rules={a.colorRules} settings={settings} membershipId={membershipId} onOpen={() => onTable(t, a)} onClean={() => onClean(t)} onMenu={menuFor(t, a)} drag={dragFor(t, a)} dropMark={markOf(t)} />
+                  <TableCard onSeat={onSeat} reservation={reservationLabel(t)} table={t} area={a} showArea={!!query || current === MINE} now={now} rules={a.colorRules} settings={settings} membershipId={membershipId} onOpen={() => onTable(t, a)} onClean={() => onClean(t)} onMenu={menuFor(t, a)} drag={dragFor(t, a)} dropMark={markOf(t)} />
                 </li>
               ))}
             </Box>
@@ -592,6 +626,8 @@ const fillOf = (state: TableState, printed: boolean): TableFill =>
 
 /** Kroki: bölüm ızgarası, masalar yerinde ve listedekiyle aynı sade kutularda. */
 function PlanGrid({
+  onSeat,
+  reservationLabel,
   area,
   now,
   settings,
@@ -606,6 +642,8 @@ function PlanGrid({
   now: number;
   settings: PosSettingsValues;
   membershipId: string;
+  onSeat?: FloorScreenProps['onSeat'];
+  reservationLabel(t: FloorTable): ReservationLabel | null;
   onTable(t: FloorTable): void;
   onClean(t: FloorTable): void;
   menuFor?(t: FloorTable): (() => void) | undefined;
@@ -632,6 +670,8 @@ function PlanGrid({
           <Box key={t.id} sx={{ gridColumn: `${b.x + 1} / span ${b.w}`, gridRow: `${b.y + 1} / span ${b.h}`, minWidth: 0, p: '7px' }}>
             <TableCard
               table={t}
+              onSeat={onSeat}
+              reservation={reservationLabel(t)}
               area={area}
               now={now}
               rules={area.colorRules}
@@ -652,6 +692,8 @@ function PlanGrid({
 }
 
 export function TableCard({
+  onSeat,
+  reservation,
   table: t,
   area,
   showArea,
@@ -668,6 +710,8 @@ export function TableCard({
 }: {
   table: FloorTable;
   area: FloorArea;
+  onSeat?: FloorScreenProps['onSeat'];
+  reservation?: ReservationLabel | null;
   showArea?: boolean;
   now: number;
   rules: FloorArea['colorRules'];
@@ -713,6 +757,7 @@ export function TableCard({
   const label = [
     `${showArea ? `${area.name}, ` : ''}${t.name}`,
     stateLabel(state, TABLE_STATE_LABEL[state]),
+    reservation?.text,
     t.tickets.length > 1 ? `${t.tickets.length} adisyon` : null,
     hidden ? masked : total ? fmtMoney(total) : null,
     state === 'EMPTY' && t.seats ? `${t.seats} ${tr('kişilik', 'seats')}` : null,
@@ -729,6 +774,7 @@ export function TableCard({
     .filter(Boolean)
     .join(', ');
   const empty = fill === 'empty';
+  const seatInPlan = compact && onSeat && reservation && state !== 'DIRTY';
   const people = [
     guests ? `${guests} ${tr('kişi', 'guests')}` : null,
     settings.showWaiterOnCard && waiters ? waiters : mine ? tr('Benim', 'Mine') : null,
@@ -771,9 +817,10 @@ export function TableCard({
           justifyContent: 'center',
           textAlign: 'center',
           px: compact ? 1.5 : { xs: 1.5, sm: 2 },
-          py: compact ? 1.25 : { xs: 1.25, sm: 1.75 },
+          py: seatInPlan ? 0.5 : compact ? 1.25 : { xs: 1.25, sm: 1.75 },
           pb: state === 'DIRTY' ? 8 : undefined,
           borderRadius: shape.table + 'px',
+          ...(seatInPlan && { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }),
           border: `1px solid ${empty ? ds.line2 : c.border}`,
           bgcolor: c.bg,
           color: c.fg,
@@ -797,6 +844,7 @@ export function TableCard({
           {t.name}
         </Typography>
         {status && <Box component="span" sx={{ color: c.sub }}><span>{status}</span>{state === 'EMPTY' && !!t.seats && <>, <span>{t.seats} {tr('kişilik', 'seats')}</span></>}</Box>}
+        {reservation && !seatInPlan && <Box component="span" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{reservation.text}</Box>}
         {!empty && people && <Box component="span" sx={{ color: c.sub }}>{people}</Box>}
         {t.tickets.length > 1 && <Box component="span" sx={{ color: c.sub }}>{t.tickets.length} {tr('adisyon', 'tickets')}</Box>}
         {locked && <Box component="span" sx={{ color: c.sub }}>{lockedByOther
@@ -816,6 +864,19 @@ export function TableCard({
           </Box>
         )}
       </ButtonBase>
+      {onSeat && reservation && state !== 'DIRTY' && (
+        <Button onClick={() => onSeat(t)} title={tr('Misafiri oturt', 'Seat guests')}
+          sx={compact ? { minHeight: 48, px: 0.25, py: 0.25, gap: 0.5, fontSize: 13, lineHeight: 1.25,
+            fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere', bgcolor: ds.button, color: ds.buttonText,
+            borderRadius: '0 0 ' + shape.table + 'px ' + shape.table + 'px',
+            '&:hover': { bgcolor: ds.button, color: ds.buttonText }, ...ring } : { minHeight: 48 }}
+          aria-label={t.name + ' · ' + tr('Misafiri oturt', 'Seat guests')}>
+          {compact ? <>
+            <EventSeatIcon sx={{ fontSize: 18 }} />
+            <span>{reservation.details}{reservation.timing && <><br />{reservation.timing}</>}</span>
+          </> : tr('Misafiri oturt', 'Seat guests')}
+        </Button>
+      )}
       {state === 'DIRTY' && (
         <Button variant="contained" color="inherit" onClick={onClean} aria-label={`${t.name} temizlendi`} sx={{ position: 'absolute', insetInline: compact ? 12 : { xs: 12, sm: 16 }, bottom: compact ? 10 : { xs: 10, sm: 14 }, minHeight: 48, px: 1 }}>
           {tr('Temizlendi', 'Cleaned')}

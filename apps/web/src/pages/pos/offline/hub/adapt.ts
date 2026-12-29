@@ -1,3 +1,4 @@
+import type { PriceCatalog } from '../../ticketPrices';
 import { unapplied, uncertainAdd } from '../../appliedOps';
 import { appliedIds, dropsLimited, evaluateAutomatic, type PriceRules } from '../../automaticPricing';
 /**
@@ -32,6 +33,7 @@ export const pendingLineId = (opId: string) => `tmp-${opId}`;
  */
 /** Ana kasanın kendi menü paketi (başka cihazın eklediği kalemi tamamlamak için). */
 export interface HubMenu {
+  catalog?: PriceCatalog;
   pricing?: PriceRules | null;
   items: ReadonlyMap<string, SaleItem>;
   groups: ReadonlyMap<string, SaleOptionGroup>;
@@ -59,6 +61,12 @@ export function hubLabel(base: { tableName?: string | null; number?: number; tem
  */
 function addedLines(e: OutboxEntry, a: AddItem, itemName: (id: string) => string | undefined, menu?: HubMenu): HubLine[] {
   const item = a.menuItemId ? menu?.items.get(a.menuItemId) : undefined;
+  if (a.customItem) {
+    const { name, price, taxRateBp } = a.customItem;
+    const quantity = a.quantity ?? 1;
+    return [{ id: pendingLineId(e.opId), menuItemId: null, name, quantity, unitPrice: price,
+      taxRateBp, note: a.note?.trim() || null, total: lineTotal(price, quantity) }];
+  }
   if (item && menu) {
     const v = applyOptimistic(null, [{ opId: e.opId, cmd: a, queued: true }], menu.items, menu.groups);
     if (v?.lines.length) {
@@ -117,7 +125,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   // Ürünler biliniyorsa aynı komutları ekrandaki sırayla, aynı hesapta işle.
   // Menüde bulunmayan eklemeler aşağıda eksik kalem olarak bildirilir.
   const canProject = menu && entries.every(({ cmd }) => {
-    if (cmd?.type === 'ADD_ITEM') return !!cmd.menuItemId && menu.items.has(cmd.menuItemId);
+    if (cmd?.type === 'ADD_ITEM') return !!cmd.customItem || (!!cmd.menuItemId && menu.items.has(cmd.menuItemId));
     if (cmd?.type === 'UPDATE_LINE' && (cmd.options || cmd.components)) {
       const item = base.lines.find(l => l.id === cmd.lineId)?.menuItemId;
       return !!item && menu.items.has(item);
@@ -127,7 +135,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   const projected = canProject && entries.length ? applyOptimistic(base, entries.flatMap(e => {
     const cmd = ticketCommand(e);
     return cmd ? [{ cmd, opId: e.opId, createdAt: e.createdAt, queued: true, outbox: true, closes: !!e.closes }] : [];
-  }), menu.items, menu.groups, menu.pricing) : null;
+  }), menu.items, menu.groups, menu.pricing, menu.catalog) : null;
   if (projected) base = projected;
   const edits = projected ? [] : entries;
   const addedAt = new Map(base.lines.map(l => [l.id, l.orderedAt ?? l.createdAt]));
@@ -166,6 +174,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     const c = e.cmd;
     if (c?.type !== 'PAY') paymentBalance = undefined;
     if (!c) continue;
+    if (c.type === 'SET_INFO' && c.typeName !== undefined) base = { ...base, typeName: c.typeName };
     if (c.type === 'SET_INFO' && c.guestCount !== undefined) {
       base = { ...base, guestCount: c.guestCount as number | null };
     } else if (c.type === 'SET_CUSTOMER') {
@@ -203,7 +212,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   const changed = dropsLimited(base, menu?.pricing) || edits.some(e => e.cmd && changesPrice(e.cmd));
   const priced = lines.every(l => !l.incomplete && l.total != null);
   const auto = changed && menu ? evaluateAutomatic(base,
-    lines.map(l => ({ ...l, createdAt: addedAt.get(l.id) })), menu.items, menu.pricing, lastPriceTime(edits.filter(e => e.cmd && changesPrice(e.cmd)))) : null;
+    lines.map(l => ({ ...l, createdAt: addedAt.get(l.id) })), menu.items, menu.pricing, lastPriceTime(edits.filter(e => e.cmd && changesPrice(e.cmd)), base, menu.pricing)) : null;
   const result = auto?.result;
   if (result) for (const l of lines) l.promo = result.lines.get(l.id)?.amount;
   const p = priceRows(lines.map(l => ({
@@ -239,8 +248,11 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     ...(promotionIds.length ? { promotionIds } : {}),
     ...(promotionsAt ? { promotionsAt } : {}),
     orderType: base.orderType,
+    ...(base.hubTypeUnknown && base.typeName === undefined ? {} : { typeName: base.typeName ?? null }),
+    ...(base.orderTypeExempt ? { orderTypeExempt: true } : {}),
     ...(manual ? { manualPromotion: true } : {}),
     id: base.id,
+    openedAt: base.openedAt,
     tableId: base.tableId ?? null,
     label,
     ownerMembershipId: base.ownerMembershipId !== undefined ? base.ownerMembershipId : base.waiterMembershipId ?? undefined,
@@ -251,6 +263,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     lines,
     total, taxTotal,
     ...(priced && !unverified ? { net: total, remaining: Math.max(0, total - paid) } : {}),
+    ...((base.localClockIssue || auto?.clockIssue) && { clockIssue: true as const }),
     ...(unverified ? { priceIncomplete: true as const } : {}),
     subtotal: !changed ? base.subtotal ?? p.subtotal : p.subtotal,
     discountTotal: !changed ? base.discountTotal ?? p.discountTotal : p.discountTotal,
@@ -359,11 +372,13 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     ...(adjustedAdds.length ? { hubAdjustedAdds: adjustedAdds } : {}),
     status: 'OPEN',
     version: 0,
+    ...(h.typeName === undefined ? { hubTypeUnknown: true as const } : { typeName: h.typeName }),
+    ...(h.orderTypeExempt === true ? { orderTypeExempt: true } : {}),
     orderType: h.orderType ?? (h.tableId ? 'DINE_IN' : 'TAKEAWAY'),
     ...(h.promotionsAt ? { promotionsAt: h.promotionsAt } : {}),
     ...(Array.isArray(h.promotionIds) ? { hubPromotionIds: h.promotionIds } : {}),
     ...(h.manualPromotion ? { hubManualPromotion: true } : {}),
-    openedAt: at,
+    openedAt: h.openedAt && Number.isFinite(Date.parse(h.openedAt)) ? h.openedAt : at,
     openedByName: '',
     closedAt: null,
     closedByName: null,
@@ -378,6 +393,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     needsGuestCount: !!h.serviceCharge?.guestCountMissing,
     ...(canComplete && !known && h.lines.some(l => l.incomplete)
       ? { hubUnpricedLines: h.lines.filter(l => l.incomplete).map(l => l.id) } : {}),
+    ...(!known && h.clockIssue && { localClockIssue: true as const }),
     ...(!known ? { localPriceIssue: h.priceIncomplete || h.lines.some(l => l.incomplete) ? 'INCOMPLETE' as const : 'OLD_HUB' as const } : {}),
     // §24: ana kasanın bildirdiği ödenen; kalan buna göre (ikinci kasa nakit alırken `expectedRemaining`).
     paidTotal: paid,

@@ -70,6 +70,34 @@ describe('E14 rapor denetimleri', () => {
     await waitFor(() => expect(api.find('GET', '/sales-reports/' + slug).at(-1)!.query.get('to')).toBe(end));
   });
 
+  it('kırılım seçilmediyse sunucunun kullandığı görünür; gün seçilince adrese yazılır ve sınır daralır', async () => {
+    const { api } = page('matrix', ['range', 'dim', 'bucket'], { bucket: 'month', range: { fromDay: '2025-01-01', toDay: '2026-01-05' } });
+    const pick = await screen.findByRole('combobox', { name: 'Sütunlar' });
+    await waitFor(() => expect(pick).toHaveTextContent('Ay'));
+    const apply = screen.getByText('Tarihi uygula');
+    fireEvent.change(screen.getByLabelText('Başlangıç'), { target: { value: '2023-01-01' } });
+    expect(apply).toBeEnabled();
+    await userEvent.click(pick);
+    await userEvent.click(await screen.findByRole('option', { name: 'Gün' }));
+    await waitFor(() => expect(api.find('GET', '/sales-reports/matrix').at(-1)!.query.get('bucket')).toBe('day'));
+    fireEvent.change(screen.getByLabelText('Başlangıç'), { target: { value: '2023-01-01' } });
+    expect(apply).toBeDisabled();
+  });
+
+  it('kırılımı yazmayan eski sunucuda gün ve 92 gün sınırı kalır; masa raporu iki yıla açılır', async () => {
+    const old = page('matrix', ['range', 'bucket']);
+    expect(await screen.findByRole('combobox', { name: 'Sütunlar' })).toHaveTextContent('Gün');
+    fireEvent.change(screen.getByLabelText('Başlangıç'), { target: { value: '2025-01-01' } });
+    expect(screen.getByText('Tarihi uygula')).toBeDisabled();
+    old.unmount();
+    page('tables', ['range']);
+    const apply = await screen.findByText('Tarihi uygula');
+    fireEvent.change(screen.getByLabelText('Başlangıç'), { target: { value: '2024-01-06' } });
+    expect(apply).toBeEnabled();
+    fireEvent.change(screen.getByLabelText('Başlangıç'), { target: { value: '2024-01-05' } });
+    expect(apply).toBeDisabled();
+  });
+
   it('X-R01/17–19,26–27,30 POS ve Paket, platform ve çalışan süzgeçleri', async () => {
     const {api} = page('sell-counts',['channel']);
     const last = () => api.find('GET','/sales-reports/sell-counts').at(-1)!.query;
@@ -279,4 +307,60 @@ describe('E14 rapor denetimleri', () => {
     fireEvent.change(screen.getByLabelText('Müşteri veya adisyon no'),{target:{value:'Kart sahibi'}});
     await waitFor(() => expect(api.find('GET',path).at(-1)!.query.get('q')).toBe('Kart sahibi'));
   });
+});
+
+it('kanal satırında ve toplamda eksik oranı sıfır komisyondan ayırır', async () => {
+  const missing = { commission: null, after: null, commissionMissing: 1 };
+  page('channels', [], {
+    columns: [{ key: 'label', kind: 'text', label: 'Kanal' }, { key: 'commission', kind: 'money', label: 'Komisyon' }, { key: 'after', kind: 'money', label: 'Kalan' }],
+    rows: [{ label: 'Birinci', ...missing }, { label: 'İkinci', commission: 0, after: 300 }],
+    totals: missing,
+  });
+  expect(await screen.findAllByText('Komisyon oranı girilmedi')).toHaveLength(4);
+  expect(screen.getByText('İkinci').closest('tr')).toHaveTextContent('0,00');
+});
+
+it('ürün maliyeti isteğe bağlıdır, eksik reçeteyi doğru işletmeye bağlar ve filtreleri korur', async () => {
+  const { api } = page('sell-counts', ['range','channel'], { costInfo: {
+    state: 'OK', text: 'İki kalemden biri hesaplandı', coveredLines: 1, totalLines: 2,
+    uncoveredRevenue: 12550, missingCount: 1, missing: [{
+      name: 'Çay & Bal', businessId: BUSINESS_ID, productKey: null, reason: 'NO_RECIPE',
+      revenue: 12550, ingredients: [], link: '/panel/stok/receteler',
+    }],
+  } });
+  const last = () => api.find('GET','/sales-reports/sell-counts').at(-1)!.query;
+  const toggle = await screen.findByRole('checkbox', { name: 'Maliyet ve kâr' });
+  expect(last().has('cost')).toBe(false);
+  expect(screen.queryByText('İki kalemden biri hesaplandı')).toBeNull();
+  await userEvent.click(toggle);
+  await waitFor(() => expect(last().get('cost')).toBe('yes'));
+  expect(last().get('branchId')).toBe(BRANCH_ID);
+  expect(last().get('from')).toBe(from);
+  expect(await screen.findByText(/Kâr hesabına yalnızca/)).toBeVisible();
+  await userEvent.click(screen.getByText(/Eksik ürünleri incele/));
+  const recipe = await screen.findByRole('link', { name:'Reçeteye git' });
+  const url = new URL((recipe as HTMLAnchorElement).href);
+  expect(url.searchParams.get('isletme')).toBe(BUSINESS_ID);
+  expect(url.searchParams.get('ara')).toBe('Çay & Bal');
+  await userEvent.click(screen.getByRole('checkbox', { name:'Maliyet ve kâr' }));
+  await waitFor(() => expect(last().has('cost')).toBe(false));
+  expect(screen.queryByText(/Kâr hesabına yalnızca/)).toBeNull();
+});
+
+it('ürün maliyeti İngilizcede ağırlıklı ortalamayı son alış fiyatı olarak göstermez', async () => {
+  const entry = { slug: 'sell-counts', filters: ['range','channel'], title:'Products', description:'', group:'Sales' };
+  renderApp('/panel/satis-raporlari/sell-counts?' + qs + '&cost=yes', {
+    ...signedIn, routes: {
+      ...signedInRoutes({ ...ownerAccess(), language:'en' }),
+      'GET /sales-reports': [entry],
+      'GET /sales-reports/options': { categories:[], platforms:[], methods:[] },
+      'GET /sales-reports/sell-counts': {
+        ...entry, columns:[{key:'name',label:'Name',kind:'text'}], rows:[{name:'Coffee'}],
+        costInfo:{state:'OK', method:'AVERAGE', byBranch:true, fallbackIngredients:3, text:'Şube ortalaması', coveredLines:2,
+          totalLines:2, uncoveredRevenue:0, missingCount:0, missing:[]},
+      },
+    },
+  });
+  expect(await screen.findByText(/weighted average.*branch's own purchases.*Ingredients without an average: 3.*2\/2/i)).toBeVisible();
+  expect(screen.queryByText(/Last purchase price/i)).toBeNull();
 });

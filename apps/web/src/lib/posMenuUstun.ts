@@ -32,6 +32,8 @@ export interface MatrixCell {
   soldOut: boolean;
   reopenAt: string | null;
   deviationBp: number | null;
+  /** Şubeye bağlı fiyat listesindeki fiyat; doluysa kasada `price` yerine bu geçer. */
+  listPrice?: number | null;
 }
 export interface MatrixItem {
   id: string;
@@ -46,10 +48,15 @@ export interface MatrixItem {
   closedIn: number;
   soldOutIn: number;
   overrides: number;
+  /** Salon bölümünün ayrı fiyatı; satırı olmayan bölümde şubenin fiyatı geçer. */
+  areaPrices?: { areaId: string; price: number }[];
 }
 export interface BranchMatrix {
   branches: { id: string; name: string }[];
   items: MatrixItem[];
+  /** Kendi fiyat listesi olan bölümler; alan yoksa sunucu eskidir, tablo salt okunurdur. */
+  areas?: { id: string; name: string; branchId: string; listId: string; revenueCenter: { id: string; name: string } | null }[];
+  lists?: { id: string; name: string; branchIds: string[] }[];
 }
 
 /** Bu sapmanın üstü vurgulanır (on binde; 1000 = %10). */

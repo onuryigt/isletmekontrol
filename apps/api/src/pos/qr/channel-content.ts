@@ -16,6 +16,9 @@ export function contentOf(meta: Pick<QrItemDto, 'channels'> | undefined, channel
   return { ...(c?.name ? { name: c.name, names: c.names ?? null } : {}), ...(c?.imageUrl ? { imageUrl: c.imageUrl } : {}) };
 }
 
+/** Ürünün bu menüdeki sırası: menünün kendi sırası, yoksa ortak sıra, o da yoksa katalog. */
+export const rankIn = (meta: Pick<QrItemDto, 'channels' | 'rank'> | undefined, channel: MenuChannel, fallback: number): number => meta?.channels?.[channel]?.rank ?? meta?.rank ?? fallback;
+
 /** Boş alanlar ve boş kanallar atılır; hiçbir şey kalmazsa null. */
 export function cleanChannels(channels: ItemChannelsDto): ItemChannelsDto | null {
   const out: ItemChannelsDto = {};
@@ -23,7 +26,7 @@ export function cleanChannels(channels: ItemChannelsDto): ItemChannelsDto | null
     const c = channels[channel];
     const name = c?.name?.trim(), imageUrl = c?.imageUrl;
     const names = name ? namesOf(c?.names) : null;
-    const next: ChannelContentDto = { ...(name ? { name } : {}), ...(names ? { names } : {}), ...(imageUrl ? { imageUrl } : {}) };
+    const next: ChannelContentDto = { ...(name ? { name } : {}), ...(names ? { names } : {}), ...(imageUrl ? { imageUrl } : {}), ...(c?.rank != null ? { rank: c.rank } : {}) };
     if (Object.keys(next).length) out[channel] = next;
   }
   return Object.keys(out).length ? out : null;

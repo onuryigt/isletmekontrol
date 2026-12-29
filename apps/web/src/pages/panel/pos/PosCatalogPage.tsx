@@ -15,6 +15,7 @@ import DownloadIcon from '@mui/icons-material/Download';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import FilterListIcon from '@mui/icons-material/FilterList';
 import SearchIcon from '@mui/icons-material/Search';
 import StarIcon from '@mui/icons-material/Star';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -67,6 +68,7 @@ import { type FormEvent, type ReactNode, useMemo, useRef, useState } from 'react
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { BarcodeConflicts, CloseForm, useArchiveConfirm, useCatalogSettings } from './CatalogSettings';
+import { SaleWindowField, saleWindowDraft, saleWindowOf, saleWindowProblem } from './SaleWindowField';
 import { StockLinkDialog } from './StockLinkDialog';
 import { useAccess } from '../../../lib/session';
 import { can } from '../../../lib/permissions';
@@ -80,9 +82,14 @@ import { fmtDateTime, fmtMoney, fmtNumber } from '../../../lib/format';
 import { type CategoryKind, type GroupCondition, type ItemKind, type MenuAdmin, type MenuCategory, type MenuItem as PosMenuItem, marginText, type SaleUnit, taxLabel } from '../../../lib/pos';
 import { CATEGORY_KIND_LABEL, itemPath, kindOf, matchesCatalogSearch, readCatalogPref, useCatalogPrefKey, useMenuSales, writeCatalogPref } from '../../../lib/posD1b';
 import { categoryTree, i18nPayload, type Lang, parentChoices, SALE_UNIT_LABEL } from '../../../lib/posCatalog';
+import { fieldInput, fieldPayload } from '../../../lib/itemInfo';
 import { ancestors, categoryPath, MAX_CATEGORY_DEPTH } from '../../../lib/menuTree';
 import {
   conditionList,
+  firstLimitProblem,
+  type LimitDraft,
+  limitDrafts,
+  limitList,
   lonelyAlternatives,
   marginRangeText,
   marginStatus,
@@ -96,19 +103,30 @@ import {
   taxBpOf,
   usePosLinkOptions,
   usePosMenu,
+  usePosOptionGroups,
 } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
 import { STOCK2_PATHS } from '../../../lib/stock2';
 import { srOnly } from '../srOnly';
 import { BulkPriceTab } from './BulkPriceTab';
 import { AllergenField, BarcodesField, barcodeTaken, CourseField, courseInheritance, I18nFields, ItemImageField, PriceHistory, ScheduledPrices, VisibilityBadges } from './CatalogExtras';
+import { type CatalogColumn, ColumnMenu, ListFilterRow, matchesListFilter, readColumns, readListFilter } from './catalogList';
 import { BusinessPicker, ColorDot, ColorField, NoUnits, PART, useNarrow, usePosBusiness, withParts } from './common';
 import { ExcelPriceDialog } from './ExcelPriceDialog';
 import { OptionGroupLinks, SetSlotLinks, type SlotLink } from './ItemLinks';
+import { SampleMenuDialog, useMenuSamples } from './SampleMenuDialog';
+import { ScaleExportDialog } from './ScaleExportDialog';
+import { SetupBatchesDialog } from './SetupBulk';
 import { SetupWizard } from './SetupWizard';
 import { PosPreviewTab } from './PosPreviewTab';
 import { BranchPriceMatrix } from './BranchMatrix';
+import { BranchItemOrderTab } from './BranchItemOrderTab';
+import { ItemFieldInputs, ItemFieldsTab } from './ItemFieldsTab';
+import { ItemTagsTab, TagPicker } from './ItemTagsTab';
+import { BranchResetDialog, BranchResetUndoBar, BulkEditDialog } from './BulkEditDialogs';
+import { useLeaveGuard } from './leaveGuard';
 import { draggingSx, useSortable } from './Sortable';
+import { SuggestionField } from './SuggestionField';
 import { BulkMoveDialog, BulkSkipAlert, CatalogGuide, CategoryHeader, CategoryKindField, CopyCategoryDialog, type RowAction, RowMenu, UndoBatchBar, useArchiveUndo, useBulkArchiveUndo } from './CatalogD1b';
 import { BULK_MAX, type BulkRestoreResult, restoreText, selectedText, toggleAll, toggleOne, useBulkArchive, useBulkUnarchive, visibleSelection } from '../../../lib/posCatalogBulk';
 import { imageSrc } from '../../pos/CatalogPane';
@@ -116,12 +134,16 @@ import { t as translate, tx } from '../../../i18n';
 
 const NO_CATEGORY = '__none__';
 
-type View = 'urunler' | 'toplu' | 'onizleme' | 'subeler';
-const VIEWS: { value: View; label: string; edit?: boolean }[] = [
+type View = 'urunler' | 'toplu' | 'onizleme' | 'subeler' | 'sira' | 'etiketler' | 'alanlar';
+/** `needs`: sunucu özelliği destekliyorsa görünür. */
+const VIEWS: { value: View; label: string; edit?: boolean; needs?: 'tags' | 'itemFields' | 'branchItemOrder' }[] = [
   { value: 'urunler', label: tx('Ürünler') },
   { value: 'toplu', label: tx('Toplu fiyat'), edit: true },
   { value: 'onizleme', label: tx('Satış ekranı görünümü') },
   { value: 'subeler', label: tx('Şube fiyatları') },
+  { value: 'sira', label: tx('Şube sırası'), needs: 'branchItemOrder' },
+  { value: 'etiketler', label: tx('Etiketler'), needs: 'tags' },
+  { value: 'alanlar', label: tx('Ek alanlar'), needs: 'itemFields' },
 ];
 
 const KATEGORISIZ = 'kategorisiz';
@@ -130,10 +152,14 @@ export function PosCatalogPage() {
   const prefKey = useCatalogPrefKey();
   const [params, setParams] = useSearchParams();
   const { units, businessId, branchId } = usePosBusiness(params.get('isletme') ?? '');
+  // Şube fiyat tablosunda kaydedilmemiş hücre varken sekme, işletme ya da sayfa sorulmadan değişmesin.
+  const [matrixDirty, setMatrixDirty] = useState(false);
+  const leaveMatrix = useLeaveGuard(matrixDirty);
   const setBusinessId = (id: string) => {
     const next = new URLSearchParams(params);
     next.set('isletme', id);
     next.delete('kategori');
+    next.delete('etiket');
     next.delete('sube');
     setParams(next);
   };
@@ -144,8 +170,10 @@ export function PosCatalogPage() {
   const [newIn, setNewIn] = useState<string | null>(null);
   const [prices, setPrices] = useState<PosMenuItem | null>(null);
   const [importing, setImporting] = useState(false);
+  const [undoing, setUndoing] = useState(false);
   const [setup, setSetup] = useState(params.get('kurulum') === '1');
   const [excel, setExcel] = useState(false);
+  const [scale, setScale] = useState(false);
   const [editCategory, setEditCategory] = useState<MenuCategory | { parentId: string | null } | null>(null);
   const [copyCategory, setCopyCategory] = useState<MenuCategory | null>(null);
   const [guide, setGuide] = useState(false);
@@ -160,6 +188,12 @@ export function PosCatalogPage() {
   const rawCategory = params.get('kategori') ?? '';
   const categoryFilter = rawCategory === KATEGORISIZ ? NO_CATEGORY : rawCategory;
   const showArchived = params.get('arsiv') === '1';
+  const listFilter = readListFilter(params);
+  const filterCount = Object.values(listFilter).filter(Boolean).length;
+  const [filtersOpen, setFiltersOpen] = useState(filterCount > 0);
+  const [chosenColumns, setColumns] = useState<CatalogColumn[] | null>(null);
+  const columns = chosenColumns ?? readColumns(prefKey);
+  const tagFilter = data?.tags?.find((x) => x.id === params.get('etiket'))?.id ?? '';
   const setParam = (key: string, value: string | null) =>
     setParams(
       (prev) => {
@@ -173,7 +207,7 @@ export function PosCatalogPage() {
   const setCategoryFilter = (id: string) => setParam('kategori', id === NO_CATEGORY ? KATEGORISIZ : id || null);
   const setShowArchived = (v: boolean) => setParam('arsiv', v ? '1' : null);
   const rawView = (params.get('gorunum') as View | null) ?? (rawCategory || showArchived ? 'urunler' : readCatalogPref(prefKey).view) ?? null;
-  const views = VIEWS.filter((v) => !v.edit || canEdit);
+  const views = VIEWS.filter((v) => (!v.edit || canEdit) && (!v.needs || !!data?.[v.needs]));
   const view: View = views.some((v) => v.value === rawView) ? rawView! : 'urunler';
   const setView = (v: View) => {
     // D1b: son seçilen görünüm hatırlanır (menüden yeniden girişte de açılır).
@@ -188,6 +222,8 @@ export function PosCatalogPage() {
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [moving, setMoving] = useState<string[] | null>(null);
+  const [bulkEditing, setBulkEditing] = useState<{ ids: string[] } | { category: MenuCategory } | null>(null);
+  const [resetting, setResetting] = useState<string[] | null>(null);
   const [restoreResult, setRestoreResult] = useState<BulkRestoreResult | null>(null);
   const bulkArchive = useBulkArchive();
   const bulkUnarchive = useBulkUnarchive();
@@ -196,8 +232,11 @@ export function PosCatalogPage() {
     setSelecting(false);
     setSelected(new Set());
   };
-  const sortable = canEdit && !selecting && !showArchived && !!categoryFilter && !q.trim();
+  const sortable = canEdit && !selecting && !showArchived && !!categoryFilter && !tagFilter && !filterCount && !q.trim();
   const sales = useMenuSales(businessId, view === 'urunler' && !!categoryFilter && categoryFilter !== NO_CATEGORY);
+
+  const samples = useMenuSamples(businessId, canEdit && data?.items.length === 0);
+  const [sampling, setSampling] = useState(false);
 
   if (units.query.isPending) return <Loading />;
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
@@ -209,11 +248,14 @@ export function PosCatalogPage() {
     </Alert>;
   }
   const selectedCategory = data?.categories.find((c) => c.id === categoryFilter);
+  // Kategoriyi tek şubede açıp kapatmaya o şubenin yetkisi yeter.
+  const canSwitchBranch = !!data?.bulkMax && !!selectedCategory && !selectedCategory.archived && data.branches.some((b) => b.editable);
   const items = (data?.items ?? []).filter((i) => {
     if (i.archived !== showArchived) return false;
+    if (tagFilter && !i.tagIds?.includes(tagFilter)) return false;
     if (categoryFilter === NO_CATEGORY && i.menuCategoryId) return false;
     if (categoryFilter && categoryFilter !== NO_CATEGORY && i.menuCategoryId !== categoryFilter) return false;
-    return matchesCatalogSearch(i, q, data?.categories ?? []);
+    return matchesListFilter(i, listFilter) && matchesCatalogSearch(i, q, data?.categories ?? []);
   });
   const live = (data?.items ?? []).filter((i) => !i.archived);
   const margins = live.map((i) => i.marginBp).filter((m): m is number => m !== null);
@@ -232,6 +274,7 @@ export function PosCatalogPage() {
 
   return (
     <>
+      {leaveMatrix.dialog}
       <PageHeader
         title={data ? translate('Satış kataloğu ({adet})', { adet: fmtNumber((data.items ?? []).filter((i) => !i.archived).length) }) : translate('Satış kataloğu')}
         subtitle={translate('Satış ekranında görünen kategoriler, ürünler ve fiyatlar. Fiyatlar KDV dahildir; şubeye göre ayrı fiyat verilebilir.')}
@@ -239,7 +282,9 @@ export function PosCatalogPage() {
           canEdit && (
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
               <Button variant="outlined" onClick={() => setSetup(true)}>{translate('Kurulum asistanı')}</Button>
+              {!!(catalogBranch ?? data?.branches[0]) && <Button onClick={() => setUndoing(true)}>{translate('Toplu eklemeyi geri al')}</Button>}
               <Button onClick={() => setConflicts(true)}>{translate('Tekrarlanan barkodlar')}</Button>
+              {!!data?.bulkMax && live.some((i) => i.saleUnit === 'KG') && <Button onClick={() => setScale(true)}>{translate('Terazi dosyası')}</Button>}
               {can(access, 'SALES_VIEW') && <Button component={RouterLink} to={REPORTS_PATH + '/gruplar'}>{translate('Ürün rapor grupları')}</Button>}
               <Button disabled={publish.isPending} onClick={() => businessId && publish.mutate(businessId, {
                 onSuccess: r => setNotice(translate('{adet} şubeye katalog yenileme bildirimi gönderildi.', { adet: r.branches })),
@@ -265,7 +310,7 @@ export function PosCatalogPage() {
       ) : (
         <>
           <Stack direction="row" spacing={1.5} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
-            <BusinessPicker businesses={units.businesses} value={businessId} onChange={setBusinessId} />
+            <BusinessPicker businesses={units.businesses} value={businessId} onChange={(id) => leaveMatrix.guard(() => setBusinessId(id))} />
           </Stack>
           <ErrorAlert error={menu.error} />
           {menu.isPending ? (
@@ -277,7 +322,7 @@ export function PosCatalogPage() {
                   {translate('Kataloğu işletme düzeyinde yetkili kişiler düzenler. Siz yönettiğiniz şubelerin fiyatlarını ve satışa açık olup olmadığını değiştirebilirsiniz.')}
                 </Alert>
               )}
-              <Tabs data-tour="menu-katalog-sekmeler" value={view} onChange={(_, v: View) => setView(v)} aria-label={translate('Katalog görünümü')} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
+              <Tabs data-tour="menu-katalog-sekmeler" value={view} onChange={(_, v: View) => leaveMatrix.guard(() => setView(v))} aria-label={translate('Katalog görünümü')} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
                 {views.map((v) => (
                   <Tab key={v.value} value={v.value} label={translate(v.label)} id={`pos-cat-tab-${v.value}`} aria-controls={`pos-cat-panel-${v.value}`} />
                 ))}
@@ -315,7 +360,23 @@ export function PosCatalogPage() {
               )}
               {view === 'subeler' && businessId && (
                 <Box role="tabpanel" id="pos-cat-panel-subeler" aria-labelledby="pos-cat-tab-subeler">
-                  <BranchPriceMatrix businessId={businessId} />
+                  {!!data.bulkMax && <BranchResetUndoBar key={businessId + '-geri'} businessId={businessId} />}
+                  <BranchPriceMatrix key={businessId} businessId={businessId} onDirty={setMatrixDirty} />
+                </Box>
+              )}
+              {view === 'sira' && (
+                <Box role="tabpanel" id="pos-cat-panel-sira" aria-labelledby="pos-cat-tab-sira">
+                  <BranchItemOrderTab key={businessId} menu={data} initialBranch={catalogBranch?.id} />
+                </Box>
+              )}
+              {view === 'etiketler' && (
+                <Box role="tabpanel" id="pos-cat-panel-etiketler" aria-labelledby="pos-cat-tab-etiketler">
+                  <ItemTagsTab key={businessId} menu={data} />
+                </Box>
+              )}
+              {view === 'alanlar' && (
+                <Box role="tabpanel" id="pos-cat-panel-alanlar" aria-labelledby="pos-cat-tab-alanlar">
+                  <ItemFieldsTab key={businessId} menu={data} />
                 </Box>
               )}
               {view === 'urunler' && (
@@ -331,8 +392,10 @@ export function PosCatalogPage() {
                       <StatTile label={translate('Reçetesi olmayan')} value={noRecipe} trend={noRecipe ? 'bad' : 'neutral'} note={noRecipe ? translate('maliyet ve marj görünmez') : translate('her ürünün maliyeti biliniyor')} />
                     </Grid>
                   </Grid>
-                  <Grid container spacing={2}>
-                    <Grid size={{ xs: 12, lg: 4 }} data-tour="menu-katalog-kategoriler">
+                  {/* Asistan yanda açıkken ekran değil kalan yer daralır; iki sütun kutunun genişliğine bakar. */}
+                  <Box sx={{ containerType: 'inline-size' }}>
+                  <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'minmax(0, 1fr)', '@container (min-width: 840px)': { gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 2fr)' } }}>
+                    <Box data-tour="menu-katalog-kategoriler">
                       <CategoriesCard
                         menu={data}
                         canEdit={canEdit}
@@ -343,8 +406,8 @@ export function PosCatalogPage() {
                         onArchive={(c) => confirm.ask(c.name, () => archiveCategory.mutate(c.id, { onSuccess: () => { undoCategory.notify(c.id, c.name); if (categoryFilter === c.id) setCategoryFilter(''); } }))}
                         archiveError={archiveCategory.error}
                       />
-                    </Grid>
-                    <Grid size={{ xs: 12, lg: 8 }}>
+                    </Box>
+                    <Box>
                       <SectionCard title={translate('Ürünler')} subtitle={archivedCount ? translate('{adet} ürün, {arsiv} arşivde', { adet: live.length, arsiv: archivedCount }) : translate('{adet} ürün', { adet: live.length })}>
                         {selectedCategory && (
                           <CategoryHeader
@@ -352,23 +415,30 @@ export function PosCatalogPage() {
                             parent={data.categories.find((c) => c.id === selectedCategory.parentId)}
                             parentPath={selectedCategory.parentId ? categoryPath(data.categories, selectedCategory.parentId) : undefined}
                             count={data.items.filter((i) => i.menuCategoryId === selectedCategory.id && !i.archived).length}
-                            canEdit={canEdit}
+                            canEdit={canEdit || canSwitchBranch}
                             onClose={() => setCategoryFilter('')}
                             actions={
                               <>
-                                {!selectedCategory.archived && (
+                                {canEdit && !selectedCategory.archived && (
                                   <Button variant="contained" startIcon={<AddIcon />} onClick={() => addItem(selectedCategory.id)} sx={{ minHeight: 40 }}>
                                     {translate('Yeni ürün')}
                                   </Button>
                                 )}
-                                {ancestors(data.categories, selectedCategory.id).length + 1 < MAX_CATEGORY_DEPTH && !selectedCategory.archived && (
+                                {canEdit && ancestors(data.categories, selectedCategory.id).length + 1 < MAX_CATEGORY_DEPTH && !selectedCategory.archived && (
                                   <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setEditCategory({ parentId: selectedCategory.id })} sx={{ minHeight: 40 }}>
                                     {translate('Alt kategori')}
                                   </Button>
                                 )}
-                                <Button variant="outlined" onClick={() => setEditCategory(selectedCategory)} sx={{ minHeight: 40 }}>
-                                  {translate('Düzenle')}
-                                </Button>
+                                {canSwitchBranch && (
+                                  <Button variant="outlined" onClick={() => setBulkEditing({ category: selectedCategory })} sx={{ minHeight: 40 }}>
+                                    {translate('Şubede aç ya da kapat')}
+                                  </Button>
+                                )}
+                                {canEdit && (
+                                  <Button variant="outlined" onClick={() => setEditCategory(selectedCategory)} sx={{ minHeight: 40 }}>
+                                    {translate('Düzenle')}
+                                  </Button>
+                                )}
                               </>
                             }
                           />
@@ -395,16 +465,38 @@ export function PosCatalogPage() {
                               </MenuItem>
                             ))}
                           </TextField>
+                          {!!data.tags?.length && (
+                            <TextField select size="small" label={translate('Etiket')} value={tagFilter} onChange={(e) => setParam('etiket', e.target.value || null)} sx={{ flex: '1 1 160px' }}>
+                              <MenuItem value="">{translate('Bütün etiketler')}</MenuItem>
+                              {data.tags.map((x) => <MenuItem key={x.id} value={x.id}>{x.name}</MenuItem>)}
+                            </TextField>
+                          )}
                           <ArchiveToggle value={showArchived ? 'archived' : 'active'} onChange={(v) => { setSelected(new Set()); setShowArchived(v === 'archived'); }} counts={{ active: live.length, archived: archivedCount }} activeLabel={translate('Satıştakiler')} />
+                          <Button variant="outlined" startIcon={<FilterListIcon />} aria-expanded={filtersOpen} onClick={() => setFiltersOpen((v) => !v)} sx={{ minHeight: 40 }}>
+                            {filterCount ? translate('Süzgeçler ({adet})', { adet: filterCount }) : translate('Süzgeçler')}
+                          </Button>
+                          <ColumnMenu value={columns} hasSales={!!selectedCategory} onChange={(next) => { setColumns(next); writeCatalogPref(prefKey, { columns: next }); }} />
                           {canEdit && (items.length > 0 || selecting) && (
                             <Button variant={selecting ? 'contained' : 'outlined'} aria-pressed={selecting} onClick={() => (selecting ? endSelect() : setSelecting(true))} sx={{ minHeight: 40 }}>
                               {selecting ? translate('Seçimi bitir') : translate('Seç')}
                             </Button>
                           )}
                         </Stack>
+                        {filtersOpen && (
+                          <ListFilterRow items={data.items} value={listFilter} onChange={(patch) => {
+                            setParams((prev) => {
+                              const next = new URLSearchParams(prev);
+                              for (const [key, v] of Object.entries(patch)) if (v) next.set(key, v); else next.delete(key);
+                              return next;
+                            }, { replace: true });
+                          }} />
+                        )}
                         {restoreResult && <BulkSkipAlert result={restoreResult} onClose={() => setRestoreResult(null)} />}
                         {selecting && canEdit && (
                           <SelectionBar
+                            max={data.bulkMax ?? BULK_MAX}
+                            onEdit={data.bulkMax ? () => setBulkEditing({ ids: visibleSelection(selected, items) }) : undefined}
+                            onReset={data.bulkMax && data.branches.some((b) => b.editable) ? () => setResetting(visibleSelection(selected, items)) : undefined}
                             count={visibleSelection(selected, items).length}
                             archived={showArchived}
                             busy={bulkArchive.isPending || bulkUnarchive.isPending}
@@ -427,14 +519,19 @@ export function PosCatalogPage() {
                             text={canEdit ? translate('Ürünleri tek tek ekleyin ya da kasanızdan gelen satışlardaki ürünleri içe alın.') : translate('İşletme kataloğu henüz hazırlanmadı.')}
                             action={
                               canEdit && (
-                                <Button variant="contained" onClick={() => setImporting(true)}>
-                                  {translate('Kasadan gelen ürünleri içe al')}
-                                </Button>
+                                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="center">
+                                  {!!samples.data?.sectors.length && (
+                                    <Button variant="contained" onClick={() => setSampling(true)}>{translate('Örnek menüyle başla')}</Button>
+                                  )}
+                                  <Button variant={samples.data?.sectors.length ? 'outlined' : 'contained'} onClick={() => setImporting(true)}>
+                                    {translate('Kasadan gelen ürünleri içe al')}
+                                  </Button>
+                                </Stack>
                               )
                             }
                           />
                         ) : items.length === 0 ? (
-                          selectedCategory && !showArchived && !q.trim() ? (
+                          selectedCategory && !showArchived && !tagFilter && !filterCount && !q.trim() ? (
                             <EmptyState
                               title={translate('Bu kategoride henüz ürün yok')}
                               text={canEdit ? translate('İlk ürünü ekleyin; satış ekranında bu kategorinin altında görünür.') : translate('Bu kategoriye henüz ürün eklenmedi.')}
@@ -458,8 +555,8 @@ export function PosCatalogPage() {
                               <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
                                 {sortable
                                   ? translate('Satış ekranındaki sırayı değiştirmek için tutamaktan sürükleyin ya da tutamağa gelip Boşluk, oklar ve Boşluk ile taşıyın.')
-                                  : q.trim()
-                                    ? translate('Aramadayken sıralama kapalı.')
+                                  : q.trim() || ((tagFilter || filterCount) && categoryFilter)
+                                    ? translate('Aramadayken ya da süzerken sıralama kapalı.')
                                     : translate('Ürünleri sıralamak için bir kategori seçin.')}
                               </Typography>
                             )}
@@ -467,6 +564,7 @@ export function PosCatalogPage() {
                             <ItemList
                               menu={data}
                               items={items}
+                              columns={columns}
                               canEdit={canEdit}
                               onEdit={setEditing}
                               onPrices={setPrices}
@@ -480,8 +578,9 @@ export function PosCatalogPage() {
                           </>
                         )}
                       </SectionCard>
-                    </Grid>
-                  </Grid>
+                    </Box>
+                  </Box>
+                  </Box>
                 </Box>
               )}
             </>
@@ -499,6 +598,30 @@ export function PosCatalogPage() {
           onClose={() => setMoving(null)}
           onMoved={(text) => {
             setMoving(null);
+            setSelected(new Set());
+            setNotice(text);
+          }}
+        />
+      )}
+      {bulkEditing && data && (
+        <BulkEditDialog
+          menu={data}
+          target={bulkEditing}
+          onClose={() => setBulkEditing(null)}
+          onDone={(text) => {
+            setBulkEditing(null);
+            setSelected(new Set());
+            setNotice(text);
+          }}
+        />
+      )}
+      {resetting && data && (
+        <BranchResetDialog
+          menu={data}
+          ids={resetting}
+          onClose={() => setResetting(null)}
+          onDone={(text) => {
+            setResetting(null);
             setSelected(new Set());
             setNotice(text);
           }}
@@ -555,6 +678,9 @@ export function PosCatalogPage() {
       {prices && data && <BranchPricesDialog menu={data} item={data.items.find((i) => i.id === prices.id) ?? prices} onClose={() => setPrices(null)} />}
       {setup && canEdit && data && <SetupWizard key={businessId} menu={data} initialBranch={catalogBranch?.id} close={() => { setSetup(false); if (params.has('kurulum')) setParam('kurulum', null); }} />}
       {importing && data && businessId && <ImportDialog menu={data} businessId={businessId} onClose={() => setImporting(false)} />}
+      {undoing && data && !!(catalogBranch ?? data.branches[0]) && <SetupBatchesDialog branchId={(catalogBranch ?? data.branches[0]).id} kind="MENU" onClose={() => setUndoing(false)} />}
+      {sampling && businessId && <SampleMenuDialog key={businessId} businessId={businessId} onClose={() => setSampling(false)} />}
+      {scale && data && <ScaleExportDialog menu={data} initialBranch={catalogBranch?.id} onClose={() => setScale(false)} />}
       {excel && data && <ExcelPriceDialog menu={data} onClose={() => setExcel(false)} />}
     </>
   );
@@ -766,7 +892,7 @@ function CategoryRow({
         selected={selected}
         onClick={onSelect}
         sx={{ borderRadius: 1.5, gap: 1, minHeight: 48, flex: 1, minWidth: 0, px: 1 }}
-        aria-label={translate('{kategori}, {adet} ürün', { kategori: node.depth ? (node.depth > 1 ? translate('Alt kategori {ad} ({yol})', { ad: c.name, yol: categoryPath(menu.categories, c.parentId!) }) : translate('Alt kategori {ad}', { ad: c.name })) : c.name, adet: c.itemCount }) + (hidden ? translate(', satış ekranında gizli') : '') + (c.showOnQr === false ? translate(', QR menüde gizli') : '') + (c.showOnKiosk === false ? translate(', kioskta gizli') : '')}
+        aria-label={translate('{kategori}, {adet} ürün', { kategori: node.depth ? (node.depth > 1 ? translate('Alt kategori {ad} ({yol})', { ad: c.name, yol: categoryPath(menu.categories, c.parentId!) }) : translate('Alt kategori {ad}', { ad: c.name })) : c.name, adet: c.itemCount }) + (hidden ? translate(', satış ekranında gizli') : '') + (c.showOnQr === false ? translate(', QR menüde gizli') : '') + (c.showOnKiosk === false ? translate(', kioskta gizli') : '') + (c.showOnApp === false ? translate(', uygulamada gizli') : '')}
         aria-current={selected ? 'true' : undefined}
       >
         {node.depth > 0 && (
@@ -775,19 +901,22 @@ function CategoryRow({
           </Box>
         )}
         {c.imageUrl ? <Box component="img" src={imageSrc(c.imageUrl)} alt="" sx={{ width: 24, height: 24, borderRadius: 1, objectFit: 'cover', flex: 'none' }} /> : <ColorDot color={c.color} />}
-        <ListItemText
-          primary={c.name}
-          secondary={
-            <>
-              {translate('{adet} ürün', { adet: c.itemCount })}
-              {kind !== 'MAIN' && ` · ${CATEGORY_KIND_LABEL[kind]}`}
-              {hidden && translate(' · satış ekranında gizli')}
-              {c.courseNo != null && translate(' · {servis}. servis', { servis: c.courseNo })}
-            </>
-          }
-          slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }}
-        />
-        <VisibilityBadges category={c} />
+        {/* Rozetler adın altında: dar sütunda adı sıkıştırmasın. */}
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <ListItemText
+            primary={c.name}
+            secondary={
+              <>
+                {translate('{adet} ürün', { adet: c.itemCount })}
+                {kind !== 'MAIN' && ` · ${CATEGORY_KIND_LABEL[kind]}`}
+                {hidden && translate(' · satış ekranında gizli')}
+                {c.courseNo != null && translate(' · {servis}. servis', { servis: c.courseNo })}
+              </>
+            }
+            slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }}
+          />
+          <VisibilityBadges category={c} />
+        </Box>
       </ListItemButton>
       {canEdit && (
         <>
@@ -833,6 +962,8 @@ function CategoryDialog({
   // ---- menu2 ----
   const [showOnQr, setShowOnQr] = useState(category?.showOnQr ?? true);
   const [showOnKiosk, setShowOnKiosk] = useState(category?.showOnKiosk ?? true);
+  const [showOnApp, setShowOnApp] = useState(category?.showOnApp ?? null);
+  const appKnown = menu.categories.some((c) => c.showOnApp !== undefined);
   const [courseNo, setCourseNo] = useState<number | null>(category?.courseNo ?? null);
   // M10: QR ve kioskta görünme saatleri.
   const [visibleFrom, setVisibleFrom] = useState(category?.visibleFrom ?? '');
@@ -867,6 +998,7 @@ function CategoryDialog({
     const body: Record<string, unknown> = { ...settings.changes, name: name.trim(), color, productCategoryId: productCategoryId || null, parentId: parentId || null, showOnPos };
     if (showOnQr !== (category?.showOnQr ?? true)) body.showOnQr = showOnQr;
     if (showOnKiosk !== (category?.showOnKiosk ?? true)) body.showOnKiosk = showOnKiosk;
+    if (showOnApp !== (category?.showOnApp ?? null)) body.showOnApp = showOnApp;
     if (courseNo !== (category?.courseNo ?? null)) body.courseNo = courseNo;
     if ((visibleFrom || null) !== (category?.visibleFrom ?? null) || (visibleTo || null) !== (category?.visibleTo ?? null)) {
       body.visibleFrom = visibleFrom || null;
@@ -919,6 +1051,12 @@ function CategoryDialog({
                 {translate('Kapalıysa kategori ve ürünleri müşterinin QR menüsünde ya da kioskta görünmez; kasada satılmaya devam eder.')}
               </Typography>
             </Box>
+            {appKnown && <TextField select size="small" label={translate('Müşteri uygulamasında')} value={showOnApp === null ? 'QR' : showOnApp ? 'ON' : 'OFF'}
+              onChange={(e) => setShowOnApp(e.target.value === 'QR' ? null : e.target.value === 'ON')}>
+              <MenuItem value="QR">{translate('QR menüyle aynı')}</MenuItem>
+              <MenuItem value="ON">{translate('Göster')}</MenuItem>
+              <MenuItem value="OFF">{translate('Gizle')}</MenuItem>
+            </TextField>}
             <Box>
               <Stack direction="row" spacing={1.5}>
                 <TextField type="time" size="small" label={translate('QR/kiosk görünme başlangıcı')} value={visibleFrom} onChange={(e) => setVisibleFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true }, htmlInput: { step: 300, 'aria-describedby': 'pos-cat-window-hint' } }} sx={{ flex: 1 }} error={!!windowError} />
@@ -1009,6 +1147,9 @@ function KindBadges({ item }: { item: PosMenuItem }) {
 
 /** P3: seçim kipinde "n ürün seçildi" çubuğu ve toplu işlemler. */
 function SelectionBar({
+  max,
+  onEdit,
+  onReset,
   count,
   archived,
   busy,
@@ -1018,6 +1159,11 @@ function SelectionBar({
   onArchive,
   onRestore,
 }: {
+  /** Tek istekte en çok ürün. */
+  max: number;
+  /** Yoksa sunucu desteklemiyor ya da yetki yok. */
+  onEdit?(): void;
+  onReset?(): void;
   count: number;
   archived: boolean;
   busy: boolean;
@@ -1027,7 +1173,7 @@ function SelectionBar({
   onArchive(): void;
   onRestore(): void;
 }) {
-  const tooMany = count > BULK_MAX;
+  const tooMany = count > max;
   const off = !count || tooMany || busy;
   return (
     <Box role="region" aria-label={translate('Toplu işlemler')} sx={{ mb: 1.5, p: 1.5, borderRadius: 2, border: 1, borderColor: 'primary.main', bgcolor: 'action.selected' }}>
@@ -1044,6 +1190,16 @@ function SelectionBar({
             <Button variant="contained" disabled={off} onClick={onMove} sx={{ minHeight: 40 }}>
               {translate('Taşı')}
             </Button>
+            {onEdit && (
+              <Button variant="outlined" disabled={off} onClick={onEdit} sx={{ minHeight: 40 }}>
+                {translate('Düzenle')}
+              </Button>
+            )}
+            {onReset && (
+              <Button variant="outlined" disabled={off} onClick={onReset} sx={{ minHeight: 40 }}>
+                {translate('Merkez fiyatına döndür')}
+              </Button>
+            )}
             <Button color="error" variant="outlined" startIcon={<Inventory2OutlinedIcon />} disabled={off} onClick={onArchive} sx={{ minHeight: 40 }}>
               {translate('Arşivle')}
             </Button>
@@ -1055,7 +1211,7 @@ function SelectionBar({
       </Stack>
       {tooMany && (
         <Typography variant="body2" color="error" sx={{ mt: 1 }}>
-          {translate('Tek seferde en çok {adet} ürün işlenir; seçimi daraltın.', { adet: BULK_MAX })}
+          {translate('Tek seferde en çok {adet} ürün işlenir; seçimi daraltın.', { adet: fmtNumber(max) })}
         </Typography>
       )}
       <ErrorAlert error={error} />
@@ -1066,6 +1222,7 @@ function SelectionBar({
 function ItemList({
   menu,
   items,
+  columns,
   canEdit,
   onEdit,
   onPrices,
@@ -1077,6 +1234,7 @@ function ItemList({
 }: {
   menu: MenuAdmin;
   items: PosMenuItem[];
+  columns: readonly CatalogColumn[];
   canEdit: boolean;
   onEdit(i: PosMenuItem): void;
   onPrices(i: PosMenuItem): void;
@@ -1092,6 +1250,7 @@ function ItemList({
 }) {
   const narrow = useNarrow();
   const navigate = useNavigate();
+  const show = (c: CatalogColumn) => columns.includes(c);
   const sort = useSortable<PosMenuItem>({ items, getId: (i) => i.id, getLabel: (i) => i.name, onReorder: (ids) => onReorder?.(ids), disabled: !sortable });
   const restore = useAccountMutation((api, id: string) => api.patch(`/pos/menu/items/${id}`, { archived: false }), POS_MENU_INVALIDATE);
   const archive = useAccountMutation((api, id: string) => api.patch(`/pos/menu/items/${id}`, { archived: true }), POS_MENU_INVALIDATE);
@@ -1237,7 +1396,7 @@ function ItemList({
                 </Typography>
               </Stack>
               <Typography variant="body2" color="text.secondary">
-                {translate('{kategori} · KDV {oran}', { kategori: catName(i.menuCategoryId), oran: taxLabel(i.taxRateBp) })}
+                {i.kind === 'SET' ? `${catName(i.menuCategoryId)} · ${translate('KDV bileşenlerden')}` : translate('{kategori} · KDV {oran}', { kategori: catName(i.menuCategoryId), oran: taxLabel(i.taxRateBp) })}
                 {i.code ? translate(' · Kod {kod}', { kod: i.code }) : ''}
                 {sales ? translate(' · {gun} gün: {satis}', { gun: sales.days, satis: salesText(i) }) : ''}
               </Typography>
@@ -1274,11 +1433,15 @@ function ItemList({
                   </TableCell>
                 )}
                 <TableCell>{translate('Ürün')}</TableCell>
-                {!sales && <TableCell>{translate('Kategori')}</TableCell>}
-                <TableCell align="right">{translate('Fiyat · KDV')}</TableCell>
-                <TableCell>{translate('Maliyet ve marj')}</TableCell>
-                {sales && <TableCell align="right">{translate('{gun} gün (adet · pay)', { gun: sales.days })}</TableCell>}
-                <TableCell>{translate('Satışta')}</TableCell>
+                {!sales && show('kategori') && <TableCell>{translate('Kategori')}</TableCell>}
+                {show('kod') && <TableCell>{translate('Kısa kod')}</TableCell>}
+                {show('barkod') && <TableCell>{translate('Barkod')}</TableCell>}
+                {show('fiyat') && <TableCell align="right">{translate('Fiyat · KDV')}</TableCell>}
+                {show('maliyet') && <TableCell>{translate('Maliyet ve marj')}</TableCell>}
+                {show('hazirlama') && <TableCell align="right">{translate('Hazırlama')}</TableCell>}
+                {show('degisiklik') && <TableCell>{translate('Son değişiklik')}</TableCell>}
+                {sales && show('satis') && <TableCell align="right">{translate('{gun} gün (adet · pay)', { gun: sales.days })}</TableCell>}
+                {show('durum') && <TableCell>{translate('Satışta')}</TableCell>}
                 <TableCell align="right" sx={{ position: 'sticky', right: 0, bgcolor: 'background.paper', zIndex: 1 }}>
                   <Box component="span" sx={srOnly}>
                     {translate('İşlemler|eylem')}
@@ -1301,9 +1464,9 @@ function ItemList({
                       {star(i)}
                       <Box>
                         {nameLink(i, 'body2')}
-                        {(i.code || i.barcode) && (
+                        {((i.code && !show('kod')) || (i.barcode && !show('barkod'))) && (
                           <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0 }}>
-                            {[i.code && `Kod ${i.code}`, i.barcode && `Barkod ${i.barcode}`].filter(Boolean).join(' · ')}
+                            {[i.code && !show('kod') && translate('Kod {kod}', { kod: i.code }), i.barcode && !show('barkod') && translate('Barkod {kod}', { kod: i.barcode })].filter(Boolean).join(' · ')}
                           </Typography>
                         )}
                         {(i.kind === 'SET' || i.optionGroupIds.length > 0 || own(i) > 0) && (
@@ -1315,15 +1478,17 @@ function ItemList({
                       </Box>
                     </Stack>
                   </TableCell>
-                  {!sales && <TableCell>{catName(i.menuCategoryId)}</TableCell>}
-                  <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                  {!sales && show('kategori') && <TableCell>{catName(i.menuCategoryId)}</TableCell>}
+                  {show('kod') && <TableCell>{i.code ?? '—'}</TableCell>}
+                  {show('barkod') && <TableCell sx={{ fontVariantNumeric: 'tabular-nums' }}>{[i.barcode, ...i.barcodes].filter(Boolean).join(', ') || '—'}</TableCell>}
+                  {show('fiyat') && <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                     {fmtMoney(i.price)}
                     {unitSuffix(i)}
                     <Typography variant="caption" color="text.secondary" component="div">
-                      {translate('KDV {oran}', { oran: taxLabel(i.taxRateBp) })}
+                      {i.kind === 'SET' ? translate('KDV bileşenlerden') : translate('KDV {oran}', { oran: taxLabel(i.taxRateBp) })}
                     </Typography>
-                  </TableCell>
-                  <TableCell sx={{ maxWidth: 170 }}>
+                  </TableCell>}
+                  {show('maliyet') && <TableCell sx={{ maxWidth: 170 }}>
                     <Stack spacing={0.5} alignItems="flex-start">
                       {(i.kind === 'SET' ? i.setCost : i.recipe?.cost != null) && (
                         <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
@@ -1333,13 +1498,20 @@ function ItemList({
                       <MarginBadge item={i} />
                       {recipeHint(i)}
                     </Stack>
-                  </TableCell>
-                  {sales && (
+                  </TableCell>}
+                  {show('hazirlama') && <TableCell align="right">{i.prepMinutes ? translate('{dk} dk', { dk: i.prepMinutes }) : '—'}</TableCell>}
+                  {show('degisiklik') && (
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                      {fmtDateTime(i.updatedAt)}
+                      {i.updatedByName && <Typography variant="caption" color="text.secondary" component="div">{i.updatedByName}</Typography>}
+                    </TableCell>
+                  )}
+                  {sales && show('satis') && (
                     <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                       {salesText(i)}
                     </TableCell>
                   )}
-                  <TableCell>{stateCell(i)}</TableCell>
+                  {show('durum') && <TableCell>{stateCell(i)}</TableCell>}
                   <TableCell align="right" sx={{ position: 'sticky', right: 0, bgcolor: 'background.paper', zIndex: 1 }}>
                     {actions(i)}
                   </TableCell>
@@ -1371,9 +1543,12 @@ function ItemMenuInfoFields(p: {
   onAllergens(v: string[]): void;
   calories: string;
   onCalories(v: string): void;
+  /** Yoksa sunucu bilmiyordur; alan çıkmaz. */
+  prep?: string;
+  onPrep(v: string): void;
 }) {
   const inherited = courseInheritance(p.menu.categories, p.categoryId || null);
-  const filled = [p.description.trim(), p.allergens.length, p.calories, Object.values(p.descI18n).some(Boolean)].filter(Boolean).length;
+  const filled = [p.description.trim(), p.allergens.length, p.calories, p.prep, Object.values(p.descI18n).some(Boolean)].filter(Boolean).length;
   return (
     <>
       <CourseField value={p.courseNo} onChange={p.onCourseNo} inherited={inherited.value} inheritedFrom={inherited.from} />
@@ -1405,6 +1580,14 @@ function ItemMenuInfoFields(p: {
         slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 5 }, input: { endAdornment: <InputAdornment position="end">{translate('kcal')}</InputAdornment> } }}
         sx={{ maxWidth: { sm: 200 } }}
       />
+      {p.prep !== undefined && <TextField
+        label={translate('Hazırlama süresi')}
+        value={p.prep}
+        onChange={(e) => p.onPrep(e.target.value.replace(/[^0-9]/g, ''))}
+        helperText={translate('Misafire "yaklaşık … dakikada hazır" yazılır; boşsa bir şey yazılmaz.')}
+        slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 3 }, input: { endAdornment: <InputAdornment position="end">{translate('dk')}</InputAdornment> } }}
+        sx={{ maxWidth: { sm: 300 } }}
+      />}
           </Stack>
         </AccordionDetails>
       </Accordion>
@@ -1456,11 +1639,14 @@ export function ItemDialog({
   const [groupIds, setGroupIds] = useState<string[]>(item?.optionGroupIds ?? []);
   // ---- POS-2b ----
   const [conditions, setConditions] = useState<Record<string, string[]>>(item?.optionGroupConditions ?? {});
+  const [limits, setLimits] = useState<Record<string, LimitDraft>>(() => limitDrafts(item?.optionGroupLimits));
+  const groupsQ = usePosOptionGroups(businessId);
   // d1c: ürün bağında gizlenen seçenekler.
   const [hidden, setHidden] = useState<Record<string, string[]>>(item?.optionGroupHidden ?? {});
   const [splitUnits, setSplitUnits] = useState(item?.splitOptionsPerUnit ?? false);
   // ---- POS-4 ----
   const [openPrice, setOpenPrice] = useState(item?.openPrice ?? false);
+  const [saleWindow, setSaleWindow] = useState(() => saleWindowDraft(item?.saleWindow));
   const [singleLine, setSingleLine] = useState(item?.printAsSingleLine ?? false);
   const [slots, setSlots] = useState<SlotLink[]>(item?.setSlots ?? []);
   const [tried, setTried] = useState(false);
@@ -1479,7 +1665,13 @@ export function ItemDialog({
   const [description, setDescription] = useState(item?.description ?? '');
   const [descI18n, setDescI18n] = useState<Partial<Record<Lang, string>>>(item?.descriptionI18n ?? {});
   const [allergens, setAllergens] = useState<string[]>(item?.allergens ?? []);
+  const [tagIds, setTagIds] = useState<string[]>(item?.tagIds ?? []);
+  const itemFields = menu.itemFields ?? [];
+  const [fieldValues, setFieldValues] = useState<Record<string, string>>(() => Object.fromEntries(itemFields.map((f) => [f.id, fieldInput(f.kind, item?.fields?.[f.id])])));
   const [calories, setCalories] = useState(item?.calories != null ? String(item.calories) : '');
+  const [prep, setPrep] = useState(item?.prepMinutes != null ? String(item.prepMinutes) : '');
+  const [suggested, setSuggested] = useState<string[]>(item?.suggestedItemIds ?? []);
+  const prepKnown = !!menu.contentLanguages || menu.items.some((i) => i.prepMinutes !== undefined);
   const pendingImage = useRef<Blob | null>(null);
   const generateRef = useRef<(() => void) | null>(null);
   const isSet = kind === 'SET';
@@ -1488,13 +1680,15 @@ export function ItemDialog({
   const initialConditions = item?.kind === 'ITEM' ? (item.optionGroupConditions ?? {}) : {};
   // Koşul değişse de bağlar yeniden gönderilir (PUT her zaman tam koşul listesiyle).
   const initialHidden = item?.kind === 'ITEM' ? (item.optionGroupHidden ?? {}) : {};
-  const groupsChanged = !isSet && (groupIds.length !== initialGroups.length || groupIds.some((g, i) => g !== initialGroups[i]) || !sameConditions(conditions, initialConditions) || !sameConditions(hidden, initialHidden));
+  const initialLimits = item?.kind === 'ITEM' ? limitDrafts(item.optionGroupLimits) : {};
+  const limitsChanged = JSON.stringify(limitList(groupIds, limits)) !== JSON.stringify(limitList(groupIds, initialLimits));
+  const groupsChanged = !isSet && (limitsChanged || groupIds.length !== initialGroups.length || groupIds.some((g, i) => g !== initialGroups[i]) || !sameConditions(conditions, initialConditions) || !sameConditions(hidden, initialHidden));
   const slotsChanged =
     isSet && (slots.length !== initialSlots.length || slots.some((x, i) => x.slotId !== initialSlots[i].slotId || (x.alternativeGroup?.trim() || null) !== (initialSlots[i].alternativeGroup || null)));
   // Yeni ürün kaydedilip bağlar gönderilemezse tekrar denemede ürün yeniden açılmaz.
   const createdId = useRef<string | null>(null);
   const links = usePosLinkOptions(businessId, !isSet);
-  const save = useAccountMutation(async (api, v: { body: Record<string, unknown>; groups: { groupIds: string[]; conditions: GroupCondition[]; hidden?: { groupId: string; optionIds: string[] }[] } | null; slots: SlotLink[] | null }) => {
+  const save = useAccountMutation(async (api, v: { body: Record<string, unknown>; groups: { groupIds: string[]; conditions: GroupCondition[]; hidden?: { groupId: string; optionIds: string[] }[]; limits?: ReturnType<typeof limitList> } | null; slots: SlotLink[] | null }) => {
     const id = item?.id ?? createdId.current;
     let saved: PosMenuItem;
     let savedId = id;
@@ -1547,8 +1741,20 @@ export function ItemDialog({
     if (extras.some((b) => !b.trim())) return setProblem(translate('Ek barkod boş olamaz. Barkod girin veya boş satırı silin.'));
     if (taxBp === null) return setProblem(translate('KDV oranını yüzde olarak yazın (ör. 8).'));
     if (lonely.length) return setProblem(translate('"{lonely}" alternatif grubunda tek bölüm var; alternatif için en az iki bölüm aynı adı taşımalı.', { lonely: lonely[0] }));
+    const limitErr = isSet ? null : firstLimitProblem(groupsQ.data?.groups ?? [], groupIds, limits, groupsQ.data?.itemLimitMax ?? 0);
+    if (limitErr) return setProblem(limitErr);
     const kcal = calories.trim() ? Number(calories.trim()) : null;
     if (kcal !== null && !(Number.isInteger(kcal) && kcal >= 0 && kcal <= 20_000)) return setProblem(translate('Kaloriyi 0–20.000 arasında tam sayı olarak yazın ya da boş bırakın.'));
+    const prepMinutes = prep ? Number(prep) : null;
+    if (prepMinutes !== null && (prepMinutes < 1 || prepMinutes > 600)) return setProblem(translate('Hazırlama süresi 1 ile 600 dakika arasında olmalı.'));
+    const windowProblem = saleWindowProblem(saleWindow);
+    if (windowProblem) return setProblem(windowProblem);
+    const fields: Record<string, string | null> = {};
+    for (const f of itemFields) {
+      const v = fieldPayload(f.kind, fieldValues[f.id] ?? '');
+      if (v === undefined) return setProblem(translate('"{alan}" alanına sayı yazın.', { alan: f.name }));
+      if (v !== (item?.fields?.[f.id] ?? null)) fields[f.id] = v;
+    }
     setProblem(null);
     const body: Record<string, unknown> = {
       name: name.trim(),
@@ -1588,9 +1794,16 @@ export function ItemDialog({
     if (descs) body.descriptionI18n = descs;
     if (allergens.join() !== (item?.allergens ?? []).join()) body.allergens = allergens;
     if (kcal !== (item?.calories ?? null)) body.calories = kcal;
+    if (prepMinutes !== (item?.prepMinutes ?? null)) body.prepMinutes = prepMinutes;
+    if (menu.suggestionLimit && suggested.join() !== (item?.suggestedItemIds ?? []).join()) body.suggestedItemIds = suggested;
+    const beforeTags = item?.tagIds ?? [];
+    if (tagIds.length !== beforeTags.length || tagIds.some((id) => !beforeTags.includes(id))) body.tagIds = tagIds;
+    if (Object.keys(fields).length) body.fields = fields;
     // POS-2b: adet boyunca dağıt (ürün), fişte tek satır (menü ürünü).
     if (!isSet && splitUnits !== (item?.splitOptionsPerUnit ?? false)) body.splitOptionsPerUnit = splitUnits;
     if (isSet && singleLine !== (item?.printAsSingleLine ?? false)) body.printAsSingleLine = singleLine;
+    const nextWindow = saleWindowOf(saleWindow);
+    if (JSON.stringify(nextWindow) !== JSON.stringify(saleWindowOf(saleWindowDraft(item?.saleWindow)))) body.saleWindow = nextWindow;
     // POS-4: açık fiyat yalnız tekil üründe anlamlı.
     if (!isSet && openPrice !== (item?.openPrice ?? false)) body.openPrice = openPrice;
     if (item) {
@@ -1605,7 +1818,7 @@ export function ItemDialog({
         body,
         // d1c: gizleme yalnız değişince gönderilir (verilmezse sunucu var olanı korur).
         groups: groupsChanged
-          ? { groupIds, conditions: conditionList(groupIds, conditions), ...(sameConditions(hidden, initialHidden) ? {} : { hidden: groupIds.filter((g) => hidden[g]?.length).map((g) => ({ groupId: g, optionIds: hidden[g] })) }) }
+          ? { groupIds, conditions: conditionList(groupIds, conditions), ...(sameConditions(hidden, initialHidden) ? {} : { hidden: groupIds.filter((g) => hidden[g]?.length).map((g) => ({ groupId: g, optionIds: hidden[g] })) }), ...(limitsChanged ? { limits: limitList(groupIds, limits) } : {}) }
           : null,
         slots: slotsChanged ? slots.map((x) => ({ slotId: x.slotId, alternativeGroup: x.alternativeGroup?.trim() || null })) : null,
       },
@@ -1716,7 +1929,12 @@ export function ItemDialog({
               onAllergens={setAllergens}
               calories={calories}
               onCalories={setCalories}
+              prep={prepKnown ? prep : undefined}
+              onPrep={setPrep}
             />
+            {!!menu.suggestionLimit && <SuggestionField items={menu.items} itemId={item?.id} limit={menu.suggestionLimit} value={suggested} onChange={setSuggested} />}
+            {!!menu.tags?.length && <TagPicker tags={menu.tags} value={tagIds} onChange={setTagIds} />}
+            {itemFields.length > 0 && <ItemFieldInputs fields={itemFields} value={fieldValues} onChange={setFieldValues} />}
             {!isSet && !!menu.taxGroups?.length && <TextField select label={translate('KDV grubu')} value={taxId} onChange={e => setTaxId(e.target.value)}>
               <MenuItem value="">{translate('Oranı elle seç')}</MenuItem>
               {menu.taxGroups.map(g => <MenuItem key={g.id} value={g.id}>{g.name} · {taxLabel(g.rateBp)}</MenuItem>)}
@@ -1809,7 +2027,7 @@ export function ItemDialog({
             {isSet ? (
               <SetSlotLinks businessId={businessId} value={slots} onChange={setSlots} tried={tried} />
             ) : (
-              <OptionGroupLinks businessId={businessId} value={groupIds} onChange={setGroupIds} conditions={conditions} onConditions={setConditions} hidden={hidden} onHidden={setHidden} itemName={name.trim() || undefined} />
+              <OptionGroupLinks businessId={businessId} value={groupIds} onChange={setGroupIds} conditions={conditions} onConditions={setConditions} hidden={hidden} onHidden={setHidden} limits={limits} onLimits={setLimits} itemName={name.trim() || undefined} />
             )}
             {isSet && slots.length === 0 && (
               <Alert severity="warning">{translate('Bölümü olmayan menü ürünü satış ekranında görünmez. En az bir bölüm ekleyin.')}</Alert>
@@ -1822,6 +2040,7 @@ export function ItemDialog({
                 </Typography>
               </Box>
             ) : null}
+            <SaleWindowField value={saleWindow} onChange={setSaleWindow} />
             {!isSet ? (
               <Box>
                 <FormControlLabel

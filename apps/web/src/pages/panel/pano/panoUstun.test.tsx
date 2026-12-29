@@ -63,7 +63,7 @@ describe('karttan izin kararı', () => {
     });
     await userEvent.click(await screen.findByRole('button', { name: /^Reddet: Mehmet Kaya/ }));
     const dialog = await screen.findByRole('dialog', { name: 'İzin talebi reddedilsin mi?' });
-    await userEvent.type(within(dialog).getByLabelText('Not (isteğe bağlı)'), 'O hafta kadro dar');
+    await userEvent.type(within(dialog).getByLabelText('Neden (isteğe bağlı)'), 'O hafta kadro dar');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Reddet' }));
     await waitFor(() => expect(api.find('POST', '/leaves/l2/decide')).toHaveLength(1));
     expect(api.find('POST', '/leaves/l2/decide')[0].body).toEqual({ decision: 'REJECTED', note: 'O hafta kadro dar' });

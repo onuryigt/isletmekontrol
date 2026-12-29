@@ -20,6 +20,7 @@ import { payErrorText } from './paymentModel';
 
 export interface PosAccount {
   qrTopUp?: boolean;
+  topUpOptions?: { amounts: number[]; default?: number | null } | null;
   canDiscount?: boolean;
   id: string;
   name: string;

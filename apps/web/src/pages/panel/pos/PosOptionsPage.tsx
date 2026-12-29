@@ -54,11 +54,14 @@ import {
 } from '../../../lib/posPanel';
 import { scopeText } from '../../../lib/noteScope';
 import { useAccountMutation } from '../../../lib/queries';
+import { toggleOne } from '../../../lib/posCatalogBulk';
 import { srOnly } from '../srOnly';
 import { BusinessPicker, NoUnits, useNarrow, usePosBusiness } from './common';
+import { OptionBranchPrices } from './OptionBranchPrices';
 import { type GroupTemplate, OptionGroupDialog, SetSlotDialog } from './optionEditors';
 import { NoteScopeDialog } from './NoteScopeDialog';
 import { draggingSx, useSortable } from './Sortable';
+import { BulkGroupDialog } from './BulkGroupDialog';
 import { StockOptionDialog } from './StockOptionDialog';
 import { alphabeticalOrder, GROUP_TAB_PARAM, groupTabFromParam, NAME_SORT_PARAM, type NameSort, nameSortFromParam, optionGroupPath, setSlotPath, sortByName, sourceBadgeLabel } from '../../../lib/posOptionPages';
 import { CopyNameDialog, NameSortLabel, pauseImpact, touchSx, usePauseSlot } from './optionShared';
@@ -113,7 +116,10 @@ export function PosOptionsPage() {
           {menu.isPending ? (
             <Loading />
           ) : !data ? null : !data.canEditCatalog ? (
-            <Alert severity="info">{translate('Seçim gruplarını, menü bölümlerini ve hazır notları işletme düzeyinde satış ekranını yöneten kişiler düzenler.')}</Alert>
+            <Stack spacing={2}>
+              <Alert severity="info">{translate('Seçim gruplarını, menü bölümlerini ve hazır notları işletme düzeyinde satış ekranını yöneten kişiler düzenler.')}</Alert>
+              {data.branches.some((b) => b.editable) && [...new Set(data.items.filter((i) => !i.archived).flatMap((i) => i.optionGroupIds))].map((id) => <OptionBranchPrices key={id} groupId={id} />)}
+            </Stack>
           ) : (
             <>
               <Tabs data-tour="menu-secenek-sekmeler" value={tab} onChange={(_, v: TabValue) => setTab(v)} aria-label={translate('Seçenek türleri')} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
@@ -281,6 +287,9 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
   const [editing, setEditing] = useState<OptionGroupAdmin | 'new' | GroupTemplate | null>(null);
   const [archiving, setArchiving] = useState<OptionGroupAdmin | null>(null);
   const [fromStock, setFromStock] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [bulk, setBulk] = useState<OptionGroupAdmin[] | null>(null);
   const [notice, setNotice] = useState('');
   const reorder = useAccountMutation((api, ids: string[]) => api.put('/pos/option-groups/order', { businessId, ids }), POS_GROUPS_INVALIDATE);
   const archive = useAccountMutation((api, v: { id: string; archived: boolean }) => api.patch(`/pos/option-groups/${v.id}`, { archived: v.archived }), POS_GROUPS_INVALIDATE);
@@ -296,7 +305,7 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
   );
   const count = (t: 'all' | GroupTab) => pool.filter((g) => t === 'all' || groupTab(g) === t).length;
   // Ada göre sıralıyken elle sıra (sürükleme) kapalı; elle sıra varsayılandır.
-  const canDrag = !showArchived && nameSort === 'manual';
+  const canDrag = !showArchived && nameSort === 'manual' && !selecting;
   const sort = useSortable<OptionGroupAdmin>({
     items: visible,
     getId: groupId,
@@ -304,6 +313,21 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
     onReorder: (ids) => reorder.mutateAsync(mergeOrder(all.map((g) => g.id), ids)),
     disabled: !canDrag,
   });
+
+  // Yalnız görünen gruplar seçili sayılır; süzgeç değişince gizlenenler gönderilmez.
+  const bulkMax = q.data?.bulkMax ?? 0;
+  const picked = visible.filter((g) => selected.has(g.id));
+  const allPicked = visible.length > 0 && picked.length === visible.length;
+  const endSelect = () => {
+    setSelecting(false);
+    setSelected(new Set());
+  };
+  const pick = (g: OptionGroupAdmin) => (
+    <Checkbox checked={selected.has(g.id)} onChange={() => setSelected((s) => toggleOne(s, g.id))} slotProps={{ input: { 'aria-label': translate('{ad} grubunu seç', { ad: g.name }) } }} />
+  );
+  const pickAll = (
+    <Checkbox checked={allPicked} indeterminate={!allPicked && picked.length > 0} onChange={() => setSelected(allPicked ? new Set() : new Set(visible.map(groupId)))} slotProps={{ input: { 'aria-label': translate('Görünen {n} grubun tümünü seç', { n: visible.length }) } }} />
+  );
 
   const doArchive = (g: OptionGroupAdmin, archived: boolean) =>
     archive.mutate({ id: g.id, archived }, { onSuccess: () => { setArchiving(null); setNotice(archived ? translate('"{ad}" arşivlendi.', { ad: g.name }) : translate('"{ad}" arşivden geri alındı.', { ad: g.name })); } });
@@ -359,7 +383,7 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
         </Stack>
       }
     >
-      {fromStock && <StockOptionDialog menu={menu} groups={all} onClose={() => setFromStock(false)} />}
+      {fromStock && <StockOptionDialog menu={menu} groups={all} canRemove={bulkMax > 0} onClose={() => setFromStock(false)} />}
       <ErrorAlert error={q.error ?? reorder.error ?? archive.error} onRetry={q.isError ? () => q.refetch() : undefined} />
       {notice && (
         <Alert severity="success" onClose={() => setNotice('')} sx={{ mb: 2 }} role="status">
@@ -390,7 +414,34 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
               <Tab key={t.value} value={t.value} label={`${translate(t.label)} (${count(t.value)})`} />
             ))}
           </Tabs>
-          <ListToolbar search={search} onSearch={setSearch} placeholder={translate('Grup ya da seçenek adı')} showArchived={showArchived} onShowArchived={setShowArchived} nameSort={nameSort} onNameSort={setNameSort} />
+          <ListToolbar search={search} onSearch={setSearch} placeholder={translate('Grup ya da seçenek adı')} showArchived={showArchived} onShowArchived={setShowArchived} nameSort={nameSort} onNameSort={setNameSort}>
+            {bulkMax > 0 && (visible.length > 0 || selecting) && (
+              <Button variant={selecting ? 'contained' : 'outlined'} aria-pressed={selecting} onClick={() => (selecting ? endSelect() : setSelecting(true))} sx={touchSx}>
+                {selecting ? translate('Seçimi bitir') : translate('Seç')}
+              </Button>
+            )}
+          </ListToolbar>
+          {selecting && (
+            <Box role="region" aria-label={translate('Toplu işlemler')} sx={{ mb: 1.5, p: 1.5, borderRadius: 2, border: 1, borderColor: 'primary.main', bgcolor: 'action.selected' }}>
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                {narrow && pickAll}
+                <Typography role="status" fontWeight={700} sx={{ flex: '1 1 140px' }}>
+                  {picked.length ? translate('{n} grup seçildi', { n: picked.length }) : translate('Grup seçin')}
+                </Typography>
+                <Button variant="contained" disabled={!picked.length || picked.length > bulkMax} onClick={() => setBulk(picked)} sx={touchSx}>
+                  {translate('Düzenle')}
+                </Button>
+                <Button disabled={!picked.length} onClick={() => setSelected(new Set())} sx={touchSx}>
+                  {translate('Seçimi temizle')}
+                </Button>
+              </Stack>
+              {picked.length > bulkMax && (
+                <Typography variant="body2" color="error" sx={{ mt: 1 }}>
+                  {translate('Tek seferde en çok {adet} grup düzenlenir; seçimi daraltın.', { adet: bulkMax })}
+                </Typography>
+              )}
+            </Box>
+          )}
           {sort.live}
           {visible.length === 0 ? (
             <Typography color="text.secondary" sx={{ py: 2 }}>
@@ -402,6 +453,7 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
                 <Card key={g.id} component="li" variant="outlined" {...sort.rowProps(g)} aria-label={g.name} sx={{ p: 1.5, ...draggingSx }}>
                   <Stack direction="row" spacing={1} alignItems="flex-start">
                     {canDrag && sort.handle(g)}
+                    {selecting && pick(g)}
                     <Box sx={{ flex: 1, minWidth: 0 }}>
                       <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
                         {nameCell(g)}
@@ -427,6 +479,7 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
               <Table size="small" aria-label={translate('Seçim grupları')}>
                 <TableHead>
                   <TableRow>
+                    {selecting && <TableCell padding="checkbox">{pickAll}</TableCell>}
                     {canDrag && (
                       <TableCell padding="checkbox">
                         <Box component="span" sx={visuallyHidden}>
@@ -451,6 +504,7 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
                 <TableBody>
                   {sort.ordered.map((g) => (
                     <TableRow key={g.id} hover {...sort.rowProps(g)} sx={draggingSx}>
+                      {selecting && <TableCell padding="checkbox">{pick(g)}</TableCell>}
                       {canDrag && <TableCell padding="checkbox">{sort.handle(g)}</TableCell>}
                       <TableCell>{nameCell(g)}</TableCell>
                       <TableCell>
@@ -475,6 +529,18 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
         </>
       )}
       {editing && <OptionGroupDialog menu={menu} group={typeof editing === 'object' && 'id' in editing ? editing : null} template={typeof editing === 'object' && !('id' in editing) ? editing : undefined} onClose={() => setEditing(null)} />}
+      {bulk && (
+        <BulkGroupDialog
+          businessId={businessId}
+          groups={bulk}
+          onClose={() => setBulk(null)}
+          onDone={(text) => {
+            setBulk(null);
+            endSelect();
+            setNotice(text);
+          }}
+        />
+      )}
       {copying && (
         <CopyNameDialog
           kind="group"

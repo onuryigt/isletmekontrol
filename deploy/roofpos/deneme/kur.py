@@ -59,8 +59,9 @@ OTO_DURUM = Path('/var/lib/roofpos-otomatik')
 OTO_YEDEK = Path('/var/backups/roofpos-deneme')
 OTO_KISAYOL = Path('/usr/local/sbin/roofpos-otomatik')
 KAPI = 8120  # nginx_kur.py bütün roofpos.com adreslerini buraya verir.
-# Derleme. Ölçülen en yüksek kullanım: web 1,9 GB, API 1,5 GB. Sınır derleme kapsayıcısına konur.
-YAPI_MB = 2304
+# Derleme. Ölçülen en yüksek kullanım: web 2,1 GB, API 1,5 GB. Sınır derleme kapsayıcısına konur.
+YAPI_MB = 2944
+WEB_YIGIN_MB = 2304      # web derlemesinin JavaScript belleği; CI aynı derlemeyi daha azıyla dener (ci.yml, web build)
 YAPI_PAY_MB = 900       # derleme sınırına ulaşsa bile öteki sitelere kalması gereken boş bellek
 YAPI_DUR_MB = 600       # boş bellek buraya inerse derleme bırakılır
 YAPI_DISK_MB = 8000
@@ -72,7 +73,8 @@ IZ = 'com.roofpos.deneme=derleme'  # derlemenin her ara katmanında ve kapsayıc
 # Derleme adımları bu kabukla çalışır: en düşük işlemci ve disk önceliği, bellek biterse çekirdeğin ilk kapatacağı süreç.
 KABUK = 'SHELL ["/bin/sh", "-c", "echo 900 > /proc/self/oom_score_adj; exec nice -n 19 ionice -c 3 /bin/sh -c \\"$0\\""]\n'
 OLAGAN_KABUK = 'SHELL ["/bin/sh", "-c"]\n'
-BELLEK_MB = {'postgres': 384, 'migrate': 512, 'api': 512, 'web': 128}
+BELLEK_MB = {'postgres': 384, 'migrate': 512, 'api': 512, 'web': 128, 'cikis': 96}
+YAPAY_ZEKA = ('api.openai.com', 'api.anthropic.com', 'generativelanguage.googleapis.com', 'api.x.ai')  # dışarıya açık tek adresler
 KAPALI = {'MAIL_DRIVER': 'none', 'SMS_DRIVER': 'none', 'PUSH_DRIVER': 'none', 'PAYMENT_DRIVER': 'none',
           'AI_DRIVER': 'none', 'CARD_TERMINAL_DRIVER': 'none', 'FISCAL_GMP3_LOCAL': 'off', 'HUGIN_CLOUD_LINK': 'off',
           'DELIVERY_PLATFORM_DRIVER': 'none', 'SENTRY_DSN': '', 'POS_HUB_INTERVAL_MINUTES': '0'}
@@ -513,7 +515,7 @@ class Kurulum:
 
     def ac(self, etiket, kapi):
         denetle(json.loads(self.dc('config', '--format', 'json')), etiket, kapi)
-        yaz('  ayarlar denetlendi: dış hizmetler kapalı, yalnız 127.0.0.1 açık')
+        yaz('  ayarlar denetlendi: yapay zekâ sağlayıcıları dışında dış hizmetler kapalı, yalnız 127.0.0.1 açık')
         # Önceki açılışı bozuk kalan API "sağlıksız" damgasıyla durur ve yeni açılışı hemen düşürür;
         # içinde veri yoktur, silinip temiz açılır.
         for k in self.kapsayicilar(PROJE):
@@ -569,7 +571,24 @@ class Kurulum:
                        "const s=require('net').connect(443,'192.0.2.1');s.on('connect',()=>son('baglandi'));"
                        "s.on('error',e=>son(e.code));setTimeout(()=>son('sure'),4000)").split()
         gerek(rota == ['kapali', 'demo', 'true', 'ENETUNREACH'], 'API dış ağa kapalı değil ya da imajda dış bağlantı kapısı yok')
-        yaz('  doğrulandı: sürüm, deneme işareti, noindex, kapalı kayıt, kapalı asistan girişi, dışarıya kapalı API')
+        yaz('  doğrulandı: sürüm, deneme işareti, noindex, kapalı kayıt, kapalı asistan girişi, dışarıya doğrudan yolu olmayan API')
+
+    def yapay_zeka_bak(self):
+        """Çıkış kapısı sağlayıcılara ulaşıyor, başka adı geri çeviriyor mu? Yalnız bilgi verir: sağlayıcıya
+        ulaşılamaması sitenin sürümünü geri aldırmaz. Anahtar gönderilmez; sağlayıcının 'kimlik yok' yanıtı yeterlidir."""
+        try:
+            sonuc = self.dc('exec', '-T', 'api', 'node', '-e',
+                        "const tls=require('tls');"
+                        "const dene=(ad,sni)=>new Promise(r=>{const s=tls.connect({host:ad,port:443,servername:sni},()=>{s.destroy();r('acik')});"
+                        "s.on('error',()=>r('kapali'));s.on('close',()=>r('kapali'));setTimeout(()=>{s.destroy();r('kapali')},9000)});"
+                        f"(async()=>{{const a={json.dumps(YAPAY_ZEKA)};const y=await Promise.all([...a.map(x=>dene(x,x)),dene(a[0],'example.com')]);"
+                        "console.log(y.join(' '));process.exit()})()", sure=30).split()
+            gerek(len(sonuc) == len(YAPAY_ZEKA) + 1, 'yanıt okunamadı')
+        except (Dur, AttributeError) as hata:
+            return yaz(f'  yapay zekâ bağlantısı sınanamadı: {hata}')
+        kapali = [ad for ad, x in zip(YAPAY_ZEKA, sonuc) if x != 'acik']
+        yaz('  yapay zekâ bağlantısı: ' + ('AÇIK' if not kapali else 'KAPALI: ' + ', '.join(kapali))
+            + ('; başka adresler kapalı' if sonuc[-1] == 'kapali' else '. DİKKAT: listede olmayan ad da geçti, bu çıktıyı gönderin'))
 
     def yarim_isi_durdur(self):
         """Süre aşımında ya da kopan bağlantıda `compose run` ölür ama kapsayıcısı yazmayı sürdürür."""
@@ -656,7 +675,7 @@ class Kurulum:
         o anda işlenmekte olan bir satış sayıyı artırabilir, ama hiçbir kayıt kaybolmuş olamaz."""
         an = self.sql("SELECT (now() AT TIME ZONE 'UTC')::text")
         once = self.iz(an)
-        gerek(len(once[0]) == 3, 'Açık servis sayısı beklenenden farklı: ' + ', '.join(once[0]))
+        gerek(len(once[0]) == 4, 'Açık servis sayısı beklenenden farklı: ' + ', '.join(once[0]))
         self.hazirla(etiket, kapi)
         self.ac(etiket, kapi)
         sonra = self.iz(an)
@@ -708,6 +727,7 @@ class Kurulum:
         for k in self.kapsayicilar(PROJE):
             yaz(f"  {k['Name'].lstrip('/')}: {k['State']['Status']} {k['State'].get('Health', {}).get('Status', '')}")
         self.dogrula(a['IMAGE_TAG'], int(a['DENEME_PORT']))
+        self.yapay_zeka_bak()
         engel = re.findall(r'Dış bağlantı engellendi: ([^"\s\\]+)', self.dc('logs', '--no-color', 'api'))
         yaz(f'  engellenen dış bağlantı denemesi: {len(engel)}' + (' (' + ', '.join(sorted(set(engel))) + ')' if engel else ''))
 
@@ -796,19 +816,28 @@ def denetle(cfg, etiket, kapi):
     """Açılacak ayarların son hâli; biri beklenenden farklıysa hiçbir şey açılmaz."""
     gerek(cfg['name'] == PROJE, 'Proje adı farklı')
     s = cfg['services']
-    gerek(set(s) == {'postgres', 'migrate', 'api', 'web'}, 'Beklenmeyen servis')
+    # `cikis` sonradan geldi: önceki sürümün ayarına dönülürken yoktur.
+    gerek(set(s) - {'cikis'} == {'postgres', 'migrate', 'api', 'web'}, 'Beklenmeyen servis')
+    aglar = {'web': {'ic', 'disari'}, 'cikis': {'ic', 'cikis'}}
     for ad in IMAJLAR:
         gerek(s[ad]['image'] == f'{PROJE}-{ad}:{etiket}' and not s[ad].get('build'), 'İmaj farklı: ' + ad)
     for ad, sinir in BELLEK_MB.items():
+        if ad not in s:
+            continue
         gerek(int(s[ad].get('mem_limit', 0)) == int(s[ad].get('memswap_limit', 0)) == sinir * 2**20, 'Bellek sınırı farklı: ' + ad)
-        gerek(set(s[ad]['networks']) == ({'ic', 'disari'} if ad == 'web' else {'ic'}), 'Ağ farklı: ' + ad)
+        gerek(set(s[ad]['networks']) == aglar.get(ad, {'ic'}), 'Ağ farklı: ' + ad)
         gerek(not s[ad].get('network_mode') and not s[ad].get('privileged'), 'Yetki farklı: ' + ad)
         for b in s[ad].get('volumes', []):
             gerek(b['type'] == 'volume' or (ad == 'web' and b['target'] == '/etc/caddy/deneme.Caddyfile'), 'Beklenmeyen klasör: ' + ad)
     gerek(cfg['networks']['ic'].get('internal') is True, 'İç ağ dışarıya açık')
+    if 'cikis' in s:
+        c = s['cikis']
+        gerek(c['image'] == YAPI_IMAJ and not c.get('build') and not c.get('environment') and not c.get('volumes'), 'Çıkış kapısı farklı')
+        gerek(c.get('read_only') is True and c.get('cap_drop') == ['ALL'] and c.get('user') == 'node', 'Çıkış kapısının yetkisi farklı')
+        gerek(set((c['networks']['ic'] or {}).get('aliases') or ()) == set(YAPAY_ZEKA), 'Çıkış kapısının adresleri farklı')
     for tur in ('volumes', 'networks'):
         gerek(all(v.get('name', '').startswith(PROJE + '_') and not v.get('external') for v in cfg[tur].values()), 'Ortak birim ya da ağ')
-    gerek(not any(s[ad].get('ports') for ad in ('postgres', 'migrate', 'api')), 'Beklenmeyen açık kapı')
+    gerek(not any(s[ad].get('ports') for ad in s if ad != 'web'), 'Beklenmeyen açık kapı')
     p = s['web']['ports']
     gerek(len(p) == 1 and p[0].get('host_ip') == '127.0.0.1' and str(p[0]['published']) == str(kapi) and p[0]['target'] == 8080, 'Web kapısı farklı')
     api, web = s['api']['environment'], s['web']['environment']
@@ -851,7 +880,7 @@ def dockerfile(ad, metin):
     metin = re.sub(r'(?m)^FROM (\S+).*$', lambda m: m[0] + '\nLABEL ' + IZ + '\n' + ('' if m[1].startswith('caddy:') else KABUK).rstrip('\n'), metin)
     eski, yeni = {
         'api': ('NODE_OPTIONS=--max-old-space-size=8192 npm run build -w apps/api', 'cd apps/api && node --max-old-space-size=1024 deneme-derle.js && rm deneme-derle.js'),
-        'web': ('RUN npm run build -w apps/web', 'RUN NODE_OPTIONS=--max-old-space-size=1536 npm run build -w apps/web'),
+        'web': ('RUN npm run build -w apps/web', f'RUN NODE_OPTIONS=--max-old-space-size={WEB_YIGIN_MB} npm run build -w apps/web'),
     }[ad]
     gerek(metin.count(eski) == 1, 'Dockerfile beklenenden farklı: ' + ad)
     metin = metin.replace(eski, yeni)

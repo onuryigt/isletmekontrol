@@ -1,3 +1,4 @@
+import { SpotDetails, type SpotResult } from './SpotKinds';
 import { paymentCurrency } from './types';
 import { MixedCurrencyNotice } from '../../../components/MixedCurrencyNotice';
 import { Alert, Box, Button, Card, Chip, MenuItem, Stack, TextField, Typography } from '@mui/material';
@@ -15,6 +16,7 @@ import { useAccess, useSession } from '../../../lib/session';
 import { OpenList, Report, Result, wrap } from './Report';
 import { OpeningDifference } from './CountSummary';
 import { DrawerHistory } from './DrawerHistory';
+import { TillsSection } from '../../panel/pos/TillsSection';
 import { Issue, localInput, Panel, Pulse, Rules, Stats } from './types';
 
 const path = '/pos-admin/drawers';
@@ -43,6 +45,10 @@ export function PulseCard({ item }: { item: Pulse }) {
       {item.alerts.includes('POS_TILL_OPEN') && <Alert severity="warning">
         {item.tills?.some(till => till.overdue) ? translate('Kasa önceki iş gününden açık kaldı.') : translate('Kasa açık kalma süresini aştı.')}
         {item.tills?.filter(till => till.open).map(till => <div key={till.id}>{till.name} · {till.cashier}</div>)}
+      </Alert>}
+      {item.alerts.includes('POS_TILL_CASH') && <Alert severity="warning">
+        {translate('Kasada nakit birikti. Parayı bankaya ya da merkeze gönderip çıkışını yazın.')}
+        {item.tillCash && <div>{translate('Kasada {tutar} · sınır {sinir} · fazla {fazla}', { tutar: fmtMoney(item.tillCash.cash, openCurrency), sinir: fmtMoney(item.tillCash.limit, openCurrency), fazla: fmtMoney(item.tillCash.excess, openCurrency) })}</div>}
       </Alert>}
       {item.alerts.includes('POS_LONG_OPEN') && <Alert severity="warning">{translate('{n} dakikayı aşan açık adisyon var.', { n: item.staleMinutes })}</Alert>}
       {item.alerts.includes('POS_TREAT_RATE') && <Alert severity="warning">{translate('İkram oranı')} {fmtPct(item.ratio)} · {translate('Son dört hafta')} {fmtPct(item.past)}</Alert>}
@@ -145,6 +151,8 @@ export default function DrawerPanel() {
   const url = path + '/' + item?.branchId;
   const panel = useQuery({ queryKey: ['pos-kasa-ozet',accountId,url,params], enabled: !!item, queryFn: () => api.get<Panel>(url + params) });
   const data = panel.data;
+  // Tek kasalı şubede kasa adı yazılmaz; kaldırılmış kasanın eski kaydı varsa adlar yine gösterilir.
+  const manyTills = (item?.tills?.length ?? 0) > 1 || new Set(data?.sessions.map(s => s.drawerName)).size > 1;
   const save = async (kind: string, body: unknown) => {
     setError(''); setDone(false);
     try {
@@ -173,12 +181,13 @@ export default function DrawerPanel() {
         <Button onClick={() => window.print()}>{translate('Yazdır / PDF')}</Button>
       </Box>
       <PulseCard key={item.branchId} item={item}/>
+      {data && <TillsSection key={'kasalar-' + item.branchId} branchId={item.branchId} canEdit={data.manage}/>}
       {panel.error && <ErrorAlert error={panel.error}/>}
       {data && <>
         <Typography variant="h6" data-tour="f-kasa-z-kayitlar">{translate('Kasa açılışları ve Z kayıtları')}</Typography>
         {!data.sessions.length && <Alert severity="info">{translate('Bu aralıkta kasa açılmamış.')}</Alert>}
         {data.sessions.map(s => <Card key={s.id} variant="outlined" sx={{ p: 2 }}>
-          <Typography>{localInput(s.openedAt,data.stats.timezone).replace('T',' ')} · {s.openedBy} · {translate('Açılış')} {fmtMoney(s.opening, data.stats.currency ?? '')} · {s.closedBy ?? translate('Kasa açık')} · {translate(statusTitle[s.status ?? ''] ?? '')}</Typography>
+          <Typography>{s.drawerName && manyTills && <><b>{s.drawerName}</b> · </>}{localInput(s.openedAt,data.stats.timezone).replace('T',' ')} · {s.openedBy} · {translate('Açılış')} {fmtMoney(s.opening, data.stats.currency ?? '')} · {s.closedBy ?? translate('Kasa açık')} · {translate(statusTitle[s.status ?? ''] ?? '')}</Typography>
           <OpeningDifference row={s} currency={data.stats.currency ?? ''}/>
           {s.overdue && <Alert severity="warning">{translate('Kasa önceki iş gününden açık kaldı.')}</Alert>}
           {s.spotCounts?.map(row => <Box key={row.id} sx={{ ...wrap, py: 1, overflowWrap: 'anywhere' }}>
@@ -187,6 +196,11 @@ export default function DrawerPanel() {
             {row.expected != null && <span>{translate('Beklenen nakit')} {countMoney(row.expected, data.stats.currency ?? '')}</span>}
             {row.diff != null && <span>{translate('Fark')} {countMoney(row.diff, data.stats.currency ?? '')}</span>}
             {row.note && <span>{row.note}</span>}
+            <SpotDetails row={row} report={row.expected != null} currency={data.stats.currency ?? ''} timezone={data.stats.timezone}
+              decide={data.spotCountsToDecide?.includes(row.id) ? async body => {
+                try { return await api.post<SpotResult>(url + '/spot-counts/' + row.id + '/decision', body); }
+                finally { await panel.refetch(); }
+              } : undefined}/>
           </Box>)}
           {s.snapshot?.receipts === 0 && <Chip label={translate('Satış yapılmadı')} />}
           {s.snapshot && canAny(access, CLOSING_READERS) && <ClosingLink branchId={item.branchId} businessDate={s.businessDate} />}

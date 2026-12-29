@@ -8,6 +8,6 @@ const dict: Record<string, string> = {
   "Seçili işletme": "Ausgewählter Betrieb",
   "Tek para birimi içeren bir işletme, şube veya tarih aralığı seçin.": "Wählen Sie einen Betrieb, eine Filiale oder einen Zeitraum mit nur einer Währung.",
   "Tek toplam için şube seçin.": "Wählen Sie eine Filiale für eine Gesamtsumme.",
-  "{old} → {next}. Eski satışlar eski para biriminde kalır. Tutarlar çevrilmez. İki dönemi kapsayan raporlarda tek toplam gösterilmez.": "{old} → {next}. Frühere Verkäufe behalten ihre ursprüngliche Währung. Beträge werden nicht umgerechnet. Berichte über beide Zeiträume zeigen keine gemeinsame Summe."
+  "{old} → {next}. Eski satışlar eski para biriminde kalır. Tutarlar çevrilmez. İki dönemi kapsayan raporlarda tek toplam gösterilmez. Tanımlı döviz kurları kapanır; yeniden girmeniz gerekir.": "{old} → {next}. Frühere Verkäufe behalten ihre ursprüngliche Währung. Beträge werden nicht umgerechnet. Berichte über beide Zeiträume zeigen keine gemeinsame Summe. Hinterlegte Wechselkurse werden deaktiviert und müssen neu eingegeben werden."
 };
 export default dict;

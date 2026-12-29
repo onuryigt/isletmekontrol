@@ -36,14 +36,18 @@ import { useState } from 'react';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { StatusBadge } from '../../../components/ui';
 import { useAccountMutation } from '../../../lib/queries';
-import { fmtQty, type NamedItem, parseQty, STOCK_INVALIDATE, type StockUnit, type UnitFamily, useCategories, useStockMeta, useUnits, useWarehouses, useWasteReasons, type Warehouse } from '../../../lib/stock';
+import { fmtQty, type NamedItem, type NamedList, parseQty, STOCK_INVALIDATE, type StockUnit, type UnitFamily, useCategories, useStockMeta, useUnits, useWarehouses, useWasteReasons, type Warehouse } from '../../../lib/stock';
 import { BranchSelect, BusinessSelect, branchLabel, numCell, type StockScope, useStockScope, useUrlParam } from './common';
+import { ApiError } from '../../../api/client';
+import { groupIndent, groupTree, moveSibling, parentOptions, useProductLists } from '../../../lib/productLists';
+import { ListsTab } from './ListsTab';
 import { t as translate, tx } from '../../../i18n';
 
 const TABS = [
   { key: 'depolar', label: tx('Depolar') },
   { key: 'birimler', label: tx('Birimler') },
   { key: 'kategoriler', label: tx('Kategoriler') },
+  { key: 'listeler', label: tx('Hazır listeler') },
   { key: 'nedenler', label: tx('Zayi nedenleri') },
 ] as const;
 
@@ -363,21 +367,35 @@ function UnitsTab() {
 
 // --- Kategoriler ve zayi nedenleri ---
 
-function NamedDialog({ item, kind, businessId, onClose }: { item: NamedItem | null; kind: 'categories' | 'waste-reasons'; businessId: string; onClose(): void }) {
+function NamedDialog({ item, kind, businessId, data, onClose }: { item: NamedItem | null; kind: 'categories' | 'waste-reasons'; businessId: string; data?: NamedList; onClose(): void }) {
   const [name, setName] = useState(item?.name ?? '');
+  const [parentId, setParentId] = useState(item?.parentId ?? '');
+  const parents = data?.maxDepth ? parentOptions(data.items, item, data.maxDepth) : [];
+  // Üst grup yalnız sunucu biliyorsa ve değiştiyse gönderilir.
+  const parent = data?.maxDepth && parentId !== (item?.parentId ?? '') ? { parentId: parentId || null } : {};
   const save = useAccountMutation((api, body: Record<string, unknown>) => (item ? api.patch(`/stock/${kind}/${item.id}`, body) : api.post(`/stock/${kind}`, body)), STOCK_INVALIDATE);
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>{item ? (kind === 'categories' ? translate('Kategori adını değiştir') : translate('Zayi nedeni adını değiştir')) : kind === 'categories' ? translate('Kategori ekle') : translate('Zayi nedeni ekle')}</DialogTitle>
+      <DialogTitle>{item ? (kind === 'categories' ? data?.maxDepth ? translate('Kategoriyi düzenle') : translate('Kategori adını değiştir') : translate('Zayi nedeni adını değiştir')) : kind === 'categories' ? translate('Kategori ekle') : translate('Zayi nedeni ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <TextField size="small" label={kind === 'categories' ? translate('Kategori adı') : translate('Zayi nedeni adı')} value={name} onChange={(e) => setName(e.target.value)} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 60 } }} />
+          {(parents.length > 0 || !!parentId) && (
+            <TextField select size="small" label={translate('Üst grup')} value={parents.some((p) => p.id === parentId) ? parentId : ''} onChange={(e) => setParentId(e.target.value)} fullWidth helperText={translate('Üst grubu seçince altındaki bütün ürünler listelenir.')}>
+              <MenuItem value="">{translate('Yok, en üstte')}</MenuItem>
+              {parents.map((p) => (
+                <MenuItem key={p.id} value={p.id} sx={groupIndent(p.level)}>
+                  {p.name}
+                </MenuItem>
+              ))}
+            </TextField>
+          )}
           <ErrorAlert error={save.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{translate('Vazgeç')}</Button>
-        <Button variant="contained" disabled={save.isPending || !name.trim()} onClick={() => save.mutate(item ? { name: name.trim() } : { businessId, name: name.trim() }, { onSuccess: onClose })}>
+        <Button variant="contained" disabled={save.isPending || !name.trim()} onClick={() => save.mutate(item ? { name: name.trim(), ...parent } : { businessId, name: name.trim(), ...parent }, { onSuccess: onClose })}>
           {translate('Kaydet')}
         </Button>
       </DialogActions>
@@ -397,12 +415,8 @@ function NamedTab({ scope, kind }: { scope: StockScope; kind: 'categories' | 'wa
   const data = list.data;
   const active = (data?.items ?? []).filter((i) => !i.archived);
   const move = (item: NamedItem, by: -1 | 1) => {
-    const ids = active.map((i) => i.id);
-    const at = ids.indexOf(item.id);
-    const to = at + by;
-    if (at < 0 || to < 0 || to >= ids.length) return;
-    [ids[at], ids[to]] = [ids[to], ids[at]];
-    reorder.mutate(ids);
+    const ids = moveSibling(active, item.id, by);
+    if (ids) reorder.mutate(ids);
   };
   return (
     <>
@@ -439,12 +453,17 @@ function NamedTab({ scope, kind }: { scope: StockScope; kind: 'categories' | 'wa
                 </TableRow>
               </TableHead>
               <TableBody>
-                {data.items.map((item) => (
+                {groupTree(data.items).map((item) => (
                   <TableRow key={item.id} hover>
-                    <TableCell>{item.name}</TableCell>
+                    <TableCell sx={groupIndent(item.level)}>{item.name}</TableCell>
                     <TableCell>{item.archived ? <StatusBadge status="locked" label={translate('Arşivli')} /> : <StatusBadge status="ontrack" label={translate('Açık')} />}</TableCell>
                     <TableCell align="right" sx={numCell}>
                       {fmtQty((kind === 'categories' ? item.productCount : item.wasteCount) ?? 0)}
+                      {(item.totalProductCount ?? 0) > (item.productCount ?? 0) && (
+                        <Typography variant="caption" color="text.secondary" component="p">
+                          {translate('altındakilerle {n}', { n: fmtQty(item.totalProductCount!) })}
+                        </Typography>
+                      )}
                     </TableCell>
                     <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                       {data.canManage && !item.archived && (
@@ -453,14 +472,14 @@ function NamedTab({ scope, kind }: { scope: StockScope; kind: 'categories' | 'wa
                             <>
                               <Tooltip title={translate('Yukarı taşı')}>
                                 <span>
-                                  <IconButton size="small" aria-label={translate('{name}: yukarı taşı', { name: item.name })} disabled={reorder.isPending || active[0]?.id === item.id} onClick={() => move(item, -1)}>
+                                  <IconButton size="small" aria-label={translate('{name}: yukarı taşı', { name: item.name })} disabled={reorder.isPending || !moveSibling(active, item.id, -1)} onClick={() => move(item, -1)}>
                                     <ArrowUpwardIcon fontSize="inherit" />
                                   </IconButton>
                                 </span>
                               </Tooltip>
                               <Tooltip title={translate('Aşağı taşı')}>
                                 <span>
-                                  <IconButton size="small" aria-label={translate('{name}: aşağı taşı', { name: item.name })} disabled={reorder.isPending || active[active.length - 1]?.id === item.id} onClick={() => move(item, 1)}>
+                                  <IconButton size="small" aria-label={translate('{name}: aşağı taşı', { name: item.name })} disabled={reorder.isPending || !moveSibling(active, item.id, 1)} onClick={() => move(item, 1)}>
                                     <ArrowDownwardIcon fontSize="inherit" />
                                   </IconButton>
                                 </span>
@@ -487,7 +506,7 @@ function NamedTab({ scope, kind }: { scope: StockScope; kind: 'categories' | 'wa
             </Table>
           </TableContainer>
         ))}
-      {editing && scope.businessId && <NamedDialog item={editing === 'new' ? null : editing} kind={kind} businessId={scope.businessId} onClose={() => setEditing(null)} />}
+      {editing && scope.businessId && <NamedDialog item={editing === 'new' ? null : editing} kind={kind} businessId={scope.businessId} data={data} onClose={() => setEditing(null)} />}
       {confirm && (
         <ConfirmDialog
           open
@@ -517,12 +536,15 @@ function NamedTab({ scope, kind }: { scope: StockScope; kind: 'categories' | 'wa
 export function StockSettingsPage() {
   const scope = useStockScope();
   const [tabRaw, setTab] = useUrlParam('sekme', 'depolar');
-  const tab = TABS.some((t) => t.key === tabRaw) ? tabRaw : 'depolar';
+  // Eski sunucu hazır listeyi bilmez (404); sekme o zaman gösterilmez.
+  const listError = useProductLists(scope.businessId).error;
+  const tabs = listError instanceof ApiError && listError.status === 404 ? TABS.filter((x) => x.key !== 'listeler') : TABS;
+  const tab = tabs.some((t) => t.key === tabRaw) ? tabRaw : 'depolar';
   return (
     <>
-      <PageHeader title={translate('Stok tanımları')} subtitle={translate('Depolar, birimler, stok kategorileri ve zayi nedenleri.')} />
+      <PageHeader title={translate('Stok tanımları')} subtitle={translate('Depolar, birimler, stok kategorileri, hazır listeler ve zayi nedenleri.')} />
       <Tabs data-tour="stok-tanim-sekmeler" value={tab} onChange={(_, v: string) => setTab(v)} sx={{ mb: 2 }} variant="scrollable" allowScrollButtonsMobile aria-label={translate('Stok tanımları')}>
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <Tab key={t.key} value={t.key} label={translate(t.label)} />
         ))}
       </Tabs>
@@ -530,6 +552,7 @@ export function StockSettingsPage() {
       {tab === 'depolar' && <WarehousesTab scope={scope} />}
       {tab === 'birimler' && <UnitsTab />}
       {tab === 'kategoriler' && <NamedTab scope={scope} kind="categories" />}
+      {tab === 'listeler' && <ListsTab scope={scope} />}
       {tab === 'nedenler' && <NamedTab scope={scope} kind="waste-reasons" />}
     </>
   );

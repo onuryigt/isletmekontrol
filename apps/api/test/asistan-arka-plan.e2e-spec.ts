@@ -350,9 +350,12 @@ describe('arka planda yanıtlanan asistan sorusu', () => {
       ['Derin yanıt.', 3, one.credits + two.credits],
     ]);
     expect(conv).toMatchObject({ creditsUsed: one.credits + two.credits, effort: 'high' });
+    // Sohbet sonradan açılınca da yanıt yeniden denenebilir: işinin kimliği yanındadır.
+    expect(conv.messages.map((m: any) => m.runId)).toEqual([null, second.id, third.id]);
+    expect(two.answer.runId).toBe(third.id);
     // Ekranın beklediği yanıt tek denemedir.
     const direct = (await api().post('/ai/ask').send({ text: 'Doğrudan' }).expect(200)).body;
-    expect(direct.messages[1]).toMatchObject({ attempts: 1, totalCredits: direct.credits });
+    expect(direct.messages[1]).toMatchObject({ attempts: 1, totalCredits: direct.credits, runId: null });
   });
 
   it('yanıt görülmeden okunmamış sayılır, sohbet açılınca sıfırlanır; kişinin sorusu sayılmaz', async () => {

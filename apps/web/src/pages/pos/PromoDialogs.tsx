@@ -18,6 +18,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
+import { useItemCurrency } from './itemCurrency';
 import type { ManualPromotion, Ticket, TicketCommand } from '../../lib/pos';
 import { t as translate } from '../../i18n';
 import { opsErrorText } from '../../lib/posTicketOps';
@@ -32,10 +33,11 @@ const endText = (iso: string | null, timeZone = 'Europe/Istanbul') => {
 
 /** Kampanya satırı: ad, açıklama, indirim ya da neden. */
 function PromoRow({ p, action, disabled, busy, onAction, autoFocus }: { p: ManualPromotion; action: string; disabled?: boolean; busy?: boolean; onAction(): void; autoFocus?: boolean }) {
+  const currency = useItemCurrency();
   const ds = useDs();
   const ring = useFocusRing();
   const ok = p.eligible !== false;
-  const effect = p.eligible && p.amount > 0 ? `−${fmtMoney(p.amount)}` : null;
+  const effect = p.eligible && p.amount > 0 ? `−${fmtMoney(p.amount, currency)}` : null;
   const why = !ok ? moneyText(p.reason ?? 'Koşul sağlanmadı.') : null;
   return (
     <Box component="li" sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5, p: 1.25, borderRadius: '12px', border: `1px solid ${ds.line2}`, bgcolor: p.selected ? ds.goodSoft : ds.surface, opacity: disabled && !p.selected ? 0.6 : 1 }}>
@@ -98,6 +100,7 @@ export function PromoDialog({
   offline?: boolean;
   onClose(): void;
 }) {
+  const currency = useItemCurrency();
   const ds = useDs();
   const titleId = useId();
   const [list, setList] = useState<ManualPromotion[] | null>(null);
@@ -169,7 +172,7 @@ export function PromoDialog({
       </DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-          {ticket.tableName ? `${ticket.tableName} · ` : ''}#{ticket.number} · {fmtMoney(ticket.total)}. Otomatik kampanyalar kendiliğinden uygulanır; burada elle seçilenler ve kuponlar var.
+          {ticket.tableName ? `${ticket.tableName} · ` : ''}#{ticket.number} · {fmtMoney(ticket.total, currency)}. Otomatik kampanyalar kendiliğinden uygulanır; burada elle seçilenler ve kuponlar var.
         </Typography>
         <Box role="status" aria-live="polite" sx={srOnly}>
           {said}
@@ -302,6 +305,7 @@ export function CampaignChoiceDialog({
   onPick(p: ManualPromotion): Promise<void>;
   onSkip(): void;
 }) {
+  const currency = useItemCurrency();
   const ds = useDs();
   const ring = useFocusRing();
   const titleId = useId();
@@ -342,7 +346,7 @@ export function CampaignChoiceDialog({
                   autoFocus={i === 0}
                   disabled={!!busy}
                   onClick={() => void pick(p)}
-                  aria-label={`${p.name}${p.eligible && p.amount > 0 ? `, −${fmtMoney(p.amount)}` : ''}${!ok ? `, şimdilik uygulanmıyor: ${p.reason ?? 'koşul sağlanmadı'}` : ''}`}
+                  aria-label={`${p.name}${p.eligible && p.amount > 0 ? `, −${fmtMoney(p.amount, currency)}` : ''}${!ok ? `, şimdilik uygulanmıyor: ${p.reason ?? 'koşul sağlanmadı'}` : ''}`}
                   sx={{ width: '100%', display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-start', textAlign: 'left', gap: 1.5, p: 1.5, minHeight: 64, borderRadius: '12px', border: `2px solid ${ok ? ds.accent : ds.line2}`, bgcolor: ok ? ds.accentSoft : ds.surface, ...ring }}
                 >
                   <SellOutlinedIcon sx={{ color: ok ? ds.accent : ds.ink3 }} aria-hidden />
@@ -363,7 +367,7 @@ export function CampaignChoiceDialog({
                     <CircularProgress size={20} aria-label="Gönderiliyor" />
                   ) : p.eligible && p.amount > 0 ? (
                     <Typography fontWeight={700} sx={{ color: ds.good, fontVariantNumeric: 'tabular-nums' }}>
-                      −{fmtMoney(p.amount)}
+                      −{fmtMoney(p.amount, currency)}
                     </Typography>
                   ) : null}
                 </ButtonBase>

@@ -9,6 +9,7 @@ import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
 import { useSession } from './session';
 import { stockQs, type UnitFamily } from './stock';
 import { STOCK2_INVALIDATE } from './stock2';
+import type { CatalogOrder, RequestPricing, Violation } from './requestRules';
 import { t, tx } from '../i18n';
 
 export type RequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'PARTIAL' | 'SHIPPED' | 'RECEIVED';
@@ -44,6 +45,8 @@ export interface RequestCan {
   revert: boolean;
   ship: boolean;
   merge: boolean;
+  archive?: boolean;
+  unarchive?: boolean;
 }
 
 export interface RequestTransferRef {
@@ -58,6 +61,8 @@ export interface RequestView {
   documentNo: string;
   status: RequestStatus;
   statusLabel: string;
+  /** Sevklerinden en az biri hazırlanıyor, henüz gönderilmedi. */
+  preparing?: boolean;
   createdAt: string;
   neededDate: string | null;
   branchId: string;
@@ -81,6 +86,9 @@ export interface RequestView {
   lineCount: number;
   role: RequestRole;
   can: RequestCan;
+  ruleWarningCount?: number;
+  archivedAt?: string | null;
+  archivedByName?: string | null;
 }
 
 export interface RequestList {
@@ -90,6 +98,8 @@ export interface RequestList {
   total: { count: number; pending: number; approved: number; partial?: number; shipped: number };
   canCreate: boolean;
   canSupply: boolean;
+  /** Sipariş kuralı yazabilir; anahtar hiç gelmezse sunucu kuralları, tutarı ve arşivi bilmez. */
+  canManageRules?: boolean;
 }
 
 export interface RequestLine {
@@ -108,11 +118,25 @@ export interface RequestLine {
   /** Tedarik deposundaki mevcut, stok birimiyle. */
   available: number;
   note: string | null;
+  /** Bu talep gidince kalacak; eksi olabilir, kapanmış talepte null. */
+  stockAfter?: number | null;
+  /** Aynı depodan onaylanıp gitmemiş öteki talepler; yalnız tedarik eden görür. */
+  reserved?: number | null;
+  stockAfterReserved?: number | null;
+  /** Satır biriminin stok birimi karşılığı. */
+  stockRatio?: number;
+  unitPrice?: number | null;
+  lineTotal?: number | null;
 }
 
 export interface RequestDetail extends RequestView {
   merged: { id: string; documentNo: string }[];
   lines: RequestLine[];
+  ruleWarnings?: Violation[];
+  pricing?: RequestPricing | null;
+  /** Eksiği taşıyan taslak ve bu talebin geldiği belge. */
+  nextShipment?: { id: string; documentNo: string; status: RequestStatus } | null;
+  carriedFrom?: { type: 'REQUEST' | 'TRANSFER'; id: string; documentNo: string } | null;
 }
 
 export interface RequestSource {
@@ -139,6 +163,10 @@ export interface CatalogProduct {
   stockUnit: string;
   family: UnitFamily;
   available: number;
+  /** Koli katı, stok birimiyle. */
+  packQuantity?: number | null;
+  /** `unitId` birimiyle; kişi maliyet görmüyorsa null. */
+  unitPrice?: number | null;
 }
 
 export interface CatalogUnit {
@@ -151,6 +179,8 @@ export interface CatalogUnit {
 export interface RequestCatalog {
   items: CatalogProduct[];
   units: CatalogUnit[];
+  order?: CatalogOrder | null;
+  pricesCurrency?: string;
 }
 
 export interface ShipResult {
@@ -191,6 +221,7 @@ export interface RequestFilter {
   status?: string;
   warehouseId?: string;
   q?: string;
+  archived?: boolean;
 }
 
 export interface DemandFilter {
@@ -213,17 +244,23 @@ export interface RequestCreateBody {
   neededDate?: string;
   note?: string;
   lines: RequestLineInput[];
+  /** `false`: uyarı varsa kaydetmeden sorulur. */
+  confirmRules?: boolean;
 }
 
 export interface RequestUpdateBody {
   neededDate?: string;
   note?: string;
   lines: RequestLineInput[];
+  /** `false`: uyarı varsa kaydetmeden sorulur. */
+  confirmRules?: boolean;
 }
 
 export interface ApproveBody {
   lines?: { lineId: string; approvedQuantity: number }[];
   note?: string;
+  /** Düşürülen miktar sevke hazır yeni taslak olur. */
+  deferShortage?: boolean;
 }
 
 export interface ShipBody {
@@ -232,7 +269,14 @@ export interface ShipBody {
   note?: string;
   force?: boolean;
   /** Kısmi sevk: satır başına şimdi gönderilecek miktar (satırın birimiyle). */
-  lines?: { lineId: string; quantity: number; shippedBefore: number }[];
+  lines?: { lineId: string; quantity: number; shippedBefore: number; lots?: { lotId: string; quantity: number }[] }[];
+  /** `false`: son kullanması yakın partide sunucu önce sorar (409 `LOT_SHORT_LIFE`). */
+  confirmShortLife?: boolean;
+  prepare?: boolean;
+  plannedAt?: string | null;
+  vehicle?: string | null;
+  route?: string | null;
+  sourceDecides?: boolean;
 }
 
 /** Sayfayı açabilen izinler. */
@@ -250,7 +294,7 @@ export const requestPaths = {
   export: (f: RequestFilter) => `${BASE}/export${stockQs(f)}`,
   detail: (id: string) => `${BASE}/${id}`,
   sources: (warehouseId: string) => `${BASE}/sources${stockQs({ warehouseId })}`,
-  catalog: (supplyWarehouseId: string) => `${BASE}/catalog${stockQs({ supplyWarehouseId })}`,
+  catalog: (supplyWarehouseId: string, warehouseId?: string) => `${BASE}/catalog${stockQs({ supplyWarehouseId, warehouseId })}`,
   demands: (f: DemandFilter) => `${BASE}/pending-demands${stockQs({ ...f, includePending: f.includePending === undefined ? undefined : String(f.includePending) })}`,
   demandsExport: (f: DemandFilter) => `${BASE}/pending-demands/export${stockQs({ ...f, includePending: f.includePending === undefined ? undefined : String(f.includePending) })}`,
 };
@@ -280,7 +324,7 @@ export function useProductRequestDetails(ids: string[], enabled = true) {
 
 export const useProductRequest = (id: string | null) => useQ<RequestDetail>('stock-request', requestPaths.detail(id ?? ''), !!id);
 export const useRequestSources = (warehouseId: string) => useQ<{ items: RequestSource[] }>('stock-request-sources', requestPaths.sources(warehouseId), !!warehouseId);
-export const useRequestCatalog = (supplyWarehouseId: string) => useQ<RequestCatalog>('stock-request-catalog', requestPaths.catalog(supplyWarehouseId), !!supplyWarehouseId);
+export const useRequestCatalog = (supplyWarehouseId: string, warehouseId?: string) => useQ<RequestCatalog>('stock-request-catalog', requestPaths.catalog(supplyWarehouseId, warehouseId), !!supplyWarehouseId);
 export const usePendingDemands = (f: DemandFilter, enabled = true) => useQ<PendingDemandList>('stock-request-demands', requestPaths.demands(f), enabled, true);
 
 type Api = ReturnType<typeof useSession>['api'];
@@ -294,6 +338,7 @@ export const requestApi = {
   revert: (api: Api, id: string) => api.post<RequestDetail>(`${BASE}/${id}/revert`, {}),
   cancel: (api: Api, id: string, note?: string) => api.post<RequestDetail>(`${BASE}/${id}/cancel`, note ? { note } : {}),
   merge: (api: Api, ids: string[]) => api.post<RequestDetail>(`${BASE}/merge`, { ids }),
+  archive: (api: Api, ids: string[], archived: boolean) => api.post<{ ids: string[] }>(`${BASE}/${archived ? 'archive' : 'unarchive'}`, { ids }),
   ship: (api: Api, body: ShipBody) => api.post<ShipResult>(`${BASE}/ship`, body),
 };
 

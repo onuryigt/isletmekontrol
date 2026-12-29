@@ -10,7 +10,7 @@ import { hasBranches } from '../../lib/businessModel';
 import type { AccountModule } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { fmtMoney, fmtMoneyWhole } from '../../lib/format';
-import { categoryOfSlug, MODULE_CATEGORIES, MODULE_LABEL, type ModuleKey } from '../../lib/modules';
+import { categoryOfSlug, isStandardModule, MODULE_CATEGORIES, MODULE_LABEL, type ModuleKey } from '../../lib/modules';
 import { can } from '../../lib/permissions';
 import { useModules } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
@@ -23,6 +23,10 @@ export const BILLING_PATH = '/panel/abonelik';
 const OFF_TEXT: Record<string, string> = {
   SALES:
     tx('Bu modülün ekranları menüden kalkar, kasa bağlantıları satış göndermeyi durdurur, ciro uyarıları gitmez. Satış verileri silinmez; modülü yeniden açınca kaldığı yerden görünür.'),
+  POS: tx('Satış ekranı, masalar, ödeme ve kasa kapanır; bağlı terminaller satış yapamaz. Adisyonlar ve satış kayıtları silinmez; modülü yeniden açınca kaldığı yerden görünür.'),
+  QR: tx('Müşteriler QR menüyü açamaz, kiosktan ve telefondan sipariş verilemez. Menü görünümü, masa kodları ve raporlar silinmez.'),
+  CHANNELS: tx('Yemek platformlarından yeni sipariş alınmaz. Kendi paket servisiniz çalışmayı sürdürür; bağlantı ayarları ve eski siparişler silinmez.'),
+  RESERVATION: tx('Yeni rezervasyon açılamaz ve rezervasyon listesi görünmez. Kayıtlı rezervasyonlar silinmez.'),
   BONUS: tx('Prim ve hedef ekranları menüden kalkar, personel Primim ekranını göremez. Kurallar ve geçmiş hakedişler silinmez.'),
   POS_HUB: tx('Kasa bağlantıları satış çekmeyi durdurur. Eşlemeler ve geçmiş kayıtlar silinmez.'),
   FINANCE:
@@ -42,6 +46,7 @@ export function moduleStatus(m: AccountModule): Status {
   // Eski sunucu bu alanları göndermez: o zaman her modül açılabilir sayılır.
   const available = m.available ?? true;
   if (!available) return { label: translate('Paketinizde yok'), color: 'default' };
+  if (isStandardModule(m)) return { label: translate('Standart abonelikte'), color: 'success' };
   if (m.basis === 'SUBSCRIPTION' || m.purchased) return { label: translate('Aboneliğinizde'), color: 'success' };
   if (m.basis === 'TRIAL') return { label: translate('Denemede açık'), color: 'info' };
   return { label: m.enabled ? translate('Açık|anahtar') : translate('Kapalı|anahtar'), color: m.enabled ? 'success' : 'default' };
@@ -127,7 +132,7 @@ function AccountModules() {
 
   const all = modules.data ?? [];
   const trial = all.some((m) => m.basis === 'TRIAL');
-  const subscribed = all.some((m) => m.basis === 'SUBSCRIPTION');
+  const subscribed = all.some((m) => !isStandardModule(m) && m.basis === 'SUBSCRIPTION');
   const counts = MODULE_CATEGORIES.map((c) => ({ ...c, count: all.filter((m) => m.category === c.key).length })).filter((c) => c.count > 0);
   const list = all.filter(m => (!category || m.category === category.key) &&
     matchesModule(term, m.label, m.key, m.description, m.categoryLabel ?? ''));
@@ -200,7 +205,7 @@ function AccountModules() {
                         <Typography color="text.secondary" sx={{ mt: 0.5 }}>
                           {m.description}
                         </Typography>
-                        {typeof m.monthlyPerBranchKurus === 'number' && (
+                        {!isStandardModule(m) && typeof m.monthlyPerBranchKurus === 'number' && (
                           <Typography variant="body2" sx={{ mt: 1, fontWeight: 600 }}>
                             {translate('Şube başına aylık {tutar} + KDV', { tutar: (m.monthlyPerBranchKurus % 100 ? fmtMoney : fmtMoneyWhole)(m.monthlyPerBranchKurus) })}
                           </Typography>

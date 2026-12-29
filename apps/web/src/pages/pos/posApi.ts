@@ -32,7 +32,42 @@ export interface TerminalWork {
 }
 export interface LoginQr { token: string; svg: string; expiresAt: string }
 
+// İki menü de aynı terminalin fiyat desteğini günceller.
+const TERMINAL_MENU = '/pos/menu/terminal?areaPrices=1&typePrices=1';
+
 const NO_ACCOUNT = { account: false } as const;
+
+export interface GiftEntry {
+  id: string; kind: string; kindLabel: string; amount: number; balanceAfter: number;
+  method: string | null; methodLabel: string | null; createdAt: string; reversed?: boolean;
+}
+export interface GiftView {
+  cashLimit?: { mode: 'WARN' | 'BLOCK'; limit: number; cashTotal: number; over: number };
+  card: {
+    id: string; number: string; groupName: string; balance: number; state: string;
+    usable: boolean; validHere: boolean; smsRequired: boolean; phoneEnd: string | null;
+    canLoad: boolean; canReverse: boolean; dailyAmount: number | null;
+  };
+  entries: GiftEntry[];
+  duplicate?: boolean;
+  entryId?: string;
+}
+export type GiftLoadStatus = { recorded: false } | {
+  recorded: true; cardId: string; amount: number; method: string; reversed: boolean;
+};
+export interface GiftLoad {
+  clientRequestId: string; sessionId: string; amount: number; method: 'CASH' | 'CARD';
+}
+
+export interface WasteBody {
+  clientOpId: string;
+  items: (import('../../lib/pos').UnitSelection & { menuItemId: string; quantity: number; unitPrice?: number })[];
+  reason?: string;
+  reasonNote: string | null;
+}
+export interface LooseRefundBody extends WasteBody { methodId: string; amount: number; restock: boolean }
+export interface LooseRefundReceipt { ticketId: string; number: number; refundId: string; amount: number; restock: boolean; duplicate: boolean; payments: { methodId: string; amount: number; status: string }[] }
+export interface WasteReceipt { ticketId: string; number: number; amount: number; count: number; undoUntil: string; duplicate: boolean }
 
 export interface PosApiDeps {
   fetchImpl?: typeof fetch;
@@ -62,6 +97,11 @@ export function createPosApi(deps: PosApiDeps) {
       get: <T>(id: string) => api.get<T>('/pos/terminal/fiscal/' + id, staff()),
       post: <T>(path: string, body: unknown) => api.post<T>('/pos/terminal/fiscal/' + path, body, staff()),
     },
+    reservationSeat: {
+      read: (id: string) => api.get<import('./ReservationSeat').Booking>('/pos/terminal/reservations/' + encodeURIComponent(id), staff()),
+      seat: (id: string, body: import('./ReservationSeat').SeatRequest) =>
+        api.post<import('./ReservationSeat').Booking>('/pos/terminal/reservations/' + encodeURIComponent(id) + '/seat', body, staff()),
+    },
     drawer: {
       get: <T>(path: string) => api.get<T>('/pos' + path, staff()),
       post: <T>(path: string, body: unknown) => api.post<T>('/pos' + path, body, staff()),
@@ -81,7 +121,7 @@ export function createPosApi(deps: PosApiDeps) {
     delivery: {
       get: <T>(path: string) => api.get<T>('/pos/terminal/delivery' + path, staff()),
       post: <T>(path: string, body: unknown) => api.post<T>('/pos/terminal/delivery' + path, body, staff()),
-      menu: (channel: string) => api.get<SalePackage>('/pos/menu/terminal?channel=' + encodeURIComponent(channel), staff()),
+      menu: (channel: string) => api.get<SalePackage>(TERMINAL_MENU + '&channel=' + encodeURIComponent(channel), staff()),
     },
     logout: () => api.post('/pos/terminal/logout', {}, staff()),
     qr: () => api.post<LoginQr>('/pos/terminal/qr', {}, NO_ACCOUNT),
@@ -114,7 +154,7 @@ export function createPosApi(deps: PosApiDeps) {
       ? { ...NO_ACCOUNT, headers: { 'X-Pos-Account-Id': accountId } } : NO_ACCOUNT),
     login: (membershipId: string, pin: string) => api.post<StaffSession>('/pos/session', { membershipId, pin }, NO_ACCOUNT),
     checkSession: () => api.get<unknown>('/pos/session', staff()),
-    menu: () => api.get<SalePackage>('/pos/menu/terminal', staff()),
+    menu: () => api.get<SalePackage>(TERMINAL_MENU, staff()),
     openTicket: (clientOpId: string) => api.post<TicketResult>('/pos/tickets', { clientOpId }, staff()),
     countOpenTickets: () => api.get<{ count: number }>('/pos/tickets/count?view=OPEN', staff()),
     listTickets: (view: 'OPEN' | 'RECENT', page?: { q: string; sort: 'NEWEST' | 'OLDEST' | 'TOTAL_DESC' | 'TOTAL_ASC'; skip: number }) => {
@@ -183,6 +223,12 @@ export function createPosApi(deps: PosApiDeps) {
     receipt: (id: string) => api.get<ReceiptDetail>(`/pos/receipts/${encodeURIComponent(id)}`, staff()),
     // ---- POS-4 ----
     /** Sebepler, indirim türleri, politika, onay kuralları ve kişinin yetki bayrakları. */
+    looseRefund: (body: LooseRefundBody, approval?: { membershipId: string; pin: string }) =>
+      api.post<LooseRefundReceipt>('/pos/loose-refunds', { ...body, approval }, staff()),
+    waste: (body: WasteBody, approval?: { membershipId: string; pin: string }) =>
+      api.post<WasteReceipt>('/pos/waste', { ...body, approval }, staff()),
+    undoWaste: (ticketId: string, clientOpId: string) =>
+      api.post<{ ticketId: string; duplicate: boolean }>('/pos/waste/' + encodeURIComponent(ticketId) + '/undo', { clientOpId }, staff()),
     ops: () => api.get<TerminalOps>('/pos/terminal/ops', staff()),
     /** İşlemi onaylayabilecek kişiler (PIN'i olan, POS_APPROVE ve işlemin yetkisi olan). */
     approvers: (action: ApprovalAction | 'PAYMENT_ABANDONED' | 'CHARGE_RECORD') => api.get<Approver[]>(`/pos/terminal/approvers?action=${encodeURIComponent(action)}`, staff()),
@@ -192,13 +238,29 @@ export function createPosApi(deps: PosApiDeps) {
     pendingPayments: () => api.get<unknown>('/pos/payments/pending', staff()),
     /** Anlaşmalı şirket çalışanı: kod gövdede (URL'de değil). */
     corporateLookup: (body: { code: string; ticketId?: string; amount?: number }) => api.post<CorporateLookup>('/pos/corporate/lookup', body, staff()),
+    giftLookup: (number: string) => api.post<GiftView>('/pos/gift-cards/lookup', { number }, staff()),
+    giftLoadStatus: (id: string) => api.get<GiftLoadStatus>('/pos/gift-cards/loads/' + encodeURIComponent(id), staff()),
+    giftLoad: (id: string, body: GiftLoad) => api.post<GiftView>('/pos/gift-cards/' + encodeURIComponent(id) + '/load', body, staff()),
+    giftReverse: (id: string, body: { sessionId: string; reason: string }) =>
+      api.post<GiftView>('/pos/gift-cards/loads/' + encodeURIComponent(id) + '/reverse', body, staff()),
+    giftCode: (id: string) => api.post<{ sent: boolean; expiresInSeconds: number }>(
+      '/pos/gift-cards/' + encodeURIComponent(id) + '/code', {}, staff()),
     pickAccounts: (q: string) => api.get<unknown>(`/pos/accounts/pick?q=${encodeURIComponent(q)}`, staff()),
     accounts: (q: string, initial = '') => api.get<unknown>(`/pos/accounts?q=${encodeURIComponent(q)}${initial ? '&initial=' + encodeURIComponent(initial) : ''}`, staff()),
     account: (id: string) => api.get<unknown>(`/pos/accounts/${encodeURIComponent(id)}`, staff()),
     createAccount: (body: { name: string; surname: string; phone: string }) => api.post<unknown>('/pos/accounts', body, staff()),
     topUp: (id: string, amount: number) => api.post<{ id: string; qr: string; amount: number; status: string }>('/pos/accounts/' + encodeURIComponent(id) + '/top-up', { amount }, staff()),
     topUpStatus: (id: string) => api.get<{ status: string }>('/pos/balance-requests/' + encodeURIComponent(id), staff()),
-    collect: (id: string, body: { amount: number; discount?: number; method: string; note?: string }) => api.post<unknown>(`/pos/accounts/${encodeURIComponent(id)}/collect`, body, staff()),
+    matchAccount: (id: string, body: { tickets?: string[] }) => api.post<{ matched: number }>(
+      `/pos/accounts/${encodeURIComponent(id)}/match`, body, staff()),
+    openAccountTickets: (id: string) => api.get<{
+      items: { id: string; remaining: number; due: number; ticketNumber?: number | null; at?: string }[];
+      totals: { balance: number; advance?: number; unmatched?: number; due?: number };
+      truncated: boolean;
+    }>(`/pos/accounts/${encodeURIComponent(id)}/open-tickets`, staff()),
+    collectionResult: (id: string) => api.get<{ recorded: false } | { recorded: true; kind: 'COLLECTION'; partyId: string; net: number; reversed?: boolean }>(
+      '/pos/accounts/requests/' + encodeURIComponent(id), staff()),
+    collect: (id: string, body: { amount: number; expectedBalance?: number; tickets?: { id: string; remaining: number; amount: number }[]; discount?: number; method: string; note?: string; clientRequestId?: string; sessionId?: string }) => api.post<unknown>(`/pos/accounts/${encodeURIComponent(id)}/collect`, body, staff()),
     loyaltyQuote: (ticketId: string) => api.get<unknown>(`/pos/tickets/${encodeURIComponent(ticketId)}/loyalty`, staff()),
     staffEligible: (ticketId: string) => api.get<unknown>(`/pos/staff-points/eligible?ticketId=${encodeURIComponent(ticketId)}`, staff()),
     staffPurchase: (ticketId: string, lines: { lineId: string; quantity?: number }[]) => api.post<unknown>(`/pos/tickets/${encodeURIComponent(ticketId)}/staff-purchase`, { lines }, staff()),
@@ -227,7 +289,7 @@ export type PosApi = ReturnType<typeof createPosApi>;
 
 export interface OpenOptions {
   tableId?: string;
-  guestCount?: number;
+  guestCount?: number; guests?: import('../../lib/pos').GuestMix;
   customerName?: string;
 }
 

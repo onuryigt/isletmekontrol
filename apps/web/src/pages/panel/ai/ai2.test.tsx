@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
-import { AnswerChart } from '../../../components/assistant/AssistantPanel';
+import { AnswerChart, AnswerLine } from '../../../components/assistant/AssistantPanel';
 import type { MyAccess } from '../../../api/types';
 import type { AiConnection, AiConnectionList, AiOverview, AiWriteAction, AiWriteActionList } from '../../../lib/ai';
 import { chartable, parseTrNumber, partyDiff, speechRecognitionCtor, taskModel, writeQuery } from '../../../lib/ai';
@@ -90,13 +90,14 @@ describe('yardımcılar (ai2)', () => {
     expect(chartable({ columns: ['Şube', 'Ciro'], rows: [['Merkez', '1.200 ₺'], ['Kadıköy', '800 ₺']] })).toEqual({
       column: 'Ciro',
       points: [
-        { label: 'Merkez', value: 1200 },
-        { label: 'Kadıköy', value: 800 },
+        { label: 'Merkez', value: 1200, text: '1.200 ₺' },
+        { label: 'Kadıköy', value: 800, text: '800 ₺' },
       ],
     });
     expect(chartable({ columns: ['Kişi', 'Not'], rows: [['A', 'geç'], ['B', 'yok']] })).toBeNull();
     expect(chartable({ columns: ['Kişi', 'Gecikme'], rows: [['A', '12 dk']] })).toBeNull();
     expect(chartable(null)).toBeNull();
+    expect(chartable({ columns: ['Şube', 'Zayi'], rows: [['A', '0 ₺'], ['B', '0,00 ₺']] })).toBeNull();
   });
 
   it('cari önerisinde önce/sonra; görev modeli; sorgu; onay ekranı parametreleri; konuşma tanıma yoksa null', () => {
@@ -120,6 +121,25 @@ describe('yardımcılar (ai2)', () => {
     const img = screen.getByRole('img', { name: 'Ciro grafiği' });
     expect(within(img as unknown as HTMLElement).getByText('Merkez')).toBeInTheDocument();
     expect(img.querySelectorAll('rect')).toHaveLength(2);
+    // Neyin çizildiği yalnız ekran okuyucuya değil, herkese yazılır.
+    expect(screen.getByText('Ciro')).toBeVisible();
+  });
+
+  it('çizgi grafik her satıra nokta koyar, en yükseği tablodaki yazılışıyla yazar', () => {
+    render(<AnswerLine data={{ column: 'Ciro', points: [{ label: '1 Ara', value: 100, text: '₺100' }, { label: '2 Ara', value: 300, text: '₺300' }, { label: '3 Ara', value: -20, text: '-₺20' }] }} />);
+    const img = screen.getByRole('img', { name: 'Ciro grafiği' });
+    expect([...img.querySelectorAll('circle title')].map((x) => x.textContent)).toEqual(['1 Ara: ₺100', '2 Ara: ₺300', '3 Ara: -₺20']);
+    expect([...img.querySelectorAll('text')].map((x) => x.textContent)).toEqual(['₺300', '1 Ara', '2 Ara', '3 Ara']);
+    expect(screen.getByText('Ciro')).toBeVisible();
+  });
+
+  it('çizgide adlar sığmazsa uçlar yazılır; noktaya dokununca o satır okunur', async () => {
+    const points = ['Izgara Köfte Porsiyon', 'Adana Kebap Porsiyon', 'Mercimek Çorbası', 'Künefe'].map((label, i) => ({ label, value: 10 - i, text: String(10 - i) }));
+    render(<AnswerLine data={{ column: 'Net miktar', points }} />);
+    const img = screen.getByRole('img', { name: 'Net miktar grafiği' });
+    expect([...img.querySelectorAll('text')].map((x) => x.textContent)).toEqual(['10', 'Izgara Köfte Pors…', 'Künefe']);
+    await userEvent.click(img.querySelectorAll('[data-point]')[1]!);
+    expect(screen.getByRole('status')).toHaveTextContent('Adana Kebap Porsiyon: 9');
   });
 });
 

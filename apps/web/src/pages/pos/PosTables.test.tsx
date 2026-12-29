@@ -307,6 +307,42 @@ describe('masa planı (POS-3)', () => {
     } finally { saved.mockRestore(); }
   });
 
+  it('Benim masalarım seçimini adisyondan dönüşte korur, tarayıcıya kaydetmez', async () => {
+    const ticket = ticketOf();
+    const own = table({ tickets: [{
+      id: 'tk-1', number: 41, version: 1, tableId: 'tb-1', total: 0, itemCount: 0, guestCount: 3,
+      customerName: null, customerLabel: null, waiterMembershipId: 'm-ayse', waiterName: 'Ayşe Yılmaz',
+      openedAt: now, openedByName: 'Ayşe Yılmaz', lastOrderAt: null, billRequestedAt: null, payingAt: null, lock: null,
+    }] });
+    renderPos(baseRoutes(cfgOf({ startPage: 'TABLES', afterOrder: 'TABLES', myTablesTab: true }),
+      () => ({ ...floorOf([own]), startAreaId: 'a2' }), {
+        'GET /pos/tickets/tk-1': ticket,
+        'POST /pos/tickets/tk-1/lock': { ticket },
+      }));
+    expect(await screen.findByRole('tab', { name: /Bahçe/, selected: true })).toBeVisible();
+    await userEvent.click(screen.getByRole('tab', { name: /Benim masalarım/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^Salon, Masa 1,/ }));
+    expect(await screen.findByRole('heading', { name: 'Masa 1 · #41' })).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: /Kaydet ve masa planı/ }));
+    expect(await screen.findByRole('tab', { name: /Benim masalarım/, selected: true })).toBeVisible();
+    expect(sessionStorage.getItem('ik.pos.area.m-ayse')).toBeNull();
+  });
+
+  it('terminal açılış bölümü Bahçe olsa da siparişten seçilen Salon bölümüne döner', async () => {
+    const ticket = ticketOf();
+    renderPos(baseRoutes(cfgOf({ startPage: 'TABLES', askGuestCount: false, afterOrder: 'TABLES' }),
+      () => ({ ...floorOf([table({})]), startAreaId: 'a2' }), {
+        'POST /pos/tickets': { ticket, duplicate: false },
+        'POST /pos/tickets/tk-1/lock': { ticket },
+      }));
+    expect(await screen.findByRole('tab', { name: /Bahçe/, selected: true })).toBeVisible();
+    await userEvent.click(screen.getByRole('tab', { name: /Salon/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^Masa 1, Boş/ }));
+    expect(await screen.findByRole('heading', { name: 'Masa 1 · #41' })).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: /Kaydet ve masa planı/ }));
+    expect(await screen.findByRole('tab', { name: /Salon/, selected: true })).toBeVisible();
+  });
+
   it('salon profili masa planıyla açılır; boş masaya kişi sayısıyla adisyon açılır; Kaydet masa planına döner', async () => {
     let opened: Ticket | null = null;
     const cmds: FakeRequest[] = [];
@@ -754,4 +790,404 @@ describe('masa planı (POS-3)', () => {
     expect(api.find('PUT', '/pos/stock-outs')[1].body).toEqual({ menuItemId: ITEM_CAY, out: true, remaining: 5 });
     await waitFor(() => expect(api.find('GET', '/pos/menu/terminal').length).toBeGreaterThan(before));
   });
+});
+
+it.each([
+  [null, '21,00'],
+  ['Misafir', '17,00'],
+] as const)('özel fiyat masanın bölümünü ve sipariş türünü izler (%s)', async (typeName, expected) => {
+  const live = liveChannel();
+  let ticket = { ...ticketOf({ total: 1500, lines: [
+    { id: 'l1', menuItemId: ITEM_CAY, kind: 'ITEM', name: 'Çay', code: null, categoryName: null, unitPrice: 1500, quantity: 1, total: 1500, taxRateBp: 1000, addedByName: 'Ayşe', note: null, configKey: null, children: [], displayUnitPrice: 1500, displayTotal: 1500 },
+  ] }), typeName };
+  renderPos(baseRoutes(cfgOf({ startPage: 'TABLES', askGuestCount: true }), () => floorOf([table({})]), {
+    'GET /pos/menu/terminal': {
+      ...pkg,
+      areaPrices: [{ name: 'Salon', areaIds: ['a1'], prices: [{ target: 'item:' + ITEM_CAY, price: 2100 }] },
+        { name: 'Bahçe', areaIds: ['a2'], prices: [{ target: 'item:' + ITEM_CAY, price: 2500 }] }],
+      typePrices: [{ name: 'Özel', orderTypes: ['Misafir'], prices: [{ target: 'item:' + ITEM_CAY, price: 1700 }] }],
+    },
+    'POST /pos/tickets': { ticket, duplicate: false },
+    'POST /pos/tickets/tk-1/lock': () => ({ ticket }),
+    'GET /pos/tickets/tk-1': () => ticket,
+  }), live);
+  await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+  const dlg = await screen.findByRole('dialog', { name: 'Salon · Masa 1' });
+  await userEvent.click(within(dlg).getByRole('radio', { name: '3' }));
+  await userEvent.click(within(dlg).getByRole('button', { name: 'Masayı aç' }));
+  const tea = await screen.findByRole('button', { name: /^Çay, ₺/ });
+  expect(tea).toHaveAccessibleName(new RegExp('^Çay, ₺' + expected));
+  expect(screen.getByRole('button', { name: /^Tost, ₺60,00, tükendi/ })).toBeDisabled();
+  expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺15,00');
+  await waitFor(() => expect(live.opened).toBe(1));
+  ticket = { ...ticket, version: 2, tableId: 'tb-9', tableName: 'B1', areaName: 'Bahçe' };
+  live.push('ticket', { type: 'ticket', ticketId: 'tk-1', tableId: 'tb-9', version: 2 });
+  await screen.findByRole('heading', { name: 'B1 · #41' });
+  expect(screen.getByRole('button', { name: /^Çay, ₺/ })).toHaveAccessibleName(
+    new RegExp('^Çay, ₺' + (typeName ? '17,00' : '25,00')),
+  );
+  expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺15,00');
+  // Plan yenilenmeden yeni bir bölümde şube fiyatı önerilmemeli.
+  ticket = { ...ticket, version: 3, tableId: 'tb-new', tableName: 'Yeni masa' };
+  live.push('ticket', { type: 'ticket', ticketId: 'tk-1', tableId: 'tb-new', version: 3 });
+  await screen.findByRole('heading', { name: 'Yeni masa · #41' });
+  expect(screen.queryByRole('button', { name: /^Çay, ₺/ })).toBeNull();
+  expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺15,00');
+}, 30_000);
+
+it.each(['kg', 'açık fiyat'])('fiyat yenilenince eski ürün penceresi kapanır (%s)', async kind => {
+  const live = liveChannel();
+  const priced = (version: string, price: number): SalePackage => ({
+    ...pkg, version, items: [{ ...pkg.items[0], price, saleUnit: kind === 'kg' ? 'KG' : 'PIECE', openPrice: kind !== 'kg' }],
+  });
+  let menu = priced('ilk', 1500);
+  const api = renderPos(baseRoutes(cfgOf({ startPage: 'QUICK' }), () => floorOf([table({})]), {
+    'GET /pos/menu/terminal': () => menu,
+  }), live);
+  await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺15,00/ }));
+  await screen.findByRole('dialog');
+  await waitFor(() => expect(live.opened).toBe(1));
+  menu = priced('ikinci', 2000);
+  live.push('menu', { type: 'menu' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 4000 });
+  expect(screen.getByRole('button', { name: /^Çay, ₺20,00/ })).toBeEnabled();
+  expect(api.find('POST', '/pos/tickets')).toHaveLength(0);
+}, 20_000);
+
+it.each(['QUICK', 'TABLES'] as const)('sipariş türü seçimi ve standart tarifeye dönüş (%s)', async startPage => {
+  const menu: SalePackage = { ...pkg, typePrices: [
+    { name: 'Üyeler', orderTypes: ['Üye'], prices: [{ target: 'item:' + ITEM_CAY, price: 1100 }] },
+  ] };
+  let current = ticketOf(startPage === 'QUICK' ? { orderType: 'TAKEAWAY', tableId: null, tableName: null, areaName: null } : {});
+  const commands: FakeRequest[] = [];
+  renderPos(baseRoutes(cfgOf({ startPage, orderTypes: ['Üye'], askGuestCount: false }), () => floorOf([table({})]), {
+    'GET /pos/menu/terminal': menu,
+    'POST /pos/tickets': () => ({ ticket: current, duplicate: false }),
+    'POST /pos/tickets/tk-1/lock': () => ({ ticket: current }),
+    'POST /pos/tickets/tk-1/commands': (req: FakeRequest) => {
+      commands.push(req);
+      current = { ...current, typeName: req.body.typeName, version: current.version + 1 };
+      return { ticket: current, duplicate: false };
+    },
+  }));
+  if (startPage === 'TABLES') await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+  await screen.findByRole('button', { name: /^Çay, ₺15,00/ });
+  const selector = () => screen.getByRole('combobox', { name: 'Sipariş türü' });
+  await userEvent.selectOptions(selector(), 'Üye');
+  await screen.findByRole('button', { name: /^Çay, ₺11,00/ });
+  await waitFor(() => expect(selector()).toBeEnabled());
+  await userEvent.selectOptions(selector(), '');
+  await screen.findByRole('button', { name: /^Çay, ₺15,00/ });
+  await waitFor(() => expect(commands).toHaveLength(2));
+  expect(commands.map(c => [c.body.type, c.body.typeName])).toEqual([['SET_INFO', 'Üye'], ['SET_INFO', null]]);
+}, 30_000);
+
+it.each(['F7', 'F8', 'sunucu', 'muaf'])('ödeme öncesi tür kontrolü (%s)', async mode => {
+  let ticket = ticketOf({ orderTypeExempt: mode === 'muaf', total: 1500, itemCount: 1, lines: [
+    { id: 'l1', menuItemId: ITEM_CAY, kind: 'ITEM', name: 'Çay', code: null, categoryName: null, unitPrice: 1500, quantity: 1, total: 1500, taxRateBp: 1000, addedByName: 'Ayşe', note: null, configKey: null, children: [], displayUnitPrice: 1500, displayTotal: 1500 },
+  ] });
+  const sent: string[] = [];
+  renderPos(baseRoutes(cfgOf({ startPage: 'TABLES', askGuestCount: false, orderTypes: ['Üye'], orderTypeRequired: mode !== 'sunucu' }), () => floorOf([table({})]), {
+    'GET /pos/drawers/status': { open: true },
+    'GET /pos/menu/terminal': { ...pkg, paymentMethods: [{ ...pkg.paymentMethods[0], fastPayment: true, showChangeCalculator: false }] },
+    'POST /pos/tickets': () => ({ ticket, duplicate: false }),
+    'POST /pos/tickets/tk-1/lock': () => ({ ticket }),
+    'POST /pos/tickets/tk-1/commands': (req: FakeRequest) => {
+      sent.push(req.body.type);
+      if (req.body.type === 'PAY') return reply(400, { statusCode: 400, code: 'POS_ORDER_TYPE_REQUIRED', message: 'Ödemeden önce sipariş türünü seçin.' });
+      ticket = { ...ticket, typeName: req.body.typeName, version: ticket.version + 1 };
+      return { ticket, duplicate: false };
+    },
+  }));
+  await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+  await waitFor(() => expect(screen.getByRole('button', { name: /^Nakit ile öde/ })).toBeEnabled());
+  await userEvent.keyboard(mode === 'F7' ? '{F7}' : '{F8}');
+  if (mode === 'muaf') {
+    await waitFor(() => expect(sent).toEqual(['PAY']));
+    return;
+  }
+  const dlg = await screen.findByRole('dialog', { name: 'Sipariş türü' });
+  expect(sent).toEqual(mode === 'sunucu' ? ['PAY'] : []);
+  await userEvent.click(within(dlg).getByRole('button', { name: 'Üye' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Sipariş türü' })).toBeNull());
+  expect(sent).toEqual(mode === 'sunucu' ? ['PAY', 'SET_INFO'] : ['SET_INFO']);
+  expect(screen.getByRole('combobox', { name: 'Sipariş türü' })).toHaveValue('Üye');
+}, 30_000);
+
+it('eski ana kasa türü bilinmeyen adisyonda varsayılan ürün ve hızlı tahsilat açılmaz', async () => {
+  const ticket = ticketOf({ hubTypeUnknown: true, total: 1500, itemCount: 1, lines: [
+    { id: 'l1', menuItemId: ITEM_CAY, kind: 'ITEM', name: 'Çay', code: null, categoryName: null, unitPrice: 1500, quantity: 1, total: 1500, taxRateBp: 1000, addedByName: 'Ayşe', note: null, configKey: null, children: [], displayUnitPrice: 1500, displayTotal: 1500 },
+  ] });
+  const api = renderPos(baseRoutes(cfgOf({ startPage: 'TABLES', askGuestCount: false, orderTypes: ['Üye'] }), () => floorOf([table({})]), {
+    'GET /pos/menu/terminal': { ...pkg, typePrices: [{ name: 'Üye', orderTypes: ['Üye'], prices: [{ target: 'item:' + ITEM_CAY, price: 1100 }] }] },
+    'POST /pos/tickets': { ticket, duplicate: false },
+    'POST /pos/tickets/tk-1/lock': () => ({ ticket }),
+  }));
+  await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+  const selector = await screen.findByRole('combobox', { name: 'Sipariş türü' });
+  expect(selector).toBeDisabled();
+  expect(selector).toHaveAccessibleDescription(/Ana kasa/);
+  expect(screen.queryByRole('button', { name: /^Çay, ₺/ })).toBeNull();
+  await userEvent.keyboard('{F7}{F8}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(api.find('POST', '/pos/tickets/tk-1/commands')).toHaveLength(0);
+});
+
+describe('rezervasyondan oturtma', () => {
+  const reservation = { id: 'r1', name: 'Deniz', partySize: 3, startsAt: now, minutesUntil: 0, late: false };
+  const detail = { ...reservation, status: 'CONFIRMED', version: 7, time: '18:30', tables: [{ id: 'tb-1', name: 'Masa 1' }] };
+  const get = 'GET /pos/terminal/reservations/r1';
+  const post = '/pos/terminal/reservations/r1/seat';
+  const seated = { ...detail, status: 'SEATED', ticket: { id: 'tk-1', number: 41, status: 'OPEN' } };
+  const setup = (allowed: boolean, extra: Record<string, Route>, multiTicket = false) => {
+    const cfg = cfgOf({ startPage: 'TABLES', multiTicket });
+    cfg.can = { ...cfg.can!, reservation: allowed };
+    return renderPos(baseRoutes(cfg, () => floorOf([table({ reservation })]), {
+      [get]: detail, 'GET /pos/tickets/tk-1': ticketOf(), ...extra,
+    }));
+  };
+  const start = async () => userEvent.click(await screen.findByRole('button', { name: 'Masa 1 · Misafiri oturt' }));
+  const confirm = async () => screen.findByRole('button', { name: 'Misafiri oturt' });
+
+  it.each([false, true])('salon değiştirip misafiri oturtunca aynı salona döner, yanıt kaybı %s', async lost => {
+    const cfg = cfgOf({ startPage: 'TABLES', afterOrder: 'TABLES' });
+    cfg.can = { ...cfg.can!, reservation: true };
+    let first = true;
+    const api = renderPos(baseRoutes(cfg, () => ({ ...floorOf([table({ reservation })]), startAreaId: 'a2' }), {
+      [get]: detail, 'GET /pos/tickets/tk-1': ticketOf(),
+      ['POST ' + post]: () => {
+        if (first && lost) {
+          first = false;
+          return reply(503, { message: 'Yanıt alınamadı' });
+        }
+        return seated;
+      },
+    }));
+    expect(await screen.findByRole('tab', { name: /Bahçe/, selected: true })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Masa 1 · Misafiri oturt/ })).toBeNull();
+    await userEvent.click(screen.getByRole('tab', { name: /Salon/ }));
+    await start();
+    const button = await confirm();
+    await act(async () => { fireEvent.click(button); fireEvent.click(button); });
+    if (lost) await userEvent.click(await screen.findByRole('button', { name: 'Tekrar dene' }));
+    expect(await screen.findByRole('heading', { name: 'Masa 1 · #41' })).toBeVisible();
+    const calls = api.find('POST', post);
+    expect(calls).toHaveLength(lost ? 2 : 1);
+    expect(calls[0].body).toMatchObject({ clientRequestId: expect.any(String), tableIds: ['tb-1'], version: 7 });
+    expect(calls.at(-1)?.body).toEqual(calls[0].body);
+    expect(api.find('POST', '/pos/tickets')).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: /Kaydet ve masa planı/ }));
+    expect(await screen.findByRole('tab', { name: /Salon/, selected: true })).toBeVisible();
+  });
+
+  it.each(['iptal', 'kişi sayısı', 'yetki', 'kesinti'] as const)('oturtma penceresi açıkken değişiklik: %s', async change => {
+    const live = liveChannel();
+    const network = { down: false };
+    const cfg = cfgOf({ startPage: 'TABLES' });
+    cfg.can = { ...cfg.can!, reservation: true };
+    let current: FloorTable['reservation'] = reservation;
+    let settings = cfg;
+    const api = renderPos(baseRoutes(cfg, () => floorOf([table({ reservation: current })]), {
+      [get]: detail, 'GET /pos/terminal/settings': () => settings,
+    }), live, network);
+    await start();
+    await confirm();
+    await waitFor(() => expect(live.opened).toBe(1));
+    if (change === 'yetki') {
+      settings = { ...cfg, can: { ...cfg.can!, reservation: false } };
+      live.push('settings', { type: 'settings' });
+    } else if (change === 'kesinti') {
+      network.down = true;
+      fireEvent(window, new Event('offline'));
+    } else {
+      current = change === 'iptal' ? null : { ...reservation, partySize: 6 };
+      live.push('floor', { type: 'floor' });
+    }
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Misafiri oturt' })).toBeNull(), { timeout: 2500 });
+    expect(screen.queryByText(/Deniz/)).toBeNull();
+    expect(api.find('POST', post)).toHaveLength(0);
+    if (change === 'iptal') {
+      // Aynı özet geri gelse bile eski onay artık geçerli değil.
+      const seatButton = () => document.querySelector('[aria-label="Masa 1 · Misafiri oturt"]');
+      expect(seatButton()).toBeNull();
+      current = reservation;
+      live.push('floor', { type: 'floor' });
+      await waitFor(() => expect(seatButton()).not.toBeNull(), { timeout: 2500 });
+      expect(screen.getByText('Rezervasyon değişti. Masa planını yenileyin.')).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Misafiri oturt' })).toBeNull();
+    }
+    if (change === 'kesinti') {
+      network.down = false;
+      fireEvent(window, new Event('online'));
+      expect(await screen.findByRole('button', { name: 'Masa 1 · Misafiri oturt' })).toBeVisible();
+      expect(screen.queryByRole('dialog', { name: 'Rezervasyon' })).toBeNull();
+    }
+  });
+
+  it.each([false, true])('yanıt kaybolunca yalnız görünür hesaba yönlendirir (gizli %s)', async hidden => {
+    const live = liveChannel();
+    const cfg = cfgOf({ startPage: 'TABLES' });
+    cfg.can = { ...cfg.can!, reservation: true };
+    let current = table({ reservation });
+    const api = renderPos(baseRoutes(cfg, () => floorOf([current]), {
+      [get]: detail,
+      ['POST ' + post]: () => reply(503, { message: 'Yanıt alınamadı' }),
+    }), live);
+    await start();
+    await userEvent.click(await confirm());
+    await screen.findByRole('button', { name: 'Tekrar dene' });
+    current = table({ state: 'OPEN', reservation: null, tickets: [
+      { ...(ticketOf() as unknown as FloorTable['tickets'][number]), hidden },
+    ] });
+    live.push('floor', { type: 'floor' });
+    expect(await screen.findByText(hidden ? 'Rezervasyon değişti. Masa planını yenileyin.'
+      : 'Yanıt alınamadı. Masada açık adisyon var. Tekrar işlem yapmadan önce masayı kontrol edin.', {}, { timeout: 2500 })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Tekrar dene' })).toBeNull();
+    expect(api.find('POST', post)).toHaveLength(1);
+  });
+
+  it('kendi oturtma işleminin salon bildirimi yanıttan önce gelince adisyonu bir kez açar', async () => {
+    const live = liveChannel();
+    const cfg = cfgOf({ startPage: 'TABLES' });
+    cfg.can = { ...cfg.can!, reservation: true };
+    let current: FloorTable['reservation'] = reservation;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const api = renderPos(baseRoutes(cfg, () => floorOf([table({ reservation: current })]), {
+      [get]: detail,
+      ['POST ' + post]: async () => {
+        current = null;
+        live.push('floor', { type: 'floor' });
+        await gate;
+        return seated;
+      },
+      'GET /pos/tickets/tk-1': ticketOf(),
+    }), live);
+    await start();
+    await userEvent.click(await confirm());
+    try {
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Misafiri oturt' })).toBeNull());
+      expect(screen.getByRole('progressbar')).toBeVisible();
+    } finally { release(); }
+    expect(await screen.findByRole('heading', { name: 'Masa 1 · #41' })).toBeVisible();
+    expect(api.find('POST', post)).toHaveLength(1);
+  });
+
+  it('izinsiz personel yalnız kısa bilgiyi görür', async () => {
+    const api = setup(false, {});
+    expect(await screen.findByRole('button', { name: /^Masa 1, Boş.*Rezervasyon/ })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Misafiri oturt/ })).toBeNull();
+    expect(api.find('GET', '/pos/terminal/reservations/r1')).toHaveLength(0);
+  });
+
+  it('kaybolan yanıtta aynı istekle dener, çift dokunuş yeni adisyon açmaz', async () => {
+    let first = true;
+    const api = setup(true, { ['POST ' + post]: () => {
+      if (!first) return seated;
+      first = false;
+      return reply(503, { message: 'Yanıt alınamadı' });
+    } });
+    await start();
+    const seat = await confirm();
+    await act(async () => { fireEvent.click(seat); fireEvent.click(seat); });
+    const retry = await screen.findByRole('button', { name: 'Tekrar dene' });
+    expect(api.find('POST', post)).toHaveLength(1);
+    await userEvent.click(retry);
+    await screen.findByRole('heading', { name: 'Masa 1 · #41' });
+    const calls = api.find('POST', post);
+    expect(calls).toHaveLength(2);
+    expect(calls[0].body).toEqual({ clientRequestId: expect.any(String), version: 7, tableIds: ['tb-1'] });
+    expect(calls[1].body).toEqual(calls[0].body);
+    expect(api.find('POST', '/pos/tickets')).toHaveLength(0);
+  });
+
+  it.each([false, true])('dolu masada açık seçim ister, gizli ve başka masadaki adisyonu sunmaz (çoklu %s)', async multi => {
+    const api = setup(true, { ['POST ' + post]: (req: FakeRequest) => req.body.ticketId || req.body.newTicket ? seated :
+      reply(409, { code: 'TABLE_OCCUPIED', message: 'Masa dolu', tickets: [
+        { id: 'hidden', number: 42, hidden: true }, { id: 'other', number: 43, tableId: 'tb-2' },
+        { id: 'tk-1', number: 41, tableId: 'tb-1' },
+      ] }) }, multi);
+    await start();
+    await userEvent.click(await confirm());
+    const join = await screen.findByRole('button', { name: /#41/ });
+    expect(screen.queryByRole('button', { name: /#42|#43/ })).toBeNull();
+    const separate = screen.queryByRole('button', { name: 'Ayrı adisyon aç' });
+    expect(!!separate).toBe(multi);
+    await userEvent.click(multi ? separate! : join);
+    await screen.findByRole('heading', { name: 'Masa 1 · #41' });
+    const requests = api.find('POST', post);
+    expect(requests[1].body).toEqual({ clientRequestId: expect.any(String), version: 7, tableIds: ['tb-1'], ...(multi ? { newTicket: true } : { ticketId: 'tk-1' }) });
+    expect(requests[1].body.clientRequestId).not.toBe(requests[0].body.clientRequestId);
+  });
+
+  it('iki masa ayrıldığında seçilen masa başta kalır ve sürüm çakışmasında yeni adisyon denenmez', async () => {
+    const api = setup(true, {
+      [get]: { ...detail, tables: [{ id: 'tb-2', name: 'Masa 2' }, ...detail.tables] },
+      ['POST ' + post]: reply(409, { code: 'RESERVATION_VERSION', message: 'Kayıt değişti' }),
+    });
+    await start();
+    await userEvent.click(await confirm());
+    expect(await screen.findByText('Kayıt değişti')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Misafiri oturt' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Tekrar dene' })).toBeNull();
+    expect(api.find('POST', post)).toHaveLength(1);
+    expect(api.find('POST', post)[0].body.tableIds).toEqual(['tb-1', 'tb-2']);
+  });
+
+  it('yalnız gizli adisyon kaldığında numara veya ayrı adisyon seçeneği göstermez', async () => {
+    const api = setup(true, { ['POST ' + post]: reply(409, {
+      code: 'TABLE_OCCUPIED', message: 'Masada açık adisyon var (#42).', tickets: [{ id: 'hidden', hidden: true, number: 42 }],
+    }) });
+    await start();
+    await userEvent.click(await confirm());
+    expect(await screen.findByText('Bu masada açık adisyon var.')).toBeVisible();
+    expect(screen.queryByText(/#42/)).toBeNull();
+    expect(screen.getByText('Adisyonu görebilen bir yetkiliden yardım isteyin.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /#42|Ayrı adisyon aç|^Misafiri oturt$/ })).toBeNull();
+    expect(api.find('POST', post)).toHaveLength(1);
+  });
+
+  it('başka masaya taşınan rezervasyonu eski plandan oturtmaz', async () => {
+    const api = setup(true, { [get]: { ...detail, tables: [{ id: 'tb-2', name: 'Masa 2' }] } });
+    await start();
+    expect(await screen.findByText('Rezervasyon değişti. Masa planını yenileyin.')).toBeVisible();
+    expect(api.find('POST', post)).toHaveLength(0);
+  });
+});
+
+it.each(['CHILD', 'ADULTS'] as const)('kişi dağılımı açılış ve düzenlemede toplamla birlikte gider (%s)', async guestMix => {
+  const cfg = cfgOf({ startPage: 'TABLES', askGuestCount: true, guestCountRequired: true });
+  Object.assign(cfg.settings, { guestMix });
+  let current = ticketOf();
+  const api = renderPos(baseRoutes(cfg, () => floorOf([table({})]), {
+    'POST /pos/tickets': ({ body }: FakeRequest) => {
+      current = ticketOf({ guestCount: body.guestCount, guests: body.guests });
+      return { ticket: current, duplicate: false };
+    },
+    'POST /pos/tickets/tk-1/lock': () => ({ ticket: current }),
+    'POST /pos/tickets/tk-1/commands': ({ body }: FakeRequest) => {
+      current = { ...current, version: current.version + 1, guestCount: body.guestCount, guests: body.guests };
+      return { ticket: current, duplicate: false };
+    },
+  }));
+  await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+  const dlg = within(await screen.findByRole('dialog', { name: 'Salon · Masa 1' }));
+  expect(dlg.getByText('Kişi sayısını seçin')).toBeDisabled();
+  await userEvent.click(dlg.getByLabelText('Kadın artır'));
+  await userEvent.click(dlg.getByLabelText('Erkek artır'));
+  const children = guestMix === 'CHILD' ? 1 : 0;
+  if (children) await userEvent.click(dlg.getByLabelText('Çocuk artır'));
+  else expect(dlg.queryByLabelText('Çocuk artır')).toBeNull();
+  await userEvent.click(dlg.getByText('Masayı aç'));
+  const guestCount = 2 + children;
+  await screen.findByRole('heading', { name: 'Masa 1 · #41' });
+  expect(api.find('POST', '/pos/tickets')[0].body).toMatchObject({ guestCount, guests: { women: 1, men: 1, children } });
+  await userEvent.click(screen.getByLabelText(`Kişi sayısı ${guestCount}, değiştir`));
+  const edit = within(await screen.findByRole('dialog', { name: 'Kişi sayısı ve müşteri' }));
+  await userEvent.click(edit.getByLabelText('Erkek azalt'));
+  await userEvent.click(edit.getByText('Kaydet'));
+  await waitFor(() => expect(api.find('POST', '/pos/tickets/tk-1/commands')[0]?.body).toMatchObject({
+    type: 'SET_INFO', guestCount: guestCount - 1, guests: { women: 1, men: 0, children },
+  }));
+  expect(api.find('POST', '/pos/tickets/tk-1/commands')[0].body).not.toHaveProperty('customerName');
 });

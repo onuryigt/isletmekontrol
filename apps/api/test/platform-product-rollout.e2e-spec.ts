@@ -84,15 +84,16 @@ describe('Market ürün açıklamalarının şube dağıtımı', () => {
   });
 
   it('hesap, bağımlılık ve doğrulama kontrollerini uygulayıp tarife değişiminde yeniden test ister', async () => {
-    const user = await signup(app);
+    const user = await signup(app, undefined, undefined, { salesModule: false });
     const key = 'ANDROID_CALLER_ID';
     const path = rollout + key;
     const publishedRevision = await publish(key,'Telefon eşleme kılavuzu');
     const data = target(user,publishedRevision);
+    const api = tenant(user);
+    await api.put('/modules/POS').send({enabled:false}).expect(200);
     expect((await read(key,user).expect(200)).body.items[0].eligible).toBe(false);
     await post(path,data).expect(403);
-    const api = tenant(user);
-    await api.put('/modules/POS').send({enabled:true}).expect(200);
+    for (const module of ['SALES','POS']) await api.put('/modules/' + module).send({enabled:true}).expect(200);
     const blocked = 'TRENDYOL';
     const unverifiedRevision = await publish(blocked,'Kapalı entegrasyon');
     await post(rollout + blocked,target(user,unverifiedRevision)).expect(403);
@@ -123,7 +124,7 @@ describe('Market ürün açıklamalarının şube dağıtımı', () => {
     const user = await signup(app);
     const other = await signup(app);
     const api = tenant(user);
-    await api.put('/modules/POS').send({enabled:true}).expect(200);
+    for (const module of ['SALES','POS']) await api.put('/modules/' + module).send({enabled:true}).expect(200);
     const sibling = (await api.post('/branches').send({businessId:user.businessId,name:'Şube B'}).expect(201)).body.id;
     const first = await publish(key,'Pilot metin A');
     const data = target(user,first);

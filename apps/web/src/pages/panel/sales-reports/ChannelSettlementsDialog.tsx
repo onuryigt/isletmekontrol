@@ -12,6 +12,7 @@ import { useState } from 'react';
 
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { fmtDate, fmtMoney } from '../../../lib/format';
+import { readKurus } from '../../../lib/numberInput';
 import { useBranches } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { t as translate } from '../../../i18n';
@@ -34,10 +35,7 @@ export interface ChannelSettlement {
 
 /** "1.234,50" → 123450 kuruş; boş → null; geçersiz → 'invalid'. */
 export function parseKurus(text: string): number | null | 'invalid' {
-  const t = text.trim().replace(/\./g, '').replace(',', '.');
-  if (!t) return null;
-  if (!/^-?\d+(\.\d{1,2})?$/.test(t)) return 'invalid';
-  return Math.round(Number(t) * 100);
+  return text.trim() ? (readKurus(text) ?? 'invalid') : null;
 }
 
 export function ChannelSettlementsDialog({

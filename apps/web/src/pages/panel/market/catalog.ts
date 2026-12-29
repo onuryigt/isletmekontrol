@@ -2,6 +2,8 @@ import type { PermissionKey } from '../../../lib/permissions';
 import { tx } from '../../../i18n';
 
 export interface MarketItem {
+  /** Standart abonelikte gelir, ayrıca satılmaz. */
+  standard?: boolean;
   open?: boolean;
   key: string;
   label: string;

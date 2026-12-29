@@ -11,7 +11,7 @@ import { t as translate, tx } from '../../i18n';
 import type { AiGrounding, AiSource } from '../../lib/ai';
 import { fmtDateTime } from '../../lib/format';
 
-const MARK = /\[(K\d{1,3})\]/g;
+export const MARK = /\[(K\d{1,3})\]/g;
 
 /** Aynı kuralı yanıt içindeki imlere ve altındaki kaynak listesine uygula. */
 export function isPanelSource(path: string): boolean {

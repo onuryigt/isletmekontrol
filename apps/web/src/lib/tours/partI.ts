@@ -46,7 +46,7 @@ export const PART_I_TOURS: TourDef[] = [
     steps: [
       { target: TITLE, title: tx('Üretim'), text: tx('Merkez mutfağın işleri burada: iş emirleri, üretim planı, reçeteler ve onayları, hatlar ve kategoriler.') },
       { target: FILTERS, optional: true, title: tx('İşletme ve şube'), text: tx('Hangi işletmenin ve şubenin üretimini göreceğinizi seçin.') },
-      { target: TABS, title: tx('Sekmeler'), text: tx('İş emirleri, Üretim planı, Reçeteler, Onay bekleyenler, Hatlar ve Kategoriler. Onay bekleyen reçete sürümü varsa sayısı sekmede yazar.') },
+      { target: TABS, title: tx('Sekmeler'), text: tx('İş emirleri, Üretim planı, Parçalama, Reçeteler, Onay bekleyenler, Hatlar ve Kategoriler. Onay bekleyen reçete sürümü varsa sayısı sekmede yazar.') },
     ],
   },
   {

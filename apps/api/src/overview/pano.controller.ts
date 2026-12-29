@@ -11,7 +11,7 @@ import { openLiveResponse } from '../common/live-response';
 import { PrismaService } from '../db/prisma.service';
 import { PosEventsService } from '../pos/events.service';
 import { ActivityService } from './activity.service';
-import { PanoHomeService } from './pano-home.service';
+import { ENTRY_KINDS, type EntryKind, PanoHomeService } from './pano-home.service';
 import { PanoService } from './pano.service';
 import { PERIOD_PRESETS, PeriodPreset } from './period-range';
 
@@ -34,6 +34,11 @@ export class FreshnessQueryDto extends PanoQueryDto {
   /** Virgülle ayrılmış şubeler: ekranda görünenlerin satırı, 50 satır sınırına takılmadan. */
   @IsOptional() @Transform(({ value }) => (typeof value === 'string' ? value.split(',').filter(Boolean) : value))
   @IsArray() @ArrayMaxSize(100, { message: 'En çok 100 şube seçilebilir.' }) @IsUUID('all', { each: true, message: 'Şube geçersiz.' }) branchIds?: string[];
+}
+
+export class RecentEntriesQueryDto extends PanoQueryDto {
+  /** Belge türü ya da `EXPENSE` (gider); verilmezse hepsi. */
+  @IsOptional() @IsIn(ENTRY_KINDS, { message: 'Tür geçersiz.' }) kind?: EntryKind;
 }
 
 /** u-pano: doğum günü kutlamasının isteğe bağlı kısa notu. */
@@ -143,8 +148,8 @@ export class PanoController {
 
   /** Anasayfa son muhasebe kayıtları (fatura, ödeme, tahsilat, gider). */
   @Get('recent-entries')
-  recentEntries(@CurrentAccess() access: Access, @Query() q: PanoQueryDto) {
-    return this.home.recentEntries(access, q);
+  recentEntries(@CurrentAccess() access: Access, @Query() q: RecentEntriesQueryDto) {
+    return this.home.recentEntries(access, q, q.kind);
   }
 
   @Get('activity')

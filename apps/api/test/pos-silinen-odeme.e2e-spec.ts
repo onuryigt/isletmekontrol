@@ -47,6 +47,29 @@ describe('silinen ödemeyi geri alma', () => {
     expect(['POS_PAYMENT_EXCEEDS', 'POS_PAYMENT_LINES_CHANGED']).toContain((await run(t, restore(t), 409)).code);
   });
 
+  it('panelde eski sayfadan verilen onay, adisyon bu arada değiştiyse hiçbir şey yazmaz', async () => {
+    let t = await pay(await k.ticketWith(k.M(), [[k.items.kebap, 2]]), { mode: 'AMOUNT', amount: 20_000 });
+    const panel = k.kit.api(k.A), url = (what: string) => `/pos-admin/tickets/${t.id}/payments/${t.payments[0].id}/${what}`;
+    const read = async () => (await panel.get('/pos-admin/tickets/' + t.id).expect(200)).body.ticket;
+    t = await del(t);
+    const unlock = () => k.M().post(`/pos/tickets/${t.id}/unlock`).expect(200);
+    const old = (await read()).version;
+    expect(old).toBe(t.version);
+    // Öbür yönetici geri alır ve yeniden siler: kayıt aynı görünür ama onay eskidir.
+    t = await del((await run(t, restore(t))).ticket);
+    await unlock();
+    const res = (await panel.post(url('restore')).send({ expectedVersion: old }).expect(409)).body;
+    expect(res).toMatchObject({ code: 'TICKET_VERSION', ticket: { version: t.version, paidTotal: 0 } });
+    expect(await read()).toMatchObject({ version: t.version, paidTotal: 0 });
+    const back = (await panel.post(url('restore')).send({ expectedVersion: t.version }).expect(200)).body.ticket;
+    expect(back.payments[0]).toMatchObject({ status: 'SUCCESS' });
+    for (const what of ['void', 'return']) {
+      expect((await panel.post(url(what)).send({ reason: 'Yanlış tutar', expectedVersion: old }).expect(409)).body.code).toBe('TICKET_VERSION');
+    }
+    await panel.post(url('restore')).send({ expectedVersion: 'x' }).expect(400);
+    expect(await read()).toMatchObject({ version: back.version, paidTotal: 20_000 });
+  });
+
   it('geçerli ödeme, puan ve ödenmez gibi türler, yetkisiz kişi ve kasası sayılmış ödeme geri çevrilir', async () => {
     let t = await pay(await k.ticketWith(k.M(), [[k.items.kebap, 1]]), { mode: 'AMOUNT', amount: 10_000 });
     expect((await run(t, restore(t), 400)).code).toBe('POS_PAYMENT_STATE');

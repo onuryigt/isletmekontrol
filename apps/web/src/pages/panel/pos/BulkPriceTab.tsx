@@ -35,13 +35,14 @@ import { useDs } from '../../../design/ds';
 import { kurusOf, tlInput } from '../../../lib/finance';
 import { fmtDateTime, fmtMoney } from '../../../lib/format';
 import { type BulkPriceResult, type MenuAdmin, type MenuItem as PosMenuItem, taxLabel } from '../../../lib/pos';
-import { applyPercent, bulkChanges, categoryTree, localToIso, parsePercent, ROUNDING_CHOICES } from '../../../lib/posCatalog';
+import { applyAmount, applyPercent, bulkChanges, categoryTree, localToIso, parseAmount, parsePercent, ROUNDING_CHOICES } from '../../../lib/posCatalog';
 import { matchesCatalogSearch } from '../../../lib/posD1b';
 import { POS_MENU_INVALIDATE, TAX_CHOICES } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
 import { PRICE_VERSIONS_PATH, usePriceVersioning } from '../../../lib/posPriceVersions';
 import { srOnly } from '../srOnly';
 import { barcodeTaken } from './CatalogExtras';
+import { RecentIncreaseCheck } from './RecentIncreases';
 import { t as translate } from '../../../i18n';
 
 interface RowDraft {
@@ -49,6 +50,15 @@ interface RowDraft {
   barcode: string;
   price: string;
   taxRateBp: number;
+}
+
+type Rename = { id: string; name: string; barcode: string | null; before: PosMenuItem };
+
+function renamePatch(r: Rename) {
+  return {
+    ...(r.name !== r.before.name && { name: r.name }),
+    ...((r.barcode ?? '') !== (r.before.barcode ?? '') && { barcode: r.barcode }),
+  };
 }
 
 const NONE = '__none__';
@@ -59,13 +69,15 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
   const ds = useDs();
   // Fiyat versiyonu açıksa fiyatlar açık taslağa yazılır.
   const versioning = !!usePriceVersioning(menu.business.id).data?.enabled;
-  const [drafts, setDrafts] = useState<Map<string, RowDraft>>(new Map());
+  const [drafts, setDrafts] = useState<Map<string, Partial<RowDraft>>>(new Map());
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [q, setQ] = useState('');
   const [showArchived, setShowArchived] = useState(false);
+  const [mode, setMode] = useState<'PERCENT' | 'AMOUNT'>('PERCENT');
   const [percent, setPercent] = useState('');
   const [step, setStep] = useState<number>(50);
   const [percentProblem, setPercentProblem] = useState<string | null>(null);
+  const [applied, setApplied] = useState<string | null>(null);
   const [instant, setInstant] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [result, setResult] = useState<string | null>(null);
@@ -73,6 +85,8 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
   const t = q.trim().toLocaleLowerCase('tr');
   const rates = [...new Set([...TAX_CHOICES, ...(menu.taxGroups ?? []).map(g => g.rateBp), ...menu.items.filter(i => !i.archived && i.kind !== 'SET').map(i => i.taxRateBp)])].sort((a, b) => a - b);
   const shown = menu.items.filter((i) => i.archived === showArchived && matchesCatalogSearch(i, t, menu.categories));
+  /** Toplu değişikliğe girebilen ürünler; menü ürününün fiyatı tek tek yazılır. */
+  const pickable = shown.filter((i) => i.kind !== 'SET').map((i) => i.id);
   const groups = useMemo(() => {
     const out: { id: string; title: string; items: PosMenuItem[] }[] = [];
     for (const { category: c, depth } of categoryTree(menu.categories)) {
@@ -85,22 +99,36 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
     return out;
   }, [menu.categories, shown]);
 
-  const draftOf = (i: PosMenuItem) => drafts.get(i.id) ?? initialDraft(i);
+  // Sorgu yenilenince dokunulmayan alanlar sunucunun güncel değerini izler.
+  const draftOf = (i: PosMenuItem): RowDraft => ({ ...initialDraft(i), ...drafts.get(i.id) });
+  const updateDraft = (next: Map<string, Partial<RowDraft>>, i: PosMenuItem, patch: Partial<RowDraft>) => {
+    const base = initialDraft(i);
+    const row = { ...next.get(i.id), ...patch };
+    for (const key of Object.keys(patch) as (keyof RowDraft)[]) {
+      if (row[key] === base[key]) delete row[key];
+    }
+    if (Object.keys(row).length) next.set(i.id, row);
+    else next.delete(i.id);
+  };
   const setDraft = (i: PosMenuItem, patch: Partial<RowDraft>) =>
     setDrafts((prev) => {
       const next = new Map(prev);
-      next.set(i.id, { ...draftOf(i), ...patch });
+      updateDraft(next, i, patch);
       return next;
     });
   const priceOf = (d: RowDraft) => kurusOf(d.price);
 
   // Değişiklikler (geçersiz fiyat gönderilmez, satırda hata gösterilir).
   const byId = new Map(menu.items.map((i) => [i.id, i]));
-  const changed = [...drafts].filter(([id, d]) => {
+  const changed: [string, RowDraft][] = [];
+  for (const id of drafts.keys()) {
     const i = byId.get(id);
-    if (!i) return false;
-    return d.name.trim() !== i.name || d.barcode.trim() !== (i.barcode ?? '') || priceOf(d) !== i.price || d.taxRateBp !== i.taxRateBp;
-  });
+    if (!i) continue;
+    const d = draftOf(i);
+    if (d.name.trim() !== i.name || d.barcode.trim() !== (i.barcode ?? '') || priceOf(d) !== i.price || d.taxRateBp !== i.taxRateBp) {
+      changed.push([id, d]);
+    }
+  }
   const invalid = changed.filter(([, d]) => priceOf(d) === null || !d.name.trim());
   const bulk = bulkChanges(
     changed.map(([id]) => byId.get(id)!),
@@ -116,7 +144,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
   const saveRow = useAccountMutation(async (api, id: string) => {
     const change = bulk.find((r) => r.id === id);
     const rename = renames.find((r) => r.id === id);
-    if (rename) await api.patch(`/pos/menu/items/${id}`, { name: rename.name, barcode: rename.barcode });
+    if (rename) await api.patch(`/pos/menu/items/${id}`, renamePatch(rename));
     if (change) await api.put('/pos/menu/items/bulk', { businessId: menu.business.id, items: [change] });
   }, [...POS_MENU_INVALIDATE, 'pos-price-batch']);
   // Yavaş yanıtta bir sonraki satırın kaydı atlanmasın.
@@ -135,7 +163,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
         next.delete(i.id);
         return next;
       });
-      setResult(`${i.name} kaydedildi.`);
+      setResult(translate('{ad} kaydedildi.', { ad: i.name }));
     } catch (error) {
       setRowErrors(prev => new Map(prev).set(i.id, error));
     } finally {
@@ -152,32 +180,43 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
     });
 
   const applyBump = () => {
-    const pct = parsePercent(percent);
-    if (pct === null) return setPercentProblem(translate('Yüzdeyi sayı olarak yazın (ör. 10 ya da -5).'));
+    // Art arda ikinci basış: kutu ilk uygulamada boşaldı.
+    if (applied && !percent.trim()) return;
+    setApplied(null);
+    const value = mode === 'PERCENT' ? parsePercent(percent) : parseAmount(percent);
+    if (value === null) return setPercentProblem(mode === 'PERCENT' ? translate('Yüzdeyi sayı olarak yazın (ör. 10 ya da -5).') : translate('Tutarı TL olarak yazın (ör. 5 ya da -2,50).'));
     if (!picked.size) return setPercentProblem(translate('Önce fiyatı değişecek ürünleri seçin.'));
-    setPercentProblem(null);
-    setDrafts((prev) => {
-      const next = new Map(prev);
-      for (const id of picked) {
-        const i = byId.get(id);
-        if (!i) continue;
-        const d = next.get(id) ?? initialDraft(i);
-        const base = kurusOf(d.price) ?? i.price;
-        next.set(id, { ...d, price: tlInput(applyPercent(base, pct, step)) });
+    const next = new Map(drafts);
+    const skipped: string[] = [];
+    let done = 0;
+    for (const id of picked) {
+      const i = byId.get(id);
+      if (!i) continue;
+      const price = next.get(id)?.price;
+      const base = price === undefined ? i.price : kurusOf(price) ?? i.price;
+      const to = mode === 'PERCENT' ? applyPercent(base, value, step) : applyAmount(base, value, step);
+      if (to === null) skipped.push(i.name);
+      else {
+        updateDraft(next, i, { price: tlInput(to) });
+        done++;
       }
-      return next;
-    });
+    }
+    setDrafts(next);
+    setPercent('');
+    if (done) setApplied(translate('{adet} ürüne uygulandı: {degisim}. Kaydetmeden geçerli olmaz.', { adet: done, degisim: mode === 'PERCENT' ? `${value > 0 ? '+' : '-'}%${String(Math.abs(value)).replace('.', ',')}` : `${value > 0 ? '+' : ''}${tlInput(value)} TL` }));
+    setPercentProblem(skipped.length ? translate('{adet} ürünün fiyatı sıfıra ya da altına ineceği için değişmedi: {urunler}', { adet: skipped.length, urunler: skipped.slice(0, 5).join(', ') + (skipped.length > 5 ? '…' : '') }) : null);
   };
 
   const setCategoryTax = (items: PosMenuItem[], bp: number) =>
     setDrafts((prev) => {
       const next = new Map(prev);
-      for (const i of items) if (i.kind !== 'SET' && !i.fiscalTaxGroupId) next.set(i.id, { ...(next.get(i.id) ?? initialDraft(i)), taxRateBp: bp });
+      for (const i of items) if (i.kind !== 'SET' && !i.fiscalTaxGroupId) updateDraft(next, i, { taxRateBp: bp });
       return next;
     });
 
   const reset = () => {
     setDrafts(new Map());
+    setApplied(null);
     setResult(null);
   };
 
@@ -205,18 +244,32 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
           flexWrap="wrap"
           useFlexGap
           role="group"
-          aria-label={translate('Seçili ürünlere yüzde uygula')}
+          aria-label={translate('Seçili ürünlerin fiyatını değiştir')}
         >
           <Typography variant="body2" sx={{ fontWeight: 600 }}>
             {translate('Seçili {adet} ürüne', { adet: picked.size })}
           </Typography>
+          {pickable.length > 0 && (
+            <Button size="small" onClick={() => setPicked(new Set(pickable))} sx={{ minHeight: 40 }}>
+              {translate('Listelenen {adet} ürünü seç', { adet: pickable.length })}
+            </Button>
+          )}
+          {picked.size > 0 && (
+            <Button size="small" onClick={() => setPicked(new Set())} sx={{ minHeight: 40 }}>
+              {translate('Seçimi temizle')}
+            </Button>
+          )}
+          <TextField select size="small" label={translate('Değişiklik türü')} value={mode} onChange={(e) => { setMode(e.target.value as typeof mode); setPercent(''); setPercentProblem(null); setApplied(null); }} sx={{ minWidth: 150 }}>
+            <MenuItem value="PERCENT">{translate('Yüzde (%)')}</MenuItem>
+            <MenuItem value="AMOUNT">{translate('Tutar (TL)')}</MenuItem>
+          </TextField>
           <TextField
             size="small"
-            label={translate('Yüzde')}
+            label={mode === 'PERCENT' ? translate('Yüzde') : translate('Tutar')}
             value={percent}
             onChange={(e) => setPercent(e.target.value)}
-            placeholder={translate('10 ya da -5')}
-            slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 7 }, input: { endAdornment: <InputAdornment position="end">%</InputAdornment> } }}
+            placeholder={mode === 'PERCENT' ? translate('10 ya da -5') : translate('5 ya da -2,50')}
+            slotProps={{ htmlInput: { inputMode: 'text', maxLength: 10 }, input: { endAdornment: <InputAdornment position="end">{mode === 'PERCENT' ? '%' : translate('TL')}</InputAdornment> } }}
             sx={{ maxWidth: 140 }}
           />
           <TextField select size="small" label={translate('Yuvarla')} value={step} onChange={(e) => setStep(Number(e.target.value))} sx={{ minWidth: 160 }}>
@@ -229,6 +282,9 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
           <Button variant="outlined" onClick={applyBump} sx={{ minHeight: 40 }}>
             {translate('Uygula')}
           </Button>
+          <Typography variant="body2" aria-live="polite" sx={{ '&:empty': { display: 'none' } }}>
+            {applied}
+          </Typography>
           {percentProblem && (
             <Typography role="alert" variant="body2" sx={{ color: 'error.main' }}>
               {percentProblem}
@@ -303,6 +359,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
           onDone={(text) => {
             setConfirm(false);
             setDrafts(new Map());
+            setApplied(null);
             setResult(text);
           }}
         />
@@ -365,7 +422,8 @@ function CategoryBlock({
         )
       }
     >
-      <TableContainer>
+      {/* Gizli başlık bu kutuya göre yerleşsin; yoksa telefonda sayfa yana kayar. */}
+      <TableContainer sx={{ position: 'relative' }}>
         <Table size="small" aria-label={translate('{title} ürünleri', { title })}>
           <TableHead>
             <TableRow>
@@ -482,7 +540,7 @@ function SaveDialog({
 }: {
   menu: MenuAdmin;
   bulk: { id: string; price?: number; taxRateBp?: number }[];
-  renames: { id: string; name: string; barcode: string | null; before: PosMenuItem }[];
+  renames: Rename[];
   priceCount: number;
   taxCount: number;
   versioning?: boolean;
@@ -498,10 +556,7 @@ function SaveDialog({
     if (bulk.length) res = await api.put<BulkPriceResult>('/pos/menu/items/bulk', { businessId: menu.business.id, items: bulk, priceReason: reason.trim() || null, effectiveFrom: v.effectiveFrom });
     let renamed = 0;
     for (const r of renames) {
-      const body: Record<string, unknown> = {};
-      if (r.name !== r.before.name) body.name = r.name;
-      if ((r.barcode ?? '') !== (r.before.barcode ?? '')) body.barcode = r.barcode;
-      await api.patch(`/pos/menu/items/${r.id}`, body);
+      await api.patch(`/pos/menu/items/${r.id}`, renamePatch(r));
       renamed++;
     }
     return { ...res, renamed };
@@ -554,6 +609,7 @@ function SaveDialog({
               )}
             </Box>
           )}
+          <RecentIncreaseCheck menu={menu} items={bulk} />
           {problem && <Alert severity="error">{problem}</Alert>}
           {taken ? (
             <Alert severity="error" role="alert">

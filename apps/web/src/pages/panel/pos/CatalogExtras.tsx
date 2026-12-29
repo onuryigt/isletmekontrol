@@ -356,7 +356,7 @@ export function I18nFields({
         )}
         <Stack spacing={1.5}>
           {LANGS.map((l) => (
-            <TextField key={l} size="small" label={`${LANG_LABEL[l]} ${fieldNoun}`} value={value[l] ?? ''} onChange={(e) => onChange({ ...value, [l]: e.target.value })} multiline={maxLength > 120} slotProps={{ htmlInput: { maxLength, lang: l } }} />
+            <TextField key={l} size="small" label={`${LANG_LABEL[l]} ${fieldNoun}`} value={value[l] ?? ''} onChange={(e) => onChange({ ...value, [l]: e.target.value })} multiline={maxLength > 120} slotProps={{ htmlInput: { maxLength, lang: l, dir: 'auto' } }} />
           ))}
         </Stack>
       </AccordionDetails>
@@ -599,19 +599,20 @@ export function AllergenField({ value, onChange }: { value: string[]; onChange(v
 export const allergenText = (codes: readonly string[] | undefined) => (codes ?? []).map(allergenName).join(', ');
 
 /** Kategori satırında QR/kiosk görünürlük rozetleri (yalnız gizliyse görünür). */
-export function VisibilityBadges({ category }: { category: Pick<MenuCategory, 'showOnQr' | 'showOnKiosk'> & Partial<Pick<MenuCategory, 'visibleFrom' | 'visibleTo'>> }) {
+export function VisibilityBadges({ category }: { category: Pick<MenuCategory, 'showOnQr' | 'showOnKiosk'> & Partial<Pick<MenuCategory, 'showOnApp' | 'visibleFrom' | 'visibleTo'>> }) {
   const ds = useDs();
   const tags = [
     category.showOnQr === false ? translate('QR gizli') : null,
     category.showOnKiosk === false ? translate('Kiosk gizli') : null,
+    category.showOnApp === false ? translate('Uygulama gizli') : null,
     // M10: QR/kiosk görünme saatleri.
     category.visibleFrom && category.visibleTo ? `QR ${category.visibleFrom}–${category.visibleTo}` : null,
   ].filter(Boolean) as string[];
   if (!tags.length) return null;
   return (
-    <Stack direction="row" spacing={0.5} aria-hidden sx={{ flex: 'none' }}>
+    <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" aria-hidden sx={{ mb: 0.5 }}>
       {tags.map((t) => (
-        <Box key={t} component="span" sx={{ fontSize: 11, px: 0.75, py: 0.25, borderRadius: 1, bgcolor: ds.surface2, color: ds.ink2, border: `1px solid ${ds.line2}`, whiteSpace: 'nowrap' }}>
+        <Box key={t} component="span" sx={{ fontSize: 11, px: 0.75, py: 0.25, borderRadius: 1, bgcolor: ds.surface2, color: ds.ink2, border: `1px solid ${ds.line2}`, lineHeight: 1.3 }}>
           {t}
         </Box>
       ))}

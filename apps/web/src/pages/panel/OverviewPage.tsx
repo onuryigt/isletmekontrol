@@ -5,6 +5,7 @@ import { Alert, Box, Button, Card, CardContent, Grid, IconButton, List, ListItem
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
+import { AssistantSuggestions } from '../../components/assistant/AssistantSuggestions';
 import { PageHeader } from '../../components/common';
 import { MODULES_PATH, moduleOn } from '../../lib/modules';
 import { accountStatusText, can, isOwner } from '../../lib/permissions';
@@ -142,6 +143,7 @@ export function OverviewPage() {
         </Box>
       )}
       <PanoSection />
+      <AssistantSuggestions />
       <Grid container spacing={2} sx={{ mb: 3 }}>
         {can(access, 'BUSINESS_VIEW') && (
           <Grid size={{ xs: 12, sm: 4 }}>

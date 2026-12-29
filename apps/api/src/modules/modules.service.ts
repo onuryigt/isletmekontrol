@@ -5,15 +5,32 @@ import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { BILLING_PRICING } from '../billing/branch-limit';
-import type { PricingConfig } from '../billing/pricing';
+import { modulePriceKurus, type PricingConfig } from '../billing/pricing';
 import { PrismaService } from '../db/prisma.service';
 import type { Tx } from '../db/prisma.service';
+import { COMMISSION_PLATFORMS } from '../pos/delivery/commission';
 import { unfinishedDays } from '../pos/drawer/days';
 import { moduleNotPurchased } from './errors';
 import { expandBlocked } from './branch-policy';
 import { assertNotMandatory } from './franchise-rules';
 import { loadModuleState } from './module-state';
-import { ModuleKey, moduleCategoryLabel, MODULES } from './modules';
+import { getModule, isStandardModule, ModuleKey, moduleCategoryLabel, MODULES } from './modules';
+
+/** Süren işi yarıda bırakacak modül kapanmaz: açık platform siparişi ya da bekleyen rezervasyon. */
+async function assertIdle(tx: Tx, accountId: string, key: ModuleKey) {
+  if (key === 'CHANNELS') {
+    const open = await tx.posDelivery.findFirst({
+      where: { accountId, channel: { in: COMMISSION_PLATFORMS }, status: { notIn: ['DELIVERED', 'FAILED', 'CANCELLED', 'REJECTED'] } }, select: { id: true },
+    });
+    if (open) throw new ConflictException('Önce açık platform siparişlerini tamamlayın.');
+  }
+  if (key === 'RESERVATION') {
+    const waiting = await tx.posReservation.findFirst({
+      where: { accountId, status: { in: ['PENDING', 'WAITING', 'CONFIRMED'] }, endsAt: { gt: new Date() } }, select: { id: true },
+    });
+    if (waiting) throw new ConflictException('Önce bekleyen rezervasyonları tamamlayın ya da iptal edin.');
+  }
+}
 
 @Injectable()
 export class ModulesService {
@@ -35,6 +52,10 @@ export class ModulesService {
       if (key === 'POS' || key === 'SALES') await lockPosPolicy(tx,access.accountId);
       const state = await loadModuleState(tx, access.accountId);
       if (enabled && !state.entitlement.keys.includes(key)) throw moduleNotPurchased(key);
+      if (enabled && getModule(key)!.requires.includes('POS') && !state.active.includes('POS')) {
+        throw new ConflictException('Önce Satış ekranı modülünü açın.');
+      }
+      if (!enabled && state.active.includes(key)) await assertIdle(tx, access.accountId, key);
       if (state.switchedOn.includes(key) !== enabled) {
         // Hesap anahtarı her şubede kapatır: bir şubede zorunlu olan modül (ya da onu durduran modül) kapanmaz. Zaten kapalı olan sayılmaz.
         if (!enabled) {
@@ -92,9 +113,11 @@ export class ModulesService {
       /** Hakkın kaynağı: SUBSCRIPTION (satın alındı), TRIAL (deneme), ACCOUNT (aboneliksiz hesap). */
       basis: entitled.has(m.key) ? state.entitlement.basis : null,
       purchased: state.entitlement.basis === 'SUBSCRIPTION' && entitled.has(m.key),
+      /** Her aboneliğe dahil; ayrıca satılmaz. */
+      standard: isStandardModule(m.key),
       requires: [...m.requires],
-      open: !closed.includes(m.key),
-      monthlyPerBranchKurus: pricing.modulePricesKurus[m.key],
+      open: isStandardModule(m.key) || !closed.includes(m.key),
+      monthlyPerBranchKurus: modulePriceKurus(pricing, m.key),
       defaultEnabled: m.defaultEnabled,
       updatedAt: saved.get(m.key)?.updatedAt ?? null,
     }));

@@ -106,7 +106,6 @@ import {
   Badge,
   Box,
   Button,
-  CssBaseline,
   Divider,
   Drawer,
   IconButton,
@@ -133,11 +132,12 @@ import type { BusinessModel, MyAccess } from '../../api/types';
 import { FRANCHISE_ONLY, modelAllows, SINGLE_ONLY, WITH_BRANCHES } from '../../lib/businessModel';
 import { REQUEST_PATH, REQUEST_READERS } from '../../lib/stockRequests';
 import { PanelIdentity } from '../../components/shell/PanelIdentity';
-import { accountStatusText, can, canAny, isOwner, PermissionKey, readOnlyText } from '../../lib/permissions';
+import { accountStatusText, can, canAny, isOwner, MOBILE_APP_PERMS, PermissionKey, readOnlyText } from '../../lib/permissions';
 import { CLOSING_READERS, FINANCE_READERS, OTHER_PAYMENT_READERS } from '../../lib/finance';
 import { DEFINITION_READERS, LEDGER_READERS } from '../../lib/ledger';
 import { TREASURY_PATHS, TREASURY_READERS } from '../../lib/treasury';
 import { EBELGE_PATHS, EBELGE_READERS, LINE_MATCH_READERS } from '../../lib/ebelge';
+import { HQ_PERMS } from '../../lib/iletisim';
 import { LOYALTY_PATHS } from '../../lib/loyalty';
 import { INSPECTION_ANY, INSPECTION_PATHS, INSPECTION_REPORT } from '../../lib/inspections';
 import { STOCK_ALL, STOCK_ENTRY_READERS, STOCK_PATHS, STOCK_WASTE_READERS } from '../../lib/stock';
@@ -154,15 +154,17 @@ import { ColorModeButton } from '../../components/ColorModeButton';
 import { ColorModeSwitch } from '../../components/ColorModeSwitch';
 import { Loading } from '../../components/common';
 import { EmailVerifyBanner } from '../../components/EmailVerification';
+import { SetupNotice } from './FirstSteps';
 import { NotificationBell } from '../../components/NotificationBell';
 import { AssistantButton } from '../../components/assistant/AssistantButton';
-import { LanguageDirection, useLanguage } from '../../i18n';
+import { dateFormat, LanguageDirection, useLanguage } from '../../i18n';
 import { LanguageMenu, usePanelLanguageSync } from '../../components/shell/LanguageMenu';
 import { ConversationEstimate } from '../../components/shell/ConversationEstimate';
 import { AI_PATH } from '../../lib/ai';
 import { POS_PATHS } from '../../lib/posPanel';
 import { supportLink } from '../../lib/phase54';
 import { CommandPalette } from '../../components/shell/CommandPalette';
+import { AnnouncementBand } from '../../components/shell/AnnouncementBand';
 import { PulseStrip } from '../../components/shell/PulseStrip';
 import { ReleaseNotesBadge } from '../../components/shell/ReleaseNotesBadge';
 import { ShellCrumbs } from '../../components/shell/ShellCrumbs';
@@ -172,8 +174,7 @@ import { navDescription } from '../../lib/navDescriptions';
 import { TourHost } from '../../components/shell/TourHost';
 import { NavMenu, NavRail } from '../../components/shell/NavMenu';
 import { PageGuideChip } from '../../components/shell/PageGuideChip';
-import { makeNavTheme, makeTheme } from '../../theme';
-import { registerTokens } from '../../design/tokens';
+import { makeNavTheme } from '../../theme';
 import { PosPanelMenu } from './pos/PosPanelMenu';
 import { POS_NAV_GROUP } from './pos/posNav';
 import { TwoFactorRequiredNotice } from './account/TwoFactorRequiredNotice';
@@ -349,7 +350,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/prim-paylasimi', label: 'Prim paylaşımı', icon: <VolunteerActivismIcon />, permission: 'BONUS_MANAGE', section: 'Ücret ve prim' },
       { to: '/panel/belge-onaylari', label: 'Belge onayları', icon: <HistoryEduIcon />, anyOf: ['DOC_ACK_MANAGE', 'DOC_ACK_VIEW'], section: 'İletişim' },
       { to: '/panel/duyurular', label: 'Duyurular', icon: <CampaignIcon />, permission: 'ANNOUNCEMENT_MANAGE', section: 'İletişim' },
-      { to: '/panel/sube-yazismalari', label: 'Şube yazışmaları', icon: <ForumIcon />, anyOf: ['ANNOUNCEMENT_MANAGE', 'TASK_MANAGE'], models: WITH_BRANCHES, section: 'İletişim', keywords: 'genel merkez şube mesaj yazışma talep okundu' },
+      { to: '/panel/sube-yazismalari', label: 'Şube yazışmaları', icon: <ForumIcon />, anyOf: HQ_PERMS, models: WITH_BRANCHES, section: 'İletişim', keywords: 'genel merkez şube mesaj yazışma talep okundu' },
       { to: '/panel/hatirlatmalar', label: 'Otomatik hatırlatmalar', icon: <NotificationsActiveIcon />, permission: 'BUSINESS_UPDATE', section: 'İletişim' },
     ],
   },
@@ -404,6 +405,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: TREASURY_PATHS.treasury, label: 'Hazine ve nakit akışı', icon: <ShowChartIcon />, anyOf: TREASURY_READERS },
       { to: TREASURY_PATHS.tax, label: 'Vergi takvimi', icon: <EventNoteIcon />, anyOf: TREASURY_READERS },
       { to: '/panel/finans/anlasmali-sirketler', label: 'Anlaşmalı şirketler', icon: <BadgeIcon />, anyOf: LEDGER_READERS },
+      { to: '/panel/finans/hediye-kartlari', label: 'Hediye kartları', icon: <CardGiftcardIcon />, anyOf: LEDGER_READERS, desc: 'Hediye ve ön ödemeli kart üretme, bakiye ve hareketler', keywords: 'hediye kartı ön ödemeli kart çeki bakiye yükleme gift card' },
       // k-merkez: genel merkez ile şubeler arası cari, mahsup, ekstre ve ücret faturaları.
       { to: '/panel/finans/merkez-ofis', label: 'Merkez ofis muhasebesi', icon: <AccountBalanceIcon />, permission: 'FINANCE_VIEW', needsModule: 'FINANCE', models: WITH_BRANCHES, desc: 'Şube carileri, mahsup, ekstre ve şube ücret faturaları', keywords: 'franchise genel merkez şube cari mahsup ekstre royalty hizmet pazarlama payı ücret faturası ortak gider' },
     ],
@@ -441,7 +443,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: LOYALTY_PATHS.members, label: 'Sadakat üyeleri', icon: <LoyaltyIcon />, permission: 'LOYALTY_MANAGE' },
       { to: LOYALTY_PATHS.program, label: 'Sadakat programı', icon: <CardGiftcardIcon />, permission: 'LOYALTY_MANAGE' },
       { to: LOYALTY_PATHS.transactions, label: 'Sadakat hareketleri', icon: <ReceiptLongIcon />, permission: 'LOYALTY_MANAGE' },
-      { to: '/panel/sadakat/mobil-uygulama', label: 'Müşteri uygulaması', icon: <PhoneIphoneIcon />, permission: 'LOYALTY_MANAGE' },
+      { to: '/panel/sadakat/mobil-uygulama', label: 'Müşteri uygulaması', icon: <PhoneIphoneIcon />, anyOf: MOBILE_APP_PERMS },
     ],
   },
   {
@@ -472,6 +474,7 @@ export const NAV_GROUPS: NavGroup[] = [
       // k-merkez: bütün şubelerin günlük özeti.
       { to: '/panel/raporlar/franchise-gunluk', label: 'Franchise günlük raporu', icon: <QueryStatsIcon />, permission: 'SALES_VIEW', models: WITH_BRANCHES, desc: 'Bütün şubelerin günlük özeti ve uyarılar', keywords: 'şube günlük özet genel merkez uyarı geçen hafta', section: 'Satış' },
       { to: '/panel/raporlar/dosyalar', label: 'Rapor dosyaları ve abonelikler', icon: <DownloadForOfflineIcon />, permission: 'SALES_VIEW', keywords: 'arka plan dışa aktarma excel csv indir e-posta abonelik özet gönderim', section: 'Satış' },
+      { to: '/panel/raporlar/gelen', label: 'Bana gelen raporlar', icon: <DownloadForOfflineIcon />, anyOf: ['SALES_VIEW', 'STOCK_VIEW'], keywords: 'e-posta abonelik dosya indir stok özeti', section: 'Satış' },
       { to: '/panel/calisma-saatleri', label: 'Çalışma saatleri', icon: <AvTimerIcon />, permission: 'REPORT_VIEW', section: 'Çalışan' },
       { to: '/panel/puantaj', label: 'Puantaj', icon: <TableIcon />, permission: 'REPORT_VIEW', section: 'Çalışan' },
       { to: '/panel/ik-karnesi', label: 'İK karnesi', icon: <GradingIcon />, permission: 'REPORT_VIEW', section: 'Çalışan' },
@@ -563,7 +566,9 @@ export function navFor(access: MyAccess | undefined): { groups: NavView[]; locke
   const locked = canEnable
     ? NAV.flatMap((n) => {
         const key = n.permission ?? n.anyOf?.[0];
-        const module = key && modelAllows(access, n.models) && !visible(n) ? moduleBlocking(access, key) : undefined;
+        // Yemek platformları satışa kapalı başlar; menüde "Ekle" diye önerilmez.
+        const extra = n.needsModule === 'QR' && !moduleOn(access, 'QR') ? n.needsModule : undefined;
+        const module = key && modelAllows(access, n.models) && !visible(n) ? moduleBlocking(access, key) ?? extra : undefined;
         if (!module || seen.has(module)) return [];
         seen.add(module);
         return [{ ...n, module }];
@@ -600,16 +605,10 @@ const DeniedNotice = lazy(() => import('./access/NoAccess').then((m) => ({ defau
 export function PanelLayout() {
   const { pathname } = useLocation();
   const pos = pathname.startsWith('/panel/satis-ekrani/') || pathname === '/panel/sadakat/kasa';
-  const base = useTheme();
-  const mode = base.palette.mode;
-  const theme = useMemo(() => pos ? makeTheme(mode, registerTokens(mode)) : base, [pos, mode, base]);
   return (
-    <ThemeProvider theme={theme}>
-      {pos && <CssBaseline />}
-      <LanguageDirection>
-        <PanelShell pos={pos} />
-      </LanguageDirection>
-    </ThemeProvider>
+    <LanguageDirection>
+      <PanelShell pos={pos} />
+    </LanguageDirection>
   );
 }
 
@@ -759,7 +758,7 @@ function PanelShell({ pos }: { pos: boolean }) {
   );
 
   return (
-    <Box sx={{ display: 'flex', minHeight: 'var(--rp-screen-height, 100dvh)' }}>
+    <Box sx={{ display: 'flex', minHeight: 'var(--rp-screen-height, 100dvh)', pr: 'var(--assistant-dock, 0px)', '@media print': { pr: 0 } }}>
       {/* LanguageDirection sağdan sola dillerde menüyü ve kenarlığı birlikte çevirir. */}
       <ThemeProvider theme={navTheme}>
       <Drawer
@@ -843,7 +842,24 @@ function PanelShell({ pos }: { pos: boolean }) {
             {daysLeft === 0 ? t('Deneme süreniz bugün bitiyor.') : t('Deneme sürenizin bitmesine {n} gün var.', { n: daysLeft })} {t('Abone olursanız kalan deneme günleri kaybolmaz.')}
           </Alert>
         )}
+        {owner && access?.account.paymentDue && !onBillingPage && (
+          <Alert
+            severity="error"
+            square
+            action={
+              <Button color="inherit" size="small" component={NavLink} to="/panel/abonelik">
+                {t('Ödemeyi tamamla')}
+              </Button>
+            }
+          >
+            {access.account.paymentDue.until
+              ? t('Abonelik ödemeniz alınamadı. {tarih} tarihine kadar ödenmezse hesap salt okunur olur.', { tarih: dateFormat({ day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(access.account.paymentDue.until)) })
+              : t('Abonelik ödemeniz alınamadı. Kartınızı kontrol edip yeniden deneyin.')}
+          </Alert>
+        )}
+        <AnnouncementBand />
         <EmailVerifyBanner />
+        <SetupNotice />
         <Box component="main" key={location.pathname} sx={{
           p: { xs: 2, sm: 3, lg: 4 }, maxWidth: pos ? 1400 : 1200, width: '100%', mx: 'auto', minWidth: 0,
           ...(pos && {

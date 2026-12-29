@@ -114,34 +114,48 @@ describe('Kart güvenliği · sahte cihaz', () => {
   });
 
   it.each([
+    { label: 'kısmi tutar aynı kaldı', methodId: 'bank', partial: true, canRetry: true },
+    { label: 'kısmi tutarı beklerken başka ödeme geldi', methodId: 'bank', partial: true, change: { paidTotal: 1000, remaining: 5000 }, canRetry: false },
+    { label: 'masa taşındı', methodId: 'bank', change: { tableId: 'new-table' }, canRetry: false },
+    { label: 'aynı tutarda ürün değişti', methodId: 'bank', change: { lines: [{ ...failed.lines[0], name: 'Sandviç' }] }, canRetry: false },
+    { label: 'kişi payına dönüştü', methodId: 'bank', response: { mode: 'SPLIT' as const }, canRetry: false },
+    { label: 'yöntem kimliği kayboldu', methodId: 'bank', response: { paymentMethodId: undefined }, canRetry: false },
+    { label: 'terminalde bahşiş kapalı', methodId: 'bank', tip: 300, tipsEnabled: false, canRetry: false },
+    { label: 'yanıtta bahşiş değişti', methodId: 'bank', tip: 300, responseTip: 0, canRetry: false },
+    { label: 'yanıtta bahşiş eklendi', methodId: 'bank', tip: 0, responseTip: 100, canRetry: false },
+    { label: 'bahşiş yeni sınırı aşıyor', methodId: 'bank', tip: 301, canRetry: false },
+    { label: 'bahşiş sınırda', methodId: 'bank', tip: 300, canRetry: true },
     { label: 'kaldırılan yöntem', methodId: 'other', canRetry: false },
     { label: 'aynı kimlik, yeni ad', methodId: 'bank', canRetry: true },
-  ])('geçmişte bekleyen kartta yeniden deneme · $label', async ({ methodId, canRetry }) => {
+  ])('geçmişte bekleyen kartta yeniden deneme · $label', async ({ methodId, canRetry, tip = 0, tipsEnabled = true, responseTip = tip, change, response, partial }) => {
     const run = vi.fn().mockResolvedValue(failed);
     const deps = {
       api: {}, methods: [
         { id: 'cash', kind: 'CASH', name: 'Nakit' },
-        { id: methodId, kind: 'CARD', name: 'Yeni banka', terminalType: 'CARD' },
+        { id: methodId, kind: 'CARD', name: 'Yeni banka', terminalType: 'CARD', allowTip: true, tipMaxPercent: 5 },
       ], ops: null, staff: { name: 'Kasiyer' },
       online: true, busy: false, readOnly: false, payAllowed: true, isDraft: () => false,
       run, adopt: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(), onReopened: vi.fn(),
     } as unknown as PaymentDeps;
     function App({ ticket }: { ticket: Ticket }) {
-      const payments = usePayments({ ...deps, server: ticket });
+      const payments = usePayments({ ...deps, settings: { tipsEnabled }, server: ticket });
       return <><button onClick={payments.openScreen}>Ödemeler</button>{payments.layer}</>;
     }
     const view = (ticket: Ticket) => <ThemeProvider theme={theme}><App ticket={ticket} /></ThemeProvider>;
-    const { rerender } = render(view(pending));
+    const amount = partial ? 3000 : 6000;
+    const mode = partial ? 'AMOUNT' : 'FULL';
+    const { rerender } = render(view({ ...pending, remaining: 6000 - amount, pendingTotal: amount,
+      payments: [{ ...pending.payments[0], amount, mode, tip }] }));
     fireEvent.click(screen.getByText('Ödemeler'));
     fireEvent.click(await screen.findByRole('button', { name: 'Terminal durumu' }));
-    rerender(view(failed));
+    rerender(view({ ...failed, ...change, payments: [{ ...failed.payments[0], amount, mode, tip: responseTip, ...response }] }));
     const dialog = await screen.findByRole('dialog', { name: 'Ödeme geçmedi' });
     const retry = within(dialog).queryByRole('button', { name: 'Yeniden dene' });
     if (canRetry) {
       expect(retry).toBeEnabled();
       await act(async () => { fireEvent.click(retry!); });
       expect(run).toHaveBeenCalledTimes(1);
-      expect(run).toHaveBeenCalledWith(expect.objectContaining({ type: 'PAY', paymentMethodId: 'bank', amount: 6000, mode: 'FULL' }));
+      expect(run).toHaveBeenCalledWith(expect.objectContaining({ type: 'PAY', paymentMethodId: 'bank', amount, mode, ...(tip ? { tip } : {}) }));
     } else {
       expect(retry).toBeNull();
       fireEvent.click(within(dialog).getByRole('button', { name: 'Ödeme ekranına dön' }));

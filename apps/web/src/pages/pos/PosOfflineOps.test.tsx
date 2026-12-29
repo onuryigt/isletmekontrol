@@ -8,7 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ac, adet, baglan, depoMetinleri, gir, kes, kilitle, korumaSunucusu, type KorumaSunucusu, kuyruk, opsOf, PIN, pinKaydi, pinSaklanmadi } from './kesintiKorumaKit';
+import { ac, adet, baglan, depoMetinleri, genisPaket, gir, kes, kilitle, korumaSunucusu, type KorumaSunucusu, kuyruk, opsOf, PIN, pinKaydi, pinSaklanmadi } from './kesintiKorumaKit';
 import { createPosDb } from './offline/idb';
 import { openLineTools } from './ticketPanelTestTools';
 
@@ -117,6 +117,22 @@ async function ikramiDene(yabanci: string) {
 }
 
 describe('kesintide işlem ayarı kişiye aittir', () => {
+  it('kesintide kasiyer değişince role kapalı nakit ve F8 önceki kullanıcıdan devralınmaz', async () => {
+    const cash = genisPaket.paymentMethods.find(m => m.kind === 'CASH')!;
+    const srv = korumaSunucusu({ 'm-ayse': ayse(), 'm-ali': { ...ali(), restrictedPaymentMethodIds: [cash.id] } });
+    ac(srv, factory);
+    await cevrimiciGir(srv, 'Ali Demir', 1);
+    await cevrimiciGir(srv, 'Ayşe Yılmaz', 2);
+    await kes(srv);
+    await gir('Ali Demir');
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay,/ }));
+    await screen.findByRole('button', { name: /^Kredi kartı ile öde/ });
+    expect(screen.queryByRole('button', { name: /^Nakit ile öde/ })).toBeNull();
+    await userEvent.keyboard('{F8}');
+    expect(screen.queryByRole('dialog', { name: 'Nakit ile ödeme' })).toBeNull();
+    expect((await kuyruk(factory)).some(row => row.cmd?.type === 'PAY')).toBe(false);
+  });
+
   it('Ali kendi kaydıyla girer; son giren Ayşenin yetkisini ve onaylayanını görmez, Ayşe yeniden girince kendi kaydını kullanır', async () => {
     const srv = korumaSunucusu({ 'm-ayse': ayse(), 'm-ali': ali() });
     ac(srv, factory);

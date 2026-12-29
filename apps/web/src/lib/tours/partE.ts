@@ -21,7 +21,7 @@ export const PART_E_TOURS: TourDef[] = [
     summary: tx('Size gelen bildirimleri okuyun, toplu okundu sayın ya da silin.'),
     steps: [
       { target: TITLE, title: tx('Bildirimler'), text: tx('Size atanan işler, onayınızı bekleyenler ve sistem uyarıları burada toplanır. Üst çubuktaki zil en yenileri gösterir.') },
-      { target: anchor('e-bildirim-suzgec'), title: tx('Tümü ya da okunmamış'), text: tx('Yalnızca okumadıklarınızı görmek için Okunmamış sekmesine geçin; sayı sekmenin yanında yazar.') },
+      { target: anchor('e-bildirim-suzgec'), title: tx('Tümü ya da okunmamış'), text: tx('Yalnızca okumadıklarınızı görmek için Okunmamış sekmesine geçin; sayı sekmenin yanında yazar. Tür seçerek yalnız izin, vardiya ya da gider bildirimlerini de süzebilirsiniz.') },
       { target: anchor('e-bildirim-toplu'), optional: true, title: tx('Toplu işlem'), text: tx('Soldaki kutuyla görünenlerin tümünü seçin. Seçilenleri okundu sayın ya da silin; seçim yokken "Tümünü okundu say" ve "Okunmuşları sil" çıkar.') },
       { target: anchor('e-bildirim-liste'), optional: true, title: tx('Bildirime gidin'), text: tx('Bildirime basınca ilgili kayıt açılır ve bildirim okundu sayılır. Satırdaki çöp kutusuyla tek tek silebilirsiniz.') },
       { target: anchor('e-bildirim-ayar'), title: tx('Bildirim ayarları'), text: tx('Hangi bildirimin telefona, e-postaya ya da yalnız panele geleceğini ve sessiz saatleri buradan seçin.') },
@@ -98,6 +98,14 @@ export const PART_E_TOURS: TourDef[] = [
       { target: anchor('e-rapor-dosya-suzgec'), optional: true, title: tx('Süzün'), text: tx('Rapor türüne, duruma ve biçime (Excel, CSV) göre daraltın.') },
       { target: anchor('e-rapor-dosya-liste'), optional: true, title: tx('İndirin'), text: tx('Hazır dosyayı satırdaki düğmeyle indirin. İşi biten dosyayı silebilirsiniz.') },
       { target: anchor('e-rapor-abonelik-yeni'), optional: true, title: tx('Abonelik kurun'), text: tx('Abonelikler sekmesinde "Yeni abonelik" ile özeti, alıcıları ve gönderim saatini seçin. Önizleyip deneme gönderebilirsiniz.') },
+    ],
+  },
+  {
+    key: 'e-rapor-gelen', path: '/panel/raporlar/gelen', title: tx('Bana gelen raporlar'), section: tx('Raporlar'),
+    summary: tx('Size e-postayla gönderilen rapor dosyaları.'),
+    steps: [
+      { target: TITLE, title: tx('Bana gelen raporlar'), text: tx('Alıcı olduğunuz bir rapor aboneliği gönderildiğinde dosyaları burada durur. E-postayı bulamasanız da buradan indirirsiniz.') },
+      { target: anchor('e-rapor-gelen-liste'), optional: true, title: tx('İndirin'), text: tx('Dosya adına basın. Görme izniniz kalkan dosyanın düğmesi kapalıdır.') },
     ],
   },
 ];

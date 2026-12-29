@@ -57,9 +57,9 @@ async function panel(renk, yol, boy = EKRAN, { darMenu = false } = {}) {
   // Yardım balonu panelin kendi ayarıyla gizlenir.
   return s;
 }
-async function pos(renk, yol = '/satis', { boy = EKRAN, kim = 'elif', cihaz = 'kasa' } = {}) {
+async function pos(renk, yol = '/satis', { boy = EKRAN, kim = 'elif', cihaz = 'kasa', plan = false } = {}) {
   const AD = { elif: 'Elif Koç', zeynep: 'Zeynep Aydın', ece: 'Ece Demir' };
-  const s = await pencere({ ...boy, renk, yerel: { 'ik.pos.terminal': v[cihaz] } });
+  const s = await pencere({ ...boy, renk, yerel: { 'ik.pos.terminal': v[cihaz], ...(plan ? { 'ik.pos.floorView': 'plan' } : {}) } });
   await s.goto(yol); await otur(s, 1000);
   await s.getByRole('button', { name: new RegExp(`^${AD[kim]}`) }).first().click();
   await bekle(500);
@@ -96,12 +96,15 @@ const EKRANLAR = {
     await tikla(s, /^Salon/);
     await al(s, 'sahne-kasa', renk, SAHNE);
     await al(s, 'masalar', renk, GENIS);
-    await al(s, 'masalar-kesit', renk, GENIS, { alan: { x: 4, y: 224, width: 1044, height: 536 } });
-    await tikla(s, 'Liste');
-    await al(s, 'masalar-liste', renk, GENIS);
     await s.context().close();
+    // Masaların dükkândaki yeri: "Görünüm" ayarından seçilen salon planı.
+    const p = await pos(renk, '/satis', { plan: true });
+    await tikla(p, /^Salon/);
+    await al(p, 'masalar-plan', renk, GENIS);
+    await al(p, 'masalar-kesit', renk, GENIS, { alan: { x: 4, y: 76, width: 1044, height: 470 } });
+    await p.context().close();
     const d = await pos(renk, '/satis', { boy: { en: 600, boy: 600, kat: 2 } });
-    await tikla(d, /^Salon/); await tikla(d, 'Liste');
+    await tikla(d, /^Salon/);
     await al(d, 'masalar', renk, [['dar', 860]]);
     await d.context().close();
     const t = await pos(renk, '/satis', { boy: { en: 1180, boy: 820, kat: 2 } });
@@ -109,7 +112,7 @@ const EKRANLAR = {
     await al(t, 'sahne-tablet', renk, SAHNE);
     await t.context().close();
     const c = await pos(renk, '/satis', { boy: TELEFON, kim: 'zeynep', cihaz: 'el' });
-    await tikla(c, /^Salon/); await tikla(c, 'Liste');
+    await tikla(c, /^Salon/);
     await al(c, 'tel-masalar', renk, TEL);
     await c.context().close();
   },

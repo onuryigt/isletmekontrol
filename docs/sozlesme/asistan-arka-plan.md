@@ -109,6 +109,7 @@ Asistan iletilerinde yeni alanlar:
 ```json
 {
   "questionId": "uuid",
+  "runId": "uuid",
   "provider": "claude",
   "inputTokens": 4120,
   "outputTokens": 380,
@@ -128,6 +129,7 @@ Asistan iletilerinde yeni alanlar:
 |---|---|
 | `provider`, `effort`, `inputTokens`, `outputTokens` | Eski yanıt, hazır soru. Birimler, sağlayıcı saymadıysa da boştur; sıfır yazılmaz. |
 | `durationMs`, `reports`, `questionId` | Eski yanıt. `reports` boş dizi ise rapor okunmamıştır. |
+| `runId` | `/ai/ask` ile alınan ya da eski yanıt, kişinin kendi iletisi. Doluysa yanıt `POST /ai/runs/:runId/retry` ile yeniden denenir. |
 | `attempts`, `totalCredits` | Yalnız kişinin kendi iletisinde |
 
 `provider`: `claude`, `openai`, `gemini`, `xai`. `reports[].ok` `false` ise "okunamadı" gösterilir. `totalCredits` aynı sorunun bütün denemelerinde harcanandır.

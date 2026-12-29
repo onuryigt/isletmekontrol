@@ -278,7 +278,11 @@ describe('adisyona sonradan ad (D3-7)', () => {
     await userEvent.type(within(dlg).getByLabelText(/Müşteri adı/), 'Mehmet Bey');
     await userEvent.click(within(dlg).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(t.cmds.some((c) => c.body.type === 'SET_INFO')).toBe(true));
-    expect(t.cmds.find((c) => c.body.type === 'SET_INFO')!.body).toMatchObject({ type: 'SET_INFO', guestCount: 2, customerName: 'Mehmet Bey' });
+    const patch = t.cmds.find((c) => c.body.type === 'SET_INFO')!.body;
+    expect(patch).toMatchObject({ type: 'SET_INFO', customerName: 'Mehmet Bey' });
+    expect(patch).not.toHaveProperty('guestCount');
+    expect(patch).not.toHaveProperty('guests');
+    expect(await screen.findByLabelText('Kişi sayısı 2, değiştir')).toBeVisible();
     expect(await screen.findByRole('button', { name: 'Adisyon adı Mehmet Bey, değiştir' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Adisyona ad ver' })).not.toBeInTheDocument();
   });
@@ -513,6 +517,31 @@ describe('masa açılışı ve cihaz ayarları (D3-4, D3-7, C·P3-18)', () => {
     await userEvent.click(drawer.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
+});
+
+it('ürüne özel boy kopyaları tek sayılır, ikinci ürünün adıyla da bulunur', async () => {
+  const toggle = vi.fn().mockResolvedValue(undefined);
+  const menu: SalePackage = {
+    ...pkg,
+    items: pkg.items.slice(0, 2).map((i, index) => ({ ...i, soldOut: false, groupIds: ['boy-' + index] })),
+    optionGroups: [0, 1].map(index => ({
+      id: 'boy-' + index, baseGroupId: 'boy', name: 'Boy', kind: 'PORTION', prompt: null,
+      minSelect: 1, maxSelect: 1, allowRepeat: false,
+      options: [{ id: 'buyuk', name: 'Büyük', priceDelta: 500 + index, isDefault: false, soldOut: true }],
+    })),
+  };
+  render(<CacheProvider value={freshEmotionCache()}><ThemeProvider theme={makeTheme('light')}>
+    <StockOutDialog open pkg={menu} onClose={() => undefined} onToggle={toggle} />
+  </ThemeProvider></CacheProvider>);
+  const dlg = within(await screen.findByRole('dialog', { name: 'Tükenen ürünler' }));
+  const switches = () => dlg.getAllByRole('switch', { name: 'Boy: Büyük tükendi' });
+  expect.soft(switches()).toHaveLength(1);
+  await userEvent.click(dlg.getByRole('tab', { name: 'Tükenenler (1)' }));
+  expect(switches()).toHaveLength(1);
+  await userEvent.type(dlg.getByLabelText('Ürün ya da seçenek ara'), menu.items[1].name);
+  await userEvent.click(dlg.getByRole('switch', { name: 'Boy: Büyük tükendi' }));
+  expect(toggle).toHaveBeenCalledTimes(1);
+  expect(toggle).toHaveBeenCalledWith({ optionId: 'buyuk' }, false, undefined);
 });
 
 it('D3-8: ürün adıyla arama bağlı seçeneği de bulur, bir değişiklik sürerken diğer anahtarlar kilitlenir', async () => {

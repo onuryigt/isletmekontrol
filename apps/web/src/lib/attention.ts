@@ -133,12 +133,24 @@ export function attentionText(item: AttentionItem, now = new Date()): AttentionT
         : t('Kasa önceki iş gününden açık kaldı.');
       return { text: names ? warning + ' · ' + names : warning, action: t('Kasa geçmişine bak') };
     }
+    case 'POS_TILL_CASH':
+      return { text: typeof d.amount === 'number' && typeof d.limit === 'number' ? t('Kasada {tutar} nakit birikti, sınır {sinir}', { tutar: fmtMoneyWhole(d.amount), sinir: fmtMoneyWhole(d.limit) }) : t('Kasada biriken nakit sınırı aştı'), action: t('Kasa özetine bak') };
     case 'POS_LONG_OPEN':
       return { text: t('{n} adisyon {dakika} dakikadan uzun süredir açık', { n: num(d.count), dakika: num(d.minutes) }), action: t('Açık adisyonlara bak') };
     case 'POS_NO_SALE':
       return { text: t('Çekmece satışsız {n} kez açıldı', { n: num(d.count) }), action: t('Kasa geçmişine bak') };
     case 'POS_TREAT_RATE':
       return { text: t('İkram oranı %{oran} oldu', { oran: num(d.ratio).toFixed(1) }), action: t('İkramları incele') };
+    case 'SALE_CANCELLED':
+      return { text: t('İncelenmemiş iptal fişi: {n}', { n: num(d.count) }), action: t('İptalleri incele') };
+    case 'RECIPE_UNIT': {
+      const count = num(d.count);
+      const name = str(d.recipeName) ?? '';
+      return {
+        text: count > 1 ? t('{n} reçetede birim yanlış, ilki {recete}; stok yanlış düşüyor', { n: count, recete: name }) : t('{recete} reçetesinde birim yanlış; stok yanlış düşüyor', { recete: name }),
+        action: t('Reçeteleri aç'),
+      };
+    }
     case 'POS_CASH_DIFF':
       return { text: t('Kapanışta ödeme yöntemi veya tutar farkı var'), action: t('Kasa farkına bak') };
     case 'POS_STALE': {

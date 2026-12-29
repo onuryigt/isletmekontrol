@@ -49,7 +49,7 @@ describe('Platform yapay zekâ yönetimi', () => {
   it('anahtar değişmeden özellik bazında kredi ve model seçimini onayla kaydeder', async () => {
     const actor = userEvent.setup();
     const { api } = show('ADMIN');
-    await actor.click(await screen.findByLabelText(/Kurulum asistanında yapay zekâyı/));
+    await actor.click(await screen.findByLabelText(/Müşterilere yapay zekâyı aç/));
     expect(screen.queryByText(/şube/i)).toBeNull();
     expect(screen.getByText('Ayarları kaydet')).toBeDisabled();
     await actor.click(screen.getByLabelText('Menü okuma · Mini'));
@@ -73,7 +73,7 @@ describe('Platform yapay zekâ yönetimi', () => {
     show('ADMIN', { ['GET ' + path]: { ...settings, providers: settings.providers.map(p => ({ ...p, enabled: false, configured: false, source: 'none', hint: null })) } });
     await actor.click(await screen.findByLabelText('Menü okuma · Mini'));
     expect(screen.getByText('Ayarları kaydet')).toBeEnabled();
-    await actor.click(screen.getByLabelText(/Kurulum asistanında yapay zekâyı/));
+    await actor.click(screen.getByLabelText(/Müşterilere yapay zekâyı aç/));
     expect(screen.getByText('Ayarları kaydet')).toBeDisabled();
     expect(screen.getByText(/Hizmeti açmak için kayıtlı/)).toBeVisible();
     await actor.click(screen.getByLabelText('OpenAI bağlantısını etkinleştir'));
@@ -173,6 +173,58 @@ describe('Platform yapay zekâ yönetimi', () => {
   });
 });
 
+it('kayıtlı anahtarın modellerini listeler, seçilen pahalı modele fiyatına göre kredi önerir', async () => {
+  const actor = userEvent.setup();
+  const { api } = show('ADMIN', { ['POST ' + path + '/models']: { ok: true, code: 'OK', models: [
+    { id: 'gpt-6-luna', suggested: { guide: 1, extract: 1, assistant: 0.5 } },
+    { id: 'gpt-6.3-astra', suggested: { guide: 25, extract: 100, assistant: 4 } },
+    { id: 'gpt-9-yeni', suggested: null },
+  ] } });
+  await actor.click(await screen.findByText('Model ekle'));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(await dialog.findByText(/3 model bulundu/)).toBeVisible();
+  expect(api.find('POST', path + '/models')[0].body).toEqual({ provider: 'openai' });
+  await actor.click(dialog.getByLabelText('Model kimliği'));
+  await actor.click(await screen.findByRole('option', { name: 'gpt-6.3-astra' }));
+  expect(dialog.getByLabelText('Yeni model kredi tutarı')).toHaveValue('25');
+  await actor.click(dialog.getByLabelText('Kullanım alanı'));
+  await actor.click(await screen.findByRole('option', { name: 'Asistan ve belge okuma' }));
+  expect(dialog.getByLabelText('Yeni model kredi tutarı')).toHaveValue('4');
+  await actor.click(dialog.getByText('Kataloğa ekle'));
+  const cost = screen.getByLabelText('Asistan ve belge okuma · gpt-6.3-astra kredi tutarı');
+  fireEvent.change(cost, { target: { value: '1' } });
+  expect(screen.getByText(/önerilen: ×4/)).toBeVisible();
+  fireEvent.change(cost, { target: { value: '4' } });
+  await actor.click(screen.getByLabelText('Asistan ve belge okuma · gpt-6.3-astra'));
+  await actor.click(screen.getByText('Ayarları kaydet'));
+  await actor.click(await screen.findByText('Onayla ve kaydet'));
+  await waitFor(() => expect(api.find('PUT', path)).toHaveLength(1));
+  expect((api.find('PUT', path)[0].body as { models: unknown[] }).models.at(-1)).toEqual(
+    { id: 'gpt-6.3-astra', feature: 'assistant', label: 'gpt-6.3-astra', credits: 4, provider: 'openai', enabled: true });
+});
+
+it('fiyatı bilinmeyen modelde kredi girilmeden eklenmez; liste alınamazsa kimlik yazılabilir', async () => {
+  const actor = userEvent.setup();
+  show('ADMIN', { ['POST ' + path + '/models']: { ok: false, code: 'CLOSED', models: [] } });
+  await actor.click(await screen.findByText('Model ekle'));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(await dialog.findByText(/Model listesi alınamadı: Bu sunucunun/)).toBeVisible();
+  fireEvent.change(dialog.getByLabelText('Model kimliği'), { target: { value: 'gpt-9-yeni' } });
+  fireEvent.change(dialog.getByLabelText('Müşteriye görünen ad'), { target: { value: 'Yeni' } });
+  expect(dialog.getByText(/krediyi siz girin/)).toBeVisible();
+  expect(dialog.getByText('Kataloğa ekle')).toBeDisabled();
+  fireEvent.change(dialog.getByLabelText('Yeni model kredi tutarı'), { target: { value: '12' } });
+  expect(dialog.getByText('Kataloğa ekle')).toBeEnabled();
+});
+
+it('kapalı bağlantıyı anahtar hatası gibi göstermez',async()=>{
+  const actor=userEvent.setup();
+  show('ADMIN',{['POST '+path+'/test']:{ok:false,code:'CLOSED'}});
+  const card=within(await screen.findByRole('region',{name:'OpenAI bağlantısı'}));
+  await actor.click(card.getByText('Model erişimini test et'));
+  expect(await card.findByText(/Anahtar denenmedi, sorun anahtarınızda değil/)).toBeVisible();
+});
+
 it('önceki ayarın doğrulamasını ayırır ve model kimliği uyuşmazlığını gösterir',async()=>{
   const actor=userEvent.setup();
   show('ADMIN',{
@@ -220,6 +272,31 @@ it('özel bağlantı ve sağlayıcıya özgü model ekler, protokolü, anahtarı
   await waitFor(() => expect(api.find('PUT',path)).toHaveLength(1));
   expect(api.find('PUT',path)[0].body).toEqual({enabled:false, revision:4, providers:[...providers,
     {...connection,id:'custom1',enabled:false,apiKey:customKey}], models:[...modelBody,{...model,provider:'custom1',enabled:false}]});
+});
+
+it('asistan alanı seçiliyken özel sağlayıcıya geçince desteklenen alana döner', async () => {
+  const actor = userEvent.setup();
+  const { api } = show('ADMIN', { ['GET ' + path]: linked });
+  await actor.click(await screen.findByText('Model ekle'));
+  const dialog = within(await screen.findByRole('dialog'));
+  await actor.click(dialog.getByLabelText('Kullanım alanı'));
+  await actor.click(await screen.findByRole('option', { name: 'Asistan ve belge okuma' }));
+  await actor.click(dialog.getByLabelText('Sağlayıcı'));
+  await actor.click(await screen.findByRole('option', { name: connection.name }));
+  expect(dialog.getByLabelText('Kullanım alanı')).toHaveTextContent('Kurulum rehberi');
+  await actor.click(dialog.getByLabelText('Kullanım alanı'));
+  expect(screen.queryByRole('option', { name: 'Asistan ve belge okuma' })).toBeNull();
+  await actor.click(await screen.findByRole('option', { name: 'Kurulum rehberi' }));
+  change('Model kimliği', 'firma/yeni-model');
+  change('Müşteriye görünen ad', 'Yeni');
+  expect(dialog.getByText('Kataloğa ekle')).toBeDisabled();
+  change('Yeni model kredi tutarı', '2');
+  await actor.click(dialog.getByText('Kataloğa ekle'));
+  await actor.click(screen.getByText('Ayarları kaydet'));
+  await actor.click(await screen.findByText('Onayla ve kaydet'));
+  await waitFor(() => expect(api.find('PUT', path)).toHaveLength(1));
+  expect((api.find('PUT', path)[0].body as { models: object[] }).models.at(-1)).toEqual(
+    { id: 'firma/yeni-model', label: 'Yeni', provider: connection.id, feature: 'guide', credits: 2, enabled: false });
 });
 
 it('özel bağlantıyı kayıtlı modelle sınar, adres değişikliğinde yeni anahtar gerektirir', async () => {

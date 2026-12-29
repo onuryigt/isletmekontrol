@@ -445,7 +445,7 @@ export class PosCatalogImportService {
   }
 
   /** Planı yazar, açılan ürünlerin kimliklerini `plan.items` sırasıyla döner. `active: false` ürünü taslak (satışa kapalı) açar. */
-  async apply(tx: Tx, access: Access, businessId: string, plan: ImportPlan, opts: { active?: boolean; categoryI18n?: ReadonlyMap<string, I18nNames>; source: BatchSource }) {
+  async apply(tx: Tx, access: Access, businessId: string, plan: ImportPlan, opts: { active?: boolean; categoryI18n?: ReadonlyMap<string, I18nNames>; source: BatchSource; batchId?: string }) {
     const ids = new Map(plan.newCategories.map((c) => [c.key, randomUUID() as string]));
     const catId = (key: string) => (key.startsWith('id:') ? key.slice(3) : ids.get(key)!);
     const catMax = await tx.posMenuCategory.aggregate({ where: { businessId }, _max: { sortOrder: true } });
@@ -504,7 +504,7 @@ export class PosCatalogImportService {
       await tx.posMenuItemBarcode.createMany({ data: extra });
     }
     const itemIds = items.map((i) => i.id);
-    await recordBatch(tx, access, { businessId, source: opts.source, itemIds, groupIds: [...ids.values()] });
+    await recordBatch(tx, access, { id: opts.batchId, businessId, source: opts.source, itemIds, groupIds: [...ids.values()] });
     return itemIds;
   }
 }

@@ -14,7 +14,10 @@ import { bpOf, FREQUENCY_LABEL, type Frequency, LOYALTY_INVALIDATE, type Loyalty
 import { useAccountMutation } from '../../../lib/queries';
 import { UnitSelects, useLoyaltyUnits } from './common';
 import { t as translate } from '../../../i18n';
+import { BranchProgramsCard } from './BranchPrograms';
 import { BirthdaySettingsCard } from './LoyaltyBirthday';
+import { ProductScopeCard, scopeBody, type ScopeForm, scopeForm } from './ProductScope';
+import { TiersCard } from './LoyaltyTiers';
 
 interface Form {
   type: ProgramType;
@@ -30,6 +33,7 @@ interface Form {
   expiryDays: string;
   codeFormat: 'QR' | 'BARCODE';
   cardTitle: string;
+  scope: ScopeForm;
 }
 
 const formOf = (p: LoyaltyProgram): Form => ({
@@ -46,6 +50,7 @@ const formOf = (p: LoyaltyProgram): Form => ({
   expiryDays: p.expiryDays ? String(p.expiryDays) : '',
   codeFormat: p.codeFormat,
   cardTitle: p.cardTitle ?? '',
+  scope: scopeForm(p),
 });
 
 function ProgramForm({ program }: { program: LoyaltyProgram }) {
@@ -89,6 +94,9 @@ function ProgramForm({ program }: { program: LoyaltyProgram }) {
       if (!Number.isInteger(d) || d < 7 || d > 3650) return setError(translate('Süre dolumu 7 ile 3650 gün arasında olmalı.'));
       body.expiryDays = d;
     } else body.expiryDays = null;
+    const scope = scopeBody(f.scope, f.type);
+    if ('error' in scope) return setError(scope.error);
+    Object.assign(body, scope.body);
     setError(null);
     save.mutate(body, { onSuccess: () => setSaved(true) });
   };
@@ -148,6 +156,7 @@ function ProgramForm({ program }: { program: LoyaltyProgram }) {
           </Stack>
         </Stack>
       </SectionCard>
+      <ProductScopeCard program={program} type={f.type} form={f.scope} onChange={(scope) => set({ scope })} />
       <SectionCard title={translate('Üye kartı')} subtitle={translate('Kart kodu ödül kullanımında doğrulama için de kullanılır.')}>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
           <TextField data-tour="c-sadakat-kart" select size="small" label={translate('Kod biçimi')} value={f.codeFormat} onChange={(e) => set({ codeFormat: e.target.value as 'QR' | 'BARCODE' })} disabled={ro} sx={{ minWidth: 160 }}>
@@ -203,6 +212,16 @@ export function LoyaltyProgramPage() {
       {(units.scope.isPending || program.isPending) && <Loading />}
       <ErrorAlert error={units.scope.error ?? program.error} />
       {program.data && <ProgramForm key={program.data.businessId} program={program.data} />}
+      {program.data && units.scope.data?.tiers && program.data.saved && (
+        <Box sx={{ mt: 2 }} data-tour="c-sadakat-kademe">
+          <TiersCard key={program.data.businessId} businessId={program.data.businessId} />
+        </Box>
+      )}
+      {program.data && units.scope.data?.branchPrograms && program.data.saved && units.businessBranches.length > 0 && (
+        <Box sx={{ mt: 2 }} data-tour="c-sadakat-sube">
+          <BranchProgramsCard key={program.data.businessId} businessId={program.data.businessId} />
+        </Box>
+      )}
       {program.data && (
         <Box sx={{ mt: 2 }}>
           <BirthdaySettingsCard businessId={program.data.businessId} canEdit={program.data.canEdit} />

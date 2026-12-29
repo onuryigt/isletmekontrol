@@ -12,7 +12,7 @@ import LockIcon from '@mui/icons-material/LockOutlined';
 import { Alert, Box, Button, Card, CardContent, IconButton, Stack, TextField, Typography } from '@mui/material';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 
 import { ErrorAlert, Loading } from '../../../components/common';
 import { useSession } from '../../../lib/session';
@@ -90,7 +90,9 @@ export function DeniedNotice() {
 }
 
 export function NoAccess({ need, pathname, onClose }: { need: AccessNeed; pathname: string; onClose(): void }) {
-  const { api, accountId } = useSession();
+  const { api, accountId, accounts, selectAccount } = useSession();
+  const navigate = useNavigate();
+  const others = accounts.filter((a) => a.id !== accountId);
   const label = pageLabel(pathname);
   const [note, setNote] = useState('');
   const why = useQuery({
@@ -163,6 +165,36 @@ export function NoAccess({ need, pathname, onClose }: { need: AccessNeed; pathna
                     </Stack>
                   ) : null}
                 </>
+              )}
+              {others.length > 0 && (
+                <Box sx={{ mt: 2 }}>
+                  <Typography variant="subtitle2" component="h3">
+                    {t('Yanlış işletmede olabilirsiniz')}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                    {t('Kayıtlı olduğunuz başka bir işletmeye geçin.')}
+                  </Typography>
+                  <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+                    {others.slice(0, 5).map((a) => (
+                      <Button
+                        key={a.id}
+                        size="small"
+                        variant="outlined"
+                        onClick={() => {
+                          selectAccount(a.id);
+                          navigate('/', { replace: true });
+                        }}
+                      >
+                        {a.name}
+                      </Button>
+                    ))}
+                    {others.length > 5 && (
+                      <Button size="small" component={RouterLink} to="/hesaplar">
+                        {t('Bütün işletmelerim')}
+                      </Button>
+                    )}
+                  </Stack>
+                </Box>
               )}
             </Box>
             <IconButton aria-label={t('Açıklamayı kapat')} size="small" onClick={onClose} sx={{ mt: -0.5 }}>

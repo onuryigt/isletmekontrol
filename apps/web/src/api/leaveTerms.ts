@@ -34,6 +34,8 @@ export interface LeaveSettings {
   policyCustomized: boolean;
   legalNote: string;
   canEdit: boolean;
+  /** Reddederken neden zorunlu. Eski sunucuda yok. */
+  rejectReasonRequired?: boolean;
 }
 
 export type OffReason = 'REST' | 'WEEKLY_OFF' | 'HOLIDAY';

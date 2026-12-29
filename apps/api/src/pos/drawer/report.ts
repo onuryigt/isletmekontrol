@@ -225,6 +225,8 @@ export function staffLabels(records: StaffRef[]) {
 }
 
 const VOIDS = ['VOID_LINE', 'CANCEL_TICKET'];
+/** Mutfağa ve kayda gitmeden vazgeçilen kalem ya da adisyon: tutarı yazılmaz, iptal sayılmaz. */
+const draftOnly = (e: { type: string; amount: number | null }) => VOIDS.includes(e.type) && e.amount === null;
 
 /** Para satırlarının seçimi: `y` ödeme, `t` adisyon, `r` iade, `s` iadenin satışı. */
 export interface TenderWhere { payments: Prisma.Sql; refunds: Prisma.Sql; collections: Prisma.PosAccountEntryWhereInput }
@@ -383,7 +385,7 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportScope =
   const { label, duplicateStaffNames } = staffLabels([...completed.map(seller), ...events.map(actor), ...payments.map(cashier)]);
   const operations = events.map(e => {
     const data = (e.payload ?? {}) as Record<string, unknown>;
-    return { type: e.type, staff: label(actor(e)).name, name: String(data.name ?? ''), reason: String(data.reason ?? '—'), quantity: Number(data.quantity ?? 1),
+    return { type: draftOnly(e) ? 'DRAFT' : e.type, staff: label(actor(e)).name, name: String(data.name ?? ''), reason: String(data.reason ?? '—'), quantity: Number(data.quantity ?? 1),
       total: e.amount ?? 0, cost: typeof data.cost === 'number' ? data.cost : null };
   });
   for (const sale of completed) {
@@ -402,11 +404,13 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportScope =
   const products = items.filter(i => !options.has(i));
   const voids = operations.filter(e => VOIDS.includes(e.type));
   const returns = rows.filter(s => s.type === 'RETURN');
+  const drafts = operations.filter(e => e.type === 'DRAFT').length;
   const revenue = money(sum(rows, net));
   const cards = [
     { label: 'Toplam ciro', value: revenue }, { label: 'Açık masa tutarı', value: sum(open, o => o.total) },
     { label: 'Ürün adedi', value: Math.round(sum(products, i => Number(i.quantity)) * 1000) / 1000, count: true }, { label: 'Ürün tutarı', value: sum(items, i => i.total) },
     { label: 'İkram', value: sum(completed, r => r.treatTotal) }, { label: 'İptal ve iade adedi', value: voids.length + returns.length, count: true },
+    ...(drafts ? [{ label: 'Taslakta vazgeçilen', value: drafts, count: true }] : []),
     { label: 'İptal ve iade tutarı', value: sum(voids, v => v.total) + sum(returns, r => r.total) }, { label: 'İndirim', value: sum(completed, r => r.discountTotal) },
     { label: 'Ödeme adedi', value: payments.length, count: true }, { label: 'Ödeme tutarı', value: sum(payments, t => t.amount) },
   ];
@@ -463,7 +467,7 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportScope =
     covers: group(covers.map(s => ({ name: String(byId.get(s.externalId)?.serviceChargeValue ?? 0), quantity: s.guestCount ?? 0, total: s.serviceCharge }))),
     waste: group(operations.filter(o => o.type === 'WASTE_LINE').map(o => ({ ...o, name: o.name + ' · ' + o.reason }))),
     // Ücretsiz ürün kuponu ikram listesinde de durur; nedenlerde bir kez sayılır.
-    reasons: group(operations.filter(o => o.reason !== FREE_ITEM_REASON).map(o => ({ ...o, name: o.reason }))),
+    reasons: group(operations.filter(o => o.reason !== FREE_ITEM_REASON && o.type !== 'DRAFT').map(o => ({ ...o, name: o.reason }))),
     operations, payments: payments.map(payment => {
       const { number, takenByMembershipId: _id, currency: _currency, ...rest } = payment;
       const person = label(cashier(payment));

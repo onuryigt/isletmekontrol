@@ -7,7 +7,7 @@ import { PosTerminalsService } from './terminals.service';
 import { menuToken, businessToken } from './qr/menu';
 import { QrService } from './qr/qr.service';
 
-jest.mock('../modules/module-state', () => ({ loadModuleState: async () => ({ active: ['POS', 'SALES'] }) }));
+jest.mock('../modules/module-state', () => ({ loadModuleState: async () => ({ active: ['POS', 'SALES', 'QR'] }) }));
 
 const accountId = randomUUID();
 const off = randomUUID();

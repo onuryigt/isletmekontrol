@@ -4,6 +4,7 @@
  * sunucudaki pos/money.ts ile aynıdır; tutarlar kuruş, KDV dahil.
  */
 import { lineTotal, type MenuCategory, type SaleUnit } from './pos';
+import { kurusOf } from './finance';
 import type { Cell, Table } from './sheet';
 import { categoryPath, descendants, MAX_CATEGORY_DEPTH, subtreeHeight } from './menuTree';
 import { numberFormat, t as translate, tx } from '../i18n';
@@ -110,6 +111,25 @@ export function applyPercent(price: number, percent: number, step = 1): number {
   let v = Math.round(raw / s) * s;
   if (v <= 0 && price > 0) v = s;
   return Math.max(0, v);
+}
+
+/** "5", "-2,50 TL" → kuruş (eksi olabilir). Sıfır ya da geçersizse null. */
+export function parseAmount(text: string): number | null {
+  const t = text.trim().replace(/\s*(TL|₺)$/i, '').replace(/^₺\s*/, '').replace(/[−–]/g, '-').trim();
+  const sign = t.startsWith('-') ? -1 : 1;
+  const kurus = kurusOf(t.replace(/^[-+]\s*/, ''));
+  return kurus ? sign * kurus : null;
+}
+
+/**
+ * Fiyata tutar ekler ve en yakın adıma yuvarlar. Sonuç sıfıra ya da altına
+ * inecekse null: ürün yanlışlıkla bedava olmasın diye fiyat değiştirilmez.
+ */
+export function applyAmount(price: number, amount: number, step = 1): number | null {
+  const raw = price + amount;
+  if (raw <= 0) return null;
+  const s = Math.max(1, Math.round(step));
+  return Math.max(s, Math.round(raw / s) * s);
 }
 
 export interface BulkDraft {
@@ -267,10 +287,10 @@ export function parentChoices<T extends Pick<MenuCategory, 'id' | 'parentId' | '
 
 // ---- Diller ----
 
-/** D1b: Hollandaca (nl) eklendi; Kardo'nun yedi dilinin hepsi ve Türkçe. */
-export const LANGS = ['en', 'ru', 'uz', 'pl', 'ro', 'sr', 'nl'] as const;
+/** Ürün, kategori ve seçenek metninin Türkçe dışında yazılabildiği diller (sunucuda I18N_LANGS). */
+export const LANGS = ['en', 'ru', 'uz', 'pl', 'ro', 'sr', 'nl', 'de', 'fr', 'ar'] as const;
 export type Lang = (typeof LANGS)[number];
-export const LANG_LABEL: Record<Lang, string> = { en: tx('İngilizce'), ru: tx('Rusça'), uz: tx('Özbekçe'), pl: tx('Lehçe'), ro: tx('Romence'), sr: tx('Sırpça'), nl: tx('Hollandaca') };
+export const LANG_LABEL: Record<Lang, string> = { en: tx('İngilizce'), ru: tx('Rusça'), uz: tx('Özbekçe'), pl: tx('Lehçe'), ro: tx('Romence'), sr: tx('Sırpça'), nl: tx('Hollandaca'), de: tx('Almanca'), fr: tx('Fransızca'), ar: tx('Arapça') };
 
 /** Dil adlarının gönderilecek hali: boş dil "" gider (sunucu siler); değişmeyenler yine gönderilir. */
 export function i18nPayload(draft: Partial<Record<Lang, string>>, initial: Record<string, string>): Record<string, string> | null {

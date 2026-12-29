@@ -175,6 +175,8 @@ describe('zayi', () => {
   it('stok yetmezse uyarır; "yine de kaydet" ile zorlanır', async () => {
     const user = userEvent.setup();
     let posts = 0;
+    let release!: () => void;
+    const wait = new Promise<void>((resolve) => { release = resolve; });
     const { api } = renderApp(`/panel/stok/zayi?sube=${BRANCH_ID}&depo=${WH_BAR}`, {
       ...signedIn,
       routes: {
@@ -182,7 +184,8 @@ describe('zayi', () => {
         'GET /stock/wastes': wasteList({ items: [], count: 0, groups: [], seesCost: false, total: { count: 0, cost: null, unpricedCount: null } }),
         'GET /stock/products/lookup': lookup,
         'GET /stock/waste-reasons': { canManage: false, items: [{ id: 'r-skt', name: 'Son kullanma tarihi geçti', sortOrder: 0, archived: false, builtin: true, wasteCount: 0 }] },
-        'POST /stock/wastes': () => {
+        'POST /stock/wastes': async () => {
+          await wait;
           posts += 1;
           return posts === 1 ? reply(409, { statusCode: 409, code: 'INSUFFICIENT_STOCK', message: 'Süt: Bar deposunda 2 adet var, 3 adet çıkılamaz.' }) : { items: wasteList().items };
         },
@@ -201,8 +204,13 @@ describe('zayi', () => {
     await user.click(within(dialog).getAllByRole('combobox', { name: /Neden/ })[0]);
     await user.click(await screen.findByRole('option', { name: 'Son kullanma tarihi geçti' }));
     await user.click(within(dialog).getByRole('button', { name: 'Zayi kaydet' }));
+    const quantity = within(dialog).getByLabelText('1. satır miktar');
+    expect(quantity.closest('[inert]')).not.toBeNull();
+    expect(first.closest('[inert]')).not.toBeNull();
+    release();
 
     expect(await within(dialog).findByText(/2 adet var, 3 adet çıkılamaz/)).toBeInTheDocument();
+    expect(quantity.closest('[inert]')).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Yine de kaydet' }));
     await waitFor(() => expect(api.find('POST', '/stock/wastes')).toHaveLength(2));
     const [a, b] = api.find('POST', '/stock/wastes').map((c) => c.body as Record<string, unknown>);
@@ -210,6 +218,7 @@ describe('zayi', () => {
     expect(b.warehouseId).toBe(WH_BAR);
     expect(a.force).toBeUndefined();
     expect(a.lines).toEqual([{ productId: 'p-sut', quantity: 3, unitId: 'u-adet', reasonId: 'r-skt', note: null }]);
+    expect(a.clientRequestId).toEqual(expect.any(String));
     expect(b).toEqual({ ...a, force: true });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });

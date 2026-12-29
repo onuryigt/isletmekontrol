@@ -7,6 +7,7 @@ import { AI_PATH } from '../ai';
 import { WITH_BRANCHES } from '../businessModel';
 import { LOYALTY_PATHS } from '../loyalty';
 import { MODULES_PATH } from '../modules';
+import { MOBILE_APP_PERMS } from '../permissions';
 import { POS_PATHS } from '../posPanel';
 import { anchor, PRIMARY, TABLE, TABS, TITLE, type TourDef } from './types';
 import { tx } from '../../i18n';
@@ -18,18 +19,18 @@ const SADAKAT: TourDef[] = [
     path: '/panel/sadakat/mobil-uygulama',
     section: tx('Sadakat'),
     summary: tx('Uygulama bağlantısı, hikâye, slider, duyuru, bildirim kampanyası, otomatik bildirim, hediye kataloğu, değerlendirme, şubeler ve raporlar.'),
-    permission: 'LOYALTY_MANAGE',
+    anyOf: MOBILE_APP_PERMS,
     steps: [
       { target: TITLE, title: tx('Müşteri uygulaması'), text: tx('Müşteriler kartlarını, puanlarını, kampanyaları ve sipariş geçmişlerini telefondaki uygulamada görür; birbirine puan hediye eder.') },
       { target: anchor('k-mobil-baglanti'), optional: true, title: tx('Bağlantıyı paylaşın'), text: tx('Bu bağlantıyı karekod, fiş ya da mesajla paylaşın. Müşteri açıp “Ana ekrana ekle” ile kurar; mağaza hesabı gerekmez.') },
       { target: anchor('k-mobil-ozet'), optional: true, title: tx('Kullanım'), text: tx('Üye sayısı, uygulamayı kullananlar ve bildirime izin verenler.') },
-      { target: anchor('k-mobil-sekmeler'), optional: true, title: tx('Bölümler'), text: tx('İçerik sekmesinde hikâye, slider ve açılış duyurusu; Bildirimler sekmesinde kampanya ve gönderim kaydı; Hediyeler ve Ödemeler sekmelerinde kayıtlar.') },
+      { target: anchor('k-mobil-sekmeler'), optional: true, title: tx('Bölümler'), text: tx('İçerik sekmesinde tanıtım, hikâye, slider, açılış duyurusu ve yazılar; Bildirimler sekmesinde kampanya ve gönderim kaydı; Hediyeler ve Ödemeler sekmelerinde kayıtlar.') },
       { target: anchor('k-mobil-icerik'), optional: true, title: tx('İçerik'), text: tx('Her içeriğe yayın başlangıcı ve bitişi verin. Hikâye ve duyurunun kaç kez açıldığı sayılır; aynı anda tek açılış duyurusu yayında olur.') },
       { target: anchor('k-mobil-otomatik'), optional: true, title: tx('Otomatik bildirim'), text: tx('Otomatik sekmesinde doğum günü (karta hediye puanla), uzun süredir gelmeyen ve puanı silinecek üyeye kendiliğinden gidecek bildirimleri açın. Üyeye haftada en çok iki otomatik bildirim gider.') },
       { target: anchor('k-mobil-teslim'), optional: true, title: tx('Hediye kataloğu'), text: tx('Hediye kataloğu sekmesinde puanla alınan hediyeleri tanımlayın; müşterinin gösterdiği 6 haneli kodu yazıp teslim edin. Süresi dolan kodun puanı kendiliğinden iade edilir.') },
-      { target: anchor('k-mobil-degerlendirme'), optional: true, title: tx('Değerlendirmeler'), text: tx('Ziyaret ve uygulama siparişi yıldızları burada; yanıtınız üyenin telefonuna bildirim olarak gider.') },
+      { target: anchor('k-mobil-degerlendirme'), optional: true, title: tx('Değerlendirmeler'), text: tx('Ziyaret ve uygulama siparişi yıldızları burada; tarih, şube ve yıldıza göre süzün, siparişin fişini açın. Yanıtınız üyenin telefonuna bildirim olarak gider.') },
       { target: anchor('k-mobil-subeler'), optional: true, title: tx('Şubeler'), text: tx('Çalışma saatini ve telefonu girin; uygulama şubenin açık olup olmadığını, kapanışa kalan süreyi ve yol tarifini gösterir.') },
-      { target: anchor('k-mobil-rapor'), optional: true, title: tx('Raporlar'), text: tx('Etkin üye, kurulum, bildirim açılma oranı, hikâye görüntülenmesi ve uygulama siparişleri; önceki döneme göre değişimle.') },
+      { target: anchor('k-mobil-rapor'), optional: true, title: tx('Raporlar'), text: tx('Tarih aralığını seçin; etkin üye, bildirim, uygulama siparişlerinin satışı ve uygulamadan alınan ödemeler gün, hafta ya da ay olarak gelir. Excel ya da CSV indirebilirsiniz.') },
     ],
   },
   {
@@ -56,8 +57,11 @@ const SADAKAT: TourDef[] = [
     steps: [
       { target: anchor('c-sadakat-tur'), title: tx('Program türünü seçin'), text: tx('Damga kartı, para puan ya da yüzde indirim. İşletme başına bir program olur; tür değişince mevcut bakiyeler yeni türe çevrilmez.') },
       { target: anchor('c-sadakat-en-az'), title: tx('Sınırları belirleyin'), text: tx('En az harcamanın altındaki alışveriş sayılmaz. Süre dolumu girerseniz bakiye son hareketten o kadar gün sonra düşer.') },
+      { target: anchor('c-sadakat-urunler'), optional: true, title: tx('Ürünleri seçin'), text: tx('Bütün ürünler damga ya da puan kazandırır. İsterseniz kazandıran ve ödül olabilen ürünleri ya da kategorileri sınırlayın.') },
       { target: anchor('c-sadakat-kart'), title: tx('Üye kartı'), text: tx('Kart kodu karekod ya da barkod olur. Ödül kullanımında doğrulama için de bu kod kullanılır.') },
       { target: anchor('c-sadakat-etkin'), title: tx('Etkinleştirip kaydedin'), text: tx('Program etkinken puan verilir ve ödül kullanılır. Programı kaydet ile değişiklikleri saklayın.') },
+      { target: anchor('c-sadakat-kademe'), optional: true, title: tx('Kademeler'), text: tx('Çok harcayan üyeye daha yüksek oran verin. Adı, harcama sınırını ve oranı siz yazarsınız.') },
+      { target: anchor('c-sadakat-sube'), optional: true, title: tx('Şubeye özel program'), text: tx('Bir şubeyi ortak programdan ayırın ya da geri döndürün. Taşınacak kart ve bakiye onaydan önce gösterilir.') },
     ],
   },
   {
@@ -82,6 +86,7 @@ const SADAKAT: TourDef[] = [
     permission: 'LOYALTY_MANAGE',
     steps: [
       { target: anchor('c-sadakat-rapor-suzgec'), title: tx('Aralığı seçin'), text: tx('Varsayılan aralık son 30 gündür. Başlangıç ve bitişi değiştirerek dönemi daraltın.') },
+      { target: anchor('c-sadakat-rapor-bolum'), optional: true, title: tx('Özet ya da üye raporu'), text: tx('Üye raporu bölümünde çok harcayan, çok gelen ve bir kez gelen üyeleri sıralayın, dosyaya aktarın.') },
       { target: anchor('c-sadakat-rapor-ozet'), optional: true, title: tx('Özet kutular'), text: tx('Etkin ve yeni üye, geri gelme oranı, ziyaret, kazanılan ve kullanılan puan, bekleyen bakiye ve verilen indirim.') },
       { target: anchor('c-sadakat-rapor-sik'), optional: true, title: tx('En sık gelenler'), text: tx('Günlük ziyaret dağılımının yanında en sık gelen üyeleri görürsünüz.') },
     ],
@@ -232,13 +237,27 @@ const QR: TourDef[] = [
     path: '/panel/satis-ekrani/paket/menu',
     section: tx('QR ve müşteri'),
     summary: tx('QR menüyü yayınlayın, ürünleri düzenleyin, masa kodlarını indirin.'),
-    permission: 'POS_MANAGE',
+    permission: 'POS_MANAGE', needsModule: 'QR',
     steps: [
       { target: anchor('c-paket-sube'), title: tx('Şubeyi seçin'), text: tx('QR menü ayarları şube şube tutulur.') },
       { target: anchor('c-qr-secenekler'), optional: true, title: tx('Menü seçenekleri'), text: tx('Yayında, masadan sipariş, garson çağırma, fiyatları göster ve kiosk siparişlerini buradan açıp kapatın.') },
-      { target: anchor('c-qr-urunler'), optional: true, title: tx('Ürünler'), text: tx('Ürünler satış kataloğundan okunur. Burada sırayı, görünürlüğü, alerjenleri ve kaloriyi düzenleyin.') },
-      { target: anchor('c-qr-kaydet'), optional: true, title: tx('Kaydedin'), text: tx('Değişiklikleri Menüyü kaydet ile saklayın.') },
+      { target: anchor('c-qr-urunler'), optional: true, title: tx('Ürünler'), text: tx('Ürünler satış kataloğundan okunur. Burada sırayı, görünürlüğü, alerjenleri ve hazırlama süresini düzenleyin.') },
+      { target: anchor('c-qr-kaydet'), optional: true, title: tx('Kaydedin'), text: tx('Taslağı kaydedin, ön izleyin. Misafir değişikliği siz Yayımla deyince görür.') },
+      { target: anchor('c-qr-kiosk'), optional: true, title: tx('Kiosk ayarları'), text: tx('Kiosku tek düğmeyle hizmet dışına alın; sorulacak numarayı, ana sayfayı ve kategori sırasını belirleyin.') },
       { target: anchor('c-qr-masa-kodlari'), optional: true, title: tx('Masa kodları'), text: tx('Kalıcı masa kodlarını tek tek ya da toplu PDF olarak indirip masalara koyun.') },
+    ],
+  },
+  {
+    key: 'c-rezervasyonlar',
+    title: tx('Rezervasyonlar'),
+    path: '/panel/satis-ekrani/rezervasyonlar',
+    section: tx('QR ve müşteri'),
+    summary: tx('Rezervasyon alın, bekleyeni sıraya yazın, masa önerisini kullanın.'),
+    permission: 'POS_RESERVATION',
+    steps: [
+      { target: anchor('c-rez-gun'), optional: true, title: tx('Günü seçin'), text: tx('Bugünün listesi açılır; oklarla ya da takvimle başka güne geçin.') },
+      { target: anchor('c-rez-al'), optional: true, title: tx('Rezervasyon alın'), text: tx('Telefonu yazınca tanınan misafirin adı ve notu gelir. Kişi sayısı ve saate uyan boş masa kendiliğinden seçilir.') },
+      { target: anchor('c-rez-liste'), optional: true, title: tx('Listeyi izleyin'), text: tx('Geciken, masası dolu ya da masası kaldırılan rezervasyon işaretlenir. Misafiri masaya satış ekranındaki terminal oturtur.') },
     ],
   },
   {
@@ -292,9 +311,10 @@ const ENTEGRASYON: TourDef[] = [
     summary: tx('Kendi yazılımınız için anahtar oluşturun ve kullanımı izleyin.'),
     permission: 'API_MANAGE',
     steps: [
-      { target: anchor('c-api-bolumler'), title: tx('Bölümler'), text: tx('Anahtarlar, kullanım, yazma kayıtları ve yenilikler sekmeleri. Her isteğin sonucu ve dış bağlantıların yazdığı her kayıt burada.') },
+      { target: anchor('c-api-bolumler'), title: tx('Bölümler'), text: tx('Anahtarlar, olay bildirimleri, kullanım, yazma kayıtları ve yenilikler sekmeleri. Her isteğin sonucu ve dış bağlantıların yazdığı her kayıt burada.') },
       { target: anchor('c-api-anahtar-olustur'), optional: true, title: tx('Anahtar oluşturun'), text: tx('Muhasebe aracınıza ya da kendi yazılımınıza verilecek anahtarı oluşturun. Okuma anahtarı veri değiştiremez; şubelerle sınırlayıp son kullanma tarihi koyabilirsiniz.') },
-      { target: anchor('c-api-anahtarlar'), optional: true, title: tx('Anahtarları izleyin'), text: tx('Her anahtarın yetkisini, kapsamını ve durumunu görün; gerekirse iptal edin.') },
+      { target: anchor('c-api-anahtarlar'), optional: true, title: tx('Anahtarları izleyin'), text: tx('Her anahtarın yetkisini, kapsamını ve durumunu görün; gerekirse yenileyin ya da iptal edin.') },
+      { target: anchor('c-api-bildirim-ekle'), optional: true, title: tx('Olay bildirimi'), text: tx('Satış, iptal, iade ya da stok değişikliği olduğunda kendi yazılımınıza anında haber gider. Olay bildirimleri sekmesinde alıcının adresini ekleyin, deneme gönderin, gönderimleri izleyin.') },
     ],
   },
   {
@@ -460,7 +480,7 @@ const YONETIM: TourDef[] = [
     permission: 'AUDIT_VIEW',
     steps: [
       { target: anchor('c-islem-gecmisi-suzgec'), title: tx('Süzün'), text: tx('Kişi, eylem, kayıt türü, şube, tarih ya da adla süzün. Süzgeçler adreste kalır; bağlantıyı paylaşabilirsiniz.') },
-      { target: TABLE, optional: true, title: tx('Kayıtlar'), text: tx('Her satır zamanı, kişiyi, eylemi, kaydı ve şubeyi gösterir. Sonucu üstteki düğmelerle Excel ya da CSV olarak indirin.') },
+      { target: TABLE, optional: true, title: tx('Kayıtlar'), text: tx('Her satır zamanı, kişiyi, eylemi, kaydı ve şubeyi gösterir; değişen alanların eski ve yeni değeri de yazar. Sonucu üstteki düğmelerle Excel ya da CSV olarak indirin.') },
     ],
   },
 ];

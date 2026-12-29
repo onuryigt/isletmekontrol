@@ -133,6 +133,26 @@ describe('derin kategori ağacı (M11)', () => {
     expect(body).not.toHaveProperty('showOnKiosk');
   });
 
+  it('uygulamada göster seçimi yalnız sunucu bilirse çıkar ve QR menüden bağımsız yazılır', async () => {
+    const user = userEvent.setup();
+    const base = menu();
+    const categories = base.categories.map((c) => ({ ...c, showOnApp: null }));
+    const { api, unmount } = renderApp(`${PATH}?kategori=${LEAF}`, { ...signedIn, routes: routes({ 'GET /pos/menu': menu({ categories }), [`PATCH /pos/menu/categories/${LEAF}`]: { ...base.categories.find((c) => c.id === LEAF)!, showOnApp: false } }) });
+    await user.click(await screen.findByRole('button', { name: 'Düzenle' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Kategoriyi düzenle' }));
+    await user.click(dialog.getByRole('combobox', { name: 'Müşteri uygulamasında' }));
+    await user.click(await screen.findByRole('option', { name: 'Gizle' }));
+    await user.click(dialog.getByRole('button', { name: /Kaydet/ }));
+    await waitFor(() => expect(api.find('PATCH', `/pos/menu/categories/${LEAF}`)).toHaveLength(1));
+    const body = api.find('PATCH', `/pos/menu/categories/${LEAF}`)[0].body as Record<string, unknown>;
+    expect(body.showOnApp).toBe(false);
+    expect(body).not.toHaveProperty('showOnQr');
+    unmount();
+    renderApp(`${PATH}?kategori=${LEAF}`, { ...signedIn, routes: routes() });
+    await user.click(await screen.findByRole('button', { name: 'Düzenle' }));
+    expect(within(await screen.findByRole('dialog', { name: 'Kategoriyi düzenle' })).queryByRole('combobox', { name: 'Müşteri uygulamasında' })).toBeNull();
+  });
+
   it('listede alt kategoriler girintili ve tam yollu; gizli kanal rozeti görünür', async () => {
     renderApp(PATH, { ...signedIn, routes: routes() });
     const list = within(await screen.findByRole('list', { name: 'Kategoriler' }));
@@ -166,6 +186,23 @@ describe('ürün menü bilgileri (M23, M31, M33, M26)', () => {
     await waitFor(() => expect(api.find('POST', '/pos/menu/items')).toHaveLength(1), { timeout: 5000 });
     expect(api.find('POST', '/pos/menu/items')[0].body).toMatchObject({ name: 'Mocha', menuCategoryId: LEAF, favorite: true, description: 'Çikolatalı', allergens: ['MILK'], calories: 310 });
     expect(api.find('POST', '/pos/menu/items')[0].body).not.toHaveProperty('courseNo');
+  }, 30_000);
+
+  it('hazırlama süresi yazılır, boşaltılınca kaldırılır; sınır dışıysa gönderilmez', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(PATH, { ...signedIn, routes: routes({ 'GET /pos/menu': menu({ items: [item({ calories: 250, prepMinutes: 12 })] }), [`PATCH /pos/menu/items/${LATTE}`]: item({ prepMinutes: null }) }) });
+    await user.click(await screen.findByRole('button', { name: 'Latte ürününü düzenle' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Ürünü düzenle' }));
+    const prep = dialog.getByRole('textbox', { name: 'Hazırlama süresi' });
+    expect(prep).toHaveValue('12');
+    fireEvent.change(prep, { target: { value: '601' } });
+    await user.click(dialog.getByText('Kaydet'));
+    expect(await dialog.findByText('Hazırlama süresi 1 ile 600 dakika arasında olmalı.')).toBeInTheDocument();
+    expect(api.find('PATCH', `/pos/menu/items/${LATTE}`)).toHaveLength(0);
+    fireEvent.change(prep, { target: { value: '' } });
+    await user.click(dialog.getByText('Kaydet'));
+    await waitFor(() => expect(api.find('PATCH', `/pos/menu/items/${LATTE}`)).toHaveLength(1));
+    expect(api.find('PATCH', `/pos/menu/items/${LATTE}`)[0].body).toMatchObject({ prepMinutes: null });
   }, 30_000);
 
   it('kalori sınır dışıysa gönderilmez ve neden söylenir', async () => {

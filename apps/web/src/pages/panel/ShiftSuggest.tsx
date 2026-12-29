@@ -58,6 +58,7 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
   );
   const undo = useAccountMutation((api, id: string) => api.post<{ removed: number; kept: number }>(`/shift-suggestions/${id}/undo`), SHIFT_INVALIDATE);
   const runs = useSuggestionRuns(branchId, weekStart, open);
+  const reopen = useAccountMutation((api, id: string) => api.post<SuggestionDraftResult>(`/shift-suggestions/${id}/reopen`), SHIFT_INVALIDATE);
   const [undoing, setUndoing] = useState<string | null>(null);
   const undoingDraft = runs.data?.find((r) => r.id === undoing)?.target === 'draft';
 
@@ -257,7 +258,7 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
               <Typography variant="subtitle2" sx={{ mb: 1 }}>
                 {t('Bu haftanın önerileri')}
               </Typography>
-              <ErrorAlert error={undo.error} />
+              <ErrorAlert error={undo.error ?? reopen.error} />
               <Stack spacing={0.75}>
                 {runs.data!.map((r) => (
                   <Stack key={r.id} direction="row" alignItems="center" spacing={1} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, px: 1.5, py: 0.75 }}>
@@ -267,6 +268,11 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
                         ? (!r.kept ? t(' · geri alındı ({removed} silindi)', { removed: r.removed }) : r.target === 'draft' ? t(' · geri alındı ({removed} silindi, {kalan} onaylandığı ya da değiştirildiği için kaldı)', { removed: r.removed, kalan: r.kept }) : t(' · geri alındı ({removed} silindi, {kalan} değiştirildiği için kaldı)', { removed: r.removed, kalan: r.kept }))
                         : ''}
                     </Typography>
+                    {r.canReopen && (
+                      <Button size="small" disabled={reopen.isPending} onClick={() => reopen.mutate(r.id, { onSuccess: (d) => setDrafted(d) })} aria-label={t('{zaman} önerisini yeniden taslağa aç', { zaman: fmtDateTime(r.createdAt) })}>
+                        {t('Yeniden aç|öneri')}
+                      </Button>
+                    )}
                     {r.canUndo && (
                       <Button size="small" onClick={() => setUndoing(r.id)}>
                         {t('Geri al')}

@@ -73,19 +73,23 @@ export async function applyMenu(tx: Tx, access: Access, branchId: string, dto: A
   const newCategories: Prisma.PosMenuCategoryCreateManyInput[] = [];
   const newItems: Prisma.PosMenuItemCreateManyInput[] = [];
   const items: { id: string; name: string; category: string }[] = [];
+  // Sorunlu satırların hepsi birlikte bildirilir; kişi 150 satırlık menüde tek tek denemez.
+  const refused: { row: number; reason: 'NAME' | 'CATEGORY' }[] = [];
   let order = products.reduce((max, p) => Math.max(max, p.sortOrder + 1), 0);
   for (const [idx, row] of dto.items.entries()) {
     const name = row.name.trim().normalize('NFC');
     const productKey = productKeyOf(name, null);
     if (used.has(productKey)) {
-      throw new ConflictException(tmsg('{satir}. satırdaki ürün dosyada, katalogda veya arşivde zaten var. Hiçbir ürün eklenmedi.', { satir: idx + 1 }));
+      refused.push({ row: idx + 1, reason: 'NAME' });
+      continue;
     }
     used.add(productKey);
     const categoryName = row.category.trim().normalize('NFC');
     const k = key(categoryName);
     let category = available.get(k);
     if (category === null) {
-      throw new ConflictException(tmsg('{satir}. satırdaki kategori belirsiz veya satışa uygun değil. Farklı bir kategori seçin.', { satir: idx + 1 }));
+      refused.push({ row: idx + 1, reason: 'CATEGORY' });
+      continue;
     }
     if (!category) {
       category = { id: randomUUID(), name: categoryName, productCategoryId: null };
@@ -99,6 +103,15 @@ export async function applyMenu(tx: Tx, access: Access, branchId: string, dto: A
     items.push({ id, name, category: category.name });
     const description = row.description.trim();
     if (description) cfg.qr.products.push({ itemId: id, description, rank: Math.min(sortOrder, 10000), hidden: false, allergens: '' });
+  }
+  if (refused.length) {
+    const [{ row: satir, reason }] = refused;
+    throw new ConflictException({
+      statusCode: 409, code: 'POS_ONBOARDING_ROWS', rows: refused,
+      message: reason === 'NAME'
+        ? tmsg('{satir}. satırdaki ürün dosyada, katalogda veya arşivde zaten var. Hiçbir ürün eklenmedi.', { satir })
+        : tmsg('{satir}. satırdaki kategori belirsiz veya satışa uygun değil. Farklı bir kategori seçin.', { satir }),
+    });
   }
   if (cfg.qr.products.length > 1000) throw new ConflictException('QR menü açıklama sınırı aşıldı. Hiçbir ürün eklenmedi.');
   if (newCategories.length) await tx.posMenuCategory.createMany({ data: newCategories });

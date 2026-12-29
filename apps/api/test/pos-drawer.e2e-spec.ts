@@ -224,4 +224,20 @@ describe('POS-6 para çekmecesi', () => {
     await S.admin().get('/pos/drawer/log').query({ branchId, reason: 'BOZUK' }).expect(400);
     await S.kit.api(S.cashier).get('/pos/drawer/log').expect(403);
   });
+
+  it('ödeme kimliği verilirse son ödemeye değil o ödemeye bakar', async () => {
+    const cash = (await S.admin().post('/pos/payment-methods').send({ businessId: S.A.businessId, kind: 'CASH', name: 'Nakit İki Ödeme', openDrawer: true }).expect(201)).body;
+    const item = (await S.admin().post('/pos/menu/items').send({ businessId: S.A.businessId, name: 'İki ödemeli ürün', price: 1000, taxRateBp: 1000 }).expect(201)).body;
+    let ticket = (await S.T().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
+    ticket = (await S.kit.cmd(S.T(), ticket, { type: 'ADD_ITEM', menuItemId: item.id })).ticket;
+    ticket = (await S.kit.cmd(S.T(), ticket, { type: 'PAY', paymentMethodId: cash.id, mode: 'AMOUNT', amount: 400 })).ticket;
+    ticket = (await S.kit.cmd(S.T(), ticket, { type: 'PAY', paymentMethodId: cash.id })).ticket;
+    const [one, two] = ticket.payments;
+    const open = (paymentId: string) => S.T().post('/pos/drawer/payment').send({ ticketId: ticket.id, paymentMethodId: cash.id, paymentId });
+    const first = (await open(one.id).expect(200)).body;
+    const second = (await open(two.id).expect(200)).body;
+    expect(first.id).not.toBe(second.id);
+    expect((await open(one.id).expect(200)).body).toMatchObject({ id: first.id, duplicate: true });
+    expect((await open(randomUUID()).expect(400)).body.code).toBe('POS_DRAWER_PAYMENT_REQUIRED');
+  });
 });

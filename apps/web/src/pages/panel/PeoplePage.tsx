@@ -57,6 +57,7 @@ import { unitLabel, useAccountMutation, useBranches, useBusinesses, useInvitatio
 import { useAccess, useSession } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 import { InviteDialog, MemberDialog, PendingInvitations } from './PeopleDialogs';
+import { PeopleBulkBar } from './PeopleBulk';
 import { TillStaffEntry } from './TillStaff';
 import { hoursText, NowBadge } from './personShared';
 import { rateText, WageDialog } from './WageDialog';
@@ -219,6 +220,8 @@ export function PeoplePage() {
   const [inviting, setInviting] = useState(false);
   const [editing, setEditing] = useState<Member | null>(null);
   const [removing, setRemoving] = useState<Member | null>(null);
+  /** Toplu işlem için seçilenler; null iken seçim kapalıdır. */
+  const [picked, setPicked] = useState<Set<string> | null>(null);
   const [wage, setWage] = useState<Member | null>(null);
   const { api, accountId, user } = useSession();
   const canPay = can(access, 'PAYROLL_VIEW');
@@ -292,6 +295,11 @@ export function PeoplePage() {
       onClick={() => setFilter((f) => ({ ...f, state: f.state === key && key !== 'all' ? 'all' : key }))}
     />
   );
+
+  // Kişi kendini, yönetemediği kişiyi ve hesap sahibini toplu işleme katamaz; sürümsüz satır eski sunucudandır.
+  const pickable = (m: Member) => canManage && m.manageable !== false && m.id !== access?.membershipId && !!m.version && !m.role.isOwner;
+  const selecting = tab === 'team' && !!picked;
+  const toggle = (id: string) => setPicked((s) => { const next = new Set(s); if (!next.delete(id)) next.add(id); return next; });
 
   const label = (u: Member['units'][number]) => unitLabel(u, businesses.data, branches.data);
 
@@ -442,10 +450,24 @@ export function PeoplePage() {
               <Typography variant="body2" color="text.secondary" aria-live="polite">
                 {filtering ? translate('{n} / {toplam} kişi', { n: shown.length, toplam: base.length }) : translate('{n} kişi', { n: shown.length })}
               </Typography>
+              {tab === 'team' && !picked && shown.some(pickable) && (
+                <Button size="small" onClick={() => setPicked(new Set())}>
+                  {translate('Toplu işlem')}
+                </Button>
+              )}
               <Button size="small" startIcon={<DownloadIcon />} onClick={exportCsv} disabled={shown.length === 0}>
                 {translate('CSV indir')}
               </Button>
             </Stack>
+            {selecting && (
+              <PeopleBulkBar
+                selected={team.filter((m) => picked.has(m.id) && pickable(m))}
+                roles={(roles.data ?? []).filter((r) => !r.isOwner)}
+                onAll={() => setPicked(new Set(shown.filter(pickable).map((m) => m.id)))}
+                onDone={() => setPicked(null)}
+                onCancel={() => setPicked(null)}
+              />
+            )}
             {shown.length === 0 ? (
               base.length ? (
                 <EmptyState
@@ -511,10 +533,12 @@ export function PeoplePage() {
                         sx={{ '@media (max-width: 480px)': { flexDirection: 'column', alignItems: 'stretch' } }}
                       >
                         <ListItemButton
-                          onClick={() => navigate(`/panel/kisiler/${m.id}`)}
-                          aria-label={translate('{fullName} kartını aç', { fullName: m.user.fullName })}
+                          {...(selecting
+                            ? { role: 'checkbox', 'aria-checked': picked.has(m.id), 'aria-label': m.user.fullName, disabled: !pickable(m), onClick: () => toggle(m.id) }
+                            : { onClick: () => navigate(`/panel/kisiler/${m.id}`), 'aria-label': translate('{fullName} kartını aç', { fullName: m.user.fullName }) })}
                           sx={{ minWidth: 0, py: 1.25, overflowWrap: 'anywhere', '& .MuiChip-root': { maxWidth: '100%' } }}
                         >
+                          {selecting && <Checkbox checked={picked.has(m.id)} tabIndex={-1} disableRipple inputProps={{ 'aria-hidden': true }} />}
                           <ListItemAvatar>
                             <Avatar
                               sx={(t) => ({
@@ -570,7 +594,7 @@ export function PeoplePage() {
                             secondaryTypographyProps={{ component: 'div' }}
                           />
                         </ListItemButton>
-                        {(editable || pay) && (
+                        {!selecting && (editable || pay) && (
                           <Stack direction="row" sx={{ flexShrink: 0, justifyContent: 'flex-end', px: 1, '& .MuiIconButton-root': { minWidth: 44, minHeight: 44 } }}>
                             {pay && (
                               <Tooltip title={translate('Ücret')}>

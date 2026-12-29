@@ -1,5 +1,4 @@
 import './PinScreen.css';
-import QrCodeIcon from '@mui/icons-material/QrCode';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
@@ -14,7 +13,7 @@ import LockIcon from '@mui/icons-material/Lock';
 import CloudOffOutlinedIcon from '@mui/icons-material/CloudOffOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
-import { Alert, Box, Button, ButtonBase, Link, Stack, Typography, IconButton } from '@mui/material';
+import { Alert, Box, Button, ButtonBase, Link, Stack, Typography, IconButton, useMediaQuery } from '@mui/material';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
@@ -22,6 +21,7 @@ import { AttendanceCode } from './AttendancePanel';
 import { LanguagePicker } from './LanguagePicker';
 import type { Destination } from './TerminalTools';
 import { TerminalQr } from './TerminalQr';
+import { PendingPinNotice } from './PendingPinNotice';
 import { useLanguage } from './terminalLanguage';
 import { VersionBanner } from './VersionBanner';
 import type { PosApi } from './posApi';
@@ -131,11 +131,12 @@ export function PinScreen({
   }, [selected, home.staff.length]);
   const pinStaff = home.staff.filter(person => !person.qrOnly);
   const direct = !!directLogin && home.staff.length > 1 && pinStaff.length > 0;
-  const qrPanel = useRef<HTMLDivElement>(null);
   const cover = usePinCover();
   const register = useRegister();
   const { businessName, branchName, name } = home.terminal;
   const showDirect = direct && !offline?.active;
+  const compactPhone = useMediaQuery('(max-width: 539px) and (max-height: 740px)');
+  const phone = api && !selected?.qrOnly && !offline?.active && target !== 'shift' && <TerminalQr api={api} onSession={enter} />;
   const round = { width: 44, height: 44, border: '1px solid ' + ds.line, color: ds.ink };
 
   return (
@@ -166,6 +167,7 @@ export function PinScreen({
             </IconButton> : <Box sx={{ width: 44 }} />}
           </header>
           <RolloutHints />
+          <PendingPinNotice staff={home.staff} />
           {offline?.active && (
             <Alert severity="warning" icon={<CloudOffOutlinedIcon />} role="status" sx={{ borderRadius: 0, alignItems: 'center' }}>
               <b>{t('Çevrimdışı giriş.', 'Offline sign-in')}</b> {t('Sunucuya ulaşılamıyor; yalnız bu cihazda daha önce internet varken PIN ile giriş yapmış personel girebilir. İşlemler bağlantı gelene kadar bekler.', 'Only previous users of this device can sign in. Sales will be queued until the connection returns.')}
@@ -178,6 +180,7 @@ export function PinScreen({
           )}
           {target && <Alert severity="info" onClose={() => choose(target)}>{destinations[target]} · {t('PIN gerekli', 'PIN required')}</Alert>}
           {api && target === 'shift' && <AttendanceCode api={api} />}
+          {compactPhone && phone}
           <div className="pin-panel">
             {home.settings?.role === 'KDS' && <Button href="/mutfak" variant="contained" sx={{ minHeight: 48 }}>{t('Mutfak ekranını aç', 'Kitchen display')}</Button>}
             {(selected || showDirect) && <div>
@@ -191,8 +194,7 @@ export function PinScreen({
                 <Typography role="status">{offline?.active
                   ? t('Telefonla giriş için bağlantı gerekiyor.', 'Phone sign-in requires a connection.')
                   : t('Bu hesap için telefonunuzla QR kodu okutun.', 'Scan the QR code with your phone for this account.')}</Typography>
-                {!offline?.active && target !== 'shift' && <Button variant="contained" sx={{ minHeight: 48 }}
-                  onClick={() => qrPanel.current?.scrollIntoView?.({ block: 'center' })}>{t('QR kodu göster', 'Show QR code')}</Button>}
+                {api && !offline?.active && target !== 'shift' && <TerminalQr api={api} onSession={enter} qrOnly />}
                 {home.staff.length > 1 && <Button onClick={() => setSelected(null)}>{t('Geri', 'Back')}</Button>}
               </Stack>
             ) : selected ? (
@@ -219,17 +221,12 @@ export function PinScreen({
               <Typography sx={{ ...displayNumberSx, fontSize: 18, lineHeight: 1 }} aria-label={t('Saat', 'Clock')}>{timeOf(now)}</Typography>
               <Typography variant="caption" color="text.secondary">{fmtLongDay(now)}</Typography>
             </Box>
-            <IconButton className="pin-qr-link" onClick={() => qrPanel.current?.scrollIntoView?.({ block: 'center' })} aria-label={t('Telefonla giriş', 'Sign in by phone')} sx={{ width: 44, height: 44 }}>
-              <QrCodeIcon />
-            </IconButton>
+            {!compactPhone && phone}
             <MoreMenu locked businessId={home.terminal.businessId} extra={(['cash', 'expense', 'kitchen'] as const).map(key => ({
               key, label: destinations[key], hint: t('PIN gerekli', 'PIN required'), icon: <AccessTimeIcon />, run: () => choose(key),
             }))} />
           </Stack>
         </div>
-        <Stack ref={qrPanel} id="terminal-qr">
-          {api && target !== 'shift' && <TerminalQr api={api} onSession={enter} />}
-        </Stack>
         <HelpFooter />
         <Box component="nav" aria-label="Terminal" sx={{ bgcolor: ds.surface, display: 'grid', gridTemplateColumns: 'repeat(4,minmax(0,1fr))', borderTop: '1px solid ' + ds.line }}>
           {(['floor', 'tasks', 'shift', 'delivery'] as const).map(key =>

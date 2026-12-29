@@ -8,7 +8,7 @@ import { useMemo } from 'react';
 import { financeQs } from './finance';
 import type { PermissionKey } from './permissions';
 import type { FloorPlanAdmin, PosSettingsAdmin } from './posFloor';
-import type { GroupCondition, MenuAdmin, MenuLinkOptions, MyPinStatus, NotePresetAdmin, OptionGroupAdmin, PosPaymentMethodsResponse, PosStaffRow, PosTerminal, SetSlotAdmin, StockOptionChoice } from './pos';
+import type { GroupCondition, MenuItem as PosMenuItem, MenuAdmin, MenuLinkOptions, MyPinStatus, NotePresetAdmin, OptionBranchPrices, OptionGroupAdmin, PosPaymentMethodsResponse, PosStaffRow, PosTerminal, SetSlotAdmin, StockOptionChoice } from './pos';
 import { parseTl } from './posHub';
 import { useSession } from './session';
 import { currentLocale, t as translate, tx } from '../i18n';
@@ -23,12 +23,22 @@ export const POS_PATHS = {
   myPin: '/panel/satis-ekrani/pinim',
   /** POS-3: salon bölümleri ve masa krokisi. */
   floor: '/panel/satis-ekrani/salon',
+  /** Rezervasyon, bekleme listesi ve misafir kartı. */
+  reservations: '/panel/satis-ekrani/rezervasyonlar',
   /** POS-3: işletme geneli satış ekranı ayarları ve terminal profilleri. */
   settings: '/panel/satis-ekrani/ayarlar',
   /** POS-4: servis ücreti, indirim türleri, sebepler, onay kuralları, rol limitleri. */
   opsRules: '/panel/satis-ekrani/islem-kurallari',
   /** POS-4: ikram, iptal, indirim… günlüğü ve şüpheli işlemler. */
   opsLog: '/panel/satis-ekrani/islem-gunlugu',
+  /** Tek işlemde alınan ve kasada biriken nakde sınır. */
+  cashLimits: '/panel/satis-ekrani/nakit-siniri',
+  /** Bütün şubelerin yemek platformları ve istek kaydı. */
+  deliveryPlatforms: '/panel/satis-ekrani/platformlar',
+  /** Şube içinde geliri ayrı izlenen satış yerleri: bar, bahçe. */
+  revenueCenters: '/panel/satis-ekrani/gelir-merkezleri',
+  /** Şubelerin merkeze ürün önerileri ve merkezin kararı. */
+  itemProposals: '/panel/satis-ekrani/urun-onerileri',
   /** POS-4: otomatik promosyonlar (happy hour, X al Y öde…). */
   promotions: '/panel/satis-ekrani/promosyonlar',
   /** POS-5: personel ürün puanları (Kardo /products/staff-points). */
@@ -65,7 +75,7 @@ export const POS_METHODS_INVALIDATE = ['pos-payment-methods'];
 export const POS_TERMINALS_INVALIDATE = ['pos-terminals'];
 export const POS_STAFF_INVALIDATE = ['pos-staff'];
 /** Seçim grubu değişince ürün bağları da değişebilir (katalog yeniden okunur). */
-export const POS_GROUPS_INVALIDATE = ['pos-option-groups', 'pos-menu'];
+export const POS_GROUPS_INVALIDATE = ['pos-option-groups', 'pos-menu', 'pos-option-prices'];
 export const POS_SLOTS_INVALIDATE = ['pos-set-slots', 'pos-menu'];
 export const POS_NOTES_INVALIDATE = ['pos-note-presets'];
 /** POS-3: salon planı (bölüm, masa yerleşimi). */
@@ -73,7 +83,7 @@ export const POS_FLOOR_INVALIDATE = ['pos-floor-plan'];
 /** POS-3: işletme ayarı ya da profil değişince terminal listesindeki profil adı ve rol de değişebilir. */
 export const POS_SETTINGS_INVALIDATE = ['pos-settings', 'pos-terminals'];
 /** Ürünün grup ya da bölüm bağları: katalog, grup ve bölüm listelerindeki "kullanan" sayıları. */
-export const POS_LINKS_INVALIDATE = ['pos-menu', 'pos-option-groups', 'pos-set-slots'];
+export const POS_LINKS_INVALIDATE = ['pos-menu', 'pos-option-groups', 'pos-set-slots', 'pos-option-prices'];
 
 /** Satış kataloğunda seçilebilen KDV oranları (on binde). */
 export const TAX_CHOICES = [0, 100, 1000, 2000] as const;
@@ -129,6 +139,7 @@ function usePosQuery<T>(name: string, path: string, enabled = true) {
 }
 
 export interface PosUnitBranch {
+  timezone?: string | null;
   id: string;
   name: string;
   businessId: string;
@@ -155,7 +166,18 @@ export const usePosTerminals = (branchId: string | undefined) => usePosQuery<Pos
 export const usePosStaff = (branchId: string | undefined) => usePosQuery<PosStaffRow[]>('pos-staff', `/pos/staff${financeQs({ branchId })}`, !!branchId);
 export const useMyPin = (enabled = true) => usePosQuery<MyPinStatus>('pos-my-pin', '/pos/me/pin', enabled);
 export const usePosOptionGroups = (businessId: string | undefined, enabled = true) =>
-  usePosQuery<{ groups: OptionGroupAdmin[] }>('pos-option-groups', `/pos/option-groups${financeQs({ businessId })}`, enabled && !!businessId);
+  usePosQuery<{
+    groups: OptionGroupAdmin[];
+    /** Varsa sunucu toplu grup düzenlemeyi destekler; tek istekteki en çok grup. */
+    bulkMax?: number;
+    /** Varsa ürüne özel seçim sınırı yazılabilir; girilebilecek en büyük sayı. */
+    itemLimitMax?: number;
+    /** Varsa seçeneğe şube fiyatı ve ayrı KDV verilebilir. */
+    optionBranchPrices?: boolean;
+    /** Varsa boya çarpan verilebilir; en büyük çarpan. */
+    multiplierMax?: number;
+  }>('pos-option-groups', `/pos/option-groups${financeQs({ businessId })}`, enabled && !!businessId);
+export const usePosOptionBranchPrices = (groupId: string) => usePosQuery<OptionBranchPrices>('pos-option-prices', `/pos/option-groups/${groupId}/branch-prices`);
 export const usePosStockOptions = (businessId: string | undefined, enabled = true) =>
   usePosQuery<{ options: StockOptionChoice[] }>('pos-stock-options', `/pos/option-groups/stock-options${financeQs({ businessId })}`, enabled && !!businessId);
 export const usePosSetSlots = (businessId: string | undefined, enabled = true) =>
@@ -286,6 +308,41 @@ export function pruneConditions(groupIds: readonly string[], conditions: Readonl
 /** PUT /pos/menu/items/:id/option-groups gövdesindeki koşullar (grup sırasıyla; boşlar yazılmaz). */
 export function conditionList(groupIds: readonly string[], conditions: Readonly<Record<string, readonly string[]>>): GroupCondition[] {
   return groupIds.filter((g) => conditions[g]?.length).map((g) => ({ groupId: g, showWhenOptionIds: [...conditions[g]] }));
+}
+
+/** Ürüne özel seçim sınırının giriş metni; boş taraf grubun kendi sınırıdır. */
+export type LimitDraft = { min: string; max: string };
+
+export function limitDrafts(limits: PosMenuItem['optionGroupLimits']): Record<string, LimitDraft> {
+  return Object.fromEntries(Object.entries(limits ?? {}).map(([g, l]) => [g, { min: l.minSelect === null ? '' : String(l.minSelect), max: l.maxSelect === null ? '' : String(l.maxSelect) }]));
+}
+
+/** PUT gövdesindeki tam sınır listesi; iki tarafı da boş olan grup listeye girmez. */
+export function limitList(groupIds: readonly string[], limits: Readonly<Record<string, LimitDraft>>) {
+  const num = (s: string) => (s.trim() ? Number(s) : null);
+  return groupIds.flatMap((g) => {
+    const l = limits[g];
+    return l && (l.min.trim() || l.max.trim()) ? [{ groupId: g, minSelect: num(l.min), maxSelect: num(l.max) }] : [];
+  });
+}
+
+/** Sınırın hatası; seçenek sayısının yetip yetmediğine sunucu bakar. */
+export function limitProblem(g: Pick<OptionGroupAdmin, 'minSelect' | 'maxSelect'>, l: LimitDraft | undefined, top: number): string | null {
+  if (!l) return null;
+  const read = (s: string, low: number, own: number | null) => (!s.trim() ? own : /^\d{1,2}$/.test(s.trim()) && Number(s) >= low && Number(s) <= top ? Number(s) : NaN);
+  const min = read(l.min, 0, g.minSelect);
+  const max = read(l.max, 1, g.maxSelect);
+  if (Number.isNaN(min) || Number.isNaN(max)) return translate('En az 0 ile {sinir}, en çok 1 ile {sinir} arasında bir sayı olmalı.', { sinir: top });
+  return max !== null && (min ?? 0) > max ? translate('En az seçim en çok seçimden büyük olamaz.') : null;
+}
+
+/** Bağlı grupların ilk sınır hatası, grubun adıyla. */
+export function firstLimitProblem(groups: readonly OptionGroupAdmin[], groupIds: readonly string[], limits: Readonly<Record<string, LimitDraft>>, top: number): string | null {
+  for (const g of groups) {
+    const p = groupIds.includes(g.id) ? limitProblem(g, limits[g.id], top) : null;
+    if (p) return `${g.name}: ${p}`;
+  }
+  return null;
 }
 
 /** İki koşul kümesi aynı mı (sıradan bağımsız). */

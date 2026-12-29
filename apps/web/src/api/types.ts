@@ -66,6 +66,8 @@ export interface OnboardingState {
   /** İşletmenin ilk şubesi; davetler buna bağlanır. */
   branch: { id: string; name: string } | null;
   team: { invitations: number; members: number };
+  /** İlk çıktı ve ilk satış, gerçek kayıttan (eski sunucu göndermez). */
+  activation?: { printers: { total: number; untested: number }; firstSale: { at: string; isNew: boolean } | null };
 }
 
 /** Hesap neden salt okunur ya da askıda. */
@@ -125,6 +127,8 @@ export interface MyAccess {
     statusReason?: StatusReason | null;
     trialEndsAt: string | null;
     accessEndsAt?: string | null;
+    /** Abonelik yenileme ödemesi alınamadı; `until` gününe kadar alınmazsa hesap salt okunur olur (yalnız hesap sahibine). */
+    paymentDue?: { until: string | null } | null;
     /** İşletme türü; panel menüsü buna göre çizilir. Eski sunucu göndermezse her şey görünür. */
     businessModel?: BusinessModel;
     /** Panel dili: hesabın varsayılanı ve kişilerin seçebileceği diller (eski sunucu göndermez). */
@@ -145,12 +149,16 @@ export interface MyAccess {
    */
   modules?: Partial<Record<string, boolean>>;
   units: { businessIds: string[]; branchIds: string[] };
+  /** Hesap sahibi kurulumu bitirmedi; yalnız çalışana döner (eski sunucu göndermez). */
+  setupInProgress?: boolean;
   /** 54. aşama: kişiye özel izin istisnaları (izin → kapsam ya da REVOKE). */
   overrides?: Partial<Record<string, 'GRANT' | 'REVOKE'>>;
 }
 
 /** Ayarlar > Modüller listesindeki bir modül. */
 export interface AccountModule {
+  /** Standart abonelikte gelir, ayrıca satılmaz. */
+  standard?: boolean;
   open?: boolean;
   key: string;
   label: string;
@@ -200,6 +208,13 @@ export interface Branch {
   businessId: string;
   name: string;
   address: string | null;
+  /** Eski sunucuda yoktur. */
+  city?: string | null;
+  district?: string | null;
+  /** Yalnız `summary=true` yanıtında ve satış görme yetkisinde; `null`: hiç satış yok. */
+  lastSaleAt?: string | null;
+  /** Yalnız `summary=true` yanıtında ve hesap sahibine; bütün şubelerde aynıdır. */
+  nextPaymentAt?: string | null;
   latitude: number | null;
   longitude: number | null;
   geofenceRadiusM: number | null;
@@ -572,7 +587,7 @@ export interface Shift {
 
 // ---- Vardiya çakışma ve uyarıları (36. aşama) ----
 
-export type ShiftIssueKind = 'OVERLAP' | 'LEAVE' | 'REST' | 'WEEKLY_HOURS' | 'AVAILABILITY' | 'CONSECUTIVE_DAYS' | 'STAFFING';
+export type ShiftIssueKind = 'OVERLAP' | 'LEAVE' | 'REST' | 'WEEKLY_HOURS' | 'AVAILABILITY' | 'CONSECUTIVE_DAYS' | 'STAFFING' | 'STATION';
 
 /** Bir vardiya yazılırken çıkan engel (BLOCK) ya da onayla geçilen uyarı (WARN). */
 export interface ShiftIssue {
@@ -797,6 +812,9 @@ export interface AttendanceRecord {
   longBreaks: number;
   /** Derinlik turu: kaydın planlanan vardiyası; vardiyasız kayıtta `null`. */
   plan?: AttendancePlan | null;
+  /** Çalışma bölümü; eski sunucuda alan yoktur. */
+  departmentId?: string | null;
+  departmentName?: string | null;
 }
 
 /** Kaydın eşleştiği vardiya: geç giriş ilk, erken çıkış son kayda yazılır. */
@@ -923,6 +941,8 @@ export interface WorkBranch {
   businessName: string;
   requiresLocation: boolean;
   radiusM: number | null;
+  /** Girişten sonra sorulacak bölümler; boşsa sorulmaz. */
+  departments?: { id: string; name: string }[];
 }
 
 export interface AttendanceMe {
@@ -963,6 +983,17 @@ export interface TaskReview {
   reviewedAt: string | null;
 }
 
+/** Göreve eklenen PDF ya da görsel; tür dosyanın içeriğinden bulunur. */
+export interface TaskFile {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
+  uploadedByName: string | null;
+  canRemove: boolean;
+}
+
 export interface Task {
   id: string;
   branchId: string;
@@ -982,6 +1013,8 @@ export interface Task {
   /** Tamamlarken en az bir fotoğraf zorunlu (31. aşama). */
   photoRequired: boolean;
   photos: TaskPhoto[];
+  /** Eski sunucu göndermez; o zaman dosya ekleme görünmez. */
+  files?: TaskFile[];
   /** Tekrarlı görevden üretildiyse kural, gün ve kısa açıklama. */
   recurrenceId: string | null;
   occurrenceDate: string | null;
@@ -1010,6 +1043,25 @@ export interface Task {
   waitingHours?: number | null;
   overdueHours?: number | null;
   lastRemindedAt?: string | null;
+  // ---- Başlama, süre ve merkez onayı (eski sunucuda yok) ----
+  plannedStartAt?: string | null;
+  startedAt?: string | null;
+  startedByName?: string | null;
+  plannedMinutes?: number | null;
+  actualMinutes?: number | null;
+  /** Gerçek eksi planlı; artı ise uzun sürdü. */
+  durationDifferenceMinutes?: number | null;
+  approvalRequired?: boolean;
+  /** Şube bitirdi, merkezin onayı bekleniyor (`status` OPEN kalır). */
+  awaitingApproval?: boolean;
+  submittedAt?: string | null;
+  submittedByName?: string | null;
+  approvedAt?: string | null;
+  approvedByName?: string | null;
+  returned?: { reason: string | null; at: string; byName: string | null } | null;
+  canApprove?: boolean;
+  canWithdraw?: boolean;
+  canSetApproval?: boolean;
 }
 
 export interface TaskPhoto {
@@ -1129,6 +1181,8 @@ export interface TaskDay {
     byKind: Record<TaskTargetKind, number>;
   };
   tasks: (Task & { carried: boolean })[];
+  /** Sunucu merkez onayını destekliyor. */
+  acceptsApproval?: boolean;
 }
 
 export interface TaskReviewQueue {
@@ -1261,6 +1315,8 @@ export interface Leave {
   /** Yalnızca onaylayan listesinde. */
   shiftConflicts?: number;
   canDecide?: boolean;
+  /** Reddederken neden yazmak zorunlu (izin ayarı). */
+  rejectReasonRequired?: boolean;
   /** Onaylayan listesinde karar bağlamı. */
   branchNames?: string[];
   /** Aynı yıl içinde kullandığı onaylı gün (bu talep hariç). */
@@ -1352,6 +1408,8 @@ export interface Plans {
 }
 
 export interface PlanModule {
+  /** Standart abonelikte gelir, ayrıca satılmaz. */
+  standard?: boolean;
   open?: boolean;
   key: string;
   label: string;
@@ -1431,6 +1489,8 @@ export interface BillingOverview {
   trialDaysLeft: number | null;
   subscription: null | {
     status: 'ACTIVE' | 'PAST_DUE' | 'CANCELED';
+    /** Ödenmiş dönem bitti; hesap açıksa yalnız ücretsiz süreyle açıktır. */
+    ended?: boolean;
     period: BillingPeriod;
     branchLimit: number;
     nextBranchLimit: number | null;
@@ -1448,6 +1508,8 @@ export interface BillingOverview {
   };
   renewal: Quote | null;
   renewalError?: string;
+  /** Roof POS'un tanımladığı, süren ya da başlayacak ücretsiz süreler. Modül boşsa standart abonelik, şube boşsa bütün şubeler. */
+  freeGrants?: { id: string; module: string | null; startsAt: string; endsAt: string; branchName: string | null }[];
   /** Sonraki fatura önizlemesi (üstünlük turu): satırlar, KDV, değişiklikler. Eski sunucu göndermez. */
   nextInvoice?: NextInvoice | null;
   branches: { active: number; limit: number | null };
@@ -1480,12 +1542,17 @@ export interface NotificationItem {
   createdAt: string;
   /** Bu tür sessize alınabilir mi (hesap bildirimleri alınamaz). Eski sunucu göndermez. */
   mutable?: boolean;
+  category?: string;
 }
 
 export interface NotificationList {
   unread: number;
   /** Kişinin bütün bildirimleri (süzgeçten bağımsız). */
   total?: number;
+  /** Süzgece uyanların sayısı. */
+  matching?: number;
+  /** Sonraki sayfanın imleci; null: son sayfa. Anahtar hiç yoksa sunucu eskidir. */
+  next?: { before: string; beforeId: string } | null;
   items: NotificationItem[];
 }
 
@@ -1765,7 +1832,7 @@ export interface SaleListRow {
 
 // ---- Fişler, şüpheli işlemler, indirim raporu (37. aşama). Tutarlar kuruş. ----
 
-export type SuspiciousKind = 'CANCELLED_AFTER_CLOSE' | 'CANCELLED' | 'RETURN' | 'HIGH_DISCOUNT';
+export type SuspiciousKind = 'CANCELLED_AFTER_CLOSE' | 'CANCELLED' | 'RETURN' | 'HIGH_DISCOUNT' | 'UNPAID' | 'TREAT';
 export type SaleReviewStatus = 'OK' | 'ISSUE';
 export interface SalePaymentLine {
   method: string;
@@ -1842,6 +1909,8 @@ export interface SaleDetail {
     inBundle?: boolean;
     grossTotal?: number | null;
     discountTotal?: number | null;
+    /** Hesabın kalanı "Ödenmez" kapandıysa kalemin ödenmeyen kısmı. */
+    treatPart?: number;
     discountName?: string | null;
     note?: string | null;
   }[];
@@ -1878,8 +1947,13 @@ export interface SaleAlertRow {
   soldAt: string;
   type: SaleType;
   status: SaleStatus;
+  /** Fişin ilk türü; `kinds` bütün türleridir (eski sunucuda gelmez). */
   kind: SuspiciousKind;
+  kinds?: SuspiciousKind[];
   kindLabel: string;
+  /** İkramın ve ödenmeze yazılan tutarın değeri. */
+  treatValue?: number;
+  unpaidValue?: number;
   total: number;
   discountTotal: number;
   discountPct: number;
@@ -1906,6 +1980,11 @@ export interface SaleAlertCounts {
   returnTotal: number;
   discountCount: number;
   discountTotal: number;
+  /** Tamamı ödenmezle kapanan fiş ikramda da sayılır; ikisi toplanmaz. */
+  treatCount?: number;
+  treatTotal?: number;
+  unpaidCount?: number;
+  unpaidTotal?: number;
   pending: number;
   ok: number;
   issue: number;
@@ -1949,6 +2028,11 @@ export interface SaleAlertRules {
   discountEnabled: boolean;
   discountMinPct: number;
   discountMinTotal: number;
+  /** Alan yoksa sunucu ikram ve ödenmez kuralını tanımıyordur. */
+  treatEnabled?: boolean;
+  treatMinTotal?: number;
+  unpaidEnabled?: boolean;
+  unpaidMinTotal?: number;
 }
 
 export interface SaleAlertBranchSettings {
@@ -1960,6 +2044,10 @@ export interface SaleAlertBranchSettings {
   custom: boolean;
   canManage: boolean;
   rules: SaleAlertRules;
+  /** Seçilen bildirim alıcıları; boşsa şubenin satışlarını gören herkes. */
+  notifyMemberIds?: string[];
+  /** Seçilenlerden bildirimi alabilecek kişi sayısı; seçim yoksa null. */
+  activeRecipientCount?: number | null;
   updatedAt: string | null;
 }
 
@@ -2107,11 +2195,46 @@ export type AttentionKind =
   | 'INVOICE_OVERDUE'
   | 'INVOICE_AWAITING'
   | 'POS_TILL_OPEN'
+  | 'POS_TILL_CASH'
   | 'POS_LONG_OPEN'
   | 'POS_NO_SALE'
   | 'POS_TREAT_RATE'
   | 'POS_CASH_DIFF'
-  | 'POS_STALE';
+  | 'POS_STALE'
+  | 'SALE_CANCELLED'
+  | 'RECIPE_UNIT';
+
+/** Uyarının dayandığı fiş ya da adisyon (yalnız `detail=true`). Tutar kendi para biriminde, kuruş. */
+export interface AttentionReceipt {
+  kind: 'TREAT' | 'OPEN' | 'CANCELLED' | 'CANCELLED_AFTER_CLOSE';
+  saleId: string | null;
+  ticketId: string | null;
+  receiptNo: string | null;
+  tableName: string | null;
+  /** İkram ya da iptal eden, açık adisyonda masanın garsonu; bilinmiyorsa null. */
+  personName: string | null;
+  staffName: string | null;
+  at: string;
+  minutes: number | null;
+  amount: number;
+  currency: string;
+  reason: string | null;
+  link: string | null;
+}
+
+/** Birimi ürünün stok birimine uymayan reçete satırı. */
+export interface AttentionRecipe {
+  recipeId: string;
+  recipeName: string;
+  recipeKind: 'MENU' | 'SEMI';
+  optionName: string | null;
+  productId: string;
+  productName: string;
+  quantity: number;
+  unit: string;
+  stockUnit: string;
+  reason: 'FAMILY' | 'AMOUNT';
+}
 
 /** "Dikkat isteyenler" satırı. Para alanları türüne göre: COUNT_DIFF TL, SALES_BEHIND kuruş. */
 export interface AttentionItem {
@@ -2123,6 +2246,8 @@ export interface AttentionItem {
   at: string;
   link: string;
   data: Record<string, string | number | null>;
+  receipts?: { total: number; items: AttentionReceipt[] };
+  recipes?: { total: number; items: AttentionRecipe[] };
 }
 
 /** GET /overview/today */
@@ -2130,6 +2255,8 @@ export interface TodayOverview {
   asOf: string;
   presence: { inside: number; onBreak: number } | null;
   attention: { items: AttentionItem[]; total: number };
+  /** Alan varsa sunucu `detail=true` isteğini tanır. */
+  attentionDetail?: boolean;
 }
 
 export type PayType = 'HOURLY' | 'MONTHLY';
@@ -2230,7 +2357,7 @@ export interface BranchSalesTarget {
 }
 
 export interface NotificationCategoryPref {
-  code: 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'WEEKLY_SUMMARY' | 'ASSISTANT_BRIEF' | 'ACCOUNT';
+  code: 'SALES' | 'REPORTS' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'WEEKLY_SUMMARY' | 'ASSISTANT_BRIEF' | 'ASSISTANT_REPLIES' | 'CATALOG' | 'ACCOUNT';
   label: string;
   description: string;
   /** Hesapla ilgili bildirimler kapatılamaz. */
@@ -2260,6 +2387,9 @@ export interface NotificationPreferences {
   assistantBrief?: { enabled: boolean; branchId: string | null; sendHour: number; risksOnly: boolean };
   assistantBriefBranches?: { id: string; businessName: string; name: string; timezone: string; cutoffHour: number }[];
   assistantBriefNextAt?: string | null;
+  /** Ay sonu önerisi; şube listesi `assistantBriefBranches`. Eski sunucularda yok. */
+  assistantMonthly?: { enabled: boolean; branchId: string | null; comment: boolean };
+  assistantMonthlyNextAt?: string | null;
   /** Bildirim alabilen kayıtlı telefon sayısı. */
   devices: number;
   /** Sunucuda telefon bildirimi gönderimi açık mı. */
@@ -2614,6 +2744,7 @@ export interface BonusReward {
 }
 
 export interface BonusPlan {
+  businessToday?: string;
   id: string;
   businessId: string;
   businessName: string;
@@ -2688,6 +2819,8 @@ export interface BonusMemberResult {
   next?: BonusNext | null;
   salesPoints?: number | null;
   taskPoints?: number;
+  /** Bitirilip onay bekleyen görevlerin puanı; toplama dahil değildir. Eski sunucuda yok. */
+  pendingTaskPoints?: number;
   manualPoints?: number;
   rewardsEarned?: BonusReward[];
   nextReward?: (BonusReward & { remaining: number }) | null;
@@ -2703,7 +2836,7 @@ export interface BonusResults {
   salesUnavailable: BonusUnavailable;
   salesUnavailableText: string | null;
   unattributed: number | null;
-  totals: { people: number; amount?: number; paid?: number; unpaid?: number; rewardsEarned?: number; rewardsGiven?: number };
+  totals: { people: number; amount?: number; paid?: number; unpaid?: number; rewardsEarned?: number; rewardsGiven?: number; pendingTaskPoints?: number };
   members: BonusMemberResult[];
 }
 
@@ -2737,12 +2870,15 @@ export interface MyBonusPeriod {
   // Puan
   salesPoints?: number | null;
   taskPoints?: number;
+  /** Bitirilip onay bekleyen görevlerin puanı; toplama dahil değildir. Eski sunucuda yok. */
+  pendingTaskPoints?: number;
   manualPoints?: number;
   rewardsEarned?: (BonusReward & { given: boolean })[];
   nextReward?: (BonusReward & { remaining: number }) | null;
 }
 
 export interface MyBonusPlan {
+  businessToday?: string;
   id: string;
   name: string;
   kind: BonusPlanKind;
@@ -2917,6 +3053,14 @@ export interface PosFlaggedReceipt {
 
 export type TeamShiftState = 'PLANNED' | 'UPCOMING' | 'NOT_ARRIVED' | 'WORKING' | 'ON_BREAK' | 'DONE' | 'ABSENT' | 'ON_LEAVE';
 
+/** Süren mola; sınırı aşıldıysa `over`. */
+export interface TeamBreak {
+  startedAt: string;
+  limitMinutes: number | null;
+  over: boolean;
+  overMinutes: number;
+}
+
 export interface TeamShift {
   id: string;
   branchId: string;
@@ -2932,6 +3076,7 @@ export interface TeamShift {
   earlyLeaveMinutes: number;
   firstClockIn: string | null;
   lastClockOut: string | null;
+  break?: TeamBreak | null;
 }
 
 export interface TeamUnplanned {
@@ -2943,6 +3088,7 @@ export interface TeamUnplanned {
   firstClockIn: string;
   lastClockOut: string | null;
   onBreak: boolean;
+  break?: TeamBreak | null;
 }
 
 export interface TeamTasks {
@@ -2953,6 +3099,8 @@ export interface TeamTasks {
   photoPending: number;
   branches: { branchId: string; branchName: string; total: number; done: number; overdue: number }[];
   next: { id: string; title: string; branchName: string; dueAt: string | null; assigneeName: string | null }[];
+  /** Günün en son biten görevleri (en çok 20). */
+  completed?: { id: string; title: string; branchName: string; completedAt: string; completedByName: string | null; note: string | null }[];
 }
 
 /** /overview/team: her bölüm kendi izniyle gelir; izin yoksa null. */
@@ -3491,6 +3639,71 @@ export interface PosAgentSetupResult {
   config: Record<string, unknown>;
 }
 
+export type WebhookDeliveryStatus = 'PENDING' | 'DELIVERED' | 'FAILED' | 'CANCELLED';
+
+export interface WebhookEndpoint {
+  id: string;
+  name: string;
+  url: string;
+  events: string[];
+  branches: { id: string; name: string }[];
+  allBranches: boolean;
+  active: boolean;
+  pausedReason: 'MANUAL' | 'FAILING' | null;
+  consecutiveFailures: number;
+  failingSince: string | null;
+  lastAttemptAt: string | null;
+  lastSuccessAt: string | null;
+  /** İmza anahtarı yenilendiyse eskisinin geçerli olduğu son an. */
+  previousSecretUntil: string | null;
+  pending: number;
+  failed: number;
+  createdAt: string;
+  createdByName: string | null;
+}
+
+export interface WebhookList {
+  acceptsWebhooks: true;
+  /** false: deneme kurulumu, dışarı gönderim kapalı. */
+  outboundOpen: boolean;
+  events: string[];
+  limits: { maxEndpoints: number; timeoutSeconds: number; retryMinutes: number[]; retentionDays: number };
+  endpoints: WebhookEndpoint[];
+}
+
+/** `secret` yalnız oluşturma ve yenileme yanıtında gelir. */
+export interface WebhookSecret {
+  id: string;
+  secret: string;
+  previousSecretUntil?: string | null;
+}
+
+export interface WebhookTestResult {
+  deliveryId: string;
+  eventId: string;
+  ok: boolean;
+  status: number | null;
+  error: string | null;
+  durationMs: number;
+}
+
+export interface WebhookDelivery {
+  id: string;
+  eventId: string;
+  event: string;
+  branchId: string | null;
+  status: WebhookDeliveryStatus;
+  attempts: number;
+  nextAttemptAt: string | null;
+  deliveredAt: string | null;
+  createdAt: string;
+  log: { at: string; durationMs: number; status: number | null; error: string | null }[];
+}
+
+export interface WebhookDeliveryDetail extends WebhookDelivery {
+  payload: unknown;
+}
+
 export type ApiKeyScope = 'READ' | 'READ_WRITE' | 'POS_READ';
 export type ApiKeyStatus = 'ACTIVE' | 'EXPIRED' | 'REVOKED';
 
@@ -3513,6 +3726,10 @@ export interface DataApiKey {
   today: { requests: number; rejected: number };
   /** Anahtar başına günlük istek tavanı; null: tavan yok. Eski sunucu göndermez. */
   dailyLimit?: number | null;
+  /** Seçilmiş veri izinleri; null: satış, personel ve stok. Eski sunucu göndermez. */
+  dataGroups?: string[] | null;
+  rotatedFromId?: string | null;
+  rotatedToId?: string | null;
 }
 
 export interface SalesPushKeyInfo {
@@ -3529,6 +3746,14 @@ export interface SalesPushKeyInfo {
 }
 
 export interface ApiKeyList {
+  acceptsDataGroups?: boolean;
+  acceptsRotation?: boolean;
+  acceptsCatalogGroups?: boolean;
+  acceptsOrderGroups?: boolean;
+  acceptsTicketCancel?: boolean;
+  acceptsPurchases?: boolean;
+  acceptsStaffWrite?: boolean;
+  acceptsPosActivity?: boolean;
   limits: { perMinute: number; retentionDays: number; prefix: string };
   archivable: number;
   keys: DataApiKey[];

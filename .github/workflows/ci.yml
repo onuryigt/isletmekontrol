@@ -10,6 +10,15 @@ permissions:
 # API tür denetimi (Prisma türleri büyük) Node'un varsayılan ~2 GB yığınını aşıyor.
 env:
   NODE_OPTIONS: --max-old-space-size=4096
+# Yalnız normal PR koşuları aynı sırayı paylaşır. Bir çalışan ve bir bekleyen
+# kalır. Yayın, korunan dallar ve elle tekrarlar kendi koşu kimliğini kullanır.
+concurrency:
+  group: >-
+    roof-ci-${{ github.event_name == 'pull_request' && github.run_attempt == '1' &&
+    github.head_ref != 'test/pos' && github.head_ref != 'main' &&
+    !startsWith(github.head_ref, 'release/') && !startsWith(github.base_ref, 'release/') &&
+    format('pr-{0}', github.event.pull_request.number) || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: false
 jobs:
   # Taslakta değişiklikle ilgili denemeler, test/pos ve main'de her şey koşar (docs/test-duzeni.md).
   secim:
@@ -106,7 +115,10 @@ jobs:
       - if: matrix.suite == 'build'
         run: |
           node --test apps/web/scripts/ci-web.check.mjs
-          npm run typecheck -w apps/web && npm run build -w apps/web
+          npm run typecheck -w apps/web
+          # roofpos.com sunucusu bu derlemeyi 2304 MB ile yapar (deploy/roofpos/deneme/kur.py). Burada daha azıyla
+          # denenir ki uygulama büyüyüp sınıra yaklaşınca yayın değil bu adım düşsün.
+          NODE_OPTIONS=--max-old-space-size=2048 npm run build -w apps/web
       - if: matrix.suite != 'build'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -145,6 +157,7 @@ jobs:
         with:
           node-version: 22
       - run: python3 -B deploy/pos-test/test_update.py
+      - run: python3 -B deploy/pos-test/test_ready.py
       - name: Adres yönlendirmeleri
         run: |
           id=$(docker create caddy:2-alpine)
@@ -194,18 +207,20 @@ jobs:
       group: pos-ready
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
       - name: Test sunucusu için doğrulanmış sürümü işaretle
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          tip=$(git ls-remote --exit-code origin refs/heads/test/pos | cut -f1)
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/test/pos" --jq .object.sha)
+          [[ "$tip" =~ ^[0-9a-f]{40}$ ]] || { echo 'Geçersiz dal yanıtı.' >&2; exit 1; }
           if [[ "$tip" != "$GITHUB_SHA" ]]; then
             echo 'Daha yeni sürüm var. Bu sürüm yayınlanmayacak.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          git push origin "$GITHUB_SHA:refs/heads/release/pos-ci"
+          # İşaret daha yeni bir sürüme ilerlediyse geri alınamaz.
+          marked=$(gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/release/pos-ci" \
+            -f sha="$GITHUB_SHA" -F force=false --jq .object.sha)
+          [[ "$marked" == "$GITHUB_SHA" ]] || { echo 'İşaret doğrulanamadı.' >&2; exit 1; }
           echo "Testler geçti. Sunucunun alabileceği sürüm $GITHUB_SHA. Bu adım sunucuya kurulumu doğrulamaz." >> "$GITHUB_STEP_SUMMARY"

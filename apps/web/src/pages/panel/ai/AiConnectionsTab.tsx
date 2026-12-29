@@ -39,15 +39,19 @@ import {
   AI_INVALIDATE,
   type AiCategory,
   type AiConnection,
+  type AiWriteTool,
   CATEGORY_LABEL,
   claudeCodeCommand,
   desktopConfig,
   mcpServerUrl,
+  useAiOverview,
   useConnections,
 } from '../../../lib/ai';
-import { fmtDateTime, fmtNumber } from '../../../lib/format';
+import { fmtDate, fmtDateTime, fmtNumber } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
+import { AiCallLog } from './AiCallLog';
 import { AiWriteLog } from './AiWriteLog';
+import { categoryBody, CategoryChoice, hasCategory, NO_CATEGORY, RenameDialog, WriteToolChoice, WriteToolsDialog } from './ConnectionPermissions';
 import { t, tx } from '../../../i18n';
 
 const STATUS_TONE = { ACTIVE: 'ahead', EXPIRED: 'behind', REVOKED: 'locked' } as const;
@@ -82,16 +86,20 @@ function CopyField({ label, value, multiline = false }: { label: string; value: 
   );
 }
 
-function CreateDialog({ open, onClose, maxDays }: { open: boolean; onClose(): void; maxDays: number }) {
+function CreateDialog({ open, onClose, maxDays, writeTools }: { open: boolean; onClose(): void; maxDays: number; /** Yoksa sunucu eski: gruplar eski biçimde seçilir. */ writeTools?: AiWriteTool[] }) {
   const [name, setName] = useState('');
   const [days, setDays] = useState(30);
   const [cats, setCats] = useState<AiCategory[]>([]);
+  const [pick, setPick] = useState(NO_CATEGORY);
+  const [tools, setTools] = useState<string[]>([]);
   const [created, setCreated] = useState<{ token: string; connection: AiConnection } | null>(null);
   const create = useAccountMutation((api, body: object) => api.post<{ token: string; connection: AiConnection }>('/ai/connections', body), AI_INVALIDATE);
   const close = () => {
     setName('');
     setDays(30);
     setCats([]);
+    setPick(NO_CATEGORY);
+    setTools([]);
     setCreated(null);
     create.reset();
     onClose();
@@ -124,7 +132,12 @@ function CreateDialog({ open, onClose, maxDays }: { open: boolean; onClose(): vo
                 </MenuItem>
               ))}
             </TextField>
-            <Box>
+            {writeTools ? (
+              <>
+                <CategoryChoice options={Object.keys(CATEGORY_LABEL) as AiCategory[]} value={pick} onChange={setPick} />
+                <WriteToolChoice tools={writeTools} value={tools} onChange={setTools} />
+              </>
+            ) : <Box>
               <Typography variant="body2" sx={{ mb: 0.5 }}>
                 {t('Erişilebilecek veri grupları')}
               </Typography>
@@ -140,7 +153,7 @@ function CreateDialog({ open, onClose, maxDays }: { open: boolean; onClose(): vo
               <Typography variant="caption" color="text.secondary">
                 {t('Hiçbiri seçilmezse bütün gruplar açılır. Her durumda asistan yalnızca sizin yetkinizdeki veriyi okur. Yazma, bağlantı oluştuktan sonra listeden ayrıca açılır.')}
               </Typography>
-            </Box>
+            </Box>}
           </Stack>
         )}
       </DialogContent>
@@ -154,8 +167,8 @@ function CreateDialog({ open, onClose, maxDays }: { open: boolean; onClose(): vo
             <Button onClick={close}>{t('Vazgeç')}</Button>
             <Button
               variant="contained"
-              disabled={!name.trim() || create.isPending}
-              onClick={() => create.mutate({ name: name.trim(), days, ...(cats.length ? { categories: cats } : {}) }, { onSuccess: (r) => setCreated(r) })}
+              disabled={!name.trim() || create.isPending || (!!writeTools && !hasCategory(pick))}
+              onClick={() => create.mutate({ name: name.trim(), days, ...(writeTools ? { ...categoryBody(pick), writeTools: tools } : cats.length ? { categories: cats } : {}) }, { onSuccess: (r) => setCreated(r) })}
             >
               {t('Anahtar oluştur')}
             </Button>
@@ -172,7 +185,7 @@ const GUIDES = [
     steps: [
       tx('ChatGPT ayarlarında bağlayıcılar (connectors) bölümünü açın ve özel bağlayıcı ekleyin.'),
       tx('Sunucu adresi olarak aşağıdaki gelişmiş bölümdeki adresi girin; kimlik doğrulamada OAuth seçin.'),
-      tx('Açılan İşletme Kontrol onay ekranında veri gruplarını, yazma iznini ve süreyi seçip onaylayın. Anahtar kopyalamanız gerekmez.'),
+      tx('Açılan onay ekranında veri gruplarını, yazma iznini ve süreyi seçip onaylayın. Anahtar kopyalamanız gerekmez.'),
       tx('Sohbette "dünkü ciro ne kadardı?" gibi sorun; yanıt sizin yetkinizdeki veriden gelir.'),
     ],
   },
@@ -198,6 +211,13 @@ export function AiConnectionsTab() {
     if (v.kind === 'archiveInactive') return api.post(`/ai/connections/archive-inactive${all ? '?all=true' : ''}`);
     return api.post(`/ai/connections/${v.id}/${v.kind}`);
   }, AI_INVALIDATE);
+  const overview = useAiOverview().data;
+  const external = overview?.externalAssistants;
+  // Her veri grubundan bir soru; öne çıkanlar önce. Liste zaten kişinin yetkisine göre gelir.
+  const examples = [...(overview?.presets ?? [])].sort((a, b) => Number(b.featured) - Number(a.featured))
+    .filter((p, i, all) => all.findIndex((x) => x.category === p.category) === i).slice(0, 6);
+  const [renaming, setRenaming] = useState<AiConnection | null>(null);
+  const [writing, setWriting] = useState<AiConnection | null>(null);
   const [confirmWrite, setConfirmWrite] = useState<AiConnection | null>(null);
   const toggle = useAccountMutation((api, v: { id: string; enabled: boolean }) => api.put(`/ai/connections/${v.id}/write`, { enabled: v.enabled }), AI_INVALIDATE);
 
@@ -238,7 +258,7 @@ export function AiConnectionsTab() {
       <SectionCard
         title={t('Bağlı asistanlar')}
         subtitle={t('{n} etkin bağlantı (en çok {enCok}).', { n: d.totals.active, enCok: d.maxActive })}
-        action={
+        action={external && !external.canConnect ? undefined :
           <Button variant="contained" onClick={() => setCreating(true)} disabled={!d.connectionsEnabled || d.totals.active >= d.maxActive}>
             {t('Asistan bağla')}
           </Button>
@@ -289,13 +309,32 @@ export function AiConnectionsTab() {
                           {c.prefix}…
                         </Typography>
                       )}
+                      {external && (
+                        <>
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            {t('Bağlandı: {tarih}', { tarih: fmtDate(c.createdAt) })}{c.approvedBy ? ` · ${t('Onaylayan: {kisi}', { kisi: c.approvedBy.name })}` : ''}
+                          </Typography>
+                          {!c.archivedAt && <Button size="small" sx={{ px: 0, minWidth: 0 }} aria-label={t('{ad} adını değiştir', { ad: c.name })} onClick={() => setRenaming(c)}>{t('Adını değiştir')}</Button>}
+                        </>
+                      )}
                     </TableCell>
                     {all && <TableCell>{c.personName}</TableCell>}
                     <TableCell>
                       <StatusBadge status={STATUS_TONE[c.status]} label={c.statusLabel} />
                     </TableCell>
-                    <TableCell>{c.categories.length ? c.categories.map((k) => t(CATEGORY_LABEL[k])).join(', ') : t('Hepsi')}</TableCell>
+                    <TableCell>{c.allCategories === false || c.categories.length ? c.categories.map((k) => t(CATEGORY_LABEL[k])).join(', ') || '–' : t('Hepsi')}</TableCell>
                     <TableCell>
+                      {external ? (
+                        <Stack alignItems="flex-start">
+                          <Typography variant="body2">{c.writeEnabled ? t('{n} işlem açık', { n: c.writeTools?.length ?? 0 }) : t('Yalnız okuma')}</Typography>
+                          {c.status === 'ACTIVE' && (external.canConnect || c.writeEnabled) && (
+                            <Button size="small" sx={{ px: 0, minWidth: 0 }} aria-label={t('{ad} yazma izinleri', { ad: c.name })} disabled={toggle.isPending}
+                              onClick={() => (external.canConnect ? setWriting(c) : toggle.mutate({ id: c.id, enabled: false }))}>
+                              {external.canConnect ? t('Değiştir') : t('Yazmayı kapat')}
+                            </Button>
+                          )}
+                        </Stack>
+                      ) : (
                       <FormControlLabel
                         sx={{ m: 0 }}
                         control={
@@ -309,6 +348,7 @@ export function AiConnectionsTab() {
                         }
                         label={c.writeEnabled ? t('Açık|anahtar') : t('Yalnız okuma')}
                       />
+                      )}
                     </TableCell>
                     <TableCell>{c.lastUsedAt ? `${fmtDateTime(c.lastUsedAt)}${c.lastTool ? ` · ${c.lastTool}` : ''}` : t('Kullanılmadı')}</TableCell>
                     <TableCell align="right">{c.callCount}</TableCell>
@@ -336,6 +376,7 @@ export function AiConnectionsTab() {
 
       <AiWriteLog />
 
+      {external ? <AiCallLog connections={d.items} all={all && d.canManage} /> :
       <SectionCard title={t('Son erişimler')} subtitle={t('Bağlı asistanların son 30 çağrısı.')}>
         {d.recentCalls.length === 0 ? (
           <Typography variant="body2" color="text.secondary">
@@ -370,7 +411,7 @@ export function AiConnectionsTab() {
             </Table>
           </TableContainer>
         )}
-      </SectionCard>
+      </SectionCard>}
 
       <Grid container spacing={2}>
         {GUIDES.map((g) => (
@@ -387,6 +428,18 @@ export function AiConnectionsTab() {
           </Grid>
         ))}
       </Grid>
+
+      {examples.length > 0 && (
+        <SectionCard title={t('Örnek sorular')} subtitle={t('Bağladıktan sonra asistana bunlar gibi sorabilirsiniz. Yanıt sizin yetkinizdeki veriden gelir.')}>
+          <Grid container spacing={1.5}>
+            {examples.map((p) => (
+              <Grid key={p.key} size={{ xs: 12, md: 6 }}>
+                <CopyField label={p.categoryLabel} value={p.question} />
+              </Grid>
+            ))}
+          </Grid>
+        </SectionCard>
+      )}
 
       <SectionCard title={t('Gelişmiş')} subtitle={t('MCP destekleyen her istemci aynı bilgilerle bağlanır. Anahtar yerine kendi anahtarınızı yazın.')}>
         <Stack spacing={2}>
@@ -406,7 +459,9 @@ export function AiConnectionsTab() {
         onConfirm={() => confirmWrite && toggle.mutate({ id: confirmWrite.id, enabled: true }, { onSuccess: () => setConfirmWrite(null) })}
         onClose={() => setConfirmWrite(null)}
       />
-      <CreateDialog open={creating} onClose={() => setCreating(false)} maxDays={d.maxDays} />
+      <CreateDialog open={creating} onClose={() => setCreating(false)} maxDays={d.maxDays} writeTools={external?.writeTools} />
+      {renaming && <RenameDialog c={renaming} onClose={() => setRenaming(null)} />}
+      {writing && external && <WriteToolsDialog c={writing} tools={external.writeTools} onClose={() => setWriting(null)} />}
       <ConfirmDialog
         open={!!confirm}
         title={confirm?.kind === 'revoke' ? t('Bağlantı iptal edilsin mi?') : confirm?.kind === 'archive' ? t('Bağlantı arşivlensin mi?') : t('Etkin olmayan bağlantılar arşivlensin mi?')}

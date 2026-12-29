@@ -1,0 +1,131 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { beforeAll, expect, it, vi } from 'vitest';
+
+import type { MyAccess } from '../../../api/types';
+import { ACCOUNT_ID, ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
+import { renderApp } from '../../../test/render';
+
+// jsdom metin düzenleme komutlarını tanımaz; düzenleyicinin yazdığı HTML `input` olayıyla gelir.
+beforeAll(() => { document.execCommand = vi.fn(() => true); document.queryCommandValue = vi.fn(() => ''); });
+
+const FEATURES = { files: true, storyCover: true, intro: true, articles: true, schedule: true, selectedMembers: true, branchInfo: true, welcome: true };
+const content = (id: string, title: string, over: Record<string, unknown> = {}) => ({ id, kind: 'SLIDER', title, body: null, imageUrl: null, coverUrl: null, frames: [], linkUrl: null, startsAt: null, endsAt: null, sortOrder: 0, active: true, viewCount: 0, updatedByName: null, ...over });
+const campaign = (id: string, title: string, over: Record<string, unknown> = {}) => ({ id, title, body: 'Metin', url: null, imageUrl: null, audience: 'ALL', audienceType: 'ALL', audienceValue: null, selectedCount: 0, status: 'DRAFT', state: 'DRAFT', scheduledAt: null, targeted: 0, delivered: 0, failed: 0, unknown: 0, opened: 0, sentAt: null, sentByName: null, createdByName: 'Sahip', createdAt: '2026-12-01T00:00:00Z', ...over });
+const overview = (over: Record<string, unknown> = {}) => ({ business: 'Deneme', program: { active: true, name: 'Kart', type: 'POINTS' }, appToken: 'imza', stats: { members: 5, appUsers: 2, withDevice: 1 }, contents: [], intro: [], articles: [], campaigns: [], permissions: { content: true, notify: true, payment: true, loyalty: true }, features: FEATURES, pushDriver: 'http', payDriver: 'FAKE', ...over });
+
+function open(data: unknown, routes: Record<string, unknown> = {}, permissions: Record<string, string> = { LOYALTY_MANAGE: 'ACCOUNT' }) {
+  const base = ownerAccess();
+  const rest = Object.fromEntries(Object.entries(base.permissions).filter(([k]) => !/^(LOYALTY|MOBILE)_/.test(k)));
+  const access = { ...base, ...(permissions.LOYALTY_MANAGE ? {} : { role: 'MANAGER' }), permissions: { ...rest, ...permissions }, modules: { LOYALTY: true } } as unknown as MyAccess;
+  return renderApp('/panel/sadakat/mobil-uygulama', { token: 'tok', accountId: ACCOUNT_ID, routes: {
+    ...signedInRoutes(access),
+    'GET /loyalty/scope': { items: [{ branchId: 'br', branchName: 'Merkez', businessId: 'bz', businessName: 'Deneme', canManage: true }], businesses: [{ id: 'bz', name: 'Deneme', canManage: true, programActive: true, programType: 'POINTS', programName: 'Kart' }], smsEnabled: false },
+    'GET /mobile-admin': data,
+    'GET /mobile-admin/audience': { members: 5, withDevice: 1 },
+    ...routes,
+  } as never }).api;
+}
+const card = async (name: string) => (await screen.findByRole('heading', { name })).closest('.MuiCard-root') as HTMLElement;
+
+it('yazı biçimli metinle eklenir; bağlantı ve sıra alanı istenmez', async () => {
+  const api = open(overview(), { 'POST /mobile-admin/contents': {} });
+  fireEvent.click(within(await card('Yazılar')).getByRole('button', { name: 'Ekle' }));
+  const d = await screen.findByRole('dialog');
+  fireEvent.change(within(d).getByLabelText(/Başlık \*|Başlık/, { selector: 'input' }), { target: { value: 'Kış menüsü' } });
+  expect(within(d).getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+  const editor = within(d).getByRole('textbox', { name: 'Yazı' });
+  editor.innerHTML = '<p>Yeni <strong>çorbalar</strong></p>';
+  fireEvent.input(editor);
+  expect(within(d).queryByLabelText('Sıra')).toBeNull();
+  expect(within(d).queryByLabelText(/Bağlantı \(/)).toBeNull();
+  fireEvent.click(within(d).getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(api.find('POST', '/mobile-admin/contents')).toHaveLength(1));
+  const body = api.find('POST', '/mobile-admin/contents')[0]!.body as Record<string, unknown>;
+  expect(body).toMatchObject({ kind: 'ARTICLE', title: 'Kış menüsü', body: '<p>Yeni <strong>çorbalar</strong></p>', summary: null });
+  expect(body).not.toHaveProperty('sortOrder');
+});
+
+it('sıralama bütün listeyi gönderir; düzenleme sıraya ve değişmeyen tarihin saniyesine dokunmaz', async () => {
+  const api = open(overview({ contents: [content('a', 'Bir', { startsAt: '2026-12-01T10:00:37.000Z' }), content('b', 'İki', { sortOrder: 1 })] }), { 'PUT /mobile-admin/contents/order': {}, 'PATCH /mobile-admin/contents/a': {} });
+  const box = await card('Slider');
+  expect(within(box).getByRole('button', { name: 'Bir: yukarı taşı' })).toBeDisabled();
+  fireEvent.click(within(box).getByRole('button', { name: 'Bir: aşağı taşı' }));
+  await waitFor(() => expect(api.find('PUT', '/mobile-admin/contents/order')[0]!.body).toEqual({ businessId: 'bz', kind: 'SLIDER', ids: ['b', 'a'] }));
+  fireEvent.click(within(box).getByRole('button', { name: 'Bir: düzenle' }));
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(api.find('PATCH', '/mobile-admin/contents/a')).toHaveLength(1));
+  const body = api.find('PATCH', '/mobile-admin/contents/a')[0]!.body as Record<string, unknown>;
+  expect(body.startsAt).toBe('2026-12-01T10:00:37.000Z');
+  expect(body).not.toHaveProperty('sortOrder');
+});
+
+it('içerik silmeden önce sorar', async () => {
+  const api = open(overview({ contents: [content('a', 'Bir')] }), { 'DELETE /mobile-admin/contents/a': {} });
+  fireEvent.click(within(await card('Slider')).getByRole('button', { name: 'Bir: sil' }));
+  const d = await screen.findByRole('dialog', { name: 'İçerik silinsin mi?' });
+  expect(api.find('DELETE', '/mobile-admin/contents/a')).toHaveLength(0);
+  fireEvent.click(within(d).getByRole('button', { name: 'Sil' }));
+  await waitFor(() => expect(api.find('DELETE', '/mobile-admin/contents/a')).toHaveLength(1));
+});
+
+it('bildirim ileri tarihe zamanlanır, geçmiş saat kabul edilmez', async () => {
+  const api = open(overview({ campaigns: [campaign('k', 'Hafta sonu'), campaign('z', 'Yılbaşı', { state: 'SCHEDULED', scheduledAt: '2099-01-01T09:00:00Z' }), campaign('s', 'Eski', { status: 'SENT', state: 'SENT', sentAt: '2026-12-02T00:00:00Z', targeted: 3, delivered: 2, unknown: 1 })] }), { 'POST /mobile-admin/campaigns/k/send': {}, 'POST /mobile-admin/campaigns/z/unschedule': {} });
+  fireEvent.click(await screen.findByRole('tab', { name: 'Bildirimler' }));
+  expect(await screen.findByText(/Zamanlandı · /)).toBeVisible();
+  expect(screen.getByText(/1 üyenin sonucu bilinmiyor/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Taslağa al' }));
+  await waitFor(() => expect(api.find('POST', '/mobile-admin/campaigns/z/unschedule')).toHaveLength(1));
+  fireEvent.click(screen.getByRole('button', { name: 'Gönder' }));
+  const d = await screen.findByRole('dialog', { name: 'Bildirimi gönder' });
+  fireEvent.click(within(d).getByLabelText('İleri bir tarihte gönder'));
+  fireEvent.change(within(d).getByLabelText('Tarih ve saat'), { target: { value: '2020-01-01T10:00' } });
+  expect(within(d).getByRole('button', { name: 'Zamanla' })).toBeDisabled();
+  fireEvent.change(within(d).getByLabelText('Tarih ve saat'), { target: { value: '2099-05-01T10:00' } });
+  fireEvent.click(within(d).getByRole('button', { name: 'Zamanla' }));
+  await waitFor(() => expect(api.find('POST', '/mobile-admin/campaigns/k/send')[0]?.body).toEqual({ businessId: 'bz', scheduledAt: new Date(2099, 4, 1, 10).toISOString() }));
+});
+
+it('seçili üyeler: izni olmayanlar gönderimden önce söylenir', async () => {
+  const api = open(overview(), {
+    'GET /loyalty/members': { items: [{ id: 'm1', name: 'Ayşe', code: '1234' }], total: 1 },
+    'POST /mobile-admin/audience': { members: 0, withDevice: 0, selected: 1, noConsent: 1 },
+    'POST /mobile-admin/campaigns': {},
+  });
+  fireEvent.click(await screen.findByRole('tab', { name: 'Bildirimler' }));
+  fireEvent.change(await screen.findByLabelText(/^Başlık/), { target: { value: 'Size özel' } });
+  fireEvent.change(screen.getByLabelText(/^Metin/), { target: { value: 'Bir kahve bizden' } });
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Kitle' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'Seçtiğim üyeler' }));
+  expect(screen.getByRole('button', { name: 'Taslak kaydet' })).toBeDisabled();
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Üyeler' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'Ayşe · 1234' }));
+  expect(await screen.findByText(/Ticari ileti izni olmayan 1 üyeye gönderilmez/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Taslak kaydet' }));
+  await waitFor(() => expect(api.find('POST', '/mobile-admin/campaigns')[0]?.body).toMatchObject({ audience: 'MEMBERS', memberIds: ['m1'] }));
+});
+
+it('yalnız bildirim izni olan kişi yalnız bildirimleri görür', async () => {
+  // İşletme listesi (`/businesses`) bu kişiye kapalıdır.
+  const api = open(overview({ permissions: { content: false, notify: true, payment: false, loyalty: false } }), { 'GET /businesses': reply(403, { message: 'Yetki yok' }) }, { MOBILE_NOTIFY: 'ACCOUNT' });
+  expect(await screen.findByRole('tab', { name: 'Bildirimler' })).toBeVisible();
+  expect(screen.getAllByRole('tab').map((x) => x.textContent)).toEqual(['Bildirimler', 'Otomatik']);
+  expect(api.find('GET', '/loyalty/scope').map((c) => c.query.get('app'))).toEqual(['true']);
+  fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Kitle' }));
+  expect(screen.queryByRole('option', { name: 'Seçtiğim üyeler' })).toBeNull();
+});
+
+it('eski sunucu: yeni bölümler çıkmaz, yeni alanlar gönderilmez', async () => {
+  const { features: _f, permissions: _p, intro: _i, articles: _a, ...old } = overview();
+  const api = open(old, { 'POST /mobile-admin/contents': {} });
+  const box = await card('Hikâyeler');
+  expect(screen.queryByRole('heading', { name: 'Yazılar' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Tanıtım' })).toBeNull();
+  fireEvent.click(within(box).getByRole('button', { name: 'Ekle' }));
+  const d = await screen.findByRole('dialog');
+  fireEvent.change(within(d).getByLabelText(/Başlık/), { target: { value: 'Eski' } });
+  fireEvent.click(within(d).getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(api.find('POST', '/mobile-admin/contents')).toHaveLength(1));
+  const body = api.find('POST', '/mobile-admin/contents')[0]!.body as Record<string, unknown>;
+  expect(body).toMatchObject({ sortOrder: 0 });
+  expect(body).not.toHaveProperty('coverUrl');
+});

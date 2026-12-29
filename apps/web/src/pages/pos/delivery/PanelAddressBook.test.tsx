@@ -77,6 +77,20 @@ describe('Panel adres defteri', () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith('/import', { rows: [expect.objectContaining({ addressId: 'a1', address: 'Yeni sokak', phone: '905551112233' })] }));
   });
 
+  it('adresin mahallesini gösterir ve kaydeder; yazılmamışsa alanı göndermez', async () => {
+    const { post } = setup([{ ...ada, addresses: [{ ...ada.addresses[0], neighborhood: 'Caferağa' }, ada.addresses[1]] }]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Deneme Müşteri Ev düzenle' }));
+    const box = within(await screen.findByRole('dialog')).getByLabelText('Mahalle');
+    expect(box).toHaveValue('Caferağa');
+    fireEvent.change(box, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/import', { rows: [expect.objectContaining({ addressId: 'a1', neighborhood: '' })] }));
+    const blank = { key: 1, label: '', address: 'Yeni Sk. 1', note: '', location: '', contact: '', neighborhood: ' ' };
+    const draft = { name: 'A', kind: 'Bireysel', phone: '05551112233' };
+    expect(draftRows({ ...draft, addresses: [blank] })[0]).not.toHaveProperty('neighborhood');
+    expect(draftRows({ ...draft, addresses: [{ ...blank, neighborhood: ' Osmanağa ' }] })[0]).toHaveProperty('neighborhood', 'Osmanağa');
+  });
+
   it('silmeyi onay penceresiyle yapar', async () => {
     const { post } = setup();
     fireEvent.click(await screen.findByRole('button', { name: 'Deneme Müşteri İş sil' }));

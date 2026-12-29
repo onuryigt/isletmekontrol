@@ -3,7 +3,7 @@ import type { MarketItem } from '../panel/market/catalog';
 
 export const marketPath = '/platform/market';
 type Entry = Pick<MarketItem, 'key' | 'label' | 'description' | 'category' | 'version' | 'status' | 'requires' | 'monthlyKurus'>
-  & { kind: 'module' | 'integration'; open: boolean };
+  & { kind: 'module' | 'integration'; open: boolean; standard?: boolean };
 export interface MarketPricing {
   revision: number;
   updatedAt: string | null;
@@ -35,7 +35,7 @@ export function startDraft(source: MarketPricing) {
     yearlyFreeMonths: source.yearlyFreeMonths,
     prices: Object.fromEntries([
       ...tiers(source.multiBranchUpTo).map(([key]) => [key, priceText(source[key])]),
-      ...source.items.filter(i => i.monthlyKurus !== null).map(i => [i.key, priceText(i.monthlyKurus!)]),
+      ...source.items.filter(i => i.monthlyKurus !== null && !i.standard).map(i => [i.key, priceText(i.monthlyKurus!)]),
     ]) as Record<string, string>,
     open: Object.fromEntries(source.items.map(i => [i.key, i.open])),
   };
@@ -56,7 +56,8 @@ export function reviewDraft({ source, prices, yearlyFreeMonths, open }: Draft) {
     changes.push({ label: 'Yıllık ödemede ücretsiz süre', before: source.yearlyFreeMonths + ' ay', after: yearlyFreeMonths + ' ay' });
   }
   const items = source.items.map(i => {
-    const monthlyKurus = i.monthlyKurus === null ? null : amount(i.key, i.label, i.monthlyKurus);
+    // Standart modülün ayrı ücreti yoktur; sunucudaki değer olduğu gibi geri gider.
+    const monthlyKurus = i.monthlyKurus === null || i.standard ? i.monthlyKurus : amount(i.key, i.label, i.monthlyKurus);
     if (open[i.key] !== i.open) {
       changes.push({ label: i.label, before: i.open ? 'Açık' : 'Kapalı', after: open[i.key] ? 'Açık' : 'Kapalı' });
     }

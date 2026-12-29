@@ -19,6 +19,7 @@ import { useReleaseUnread } from '../../../lib/releaseNotes';
 import { useAccess } from '../../../lib/session';
 import { fold } from '../../../lib/shellIndex';
 import { t, tx } from '../../../i18n';
+import { NetworkAddresses } from './NetworkAddresses';
 
 interface Faq {
   q: string;
@@ -179,6 +180,7 @@ export function HelpPage() {
           </Box>
         )}
       </SectionCard>
+      <NetworkAddresses />
     </>
   );
 }

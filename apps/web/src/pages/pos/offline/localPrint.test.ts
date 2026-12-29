@@ -618,3 +618,69 @@ it('logo sığmayınca eski fiş yerine güncel şablonu logosuz saklar', () => 
   expect(loadKit(store)?.footer).toBe('Yeni');
   expect(loadKit(store)?.billLogoByColumns).toBeUndefined();
 });
+
+describe('çevrimdışı fiş seçenekleri', () => {
+  function configured() {
+    const k = kit({ itemNames: { pide: { en: 'Flatbread', de: 'Fladenbrot' } }, weighedItemIds: [], settings: { singleTicket: true, printOnCloseTable: true } });
+    const items = k.blocks.kitchen.find(b => b.type === 'ITEMS')!;
+    items.options = { ...items.options, mergeSame: true, secondLanguage: 'en' };
+    const bill = k.blocks.bill.find(b => b.type === 'ITEMS')!;
+    bill.options = { ...bill.options, mergeSame: true };
+    return k;
+  }
+  const pair = () => ['a', 'b'].map(id => line(id, 'pide', 'Pide', 1, 12000));
+  const kitchen = (k: PrintKit, lines: LocalLine[]) => text(kitchenJobs(k, 'op', ticket(), lines, 'Mine')[0]);
+  const bill = (k: PrintKit, lines: LocalLine[]) => text(receiptJobs(k, 'op', ticket({ total: 24000 }), lines,
+    [{ name: 'Nakit', amount: 24000, openDrawer: false }], 'Mine', true)[0]);
+
+  it('aynı ürünü yalnız çıktıda toplar, istasyonun dilini basar, kapalıyken diğer adı göstermez', () => {
+    const k = configured();
+    const lines = pair();
+    k.blocks.kitchenByStation['s-oven'] = k.blocks.kitchen.map(b => b.type === 'ITEMS'
+      ? { ...b, options: { ...b.options, secondLanguage: 'de' } } : b);
+    const out = kitchen(k, lines);
+    expect(out).toContain('Fladenbrot');
+    expect(out).not.toContain('Flatbread');
+    expect(out).toContain('2 x Pide');
+    expect(bill(k, lines).match(/Pide/g)).toHaveLength(1);
+    expect(lines).toEqual(pair());
+    k.blocks.kitchenByStation['s-oven'] = defaultBlocks('KITCHEN');
+    expect(kitchen(k, lines)).not.toMatch(/Flatbread|Fladenbrot/);
+  });
+
+  it('aynı adla satılan farklı ürünlerden birinin mutfak çevirisini kaybetmez', () => {
+    const k = configured();
+    k.itemNames = { et: { en: 'Beef' }, tavuk: { en: 'Chicken' } };
+    const lines = ['et', 'tavuk'].map(id => line(id, id, 'Dürüm', 1, 12000));
+    const out = kitchen(k, lines);
+    expect(out).toContain('Beef');
+    expect(out).toContain('Chicken');
+    expect(out.match(/1 x Dürüm/g)).toHaveLength(2);
+    expect(bill(k, lines).match(/Dürüm/g)).toHaveLength(2);
+  });
+
+  it.each([['tam kilo', ['pide']], ['eski paket', undefined]] as const)('%s durumunda tartımları tek adede dönüştürmez', (_, ids) => {
+    const k = configured();
+    k.weighedItemIds = ids && [...ids];
+    expect(kitchen(k, pair()).match(/1 x Pide/g)).toHaveLength(2);
+    expect(bill(k, pair()).match(/Pide/g)).toHaveLength(2);
+  });
+
+  it('marş sistemi açıkken bilinmeyen servis sırasını marşsız saymaz', () => {
+    const k = configured();
+    k.settings.coursesEnabled = true;
+    const kitchenRows = (lines: LocalLine[]) => kitchen(k, lines).match(/Pide/g)?.length;
+    expect(kitchenRows(toLocalLines(pair()))).toBe(2);
+    expect(kitchenRows(toLocalLines(pair().map(l => ({ ...l, course: null }))))).toBe(1);
+    expect(kitchenRows(toLocalLines(pair().map(l => ({ ...l, course: 1 }))))).toBe(1);
+    expect(kitchenRows(toLocalLines(pair().map((l, i) => ({ ...l, course: i + 1 }))))).toBe(2);
+    expect(bill(k, toLocalLines(pair())).match(/Pide/g)).toHaveLength(1);
+  });
+
+  it('farklı servis sırasını mutfakta, farklı KDV oranını hesapta ayrı tutar', () => {
+    const k = configured();
+    const lines = toLocalLines(pair().map((l, i) => ({ ...l, course: i + 1, taxRateBp: i ? 2000 : 1000 })));
+    expect(kitchen(k, lines).match(/1 x Pide/g)).toHaveLength(2);
+    expect(bill(k, lines).match(/Pide/g)).toHaveLength(2);
+  });
+});

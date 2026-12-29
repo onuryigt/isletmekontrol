@@ -148,4 +148,59 @@ describe('Toplu fatura okuma', () => {
     expect(await screen.findByText(/e-Fatura XML dosyası/)).toBeInTheDocument();
     expect(api.find('GET', `${BASE}/items/${ITEM}/file`)).toHaveLength(0);
   });
+
+  describe('belgeler arasında geçiş', () => {
+    const [A, B, C] = ['a', 'b', 'c'].map((x) => `${x}0000000-0000-4000-8000-000000000009`);
+    const list = [item({ id: A, fileName: 'bir.xml', via: 'XML' }), item({ id: B, fileName: 'iki.xml', via: 'XML', status: 'CONFIRMED', statusLabel: 'Aktarıldı' }), item({ id: C, fileName: 'uc.xml', via: 'XML' })];
+    const three = (extra: Record<string, unknown> = {}) => routes({
+      [`GET ${BASE}/${BATCH}`]: batch({ items: list }),
+      ...Object.fromEntries(list.map((i) => [`GET ${BASE}/items/${i.id}`, { ...detail, ...i, supplierTaxId: '1234567890' }])),
+      ...extra,
+    });
+    const openFirst = async (extra?: Record<string, unknown>) => {
+      const app = renderApp(`/panel/finans/toplu-fatura-okuma?parti=${BATCH}`, { ...signedIn, routes: three(extra) });
+      await userEvent.click((await screen.findAllByRole('button', { name: 'Eşleşmeleri onayla' }))[0]);
+      return { ...app, dialog: await screen.findByRole('dialog', { name: /bir\.xml/ }) };
+    };
+
+    it('sıra ve toplam yazar, önceki ve sonraki belgeye pencereyi kapatmadan geçer', async () => {
+      const { dialog } = await openFirst();
+      expect(within(dialog).getByText('Belge 1 / 3')).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Önceki belge' })).toBeDisabled();
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Sonraki belge' }));
+      expect(await screen.findByRole('dialog', { name: /iki\.xml/ })).toBe(dialog);
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Sonraki belge' }));
+      expect(await screen.findByRole('dialog', { name: /uc\.xml/ })).toBe(dialog);
+      expect(within(dialog).getByText('Belge 3 / 3')).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Sonraki belge' })).toBeDisabled();
+    });
+
+    it('bir belgede yazılan öbürüne taşınmaz, geri dönünce yerinde durur', async () => {
+      const { dialog } = await openFirst();
+      const no = () => within(dialog).findByLabelText('Belge no');
+      await userEvent.clear(await no());
+      await userEvent.type(await no(), 'ELLE7');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Sonraki belge' }));
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Sonraki belge' }));
+      await screen.findByRole('dialog', { name: /uc\.xml/ });
+      expect(await no()).toHaveValue('OKU1');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Önceki belge' }));
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Önceki belge' }));
+      await screen.findByRole('dialog', { name: /bir\.xml/ });
+      expect(await no()).toHaveValue('ELLE7');
+    });
+
+    it('onaydan sonra onay bekleyen sıradaki belge açılır, kalmayınca pencere kapanır', async () => {
+      const { api, dialog } = await openFirst({ [`POST ${BASE}/items/${A}/confirm`]: { invoiceId: 'f1' }, [`POST ${BASE}/items/${C}/confirm`]: { invoiceId: 'f3' } });
+      const go = async () => { const b = await within(dialog).findByRole('button', { name: 'Onayla ve taslak fatura aç' }); await waitFor(() => expect(b).toBeEnabled()); await userEvent.click(b); };
+      await go();
+      // Aktarılmış ikinci belge atlanır.
+      await screen.findByRole('dialog', { name: /uc\.xml/ });
+      list[0] = { ...list[0], status: 'CONFIRMED' };
+      await go();
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(api.find('POST', `${BASE}/items/${A}/confirm`)).toHaveLength(1);
+      expect(api.find('POST', `${BASE}/items/${C}/confirm`)).toHaveLength(1);
+    });
+  });
 });

@@ -26,7 +26,7 @@ interface Flag {
   review: { status: 'CLEARED' | 'SUSPICIOUS'; note: string | null; by: string; at: string } | null;
 }
 interface AdjustRequest {
-  id: string; memberName: string; memberCode: string; balance: number; points: number; note: string; status: string;
+  id: string; memberName: string; memberCode: string; balance: number; /** Şubenin kendi programı; eski sunucuda ve ortak programda yok. */ programBranchName?: string | null; points: number; note: string; status: string;
   requestedByName: string; createdAt: string; decidedByName: string | null; decisionNote: string | null; mine: boolean;
 }
 
@@ -77,7 +77,7 @@ export function PosLoyaltyControl({ businessId }: { businessId: string }) {
     </Box>
     <AdjustRequests businessId={businessId} type={d.programType} />
     <Flags businessId={businessId} />
-    <Controls businessId={businessId} data={d} />
+    <Controls key={JSON.stringify([businessId, d.programType])} businessId={businessId} data={d} />
   </Stack>;
 }
 
@@ -106,7 +106,7 @@ function AdjustRequests({ businessId, type }: { businessId: string; type: string
         </TableRow></TableHead>
         <TableBody>{rows.map((r) => <TableRow key={r.id}>
           <TableCell>{fmtDateTime(r.createdAt)}</TableCell>
-          <TableCell>{r.memberName} · {r.memberCode}<Typography variant="caption" display="block">{translate('Bakiye {bakiye}', { bakiye: unitText(r.balance, type) })}</Typography></TableCell>
+          <TableCell>{r.memberName} · {r.memberCode}<Typography variant="caption" display="block">{translate('Bakiye {bakiye}', { bakiye: unitText(r.balance, type) })}{r.programBranchName ? ` · ${translate('{sube} programı', { sube: r.programBranchName })}` : ''}</Typography></TableCell>
           <TableCell align="right">{r.points > 0 ? '+' : ''}{unitText(r.points, type)}</TableCell>
           <TableCell>{r.note}</TableCell>
           <TableCell>{r.requestedByName}</TableCell>
@@ -204,13 +204,25 @@ function Controls({ businessId, data }: { businessId: string; data: Insights }) 
   const toInput = (v: number | null) => (v === null ? '' : String(stamp ? v : v / 100));
   const [limit, setLimit] = useState(toInput(data.adjustApprovalLimit));
   const save = useAccountMutation((api, adjustApprovalLimit: number | null) => api.put('/pos-admin/loyalty/control/settings', { businessId, adjustApprovalLimit }), CONTROL_KEYS);
-  const value = limit.trim() === '' ? null : Math.round(Number(limit.replace(',', '.')) * (stamp ? 1 : 100));
+  // Yalnız bilerek boşaltılan alan onayı kapatır. Hatalı girişi silme veya yuvarlama.
+  const label = stamp ? translate('Onay gereken düzeltme (damga)') : translate('Onay gereken düzeltme (TL puan)');
+  const input = limit.trim();
+  const format = stamp ? /^\d+$/ : /^\d+(?:[.,]\d{1,2})?$/;
+  const value = limit === '' ? null : format.test(input)
+    ? Math.round(Number(input.replace(',', '.')) * (stamp ? 1 : 100))
+    : NaN;
   const valid = value === null || (Number.isInteger(value) && value >= 1 && value <= 100_000_000);
   return <SectionCard title={translate('Denetim ayarları')}>
     <Stack spacing={1.5} sx={{ maxWidth: 420 }}>
-      <TextField label={stamp ? translate('Onay gereken düzeltme (damga)') : translate('Onay gereken düzeltme (TL puan)')} value={limit} error={!valid}
-        helperText={translate('Bu değere ulaşan elle düzeltme ikinci yöneticinin onayını bekler. Boş bırakılırsa onay istenmez.')}
-        onChange={(e) => { save.reset(); setLimit(e.target.value.replace(/[^\d.,]/g, '')); }} />
+      <TextField label={label} value={limit} error={!valid}
+        helperText={valid
+          ? translate('Bu değere ulaşan elle düzeltme ikinci yöneticinin onayını bekler. Boş bırakılırsa onay istenmez.')
+          : stamp
+            ? translate('{label} {min} ile {max} arasında bir tam sayı olmalı.', { label, min: 1, max: 100_000_000 })
+            : translate('Geçerli bir tutar yazın (ör. 250 ya da 99,90).')}
+        disabled={save.isPending || !data.programType}
+        slotProps={{ htmlInput: { inputMode: stamp ? 'numeric' : 'decimal' } }}
+        onChange={(e) => { save.reset(); setLimit(e.target.value); }} />
       <Box><Button variant="contained" disabled={!valid || !data.programType || save.isPending} onClick={() => save.mutate(value)}>{translate('Kaydet')}</Button></Box>
       {!data.programType && <Alert severity="info">{translate('Önce programı kurun.')}</Alert>}
       {save.isSuccess && <Alert severity="success">{translate('Denetim ayarı kaydedildi.')}</Alert>}

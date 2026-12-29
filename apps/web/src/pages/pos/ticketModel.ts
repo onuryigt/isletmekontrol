@@ -1,3 +1,4 @@
+import { ticketPrices, type PriceCatalog } from './ticketPrices';
 import { unapplied, uncertainAdd } from './appliedOps';
 import { dropsLimited, type PriceRules } from './automaticPricing';
 /**
@@ -212,6 +213,7 @@ export function applyOptimistic(
   items: ReadonlyMap<string, SaleItem>,
   groups: ReadonlyMap<string, SaleOptionGroup> = NO_GROUPS,
   pricing?: PriceRules | null,
+  catalog?: PriceCatalog,
 ): TicketView | null {
   pending = unapplied(ticket, pending);
   // Kuyruğu koru, çift sayma ve yanıt netleşmeden ödeme alma.
@@ -232,17 +234,30 @@ export function applyOptimistic(
   // İlk kuyruk tahsilatı fiyatlandırma sınırıdır. Daha sonra eklenen ürünler
   // eski ödemeye kampanya kazandıramaz, saat geçince ödenmiş fiş açılamaz.
   const first = pending.findIndex(p => p.outbox && p.cmd.type === 'PAY');
-  if (first < 0) return applyBatch(ticket, pending, items, groups, pricing);
-  const paid = applyBatch(ticket, pending.slice(0, first + 1), items, groups, pricing);
+  if (first < 0) return applyBatch(ticket, pending, items, groups, pricing, catalog);
+  const paid = applyBatch(ticket, pending.slice(0, first + 1), items, groups, pricing, catalog);
   if (!paid || first + 1 === pending.length) return paid;
-  return applyBatch(paid, pending.slice(first + 1), items, groups, pricing);
+  return applyBatch(paid, pending.slice(first + 1), items, groups, pricing, catalog);
 }
 
 function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: ReadonlyMap<string, SaleItem>,
-  groups: ReadonlyMap<string, SaleOptionGroup>, pricing?: PriceRules | null): TicketView | null {
-  if (!ticket && !pending.some((p) => p.cmd.type === 'ADD_ITEM' && p.cmd.menuItemId)) return ticket;
+  groups: ReadonlyMap<string, SaleOptionGroup>, pricing?: PriceRules | null, catalog?: PriceCatalog): TicketView | null {
+  if (!ticket && !pending.some((p) => p.cmd.type === 'ADD_ITEM' && (p.cmd.menuItemId || p.cmd.customItem))) return ticket;
   let unknown = false;
   let base = ticket ?? EMPTY;
+  // Komutları son seçilen tarifeyle topluca fiyatlandırma. Her ekleme kendi
+  // anındaki türü kullanır. Ödeme sınırından sonra da son tür base'den gelir.
+  function selectPrices() {
+    if (!catalog) return;
+    if (base.tableId && catalog.menu.areaPrices?.length && !catalog.areaId) {
+      unknown = true;
+      return;
+    }
+    const pkg = ticketPrices(catalog.menu, catalog.areaId, base.typeName);
+    items = new Map(pkg.items.map(i => [i.id, i]));
+    groups = new Map(pkg.optionGroups.map(g => [g.id, g]));
+  }
+  if (pending.length) selectPrices();
   const missing = new Set(base.hubUnpricedLines);
   let lines: ViewLine[] = [...(ticket?.lines ?? [])];
   let touched = false;
@@ -280,11 +295,28 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
     }
     const mark: Pick<ViewLine, 'pending' | 'queued'> = queued ? { queued: true } : { pending: true };
     if (cmd.type === 'SET_INFO') {
-      base = { ...base, ...(cmd.guestCount !== undefined ? { guestCount: cmd.guestCount } : {}),
+      if (cmd.typeName !== undefined) {
+        base = { ...base, typeName: cmd.typeName };
+        selectPrices();
+      }
+      base = { ...base, ...(cmd.guests ? { guests: cmd.guests } : cmd.guestCount !== undefined && cmd.guestCount !== base.guestCount ? { guests: null } : {}),
+        ...(cmd.guestCount !== undefined ? { guestCount: cmd.guestCount } : {}),
         ...(cmd.customerName !== undefined ? { customerName: cmd.customerName } : {}) };
       touched = true;
     } else if (cmd.type === 'SET_CUSTOMER') {
       base = { ...base, customerLabel: cmd.customer?.trim() || null };
+      touched = true;
+    } else if (cmd.type === 'ADD_ITEM' && cmd.customItem) {
+      const { name, price, taxRateBp } = cmd.customItem;
+      const quantity = cmd.quantity ?? 1;
+      const total = lineTotal(price, quantity);
+      const id = 'tmp-' + opId;
+      missing.delete(id);
+      // Sunucu her girişi ayrı tutar. Aynı ad ve fiyat birleştirme nedeni değildir.
+      lines.push({ id, menuItemId: null, kind: 'ITEM', name, code: null, categoryName: null,
+        unitPrice: price, quantity, total, taxRateBp, addedByName: '', note: cmd.note?.trim() || null,
+        configKey: null, localAdd: true, children: [], displayUnitPrice: price, displayTotal: total,
+        createdAt: entry.createdAt, ...mark });
       touched = true;
     } else if (cmd.type === 'ADD_ITEM' && cmd.menuItemId && cmd.units?.length) {
       // POS-2b: adet boyunca dağıtılan ekleme; aynı seçimli adetler tek kalem.
@@ -353,7 +385,7 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
   if (!drop && !touched && !pays.length) return base;
   // Not değişikliği sunucunun net tutarını ve dağıtımını aynen korur.
   const edits = pending.filter(p => changesPrice(p.cmd));
-  const totals = drop || touched && edits.length ? reprice(lines, base, items, pricing, lastPriceTime(edits)) : null;
+  const totals = drop || touched && edits.length ? reprice(lines, base, items, pricing, lastPriceTime(edits, base, pricing)) : null;
   // Sunucunun `remaining`'i eski toplamdandır: kuyruktaki ürünlerle kalan yeniden hesaplanır (ödeme tutarı bundan).
   const next: TicketView = totals ? { ...base, ...totals, ...(typeof base.remaining === 'number' ? { remaining: Math.max(0, totals.total - (base.paidTotal ?? 0) - (base.pendingTotal ?? 0)) } : {}) } : touched ? { ...base, lines } : base;
   const view = adjusted.size ? { ...next, hubAdjustedAdds: [...adjusted] } : next;

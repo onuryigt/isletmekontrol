@@ -37,6 +37,7 @@ import { eventPayloadFor, seesCost } from '../stock/cost-access';
 import { actorName } from '../stock/stock-common';
 import { effectivePrice } from './catalog.service';
 import { applyChannel } from './delivery/channels';
+import { EVENT_LABEL } from './event-labels';
 import { amountOf, fits } from './line-amount';
 import { loadMenuDefs } from './option-defs';
 import { OPEN_RETURN, refundParts } from './payments';
@@ -58,62 +59,6 @@ const PANEL_TERMINAL_NAME = 'Panel';
 const NO_TERMINAL = null as unknown as StaffCtx['terminalId'];
 
 const conflict = (code: string, message: string, extra: object = {}) => new ConflictException({ statusCode: 409, code, message, ...extra });
-
-/** Olay günlüğü türlerinin panel etiketleri. */
-export const EVENT_LABEL: Record<string, string> = {
-  OPEN: 'Adisyon açıldı',
-  ADD_ITEM: 'Ürün eklendi',
-  SET_QUANTITY: 'Adet değişti',
-  REMOVE_LINE: 'Taslak kalem çıkarıldı',
-  SET_CUSTOMER: 'Müşteri',
-  PAY: 'Ödeme alındı',
-  DISCARD: 'Boş adisyon kapatıldı',
-  UPDATE_LINE: 'Kalem seçimi değişti',
-  SET_NOTE: 'Kalem notu',
-  SET_INFO: 'Kişi / müşteri adı',
-  SET_WAITER: 'Garson atandı',
-  SET_WAITER_HANDOVER: 'Garson devredildi',
-  SET_STAGE: 'Masa durumu',
-  SET_TICKET_NOTE: 'Adisyon notu',
-  TAKEOVER: 'Adisyon devralındı',
-  TREAT: 'İkram',
-  UNTREAT: 'İkram kaldırıldı',
-  VOID_LINE: 'Kalem iptali',
-  WASTE_LINE: 'Zayi',
-  DISCOUNT: 'İndirim',
-  REMOVE_DISCOUNT: 'İndirim kaldırıldı',
-  SERVICE_CHARGE: 'Servis ücreti',
-  PRICE_OVERRIDE: 'Fiyat değişikliği',
-  CANCEL_TICKET: 'Adisyon iptali',
-  MOVE_TABLE: 'Masa taşıma',
-  MERGE: 'Birleştirme',
-  UNDO_MERGE: 'Birleştirme geri alındı',
-  MOVE_LINES: 'Ürün taşıma',
-  SET_SPLIT: 'Hesap bölme',
-  CLOSE: 'Adisyon kapatıldı',
-  PAYMENT_VOID: 'Ödeme silindi',
-  PAYMENT_EDIT: 'Ödeme düzeltildi',
-  PAYMENT_RETURN: 'Ödeme iade edildi',
-  PAYMENT_RESTORE: 'Silinen ödeme geri alındı',
-  REOPEN: 'Adisyon yeniden açıldı',
-  REFUND: 'İade',
-  REFUND_RESULT: 'Cihaz iade sonucu',
-  RESTORE_LINE: 'Kaldırılan kalem geri alındı',
-  PANEL_CORRECTION: 'Panel düzeltmesi',
-  PAYMENT_RESULT: 'Terminal yanıtı',
-  PAYMENT_VOID_RESULT: 'Cihazda iptal yanıtı',
-  PAYMENT_CHECK: 'Terminal sorgusu',
-  // POS-10b
-  PAYMENT_MATCH: 'Kart ödemesi eşlendi (sonra eşle)',
-  PAYMENT_CANCEL: 'Terminal isteği iptal edildi',
-  CHANGE_PRODUCT: 'Kalemin ürünü değişti',
-  APPLY_PROMOTION: 'Kampanya seçildi',
-  REMOVE_PROMOTION: 'Kampanya kaldırıldı',
-  PROMO_LOST: 'Kampanya hakkı bitti',
-  PAYMENT_ABANDONED: 'Yanıtı kaybolan ödeme "alınmadı" diye kapatıldı',
-  PAYMENT_DEVICE_RETURNED: 'Kart tutarı ödeme cihazından iade edildi',
-  RESERVATION: 'Rezervasyon oturtuldu',
-};
 
 /** Yetkiyi yalnız bu istekte genişletir (panel düzeltme zincirinin iç adımları için). */
 function elevated(access: Access, extra: string[]): Access {
@@ -536,10 +481,10 @@ export class PosPanelTicketsService {
   }
 
   /** Ödeme sil (yalnız açık adisyonda; motor kuralları). */
-  async voidPayment(access: Access, id: string, paymentId: string, body: ReasonBody & { approval?: ApprovalPinDto }) {
+  async voidPayment(access: Access, id: string, paymentId: string, body: ReasonBody & { approval?: ApprovalPinDto; expectedVersion?: number }) {
     const { t, ctx } = await this.prepare(access, id, 'POS_PAYMENT_VOID', { money: true });
     try {
-      const res = await this.run(ctx, id, t.version, { type: 'PAYMENT_VOID', paymentId, reason: body.reason, reasonNote: body.reasonNote ?? null, ...(body.approval ? { approval: body.approval } : {}) } as TicketCommandDto);
+      const res = await this.run(ctx, id, body.expectedVersion ?? t.version, { type: 'PAYMENT_VOID', paymentId, reason: body.reason, reasonNote: body.reasonNote ?? null, ...(body.approval ? { approval: body.approval } : {}) } as TicketCommandDto);
       return { ticket: res.ticket };
     } finally {
       await this.release(ctx, id);
@@ -547,10 +492,10 @@ export class PosPanelTicketsService {
   }
 
   /** Yanlışlıkla silinen ödemeyi geri getirir (motor kuralları). */
-  async restorePayment(access: Access, id: string, paymentId: string) {
+  async restorePayment(access: Access, id: string, paymentId: string, expectedVersion?: number) {
     const { t, ctx } = await this.prepare(access, id, 'POS_PAYMENT_VOID', { money: true });
     try {
-      return { ticket: (await this.run(ctx, id, t.version, { type: 'PAYMENT_RESTORE', paymentId } as TicketCommandDto)).ticket };
+      return { ticket: (await this.run(ctx, id, expectedVersion ?? t.version, { type: 'PAYMENT_RESTORE', paymentId } as TicketCommandDto)).ticket };
     } finally {
       await this.release(ctx, id);
     }
@@ -560,10 +505,10 @@ export class PosPanelTicketsService {
    * Kasası sayılmış ödemeyi açık adisyonda iade et (iadenin yetkisi ve onay
    * kuralı). Para bugünden çıktığı için onaylı eski kapanış buna engel değildir.
    */
-  async returnPayment(access: Access, id: string, paymentId: string, body: ReasonBody & { approval?: ApprovalPinDto }) {
+  async returnPayment(access: Access, id: string, paymentId: string, body: ReasonBody & { approval?: ApprovalPinDto; expectedVersion?: number }) {
     const { t, ctx } = await this.prepare(access, id, 'POS_REFUND');
     try {
-      const res = await this.run(ctx, id, t.version, { type: 'PAYMENT_RETURN', paymentId, reason: body.reason, reasonNote: body.reasonNote ?? null, ...(body.approval ? { approval: body.approval } : {}) } as TicketCommandDto);
+      const res = await this.run(ctx, id, body.expectedVersion ?? t.version, { type: 'PAYMENT_RETURN', paymentId, reason: body.reason, reasonNote: body.reasonNote ?? null, ...(body.approval ? { approval: body.approval } : {}) } as TicketCommandDto);
       return { ticket: res.ticket };
     } finally {
       await this.release(ctx, id);

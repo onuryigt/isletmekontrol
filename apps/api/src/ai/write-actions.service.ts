@@ -27,6 +27,7 @@ import type { SaveLineMatchDto } from '../finance/line-matches.dto';
 import { LineMatchesService } from '../finance/line-matches.service';
 import { PartiesService } from '../finance/parties.service';
 import { CsvColumn } from '../reports/csv';
+import { accountZone, localStamp } from '../reports/local-stamp';
 import { PRODUCT_TYPES, type ProductType } from '../stock/stock';
 import { dayStartIn } from '../reports/period';
 import { ensureUnits } from '../stock/stock-common';
@@ -556,9 +557,10 @@ export class AiWriteActionsService {
       items.push(...next);
       n = next.length;
     }
+    const zone = await this.db.run(access, (tx) => accountZone(tx));
     type V = (typeof items)[number];
     const columns: CsvColumn<V>[] = [
-      { header: t(lang, 'Tarih'), value: (r) => r.createdAt.toISOString() },
+      { header: t(lang, 'Tarih'), value: (r) => localStamp(r.createdAt, zone, true) },
       { header: t(lang, 'Kaynak'), value: (r) => r.connectionName },
       { header: t(lang, 'Kişi'), value: (r) => r.personName },
       { header: t(lang, 'İşlem'), value: (r) => r.kindLabel },

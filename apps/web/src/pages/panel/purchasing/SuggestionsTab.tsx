@@ -13,6 +13,7 @@ import { useSession } from '../../../lib/session';
 import { type PurchaseOrder, type SuggestionItem, useSuggestions } from '../../../lib/purchasing';
 import { fmtQty, fmtUnitCost, parseQty, qtyInput } from '../../../lib/stock';
 import { Filters, QtyField, useUrlParam, WarehouseSelect } from '../stock/common';
+import { coverageState, EmptyCritical } from '../stock/criticalCoverage';
 import { SectionBar, SupplierSelect, usePurchaseMutation } from './parts';
 import type { PurchasingCtx } from './PurchasingPage';
 import { t } from '../../../i18n';
@@ -258,6 +259,8 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
         <Loading label={t('Öneriler hesaplanıyor')} />
       ) : q.isError || !data ? (
         <ErrorAlert error={q.error} />
+      ) : !data.items.length && ['empty', 'none', 'partial'].includes(coverageState(data)) ? (
+        <EmptyCritical coverage={data} filtered={false} fallback={{ title: '', text: '' }} />
       ) : !data.items.length ? (
         <EmptyState
           title={t('Şu an sipariş önerisi yok')}

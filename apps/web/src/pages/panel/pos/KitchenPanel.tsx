@@ -34,12 +34,12 @@ export function useSave() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const [message, setMessage] = useState('');
-  async function run<T>(action: (api: Api) => Promise<T>, success = t('Kaydedildi.')) {
+  async function run<T>(action: (api: Api) => Promise<T>, success: string | ((result: T) => string) = t('Kaydedildi.')) {
     setError(undefined); setMessage(''); setBusy(true);
     try {
       const result = await action(api);
       await cache.invalidateQueries({ queryKey: ['pos6', accountId] });
-      setMessage(success);
+      setMessage(typeof success === 'function' ? success(result) : success);
       return result;
     } catch (err) { setError(err); }
     finally { setBusy(false); }

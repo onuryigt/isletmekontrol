@@ -10,6 +10,25 @@ type MenuItem = { category: string; name: string; description: string; price: nu
 type SourceProps = { wallet?: SetupWallet; onBusy?(busy: boolean): void; branchId: string; enabled: boolean; onDraft(items: MenuItem[], warnings: string[]): void };
 const sources = { photo: tx('Fotoğraf'), link: tx('QR veya bağlantı'), text: tx('Metin') };
 type Source = keyof typeof sources;
+/** Bağlantıdan bulunan menü: ya yazı ya da sayfa görselleri. */
+type Found = { text: string; pages: { no: number; image: string; label: string }[]; missing: number };
+type Part = { no: number; items: MenuItem[]; warnings: string[] };
+/** Bir istekte iki sayfa: yanıt süresine ve uzunluğuna sığar. Aynı anda en çok üç istek gider. */
+const PART = 2;
+const LANES = 3;
+
+/** Parçaları site sırasıyla birleştirir. İki görselde de geçen aynı satır bir kez alınır. */
+export function joinParts(parts: Part[]) {
+  const seen = new Set<string>();
+  const items: MenuItem[] = [];
+  for (const item of [...parts].sort((a, b) => a.no - b.no).flatMap(p => p.items)) {
+    const key = JSON.stringify([item.category, item.name, item.price, item.description].map(v => typeof v === 'string' ? v.trim().toLocaleLowerCase('tr-TR') : v));
+    if (seen.has(key)) continue;
+    seen.add(key);
+    items.push(item);
+  }
+  return { items, warnings: [...new Set(parts.flatMap(p => p.warnings))] };
+}
 
 function validLink(raw: string) {
   try {
@@ -65,7 +84,10 @@ function SourcePicker({ branchId, enabled, onDraft, wallet, onBusy }: SourceProp
   const [images, setImages] = useState<string[]>([]);
   const [url, setUrl] = useState('');
   const [text, setText] = useState(wallet?.demo ? t('Örnek kaşarlı pide 185 TL, örnek ayran 35 TL') : '');
-  const quote = useQuote(wallet, 'extract', source === 'photo' ? Math.max(1, images.length) : 1);
+  const [found, setFound] = useState<Found | null>(null);
+  const [parts, setParts] = useState<Part[]>([]);
+  const pages = source === 'photo' ? images.length : source === 'link' ? found?.pages.length ?? 0 : 0;
+  const quote = useQuote(wallet, 'extract', Math.max(1, pages));
   const { consent, setConsent } = quote;
   const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
@@ -75,13 +97,20 @@ function SourcePicker({ branchId, enabled, onDraft, wallet, onBusy }: SourceProp
     return () => { mounted.current = false; };
   }, []);
   const busy = !!progress;
+  const base = '/pos/onboarding/' + encodeURIComponent(branchId);
   const isQr = source === 'link';
-  const valid = source === 'photo' ? images.length > 0 : isQr ? validLink(url) : !!text.trim() && text.length <= 30000;
+  const valid = source === 'photo' ? images.length > 0 : isQr ? !!found && (!!found.text || found.pages.length > 0) : !!text.trim() && text.length <= 30000;
   const reset = () => { setError(''); setConsent(false); };
+  const changeUrl = (value: string) => { setUrl(value); setFound(null); setParts([]); reset(); };
+  const finishWith = (all: Part[]) => {
+    const { items, warnings } = joinParts(all);
+    if (items.length) onDraft(items, warnings);
+    else setError(warnings.join(' ') || t('Ürün bulunamadı. Farklı bir kaynak deneyin.'));
+  };
 
   async function read(files: File[]) {
     reset();
-    if (isQr) setUrl('');
+    if (isQr) changeUrl('');
     else if (files.length + images.length > 4) return setError(t('En fazla dört fotoğraf seçebilirsiniz.'));
     setProgress(isQr ? t('QR kod okunuyor…') : t('Fotoğraflar hazırlanıyor…'));
     try {
@@ -102,29 +131,71 @@ function SourcePicker({ branchId, enabled, onDraft, wallet, onBusy }: SourceProp
     } finally { setProgress(''); }
   }
 
+  async function openLink() {
+    if (!enabled || !branchId || !validLink(url) || busy) return;
+    setFound(null);
+    setParts([]);
+    reset();
+    onBusy?.(true);
+    setProgress(t('Menü bağlantısı okunuyor…'));
+    try {
+      const data = await api.post<{ text: string; images?: string[]; labels?: string[]; missing?: number }>(base + '/link', { url: url.trim() });
+      if (!mounted.current) return;
+      const body = data.text.trim();
+      const list = data.images ?? [];
+      if (body.length > 30000 || (!body && !list.length)) setError(t('Menü bu bağlantıdan okunamadı. Menü metnini yapıştırın veya fotoğraf seçin.'));
+      else setFound({ text: body, pages: body ? [] : list.map((image, no) => ({ no, image, label: data.labels?.[no] ?? '' })), missing: data.missing ?? 0 });
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : t('Menü bu bağlantıdan okunamadı. Menü metnini yapıştırın veya fotoğraf seçin.'));
+    } finally {
+      setProgress('');
+      onBusy?.(false);
+    }
+  }
+
   async function extract() {
     if (!enabled || !branchId || !valid || !consent || busy) return;
     const order = quote.begin();
     if (!order) return;
     onBusy?.(true);
-    const base = '/pos/onboarding/' + encodeURIComponent(branchId);
-    setProgress(isQr ? t('Menü bağlantısı okunuyor…') : t('Taslak hazırlanıyor…'));
+    setProgress(t('Taslak hazırlanıyor…'));
     setError('');
+    const failure = (e: unknown) => e instanceof ApiError ? e.message : t('Taslak oluşturulamadı. Tekrar deneyin veya ürünleri elle girin.');
     try {
-      const input = isQr ? (await api.post<{ text: string }>(base + '/link', { url: url.trim() })).text.trim() : text.trim();
-      if (!mounted.current) return;
-      if (isQr && (!input || input.length > 30000)) {
-        setError(t('Menü bu bağlantıdan okunamadı. Menü metnini yapıştırın veya fotoğraf seçin.'));
+      if (isQr && found?.pages.length) {
+        const waiting: Found['pages'][] = [];
+        for (let i = 0; i < found.pages.length; i += PART) waiting.push(found.pages.slice(i, i + PART));
+        const total = found.pages.length;
+        const done = [...parts];
+        let left = found.pages;
+        let problem = '';
+        const lane = async () => {
+          // Bir parça okunamazsa yenisi gönderilmez; okunanlar durur, kalanlar yeniden denenebilir.
+          for (let next = waiting.shift(); next && !problem && mounted.current; next = waiting.shift()) {
+            const sent = next;
+            try {
+              const r = await api.post<{ items: MenuItem[]; warnings: string[] }>(base + '/ai/extract',
+                { ...order.part(sent.length), images: sent.map(p => p.image),
+                  ...(sent.some(p => p.label) && { text: sent.map((p, i) => `${i + 1}. görselin sitedeki bölümü: ${p.label || '-'}`).join('\n') }) }); // i18n-ignore: modele giden veri
+              done.push({ no: sent[0].no, items: r.items, warnings: r.warnings });
+              left = left.filter(p => !sent.includes(p));
+              if (mounted.current) setProgress(t('{n} / {toplam} sayfa okundu…', { n: total - left.length, toplam: total }));
+            } catch (e) { problem ||= failure(e); }
+          }
+        };
+        await Promise.all(Array.from({ length: LANES }, lane));
+        if (!mounted.current) return;
+        if (!problem) return finishWith(done);
+        setParts(done);
+        setFound({ ...found, pages: left });
+        setError(problem);
         return;
       }
-      setProgress(t('Taslak hazırlanıyor…'));
       const result = await api.post<{ items: MenuItem[]; warnings: string[] }>(base + '/ai/extract',
-        source === 'photo' ? { ...order.charge, images } : { ...order.charge, text: input });
-      if (!mounted.current) return;
-      if (!result.items.length) setError(result.warnings.join(' ') || t('Ürün bulunamadı. Farklı bir kaynak deneyin.'));
-      else onDraft(result.items, result.warnings);
+        source === 'photo' ? { ...order.charge, images } : { ...order.charge, text: isQr ? found?.text : text.trim() });
+      if (mounted.current) finishWith([{ no: 0, ...result }]);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : t('Taslak oluşturulamadı. Tekrar deneyin veya ürünleri elle girin.'));
+      setError(failure(e));
     } finally {
       await order.finish();
       setProgress('');
@@ -141,8 +212,8 @@ function SourcePicker({ branchId, enabled, onDraft, wallet, onBusy }: SourceProp
           onClick={() => { setSource(key); reset(); }}>{t(sources[key])}</Button>)}
       </Stack>}
       {isQr && <TextField label={t('Herkese açık menü bağlantısı')} type="url" value={url} placeholder="https://"
-        disabled={busy} error={!!url && !valid} onChange={e => { setUrl(e.target.value); reset(); }}
-        helperText={url && !valid ? t('Kullanıcı adı veya parola içermeyen HTTPS bağlantısı girin.') : t('Adresi kontrol edin. QR fotoğrafı cihazınızda okunur.')} />}
+        disabled={busy} error={!!url && !validLink(url)} onChange={e => changeUrl(e.target.value)}
+        helperText={url && !validLink(url) ? t('Kullanıcı adı veya parola içermeyen HTTPS bağlantısı girin.') : t('Adresi kontrol edin. QR fotoğrafı cihazınızda okunur.')} />}
       {source === 'text' ? <TextField label={t('Menü metni')} multiline minRows={4} maxRows={10} value={text} slotProps={{input:{readOnly: !!wallet?.demo}}}
         onChange={e => { setText(e.target.value); reset(); }} disabled={busy}
         error={text.length > 30000} helperText={t('{n} / 30000 karakter', { n: text.length })} placeholder={t('Pideler\nKıymalı pide 250 TL')} /> : <>
@@ -152,6 +223,24 @@ function SourcePicker({ branchId, enabled, onDraft, wallet, onBusy }: SourceProp
             disabled={busy || (!isQr && images.length >= 4)}
             onChange={e => { const files = Array.from(e.target.files ?? []); e.target.value = ''; if (files.length) void read(files); }} />
         </Button>
+        {isQr && <Button variant={found ? 'outlined' : 'contained'} disabled={!validLink(url) || busy} sx={{ minHeight: 48 }}
+          onClick={() => void openLink()}>{t('Bağlantıyı oku')}</Button>}
+        {isQr && found && <Alert severity={found.missing ? 'warning' : 'success'}>
+          {found.text ? t('Menü yazısı bulundu.') : t('Menü görsellerden oluşuyor. {n} sayfa okunacak; menü olmayanları kaldırın.', { n: found.pages.length })}
+          {!!found.missing && ' ' + t('{n} görsel alınamadı.', { n: found.missing })}
+        </Alert>}
+        {isQr && !!parts.length && <Alert severity="warning" action={
+          <Button color="inherit" disabled={busy} onClick={() => finishWith(parts)}>{t('Okunanlarla devam et')}</Button>
+        }>{t('Aşağıdaki sayfalar okunamadı. Yeniden deneyin veya okunan ürünlerle devam edin.')}</Alert>}
+        {isQr && !!found?.pages.length && <Stack direction="row" flexWrap="wrap" useFlexGap gap={1}>
+          {found.pages.map(({ no, image, label }) => <Box key={no} sx={{ width: 104 }}>
+            <Box component="img" src={image} alt={t('Menü sayfası ') + (no + 1)} sx={{ width: '100%', height: 160, objectFit: 'contain' }} />
+            <Button fullWidth disabled={busy} aria-label={t('{n}. sayfayı kaldır', { n: no + 1 })} onClick={() => {
+              setFound({ ...found, pages: found.pages.filter(p => p.no !== no) }); reset();
+            }}>{t('Kaldır')}</Button>
+            {label && <Typography variant="caption" noWrap component="div" textAlign="center">{label}</Typography>}
+          </Box>)}
+        </Stack>}
         {!isQr && !!images.length && <Stack direction="row" flexWrap="wrap" useFlexGap gap={1}>
           {images.map((src, i) => <Box key={i} sx={{ width: 104 }}>
             <Box component="img" src={src} alt={t('Menü sayfası ') + (i + 1)} sx={{ width: '100%', height: 112, objectFit: 'contain' }} />

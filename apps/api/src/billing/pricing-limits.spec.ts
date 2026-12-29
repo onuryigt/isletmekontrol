@@ -10,10 +10,10 @@ describe('Şube ve modül tahsilat sınırları', () => {
   };
   const limitError = expect.objectContaining({ status: 400, message: expect.stringContaining('tutar') });
 
-  it('500 şubenin 12 aylık net bedeli sığsa da KDV dahil 2.428.992.000 kuruşu reddeder', () => {
+  it('500 şubenin 12 aylık net bedeli sığsa da KDV dahil 2.277.792.000 kuruşu reddeder', () => {
     expect(() => quote(fullYear, 500, 'YEARLY', MODULE_KEYS)).toThrow(BillingAmountError);
-    expect(quote(fullYear, 500, 'MONTHLY', MODULE_KEYS).totalKurus).toBe(202_416_000);
-    expect(quote(DEFAULT_PRICING, 500, 'YEARLY', MODULE_KEYS).totalKurus).toBe(2_024_160_000);
+    expect(quote(fullYear, 500, 'MONTHLY', MODULE_KEYS).totalKurus).toBe(189_816_000);
+    expect(quote(DEFAULT_PRICING, 500, 'YEARLY', MODULE_KEYS).totalKurus).toBe(1_898_160_000);
   });
 
   it('KDV yuvarlamasından sonra tam kayıt sınırını kabul eder, bir kuruş üstünü reddeder', () => {
@@ -26,7 +26,7 @@ describe('Şube ve modül tahsilat sınırları', () => {
     expect(() => upgradeNetKurus(fullYear, upgrade)).toThrow(limitError);
     const halfway = new Date('2027-07-02T12:00:00Z');
     expect(() => upgradeNetKurus(fullYear, { ...upgrade, now: halfway })).toThrow(limitError);
-    expect(upgradeNetKurus(DEFAULT_PRICING, { ...upgrade, now: halfway })).toBe(842_905_000);
+    expect(upgradeNetKurus(DEFAULT_PRICING, { ...upgrade, now: halfway })).toBe(790_405_000);
   });
 
   it('mevcut paket sınırı aşsa bile azaltmayı ve değişmeyen paketi engellemez', () => {

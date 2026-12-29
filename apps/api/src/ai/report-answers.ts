@@ -49,7 +49,7 @@ export const REPORT_PERMISSION: Record<string, ReportPermission> = {
   ...PRESET_PERMISSION,
 };
 
-export type Answer = Omit<ToolResult, 'tool'>;
+export type Answer = Omit<ToolResult, 'tool'> & { /** Tablo kesilmeden önceki satır sayısı. */ rowCount?: number };
 export type Cell = string | number;
 export interface Branch {
   id: string;
@@ -280,6 +280,7 @@ export class AiReportAnswers {
     return {
       text: `${ctx.when}: ${parts.map(({ scope, part }) => (scope.name ? `${scope.name}: ` : '') + part.text).join(' ')}${note}${opts.note ? ` ${opts.note}` : ''}${cut}${all.length > rows.length ? ` Tablo ${TABLE_ROWS} satırda kesildi.` : ''}`.trim(),
       table: rows.length ? { columns: many ? ['İşletme', ...columns] : columns, rows } : undefined,
+      rowCount: parts.reduce((n, { part }) => n + part.rows.length, 0),
       sources,
       data: { from: ctx.period.from, to: ctx.period.to, unit: 'minor', results: parts.map(({ scope, part }) => ({ ...(scope.name ? { business: scope.name } : {}), currency: scope.currency, ...part.data })) },
     };
@@ -598,6 +599,7 @@ export class AiReportAnswers {
         (long ? ` ${nf(long)} mola süresini aştı.` : '') + (open ? ` ${open} kişinin molası açık; süresi işlemeye devam ediyor.` : '') +
         (r.rows.length >= BREAK_ROWS ? ` Yalnız son ${nf(BREAK_ROWS)} mola sayıldı; daha kısa bir dönem sorun.` : '') + (people.length > ROWS ? ` Tabloda ilk ${ROWS} kişi gösteriliyor.` : ''),
       table: { columns: ['Kişi', 'Mola', 'Toplam süre', 'Ortalama', 'Süresi aşan'], rows: people.slice(0, ROWS).map((p) => [p.personName, p.count, hoursText(p.minutes), hoursText(Math.round(p.minutes / p.count)), p.longCount]) },
+      rowCount: people.length,
       sources,
       data,
     };

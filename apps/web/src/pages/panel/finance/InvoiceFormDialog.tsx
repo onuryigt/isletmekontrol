@@ -37,6 +37,7 @@ import { ConfirmDialog, ErrorAlert, PageHeader } from '../../../components/commo
 import { applyMultiplier, type ReadDraft, type ReadResult, type ResolvedMatch, type UploadResult, useInvoiceReader } from '../../../lib/ebelge';
 import { FINANCE_READERS, kurusOf, type PaymentMethodKey, shiftDay, tlInput, useFinanceCategories } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
+import { readQuantity } from '../../../lib/numberInput';
 import {
   changeLabel,
   changePct,
@@ -122,11 +123,8 @@ interface Draft {
 
 /** "33,3333" TL → 3333.33 kuruş (kuruşun yüzde birine kadar). */
 export function unitPriceOf(text: string): number | null {
-  const t = text.trim().replace(/\s|₺|TL/gi, '');
-  if (!t) return null;
-  const normalized = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t;
-  if (!/^\d+(\.\d{1,4})?$/.test(normalized)) return null;
-  return Math.round(Number(normalized) * 10_000) / 100;
+  const tl = readQuantity(text);
+  return tl === null ? null : Math.round(tl * 10_000) / 100;
 }
 
 /** Kuruş (ondalıklı) → TL giriş metni: 3333.33 → "33,3333", 5000 → "50". */

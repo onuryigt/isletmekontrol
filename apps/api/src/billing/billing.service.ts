@@ -20,6 +20,7 @@ import { appUrl } from '../mail/mail';
 import { claimTrial, denyTrial, normalizeTaxId } from '../trial/trial';
 import { accessEndsAt, effectiveAccountState } from './account-state';
 import { BILLING_PRICING, branchLimitOf, countActiveBranches } from './branch-limit';
+import { billableGrants, freeCreditKurus, freeUntil, withFreeCredit } from './free-grants';
 import { assertCurrentTariff, assertOnSale, marketTariff, purchaseTariff } from './market-tariff';
 import { billingDefaults } from './market-billing';
 import { applyCoupon } from './coupons';
@@ -35,12 +36,12 @@ import {
   PaymentProvider,
   PaymentsDisabledError,
 } from './payment-provider';
-import { getModule, isModuleKey, MODULES, ModuleKey, normalizeModuleSelection } from '../modules/modules';
+import { getModule, isStandardModule, MODULES, ModuleKey, normalizeModuleSelection, paidModules } from '../modules/modules';
 import { walletLock } from '../ai/ai-ledger';
 import { creditPeriod } from '../ai/credits';
 import { findPack, packTotals } from '../ai/credit-packs';
 import { nextInvoicePreview } from './next-invoice';
-import { addPeriod, BillingAmountError, BillingPeriodKey, PricingConfig, quote, upgradeNetKurus, vatOf } from './pricing';
+import { modulePriceKurus, addPeriod, BillingAmountError, BillingPeriodKey, PricingConfig, quote, upgradeNetKurus, vatOf } from './pricing';
 import { tmsg } from '../i18n/msg';
 import { customerUrl } from '../platform/portal';
 
@@ -68,9 +69,9 @@ const CHECKOUT_KINDS: PaymentKindKey[] = ['NEW', 'CARD_UPDATE', 'AI_CREDITS'];
 /** Kredi satın alma dönüşünde açılan panel sayfası. */
 const AI_CREDITS_PAGE = '/panel/yapay-zeka?sekme=kredi';
 
-/** Abonelikte kayıtlı modüller (bilinmeyen eski anahtarlar atlanır). */
+/** Abonelikte kayıtlı ek modüller (bilinmeyen eski anahtarlar ve artık standart olanlar atlanır). */
 function storedModules(keys: readonly string[]): ModuleKey[] {
-  return keys.filter(isModuleKey);
+  return paidModules(keys);
 }
 
 /** Yenilemede geçerli olacak modüller. */
@@ -90,7 +91,7 @@ function moduleNames(keys: readonly string[]): string {
 }
 
 /** Satın alınan modülleri hesapta açar (satın alınca kendiliğinden çalışsın). */
-async function switchOnModules(tx: Tx, accountId: string, keys: readonly ModuleKey[], userId: string | null) {
+export async function switchOnModules(tx: Tx, accountId: string, keys: readonly ModuleKey[], userId: string | null) {
   for (const module of keys) {
     // Grant first-time access, but never reverse an explicit AI opt-out (including during a trial).
     if (module === 'AI') {
@@ -107,6 +108,19 @@ async function switchOnModules(tx: Tx, accountId: string, keys: readonly ModuleK
     });
   }
 }
+
+/** Dönem içi fark; ücretsiz süreye denk gelen bölüm hem eski hem yeni paketten düşülür. */
+async function upgradeWithFree(tx: Tx, accountId: string, pricing: PricingConfig, args: Parameters<typeof upgradeNetKurus>[1]): Promise<number> {
+  const net = upgradeNetKurus(pricing, args);
+  if (net === 0) return 0;
+  const { grants, branchIds } = await billableGrants(tx, accountId, args.now);
+  const credit = (branches: number, modules: readonly string[] = []) =>
+    freeCreditKurus(pricing, { grants, branchIds, branches, modules, period: args.period, periodStart: args.periodStart, periodEnd: args.periodEnd, from: args.now });
+  return Math.max(0, net - (credit(args.toBranches, args.toModules) - credit(args.fromBranches, args.fromModules)));
+}
+
+/** Ödenmiş ya da denemedeki durum. Ücretsiz süreyle çalışan hesap abone olabilir, paketini değiştiremez. */
+const paidState = (account: Parameters<typeof effectiveAccountState>[0], now: Date) => effectiveAccountState({ ...account, freeAccessUntil: null }, now);
 
 function paymentRequired(message: string, extra: Record<string, unknown> = {}) {
   return new HttpException({ statusCode: HttpStatus.PAYMENT_REQUIRED, message, ...extra }, HttpStatus.PAYMENT_REQUIRED);
@@ -155,7 +169,8 @@ export class BillingService {
         label: m.label,
         description: m.description,
         requires: [...m.requires],
-        monthlyPerBranchKurus: c.modulePricesKurus[m.key],
+        monthlyPerBranchKurus: modulePriceKurus(c, m.key),
+        standard: isStandardModule(m.key),
         open: !closed.includes(m.key),
       })),
     };
@@ -200,7 +215,7 @@ export class BillingService {
     return this.db.run(access, async (tx) => {
       const account = await tx.account.findUniqueOrThrow({
         where: { id: access.accountId },
-        select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true, deletionScheduledFor: true },
+        select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true, deletionScheduledFor: true, freeAccessFrom: true, freeAccessUntil: true, freeGrantsUntil: true },
       });
       const subscription = await tx.subscription.findUnique({ where: { accountId: access.accountId } });
       const profile = await tx.billingProfile.findUnique({ where: { accountId: access.accountId } });
@@ -209,16 +224,15 @@ export class BillingService {
       const branchLimit = await branchLimitOf(tx, access.accountId, this.pricing);
       const state = effectiveAccountState(account, now);
       const usableCard = subscription?.provider === this.provider.key && !!subscription?.paymentMethodRef;
-      let renewal: ReturnType<typeof quote> | null = null;
+      let renewal: Awaited<ReturnType<typeof withFreeCredit>> | null = null;
       let renewalError: string | undefined;
       if (subscription && !subscription.cancelAtPeriodEnd) {
         try {
-          renewal = quote(
-            (await marketTariff(tx, this.pricing)).pricing,
-            Math.max(subscription.nextBranchLimit ?? subscription.branchLimit, activeBranches, 1),
-            subscription.nextPeriod ?? subscription.period,
-            renewalModules(subscription),
-          );
+          const { pricing } = await marketTariff(tx, this.pricing);
+          const period = subscription.nextPeriod ?? subscription.period;
+          const branches = Math.max(subscription.nextBranchLimit ?? subscription.branchLimit, activeBranches, 1);
+          const from = subscription.currentPeriodEnd;
+          renewal = await withFreeCredit(tx, access.accountId, pricing, quote(pricing, branches, period, renewalModules(subscription)), from, addPeriod(from, period));
         } catch (error) {
           // Eski bir plan yeni fiyatlarla sınırı aşsa da kullanıcı hesabını
           // görebilmeli ve daha küçük bir plana geçebilmeli.
@@ -235,6 +249,8 @@ export class BillingService {
             : null,
         subscription: subscription && {
           status: subscription.status,
+          /** Ödenmiş dönem bitti; hesap açıksa yalnız ücretsiz süreyle açıktır. */
+          ended: paidState(account, now).status === 'READ_ONLY',
           period: subscription.period,
           branchLimit: subscription.branchLimit,
           nextBranchLimit: subscription.nextBranchLimit,
@@ -249,6 +265,14 @@ export class BillingService {
         },
         renewal,
         renewalError,
+        /** Platformun tanımladığı, süren ya da başlayacak ücretsiz süreler. */
+        freeGrants: (!account.freeGrantsUntil || account.freeGrantsUntil <= now ? [] :
+          await tx.accountFreeGrant.findMany({
+            where: { accountId: access.accountId, revokedAt: null, endsAt: { gt: now } },
+            select: { id: true, module: true, startsAt: true, endsAt: true, branch: { select: { name: true } } },
+            orderBy: [{ startsAt: 'asc' }, { createdAt: 'asc' }],
+          })
+        ).map(({ branch, ...g }) => ({ ...g, branchName: branch?.name ?? null })),
         /** Sonraki fatura: yenileme kalemleri, bekleyen değişiklikler, önceki ödemeye göre fark, dönemdeki tek seferlik ödemeler. */
         nextInvoice:
           renewal && subscription
@@ -344,8 +368,8 @@ export class BillingService {
 
   /**
    * İlk ödeme ya da süresi bitmiş aboneliği yeniden başlatma. Deneme devam
-   * ediyorsa ücretli dönem deneme bitince başlar (kalan deneme günleri
-   * kaybolmaz).
+   * ediyorsa ücretli dönem deneme bitince, ücretsiz süre varsa o bitince
+   * başlar (kalan günler kaybolmaz).
    */
   async checkout(access: Access, branches: number, period: BillingPeriodKey, now = new Date(), moduleKeys: readonly string[] = [], couponCode?: string, expectedTotalKurus?: number) {
     this.assertBranchRange(branches);
@@ -356,7 +380,7 @@ export class BillingService {
       await lockAccount(tx, access.accountId);
       const account = await tx.account.findUniqueOrThrow({ where: { id: access.accountId } });
       if (account.deletionScheduledFor) throw new ConflictException('Hesap kapatılıyor; önce kapatma talebini geri alın.');
-      const state = effectiveAccountState(account, now);
+      const state = paidState(account, now);
       if (state.status === 'SUSPENDED') throw new ConflictException('Hesap askıda; destekle iletişime geçin.');
       if (state.status === 'ACTIVE') {
         throw new ConflictException('Aboneliğiniz zaten etkin. Şube sayısını ya da dönemi abonelik ekranından değiştirebilirsiniz.');
@@ -371,10 +395,9 @@ export class BillingService {
       if (branches < active) {
         throw new BadRequestException(tmsg('Hesapta {active} etkin şube var. En az {active} şube seçin ya da fazla şubeleri arşivleyin.', { active }));
       }
-      const start =
-        account.status === 'TRIAL' && account.trialEndsAt && account.trialEndsAt.getTime() > now.getTime()
-          ? account.trialEndsAt
-          : now;
+      const trialEnd = account.status === 'TRIAL' && account.trialEndsAt && account.trialEndsAt.getTime() > now.getTime() ? account.trialEndsAt : now;
+      // Bütün şubelere tanımlı ücretsiz standart süre de kaybolmaz: ücretli dönem o bitince başlar.
+      const start = await freeUntil(tx, access.accountId, trialEnd);
       const end = addPeriod(start, period);
       const tariff = await purchaseTariff(tx, this.pricing);
       assertOnSale(tariff, modules);
@@ -977,7 +1000,7 @@ export class BillingService {
       const current = storedModules(s.modules);
       const added = typeof selection === 'number' ? [] : this.assertModules(selection).filter(k => !current.includes(k));
       assertOnSale(tariff, added);
-      const net = upgradeNetKurus(tariff.pricing, {
+      const net = await upgradeWithFree(tx, access.accountId, tariff.pricing, {
         fromBranches: s.branchLimit, toBranches: typeof selection === 'number' ? Math.max(s.branchLimit, selection) : s.branchLimit,
         fromModules: current, toModules: [...current, ...added], period: s.period,
         periodStart: s.currentPeriodStart, periodEnd: s.currentPeriodEnd, now,
@@ -1015,7 +1038,7 @@ export class BillingService {
       if (subscription.nextPeriod || subscription.nextModulesSet) {
         quote(tariff.pricing, branches, subscription.nextPeriod ?? subscription.period, renewalModules(subscription));
       }
-      const net = upgradeNetKurus(tariff.pricing, {
+      const net = await upgradeWithFree(tx, access.accountId, tariff.pricing, {
         fromBranches: subscription.branchLimit,
         toBranches: branches,
         fromModules: current,
@@ -1127,7 +1150,7 @@ export class BillingService {
         const nextBranches = Math.max(subscription.nextBranchLimit ?? subscription.branchLimit, await countActiveBranches(tx), 1);
         quote(tariff.pricing, nextBranches, subscription.nextPeriod, target);
       }
-      const net = upgradeNetKurus(tariff.pricing, {
+      const net = await upgradeWithFree(tx, access.accountId, tariff.pricing, {
         fromBranches: subscription.branchLimit,
         toBranches: subscription.branchLimit,
         fromModules: current,
@@ -1269,7 +1292,7 @@ export class BillingService {
     const account = await tx.account.findUniqueOrThrow({ where: { id: accountId } });
     if (account.deletionScheduledFor) throw new ConflictException('Hesap kapatılıyor; önce kapatma talebini geri alın.');
     const subscription = await tx.subscription.findUnique({ where: { accountId } });
-    const state = effectiveAccountState(account, now);
+    const state = paidState(account, now);
     if (!subscription || state.status !== 'ACTIVE') {
       throw new ConflictException('Etkin bir ücretli abonelik yok. Önce abone olun.');
     }
@@ -1310,9 +1333,22 @@ export class BillingService {
       const branches = Math.max(sub.nextBranchLimit ?? sub.branchLimit, active, 1);
       const period = sub.nextPeriod ?? sub.period;
       const modules = renewalModules(sub);
-      const q = quote((await purchaseTariff(tx, this.pricing)).pricing, branches, period, modules);
+      const { pricing } = await purchaseTariff(tx, this.pricing);
       const start = sub.currentPeriodEnd;
       const end = addPeriod(start, period);
+      const q = await withFreeCredit(tx, accountId, pricing, quote(pricing, branches, period, modules), start, end);
+      if (q.discountKurus > 0 && q.totalKurus === 0) {
+        // Dönemin tamamı ücretsiz: ödeme kaydı ve çekim olmadan dönem ilerler.
+        await tx.subscription.update({
+          where: { accountId },
+          data: {
+            status: 'ACTIVE', period, branchLimit: branches, nextBranchLimit: null, nextPeriod: null, modules, nextModules: [], nextModulesSet: false,
+            currentPeriodStart: start, currentPeriodEnd: end, lastRenewalAttemptAt: null,
+          },
+        });
+        await tx.account.update({ where: { id: accountId }, data: { accessEndsAt: accessEndsAt(end, { graceDays: this.pricing.graceDays, canceled: false }) } });
+        return 'FREE' as const;
+      }
       const id = randomUUID();
       await tx.payment.create({
         data: {
@@ -1325,6 +1361,7 @@ export class BillingService {
           period,
           branchCount: branches,
           modules,
+          discountKurus: q.discountKurus,
           netKurus: q.netKurus,
           taxKurus: q.taxKurus,
           totalKurus: q.totalKurus,
@@ -1335,6 +1372,7 @@ export class BillingService {
       return { id, q, start, end, branches, period, modules, methodRef: sub.provider === this.provider.key ? sub.paymentMethodRef : null, profile, previousStatus: sub.status };
     });
     if (!prep) return 'SKIPPED';
+    if (prep === 'FREE') return 'RENEWED';
 
     const result: ChargeResult =
       prep.methodRef && prep.profile

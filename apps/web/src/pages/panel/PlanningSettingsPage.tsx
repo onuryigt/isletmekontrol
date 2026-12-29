@@ -40,7 +40,7 @@ import type { PlanningMode, PlanningRules, QuickShift, StaffingRule, Station } f
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { StatusBadge } from '../../components/ui';
 import { can } from '../../lib/permissions';
-import { minuteOf, minutesLabel, MODE_LABEL, PLANNING_KEYS, usePlanningRules, useQuickShifts, useStaffingRules, useStations, WEEKDAYS } from '../../lib/phase41';
+import { minuteOf, minutesLabel, MODE_LABEL, PLANNING_KEYS, usePlanningRules, useQuickShifts, useQuickShiftSuggestions, useStaffingRules, useStations, WEEKDAYS } from '../../lib/phase41';
 import { useAccountMutation, useBranches, useBusinesses } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
@@ -308,17 +308,44 @@ function QuickShiftsTab({ businessId, canEdit }: { businessId: string; canEdit: 
           </Table>
         </TableContainer>
       )}
+      {canEdit && !archived && <FrequentHours businessId={businessId} />}
       {editing && <QuickShiftDialog businessId={businessId} quick={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
       {archive.dialog}
     </>
   );
 }
 
-function QuickShiftDialog({ businessId, quick, onClose }: { businessId: string; quick?: QuickShift; onClose(): void }) {
+/** Son haftalarda sık yazılan saatler; dokununca adı sorulup hazır vardiya olur. */
+function FrequentHours({ businessId }: { businessId: string }) {
+  const rules = usePlanningRules(businessId);
+  const q = useQuickShiftSuggestions(businessId, rules.data?.weeklyMode !== undefined);
+  const [picked, setPicked] = useState<{ start: string; end: string } | null>(null);
+  if (!q.data?.items.length) return null;
+  return (
+    <Box component="section" aria-label={translate('Sık kullandığınız saatler')} sx={{ mt: 3 }}>
+      <Typography variant="subtitle1" component="h2" fontWeight={600}>
+        {translate('Sık kullandığınız saatler')}
+      </Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+        {translate('Son {n} haftanın vardiyalarından. Dokununca hazır vardiya olarak eklersiniz.', { n: q.data.weeks })}
+      </Typography>
+      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+        {q.data.items.map((i) => (
+          <Button key={`${i.startMinute}-${i.endMinute}`} variant="outlined" startIcon={<AddIcon />} onClick={() => setPicked({ start: i.start, end: i.end })}>
+            {translate('{saat} · {n} kez', { saat: `${i.start}–${i.end}`, n: i.count })}
+          </Button>
+        ))}
+      </Stack>
+      {picked && <QuickShiftDialog businessId={businessId} initial={picked} onClose={() => setPicked(null)} />}
+    </Box>
+  );
+}
+
+function QuickShiftDialog({ businessId, quick, initial, onClose }: { businessId: string; quick?: QuickShift; initial?: { start: string; end: string }; onClose(): void }) {
   const stations = useStations(businessId);
   const [name, setName] = useState(quick?.name ?? '');
-  const [start, setStart] = useState(quick?.start ?? '09:00');
-  const [end, setEnd] = useState(quick?.end ?? '17:00');
+  const [start, setStart] = useState(quick?.start ?? initial?.start ?? '09:00');
+  const [end, setEnd] = useState(quick?.end ?? initial?.end ?? '17:00');
   const [stationId, setStationId] = useState(quick?.stationId ?? '');
   const save = useAccountMutation(
     (api, body: object) => (quick ? api.patch<QuickShift>(`/planning/quick-shifts/${quick.id}`, body) : api.post<QuickShift>('/planning/quick-shifts', { businessId, ...body })),
@@ -534,13 +561,13 @@ function StaffingDialog({ branchId, rule, onClose }: { branchId: string; rule?: 
 
 function RulesTab({ businessId }: { businessId: string }) {
   const rules = usePlanningRules(businessId);
-  const [form, setForm] = useState<{ rest: string; restMode: PlanningMode; limited: boolean; days: string; consecutiveMode: PlanningMode } | null>(null);
+  const [form, setForm] = useState<{ rest: string; restMode: PlanningMode; limited: boolean; days: string; consecutiveMode: PlanningMode; weeklyMode?: PlanningMode } | null>(null);
   const [saved, setSaved] = useState(false);
   const save = useAccountMutation((api, body: object) => api.put<PlanningRules>('/planning/rules', body), PLANNING_KEYS);
   const data = rules.data;
   useEffect(() => {
     if (data && data.businessId === businessId) {
-      setForm({ rest: String(data.minRestHours), restMode: data.restMode, limited: data.maxConsecutiveDays !== null, days: String(data.maxConsecutiveDays ?? 6), consecutiveMode: data.consecutiveMode });
+      setForm({ rest: String(data.minRestHours), restMode: data.restMode, limited: data.maxConsecutiveDays !== null, days: String(data.maxConsecutiveDays ?? 6), consecutiveMode: data.consecutiveMode, weeklyMode: data.weeklyMode });
     }
   }, [data, businessId]);
   if (rules.isPending) return <Loading />;
@@ -557,7 +584,7 @@ function RulesTab({ businessId }: { businessId: string }) {
     e.preventDefault();
     if (problem) return;
     save.mutate(
-      { businessId, minRestHours: rest, restMode: form.restMode, maxConsecutiveDays: form.limited ? days : null, consecutiveMode: form.consecutiveMode },
+      { businessId, minRestHours: rest, restMode: form.restMode, maxConsecutiveDays: form.limited ? days : null, consecutiveMode: form.consecutiveMode, ...(form.weeklyMode ? { weeklyMode: form.weeklyMode } : {}) },
       { onSuccess: () => setSaved(true) },
     );
   };
@@ -570,7 +597,12 @@ function RulesTab({ businessId }: { businessId: string }) {
           {locked && <Alert severity="info">{translate('Bu kuralları yalnız işletme ayarlarını düzenleme yetkisi olanlar değiştirebilir.')}</Alert>}
           <Alert severity="info">
             {translate('Günlük saat sınırı · Uyar')}<br />
-            {translate('Haftalık saat sınırı · Uyar')}<br />
+            {!form.weeklyMode && (
+              <>
+                {translate('Haftalık saat sınırı · Uyar')}
+                <br />
+              </>
+            )}
             {translate('Kişi, rol veya işletme sınırı aşılırsa vardiyayı kaydetmeden önce onay istenir.')}
           </Alert>
           {!data.saved && <Alert severity="info">{translate('Henüz kural kaydedilmedi; varsayılanlar geçerli: {n} saat dinlenme uyarısı, ardışık gün denetimi kapalı.', { n: data.defaults.minRestHours })}</Alert>}
@@ -601,6 +633,17 @@ function RulesTab({ businessId }: { businessId: string }) {
               </Stack>
             )}
           </Box>
+          {form.weeklyMode && (
+            <Box>
+              <Typography variant="subtitle1" component="h2" fontWeight={600}>
+                {translate('Haftalık saat sınırı')}
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                {translate('Kişinin, rolünün ya da işletmenin haftalık sınırından düşük olanı geçerlidir.')}
+              </Typography>
+              <ModeField label={translate('Haftalık sınır aşılınca')} value={form.weeklyMode} onChange={(v) => patch({ weeklyMode: v })} disabled={locked} />
+            </Box>
+          )}
           {problem && <Alert severity="warning">{problem}</Alert>}
           {saved && !save.isPending && <Alert severity="success">{translate('Planlama kuralları kaydedildi.')}</Alert>}
           {!locked && (

@@ -49,7 +49,7 @@ function treatValue(it: { grossTotal?: number | null; total: number; unitPrice: 
 /** Fişteki ikramların liste değeri: kasa verdiyse o, yoksa ikram satırlarının toplamı. */
 export function treatTotalOf(s: NormalizedSale): number {
   if (s.treatTotal !== null && s.treatTotal !== undefined) return s.treatTotal;
-  return s.items.reduce((a, it) => a + (it.treat ? treatValue(it) : 0), 0);
+  return s.items.reduce((a, it) => a + (it.treat ? treatValue(it) : (it.treatPart ?? 0)), 0);
 }
 
 async function insertChildren(tx: Tx, accountId: string, pairs: { id: string; sale: NormalizedSale }[]) {
@@ -76,6 +76,7 @@ async function insertChildren(tx: Tx, accountId: string, pairs: { id: string; sa
         nonRevenue: !!it.nonRevenue,
         grossTotal: it.treat ? treatValue(it) : (it.grossTotal ?? null),
         discountTotal: it.discountTotal ?? 0,
+        treatPart: it.treat ? 0 : (it.treatPart ?? 0),
         discountName: text(it.discountName, 120),
         discountReason: text(it.discountReason, 200),
         note: text(it.note, 300),
@@ -116,6 +117,7 @@ async function insertChildren(tx: Tx, accountId: string, pairs: { id: string; sa
         categoryKey: categoryKeyOf(r.category),
         quantity: new Prisma.Decimal(r.quantity),
         portionMilli: r.portionMilli ?? null,
+        ...(r.parts ? { parts: r.parts as unknown as Prisma.InputJsonValue } : {}),
         unitPrice: r.unitPrice,
         total: r.total,
         waste: r.waste,

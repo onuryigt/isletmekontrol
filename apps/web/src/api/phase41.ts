@@ -123,8 +123,9 @@ export interface CorrectionRow {
   kindLabel: string;
   status: 'APPLIED' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
   statusLabel: string;
-  oldValues: { clockInAt?: string | null; clockOutAt?: string | null; note?: string | null } | null;
-  newValues: { clockInAt?: string | null; clockOutAt?: string | null; note?: string | null } | null;
+  /** `department`: bölümün adı; `null` bölümsüz, yoksa bölüm değişmedi. */
+  oldValues: { clockInAt?: string | null; clockOutAt?: string | null; note?: string | null; department?: string | null } | null;
+  newValues: { clockInAt?: string | null; clockOutAt?: string | null; note?: string | null; department?: string | null } | null;
   reason: string;
   requestedByName: string | null;
   decidedByName: string | null;
@@ -209,6 +210,7 @@ export interface ApprovalItem {
   link: string;
   openShiftId: string | null;
   unavailable?: boolean;
+  rejectReasonRequired?: boolean;
 }
 export interface ApprovalList {
   items: ApprovalItem[];
@@ -237,6 +239,15 @@ export interface WorkingHoursDay extends WorkingHoursFigures {
   shiftCount: number;
   recordCount: number;
 }
+/** Bir bölümde çalışılan süre; bölümsüz süre `departmentId: null`. */
+export interface DepartmentHours {
+  departmentId: string | null;
+  departmentName: string | null;
+  recordCount: number;
+  presenceMinutes: number;
+  breakMinutes: number;
+  activeMinutes: number;
+}
 export interface WorkingHoursRow extends WorkingHoursFigures {
   membershipId: string;
   personName: string;
@@ -247,6 +258,8 @@ export interface WorkingHoursRow extends WorkingHoursFigures {
   workedDays: number;
   missedShifts: number;
   days: WorkingHoursDay[];
+  /** Dönemde hiç bölüm seçilmemişse boş; eski sunucuda yok. */
+  departments?: DepartmentHours[];
 }
 export interface WorkingHoursReport {
   from: string;
@@ -256,6 +269,7 @@ export interface WorkingHoursReport {
   roles: { id: string; name: string }[];
   rows: WorkingHoursRow[];
   totals: WorkingHoursFigures & { people: number; shiftCount: number; missedShifts: number };
+  departments?: (DepartmentHours & { people: number })[];
 }
 
 export interface ShiftListCell {
@@ -331,12 +345,21 @@ export interface PlanningRuleValues {
   restMode: PlanningMode;
   maxConsecutiveDays: number | null;
   consecutiveMode: PlanningMode;
+  /** Haftalık saat sınırı aşılınca. Eski sunucuda yok. */
+  weeklyMode?: PlanningMode;
 }
 export interface PlanningRules extends PlanningRuleValues {
   businessId: string;
   saved: boolean;
   canManage: boolean;
   defaults: PlanningRuleValues;
+}
+/** Son haftalarda sık yazılmış, hazır vardiyası olmayan saatler. */
+export interface QuickShiftSuggestions {
+  businessId: string;
+  weeks: number;
+  since: string;
+  items: { startMinute: number; endMinute: number; start: string; end: string; overnight: boolean; durationMinutes: number; count: number }[];
 }
 export interface StaffingGaps {
   branchId: string;

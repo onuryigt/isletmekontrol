@@ -1,0 +1,186 @@
+/** Fotoğraf ya da PDF ile soru: önce en yüksek tutar gösterilir, onaylanınca gönderilir. */
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+
+import type { AiMessage, AiOverview, AiRun } from '../../lib/ai';
+import { ACCOUNT_ID, ownerAccess, reply, signedInRoutes, type FakeRequest, type Route } from '../../test/fakeApi';
+import { renderApp } from '../../test/render';
+
+const CHAT = 'cccccccc-0000-4000-8000-000000000001';
+const balance = { period: '2026-12', balance: 98, monthly: { granted: 100, used: 2, remaining: 98 }, extra: 0, low: false, exhausted: false };
+const overview: AiOverview = {
+  greeting: 'Günaydın', driver: 'fake', providerAvailable: true, canManage: true,
+  features: { assistant: true, freeText: true, document: true, invoiceRead: true, shiftExplain: false, connections: false },
+  models: [{ key: 'm-1', label: 'Birinci', provider: 'claude', providerLabel: 'Claude', speed: 2, creditMultiplier: 1, recommended: false, description: '' }],
+  balance, monthlyCredits: 100, me: { used: 2, limit: null }, retentionDays: 90, settings: null, presets: [], categories: [],
+  backgroundAnswers: { pollSeconds: 0.02 },
+  fileQuestions: { types: ['image/jpeg', 'image/png', 'application/pdf'], maxBytes: 2000, pdfMaxPages: 5, imageMaxPixels: 50_000_000, imageMinSide: 32 },
+};
+const message = (id: string, role: AiMessage['role'], content: string, over: Partial<AiMessage> = {}): AiMessage => ({
+  id, role, content, sources: [], table: null, suggestions: null, intent: null, model: null, credits: 0, attachmentName: null, createdAt: '2026-12-28T07:00:00.000Z', ...over,
+});
+const question = message('q1', 'USER', 'Fişin toplamı ne?', { attachmentName: 'fis.jpg', fileType: 'image/jpeg' });
+const run = (over: Partial<AiRun> = {}): AiRun => ({
+  id: 'r1', requestId: 'x', conversationId: CHAT, questionId: 'q1', status: 'RUNNING', step: 'THINKING', reading: null, errorCode: null, error: null,
+  credits: 0, attempts: 1, totalCredits: 0, createdAt: '2026-12-28T07:00:00.000Z', startedAt: '2026-12-28T07:00:00.000Z', finishedAt: null, question, answer: null, ...over,
+});
+const quote = (maxCredits = 73, over = {}) => ({ maxCredits, ownKey: false, model: { key: 'm-1', label: 'Birinci' }, effort: 'medium', balance, me: { used: 2, limit: null }, blocked: null, message: null, ...over });
+const photo = new File(['abc'], 'fis.jpg', { type: 'image/jpeg' });
+const fields = (r: FakeRequest) => Object.fromEntries((r.body as FormData).entries());
+
+async function open(extra: Record<string, Route> = {}, over: Partial<AiOverview> = {}, path = '/panel') {
+  const access = ownerAccess();
+  access.permissions.AI_USE = 'ACCOUNT';
+  access.permissions.INVOICE_CREATE = 'ACCOUNT';
+  const { api } = renderApp(path, {
+    accountId: ACCOUNT_ID, token: 'token',
+    routes: {
+      ...signedInRoutes(access), 'GET /ai': { ...overview, ...over }, 'GET /ai/unread-count': { unread: 0 },
+      'GET /ai/conversations': { retentionDays: 90, topics: [], archivedCount: 0, unread: 0, items: [] },
+      [`GET /ai/conversations/${CHAT}`]: { id: CHAT, title: 'Fiş', effort: null, messages: [question], run: null },
+      'POST /ai/runs/file/quote': quote(), 'POST /ai/runs/file': reply(202, run()), 'GET /ai/runs/r1': run(), ...extra,
+    },
+  });
+  await userEvent.click(await screen.findByRole('button', { name: /^Asistanı aç/ }));
+  const panel = within(await screen.findByRole('dialog', { name: 'Asistan' }));
+  await panel.findByLabelText('Sorunuzu yazın');
+  return { api, panel };
+}
+const attach = (panel: ReturnType<typeof within>, file: File) => fireEvent.change(panel.getByTestId('ai-file'), { target: { files: [file] } });
+const type = (panel: ReturnType<typeof within>, text: string) => userEvent.type(panel.getByLabelText('Sorunuzu yazın'), `${text}{Enter}`);
+
+describe('Asistana dosyayla soru', () => {
+  it('tutar sorulur, onaylanmadan gönderilmez; onaylanınca dosya aynı seçimle gider', async () => {
+    const { api, panel } = await open();
+    attach(panel, photo);
+    const card = within(await panel.findByRole('group', { name: 'Dosyayla soru' }));
+    expect(card.getByText('fis.jpg')).toBeVisible();
+    await type(panel, 'Fişin toplamı ne?');
+    expect(await card.findByText('Bu soru en çok 73 kredi harcar.')).toBeVisible();
+    expect(api.find('POST', '/ai/runs/file/quote')[0].body).toEqual({ text: 'Fişin toplamı ne?', mimeType: 'image/jpeg', size: 3, model: 'auto', effort: 'medium' });
+    expect(api.find('POST', '/ai/runs/file')).toHaveLength(0);
+    await userEvent.click(card.getByRole('button', { name: 'Onayla ve gönder' }));
+    expect(await panel.findByText('Yanıt yazılıyor…')).toBeVisible();
+    const sent = fields(api.find('POST', '/ai/runs/file')[0]);
+    expect(sent).toMatchObject({ text: 'Fişin toplamı ne?', approvedCredits: '73', model: 'auto', effort: 'medium', fileName: 'fis.jpg', requestId: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+    expect((sent.file as File).name).toBe('fis.jpg');
+    expect(panel.queryByRole('group', { name: 'Dosyayla soru' })).toBeNull();
+    expect(panel.getByLabelText('Sorunuzu yazın')).toHaveValue('');
+  });
+
+  it('soru ya da yanıt ayrıntısı değişince eski tutar düşer', async () => {
+    const { api, panel } = await open();
+    attach(panel, photo);
+    await type(panel, 'Toplam ne?');
+    await panel.findByText('Bu soru en çok 73 kredi harcar.');
+    await userEvent.click(panel.getByRole('button', { name: 'Ayrıntılı' }));
+    expect(panel.queryByText('Bu soru en çok 73 kredi harcar.')).toBeNull();
+    expect(panel.queryByRole('button', { name: 'Onayla ve gönder' })).toBeNull();
+    await userEvent.click(panel.getByRole('button', { name: 'Gönder' }));
+    await panel.findByText('Bu soru en çok 73 kredi harcar.');
+    expect(api.find('POST', '/ai/runs/file/quote')[1].body).toMatchObject({ effort: 'high' });
+  });
+
+  it('kredi yetmiyorsa gönderilemez ve nedeni görünür', async () => {
+    const { panel } = await open({ 'POST /ai/runs/file/quote': quote(300, { blocked: 'CREDITS', message: 'Krediniz bu soruya yetmiyor.' }) });
+    attach(panel, photo);
+    await type(panel, 'Toplam ne?');
+    expect(await panel.findByText('Krediniz bu soruya yetmiyor.')).toBeVisible();
+    expect(panel.queryByRole('button', { name: 'Onayla ve gönder' })).toBeNull();
+  });
+
+  it('kendi anahtarında kredi tutarı yerine ücretin sağlayıcıya ait olduğu yazar', async () => {
+    const { api, panel } = await open({ 'POST /ai/runs/file/quote': quote(0, { ownKey: true }) });
+    attach(panel, photo);
+    await type(panel, 'Toplam ne?');
+    expect(await panel.findByText(/Kendi anahtarınız kullanılır/)).toBeVisible();
+    await userEvent.click(panel.getByRole('button', { name: 'Onayla ve gönder' }));
+    await waitFor(() => expect(fields(api.find('POST', '/ai/runs/file')[0]).approvedCredits).toBe('0'));
+  });
+
+  it('gönderirken tutar değişirse yeni tutar yeniden onaylatılır, yeni istek olarak gider', async () => {
+    let round = 0;
+    const { api, panel } = await open({
+      'POST /ai/runs/file': () => (round++ ? reply(202, run()) : reply(409, { statusCode: 409, code: 'AI_PRICE_CHANGED', maxCredits: 90, message: 'Tutar değişti.' })),
+    });
+    attach(panel, photo);
+    await type(panel, 'Toplam ne?');
+    await userEvent.click(await panel.findByRole('button', { name: 'Onayla ve gönder' }));
+    expect(await panel.findByText('Bu soru en çok 90 kredi harcar.')).toBeVisible();
+    expect(api.find('POST', '/ai/runs/file')).toHaveLength(1);
+    await userEvent.click(panel.getByRole('button', { name: 'Onayla ve gönder' }));
+    await waitFor(() => expect(api.find('POST', '/ai/runs/file')).toHaveLength(2));
+    const [a, b] = api.find('POST', '/ai/runs/file').map(fields);
+    expect(b.approvedCredits).toBe('90');
+    expect(b.requestId).not.toBe(a.requestId);
+  });
+
+  it('bağlantı koparsa aynı istek kimliğiyle yeniden gönderilir', async () => {
+    let round = 0;
+    const { api, panel } = await open({ 'POST /ai/runs/file': () => { if (!round++) throw new TypeError('Failed to fetch'); return reply(202, run()); } });
+    attach(panel, photo);
+    await type(panel, 'Toplam ne?');
+    await userEvent.click(await panel.findByRole('button', { name: 'Onayla ve gönder' }));
+    expect(await panel.findByText(/Sunucuya ulaşılamadı/)).toBeVisible();
+    await userEvent.click(panel.getByRole('button', { name: 'Onayla ve gönder' }));
+    await waitFor(() => expect(api.find('POST', '/ai/runs/file')).toHaveLength(2));
+    const [a, b] = api.find('POST', '/ai/runs/file').map(fields);
+    expect(b.requestId).toBe(a.requestId);
+  });
+
+  it('PDF sayfa sayısı okunabiliyorsa tutar isteğine yazılır', async () => {
+    const { api, panel } = await open();
+    attach(panel, new File(['%PDF-1.4 << /Type /Pages /Count 2 >> << /Type /Page >> << /Type/Page>>'], 'rapor.pdf', { type: 'application/pdf' }));
+    await type(panel, 'Özetle');
+    await panel.findByText('Bu soru en çok 73 kredi harcar.');
+    expect(api.find('POST', '/ai/runs/file/quote')[0].body).toMatchObject({ mimeType: 'application/pdf', pages: 2 });
+  });
+
+  it('büyük dosya seçilmez; dosya faturaysa taslak yoluna geçilir', async () => {
+    const { api, panel } = await open();
+    attach(panel, new File(['x'.repeat(2001)], 'dev.png', { type: 'image/png' }));
+    expect(await panel.findByText(/Dosya en çok 2 KB olabilir/)).toBeVisible();
+    expect(panel.queryByRole('group', { name: 'Dosyayla soru' })).toBeNull();
+    attach(panel, photo);
+    await userEvent.click(await panel.findByRole('button', { name: 'Fatura taslağı çıkar' }));
+    expect(await panel.findByTestId('ai-invoice-draft')).toBeVisible();
+    expect(panel.queryByRole('group', { name: 'Dosyayla soru' })).toBeNull();
+    expect(api.find('POST', '/ai/runs/file/quote')).toHaveLength(0);
+  });
+
+  it('sunucu desteklemiyorsa fotoğraf eskisi gibi fatura taslağına gider', async () => {
+    const { panel } = await open({}, { fileQuestions: undefined });
+    attach(panel, photo);
+    expect(await panel.findByTestId('ai-invoice-draft')).toBeVisible();
+  });
+
+  it('hazırlanamayan dosyalı soru, dosya yeniden seçtirilip tutar onaylatılarak denenir', async () => {
+    const failed = run({ status: 'FAILED', errorCode: 'AI_ATTACHMENT_REQUIRED', error: 'Dosyayı yeniden seçin.' });
+    const { api, panel } = await open({
+      'GET /ai/conversations': { retentionDays: 90, topics: [], archivedCount: 0, unread: 0, items: [{ id: CHAT, title: 'Fiş', model: null, topic: 'GENERAL', archivedAt: null, messageCount: 1, creditsUsed: 0, lastMessageAt: '2026-12-28T07:00:00.000Z', createdAt: '2026-12-28T07:00:00.000Z', unreadCount: 0, running: false, effort: null }] },
+      [`GET /ai/conversations/${CHAT}`]: { id: CHAT, title: 'Fiş', effort: null, messages: [question], run: { ...failed, question: undefined } },
+      'POST /ai/runs/r1/retry-file': reply(202, run({ id: 'r2' })), 'GET /ai/runs/r2': run({ id: 'r2' }),
+    });
+    await userEvent.click(panel.getByRole('button', { name: 'Konuşma geçmişi' }));
+    await userEvent.click(await panel.findByRole('button', { name: /^Fiş(?! konuş)/ }));
+    await userEvent.click(await panel.findByRole('button', { name: 'Dosyayı seçip yeniden dene' }));
+    fireEvent.change(panel.getByTestId('ai-retry-file'), { target: { files: [photo] } });
+    expect(await panel.findByText('Bu soru en çok 73 kredi harcar.')).toBeVisible();
+    expect(api.find('POST', '/ai/runs/file/quote')[0].body).toMatchObject({ text: 'Fişin toplamı ne?', conversationId: CHAT });
+    await userEvent.click(panel.getByRole('button', { name: 'Onayla ve gönder' }));
+    await waitFor(() => expect(api.find('POST', '/ai/runs/r1/retry-file')).toHaveLength(1));
+    const sent = fields(api.find('POST', '/ai/runs/r1/retry-file')[0]);
+    expect(sent).toMatchObject({ approvedCredits: '73', model: 'auto', effort: 'medium' });
+    expect(sent).not.toHaveProperty('text');
+    expect(await panel.findByText('Yanıt yazılıyor…')).toBeVisible();
+  });
+
+  it('uzunluk sınırında kesilen yanıt belli olur', async () => {
+    const { panel } = await open({ 'GET /ai/runs/r1': run({ status: 'READY', answer: message('a1', 'ASSISTANT', 'Toplam 450', { questionId: 'q1', truncated: true, intent: 'document' }) }) });
+    attach(panel, photo);
+    await type(panel, 'Toplam ne?');
+    await userEvent.click(await panel.findByRole('button', { name: 'Onayla ve gönder' }));
+    expect(await panel.findByText('Yanıt uzunluk sınırında kesildi.')).toBeVisible();
+  });
+});

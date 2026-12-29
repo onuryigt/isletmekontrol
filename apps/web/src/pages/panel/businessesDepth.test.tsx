@@ -105,7 +105,7 @@ describe('işletmenin para birimi', () => {
     await choose('Euro (EUR)');
     await save();
     const question = await screen.findByRole('dialog', { name: QUESTION });
-    expect(question).toHaveTextContent('TRY → EUR. Eski satışlar eski para biriminde kalır. Tutarlar çevrilmez. İki dönemi kapsayan raporlarda tek toplam gösterilmez.');
+    expect(question).toHaveTextContent('TRY → EUR. Eski satışlar eski para biriminde kalır. Tutarlar çevrilmez. İki dönemi kapsayan raporlarda tek toplam gösterilmez. Tanımlı döviz kurları kapanır; yeniden girmeniz gerekir.');
     expect(api.find('PATCH', PATCH)).toHaveLength(0);
 
     await userEvent.click(within(question).getByRole('button', { name: 'Vazgeç' }));

@@ -47,11 +47,22 @@ type Editor = {
   id: string;
   active: boolean;
   needsRelease: boolean;
+  inheritedExit?: boolean;
+  revokedAt?: number;
+  lastAcquire?: number;
   pending: Set<Promise<unknown>>;
   sendingAfter?: number;
   phase: 'editing' | 'sending' | 'released';
 };
+function revoke(editor: Editor, generation: number) {
+  editor.revokedAt = generation;
+  editor.needsRelease = false;
+  editor.inheritedExit = false;
+}
+
 const editors = new Map<string, Editor>();
+// Kuyruk bildirimleri arasında aynı masaya tekrar girilip çıkılabilir.
+const deferredExits = new WeakMap<OfflineRuntime, Map<string, () => void>>();
 const closing = new Map<string, Promise<unknown>>();
 
 // Ağda takılı kalan bir yenileme satış ekranını süresiz bekletmesin.
@@ -97,20 +108,30 @@ const alreadySaved = (t: Ticket | undefined) => !!t && t.lock === null && t.line
 function finishExit(api: PosApi, editor: Editor, off: { rt: OfflineRuntime } | null) {
   if (editor.active || editor.pending.size || editors.get(editor.key) !== editor) return;
   editors.delete(editor.key);
-  if (!editor.needsRelease || off?.rt.conn.offline) return;
+  if (!editor.inheritedExit && (!editor.needsRelease || off?.rt.conn.offline)) return;
   const release = () => void unlock(api, editor, off).catch(() => undefined);
   if (!off) return release();
   // Sunucu ürünsüz bırakılan masayı iptal eder. Ürün ya da ödeme kuyruktayken bırakma, kuyruğun bitmesini bekle.
   const outbox = off.rt.outbox;
   const waiting = () => outbox.forTicket(editor.id).some((e) => e.state !== 'conflict');
-  if (!waiting()) return release();
-  const stop = outbox.subscribe(() => {
+  if (!waiting()) {
+    if (!off.rt.conn.offline) release();
+    return;
+  }
+  const exits = deferredExits.get(off.rt) ?? new Map<string, () => void>();
+  deferredExits.set(off.rt, exits);
+  const stop = () => {
+    unsubscribe();
+    exits.delete(editor.key);
+  };
+  const unsubscribe = outbox.subscribe(() => {
     // Bu sırada aynı adisyon yeniden açıldıysa kilit artık yeni oturumundur.
     if (editors.has(editor.key)) return stop();
     if (waiting()) return;
     stop();
     if (!off.rt.conn.offline) release();
   });
+  exits.set(editor.key, stop);
 }
 
 export function useLease(
@@ -143,6 +164,7 @@ export function useLease(
       if (!editor || editor.id !== ticketId || editor.phase !== 'editing' || offlineRef.current) return false;
       const request = ++generation.current;
       acquiring.current = request;
+      editor.lastAcquire = request;
       let task: ReturnType<PosApi['lock']> | undefined;
       try {
         const previous = closing.get(editor.key);
@@ -153,6 +175,9 @@ export function useLease(
         task = api.lock(ticketId, takeover);
         editor.pending.add(task);
         const res = await task;
+        // Devralma öncesinde yola çıkan yanıt, ekran kapansa da kilidi geri vermez.
+        if (editor.revokedAt != null && request <= editor.revokedAt) return false;
+        editor.inheritedExit = false;
         if (!editor.active) {
           editor.needsRelease = true;
           return false;
@@ -167,8 +192,9 @@ export function useLease(
         optsRef.current.onTicket(res.ticket);
         return true;
       } catch (err) {
-        if (request !== generation.current) return false;
         const reason = lockedReason(err);
+        if (reason && reason.kind !== 'device' && request === editor.lastAcquire) revoke(editor, request);
+        if (request !== generation.current) return false;
         if (reason) {
           held.current = null;
           setReadOnly(reason);
@@ -197,6 +223,12 @@ export function useLease(
       key: JSON.stringify([opts.terminalId, id]), id, active: true,
       needsRelease: false, pending: new Set(), phase: 'editing',
     };
+    const runtime = offRef.current?.rt;
+    // Yeni kilit alınana kadar eski siparişi bırakma sorumluluğunu devral.
+    // Ağ hatası kilidin başka birine geçtiği anlamına gelmez.
+    const deferred = runtime && deferredExits.get(runtime)?.get(editor.key);
+    editor.inheritedExit = !!deferred || editors.get(editor.key)?.inheritedExit;
+    deferred?.();
     current.current = editor;
     editors.set(editor.key, editor);
     setReadOnly(null);
@@ -229,6 +261,7 @@ export function useLease(
       live.subscribe((e) => {
         if (e.type === 'takeover' && e.ticketId && e.ticketId === id && e.terminalId === optsRef.current.terminalId) {
           held.current = null;
+          if (current.current) revoke(current.current, generation.current);
           generation.current++;
           setReadOnly({ kind: 'taken', name: e.byName ?? null, terminalName: e.byTerminalName ?? null, sameStaff: e.sameStaff });
         }
@@ -252,7 +285,10 @@ export function useLease(
     // Ekranda sunucudaki açık bir hesap yoksa (geç gelen yanıt) yalnız uyarı gösterilir, yeni satış kilitlenmez.
     if (reason && id) {
       generation.current++;
-      if (reason.kind !== 'device') held.current = null;
+      if (reason.kind !== 'device') {
+        held.current = null;
+        if (current.current?.id === id) revoke(current.current, generation.current);
+      }
       setReadOnly(reason);
     }
     return !!reason;
@@ -272,6 +308,8 @@ export function useLease(
       if (request !== generation.current || current.current !== editor) throw new ApiError(409, 'Gönderim durdu. Adisyonu yeniden açıp gönderilen ürünleri kontrol edin.', 'POS_LEASE_CHANGED');
       // Yanıt beklerken ekran kapanırsa temizleme ikinci bir istek yollamasın.
       const beforeRelease = held.current;
+      const inherited = editor.inheritedExit;
+      editor.inheritedExit = false;
       held.current = null;
       const same = () => current.current === editor && generation.current === request;
       let saved: Awaited<ReturnType<PosApi['unlock']>>;
@@ -283,7 +321,10 @@ export function useLease(
       } catch (err) {
         // Yenilemeden önce çıkılırsa bu ekranın kendi kilidini bırakabilmesini sağla.
         // Devralınmış ya da değişmiş bir oturumun kilidine dokunma.
-        if (same() && !lockedReason(err)) held.current = beforeRelease;
+        if (same() && !lockedReason(err)) {
+          held.current = beforeRelease;
+          editor.inheritedExit = inherited;
+        }
         throw err;
       }
       // Sipariş kayda geçti: ekran bu arada kapandıysa da sonuç başarılıdır, yalnız oturuma dokunulmaz.

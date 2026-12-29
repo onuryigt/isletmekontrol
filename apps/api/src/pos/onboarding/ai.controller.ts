@@ -70,7 +70,7 @@ export class OnboardingAiController {
     const scope = await adminScope(tx, access, id);
     const account = await tx.account.findUniqueOrThrow({
       where: { id: access.accountId },
-      select: { status: true, trialEndsAt: true, accessEndsAt: true, deletionScheduledFor: true },
+      select: { status: true, trialEndsAt: true, accessEndsAt: true, freeAccessFrom: true, freeAccessUntil: true, deletionScheduledFor: true },
     });
     return aiAccessReason(access, { id: scope.branchId, businessId: scope.businessId },
       ['ACTIVE', 'TRIAL'].includes(effectiveAccountState(account).status));
@@ -100,7 +100,7 @@ export class OnboardingAiController {
       const credits = offer.credits * pages;
       if (credits !== dto.expectedCredits) throw new ConflictException('Kredi tutarı değişti. Güncel tutarı kontrol edin.');
       const bucket = 'onboarding:' + access.accountId + ':' + branchId + ':' + feature;
-      const quota = this.limits.hit(bucket, { extract: 12, style: 30, guide: 20 }[feature], 3600000);
+      const quota = this.limits.hit(bucket, { extract: 60, style: 30, guide: 20 }[feature], 3600000);
       if (!quota.allowed) throw new HttpException({ message: 'Şubenin saatlik işlem sınırına ulaşıldı.', retryAfterSec: quota.retryAfterSec }, 429);
       const name = custom ? offer.providerName : {openai:'OpenAI',claude:'Claude',gemini:'Gemini'}[provider];
       if (!name) throw new ConflictException('Sağlayıcı adı eksik. Ayarları yeniden kontrol edin.');
@@ -177,7 +177,8 @@ export class OnboardingAiController {
 
   @Post('extract')
   @HttpCode(200)
-  @RateLimit({ name: 'menu-extract', limit: 4, windowSec: 60, by: ['user'] })
+  // Görsel menü bağlantısı ikişer sayfalık parçalarla okunur; 30 sayfa 15 istektir. Harcamayı kredi sınırlar.
+  @RateLimit({ name: 'menu-extract', limit: 15, windowSec: 60, by: ['user'] })
   @Header('Cache-Control', 'no-store')
   async extract(@CurrentAccess() access: Access, @branch() id: string, @Body() dto: ExtractDto) {
     const text = dto.text?.trim() ?? '';

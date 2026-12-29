@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
 import { feedbackCsv, Reports } from './DeliveryPanel';
@@ -64,7 +64,40 @@ it('tarihler değiştiğinde eski raporu, müşteri yorumlarını ve indirmeyi k
   api.get.mockResolvedValue({ ...report, range: { from: '2026-01-08', to: '2026-01-15' } });
   fireEvent.change(end, { target: { value: '2026-01-15' } });
   expect(await screen.findByText('CSV indir')).toBeVisible();
+  api.get.mockClear();
   fireEvent.change(start, { target: { value: '2026-01-20' } });
+  expect(api.get).not.toHaveBeenCalled();
   expect(screen.queryByText('CSV indir')).toBeNull();
   expect(screen.queryByText('Harika')).toBeNull();
+});
+
+it('eksik tarih için varsayılan raporu istemez, düzeltildiğinde yalnız seçili dönemi getirir', async () => {
+  const api = { get: vi.fn().mockResolvedValue(report), post: vi.fn() };
+  render(<MemoryRouter><Reports api={api} /></MemoryRouter>);
+  await screen.findByText('Harika');
+  const end = screen.getByLabelText('Bitiş');
+  fireEvent.change(end, { target: { value: '2026-01-15' } });
+  await screen.findByText('Raporun tarih aralığı doğrulanamadı.');
+  api.get.mockClear();
+  fireEvent.change(end, { target: { value: '' } });
+  expect(api.get).not.toHaveBeenCalled();
+  expect(screen.queryByText('CSV indir')).toBeNull();
+  fireEvent.change(end, { target: { value: '2026-01-30' } });
+  expect(await screen.findByText('Harika')).toBeVisible();
+  expect(api.get).toHaveBeenCalledExactlyOnceWith('/report?from=2026-01-01&to=2026-01-30');
+});
+
+it('tarih silindikten sonra geç gelen rapor eski yorumu ve indirmeyi geri açmaz', async () => {
+  let finish!: (value: typeof report) => void;
+  const slow = new Promise<typeof report>(resolve => { finish = resolve; });
+  const api = { get: vi.fn().mockResolvedValueOnce(report).mockReturnValueOnce(slow), post: vi.fn() };
+  render(<MemoryRouter><Reports api={api} /></MemoryRouter>);
+  await screen.findByText('Harika');
+  const start = screen.getByLabelText('Başlangıç');
+  fireEvent.change(start, { target: { value: '2026-01-10' } });
+  fireEvent.change(start, { target: { value: '' } });
+  await act(async () => { finish({ ...report, range: { ...report.range, from: '2026-01-10' } }); });
+  expect(api.get).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText('Harika')).toBeNull();
+  expect(screen.queryByText('CSV indir')).toBeNull();
 });

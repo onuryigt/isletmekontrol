@@ -184,6 +184,7 @@ describe('hazır asistan soruları ve veri araçları', () => {
 
     it('birden çok şubesi olan hesapta hazır sorularda "Şubeler" grubu gelir', async () => {
       const o = await start();
+      expect(o.manyBranches).toBe(true);
       expect(o.categories).toContainEqual({ key: 'BRANCHES', label: 'Şubeler' });
       expect(o.categories.map((c: any) => c.key)).toEqual(['SALES', 'BRANCHES', 'FINANCE', 'STAFF', 'OPERATIONS']);
       const group = o.presets.filter((p: any) => p.category === 'BRANCHES');
@@ -193,6 +194,7 @@ describe('hazır asistan soruları ve veri araçları', () => {
 
     it('tek şubelide ve yalnız bir şubede asistan kullanan kişide gelmez', async () => {
       for (const o of [await start(B.token, B), await start(narrow)]) {
+        expect(o.manyBranches).toBe(false);
         expect(o.categories.map((c: any) => c.key)).toEqual(['SALES', 'FINANCE', 'STAFF', 'OPERATIONS']);
         expect(o.presets.filter((p: any) => p.category === 'BRANCHES')).toEqual([]);
         expect(o.presets.find((p: any) => p.key === 'branch_change')).toMatchObject({ category: 'SALES', categoryLabel: 'Satış ve ürünler' });

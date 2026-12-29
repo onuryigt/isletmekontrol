@@ -139,6 +139,11 @@ export interface RecurringCost {
   nextDue: string | null;
   documents: FinanceDocument[];
   canManage: boolean;
+  /** Günü gelince taslak fatura (docs/sozlesme/sabit-gider-faturasi.md); eski sunucuda yok. */
+  autoInvoice?: boolean;
+  autoInvoiceFrom?: string | null;
+  invoiceVatRate?: number | null;
+  autoInvoiceProblem?: 'NO_SUPPLIER' | null;
 }
 
 /** Sabit gider ayrıntısı (57. aşama): tanım, ödeme planı, toplamlar, bağlı cari ve geçmiş. */
@@ -193,6 +198,8 @@ export interface Occurrence {
   decidedByName: string | null;
   note: string | null;
   canManage: boolean;
+  /** Kalemin yürürlükteki faturası; eski sunucuda alan hiç yok. */
+  invoice?: { id: string; documentNo: string; status: 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED'; grandTotal: number } | null;
 }
 
 export interface OccurrenceList {
@@ -438,7 +445,7 @@ export interface ClosingForm {
   expenseCategories: { id: string; name: string }[];
   blindCount: { sessionId: string; countedCash: number; countedByName: string | null; submittedAt: string | null; cashOuts: { amount: number; note: string | null }[] } | null;
   /** Paket servis (sistem, yalnız bilgi): iş günündeki kapanmış paket siparişleri kanal kanal; kasa toplamına katılmaz. */
-  deliveries?: { channel: string; label: string; count: number; total: number; online: number }[];
+  deliveries?: { channel: string; label: string; count: number; total: number; online: number; cash?: number; card?: number; net?: number }[];
   /** Kapanış günü dışında alınan ödemeler için işaretli düzeltme, kuruş. */
   carriedCollections?: CarriedCollections | null;
   openingDifferences?: OpeningDifferenceRow[] | null;

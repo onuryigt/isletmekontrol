@@ -2,113 +2,27 @@
  * Fatura itirazları: cari sayfasında "İtirazlar" sekmesi ve fatura
  * ayrıntısına takılabilen `InvoiceDisputePanel`. Kabul edilen itiraz bakiyeyi
  * kendiliğinden değiştirmez; iade ya da fark belgesi gerektiği hatırlatılır.
+ * Açma, sonuçlandırma ve ayrıntı pencereleri disputeDialogs.tsx içindedir.
  */
-import { Alert, Box, Button, Card, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { type PartyDetail, useInvoices } from '../../../lib/ledger';
-import { DISPUTE_BADGE, type InvoiceDispute, kurusInput, parseKurus, useInvoiceDisputes, usePartyDisputes, useRelMutation } from '../../../lib/partyRelations';
+import { DISPUTE_BADGE, DISPUTE_STATUS_LABEL, type InvoiceDispute, useInvoiceDisputes, usePartyDisputes, useRelMutation } from '../../../lib/partyRelations';
 import { t } from '../../../i18n';
+import { DisputeDetailDialog, DisputeDialog, ResolveDialog } from './disputeDialogs';
 
 const NUM = { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } as const;
 
-/** Yeni itiraz penceresi. `invoices` verilirse fatura seçilir; verilmezse `invoiceId` sabittir. */
-export function DisputeDialog(props: { invoiceId?: string; invoiceTotal?: number; invoices?: { id: string; label: string; total: number }[]; onClose(): void }) {
-  const [invoiceId, setInvoiceId] = useState(props.invoiceId ?? '');
-  const total = props.invoiceTotal ?? props.invoices?.find((i) => i.id === invoiceId)?.total ?? 0;
-  const [raisedBy, setRaisedBy] = useState<'US' | 'PARTY'>('PARTY');
-  const [reason, setReason] = useState('');
-  const [amount, setAmount] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const save = useRelMutation((api, body: object) => api.post<InvoiceDispute>(`/finance/invoices/${invoiceId}/disputes`, body));
-  const submit = () => {
-    if (!invoiceId) return setError(t('Faturayı seçin.'));
-    if (reason.trim().length < 3) return setError(t('Gerekçeyi yazın.'));
-    const kurus = amount.trim() ? parseKurus(amount) : total;
-    if (!kurus || kurus <= 0) return setError(t('İtiraz edilen tutarı girin.'));
-    if (total && kurus > total) return setError(t('İtiraz edilen tutar fatura toplamını aşamaz.'));
-    setError(null);
-    save.mutate({ raisedBy, reason: reason.trim(), amount: kurus }, { onSuccess: props.onClose });
-  };
-  return (
-    <Dialog open onClose={props.onClose} fullWidth maxWidth="xs" aria-labelledby="dispute-title">
-      <DialogTitle id="dispute-title">{t('Faturaya itiraz')}</DialogTitle>
-      <DialogContent>
-        <Stack spacing={2} sx={{ mt: 1 }}>
-          {props.invoices && (
-            <TextField select size="small" label={t('Fatura')} value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)} required>
-              {props.invoices.map((i) => (
-                <MenuItem key={i.id} value={i.id}>
-                  {i.label}
-                </MenuItem>
-              ))}
-            </TextField>
-          )}
-          <TextField select size="small" label={t('İtiraz eden')} value={raisedBy} onChange={(e) => setRaisedBy(e.target.value as 'US' | 'PARTY')}>
-            <MenuItem value="PARTY">{t('Karşı taraf')}</MenuItem>
-            <MenuItem value="US">{t('Biz')}</MenuItem>
-          </TextField>
-          <TextField size="small" label={t('Gerekçe')} value={reason} onChange={(e) => setReason(e.target.value)} required multiline minRows={2} slotProps={{ htmlInput: { maxLength: 1000 } }} />
-          <TextField
-            size="small"
-            label={t('İtiraz edilen tutar (TL)')}
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            helperText={total ? t('Boş bırakılırsa faturanın tamamı ({tutar})', { tutar: fmtMoney(total) }) : undefined}
-            placeholder={total ? kurusInput(total) : undefined}
-            slotProps={{ htmlInput: { inputMode: 'decimal' } }}
-          />
-          {error && <Alert severity="warning">{error}</Alert>}
-          <ErrorAlert error={save.error} />
-        </Stack>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
-        <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          {t('Kaydet')}
-        </Button>
-      </DialogActions>
-    </Dialog>
-  );
-}
-
-export function ResolveDialog({ dispute, onClose }: { dispute: InvoiceDispute; onClose(): void }) {
-  const [outcome, setOutcome] = useState<'ACCEPTED' | 'REJECTED'>('ACCEPTED');
-  const [note, setNote] = useState('');
-  const run = useRelMutation((api, body: object) => api.post<InvoiceDispute>(`/finance/invoice-disputes/${dispute.id}/resolve`, body));
-  return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="resolve-title">
-      <DialogTitle id="resolve-title">{t('İtirazı sonuçlandır')}</DialogTitle>
-      <DialogContent>
-        <Stack spacing={2} sx={{ mt: 1 }}>
-          <Typography variant="body2">
-            {dispute.invoice ? `${dispute.invoice.kindLabel} ${dispute.invoice.documentNo} · ` : ''}{t('itiraz edilen {tutar}', { tutar: fmtMoney(dispute.amount) })}: {dispute.reason}
-          </Typography>
-          <TextField select size="small" label={t('Sonuç')} value={outcome} onChange={(e) => setOutcome(e.target.value as 'ACCEPTED' | 'REJECTED')}>
-            <MenuItem value="ACCEPTED">{t('Kabul edildi')}</MenuItem>
-            <MenuItem value="REJECTED">{t('Reddedildi')}</MenuItem>
-          </TextField>
-          {outcome === 'ACCEPTED' && <Alert severity="info">{t('Kabul, bakiyeyi kendiliğinden değiştirmez: kabul edilen tutar için iade faturası ya da fark belgesi düzenleyin.')}</Alert>}
-          <TextField size="small" label={t('Çözüm notu')} value={note} onChange={(e) => setNote(e.target.value)} required multiline minRows={2} slotProps={{ htmlInput: { maxLength: 1000 } }} />
-          <ErrorAlert error={run.error} />
-        </Stack>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
-        <Button variant="contained" disabled={note.trim().length < 3 || run.isPending} onClick={() => run.mutate({ outcome, note: note.trim() }, { onSuccess: onClose })}>
-          {t('Kaydet')}
-        </Button>
-      </DialogActions>
-    </Dialog>
-  );
-}
-
 /** İtiraz tablosu (cari sekmesi ve itirazlı fatura listesi). */
 export function DisputeTable({ items, showParty, canResolve, onResolve, onOpenInvoice }: { items: InvoiceDispute[]; showParty?: boolean; canResolve?: boolean; onResolve?(d: InvoiceDispute): void; onOpenInvoice?(id: string): void }) {
+  const [detail, setDetail] = useState<string | null>(null);
+  const shown = items.find((d) => d.id === detail);
   return (
+    <>
     <TableContainer component={Card}>
       <Table size="small" aria-label={t('Fatura itirazları')}>
         <TableHead>
@@ -118,7 +32,7 @@ export function DisputeTable({ items, showParty, canResolve, onResolve, onOpenIn
             <TableCell align="right">{t('İtiraz')}</TableCell>
             <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{t('Gerekçe')}</TableCell>
             <TableCell>{t('Durum')}</TableCell>
-            {canResolve && <TableCell />}
+            <TableCell />
           </TableRow>
         </TableHead>
         <TableBody>
@@ -152,27 +66,37 @@ export function DisputeTable({ items, showParty, canResolve, onResolve, onOpenIn
                 )}
               </TableCell>
               <TableCell>
-                <StatusBadge status={DISPUTE_BADGE[d.status]} label={d.statusLabel} />
+                <StatusBadge status={DISPUTE_BADGE[d.status]} label={t(DISPUTE_STATUS_LABEL[d.status])} />
+                {d.evidenceMissing && (
+                  <Typography variant="caption" color="warning.main" component="div">
+                    {t('Kanıt dosyası bekleniyor')}
+                  </Typography>
+                )}
                 {d.followUp && (
                   <Typography variant="caption" color="warning.main" component="div" sx={{ maxWidth: 200 }}>
                     {t('İade ya da fark belgesi gerekir')}
                   </Typography>
                 )}
               </TableCell>
-              {canResolve && (
-                <TableCell align="right">
-                  {d.status === 'OPEN' && onResolve && (
-                    <Button size="small" onClick={() => onResolve(d)} aria-label={t('{no} itirazını sonuçlandır', { no: d.invoice?.documentNo ?? '' })}>
-                      {t('Sonuçlandır')}
-                    </Button>
-                  )}
-                </TableCell>
-              )}
+              <TableCell align="right">
+                {d.lines && (
+                  <Button size="small" onClick={() => setDetail(d.id)} aria-label={t('{no} itirazının ayrıntısı', { no: d.invoice?.documentNo ?? '' })}>
+                    {t('Ayrıntı')}
+                  </Button>
+                )}
+                {d.status === 'OPEN' && onResolve && (d.canResolve ?? canResolve) && (
+                  <Button size="small" onClick={() => onResolve(d)} aria-label={t('{no} itirazını sonuçlandır', { no: d.invoice?.documentNo ?? '' })}>
+                    {t('Sonuçlandır')}
+                  </Button>
+                )}
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>
       </Table>
     </TableContainer>
+    {shown && <DisputeDetailDialog dispute={shown} onClose={() => setDetail(null)} />}
+    </>
   );
 }
 
@@ -215,11 +139,13 @@ export function PartyDisputesTab({ p, onOpenInvoice }: { p: PartyDetail; onOpenI
  * Fatura ayrıntısında itiraz bölümü: açık itiraz rozeti, geçmiş, yeni itiraz
  * ve sonuçlandırma. Yalnız alış ve satış faturasında anlamlıdır.
  */
-export function InvoiceDisputePanel({ invoiceId, invoiceTotal }: { invoiceId: string; invoiceTotal: number }) {
+export function InvoiceDisputePanel({ invoiceId, invoiceTotal, internal }: { invoiceId: string; invoiceTotal: number; internal?: boolean }) {
   const q = useInvoiceDisputes(invoiceId);
   const [adding, setAdding] = useState(false);
   const [resolving, setResolving] = useState<InvoiceDispute | null>(null);
   const d = q.data;
+  // Eski sunucu şubeler arası faturada itiraz tutmaz.
+  if (internal && !d?.acceptsLines) return null;
   return (
     <SectionCard
       title={t('İtiraz')}
@@ -240,8 +166,8 @@ export function InvoiceDisputePanel({ invoiceId, invoiceTotal }: { invoiceId: st
         </Typography>
       )}
       {d && d.items.length > 0 && <DisputeTable items={d.items} canResolve={d.canResolve} onResolve={setResolving} />}
-      {d?.open && <DisputeMailBox dispute={d.open} canSend={d.canDispute} />}
-      {adding && <DisputeDialog invoiceId={invoiceId} invoiceTotal={invoiceTotal} onClose={() => setAdding(false)} />}
+      {d?.open && !d.open.internal && <DisputeMailBox dispute={d.open} canSend={d.canDispute} />}
+      {adding && <DisputeDialog invoiceId={invoiceId} invoiceTotal={invoiceTotal} internal={internal} onClose={() => setAdding(false)} />}
       {resolving && <ResolveDialog dispute={resolving} onClose={() => setResolving(null)} />}
     </SectionCard>
   );

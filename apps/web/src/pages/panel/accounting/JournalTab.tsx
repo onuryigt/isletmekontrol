@@ -1,10 +1,13 @@
-import { Alert, Box, Card, Chip, Grid, MenuItem, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { useQueryClient } from '@tanstack/react-query';
+import { Alert, Box, Card, Checkbox, Chip, FormControlLabel, Grid, Link, MenuItem, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { filterRowSx, StatTile } from '../../../components/ui';
-import { type JournalEntry, previousMonthRange, qs, useJournal } from '../../../lib/accounting';
-import { fmtDate, fmtMoney } from '../../../lib/format';
+import { type JournalEntry, previousMonthRange, qs, useJournal, useJournalBatches } from '../../../lib/accounting';
+import { fmtDate, fmtDateTime, fmtMoney, fmtNumber } from '../../../lib/format';
+import { invoicePath } from '../../../lib/ledger';
 import { DownloadButton, TrialTable } from './shared';
 import { currentLocale, t, tx } from '../../../i18n';
 
@@ -69,6 +72,34 @@ function EntryCard({ e }: { e: JournalEntry }) {
   );
 }
 
+/** Daha önce indirilen dosyalar: aynı belgelerle yeniden iner, işaretler değişmez. */
+function Batches({ businessId }: { businessId: string }) {
+  const q = useJournalBatches(businessId, true);
+  if (q.isPending) return <Loading rows={2} />;
+  if (q.isError) return <ErrorAlert error={q.error} onRetry={() => void q.refetch()} />;
+  if (!q.data.items.length) return <Typography variant="body2" color="text.secondary">{t('Henüz aktarıldı sayılan dosya yok.')}</Typography>;
+  return (
+    <Stack component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+      {q.data.items.map((b) => {
+        const label = t('{tarih} dosyasını yeniden indir', { tarih: fmtDateTime(b.exportedAt) });
+        const path = `/accounting/journal/export${qs({ businessId, from: b.from, to: b.to, layout: b.layout, format: 'xlsx', batchId: b.batchId })}`;
+        return (
+          <Stack key={b.batchId} component="li" direction="row" useFlexGap flexWrap="wrap" justifyContent="space-between" alignItems="center" gap={1} sx={{ py: 1, borderTop: 1, borderColor: 'divider' }}>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography variant="body2">{fmtDateTime(b.exportedAt)}{b.exportedByName ? ` · ${b.exportedByName}` : ''}</Typography>
+              <Typography variant="caption" color="text.secondary">
+                {b.layout} · {t('{n} belge', { n: fmtNumber(b.documentCount) })} · {fmtDate(b.from)} – {fmtDate(b.to)}
+              </Typography>
+            </Box>
+            {/* SAP dosyası şirket kodu ister; yukarıdaki alandan yeni dosya olarak alınır. */}
+            {b.layout !== 'SAP' && <DownloadButton path={path} name={`yevmiye-${b.from}-${b.to}.xlsx`} label={t('Yeniden indir')} ariaLabel={label} />}
+          </Stack>
+        );
+      })}
+    </Stack>
+  );
+}
+
 export function JournalTab({ businessId }: { businessId: string }) {
   const initial = previousMonthRange(todayIso());
   const [from, setFrom] = useState(initial.from);
@@ -77,11 +108,20 @@ export function JournalTab({ businessId }: { businessId: string }) {
   const [companyCode, setCompanyCode] = useState('1000');
   // u-muhasebe B2: satışlar adisyon bazında (her adisyon ayrı satış fişi) aktarılabilir.
   const [salesBasis, setSalesBasis] = useState<'INVOICE' | 'TICKET'>('INVOICE');
+  const qc = useQueryClient();
+  const [documents, setDocuments] = useState<'ALL' | 'NEW'>('ALL');
+  const [mark, setMark] = useState(true);
   const companyError = layout === 'SAP' && !/^[A-Za-z0-9]{1,4}$/.test(companyCode) ? t('Şirket kodu en çok 4 harf ya da rakam.') : null;
   const rangeError = !from || !to ? t('Tarih aralığını seçin.') : to < from ? t('Bitiş tarihi başlangıçtan önce olamaz.') : null;
-  const journal = useJournal(businessId, from, to, !rangeError, salesBasis);
+  const journal = useJournal(businessId, from, to, !rangeError, salesBasis, documents);
   const j = journal.data;
-  const exportPath = (format: 'csv' | 'xlsx') => `/accounting/journal/export${qs({ businessId, from, to, layout, format, ...(layout === 'SAP' ? { companyCode } : {}), ...(salesBasis === 'TICKET' ? { salesBasis } : {}) })}`;
+  const counts = j?.exportCounts;
+  // İndirme belgeleri işaretler: sayılar ve dosya listesi yenilenir.
+  const downloaded = () => {
+    if (!counts || !mark) return;
+    for (const key of ['accounting-journal', 'accounting-batches', 'ledger-invoices', 'ledger-invoice']) void qc.invalidateQueries({ queryKey: [key] });
+  };
+  const exportPath = (format: 'csv' | 'xlsx') => `/accounting/journal/export${qs({ businessId, from, to, layout, format, ...(layout === 'SAP' ? { companyCode } : {}), ...(salesBasis === 'TICKET' ? { salesBasis } : {}), ...(counts && documents === 'NEW' ? { documents } : {}), ...(counts && !mark ? { mark: false } : {}) })}`;
   return (
     <Stack spacing={2}>
       <Typography variant="body2" color="text.secondary">
@@ -101,14 +141,22 @@ export function JournalTab({ businessId }: { businessId: string }) {
           <MenuItem value="INVOICE">{t('Gelir faturasına göre')}</MenuItem>
           <MenuItem value="TICKET">{t('Adisyon bazında')}</MenuItem>
         </TextField>
+        {counts && (
+          <TextField select size="small" label={t('Dosyaya girecekler')} value={documents} onChange={(e) => setDocuments(e.target.value as 'ALL' | 'NEW')} sx={{ minWidth: 220 }}>
+            <MenuItem value="ALL">{t('Bütün fişler')}</MenuItem>
+            <MenuItem value="NEW">{t('Yalnız yeni ve değişen belgeler')}</MenuItem>
+          </TextField>
+        )}
         {layout === 'SAP' && (
           <TextField size="small" label={t('SAP şirket kodu')} value={companyCode} onChange={(e) => setCompanyCode(e.target.value.trim())} error={!!companyError} helperText={companyError ?? 'BUKRS'} sx={{ width: 140 }} inputProps={{ maxLength: 4 }} />
         )}
         <Stack direction="row" gap={1}>
-          <DownloadButton path={exportPath('xlsx')} name={`yevmiye-${salesBasis === 'TICKET' ? 'adisyon-' : ''}${from}-${to}.xlsx`} label={t('Excel')} disabled={!!rangeError || !!companyError || !j?.entryCount} />
-          <DownloadButton path={exportPath('csv')} name={`yevmiye-${salesBasis === 'TICKET' ? 'adisyon-' : ''}${from}-${to}.csv`} label="CSV" disabled={!!rangeError || !!companyError || !j?.entryCount} />
+          <DownloadButton path={exportPath('xlsx')} name={`yevmiye-${salesBasis === 'TICKET' ? 'adisyon-' : ''}${from}-${to}.xlsx`} label={t('Excel')} disabled={!!rangeError || !!companyError || !j?.entryCount} onDone={downloaded} />
+          <DownloadButton path={exportPath('csv')} name={`yevmiye-${salesBasis === 'TICKET' ? 'adisyon-' : ''}${from}-${to}.csv`} label="CSV" disabled={!!rangeError || !!companyError || !j?.entryCount} onDone={downloaded} />
         </Stack>
       </Stack>
+      {counts && <FormControlLabel control={<Checkbox checked={mark} onChange={(e) => setMark(e.target.checked)} />} label={t('İndirince belgeleri muhasebeye geçti say')} />}
+      {counts && documents === 'NEW' && <Alert severity="info">{t('Yalnız fatura, ödeme ve tahsilat fişleri girer. Gider, adisyon ve kapanış fişleri için bütün fişleri seçin.')}</Alert>}
       <Typography variant="caption" color="text.secondary">
         {t(LAYOUT_HINT[layout])}{' '}{t('İlk aktarımda muhasebe programınızın şablonuyla sütunları karşılaştırın.')}
       </Typography>
@@ -130,6 +178,21 @@ export function JournalTab({ businessId }: { businessId: string }) {
               {w}
             </Alert>
           ))}
+          {counts && (
+            <Typography variant="body2" role="status">
+              {t('Bu aralıktaki belgeler: {yeni} geçmedi, {gecen} geçti, {degisen} yeniden aktarılmalı, {cikan} çıkarılmalı.', { yeni: fmtNumber(counts.none), gecen: fmtNumber(counts.exported), degisen: fmtNumber(counts.changed), cikan: fmtNumber(counts.removed) })}
+            </Typography>
+          )}
+          {!!j.removedDocuments?.length && (
+            <Alert severity="warning">
+              <Typography variant="body2" fontWeight={600}>{t('Bu belgeleri muhasebe programından elle çıkarın; geçtikten sonra onayları kalktı ya da iptal edildiler.')}</Typography>
+              {j.removedDocuments.map((d) => (
+                <Typography key={d.id} variant="body2">
+                  {d.deleted ? d.documentNo : <Link component={RouterLink} to={invoicePath(d.id)}>{d.documentNo}</Link>} · {fmtDate(d.documentDate)} · {fmtMoney(d.grandTotal)}
+                </Typography>
+              ))}
+            </Alert>
+          )}
           <Grid container spacing={2}>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile label={t('Fiş|yevmiye')} value={j.entryCount.toLocaleString(currentLocale())} />
@@ -159,6 +222,12 @@ export function JournalTab({ businessId }: { businessId: string }) {
                 ))}
               </Stack>
             </>
+          )}
+          {counts && (
+            <Box>
+              <Typography variant="subtitle2" sx={{ mb: 1 }}>{t('İndirilen dosyalar')}</Typography>
+              <Batches businessId={businessId} />
+            </Box>
           )}
         </>
       )}

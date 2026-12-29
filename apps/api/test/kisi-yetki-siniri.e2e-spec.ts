@@ -230,7 +230,7 @@ describe('yetki değişikliğinin sınırları', () => {
 
   describe('PIN’le kullanılan izinler', () => {
     it('panel görme izinleri olmayan kasa müdürü ekibinin PIN’ini yönetir; kasada kullanılan izni eksikse yönetemez', async () => {
-      await newRole('Kasa Müdürü', [['POS_SELL', 'BRANCH'], ['POS_VIEW_ALL_TICKETS', 'BRANCH'], ['POS_MANAGE', 'BRANCH'], ['POS_TAKE_PAYMENT', 'BRANCH'], ['POS_REPRINT', 'BRANCH']]);
+      await newRole('Kasa Müdürü', [['POS_SELL', 'BRANCH'], ['POS_VIEW_ALL_TICKETS', 'BRANCH'], ['POS_VIEW_CLOSED_TICKETS', 'BRANCH'], ['POS_VIEW_PAST_TICKETS', 'BRANCH'], ['POS_MANAGE', 'BRANCH'], ['POS_TAKE_PAYMENT', 'BRANCH'], ['POS_REPRINT', 'BRANCH']]);
       const till = await invite('Kasa Müdürü', here(), 'Kasa Müdürü');
       const cashier = await invite('Personel', here(), 'Garson');
       await api(till).put(`/pos/staff/${cashier.membershipId}/pin`).send({ generate: true }).expect(200);

@@ -1,4 +1,6 @@
+import { ApiError } from '../../../api/client';
 import type { PayFields, Ticket } from '../../../lib/pos';
+import type { PosApi } from '../posApi';
 import type { PrintReview } from './printReview';
 
 // Yalnız ödeme kapsamı tutulur. Not, kart bilgisi, kimlik doğrulama ve cihaz
@@ -47,4 +49,18 @@ export function externalRecord(row: PrintReview, current: Ticket, options: Recor
     mode: changed || other ? 'AMOUNT' as const : row.recovery.mode, amount: row.amount, externalCardConfirmed: true as const,
     ...(other && { startedByMembershipId: row.membershipId, ...(options.approval && { approval: options.approval }) }),
     ...(row.recovery.tip ? { tip: row.recovery.tip } : {}) };
+}
+
+/**
+ * Parası alınmış ödemenin sonradan kaydı. Kasiyerin yazdığı not diske
+ * taşınmadığı için, not isteyen yöntemde sunucu ilk isteği kesin olarak
+ * reddeder; aynı işlem bunu söyleyen notla bir kez daha gönderilir.
+ */
+export async function recordTaken(api: PosApi, ticketId: string, cmd: Parameters<PosApi['command']>[1]) {
+  try {
+    return await api.command(ticketId, cmd);
+  } catch (err) {
+    if (!(err instanceof ApiError) || err.status !== 400 || err.code !== 'POS_PAY_NOTE_REQUIRED') throw err;
+    return api.command(ticketId, { ...cmd, note: 'Sonradan kaydedildi' } as typeof cmd);
+  }
 }

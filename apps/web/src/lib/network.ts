@@ -243,7 +243,10 @@ export interface Dispatch {
   done: number;
   late: number;
   percent: number;
-  branches: { taskId: string; branchId: string; branchName: string; status: 'OPEN' | 'DONE'; completedAt: string | null; late: boolean }[];
+  approvalRequired?: boolean;
+  /** Merkezin onayını bekleyen şube sayısı. */
+  awaitingApproval?: number;
+  branches: { taskId: string; branchId: string; branchName: string; status: 'OPEN' | 'DONE'; completedAt: string | null; late: boolean; awaitingApproval?: boolean }[];
 }
 
 export interface Target {

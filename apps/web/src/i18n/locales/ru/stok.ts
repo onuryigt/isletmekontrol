@@ -789,6 +789,8 @@ const dict: Dictionary = {
   'Fazla': 'Излишек',
   'Fazla / hasarlı': 'Излишек / повреждено',
   'Fazla çıkan': 'Излишек при пересчёте',
+  '{name} · Sipariş {ordered}, toplam teslim {received} {unit} · Fazla {excess} {unit} ({pct}), sınır {limit}': '{name} · Заказано {ordered}, всего получено {received} {unit} · Излишек {excess} {unit} ({pct}), предел {limit}',
+  'Fazla teslim alınan miktarı onaylıyorum': 'Подтверждаю получение сверх заказанного количества',
   'Fazla teslim': 'Перепоставка',
   'Fiş': 'Чек',
   'Fiş düşümleri': 'Списания по чекам',

@@ -7,6 +7,8 @@ import type { PricingConfig } from '../billing/pricing';
 import { followBusinessName } from '../accounts/account-name';
 import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
+import { closeRatesOnCurrencyChange } from '../pos/currency-rates.service';
+import { PosEventsService } from '../pos/events.service';
 import { unfinishedDays } from '../pos/drawer/days';
 import { branchCards } from './branch-card';
 import { CreateBranchDto, CreateBusinessDto, UpdateBranchDto, UpdateBusinessDto } from './dto';
@@ -21,6 +23,7 @@ export class BusinessesService {
   constructor(
     private readonly db: PrismaService,
     @Inject(BILLING_PRICING) private readonly pricing: PricingConfig,
+    private readonly events: PosEventsService,
   ) {}
 
   async listBusinesses(access: Access) {
@@ -61,6 +64,7 @@ export class BusinessesService {
     }
     return this.db.run(access, async (tx) => {
       const { name } = await tx.business.findUniqueOrThrow({ where: { id }, select: { name: true } });
+      await closeRatesOnCurrencyChange(tx, id, dto.currency, this.events);
       const b = await tx.business.update({ where: { id }, data: { ...dto } });
       await audit(tx, access, { action: 'business.updated', entityType: 'Business', entityId: id, meta: { fields: Object.keys(dto) } });
       await followBusinessName(tx, access, name, b.name);

@@ -12,7 +12,12 @@ export interface FiscalZ {
 export interface ForeignCount {
   code: string; counted: number | null; expected?: number; countedValue?: number; diff?: number | null; partial?: boolean;
 }
+export type SpotKind = 'CASH' | 'CARD' | 'MOBILE' | 'MEAL_CARD' | 'ONLINE' | 'OTHER';
+export type SpotDecision = 'APPROVED' | 'REJECTED';
 export interface SpotCount {
+  counts?: { kind: SpotKind; counted: number | null; expected?: number; diff?: number | null }[];
+  totalDiff?: number;
+  approval?: { decision: SpotDecision; byName: string; at: string; note?: string | null };
   foreign?: ForeignCount[];
   id: string; createdAt: string; cash: number; actor?: string; note?: string;
   expected?: number; diff?: number; courierOutside?: number;
@@ -32,12 +37,14 @@ export interface State {
   tills?: TillStatus[]; unfinishedDays?: string[]; canFinishDay?: boolean; finishBlock?: string | null;
   tillControl?: { pending: number; pendingVoid: number; couriers: number;
     offline: Pick<OfflineDay, 'queues'>; lateOffline: { count: number; cash: number } };
+  spotCountKinds?: SpotKind[]; spotCountsToDecide?: string[];
   canSpotCount?: boolean; spotCounts?: SpotCount[]; currency?: string;
   fiscalZ?: FiscalZ;
   unmatched?: { id: string; number: number; reason?: string }[];
   id: string; session: { id: string; opening: number; cashierId: string; cashier: string; previousCarryOver?: number | null; openingDifference?: number | null; overdue?: boolean; openedMinutes?: number } | null;
   closed: boolean; day: string; timezone: string; from: string; to: string; suggested: number | null;
   canReport: boolean; canOpenDrawer: boolean; canApprove: boolean; people: Choice[]; terminals: Choice[];
+  reportAreas?: Choice[]; reportPrinters?: (Choice & { isDefault?: boolean })[];
   control: { open: OpenTicket[]; pending: number; pendingVoid: number; approvals: number; couriers?: number; manual: number; issues: number; offline?: OfflineDay };
   expenses: Expense[]; categories: Choice[]; denominations: number[]; timeline: Entry[];
 }
@@ -68,7 +75,7 @@ export interface Issue { types: string[]; id: string; receipt: string; diff: num
 export interface Group { name: string; quantity: number; total: number; percent: number }
 export interface Stats {
   paymentBreakdown?: PaymentBreakdown | null;
-  applied?: { scope: 'shift' | 'branch'; memberName: string | null; terminalName: string | null };
+  applied?: { scope: 'shift' | 'branch'; memberName: string | null; terminalName: string | null; areaName?: string | null };
   products?: ProductList;
   couriers?: CourierList;
   currency?: string | null;
@@ -96,14 +103,18 @@ export interface Pulse {
   currencyTotals?: { currency: string; total: number }[];
   openTooLong?: number; tills?: { id: string; name: string; open: boolean; cashier: string | null; overdue: boolean }[];
   openTables?: number; untracked?: number;
+  /** Kasada biriken nakit sınırı aşınca (docs/sozlesme/nakit-siniri.md). */
+  tillCash?: { limit: number; cash: number; over: boolean; excess: number };
   timezone: string;
   branchId: string; name: string; day: string; open: OpenTicket[]; total: number; unpaid: number; channels: (Omit<Group, 'total' | 'percent'> & { total: number | null; percent: number | null })[];
   noSale: number; ratio: number; past: number; alerts: string[]; missing: number; issues: Issue[]; drawer?: Rules; staleMinutes: number;
   diff: number; closing?: string; z: { zNo: string | null; total: number }[];
 }
 export interface Panel {
+  spotCountsToDecide?: string[];
   stats: Stats; issues: Issue[]; manage: boolean; timeline: Entry[];
-  sessions: { spotCounts?: SpotCount[]; overdue?: boolean; businessDate: string; id: string; openedBy: string; closedBy?: string; openedAt: string; closedAt?: string; opening: number; previousCarryOver?: number | null; openingDifference?: number | null; status?: string; snapshot?: Count }[];
+  /** `drawerName` yalnız çok kasalı şubede gelir (docs/sozlesme/cok-kasa.md). */
+  sessions: { drawerName?: string | null; spotCounts?: SpotCount[]; overdue?: boolean; businessDate: string; id: string; openedBy: string; closedBy?: string; openedAt: string; closedAt?: string; opening: number; previousCarryOver?: number | null; openingDifference?: number | null; status?: string; snapshot?: Count }[];
 }
 export const localInput = (date: string, timeZone: string) => new Intl.DateTimeFormat('sv-SE', {
   timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',

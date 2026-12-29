@@ -31,12 +31,14 @@ const PosStockOutsPage = lazy(() => import('../panel/pos/PosStockOutsPage').then
 const PosOptionGroupPage = lazy(() => import('../panel/pos/OptionDetailPages').then((m) => ({ default: m.PosOptionGroupPage })));
 const PosSetSlotPage = lazy(() => import('../panel/pos/OptionDetailPages').then((m) => ({ default: m.PosSetSlotPage })));
 // P2 (menü): fiyat versiyonları.
+const PosPriceListsPage = lazy(() => import('../panel/pos/PosPriceListsPage').then((m) => ({ default: m.PosPriceListsPage })));
 const PosPriceVersionsPage = lazy(() => import('../panel/pos/PosPriceVersionsPage').then((m) => ({ default: m.PosPriceVersionsPage })));
 const PosPriceVersionDetail = lazy(() => import('../panel/pos/PosPriceVersionDetail').then((m) => ({ default: m.PosPriceVersionDetail })));
 
 type Guard = ComponentType<{ permission: PermissionKey; children: ReactNode }>;
 
 const DeliveryPanel = lazy(() => import('./delivery/DeliveryPanel'));
+const ReservationsPage = lazy(() => import('../panel/pos/reservations/ReservationsPage').then((m) => ({ default: m.ReservationsPage })));
 const ComplaintsPage = lazy(() => import('../panel/pos/complaints/ComplaintsPage').then((m) => ({ default: m.ComplaintsPage })));
 const AccountingTransferPage = lazy(() => import('../panel/pos/accounting/AccountingTransferPage').then((m) => ({ default: m.AccountingTransferPage })));
 const LoyaltyJoinPage = lazy(() => import('./LoyaltyJoinPage'));
@@ -56,6 +58,7 @@ export const deliveryRoutes = [
 
 const PANEL: { path: string; permission: PermissionKey; Page: ComponentType }[] = [
   { path: 'satis-ekrani/paket/:section', permission: 'POS_MANAGE', Page: DeliveryPanel },
+  { path: 'satis-ekrani/rezervasyonlar', permission: 'POS_RESERVATION', Page: ReservationsPage },
   { path: 'satis-ekrani/sikayetler', permission: 'POS_MANAGE', Page: ComplaintsPage },
   { path: 'satis-ekrani/kasa', permission: 'POS_REPORTS_VIEW', Page: DrawerPanel },
   { path: 'satis-ekrani/onaylar', permission: 'POS_APPROVE', Page: ApprovalPage },
@@ -77,6 +80,7 @@ const PANEL: { path: string; permission: PermissionKey; Page: ComponentType }[] 
   { path: 'satis-ekrani/tukenenler', permission: 'POS_MANAGE', Page: PosStockOutsPage },
   { path: 'satis-ekrani/secenekler/bolum/:id', permission: 'POS_MANAGE', Page: PosSetSlotPage },
   { path: 'satis-ekrani/secenekler/:id', permission: 'POS_MANAGE', Page: PosOptionGroupPage },
+  { path: 'satis-ekrani/fiyat-listeleri', permission: 'POS_MANAGE', Page: PosPriceListsPage },
   { path: 'satis-ekrani/fiyat-versiyonlari', permission: 'POS_MANAGE', Page: PosPriceVersionsPage },
   { path: 'satis-ekrani/fiyat-versiyonlari/:id', permission: 'POS_MANAGE', Page: PosPriceVersionDetail },
   { path: 'satis-ekrani/muhasebe-aktarimi', permission: 'POS_MANAGE', Page: AccountingTransferPage },

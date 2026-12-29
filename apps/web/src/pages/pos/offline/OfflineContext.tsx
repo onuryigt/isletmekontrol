@@ -20,7 +20,7 @@ export interface OfflineValue {
   /** Gönderilmeyi bekleyen (çakışma ve PIN bekleyenler dahil) kayıt sayısı. */
   pending: number;
   conflicts: OutboxEntry[];
-  auth: { membershipId: string; staffName: string; count: number }[];
+  auth: { membershipId: string; staffName: string; count: number; qrOnly?: boolean }[];
   log: SyncLogEntry[];
   /** POS-10b: çevrimdışı işlemlerin yazdırma kuyruğu. */
   prints: PrintJob[];
@@ -46,7 +46,7 @@ export interface OfflineValue {
 
 const Ctx = createContext<OfflineValue | null>(null);
 
-export function OfflineProvider({ rt, children }: { rt: OfflineRuntime; children: ReactNode }) {
+export function OfflineProvider({ rt, children, staff }: { rt: OfflineRuntime; children: ReactNode; staff?: readonly { membershipId: string; qrOnly?: boolean }[] }) {
   const conn = useSyncExternalStore(
     useCallback((fn: () => void) => rt.conn.subscribe(fn), [rt]),
     () => rt.conn.snapshot(),
@@ -92,7 +92,7 @@ export function OfflineProvider({ rt, children }: { rt: OfflineRuntime; children
       entries,
       pending: entries.length,
       conflicts,
-      auth: [...authMap.values()],
+      auth: [...authMap.values()].map(a => ({ ...a, qrOnly: staff?.some(s => s.membershipId === a.membershipId && s.qrOnly) })),
       log,
       prints,
       kitchen,
@@ -108,7 +108,7 @@ export function OfflineProvider({ rt, children }: { rt: OfflineRuntime; children
       canTest,
       setCanTest,
     };
-  }, [rt, conn, entries, log, prints, kitchen, hub, panelOpen, conflictsOpen, authFor, canTest]);
+  }, [rt, staff, conn, entries, log, prints, kitchen, hub, panelOpen, conflictsOpen, authFor, canTest]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

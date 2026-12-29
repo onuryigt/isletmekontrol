@@ -9,6 +9,8 @@
 }
 .p7.dark {--paper:#1d2a2e;--ink:#f1f3f3;--sub:#a5b2b6;--line:#42575f;--soft:#2d3d43;--accent:#f1f3f3;background:#111a1d}
 .p7.full {min-height:100dvh}
+/* Arapça metin sağdan başlar; çevirisi olmayan Türkçe satır kendi yönünde kalır. */
+.p7 [lang=ar] {unicode-bidi:plaintext;text-align:start}
 .p7 * {box-sizing:border-box}
 .p7 h1,.p7 h2,.p7 h3,.p7 p {margin:0}
 .p7 h1 {font-size:clamp(22px,3vw,30px);letter-spacing:-.03em}
@@ -36,6 +38,7 @@
 .p7 .spread {justify-content:space-between}
 .p7 .stack {display:grid;gap:12px;min-width:0;align-content:start}
 .p7 .grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px}
+.p7 .grid.top {align-items:start}
 .p7 .card {padding:16px;background:var(--paper);border:1px solid var(--line);border-radius:10px;min-width:0}
 .p7 .layout {display:grid;grid-template-columns:minmax(280px,2fr) minmax(0,3fr);gap:16px;align-items:start}
 .p7 .list {max-height:68dvh;overflow:auto;padding:3px}
@@ -54,6 +57,7 @@
 .p7 .center {width:min(100%,1250px);margin-inline:auto}
 .p7 .guest {width:min(100%,780px);margin-inline:auto}
 .p7 .photo {width:92px;height:92px;border-radius:12px;object-fit:cover}
+.p7 .wide-photo {display:block;width:100%;max-width:1050px;aspect-ratio:7/2;border-radius:12px;object-fit:cover}
 .p7 .cover {width:100%;height:190px;object-fit:cover;border-radius:10px}
 .p7 .flash {animation:p7pulse 1.5s ease-in-out infinite alternate}
 @keyframes p7pulse {to{box-shadow:0 0 0 3px var(--ink)}}
@@ -64,6 +68,7 @@
 .p7.sea {--paper:#fff;--ink:#193a55;--accent:#125b87;--soft:#d4f1fb;--go:var(--accent);--go-text:var(--paper);background:#edf8fd}
 .p7.spice {--paper:#fffaf3;--ink:#492218;--accent:#9a361b;--soft:#ffe4cc;--go:var(--accent);--go-text:var(--paper);background:#fff2e4}
 .p7 .basket {position:sticky;top:calc(4px + var(--rp-demo-height, 0px));z-index:2;gap:6px;border-color:var(--accent);max-height:48dvh;overflow:auto}
+.p7 .basket.member {max-height:78dvh}
 .p7 .basket .scroll {max-height:17dvh}
 .p7 .band {padding:4px 8px;font-weight:700;border-radius:6px}
 .p7 .scheduled {background:var(--soft);color:var(--accent)}
@@ -77,3 +82,13 @@
 .p7.kiosk .card {width:min(100%,560px);padding:32px}
 .p7.kiosk button {min-height:64px;font-size:22px}
 .p7.kiosk h2 {font-size:clamp(30px,6vw,58px)}
+
+.p7 .card.call-receivers {background:var(--warn-soft);color:var(--ink);overflow-wrap:anywhere}
+.p7 .call-receivers a {display:block;min-height:44px;padding-block:12px;color:inherit;text-decoration:underline;text-underline-offset:3px}
+.p7 .offers {gap:6px}
+.p7 .offers .row {flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}
+.p7 .offers button {display:flex;align-items:center;gap:8px;flex:0 0 auto;max-width:240px;text-align:left}
+.p7 .offers img {width:36px;height:36px;border-radius:8px;object-fit:cover}
+.p7 .kiosk-home {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,46%),1fr));gap:12px}
+.p7 .kiosk-home button {display:grid;align-content:center;justify-items:center;gap:8px;min-height:clamp(120px,18dvh,240px);font-size:clamp(17px,2.4vw,24px);text-align:center}
+.p7 .kiosk-home img {width:100%;height:120px;object-fit:cover;border-radius:10px}

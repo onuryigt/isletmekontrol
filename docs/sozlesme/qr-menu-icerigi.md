@@ -43,6 +43,14 @@ Bayrak: `acceptsAppSettings: true`. Uçlar: `GET` ve `PUT /pos/delivery/:branchI
 - Şubeye özel süre: `POST /pos/delivery/:branchId/menu` gövdesinde `products[].prepMinutes`; `null` ise ürününki geçer.
 - Misafir menüsünde (QR, kiosk, uygulama) ürün satırında `prepMinutes` döner. Süre yoksa alan hiç gelmez; ekran da bir şey yazmaz.
 
+## Geniş ürün görseli
+
+Bayrak: `GET /pos/delivery/:branchId` yanıtında `acceptsWideImage: true`. `POST /pos/delivery/:branchId/menu` gövdesinde ürün satırına `wideImageUrl` yazılır; görsel `POST /pos/delivery/:branchId/image` ile yüklenir.
+
+- Misafir menüsünde (QR, kiosk, uygulama) ürün satırında `wideImageUrl` döner; yoksa alan hiç gelmez ve ekran `imageUrl` ile bugünkü gibi çizer. Kare görselin yerine geçmez, ikisi birlikte gelir.
+- Önerilen oran 7:2 (örneğin 1050x300). Sunucu oranı denetlemez, kırpmayı ekran yapar.
+- Göndermeyen ekran kayıtlı görseli bozmaz, `null` kaldırır. Başka hesabın görseli `400` döner. Uygulamada `hideImages` açıksa bu da gelmez.
+
 ## Kanala özel ad ve görsel
 
 Bayrak: `contentChannels: ["QR", "APP", "KIOSK"]`. `POST /pos/delivery/:branchId/menu` gövdesinde ürün satırına yazılır:
@@ -59,6 +67,7 @@ Bayrak: `contentChannels: ["QR", "APP", "KIOSK"]`. `POST /pos/delivery/:branchId
 - `names` yalnız `name` doluyken geçer; dilleri `GET /pos/menu` yanıtındaki `contentLanguages` listesidir. Çevirisi yazılmayan dilde kanal adı görünür.
 - Görsel `POST /pos/delivery/:branchId/image` ile yüklenir (`file` alanı, yanıt `{ "url": … }`). Başka hesabın görseli `400` döner.
 - `channels` bütün olarak yazılır: göndermezseniz kayıtlı içerik kalır, `null` hepsini kaldırır. Boş metin gönderilen alan silinir.
+- `rank` (0-10000, bayrak `channelRank: true`) ürünün yalnız o menüdeki sırasıdır; yazılmayan ya da `null` olan kanal satırın ortak `rank` değerini izler. Panel bir menüyü sıralarken numarayı bütün ürünlere yazar. Menü çıktısı QR sırasını kullanır; kioskun `categoryIds` seçimi kategori sırasında önceliklidir.
 - Adisyon, mutfak, fiş ve raporlar ürünün asıl adını kullanır. Garsona asıl adı göstermeye devam edin.
 
 ## Misafirin telefonunda bahşiş seçenekleri
@@ -82,3 +91,16 @@ Son üç yeni alanı göndermeyen ekran kayıtlı değeri silmez; `null` kaldır
 ```
 
 `PERCENT` biçiminde `value` yüzde, `amount` kuruş karşılığıdır ve eski `tips` listesi de döner. `AMOUNT` biçiminde `tips` dönmez; eski ekran o zaman öneri göstermez. Öneri bilgi içindir: adisyon ve ödeme tutarını değiştirmez.
+
+## Cariye karekodla yüklemede hazır tutarlar
+
+İşletme ayarı: `PUT /pos/settings`. Yalnız işletme katmanında yazılır. `GET` yanıtındaki `keys` içinde `topUpAmounts` varsa sunucu destekliyor demektir.
+
+| Alan | Değer |
+|---|---|
+| `topUpAmounts` | Hazır tutarlar, kuruş; en çok 6, küçükten büyüğe döner. Ayar yapılmamışsa bugünkü 100, 250 ve 500 TL; boş liste hiç düğme göstermez |
+| `topUpDefault` | Önceden seçili tutar; listeden biri olmalı, `null` seçimsiz |
+
+Göndermeyen ekran kayıtlı değeri silmez, `null` kaldırır. Listeden çıkan varsayılan kendiliğinden düşer.
+
+Kasada `GET /pos/accounts/:id` yanıtında `account.topUpOptions` gelir: `{ "amounts": [10000, 50000], "default": 50000 }`. `account.qrTopUp` açıksa tutarları düğme olarak gösterin; başka tutar yazmak yine serbesttir. Alan yoksa (eski sunucu) bugünkü tutar kutusu kalır.

@@ -1,9 +1,10 @@
-import { Alert, Box, Button } from '@mui/material';
+import { Alert, Box, Button, Stack } from '@mui/material';
 import { lazy, type ReactNode, Suspense, useEffect } from 'react';
-import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
 
 import { CameraEntry } from './components/CameraEntry';
 import { errorText, Loading } from './components/common';
+import { HQ_PERMS } from './lib/iletisim';
 import { FixedColorMode } from './lib/colorMode';
 import { MODULE_LABEL, moduleBlocking, moduleOn, type ModuleKey, MODULES_PATH } from './lib/modules';
 import { FRANCHISE_ONLY, modelAllows } from './lib/businessModel';
@@ -18,12 +19,14 @@ import { PRODUCTION_READERS } from './lib/production';
 import { INSPECTION_ANY, INSPECTION_REPORT } from './lib/inspections';
 import { COUNT_READERS, RECIPE_READERS, SALE_DEDUCTION_READERS, TRANSFER_READERS } from './lib/stock2';
 import { REQUEST_READERS } from './lib/stockRequests';
-import { can, canAny, homePath, isManager, isOwner, PermissionKey } from './lib/permissions';
-import { useAccess, useSession } from './lib/session';
+import { can, canAny, homePath, isManager, isOwner, MOBILE_APP_PERMS, PermissionKey } from './lib/permissions';
+import { useAccess, useSession, VIEW_ENDED_PATH } from './lib/session';
 import { roofShortcut } from './lib/roofShortcuts';
 import { TanitimSayfasi } from './lib/tanitimSitesi';
 import { adminPath, customerSiteUrl, isStaffSite, moduleTarget, LEGACY_ADMIN_BASE, STAFF_ADMIN_BASE, staffAdminUrl } from './lib/staffSite';
 import { AcceptInvitePage } from './pages/auth/AcceptInvitePage';
+import { PhoneLinkPage } from './pages/auth/PhoneLinkPage';
+import { ViewEndedPage } from './pages/auth/ViewEndedPage';
 import { AccountPickerPage } from './pages/auth/AccountPickerPage';
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
 import { LoginPage } from './pages/auth/LoginPage';
@@ -103,6 +106,7 @@ const SalesReportsHub = lazy(() => import('./pages/panel/sales-reports/SalesRepo
 const SalesReportPage = lazy(() => import('./pages/panel/sales-reports/SalesReportPage').then((m) => ({ default: m.SalesReportPage })));
 // rapor3: arka plan rapor dosyaları ve e-posta abonelikleri.
 const ReportDeliveryPage = lazy(() => import('./pages/panel/report-delivery/ReportDeliveryPage').then((m) => ({ default: m.ReportDeliveryPage })));
+const ReceivedReportsPage = lazy(() => import('./pages/panel/report-delivery/DeliveryFiles').then((m) => ({ default: m.ReceivedReportsPage })));
 const ReportGroupsPage = lazy(() => import('./pages/panel/sales-reports/ReportGroupsPage').then((m) => ({ default: m.ReportGroupsPage })));
 const DayRulePage = lazy(() => import('./pages/panel/sales-reports/DayRulePage').then((m) => ({ default: m.DayRulePage })));
 const SalesSourcesPage = lazy(() => import('./pages/panel/SalesSourcesPage').then((m) => ({ default: m.SalesSourcesPage })));
@@ -110,6 +114,7 @@ const ShiftRequestsPage = lazy(() => import('./pages/panel/ShiftRequestsPage').t
 const ShiftRequestPage = lazy(() => import('./pages/staff/ShiftRequestPage').then((m) => ({ default: m.ShiftRequestPage })));
 const ShiftPlanPage = lazy(() => import('./pages/panel/ShiftPlanPage').then((m) => ({ default: m.ShiftPlanPage })));
 const TasksPanelPage = lazy(() => import('./pages/panel/TasksPanelPage').then((m) => ({ default: m.TasksPanelPage })));
+const TaskCalendarPage = lazy(() => import('./pages/panel/TaskCalendarPage').then((m) => ({ default: m.TaskCalendarPage })));
 const TaskDayPage = lazy(() => import('./pages/panel/TaskDayPage').then((m) => ({ default: m.TaskDayPage })));
 const TaskReportPage = lazy(() => import('./pages/panel/TaskReportPage').then((m) => ({ default: m.TaskReportPage })));
 const TaskSingleReportPage = lazy(() => import('./pages/panel/TaskSingleReportPage').then((m) => ({ default: m.TaskSingleReportPage })));
@@ -178,6 +183,10 @@ const LoyaltyReportPage = lazy(() => import('./pages/panel/loyalty/LoyaltyReport
 const MobileAppPage = lazy(() => import('./pages/panel/loyalty/MobileAppPage').then((m) => ({ default: m.MobileAppPage })));
 const LoyaltyStaffPage = lazy(() => import('./pages/staff/LoyaltyStaffPage').then((m) => ({ default: m.LoyaltyStaffPage })));
 // POS-5: ödeme raporları, personel puanı (panel) ve personel telefonundaki "Puanım".
+const ItemProposalsPage = lazy(() => import('./pages/panel/pos/proposals/ItemProposalsPage').then((m) => ({ default: m.ItemProposalsPage })));
+const RevenueCentersPage = lazy(() => import('./pages/panel/pos/centers/RevenueCentersPage').then((m) => ({ default: m.RevenueCentersPage })));
+const DeliveryPlatformsPage = lazy(() => import('./pages/panel/pos/platforms/DeliveryPlatformsPage').then((m) => ({ default: m.DeliveryPlatformsPage })));
+const PosCashLimitsPage = lazy(() => import('./pages/panel/pos/cash/PosCashLimitsPage').then((m) => ({ default: m.PosCashLimitsPage })));
 const PosPaymentReportsPage = lazy(() => import('./pages/panel/pos/PosPaymentReportsPage').then((m) => ({ default: m.PosPaymentReportsPage })));
 const PosStaffPointsPage = lazy(() => import('./pages/panel/pos/PosStaffPointsPage').then((m) => ({ default: m.PosStaffPointsPage })));
 const PosStaffWalletsPage = lazy(() => import('./pages/panel/pos/PosStaffWalletsPage').then((m) => ({ default: m.PosStaffWalletsPage })));
@@ -186,6 +195,7 @@ const MyStaffPurchasePage = lazy(() => import('./pages/staff/MyStaffPurchasePage
 const InvoiceLinesPage = lazy(() => import('./pages/panel/finance/InvoiceLinesPage').then((m) => ({ default: m.InvoiceLinesPage })));
 const LedgerTagsPage = lazy(() => import('./pages/panel/finance/LedgerTagsPage').then((m) => ({ default: m.LedgerTagsPage })));
 const CorporatePage = lazy(() => import('./pages/panel/finance/CorporatePage').then((m) => ({ default: m.CorporatePage })));
+const GiftCardsPage = lazy(() => import('./pages/panel/finance/GiftCardsPage').then((m) => ({ default: m.GiftCardsPage })));
 const VatReportsPage = lazy(() => import('./pages/panel/finance/VatReportsPage').then((m) => ({ default: m.VatReportsPage })));
 const AccountingClosePage = lazy(() => import('./pages/panel/accounting/AccountingClosePage').then((m) => ({ default: m.AccountingClosePage })));
 const FranchiseOfficePage = lazy(() => import('./pages/panel/franchise/FranchiseOfficePage').then((m) => ({ default: m.FranchiseOfficePage })));
@@ -330,6 +340,32 @@ function OwnerOnly({ children }: { children: ReactNode }) {
   if (!access.data) return <Navigate to="/panel" replace />;
   if (!isOwner(access.data)) return <Denied need={{ permissions: [], ownerOnly: true }} />;
   return <>{children}</>;
+}
+
+// Bildirim başka bir hesaba aitse önce hesap seçimi. Dosya ve abonelik
+// verileri ancak seçilen hesabın satış yetkisi doğrulandıktan sonra yüklenir.
+function ReportDeliveryRoute() {
+  const [params, setParams] = useSearchParams();
+  const { accountId, accounts, selectAccount, view } = useSession();
+  const requested = params.get('hesap');
+  // Yanlış hesabın dosyalarını gösterme. Hesabı yalnız açık kullanıcı seçimiyle değiştir.
+  if (params.get('sekme') !== 'abonelikler' && params.has('dosya') && params.has('hesap') && requested !== accountId) {
+    const target = !view && accounts.find(a => a.id === requested && a.status !== 'SUSPENDED');
+    return (
+      <Stack spacing={2} alignItems="flex-start">
+        <Alert severity="info">{target
+          ? t('Bu rapor {hesap} hesabına ait. Dosyayı görmek için o hesaba geçin.', { hesap: target.name })
+          : t('Bu hesaptan bildirimdeki dosyaya erişilemiyor.')}</Alert>
+        {target && <Button variant="contained" onClick={() => selectAccount(target.id)}>{t('{hesap} hesabına geç', { hesap: target.name })}</Button>}
+        <Button onClick={() => setParams({}, { replace: true })}>{t('Bu hesabın raporlarını göster')}</Button>
+      </Stack>
+    );
+  }
+  return (
+    <RequirePermission permission="SALES_VIEW">
+      <ReportDeliveryPage />
+    </RequirePermission>
+  );
 }
 
 /**
@@ -549,6 +585,8 @@ export function AppRoutes() {
         <Route path="/sifremi-unuttum" element={<GuestOnly><ForgotPasswordPage /></GuestOnly>} />
         <Route path="/sifre-yenile" element={<ResetPasswordPage />} />
         <Route path="/davet" element={<AcceptInvitePage />} />
+        <Route path="/m/baglan" element={<PhoneLinkPage />} />
+        <Route path={VIEW_ENDED_PATH} element={<ViewEndedPage />} />
         <Route path="/mutabakat/:token" element={<MutabakatAnswerPage />} />
         <Route path="/itiraz/:token" element={<ItirazAnswerPage />} />
         <Route path="/eposta-dogrula" element={<VerifyEmailPage />} />
@@ -586,6 +624,7 @@ export function AppRoutes() {
           <Route path="giris-cikis/kiosk" element={<RequirePermission permission="ATTENDANCE_MANAGE"><KiosksPage /></RequirePermission>} />
           <Route path="gorevler" element={<TasksPanelPage />} />
           <Route path="gorevler/bugun" element={<RequirePermission permission="TASK_MANAGE"><TaskDayPage /></RequirePermission>} />
+          <Route path="gorevler/takvim" element={<RequirePermission permission="TASK_MANAGE"><TaskCalendarPage /></RequirePermission>} />
           <Route path="gorevler/rapor" element={<RequirePermission permission="TASK_MANAGE"><TaskReportPage /></RequirePermission>} />
           <Route path="gorevler/rapor/gorev" element={<RequirePermission permission="TASK_MANAGE"><TaskSingleReportPage /></RequirePermission>} />
           <Route path="gorevler/sablonlar" element={<RequirePermission permission="TASK_MANAGE"><TaskLibraryPage /></RequirePermission>} />
@@ -604,7 +643,8 @@ export function AppRoutes() {
           <Route path="egitim" element={<RequireAnyPermission anyOf={['PERSONNEL_MANAGE', 'PERSONNEL_VIEW']}><TrainingPage /></RequireAnyPermission>} />
           <Route path="egitim/:id" element={<RequireAnyPermission anyOf={['PERSONNEL_MANAGE', 'PERSONNEL_VIEW']}><TrainingCoursePage /></RequireAnyPermission>} />
           <Route path="raporlar" element={<RequirePermission permission="REPORT_VIEW"><ReportsPage /></RequirePermission>} />
-          <Route path="raporlar/dosyalar" element={<RequirePermission permission="SALES_VIEW"><ReportDeliveryPage /></RequirePermission>} />
+          <Route path="raporlar/dosyalar" element={<ReportDeliveryRoute />} />
+          <Route path="raporlar/gelen" element={<ReceivedReportsPage />} />
           <Route path="raporlar/franchise-gunluk" element={<RequirePermission permission="SALES_VIEW"><FranchiseDailyPage /></RequirePermission>} />
           <Route path="satislar" element={<RequirePermission permission="SALES_VIEW"><SalesPage /></RequirePermission>} />
           <Route path="fisler" element={<RequirePermission permission="SALES_VIEW"><ReceiptsPage /></RequirePermission>} />
@@ -636,9 +676,13 @@ export function AppRoutes() {
           <Route path="sadakat/program" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyProgramPage /></RequirePermission>} />
           <Route path="sadakat/hareketler" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyTransactionsPage /></RequirePermission>} />
           <Route path="sadakat/rapor" element={<RequirePermission permission="LOYALTY_MANAGE"><LoyaltyReportPage /></RequirePermission>} />
-          <Route path="sadakat/mobil-uygulama" element={<RequirePermission permission="LOYALTY_MANAGE"><MobileAppPage /></RequirePermission>} />
+          <Route path="sadakat/mobil-uygulama" element={<RequireAnyPermission anyOf={MOBILE_APP_PERMS}><MobileAppPage /></RequireAnyPermission>} />
           {posPanelRoutes(RequirePermission)}
           <Route path="satis-ekrani/odeme-raporlari" element={<RequirePermission permission="SALES_VIEW" needsModule="POS"><PosPaymentReportsPage /></RequirePermission>} />
+          <Route path="satis-ekrani/urun-onerileri" element={<RequirePermission permission="POS_MANAGE"><ItemProposalsPage /></RequirePermission>} />
+          <Route path="satis-ekrani/gelir-merkezleri" element={<RequirePermission permission="POS_MANAGE"><RevenueCentersPage /></RequirePermission>} />
+          <Route path="satis-ekrani/platformlar" element={<RequirePermission permission="POS_MANAGE"><DeliveryPlatformsPage /></RequirePermission>} />
+          <Route path="satis-ekrani/nakit-siniri" element={<RequireAnyPermission anyOf={['POS_MANAGE', 'POS_REPORTS_VIEW']}><PosCashLimitsPage /></RequireAnyPermission>} />
           <Route path="satis-ekrani/personel-puanlari" element={<RequirePermission permission="POS_MANAGE"><PosStaffPointsPage /></RequirePermission>} />
           <Route path="satis-ekrani/personel-indirimleri" element={<RequirePermission permission="POS_MANAGE"><PosStaffWalletsPage /></RequirePermission>} />
           {pos6PanelRoutes(RequirePermission)}
@@ -656,6 +700,7 @@ export function AppRoutes() {
           <Route path="finans/hazine" element={<RequireAnyPermission anyOf={TREASURY_READERS}><TreasuryPage /></RequireAnyPermission>} />
           <Route path="finans/vergi-takvimi" element={<RequireAnyPermission anyOf={TREASURY_READERS}><TaxCalendarPage /></RequireAnyPermission>} />
           <Route path="finans/anlasmali-sirketler" element={<RequireAnyPermission anyOf={LEDGER_READERS}><CorporatePage /></RequireAnyPermission>} />
+          <Route path="finans/hediye-kartlari" element={<RequireAnyPermission anyOf={LEDGER_READERS}><GiftCardsPage /></RequireAnyPermission>} />
           <Route path="stok/genel" element={<RequirePermission permission="STOCK_VIEW"><StockOverviewPage /></RequirePermission>} />
           <Route path="stok/durum" element={<RequirePermission permission="STOCK_VIEW"><StockLevelsPage /></RequirePermission>} />
           <Route path="stok/giris" element={<RequireAnyPermission anyOf={STOCK_ENTRY_READERS}><StockEntriesPage /></RequireAnyPermission>} />
@@ -695,8 +740,8 @@ export function AppRoutes() {
           <Route path="bildirimler" element={<NotificationsPage />} />
           <Route path="destek" element={<RequirePermission permission="SUPPORT_CREATE"><SupportPage /></RequirePermission>} />
           <Route path="destek/:id" element={<RequirePermission permission="SUPPORT_CREATE"><SupportTicketPage /></RequirePermission>} />
-          <Route path="sube-yazismalari" element={<RequireAnyPermission anyOf={['ANNOUNCEMENT_MANAGE', 'TASK_MANAGE']}><HqMessagesPage /></RequireAnyPermission>} />
-          <Route path="sube-yazismalari/:id" element={<RequireAnyPermission anyOf={['ANNOUNCEMENT_MANAGE', 'TASK_MANAGE']}><HqConversationPage /></RequireAnyPermission>} />
+          <Route path="sube-yazismalari" element={<RequireAnyPermission anyOf={HQ_PERMS}><HqMessagesPage /></RequireAnyPermission>} />
+          <Route path="sube-yazismalari/:id" element={<RequireAnyPermission anyOf={HQ_PERMS}><HqConversationPage /></RequireAnyPermission>} />
           <Route path="oneriler" element={<FeedbackPage />} />
           <Route path="ik-karnesi" element={<RequirePermission permission="REPORT_VIEW"><HrScorePage /></RequirePermission>} />
           <Route path="gizlilik" element={<PrivacyPage />} />

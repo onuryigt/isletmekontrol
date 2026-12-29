@@ -1,0 +1,198 @@
+/** Öneri, kiosk ayarları ve satış sayacının misafir ekranı (docs/sozlesme/oneri-ve-kiosk.md, satis-sayaci.md). */
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+
+import { ApiError } from '../../../api/client';
+import { GuestMenu, type Menu } from './MobileMenu';
+import { SalesKiosk } from './SalesKiosk';
+
+const item = (id: string, name: string, over = {}) => ({ id, name, groups: [], slots: [], price: 1000, discount: 0, soldOut: false, categoryPath: ['İçecekler'], ...over });
+const secim = [{ id: 'g', name: 'Boy', minSelect: 1, maxSelect: 1, options: [{ id: 'o', name: 'Büyük', active: true, priceDelta: 0, isDefault: false }] }];
+const menuOf = (over = {}) => ({
+  ticketToken: 'kod', name: 'Örnek', table: 'M1', open: true, style: { orders: true },
+  items: [item('burger', 'Burger', { categoryPath: ['Yemekler'], suggestions: ['kola', 'patates'] }), item('kola', 'Kola'), item('patates', 'Patates', { categoryPath: ['Yemekler', 'Yan'], groups: secim })], ...over,
+}) as unknown as Menu;
+const kioskOf = (kioskSettings: object, over = {}) => menuOf({ table: undefined, session: 'bir', style: { orders: true, direct: true }, kioskSettings, ...over });
+
+function guest(quote: object | (() => object) = {}, order?: () => unknown) {
+  const post = vi.fn(async (path: string, _body?: unknown): Promise<unknown> => {
+    if (path === '/quote') return { total: 1800, discount: 0, amounts: [900, 900, 900], ...(typeof quote === 'function' ? quote() : quote) };
+    if (path === '/order') return order ? order() : { id: 'sipariş', status: 'APPROVED', number: '71' };
+    return { status: 'READY', number: '71' };
+  });
+  return { api: { post, get: vi.fn() } as never, post, bodies: (path: string) => post.mock.calls.filter((c) => c[0] === path).map((c) => c[1] as Record<string, unknown>) };
+}
+const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const offers = () => screen.queryByRole('region', { name: 'Yanına ister misiniz?' });
+const showing = (name: string) => !!screen.queryByRole('heading', { name, level: 3 });
+afterEach(() => vi.useRealTimers());
+
+it('sepete eklenen ürünün önerisi çıkar; seçimsiz ürün tek dokunuşla eklenir', async () => {
+  const { api, bodies } = guest(() => ({ suggestions: ['kola'] }));
+  render(<GuestMenu menu={menuOf()} api={api} />);
+  expect(offers()).toBeNull();
+  click('Burger · Sepete ekle');
+  // Hesap gelmeden menüdeki liste gösterilir.
+  expect(within(offers()!).getAllByRole('button').map((b) => b.textContent)).toEqual([expect.stringContaining('Kola'), expect.stringContaining('Patates')]);
+  await waitFor(() => expect(within(offers()!).getAllByRole('button')).toHaveLength(1));
+  fireEvent.click(within(offers()!).getByRole('button', { name: /Kola/ }));
+  await waitFor(() => expect(bodies('/quote').at(-1)).toMatchObject({ lines: [{ menuItemId: 'burger', quantity: 1 }, { menuItemId: 'kola', quantity: 1 }] }));
+});
+
+it('zorunlu seçimi olan öneri sepete girmez, ürün penceresi açılır', async () => {
+  const { api } = guest({ suggestions: ['patates'] });
+  render(<GuestMenu menu={menuOf()} api={api} />);
+  fireEvent.change(screen.getByLabelText('Menüde ara'), { target: { value: 'burger' } });
+  click('Burger · Sepete ekle');
+  fireEvent.click(within(offers()!).getByRole('button', { name: /Patates/ }));
+  expect(screen.getByRole('group', { name: /Boy/ })).toBeVisible();
+  expect(screen.getByText('Sepet · 1 ürün')).toBeVisible();
+});
+
+it('sunucu öneri vermezse ya da hesap alt sınırda kalırsa: önce hiç, sonra menüdeki liste', async () => {
+  const first = guest();
+  const view = render(<GuestMenu menu={menuOf()} api={first.api} />);
+  click('Burger · Sepete ekle');
+  await waitFor(() => expect(offers()).toBeNull());
+  view.unmount();
+  const second = guest(() => { throw new ApiError(400, 'En az sepet tutarı 50 TL.', 'QR_MINIMUM'); });
+  render(<GuestMenu menu={menuOf()} api={second.api} />);
+  click('Burger · Sepete ekle');
+  expect(await screen.findByText(/En az sepet tutarı 50 TL/)).toBeVisible();
+  expect(within(offers()!).getAllByRole('button')).toHaveLength(2);
+});
+
+it('burada mı paket mi menüden önce sorulur, hesaba ve siparişe yazılır, değiştirilebilir', async () => {
+  const { api, bodies } = guest();
+  render(<GuestMenu menu={kioskOf({ askPlace: true })} api={api} reset={vi.fn()} />);
+  expect(screen.queryByLabelText('Menüde ara')).toBeNull();
+  click('Burada yiyeceğim');
+  click('Burada yenecek · Değiştir');
+  click('Paket alacağım');
+  click('Kola · Sepete ekle');
+  const send = await screen.findByRole('button', { name: 'Siparişi gönder' });
+  expect(bodies('/quote').at(-1)).toMatchObject({ place: 'TAKEAWAY' });
+  fireEvent.click(send);
+  await screen.findByText('Sipariş no · 71');
+  expect(bodies('/order')[0]).toMatchObject({ place: 'TAKEAWAY' });
+  expect(bodies('/order')[0]).not.toHaveProperty('callNumber');
+});
+
+it('zorunlu işaretçi numarası olmadan sipariş gitmez; dolu numarada yeniden sorulur', async () => {
+  let n = 0;
+  const { api, bodies } = guest({}, () => {
+    if (!n++) throw new ApiError(409, 'Bu numara şu an başka bir siparişte.', 'POS_CALL_NUMBER_TAKEN');
+    return { id: 's', status: 'APPROVED', number: '18', orderNumber: '245' };
+  });
+  render(<GuestMenu menu={kioskOf({ callNumber: { required: true, kind: 'MARKER', maxLength: 12 } })} api={api} reset={vi.fn()} />);
+  click('Kola · Sepete ekle');
+  const send = await screen.findByRole('button', { name: 'Siparişi gönder' });
+  expect(send).toBeDisabled();
+  const field = screen.getByRole('textbox', { name: /İşaretçi numarası/ });
+  fireEvent.change(field, { target: { value: '1 7!' } });
+  expect(field).toHaveValue('17');
+  fireEvent.click(send);
+  expect(await screen.findByText('Bu numara şu an başka bir siparişte.')).toBeVisible();
+  expect(screen.getByRole('textbox', { name: /İşaretçi numarası/ })).toHaveAttribute('aria-invalid', 'true');
+  fireEvent.change(screen.getByRole('textbox', { name: /İşaretçi numarası/ }), { target: { value: '18' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Siparişi gönder' }));
+  expect(await screen.findByText('Sipariş no · 18')).toBeVisible();
+  expect(screen.getByText(/245/)).toBeVisible();
+  expect(bodies('/order').map((b) => b.callNumber)).toEqual(['17', '18']);
+});
+
+it('ayar menü açıkken değişirse sepet kaybolmaz: eksik soru açılır, kapanan alan kalkar', async () => {
+  const errors = [new ApiError(400, 'Numaranızı girin.', 'POS_KIOSK_CALL_NUMBER_REQUIRED'), new ApiError(400, 'Bu kioskta numara alınmıyor.', 'POS_KIOSK_CALL_NUMBER_OFF')];
+  const { api, bodies } = guest({}, () => {
+    const e = errors.shift();
+    if (e) throw e;
+    return { id: 's', status: 'APPROVED', number: '9' };
+  });
+  render(<GuestMenu menu={kioskOf({})} api={api} reset={vi.fn()} />);
+  click('Kola · Sepete ekle');
+  fireEvent.click(await screen.findByRole('button', { name: 'Siparişi gönder' }));
+  fireEvent.change(await screen.findByRole('textbox', { name: /numarası/ }), { target: { value: '5' } });
+  click('Siparişi gönder');
+  await waitFor(() => expect(screen.queryByRole('textbox', { name: /numarası/ })).toBeNull());
+  expect(screen.getByText('Sepet · 1 ürün')).toBeVisible();
+  click('Siparişi gönder');
+  expect(await screen.findByText('Sipariş no · 9')).toBeVisible();
+  expect(bodies('/order')[2]).not.toHaveProperty('callNumber');
+});
+
+it('ana sayfa: kategoriye basınca yalnız o dal, ürüne basınca ürün açılır', () => {
+  const { api } = guest();
+  render(<GuestMenu menu={kioskOf({ home: [{ kind: 'CATEGORY', id: 'c', name: 'Yemekler', names: { en: 'Food' }, path: ['Yemekler'], imageUrl: null }, { kind: 'ITEM', id: 'kola' }] })} api={api} reset={vi.fn()} />);
+  expect(showing('Burger')).toBe(false);
+  click('Yemekler');
+  expect([showing('Burger'), showing('Patates'), showing('Kola')]).toEqual([true, true, false]);
+  click('Ana sayfa');
+  fireEvent.click(screen.getByRole('button', { name: /^Kola/ }));
+  expect(showing('Kola')).toBe(true);
+  expect(screen.getByLabelText('Adet')).toBeVisible();
+  click('Ana sayfa');
+  click('Bütün menü');
+  expect([showing('Burger'), showing('Kola')]).toEqual([true, true]);
+  click('Ana sayfa');
+  fireEvent.change(screen.getByLabelText('Menüde ara'), { target: { value: 'kola' } });
+  expect([showing('Burger'), showing('Kola')]).toEqual([false, true]);
+});
+
+it('hizmet dışı kiosk bunu yazar; dakikada bir yenilenir ve açılınca başlatır', async () => {
+  vi.useFakeTimers();
+  const get = vi.fn().mockResolvedValueOnce(kioskOf({ outOfService: true }, { open: false })).mockResolvedValue(kioskOf({}));
+  render(<SalesKiosk api={{ get, post: vi.fn() } as never} />);
+  await act(() => vi.advanceTimersByTimeAsync(10));
+  expect(screen.getByText(/Hizmet dışı/)).toBeVisible();
+  expect(screen.queryByText(/Mutfak/)).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(60_010));
+  expect(screen.getByRole('button', { name: 'Siparişe başla' })).toBeVisible();
+});
+
+it('boşta süresi panelden gelir', async () => {
+  vi.useFakeTimers();
+  const { api } = guest();
+  render(<SalesKiosk api={{ ...(api as object), get: vi.fn().mockResolvedValue(kioskOf({ idleSeconds: 200 })) } as never} />);
+  await act(() => vi.advanceTimersByTimeAsync(10));
+  click('Siparişe başla');
+  await act(() => vi.advanceTimersByTimeAsync(150_000));
+  expect(screen.getByLabelText('Menüde ara')).toBeVisible();
+  await act(() => vi.advanceTimersByTimeAsync(51_000));
+  expect(screen.getByRole('button', { name: 'Siparişe başla' })).toBeVisible();
+});
+
+it('sipariş sırasında hizmet dışına alınan kiosk başa döner', async () => {
+  const reset = vi.fn();
+  const { api } = guest({}, () => { throw new ApiError(403, 'Kiosk şu an hizmet dışı.', 'POS_KIOSK_OUT_OF_SERVICE'); });
+  render(<GuestMenu menu={kioskOf({})} api={api} reset={reset} />);
+  click('Kola · Sepete ekle');
+  fireEvent.click(await screen.findByRole('button', { name: 'Siparişi gönder' }));
+  await waitFor(() => expect(reset).toHaveBeenCalled());
+});
+
+it('hesap sırasında hizmet dışına alınan kiosk başa döner; yer sorusu kapandıysa hesap onsuz yinelenir', async () => {
+  const reset = vi.fn();
+  const first = guest(() => { throw new ApiError(403, 'Kiosk şu an hizmet dışı.', 'POS_KIOSK_OUT_OF_SERVICE'); });
+  const view = render(<GuestMenu menu={kioskOf({})} api={first.api} reset={reset} />);
+  click('Kola · Sepete ekle');
+  await waitFor(() => expect(reset).toHaveBeenCalled());
+  view.unmount();
+  let n = 0;
+  const second = guest(() => { if (!n++) throw new ApiError(400, 'Bu kioskta yer seçimi kapalı.', 'POS_KIOSK_PLACE_OFF'); return {}; });
+  render(<GuestMenu menu={kioskOf({ askPlace: true })} api={second.api} reset={vi.fn()} />);
+  click('Paket alacağım');
+  click('Kola · Sepete ekle');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Siparişi gönder' })).toBeEnabled());
+  expect(second.bodies('/quote').at(-1)).not.toHaveProperty('place');
+});
+
+it('yer sorusu da kioskun temasıyla gelir', () => {
+  render(<GuestMenu menu={kioskOf({ askPlace: true }, { style: { orders: true, direct: true, theme: 'SEA' } })} api={guest().api} reset={vi.fn()} />);
+  expect(screen.getByRole('main')).toHaveClass('sea');
+});
+
+it('bugün satılan sayısı yalnız sunucu verince yazılır', () => {
+  const { api } = guest();
+  render(<GuestMenu menu={menuOf({ items: [item('a', 'Çay', { soldToday: 37 }), item('b', 'Su')] })} api={api} />);
+  expect(screen.getAllByText(/^Bugün/).map((e) => e.textContent)).toEqual(['Bugün 37 adet satıldı']);
+});

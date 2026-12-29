@@ -47,6 +47,7 @@ import { useSession } from '../../../lib/session';
 import { readSheetFile, SheetError } from '../../../lib/sheet';
 import { useNarrow } from './common';
 import { CatalogExportStep, ProductImportStep } from './ProductImportStep';
+import { RecentIncreases } from './RecentIncreases';
 import { t, tx } from '../../../i18n';
 
 type Status = PriceImportResult['rows'][number]['status'];
@@ -285,6 +286,9 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
 
         {preview && (
           <Box sx={{ mt: 2 }}>
+            <Box sx={{ mb: 1.5 }}>
+              <RecentIncreases days={preview.recentDays} rows={preview.recentIncreases} branches={menu.branches} />
+            </Box>
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap aria-label={t('Ön izleme özeti')} sx={{ mb: 1 }}>
               <StatusBadge status="info" label={t('{changes} değişecek', { changes: preview.summary.changes })} />
               <StatusBadge status="ontrack" label={t('{same} aynı', { same: preview.summary.same })} />

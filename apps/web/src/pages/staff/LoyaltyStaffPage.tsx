@@ -12,7 +12,7 @@ import { moduleOn } from '../../lib/modules';
 import { canAny } from '../../lib/permissions';
 import { useAccess } from '../../lib/session';
 import { balanceLabel, LOYALTY_ALL, type LoyaltyMember, useLoyaltyMember, useLoyaltyMembers, useLoyaltyProgram } from '../../lib/loyalty';
-import { BalanceView, MemberCreateDialog, OperatePanel, UnitSelects, useLoyaltyUnits } from '../panel/loyalty/common';
+import { BalanceView, MemberCreateDialog, OperatePanel, TierLine, UnitSelects, useLoyaltyUnits, useMemberAt } from '../panel/loyalty/common';
 import { StaffShell } from './StaffShell';
 import { t } from '../../i18n';
 
@@ -34,12 +34,14 @@ function LoyaltyStaff() {
   const program = useLoyaltyProgram(units.businessId);
   const [q, setQ] = useState('');
   const term = q.trim();
-  const search = useLoyaltyMembers({ businessId: units.businessId, q: term, limit: 10 }, term.length >= 3);
+  const search = useLoyaltyMembers({ businessId: units.businessId, q: term, limit: 10, ...(units.branch?.ownProgram ? { branchId: units.branch.id } : {}) }, term.length >= 3);
   const [pickedId, setPickedId] = useState<string | null>(null);
   const member = useLoyaltyMember(pickedId);
   const [creating, setCreating] = useState(false);
-  const p = program.data;
-  const m = member.data;
+  const at = useMemberAt(member.data, units.branch);
+  // Ayrılmış şubede ortak programın kapalı olması işlemi durdurmaz, kendi programınınki durdurur.
+  const p = program.data && { ...program.data, ...(at.own ?? units.branch?.ownProgram ?? {}) };
+  const m = at.member;
 
   return (
     <StaffShell title={t('Sadakat')}>
@@ -57,8 +59,8 @@ function LoyaltyStaff() {
         {pickedId ? (
           <Card>
             <CardContent>
-              {member.isPending && <Loading rows={2} />}
-              <ErrorAlert error={member.error} />
+              {!m && !member.error && !at.error && <Loading rows={2} />}
+              <ErrorAlert error={member.error ?? at.error} />
               {m && p && units.branch && (
                 <Stack spacing={2}>
                   <Box>
@@ -70,8 +72,9 @@ function LoyaltyStaff() {
                       {m.phone ? ` · ${m.phone}` : ''}
                     </Typography>
                   </Box>
-                  <BalanceView program={p} member={m} />
-                  <OperatePanel member={m} program={p} branchId={units.branch.id} smsEnabled={p.smsEnabled} />
+                  {at.own ? <Typography variant="body2">{t('{program} bakiyesi: {bakiye}', { program: at.own.name, bakiye: balanceLabel(p.type, m.balance) })}</Typography> : <BalanceView program={p} member={m} />}
+                  {!at.own && <TierLine tier={m.tier} />}
+                  <OperatePanel key={units.branch.id} member={m} program={p} branchId={units.branch.id} smsEnabled={p.smsEnabled} ownRules={!!at.own || !!m.tier} />
                 </Stack>
               )}
               <Button sx={{ mt: 2 }} onClick={() => setPickedId(null)}>

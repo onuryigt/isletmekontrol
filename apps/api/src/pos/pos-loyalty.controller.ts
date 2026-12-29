@@ -251,6 +251,7 @@ export class PosLoyaltyController {
     const file = await this.run(access, dto.businessId, async (tx) => {
       await this.checkFilters(tx, dto);
       const page = { take: EXPORT_ROWS, skip: 0 };
+      const zone = (await tx.business.findUnique({ where: { id: dto.businessId }, select: { timezone: true } }))?.timezone;
       let out: { body: Buffer | string; rows: number };
       if (dto.view === 'cards') {
         const verifyEmail = await verifyEmailRequired(tx, dto.businessId);
@@ -259,16 +260,16 @@ export class PosLoyaltyController {
           select: { id: true, name: true, phone: true, code: true, balance: true, visitCount: true, earnedTotal: true, redeemedTotal: true, lastVisitAt: true, createdAt: true, archivedAt: true, frozenAt: true, posWallet: { select: { email: true, verifiedAt: true, consentAt: true } } },
         });
         const own = await walletTotals(tx, dto.businessId);
-        out = { body: cardsFile(rows.map((r) => ({ ...r, balance: r.balance + (own.get(r.id) ?? 0) })), format, verifyEmail, lang), rows: rows.length };
+        out = { body: cardsFile(rows.map((r) => ({ ...r, balance: r.balance + (own.get(r.id) ?? 0) })), format, verifyEmail, lang, zone), rows: rows.length };
       } else if (dto.view === 'products') {
         const { items } = await productTotals(tx, access.accountId, dto.businessId, rangeOf(dto.from, dto.to), dto.categoryId, dto.branchId, EXPORT_ROWS);
         out = { body: productsFile(items, format, lang), rows: items.length };
       } else if (dto.view === 'history') {
         const rows = await this.history(tx, dto, page, false);
-        out = { body: historyFile(rows, format, lang), rows: rows.length };
+        out = { body: historyFile(rows, format, lang, zone), rows: rows.length };
       } else {
         const rows = await this.tickets(tx, access, dto, page);
-        out = { body: ticketsFile(rows, format, lang), rows: rows.length };
+        out = { body: ticketsFile(rows, format, lang, zone), rows: rows.length };
       }
       await audit(tx, access, { action: 'report.exported', entityType: 'REPORT', entityId: 'loyalty-' + dto.view, meta: { businessId: dto.businessId, branchId: dto.branchId ?? null, rows: out.rows, format } });
       return out;

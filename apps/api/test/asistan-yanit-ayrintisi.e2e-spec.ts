@@ -144,6 +144,24 @@ describe('asistan yanıtının ayrıntısı', () => {
     }
   });
 
+  it('listenin bir kısmı okunduysa kaç satırdan kaçının okunduğu yazılır; tamamı okunduysa yazılmaz', async () => {
+    const overdue = (n: number) =>
+      db.query("INSERT INTO tasks (id, account_id, branch_id, title, due_at, created_by_id, updated_at) SELECT gen_random_uuid(), $1, $2, 'Kasa sayımı', now() - interval '1 day', (SELECT id FROM users LIMIT 1), now() FROM generate_series(1, $3)", [A.accountId, A.branchId, n]);
+    const read = async () => {
+      const r = await ask({ text: 'Geciken görevler?', tool: 'overdue_tasks' });
+      return (await api().get(`/ai/conversations/${r.conversation.id}`).expect(200)).body.messages[1];
+    };
+    await overdue(15);
+    expect((await read()).reports[0]).not.toHaveProperty('partial');
+    await overdue(2);
+    const m = await read();
+    expect(m.table.rows).toHaveLength(15);
+    expect(m.reports[0]).toMatchObject({ key: 'overdue_tasks', ok: true, partial: { rows: 15, of: 17 } });
+    // Sorgunun kendi sınırına dayanan listede toplam bilinmez.
+    await overdue(190);
+    expect((await read()).reports[0].partial).toEqual({ rows: 15, of: null });
+  });
+
   it('kredi hareketi yalnız kişinin kendi sohbetini gösterir', async () => {
     answer = () => reply('Tamam.', 4000, 400);
     const mine = (await ask({ text: 'Sahibin sorusu' })).conversation;

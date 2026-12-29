@@ -8,7 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { ac, gir, kes, kilitle, korumaSunucusu, type KorumaSunucusu, opsOf, pinKaydi } from './kesintiKorumaKit';
+import { ac, genisPaket, gir, kes, kilitle, korumaSunucusu, type KorumaSunucusu, opsOf, pinKaydi } from './kesintiKorumaKit';
 import { autoPromo, autoPromotions } from './offline/hub/fiyatOrnekleri';
 import { createPosDb } from './offline/idb';
 
@@ -58,10 +58,13 @@ async function girVeKilitle(srv: KorumaSunucusu, ad: 'Ayşe Yılmaz' | 'Ali Demi
 }
 
 it.each([
-  ['Ali 5 saat önce (sabah vardiyası)', 5],
-  ['Ali 26 saat önce (dün)', 26],
-])('%s girmiş, Ayşe kuralları az önce okumuş: kesintide Ali girince satış kampanyalı tutarla sürer', async (_ad, saat) => {
-  const srv = korumaSunucusu({ 'm-ayse': kural(), 'm-ali': kural() });
+  ['Ali 5 saat önce (sabah vardiyası)', 5, false],
+  ['Ali 26 saat önce (dün)', 26, false],
+  ['Kartı kapalı Ali 26 saat önce', 26, true],
+])('%s girmiş, Ayşe kuralları az önce okumuş: kesintide Ali girince satış kampanyalı tutarla sürer', async (_ad, saat, kartKapali) => {
+  const card = genisPaket.paymentMethods.find(m => m.kind === 'CARD')!;
+  const srv = korumaSunucusu({ 'm-ayse': kural(), 'm-ali': kartKapali
+    ? { ...kural(), restrictedPaymentMethodIds: [card.id] } : kural() });
   const ilk = ac(srv, factory);
   await girVeKilitle(srv, 'Ali Demir', 1);
   ilk.unmount();
@@ -74,7 +77,14 @@ it.each([
   await userEvent.click(screen.getByRole('button', { name: /^Tost, ₺/ }));
   await userEvent.click(screen.getByRole('button', { name: /^Çay, ₺/ }));
   await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent(/₺(67,50|75,00)/), UZUN);
-  await new Promise((r) => setTimeout(r, 1_500));
+  await waitFor(() => expect(nakit()).toBeEnabled(), UZUN);
+  if (kartKapali) {
+    expect(screen.queryByRole('button', { name: /^Kredi kartı ile öde/ })).toBeNull();
+    await userEvent.keyboard('{F9}');
+    expect(screen.queryByRole('dialog', { name: 'Kredi kartı ile ödeme' })).toBeNull();
+  } else {
+    expect(screen.getByRole('button', { name: /^Kredi kartı ile öde/ })).toBeInTheDocument();
+  }
   expect({ toplam: screen.getByLabelText('Toplam').textContent, nakit: !(nakit() as HTMLButtonElement).disabled, uyari: !!screen.queryByText(/doğrulanamadı/) })
     .toEqual({ toplam: expect.stringContaining('₺67,50'), nakit: true, uyari: false });
 });

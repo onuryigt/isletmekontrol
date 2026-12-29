@@ -1,7 +1,8 @@
 import { Alert, Box, Button, LinearProgress, Paper, Stack, Typography } from '@mui/material';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { APP_HEADERS, API_BASE } from '../../config';
+import { DigitalReceipt, parseReceipt } from './DigitalReceipt';
 
 const labels = {
   RECEIVED: 'Siparişiniz alındı',
@@ -25,7 +26,10 @@ export function OrderProgress({ status }: { status: TrackingStatus }) {
   </Stack>;
 }
 
-function OrderStatus({ token }: { token: string }) {
+function OrderStatus({ token, trackingOnly = false }: { token: string; trackingOnly?: boolean }) {
+  const mode = useRef<'unknown' | 'receipt' | 'tracking'>(trackingOnly ? 'tracking' : 'unknown');
+  const [receipt, show] = useState<ReturnType<typeof parseReceipt>>();
+  const [track, toggle] = useState(false);
   const [status, update] = useState<TrackingStatus>();
   const [invalid, invalidate] = useState(!/^[a-zA-Z0-9_-]{112}$/.test(token));
   const [failed, fail] = useState(false);
@@ -41,21 +45,39 @@ function OrderStatus({ token }: { token: string }) {
         controller.signal.addEventListener('abort', cancel);
         const deadline = setTimeout(cancel, 12000);
         try {
-          const res = await fetch(API_BASE + '/pos/qr/receipt-status', {
+          const post = (path: string) => fetch(API_BASE + path, {
             method: 'POST', headers: { ...APP_HEADERS, 'Content-Type': 'application/json' }, credentials: 'omit', cache: 'no-store',
             body: JSON.stringify({ token }), signal: request.signal,
           });
-          if (controller.signal.aborted) return;
-          if (res.status === 404) { invalidate(true); return; }
-          if (!res.ok) throw new Error();
-          const data = await res.json();
-          if (controller.signal.aborted) return;
-          if (!Object.hasOwn(labels, data.status)) throw new Error();
-          fail(false); update(data.status);
-          if (finished(data.status)) return;
+          if (mode.current !== 'tracking') {
+            const response = await post('/pos/qr/receipt');
+            request.signal.throwIfAborted();
+            if (response.status === 404 && mode.current === 'unknown') {
+              mode.current = 'tracking';
+            } else {
+              if (response.status === 404) { invalidate(true); return; }
+              if (!response.ok) throw new Error();
+              const bill = parseReceipt(await response.json());
+              request.signal.throwIfAborted();
+              mode.current = 'receipt';
+              fail(false); show(bill);
+              if (bill.status === 'PAID') return;
+            }
+          }
+          if (mode.current === 'tracking') {
+            const res = await post('/pos/qr/receipt-status');
+            request.signal.throwIfAborted();
+            if (res.status === 404) { invalidate(true); return; }
+            if (!res.ok) throw new Error();
+            const data = await res.json();
+            request.signal.throwIfAborted();
+            if (!Object.hasOwn(labels, data.status)) throw new Error();
+            fail(false); update(data.status);
+            if (finished(data.status)) return;
+          }
         } catch {
           if (controller.signal.aborted) return;
-          fail(true);
+          show(undefined); fail(true);
         } finally {
           clearTimeout(deadline);
           controller.signal.removeEventListener('abort', cancel);
@@ -68,7 +90,15 @@ function OrderStatus({ token }: { token: string }) {
   }, [token, invalid, attempt]);
 
   if (invalid) return <Alert severity="warning">Takip bağlantısı geçersiz veya süresi dolmuş. Fişinizdeki QR kodu kontrol edin.</Alert>;
+  if (receipt) return <>
+    <DigitalReceipt bill={receipt} refresh={() => { show(undefined); retry(n => n + 1); }} />
+    <Stack sx={{ displayPrint: 'none' }} spacing={1}>
+      <Button aria-expanded={track} onClick={() => toggle(!track)}>{track ? 'Takibi gizle' : 'Sipariş takibi'}</Button>
+      {track && <OrderStatus token={token} trackingOnly />}
+    </Stack>
+  </>;
   return <>
+    {status && !trackingOnly && <Typography component="h1" variant="h6">Sipariş takibi</Typography>}
     {status && <OrderProgress status={status} />}
     {!status && !failed && <LinearProgress aria-label="Sipariş durumu alınıyor" />}
     {failed ? <Alert severity="warning" action={<Button onClick={() => { fail(false); retry(n => n + 1); }}>Yenile</Button>}>Durum güncellenemedi. Bağlantınızı kontrol edin.</Alert>
@@ -78,10 +108,13 @@ function OrderStatus({ token }: { token: string }) {
 
 export function OrderTrackingPage() {
   const token = useLocation().hash.slice(1);
-  return <Box component="main" sx={{ display: 'grid', placeItems: 'center', minHeight: 'var(--rp-screen-height, 100dvh)', p: 2 }}>
-    <Paper variant="outlined" sx={{ width: '100%', maxWidth: 460, p: { xs: 3, sm: 4 } }}>
+  return <Box component="main" sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', '@media print': { display: 'block', minHeight: 0, p: 0 }, placeItems: 'center', minHeight: 'var(--rp-screen-height, 100dvh)', p: 2 }}>
+    <Paper variant="outlined" sx={{ minWidth: 0, width: '100%', maxWidth: 460, overflowWrap: 'anywhere', '@media print': {
+        border: 0, p: 0, maxWidth: 'none', bgcolor: 'common.white', color: 'common.black',
+        '& .MuiTypography-root': { color: 'inherit' },
+        '& .MuiDivider-root': { borderColor: 'grey.600' },
+      }, p: { xs: 3, sm: 4 } }}>
       <Stack spacing={3}>
-        <Typography component="h1" variant="h6">Sipariş takibi</Typography>
         <OrderStatus key={token} token={token} />
       </Stack>
     </Paper>

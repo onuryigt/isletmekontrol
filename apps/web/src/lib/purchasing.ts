@@ -7,8 +7,9 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { ApiError } from '../api/client';
 import { useSession } from './session';
-import { STOCK_INVALIDATE, stockQs } from './stock';
+import { type LevelCoverage, STOCK_INVALIDATE, stockQs } from './stock';
 import { numberFormat, t, tx } from '../i18n';
+import { readQuantity } from './numberInput';
 
 export type RequestStatus = 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'ORDERED' | 'CANCELLED';
 export type RequestFilter = RequestStatus | 'OPEN' | 'ALL';
@@ -56,6 +57,10 @@ export interface PurchasingMeta {
   can: { request: boolean; manage: boolean; receive: boolean; prices: boolean };
   /** Tedarikçi fiyat listesi ve kıyaslama (eski sunucuda yok). */
   acceptsSupplierPrices?: boolean;
+  /** Teslimde geri çevirme ve tedarikçi kartı (eski sunucuda yok). */
+  acceptsRejected?: boolean;
+  /** Fatura satırını siparişe bağlama (eski sunucuda yok). */
+  acceptsInvoiceLinks?: boolean;
   /** Siparişi e-postayla gönderme; kapalıysa nedeni kişinin dilinde gelir (eski sunucuda yok). */
   orderMail?: { enabled: boolean; code: string | null; reason: string | null };
 }
@@ -275,7 +280,7 @@ export interface SuggestionGroup {
   belowMinimum: boolean;
 }
 
-export interface SuggestionList {
+export interface SuggestionList extends LevelCoverage {
   warehouse: { id: string; name: string };
   branch: { id: string; name: string };
   today: string;
@@ -308,6 +313,43 @@ export interface ScoreRow {
   grade: 'A' | 'B' | 'C' | 'D' | null;
   /** Puan bildirim eşiğinin altında. */
   belowAlert?: boolean;
+  /** Geri çevrilen / (kabul + geri çevrilen); hiç mal gelmediyse null. */
+  rejectRate?: number | null;
+  rejectedLines?: number;
+  rejectedAmount?: number | null;
+}
+
+export type RejectReason = 'DAMAGED' | 'EXPIRED' | 'WRONG_ITEM' | 'QUALITY' | 'TEMPERATURE' | 'OTHER';
+export const REJECT_REASON_LABEL: Record<RejectReason, string> = {
+  DAMAGED: tx('Hasarlı'),
+  EXPIRED: tx('Tarihi geçmiş ya da kısa'),
+  WRONG_ITEM: tx('Yanlış ürün'),
+  QUALITY: tx('Kalitesi düşük'),
+  TEMPERATURE: tx('Soğuk zincir bozuk'),
+  OTHER: tx('Başka neden'),
+};
+
+export interface SupplierDelivery {
+  id: string;
+  receiptDate: string;
+  order: { id: string; no: string; orderDate: string; expectedDate: string | null };
+  branch: { id: string; name: string };
+  receivedByName: string | null;
+  /** null: siparişte beklenen gün yazılmamış. */
+  late: boolean | null;
+  acceptedLines: number;
+  acceptedAmount: number | null;
+  rejectedAmount: number | null;
+  rejected: { product: { id: string; name: string }; quantity: number; unit: string; reason: RejectReason }[];
+}
+
+export interface SupplierScorecard {
+  range: { from: string; to: string };
+  supplier: { id: string; name: string };
+  scoreAlert?: number | null;
+  card: ScoreRow | null;
+  rejectReasons: { reason: RejectReason; lines: number; amount: number | null }[];
+  deliveries: SupplierDelivery[];
 }
 
 export interface Scorecard {
@@ -501,6 +543,7 @@ export const PURCHASE_INVALIDATE = [
   'purchase-message',
   'purchase-suggestions',
   'purchase-scorecard',
+  'purchase-scorecard-supplier',
   'purchase-summary',
   'supplier-prices',
   'supplier-price-compare',
@@ -520,7 +563,7 @@ function usePurchaseQuery<T>(name: string, path: string, enabled = true, keep = 
 
 type Scope = { businessId?: string; branchId?: string };
 
-export const usePurchasingMeta = () => usePurchaseQuery<PurchasingMeta>('purchasing-meta', '/purchasing/meta');
+export const usePurchasingMeta = (enabled = true) => usePurchaseQuery<PurchasingMeta>('purchasing-meta', '/purchasing/meta', enabled);
 export const usePurchaseRequests = (f: Scope & { status?: RequestFilter }, enabled = true) =>
   usePurchaseQuery<RequestList>('purchase-requests', `/purchasing/requests${stockQs(f)}`, enabled, true);
 export const usePurchaseOrders = (f: Scope & { status?: OrderFilter; supplierId?: string; q?: string; from?: string; to?: string }, enabled = true) =>
@@ -534,6 +577,8 @@ export const useSuggestions = (f: { warehouseId?: string; coverDays?: number }) 
   usePurchaseQuery<SuggestionList>('purchase-suggestions', `/purchasing/suggestions${stockQs(f)}`, !!f.warehouseId);
 export const useScorecard = (f: Scope & { from?: string; to?: string }, enabled = true) =>
   usePurchaseQuery<Scorecard>('purchase-scorecard', `/purchasing/scorecard${stockQs(f)}`, enabled, true);
+export const useSupplierScorecard = (supplierId: string, f: Scope & { from?: string; to?: string }) =>
+  usePurchaseQuery<SupplierScorecard>('purchase-scorecard-supplier', `/purchasing/scorecard/${supplierId}${stockQs(f)}`);
 export const usePurchaseSummary = (f: Scope, enabled = true) => usePurchaseQuery<PurchaseSummary>('purchase-summary', `/purchasing/summary${stockQs(f)}`, enabled, true);
 export const useSupplierPrices = (f: { businessId?: string; supplierId?: string; q?: string; status?: SupplierPriceStatus | 'ALL' }, enabled = true) =>
   usePurchaseQuery<SupplierPriceList>('supplier-prices', `/purchasing/prices${stockQs(f)}`, enabled, true);
@@ -549,14 +594,8 @@ export const usePriceComparison = (f: { businessId?: string; supplierId?: string
  * Nokta binlik ayırıcıdır: "1.500" bin beş yüz mü bir buçuk mu belli olmadığı için geçersiz sayılır.
  */
 export function unitPriceOf(text: string): number | null {
-  let s = text.trim().replace(/\s/g, '');
-  if (s.includes(',')) {
-    if (!/^(\d+|\d{1,3}(\.\d{3})+),\d{1,6}$/.test(s)) return null;
-    s = s.replace(/\./g, '').replace(',', '.');
-  } else if (/^0*[1-9]\d*\.\d{3}$/.test(s)) return null;
-  if (!/^\d+(\.\d{1,6})?$/.test(s)) return null;
-  const kurus = Math.round(Number(s) * 1e6) / 1e4;
-  return kurus > 0 ? kurus : null;
+  const tl = readQuantity(text, 6);
+  return tl ? Math.round(tl * 1e6) / 1e4 : null;
 }
 
 /** 2,2 kuruş → "0,022"; en az iki basamak. */

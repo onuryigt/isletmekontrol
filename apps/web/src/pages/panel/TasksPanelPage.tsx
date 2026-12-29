@@ -4,17 +4,20 @@ import DeleteIcon from '@mui/icons-material/DeleteOutline';
 import EditIcon from '@mui/icons-material/EditOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import {
+  Alert,
   Box,
   Button,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControlLabel,
   Grid,
   IconButton,
   InputAdornment,
   MenuItem,
   Stack,
+  Switch,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
@@ -28,9 +31,10 @@ import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../.
 import { Meter, SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { useDs } from '../../design/ds';
 import { can } from '../../lib/permissions';
-import { useAccountMutation, useBranches, useBranchStaff, useBusinesses, useTaskReviewQueue, useTaskRoles, useTasks, useTaskTemplates } from '../../lib/queries';
+import { useAccountMutation, useBranches, useBranchStaff, useBusinesses, useTaskDay, useTaskReviewQueue, useTaskRoles, useTasks, useTaskTemplates } from '../../lib/queries';
 import { useSharedBranch } from '../../lib/sharedBranch';
 import { useAccess } from '../../lib/session';
+import { isTaskHq, useTaskApprovalQueue } from '../../lib/taskFlow';
 import { Stars, TaskCard } from '../staff/MyTasksPage';
 import { BranchSelect, initialRecordBranch } from './BranchFilter';
 import { Row, SimpleTable } from './SalesInsights';
@@ -93,7 +97,7 @@ export function TasksPanelPage() {
   const navigate = useNavigate();
   const branches = useBranches();
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
-  const [status, setStatus] = useState<'OPEN' | 'DONE' | 'REVIEW' | 'RECURRING'>('OPEN');
+  const [status, setStatus] = useState<'OPEN' | 'DONE' | 'APPROVAL' | 'REVIEW' | 'RECURRING'>('OPEN');
   const [editingRule, setEditingRule] = useState<TaskRecurrence | 'new' | null>(null);
   const [branchId, setBranchId] = useSharedBranch(branches.data);
   const [editing, setEditing] = useState<Task | 'new' | 'urgent' | null>(null);
@@ -117,8 +121,15 @@ export function TasksPanelPage() {
   useEffect(() => {
     if (fromTemplate) setEditing((cur) => cur ?? 'new');
   }, [fromTemplate]);
+  // Merkezin "Onayları aç" bağlantısı doğrudan onay kuyruğunu açar.
+  const wantsApprovals = urlParams.get('durum') === 'onay';
+  useEffect(() => {
+    if (wantsApprovals) setStatus('APPROVAL');
+  }, [wantsApprovals]);
   // Değerlendirme bekleyenler: sekme başlığındaki sayı için her zaman okunur.
   const queue = useTaskReviewQueue({ branchId: branch }, canCreate);
+  // Onay bekleyenler yalnız merkeze gelir; sekme iş varken görünür.
+  const approvals = useTaskApprovalQueue(branch, canCreate && isTaskHq(access));
   const now = new Date();
 
   const liveList = live.data ?? [];
@@ -166,7 +177,7 @@ export function TasksPanelPage() {
         }
       />
       {canCreate && <TaskSubNav current="list" />}
-      {!recurring && status !== 'REVIEW' && !live.isPending && !live.error && (
+      {!recurring && status !== 'REVIEW' && status !== 'APPROVAL' && !live.isPending && !live.error && (
         <Grid container spacing={1.5} sx={{ mb: 2 }}>
           <Grid size={{ xs: 6, md: 3 }}>
             <StatTile label={translate('Açık görev')} value={String(stats.open)} note={stats.noDue ? translate('{noDue} tanesinin son zamanı yok', { noDue: stats.noDue }) : translate('hepsinin son zamanı var')} />
@@ -198,13 +209,14 @@ export function TasksPanelPage() {
         <ToggleButtonGroup exclusive size="small" value={status} onChange={(_, v) => v && setStatus(v)} aria-label={translate('Durum')}>
           <ToggleButton value="OPEN">{live.data ? translate('Açık ({n})', { n: stats.open }) : translate('Açık')}</ToggleButton>
           <ToggleButton value="DONE">{translate('Tamamlanan')}</ToggleButton>
+          {!!(approvals.data?.count || status === 'APPROVAL') && <ToggleButton value="APPROVAL">{translate('Onay bekleyen ({n})', { n: approvals.data?.count ?? 0 })}</ToggleButton>}
           {canCreate && <ToggleButton value="REVIEW">{queue.data ? translate('Değerlendirme bekleyen ({n})', { n: queue.data.summary.pending }) : translate('Değerlendirme bekleyen')}</ToggleButton>}
           {canCreate && <ToggleButton value="RECURRING">{translate('Tekrarlı')}</ToggleButton>}
         </ToggleButtonGroup>
         {(branches.data?.length ?? 0) > 1 && (
           <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel={translate('Bütün şubeler')} />
         )}
-        {!recurring && status !== 'REVIEW' && (
+        {!recurring && status !== 'REVIEW' && status !== 'APPROVAL' && (
           <>
             <TextField select size="small" label={translate('Kime')} value={filter.assignee} onChange={(e) => setFilter({ ...filter, assignee: e.target.value })} sx={{ minWidth: 180 }}>
               <MenuItem value="">{translate('Herkes')}</MenuItem>
@@ -242,6 +254,22 @@ export function TasksPanelPage() {
           editing={editingRule}
           setEditing={setEditingRule}
         />
+      ) : status === 'APPROVAL' ? (
+        approvals.isPending ? (
+          <Loading />
+        ) : approvals.error ? (
+          <ErrorAlert error={approvals.error} onRetry={() => approvals.refetch()} />
+        ) : !approvals.data?.tasks.length ? (
+          <EmptyState title={translate('Onay bekleyen görev yok')} text={translate('Şubelerin onaya gönderdiği görevler burada sıraya girer.')} />
+        ) : (
+          <Grid container spacing={1.5}>
+            {approvals.data.tasks.map((t) => (
+              <Grid key={t.id} size={{ xs: 12, md: 6 }}>
+                <TaskCard task={t} />
+              </Grid>
+            ))}
+          </Grid>
+        )
       ) : status === 'REVIEW' ? (
         <ReviewQueue queue={queue} onReview={setReviewing} />
       ) : status === 'OPEN' ? (
@@ -538,6 +566,17 @@ function TaskDialog(props: {
   const [roleIds, setRoleIds] = useState<string[]>(t?.roleIds ?? []);
   const [target, setTarget] = useState(emptyTarget);
   const [dueAt, setDueAt] = useState(toLocalInput(t?.dueAt ?? null));
+  const [plannedAt, setPlannedAt] = useState(toLocalInput(t?.plannedStartAt ?? null));
+  const [approval, setApproval] = useState(t?.approvalRequired ?? false);
+  const { data: access } = useAccess();
+  // Sunucu merkez onayını ve planlı başlamayı aynı sürümde getirdi.
+  const hq = isTaskHq(access);
+  const features = useTaskDay({ branchId: branchId || undefined }, !t && !!branchId);
+  const supported = t ? t.approvalRequired !== undefined : !!features.data?.acceptsApproval;
+  const canApproval = supported && (t ? !!t.canSetApproval : hq);
+  // Merkez onaylı görevin tanımını yalnız merkez değiştirir; şube kişi ve aciliyet seçer.
+  const locked = !!t?.approvalRequired && !t.canSetApproval;
+  const plannedLate = supported && !!plannedAt && !!dueAt && plannedAt >= dueAt;
   const [checklist, setChecklist] = useState(checklistFrom(t?.checklist ?? tpl0?.items ?? []));
   const [flags, setFlags] = useState({
     photoRequired: t?.photoRequired ?? tpl0?.photoRequired ?? false,
@@ -563,12 +602,16 @@ function TaskDialog(props: {
     setFlags((f) => ({ ...f, photoRequired: f.photoRequired || tpl.photoRequired, noteRequired: f.noteRequired || tpl.noteRequired }));
   }, []);
   const isRole = t?.targetKind === 'ROLE';
-  const invalid = title.trim().length < 2 || !branchId || (!t && targetInvalid(target)) || (isRole && roleIds.length === 0);
+  const invalid = title.trim().length < 2 || !branchId || (!t && targetInvalid(target)) || (isRole && roleIds.length === 0) || plannedLate;
 
   function submit(e: FormEvent) {
     e.preventDefault();
     const due = dueAt ? new Date(dueAt).toISOString() : null;
     if (t) {
+      if (locked) {
+        save.mutate({ ...(isRole ? { roleIds } : { assigneeId: assigneeId || null }), urgent: flags.urgent }, { onSuccess: props.onClose });
+        return;
+      }
       save.mutate(
         {
           title: title.trim(),
@@ -577,6 +620,8 @@ function TaskDialog(props: {
           dueAt: due,
           checklist: parseChecklist(checklist.text, t.checklist, t.checklist.some((i) => i.id) || checklist.photo.length ? checklist.photo : undefined),
           ...flagBody(flags, t.noteRequired !== undefined),
+          ...(supported ? { plannedStartAt: plannedAt ? new Date(plannedAt).toISOString() : null } : {}),
+          ...(canApproval && approval !== !!t.approvalRequired ? { approvalRequired: approval } : {}),
         },
         { onSuccess: props.onClose },
       );
@@ -591,6 +636,8 @@ function TaskDialog(props: {
           checklist: checklistBody(checklist),
           ...flagBody(flags, false),
           ...(templateId ? { templateId } : {}),
+          ...(supported && plannedAt ? { plannedStartAt: new Date(plannedAt).toISOString() } : {}),
+          ...(canApproval && approval ? { approvalRequired: true } : {}),
         },
         { onSuccess: props.onClose },
       );
@@ -612,8 +659,13 @@ function TaskDialog(props: {
             {!t && (
               <BranchField branches={props.branches} businesses={props.businesses} value={branchId} onChange={onBranch} fullWidth required />
             )}
-            <TextInput label={translate('Başlık')} value={title} onValue={setTitle} required autoFocus />
-            <TextInput label={translate('Açıklama')} value={description} onValue={setDescription} multiline minRows={2} />
+            {locked && <Alert severity="info">{translate('Bu görev merkez onaylı. Şubede yalnız kişiyi ve aciliyeti değiştirebilirsiniz.')}</Alert>}
+            {!locked && (
+              <>
+                <TextInput label={translate('Başlık')} value={title} onValue={setTitle} required autoFocus />
+                <TextInput label={translate('Açıklama')} value={description} onValue={setDescription} multiline minRows={2} />
+              </>
+            )}
             {!t ? (
               <TargetFields value={target} onChange={setTarget} staff={staff.data ?? NO_STAFF} roles={roles.data ?? NO_ROLES} urgent={flags.urgent} />
             ) : isRole ? (
@@ -641,14 +693,41 @@ function TaskDialog(props: {
                 ))}
               </TextField>
             )}
-            <TextInput type="datetime-local" label={translate('Son zaman')} value={dueAt} onValue={setDueAt} />
-            <ChecklistFields value={checklist} onChange={setChecklist} library onTemplate={onTemplate} />
+            {locked ? (
+              <FormControlLabel
+                control={<Switch color="error" checked={flags.urgent} onChange={(e) => setFlags({ ...flags, urgent: e.target.checked })} />}
+                label={translate('Acil görev: hedefteki herkese hemen bildir')}
+              />
+            ) : (
+              <>
+                {supported && (
+                  <TextInput
+                    type="datetime-local"
+                    label={translate('Planlanan başlama')}
+                    value={plannedAt}
+                    onValue={setPlannedAt}
+                    error={plannedLate}
+                    helperText={plannedLate ? translate('Başlama, son zamandan önce olmalı.') : translate('Yazarsanız görev takviminde saatiyle görünür.')}
+                  />
+                )}
+                <TextInput type="datetime-local" label={translate('Son zaman')} value={dueAt} onValue={setDueAt} />
+                <ChecklistFields value={checklist} onChange={setChecklist} library onTemplate={onTemplate} />
+              </>
+            )}
             {templateName && (
               <Typography variant="caption" color="text.secondary">
                 "{templateName}{translate('" şablonu uygulandı; maddeleri bu görev için değiştirebilirsiniz.')}
               </Typography>
             )}
-            <FlagFields value={flags} onChange={setFlags} />
+            {!locked && <FlagFields value={flags} onChange={setFlags} />}
+            {canApproval && (
+              <Box>
+                <FormControlLabel control={<Switch checked={approval} onChange={(e) => setApproval(e.target.checked)} />} label={translate('Bitince merkez onaylasın')} />
+                <Typography variant="caption" color="text.secondary" component="p">
+                  {translate('Şube bitirince görev size gelir. Onaylarsınız ya da nedenini yazıp geri gönderirsiniz.')}
+                </Typography>
+              </Box>
+            )}
           </Stack>
         </DialogContent>
         <DialogActions>

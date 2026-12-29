@@ -7,10 +7,12 @@ import { NumberPasteGuard } from './components/NumberPasteGuard';
 import { PlatformViewBanner } from './components/PlatformViewBanner';
 import { ColorModeProvider } from './lib/colorMode';
 import { SessionProvider } from './lib/session';
+import { SharedMutationCache } from './lib/sharedMutations';
 import { AppRoutes } from './routes';
 
 export function makeQueryClient() {
   return new QueryClient({
+    mutationCache: new SharedMutationCache(),
     defaultOptions: {
       queries: {
         retry: (count, err) => !(err instanceof ApiError && err.status >= 400 && err.status < 500) && count < 2,

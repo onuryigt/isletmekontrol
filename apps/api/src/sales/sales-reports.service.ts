@@ -21,13 +21,14 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn, toCsv } from '../reports/csv';
+import { localStamp } from '../reports/local-stamp';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { reportPeriod, ReportPeriod } from '../reports/period';
 import { comparable, currencyCode, CurrencyInfo, moneyHead, MixedCurrencyException, one, resolve, storedCurrencies } from './currency';
 import { ExportTable, SalesListQueryDto, SalesListSort, SalesProductQueryDto, SalesQueryDto, SalesSummaryQueryDto } from './dto';
 import { PAYMENT_LABEL } from './normalized';
 import { DEFAULT_RULES, discountPct, flagsOf } from './suspicious';
-import { flaggedTreats, type TreatTotals } from './treat-sql';
+import { flaggedTreats, LINE_TREAT_VALUE, type TreatTotals } from './treat-sql';
 import { ITEM_UNITS } from './item-units';
 import { t } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
@@ -42,14 +43,6 @@ const LIST_EXPORT_ROWS = 20_000;
 
 /** Sıralama yönü: verilmezse metin sütunlarında artan, diğerlerinde azalan. */
 const listDir = (q: SalesListQueryDto): Prisma.SortOrder => q.dir ?? (q.sort === 'table' || q.sort === 'receipt' ? 'asc' : 'desc');
-
-/** Bir anı şubenin saatiyle "YYYY-AA-GG SS:DD" yazar. */
-function localStamp(d: Date, timeZone: string): string {
-  const p = Object.fromEntries(
-    new Intl.DateTimeFormat('en-GB', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((x) => [x.type, x.value]),
-  );
-  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
-}
 
 /** Para birimi denetimi ile toplamlar aynı anı okumalı: araya kaydedilen satış toplama karışmaz. */
 export const SNAPSHOT = { snapshot: true } as const;
@@ -518,7 +511,7 @@ export class SalesReportsService {
         COALESCE(SUM(rm.waste), 0)::float8 AS waste_value
       FROM sales s
       LEFT JOIN LATERAL (SELECT SUM(${ITEM_UNITS}) AS qty, SUM(i.quantity) FILTER (WHERE i.treat) AS treat_qty,
-        SUM(COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::float8)) FILTER (WHERE i.treat) AS treat_value
+        SUM(${LINE_TREAT_VALUE}) AS treat_value
         FROM sale_items i WHERE i.sale_id = s.id) q ON true
       LEFT JOIN LATERAL (SELECT SUM(r.quantity) FILTER (WHERE NOT r.waste) AS qty, SUM(r.total) FILTER (WHERE NOT r.waste) AS total, SUM(r.total) FILTER (WHERE r.waste) AS waste
         FROM sale_removed_items r WHERE r.sale_id = s.id) rm ON true
@@ -1072,6 +1065,7 @@ export class SalesReportsService {
           inBundle: i.inBundle,
           grossTotal: i.grossTotal,
           discountTotal: i.discountTotal,
+          treatPart: i.treatPart,
           discountName: i.discountName,
           note: i.note,
         })),

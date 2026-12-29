@@ -213,6 +213,25 @@ it('X-08/12 · sunucunun bahşiş önerisi sepet toplamını değiştirmez, kapa
   expect(screen.queryByText('Bahşiş seçenekleri')).toBeNull();
 });
 
+it('tutar biçimindeki bahşiş önerisi ve hazırlama süresi görünür, sepet toplamı değişmez', async () => {
+  const { api, post } = guest();
+  post.mockImplementation(async (path: string) => path !== '/quote' ? {} :
+    { total: 1000, amounts: [1000], tipOptions: { kind: 'AMOUNT', options: [{ value: 2000, amount: 2000 }, { value: 5000, amount: 5000 }], default: 5000 } });
+  render(<GuestMenu menu={{ ...menu, items: menu.items.map((i, n) => n ? i : { ...i, prepMinutes: 12 }) }} api={api} />);
+  expect(screen.getAllByText('Yaklaşık 12 dakikada hazır')).toHaveLength(1);
+  click('Çay · Sepete ekle');
+  fireEvent.click(await screen.findByText('Bahşiş seçenekleri'));
+  expect(screen.getByText(/20,00/)).not.toHaveTextContent('%');
+  expect(screen.getByText(/50,00/)).toHaveTextContent('Önerilen');
+  expect(screen.getByText(/Sepet toplamı/)).toHaveTextContent('10,00');
+});
+
+it('geniş görsel varsa kartın üstünde tek başına görünür, yoksa kare görsel kalır', () => {
+  const items = [{ ...item, imageUrl: '/pos/images/kare.png', wideImageUrl: '/pos/images/genis.png' }, { ...item, id: 'kare', name: 'Kare', imageUrl: '/pos/images/yalniz.png' }];
+  const { container } = render(<GuestMenu menu={{ ...menu, items }} api={guest().api} />);
+  expect([...container.querySelectorAll('article img')].map(i => [i.className, i.getAttribute('src')])).toEqual([
+    ['wide-photo', expect.stringContaining('/pos/images/genis.png')], ['photo', expect.stringContaining('/pos/images/yalniz.png')]]);
+});
 it('X-23/01 · işletme menüsünde şube seçilir, masa siparişi sunulmaz', () => {
   render(<BranchChoices menu={{ name: 'Örnek işletme', branches: [{ name: 'Deneme şubesi', token: 'kod' }] }} />);
   expect(screen.getByRole('link', { name: 'Deneme şubesi' })).toHaveAttribute('href', '#kod');
@@ -293,4 +312,33 @@ it.each([true, false])('QR tekrarlı seçeneklerde grup sınırı, menü bileşe
   await waitFor(() => expect(post).toHaveBeenCalledWith('/quote', expect.objectContaining({
     lines: [expect.objectContaining(child ? { components: [expect.objectContaining({ options })] } : { options })],
   })));
+});
+
+it('çağrı alıcısı yoksa QR menüden aynı işletmenin bildirim ayarına yönlendirir', () => {
+  const save = vi.fn();
+  const p = { items: [], receivers: [], links: [], qr: { calls: false, products: [], start: '00:00', end: '00:00', theme: 'LIGHT', logo: '', cover: '' } } as unknown as Panel;
+  const props = { businessId: 'b&1', save, download: vi.fn(), upload: vi.fn() };
+  const view = render(<MenuSettings p={p} {...props} />);
+  expect(screen.queryByRole('alert')).toBeNull();
+  click('Garson çağırma');
+  const warning = screen.getByRole('alert');
+  expect(warning).toHaveTextContent('Bildirim alan terminaller · Henüz yok');
+  const link = within(warning).getByRole('link', { name: /İşletme geneli.*Garson çağrısı bildirimi alır/ });
+  expect(link).toHaveAttribute('href', '/panel/satis-ekrani/ayarlar?ayar=waiterCalls&isletme=b%261');
+  expect(link).toHaveAttribute('target', '_blank');
+  expect(save).not.toHaveBeenCalled();
+  click('Garson çağırma');
+  expect(screen.queryByRole('alert')).toBeNull();
+  click('Garson çağırma');
+  view.rerender(<MenuSettings p={{ ...p, fallbackReceivers: ['Ön kasa'] }} {...props} />);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByText(/Ön kasa/)).toBeVisible();
+  view.rerender(<MenuSettings p={{ ...p, receivers: ['Mutfak'], fallbackReceivers: ['Ön kasa'] }} {...props} />);
+  expect(screen.getByText(/Ön kasa/)).toBeVisible();
+  expect(screen.getByText(/Mutfak.*Ön kasa/)).toBeVisible();
+  view.rerender(<MenuSettings p={{ ...p, receivers: ['Ana kasa'] }} {...props} />);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByText(/Ana kasa/)).toBeVisible();
+  click('Menüyü kaydet');
+  expect(save).toHaveBeenCalledWith('/menu', expect.objectContaining({ calls: true }));
 });

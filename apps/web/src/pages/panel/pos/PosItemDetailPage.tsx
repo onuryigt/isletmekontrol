@@ -48,7 +48,7 @@ import { ItemBranchSummary } from './BranchMatrix';
 import { useDs } from '../../../design/ds';
 import { fmtDateTime, fmtMoney, fmtNumber } from '../../../lib/format';
 import { can } from '../../../lib/permissions';
-import { conditionList, marginStatus, netPrice, POS_LINKS_INVALIDATE, POS_MENU_INVALIDATE, POS_PATHS, sameConditions, usePosUnits } from '../../../lib/posPanel';
+import { conditionList, firstLimitProblem, type LimitDraft, limitDrafts, limitList, marginStatus, netPrice, POS_LINKS_INVALIDATE, POS_MENU_INVALIDATE, POS_PATHS, sameConditions, usePosOptionGroups, usePosUnits } from '../../../lib/posPanel';
 import { type MenuAdmin, type MenuItem as PosMenuItem, marginText, type PriceChange, taxLabel } from '../../../lib/pos';
 import { SALE_UNIT_LABEL } from '../../../lib/posCatalog';
 import { CATEGORY_KIND_LABEL, categoryPath, fillDays, itemPath, kindOf, useItemSales } from '../../../lib/posD1b';
@@ -57,6 +57,7 @@ import { useAccess, useSession } from '../../../lib/session';
 import { StockLinkDialog } from './StockLinkDialog';
 import { useArchiveConfirm } from './CatalogSettings';
 import { STOCK2_INVALIDATE, STOCK2_PATHS, useRecipe } from '../../../lib/stock2';
+import { RecipeNutritionBox } from '../stock/Nutrition';
 import { RecipeDialog, type RecipeTarget } from '../stock/RecipesPage';
 import { allergenText, BarcodesField, barcodeTaken, courseInheritance, ItemImageField, ScheduledPrices } from './CatalogExtras';
 import { useArchiveUndo } from './CatalogD1b';
@@ -66,7 +67,9 @@ import { type BranchDailyLimit, groupBody, inGroup, limitSummary, parseLimit, us
 import { REPORTS_PATH, useReportGroups } from '../../../lib/salesReports';
 import { OptionGroupLinks, SetSlotLinks, type SlotLink } from './ItemLinks';
 import { BranchPricesDialog, ItemDialog } from './PosCatalogPage';
+import { fieldText } from '../../../lib/itemInfo';
 import { ancestors } from '../../../lib/menuTree';
+import { saleWindowText } from './SaleWindowField';
 import { t } from '../../../i18n';
 
 export function PosItemDetailPage() {
@@ -270,6 +273,8 @@ export function MenuInfoCard({ menu, item, canEdit, onEdit }: { menu: MenuAdmin;
       {line(t('Açıklama'), item.description || t('Yok'))}
       {line(t('Açıklama (diğer diller)'), Object.entries(item.descriptionI18n ?? {}).map(([l, n]) => `${l}: ${n}`).join(', ') || t('Yok'))}
       {line(t('Alerjenler'), allergenText(item.allergens) || t('Belirtilmedi'))}
+      {!!menu.tags?.length && line(t('Etiketler'), menu.tags.filter((x) => item.tagIds?.includes(x.id)).map((x) => x.name).join(', ') || t('Yok'))}
+      {(menu.itemFields ?? []).filter((f) => item.fields?.[f.id]).map((f) => <Box key={f.id}>{line(f.name, fieldText(f.kind, item.fields![f.id]))}</Box>)}
       {line(t('Kalori'), item.calories != null ? `${fmtNumber(item.calories)} kcal` : t('Belirtilmedi'))}
     </SectionCard>
   );
@@ -385,6 +390,7 @@ function InfoCard({ menu, item, onPrices }: { menu: MenuAdmin; item: PosMenuItem
       {row('KDV', taxLabel(item.taxRateBp))}
       {row('Rapor kategorisi', report?.name ?? t('Seçilmedi'))}
       {row(t('Satış birimi'), item.saleUnit === 'LODGING' ? `${SALE_UNIT_LABEL[item.saleUnit]} (gece)` : SALE_UNIT_LABEL[item.saleUnit])}
+      {item.saleWindow && row(t('Satış saatleri'), saleWindowText(item.saleWindow))}
       {item.openPrice && row(t('Açık fiyat'), t('Satış sırasında sorulur'))}
       {row(t('Paket servis fiyatı'), item.deliveryPrices?.map((p) => `${branchName(p.branchId)} · ${fmtMoney(p.price)}`).join(', ') || t('Şube fiyatı geçerli'))}
       {row(t('Diğer diller'), Object.entries(item.nameI18n ?? {}).map(([l, n]) => `${l}: ${n}`).join(', ') || t('Yok'))}
@@ -426,18 +432,23 @@ export function OptionsCard({ businessId, item, canEdit }: { businessId: string;
   const isSet = item.kind === 'SET';
   const [groupIds, setGroupIds] = useState<string[]>(item.optionGroupIds);
   const [conditions, setConditions] = useState<Record<string, string[]>>(item.optionGroupConditions ?? {});
+  const savedLimits = limitDrafts(item.optionGroupLimits);
+  const [limits, setLimits] = useState<Record<string, LimitDraft>>(savedLimits);
+  const groupsQ = usePosOptionGroups(businessId, !isSet && canEdit);
+  const limitsChanged = JSON.stringify(limitList(groupIds, limits)) !== JSON.stringify(limitList(groupIds, savedLimits));
+  const limitErr = firstLimitProblem(groupsQ.data?.groups ?? [], groupIds, limits, groupsQ.data?.itemLimitMax ?? 0);
   const [slots, setSlots] = useState<SlotLink[]>(item.setSlots);
   const [saved, setSaved] = useState(false);
   const save = useAccountMutation(
     (api) =>
       isSet
         ? api.put(`/pos/menu/items/${item.id}/set-slots`, { slots: slots.map((x) => ({ slotId: x.slotId, alternativeGroup: x.alternativeGroup?.trim() || null })) })
-        : api.put(`/pos/menu/items/${item.id}/option-groups`, { groupIds, conditions: conditionList(groupIds, conditions) }),
+        : api.put(`/pos/menu/items/${item.id}/option-groups`, { groupIds, conditions: conditionList(groupIds, conditions), ...(limitsChanged ? { limits: limitList(groupIds, limits) } : {}) }),
     POS_LINKS_INVALIDATE,
   );
   const dirty = isSet
     ? slots.length !== item.setSlots.length || slots.some((x, i) => x.slotId !== item.setSlots[i].slotId || (x.alternativeGroup?.trim() || null) !== (item.setSlots[i].alternativeGroup || null))
-    : groupIds.length !== item.optionGroupIds.length || groupIds.some((g, i) => g !== item.optionGroupIds[i]) || !sameConditions(conditions, item.optionGroupConditions ?? {});
+    : groupIds.length !== item.optionGroupIds.length || groupIds.some((g, i) => g !== item.optionGroupIds[i]) || !sameConditions(conditions, item.optionGroupConditions ?? {}) || limitsChanged;
   const empty = isSet ? slots.length === 0 : groupIds.length === 0;
   return (
     <SectionCard title={isSet ? t('Menü bölümleri') : t('Seçenekler')} subtitle={isSet ? t('Müşterinin menüde seçeceği bölümler, satış ekranındaki sırayla.') : t('Satış ekranında bu ürün eklenirken sorulan seçim grupları (boy, süt, ekstra…), sırayla.')}>
@@ -448,9 +459,9 @@ export function OptionsCard({ businessId, item, canEdit }: { businessId: string;
       )}
       {canEdit ? (
         <>
-          {isSet ? <SetSlotLinks businessId={businessId} value={slots} onChange={setSlots} tried={false} /> : <OptionGroupLinks businessId={businessId} value={groupIds} onChange={setGroupIds} conditions={conditions} onConditions={setConditions} />}
+          {isSet ? <SetSlotLinks businessId={businessId} value={slots} onChange={setSlots} tried={false} /> : <OptionGroupLinks businessId={businessId} value={groupIds} onChange={setGroupIds} conditions={conditions} onConditions={setConditions} limits={limits} onLimits={setLimits} />}
           <Stack direction="row" spacing={1} sx={{ mt: 1.5 }} alignItems="center">
-            <Button variant="contained" disabled={!dirty || save.isPending} onClick={() => { setSaved(false); save.mutate(undefined, { onSuccess: () => setSaved(true) }); }} sx={{ minHeight: 40 }}>
+            <Button variant="contained" disabled={!dirty || !!limitErr || save.isPending} onClick={() => { setSaved(false); save.mutate(undefined, { onSuccess: () => setSaved(true) }); }} sx={{ minHeight: 40 }}>
               {t('Seçenekleri kaydet')}
             </Button>
             {saved && !dirty && (
@@ -554,6 +565,7 @@ export function RecipeCard({ businessId, item, canEdit }: { businessId: string; 
               {t('Birim maliyet ayrıntısı')}
             </Link>
           </Typography>
+          {recipe.data?.nutrition && <RecipeNutritionBox data={recipe.data.nutrition} canEdit={canEdit && !item.archived} />}
         </>
       )}
       {target && <RecipeDialog target={{ ...target, catalog: true }} businessId={businessId} onClose={close} />}

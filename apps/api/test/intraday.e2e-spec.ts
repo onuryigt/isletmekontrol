@@ -13,8 +13,10 @@ import { as, createTestApp, signup, SignedUp, uniqueEmail } from './helpers';
 
 const DAY = 86_400_000;
 const TZ = 'Europe/Istanbul';
+// Dosya gece yarısını aşarak koşarsa günler kaymasın diye tek an kullanılır.
+const STARTED = Date.now();
 const istDay = (back: number) =>
-  new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() - back * DAY));
+  new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(STARTED - back * DAY));
 const ist = (day: string, hm: string) => new Date(`${day}T${hm}:00+03:00`);
 const every = (tl: number) => Array(7).fill(tl);
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -70,6 +72,8 @@ describe('gün içi ciro uyarıları ve bildirim tercihleri', () => {
     app = await createTestApp({ notificationChannels: [new PushChannel(sender)] });
     A = await signup(app, 'Gün İçi Kafe');
     B = await signup(app, 'Başka Kafe');
+    // Satış ekranının bildirim kategorileri bu dosyanın konusu değil.
+    await api(A).put('/modules/POS').send({ enabled: false }).expect(200);
     kadikoyId = (await api(A).post('/branches').send({ businessId: A.businessId, name: 'Kadıköy' }).expect(201)).body.id;
     mgr = await invite('Şube Müdürü', [{ branchId: A.branchId }], 'Müdür Merkez');
     ali = await invite('Personel', [{ branchId: A.branchId }], 'Ali Merkez');

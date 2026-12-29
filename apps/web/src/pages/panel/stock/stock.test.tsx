@@ -36,7 +36,9 @@ describe('stok yardımcıları', () => {
   it('miktar metni sayıya, sayı gösterim birimine çevrilir', () => {
     expect(parseQty('12,5')).toBe(12.5);
     expect(parseQty('1.250,75')).toBe(1250.75);
-    expect(parseQty('2.125')).toBe(2.125);
+    expect(parseQty('2,125')).toBe(2.125);
+    // Noktalı üç hane 2125 mi 2,125 mi belli değil: kaydedilmez.
+    expect(parseQty('2.125')).toBeNull();
     expect(parseQty('0')).toBe(0);
     expect(parseQty('')).toBeNull();
     expect(parseQty('-3')).toBeNull();

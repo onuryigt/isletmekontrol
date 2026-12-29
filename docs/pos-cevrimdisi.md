@@ -1278,6 +1278,8 @@ Kural: kampanya, işlemin sunucuya ulaştığı ana değil **yapıldığı ana**
   kesintide alınan nakit, sonradan düşen tutarla uyuşmazdı. Elle seçilen ve
   kuponla uygulanan kampanyada bu sınır yoktur. Kapatılıp yeniden açılan ya da
   içeriği değiştirilen kampanyanın değişme anı tutulmaz; bu durum sınır dışıdır.
+- **Kişiye özel kampanya:** `autoPromotions` satırında `name` boş gelir. Kasa boş
+  adın yerine "İndirim" yazar.
 - **Kasa saati:** `autoPromotions.serverNow` paketin hazırlandığı sunucu anıdır.
   Kasa, kendi saatiyle arasındaki farkı bununla bulur.
 - Tarih, haftanın günü ve saat aynı andan, şubenin saat diliminde okunur.

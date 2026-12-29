@@ -45,7 +45,7 @@ import { SMS_SENDER, type SmsSender } from '../../phone/sms';
 import type { MenuContentDto } from '../delivery/delivery.dto';
 import { withContent } from './menu-draft';
 import { guestTags, loadItemTags } from './item-tags';
-import { contentOf } from './channel-content';
+import { contentOf, rankIn } from './channel-content';
 import { priceSourceOf, type PriceSource } from './price-source';
 import { cartSuggestions, guestItemState, loadSuggestions, SUGGESTION_LIMIT } from './suggestions';
 import { programAt } from '../../loyalty/loyalty-pool';
@@ -89,7 +89,7 @@ export class QrService {
   /** Menünün yayında olduğunu ve şubenin açık olduğunu doğrular; gel-al siparişi de buradan geçer. */
   async context(tx: Tx, s: MenuScope, term?: TerminalCtx, preview?: MenuContentDto) {
     const { accountId, branchId, tableId } = s;
-    if ((!term && await marketPaused(tx, accountId, branchId, 'QR_MENU')) || !await branchModuleEnabled(tx, accountId, branchId, 'POS')) throw new ForbiddenException('Menü yayında değil.');
+    if ((!term && await marketPaused(tx, accountId, branchId, 'QR_MENU')) || !await branchModuleEnabled(tx, accountId, branchId, 'QR')) throw new ForbiddenException('Menü yayında değil.');
     const account = await tx.account.findUnique({ where: { id: accountId } });
     const modules = await loadModuleState(tx, accountId);
     const branch = await tx.branch.findFirst({ where: { accountId, id: branchId, archivedAt: null, business: { archivedAt: null } }, include: { business: { select: { timezone: true, currency: true, name: true } } } });
@@ -99,7 +99,7 @@ export class QrService {
     if (term && (!qr.kiosk || (await terminalSettings(tx, term.terminalId)).role !== 'KIOSK')) {
       throw new ForbiddenException('Kiosk bu şubede veya terminalde etkin değil.');
     }
-    if (!account || !branch || (!term && !qr.published) || !modules.active.includes('POS') || !modules.active.includes('SALES') ||
+    if (!account || !branch || (!term && !qr.published) || !modules.active.includes('QR') || !modules.active.includes('SALES') ||
       !['ACTIVE', 'TRIAL'].includes(effectiveAccountState(account, new Date()).status)) throw new ForbiddenException('Menü yayında değil.');
     const table = tableId ? await tx.posTable.findFirst({ where: { id: tableId, branchId, archivedAt: null, area: { archivedAt: null } } }) : null;
     if (tableId && !table) throw closed();
@@ -126,7 +126,7 @@ export class QrService {
           settings: { path: ['qr', 'published'], equals: true } },
         select: { branchId: true, branch: { select: { name: true } } }, orderBy: { branch: { name: 'asc' } },
       });
-      const disabled = new Set((await branchBlocks(tx, accountId)).filter(b => b.blocked.includes('POS')).map(b => b.branchId));
+      const disabled = new Set((await branchBlocks(tx, accountId)).filter(b => b.blocked.includes('QR')).map(b => b.branchId));
       const paused = await tx.$queryRaw<{ branchId: string }[]>`SELECT branch_id AS "branchId" FROM market_installations
         WHERE account_id=${accountId}::uuid AND integration_key='QR_MENU' AND NOT enabled`;
       for (const row of paused) disabled.add(row.branchId);
@@ -232,7 +232,8 @@ export class QrService {
           ...(place.names.some((n) => Object.keys(n).length) ? { categoryPathNames: place.names } : {}),
           // M40: kioskta kiosk görseli (varsa), yoksa ürün görseli.
           imageUrl: noImages ? null : content.imageUrl ?? imageUrlOf(term ? (row.kioskImageKey ?? row.imageKey) : row.imageKey),
-          tag: meta?.tag, rank: meta?.rank ?? row.sortOrder,
+          ...(meta?.wideImageUrl && !noImages ? { wideImageUrl: meta.wideImageUrl } : {}),
+          tag: meta?.tag, rank: rankIn(meta, surface, row.sortOrder),
           description: ownText || row.description?.trim() || undefined,
           ...(!ownText && Object.keys(catalogText).length ? { descriptions: catalogText } : {}),
           allergens: ownAllergens || undefined,

@@ -83,6 +83,8 @@ const sozluk: Record<string, string> = {
   "Satış ekranında adisyonu başka masaya taşı": "Am Verkaufsbildschirm einen Bon auf einen anderen Tisch umbuchen",
   "Satış ekranında masaları (adisyonları) birleştir ve birleştirmeyi geri al": "Am Verkaufsbildschirm Tische (Bons) zusammenlegen und dies rückgängig machen",
   "Satış ekranında başkasının adisyonlarını gör ve aç; kapalıysa yalnız kendi adisyonlarını görür": "Auf dem Verkaufsbildschirm Bons anderer Mitarbeiter sehen und öffnen; wenn aus, sind nur die eigenen Bons sichtbar",
+  "Satış ekranında kapanan ve iptal edilen adisyonların geçmişini gör": "Auf dem Verkaufsbildschirm den Verlauf geschlossener und stornierter Bons sehen",
+  "Satış ekranında önceki kasaların kapanan adisyonlarını gör; kapalıysa yalnız açık kasanınkileri görür": "Auf dem Verkaufsbildschirm geschlossene Bons früherer Kassen sehen; wenn aus, sind nur die der offenen Kasse sichtbar",
   "Satış ekranında farklı bölümlerin masalarını (adisyonlarını) birleştir; masa birleştirme yetkisiyle birlikte geçerlidir": "Auf dem Verkaufsbildschirm Tische (Bons) aus verschiedenen Bereichen zusammenführen; gilt nur zusammen mit dem Recht zum Zusammenführen von Tischen",
   "Satış ekranında ürünleri adisyonlar ve masalar arasında taşı": "Am Verkaufsbildschirm Artikel zwischen Bons und Tischen verschieben",
   "Satış ekranında ikram yap": "Am Verkaufsbildschirm Artikel aufs Haus geben",

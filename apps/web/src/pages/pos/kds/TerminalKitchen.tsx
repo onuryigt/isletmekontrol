@@ -3,6 +3,9 @@ import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import { NoteKeyboard } from '../NoteKeyboard';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField } from '@mui/material';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { printRequest } from '../printRequest';
+import { useLanguage } from '../terminalLanguage';
+import { UserError } from '../../../lib/userError';
 import { ApiError } from '../../../api/client';
 import { ErrorAlert } from '../../../components/common';
 import type { Ticket, TicketCommand } from '../../../lib/pos';
@@ -10,7 +13,7 @@ import type { PosSettingsValues } from '../../../lib/posFloor';
 import { Check, Pick, Row, callKinds, names } from '../../panel/pos/KitchenPanel';
 import { ring, useClock } from '../deviceScreen';
 import type { Display } from '../display/CustomerDisplayPage';
-import { lastChange, paymentQr } from '../payment/paymentModel';
+import { lastChange, paymentQr, paymentStatus } from '../payment/paymentModel';
 import { connectLive } from '../liveStream';
 import { newOpId, type PosApi } from '../posApi';
 
@@ -37,9 +40,11 @@ interface Events {
 const Ctx = createContext<Events>({ calls: [], revision: 0, refresh: () => { } });
 export const useStationEvents = () => useContext(Ctx);
 
-export function KitchenEvents({ api, settings, children }: { api: PosApi; settings: PosSettingsValues; children: ReactNode }) {
+export function KitchenEvents({ api, settings, children, currency }: { currency?: string; api: PosApi; settings: PosSettingsValues; children: ReactNode }) {
   const [status, set] = useState<Status>();
   const [calls, list] = useState<Call[]>([]);
+  const [routing, setRouting] = useState<{ api: PosApi; enabled: boolean }>();
+  const receives = routing?.api === api ? routing.enabled : settings.waiterCalls;
   const [notice, tell] = useState('');
   const [ready, setReady] = useState<Record<string, string>>({});
   const [displayId, selectDisplay] = useState('');
@@ -60,14 +65,14 @@ export function KitchenEvents({ api, settings, children }: { api: PosApi; settin
   // Never retain or replay a cart after its SaleScreen has unmounted.
   const saleMounted = useRef(false);
   const idle = () => channel.current?.postMessage(background.current && navigator.onLine
-    ? { ...background.current, mode: 'IDLE', serverNow: new Date().toISOString() } : null);
+    ? { ...background.current, currency, mode: 'IDLE', serverNow: new Date().toISOString() } : null);
   const project = (data: Display | null) => {
     saleMounted.current = !!data;
     if (!data) return idle();
     const options = background.current;
     if (!options || !navigator.onLine) return channel.current?.postMessage(null);
     const state = options.showTicket ? data : { mode: 'IDLE', serverNow: data.serverNow };
-    channel.current?.postMessage({ ...state, ...options });
+    channel.current?.postMessage({ ...state, ...options, currency: data.currency ?? currency });
   };
   useEffect(() => {
     if (!windowKey) return;
@@ -84,7 +89,7 @@ export function KitchenEvents({ api, settings, children }: { api: PosApi; settin
     const timer = setInterval(load, 15000);
     const heartbeat = setInterval(() => { if (!saleMounted.current) idle(); }, 2000);
     return () => { active = false; clearInterval(timer); clearInterval(heartbeat); };
-  }, [windowKey, api]);
+  }, [windowKey, api, currency]);
   const second = () => {
     channel.current?.postMessage(null);
     channel.current?.close();
@@ -99,34 +104,44 @@ export function KitchenEvents({ api, settings, children }: { api: PosApi; settin
     let live = true;
     const load = () => {
       api.kitchenGet<Status>('print/status').then(s => { if (live && s?.printers) set(s); }, () => { if (live) set(undefined); });
-      if (settings.waiterCalls) api.kitchenGet<{ calls: Call[] }>('waiter-calls').then(s => { if (live) list(s.calls ?? []); }, () => { });
+      if (receives) api.kitchenGet<{ calls: Call[] }>('waiter-calls').then(s => { if (live) list(s.calls ?? []); }, () => { });
       else list([]);
     };
     load();
     const timer = setInterval(load, 10000);
     return () => { live = false; clearInterval(timer); };
-  }, [api, settings.waiterCalls, revision]);
-  useEffect(() => connectLive({
-    path: '/pos/terminal-events/stream', headers: api.streamHeaders, fetchImpl: api.streamFetch,
-    onStatus: () => { }, onReconnected: refresh,
-    onEvent: e => {
-      const { data } = e as { data?: { action: string; tableId?: string; tableName: string; courseName: string; errorCode: string } };
-      if (e.type === 'barcode') {
-        const code = (e as { data?: { code: string } }).data?.code;
-        if (code) window.dispatchEvent(new CustomEvent('pos-barkod', { detail: code }));
-        return;
-      }
-      if (e.type === 'waiter_call' && settings.waiterCalls && data?.action === 'CREATED' && settings.waiterCallBell) ring();
-      if (e.type === 'course_ready' && data) {
-        const tableId = data.tableId;
-        if (tableId) setReady(old => ({ ...old, [tableId]: data.courseName }));
-        else tell(data.courseName + ' hazır');
-        if (settings.orderBell) ring();
-      }
-      if (e.type === 'print_failed') tell(data?.errorCode === 'DELIVERY_UNKNOWN' ? 'Teslim belirsiz · Çıktıyı kontrol edin' : 'Fiş basılamadı · ' + data?.errorCode);
-      if (!['hello', 'ping'].includes(e.type)) refresh();
-    },
-  }), [api, settings.waiterCalls, settings.waiterCallBell, settings.orderBell]);
+  }, [api, receives, revision]);
+  useEffect(() => {
+    let enabled = settings.waiterCalls;
+    let bell = settings.waiterCallBell;
+    return connectLive({
+      path: '/pos/terminal-events/stream', headers: api.streamHeaders, fetchImpl: api.streamFetch,
+      onStatus: () => { }, onReconnected: refresh,
+      onEvent: e => {
+        if (e.type === 'hello' || e.type === 'settings') {
+          const prefs = e as { waiterCalls?: boolean; waiterCallBell?: boolean };
+          enabled = prefs.waiterCalls ?? settings.waiterCalls;
+          bell = prefs.waiterCallBell ?? settings.waiterCallBell;
+          setRouting({ api, enabled });
+        }
+        const { data } = e as { data?: { action: string; tableId?: string; tableName: string; courseName: string; errorCode: string } };
+        if (e.type === 'barcode') {
+          const code = (e as { data?: { code: string } }).data?.code;
+          if (code) window.dispatchEvent(new CustomEvent('pos-barkod', { detail: code }));
+          return;
+        }
+        if (e.type === 'waiter_call' && enabled && data?.action === 'CREATED' && bell) ring();
+        if (e.type === 'course_ready' && data) {
+          const tableId = data.tableId;
+          if (tableId) setReady(old => ({ ...old, [tableId]: data.courseName }));
+          else tell(data.courseName + ' hazır');
+          if (settings.orderBell) ring();
+        }
+        if (e.type === 'print_failed') tell(data?.errorCode === 'DELIVERY_UNKNOWN' ? 'Teslim belirsiz · Çıktıyı kontrol edin' : 'Fiş basılamadı · ' + data?.errorCode);
+        if (!['hello', 'ping'].includes(e.type)) refresh();
+      },
+    });
+  }, [api, settings.waiterCalls, settings.waiterCallBell, settings.orderBell]);
   return <Ctx.Provider value={{ api, status, calls, ready, seen, displayError: tell, displayId, selectDisplay, revision, refresh, second, project }}>
     {children}
     <Stack spacing={1} sx={{ position: 'fixed', bottom: 8, left: 8, zIndex: 1250, maxHeight: '33vh', maxWidth: '95vw', overflow: 'auto' }}>
@@ -145,7 +160,7 @@ export function CallBadge({ id }: { id: string }) {
     {call && <Box component="span" sx={{ fontWeight: 700 }}>Çağrı: <span>{call.kindLabel}</span></Box>}</>;
 }
 
-export function useKitchenTicket(api: PosApi, ticket: Ticket | null | undefined, paying: boolean, paid: Ticket | null) {
+export function useKitchenTicket(api: PosApi, ticket: Ticket | null | undefined, paying: boolean, paid: Ticket | null, currency?: string) {
   const events = useStationEvents();
   const [summary, set] = useState<Summary>();
   const id = ticket?.id;
@@ -161,6 +176,7 @@ export function useKitchenTicket(api: PosApi, ticket: Ticket | null | undefined,
   }, [api, id, ticket?.version, events.revision]);
   const mode = paid ? 'DONE' : !ticket ? 'IDLE' : paying ? 'PAYING' : 'CART';
   const t = paid ?? ticket;
+  const last = t?.payments?.filter(p => paymentStatus(p) === 'SUCCESS').at(-1)?.foreign;
   const changeDue = paid ? lastChange(paid) : undefined;
   // Terminal karekodu ilk bekleme bildiriminden sonra aynı adisyon sürümüne yazabilir.
   const qrPayment = mode === 'PAYING' ? t?.payments.filter(p => p.source === 'QR').at(-1) : undefined;
@@ -168,14 +184,16 @@ export function useKitchenTicket(api: PosApi, ticket: Ticket | null | undefined,
   project.current = events.project;
   useEffect(() => {
     const update = () => project.current?.({
-      mode, serverNow: new Date().toISOString(), business: { name: '' }, slides: [], wifi: [], changeDue,
+      mode, currency, serverNow: new Date().toISOString(), business: { name: '' }, slides: [], wifi: [], changeDue,
       qr: paymentQr(qrPayment, Date.now()),
-      cart: t ? { number: t.number, total: t.total, treatTotal: t.treatTotal, remaining: t.remaining ?? Math.max(0, t.total - t.paidTotal), lines: t.lines.map(l => ({ id: l.id, name: l.name, quantity: l.quantity, net: l.netAfterDiscounts ?? l.netTotal ?? l.displayTotal })) } : undefined,
+      cart: t ? {
+        ...(last && { foreign: { code: last.code, amount: last.amount, rate: last.rate } }),
+        number: t.number, total: t.total, treatTotal: t.treatTotal, remaining: t.remaining ?? Math.max(0, t.total - t.paidTotal), lines: t.lines.map(l => ({ id: l.id, name: l.name, quantity: l.quantity, net: l.netAfterDiscounts ?? l.netTotal ?? l.displayTotal })) } : undefined,
     });
     update();
     const timer = setInterval(update, 2000);
     return () => clearInterval(timer);
-  }, [t, mode, qrPayment, changeDue]);
+  }, [t, mode, qrPayment, changeDue, currency]);
   useEffect(() => {
     const timer = setTimeout(() => void api.kitchenPost('customer-display/push', { mode, ticketId: t?.id, displayId: events.displayId || undefined })
       .catch(() => { if (events.displayId) events.displayError?.('Seçili müşteri ekranına ulaşılamadı. Eşlemeyi kontrol edin.'); }), 80);
@@ -186,6 +204,7 @@ export function useKitchenTicket(api: PosApi, ticket: Ticket | null | undefined,
 }
 
 export function KitchenTools({ api, ticket, summary, send, disabled, open, toggle, canReprint = true }: { api: PosApi; ticket?: Ticket | null; summary?: Summary; send: (cmd: TicketCommand) => Promise<Ticket>; disabled: boolean; open: boolean; toggle: (v: boolean) => void; /** POS_REPRINT yoksa "Son fişi bas" gizlenir. */ canReprint?: boolean }) {
+  const { t: tr } = useLanguage();
   const { status, refresh, second, displayId, selectDisplay } = useStationEvents();
   const [displays, setDisplays] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {
@@ -213,11 +232,11 @@ export function KitchenTools({ api, ticket, summary, send, disabled, open, toggl
   const blocked = (f: Failure) => disabled || busy || f.retrying === true || f.errorCode === 'DELIVERY_UNKNOWN' ||
     !hasRevision(f) || handled.get(f.id) === f.revision;
   const printers = status?.printers.filter(p => p.kind === 'PRINTER' && p.deviceType !== 'LABEL');
-  async function act(run: () => Promise<unknown>, text = 'Kaydedildi.') {
+  async function act<T>(run: () => Promise<T>, text: string | ((result: T) => string) = 'Kaydedildi.') {
     if (busy || actionLock.current) return;
     actionLock.current = true;
     block(true); fail(undefined); tell('');
-    try { await run(); tell(text); refresh(); } catch (err) { fail(err); } finally { actionLock.current = false; block(false); }
+    try { const result = await run(); tell(typeof text === 'function' ? text(result) : text); refresh(); } catch (err) { fail(err); } finally { actionLock.current = false; block(false); }
   }
   function recoverPrint(f: Failure, action: 'retry' | 'reroute') {
     const expectedRevision = f.revision;
@@ -236,7 +255,24 @@ export function KitchenTools({ api, ticket, summary, send, disabled, open, toggl
       }
     }, 'Baskı isteği kuyruğa alındı.');
   }
-  const command = (cmd: TicketCommand) => act(async () => { await send(cmd); select([]); });
+  // Hızlı yanıt çift dokunuşu iki baskıya dönüştürmesin. Masa değişince
+  // yeni hesap beklemez, önceki hesaba dönünce koruma sürer.
+  const [recentPrints, setRecentPrints] = useState<ReadonlySet<string>>(new Set());
+  const billKey = 'bill:' + ticket?.id;
+  const holdPrint = (key: string) => {
+    setRecentPrints(keys => new Set(keys).add(key));
+    window.setTimeout(() => setRecentPrints(keys => {
+      const next = new Set(keys);
+      next.delete(key);
+      return next;
+    }), 2000);
+  };
+  const command = (cmd: TicketCommand) => act(async () => {
+    try { await send(cmd); } finally {
+      if (cmd.type === 'PRINT_BILL') holdPrint(billKey);
+    }
+    select([]);
+  });
   const lineIds = selected.filter(id => summary?.lines.some(l => l.lineId === id));
   const hasChild = summary?.lines.some(l => l.parentLineId && lineIds.includes(l.lineId));
   const [dismissed, dismiss] = useState(false);
@@ -244,16 +280,24 @@ export function KitchenTools({ api, ticket, summary, send, disabled, open, toggl
   const askNumber = !dismissed && ticket && summary?.ticketId === ticket.id && summary.callNumberMode === 'MANUAL' && !summary.callNumber;
   const defaultName = printers?.find(p => p.id === status?.billPrinterId)?.name;
   const saveNumber = () => command({ type: 'SET_CALL_NUMBER', callNumber: number.trim() });
-  const request = (kind: string) => act(async () => {
-    const res = await api.kitchenPost<{ noBridge: boolean; error: string }>('print/requests', { kind, clientRequestId: newOpId(), printerId: printerId || undefined, message: kind === 'MESSAGE' ? message : undefined, tableId: ticket?.tableId ?? undefined, ticketId: ticket?.id });
-    if (res.noBridge) throw new Error('Köprü yok. Fiş bekliyor.');
-    if (res.error) throw new Error(res.error);
+  const request = (kind: 'TEST' | 'MESSAGE' | 'REPRINT_BILL') => act(async () => {
+    const reprint = kind === 'REPRINT_BILL';
+    const last = reprint ? (await api.listTickets('RECENT'))[0] : undefined;
+    if (reprint && !last) throw new UserError(tr('Son adisyon bulunamadı.', 'No recent ticket found.'));
+    const result = await printRequest(api, {
+      kind, clientRequestId: newOpId(), printerId: printerId || undefined,
+      ...(last ? { ticketId: last.id } : { message: kind === 'MESSAGE' ? message : undefined, tableId: ticket?.tableId ?? undefined, ticketId: ticket?.id }),
+    }, tr, reprint ? tr('Son fiş kuyruğa alındı.', 'Last receipt queued.') : tr('İş kuyruğa alındı.', 'Job queued.')).finally(() => {
+      // Köprü kapalıyken uyarı gelir ama fiş zaten kuyruğa girmiş olabilir.
+      if (reprint) holdPrint('last');
+    });
     if (kind === 'MESSAGE') write('');
-  }, 'İş kuyruğa alındı.');
+    return result;
+  }, result => result);
   return <>
     <Box data-ticket-secondary><Row>
       <Button variant="outlined" onClick={() => toggle(true)}>Mutfak ve fiş</Button>
-      {ticket && <Button startIcon={<PrintOutlinedIcon />} disabled={busy || disabled} onClick={() => command({ type: 'PRINT_BILL' })}>Hesap yazdır</Button>}
+      {ticket && <Button startIcon={<PrintOutlinedIcon />} disabled={busy || disabled || recentPrints.has(billKey)} onClick={() => command({ type: 'PRINT_BILL' })}>Hesap yazdır</Button>}
       <DrawerShortcut />
     </Row></Box>
     <Row>
@@ -308,12 +352,8 @@ export function KitchenTools({ api, ticket, summary, send, disabled, open, toggl
         </>}
         <Row>
           <Pick label="Yazıcı" empty={defaultName || 'Varsayılan'} value={printerId} options={names(printers)} onChange={pick} />
-          {ticket && <Button disabled={busy || disabled} onClick={() => command({ type: 'PRINT_BILL', printerId: printerId || undefined })}>Hesap fişi</Button>}
-          {canReprint && <Button disabled={busy} onClick={() => act(async () => {
-            const last = (await api.listTickets('RECENT'))[0];
-            if (!last) throw new Error('Son adisyon bulunamadı.');
-            await api.kitchenPost('print/requests', { kind: 'REPRINT_BILL', ticketId: last.id, printerId: printerId || undefined, clientRequestId: newOpId() });
-          }, 'Son fiş kuyruğa alındı.')}>Son fişi bas</Button>}
+          {ticket && <Button disabled={busy || disabled || recentPrints.has(billKey)} onClick={() => command({ type: 'PRINT_BILL', printerId: printerId || undefined })}>Hesap fişi</Button>}
+          {canReprint && <Button disabled={busy || recentPrints.has('last')} onClick={() => request('REPRINT_BILL')}>Son fişi bas</Button>}
           <Button disabled={busy || !printerId} onClick={() => request('TEST')}>Yazıcıyı dene</Button>
         </Row>
         {print?.failures.map(f => <Row key={f.id}>{f.printerName} · {f.errorCode} {f.error}

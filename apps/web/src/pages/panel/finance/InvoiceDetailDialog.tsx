@@ -24,21 +24,24 @@ import {
   Typography,
 } from '@mui/material';
 import { useState } from 'react';
-import { Link as RouterLink } from 'react-router-dom';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
 import { ConfirmDialog, ErrorAlert, Loading } from '../../../components/common';
 import { StatusBadge } from '../../../components/ui';
 import { EBELGE_PATHS, EBELGE_READERS, useIncomingOfInvoice } from '../../../lib/ebelge';
 import { kurusOf, tlInput } from '../../../lib/finance';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
-import { DUE_BADGE, INVOICE_STATUS_BADGE, type InvoiceDetail, isMoneyKind, LEDGER_INVALIDATE, partyPath, qtyInput, useInvoice, useOpenInvoices } from '../../../lib/ledger';
-import { canAny } from '../../../lib/permissions';
+import { ACCOUNTING_BADGE, DUE_BADGE, INVOICE_STATUS_BADGE, type InvoiceDetail, invoicePath, isMoneyKind, LEDGER_INVALIDATE, partyPath, qtyInput, RETURN_BADGE, useInvoice, useOpenInvoices } from '../../../lib/ledger';
+import { can, canAny } from '../../../lib/permissions';
+import { usePurchasingMeta } from '../../../lib/purchasing';
 import { useAccountMutation } from '../../../lib/queries';
 import { hasBranches } from '../../../lib/businessModel';
 import { useAccess } from '../../../lib/session';
 import { Documents, MoneyField } from './common';
 import { ApproveInvoiceDialog } from './ApproveInvoiceDialog';
 import { InvoiceFormDialog } from './InvoiceFormDialog';
+import { InvoiceLinksDialog } from './InvoiceLinksDialog';
+import { InvoiceReturnDialog, LinkReturnDialog } from './InvoiceReturnDialogs';
 import { InvoiceDisputePanel } from './PartyDisputesTab';
 import { DocumentPdfButton, type LedgerBranch, MoveBranchDialog, moveTargets, NUM, ReasonDialog, TagChips } from './ledgerCommon';
 import { type Cari2Fields, closingOf, discountOf } from './settlementDiscount';
@@ -106,7 +109,7 @@ function AllocationsDialog({ invoice, onClose }: { invoice: InvoiceDetail; onClo
   );
 }
 
-const Row = ({ k, v }: { k: string; v: React.ReactNode }) => (
+const Row = ({ k, v }: { k: React.ReactNode; v: React.ReactNode }) => (
   <Stack direction="row" justifyContent="space-between" spacing={2} sx={{ py: 0.25 }}>
     <Typography variant="body2" color="text.secondary">
       {k}
@@ -123,15 +126,29 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
   const [editing, setEditing] = useState(false);
   const [allocating, setAllocating] = useState(false);
   const [moving, setMoving] = useState(false);
+  const [linking, setLinking] = useState(false);
+  const [returning, setReturning] = useState(false);
+  const [returnLink, setReturnLink] = useState<'link' | 'unlink' | null>(null);
+  const [unmarking, setUnmarking] = useState(false);
+  const navigate = useNavigate();
+  const unlink = useAccountMutation((api) => api.delete(`/finance/invoices/${id}/return-of`), LEDGER_INVALIDATE);
+  const unmark = useAccountMutation((api, v: { businessId: string; reason: string }) => api.post('/accounting/journal/unmark', { businessId: v.businessId, invoiceIds: [id], reason: v.reason }), [...LEDGER_INVALIDATE, 'accounting-journal', 'accounting-batches']);
   const move = useAccountMutation((api, v: { branchId: string; reason: string }) => api.post(`/finance/invoices/${id}/move-branch`, v), LEDGER_INVALIDATE);
-  const run = useAccountMutation((api, v: { action: Action; reason?: string; ack?: boolean }) => {
+  const run = useAccountMutation((api, v: { action: Action; reason?: string; body?: object }) => {
     if (v.action === 'delete') return api.delete(`/finance/invoices/${id}`);
-    return api.post(`/finance/invoices/${id}/${v.action}`, v.reason ? { reason: v.reason } : v.ack ? { acknowledgePriceDeviation: true } : {});
+    return api.post(`/finance/invoices/${id}/${v.action}`, v.reason ? { reason: v.reason } : (v.body ?? {}));
   }, LEDGER_INVALIDATE);
   const inv = query.data;
   const { data: myAccess } = useAccess();
   // e-Faturadan aktarılan alış faturasında kaynak e-Fatura (55. aşama).
   const source = useIncomingOfInvoice(inv?.kind === 'PURCHASE' && canAny(myAccess, EBELGE_READERS) ? inv.id : undefined);
+  // Kalemi siparişe bağlama satın alma yetkisi ister; iade ve şubeler arası fatura siparişe bağlanmaz.
+  const orderable = inv?.kind === 'PURCHASE' && !inv.isReturn && inv.partyType === 'SUPPLIER' && inv.lines.length > 0 && !['CANCELLED', 'REJECTED'].includes(inv.status);
+  const purchasing = usePurchasingMeta(orderable && myAccess?.modules?.STOCK !== false && can(myAccess, 'STOCK_MANAGE'));
+  // İade bağını onaysız belgede giren, onaylı belgede onaylayan değiştirir.
+  const canLink = !!inv?.returnLink && inv.status !== 'CANCELLED' && can(myAccess, inv.status === 'APPROVED' ? 'INVOICE_APPROVE' : 'INVOICE_CREATE');
+  // Onaysız belge zaten geçmez; "geçmedi" yalnız onaylı belgede bilgi verir.
+  const acc = inv?.accounting && (inv.status === 'APPROVED' || inv.accounting.state !== 'NONE') ? inv.accounting : null;
   const done = (a: Action) => () => {
     setAction(null);
     if (a === 'delete') onClose();
@@ -160,6 +177,7 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
               <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
                 <StatusBadge status={INVOICE_STATUS_BADGE[inv.status]} label={inv.statusLabel} />
                 {inv.dueState !== 'NONE' && <StatusBadge status={DUE_BADGE[inv.dueState]} label={inv.dueStateLabel} />}
+                {inv.returnState && RETURN_BADGE[inv.returnState] && <StatusBadge status="info" label={translate(RETURN_BADGE[inv.returnState]!)} />}
                 <TagChips tags={inv.tags} />
               </Stack>
               {inv.status === 'REJECTED' && inv.decisionReason && <Alert severity="warning">{translate('Reddedildi: {neden}. Düzeltip yeniden onaya gönderebilirsiniz.', { neden: inv.decisionReason })}</Alert>}
@@ -183,6 +201,22 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
                 <Row k={translate('Belge tarihi')} v={fmtDate(inv.documentDate)} />
                 {inv.dueDate && <Row k={translate('Vade')} v={`${fmtDate(inv.dueDate)}${inv.daysLeft !== null ? (inv.daysLeft < 0 ? translate(' ({n} gün geçti)', { n: -inv.daysLeft }) : translate(' ({n} gün kaldı)', { n: inv.daysLeft })) : ''}`} />}
                 {inv.paymentMethodLabel && <Row k={translate('Ödeme şekli')} v={inv.paymentMethodLabel} />}
+                {inv.returnOf && (
+                  <Row
+                    k={translate('Asıl fatura')}
+                    v={
+                      <Link component={RouterLink} to={invoicePath(inv.returnOf.id)} underline="hover">
+                        {inv.returnOf.documentNo} · {fmtDate(inv.returnOf.documentDate)}
+                      </Link>
+                    }
+                  />
+                )}
+                {acc && (
+                  <Row
+                    k={translate('Muhasebe')}
+                    v={`${translate(ACCOUNTING_BADGE[acc.state].label)}${acc.exportedAt ? ` · ${[fmtDateTime(acc.exportedAt), acc.exportedByName].filter(Boolean).join(', ')}` : ''}`}
+                  />
+                )}
                 {inv.description && <Row k={translate('Açıklama')} v={inv.description} />}
                 {source.data?.incoming && (
                   <Row
@@ -218,6 +252,11 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
                                 {[l.vatIncluded ? translate('KDV dahil fiyat') : null, l.discount ? translate('iskonto {tutar}', { tutar: fmtMoney(l.discount) }) : null, l.otv ? translate('ÖTV {tutar}', { tutar: fmtMoney(l.otv) }) : null].filter(Boolean).join(' · ')}
                               </Typography>
                             )}
+                            {(!!l.withheld || !!l.exemptionCode) && (
+                              <Typography variant="caption" color="text.secondary" component="div">
+                                {[l.withheld ? translate('Tevkifat {oran}/10 (kod {kod}): {tutar}', { oran: l.withholdingRate ?? '–', kod: l.withholdingCode ?? '–', tutar: fmtMoney(l.withheld) }) : null, l.exemptionCode ? translate('KDV istisna kodu {kod}', { kod: l.exemptionCode }) : null].filter(Boolean).join(' · ')}
+                              </Typography>
+                            )}
                             <TagChips tags={l.tags} />
                           </TableCell>
                           <TableCell align="right" sx={NUM}>
@@ -247,10 +286,11 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
                 {inv.vatBreakdown.map((b) => (
                   <Row key={b.rate} k={translate('KDV %{oran} (matrah {matrah})', { oran: b.rate, matrah: fmtMoney(b.base) })} v={fmtMoney(b.vat)} />
                 ))}
+                {!!inv.withheldVat && <Row k={translate('Tevkif edilen KDV')} v={fmtMoney(-inv.withheldVat)} />}
                 {inv.rounding !== 0 && <Row k={translate('Yuvarlama farkı')} v={fmtMoney(inv.rounding)} />}
                 <Divider sx={{ my: 0.5 }} />
                 <Stack direction="row" justifyContent="space-between">
-                  <Typography sx={{ fontWeight: 700 }}>{money ? (inv.kind === 'COLLECTION' ? translate('Tahsil edilen') : translate('Ödenen')) : translate('Genel toplam')}</Typography>
+                  <Typography sx={{ fontWeight: 700 }}>{money ? (inv.kind === 'COLLECTION' ? translate('Tahsil edilen') : translate('Ödenen')) : inv.withheldVat ? translate('Ödenecek tutar') : translate('Genel toplam')}</Typography>
                   <Typography sx={{ ...NUM, fontWeight: 700 }}>{fmtMoney(inv.grandTotal)}</Typography>
                 </Stack>
                 {money && discount > 0 && (
@@ -263,6 +303,7 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
                 {inv.open !== null && (
                   <>
                     <Row k={translate('Kapanan|tutar')} v={fmtMoney(inv.paid ?? 0)} />
+                    {!!inv.returned && <Row k={translate('İade edilen')} v={fmtMoney(inv.returned)} />}
                     <Row k={translate('Açık tutar')} v={fmtMoney(inv.open)} />
                     {inv.pendingPayments > 0 && <Row k={translate('Onay bekleyen ödemelerde')} v={fmtMoney(inv.pendingPayments)} />}
                   </>
@@ -288,6 +329,28 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
                 </Alert>
               )}
 
+              {!!inv.returnSummary?.returns.length && (
+                <Box role="region" aria-label={translate('İadeler')}>
+                  <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+                    {translate('İadeler')}
+                  </Typography>
+                  {inv.returnSummary.returns.map((r) => (
+                    <Row
+                      key={r.id}
+                      k={
+                        <>
+                          <Link component={RouterLink} to={invoicePath(r.id)} underline="hover">
+                            {r.documentNo}
+                          </Link>
+                          {` · ${fmtDate(r.documentDate)} · ${r.statusLabel}`}
+                        </>
+                      }
+                      v={fmtMoney(r.grandTotal)}
+                    />
+                  ))}
+                  <Row k={translate('Daha iade edilebilir')} v={fmtMoney(inv.returnSummary.remainingTotal)} />
+                </Box>
+              )}
               {inv.payments.length > 0 && (
                 <Box>
                   <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
@@ -309,7 +372,7 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
                 </Box>
               )}
 
-              {(inv.kind === 'SALES' || inv.kind === 'PURCHASE') && inv.partyId && <InvoiceDisputePanel invoiceId={inv.id} invoiceTotal={inv.grandTotal} />}
+              {(inv.kind === 'SALES' || inv.kind === 'PURCHASE') && (inv.partyId || inv.partyType === 'BRANCH') && <InvoiceDisputePanel invoiceId={inv.id} invoiceTotal={inv.grandTotal} internal={inv.partyType === 'BRANCH'} />}
 
               <Documents ownerType="INVOICE" ownerId={inv.id} documents={inv.documents} canManage={inv.can.edit || inv.can.approve || inv.can.unapprove} />
 
@@ -338,6 +401,11 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
           )}
           {inv?.can.unapprove && <Button onClick={() => setAction('unapprove')}>{translate('Onayı kaldır')}</Button>}
           {inv?.can.allocate && inv.status === 'APPROVED' && <Button onClick={() => setAllocating(true)}>{translate('Eşlemeyi düzenle')}</Button>}
+          {orderable && purchasing.data?.acceptsInvoiceLinks && <Button onClick={() => setLinking(true)}>{translate('Siparişe bağla')}</Button>}
+          {inv?.can.return && <Button onClick={() => setReturning(true)}>{translate('İade aç')}</Button>}
+          {canLink && inv.returnLink === 'UNLINKED' && <Button onClick={() => setReturnLink('link')}>{translate('Asıl faturaya bağla')}</Button>}
+          {canLink && inv.returnLink === 'LINKED' && <Button onClick={() => setReturnLink('unlink')}>{translate('İade bağını kaldır')}</Button>}
+          {acc && acc.state !== 'NONE' && can(myAccess, 'FINANCE_MANAGE') && <Button onClick={() => setUnmarking(true)}>{translate('Muhasebe işaretini kaldır')}</Button>}
           {canMove && <Button onClick={() => setMoving(true)}>{translate('Şubeye taşı')}</Button>}
           {inv && <DocumentPdfButton invoiceId={inv.id} documentNo={inv.documentNo} />}
           <Box sx={{ flex: 1 }} />
@@ -361,6 +429,47 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
         </DialogActions>
       </Dialog>
 
+      {inv && returning && (
+        <InvoiceReturnDialog
+          invoiceId={inv.id}
+          documentNo={inv.documentNo}
+          onClose={() => setReturning(false)}
+          onCreated={(created) => {
+            setReturning(false);
+            navigate(invoicePath(created));
+          }}
+        />
+      )}
+      {inv && returnLink === 'link' && <LinkReturnDialog invoice={inv} onClose={() => setReturnLink(null)} />}
+      <ConfirmDialog
+        open={returnLink === 'unlink'}
+        title={translate('İade bağı kaldırılsın mı?')}
+        text={translate('İade belgesi kalır; tutarı artık asıl faturanın açık tutarından düşülmez.')}
+        confirmLabel={translate('İade bağını kaldır')}
+        busy={unlink.isPending}
+        error={unlink.error}
+        onConfirm={() => unlink.mutate(undefined, { onSuccess: () => setReturnLink(null) })}
+        onClose={() => {
+          unlink.reset();
+          setReturnLink(null);
+        }}
+      />
+      {inv && unmarking && (
+        <ReasonDialog
+          open
+          title={translate('Muhasebe işareti kaldırılsın mı?')}
+          text={translate('Belge muhasebeye geçmemiş sayılır ve yeni belgeler dosyasına yeniden girer. Muhasebe programındaki fiş silinmez.')}
+          confirmLabel={translate('Muhasebe işaretini kaldır')}
+          busy={unmark.isPending}
+          error={unmark.error}
+          onConfirm={(reason) => unmark.mutate({ businessId: inv.businessId, reason }, { onSuccess: () => setUnmarking(false) })}
+          onClose={() => {
+            unmark.reset();
+            setUnmarking(false);
+          }}
+        />
+      )}
+      {inv && linking && <InvoiceLinksDialog invoiceId={inv.id} documentNo={inv.documentNo} onClose={() => setLinking(false)} />}
       {inv && (
         <>
           <ConfirmDialog
@@ -378,9 +487,17 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
             invoiceId={inv.id}
             purchase={inv.kind === 'PURCHASE' && !inv.isReturn}
             text={`${inv.partyName} · ${fmtMoney(inv.grandTotal)}. ${inv.effects.join(' ')}`}
+            openOrders={inv.openOrderWarning}
+            agreement={inv.agreementWarnings}
             busy={run.isPending}
             error={run.error}
-            onConfirm={(ack) => run.mutate({ action: 'approve', ack }, { onSuccess: done('approve') })}
+            onConfirm={(ack, confirmOpenOrder, confirmAgreementPrice) =>
+              run.mutate(
+                { action: 'approve', body: { ...(ack ? { acknowledgePriceDeviation: true } : {}), ...(inv.openOrderWarning !== undefined ? { confirmOpenOrder } : {}), ...(inv.agreementWarnings !== undefined ? { confirmAgreementPrice } : {}) } },
+                // Pencere açıkken sipariş verildiyse ya da anlaşma değiştiyse sunucu sorar; güncel liste getirilir.
+                { onSuccess: done('approve'), onError: () => void query.refetch() },
+              )
+            }
             onClose={closeAction}
           />
           <ConfirmDialog

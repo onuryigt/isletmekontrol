@@ -3,9 +3,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { createPosDb } from '../offline/idb';
 import { HubLink } from '../offline/hub/link';
+import type { StateBroadcast } from '../offline/hub/protocol';
+import { HUB_KEYS } from '../offline/hub/channel';
 import { PrintReviews } from '../offline/printReview';
 import { ITEM_TOST, pkg } from '../offlineTestKit';
-import { ANA, adisyon, kes, kesinKayit, uyarilar, anaKasayiKes, bekle, bekleyeniAc, nakitAl, nakitPenceresi, odemeler, type Sahne, sahne, UCUNCU, IKINCI, KART, istek, gonder, ayir } from '../twoTillTestKit';
+import { ANA, adisyon, kes, kesinKayit, uyarilar, anaKasayiKes, bekle, bekleyeniAc, nakitAl, nakitPenceresi, odemeler, type Sahne, sahne, kartSahnesi, UCUNCU, IKINCI, KART, istek, gonder, ayir } from '../twoTillTestKit';
 
 vi.setConfig({ testTimeout: 120_000 });
 const UZUN = { timeout: 30_000 };
@@ -249,7 +251,7 @@ it('tek kasada kart kaydı ve sorgu yanıtı kaybolduğunda ilk anahtar yeniden 
 });
 
 it('kart penceresi açıkken internet kesilirse bağlantı kurulduğunda ana kasa yeni nakdi durdurur', async () => {
-  s = await sahne({ ikinci: true });
+  s = await kartSahnesi();
   const id = crypto.randomUUID();
   await s.srv.fetchImpl('/api/pos/tickets', { method: 'POST', body: JSON.stringify({ id, clientOpId: crypto.randomUUID() }) });
   s.srv.otherDevice(id, { type: 'ADD_ITEM', menuItemId: ITEM_TOST, quantity: 1 });
@@ -338,8 +340,28 @@ it('reddedilen ayırma için gelen iptal bildirimi bir kez kayda alınır ve yen
   expect(await odemeler(s.ana)).toEqual([]);
 });
 
+it('ana kasadan ilk kart bağlantısı alınmadan ikinci kasada harici çekim başlatılmaz', async () => {
+  const ready = vi.spyOn(HubLink.prototype, 'onlineHoldReady', 'get').mockReturnValue(false);
+  try {
+    s = await sahne({ ikinci: true });
+    const id = crypto.randomUUID();
+    await s.srv.fetchImpl('/api/pos/tickets', { method: 'POST', body: JSON.stringify({ id, clientOpId: crypto.randomUUID() }) });
+    s.srv.otherDevice(id, { type: 'ADD_ITEM', menuItemId: ITEM_TOST, quantity: 1 });
+    const second = s.ikinci!;
+    await bekleyeniAc(second, '₺60,00');
+    const card = await second.q.findByRole('button', { name: 'Kredi kartı ile öde' });
+    await waitFor(() => expect(card).toBeEnabled(), UZUN);
+    fireEvent.click(card);
+    await waitFor(() => expect(uyarilar(second).join(' ')).toMatch(/Kart çekmeyin/i), UZUN);
+    expect(second.q.queryByRole('dialog', { name: 'Kredi kartı ile ödeme' })).toBeNull();
+    expect(s.srv.paymentsByOp.size).toBe(0);
+  } finally {
+    ready.mockRestore();
+  }
+});
+
 it.each([true, false])('iki kasa çevrimiçiyken ikinci kasanın belirsiz çekimi ana kasada tekrar tahsilatı engeller (önceden açık: %s)', async opened => {
-  s = await sahne({ ikinci: true });
+  s = await kartSahnesi();
   const id = crypto.randomUUID();
   await s.srv.fetchImpl('/api/pos/tickets', { method: 'POST', body: JSON.stringify({ id, clientOpId: crypto.randomUUID() }) });
   s.srv.otherDevice(id, { type: 'ADD_ITEM', menuItemId: ITEM_TOST, quantity: 1 });
@@ -604,3 +626,54 @@ it('ana kasa onay anında giderse henüz gönderilmemiş kart çekimi beklemeden
     expect(s.srv.tickets.get(id)?.paidTotal).toBe(6000);
   } finally { link.mockRestore(); db.close(); }
 });
+
+it.each([
+  [false, false, false], [true, false, false], [false, true, false], [true, true, false],
+  [false, true, true], [true, true, true],
+])(
+  'ana kasa kapalı, internet var: ikinci kasada kart kontrolü (özel düğme: %s, kesinti sonrası: %s, bekleyen: %s)', async (custom, outage, pending) => {
+    const scene = await kartSahnesi(custom ? [{ name: 'Banka kartı', steps: [{ type: 'PAY', paymentMethodId: KART }] }] : undefined);
+    s = scene;
+    const id = crypto.randomUUID();
+    await s.srv.fetchImpl('/api/pos/tickets', { method: 'POST', body: JSON.stringify({ id, clientOpId: crypto.randomUUID() }) });
+    s.srv.otherDevice(id, { type: 'ADD_ITEM', menuItemId: ITEM_TOST, quantity: 1 });
+    const k = s.ikinci!;
+    await bekleyeniAc(k, '₺60,00');
+    if (outage) {
+      await kes(s);
+      await waitFor(() => expect(scene.client.route).toBe('hub'), UZUN);
+    }
+    s.ana.kapat();
+    // Sanal aktarım da son yayını tekrar tekrar canlı göstermesin.
+    localStorage.removeItem(HUB_KEYS.state);
+    // Son yayında bu hesabın işlemi varsa, ana kasaya ulaşmadan çekim başlatma.
+    if (pending) {
+      // Belleği doğrudan değiştirmek yerine son yayını ikinci kasaya gerçekten ulaştır.
+      const previous: StateBroadcast = JSON.parse(localStorage.getItem(HUB_KEYS.relayState)!);
+      const unsettled = [{ ticketId: id, opId: crypto.randomUUID() }];
+      const latest = { ...previous, version: previous.version + 1, hub: { ...previous.hub, unsettled } };
+      localStorage.setItem(HUB_KEYS.relayState, JSON.stringify(latest));
+      await waitFor(() => expect(scene.client.mirror.hub?.unsettled).toEqual(unsettled), UZUN);
+      // Önceki tam yayın gecikmeli gelse de bu işlem hâlâ bekliyor.
+      localStorage.setItem(HUB_KEYS.relayState, JSON.stringify(previous));
+    }
+    s.srv.net.down = false;
+    s.ileri(120_000);
+    await waitFor(() => expect(scene.client.snapshot().directCard).toBe(true), UZUN);
+    fireEvent.click(await k.q.findByRole('button', { name: 'Ödeme ekranı' }));
+    const kart = (await k.q.findAllByRole('button', { name: custom ? 'Banka kartı' : /^Kredi kartı/ })).at(-1)!;
+    await waitFor(() => expect(kart).toBeEnabled(), UZUN);
+    fireEvent.click(kart);
+    if (pending) {
+      await waitFor(() => expect(uyarilar(k).join(' ')).toMatch(/ödeme geçmişini kontrol edin/i), UZUN);
+      expect(k.q.queryByRole('button', { name: /Cihazda onaylandı/ })).toBeNull();
+      expect(s.srv.paymentsByOp.size).toBe(0);
+      return;
+    }
+    const confirm = await k.q.findByRole('button', { name: /Cihazda onaylandı/ }, UZUN);
+    expect(s.srv.paymentsByOp.size).toBe(0);
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(s.srv.tickets.get(id)?.paidTotal).toBe(6000), UZUN);
+    expect(s.srv.paymentsByOp.size).toBe(1);
+  });

@@ -18,3 +18,14 @@ Sunucu hazır, ekran yapılmadı. İzin bugünkü bütün satış rollerinde aç
 - Hazır rol seçenekleri (Barista, Şef, Garson, Kasiyer) bu izinle gelir. İzin role kendiliğinden eklenmez; elle kurulan rolde kapalıysa kişi yalnız kendi adisyonlarını görür.
 - Kesinti sırasında masa listesi cihazdaki son kopyadan gelir. Ekran, kopyadaki `hidden` kartı yine açmamalıdır; başka kişi giriş yapınca kopyayı kendi izniyle süzmelidir.
 - Müşteri kartındaki sipariş geçmişi bu izinle süzülmez.
+
+## Kapanan adisyonlar
+
+Sunucu hazır, ekran yapılmadı. İki izin de bugünkü bütün satış rollerinde açıktır; kapatılmadıkça hiçbir şey değişmez.
+
+- `POS_VIEW_CLOSED_TICKETS`: ödenmiş ve iptal adisyonların geçmişi. Kasada `can.viewClosedTickets`. Kapalıysa `GET /pos/receipts` ve `GET /pos/tickets?view=RECENT` boş gelir; ekran geçmiş sekmesini hiç göstermemelidir.
+- `POS_VIEW_PAST_TICKETS`: önceki kasaların adisyonları. Kasada `can.viewPastTickets`. Kapalıysa yalnız açık kasanın açılışından sonra kapananlar gelir; açık kasa yoksa süren iş gününde kapananlar. Özet toplam da yalnız onlarındır; ekran tarih seçimini gizlemelidir. Şubede birden çok kasa açıksa en eski açılış geçerlidir.
+- `GET /pos/receipts/:id`: gizli adisyonda 403 `POS_TICKET_CLOSED_HIDDEN`.
+- `POS_VIEW_ALL_TICKETS` ile birlikte geçerlidir: ikisi de kapalıysa kişi kendi kapattıklarını da görmez; yalnız `POS_VIEW_ALL_TICKETS` kapalıysa geçmişte kendi adisyonlarını görür.
+- Açık adisyonlar, ödeme alma ve kimliğiyle okuma (`GET /pos/tickets/:id`) etkilenmez: kasa az önce kapattığı adisyonun sonucunu okuyup fişini basar. Fişi yeniden basma, iade ve yeniden açma kendi izinleriyle sınırlanır.
+- Kasada saklanan geçmiş kopyası varsa kişi değişince bu iki izinle süzülmelidir.

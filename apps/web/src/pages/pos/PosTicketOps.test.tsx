@@ -151,6 +151,7 @@ function opsServer(
     campaignFor?: Record<string, ManualPromotion[]>;
     /** POS-4b: kalem işlemleri sunucusu (geri alma önerileri, UNDO_REMOVE/UNDO_MOVE, kişi başı servis, çoklu fiyat). */
     kalem?: boolean;
+    ignoreGuests?: boolean;
     /** UNDO_* komutuna verilecek hata kodu. */
     undoError?: string;
   } = {},
@@ -270,10 +271,12 @@ function opsServer(
           const g = b.guestCount ?? t.guestCount;
           if (!g) return bad(400, { code: 'POS_GUEST_COUNT_REQUIRED', message: 'Kişi başı servis ücreti için kişi sayısını girin.' });
           next.guestCount = g;
+          if (b.guests && !opts.ignoreGuests) next.guests = b.guests;
         }
         next.serviceCharge = { type: 'PERCENT', value: 1000, amount: 0, guestCountMissing: false };
         break;
       case 'SET_INFO':
+        if (b.guests) next.guests = b.guests;
         if (b.guestCount !== undefined) next.guestCount = b.guestCount;
         next.needsGuestCount = false;
         break;
@@ -1267,6 +1270,44 @@ describe('kalem işlemleri ekleri (POS-4b)', () => {
     expect(await screen.findByRole('heading', { name: 'Masa 1 · #41' })).toBeInTheDocument();
   });
 
+  it('kişi dağılımı eksik kuver uyarısından girilir', async () => {
+    const cfg = cfgOf();
+    Object.assign(cfg.settings, { guestMix: 'CHILD' });
+    const ops = baseOps({ policy: { ...baseOps().policy, serviceChargeType: 'PER_GUEST', serviceChargeValue: 1500 }, serviceChargeNeedsGuestCount: true });
+    const srv = opsServer({ cfg, kalem: true, ops });
+    srv.tickets['tk-1'] = { ...srv.tickets['tk-1'], guestCount: null, needsGuestCount: true };
+    await openTable1(renderPos(srv.routes));
+    await userEvent.click(screen.getByRole('button', { name: 'Kişi sayısını gir' }));
+    const dlg = within(await screen.findByRole('dialog', { name: 'Kişi sayısı' }));
+    await userEvent.click(dlg.getByLabelText('Kadın artır'));
+    await userEvent.click(dlg.getByLabelText('Çocuk artır'));
+    await userEvent.click(dlg.getByText('Kaydet'));
+    await waitFor(() => expect(srv.cmds.find(c => c.body.type === 'SET_INFO')?.body)
+      .toMatchObject({ guestCount: 2, guests: { women: 1, men: 0, children: 1 } }));
+  });
+
+  it.each([false, true])('kişi dağılımı ve kişi başı servis çift basışta tek komutla işlenir (eski sunucu %s)', async ignoreGuests => {
+    const cfg = cfgOf();
+    Object.assign(cfg.settings, { guestMix: 'CHILD' });
+    const ops = baseOps({ policy: { ...baseOps().policy, serviceChargeType: 'PER_GUEST', serviceChargeValue: 1500 }, serviceChargeNeedsGuestCount: true });
+    const srv = opsServer({ cfg, kalem: true, ops, ignoreGuests });
+    srv.tickets['tk-1'] = { ...srv.tickets['tk-1'], guestCount: null };
+    await openTable1(renderPos(srv.routes));
+    await userEvent.keyboard('{F6}');
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Adisyon işlemleri' })).getByRole('menuitem', { name: /^Servis ücreti uygula/ }));
+    const dlg = within(await screen.findByRole('dialog', { name: 'Kişi sayısı' }));
+    await userEvent.click(dlg.getByLabelText('Erkek artır'));
+    await userEvent.click(dlg.getByLabelText('Çocuk artır'));
+    const apply = dlg.getByText('Servis ücretini uygula');
+    fireEvent.click(apply);
+    fireEvent.click(apply);
+    await screen.findByText(ignoreGuests ? /Kişi dağılımı doğrulanamadı/ : 'Servis ücreti uygulandı (2 kişi).');
+    expect(srv.cmds.filter(c => ['SERVICE_CHARGE', 'SET_INFO'].includes(c.body.type)).map(c => c.body)).toMatchObject([
+      { type: 'SERVICE_CHARGE', serviceCharge: 'APPLY', guestCount: 2, guests: { women: 0, men: 1, children: 1 } },
+    ]);
+    if (ignoreGuests) expect(screen.queryByText(/Servis ücreti uygulandı/)).toBeNull();
+  });
+
   it('kişi başı servis: kişi sayısı yoksa tuş takımıyla sorulur ve SERVICE_CHARGE guestCount ile gider; needsGuestCount uyarısından kişi sayısı girilir', async () => {
     const ops = baseOps({ policy: { ...baseOps().policy, serviceChargeType: 'PER_GUEST', serviceChargeValue: 1500 }, serviceChargeNeedsGuestCount: true });
     const srv = opsServer({ kalem: true, ops });
@@ -1489,4 +1530,66 @@ describe('toplu kalem', () => {
     fireEvent.click(screen.getByRole('button', { name: 'İndirimi kaldır' }));
     await waitFor(() => expect(commands).toEqual([{ type: 'REMOVE_DISCOUNT', lineIds: ['a', 'b'] }]));
   });
+});
+
+describe('adisyon işlem para birimi', () => {
+  function openWithCurrency(currency: string) {
+    const srv = opsServer({ kalem: true, ops: baseOps(), lines: [line({ quantity: 2 }),
+      line({ id: 'l-tost', menuItemId: ITEM_TOST, name: 'Tost', unitPrice: 6000 })] });
+    const api = renderPos({ ...srv.routes, 'GET /pos/menu/terminal': { ...pkg, terminal: { ...terminal, currency } } });
+    return openTable1(api);
+  }
+
+  it('avro menüde işlem ve indirim tutarı aynı birimde kalır', async () => {
+    await openWithCurrency('EUR');
+    await openLineTools('Çay');
+    await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
+    const menu = await screen.findByRole('dialog', { name: 'Çay' });
+    expect.soft(menu).toHaveTextContent('€30,00');
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'İndirim' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Çay: indirim' });
+    await userEvent.click(within(dlg).getByRole('tab', { name: 'Tutar' }));
+    const pad = within(dlg).getByRole('group', { name: 'Tutar tuş takımı' });
+    await userEvent.click(within(pad).getByRole('button', { name: '5' }));
+    expect(dlg).toHaveTextContent('EUR');
+    expect(dlg).not.toHaveTextContent('₺');
+    expect(within(dlg).getByLabelText('İndirim tutarı')).toHaveTextContent('−€5,00');
+    expect(within(dlg).getByLabelText('Yeni tutar')).toHaveTextContent('€25,00');
+  });
+
+  it('dolar menüde çoklu fiyat listesi ve giriş alanı liraya dönmez', async () => {
+    await openWithCurrency('USD');
+    await userEvent.keyboard('{F6}');
+    const menu = await screen.findByRole('dialog', { name: 'Adisyon işlemleri' });
+    expect.soft(menu).toHaveTextContent('$90,00');
+    await userEvent.click(within(menu).getByRole('menuitem', { name: /^Fiyat değiştir \(çoklu\)/ }));
+    const dlg = await screen.findByRole('dialog', { name: 'Fiyat değiştir (çoklu)' });
+    expect(dlg).toHaveTextContent('$15,00');
+    expect(dlg).toHaveTextContent('USD');
+    expect(dlg).not.toHaveTextContent('₺');
+  });
+});
+
+it('salon para birimi masa menüsü, hedef liste ve birleşim özetinde korunur', async () => {
+  const srv = opsServer();
+  const eur = { ...terminal, currency: 'EUR' };
+  renderPos({ ...srv.routes, 'GET /pos/terminal': { ...srv.routes['GET /pos/terminal'] as TerminalHome, terminal: eur }, 'GET /pos/menu/terminal': { ...pkg, terminal: eur } });
+  fireEvent.contextMenu(await screen.findByRole('button', { name: /^Masa 1, Açık/ }));
+  const menu = await screen.findByRole('dialog', { name: 'Salon · Masa 1' });
+  expect.soft(menu).toHaveTextContent('€30,00');
+  await userEvent.click(within(menu).getByRole('menuitem', { name: /^Masa birleştir/ }));
+  const pick = await screen.findByRole('dialog', { name: 'Hangi adisyonla birleştirilsin?' });
+  const target = await within(pick).findByRole('button', { name: /^Masa 2, Açık/ });
+  expect.soft(target).toHaveAccessibleName(/€60,00/);
+  await userEvent.click(target);
+  expect(await screen.findByTestId('merge-summary')).toHaveTextContent('€90,00');
+});
+
+it('salon para birimi yönetici eşiğinde ve rol sınırında da korunur', async () => {
+  const { approvalHint } = await import('../../lib/posTicketOps');
+  const ops = baseOps({ rules: [{ action: 'DISCOUNT', threshold: 5000 }], limit: {
+    maxDiscountPercent: null, maxDiscountAmount: 2000, maxTreatDaily: null,
+    maxVoidCountDaily: null, maxVoidAmountDaily: null, maxPriceDropPercent: null } });
+  expect.soft(approvalHint(ops, 'DISCOUNT', 6000, undefined, 'EUR')).toContain('€50,00');
+  expect(approvalHint(ops, 'DISCOUNT', 3000, undefined, 'USD')).toContain('$20,00');
 });

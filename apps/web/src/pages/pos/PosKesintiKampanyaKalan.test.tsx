@@ -15,7 +15,7 @@ const NEDEN = /Hesap tutarı doğrulanamadı\. Bağlantı gelene kadar ödeme al
 
 
 /** Kuralları bağlantı varken öğrenen kasada, internet kesikken satılan ilk Tost (₺60,00). */
-async function ilkSatis(usage: { usageLimit: number | null; used: number | null; startsAt?: string }) {
+async function ilkSatis(usage: { usageLimit: number | null; used: number | null; startsAt?: string; requireCustomer?: boolean; name?: string }) {
   const srv = offlineServer({ replay: true, ops: terminalOps({ autoPromotions: autoPromotions(autoPromo({ scope: 'TICKET', ...usage })) }) });
   renderPos(srv, { signedIn: true });
   const tost = await screen.findByRole('button', { name: /^Tost, ₺/ }, slow);
@@ -43,6 +43,14 @@ async function nakitAl(srv: Awaited<ReturnType<typeof ilkSatis>>, tutar: string)
 
 it('ortak hakkı olan kampanya kesintide düşer, nakit indirimsiz tutarla alınır', async () => {
   const srv = await ilkSatis({ usageLimit: 1, used: 0 });
+  expect(await nakitAl(srv, '₺60,00')).toMatchObject({ amount: 6000, expectedRemaining: 6000 });
+}, 60_000);
+
+it('kesintide üye doğrulanamıyorsa özel kampanya adı başka adisyonda görünmez', async () => {
+  // Terminalde üye listesi yok. Sunucu kişiye özel kampanyayı ortak sınır ve müşteri şartıyla yollar.
+  const srv = await ilkSatis({ usageLimit: 1_000_000_000, used: 0, requireCustomer: true, name: 'Örnek Üye Özel' });
+  await screen.findByText('İndirim: bağlantı yokken uygulanmaz', undefined, slow);
+  expect(screen.queryAllByText(/Örnek Üye Özel/)).toHaveLength(0);
   expect(await nakitAl(srv, '₺60,00')).toMatchObject({ amount: 6000, expectedRemaining: 6000 });
 }, 60_000);
 

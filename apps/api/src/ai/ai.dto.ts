@@ -59,7 +59,7 @@ export class AttachmentDto {
 /** Saklanan metinler kaydedilemeyen karaktere karşı `assertAskable` içinde denetlenir: yanıt alanı kodla söyler. */
 export class AskDto {
   @IsOptional() @IsUUID() conversationId?: string;
-  @Transform(trim) @IsString() @Length(1, 2000, { message: 'Soru 1 ile 2000 karakter arasında olmalı.' }) text!: string;
+  @Transform(trim) @IsString() @Length(1, 8000, { message: 'Soru 1 ile 8000 karakter arasında olmalı.' }) text!: string;
   /** Hazır soru anahtarı (ör. late_today); verilirse metin eşlemesi yapılmaz. */
   @IsOptional() @IsString() @MaxLength(40) tool?: string;
   /** "auto" ya da model anahtarı. */
@@ -86,7 +86,7 @@ export class RetryRunDto {
 /** Dosyaya sorunun en yüksek tutarı: dosyanın kendisi gelmez. */
 export class QuoteFileDto {
   /** Uzunluk ve karakter denetimi `normalizeQuestion` içinde (satır sonları tekleştikten sonra). */
-  @IsString() @MaxLength(20_000, { message: 'Soru 1 ile 2000 karakter arasında olmalı.' }) text!: string;
+  @IsString() @MaxLength(20_000, { message: 'Soru 1 ile 8000 karakter arasında olmalı.' }) text!: string;
   @IsString() @Length(1, 100) mimeType!: string;
   @IsInt() @Min(1) @Max(2_147_483_647) size!: number;
   /** PDF'in sayfa sayısı; verilmezse izin verilen en çok sayfa sayılır. */
@@ -107,7 +107,7 @@ export class RetryFileRunDto {
 
 /** Fotoğraf ya da PDF ile yeni soru (multipart; dosya alanı `file`). */
 export class StartFileRunDto extends RetryFileRunDto {
-  @IsString() @MaxLength(20_000, { message: 'Soru 1 ile 2000 karakter arasında olmalı.' }) text!: string;
+  @IsString() @MaxLength(20_000, { message: 'Soru 1 ile 8000 karakter arasında olmalı.' }) text!: string;
   @IsOptional() @IsUUID() conversationId?: string;
   @IsOptional() @Transform(trim) @IsString() @Length(1, 120) @Storable() fileName?: string;
 }
@@ -203,6 +203,8 @@ export class ReportCommentDto {
   @IsString() @MaxLength(40) slug!: string;
   @IsObject() params!: Record<string, unknown>;
   @IsOptional() @IsString() @MaxLength(60) @Storable() model?: string;
+  /** Yanıtı kaybolan istek aynı kimlikle yinelenir; ikinci kez kredi harcanmaz. */
+  @IsOptional() @IsUUID() clientRequestId?: string;
 }
 
 export class RateMessageDto {

@@ -96,6 +96,11 @@ describe('rezervasyon', () => {
     await app?.close();
   });
 
+  it('satış ekranı oturtmayı yalnız rezervasyon ve satış yetkisi olana açar', async () => {
+    const can = async (t: Client_) => (await t.get('/pos/terminal/settings').expect(200)).body.can.reservation;
+    expect([await can(L()), await can(M()), await can(W())]).toEqual([true, true, false]);
+  });
+
   describe('masa çakışması', () => {
     it('aynı masa kesişen saatte ikinci kez verilmez; bitişik saat ve başka masa verilir', async () => {
       const first = await create({ tableIds: [T.M1, T.M2] });

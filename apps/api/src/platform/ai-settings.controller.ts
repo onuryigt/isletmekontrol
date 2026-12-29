@@ -2,7 +2,7 @@ import { normalizeBaseUrl, compatibleRequest } from './ai-compatible';
 import { builtins, customIds, providers, isCustom, type AiProvider, textModelCode } from './ai-model';
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Header, HttpCode, Inject, NotFoundException, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsObject, IsArray, IsBoolean, IsIn, IsInt, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsObject, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { grantExtra, setupBalance } from '../ai/setup-wallet';
 import { creditPeriod } from '../ai/credits';
 import { BILLING_PRICING } from '../billing/branch-limit';
@@ -12,12 +12,15 @@ import { RateLimit } from '../common/rate-limit';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { loadModuleState } from '../modules/module-state';
 import { openConnectionSecret, sealConnectionSecret, secretHint } from '../pos-hub/secret';
-import { envPlatformKey, onboardingPlatformKeys, type PanelKeys } from '../ai/platform-key';
+import { envPlatformKey, onboardingPlatformKeys, panelChanged, type PanelKeys } from '../ai/platform-key';
+import { OwnKeyClient, OwnKeyError } from '../ai/own-key/providers';
+import { egressClosed } from '../common/demo-egress';
+import { suggestedCredits } from './ai-prices';
 import { CurrentPlatformAdmin, PlatformOnly, type PlatformActor } from './decorators';
 import { platformAudit } from './platform-audit';
 
 const context = 'platform:onboarding:v1';
-type Feature = 'guide'|'extract'|'style';
+type Feature = 'guide'|'extract'|'style'|'assistant';
 const defaults = [
   ['guide','gpt-4.1-mini','GPT-4.1 mini',1], ['guide','gpt-4.1','GPT-4.1',3],
   ['extract','gpt-4.1-mini','GPT-4.1 mini',4], ['extract','gpt-4.1','GPT-4.1',10],
@@ -36,16 +39,19 @@ const names: Record<typeof builtins[number], RegExp> = {
   claude: /^claude-[a-zA-Z0-9][a-zA-Z0-9_.-]*$/,
   gemini: /^gemini-[a-zA-Z0-9][a-zA-Z0-9_.-]*$/,
 };
+// Listede görünen ama metin sorusuna yanıt veremeyen modeller.
+const notText = /(?:audio|realtime|transcribe|tts|image|instruct|search|embedding|codex|chat-latest)/;
 const looksSecret = /(?:sk-|AIza|AQ\.)[\w-]{15,}/i;
 class Price {
   @IsString() @Length(1,64) id!:string;
-  @IsIn(['guide','extract','style']) feature!:Feature;
-  @IsInt() @Min(1) @Max(10000) credits!:number;
+  @IsIn(['guide','extract','style','assistant']) feature!:Feature;
+  // Asistanda kullanıma göre düşen kredinin çarpanı, ötekilerde işlem başına sabit kredi.
+  @IsNumber({maxDecimalPlaces:1}) @Min(0.5) @Max(10000) credits!:number;
   @IsBoolean() enabled!:boolean;
   @ValidateIf((_,v)=>v!==undefined) @IsIn(providers) provider?:AiProvider;
   @ValidateIf((_,v)=>v!==undefined) @IsString() @Length(1,80) @Matches(/^[^<>\p{Cc}\p{Cf}]+$/u) label?:string;
 }
-type StoredPrice = Price & {providerEnabled?:boolean;providerName?:string;providerRevision?:number};
+type StoredPrice = Price & {serviceEnabled?:boolean;providerEnabled?:boolean;providerName?:string;providerRevision?:number};
 type Row = { managed:boolean; sealed:string|null; enabled:boolean; offers:StoredPrice[]; revision:number };
 class ProviderInput {
   @ValidateIf((_,v)=>v!==undefined) @IsString() @Length(1,48) name?:string;
@@ -69,6 +75,9 @@ class TestProvider {
   @ValidateIf((_,v)=>v!==undefined) @IsIn(providers) provider?: AiProvider;
   @ValidateIf((_,v)=>v!==undefined) @IsString() @Length(1,64) model?: string;
 }
+class ListModels {
+  @IsIn(builtins) provider!: typeof builtins[number];
+}
 class Grant {
   @IsUUID() requestId!:string;
   @IsInt() @Min(1) @Max(100000) amount!:number;
@@ -91,6 +100,8 @@ function validateModels(models:Price[]) {
   if(!models.length || defaults.some(([feature,id])=>!offers.some(m=>m.feature===feature && m.id===id && m.provider==='openai')))
     throw new BadRequestException('Varsayılan modelleri koruyun. Kullanmadıklarınızı kapatabilirsiniz.');
   for(const m of offers) {
+    if(m.feature==='assistant' ? m.credits>100 || !Number.isInteger(m.credits*2) || isCustom(m.provider) : !Number.isInteger(m.credits))
+      throw new BadRequestException(m.feature==='assistant' ? 'Asistan için hazır sağlayıcılardan bir model ve en çok 100 kredi çarpanı seçin.' : 'Kredi tutarı tam sayı olmalı.');
     const valid = m.feature==='style'
       ? m.provider==='openai' && defaults.some(d=>d[0]==='style' && d[1]===m.id)
       : isCustom(m.provider) ? textModelCode.test(m.id) : names[m.provider].test(m.id);
@@ -130,7 +141,7 @@ function unpack(sealed:string|null): Credentials {
 export async function platformAiOffers(tx:Tx){
   await tx.$queryRaw`SELECT pg_advisory_xact_lock_shared(110725, 1)::text`;
   const [row]=await tx.$queryRaw<{prices:StoredPrice[]|null}[]>`SELECT onboarding_ai_prices() AS prices`;
-  return row?.prices ? catalog(row.prices).filter(p=>p.enabled&&p.providerEnabled)
+  return row?.prices ? catalog(row.prices).filter(p=>p.enabled&&p.providerEnabled&&p.feature!=='assistant')
     .map(({providerEnabled:_,...offer})=>offer) : [];
 }
 // Omit provider only for readiness checks. A request for an explicit provider
@@ -164,6 +175,20 @@ export async function platformPanelKeys(tx:Tx):Promise<PanelKeys|null>{
     return {managed:true,keys:Object.fromEntries(builtins.flatMap(id=>values[id]?[[id,{key:values[id]!.key,enabled:values[id]!.enabled}]]:[]))};
   } catch {return null}
 }
+/**
+ * Müşterinin asistanda seçebileceği modeller: HQ'da açık, sağlayıcısı ve hizmeti
+ * açık olanlar. Katalog bütün hesaplarda aynıdır; fiyat işlevi yalnız bir hesap
+ * bağlamı ister, bu yüzden hiçbir hesaba ait olmayan sıfır kimlikle okunur.
+ */
+export const CATALOG_CONTEXT = {accountId:'00000000-0000-0000-0000-000000000000'};
+export type AssistantOffer = {provider:typeof builtins[number];id:string;label:string;multiplier:number};
+export async function platformAssistantOffers(tx:Tx):Promise<AssistantOffer[]>{
+  const [row]=await tx.$queryRaw<{prices:StoredPrice[]|null}[]>`SELECT onboarding_ai_prices() AS prices`;
+  const open=(row?.prices ?? []).filter(p=>p.feature==='assistant'&&p.serviceEnabled);
+  if(!open.length) return [];
+  return catalog(open).flatMap(p=>p.enabled&&p.providerEnabled&&!isCustom(p.provider)
+    ? [{provider:p.provider,id:p.id,label:p.label,multiplier:p.credits}] : []);
+}
 export async function platformAiKey(tx:Tx,branchId:string,provider?:AiProvider){
   return (await platformAiConnection(tx,branchId,provider))?.key;
 }
@@ -195,8 +220,11 @@ async function describe(tx:Tx){
     return {model,provider,revision,code,createdAt};
   });
   const primary=details.find(p=>p.enabled)??details.find(p=>p.configured);
+  const models=catalog(row.offers);
   return {configured:!!primary,enabled:!!primary?.enabled&&(row.managed?row.enabled:process.env.POS_ONBOARDING_AI_ENABLED==='true'),
-    source:primary?.source??'none',hint:primary?.hint??null,models:catalog(row.offers).map(({providerEnabled:_,providerName,providerRevision,...m})=>m),
+    source:primary?.source??'none',hint:primary?.hint??null,models:models.map(({providerEnabled:_,providerName,providerRevision,...m})=>m),
+    // Ayrı alan: `models` olduğu gibi geri kaydedilebilmeli.
+    suggestions:Object.fromEntries(models.flatMap(m=>{const s=m.provider==='openai'&&m.feature!=='style'?suggestedCredits(m.id):null;return s?[[m.id,s]]:[]})),
     providers:details,revision:row.revision,recentChecks};
 }
 
@@ -256,7 +284,12 @@ function updateKeys(body: Settings, previous: Credentials): Credentials {
   return result;
 }
 
+const hosts: Record<typeof builtins[number], string> = {
+  openai:'api.openai.com', claude:'api.anthropic.com', gemini:'generativelanguage.googleapis.com',
+};
 async function checkProvider(id:AiProvider,key:string,model:string,baseUrl?:string) {
+  // Dışarıya kapalı kurulumda doğru anahtar da yanıt alamaz: "anahtar yanlış" sanılmasın.
+  if(isCustom(id) ? !!baseUrl && egressClosed(new URL(baseUrl).hostname) : egressClosed(hosts[id])) return 'CLOSED';
   if(isCustom(id)){
     if(!baseUrl) return 'MISSING_KEY';
     try{
@@ -320,15 +353,15 @@ export class PlatformAiController {
     });
   }
   @Put('ai-settings') @PlatformOnly('ADMIN') @Header('Cache-Control','no-store')
-  save(@CurrentPlatformAdmin() actor:PlatformActor,@Body() body:Settings){
-    return this.db.run(actor,async tx=>{
+  async save(@CurrentPlatformAdmin() actor:PlatformActor,@Body() body:Settings){
+    const saved=await this.db.run(actor,async tx=>{
       const {row,values}=await current(tx,true);
       if(row.revision!==body.revision)throw new ConflictException('Ayarlar değişti. Sayfayı yenileyin.');
       const next:Credentials=updateKeys(body,values);
       const prices=validateModels(body.models).map(m=>{
         const item=next[m.provider];
         if(isCustom(m.provider) && !item) throw new BadRequestException('Kaldırılan bağlantının modellerini de kaldırın.');
-        return {...m,providerEnabled:!!item?.enabled,
+        return {...m,providerEnabled:!!item?.enabled,serviceEnabled:body.enabled,
           ...(isCustom(m.provider)?{providerName:item?.name,providerRevision:row.revision+1}:{})};
       });
       if(body.enabled&&!prices.some(m=>m.enabled&&m.providerEnabled))
@@ -343,17 +376,42 @@ export class PlatformAiController {
       }});
       return describe(tx);
     });
+    await panelChanged();
+    return saved;
   }
   @Delete('ai-settings') @PlatformOnly('ADMIN') @Header('Cache-Control','no-store')
-  remove(@CurrentPlatformAdmin() actor:PlatformActor){
-    return this.db.run(actor,async tx=>{
+  async remove(@CurrentPlatformAdmin() actor:PlatformActor){
+    const saved=await this.db.run(actor,async tx=>{
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(110725, 1)::text`;
       await tx.$executeRaw`UPDATE platform_ai_settings SET managed=true,enabled=false,sealed=NULL,hint=NULL,
-        offers=COALESCE((SELECT jsonb_agg(m) FROM jsonb_array_elements(offers) AS m
+        offers=COALESCE((SELECT jsonb_agg(m||'{"serviceEnabled":false}'::jsonb) FROM jsonb_array_elements(offers) AS m
           WHERE coalesce(m->>'provider','openai') NOT LIKE 'custom%'),'[]'::jsonb),revision=revision+1 WHERE id=1`;
       await platformAudit(tx,actor.userId,{action:'ai.removed'});
       return describe(tx);
     });
+    await panelChanged();
+    return saved;
+  }
+  /** Kayıtlı anahtarın eriştiği güncel modeller; model kimliği elle aranmasın. */
+  @Post('ai-settings/models') @HttpCode(200) @PlatformOnly('ADMIN') @Header('Cache-Control','no-store')
+  @RateLimit({name:'platform-ai-models',limit:10,windowSec:60,by:['user']})
+  async models(@CurrentPlatformAdmin() actor:PlatformActor,@Body() {provider}:ListModels){
+    const key=await this.db.run(actor,async tx=>{
+      const {values}=await current(tx);
+      await platformAudit(tx,actor.userId,{action:'ai.models_listed',meta:{provider}});
+      return values[provider]?.key;
+    });
+    const none=(code:string)=>({ok:false,code,models:[]});
+    if(!key) return none('MISSING_KEY');
+    if(egressClosed(hosts[provider])) return none('CLOSED');
+    try {
+      const ids=await new OwnKeyClient(provider,key,'').listModels();
+      return {ok:true,code:'OK',models:ids.filter(id=>id.length<=64&&names[provider].test(id)&&!notText.test(id))
+        .map(id=>({id,suggested:provider==='openai'?suggestedCredits(id):null}))};
+    } catch(e) {
+      const code=e instanceof OwnKeyError?e.code:'';
+      return none(code==='INVALID_KEY'?'AUTH':code==='RATE_LIMITED'?'RATE_LIMIT':code==='UNREACHABLE'?'NETWORK':code==='EMPTY_RESPONSE'?'INVALID_RESPONSE':'PROVIDER');
+    }
   }
   @Post('ai-settings/test') @HttpCode(200) @PlatformOnly('ADMIN') @Header('Cache-Control','no-store')
   @RateLimit({name:'platform-ai-test',limit:4,windowSec:60,by:['user']})

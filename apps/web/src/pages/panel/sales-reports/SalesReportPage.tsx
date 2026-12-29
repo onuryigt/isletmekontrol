@@ -8,7 +8,11 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import VisibilityIcon from '@mui/icons-material/VisibilityOutlined';
 import TourIcon from '@mui/icons-material/TourOutlined';
 import { startTour } from '../../../components/shell/events';
+import { ActiveFilters, amountText, type Setter } from './ActiveFilters';
+import { BranchFilters } from './BranchFilters';
+import { ColumnsButton } from './ColumnsButton';
 import { ReportCalendar } from './ReportCalendar';
+import { ReportComment } from './ReportComment';
 import PrintIcon from '@mui/icons-material/Print';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import PercentIcon from '@mui/icons-material/Percent';
@@ -46,6 +50,7 @@ import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'rea
 
 import { saveBlob } from '../../../lib/download';
 import { BackgroundExportButton } from '../report-delivery/BackgroundExportButton';
+import { SubscribeReportButton } from '../report-delivery/SubscribeReportButton';
 import { useAccess, useSession } from '../../../lib/session';
 import { ReportComparison, ReportSelection } from './ReportComparison';
 import { BarChart } from '../../../components/charts/BarChart';
@@ -56,6 +61,7 @@ import { fmtDate } from '../../../lib/format';
 import { isMixedCurrency } from '../../../components/MixedCurrencyNotice';
 import { useBranches, useBusinesses } from '../../../lib/queries';
 import {
+  BRANCH_FILTERS,
   BUCKETS,
   type CatalogEntry,
   cellsForCurrency,
@@ -73,6 +79,7 @@ import {
   type ReportCol,
   type ReportLink,
   type ReportOptions,
+  branchSignalIds,
   reportQs,
   type ReportRow,
   type SalesReport,
@@ -85,19 +92,32 @@ import {
   useSalesReport,
   useSalesReportCatalog,
   useSalesReportOptions,
+  visibleColumns,
+  withColumns,
   withQtyImpact,
 } from '../../../lib/salesReports';
 import { amountRange, SALE_MARKS, SALE_SEARCH_PARAMS, searchAmount } from '../../../lib/saleSearch';
 import { useDebounced } from '../../../lib/useDebounced';
 import { ExportButtons } from '../finance/common';
+import { BranchSignal, indexSignals, SignalTime, type Signals } from '../pano/BranchSignal';
+import { useBranchFreshness } from '../../../lib/pano';
 import { freshnessLabel } from '../../../lib/reportShortcuts';
 import { can } from '../../../lib/permissions';
 import { ReportShortcutStar } from './ReportShortcutStar';
+import { localizeEntry, localizeReport } from '../../../lib/reportTexts';
+import { MenuQuadrants } from './MenuQuadrants';
+import { NetworkFilters } from './NetworkFilters';
 import { RoyaltyRatesDialog } from './RoyaltyRatesDialog';
 import { SalesThresholdsDialog } from './SalesThresholdsDialog';
 import { ChannelSettlementsDialog } from './ChannelSettlementsDialog';
 import { ReceiptDetailDialog } from '../ReceiptDetail';
-import { currentLocale, t as translate, tx } from '../../../i18n';
+import { currentLocale, t as translate } from '../../../i18n';
+import { ProductCostSummary } from './ProductCostSummary';
+
+// A4 çıktısı için ürün kârının temel alanları. Ekran ve dosya aktarımı tüm sütunları korur.
+const profitPrintWidths: Record<string, number> = {
+  label: 18, quantity: 7, revenue: 14, cost: 14, grossProfit: 14, margin: 8, coverage: 9, costStatus: 16,
+};
 
 const PRINT_ID = 'sales-report-print';
 /** Yazdırırken yalnızca rapor görünür; menü, süzgeçler ve düğmeler gizlenir. */
@@ -112,17 +132,30 @@ const printStyles = (
         '.no-print': { display: 'none !important' },
         [`#${PRINT_ID} .MuiTableContainer-root`]: { maxHeight: 'none', overflow: 'visible' },
         [`#${PRINT_ID} table`]: { fontSize: '9pt' },
+        [`#${PRINT_ID} .profit-print`]: {
+          tableLayout: 'fixed', width: '100%',
+          'th, td': {
+            position: 'static', whiteSpace: 'normal', overflowWrap: 'anywhere',
+            fontSize: '8.5pt', lineHeight: 1.25, padding: '5px 4px',
+          },
+          '.MuiTableSortLabel-root': { display: 'inline' },
+          '.MuiTableSortLabel-icon': { display: 'none' },
+          tr: { breakInside: 'avoid' },
+          thead: { display: 'table-header-group' },
+          tfoot: { display: 'table-row-group' },
+          ...Object.fromEntries(Object.entries(profitPrintWidths).map(([key, width]) => [
+            `th[data-column="${key}"]`, { width: `${width}%` },
+          ])),
+        },
       },
     }}
   />
 );
 
-type Setter = (patch: Record<string, string | undefined>) => void;
-
 function Pick(props: { label: string; value: string; onChange(v: string): void; options: { value: string; label: string; disabled?: boolean }[]; all?: string; width?: number }) {
   return (
     <TextField select size="small" label={props.label} value={props.options.some((o) => o.value === props.value) ? props.value : ''} onChange={(e) => props.onChange(e.target.value)} sx={{ minWidth: props.width ?? 170 }}>
-      {props.all !== undefined && <MenuItem value="">{props.all}</MenuItem>}
+      {props.all !== undefined && <MenuItem value="">{translate(props.all)}</MenuItem>}
       {props.options.map((o) => (
         <MenuItem key={o.value} value={o.value} disabled={o.disabled}>
           {translate(o.label)}
@@ -292,54 +325,6 @@ function MultiPick({ label, value, options, onChange, width = 220 }: { label: st
   );
 }
 
-/** Etkin süzgeç çipleri: her süzgeç tek tıkla kalkar; "Tümünü temizle" dönemi ve görünümü korur. */
-const CHIP_LABELS: Record<string, string> = {
-  businessId: tx('İşletme'), branchId: tx('Şube'), staff: tx('Garson'), staffs: tx('Personel'), category: tx('Kategori'), categories: tx('Kategoriler'), device: tx('Cihaz'), devices: tx('Cihazlar'),
-  channel: tx('Kanal'), table: tx('Masa'), method: tx('Ödeme tipi'), methods: tx('Ödeme yöntemleri'), integrations: tx('Entegrasyonlar'), payState: tx('Ödeme durumu'),
-  orderType: tx('Satış türü'), groupId: tx('Rapor grubu'), products: tx('Ürünler'), product: tx('Ürün'), optionGroups: tx('Seçim grupları'), minQty: tx('En az adet'), q: tx('Ara'),
-  line: tx('Kalem türü'), state: tx('Fiş durumu'), platform: tx('Platform'), segment: tx('Kanal'), excludeStaff: tx('Çalışan satışları hariç'), deleted: tx('Silindi'),
-  treated: tx('İkram'), discounted: tx('İndirim'), waste: tx('Atık'), unposted: tx('Masaya eklenmedi'), approved: tx('Onaylandı'), unknownKitchen: tx('Gönderim bilgisi yok'),
-  discountLabel: tx('İndirim'), usage: tx('Dönem kullanımı'), amountMin: tx('Tutar'), amountMax: tx('Üst tutar'),
-  ...Object.fromEntries(SALE_MARKS.map((m) => [m.key, m.label])),
-};
-const amountText = (kurus: string) => (Number(kurus) / 100).toLocaleString(currentLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const KEEP_ON_CLEAR = ['from', 'to', 'groupBy', 'dim', 'bucket', 'measure', 'limit', 'offset', 'weekly', 'days', 'day', 'day2', 'from2', 'to2', 'until', 'bos', 'sort'];
-const MULTI = ['staffs', 'devices', 'categories', 'products', 'methods', 'integrations', 'optionGroups'];
-
-export function ActiveFilters({ params, set, options, branches, businesses }: { businesses?: { id: string; name: string }[]; params: URLSearchParams; set: Setter; options?: ReportOptions; branches?: { id: string; name: string }[] }) {
-  const active = [...params.keys()].filter((k, i, all) => all.indexOf(k) === i && CHIP_LABELS[k] && !KEEP_ON_CLEAR.includes(k) && params.get(k) && !(k === 'amountMax' && params.get('amountMin')));
-  if (!active.length) return null;
-  const show = (k: string) => {
-    const value = params.get(k) ?? '';
-    if (MULTI.includes(k)) {
-      const list = productKeys(value);
-      if (k === 'staffs') return list.map((x) => options?.staff.find((o) => o.value === x)?.label ?? x).join(', ');
-      return list.length > 2 ? translate('{length} seçili', { length: list.length }) : list.join(', ');
-    }
-    if (k === 'amountMin') return [...new Set([value, params.get('amountMax') || value])].map(amountText).join(' – ');
-    if (k === 'amountMax') return amountText(value);
-    if (k === 'staff') return options?.staff.find((o) => o.value === value)?.label ?? value;
-    if (k === 'businessId') return businesses?.find((b) => b.id === value)?.name ?? translate('Seçili işletme');
-    if (k === 'branchId') return branches?.find((b) => b.id === value)?.name ?? translate('Seçili şube');
-    if (k === 'groupId') return options?.groups.find((g) => g.id === value)?.name ?? value;
-    if (value === 'yes') return translate('Evet');
-    if (value === 'no') return translate('Hayır');
-    return value;
-  };
-  return (
-    <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mt: 1.25 }} role="group" aria-label={translate('Etkin süzgeçler')}>
-      {active.map((k) => (
-        <Chip key={k} size="small" color="primary" variant="outlined" label={`${translate(CHIP_LABELS[k])}: ${show(k)}`} onDelete={() => set({ [k]: undefined, ...(k === 'discountLabel' ? { discountGroup: undefined } : {}), ...(k === 'amountMin' ? { amountMax: undefined } : {}) })} />
-      ))}
-      {active.length > 0 && (
-        <Button size="small" onClick={() => set(Object.fromEntries([...active, 'discountGroup', 'amountMax'].map((k) => [k, undefined])))}>
-          {translate('Tümünü temizle')}
-        </Button>
-      )}
-    </Stack>
-  );
-}
-
 function itemScope(params: URLSearchParams) {
   const dim = params.get('dim');
   return dim !== 'payment' && (dim === 'category' || dim === 'product' ||
@@ -362,11 +347,15 @@ function Filters({ entry, params, set, options, result, mixed }: { mixed: boolea
   const withDrafts = slug === 'items' && (v('deleted') === 'yes' || v('unposted') === 'yes' || v('approved') === 'no')
     && v('approved') !== 'yes' && v('unposted') !== 'no' && v('deleted') !== 'no' && !v('unknownKitchen');
   const comparisonDay = (key: string) => String(result?.columns.find(c => c.key === key)?.label ?? '');
-  const longRange = slug === 'sell-counts' || (['matrix','covers'].includes(slug) && ['week','month','year'].includes(v('bucket')));
+  // Kırılım seçilmediyse sunucu aralığa göre seçer ve hangisini kullandığını yazar; eski sunucuda gün kalır.
+  const bucket = v('bucket') || result?.bucket || 'day';
+  const auto = !v('bucket') && !!result?.bucket;
+  const trend = ['matrix', 'covers'].includes(slug) && (auto || ['week', 'month', 'year'].includes(v('bucket')));
+  const longRange = slug === 'sell-counts' || TABLE_SLUGS.includes(slug);
   const weekly = slug === 'matrix' && v('weekly') === 'yes' && v('dim') === 'product' && v('bucket') === 'day';
-  const daily = slug === 'ledger' || (slug === 'matrix' && (!v('bucket') || v('bucket') === 'day'));
+  const daily = slug === 'ledger' || (slug === 'matrix' && !auto && bucket === 'day');
   const optionReport = ['option-sales', 'product-options', 'set-components', 'option-groups'].includes(slug);
-  const cap = slug === 'removed' ? 90 : ['price-changes','discounts'].includes(slug) ? 365 : weekly ? 7 : daily ? 92 : optionReport ? 730 : longRange ? 731 : 366;
+  const cap = slug === 'removed' ? 90 : ['price-changes','discounts'].includes(slug) ? 365 : weekly ? 7 : trend ? 1830 : daily ? 92 : optionReport ? 730 : longRange ? 731 : 366;
   const presets = datePresets().filter(p => Date.parse(p.to)-Date.parse(p.from) < cap*86400000);
   const choice = (key: string, label: string, checked: boolean, yes?: string, no?: string) =>
     <FormControlLabel label={label} control={<Checkbox checked={checked} onChange={e => set({ [key]: e.target.checked ? yes : no })}/>}/>;
@@ -402,6 +391,7 @@ function Filters({ entry, params, set, options, result, mixed }: { mixed: boolea
           </Tabs>
           {v('segment') !== 'pos' && <Pick label={translate('Platform')} value={v('platform')} all={translate('Tümü')} options={text(options?.platforms)} onChange={one('platform')}/>}
           {v('segment') !== 'delivery' && <FormControlLabel label={translate('Paket satışlarını dahil et')} control={<Checkbox checked={!v('segment')} onChange={e => set({ segment: e.target.checked ? undefined : 'pos', platform: undefined })}/>}/>}
+          {choice('cost', translate('Maliyet ve kâr'), v('cost') === 'yes', 'yes')}
           {choice('excludeStaff',translate('Çalışan satışlarını hariç tut'),v('excludeStaff') === 'yes','yes')}
           {choice('deleted',translate('Silinmiş ürünleri göster'),v('deleted') === 'yes','yes')}
         </>}
@@ -439,8 +429,10 @@ function Filters({ entry, params, set, options, result, mixed }: { mixed: boolea
           ? { dim, products: undefined, product: undefined, category: undefined, categories: undefined, groupId: undefined, measure: undefined, minQty: undefined }
           : { dim, integrations: undefined, methods: undefined }
         )} options={DIMS} />}
-        {has('bucket') && BUCKETS[entry.slug] && <Pick label={translate('Sütunlar')} value={v('bucket') || 'day'} onChange={one('bucket')} options={BUCKETS[entry.slug]} width={140} />}
+        {has('bucket') && BUCKETS[entry.slug] && <Pick label={translate('Sütunlar')} value={bucket} onChange={one('bucket')} options={BUCKETS[entry.slug]} width={140} />}
         {has('measure') && <Pick label={translate('Ölçü')} value={v('measure') || (slug === 'branch-sell-counts' ? 'quantity' : 'revenue')} onChange={one('measure')} options={['staff-matrix', 'days-side', 'branch-sell-counts'].includes(entry.slug) ? MEASURES.slice(0, 2) : measures} width={130} />}
+        <NetworkFilters filters={entry.filters} params={params} set={set} />
+        {entry.exportFormats && !v('branchId') && <BranchFilters params={params} set={set} options={options} />}
         {has('factor') && <TextFilter label={translate('Eşik (ortalamanın katı)')} type="number" value={v('factor')} onCommit={one('factor')} width={190} />}
         {has('minTreat') && <TextFilter label={result?.currency ? translate('En az ikram ({code})', { code: result.currency }) : mixed || !result ? translate('En az ikram') : translate('En az ikram (TL)')} type="number" value={v('minTreat')} onCommit={one('minTreat')} width={160} />}
         {has('state') && <Pick label={translate('Fiş durumu')} value={v('state') || (withDrafts ? 'drafts' : 'done')}
@@ -490,13 +482,22 @@ function Filters({ entry, params, set, options, result, mixed }: { mixed: boolea
   );
 }
 
+/** Masa raporları iki yıla kadar açılır. */
+const TABLE_SLUGS = ['tables', 'tables-none', 'table-history'];
+
 /** u-rapor-satis: eşik ve kesinti ayarının açıldığı raporlar. */
 const THRESHOLD_SLUGS = ['register', 'matrix', 'discounts', 'unusual-treats', 'staff-hours'];
 
 /** Personel matrisinde renklendirme eşiği (sunucudaki DEVIATION_MARK ile aynı). */
 const DEVIATION_MARK = 25;
 
+function missingRate(row: ReportRow, key: string) {
+  return (key === 'commission' || key === 'after') && row[key] === null &&
+    typeof row.commissionMissing === 'number' && row.commissionMissing > 0;
+}
+
 function ReportCell({ col, row, previous, currency }: { currency?: string | null; col: ReportCol; row: ReportRow; previous?: ReportCol }) {
+  if (missingRate(row, col.key)) return <Typography variant="body2" color="warning.main">{translate('Komisyon oranı girilmedi')}</Typography>;
   const value = row[col.key];
   const text = cellsForCurrency(currency)(col.kind, value, row._kind);
   if (col.key === 'kitchen') return <Chip size="small" color={value === 'Gönderim bilgisi yok' ? 'default' : row.deleted ? 'warning' : 'success'} label={text}/>;
@@ -522,7 +523,7 @@ function ReportCell({ col, row, previous, currency }: { currency?: string | null
   </Box>;
 }
 
-function DataTable(props: { currency?: string | null; columns: ReportCol[]; rows: ReportRow[]; totals?: ReportRow | null; sortable?: boolean; onRow?(row: ReportRow): void; onCell?(link: ReportLink): void; label: string }) {
+function DataTable(props: { printProfit?: boolean; signals?: Signals; currency?: string | null; columns: ReportCol[]; rows: ReportRow[]; totals?: ReportRow | null; sortable?: boolean; onRow?(row: ReportRow): void; onCell?(link: ReportLink): void; label: string; totalLabel?: string }) {
   const cellText = cellsForCurrency(props.currency);
   const ds = useDs();
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(null);
@@ -532,15 +533,16 @@ function DataTable(props: { currency?: string | null; columns: ReportCol[]; rows
     if (s?.key !== col.key) return { key: col.key, dir: first };
     return s.dir === first ? { key: col.key, dir: first === 'asc' ? 'desc' : 'asc' } : null;
   });
+  const printClass = (col: ReportCol) => props.printProfit && !profitPrintWidths[col.key] ? 'no-print' : undefined;
   const align = (col: ReportCol) => (isNumeric(col.kind) ? 'right' : 'left');
   const sticky = { position: 'sticky', left: 0, bgcolor: 'background.paper', zIndex: 1 } as const;
   return (
     <TableContainer sx={{ maxHeight: 640, border: `1px solid ${ds.line}`, borderRadius: 2, bgcolor: 'background.paper' }}>
-      <Table size="small" stickyHeader aria-label={props.label}>
+      <Table size="small" stickyHeader aria-label={props.label} className={props.printProfit ? 'profit-print' : undefined}>
         <TableHead>
           <TableRow>
             {props.columns.map((col, i) => (
-              <TableCell key={col.key} align={align(col)} sortDirection={sort?.key === col.key ? sort.dir : false} sx={{ whiteSpace: 'nowrap', fontWeight: 600, ...(i === 0 ? { ...sticky, zIndex: 3 } : {}) }}>
+              <TableCell key={col.key} className={printClass(col)} align={align(col)} data-column={col.key} sortDirection={sort?.key === col.key ? sort.dir : false} sx={{ whiteSpace: 'nowrap', fontWeight: 600, ...(i === 0 ? { ...sticky, zIndex: 3 } : {}) }}>
                 {props.sortable === false ? (
                   col.label
                 ) : (
@@ -565,7 +567,7 @@ function DataTable(props: { currency?: string | null; columns: ReportCol[]; rows
                 sx={clickable ? { cursor: 'pointer' } : undefined}
               >
                 {props.columns.map((col, i) => (
-                  <TableCell key={col.key} align={align(col)} sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', ...(i === 0 ? { ...sticky, fontWeight: 500 } : {}) }}>
+                  <TableCell key={col.key} className={printClass(col)} align={align(col)} sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', ...(i === 0 ? { ...sticky, fontWeight: 500 } : {}), ...(col.key === 'branch' && props.signals ? { minWidth: 150 } : {}) }}>
                     {col.key === 'receipt' && row._saleId && props.onRow && <IconButton size="small" className="no-print" aria-label={translate('Adisyon ayrıntısı • {receipt}', { receipt: String(row.receipt) })}
                       onKeyDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); props.onRow!(row); }}><VisibilityIcon fontSize="small"/></IconButton>}
                     {row._cells?.[col.key] && props.onCell ? (
@@ -574,7 +576,8 @@ function DataTable(props: { currency?: string | null; columns: ReportCol[]; rows
                         <ReportCell currency={props.currency} row={row} col={col} previous={props.columns[i - 1]}/>
                       </Link>
                     ) : <ReportCell currency={props.currency} row={row} col={col} previous={props.columns[i - 1]}/>}
-                    {col.key === 'coverage' && typeof row._recipe === 'string' && (
+                    {col.key === 'branch' && props.signals && <BranchSignal signals={props.signals} id={row._link?.params?.branchId} />}
+                    {col.key === 'coverage' && !row._costState && typeof row._recipe === 'string' && (
                       <Link component={RouterLink} to={row._recipe} underline="hover" className="no-print" sx={{ display: 'block', fontSize: 12 }}
                         onClick={(e: { stopPropagation(): void }) => e.stopPropagation()}>
                         {translate('Reçeteye git')}
@@ -592,8 +595,8 @@ function DataTable(props: { currency?: string | null; columns: ReportCol[]; rows
           <TableFooter>
             <TableRow>
               {props.columns.map((col, i) => (
-                <TableCell key={col.key} align={align(col)} sx={{ whiteSpace: 'nowrap', fontWeight: 700, fontSize: 13, color: 'text.primary', fontVariantNumeric: 'tabular-nums', borderTop: `2px solid ${ds.line}`, ...(i === 0 ? sticky : {}) }}>
-                  {i === 0 ? translate('Toplam') : props.totals![col.key] === undefined ? '' : cellText(col.kind, props.totals![col.key])}
+                <TableCell key={col.key} className={printClass(col)} align={align(col)} sx={{ whiteSpace: 'nowrap', fontWeight: 700, fontSize: 13, color: 'text.primary', fontVariantNumeric: 'tabular-nums', borderTop: `2px solid ${ds.line}`, ...(i === 0 ? sticky : {}) }}>
+                  {i === 0 ? props.totalLabel ?? translate('Toplam') : missingRate(props.totals!, col.key) ? translate('Komisyon oranı girilmedi') : props.totals![col.key] === undefined ? '' : cellText(col.kind, props.totals![col.key])}
                 </TableCell>
               ))}
             </TableRow>
@@ -607,7 +610,7 @@ function DataTable(props: { currency?: string | null; columns: ReportCol[]; rows
 function SectionTable({ section, currency }: { currency?: string | null; section: ReportSection }) {
   if (section.rows.length === 0) return null;
   return (
-    <Box component="section" aria-label={section.title} sx={{ minWidth: 280, flex: '1 1 320px', maxWidth: 560 }}>
+    <Box component="section" aria-label={section.title} sx={{ minWidth: { xs: '100%', sm: 280 }, flex: section.columns.length > 4 ? '1 1 480px' : '1 1 320px', maxWidth: 560 }}>
       <Typography component="h2" sx={{ fontSize: 14, fontWeight: 600, mb: 1 }}>
         {section.title}
       </Typography>
@@ -640,8 +643,9 @@ export function SalesReportPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const catalog = useSalesReportCatalog();
-  const entry = catalog.data?.find((e) => e.slug === slug);
-  const qs = reportQs(params);
+  const found = catalog.data?.find((e) => e.slug === slug);
+  const entry = found && localizeEntry(found);
+  const qs = reportQs(params, slug);
   const { accountId } = useSession();
   const scope = JSON.stringify([accountId, slug, qs]);
   const [conflict, setConflict] = useState<{ scope: string; error: unknown }>();
@@ -650,13 +654,16 @@ export function SalesReportPage() {
   const emptyDays = slug === 'days-side' && params.has('bos');
   const report = useSalesReport(slug, qs, !!entry && !emptyDays);
   const optionQs = reportQs({ from: params.get('from') ?? undefined, to: params.get('to') ?? undefined, businessId: params.get('businessId') ?? undefined, branchId: params.get('branchId') ?? undefined });
-  const needsOptions = !!entry && entry.filters.some((f) => ['staff', 'staffs', 'category', 'group', 'channel', 'device', 'devices', 'table', 'method', 'optionGroups', 'days', 'day2'].includes(f));
+  const needsOptions = !!entry && (!!entry.exportFormats || entry.filters.some((f) => ['staff', 'staffs', 'category', 'group', 'channel', 'device', 'devices', 'table', 'method', 'optionGroups', 'days', 'day2'].includes(f)));
   const [thresholdsOpen, setThresholdsOpen] = useState(false);
   const options = useSalesReportOptions(optionQs, needsOptions || thresholdsOpen);
   const [saleId, setSaleId] = useState<string | null>(null);
   const [royaltyOpen, setRoyaltyOpen] = useState(false);
   const [settleOpen, setSettleOpen] = useState(false);
   const access = useAccess();
+  const shown = branchSignalIds(access.data, entry?.slug, report);
+  const fresh = useBranchFreshness(shown, params.get('branchId') || undefined, params.get('businessId') || undefined);
+  const freshness = shown.length && !fresh.error ? fresh.data ?? undefined : undefined;
 
   const set: Setter = (patch) => {
     const next = new URLSearchParams(params);
@@ -668,17 +675,23 @@ export function SalesReportPage() {
     if (next.get('businessId') !== params.get('businessId') || next.get('branchId') !== params.get('branchId')) {
       for (const field of ['staff', 'staffs', 'device', 'devices', 'table']) next.delete(field);
     }
+    // Tek şube seçilince bölge, format ve çıkarılan şubenin anlamı kalmaz.
+    if (next.get('branchId')) for (const field of BRANCH_FILTERS) next.delete(field);
+    // Başka görünümün sütunları farklıdır; eski seçim dosyayı reddettirir.
+    if (VIEW_FIELDS.some((k) => next.get(k) !== params.get(k))) next.delete('columns');
     if (slug === 'matrix' && next.get('measure') === 'quantity' && !itemScope(next)) next.delete('measure');
     if (!('offset' in patch)) next.delete('offset');
     setParams(next, { replace: true });
   };
 
+  const costRequested = slug === 'sell-counts' && params.get('cost') === 'yes';
   const go = (link: ReportLink) => {
     const next = new URLSearchParams();
-    for (const k of ['from', 'to', 'businessId', 'branchId', ...SALE_SEARCH_PARAMS]) {
+    for (const k of ['from', 'to', 'businessId', 'branchId', ...BRANCH_FILTERS, ...SALE_SEARCH_PARAMS]) {
       const value = params.get(k);
       if (value) next.set(k, value);
     }
+    if (costRequested && link.slug === 'sell-counts') next.set('cost', 'yes');
     for (const [k, value] of Object.entries(link.params)) next.set(k, value);
     navigate(`${REPORTS_PATH}/${link.slug}?${next.toString()}`);
   };
@@ -694,7 +707,10 @@ export function SalesReportPage() {
   }
 
   const error = report.error ?? (conflict?.scope === scope ? conflict.error : null);
-  const data = !error && !emptyDays && report.data && report.data.slug === entry.slug ? withQtyImpact(report.data) : undefined;
+  const data = !error && !emptyDays && report.data && report.data.slug === entry.slug ? localizeReport(withQtyImpact(report.data)) : undefined;
+  // Yalnız dosyayı ve tabloyu etkiler: sütun değişince rapor yeniden hesaplanmaz.
+  const columns = entry.exportFormats ? params.get('columns') : null;
+  const fileQs = withColumns(qs, columns);
   const cellText = cellsForCurrency(data?.currency);
   const chart = data?.chart && (slug === 'matrix' || (data.chart.labels.length > 1 && data.chart.labels.length <= 62)) ? data.chart : undefined;
   const limit = Number(params.get('limit')) || 100;
@@ -724,7 +740,7 @@ export function SalesReportPage() {
                   variant="outlined"
                   icon={<RefreshIcon />}
                   label={report.isFetching ? translate('Yenileniyor…') : freshnessLabel(data.generatedAt)}
-                  onClick={() => void report.refetch()}
+                  onClick={() => { void report.refetch(); if (shown.length) void fresh.refetch(); }}
                   aria-label={translate('{freshnessLabel}. Raporu yenile', { freshnessLabel: freshnessLabel(data.generatedAt) ?? '' })}
                 />
               </Tooltip>
@@ -748,8 +764,10 @@ export function SalesReportPage() {
           {slug === 'royalty' && <Button size="small" variant="outlined" startIcon={<PercentIcon />} onClick={() => setRoyaltyOpen(true)}>
             {can(access.data, 'SALES_MANAGE') ? translate('Oranları düzenle') : translate('Oranları gör')}
           </Button>}
-          <ExportButtons key={scope} pdf={can(access.data, 'SALES_VIEW') && entry.exportFormats?.includes('pdf')} onMixedCurrency={onMixedCurrency} path={`/sales-reports/${entry.slug}/export${qs ? `?${qs}` : ''}`} name={`satis-${entry.slug}`} disabled={!data || report.isPlaceholderData || data.rows.length === 0} />
-          <BackgroundExportButton slug={entry.slug} qs={qs} disabled={!data || report.isPlaceholderData || data.rows.length === 0} />
+          <ExportButtons key={scope} onMixedCurrency={onMixedCurrency} path={`/sales-reports/${entry.slug}/export${fileQs ? `?${fileQs}` : ''}`} name={`satis-${entry.slug}`} pdf={can(access.data, 'SALES_VIEW') && entry.exportFormats?.includes('pdf')} disabled={!data || report.isPlaceholderData || data.rows.length === 0} />
+          <BackgroundExportButton slug={entry.slug} qs={fileQs} formats={entry.exportFormats} disabled={!data || report.isPlaceholderData || data.rows.length === 0} />
+          {entry.exportFormats && !entry.hidden && <SubscribeReportButton slug={entry.slug} title={entry.title} qs={fileQs} />}
+          {entry.exportFormats && report.data && <ColumnsButton columns={localizeReport(report.data).columns} value={columns} onChange={(next) => set({ columns: next })} />}
           <Button size="small" variant="outlined" startIcon={<PrintIcon />} onClick={() => window.print()} disabled={!data || report.isPlaceholderData || data.rows.length === 0}>
             {translate('Yazdır / PDF')}
           </Button>
@@ -763,7 +781,7 @@ export function SalesReportPage() {
           value={entry.slug === 'tables-none' && params.get('orderType') === 'TAKEAWAY' ? 'takeaway' : entry.slug}
           onChange={(_, next: string) => {
             const keep = new URLSearchParams();
-            for (const k of ['from', 'to', 'businessId', 'branchId']) {
+            for (const k of ['from', 'to', 'businessId', 'branchId', ...BRANCH_FILTERS]) {
               const value = params.get(k);
               if (value) keep.set(k, value);
             }
@@ -780,12 +798,14 @@ export function SalesReportPage() {
       )}
       {emptyDays && <Typography>{translate('Karşılaştırmak için gün seçin.')}</Typography>}
       {slug === 'ledger' && <LedgerActions key={scope} qs={optionQs} sheetQs={qs} disabled={!data} onMixedCurrency={onMixedCurrency}/>}
-      {slug === 'matrix' && (!params.get('bucket') || params.get('bucket') === 'day') && params.get('dim') !== 'payment' && <DaySheets key={scope} onMixedCurrency={onMixedCurrency} qs={qs} disabled={!data || data.rows.length === 0}/>}
+      {slug === 'matrix' && (params.get('bucket') || data?.bucket || 'day') === 'day' && params.get('dim') !== 'payment' && <DaySheets key={scope} onMixedCurrency={onMixedCurrency} qs={qs} disabled={!data || data.rows.length === 0}/>}
+      {slug === 'branches' && entry.exportFormats && <BranchSheets key={scope} onMixedCurrency={onMixedCurrency} qs={fileQs} disabled={!data || data.rows.length === 0}/>}
       {slug === 'treats' && <Stack direction="row" sx={{ mb: 1 }}>
         <Button variant="contained">{translate('İkramlar')}</Button>
         <Button component={RouterLink} to={`/panel/satis-ekrani/odeme-raporlari?sekme=personel&bas=${params.get('from') ?? ''}&bit=${params.get('to') ?? ''}&sube=${params.get('branchId') ?? ''}`}>{translate('Personel tüketimi')}</Button>
       </Stack>}
       <Filters key={entry.slug} mixed={isMixedCurrency(error)} result={data} entry={entry} params={params} set={set} options={options.data} />
+      {report.data && !!data?.rows.length && <ReportComment key={`yorum-${scope}`} slug={entry.slug} qs={qs} totals={report.data.totals} disabled={report.isPlaceholderData} onRefresh={() => void report.refetch()} />}
 
       {report.isLoading && slug === 'discounts' && <Box role="group" aria-label={translate('İndirim kartları yükleniyor')}
         sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2,1fr)', sm: 'repeat(auto-fit, minmax(170px, 1fr))' }, mb: 2 }}>
@@ -802,11 +822,29 @@ export function SalesReportPage() {
             {data.basis && <Typography sx={{ fontSize: 12 }}>{data.basis}</Typography>}
             {!!data.averageExcluded?.length && <Typography sx={{ fontSize: 12 }}>{averageExcludedText(data.averageExcluded)}</Typography>}
           </Box>
-          {!!data.cards?.length && (
-            <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(auto-fit, minmax(170px, 1fr))' }, mb: 2.5 }} role="group" aria-label={translate('Özet')}>
-              {data.cards.map((card) => (
-                <StatTile key={card.key} label={card.label} value={cellText(card.kind, card.value)} note={card.hint} />
-              ))}
+          {costRequested && <ProductCostSummary key={scope} info={data.costInfo && 'coveredLines' in data.costInfo ? data.costInfo : undefined} currency={data.currency} />}
+          {!!data.cards?.length && slug !== 'menu-engineering' && (
+            <Box role="group" aria-label={translate('Özet')} sx={{
+              display: 'grid', gap: 1.5, mb: 2.5,
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 150px), 1fr))',
+              '& > section': { containerType: 'inline-size', minWidth: 0, overflowWrap: 'anywhere' },
+              '@media print': {
+                gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1, mb: 1,
+                '& > section': { p: 1, breakInside: 'avoid' },
+              },
+            }}>
+              {data.cards.map((card) => {
+                const value = cellText(card.kind, card.value);
+                return (
+                  <StatTile key={card.key} label={card.label} note={card.hint} value={
+                    <Box component="bdi" sx={{
+                      display: 'inline', fontVariantNumeric: 'tabular-nums',
+                      fontSize: `clamp(16px, ${155 / Math.max(value.length, 1)}cqi, 24px)`,
+                      '@media print': { fontSize: '11pt' },
+                    }}>{value}</Box>
+                  } />
+                );
+              })}
             </Box>
           )}
           {data.rows.length === 0 ? (
@@ -816,6 +854,7 @@ export function SalesReportPage() {
             />
           ) : (
             <>
+              {slug === 'menu-engineering' && <MenuQuadrants data={data} open={open} />}
               {chart && slug === 'matrix' && <MatrixChart currency={data.currency} title={entry.title} chart={chart}/>}
               {chart && slug !== 'matrix' && chart.stacked && <ReportComparison currency={data.currency} title={entry.title} {...chart}/>}
               {chart && slug !== 'matrix' && !chart.stacked && (
@@ -831,7 +870,8 @@ export function SalesReportPage() {
                   ))}
                 </Stack>
               )}
-              <ReportRows key={slug === 'matrix' ? qs : slug} data={data} open={open} openCell={go} />
+              <SignalTime data={freshness} />
+              <ReportRows signals={indexSignals(freshness)} key={slug === 'matrix' ? qs : slug} data={columns ? { ...data, columns: visibleColumns(data.columns, columns) } : data} open={open} openCell={go} />
               {data.paged && data.count !== undefined && (
                 <TablePagination
                   className="no-print"
@@ -889,6 +929,9 @@ export function SalesReportPage() {
   );
 }
 
+/** Değişince raporun sütunları da değişen seçimler. */
+const VIEW_FIELDS = ['groupBy', 'dim', 'bucket', 'measure', 'segment', 'bundle', 'byBranch', 'side', 'weekly', 'usage'];
+
 type SheetProps = { qs: string; disabled: boolean; onMixedCurrency(error: unknown): void };
 
 function useSheetDownload({ disabled, onMixedCurrency }: SheetProps) {
@@ -941,6 +984,17 @@ function DaySheets(props: SheetProps) {
   </Stack>;
 }
 
+/** Şubeler raporu: ilk sayfa özet, ardından her şubenin gün gün cirosu. */
+function BranchSheets(props: SheetProps) {
+  const { download, error, busy } = useSheetDownload(props);
+  return <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} className="no-print" alignItems="center">
+    <Button size="small" variant="outlined" disabled={busy} onClick={() => download(`/sales-reports/branches/export?format=xlsx&sheets=branch${props.qs ? `&${props.qs}` : ''}`, 'satis-branches-subeler.xlsx')}>
+      {translate('Excel · şube başına sayfa')}
+    </Button>
+    <ErrorAlert error={error}/>
+  </Stack>;
+}
+
 function MatrixChart({ title, chart, currency }: { currency?: string | null; title: string; chart: NonNullable<SalesReport['chart']> }) {
   const [search, setSearch] = useState('');
   if (chart.series.length <= 20) return <ReportComparison currency={currency} title={title} {...chart}/>;
@@ -955,7 +1009,8 @@ function MatrixChart({ title, chart, currency }: { currency?: string | null; tit
   </>;
 }
 
-function ReportRows({ data, open, openCell }: { data: SalesReport; open(r: ReportRow): void; openCell(link: ReportLink): void }) {
+function ReportRows({ data, open, openCell, signals }: { signals?: Signals; data: SalesReport; open(r: ReportRow): void; openCell(link: ReportLink): void }) {
+  const totalLabel = data.appliedUnits?.excluded.length ? translate('Toplam (çıkarılan şubeler hariç)') : undefined;
   const [expanded, setExpanded] = useState({ open: true, version: 0 });
   const expand = (open: boolean) => setExpanded(prev => ({ open, version: prev.version + 1 }));
   const [day, setDay] = useState('');
@@ -967,10 +1022,14 @@ function ReportRows({ data, open, openCell }: { data: SalesReport; open(r: Repor
       <Tabs variant="scrollable" value={selected} onChange={(_,key) => setDay(key)} aria-label={translate('Gün sayfaları')}>
         <Tab value="" label={translate('Tümü')}/>{days.map(c => <Tab key={c.key} value={c.key} label={c.label}/>)}
       </Tabs>
-      <DataTable currency={data.currency} columns={columns} rows={data.rows} totals={data.totals} label={data.title}/>
+      <DataTable currency={data.currency} columns={columns} rows={data.rows} totals={data.totals} totalLabel={totalLabel} label={data.title}/>
     </>;
   }
-  if (data.slug !== 'tables') return <DataTable currency={data.currency} columns={data.columns} rows={data.rows} totals={data.totals} onRow={open} onCell={openCell} label={data.title}/>;
+  if (data.slug !== 'tables') return <DataTable signals={signals} totalLabel={totalLabel}
+    printProfit={data.slug === 'sell-counts' && data.columns.some(c => c.key === 'grossProfit')}
+    currency={data.currency} columns={data.columns} rows={data.rows} totals={data.totals}
+    onRow={open} onCell={openCell} label={data.title}
+  />;
   const groups = new Map<string, ReportRow[]>();
   for (const row of data.rows) {
     const key = [row.branch, row.section || translate('Bölümsüz')].filter(Boolean).join(' / ');

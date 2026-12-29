@@ -70,6 +70,7 @@ export interface MethodPos5 {
   shortcutKey?: string | null;
   loyaltyAllowed?: boolean;
   allowTip?: boolean;
+  tipMaxPercent?: number | null;
 }
 
 /** Kısayol işletmede tekil: aynı tuş başka açık yöntemdeyse onun adı. */
@@ -147,6 +148,10 @@ export interface AdminTicketLine {
 }
 
 export interface AdminTicketPayment {
+  paymentMethodId?: string | null;
+  foreign?: { code: string; rate: number; amount: number };
+  tendered?: number | null;
+  change?: number;
   id: string;
   kind: string;
   name: string;
@@ -406,6 +411,7 @@ export const EVENT_TEXT: Record<string, string> = {
   PAY: tx('Ödeme alındı'),
   PAYMENT_ADD: tx('Panelden ödeme eklendi'),
   PAYMENT_VOID: tx('Ödeme silindi'),
+  PAYMENT_RESTORE: tx('Silinen ödeme geri alındı'),
   PAYMENT_RETURN: tx('Ödeme iade edildi'),
   PAYMENT_EDIT: tx('Ödeme düzenlendi'),
   PAYMENT_FAILED: tx('Ödeme geçmedi'),

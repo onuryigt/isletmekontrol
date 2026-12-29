@@ -247,6 +247,8 @@ describe('Pazaryeri bağlantısı', () => {
     const settings = { branch: { minimum: 0 }, platforms: { GETIR: { ...config(), autoAccept: true } } };
     const known = jest.fn().mockResolvedValueOnce([{ externalId: 'S1', raw: {source:'bridge-v1',remoteBranch:'A1',total:12000} }]).mockResolvedValueOnce([]);
     const tx = { $executeRaw: jest.fn(), $queryRaw: jest.fn().mockResolvedValue([]), posDeliverySettings: { findFirst: async () => ({ settings }) },
+      accountModule: { findMany: async () => ['SALES', 'POS', 'CHANNELS'].map(module => ({ module, enabled: true })) },
+    account: { findUnique: async () => ({ status: 'ACTIVE', trialEndsAt: null }) }, subscription: { findUnique: async () => null },
       posExternalOrder: { findMany: known, findFirst: jest.fn() }, posDelivery: { findFirst: jest.fn() } } as unknown as Tx;
     const tickets = { orderLines: jest.fn().mockResolvedValue({ total: 11999 }) };
     const service = new OrdersService(null!, tickets as never, null!, new DeliveryDrivers());

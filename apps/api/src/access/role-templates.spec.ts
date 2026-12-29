@@ -40,12 +40,12 @@ describe('dış asistan bağlama izni', () => {
   });
 });
 
-describe('başkasının adisyonunu görme izni', () => {
+describe.each(['POS_VIEW_ALL_TICKETS', 'POS_VIEW_CLOSED_TICKETS', 'POS_VIEW_PAST_TICKETS'] as const)('adisyon görme izni %s', (key) => {
   it('satış yapan her hazır rolde aynı kapsamla vardır', () => {
-    expect(moduleOfPermission('POS_VIEW_ALL_TICKETS')).toBe('POS');
+    expect(moduleOfPermission(key)).toBe('POS');
     for (const t of ROLE_TEMPLATES) {
       const scope = new Map(t.permissions);
-      expect([t.key, scope.get('POS_VIEW_ALL_TICKETS')]).toEqual([t.key, scope.get('POS_SELL')]);
+      expect([t.key, scope.get(key)]).toEqual([t.key, scope.get('POS_SELL')]);
     }
   });
 });
@@ -82,10 +82,10 @@ describe('satış ekranı izin ayrıntısı (Kardo eşlemesi)', () => {
 });
 
 describe('rezervasyon izinleri', () => {
-  it('POS modülüne bağlı; göçteki eşlemeyle aynı dağılım', () => {
+  it('Rezervasyon modülüne bağlı; göçteki eşlemeyle aynı dağılım', () => {
     // Göç: garson atayabilen rezervasyon alır, satış ekranını yöneten gelmeme geçmişini görür.
     for (const [key, source] of [['POS_RESERVATION', 'POS_ASSIGN_WAITER'], ['POS_GUEST_HISTORY', 'POS_MANAGE']] as const) {
-      expect(moduleOfPermission(key)).toBe('POS');
+      expect(moduleOfPermission(key)).toBe('RESERVATION');
       for (const t of ROLE_TEMPLATES) {
         const scope = new Map(t.permissions);
         expect([t.key, key, scope.get(key)]).toEqual([t.key, key, scope.get(source)]);

@@ -37,6 +37,17 @@ export interface PanelKeys {
   keys: Partial<Record<string, PanelKey>>;
 }
 
+// Panelde ayar değişince sürücünün önbelleği beklemeden yenilenir (aynı süreç).
+const panelListeners = new Set<() => Promise<unknown>>();
+export function onPanelChange(listener: () => Promise<unknown>): () => void {
+  panelListeners.add(listener);
+  return () => void panelListeners.delete(listener);
+}
+/** Kayıt başarıyla bittikten sonra çağrılır; yenileme hatası kaydı bozmaz. */
+export async function panelChanged(): Promise<void> {
+  await Promise.allSettled([...panelListeners].map((listener) => listener()));
+}
+
 /** Ortamdaki platform anahtarı; ortam değişkenlerini okuyan tek yer. */
 export function envPlatformKey(provider: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
   const driver = (env.AI_DRIVER ?? '').trim().toLowerCase();

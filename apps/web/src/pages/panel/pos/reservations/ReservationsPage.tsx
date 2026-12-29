@@ -1,0 +1,192 @@
+/** Rezervasyonlar: günün listesi, bekleme listesi, onay bekleyen istekler. Misafiri masaya kasadaki terminal oturtur. */
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import { Alert, Box, Button, Card, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Stack, TextField, Typography } from '@mui/material';
+import { useState } from 'react';
+
+import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../../components/common';
+import { SectionCard, type Status, StatusBadge } from '../../../../components/ui';
+import { t } from '../../../../i18n';
+import { fmtDay, fmtLongDay } from '../../../../lib/format';
+import { clockIn, phoneText, RESERVATION_STATUS_LABEL, type Reservation, type ReservationDay, type ReservationStatus, shiftDay, useReservationBranches, useReservationDay, useReservationWrite } from '../../../../lib/reservations';
+import { useSharedBranch } from '../../../../lib/sharedBranch';
+import { BranchPicker, NoUnits } from '../common';
+import { GuestDialog } from './GuestDialog';
+import { type FormMode, ReservationForm } from './ReservationForm';
+
+const CLOSED: ReservationStatus[] = ['CANCELLED', 'REJECTED', 'NO_SHOW', 'CLOSED'];
+const TONE: Record<ReservationStatus, Status> = {
+  PENDING: 'behind', WAITING: 'behind', CONFIRMED: 'ahead', SEATED: 'ahead', COMPLETED: 'info', TICKET_CANCELLED: 'critical', CANCELLED: 'info', REJECTED: 'info', NO_SHOW: 'critical', CLOSED: 'info',
+};
+type CloseKind = 'cancel' | 'reject' | 'no-show';
+const noon = (day: string) => `${day}T12:00:00`;
+
+function CloseDialog({ branchId, r, kind, onClose }: { branchId: string; r: Reservation; kind: CloseKind; onClose(): void }) {
+  const [reason, setReason] = useState('');
+  const save = useReservationWrite(branchId);
+  const text = {
+    cancel: { title: t('Rezervasyon iptal edilsin mi?'), go: t('Rezervasyonu iptal et') },
+    reject: { title: t('İstek reddedilsin mi?'), go: t('İsteği reddet') },
+    'no-show': { title: t('Misafir gelmedi mi?'), go: t('Gelmedi işaretle') },
+  }[kind];
+  return (
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="rez-kapat">
+      <DialogTitle id="rez-kapat">{text.title}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2}>
+          <Typography variant="body2">{r.name} · {fmtDay(noon(r.day))} {r.time} · {t('{n} kişi', { n: r.partySize })}. {t('Masası boşalır; yanlış olduysa saati geçmeden geri açabilirsiniz.')}</Typography>
+          <TextField size="small" label={t('Neden (isteğe bağlı)')} value={reason} onChange={(e) => setReason(e.target.value)} disabled={save.uncertain} fullWidth slotProps={{ htmlInput: { maxLength: 200 } }} />
+          <ErrorAlert error={save.error} />
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
+        <Button color="error" variant="contained" disabled={save.isPending} onClick={() => save.mutate({ path: `/${r.id}/${kind}`, body: { version: r.version, ...(reason.trim() ? { reason: reason.trim() } : {}) } }, { onSuccess: onClose })}>{text.go}</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+interface RowActions { onForm(mode: FormMode, r: Reservation): void; onEnd(kind: CloseKind, r: Reservation): void; onGuest(id: string): void }
+
+function ReservationRow({ r, d, onForm, onEnd, onGuest }: { r: Reservation; d: ReservationDay } & RowActions) {
+  const now = Date.parse(d.serverNow);
+  const waiting = r.status === 'WAITING';
+  const closed = CLOSED.includes(r.status);
+  const warnings = [
+    r.late && t('Gecikti'),
+    r.tableBusy && t('Masasında açık adisyon var'),
+    r.tableRemoved && t('Masası kaldırıldı, başka masa verin'),
+    r.seatsShort && t('Sandalye yetmiyor'),
+    r.guest?.blocked && t('Engellenmiş misafir'),
+  ].filter(Boolean);
+  const waited = Math.max(0, Math.floor((now - Date.parse(r.createdAt)) / 60_000));
+  return (
+    <Card variant="outlined" component="li" role="group" aria-label={`${r.time} ${r.name}`} sx={{ p: 1.5, listStyle: 'none', opacity: closed ? 0.75 : 1 }}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+        <Box sx={{ minWidth: 104 }}>
+          <Typography variant="h6" component="p" sx={{ lineHeight: 1.2 }}>{waiting ? t('{n} dk', { n: waited }) : r.time}</Typography>
+          <Typography variant="caption" color="text.secondary">
+            {waiting ? t('bekliyor') : t('{saat} bitiş', { saat: clockIn(r.endsAt, d.timezone).time })}
+            {!waiting && r.day !== d.day && ` · ${fmtDay(noon(r.day))}`}
+          </Typography>
+        </Box>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
+            <Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{r.name}</Typography>
+            <StatusBadge status={TONE[r.status]} label={t(RESERVATION_STATUS_LABEL[r.status])} />
+          </Stack>
+          <Typography variant="body2">
+            {[t('{n} kişi', { n: r.partySize }), r.tables.length ? r.tables.map((x) => x.name).join(' + ') : waiting ? null : t('Masa verilmedi'), r.ticket && t('Adisyon {no}', { no: r.ticket.number })].filter(Boolean).join(' · ')}
+          </Typography>
+          {r.guest && (
+            <Button size="small" sx={{ px: 0, minWidth: 0, textAlign: 'left' }} aria-label={t('{ad} kartını aç', { ad: r.guest.name })} onClick={() => onGuest(r.guest!.id)}>
+              {[phoneText(r.guest.phone), r.guest.visits ? t('{n} ziyaret', { n: r.guest.visits }) : null, r.guest.noShows ? t('{n} kez gelmedi', { n: r.guest.noShows }) : null].filter(Boolean).join(' · ')}
+            </Button>
+          )}
+          {[r.note, r.guest?.note].filter(Boolean).map((n, i) => <Typography key={i} variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{n}</Typography>)}
+          {closed && (r.closedByName || r.closeReason) && <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{[r.closedByName, r.closeReason].filter(Boolean).join(' · ')}</Typography>}
+          {!closed && warnings.length > 0 && (
+            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mt: 0.5 }}>
+              {warnings.map((w) => <StatusBadge key={String(w)} status="critical" label={String(w)} />)}
+            </Stack>
+          )}
+        </Box>
+        <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" sx={{ '& .MuiButton-root': { minHeight: 44 } }}>
+          {r.status === 'PENDING' && <Button variant="contained" onClick={() => onForm('confirm', r)}>{t('Onayla')}</Button>}
+          {r.status === 'PENDING' && <Button color="error" onClick={() => onEnd('reject', r)}>{t('Reddet')}</Button>}
+          {waiting && <Button variant="contained" onClick={() => onForm('confirm', r)}>{t('Masa ver')}</Button>}
+          {['PENDING', 'WAITING', 'CONFIRMED', 'SEATED'].includes(r.status) && <Button onClick={() => onForm('edit', r)}>{t('Düzelt')}</Button>}
+          {r.status === 'CONFIRMED' && Date.parse(r.startsAt) <= now && <Button onClick={() => onEnd('no-show', r)}>{t('Gelmedi')}</Button>}
+          {['WAITING', 'CONFIRMED', 'TICKET_CANCELLED'].includes(r.status) && <Button color="error" onClick={() => onEnd('cancel', r)}>{t('İptal et')}</Button>}
+          {['CANCELLED', 'REJECTED', 'NO_SHOW', 'TICKET_CANCELLED'].includes(r.status) && Date.parse(r.endsAt) > now && <Button onClick={() => onForm('confirm', r)}>{t('Geri aç')}</Button>}
+        </Stack>
+      </Stack>
+    </Card>
+  );
+}
+
+function Rows({ items, label, ...rest }: { items: Reservation[]; label: string; d: ReservationDay } & RowActions) {
+  return <Stack component="ul" spacing={1} aria-label={label} sx={{ m: 0, p: 0 }}>{items.map((r) => <ReservationRow key={r.id} r={r} {...rest} />)}</Stack>;
+}
+
+function Day({ branchId }: { branchId: string }) {
+  const [day, setDay] = useState('');
+  const [showClosed, setShowClosed] = useState(false);
+  const [form, setForm] = useState<{ mode: FormMode; r?: Reservation } | null>(null);
+  const [ending, setEnding] = useState<{ kind: CloseKind; r: Reservation } | null>(null);
+  const [guestId, setGuestId] = useState<string | null>(null);
+  const q = useReservationDay(branchId, day);
+  const d = q.data;
+  if (!d) {
+    return q.error ? (
+      <>
+        <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
+        {day && <Button sx={{ alignSelf: 'flex-start' }} onClick={() => setDay('')}>{t('Bugün')}</Button>}
+      </>
+    ) : <Loading />;
+  }
+  // Yeni gün yüklenirken eldeki kayıtlar önceki günündür: gün düğmeleri kalır, kayıtlar ve işlemleri gösterilmez.
+  const loading = q.isPlaceholderData;
+  const shown = day || d.day;
+  const waiting = d.items.filter((r) => r.status === 'WAITING').sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  // İstekler günden bağımsız kendi bölümündedir; aynı kayıt iki yerde durmasın.
+  const booked = d.items.filter((r) => !['WAITING', 'PENDING'].includes(r.status) && !CLOSED.includes(r.status));
+  const closed = d.items.filter((r) => CLOSED.includes(r.status));
+  const expired = d.items.filter((r) => r.status === 'PENDING' && !d.requests.some((x) => x.id === r.id));
+  const actions: RowActions & { d: ReservationDay } = { d, onForm: (mode, r) => setForm({ mode, r }), onEnd: (kind, r) => setEnding({ kind, r }), onGuest: setGuestId };
+  return (
+    <>
+      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
+        <IconButton aria-label={t('Önceki gün')} onClick={() => setDay(shiftDay(shown, -1))}><ChevronLeftIcon /></IconButton>
+        <TextField data-tour="c-rez-gun" size="small" type="date" label={t('Gün')} value={shown} onChange={(e) => e.target.value && setDay(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+        <IconButton aria-label={t('Sonraki gün')} onClick={() => setDay(shiftDay(shown, 1))}><ChevronRightIcon /></IconButton>
+        {shown !== d.today && <Button onClick={() => setDay('')}>{t('Bugün')}</Button>}
+        <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>{fmtLongDay(noon(shown))}</Typography>
+        <Button data-tour="c-rez-al" variant="contained" onClick={() => setForm({ mode: 'create' })}>{t('Rezervasyon al')}</Button>
+      </Stack>
+      <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
+      {loading && <Loading />}
+      {!loading && d.requests.length > 0 && (
+        <SectionCard title={t('Onay bekleyen istekler')} subtitle={t('Bütün günlerden; onaylanana kadar masa tutmaz.')}>
+          <Rows items={d.requests} label={t('Onay bekleyen istekler')} {...actions} />
+        </SectionCard>
+      )}
+      {!loading && waiting.length > 0 && (
+        <SectionCard title={t('Bekleme listesi')} subtitle={t('{n} misafir, ilk gelen üstte.', { n: waiting.length })}>
+          <Rows items={waiting} label={t('Bekleme listesi')} {...actions} />
+        </SectionCard>
+      )}
+      {!loading && <Box data-tour="c-rez-liste">
+        <SectionCard title={t('Rezervasyonlar')} subtitle={booked.length ? t('{n} rezervasyon, {kisi} kişi', { n: booked.length, kisi: booked.reduce((s, r) => s + r.partySize, 0) }) : undefined}>
+          {booked.length ? <Rows items={booked} label={t('Rezervasyonlar')} {...actions} /> : <EmptyState title={t('Bu günde rezervasyon yok')} text={t('Telefonla ya da kapıda alınan rezervasyonu "Rezervasyon al" ile yazın.')} />}
+          {closed.length + expired.length > 0 && (
+            <Button sx={{ mt: 1 }} onClick={() => setShowClosed(!showClosed)} aria-expanded={showClosed}>
+              {showClosed ? t('Kapananları gizle') : t('Kapananları göster ({n})', { n: closed.length + expired.length })}
+            </Button>
+          )}
+          {showClosed && <Box sx={{ mt: 1 }}><Rows items={[...expired, ...closed]} label={t('Kapananlar')} {...actions} /></Box>}
+        </SectionCard>
+      </Box>}
+      <Alert severity="info">{t('Misafiri masaya satış ekranındaki terminalden oturtun; adisyon orada açılır.')}</Alert>
+      {form && <ReservationForm branchId={branchId} d={d} shown={shown} mode={form.mode} r={form.r} onClose={() => setForm(null)} />}
+      {ending && <CloseDialog branchId={branchId} r={ending.r} kind={ending.kind} onClose={() => setEnding(null)} />}
+      {guestId && <GuestDialog branchId={branchId} id={guestId} onClose={() => setGuestId(null)} />}
+    </>
+  );
+}
+
+export function ReservationsPage() {
+  const branches = useReservationBranches();
+  const [stored, setBranchId] = useSharedBranch(branches.data);
+  if (branches.isPending) return <Loading />;
+  if (branches.error) return <ErrorAlert error={branches.error} onRetry={() => branches.refetch()} />;
+  const branch = branches.data.find((b) => b.id === stored) ?? branches.data[0];
+  if (!branch) return <NoUnits />;
+  return (
+    <>
+      <PageHeader title={t('Rezervasyonlar')} subtitle={t('Günün rezervasyonları, bekleme listesi ve misafir kartları.')} action={<BranchPicker branches={branches.data} value={branch.id} onChange={setBranchId} />} />
+      <Stack spacing={2} key={branch.id}><Day branchId={branch.id} /></Stack>
+    </>
+  );
+}

@@ -89,6 +89,47 @@ describe('kurulum sihirbazı', () => {
     expect(api.find('PUT', '/onboarding/sales')).toHaveLength(0);
   });
 
+  describe('yapay zekâ sorusu', () => {
+    const ai = (over = {}) => ({ key: 'AI', label: 'Yapay zekâ asistanı', category: 'connections', description: '', enabled: false, switchedOn: false, available: true, basis: 'TRIAL', monthlyPerBranchKurus: 30_000, updatedAt: null, ...over });
+    const open = async (module: object, extra = {}) => {
+      const r = renderApp('/panel', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /roles': roles, 'GET /onboarding': state(), 'GET /modules': [module], ...extra } });
+      return { ...r, dialog: within(await screen.findByRole('dialog', { name: 'Kurulum' })) };
+    };
+    const question = 'Yapay zekâ kullanmak ister misiniz?';
+
+    it('kendiliğinden açılmaz; istenirse açılır ve yazılan bilgi silinmez', async () => {
+      let current = ai();
+      const { api, dialog } = await open(ai(), { 'GET /modules': () => [current], 'PUT /modules/AI': () => [(current = ai({ enabled: true, switchedOn: true, updatedAt: '2026-12-28T10:00:00Z' }))] });
+      await dialog.findByText(question);
+      expect(dialog.getByText(/Deneme süresince ücretsizdir/)).toHaveTextContent('300');
+      expect(api.find('PUT', '/modules/AI')).toHaveLength(0);
+      await userEvent.type(dialog.getByLabelText('Vergi dairesi'), 'Kadıköy');
+      await userEvent.click(dialog.getByRole('button', { name: 'Yapay zekâyı aç' }));
+      expect(await dialog.findByText('Yapay zekâ açıldı.')).toBeVisible();
+      expect(api.find('PUT', '/modules/AI')[0].body).toEqual({ enabled: true });
+      expect(dialog.getByLabelText('Vergi dairesi')).toHaveValue('Kadıköy');
+    });
+
+    it('istenmezse kapalı kalır ve kurulum sürer', async () => {
+      const { api, dialog } = await open(ai());
+      await userEvent.click(await dialog.findByRole('button', { name: 'Şimdilik istemiyorum' }));
+      expect(dialog.queryByText(question)).toBeNull();
+      expect(dialog.getByText('Yapay zekâ kapalı kaldı. İsterseniz Modüller sayfasından açarsınız.')).toBeVisible();
+      expect(api.find('PUT', '/modules/AI')).toHaveLength(0);
+      expect(dialog.getByRole('button', { name: 'Kaydet ve devam et' })).toBeEnabled();
+    });
+
+    it('daha önce kapatılmışsa ya da hesapta yoksa sorulmaz', async () => {
+      const first = await open(ai({ updatedAt: '2026-12-20T10:00:00Z' }));
+      await waitFor(() => expect(first.api.find('GET', '/modules').length).toBeGreaterThan(0));
+      expect(first.dialog.queryByText(question)).toBeNull();
+      first.unmount();
+      const second = await open(ai({ available: false, basis: null }));
+      await waitFor(() => expect(second.api.find('GET', '/modules').length).toBeGreaterThan(0));
+      expect(second.dialog.queryByText(question)).toBeNull();
+    });
+  });
+
   it('son adım atlanınca sihirbaz takılmaz: bitti ekranı ve panele geçiş', async () => {
     let current = state(['BUSINESS']);
     const { api } = renderApp('/panel', {
@@ -196,6 +237,52 @@ describe('e-posta doğrulama', () => {
     await waitFor(() => expect(screen.queryByText(/Doğrulamadan ekip davet edemez/)).not.toBeInTheDocument());
     expect(api.find('POST', '/auth/email/verify').at(-1)!.body).toEqual({ code: '123 456' });
   });
+
+  const verification = (over = {}) => ({ email: user.email, verified: false, verifiedAt: null, pending: null, retryAfterSec: 0, emailed: true, ...over });
+  const openDialog = async (status: object) => {
+    const view = renderApp('/panel/isletmeler', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /me': { user: unverified, accounts: [{ ...ownerAccess().account, role: ownerAccess().role }] },
+        'GET /auth/email/verification': status,
+        'POST /auth/email/verification': { sent: true, retryAfterSec: 60, expiresAt: '2026-12-11T13:00:00Z', emailed: true },
+        'POST /auth/email/verify': { verified: false },
+        'POST /me/email-change': { pendingEmailChange: { newEmail: 'dogru@ornek.com' } },
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Kodu gir' }));
+    return { ...view, dialog: await screen.findByRole('dialog', { name: 'E-posta adresinizi doğrulayın' }) };
+  };
+
+  it('pencere açılınca geçerli kod yoksa kod kendiliğinden bir kez gider', async () => {
+    const { api, dialog } = await openDialog(verification());
+    expect(await within(dialog).findByRole('button', { name: /Yeni kod gönder \(\d+ sn\)/ })).toBeDisabled();
+    expect(api.find('POST', '/auth/email/verification')).toHaveLength(1);
+  });
+
+  it('geçerli kod varken ya da bekleme sürerken kendiliğinden gitmez', async () => {
+    const first = await openDialog(verification({ pending: { expiresAt: '2026-12-11T13:00:00Z', attemptsLeft: 5 } }));
+    await within(first.dialog).findByText(user.email);
+    expect(first.api.find('POST', '/auth/email/verification')).toHaveLength(0);
+    first.unmount();
+    const second = await openDialog(verification({ retryAfterSec: 40 }));
+    await within(second.dialog).findByText(user.email);
+    expect(second.api.find('POST', '/auth/email/verification')).toHaveLength(0);
+  });
+
+  it('yanlış yazılan adres aynı pencereden düzeltilir; kod formu gönderilmez', async () => {
+    const { api, dialog } = await openDialog(verification({ pending: { expiresAt: '2026-12-11T13:00:00Z', attemptsLeft: 5 } }));
+    await userEvent.type(within(dialog).getByLabelText('Doğrulama kodu'), '123456');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Adres yanlış mı? Değiştir' }));
+    const change = await screen.findByRole('dialog', { name: 'E-postayı değiştir' }, { timeout: 20_000 });
+    await userEvent.type(within(change).getByLabelText('Yeni e-posta'), 'dogru@ornek.com');
+    await userEvent.type(within(change).getByLabelText('Mevcut parola'), 'parolam123');
+    await userEvent.click(within(change).getByRole('button', { name: 'Onay bağlantısı gönder' }));
+    expect(await screen.findByText(/dogru@ornek.com adresine onay bağlantısı gönderdik/)).toBeInTheDocument();
+    expect(api.find('POST', '/me/email-change')[0]!.body).toEqual({ newEmail: 'dogru@ornek.com', currentPassword: 'parolam123' });
+    expect(api.find('POST', '/auth/email/verify')).toHaveLength(0);
+  }, 40_000);
 
   it('e-postadaki bağlantı girişsiz doğrular', async () => {
     const { api } = renderApp('/eposta-dogrula#abc.def', { routes: { 'POST /auth/email/verify-link': { verified: true, email: 'ayse@ornek.com' } } });

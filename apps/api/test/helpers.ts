@@ -139,7 +139,7 @@ export async function signup(
   app: INestApplication,
   businessName = 'Deneme Kafe',
   phone = uniquePhone(),
-  opts: { verified?: boolean; branchName?: string | null; salesModule?: boolean } = {},
+  opts: { verified?: boolean; branchName?: string | null; salesModule?: boolean; addons?: boolean } = {},
 ): Promise<SignedUp> {
   const email = uniqueEmail('sahip');
   // Testler ilk şubeyi "Merkez" diye anar. null verilirse şube adı gönderilmez
@@ -150,16 +150,21 @@ export async function signup(
     .send({ fullName: 'Hesap Sahibi', email, phone, password: 'parola-12345', businessName, branchName, acceptTerms: true, acceptPrivacyNotice: true })
     .expect(201);
   if (opts.verified !== false) await markEmailVerified(res.body.user.id);
-  // Satış ve kasa modülü yeni hesapta kapalıdır (27. aşama). Satış testleri
-  // modülün açık olduğunu varsayar; kapalı hali modules.e2e-spec.ts dener.
-  if (opts.salesModule !== false) {
-    await request(app.getHttpServer())
-      .put('/modules/SALES')
-      .set('Authorization', `Bearer ${res.body.accessToken}`)
-      .set('X-Account-Id', res.body.account.id)
-      .send({ enabled: true })
-      .expect(200);
+  // Yeni hesapta satış ve kasa ile satış ekranı açık gelir. Kapalı hâli
+  // deneyen testler `salesModule: false` verir.
+  if (opts.salesModule === false) {
+    for (const key of ['POS', 'SALES']) {
+      await request(app.getHttpServer())
+        .put('/modules/' + key)
+        .set('Authorization', `Bearer ${res.body.accessToken}`)
+        .set('X-Account-Id', res.body.account.id)
+        .send({ enabled: false })
+        .expect(200);
+    }
   }
+  // Satış ekranının ek modülleri yeni hesapta kapalı gelir; QR, platform ve
+  // rezervasyon denemeleri için burada açılır (`addons: false` kapalı bırakır).
+  if (opts.salesModule !== false && opts.addons !== false) await openAddons(res.body.account.id);
   return {
     token: res.body.accessToken,
     accountId: res.body.account.id,
@@ -168,6 +173,18 @@ export async function signup(
     userId: res.body.user.id,
     email,
   };
+}
+
+async function openAddons(accountId: string) {
+  const db = new Client({ connectionString: testEnv().ownerUrl });
+  await db.connect();
+  try {
+    await db.query(`INSERT INTO account_modules (id, account_id, module, enabled, updated_at)
+      SELECT gen_random_uuid(), $1::uuid, m, true, now() FROM unnest(ARRAY['QR','CHANNELS','RESERVATION']) m
+      ON CONFLICT DO NOTHING`, [accountId]);
+  } finally {
+    await db.end();
+  }
 }
 
 /**
@@ -233,4 +250,6 @@ export function as(app: INestApplication, token: string, accountId?: string) {
 export const secretScan = (body: unknown) =>
   (typeof body === 'string' ? body : JSON.stringify(body))
     .replace(/"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d:\d\d)"/g, '"<saat>"')
-    .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '<kimlik>');
+    .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '<kimlik>')
+    // `uniqueEmail` adrese anın milisaniyesini yazar: "sahip.1798432111453.1@ornek.test" içindeki 4321 bir tutar değildir.
+    .replace(/\.\d{13}\.\d+@ornek\.test/g, '@ornek.test');

@@ -16,6 +16,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  LinearProgress,
   Grid,
   IconButton,
   MenuItem,
@@ -33,6 +34,7 @@ import {
 } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
 
+import { useStockCreate, useStockSave } from './useStockCreate';
 import { ApiError } from '../../../api/client';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
@@ -101,13 +103,16 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
   const products = lookup.data?.items ?? [];
   const units = lookup.data?.units ?? [];
   const reasonList = reasons.data?.items ?? [];
-  const save = useAccountMutation(async (api, v: { body: Record<string, unknown>; photos: (File | null)[] }) => {
-    const res = await api.post<{ items: Waste[] }>('/stock/wastes', v.body);
+  const { isCurrentSession, reportUnsentFile } = useSession();
+  const { create, close, confirmation } = useStockCreate(onClose, '/stock/wastes', STOCK_INVALIDATE);
+  const save = useStockSave(async (api, v: { body: Record<string, unknown>; photos: (File | null)[] }) => {
+    const res = await create<{ items: Waste[] }>(v.body);
     // Fotoğraflar kayıttan sonra yüklenir; biri yüklenemezse kayıt yine de geçerlidir.
     const failed: string[] = [];
     for (const [i, file] of v.photos.entries()) {
       const waste = res.items[i];
       if (!file || !waste) continue;
+      if (!isCurrentSession()) { reportUnsentFile(); break; }
       const form = new FormData();
       form.append('photo', file);
       await api.upload(`/stock/wastes/${waste.id}/photo`, form).catch(() => failed.push(waste.productName));
@@ -153,9 +158,9 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
   const saveError = save.error instanceof ApiError && save.error.code === 'INSUFFICIENT_STOCK' ? null : save.error;
 
   return (
-    <Dialog open onClose={onClose} maxWidth="lg" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : close} maxWidth="lg" fullWidth>
       <DialogTitle>{t('Zayi kaydı')}</DialogTitle>
-      <DialogContent>
+      <DialogContent inert={save.isPending} sx={{ '&&': { pt: 1.5 } }}>
         {photoWarning ? (
           <Alert severity="warning">{photoWarning}</Alert>
         ) : (
@@ -257,8 +262,10 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
           </>
         )}
       </DialogContent>
+      {confirmation}
+      {save.isPending && <LinearProgress />}
       <DialogActions>
-        <Button onClick={onClose}>{photoWarning ? t('Kapat') : t('Vazgeç')}</Button>
+        <Button disabled={save.isPending} onClick={close}>{photoWarning ? t('Kapat') : t('Vazgeç')}</Button>
         {!photoWarning && (
           <Button variant="contained" onClick={() => submit(false)} disabled={save.isPending}>
             {t('Zayi kaydet')}

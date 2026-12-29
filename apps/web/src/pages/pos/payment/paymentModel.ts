@@ -7,6 +7,7 @@
 import { ApiError } from '../../../api/client';
 import { fmtMoney } from '../../../lib/format';
 import type { PaymentStatus, PayMode, SalePackage, Ticket, TicketLine, TicketPayment } from '../../../lib/pos';
+import { isExternalCard } from '../../../lib/posPaymentMethod';
 import { methodKeys } from '../../../lib/posD1a';
 import { DEFAULT_SETTINGS, type PosSettingsValues } from '../../../lib/posFloor';
 import { errorCode, opsErrorText, type TerminalOps } from '../../../lib/posTicketOps';
@@ -254,10 +255,16 @@ export const parseAmount = (text: string): number | null => parseMoneyInput(text
 
 // ---- Bahşiş, para üstü ----
 
-/** Yüzdeyle bahşiş (tam yüzde, kuruşa yuvarlanır). */
+// Sunucu her tahsilatın sınırını aşağı yuvarlar. Seçilen bahşişi sessizce değiştirme.
+export function exceededTipLimit(method: Method, amount: number, tip: number): number | null {
+  if (!method.allowTip || method.tipMaxPercent == null || tip <= 0) return null;
+  const max = tipFromPercent(amount, method.tipMaxPercent);
+  return tip > max ? max : null;
+}
+
 export function tipFromPercent(base: number, percent: number): number {
   if (base <= 0 || percent <= 0) return 0;
-  return Math.round((base * percent) / 100);
+  return Math.floor((base * percent) / 100);
 }
 
 /** Nakit: alınan − (tutar + bahşiş). Eksikse `short` eksik tutardır. */
@@ -303,10 +310,7 @@ export function payIntent(o: { remaining: number; amount: number | null; selecti
 
 // ---- Yöntemler ----
 
-export const isTerminalMethod = (m: Method) => !!m.terminalType && ['CARD', 'MEAL_CARD_APP', 'MOBILE', 'BANK_QR'].includes(m.terminalType);
-export const isExternalCard = (m: Method) => isTerminalMethod(m)
-  ? m.terminalAvailable === false
-  : ['CARD', 'MEAL_CARD', 'MOBILE'].includes(m.kind);
+export { isTerminalMethod, isExternalCard, buttonMethod } from '../../../lib/posPaymentMethod';
 /** Para üstü adımı: nakit ve "para üstü hesaplayıcı" bayrağı kapalı değil. */
 export const usesCashStep = (m: Method) => m.kind === 'CASH' && m.showChangeCalculator !== false;
 export const tipAllowed = (m: Method, s: Pick<PaySettings, 'tipsEnabled'>) => s.tipsEnabled && m.allowTip === true;
@@ -328,7 +332,7 @@ export function methodStates(methods: readonly Method[], o: { can: PayCan; hasCu
   const out: MethodState[] = [];
   for (const m of methods) {
     if (m.kind === 'UNPAID' && !o.can.unpaid) continue;
-    if (m.kind === 'ACCOUNT' && !o.can.accountsEnabled) continue;
+    if (m.kind === 'ACCOUNT' && m.provider !== 'GIFT_CARD' && !o.can.accountsEnabled) continue;
     if (m.kind === 'LOYALTY' && !o.hasCustomer) continue;
     let disabled: string | null = null;
     if (isExternalCard(m) && m.allowCloseWithoutIntegration === false)
@@ -378,8 +382,9 @@ export const STATUS_LABEL: Record<PaymentStatus, string> = {
 };
 
 /** Açık adisyonda iade edilen paranın nereden çıkacağı (tek cümle). */
-export function returnHint(p: Pick<TicketPayment, 'kind' | 'source' | 'tip'>): string {
+export function returnHint(p: Pick<TicketPayment, 'kind' | 'source' | 'tip' | 'provider'>): string {
   const where = p.kind === 'CASH' ? 'Para açık kasadan çıkar.'
+    : p.kind === 'ACCOUNT' && p.provider === 'GIFT_CARD' ? 'Tutar hediye kartına geri yüklenir.'
     : p.kind === 'ACCOUNT' ? 'Tutar cari hesaptan geri alınır.'
     : ['UNPAID', 'STAFF_POINTS', 'LOYALTY'].includes(p.kind) ? 'Kasadan para çıkmaz.'
     : p.source === 'TERMINAL' || p.source === 'QR' ? 'İade ödeme cihazından yapılır.'
@@ -436,7 +441,7 @@ export function payErrorText(err: unknown, t?: (tr: string, en: string) => strin
 }
 
 /** "₺150,00 · kalan ₺50,00" */
-export const paidNoticeText = (amount: number, remaining: number) => (remaining > 0 ? `${fmtMoney(amount)} alındı · kalan ${fmtMoney(remaining)}` : `${fmtMoney(amount)} alındı.`);
+export const paidNoticeText = (amount: number, remaining: number, currency?: string) => (remaining > 0 ? `${fmtMoney(amount, currency)} alındı · kalan ${fmtMoney(remaining, currency)}` : `${fmtMoney(amount, currency)} alındı.`);
 
 /** Kasa ve ikinci pencere yalnız bekleyen ve süresi dolmamış ödeme kodunu gösterir. */
 export function paymentQr(p: TicketPayment | null | undefined, now: number) {

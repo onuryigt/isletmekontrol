@@ -146,6 +146,8 @@ export const PERMISSIONS = [
   { key: 'POS_ASSIGN_WAITER', label: 'Satış ekranında masayı (adisyonu) başka personele ata', group: 'Satış ekranı', scopes: ABR },
   // POS-4: adisyon işlemleri. Yetkisi olmayan ya da rol limitini aşan işlem, yetkili birinin yerinde PIN onayıyla yapılır.
   { key: 'POS_VIEW_ALL_TICKETS', label: 'Satış ekranında başkasının adisyonlarını gör ve aç; kapalıysa yalnız kendi adisyonlarını görür', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_VIEW_CLOSED_TICKETS', label: 'Satış ekranında kapanan ve iptal edilen adisyonların geçmişini gör', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_VIEW_PAST_TICKETS', label: 'Satış ekranında önceki kasaların kapanan adisyonlarını gör; kapalıysa yalnız açık kasanınkileri görür', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_MOVE_TABLE', label: 'Satış ekranında adisyonu başka masaya taşı', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_MERGE_TABLE', label: 'Satış ekranında masaları (adisyonları) birleştir ve birleştirmeyi geri al', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_MERGE_AREAS', label: 'Satış ekranında farklı bölümlerin masalarını (adisyonlarını) birleştir; masa birleştirme yetkisiyle birlikte geçerlidir', group: 'Satış ekranı', scopes: ABR },

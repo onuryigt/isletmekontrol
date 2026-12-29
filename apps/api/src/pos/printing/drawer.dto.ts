@@ -16,6 +16,8 @@ export class DrawerOpenDto {
 export class DrawerPaymentDto {
   @IsUUID() ticketId!: string;
   @IsUUID() paymentMethodId!: string;
+  /** Çekmeceyi açtıran ödeme; boşsa kişinin bu yöntemle aldığı son ödeme. */
+  @IsOptional() @IsUUID() paymentId?: string;
   @IsOptional() @IsUUID() clientRequestId?: string;
 }
 

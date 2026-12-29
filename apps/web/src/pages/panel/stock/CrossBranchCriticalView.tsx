@@ -6,12 +6,13 @@
 import { Box, Card, Chip, Link, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
 
-import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
+import { ErrorAlert, Loading } from '../../../components/common';
 import { StatTile } from '../../../components/ui';
 import { fmtMoney } from '../../../lib/format';
 import { productPath, showQty, stockQs } from '../../../lib/stock';
 import { ExportButtons, Money, numCell } from './common';
 import { type CriticalFilter, useCrossBranchCritical } from './levels2';
+import { EmptyCritical, missingNote } from './criticalCoverage';
 import { t } from '../../../i18n';
 
 export function CrossBranchCriticalView({ filter, filtered }: { filter: CriticalFilter; filtered: boolean }) {
@@ -25,7 +26,7 @@ export function CrossBranchCriticalView({ filter, filtered }: { filter: Critical
     <>
       <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, mb: 2 }}>
         <StatTile label={t('Kritik satır')} value={data.total.count} trend={data.total.count > 0 ? 'bad' : 'neutral'} note={t('Ürün × şube')} />
-        <StatTile label={t('Ürün')} value={data.total.productCount} />
+        <StatTile label={t('Ürün')} value={data.total.productCount} note={missingNote(data.total)} />
         <StatTile label={t('Şube')} value={data.total.branchCount} />
         <StatTile label={t('Tahmini sipariş tutarı')} value={fmtMoney(data.total.suggestionValue)} note={data.total.unpricedCount > 0 ? t('{unpricedCount} satırın alış fiyatı yok', { unpricedCount: data.total.unpricedCount }) : t('Son alış fiyatıyla')} />
       </Box>
@@ -36,7 +37,11 @@ export function CrossBranchCriticalView({ filter, filtered }: { filter: Critical
         <ExportButtons path={`/stock/levels/critical/export${stockQs(filter)}`} name="subeler-kritik-stok" disabled={data.items.length === 0} />
       </Stack>
       {data.items.length === 0 ? (
-        <EmptyState title={t('Kritik seviyenin altında ürün yok')} text={filtered ? t('Süzgeçleri değiştirin ya da aramayı temizleyin.') : t('Bütün şubelerde stoklar kritik seviyenin üstünde.')} />
+        <EmptyCritical
+          coverage={data.total}
+          filtered={filtered}
+          fallback={{ title: t('Kritik seviyenin altında ürün yok'), text: filtered ? t('Süzgeçleri değiştirin ya da aramayı temizleyin.') : t('Bütün şubelerde stoklar kritik seviyenin üstünde.') }}
+        />
       ) : (
         <TableContainer component={Card}>
           <Table size="small" aria-label={t('Şubeler geneli kritik stok')}>

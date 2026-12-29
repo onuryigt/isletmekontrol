@@ -189,6 +189,11 @@ describe('Paket panosu', () => {
     render(<OrdersPanel api={api.delivery} download={download} />);
     const dates = await screen.findAllByLabelText(/Başlangıç|Bitiş/);
     expect(dates[0]).toHaveValue('2027-01-10');
+    expect(screen.getByRole('heading', { name: 'Kanal performansı · 10 Oca 2027' })).toBeVisible();
+    const report = screen.getByRole('region', { name: 'Kanal performansı' });
+    expect(within(report).getByRole('table')).toBeVisible();
+    expect(report).toHaveAttribute('tabindex', '0');
+    expect(report).not.toContainElement(screen.getByText(/Bu rapor platform ödemesini doğrulamaz/));
     expect(get.mock.calls[0][0]).not.toContain('from=');
     fireEvent.change(dates[0], { target: { value: '2027-01-01' } });
     fireEvent.change(dates[1], { target: { value: '2027-01-03' } });
@@ -198,7 +203,7 @@ describe('Paket panosu', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(get).toHaveBeenLastCalledWith(expect.stringContaining('from=2027-01-01&to=2027-01-03'));
     await act(async () => finish({ ...data, reportRange: { from: '2027-01-01', to: '2027-01-03' } }));
-    expect(await screen.findByText(/Kanal performansı · 2027-01-01 – 2027-01-03/)).toBeInTheDocument();
+    expect(await screen.findByText(/Kanal performansı · 1 Oca 2027 – 3 Oca 2027/)).toBeInTheDocument();
     fireEvent.click(button);
     await waitFor(() => expect(download).toHaveBeenCalledWith('2027-01-01', '2027-01-03'));
   });
@@ -224,6 +229,21 @@ describe('Paket panosu', () => {
     render(<OrdersPanel api={api.delivery} />);
     expect((await screen.findByText(/^Kurye A/)).textContent).toBe('Kurye A · — dk · 3 paket');
     expect(screen.getByText(/^Kurye B/).textContent).toBe('Kurye B · — dk · 4 paket · ₺0,00 kuryede');
+  });
+
+  it('eksik oranda net ve kâr göstermez, gerçek sıfır komisyonu korur', async () => {
+    const data = { count: 2, shareBp: 5000, gross: 12000, commission: 0, net: 12000, profit: 5000, reasons: {}, cancelBp: 0 };
+    const { api } = setup(undefined, {
+      ...board, reportRange: { from: '2027-01-01', to: '2027-01-01' },
+      channels: [{ ...data, channel: 'GETIR', commissionMissing: 2, commission: 0, net: 12000 }, { ...data, channel: 'MIGROS' }]
+    });
+    render(<OrdersPanel api={api.delivery} />);
+    const row = (await screen.findByText('2 siparişte oran eksik')).closest('tr')!;
+    expect(row.cells[5].textContent).toBe('—');
+    expect(row.cells[6].textContent).toBe('—');
+    const free = row.nextElementSibling as HTMLTableRowElement;
+    expect(free.cells[4].textContent).toContain('0,00');
+    expect(free.cells[5].textContent).toBe(row.cells[3].textContent);
   });
   it('panelde nakit devri ve eksik maliyetli kanal', async () => {
     const { api } = setup(undefined, {
@@ -423,6 +443,34 @@ it('şubede onay fişi kapalıyken iptal kuralını ayrı gösterir', () => {
   expect(status).toHaveTextContent('İptal fişi · Paket kural etkin');
 });
 
+it('kurye başına paket sınırını kaydeder; eski sunucuda ve kurye ataması kapalıyken göndermez', () => {
+  const branch = { ...board.branch, assign: true, couriers: [], courierLimit: 4, minimum: 15000, alertMinutes: 10, retention: 90 };
+  const save = vi.fn();
+  const view = render(<BranchSettings p={{ ...board, acceptsZones: true, branch } as unknown as Panel} save={save} />);
+  const limit = screen.getByLabelText('Kurye başına en çok paket (0: sınır yok)');
+  expect(limit).toHaveValue(4);
+  fireEvent.change(limit, { target: { value: '6' } });
+  // En az sepet TL yazılır, kuruş gider.
+  expect(screen.getByLabelText('En az sepet (TL)')).toHaveValue('150');
+  fireEvent.change(screen.getByLabelText('En az sepet (TL)'), { target: { value: '175,50' } });
+  const submit = () => fireEvent.click(screen.getByRole('button', { name: 'Şube kurallarını kaydet' }));
+  submit();
+  expect(save).toHaveBeenLastCalledWith('/settings', expect.objectContaining({ courierLimit: 6, minimum: 17550 }));
+  fireEvent.change(screen.getByLabelText('En az sepet (TL)'), { target: { value: 'yüz' } });
+  submit();
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('alert')).toHaveTextContent('En az sepeti TL olarak yazın');
+  fireEvent.change(screen.getByLabelText('En az sepet (TL)'), { target: { value: '0' } });
+  fireEvent.click(screen.getByLabelText('Kendi kuryeme ata'));
+  submit();
+  expect(save.mock.calls[1][1]).not.toHaveProperty('courierLimit');
+  view.unmount();
+  render(<BranchSettings p={{ ...board, branch } as unknown as Panel} save={save} />);
+  expect(screen.queryByLabelText(/Kurye başına en çok paket/)).toBeNull();
+  submit();
+  expect(save.mock.calls[2][1]).not.toHaveProperty('courierLimit');
+});
+
 it('kurye servisi için etkisiz fiyat ve süre ayarlarını göstermez, mevcut değerleri korur', () => {
   const save = vi.fn();
   const p = { labels: { MAXIJETT: 'MaxiJett' } } as unknown as Panel;
@@ -512,4 +560,101 @@ it('hesap değişince süzgeç için tutulan liste gösterilmez', async () => {
   view.rerender(<DeliveryScreen {...props} api={second.api} />);
   expect(screen.queryByText(/Acil · 11 dk/)).toBeNull();
   expect(screen.getByText('Yükleniyor…')).toBeVisible();
+});
+
+describe('Platform hazırlama süresi', () => {
+  const config = { ...board, platforms: [{ platform: 'GETIR', state: 'OPEN', minutes: 10 }], prepMinutes: [10, 25] };
+  async function start() {
+    fireEvent.click(await screen.findByText('Sipariş kanalları'));
+    fireEvent.click(screen.getByRole('button', { name: /Getir.*Hazırlama süresi.*10 dk/ }));
+    return within(screen.getByRole('dialog', { name: /Getir/ }));
+  }
+
+  const unsupported: object[] = [
+    { ...config, canManage: false }, board, { ...config, prepMinutes: [] },
+    { ...config, platforms: [{ platform: 'GETIR', state: 'OPEN' }] },
+  ];
+  it.each(unsupported)('yetki veya sunucu desteği yoksa süre değiştirilmez %#', async data => {
+    const { api } = setup(undefined, data);
+    render(<DeliveryScreen {...props} api={api} />);
+    fireEvent.click(await screen.findByText('Sipariş kanalları'));
+    expect(screen.queryByRole('button', { name: /Getir.*Hazırlama süresi/ })).toBeNull();
+  });
+
+  it.each([false, true])('yalnız sunucudaki seçeneklerle, bir kez kaydeder ve panodan doğrular (yanıt kaybı %s)', async lost => {
+    const data = structuredClone(config);
+    const { api, post } = setup(undefined, data);
+    post.mockImplementation(async (path: string) => {
+      if (path !== '/prep-time') return {};
+      data.platforms = [{ ...data.platforms[0], minutes: 25 }];
+      if (lost) throw new Error('Bağlantı kesildi');
+      return { ok: true };
+    });
+    render(<DeliveryScreen {...props} api={api} />);
+    const d = await start();
+    const save = d.getByRole('button', { name: 'Kaydet' });
+    expect(save).toBeDisabled();
+    expect(d.queryByText('20 dk')).toBeNull();
+    fireEvent.click(d.getByText('25 dk'));
+    expect(post.mock.calls.filter(([path]) => path !== '/push')).toEqual([]);
+    await act(async () => { fireEvent.click(save); fireEvent.click(save); });
+    expect(post.mock.calls.filter(([path]) => path !== '/push')).toEqual([['/prep-time', { platform: 'GETIR', minutes: 25 }]]);
+    expect(await screen.findByRole('button', { name: /Getir.*Hazırlama süresi.*25 dk/ })).toBeVisible();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('vazgeçince süre ve kanal aynı kalır, kurye bağlantısında süre çıkmaz', async () => {
+    const { api, post } = setup(undefined, { ...config, labels: { GETIR: 'Getir', MAXIJETT: 'MaxiJett' },
+      platforms: [...config.platforms, { platform: 'MAXIJETT', state: 'OPEN', minutes: 10 }] });
+    render(<DeliveryScreen {...props} api={api} />);
+    const d = await start();
+    fireEvent.click(d.getByText('25 dk'));
+    fireEvent.click(d.getByText('Vazgeç'));
+    expect(screen.queryByRole('button', { name: /MaxiJett.*Hazırlama süresi/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Getir.*Hazırlama süresi.*10 dk/ })).toBeVisible();
+    expect(post.mock.calls.filter(([path]) => path !== '/push')).toEqual([]);
+  });
+
+  it('pano eski süreyi döndürürse başarı göstermez ve otomatik tekrar etmez', async () => {
+    const { api, post } = setup(undefined, config);
+    render(<DeliveryScreen {...props} api={api} />);
+    const d = await start();
+    fireEvent.click(d.getByText('25 dk'));
+    fireEvent.click(d.getByText('Kaydet'));
+    expect(await d.findByRole('alert')).toBeVisible();
+    expect(post.mock.calls.filter(([path]) => path !== '/push')).toHaveLength(1);
+    fireEvent.click(d.getByText('Vazgeç'));
+    expect(screen.getByRole('button', { name: /Getir.*Hazırlama süresi.*10 dk/ })).toBeVisible();
+  });
+});
+
+it('bölge denetimi: dolu kurye seçilemez, otomatik atama görevli kimliği göndermez', async () => {
+  const shifts = ['Ece', 'Can'].map((name, i) => ({ id: 's' + i, membershipId: 'm' + i, name, full: i === 0, active: 1, daily: 1 }));
+  const { api, post } = setup(undefined, { ...board, acceptsZones: true, staff: shifts, couriers: shifts,
+    orders: [{ ...row, courier: 'OWN', status: 'READY', nextActions: ['call'] }] });
+  render(<DeliveryScreen {...props} api={api}/>);
+  fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+  expect(screen.getByRole('button', { name: /^Ece ·/ })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Otomatik ata' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Kurye çağır/ }));
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/orders/d', expect.objectContaining({ action: 'call', auto: true })));
+  expect(post.mock.calls.find(([p]) => p === '/orders/d')![1].shiftId).toBeUndefined();
+});
+
+it('bölge denetimi: düzenlenen adrese yalnız etkin bölgenin mahallesi gönderilir', async () => {
+  const customer = { id: 'c', phone: '905551112233', kind: 'Bireysel', name: 'Ece',
+    addresses: [{ id: 'a', address: 'Sahil cad. 1', neighborhood: 'Merkez' }] };
+  const post = vi.fn().mockResolvedValue([customer]);
+  const get = vi.fn().mockResolvedValue({ zones: [
+    { active: false, neighborhoods: ['Eski'] }, { active: true, neighborhoods: ['Merkez', 'Çınar'] },
+  ] });
+  render(<AddressBook api={{ get, post }} zonesActive/>);
+  fireEvent.click(await screen.findByText('Düzenle'));
+  await screen.findByRole('option', { name: 'Çınar' });
+  expect(screen.queryByRole('option', { name: 'Eski' })).toBeNull();
+  const field = screen.getByRole('combobox', { name: 'Mahalle' });
+  expect(field).toHaveValue('Merkez');
+  fireEvent.change(field, { target: { value: 'Çınar' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/customer', expect.objectContaining({ addressId: 'a', neighborhood: 'Çınar' })));
 });

@@ -216,6 +216,29 @@ describe('Duyurular: liste ve ayrıntı', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveAttribute('data-search', '?sekme=taslaklar'));
   });
 
+  it('gönderilmiş duyurunun yalnız yazısı düzeltilir ve onayla silinir; eski sunucuda düğmeler çıkmaz', async () => {
+    const { api, unmount } = renderApp(`/panel/duyurular?duyuru=${ANN_1}`, {
+      ...signedIn,
+      routes: routes({ [`GET /announcements/${ANN_1}`]: detail({ canEditText: true, canDelete: true }), [`PUT /announcements/${ANN_1}`]: detail(), [`DELETE /announcements/${ANN_1}`]: { deleted: true } }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Yazıyı düzelt' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Duyurunun yazısını düzelt' });
+    expect(within(dialog).getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Başlık/ }), { target: { value: 'Yeni menü salı başlıyor' } }); // i18n-ignore: test verisi
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PUT', `/announcements/${ANN_1}`)[0]?.body).toEqual({ title: 'Yeni menü salı başlıyor', body: 'Pazartesiden itibaren kahvaltı menüsü değişiyor.' })); // i18n-ignore: test verisi
+    await userEvent.click(await screen.findByRole('button', { name: 'Sil' }));
+    const ask = await screen.findByRole('dialog', { name: 'Gönderilmiş duyuru silinsin mi?' });
+    await userEvent.click(within(ask).getByRole('button', { name: 'Sil' }));
+    await waitFor(() => expect(api.find('DELETE', `/announcements/${ANN_1}`)).toHaveLength(1));
+    unmount();
+
+    renderApp(`/panel/duyurular?duyuru=${ANN_1}`, { ...signedIn, routes: routes() });
+    await screen.findByRole('button', { name: 'Arşivle' });
+    expect(screen.queryByRole('button', { name: 'Yazıyı düzelt' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sil' })).not.toBeInTheDocument();
+  });
+
   it('boş sekme açıklama ve "Duyuru hazırla" düğmesi gösterir; arama listeyi süzer', async () => {
     const { api } = renderApp('/panel/duyurular?sekme=zamanlanmis', { ...signedIn, routes: routes({ 'GET /announcements': list([]) }) });
     expect(await screen.findByText('Zamanlanmış duyuru yok')).toBeInTheDocument();
@@ -526,6 +549,32 @@ describe('Otomatik hatırlatma ayarları', () => {
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0].body).toMatchObject({ shiftEveningMinute: 21 * 60 + 30, remindUnconfirmed: false, taskDigestMinute: 1140 });
     expect(await within(card).findByText('Ayarlar kaydedildi.')).toBeInTheDocument();
+  });
+
+  it('mesaiye gelmeyen anahtarı yalnız yeni sunucuda çıkar ve yalnız dokunulunca gönderilir', async () => {
+    const puts: FakeRequest[] = [];
+    const withNoShow = { ...policy, noShowEnabled: true };
+    renderApp('/panel/hatirlatmalar', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /reminder-settings': { defaults: withNoShow, items: [{ ...settings().items[0], policy: withNoShow }] },
+        [`PUT /reminder-settings/${BUSINESS_ID}`]: (req: FakeRequest) => {
+          puts.push(req);
+          return { businessId: BUSINESS_ID, policy: { ...withNoShow, ...req.body }, customized: true, updatedAt: '2026-12-13T08:00:00Z' };
+        },
+      },
+    });
+    const card = await screen.findByRole('region', { name: 'Yılmaz Gıda' });
+    const save = within(card).getByRole('button', { name: 'Kaydet' });
+    await userEvent.click(within(card).getByRole('switch', { name: 'Onaylanmamış vardiyalar için de hatırlat' }));
+    await userEvent.click(save);
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0].body).not.toHaveProperty('noShowEnabled');
+    await userEvent.click(within(card).getByRole('switch', { name: 'Gün bittiğinde mesaiye hiç gelmeyenleri yöneticiye bildir' }));
+    await userEvent.click(save);
+    await waitFor(() => expect(puts).toHaveLength(2));
+    expect(puts[1].body).toMatchObject({ noShowEnabled: false });
   });
 
   it('düzenleme yetkisi yoksa alanlar kapalıdır', async () => {

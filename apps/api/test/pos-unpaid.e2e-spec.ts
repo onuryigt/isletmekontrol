@@ -10,7 +10,7 @@ jest.setTimeout(120_000);
 describe('POS-5 ödenmez', () => {
   let k: Pos5;
   const cmd = (...a: Parameters<Pos5['kit']['cmd']>) => k.kit.cmd(...a);
-  const itemsOf = async (saleId: string) => (await k.db.query(`SELECT name, total, treat, gross_total, discount_total, discount_name FROM sale_items WHERE sale_id = $1 ORDER BY name`, [saleId])).rows;
+  const itemsOf = async (saleId: string) => (await k.db.query(`SELECT name, total, treat, treat_part, gross_total, discount_total, discount_name FROM sale_items WHERE sale_id = $1 ORDER BY name`, [saleId])).rows;
   const report = async (slug: string, q: Record<string, unknown> = {}) => (await k.kit.api(k.A).get(`/sales-reports/${slug}`).query({ from: istDay(1), to: istDay(0), ...q }).expect(200)).body;
 
   beforeAll(async () => {
@@ -66,6 +66,23 @@ describe('POS-5 ödenmez', () => {
     expect(items.find((i: any) => i.name === 'Tatlı')).toMatchObject({ total: 5_000, discount_name: 'Ödenmez' });
     const pays = (await k.db.query(`SELECT method, amount FROM sale_payments WHERE sale_id = $1`, [sale.id])).rows;
     expect(pays).toEqual([{ method: 'CASH', amount: 20_000 }]);
+    // Ödenmeyen kısım bütün raporlarda ikramdır; indirim raporuna girmez.
+    expect(sale).toMatchObject({ treat_total: 20_000, discount_total: 0 });
+    expect(items.map((i: any) => [i.treat_part, i.discount_total])).toEqual([[15_000, 0], [5_000, 0]]);
+  });
+
+  it('kısmi ödenmez: gün defteri, ikram, satış sayıları ve kalem dökümü aynı ikramı söyler', async () => {
+    const day = (await k.db.query(`SELECT COALESCE(SUM(treat_total), 0)::int AS treat, COALESCE(SUM(discount_total), 0)::int AS discount FROM sales WHERE account_id = (SELECT account_id FROM businesses WHERE name = $1) AND status = 'COMPLETED' AND type = 'SALE'`, ['Ödenmezli Lokanta'])).rows[0];
+    expect(day).toEqual({ treat: 54_000, discount: 0 });
+    const treats = await report('treats');
+    expect(treats.totals.value).toBe(54_000);
+    // Adet ve maliyet yalnız tamamı ikram olan kalemden; neden böyle olduğu notta.
+    expect(treats.rows.find((r: any) => r.label === 'Tatlı')).toMatchObject({ quantity: 0, value: 5_000 });
+    expect(treats.rows.find((r: any) => r.label === 'Kebap')).toMatchObject({ quantity: 1, value: 45_000 });
+    expect(treats.notes.join(' ')).toContain('kalanı "Ödenmez" kapandıysa');
+    expect((await report('sell-counts')).totals).toMatchObject({ treatValue: 54_000, discount: 0 });
+    expect((await report('items')).totals).toMatchObject({ treatValue: 54_000, discount: 0 });
+    expect((await report('items', { line: 'treat' })).rows).toHaveLength(4);
   });
 
   describe('ödemeler arasında ürün eklenince', () => {

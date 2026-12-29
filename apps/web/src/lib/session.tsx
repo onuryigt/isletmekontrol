@@ -13,6 +13,7 @@ import { adminPath, isStaffSite } from './staffSite';
 
 import { listenForActivity, receivedAt, rememberReceipt, samePerson, sameSession, sessionClock } from './sessionClock';
 import { SessionLock, useLockHistory } from '../pages/auth/SessionLock';
+import { ViewEndedPage } from '../pages/auth/ViewEndedPage';
 import { Api, ApiError, createApi } from '../api/client';
 import type { AccountSummary, LoginChallenge, LoginResponse, MyAccess, SignupResponse, User } from '../api/types';
 import { t } from '../i18n';
@@ -27,6 +28,8 @@ const DEVICE_KEY = 'ik.device';
 const ACCOUNT_KEY = 'ik.account';
 /** Destek ekibinin salt okunur görüntüleme oturumu: yalnızca o sekmede (sessionStorage). */
 export const VIEW_KEY = 'ik.view';
+/** Personelin gözünden bakış bitince açılan sayfa; yöneticinin kendi oturumuna dokunulmaz. */
+export const VIEW_ENDED_PATH = '/goruntuleme-bitti';
 
 export interface PlatformViewState {
   token: string;
@@ -34,22 +37,33 @@ export interface PlatformViewState {
   accountName: string;
   expiresAt: string;
   sessionId: string;
+  /** Yönetici bir personelin gözünden bakıyorsa o kişinin adı; destek ekibinin görüntülemesinde yoktur. */
+  memberName?: string;
 }
 
-/** Bu sekmede açık, süresi dolmamış görüntüleme. */
-export function readView(now = Date.now()): PlatformViewState | null {
+type SavedView = { view: PlatformViewState | null; ended: { member: boolean } | null };
+
+/**
+ * Bu sekmenin görüntüleme kaydı. Süresi dolmuş ya da bozuk kayıt "bitti" sayılır:
+ * sekme, kişinin kendi yazılabilir oturumuna sessizce geçmez.
+ */
+export function readView(now = Date.now()): SavedView {
+  let raw: string | null = null;
   try {
-    const raw = sessionStorage.getItem(VIEW_KEY);
-    if (!raw) return null;
-    const v = JSON.parse(raw) as PlatformViewState;
-    if (!v?.token || !v.accountId || new Date(v.expiresAt).getTime() <= now) {
-      sessionStorage.removeItem(VIEW_KEY);
-      return null;
-    }
-    return v;
+    raw = sessionStorage.getItem(VIEW_KEY);
   } catch {
-    return null;
+    // Gizli sekme: görüntüleme de açılamaz.
   }
+  if (!raw) return { view: null, ended: null };
+  let v: PlatformViewState | null = null;
+  try {
+    v = JSON.parse(raw) as PlatformViewState | null;
+  } catch {
+    // Bozuk kayıt: görüntüleme bitti.
+  }
+  // Tarih okunamazsa karşılaştırma yanlış çıkar, kayıt geçerli sayılmaz.
+  if (v?.token && v.accountId && new Date(v.expiresAt).getTime() > now) return { view: v, ended: null };
+  return { view: null, ended: { member: !v || !!v.memberName } };
 }
 
 export function clearView() {
@@ -124,9 +138,15 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
   const qc = useQueryClient();
   // Görüntüleme sekmesinde kişinin kendi oturumu yerine görüntüleme jetonu kullanılır
   // ve kişinin kayıtlı oturumuna (localStorage) hiç yazılmaz.
-  const [view] = useState<PlatformViewState | null>(() => readView());
-  const [token, setToken] = useState<string | null>(() => (view ? view.token : read(TOKEN_KEY)));
-  const [accountId, setAccountId] = useState<string | null>(() => (view ? view.accountId : read(ACCOUNT_KEY)));
+  const [{ view, ended }] = useState(() => readView());
+  const [token, setToken] = useState<string | null>(() => (ended ? null : view ? view.token : read(TOKEN_KEY)));
+  const [accountId, setAccountId] = useState<string | null>(() => (ended ? null : view ? view.accountId : read(ACCOUNT_KEY)));
+  useEffect(() => {
+    if (!ended) return;
+    clearView();
+    // Bu ekran yenilenince de aynı sayfa açılsın.
+    window.history.replaceState(null, '', VIEW_ENDED_PATH);
+  }, [ended]);
   const [screenVersion, resetScreen] = useState(0);
   const [interactive, setInteractive] = useState(false);
   const [locked, setLocked] = useState(false);
@@ -148,8 +168,8 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
   const leaveView = useCallback(() => {
     clearView();
     qc.clear();
-    window.location.assign(adminPath());
-  }, [qc]);
+    window.location.assign(view?.memberName ? VIEW_ENDED_PATH : adminPath());
+  }, [qc, view]);
 
   /** Yalnız bu cihazdaki oturumu siler (sunucu 401 dediğinde de kullanılır). */
   const clearLocal = useCallback((memoryOnly = false) => {
@@ -487,12 +507,12 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
 
   const endView = useCallback(async () => {
     try {
-      await api.post('/platform-view/end', {});
+      await api.post(view?.memberName ? '/member-view/end' : '/platform-view/end', {});
     } catch {
       // Süresi zaten dolmuş olabilir.
     }
     leaveView();
-  }, [api, leaveView]);
+  }, [api, view, leaveView]);
 
   const version = sessionVersion.current;
   const owner = me.data?.user?.id;
@@ -527,7 +547,7 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
   };
   return (
     <SessionContext.Provider key={screenVersion} value={value}>
-      {children}
+      {ended ? <ViewEndedPage href={ended.member ? undefined : adminPath()} /> : children}
       {unsentFile && <Snackbar open>
         <Alert severity="warning" onClose={() => setUnsentFile(false)}>
           <AlertTitle>{t('Dosya')} · {t('Gönderilmedi')}</AlertTitle>

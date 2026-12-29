@@ -4,6 +4,7 @@
  */
 import { POS6_PATHS } from '../../pages/pos/pos6Routes';
 import { POS_PATHS } from '../posPanel';
+import { PRICE_LISTS_PATH } from '../posPriceLists';
 import { anchor, PRIMARY, TITLE, type TourDef } from './types';
 import { tx } from '../../i18n';
 
@@ -53,6 +54,19 @@ const MENU_TOURS: TourDef[] = [
       { target: anchor('menu-fiyat-ayar'), optional: true, title: tx('Versiyonla yayınlamayı açın'), text: tx('Açıkken ürün formunda, toplu fiyatta ve Excel ile girilen fiyat hemen geçmez, açık taslağa eklenir. Yeni ürünün ilk fiyatı ve KDV oranı yine hemen geçer.') },
       { target: PRIMARY, optional: true, title: tx('Taslak açın'), text: tx('Yeni taslak açın ya da açık taslağa dönün. Taslakta etki analizine bakıp yayın zamanını seçersiniz.') },
       { target: anchor('menu-fiyat-durum'), optional: true, title: tx('Duruma göre süzün'), text: tx('Taslak, zamanlanmış ve yayınlanmış versiyonları ayrı görün. Listede kalem sayısı, zaman ve hazırlayan kişi yazar.') },
+    ],
+  },
+  {
+    key: 'menu-fiyat-listeleri',
+    title: tx('Fiyat listeleri'),
+    path: PRICE_LISTS_PATH,
+    section: tx('Menü'),
+    summary: tx('Şubeye, salon bölümüne ya da sipariş türüne ayrı fiyat.'),
+    permission: M,
+    steps: [
+      { target: TITLE, title: tx('Fiyat listeleri'), text: tx('Listeye yalnız farklı olan fiyatları yazarsınız; kalan ürünler bugünkü fiyatıyla satılır.') },
+      { target: PRIMARY, optional: true, title: tx('Liste açın'), text: tx('Listeye ad verin; isterseniz var olan bir listenin fiyatlarını kopyalayın.') },
+      { target: anchor('menu-fiyat-listeleri'), optional: true, title: tx('Fiyatları yazın ve bağlayın'), text: tx('Listeyi açıp fiyatları yazın, sonra "Nerede geçerli?" ile şubeye, salon bölümüne ya da sipariş türüne bağlayın. Bağlı listede kaydettiğiniz fiyat hemen geçer.') },
     ],
   },
   {

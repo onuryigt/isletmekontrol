@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { FONT_DISPLAY } from '../../../design/tokens';
 import { fmtMoney } from '../../../lib/format';
 import type { Ticket } from '../../../lib/pos';
+import type { CashRoom } from './cashRoom';
 import { PaymentDialog } from '../PaymentDialog';
 import { RegisterTextField } from '../RegisterTextField';
 import { useLanguage } from '../terminalLanguage';
@@ -11,17 +12,18 @@ import { displayNumberSx } from '../ui';
 import { amountsOf, type Method, parseSplitCount, splitShare } from './paymentModel';
 
 interface Props {
+  cashRoom?: CashRoom;
   ticket: Ticket | null;
   methods: Method[];
   shared: boolean;
   available: boolean;
   busy: boolean;
-  onPay(method: Method, amount: number, tendered: number, remaining: number): Promise<Ticket | null>;
+  onPay(method: Method, amount: number, tendered: number, remaining: number, note?: string): Promise<Ticket | null>;
   onClose(summary?: string): void;
 }
 
 // Yalnız pay sırası geçicidir. Onaylanan her nakit tutarı normal kalıcı ödeme kuyruğuna gider.
-export function OfflineSplit({ ticket, methods, available, busy, shared, onPay, onClose }: Props) {
+export function OfflineSplit({ cashRoom, ticket, methods, available, busy, shared, onPay, onClose }: Props) {
   const { t } = useLanguage();
   const title = useId();
   const [start] = useState(() => ({ id: ticket?.id, ...amountsOf(ticket) }));
@@ -62,14 +64,15 @@ export function OfflineSplit({ ticket, methods, available, busy, shared, onPay, 
   }
 
   if (method && (!changed || lock.current)) {
-    return <PaymentDialog step={{ method, amount: share, remaining: left, mode: 'SPLIT', tip: 0, offline: true, label: person }}
+    return <PaymentDialog cashRoom={cashRoom} step={{ method, amount: share, remaining: left, mode: 'SPLIT', tip: 0, offline: true, label: person }}
       onClose={() => setSelected(null)}
       onConfirm={async result => {
         if (lock.current || busy || changed || result.amount !== share || result.force) return;
         lock.current = true;
         try {
           const tendered = result.tendered ?? share;
-          const next = await onPay(method, share, tendered, left);
+          const next = result.note ? await onPay(method, share, tendered, left, result.note)
+            : await onPay(method, share, tendered, left);
           setSelected(null);
           if (!next || next.id !== start.id || amountsOf(next).remaining !== left - share) {
             setFailed(true);

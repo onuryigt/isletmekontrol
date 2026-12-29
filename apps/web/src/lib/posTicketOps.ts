@@ -80,7 +80,10 @@ export interface OpsRoleLimit {
 }
 
 export interface OpsCan {
+  takePayment?: boolean;
   viewAllTickets?: boolean;
+  viewClosedTickets?: boolean;
+  viewPastTickets?: boolean;
   treat: boolean;
   void: boolean;
   waste: boolean;
@@ -100,8 +103,10 @@ export interface OpsCan {
 }
 
 export interface TerminalOps {
+  restrictedPaymentMethodIds?: string[];
   /** Yalnız bu şubede geçerli otomatik kurallar. Alan yoksa koşullar bilinmiyor. */
   autoPromotions?: {
+    serverNow?: string;
     timezone: string;
     items: (Omit<PromotionDef, 'startsAt' | 'endsAt'> & { startsAt: string | null; endsAt: string | null; used: number | null })[];
   };
@@ -111,6 +116,7 @@ export interface TerminalOps {
   policy: OpsPolicy;
   rules: { action: ApprovalAction; threshold: number }[];
   limit: OpsRoleLimit | null;
+  cashLimit?: { mode: 'WARN' | 'BLOCK'; limit: number };
   can: OpsCan;
   mergeUndoMinutes: number;
   // ---- POS-4b ----
@@ -233,8 +239,8 @@ export function ticketDiscountBase(ticket: Pick<Ticket, 'lines' | 'promoTotal'>)
 export const percentText = (bp: number) => `%${(bp / 100).toLocaleString(currentLocale(), { maximumFractionDigits: 2 })}`;
 
 /** İndirim etiketi: "-%10", "-₺15,00". */
-export function discountLabel(d: { type: DiscountType | string; value: number }): string {
-  return d.type === 'PERCENT' ? `-${percentText(d.value)}` : `-${fmtMoney(d.value)}`;
+export function discountLabel(d: { type: DiscountType | string; value: number }, currency?: string): string {
+  return d.type === 'PERCENT' ? `-${percentText(d.value)}` : `-${fmtMoney(d.value, currency)}`;
 }
 
 /** Yüzde girişi: "10", "12,5", "%7.5" → on binde (1250). 0 < yüzde ≤ 100, en çok 2 ondalık. */
@@ -246,12 +252,12 @@ export function parsePercentInput(text: string): number | null {
 }
 
 /** Servis ücreti tanımı: "%10", "₺50,00 sabit", "kişi başı ₺20,00". */
-export function serviceChargeText(p: { serviceChargeType: string; serviceChargeValue: number } | { type: string; value: number }): string {
+export function serviceChargeText(p: { serviceChargeType: string; serviceChargeValue: number } | { type: string; value: number }, currency?: string): string {
   const type = 'type' in p ? p.type : p.serviceChargeType;
   const value = 'value' in p ? p.value : p.serviceChargeValue;
   if (type === 'PERCENT') return percentText(value);
-  if (type === 'PER_GUEST') return translate('kişi başı {tutar}', { tutar: fmtMoney(value) });
-  if (type === 'FIXED') return `${fmtMoney(value)} sabit`;
+  if (type === 'PER_GUEST') return translate('kişi başı {tutar}', { tutar: fmtMoney(value, currency) });
+  if (type === 'FIXED') return `${fmtMoney(value, currency)} sabit`;
   return '';
 }
 
@@ -282,17 +288,17 @@ export const ACTION_CAN: Record<Exclude<ApprovalAction, 'PAYMENT_DELETE' | 'PAYM
  * yüzdesi/tutarı, fiyat düşüş yüzdesi) aşılıyorsa açıklamayı döner. Günlük
  * limitler sunucuda bugünkü toplamla tartılır; burada bilinmez.
  */
-export function approvalHint(ops: TerminalOps | null | undefined, action: keyof typeof ACTION_CAN, amount = 0, percent?: number): string | null {
+export function approvalHint(ops: TerminalOps | null | undefined, action: keyof typeof ACTION_CAN, amount = 0, percent?: number, currency?: string): string | null {
   if (!ops) return null;
   if (!ops.can[ACTION_CAN[action]]) return translate('Yetkiniz yok: yönetici onayı gerekir.');
   // Onaycı kendi işleminde kural ve limitlerden muaftır.
   if (ops.can.approve) return null;
   const rule = ops.rules.find((r) => r.action === action);
-  if (rule && amount > 0 && amount >= rule.threshold) return rule.threshold > 0 ? translate('{tutar} ve üstü yönetici onayı ister.', { tutar: fmtMoney(rule.threshold) }) : translate('Bu işlem her zaman yönetici onayı ister.');
+  if (rule && amount > 0 && amount >= rule.threshold) return rule.threshold > 0 ? translate('{tutar} ve üstü yönetici onayı ister.', { tutar: fmtMoney(rule.threshold, currency) }) : translate('Bu işlem her zaman yönetici onayı ister.');
   const l = ops.limit;
   if (l && action === 'DISCOUNT') {
     if (l.maxDiscountPercent !== null && percent !== undefined && percent > l.maxDiscountPercent) return translate('Rol limitiniz en çok %{maxDiscountPercent}: yönetici onayı gerekir.', { maxDiscountPercent: l.maxDiscountPercent });
-    if (l.maxDiscountAmount !== null && amount > l.maxDiscountAmount) return translate('Rol limitiniz en çok {tutar}: yönetici onayı gerekir.', { tutar: fmtMoney(l.maxDiscountAmount) });
+    if (l.maxDiscountAmount !== null && amount > l.maxDiscountAmount) return translate('Rol limitiniz en çok {tutar}: yönetici onayı gerekir.', { tutar: fmtMoney(l.maxDiscountAmount, currency) });
   }
   if (l && action === 'PRICE_DROP' && l.maxPriceDropPercent !== null && percent !== undefined && percent > l.maxPriceDropPercent) {
     return translate('Fiyat en çok %{maxPriceDropPercent} düşürülebilir: yönetici onayı gerekir.', { maxPriceDropPercent: l.maxPriceDropPercent });

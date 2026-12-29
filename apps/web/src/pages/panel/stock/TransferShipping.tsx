@@ -18,12 +18,9 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  FormControlLabel,
   Grid,
   Link,
   MenuItem,
-  Radio,
-  RadioGroup,
   Stack,
   Table,
   TableBody,
@@ -50,15 +47,16 @@ import {
   DIFFERENCE_REASON_LABEL,
   type DifferenceReason,
   type ReceiveBody,
-  type ShortageAction,
   STOCK2_INVALIDATE,
   type TransferDetail,
+  type TransferDifferenceRow,
   type TransferPhoto,
   useTransferDifferences,
 } from '../../../lib/stock2';
 import { REQUEST_PATH } from '../../../lib/stockRequests';
 import { shrinkPhoto } from '../../staff/TaskPhotos';
 import { amountTotal, ExportButtons, Money, numCell, QtyField } from './common';
+import { ShortageChoice, type ShortagePick } from './TransferStages';
 import { t as translate } from '../../../i18n';
 
 const REASONS = Object.keys(DIFFERENCE_REASON_LABEL) as DifferenceReason[];
@@ -83,7 +81,10 @@ export function ReceiveDialog({ transfer, onClose, onDone }: { transfer: Transfe
   const [drafts, setDrafts] = useState<Record<string, ReceiveDraft>>(() =>
     Object.fromEntries(transfer.lines.map((l) => [l.id, { received: qtyText(l.quantity), damaged: '', reason: '', note: '' }])),
   );
-  const [shortageAction, setShortageAction] = useState<'' | ShortageAction>('');
+  const [shortageAction, setShortageAction] = useState<ShortagePick>('');
+  // Kararı gönderenin verdiği sevkiyatta seçim yalnız öneridir ve zorunlu değildir.
+  const stages = transfer.sourceDecides !== undefined;
+  const sourceDecides = !!transfer.sourceDecides;
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   const receive = useAccountMutation((api, body: ReceiveBody) => api.post<TransferDetail>(`/stock/transfers/${transfer.id}/receive`, body), STOCK2_INVALIDATE);
@@ -119,15 +120,15 @@ export function ReceiveDialog({ transfer, onClose, onDone }: { transfer: Transfe
         });
       }
     }
-    if (anyShort && !shortageAction) return setError(translate('Eksik gelen ürün var: eksik miktarın kaynağa geri mi alınacağını yoksa yolda kayıp mı sayılacağını seçin.'));
+    if (anyShort && !shortageAction && !sourceDecides) return setError(translate('Eksik gelen ürün var: eksik miktarın kaynağa geri mi alınacağını yoksa yolda kayıp mı sayılacağını seçin.'));
     setError(null);
     send({ ...(lines.length ? { lines } : {}), ...(anyShort && shortageAction ? { shortageAction } : {}), ...(note.trim() ? { note: note.trim() } : {}) });
   };
 
   return (
-    <Dialog open onClose={onClose} maxWidth="lg" fullWidth fullScreen={narrow}>
+    <Dialog open onClose={receive.isPending ? undefined : onClose} maxWidth="lg" fullWidth fullScreen={narrow}>
       <DialogTitle>{translate('Teslim al:')}{' '}{transfer.documentNo}</DialogTitle>
-      <DialogContent>
+      <DialogContent inert={receive.isPending}>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
           {translate('Gelen ürünleri sayın. Eksik, fazla ya da hasarlı satırı düzeltin; hasarlı kısım depoya girmez. Hepsi tam geldiyse doğrudan "Hepsi tam geldi" deyin.')}
         </Typography>
@@ -176,13 +177,18 @@ export function ReceiveDialog({ transfer, onClose, onDone }: { transfer: Transfe
         </Stack>
         {anyShort && (
           <Box sx={{ mt: 2 }}>
-            <Typography variant="subtitle2" id="eksik-akibet">
-              {translate('Eksik miktar ne olsun?')}
-            </Typography>
-            <RadioGroup aria-labelledby="eksik-akibet" value={shortageAction} onChange={(e) => setShortageAction(e.target.value as ShortageAction)}>
-              <FormControlLabel value="RETURN_TO_SOURCE" control={<Radio />} label={translate('Kaynağa geri al (gönderilmemiş say, kaynak depoya geri girer)')} />
-              <FormControlLabel value="WRITE_OFF" control={<Radio />} label={translate('Yolda kayıp say (kaynağa dönmez, kayıp değerine yazılır)')} />
-            </RadioGroup>
+            {sourceDecides && (
+              <Alert severity="info" sx={{ mb: 1 }}>
+                {translate('Karar gönderende. Dilerseniz öneri seçin; gelen sağlam miktar hemen depoya girer.')}
+              </Alert>
+            )}
+            <ShortageChoice
+              title={sourceDecides ? translate('Eksik için öneriniz (isteğe bağlı)') : translate('Eksik miktar ne olsun?')}
+              value={shortageAction}
+              onChange={setShortageAction}
+              stages={stages}
+              canLeave={stages && !sourceDecides}
+            />
           </Box>
         )}
         <TextField size="small" label={translate('Teslim notu')} value={note} onChange={(e) => setNote(e.target.value)} fullWidth sx={{ mt: 2 }} slotProps={{ htmlInput: { maxLength: 500 } }} />
@@ -195,7 +201,7 @@ export function ReceiveDialog({ transfer, onClose, onDone }: { transfer: Transfe
         </Box>
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={receive.isPending}>{translate('Vazgeç')}</Button>
         <Button onClick={() => send({})} disabled={receive.isPending}>
           {translate('Hepsi tam geldi')}
         </Button>
@@ -356,14 +362,27 @@ export function ReceiptSummary({ transfer }: { transfer: TransferDetail }) {
   );
 }
 
+function DecisionText({ row }: { row: TransferDifferenceRow }) {
+  if (!row.decision) return null;
+  return (
+    <Typography variant="caption" color={row.decision === 'PENDING' ? 'warning.main' : 'text.secondary'} display="block">
+      {row.decision === 'PENDING' ? translate('Karar bekliyor') : translate('Kararı veren: {kisi}', { kisi: row.decidedByName ?? '' })}
+      {row.decisionNote ? ` · ${row.decisionNote}` : ''}
+    </Typography>
+  );
+}
+
 /** Teslim farkları raporu: farklı teslim edilen satırlar, toplamlar, dışa aktarma. */
 export function TransferDifferencesView({ filter, onOpen }: { filter: { branchId?: string; warehouseId?: string; from: string; to: string }; onOpen(id: string): void }) {
   const theme = useTheme();
   const narrow = useMediaQuery(theme.breakpoints.down('sm'));
   const [reason, setReason] = useState('');
-  const f = { ...filter, reason: reason || undefined };
+  const [decision, setDecision] = useState('');
+  const f = { ...filter, reason: reason || undefined, decision: decision || undefined };
   const report = useTransferDifferences(f);
   const data = report.data;
+  // Alan hiç gelmezse sunucu gönderenin kararını bilmez.
+  const pending = data?.total.pendingDecisions;
   return (
     <>
       <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>
@@ -375,6 +394,13 @@ export function TransferDifferencesView({ filter, onOpen }: { filter: { branchId
             </MenuItem>
           ))}
         </TextField>
+        {(pending !== undefined || decision) && (
+          <TextField select size="small" label={translate('Karar|fark')} value={decision} onChange={(e) => setDecision(e.target.value)} sx={{ minWidth: 170 }}>
+            <MenuItem value="">{translate('Hepsi')}</MenuItem>
+            <MenuItem value="PENDING">{translate('Karar bekliyor')}</MenuItem>
+            <MenuItem value="DECIDED">{translate('Karara bağlandı')}</MenuItem>
+          </TextField>
+        )}
         <Box sx={{ flex: 1 }} />
         <ExportButtons path={`/stock/transfer-differences/export${stockQs(f)}`} name="transfer-farklari" disabled={!data || data.items.length === 0} />
       </Stack>
@@ -382,6 +408,11 @@ export function TransferDifferencesView({ filter, onOpen }: { filter: { branchId
       <ErrorAlert error={report.error} />
       {data && (
         <>
+          {!!pending && (
+            <Alert severity="warning" sx={{ mb: 2 }}>
+              {translate('{n} sevkiyatın farkı gönderenin kararını bekliyor.', { n: pending })}
+            </Alert>
+          )}
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, sm: 3 }}>
               <StatTile label={translate('Farklı transfer')} value={data.total.transfers} />
@@ -419,6 +450,7 @@ export function TransferDifferencesView({ filter, onOpen }: { filter: { branchId
                       {r.lossAmount != null && r.lossAmount > 0 ? ` · ${fmtMoney(r.lossAmount)}` : ''}
                       {r.photoCount > 0 ? translate(' · {photoCount} fotoğraf', { photoCount: r.photoCount }) : ''}
                     </Typography>
+                    <DecisionText row={r} />
                   </ButtonBase>
                 </Card>
               ))}
@@ -476,6 +508,7 @@ export function TransferDifferencesView({ filter, onOpen }: { filter: { branchId
                             {r.note}
                           </Typography>
                         )}
+                        <DecisionText row={r} />
                       </TableCell>
                       <TableCell align="right" sx={numCell}>
                         <Money v={r.lossAmount} />

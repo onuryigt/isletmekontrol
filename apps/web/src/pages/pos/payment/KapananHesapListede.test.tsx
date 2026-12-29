@@ -108,7 +108,10 @@ it('bekleyenler penceresi kapanan kasanın yerel hesaplarına gecikmiş yanıtla
 }, 20_000);
 
 it('müdürün izni geç gelince son satışlar açık kalır ve yeni kapsamla tekrar okunur', async () => {
-  const srv = offlineServer({ ops: { can: { ...terminalOps().can, viewAllTickets: true } } });
+  const can = { ...terminalOps().can, viewAllTickets: false, viewClosedTickets: true, viewPastTickets: true };
+  const srv = offlineServer({ ops: { can } });
+  let akis!: ReadableStreamDefaultController<Uint8Array>;
+  const yenile = () => act(() => akis.enqueue(new TextEncoder().encode('event: settings\ndata: {"type":"settings"}\n\n')));
   const sunucu = srv.fetchImpl;
   let izinVer!: () => void;
   let ilkiniBitir!: () => void;
@@ -117,7 +120,10 @@ it('müdürün izni geç gelince son satışlar açık kalır ve yeni kapsamla t
   let okuma = 0;
   srv.fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost');
-    if (url.pathname.endsWith('/pos/terminal/ops')) await izin;
+    if (url.pathname.endsWith('/pos/stream')) {
+      return new Response(new ReadableStream<Uint8Array>({ start: c => { akis = c; } }), { headers: { 'Content-Type': 'text/event-stream' } });
+    }
+    if (url.pathname.endsWith('/pos/terminal/ops') && can.viewAllTickets) await izin;
     if (url.pathname.endsWith('/pos/tickets') && url.searchParams.get('view') === 'RECENT' && ++okuma === 1) {
       await ilk;
       throw new TypeError('Eski istek kesildi');
@@ -129,14 +135,53 @@ it('müdürün izni geç gelince son satışlar açık kalır ve yeni kapsamla t
     const buttons = await screen.findAllByRole('button', { name: 'Son satışlar' }, { timeout: 10_000 });
     await userEvent.click(buttons[0]!);
     await waitFor(() => expect(okuma).toBe(1));
+    await waitFor(() => expect(akis).toBeTruthy());
+    can.viewAllTickets = true;
+    yenile();
     await act(async () => { izinVer(); });
     const bos = 'Son 24 saatte kapanan satış yok.';
     await screen.findByText(bos, {}, { timeout: 5_000 });
     expect(okuma).toBe(2);
     await act(async () => { ilkiniBitir(); });
     expect(screen.getByText(bos)).toBeInTheDocument();
+    can.viewClosedTickets = false;
+    yenile();
+    await waitFor(() => expect(screen.queryByText(bos)).toBeNull());
+    expect(screen.queryAllByRole('button', { name: 'Son satışlar' })).toHaveLength(0);
+    expect(okuma).toBe(2);
   } finally {
     izinVer();
     ilkiniBitir();
   }
+}, 25_000);
+
+it('kasaya dönüşte kaçan izin değişikliği son satışları kapatır ve tek okuma yapılır', async () => {
+  const can = { ...terminalOps().can, viewClosedTickets: true };
+  const srv = offlineServer({ ops: { can } });
+  const sunucu = srv.fetchImpl;
+  let istek = 0;
+  srv.fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith('/pos/terminal/ops')) istek++;
+    return sunucu(input, init);
+  }) as typeof fetch;
+  const ekran = renderPos(srv, { signedIn: true });
+  const buttons = await screen.findAllByRole('button', { name: 'Son satışlar' }, { timeout: 10_000 });
+  await userEvent.click(buttons[0]!);
+  const bos = 'Son 24 saatte kapanan satış yok.';
+  await screen.findByText(bos, {}, { timeout: 5_000 });
+  const once = istek;
+  expect(once).toBeGreaterThan(0);
+  can.viewClosedTickets = false;
+  const don = () => {
+    window.dispatchEvent(new Event('blur'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('focus'));
+  };
+  await act(async () => { don(); });
+  await waitFor(() => expect(screen.queryByText(bos)).toBeNull());
+  expect(screen.queryAllByRole('button', { name: 'Son satışlar' })).toHaveLength(0);
+  expect(istek).toBe(once + 1);
+  ekran.unmount();
+  await act(async () => { don(); });
+  expect(istek).toBe(once + 1);
 }, 25_000);

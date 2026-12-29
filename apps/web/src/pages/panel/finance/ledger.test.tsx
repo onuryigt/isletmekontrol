@@ -294,7 +294,7 @@ describe('cari ve fatura menüsü', () => {
   };
 
   it('yalnızca fatura giren kişi menüyü görür; izni olmayan görmez', () => {
-    expect(group(creatorAccess())?.items.map((i) => i.label)).toEqual(['Faturalar', 'Satış faturaları', 'Alış faturaları', 'Tedarikçiler', 'Müşteri işletmeler', 'Cari mutabakat', 'Fatura kalemleri', 'e-Belge', 'Fatura eşleşmeleri', 'Toplu fatura okuma', 'Etiketler', 'Anlaşmalı şirketler']);
+    expect(group(creatorAccess())?.items.map((i) => i.label)).toEqual(['Faturalar', 'Satış faturaları', 'Alış faturaları', 'Tedarikçiler', 'Müşteri işletmeler', 'Cari mutabakat', 'Fatura kalemleri', 'e-Belge', 'Fatura eşleşmeleri', 'Toplu fatura okuma', 'Etiketler', 'Anlaşmalı şirketler', 'Hediye kartları']);
     expect(group({ ...staffAccess(), modules: { FINANCE: true } } as MyAccess)).toBeUndefined();
   });
 
@@ -718,6 +718,39 @@ describe('fatura kalemleri, etiketler ve KDV', () => {
     await waitFor(() => expect(api.find('POST', '/finance/tags/t1/archive')).toHaveLength(1));
   });
 
+  it('tevkif edilen KDV faturada ve KDV raporunda ayrı görünür', async () => {
+    const base = detail();
+    const view = renderApp('/panel/finans/faturalar?belge=i1', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(ledgerAccess()),
+        'GET /finance/branch-settings': { items: [] },
+        'GET /finance/invoices': invoiceList([]),
+        'GET /finance/invoices/i1': { ...base, withheldVat: 10000, grandTotal: 110000, lines: [{ ...base.lines[0], withholdingCode: '604', withholdingRate: 5, withheld: 10000 }] },
+      },
+    });
+    const totals = within(await screen.findByRole('region', { name: 'Toplamlar' }));
+    expect(totals.getByText('Tevkif edilen KDV')).toBeInTheDocument();
+    expect(totals.getByText('Ödenecek tutar')).toBeInTheDocument();
+    expect(totals.queryByText('Genel toplam')).toBeNull();
+    expect(screen.getByText(/Tevkifat 5\/10 \(kod 604\)/)).toBeInTheDocument();
+    view.unmount();
+
+    const sum = { byRate: [{ rate: 20, base: 100000, vat: 20000 }], base: 100000, vat: 20000, total: 120000, withheld: 10000 };
+    renderApp('/panel/finans/kdv-raporlari', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(ledgerAccess()),
+        'GET /finance/branch-settings': { items: [] },
+        'GET /finance/vat-report': { side: 'SUPPLIER', sideLabel: '', from: null, to: null, rates: [20], rows: [{ ...sum, partyId: 'p1', partyName: 'Toptancı Ahmet', taxId: null, taxOffice: null, invoiceCount: 1, returnCount: 0 }], byMonth: [{ ...sum, month: '2026-12' }], totals: { ...sum, invoiceCount: 1, returnCount: 0 }, truncated: false },
+      },
+    });
+    const table = within(await screen.findByRole('table', { name: 'Tedarikçi KDV raporu' }));
+    expect(table.getByRole('columnheader', { name: 'Tevkif edilen' })).toBeInTheDocument();
+    expect(table.getAllByText(fmtMoney(10000))).toHaveLength(2);
+    expect(screen.getByText(`${fmtMoney(10000)} tevkif edildi`)).toBeInTheDocument();
+  });
+
   it('KDV raporu orana göre döküm verir; ürün KDV grubu eklenir', async () => {
     const user = userEvent.setup();
     const totals = { byRate: [{ rate: 20, base: 100000, vat: 20000 }, { rate: 1, base: 50000, vat: 500 }], base: 150000, vat: 20500, total: 170500 };
@@ -862,5 +895,32 @@ describe('k4-muhasebe B13: cari kartında vade hatırlatması', () => {
     const table = await screen.findByRole('table', { name: 'Vade hatırlatması gönderim geçmişi' });
     expect(table).toHaveTextContent('ahmet@example.com');
     expect(api.find('GET', '/finance/due-reminder-sends')[0].query.get('partyId')).toBe('p1');
+  });
+});
+
+describe('carinin aldığı ürünler', () => {
+  const card = (pos?: object) => ({ ...party({ isCustomer: true }), partialScope: false, today: '2026-12-13', counts: [], unapproved: { count: 0, amount: 0 }, lastPayment: null, recurringCosts: [], directExpenses: { count: 0, amount: 0 }, ...(pos ? { pos } : {}) });
+  const pos = { enabled: true, balance: -55_700, remainingLimit: null, overdue: false, overdueAmount: 0, lastEntryAt: null, entryCount: 3 };
+
+  it('ürünler, ürünü bilinmeyen satış ve toplam; tarih değişince yeniden sorulur', async () => {
+    const { api } = renderApp('/panel/finans/cariler/p1?sekme=urunler', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(ledgerAccess()),
+        'GET /finance/parties/p1': card(pos),
+        'GET /finance/parties/p1/pos-products': { total: 45_700, items: [{ kind: 'PRODUCT', menuItemId: 'm', name: 'Kebap', quantity: 1.5, amount: 45_000, lastPurchase: '2026-12-10' }, { kind: 'UNLISTED', menuItemId: null, name: null, quantity: null, amount: 700, lastPurchase: '2026-12-02' }] },
+      },
+    });
+    const table = await screen.findByRole('table', { name: 'Aldığı ürünler' });
+    expect(within(table).getByRole('row', { name: /Kebap 1,5 ₺450,00/ })).toBeInTheDocument();
+    expect(within(table).getByText('Ürünü kayıtlı olmayan satış')).toBeInTheDocument();
+    expect(screen.getByText('Toplam ₺457,00')).toBeInTheDocument();
+    expect(api.find('GET', '/finance/parties/p1/pos-products')).toHaveLength(1);
+  });
+
+  it('satış ekranı hesabı olmayan caride sekme yoktur', async () => {
+    renderApp('/panel/finans/cariler/p1', { ...signedIn, routes: { ...baseRoutes(ledgerAccess()), 'GET /finance/parties/p1': card({ ...pos, enabled: false, entryCount: 0 }) } });
+    await screen.findByRole('tab', { name: 'Cari ekstre' });
+    expect(screen.queryByRole('tab', { name: 'Aldığı ürünler' })).not.toBeInTheDocument();
   });
 });

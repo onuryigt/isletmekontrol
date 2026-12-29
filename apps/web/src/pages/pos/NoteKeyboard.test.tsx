@@ -5,6 +5,7 @@ import { isTablet, nativeKeyboardOnly } from './keyboardPolicy';
 import { GuestNameField } from './GuestNameField';
 import { NoteKeyboard } from './NoteKeyboard';
 import { NoteField } from './NoteEditor';
+import { RegisterTextField } from './RegisterTextField';
 import { OskProvider } from './OnScreenKeyboard';
 
 function Note({ save, enabled = false, hide = false }: {save: () => void; enabled?: boolean; hide?: boolean}) {
@@ -227,4 +228,23 @@ it.each<[string, (key: HTMLElement) => void]>([
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('tuş takımı bağlanınca yüksekliği ölçer, yeniden boyutlandırır ve kapatınca kaldırır', () => {
+  const original = HTMLElement.prototype.getBoundingClientRect;
+  let height = 280;
+  const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return this.hasAttribute('data-osk-panel') ? new DOMRect(0, 768 - height, 1024, height) : original.call(this);
+  });
+  const style = document.documentElement.style;
+  try {
+    render(<OskProvider enabled><RegisterTextField label="Bahşiş" mode="decimal" value="" onValue={vi.fn()} /></OskProvider>);
+    fireEvent.pointerDown(screen.getByLabelText('Bahşiş'));
+    expect(style.getPropertyValue('--pos-osk-height')).toBe('280px');
+    height = 204;
+    fireEvent(window, new Event('resize'));
+    expect(style.getPropertyValue('--pos-osk-height')).toBe('204px');
+    fireEvent.click(screen.getByLabelText('Tamam'));
+    expect(style.getPropertyValue('--pos-osk-height')).toBe('');
+  } finally { bounds.mockRestore(); }
 });

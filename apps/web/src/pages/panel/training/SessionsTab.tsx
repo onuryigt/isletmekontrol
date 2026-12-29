@@ -35,7 +35,6 @@ import { FormEvent, useState } from 'react';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
-import { fmtDateTime } from '../../../lib/format';
 import { can } from '../../../lib/permissions';
 import { saveBlob } from '../../../lib/download';
 import { useAccess, useSession } from '../../../lib/session';
@@ -43,6 +42,7 @@ import { useTrainingCourses, useTrainingOptions } from '../../../lib/training';
 import {
   localInput,
   NEED_STATUS_LABEL,
+  RSVP_LABEL,
   rsvpTone,
   SESSION_STATUS_LABEL,
   type SessionDetail,
@@ -54,6 +54,7 @@ import {
   useTrainingSessions,
 } from '../../../lib/trainingSessions';
 import { useUrlParam } from '../stock/common';
+import { AttendeeActions, attendanceText } from './Attendance';
 import { t } from '../../../i18n';
 
 const MARK = '\u0000';
@@ -127,6 +128,7 @@ function SessionList({ rows, onOpen }: { rows: SessionRow[]; onOpen(s: SessionRo
           !!s.courseTitle && { label: t('Kurs'), value: s.courseTitle },
           s.counts.waitlist > 0 && { label: t('Bekleme listesi'), value: s.counts.waitlist },
           s.status === 'DONE' && { label: t('Katılan'), value: s.counts.attended },
+          !!s.counts.absent && { label: t('Katılmayan'), value: s.counts.absent },
         ],
         onOpen: () => onOpen(s),
       })}
@@ -154,7 +156,7 @@ function SessionList({ rows, onOpen }: { rows: SessionRow[]; onOpen(s: SessionRo
                   </Typography>
                   {(s.courseTitle || s.branchName) && (
                     <Typography variant="caption" color="text.secondary">
-                      {[s.courseTitle && `Kurs: ${s.courseTitle}`, s.branchName].filter(Boolean).join(' · ')}
+                      {[s.courseTitle && t('Kurs: {kurs}', { kurs: s.courseTitle }), s.branchName].filter(Boolean).join(' · ')}
                     </Typography>
                   )}
                 </TableCell>
@@ -166,7 +168,7 @@ function SessionList({ rows, onOpen }: { rows: SessionRow[]; onOpen(s: SessionRo
                 </TableCell>
                 <TableCell align="right">{seatText(s)}</TableCell>
                 <TableCell align="right">{s.counts.waitlist || '–'}</TableCell>
-                <TableCell align="right">{s.status === 'PLANNED' ? '–' : s.counts.attended}</TableCell>
+                <TableCell align="right">{s.status === 'PLANNED' ? '–' : s.counts.attended}{!!s.counts.absent && <Typography variant="caption" color="text.secondary" display="block">{t('{n} kişi katılmadı', { n: s.counts.absent })}</Typography>}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -321,21 +323,24 @@ export function SessionFormDialog({ session, need, onClose, onCreated }: { sessi
 function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
   const theme = useTheme();
   const narrow = useMediaQuery(theme.breakpoints.down('sm'));
+  const cards = useMediaQuery(theme.breakpoints.down('md'));
   const q = useTrainingSession(id);
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState<'close' | 'cancel' | null>(null);
   const [reason, setReason] = useState('');
   const [invitees, setInvitees] = useState<{ id: string; name: string }[]>([]);
   const options = useTrainingOptions(!!q.data?.canManage);
-  const checkIn = useSessionMutation<{ membershipId: string; present: boolean }>((api, v) => api.post(`/training-sessions/${id}/check-in`, v));
   const invite = useSessionMutation<string[]>((api, ids) => api.post(`/training-sessions/${id}/invite`, { membershipIds: ids }));
-  const remove = useSessionMutation<string>((api, m) => api.delete(`/training-sessions/${id}/attendees/${m}`));
+  const [rowError, setRowError] = useState<unknown>(null);
   const code = useSessionMutation<void>((api) => api.post(`/training-sessions/${id}/code`));
   const close = useSessionMutation<void, { attended: number; certificates: number }>((api) => api.post(`/training-sessions/${id}/close`));
   const cancel = useSessionMutation<void>((api) => api.post(`/training-sessions/${id}/cancel`, { reason: reason.trim() }));
   const s = q.data;
   const planned = s?.status === 'PLANNED';
   const manage = !!s?.canManage && planned;
+  const modern = s?.counts.absent !== undefined;
+  // Biten oturumda da puan verilir.
+  const actions = manage || (modern && !!s?.canManage && s.status === 'DONE' && s.attendees.some((a) => a.checkedInAt));
   const invited = new Set(s?.attendees.map((a) => a.membershipId) ?? []);
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={narrow} aria-labelledby="oturum-baslik">
@@ -358,7 +363,7 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
               <StatTile label={t('Katılacak')} value={s.capacity ? `${s.counts.accepted}/${s.capacity}` : s.counts.accepted} />
               <StatTile label={t('Yanıt bekleyen')} value={s.counts.pending} />
               <StatTile label={t('Bekleme listesi')} value={s.counts.waitlist} trend={s.counts.waitlist ? 'neutral' : undefined} />
-              <StatTile label={t('Yoklamada')} value={s.counts.attended} trend={s.counts.attended ? 'good' : undefined} />
+              <StatTile label={t('Yoklamada')} value={s.counts.attended} trend={s.counts.attended ? 'good' : undefined} note={s.counts.absent ? t('{n} kişi katılmadı', { n: s.counts.absent }) : undefined} />
             </Box>
             {s.checkInCode && (
               <SectionCard title={t('Yoklama kodu')}>
@@ -382,28 +387,19 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
               ) : (
                 <ResponsiveTable
                   label={t('Davetliler')}
+                  narrow={cards}
                   rows={s.attendees}
                   rowKey={(a) => a.membershipId}
                   card={(a) => ({
                     title: a.personName,
-                    badge: <StatusBadge status={rsvpTone(a.rsvp)} label={a.rsvpLabel} />,
+                    badge: <StatusBadge status={rsvpTone(a.rsvp)} label={t(RSVP_LABEL[a.rsvp])} />,
                     fields: [
-                      !!a.checkedInAt && { label: t('Yoklama'), value: `${fmtDateTime(a.checkedInAt)} · ${a.checkInMethod === 'CODE' ? t('kodla') : t('panelden')}` },
+                      (!!a.checkedInAt || a.attendance === 'ABSENT') && { label: t('Yoklama'), value: attendanceText(a) },
+                      a.score != null && { label: t('Puan|eğitim'), value: a.score },
                       !!a.declineReason && { label: t('Neden'), value: a.declineReason },
                       !!a.certificateId && { label: t('Sertifika'), value: t('Verildi') },
                     ],
-                    actions: manage ? (
-                      <Stack direction="row" spacing={1}>
-                        <Button size="small" variant={a.checkedInAt ? 'outlined' : 'contained'} onClick={() => checkIn.mutate({ membershipId: a.membershipId, present: !a.checkedInAt })}>
-                          {a.checkedInAt ? t('Yoklamadan çıkar') : t('Geldi')}
-                        </Button>
-                        {!a.checkedInAt && (
-                          <Button size="small" color="error" onClick={() => remove.mutate(a.membershipId)}>
-                            {t('Çıkar')}
-                          </Button>
-                        )}
-                      </Stack>
-                    ) : undefined,
+                    actions: actions ? <AttendeeActions s={s} a={a} onError={setRowError} /> : undefined,
                   })}
                 >
                   <TableContainer data-tour="egitim-oturum-yoklama">
@@ -414,7 +410,8 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
                           <TableCell>{t('Yanıt')}</TableCell>
                           <TableCell>{t('Yoklama')}</TableCell>
                           <TableCell>{t('Sertifika')}</TableCell>
-                          {manage && <TableCell align="right">{t('İşlem|eylem')}</TableCell>}
+                          {modern && <TableCell align="right">{t('Puan|eğitim')}</TableCell>}
+                          {actions && <TableCell align="right">{t('İşlem|eylem')}</TableCell>}
                         </TableRow>
                       </TableHead>
                       <TableBody>
@@ -422,25 +419,19 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
                           <TableRow key={a.membershipId}>
                             <TableCell>{a.personName}</TableCell>
                             <TableCell>
-                              <StatusBadge status={rsvpTone(a.rsvp)} label={a.rsvpLabel} />
+                              <StatusBadge status={rsvpTone(a.rsvp)} label={t(RSVP_LABEL[a.rsvp])} />
                               {a.declineReason && (
                                 <Typography variant="caption" color="text.secondary" display="block">
                                   {a.declineReason}
                                 </Typography>
                               )}
                             </TableCell>
-                            <TableCell>{a.checkedInAt ? `${fmtDateTime(a.checkedInAt)} · ${a.checkInMethod === 'CODE' ? t('kodla') : t('panelden')}` : '–'}</TableCell>
+                            <TableCell>{attendanceText(a)}</TableCell>
                             <TableCell>{a.certificateId ? t('Verildi') : a.completedAt ? t('Tamamladı') : '–'}</TableCell>
-                            {manage && (
+                            {modern && <TableCell align="right">{a.score ?? '–'}</TableCell>}
+                            {actions && (
                               <TableCell align="right">
-                                <Button size="small" variant={a.checkedInAt ? 'outlined' : 'contained'} onClick={() => checkIn.mutate({ membershipId: a.membershipId, present: !a.checkedInAt })}>
-                                  {a.checkedInAt ? t('Yoklamadan çıkar') : t('Geldi')}
-                                </Button>
-                                {!a.checkedInAt && (
-                                  <Button size="small" color="error" onClick={() => remove.mutate(a.membershipId)} sx={{ ml: 1 }}>
-                                    {t('Çıkar')}
-                                  </Button>
-                                )}
+                                <AttendeeActions s={s} a={a} onError={setRowError} />
                               </TableCell>
                             )}
                           </TableRow>
@@ -450,7 +441,7 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
                   </TableContainer>
                 </ResponsiveTable>
               )}
-              <ErrorAlert error={checkIn.error ?? remove.error} />
+              <ErrorAlert error={rowError} />
               {manage && (
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mt: 2 }} alignItems={{ sm: 'flex-start' }}>
                   <Autocomplete
@@ -517,7 +508,7 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
       <ConfirmDialog
         open={confirm === 'close'}
         title={t('Oturum bitirilsin mi?')}
-        text={s ? [s.certificate ? t('Yoklamadaki {n} kişi eğitimi tamamlamış sayılır ve sertifika alır', { n: s.counts.attended }) : t('Yoklamadaki {n} kişi eğitimi tamamlamış sayılır', { n: s.counts.attended }), s.courseTitle ? t('"{kurs}" kursu da tamamlanır', { kurs: s.courseTitle }) : ''].filter(Boolean).join('; ') + '. ' + t('Bitirilen oturum değiştirilemez.') : ''}
+        text={s ? [s.certificate ? t('Yoklamadaki {n} kişi eğitimi tamamlamış sayılır ve sertifika alır', { n: s.counts.attended }) : t('Yoklamadaki {n} kişi eğitimi tamamlamış sayılır', { n: s.counts.attended }), s.courseTitle ? t('"{kurs}" kursu da tamamlanır', { kurs: s.courseTitle }) : ''].filter(Boolean).join('; ') + '. ' + (modern ? t('Yoklamada olmayanlar katılmadı yazılır ve yoklama artık değişmez; puan sonradan da verilebilir.') : t('Bitirilen oturum değiştirilemez.')) : ''}
         confirmLabel={t('Bitir')}
         busy={close.isPending}
         error={close.error}

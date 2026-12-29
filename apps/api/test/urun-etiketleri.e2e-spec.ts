@@ -61,6 +61,19 @@ describe('Ürün etiketleri', () => {
     expect((await k.page('QR')).tags[0].names).toMatchObject({ de: 'Rein pflanzlich', en: 'Vegan' });
   });
 
+  it('adı ya da grubu değişen etikette eski çeviri kalmaz; yalnız harf büyüklüğü değişirse kalır', async () => {
+    const t = await tag('Yer fıstıksız', { nameI18n: { en: 'Peanut-free' }, group: 'Uyarı', groupI18n: { en: 'Notice' } });
+    const seen = async () => (await list()).tags.find((x: { id: string }) => x.id === t.id);
+    await patch(t.id, { name: 'YER FISTIKSIZ' });
+    expect(await seen()).toMatchObject({ nameI18n: { en: 'Peanut-free' }, groupI18n: { en: 'Notice' } });
+    await patch(t.id, { name: 'Yer fıstıklı', group: 'Baharat' });
+    const renamed = await seen();
+    expect([renamed.name, renamed.nameI18n, renamed.group, renamed.groupI18n]).toEqual(['Yer fıstıklı', {}, 'Baharat', {}]);
+    await patch(t.id, { name: 'Glutensiz', nameI18n: { de: 'Ohne Gluten' } });
+    expect((await seen()).nameI18n).toMatchObject({ en: 'Gluten-free', de: 'Ohne Gluten' });
+    await patch(t.id, { archived: true });
+  });
+
   it('katalogda etiketle süzülür; alanı göndermeyen kayıt etiketi silmez, kopya etiketleri taşır', async () => {
     const names = async (tagId: string) => (await catalog({ tagId })).items.map((i: { name: string }) => i.name);
     expect(await names(id.vegan)).toEqual(['Örnek ürün']);

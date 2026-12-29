@@ -35,6 +35,7 @@ import { Link, useParams } from 'react-router-dom';
 
 import { ConfirmDialog, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { NeedFromSourceButton } from '../training/NeedFromSourceButton';
+import { InspectionAppeals } from '../../../components/inspections/InspectionAppeals';
 import { InspectionFill, PhotoThumb } from '../../../components/inspections/InspectionFill';
 import { Meter, SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtNumber } from '../../../lib/format';
@@ -266,6 +267,8 @@ export function InspectionDetailPage() {
   if (q.isPending) return <Loading />;
   if (!d) return <ErrorAlert error={q.error} />;
   const open = d.status === 'PLANNED' || d.status === 'IN_PROGRESS';
+  // Karar bekleyen itiraz varken sunucu yeniden açmayı ve arşivlemeyi kabul etmez.
+  const appealPending = d.appealStatus === 'PENDING';
   const fill = open && d.canPerform && !d.archived;
 
   return (
@@ -287,7 +290,7 @@ export function InspectionDetailPage() {
                 {t('Planı değiştir')}
               </Button>
             )}
-            {d.status === 'COMPLETED' && d.canOversee && !d.archived && (
+            {d.status === 'COMPLETED' && d.canOversee && !d.archived && !appealPending && (
               <Button size="small" variant="outlined" onClick={() => setDialog('reopen')}>
                 {t('Yeniden aç')}
               </Button>
@@ -297,7 +300,7 @@ export function InspectionDetailPage() {
                 {t('İptal et')}
               </Button>
             )}
-            {!open && (d.status === 'COMPLETED' ? d.canOversee : d.canManage) && (
+            {!open && !appealPending && (d.status === 'COMPLETED' ? d.canOversee : d.canManage) && (
               <Button size="small" variant="outlined" onClick={() => (d.archived ? archive.mutate(false) : setDialog('archive'))}>
                 {d.archived ? t('Arşivden çıkar') : t('Arşivle')}
               </Button>
@@ -347,7 +350,10 @@ export function InspectionDetailPage() {
       ) : open ? (
         <Alert severity="info">{t('Denetim henüz tamamlanmadı.')}{' '}{t('{yanitlanan} / {toplam} soru yanıtlandı; anlık puan {puan}.', { yanitlanan: d.live.answered, toplam: d.live.total, puan: pctText(d.live.pct) })}</Alert>
       ) : (
-        <Result d={d} onTask={setTask} />
+        <Stack spacing={2}>
+          <InspectionAppeals d={d} />
+          <Result d={d} onTask={setTask} />
+        </Stack>
       )}
 
       {dialog === 'reopen' && (

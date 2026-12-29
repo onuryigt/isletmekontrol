@@ -28,6 +28,7 @@ import { moduleDisabled } from '../modules/errors';
 import type { Lang } from '../i18n/language';
 import { localizedTableFile } from './export-lang';
 import { CsvColumn } from '../reports/csv';
+import { stampDates } from '../reports/local-stamp';
 import { actorName } from '../stock/stock-common';
 import { fileSlug } from '../pdf/pdf';
 import { paymentsPdf, PDF_ROWS } from './payments-pdf';
@@ -216,7 +217,14 @@ export class PosPaymentReportsService {
     const out = await this.run(access, report, q, true);
     const columns = out.report === 'daily-methods' ? dailyColumns((out.methods ?? []) as DailyMethod[]) : CSV_COLUMNS[out.report];
     const range = out.range ? `-${out.range.fromDay}_${out.range.toDay}` : '';
-    return localizedTableFile(lang, format, `pos-${out.report}${range}`, 'Ödeme raporu', columns, out.rows, { report: out.report, ...out.range, businessId: q.businessId ?? null, branchId: q.branchId ?? null });
+    // Her satır kendi şubesinin saatiyle yazılır.
+    const ids = [...new Set(out.rows.map((r) => r.branchId as string).filter(Boolean))];
+    const branches = ids.length
+      ? await this.db.run({ accountId: access.accountId }, (tx) => tx.branch.findMany({ where: { id: { in: ids } }, select: { id: true, timezone: true, business: { select: { timezone: true } } } }))
+      : [];
+    const zones = new Map(branches.map((b) => [b.id, b.timezone ?? b.business.timezone]));
+    const rows = stampDates(out.rows, (r) => zones.get(r.branchId as string) ?? 'Europe/Istanbul');
+    return localizedTableFile(lang, format, `pos-${out.report}${range}`, 'Ödeme raporu', columns, rows, { report: out.report, ...out.range, businessId: q.businessId ?? null, branchId: q.branchId ?? null });
   }
 
   /** Günlük hesap tablosunun ve ödemeler listesinin PDF'i. Ödemeler, listeyle aynı sorgudan ve aynı süzgeçlerle çıkar. */
@@ -1048,10 +1056,7 @@ export function dailyColumns(methods: DailyMethod[]): CsvColumn<Row>[] {
 }
 
 const money = (k: string) => (r: Row) => tl(r[k] as number);
-const str = (k: string) => (r: Row) => {
-  const value = r[k];
-  return value instanceof Date ? value.toISOString() : (value ?? '') as string | number;
-};
+const str = (k: string) => (r: Row) => (r[k] ?? '') as string | number;
 
 export const CSV_COLUMNS: Record<Exclude<PaymentReport, 'daily-methods'>, CsvColumn<Row>[]> = {
   'sold-lines': [

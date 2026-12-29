@@ -27,6 +27,7 @@ import { priceOf, type Pricing } from './pricing';
 import { allocateOpen } from './split';
 
 import { tmsg } from '../i18n/msg';
+import { moneyText } from './money';
 
 /** İndirim sıklığı sınırı iletisi (`FREQUENCY_LABEL`'ın küçük harflisiyle aynı metin; sözlük anahtarı). */
 const FREQUENCY_LIMIT_MESSAGE = {
@@ -35,7 +36,6 @@ const FREQUENCY_LIMIT_MESSAGE = {
   MONTHLY: tmsg('İndirim ayda bir kullanılabilir; bu dönemde kullanıldı.'),
   UNLIMITED: tmsg('İndirim sınırsız kullanılabilir; bu dönemde kullanıldı.'),
 } as const;
-const tl = (k: number) => `${(k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
 
 const rulesOf = (p: LoyaltyProgram & { earnCap?: number | null }): ProgramRules => ({
   type: p.type as ProgramType,
@@ -187,7 +187,7 @@ async function redeemPlan(tx: Tx, i: KindInput, program: LoyaltyProgram, member:
       return { points: -reward.cost, note: 'Ödül · ' + reward.name, allocation: [{ ...row, points: reward.cost }] };
     }
     if (i.amount > member.balance) {
-      throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_NOT_ENOUGH', message: tmsg('Üyenin kullanılabilir puanı {balance}; ödeme {amount}.', { balance: tl(member.balance), amount: tl(i.amount) }), available: member.balance, amount: i.amount });
+      throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_NOT_ENOUGH', message: tmsg('Üyenin kullanılabilir puanı {balance}; ödeme {amount}.', { balance: moneyText(member.balance, i.ctx.currency), amount: moneyText(i.amount, i.ctx.currency) }), available: member.balance, amount: i.amount });
     }
     // Seçim yoksa adisyon yeniden fiyatlanmaz; puanın bugünkü yolu aynen kalır.
     const { reward } = await scopeAt(tx, i.ticket.businessId, ticketStart(i.ticket));
@@ -195,7 +195,7 @@ async function redeemPlan(tx: Tx, i: KindInput, program: LoyaltyProgram, member:
     if (lines) {
       const max = openOf(lines);
       allocation = rewardAllocation(i, lines, max);
-      if (i.amount > max) throw scopeError(tmsg('Puan yalnız seçilen ürünlerde kullanılır; bu adisyonda en çok {tutar}.', { tutar: tl(max) }), max);
+      if (i.amount > max) throw scopeError(tmsg('Puan yalnız seçilen ürünlerde kullanılır; bu adisyonda en çok {tutar}.', { tutar: moneyText(max, i.ctx.currency) }), max);
     }
     return { points: -i.amount, note: null as string | null, allocation };
   }
@@ -213,7 +213,7 @@ async function redeemPlan(tx: Tx, i: KindInput, program: LoyaltyProgram, member:
       // Kasiyer tek kalem seçtiyse o, yoksa ödül olabilen en pahalı tek adet.
       const line = i.picked && picked.length === 1 && (picked[0].quantity ?? 1) <= 1 ? lines.find((l) => l.lineId === picked[0].lineId)! : best;
       if (i.amount > line.unit) {
-        throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_STAMP_ONE_ITEM', message: tmsg('Damga ödülü tek bir ürün adedini karşılar (en çok {unit}).', { unit: tl(line.unit) }), maxAmount: line.unit });
+        throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_STAMP_ONE_ITEM', message: tmsg('Damga ödülü tek bir ürün adedini karşılar (en çok {unit}).', { unit: moneyText(line.unit, i.ctx.currency) }), maxAmount: line.unit });
       }
       return { points: -rules.stampThreshold, note: program.stampReward, allocation: [{ lineId: line.lineId, name: line.name, menuItemId: line.menuItemId, categoryName: line.categoryName, amount: i.amount, quantity: 1, reward: true }] };
     }
@@ -225,7 +225,7 @@ async function redeemPlan(tx: Tx, i: KindInput, program: LoyaltyProgram, member:
     } else {
       const best = bestUnit(live, pricing);
       if (!best || i.amount > best.unit) {
-        throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_STAMP_ONE_ITEM', message: tmsg('Damga ödülü tek bir ürün adedini karşılar (en çok {unit}).', { unit: tl(best?.unit ?? 0) }), maxAmount: best?.unit ?? 0 });
+        throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_STAMP_ONE_ITEM', message: tmsg('Damga ödülü tek bir ürün adedini karşılar (en çok {unit}).', { unit: moneyText(best?.unit ?? 0, i.ctx.currency) }), maxAmount: best?.unit ?? 0 });
       }
       const category = i.allocation.find((a) => a.lineId === best.lineId)?.categoryName ?? null;
       allocation = [{ lineId: best.lineId, name: best.name, menuItemId: best.menuItemId, categoryName: category, amount: i.amount, quantity: 1 }];
@@ -237,10 +237,10 @@ async function redeemPlan(tx: Tx, i: KindInput, program: LoyaltyProgram, member:
   if (lines) allocation = rewardAllocation(i, lines, discountFor(rules, Math.min(remaining, openOf(lines))));
   const expected = discountFor(rules, lines ? Math.min(remaining, openOf(lines)) : remaining);
   if (expected <= 0) {
-    throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_NOT_ENOUGH', message: tmsg('İndirim en az {minSpend} harcamada geçerli.', { minSpend: tl(rules.minSpend) }), expected: 0 });
+    throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_NOT_ENOUGH', message: tmsg('İndirim en az {minSpend} harcamada geçerli.', { minSpend: moneyText(rules.minSpend, i.ctx.currency) }), expected: 0 });
   }
   if (i.amount > expected) {
-    throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_NOT_ENOUGH', message: tmsg('Sadakat indirimi en çok {expected} (%{discountRateBp}).', { expected: tl(expected), discountRateBp: rules.discountRateBp / 100 }), expected });
+    throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_NOT_ENOUGH', message: tmsg('Sadakat indirimi en çok {expected} (%{discountRateBp}).', { expected: moneyText(expected, i.ctx.currency), discountRateBp: rules.discountRateBp / 100 }), expected });
   }
   if (rules.discountFrequency !== 'UNLIMITED') {
     const branch = await tx.branch.findUnique({ where: { id: i.ticket.branchId }, select: { timezone: true, business: { select: { timezone: true } } } });

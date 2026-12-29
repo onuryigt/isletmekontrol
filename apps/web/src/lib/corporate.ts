@@ -2,11 +2,13 @@
  * Anlaşmalı şirket / kurumsal yemek: yanıt tipleri, sorgular ve formun saf
  * yardımcıları. Tutarlar kuruştur; sübvansiyon oranı on bindedir.
  */
+import { readKurus } from './numberInput';
 import { useAccountQuery } from './queries';
 import { numberFormat, t as translate, tx } from '../i18n';
 
 export type SubsidyType = 'NONE' | 'PERCENT' | 'FIXED';
 export type OverLimit = 'REJECT' | 'APPROVAL';
+export type EmployeeRole = 'EMPLOYEE' | 'MANAGER';
 export type ContractState = 'ACTIVE' | 'NOT_STARTED' | 'EXPIRED' | 'PASSIVE';
 
 export interface CorporateCompany {
@@ -38,6 +40,12 @@ export interface CorporateCompany {
   meals: number;
   employees: number;
   activeEmployees: number;
+  /** Aşağıdaki üç alan eski sunucuda hiç gelmez. */
+  maxEmployees?: number | null;
+  /** Bir adisyonda çalışan başına şirkete yazılabilecek en çok tutar. */
+  maxPerMeal?: number | null;
+  /** Kapalıysa şirketin ödediği pay puan kazandırmaz. */
+  earnPoints?: boolean;
 }
 
 export interface CorporateList {
@@ -61,6 +69,11 @@ export interface CorporateEmployee {
   remaining: number | null;
   fill: number | null;
   meals: number;
+  /** Aşağıdaki üç alan eski sunucuda hiç gelmez. */
+  email?: string | null;
+  role?: EmployeeRole;
+  /** E-posta müşteri uygulamasında doğrulanmış mı; kayıt yoksa null. */
+  app?: 'VERIFIED' | 'UNVERIFIED' | null;
 }
 
 export interface CorporateMonth {
@@ -118,11 +131,9 @@ export const useCorporateUsage = (businessId: string | undefined, from: string, 
 
 /** "1.250,50" ya da "1250.5" → kuruş; boş → null; geçersiz → NaN. */
 export function parseTl(text: string): number | null {
-  const t = text.trim().replace(/\s|₺/g, '');
-  if (!t) return null;
-  const normalized = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t;
-  if (!/^\d+(\.\d{1,2})?$/.test(normalized)) return Number.NaN;
-  return Math.round(Number(normalized) * 100);
+  if (!text.trim()) return null;
+  const kurus = readKurus(text);
+  return kurus === null || kurus < 0 ? Number.NaN : kurus;
 }
 
 /** Kuruş → form metni ("1250,5" değil "1250,50"); null → boş. */

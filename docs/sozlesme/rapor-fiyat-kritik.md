@@ -47,7 +47,7 @@ Sunucu hazır, ekran yapılmadı (`ekran/rapor-bildirimi` dalında 1. bölümün
 }
 ```
 
-- `reason`: `CHANGED` sonradan değiştirilmiş, `NO_ACCESS` o şubede satış ekranını yönetme yetkisi yok ya da bölüm kapalı. Bugünkü "sonradan değiştirildiği için" metni `NO_ACCESS` için yanlıştır.
+- `reason`: `CHANGED` sonradan değiştirilmiş, `NO_ACCESS` o şubede satış ekranını yönetme yetkisi yok ya da bölüm kapalı. Bugünkü "sonradan değiştirildiği için" metni `NO_ACCESS` için yanlıştır. `NO_ACCESS` satırında `previous`, `imported` ve `current` her zaman `null` gelir; ekran fiyat yazmaz.
 - Fiyatta `null`: şube ana fiyatı kullanır. `field`: `price` ya da `available`.
 - `skipped` atlanan şube satırlarını da "Ürün (Şube)" olarak içerir; `branchSkipped` ile iki kez listelemeyin.
 

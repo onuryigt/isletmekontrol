@@ -112,6 +112,27 @@ describe('salon klavyesi', () => {
     </LanguageScope.Provider>);
     expect(screen.getByRole('tablist', { name })).toBeVisible();
   });
+  it('terminal açılış bölümü son salondan önce gelir, yenileme elle seçilen salonu bozmaz', () => {
+    const member = 'start-area';
+    sessionStorage.setItem('ik.pos.area.' + member, 'İç salon');
+    const show = (data: FloorView | null) => <FloorScreen floor={data} loading={!data} error={null}
+      now={Date.now} settings={DEFAULT_SETTINGS} membershipId={member}
+      onRetry={vi.fn()} onTable={vi.fn()} onTicket={vi.fn()} onClean={vi.fn()} />;
+    const { rerender } = render(show(null));
+    rerender(show({ ...floor, startAreaId: 'Teras' }));
+    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('Teras');
+    fireEvent.click(screen.getByRole('tab', { name: /İç salon/ }));
+    rerender(show({ ...floor, startAreaId: 'Teras' }));
+    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('İç salon');
+    sessionStorage.removeItem('ik.pos.area.' + member);
+  });
+  it.each([null, 'silinmiş'])('terminal açılış bölümü %s ise hatırlanan geçerli salonu kullanır', startAreaId => {
+    sessionStorage.setItem('ik.pos.area.fallback', 'Teras');
+    render(<FloorScreen floor={{ ...floor, startAreaId }} loading={false} error={null} now={Date.now}
+      settings={DEFAULT_SETTINGS} membershipId="fallback" onRetry={vi.fn()} onTable={vi.fn()} onTicket={vi.fn()} onClean={vi.fn()} />);
+    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('Teras');
+    sessionStorage.removeItem('ik.pos.area.fallback');
+  });
   function salon(member: string) {
     const onTable = vi.fn();
     const view = (myTablesTab: boolean) => <FloorScreen floor={floor} loading={false} error={null}

@@ -128,6 +128,56 @@ describe('Asistan günlük işleri', () => {
     expect(api.find('POST', '/ai/invoice-draft')).toHaveLength(0);
   });
 
+  it('CSV faturayı okutur, okunan belgenin özetini kartta gösterir', async () => {
+    const reading = {
+      supplierName: 'Manav Ali', documentNo: 'A-12', documentTotal: 44200, currency: 'TRY', lineCount: 2,
+      unmatchedLineCount: 1, uncertainFields: ['lines.0.vatRate'], model: null, durationMs: 3120,
+    };
+    const answer = { ...messages[0]!, id: 'taslak', content: 'Fatura taslağı yazıldı.', intent: 'invoice_draft',
+      sources: [{ label: 'Taslak faturayı aç', path: '/panel/finans/faturalar/i-1' }], suggestions: null };
+    const { api, panel } = await open({
+      'POST /ai/invoice-draft': { conversation: { id: 'chat', title: 'Fatura', topic: 'FINANCE' }, messages: [answer], via: 'TEXT', result: { status: 'APPLIED', invoiceId: 'i-1' }, reading },
+      'GET /ai/conversations/chat': { id: 'chat', messages: [answer] },
+    });
+    await userEvent.upload(panel.getByTestId('ai-invoice-file'), new File(['Ürün;Miktar'], 'hal.csv', { type: 'text/csv' }));
+    await userEvent.click(within(await panel.findByTestId('ai-invoice-draft')).getByRole('button', { name: 'Taslak çıkar' }));
+    const card = within(await panel.findByRole('group', { name: 'Okunan fatura' }));
+    for (const text of ['Manav Ali', 'A-12', '₺442,00', '3,1 sn']) expect(card.getByText(text)).toBeVisible();
+    expect(card.getByText('Kalem').nextSibling).toHaveTextContent('2');
+    expect(card.getByText('Stokla eşleşmeyen').nextSibling).toHaveTextContent('1');
+    expect(card.getByText('1 alan kesin okunamadı. Taslakta kontrol edin.')).toBeVisible();
+    // Yapay zekâ okumadıysa model satırı yoktur.
+    expect(card.queryByText('Model')).toBeNull();
+    expect(api.find('POST', '/ai/invoice-draft')).toHaveLength(1);
+  });
+
+  it('boş sohbette son üç konuşma açılır, tümü geçmişte', async () => {
+    const chats = ['Dünkü ciro', 'Zayi', 'Vardiya', 'Eski'].map((title, i) => ({
+      id: i ? 'c' + i : 'chat', title, topic: 'GENERAL', lastMessageAt: '2026-12-21T07:30:00.000Z', messageCount: 2, creditsUsed: 0, archivedAt: null,
+    }));
+    const { panel } = await open({ 'GET /ai/conversations': { items: chats, topics: [], archivedCount: 0, retentionDays: 90 } });
+    const recent = within(await panel.findByRole('list', { name: 'Son konuşmalar' }));
+    expect(recent.getAllByRole('button').map((b) => b.textContent)).toEqual(['Dünkü ciro', 'Zayi', 'Vardiya']);
+    await userEvent.click(panel.getByRole('button', { name: 'Tümünü gör' }));
+    expect(await panel.findByRole('list', { name: 'Konuşma geçmişi' })).toBeVisible();
+    await userEvent.click(panel.getByRole('button', { name: 'Konuşma geçmişi' }));
+    await userEvent.click(await panel.findByRole('button', { name: 'Dünkü ciro' }));
+    expect(await panel.findByText('Günlük rapor hazır.')).toBeVisible();
+    expect(panel.queryByRole('list', { name: 'Son konuşmalar' })).toBeNull();
+  });
+
+  it('soru düzenlenirken Esc düzenlemeden çıkar, asistan açık kalır', async () => {
+    const pair = [{ ...messages[0]!, id: 'q', role: 'USER', content: 'Bugün ciro ne?', sources: [], suggestions: null }, { ...messages[0]!, intent: 'free', suggestions: null }];
+    const { panel } = await open({ 'POST /ai/ask': { conversation: { id: 'chat' }, messages: pair, credits: 0 }, 'GET /ai/conversations/chat': { id: 'chat', messages: pair } });
+    const box = panel.getByLabelText('Sorunuzu yazın');
+    await userEvent.type(box, 'Bugün ciro ne?{Enter}');
+    await userEvent.click(await panel.findByRole('button', { name: 'Soruyu düzenle' }));
+    expect(box).toHaveValue('Bugün ciro ne?');
+    await userEvent.type(box, '{Escape}');
+    expect(box).toHaveValue('');
+    expect(panel.getByRole('button', { name: 'Soruyu düzenle' })).toBeVisible();
+  });
+
   it('son iki yanıt tarih ve modeliyle yan yana açılır; tek yanıtta düğme yoktur', async () => {
     const at = (min: string) => `2026-12-21T07:${min}:00.000Z`;
     const pair = (n: string, question: string, answer: string, model: string | null) => [

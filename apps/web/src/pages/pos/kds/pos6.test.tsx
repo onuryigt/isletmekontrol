@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
 import { contrastRatio, POS_BOARD_COLORS, POS_KDS_NIGHT } from '../../../design/tokens';
-import { writeTerminalToken } from '../../../lib/posTerminal';
+import { readTerminalToken, writeTerminalToken } from '../../../lib/posTerminal';
 import { BoardPage } from '../board/BoardPage';
 import { CustomerDisplayPage } from '../display/CustomerDisplayPage';
 import { device } from '../deviceScreen';
@@ -23,6 +23,7 @@ const state = {
 };
 let event: (type: string, data?: unknown) => void;
 let silent: boolean;
+let streamSignal: AbortSignal;
 const tick = async (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 beforeEach(() => {
   vi.useFakeTimers();
@@ -31,6 +32,7 @@ beforeEach(() => {
   silent = false;
   vi.stubGlobal('fetch', vi.fn(async (_path: string, { signal }: { signal: AbortSignal }) => new Response(new ReadableStream({
     start(controller) {
+      streamSignal = signal;
       signal.addEventListener('abort', () => controller.error(new Error('Akış kapandı.')));
       event = (type, data = {}) => controller.enqueue(new TextEncoder().encode('event: ' + type + '\ndata: ' + JSON.stringify(data) + '\n\n'));
       if (!silent) event('hello');
@@ -349,6 +351,29 @@ it('B·S8/11 ve E·S-02/08 · marşsız grup önce gelir, adisyon seçili ekrana
   expect(post).toHaveBeenCalledWith('customer-display/push', { mode: 'CART', ticketId: 't', displayId: 'ekran' });
 });
 
+it.each([
+  [{ status: 'PENDING', noBridge: true }, 'Yazıcı köprüsü yok. Fiş sırada bekliyor.'],
+  [{ status: 'FAILED', error: 'internal error' }, 'Baskı başarısız. Yazıcıyı kontrol edin.'],
+  [{ status: 'FAILED', errorCode: 'DELIVERY_UNKNOWN' }, 'Teslim belirsiz. Çıktıyı kontrol edin.'],
+  [{ status: 'CANCELLED' }, 'Baskı iptal edildi.'],
+  [{ status: 'PRINTED' }, 'Fiş basıldı.'],
+  [{ status: 'PENDING', noBridge: false }, 'Son fiş kuyruğa alındı.'],
+  [{ status: 'DISPATCHED' }, 'Yazıcıya gönderildi.'],
+  [{}, 'Teslim belirsiz. Çıktıyı kontrol edin.'],
+] as const)('son fiş isteğinde sunucu sonucunu gösterir %j', async (answer, text) => {
+  const kitchenPost = vi.fn().mockResolvedValue(answer);
+  const api = { listTickets: async () => [{ id: 'son' }], kitchenPost } as unknown as PosApi;
+  render(<KitchenTools api={api} open toggle={() => {}} send={vi.fn()} disabled={false} />);
+  const button = screen.getByRole('button', { name: 'Son fişi bas' });
+  act(() => { button.click(); button.click(); });
+  await tick();
+  expect(kitchenPost).toHaveBeenCalledOnce();
+  expect(kitchenPost).toHaveBeenCalledWith('print/requests', expect.objectContaining({ kind: 'REPRINT_BILL', ticketId: 'son' }));
+  expect(screen.getByText(text)).toBeVisible();
+  if (text !== 'Son fiş kuyruğa alındı.') expect(screen.queryByText('Son fiş kuyruğa alındı.')).toBeNull();
+  expect(screen.queryByText('internal error')).toBeNull();
+});
+
 async function failedPrint(revision?: string, errorCode = 'PAPER_OUT', retrying = false) {
   const kitchenPost = vi.fn().mockResolvedValue({});
   const kitchenGet = vi.fn().mockResolvedValue({
@@ -475,4 +500,173 @@ it('ikinci pencere masalara dönünce sepeti temizler ve slaytları bağlı tuta
   sent.mockClear();
   await tick(6500);
   expect(sent.mock.calls.map(([message]) => message.mode)).toEqual(['CART', 'CART', 'CART']);
+});
+
+it('garson çağrısı için sunucunun seçtiği kasayı kullanır, alıcı değişince listeyi temizler', async () => {
+  const kitchenGet = vi.fn(async (path: string) => path === 'waiter-calls'
+    ? { calls: [{ id: 'c', status: 'OPEN', tableId: 't', tableName: 'Bahçe 3', kindLabel: 'Su' }] }
+    : { printers: [], indicator: {}, warnings: [] });
+  const station = { kitchenGet, streamHeaders: () => ({}) } as unknown as PosApi;
+  render(<KitchenEvents api={station} settings={{ waiterCalls: false } as PosSettingsValues}>{null}</KitchenEvents>);
+  await tick();
+  expect(kitchenGet).not.toHaveBeenCalledWith('waiter-calls');
+  event('hello', { waiterCalls: true, waiterCallBell: false });
+  await tick();
+  expect(screen.getByText(/Bahçe 3/)).toBeVisible();
+  event('settings', { waiterCalls: false });
+  await tick();
+  expect(screen.queryByText(/Bahçe 3/)).toBeNull();
+  kitchenGet.mockClear();
+  await tick(10001);
+  expect(kitchenGet).not.toHaveBeenCalledWith('waiter-calls');
+});
+
+it('çağrı yönlendirme zili açmaz, yeni zil ve alıcı bilgisi aynı akışta uygulanır', async () => {
+  const deviceScreen = await import('../deviceScreen');
+  const ring = vi.spyOn(deviceScreen, 'ring').mockImplementation(() => {});
+  const station = { kitchenGet: async () => ({ calls: [] }), streamHeaders: () => ({}) } as unknown as PosApi;
+  render(<KitchenEvents api={station} settings={{ waiterCalls: true, waiterCallBell: true } as PosSettingsValues}>{null}</KitchenEvents>);
+  await tick();
+  const created = () => event('waiter_call', { data: { action: 'CREATED' } });
+  event('hello', { waiterCalls: true, waiterCallBell: false });
+  created();
+  await tick();
+  expect(ring).not.toHaveBeenCalled();
+  event('settings', { waiterCalls: true, waiterCallBell: true });
+  created();
+  await tick();
+  expect(ring).toHaveBeenCalledTimes(1);
+  event('settings', { waiterCalls: false, waiterCallBell: true });
+  created();
+  await tick();
+  expect(ring).toHaveBeenCalledTimes(1);
+});
+
+it.each([false, true])('son fiş hızlı yanıt verince 200 ms arayla iki kez kuyruğa girmez (köprü yok: %s)', async noBridge => {
+  const kitchenPost = vi.fn().mockResolvedValue({ status: 'PENDING', noBridge });
+  const api = { listTickets: async () => [{ id: 'son' }], kitchenPost } as unknown as PosApi;
+  render(<KitchenTools api={api} open toggle={() => {}} send={vi.fn()} disabled={false} />);
+  const button = screen.getByRole('button', { name: 'Son fişi bas' });
+  fireEvent.click(button);
+  await tick(200);
+  fireEvent.click(button);
+  await tick();
+  expect(kitchenPost).toHaveBeenCalledOnce();
+  expect(button).toBeDisabled();
+  await tick(1800);
+  fireEvent.click(button);
+  await tick();
+  expect(kitchenPost).toHaveBeenCalledTimes(2);
+});
+
+it('hesap fişinin iki kısayolu 200 ms içinde aynı fişi tekrarlamaz, diğer masa beklemez', async () => {
+  const send = vi.fn().mockResolvedValue({});
+  const api = {} as PosApi;
+  const tools = (id: string) => <KitchenTools api={api} open toggle={() => {}} send={send}
+    ticket={{ id } as Ticket} disabled={false} />;
+  const view = render(tools('a'));
+  fireEvent.click(screen.getByText('Hesap yazdır'));
+  await tick(200);
+  fireEvent.click(screen.getByText('Hesap fişi'));
+  await tick();
+  expect(send).toHaveBeenCalledOnce();
+  view.rerender(tools('b'));
+  fireEvent.click(screen.getByText('Hesap fişi'));
+  await tick();
+  expect(send).toHaveBeenCalledTimes(2);
+  view.rerender(tools('a'));
+  expect(screen.getByText('Hesap yazdır')).toBeDisabled();
+  await tick(1800);
+  expect(screen.getByText('Hesap yazdır')).toBeEnabled();
+});
+
+it('mutfak yetkisi kalkınca kartları gizler, kasanın eşlemesini korur ve sorguyu durdurur', async () => {
+  const get = vi.spyOn(device, 'get').mockResolvedValue(state);
+  const post = vi.spyOn(device, 'post');
+  render(<KdsPage />);
+  await tick();
+  expect(screen.getAllByText(/Çorba/).length).toBeGreaterThan(0);
+  get.mockRejectedValue(new ApiError(403, 'Kasa profilini değiştir', 'TERMINAL_ROLE'));
+  event('kitchen');
+  await tick();
+  expect(screen.getByText('Mutfak için ayrı cihaz kullanın')).toBeVisible();
+  expect(screen.queryByText(/Kasa profilini değiştir|Çorba/)).toBeNull();
+  const count = get.mock.calls.length;
+  await tick(65000);
+  expect(get).toHaveBeenCalledTimes(count);
+  expect(post).not.toHaveBeenCalled();
+  expect(readTerminalToken()).toBe('deneme');
+});
+
+it('tarayıcı çevrimiçi kalsa da kasa bağlantısı kopunca telefon girişi durur ve kendiliğinden başlamaz', async () => {
+  const home = { terminal: { id: 'd', name: 'Kasa' }, staff: [] } as unknown as TerminalHome;
+  const qr = vi.fn(async () => ({ token: 'kod', expiresAt: new Date(Date.now() + 30000).toISOString(), svg: '<svg/>' }));
+  const consume = vi.fn(async () => ({ pending: true }));
+  const api = { qr, consume } as unknown as PosApi;
+  const props = { home, api, login: vi.fn(), onSession: vi.fn(), onFatal: vi.fn() };
+  const pin = (active: boolean) => <MemoryRouter><PinScreen {...props} offline={{ active, available: {} }} /></MemoryRouter>;
+  const view = render(pin(false));
+  fireEvent.click(screen.getByRole('button', { name: 'Telefonla giriş' }));
+  await tick();
+  expect(screen.getByAltText('Terminal QR')).toBeVisible();
+  view.rerender(pin(true));
+  await tick(5000);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Telefonla giriş' })).toBeNull();
+  view.rerender(pin(false));
+  await tick(5000);
+  expect(screen.getByRole('button', { name: 'Telefonla giriş' })).toBeVisible();
+  expect(consume).not.toHaveBeenCalled();
+  expect(qr).toHaveBeenCalledTimes(1);
+});
+
+it('Hazır işlemi sırasında mutfak yetkisi kalkarsa kartları gizler ve tekrar sorgulamaz', async () => {
+  const get = vi.spyOn(device, 'get').mockResolvedValue(state);
+  const post = vi.spyOn(device, 'post').mockRejectedValue(new ApiError(403, 'Erişim yok', 'TERMINAL_ROLE'));
+  render(<KdsPage />);
+  await tick();
+  expect(streamSignal.aborted).toBe(false);
+  const before = get.mock.calls.length;
+  fireEvent.click(screen.getByText('Hazır'));
+  await tick();
+  expect(screen.getByText('Mutfak için ayrı cihaz kullanın')).toBeVisible();
+  expect(screen.queryByText(/Çorba/)).toBeNull();
+  expect(streamSignal.aborted).toBe(true);
+  await tick(65000);
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(get).toHaveBeenCalledTimes(before);
+  expect(readTerminalToken()).toBe('deneme');
+});
+
+it.each(['foreign', 'local', 'hidden'])('ikinci ekran yalnız son başarılı ödemenin dövizini yayınlar (%s)', async mode => {
+  const sent = vi.fn();
+  vi.stubGlobal('BroadcastChannel', class { postMessage = sent; close = vi.fn(); });
+  vi.spyOn(window, 'open').mockReturnValue(null);
+  const background = { showTicket: mode !== 'hidden', slides: [], business: { name: 'Kafe' }, wifi: [] };
+  const api = {
+    kitchenGet: async (path: string) => path === 'customer-display/local' ? background : {},
+    kitchenPost: async () => ({}), streamHeaders: () => ({}),
+  } as unknown as PosApi;
+  const foreign = { code: 'USD', rate: 0.9, amount: 2000 };
+  const ticket = { id: 't', number: 7, total: 1800, lines: [], payments: [
+    { status: 'SUCCESS', foreign: { ...foreign, extra: 'özel' }, takenByName: 'gizli' },
+    { status: 'VOIDED', foreign: { ...foreign, amount: 5000 } },
+    ...(mode === 'local' ? [{ status: 'SUCCESS' }] : []),
+  ] } as unknown as Ticket;
+  function Sale({ unit }: { unit: string }) {
+    useKitchenTicket(api, ticket, false, ticket, unit);
+    return <button onClick={useStationEvents().second}>İkinci pencere</button>;
+  }
+  const view = (unit: string) => <KitchenEvents api={api} settings={{} as PosSettingsValues} currency="TRY"><Sale unit={unit} /></KitchenEvents>;
+  const { rerender } = render(view('TRY'));
+  fireEvent.click(screen.getByText('İkinci pencere'));
+  await tick(2200);
+  expect(sent.mock.calls.at(-1)?.[0].currency).toBe('TRY');
+  sent.mockClear();
+  rerender(view('EUR'));
+  const message = sent.mock.calls.at(-1)?.[0];
+  expect(message?.currency).toBe('EUR');
+  expect(message.cart?.foreign).toEqual(mode === 'foreign' ? foreign : undefined);
+  if (mode === 'hidden') expect(message).not.toHaveProperty('cart');
+  expect(JSON.stringify(message)).not.toContain('gizli');
 });

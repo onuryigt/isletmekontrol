@@ -83,13 +83,21 @@ export function StockOutDialog({
         if (match) matching.add(id);
       }
     }
-    return groups.filter(g => used.has(g.id))
+    // Aynı seçenek ürüne özel farklı fiyatlarla gelebilir. Önce eşleşen
+    // ürünleri bul, sonra stok işleminin hedefi olan seçenek kimliğine göre tekilleştir.
+    const rows = groups.filter(g => used.has(g.id))
       .flatMap(g => g.options.map(o => ({ g, o })))
       .filter(({ g, o }) => (tab !== OUT || o.soldOut) && (!query || matching.has(g.id) || searchKey(`${g.name} ${o.name}`).includes(query)));
+    return [...new Map(rows.map(row => [row.o.id, row])).values()];
   }, [pkg, groups, tab, query]);
   const outCount = useMemo(() => {
     const used = new Set(pkg?.items.flatMap(i => i.groupIds));
-    return (pkg?.items ?? []).filter(marked).length + groups.filter(g => used.has(g.id)).reduce((n, g) => n + g.options.filter(o => o.soldOut).length, 0);
+    const sold = new Set<string>();
+    for (const group of groups) {
+      if (!used.has(group.id)) continue;
+      for (const option of group.options) if (option.soldOut) sold.add(option.id);
+    }
+    return (pkg?.items ?? []).filter(marked).length + sold.size;
   }, [pkg, groups]);
 
   const toggle = async (key: string, target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null, reason?: StockOutReason | null) => {

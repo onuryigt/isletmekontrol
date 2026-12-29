@@ -129,6 +129,7 @@ describe('Mobil günlük satış özeti', () => {
     const aggregate = jest.fn().mockResolvedValue([]);
     const policy = jest.fn().mockResolvedValue([]);
     const tx = {
+      account: { findUnique: async () => null },
       $queryRaw: policy,
       branch: { findUnique: async () => ({ ...site, timezone: site.tz, dayCutoffHour: 3, business: { name: 'İşletme' } }) },
       sale: { groupBy: aggregate },

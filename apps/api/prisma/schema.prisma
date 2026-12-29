@@ -98,6 +98,12 @@ model Account {
   /// Ücretli erişimin bittiği an (dönem sonu + varsa ek süre). Bu andan
   /// sonra ACTIVE hesap salt okunur sayılır. Abonelik servisi günceller.
   accessEndsAt         DateTime?          @map("access_ends_at")
+  /// Platformun tanımladığı ücretsiz standart aboneliklerin en erken başlayanı ve en geç
+  /// biteni. Bu aralıkta denemesi ya da ödemesi bitmiş hesap da çalışır (account_free_grants).
+  freeAccessFrom       DateTime?          @map("free_access_from")
+  freeAccessUntil      DateTime?          @map("free_access_until")
+  /// Bütün ücretsiz sürelerin (standart ve ek modül) en geç biteni; geçmişse tanımlara bakılmaz.
+  freeGrantsUntil      DateTime?          @map("free_grants_until")
   /// Doluysa bu hesaba deneme verilmedi (aynı telefon, vergi numarası ya da
   /// kullanıcı daha önce deneme kullandı). Hesap abone olunca açılır.
   trialDeniedReason    TrialDeniedReason? @map("trial_denied_reason")
@@ -124,6 +130,7 @@ model Account {
 
   businesses              Business[]
   branches                Branch[]
+  freeGrants              AccountFreeGrant[]
   memberships             Membership[]
   membershipUnits         MembershipUnit[]
   roles                   Role[]
@@ -510,6 +517,7 @@ model Branch {
 
   account              Account                   @relation(fields: [accountId], references: [id], onDelete: Cascade)
   // Bileşik anahtar: şube başka bir hesabın işletmesine bağlanamaz.
+  freeGrants           AccountFreeGrant[]
   business             Business                  @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
   units                MembershipUnit[]
   shifts               Shift[]
@@ -2202,6 +2210,8 @@ model SaleItem {
   // ---- 38. aşama ----
   /// İkram: müşteriden alınmaz; `total` 0'dır, liste değeri `grossTotal`dadır.
   treat             Boolean @default(false)
+  /// Satırın yalnız bir kısmı ödenmeze düştüyse o kısım (kuruş): ikramdır, `discountTotal`a girmez.
+  treatPart         Int     @default(0) @map("treat_part")
   /// Menü (set) içinde satıldı.
   inBundle          Boolean @default(false) @map("in_bundle")
   /// İndirim ve ikram öncesi satır tutarı (kuruş); verilmediyse boş.
@@ -2275,6 +2285,8 @@ model SaleRemovedItem {
   quantity              Decimal   @db.Decimal(12, 3)
   /// Bir adedin porsiyonu, binde; boşsa 1. Reçete tüketimi adet x porsiyondur.
   portionMilli Int? @map("portion_milli")
+  /// Zayinin stoktan düşülecek satırları `{ name, productKey, quantity, portionMilli? }[]`; boşsa satırın kendisi.
+  parts                 Json?
   unitPrice             Int       @map("unit_price")
   /// Silinen satırın tutarı (kuruş).
   total                 Int
@@ -2854,6 +2866,32 @@ model PlatformViewSession {
 /// İsteğe bağlı modülün hesaptaki durumu (27. aşama). Kaydı olmayan modül
 /// koddaki varsayılanı alır (src/modules/modules.ts). Satış ve kasa modülü
 /// yeni hesapta kapalıdır.
+/// Platform sahibinin hesaba ya da tek şubeye tanımladığı ücretsiz süre.
+model AccountFreeGrant {
+  id          String    @id @default(uuid()) @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  /// Boşsa hesabın bütün şubeleri.
+  branchId    String?   @map("branch_id") @db.Uuid
+  /// Boşsa standart abonelik; doluysa ek modülün anahtarı.
+  module      String?
+  amount      Int
+  /// DAY, MONTH ya da YEAR.
+  unit        String
+  startsAt    DateTime  @map("starts_at")
+  endsAt      DateTime  @map("ends_at")
+  /// İç not; müşteriye gösterilmez.
+  reason      String
+  createdById String?   @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+  revokedAt   DateTime? @map("revoked_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch  Branch? @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade, map: "account_free_grants_branch_fkey")
+
+  @@index([accountId, endsAt])
+  @@map("account_free_grants")
+}
+
 model AccountModule {
   id          String   @id @default(uuid()) @db.Uuid
   accountId   String   @map("account_id") @db.Uuid
@@ -7415,6 +7453,10 @@ model ReleaseNote {
   notifiedAt    DateTime?        @map("notified_at")
   /// Yayında da bildirim gönderilsin mi (kırıcı olmayan notlar için isteğe bağlı).
   notify        Boolean          @default(false)
+  /// Panelin üstündeki duyuru bandı: INFO, SUCCESS, WARNING ya da ERROR; boşsa bant yok.
+  banner        String?
+  /// Bandın kalkacağı an (`banner` ile birlikte dolar).
+  bannerUntil   DateTime?        @map("banner_until")
   createdById   String?          @map("created_by_id") @db.Uuid
   createdByName String?          @map("created_by_name")
   archivedAt    DateTime?        @map("archived_at")
@@ -11635,6 +11677,19 @@ model PosBranchItemOrder {
   @@unique([branchId, categoryId])
   @@index([categoryId])
   @@map("pos_branch_item_orders")
+}
+
+/// Şubenin favori seçimi; satır yoksa ürünün işletmedeki seçimi geçer.
+model PosBranchFavorite {
+  accountId String   @map("account_id") @db.Uuid
+  branchId  String   @map("branch_id") @db.Uuid
+  itemId    String   @map("item_id") @db.Uuid
+  favorite  Boolean
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@id([branchId, itemId])
+  @@index([itemId])
+  @@map("pos_branch_favorites")
 }
 
 model PosDrawerSession {

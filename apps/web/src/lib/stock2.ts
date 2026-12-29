@@ -6,6 +6,7 @@
  */
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
+import type { RecipeNutrition } from './nutrition';
 import { useSession } from './session';
 import { STOCK_INVALIDATE, stockQs } from './stock';
 import { tx } from '../i18n';
@@ -121,6 +122,8 @@ export interface RecipeDetail extends Partial<ExtraCosts> {
   updatedByName: string | null;
   updatedAt: string;
   cost: CostBreakdown | null;
+  /** Hiçbir malzemede değer yoksa boş; eski sunucuda alan yoktur. */
+  nutrition?: RecipeNutrition | null;
   lines: RecipeLineView[];
   groups: RecipeGroupView[];
   canManage: boolean;
@@ -145,6 +148,15 @@ export interface CostRow extends Partial<ExtraCosts> {
   missing: string[];
   salePrice: number | null;
   salePriceSource: 'RECIPE' | 'POS' | null;
+  /** KDV oranı (on binde); null: bilinmiyor, KDV ayrılamadı. Alan yoksa sunucu eskidir. */
+  taxRateBp?: number | null;
+  /** KDV hariç satış fiyatı; kâr ve marj bundan hesaplanır. */
+  netPrice?: number | null;
+  /** Hedef marj gönderilince gelir; KDV dahildir. */
+  suggestedPrice?: number | null;
+  suggestedDifference?: number | null;
+  /** COST: maliyet eksik ya da yok. TAX: KDV oranı bilinmiyor. */
+  suggestionBlocked?: 'COST' | 'TAX' | null;
   grossProfit: number | null;
   margin: number | null;
   markup: number | null;
@@ -168,6 +180,15 @@ export interface CostList {
   items: CostRow[];
   total: { count: number; incomplete: number; averageMargin: number | null; lowMargin: number; costJump?: number; costJumpPct?: number };
   canManage: boolean;
+  /** Sunucu hedef marjdan fiyat önerebilir. */
+  priceSuggestion?: boolean;
+  profitBase?: 'NET';
+}
+
+/** Hedef marj; ikisi birlikte gönderilir. */
+export interface PriceTarget {
+  targetMargin?: number;
+  roundTo?: number;
 }
 
 export interface CostLine {
@@ -194,7 +215,7 @@ export interface ProductCosts {
   lastCostAt: string | null;
   unit: string;
   canManage: boolean;
-  items: { id: string; effectiveDate: string; unitCost: number; previousCost: number | null; source: string; sourceLabel: string; sourceId: string | null; status: string; note: string | null; createdByName: string | null; createdAt: string }[];
+  items: { id: string; effectiveDate: string; unitCost: number; previousCost: number | null; source: string; sourceLabel: string; sourceId: string | null; status: string; note: string | null; createdByName: string | null; createdAt: string; cancellable?: boolean; cancelledAt?: string | null; cancelledByName?: string | null; cancelReason?: string | null }[];
 }
 
 export interface ProductInsights {
@@ -213,6 +234,7 @@ export interface ProductInsights {
 }
 
 export interface SaleProduct {
+  onMenu?: boolean;
   key: string;
   name: string;
   category: string | null;
@@ -426,9 +448,9 @@ export interface CountCheck {
 // Transfer
 // ---------------------------------------------------------------------------
 
-export type TransferStatus = 'IN_TRANSIT' | 'RECEIVED' | 'CANCELLED';
+export type TransferStatus = 'PREPARING' | 'IN_TRANSIT' | 'RECEIVED' | 'CANCELLED';
 
-export const TRANSFER_STATUS_LABEL: Record<TransferStatus, string> = { IN_TRANSIT: tx('Yolda'), RECEIVED: tx('Teslim alındı'), CANCELLED: tx('İptal edildi') };
+export const TRANSFER_STATUS_LABEL: Record<TransferStatus, string> = { PREPARING: tx('Hazırlanıyor|sevkiyat'), IN_TRANSIT: tx('Yolda'), RECEIVED: tx('Teslim alındı'), CANCELLED: tx('İptal edildi') };
 
 export interface TransferRow {
   id: string;
@@ -456,7 +478,8 @@ export interface TransferRow {
   totalAmount: number | null;
   lineCount: number;
   note: string | null;
-  sentByName: string;
+  /** Hazırlanan sevkiyatta gönderilene kadar boş. */
+  sentByName: string | null;
   createdAt: string;
   receivedAt: string | null;
   receivedByName: string | null;
@@ -465,15 +488,27 @@ export interface TransferRow {
   cancelReason: string | null;
   /** Teslimde eksik, fazla ya da hasarlı satır var. */
   hasDifference?: boolean;
+  /** Plan ve aşamalar; alan hiç gelmezse sunucu bilmez. */
+  plannedAt?: string | null;
+  vehicle?: string | null;
+  route?: string | null;
+  late?: boolean;
+  deliveredLate?: boolean;
+  preparedByName?: string | null;
+  sentAt?: string | null;
+  sourceDecides?: boolean;
+  differenceDecision?: 'PENDING' | 'DECIDED' | null;
 }
 
 export interface TransferList {
-  from: string;
-  to: string;
+  /** Açık iş süzgecinde (hazırlanan, geciken, karar bekleyen) tarih sınırı yoktur. */
+  from: string | null;
+  to: string | null;
   items: TransferRow[];
   groups: { productId: string; productName: string; productCode: string; unit: string; quantity: number; amount: number | null; unpricedCount?: number | null; transfers: number }[] | null;
-  total: { count: number; amount: number | null; unpricedCount?: number | null; inTransit: number };
+  total: { count: number; amount: number | null; unpricedCount?: number | null; inTransit: number; preparing?: number; late?: number; pendingDecisions?: number };
   canCreate: boolean;
+  acceptsPreparing?: boolean;
 }
 
 export interface TransferDetail extends TransferRow {
@@ -504,7 +539,18 @@ export interface TransferDetail extends TransferRow {
     differenceNote?: string | null;
     /** Kayıp değeri (kuruş): yolda kayıp sayılan eksik ve hasarlı kısım. */
     lossAmount?: number | null;
+    priceSource?: PriceSource | null;
+    /** Öneriden elle ayrılan satırda öneri. */
+    suggestedUnitPrice?: number | null;
+    suggestedDiscountBp?: number | null;
   }[];
+  shortageProposal?: ShortageAction | null;
+  shortageProposalLabel?: string | null;
+  differenceDecidedAt?: string | null;
+  differenceDecidedByName?: string | null;
+  differenceDecisionNote?: string | null;
+  /** Sonraki sevkiyata bırakılan eksiğin sevke hazır talebi. */
+  nextShipment?: { id: string; documentNo: string; status: string } | null;
   shortageAction?: ShortageAction | null;
   shortageActionLabel?: string | null;
   receiveNote?: string | null;
@@ -513,14 +559,14 @@ export interface TransferDetail extends TransferRow {
   invoices: { id: string; kind: 'SALES' | 'PURCHASE' | 'DISPATCH'; status: string; documentNo: string; branchId: string; grandTotal: number | null }[];
   /** Teslim farkından açılmış fark (iade) faturası taslakları. */
   differenceInvoices?: { id: string; kind: 'SALES' | 'PURCHASE'; status: string; documentNo: string; branchId: string; grandTotal: number | null }[];
-  can: { edit: boolean; receive: boolean; cancel: boolean; invoice: boolean; addPhoto?: boolean; differenceInvoice?: boolean };
+  can: { edit: boolean; receive: boolean; cancel: boolean; invoice: boolean; addPhoto?: boolean; differenceInvoice?: boolean; dispatch?: boolean; plan?: boolean; decideDifference?: boolean };
 }
 
 // Teslim farkı (satır satır teslim alma)
 export type DifferenceReason = 'SHORT' | 'OVER' | 'DAMAGED' | 'WRONG_ITEM' | 'OTHER';
-export type ShortageAction = 'RETURN_TO_SOURCE' | 'WRITE_OFF';
+export type ShortageAction = 'RETURN_TO_SOURCE' | 'WRITE_OFF' | 'NEXT_SHIPMENT';
 export const DIFFERENCE_REASON_LABEL: Record<DifferenceReason, string> = { SHORT: tx('Eksik geldi'), OVER: tx('Fazla geldi'), DAMAGED: tx('Hasarlı geldi'), WRONG_ITEM: tx('Yanlış ürün'), OTHER: tx('Diğer') };
-export const SHORTAGE_ACTION_LABEL: Record<ShortageAction, string> = { RETURN_TO_SOURCE: tx('Kaynağa geri al'), WRITE_OFF: tx('Yolda kayıp say') };
+export const SHORTAGE_ACTION_LABEL: Record<ShortageAction, string> = { RETURN_TO_SOURCE: tx('Kaynağa geri al'), WRITE_OFF: tx('Yolda kayıp say'), NEXT_SHIPMENT: tx('Sonraki sevkiyata bırak') };
 
 export interface TransferPhoto {
   id: string;
@@ -531,7 +577,7 @@ export interface TransferPhoto {
 
 export interface ReceiveBody {
   lines?: { lineId: string; receivedQuantity: number; damagedQuantity?: number; reason?: DifferenceReason; note?: string }[];
-  shortageAction?: ShortageAction;
+  shortageAction?: ShortageAction | 'SOURCE_DECIDES';
   note?: string;
 }
 
@@ -559,18 +605,59 @@ export interface TransferDifferenceRow {
   shortageActionLabel: string;
   lossAmount: number | null;
   photoCount: number;
+  decision?: 'PENDING' | 'DECIDED' | null;
+  decidedByName?: string | null;
+  decisionNote?: string | null;
 }
 
 export interface TransferDifferences {
   from: string;
   to: string;
   items: TransferDifferenceRow[];
-  total: { transfers: number; lines: number; short: number; over: number; damaged: number; lossAmount: number | null };
+  total: { transfers: number; lines: number; short: number; over: number; damaged: number; lossAmount: number | null; pendingDecisions?: number };
 }
 
 export interface TransferTargets {
-  items: { id: string; name: string; branchId: string; branchName: string; businessId: string; businessName: string; sameBranch: boolean; crossBusiness: boolean; canReceive: boolean }[];
+  items: { id: string; name: string; branchId: string; branchName: string; businessId: string; businessName: string; sameBranch: boolean; crossBusiness: boolean; canReceive: boolean; hasPriceRule?: boolean }[];
   financeActive: boolean;
+  acceptsPreparing?: boolean;
+  acceptsPriceSuggestions?: boolean;
+  acceptsPriceRules?: boolean;
+}
+
+export type PriceSource = 'RULE' | 'CARD' | 'COST' | 'MANUAL';
+
+export interface TransferPrices {
+  priceHidden: boolean;
+  markupBp?: number | null;
+  items: { productId: string; unitId: string; source: Exclude<PriceSource, 'MANUAL'> | null; unitPrice: number | null; exactUnitPrice: number | null; discountBp: number | null; unitCost?: number | null }[];
+}
+
+export interface TransferPriceRule {
+  id: string;
+  sourceWarehouseId: string;
+  sourceWarehouseName: string;
+  sourceBranchName: string;
+  targetWarehouseId: string;
+  targetWarehouseName: string;
+  targetBranchName: string;
+  targetBusinessName: string;
+  crossBusiness: boolean;
+  targetArchived: boolean;
+  /** Gönderenin maliyetini görmeyene boş gelir. */
+  markupBp: number | null;
+  note: string | null;
+  updatedByName: string;
+  updatedAt: string;
+  canEdit: boolean;
+}
+
+/** Yüzde metnini on bine çevirir ("12,5" → 1250); boş 0, geçersiz null. */
+export function discountBpOf(text: string, max = 100): number | null {
+  if (!text.trim()) return 0;
+  const n = Number(text.replace(',', '.'));
+  if (!Number.isFinite(n) || n < 0 || n > max) return null;
+  return Math.round(n * 100);
 }
 
 export const INVOICE_KIND_LABEL: Record<string, string> = { SALES: tx('Satış faturası'), PURCHASE: tx('Alış faturası'), DISPATCH: tx('İrsaliye') };
@@ -723,6 +810,9 @@ export const STOCK2_INVALIDATE = [
   'stock-transfers',
   'stock-transfer',
   'stock-transfer-differences',
+  'stock-transfer-prices',
+  'stock-transfer-price-rules',
+  'stock-transfer-targets',
   'stock-requests',
   'stock-request',
   'stock-consumption',
@@ -744,8 +834,8 @@ export const useRecipes = (f: { businessId?: string; kind: RecipeKind; status?: 
 export const useRecipe = (id: string | null) => useQ<RecipeDetail>('stock-recipe', `/stock/recipes/${id}`, !!id);
 export const useSaleProducts = (businessId: string | undefined, q: string, enabled = true) =>
   useQ<{ items: SaleProduct[] }>('stock-sale-products', `/stock/recipes/sale-products${stockQs({ businessId, q })}`, enabled && !!businessId, true);
-export const useCosts = (f: { businessId?: string; branchId?: string; kind?: string; q?: string; archived?: boolean; jump?: boolean }) => useQ<CostList>('stock-costs', `/stock/costs${stockQs(f)}`, !!f.businessId, true);
-export const useCost = (id: string | null) => useQ<CostDetail>('stock-cost', `/stock/costs/${id}`, !!id);
+export const useCosts = (f: { businessId?: string; branchId?: string; kind?: string; q?: string; archived?: boolean; jump?: boolean } & PriceTarget) => useQ<CostList>('stock-costs', `/stock/costs${stockQs(f)}`, !!f.businessId, true);
+export const useCost = (id: string | null, target: PriceTarget = {}) => useQ<CostDetail>('stock-cost', `/stock/costs/${id}${stockQs(target)}`, !!id);
 export const useProductCosts = (id: string | undefined, enabled = true) => useQ<ProductCosts>('stock-product-costs', `/stock/products/${id}/costs`, !!id && enabled);
 export const useProductInsights = (id: string | undefined, enabled = true) => useQ<ProductInsights>('stock-product-insights', `/stock/products/${id}/insights`, !!id && enabled);
 export const useSaleSettings = (businessId: string | undefined) => useQ<SaleSettings>('stock-sale-settings', `/stock/sale-deduction/settings${stockQs({ businessId })}`, !!businessId);
@@ -755,8 +845,9 @@ export const useCounts = (f: { branchId?: string; warehouseId?: string; status?:
   useQ<CountList>('stock-counts', `/stock/counts${stockQs(f)}`, true, true);
 export const useCount = (id: string | undefined) => useQ<CountDetail>('stock-count', `/stock/counts/${id}`, !!id);
 export const useCountCheck = (branchId: string | undefined, date: string) => useQ<CountCheck>('stock-count-check', `/stock/counts/check${stockQs({ branchId, date })}`, !!branchId && !!date);
-export const useTransfers = (f: { branchId?: string; warehouseId?: string; direction?: string; status?: string; q?: string; from?: string; to?: string; groupByProduct?: boolean }) =>
-  useQ<TransferList>('stock-transfers', `/stock/transfers${stockQs(f)}`, true, true);
+export const useTransfers = (f: { branchId?: string; warehouseId?: string; direction?: string; status?: string; q?: string; from?: string; to?: string; groupByProduct?: boolean; includePreparing?: boolean; late?: boolean; decision?: string }, enabled = true) =>
+  useQ<TransferList>('stock-transfers', `/stock/transfers${stockQs(f)}`, enabled, true);
+export const useTransferPriceRules = () => useQ<{ items: TransferPriceRule[] }>('stock-transfer-price-rules', '/stock/transfer-price-rules');
 export const useTransfer = (id: string | null) => useQ<TransferDetail>('stock-transfer', `/stock/transfers/${id}`, !!id);
 export const useTransferTargets = (sourceWarehouseId: string) => useQ<TransferTargets>('stock-transfer-targets', `/stock/transfers/targets${stockQs({ sourceWarehouseId })}`, !!sourceWarehouseId);
 export const useConsumption = (f: { branchId?: string; warehouseId?: string; categoryId?: string; q?: string; from?: string; to?: string }, enabled = true) =>
@@ -765,5 +856,5 @@ export const useConsumptionBreakdown = (id: string, f: { from?: string; to?: str
   useQ<ConsumptionBreakdown>('stock-consumption-breakdown', `/stock/products/${encodeURIComponent(id)}/consumption-breakdown${stockQs(f)}`);
 export const useUsage = (f: { branchId?: string; warehouseId?: string; q?: string; from?: string; to?: string; period?: UsagePeriod }, enabled = true) =>
   useQ<UsageReport>('stock-usage', `/stock/usage${stockQs(f)}`, enabled, true);
-export const useTransferDifferences = (f: { branchId?: string; warehouseId?: string; reason?: string; from?: string; to?: string }, enabled = true) =>
+export const useTransferDifferences = (f: { branchId?: string; warehouseId?: string; reason?: string; decision?: string; from?: string; to?: string }, enabled = true) =>
   useQ<TransferDifferences>('stock-transfer-differences', `/stock/transfer-differences${stockQs(f)}`, enabled, true);

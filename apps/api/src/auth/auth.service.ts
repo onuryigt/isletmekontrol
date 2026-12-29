@@ -190,7 +190,7 @@ export class AuthService {
       const memberships = await tx.membership.findMany({
         where: { userId, status: 'ACTIVE' },
         include: {
-          account: { select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true, deletionScheduledFor: true } },
+          account: { select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, freeAccessFrom: true, freeAccessUntil: true, trialDeniedReason: true, deletionScheduledFor: true } },
           role: { select: { id: true, name: true, isOwner: true } },
         },
         orderBy: { createdAt: 'asc' },
@@ -218,10 +218,10 @@ export class AuthService {
   }
 
   async myAccess(access: Access) {
-    const { account, role: roleRow, own, me, settingUp } = await this.db.run(access, async (tx) => ({
+    const { account, role: roleRow, own, me, settingUp, subscription } = await this.db.run(access, async (tx) => ({
       account: await tx.account.findUnique({
         where: { id: access.accountId },
-        select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true, deletionScheduledFor: true, businessModel: true, defaultLanguage: true, languages: true },
+        select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, freeAccessFrom: true, freeAccessUntil: true, trialDeniedReason: true, deletionScheduledFor: true, businessModel: true, defaultLanguage: true, languages: true },
       }),
       own: await tx.membership.findUnique({ where: { id: access.membershipId }, select: { language: true } }),
       role: await tx.role.findUnique({
@@ -230,10 +230,16 @@ export class AuthService {
       }),
       me: await tx.user.findUnique({ where: { id: access.userId }, select: { totpEnabledAt: true } }),
       settingUp: await accountSettingUp(tx, access.accountId),
+      subscription: await tx.subscription.findUnique({ where: { accountId: access.accountId }, select: { status: true } }),
     }));
     const role = roleRow && { id: roleRow.id, name: roleRow.name, isOwner: roleRow.isOwner };
+    const state = account && withEffectiveStatus(account);
     return {
-      account: account && withEffectiveStatus(account),
+      account: state && {
+        ...state,
+        /** Yenileme ödemesi alınamadı, ek süre sürüyor: hesap sahibine panelin üstünde gösterilir. */
+        paymentDue: role?.isOwner && state.status === 'ACTIVE' && subscription?.status === 'PAST_DUE' ? { until: state.accessEndsAt } : null,
+      },
       role,
       membershipId: access.membershipId,
       /** u-merkez G10: rol iki adımlı doğrulamayı zorunlu kılıyor ve kişi açmadıysa panel kurulum ekranını gösterir. */

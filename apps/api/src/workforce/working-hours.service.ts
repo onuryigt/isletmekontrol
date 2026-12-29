@@ -168,7 +168,7 @@ export class WorkingHoursService {
     ];
     const base = `calisma-saatleri_${r.from}_${r.to}`;
     if (format === 'csv') return { filename: `${base}.csv`, contentType: CSV, body: toCsv(cols, r.rows) };
-    const cell = (v: ReturnType<CsvColumn<Row>['value']>): XlsxCell => (v instanceof Date ? v.toISOString() : typeof v === 'boolean' ? (v ? t(lang, 'Evet') : t(lang, 'Hayır')) : v);
+    const cell = (v: ReturnType<CsvColumn<Row>['value']>): XlsxCell => (typeof v === 'boolean' ? (v ? t(lang, 'Evet') : t(lang, 'Hayır')) : v);
     const daily: XlsxCell[][] = [[t(lang, 'Kişi'), t(lang, 'Gün'), t(lang, 'Tanımlı vardiya (saat)'), t(lang, 'Vardiyada geçen (saat)'), t(lang, 'Mola (saat)'), t(lang, 'Aktif çalışma (saat)'), t(lang, 'Vardiyayla sınırlı (saat)'), t(lang, 'Fark (saat)')]];
     for (const x of r.rows) for (const d of x.days) daily.push([x.personName, d.day, hours(d.plannedMinutes), hours(d.presenceMinutes), hours(d.breakMinutes), hours(d.activeMinutes), hours(d.limitedMinutes), hours(d.differenceMinutes)]);
     const byDepartment: XlsxCell[][] = [[t(lang, 'Kişi'), t(lang, 'Çalışma bölümü'), t(lang, 'Kayıt sayısı'), t(lang, 'Vardiyada geçen (saat)'), t(lang, 'Mola (saat)'), t(lang, 'Aktif çalışma (saat)')]];

@@ -3,12 +3,13 @@
  * ister): liste (ad, telefon, bakiye, limit), arama, detay (hareketler) ve
  * tahsilat (nakit, kart, EFT, hesaba ödeme, diğer). ⋮ menüsünden açılır.
  */
+import { ApiError } from '../../../api/client';
 import { RegisterTextField } from '../RegisterTextField';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import { NoteKeyboard } from '../NoteKeyboard';
 import CloseIcon from '@mui/icons-material/Close';
-import { Alert, Box, Button, ButtonBase, Chip, CircularProgress, Dialog, IconButton, MenuItem, Stack, TextField, Typography } from '@mui/material';
-import { useCallback, useEffect, useState } from 'react';
+import { Alert, Box, Button, ButtonBase, Checkbox, Chip, FormControlLabel, CircularProgress, Dialog, IconButton, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useDs } from '../../../design/ds';
 import { FONT_DISPLAY } from '../../../design/tokens';
@@ -17,8 +18,10 @@ import { errorCode } from '../../../lib/posTicketOps';
 import type { PosApi } from '../posApi';
 import { displayNumberSx, useFocusRing } from '../ui';
 import { limitText, NewAccount, type PosAccount } from './AccountPicker';
+import { type CollectionFlags, CollectionChanged, collectionRejected, collectionTickets, collectionRevision, clearCollection, lookupCollection, pendingCollection, sendCollection } from './collectionRequest';
 import { listOf } from './directCommand';
-import { parseAmount, payErrorText } from './paymentModel';
+import { t as translate } from '../../../i18n';
+import { amountText, parseAmount, payErrorText } from './paymentModel';
 
 export const COLLECT_METHODS = [
   { value: 'CASH', label: 'Nakit' },
@@ -35,6 +38,7 @@ interface Entry {
   kindLabel?: string;
   methodLabel?: string | null;
   reversed?: boolean;
+  reversal?: unknown;
   type?: string;
   note?: string | null;
   createdAt: string;
@@ -68,6 +72,11 @@ export function AccountsScreen({ api, open, onClose }: { api: PosApi; open: bool
       } catch (err) {
         if (!active) return;
         setRows(null);
+        // Liste yenilenemese de seçili hesabın tahsilat sonucu ve kontrol düğmesi kalır.
+        if (err instanceof ApiError && err.status === 0) {
+          setError({ message: 'Cari listesi yenilenemedi.', blocked: false });
+          return;
+        }
         setSel(null);
         const code = errorCode(err);
         const blocked = code === 'ACCOUNTS_DISABLED' || code === 'POS_ACCOUNT_NOT_ALLOWED';
@@ -112,7 +121,7 @@ export function AccountsScreen({ api, open, onClose }: { api: PosApi; open: bool
             }} />}
           </Box>}
           {error && (
-            <Alert severity="error" sx={{ mx: 1.5 }}>
+            <Alert severity="error" sx={{ mx: 1.5 }} action={!error.blocked && <Button onClick={refresh}>Yenile</Button>}>
               {error.message}
             </Alert>
           )}
@@ -151,7 +160,7 @@ export function AccountsScreen({ api, open, onClose }: { api: PosApi; open: bool
           </Box>
         </Box>
         <Box sx={{ display: { xs: sel ? 'block' : 'none', md: 'block' }, overflow: 'auto', p: 2 }}>
-          {error ? null : sel ? (
+          {error?.blocked ? null : sel ? (
             <AccountDetail key={sel.id} api={api} account={sel} onChanged={refresh} />
           ) : (
             <Typography color="text.secondary" sx={{ textAlign: 'center', py: 6 }}>
@@ -164,9 +173,19 @@ export function AccountsScreen({ api, open, onClose }: { api: PosApi; open: bool
   );
 }
 
+const unknownCollection = 'Tahsilatın sonucu bilinmiyor. Yeniden ödeme almadan önce sonucu kontrol edin.';
+
+type CollectionNotice = { severity: 'success' | 'warning' | 'info'; message: string };
+
+function previousCollection(net: number, reversed: boolean): CollectionNotice {
+  return reversed
+    ? { severity: 'warning', message: 'Önceki tahsilat geri alınmış.' }
+    : { severity: 'info', message: 'Önceki tahsilat kaydedilmiş. ' + fmtMoney(net) };
+}
+
 function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosAccount; onChanged(): void }) {
   const ds = useDs();
-  const [acc, setAcc] = useState<PosAccount>(account);
+  const [acc, setAcc] = useState<PosAccount>(() => ({ ...account, qrTopUp: false }));
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [amount, setAmount] = useState('');
@@ -174,46 +193,190 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
   const [method, setMethod] = useState<string>('CASH');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  const [ok, setOk] = useState<string | null>(null);
+  const [notice, setNotice] = useState<CollectionNotice | null>(null);
 
-  const load = useCallback(async () => {
+  const [advanceApproved, setAdvanceApproved] = useState(false);
+  // null: en eski borçtan otomatik dağıt. []: seçim bekle, asla otomatiğe düşme.
+  const [selection, setSelection] = useState<string[] | null>(null);
+  const [sheet, setSheet] = useState<Awaited<ReturnType<PosApi['openAccountTickets']>> | null>(null);
+  const [flags, setFlags] = useState<(CollectionFlags & { revision: string | null }) | null>(null);
+  const [retryId, setRetryId] = useState<string | null>(null);
+  const [unresolved, setUnresolved] = useState(false);
+  const sending = useRef(false);
+  const generation = useRef(0);
+
+  const resetForm = () => {
+    setAmount('');
+    setDiscount('');
+    setNote('');
+    setRetryId(null);
+  };
+
+  const [branchWarning, setBranchWarning] = useState('');
+  const branch = useRef<string | undefined>(undefined);
+  const load = useCallback(async (reason?: string) => {
+    let checking = false;
+    const request = ++generation.current;
+    setFlags(null);
+    setSheet(null);
+    setSelection(null);
+    setAdvanceApproved(false);
+    setUnresolved(false);
+    setRetryId(null);
     try {
-      const r = (await api.account(account.id)) as (PosAccount & { entries?: Entry[] }) | { account: PosAccount; entries?: Entry[] };
+      checking = !!pendingCollection(account.id, branch.current);
+      const revision = collectionRevision(account.id);
+      const r = await api.account(account.id) as CollectionFlags & ((PosAccount | { account: PosAccount }) & { entries?: Entry[] });
+      if (generation.current !== request) return;
       const a = 'account' in r ? r.account : r;
+      if (a.id !== account.id) throw new Error('Cari hesap doğrulanamadı.');
+      // Eşleme yanıt beklerken değişebilir. Eski tutarı yeni şubeye taşımayalım.
+      if (branch.current !== undefined && branch.current !== r.branchId) {
+        resetForm();
+        setEntries([]);
+        setBranchWarning(checking
+          ? 'Şube değişti. Tahsilatın sonucunu önceki şubede kontrol edin. Yeni işlem için hesabı yeniden açın.'
+          : 'Şube değişti. Yeni işlem için hesabı yeniden açın.');
+        return;
+      }
       setAcc(a);
       setEntries(listOf<Entry>(r, 'entries', 'movements'));
+      branch.current = r.branchId;
+      const id = pendingCollection(account.id, branch.current);
+      checking = !!id;
+      if (id) {
+        if (!r.acceptsRequestId) throw new Error('Önceki tahsilatın sonucu kontrol edilemiyor.');
+        const result = await lookupCollection(api, account.id, id);
+        if (generation.current !== request) return;
+        if (result) {
+          clearCollection(account.id, id, r.branchId);
+          resetForm();
+          setError(null);
+          setNotice(previousCollection(result.net, !!result.reversed));
+        } else {
+          setRetryId(id);
+          setError(reason || 'Kayıt bulunamadı. Aynı tahsilatı aynı işlem numarasıyla yeniden deneyebilirsiniz.');
+        }
+      }
+      checking = false;
+      if (r.acceptsTickets) {
+        const open = await api.openAccountTickets(account.id);
+        if (generation.current !== request) return;
+        if (open.totals.balance !== a.balance || !Array.isArray(open.items)) throw new CollectionChanged();
+        setSheet(open);
+      }
+      setFlags({ ...r, revision });
     } catch (err) {
-      setError(payErrorText(err));
+      if (generation.current !== request) return;
+      const readError = err instanceof ApiError && err.status === 0 ? 'Cari bilgileri güncellenemedi.' : payErrorText(err);
+      setError(checking ? unknownCollection : reason || (err instanceof CollectionChanged ? err.message : readError));
+      setUnresolved(true);
       setEntries([]);
     }
   }, [api, account.id]);
   useEffect(() => {
     void load();
+    return () => { generation.current++; };
   }, [load]);
 
   const value = parseAmount(amount);
   const cut = discount ? parseAmount(discount) : 0;
   const net = value && cut !== null ? value - cut : 0;
-  const invalid = net <= 0 || (!!cut && (value ?? 0) > -acc.balance);
+  const debt = Math.max(0, -acc.balance);
+  const advance = Math.max(0, (value ?? 0) - debt);
+  const byId = new Map(sheet?.items.map(row => [row.id, row]));
+  const rows = selection?.flatMap(id => byId.get(id) ?? []) ?? sheet?.items ?? [];
+  const selectedDue = rows.reduce((sum, row) => sum + row.due, 0);
+  const selectTickets = (ids: string[] | null) => {
+    setSelection(ids);
+    const due = ids?.reduce((sum, id) => sum + (byId.get(id)?.due ?? 0), 0);
+    setAmount(due ? amountText(Math.min(debt, due)) : '');
+    setDiscount('');
+    setAdvanceApproved(false);
+  };
+  const selectionInvalid = selection !== null && (rows.some(row => row.due <= 0) || !selection.length || selection.length !== rows.length ||
+    !Number.isSafeInteger(selectedDue) || (value ?? 0) > Math.min(selectedDue, debt));
+  const tickets = sheet && value ? collectionTickets(rows, debt, value) : undefined;
+  const invalid = net <= 0 || !Number.isSafeInteger(debt) || (!!cut && advance > 0) || tickets === null;
+  const blocked = selectionInvalid || invalid || (advance > 0 && !advanceApproved);
   const collect = async () => {
-    if (!value || invalid || busy) return;
+    if (!value || blocked || sending.current || !flags) return;
+    const request = generation.current;
+    const active = () => generation.current === request;
+    sending.current = true;
     setBusy(true);
     setError(null);
-    setOk(null);
+    setNotice(null);
     try {
-      await api.collect(account.id, { amount: value, ...(cut ? { discount: cut } : {}), method, ...(note.trim() ? { note: note.trim() } : {}) });
-      setOk(`${fmtMoney(net)} tahsil edildi.`);
-      setAmount('');
-      setDiscount('');
-      setNote('');
+      const result = await sendCollection(api, account.id, flags, {
+        ...(flags.acceptsExpectedBalance === true ? { expectedBalance: acc.balance } : {}),
+        ...(tickets?.length ? { tickets } : {}),
+        amount: value, ...(cut ? { discount: cut } : {}), method, ...(note.trim() ? { note: note.trim() } : {}),
+      }, retryId, active);
+      if (!active()) return;
+      const reversed = !!(result?.entry?.reversed || result?.entry?.reversal);
+      setNotice(reversed || result?.duplicate
+        ? previousCollection(net, reversed)
+        : { severity: 'success', message: `${fmtMoney(net)} tahsil edildi.` });
+      resetForm();
       await load();
       onChanged();
     } catch (err) {
-      setError(payErrorText(err));
+      if (!active()) return;
+      const code = errorCode(err);
+      if (err instanceof CollectionChanged || code === 'ACCOUNT_BALANCE_CHANGED' || code === 'ACCOUNT_TICKET_CHANGED' || code === 'ACCOUNT_TICKET_SETTLED') resetForm();
+      const reason = collectionRejected(err) || err instanceof CollectionChanged ? err.message : undefined;
+      setError(reason || (flags.acceptsRequestId ? unknownCollection : payErrorText(err)));
+      // Yeniden okunduğunda seçilen borç kapanmış olabilir. Tutarı başka satıra taşıma.
+      if (selection !== null) resetForm();
+      await load(reason);
+      onChanged();
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
+
+  // Bakiyenin sıfır olması bile tüm adisyonların eşleştiği anlamına gelmez.
+  const credit = (sheet?.totals.advance ?? 0) + (sheet?.totals.unmatched ?? 0);
+  const canMatch = !!flags && !retryId && Number.isSafeInteger(credit) && credit > 0 &&
+    !!sheet?.items.some(row => row.remaining > 0);
+  const match = async () => {
+    if (!canMatch || sending.current || !flags || !sheet || selection?.length === 0) return;
+    const request = generation.current;
+    sending.current = true;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      if (pendingCollection(account.id, flags.branchId) || collectionRevision(account.id) !== flags.revision) {
+        throw new CollectionChanged();
+      }
+      const result = await api.matchAccount(account.id, selection ? { tickets: selection } : {});
+      if (generation.current !== request) return;
+      if (!Number.isSafeInteger(result?.matched) || result.matched < 0) throw new Error();
+      setNotice({ severity: result.matched ? 'success' : 'info',
+        message: translate('Borçla eşleştirildi') + ' · ' + fmtMoney(result.matched) });
+    } catch (err) {
+      if (generation.current !== request) return;
+      setError(collectionRejected(err) || err instanceof CollectionChanged ? err.message
+        : translate('Eşleştirme doğrulanamadı. Açık borçları kontrol edin.'));
+    } finally {
+      if (generation.current === request) {
+        resetForm();
+        await load();
+      }
+      sending.current = false;
+      setBusy(false);
+    }
+  };
+
+  if (branchWarning) {
+    return <Stack spacing={1}>
+      {notice && <Alert severity={notice.severity}>{notice.message}</Alert>}
+      <Alert severity="warning">{branchWarning}</Alert>
+    </Stack>;
+  }
 
   const lim = limitText(acc);
   return (
@@ -230,31 +393,83 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
         </Typography>
         <Chip label={lim.text} />
       </Stack>
-      <Box component="form" onSubmit={(e) => { e.preventDefault(); void collect(); }} sx={{ p: 1.5, borderRadius: '12px', bgcolor: ds.surface, border: `1px solid ${ds.line}` }}>
+      <Box component="form" onSubmit={(e) => { e.preventDefault(); void collect(); }} sx={{ containerType: 'inline-size', p: 1.5, borderRadius: '12px', bgcolor: ds.surface, border: `1px solid ${ds.line}` }}>
         <Typography sx={{ fontWeight: 700, mb: 1 }}>Tahsilat al</Typography>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-          <RegisterTextField label="Tutar" value={amount} onValue={v => setAmount(v)} mode="decimal" error={!!amount && value === null} />
-          {acc.canDiscount && <RegisterTextField label="İndirim (TL)" value={discount} onValue={v => setDiscount(v)} error={!!discount && invalid} mode="decimal" />}
-          <TextField select label="Yöntem" value={method} onChange={(e) => setMethod(e.target.value)} sx={{ minWidth: 180 }}>
+        {canMatch && <Alert severity="info" sx={{ mb: 1 }}>
+          {translate('Önceden ödenen tutar')} · {fmtMoney(credit)}
+          <Typography variant="body2">{translate('Eşleştirme bakiyeyi değiştirmez. Yeni ödeme alınmaz.')}</Typography>
+          <Button type="button" disabled={busy || selection?.length === 0} onClick={() => void match()} sx={{ minHeight: 44 }}>
+            {selection ? translate('Seçilen borçlarla eşleştir') : translate('En eskiden başlayarak eşleştir')}
+          </Button>
+        </Alert>}
+        {sheet && sheet.items.length > 0 && (
+          <Stack spacing={1} sx={{ mb: 1.5 }}>
+            <Button type="button" variant="outlined" disabled={busy || !flags} sx={{ minHeight: 44 }}
+              onClick={() => selectTickets(selection === null ? [] : null)}>
+              {selection === null ? translate('Adisyon seç') : translate('En eskiden başla')}
+            </Button>
+            {selection !== null && <>
+              {sheet.truncated && <Alert severity="info">{translate('Yalnızca en eski 500 borç gösteriliyor.')}</Alert>}
+              <Box sx={{ maxHeight: '32vh', overflowY: 'auto' }}>
+                {sheet.items.map((row, i) => {
+                  const order = selection.indexOf(row.id);
+                  const part = tickets?.find(t => t.id === row.id)?.amount ?? 0;
+                  const label = row.ticketNumber != null ? '#' + row.ticketNumber : translate('Borç kaydı') + ' ' + (i + 1);
+                  return <FormControlLabel key={row.id} sx={{ display: 'flex', m: 0, minHeight: 48 }}
+                    control={<Checkbox checked={order >= 0} disabled={busy || (row.due <= 0 && !canMatch) || (order < 0 && selection.length >= 200)}
+                      onChange={(_, on) => selectTickets(on ? [...selection, row.id] : selection.filter(id => id !== row.id))} />}
+                    label={[order >= 0 ? (order + 1) + '.' : '', label, row.at && new Date(row.at).toLocaleDateString(),
+                      row.remaining > row.due ? fmtMoney(row.remaining) + ' → ' + fmtMoney(row.due) : fmtMoney(row.due),
+                      order >= 0 && !selectionInvalid && part < row.due ? '→ ' + fmtMoney(part) : ''].filter(Boolean).join(' ')} />;
+                })}
+              </Box>
+              <Typography role="status" variant="body2">
+                {translate('Seçim sırasına göre tahsil edilir.')} {selection.length}/200 · {fmtMoney(Math.min(debt, selectedDue))}
+              </Typography>
+            </>}
+          </Stack>
+        )}
+        <Box sx={{
+          display: 'grid', gap: 1, gridTemplateColumns: 'minmax(0, 1fr)',
+          '@container (min-width: 440px)': {
+            gridTemplateColumns: acc.canDiscount ? 'repeat(2, minmax(0, 1fr)) minmax(170px, 1fr)' : 'repeat(2, minmax(0, 1fr))',
+          },
+        }}>
+          <RegisterTextField label="Tutar" disabled={busy} value={amount} onValue={v => { setAmount(v); setAdvanceApproved(false); }} mode="decimal" error={!!amount && value === null} />
+          {acc.canDiscount && <RegisterTextField label="İndirim (TL)" disabled={busy} value={discount} onValue={v => { setDiscount(v); setAdvanceApproved(false); }} error={!!discount && invalid} mode="decimal" />}
+          <TextField select label="Yöntem" disabled={busy} value={method} onChange={(e) => setMethod(e.target.value)}>
             {COLLECT_METHODS.map((m) => (
               <MenuItem key={m.value} value={m.value}>
                 {m.label}
               </MenuItem>
             ))}
           </TextField>
+        </Box>
+        <Box sx={{
+          display: 'grid', mt: 1, gap: 1, alignItems: 'center', gridTemplateColumns: 'minmax(0, 1fr)',
+          '@container (min-width: 390px)': { gridTemplateColumns: 'minmax(0, 1fr) minmax(148px, 32%)' },
+        }}>
           <NoteKeyboard value={note} onChange={setNote} label="Not" maxLength={200} disabled={busy}>
-            <RegisterTextField label="Not" value={note} onValue={v => setNote(v)} fullWidth />
+            <RegisterTextField label="Not" disabled={busy} value={note} onValue={v => setNote(v)} fullWidth />
           </NoteKeyboard>
-          <Button type="submit" variant="contained" disabled={!value || invalid || busy} sx={{ minHeight: 56, flex: 'none' }}>
+          <Button type="submit" variant="contained" disabled={!value || blocked || busy || !flags} sx={{ minHeight: 56, flex: 'none' }}>
             {busy ? 'Kaydediliyor…' : 'Tahsil et'}
           </Button>
-        </Stack>
-        {!!discount && <Typography sx={{ mt: 1 }} color={invalid ? 'error' : undefined}>
+        </Box>
+        {(tickets === null || (!!value && selectionInvalid)) && <Alert severity="warning">Bu tutar açık adisyonlarla eşleştirilemedi. Daha küçük bir tutar girin veya hesabı yenileyin.</Alert>}
+        {flags && selection === null && !invalid && advance > 0 && (
+          <FormControlLabel
+            control={<Checkbox checked={advanceApproved} disabled={busy} onChange={(_, checked) => setAdvanceApproved(checked)} />}
+            label={fmtMoney(advance) + ' avans olarak kaydedilsin'}
+          />
+        )}
+        {unresolved && <Button onClick={() => { setError(null); void load(); }}>Sonucu kontrol et</Button>}
+        {!!discount && !selectionInvalid && <Typography sx={{ mt: 1 }} color={invalid ? 'error' : undefined}>
           {invalid ? 'İndirim tutardan küçük olmalı ve brüt tutar borcu aşmamalı.' : 'Net tahsilat ' + fmtMoney(net) + ' · Son bakiye ' + fmtMoney(acc.balance + (value ?? 0))}
         </Typography>}
-        {ok && (
-          <Alert severity="success" sx={{ mt: 1 }}>
-            {ok}
+        {notice && (
+          <Alert severity={notice.severity} sx={{ mt: 1 }}>
+            {notice.message}
           </Alert>
         )}
         {error && (
@@ -263,7 +478,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
           </Alert>
         )}
       </Box>
-      {acc.qrTopUp && <TopUp api={api} accountId={account.id} />}
+      {acc.qrTopUp && <TopUp api={api} accountId={account.id} options={acc.topUpOptions} disabled={!flags || busy} />}
       <Box>
         <Typography sx={{ fontWeight: 700, mb: 1 }}>Hareketler</Typography>
         {!entries ? (
@@ -280,7 +495,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
                     {e.ticketNumber ? ` · Adisyon #${e.ticketNumber}` : ''}
                     {e.methodLabel ? ` · ${e.methodLabel}` : ''}
                     {e.note ? ` · ${e.note}` : ''}
-                    {e.reversed ? ' · geri alındı' : ''}
+                    {e.reversed || e.reversal ? ' · geri alındı' : ''}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
                     {new Date(e.createdAt).toLocaleDateString('tr-TR')} {timeOf(e.createdAt)}
@@ -297,14 +512,27 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
   );
 }
 
-function TopUp({ api, accountId }: { api: PosApi; accountId: string }) {
-  const [text, setText] = useState('');
+const validTopUp = (n: number | null | undefined): n is number =>
+  n != null && Number.isSafeInteger(n) && n > 0 && n <= 1_000_000_000;
+const topUpText = (cents: number) => (cents / 100).toFixed(2).replace(/\.00$/, '').replace('.', ',');
+
+function TopUp({ api, accountId, options, disabled }: {
+  api: PosApi; accountId: string; options: PosAccount['topUpOptions']; disabled: boolean;
+}) {
+  // Yalnız eski sunucu alanı hiç göndermediğinde önceki kısayolları koru.
+  const values = options === undefined ? [10000, 25000, 50000] : options?.amounts;
+  const amounts = Array.isArray(values) ? [...new Set(values.filter(validTopUp))] : [];
+  const preset = options?.default;
+  const [typed, setText] = useState<string>();
+  const text = typed ?? (validTopUp(preset) && amounts.includes(preset) ? topUpText(preset) : '');
+  const submitting = useRef(false);
   const [request, setRequest] = useState<Awaited<ReturnType<PosApi['topUp']>>>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const amount = parseAmount(text);
   async function start() {
-    if (!amount || busy) return;
+    if (!validTopUp(amount) || disabled || submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setError('');
     try {
@@ -312,18 +540,26 @@ function TopUp({ api, accountId }: { api: PosApi; accountId: string }) {
     } catch (err) {
       setError(payErrorText(err));
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
   useEffect(() => {
     if (request?.status !== 'PENDING') return;
     let active = true;
+    let checking = false;
     const timer = window.setInterval(async () => {
+      if (checking) return;
+      checking = true;
       try {
         const result = await api.topUpStatus(request.id);
-        if (active && result.status !== request.status) setRequest({ ...request, ...result });
+        if (!active) return;
+        setError('');
+        if (result.status !== request.status) setRequest({ ...request, status: result.status });
       } catch (err) {
         if (active) setError(payErrorText(err));
+      } finally {
+        checking = false;
       }
     }, 3000);
     return () => { active = false; clearInterval(timer); };
@@ -332,15 +568,18 @@ function TopUp({ api, accountId }: { api: PosApi; accountId: string }) {
     <Typography fontWeight={700}>QR ile bakiye yükle</Typography>
     <Alert severity="info">Ödeme bağlantısı kurulmadı. Bu QR bakiyeyi değiştirmez.</Alert>
     {request ? <>
-      <Box component="img" src={request.qr} alt="Yükleme QR kodu" sx={{ width: 190 }} />
+      {request.status === 'PENDING' && <Box component="img" src={request.qr} alt="Yükleme QR kodu" sx={{ width: 190 }} />}
       <Typography role="status">{fmtMoney(request.amount)} · {request.status === 'PENDING' ? 'Ödeme bekleniyor' : request.status === 'EXPIRED' ? 'Süre doldu' : 'İşlem sonlandı'}</Typography>
-      <Button onClick={() => setRequest(undefined)}>Yeni talep</Button>
+      <Button onClick={() => { setRequest(undefined); setText(undefined); setError(''); }}>Yeni talep</Button>
     </> : <>
-      <Stack direction="row" spacing={1}>
-        {[100, 250, 500].map((n) => <Button key={n} variant="outlined" onClick={() => setText(String(n))}>{n} TL</Button>)}
-      </Stack>
-      <RegisterTextField label="Yükleme tutarı" mode="decimal" value={text} onValue={v => setText(v)} />
-      <Button variant="contained" disabled={!amount || busy} onClick={() => void start()}>QR oluştur</Button>
+      {amounts.length > 0 && <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+        {amounts.map(n => <Button key={n} disabled={disabled || busy} sx={{ minHeight: 44 }}
+          aria-pressed={amount === n} variant={amount === n ? 'contained' : 'outlined'}
+          onClick={() => setText(topUpText(n))}>{topUpText(n)} TL</Button>)}
+      </Stack>}
+      <RegisterTextField label="Yükleme tutarı" mode="decimal" disabled={disabled || busy}
+        error={!!text && !validTopUp(amount)} value={text} onValue={v => setText(v)} />
+      <Button variant="contained" disabled={!validTopUp(amount) || disabled || busy} onClick={() => void start()}>QR oluştur</Button>
     </>}
     {error && <Alert severity="error">{error}</Alert>}
   </Stack>;

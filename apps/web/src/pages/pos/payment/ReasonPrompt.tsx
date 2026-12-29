@@ -11,7 +11,7 @@ import { type ReactNode, useId, useRef, useState } from 'react';
 
 import { useDs } from '../../../design/ds';
 import { FONT_DISPLAY } from '../../../design/tokens';
-import { fmtMoney } from '../../../lib/format';
+import { fmtMoney, fmtRecordedMoney } from '../../../lib/format';
 import { Kbd, useFocusRing } from '../ui';
 import { payErrorText } from './paymentModel';
 
@@ -55,7 +55,7 @@ export function ReasonPrompt({
   title: string;
   subtitle?: string;
   reasons: string[];
-  effect?: { label: string; amount: number } | null;
+  effect?: { label: string; amount: number; currency?: string | null } | null;
   confirmLabel: string;
   danger?: boolean;
   /** "Yönetici onayı gerekir" ipucu. */
@@ -188,7 +188,7 @@ export function ReasonPrompt({
         {effect && (
           <Stack direction="row" justifyContent="space-between" sx={{ mt: 2, p: 1.5, borderRadius: '10px', bgcolor: ds.surface2 }}>
             <Typography color="text.secondary">{effect.label}</Typography>
-            <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(effect.amount)}</Typography>
+            <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{effect.currency === null ? fmtRecordedMoney(effect.amount) : fmtMoney(effect.amount, effect.currency)}</Typography>
           </Stack>
         )}
         {hint && (

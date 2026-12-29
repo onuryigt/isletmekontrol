@@ -152,3 +152,58 @@ it('yöntem listesi boşken ödeme atlama işlemi kullanılabilir', async () => 
   await waitFor(() => expect(api.find('POST', '/finance/recurring-costs/occurrences/o2/skip')).toHaveLength(1));
   expect(api.find('POST', '/finance/recurring-costs/occurrences/o2/pay')).toHaveLength(0);
 });
+
+describe('günü gelen sabit giderin taslak faturası', () => {
+  const invoice = { id: 'f1', documentNo: 'SBT-20261115-A1B2C3', status: 'DRAFT' as const, grandTotal: 500000 };
+  const withInvoices = (cost: Partial<RecurringCostDetail['cost']> = {}, over: Partial<RecurringCostDetail> = {}): RecurringCostDetail => {
+    const d = detail();
+    return {
+      ...d,
+      cost: { ...d.cost, autoInvoice: false, autoInvoiceFrom: null, invoiceVatRate: null, autoInvoiceProblem: null, ...cost },
+      occurrences: d.occurrences.map((o) => ({ ...o, amountType: 'VARIABLE' as const, invoice: o.id === 'o2' ? invoice : null })),
+      ...over,
+    };
+  };
+  const open = (d: RecurringCostDetail, extra = {}) => renderApp('/panel/finans/sabit-maliyetler/rc1', { ...signedIn, routes: { ...routes({ ...financeAccess(), permissions: { ...financeAccess().permissions, INVOICE_CREATE: 'ACCOUNT' } } as MyAccess, d), ...extra } });
+
+  it('ayar KDV oranıyla kaydedilir; geçersiz oran gönderilmez', async () => {
+    const { api } = open(withInvoices(), { 'PATCH /finance/recurring-costs/rc1': {} });
+    await userEvent.click(await screen.findByRole('button', { name: 'Etkinleştir' }));
+    const box = within(await screen.findByRole('dialog', { name: 'Kendiliğinden taslak fatura' }));
+    await userEvent.click(box.getByRole('switch', { name: 'Günü gelince taslak alış faturası aç' }));
+    const rate = box.getByLabelText('Tutarın içindeki KDV oranı (%)');
+    await userEvent.type(rate, '101');
+    expect(box.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    await userEvent.clear(rate);
+    await userEvent.type(rate, '20');
+    await userEvent.click(box.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/finance/recurring-costs/rc1')).toHaveLength(1));
+    expect(api.find('PATCH', '/finance/recurring-costs/rc1')[0].body).toEqual({ autoInvoice: true, invoiceVatRate: 20 });
+  });
+
+  it('açık faturası olan ödeme ödendi ya da atla denmeden faturaya götürür; ötekinin faturası elle açılır', async () => {
+    const { api } = open(withInvoices({ autoInvoice: true, autoInvoiceFrom: '2026-11-01', invoiceVatRate: 20 }), { 'POST /finance/recurring-costs/occurrences/o3/invoice': {} });
+    const plan = within(await screen.findByRole('table', { name: 'Ödeme planı' }));
+    const row = within(plan.getByRole('link', { name: 'SBT-20261115-A1B2C3 faturasına git' }).closest('tr')!);
+    expect(row.getByRole('link')).toHaveAttribute('href', '/panel/finans/faturalar?belge=f1');
+    expect(row.getByText('Taslak')).toBeInTheDocument();
+    expect(row.getByText(/onaylamadan önce faturadaki tutarı kontrol edin/)).toBeInTheDocument();
+    expect(row.queryByRole('button')).toBeNull();
+    await userEvent.click(plan.getByRole('button', { name: /fatura aç/ }));
+    await waitFor(() => expect(api.find('POST', '/finance/recurring-costs/occurrences/o3/invoice')).toHaveLength(1));
+  });
+
+  it('tedarikçi kartı yoksa açılmaz, nedeni yazar', async () => {
+    open(withInvoices({}, { supplier: null }));
+    expect(await screen.findByText('Önce sabit maliyeti düzenleyip bir tedarikçi kartı seçin.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Etkinleştir' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /fatura aç/ })).toBeNull();
+  });
+
+  it('eski sunucuda bölüm görünmez', async () => {
+    open(detail());
+    await screen.findByRole('heading', { name: 'Depo kirası' });
+    expect(screen.queryByText('Kendiliğinden taslak fatura')).toBeNull();
+    expect(screen.queryByRole('button', { name: /fatura aç/ })).toBeNull();
+  });
+});

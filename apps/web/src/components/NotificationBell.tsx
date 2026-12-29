@@ -20,8 +20,10 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
 import type { NotificationItem, NotificationList } from '../api/types';
 import { fmtDateTime } from '../lib/format';
+import { useLiveNotices } from '../lib/liveNotices';
 import { useSession } from '../lib/session';
 import { ErrorAlert } from './common';
+import { NoticeToasts } from './NoticeToasts';
 import { NotificationSettingsDialog } from './NotificationSettings';
 import { t } from '../i18n';
 
@@ -33,9 +35,18 @@ export type BellVariant = 'panel' | 'staff';
  * ilgilendirenler (onay bekleyen izin, tamamlanan görev, katılan kişi) panele gider.
  */
 export function notificationTarget(
-  n: Pick<NotificationItem, 'entityType' | 'kind'> & { link?: string | null; entityId?: string | null },
+  n: Pick<NotificationItem, 'entityType' | 'kind'> & { link?: string | null; entityId?: string | null; body?: string | null },
   variant: BellVariant,
 ): string | null {
+  if (n.kind === 'REPORT_FILE_READY' || n.kind === 'REPORT_FILE_FAILED') {
+    if (variant !== 'panel') return null;
+    // Yalnız raporun sabit iç yolu ve iki kimlik. Harici veya fazladan parametreli
+    // bir bağlantıya gitme. Eski bildirimde dosyayı yalnız açık hesapta ara.
+    const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+    const match = n.link?.match(/^\/panel\/raporlar\/dosyalar\?dosya=([^&]+)&hesap=([^&]+)$/);
+    if (match && uuid.test(match[1]) && uuid.test(match[2]) && (!n.entityId || n.entityId === match[1])) return match[0];
+    return n.entityId && uuid.test(n.entityId) ? '/panel/raporlar/dosyalar?dosya=' + n.entityId : null;
+  }
   if (n.kind === 'POS_APPROVAL' && n.entityType === 'POS_APPROVAL') {
     const id = n.entityId;
     return id && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? '/panel/satis-ekrani/onaylar?id=' + id : null;
@@ -63,6 +74,12 @@ export function notificationTarget(
     const id = n.entityType === 'SUPPORT_TICKET' && n.entityId && /^[0-9a-f-]{36}$/i.test(n.entityId) ? n.entityId : null;
     return id ? `/panel/destek/${id}` : '/panel/destek';
   }
+  // Gün bitince açık kalan adisyon: şubenin kasa özeti.
+  if (n.kind === 'POS_OPEN_TICKETS') {
+    if (variant !== 'panel') return null;
+    const id = n.entityType === 'BRANCH' && n.entityId && /^[0-9a-f-]{36}$/i.test(n.entityId) ? n.entityId : null;
+    return '/panel/satis-ekrani/kasa' + (id ? `?sube=${id}` : '');
+  }
   // Gün sonu sayımında fark (33. aşama): ilgili sayım açılır.
   if (n.kind === 'COUNT_VARIANCE') {
     if (variant !== 'panel') return null;
@@ -80,9 +97,20 @@ export function notificationTarget(
   // Gider ve kasa (47. aşama): sunucu kapanışın şubesini ve gününü bağlantıya yazar.
   // Bu bildirimleri alan herkes kasa kapanışı ekranına girebilir.
   // Fatura bildirimleri (48. aşama) belgeyi açar; adres yalnızca belge kimliğiyle kurulur.
+  if (n.kind === 'FINANCE_INVOICE_BATCH_READ') {
+    if (variant !== 'panel') return null;
+    return n.link && /^\/panel\/finans\/toplu-fatura-okuma\?parti=[0-9a-f-]{36}$/i.test(n.link) ? n.link : '/panel/finans/toplu-fatura-okuma';
+  }
   if (n.kind.startsWith('FINANCE_INVOICE_')) {
     if (variant !== 'panel') return null;
     return n.entityType === 'INVOICE' && n.entityId ? `/panel/finans/faturalar?belge=${encodeURIComponent(n.entityId)}` : '/panel/finans/faturalar';
+  }
+  // Şube ekstreye itiraz etti: o şubenin itiraz edilen dönemi açılır (dönem metnin başındadır).
+  if (n.kind === 'FINANCE_STATEMENT_DISPUTED') {
+    if (variant !== 'panel') return null;
+    const range = /^(\d{4}-\d{2}-\d{2}) – (\d{4}-\d{2}-\d{2})/.exec(n.body ?? '');
+    const sube = n.entityType === 'BRANCH' && n.entityId ? `&sube=${encodeURIComponent(n.entityId)}` : '';
+    return `/panel/finans/merkez-ofis?sekme=ekstre${sube}${range ? `&baslangic=${range[1]}&bitis=${range[2]}` : ''}`;
   }
   // Gelen e-Fatura (55. aşama): e-Belge ekranı; adres yalnızca işletme kimliğini taşıyabilir.
   if (n.kind.startsWith('FINANCE_EINVOICE_')) {
@@ -97,6 +125,15 @@ export function notificationTarget(
   if (n.kind.startsWith('STOCK_')) {
     if (variant !== 'panel') return null;
     return n.link && /^\/panel\/stok\/durum(\?[\w=&-]*)?$/.test(n.link) ? n.link : '/panel/stok/durum';
+  }
+  // Katalog: fiyat ve menü değişikliği kataloğu, ürün önerisi ilgili şubenin önerilerini açar.
+  if (n.kind.startsWith('CATALOG_')) {
+    if (variant !== 'panel') return null;
+    const at = /^\/panel\/satis-ekrani\/katalog\?(isletme=[0-9a-f-]{36}(?:&sube=[0-9a-f-]{36})?)$/i.exec(n.link ?? '');
+    const proposal = /^CATALOG_PROPOSAL_(NEW|APPROVED|REJECTED)$/.exec(n.kind);
+    if (!proposal) return at ? n.link! : '/panel/satis-ekrani/katalog';
+    const status = { NEW: 'PENDING', APPROVED: 'APPROVED', REJECTED: 'REJECTED' }[proposal[1] as 'NEW' | 'APPROVED' | 'REJECTED'];
+    return `/panel/satis-ekrani/urun-onerileri?${at ? `${at[1]}&` : ''}durum=${status}`;
   }
   // Yapay zekâ (56. aşama): kredi azaldı/bitti uyarısı kredi sekmesini açar.
   if (n.kind.startsWith('AI_')) {
@@ -134,6 +171,8 @@ export function notificationTarget(
     if (toCard) return variant === 'panel' ? n.link! : null;
     return '/m/dosyam';
   }
+  // Alıcı günlerce yanıt vermediği için duran olay bildirimi: adresler sekmesi açılır.
+  if (n.kind === 'WEBHOOK_PAUSED') return variant === 'panel' ? '/panel/ayarlar/api?sekme=bildirimler' : null;
   if (n.kind === 'OWNERSHIP_TRANSFERRED') return variant === 'panel' ? '/panel/kisiler' : null;
   // Duyurular (42. aşama): duyuru ve okuma hatırlatması kişinin duyuru sayfasını açar.
   if (n.kind === 'ANNOUNCEMENT' || n.kind === 'ANNOUNCEMENT_REMINDER') {
@@ -175,6 +214,7 @@ export function notificationTarget(
     TASK_COMPLETED: '/panel/gorevler',
     INVITATION_ACCEPTED: '/panel/kisiler',
     ATTENDANCE_NOT_STARTED_TEAM: '/panel/gec-kalanlar',
+    ATTENDANCE_NO_SHOW_TEAM: '/panel/gec-kalanlar',
     ATTENDANCE_LATE_ARRIVAL_TEAM: '/panel/gec-kalanlar',
     ATTENDANCE_CLOCKOUT_FORGOTTEN_TEAM: '/panel/giris-cikis',
     TASK_OVERDUE_TEAM: '/panel/gorevler',
@@ -201,6 +241,7 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
   const navigate = useNavigate();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const { toasts, drop } = useLiveNotices();
 
   const count = useQuery({
     queryKey: ['notifications-count', accountId],
@@ -228,6 +269,11 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
   function open(n: NotificationItem) {
     if (!n.read) markOne.mutate(n.id);
     const to = notificationTarget(n, variant);
+    // Açılır liste kapanırken odak zile döner. Yalnız seçilen dosya
+    // odağı devralabilir. Kişi başka yere geçince bu izin sona erer.
+    if (anchor && to?.startsWith('/panel/raporlar/dosyalar?dosya=')) {
+      anchor.dataset.reportTarget = new URLSearchParams(to.split('?')[1]).get('dosya') ?? '';
+    }
     setAnchor(null);
     if (to) navigate(to);
   }
@@ -237,6 +283,7 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
       <IconButton
         color={color ?? 'default'}
         aria-label={unread ? t('Bildirimler, {unread} okunmamış', { unread }) : t('Bildirimler')}
+        onBlur={e => { delete e.currentTarget.dataset.reportTarget; }}
         onClick={(e) => setAnchor(e.currentTarget)}
       >
         <Badge badgeContent={unread} color="error" max={99}>
@@ -323,6 +370,13 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
           </>
         )}
       </Popover>
+      <NoticeToasts
+        items={toasts}
+        target={(n) => notificationTarget(n, variant)}
+        onOpen={(n) => { drop(n.id); open(n); }}
+        onClose={(n) => { drop(n.id); markOne.mutate(n.id); }}
+        onExpire={(n) => drop(n.id)}
+      />
       {settingsOpen && <NotificationSettingsDialog onClose={() => setSettingsOpen(false)} />}
     </>
   );

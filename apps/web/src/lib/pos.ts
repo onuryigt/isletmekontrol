@@ -1,3 +1,4 @@
+import type { MenuField, MenuTag } from './itemInfo';
 import { numberFormat, tx } from '../i18n';
 /**
  * Satış ekranı (POS-1) yanıt tipleri ve yardımcıları. Tutarlar kuruş, KDV
@@ -26,6 +27,9 @@ export const PAYMENT_KIND_LABEL: Record<PaymentKind, string> = {
 export type TerminalType = 'NONE' | 'CASH' | 'CARD' | 'MOBILE' | 'MEAL_CARD_APP' | 'BANK_QR';
 
 export interface PaymentMethodFlags {
+  askConfirm?: boolean;
+  noteMode?: 'NONE' | 'OPTIONAL' | 'REQUIRED';
+  notePresets?: string[];
   terminalType: TerminalType;
   /** POS/fiş çıktısı alınsın (davranış POS-5/6/9). */
   printReceipt: boolean;
@@ -87,6 +91,8 @@ export interface PosTerminal {
   settings?: Partial<import('./posFloor').PosSettingsValues>;
   bridgeTerminalId?: string | null;
   bridgeTerminalName?: string | null;
+  /** Bağlı gelir merkezi; alan yoksa sunucu eskidir. */
+  revenueCenterId?: string | null;
   summary?: {
     timezone: string; cutoff: number; kiosk: boolean; published: boolean;
     defaultPrinter: string | null; terminalPrinter: string | null; printBridge: string | null; paymentDrawer: boolean;
@@ -162,6 +168,8 @@ export interface MenuCategory {
   /** QR menüde / kioskta göster (vars. true). */
   showOnQr?: boolean;
   showOnKiosk?: boolean;
+  /** Üye uygulamasında göster; null: QR menüdeki geçer. Eski yanıtta yok. */
+  showOnApp?: boolean | null;
   /** Varsayılan servis sırası (marş) 1–9; null: yok (üst kategoriden miras). */
   courseNo?: number | null;
   /** M10: QR menüde ve kioskta yalnız bu saatler arasında görünür ("SS:DD"). */
@@ -205,6 +213,17 @@ export interface BulkPriceResult {
   priceDraft?: boolean;
 }
 
+/** Fiyatı değişecek ürünün son günlerdeki net zammı; `branchId` doluysa şubenin kendi fiyatı artmıştır. */
+export interface RecentIncrease {
+  itemId: string;
+  name: string;
+  branchId: string | null;
+  oldPrice: number;
+  newPrice: number;
+  changedAt: string;
+  changedByName: string | null;
+}
+
 /** POST /pos/menu/price-import yanıtı. */
 export interface PriceImportResult {
   summary: { changes: number; same: number; errors: number; notFound: number };
@@ -227,6 +246,9 @@ export interface PriceImportResult {
   priceDraft?: boolean;
   /** dryRun:false ve versiyon açıkken: taslağa eklenen fiyat sayısı. */
   drafted?: number;
+  /** Ön izlemede: fiyatı değişecek ürünlerden son `recentDays` günde zam görenler. */
+  recentDays?: number;
+  recentIncreases?: RecentIncrease[];
 }
 
 export interface MenuItemBranchPrice {
@@ -290,12 +312,23 @@ export interface MenuItem {
   printAsSingleLine?: boolean;
   /** Ürün bağında gizlenen seçenekler: grup → seçenekler (bu üründe sorulmaz). */
   optionGroupHidden?: Record<string, string[]>;
+  /** Hazırlama süresi (dakika), misafire gösterilir. Eski yanıtta yok. */
+  prepMinutes?: number | null;
+  /** Misafire yanında önerilen ürünler, sırasıyla. */
+  suggestedItemIds?: string[];
+  /** Bu üründe ayrı seçim sınırı olan gruplar; null taraf grubun kendi sınırıdır. */
+  optionGroupLimits?: Record<string, { minSelect: number | null; maxSelect: number | null }>;
   /** POS-4: açık fiyatlı ürün. */
   openPrice?: boolean;
+  /** Kasada satıldığı saatler ve günler; null: her zaman. */
+  saleWindow?: SaleWindow | null;
   // ---- menu2 (A1) ----
   /** Servis sırası 1–9; null: kategoriden (üst kategoriler dahil) miras. */
   courseNo?: number | null;
   favorite?: boolean;
+  tagIds?: string[];
+  /** İşletmenin ek alanları: alan → değer (boş alan yazılmaz). */
+  fields?: Record<string, string>;
   description?: string | null;
   descriptionI18n?: Record<string, string>;
   /** AB 14 alerjen kodları (lib/allergens.ts). */
@@ -303,6 +336,13 @@ export interface MenuItem {
   calories?: number | null;
   /** Kioskta gösterilecek ayrı görsel (API göreli yol). */
   kioskImageUrl?: string | null;
+}
+
+/** SS:DD, şube saatiyle; gün 1 Pazartesi … 7 Pazar. */
+export interface SaleWindow {
+  from?: string | null;
+  to?: string | null;
+  days?: number[] | null;
 }
 
 export type ItemKind = 'ITEM' | 'SET';
@@ -327,6 +367,21 @@ export interface OptionAdmin {
   nameI18n?: Record<string, string>;
   /** menu2: kategoriden gelen seçeneğin kaynak ürünü (adı ürünü izler). Elle seçenekte boş. */
   sourceItemId?: string | null;
+  /** Seçeneğin kendi KDV oranı (on binde); null: ürünün oranı. Eski yanıtta yok. */
+  taxRateBp?: number | null;
+  /** Boyun çarpanı (1,5 porsiyon); null: yok. Eski yanıtta yok. */
+  multiplier?: number | null;
+  /** Merkezden ayrı fiyatı olan şubeler. Eski yanıtta yok. */
+  branchPrices?: { branchId: string; priceDelta: number }[];
+}
+
+/** GET /pos/option-groups/:id/branch-prices: yetkili olunan şubelerin seçenek fiyatları. */
+export interface OptionBranchPrices {
+  groupId: string;
+  name: string;
+  kind: OptionGroupKind;
+  branches: { id: string; name: string }[];
+  options: { id: string; name: string; priceDelta: number; branchPrices: { branchId: string; priceDelta: number; updatedByName: string | null; updatedAt: string }[] }[];
 }
 
 /** GET /pos/option-groups?businessId= → { groups } */
@@ -346,7 +401,7 @@ export interface OptionGroupAdmin {
   updatedAt: string;
   options: OptionAdmin[];
   /** Bu grubu kullanan ürünler. */
-  items: { id: string; name: string }[];
+  items: { id: string; name: string; /** Yalnız bu üründe ayrı sınır varsa gelir. */ minSelect?: number | null; maxSelect?: number | null }[];
   /** POS-2b: dil → ad. */
   nameI18n?: Record<string, string>;
   /** Dil → soru metni. Eski yanıtta yok. */
@@ -375,6 +430,10 @@ export interface OptionInput {
   priceDelta?: number;
   isDefault?: boolean;
   active?: boolean;
+  /** Seçeneğin kendi KDV oranı (yalnız seçenekte); null ürünün oranı. */
+  taxRateBp?: number | null;
+  /** Boy çarpanı (yalnız porsiyonda); null kaldırır. */
+  multiplier?: number | null;
   /** Porsiyon barkodu (yalnız porsiyon grubunda); null kaldırır. */
   barcode?: string | null;
   /** Stok reçetesi opsiyonuna bağla; null bağı kaldırır; verilmezse değişmez. */
@@ -427,6 +486,8 @@ export interface StockOptionResult {
   linked: number;
   /** Reçetesi olmadığı için açılan menü reçetesi sayısı. */
   recipesCreated: number;
+  /** Seçeneği kaybeden ürün sayısı (`removeItemIds`). */
+  removed?: number;
 }
 
 /** PUT /pos/menu/items/:id/option-groups gövdesindeki koşul. */
@@ -449,6 +510,18 @@ export interface NotePresetAdmin {
 
 /** GET /pos/menu?businessId= */
 export interface MenuAdmin {
+  /** Menü içeriğinin çevrilebildiği diller. */
+  contentLanguages?: string[];
+  /** Varsa ürüne öneri bağlanabilir; değer en çok öneri sayısıdır. */
+  suggestionLimit?: number;
+  /** Varsa sunucu ürün etiketlerini, ek alanları ve şubeye özel sırayı destekler. */
+  tags?: MenuTag[];
+  itemFields?: MenuField[];
+  branchItemOrder?: boolean;
+  /** Varsa şube kendi favorilerini seçer. */
+  branchFavorites?: boolean;
+  /** Varsa sunucu toplu düzenlemeyi ve şube farklarını merkeze döndürmeyi destekler; tek istekteki en çok ürün. */
+  bulkMax?: number;
   printers?: { id: string; name: string; branchId: string; kind: string }[];
   taxGroups?: { id: string; name: string; rateBp: number }[];
   portions?: { id: string; groupId: string; name: string; barcode: string }[];
@@ -469,6 +542,7 @@ export interface MenuLinkOptions {
 // ---- Panel: ödeme yöntemleri ----
 
 export interface PosPaymentMethodRow extends PaymentMethodFlags {
+  roleIds?: string[];
   receiptConfigured?: boolean;
   system?: boolean;
   id: string;
@@ -531,6 +605,9 @@ export interface SaleCategory {
 }
 
 export interface SaleItem {
+  saleWindow?: { from?: string | null; to?: string | null; days?: number[] | null } | null;
+  /** Yalnız yerel fiyat listesi görünümünde, seçeneğin bu ürüne özel hazır farkı. */
+  portionDeltas?: Record<string, number>;
   /** Eski çevrimdışı paketlerde bulunmayabilir. */
   allergens?: string[];
   calories?: number | null;
@@ -596,6 +673,7 @@ export interface PaymentMethodPos5 {
   loyaltyAllowed: boolean;
   /** Bu yöntemle bahşiş alınabilir. */
   allowTip: boolean;
+  tipMaxPercent?: number | null;
 }
 
 /** Satış paketindeki seçim grubu (yalnız açık seçenekler). */
@@ -607,7 +685,7 @@ export interface SaleOptionGroup {
   minSelect: number;
   maxSelect: number | null;
   allowRepeat: boolean;
-  options: { id: string; name: string; priceDelta: number; isDefault: boolean; /** POS-3: tükendi (pencerede pasif). */ soldOut?: boolean }[];
+  options: { id: string; name: string; priceDelta: number; multiplier?: number | null; isDefault: boolean; /** POS-3: tükendi (pencerede pasif). */ soldOut?: boolean }[];
   /**
    * POS-2b: bu üründe grup yalnız bu seçeneklerden biri seçiliyken sorulur.
    * Pakette gelmez (koşul ürünün bağına aittir); `resolveGroups` ürünün
@@ -633,12 +711,22 @@ export interface SaleSlot {
   components: { menuItemId: string; name: string; listPrice: number; priceDelta: number; isDefault: boolean; taxRateBp: number; groupIds: string[]; conditions?: Record<string, string[]>; hiddenOptions?: Record<string, string[]> }[];
 }
 
+interface PriceList {
+  name: string;
+  prices: { target: string; price: number }[];
+}
+
 /** GET /pos/menu/terminal (ETag'li satış paketi). */
 export interface SalePackage {
+  currencyRates?: { code: string; rate: number }[];
+  areaPrices?: (PriceList & { areaIds: string[] })[];
+  typePrices?: (PriceList & { orderTypes: string[] })[];
   version: string;
   terminal: TerminalInfo;
   categories: SaleCategory[];
   items: SaleItem[];
+  /** Şubenin son 30 günlük sıralaması. Eski menülerde bulunmaz. */
+  topSellingItemIds?: string[];
   paymentMethods: SalePaymentMethod[];
   optionGroups: SaleOptionGroup[];
   /** Sıra sunucudan (en çok kullanılanlar önde); kapsam ürün/kategori kimlikleriyle. */
@@ -888,10 +976,19 @@ export interface TicketRefund {
   payments?: { paymentId: string; kind: PaymentKind; amount: number }[];
 }
 
+export interface GuestMix { women: number; men: number; children: number }
+
 export interface Ticket {
+  /** Kapanmış fişin satış anında kaydedilmiş para birimi. */
+  currency?: string | null;
+  guests?: GuestMix | null;
+  orderTypeExempt?: boolean;
+  hubTypeUnknown?: true;
+  typeName?: string | null;
   /** Bu adisyona sunucuda işlenmiş istemci komutları. */
   appliedOps?: string[];
   /** Yalnız yerel hesapta. Doğrulanmamış tutardan ödeme oluşturulamaz. */
+  localClockIssue?: true;
   localPriceIssue?: 'OLD_HUB' | 'INCOMPLETE';
   /** Yalnız cihazda. Ana kasanın menüsünde olmayan ve bu cihazın netleştirebileceği kalemler. */
   hubUnpricedLines?: string[];
@@ -1036,7 +1133,7 @@ export type TicketCommand =
   | { type: 'FIRE_COURSE' | 'SKIP_COURSE' | 'UNSKIP_COURSE'; course: number }
   | { type: 'PRINT_BILL'; printerId?: string }
   | { type: 'SET_CALL_NUMBER'; callNumber: string }
-  | { type: 'ADD_ITEM'; measuredKg?: number; menuItemId?: string; barcode?: string; quantity?: number; options?: OptionPick[]; components?: ComponentPick[]; note?: string | null; units?: UnitSelection[]; /** POS-4: açık fiyatlı ürün. */ unitPrice?: number }
+  | { type: 'ADD_ITEM'; customItem?: { name: string; price: number; taxRateBp: number }; measuredKg?: number; menuItemId?: string; barcode?: string; quantity?: number; options?: OptionPick[]; components?: ComponentPick[]; note?: string | null; units?: UnitSelection[]; /** POS-4: açık fiyatlı ürün. */ unitPrice?: number }
   | { type: 'UPDATE_LINE'; lineId: string; quantity?: number; options?: OptionPick[]; components?: ComponentPick[]; note?: string | null }
   | { type: 'SET_NOTE'; lineId: string; note: string | null }
   | { type: 'SET_QUANTITY'; measuredKg?: number; lineId: string; quantity: number }
@@ -1045,7 +1142,7 @@ export type TicketCommand =
   | ({ type: 'PAY'; paymentMethodId: string; amount?: number; tendered?: number } & PayFields & ReasonFields & Approval)
   | { type: 'DISCARD' }
   // ---- POS-3 ----
-  | { type: 'SET_INFO'; guestCount?: number | null; customerName?: string | null }
+  | { type: 'SET_INFO'; guests?: GuestMix; typeName?: string | null; guestCount?: number | null; customerName?: string | null }
   | { type: 'SET_WAITER' | 'SET_WAITER_HANDOVER'; membershipId: string }
   | { type: 'SET_STAGE'; stage: 'ORDERING' | 'BILL' | 'PAYING' }
   // ---- POS-4 (bkz. lib/posTicketOps.ts) ----
@@ -1054,7 +1151,7 @@ export type TicketCommand =
   | ({ type: 'VOID_LINE' | 'WASTE_LINE'; lineId: string; quantity?: number } & ReasonFields & Approval)
   | ({ type: 'DISCOUNT'; lineId?: string; addDiscount?: boolean; discountId?: string; discountType?: DiscountType; discountValue?: number } & ReasonFields & Approval)
   | { type: 'REMOVE_DISCOUNT'; lineId?: string; discountKey?: string }
-  | ({ type: 'SERVICE_CHARGE'; serviceCharge: 'APPLY' | 'REMOVE'; /** POS-4b: kişi başı ücrette kişi sayısı. */ guestCount?: number } & ReasonFields & Approval)
+  | ({ type: 'SERVICE_CHARGE'; serviceCharge: 'APPLY' | 'REMOVE'; guests?: GuestMix; /** POS-4b: kişi başı ücrette kişi sayısı. */ guestCount?: number } & ReasonFields & Approval)
   | ({ type: 'PRICE_OVERRIDE'; lineId?: string; /** POS-4b: birden çok kalem. */ lineIds?: string[]; unitPrice: number } & ReasonFields & Approval)
   | ({ type: 'CANCEL_TICKET' } & ReasonFields & Approval)
   | ({ type: 'MOVE_TABLE'; tableId: string } & Approval)
@@ -1070,6 +1167,7 @@ export type TicketCommand =
   // ---- POS-5 ----
   | { type: 'SET_SPLIT'; split: SplitInput | null }
   | { type: 'CLOSE' }
+  | { type: 'PAYMENT_RESTORE'; paymentId: string }
   | ({ type: 'PAYMENT_VOID' | 'PAYMENT_RETURN'; paymentId: string } & ReasonFields & Approval)
   | ({ type: 'PAYMENT_EDIT'; paymentId: string; paymentMethodId: string } & ReasonFields & Approval)
   | ({ type: 'REOPEN' } & ReasonFields & Approval)
@@ -1077,6 +1175,8 @@ export type TicketCommand =
 
 /** POS-5: PAY ek alanları. */
 export interface PayFields {
+  foreign?: { code: string; amount: number; rate: number };
+  note?: string;
   externalCardConfirmed?: boolean;
   splitLabel?: string;
   mode?: PayMode;
@@ -1094,6 +1194,8 @@ export interface PayFields {
   staffMembershipId?: string;
   staffPin?: string;
   loyaltyCode?: string;
+  giftCardNumber?: string;
+  giftCardCode?: string;
 }
 
 /** POS-5: SET_SPLIT gövdesi. */

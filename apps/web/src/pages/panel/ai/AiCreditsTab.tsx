@@ -7,6 +7,7 @@ import {
   Box,
   Button,
   Grid,
+  Link,
   MenuItem,
   Stack,
   Table,
@@ -20,11 +21,12 @@ import {
   Typography,
 } from '@mui/material';
 import { useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { filterRowSx, Meter, SectionCard, StatTile } from '../../../components/ui';
 import {
+  AI_PATH,
   type AiCreditKind,
   type AiFeature,
   FEATURE_LABEL,
@@ -262,7 +264,12 @@ export function AiCreditsTab() {
                       <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                         {r.balanceAfter}
                       </TableCell>
-                      <TableCell>{[r.featureLabel, r.model, r.note].filter(Boolean).join(' · ') || '-'}</TableCell>
+                      <TableCell>
+                        {[r.featureLabel, r.model, r.note].filter(Boolean).join(' · ') || '-'}
+                        {r.conversationId && (
+                          <Link component={RouterLink} to={`${AI_PATH}?sekme=asistan&sohbet=${r.conversationId}`} sx={{ display: 'block' }}>{r.conversationTitle || t('Konuşmayı aç')}</Link>
+                        )}
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

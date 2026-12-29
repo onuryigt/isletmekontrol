@@ -8,8 +8,10 @@ import { SectionCard } from '../../../components/ui';
 import { saveBlob } from '../../../lib/download';
 import { financeQs } from '../../../lib/finance';
 import { fmtDateTime, fmtDay, fmtMoney, fmtNumber } from '../../../lib/format';
+import { pointsLabel, type ProgramType, SOURCE_LABEL, type TxSource } from '../../../lib/loyalty';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
+import { LoyaltyTicketDialog } from './LoyaltyTicketDialog';
 import { presetRange, RANGE_PRESETS, type RangePreset } from './loyaltyRange';
 import { currentLocale, t, tx } from '../../../i18n';
 
@@ -39,6 +41,12 @@ interface Row {
   frozenAt?: string | null;
   frozenReason?: string | null;
   campaignReady?: boolean;
+  /** docs/sozlesme/uye-raporlari.md, 4. bölüm; eski sunucuda yok. */
+  source?: TxSource;
+  branchName?: string | null;
+  ticketId?: string | null;
+  ticketNumber?: number | null;
+  items?: { name: string; quantity: number; total: number }[];
   /** u-sadakat-qr 17-18 */
   memberId?: string;
   missingPoints?: boolean;
@@ -56,13 +64,14 @@ const cardColumns: { label: string; sort?: Sort }[] = [
   { label: tx('Kayıt'), sort: 'createdAt' }, { label: tx('İşlemler|eylem') },
 ];
 const headers = {
+  ticketsFull: [tx('Adisyon no'), tx('Tarih'), tx('Müşteri'), tx('Şube'), tx('Mod'), tx('İndirim'), tx('İşlemler|eylem')],
   history: [tx('Tarih'), tx('Müşteri'), tx('Tür'), tx('Puan'), tx('Tutar'), tx('Durum'), tx('İşlemler|eylem')],
   tickets: [tx('Adisyon no'), tx('Tarih'), tx('Müşteri'), tx('Mod'), tx('İndirim'), tx('İşlemler|eylem')],
 };
 const searchLabel: Record<string, string> = {
   tickets: tx('Adisyon no veya müşteri'), cards: tx('Ad, telefon, kod veya izinli e-posta'), history: tx('Müşteri adı veya telefon'),
 };
-const EXPORT_NAME: Record<string, string> = { cards: 'sadakat-kartlari', tickets: 'sadakat-adisyonlari', history: 'sadakat-hareketleri' };
+const EXPORT_NAME: Record<string, string> = { cards: 'sadakat-kartlari', tickets: 'sadakat-adisyonlari', history: 'sadakat-hareketleri', products: 'sadakat-urunleri' };
 const rangeLabel: Record<string, string> = { cards: tx('Kayıt tarihi'), products: tx('Ödeme tarihi') };
 const empty: Record<string, string> = {
   products: tx('Seçilen aralıkta sadakatle indirim uygulanmış ürün yok.'),
@@ -71,15 +80,19 @@ const empty: Record<string, string> = {
   tickets: tx('Bu süzgeçlere uyan sadakat adisyonu yok.'),
 };
 
-export function PosLoyaltyRecords({ businessId, view, member, openMember, clearMember }: {
+export function PosLoyaltyRecords({ businessId, view, member, openMember, clearMember, filterable = [], branches = [], programType }: {
   businessId: string; view: string;
+  /** Sunucunun tanıdığı yeni süzgeçler; boşsa eski sunucudur, yeni alan gönderilmez. */
+  filterable?: string[]; branches?: { id: string; name: string }[]; programType?: ProgramType | null;
   /** u-sadakat-qr 17: tek üyeye süzülmüş adisyon ve hareketler. */
   member?: { id: string; name: string } | null;
   openMember?(m: { id: string; name: string }): void;
   clearMember?(): void;
 }) {
   const { api, accountId } = useSession();
-  const [filters, setFilters] = useState({ q: '', cardState: '', consent: '', verified: '', status: '', kind: '', categoryId: '', missing: '', offset: 0 });
+  const [filters, setFilters] = useState({ q: '', cardState: '', consent: '', verified: '', status: '', kind: '', categoryId: '', missing: '', offset: 0, branchId: '', source: '' });
+  const full = filterable.includes('branchId');
+  const [ticket, openTicket] = useState<string | null>(null);
   const [correcting, setCorrecting] = useState<Row | null>(null);
   const [preset, setPreset] = useState<RangePreset>(view === 'products' ? '30d' : '');
   const [order, setOrder] = useState<{ sort: Sort; dir: 'asc' | 'desc' }>({ sort: 'name', dir: 'asc' });
@@ -101,7 +114,7 @@ export function PosLoyaltyRecords({ businessId, view, member, openMember, clearM
   const products = view === 'products';
   // Hazır aralık, seçildiği an sabitlenir; sorgu anahtarı her çizimde değişmesin.
   const range = useMemo(() => presetRange(preset), [preset]);
-  const query = { businessId, view, ...filters, ...range, ...(cards ? order : {}), ...(member && !cards && !products ? { memberId: member.id } : {}) };
+  const query = { businessId, view, ...filters, branchId: full ? filters.branchId : '', source: view === 'history' && filterable.includes('source') ? filters.source : '', ...range, ...(cards ? order : {}), ...(member && !cards && !products ? { memberId: member.id } : {}) };
   const path = '/pos-admin/loyalty/records' + financeQs(query);
   const records = useQuery({ queryKey: ['pos-loyalty-records', accountId, path], queryFn: () => api.get<{ items: Row[]; verifyEmail?: boolean } & Partial<ProductReport>>(path) });
   const rows = records.data?.items ?? [];
@@ -136,12 +149,12 @@ export function PosLoyaltyRecords({ businessId, view, member, openMember, clearM
     const amount = r.amount === null ? '—' : fmtMoney(r.amount);
     if (tickets) return ['#' + r.number, fmtDateTime(r.createdAt),
       <Stack spacing={0.5} alignItems="flex-start">{r.name}{r.missingPoints && <Chip size="small" color="warning" label={t('Puan yazılmadı')} title={t('Adisyonun müşterisi üye ama kapanışta kazanım yazılmadı')} />}</Stack>,
-      r.mode ? t(labels[r.mode]) : '—', amount,
+      ...(full ? [r.branchName ?? '—'] : []), r.mode ? t(labels[r.mode]) : '—', amount,
       <Stack direction="row" flexWrap="wrap">
-        <Button onClick={() => select(r)}>{t('Ayrıntı')}</Button>
+        <Button onClick={() => (full ? openTicket(r.id) : select(r))}>{t('Ayrıntı')}</Button>
         {r.memberId && openMember && <Button onClick={() => openMember({ id: r.memberId!, name: r.name })} aria-label={r.name + ' hareketleri'}>{t('Hareketleri')}</Button>}
       </Stack>];
-    return [fmtDateTime(r.createdAt), r.name, t(labels[r.kind]), r.points, amount, t(labels[r.status]),
+    return [fmtDateTime(r.createdAt), r.name, full ? <Source row={r} open={openTicket} /> : t(labels[r.kind]), full ? pointsLabel(programType, r.points ?? 0) : r.points, amount, t(labels[r.status]),
       r.correction === 'PENDING' ? t('Düzeltme onay bekliyor') : r.correction === 'APPROVED' ? t('Düzeltildi')
         : r.status === 'SUCCESS' && r.points ? <Button onClick={() => setCorrecting(r)} aria-label={t('{uye} hareketi için düzeltme talebi', { uye: r.name })}>{t('Düzeltme talebi')}</Button> : '—'];
   };
@@ -155,6 +168,16 @@ export function PosLoyaltyRecords({ businessId, view, member, openMember, clearM
           onChange={(e) => { setPreset(e.target.value as RangePreset); set({}); }}>
           {RANGE_PRESETS.map((p) => <MenuItem key={p.key} value={p.key}>{t(p.label)}</MenuItem>)}
         </TextField>
+        {full && branches.length > 1 && <TextField select size="small" sx={{ minWidth: 160 }} label={t('Şube')} value={filters.branchId}
+          slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }} onChange={(e) => set({ branchId: e.target.value })}>
+          <MenuItem value="">{t('Bütün şubeler')}</MenuItem>
+          {branches.map((b) => <MenuItem key={b.id} value={b.id}>{b.name}</MenuItem>)}
+        </TextField>}
+        {view === 'history' && filterable.includes('source') && <TextField select size="small" sx={{ minWidth: 160 }} label={t('Kaynak')} value={filters.source}
+          slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }} onChange={(e) => set({ source: e.target.value })}>
+          <MenuItem value="">{t('Tümü')}</MenuItem>
+          {(Object.keys(SOURCE_LABEL) as TxSource[]).map((k) => <MenuItem key={k} value={k}>{t(SOURCE_LABEL[k])}</MenuItem>)}
+        </TextField>}
         {products && <TextField select size="small" sx={{ minWidth: 180 }} label={t('Kategori')} value={filters.categoryId}
           slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }} onChange={(e) => set({ categoryId: e.target.value })}>
           <MenuItem value="">{t('Tüm kategoriler')}</MenuItem>
@@ -181,7 +204,7 @@ export function PosLoyaltyRecords({ businessId, view, member, openMember, clearM
           {['PENDING', 'SUCCESS', 'REJECTED', 'REVERSED'].map((s) => <MenuItem key={s} value={s}>{t(labels[s])}</MenuItem>)}
         </TextField>}
         {tickets && <FormControlLabel label={t('Yalnız puanı yazılmamış üyeli adisyonlar')} control={<Checkbox checked={filters.missing === 'yes'} onChange={(_, v) => set({ missing: v ? 'yes' : '' })} />} />}
-        {!products && <Button variant="outlined" startIcon={<DownloadIcon />} disabled={exporting} aria-haspopup="menu" onClick={(e) => setExportMenu(e.currentTarget)}>{t('Dışa aktar')}</Button>}
+        {(!products || full) && <Button variant="outlined" startIcon={<DownloadIcon />} disabled={exporting} aria-haspopup="menu" onClick={(e) => setExportMenu(e.currentTarget)}>{t('Dışa aktar')}</Button>}
       </Stack>
       <Menu anchorEl={exportMenu} open={!!exportMenu} onClose={() => setExportMenu(null)}>
         <MenuItem onClick={() => download('xlsx')}>{t('Excel (.xlsx)')}</MenuItem>
@@ -213,7 +236,7 @@ export function PosLoyaltyRecords({ businessId, view, member, openMember, clearM
               ? cardColumns.map((c) => <TableCell key={c.label} sortDirection={c.sort && order.sort === c.sort ? order.dir : false}>
                 {c.sort ? <TableSortLabel active={order.sort === c.sort} direction={order.sort === c.sort ? order.dir : 'asc'} onClick={() => sortBy(c.sort!)}>{t(c.label)}</TableSortLabel> : t(c.label)}
               </TableCell>)
-              : headers[view as keyof typeof headers].map((h) => <TableCell key={h}>{t(h)}</TableCell>)}</TableRow></TableHead>
+              : headers[(full && tickets ? 'ticketsFull' : view) as keyof typeof headers].map((h) => <TableCell key={h}>{t(h)}</TableCell>)}</TableRow></TableHead>
             <TableBody>{rows.slice(0, 50).map((r) => <TableRow key={r.id}>{cells(r).map((c, i) => <TableCell key={i} sx={{ whiteSpace: typeof c === 'string' && c.length <= 24 ? 'nowrap' : undefined }}>{c}</TableCell>)}</TableRow>)}</TableBody>
           </Table>
         </TableContainer>
@@ -225,6 +248,7 @@ export function PosLoyaltyRecords({ businessId, view, member, openMember, clearM
     </Stack>
     {freezing && <Freeze row={freezing} businessId={businessId} close={() => setFreezing(null)} />}
     {correcting && <Correction row={correcting} businessId={businessId} close={(sent) => { setCorrecting(null); if (sent) setNotice(t('Düzeltme talebi açıldı. Başka bir yönetici Denetim sekmesinden onaylayınca bakiyeye işlenir.')); }} />}
+    {ticket && <LoyaltyTicketDialog id={ticket} businessId={businessId} type={programType} close={() => openTicket(null)} />}
     {selected && (cards ? <Wallet row={selected} businessId={businessId} close={() => select(null)} /> : (
       <Dialog open onClose={() => select(null)}>
         <DialogTitle>{t('Adisyon #{no}', { no: selected.number })} · {t(labels[selected.status])}</DialogTitle>
@@ -237,6 +261,19 @@ export function PosLoyaltyRecords({ businessId, view, member, openMember, clearM
       </Dialog>
     ))}
   </SectionCard>;
+}
+
+/** Hareketin türü; altında kaynağı, varsa adisyonu, şubesi ve ürünleri. */
+function Source({ row, open }: { row: Row; open(id: string): void }) {
+  const label = row.source ? t(SOURCE_LABEL[row.source]) : '—';
+  const items = (row.items ?? []).map((x) => (x.quantity === 1 ? x.name : `${x.name} × ${fmtNumber(x.quantity)}`)).join(', ');
+  return <Stack alignItems="flex-start">
+    <span>{t(labels[row.kind])}</span>
+    {row.ticketId
+      ? <Button size="small" sx={{ px: 0, minWidth: 44, justifyContent: 'flex-start' }} onClick={() => open(row.ticketId!)} aria-label={t('Adisyon #{no} dökümü', { no: row.ticketNumber ?? '' })}>{label}{row.ticketNumber ? ` #${row.ticketNumber}` : ''}</Button>
+      : <Typography variant="body2" color="text.secondary">{label}{row.ticketNumber ? ` #${row.ticketNumber}` : ''}</Typography>}
+    {(row.branchName || items) && <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{[row.branchName, items].filter(Boolean).join(' · ')}</Typography>}
+  </Stack>;
 }
 
 /** Ürün bazında sadakat indirimi: hangi ürünler ödül ya da indirimle verildi. */

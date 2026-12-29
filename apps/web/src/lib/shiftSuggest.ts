@@ -121,6 +121,8 @@ export interface SuggestionRun {
   undoneAt: string | null;
   undoneByName: string | null;
   canUndo: boolean;
+  /** Eski öneri yeniden taslağa açılabilir. Eski sunucuda yok. */
+  canReopen?: boolean;
   /** draft: öneriler taslağa yazıldı (yayınlanmadı). Eski kayıtlarda yok. */
   target?: 'draft' | 'publish';
 }

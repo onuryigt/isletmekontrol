@@ -1,32 +1,31 @@
 ---
 baslik: Fiyatlar | Roof POS
-aciklama: <!--fiyatli-->Kasa, garson telefonu, mutfak ekranı ve temel paketin şube başına aylık fiyatları. Yıllık ödemede 2 ay bedava.
-betik: fiyat.js<!--fiyatsiz-->Temel paket ve modüller ne işe yarar; kafe, restoran ve pastane hangisini seçer. Fiyat için bize yazın.<!--/fiyat-->
+aciklama: <!--fiyatli-->Kasa, garson telefonu, mutfak ekranı ve ek modüllerin şube başına aylık fiyatları. Yıllık ödemede 2 ay bedava.
+betik: fiyat.js<!--fiyatsiz-->Standart abonelikte ne var, ek modüller ne işe yarar; kafe, restoran ve pastane hangisini seçer. Fiyat için bize yazın.<!--/fiyat-->
 ---
 <!--fiyatli--><section class="hesap kap" aria-labelledby="f-b">
   <div class="giris">
     <h1 id="f-b">Fiyatlar</h1>
-    <p>Kasa için temel paket ve ilk iki modül yeterlidir, ikisi de seçili. Ücretler şube başına aylık, KDV hariç.</p>
+    <p>Kasa için standart abonelik yeterlidir. İhtiyacınız olan modülleri üstüne eklersiniz. Ücretler şube başına aylık, KDV hariç.</p>
   </div>
   <div class="hesap-ic">
     <form class="moduller" aria-label="Modüller">
-      <div class="mod sabit"><span><b>Temel paket</b><small>Vardiya, puantaj, izin, görev ve personelin telefon ekranı. Personel sayısı fiyatı değiştirmez.</small></span><span class="tut" data-f="tek">₺990</span></div>
-        <label class="mod"><input type="checkbox" data-mod="SALES" checked><span><b>Satış ve kasa</b><small>Satış raporları ve günlük ciro.</small></span><span class="tut">₺290</span></label>
-        <label class="mod"><input type="checkbox" data-mod="POS" checked><span><b>Satış ekranı</b><small>Masalar, garson telefonu ve mutfak ekranı. Satış ve kasa gerekir.</small></span><span class="tut">₺490</span></label>
+      <div class="mod sabit"><span><b>Standart abonelik</b><small>Satış ekranı, masalar, garson telefonu, mutfak ekranı, kasa, gün sonu, raporlar, paket servis, vardiya ve puantaj. Personel sayısı fiyatı değiştirmez.</small></span><span class="tut" data-f="tek">₺990</span></div>
         <label class="mod"><input type="checkbox" data-mod="STOCK"><span><b>Stok</b><small>Depo, reçete ve sayım. Satılan ürün stoktan düşer.</small></span><span class="tut">₺360</span></label>
         <label class="mod"><input type="checkbox" data-mod="FINANCE"><span><b>Gider ve kasa</b><small>Giderler, cari hesaplar, faturalar ve kâr-zarar.</small></span><span class="tut">₺340</span></label>
+        <label class="mod"><input type="checkbox" data-mod="QR"><span><b>QR menü ve kiosk</b><small>Misafir menüyü telefonunda açar, masadan ya da kiosktan sipariş verir.</small></span><span class="tut">₺190</span></label>
         <label class="mod"><input type="checkbox" data-mod="LOYALTY"><span><b>Sadakat</b><small>Damga kartı, para puan ya da yüzde indirim.</small></span><span class="tut">₺290</span></label>
         <label class="mod"><input type="checkbox" data-mod="BONUS"><span><b>Prim ve hedef</b><small>Satışa ve vardiyaya göre personel primi.</small></span><span class="tut">₺190</span></label>
-        <label class="mod"><input type="checkbox" data-mod="POS_HUB"><span><b>Kasa bağlantı merkezi</b><small>Başka marka kasanızın satışlarını toplar. Satış ve kasa gerekir.</small></span><span class="tut">₺390</span></label>
+        <label class="mod"><input type="checkbox" data-mod="POS_HUB"><span><b>Kasa bağlantı merkezi</b><small>Başka marka kasanızın satışlarını toplar.</small></span><span class="tut">₺390</span></label>
         <label class="mod"><input type="checkbox" data-mod="AI"><span><b>Yapay zekâ asistanı</b><small>Menü fotoğrafından ürün ve fiyat taslağı çıkarır.</small></span><span class="tut">₺240</span></label>
-        <label class="mod"><input type="checkbox" data-mod="API_ACCESS"><span><b>Veri API’si</b><small>Kendi yazılımınız şube verisini okur. Satış ve stok verisi için o modüller de açık olmalı.</small></span><span class="tut">₺190</span></label>
+        <label class="mod"><input type="checkbox" data-mod="API_ACCESS"><span><b>Veri API’si</b><small>Kendi yazılımınız şube verisini okur. Stok verisi için Stok modülü de açık olmalı.</small></span><span class="tut">₺190</span></label>
     </form>
     <aside class="ozet" id="toplam" aria-label="Seçtikleriniz">
       <div class="sube"><label for="sube">Şube sayısı</label><span><button type="button" data-sube="-1" aria-label="Şube azalt">−</button><input id="sube" type="number" inputmode="numeric" min="1" max="500" value="1"><button type="button" data-sube="1" aria-label="Şube artır">+</button></span></div>
       <fieldset class="donem"><legend>Ödeme</legend><label><input type="radio" name="donem" value="aylik" checked>Aylık</label><label><input type="radio" name="donem" value="yillik"><span>Yıllık, <span data-bedava>2</span> ay bedava</span></label></fieldset>
       <ul id="kalem"></ul>
-      <p class="net"><span id="top-ad">Aylık</span><b id="top">₺1.770</b></p>
-      <p class="not" id="top-alt" role="status">KDV ile ₺2.124.</p>
+      <p class="net"><span id="top-ad">Aylık</span><b id="top">₺990</b></p>
+      <p class="not" id="top-alt" role="status">KDV ile ₺1.188.</p>
       <a class="dug" data-kayit href="https://app.roofpos.com/kayit">14 gün ücretsiz deneyin</a>
       <p class="not">Kart bilgisi istenmez. Modülleri kayıttan sonra seçersiniz.</p>
     </aside>
@@ -34,7 +33,7 @@ betik: fiyat.js<!--fiyatsiz-->Temel paket ve modüller ne işe yarar; kafe, rest
 </section>
 
 <section class="ikili kap tutarlar" aria-labelledby="k-b">
-  <div><h2 id="k-b">Şube sayısı arttıkça</h2><p>Temel paketin şube başına ücreti düşer. Modüllerin fiyatı aynı kalır.</p></div>
+  <div><h2 id="k-b">Şube sayısı arttıkça</h2><p>Standart aboneliğin şube başına ücreti düşer. Modüllerin fiyatı aynı kalır.</p></div>
   <dl>
     <div><dt>1 şube</dt><dd data-f="tek">₺990</dd></div>
     <div><dt><span data-aralik>2 ile 9 şube arası</span><small>Şube başına</small></dt><dd data-f="cok">₺790</dd></div>
@@ -45,29 +44,28 @@ betik: fiyat.js<!--fiyatsiz-->Temel paket ve modüller ne işe yarar; kafe, rest
 <section class="ikili kap tutarlar" aria-labelledby="b-b">
   <div><h2 id="b-b">Hangi işletme ne seçer</h2><p>Tek şube, aylık ve KDV hariç. Modülü sonra da ekleyip çıkarabilirsiniz.</p></div>
   <div><dl>
-    <div><dt>Kafe<small>Kasa ve damga kartı için Sadakat</small></dt><dd>₺2.060</dd></div>
-    <div><dt>Restoran<small>Kasa, reçete ve sayım için Stok</small></dt><dd>₺2.130</dd></div>
-    <div><dt>Pastane<small>Kasa, üretim için Stok, okul ve kafe borçları için Gider ve kasa</small></dt><dd>₺2.470</dd></div>
+    <div><dt>Kafe<small>Kasa ve damga kartı için Sadakat</small></dt><dd>₺1.280</dd></div>
+    <div><dt>Restoran<small>Kasa, reçete ve sayım için Stok</small></dt><dd>₺1.350</dd></div>
+    <div><dt>Pastane<small>Kasa, üretim için Stok, okul ve kafe borçları için Gider ve kasa</small></dt><dd>₺1.690</dd></div>
   </dl><p class="tablo-not">Hangi bağlantının bugün çalıştığı ve hangi modülü istediği <a href="baglantilar.html">Bağlantılar</a> sayfasında yazar.</p></div>
 </section>
 
 <!--fiyatsiz--><section class="hesap kap" aria-labelledby="f-b">
   <div class="giris">
     <h1 id="f-b">Fiyatlar</h1>
-    <p>Kasa için temel paket ve ilk iki modül yeterlidir. Ötekileri ihtiyacınız olunca eklersiniz.</p>
+    <p>Kasa için standart abonelik yeterlidir. Ek modülleri ihtiyacınız olunca eklersiniz.</p>
   </div>
   <div class="hesap-ic">
     <div>
-      <div class="mod modul"><span><b>Temel paket</b><small>Vardiya, puantaj, izin, görev ve personelin telefon ekranı.</small></span>{{yaz Bize yazın | tut | Roof POS fiyatı: Temel paket}}</div>
-      <div class="mod modul"><span><b>Satış ve kasa</b><small>Satış raporları ve günlük ciro.</small></span>{{yaz Bize yazın | tut | Roof POS fiyatı: Satış ve kasa}}</div>
-      <div class="mod modul"><span><b>Satış ekranı</b><small>Masalar, garson telefonu ve mutfak ekranı. Satış ve kasa gerekir.</small></span>{{yaz Bize yazın | tut | Roof POS fiyatı: Satış ekranı}}</div>
+      <div class="mod modul"><span><b>Standart abonelik</b><small>Satış ekranı, masalar, garson telefonu, mutfak ekranı, kasa, gün sonu, raporlar, paket servis, vardiya ve puantaj.</small></span>{{yaz Bize yazın | tut | Roof POS fiyatı: Standart abonelik}}</div>
       <div class="mod modul"><span><b>Stok</b><small>Depo, reçete ve sayım. Satılan ürün stoktan düşer.</small></span>{{yaz Bize yazın | tut | Roof POS fiyatı: Stok}}</div>
       <div class="mod modul"><span><b>Gider ve kasa</b><small>Giderler, cari hesaplar, faturalar ve kâr-zarar.</small></span>{{yaz Bize yazın | tut | Roof POS fiyatı: Gider ve kasa}}</div>
+      <div class="mod modul"><span><b>QR menü ve kiosk</b><small>Misafir menüyü telefonunda açar, masadan ya da kiosktan sipariş verir.</small></span>{{yaz Bize yazın | tut | Roof POS fiyatı: QR menü ve kiosk}}</div>
       <div class="mod modul"><span><b>Sadakat</b><small>Damga kartı, para puan ya da yüzde indirim.</small></span>{{yaz Bize yazın | tut | Roof POS fiyatı: Sadakat}}</div>
       <div class="mod modul"><span><b>Prim ve hedef</b><small>Satışa ve vardiyaya göre personel primi.</small></span>{{yaz Bize yazın | tut | Roof POS fiyatı: Prim ve hedef}}</div>
-      <div class="mod modul"><span><b>Kasa bağlantı merkezi</b><small>Başka marka kasanızın satışlarını toplar. Satış ve kasa gerekir.</small></span>{{yaz Bize yazın | tut | Roof POS fiyatı: Kasa bağlantı merkezi}}</div>
+      <div class="mod modul"><span><b>Kasa bağlantı merkezi</b><small>Başka marka kasanızın satışlarını toplar.</small></span>{{yaz Bize yazın | tut | Roof POS fiyatı: Kasa bağlantı merkezi}}</div>
       <div class="mod modul"><span><b>Yapay zekâ asistanı</b><small>Menü fotoğrafından ürün ve fiyat taslağı çıkarır.</small></span>{{yaz Bize yazın | tut | Roof POS fiyatı: Yapay zekâ asistanı}}</div>
-      <div class="mod modul"><span><b>Veri API’si</b><small>Kendi yazılımınız şube verisini okur. Satış ve stok verisi için o modüller de açık olmalı.</small></span>{{yaz Bize yazın | tut | Roof POS fiyatı: Veri API’si}}</div>
+      <div class="mod modul"><span><b>Veri API’si</b><small>Kendi yazılımınız şube verisini okur. Stok verisi için Stok modülü de açık olmalı.</small></span>{{yaz Bize yazın | tut | Roof POS fiyatı: Veri API’si}}</div>
     </div>
     <aside class="ozet" aria-labelledby="y-b">
       <h2 id="y-b">Fiyat için bize yazın</h2>
@@ -79,7 +77,7 @@ betik: fiyat.js<!--fiyatsiz-->Temel paket ve modüller ne işe yarar; kafe, rest
 </section>
 
 <section class="ikili kap tutarlar" aria-labelledby="b-b">
-  <div><h2 id="b-b">Hangi işletme ne seçer</h2><p>Hepsinde temel paket, Satış ve kasa ile Satış ekranı bulunur. Modülü sonra da ekleyip çıkarabilirsiniz.</p></div>
+  <div><h2 id="b-b">Hangi işletme ne seçer</h2><p>Hepsinde standart abonelik bulunur. Modülü sonra da ekleyip çıkarabilirsiniz.</p></div>
   <div><dl>
     <div><dt>Kafe<small>Damga kartı için Sadakat eklenir</small></dt></div>
     <div><dt>Restoran<small>Reçete ve sayım için Stok eklenir</small></dt></div>

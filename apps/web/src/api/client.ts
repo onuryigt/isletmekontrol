@@ -125,6 +125,7 @@ export function filenameFrom(header: string | null): string | null {
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export interface RequestInitExtra {
+  signal?: AbortSignal;
   /** false: `X-Account-Id` gönderilmez (hesap seçmeyen uçlar). */
   account?: boolean;
   /** Ek başlıklar (ör. yönetici oturumu `X-Platform-Session`). */
@@ -155,6 +156,7 @@ export function createApi(opts: ApiOptions) {
     try {
       res = await (opts.fetchImpl ?? fetch)(`${API_BASE}${path}`, {
         method,
+        ...(init?.signal && { signal: init.signal }),
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
       });

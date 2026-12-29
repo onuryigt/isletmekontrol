@@ -74,7 +74,7 @@ it('hesap ve şube kapsamını doğrular, yalnız durum döndürür', async () =
   const findFirst = jest.fn().mockResolvedValue({ status: 'PAID', deliveries: [], customerName: 'Gizli' });
   const findMany = jest.fn().mockResolvedValue([{ status: 'READY' }, { status: 'SENT' }]);
   const policies = jest.fn().mockResolvedValue([]);
-  const run = jest.fn((_ctx, f) => f({ $queryRaw: policies, posTicket: { findFirst }, posKitchenItem: { findMany } }));
+  const run = jest.fn((_ctx, f) => f({ $queryRaw: policies, account: { findUnique: async () => null }, posTicket: { findFirst }, posKitchenItem: { findMany } }));
   const db = { run } as unknown as PrismaService;
   await expect(receiptStatus(db, token())).resolves.toEqual({ status: 'PREPARING' });
   expect(run).toHaveBeenCalledWith({ accountId: scope.accountId }, expect.any(Function));

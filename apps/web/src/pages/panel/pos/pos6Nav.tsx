@@ -24,7 +24,7 @@ export const POS6_NAV_ITEMS = [
   { to: POS6_PATHS.printQueue, label: tx('Yazdırma kuyruğu'), icon: <QueueIcon />, permission: M, keywords: 'yazdırma işi hata yeniden dene kağıt bitti köprü kasa ajanı' },
   { to: POS6_PATHS.boards, label: tx('Numaratör ekranları'), icon: <TvIcon />, permission: M, keywords: 'numaratör sipariş durum tv hazır sırada zil numarası' },
   { to: POS6_PATHS.displays, label: tx('Müşteri ekranı ve slaytlar'), icon: <ConnectedTvIcon />, permission: M, keywords: 'müşteri ekranı arka ekran slayt slider görsel video' },
-  { to: POS6_PATHS.labels, label: tx('Ürün etiketleri'), icon: <LabelIcon />, permission: M, keywords: 'etiket barkod fiyat etiketi a4 60x40 tartı' },
+  { to: POS6_PATHS.labels, label: tx('Barkod etiketleri'), icon: <LabelIcon />, permission: M, keywords: 'etiket barkod fiyat etiketi a4 60x40 tartı' },
   { to: POS6_PATHS.callButtons, label: tx('Garson zilleri'), icon: <NotificationsActiveIcon />, permission: M, keywords: 'garson çağırma zil wifi düğme masa' },
   { to: POS6_PATHS.kitchenReport, label: tx('Mutfak raporu'), icon: <TimerIcon />, permission: M, keywords: 'hazırlama süresi ortalama gecikme istasyon' },
   { to: POS6_PATHS.drawerLog, label: tx('Çekmece kaydı'), icon: <PointOfSaleIcon />, permission: M, keywords: 'para çekmecesi satışsız açılış' },

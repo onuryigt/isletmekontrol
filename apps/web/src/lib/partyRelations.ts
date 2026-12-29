@@ -3,9 +3,11 @@
  * fatura itirazı. Tutarlar kuruştur. Taksit ve söz durumları sunucuda,
  * onaylı ödeme ve tahsilatlardan hesaplanır.
  */
+import { tx } from '../i18n';
 import { useQuery } from '@tanstack/react-query';
 
 import type { Status } from '../components/ui';
+import { readKurus } from './numberInput';
 import { useAccountMutation } from './queries';
 import { useSession } from './session';
 
@@ -167,6 +169,47 @@ export interface RoundPreview {
   items: { id: string; name: string; email: string | null; isSupplier: boolean; isCustomer: boolean; payable: number; receivable: number; balance: number; hasBalance: boolean }[];
 }
 
+export type DisputeSettlement = 'RETURN' | 'PRICE_DIFFERENCE' | 'NONE';
+export interface DisputeLine {
+  lineId: string;
+  productName: string;
+  unit: string;
+  /** Boşsa yalnız tutara itiraz edilir. */
+  quantity: number | null;
+  amount: number;
+}
+export interface DisputeReason {
+  code: string;
+  label: string;
+  needsNote: boolean;
+  needsFile: boolean;
+}
+/** İtiraza ya da ekstre yanıtına eklenen dosya. */
+export interface CaseFile {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedById: string;
+  uploadedByName: string;
+  createdAt: string;
+}
+/** Faturanın kalanları (itirazda ve iadede kalem seçimi). */
+export interface Returnable {
+  invoiceId: string;
+  remainingTotal: number;
+  lines: { lineId: string; productName: string; unit: string; remainingQuantity: number; remainingTotal: number }[];
+}
+export interface InvoiceDisputes {
+  items: InvoiceDispute[];
+  open: InvoiceDispute | null;
+  canDispute: boolean;
+  canResolve: boolean;
+  /** Yoksa sunucu eskidir: yalnız tutar ve gerekçe. */
+  acceptsLines?: boolean;
+  reasons?: DisputeReason[];
+}
+
 export interface InvoiceDispute {
   id: string;
   invoiceId: string;
@@ -186,6 +229,23 @@ export interface InvoiceDispute {
   createdAt: string;
   followUp: string | null;
   invoice: { documentNo: string; documentDate: string; kind: string; kindLabel: string; grandTotal: number; status: string } | null;
+  /** Kalem seçerek itiraz (docs/sozlesme/merkez-faturasina-itiraz.md); eski sunucu göndermez. */
+  reasonCode?: string | null;
+  reasonLabel?: string | null;
+  lines?: DisputeLine[];
+  /** Karşı taraf kendi şubemiz: faturayı kesen taraf sonuçlandırır. */
+  internal?: boolean;
+  counterInvoiceId?: string | null;
+  settlement?: DisputeSettlement | null;
+  settlementLabel?: string | null;
+  acceptedAmount?: number | null;
+  settlementInvoiceId?: string | null;
+  counterSettlementInvoiceId?: string | null;
+  evidenceMissing?: boolean;
+  files?: CaseFile[];
+  messages?: { id: string; side: 'RAISER' | 'ISSUER'; body: string; byName: string; createdAt: string }[];
+  canResolve?: boolean;
+  canReply?: boolean;
   /** u-muhasebe B15: tedarikçiye e-posta ve bağlantıdan gelen cevap. */
   emailedAt?: string | null;
   emailedTo?: string | null;
@@ -200,10 +260,11 @@ export interface InvoiceDispute {
 export const INSTALLMENT_BADGE: Record<InstallmentState, Status> = { PAID: 'ahead', PENDING: 'info', OVERDUE: 'critical' };
 export const PROMISE_BADGE: Record<PromiseState, Status> = { PENDING: 'info', KEPT: 'ahead', PARTIAL: 'behind', BROKEN: 'critical', CANCELLED: 'locked' };
 export const LETTER_BADGE: Record<LetterResponse, Status> = { PENDING: 'info', AGREED: 'ahead', DISAGREED: 'critical', NO_RESPONSE: 'behind' };
+export const DISPUTE_STATUS_LABEL: Record<DisputeStatus, string> = { OPEN: tx('Açık|itiraz'), ACCEPTED: tx('Çözüldü (kabul edildi)'), REJECTED: tx('Reddedildi') };
 export const DISPUTE_BADGE: Record<DisputeStatus, Status> = { OPEN: 'behind', ACCEPTED: 'ahead', REJECTED: 'locked' };
 
 /** Bu verileri değiştiren her işlemden sonra yenilenen sorgular. */
-export const RELATIONS_INVALIDATE = ['rel-plans', 'rel-candidates', 'rel-promises', 'rel-promise-list', 'rel-rounds', 'rel-round', 'rel-round-preview', 'rel-disputes', 'rel-invoice-disputes', 'rel-dispute-list'];
+export const RELATIONS_INVALIDATE = ['rel-plans', 'rel-candidates', 'rel-promises', 'rel-promise-list', 'rel-rounds', 'rel-round', 'rel-round-preview', 'rel-disputes', 'rel-invoice-disputes', 'rel-dispute-list', 'rel-returnable'];
 
 function useRelQuery<T>(name: string, path: string, enabled = true) {
   const { api, accountId } = useSession();
@@ -221,8 +282,8 @@ export const useRound = (id: string | null) => useRelQuery<RoundDetail>('rel-rou
 export const useRoundPreview = (businessId: string, cutoff: string, enabled: boolean) =>
   useRelQuery<RoundPreview>('rel-round-preview', `/finance/statement-rounds/preview?businessId=${businessId}&cutoffDate=${cutoff}`, enabled && !!businessId && !!cutoff);
 export const usePartyDisputes = (partyId: string) => useRelQuery<{ items: InvoiceDispute[]; open: number; openAmount: number }>('rel-disputes', `/finance/parties/${partyId}/invoice-disputes`);
-export const useInvoiceDisputes = (invoiceId: string) =>
-  useRelQuery<{ items: InvoiceDispute[]; open: InvoiceDispute | null; canDispute: boolean; canResolve: boolean }>('rel-invoice-disputes', `/finance/invoices/${invoiceId}/disputes`);
+export const useInvoiceDisputes = (invoiceId: string) => useRelQuery<InvoiceDisputes>('rel-invoice-disputes', `/finance/invoices/${invoiceId}/disputes`, !!invoiceId);
+export const useReturnable = (invoiceId: string, enabled: boolean) => useRelQuery<Returnable>('rel-returnable', `/finance/invoices/${invoiceId}/returnable`, !!invoiceId && enabled);
 export const useDisputeList = (status: DisputeStatus | 'ALL') =>
   useRelQuery<{ items: InvoiceDispute[]; totals: { count: number; amount: number } }>('rel-dispute-list', `/finance/invoice-disputes?status=${status}`);
 
@@ -267,9 +328,5 @@ export function kurusInput(kurus: number): string {
 
 /** "1.234,56" ya da "1234.56" → kuruş; geçersizse null. */
 export function parseKurus(text: string): number | null {
-  const t = text.trim().replace(/\s|₺|TL/gi, '');
-  if (!t) return null;
-  const n = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t;
-  if (!/^-?\d+(\.\d{1,2})?$/.test(n)) return null;
-  return Math.round(Number(n) * 100);
+  return readKurus(text);
 }

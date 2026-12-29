@@ -2,6 +2,8 @@
  * Katalogda toplu ürün işlemleri (taşı, arşivle, arşivden çıkar), ürün
  * ayrıntısında panelden günlük satış sınırı ve ürünün rapor grupları.
  */
+import { ApiError } from '../api/client';
+import { financeQs } from './finance';
 import type { MenuItem } from './pos';
 import { POS_MENU_INVALIDATE } from './posPanel';
 import { useAccountMutation, useAccountQuery } from './queries';
@@ -25,7 +27,7 @@ export interface BulkRestoreResult {
   skipped: BulkSkip[];
 }
 
-/** Bir istekte en çok bu kadar ürün gönderilir (sunucu sınırı). */
+/** Bir istekte en çok bu kadar ürün gönderilir; yeni sunucu kendi sınırını `MenuAdmin.bulkMax` ile söyler. */
 export const BULK_MAX = 500;
 
 export const useBulkMove = () =>
@@ -34,6 +36,69 @@ export const useBulkArchive = () =>
   useAccountMutation((api, v: { businessId: string; ids: string[] }) => api.post<BulkArchiveResult>('/pos/menu/items/bulk-archive', v), POS_MENU_INVALIDATE);
 export const useBulkUnarchive = () =>
   useAccountMutation((api, v: { businessId: string; ids: string[] }) => api.post<BulkRestoreResult>('/pos/menu/items/bulk-unarchive', v), POS_MENU_INVALIDATE);
+
+// ---- Toplu düzenleme ve şube farklarını merkeze döndürme ----
+
+/** Ürünler: ya kimlik listesi ya da kategori (alt kategorileriyle). */
+export type BulkTarget = { ids: string[] } | { categoryId: string };
+
+/** Yalnız gönderilen alan değişir; `available` yalnız `branchId` ile gider. */
+export interface BulkEditSet {
+  active?: boolean;
+  favorite?: boolean;
+  courseNo?: number | null;
+  description?: string | null;
+  stationIds?: string[];
+  addGroupIds?: string[];
+  removeGroupIds?: string[];
+  available?: boolean;
+}
+export type BulkEditBody = BulkTarget & { businessId: string; branchId?: string; set: BulkEditSet; expected?: number };
+export interface BulkEditResult {
+  scope: 'BUSINESS' | 'BRANCH';
+  branchId: string | null;
+  selected: number;
+  changed: number;
+  unchanged: number;
+  /** Alan başına değişecek ürün. */
+  fields: Partial<Record<keyof BulkEditSet, number>>;
+}
+export type ResetPart = 'PRICE' | 'AVAILABLE';
+export type BranchResetBody = BulkTarget & { businessId: string; branchIds: string[]; parts: ResetPart[]; reason?: string; expected?: number };
+export interface BranchResetResult {
+  /** Ürün × şube sayısı; kayıtta `expected` buna bakar. */
+  changed: number;
+  prices: number;
+  availability: number;
+  branches: { id: string; name: string; cells: number }[];
+  batchId: string | null;
+}
+export interface BranchResetBatch {
+  id: string;
+  reason: string | null;
+  createdByName: string | null;
+  createdAt: string;
+  items: number;
+  prices: number;
+  availability: number;
+}
+export interface BranchResetUndo {
+  prices: number;
+  availability: number;
+  skipped: string[];
+}
+
+const BRANCH_RESET_INVALIDATE = [...POS_MENU_INVALIDATE, 'pos-branch-reset', 'pos-price-history'];
+export const useBulkEditPreview = () => useAccountMutation((api, v: BulkEditBody) => api.post<BulkEditResult>('/pos/menu/items/bulk-edit/preview', v), []);
+/** `pos6`: istasyon ekranlarının okuduğu yönlendirmeler. */
+export const useBulkEdit = () => useAccountMutation((api, v: BulkEditBody) => api.post<BulkEditResult>('/pos/menu/items/bulk-edit', v), [...POS_MENU_INVALIDATE, 'pos-option-groups', 'pos6']);
+export const useBranchResetPreview = () => useAccountMutation((api, v: BranchResetBody) => api.post<BranchResetResult>('/pos/menu/items/branch-reset/preview', v), []);
+export const useBranchReset = () => useAccountMutation((api, v: BranchResetBody) => api.post<BranchResetResult>('/pos/menu/items/branch-reset', v), BRANCH_RESET_INVALIDATE);
+export const useLastBranchReset = (businessId: string, enabled: boolean) =>
+  useAccountQuery<{ batch: BranchResetBatch | null }>('pos-branch-reset', `/pos/menu/branch-resets/last${financeQs({ businessId })}`, enabled, [businessId]);
+export const useUndoBranchReset = () => useAccountMutation((api, id: string) => api.post<BranchResetUndo>(`/pos/menu/branch-resets/${id}/undo`, {}), BRANCH_RESET_INVALIDATE);
+/** Ön izlemeden sonra katalog değişmiş; hiçbir şey yazılmadı, yeniden onay istenir. */
+export const isStale = (error: unknown) => error instanceof ApiError && error.code === 'POS_BULK_STALE';
 
 /** "3 ürün seçildi" */
 export const selectedText = (n: number) => translate('{n} ürün seçildi', { n: n.toLocaleString(currentLocale()) });

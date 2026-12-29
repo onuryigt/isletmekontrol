@@ -34,9 +34,14 @@ import { offlinePolicyOf } from './offline/runtime';
 import { canReadSnapshot, classifyPosError, newOpId, type PosApi } from './posApi';
 import { SaleScreen } from './SaleScreen';
 import { RoleScreen } from './StatusScreens';
+import { ReservationSeat } from './ReservationSeat';
+import { guestMode, type TableInfo } from './guestMix';
 import { GuestDialog, TicketChooser } from './TableDialogs';
 import { FloorStockOut } from './FloorStockOut';
+import { printRequest } from './printRequest';
 import { LanguageScope, useLanguage } from './terminalLanguage';
+import { GiftDesk } from './payment/GiftDesk';
+import { WasteDialog } from './WasteDialog';
 import type { Count } from './drawer/types';
 import { Drawer, type DrawerView } from './drawer/Drawer';
 import { TerminalTools, type Destination } from './TerminalTools';
@@ -62,6 +67,7 @@ export function TerminalApp({
   live,
   onFatal,
   onLock,
+  onPinRestoreNotice,
   onDayEnd,
   idleMs,
   retryDelays,
@@ -73,6 +79,7 @@ export function TerminalApp({
   live: LiveHub;
   onFatal(err: unknown): boolean;
   onLock(): void;
+  onPinRestoreNotice?(message: string): void;
   onDayEnd(request: Promise<Count>, staffEnded?: boolean, recheck?: () => Promise<unknown>): Promise<void>;
   /** Testler için hareketsizlik süresi; verilmezse terminal ayarı. */
   idleMs?: number;
@@ -169,7 +176,14 @@ export function TerminalApp({
   const [opening, setOpening] = useState<{ table: FloorTable; area: FloorArea } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(() => route === HISTORY_SCREEN);
   const opsFatal = useCallback((err: unknown) => onFatal(err), [onFatal]);
-  const opsState = useTerminalOps(api, live, opsFatal, membershipId, historyOpen || (tableSales && view.kind === 'floor'));
+  const currency = menus.quick.pkg?.terminal.currency ?? home.terminal.currency;
+  const opsState = useTerminalOps(api, live, opsFatal, membershipId, true, currency);
+  const canHistory = opsState.ops?.can.viewClosedTickets === true;
+  const allowDates = opsState.ops?.can.viewPastTickets === true;
+  const historyScope = [membershipId, allowDates, opsState.ops?.can.viewAllTickets === true].join(':');
+  // Adresle ilk açılışta izin yanıtını bekle. Açık geçmişi değişen kapsama devretme.
+  const [openedScope, setOpenedScope] = useState<string | null>(null);
+  const historyVisible = historyOpen && canHistory && (openedScope === null || openedScope === historyScope);
   const floorOnly = tableSales && view.kind === 'floor' && online;
   const subscribeTickets = live.subscribe;
   const limitedTo = opsState.ops?.can.viewAllTickets === true ? undefined : membershipId;
@@ -201,6 +215,7 @@ export function TerminalApp({
   }, [api, floorOnly, limitedTo, subscribeTickets, onFatal, rt]);
   const [permission, setPermission] = useState<{ owner: string; access: CachedAccess }>();
   const owner = JSON.stringify([home.terminal.id, membershipId]);
+  const [sessionArea, setSessionArea] = useState<{ owner: string; id: string }>();
   useEffect(() => {
     let current = true;
     void rt.snapshots.cachedAccess(home.terminal.id, membershipId).then(access => {
@@ -223,6 +238,13 @@ export function TerminalApp({
   const askGuests = settings.askGuestCount || perGuest;
   const [openBusy, setOpenBusy] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
+  const [seating, setSeating] = useState<{ owner: string; table: FloorTable } | null>(null);
+  const currentSeat = seating && floorView?.areas.flatMap(a => a.tables).find(t => t.id === seating.table.id);
+  const canSeat = floorOnly && !!cfg.can?.reservation && !floor.cached && !floor.dayStatusStale &&
+    !!floorView && !floorView.dayClosed && !floor.error;
+  useEffect(() => {
+    if (!canSeat || seating?.owner !== owner) setSeating(null);
+  }, [canSeat, owner, seating]);
   const [chooserId, setChooser] = useState<string | null>(null);
   const chooser = chooserId ? floorView?.areas.flatMap(a => a.tables).find(t => t.id === chooserId) : undefined;
   useEffect(() => {
@@ -307,12 +329,13 @@ export function TerminalApp({
   }, [linkedTicket, tableSales, openTicket, rt]);
 
   const createTicket = useCallback(
-    async (table: FloorTable, v: { guestCount: number | null; customerName: string | null }) => {
+    async (table: FloorTable, v: TableInfo) => {
       setOpenBusy(true);
       setOpenError(null);
-      const opts = { tableId: table.id, ...(v.guestCount ? { guestCount: v.guestCount } : {}), ...(v.customerName ? { customerName: v.customerName } : {}) };
+      const opts = { tableId: table.id, ...(v.guests ? { guests: v.guests } : {}), ...(v.guestCount ? { guestCount: v.guestCount } : {}), ...(v.customerName ? { customerName: v.customerName } : {}) };
       // POS-10a: kesikken masa yerelde açılır (istemci kimliği + geçici numara), bağlantı gelince sunucuya gider.
       const openLocal = async () => {
+        if (v.guests && rt.hub.role !== 'none') throw new Error(tr('Bağlantı kesildi. Masayı toplam kişi sayısıyla yeniden açın.', 'Connection lost. Reopen the table using the guest total.'));
         const area = floor.floor?.areas.find((a) => a.tables.some((x) => x.id === table.id));
         const t = await rt.openLocal({ ...opts, tableName: table.name, areaName: area?.name ?? null });
         setOpening(null);
@@ -348,7 +371,7 @@ export function TerminalApp({
         setOpenBusy(false);
       }
     },
-    [api, floor, onFatal, rt, askGuests, settings.askCustomerName],
+    [api, floor, onFatal, rt, askGuests, settings.askCustomerName, tr],
   );
 
   const startTable = useCallback(
@@ -386,9 +409,12 @@ export function TerminalApp({
 
   // ---- D1-2: önceki adisyonlar (durumu adreste: ?ekran=onceki&bas=…&sayfa=…&adisyon=…) ----
   const [historyAction, setHistoryAction] = useState<ClosedAction | null>(null);
-  useIdleHold(historyOpen || !!opening || !!chooser || openBusy || (stockOpen && view.kind === 'floor' && !!cfg?.can?.stockOut));
+  const [historyRevision, setHistoryRevision] = useState(0);
+  useIdleHold(historyVisible || !!opening || !!chooser || openBusy || (stockOpen && view.kind === 'floor' && !!cfg?.can?.stockOut));
   const tz = home.terminal.timezone;
   const [hFilter, setHFilter] = useState<ReceiptFilter>(() => filterFromSearch(window.location.search, new Date(), tz));
+  // Tarih izni yoksa aralığı sunucu açık kasaya göre belirler.
+  const historyFilter = useMemo(() => allowDates ? hFilter : { ...hFilter, from: '', to: '' }, [allowDates, hFilter]);
   const [hDetail, setHDetail] = useState<string | null>(() => historyOpen ? new URLSearchParams(window.location.search).get('adisyon') : null);
   const [drawerView, setDrawerView] = useState<DrawerView | undefined>(() => {
     if (!canTakePayment(cfg.role)) return;
@@ -401,22 +427,35 @@ export function TerminalApp({
     : activeId ? 'adisyon'
     : view.kind === 'floor' ? (settings.startPage === 'TABLES' ? null : 'masalar')
     : tableSales && settings.startPage === 'TABLES' && !view.ticket ? 'hizli' : null;
+  useLayoutEffect(() => {
+    if (historyVisible) {
+      setOpenedScope(historyScope);
+    } else if (!historyOpen || openedScope !== null || !opsState.loading) {
+      setOpenedScope(null);
+      if (!historyOpen) return;
+      setHistoryOpen(false);
+      setHistoryAction(null);
+      setHDetail(null);
+      setHFilter(defaultFilter(new Date(), tz));
+    }
+  }, [historyVisible, historyScope, openedScope, historyOpen, opsState.loading, tz]);
   useEffect(() => {
     const { pathname, search, hash } = window.location;
-    const next = historyOpen ? filterToSearch(hFilter, search, { ekran: HISTORY_SCREEN, adisyon: hDetail }, new Date(), tz) : filterToSearch(defaultFilter(new Date(), tz), search, { ekran: pathname === '/satis' ? page : null, adisyon: pathname === '/satis' && page === 'adisyon' ? activeId : null }, new Date(), tz);
+    if (historyOpen && opsState.loading) return;
+    const next = historyVisible ? filterToSearch(historyFilter, search, { ekran: HISTORY_SCREEN, adisyon: hDetail }, new Date(), tz) : filterToSearch(defaultFilter(new Date(), tz), search, { ekran: pathname === '/satis' ? page : null, adisyon: pathname === '/satis' && page === 'adisyon' ? activeId : null }, new Date(), tz);
     if (next !== search) window.history.replaceState(window.history.state, '', `${pathname}${next}${hash}`);
-  }, [historyOpen, hFilter, hDetail, tz, page, activeId]);
+  }, [historyOpen, historyVisible, opsState.loading, historyFilter, hDetail, tz, page, activeId]);
   // Masa planından ya da doğrudan adresle açıldığında paket henüz önbellekte olmayabilir.
   const [methods, setMethods] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {
-    if (!historyOpen) return;
+    if (!historyVisible) return;
     let active = true;
     setMethods(readCachedPackage(home.terminal.id)?.paymentMethods ?? []);
     void api.menu().then(pkg => {
       if (active) setMethods(pkg.paymentMethods);
     }, err => { if (active) onFatal(err); });
     return () => { active = false; };
-  }, [historyOpen, home.terminal.id, api, onFatal]);
+  }, [historyVisible, home.terminal.id, api, onFatal]);
   const historyOptions = useMemo(
     () => ({
       staff: home.staff.map((x) => ({ membershipId: x.membershipId, name: x.name })),
@@ -450,14 +489,36 @@ export function TerminalApp({
   );
   const firstTool = useRef(destination === 'tasks' || destination === 'shift' ? destination : undefined);
   useEffect(() => { firstTool.current = undefined; }, []);
+  const [refundFor, setRefundFor] = useState<string>();
+  const allowLoose = settings.looseRefund && canTakePayment(cfg.role) && opsState.ops?.can.takePayment === true;
+  const [giftFor, setGiftFor] = useState<string>();
+  const giftEnabled = online && canTakePayment(cfg.role) && (opsState.ops?.can as { takePayment?: boolean } | undefined)?.takePayment === true &&
+    [menus.quick, menus.table].some(menu => menu.confirmed && menu.pkg?.paymentMethods.some(m =>
+      m.kind === 'ACCOUNT' && m.provider === 'GIFT_CARD' && !opsState.ops?.restrictedPaymentMethodIds?.includes(m.id)));
+  useEffect(() => { if (!giftEnabled) setGiftFor(undefined); }, [giftEnabled]);
+  const [wasteFor, setWasteFor] = useState<string>();
+  const wasteScope = home.terminal.id + ':' + membershipId;
   const shell = useMemo<PosShell>(
-    () => ({ deliveryShortcut: settings.deliveryShortcut, onDrawer: canTakePayment(cfg.role) ? setDrawerView : undefined, onHistory: () => setHistoryOpen(true), onHistorySearch: () => { setHFilter(searchFilter(new Date(), tz)); setHistoryOpen(true); }, canManage: !!cfg.can?.manage, status, bridgeName: cfg.bridge?.name ?? null }),
-    [cfg.role, cfg.can?.manage, status, cfg.bridge, settings.deliveryShortcut, tz],
+    () => ({
+      deliveryShortcut: settings.deliveryShortcut,
+      onLooseRefund: allowLoose ? () => setRefundFor(wasteScope) : undefined,
+      onGiftDesk: giftEnabled ? () => setGiftFor(wasteScope) : undefined,
+      onWaste: () => setWasteFor(wasteScope),
+      onDrawer: canTakePayment(cfg.role) ? setDrawerView : undefined,
+      onHistory: canHistory ? () => setHistoryOpen(true) : undefined,
+      onHistorySearch: canHistory ? () => {
+        setHFilter(allowDates ? searchFilter(new Date(), tz) : defaultFilter(new Date(), tz));
+        setHistoryOpen(true);
+      } : undefined,
+      canManage: !!cfg.can?.manage, status, bridgeName: cfg.bridge?.name ?? null,
+    }),
+    [allowLoose, giftEnabled, wasteScope, cfg.role, cfg.can?.manage, status, cfg.bridge, settings.deliveryShortcut, tz, canHistory, allowDates],
   );
 
   // POS-4b: masa planından taşıma/birleştirme (menü ve sürükle-bırak); yetkiler işlem ayarından.
   // POS-10a: kesikken `online` false: taşıma/birleştirme "İnternet gerekli" ile kapalı.
   const floorMoves = useFloorMoves({
+    currency: menus.table.pkg?.terminal.currency ?? home.terminal.currency,
     api,
     ops: opsState.ops,
     floor: floorView,
@@ -481,13 +542,13 @@ export function TerminalApp({
   if (window.location.pathname === '/satis/paket') {
     return <LanguageScope.Provider value={scope}><OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}>
       <Box sx={{ height: 'var(--rp-screen-height, 100dvh)', display: 'grid', gridTemplateRows: 'minmax(0,1fr) auto' }}>
-        <Box sx={{ overflow: 'auto' }}><DeliveryScreen api={api} onFatal={onFatal} onLock={onLock} membershipId={membershipId} courier={false} /></Box>
+        <Box sx={{ overflow: 'auto' }}><DeliveryScreen orderTypes={settings.orderTypes} api={api} onFatal={onFatal} onLock={onLock} membershipId={membershipId} courier={false} /></Box>
         <TerminalTools api={api} live={live} onFatal={onFatal} delivery onDelivery={() => undefined} onFloor={tableSales ? () => shellNav.go('/satis?ekran=masalar') : undefined} />
       </Box>
     </OskProvider></LanguageScope.Provider>;
   }
   if (window.location.pathname === '/m/kurye') {
-    return <OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}><DeliveryScreen api={api} onFatal={onFatal} onLock={onLock} membershipId={membershipId} courier={window.location.pathname === '/m/kurye'} /></OskProvider>;
+    return <OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}><DeliveryScreen orderTypes={settings.orderTypes} api={api} onFatal={onFatal} onLock={onLock} membershipId={membershipId} courier={window.location.pathname === '/m/kurye'} /></OskProvider>;
   }
 
   return (
@@ -495,8 +556,15 @@ export function TerminalApp({
     <PosShellContext.Provider value={shell}>
     <FiscalBoundary api={api} live={live}>
     <OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}>
-    <KitchenEvents api={api} settings={settings}>
+    <KitchenEvents api={api} settings={settings} currency={currency}>
       <InterruptedPayment rt={rt} terminalId={home.terminal.id} member={membershipId} />
+      {allowLoose && refundFor === wasteScope && <WasteDialog key={'refund:' + wasteScope} refund scope={wasteScope} api={api} settings={settings}
+        online={online} onFatal={onFatal} onClose={() => setRefundFor(undefined)}
+        onSearch={shell.onHistorySearch && (() => { setRefundFor(undefined); shell.onHistorySearch?.(); })} />}
+      {giftEnabled && giftFor === wasteScope && <GiftDesk key={wasteScope} terminal={home.terminal.id} cashier={membershipId}
+        api={api} currency={home.terminal.currency} onFatal={onFatal} close={() => setGiftFor(undefined)} />}
+      {wasteFor === wasteScope && <WasteDialog key={wasteScope} scope={wasteScope} api={api} settings={settings}
+        online={online} onFatal={onFatal} onClose={() => setWasteFor(undefined)} />}
       {drawerView && <Drawer openingPresets={settings.openingPresets} initial={drawerView} api={api} memberId={membershipId} dismiss={() => setDrawerView(undefined)} lock={onLock} onDayEnd={onDayEnd}/>}
       <VersionBanner minimum={home.minimumVersion} occupied={openBusy || (view.kind === 'sale' && occupied)} />
       {startShift && <Alert sx={{ position: 'fixed', zIndex: theme => theme.zIndex.modal - 1, top: 'var(--rp-demo-height, 0px)', right: 0 }} onClose={() => setStartShift(false)}
@@ -525,6 +593,11 @@ export function TerminalApp({
           {opsState.canRetry && <OpsRetry refresh={opsState.refresh} />}
           <PendingTickets.Provider value={pendingTickets}>
             <FloorScreen
+              key={owner}
+              sessionArea={sessionArea?.owner === owner ? sessionArea.id : undefined}
+              onAreaChange={id => setSessionArea({ owner, id })}
+              timeZone={tz}
+              reservationsCached={!online || !!floor.cached}
               floor={floorView}
               dayStatusStale={!online || floor.dayStatusStale}
               loading={floor.loading}
@@ -534,6 +607,7 @@ export function TerminalApp({
               membershipId={membershipId}
               onRetry={() => void floor.refresh()}
               onTable={onTable}
+              onSeat={canSeat ? table => setSeating({ owner, table }) : undefined}
               onTicket={(t: FloorTicket) => void openTicket(t)}
               onClean={(t) => void clean(t)}
               onQuick={settings.quickSales ? goQuick : undefined}
@@ -551,7 +625,7 @@ export function TerminalApp({
           <TerminalTools initialTool={firstTool.current} onFloor={goFloor} onPendingTickets={setPendingTickets} api={api} live={live} onFatal={onFatal} />
         </Box>
       ) : (
-        <SaleScreen menus={menus} initialTool={firstTool.current}
+        <SaleScreen floor={floorView} refreshFloor={floor.refresh} opsState={opsState} menus={menus} initialTool={firstTool.current}
           onOccupied={setOccupied}
           onTableTicket={setTableTicket}
           key={view.key}
@@ -567,11 +641,21 @@ export function TerminalApp({
           initialTicket={view.ticket}
           onFloor={tableSales ? goFloor : undefined}
           onFloorNotice={setNotice}
+          onPinRestoreNotice={onPinRestoreNotice}
         />
       )}
       </ServiceNotices>
+      {canSeat && seating?.owner === owner && seating.table.reservation && (
+        <ReservationSeat api={api.reservationSeat} tableId={seating.table.id} summary={seating.table.reservation}
+          hasVisibleTicket={!!currentSeat?.tickets.some(ticket => !ticket.hidden)}
+          current={currentSeat?.state === 'DIRTY' ? null : currentSeat?.reservation}
+          multi={settings.multiTicket} onFatal={onFatal}
+          onClose={() => { setSeating(null); void floor.refresh(); }}
+          onOpen={id => { setSeating(null); void floor.refresh(); void openTicket({ id }); }} />
+      )}
       {opening && (
         <GuestDialog
+          mode={rt.hub.role !== 'none' && !online ? 'OFF' : guestMode(settings)}
           open
           title={`${opening.area.name} · ${opening.table.name}`}
           askGuests={askGuests}
@@ -613,19 +697,18 @@ export function TerminalApp({
           </Alert>
         ) : undefined}
       </Snackbar>
-      <HistoryScreen
-        open={historyOpen}
-        filter={hFilter}
-        detailId={historyAction ? null : hDetail}
+      {/* Normal kapatmada bekleyen baskı korunur. Yetki değişirse eski içerik atılır. */}
+      {canHistory && <HistoryScreen
+        key={historyScope}
+        revision={historyRevision}
+        allowDates={allowDates}
+        open={historyVisible}
+        filter={historyFilter}
+        detailId={historyVisible && !historyAction ? hDetail : null}
         onAction={canTakePayment(cfg.role) ? setHistoryAction : undefined}
-        onReprint={async (id) => {
-          const res = await api.kitchenPost<{ noBridge: boolean; error: string | null }>('print/requests', {
-            kind: 'REPRINT_BILL', ticketId: id, clientRequestId: newOpId(),
-          });
-          if (res.noBridge) return tr('Yazıcı köprüsü yok. Fiş sırada bekliyor.', 'Receipt queued. Printer offline.');
-          if (res.error) throw new Error(res.error);
-          return tr('Fiş yazdırma kuyruğuna eklendi.', 'Receipt queued.');
-        }}
+        onReprint={id => printRequest(api, {
+          kind: 'REPRINT_BILL', ticketId: id, clientRequestId: newOpId(),
+        }, tr, tr('Fiş yazdırma kuyruğuna eklendi.', 'Receipt queued.'))}
         options={historyOptions}
         timeZone={tz}
         load={loadReceipts}
@@ -637,8 +720,8 @@ export function TerminalApp({
           setHDetail(null);
           setHFilter(defaultFilter(new Date(), tz));
         }}
-      />
-      {historyAction && (
+      />}
+      {historyVisible && historyAction && (
         <ClosedTicketAction
           action={historyAction}
           api={api}
@@ -646,8 +729,10 @@ export function TerminalApp({
           ops={opsState.ops}
           can={{ refund: historyAction.kind === 'refund', reopen: historyAction.kind === 'reopen' }}
           onClose={() => setHistoryAction(null)}
+          onRefunded={() => setHistoryRevision(n => n + 1)}
           notify={setNotice}
           onReopened={(ticket) => {
+            setHistoryAction(null);
             setHistoryOpen(false);
             setHDetail(null);
             // Sürmekte olan satışın kuyruğunu bırakma. Açılan adisyon Bekleyenler'den seçilebilir.

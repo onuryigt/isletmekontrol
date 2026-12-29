@@ -35,8 +35,14 @@ export class PanelReasonDto {
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 200) reasonNote?: string | null;
 }
 
+/** Onay verilirken ekranda duran adisyon sürümü; tutmazsa 409 TICKET_VERSION döner, hiçbir şey yazılmaz. */
+export class PanelRestorePaymentDto {
+  @IsOptional() @IsInt() @Min(0) expectedVersion?: number;
+}
+
 /** Alınmış ödemeyi silmek ya da iade etmek onay isterse başka yetkili PIN'iyle onaylar. */
 export class PanelVoidPaymentDto extends PanelReasonDto {
+  @IsOptional() @IsInt() @Min(0) expectedVersion?: number;
   @IsOptional() @IsObject() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
 }
 
@@ -156,8 +162,8 @@ export class PosPanelTicketsController {
   @Post('tickets/:id/payments/:paymentId/restore')
   @HttpCode(200)
   @RequirePermission('POS_PAYMENT_VOID')
-  restorePayment(@CurrentAccess() access: Access, @Id() id: string, @Id('paymentId') paymentId: string) {
-    return this.panel.restorePayment(access, id, paymentId);
+  restorePayment(@CurrentAccess() access: Access, @Id() id: string, @Id('paymentId') paymentId: string, @Body() dto: PanelRestorePaymentDto) {
+    return this.panel.restorePayment(access, id, paymentId, dto.expectedVersion);
   }
 
   @Post('tickets/:id/payments/:paymentId/return')

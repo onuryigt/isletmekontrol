@@ -241,16 +241,20 @@ export interface HubLease {
 }
 
 export interface HubTicket {
+  openedAt?: string;
   ownerMembershipId?: string | null;
   /** Bu adisyona sunucuda işlenmiş istemci komutları. */
   appliedOps?: string[];
   orderType?: string;
+  typeName?: string | null;
+  orderTypeExempt?: boolean;
   manualPromotion?: true;
   promotionsAt?: string;
   promotionIds?: string[];
   /** Yoksa ana kasanın net tutarı doğrulanamamıştır. */
   net?: number;
   remaining?: number;
+  clockIssue?: true;
   priceIncomplete?: true;
   subtotal?: number;
   discountTotal?: number;
@@ -323,6 +327,10 @@ export interface LockResponse extends HubEnvelope {
 }
 
 export interface HubStatus {
+  /** Açılmamış veya kapanmış hesaplar da dahil, ana kasa kuyruğundaki işlemler. */
+  unsettled?: { ticketId: string; opId: string }[];
+  orderTypes?: true;
+  customItems?: true;
   cloudReservations?: true;
   chargeNotice?: true;
   onlineNotice?: true;
@@ -405,18 +413,18 @@ function envelope(o: Obj) {
  * girmez; ana kasa bu kaydı basmaz, işareti olduğu gibi taşır.
  */
 const CMD_FIELDS: Partial<Record<TicketCommand['type'], readonly string[]>> = {
-  ADD_ITEM: ['measuredKg', 'menuItemId', 'barcode', 'quantity', 'options', 'components', 'note', 'units', 'unitPrice'],
+  ADD_ITEM: ['customItem', 'measuredKg', 'menuItemId', 'barcode', 'quantity', 'options', 'components', 'note', 'units', 'unitPrice'],
   UPDATE_LINE: ['lineId', 'quantity', 'options', 'components', 'note'],
   SET_NOTE: ['lineId', 'note'],
   SET_QUANTITY: ['measuredKg', 'lineId', 'quantity'],
   REMOVE_LINE: ['lineId'],
   SET_CUSTOMER: ['customer'],
   SET_TICKET_NOTE: ['ticketNote'],
-  SET_INFO: ['guestCount', 'customerName'],
+  SET_INFO: ['guestCount', 'customerName', 'typeName'],
   SET_STAGE: ['stage'],
   DISCARD: [],
   SEND: ['lineIds', 'holdCourses', 'localPrinted'],
-  PAY: ['paymentMethodId', 'amount', 'mode', 'tendered', 'tip', 'expectedRemaining', 'localPrinted', 'reserve', 'cloudPhase', 'cloudResult'],
+  PAY: ['paymentMethodId', 'note', 'amount', 'mode', 'tendered', 'tip', 'expectedRemaining', 'localPrinted', 'reserve', 'cloudPhase', 'cloudResult'],
 };
 
 /** Mutfak işareti (sunucudaki `LOCAL_PRINTED` biçiminin SEND'de anlamlı olan kısmı). */
@@ -432,8 +440,24 @@ function command(v: unknown, where: string): TicketCommand {
   // `ONLINE_ONLY` ile yanıtlar (istemci kayıt düşürmesin diye ayrı gerekçe).
   if (!fields) return { type: v.type } as TicketCommand;
   const o = obj(v, where, ['type', ...fields]);
+  if (v.type === 'ADD_ITEM' && o.customItem !== undefined) {
+    const item = obj(o.customItem, where + '.customItem', ['name', 'price', 'taxRateBp']);
+    const name = str(item, 'name', where)!;
+    const qty = o.quantity === undefined ? 1 : o.quantity;
+    if (['menuItemId', 'barcode', 'unitPrice', 'measuredKg', 'options', 'components', 'units'].some(k => o[k] !== undefined) ||
+        !name.trim() || [...name].length > 60 || /[\p{Cc}\p{Zl}\p{Zp}]|(?![\u200c\u200d])\p{Cf}/u.test(name) ||
+        !Number.isSafeInteger(item.price) || Number(item.price) < 1 || Number(item.price) > 100_000_000 ||
+        !Number.isSafeInteger(item.taxRateBp) || Number(item.taxRateBp) < 0 || Number(item.taxRateBp) > 10_000 ||
+        typeof qty !== 'number' || !(qty > 0 && qty <= 2500) || Math.round(qty * 1000) / 1000 !== qty ||
+        Math.round(Number(item.price) * Math.round(qty * 1000) / 1000) > 100_000_000) {
+      throw new Bad('HUB_BAD_REQUEST', where + '.customItem');
+    }
+  }
   if (v.type === 'PAY') {
     str(o, 'paymentMethodId', where, false);
+    if (o.note !== undefined && (typeof o.note !== 'string' || o.note.length > 140)) {
+      throw new Bad('HUB_BAD_REQUEST', where + '.note');
+    }
     for (const k of ['amount', 'tendered', 'tip', 'expectedRemaining']) optType(o, k, where, ['number']);
     optType(o, 'mode', where, ['string']);
     optType(o, 'reserve', where, ['boolean']);
@@ -476,7 +500,7 @@ function command(v: unknown, where: string): TicketCommand {
   }
   for (const k of ['lineId', 'menuItemId', 'barcode']) if (fields.includes(k)) str(o, k, where, k !== 'lineId');
   for (const k of ['quantity', 'measuredKg', 'unitPrice', 'guestCount']) optType(o, k, where, ['number'], k === 'guestCount');
-  for (const k of ['note', 'customer', 'ticketNote', 'customerName']) optType(o, k, where, ['string'], true);
+  for (const k of ['note', 'customer', 'ticketNote', 'customerName', 'typeName']) optType(o, k, where, ['string'], true);
   for (const k of ['options', 'components', 'units', 'lineIds']) optType(o, k, where, ['array']);
   optType(o, 'holdCourses', where, ['boolean']);
   if (o.localPrinted !== undefined) {

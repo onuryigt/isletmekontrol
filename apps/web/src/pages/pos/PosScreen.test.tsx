@@ -687,6 +687,27 @@ describe('satış ekranı (/satis)', () => {
   describe('seçenekler ve set menü (POS-2)', () => {
     const lastCmd = (server: ReturnType<typeof posServer>) => server.commands.at(-1)!.body;
 
+    it.each(['Latte', 'Öğle menüsü'])('güncel menüde %s seçenekleri, fiyat farkı ve toplam avro gösterir', async name => {
+      const server = posServer();
+      server.routes['GET /pos/menu/terminal'] = { ...basePkg, terminal: { ...basePkg.terminal, currency: 'EUR' } };
+      renderPos(server.routes, { signedIn: true });
+      await userEvent.click(await screen.findByRole('button', { name: new RegExp('^' + name + ', €') }));
+      const selectionDialog = await screen.findByRole('dialog', { name });
+      const dialog = within(selectionDialog);
+      if (name === 'Latte') {
+        await userEvent.click(dialog.getByRole('radio', { name: 'Yulaf sütü, +€12,00' }));
+        await userEvent.click(dialog.getByRole('radio', { name: 'Büyük, +€15,00' }));
+        expect(dialog.getByRole('button', { name: /^Ekle · €117,00/ })).toBeEnabled();
+      } else {
+        await userEvent.click(dialog.getByRole('radio', { name: 'Az pişmiş' }));
+        await userEvent.click(dialog.getByRole('button', { name: 'İleri' }));
+        await userEvent.click(dialog.getByRole('radio', { name: 'Tatlı' }));
+        await userEvent.click(dialog.getByRole('radio', { name: 'Sufle, +€30,00' }));
+        expect(selectionDialog).toHaveTextContent('€380,00');
+      }
+      expect(selectionDialog).not.toHaveTextContent('₺');
+    });
+
     it('seçenek penceresi: varsayılan porsiyon seçili, zorunlu grup Ekle\'yi kapatır, 1–9 ve Enter ile eklenir', async () => {
       const server = posServer();
       renderPos(server.routes, { signedIn: true });

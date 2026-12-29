@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { AuditTrailItem, SupportTicketDetail } from '../../api/phase54';
+import type { AuditChangeRow, AuditTrailItem, SupportTicketDetail } from '../../api/phase54';
 import type { MyAccess } from '../../api/types';
 import { notificationTarget } from '../../components/NotificationBell';
 import { auditEntityLink, auditFiltersFromSearch, auditFiltersToSearch, auditQuery, supportContext, supportLink } from '../../lib/phase54';
@@ -110,6 +110,50 @@ describe('işlem geçmişi', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Süzgeçleri temizle' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveAttribute('data-search', ''));
+  });
+
+  it('değişen alanların eski ve yeni değerini türüne göre yazar; uzun listeyi kapalı tutar', async () => {
+    const c = (over: Partial<AuditChangeRow>): AuditChangeRow => ({ field: 'price', label: 'Fiyat', kind: 'money', item: null, branchId: null, branchName: null, channel: null, from: null, to: null, fromText: null, toText: null, ...over });
+    renderApp('/panel/islem-gecmisi', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(owner()),
+        'GET /audit-trail/facets': { actions: [], actionGroups: [], entityTypes: [], actors: [] },
+        'GET /audit-trail': {
+          items: [
+            auditItem({
+              id: 'a1',
+              label: 'Fiyatlar değişti',
+              changes: [
+                c({ item: 'Çay', from: 2500, to: 2600 }),
+                c({ item: 'Çay', branchId: BRANCH_ID, branchName: 'Kadıköy', channel: 'GETIR', from: 3000, to: null }),
+                c({ field: 'discountRateBp', label: 'İndirim oranı', kind: 'rateBp', from: 1000, to: 1250 }),
+                c({ field: 'effectType', label: 'Etki', kind: 'code', from: 'PERCENT', to: 'AMOUNT', fromText: 'Yüzde', toText: 'Tutar' }),
+                c({ field: 'weekdays', label: 'Haftanın günleri', kind: 'list', from: [], to: [1, 7] }),
+                c({ field: 'gizemli', label: 'gizemli', kind: 'text', from: { a: 1 }, to: true }),
+              ],
+              changesTotal: 240,
+            }),
+            auditItem({ id: 'a2', label: 'Rol değişti', changes: [], changesTotal: 0 }),
+          ],
+          nextBefore: null,
+        },
+      },
+    });
+    const open = await screen.findByRole('button', { name: 'Değişiklikleri göster (240)' });
+    expect(screen.queryByText('₺26,00')).toBeNull();
+    await userEvent.click(open);
+    const rows = within(document.getElementById(open.getAttribute('aria-controls')!)!).getAllByRole('listitem').map((x) => x.textContent);
+    expect(rows).toEqual([
+      'Çay, Fiyat: eski değer ₺25,00 yeni değer ₺26,00',
+      'Çay · Kadıköy · Getir, Fiyat: eski değer ₺30,00 yeni değer Merkez fiyatı',
+      'İndirim oranı: eski değer %10 yeni değer %12,5',
+      'Etki: eski değer Yüzde yeni değer Tutar',
+      'Haftanın günleri: eski değer Boş yeni değer Pazartesi, Pazar',
+      'gizemli: eski değer Ayrıntılı değer yeni değer Evet',
+      've 234 satır daha',
+    ]);
+    expect(screen.getAllByRole('button', { name: /Değişiklikleri/ })).toHaveLength(1);
   });
 
   it('POS menüsünde klavye ayarları ve teslimat yönetimi aranabilir ve doğrudan açılır', () => {

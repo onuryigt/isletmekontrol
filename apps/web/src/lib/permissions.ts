@@ -42,6 +42,8 @@ export type PermissionKey =
   | 'DOC_ACK_MANAGE'
   | 'DOC_ACK_VIEW'
   | 'ANNOUNCEMENT_MANAGE'
+  | 'HQ_MESSAGE_VIEW'
+  | 'BRANCH_MESSAGE'
   | 'PERSONNEL_VIEW'
   | 'PERSONNEL_MANAGE'
   | 'PERSONNEL_SENSITIVE'
@@ -71,6 +73,9 @@ export type PermissionKey =
   | 'SUPPORT_CREATE'
   | 'LOYALTY_MANAGE'
   | 'LOYALTY_OPERATE'
+  | 'MOBILE_CONTENT'
+  | 'MOBILE_NOTIFY'
+  | 'MOBILE_PAYMENT'
   | 'API_MANAGE'
   | 'AI_USE'
   | 'AI_MANAGE'
@@ -92,7 +97,9 @@ export type PermissionKey =
   | 'POS_REPORTS_VIEW'
   | 'POS_CASH_DRAWER'
   | 'POS_TICKET_CANCEL'
-  | 'POS_REPRINT';
+  | 'POS_REPRINT'
+  | 'POS_RESERVATION'
+  | 'POS_GUEST_HISTORY';
 
 export const SCOPE_LABEL: Record<Scope, string> = {
   ACCOUNT: tx('Bütün hesap'),
@@ -106,6 +113,9 @@ export const SCOPE_ORDER: Scope[] = ['ACCOUNT', 'BUSINESS', 'BRANCH', 'OWN'];
 export function can(access: MyAccess | undefined | null, key: PermissionKey): boolean {
   return !!access?.permissions[key];
 }
+
+/** Müşteri uygulaması sayfasını açan izinler. */
+export const MOBILE_APP_PERMS: readonly PermissionKey[] = ['LOYALTY_MANAGE', 'MOBILE_CONTENT', 'MOBILE_NOTIFY', 'MOBILE_PAYMENT'];
 
 /** İzinlerden en az biri var mı? (ör. kasa kapanışını giren ya da onaylayan) */
 export function canAny(access: MyAccess | undefined | null, keys: readonly PermissionKey[]): boolean {
@@ -144,6 +154,7 @@ const MANAGEMENT: PermissionKey[] = [
   'DOC_ACK_MANAGE',
   'DOC_ACK_VIEW',
   'ANNOUNCEMENT_MANAGE',
+  'HQ_MESSAGE_VIEW',
   'PERSONNEL_VIEW',
   'PERSONNEL_MANAGE',
   'FINANCE_VIEW',
@@ -167,6 +178,9 @@ const MANAGEMENT: PermissionKey[] = [
   'PRODUCTION_MANAGE',
   'PRODUCTION_APPROVE',
   'LOYALTY_MANAGE',
+  'MOBILE_CONTENT',
+  'MOBILE_NOTIFY',
+  'MOBILE_PAYMENT',
   'API_MANAGE',
   'AUDIT_VIEW',
   'POS_MANAGE',

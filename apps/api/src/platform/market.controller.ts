@@ -9,7 +9,7 @@ import { assertCurrentTariff, marketTariff, validateRenewalAmounts, type Tariff 
 import { quote, type PricingConfig } from '../billing/pricing';
 import { PrismaService } from '../db/prisma.service';
 import { MARKET_INTEGRATIONS, MARKET_VERSION, marketRequirements } from '../modules/market';
-import { MODULE_KEYS, MODULES, moduleCategoryLabel, isModuleKey } from '../modules/modules';
+import { MODULE_KEYS, MODULES, moduleCategoryLabel, isModuleKey, isStandardModule } from '../modules/modules';
 import { CurrentPlatformAdmin, PlatformOnly, type PlatformActor } from './decorators';
 import { platformAudit } from './platform-audit';
 
@@ -20,7 +20,7 @@ class MarketItem {
   @IsString() @Length(1, 80) key!: string;
   @IsBoolean() open!: boolean;
   @ValidateIf((_, value) => value !== null)
-  @IsInt() @Min(1) @Max(maxPrice) monthlyKurus!: number | null;
+  @IsInt() @Min(0) @Max(maxPrice) monthlyKurus!: number | null;
 }
 
 class PublishMarket {
@@ -48,7 +48,8 @@ function catalog({ pricing, closed, revision, updatedAt }: Tariff) {
     items: [
       ...MODULES.map(({ key, label, category, description, requires }) => ({
         kind: 'module', key, label, description, requires, category: moduleCategoryLabel(category),
-        status: 'available', version: MARKET_VERSION, open: !closed.includes(key), monthlyKurus: modulePricesKurus[key],
+        status: 'available', version: MARKET_VERSION, standard: isStandardModule(key),
+        open: isStandardModule(key) || !closed.includes(key), monthlyKurus: isStandardModule(key) ? 0 : modulePricesKurus[key],
       })),
       ...MARKET_INTEGRATIONS.map(({ key, label, category, description, status, version }) => ({
         kind: 'integration', key, label, category, description, status, version,
@@ -85,6 +86,13 @@ export class PlatformMarketController {
       if (!item) throw new BadRequestException('Katalog eksik veya yinelenen ürün var. Sayfayı yenileyin.');
       if (isModuleKey(key)) {
         if (item.monthlyKurus === null) throw new BadRequestException('Modül fiyatı gerekli.');
+        // Standart modül temel ücrete dahildir: ne fiyatı olur ne satışı kapanır.
+        if (isStandardModule(key)) {
+          if (item.monthlyKurus !== 0 || !item.open) throw new BadRequestException('Standart abonelikteki modülün ayrı fiyatı olmaz ve satışı kapatılamaz.');
+          modulePricesKurus[key] = 0;
+          continue;
+        }
+        if (item.monthlyKurus < 1) throw new BadRequestException('Ek modülün fiyatı sıfır olamaz.');
         modulePricesKurus[key] = item.monthlyKurus;
       } else if (item.monthlyKurus !== null) {
         throw new BadRequestException('Entegrasyonlar bağlı oldukları modüle dahildir.');

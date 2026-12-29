@@ -45,6 +45,7 @@ export type ReportQuery = {
   to?: string;
   memberId?: string;
   terminalId?: string;
+  areaId?: string;
 };
 export type ReportSection = 'SUMMARY' | 'PRODUCTS' | 'COURIERS';
 export type Selection = { categories: string[]; options: boolean };

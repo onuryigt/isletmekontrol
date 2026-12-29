@@ -1,4 +1,4 @@
-import { openShares, saleItemsByLine, taxLabelOf, ticketToSale } from './mirror';
+import { uncollectedShares, openShares, saleItemsByLine, taxLabelOf, ticketToSale } from './mirror';
 import { vatOf } from './money';
 import { priceTicket } from './pricing';
 import { allocateOpen } from './split';
@@ -154,9 +154,31 @@ describe('POS-5 ödemelerin satış kaydı', () => {
     expect(full.items.map((i) => [i.name, i.treat, i.grossTotal, i.discountName])).toEqual([['Kebap', true, 30_000, 'Ödenmez'], ['Tatlı', true, 10_000, 'Ödenmez']]);
     const part = ticketToSale(ticket, lines, [pay({ amount: 20_000 }), pay({ kind: 'UNPAID', name: 'Ödenmez', amount: 20_000, allocation: [{ lineId: 'a', amount: 15_000 }, { lineId: 'b', amount: 5_000 }] })], null, pricing);
     expect(part.total).toBe(20_000);
-    expect(part.items.map((i) => [i.name, i.total, i.discountName])).toEqual([['Kebap', 15_000, 'Ödenmez'], ['Tatlı', 5_000, 'Ödenmez']]);
+    expect(part.items.map((i) => [i.name, i.total, i.treatPart, i.discountTotal, i.discountName])).toEqual([['Kebap', 15_000, 15_000, 0, 'Ödenmez'], ['Tatlı', 5_000, 5_000, 0, 'Ödenmez']]);
+    // Fiş özeti ile kalem dökümü aynı ikramı ve indirimi söyler.
+    expect(part).toMatchObject({ treatTotal: 20_000, discountTotal: 0 });
+    expect(part.discountName ?? null).toBeNull();
     expect(part.items.reduce((a, i) => a + i.total, 0)).toBe(part.total);
     expect(part.payments).toEqual([expect.objectContaining({ method: 'CASH', amount: 20_000 })]);
+  });
+
+  it('indirimli adisyon tamamen ödenmez kapanınca indirim ikramın içinde bir kez sayılır; kalemlerle fiş özeti tutar', () => {
+    const lines = [line({ id: 'a', unitPrice: 30_000, quantity: 1 }), line({ id: 'b', name: 'Tatlı', unitPrice: 10_000, quantity: 1 })];
+    const pricing = priceTicket(lines.map((l) => ({ ...l, id: l.id!, parentLineId: null })), { discountType: 'PERCENT', discountValue: 1000 });
+    const full = ticketToSale({ ...ticket, discountName: 'Komşu' }, lines, [pay({ kind: 'UNPAID', name: 'Ödenmez', amount: 36_000, allocation: [{ lineId: 'a', amount: 27_000 }, { lineId: 'b', amount: 9_000 }] })], null, pricing);
+    expect(full).toMatchObject({ total: 0, treatTotal: 40_000, discountTotal: 0 });
+    expect(full.discountName ?? null).toBeNull();
+    // Yalnız biri ödenmez: ödenen kalemin indirimi kalır.
+    const part = ticketToSale({ ...ticket, discountName: 'Komşu' }, lines, [pay({ kind: 'UNPAID', name: 'Ödenmez', amount: 27_000, allocation: [{ lineId: 'a', amount: 27_000 }] }), pay({ amount: 9_000 })], null, pricing);
+    expect(part).toMatchObject({ total: 9_000, treatTotal: 30_000, discountTotal: 1_000, discountName: 'Komşu' });
+    expect(part.items.reduce((n, i) => n + (i.discountTotal ?? 0), 0)).toBe(part.discountTotal);
+  });
+
+  it('ödenmeze düşen servis ücreti ikram sayılmaz: ikram, ürünlerin liste değeridir', () => {
+    const lines = [line({ id: 'a', unitPrice: 10_000, quantity: 1 })];
+    const pricing = priceTicket([{ ...lines[0], id: 'a', parentLineId: null }], { serviceChargeType: 'PERCENT', serviceChargeValue: 1000 });
+    const s = ticketToSale(ticket, lines, [pay({ kind: 'UNPAID', name: 'Ödenmez', amount: 11_000, allocation: [{ lineId: 'a', amount: 10_000 }, { lineId: 'SERVICE', amount: 1_000 }] })], null, pricing);
+    expect(s).toMatchObject({ total: 0, taxTotal: 0, serviceCharge: 0, treatTotal: 10_000, discountTotal: 0 });
   });
 
   it('sadakat ödemesi kaleme "Sadakat" indirimi olarak yansır, fiş indirimi artar; silinmiş sadakat ödemesi yansımaz', () => {
@@ -182,7 +204,7 @@ it.each(['UNPAID', 'STAFF_POINTS'] as const)('kupon adı, %s ikramı, sadakat pa
     { ...base, kind: 'CASH', name: 'Nakit', amount: 6600 },
   ], null, pricing);
   expect(sale).toMatchObject({ total: 6600, taxTotal: 600, discountTotal: 2200, discountName: 'Örnek kupon', discountReason: 'Promosyon', treatTotal: 2200, tipTotal: 73 });
-  expect(sale.items[0].total).toBe(sale.total);
+  expect(sale.items[0]).toMatchObject({ total: 6600, grossTotal: 11000, discountTotal: 2200, treatPart: 2200, discountName: 'Sadakat' });
   expect(sale.payments).toEqual([expect.objectContaining({ amount: 6600 })]);
 });
 
@@ -286,6 +308,11 @@ describe('kalemlere yansıyan ödemelerin kalan tutara dağılması', () => {
       special += cut.length;
       expect(sale.total).toBe(pricing.total - cut.reduce((a, p) => a + p.amount, 0));
       expect(sale.items.reduce((a, i) => a + i.total, 0) + (sale.serviceCharge ?? 0)).toBe(sale.total);
+      // İkram ve indirim: fiş özeti ile kalem dökümü aynı; servis ücretinin puanla ödenen payı yalnız fişte.
+      expect(sale.items.reduce((a, i) => a + (i.treat ? i.grossTotal! : (i.treatPart ?? 0)), 0)).toBe(sale.treatTotal);
+      const servicePoints = uncollectedShares(lines, pays, pricing).get('SERVICE')?.points ?? 0;
+      expect(sale.items.reduce((a, i) => a + (i.discountTotal ?? 0), 0) + servicePoints).toBe(sale.discountTotal);
+      for (const i of sale.items) if (!i.treat && i.grossTotal != null) expect(i.total + (i.discountTotal ?? 0) + (i.treatPart ?? 0)).toBe(i.grossTotal);
       expect(sale.items.every((i) => i.total >= 0) && (sale.serviceCharge ?? 0) >= 0).toBe(true);
       if (!pricing.serviceCharge) expect(sale.taxTotal).toBe(sale.items.reduce((a, i) => a + vatOf(i.total, i.taxRateBp!), 0));
       if (sale.total === 0) expect(sale.taxTotal).toBe(0);
@@ -294,4 +321,24 @@ describe('kalemlere yansıyan ödemelerin kalan tutara dağılması', () => {
     }
     expect(special).toBeGreaterThan(1500);
   });
+});
+
+it('zayi, satışta düşülecek satırları taşır: menünün bileşenleri ve satış satırı olan ekler; rapor satırı tek kalır', () => {
+  const root = { quantity: 2, removedAt: closed, removeKind: 'WASTE' };
+  const rows = [
+    line({ ...root, id: 'set', kind: 'SET', name: 'Menü', productKey: 'p:set', unitPrice: 4000 }),
+    line({ ...root, id: 'b', parentLineId: 'set', kind: 'COMPONENT', name: 'Kebap', productKey: 'p:kebap', portionMilli: 1500, unitPrice: 0 }),
+    line({ ...root, id: 'ek', parentLineId: 'b', kind: 'OPTION', asSaleLine: true, name: 'Ekmek', productKey: 'p:ekmek', unitPrice: 500 }),
+    line({ ...root, id: 'sessiz', parentLineId: 'b', kind: 'OPTION', asSaleLine: false, name: 'Acılı', productKey: 'p:acili', unitPrice: 0 }),
+  ];
+  const [row, ...rest] = ticketToSale(ticket, rows, [], null).removedItems!;
+  expect(rest).toEqual([]);
+  expect(row).toMatchObject({ name: 'Menü', quantity: 2, total: 9000 });
+  expect(row.parts).toEqual([
+    { name: 'Kebap', productKey: 'p:kebap', quantity: 2, portionMilli: 1500 },
+    { name: 'Ekmek', productKey: 'p:ekmek', quantity: 2 },
+  ]);
+  // İçeriği kendisi olan ürün ayrıntı taşımaz; iptal stok düşmez.
+  expect(ticketToSale(ticket, [line({ ...root, id: 'tek' })], [], null).removedItems![0].parts).toBeUndefined();
+  expect(ticketToSale(ticket, rows.map((r) => ({ ...r, removeKind: 'VOID' })), [], null).removedItems![0].parts).toBeUndefined();
 });

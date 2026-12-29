@@ -10,7 +10,7 @@ import { HubLink } from '../offline/hub/link';
 import { createPosDb } from '../offline/idb';
 import { ITEM_CAY, ITEM_TOST, type Json, pkg } from '../offlineTestKit';
 import {
-  ANA, adisyon, ayir, bekle, bekleyeniAc, gonder, IKINCI, istek, karar, kes, kesinKayit, type Kasa, nakitPenceresi,
+  ANA, adisyon, anaKasayaBaglananaKadar, ayir, bekle, bekleyeniAc, gonder, IKINCI, istek, karar, kes, kesinKayit, type Kasa, nakitPenceresi,
   odemeler, onayla, ozet, type Sahne, sahne, tutarYaz, UCUNCU, uyarilar, vazgec,
 } from '../twoTillTestKit';
 
@@ -313,19 +313,6 @@ describe('internet varken açılmış hesap', () => {
   const INDIRIM = { total: 6500, remaining: 6500, discount: { amount: 1000, type: 'AMOUNT', value: 1000, reason: null } };
   const SERVIS = { total: 8250, remaining: 8250, serviceChargeTotal: 750 };
 
-  async function anaKasayaBaglananaKadar(kesinti: () => Promise<void>) {
-    const durum = vi.spyOn(HubLink.prototype, 'snapshot');
-    try {
-      await kesinti();
-      await waitFor(() => {
-        const ikinci = durum.mock.contexts.find((kasa): kasa is HubLink => kasa instanceof HubLink && kasa.role === 'client');
-        expect(ikinci?.route).toBe('hub');
-      }, UZUN);
-    } finally {
-      durum.mockRestore();
-    }
-  }
-
   it('indirimli hesapta yol değişene kadar para almaz, bağlantı gelince yalnız yeni onayla net tutarı alır', async () => {
     s = await sahne({ ikinci: true });
     const id = await buluttaAc(INDIRIM);
@@ -366,8 +353,7 @@ describe('internet varken açılmış hesap', () => {
   it('ana kasa adisyonu tanımıyorsa başka kasanın eklediği ürün eski tutarla kapatılamaz', async () => {
     s = await sahne({ ikinci: true });
     const id = await buluttaAc({}, false);
-    await kes(s);
-    await bekle(1_000);
+    await anaKasayaBaglananaKadar(() => kes(s));
     const ek = istek(id, UCUNCU, { tutar: 1, kalan: 1 });
     ek.entry.cmd = { type: 'ADD_ITEM', menuItemId: ITEM_CAY, quantity: 1 };
     expect(y((await gonder(s, ek)).body)).toBe('accepted');

@@ -5,7 +5,9 @@ import {
   Button,
   Card,
   CardContent,
+  Checkbox,
   Chip,
+  FormControlLabel,
   Grid,
   MenuItem,
   Stack,
@@ -27,7 +29,9 @@ import { StatTile } from '../../../components/ui';
 import { saveBlob } from '../../../lib/download';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { MERKEZ_INVALIDATE, monthRange, previousMonth, type StatementLine, statementCsv, todayLocal, useBalances, useStatement } from '../../../lib/franchiseOffice';
+import { parseKurus } from '../../../lib/partyRelations';
 import { useAccountMutation } from '../../../lib/queries';
+import { CaseFiles } from '../finance/CaseFiles';
 import { ReasonDialog } from '../finance/ledgerCommon';
 import { t } from '../../../i18n';
 
@@ -48,9 +52,26 @@ export function StatementTab() {
   const s = q.data;
   const [voiding, setVoiding] = useState<StatementLine | null>(null);
   const [note, setNote] = useState('');
+  const [balance, setBalance] = useState('');
+  const [wrong, setWrong] = useState<string[]>([]);
+  // Başka şubeye ya da döneme geçince yarım kalan itiraz taşınmaz.
+  const period = `${branchId}|${from}|${to}`;
+  const [formOf, setFormOf] = useState(period);
+  if (formOf !== period) {
+    setFormOf(period);
+    setNote('');
+    setBalance('');
+    setWrong([]);
+  }
   const voidM = useAccountMutation((api, v: { id: string; reason: string }) => api.post(`/franchise-office/entries/${v.id}/void`, { reason: v.reason }), MERKEZ_INVALIDATE);
-  const answer = useAccountMutation((api, v: { status: 'CONFIRMED' | 'DISPUTED' }) => api.put(`/franchise-office/branches/${branchId}/statement/answer`, { from, to, status: v.status, note: note || null }), MERKEZ_INVALIDATE);
+  const rich = !!s?.acceptsReportedBalance;
+  const reported = balance.trim() ? parseKurus(balance) : null;
+  const badBalance = !!balance.trim() && reported === null;
+  const answer = useAccountMutation((api, v: { status: 'CONFIRMED' | 'DISPUTED' }) => api.put(`/franchise-office/branches/${branchId}/statement/answer`, { from, to, status: v.status, note: note.trim() || null, ...(rich && v.status === 'DISPUTED' ? { reportedBalance: reported, entryIds: wrong } : {}) }), MERKEZ_INVALIDATE);
   const lines = s?.lines ?? [];
+  const marking = rich && !!s?.canAnswer;
+  const toggle = (id: string) => setWrong((x) => (x.includes(id) ? x.filter((i) => i !== id) : [...x, id]));
+  const markBox = (l: StatementLine) => <Checkbox checked={wrong.includes(l.id)} onChange={() => toggle(l.id)} slotProps={{ input: { 'aria-label': t('{description} hatalı', { description: l.description }) } }} />;
 
   return (
     <Stack spacing={2}>
@@ -100,12 +121,14 @@ export function StatementTab() {
           subtitle: `${fmtDate(l.date)} · ${l.kindLabel}`,
           amount: l.debit ? fmtMoney(l.debit) : `−${fmtMoney(l.credit)}`,
           tone: l.voided ? 'error' : undefined,
-          badge: l.voided ? <Chip size="small" color="error" label={t('İptal|durum')} /> : undefined,
+          badge: l.voided ? <Chip size="small" color="error" label={t('İptal|durum')} /> : l.disputed ? <Chip size="small" color="warning" label={t('Şube itiraz etti')} /> : undefined,
           fields: [l.reference ? { label: t('Belge'), value: l.reference } : null, { label: t('Bakiye'), value: l.balance === null ? '—' : fmtMoney(l.balance) }, { label: t('Yazan'), value: l.createdByName }, l.voidReason ? { label: t('İptal nedeni'), value: l.voidReason } : null],
           actions: s?.canManage && !l.voided && l.kind !== 'FEE_BILL' ? (
             <Button size="small" color="error" onClick={() => setVoiding(l)} aria-label={t('{description} hareketini iptal et', { description: l.description })}>
               {t('İptal et')}
             </Button>
+          ) : marking && !l.voided ? (
+            <FormControlLabel control={markBox(l)} label={t('Bu satır hatalı')} />
           ) : undefined,
         })}
       >
@@ -120,7 +143,7 @@ export function StatementTab() {
                 <TableCell align="right">{t('Borç')}</TableCell>
                 <TableCell align="right">{t('Alacak')}</TableCell>
                 <TableCell align="right">{t('Bakiye')}</TableCell>
-                <TableCell />
+                <TableCell align="right">{marking ? t('Hatalı') : ''}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -143,12 +166,18 @@ export function StatementTab() {
                         {t('İptal:')}{' '}{l.voidReason}
                       </Typography>
                     )}
+                    {l.disputed && !l.voided && (
+                      <Typography variant="caption" display="block" color="warning.main">
+                        {t('Şube itiraz etti')}
+                      </Typography>
+                    )}
                   </TableCell>
                   <TableCell>{l.reference ?? ''}</TableCell>
                   <TableCell align="right">{l.debit ? fmtMoney(l.debit) : ''}</TableCell>
                   <TableCell align="right">{l.credit ? fmtMoney(l.credit) : ''}</TableCell>
                   <TableCell align="right">{l.balance === null ? '—' : fmtMoney(l.balance)}</TableCell>
                   <TableCell align="right">
+                    {marking && !l.voided && markBox(l)}
                     {s?.canManage && !l.voided && l.kind !== 'FEE_BILL' && (
                       <Button size="small" color="error" onClick={() => setVoiding(l)} aria-label={t('{description} hareketini iptal et', { description: l.description })}>
                         {t('İptal et')}
@@ -171,23 +200,48 @@ export function StatementTab() {
                   {s.ack.status === 'CONFIRMED' ? t('Onaylandı') : t('İtiraz edildi')} · {s.ack.userName} · {fmtDateTime(s.ack.at)} · {t('yanıttaki bakiye {tutar}', { tutar: fmtMoney(s.ack.closingBalance) })}
                   {s.ack.note ? ` · “${s.ack.note}”` : ''}
                   {s.ack.changed && ' · ' + t('Yanıttan sonra bakiye değişti; yeniden yanıt isteyin.')}
+                  {s.ack.reportedBalance != null && (
+                    <div>{t('Şubenin hesabındaki bakiye {tutar}, ekstreden farkı {fark}', { tutar: fmtMoney(s.ack.reportedBalance), fark: fmtMoney(s.ack.difference ?? 0) })}</div>
+                  )}
+                  {!!s.ack.entryIds?.length && <div>{t('{n} satır hatalı bulundu; ekstrede işaretli.', { n: s.ack.entryIds.length })}</div>}
                 </Alert>
               ) : (
                 <Typography variant="body2" color="text.secondary">
                   {t('Şube bu dönemin ekstresine henüz yanıt vermedi.')}
                 </Typography>
               )}
+              {rich && s.ack?.status === 'DISPUTED' && (s.canAnswer || !!s.ack.files?.length) && (
+                <CaseFiles files={s.ack.files ?? []} base={`/franchise-office/branches/${branchId}/statement/files`} uploadQuery={`?from=${from}&to=${to}`} canAdd={s.canAnswer} canRemove={false} invalidate={MERKEZ_INVALIDATE} />
+              )}
               {!s.canAnswer && (
                 <Typography variant="body2" color="text.secondary">
                   {t('Ekstreye şubenin kendi yetkilisi yanıt verir; merkez kullanıcısı şube adına onaylayamaz ya da itiraz edemez.')}
                 </Typography>
               )}
-              {s.canAnswer && <TextField size="small" label={t('Not (itirazda zorunlu)')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 1000 } }} />}
+              {marking && (
+                <>
+                  <Typography variant="body2" color="text.secondary">
+                    {t('İtiraz ederken hatalı satırları yukarıda işaretleyin, kendi hesabınızdaki bakiyeyi ya da nedenini yazın. Dosyayı itirazı kaydettikten sonra ekleyebilirsiniz.')}
+                  </Typography>
+                  <TextField
+                    size="small"
+                    label={t('Sizin hesabınızdaki bakiye (TL)')}
+                    value={balance}
+                    onChange={(e) => setBalance(e.target.value)}
+                    error={badBalance}
+                    helperText={badBalance ? t('Geçerli bir tutar yazın (ör. 250 ya da 99,90).') : reported !== null ? t('Ekstreden farkı {fark}', { fark: fmtMoney(reported - s.closing) }) : t('Merkez size borçluysa başına eksi koyun.')}
+                    sx={{ maxWidth: 360 }}
+                    slotProps={{ htmlInput: { inputMode: 'text' } }}
+                  />
+                  {wrong.length > 0 && <Typography variant="body2">{t('{n} satır hatalı işaretlendi', { n: wrong.length })}</Typography>}
+                </>
+              )}
+              {s.canAnswer && <TextField size="small" label={rich ? t('Not') : t('Not (itirazda zorunlu)')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 1000 } }} />}
               {s.canAnswer && <Stack direction="row" spacing={1}>
-                <Button variant="contained" color="success" disabled={answer.isPending} onClick={() => answer.mutate({ status: 'CONFIRMED' })}>
+                <Button variant="contained" color="success" disabled={answer.isPending || wrong.length > 0 || !!balance.trim()} onClick={() => answer.mutate({ status: 'CONFIRMED' })}>
                   {t('Ekstreyi onayla')}
                 </Button>
-                <Button variant="outlined" color="warning" disabled={answer.isPending || !note.trim()} onClick={() => answer.mutate({ status: 'DISPUTED' })}>
+                <Button variant="outlined" color="warning" disabled={answer.isPending || badBalance || !(note.trim() || (rich && (reported !== null || wrong.length > 0)))} onClick={() => answer.mutate({ status: 'DISPUTED' }, { onSuccess: () => { setNote(''); setBalance(''); setWrong([]); } })}>
                   {t('İtiraz et')}
                 </Button>
               </Stack>}

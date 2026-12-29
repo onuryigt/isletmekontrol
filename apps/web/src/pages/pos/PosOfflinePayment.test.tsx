@@ -1,3 +1,5 @@
+import { scanBarcode } from '../../test/scanBarcode';
+import { SyncEngine } from './offline/sync';
 import { openBasketTools } from './ticketPanelTestTools';
 /**
  * POS-10b: çevrimdışı nakit ödeme (docs/pos-cevrimdisi.md §8, §14, §15):
@@ -5,11 +7,14 @@ import { openBasketTools } from './ticketPanelTestTools';
  * yöntemlerin "İnternet gerekli" ile kapalı kalması, yanıtı kaybolan ödemenin
  * tek satır olarak kalması ve ödeme çakışma ekranı (kasa farkı).
  */
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { HubLink } from './offline/hub/link';
+import { kasaUygulamasi, yazdirmaPaketi } from './kesintiKorumaKit';
+import { saveKit } from './offline/localPrint';
 import { Snapshots } from './offline/snapshots';
 import { ITEM_CAY, ITEM_TOST, offlineServer, pkg, renderPos, terminalOps } from './offlineTestKit';
 
@@ -21,7 +26,75 @@ afterEach(() => {
 const indicator = (re: RegExp, timeout?: number) => screen.findByRole('button', { name: re }, timeout ? { timeout } : undefined);
 const wait = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
 
+it('satış saati geçince açık kalan karttan kesintide bile sipariş yazılmaz', async ({ onTestFinished }) => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => { vi.useRealTimers(); });
+  vi.setSystemTime(new Date('2026-12-28T20:00:00Z'));
+  const srv = offlineServer({ replay: true });
+  const send = srv.fetchImpl;
+  srv.fetchImpl = async (input, init) => {
+    if (String(input).includes('/pos/menu/terminal')) return Response.json({
+      ...pkg, items: pkg.items.map(item => ({
+        ...item, saleWindow: { days: [1], from: item.id === ITEM_CAY ? '22:00' : '08:00', to: item.id === ITEM_CAY ? '02:00' : '11:00' },
+      })),
+    });
+    return send(input, init);
+  };
+  renderPos(srv, { signedIn: true });
+  const tea = await screen.findByRole('button', { name: /^Çay, ₺/ });
+  expect(tea).toBeEnabled();
+  expect(screen.getByRole('button', { name: /^Tost, ₺/ })).toBeDisabled();
+  const spy = vi.spyOn(SyncEngine.prototype, 'submit');
+  onTestFinished(() => { spy.mockRestore(); });
+  srv.net.down = true;
+  vi.setSystemTime(new Date('2026-12-28T23:00:00Z'));
+  fireEvent.click(tea);
+  await screen.findByText(/Çay · Satış saati dışında · 22:00–02:00/);
+  expect(spy).not.toHaveBeenCalled();
+  act(() => { window.dispatchEvent(new Event('offline')); });
+  await indicator(/^Bağlantı: Çevrimdışı/);
+  scanBarcode('1112223334');
+  await screen.findByText(/Barkodun satış saatini/);
+  expect(spy).not.toHaveBeenCalled();
+});
+
 describe('çevrimdışı nakit ödeme (POS-10b)', () => {
+  it('açılış yazılırken ikinci ürün adisyonun önüne geçmez', async () => {
+    const srv = offlineServer({ replay: true });
+    renderPos(srv, { signedIn: true });
+    const tea = await screen.findByRole('button', { name: /^Çay, ₺/ });
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const submit = SyncEngine.prototype.submit;
+    const order: string[] = [];
+    let opening = false;
+    const spy = vi.spyOn(SyncEngine.prototype, 'submit').mockImplementation(async function (this: SyncEngine, entry) {
+      if (entry.kind === 'OPEN') {
+        opening = true;
+        await gate;
+      }
+      order.push(entry.cmd?.type ?? entry.kind);
+      return submit.call(this, entry);
+    });
+    try {
+      srv.net.down = true;
+      await userEvent.click(tea);
+      await waitFor(() => expect(opening).toBe(true));
+      await userEvent.click(screen.getByRole('button', { name: /^Tost, ₺/ }));
+      await act(async () => { release(); });
+      await waitFor(() => expect(order).toHaveLength(3));
+      expect(order).toEqual(['OPEN', 'ADD_ITEM', 'ADD_ITEM']);
+      await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺75,00'));
+      srv.net.down = false;
+      await waitFor(() => expect(srv.applied.filter(c => c.type === 'ADD_ITEM')).toHaveLength(2));
+      expect(srv.tickets.size).toBe(1);
+      expect([...srv.tickets.values()][0].total).toBe(7500);
+    } finally {
+      release();
+      spy.mockRestore();
+    }
+  });
+
   it.each(['yanıt', 'kesinti'])('kapanan satış ekranı geç gelen listeyle kasadaki kopyaya dokunmaz (%s)', async kind => {
     const srv = offlineServer({ ticketOwner: 'm-ayse', replay: true, allowCash: true, drawerOpen: true });
     const send = srv.fetchImpl;
@@ -256,10 +329,18 @@ describe('çevrimdışı nakit ödeme (POS-10b)', () => {
     expect(srv.applied.some((c) => c.type === 'ADD_ITEM' && c.menuItemId === ITEM_CAY)).toBe(true);
   });
 
-  it('ödeme çakışması: kesinti sırasında adisyona başka cihazdan ürün eklendiyse alınan nakit "bu adisyona işle" ile işlenir, adisyon açık kalır', async () => {
+  it.each([['TRY', '₺'], ['EUR', '€']])('ödeme çakışması (%s): kesinti sırasında adisyona başka cihazdan ürün eklendiyse alınan nakit "bu adisyona işle" ile işlenir, adisyon açık kalır', async (currency, symbol) => {
     const srv = offlineServer({ replay: true });
+    const send = srv.fetchImpl;
+    srv.fetchImpl = async (input, init) => {
+      const result = await send(input, init);
+      if (result.ok && String(input).includes('/pos/menu/terminal')) {
+        return Response.json({ ...pkg, terminal: { ...pkg.terminal, currency } });
+      }
+      return result;
+    };
     renderPos(srv, { signedIn: true });
-    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
+    await userEvent.click(await screen.findByRole('button', { name: new RegExp(`^Çay, ${symbol}`) }));
     await waitFor(() => expect(srv.applied).toHaveLength(1));
     const first = [...srv.tickets.values()][0];
 
@@ -274,8 +355,9 @@ describe('çevrimdışı nakit ödeme (POS-10b)', () => {
     srv.net.down = false;
     await userEvent.click(await screen.findByRole('button', { name: 'Çakışmayı aç' }, { timeout: 5000 }));
     const conflict = await screen.findByRole('dialog', { name: /^Çakışma/ });
-    expect(within(conflict).getByText(/sunucuda kalan ₺75,00, bu cihazda ₺15,00 görünüyordu/)).toBeInTheDocument();
-    await userEvent.click(within(conflict).getByRole('button', { name: /^Alınan ₺15,00 nakdi bu adisyona işle/ }));
+    if (currency === 'EUR') expect(conflict).not.toHaveTextContent('₺');
+    expect(within(conflict).getByText(new RegExp(`sunucuda kalan ${symbol}75,00, bu cihazda ${symbol}15,00 görünüyordu`))).toBeInTheDocument();
+    await userEvent.click(within(conflict).getByRole('button', { name: new RegExp(`^Alınan ${symbol}15,00 nakdi bu adisyona işle`) }));
     const confirm = within(conflict).queryByRole('button', { name: /onayla/ });
     if (confirm) await userEvent.click(confirm);
     await waitFor(() => expect(srv.paymentsByOp.size).toBe(1));
@@ -425,3 +507,117 @@ it('kalıcı depolama açılmadığında kesinti ödemesini önce sorar ve yaln�
     await waitFor(() => expect(srv.paymentsByOp.size).toBe(1));
   } finally { confirm.mockRestore(); }
 });
+
+it('kesintide zorunlu tür seçimi önceki fiyatı korur ve nakdi tekrar istemez', async ({ onTestFinished }) => {
+  const srv = offlineServer({
+    replay: true, allowCash: true, drawerOpen: true, layout: 'AUTO',
+    priceForType: (id, type) => id === ITEM_CAY && type === 'Üye' ? 1100 : undefined,
+  });
+  const send = srv.fetchImpl;
+  srv.fetchImpl = async (input, init) => {
+    const response = await send(input, init);
+    const path = new URL(String(input), 'http://test.local').pathname;
+    if (path.endsWith('/pos/terminal')) {
+      const home = await response.json();
+      Object.assign(home.settings.settings, { orderTypes: ['Üye'], orderTypeRequired: true });
+      return Response.json(home);
+    }
+    if (path.endsWith('/pos/menu/terminal')) return Response.json({ ...pkg, typePrices: [
+      { name: 'Üyeler', orderTypes: ['Üye'], prices: [{ target: 'item:' + ITEM_CAY, price: 1100 }] },
+    ] });
+    return response;
+  };
+  renderPos(srv, { signedIn: true });
+  const tea = await screen.findByRole('button', { name: /^Çay, ₺15,00/ });
+  const till = kasaUygulamasi();
+  onTestFinished(till.kapat);
+  saveKit({
+    ...yazdirmaPaketi,
+    settings: { printOnCloseQuick: true },
+    rules: [{ id: 'r1', event: 'CLOSE_QUICK', channels: [], target: 'BILL_PRINTER', copies: 1, enabled: true }],
+    billPrinterId: yazdirmaPaketi.printers[0].id,
+    paymentDrawer: true,
+    methods: [{ id: pkg.paymentMethods[0].id, name: 'Nakit', openDrawer: true, printReceipt: true }],
+  });
+  srv.net.down = true;
+  await userEvent.click(tea);
+  await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 2 işlem/);
+  await userEvent.keyboard('{F8}');
+  const choice = await screen.findByRole('dialog', { name: 'Sipariş türü' });
+  await userEvent.click(within(choice).getByRole('button', { name: 'Üye' }));
+  await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 3 işlem/);
+  expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺15,00');
+  await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺11,00/ }));
+  await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 4 işlem/);
+  expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺26,00');
+  await userEvent.click(screen.getByRole('button', { name: 'Nakit ile öde' }));
+  const cash = await screen.findByRole('dialog', { name: 'Nakit ile ödeme' });
+  await userEvent.click(within(cash).getByRole('button', { name: '₺100,00 alındı' }));
+  expect(within(cash).getByLabelText('Para üstü')).toHaveTextContent('₺74,00');
+  await userEvent.click(within(cash).getByRole('button', { name: /Ödemeyi al/ }));
+  const paid = await screen.findByRole('dialog', { name: 'Ödeme alındı' });
+  expect(within(paid).getByLabelText('Verilecek para üstü')).toHaveTextContent('₺74,00');
+  expect(within(paid).getByText(/Kapandı \(kuyrukta\)/)).toBeInTheDocument();
+  expect(srv.applied).toHaveLength(0);
+
+  srv.loseResponses = () => srv.paymentsByOp.size === 1;
+  srv.net.down = false;
+  await waitFor(() => expect(srv.paymentsByOp.size).toBe(1));
+  await waitFor(() => expect(srv.net.down).toBe(true));
+  srv.loseResponses = () => false;
+  srv.net.down = false;
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^Bağlantı: .*kuyrukta/ })).not.toBeInTheDocument());
+  expect(srv.applied.map(c => c.type)).toEqual(['ADD_ITEM', 'SET_INFO', 'ADD_ITEM', 'PAY']);
+  expect(srv.tickets.size).toBe(1);
+  const ticket = [...srv.tickets.values()][0];
+  expect(ticket.lines.map(line => line.unitPrice)).toEqual([1500, 1100]);
+  // Yanıt kaybolsa bile tek müşteri fişi ve tek çekmece açılışı.
+  expect(till.isler).toMatchObject([{ kind: 'RECEIPT', document: { openDrawer: true } }]);
+  expect(srv.applied.find(c => c.type === 'PAY')?.localPrinted).toEqual(
+    expect.arrayContaining([till.isler[0].printer.id + ':RECEIPT', 'DRAWER']),
+  );
+  const rows = till.isler[0].document!.lines.map(line => 'text' in line ? line.text?.trim().replace(/\s+/g, ' ') : '');
+  expect(rows.filter(row => row?.includes('Çay'))).toEqual(['1 x Çay 15,00 15,00', '1 x Çay 11,00 11,00']);
+  expect(rows).toEqual(expect.arrayContaining([
+    'GENEL TOPLAM ₺26,00', 'KALAN TUTAR ₺0,00', 'Nakit 26,00', 'Verilen 100,00', 'Para üstü 74,00',
+    '%10 23,64 2,36 26,00',
+  ]));
+  expect(ticket.status).toBe('PAID');
+  expect(ticket.payments).toMatchObject([{ amount: 2600, tendered: 10000, change: 7400 }]);
+}, 30_000);
+
+it.each(['F8', 'dokunma'])('eski ana kasa türü desteklemezse kesintide bilinen tutar tür zorunlu olsa da ödenir (%s)', async method => {
+  const srv = offlineServer({ replay: true, allowCash: true, drawerOpen: true, layout: 'AUTO' });
+  const send = srv.fetchImpl;
+  srv.fetchImpl = async (input, init) => {
+    const response = await send(input, init);
+    if (!String(input).endsWith('/pos/terminal')) return response;
+    const home = await response.json();
+    Object.assign(home.settings.settings, { orderTypes: ['Üye'], orderTypeRequired: true });
+    return Response.json(home);
+  };
+  const role = vi.spyOn(HubLink.prototype, 'role', 'get').mockReturnValue('client');
+  try {
+    renderPos(srv, { signedIn: true });
+    const tea = await screen.findByRole('button', { name: /^Çay, ₺15,00/ });
+    srv.net.down = true;
+    await userEvent.click(tea);
+    await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 2 işlem/);
+    const selector = screen.getByRole('combobox', { name: 'Sipariş türü' });
+    expect(selector).toBeDisabled();
+    expect(selector).toHaveAccessibleDescription(/Ana kasa/);
+    await userEvent.selectOptions(selector, 'Üye');
+    await userEvent.click(tea);
+    await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 3 işlem/);
+    expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺30,00');
+    if (method === 'F8') await userEvent.keyboard('{F8}');
+    else await userEvent.click(screen.getByRole('button', { name: 'Nakit ile öde' }));
+    const cash = await screen.findByRole('dialog', { name: 'Nakit ile ödeme' });
+    await userEvent.click(within(cash).getByRole('button', { name: /^Ödemeyi al/ }));
+    const paid = await screen.findByRole('dialog', { name: 'Ödeme alındı' });
+    expect(within(paid).getByText(/Kapandı \(kuyrukta\)/)).toBeInTheDocument();
+    expect(srv.applied).toHaveLength(0);
+  } finally {
+    role.mockRestore();
+  }
+}, 30_000);

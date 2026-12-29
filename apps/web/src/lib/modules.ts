@@ -8,7 +8,7 @@ import type { MyAccess } from '../api/types';
 import type { PermissionKey } from './permissions';
 import { tx } from '../i18n';
 
-export type ModuleKey = 'SALES' | 'BONUS' | 'POS_HUB' | 'FINANCE' | 'STOCK' | 'API_ACCESS' | 'LOYALTY' | 'AI' | 'POS';
+export type ModuleKey = 'SALES' | 'BONUS' | 'POS_HUB' | 'FINANCE' | 'STOCK' | 'API_ACCESS' | 'LOYALTY' | 'AI' | 'POS' | 'QR' | 'CHANNELS' | 'RESERVATION';
 
 export const MODULE_LABEL: Record<ModuleKey, string> = {
   SALES: 'Satış ve kasa',
@@ -20,7 +20,17 @@ export const MODULE_LABEL: Record<ModuleKey, string> = {
   API_ACCESS: "Veri API'si ve dış bağlantılar",
   AI: 'Yapay zekâ asistanı',
   POS: 'Satış ekranı',
+  QR: tx('QR menü ve kiosk'),
+  CHANNELS: tx('Yemek platformları'),
+  RESERVATION: tx('Rezervasyon'),
 };
+
+/** Standart abonelikte gelen modüller; ek modül olarak satılmaz. */
+export const STANDARD_MODULES: readonly ModuleKey[] = ['SALES', 'POS'];
+
+/** Bu modül standart aboneliğin parçası mı? Eski sunucu işaret göndermezse anahtardan bilinir. */
+export const isStandardModule = (m: { key: string; standard?: boolean }) =>
+  m.standard ?? (STANDARD_MODULES as readonly string[]).includes(m.key);
 
 const MODULE_OF: Partial<Record<PermissionKey, ModuleKey>> = {
   SALES_VIEW: 'SALES',
@@ -49,6 +59,9 @@ const MODULE_OF: Partial<Record<PermissionKey, ModuleKey>> = {
   STOCK_REQUEST: 'STOCK',
   LOYALTY_MANAGE: 'LOYALTY',
   LOYALTY_OPERATE: 'LOYALTY',
+  MOBILE_CONTENT: 'LOYALTY',
+  MOBILE_NOTIFY: 'LOYALTY',
+  MOBILE_PAYMENT: 'LOYALTY',
   API_MANAGE: 'API_ACCESS',
   AI_USE: 'AI',
   AI_MANAGE: 'AI',
@@ -61,6 +74,8 @@ const MODULE_OF: Partial<Record<PermissionKey, ModuleKey>> = {
   POS_ASSIGN_WAITER: 'POS',
   POS_TICKET_CANCEL: 'POS',
   POS_REPRINT: 'POS',
+  POS_RESERVATION: 'RESERVATION',
+  POS_GUEST_HISTORY: 'RESERVATION',
 };
 
 export const MODULES_PATH = '/panel/ayarlar/moduller';

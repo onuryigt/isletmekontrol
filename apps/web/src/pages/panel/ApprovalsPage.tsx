@@ -273,7 +273,7 @@ function DecideDialog({ item, decision, onClose }: { item: ApprovalItem; decisio
   const [minutes, setMinutes] = useState(item.minutes ? String(item.minutes) : '');
   const [note, setNote] = useState('');
   const changed = adjustable && Number(minutes) !== item.minutes;
-  const noteRequired = (!approve && NOTE_ON_REJECT.includes(item.tab)) || (changed && item.tab === 'overtime');
+  const noteRequired = (!approve && (NOTE_ON_REJECT.includes(item.tab) || !!item.rejectReasonRequired)) || (changed && item.tab === 'overtime');
   const m = useAccountMutation(
     (api) =>
       api.post('/approvals/decide', {
@@ -354,7 +354,7 @@ function BulkDialog({ tab, decision, items, onClose }: { tab: ApprovalTab; decis
   const approve = decision === 'APPROVED';
   const [note, setNote] = useState('');
   const [result, setResult] = useState<ApprovalBulkResult | null>(null);
-  const noteRequired = !approve && NOTE_ON_REJECT.includes(tab);
+  const noteRequired = !approve && (NOTE_ON_REJECT.includes(tab) || items.some((i) => i.rejectReasonRequired));
   const m = useAccountMutation((api) => api.post<ApprovalBulkResult>('/approvals/bulk', { tab, ids: items.map((i) => i.id), decision, note: note.trim() || undefined }), APPROVAL_KEYS);
   const name = (id: string) => items.find((i) => i.id === id)?.personName ?? '';
   return (

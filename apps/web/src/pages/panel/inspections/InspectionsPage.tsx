@@ -36,6 +36,7 @@ import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components
 import { StatTile } from '../../../components/ui';
 import { fmtDate, fmtDateTime } from '../../../lib/format';
 import {
+  APPEAL_BADGE,
   INSPECTION_INVALIDATE,
   inspectionPath,
   inspectionQs,
@@ -74,6 +75,7 @@ const TABS = [
   { key: 'OPEN', label: tx('Açık') },
   { key: 'OVERDUE', label: tx('Geciken') },
   { key: 'COMPLETED', label: tx('Tamamlanan') },
+  { key: 'itiraz', label: tx('İtiraz bekleyen') },
   { key: 'CANCELLED', label: tx('İptal edilen') },
   { key: 'arsiv', label: tx('Arşiv') },
 ] as const;
@@ -192,22 +194,24 @@ export function InspectionsPage() {
   const [page, setPage] = usePage();
   const [sort, toggleSort] = useSort(SORT_KEYS, { key: 'day', dir: 'desc' });
   const [adding, setAdding] = useState(false);
-  const openTab = tab === 'OPEN' || tab === 'OVERDUE';
+  const m = meta.data;
+  const appealTab = tab === 'itiraz';
+  // Açık, geciken ve itirazı bekleyen denetimler günden bağımsız listelenir.
+  const openTab = tab === 'OPEN' || tab === 'OVERDUE' || appealTab;
   const archived = tab === 'arsiv';
   const filter = {
-    status: archived ? undefined : tab || undefined,
+    status: archived || appealTab ? undefined : tab || undefined,
     archived: archived || undefined,
     branchId: branchId || undefined,
     formId: formId || undefined,
-    result: result || undefined,
+    result: result && result !== 'appealed' ? result : undefined,
+    appeal: appealTab ? 'PENDING' : result === 'appealed' ? 'ANY' : undefined,
     q: q.trim() || undefined,
-    // Açık ve geciken denetimler günden bağımsız listelenir (ileri tarihliler dahil).
     from: openTab ? undefined : range.from,
     to: openTab ? undefined : range.to,
   };
   const list = useInspections({ ...filter, page });
   const data = list.data;
-  const m = meta.data;
   const rows = data ? sortRows(data.items, sort, sortValue) : [];
   const filtered = !!(branchId || formId || result || q.trim());
   const canCreate = !!m && m.branches.some((b) => b.canManage || b.canStart);
@@ -227,7 +231,7 @@ export function InspectionsPage() {
       />
       <InspectionTabs meta={m} />
       <Tabs value={TABS.some((t) => t.key === tab) ? tab : ''} onChange={(_, v: string) => setTab(v)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2 }} aria-label={translate('Denetim durumu')}>
-        {TABS.map((t) => (
+        {TABS.filter((t) => t.key !== 'itiraz' || m?.acceptsAppeals || appealTab).map((t) => (
           <Tab key={t.key} value={t.key} label={t.key === 'OVERDUE' && data && !archived && tab !== 'OVERDUE' && data.totals.overdue ? `${translate(t.label)} (${data.totals.overdue})` : translate(t.label)} />
         ))}
       </Tabs>
@@ -247,6 +251,7 @@ export function InspectionsPage() {
           <MenuItem value="passed">{translate('Geçen')}</MenuItem>
           <MenuItem value="failed">{translate('Kalan|denetim')}</MenuItem>
           <MenuItem value="critical">{translate('Kritik uygunsuzluklu')}</MenuItem>
+          {(m?.acceptsAppeals || result === 'appealed') && <MenuItem value="appealed">{translate('İtiraz edilen')}</MenuItem>}
         </TextField>
         <SearchField value={q} onChange={setQ} placeholder={translate('Form, şube ya da not')} />
         {!openTab && <RangeFields range={range} onRange={setRange} today={today} />}
@@ -353,6 +358,11 @@ export function InspectionsPage() {
                         <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{r.completedByName ?? r.auditorName ?? translate('Atanmadı')}</TableCell>
                         <TableCell>
                           <ResultBadge row={r} />
+                          {r.appealStatus && (
+                            <Typography variant="caption" color="text.secondary" display="block">
+                              {translate(APPEAL_BADGE[r.appealStatus].label)}
+                            </Typography>
+                          )}
                         </TableCell>
                         <TableCell align="right" sx={numCell}>
                           {r.status === 'COMPLETED' ? pctText(r.scorePct) : r.status === 'IN_PROGRESS' ? <Typography variant="caption">{translate('{puan} (anlık)', { puan: pctText(r.scorePct) })}</Typography> : '–'}

@@ -13,7 +13,7 @@
  * Bahçe bölümleri, masalar ve krokide kasa/kapı; ilk şubeye bir el terminali.
  *
  * POS-4: indirim türleri (Öğrenci, Personel, Sadık müşteri), izinli indirim
- * oranları, masada otomatik %10 servis ücreti, onay kuralları (iptal ve
+ * oranları, onay kuralları (iptal ve
  * zayi 250 ₺ üstü, adisyon iptali her zaman), Vardiya Sorumlusu rolüne limit.
  */
 
@@ -38,7 +38,7 @@ const PALETTE = ['#1F5FBF', '#0F7A2E', '#B42318', '#8A5300', '#6D28D9', '#0E7490
 
 export async function seedDemoPos(ctx: DemoPosContext) {
   const { call, owner, businessId } = ctx;
-  await call(owner, 'PUT', '/modules/POS', { enabled: true });
+  for (const key of ['POS', 'QR', 'CHANNELS', 'RESERVATION']) await call(owner, 'PUT', `/modules/${key}`, { enabled: true });
   const opts = await call<{ soldProducts: { productKey: string; name: string; category: string | null; lastPrice: number }[] }>(owner, 'GET', `/pos/menu/link-options?businessId=${businessId}`);
   const byCategory = new Map<string, typeof opts.soldProducts>();
   for (const p of opts.soldProducts.slice(0, 60)) {
@@ -150,7 +150,7 @@ async function seedDemoFloor(ctx: DemoPosContext): Promise<string> {
   return `${tables} masa, 2 terminal profili`;
 }
 
-/** POS-4 demo: indirim türleri, servis ücreti, onay kuralları, rol limiti, açıklama zorunluluğu. */
+/** POS-4 demo: indirim türleri, onay kuralları, rol limiti, açıklama zorunluluğu. */
 async function seedDemoOps(ctx: DemoPosContext): Promise<string> {
   const { call, owner, businessId } = ctx;
   for (const d of [
@@ -160,7 +160,7 @@ async function seedDemoOps(ctx: DemoPosContext): Promise<string> {
   ]) {
     await call(owner, 'POST', '/pos/ops/discounts', { businessId, ...d });
   }
-  await call(owner, 'PUT', '/pos/ops/policy', { businessId, serviceChargeType: 'PERCENT', serviceChargeValue: 1000, serviceChargeAuto: true, serviceChargeOrderTypes: ['DINE_IN'], allowedDiscountRates: [5, 10, 15, 20], onlyDefinedDiscounts: false });
+  await call(owner, 'PUT', '/pos/ops/policy', { businessId, serviceChargeType: 'NONE', serviceChargeValue: 0, serviceChargeAuto: false, serviceChargeOrderTypes: [], allowedDiscountRates: [5, 10, 15, 20], onlyDefinedDiscounts: false });
   // Etkin kurallardan önce demo sahibine PIN tanımla. Sahibi panelden kendi PIN'ini seçebilir.
   let pin: string;
   do { pin = String(randomInt(100_000, 1_000_000)); } while (pinProblem(pin));
@@ -193,7 +193,7 @@ async function seedDemoOps(ctx: DemoPosContext): Promise<string> {
   if (!drinks.length) throw new Error('Örnek menüde içecek kategorisi bulunamadı.');
   await call(owner, 'POST', '/pos/ops/promotions', { businessId, name: 'Happy hour', description: 'Hafta içi 17:00–19:00 içeceklerde %20', priority: 10, categoryIds: drinks, weekdays: [1, 2, 3, 4, 5], dailyStart: '17:00', dailyEnd: '19:00', effectType: 'PERCENT', effectValue: 2000 });
   await call(owner, 'POST', '/pos/ops/promotions', { businessId, name: 'İçecekte 3 al 2 öde', priority: 5, categoryIds: drinks, effectType: 'BUY_X_PAY_Y', buyQty: 3, payQty: 2, active: false });
-  return '3 indirim türü, 2 promosyon, servis ücreti ve onay kuralları';
+  return '3 indirim türü, 2 promosyon ve onay kuralları';
 }
 
 /** POS-5 demo: yemek kartı sağlayıcıları, mobil ödeme, ödenmez, cari, personel puanı, ödeme onay kuralları. */

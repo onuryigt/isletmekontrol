@@ -75,7 +75,7 @@ describe('maliyet yalnız stok değeri yetkisiyle görünür', () => {
     A = await signup(app, 'Maliyetli Lokanta');
     for (const m of ['POS', 'STOCK']) await api(A).put(`/modules/${m}`).send({ enabled: true }).expect(200);
     secondBranch = (await api(A).post('/branches').send({ businessId: A.businessId, name: 'Kadıköy' }).expect(201)).body.id;
-    const base = ['SALES_VIEW', 'POS_MANAGE', 'POS_REPORTS_VIEW', 'POS_SELL', 'POS_VIEW_ALL_TICKETS', 'POS_TREAT', 'POS_TAKE_PAYMENT', 'POS_REOPEN'].map((permission) => ({ permission, scope: 'BUSINESS' }));
+    const base = ['SALES_VIEW', 'POS_MANAGE', 'POS_REPORTS_VIEW', 'POS_SELL', 'POS_VIEW_ALL_TICKETS', 'POS_VIEW_CLOSED_TICKETS', 'POS_VIEW_PAST_TICKETS', 'POS_TREAT', 'POS_TAKE_PAYMENT', 'POS_REOPEN'].map((permission) => ({ permission, scope: 'BUSINESS' }));
     const role = (name: string, extra: object[]) => api(A).post('/roles').send({ name, permissions: [...base, ...extra] }).expect(201);
     await role('Satışçı', []);
     await role('Kısmi stok', [{ permission: 'STOCK_VIEW', scope: 'BRANCH' }]);

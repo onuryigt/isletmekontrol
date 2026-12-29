@@ -176,6 +176,17 @@ export async function apiModul(yol) { process.env.JWT_SECRET = apiOrtami().JWT_S
 export async function anaDon(an) { kaymaYaz((Date.parse(an) - Date.now()) / 1000); await new Promise((r) => setTimeout(r, 1300)); }
 export const ornekVar = () => existsSync(join(IS, 'ornek-an')) && existsSync(join(IS, 'pg/d/postmaster.pid'));
 
+/** Resimdeki toplam, altındaki ürünlerle tutmalı: hiçbir adisyonda servis ücreti kalmaz (30.01.2026 yönetmeliği). */
+export async function servisUcretiYok() {
+  const { Client } = apiGerek('pg');
+  const c = new Client({ connectionString: SAHIP_DB.split('?')[0] });
+  await c.connect();
+  const { rows: [r] } = await c.query('SELECT count(*)::int AS hepsi, count(*) FILTER (WHERE service_charge_total <> 0)::int AS ucretli FROM pos_tickets');
+  await c.end();
+  if (!r.hepsi || r.ucretli) throw new Error(`${r.hepsi} adisyonun ${r.ucretli} tanesinde servis ücreti var; resimler çekilmedi`);
+  de(`${r.hepsi} adisyonun hiçbirinde servis ücreti yok`);
+}
+
 async function kopyala(kaynak, hedef) {
   const { Client } = apiGerek('pg');
   const c = new Client({ connectionString: SAHIP_DB.split('?')[0].replace('/cekim', '/postgres') });

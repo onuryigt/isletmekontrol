@@ -17,6 +17,8 @@ export class MenuSampleImportDto {
   @IsUUID() businessId!: string;
   @IsIn(SAMPLE_SECTORS) sector!: SampleSector;
   @IsBoolean() dryRun!: boolean;
+  /** Onayın kimliği: yanıtı kaybolan istek aynı kimlikle yinelenince ilk eklemenin sonucu döner. */
+  @IsOptional() @IsUUID() clientRequestId?: string;
   /** Seçilen ürünler; verilmezse örneğin tamamı. */
   @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @ArrayUnique((i: MenuSampleItemDto) => i?.key) @ValidateNested({ each: true }) @Type(() => MenuSampleItemDto) items?: MenuSampleItemDto[];
 }

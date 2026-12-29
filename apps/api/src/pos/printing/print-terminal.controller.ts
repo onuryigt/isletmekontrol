@@ -41,7 +41,7 @@ export class PosPrintTerminalController {
     return this.print.kit(ctx);
   }
 
-  /** İdempotent yazdırma isteği (`clientRequestId`): hesap fişi, deneme, mesaj, mutfak fişini yeniden bas. */
+  /** İdempotent yazdırma isteği (`clientRequestId`): hesap fişi, ödeme fişi, deneme, mesaj, mutfak fişini yeniden bas. */
   @Post('print/requests')
   @HttpCode(200)
   async request(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Body() dto: PrintRequestDto) {
@@ -84,6 +84,7 @@ export class PosPrintTerminalController {
     const ctx = await this.auth.staff(authorization, session, { write: true });
     return this.drawer.openForPayment(ctx, dto.ticketId, dto.paymentMethodId, {
       clientRequestId: dto.clientRequestId,
+      paymentId: dto.paymentId,
     });
   }
 

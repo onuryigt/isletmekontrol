@@ -21,6 +21,8 @@ describe('Demo satış ekranı', () => {
       if (path === '/pos/ops?businessId=işletme') return { policy } as T;
       if (path === '/pos/ops/policy') {
         if (policy) expect(body).toMatchObject({ ...policy, accountsEnabled: true, tipDistribution: 'WAITER' });
+        // Lokantada servis ücreti alınamaz; örnek işletme de göstermez.
+        expect(body).toMatchObject({ serviceChargeType: 'NONE', serviceChargeAuto: false });
         policy = body;
       }
       if (path === '/pos/me/pin') {

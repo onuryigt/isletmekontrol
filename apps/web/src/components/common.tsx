@@ -27,11 +27,13 @@ export function ErrorAlert({ error, onRetry }: { error: unknown; onRetry?: () =>
   const qc = useContext(QueryClientContext);
   if (!error) return null;
   if (isMixedCurrency(error)) return <MixedCurrencyNotice error={error} />;
+  // Personelin gözünden bakarken yazan ya da kişiye özel uçlar kapalıdır; bu bir arıza değildir, yeniden denemek açmaz.
+  const closed = error instanceof ApiError && error.code === 'MEMBER_VIEW_READ_ONLY';
   const failed = onRetry ? [] : (qc?.getQueryCache().findAll({ predicate: (q) => q.state.error === error }) ?? []);
-  const retry = onRetry ?? (failed.length ? () => failed.forEach((q) => void qc!.refetchQueries({ queryKey: q.queryKey, exact: true })) : undefined);
+  const retry = closed ? undefined : onRetry ?? (failed.length ? () => failed.forEach((q) => void qc!.refetchQueries({ queryKey: q.queryKey, exact: true })) : undefined);
   return (
     <Alert
-      severity="error"
+      severity={closed ? 'info' : 'error'}
       sx={{ mb: 2, alignItems: 'center' }}
       action={
         retry && (

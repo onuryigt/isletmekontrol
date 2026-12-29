@@ -15,6 +15,7 @@ import type {
   OvertimeRow,
   PlanningRules,
   QuickShift,
+  QuickShiftSuggestions,
   ShiftList,
   StaffingGaps,
   StaffingRule,
@@ -95,6 +96,8 @@ export const useStations = (businessId?: string, archived = false, enabled = tru
   useAccountQuery<Station[]>('planning', `/planning/stations${qs({ businessId, archived: archivedFlag(archived) })}`, !!businessId && enabled, ['stations', businessId, archived]);
 export const useQuickShifts = (businessId?: string, archived = false, enabled = true) =>
   useAccountQuery<QuickShift[]>('planning', `/planning/quick-shifts${qs({ businessId, archived: archivedFlag(archived) })}`, !!businessId && enabled, ['quick-shifts', businessId, archived]);
+export const useQuickShiftSuggestions = (businessId: string, enabled = true) =>
+  useAccountQuery<QuickShiftSuggestions>('planning', `/planning/quick-shifts/suggestions${qs({ businessId })}`, !!businessId && enabled, ['quick-shift-suggestions', businessId]);
 export const useStaffingRules = (branchId?: string, archived = false, enabled = true) =>
   useAccountQuery<StaffingRule[]>('planning', `/planning/staffing-rules${qs({ branchId, archived: archivedFlag(archived) })}`, !!branchId && enabled, ['staffing-rules', branchId, archived]);
 export const usePlanningRules = (businessId?: string, enabled = true) =>

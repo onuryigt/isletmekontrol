@@ -118,7 +118,9 @@ export function useQuote(wallet: SetupWallet | undefined, feature: Feature, unit
     if (model.provider?.startsWith('custom')) charge.providerRevision = model.providerRevision;
     pending.add(key);
     setConsent(false);
-    return { charge, async finish() {
+    // Uzun menü parça parça okunur: her parça kendi kimliği ve kendi tutarıyla gider, toplamı onaylanan tutardır.
+    const part = (n: number): Charge => ({ ...charge, requestId: requestId(), expectedCredits: model.credits * n });
+    return { charge, part, async finish() {
       try {
         // The server settles credits, including failures and any reservations.
         await Promise.all(['setup-ai', 'ai', 'ai-usage'].map(name =>

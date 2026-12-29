@@ -62,11 +62,11 @@ const state: State = {
 };
 type Send = (path: string, body: Record<string, unknown>) => Promise<unknown>;
 const queued: Send = async (_, body) => ({ clientRequestId: body.clientRequestId, status: 'PENDING', printerName: 'Kasa' });
-function open(reply: (path: string) => Promise<unknown> = async () => stats(), send = queued) {
+function open(reply: (path: string) => Promise<unknown> = async () => stats(), send = queued, config: State = state) {
   const get = vi.fn((path: string) => reply(path));
   const post = vi.fn(send);
   const lock = vi.fn();
-  const view = render(<RegisterReport api={{ drawer: { get, post } } as unknown as PosApi} state={state} memberId="u" lock={lock}/>);
+  const view = render(<RegisterReport api={{ drawer: { get, post } } as unknown as PosApi} state={config} memberId="u" lock={lock}/>);
   return { get, post, lock, view };
 }
 const tab = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
@@ -247,6 +247,52 @@ const pick = async (label: string, option: string) => {
   fireEvent.click(await screen.findByRole('option', { name: option }));
 };
 
+describe('salon ve yazıcı', () => {
+  const config = { ...state, reportAreas: [{ id: 'a', name: 'Bahçe' }, { id: 'b', name: 'Teras' }],
+    reportPrinters: [{ id: 'p', name: 'Kasa' }, { id: 'q', name: 'Üst kat' }] };
+
+  it('son uygulanan salon ve seçilen yazıcı, bağlantı kopup ekran açılsa da aynı istekte kalır', async () => {
+    const reply = async (path: string) => stats({ applied: { scope: 'branch', memberName: null, terminalName: null,
+      areaName: path.includes('areaId=a') ? 'Bahçe' : null } });
+    const first = open(reply, async () => { throw lost(); }, config);
+    await screen.findByText('₺1.130,20');
+    await pick('Salon', 'Bahçe');
+    tab('Filtrele');
+    await screen.findByText('Şube · Bahçe');
+    expect(first.get.mock.calls.at(-1)![0]).toContain('areaId=a');
+    await pick('Salon', 'Teras');
+    await printDialog();
+    await pick('Yazıcı', 'Üst kat');
+    fireEvent.click(inDialog('Yazdır'));
+    await waitFor(() => expect(first.post).toHaveBeenCalledTimes(1));
+    const job = first.post.mock.calls[0][1];
+    expect(job).toMatchObject({ areaId: 'a', printerId: 'q', scope: 'branch' });
+    first.view.unmount();
+    const second = open(reply, queued, config);
+    await printDialog();
+    expect(within(dialog()).getByText('Bahçe')).toBeVisible();
+    expect(within(dialog()).getByText('Üst kat')).toBeVisible();
+    fireEvent.click(inDialog('Yeniden dene'));
+    await waitFor(() => expect(second.post.mock.calls[0][1]).toEqual(job));
+  });
+
+  it('tek yazıcı varsayılan olmasa da vardiya raporunda doğrudan kullanılır', async () => {
+    const { post } = open(undefined, queued, { ...config, reportPrinters: [{ id: 'q', name: 'Üst kat', isDefault: false }] });
+    await printDialog();
+    expect(within(dialog()).queryByRole('combobox', { name: 'Yazıcı' })).toBeNull();
+    expect(within(dialog()).getByText('Üst kat')).toBeVisible();
+    fireEvent.click(inDialog('Yazdır'));
+    await waitFor(() => expect(post.mock.calls[0][1]).toMatchObject({ scope: 'shift', printerId: 'q' }));
+  });
+
+  it('eski sunucuda yeni alanlar gösterilmez', async () => {
+    open();
+    expect(screen.queryByRole('combobox', { name: 'Salon' })).toBeNull();
+    await printDialog();
+    expect(within(dialog()).queryByRole('combobox', { name: 'Yazıcı' })).toBeNull();
+  });
+});
+
 describe('süzgeç', () => {
   it('değişen süzgeç uygulanana kadar rapora ve fişe karışmaz', async () => {
     const { get, post } = open();
@@ -331,7 +377,7 @@ describe('fiş penceresi', () => {
     expect(checked()).toEqual([true, true, false, false]);
     expect(inDialog('Kahveler')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(inDialog('Yeniden dene'));
-    expect(await screen.findByText('Rapor Kasa yazıcısına gönderildi.')).toBeVisible();
+    expect(await screen.findByText('X raporu yazdırma kuyruğunda.')).toBeVisible();
     expect(post).toHaveBeenCalledTimes(2);
     expect(post.mock.calls[1]).toEqual(post.mock.calls[0]);
     expect(post.mock.calls[0][1]).toMatchObject({ sections: ['PRODUCTS', 'SUMMARY'], categories: ['Kahveler'], options: false });
@@ -388,6 +434,47 @@ describe('fiş penceresi', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
+  it('başka raporun yanıtını yok sayar, tekrar denenen işi yeni istek göndermeden izler', async () => {
+    vi.useFakeTimers();
+    let step = 0;
+    const { post } = open(async path => {
+      if (!path.startsWith('/print/requests/')) return stats();
+      const clientRequestId = decodeURIComponent(path.split('/').pop()!);
+      if (++step === 1) return { clientRequestId: 'yanlış', status: 'PRINTED' };
+      if (step === 2) return { clientRequestId, status: 'PRINTED', jobs: [{ id: 'başka', status: 'PRINTED' }] };
+      if (step === 3) return { clientRequestId, status: 'FAILED', jobs: [{ id: 'iş', status: 'FAILED', retrying: true }] };
+      return { clientRequestId, status: 'PRINTED', jobs: [{ id: 'iş', status: 'PRINTED' }] };
+    }, async (_, body) => ({ clientRequestId: body.clientRequestId, jobId: 'iş', status: 'PENDING' }));
+    const tick = async (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    await tick(1);
+    tab('Yazdır');
+    fireEvent.click(inDialog('Yazdır'));
+    await tick(1);
+    await tick(2100);
+    expect(screen.queryByText('Rapor yazdırıldı.')).toBeNull();
+    await tick(2100);
+    expect(screen.queryByText('Rapor yazdırıldı.')).toBeNull();
+    await tick(2100);
+    expect(screen.getByText(/Tekrar göndermeyin/)).toBeVisible();
+    await tick(2100);
+    expect(screen.getByText('Rapor yazdırıldı.')).toBeVisible();
+    expect(post).toHaveBeenCalledOnce();
+  });
+
+  it('ilk yanıt yalnız FAILED ise teslim belirsizliğini aynı numaradan öğrenir', async () => {
+    vi.useFakeTimers();
+    const { post } = open(async path => path.startsWith('/print/requests/')
+      ? { clientRequestId: path.split('/').pop(), status: 'FAILED', errorCode: 'DELIVERY_UNKNOWN' } : stats(),
+    async (_, body) => ({ clientRequestId: body.clientRequestId, status: 'FAILED', duplicate: true }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    tab('Yazdır');
+    fireEvent.click(inDialog('Yazdır'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+    expect(screen.getByText(/Teslim belirsiz/)).toBeVisible();
+    expect(post).toHaveBeenCalledOnce();
+  });
+
   it('kuyruk yanıtı basıldı sayılmaz; durum yoklamayla basıldı ya da hata olur', async () => {
     vi.useFakeTimers();
     let status = 'DISPATCHED';
@@ -396,8 +483,9 @@ describe('fiş penceresi', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     fireEvent.click(screen.getByRole('button', { name: 'Yazdır' }));
     await act(async () => { fireEvent.click(inDialog('Yazdır')); await vi.advanceTimersByTimeAsync(1); });
-    expect(screen.getByText('Rapor Kasa yazıcısına gönderildi.')).toBeVisible();
+    expect(screen.getByText('X raporu yazdırma kuyruğunda.')).toBeVisible();
     await act(async () => { await vi.advanceTimersByTimeAsync(2_100); });
+    expect(screen.getByText('Rapor Kasa yazıcısına gönderildi.')).toBeVisible();
     expect(screen.queryByText('Rapor yazdırıldı.')).toBeNull();
     status = 'FAILED';
     await act(async () => { await vi.advanceTimersByTimeAsync(2_100); });

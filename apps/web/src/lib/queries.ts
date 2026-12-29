@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import type {
@@ -78,7 +79,7 @@ export function useAccountQuery<T>(name: string, path: string, enabled = true, e
  * satırlar yerinde kalır (liste boşalıp dolmaz). Hesap değişmişse önceki
  * hesabın verisi gösterilmez.
  */
-function useAccountListQuery<T>(name: string, path: string, enabled = true) {
+export function useAccountListQuery<T>(name: string, path: string, enabled = true) {
   const { api, accountId } = useSession();
   return useQuery<T>({
     queryKey: [name, accountId, path],
@@ -211,7 +212,7 @@ export const useSaleAlertSettings = (enabled = true) => useAccountQuery<SaleAler
 /** İnceleme kaydedilince ya da geri alınınca yenilenecek listeler. */
 export const SALE_REVIEW_INVALIDATE = ['sales-list', 'sale-detail', 'sale-alerts', 'sale-alert-summary'];
 /** Şube kuralı değişince hangi fişin şüpheli sayıldığı da değişir. */
-export const SALE_RULES_INVALIDATE = [...SALE_REVIEW_INVALIDATE, 'sale-alert-settings', 'sale-discounts'];
+export const SALE_RULES_INVALIDATE = [...SALE_REVIEW_INVALIDATE, 'sale-alert-settings', 'sale-alert-recipients', 'sale-discounts'];
 // Belge ve sözleşme onayı (45. aşama).
 export const ACK_INVALIDATE = ['ack-documents', 'ack-document', 'ack-records', 'ack-options'];
 export const MY_ACK_INVALIDATE = ['ack-mine', 'ack-mine-detail', 'notifications', 'notifications-count'];
@@ -237,6 +238,8 @@ export interface ShiftCheckInput {
   startsAt: string;
   endsAt: string;
   exceptShiftId?: string;
+  /** Seçilirse istasyon dışı uyarısı da önceden görünür. */
+  stationId?: string;
 }
 
 /**
@@ -266,6 +269,20 @@ export function useAccountMutation<TVars, TRes = unknown>(fn: (api: ReturnType<t
       await Promise.all(invalidate.map((k) => qc.invalidateQueries({ queryKey: [k] })));
     },
   });
+}
+
+/**
+ * Çift dokunuşta tek istek: `isPending` düğmeyi ancak ekran yenilenince kapatır, ikinci dokunuş
+ * o arada ikinci kaydı açabilir. Dönen işlev istek bitene kadar yeni istek göndermez.
+ */
+export function useOnce<TVars, TRes>(mutation: { mutateAsync(vars: TVars): Promise<TRes> }) {
+  const busy = useRef(false);
+  return (vars: TVars, onSuccess?: (result: TRes) => void) => {
+    if (busy.current) return;
+    busy.current = true;
+    // Hata mutasyonun `error` alanında görünür.
+    mutation.mutateAsync(vars).then(onSuccess, () => undefined).finally(() => { busy.current = false; });
+  };
 }
 
 /** Kimlik → ad sözlükleri: üye ve davet listelerinde birimleri adla göstermek için. */

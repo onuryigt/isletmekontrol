@@ -248,9 +248,10 @@ export function renderReceipt(kind: ReceiptKind, blocks: ReceiptBlock[], data: R
       out.feed();
     }
   }
-  if (blocks.some((b) => b.enabled && b.type === 'ITEMS' && opt(b, 'mergeSame', false))) {
+  const itemBlocks = blocks.filter((b) => b.enabled && b.type === 'ITEMS');
+  if (itemBlocks.some((b) => opt(b, 'mergeSame', false))) {
     if (kind === 'BILL') data = { ...(data as BillReceiptData), lines: mergeLines((data as BillReceiptData).lines) };
-    else if (kitchenLike) data = { ...(data as KitchenReceiptData), items: mergeItems(data as KitchenReceiptData) };
+    else if (kitchenLike) data = { ...(data as KitchenReceiptData), items: mergeItems(data as KitchenReceiptData, itemBlocks.map((b) => optText(b, 'secondLanguage'))) };
   }
   const sections = kind === 'REPORT' ? (data as ReportReceiptData).sections : undefined;
   for (const b of sections ? sectionBlocks(blocks, sections) : blocks) {
@@ -303,14 +304,20 @@ function mergeLines(lines: BillReceiptData['lines']): BillReceiptData['lines'] {
   return out;
 }
 
-/** Mutfak kalemlerini aynı marş içinde toplar; marşı bildirilmemiş kalem ayrı kalır. Adet değişikliğinde her satır kendi eski ve yeni adedini anlatır, toplanmaz. */
-function mergeItems(d: KitchenReceiptData): KitchenReceiptData['items'] {
+/** Kalemin altına basılacak ikinci dildeki ad; dil kapalıysa, çeviri yoksa ya da asıl adla aynıysa boş. */
+function secondName(it: KitchenReceiptData['items'][number], language: string): string {
+  const second = paperText((language && it.names?.[language]) || '');
+  return second && second.toLocaleLowerCase('tr') !== it.name.toLocaleLowerCase('tr') ? second : '';
+}
+
+/** Mutfak kalemlerini aynı marş içinde toplar; ikinci dilde başka adla basılan ya da marşı bildirilmemiş kalem ayrı kalır. Adet değişikliğinde her satır kendi eski ve yeni adedini anlatır, toplanmaz. */
+function mergeItems(d: KitchenReceiptData, languages: string[]): KitchenReceiptData['items'] {
   if (d.kind === 'CHANGE') return d.items;
   const out: KitchenReceiptData['items'] = [];
   const seen = new Map<string, number>();
   for (const it of d.items) {
     const mergeable = countable(it) && it.course !== undefined;
-    const key = JSON.stringify([it.name, detailKey(it.detail), it.note || null, it.course, !!it.printAsSingleLine]);
+    const key = JSON.stringify([it.name, detailKey(it.detail), it.note || null, it.course, !!it.printAsSingleLine, languages.map((l) => secondName(it, l))]);
     const at = mergeable ? seen.get(key) : undefined;
     if (at !== undefined) out[at] = { ...out[at], quantity: out[at].quantity + it.quantity };
     else {
@@ -523,8 +530,8 @@ function renderKitchen(out: Out, b: ReceiptBlock, d: KitchenReceiptData, cfg: Re
         if (i > 0 && divider) out.divider();
         const count = d.kind === 'CHANGE' && it.delta ? `${it.delta > 0 ? '+' : ''}${qty(it.delta)}` : qty(it.quantity);
         out.text(`${count} x ${it.name}${d.kind === 'CHANGE' && it.delta ? ` (şimdi ${qty(it.quantity)})` : ''}`, { ...plain, bold: b.bold });
-        const second = paperText((language && it.names?.[language]) || '');
-        if (second && second.toLocaleLowerCase('tr') !== it.name.toLocaleLowerCase('tr')) out.text(second, { ...plain, bold: b.bold }, 2);
+        const second = secondName(it, language);
+        if (second) out.text(second, { ...plain, bold: b.bold }, 2);
         const single = cfg.setMenuSingleLine || !!it.printAsSingleLine;
         for (const x of detailLines(it.detail, showOptions, single)) out.text(x, plain, 2);
         if (showNotes && it.note) out.text(`NOT: ${it.note}`, plain, 2);

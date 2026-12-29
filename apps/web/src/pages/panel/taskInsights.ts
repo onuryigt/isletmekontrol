@@ -26,7 +26,7 @@ export interface TaskStats {
   lateDone7: number;
 }
 
-export const isOverdue = (t: Task, now = new Date()) => t.status === 'OPEN' && !!t.dueAt && new Date(t.dueAt) < now;
+export const isOverdue = (t: Task, now = new Date()) => t.status === 'OPEN' && !t.awaitingApproval && !!t.dueAt && new Date(t.dueAt) < now;
 
 /** Son zamanından sonra tamamlanan görev. */
 export const isLateDone = (t: Task) => t.status === 'DONE' && !!t.dueAt && !!t.completedAt && new Date(t.completedAt) > new Date(t.dueAt);
@@ -47,7 +47,7 @@ export function taskStats(tasks: Task[], now = new Date()): TaskStats {
     open: open.length,
     overdue: overdue.length,
     oldestOverdueHours: oldest === null ? null : Math.floor((now.getTime() - oldest) / HOUR),
-    dueToday: open.filter((t) => t.dueAt && !isOverdue(t, now) && dayKey(new Date(t.dueAt)) === today).length,
+    dueToday: open.filter((t) => t.dueAt && !t.awaitingApproval && !isOverdue(t, now) && dayKey(new Date(t.dueAt)) === today).length,
     noDue: open.filter((t) => !t.dueAt).length,
     doneToday: done7.filter((t) => dayKey(new Date(t.completedAt!)) === today).length,
     done7: done7.length,
@@ -63,16 +63,18 @@ export function spanText(hours: number): string {
   return translate('{floor} gün', { floor: Math.floor(hours / 24) });
 }
 
-export type OpenGroupKey = 'overdue' | 'today' | 'week' | 'later' | 'nodue';
+export type OpenGroupKey = 'overdue' | 'today' | 'week' | 'later' | 'nodue' | 'waiting';
 export const OPEN_GROUP_LABEL: Record<OpenGroupKey, string> = {
   overdue: tx('Süresi geçti'),
   today: tx('Bugün'),
   week: tx('Bu hafta'),
   later: tx('Daha sonra'),
   nodue: tx('Son zamanı yok'),
+  waiting: tx('Merkez onayında'),
 };
 
 export function openGroupOf(t: Task, now = new Date()): OpenGroupKey {
+  if (t.awaitingApproval) return 'waiting';
   if (!t.dueAt) return 'nodue';
   const due = new Date(t.dueAt);
   if (due < now) return 'overdue';
@@ -83,7 +85,7 @@ export function openGroupOf(t: Task, now = new Date()): OpenGroupKey {
 
 /** Açık görevler son zamana göre; boş grup gösterilmez, sıra hep aynıdır. */
 export function groupOpen(tasks: Task[], now = new Date()): { key: OpenGroupKey; label: string; tasks: Task[] }[] {
-  const order: OpenGroupKey[] = ['overdue', 'today', 'week', 'later', 'nodue'];
+  const order: OpenGroupKey[] = ['overdue', 'today', 'week', 'later', 'nodue', 'waiting'];
   const byKey = new Map<OpenGroupKey, Task[]>(order.map((k) => [k, []]));
   for (const t of tasks) if (t.status === 'OPEN') byKey.get(openGroupOf(t, now))!.push(t);
   const due = (t: Task) => (t.dueAt ? new Date(t.dueAt).getTime() : Infinity);

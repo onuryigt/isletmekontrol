@@ -117,6 +117,10 @@ describe('u-ai: platform sağlayıcısı, kaynak gösterimi, kendi anahtar tavan
     const call = platformCalls.at(-1)!;
     expect(call.url).toBe('https://api.anthropic.com/v1/messages');
     expect(call.headers['x-api-key']).toBe(PLATFORM_KEY);
+    // Ayrılan kredi, düşünme payıyla birlikte sağlayıcıya izin verilen en çok çıktıyı karşılar.
+    const allowed = (call.body as { max_tokens: number }).max_tokens;
+    expect(allowed).toBeGreaterThan(2048);
+    expect(during.reserved).toBeGreaterThanOrEqual((3 * allowed) / 400);
     const holds = await db.query("SELECT state, charged FROM ai_call_holds WHERE account_id = $1", [A.accountId]);
     expect(holds.rows).toEqual([{ state: 'charged', charged: 13 }]);
     const usage = await db.query("SELECT amount, unique_key FROM ai_credit_entries WHERE account_id = $1 AND kind = 'USAGE'", [A.accountId]);

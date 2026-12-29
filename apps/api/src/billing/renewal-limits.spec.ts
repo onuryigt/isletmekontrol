@@ -43,7 +43,7 @@ describe('Mevcut aboneliğin faturalama sınırı', () => {
   it('uygun planın yenileme bedelini normal döndürür', async () => {
     const { service } = fixture({ nextPeriod: 'MONTHLY' });
     const summary = await service.overview(actor, now);
-    expect(summary.renewal?.totalKurus).toBe(202_416_000);
+    expect(summary.renewal?.totalKurus).toBe(189_816_000);
     expect(summary.renewalError).toBeUndefined();
   });
 

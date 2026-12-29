@@ -20,6 +20,7 @@ import { takeCash } from './cash-limit';
 import { businessDayAt } from './drawer/session-day';
 import { loyaltyQuote } from './loyalty-pay';
 import type { StaffCtx } from './pos-auth.service';
+import { DEFAULT_SETTINGS, readLayer } from './settings';
 import { assertTicketsVisible } from './ticket-visibility';
 import type { CollectDto, CreatePosAccountDto, MatchAccountDto, ReverseCollectionDto } from './pos5-extras.dto';
 import { escapeLike, trContains } from '../db/tr-search';
@@ -180,13 +181,14 @@ export class PosAccountsService {
       const older = total > entries.length ? await tx.posAccountEntry.aggregate({ where: { partyId: id, reversedAt: null, id: { notIn: shownIds } }, _sum: { amount: true } }) : null;
       const saleOf = await saleIdsOf(tx, entries.map((e) => e.ticketId));
       const policy = await tx.posOpsPolicy.findUnique({ where: { businessId: ctx.businessId }, select: { qrTopUp: true } });
-      return { account: { ...view, qrTopUp: policy?.qrTopUp ?? false, canDiscount: this.canDiscount(ctx), archived: !!p.archivedAt, note: p.note }, entries: entryRows(entries, saleOf, older?._sum.amount ?? 0, await entryMatches(tx, id, await loadBook(tx, id))), truncated: total > entries.length, ...await this.collectFlags(tx, ctx) };
+      const { topUpAmounts = DEFAULT_SETTINGS.topUpAmounts, topUpDefault = null } = readLayer((await tx.posSettings.findUnique({ where: { businessId: ctx.businessId }, select: { settings: true } }))?.settings);
+      return { account: { ...view, qrTopUp: policy?.qrTopUp ?? false, topUpOptions: { amounts: topUpAmounts, default: topUpDefault }, canDiscount: this.canDiscount(ctx), archived: !!p.archivedAt, note: p.note }, entries: entryRows(entries, saleOf, older?._sum.amount ?? 0, await entryMatches(tx, id, await loadBook(tx, id))), truncated: total > entries.length, ...await this.collectFlags(tx, ctx) };
     });
   }
 
   /** Tahsilat isteğinin kabul ettiği alanlar ve ekranın göndereceği kasa oturumu (docs/pos-8.md "Cari tahsilatın tekrarı"). */
   private async collectFlags(tx: Tx, ctx: StaffCtx) {
-    return { acceptsRequestId: true, acceptsSessionId: true, acceptsTickets: true, canReverseCollection: this.canReverse(ctx), drawerSessionId: (await openTill(tx, ctx))?.id ?? null };
+    return { acceptsRequestId: true, acceptsSessionId: true, acceptsTickets: true, acceptsExpectedBalance: true, branchId: ctx.branchId, canReverseCollection: this.canReverse(ctx), drawerSessionId: (await openTill(tx, ctx))?.id ?? null };
   }
 
   /** Satış ekranından yeni cari (müşteri kartı, satış ekranında cari açık). */
@@ -277,13 +279,15 @@ export class PosAccountsService {
       await tx.$queryRawUnsafe('SELECT id FROM ledger_parties WHERE account_id=$1::uuid AND id=$2::uuid FOR UPDATE', ctx.accountId, id);
       const p = await this.party(tx, ctx, id);
       if (p.archivedAt) throw new ConflictException({ statusCode: 409, code: 'ACCOUNT_ARCHIVED', message: 'Cari arşivde.' });
+      const [before] = await this.views(tx, [p]);
+      // Öteki kasa bu arada tahsil ettiyse aynı borç ikinci kez istenmez; kişi yeni bakiyeyi görüp karar verir.
+      if (dto.expectedBalance != null && dto.expectedBalance !== before.balance) {
+        throw new ConflictException({ statusCode: 409, code: 'ACCOUNT_BALANCE_CHANGED', message: tmsg('Carinin bakiyesi değişti. Tahsilat kaydedilmedi. Güncel bakiyeyi kontrol edip yeniden onaylayın.'), expectedBalance: dto.expectedBalance, balance: before.balance });
+      }
       // Seçim para yazılmadan önce denetlenir: borcu bu arada kapanan adisyona ikinci tahsilat girmez.
       if (picks.length) wanted(await loadBook(tx, p.id), picks);
       await sameTill(tx, ctx, dto.sessionId, dto.method === 'CASH');
-      if (discount) {
-        const [before] = await this.views(tx, [p]);
-        if (dto.amount > -before.balance) throw new BadRequestException('İndirimli tahsilat borcu aşamaz.');
-      }
+      if (discount && dto.amount > -before.balance) throw new BadRequestException('İndirimli tahsilat borcu aşamaz.');
       const now = new Date();
       const day = await businessDayAt(tx, ctx.accountId, ctx.branchId, now);
       const entryId = dto.clientRequestId ?? randomUUID();

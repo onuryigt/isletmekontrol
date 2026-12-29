@@ -1,6 +1,6 @@
-import type { PricingConfig } from '../billing/pricing';
+import { modulePriceKurus, type PricingConfig } from '../billing/pricing';
 import type { ModuleState } from './module-state';
-import { isModuleKey, ModuleKey, moduleCategoryLabel, MODULES } from './modules';
+import { isModuleKey, isStandardModule, ModuleKey, moduleCategoryLabel, MODULES } from './modules';
 
 // Katalog sürümü, üçüncü tarafın API sürümünden ve şubenin kurulum kaydından bağımsızdır.
 export const MARKET_VERSION = '1.0.0';
@@ -15,6 +15,9 @@ const actions: Record<ModuleKey, [string, string]> = {
   LOYALTY: ['/panel/sadakat/program', 'LOYALTY_MANAGE'],
   AI: ['/panel/yapay-zeka', 'AI_USE'],
   POS: ['/panel/satis-ekrani/kurulum', 'POS_MANAGE'],
+  QR: ['/panel/satis-ekrani/paket/menu', 'POS_MANAGE'],
+  CHANNELS: ['/panel/satis-ekrani/paket/ayarlar', 'POS_MANAGE'],
+  RESERVATION: ['/panel/satis-ekrani/rezervasyonlar', 'POS_RESERVATION'],
 };
 
 type Integration = {
@@ -37,7 +40,7 @@ export const MARKET_INTEGRATIONS: readonly Integration[] = [
   ...Object.entries({
     YEMEKSEPETI: 'Yemeksepeti', GETIR: 'Getir Yemek', MIGROS: 'Migros Yemek', TRENDYOL: 'Trendyol Yemek',
   }).map(([key, label]) => ({
-    ...delivery, key, label, category: 'Paket servis', status: 'unverified' as const,
+    ...delivery, requires: ['SALES', 'POS', 'CHANNELS'] as const, key, label, category: 'Paket servis', status: 'unverified' as const,
     description: 'Test mağazasında sipariş ve durum akışını aracı servisle sınayın. Canlı platform bağlantısı doğrulanmadı.',
     prerequisites: ['Yetkili iş ortağının platforma özel bağlantı servisi', 'Test mağazası, şubeye özel anahtar ve ürün kodu eşlemeleri'],
   })),
@@ -47,7 +50,7 @@ export const MARKET_INTEGRATIONS: readonly Integration[] = [
     prerequisites: ['Telefonla sipariş özelliği', 'Uyumlu Android cihaz, arama izinleri ve şube eşlemesi'],
   },
   {
-    ...delivery, key: 'QR_MENU', label: 'QR menü', category: 'Dijital menü', status: 'available',
+    ...delivery, requires: ['SALES', 'POS', 'QR'], key: 'QR_MENU', label: 'QR menü', category: 'Dijital menü', status: 'available',
     description: 'Müşterilerinizin telefondan göreceği ürünleri ve fiyatları belirleyin.',
     prerequisites: ['Şube kataloğu ve menüde görünür ürünler'], actionPath: '/panel/satis-ekrani/paket/menu',
   },
@@ -102,7 +105,8 @@ export function marketCatalog(state: ModuleState, pricing: PricingConfig, isOwne
         key: m.key, label: m.label, description: m.description, category: moduleCategoryLabel(m.category),
         version: MARKET_VERSION, status: 'available' as const, requires: [...m.requires],
         entitled, basis: entitled ? entitlement.basis : null, enabled: active.includes(m.key),
-        open: !closed.includes(m.key), monthlyKurus: pricing.modulePricesKurus[m.key], actionPath, actionPermission, prerequisites: [],
+        standard: isStandardModule(m.key),
+        open: isStandardModule(m.key) || !closed.includes(m.key), monthlyKurus: modulePriceKurus(pricing, m.key), actionPath, actionPermission, prerequisites: [],
       };
     }),
     integrations: MARKET_INTEGRATIONS.map((item) => {

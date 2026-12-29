@@ -27,8 +27,10 @@ describe('Franchise modül önerileri', () => {
   afterAll(async () => app.close());
 
   it('şube varsayılanı devralır, istisna ve sıfırlama kayıtları ödeme veya çalışma yetkisi oluşturmaz', async () => {
-    const o = await signup(app);
+    const o = await signup(app, undefined, undefined, { salesModule: false });
     const api = as(app, o.token, o.accountId);
+    // Yeni hesapta satış ekranı açık gelir; burada öneri kayıtlarının kapalı modülü açmadığı sınanır.
+    await api.put('/modules/POS').send({ enabled: false }).expect(200);
     const branchId = o.branchId;
     const sibling = (await api.post('/branches').send({ businessId: o.businessId, name: 'İkinci şube' }).expect(201)).body.id;
     const start = await api.get(root).expect(200);

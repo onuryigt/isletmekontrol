@@ -179,6 +179,7 @@ describe('fiyat sayfası', () => {
       ...plans,
       modules: [
         { key: 'SALES', label: 'Satış ve kasa', description: 'Kasa satışlarını içeri alır.', requires: [], monthlyPerBranchKurus: 29_000 },
+        { key: 'STOCK', label: 'Stok', description: 'Depo ve reçete.', requires: [], monthlyPerBranchKurus: 36_000 },
         { key: 'POS_HUB', label: 'Kasa bağlantı merkezi', description: 'Dış kasadan satış çeker.', requires: ['SALES'], monthlyPerBranchKurus: 39_000 },
       ],
     };
@@ -186,10 +187,12 @@ describe('fiyat sayfası', () => {
     expect(await screen.findByRole('heading', { name: 'Ek modüller' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Kasa bağlantı merkezi' })).toBeInTheDocument();
     expect(screen.getByText(/Denemede hepsi açık/)).toBeVisible();
-    expect(screen.getByText('+ ₺290')).toBeInTheDocument();
+    expect(screen.getByText('+ ₺360')).toBeInTheDocument();
     expect(screen.getByText('+ ₺390')).toBeInTheDocument();
-    expect(screen.getByText('Satış ve kasa modülüyle birlikte alınır.')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Temel pakette' })).toBeInTheDocument();
+    // Satış ve kasa standart abonelikte: ek modül kartı olmaz, gereken modül diye de yazılmaz.
+    expect(screen.queryByRole('heading', { name: 'Satış ve kasa' })).toBeNull();
+    expect(screen.queryByText(/modülüyle birlikte alınır/)).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Standart abonelikte' })).toBeInTheDocument();
   });
 
   it('şube sayısına göre KDV dahil tutarı hesaplar ve seçimi kayda taşır', async () => {

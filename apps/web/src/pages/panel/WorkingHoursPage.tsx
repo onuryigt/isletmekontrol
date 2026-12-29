@@ -31,10 +31,12 @@ import {
 import { Fragment, useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
-import type { WorkingHoursFigures, WorkingHoursRow } from '../../api/phase41';
+import type { DepartmentHours, WorkingHoursFigures, WorkingHoursRow } from '../../api/phase41';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { StatTile } from '../../components/ui';
+import { ResponsiveTable } from '../../components/ResponsiveTable';
+import { SectionCard, StatTile } from '../../components/ui';
 import { dsOf } from '../../design/ds';
+import { sumDepartments } from '../../lib/departments';
 import { saveBlob } from '../../lib/download';
 import { addDays, dayKey, fmtDate, startOfWeek } from '../../lib/format';
 import { can } from '../../lib/permissions';
@@ -129,6 +131,7 @@ export function WorkingHoursPage() {
       missedShifts: rows.reduce((s, r) => s + r.missedShifts, 0),
     };
   }, [rows]);
+  const departments = sumDepartments(rows, report.data?.departments ?? []);
   // Seçili rol listede yoksa da (o dönemde kaydı olmayabilir) seçenek olarak durur.
   const roles = report.data?.roles ?? [];
   const sortBy = (key: SortKey) => set({ sirala: key === 'personName' ? '' : key, yon: sortKey === key && !desc ? 'azalan' : '' });
@@ -289,9 +292,58 @@ export function WorkingHoursPage() {
               </TableFooter>
             </Table>
           </TableContainer>
+          {departments.length > 0 && (
+            <Box sx={{ mt: 3 }}>
+              <SectionCard title={translate('Bölüm bazında')} subtitle={translate('Kayıt, girişte seçilen bölüme yazılır. Listedeki kişilerin toplamıdır.')}>
+                <DepartmentTable label={translate('Bölüm bazında')} rows={departments} />
+              </SectionCard>
+            </Box>
+          )}
         </>
       )}
     </>
+  );
+}
+
+/** Bölümlerin süreleri; `people` verilen satırda kişi sayısı da yazılır. */
+function DepartmentTable({ label, rows }: { label: string; rows: (DepartmentHours & { people?: number })[] }) {
+  const people = rows.some((d) => d.people !== undefined);
+  const name = (d: DepartmentHours) => (d.departmentId ? d.departmentName || translate('Silinmiş bölüm') : translate('Bölümsüz|çalışma'));
+  const columns = [
+    ...(people ? [{ label: translate('Kişi sayısı'), value: (d: { people?: number }) => String(d.people ?? 0) }] : []),
+    { label: translate('Vardiyada geçen'), value: (d: DepartmentHours) => hoursLabel(d.presenceMinutes) },
+    { label: translate('Mola'), value: (d: DepartmentHours) => hoursLabel(d.breakMinutes) },
+    { label: translate('Aktif çalışma'), value: (d: DepartmentHours) => hoursLabel(d.activeMinutes) },
+  ];
+  return (
+    <ResponsiveTable label={label} rows={rows} rowKey={(d) => d.departmentId ?? ''} card={(d) => ({ title: name(d), fields: columns.map((c) => ({ label: c.label, value: c.value(d) })) })}>
+      <TableContainer>
+        <Table size="small" aria-label={label}>
+          <TableHead>
+            <TableRow>
+              <TableCell>{translate('Bölüm|çalışma')}</TableCell>
+              {columns.map((c) => (
+                <TableCell key={c.label} align="right">
+                  {c.label}
+                </TableCell>
+              ))}
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {rows.map((d) => (
+              <TableRow key={d.departmentId ?? ''}>
+                <TableCell sx={{ overflowWrap: 'anywhere' }}>{name(d)}</TableCell>
+                {columns.map((c) => (
+                  <TableCell key={c.label} align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                    {c.value(d)}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+    </ResponsiveTable>
   );
 }
 
@@ -364,6 +416,11 @@ function PersonRows({ row, open, onToggle, canOpenPerson }: { row: WorkingHoursR
                 ))}
               </TableBody>
             </Table>
+            {(row.departments?.length ?? 0) > 0 && (
+              <Box sx={{ mt: 1.5 }}>
+                <DepartmentTable label={translate('{personName} bölüm dökümü', { personName: row.personName })} rows={row.departments!} />
+              </Box>
+            )}
           </TableCell>
         </TableRow>
       )}

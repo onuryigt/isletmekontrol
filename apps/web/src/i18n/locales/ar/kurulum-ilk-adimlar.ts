@@ -1,0 +1,16 @@
+// Panel dili: ar sözlüğü, "kurulum-ilk-adimlar" parçası. Anahtar Türkçe kaynak metindir; eksik anahtar Türkçe görünür.
+// Ayrıntı: docs/kardo-ustunluk/06-dil-ikinci-asama.md. Elle düzenlenebilir; `node scripts/i18n-parca.mjs` sıralı yazar.
+import type { Dictionary } from '../../languages';
+
+const dict: Dictionary = {
+  '{zaman} itibarıyla satışlarınız raporlarınıza işleniyor. Hayırlı olsun!': 'منذ {zaman} تُسجَّل مبيعاتك في تقاريرك. مبارك!',
+  'Bu bağlantının süresi dolmuş ya da bağlantı daha önce kullanılmış. Yeni bir bağlantı isteyin.': 'انتهت صلاحية هذا الرابط أو سبق استخدامه. اطلب رابطًا جديدًا.',
+  'Hiç çıktı vermemiş yazıcı: {n}. Satıştan önce deneme çıktısı alın.': 'طابعات لم تطبع قط: {n}. اطبع نسخة تجريبية قبل بدء البيع.',
+  'İlk satışınız kaydedildi': 'تم تسجيل أول عملية بيع لك',
+  'İşletmenizin kurulumu sürüyor. Bazı bilgiler ve ekranlar henüz hazır olmayabilir.': 'لا يزال إعداد منشأتك جاريًا. قد لا تكون بعض المعلومات والشاشات جاهزة بعد.',
+  'Kutlamayı kapat': 'إغلاق التهنئة',
+  'Satışları gör': 'عرض المبيعات',
+  'Yazıcıyı dene': 'اختبار الطابعة',
+};
+
+export default dict;

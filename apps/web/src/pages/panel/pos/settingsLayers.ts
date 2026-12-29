@@ -13,6 +13,9 @@ import {
   DEFAULT_PAYMENT_AMOUNT_LABEL,
   DEFAULT_SETTINGS,
   LAYOUT_LABEL,
+  MOBILE_TIP_KEYS,
+  MOBILE_TIP_KIND_LABEL,
+  TOP_UP_KEYS,
   type PosSettingsValues,
   type SettingKey,
   START_PAGE_LABEL,
@@ -47,7 +50,39 @@ export function setKey<K extends SettingKey>(layer: Layer, key: K, value: PosSet
 export function dropKey(layer: Layer, key: SettingKey): Layer {
   const out = { ...layer };
   delete out[key];
+  if (key === 'orderTypes') delete out.orderTypeRequired;
   return out;
+}
+
+/** Misafire önerilen bahşiş değerleri: yüzde listesi ya da tutar listesi. */
+export const mobileTipValues = (v: Pick<PosSettingsValues, 'mobileTipKind' | 'mobileTipAmounts' | 'tipPresets'>) => (v.mobileTipKind === 'AMOUNT' ? v.mobileTipAmounts : v.tipPresets);
+
+/** Listeden çıkan önceden seçili bahşiş ya da yükleme tutarı düşer; sunucu listede olmayanı kabul etmez. */
+export function withValidChoices(layer: Layer, inherited: PosSettingsValues): Layer {
+  const values = { ...inherited, ...layer };
+  let out = layer;
+  if (out.mobileTipDefault != null && !mobileTipValues(values).includes(out.mobileTipDefault)) out = dropKey(out, 'mobileTipDefault');
+  if (out.topUpDefault != null && !values.topUpAmounts.includes(out.topUpDefault)) out = dropKey(out, 'topUpDefault');
+  return out;
+}
+
+export const cleanOrderTypes = (names: string[]) => names.map(name => name.replace(/\s+/g, ' ').trim());
+
+export function orderTypesProblem(names: string[] = []): string | null {
+  const clean = cleanOrderTypes(names);
+  if (clean.length > 12) return t('En çok 12 sipariş türü tanımlanabilir.');
+  if (clean.some(name => !name || name.length > 30)) return t('Sipariş türünün adı 1 ile 30 karakter arasında olmalı.');
+  if (new Set(clean.map(name => name.toLocaleLowerCase('tr'))).size !== clean.length) return t('Aynı sipariş türü iki kez yazılmış.');
+  return null;
+}
+
+/** Sunucu, bahşiş ya da yükleme tercihi gelmezse kayıtlıyı korur; kaldırılan tercih `null` gider. */
+export function businessBody(layer: Layer, saved: Layer): Record<string, unknown> {
+  const { payButtons, ...rest } = layer;
+  return { ...Object.fromEntries([...MOBILE_TIP_KEYS, ...TOP_UP_KEYS].filter((k) => k in saved).map((k) => [k, null])), ...rest,
+    ...(payButtons && !equal(payButtons, saved.payButtons) && { payButtons: payButtons.length ? payButtons : null }),
+    ...(layer.orderTypes && { orderTypes: cleanOrderTypes(layer.orderTypes) }),
+  };
 }
 
 export const sameLayer = (a: Layer, b: Layer) => {
@@ -92,6 +127,7 @@ export const sortRules = (rules: readonly ColorRule[]) => [...rules].map((r) => 
 
 /** Ayarın okunur değeri: "Açık", "Masa planı", "30 sn". */
 export function valueText<K extends SettingKey>(key: K, value: PosSettingsValues[K]): string {
+  if (value === null) return t('Seçimsiz');
   if (typeof value === 'boolean') return value ? t('Açık|anahtar') : t('Kapalı|anahtar');
   switch (key) {
     case 'languages':
@@ -110,6 +146,12 @@ export function valueText<K extends SettingKey>(key: K, value: PosSettingsValues
       return rulesText(value as ColorRule[]);
     case 'defaultPaymentAmount':
       return DEFAULT_PAYMENT_AMOUNT_LABEL[value as PosSettingsValues['defaultPaymentAmount']] ?? String(value);
+    case 'mobileTipKind':
+      return MOBILE_TIP_KIND_LABEL[value as PosSettingsValues['mobileTipKind']];
+    case 'orderTypes':
+      return (value as string[] | undefined)?.join(' · ') || '–';
+    case 'mobileTipAmounts':
+    case 'topUpAmounts':
     case 'openingPresets':
       return (value as number[] | undefined)?.map(n => (n / 100).toFixed(2).replace('.', ',')).join(' · ') || '–';
     case 'tipPresets':
@@ -142,7 +184,7 @@ export const tipPresetsText = (v: readonly number[] | undefined) => (v?.length ?
 export function parseTipPresets(text: string): number[] | string {
   const parts = text
     .split(/[,;\s]+/)
-    .map((x) => x.replace('%', '').trim())
+    .map((x) => x.replace(/^%|%$/, '').trim())
     .filter(Boolean);
   const out: number[] = [];
   for (const p of parts) {

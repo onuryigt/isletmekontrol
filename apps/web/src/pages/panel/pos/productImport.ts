@@ -2,6 +2,7 @@
  * Excel ile yeni ürün içe aktarma: başlık eşleme, satır çıkarma ve sunucu
  * yanıtının türleri. Dosya tarayıcıda okunur; sunucuya yalnız satırlar gider.
  */
+import { LANGS } from '../../../lib/posCatalog';
 import type { Cell, Table } from '../../../lib/sheet';
 import { t, tx } from '../../../i18n';
 
@@ -60,6 +61,16 @@ export function mapProductHeaders(headers: Cell[]): ProductMapping {
   return out;
 }
 
+/** Dışa aktarılan dosyadaki dil sütunları: "Ürün (de)", "Açıklama (de)". Tanınmayan dil atlanır. */
+export function productTextColumns(headers: Cell[]): { index: number; field: 'nameI18n' | 'descriptionI18n'; lang: string; label: string }[] {
+  return headers.flatMap((h, index) => {
+    const m = /^\s*(.+?)\s*\((\w\w)\)\s*$/u.exec(String(h ?? ''));
+    const lang = m && LANGS.find((l) => l === m[2].toLowerCase());
+    const col = m && (['name', 'description'] as const).find((c) => HEADERS.some(([k, re]) => k === c && re.test(fold(m[1]))));
+    return lang && col ? [{ index, field: col === 'name' ? 'nameI18n' as const : 'descriptionI18n' as const, lang, label: `${t(PRODUCT_COLUMN_LABEL[col])} (${lang})` }] : [];
+  });
+}
+
 /** Eksik zorunlu sütun: Ürün, Fiyat ve Kategori. */
 export function productMappingProblem(m: ProductMapping): string | null {
   const missing = (['name', 'price', 'category'] as ProductColumn[]).filter((c) => m[c] === undefined).map((c) => `"${t(PRODUCT_COLUMN_LABEL[c])}"`);
@@ -79,6 +90,9 @@ export interface ProductImportRow {
   price?: string | number | null;
   taxPercent?: string | number | null;
   description?: string | null;
+  /** Dil → metin; yalnız dolu hücreler. */
+  nameI18n?: Record<string, string>;
+  descriptionI18n?: Record<string, string>;
 }
 
 const cellText = (c: Cell | undefined) => (c === null || c === undefined ? null : String(c).trim() || null);
@@ -87,6 +101,7 @@ const cellValue = (c: Cell | undefined) => (typeof c === 'number' ? c : cellText
 /** Tablo (ilk satır başlık) → satırlar. `row` dosyadaki satır numarasıdır; boş satırlar atlanır. */
 export function productImportRows(table: Table, m: ProductMapping): ProductImportRow[] {
   const out: ProductImportRow[] = [];
+  const texts = productTextColumns(table[0] ?? []);
   table.slice(1).forEach((r, i) => {
     if (!r.some((c) => c !== null && String(c).trim() !== '')) return;
     const get = (col: ProductColumn) => (m[col] === undefined ? undefined : r[m[col]!]);
@@ -97,6 +112,10 @@ export function productImportRows(table: Table, m: ProductMapping): ProductImpor
     }
     if (m.price !== undefined) row.price = cellValue(get('price'));
     if (m.tax !== undefined) row.taxPercent = cellValue(get('tax'));
+    for (const { index, field, lang } of texts) {
+      const text = cellText(r[index]);
+      if (text) row[field] = { ...row[field], [lang]: text };
+    }
     out.push(row);
   });
   return out;

@@ -116,7 +116,7 @@ export function MarketDetails({ item, catalog, branch, policy, record, ready, wr
           <Typography sx={{ mt: 1, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{item.description}</Typography>
         </Box>
         <Typography fontWeight={600}>
-          {item.monthlyKurus === null ? t('Gerekli modüllere dahil. Sağlayıcı ücretleri ayrıca uygulanabilir.')
+          {item.standard ? t('Standart abonelikte, ek ücret yok.') : item.monthlyKurus === null ? t('Gerekli modüllere dahil. Sağlayıcı ücretleri ayrıca uygulanabilir.')
             : fmtMoney(item.monthlyKurus) + ' / şube / ay + %' + catalog.vatPercent + ' KDV'}
         </Typography>
         {item.requires.length > 0 && <Box>

@@ -8,6 +8,7 @@ import { permissionText, roleDescription, storedRoleDescription } from '../acces
 import { audit } from '../audit/audit';
 import { changed, changeRows, rowsOf } from '../audit/changes';
 import { PrismaService, type Tx } from '../db/prisma.service';
+import { PosEventsService } from '../pos/events.service';
 import { beginMemberChange, finishMemberChange } from '../pos/member-change';
 import { runPinTx } from '../pos/pin-queue';
 import { CreateRoleDto, RolePermissionDto, UpdateRoleDto } from './dto';
@@ -23,7 +24,7 @@ function scopeChanges(before: Grant[], after: Grant[]) {
 
 @Injectable()
 export class RolesService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(private readonly db: PrismaService, private readonly events: PosEventsService) {}
 
   /** İzin kaydı istek dilinde. `groupKey` dilden bağımsızdır: ekran gruplamayı ve özel grupları ona göre yapar. */
   async catalog() {
@@ -102,7 +103,7 @@ export class RolesService {
           data: dto.permissions.map((p) => ({ accountId: access.accountId, roleId: id, permission: p.permission, scope: p.scope })),
         });
       }
-      const pinRemoved = change ? await finishMemberChange(tx, access, change) : undefined;
+      const pinRemoved = change ? await finishMemberChange(tx, access, change, this.events) : undefined;
       await audit(tx, access, {
         action: 'role.updated',
         entityType: 'Role',

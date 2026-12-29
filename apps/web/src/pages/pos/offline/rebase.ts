@@ -6,7 +6,7 @@
 import type { Ticket, TicketCommand, TicketLine } from '../../../lib/pos';
 import type { TicketLock } from '../../../lib/posFloor';
 import type { LineBase, OutboxEntry } from './outbox';
-import { fmtMoney } from '../../../lib/format';
+import { fmtRecordedMoney, recordedCurrency } from '../../../lib/format';
 
 export type ConflictKind = 'line_changed' | 'closed' | 'locked' | 'table_occupied' | 'rejected' | 'payment';
 
@@ -51,6 +51,7 @@ export function paymentReview(code?: string, detail?: string): string | undefine
 
 /** POS-10b: ödeme çakışmasının tutarları (seçenek metinleri bunlarla yazılır). */
 export interface PayConflictInfo {
+  currency?: string;
   /** Cihazda alınan (adisyona sayılacak) tutar. */
   amount: number;
   /** Sunucudaki güncel kalan (bilinmiyorsa null). */
@@ -139,14 +140,14 @@ export function lineUnchanged(base: LineBase | undefined, line: TicketLine | und
   return true;
 }
 
-export function rebase(entry: Pick<OutboxEntry, 'kind' | 'cmd' | 'base'>, err: OpError, opts: { canTakeover: boolean; now?: () => Date }): RebaseDecision {
+export function rebase(entry: Pick<OutboxEntry, 'kind' | 'cmd' | 'base' | 'paymentCurrency'>, err: OpError, opts: { canTakeover: boolean; now?: () => Date }): RebaseDecision {
   const at = (opts.now?.() ?? new Date()).toISOString();
   const ticket = detailTicket(err.details);
   const base = { status: err.status, code: err.code, at };
 
   if (err.status <= 0 || err.status >= 500 || err.status === 408 || err.status === 429) return { action: 'retry' };
   if (err.status === 401) return { action: 'auth' };
-  if (entry.cmd?.type === 'PAY') return rebasePayment(entry.cmd, err, ticket, base, opts);
+  if (entry.cmd?.type === 'PAY') return rebasePayment(entry.cmd, err, ticket, base, opts, entry.paymentCurrency);
 
   if (err.code === 'TICKET_LOCKED' || err.status === 423) {
     const lock = (err.details as { lock?: TicketLock } | undefined)?.lock;
@@ -216,6 +217,13 @@ export function rebase(entry: Pick<OutboxEntry, 'kind' | 'cmd' | 'base'>, err: O
   return { action: 'conflict', ticket, conflict: { ...base, kind: 'rejected', message: err.message || 'Sunucu bu işlemi kabul etmedi.', options: ['discard'] } };
 }
 
+export function paymentBalanceMessage({ expectedRemaining, remaining, currency }: PayConflictInfo): string {
+  if (expectedRemaining == null || remaining == null || expectedRemaining === remaining) {
+    return 'Ödeme işlenemedi: Alınan tutar adisyonun kalanından fazla.';
+  }
+  return `Ödeme işlenemedi: sunucuda kalan ${fmtRecordedMoney(remaining, currency)}, bu cihazda ${fmtRecordedMoney(expectedRemaining, currency)} görünüyordu.`;
+}
+
 /**
  * POS-10b: kuyruktaki ödeme sunucuda uygulanamadı. Ödeme kaydı asla
  * "Vazgeç" ile atılmaz: para kasaya girmiştir. Seçenekler:
@@ -227,14 +235,15 @@ export function rebase(entry: Pick<OutboxEntry, 'kind' | 'cmd' | 'base'>, err: O
  * - adisyon kapandı, iptal, bulunamadı, ret: kasa farkı (iade / kasada fazla);
  * - kilit, bekleyen marş, geçici ret: "Yeniden dene" (ve kilitte "Devral").
  */
-function rebasePayment(cmd: Extract<TicketCommand, { type: 'PAY' }>, err: OpError, ticket: Ticket | null, base: { status: number; code?: string; at: string }, opts: { canTakeover: boolean }): RebaseDecision {
+function rebasePayment(cmd: Extract<TicketCommand, { type: 'PAY' }>, err: OpError, ticket: Ticket | null, base: { status: number; code?: string; at: string }, opts: { canTakeover: boolean }, paymentCurrency?: string): RebaseDecision {
   if (err.code === 'TICKET_VERSION' && ticket?.status === 'OPEN') return { action: 'resend', ticket };
   if (err.code === 'TICKET_VERSION' && !ticket) return { action: 'resend', ticket: null };
   const amount = cmd.amount ?? 0;
   const d = (err.details ?? {}) as { remaining?: number; expectedRemaining?: number };
   const closed = err.code === 'TICKET_CLOSED' || err.status === 404 || (!!ticket && ticket.status !== 'OPEN');
   const remaining = typeof d.remaining === 'number' ? d.remaining : ticket && !closed ? (typeof ticket.remaining === 'number' ? ticket.remaining : Math.max(0, ticket.total - ticket.paidTotal)) : closed ? 0 : null;
-  const pay: PayConflictInfo = { amount, remaining, expectedRemaining: cmd.expectedRemaining ?? (typeof d.expectedRemaining === 'number' ? d.expectedRemaining : null), closed };
+  const currency = recordedCurrency(paymentCurrency) ?? recordedCurrency(ticket?.currency);
+  const pay: PayConflictInfo = { ...(currency ? { currency } : {}), amount, remaining, expectedRemaining: cmd.expectedRemaining ?? (typeof d.expectedRemaining === 'number' ? d.expectedRemaining : null), closed };
   const diffs: ConflictOption[] = ['pay_diff_refunded', 'pay_diff_kept'];
   const conflict = (message: string, options: ConflictOption[]): RebaseDecision => ({ action: 'conflict', ticket, conflict: { ...base, kind: 'payment', message, options, pay } });
   const review = paymentReview(err.code, err.message);
@@ -258,9 +267,8 @@ function rebasePayment(cmd: Extract<TicketCommand, { type: 'PAY' }>, err: OpErro
   if (closed) return conflict(err.code === 'TICKET_CLOSED' || ticket ? 'Ödeme işlenemedi: adisyon bu arada başka cihazda kapandı ya da iptal edildi.' : 'Ödeme işlenemedi: adisyon sunucuda bulunamadı.', diffs);
   if (err.code === 'POS_OFFLINE_PAY_STALE' || err.code === 'PAYMENT_EXCEEDS_REMAINING') {
     if (remaining === 0) return conflict('Ödeme işlenemedi: adisyonun kalanı bu arada başka cihazda ödendi.', diffs);
-    const changed = pay.expectedRemaining !== null && remaining !== null && pay.expectedRemaining !== remaining ? `sunucuda kalan ${fmtMoney(remaining)}, bu cihazda ${fmtMoney(pay.expectedRemaining)} görünüyordu.` : 'Alınan tutar adisyonun kalanından fazla.';
-    if (remaining !== null && amount <= remaining) return conflict(`Ödeme işlenemedi: ${changed}`, ['pay_apply', ...diffs]);
-    return conflict(`Ödeme işlenemedi: ${changed}`, ['pay_part_refunded', ...diffs]);
+    const choice = remaining !== null && amount <= remaining ? 'pay_apply' : 'pay_part_refunded';
+    return conflict(paymentBalanceMessage(pay), [choice, ...diffs]);
   }
   return conflict(`Ödeme işlenemedi: ${err.message || 'sunucu kabul etmedi.'}`, diffs);
 }

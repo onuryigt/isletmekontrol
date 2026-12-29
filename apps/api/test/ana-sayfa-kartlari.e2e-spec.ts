@@ -147,6 +147,18 @@ describe('ana sayfa kartları', () => {
       await api(B, B).get('/overview/team').query({ branchId: A.branchId }).expect(404);
     });
 
+    it('gece yarısından önce başlayan vardiyaya gece yarısından sonra gelen kişi "gelmedi" görünmez', async () => {
+      const [day, next] = [istDay(6), istDay(5)];
+      await api(A).post('/shifts').send({ branchId: second, membershipId: far.membershipId, startsAt: ist(day, '23:50'), endsAt: ist(next, '04:00'), allowWarnings: true, allowUnavailable: true }).expect(201);
+      await api(A).post('/attendance').send({ membershipId: far.membershipId, branchId: second, clockInAt: ist(next, '00:10'), clockOutAt: ist(next, '03:50') }).expect(201);
+      const { shifts } = await team({ day });
+      expect(shifts).toHaveLength(1);
+      expect(shifts[0]).toMatchObject({ state: 'DONE', firstClockIn: ist(next, '00:10'), lastClockOut: ist(next, '03:50') });
+      // Raporun son günü o vardiyanın günüyse giriş raporun dışında kalır ama vardiyaya sayılır.
+      const report = (await api(A).get('/reports/punctuality').query({ from: day, to: day }).expect(200)).body;
+      expect(report.rows).toEqual([expect.objectContaining({ membershipId: far.membershipId, shifts: 1, late: 1, lateMinutes: 20, absent: 0 })]);
+    });
+
     it('moladaki kişi süreyi aşıp aşmadığını taşır; süresi içindeki ve biten mola aşılmaz', async () => {
       const now = Date.now();
       await api(A).post('/shifts').send({ branchId: A.branchId, membershipId: staff.membershipId, startsAt: new Date(now - 90 * MIN).toISOString(), endsAt: new Date(now + 60 * MIN).toISOString(), allowWarnings: true, allowUnavailable: true }).expect(201);
@@ -154,10 +166,11 @@ describe('ana sayfa kartları', () => {
       const pause = async (record: string, p: Person, minutes: number, limit: number) => (await db.query(
         `INSERT INTO attendance_breaks (id, account_id, attendance_record_id, membership_id, started_at, limit_minutes, updated_at)
          VALUES (gen_random_uuid(), $1, $2, $3, now() - make_interval(mins => $4), $5, now()) RETURNING id`, [A.accountId, record, p.membershipId, minutes, limit])).rows[0].id as string;
-      const day = istDay(0) === new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date(now - 90 * MIN)) ? {} : { day: istDay(1) };
+      // Plan ve giriş gece yarısının iki yanına düşebilir: planlı kişi vardiyanın, plansız kişi girişin gününde görünür.
+      const dayOf = (back: number) => ({ day: new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date(now - back * MIN)) });
       const planned = await pause(await clock(staff, A.branchId), staff, 40, 15);
       const free = await pause(await clock(manager, A.branchId), manager, 10, 15);
-      const rows = async (who: { token: string } = A) => { const t = await team(day, who); return { shift: t.shifts[0], extra: t.unplanned?.[0] }; };
+      const rows = async (who: { token: string } = A) => { return { shift: (await team(dayOf(90), who)).shifts[0], extra: (await team(dayOf(80), who)).unplanned?.find((u: { membershipId: string }) => u.membershipId === manager.membershipId) }; };
       let r = await rows();
       expect(r.shift).toMatchObject({ state: 'ON_BREAK', break: { startedAt: expect.any(String), limitMinutes: 15, over: true } });
       expect(r.shift.break.overMinutes).toBeGreaterThanOrEqual(24);

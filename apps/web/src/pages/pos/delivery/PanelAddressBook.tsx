@@ -9,6 +9,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
   Box,
   Button,
   Dialog,
@@ -24,7 +25,11 @@ import {
   useTheme,
 } from '@mui/material';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../../components/common';
-import { importAddressFile } from './addressFile';
+import { ApiError } from '../../../api/client';
+import { CustomerCardDialog } from '../../panel/pos/customers/CustomerCardDialog';
+import { CustomerTypesDialog } from '../../panel/pos/customers/CustomerTypesDialog';
+import type { CardLinks, CustomerTypes } from '../../panel/pos/customers/cards';
+import { importAddressFile, type NameChoice } from './addressFile';
 import type { Address, Client, Customer } from './types';
 import { dateFormat, t as translate, tx } from '../../../i18n';
 
@@ -33,9 +38,13 @@ const kindText = (kind: string) => kind === KINDS[0] ? translate('Bireysel|müş
 const LIMIT = 30;
 const touch = { minHeight: 44 };
 
-type AddressDraft = { key: number; id?: string; label: string; address: string; note: string; location: string; contact: string };
+type AddressDraft = { key: number; id?: string; label: string; address: string; note: string; location: string; contact: string; neighborhood?: string; hadNeighborhood?: boolean };
 type CustomerDraft = { name: string; kind: string; phone: string; addresses: AddressDraft[] };
-type Row = { customer: Customer; address: Address | null };
+type Listed = Customer & CardLinks;
+type Conflicts = { row: number; customerId: string; name: string }[];
+/** Telefon başka adla kayıtlıysa sunucu hiçbir satırı yazmaz, kayıtlı adları döner. */
+const conflictsOf = (e: unknown) => (e instanceof ApiError && e.code === 'CUSTOMER_NAME_DIFFERENT' ? ((e.details as { conflicts?: Conflicts } | undefined)?.conflicts ?? []) : null);
+type Row = { customer: Listed; address: Address | null };
 
 let seq = 0;
 const blankAddress = (a?: Address): AddressDraft => ({
@@ -46,6 +55,8 @@ const blankAddress = (a?: Address): AddressDraft => ({
   note: a?.note ?? '',
   location: a?.location ?? '',
   contact: a?.contact ?? '',
+  neighborhood: a?.neighborhood ?? '',
+  hadNeighborhood: !!a?.neighborhood,
 });
 
 /** Sunucunun kabul ettiği cep biçimi: 05XX…, 5XX… ya da 905XX… (boşluk, tire, parantez serbest). */
@@ -65,7 +76,7 @@ export function draftErrors(d: CustomerDraft): Record<string, string> {
   if (!d.kind.trim()) e.kind = translate('Müşteri tipi gerekli.');
   if (!validMobile(d.phone)) e.phone = translate('Geçerli bir cep telefonu girin (05XX XXX XX XX).');
   d.addresses.forEach((a, i) => {
-    const touched = [a.label, a.note, a.location, a.contact].some((v) => v.trim());
+    const touched = [a.label, a.note, a.location, a.contact, a.neighborhood ?? ''].some((v) => v.trim());
     if ((touched || a.id) && !a.address.trim()) e[`address.${i}`] = translate('Açık adres gerekli.');
     if (a.contact.trim() && !validMobile(a.contact)) e[`contact.${i}`] = translate('Geçerli bir cep telefonu girin.');
   });
@@ -73,8 +84,8 @@ export function draftErrors(d: CustomerDraft): Record<string, string> {
 }
 
 /** Taslağı `/import` satırlarına çevirir: her dolu adres bir satır; adres yoksa yalnız müşteri kartı. */
-export function draftRows(d: CustomerDraft) {
-  const base = { name: d.name.trim(), kind: d.kind.trim(), phone: d.phone.trim() };
+export function draftRows(d: CustomerDraft, onNameConflict?: NameChoice) {
+  const base = { name: d.name.trim(), kind: d.kind.trim(), phone: d.phone.trim(), ...(onNameConflict ? { onNameConflict } : {}) };
   const filled = d.addresses.filter((a) => a.address.trim());
   if (!filled.length) return [base];
   return filled.map((a) => ({
@@ -85,6 +96,8 @@ export function draftRows(d: CustomerDraft) {
     location: a.location.trim(),
     label: a.label.trim(),
     contact: a.contact.trim(),
+    // Kayıtlı mahalle silinebilir; hiç yazılmamışsa sunucu adresten okur.
+    ...(a.neighborhood?.trim() || a.hadNeighborhood ? { neighborhood: a.neighborhood?.trim() ?? '' } : {}),
   }));
 }
 
@@ -93,11 +106,12 @@ const retention = (iso: string) => {
   return Number.isNaN(t.getTime()) ? '' : dateFormat({ day: 'numeric', month: 'short', year: 'numeric' }).format(t);
 };
 
-export function PanelAddressBook({ api, download }: { api: Client; download?: () => void }) {
+/** `branchId`: verilirse ve sunucu destekliyorsa müşteri kartı ve müşteri türleri açılır. */
+export function PanelAddressBook({ api, download, branchId, businessId, manageTypes }: { api: Client; download?: () => void; branchId?: string; businessId?: string; manageTypes?: boolean }) {
   const theme = useTheme();
   const narrow = useMediaQuery(theme.breakpoints.down('sm'));
   const [query, setQuery] = useState('');
-  const [list, setList] = useState<Customer[] | null>(null);
+  const [list, setList] = useState<Listed[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [message, setMessage] = useState('');
   const [draft, setDraft] = useState<CustomerDraft | null>(null);
@@ -110,12 +124,33 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<unknown>(null);
+  const [conflict, setConflict] = useState<Conflicts | null>(null);
+  const [fileConflict, setFileConflict] = useState<{ file: File; names: Conflicts } | null>(null);
+  const [types, setTypes] = useState<CustomerTypes | null>(null);
+  const [typesOpen, setTypesOpen] = useState(false);
+  const [cardId, setCardId] = useState<string | null>(null);
   const n = useRef(0);
+
+  async function loadTypes() {
+    try {
+      const r = await api.get<CustomerTypes | undefined>('/customer-types');
+      setTypes(r?.types ? r : null);
+    } catch (e) {
+      // Uç yoksa sunucu eskidir: kart ve türler çıkmaz, defter eskisi gibi çalışır.
+      if (!(e instanceof ApiError && e.status === 404)) setError(e);
+    }
+  }
+  useEffect(() => {
+    if (branchId) void loadTypes();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [branchId, api]);
+  const cards = !!branchId && !!types;
+  const kinds = types?.types.length ? types.types.map((x) => x.name) : KINDS;
 
   async function load(q: string) {
     const mine = ++n.current;
     try {
-      const rows = await api.post<Customer[]>('/customers', { query: q });
+      const rows = await api.post<Listed[]>('/customers', { query: q });
       if (mine === n.current) { setList(rows); setError(null); }
     } catch (e) {
       if (mine === n.current) setError(e);
@@ -132,27 +167,30 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
     [list],
   );
 
-  const open = (m: typeof mode, d: CustomerDraft) => { setMode(m); setDraft(d); setShowErrors(false); setSaveError(null); };
-  const openNew = () => open('new', { name: '', kind: KINDS[0], phone: /^[\d\s+()-]{10,}$/.test(query.trim()) ? query.trim() : '', addresses: [blankAddress()] });
+  const open = (m: typeof mode, d: CustomerDraft) => { setMode(m); setDraft(d); setShowErrors(false); setSaveError(null); setConflict(null); };
+  const openNew = () => open('new', { name: '', kind: kinds[0], phone: /^[\d\s+()-]{10,}$/.test(query.trim()) ? query.trim() : '', addresses: [blankAddress()] });
   const openAdd = (c: Customer) => open('add', { name: c.name, kind: c.kind, phone: c.phone, addresses: [blankAddress()] });
   const openEdit = (c: Customer, a: Address) => open('edit', { name: c.name, kind: c.kind, phone: c.phone, addresses: [blankAddress(a)] });
 
   const errors = draft ? draftErrors(draft) : {};
   const shown = (k: string) => (showErrors ? errors[k] : undefined);
 
-  async function save() {
+  async function save(choice?: NameChoice) {
     if (!draft) return;
     if (Object.keys(errors).length) { setShowErrors(true); return; }
     setSaving(true);
     setSaveError(null);
+    setConflict(null);
     try {
-      const body = draftRows(draft);
+      const body = draftRows(draft, choice);
       await api.post('/import', { rows: body });
       setDraft(null);
       setMessage(mode === 'edit' ? translate('Adres güncellendi.') : body.length > 1 ? translate('{n} adres kaydedildi.', { n: body.length }) : translate('Müşteri kaydedildi.'));
       await load(query);
     } catch (e) {
-      setSaveError(e);
+      const names = conflictsOf(e);
+      if (names?.length) setConflict(names);
+      else setSaveError(e);
     } finally {
       setSaving(false);
     }
@@ -174,15 +212,18 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
     }
   }
 
-  async function upload(file: File) {
+  async function upload(file: File, choice?: NameChoice) {
     setUploading(true);
     setMessage('');
     setUploadError(null);
+    setFileConflict(null);
     try {
-      const count = await importAddressFile(api, file);
+      const count = await importAddressFile(api, file, choice);
       setMessage(translate('{n} satır içe aktarıldı.', { n: count }));
     } catch (e) {
-      setUploadError(e);
+      const names = conflictsOf(e);
+      if (names?.length) setFileConflict({ file, names });
+      else setUploadError(e);
     } finally {
       await load(query); // yarıda kalan yüklemede kaydedilen satırlar da görünsün
       setUploading(false);
@@ -192,8 +233,21 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
   const setAddr = (i: number, patch: Partial<AddressDraft>) =>
     setDraft((d) => (d ? { ...d, addresses: d.addresses.map((a, j) => (j === i ? { ...a, ...patch } : a)) } : d));
 
+  const linkText = (c: Listed) => [c.party && translate('Cari: {ad}', { ad: c.party.name }), c.member && translate('Üye: {ad}', { ad: c.member.name }), c.hasTax && translate('Fatura bilgisi var')].filter(Boolean).join(' · ');
+  const nameChoice = (pick: (c: NameChoice) => void, many: boolean) => (
+    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
+      <Button size="small" variant="outlined" sx={touch} disabled={saving || uploading} onClick={() => pick('KEEP')}>{many ? translate('Kayıtlı adları koru') : translate('Kayıtlı adı koru')}</Button>
+      <Button size="small" variant="outlined" sx={touch} disabled={saving || uploading} onClick={() => pick('UPDATE')}>{many ? translate('Dosyadaki adları yaz') : translate('Adı değiştir')}</Button>
+    </Stack>
+  );
+
   const actions = (r: Row) => (
     <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
+      {cards && (
+        <Button size="small" sx={touch} onClick={() => setCardId(r.customer.id)} aria-label={translate('{ad} müşteri kartını aç', { ad: r.customer.name })}>
+          {translate('Kart|müşteri')}
+        </Button>
+      )}
       {r.address && (
         <Button size="small" sx={touch} onClick={() => openEdit(r.customer, r.address!)} aria-label={translate('{ad} {adres} düzenle', { ad: r.customer.name, adres: r.address.label || translate('adresini') })}>
           {translate('Düzenle')}
@@ -221,6 +275,7 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
         </Box>
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
           <Button variant="contained" sx={touch} onClick={openNew}>{translate('Yeni müşteri')}</Button>
+          {cards && businessId && manageTypes && <Button variant="outlined" sx={touch} onClick={() => setTypesOpen(true)}>{translate('Müşteri türleri')}</Button>}
           {download && (
             <>
               <Button variant="outlined" sx={touch} onClick={download}>{translate('XLSX indir')}</Button>
@@ -246,6 +301,12 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
 
       {message && <Typography role="status" variant="body2" color="success.main">{message}</Typography>}
       <ErrorAlert error={uploadError} />
+      {fileConflict && (
+        <Alert severity="warning" onClose={() => setFileConflict(null)}>
+          {translate('Dosyadaki bazı telefonlar başka adla kayıtlı: {satirlar}. Hangi ad kalsın?', { satirlar: fileConflict.names.slice(0, 5).map((x) => translate('{n}. satır, kayıtlı ad {ad}', { n: x.row, ad: x.name })).join('; ') + (fileConflict.names.length > 5 ? ' …' : '') })}
+          {nameChoice((c) => void upload(fileConflict.file, c), true)}
+        </Alert>
+      )}
       <ErrorAlert error={error} onRetry={() => void load(query)} />
 
       {list === null && !error ? (
@@ -264,6 +325,7 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
                 <Box component="li" key={r.address?.id ?? r.customer.id} sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 1.5 }}>
                   <Typography fontWeight={600}>{r.customer.name} <Typography component="span" variant="body2" color="text.secondary">· {kindText(r.customer.kind)}</Typography></Typography>
                   <Typography variant="body2">{r.customer.phone}</Typography>
+                  {linkText(r.customer) && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{linkText(r.customer)}</Typography>}
                   {r.address ? (
                     <>
                       <Typography variant="body2" sx={{ mt: 0.5 }}><strong>{r.address.label || translate('Adres')}</strong> · {r.address.address}</Typography>
@@ -290,13 +352,14 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
                       <td>
                         <Typography fontWeight={600} fontSize={14}>{r.customer.name}</Typography>
                         <Typography variant="body2" color="text.secondary">{r.customer.phone} · {kindText(r.customer.kind)}</Typography>
+                        {linkText(r.customer) && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{linkText(r.customer)}</Typography>}
                       </td>
                       <td>{r.address ? r.address.label || '—' : '—'}</td>
                       <td>
                         {r.address ? (
                           <>
                             <Typography fontSize={14}>{r.address.address}</Typography>
-                            {(r.address.note || r.address.location) && <Typography variant="body2" color="text.secondary">{[r.address.note, r.address.location].filter(Boolean).join(' · ')}</Typography>}
+                            {(r.address.neighborhood || r.address.note || r.address.location) && <Typography variant="body2" color="text.secondary">{[r.address.neighborhood, r.address.note, r.address.location].filter(Boolean).join(' · ')}</Typography>}
                           </>
                         ) : (
                           <Typography variant="body2" color="text.secondary">{translate('Kayıtlı adres yok')}</Typography>
@@ -304,7 +367,7 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
                       </td>
                       <td>{r.address?.contact || '—'}</td>
                       <td>{r.address ? retention(r.address.expiresAt) : '—'}</td>
-                      <td>{actions(r)}</td>
+                      <td style={{ minWidth: 200 }}>{actions(r)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -325,10 +388,16 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
           <DialogContent>
             <Stack spacing={2} sx={{ pt: 1 }} component="form" id="address-form" noValidate onSubmit={(e) => { e.preventDefault(); void save(); }}>
               <ErrorAlert error={saveError} />
+              {conflict && (
+                <Alert severity="warning">
+                  {translate('Bu telefon "{ad}" adına kayıtlı. Hangi ad kalsın?', { ad: conflict[0].name })}
+                  {nameChoice((c) => void save(c), false)}
+                </Alert>
+              )}
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
                 <TextField label={translate('Ad soyad')} required value={draft.name} disabled={mode !== 'new'} onChange={(e) => setDraft({ ...draft, name: e.target.value })} error={!!shown('name')} helperText={shown('name')} inputProps={{ maxLength: 80 }} fullWidth />
                 <TextField select label={translate('Müşteri tipi')} required value={draft.kind} disabled={mode !== 'new'} onChange={(e) => setDraft({ ...draft, kind: e.target.value })} sx={{ minWidth: 160 }}>
-                  {[...new Set([...KINDS, draft.kind])].map((k) => <MenuItem key={k} value={k}>{kindText(k)}</MenuItem>)}
+                  {[...new Set([...kinds, draft.kind])].map((k) => <MenuItem key={k} value={k}>{kindText(k)}</MenuItem>)}
                 </TextField>
               </Stack>
               <TextField label={translate('Cep telefonu')} required type="tel" value={draft.phone} disabled={mode !== 'new'} onChange={(e) => setDraft({ ...draft, phone: e.target.value })} error={!!shown('phone')} helperText={shown('phone') ?? (mode === 'new' ? translate('Bu numara daha önce kayıtlıysa adresler o müşteriye eklenir.') : undefined)} inputProps={{ inputMode: 'tel', maxLength: 24 }} />
@@ -349,6 +418,7 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
                       <TextField label={translate('İrtibat telefonu')} type="tel" value={a.contact} onChange={(e) => setAddr(i, { contact: e.target.value })} error={!!shown(`contact.${i}`)} helperText={shown(`contact.${i}`) ?? translate('Bu adrese özel; boşsa müşterinin numarası aranır.')} inputProps={{ inputMode: 'tel', maxLength: 24 }} fullWidth />
                     </Stack>
                     <TextField label={translate('Açık adres')} required={mode !== 'new' || i > 0} multiline minRows={2} value={a.address} onChange={(e) => setAddr(i, { address: e.target.value })} error={!!shown(`address.${i}`)} helperText={shown(`address.${i}`)} inputProps={{ maxLength: 300 }} />
+                    <TextField label={translate('Mahalle')} value={a.neighborhood ?? ''} onChange={(e) => setAddr(i, { neighborhood: e.target.value })} helperText={translate('Teslimat bölgesi bu mahalleye göre bulunur.')} inputProps={{ maxLength: 80 }} />
                     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
                       <TextField label={translate('Teslim notu')} placeholder={translate('Kat, daire, tarif')} value={a.note} onChange={(e) => setAddr(i, { note: e.target.value })} inputProps={{ maxLength: 140 }} fullWidth />
                       <TextField label={translate('Konum')} placeholder={translate('Semt ya da harita bağlantısı')} value={a.location} onChange={(e) => setAddr(i, { location: e.target.value })} inputProps={{ maxLength: 120 }} fullWidth />
@@ -382,6 +452,8 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
         onConfirm={() => void remove()}
         onClose={() => setRemoving(null)}
       />
+      {cardId && branchId && <CustomerCardDialog id={cardId} branchId={branchId} businessId={businessId} types={types?.types ?? []} onClose={() => setCardId(null)} onSaved={() => void load(query)} />}
+      {typesOpen && businessId && <CustomerTypesDialog businessId={businessId} onClose={() => { setTypesOpen(false); void loadTypes(); void load(query); }} />}
     </Stack>
   );
 }

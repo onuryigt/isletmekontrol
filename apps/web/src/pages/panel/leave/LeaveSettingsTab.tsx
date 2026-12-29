@@ -21,6 +21,7 @@ type TypeRow = Pick<LeaveTypeSetting, 'type' | 'label' | 'paid' | 'deductsBalanc
 function SettingsForm({ data }: { data: LeaveSettings }) {
   const [types, setTypes] = useState<TypeRow[]>(data.types.map(({ type, label, paid, deductsBalance, requestable }) => ({ type, label, paid, deductsBalance, requestable })));
   const [policy, setPolicy] = useState<LeavePolicy>(data.policy);
+  const [reason, setReason] = useState(data.rejectReasonRequired ?? false);
   const [saved, setSaved] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const save = useAccountMutation((api, body: object) => api.put('/leave-settings', body), [...LEAVE_KEYS, 'leave-settings']);
@@ -47,7 +48,7 @@ function SettingsForm({ data }: { data: LeaveSettings }) {
   );
   const submit = () =>
     save.mutate(
-      { types: types.map(({ type, paid, deductsBalance, requestable }) => ({ type, paid, deductsBalance, requestable })), policy: { ...policy, maxCarryDays: policy.maxCarryDays ?? undefined } },
+      { types: types.map(({ type, paid, deductsBalance, requestable }) => ({ type, paid, deductsBalance, requestable })), policy: { ...policy, maxCarryDays: policy.maxCarryDays ?? undefined }, ...(data.rejectReasonRequired !== undefined ? { rejectReasonRequired: reason } : {}) },
       { onSuccess: () => setSaved(true) },
     );
   return (
@@ -115,6 +116,19 @@ function SettingsForm({ data }: { data: LeaveSettings }) {
           />
         </CardContent>
       </Card>
+      {data.rejectReasonRequired !== undefined && (
+        <Card>
+          <CardContent>
+            <FormControlLabel
+              control={<Switch checked={reason} disabled={ro} onChange={(e) => { setSaved(false); setReason(e.target.checked); }} />}
+              label={translate('İzin reddedilirken neden yazmak zorunlu')}
+            />
+            <Typography variant="body2" color="text.secondary">
+              {translate('Neden, kişinin bildiriminde görünür.')}
+            </Typography>
+          </CardContent>
+        </Card>
+      )}
       {!ro && (
         <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end' }}>
           <Button color="inherit" onClick={() => setConfirmReset(true)} disabled={save.isPending || (!data.policyCustomized && !data.types.some((t) => t.customized))}>

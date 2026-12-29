@@ -46,6 +46,7 @@ import {
   CORPORATE_INVALIDATE,
   type CorporateCompany,
   type CorporateEmployee,
+  type EmployeeRole,
   fillTone,
   monthLabel,
   type OverLimit,
@@ -156,12 +157,17 @@ function CompanyDialog({ company, businessId, onClose }: { company: CorporateCom
     dailyMealLimit: company?.dailyMealLimit ? String(company.dailyMealLimit) : '',
     subsidyType: (company?.subsidyType ?? 'NONE') as SubsidyType,
     subsidyValue: company ? (company.subsidyType === 'PERCENT' ? percentText(company.subsidyValue) : company.subsidyType === 'FIXED' ? tlText(company.subsidyValue) : '') : '',
+    maxEmployees: company?.maxEmployees ? String(company.maxEmployees) : '',
+    maxPerMeal: tlText(company?.maxPerMeal),
+    earnPoints: company?.earnPoints ?? true,
     overLimit: (company?.overLimit ?? 'APPROVAL') as OverLimit,
     active: company?.active ?? true,
     note: company?.note ?? '',
   });
   const [error, setError] = useState<string | null>(null);
-  const set = (k: keyof typeof f) => (e: ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: k === 'active' ? e.target.checked : e.target.value });
+  const set = (k: keyof typeof f) => (e: ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: k === 'active' || k === 'earnPoints' ? e.target.checked : e.target.value });
+  // Yeni kartta sunucunun bu alanları bildiği görülemez; yalnız doldurulan gönderilir.
+  const extra = !company || company.maxEmployees !== undefined;
   const save = useAccountMutation((api, body: Record<string, unknown>) => (company ? api.patch(`/finance/corporate/companies/${company.id}`, body) : api.post('/finance/corporate/companies', { businessId, ...body })), CORPORATE_INVALIDATE);
 
   const submit = () => {
@@ -169,10 +175,14 @@ function CompanyDialog({ company, businessId, onClose }: { company: CorporateCom
     const employeeMonthlyLimit = parseTl(f.employeeMonthlyLimit);
     const daily = f.dailyMealLimit.trim() ? Number(f.dailyMealLimit) : null;
     const subsidyValue = f.subsidyType === 'PERCENT' ? parsePercent(f.subsidyValue) : f.subsidyType === 'FIXED' ? parseTl(f.subsidyValue) : 0;
+    const maxPerMeal = parseTl(f.maxPerMeal);
+    const maxEmployees = f.maxEmployees.trim() ? Number(f.maxEmployees) : null;
     if (!f.title.trim()) return setError(translate('Şirket ünvanını yazın.'));
     if (f.taxId && !/^\d{10,11}$/.test(f.taxId.trim())) return setError(translate('Vergi no 10 (VKN) ya da 11 (TCKN) haneli olmalı.'));
     if (Number.isNaN(monthlyLimit) || Number.isNaN(employeeMonthlyLimit)) return setError(translate('Limitleri tutar olarak yazın (ör. 15000 ya da 15.000,00).'));
     if (daily !== null && (!Number.isInteger(daily) || daily < 1 || daily > 20)) return setError(translate('Günlük öğün sınırı 1 ile 20 arasında olmalı.'));
+    if (maxEmployees !== null && (!Number.isInteger(maxEmployees) || maxEmployees < 1 || maxEmployees > 5000)) return setError(translate('Çalışan sayısı sınırı 1 ile 5000 arasında olmalı.'));
+    if (Number.isNaN(maxPerMeal) || maxPerMeal === 0) return setError(translate('Öğün başına en çok tutarı sıfırdan büyük yazın.'));
     if (f.subsidyType !== 'NONE' && (subsidyValue === null || Number.isNaN(subsidyValue))) return setError(f.subsidyType === 'PERCENT' ? translate('Şirketin karşıladığı oranı %0,01 ile %100 arasında yazın.') : translate('Şirketin karşıladığı tutarı yazın.'));
     if (f.contractStart && f.contractEnd && f.contractEnd < f.contractStart) return setError(translate('Sözleşme bitişi başlangıçtan önce olamaz.'));
     setError(null);
@@ -194,6 +204,9 @@ function CompanyDialog({ company, businessId, onClose }: { company: CorporateCom
         overLimit: f.overLimit,
         active: f.active,
         note: f.note.trim() || null,
+        ...(company
+          ? extra && { maxEmployees, maxPerMeal, earnPoints: f.earnPoints }
+          : { ...(maxEmployees !== null && { maxEmployees }), ...(maxPerMeal !== null && { maxPerMeal }), ...(!f.earnPoints && { earnPoints: false }) }),
       },
       { onSuccess: onClose },
     );
@@ -241,6 +254,15 @@ function CompanyDialog({ company, businessId, onClose }: { company: CorporateCom
               <TextField size="small" label={f.subsidyType === 'PERCENT' ? translate('Oran (%)') : translate('Tutar (₺)')} value={f.subsidyValue} onChange={set('subsidyValue')} fullWidth helperText={translate('Kalanı çalışan başka yöntemle öder')} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
             )}
           </Stack>
+          {extra && (
+            <>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                <TextField size="small" label={translate('Öğün başına en çok tutar (₺)')} value={f.maxPerMeal} onChange={set('maxPerMeal')} fullWidth helperText={translate('Bir adisyonda çalışan başına şirkete yazılır; üstünü çalışan öder. Boş: sınırsız')} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
+                <TextField size="small" label={translate('En çok çalışan sayısı')} value={f.maxEmployees} onChange={set('maxEmployees')} fullWidth helperText={translate('Yalnız etkin kartlar sayılır. Boş: sınırsız')} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 4 } }} />
+              </Stack>
+              <FormControlLabel control={<Checkbox checked={f.earnPoints} onChange={set('earnPoints')} />} label={translate('Şirketin ödediği tutar da çalışana puan kazandırsın')} />
+            </>
+          )}
           <TextField size="small" label={translate('Not')} value={f.note} onChange={set('note')} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
           <FormControlLabel control={<Checkbox checked={f.active} onChange={set('active')} />} label={translate('Anlaşma etkin')} />
           {error && <Alert severity="error">{error}</Alert>}
@@ -261,20 +283,23 @@ function CompanyDialog({ company, businessId, onClose }: { company: CorporateCom
 // Çalışan formu
 // ---------------------------------------------------------------------------
 
-function EmployeeDialog({ companyId, employee, onClose }: { companyId: string; employee: CorporateEmployee | null; onClose(): void }) {
+function EmployeeDialog({ companyId, employee, extra, onClose }: { companyId: string; /** Sunucu e-posta ve görev alanlarını biliyor. */ extra: boolean; employee: CorporateEmployee | null; onClose(): void }) {
   const [fullName, setFullName] = useState(employee?.fullName ?? '');
   const [code, setCode] = useState(employee?.code ?? '');
   const [limit, setLimit] = useState(tlText(employee?.monthlyLimit));
   const [active, setActive] = useState(employee?.active ?? true);
+  const [email, setEmail] = useState(employee?.email ?? '');
+  const [role, setRole] = useState<EmployeeRole>(employee?.role ?? 'EMPLOYEE');
   const [error, setError] = useState<string | null>(null);
   const save = useAccountMutation((api, body: Record<string, unknown>) => (employee ? api.patch(`/finance/corporate/employees/${employee.id}`, body) : api.post(`/finance/corporate/companies/${companyId}/employees`, body)), CORPORATE_INVALIDATE);
   const submit = () => {
     const monthlyLimit = parseTl(limit);
     if (!fullName.trim()) return setError(translate('Çalışanın adını yazın.'));
     if (!/^[A-Za-z0-9._-]{2,40}$/.test(code.replace(/\s+/g, ''))) return setError(translate('Kod 2-40 karakter olmalı; yalnız harf, rakam, nokta, tire ve alt çizgi.'));
+    if (extra && email.trim() && !/^\S+@\S+\.\S+$/.test(email.trim())) return setError(translate('E-posta adresini kontrol edin.'));
     if (Number.isNaN(monthlyLimit)) return setError(translate('Limiti tutar olarak yazın.'));
     setError(null);
-    save.mutate({ fullName: fullName.trim(), code: code.replace(/\s+/g, ''), monthlyLimit, active }, { onSuccess: onClose });
+    save.mutate({ fullName: fullName.trim(), code: code.replace(/\s+/g, ''), monthlyLimit, active, ...(extra && { email: email.trim() || null, role }) }, { onSuccess: onClose });
   };
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="corporate-employee-title">
@@ -284,6 +309,15 @@ function EmployeeDialog({ companyId, employee, onClose }: { companyId: string; e
           <TextField size="small" label={translate('Ad soyad')} value={fullName} onChange={(e) => setFullName(e.target.value)} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 120 } }} />
           <TextField size="small" label={translate('Kart / sicil kodu')} value={code} onChange={(e) => setCode(e.target.value)} required fullWidth helperText={translate('Satış ekranında okutulur ya da yazılır; işletmede benzersiz.')} slotProps={{ htmlInput: { maxLength: 40, autoComplete: 'off' } }} />
           <TextField size="small" label={translate('Aylık kişisel limit (₺)')} value={limit} onChange={(e) => setLimit(e.target.value)} fullWidth helperText={translate('Boş: şirketin çalışan başı limiti geçerli')} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
+          {extra && (
+            <>
+              <TextField size="small" type="email" label={translate('E-posta')} value={email} onChange={(e) => setEmail(e.target.value)} fullWidth helperText={translate('İsteğe bağlı; müşteri uygulamasındaki hesabıyla eşleşir.')} slotProps={{ htmlInput: { maxLength: 254, autoComplete: 'off' } }} />
+              <TextField select size="small" label={translate('Şirketteki görevi')} value={role} onChange={(e) => setRole(e.target.value as EmployeeRole)} fullWidth helperText={translate('Yalnız bilgi içindir, programda yetki vermez.')}>
+                <MenuItem value="EMPLOYEE">{translate('Çalışan')}</MenuItem>
+                <MenuItem value="MANAGER">{translate('Yemek işini yürüten')}</MenuItem>
+              </TextField>
+            </>
+          )}
           <FormControlLabel control={<Checkbox checked={active} onChange={(e) => setActive(e.target.checked)} />} label={translate('Kart etkin')} />
           {error && <Alert severity="error">{error}</Alert>}
           <ErrorAlert error={save.error} />
@@ -302,6 +336,17 @@ function EmployeeDialog({ companyId, employee, onClose }: { companyId: string; e
 // ---------------------------------------------------------------------------
 // Şirket ayrıntısı: çalışanlar ve aylık kullanım
 // ---------------------------------------------------------------------------
+
+/** Görev, e-posta ve müşteri uygulaması durumu; hiçbiri yoksa satır açılmaz. */
+function EmployeeNote({ e }: { e: CorporateEmployee }) {
+  const parts = [e.role === 'MANAGER' ? translate('Yemek işini yürüten') : null, e.email || null, e.app === 'VERIFIED' ? translate('uygulamada doğrulanmış') : e.app === 'UNVERIFIED' ? translate('uygulamada doğrulanmamış') : null].filter(Boolean);
+  if (!parts.length) return null;
+  return (
+    <Typography variant="caption" color="text.secondary" display="block" sx={{ overflowWrap: 'anywhere' }}>
+      {parts.join(' · ')}
+    </Typography>
+  );
+}
 
 function CompanyDetailDialog({ id, month, onClose, onEdit }: { id: string; month: string; onClose(): void; onEdit(c: CorporateCompany): void }) {
   const fullScreen = useMediaQuery((t: Theme) => t.breakpoints.down('sm'));
@@ -337,6 +382,20 @@ function CompanyDetailDialog({ id, month, onClose, onEdit }: { id: string; month
               <StatementButtons companyId={c.id} month={d.month} title={c.title} />
             </Stack>
             <FillBar used={c.used} limit={c.monthlyLimit} fill={c.fill} label={translate('{ay} şirket', { ay: monthLabel(d.month) })} />
+            {(c.maxPerMeal != null || c.earnPoints === false) && (
+              <Typography variant="body2" color="text.secondary">
+                {[c.maxPerMeal != null ? translate('Öğün başına en çok {tutar}', { tutar: fmtMoney(c.maxPerMeal) }) : null, c.earnPoints === false ? translate('Şirketin payı puan kazandırmaz') : null].filter(Boolean).join(' · ')}
+              </Typography>
+            )}
+            {c.maxEmployees != null && c.activeEmployees > c.maxEmployees ? (
+              <Alert severity="warning">{translate('{n} etkin çalışan var, anlaşma en çok {sinir} kişilik. Yeni çalışan eklemek için ayrılanları pasif yapın ya da sınırı artırın.', { n: c.activeEmployees, sinir: c.maxEmployees })}</Alert>
+            ) : (
+              c.maxEmployees != null && (
+                <Typography variant="body2" color="text.secondary">
+                  {translate('{n} / {sinir} etkin çalışan', { n: c.activeEmployees, sinir: c.maxEmployees })}
+                </Typography>
+              )
+            )}
             <Tabs value={tab} onChange={(_, v) => setTab(v)} aria-label={translate('Şirket ayrıntısı')}>
               <Tab value="employees" label={translate('Çalışanlar ({n})', { n: d.employees.length })} />
               <Tab value="months" label={translate('Aylık kullanım')} />
@@ -364,6 +423,7 @@ function CompanyDetailDialog({ id, month, onClose, onEdit }: { id: string; month
                           <Typography variant="caption" color="text.secondary">
                             {translate('Kod')}{' '}{e.code} · {translate('{n} öğün', { n: e.meals })}{e.usesCompanyLimit ? ` · ${translate('şirket limiti')}` : ''}
                           </Typography>
+                          <EmployeeNote e={e} />
                           <FillBar used={e.used} limit={e.effectiveLimit} fill={e.fill} label={e.fullName} />
                         </CardContent>
                         {d.canManage && (
@@ -394,6 +454,7 @@ function CompanyDetailDialog({ id, month, onClose, onEdit }: { id: string; month
                             <TableCell>
                               {e.fullName}
                               {!e.active && <Chip size="small" label={translate('Pasif')} sx={{ ml: 1 }} />}
+                              <EmployeeNote e={e} />
                             </TableCell>
                             <TableCell>{e.code}</TableCell>
                             <TableCell align="right">{e.meals}</TableCell>
@@ -453,7 +514,7 @@ function CompanyDetailDialog({ id, month, onClose, onEdit }: { id: string; month
         {c && d?.canManage && <Button onClick={() => onEdit(c)}>{translate('Şirketi düzenle')}</Button>}
         <Button onClick={onClose}>{translate('Kapat')}</Button>
       </DialogActions>
-      {editing && <EmployeeDialog key={editing === 'new' ? 'new' : editing.id} companyId={id} employee={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && <EmployeeDialog key={editing === 'new' ? 'new' : editing.id} companyId={id} extra={c?.maxEmployees !== undefined} employee={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
     </Dialog>
   );
 }

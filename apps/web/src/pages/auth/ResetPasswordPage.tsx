@@ -1,4 +1,5 @@
-import { Alert, Button, Link, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Button, LinearProgress, Link, Stack, TextField, Typography } from '@mui/material';
+import { useQuery } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
 
@@ -12,12 +13,12 @@ import { t, useLanguage } from '../../i18n';
 /** Bağlantıdaki anahtar adres çubuğunun # kısmında gelir; sunucu günlüklerine düşmez. */
 export function ResetPasswordPage() {
   useLanguage(); // dil değişince sayfa yeniden çizilsin
-  const { hash } = useLocation();
+  const { hash, key } = useLocation();
   // HQ ve Team parolası e-postayla değil sunucudaki betiğin yazdığı bağlantıyla belirlenir; denemede de çalışır.
   if (readDemo() && !(roofPortal() && hash.length > 1)) return <AuthShell title={t('Deneme ortamı')} subtitle={t('Bu deneme ortamında parola yenileme e-postası gönderilmez.')}>
     <DemoLogin />
   </AuthShell>;
-  return <ResetPasswordForm />;
+  return <ResetPasswordForm key={key} />;
 }
 
 function ResetPasswordForm() {
@@ -31,6 +32,12 @@ function ResetPasswordForm() {
   const [done, setDone] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  // Süresi dolmuş bağlantı parola yazdırmadan söylenir. Denetlenemezse form açılır; son sözü sunucu söyler.
+  const check = useQuery({
+    queryKey: ['reset-check', resetToken],
+    queryFn: () => api.post<{ valid: boolean }>('/auth/password/reset/check', { token: resetToken }, { account: false }),
+    enabled: !!resetToken, retry: false, staleTime: Infinity, gcTime: 0, refetchOnWindowFocus: false,
+  });
   const tooShort = password.length < 8;
   const mismatch = password !== repeat;
 
@@ -51,11 +58,14 @@ function ResetPasswordForm() {
     }
   }
 
-  if (!resetToken) {
+  const expired = !done && check.data?.valid === false;
+  if (!resetToken || expired) {
     return (
       <AuthShell title={t('Parolayı yenile')}>
         <Alert severity="warning" sx={{ mb: 2 }}>
-          {t('Bağlantı eksik görünüyor. E-postadaki bağlantıyı tam olarak açın ya da yeni bir bağlantı isteyin.')}
+          {expired
+            ? t('Bu bağlantının süresi dolmuş ya da bağlantı daha önce kullanılmış. Yeni bir bağlantı isteyin.')
+            : t('Bağlantı eksik görünüyor. E-postadaki bağlantıyı tam olarak açın ya da yeni bir bağlantı isteyin.')}
         </Alert>
         <Button component={RouterLink} to="/sifremi-unuttum" variant="contained">
           {t('Yeni bağlantı iste')}
@@ -63,6 +73,8 @@ function ResetPasswordForm() {
       </AuthShell>
     );
   }
+
+  if (check.isPending) return <AuthShell title={t('Yeni parola belirleyin')}><LinearProgress aria-label={t('Yükleniyor')} /></AuthShell>;
 
   return (
     <AuthShell title={t('Yeni parola belirleyin')} subtitle={t('Yeni parolanız en az 8 karakter olmalı.')}>

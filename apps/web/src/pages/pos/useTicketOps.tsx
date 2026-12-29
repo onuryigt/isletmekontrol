@@ -39,11 +39,12 @@ import { DiscountDialog, PriceDialog } from './DiscountDialog';
 import { type LiveHub, useFloor } from './floorHooks';
 import { LineActionsDialog, type LineAction, type TicketAction, TicketMenuDialog } from './OpsMenus';
 import { KITCHEN_SENT_TEXT } from './offline/kitchenGuard';
-import { useTerminalOps } from './opsHooks';
+import type { OpsState } from './opsHooks';
 import { newOpId, type PosApi } from './posApi';
 import { ReasonDialog, type ReasonMode, type ReasonResult } from './ReasonDialog';
 import { type LinePick, MoveConfirmDialog, type MoveMode, type MoveTarget, TablePickerDialog } from './TableMoveDialogs';
 import { CampaignChoiceDialog, PromoDialog } from './PromoDialogs';
+import { guestMode } from './guestMix';
 import { GuestCountDialog } from './GuestCountDialog';
 import { qtyText, type ViewLine } from './ticketModel';
 import { forgetUndo, rememberUndo, type UndoEntry, undoFor } from './undoStore';
@@ -79,7 +80,7 @@ type Flow =
   | { kind: 'promo' }
   | { kind: 'campaign'; itemName: string; choices: ManualPromotion[] }
   /** Kişi başı servis ücreti için kişi sayısı; `cmd` verilirse sayı ile yeniden gönderilir, yoksa SET_INFO. */
-  | { kind: 'guests'; cmd?: TicketCommand }
+  | { kind: 'guests'; id: string; member: string; version: number; cmd?: Extract<TicketCommand, { type: 'SERVICE_CHARGE' }> }
   | { kind: 'priceMulti'; ids?: string[] }
   // k-mobil: uygulama hediyesi teslim kodu.
   | { kind: 'mobileGift' };
@@ -100,12 +101,12 @@ interface Pending {
 export const ticketPlace = (name: string | null | undefined, number: number) => (name ? `${name} (#${number})` : `#${number}`);
 
 /** POS-4b: çoklu fiyat değişikliğinin tek bildirimi: "3 kalem değişti, 1 atlandı (Menü ürünü: Kahvaltı tabağı)". */
-export function priceResultText(result: Record<string, unknown> | null, asked: number, price: number): string {
+export function priceResultText(result: Record<string, unknown> | null, asked: number, price: number, currency?: string): string {
   const r = (result ?? {}) as { changed?: number; skipped?: number; skippedLines?: { name: string; message?: string; reason?: string }[] };
   const changed = typeof r.changed === 'number' ? r.changed : asked;
   const skipped = r.skippedLines ?? [];
   const why = skipped.map((x) => `${x.name}: ${(x.message ?? x.reason ?? '').replace(/\.$/, '')}`).join('; ');
-  return `${changed} kalem değişti (${fmtMoney(price)})${skipped.length ? `, ${skipped.length} atlandı (${why})` : ''}.`;
+  return `${changed} kalem değişti (${fmtMoney(price, currency)})${skipped.length ? `, ${skipped.length} atlandı (${why})` : ''}.`;
 }
 
 /** Geri alma bildirimi ve menü metni. */
@@ -133,6 +134,8 @@ const offlineError = () => new ApiError(0, OFFLINE_TEXT, 'OFFLINE');
 let flowSeq = 0;
 
 export interface TicketOpsDeps {
+  currency?: string;
+  opsState: OpsState;
   api: PosApi;
   server: Ticket | null;
   run(cmd: TicketCommand): Promise<Ticket>;
@@ -163,7 +166,7 @@ export function useTicketOps(d: TicketOpsDeps) {
   const depsRef = useRef(d);
   depsRef.current = d;
   const fatal = useCallback((err: unknown) => depsRef.current.onFatal(err), []);
-  const opsState = useTerminalOps(d.api, d.live, fatal, d.membershipId);
+  const { opsState } = d;
   const ops = opsState.ops;
   const opsRef = useRef(ops);
   opsRef.current = ops;
@@ -301,9 +304,9 @@ export function useTicketOps(d: TicketOpsDeps) {
         quantity: whole ? { max: unpaid, initial: Math.min(qty ?? unpaid, unpaid) } : undefined,
         reasonOptional: (k) => k === 'VOID' && draft,
         effect: (k, q) => ({ label: `${k === 'WASTE' ? 'Zayi' : 'İptal'} edilecek tutar`, amount: lineShare(line, whole ? q : unpaid) }),
-        confirmLabel: (k, q) => `${k === 'WASTE' ? 'Zayi olarak düş' : 'İptal et'} · ${fmtMoney(lineShare(line, whole ? q : unpaid))}`,
+        confirmLabel: (k, q) => `${k === 'WASTE' ? 'Zayi olarak düş' : 'İptal et'} · ${fmtMoney(lineShare(line, whole ? q : unpaid), depsRef.current.currency)}`,
         danger: () => true,
-        approvalHint: (k, q) => (k === 'VOID' && draft ? null : approvalHint(ops, k === 'WASTE' ? 'WASTE' : 'LINE_VOID', lineShare(line, whole ? q : unpaid))),
+        approvalHint: (k, q) => (k === 'VOID' && draft ? null : approvalHint(ops, k === 'WASTE' ? 'WASTE' : 'LINE_VOID', lineShare(line, whole ? q : unpaid), undefined, depsRef.current.currency)),
         submit: async (r) => {
           const amount = whole ? r.quantity : unpaid;
           const t = await exec(
@@ -330,8 +333,8 @@ export function useTicketOps(d: TicketOpsDeps) {
         modes: [{ kind: 'TREAT', label: 'İkram' }],
         quantity: whole ? { max: line.quantity, initial: line.quantity } : undefined,
         effect: (_k, q) => ({ label: 'İkram tutarı', amount: lineShare(line, whole ? q : line.quantity) }),
-        confirmLabel: (_k, q) => `İkram et · ${fmtMoney(lineShare(line, whole ? q : line.quantity))}`,
-        approvalHint: (_k, q) => approvalHint(ops, 'TREAT', lineShare(line, whole ? q : line.quantity)),
+        confirmLabel: (_k, q) => `İkram et · ${fmtMoney(lineShare(line, whole ? q : line.quantity), depsRef.current.currency)}`,
+        approvalHint: (_k, q) => approvalHint(ops, 'TREAT', lineShare(line, whole ? q : line.quantity), undefined, depsRef.current.currency),
         submit: async (r) => {
           const partial = whole && r.quantity < line.quantity;
           const t = await exec({ type: 'TREAT', lineId: line.id, ...(partial ? { quantity: r.quantity } : {}), reason: r.reason ?? undefined, ...(r.note ? { reasonNote: r.note } : {}) }, `${qtyText(partial ? r.quantity : line.quantity)} × ${line.name} ikram`);
@@ -356,9 +359,9 @@ export function useTicketOps(d: TicketOpsDeps) {
       effect: () => ({ label: 'İptal edilecek tutar', amount: t.total }),
       confirmLabel: () => 'Adisyonu iptal et',
       danger: () => true,
-      approvalHint: () => (allDraft ? null : approvalHint(ops, 'TICKET_CANCEL', t.total)),
+      approvalHint: () => (allDraft ? null : approvalHint(ops, 'TICKET_CANCEL', t.total, undefined, depsRef.current.currency)),
       submit: async (r) => {
-        const res = await exec({ type: 'CANCEL_TICKET', ...(r.reason ? { reason: r.reason } : {}), ...(r.note ? { reasonNote: r.note } : {}) }, `Adisyon #${t.number} · ${fmtMoney(t.total)}`);
+        const res = await exec({ type: 'CANCEL_TICKET', ...(r.reason ? { reason: r.reason } : {}), ...(r.note ? { reasonNote: r.note } : {}) }, `Adisyon #${t.number} · ${fmtMoney(t.total, depsRef.current.currency)}`);
         if (!res) return;
         setFlow(null);
         depsRef.current.notify({ severity: 'success', text: `Adisyon #${res.number} iptal edildi.` });
@@ -375,10 +378,10 @@ export function useTicketOps(d: TicketOpsDeps) {
       title: 'Servis ücretini kaldır',
       modes: [{ kind: 'DISCOUNT', label: 'Servis ücreti' }],
       effect: () => ({ label: 'Kaldırılacak servis ücreti', amount }),
-      confirmLabel: () => `Servis ücretini kaldır · ${fmtMoney(amount)}`,
-      approvalHint: () => approvalHint(ops, 'DISCOUNT', amount),
+      confirmLabel: () => `Servis ücretini kaldır · ${fmtMoney(amount, depsRef.current.currency)}`,
+      approvalHint: () => approvalHint(ops, 'DISCOUNT', amount, undefined, depsRef.current.currency),
       submit: async (r) => {
-        const res = await exec({ type: 'SERVICE_CHARGE', serviceCharge: 'REMOVE', ...(r.reason ? { reason: r.reason } : {}), ...(r.note ? { reasonNote: r.note } : {}) }, `Servis ücreti ${fmtMoney(amount)}`);
+        const res = await exec({ type: 'SERVICE_CHARGE', serviceCharge: 'REMOVE', ...(r.reason ? { reason: r.reason } : {}), ...(r.note ? { reasonNote: r.note } : {}) }, `Servis ücreti ${fmtMoney(amount, depsRef.current.currency)}`);
         if (!res) return;
         setFlow(null);
         depsRef.current.notify({ severity: 'success', text: 'Servis ücreti kaldırıldı.' });
@@ -504,15 +507,17 @@ export function useTicketOps(d: TicketOpsDeps) {
   /** Servis ücreti uygula: kişi başı ücrette kişi sayısı yoksa önce sorulur; sunucu isterse (POS_GUEST_COUNT_REQUIRED) de. */
   const applyService = useCallback(async () => {
     const t = depsRef.current.server;
+    if (!t) return;
+    const scope = { id: t.id, version: t.version, member: depsRef.current.membershipId };
     const cmd: TicketCommand = { type: 'SERVICE_CHARGE', serviceCharge: 'APPLY' };
     const perGuest = opsRef.current?.serviceChargeNeedsGuestCount ?? opsRef.current?.policy.serviceChargeType === 'PER_GUEST';
-    if (perGuest && !t?.guestCount) return setFlow({ kind: 'guests', cmd });
+    if (perGuest && !t?.guestCount) return setFlow({ kind: 'guests', cmd, ...scope });
     setFlow(null);
     try {
       const r = await exec(cmd);
       if (r) depsRef.current.notify({ severity: 'success', text: 'Servis ücreti uygulandı.' });
     } catch (err) {
-      if (errorCode(err) === 'POS_GUEST_COUNT_REQUIRED') return setFlow({ kind: 'guests', cmd });
+      if (errorCode(err) === 'POS_GUEST_COUNT_REQUIRED') return setFlow({ kind: 'guests', cmd, ...scope });
       report(err);
     }
   }, [exec, report]);
@@ -739,19 +744,34 @@ export function useTicketOps(d: TicketOpsDeps) {
         }}
       />
     );
-  } else if (flow?.kind === 'guests' && server) {
+  } else if (flow?.kind === 'guests' && server && flow.id === server.id && flow.member === d.membershipId) {
     const f = flow;
     layer = (
       <GuestCountDialog
+        mode={guestMode(s)}
+        guests={server.guests}
         title="Kişi sayısı"
         text={f.cmd ? 'Kişi başı servis ücreti için kişi sayısını girin.' : 'Kişi sayısı girilince kişi başı servis ücreti uygulanır.'}
         initial={server.guestCount ?? null}
         submitLabel={f.cmd ? 'Servis ücretini uygula' : 'Kaydet'}
         onClose={close}
-        onSubmit={async (n) => {
-          const t = await exec(f.cmd ? ({ ...f.cmd, guestCount: n } as TicketCommand) : { type: 'SET_INFO', guestCount: n });
+        onSubmit={async (n, guests) => {
+          const current = depsRef.current;
+          if (current.server?.id !== f.id || current.server.version !== f.version ||
+              current.membershipId !== f.member || current.readOnly) {
+            setFlow(null);
+            current.notify({ severity: 'warning', text: 'Adisyon değişti. Kişi sayısını yeniden kontrol edin.' });
+            return;
+          }
+          const counts = { guestCount: n, ...(guests ? { guests } : {}) };
+          const t = await exec(f.cmd ? { ...f.cmd, ...counts } : { type: 'SET_INFO', ...counts });
           if (!t) return;
           setFlow(null);
+          if (guests && (t.id !== f.id || t.guestCount !== n || t.guests?.women !== guests.women ||
+              t.guests.men !== guests.men || t.guests.children !== guests.children)) {
+            depsRef.current.notify({ severity: 'warning', text: 'Kişi dağılımı doğrulanamadı. İşlemi tekrarlamadan adisyonu kontrol edin.' });
+            return;
+          }
           depsRef.current.notify({ severity: 'success', text: f.cmd ? `Servis ücreti uygulandı (${n} kişi).` : `Kişi sayısı ${n} oldu.` });
         }}
       />
@@ -769,10 +789,10 @@ export function useTicketOps(d: TicketOpsDeps) {
         blocked={blocked}
         onClose={close}
         onSubmit={async (price, why, note, ids) => {
-          const t = await exec({ type: 'PRICE_OVERRIDE', lineIds: ids ?? [], unitPrice: price, reason: why ?? undefined, ...(note ? { reasonNote: note } : {}) }, `${ids?.length ?? 0} kalem → ${fmtMoney(price)}`);
+          const t = await exec({ type: 'PRICE_OVERRIDE', lineIds: ids ?? [], unitPrice: price, reason: why ?? undefined, ...(note ? { reasonNote: note } : {}) }, `${ids?.length ?? 0} kalem → ${fmtMoney(price, d.currency)}`);
           if (!t) return;
           setFlow(null);
-          depsRef.current.notify({ severity: 'success', text: priceResultText(lastResult('PRICE_OVERRIDE'), ids?.length ?? 0, price) });
+          depsRef.current.notify({ severity: 'success', text: priceResultText(lastResult('PRICE_OVERRIDE'), ids?.length ?? 0, price, d.currency) });
         }}
       />
     );
@@ -790,10 +810,10 @@ export function useTicketOps(d: TicketOpsDeps) {
         blocked={blocked}
         onClose={close}
         onSubmit={async (price, why, note) => {
-          const t = await exec({ type: 'PRICE_OVERRIDE', lineId: line.id, unitPrice: price, reason: why ?? undefined, ...(note ? { reasonNote: note } : {}) }, `${line.name}: ${fmtMoney(line.unitPrice)} → ${fmtMoney(price)}`);
+          const t = await exec({ type: 'PRICE_OVERRIDE', lineId: line.id, unitPrice: price, reason: why ?? undefined, ...(note ? { reasonNote: note } : {}) }, `${line.name}: ${fmtMoney(line.unitPrice, d.currency)} → ${fmtMoney(price, d.currency)}`);
           if (!t) return;
           setFlow(null);
-          depsRef.current.notify({ severity: 'success', text: `${line.name}: fiyat ${fmtMoney(price)} oldu.` });
+          depsRef.current.notify({ severity: 'success', text: `${line.name}: fiyat ${fmtMoney(price, d.currency)} oldu.` });
         }}
       />
     );
@@ -883,6 +903,7 @@ export function useTicketOps(d: TicketOpsDeps) {
 
   const approval = pending ? (
     <ApprovalDialog
+      currency={d.currency}
       key={pending.clientOpId}
       request={pending.req}
       offline={!d.online || d.server?.id !== pending.ticketId || d.membershipId !== pending.membershipId}
@@ -960,6 +981,10 @@ export function useTicketOps(d: TicketOpsDeps) {
     openRemove,
     cancelTicket,
     askPrice,
+    cancelOpenPrice: flow?.kind === 'openPrice' ? () => {
+      setFlow(null);
+      flow.resolve(null);
+    } : undefined,
     /** POS-4b: ADD_ITEM yanıtındaki kampanya seçenekleri ("Kampanya seçiniz"). */
     offerCampaigns: (itemName: string, choices: ManualPromotion[]) => {
       if (choices.length) setFlow((f) => f ?? { kind: 'campaign', itemName, choices });
@@ -972,7 +997,7 @@ export function useTicketOps(d: TicketOpsDeps) {
       suppressRemoveUndo.current = on;
     },
     /** Adisyonda "kişi sayısı girilmedi" uyarısından. */
-    askGuestCount: () => setFlow({ kind: 'guests' }),
+    askGuestCount: () => server && setFlow({ kind: 'guests', id: server.id, version: server.version, member: d.membershipId }),
     layer: (
       <>
         {layer}

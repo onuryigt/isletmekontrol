@@ -131,6 +131,7 @@ describe('anasayfa kartları: stok nabzı, izinler, doğum günleri, son muhaseb
       await api(A).put(`/personnel/people/${staff.membershipId}/profile`).send({ birthDate: `1990-${today.slice(5)}` }).expect(200);
 
       const res = await api(A).get('/overview/people').expect(200);
+      expect(res.body.birthdays).toMatchObject({ from: today, to: istDay(-29) });
       expect(res.body.leaves.approvedCount).toBe(1);
       expect(res.body.leaves.onLeaveToday).toBe(1);
       expect(res.body.leaves.approved[0]).toMatchObject({ personName: 'Selin Kasa', typeLabel: 'Yıllık izin', startDate: today });
@@ -189,10 +190,28 @@ describe('anasayfa kartları: stok nabzı, izinler, doğum günleri, son muhaseb
       const res = await api(A).get('/overview/recent-entries').expect(200);
       expect(res.body).toMatchObject({ canInvoices: true, canExpenses: true });
       expect(res.body.items[0]).toMatchObject({ source: 'EXPENSE', kindLabel: 'Gider', title: 'Kırtasiye', amount: 12_500, direction: 'out', date: istDay(0) });
+      expect(res.body.kinds).toEqual(['PURCHASE', 'SALES', 'PAYMENT', 'COLLECTION', 'DISPATCH', 'EXPENSE']);
       await api(staff).get('/overview/recent-entries').expect(403);
+      await api(staff).get('/overview/recent-entries').query({ kind: 'EXPENSE' }).expect(403);
       await api(B, B).put('/modules/FINANCE').send({ enabled: true }).expect(200);
       const other = await api(B, B).get('/overview/recent-entries').expect(200);
       expect(other.body.items.find((e: { title: string }) => e.title === 'Kırtasiye')).toBeUndefined();
+    });
+
+    it('tür seçilince son kayıtlar o türden gelir; listeye sığmayan eski fatura da bulunur', async () => {
+      const partyId = (await api(A).post('/finance/parties').send({ businessId: A.businessId, name: 'Hal', isSupplier: true }).expect(201)).body.id;
+      const lines = [{ productName: 'Nakliye', quantity: 1, unit: 'adet', unitPrice: 100, vatRate: 20 }];
+      await api(A).post('/finance/invoices').send({ branchId: A.branchId, kind: 'PURCHASE', partyType: 'SUPPLIER', partyId, documentNo: 'ESKI1', documentDate: istDay(0), lines }).expect(201);
+      const categoryId = (await api(A).get('/finance/categories').query({ businessId: A.businessId }).expect(200)).body.items[0].id;
+      for (let i = 0; i < 8; i++) {
+        await api(A).post('/finance/expenses').send({ branchId: A.branchId, categoryId, businessDate: istDay(0), amount: 100 + i, paymentMethod: 'CASH', description: 'Küçük ' + i }).expect(201);
+      }
+      const list = async (kind?: string) => (await api(A).get('/overview/recent-entries').query(kind ? { kind } : {}).expect(200)).body.items as { kind: string; documentNo: string | null }[];
+      expect((await list()).some((e) => e.documentNo === 'ESKI1')).toBe(false);
+      expect(await list('PURCHASE')).toEqual([expect.objectContaining({ kind: 'PURCHASE', documentNo: 'ESKI1' })]);
+      expect(new Set((await list('EXPENSE')).map((e) => e.kind))).toEqual(new Set(['EXPENSE']));
+      expect(await list('SALES')).toEqual([]);
+      await api(A).get('/overview/recent-entries').query({ kind: 'BASKA' }).expect(400);
     });
   });
 });

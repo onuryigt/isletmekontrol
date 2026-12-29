@@ -36,6 +36,7 @@ import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
 import { OPTION_SALES_DAYS, type OptionSales, shareOf } from '../../../lib/posMenuUstun';
 import { fmtQty, type LookupProduct, type UnitRef, useProductLookup } from '../../../lib/stock';
 import { ProductPicker, unitsOfFamily } from '../stock/common';
+import { OptionBranchPrices } from './OptionBranchPrices';
 import { OptionGroupDialog, SetSlotDialog } from './optionEditors';
 import { CopyNameDialog, groupPauseImpact, pauseImpact, touchSx, usePauseGroup, usePauseSlot } from './optionShared';
 import { stockQuantityOf } from './StockOptionDialog';
@@ -231,13 +232,14 @@ export function PosOptionGroupPage() {
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap component="ul" aria-label={t('Kullanan ürünler')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
               {group.items.map((i) => (
                 <li key={i.id}>
-                  <Chip label={i.name} variant="outlined" />
+                  <Chip label={i.minSelect != null || i.maxSelect != null ? `${i.name} · ${selectionText({ minSelect: i.minSelect ?? group.minSelect, maxSelect: i.maxSelect ?? group.maxSelect, allowRepeat: false })}` : i.name} variant="outlined" />
                 </li>
               ))}
             </Stack>
           )}
         </SectionCard>
 
+        {!group.archived && groupsQ.data?.optionBranchPrices && menu.data.branches.length > 1 && <OptionBranchPrices groupId={group.id} name={group.name} />}
         <OptionSalesCard group={group} businessId={businessId!} />
         <OptionsWithRecipes group={group} businessId={businessId!} />
       </Stack>
@@ -374,6 +376,8 @@ function OptionsWithRecipes({ group, businessId }: { group: OptionGroupAdmin; bu
                     <Typography fontWeight={600}>{o.name}</Typography>
                     <Stack direction="row" spacing={0.75} sx={{ mt: 0.5 }} flexWrap="wrap" useFlexGap>
                       <StatusBadge status="ontrack" label={o.priceDelta ? deltaText(o.priceDelta) : t('Ek fiyat yok')} />
+                      {o.multiplier != null && <StatusBadge status="info" label={t('Çarpan {carpan}', { carpan: fmtNumber(o.multiplier) })} />}
+                      {o.taxRateBp != null && <StatusBadge status="info" label={t('KDV %{oran}', { oran: fmtNumber(o.taxRateBp / 100) })} />}
                       {o.isDefault && <StatusBadge status="info" label={t('Varsayılan')} />}
                       {o.sourceItemId && <StatusBadge status="locked" label={t('Kategoriden')} />}
                       {!o.active && <StatusBadge status="critical" label={t('Tükendi / kapalı')} />}

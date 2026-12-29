@@ -6,6 +6,8 @@ import type { SaleItem } from '../../lib/pos';
 import { POS_LANGUAGES } from '../../lib/posFloor';
 import { ALL, CatalogPane } from './CatalogPane';
 import { DetailAddDialog } from './DetailAddDialog';
+import { ItemCurrency } from './itemCurrency';
+import { KgDialog } from './QuantityDialogs';
 import { productFood } from './productFood';
 import { translate } from './terminalWords';
 
@@ -38,4 +40,45 @@ it('kartta, ekran okuyucuda ve ayrıntıda görünür, ürünü eklemek tek doku
   view.unmount();
   render(<DetailAddDialog item={item} presets={[]} busy={false} error={null} onClose={vi.fn()} onSubmit={vi.fn()} />);
   expect(screen.getByText(label)).toBeVisible();
+});
+
+it('ayrıntıda tek seferlik 2500 sınırında artış durur ve doğru adet gönderilir', () => {
+  const onSubmit = vi.fn();
+  render(<DetailAddDialog item={item} presets={[]} initialQuantity={2499} busy={false} error={null} onClose={vi.fn()} onSubmit={onSubmit} />);
+  const more = screen.getByRole('button', { name: 'Adet artır' });
+  fireEvent.click(more);
+  expect(more).toBeDisabled();
+  expect(screen.getByText(/Tek seferde en fazla 2500/)).toBeVisible();
+  fireEvent.click(more);
+  fireEvent.click(screen.getByRole('button', { name: /Adisyona ekle/ }));
+  expect(onSubmit).toHaveBeenCalledWith({ quantity: 2500, note: null });
+});
+
+it('sınırı aşan başlangıç adedini sessizce değiştirmez, azaltılmadan göndermez', () => {
+  const onSubmit = vi.fn();
+  render(<DetailAddDialog item={item} presets={[]} initialQuantity={2501} busy={false} error={null} onClose={vi.fn()} onSubmit={onSubmit} />);
+  const add = screen.getByRole('button', { name: /Adisyona ekle/ });
+  expect(add).toBeDisabled();
+  fireEvent.submit(add.closest('form')!);
+  expect(onSubmit).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Adet azalt' }));
+  fireEvent.click(add);
+  expect(onSubmit).toHaveBeenCalledWith({ quantity: 2500, note: null });
+});
+
+it('ayrıntı ve tartı ekranında fiyat ile hedef tutar aynı birimi kullanır', () => {
+  const view = render(<ItemCurrency.Provider value="EUR">
+    <DetailAddDialog item={item} presets={[]} initialQuantity={2} busy={false} error={null} onClose={vi.fn()} onSubmit={vi.fn()} />
+  </ItemCurrency.Provider>);
+  expect(screen.getByText(/Ayrıntıyla ekle · €90,00/)).toBeVisible();
+  expect(screen.getByText(/€180,00/)).toBeVisible();
+  view.unmount();
+  render(<ItemCurrency.Provider value="USD">
+    <KgDialog item={{ name: 'Tartım', price: 12000 }} mode="add" onClose={vi.fn()} onSubmit={vi.fn()} />
+  </ItemCurrency.Provider>);
+  expect(screen.getByText(/Kilogram fiyatı/)).toHaveTextContent('$120,00');
+  fireEvent.click(screen.getByText('Tutardan hesapla'));
+  fireEvent.change(screen.getByLabelText(/Hedef tutar .*USD/), { target: { value: '60' } });
+  expect(screen.getByText(/\$60,00/)).toBeVisible();
+  expect(screen.getByRole('dialog')).not.toHaveTextContent('₺');
 });

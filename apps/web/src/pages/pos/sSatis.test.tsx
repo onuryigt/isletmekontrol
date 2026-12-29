@@ -4,7 +4,7 @@
  */
 import { CacheProvider } from '@emotion/react';
 import { ThemeProvider } from '@mui/material/styles';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -98,6 +98,56 @@ describe('(2) anlaşmalı şirket çalışan kodu', () => {
     expect(onPay).toHaveBeenLastCalledWith(found, 'AC-1001', 6_000, false);
     await userEvent.click(await screen.findByRole('button', { name: 'Yetkili onayıyla yaz' }));
     expect(onPay).toHaveBeenLastCalledWith(found, 'AC-1001', 6_000, true);
+  });
+
+  it('kod değişince geciken sorgu önceki çalışanı yeni kodla ödemeye açmaz', async () => {
+    let finish!: (value: CorporateLookup) => void;
+    const pending = new Promise<CorporateLookup>(resolve => { finish = resolve; });
+    const corporateLookup = vi.fn().mockReturnValueOnce(pending).mockResolvedValue({
+      ...found, employee: { id: 'e2', fullName: 'Can Ak' }, companyShare: 2000,
+    });
+    const onPay = vi.fn();
+    wrap(<CorporateCode api={{ corporateLookup } as unknown as PosApi} amount={10_000} onPay={onPay} />);
+    const input = screen.getByLabelText('Anlaşmalı şirket çalışan kodu');
+    await userEvent.type(input, 'AC-1{Enter}');
+    await userEvent.clear(input);
+    await userEvent.type(input, 'AC-2');
+    await act(async () => { finish(found); });
+    expect(screen.queryByText(/Ayşe Kaya/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Şirkete yaz/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Sorgula' }));
+    await userEvent.click(await screen.findByRole('button', { name: /Şirkete yaz/ }));
+    expect(onPay).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ employee: { id: 'e2', fullName: 'Can Ak' } }), 'AC-2', 2000, false);
+  });
+
+  it('geciken eski hata yeni sorgunun kilidini açmaz ve çift dokunuş tek ödeme gönderir', async () => {
+    let fail!: (reason: Error) => void;
+    let finish!: (value: CorporateLookup) => void;
+    const first = new Promise<CorporateLookup>((_, reject) => { fail = reject; });
+    const second = new Promise<CorporateLookup>(resolve => { finish = resolve; });
+    const corporateLookup = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(second);
+    const onPay = vi.fn();
+    wrap(<CorporateCode api={{ corporateLookup } as unknown as PosApi} amount={10_000} onPay={onPay} />);
+    const input = screen.getByLabelText('Anlaşmalı şirket çalışan kodu');
+    await userEvent.type(input, 'AC-1{Enter}');
+    await userEvent.clear(input);
+    await userEvent.type(input, 'AC-2{Enter}');
+    expect(corporateLookup).toHaveBeenCalledTimes(2);
+    await act(async () => { fail(new Error('Gecikmiş hata')); });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Sorgula' })).toBeDisabled();
+    await act(async () => { finish(found); });
+    const pay = screen.getByRole('button', { name: /Şirkete yaz/ });
+    await act(async () => { pay.click(); pay.click(); });
+    expect(onPay).toHaveBeenCalledExactlyOnceWith(found, 'AC-2', 6000, false);
+  });
+
+  it('kullanım izni yoksa sebep eksik dönse de şirkete yazmaz', async () => {
+    const corporateLookup = vi.fn(async () => ({ ...found, usable: false }));
+    wrap(<CorporateCode api={{ corporateLookup } as unknown as PosApi} amount={10_000} onPay={vi.fn()} />);
+    await userEvent.type(screen.getByLabelText('Anlaşmalı şirket çalışan kodu'), 'AC-1{Enter}');
+    expect(screen.queryByRole('button', { name: /Şirkete yaz/ })).toBeNull();
+    expect(screen.getByRole('alert')).toBeVisible();
   });
 
   it('kullanılamayan kodda yazma düğmesi yok, sebep görünür', async () => {

@@ -144,6 +144,26 @@ describe('anasayfa kartları', () => {
     expect(within(ledger).getByLabelText(/Giriş/)).toHaveTextContent('+');
   });
 
+  it('son muhasebe kayıtları türe göre sekmelenir; süzgeci sunucu yapar, sekmeler boş türde de durur', async () => {
+    const user = userEvent.setup();
+    const kinds = ['PURCHASE', 'SALES', 'PAYMENT', 'COLLECTION', 'DISPATCH', 'EXPENSE'];
+    const { api } = renderApp('/panel', { ...signedIn, routes: homeRoutes({
+      'GET /overview/recent-entries': (r: FakeRequest) => {
+        const kind = r.query.get('kind');
+        return { ...entries, kinds, items: kind ? (kind === 'SALES' ? [] : [{ ...entries.items[0], id: 'eski', title: 'Aylar önceki toptancı' }]) : entries.items };
+      },
+    }) });
+    const card = await screen.findByRole('region', { name: 'Son muhasebe kayıtları' });
+    expect((await within(card).findAllByRole('tab')).map((x) => x.textContent)).toEqual(['Tümü', 'Gider faturası', 'Gelir faturası', 'Ödeme', 'Tahsilat', 'İrsaliye', 'Gider']);
+    await user.click(within(card).getByRole('tab', { name: 'Gider faturası' }));
+    expect(await within(card).findByText('Aylar önceki toptancı')).toBeInTheDocument();
+    expect(within(card).queryByText('Kırtasiye')).not.toBeInTheDocument();
+    expect(api.find('GET', '/overview/recent-entries').some((c) => c.query.get('kind') === 'PURCHASE')).toBe(true);
+    await user.click(within(card).getByRole('tab', { name: 'Gelir faturası' }));
+    expect(await within(card).findByText('Bu türde kayıt yok.')).toBeInTheDocument();
+    expect(within(card).getAllByRole('tab')).toHaveLength(7);
+  });
+
   it('boş durumlar', async () => {
     renderApp('/panel', {
       ...signedIn,
@@ -154,7 +174,7 @@ describe('anasayfa kartları', () => {
     });
     const leaves = await screen.findByRole('region', { name: 'İzinler' });
     expect(await within(leaves).findByText('Bu hafta onaylı izin yok.')).toBeInTheDocument();
-    expect(screen.getByText('Önümüzdeki 7 günde doğum günü yok.')).toBeInTheDocument();
+    expect(screen.getByText('Önümüzdeki 30 günde doğum günü yok.')).toBeInTheDocument();
     expect(await screen.findByText('Henüz fatura, ödeme, tahsilat ya da gider kaydı yok.')).toBeInTheDocument();
   });
 

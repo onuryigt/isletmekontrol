@@ -225,3 +225,17 @@ it('"Eğitim ihtiyacı aç" bağlantısı yalnız personel yönetimi yetkisi ola
     access.current = { permissions: { PERSONNEL_MANAGE: true } };
   }
 });
+
+it('uygulama önerisi: gönderen üye yazar, açıklama beklemeden uygulamadan yanıtlanır', async () => {
+  serve([{ ...row, source: 'OTHER', fromApp: true }], { ...detail, source: 'OTHER', fromApp: true, memberName: 'Ayşe', canReplyInApp: true, events: [{ id: 'e2', kind: 'REPLIED', note: 'Merhaba', data: { toApp: true }, actor: 'Sahip', createdAt: '2026-01-01T11:00:00Z' }] });
+  render(<ComplaintsPage />);
+  fireEvent.click(within(screen.getByRole('list', { name: 'Şikâyet listesi' })).getByRole('button'));
+  const card = await screen.findByRole('region', { name: 'Şikâyet 7' });
+  expect(within(card).getByText(/Uygulama önerisi.*Ayşe/)).toBeVisible();
+  expect(within(card).getByText(/Uygulamadan yanıtlandı/)).toBeVisible();
+  const send = within(card).getByRole('button', { name: 'Üyeye uygulamadan yanıtla' });
+  expect(send).toBeDisabled();
+  fireEvent.change(within(card).getByLabelText('Şube açıklaması'), { target: { value: 'Teşekkürler' } });
+  fireEvent.click(send);
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/pos/complaints/sube/c1/action', { action: 'REPLY', channel: 'APP', note: 'Teşekkürler' }));
+});

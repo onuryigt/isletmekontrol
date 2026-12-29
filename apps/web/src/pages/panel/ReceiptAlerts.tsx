@@ -9,6 +9,7 @@ import {
   Alert,
   Box,
   Button,
+  ButtonGroup,
   Card,
   Dialog,
   DialogActions,
@@ -44,9 +45,11 @@ import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, fmtPct } from '../../lib/for
 import { SALE_RULES_INVALIDATE, useAccountMutation, useBusinesses, useSaleAlerts, useSaleAlertSettings } from '../../lib/queries';
 import {
   ALERT_KINDS,
+  ALERT_VIEWS,
   alertExportPath,
   alertsPath,
   type AlertKindFilter,
+  type AmountKey,
   PAGE_SIZE,
   type ReceiptFilters,
   receiptTitle,
@@ -60,7 +63,10 @@ import {
   suspiciousBadge,
 } from '../../lib/receipts';
 import { useSession } from '../../lib/session';
+import { supportsTreatAlerts, unreachableBranches, useAlertRecipients } from '../../lib/saleDeviations';
+import { AlertRecipientsField, type RecipientDraft } from './AlertRecipientsField';
 import { ReviewDialog } from './ReceiptDetail';
+import { StaffDeviations } from './StaffDeviations';
 import { t as translate } from '../../i18n';
 
 const numeric = { fontVariantNumeric: 'tabular-nums' } as const;
@@ -93,7 +99,10 @@ export function ReceiptAlerts({
   membershipId: string | undefined;
 }) {
   const { api } = useSession();
-  const list = useSaleAlerts(alertsPath(filters), enabled);
+  const settings = useSaleAlertSettings(enabled);
+  const treats = supportsTreatAlerts(settings.data);
+  const deviation = treats && filters.alertView === 'deviation';
+  const list = useSaleAlerts(alertsPath(filters), enabled && !deviation);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [reviewing, setReviewing] = useState<SaleAlertRow | null>(null);
   const [downloadError, setDownloadError] = useState<unknown>(null);
@@ -129,17 +138,53 @@ export function ReceiptAlerts({
     }
   }
 
+  const inScope = (settings.data?.branches ?? []).filter((b) => (filters.branchId ? b.branchId === filters.branchId : !filters.businessId || b.businessId === filters.businessId));
+  const silent = unreachableBranches(inScope);
+  const extras: Extras = {
+    treat: treats && (!!totals?.treatCount || inScope.some((b) => b.rules.treatEnabled)),
+    unpaid: treats && (!!totals?.unpaidCount || inScope.some((b) => b.rules.unpaidEnabled)),
+  };
+  const kinds = ALERT_KINDS.filter((o) => treats || o.value === filters.alertKind || (o.value !== 'TREAT' && o.value !== 'UNPAID'));
+  const top = treats && (
+    <>
+      <ButtonGroup aria-label={translate('Görünüm')} sx={{ mb: 2, '& .MuiButton-root': { minHeight: 44 } }}>
+        {ALERT_VIEWS.map((v) => (
+          <Button key={v.value} variant={filters.alertView === v.value ? 'contained' : 'outlined'} aria-pressed={filters.alertView === v.value} onClick={() => update({ alertView: v.value })}>
+            {translate(v.label)}
+          </Button>
+        ))}
+      </ButtonGroup>
+      {silent.length > 0 && (
+        <Alert severity="warning" sx={{ mb: 2 }} action={<Button color="inherit" onClick={() => setRulesOpen(true)}>{translate('Kurallar')}</Button>}>
+          {translate('Şüpheli işlem bildirimi kimseye gitmiyor: {subeler}. Seçilen kişiler bu şubenin satışlarını artık göremiyor.', { subeler: silent.map((b) => b.branchName).join(', ') })}
+        </Alert>
+      )}
+    </>
+  );
+  const rulesDialog = rulesOpen && <AlertRulesDialog initialBranchId={filters.branchId || silent[0]?.branchId || ''} onClose={() => setRulesOpen(false)} />;
+
+  if (deviation) {
+    return (
+      <>
+        {top}
+        <StaffDeviations filters={filters} update={update} enabled={enabled} />
+        {rulesDialog}
+      </>
+    );
+  }
+
   return (
     <>
+      {top}
       {enabled && mixed && <MixedCurrencyNotice error={mixedError} currencies={currencies} />}
       {!isMixedCurrency(summary.error) && <ErrorAlert error={summary.error} />}
       {!isMixedCurrency(downloadError) && <ErrorAlert error={downloadError} />}
       {enabled && summary.isPending && <Loading label={translate('Özet yükleniyor')} rows={1} />}
-      {totals && <Tiles t={totals} currency={data?.currency} />}
+      {totals && <Tiles t={totals} currency={data?.currency} extras={extras} />}
 
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} sx={{ mb: 2, ...filterRowSx }} flexWrap="wrap" useFlexGap>
         <TextField select label={translate('İşlem türü')} value={filters.alertKind} onChange={(e) => update({ alertKind: e.target.value as AlertKindFilter })} sx={{ minWidth: 220 }}>
-          {ALERT_KINDS.map((o) => (
+          {kinds.map((o) => (
             <MenuItem key={o.value} value={o.value}>
               {translate(o.label)}
             </MenuItem>
@@ -190,6 +235,7 @@ export function ReceiptAlerts({
             <Grid container spacing={2} sx={{ mt: 0.5 }}>
               <Grid size={{ xs: 12, lg: 6 }}>
                 <Breakdown
+                  extras={extras}
                   title={translate('Personele göre')}
                   subtitle={translate('Fişin personeli kasadan geldiyse. Ada dokununca yalnızca o kişinin fişleri listelenir.')}
                   first={translate('Personel')}
@@ -203,6 +249,7 @@ export function ReceiptAlerts({
               </Grid>
               <Grid size={{ xs: 12, lg: 6 }}>
                 <Breakdown
+                  extras={extras}
                   title={translate('Şubeye göre')}
                   subtitle={translate('Ada dokununca yalnızca o şube gösterilir.')}
                   first={translate('Şube')}
@@ -219,7 +266,7 @@ export function ReceiptAlerts({
         </>
       )}
 
-      {rulesOpen && <AlertRulesDialog initialBranchId={filters.branchId} onClose={() => setRulesOpen(false)} />}
+      {rulesDialog}
       {reviewing && (
         <ReviewDialog
           row={reviewing}
@@ -236,8 +283,14 @@ export function ReceiptAlerts({
   );
 }
 
-function Tiles({ t, currency }: { t: SaleAlertCounts; currency?: string | null }) {
-  const money = (n: number, total: number, what = '') => (n ? `${what}${fmtMoney(total, currency)}` : 'yok');
+/** İkram ve ödenmez yalnız kuralı açık ya da kaydı varsa gösterilir. */
+interface Extras {
+  treat: boolean;
+  unpaid: boolean;
+}
+
+function Tiles({ t, currency, extras }: { t: SaleAlertCounts; currency?: string | null; extras: Extras }) {
+  const money = (n: number, total: number) => (n ? fmtMoney(total, currency) : translate('yok'));
   return (
     <Grid container spacing={2} sx={{ mb: 2 }}>
       <Grid size={{ xs: 6, md: 3 }}>
@@ -253,8 +306,18 @@ function Tiles({ t, currency }: { t: SaleAlertCounts; currency?: string | null }
         <StatTile label={translate('İade')} value={count(t.returnCount)} note={money(t.returnCount, t.returnTotal)} />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
-        <StatTile label={translate('Yüksek indirim')} value={count(t.discountCount)} note={money(t.discountCount, t.discountTotal, 'indirim ')} />
+        <StatTile label={translate('Yüksek indirim')} value={count(t.discountCount)} note={t.discountCount ? translate('indirim {tutar}', { tutar: fmtMoney(t.discountTotal, currency) }) : translate('yok')} />
       </Grid>
+      {extras.treat && (
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label={translate('İkram')} value={count(t.treatCount ?? 0)} note={money(t.treatCount ?? 0, t.treatTotal ?? 0)} />
+        </Grid>
+      )}
+      {extras.unpaid && (
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label={translate('Ödenmez')} value={count(t.unpaidCount ?? 0)} note={money(t.unpaidCount ?? 0, t.unpaidTotal ?? 0)} />
+        </Grid>
+      )}
       <Grid size={{ xs: 6, md: 3 }}>
         <StatTile label={translate('İnceleme bekleyen')} value={count(t.pending)} trend={t.pending ? 'bad' : 'neutral'} note={t.total ? translate('{count} işlemden', { count: count(t.total) }) : undefined} />
       </Grid>
@@ -311,7 +374,7 @@ function AlertTable(props: { rows: SaleAlertRow[]; total: number; page: number; 
           </TableHead>
           <TableBody>
             {props.rows.map((r) => {
-              const kind = suspiciousBadge(r.kind);
+              const badges = (r.kinds?.length ? r.kinds : [r.kind]).map(suspiciousBadge);
               const review = reviewBadge(r.review?.status);
               return (
                 <TableRow key={r.id} hover>
@@ -324,10 +387,22 @@ function AlertTable(props: { rows: SaleAlertRow[]; total: number; page: number; 
                   <TableCell>{r.branchName}</TableCell>
                   <TableCell>{r.staffName ?? '–'}</TableCell>
                   <TableCell>
-                    <StatusBadge status={kind.status} label={translate(kind.label)} />
+                    <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
+                      {badges.map((b) => (
+                        <StatusBadge key={b.key} status={b.status} label={b.label} />
+                      ))}
+                    </Stack>
                   </TableCell>
                   <TableCell align="right" sx={numeric}>
                     {fmtMoney(r.total, r.currency)}
+                    {([[r.treatValue, translate('ikram {tutar}', { tutar: fmtMoney(r.treatValue ?? 0, r.currency) })], [r.unpaidValue, translate('ödenmez {tutar}', { tutar: fmtMoney(r.unpaidValue ?? 0, r.currency) })]] as const).map(
+                      ([value, text], i) =>
+                        !!value && (
+                          <Typography key={i} component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary', whiteSpace: 'nowrap' }}>
+                            {text}
+                          </Typography>
+                        ),
+                    )}
                   </TableCell>
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap', ...numeric }}>
                     {r.discountTotal > 0 ? `${fmtMoney(r.discountTotal, r.currency)} (${fmtPct(r.discountPct)})` : '–'}
@@ -359,7 +434,7 @@ function AlertTable(props: { rows: SaleAlertRow[]; total: number; page: number; 
 
 const SHOWN = 6;
 
-function Breakdown({ title, subtitle, first, rows }: { title: string; subtitle: string; first: string; rows: ({ key: string; name: string; onPick?: () => void } & SaleAlertCounts)[] }) {
+function Breakdown({ title, subtitle, first, rows, extras }: { extras: Extras; title: string; subtitle: string; first: string; rows: ({ key: string; name: string; onPick?: () => void } & SaleAlertCounts)[] }) {
   const [all, setAll] = useState(false);
   if (rows.length === 0) return null;
   const shown = all ? rows : rows.slice(0, SHOWN);
@@ -375,6 +450,8 @@ function Breakdown({ title, subtitle, first, rows }: { title: string; subtitle: 
               <TableCell align="right">{translate('Sonradan iptal')}</TableCell>
               <TableCell align="right">{translate('İade')}</TableCell>
               <TableCell align="right">{translate('Yüksek indirim')}</TableCell>
+              {extras.treat && <TableCell align="right">{translate('İkram')}</TableCell>}
+              {extras.unpaid && <TableCell align="right">{translate('Ödenmez')}</TableCell>}
               <TableCell align="right">{translate('Bekleyen')}</TableCell>
             </TableRow>
           </TableHead>
@@ -390,7 +467,7 @@ function Breakdown({ title, subtitle, first, rows }: { title: string; subtitle: 
                     r.name
                   )}
                 </TableCell>
-                {[r.total, r.cancelledCount, r.lateCancelledCount, r.returnCount, r.discountCount, r.pending].map((n, i) => (
+                {[r.total, r.cancelledCount, r.lateCancelledCount, r.returnCount, r.discountCount, ...(extras.treat ? [r.treatCount ?? 0] : []), ...(extras.unpaid ? [r.unpaidCount ?? 0] : []), r.pending].map((n, i) => (
                   <TableCell key={i} align="right" sx={{ fontWeight: i === 0 ? 600 : 400, ...numeric }}>
                     {count(n)}
                   </TableCell>
@@ -438,18 +515,23 @@ export function AlertRulesDialog({ initialBranchId, onClose }: { initialBranchId
   const [form, setForm] = useState<RulesForm | null>(null);
   const [errors, setErrors] = useState<Partial<Record<keyof RulesForm, string>>>({});
   const [saved, setSaved] = useState<string | null>(null);
+  const [recipientDraft, setRecipientDraft] = useState<RecipientDraft | null>(null);
   const branches = settings.data?.branches ?? [];
   const current: SaleAlertBranchSettings | undefined = branches.find((b) => b.branchId === branchId) ?? branches[0];
   const currency = businesses.data?.find((b) => b.id === current?.businessId)?.currency;
+  const treats = supportsTreatAlerts(settings.data);
+  const recipients = useAlertRecipients(current?.branchId, treats && !!current?.canManage);
   const save = useAccountMutation<{ id: string; body: RulesBody }>((api, v) => api.put(`/sales-alerts/settings/${v.id}`, v.body), SALE_RULES_INVALIDATE);
   const reset = useAccountMutation<string>((api, id) => api.delete(`/sales-alerts/settings/${id}`), SALE_RULES_INVALIDATE);
 
   // Şube değişince ya da kayıt sonrası sunucudaki kurallar forma yazılır.
   const stamp = current ? `${current.branchId}:${current.updatedAt ?? ''}:${current.custom}` : '';
+  const recipientError = recipientDraft?.mode === 'people' && recipientDraft.ids.length === 0;
   useEffect(() => {
     if (!current) return;
     setForm(rulesToForm(current.rules));
     setErrors({});
+    setRecipientDraft(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stamp]);
 
@@ -458,6 +540,7 @@ export function AlertRulesDialog({ initialBranchId, onClose }: { initialBranchId
   const multiBusiness = new Set(branches.map((b) => b.businessId)).size > 1;
   const set = (patch: Partial<RulesForm>) => {
     setSaved(null);
+    setErrors((old) => Object.fromEntries(Object.entries(old).filter(([key]) => !(key in patch))));
     setForm((f) => (f ? { ...f, ...patch } : f));
   };
 
@@ -466,11 +549,20 @@ export function AlertRulesDialog({ initialBranchId, onClose }: { initialBranchId
     if (!current || !form || readOnly) return;
     const out = rulesFormToBody(form);
     setErrors(out.errors);
-    if (!out.body) return;
-    save.mutate({ id: current.branchId, body: out.body }, { onSuccess: () => setSaved('Kurallar kaydedildi.') });
+    if (!out.body || (recipientError && form.notifyEnabled)) return;
+    const notifyMemberIds = recipientDraft && !recipientError ? { notifyMemberIds: recipientDraft.mode === 'everyone' ? [] : recipientDraft.ids } : {};
+    save.mutate(
+      { id: current.branchId, body: { ...out.body, ...notifyMemberIds } },
+      {
+        onSuccess: () => {
+          setRecipientDraft(null);
+          setSaved(translate('Kurallar kaydedildi.'));
+        },
+      },
+    );
   }
 
-  const amountField = (key: 'cancelMinTotal' | 'returnMinTotal' | 'discountMinTotal', label: string, disabled: boolean) => (
+  const amountField = (key: AmountKey, label: string, disabled: boolean) => (
     <TextField
       label={label}
       value={form?.[key] ?? ''}
@@ -556,11 +648,44 @@ export function AlertRulesDialog({ initialBranchId, onClose }: { initialBranchId
                 </Stack>
               </RuleGroup>
               <Divider />
-              <RuleGroup title={translate('Bildirim')} text={translate('Kasadan veri gelirken şüpheli işlem olursa şubeyi gören yöneticilere bildirim gider. Dosyadan içe aktarılan geçmiş fişler bildirim üretmez.')}>
+              {form.treatEnabled !== undefined && (
+                <>
+                  <RuleGroup title={translate('İkram')} text={translate('Fişteki ikram edilen ürünlerin değeri belirlediğiniz tutara ulaşınca.')}>
+                    <FormControlLabel
+                      control={<Switch checked={form.treatEnabled} onChange={(e) => set({ treatEnabled: e.target.checked })} disabled={readOnly} />}
+                      label={translate('İkramları şüpheli işlem say')}
+                    />
+                    <Box sx={{ mt: 1 }}>{amountField('treatMinTotal', translate('En az ikram tutarı'), !form.treatEnabled)}</Box>
+                  </RuleGroup>
+                  <Divider />
+                  <RuleGroup title={translate('Ödenmez')} text={translate('Satış ekranında "Ödenmez" ile kapatılan adisyonlar. Başka bir kasa kullanıyorsanız ikram kuralını açın.')}>
+                    <FormControlLabel
+                      control={<Switch checked={!!form.unpaidEnabled} onChange={(e) => set({ unpaidEnabled: e.target.checked })} disabled={readOnly} />}
+                      label={translate('Ödenmezleri şüpheli işlem say')}
+                    />
+                    <Box sx={{ mt: 1 }}>{amountField('unpaidMinTotal', translate('En az ödenmez tutarı'), !form.unpaidEnabled)}</Box>
+                  </RuleGroup>
+                  <Divider />
+                </>
+              )}
+              <RuleGroup title={translate('Bildirim')} text={treats
+                  ? translate('Kasadan veri gelirken şüpheli işlem olursa bildirim gider. Dosyadan içe aktarılan geçmiş fişler bildirim üretmez.')
+                  : translate('Kasadan veri gelirken şüpheli işlem olursa şubeyi gören yöneticilere bildirim gider. Dosyadan içe aktarılan geçmiş fişler bildirim üretmez.')}>
                 <FormControlLabel
                   control={<Switch checked={form.notifyEnabled} onChange={(e) => set({ notifyEnabled: e.target.checked })} disabled={readOnly} />}
                   label={translate('Şüpheli işlemde bildirim gönder')}
                 />
+                {treats && form.notifyEnabled && (
+                  <AlertRecipientsField
+                    branch={current}
+                    query={recipients}
+                    draft={recipientDraft}
+                    onChange={(next) => {
+                      setSaved(null);
+                      setRecipientDraft(next);
+                    }}
+                  />
+                )}
               </RuleGroup>
             </Stack>
           )}

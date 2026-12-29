@@ -1,9 +1,12 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { changed } from '../audit/changes';
 import { PrismaService, type Tx } from '../db/prisma.service';
+import { onCommit } from '../db/request-context';
 import { visibleBranches } from '../finance/finance-common';
 import { tmsg } from '../i18n/msg';
 import { currencyCode } from '../sales/currency';
@@ -13,6 +16,26 @@ import { PosEventsService } from './events.service';
 import { FOREIGN_CODES } from './foreign-cash';
 
 const text = (rows: { code: string; rate: unknown }[]) => rows.map((r) => `${r.code} ${Number(r.rate)}`).join(', ') || null;
+
+/** Kur listesinin sürümü: aynı ana birim, döviz ve kurlar aynı değeri verir. */
+const revisionOf = (currency: string, rows: { code: string; rate: unknown }[]) => createHash('sha256').update(`${currency}: ${text(rows) ?? ''}`).digest('hex').slice(0, 16);
+
+const lockRates = (tx: Tx, businessId: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('pos-kur:' || ${businessId}::text, 0))`;
+
+/**
+ * İşletmenin para birimi değişiyorsa eski kurlar kapanır: 1 EUR = 44 TL, 44 dolar sayılmamalı.
+ * İşletme satırı yazılmadan önce çağrılır; süren kur kaydı bitene kadar bekler. Kayıt kesinleşince
+ * açık kasalar menüyü yeniden okur: birim ve kurlar o yanıttadır.
+ */
+export async function closeRatesOnCurrencyChange(tx: Tx, businessId: string, next: string | undefined, events: PosEventsService) {
+  if (!next) return;
+  await lockRates(tx, businessId);
+  const { currency } = await tx.business.findUniqueOrThrow({ where: { id: businessId }, select: { currency: true } });
+  if (currencyCode(currency) === currencyCode(next)) return;
+  await tx.posCurrencyRate.updateMany({ where: { businessId, active: true }, data: { active: false } });
+  const ids = (await tx.branch.findMany({ where: { businessId }, select: { id: true } })).map((b) => b.id);
+  if (ids.length) onCommit(() => events.publish(ids, { type: 'menu' }));
+}
 
 @Injectable()
 export class CurrencyRatesService {
@@ -28,17 +51,22 @@ export class CurrencyRatesService {
     if (!(await visibleBranches(tx, access, ['POS_MANAGE'], { businessId })).length) throw new ForbiddenException('Bu şube yetki alanınızda değil.');
     const currency = currencyCode(business.currency);
     const rows = await tx.posCurrencyRate.findMany({ where: { businessId, active: true }, orderBy: { code: 'asc' } });
-    return { currency, codes: FOREIGN_CODES.filter((c) => c !== currency), canEdit: access.coversBusiness('POS_MANAGE', businessId),
-      rates: rows.filter((r) => r.code !== currency).map((r) => ({ code: r.code, rate: Number(r.rate), updatedByName: r.updatedByName, updatedAt: r.updatedAt })) };
+    const rates = rows.filter((r) => r.code !== currency);
+    return { currency, revision: revisionOf(currency, rates), codes: FOREIGN_CODES.filter((c) => c !== currency), canEdit: access.coversBusiness('POS_MANAGE', businessId),
+      rates: rates.map((r) => ({ code: r.code, rate: Number(r.rate), updatedByName: r.updatedByName, updatedAt: r.updatedAt })) };
   }
 
-  async put(access: Access, { businessId, rates }: PutCurrencyRatesDto) {
+  async put(access: Access, { businessId, rates, expectedRevision }: PutCurrencyRatesDto) {
     const { view, ids } = await this.db.run(access, async (tx) => {
+      await lockRates(tx, businessId);
       const business = await tx.business.findUnique({ where: { id: businessId }, select: { currency: true } });
       if (!business) throw new NotFoundException('İşletme bulunamadı.');
       if (!access.coversBusiness('POS_MANAGE', businessId)) throw new ForbiddenException('Bu işletmenin satış ekranı işlem kurallarını yönetme yetkiniz yok.');
+      if (expectedRevision !== undefined) {
+        const current = await this.view(tx, access, businessId);
+        if (current.revision !== expectedRevision) throw new ConflictException({ statusCode: 409, code: 'POS_CURRENCY_RATES_STALE', message: tmsg('Kurlar bu arada değişti. Güncel listeyi görüp yeniden kaydedin.'), current });
+      }
       if (rates.some((r) => r.code === currencyCode(business.currency))) throw new BadRequestException(tmsg('İşletmenin kendi para birimi döviz olarak eklenmez.'));
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('pos-kur:' || ${businessId}::text, 0))`;
       const old = await tx.posCurrencyRate.findMany({ where: { businessId }, orderBy: { code: 'asc' } });
       const updatedByName = await actorName(tx, access);
       for (const { code, rate } of rates) {

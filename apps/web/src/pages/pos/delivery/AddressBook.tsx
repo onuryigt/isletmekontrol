@@ -12,10 +12,12 @@ const labels: Record<keyof typeof empty, string> = {
   name: 'Ad', kind: 'Müşteri tipi', phone: 'Telefon', address: 'Adres',
   location: 'Konum', note: 'Teslim notu', label: 'Adres adı', contact: 'İrtibat telefonu',
 };
-export function AddressBook({ api, phone = '', onPick, onRepeat, download }: { api: Client; phone?: string; onPick?: (c: Customer, a?: Address) => void; onRepeat?: (c: Customer) => void; download?: () => void }) {
+export function AddressBook({ api, zonesActive, phone = '', onPick, onRepeat, download }: { api: Client; zonesActive?: boolean; phone?: string; onPick?: (c: Customer, a?: Address) => void; onRepeat?: (c: Customer) => void; download?: () => void }) {
   const [query, setQuery] = useState(phone);
   const [list, setList] = useState<Customer[]>([]);
   const [draft, setDraft] = useState<typeof empty & { addressId?: string }>({ ...empty, phone });
+  const [neighborhood, setNeighborhood] = useState('');
+  const [neighborhoods, setNeighborhoods] = useState<string[]>([]);
   const [editing, setEditing] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -36,8 +38,18 @@ export function AddressBook({ api, phone = '', onPick, onRepeat, download }: { a
     debounce.current = setTimeout(() => void search(query), query ? 300 : 0);
     return () => { clearTimeout(debounce.current); seq.current++; };
   }, [query, api]);
+  useEffect(() => {
+    if (!editing || !zonesActive) return;
+    let live = true;
+    setNeighborhoods([]);
+    api.get<{ zones: { active: boolean; neighborhoods: string[] }[] }>('/zones').then(({ zones }) => {
+      if (live) setNeighborhoods(zones.filter(z => z.active).flatMap(z => z.neighborhoods).sort((a, b) => a.localeCompare(b, 'tr')));
+    }).catch(e => { if (live) setError(errorText(e)); });
+    return () => { live = false; };
+  }, [editing, zonesActive, api]);
   function edit(c?: Customer, a?: Address) {
     const number = query.replace(/[\s()-]/g, '');
+    setNeighborhood(a?.neighborhood ?? '');
     setDraft({ name: c?.name ?? '', kind: c?.kind ?? 'Bireysel', phone: c?.phone ?? (/^\+?\d{10,14}$/.test(number) ? number : ''), address: a?.address ?? '', note: a?.note ?? '', location: a?.location ?? '', label: a?.label ?? '', contact: a?.contact ?? '', addressId: a?.id });
     setEditing(true);
   }
@@ -68,7 +80,8 @@ export function AddressBook({ api, phone = '', onPick, onRepeat, download }: { a
     {!editing && !error && searched && query.trim() && !list.length && <small role="status">Eşleşen müşteri bulunamadı.</small>}
     {editing && <form className="card stack" autoComplete="off" onSubmit={e => {
       e.preventDefault();
-      const row = { ...draft, address: draft.address || undefined };
+      const row = { ...draft, address: draft.address || undefined,
+        ...(zonesActive && draft.address.trim() ? { neighborhood } : {}) };
       void run(() => download ? api.post('/import', { rows: [row] }) : api.post('/customer', row), draft.phone);
     }}>
       <div className="grid">{(Object.keys(empty) as (keyof typeof empty)[]).map(k => {
@@ -86,6 +99,11 @@ export function AddressBook({ api, phone = '', onPick, onRepeat, download }: { a
           </label>
         );
       })}</div>
+      {zonesActive && !!draft.address.trim() && <label>Mahalle<select value={neighborhood} onChange={e => setNeighborhood(e.target.value)}>
+        <option value="">Adresten belirle</option>
+        {neighborhood && !neighborhoods.includes(neighborhood) && <option value={neighborhood}>{neighborhood}</option>}
+        {neighborhoods.map(name => <option key={name} value={name}>{name}</option>)}
+      </select></label>}
       <small>Aynı cep telefonu bir karta bağlanır. Aynı adres yeniden yüklenirse not ve konum güncellenir.</small>
       <div className="row"><button className="go">Kaydet</button><button type="button" onClick={() => setEditing(false)}>Vazgeç</button></div>
     </form>}
@@ -98,7 +116,7 @@ export function AddressBook({ api, phone = '', onPick, onRepeat, download }: { a
           {c.last && <><small>Son sipariş{c.last.ticket.total != null && <> · {fmtMoney(c.last.ticket.total)}</>}</small>{onRepeat && <button onClick={() => onRepeat(c)}>Aynısını tekrarla</button>}</>}
         </div>
         {c.addresses.map(a => <div key={a.id} className="rule stack address-book__address">
-          <p><strong>{a.label}</strong> {a.contact} {a.address} · {a.location} {a.note}</p>
+          <p><strong>{a.label}</strong> {a.contact} {a.neighborhood && <>{a.neighborhood} · </>}{a.address} · {a.location} {a.note}</p>
           <div className="row">{onPick && <button onClick={() => onPick(c, a)}>Bu adrese gönder</button>}
             <button onClick={() => edit(c, a)}>Düzenle</button>
             <button onClick={() => { if (confirm('Adres silinsin mi?')) void run(() => api.post('/address/' + a.id + '/remove', {})); }}>Sil</button>

@@ -1,3 +1,4 @@
+import { ItemCurrency } from './itemCurrency';
 import { useLegacyMenu } from './useLegacyMenu';
 import { touchKeyboardDevice } from './keyboardPolicy';
 import { fmtMoney } from '../../lib/format';
@@ -32,6 +33,7 @@ import { errorCode } from '../../lib/posTicketOps';
 import { OPEN_PAGE_SIZE, readOpenTickets, watchOpenTickets } from './openTickets';
 import { type LiveHub } from './floorHooks';
 import { footerButtonSx, LockBanner, TableContext } from './TableContext';
+import { guestMode, type TableInfo } from './guestMix';
 import { GuestDialog, WaiterDialog } from './TableDialogs';
 import { StockOutDialog } from './StockOutDialog';
 import type { StockOutReason } from '../../lib/stockOutReasons';
@@ -53,7 +55,8 @@ import {
   writeKeepOpen,
   writeLastChoice,
 } from '../../lib/posOptions';
-import { ALL, bestMatch, CatalogPane, CatalogSearch, catalogNav, CategoryRail, FAVORITES, filterItems, matchesBarcode, navDescendants } from './CatalogPane';
+import { ALL, BEST_SELLERS, bestSellers, bestMatch, CatalogPane, CatalogSearch, catalogNav, CategoryRail, FAVORITES, filterItems, matchesBarcode, navDescendants } from './CatalogPane';
+import { CustomItemDialog } from './CustomItemDialog';
 import { CustomerDialog } from './CustomerDialog';
 import { canReviewPrices, useClock, useIdleHold, type useTerminalMenus } from './hooks';
 import { DetailAddDialog } from './DetailAddDialog';
@@ -66,6 +69,7 @@ import { NoteDialog } from './NoteEditor';
 import { droppedNotesText } from './droppedNotes';
 import { OptionDialog } from './OptionDialog';
 import { PaidScreen } from './PaymentDialog';
+import { lastChange } from './payment/paymentModel';
 import { usePayments } from './payment/usePayments';
 import { isRetryable, canReadSnapshot, conflictTicket, type PosApi } from './posApi';
 import { entryQuantity, MAX_ENTRY, KgDialog, MultiplierDialog } from './QuantityDialogs';
@@ -104,7 +108,12 @@ const EMPTY_ITEM: SaleItem = { id: '', categoryId: null, name: '', code: null, b
 
 import { KitchenTools, useKitchenTicket, useStationEvents } from './kds/TerminalKitchen';
 
+import { tableArea, ticketPrices } from './ticketPrices';
+
 export function SaleScreen({
+  floor,
+  refreshFloor,
+  opsState,
   menus,
   initialTool,
   api,
@@ -119,9 +128,13 @@ export function SaleScreen({
   initialTicket = null,
   onFloor,
   onFloorNotice,
+  onPinRestoreNotice,
   onOccupied,
   onTableTicket,
 }: {
+  floor?: import('../../lib/posFloor').FloorView | null;
+  refreshFloor?(): Promise<void>;
+  opsState: import('./opsHooks').OpsState;
   menus: ReturnType<typeof useTerminalMenus>;
   onOccupied?(value: boolean): void;
   /** Ekrandaki masa adisyonu (yoksa null): sayfa yenilenince adresten aynı masaya dönülür. */
@@ -144,6 +157,7 @@ export function SaleScreen({
   onFloor?(): void;
   /** Masa planına dönerken kaybolmaması gereken sonuç (iade tutarı, verilecek nakit). */
   onFloorNotice?(n: Notice): void;
+  onPinRestoreNotice?(message: string): void;
 }) {
   const settings = cfg?.settings ?? DEFAULT_SETTINGS;
   const role = cfg?.role ?? 'CASHIER';
@@ -154,11 +168,18 @@ export function SaleScreen({
   const rt = off.rt;
   const online = !off.offline;
   const now = useClock(30_000);
-  const [tablePrices, setTablePrices] = useState(!!initialTicket?.tableId);
+  const [place, setPlace] = useState({ tableId: initialTicket?.tableId ?? null, typeName: initialTicket?.typeName ?? null });
+  const [unknownHubType, setUnknownHubType] = useState(!!initialTicket?.hubTypeUnknown);
+  const tablePrices = !!place.tableId;
   const { pkg: verifiedMenu, error: pkgError, loading: pkgLoading, refresh: refreshPkg } = tablePrices ? menus.table : menus.quick;
   const legacy = useLegacyMenu(terminal.id, tablePrices ? 'DINE_IN' : 'TAKEAWAY',
     !verifiedMenu && rt.policy.enabled && canReviewPrices(pkgError, off.offline));
-  const pkg = verifiedMenu ?? legacy.pkg;
+  const baseMenu = verifiedMenu ?? legacy.pkg;
+  const areaId = useMemo(() => tableArea(floor, place.tableId), [floor, place.tableId]);
+  const unknownArea = tablePrices && !!baseMenu?.areaPrices?.length && !areaId;
+  const unknownTypePrice = unknownHubType && !!baseMenu?.typePrices?.length;
+  const pkg = useMemo(() => !baseMenu || unknownArea || unknownTypePrice ? null : ticketPrices(baseMenu, areaId, place.typeName),
+    [baseMenu, unknownArea, unknownTypePrice, areaId, place.typeName]);
   const narrow = useMediaQuery('(max-width:599px)');
   const wide = useMediaQuery('(min-width:900px)');
   const phone = settings.layout === 'PHONE' || (settings.layout === 'AUTO' && narrow);
@@ -175,10 +196,12 @@ export function SaleScreen({
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const nav = useMemo(() => catalogNav(categories), [categories]);
   const colors = nav.colors;
+  const topItems = useMemo(() => bestSellers(pkg?.topSellingItemIds, itemMap, nav.hidden),
+    [pkg?.topSellingItemIds, itemMap, nav.hidden]);
   // M33: favori ürün varsa "Favoriler" sekmesi.
   const hasFavorites = useMemo(() => items.some((i) => i.favorite), [items]);
   const categoryNames = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
-  const methods = useMemo(() => pkg?.paymentMethods ?? [], [pkg]);
+  const allMethods = useMemo(() => pkg?.paymentMethods ?? [], [pkg]);
   const groupMap = useMemo(() => new Map(localizeGroups(pkg?.optionGroups ?? [], language).map((g) => [g.id, g])), [pkg, language]);
   const notePresets = useMemo(() => pkg?.notePresets ?? [], [pkg]);
   // u-sadakat-qr 9: kapsamlı not yalnız kendi ürün/kategorisinde; adisyon geneli notunda kapsamsızlar.
@@ -189,8 +212,25 @@ export function SaleScreen({
 
   // POS-4b: ADD_ITEM yanıtında ürünü kapsayan elle kampanyalar varsa "Kampanya seçiniz" (bkz. opsCtl.offerCampaigns).
   const onResultRef = useRef<(cmd: TicketCommand, res: TicketResult) => void>(() => undefined);
-  const ticketOpts = useMemo(() => ({ ...(retryDelays ? { retryDelays } : {}), onResult: (cmd: TicketCommand, res: TicketResult) => onResultRef.current(cmd, res), onLocalPrint: (text: string) => setNotice({ severity: 'warning', text }) }), [retryDelays]);
-  const ticket = useTicket(api, itemMap, ticketOpts, groupMap, initialTicket);
+  const ticketOpts = useMemo(() => ({ currency: pkg?.terminal?.currency, timezone: pkg?.terminal?.timezone, ...(retryDelays ? { retryDelays } : {}), onResult: (cmd: TicketCommand, res: TicketResult) => onResultRef.current(cmd, res), onLocalPrint: (text: string) => setNotice({ severity: 'warning', text }) }), [retryDelays, pkg?.terminal?.timezone, pkg?.terminal?.currency]);
+  const catalog = useMemo(() => {
+    if (!baseMenu || (!baseMenu.typePrices?.length && !baseMenu.areaPrices?.length)) return undefined;
+    return { areaId, menu: { ...baseMenu,
+      items: localize(baseMenu.items, language).map(item => localizeSlots(item, language)),
+      optionGroups: localizeGroups(baseMenu.optionGroups, language),
+    } };
+  }, [baseMenu, areaId, language]);
+  const ticket = useTicket(api, itemMap, ticketOpts, groupMap, initialTicket, catalog);
+  // Geçici sunucu hatasında sonucu belirsiz ödemeyi yerel ödeme gibi kaydetme.
+  const directServer = opsState.canRetry && online && rt.hub.route !== 'hub' && !ticket.queued && !ticket.server?.localOnly;
+  const restricted = opsState.paymentRestrictions;
+  const waitingForAccess = restricted == null;
+  const methods = useMemo(() => {
+    if (waitingForAccess) return [];
+    if (!restricted?.length) return allMethods;
+    const closed = new Set(restricted);
+    return allMethods.filter(m => !closed.has(m.id));
+  }, [allMethods, restricted, waitingForAccess]);
   const view = ticket.view;
   const lines = view?.lines ?? NO_LINES;
 
@@ -321,7 +361,10 @@ export function SaleScreen({
   );
   const tableMode = !!ticket.server?.tableId;
   // Bekleyen hesaba geçişte eski kanalın fiyatlarıyla bir kare bile gösterme.
-  if (tablePrices !== tableMode) setTablePrices(tableMode);
+  const tableId = ticket.server?.tableId ?? null;
+  const typeName = (view ?? ticket.server)?.typeName ?? null;
+  if (place.tableId !== tableId || place.typeName !== typeName) setPlace({ tableId, typeName });
+  if (unknownHubType !== !!ticket.server?.hubTypeUnknown) setUnknownHubType(!!ticket.server?.hubTypeUnknown);
   const occupied = ticket.busy || (ticket.server?.status === 'OPEN' && !!lines.length);
   useEffect(() => { onOccupied?.(occupied); }, [occupied, onOccupied]);
   const [guestOpen, setGuestOpen] = useState(false);
@@ -335,7 +378,8 @@ export function SaleScreen({
 
   const [categoryState, setCategory] = useState<string>(ALL);
   // Favoriler boşalınca sekme kalkar; seçim "Tümü"ne döner.
-  const category = categoryState === FAVORITES && !hasFavorites ? ALL : categoryState;
+  const category = (categoryState === FAVORITES && !hasFavorites)
+    || (categoryState === BEST_SELLERS && !topItems.length) ? ALL : categoryState;
   const [sub, setSub] = useState<string | null>(null);
   // Toplu kalem: yazılmakta olan sayı ve onaylanmış çarpan (sonraki ürüne uygulanır).
   const [multDraft, setMultDraftState] = useState('');
@@ -361,6 +405,7 @@ export function SaleScreen({
   const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
   const measurement = lines.find(line => line.id === selectedLineId)?.measuredKg;
   const [paid, setPaid] = useState<Ticket | null>(null);
+  const [afterChange, setAfterChange] = useState<'QUICK' | 'TABLES'>();
   const station = useStationEvents();
   const [kitchenOpen, setKitchenOpen] = useState(false);
   const [waiting, setWaiting] = useState(false);
@@ -468,12 +513,13 @@ export function SaleScreen({
   const searchRef = useRef<HTMLInputElement>(null);
 
   const visible = useMemo(() => {
+    if (category === BEST_SELLERS && !query.trim()) return topItems;
     const direct = filterItems(items, category, query, { sub, hidden: nav.hidden });
     if (direct.length || query.trim() || category === ALL || category === FAVORITES) return direct;
     // A category serving only as a folder should open its visible products immediately (every depth, M11).
     const children = new Set(navDescendants(nav, sub ?? category));
     return children.size ? items.filter(i => i.categoryId && children.has(i.categoryId)) : direct;
-  }, [items, category, query, sub, nav]);
+  }, [items, category, query, sub, nav, topItems]);
   const inTicket = useMemo(() => {
     const m = new Map<string, number>();
     for (const l of lines) if (l.menuItemId) m.set(l.menuItemId, (m.get(l.menuItemId) ?? 0) + l.quantity);
@@ -517,6 +563,8 @@ export function SaleScreen({
   const loyalty = payAllowed && ticket.server?.status === 'OPEN' && lines.length > 0 && (ticket.server.remaining ?? 1) > 0
     ? methods.find(m => m.kind === 'LOYALTY') : undefined;
   const opsCtl = useTicketOps({
+    currency: pkg?.terminal?.currency,
+    opsState,
     notePresets: ticketNotes,
     api,
     server: ticket.server,
@@ -553,6 +601,21 @@ export function SaleScreen({
     },
   });
   opsRef.current = opsCtl;
+
+  // Pencereler açıldığı andaki ürün ve fiyatı taşır. Eski seçim yeni hesaba geçmesin.
+  const priceScope = JSON.stringify([baseMenu?.version, unknownTypePrice, areaId, place.tableId, place.typeName]);
+  const lastScope = useRef(priceScope);
+  useLayoutEffect(() => {
+    if (lastScope.current === priceScope) return;
+    lastScope.current = priceScope;
+    if (!kg && !choice && !detail && !barcodeChoice && !opsCtl.cancelOpenPrice) return;
+    setKg(null);
+    setChoice(null);
+    setDetail(null);
+    setBarcodeChoice(null);
+    opsCtl.cancelOpenPrice?.();
+    setNotice({ severity: 'warning', text: tr('Menü güncellendi. Ürünü yeniden seçin.', 'Menu updated. Select the item again.') });
+  }, [priceScope, kg, choice, detail, barcodeChoice, opsCtl.cancelOpenPrice, tr]);
   onResultRef.current = (cmd, res) => {
     opsRef.current?.onResult(cmd, res);
     // k5-kapanis (9): sunucu kapsam dışı hazır notu ayıkladıysa kısa bilgi.
@@ -573,11 +636,16 @@ export function SaleScreen({
   const drawerOk = drawerState === 'open' || drawerState === 'none';
   const cashBlock = !drawerOk ? (drawerState === 'closed' ? tr('Kasa başlatılmamış: çevrimdışıyken nakit alınamaz. Bağlantı gelince kasayı başlatın.', 'Register closed. Reconnect to open it.') : tr('Kasa durumu bilinmiyor (bu cihaz bağlantı varken kasayı görmedi): çevrimdışıyken nakit alınamaz.', 'Register status unknown. No offline cash payments.')) : null;
   const priceIssue = view?.localPriceIssue;
-  const missingPrice = queueActive && view?.needsGuestCount
+  const typeBlocked = rt.hub.lacksOrderTypes && (!online || rt.hub.route === 'hub');
+  const typeHintId = useId();
+  const typeHint = tr('Ana kasa sipariş türünü desteklemiyor. Bağlantıyı bekleyin veya ana kasayı güncelleyin.', 'Order types require a newer main register. Reconnect or update it.');
+  const missingPrice = unknownTypePrice ? typeHint : queueActive && view?.needsGuestCount && !unknownArea
     ? tr('Servis bedeli için kişi sayısını girin.', 'Enter the guest count for the service charge.')
+    : priceIssue && view?.localClockIssue
+    ? tr('Kampanya tutarı doğrulanamadı. Kasa saatini kontrol edin ve bağlantı gelene kadar ödeme almayın.', 'Promotion amount could not be verified. Check the register clock and reconnect before taking payment.')
     : priceIssue === 'OLD_HUB'
     ? tr('Ana kasa net tutarı bildirmiyor. Hesabı ana kasadan alın veya ana kasayı güncelleyin.', 'The main register did not send the final amount. Take payment there or update it.')
-    : priceIssue ? tr('Hesap tutarı doğrulanamadı. Bağlantı gelene kadar ödeme almayın.', 'The total could not be verified. Wait for the connection before taking payment.') : null;
+    : unknownArea || priceIssue ? tr('Hesap tutarı doğrulanamadı. Bağlantı gelene kadar ödeme almayın.', 'The total could not be verified. Wait for the connection before taking payment.') : null;
   const cashQueued = queueActive && rt.policy.allowCash && drawerOk && !missingPrice;
   const payHint = missingPrice ?? (!payAllowed
     ? null
@@ -640,6 +708,8 @@ export function SaleScreen({
     return stillOpen(await visibleCached([...latest, ...rt.localTickets().filter((t) => !ids.has(t.id))]));
   }, [rt, stillOpen, visibleCached]);
   /** Art arda okumalarda geç gelen eski yanıt yeni listenin (ve kesinti kopyasının) üstüne yazmasın. */
+  const recentAllowed = opsState.ops?.can.viewClosedTickets === true;
+  const pastAllowed = opsState.ops?.can.viewPastTickets === true;
   const limitedTo = opsCtl.ops?.can.viewAllTickets === true ? undefined : session.staff.membershipId;
   // Kapanan ekranın veya önceki yetki kapsamının yanıtı yeni kasanın kopyasını değiştirmesin.
   const scope = useMemo(() => ({ rt, limitedTo, member: session.staff.membershipId }), [rt, limitedTo, session.staff.membershipId]);
@@ -762,13 +832,13 @@ export function SaleScreen({
       // POS-4: açık fiyatlı ürün: önce fiyat (katalog fiyatı önerilir).
       if (item.openPrice && opsRef.current) {
         void opsRef.current.askPrice(item).then((p) => {
-          if (p !== null) proceed(p);
+          if (p !== null && lastScope.current === priceScope) proceed(p);
         });
         return;
       }
       proceed();
     },
-    [send, failOrPrice, openChoice, takeMultiplier, selectAdded, readOnly],
+    [send, failOrPrice, openChoice, takeMultiplier, selectAdded, readOnly, priceScope],
   );
 
   const submitKg = useCallback(
@@ -907,6 +977,7 @@ export function SaleScreen({
         }
         writeLastChoice(d.item.id, selection);
         // Açık kalsın: aynı ürün varsayılanlarla yeniden (yeni anahtar pencereyi sıfırlar).
+        if (lastScope.current !== priceScope) return;
         if (d.mode === 'add' && keepOpen) {
           const added = r.units?.length ?? r.quantity;
           setChoice({ mode: 'add', item: d.item, seq: ++dialogSeq, flash: `${added > 1 ? `${added} × ` : ''}${d.item.name} ` + tr('eklendi. Yeni seçim yapabilirsiniz.', 'Added. Choose again.'), ...(d.unitPrice !== undefined ? { unitPrice: d.unitPrice } : {}) });
@@ -930,7 +1001,7 @@ export function SaleScreen({
         setChoiceBusy(false);
       }
     },
-    [choice, choiceBusy, ticket.server, send, onFatal, keepOpen, closeChoice, fail, refreshPkg],
+    [choice, choiceBusy, ticket.server, send, onFatal, keepOpen, priceScope, closeChoice, fail, refreshPkg],
   );
 
   // Pencere açılırken bir kez: son seçim ve düzenlenen kalemin seçimi.
@@ -1018,9 +1089,12 @@ export function SaleScreen({
       const o = opsRef.current;
       if (delta < 0 && o?.available && !o.isDraft(line)) return o.openRemove(line, Math.min(-delta, line.quantity));
       const next = line.quantity + delta;
+      if (delta > 0 && !line.menuItemId && line.unitPrice * next > 100_000_000) {
+        return setNotice({ severity: 'warning', text: tr('Satır sınırı', 'Line limit') + ' · ' + fmtMoney(100_000_000, pkg?.terminal.currency) });
+      }
       void (next <= 0 ? send({ type: 'REMOVE_LINE', lineId: line.id }) : send({ type: 'SET_QUANTITY', lineId: line.id, quantity: next })).catch(fail);
     },
-    [send, fail],
+    [send, fail, tr],
   );
   const removeLine = useCallback(
     (line: ViewLine) => {
@@ -1060,27 +1134,54 @@ export function SaleScreen({
   }, [lines, clearBlocked, tr]);
 
   const paidDone = useCallback(
-    (res: Ticket) => {
+    (res: Ticket, destination?: 'PIN' | 'QUICK' | 'TABLES', restored = false) => {
       if (res.status !== 'PAID') return;
       setNotice(current => current?.sticky ? null : current);
-      setPaid(res);
+      // Para üstünü teslim etmeden yeni satışa geçme. PIN kilidi daima öncelikli.
+      const showChange = !restored && destination && destination !== 'PIN' && settings.afterPayment !== 'PIN' && lastChange(res) > 0;
+      setAfterChange(showChange ? destination : undefined);
+      setPaid(destination && !showChange ? null : res);
       // POS-10b: kuyrukta kapanan adisyon: açık listelerden çıkar, masa yerelde boşalır.
       if (res.queuedClose) setOpenTickets((list) => list.filter((x) => x.id !== res.id));
       ticket.switchTo(null);
       setSelectedLineId(null);
       void loadOpen();
+      if (destination && (destination === 'PIN' || settings.afterPayment === 'PIN')) onLock();
+      else if (!showChange && destination === 'TABLES') onFloor?.();
     },
-    [ticket, loadOpen],
+    [ticket, loadOpen, onLock, onFloor, settings.afterPayment],
   );
 
   // ---- POS-5: ödeme ----
   const lineImage = useCallback((id: string) => itemMap.get(id)?.imageUrl, [itemMap]);
+  const orderTypes = settings.orderTypes ?? [];
+  const [typePromptId, setTypePromptId] = useState<string | null>(null);
+  const typePrompt = !typeBlocked && !unknownTypePrice && !!typePromptId && typePromptId === activeId && !typeName && !!orderTypes.length;
+  useEffect(() => { if (!typePrompt) setTypePromptId(null); }, [typePrompt]);
+  const requestOrderType = () => {
+    if (!activeId || serverRef.current?.id !== activeId) return;
+    if (typeBlocked || unknownTypePrice) return setNotice({ severity: 'warning', text: typeHint });
+    if (orderTypes.length && !typeName) setTypePromptId(activeId);
+    else setNotice({ severity: 'warning', text: tr('Sipariş türü ayarlarını kontrol edin.', 'Check the order type settings.') });
+  };
+  const directCard = online && !ticket.queued && ticket.server && !ticket.server.localOnly &&
+    rt.hub.directCard && !rt.hub.unsettledTicket(ticket.server);
   const payments = usePayments({
+    currency: pkg?.terminal.currency,
+    currencyRates: verifiedMenu?.currencyRates,
+    refreshRates: refreshPkg,
+    onOrderTypeRequired: requestOrderType,
     cashierId: session.staff.membershipId,
     lineImage: settings.showImages === false ? undefined : lineImage,
     api,
     server: ticket.server,
     methods,
+    shortcutCatalog: allMethods,
+    methodNotice: waitingForAccess
+      ? tr('Ödeme yetkileri doğrulanamadı. Bağlantıyı kontrol edin.', 'Payment permissions unavailable. Check the connection.')
+      : allMethods.length && !methods.length
+        ? tr('Bu hesapla kullanabileceğiniz bir ödeme yöntemi yok.', 'No payment method is available for this account.')
+        : undefined,
     settings: cfg?.version === 'yerel' ? undefined : settings,
     ops: opsCtl.ops,
     can: cfg?.can as Record<string, unknown> | undefined,
@@ -1091,18 +1192,26 @@ export function SaleScreen({
     payAllowed,
     isDraft: (l) => (opsCtl.available ? opsCtl.isDraft(l) : false),
     run: ticket.run,
-    runPay: ticket.runPay,
+    runPay: directServer
+      ? (cmd, opts) => ticket.runPay(cmd, { ...opts, cashFallback: false })
+      : ticket.runPay,
     prepareExternal: ticket.prepareExternal, cancelExternal: ticket.cancelExternal,
     hubOutdated: rt.hub.route === 'hub' && rt.hub.mirror.hub?.cloudReservations !== true,
     resolveTicket: id => rt.engine.ticketAlias(id),
     resolveLine: id => rt.engine.alias(id),
-    queue: { active: queueActive, hubCash: rt.hub.route === 'hub', onlineHold: rt.hub.onlineHoldReady, shared: rt.hub.role === 'hub' || rt.hub.route === 'hub', allowCash: rt.policy.allowCash && drawerOk && !missingPrice, cardLater: rt.policy.enabled && rt.policy.cardLater && !missingPrice && rt.hub.role !== 'client' && !rt.hub.needsPaymentCheck, cashBlock: missingPrice ?? cashBlock },
+    queue: { active: queueActive, hubCash: rt.hub.route === 'hub', onlineHold: rt.hub.onlineHoldReady, cardCheckPending: rt.hub.needsPaymentCheck || (rt.hub.role === 'client' && !directCard), shared: rt.hub.role === 'hub' || rt.hub.route === 'hub', allowCash: rt.policy.allowCash && drawerOk && !missingPrice, cardLater: !directServer && rt.policy.enabled && rt.policy.cardLater && !missingPrice && rt.hub.role !== 'client' && !rt.hub.needsPaymentCheck, cashBlock: missingPrice ?? cashBlock },
     onDrawerStatus: (open: boolean) => rt.noteDrawer(open ? 'open' : 'closed'),
     view: queueActive ? (view as Ticket | null) : null,
     adopt: ticket.adopt,
     onFatal,
     notify: setNotice,
     onPaid: paidDone,
+    onRestored: (res, notice) => {
+      paidDone(res, res.tableId ? 'TABLES' : 'QUICK', true);
+      if (settings.afterPayment === 'PIN') onPinRestoreNotice?.(notice.text);
+      else if (res.tableId && onFloor) onFloorNotice?.(notice);
+      else setNotice(notice);
+    },
     onRefunded: (t, result) => {
       if (paid?.id !== t.id) return;
       if (settings.afterPayment !== 'PIN' && (settings.afterPayment === 'TABLES' || t.tableId) && onFloor) onFloorNotice?.(result);
@@ -1117,7 +1226,7 @@ export function SaleScreen({
     onOpenTicket: (id) => requestLeave(() => void resume(id)),
     retryDelays,
   });
-  const kitchen = useKitchenTicket(api, ticket.server, payments.paying, paid);
+  const kitchen = useKitchenTicket(api, ticket.server, payments.paying, paid, pkg?.terminal.currency);
   const held = kitchen?.courses.find(c => c.status === 'HELD' && c.pending);
 
   // Marş başka terminalden gönderilirse pencereyle birlikte kilit beklemesi de biter.
@@ -1127,12 +1236,13 @@ export function SaleScreen({
 
   const newSale = useCallback(() => {
     const fromTable = !!paid?.tableId;
+    setAfterChange(undefined);
     setPaid(null);
     // A·S-14: ödeme sonrası yönlendirme (işletme/terminal ayarı).
     if (settings.afterPayment === 'PIN') return onLock();
-    if ((settings.afterPayment === 'TABLES' || fromTable) && onFloor) return onFloor();
+    if ((afterChange ? afterChange === 'TABLES' : settings.afterPayment === 'TABLES' || fromTable) && onFloor) return onFloor();
     if (!touchKeyboardDevice()) setTimeout(() => searchRef.current?.focus(), 0);
-  }, [paid, onFloor, onLock, settings.afterPayment]);
+  }, [paid, afterChange, onFloor, onLock, settings.afterPayment]);
 
   // D1-3: ⋮ menüde "Ürün satış durumu" (yetkiliyse).
   const parentShell = usePosShell();
@@ -1167,11 +1277,11 @@ export function SaleScreen({
       const m = takeMultiplier();
       if (m !== null && !Number.isInteger(m)) return setNotice({ severity: 'warning', text: item.name + ' ' + tr('adetle satılır. Çarpan tam sayı olmalı.', 'Whole units only') });
       const price = item.openPrice ? await opsRef.current?.askPrice(item) : item.price;
-      if (price == null) return;
+      if (price == null || lastScope.current !== priceScope) return;
       setDetailError(null);
       setDetail({ item: { ...item, price }, quantity: m ?? 1 });
     },
-    [readOnly, takeMultiplier],
+    [readOnly, takeMultiplier, priceScope],
   );
   const submitDetail = useCallback(
     async (v: { quantity: number; note: string | null }) => {
@@ -1210,11 +1320,20 @@ export function SaleScreen({
   }, [ticket.server, readOnly, send, fail]);
 
   const saveGuests = useCallback(
-    async (v: { guestCount: number | null; customerName: string | null }) => {
+    async (v: TableInfo) => {
+      // Başka kasanın güncellediği kuver veya adı, kuyruktaki eski değerle ezme.
+      const countChanged = v.guestCount !== (view?.guestCount ?? null) || !!v.guests;
+      const nameChanged = v.customerName !== (view?.customerName?.trim() || null);
+      if (!countChanged && !nameChanged) return setGuestOpen(false);
       setGuestBusy(true);
       setGuestError(null);
       try {
-        await send({ type: 'SET_INFO', guestCount: v.guestCount, customerName: v.customerName });
+        await send({
+          type: 'SET_INFO',
+          ...(countChanged ? { guestCount: v.guestCount } : {}),
+          ...(v.guests ? { guests: v.guests } : {}),
+          ...(nameChanged ? { customerName: v.customerName } : {}),
+        });
         setGuestOpen(false);
       } catch (err) {
         if (onFatal(err)) return setGuestOpen(false);
@@ -1223,7 +1342,7 @@ export function SaleScreen({
         setGuestBusy(false);
       }
     },
-    [send, onFatal],
+    [send, onFatal, view?.guestCount, view?.customerName],
   );
 
   const pickWaiter = useCallback(
@@ -1303,6 +1422,7 @@ export function SaleScreen({
 
   const showDrawer = useCallback(
     async (mode: DrawerMode) => {
+      if (mode === 'RECENT' && !recentAllowed) return;
       if (openScope.current !== scope) return;
       setDrawer(mode);
       const request = drawerRequest.current;
@@ -1356,8 +1476,20 @@ export function SaleScreen({
         if (current()) setDrawerLoading(false);
       }
     },
-    [api, onFatal, rt, lastKnownOpen, visibleCached, stillOpen, setDrawer, limitedTo, scope],
+    [api, onFatal, rt, lastKnownOpen, visibleCached, stillOpen, setDrawer, limitedTo, scope, recentAllowed],
   );
+
+  const previousPast = useRef(pastAllowed);
+  useLayoutEffect(() => {
+    const narrowed = previousPast.current && !pastAllowed;
+    previousPast.current = pastAllowed;
+    if (drawer === 'RECENT' && (!recentAllowed || narrowed)) {
+      setDrawer(null);
+      setDrawerTickets(null);
+      setDrawerLoading(false);
+      setDrawerError(null);
+    }
+  }, [drawer, recentAllowed, pastAllowed, setDrawer]);
 
   const drawerScope = useRef(scope);
   useLayoutEffect(() => {
@@ -1481,7 +1613,20 @@ export function SaleScreen({
   }, [send, onFatal]);
 
   // ---- Klavye ----
-  const dialogOpen = legacy.open || !!closedPreview || !!opening || sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
+  const [customScope, setCustomScope] = useState<{ context: string; id: string | null; opening?: boolean } | null>(null);
+  const saleContext = JSON.stringify([priceScope, session.staff.membershipId]);
+  const canCustom = !!settings.customItems && !!pkg && !readOnly && !unknownArea && !unknownTypePrice && !legacy.notice;
+  const oldHub = rt.hub.lacksCustomItems && (!online || rt.hub.route === 'hub');
+  // İlk ürün gönderiminde boş satış önce yerel, sonra sunucu kimliği alır.
+  // Yalnız aynı adisyonun doğrulanmış kimlik geçişinde taslağı koru.
+  const firstCustom = customScope?.opening && !customScope.id && !!activeId;
+  const customOpen = canCustom && !oldHub && customScope?.context === saleContext &&
+    (customScope.id === activeId || !!firstCustom || (!!customScope.id && rt.engine.ticketAlias(customScope.id) === activeId));
+  useLayoutEffect(() => {
+    if (!customOpen) setCustomScope(null);
+    else if (firstCustom) setCustomScope({ context: saleContext, id: activeId });
+  }, [customOpen, firstCustom, saleContext, activeId]);
+  const dialogOpen = customOpen || typePrompt || legacy.open || !!closedPreview || !!opening || sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
   // D1-14: açık pencere / giden komut kilidi bekletir; POS-10a: kesikte kuyruk boşalamaz, kilit yine düşer.
   useIdleHold((dialogOpen && !opening) || ticket.busy || (queued > 0 && online));
   // POS-4: F4 seçili kalemin işlemleri, F6 adisyon işlemleri.
@@ -1597,7 +1742,15 @@ export function SaleScreen({
   // Marş seçimi hızlı ödeme, klavye ve elle kapatma için ortaktır.
   // POS-10a: ödeme (POS-5'in bütün ödeme akışları) yalnız çevrimiçi ve adisyonun kuyruğu boşken; nedeni söylenir.
   // POS-10b: kuyruk kipinde nakit (ve ayarla kart "sonra eşle") geçer; usePayments yöntemi ayrıca denetler.
-  const payGate = (m?: Parameters<typeof payments.offlineOk>[0]): boolean => {
+  const payGate = (m?: Parameters<typeof payments.offlineOk>[0], offlineSplit = false): boolean => {
+    if (unknownTypePrice) return false;
+    // Eski ana kasa tür seçemez. Kesintide yalnız tutarı doğrulanmış satış
+    // normal ödeme denetimlerine devam eder, kuyruğa tür komutu eklenmez.
+    if (!typeBlocked && settings.orderTypeRequired && orderTypes.length && !view?.orderTypeExempt && !typeName && lines.length && !readOnly) {
+      requestOrderType();
+      return false;
+    }
+    if (offlineSplit) return true;
     if (!payHintRef.current) return true;
     if (m && payments.offlineOk(m)) return true;
     setNotice({ severity: 'warning', text: payHintRef.current });
@@ -1626,7 +1779,7 @@ export function SaleScreen({
     else setCustomerOpen(true);
   }
   const showPayment = (split = false) => {
-    if (!(split && payments.offlineSplit) && !payGate()) return;
+    if (!payGate(null, split && payments.offlineSplit)) return;
     if (held) return setWaiting(true);
     if (split) payments.openSplit();
     else payments.openScreen();
@@ -1649,6 +1802,26 @@ export function SaleScreen({
     return actions;
   }, [view, readOnly, orderBlocked, multiplier, multDraft, lines, inTicket, opsCtl.isDraft, pendingLines, itemMap, changeQty]);
 
+  const typeLabel = tr('Sipariş türü', 'Order type');
+  const typeSelector = orderTypes.length > 0 && !view?.orderTypeExempt && (<>
+    <Box component="label" sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mx: { xs: 1.5, lg: 3 }, mb: 1,
+      color: ds.ink2, fontSize: 14, '& select': { flex: 1, minWidth: 0, maxWidth: 320, minHeight: 48, px: 1.5,
+        color: ds.ink, bgcolor: ds.surface, font: 'inherit', fontWeight: 600, borderRadius: '10px', border: '1px solid ' + ds.line } }}>
+      {typeLabel}
+      <select aria-label={typeLabel} aria-describedby={typeBlocked || unknownTypePrice ? typeHintId : undefined}
+        value={unknownTypePrice ? '__unknown__' : typeName ?? ''} disabled={typeBlocked || readOnly || ticket.busy || sending || !!missingPrice}
+        onChange={e => {
+          const next = e.currentTarget.value || null;
+          if (next !== typeName) void send({ type: 'SET_INFO', typeName: next }).catch(fail);
+        }}>
+        {unknownTypePrice && <option value="__unknown__" disabled>—</option>}
+        <option value="">{tr('Standart', 'Standard')}</option>
+        {typeName && !orderTypes.includes(typeName) && <option value={typeName} disabled>{typeName}</option>}
+        {orderTypes.map(name => <option key={name} value={name}>{name}</option>)}
+      </select>
+    </Box>
+    {(typeBlocked || unknownTypePrice) && <Alert severity="warning" id={typeHintId}>{typeHint}</Alert>}
+  </>);
   const activeTables = tableMode && view ? [view, ...openTickets.filter(t => t.tableId && t.id !== activeId)] : [];
   const tabs = tableMode && (
     <Box role="group" aria-label={tr('Açık masalar', 'Open tables')}
@@ -1665,7 +1838,7 @@ export function SaleScreen({
                 border: '1px solid ' + (current ? ds.surface : ds.line),
                 bgcolor: current ? ds.surface : 'transparent', color: current ? ds.ink : ds.ink2 }}>
               {numbered ? <span>{numbered[1]}<strong>{numbered[2]}</strong></span> : t.tableName || ticketLabel(t)}
-              {!phone && <Typography component="span" sx={{ fontSize: 13 }}>{fmtMoney(t.total)}</Typography>}
+              {!phone && <Typography component="span" sx={{ fontSize: 13 }}>{fmtMoney(t.total, pkg?.terminal.currency)}</Typography>}
             </Button>
           );
         })}
@@ -1822,7 +1995,7 @@ export function SaleScreen({
         openCountLimited={completeCount === null && openCountLimited}
         online={online}
         onOpenTickets={() => void showDrawer('OPEN')}
-        onRecent={() => void showDrawer('RECENT')}
+        onRecent={recentAllowed ? () => void showDrawer('RECENT') : undefined}
         onDelivery={delivery}
         onLock={() => !online || queued ? onLock() : requestLeave(onLock)}
         modeLabel={tableMode ? tr('Masalar', 'Tables') : tr('Hızlı satış', 'Quick sale')}
@@ -1833,6 +2006,10 @@ export function SaleScreen({
         onStockOut={cfg?.can?.stockOut ? () => (online ? setStockOpen(true) : setNotice({ severity: 'warning', text: tr('İnternet gerekli: tükendi işaretleme diğer cihazları etkiler. Bağlantı gelince yeniden deneyin.', 'Internet required') })) : undefined}
         connection={<ConnectionIndicator />}
         menu={[
+          ...(canCustom ? [{ label: tr('Menü dışı ürün', 'Off-menu item'), onClick: () => {
+            if (oldHub) return setNotice({ severity: 'warning', text: tr('Ana kasayı güncelleyin veya bağlantıyı bekleyin.', 'Update the main register or reconnect.') });
+            setCustomScope({ context: saleContext, id: activeId });
+          } }] : []),
           ...(cfg?.can?.assistant ? [{ label: tr('Asistan', 'Assistant'), onClick: netGate('asistan', openAssistant) }] : []),
           ...(payAllowed ? [{ label: tr('Bekleyen ödemeler', 'Pending payments'), onClick: netGate('bekleyen ödemeler', payments.openPending) }] : []),
           ...(payments.can.accountManage ? [{ label: tr('Cari hesaplar', 'Customer accounts'), onClick: netGate('cari hesaplar', payments.openAccounts) }] : []),
@@ -1852,6 +2029,7 @@ export function SaleScreen({
           vertical={wide && !phone}
           categories={nav.roots}
           favorites={hasFavorites}
+          hasBestSellers={topItems.length > 0}
           colors={colors}
           value={query ? ALL : category}
           onChange={(id) => {
@@ -1861,7 +2039,9 @@ export function SaleScreen({
           }}
         />
         <CatalogPane
-          tabs={legacy.notice ? <>{tabs}{legacy.notice}</> : tabs}
+          currency={pkg?.terminal?.currency}
+          timezone={pkg?.terminal?.timezone}
+          tabs={legacy.notice || typeSelector ? <>{tabs}{typeSelector}{legacy.notice}</> : tabs}
           subtract={subtract}
           readOnly={readOnly}
           items={visible}
@@ -1872,9 +2052,9 @@ export function SaleScreen({
           query={query}
           onAdd={addItem}
           inTicket={inTicket}
-          onRetry={refreshPkg}
+          onRetry={unknownArea && refreshFloor ? refreshFloor : refreshPkg}
           loading={pkgLoading}
-          error={legacy.notice ? null : pkgError}
+          error={unknownArea || unknownTypePrice ? new Error(missingPrice ?? undefined) : legacy.notice ? null : pkgError}
           nav={nav}
           category={category}
           sub={sub}
@@ -1882,8 +2062,9 @@ export function SaleScreen({
           onDetail={openDetail}
         />
         <TicketPanel
+          currency={pkg?.terminal?.currency}
           awaitingPrices={!pkg && !!legacy.notice && !lines.length && off.entries.some(e => e.cmd?.type === 'ADD_ITEM')}
-          orderType={tableMode ? tr('Masada', 'Dine in') : tr('Hızlı satış', 'Quick sale')}
+          orderType={typeName || (tableMode ? tr('Masada', 'Dine in') : tr('Hızlı satış', 'Quick sale'))}
           onSplit={payAllowed ? () => showPayment(true) : undefined}
           timeZone={pkg?.terminal?.timezone}
           pendingLines={pendingLines}
@@ -1964,7 +2145,7 @@ export function SaleScreen({
                   </Button>
                 </Box>
               )}
-              <KitchenTools key={activeId??'empty'} api={api} ticket={ticket.server} summary={kitchen} send={send} disabled={ticket.busy||readOnly||!online||!!ticket.server?.localOnly} open={kitchenOpen} toggle={setKitchenOpen} canReprint={opsCtl.ops?.can.reprint !== false}/>
+              <KitchenTools key={activeId??'empty'} api={api} ticket={ticket.server} summary={kitchen} send={send} disabled={ticket.busy||readOnly||!online||!!ticket.server?.localOnly} open={kitchenOpen} toggle={setKitchenOpen} canReprint={recentAllowed && opsCtl.ops?.can.reprint !== false}/>
               {closed && ticket.server && (
                 <ClosedBanner
                   ticket={ticket.server}
@@ -2041,6 +2222,7 @@ export function SaleScreen({
         />
       </Box>
 
+      <ItemCurrency.Provider value={pkg?.terminal?.currency}>
       {barcodeChoice && <BarcodeChoiceDialog choice={barcodeChoice} onPick={pickBarcode} onClose={() => setBarcodeChoice(null)} />}
       <TerminalTools initialTool={initialTool} onFloor={backToFloor} onDelivery={delivery} onPending={setPendingLines} api={api} live={liveHub} ticketId={ticket.server?.id} onFatal={onFatal} />
       {phone && <Box ref={saleBar} component="nav" aria-label={tr('El terminali', 'Handheld')} sx={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr) auto', gap: 0.5, p: 1, pb: 'max(8px, env(safe-area-inset-bottom))', bgcolor: ds.surface, borderTop: '1px solid ' + ds.line }}>
@@ -2049,8 +2231,8 @@ export function SaleScreen({
         <Button sx={{ ...footerButtonSx(ds), minHeight: 52, gap: 0.5, flexWrap: 'wrap', fontSize: 15 }} color="inherit" onClick={() => setReceipt(!receipt)}>
           {receipt ? tr('Ürünler', 'Products') : <>
             <Box component="span" sx={{ overflowWrap: 'anywhere' }}>{tr('Adisyon', 'Ticket')} {lines.length}</Box>
-            <span>{fmtMoney(view?.total ?? 0)} →</span>
-            {basket.length > 0 && <Box component="span" sx={{ fontSize: 12 }}>{tr('Sepet', 'Basket')} {basket.length} · {fmtMoney(basket.reduce((sum, line) => sum + lineNet(line), 0))}</Box>}
+            <span>{fmtMoney(view?.total ?? 0, pkg?.terminal.currency)} →</span>
+            {basket.length > 0 && <Box component="span" sx={{ fontSize: 12 }}>{tr('Sepet', 'Basket')} {basket.length} · {fmtMoney(basket.reduce((sum, line) => sum + lineNet(line), 0), pkg?.terminal.currency)}</Box>}
           </>}
         </Button>
         <Button sx={{ ...footerButtonSx(ds, !receipt), minHeight: 52, fontSize: 15 }} color="inherit" disabled={orderBlocked || (!tableMode && !basket.length) || !lines.length || readOnly} aria-describedby={sendHint ? sendHintId : undefined} onClick={() => void sendOrder()}>{tr('Gönder', 'Send')}</Button>
@@ -2164,10 +2346,10 @@ export function SaleScreen({
             {closedPreview.lines.map(line => (
               <Box key={line.id} sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, mb: 1 }}>
                 <span>{quantityText(line.quantity, unitOf(line))} × {line.name}</span>
-                <span>{fmtMoney(lineNet(line))}</span>
+                <span>{fmtMoney(lineNet(line), pkg?.terminal.currency)}</span>
               </Box>
             ))}
-            <Typography fontWeight={700}>{tr('Toplam', 'Total')} · {fmtMoney(closedPreview.total)}</Typography>
+            <Typography fontWeight={700}>{tr('Toplam', 'Total')} · {fmtMoney(closedPreview.total, pkg?.terminal.currency)}</Typography>
           </DialogContent>
           <DialogActions>
             <Button sx={{ minHeight: 48 }} onClick={() => setClosedPreview(null)}>{tr('Kapat', 'Close')}</Button>
@@ -2195,13 +2377,14 @@ export function SaleScreen({
       </Dialog>
       {payments.layer}
       <GuestDialog
+        mode={rt.hub.role !== 'none' && !online ? 'OFF' : guestMode(settings)}
         open={guestOpen}
         title={tr('Kişi sayısı ve müşteri', 'Guests and customer')}
         askGuests
         guestsRequired={settings.guestCountRequired || !!(queueActive && view?.serviceCharge?.type === 'PER_GUEST')}
         askName
         hideSoftKeyboard={settings.hideSoftKeyboard}
-        initial={{ guestCount: view?.guestCount ?? null, customerName: view?.customerName ?? null }}
+        initial={{ guests: view?.guests, guestCount: view?.guestCount ?? null, customerName: view?.customerName ?? null }}
         busy={guestBusy}
         error={guestError}
         submitLabel="Kaydet"
@@ -2217,6 +2400,22 @@ export function SaleScreen({
         onClose={() => setWaiterOpen(false)}
         onPick={(id) => void pickWaiter(id)}
       />
+      {customOpen && <CustomItemDialog rates={items.map(i => i.taxRateBp)} initialName={query}
+        initialQuantity={multiplier ?? 1} onClose={() => setCustomScope(null)}
+        onSubmit={async cmd => {
+          if (!activeId) setCustomScope({ context: saleContext, id: null, opening: true });
+          try {
+            await send(cmd);
+            setQuery('');
+            clearMultiplier();
+            setCustomScope(null);
+          } catch (err) {
+            // Yalnız kesin retlerde düzeltmeye izin ver. Belirsiz sonuçta ikinci kez göndermesin.
+            if (err instanceof ApiError && (err.status === 400 || err.status === 422 || err.code === 'POS_CUSTOM_ITEM_OFF')) throw err;
+            setCustomScope(null);
+            fail(err);
+          }
+        }} />}
       {limitsOpen && cfg?.can?.stockOut && (
         <DailyLimitDialog items={items} onClose={() => setLimitsOpen(false)} onSave={async (id, limits) => {
           try {
@@ -2229,7 +2428,8 @@ export function SaleScreen({
       )}
       {cfg?.can?.stockOut && <StockOutDialog open={stockOpen} pkg={pkg} onClose={() => setStockOpen(false)} onToggle={toggleStockOut} loadMarks={api.stockOuts} />}
       {opsCtl.layer}
-      <PaidScreen persistent={rt.db.persistent} ticket={paid} onNew={newSale} onRefund={payAllowed && !paid?.queuedClose ? (t) => netGate('iade', () => payments.refund(t))() : undefined} onReopen={payAllowed && !paid?.queuedClose ? (t) => netGate('yeniden açma', () => payments.reopen(t))() : undefined} />
+      </ItemCurrency.Provider>
+      <PaidScreen currency={pkg?.terminal.currency} persistent={rt.db.persistent} ticket={paid} onNew={newSale} onRefund={payAllowed && !paid?.queuedClose ? (t) => netGate('iade', () => payments.refund(t))() : undefined} onReopen={payAllowed && !paid?.queuedClose ? (t) => netGate('yeniden açma', () => payments.reopen(t))() : undefined} />
       <CustomerDialog open={customerOpen} current={view?.customerLabel ?? null} onClose={() => setCustomerOpen(false)} onSave={saveCustomer} />
       <TicketsDrawer
         onCompleteCount={drawerTickets === openTickets ? setCompleteCount : undefined}
@@ -2284,6 +2484,18 @@ export function SaleScreen({
         onRefund={payAllowed ? (t) => { setDrawer(null); netGate('iade', () => payments.refund(t))(); } : undefined}
         onReopen={payAllowed ? (t) => { setDrawer(null); netGate('yeniden açma', () => payments.reopen(t))(); } : undefined}
       />
+      {typePrompt && <Dialog open onClose={() => setTypePromptId(null)} aria-labelledby="pos-order-type-title" fullWidth maxWidth="xs">
+        <DialogTitle id="pos-order-type-title">{typeLabel}</DialogTitle>
+        <DialogContent sx={{ display: 'grid', gap: 1 }}>
+          {orderTypes.map(name => (
+            <Button key={name} variant="outlined" disabled={ticket.busy || sending || readOnly} sx={{ minHeight: 48 }}
+              onClick={() => void send({ type: 'SET_INFO', typeName: name }).catch(fail)}>{name}</Button>
+          ))}
+        </DialogContent>
+        <DialogActions>
+          <Button sx={{ minHeight: 48 }} onClick={() => setTypePromptId(null)}>{tr('Vazgeç', 'Cancel')}</Button>
+        </DialogActions>
+      </Dialog>}
       <Dialog open={confirmClear} onClose={() => setConfirmClear(false)} aria-labelledby="pos-clear-title">
         <DialogTitle id="pos-clear-title" fontWeight={700}>
           {tr('Adisyon temizlensin mi?', 'Clear ticket?')}

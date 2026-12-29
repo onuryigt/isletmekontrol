@@ -32,8 +32,8 @@ function mediaUrl(path?: string | null) {
 }
 
 /** The editor and the customer screen use the same container-relative composition. */
-export function DisplayStage({ design, name, logo, slide, onFailure }: {
-  design: DisplayDesign; name: string; logo?: ReactNode; slide?: Slide; onFailure?(id: string): void;
+export function DisplayStage({ currency, design, name, logo, slide, onFailure }: {
+  currency?: string; design: DisplayDesign; name: string; logo?: ReactNode; slide?: Slide; onFailure?(id: string): void;
 }) {
   const [broken, setBroken] = useState<string>();
   const selected = design.layout === 'LOGO' ? undefined : slide;
@@ -86,7 +86,7 @@ export function DisplayStage({ design, name, logo, slide, onFailure }: {
         }}>
           {selected?.title && <div>{selected.title}</div>}
           {product && <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '2cqmin', justifyContent: 'space-between', fontSize: '5cqmin' }}>
-            <span>{product.name}</span><strong>{fmtMoney(product.price)}</strong>
+            <span>{product.name}</span><strong>{fmtMoney(product.price, currency)}</strong>
           </Box>}
         </Box>}
       </Box>}

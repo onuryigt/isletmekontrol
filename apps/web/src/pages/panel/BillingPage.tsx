@@ -30,7 +30,7 @@ import { useSearchParams } from 'react-router-dom';
 import type { AccountModule, BillingOverview, BillingPeriod, BillingProfile, Payment, Quote } from '../../api/types';
 import { ConfirmDialog, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { Meter } from '../../components/ui';
-import { MODULE_LABEL, type ModuleKey } from '../../lib/modules';
+import { isStandardModule, MODULE_LABEL, type ModuleKey } from '../../lib/modules';
 import { readPlanIntent, savePlanIntent } from '../../lib/planIntent';
 import { useAccountMutation, useModules } from '../../lib/queries';
 import { useSession } from '../../lib/session';
@@ -66,9 +66,9 @@ const KIND_LABEL: Record<Payment['kind'], string> = { NEW: tx('Abonelik'), RENEW
 
 const moduleName = (key: string, list?: AccountModule[]) => list?.find((m) => m.key === key)?.label ?? (MODULE_LABEL[key as ModuleKey] ? t(MODULE_LABEL[key as ModuleKey]) : key);
 
-/** "Satış ve kasa, Prim ve hedef" ya da "yalnızca temel paket". */
+/** "Stok, Prim ve hedef" ya da "yalnızca standart abonelik". */
 export function moduleList(keys: string[] | null | undefined, list?: AccountModule[]): string {
-  return keys?.length ? keys.map((k) => moduleName(k, list)).join(', ') : t('Yalnızca temel paket');
+  return keys?.length ? keys.map((k) => moduleName(k, list)).join(', ') : t('Yalnızca standart abonelik');
 }
 
 /**
@@ -117,13 +117,25 @@ function useQuote(branches: number, period: BillingPeriod, modules: string[] = [
   });
 }
 
+/** Ödenmiş dönemi süren hesap. Dönemi bitip yalnız ücretsiz süreyle açık kalan hesap yeniden abone olur. */
+const isPaid = (o: BillingOverview) => !!o.subscription && !o.subscription.ended && o.account.status === 'ACTIVE';
+
+/** Standart aboneliğe tanımlı, süren ücretsiz sürenin sonu. */
+function freeEnd(o: BillingOverview, wholeAccount = false, now = Date.now()): string | null {
+  const ends = (o.freeGrants ?? []).filter((g) => !g.module && !(wholeAccount && g.branchName) && Date.parse(g.startsAt) <= now && Date.parse(g.endsAt) > now).map((g) => g.endsAt);
+  return ends.length ? ends.reduce((a, b) => (Date.parse(a) > Date.parse(b) ? a : b)) : null;
+}
+
+/** Abonelikte seçilebilen, ayrıca ücretlenen modüller. */
+const paidOnly = (list: AccountModule[] | undefined) => (list ?? []).filter((m) => !isStandardModule(m));
+
 /** Abonelik ekranı. Yalnızca hesap sahibi görür (API de yalnızca sahibe açık). */
 export function BillingPage() {
   const overview = useOverview();
   if (overview.isPending) return <Loading />;
   if (overview.isError) return <ErrorAlert error={overview.error} />;
   const o = overview.data;
-  const paid = !!o.subscription && o.account.status === 'ACTIVE';
+  const paid = isPaid(o);
 
   return (
     <>
@@ -212,6 +224,8 @@ export function statusLine(o: BillingOverview): { label: string; color: 'default
     return { label: t('Salt okunur'), color: 'warning', text };
   }
   if (o.account.status === 'SUSPENDED') return { label: t('Askıda'), color: 'error', text: t('Hesap askıda. Destekle iletişime geçin.') };
+  const free = !s || s.ended ? freeEnd(o) : null;
+  if (free) return { label: t('Ücretsiz süre'), color: 'success', text: t('Hesabınız {tarih} tarihine kadar ücretsiz açık.', { tarih: day(free) }) };
   if (!s) return { label: t('Etkin'), color: 'success', text: t('Hesap etkin.') };
   if (s.cancelAtPeriodEnd) {
     return { label: t('İptal edildi'), color: 'warning', text: t('Abonelik {day} tarihinde sona erecek ve yenilenmeyecek.', { day: day(s.currentPeriodEnd) }) };
@@ -229,7 +243,8 @@ export function statusLine(o: BillingOverview): { label: string; color: 'default
 function StatusCard({ o }: { o: BillingOverview }) {
   const st = statusLine(o);
   const s = o.subscription;
-  const paid = !!s && o.account.status === 'ACTIVE';
+  const paid = isPaid(o);
+  const running = s && !s.ended ? s : null;
   const progress = s && s.status !== 'CANCELED' ? periodProgress(s, new Date()) : null;
   const canUpdateCard = paid && !!o.provider.cardUpdate;
   const [confirmCard, setConfirmCard] = useState(false);
@@ -261,11 +276,15 @@ function StatusCard({ o }: { o: BillingOverview }) {
             </Box>
           )}
           {s && <Row label={t('Ödeme dönemi')} value={t(PERIOD_LABEL[s.period])} />}
-          {s && progress && (
+          {(o.freeGrants ?? []).map((g) => (
+            <Row key={g.id} label={`${t('Ücretsiz süre')} · ${g.module ? moduleName(g.module) : t('Standart abonelik')}${g.branchName ? ` · ${g.branchName}` : ''}`}
+              value={`${day(g.startsAt)} – ${day(g.endsAt)}`} />
+          ))}
+          {running && progress && (
             <Box>
               <Meter value={progress.elapsed} max={progress.total} label={t('Dönem ilerlemesi')} height={6} />
               <Typography variant="caption" color="text.secondary">
-                {periodText(progress, s.cancelAtPeriodEnd)}
+                {periodText(progress, running.cancelAtPeriodEnd)}
               </Typography>
             </Box>
           )}
@@ -283,11 +302,11 @@ function StatusCard({ o }: { o: BillingOverview }) {
             </Alert>
           )}
           {o.renewalError && <Alert severity="warning">{o.renewalError}</Alert>}
-          {!o.renewalError && o.renewal && s && (
-            <Row label={t('{tarih} ödemesi', { tarih: day(s.currentPeriodEnd) })} value={t('{tutar} ({subeler} şube, {donem})', { tutar: tl(o.renewal.totalKurus), subeler: o.renewal.branches, donem: t(PERIOD_LABEL[o.renewal.period]).toLocaleLowerCase(currentLocale()) })} />
+          {!o.renewalError && o.renewal && running && (
+            <Row label={t('{tarih} ödemesi', { tarih: day(running.currentPeriodEnd) })} value={t('{tutar} ({subeler} şube, {donem})', { tutar: tl(o.renewal.totalKurus), subeler: o.renewal.branches, donem: t(PERIOD_LABEL[o.renewal.period]).toLocaleLowerCase(currentLocale()) })} />
           )}
         </Stack>
-        {!o.renewalError && o.nextInvoice && s && !s.cancelAtPeriodEnd && <NextInvoiceCard invoice={o.nextInvoice} />}
+        {!o.renewalError && o.nextInvoice && running && !running.cancelAtPeriodEnd && <NextInvoiceCard invoice={o.nextInvoice} />}
         {paid && !s?.paymentMethodLabel && !s?.cancelAtPeriodEnd && (
           <Alert severity="warning" sx={{ mt: 2 }}>
             {t('Kayıtlı kart yok; abonelik kendiliğinden yenilenemez.')}{canUpdateCard ? ` ${t('Kart ekleyin.')}` : ''}
@@ -356,7 +375,7 @@ export function QuoteBox({ q }: { q: Quote | undefined }) {
       <Stack spacing={0.5}>
         {q.moduleLines?.length ? (
           <>
-            <Row label={t('Temel paket, {branches} şube', { branches: q.branches })} value={`${tl(q.baseMonthlyNetKurus ?? 0)} / ay`} />
+            <Row label={t('Standart abonelik, {branches} şube', { branches: q.branches })} value={`${tl(q.baseMonthlyNetKurus ?? 0)} / ay`} />
             {q.moduleLines.map((l) => (
               <Row key={l.key} label={`${moduleName(l.key)} (${q.branches} × ${tl(l.perBranchMonthlyKurus)})`} value={`${tl(l.monthlyNetKurus)} / ay`} />
             ))}
@@ -435,16 +454,16 @@ function ModulePicker({
   return (
     <Box>
       <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-        {t('Modüller')}
+        {t('Ek modüller')}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        {t('Personel, vardiya, puantaj, izin ve görevler temel pakette. Ek özellikleri işletmenize göre seçin.')}
+        {t('Satış ekranı, kasa, satış raporları, personel ve vardiya standart abonelikte. Ek modülleri işletmenize göre seçin.')}
       </Typography>
       <FormGroup>
         {list.map((m) => {
           const checked = value.includes(m.key);
           const closed = !checked && !toggleModule(value, m.key, true, list).includes(m.key);
-          const needs = (m.requires ?? []).filter((r) => !value.includes(r));
+          const needs = (m.requires ?? []).filter((r) => !value.includes(r) && list.some((x) => x.key === r));
           return (
             <FormControlLabel
               key={m.key}
@@ -503,10 +522,10 @@ function SubscribeCard({ o }: { o: BillingOverview }) {
   const [search] = useSearchParams();
   const wanted = search.get('modul');
   const [mods, setMods] = useState<string[] | null>(null);
-  const list = moduleList_.data ?? [];
+  const list = paidOnly(moduleList_.data);
   // Modül listesi gelince bir kez başlangıç seçimi yapılır.
   useEffect(() => {
-    if (mods === null && moduleList_.data) setMods(initialModules(moduleList_.data, wanted));
+    if (mods === null && moduleList_.data) setMods(initialModules(paidOnly(moduleList_.data), wanted));
   }, [moduleList_.data, mods, wanted]);
   const selected = mods ?? [];
   const { api, accountId } = useSession();
@@ -593,6 +612,11 @@ function SubscribeCard({ o }: { o: BillingOverview }) {
               {t('Şimdi abone olursanız ücretli dönem deneme bitince başlar; kalan deneme günleriniz kaybolmaz.')}
             </Typography>
           )}
+          {o.account.status === 'ACTIVE' && !!freeEnd(o, true) && (
+            <Typography variant="body2" color="text.secondary">
+              {t('Şimdi abone olursanız ücretli dönem ücretsiz süre bitince başlar.')}
+            </Typography>
+          )}
           {o.checkoutOpen === false && <Alert severity="warning">{t('Yeni abonelikler geçici olarak kapalı.')}</Alert>}
           {!o.profile && <Alert severity="info">{t('Abone olmadan önce aşağıdaki fatura bilgilerini doldurun.')}</Alert>}
           <Box>
@@ -607,7 +631,7 @@ function SubscribeCard({ o }: { o: BillingOverview }) {
         title={t('Aboneliği başlat')}
         text={[
             t('{subeler} şube, {donem} ödeme.', { subeler: branches, donem: t(PERIOD_LABEL[period]).toLocaleLowerCase(currentLocale()) }),
-            t('Modüller: {moduller}.', { moduller: selected.length ? moduleList(selected, list) : t('yok, yalnızca temel paket') }),
+            t('Modüller: {moduller}.', { moduller: selected.length ? moduleList(selected, list) : t('yok, yalnızca standart abonelik') }),
             t('Toplam {tutar} (KDV dahil).', { tutar: confirm !== null ? tl(confirm) : '' }),
             coupon ? t('Kupon yalnızca ilk ödemeye uygulanır.') : '',
             t('Dönem sonunda kayıtlı karttan otomatik yenilenir; istediğiniz zaman iptal edebilirsiniz.'),
@@ -645,7 +669,7 @@ function ManageCard({ o }: { o: BillingOverview }) {
   const changeBranches = useAccountMutation<number, { status: string; chargedKurus?: number }>((api, n) => api.post('/billing/branches', { branches: n, ...consent }), invalidate);
   const changePeriod = useAccountMutation<BillingPeriod>((api, p) => api.post('/billing/period', { period: p }), invalidate);
   const moduleQuery = useModules();
-  const list = moduleQuery.data ?? [];
+  const list = paidOnly(moduleQuery.data);
   const owned = s.modules ?? [];
   const planned = s.nextModules ?? owned;
   const [mods, setMods] = useState<string[]>(planned);

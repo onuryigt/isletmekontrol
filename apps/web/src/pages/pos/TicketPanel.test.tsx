@@ -13,15 +13,28 @@ const methods: Parameters<typeof TicketPanel>[0]['methods'] = [
   { id: 'meal', kind: 'MEAL_CARD', name: 'Yemek kartı' },
 ] as Parameters<typeof TicketPanel>[0]['methods'];
 
-function panel(selected: string | null = line.id, shown = ticket) {
+function panel(selected: string | null = line.id, shown = ticket, currency?: string) {
   const onSelectLine = vi.fn(), onQuantity = vi.fn(), onRemove = vi.fn(), onPay = vi.fn(), onSend = vi.fn(), onPayScreen = vi.fn();
-  render(<TicketPanel ticket={shown} methods={methods} selectedLineId={selected} onSelectLine={onSelectLine}
+  render(<TicketPanel currency={currency} ticket={shown} methods={methods} selectedLineId={selected} onSelectLine={onSelectLine}
     onQuantity={onQuantity} onRemove={onRemove} onPay={onPay} onPayScreen={onPayScreen} onCloseTicket={vi.fn()}
     onCustomer={vi.fn()} onSend={onSend} onHold={vi.fn()} onClear={vi.fn()} busy={false} />);
   return { onSelectLine, onQuantity, onRemove, onPay, onSend, onPayScreen, panel: within(screen.getByRole('complementary', { name: 'Adisyon' })) };
 }
 
 describe('adisyonun ana işlemleri', () => {
+  it('kısmi tahsilatta kalan, bekleyen, indirim ve servis aynı para biriminde kalır', async () => {
+    const p = panel(null, { ...ticket, subtotal: 2000, total: 2050, paidTotal: 600, pendingTotal: 150,
+      discountTotal: 100, serviceChargeTotal: 150,
+      serviceCharge: { type: 'FIXED', value: 150, amount: 150, guestCountMissing: false },
+    }, 'EUR');
+    expect(p.panel.getByLabelText('Ödenen')).toHaveTextContent('Ödenen €6,00 · bekleyen €1,50');
+    expect(p.panel.getByLabelText('Kalan')).toHaveTextContent('Kalan €13,00');
+    await userEvent.click(p.panel.getByRole('button', { name: 'Toplam dökümü' }));
+    expect(p.panel.getByText(/Servis ücreti/)).toHaveTextContent('€1,50 sabit');
+    expect(p.panel.getByText('−€1,00')).toBeVisible();
+    expect(screen.getByRole('complementary', { name: 'Adisyon' })).not.toHaveTextContent('₺');
+  });
+
   it('gönderme, ödeme ekranı, nakit ve kart araç menüsü açılmadan çalışır', async () => {
     const user = userEvent.setup();
     const p = panel();

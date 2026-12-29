@@ -51,6 +51,7 @@ type DayTask = Task & { carried: boolean };
 
 function statusOf(task: DayTask, now: number): { status: 'ahead' | 'critical' | 'behind' | 'info'; label: string } {
   if (task.status === 'DONE') return task.onTime === false ? { status: 'behind', label: translate('Geç tamamlandı') } : { status: 'ahead', label: translate('Tamamlandı') };
+  if (task.awaitingApproval) return { status: 'info', label: translate('Merkez onayında') };
   if (task.dueAt && Date.parse(task.dueAt) < now) return { status: 'critical', label: translate('Gecikti') };
   return { status: 'info', label: translate('Açık') };
 }
@@ -90,6 +91,7 @@ function DayTable({ tasks, onReview }: { tasks: DayTask[]; onReview(task: Task):
                     {t.noteRequired && <Chip size="small" variant="outlined" label={translate('Açıklama ister')} />}
                     {items > 0 && <Chip size="small" variant="outlined" label={translate('{itemsDone}/{items} madde', { itemsDone, items })} />}
                     {t.photos.length > 0 && <Chip size="small" variant="outlined" label={translate('{n} fotoğraf', { n: t.photos.length })} />}
+                    {!!t.files?.length && <Chip size="small" variant="outlined" label={translate('{n} dosya', { n: t.files.length })} />}
                   </Stack>
                   {t.completionNote && (
                     <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>

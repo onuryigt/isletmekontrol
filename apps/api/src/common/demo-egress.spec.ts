@@ -10,7 +10,7 @@ import { readMenuLink } from '../pos/onboarding/link.controller';
 import { publicAddress } from '../platform/public-address';
 import { fetchTransport } from '../ai/own-key/providers';
 import { generatePushKeys, HttpPushSender } from '../mobile-app/web-push';
-import { DemoEgressError, installDemoEgressGuard, isDemoEnvironment, removeDemoEgressGuard } from './demo-egress';
+import { AI_EGRESS_HOSTS, DemoEgressError, egressClosed, installDemoEgressGuard, isDemoEnvironment, removeDemoEgressGuard } from './demo-egress';
 
 // 192.0.2.0/24 belgeler için ayrılmıştır, gerçek bir sunucu değildir.
 const OUTSIDE = '192.0.2.10';
@@ -42,6 +42,36 @@ describe('Deneme kurulumunda dış bağlantı kapısı', () => {
     expect(net.Socket.prototype.connect).not.toBe(connect);
     removeDemoEgressGuard();
     expect(net.Socket.prototype.connect).toBe(connect);
+  });
+
+  describe('yapay zekâ istisnası', () => {
+    const failure = (host: string, port: number) =>
+      new Promise<unknown>((resolve) => {
+        // Gerçek ağa çıkılmaz: ad çözümü bilerek düşürülür; kapıdan geçen istek buraya ulaşır.
+        net.connect({ host, port, lookup: (_h, _o, cb) => cb(Object.assign(new Error('ad yok'), { code: 'ENOTFOUND' }), '', 4) }).once('error', resolve);
+      });
+
+    it('açıkken yalnız sağlayıcıların 443 kapısı geçer', async () => {
+      installDemoEgressGuard({ ...demo, DEMO_EGRESS_AI: 'on' });
+      for (const host of AI_EGRESS_HOSTS) {
+        expect(await failure(host, 443)).toMatchObject({ code: 'ENOTFOUND' });
+        expect(await failure(host, 80)).toBeInstanceOf(DemoEgressError);
+      }
+      for (const host of ['example.com', 'api.openai.com.example.com', 'openai.com', OUTSIDE]) expect(await failure(host, 443)).toBeInstanceOf(DemoEgressError);
+      await expect(lookup('smtp.example.com')).rejects.toBeInstanceOf(DemoEgressError);
+    });
+
+    it.each([undefined, '', 'off', 'true'])('DEMO_EGRESS_AI=%s iken kapalıdır', async (value) => {
+      installDemoEgressGuard({ ...demo, DEMO_EGRESS_AI: value });
+      expect(await failure('api.openai.com', 443)).toBeInstanceOf(DemoEgressError);
+    });
+
+    it('ekran, isteğin neden gitmediğini sormadan bilir', () => {
+      expect(egressClosed('api.openai.com', demo)).toBe(true);
+      expect(egressClosed('api.openai.com', { ...demo, DEMO_EGRESS_AI: 'on' })).toBe(false);
+      expect(egressClosed('ai.example.com', { ...demo, DEMO_EGRESS_AI: 'on' })).toBe(true);
+      expect(egressClosed('ai.example.com', { APP_ENVIRONMENT: 'production' })).toBe(false);
+    });
   });
 
   describe('kapı kuruluyken', () => {

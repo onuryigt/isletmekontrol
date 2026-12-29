@@ -8,6 +8,7 @@ import { AiOAuthService } from './oauth.service';
 import { OwnKeysController } from './own-key/own-keys.controller';
 import { OwnKeysService } from './own-key/own-keys.service';
 import { PrismaService } from '../db/prisma.service';
+import { panelProvider } from './panel-provider';
 import { PlatformKeyStore } from './platform-key-store';
 import { AI_PROVIDER, aiProviderFromEnv } from './provider';
 import { AiReportAnswers } from './report-answers';
@@ -26,7 +27,7 @@ export const AI_CONTROLLERS = [AiController, McpController, OwnKeysController, A
 
 export const AI_PROVIDERS = [
   // k4-sadakat (5): platform anahtarı panelde mühürlüyse sürücü onu, değilse AI_API_KEY'i kullanır.
-  { provide: AI_PROVIDER, useFactory: (db: PrismaService) => aiProviderFromEnv(process.env, new PlatformKeyStore(db).read), inject: [PrismaService] },
+  { provide: AI_PROVIDER, useFactory: async (db: PrismaService) => (await panelProvider(db)) ?? aiProviderFromEnv(process.env, new PlatformKeyStore(db).read), inject: [PrismaService] },
   AiReportAnswers,
   AiToolsService,
   AiService,

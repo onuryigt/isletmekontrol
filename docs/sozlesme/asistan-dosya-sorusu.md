@@ -1,6 +1,6 @@
 # Asistana fotoğraf ya da PDF ile soru: ekran sözleşmesi
 
-Sunucu hazır, ekran yapılmadı. Kişi bir fotoğraf ya da PDF ekler, sorusunu yazar, en çok kaç kredi harcayacağını görüp onaylar. Yanıt `asistan-arka-plan.md` içindeki işin aynısıyla hazırlanır: durum, okunmamış sayısı, bildirim ve canlı akış orada anlatılır. Metin belgesi (`attachment`) eskisi gibi çalışır.
+Sunucu ve ekran hazır (`AssistantFile.tsx`). Kişi bir fotoğraf ya da PDF ekler, sorusunu yazar, en çok kaç kredi harcayacağını görüp onaylar. Yanıt `asistan-arka-plan.md` içindeki işin aynısıyla hazırlanır: durum, okunmamış sayısı, bildirim ve canlı akış orada anlatılır. Metin belgesi (`attachment`) eskisi gibi çalışır.
 
 Yetenek bayrağı: `GET /ai` yanıtındaki `fileQuestions`. Alan yoksa sunucu desteklemiyordur; `types` boşsa bu hesapta kapalıdır (asistan ya da belge okuma ayarı kapalı, sağlayıcı yok). İki durumda da dosya düğmesi gösterilmez.
 
@@ -28,7 +28,7 @@ Bütün uçlar `AI_USE` ister. Başkasının sohbeti ve işi `404` döner. Deste
 { "text": "Fişin toplamı ne?", "mimeType": "application/pdf", "size": 183204, "pages": 2, "conversationId": "uuid", "model": "auto", "effort": "low" }
 ```
 
-Zorunlu: `text` (1-2000 karakter), `mimeType`, `size` (bayt). `pages` PDF'in sayfa sayısıdır; verilmezse beş sayfa sayılır ve tutar yüksek çıkar, beşten büyükse `422 AI_FILE_LIMIT` döner. `effort` verilmezse sohbetinki, o da yoksa `medium`.
+Zorunlu: `text` (1-8000 karakter), `mimeType`, `size` (bayt). `pages` PDF'in sayfa sayısıdır; verilmezse beş sayfa sayılır ve tutar yüksek çıkar, beşten büyükse `422 AI_FILE_LIMIT` döner. `effort` verilmezse sohbetinki, o da yoksa `medium`.
 
 Yanıt `200`:
 

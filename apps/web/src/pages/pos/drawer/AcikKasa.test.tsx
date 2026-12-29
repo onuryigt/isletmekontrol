@@ -18,12 +18,16 @@ const shift = { id: 's', businessDate: '2026-01-02', openedBy: 'Ayşe', openedAt
 type Item = Omit<typeof pulse, 'openTooLong' | 'tills' | 'drawer'> & Partial<Pick<typeof pulse, 'openTooLong' | 'tills'>> & { drawer: object | null };
 
 /** Sunucu gibi: kural kaydedilince sonraki okumada yeni değer döner. */
-async function panel(item: Item = pulse, sessions: object[] = [], timeline: object[] = []) {
+async function panel(item: Item = pulse, sessions: object[] = [], timeline: object[] = [], spotCountsToDecide: string[] = []) {
   const access = { ...ownerAccess(), modules: { POS: true } } as MyAccess;
   access.permissions = { ...access.permissions, POS_MANAGE: 'ACCOUNT', POS_REPORTS_VIEW: 'ACCOUNT' };
   const { api } = renderApp('/panel/satis-ekrani/kasa', { token: 'tok', accountId: ACCOUNT_ID, routes: {
     ...signedInRoutes(access), 'GET /pos-admin/drawers': () => [item],
-    ['GET /pos-admin/drawers/' + BRANCH_ID]: { stats, issues: [], manage: true, timeline, sessions },
+    ['GET /pos-admin/drawers/' + BRANCH_ID]: { stats, issues: [], manage: true, timeline, sessions, spotCountsToDecide },
+    [`POST /pos-admin/drawers/${BRANCH_ID}/spot-counts/mid/decision`]: () => {
+      spotCountsToDecide.splice(0);
+      return { id: 'mid', approval: { decision: 'APPROVED', at: from, byName: 'Yönetici' } };
+    },
     [`PUT /pos-admin/drawers/${BRANCH_ID}/rules`]: ({ body }: FakeRequest) => { item = { ...item, drawer: { ...item.drawer, ...body } }; return item.drawer; },
   } });
   // Sayfa ayrı paketten yüklenir; yoğun makinede ilk açılış uzayabilir.
@@ -126,10 +130,24 @@ describe('Ana sayfadaki açık kasa satırı', () => {
 
   it.each(PANEL_LANGUAGES.filter(l => l !== 'tr'))('%s dilinde yeni metinler Türkçe kalmaz', async language => {
     await setLanguage(language, { remember: false });
-    for (const text of ['Ara sayım', 'Beklenen nakit', 'Fark', 'Açık kasa uyarısı (saat)', 'Kasa açık kalma süresini aştı.', 'Kasa önceki iş gününden açık kaldı.',
+    for (const text of ['Çevrim içi ödeme', 'Sayımı onayla', 'Sayımı reddet', 'Sayılan türlerin farkı',
+      'Her türün toplamını girin. Saymadığınızı boş bırakın. İade fazlaysa eksi tutar girin.',
+      'Ara sayım', 'Beklenen nakit', 'Fark', 'Açık kasa uyarısı (saat)', 'Kasa açık kalma süresini aştı.', 'Kasa önceki iş gününden açık kaldı.',
       '1–48 saat. Boş bırakırsanız yalnızca iş günü bitince uyarı verilir.']) expect(t(text)).not.toBe(text);
     const { text, action } = line({ count: 2, hours: 26, names: 'Ana kasa' });
     expect(text).toMatch(/26.*2|2.*26/);
     expect(text + action).not.toMatch(/saattir|geçmişine|[{}]/);
   });
+});
+
+it('panelde ayrı yetkili şubenin kapanmış vardiyasındaki sayımı onaylar', async () => {
+  const calls = await panel(pulse, [{ ...shift, closedBy: 'Veli', spotCounts: [
+    { id: 'mid', actor: 'Ayşe', createdAt: from, cash: 1000, expected: 1000, diff: 0 },
+  ] }], [], ['mid']);
+  fireEvent.click(screen.getByText('Sayımı onayla'));
+  fireEvent.click(screen.getByText('Kararı kaydet'));
+  await screen.findByText('Kuralları kaydet');
+  expect(calls.filter(c => c.method === 'POST')).toEqual([expect.objectContaining({
+    path: '/pos-admin/drawers/' + BRANCH_ID + '/spot-counts/mid/decision', body: { decision: 'APPROVED' },
+  })]);
 });

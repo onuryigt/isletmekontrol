@@ -104,8 +104,16 @@ describe('ödeme çakışması (POS-10b)', () => {
     expect(d).toMatchObject({ action: 'conflict', conflict: { kind: 'payment', options: ['pay_diff_refunded', 'pay_diff_kept'], pay: { amount: 2000, remaining: 0, closed: true } } });
   });
 
+  it('kesintide tahsil edilen avro güncel kasa birimiyle değişmez, birimi bilinmeyen tutara simge eklenmez', () => {
+    const entry = { kind: 'COMMAND' as const, cmd: pay };
+    const stale = err(409, 'POS_OFFLINE_PAY_STALE', { remaining: 500 });
+    const saved = rebase({ ...entry, paymentCurrency: 'EUR' }, stale, opts);
+    expect(saved).toMatchObject({ conflict: { pay: { currency: 'EUR' }, message: expect.stringContaining('€5,00, bu cihazda €20,00') } });
+    expect(rebase(entry, stale, opts)).toMatchObject({ conflict: { message: expect.stringContaining('kalan 5,00, bu cihazda 20,00') } });
+  });
+
   it('kalan değişti: tutar kalana sığıyorsa "bu adisyona işle", sığmıyorsa "kalanı işle, fazlasını iade et"', () => {
-    const up = rebase({ kind: 'COMMAND', cmd: pay }, err(409, 'POS_OFFLINE_PAY_STALE', { ticket: open(8000), remaining: 8000, expectedRemaining: 2000 }), opts);
+    const up = rebase({ kind: 'COMMAND', cmd: pay }, err(409, 'POS_OFFLINE_PAY_STALE', { ticket: { ...open(8000), currency: 'TRY' }, remaining: 8000, expectedRemaining: 2000 }), opts);
     expect(up).toMatchObject({ action: 'conflict', conflict: { options: ['pay_apply', 'pay_diff_refunded', 'pay_diff_kept'], message: 'Ödeme işlenemedi: sunucuda kalan ₺80,00, bu cihazda ₺20,00 görünüyordu.' } });
     const down = rebase({ kind: 'COMMAND', cmd: pay }, err(409, 'POS_OFFLINE_PAY_STALE', { ticket: open(2000, 1500), remaining: 500, expectedRemaining: 2000 }), opts);
     expect(down).toMatchObject({ conflict: { options: ['pay_part_refunded', 'pay_diff_refunded', 'pay_diff_kept'] } });

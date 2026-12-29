@@ -1,6 +1,6 @@
 /** Primim: dönemin kalan günü, bu hızla dönem sonu tahmini, önceki dönemlerin toplamı. */
 import type { MyBonusPeriod, MyBonusPlan } from '../../api/types';
-import { dayKey } from '../../lib/format';
+import { bonusDay } from '../../lib/bonusDay';
 import { fmtMetric, fmtNum, fmtTl } from '../../lib/bonus';
 import { t } from '../../i18n';
 
@@ -8,9 +8,9 @@ const DAY = 86_400_000;
 const utc = (d: string) => Date.parse(`${d}T00:00:00Z`);
 
 /** Dönemin toplam, geçen (bugün dahil) ve kalan gün sayısı. */
-export function periodDays(p: Pick<MyBonusPeriod, 'periodStart' | 'periodEnd'>, today = dayKey(new Date())) {
+export function periodDays(p: Pick<MyBonusPeriod, 'periodStart' | 'periodEnd'>, today?: string) {
   const total = Math.round((utc(p.periodEnd) - utc(p.periodStart)) / DAY) + 1;
-  const elapsed = Math.max(0, Math.min(total, Math.round((utc(today) - utc(p.periodStart)) / DAY) + 1));
+  const elapsed = Math.max(0, Math.min(total, Math.round((utc(bonusDay(today)) - utc(p.periodStart)) / DAY) + 1));
   return { total, elapsed, left: total - elapsed };
 }
 
@@ -18,7 +18,7 @@ export function periodDays(p: Pick<MyBonusPeriod, 'periodStart' | 'periodEnd'>, 
  * Süren dönem için: kalan gün, bu hızla dönem sonunda varılacak değer ve
  * bir sonraki hedefe günde ne gerektiği. Dönem bittiyse ya da veri yoksa null.
  */
-export function paceLines(plan: MyBonusPlan, today = dayKey(new Date())): string[] | null {
+export function paceLines(plan: MyBonusPlan, today = plan.businessToday): string[] | null {
   const c = plan.current;
   if (c.ended || c.salesUnavailable || c.value === null) return null;
   const { total, elapsed, left } = periodDays(c, today);

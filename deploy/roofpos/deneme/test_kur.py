@@ -8,9 +8,13 @@ import io
 from pathlib import Path
 import re
 import shutil
+import socket
+import ssl
 import subprocess as sp
 import tempfile
+import textwrap
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -31,13 +35,20 @@ def ornek_ayar():
     servis['web'].update(networks={'ic': None, 'disari': None}, environment={'APP_ENVIRONMENT': 'demo', 'WEB_SENTRY_DSN': ''},
                          ports=[{'host_ip': '127.0.0.1', 'published': '8120', 'target': 8080}],
                          volumes=[{'type': 'bind', 'source': '/x', 'target': '/etc/caddy/deneme.Caddyfile'}])
-    return {'name': kur.PROJE, 'services': servis, 'networks': {'ic': {'internal': True, 'name': 'roofpos-deneme_ic'}, 'disari': {'name': 'roofpos-deneme_disari'}},
+    servis['cikis'].update(image=kur.YAPI_IMAJ, user='node', read_only=True, cap_drop=['ALL'], networks={'ic': {'aliases': list(kur.YAPAY_ZEKA)}, 'cikis': None})
+    return {'name': kur.PROJE, 'services': servis, 'networks': {'ic': {'internal': True, 'name': 'roofpos-deneme_ic'}, 'disari': {'name': 'roofpos-deneme_disari'},
+                                                                      'cikis': {'name': 'roofpos-deneme_cikis'}},
             'volumes': {'pgdata': {'name': 'roofpos-deneme_pgdata'}}}
 
 
 class Denetle(unittest.TestCase):
     def test_dogru_ayar_gecer(self):
         kur.denetle(ornek_ayar(), TAG, 8120)
+
+    def test_cikis_kapisi_olmayan_onceki_surume_donulebilir(self):
+        c = ornek_ayar()
+        del c['services']['cikis'], c['networks']['cikis']
+        kur.denetle(c, TAG, 8120)
 
     def test_her_sapma_durdurur(self):
         def degis(f):
@@ -55,6 +66,12 @@ class Denetle(unittest.TestCase):
             'ikinci kapı': lambda c: c['services']['web']['ports'].append({'host_ip': '127.0.0.1', 'published': '443', 'target': 443}),
             'açık veritabanı': lambda c: c['services']['postgres'].update(ports=[{}]),
             'dış ağa çıkan api': lambda c: c['services']['api']['networks'].update(disari=None),
+            'çıkış ağına bağlı api': lambda c: c['services']['api']['networks'].update(cikis=None),
+            'çıkış kapısında başka ad': lambda c: c['services']['cikis']['networks']['ic']['aliases'].append('example.com'),
+            'çıkış kapısında açık kapı': lambda c: c['services']['cikis'].update(ports=[{'published': '443', 'target': 443}]),
+            'çıkış kapısına ayar': lambda c: c['services']['cikis'].update(environment={'X': 'y'}),
+            'çıkış kapısında başka imaj': lambda c: c['services']['cikis'].update(image='alpine/socat'),
+            'yetkili çıkış kapısı': lambda c: c['services']['cikis'].pop('cap_drop'),
             'açık iç ağ': lambda c: c['networks']['ic'].update(internal=False),
             'host ağı': lambda c: c['services']['api'].update(network_mode='host'),
             'klasör bağlama': lambda c: c['services']['api'].update(volumes=[{'type': 'bind', 'target': '/data'}]),
@@ -69,6 +86,86 @@ class Denetle(unittest.TestCase):
         for ad, f in sapmalar.items():
             with self.subTest(ad), self.assertRaises(kur.Dur):
                 kur.denetle(degis(f), TAG, 8120)
+
+
+@unittest.skipUnless(shutil.which('node'), 'node yok')
+class CikisKapisi(unittest.TestCase):
+    """compose.yml içindeki betik gerçekten çalıştırılır; yalnız ad çözme ve hedef kapı yerel sunucuya çevrilir."""
+
+    def setUp(self):
+        self.hedef = socket.create_server(('127.0.0.1', 0))
+        self.gelen = []
+        threading.Thread(target=self.kabul, daemon=True).start()
+        with socket.create_server(('127.0.0.1', 0)) as s:
+            self.kapi = s.getsockname()[1]
+        metin = (Path(kur.__file__).parent / 'compose.yml').read_text()
+        betik = textwrap.dedent(metin.split('// CIKIS-BASLA\n')[1].rsplit('        // CIKIS-BITTI')[0])
+        self.assertNotIn('$', betik)  # compose değişken sanmasın
+        self.assertEqual(set(re.search(r"new Set\(\[(.*?)\]\)", betik)[1].replace("'", '').split(', ')), set(kur.YAPAY_ZEKA))
+        for eski, yeni in (('await cozucu.resolve4(hedef)', "['127.0.0.1']"), ('port: 443 }', f'port: {self.hedef.getsockname()[1]} }}'),
+                           ("listen(443, '0.0.0.0')", f"listen({self.kapi}, '127.0.0.1', () => console.log('hazir'))")):
+            self.assertEqual(betik.count(eski), 1)
+            betik = betik.replace(eski, yeni)
+        self.addCleanup(self.hedef.close)
+        self.betik = betik
+
+    def baslat(self, betik):
+        self.surec = sp.Popen(['node', '-e', betik], stdout=sp.PIPE)
+        self.addCleanup(self.surec.stdout.close)
+        self.addCleanup(self.surec.wait)
+        self.addCleanup(self.surec.kill)
+        self.assertEqual(self.surec.stdout.readline(), b'hazir\n')
+
+    def kabul(self):
+        with contextlib.suppress(OSError):
+            while True:
+                c, _ = self.hedef.accept()
+                c.settimeout(5)
+                self.gelen.append(c.recv(65536))
+                c.sendall(b'yanit')
+                c.close()
+
+    @staticmethod
+    def merhaba(ad):
+        giden = ssl.MemoryBIO()
+        baglam = ssl.create_default_context()
+        nesne = baglam.wrap_bio(ssl.MemoryBIO(), giden, server_hostname=ad)
+        with contextlib.suppress(ssl.SSLWantReadError):
+            nesne.do_handshake()
+        return giden.read()
+
+    def yolla(self, *parcalar):
+        with socket.create_connection(('127.0.0.1', self.kapi), timeout=5) as c:
+            for p in parcalar:
+                c.sendall(p)
+                time.sleep(.05)
+            with contextlib.suppress(ConnectionError):
+                return c.recv(100)
+            return b''
+
+    def test_ozel_adrese_baglanilmaz(self):
+        # Yerel hedef sunucu açık olduğu hâlde, ad ona çözülünce bağlantı kurulmaz.
+        self.baslat(self.betik)
+        self.assertEqual(self.yolla(self.merhaba('api.openai.com')), b'')
+        self.assertEqual(self.gelen, [])
+        suzgec = self.betik.split('const { Resolver }')[0]
+        adresler = ['169.254.169.254', '10.1.2.3', '172.18.0.3', '192.168.1.1', '100.100.100.200', '104.18.6.192', '160.79.104.10', '142.250.187.10']
+        cikti = sp.run(['node', '-e', f'{suzgec};console.log({adresler}.map((x) => OZEL.check(x, "ipv4") ? 1 : 0).join(""))'], stdout=sp.PIPE, check=True).stdout
+        self.assertEqual(cikti.strip(), b'11111000')
+
+    def test_yalniz_listedeki_adlar_gecer(self):
+        self.assertEqual(self.betik.count("['127.0.0.0', 8], "), 1)
+        self.baslat(self.betik.replace("['127.0.0.0', 8], ", ''))  # hedef sunucu bu makinede
+        for ad in kur.YAPAY_ZEKA:
+            m = self.merhaba(ad)
+            self.assertEqual(self.yolla(m[:3], m[3:90], m[90:]), b'yanit', ad)  # parça parça gelse de
+            self.assertEqual(self.gelen[-1], m)
+        gecen = len(self.gelen)
+        for kotu in (self.merhaba('example.com'), self.merhaba('api.openai.com.example.com'), self.merhaba('192.0.2.1'),
+                     b'GET / HTTP/1.1\r\nHost: api.openai.com\r\n\r\n', b'\x16\x03\x01\x00\x05\x01\x00\x00\x01\x00'):
+            self.assertEqual(self.yolla(kotu), b'')
+        self.assertEqual(len(self.gelen), gecen)
+        self.assertIsNone(self.surec.poll())
 
 
 class Kontrol(unittest.TestCase):
@@ -146,7 +243,7 @@ class Kontrol(unittest.TestCase):
         def kapi_dolu(): self.kapi_bos = False
         def nginx_engeli(): self.nginx = ['nginx -t geçmiyor']
         for f, neden in [(kasa_hasta, 'kasa projesinde sağlıklı olmayan'), (kasa_kapali, 'kasa projesinde sağlıklı olmayan'), (ad_dolu, 'başka bir proje'),
-                         (birim_kalmis, 'ayar dosyası yok'), (bellek_az, 'bellek yetersiz: 3100 MB, en az 3204'), (disk_az, 'disk yetersiz'),
+                         (birim_kalmis, 'ayar dosyası yok'), (bellek_az, 'bellek yetersiz: 3100 MB, en az 3844'), (disk_az, 'disk yetersiz'),
                          (eski_compose, '2.24.4'), (sinir_yok, 'bellek sınırı koyamıyor'), (kapi_dolu, 'kapı dolu'), (nginx_engeli, 'nginx: nginx -t')]:
             with self.subTest(f.__name__):
                 self.sifirla()
@@ -161,7 +258,7 @@ class Kontrol(unittest.TestCase):
     def test_hazir_imaj_ve_calisan_kurulumda_esik_duser(self):
         # Etiket yetmez, damga da aynı commit olmalı.
         self.imajlar = {f'{kur.PROJE}-{a}:{TAG}': SHA for a in kur.IMAJLAR}
-        self.bellek = 3000  # derlemeye yetmez (3204), hazır imajları açıp örneği doldurmaya yeter (2924)
+        self.bellek = 3000  # derlemeye yetmez (3844), hazır imajları açıp örneği doldurmaya yeter (2924)
         self.assertFalse(self.calis()[0])
         self.imajlar[f'{kur.PROJE}-web:{TAG}'] = 'b' * 40
         kod, cikti = self.calis()
@@ -247,6 +344,13 @@ class Derleme(unittest.TestCase):
                     self.assertEqual(self.k.derleyici(yer), beklenen)
         for x in self.cagri():
             self.assertIn(f'--memory {kur.YAPI_MB}m --memory-swap {kur.YAPI_MB}m --cpu-shares 128', x)
+
+    def test_web_derlemesi_sunucudan_once_daha_az_bellekle_denenir(self):
+        ci = (Path(__file__).resolve().parents[3] / '.github/workflows/ci.yml').read_text()
+        denenen = re.findall(r'--max-old-space-size=(\d+) npm run build -w apps/web', ci)
+        self.assertEqual(len(denenen), 1)
+        self.assertLessEqual(int(denenen[0]), kur.WEB_YIGIN_MB - 256)
+        self.assertLessEqual(kur.WEB_YIGIN_MB + 512, kur.YAPI_MB)  # yığın dışı bellek ve esbuild
 
     def test_bellek_azken_baslamaz_azalinca_birakir(self):
         self.docker('exec sleep 60')
@@ -336,7 +440,7 @@ class Dosyalar(unittest.TestCase):
 
     def tekrar(self, satis, kutu='k1'):
         """tekrar_sina; ikinci bakışta (created_at, silinmiş mi) satırları `satis` olur."""
-        kutular = lambda kimlik: [{'Name': f'/{s}', 'Id': kimlik, 'State': {'Running': True, 'StartedAt': 'x'}} for s in ('postgres', 'api', 'web')]
+        kutular = lambda kimlik: [{'Name': f'/{s}', 'Id': kimlik, 'State': {'Running': True, 'StartedAt': 'x'}} for s in ('postgres', 'api', 'web', 'cikis')]
         for ad in ('.env', 'docker-compose.yml', 'deneme.yml', 'web.Caddyfile'):
             (self.k.dizin / ad).write_text('x')
         tur = []

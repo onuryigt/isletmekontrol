@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading } from '../../components/common';
+import { InspectionAppeals } from '../../components/inspections/InspectionAppeals';
 import { InspectionFill } from '../../components/inspections/InspectionFill';
 import { StatusBadge } from '../../components/ui';
 import { fmtDate, fmtDateTime } from '../../lib/format';
@@ -180,6 +181,7 @@ export function MyInspectionPage() {
                   </Typography>
                 </CardContent>
               </Card>
+              <InspectionAppeals d={d} />
               {d.answers
                 .filter((a) => a.passed === false)
                 .map((a) => (

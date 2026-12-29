@@ -52,6 +52,7 @@ interface Purchase {
 const POLL_MS = 2000;
 
 export function StaffPurchase({
+  hasPaymentNote = false,
   api,
   ticket,
   staff,
@@ -60,6 +61,7 @@ export function StaffPurchase({
   onTicket,
   onClose,
 }: {
+  hasPaymentNote?: boolean;
   api: PosApi;
   ticket: Ticket;
   staff: TerminalHome['staff'];
@@ -183,7 +185,7 @@ export function StaffPurchase({
   };
 
   const makeQr = async () => {
-    if (!lines.length) return;
+    if (hasPaymentNote || !lines.length) return;
     setBusy(true);
     setError(null);
     try {
@@ -245,10 +247,11 @@ export function StaffPurchase({
               <ToggleButton value="pin" sx={{ minHeight: 48, px: 2 }} disabled={!!purchase}>
                 PIN ile
               </ToggleButton>
-              <ToggleButton value="qr" sx={{ minHeight: 48, px: 2 }}>
+              <ToggleButton disabled={hasPaymentNote} value="qr" sx={{ minHeight: 48, px: 2 }}>
                 QR ile
               </ToggleButton>
             </ToggleButtonGroup>
+            {hasPaymentNote && <Typography variant="body2">Ödeme notunu kaydetmek için PIN ile devam edin.</Typography>}
             {tab === 'pin' ? (
               <Stack spacing={1.5}>
                 <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75 }} role="radiogroup" aria-label="Personel">

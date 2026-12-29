@@ -110,6 +110,7 @@ export function BranchesSection({ token, nearby: shared }: { token: string; near
         <Stack spacing={2} role="list" aria-label={t('Şubeler')}>
           {items.map((b) => (
             <Box key={b.id} role="listitem">
+              {b.imageUrl && <Box component="img" src={b.imageUrl} alt="" loading="lazy" sx={{ width: '100%', aspectRatio: '16 / 9', objectFit: 'cover', borderRadius: 1, display: 'block', mb: 1 }} />}
               <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
                 <Typography fontWeight={600}>{b.name}</Typography>
                 {b.state.known && <StatusBadge status={b.state.open ? 'ahead' : 'behind'} label={b.state.open ? t('Açık') : t('Kapalı')} />}
@@ -120,9 +121,10 @@ export function BranchesSection({ token, nearby: shared }: { token: string; near
               {b.address && <Typography variant="body2" color="text.secondary">{b.address}</Typography>}
               {b.hours.length > 0 && <Typography variant="caption" color="text.secondary" display="block">{[0, 1, 2, 3, 4, 5, 6].map((d) => { const h = b.hours.filter((x) => x.day === d); return `${t(DAYS[d]!)} ${h.length ? h.map((x) => `${x.open}-${x.close}`).join(', ') : t('kapalı')}`; }).join(' · ')}</Typography>}
               {b.note && <Typography variant="caption" display="block">{b.note}</Typography>}
-              <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>
+              <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mt: 0.5 }}>
                 {routeUrl(b) && <Button size="small" variant="outlined" href={routeUrl(b)!} target="_blank" rel="noopener noreferrer">{t('Yol tarifi')}</Button>}
                 {b.phone && <Button size="small" href={`tel:${b.phone.replace(/[^\d+]/g, '')}`}>{t('Ara')}</Button>}
+                {b.reviewUrl && <Button size="small" href={b.reviewUrl} target="_blank" rel="noopener noreferrer">{t('Yorum yaz')}</Button>}
               </Stack>
             </Box>
           ))}

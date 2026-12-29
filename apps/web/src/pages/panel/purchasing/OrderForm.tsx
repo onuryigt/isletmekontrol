@@ -7,8 +7,9 @@ import { useMemo, useState } from 'react';
 import { ErrorAlert, Loading } from '../../../components/common';
 import type { PurchaseOrder } from '../../../lib/purchasing';
 import { qtyInput, useProductLookup } from '../../../lib/stock';
-import { DayField, tlInput, todayKey, WarehouseSelect } from '../stock/common';
+import { DayField, todayKey, WarehouseSelect } from '../stock/common';
 import { buildLines, type LineDraft, LinesEditor, newLine, SupplierSelect, usePurchaseMutation } from './parts';
+import { purchasePriceInput } from './purchasePrice';
 import type { PurchasingCtx } from './PurchasingPage';
 import { t } from '../../../i18n';
 
@@ -27,7 +28,10 @@ export function OrderFormDialog({ ctx, order, onClose, onSaved }: { ctx: Purchas
   const [expected, setExpected] = useState(order?.expectedDate ?? '');
   const [note, setNote] = useState(order?.note ?? '');
   const [lines, setLines] = useState<LineDraft[]>(() =>
-    order ? order.lines.map((l) => newLine({ productId: l.product.id, unitId: l.unit.id, qty: qtyInput(l.quantity), price: tlInput(l.unitPrice === null ? null : Math.round(l.unitPrice)) })) : [newLine()],
+    order ? order.lines.map((l) => newLine({
+      productId: l.product.id, unitId: l.unit.id, qty: qtyInput(l.quantity), price: meta.can.prices ? purchasePriceInput(l.unitPrice) : '',
+      original: { id: l.id, productId: l.product.id, unitId: l.unit.id, unitPrice: l.unitPrice, note: l.note },
+    })) : [newLine()],
   );
   const [formError, setFormError] = useState<string | null>(null);
   const lookup = useProductLookup(businessId, !!businessId);
@@ -39,7 +43,7 @@ export function OrderFormDialog({ ctx, order, onClose, onSaved }: { ctx: Purchas
     setFormError(null);
     if (!warehouseId) return setFormError(t('Teslim deposunu seçin.'));
     if (!supplierId) return setFormError(t('Tedarikçiyi seçin.'));
-    const built = buildLines(lines, meta.can.prices);
+    const built = buildLines(lines, meta.can.prices, !!order);
     if (built.error) return setFormError(built.error);
     const body = { ...(order ? {} : { warehouseId }), supplierId, expectedDate: expected || null, note: note.trim() || null, lines: built.lines };
     save.mutate(body, { onSuccess: onSaved });
@@ -82,6 +86,7 @@ export function OrderFormDialog({ ctx, order, onClose, onSaved }: { ctx: Purchas
               lines={lines}
               onChange={setLines}
               withPrice={meta.can.prices}
+              fill={{ businessId, warehouseId }}
               priceHelp={meta.can.prices ? (meta.acceptsSupplierPrices ? t('Fiyat boş bırakılırsa tedarikçinin geçerli fiyatı, yoksa son alış fiyatı yazılır (KDV hariç).') : t('Fiyat boş bırakılırsa ürünün son alış fiyatı yazılır (KDV hariç).')) : undefined}
             />
           )}

@@ -8,6 +8,7 @@ import type { Task } from '../../api/types';
 import { ErrorAlert } from '../../components/common';
 import { fmtDateTime } from '../../lib/format';
 import { useAccountMutation } from '../../lib/queries';
+import { TaskFiles } from '../staff/TaskFiles';
 import { TaskPhotos } from '../staff/TaskPhotos';
 import { t, tx } from '../../i18n';
 
@@ -80,6 +81,7 @@ export function ReviewDialog({ task, onClose }: { task: Task; onClose(): void })
               <TaskPhotos task={{ ...task, photos: task.photos.map((p) => ({ ...p, itemId: null })) }} />
             </Box>
           )}
+          <TaskFiles task={task} />
           <Box sx={{ mt: 2 }}>
             <RatingInput value={rating} onChange={setRating} />
           </Box>

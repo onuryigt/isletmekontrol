@@ -116,7 +116,7 @@ function kur(a, ham = fs.readFileSync(`${K}/kaynak/${a}.html`, 'utf8')) {
 <meta name="description" content="${esc(k.aciklama)}">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme:light)">
-<meta name="theme-color" content="#10191d" media="(prefers-color-scheme:dark)">
+<meta name="theme-color" content="#0c0c0c" media="(prefers-color-scheme:dark)">
 <script src="tema.js"></script>
 ${a === '404' ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${sayfaAdresi(a)}">
 <meta property="og:type" content="website">

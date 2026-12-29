@@ -262,7 +262,7 @@ function Market() {
             </Box>
             <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1} sx={{ pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
               <Typography variant="body2" fontWeight={600}>
-                {item.monthlyKurus === null ? t('Modüle dahil') : fmtMoney(item.monthlyKurus) + ' / şube / ay + KDV'}
+                {item.standard ? t('Standart abonelikte') : item.monthlyKurus === null ? t('Modüle dahil') : fmtMoney(item.monthlyKurus) + ' / şube / ay + KDV'}
               </Typography>
               <ChevronRight fontSize="small" />
             </Stack>

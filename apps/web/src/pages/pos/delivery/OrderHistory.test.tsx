@@ -82,4 +82,10 @@ describe('Geçmiş paket siparişleri', () => {
     fireEvent.click(await screen.findByRole('button', { name: "Excel'e aktar" }));
     await waitFor(() => expect(download).toHaveBeenCalledWith(expect.stringMatching(/^from=.*&to=/)));
   });
+
+  it('siparişin teslimat bölgesi ayrıntıda yazar', async () => {
+    setup(vi.fn(async (path: string) => path.startsWith('/history/') ? { ...detail, zoneName: 'Yakın', deliveryFee: 2990 } : page()));
+    fireEvent.click(await screen.findByRole('button', { name: /Sipariş 101/ }));
+    expect(await screen.findByText(/Teslimat bölgesi: Yakın/)).toHaveTextContent('29,90');
+  });
 });

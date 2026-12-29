@@ -13,7 +13,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
-import type { TeamDay, TeamShift, TeamShiftState, TeamTasks, TeamUnplanned } from '../../api/types';
+import type { TeamBreak, TeamDay, TeamShift, TeamShiftState, TeamTasks, TeamUnplanned } from '../../api/types';
 import { ErrorAlert, Loading } from '../../components/common';
 import { Meter, SectionCard, type Status, StatusBadge } from '../../components/ui';
 import { useDs } from '../../design/ds';
@@ -36,13 +36,17 @@ export function useTeam(day: string, branchId: string) {
   });
 }
 
+/** Sınırı aşan mola hem renkle hem yazıyla ayrılır. */
+const breakBadge = (b: TeamBreak | null | undefined): { status: Status; label: string } | null =>
+  b?.over ? { status: 'critical', label: translate('Molada, {dakika} dakika aştı', { dakika: b.overMinutes }) } : null;
+
 /** Vardiya durumunun rozeti: renk yalnızca sapma için. */
-export function shiftBadge(s: Pick<TeamShift, 'state' | 'startsAt' | 'lateMinutes' | 'lastClockOut'>, now = new Date()): { status: Status; label: string } {
+export function shiftBadge(s: Pick<TeamShift, 'state' | 'startsAt' | 'lateMinutes' | 'lastClockOut' | 'break'>, now = new Date()): { status: Status; label: string } {
   switch (s.state) {
     case 'WORKING':
       return { status: 'ahead', label: translate('Çalışıyor') };
     case 'ON_BREAK':
-      return { status: 'info', label: translate('Molada') };
+      return breakBadge(s.break) ?? { status: 'info', label: translate('Molada') };
     case 'DONE':
       return { status: 'ontrack', label: s.lastClockOut ? translate('Çıktı {timeOf}', { timeOf: timeOf(s.lastClockOut) }) : translate('Çıktı') };
     case 'UPCOMING':
@@ -74,7 +78,8 @@ const FILTERS: { key: FilterKey; label: string; match: (s: TeamShift) => boolean
 const ORDER: Record<TeamShiftState, number> = { NOT_ARRIVED: 0, ABSENT: 0, ON_BREAK: 2, WORKING: 2, UPCOMING: 3, PLANNED: 3, DONE: 4, ON_LEAVE: 5 };
 
 export function sortShifts(list: TeamShift[]): TeamShift[] {
-  return [...list].sort((a, b) => ORDER[a.state] - ORDER[b.state] || (b.lateMinutes > 0 ? 1 : 0) - (a.lateMinutes > 0 ? 1 : 0) || a.startsAt.localeCompare(b.startsAt));
+  const rank = (s: TeamShift) => (s.state === 'ON_BREAK' && s.break?.over ? 1 : ORDER[s.state]);
+  return [...list].sort((a, b) => rank(a) - rank(b) || (b.lateMinutes > 0 ? 1 : 0) - (a.lateMinutes > 0 ? 1 : 0) || a.startsAt.localeCompare(b.startsAt));
 }
 
 function Initials({ name }: { name: string }) {
@@ -138,7 +143,7 @@ function UnplannedRow({ u, showBranch }: { u: TeamUnplanned; showBranch: boolean
       name={u.personName}
       sub={sub}
       right={<Box>{translate('Giriş {saat}', { saat: timeOf(u.firstClockIn) })}</Box>}
-      badge={open ? (u.onBreak ? { status: 'info', label: translate('Molada') } : { status: 'behind', label: translate('Plansız çalışıyor') }) : { status: 'ontrack', label: translate('Çıktı {saat}', { saat: timeOf(u.lastClockOut!) }) }}
+      badge={open ? (u.onBreak ? breakBadge(u.break) ?? { status: 'info', label: translate('Molada') } : { status: 'behind', label: translate('Plansız çalışıyor') }) : { status: 'ontrack', label: translate('Çıktı {saat}', { saat: timeOf(u.lastClockOut!) }) }}
     />
   );
 }
@@ -327,9 +332,45 @@ export function TasksCard({ tasks, isToday, multiBranch }: { tasks: TeamTasks; i
               </Box>
             </Box>
           )}
+          {!!tasks.completed?.length && <CompletedTasks list={tasks.completed} done={tasks.done} multiBranch={multiBranch} />}
         </>
       )}
     </SectionCard>
+  );
+}
+
+/** Günün biten görevleri, en son biten önce. */
+function CompletedTasks({ list, done, multiBranch }: { list: NonNullable<TeamTasks['completed']>; done: number; multiBranch: boolean }) {
+  const [all, setAll] = useState(false);
+  const rows = all ? list : list.slice(0, 3);
+  return (
+    <Box sx={{ mt: 2 }}>
+      <Typography component="h3" sx={{ fontSize: 13, fontWeight: 600, mb: 0.5 }}>
+        {translate('Biten görevler')}
+      </Typography>
+      <Box component="ul" aria-label={translate('Biten görevler')} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+        {rows.map((t) => (
+          <Stack key={t.id} component="li" direction="row" spacing={1.5} sx={{ py: 0.75, borderTop: 1, borderColor: 'divider', '&:first-of-type': { borderTop: 0 } }}>
+            <Box sx={{ width: 44, flexShrink: 0, fontSize: 12.5, fontVariantNumeric: 'tabular-nums', color: 'text.secondary' }}>{timeOf(t.completedAt)}</Box>
+            <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+              <Typography sx={{ fontSize: 13.5 }}>{t.title}</Typography>
+              <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>{[t.completedByName ?? translate('Hesaptan ayrılan kişi'), multiBranch ? t.branchName : null].filter(Boolean).join(' · ')}</Typography>
+              {t.note && <Typography sx={{ fontSize: 12.5, whiteSpace: 'pre-line' }}>{t.note}</Typography>}
+            </Box>
+          </Stack>
+        ))}
+      </Box>
+      {list.length > 3 && (
+        <Button size="small" onClick={() => setAll((v) => !v)} sx={{ mt: 0.5 }}>
+          {all ? translate('Daha az göster') : translate('{n} görev daha', { n: list.length - 3 })}
+        </Button>
+      )}
+      {all && done > list.length && (
+        <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
+          {translate('Son {n} görev gösteriliyor.', { n: list.length })}
+        </Typography>
+      )}
+    </Box>
   );
 }
 

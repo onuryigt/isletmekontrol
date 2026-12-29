@@ -27,7 +27,11 @@ export interface SessionCounts {
   waitlist: number;
   pending: number;
   attended: number;
+  /** Yoksa sunucu eskidir: `absent` ve `score` gönderilmez. */
+  absent?: number;
 }
+
+export type Attendance = 'PRESENT' | 'ABSENT' | null;
 
 export interface SessionRow {
   id: string;
@@ -64,6 +68,8 @@ export interface SessionAttendee {
   waitlistedAt: string | null;
   checkedInAt: string | null;
   checkInMethod: 'PANEL' | 'CODE' | null;
+  attendance?: Attendance;
+  score?: number | null;
   completedAt: string | null;
   certificateId: string | null;
 }
@@ -94,6 +100,8 @@ export interface MySession {
   rsvp: Rsvp;
   rsvpLabel: string;
   waitlistPosition: number | null;
+  attendance?: Attendance;
+  score?: number | null;
   checkedInAt: string | null;
   completedAt: string | null;
   certificateId: string | null;

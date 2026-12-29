@@ -3,7 +3,7 @@ import { IsBoolean, IsIn, IsInt, IsISO8601, IsString, IsUUID, Matches, Max, Min,
 import { randomUUID } from 'node:crypto';
 import { RateLimit } from '../common/rate-limit';
 import { PrismaService, type Tx } from '../db/prisma.service';
-import { MODULE_KEYS, MODULES, type ModuleKey } from '../modules/modules';
+import { isStandardModule, MODULES, paidModules, MODULE_KEYS, type ModuleKey } from '../modules/modules';
 import { CurrentPlatformAdmin, PlatformOnly, type PlatformActor } from '../platform/decorators';
 import { platformAudit } from '../platform/platform-audit';
 import { periodMonths, type PricingConfig, type Quote, vatOf } from './pricing';
@@ -49,7 +49,7 @@ class IssueCoupon {
   @IsISO8601({ strict: true, strictSeparator: true }) @Matches(/T.*(?:Z|[+-]\d\d:\d\d)$/) expiresAt!: string;
   @ValidateIf((_, v) => v !== undefined) @IsBoolean() allAccounts?: boolean;
   @ValidateIf((_, v) => v !== undefined) @IsUUID() branchId?: string;
-  @ValidateIf((_, v) => v !== undefined) @IsIn(MODULE_KEYS) module?: ModuleKey;
+  @ValidateIf((_, v) => v !== undefined) @IsIn(paidModules(MODULE_KEYS)) module?: ModuleKey;
 }
 
 @Controller('platform/accounts/:accountId/coupons')
@@ -78,7 +78,7 @@ export class PlatformCouponsController {
       });
       await platformAudit(tx, actor.userId, { action: 'coupon.listed', accountId });
       return { items, branches: branches.map(b => ({ id: b.id, name: b.name, businessName: b.business.name })),
-        modules: MODULES.map(({ key, label }) => ({ key, label })) };
+        modules: MODULES.filter(m => !isStandardModule(m.key)).map(({ key, label }) => ({ key, label })) };
     });
   }
 

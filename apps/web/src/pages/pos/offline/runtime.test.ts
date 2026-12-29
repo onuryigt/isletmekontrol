@@ -2,6 +2,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { SalePackage } from '../../../lib/pos';
+import { requiresOnlinePrice, type PriceRules } from '../automaticPricing';
 import { writeCachedPackage, writeTerminalToken } from '../../../lib/posTerminal';
 import { deviceLock, OfflineRuntime } from './runtime';
 import { toHubEntry } from './hub/client';
@@ -462,6 +463,11 @@ describe('ana kasanın sonradan doğruladığı kısmi kart çekimi', () => {
           createdAt: at, kind: 'COMMAND', origin: { terminalId, deviceTime: at }, cmd }, 'result');
       };
       expect(await send()).toBe(false);
+      ticket.remaining = 7000;
+      expect(await rt.inspectPaymentReview(row, 'm1')).toBe('unknown');
+      expect(await rt.printReviews.pendingAmount('ana', 't1')).toBe(6000);
+      expect(rt.engine.knownTicket('t1')).toBeFalsy();
+      ticket.remaining = 6000;
       expect(await rt.inspectPaymentReview(row, 'm1')).toBe('recorded');
       await rt.printReviews.remove('ana', opId, row);
       expect(await send({ paymentId: 'p2' })).toBe(false);
@@ -976,4 +982,23 @@ it.each(['normal', 'kontrol', 'ilk gönderim'])('otomatik mutfak listesi oturum 
     await rt['afterDrain']();
     expect(send.mock.calls.map(([id]) => id)).toEqual(mode === 'normal' ? ['a', 'b'] : mode === 'kontrol' ? [] : ['a']);
   } finally { rt.stop(); }
+});
+
+it('kesintide menü birimi değişse de geçen süre geri alınamaz', async () => {
+  const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: null, fetchImpl: vi.fn(), getDeviceToken: () => 'ipt', getSessionToken: () => null });
+  await rt.outbox.ready;
+  const tick = vi.spyOn(performance, 'now').mockReturnValue(0);
+  try {
+    const fetchedAt = Date.now();
+    const rules = { policy: {}, fetchedAt, expiresAt: fetchedAt + 60000 } as PriceRules;
+    rt.notePricing({ ...rules, currency: 'EUR' }, true);
+    expect(requiresOnlinePrice(rt.pricing)).toBe(false);
+    tick.mockReturnValue(61000);
+    rt.notePricing({ ...rules, currency: 'USD' }, true);
+    expect(rt.pricing?.currency).toBe('USD');
+    expect(requiresOnlinePrice(rt.pricing)).toBe(true);
+  } finally {
+    tick.mockRestore();
+    rt.stop();
+  }
 });

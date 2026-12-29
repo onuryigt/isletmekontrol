@@ -27,13 +27,14 @@ import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../.
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { FINANCE_INVALIDATE, type Occurrence, OCCURRENCE_BADGE, type RecurringCostDetail, useRecurringCostDetail } from '../../../lib/finance';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
-import { canAny } from '../../../lib/permissions';
+import { can, canAny } from '../../../lib/permissions';
 import { useAccountMutation } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
 import { Documents, useFinanceScope } from './common';
 import { LEDGER_READERS } from '../../../lib/ledger';
 import { TagChips } from './ledgerCommon';
 import { CostDialog, DecideDialog } from './RecurringCostsPage';
+import { OccurrenceInvoice, occurrenceStatus, openInvoiceOf, RecurringInvoiceCard, useOpenInvoice } from './RecurringInvoice';
 import { t, tx } from '../../../i18n';
 
 const LIST_PATH = '/panel/finans/sabit-maliyetler';
@@ -76,6 +77,7 @@ export function RecurringCostDetailPage() {
   const [editing, setEditing] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [deciding, setDeciding] = useState<{ occurrence: Occurrence; action: 'pay' | 'skip' } | null>(null);
+  const openInvoice = useOpenInvoice();
   const archive = useAccountMutation((api, c: { id: string; archived: boolean }) => api.post(`/finance/recurring-costs/${c.id}/${c.archived ? 'restore' : 'archive'}`), FINANCE_INVALIDATE);
 
   const pickFilter = (slug: string) => {
@@ -113,6 +115,23 @@ export function RecurringCostDetailPage() {
   const rows = d.occurrences.filter((o) => matches(o, filter));
   const countOf = (f: StatusFilter) => d.occurrences.filter((o) => matches(o, f)).length;
   const canSeeParty = canAny(access, LEDGER_READERS);
+  const canInvoice = c.autoInvoice !== undefined && !c.archivedAt && !!d.supplier && !d.supplier.archived && can(access, 'INVOICE_CREATE');
+  const decidable = (o: Row) => o.status === 'PENDING' && o.canManage && !c.archivedAt && !openInvoiceOf(o);
+  const actionsOf = (o: Row) => (
+    <>
+      <Button size="small" onClick={() => setDeciding({ occurrence: o, action: 'pay' })} aria-label={t('{tarih}: ödendi', { tarih: fmtDate(o.dueDate) })}>
+        {t('Ödendi')}
+      </Button>
+      {canInvoice && (
+        <Button size="small" onClick={() => openInvoice.mutate(o.id)} disabled={openInvoice.isPending} aria-label={t('{tarih}: fatura aç', { tarih: fmtDate(o.dueDate) })}>
+          {t('Fatura aç')}
+        </Button>
+      )}
+      <Button size="small" color="inherit" onClick={() => setDeciding({ occurrence: o, action: 'skip' })} aria-label={t('{tarih}: atla', { tarih: fmtDate(o.dueDate) })}>
+        {t('Atla')}
+      </Button>
+    </>
+  );
 
   return (
     <>
@@ -197,6 +216,7 @@ export function RecurringCostDetailPage() {
                 <Typography color="text.secondary">{c.supplierName ? t('{supplierName} (cari karta bağlı değil)', { supplierName: c.supplierName }) : t('Tedarikçi girilmemiş.')}</Typography>
               )}
             </SectionCard>
+            <RecurringInvoiceCard cost={c} supplier={d.supplier} />
             <SectionCard title={t('Belgeler')} padding={2}>
               <Documents ownerType="RECURRING_COST" ownerId={c.id} documents={c.documents} canManage={c.canManage && !c.archivedAt} />
             </SectionCard>
@@ -205,6 +225,7 @@ export function RecurringCostDetailPage() {
       </Grid>
 
       <SectionCard title={t('Ödeme planı')} subtitle={t('Yeniden eskiye; ödendi denince gider kaydı oluşur ve buraya bağlanır.')} padding={2}>
+        <ErrorAlert error={openInvoice.error} />
         <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 1.5 }} role="group" aria-label={t('Ödeme durumu')}>
           {FILTERS.map((f) => {
             const active = f.value === filter;
@@ -222,9 +243,10 @@ export function RecurringCostDetailPage() {
               label: t('{tarih} ödemesi', { tarih: fmtDate(o.dueDate) }),
               title: `${fmtDate(o.dueDate)}${o.dueDate === d.today ? t(' · bugün') : ''}`,
               amount: fmtMoney(o.amount),
-              badge: <StatusBadge status={o.overdue ? 'behind' : OCCURRENCE_BADGE[o.status]} label={o.overdue ? t('Gecikti') : o.statusLabel} />,
+              badge: <StatusBadge status={o.overdue ? 'behind' : OCCURRENCE_BADGE[o.status]} label={o.overdue ? t('Gecikti') : occurrenceStatus(o)} />,
               tone: o.overdue ? 'error' : undefined,
               fields: [
+                !!openInvoiceOf(o) && { label: t('Fatura'), value: <OccurrenceInvoice occurrence={o} canOpen={canSeeParty} /> },
                 o.expense && {
                   label: t('Gider kaydı'),
                   value: [`${fmtMoney(o.expense.amount)} · ${fmtDate(o.expense.businessDate)}`, o.expense.paymentMethodLabel, o.expense.documents ? t('{n} belge', { n: o.expense.documents }) : null, o.expense.deleted ? t('gider silinmiş') : null].filter(Boolean).join(' · '),
@@ -232,16 +254,7 @@ export function RecurringCostDetailPage() {
                 !!o.decidedAt && { label: t('Karar'), value: [o.decidedByName ?? '–', fmtDateTime(o.decidedAt), o.note].filter(Boolean).join(' · ') },
               ],
               actions:
-                o.status === 'PENDING' && o.canManage && !c.archivedAt ? (
-                  <>
-                    <Button size="small" onClick={() => setDeciding({ occurrence: o, action: 'pay' })} aria-label={t('{tarih}: ödendi', { tarih: fmtDate(o.dueDate) })}>
-                      {t('Ödendi')}
-                    </Button>
-                    <Button size="small" color="inherit" onClick={() => setDeciding({ occurrence: o, action: 'skip' })} aria-label={t('{tarih}: atla', { tarih: fmtDate(o.dueDate) })}>
-                      {t('Atla')}
-                    </Button>
-                  </>
-                ) : undefined,
+                decidable(o) ? actionsOf(o) : undefined,
             })}
           >
           <TableContainer component={Card} variant="outlined">
@@ -251,7 +264,7 @@ export function RecurringCostDetailPage() {
                   <TableCell>{t('Vade')}</TableCell>
                   <TableCell align="right">{t('Beklenen')}</TableCell>
                   <TableCell>{t('Durum')}</TableCell>
-                  <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{t('Gider kaydı')}</TableCell>
+                  <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{c.autoInvoice === undefined ? t('Gider kaydı') : t('Fatura ve gider')}</TableCell>
                   <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t('Karar')}</TableCell>
                   <TableCell />
                 </TableRow>
@@ -271,9 +284,10 @@ export function RecurringCostDetailPage() {
                       {fmtMoney(o.amount)}
                     </TableCell>
                     <TableCell>
-                      <StatusBadge status={o.overdue ? 'behind' : OCCURRENCE_BADGE[o.status]} label={o.overdue ? t('Gecikti') : o.statusLabel} />
+                      <StatusBadge status={o.overdue ? 'behind' : OCCURRENCE_BADGE[o.status]} label={o.overdue ? t('Gecikti') : occurrenceStatus(o)} />
                     </TableCell>
                     <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
+                      <OccurrenceInvoice occurrence={o} canOpen={canSeeParty} />
                       {o.expense ? (
                         <>
                           {fmtMoney(o.expense.amount)} · {fmtDate(o.expense.businessDate)}
@@ -281,7 +295,7 @@ export function RecurringCostDetailPage() {
                             {[o.expense.paymentMethodLabel, o.expense.documents ? `${o.expense.documents} belge` : null, o.expense.deleted ? t('gider silinmiş') : null].filter(Boolean).join(' · ')}
                           </Typography>
                         </>
-                      ) : (
+                      ) : openInvoiceOf(o) ? null : (
                         '–'
                       )}
                     </TableCell>
@@ -297,17 +311,8 @@ export function RecurringCostDetailPage() {
                         '–'
                       )}
                     </TableCell>
-                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                      {o.status === 'PENDING' && o.canManage && !c.archivedAt && (
-                        <>
-                          <Button size="small" onClick={() => setDeciding({ occurrence: o, action: 'pay' })} aria-label={t('{tarih}: ödendi', { tarih: fmtDate(o.dueDate) })}>
-                            {t('Ödendi')}
-                          </Button>
-                          <Button size="small" color="inherit" onClick={() => setDeciding({ occurrence: o, action: 'skip' })} aria-label={t('{tarih}: atla', { tarih: fmtDate(o.dueDate) })}>
-                            {t('Atla')}
-                          </Button>
-                        </>
-                      )}
+                    <TableCell align="right" sx={{ minWidth: 120 }}>
+                      {decidable(o) && actionsOf(o)}
                     </TableCell>
                   </TableRow>
                 ))}

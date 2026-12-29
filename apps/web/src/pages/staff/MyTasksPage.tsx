@@ -12,6 +12,8 @@ import { fmtDateTime } from '../../lib/format';
 import { useAccountMutation, useTasks } from '../../lib/queries';
 import { StaffShell } from './StaffShell';
 import { completionGap, dueText, sortByUrgency, taskCounts, urgencyOf } from './myTaskInsights';
+import { TaskApproval, TaskReturned, TaskTimes } from './TaskFlow';
+import { TaskFiles } from './TaskFiles';
 import { TaskPhotos } from './TaskPhotos';
 import { t as translate } from '../../i18n';
 
@@ -105,8 +107,9 @@ export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactN
   const complete = useAccountMutation((api, v: { done: boolean; note?: string }) => api.post<Task>(`/tasks/${task.id}/complete`, v), ['tasks']);
   const [note, setNote] = useState(task.completionNote ?? '');
   const done = task.status === 'DONE';
-  const overdue = !done && task.dueAt && new Date(task.dueAt) < new Date();
-  const needsPhoto = !done && task.photoRequired && task.photos.length === 0;
+  const overdue = !done && !task.awaitingApproval && task.dueAt && new Date(task.dueAt) < new Date();
+  const waiting = !!task.awaitingApproval;
+  const needsPhoto = !done && !waiting && task.photoRequired && task.photos.length === 0;
   const gap = done ? null : completionGap(task, note);
   // Değerlendirilmiş görevi yalnızca yönetici yeniden açar.
   const canReopen = task.canComplete && (!task.review || task.canManage);
@@ -115,28 +118,34 @@ export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactN
   return (
     <Card component="section" aria-label={task.title} sx={{ opacity: done ? 0.88 : 1 }}>
       <CardContent>
-        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-          <Typography fontWeight={700} sx={{ textDecoration: done ? 'line-through' : 'none', flex: 1 }}>
+        <Stack direction="row" spacing={1} alignItems="center">
+          <Typography fontWeight={700} sx={{ textDecoration: done ? 'line-through' : 'none', flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
             {task.title}
           </Typography>
+          {actions}
+        </Stack>
+        {/* Etiketler kendi satırında: dar ekranda başlığı sıkıştırmasın. Boşsa yer tutmaz. */}
+        <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ my: 0.5, '&:empty': { display: 'none' } }}>
           {task.urgent && !done && <Chip size="small" color="error" label={translate('Acil')} />}
           {done && <Chip size="small" color="success" label={translate('Tamamlandı')} />}
+          {waiting && <Chip size="small" color="info" label={translate('Merkez onayında')} />}
+          {task.approvalRequired && !waiting && !done && <Chip size="small" variant="outlined" label={translate('Merkez onayı ister')} />}
           {overdue && <Chip size="small" color="error" variant={task.urgent ? 'outlined' : 'filled'} label={translate('Gecikti')} />}
-          {task.photoRequired && !done && <Chip size="small" color={needsPhoto ? 'warning' : 'default'} variant="outlined" label={translate('Fotoğraf gerekli')} />}
-          {task.noteRequired && !done && <Chip size="small" variant="outlined" label={translate('Açıklama gerekli')} />}
+          {task.photoRequired && !done && !waiting && <Chip size="small" color={needsPhoto ? 'warning' : 'default'} variant="outlined" label={translate('Fotoğraf gerekli')} />}
+          {task.noteRequired && !done && !waiting && <Chip size="small" variant="outlined" label={translate('Açıklama gerekli')} />}
           {task.recurrenceLabel && <Chip size="small" variant="outlined" label={translate('Tekrarlı · {recurrenceLabel}', { recurrenceLabel: task.recurrenceLabel })} />}
-          {actions}
         </Stack>
         <Typography variant="body2" color="text.secondary">
           {task.branchName}
           {task.dueAt && ` · ${translate('son: {zaman}', { zaman: fmtDateTime(task.dueAt) })}`}
-          {task.dueAt && !done && (
+          {task.dueAt && !done && !waiting && (
             <Typography component="span" variant="body2" color={overdue ? 'error.main' : urgencyOf(task) === 'today' ? 'warning.main' : 'text.secondary'} fontWeight={600}>
               {` (${dueText(task.dueAt)})`}
             </Typography>
           )}
           {` · ${targetText(task)}`}
         </Typography>
+        <TaskReturned task={task} />
         {task.description && <Typography sx={{ mt: 1, whiteSpace: 'pre-line' }}>{task.description}</Typography>}
         {task.checklist.length > 0 && !done && (
           <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1 }}>
@@ -156,7 +165,9 @@ export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactN
           </Box>
         )}
         <TaskPhotos task={task} />
-        {done && task.completionNote && (
+        <TaskFiles task={task} />
+        <TaskTimes task={task} />
+        {(done || waiting) && task.completionNote && (
           <Typography variant="body2" sx={{ mt: 1, whiteSpace: 'pre-line' }}>
             <Typography component="span" variant="body2" color="text.secondary">
               {translate('Açıklama:')}{' '}
@@ -200,11 +211,12 @@ export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactN
                 onClick={() => complete.mutate(note.trim() ? { done: true, note: note.trim() } : { done: true })}
                 disabled={complete.isPending || !!gap}
               >
-                {translate('Tamamladım')}
+                {task.approvalRequired ? translate('Onaya gönder') : translate('Tamamladım')}
               </Button>
             )}
           </Box>
         )}
+        <TaskApproval task={task} />
         {done && task.completedByName && (
           <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }}>
             {task.completedByName} · {task.completedAt && fmtDateTime(task.completedAt)}

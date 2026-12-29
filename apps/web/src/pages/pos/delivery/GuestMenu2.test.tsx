@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { GuestMenu, menuSections, type Menu } from './MobileMenu';
 
 const base = { groups: [], slots: [], price: 1000, discount: 0, soldOut: false };
@@ -33,7 +33,81 @@ it('M31 · şube metni öncelikli; yoksa katalog açıklaması (misafirin dili),
   expect(screen.getByText(/Black tea/)).toBeInTheDocument();
 });
 
+it('dil adları kendi dilinde yazar; Arapça ad o dille işaretlenir, çevirisi olmayan Türkçe kalır', () => {
+  const items = [{ ...menu.items[0], names: { de: 'Milchkaffee', ar: 'لاتيه' } }, ...menu.items.slice(1)];
+  render(<GuestMenu menu={{ ...menu, items } as Menu} api={{ get: vi.fn(), post: vi.fn().mockResolvedValue({}) }} />);
+  const select = screen.getByLabelText('Menü dili');
+  const names = within(select).getAllByRole('option').map((o) => o.textContent);
+  expect(names).toContain('Türkçe');
+  expect(names).toContain('Deutsch');
+  expect(names).toContain('العربية');
+  fireEvent.change(select, { target: { value: 'ar' } });
+  expect(screen.getByText('لاتيه')).toHaveAttribute('lang', 'ar');
+  expect(screen.getByText('V60')).toBeInTheDocument();
+});
+
 it('kategori yolu yoksa eski düz liste', () => {
   const sections = menuSections([{ category: 'A' }, { category: 'B' }], () => '', '');
   expect(sections).toEqual([{ path: '', items: [{ category: 'A' }, { category: 'B' }] }]);
+});
+
+describe('ürün etiketleri (docs/sozlesme/urun-etiketleri.md)', () => {
+  const tagged = {
+    ...menu,
+    tags: [
+      { id: 'v', name: 'Vegan', names: { en: 'Plant-based' }, quick: true },
+      { id: 'g', name: 'Glutensiz', quick: false, group: 'Beslenme', groupNames: { en: 'Dietary' } },
+    ],
+    items: [
+      { ...base, id: 'latte', name: 'Latte', names: { en: 'Latte' }, tagIds: ['v'] },
+      { ...base, id: 'cay', name: 'Çay', names: { en: 'Tea' }, tagIds: ['v', 'g'] },
+      { ...base, id: 'kek', name: 'Kek', names: { en: 'Cake' } },
+    ],
+  } as unknown as Menu;
+  const show = (m: Menu = tagged) => render(<GuestMenu menu={m} api={{ get: vi.fn(), post: vi.fn().mockResolvedValue({}) }} />);
+  const names = () => screen.queryAllByRole('article').map((a) => within(a).getByRole('heading').textContent);
+
+  it('hızlı süzgeç düğmesi ürünleri süzer; iki etikette ikisini de taşıyan kalır', () => {
+    show();
+    const quick = screen.getByRole('button', { name: 'Vegan' });
+    expect(quick).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(quick);
+    expect(quick).toHaveAttribute('aria-pressed', 'true');
+    expect(names()).toEqual(['Latte', 'Çay']);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Beslenme' })).getByRole('checkbox', { name: 'Glutensiz' }));
+    expect(names()).toEqual(['Çay']);
+    fireEvent.click(screen.getByRole('button', { name: 'Süzgeci temizle' }));
+    expect(names()).toEqual(['Latte', 'Çay', 'Kek']);
+  });
+
+  it('etiketler misafirin dilinde görünür ve aramada iki dilde bulunur', () => {
+    show();
+    fireEvent.change(screen.getByLabelText('Menü dili'), { target: { value: 'en' } });
+    expect(screen.getByRole('button', { name: 'Plant-based' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Dietary' })).toBeInTheDocument();
+    for (const q of ['plant', 'vegan']) {
+      fireEvent.change(screen.getByLabelText('Menüde ara'), { target: { value: q } });
+      expect(names()).toEqual(['Latte', 'Tea']);
+    }
+  });
+
+  it('menü yenilenince kalkan etiket süzmeye devam etmez', () => {
+    const { rerender } = show();
+    fireEvent.click(screen.getByRole('button', { name: 'Vegan' }));
+    expect(names()).toEqual(['Latte', 'Çay']);
+    const kalkan = { ...tagged, tags: tagged.tags!.filter((x) => x.id !== 'v'), items: tagged.items.map((i) => ({ ...i, tagIds: i.tagIds?.filter((x) => x !== 'v') })) } as Menu;
+    rerender(<GuestMenu menu={kalkan} api={{ get: vi.fn(), post: vi.fn().mockResolvedValue({}) }} />);
+    expect(names()).toEqual(['Latte', 'Çay', 'Kek']);
+    expect(screen.queryByRole('button', { name: 'Süzgeci temizle' })).toBeNull();
+  });
+
+  it('süzgece uyan ürün kalmazsa söylenir; etiketsiz menüde süzgeç çıkmaz', () => {
+    const { unmount } = show({ ...tagged, items: tagged.items.filter((i) => i.id !== 'cay') } as Menu);
+    fireEvent.click(screen.getByRole('button', { name: 'Vegan' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Glutensiz' }));
+    expect(screen.getByText('Bu seçime uyan ürün yok.')).toBeInTheDocument();
+    unmount();
+    show(menu);
+    expect(screen.queryByRole('group', { name: 'Süzgeç' })).toBeNull();
+  });
 });

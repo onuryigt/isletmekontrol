@@ -8,15 +8,17 @@
  * Süren bölmede kasiyer başka tutar yazarsa ya da kalem seçerse bölme biter
  * ve bu görünür biçimde söylenir (Kardo sessizce bitirir).
  */
+import { useLanguage } from '../terminalLanguage';
 import { t as translate } from '../../../i18n';
 import { RegisterTextField } from '../RegisterTextField';
+import { useOskOpen } from '../OnScreenKeyboard';
 import { PaidOpenWarning } from '../PaidOpenWarning';
 import CreditCardOutlinedIcon from '@mui/icons-material/CreditCardOutlined';
 import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
 import CloseIcon from '@mui/icons-material/Close';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, Menu, MenuItem, Stack, Typography, useMediaQuery } from '@mui/material';
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useDs } from '../../../design/ds';
 import { FONT_DISPLAY, registerActions, registerTokens } from '../../../design/tokens';
@@ -25,6 +27,7 @@ import type { Ticket, TicketLine, TicketPayment } from '../../../lib/pos';
 import { isEditableTarget } from '../useBarcode';
 import { displayNumberSx, Kbd } from '../ui';
 import { qtyText } from '../ticketModel';
+import type { CashRoom } from './cashRoom';
 import { Keypad } from './Keypad';
 import { PaymentHistory } from './PaymentHistory';
 import {
@@ -47,7 +50,9 @@ import {
   selectionTotal,
   setLineQty,
   SPECIAL_KINDS,
+  buttonMethod,
   splitDirect,
+  exceededTipLimit,
   tipAllowed,
   tipFromPercent,
   toggleLine,
@@ -57,11 +62,16 @@ import { SplitPanel } from './SplitPanel';
 const displayColors = registerTokens('dark');
 
 export interface PaymentScreenProps {
+  currency?: string;
+  buttons?: import('../../../lib/posFloor').PayButton[];
+  onButton?(button: import('../../../lib/posFloor').PayButton, method: Method): void;
   lineImage?(id: string): string | null | undefined;
   open: boolean;
   startSplit?: boolean;
   ticket: Ticket | null;
+  cashRoom?: CashRoom;
   methods: MethodState[];
+  methodNotice?: string;
   settings: PaySettings;
   fKeys: ReadonlyMap<string, Method>;
   /** Komut gönderiliyor: düğmeler kilitli. */
@@ -75,6 +85,7 @@ export interface PaymentScreenProps {
   onSplit(parts: number | null): Promise<void>;
   onSplitGroups(groups: { label: string; lines: { lineId: string; quantity: number }[] }[] | null): Promise<void>;
   onCloseTicket(): Promise<void>;
+  restore?(payment: TicketPayment): (() => void) | undefined;
   onVoid(p: TicketPayment): void;
   onReturn?(p: TicketPayment): void;
   onEdit(p: TicketPayment): void;
@@ -88,6 +99,8 @@ const acceptsTip = (method: Method, settings: PaySettings) =>
   !SPECIAL_KINDS.has(method.kind) && tipAllowed(method, settings);
 
 export function PaymentScreen(p: PaymentScreenProps) {
+  const localMoney = (value: number) => fmtMoney(value, p.currency);
+  const prefix = p.currency && p.currency !== 'TRY' ? p.currency + ' ' : '₺';
   const ds = useDs();
   const titleId = useId();
   const t = p.ticket;
@@ -115,6 +128,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
   useEffect(() => { setNOpen(p.open && !!p.startSplit); }, [p.open, p.startSplit]);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const keyboardOpen = useOskOpen();
   const narrow = useMediaQuery('(max-width:719px)');
   const [details, setDetails] = useState(false);
   const showDetails = narrow && details;
@@ -163,6 +177,13 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const base = payIntent({ remaining: a.remaining, amount: typed, selection, lines, splitShare: split && !selection.size ? split.share : null });
   // Kişiye göre bölmede seçim bir kişinin kalemleriyse o kişinin payı (SPLIT + kalemler) olarak gider.
   const group = t?.split?.mode === 'ITEMS' && selection.size ? t.split.groups.find((g) => !g.paid && (!selectedPerson || selectedPerson === g.label) && g.lines.length === selection.size && g.lines.every((l) => selection.get(l.lineId) === l.quantity)) : undefined;
+  // Aynı kalemin eşit paylarında tutar ve adisyon sürümü değişmeyebilir.
+  // Reddedilen bir giriş, kişi değiştirerek onaylanamaz.
+  useEffect(() => {
+    setTipText(previous => previous === null ? null : '');
+    setTipPct(null);
+    setTipCheck(null);
+  }, [group?.label]);
   const intent: PayIntent = group ? { ...base, mode: 'SPLIT', splitLabel: group.label } : base;
   const over = exceedsRemaining(intent.amount, a.remaining);
   const tipBase = intent.amount;
@@ -170,6 +191,13 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const invalidTip = tipText === null || (!!tipText.trim() && customTip === null);
   const tip = tipPct !== null ? tipFromPercent(tipBase, tipPct) : (customTip ?? 0);
   const anyTip = p.settings.tipsEnabled && p.methods.some((s) => acceptsTip(s.method, p.settings));
+  useEffect(() => {
+    if (!p.settings.tipsEnabled) {
+      setTipPct(null);
+      setTipText('');
+      setTipCheck(null);
+    }
+  }, [p.settings.tipsEnabled]);
   const payable = (!selectedPerson || !!group) && !!t && t.status === 'OPEN' && !p.blocked && !invalid && !over && intent.amount > 0 && !p.busy && !splitBusy && !(anyTip && invalidTip);
   const closable = !!t && t.status === 'OPEN' && a.remaining === 0 && a.pending === 0 && (t.canClose ?? true);
 
@@ -246,12 +274,52 @@ export function PaymentScreen(p: PaymentScreenProps) {
     [payable, p, intent, tip, tipCheck, t],
   );
 
-  const primaryMethod = p.methods[0];
-  const { direct, more } = splitDirect(p.methods);
+  const { t: tr } = useLanguage();
+  const cashPreset = p.cashRoom?.mode === 'BLOCK' && payable && !p.suspended && !t?.split && !selection.size &&
+    !selectedPerson && !tip && tipPct === null && !tipText && !tipCheck &&
+    p.cashRoom.remaining > 0 && intent.amount > p.cashRoom.remaining &&
+    p.methods.some(s => !s.disabled && s.method.kind === 'CASH') ? p.cashRoom.remaining : null;
+  const methods = p.methods.map(s => {
+    if (!s.disabled && s.method.kind === 'CASH' && p.cashRoom?.mode === 'BLOCK' && intent.amount > p.cashRoom.remaining) {
+      return { ...s, disabled: tr('Kalan nakit sınırı', 'Remaining cash limit') + ' · ' + localMoney(p.cashRoom.remaining) };
+    }
+    if (s.disabled || !acceptsTip(s.method, p.settings)) return s;
+    const limit = exceededTipLimit(s.method, intent.amount, tip);
+    if (limit === null) return s;
+    return { ...s, disabled: `${s.method.name} · ${tr('En fazla bahşiş', 'Maximum tip')} ${localMoney(limit)}` };
+  });
+  const amountPanel = useRef<HTMLDivElement>(null);
+  const tipGroup = useRef<HTMLDivElement>(null);
+  const paymentButtons = useRef<HTMLDivElement>(null);
+  // Sabit ödeme alanı uyarıyla büyüyebilir. Yalnız bahşiş seçildiğinde
+  // örtülen kısmı kaydır, tutar tuşlarına dönen kasiyerin yerini değiştirme.
+  useLayoutEffect(() => {
+    if (keyboardOpen || (tipPct === null && !tipText)) return;
+    const panel = amountPanel.current;
+    const group = tipGroup.current;
+    const buttons = paymentButtons.current;
+    if (!panel || !group || !buttons) return;
+    const reveal = () => {
+      const bottom = group.getBoundingClientRect().bottom;
+      const edge = Math.min(buttons.getBoundingClientRect().top, panel.getBoundingClientRect().bottom);
+      if (bottom > edge) panel.scrollTop += Math.ceil(bottom - edge);
+    };
+    reveal();
+    // Ekran döndüğünde yöntemler ve bahşiş seçenekleri farklı satırlara geçebilir.
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(panel);
+    observer.observe(group);
+    observer.observe(buttons);
+    return () => observer.disconnect();
+  }, [tipPct, tipText, keyboardOpen, showDetails, p.open]);
+
+  const primaryMethod = methods[0];
+  const { direct, more } = splitDirect(methods);
 
   // Klavye: rakamlar, Backspace, Delete, Enter (ilk yöntem), Esc, F-kısayolları.
-  const keyRef = useRef({ press, choose, primaryMethod, fKeys: p.fKeys, methods: p.methods, onClose: p.onClose, suspended: p.suspended || showDetails || !!moreEl || !!tipCheck, nOpen });
-  keyRef.current = { press, choose, primaryMethod, fKeys: p.fKeys, methods: p.methods, onClose: p.onClose, suspended: p.suspended || showDetails || !!moreEl || !!tipCheck, nOpen };
+  const keyRef = useRef({ press, choose, primaryMethod, fKeys: p.fKeys, methods, onClose: p.onClose, suspended: p.suspended || showDetails || !!moreEl || !!tipCheck, nOpen });
+  keyRef.current = { press, choose, primaryMethod, fKeys: p.fKeys, methods, onClose: p.onClose, suspended: p.suspended || showDetails || !!moreEl || !!tipCheck, nOpen };
   useEffect(() => {
     if (!p.open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -342,6 +410,24 @@ export function PaymentScreen(p: PaymentScreenProps) {
     '@media (max-height: 820px)': { p: 1.5 },
   };
   const heading = { fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: { xs: 22, lg: 28 }, letterSpacing: '-0.03em', lineHeight: 1.2 };
+  const shortScreen = useMediaQuery('(max-height:540px)');
+  const shortcuts = p.methods.length && p.buttons?.length && p.onButton ? (
+    <Stack direction="row" spacing={1} sx={{ gridColumn: '1 / -1', minWidth: 0, overflowX: 'auto', py: 0.5, flexShrink: 0 }}>
+      {p.buttons.map(button => {
+        const pay = button.steps.find(s => s.type === 'PAY');
+        const state = methods.find(s => s.method.id === pay?.paymentMethodId);
+        if (!state || !buttonMethod(state.method, button.steps.some(s => s.type === 'DRAWER'))) return null;
+        return <Button key={button.name} variant="outlined"
+          disabled={!p.online || !payable || !!state.disabled || p.suspended || !!tipCheck ||
+            !!tip || !!a.pending || !!t?.split || intent.mode !== 'FULL' || intent.amount !== a.remaining}
+          onClick={() => p.onButton?.(button, state.method)}
+          sx={{ minHeight: 48, flexShrink: 0, maxWidth: '90%', overflowWrap: 'anywhere' }}>
+          {button.name}
+        </Button>;
+      })}
+    </Stack>
+  ) : null;
+
   const summary = (
     <Box component="dl" aria-label="Ödeme özeti" sx={{
       m: 0, pt: 1, display: 'grid', gap: 0.75,
@@ -353,10 +439,10 @@ export function PaymentScreen(p: PaymentScreenProps) {
         '& dd': { ...displayNumberSx, fontSize: { xs: 25, lg: 34 } },
       },
     }}>
-      <div><dt>{narrow ? 'Toplam' : 'Adisyon toplamı'}</dt><dd aria-label="Toplam tutar">{fmtMoney(a.total)}</dd></div>
-      <div><dt>Ödenen</dt><dd aria-label="Ödenen">{fmtMoney(a.paid)}</dd></div>
-      <div><dt>Seçilen</dt><dd aria-label="Seçilen">{fmtMoney(sel)}</dd></div>
-      <div><dt>Kalan</dt><dd aria-label="Kalan" aria-live="polite" style={{ color: a.remaining ? ds.ink : ds.good }}>{fmtMoney(a.remaining)}</dd></div>
+      <div><dt>{narrow ? 'Toplam' : 'Adisyon toplamı'}</dt><dd aria-label="Toplam tutar">{localMoney(a.total)}</dd></div>
+      <div><dt>Ödenen</dt><dd aria-label="Ödenen">{localMoney(a.paid)}</dd></div>
+      <div><dt>Seçilen</dt><dd aria-label="Seçilen">{localMoney(sel)}</dd></div>
+      <div><dt>Kalan</dt><dd aria-label="Kalan" aria-live="polite" style={{ color: a.remaining ? ds.ink : ds.good }}>{localMoney(a.remaining)}</dd></div>
     </Box>
   );
   return (
@@ -366,7 +452,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
           Ödeme{t ? ` · ${t.tableName ? `${t.tableName} · ` : ''}#${t.number}` : ''}
         </Typography>
         {a.pending > 0 && p.onPending && (
-          <Chip color="warning" variant="outlined" label={`Bekleyen ${fmtMoney(a.pending)}`} onClick={p.onPending} sx={{ minHeight: 44, borderRadius: '11px', fontWeight: 700 }} />
+          <Chip color="warning" variant="outlined" label={`Bekleyen ${localMoney(a.pending)}`} onClick={p.onPending} sx={{ minHeight: 44, borderRadius: '11px', fontWeight: 700 }} />
         )}
         {!p.online && <Typography role="status" variant="body2" sx={{ color: ds.warn, flexBasis: { xs: '100%', sm: 'auto' }, order: { xs: 1, sm: 0 } }}>Bağlantı yok: işlem yeniden denenecek</Typography>}
         <Button onClick={p.onClose} startIcon={<CloseIcon />} aria-keyshortcuts="Escape" sx={{ minHeight: 44 }}>
@@ -378,8 +464,9 @@ export function PaymentScreen(p: PaymentScreenProps) {
       {t && error && <Alert severity="error" onClose={() => setError(null)} sx={{ flexShrink: 0 }}>{error}</Alert>}
       {narrow && t && (
         <Button variant="outlined" aria-label={showDetails ? 'Ödemeye dön' : 'Adisyon ayrıntıları'}
-          onClick={() => setDetails(!showDetails)} sx={{ minHeight: 44, flexShrink: 0 }}>
-          {showDetails ? 'Ödemeye dön' : 'Adisyon ayrıntıları'} · {selection.size ? fmtMoney(sel) : fmtMoney(a.remaining)}
+          onClick={() => setDetails(!showDetails)} sx={{ minHeight: 44, flexShrink: 0,
+            '@media (max-height: 540px)': { display: keyboardOpen ? 'none' : 'inline-flex' } }}>
+          {showDetails ? 'Ödemeye dön' : 'Adisyon ayrıntıları'} · {selection.size ? localMoney(sel) : localMoney(a.remaining)}
         </Button>
       )}
       {!t ? (
@@ -420,6 +507,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
             </Box>
             <Box component="section" aria-label="Kalemler" sx={{ minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'auto' }}>
               <SplitPanel
+                currency={p.currency}
                 lineImage={p.lineImage}
                 lines={lines}
                 selection={selection}
@@ -444,36 +532,36 @@ export function PaymentScreen(p: PaymentScreenProps) {
                 onPayGroup={(ls, label) => { setSelection(new Map(ls.map((x) => [x.lineId, x.quantity])), label); setDetails(false); }}
                 disabled={t.status !== 'OPEN' || p.busy || splitBusy}
               />
-              <TicketAdjustments t={t} />
+              <TicketAdjustments currency={p.currency} t={t} />
             </Box>
             {t.payments.length > 0 && (
               <Box component="section" aria-labelledby={`${titleId}-h`} sx={{ minHeight: 0, overflow: 'auto', borderTop: `1px solid ${ds.line2}` }}>
                 <Typography id={`${titleId}-h`} component="h2" sx={{ px: 1.5, pt: 1, fontWeight: 700 }}>
                   Ödeme geçmişi
                 </Typography>
-                <PaymentHistory payments={t.payments} editable={t.status === 'OPEN'} onVoid={p.onVoid} onReturn={p.onReturn} onEdit={p.onEdit} onWait={p.onWait} />
+                <PaymentHistory currency={p.currency} payments={t.payments} editable={t.status === 'OPEN'} restore={p.restore} onVoid={p.onVoid} onReturn={p.onReturn} onEdit={p.onEdit} onWait={p.onWait} />
               </Box>
             )}
             {(!narrow || showDetails) && summary}
           </Box>
 
           {/* Ödeme yöntemleri doğrudan tahsilat başlatabilir. Tutar girişinden sonra göster. */}
-          <Box sx={{ ...panel, display: showDetails ? 'none' : 'block', scrollPaddingBlock: '155px 150px' }}>
+          <Box ref={amountPanel} sx={{ ...panel, display: showDetails ? 'none' : 'block', scrollPaddingBlock: '155px 150px' }}>
             <Stack useFlexGap sx={{ gap: 'clamp(10px, 1.7vh, 18px)', minHeight: '100%', '@media (max-height: 820px)': { gap: 1 } }}>
               {!narrow && <Typography component="h2" sx={heading}>Ödeme al</Typography>}
               {t.status === 'OPEN' && a.paid > 0 && a.pending === 0 && a.remaining === 0 && <PaidOpenWarning />}
               {narrow && !showDetails && summary}
               {((a.pending > 0 && !p.onPending) || a.tip > 0) && (
                 <Typography variant="body2" color="text.secondary">
-                  {a.pending > 0 && !p.onPending ? `Terminalde bekleyen ${fmtMoney(a.pending)}` : ''}
+                  {a.pending > 0 && !p.onPending ? `Terminalde bekleyen ${localMoney(a.pending)}` : ''}
                   {a.pending > 0 && !p.onPending && a.tip > 0 ? ' · ' : ''}
-                  {a.tip > 0 ? `Bahşiş ${fmtMoney(a.tip)}` : ''}
+                  {a.tip > 0 ? `Bahşiş ${localMoney(a.tip)}` : ''}
                 </Typography>
               )}
 
               {split && !selection.size && (
                 <Alert severity="info" icon={false} role="status" sx={{ fontWeight: 600, fontSize: 16 }}>
-                  Kişi {split.person}/{split.parts} · pay {fmtMoney(split.share)}
+                  Kişi {split.person}/{split.parts} · pay {localMoney(split.share)}
                   <Button size="small" onClick={() => void doSplit(null)} sx={{ ml: 1 }} disabled={splitBusy}>
                     Bölmeyi bitir
                   </Button>
@@ -497,6 +585,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                 </Box>
               ) : (
                 <>
+                  {shortScreen && shortcuts}
                   <Box sx={{
                     px: { xs: 1.75, md: 2.75 }, py: 'clamp(12px, 2vh, 20px)', borderRadius: '14px',
                     '@media (min-height: 680px)': { position: 'sticky', top: 0, zIndex: 1 },
@@ -510,16 +599,23 @@ export function PaymentScreen(p: PaymentScreenProps) {
                       aria-live="polite"
                       sx={{ ...displayNumberSx, fontSize: { xs: 36, lg: 48 }, '@media (max-height: 820px)': { fontSize: 36 }, '@media (max-height: 480px)': { fontSize: 29 }, overflowWrap: 'anywhere', lineHeight: 1.1, color: fresh || !text ? registerActions.payment : displayColors.ink, display: 'inline-block' }}
                     >
-                      {shown === null ? (text.trim() ? `₺${text}` : fmtMoney(a.remaining)) : selection.size ? fmtMoney(shown) : text.trim() ? `₺${text}` : fmtMoney(shown)}
+                      {shown === null ? (text.trim() ? `${prefix}${text}` : localMoney(a.remaining)) : selection.size ? localMoney(shown) : text.trim() ? `${prefix}${text}` : localMoney(shown)}
                     </Typography>
+                    {cashPreset !== null && (
+                      <Button type="button" variant="outlined" color="inherit"
+                        sx={{ display: 'flex', minHeight: 48, mt: 1 }}
+                        onClick={() => { setText(amountText(cashPreset)); setFresh(true); }}>
+                        {tr('Nakit sınırını kullan', 'Use cash limit')} · {localMoney(cashPreset)}
+                      </Button>
+                    )}
                     {!over && !invalid && intent.amount > 0 && intent.amount < a.remaining && (
                       <Typography variant="body2" sx={{ color: registerActions.payment, mt: 0.5 }} aria-live="polite">
-                        Bu ödemeden sonra kalan {fmtMoney(a.remaining - intent.amount)}
+                        Bu ödemeden sonra kalan {localMoney(a.remaining - intent.amount)}
                       </Typography>
                     )}
                     {(over || invalid) && (
                       <Typography role="alert" sx={{ color: displayColors.crit, fontWeight: 600 }}>
-                        {invalid ? 'Tutar geçersiz.' : `Tutar kalandan fazla olamaz (kalan ${fmtMoney(a.remaining)}).`}
+                        {invalid ? 'Tutar geçersiz.' : `Tutar kalandan fazla olamaz (kalan ${localMoney(a.remaining)}).`}
                       </Typography>
                     )}
                   </Box>
@@ -538,16 +634,16 @@ export function PaymentScreen(p: PaymentScreenProps) {
                   )}
 
                   {anyTip && (
-                    <Box role="group" aria-label="Bahşiş">
+                    <Box ref={tipGroup} role="group" aria-label="Bahşiş">
                       <Typography variant="body2" sx={{ fontWeight: 600, color: ds.ink2, mb: 0.5 }}>
-                        Bahşiş {tip > 0 ? `· ${fmtMoney(tip)}` : ''}
+                        Bahşiş {tip > 0 ? `· ${localMoney(tip)}` : ''}
                       </Typography>
                       <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75 }}>
                         <Chip label="Yok" onClick={() => { setTipPct(null); setTipText(''); }} color={!invalidTip && tip === 0 ? 'primary' : 'default'} variant={!invalidTip && tip === 0 ? 'filled' : 'outlined'} sx={{ minHeight: 44, minWidth: 64, borderRadius: '11px' }} />
                         {p.settings.tipPresets.map((pct) => (
                           <Chip
                             key={pct}
-                            label={`%${pct} · ${fmtMoney(tipFromPercent(tipBase, pct))}`}
+                            label={`%${pct} · ${localMoney(tipFromPercent(tipBase, pct))}`}
                             onClick={() => { setTipPct(pct); setTipText(''); }}
                             color={tipPct === pct ? 'primary' : 'default'}
                             variant={tipPct === pct ? 'filled' : 'outlined'}
@@ -574,7 +670,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                       </Stack>
                       {tip > 0 && (
                         <Typography variant="body2" sx={{ color: ds.ink2, mt: 0.5 }}>
-                          Kartta çekilecek: {fmtMoney(intent.amount + tip)} ({fmtMoney(intent.amount)} + bahşiş {fmtMoney(tip)})
+                          Kartta çekilecek: {localMoney(intent.amount + tip)} ({localMoney(intent.amount)} + bahşiş {localMoney(tip)})
                         </Typography>
                       )}
                     </Box>
@@ -582,11 +678,17 @@ export function PaymentScreen(p: PaymentScreenProps) {
 
 
                   {p.methods.length ? (
-                    <Box role="group" aria-label="Ödeme yöntemleri" sx={{
-                      position: 'sticky', bottom: 0, bgcolor: ds.surface, zIndex: 1, pt: 1, mt: 'auto',
+                    <Box ref={paymentButtons} role="group" aria-label="Ödeme yöntemleri" sx={{
+                      position: keyboardOpen ? 'static' : 'sticky', bottom: 0, bgcolor: ds.surface, zIndex: 1, pt: 1, mt: 'auto',
                       display: 'grid', gridTemplateColumns: direct.length === 1 ? '1fr' : 'repeat(2, minmax(0,1fr))', gap: 1,
                       '@media (max-height: 540px)': { position: 'static' },
                     }}>
+                      {!shortScreen && shortcuts}
+                      {direct.some(s => s.disabled) && (
+                        <Typography role="status" variant="body2" color="text.secondary" sx={{ gridColumn: '1 / -1', overflowWrap: 'anywhere' }}>
+                          {[...new Set(direct.map(s => s.disabled).filter(Boolean))].join(' · ')}
+                        </Typography>
+                      )}
                       {direct.map((s, i) => methodButton(s, i))}
                       {more.length > 0 && (
                         <>
@@ -620,12 +722,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                       )}
                     </Box>
                   ) : (
-                    <Alert severity="warning">Ödeme yöntemi tanımlı değil. Panel › Satış ekranı › Ödeme yöntemleri'nden ekleyin.</Alert>
-                  )}
-                  {direct.some((s) => s.disabled) && (
-                    <Typography variant="body2" color="text.secondary">
-                      {direct.find((s) => s.disabled)?.disabled}
-                    </Typography>
+                    <Alert severity="warning">{p.methodNotice ?? "Ödeme yöntemi tanımlı değil. Panel › Satış ekranı › Ödeme yöntemleri'nden ekleyin."}</Alert>
                   )}
                 </>
               )}
@@ -639,7 +736,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
           <DialogTitle id={tipTitleId}>Bahşiş olmadan devam edilsin mi?</DialogTitle>
           <DialogContent>
             <Typography id={tipTitleId + '-body'} sx={{ overflowWrap: 'anywhere' }}>
-              {checkedMethod.method.name} ile bahşiş alınamıyor. Seçtiğiniz {fmtMoney(tipCheck.tip)} bahşiş bu ödemeye eklenmeyecek.
+              {checkedMethod.method.name} ile bahşiş alınamıyor. Seçtiğiniz {localMoney(tipCheck.tip)} bahşiş bu ödemeye eklenmeyecek.
             </Typography>
             <Stack spacing={1} sx={{ mt: 2 }}>
               <Button variant="contained" sx={{ minHeight: 52 }} onClick={() => setTipCheck(null)}>
@@ -651,7 +748,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                 setTipCheck(null);
                 p.onChoose(checkedMethod.method, intent, 0);
               }}>
-                Bahşişsiz devam et · {fmtMoney(tipCheck.amount)}
+                Bahşişsiz devam et · {localMoney(tipCheck.amount)}
               </Button>
             </Stack>
           </DialogContent>
@@ -716,7 +813,7 @@ export function SplitCountDialog({ onClose, onSubmit }: { onClose(): void; onSub
 }
 
 /** Kalemlerin altında toplamı değiştirenler (indirim, promosyon, ikram, servis ücreti): toplam kalemlerle neden tutmuyor görünsün. */
-function TicketAdjustments({ t }: { t: Ticket }) {
+function TicketAdjustments({ t, currency }: { t: Ticket; currency?: string }) {
   const ds = useDs();
   const rows = [
     { label: 'İndirim', amount: -(t.discountTotal ?? 0) },
@@ -734,7 +831,7 @@ function TicketAdjustments({ t }: { t: Ticket }) {
           </Typography>
           <Typography component="dd" variant="body2" sx={{ m: 0, fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
             {r.amount < 0 ? '−' : '+'}
-            {fmtMoney(Math.abs(r.amount))}
+            {fmtMoney(Math.abs(r.amount), currency)}
           </Typography>
         </Fragment>
       ))}

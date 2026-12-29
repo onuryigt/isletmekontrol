@@ -225,4 +225,27 @@ describe('fiyat listeleri', () => {
     await k.kit.api(other, other).get(`/pos-admin/price-lists/${garden.id}`).expect(404);
     await k.kit.api(other, other).delete(`/pos-admin/price-lists/${garden.id}`).expect(404);
   });
+
+  it('bölüm fiyatı geçerken 1,5 porsiyon o fiyattan hesaplanır; paket ürün fiyatının farkını ve çarpanı taşır', async () => {
+    const boy = (await api().post('/pos/option-groups').send({ businessId: k.A.businessId, name: 'Boy', kind: 'PORTION', minSelect: 1, maxSelect: 1, options: [{ name: 'Tek', isDefault: true }, { name: '1,5', multiplier: 1.5, priceDelta: 100 }] }).expect(201)).body.id;
+    const optionId = (await k.db.query("SELECT id FROM pos_options WHERE group_id = $1 AND name = '1,5'", [boy])).rows[0].id;
+    const kebap = (await api().post('/pos/menu/items').send({ businessId: k.A.businessId, name: 'Döner', price: 30_001, taxRateBp: 1000 }).expect(201)).body.id;
+    await api().put(`/pos/menu/items/${kebap}/option-groups`).send({ groupIds: [boy] }).expect(200);
+    const list = (await api().post('/pos-admin/price-lists').send({ businessId: k.A.businessId, name: 'Teras' }).expect(201)).body;
+    const prices = (rows: object[]) => api().put(`/pos-admin/price-lists/${list.id}/prices`).send({ prices: rows }).expect(200);
+    await prices([{ target: item(kebap), price: 40_001 }]);
+    await linkArea(list.id, area['Bahçe'].id);
+    const sold = async (tableId: string) => {
+      const { ticket } = (await k.M().post('/pos/tickets').send({ clientOpId: randomUUID(), tableId }).expect(200)).body;
+      return (await k.kit.cmd(k.M(), ticket, { type: 'ADD_ITEM', menuItemId: kebap, options: [{ optionId }] } as any)).ticket.lines[0].unitPrice;
+    };
+    expect(await sold(area['Salon'].table)).toBe(45_002 + 100);
+    expect(await sold(area['Bahçe'].table)).toBe(60_002 + 100);
+    const pack = await menu();
+    const sent = pack.items.find((i: any) => i.id === kebap);
+    expect(pack.optionGroups.find((g: any) => g.id === sent.groupIds[0]).options.find((o: any) => o.id === optionId)).toMatchObject({ priceDelta: 15_101, multiplier: 1.5 });
+    // Listede seçeneğin kendi fiyatı varsa çarpanın üstüne o eklenir.
+    await prices([{ target: `option:${optionId}`, price: 500 }]);
+    expect(await sold(area['Bahçe'].table)).toBe(60_002 + 500);
+  });
 });

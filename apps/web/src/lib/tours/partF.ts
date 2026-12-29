@@ -30,6 +30,7 @@ export const PART_F_TOURS: TourDef[] = [
     steps: [
       { target: TITLE, title: tx('Kasa ve gün sonu'), text: tx('Şubenin vardiyaları, kapanış farkları ve satış raporu tek sayfada. Açık adisyonlar ve uyarılar üstteki kartta.') },
       { target: anchor('f-kasa-suzgec'), optional: true, title: tx('Şube ve saat aralığı'), text: tx('Şubeyi, başlangıç ve bitiş saatini seçip Filtrele\'ye basın. Sayfayı yazdırabilir ya da PDF olarak kaydedebilirsiniz.') },
+      { target: anchor('f-kasa-kasalar'), optional: true, title: tx('Şubedeki kasalar'), text: tx('Şubede birden çok para çekmecesi varsa kasa ekleyin ve her cihazın hangi kasaya para yazacağını seçin.') },
       { target: anchor('f-kasa-z-kayitlar'), optional: true, title: tx('Kasa açılışları ve Z'), text: tx('Her kasa açılışı kimin açtığı, açılış tutarı ve durumuyla listelenir. Buradan gün sonu beyanına ve finans kapanışına geçebilirsiniz.') },
       { target: anchor('f-kasa-uyusmazlik'), optional: true, title: tx('Tutar uyuşmazlıkları'), text: tx('Kalemi ya da ödemesi tutmayan fişler burada. Yetkiniz varsa not yazıp Uzlaştır\'a basın.') },
       { target: anchor('f-kasa-kurallar'), optional: true, title: tx('Uyarı kuralları'), text: tx('Satışsız çekmece açılışı sınırını, ikram farkını ve dört haftadan sapma oranını belirleyip kaydedin.') },
@@ -60,7 +61,7 @@ export const PART_F_TOURS: TourDef[] = [
   },
   {
     key: 'f-paket-siparis-karsilastirma', path: `${PAKET}mutabakat`, title: tx('Sipariş karşılaştırma'), section: tx('Raporlar'),
-    permission: 'POS_MANAGE',
+    permission: 'POS_MANAGE', needsModule: 'CHANNELS',
     summary: tx('Yemek platformunun raporunu kasadaki siparişlerle karşılaştırın.'),
     steps: [
       { target: anchor('f-siparis-karsilastir'), title: tx('Sipariş karşılaştırma'), text: tx('Platform raporundaki siparişleri kasadaki kayıtlarla karşılaştırır. Siparişleri, tahsilatları ya da iadeleri değiştirmez.') },
@@ -77,6 +78,24 @@ export const PART_F_TOURS: TourDef[] = [
       { target: PAKET_NAV, title: tx('Paket ve QR'), text: tx('Teslimat ayarları seçili şube içindir. Şubeyi sağ üstten değiştirin.') },
       { target: anchor('f-teslimat-sube-kurallari'), optional: true, title: tx('Şube kuralları'), text: tx('Telefon siparişi, teslim saati seçimi, paket çıktısı ve kendi kuryeye atamayı açın; en az sepet ve uyarı süresini girip kaydedin.') },
       { target: anchor('f-teslimat-baglantilar'), optional: true, title: tx('Bağlantılar'), text: tx('Her platformu ya da kurye servisini açıp şube kodunu ve erişim anahtarını kaydedin, ürün eşleştirmelerini yapın ve Bağlantıyı sına ile deneyin.') },
+    ],
+  },
+  {
+    key: 'f-paket-teslimat-bolgeleri', path: `${PAKET}bolgeler`, title: tx('Teslimat bölgeleri'), section: tx('POS ayarları'),
+    permission: 'POS_MANAGE',
+    summary: tx('Mahalleye göre teslimat ücreti ve en az sepet.'),
+    steps: [
+      { target: PAKET_NAV, title: tx('Teslimat bölgeleri'), text: tx('Bölgeler seçili şube içindir. Şubeyi sağ üstten değiştirin.') },
+      { target: anchor('f-teslimat-bolgeleri'), optional: true, title: tx('Bölge ekleyin'), text: tx('Bölgeye ad verip mahallelerini yazın, teslimat ücretini ve en az sepeti girin. İlk açık bölgeden sonra yalnız listedeki mahallelere telefon siparişi alınır.') },
+    ],
+  },
+  {
+    key: 'f-paket-kurye-raporu', path: `${PAKET}kuryeler`, title: tx('Kurye raporu'), section: tx('Raporlar'),
+    permission: 'POS_MANAGE',
+    summary: tx('Kurye başına teslim edilen paket, nakit, kart ve ortalama süre.'),
+    steps: [
+      { target: PAKET_NAV, title: tx('Kurye raporu'), text: tx('Rapor seçili şube içindir. Şubeyi sağ üstten değiştirin.') },
+      { target: anchor('f-kurye-raporu'), optional: true, title: tx('Kurye ve gün seçin'), text: tx('Tek kuryeyi ya da hepsini, en çok 92 günlük aralıkla görün. Altta teslim edilen paketler tek tek listelenir.') },
     ],
   },
   {

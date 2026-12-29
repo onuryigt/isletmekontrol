@@ -1,3 +1,4 @@
+import { currentLanguage, setLanguage, t } from '../../../i18n';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Connection } from './Settings';
@@ -12,7 +13,7 @@ function mount(overrides: Partial<Platform> = {}, bridgeMode = true) {
   const save = vi.fn();
   const api = { get: vi.fn(), post: vi.fn() };
   render(<Connection p={p} c={c} save={save} api={api} />);
-  fireEvent.click(screen.getByText('Kanal'));
+  fireEvent.click(screen.getByText(t('Kanal')));
   return { save, api };
 }
 const watch = 'Kasa kapalıyken sunucuda takip et';
@@ -115,5 +116,76 @@ describe('Şubede kanal bazlı sunucu takibi', () => {
     expect(list.queryByRole('link')).toBeNull();
     expect(save).not.toHaveBeenCalled();
     expect(api.post).not.toHaveBeenCalled();
+  });
+});
+
+describe('Dönem komisyonu', () => {
+  const commission = { rateBp: null, history: [{ from: '2027-04-01', rateBp: 0, byName: 'Deniz' }] };
+  it('bugünkü oranı ve geçmişteki sıfırı seçilen dilde biçimlendirir', async () => {
+    const previous = currentLanguage();
+    try {
+      await setLanguage('en', { remember: false });
+      mount({ commission: { ...commission, rateBp: 1275 } });
+      expect(screen.getByText(/· 12\.75%$/)).toBeVisible();
+      expect(screen.getByText(/· 0% · Deniz/)).toBeInTheDocument();
+    } finally {
+      await setLanguage(previous, { remember: false });
+    }
+  });
+  it.each([true, false])('başarısız işlem taslağı korur, başarı sonrası aynı dönem tekrar gönderilmez (bilinmiyor: %s)', async missing => {
+    const { save } = mount({ commission });
+    save.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const rate = screen.getByLabelText('Yeni komisyon (%)');
+    const date = screen.getByLabelText('Başlangıç tarihi');
+    const unknown = screen.getByLabelText('Oranı bilinmiyor olarak işaretle');
+    const button = screen.getByText('Komisyonu kaydet');
+    fireEvent.change(rate, { target: { value: '12,75' } });
+    fireEvent.change(date, { target: { value: '2027-04-02' } });
+    if (missing) fireEvent.click(unknown);
+    await act(async () => { fireEvent.click(button); });
+    expect(rate).toHaveValue('12,75');
+    expect(date).toHaveValue('2027-04-02');
+    expect((unknown as HTMLInputElement).checked).toBe(missing);
+    await act(async () => { fireEvent.click(button); });
+    expect(unknown).not.toBeChecked();
+    expect(rate).toBeEnabled();
+    expect(rate).toHaveValue('');
+    expect(date).toHaveValue('');
+    await act(async () => { fireEvent.click(button); });
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it('bağlantıyı kaydetmek oranı değiştirmez', () => {
+    const { save } = mount({ commission });
+    expect(screen.getByText(/Bugünkü komisyon · Oran girilmedi/)).toBeVisible();
+    expect(screen.getByText('01.04.2027 · %0 · Deniz')).toBeInTheDocument();
+    submit();
+    expect(save.mock.calls[0][1]).not.toHaveProperty('commissionBp');
+  });
+  it('eski sunucuda önceki ayarı korur', () => {
+    const { save } = mount({ commissionBp: 1234 });
+    submit();
+    expect(save.mock.calls[0][1].commissionBp).toBe(1234);
+    expect(screen.queryByText('Komisyonu kaydet')).toBeNull();
+  });
+  it.each([['12,75', 1275], ['0', 0], ['100.00', 10000]])('%s oranını tarihle ayrı gönderir', async (value, rateBp) => {
+    const { save } = mount({ commission });
+    fireEvent.change(screen.getByLabelText('Yeni komisyon (%)'), { target: { value } });
+    fireEvent.change(screen.getByLabelText('Başlangıç tarihi'), { target: { value: '2027-03-01' } });
+    const button = screen.getByText('Komisyonu kaydet');
+    await act(async () => { fireEvent.click(button); fireEvent.click(button); });
+    expect(save.mock.calls).toEqual([['/commission', { platform: 'GETIR', from: '2027-03-01', rateBp }]]);
+  });
+  it('boş ve geçersiz değerleri sıfıra çevirmez, yalnız açık seçimle oranı kaldırır', async () => {
+    const { save } = mount({ commission });
+    const button = screen.getByText('Komisyonu kaydet');
+    for (const value of ['', ' ', '-1', '100,01', '1.234', '1e1']) {
+      fireEvent.change(screen.getByLabelText('Yeni komisyon (%)'), { target: { value } });
+      fireEvent.click(button);
+    }
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText('Oranı bilinmiyor olarak işaretle'));
+    await act(async () => { fireEvent.click(button); });
+    expect(save.mock.calls).toEqual([['/commission', { platform: 'GETIR', rateBp: null }]]);
   });
 });

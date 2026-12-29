@@ -1,3 +1,4 @@
+import { useItemCurrency } from './itemCurrency';
 /**
  * Seçenek penceresi: seçim grubu olan ürüne dokununca açılır.
  *
@@ -64,6 +65,7 @@ export interface OptionDialogProps {
   item: SaleItem;
   groups: GroupMap;
   notePresets: { id: string; text: string }[];
+  notePlaceholder?: string;
   /** add: yeni kalem; edit: adisyondaki kalemin seçimi ve adedi. */
   mode: 'add' | 'edit';
   initial?: { selection?: OptionSelection; note?: string | null; quantity?: number };
@@ -140,7 +142,8 @@ interface UnitDraft {
   note: string;
 }
 
-export function OptionDialog({ deliveryWeight, item, groups, notePresets, mode, initial, lastChoice, busy, error, keepOpen, onKeepOpen, flash, onClose, onSubmit }: OptionDialogProps) {
+export function OptionDialog({ deliveryWeight, item, groups, notePresets, notePlaceholder, mode, initial, lastChoice, busy, error, keepOpen, onKeepOpen, flash, onClose, onSubmit }: OptionDialogProps) {
+  const currency = useItemCurrency();
   const ds = useDs();
   const ring = useFocusRing();
   const theme = useTheme();
@@ -302,7 +305,7 @@ export function OptionDialog({ deliveryWeight, item, groups, notePresets, mode, 
     setTimeout(() => tabRefs.current[k]?.focus(), 0);
   };
 
-  const primary = `${mode === 'edit' ? 'Kaydet' : 'Ekle'} · ${fmtMoney(total)}`;
+  const primary = `${mode === 'edit' ? 'Kaydet' : 'Ekle'} · ${fmtMoney(total, currency)}`;
 
   return (
     <Dialog
@@ -413,7 +416,7 @@ export function OptionDialog({ deliveryWeight, item, groups, notePresets, mode, 
         <LiveText text={announce} />
         {!gs.length && <Typography sx={{ color: ds.ink2 }}>Bu ürünün seçimi yok.</Typography>}
         <Box sx={{ bgcolor: ds.surface, border: `1px solid ${ds.line}`, borderRadius: '12px', p: 1.5 }}>
-          <NoteField value={note} onChange={setNote} presets={notePresets} />
+          <NoteField placeholder={notePlaceholder} value={note} onChange={setNote} presets={notePresets} />
         </Box>
       </DialogContent>
       <SelectionFooter
@@ -499,6 +502,7 @@ export function SelectionFooter({
   /** POS-2b: "Eklemeden sonra açık kalsın" anahtarı (terminalde hatırlanır). */
   keepOpen?: { checked: boolean; onChange(on: boolean): void };
 }) {
+  const currency = useItemCurrency();
   const ds = useDs();
   const ring = useFocusRing();
   const helperId = useId();
@@ -513,7 +517,7 @@ export function SelectionFooter({
         {quantity !== undefined && <QtyStepper label="Adet" value={quantity} onChange={onQuantity} min={1} max={99} />}
         <Box sx={{ flex: 1, minWidth: 120 }}>
           <Typography variant="caption" sx={{ color: ds.ink3, display: 'block' }}>
-            Birim {fmtMoney(unitPrice)}
+            Birim {fmtMoney(unitPrice, currency)}
           </Typography>
           {helper && (
             <Typography id={helperId} variant="body2" role="status" sx={{ color: emphasizeHelper ? ds.crit : ds.warn, fontWeight: 600 }}>

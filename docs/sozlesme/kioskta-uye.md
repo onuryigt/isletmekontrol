@@ -144,6 +144,8 @@ Yanıta `loyalty` eklenir; `total` üyenin kampanyalarıyla hesaplanır, puan d�
 | `409` | `POS_KIOSK_LOYALTY_CHANGED` | Bakiye ya da tutar değişti; varsa `maxAmount` ya da `reason`. **Sipariş yazılmadı**: hesabı yenileyip yeniden gönderin |
 | `400` | (kodsuz) | `member` olmadan `loyaltyAmount` ya da `loyaltyLine` gönderildi; ya da masa QR'ından üye alanı geldi |
 
+**Ekran kuralı:** müşterinin görmediği tutar gönderilmez. Sepet, ödül ya da hesaplanan tutar değişince puan seçimi kalkar ve yeniden istenir. Yazılıp uygulanmamış tutar varken sipariş gönderilmez.
+
 ## 6. Bu sözleşmede olmayanlar
 
 - Kioskta yeni üye kaydı yoktur; üye kasada ya da mobil uygulamada açılır.

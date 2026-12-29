@@ -280,6 +280,8 @@ export class HubMirror {
     const p = parseBroadcast(raw);
     if (!p.ok) return { applied: false, needFull: this.wantFull };
     const b: StateBroadcast = p.value;
+    // Gecikmiş tam yayın, aynı açılıştaki daha yeni bekleyen işlemleri silemez.
+    if (b.boot === this.boot && b.version < this.version) return { applied: false, needFull: this.wantFull };
     if (b.full) {
       this.tickets = new Map(b.tickets.map((t) => [t.id, t]));
       this.boot = b.boot;

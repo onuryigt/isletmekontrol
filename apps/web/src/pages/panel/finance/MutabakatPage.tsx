@@ -63,7 +63,8 @@ import {
 } from '../../../lib/partyRelations';
 import { useSession } from '../../../lib/session';
 import { DayField, ExportButtons } from './common';
-import { DisputeTable, ResolveDialog } from './PartyDisputesTab';
+import { ResolveDialog } from './disputeDialogs';
+import { DisputeTable } from './PartyDisputesTab';
 import { PromiseTable } from './PartyPromisesTab';
 import type { InvoiceDispute } from '../../../lib/partyRelations';
 import { t as translate, tx } from '../../../i18n';

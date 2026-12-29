@@ -221,6 +221,8 @@ Uygulamada kesinleşenler:
   `POST /pos/print/requests { clientRequestId, kind, ticketId?, printerId?, message?, tableId? }`.
   Çevrimdışı kuyruk aynı isteği aynı `clientRequestId` ile yeniden yollar; sunucu
   ikinci kez iş açmaz, ilk işi döndürür.
+  Ödeme fişi (`kind: PAYMENT_RECEIPT`, `paymentId`) ayrıca ödemeye göre tekildir:
+  `docs/sozlesme/odeme-dugmesi.md` §4.
 - Çevrimdışı kuyruğun arayüzde göstereceği durum: istek kuyrukta ("gönderilmedi"),
   sunucuda iş açıldı (`PENDING`), basıldı (`PRINTED`), hata (`FAILED` + kod).
   Bunun için `GET /pos/print/requests/:clientRequestId` işin güncel durumunu döner

@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { cihazBasinaMenu, menuKutulariniBosalt } from '../cihazMenusu';
 import { ITEM_CAY, ITEM_TOST, type Json } from '../offlineTestKit';
-import { ayir, bekle, bekleyeniAc, IKINCI, karar, kes, kesinKayit, nakitPenceresi, odemeler, onayla, ozet, type Sahne, sahne, tutarYaz, UCUNCU, uyarilar } from '../twoTillTestKit';
+import { anaKasayaBaglananaKadar, ayir, bekle, bekleyeniAc, IKINCI, karar, kes, kesinKayit, nakitPenceresi, odemeler, onayla, ozet, type Sahne, sahne, tutarYaz, UCUNCU, uyarilar } from '../twoTillTestKit';
 
 vi.mock('../../../lib/posTerminal', async (asil) => cihazBasinaMenu(await asil<Record<string, unknown>>()));
 vi.setConfig({ testTimeout: 120_000 });
@@ -25,8 +25,7 @@ async function ac(ek: Json): Promise<string> {
   const t = s.srv.tickets.get(id)!;
   s.srv.tickets.set(id, { ...t, ...ek, version: t.version + 1 } as never);
   await bekleyeniAc(s.ikinci!, `₺${((ek.total ?? 7500) / 100).toFixed(2).replace('.', ',')}`);
-  await kes(s);
-  await bekle(1_000);
+  await anaKasayaBaglananaKadar(() => kes(s));
   return id;
 }
 const INDIRIM = { total: 6500, remaining: 6500, discount: { amount: 1000, type: 'AMOUNT', value: 1000, reason: null } };

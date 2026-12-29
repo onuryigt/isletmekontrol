@@ -96,11 +96,51 @@ describe('Şubeye özel ürün sırası', () => {
     expect(actions).toEqual(['set', 'set', 'set', 'cleared', 'cleared']);
   });
 
+  it('favori şubede ayrı seçilir; öteki şube ve katalog değişmez, merkezle aynı seçim ayrı kayıt tutmaz', async () => {
+    const FAV = '/pos-admin/branch-favorites';
+    const stars = async (branchId = k.A.branchId) => (await api().get('/pos/menu/preview').query({ branchId }).expect(200)).body.items.filter((i: any) => i.favorite).map((i: any) => nameOf(i.id)).join(' ');
+    const star = async (item: string, favorite: boolean, branchId = k.A.branchId) => (await api().put(FAV).send({ branchId, itemId: id[item], favorite }).expect(200)).body.favorites;
+    await api().patch(`/pos/menu/items/${id.a}`).send({ favorite: true }).expect(200);
+    expect([await stars(), await stars(second)]).toEqual(['a', 'a']);
+    const before = (await k.W().get('/pos/menu/terminal').expect(200)).body.version;
+
+    expect(await star('a', false)).toEqual([{ itemId: id.a, favorite: false }]);
+    expect(await star('b', true)).toEqual(expect.arrayContaining([{ itemId: id.a, favorite: false }, { itemId: id.b, favorite: true }]));
+    expect([await stars(), await stars(second)]).toEqual(['b', 'a']);
+    const pack = (await k.W().get('/pos/menu/terminal').expect(200)).body;
+    expect(pack.items.filter((i: any) => i.favorite).map((i: any) => nameOf(i.id))).toEqual(['b']);
+    expect(pack.version).not.toBe(before);
+    const menu = (await api().get('/pos/menu').query({ businessId: k.A.businessId }).expect(200)).body;
+    expect(menu.branchFavorites).toBe(true);
+    expect(menu.items.filter((i: any) => i.favorite).map((i: any) => i.id)).toEqual([id.a]);
+
+    // Şube fiyatı silinince favori seçimi durur.
+    await api().put('/pos/menu/branch-matrix').send({ businessId: k.A.businessId, cells: [{ itemId: id.b, branchId: k.A.branchId, price: 900, was: null }] }).expect(200);
+    await api().put('/pos/menu/branch-matrix').send({ businessId: k.A.businessId, cells: [{ itemId: id.b, branchId: k.A.branchId, price: null, was: 900 }] }).expect(200);
+    expect(await stars()).toBe('b');
+
+    const copy = (await api().post(`/branches/${k.A.branchId}/copy`).send({ name: 'Favorili kopya' }).expect(201)).body;
+    expect(copy.copied.favorites).toBe(2);
+    expect(await stars(copy.branch.id)).toBe('b');
+
+    // Aynı anda basılan iki istek tek kayıttır; merkezle aynı seçim kaydı kaldırır, sonra merkezi izler.
+    await Promise.all([star('b', true), star('b', true)]);
+    expect(await star('b', false)).toEqual([{ itemId: id.a, favorite: false }]);
+    expect(await star('a', true)).toEqual([]);
+    await api().patch(`/pos/menu/items/${id.a}`).send({ favorite: false }).expect(200);
+    expect(await stars()).toBe('');
+    expect((await api().get(FAV).query({ branchId: k.A.branchId }).expect(200)).body).toEqual({ favorites: [] });
+    await api().put(FAV).send({ branchId: k.A.branchId, itemId: '00000000-0000-4000-8000-000000000000', favorite: true }).expect(404);
+    await api().put(FAV).send({ branchId: k.A.branchId, itemId: id.a }).expect(400);
+  });
+
   it('yabancı hesap okuyamaz, yazamaz', async () => {
     const B = await signup(k.app, 'Yabancı Kafe');
     const other = k.kit.api(B, B);
     await other.put('/modules/POS').send({ enabled: true }).expect(200);
     await other.get(URL).query({ branchId: k.A.branchId }).expect(404);
     await other.put(URL).send({ branchId: k.A.branchId, categoryId: hot, itemIds: [] }).expect(404);
+    await other.get('/pos-admin/branch-favorites').query({ branchId: k.A.branchId }).expect(404);
+    await other.put('/pos-admin/branch-favorites').send({ branchId: k.A.branchId, itemId: id.a, favorite: true }).expect(404);
   });
 });

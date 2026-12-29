@@ -32,20 +32,23 @@ import {
   discountPreview,
   earnPreview,
   LOYALTY_INVALIDATE,
+  pctOfBp,
   type LoyaltyMember,
   type LoyaltyProgram,
   type LoyaltyTx,
+  type MemberTier,
   stampProgress,
+  useLoyaltyMembers,
   useLoyaltyScope,
 } from '../../../lib/loyalty';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSharedBranch } from '../../../lib/sharedBranch';
 import { t } from '../../../i18n';
 
-/** Kişinin sadakat ekranlarında seçebildiği işletme ve şube; seçim ekranlar arasında korunur. */
-export function useLoyaltyUnits() {
-  const scope = useLoyaltyScope();
-  const branches = useMemo(() => (scope.data?.items ?? []).map((b) => ({ id: b.branchId, name: b.branchName, businessId: b.businessId, businessName: b.businessName, canManage: b.canManage })), [scope.data]);
+/** Kişinin sadakat ekranlarında seçebildiği işletme ve şube; seçim ekranlar arasında korunur. `app`: müşteri uygulaması sayfası. */
+export function useLoyaltyUnits(app = false) {
+  const scope = useLoyaltyScope(true, app);
+  const branches = useMemo(() => (scope.data?.items ?? []).map((b) => ({ id: b.branchId, name: b.branchName, businessId: b.businessId, businessName: b.businessName, canManage: b.canManage, ownProgram: b.ownProgram ?? null })), [scope.data]);
   const [branchId, setBranchId] = useSharedBranch(scope.data ? branches : undefined);
   const businesses = scope.data?.businesses ?? [];
   const [picked, setPicked] = useState('');
@@ -173,13 +176,37 @@ export function MemberCreateDialog({
   );
 }
 
+/**
+ * Üyenin seçili şubede geçerli bakiyesi. Şube ortak programdan ayrılmışsa
+ * bakiye o şubenindir; ortak bakiyeyle işlem yaptırmak yanlış olur, bu yüzden
+ * şubeninki gelene kadar `undefined` döner.
+ */
+export function useMemberAt<T extends LoyaltyMember>(member: T | undefined, branch: { id: string; ownProgram: { name: string; active: boolean } | null } | undefined) {
+  const own = branch?.ownProgram ?? null;
+  const q = useLoyaltyMembers({ businessId: member?.businessId, q: member?.code, branchId: branch?.id, limit: 10 }, !!member && !!own);
+  if (!member || !own) return { member, own, error: null };
+  const at = q.isPlaceholderData ? undefined : q.data?.items.find((x) => x.id === member.id);
+  return { member: at && { ...member, balance: at.balance, available: at.available, expiresAt: at.expiresAt }, own, error: q.error };
+}
+
+/** "Kademe: Dost (%3)…" satırı. */
+export function TierLine({ tier }: { tier: MemberTier | null | undefined }) {
+  if (!tier) return null;
+  return (
+    <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+      {t('Kademe: {ad} ({oran})', { ad: tier.name, oran: pctOfBp(tier.rateBp) })}
+      {tier.next && ` · ${t('{ad} kademesine {tutar} kaldı', { ad: tier.next.name, tutar: fmtMoney(tier.next.left) })}`}
+    </Typography>
+  );
+}
+
 type OpResult = { member: LoyaltyMember; transaction: LoyaltyTx; discount?: number | null };
 
 /**
  * Puan ver ve ödül kullan. Ödül, müşteriye giden SMS koduyla ya da üye
  * kartındaki kodla doğrulanır; SMS kapalıysa yalnızca kart kodu.
  */
-export function OperatePanel({ member, program, branchId, smsEnabled, onDone }: { member: LoyaltyMember; program: LoyaltyProgram; branchId: string; smsEnabled: boolean; onDone?(r: OpResult): void }) {
+export function OperatePanel({ member, program, branchId, smsEnabled, ownRules = false, onDone }: { member: LoyaltyMember; program: LoyaltyProgram; branchId: string; smsEnabled: boolean; /** Oran kademeden ya da şubenin kendi programından gelir: ortak programın oranıyla tahmin gösterilmez. */ ownRules?: boolean; onDone?(r: OpResult): void }) {
   const [mode, setMode] = useState<'earn' | 'redeem'>('earn');
   const [amount, setAmount] = useState('');
   const [points, setPoints] = useState('');
@@ -274,7 +301,7 @@ export function OperatePanel({ member, program, branchId, smsEnabled, onDone }: 
             label={t('Alışveriş tutarı (TL)')}
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            helperText={amountK ? (program.type === 'DISCOUNT' ? t('Ziyaret olarak sayılır.') : t('Kazanılacak: {miktar}', { miktar: program.type === 'STAMP' ? t('{n} damga', { n: earnPreview(program, amountK) }) : fmtMoney(earnPreview(program, amountK)) })) : program.minSpend ? t('En az {fmtMoney} harcamada geçerli.', { fmtMoney: fmtMoney(program.minSpend) }) : undefined}
+            helperText={ownRules && program.type !== 'DISCOUNT' ? t('Miktar kaydedince, bu şubede geçerli kurala göre hesaplanır.') : amountK ? (program.type === 'DISCOUNT' ? t('Ziyaret olarak sayılır.') : t('Kazanılacak: {miktar}', { miktar: program.type === 'STAMP' ? t('{n} damga', { n: earnPreview(program, amountK) }) : fmtMoney(earnPreview(program, amountK)) })) : program.minSpend ? t('En az {fmtMoney} harcamada geçerli.', { fmtMoney: fmtMoney(program.minSpend) }) : undefined}
             slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }}
           />
           <Button variant="contained" onClick={doEarn} disabled={busy}>
@@ -282,7 +309,7 @@ export function OperatePanel({ member, program, branchId, smsEnabled, onDone }: 
           </Button>
         </>
       ) : !canRedeem ? (
-        <Alert severity="info">{program.type === 'STAMP' ? t('Ödül için {n} damga gerekir.', { n: program.stampThreshold }) : t('Kullanılabilir puan yok.')}</Alert>
+        <Alert severity="info">{program.type === 'STAMP' && ownRules ? t('Ödül için damga yetmiyor.') : program.type === 'STAMP' ? t('Ödül için {n} damga gerekir.', { n: program.stampThreshold }) : t('Kullanılabilir puan yok.')}</Alert>
       ) : (
         <>
           {program.type === 'POINTS' && (
@@ -302,7 +329,7 @@ export function OperatePanel({ member, program, branchId, smsEnabled, onDone }: 
               label={t('Alışveriş tutarı (TL)')}
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              helperText={amountK ? t('İndirim: {fmtMoney}', { fmtMoney: fmtMoney(discountPreview(program, amountK)) }) : t('%{v} indirim{v2}', { v: program.discountRateBp / 100, v2: program.discountCap ? `, en çok ${fmtMoney(program.discountCap)}` : '' })}
+              helperText={ownRules ? t('Miktar kaydedince, bu şubede geçerli kurala göre hesaplanır.') : amountK ? t('İndirim: {fmtMoney}', { fmtMoney: fmtMoney(discountPreview(program, amountK)) }) : t('%{v} indirim{v2}', { v: program.discountRateBp / 100, v2: program.discountCap ? `, en çok ${fmtMoney(program.discountCap)}` : '' })}
               slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }}
             />
           )}

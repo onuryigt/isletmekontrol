@@ -20,6 +20,8 @@ interface Draft {
 }
 
 export interface SafePostOptions {
+  /** Süre dolduğunda yanıt kayıp sayılır, aynı kimlikle yeniden denenir. */
+  timeoutMs?: number;
   /** Pencere tek kayıt içindir: kayıttan sonra dosya yüklenemezse yeniden kaydetmek aynı kaydı bulur. */
   keepAfterSuccess?: boolean;
   /** Sayfa kapansa da sürecek taslak için: istek gitmeden kimlik, kesin rette `null` bildirilir. */
@@ -47,7 +49,7 @@ function unknownField(err: ApiError): boolean {
   return err.status === 400 && [raw].flat().some((m) => typeof m === 'string' && /clientRequestId should not exist/.test(m));
 }
 
-export function createSafePost({ keepAfterSuccess = false, onHold }: SafePostOptions = {}) {
+export function createSafePost({ keepAfterSuccess = false, onHold, timeoutMs }: SafePostOptions = {}) {
   let draft: Draft | null = null;
   let pending: { api: Pick<Api, 'post'>; path: string; content: string; result: Promise<unknown> } | null = null;
 
@@ -58,8 +60,11 @@ export function createSafePost({ keepAfterSuccess = false, onHold }: SafePostOpt
     const sent = draft;
     sent.content = content;
     onHold?.(sent.id);
+    const controller = timeoutMs && typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
     try {
-      const saved = await api.post<T>(path, { ...body, clientRequestId: sent.id });
+      const payload = { ...body, clientRequestId: sent.id };
+      const saved = controller ? await api.post<T>(path, payload, { signal: controller.signal }) : await api.post<T>(path, payload);
       // Bu uçların tümü kayıt nesnesi döner. Boş yanıt yazılmadığını kanıtlamaz.
       if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new ApiError(0, t('Sunucudan yanıt alınamadı.'));
       sent.uncertain = false;
@@ -84,6 +89,8 @@ export function createSafePost({ keepAfterSuccess = false, onHold }: SafePostOpt
       }
       // Yetki ve doğrulama hatası ilk isteğin yazılmadığını kanıtlamaz: belirsiz taslağın kimliği korunur.
       throw err;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -104,8 +111,9 @@ export function createSafePost({ keepAfterSuccess = false, onHold }: SafePostOpt
       draft = { id, path, content: '', held: true, uncertain: true };
     },
 
-    async post<T>(api: Pick<Api, 'post'>, path: string, body: object): Promise<T> {
-      const content = JSON.stringify(body);
+    // Onay alanları sunucuya gider fakat stok hareketinin kimliğini değiştirmez.
+    async post<T>(api: Pick<Api, 'post'>, path: string, body: object, identity: object = body): Promise<T> {
+      const content = JSON.stringify(identity);
       if (pending) {
         if (pending.api === api && pending.path === path && pending.content === content) return pending.result as Promise<T>;
         throw new ApiError(409, t('Önceki kayıt sürüyor. Sonucunu bekleyin.'), 'REQUEST_PENDING');
@@ -126,7 +134,8 @@ export type SafePost = ReturnType<typeof createSafePost>;
 /** Formun ömrü boyunca aynı taslak. */
 export function useSafePost(options: SafePostOptions = {}): SafePost {
   const keepAfterSuccess = !!options.keepAfterSuccess;
+  const { timeoutMs } = options;
   const hold = useRef(options.onHold);
   hold.current = options.onHold;
-  return useMemo(() => createSafePost({ keepAfterSuccess, onHold: (id) => hold.current?.(id) }), [keepAfterSuccess]);
+  return useMemo(() => createSafePost({ keepAfterSuccess, timeoutMs, onHold: (id) => hold.current?.(id) }), [keepAfterSuccess, timeoutMs]);
 }

@@ -8,6 +8,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { fmtMoney } from './format';
 import { useSession } from './session';
 import { numberFormat, t as translate, tx } from '../i18n';
+import { readQuantity } from './numberInput';
 
 // ---------------------------------------------------------------------------
 // Tipler
@@ -93,10 +94,15 @@ export interface NamedItem {
   productCount?: number;
   wasteCount?: number;
   builtin?: boolean;
+  /** Kademeli stok grubu: üst grup ve altındakilerle birlikte ürün sayısı. */
+  parentId?: string | null;
+  totalProductCount?: number;
 }
 
 export interface NamedList {
   canManage: boolean;
+  /** En çok basamak; yoksa sunucu üst grubu bilmez. */
+  maxDepth?: number;
   items: NamedItem[];
 }
 
@@ -114,8 +120,16 @@ export interface Product {
   maxLevel: number | null;
   /** Parti ve son kullanma takibi. */
   trackLots?: boolean;
+  /** Raf ömrü ve sınırlar; alan hiç gelmezse sunucu bilmez. */
+  shelfLifeDays?: number | null;
+  minShipDays?: number | null;
+  expiryWarnDays?: number | null;
+  priceDeviationPct?: number | null;
   /** Şubeler merkezden ya da depodan talep edebilir. */
   requestable?: boolean;
+  /** Şubeye giden malın stok birimi başına fiyatı (kuruş, küsuratlı) ve indirimi; alan hiç gelmezse sunucu bilmez. */
+  branchPrice?: number | null;
+  branchDiscountBp?: number | null;
   listPrice: number | null;
   lastCost: number | null;
   lastCostAt: string | null;
@@ -135,12 +149,21 @@ export interface ProductRow extends Product {
   critical: boolean;
 }
 
+/** Kritik seviyesi girilen ve eksik ürün sayıları; yoksa sunucu eskidir. "Yalnız kritik" süzgecinden etkilenmez. */
+export interface LevelCoverage {
+  levelProductCount?: number;
+  levelTrackedCount?: number;
+  levelMissingCount?: number;
+}
+
 export interface ProductList {
   items: ProductRow[];
   truncated: boolean;
-  categories: { id: string; name: string }[];
+  categories: { id: string; name: string; parentId?: string | null }[];
   branches: { id: string; name: string }[];
-  total: { count: number; criticalCount: number; stockValue: number; unpricedCount: number; archivedCount: number };
+  /** Toplu talep izninde en çok kart; yoksa sunucu bilmez. */
+  bulkMax?: number;
+  total: { count: number; criticalCount: number; stockValue: number; unpricedCount: number; archivedCount: number } & LevelCoverage;
   canManage: boolean;
 }
 
@@ -201,6 +224,9 @@ export interface LevelRow {
   hasLevel: boolean;
   criticalBranchIds: string[];
   critical: boolean;
+  /** Yoksa sunucu eskidir. */
+  levelTracked?: boolean;
+  levelMissing?: boolean;
 }
 
 export interface LevelStatus {
@@ -209,10 +235,12 @@ export interface LevelStatus {
   branches: { id: string; name: string; canAdjust: boolean }[];
   warehouses: { id: string; name: string; branchId: string; branchName: string; isSales: boolean }[];
   shownWarehouseIds: string[];
-  categories: { id: string; name: string }[];
+  categories: { id: string; name: string; parentId?: string | null }[];
+  /** Üst grubun değeri altındakileri kapsar; satırlar birbirine eklenmez. */
+  categoryTotals?: { id: string; name: string; parentId: string | null; depth: number; count: number; criticalCount: number; stockValue: number | null; unpricedCount: number }[];
   items: LevelRow[];
   truncated: boolean;
-  total: { count: number; criticalCount: number; zeroCount: number; negativeCount: number; stockValue: number; unpricedCount: number };
+  total: { count: number; criticalCount: number; zeroCount: number; negativeCount: number; stockValue: number; unpricedCount: number } & LevelCoverage;
 }
 
 export interface Movement {
@@ -380,14 +408,22 @@ export interface WasteList {
   seesCost: boolean;
 }
 
-export interface StockOverview {
+/** Kritik ürünün kaç gün yeteceği; gün bilinmiyorsa `state` nedenini söyler. */
+export interface StockOutlook {
+  state: 'DAYS' | 'OUT' | 'NO_USE' | 'SHORT_HISTORY' | 'SALES_NOT_DEDUCTED' | 'PRODUCTION' | 'TRANSFER';
+  daysLeft: number | null;
+  dailyUse: number | null;
+  historyDays: number;
+}
+
+export interface StockOverview extends LevelCoverage {
   branches: { id: string; name: string; stockValue: number }[];
   productCount: number;
   warehouseCount: number;
   stockValue: number;
   unpricedCount: number;
   criticalCount: number;
-  critical: { productId: string; name: string; code: string; branchId: string; branchName: string; quantity: number; criticalLevel: number; unit: string }[];
+  critical: { productId: string; name: string; code: string; branchId: string; branchName: string; quantity: number; criticalLevel: number; unit: string; /** Eski sunucuda yoktur; hesaplanamadıysa `null`. */ outlook?: StockOutlook | null }[];
   recentMovements: Movement[];
   wasteWeek: { from: string; to: string; count: number; cost: number; previousCount: number; previousCost: number; byReason: { reasonId: string; name: string; count: number; cost: number }[] };
   entryMonth: { from: string; to: string; count: number; total: number };
@@ -434,14 +470,9 @@ export function showQty(quantity: number, unit: UnitRef, displayUnit?: UnitRef |
   return `${fmtQty(u === unit ? quantity : convertQty(quantity, unit, u))} ${u.abbreviation}`;
 }
 
-/** "12,5" ya da "1.250,75" → sayı. Boş, geçersiz ya da eksi ise null. */
+/** "12,5" ya da "1.250,75" → sayı. Boş, geçersiz, eksi ya da belirsiz ("1.500") ise null. */
 export function parseQty(text: string): number | null {
-  let s = text.trim().replace(/\s/g, '');
-  if (!s) return null;
-  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
-  if (!/^\d+(\.\d{1,4})?$/.test(s)) return null;
-  const n = Number(s);
-  return Number.isFinite(n) ? n : null;
+  return readQuantity(text);
 }
 
 /** Sayıyı giriş kutusu metnine çevirir: 12.5 → "12,5". */

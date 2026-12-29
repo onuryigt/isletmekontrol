@@ -101,6 +101,19 @@ async function openReceive(routes: Record<string, unknown>) {
 }
 
 describe('satır satır teslim alma', () => {
+  it('transfer ayrıntısında kuruş altı birim fiyatı yuvarlamaz', async () => {
+    const user = userEvent.setup();
+    const transfer = inTransit();
+    transfer.lines[0].exactUnitPrice = 1000.000001;
+    renderApp(`/panel/stok/transfer?sube=${BRANCH_ID}`, {
+      ...signedIn,
+      routes: { ...baseRoutes(stockAccess()), 'GET /stock/transfers': list([row]), 'GET /stock/transfers/t-1': transfer },
+    });
+    await user.click(await screen.findByText('TRF-20261212-001'));
+    const detail = await screen.findByRole('dialog', { name: 'Transfer TRF-20261212-001' });
+    expect(await within(detail).findByText(/10,00000001/)).toBeInTheDocument();
+  });
+
   it('eksik girilince akıbet seçilmeden gönderilmez; seçilince yalnız farklı satırlar gönderilir', async () => {
     const { user, api, dialog } = await openReceive({ 'POST /stock/transfers/t-1/receive': () => ({ ...inTransit(), status: 'RECEIVED' }) });
     const gelen = within(dialog).getByLabelText('1. satır gelen miktar');

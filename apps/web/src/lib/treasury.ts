@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { Status } from '../components/ui';
 import { FINANCE_INVALIDATE, financeQs } from './finance';
 import { LEDGER_INVALIDATE } from './ledger';
+import { readDecimal } from './numberInput';
 import { useSession } from './session';
 import { currentLocale, t as translate, tx } from '../i18n';
 
@@ -41,10 +42,8 @@ export function fmtFx(minor: number, currency: string): string {
 
 /** Kur yazımı: "32,5" ya da "32.5" → 32.5; geçersizse null. */
 export function parseRate(raw: string): number | null {
-  const t = raw.trim().replace(/\s/g, '');
-  if (!t) return null;
-  const n = Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t);
-  return Number.isFinite(n) && n > 0 && n <= 10_000 ? Math.round(n * 1_000_000) / 1_000_000 : null;
+  const n = readDecimal(raw, 9);
+  return n !== null && n > 0 && n <= 10_000 ? Math.round(n * 1_000_000) / 1_000_000 : null;
 }
 
 export interface BankAccount {

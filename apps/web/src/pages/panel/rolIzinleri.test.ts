@@ -20,7 +20,7 @@ describe('rol ekranı sunucunun izinleriyle aynıdır', () => {
     for (const role of posRolePresets) {
       for (const p of role.permissions) expect(catalog.get(p.permission), `${role.name}: ${p.permission}`).toContain(p.scope);
       const keys = role.permissions.map((p) => p.permission);
-      expect(keys.includes('POS_VIEW_ALL_TICKETS'), role.name).toBe(keys.includes('POS_SELL'));
+      for (const view of ['POS_VIEW_ALL_TICKETS', 'POS_VIEW_CLOSED_TICKETS', 'POS_VIEW_PAST_TICKETS']) expect(keys.includes(view), `${role.name} ${view}`).toBe(keys.includes('POS_SELL'));
     }
   });
 

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -174,12 +174,12 @@ describe('satış ekranı yardımcıları', () => {
   it('menü izne ve modüle göre görünür', () => {
     const group = (a: MyAccess) => navFor(a).groups.find((g) => g.label === 'Satış ekranı');
     expect(group(posAccess())?.items.map((i) => i.label)).toEqual([
-      'Satış ekranını aç', 'Kurulum ve test', 'Satış kataloğu', 'Seçenekler', 'Ödeme yöntemleri', 'Salon ve masalar',
-      'Tükenen ürünler', 'Fiyat versiyonları', 'Ayarlar ve profiller', 'Promosyonlar', 'İşlem kuralları', 'Kasa ve gün sonu', 'İşlem günlüğü', 'Onay geçmişi', 'Paket siparişler', 'Sipariş karşılaştırma', 'Teslimat ayarları', 'Kanal fiyatları',
+      'Satış ekranını aç', 'Kurulum ve test', 'Satış kataloğu', 'Ürün önerileri', 'Seçenekler', 'Ödeme yöntemleri', 'Salon ve masalar', 'Gelir merkezleri',
+      'Tükenen ürünler', 'Fiyat listeleri', 'Fiyat versiyonları', 'Ayarlar ve profiller', 'Promosyonlar', 'İşlem kuralları', 'Kasa ve gün sonu', 'Nakit sınırı', 'İşlem günlüğü', 'Onay geçmişi', 'Paket siparişler', 'Sipariş karşılaştırma', 'Yemek platformları', 'Teslimat ayarları', 'Teslimat bölgeleri', 'Kurye raporu', 'Kanal fiyatları',
       'QR ve mobil menü', 'Şikâyetler', 'Ödeme raporları', 'Personel ürün puanları', 'Personel indirimleri', "Terminaller ve PIN'ler", "PIN'im",
       'ÖKC ve satış belgeleri',
       'Yazıcılar ve mutfak ekranları', 'Mutfak istasyonları', 'Yazdırma ayarları', 'Fiş şablonları',
-      'Yazdırma kuyruğu', 'Numaratör ekranları', 'Müşteri ekranı ve slaytlar', 'Ürün etiketleri',
+      'Yazdırma kuyruğu', 'Numaratör ekranları', 'Müşteri ekranı ve slaytlar', 'Barkod etiketleri',
       'Garson zilleri', 'Mutfak raporu', 'Çekmece kaydı',
     ]);
     // Modül kapalıyken menüde yoktur; hesabı yöneten kilitli modülü görür.
@@ -275,6 +275,67 @@ describe('satış kataloğu', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('PATCH', `/pos/menu/items/${ITEM_ID}`)).toHaveLength(1));
     expect(api.find('PATCH', `/pos/menu/items/${ITEM_ID}`)[0].body).toMatchObject({ openPrice: false });
+  });
+
+  it('ürüne satış saati ve günü konur; yarım saat kaydedilmez, kapatınca kısıt kalkar', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/katalog', {
+      ...signedIn,
+      routes: routes(posAccess(), {
+        'GET /pos/menu': menu({ items: [item({ saleWindow: { from: '07:00', to: '11:00', days: [1, 2] } })] }),
+        [`PATCH /pos/menu/items/${ITEM_ID}`]: item(),
+      }),
+    });
+    const patches = () => api.find('PATCH', `/pos/menu/items/${ITEM_ID}`);
+    const open = async () => {
+      await user.click(await screen.findByRole('button', { name: 'Latte ürününü düzenle' }));
+      return within(await screen.findByRole('dialog', { name: 'Ürünü düzenle' }));
+    };
+    const save = async (d: Awaited<ReturnType<typeof open>>, n: number) => {
+      await user.click(d.getByRole('button', { name: 'Kaydet' }));
+      await waitFor(() => expect(patches()).toHaveLength(n));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ürünü düzenle' })).not.toBeInTheDocument());
+    };
+    let dialog = await open();
+    expect(dialog.getByRole('switch', { name: 'Yalnız belirli saat ve günlerde sat' })).toBeChecked();
+    expect(dialog.getByLabelText('Satış başlangıcı')).toHaveValue('07:00');
+    expect(dialog.getByRole('button', { name: 'Pazartesi' })).toHaveAttribute('aria-pressed', 'true');
+    expect(dialog.getByRole('button', { name: 'Çarşamba' })).toHaveAttribute('aria-pressed', 'false');
+    // Değişmeyen kısıt gönderilmez.
+    await save(dialog, 1);
+    expect(patches()[0].body).not.toHaveProperty('saleWindow');
+
+    dialog = await open();
+    fireEvent.change(dialog.getByLabelText('Satış bitişi'), { target: { value: '' } });
+    await user.click(dialog.getByRole('button', { name: 'Kaydet' }));
+    expect(dialog.getByText('Satış başlangıcını ve bitişini birlikte, birbirinden farklı yazın.')).toBeInTheDocument();
+    expect(patches()).toHaveLength(1);
+    fireEvent.change(dialog.getByLabelText('Satış bitişi'), { target: { value: '02:00' } });
+    await user.click(dialog.getByRole('button', { name: 'Çarşamba' }));
+    await save(dialog, 2);
+    expect(patches()[1].body.saleWindow).toEqual({ from: '07:00', to: '02:00', days: [1, 2, 3] });
+
+    dialog = await open();
+    await user.click(dialog.getByRole('switch', { name: 'Yalnız belirli saat ve günlerde sat' }));
+    await save(dialog, 3);
+    expect(patches()[2].body.saleWindow).toBeNull();
+  }, 30_000);
+
+  it('satış saati yalnız günle de konur; açık bırakılıp boş geçilemez', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/katalog', {
+      ...signedIn,
+      routes: routes(posAccess(), { 'GET /pos/menu': menu({ items: [item()] }), [`PATCH /pos/menu/items/${ITEM_ID}`]: item() }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Latte ürününü düzenle' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Ürünü düzenle' }));
+    await user.click(dialog.getByRole('switch', { name: 'Yalnız belirli saat ve günlerde sat' }));
+    await user.click(dialog.getByRole('button', { name: 'Kaydet' }));
+    expect(dialog.getByText('Satış saatini ya da en az bir günü seçin.')).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Pazar' }));
+    await user.click(dialog.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', `/pos/menu/items/${ITEM_ID}`)).toHaveLength(1));
+    expect(api.find('PATCH', `/pos/menu/items/${ITEM_ID}`)[0].body.saleWindow).toEqual({ days: [7] });
   });
 
   it('arşivdeki aynı ürün için "Arşivden geri al" sunar', async () => {

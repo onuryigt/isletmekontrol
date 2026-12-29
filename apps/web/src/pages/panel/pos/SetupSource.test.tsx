@@ -4,7 +4,7 @@ import { wallet } from './SetupWallet.fixture';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SetupSource } from './SetupSource';
+import { joinParts, SetupSource } from './SetupSource';
 
 const { post, qr } = vi.hoisted(() => ({ post: vi.fn(), qr: vi.fn() }));
 vi.mock('../../../lib/session', () => ({ useSession: () => ({ accountId: 'a', api: { post } }) }));
@@ -104,13 +104,52 @@ describe('Menü kurulumu', () => {
     await user.upload(screen.getByLabelText('QR görseli'), file);
     await screen.findByDisplayValue(url);
     expect(post).not.toHaveBeenCalled();
-    post.mockResolvedValueOnce({ text: 'Pide 270' }).mockResolvedValueOnce(draft);
+    post.mockResolvedValueOnce({ text: 'Pide 270', images: [], missing: 0 }).mockResolvedValueOnce(draft);
+    expect(screen.getByRole('checkbox')).toBeDisabled();
+    await user.click(screen.getByText('Bağlantıyı oku'));
+    expect(await screen.findByText('Menü yazısı bulundu.')).toBeVisible();
     await user.click(screen.getByRole('checkbox'));
     await user.click(screen.getByText('Taslak oluştur'));
     expect(post.mock.calls).toEqual([
       ['/pos/onboarding/b/link', { url }],
       ['/pos/onboarding/b/ai/extract', { text: 'Pide 270', requestId: expect.any(String), model: 'gpt-4.1-mini', expectedCredits: 2, consent: true }],
     ]);
+  });
+
+  it('görsel menünün bütün sayfaları parça parça okunur, okunamayan sayfa yeniden denenir', async () => {
+    const user = userEvent.setup();
+    const onDraft = vi.fn();
+    mount(<SetupSource wallet={wallet} branchId="b" enabled onDraft={onDraft} />);
+    await user.click(screen.getByText('QR veya bağlantı'));
+    await user.type(screen.getByLabelText('Herkese açık menü bağlantısı'), 'https://menu.example/manisa');
+    const pages = ['s1', 's2', 's3', 's4', 's5', 's6'];
+    const item = (name: string, category = 'Pizzalar') => ({ name, category, price: 47000, description: '' });
+    let broken = true;
+    post.mockImplementation(async (path: string, body: { images?: string[] }) => {
+      if (path.endsWith('/link')) return { text: '', images: pages, labels: ['Pizzalar', 'Pizzalar', '', '', '', ''], missing: 1 };
+      if (body.images![0] === 's3' && broken) throw new Error('kesildi');
+      return body.images![0] === 's1' ? { items: [item('Margarita'), item('Mantarlı')], warnings: [] }
+        : { items: [item('Mozzarella'), item('Margarita')], warnings: ['Fiyatı kontrol edin'] };
+    });
+    await user.click(screen.getByText('Bağlantıyı oku'));
+    expect(await screen.findAllByRole('img')).toHaveLength(6);
+    expect(screen.getByText(/1 görsel alınamadı/)).toBeVisible();
+    await user.click(screen.getByLabelText('6. sayfayı kaldır'));
+    expect(screen.getAllByRole('option')[0]).toHaveTextContent('10 kredi');
+    await user.click(screen.getByRole('checkbox'));
+    await user.click(screen.getByText('Taslak oluştur'));
+    expect(await screen.findByText('Okunanlarla devam et')).toBeVisible();
+    expect(onDraft).not.toHaveBeenCalled();
+    expect(screen.getAllByRole('img').map(i => i.getAttribute('src'))).toEqual(['s3', 's4']);
+    const sent = post.mock.calls.slice(1).map(([, body]) => body);
+    expect(sent.map(b => [b.images, b.expectedCredits])).toEqual([[['s1', 's2'], 4], [['s3', 's4'], 4], [['s5'], 2]]);
+    expect(sent.map(b => b.text)).toEqual(['1. görselin sitedeki bölümü: Pizzalar\n2. görselin sitedeki bölümü: Pizzalar', undefined, undefined]);
+    expect(new Set(sent.map(b => b.requestId)).size).toBe(3);
+    broken = false;
+    await user.click(screen.getByRole('checkbox'));
+    await user.click(screen.getByText('Taslak oluştur'));
+    await waitFor(() => expect(onDraft).toHaveBeenCalledWith(
+      [item('Margarita'), item('Mantarlı'), item('Mozzarella')], ['Fiyatı kontrol edin']));
   });
 
   it('fazla sayfa ve geçersiz URL gönderilmez, fotoğraflar onayla işlenir', async () => {
@@ -139,4 +178,13 @@ it('deneme menüsünde fotoğraf veya harici bağlantı kabul etmez', async () =
   expect(screen.queryByLabelText('Menü görselleri')).toBeNull();
   expect(screen.getByRole('textbox')).toHaveAttribute('readonly');
   expect(post).not.toHaveBeenCalled();
+});
+
+it('sayfalar birleşirken yalnız birebir aynı satır tekleşir, farklı içerikli ürün kalır', () => {
+  const pide = (description: string) => ({ category: 'Fırın', name: 'Pide', price: 27000, description });
+  const { items } = joinParts([
+    { no: 2, items: [pide('Ceviz'), pide(' peynirli ')], warnings: [] },
+    { no: 0, items: [pide('Peynirli')], warnings: [] },
+  ]);
+  expect(items).toEqual([pide('Peynirli'), pide('Ceviz')]);
 });

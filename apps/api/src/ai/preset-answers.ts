@@ -151,6 +151,7 @@ const branchNoSales: Run = async (kit, ctx) => {
   return {
     text: `${ctx.when}: ${nf(live.length)} etkin şubenin ${nf(idle.length)} tanesinde kapanan satış fişi yok.${late}${idle.length > BRANCH_ROWS ? ` Tabloda ilk ${BRANCH_ROWS} şube gösteriliyor.` : ''}`,
     table: { columns: ['Şube', 'Son satış günü'], rows: idle.slice(0, BRANCH_ROWS).map((b) => [b.branch, b.lastSale ? rangeText({ from: b.lastSale, to: b.lastSale }) : `Önceki ${LAST_SALE_DAYS} günde yok`]) },
+    rowCount: idle.length,
     sources,
     data,
   };
@@ -360,6 +361,7 @@ const staffHours: Run = async (kit, ctx) => {
   return {
     text: `${ctx.when}: ${nf(worked)} kişi toplam ${hoursText(data.activeMinutes)} çalıştı (mola hariç); planlanan ${hoursText(data.plannedMinutes)}. Çıkışı girilmemiş kayıtlar sayılmaz.${rows.length > HOURS_ROWS ? ` Tabloda ilk ${HOURS_ROWS} kişi gösteriliyor.` : ''}`,
     table: { columns: ['Kişi', 'Gün', 'Çalıştığı', 'Mola', 'Planlanan', 'Fark'], rows: rows.slice(0, HOURS_ROWS).map((x) => [x.personName, x.workedDays, hoursText(x.activeMinutes), hoursText(x.breakMinutes), hoursText(x.plannedMinutes), signedHours(x.differenceMinutes)]) },
+    rowCount: rows.length,
     sources,
     data,
   };
@@ -488,6 +490,7 @@ const customerTransactions: Run = async (kit, ctx) => {
   return {
     text: `${ctx.when}: ${nf(total)} sadakat işlemi: ${(Object.keys(counts) as (keyof typeof counts)[]).filter((k) => counts[k]).map((k) => `${nf(counts[k])} ${LOYALTY_KINDS[k].toLocaleLowerCase('tr')}`).join(', ')}. Geri alınan işlemler de sayılır.${total > LATEST ? ` Tabloda en son ${LATEST} işlem gösteriliyor.` : ''}${more}`,
     table: { columns: ['Zaman', 'Müşteri', 'İşlem', 'Puan', 'Tutar', 'Şube'], rows: items.slice(0, LATEST).map((x) => x.row) },
+    rowCount: total,
     sources,
     data,
   };

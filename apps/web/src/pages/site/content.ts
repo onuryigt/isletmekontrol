@@ -105,8 +105,8 @@ export function faq(p: { trialDays: number; trialBranchLimit: number; vatPercent
     {
       q: 'Fiyat nasıl hesaplanıyor?',
       a: p
-        ? `Temel paket etkin şube sayısına göre aylık hesaplanır; şube sayısı arttıkça şube başı ücret düşer. Satış, prim ve kasa bağlantısı gibi modülleri seçerseniz şube başına ayrıca eklenir. Fiyatlara KDV (%${p.vatPercent}) dahil değildir.${p.yearlyFreeMonths > 0 ? ` Yıllık ödemede ${p.yearlyFreeMonths} ay bedava.` : ''}`
-        : 'Temel paket etkin şube sayısına göre aylık hesaplanır; seçtiğiniz modüller şube başına ayrıca eklenir.',
+        ? `Standart abonelik etkin şube sayısına göre aylık hesaplanır; şube sayısı arttıkça şube başı ücret düşer. Satış ve kasa bu ücrete dahildir. Stok, sadakat ya da prim gibi ek modülleri seçerseniz şube başına ayrıca eklenir. Fiyatlara KDV (%${p.vatPercent}) dahil değildir.${p.yearlyFreeMonths > 0 ? ` Yıllık ödemede ${p.yearlyFreeMonths} ay bedava.` : ''}`
+        : 'Standart abonelik etkin şube sayısına göre aylık hesaplanır ve satış ile kasayı içerir; seçtiğiniz ek modüller şube başına ayrıca eklenir.',
     },
     {
       q: 'Şube ekleyip çıkarabilir miyim? İptal edebilir miyim?',

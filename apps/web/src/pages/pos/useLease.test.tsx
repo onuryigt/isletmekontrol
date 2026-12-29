@@ -377,6 +377,34 @@ describe('Masa kilidi · geç gelen yanıt', () => {
     expect(unlocks('a')).toBe(1);
   });
 
+  it('masa değişince eski masanın gecikmiş kilit reddi yeni masaya karışmaz ve eskisini bırakmaz', async () => {
+    const hook = mount(A);
+    await wait(0);
+    const answer = pendingCall<{ ticket: Ticket }>();
+    lock.mockReturnValueOnce(answer.promise);
+    await wait(RENEW);
+    hook.rerender({ ticket: B });
+    await wait(0);
+    await act(async () => { answer.reject(lockedByOther()); });
+    expect(hook.result.current.readOnly).toBeNull();
+    hook.unmount();
+    expect(unlocks('a')).toBe(0);
+    expect(unlocks('b')).toBe(1);
+  });
+
+  it.each(['devralma', 'komut reddi'])('%s sonrası ekran kapanınca geç kilit yanıtı başkasının siparişini bırakmaz', async durum => {
+    const hook = mount();
+    await wait(0);
+    const answer = pendingCall<{ ticket: Ticket }>();
+    lock.mockReturnValueOnce(answer.promise);
+    await wait(RENEW);
+    if (durum === 'devralma') emit({ type: 'takeover', ticketId: 'a', terminalId: 'd', byName: 'Görevli İki' } as LiveEvent);
+    else act(() => { hook.result.current.markLocked(lockedByOther()); });
+    hook.unmount();
+    await act(async () => { answer.resolve({ ticket: A }); });
+    expect(unlock).not.toHaveBeenCalled();
+  });
+
   it('başka terminal devraldıktan sonra gelen yanıt ekranı yeniden düzenlemeye açmaz', async () => {
     const hook = mount();
     await wait(0);
@@ -424,7 +452,7 @@ describe('Masa kilidi · bağlantı yokken', () => {
     expect(unlock).not.toHaveBeenCalled();
   });
 
-  it('kuyrukta bu adisyonun işlemi varken bırakılmaz, kuyruk bitince bir kez bırakılır', async () => {
+  it.each([0, 1, 3])('kuyruk sürerken masaya %i kez dönüp çıkınca kuyruk bitiminde yalnız bir kez bırakılır', async (tekrar) => {
     const hook = mount(A, wrapper);
     await wait(RENEW);
     let kayit!: Awaited<ReturnType<typeof rt.outbox.add>>;
@@ -432,10 +460,97 @@ describe('Masa kilidi · bağlantı yokken', () => {
       kayit = await rt.outbox.add({ opId: 'op-1', ticketId: 'a', kind: 'COMMAND', cmd: { type: 'ADD_ITEM', menuItemId: 'x', quantity: 1 }, membershipId: 'm', at: new Date().toISOString() } as unknown as Parameters<typeof rt.outbox.add>[0]);
     });
     hook.unmount();
+    for (let i = 0; i < tekrar; i++) {
+      const yeni = mount(A, wrapper);
+      await wait(RENEW);
+      yeni.unmount();
+    }
     await wait(5 * RENEW);
     expect(unlock).not.toHaveBeenCalled();
     await act(async () => { await rt.outbox.remove(kayit.seq); });
     await wait(5 * RENEW);
+    expect(unlocks('a')).toBe(1);
+  });
+
+  it('masa bu sırada devralınmışsa eski oturum kuyruk bitince kilidi bırakmaz', async () => {
+    const hook = mount(A, wrapper);
+    await wait(RENEW);
+    const kayit = await act(async () => rt.outbox.add({
+      opId: 'op-3', ticketId: 'a', kind: 'COMMAND', cmd: { type: 'ADD_ITEM', menuItemId: 'x', quantity: 1 },
+      membershipId: 'm', at: new Date().toISOString(),
+    } as unknown as Parameters<typeof rt.outbox.add>[0]));
+    hook.unmount();
+    lock.mockRejectedValue(lockedByOther());
+    const yeni = mount(A, wrapper);
+    await wait(RENEW);
+    expect(yeni.result.current.readOnly?.kind).toBe('locked');
+    yeni.unmount();
+    await act(async () => { await rt.outbox.remove(kayit.seq); });
+    await wait(RENEW);
+    expect(unlock).not.toHaveBeenCalled();
+  });
+
+  it.each(['ağ hatası', 'kesinti', 'sunucu yoğun', 'erken boşalma', 'devralma', 'komut reddi'])(
+    'yeniden açıldığında kilit alınamazsa eski işlemin bırakma sorumluluğu korunur (%s)', async durum => {
+      const hook = mount(A, wrapper);
+      await wait(RENEW);
+      const kayit = await act(async () => rt.outbox.add({
+        opId: 'op-9', ticketId: 'a', kind: 'COMMAND', cmd: { type: 'ADD_ITEM', menuItemId: 'x', quantity: 1 },
+        membershipId: 'm', at: new Date().toISOString(),
+      } as unknown as Parameters<typeof rt.outbox.add>[0]));
+      hook.unmount();
+      if (durum === 'kesinti') act(() => rt.conn.setBrowserOnline(false));
+      lock.mockRejectedValue(durum === 'sunucu yoğun' ? new ApiError(503, 'Yoğun', 'BUSY') : networkError());
+      const yeni = mount(A, wrapper);
+      await wait(RENEW);
+      if (durum === 'devralma') emit({ type: 'takeover', ticketId: 'a', terminalId: 'd', byName: 'Görevli İki' } as LiveEvent);
+      if (durum === 'komut reddi') act(() => { yeni.result.current.markLocked(lockedByOther()); });
+      const clear = async () => act(async () => { await rt.outbox.remove(kayit.seq); });
+      if (durum === 'erken boşalma') await clear();
+      expect(unlock).not.toHaveBeenCalled();
+      yeni.unmount();
+      if (durum === 'kesinti') {
+        act(() => rt.conn.setBrowserOnline(true));
+        await wait(RENEW);
+      }
+      expect(rt.conn.offline).toBe(false);
+      if (durum !== 'erken boşalma') await clear();
+      await wait(RENEW);
+      expect(unlocks('a')).toBe(durum === 'devralma' || durum === 'komut reddi' ? 0 : 1);
+    },
+  );
+
+  it('yeni kilit alındıktan sonra kesintide çıkılırsa önceki çıkış kuyrukla geri gelmez', async () => {
+    const first = mount(A, wrapper);
+    await wait(RENEW);
+    const entry = await act(async () => rt.outbox.add({
+      opId: 'op-10', ticketId: 'a', kind: 'COMMAND', cmd: { type: 'ADD_ITEM', menuItemId: 'x', quantity: 1 },
+      membershipId: 'm', at: new Date().toISOString(),
+    } as unknown as Parameters<typeof rt.outbox.add>[0]));
+    first.unmount();
+    const next = mount(A, wrapper);
+    await wait(10);
+    expect(locks('a')).toBe(3);
+    act(() => rt.conn.setBrowserOnline(false));
+    next.unmount();
+    act(() => rt.conn.setBrowserOnline(true));
+    await wait(RENEW);
+    expect(rt.conn.offline).toBe(false);
+    await act(async () => { await rt.outbox.remove(entry.seq); });
+    await wait(RENEW);
+    expect(unlock).not.toHaveBeenCalled();
+  });
+
+  it('ilk isteğin geç reddi, ikinci istekte alınan kilidin çıkışını engellemez', async () => {
+    const first = pendingCall<{ ticket: Ticket }>();
+    lock.mockReturnValueOnce(first.promise);
+    const hook = mount(A, wrapper);
+    await act(async () => { expect(await hook.result.current.retry()).toBe(true); });
+    expect(locks('a')).toBe(2);
+    hook.unmount();
+    expect(unlock).not.toHaveBeenCalled();
+    await act(async () => { first.reject(lockedByOther()); });
+    await wait(RENEW);
     expect(unlocks('a')).toBe(1);
   });
 

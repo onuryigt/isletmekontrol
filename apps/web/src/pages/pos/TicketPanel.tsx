@@ -71,7 +71,7 @@ export function TicketPanel({
   onPayScreen,
   payBlocked,
   onCloseTicket,
-  timeZone, orderType, onSplit,
+  timeZone, currency, orderType, onSplit,
   onPromotions,
   pendingLines,
 }: {
@@ -141,6 +141,7 @@ export function TicketPanel({
   /** Kalan 0 ve otomatik kapanış kapalı: "Adisyonu kapat". */
   onCloseTicket?(): void;
   timeZone?: string;
+  currency?: string;
   orderType?: string;
   onSplit?(): void;
   // ---- POS-4b ----
@@ -312,7 +313,7 @@ export function TicketPanel({
         </Stack>
         {tools}
         {tableFooter && <TableFooter {...tableFooter} layout="tools" />}
-        {!!ticket?.promotions?.some(n => n.selected) && <SelectedPromotions notes={ticket.promotions} onOpen={locked ? undefined : onPromotions} />}
+        {!!ticket?.promotions?.some(n => n.selected) && <SelectedPromotions currency={currency} notes={ticket.promotions} onOpen={locked ? undefined : onPromotions} />}
         {canPay && !settled && !!otherMethods.length && (
           <Stack direction="row" flexWrap="wrap" gap={0.5} sx={{ mt: 0.5 }}>{otherMethods.map(payButton)}</Stack>
         )}
@@ -334,6 +335,7 @@ export function TicketPanel({
       <Box sx={{ flex: 1, minHeight: { xs: 120, md: 128 }, maxHeight: { xs: '34dvh', md: 'none' }, overflow: 'auto', mx: 'calc(-1 * var(--pad))' }}>
         {shown.length ? (
           <TicketLines
+            currency={currency}
             shown={shown} mixed={selectedTab === 'all' && !!basket.length && !!history} selectedLineId={selectedLineId} onEdit={onEdit} isEditable={isEditable}
             locked={locked} unitOf={unitOf} isDraft={isDraft} onLineActions={onLineActions} busy={busy} onVoid={onVoid} onSelectLine={onSelectLine}
             pendingLines={pendingLines} onEditQuantity={onEditQuantity} onQuantity={onQuantity} onNote={onNote} onRemove={onRemove}
@@ -349,7 +351,7 @@ export function TicketPanel({
             </Box>
           </Box>
         )}
-        {!!ticket?.removed?.length && <RemovedList removed={ticket.removed} />}
+        {!!ticket?.removed?.length && <RemovedList currency={currency} removed={ticket.removed} />}
         {ticket?.ticketNote && (
           <Box role="note" aria-label="Adisyon notu" sx={{ px: 'var(--pad)', py: 1.5, borderTop: `1px solid ${ds.line}`, color: ds.ink2, fontSize: 15, whiteSpace: 'pre-wrap' }}>
             <Box component="span" sx={{ fontWeight: 700, mr: 0.75 }}>
@@ -375,33 +377,33 @@ export function TicketPanel({
           </ButtonBase>
           <Typography aria-label="Toplam" aria-live="polite" sx={{ ...displayNumberSx, color: ds.ink, fontWeight: 700, fontSize: { xs: 24, md: 26 }, lineHeight: 1.1,
             textAlign: 'end', overflowWrap: 'anywhere', minWidth: 0,
-            ...(fmtMoney(total).length > 10 && { fontSize: 'clamp(19px, 7cqw, 26px)' }) }}>
-            {unverified && !estimate ? '—' : fmtMoney(total)}
+            ...(fmtMoney(total, currency).length > 10 && { fontSize: 'clamp(19px, 7cqw, 26px)' }) }}>
+            {unverified && !estimate ? '—' : fmtMoney(total, currency)}
           </Typography>
         </Stack>
         {!!cut?.length && (
           <Typography role="status" sx={{ fontSize: 13, fontWeight: 600, color: ds.warn, mt: -0.75, mb: 1 }}>
-            {cut.map((n) => n.name).join(', ')}: {t('bağlantı yokken uygulanmaz', 'not applied while offline')}
+            {[...new Set(cut.map((n) => n.name || t('İndirim', 'Discount')))].join(', ')}: {t('bağlantı yokken uygulanmaz', 'not applied while offline')}
           </Typography>
         )}
         <Box id={breakdownId} hidden={unverified || !breakdownOpen} sx={{ mb: 1 }}>
-          {ticket && hasAdjustments(ticket) ? <TotalsBreakdown ticket={ticket} /> : (
+          {ticket && hasAdjustments(ticket) ? <TotalsBreakdown currency={currency} ticket={ticket} /> : (
             <Box component="dl" sx={{ m: 0, display: 'grid', gridTemplateColumns: '1fr auto', rowGap: 0.25, '& dt': { color: ds.ink2 }, '& dd': { m: 0, textAlign: 'end', fontVariantNumeric: 'tabular-nums' } }}>
               <Typography component="dt" variant="body2">{t('Ara toplam (KDV hariç)', 'Subtotal before VAT')}</Typography>
-              <Typography component="dd" variant="body2">{fmtMoney(total - tax)}</Typography>
+              <Typography component="dd" variant="body2">{fmtMoney(total - tax, currency)}</Typography>
               <Typography component="dt" variant="body2">{t('KDV (dahil)', 'VAT')}</Typography>
-              <Typography component="dd" variant="body2" aria-label="KDV">{fmtMoney(tax)}</Typography>
+              <Typography component="dd" variant="body2" aria-label="KDV">{fmtMoney(tax, currency)}</Typography>
             </Box>
           )}
         </Box>
         {partlyPaid && canPay && (
           <Box role="status" aria-live="polite" sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap', mb: 1, py: 0.75, borderTop: `1px solid ${ds.line}`, fontVariantNumeric: 'tabular-nums' }}>
             <Typography variant="body2" aria-label="Ödenen">
-              Ödenen <b>{fmtMoney(paid)}</b>
-              {pending ? ` · bekleyen ${fmtMoney(pending)}` : ''}
+              Ödenen <b>{fmtMoney(paid, currency)}</b>
+              {pending ? ` · bekleyen ${fmtMoney(pending, currency)}` : ''}
             </Typography>
             <Typography variant="body2" aria-label="Kalan" sx={{ color: remaining ? ds.ink : ds.good, fontWeight: 700 }}>
-              Kalan {ticket?.localPriceIssue ? '—' : fmtMoney(remaining)}
+              Kalan {ticket?.localPriceIssue ? '—' : fmtMoney(remaining, currency)}
             </Typography>
           </Box>
         )}
@@ -459,11 +461,12 @@ export function TicketPanel({
  * ilgisiz durumlar değişirken kalem satırları yeniden çizilmez.
  */
 const TicketLines = memo(function TicketLines({
-  shown, mixed, selectedLineId, onEdit, isEditable, locked, unitOf, isDraft, onLineActions, busy, onVoid,
+  shown, mixed, selectedLineId, onEdit, isEditable, locked, unitOf, isDraft, onLineActions, busy, onVoid, currency,
   onSelectLine, pendingLines, onEditQuantity, onQuantity, onNote, onRemove, units, setUnits,
   listRef, lastTap, editTimer,
 }: {
   shown: ViewLine[];
+  currency?: string;
   /** Gönderilmiş ve gönderilmemiş kalemler bir arada: gönderilmemişi yazıyla ayır. */
   mixed: boolean;
   selectedLineId: string | null;
@@ -503,7 +506,7 @@ const TicketLines = memo(function TicketLines({
         // M26: konaklama kalemi gece birimiyle (miktar tam sayı).
         const nights = unit === 'LODGING';
         const qtyLabel = isKg ? quantityText(l.quantity, 'KG') : `${qtyText(l.quantity)} ${nights ? 'gece' : 'adet'}`;
-        const opsText = lineOpsText(l);
+        const opsText = lineOpsText(l, currency);
         const listed = rows.some(r => r.depth > 0) || (l.children ?? []).some(c => c.kind === 'COMPONENT');
         const small = { display: 'block', fontSize: 15, color: ds.ink2 } as const;
         const off = !!l.pending || locked;
@@ -539,7 +542,7 @@ const TicketLines = memo(function TicketLines({
               }}
               disabled={off}
               aria-expanded={selected}
-              aria-label={`${l.name}, ${qtyLabel}, ${fmtMoney(shownTotal(l))}${l.queued ? ', kuyrukta' : ''}${opsText ? `, ${opsText}` : ''}${summary ? `, ${summary}` : ''}${l.note ? `, not: ${l.note}` : ''}${selected ? ' (seçili)' : ''}${editable && selected ? ', düzenlemek için dokunun' : ''}`}
+              aria-label={`${l.name}, ${qtyLabel}, ${fmtMoney(shownTotal(l), currency)}${l.queued ? ', kuyrukta' : ''}${opsText ? `, ${opsText}` : ''}${summary ? `, ${summary}` : ''}${l.note ? `, not: ${l.note}` : ''}${selected ? ' (seçili)' : ''}${editable && selected ? ', düzenlemek için dokunun' : ''}`}
               sx={{ width: '100%', minHeight: 48, px: 'var(--pad)', py: 1.5, display: 'grid', gridTemplateColumns: 'minmax(26px, auto) minmax(0, 1fr) fit-content(42%)', columnGap: 1, alignItems: 'start',
                 fontSize: 18, lineHeight: 1.35, textAlign: 'start', fontVariantNumeric: 'tabular-nums', ...ring }}
             >
@@ -551,7 +554,7 @@ const TicketLines = memo(function TicketLines({
                     {rows.map((r, i) => (
                       <Box component="span" key={i} sx={listed ? { display: 'block', paddingInlineStart: r.depth * 1.5 } : undefined}>
                         <span>{r.text.replace(/^\+ /, '')}</span>
-                        {r.amount > 0 && <> <span>{fmtMoney(r.amount)}</span></>}
+                        {r.amount > 0 && <> <span>{fmtMoney(r.amount, currency)}</span></>}
                         {!listed && i < rows.length - 1 && ', '}
                       </Box>
                     ))}
@@ -559,15 +562,15 @@ const TicketLines = memo(function TicketLines({
                 )}
                 {l.note && <Box component="span" sx={small}>{t('Not', 'Note')}: <span>{l.note}</span></Box>}
                 {(isKg || nights || (selected && l.quantity !== 1)) && (
-                  <Box component="span" sx={small}>{isKg ? quantityText(l.quantity, 'KG') : nights ? qtyLabel : qtyText(l.quantity)} × {fmtMoney(shownUnitPrice(l))}</Box>
+                  <Box component="span" sx={small}>{isKg ? quantityText(l.quantity, 'KG') : nights ? qtyLabel : qtyText(l.quantity)} × {fmtMoney(shownUnitPrice(l), currency)}</Box>
                 )}
-                <LineBadges line={l} />
+                <LineBadges currency={currency} line={l} />
                 {l.pending && <Box component="span" sx={small}>{t('Gönderiliyor', 'Sending')}</Box>}
                 {pendingLines?.includes(l.id) && <Box component="span" sx={{ ...small, color: ds.ink, fontWeight: 700 }}>{t('Onay bekliyor', 'Pending approval')}</Box>}
                 {l.sent && <SentMark />}
                 {l.queued ? <QueuedBadge /> : mixed && !l.sent && !l.pending && <Box component="span" sx={{ ...small, color: ds.ink, fontWeight: 600 }}>{t('Gönderilmedi', 'Not sent')}</Box>}
               </Box>
-              <Box component="span" sx={{ fontWeight: 600, textAlign: 'end' }}><LineAmount line={l} /></Box>
+              <Box component="span" sx={{ fontWeight: 600, textAlign: 'end' }}><LineAmount currency={currency} line={l} /></Box>
             </ButtonBase>
             {selected && !off && <Stack data-line-controls direction="row" useFlexGap sx={{ px: 'var(--pad)', pb: 1.5, gap: 1, flexWrap: 'wrap', alignItems: 'center',
               '& > button': { minHeight: 52, minWidth: 48, flex: '1 0 auto', px: 1.25, borderRadius: '8px', bgcolor: ds.surface, color: ds.ink, fontSize: 17, fontWeight: 600, '&:hover': { bgcolor: ds.accentSoft } },

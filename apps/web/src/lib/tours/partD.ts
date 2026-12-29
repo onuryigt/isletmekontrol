@@ -63,6 +63,7 @@ export const PART_D_TOURS: TourDef[] = [
     steps: [
       { target: TITLE, title: tx('Mola ve mesai kuralları'), text: tx('Mola hakkı vardiyanın uzunluğuna göre belirlenir. Kişiye özel hak rolün, rolün hakkı da işletmenin önüne geçer.') },
       { target: 'main [aria-label="Mola hakkı kuralları"]', optional: true, title: tx('Mola hakkı'), text: tx('O günkü planlı vardiya hangi aralığa düşüyorsa o kuralın süresi ve mola adedi uygulanır. Alt sınır dahil, üst sınır hariçtir.') },
+      { target: '[data-tour="d-calisma-bolumleri"]', optional: true, title: tx('Çalışma bölümleri'), text: tx('Bölüm eklerseniz personel girişten sonra bölümünü seçer; çalışma saatleri raporu bölümlere ayrılır.') },
     ],
   },
   {

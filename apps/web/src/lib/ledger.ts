@@ -10,6 +10,7 @@ import type { Status } from '../components/ui';
 import { FINANCE_INVALIDATE, type FinanceDocument, financeQs, type PaymentMethodKey } from './finance';
 import { useSession } from './session';
 import { numberFormat, t as translate, tx } from '../i18n';
+import { readQuantity } from './numberInput';
 
 // ---------------------------------------------------------------------------
 // Tipler
@@ -203,6 +204,36 @@ export interface InvoiceCan {
   cancel: boolean;
   delete: boolean;
   allocate: boolean;
+  /** Asıl faturadan iade açılabilir; eski sunucuda yok. */
+  return?: boolean;
+}
+
+export type ReturnState = 'NONE' | 'PARTIAL' | 'FULL';
+
+/** Belgenin muhasebe dosyasına girme durumu. docs/sozlesme/muhasebeye-gecen-belge.md */
+export interface AccountingMark {
+  state: 'NONE' | 'EXPORTED' | 'CHANGED' | 'REMOVED';
+  exportedAt: string | null;
+  exportedByName: string | null;
+  layout: string | null;
+  batchId: string | null;
+}
+
+/** Faturaya bağlı iade belgesi. */
+export interface ReturnRef {
+  id: string;
+  documentNo: string;
+  documentDate: string;
+  status: InvoiceStatus;
+  statusLabel: string;
+  grandTotal: number;
+  link: 'ORIGINAL' | 'LINKED' | null;
+}
+
+/** Teslim bekleyen sipariş uyarısı: aynı mal iki kez stoğa girmesin. */
+export interface OpenOrderWarning {
+  count: number;
+  orders: { id: string; no: string; statusLabel: string; supplier: { id: string; name: string }; orderDate: string; expectedDate: string | null; matchedBy: ('SUPPLIER' | 'PRODUCT')[]; lines: { orderLineId: string; product: { id: string; name: string }; remaining: number; unit: string; entering: boolean }[] | null }[];
 }
 
 export interface Invoice {
@@ -228,6 +259,8 @@ export interface Invoice {
   paymentMethodLabel: string | null;
   subtotal: number;
   vatTotal: number;
+  /** Alıcının vergi dairesine yatırdığı KDV (docs/sozlesme/fatura-tevkifat.md); `grandTotal` bu düşülmüş tutardır. */
+  withheldVat?: number;
   grandTotal: number;
   paid: number | null;
   open: number | null;
@@ -248,6 +281,12 @@ export interface Invoice {
   decidedAt: string | null;
   decisionReason: string | null;
   can: InvoiceCan;
+  /** İade alanları (docs/sozlesme/fatura-iadesi.md); eski sunucuda yok. */
+  returned?: number | null;
+  returnState?: ReturnState;
+  returnLink?: 'ORIGINAL' | 'LINKED' | 'UNLINKED' | null;
+  returnOf?: { id: string; documentNo: string; documentDate: string } | null;
+  accounting?: AccountingMark | null;
 }
 
 export interface InvoiceLine {
@@ -271,6 +310,11 @@ export interface InvoiceLine {
   base: number;
   vat: number;
   total: number;
+  /** Tevkifat ve istisna; eski sunucuda yok. */
+  withholdingCode?: string | null;
+  withholdingRate?: number | null;
+  withheld?: number;
+  exemptionCode?: string | null;
   tags: LedgerTag[];
 }
 
@@ -307,6 +351,25 @@ export interface InvoiceDetail extends Invoice {
   stockTransferId?: string | null;
   stockEntryId?: string | null;
   allocationsRemoved?: number;
+  returnSummary?: { state: ReturnState; returnedTotal: number; pendingTotal: number; remainingTotal: number; returns: ReturnRef[] } | null;
+  /** Alan varsa sunucu onayda açık siparişi sorar; eski sunucuda yok. */
+  openOrderWarning?: OpenOrderWarning | null;
+  /** Tedarikçi anlaşmasından pahalı kalemler. Alan varsa sunucu onayda sorabilir; eski sunucuda yok. */
+  agreementWarnings?: AgreementWarning[];
+}
+
+/** Belge günündeki tedarikçi anlaşmasından pahalı fatura kalemi (tutarlar kuruş). */
+export interface AgreementWarning {
+  lineId: string;
+  productName: string;
+  supplierPriceId: string;
+  unitNet: number;
+  agreedUnitPrice: number;
+  unit: string;
+  overPct: number;
+  overAmount: number;
+  validFrom: string;
+  validTo: string | null;
 }
 
 export interface InvoiceList {
@@ -316,6 +379,8 @@ export interface InvoiceList {
   totals: { count: number; open: number; byKind: { kind: InvoiceKind; label: string; count: number; amount: number; vat: number }[] };
   canCreate: boolean;
   canApprove: boolean;
+  /** Muhasebeye geçme süzgeci ve durumu var; eski sunucuda yok. */
+  accountingExport?: boolean;
 }
 
 export interface DueBucket {
@@ -420,6 +485,8 @@ export interface VatTotals {
   base: number;
   vat: number;
   total: number;
+  /** Tevkif edilen KDV; `vat` KDV'nin tamamıdır. */
+  withheld?: number;
 }
 
 export interface VatReport {
@@ -466,6 +533,16 @@ export const INVOICE_STATUS_BADGE: Record<InvoiceStatus, Status> = {
   REJECTED: 'critical',
   CANCELLED: 'locked',
 };
+
+export const ACCOUNTING_BADGE: Record<AccountingMark['state'], { status: Status; label: string }> = {
+  NONE: { status: 'locked', label: tx('Muhasebeye geçmedi') },
+  EXPORTED: { status: 'ahead', label: tx('Muhasebeye geçti') },
+  CHANGED: { status: 'behind', label: tx('Yeniden aktarılmalı') },
+  REMOVED: { status: 'critical', label: tx('Muhasebeden çıkarılmalı') },
+};
+
+/** Listede ve ayrıntıda iade rozeti; iadesi olmayan faturada yoktur. */
+export const RETURN_BADGE: Partial<Record<ReturnState, string>> = { PARTIAL: tx('Kısmen iade'), FULL: tx('Tamamı iade') };
 
 export const DUE_BADGE: Record<DueState, Status> = {
   NONE: 'locked',
@@ -533,12 +610,9 @@ export function taxIdHint(text: string): string | null {
   return null;
 }
 
-/** "1,5" ya da "1.5" → 1.5; geçersizse null. */
+/** "1,5" ya da "1.5" → 1.5; sıfır, geçersiz ya da belirsiz ("1.500") ise null. */
 export function parseQty(text: string): number | null {
-  const t = text.trim().replace(',', '.');
-  if (!/^\d+(\.\d{1,3})?$/.test(t)) return null;
-  const n = Number(t);
-  return n > 0 ? n : null;
+  return readQuantity(text, 3) || null;
 }
 
 export const qtyInput = (n: number) => String(n).replace('.', ',');
@@ -701,6 +775,18 @@ export const useParty = (id: string | undefined) => useLedgerQuery<PartyDetail>(
 export const useStatement = (id: string | undefined, f: { from?: string; to?: string; side?: string }, enabled = true) =>
   useLedgerQuery<Statement>('ledger-statement', `/finance/parties/${id}/statement${financeQs(f)}`, enabled && !!id);
 
+/** Carinin satış ekranında hesabına yazılan ürünler; ürünü bilinmeyen satır `UNLISTED` gelir. */
+export interface PartyProduct {
+  kind: 'PRODUCT' | 'SERVICE' | 'UNLISTED';
+  menuItemId: string | null;
+  name: string | null;
+  quantity: number | null;
+  amount: number;
+  lastPurchase: string | null;
+}
+export const usePartyProducts = (id: string, f: { from?: string; to?: string }, enabled = true) =>
+  useLedgerQuery<{ total: number; items: PartyProduct[] }>('ledger-party-products', `/finance/parties/${id}/pos-products${financeQs(f)}`, enabled);
+
 export interface InvoiceFilter {
   from?: string;
   to?: string;
@@ -712,6 +798,7 @@ export interface InvoiceFilter {
   tagId?: string;
   q?: string;
   due?: string;
+  accounting?: string;
 }
 export const useInvoices = (f: InvoiceFilter, enabled = true) => useLedgerQuery<InvoiceList>('ledger-invoices', `/finance/invoices${financeQs(f)}`, enabled);
 export const useInvoice = (id: string | null | undefined) => useLedgerQuery<InvoiceDetail>('ledger-invoice', `/finance/invoices/${id}`, !!id);

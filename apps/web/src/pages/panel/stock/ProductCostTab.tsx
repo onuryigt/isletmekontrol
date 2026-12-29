@@ -14,7 +14,7 @@ import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, fmtUnitCost, type Product, useProductLookup } from '../../../lib/stock';
 import { STOCK2_INVALIDATE, STOCK2_PATHS, useProductCosts, useProductInsights } from '../../../lib/stock2';
-import { DayField, kurusOf, MoneyField, numCell, todayKey, unitsOfFamily } from './common';
+import { DayField, kurusOf, ReasonDialog, MoneyField, numCell, todayKey, unitsOfFamily } from './common';
 import { t } from '../../../i18n';
 
 function ManualCostDialog({ product, onClose }: { product: Product; onClose(): void }) {
@@ -70,6 +70,9 @@ export function ProductCostTab({ product }: { product: Product }) {
   const costs = useProductCosts(product.id);
   const insights = useProductInsights(product.id);
   const [adding, setAdding] = useState(false);
+  const [cancelling, setCancelling] = useState<string | null>(null);
+  const [reverted, setReverted] = useState<{ reverted: boolean; lastCost: number | null } | null>(null);
+  const cancel = useAccountMutation((api, v: { id: string; reason: string }) => api.post<{ reverted: boolean; lastCost: number | null }>(`/stock/cost-records/${v.id}/cancel`, { reason: v.reason }), STOCK2_INVALIDATE);
   const c = costs.data;
   const i = insights.data;
   const average = i?.movingAverageCost ?? null;
@@ -153,6 +156,15 @@ export function ProductCostTab({ product }: { product: Product }) {
               </Button>
             )}
           </Stack>
+          {reverted && (
+            <Alert severity="success" sx={{ mb: 1 }} onClose={() => setReverted(null)}>
+              {!reverted.reverted
+                ? t('Kayıt iptal edildi. Kartta daha yeni bir maliyet olduğu için maliyet değişmedi.')
+                : reverted.lastCost === null
+                  ? t('Kayıt iptal edildi. Kartın başka maliyeti yok.')
+                  : t('Kayıt iptal edildi. Kartın maliyeti {tutar} / {birim} oldu.', { tutar: fmtUnitCost(reverted.lastCost), birim: c.unit })}
+            </Alert>
+          )}
           {c.items.length === 0 ? (
             <EmptyState title={t('Maliyet kaydı yok')} text={t('Onaylı stok girişi, alış faturası ya da elle maliyet girişi burada görünür.')} />
           ) : (
@@ -171,13 +183,23 @@ export function ProductCostTab({ product }: { product: Product }) {
                   {c.items.map((r) => (
                     <TableRow key={r.id}>
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(r.effectiveDate)}</TableCell>
-                      <TableCell>
+                      <TableCell sx={{ minWidth: 170 }}>
                         {r.sourceLabel}
-                        {r.status === 'CANCELLED' && ' (iptal)'}
+                        {r.status === 'CANCELLED' && ` (${t('iptal')})`}
                         {r.note && (
                           <Typography variant="caption" color="text.secondary" display="block">
                             {r.note}
                           </Typography>
+                        )}
+                        {r.cancelReason && (
+                          <Typography variant="caption" color="text.secondary" display="block" sx={{ overflowWrap: 'anywhere' }}>
+                            {[t('İptal nedeni: {neden}', { neden: r.cancelReason }), r.cancelledByName, r.cancelledAt && fmtDateTime(r.cancelledAt)].filter(Boolean).join(' · ')}
+                          </Typography>
+                        )}
+                        {r.cancellable && (
+                          <Button size="small" color="error" sx={{ display: 'block', minHeight: 44, px: 0 }} aria-label={t('{gun} tarihli maliyeti iptal et', { gun: fmtDate(r.effectiveDate) })} onClick={() => setCancelling(r.id)}>
+                            {t('İptal et')}
+                          </Button>
                         )}
                       </TableCell>
                       <TableCell align="right" sx={numCell}>
@@ -199,6 +221,31 @@ export function ProductCostTab({ product }: { product: Product }) {
             </TableContainer>
           )}
         </>
+      )}
+      {cancelling && (
+        <ReasonDialog
+          title={t('Maliyet kaydı iptal edilsin mi?')}
+          text={t('Kayıt silinmez, listede iptal edilmiş görünür. Kartın maliyeti bu kayıttan geliyorsa önceki maliyete döner ve reçete maliyetleri yeniden hesaplanır.')}
+          confirmLabel={t('Maliyeti iptal et')}
+          minLength={5}
+          busy={cancel.isPending}
+          error={cancel.error}
+          onConfirm={(reason) =>
+            cancel.mutate(
+              { id: cancelling, reason },
+              {
+                onSuccess: (r) => {
+                  setReverted(r);
+                  setCancelling(null);
+                },
+              },
+            )
+          }
+          onClose={() => {
+            cancel.reset();
+            setCancelling(null);
+          }}
+        />
       )}
       {adding && <ManualCostDialog product={product} onClose={() => setAdding(false)} />}
     </>

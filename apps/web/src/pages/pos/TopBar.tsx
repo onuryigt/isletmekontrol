@@ -7,6 +7,7 @@ import { OpenDeliveryCount, useRegister } from './RegisterWorkspace';
 /** Satış ekranının üst çubuğu. */
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import WifiIcon from '@mui/icons-material/Wifi';
+import { PendingPinNotice } from './PendingPinNotice';
 import { useLanguage } from './terminalLanguage';
 import HistoryIcon from '@mui/icons-material/History';
 import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
@@ -79,7 +80,7 @@ export function TopBar({
   openCountLimited?: boolean;
   online: boolean;
   onOpenTickets(): void;
-  onRecent(): void;
+  onRecent?(): void;
   onLock(): void;
   // ---- POS-3 ----
   trail?: { area?: string | null; table?: string | null; ticket: string };
@@ -156,7 +157,7 @@ export function TopBar({
         '& > .pos-user > div:last-child': { display: { xs: 'none', lg: 'block' } },
         '& .pos-lock': { minWidth: 44, width: 44, px: 0, '& .MuiButton-startIcon': { m: 0 }, '& span:last-child': { display: 'none' } },
         '& .pos-status [role="status"][aria-label]': { display: { xs: 'none', [search ? 'xl' : 'lg']: 'flex' } },
-        '& .pos-status button': { minWidth: 44, border: 0, px: 0.75, '& > .MuiTypography-root:first-of-type': { display: { xs: 'none', [search && online && shell?.status?.internet === 'ok' ? 'xl' : 'md']: 'inline' } } },
+        '& .pos-status button': { minWidth: 44, border: 0, px: 0.75, '& > .pos-connection-label': { display: { xs: 'none', [search && online && shell?.status?.internet === 'ok' ? 'xl' : 'md']: 'inline' } } },
       }}
     >
       {search && <Box sx={{
@@ -246,13 +247,13 @@ export function TopBar({
             sx={{ borderColor: ds.line2 }}
             label={`${t('Bekleyenler', 'Open tickets')} (${countLabel})`}
           />
-          <TopButton variant="outlined" color="inherit" onClick={onRecent} icon={<HistoryIcon />} sx={{ borderColor: ds.line2, ...(shell?.onHistory ? { display: { xs: 'inline-flex', md: 'none', lg: 'inline-flex' } } : {}) }} label={t('Son satışlar', 'Recent sales')} />
+          {onRecent && <TopButton variant="outlined" color="inherit" onClick={onRecent} icon={<HistoryIcon />} sx={{ borderColor: ds.line2, ...(shell?.onHistory ? { display: { xs: 'inline-flex', md: 'none', lg: 'inline-flex' } } : {}) }} label={t('Son satışlar', 'Recent sales')} />}
         </>
       )}
       {register && !hideTicketButtons && openCount > 0 && !waitingInMenu && (
         <TopButton color="inherit" sx={{ display: { lg: 'none' } }} icon={<PauseCircleOutlineIcon />} label={waitingLabel} onClick={onOpenTickets} aria-keyshortcuts="Alt+B" />
       )}
-      {register && <TopButton color="inherit" icon={<HistoryIcon />} label={t('Son satışlar', 'Recent sales')} onClick={hideTicketButtons ? shell?.onHistory : onRecent} sx={{ display: { xs: 'none', md: 'inline-flex' } }} />}
+      {register && (hideTicketButtons ? shell?.onHistory : onRecent) && <TopButton color="inherit" icon={<HistoryIcon />} label={t('Son satışlar', 'Recent sales')} onClick={hideTicketButtons ? shell?.onHistory : onRecent} sx={{ display: { xs: 'none', md: 'inline-flex' } }} />}
       {register && <Button color="inherit" onClick={register.toggle} aria-label={register.mode === 'light' ? t('Koyu mod', 'Dark mode') : t('Açık mod', 'Light mode')}
         sx={{ minWidth: 44, height: 44, p: 0, borderRadius: '50%', display: { xs: 'none', md: 'flex' } }}>
         {register.mode === 'light' ? <DarkModeOutlinedIcon /> : <LightModeOutlinedIcon />}
@@ -273,12 +274,13 @@ export function TopBar({
       </Typography>
       <TopButton className="pos-lock" aria-keyshortcuts="Alt+L" color="inherit" onClick={onLock} icon={<LockIcon />} aria-label={t('Ekranı kilitle', 'Lock screen')} label={t('Kilitle', 'Lock')} />
       {(shell || !!menu?.length) && <MoreMenu extra={[
-        ...(compact && register && !hideTicketButtons ? [{ key: 'recent', label: t('Son satışlar', 'Recent sales'), icon: <HistoryIcon />, run: onRecent }] : []),
+        ...(compact && register && !hideTicketButtons && onRecent ? [{ key: 'recent', label: t('Son satışlar', 'Recent sales'), icon: <HistoryIcon />, run: onRecent }] : []),
         ...(register && !hideTicketButtons && (!openCount || waitingInMenu) ? [{ key: 'open', label: waitingLabel, icon: <PauseCircleOutlineIcon />, run: onOpenTickets }] : []),
         ...(register && onStockOut && !shell?.onStockOut ? [{ key: 'availability', label: t('Tükendi', 'Sold out'), icon: <RemoveShoppingCartOutlinedIcon />, run: onStockOut }] : []),
         ...(menu ?? []).map(m => ({ key: m.label, label: m.label, run: m.onClick, icon: <PaymentsOutlinedIcon /> })),
         { key: 'kitchen', label: t('Mutfak ekranı', 'Kitchen display'), run: () => window.open('/mutfak', '_blank', 'noopener'), icon: <ReceiptLongIcon /> },
       ]} />}
+      <PendingPinNotice />
     </Box>
   );
 }

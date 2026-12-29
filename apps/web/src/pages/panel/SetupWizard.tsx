@@ -46,7 +46,9 @@ import { errorText } from '../../components/common';
 import { useOnboarding, useRoles } from '../../lib/queries';
 import { useSearchParams } from 'react-router-dom';
 import { can, isOwner } from '../../lib/permissions';
+import { AiChoice } from './AiChoice';
 import { BusinessIntake } from './BusinessIntake';
+import { FirstSteps } from './FirstSteps';
 import { OpeningGuide } from './OpeningGuide';
 import { TeamIntake } from './TeamIntake';
 import { isTeamRole } from './teamDraft';
@@ -110,6 +112,7 @@ function BusinessStep({ state, onNext, actions }: StepProps) {
           {t('İşletme bilgilerinizi girin, ekibinizi ekleyin. Ardından menüyü hazırlayıp kasayı birlikte kontrol edelim.')}
         </Typography>
       )}
+      <AiChoice />
       {state.branch && access?.modules?.AI && access.modules.POS && can(access, 'POS_MANAGE') && (can(access, 'AI_USE') || can(access, 'AI_MANAGE')) && (
         <BusinessIntake key={state.branch.id} branchId={state.branch.id} onApply={(draft) => setF(cur => ({ ...cur, ...draft }))} />
       )}
@@ -341,6 +344,7 @@ export function SetupWizard({ open, onClose, start }: { open: boolean; onClose()
 /** Panelde kurulum ilerlemesi. İlk girişte sihirbazı kendiliğinden açar. */
 export function SetupCard() {
   const { accountId, api } = useSession();
+  const { data: access } = useAccess();
   const [params, setParams] = useSearchParams();
   const guide = params.get('kurulum') === '1';
   const onboarding = useOnboarding();
@@ -383,6 +387,7 @@ export function SetupCard() {
   const launcher = <Button variant="outlined" onClick={() => setGuide(true)} sx={{ minHeight: 44 }}>{t('Kurulum asistanı')}</Button>;
   return (
     <>
+      <FirstSteps state={state} access={access} />
       {!show && <Box sx={{ mb: 2 }}>{launcher}</Box>}
       {show && (
         <Card sx={{ mb: 3 }} component="section" aria-label={t('Kurulum|sihirbaz')}>

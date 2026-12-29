@@ -42,12 +42,19 @@ export const POS_LANGUAGES = ['tr', 'en', 'nl', 'ru', 'uz', 'pl', 'ro', 'sr'] as
 export type PosLanguage = typeof POS_LANGUAGES[number];
 
 export interface PosSettingsValues {
+  orderTypes?: string[];
+  payButtons?: PayButton[];
+  orderTypeRequired?: boolean;
   /** İlk dil varsayılandır. Liste tek ayar olarak miras alınır. */
   languages: PosLanguage[];
   selfServiceTable: string;
   tableSales: boolean;
+  looseRefund: boolean;
   quickSales: boolean;
+  customItems: boolean;
   deliveryShortcut: boolean;
+  areaIds: string[];
+  startAreaId: string;
   startPage: 'TABLES' | 'QUICK';
   afterOrder: 'PIN' | 'TABLES' | 'STAY';
   autoLockSec: number;
@@ -92,6 +99,15 @@ export interface PosSettingsValues {
   defaultPaymentAmount: 'REMAINING' | 'EMPTY';
   /** Yalnız işletme katmanında. */
   mobileTips: boolean;
+  /** Misafire önerilen bahşişin biçimi; `null` yalnız kayıtlı tercihi kaldırırken gider. */
+  mobileTipKind: 'PERCENT' | 'AMOUNT';
+  /** Kuruş; `mobileTipKind` AMOUNT iken geçer. */
+  mobileTipAmounts: number[];
+  /** Önceden seçili yüzde ya da tutar; null: seçimsiz. */
+  mobileTipDefault: number | null;
+  /** Kasada QR ile bakiye yüklerken çıkan hazır tutarlar (kuruş); boş liste düğme göstermez. */
+  topUpAmounts: number[];
+  topUpDefault: number | null;
   breakQr: boolean;
   tipsEnabled: boolean;
   /** Bahşiş yüzdeleri (tam yüzde). */
@@ -108,6 +124,14 @@ export interface PosSettingsValues {
   /** C·P3-17: "uzun süre açık" adisyon eşiği (dk), 60–2880. */
   staleMinutes: number;
 }
+export type PayStep =
+  | { type: 'DISCOUNT'; discountId: string }
+  | { type: 'SERVICE_CHARGE'; action: 'APPLY' | 'REMOVE' }
+  | { type: 'CONFIRM'; text: string }
+  | { type: 'PAY'; paymentMethodId: string; note?: string }
+  | { type: 'PRINT' } | { type: 'DRAWER' }
+  | { type: 'GO'; to: 'TABLES' | 'QUICK' | 'PIN' };
+export interface PayButton { name: string; steps: PayStep[] }
 export type SettingKey = keyof PosSettingsValues;
 export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
 
@@ -116,8 +140,12 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   languages: [...POS_LANGUAGES],
   selfServiceTable: tx('Self Servis'),
   tableSales: true,
+  looseRefund: false,
   quickSales: true,
+  customItems: false,
   deliveryShortcut: true,
+  areaIds: [],
+  startAreaId: '',
   startPage: 'TABLES',
   afterOrder: 'TABLES',
   autoLockSec: 300,
@@ -155,8 +183,15 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   fastPayment: true,
   defaultPaymentAmount: 'REMAINING',
   mobileTips: false,
+  mobileTipKind: 'PERCENT',
+  mobileTipAmounts: [],
+  mobileTipDefault: null,
+  topUpAmounts: [10_000, 25_000, 50_000],
+  topUpDefault: null,
   breakQr: true,
   tipsEnabled: true,
+  orderTypes: [],
+  orderTypeRequired: false,
   openingPresets: [],
   tipPresets: [5, 10, 15],
   payRequiresSaved: false,
@@ -170,10 +205,15 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
 export const SETTING_META: { key: SettingKey; label: string; hint?: string; group: 'Akış' | 'Masa' | 'Cihaz' | 'İşlemler' | 'Ödeme' }[] = [
   { key: 'languages', label: tx('Arayüz dilleri'), hint: tx('Etkin dilleri ve ilk açılış dilini seçin.'), group: tx('Akış') },
   { key: 'selfServiceTable', label: tx('Self Servis masası'), hint: tx('Masa adını veya bölüm / masa yazın. Boşsa kısayol gizlenir.'), group: tx('Masa') },
+  { key: 'orderTypes', label: tx('Sipariş türleri'), hint: tx('En fazla 12 tür ekleyin. Ad değiştirir veya silerseniz bağlı fiyat listelerini ve kampanyaları kontrol edin.'), group: tx('Akış') },
+  { key: 'orderTypeRequired', label: tx('Ödemeden önce sipariş türü seçimini zorunlu tut'), group: tx('Akış') },
   { key: 'tableSales', label: tx('Masalı satış'), group: tx('Akış') },
+  { key: 'customItems', label: tx('Menü dışı ürün satışı'), group: tx('Akış') },
+  { key: 'looseRefund', label: tx('Fişsiz iade'), hint: tx('Adisyon bulunamadığında kullanılır. Hesap sahibi dışındaki çalışanlar için başka bir yetkilinin onayı gerekir.'), group: tx('Akış') },
   { key: 'quickSales', label: tx('Hızlı (masasız) satış'), group: tx('Akış') },
   { key: 'deliveryShortcut', label: tx('Paket servisi kasada göster'), hint: tx('Kısayolu gizlemek sipariş kanallarını kapatmaz. Bekleyen sipariş varsa kısayol görünür.'), group: tx('Akış') },
   { key: 'startPage', label: tx('PIN sonrası açılış'), group: tx('Akış') },
+  { key: 'startAreaId', label: tx('Açılış bölümü'), group: tx('Masa') },
   { key: 'afterOrder', label: tx('Masada "Kaydet" sonrası'), group: tx('Akış') },
   { key: 'autoLockSec', label: tx('Hareketsizlikte PIN ekranına dön'), group: tx('Akış') },
   { key: 'askGuestCount', label: tx('Masa açılışında kişi sayısı sor'), group: tx('Masa') },
@@ -212,7 +252,12 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'fastPayment', label: tx('Hızlı ödeme düğmeleri'), hint: tx('Adisyonda hızlı ödeme işaretli yöntemlerle tek dokunuşla kalanın tamamı alınır.'), group: tx('Ödeme') },
   { key: 'defaultPaymentAmount', label: tx('Ödeme tutarının başlangıcı'), hint: tx('Ödeme ekranında tutar alanı kalanla dolu mu gelsin, boş mu.'), group: tx('Ödeme') },
   { key: 'breakQr', label: tx('Satış terminalinde mola QR kodu'), hint: tx('PIN ve mesai ekranında mola kodu gösterilir. Personel uygulamasındaki mola hakkı değişmez.'), group: tx('Cihaz') },
-  { key: 'mobileTips', label: tx('Mobil menüde bahşiş öner'), hint: tx('Masada fiyatı görünen sepette hızlı yüzdeleri gösterir. Ödeme kasada yapılır.'), group: tx('Ödeme') },
+  { key: 'mobileTips', label: tx('Mobil menüde bahşiş öner'), hint: tx('Masada fiyatı görünen sepette bahşiş seçeneklerini gösterir. Ödeme kasada yapılır.'), group: tx('Ödeme') },
+  { key: 'mobileTipKind', label: tx('Misafire bahşiş önerisi'), hint: tx('Yüzde seçiliyse aşağıdaki bahşiş yüzdeleri geçer.'), group: tx('Ödeme') },
+  { key: 'mobileTipAmounts', label: tx('Misafire önerilen bahşiş tutarları'), hint: tx('En çok 5 tutar.'), group: tx('Ödeme') },
+  { key: 'mobileTipDefault', label: tx('Misafire önceden seçili bahşiş'), hint: tx('Misafirin ekranında işaretli gelir; sepet toplamına eklenmez.'), group: tx('Ödeme') },
+  { key: 'topUpAmounts', label: tx('Hazır yükleme tutarları'), hint: tx('Kasada müşteri hesabına QR ile bakiye yüklerken çıkan düğmeler. En çok 6 tutar; boşsa düğme çıkmaz.'), group: tx('Ödeme') },
+  { key: 'topUpDefault', label: tx('Önceden seçili yükleme tutarı'), hint: tx('Yükleme kutusu bu tutarla açılır; kasiyer değiştirebilir.'), group: tx('Ödeme') },
   { key: 'tipsEnabled', label: tx('Bahşiş alınır'), hint: tx('Yalnız "Bahşiş alınabilir" işaretli yöntemlerde. Bahşiş adisyon toplamına ve ciroya girmez.'), group: tx('Ödeme') },
   { key: 'openingPresets', label: tx('Açılış kasası'), group: tx('Ödeme') },
   { key: 'tipPresets', label: tx('Bahşiş yüzdeleri'), hint: tx('Ödeme ekranındaki hızlı bahşiş düğmeleri (en çok 5, 1–100).'), group: tx('Ödeme') },
@@ -222,6 +267,12 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
 ];
 
 /** POS-5: ödeme tutarı başlangıcı. */
+/** Yalnız işletme genelinde yazılan, eski sunucuda olmayan bahşiş önerisi ayarları. */
+export const MOBILE_TIP_KEYS = ['mobileTipKind', 'mobileTipAmounts', 'mobileTipDefault'] as const satisfies readonly SettingKey[];
+export const TOP_UP_KEYS = ['topUpAmounts', 'topUpDefault'] as const satisfies readonly SettingKey[];
+/** Yalnız işletme genelinde seçilen, eski sunucuda bulunmayan tercihler. */
+export const isBusinessChoiceKey = (k: SettingKey) => ([...MOBILE_TIP_KEYS, ...TOP_UP_KEYS] as readonly SettingKey[]).includes(k);
+export const MOBILE_TIP_KIND_LABEL = { PERCENT: tx('Yüzde'), AMOUNT: tx('Tutar') } as const;
 export const DEFAULT_PAYMENT_AMOUNT_LABEL = { REMAINING: tx('Kalan tutar'), EMPTY: tx('Boş') } as const;
 /** D3-13: renk zamanlayıcısı tabanı (Kardo son siparişten sayar, K kod/A:145). */
 export const COLOR_BASES = ['LAST_ORDER', 'OPENED'] as const;
@@ -257,7 +308,7 @@ export interface TerminalSettings {
   source: Record<SettingKey, SettingSource>;
   version: string;
   /** Giriş yapan personelin ek yetkileri (yalnız `/pos/terminal/settings`). */
-  can?: { assistant?: boolean; takeover: boolean; stockOut: boolean; assignWaiter: boolean; /** D1-3: panelde terminal ayarları (POS_MANAGE). */ manage?: boolean };
+  can?: { reservation?: boolean; assistant?: boolean; takeover: boolean; stockOut: boolean; assignWaiter: boolean; /** D1-3: panelde terminal ayarları (POS_MANAGE). */ manage?: boolean };
   /** POS-10a/10b: işletmenin çevrimdışı satış ayarı (eski sunucuda yok). */
   offline?: OfflineSettings;
 }
@@ -382,6 +433,8 @@ export interface AreaAdmin {
   archived: boolean;
   updatedByName: string | null;
   updatedAt: string;
+  /** Bağlı gelir merkezi; alan yoksa sunucu eskidir. */
+  revenueCenterId?: string | null;
   tables: (Required<Omit<LayoutTable, 'id'>> & { id: string; openTickets: number; dirty?: boolean })[];
   /** D3-1: `archivedTables=true` ile istenince bölümün arşivli masaları. */
   archivedTables?: { id: string; name: string; seats: number; archivedAt: string | null }[];
@@ -488,6 +541,8 @@ export interface FloorTicket {
 }
 
 export interface FloorTable {
+  /** Alan yoksa eski sunucu, null ise yaklaşan rezervasyon yok. */
+  reservation?: { id: string; name: string; partySize: number; startsAt: string; minutesUntil: number; late: boolean } | null;
   id: string;
   name: string;
   shape: 'RECT' | 'ROUND';
@@ -519,6 +574,7 @@ export interface FloorArea {
 export interface FloorView {
   serverNow: string;
   settingsVersion: string;
+  startAreaId?: string | null;
   areas: FloorArea[];
   dayClosed?: boolean;
   quickTickets: FloorTicket[];

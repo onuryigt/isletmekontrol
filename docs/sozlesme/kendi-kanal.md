@@ -1,6 +1,6 @@
 # İşletmenin kendi satış kanalı: ekran sözleşmesi
 
-Karşılanan eksikler: simpra-urun-stok-59, simpra-musteri-baglanti-40. Sunucu hazır, ekran yapılmadı.
+Karşılanan eksikler: simpra-urun-stok-59, simpra-musteri-baglanti-40. Sunucu hazır. Fiyatı türe bağlama (1. bölüm) panelde "Fiyat listeleri" ekranında; satış ekranı `areaPrices` ve `typePrices` bildirimini henüz göndermiyor, öbür bölümlerin ekranı yapılmadı.
 
 Kendi kanalı bir sipariş türüdür (`kendi-siparis-turleri.md`): "Wolt" adı `settings.orderTypes` listesine eklenir, fiyatı bir fiyat listesine yazılır, liste türe bağlanır. Raporda kendi adıyla ayrılır.
 

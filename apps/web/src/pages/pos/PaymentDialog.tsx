@@ -7,17 +7,20 @@
  * "kalan X kalacak" söylenir. Diğer yöntemlerde onay ("Onaylandı, kapat" ya
  * da "Terminale gönder"); bahşiş varsa çekilecek tutar ayrıca yazılır.
  */
+import { equivalent, validRate, type Rate, type ForeignCash } from './payment/foreignCash';
+import { PaymentNote } from './payment/PaymentNote';
 import { touchKeyboardDevice } from './keyboardPolicy';
 import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
 import CloudOffIcon from '@mui/icons-material/CloudOff';
-import { Alert, Box, Button, Dialog, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Checkbox, Dialog, DialogContent, DialogTitle, FormControlLabel, Stack, TextField, Typography } from '@mui/material';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney, timeOf } from '../../lib/format';
 import { cashButtons, PAYMENT_KIND_LABEL, type PayMode, type SalePackage, type Ticket } from '../../lib/pos';
-import { cashChange, lastChange, isExternalCard, isTerminalMethod, MODE_LABEL, partialCash, paymentStatus, payErrorText, usesCashStep } from './payment/paymentModel';
+import type { CashRoom } from './payment/cashRoom';
+import { amountText, cashChange, exceededTipLimit, tipAllowed, lastChange, isExternalCard, isTerminalMethod, MODE_LABEL, partialCash, paymentStatus, payErrorText, usesCashStep } from './payment/paymentModel';
 import { parseMoneyInput } from './ticketModel';
 import { displayNumberSx, Kbd } from './ui';
 import { ticketLabel } from './offline/labels';
@@ -29,6 +32,11 @@ type Method = SalePackage['paymentMethods'][number];
 
 /** Onaylanacak ödeme. */
 export interface PayStep {
+  requireNote?: boolean;
+  initialTendered?: number;
+  initialNote?: string;
+  fullPaymentOnly?: boolean;
+  ticket?: Pick<Ticket, 'split'>;
   reserved?: boolean;
   splitLabel?: string;
   method: Method;
@@ -51,15 +59,20 @@ export interface PayStep {
 }
 
 export interface PayConfirm {
+  note?: string;
   amount: number;
   mode: PayMode;
   tendered?: number;
+  foreign?: ForeignCash;
   tip: number;
   /** §24: "Başka kasada ödeme alınıyor olabilir" uyarısına rağmen kasiyer ödemeyi alır. */
   force?: boolean;
 }
 
 export function PaymentDialog({
+  currency, currencyRates,
+  cashRoom,
+  tipsEnabled = false,
   step,
   warning,
   checking = false,
@@ -72,6 +85,10 @@ export function PaymentDialog({
   method: legacyMethod,
   total: legacyTotal,
 }: {
+  currency?: string;
+  currencyRates?: Rate[];
+  cashRoom?: CashRoom;
+  tipsEnabled?: boolean;
   step?: PayStep | null;
   warning?: string;
   /** Hesap eşitleniyor: yazılan tutar ve odak korunur, onay kısa süre bekler. */
@@ -88,9 +105,16 @@ export function PaymentDialog({
   const ds = useDs();
   const { t } = useLanguage();
   const s: PayStep | null = step ?? (legacyMethod ? { method: legacyMethod, amount: legacyTotal ?? 0, mode: 'FULL', remaining: legacyTotal ?? 0, tip: 0 } : null);
-  const [text, setText] = useState('');
+  const [rejectedRate, rejectRate] = useState<Rate | null>(null);
+  const [selected, select] = useState<Rate | null>(null);
+  const [needsReselection, setNeedsReselection] = useState(false);
+  const initialText = s?.initialTendered == null ? '' : String(s.initialTendered / 100).replace('.', ',');
+  const [text, setText] = useState(initialText);
   const [pasteRejected, setPasteRejected] = useState(false);
+  const [changeChoice, setChangeChoice] = useState<'return' | 'tip' | 'review'>('return');
+  const keepChange = changeChoice === 'tip';
   function changeCash(value: string) {
+    setChangeChoice('return');
     if (value.trim()) setPasteRejected(false);
     setText(value);
   }
@@ -100,6 +124,10 @@ export function PaymentDialog({
   const confirmRef = useRef<HTMLButtonElement>(null);
   const cashRef = useRef<HTMLInputElement>(null);
   const method = s?.method ?? null;
+  const initialNote = s?.initialNote ?? '';
+  const [note, setNote] = useState(initialNote);
+  const requireNote = !!s?.requireNote || method?.noteMode === 'REQUIRED';
+  const wantsNote = requireNote || method?.noteMode === 'OPTIONAL';
   const cash = !!method && usesCashStep(method);
   const key = s ? `${s.method.id}|${s.amount}|${s.mode}|${s.tip}` : '';
   // A·S-13: nakitte ekran tuş takımı; dokunmatik kasada sistem klavyesi açılmaz.
@@ -107,22 +135,51 @@ export function PaymentDialog({
 
   useEffect(() => {
     setPasteRejected(false);
-    setText('');
+    rejectRate(null);
+    select(null);
+    setNeedsReselection(false);
+    setNote(initialNote);
+    setText(initialText);
+    setChangeChoice('return');
     setError(null);
     setSubmitting(false);
-  }, [key]);
+  }, [key, initialText, initialNote]);
 
   const due = s?.amount ?? 0;
   const tip = s?.tip ?? 0;
   const need = due + tip;
   // Önceki giriş kutuda kalsa da reddedilen tutardan para üstü veya kalan hesaplanmaz.
-  const tendered = pasteRejected ? null : text.trim() ? parseMoneyInput(text) : need;
+  const rates = cash && currency && !s?.offline && !tip && !s?.ticket?.split && (s?.mode === 'FULL' || s?.mode === 'AMOUNT')
+    ? (currencyRates ?? []).filter(r => r.code !== currency && validRate(r) && !(rejectedRate?.code === r.code && rejectedRate.rate === r.rate)) : [];
+  const unavailable = !!selected && !rates.some(r => r.code === selected.code && r.rate === selected.rate);
+  // Yeniden bağlantı aynı kuru getirse bile önceki tutarı kendiliğinden onaylanabilir yapma.
+  useEffect(() => {
+    if (unavailable) setNeedsReselection(true);
+  }, [unavailable]);
+  const stale = !!selected && (unavailable || needsReselection);
+  const entered = pasteRejected ? null : parseMoneyInput(text);
+  const tendered = selected ? stale ? null : equivalent(selected, entered) : pasteRejected || text.trim() ? entered : need;
   const invalid = cash && tendered === null;
-  const { change, short } = cash && tendered !== null ? cashChange(tendered, due, tip) : { change: 0, short: 0 };
+  const { change: offeredChange, short } = cash && tendered !== null ? cashChange(tendered, due, tip) : { change: 0, short: 0 };
+  const offerTip = !selected && cash && method && !tip && !s?.offline && offeredChange > 0 &&
+    tipAllowed(method, { tipsEnabled }) && exceededTipLimit(method, due, offeredChange) === null;
+  const selectedTip = offerTip && keepChange ? offeredChange : tip;
+  const change = offerTip && keepChange ? 0 : offeredChange;
+  // Bağlantı veya izin geri gelse bile önceki bahşiş onayı canlanmaz.
+  const reviewChange = changeChoice === 'review' || (keepChange && !offerTip);
+  useEffect(() => {
+    if (!offerTip) setChangeChoice(previous => previous === 'tip' ? 'review' : previous);
+  }, [offerTip]);
   // Alınan, ödenecekten az: tutar bazlı ödemede kısmi (bahşişsiz) ödeme olur.
-  const partial = cash && s && tendered !== null && short > 0 && tip === 0 ? partialCash(tendered, due, s.remaining, s.mode) : null;
+  const partial = cash && s && !s.fullPaymentOnly && tendered !== null && short > 0 && tip === 0 ? partialCash(tendered, due, s.remaining, s.mode) : null;
   const blockedShort = cash && short > 0 && !partial;
-  const canPay = !warning && !submitting && !invalid && !blockedShort && !!s && (tendered ?? 0) > 0;
+  const amount = partial?.amount ?? due;
+  const excess = method?.kind === 'CASH' && cashRoom && amount > cashRoom.remaining ? cashRoom : null;
+  const consentKey = excess?.mode === 'WARN' ? JSON.stringify([key, selected, amount, excess.limit, excess.remaining]) : null;
+  const [accepted, setAccepted] = useState<string | null>(null);
+  useEffect(() => { setAccepted(null); }, [consentKey]);
+  const limitOk = excess?.mode !== 'BLOCK' && (!consentKey || accepted === consentKey);
+  const canPay = (!requireNote || !!note.trim()) && !reviewChange && limitOk && !warning && !submitting && !invalid && !blockedShort && !!s && (tendered ?? 0) > 0;
   const terminal = !!method && isTerminalMethod(method);
   const external = !!method && isExternalCard(method);
 
@@ -133,10 +190,14 @@ export function PaymentDialog({
     setSubmitting(true);
     setError(null);
     try {
-      const f = force ? { force: true } : {};
-      if (partial) await onConfirm({ amount: partial.amount, mode: 'AMOUNT', tendered: partial.amount, tip: 0, ...f });
-      else await onConfirm({ amount: s.amount, mode: s.mode, tip, ...(cash ? { tendered: tendered ?? need } : {}), ...f });
+      const f = { ...(force ? { force: true } : {}), ...(wantsNote && note.trim() ? { note: note.trim() } : {}) };
+      if (selected && entered) await onConfirm({ amount, mode: partial ? 'AMOUNT' : s.mode, tip: 0, foreign: { ...selected, amount: entered }, ...f });
+      else if (partial) await onConfirm({ amount: partial.amount, mode: 'AMOUNT', tendered: partial.amount, tip: 0, ...f });
+      else await onConfirm({ amount: s.amount, mode: s.mode, tip: selectedTip, ...(cash ? { tendered: tendered ?? need } : {}), ...f });
     } catch (err) {
+      if (selected && ['POS_CURRENCY_RATE_CHANGED', 'POS_CURRENCY_CLOSED'].includes((err as { code?: string })?.code ?? '')) {
+        rejectRate(selected);
+      }
       setError(err);
     } finally {
       // Cancelling manager approval resolves without closing this dialog.
@@ -190,7 +251,26 @@ export function PaymentDialog({
               {s.mode !== 'FULL' ? ` · ${MODE_LABEL[s.mode]} ödeme` : ''}
               {s.label ? ` · ${s.label}` : ''}
             </Typography>
-            {s.confirm && !cash && !s.offline && (
+            {excess && (
+              <Alert severity={excess.mode === 'BLOCK' ? 'error' : 'warning'} sx={{ mb: 2 }}>
+                {t('Bu adisyonda nakit sınırı aşılıyor.', 'This ticket exceeds the cash limit.')}
+                {' '}{t('Sınır', 'Limit')} {fmtMoney(excess.limit, currency)} · {t('Kalan', 'Remaining')} {fmtMoney(excess.remaining, currency)}
+                {excess.mode === 'BLOCK' && !selected && cash && !s.fullPaymentOnly && !tip && !warning && !s.ticket?.split && partialCash(excess.remaining, due, s.remaining, s.mode) && (
+                  <Button type="button" disabled={submitting} variant="outlined" color="inherit"
+                    sx={{ display: 'flex', minHeight: 48, mt: 1 }}
+                    onClick={() => changeCash(amountText(excess.remaining))}>
+                    {t('Nakit sınırını kullan', 'Use cash limit')} · {fmtMoney(excess.remaining, currency)}
+                  </Button>
+                )}
+                {excess.mode === 'INFO' && <div>{t('Bağlantı gelince aşım kaydedilir.', 'The excess will be recorded when reconnected.')}</div>}
+                {consentKey && <FormControlLabel sx={{ display: 'flex' }}
+                  control={<Checkbox checked={accepted === consentKey} disabled={submitting}
+                    onChange={(_, checked) => setAccepted(checked ? consentKey : null)} />}
+                  label={t('Sınırı aşarak devam et', 'Continue above the limit') + ' · ' + fmtMoney(amount, currency)} />}
+              </Alert>
+            )}
+            {wantsNote && <PaymentNote method={requireNote ? { ...method, noteMode: 'REQUIRED' } : method} value={note} onChange={setNote} disabled={submitting}/>}
+            {(method.askConfirm || (s.confirm && !cash && !s.offline)) && (
               <Typography sx={{ fontWeight: 600, mb: 1 }} role="alert">
                 Emin misiniz? Bu ödeme kayda geçer.
               </Typography>
@@ -205,14 +285,14 @@ export function PaymentDialog({
             <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ mb: tip ? 0.5 : 2 }}>
               <Typography color="text.secondary">Ödenecek</Typography>
               <Typography sx={{ ...displayNumberSx, fontSize: 34 }} aria-label="Ödenecek tutar">
-                {fmtMoney(due)}
+                {fmtMoney(due, currency)}
               </Typography>
             </Stack>
             {tip > 0 && (
               <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ mb: 2 }}>
                 <Typography color="text.secondary">+ Bahşiş</Typography>
                 <Typography sx={{ ...displayNumberSx, fontSize: 20 }} aria-label="Bahşiş">
-                  {fmtMoney(tip)}
+                  {fmtMoney(tip, currency)}
                 </Typography>
               </Stack>
             )}
@@ -220,6 +300,18 @@ export function PaymentDialog({
             {cash ? (
               <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'minmax(0,1fr) 216px' }, alignItems: 'start' }}>
                 <Box>
+                  {(rates.length > 0 || selected) && <Stack direction="row" spacing={1} sx={{ overflowX: 'auto', mb: 1 }}>
+                    {[null, ...rates].map(r => <Button key={r?.code ?? 'local'} disabled={submitting}
+                      aria-pressed={r?.code === selected?.code && !stale}
+                      variant={r?.code === selected?.code && !stale ? 'contained' : 'outlined'} sx={{ minHeight: 46 }}
+                      onClick={() => {
+                        if (!stale && selected?.code === r?.code) return;
+                        select(r); setNeedsReselection(false); changeCash(''); setPasteRejected(false); setError(null);
+                      }}>{r?.code ?? currency}</Button>)}
+                  </Stack>}
+                  {selected && (stale ? <Alert severity="warning">{t('Kur veya bağlantı değişti. Para birimini yeniden seçin.', 'Rate or connection changed. Choose the currency again.')}</Alert>
+                    : <Typography role="status" sx={{ mb: 1 }}>1 {selected.code} = {selected.rate.toLocaleString(t('tr-TR', 'en-US'), { maximumFractionDigits: 6 })} {currency}
+                      {tendered !== null && ' · ' + fmtMoney(tendered, currency)}</Typography>)}
                   <TextField data-pos-decimal=""
                     label="Alınan nakit"
                     value={text}
@@ -234,6 +326,7 @@ export function PaymentDialog({
                     // Reddedilen yapıştırmadan sonra boş kutu tam ödeme sayılmasın.
                     onPaste={(e) => {
                       if (e.defaultPrevented) {
+                        setChangeChoice('return');
                         setPasteRejected(true);
                         cashRef.current?.select();
                       }
@@ -242,23 +335,23 @@ export function PaymentDialog({
                     inputRef={cashRef}
                     fullWidth
                     autoComplete="off"
-                    placeholder={fmtMoney(need).replace('₺', '')}
+                    placeholder={selected ? '0,00' : fmtMoney(need, currency).replace('₺', '')}
                     error={invalid || blockedShort}
                     helperText={
                       invalid
                         ? 'Tutarı rakamla yazın (ör. 200 ya da 152,50).'
                         : blockedShort
-                          ? `Eksik: ${fmtMoney(short)}`
+                          ? `Eksik: ${fmtMoney(short, currency)}`
                           : partial
-                            ? `Kısmi ödeme: ${fmtMoney(partial.amount)} alınır.`
-                            : 'Boş bırakılırsa tam tutar alınmış sayılır.'
+                            ? `Kısmi ödeme: ${fmtMoney(partial.amount, currency)} alınır.`
+                            : selected ? t('Para üstü işletmenin para birimindedir.', 'Change is in the local currency.') : 'Boş bırakılırsa tam tutar alınmış sayılır.'
                     }
                     slotProps={{
                       htmlInput: { inputMode: noSystemKeyboard ? 'none' : 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } },
-                      input: { startAdornment: <Box sx={{ mr: 1, color: ds.ink3, fontSize: 22 }}>₺</Box> },
+                      input: { startAdornment: <Box sx={{ mr: 1, color: ds.ink3, fontSize: 22 }}>{selected?.code ?? (currency && currency !== 'TRY' ? currency : '₺')}</Box> },
                     }}
                   />
-                  <Box role="group" aria-label="Hızlı tutarlar" sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(76px, 1fr))', gap: 1, mt: 1.5 }}>
+                  {!selected && <Box role="group" aria-label="Hızlı tutarlar" sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(76px, 1fr))', gap: 1, mt: 1.5 }}>
                     {cashButtons(need).map((v) => (
                       <Button
                         key={v}
@@ -268,16 +361,16 @@ export function PaymentDialog({
                           changeCash(String(v / 100).replace('.', ','));
                           confirmRef.current?.focus();
                         }}
-                        aria-label={v === need ? `Tam tutar ${fmtMoney(v)}` : `${fmtMoney(v)} alındı`}
+                        aria-label={v === need ? `Tam tutar ${fmtMoney(v, currency)}` : `${fmtMoney(v, currency)} alındı`}
                         sx={{ minHeight: 52, px: 0.5, fontWeight: 700, borderColor: ds.line2, fontVariantNumeric: 'tabular-nums' }}
                       >
-                        {v === need ? ([10_000, 15_000, 20_000].includes(v) ? 'Tam · ' + fmtMoney(v).replace(',00', '') : 'Tam') : fmtMoney(v).replace(',00', '')}
+                        {v === need ? ([10_000, 15_000, 20_000].includes(v) ? 'Tam · ' + fmtMoney(v, currency).replace(',00', '') : 'Tam') : fmtMoney(v, currency).replace(',00', '')}
                       </Button>
                     ))}
-                  </Box>
+                  </Box>}
                   {partial ? (
                     <Alert severity="warning" sx={{ mt: 2.5, fontSize: 16 }} role="status" aria-live="polite">
-                      Alınan tutar eksik: <b>{fmtMoney(partial.amount)}</b> ödenir, <b>kalan {fmtMoney(partial.leftAfter)} kalacak</b>.
+                      Alınan tutar eksik: <b>{fmtMoney(partial.amount, currency)}</b> ödenir, <b>kalan {fmtMoney(partial.leftAfter, currency)} kalacak</b>.
                     </Alert>
                   ) : (
                     <Box sx={{ mt: 2.5, p: 2, borderRadius: '12px', bgcolor: change > 0 ? ds.goodSoft : ds.surface2, border: `1px solid ${ds.line}` }}>
@@ -285,12 +378,28 @@ export function PaymentDialog({
                         Para üstü
                       </Typography>
                       <Typography aria-label="Para üstü" aria-live="polite" sx={{ ...displayNumberSx, fontSize: 48, lineHeight: 1.1, color: change > 0 ? ds.good : ds.ink }}>
-                        {invalid || short ? '—' : fmtMoney(change)}
+                        {invalid || short ? '—' : fmtMoney(change, currency)}
                       </Typography>
+                      {reviewChange && (
+                        <Alert severity="warning">
+                          {t('Bahşiş seçimi kaldırıldı. Para üstünü kontrol edin.', 'Tip selection cleared. Check the change.')}
+                          <Button type="button" color="inherit" disabled={submitting || checking}
+                            sx={{ minHeight: 48 }} onClick={() => setChangeChoice('return')}>
+                            {t('Para üstünü kontrol ettim', 'I checked the change')}
+                          </Button>
+                        </Alert>
+                      )}
+                      {offerTip && !reviewChange && (
+                        <FormControlLabel sx={{ m: 0, minHeight: 48 }}
+                          control={<Checkbox checked={keepChange} disabled={submitting || checking || !!warning}
+                            onChange={(_, checked) => setChangeChoice(checked ? 'tip' : 'return')} />}
+                          label={t('Üstü kalsın', 'Keep the change') + ' · ' + fmtMoney(offeredChange, currency) + ' ' + t('Bahşiş', 'Tip')} />
+                      )}
                     </Box>
                   )}
                 </Box>
                 <Numpad label="Alınan nakit tuş takımı" onKey={(k) => {
+                  setChangeChoice('return');
                   if (pasteRejected) changeCash(applyKey('', k, 9));
                   else setText((v) => applyKey(v, k, 9));
                 }} />
@@ -298,16 +407,16 @@ export function PaymentDialog({
             ) : (
               <Alert severity="info" icon={false}>
                 {method.kind === 'CASH'
-                  ? `${fmtMoney(need)} tutarını nakit alın.`
+                  ? t('Nakit tutarı', 'Cash amount') + ' · ' + fmtMoney(need, currency)
                   : s.recordedOffline
-                    ? `Kartı yeniden çekmeyin. Cihazda ${fmtMoney(need)} tutarındaki önceki işlemi doğrulayın. Yalnızca onaylanmış işlemi eşleme için kaydedin.`
+                    ? `Kartı yeniden çekmeyin. Cihazda ${fmtMoney(need, currency)} tutarındaki önceki işlemi doğrulayın. Yalnızca onaylanmış işlemi eşleme için kaydedin.`
                   : s.matchLater
-                    ? `Çekilecek: ${fmtMoney(need)}. Bağımsız kart cihazından çekin; cihaz onayladıktan sonra onaylayın.`
+                    ? `Çekilecek: ${fmtMoney(need, currency)}. Bağımsız kart cihazından çekin; cihaz onayladıktan sonra onaylayın.`
                     : external
-                    ? `Bağlı ödeme cihazı yok. Bu kasa karttan para çekmez. Ayrı cihazda ${fmtMoney(need)} tutarı onaylandıysa işlemi kaydedin.`
+                    ? `Bağlı ödeme cihazı yok. Bu kasa karttan para çekmez. Ayrı cihazda ${fmtMoney(need, currency)} tutarı onaylandıysa işlemi kaydedin.`
                     : terminal
-                    ? `Çekilecek: ${fmtMoney(need)}${tip ? ` (${fmtMoney(due)} + bahşiş ${fmtMoney(tip)})` : ''}. Tutar terminale gönderilir; müşteri kartını cihaza okutur.`
-                    : `Çekilecek: ${fmtMoney(need)}${tip ? ` (${fmtMoney(due)} + bahşiş ${fmtMoney(tip)})` : ''}. ${method.kind === 'MEAL_CARD' ? 'Yemek kartı' : 'Kart'} cihazından çekin; cihaz onayladıktan sonra onaylayın.`}
+                    ? `Çekilecek: ${fmtMoney(need, currency)}${tip ? ` (${fmtMoney(due, currency)} + bahşiş ${fmtMoney(tip, currency)})` : ''}. Tutar terminale gönderilir; müşteri kartını cihaza okutur.`
+                    : `Çekilecek: ${fmtMoney(need, currency)}${tip ? ` (${fmtMoney(due, currency)} + bahşiş ${fmtMoney(tip, currency)})` : ''}. ${method.kind === 'MEAL_CARD' ? 'Yemek kartı' : 'Kart'} cihazından çekin; cihaz onayladıktan sonra onaylayın.`}
               </Alert>
             )}
 
@@ -346,7 +455,9 @@ export function PaymentDialog({
                 aria-keyshortcuts="Enter"
                 autoFocus={!cash}
               >
-                {submitting ? 'Ödeme alınıyor…' : checking ? t('Adisyon kontrol ediliyor…', 'Checking the ticket…') : partial ? `${fmtMoney(partial.amount)} al, kalanı bırak` : cash ? (s.offline ? 'Ödemeyi al (kuyruğa)' : 'Ödemeyi al') : s.recordedOffline ? 'Cihaz kaydını doğruladım, kaydet' : s.matchLater ? 'Kart çekildi, sonra eşle' : external ? 'Cihazda onaylandı, kaydet' : terminal ? 'Terminale gönder' : 'Onaylandı, kapat'}
+                {submitting ? 'Ödeme alınıyor…' : checking ? t('Adisyon kontrol ediliyor…', 'Checking the ticket…') : partial ? `${fmtMoney(partial.amount, currency)} al, kalanı bırak` : cash ? (s.offline ? 'Ödemeyi al (kuyruğa)' : offerTip && keepChange
+                    ? 'Ödemeyi al · ' + t('Bahşiş', 'Tip') + ' ' + fmtMoney(selectedTip, currency)
+                    : 'Ödemeyi al') : s.recordedOffline ? 'Cihaz kaydını doğruladım, kaydet' : s.matchLater ? 'Kart çekildi, sonra eşle' : external ? 'Cihazda onaylandı, kaydet' : terminal ? 'Terminale gönder' : 'Onaylandı, kapat'}
                 <Kbd sx={{ ml: 1, bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 }}>Enter</Kbd>
               </Button>
           </Stack>
@@ -372,12 +483,12 @@ function focusWithoutScroll(button: HTMLButtonElement | null) {
  * POS-5: bütün ödemeler (yöntem, tutar, bahşiş, alınan), bahşiş toplamı;
  * yetkiye göre "İade" ve "Yeniden aç".
  */
-export function PaidScreen({ ticket, onNew, onRefund, onReopen, persistent = true }: { persistent?: boolean; ticket: Ticket | null; onNew(): void; onRefund?(t: Ticket): void; onReopen?(t: Ticket): void }) {
+export function PaidScreen({ currency, ticket, onNew, onRefund, onReopen, persistent = true }: { currency?: string; persistent?: boolean; ticket: Ticket | null; onNew(): void; onRefund?(t: Ticket): void; onReopen?(t: Ticket): void }) {
   const ds = useDs();
   const payments = (ticket?.payments ?? []).filter((p) => paymentStatus(p) === 'SUCCESS');
   const payment = payments[payments.length - 1];
   const change = lastChange(ticket);
-  const changeLabel = fmtMoney(change);
+  const changeLabel = fmtMoney(change, currency);
   // 640 px iç genişlikten veya dar ekranda kalan alandan kartın iki kenarını düş.
   const changeSize = `calc((min(100vw - 48px, 640px) - 34px) / ${changeLabel.length * 0.68})`;
   const zero = ticket?.total === 0 && !ticket.paidTotal;
@@ -400,10 +511,10 @@ export function PaidScreen({ ticket, onNew, onRefund, onReopen, persistent = tru
               <Alert severity="warning" sx={paidWarningSx}>{ticket.localPrintWarning}</Alert>
             )}
             <Typography color="text.secondary" sx={{ fontSize: 18, [shortScreen]: { fontSize: 16 } }}>
-              Fiş {ticketLabel(ticket)} · {fmtMoney(ticket.total)}
+              Fiş {ticketLabel(ticket)} · {fmtMoney(ticket.total, currency)}
               {payments.length === 1 && payment ? ` · ${payment.name}` : payments.length > 1 ? ` · ${payments.length} ödeme` : ''}
-              {payments.length === 1 && payment?.tendered ? ` · Alınan ${fmtMoney(payment.tendered)}` : ''}
-              {tipTotal ? ` · Bahşiş ${fmtMoney(tipTotal)}` : ''}
+              {payments.length === 1 && payment?.tendered ? ` · Alınan ${payment.foreign ? fmtMoney(payment.foreign.amount, payment.foreign.code) + ' = ' : ''}${fmtMoney(payment.tendered, currency)}` : ''}
+              {tipTotal ? ` · Bahşiş ${fmtMoney(tipTotal, currency)}` : ''}
             </Typography>
             {!zero && <Box sx={{ maxWidth: '100%', px: 2, py: 3, [shortScreen]: { py: 1 }, borderRadius: '20px', bgcolor: change > 0 ? ds.goodSoft : ds.surface, border: `1px solid ${ds.line}` }}>
               <Typography sx={{ fontWeight: 700, letterSpacing: '0.08em', color: ds.ink2 }}>PARA ÜSTÜ</Typography>
@@ -417,14 +528,15 @@ export function PaidScreen({ ticket, onNew, onRefund, onReopen, persistent = tru
                   <Box component="li" key={p.id} sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, py: 0.5, borderBottom: `1px solid ${ds.line}`, fontVariantNumeric: 'tabular-nums' }}>
                     <span>
                       {p.name}
+                      {p.foreign && ' · ' + fmtMoney(p.foreign.amount, p.foreign.code)}
                       {p.splitLabel ? ` · ${p.splitLabel}` : ''}
                       <Box component="span" sx={{ color: ds.ink3, ml: 1, fontSize: 13 }}>
                         {timeOf(p.createdAt)}
                       </Box>
                     </span>
                     <span>
-                      {fmtMoney(p.amount)}
-                      {p.tip ? ` + ${fmtMoney(p.tip)}` : ''}
+                      {fmtMoney(p.amount, currency)}
+                      {p.tip ? ` + ${fmtMoney(p.tip, currency)}` : ''}
                     </span>
                   </Box>
                 ))}

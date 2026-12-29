@@ -8,7 +8,7 @@
  */
 import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined';
 import { Alert, Box, Button, Stack, Typography } from '@mui/material';
-import { type KeyboardEvent, useState } from 'react';
+import { type KeyboardEvent, useRef, useState } from 'react';
 
 import { useDs } from '../../../design/ds';
 import { fmtMoney } from '../../../lib/format';
@@ -61,26 +61,31 @@ export function CorporateCode({
   const ds = useDs();
   const [code, setCode] = useState('');
   const [found, setFound] = useState<CorporateLookup | null>(null);
+  const revision = useRef(0);
+  const paying = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ text: string; approvable: boolean } | null>(null);
 
   const lookup = async () => {
     const c = code.trim();
-    if (c.length < 2 || busy) return;
+    if (c.length < 2 || busy || disabled || paying.current) return;
+    const request = ++revision.current;
     setBusy(true);
     setError(null);
     setFound(null);
     try {
-      setFound(await api.corporateLookup({ code: c, ...(ticketId ? { ticketId } : {}), amount }));
+      const result = await api.corporateLookup({ code: c, ...(ticketId ? { ticketId } : {}), amount });
+      if (request === revision.current) setFound(result);
     } catch (err) {
-      setError({ text: payErrorText(err), approvable: false });
+      if (request === revision.current) setError({ text: payErrorText(err), approvable: false });
     } finally {
-      setBusy(false);
+      if (request === revision.current) setBusy(false);
     }
   };
 
   const pay = async (override: boolean) => {
-    if (!found || busy) return;
+    if (!found?.usable || found.problem || busy || disabled || paying.current) return;
+    paying.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -88,6 +93,7 @@ export function CorporateCode({
     } catch (err) {
       setError({ text: payErrorText(err), approvable: errorApprovable(err) });
     } finally {
+      paying.current = false;
       setBusy(false);
     }
   };
@@ -99,8 +105,13 @@ export function CorporateCode({
         <BadgeOutlinedIcon sx={{ color: ds.ink3 }} aria-hidden />
         <RegisterTextField
           label="Anlaşmalı şirket çalışan kodu"
+          disabled={disabled || (busy && !!found)}
           value={code}
           onValue={(v) => {
+            if (paying.current || disabled) return;
+            // Kod aynı değere geri dönse bile önceki isteğin sonucunu kullanma.
+            revision.current++;
+            setBusy(false);
             setCode(v);
             setFound(null);
             setError(null);
@@ -131,8 +142,8 @@ export function CorporateCode({
               .filter(Boolean)
               .join(' · ') || 'Limitsiz'}
           </Typography>
-          {found.problem ? (
-            <Alert severity="error">{found.problem.message}</Alert>
+          {found.problem || !found.usable ? (
+            <Alert severity="error">{found.problem?.message || 'Çalışan kodu kullanılamıyor.'}</Alert>
           ) : (
             <>
               {share < amount && (
@@ -154,7 +165,7 @@ export function CorporateCode({
           sx={{ mt: 1 }}
           action={
             error.approvable ? (
-              <Button color="inherit" size="small" onClick={() => void pay(true)} disabled={busy} sx={{ minHeight: 40, fontWeight: 700 }}>
+              <Button color="inherit" size="small" onClick={() => void pay(true)} disabled={disabled || busy} sx={{ minHeight: 40, fontWeight: 700 }}>
                 Yetkili onayıyla yaz
               </Button>
             ) : undefined

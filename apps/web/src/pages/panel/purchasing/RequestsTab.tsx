@@ -339,7 +339,7 @@ function RequestDialog({ ctx, onClose, onSaved }: { ctx: PurchasingCtx; onClose(
           ) : lookup.isPending ? (
             <Loading label={t('Ürünler yükleniyor')} rows={1} />
           ) : (
-            <LinesEditor products={lookup.data?.items ?? []} units={lookup.data?.units ?? []} lines={lines} onChange={setLines} />
+            <LinesEditor products={lookup.data?.items ?? []} units={lookup.data?.units ?? []} lines={lines} onChange={setLines} fill={{ businessId, warehouseId }} />
           )}
           <TextField size="small" label={t('Not')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
           {formError && <Alert severity="warning">{formError}</Alert>}

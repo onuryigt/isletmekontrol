@@ -111,7 +111,8 @@ export async function autoPromotions(tx: Tx, businessId: string, branchId: strin
     /** Kasa kendi saatinin ne kadar kaydığını bununla bulur; saat dilimi tek başına doğru anı vermez. */
     serverNow: now.toISOString(),
     items: rows.map((p) => ({
-      id: p.id, name: p.name, active: true, priority: p.priority, stackable: p.stackable,
+      // Kişiye özel kampanyanın adı müşterinin adını taşıyabilir; kasa boş adın yerine genel bir ad yazar.
+      id: p.id, name: p.memberIds.length ? '' : p.name, active: true, priority: p.priority, stackable: p.stackable,
       itemIds: withArchived(p.itemIds, p.categoryIds), categoryIds: p.categoryIds,
       triggerItemIds: withArchived(p.triggerItemIds, p.triggerCategoryIds), triggerCategoryIds: p.triggerCategoryIds, triggerQty: p.triggerQty,
       minSubtotal: p.minSubtotal, orderTypes: p.orderTypes, branchIds: p.branchIds, requireCustomer: p.requireCustomer || isPersonal(p),
@@ -282,7 +283,7 @@ export async function manualChoices(tx: Tx, ctx: StaffCtx, ticketId: string | nu
   const { promoLines } = await ticketPromoLines(tx, ticket.id);
   return list.map((p) => {
     const defs = promos.some((d) => d.id === p.id) ? promos : [...promos, promoDefOf(p)];
-    const res = applyPromotions(defs, promoLines, { now, timezone, orderType: ticket.orderType, branchId: ctx.branchId, hasCustomer, customerTypeId, memberId, selectedIds: [...new Set([...ticket.selectedPromoIds, p.id])], usage, customerUsage, lostCoupons });
+    const res = applyPromotions(defs, promoLines, { currency: ctx.currency, now, timezone, orderType: ticket.orderType, branchId: ctx.branchId, hasCustomer, customerTypeId, memberId, selectedIds: [...new Set([...ticket.selectedPromoIds, p.id])], usage, customerUsage, lostCoupons });
     const note = res.notes.find((n) => n.promotionId === p.id);
     return { ...base(p), selected: ticket.selectedPromoIds.includes(p.id), eligible: !!note?.applied, amount: note?.applied ? note.amount : 0, reason: note?.applied ? null : promoNoteText(note?.text ?? 'Koşul sağlanmadı.') };
   });

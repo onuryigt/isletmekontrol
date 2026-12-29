@@ -25,11 +25,12 @@ import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import { ErrorAlert, Loading } from '../../../components/common';
-import { type AiCategory, CATEGORY_LABEL } from '../../../lib/ai';
+import { type AiCategory, type AiWriteTool, CATEGORY_LABEL } from '../../../lib/ai';
 import { can } from '../../../lib/permissions';
 import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
 import { useAccess, useSession } from '../../../lib/session';
 import { t } from '../../../i18n';
+import { categoryBody, CategoryChoice, hasCategory, NO_CATEGORY, WriteToolChoice } from './ConnectionPermissions';
 
 export const OAUTH_PENDING_KEY = 'ai-oauth-pending';
 
@@ -41,6 +42,10 @@ interface ConsentRequest {
   categories: AiCategory[];
   canWrite: boolean;
   denyUrl: string;
+  /** Yeni sunucu: ad, grup ve araç ayrı ayrı seçilir. */
+  suggestedName?: string;
+  requiresCategoryChoice?: boolean;
+  writeTools?: AiWriteTool[];
 }
 
 export interface ConsentParams {
@@ -81,6 +86,9 @@ function ConsentForm({ params }: { params: ConsentParams }) {
     [params.clientId, params.redirectUri],
   );
   const [cats, setCats] = useState<AiCategory[]>([]);
+  const [name, setName] = useState<string>();
+  const [pick, setPick] = useState(NO_CATEGORY);
+  const [tools, setTools] = useState<string[]>([]);
   const [write, setWrite] = useState(false);
   const [days, setDays] = useState(30);
   const approve = useAccountMutation((api, body: object) => api.post<{ redirectTo: string }>('/ai/oauth/approve', body), ['ai-connections']);
@@ -89,6 +97,9 @@ function ConsentForm({ params }: { params: ConsentParams }) {
   if (req.error) return <ErrorAlert error={req.error} />;
   const r = req.data!;
   const allowed = can(access.data, 'AI_USE');
+  const choose = !!r.requiresCategoryChoice;
+  const label = (name ?? r.suggestedName ?? r.clientName).slice(0, 60);
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(r.redirectHost);
 
   return (
     <Stack spacing={2}>
@@ -100,6 +111,15 @@ function ConsentForm({ params }: { params: ConsentParams }) {
       </Typography>
       {!allowed && <Alert severity="error">{t('Bu hesapta yapay zekâ kullanma yetkiniz yok.')}</Alert>}
       {!r.connectionsEnabled && <Alert severity="warning">{t('Dış asistan bağlantıları bu hesabın yapay zekâ ayarlarında kapalı. Yönetici açmadan bağlanamazsınız.')}</Alert>}
+      {local && <Alert severity="warning">{t('Bu istek bu cihazdaki bir uygulamadan geliyor. Uygulamayı siz açmadıysanız reddedin.')}</Alert>}
+      {choose ? (
+        <>
+          <TextField label={t('Bağlantı adı')} value={label} onChange={(e) => setName(e.target.value)} required />
+          <CategoryChoice options={r.categories} value={pick} onChange={setPick} />
+          <WriteToolChoice tools={r.writeTools ?? []} value={tools} onChange={setTools} />
+        </>
+      ) : (
+        <>
       <Box>
         <Typography variant="subtitle2">{t('Erişilebilecek veri grupları')}</Typography>
         <FormGroup>
@@ -123,6 +143,8 @@ function ConsentForm({ params }: { params: ConsentParams }) {
           </Typography>
         </Box>
       )}
+        </>
+      )}
       <TextField select label={t('Geçerlilik')} value={days} onChange={(e) => setDays(Number(e.target.value))}>
         {[7, 30, 60, 90].filter((d) => d <= r.maxDays).map((d) => (
           <MenuItem key={d} value={d}>
@@ -142,10 +164,10 @@ function ConsentForm({ params }: { params: ConsentParams }) {
         </Button>
         <Button
           variant="contained"
-          disabled={!allowed || !r.connectionsEnabled || approve.isPending}
+          disabled={!allowed || !r.connectionsEnabled || approve.isPending || (choose && (!hasCategory(pick) || !label.trim()))}
           onClick={() =>
             approve.mutate(
-              { ...params, ...(cats.length ? { categories: cats } : {}), write, days },
+              choose ? { ...params, name: label.trim(), ...categoryBody(pick), writeTools: tools, days } : { ...params, ...(cats.length ? { categories: cats } : {}), write, days },
               {
                 onSuccess: (out) => {
                   sessionStorage.removeItem(OAUTH_PENDING_KEY);

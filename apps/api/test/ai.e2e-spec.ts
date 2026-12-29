@@ -10,6 +10,7 @@ import { Client } from 'pg';
 import request from 'supertest';
 
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail, uniqueVkn } from './helpers';
+import { localStamp } from '../src/reports/local-stamp';
 
 interface Person {
   token: string;
@@ -453,7 +454,7 @@ describe('yapay zekâ asistanı (deneme sağlayıcısı)', () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]).toEqual(['Tarih', 'Hareket', 'Özellik', 'Kullanan', 'Model', 'Kredi', 'Kalan', 'Ayrıntı']);
     const doc = usage.find((i: any) => i.feature === 'DOCUMENT');
-    expect(rows[1]).toEqual(expect.arrayContaining([doc.createdAt, 'Kullanım', doc.featureLabel, 'Hesap Sahibi', doc.model, String(doc.amount), String(doc.balanceAfter)]));
+    expect(rows[1]).toEqual(expect.arrayContaining([localStamp(new Date(doc.createdAt), 'Europe/Istanbul', true), 'Kullanım', doc.featureLabel, 'Hesap Sahibi', doc.model, String(doc.amount), String(doc.balanceAfter)]));
   });
 
   it('puan: aynı hesaptaki başka kişi puanlayamaz; özet model başına ve son 30 günle sınırlıdır', async () => {

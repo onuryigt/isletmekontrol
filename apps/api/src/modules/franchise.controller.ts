@@ -11,7 +11,7 @@ import { PrismaService, type Tx } from '../db/prisma.service';
 import { branchPolicy, expandBlocked } from './branch-policy';
 import { decideFranchise } from './franchise-policy';
 import { changeRule, INITIAL_RULE, lockFranchise, readRows, readRule, Rule } from './franchise-rules';
-import { isModuleKey, MODULE_KEYS, MODULES } from './modules';
+import { isModuleKey, MODULE_KEYS, MODULES, isStandardModule } from './modules';
 
 class Scope {
   @ValidateIf((_, value) => value !== undefined) @IsUUID() branchId?: string;
@@ -48,7 +48,7 @@ async function overview(tx: Tx, access: Access, branchId: string | null) {
     const saved = readRule(base);
     const fallback = saved ?? INITIAL_RULE;
     const override = readRule(local);
-    const entitled = paid && subscription.modules.includes(key);
+    const entitled = paid && (isStandardModule(key) || subscription.modules.includes(key));
     const input = { accountId, branchId: branchId ?? undefined, module: key, ...(override ?? fallback), entitled, enabled: !off.includes(key), isOwner };
     const { decision, reason, payer, entitled: authorized } = decideFranchise(input);
     return {

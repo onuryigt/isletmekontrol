@@ -2,6 +2,7 @@
  * Merkez ofis muhasebesi, şube ücret çizelgesi ve franchise günlük raporu
  * (k-merkez) için türler ve sorgular. Tutarlar kuruştur.
  */
+import type { CaseFile } from './partyRelations';
 import { useAccountQuery } from './queries';
 import { t as translate, tx } from '../i18n';
 
@@ -58,6 +59,8 @@ export interface StatementLine {
   createdByName: string;
   voided: boolean;
   voidReason: string | null;
+  /** Şube bu satırı hatalı buldu. */
+  disputed?: boolean;
 }
 
 export interface Statement {
@@ -69,7 +72,9 @@ export interface Statement {
   credit: number;
   closing: number;
   lines: StatementLine[];
-  ack: { status: 'CONFIRMED' | 'DISPUTED'; note: string | null; userName: string; at: string; closingBalance: number; changed: boolean } | null;
+  ack: { status: 'CONFIRMED' | 'DISPUTED'; note: string | null; userName: string; at: string; closingBalance: number; changed: boolean; reportedBalance?: number | null; difference?: number | null; entryIds?: string[]; files?: CaseFile[] } | null;
+  /** İtirazda şubenin bakiyesi, hatalı satırlar ve dosya; eski sunucu göndermez. */
+  acceptsReportedBalance?: boolean;
   canManage: boolean;
   /** Ekstreye yalnız şubenin kendi yetkilisi yanıt verir; merkez kullanıcısında false. */
   canAnswer: boolean;
@@ -179,6 +184,14 @@ export interface DailyRow extends DailyTotals, DailyCurrencies {
   share: number;
   rank: number;
   alerts: string[];
+  city?: string | null;
+}
+
+/** Şehir toplamı; `city: null` şehri girilmemiş şubelerdir. */
+export interface DailyCity extends DailyTotals, DailyCurrencies {
+  city: string | null;
+  branchCount: number;
+  share: number;
 }
 
 export interface DailyReport extends DailyCurrencies {
@@ -188,7 +201,17 @@ export interface DailyReport extends DailyCurrencies {
   totals: DailyTotals;
   alertCount: number;
   silentCount: number;
+  /** Aralık, şehir ve Excel desteği; eski sunucuda `cities` yoktur. */
+  from?: string;
+  to?: string;
+  compareFrom?: string;
+  compareTo?: string;
+  days?: number;
+  cities?: DailyCity[];
 }
+
+export type DailyPeriod = { day: string } | { from: string; to: string };
+export const MAX_DAILY_DAYS = 31;
 
 const qs = (o: Record<string, string | undefined>) => {
   const p = new URLSearchParams();
@@ -203,7 +226,8 @@ export const useStatement = (branchId: string | undefined, from: string, to: str
 export const useFees = (archived: boolean) => useAccountQuery<FeesResponse>('merkez-fees', `/franchise-office/fees${qs({ archived: archived ? '1' : undefined })}`, true, [archived]);
 export const useBills = (month: string, status: string) => useAccountQuery<Bill[]>('merkez-bills', `/franchise-office/bills${qs({ month, status: status || undefined })}`, true, [month, status]);
 export const useOfficeSettings = () => useAccountQuery<OfficeSettings>('merkez-settings', '/franchise-office/settings', true);
-export const useFranchiseDaily = (day: string) => useAccountQuery<DailyReport>('merkez-daily', `/franchise-daily${qs({ day })}`, !!day, [day]);
+export const franchiseDailyPath = (period: DailyPeriod, file = false) => `/franchise-daily${file ? '/export' : ''}${qs({ ...period })}`;
+export const useFranchiseDaily = (period: DailyPeriod) => useAccountQuery<DailyReport>('merkez-daily', franchiseDailyPath(period), true, [franchiseDailyPath(period)]);
 
 /** YYYY-AA-GG; yerel saatle. */
 export function todayLocal(now = new Date()): string {

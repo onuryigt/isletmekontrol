@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Beklenen tutar ekrandaki kopyadan değil, sunucunun kendi dosyalarından hesaplanır.
 import { lineTotal } from '../../../../api/src/pos/money';
@@ -225,6 +225,9 @@ describe('kural cihazda yoksa tutar doğrulanmış sayılmaz', () => {
 });
 
 describe('kesintide sınırlı kampanya', () => {
+  // İşlemleri, örnek adisyonun gününde eşitle. 12 saat aşımı ayrı sınanır.
+  beforeEach(() => void vi.useFakeTimers({ now: new Date(T0), toFake: ['Date'] }));
+  afterEach(() => void vi.useRealTimers());
   const p = promo({ usageLimit: 10, used: 2 });
   const free = promo({ id: 'p2', name: 'Sınırsız', categoryIds: ['c2'], effectValue: 2_000 });
   const offline = (promos: Promo[]): PriceRules => ({ ...rulesOf(promos), offline: true });
@@ -244,6 +247,14 @@ describe('kesintide sınırlı kampanya', () => {
     expect(applyOptimistic({ ...base, paidTotal: 1_000, remaining: 17_000 }, [], items, groups, offline([p]))!.total).toBe(18_000);
     expect(applyOptimistic(base, [], items, groups, rulesOf([p]))!.total).toBe(18_000);
   });
+  it('müşteri etiketi üyeliği doğrulamaz; genel kampanyanın adı ve sınırsız indirim korunur', () => {
+    const personal = { ...p, id: 'özel', name: 'Örnek Üye Özel', requireCustomer: true };
+    const t = applyOptimistic({ ...ticketOf([tost]), customerLabel: 'Başka üye' }, [op(add('cay'), 0)], items, groups, offline([personal, p, free]))!;
+    expect(t).toMatchObject({ total: 21_200, promoTotal: 300 });
+    expect(t.promotions).toContainEqual(expect.objectContaining({ promotionId: personal.id, name: '', offline: true }));
+    expect(t.promotions).toContainEqual(expect.objectContaining({ promotionId: p.id, name: p.name, offline: true }));
+    expect(personal.name).toBe('Örnek Üye Özel');
+  });
   it('müşteri başına sınırlı kampanya da uygulanmaz', () => {
     const t = applyOptimistic({ ...ticketOf([tost]), customerLabel: 'A. K.' }, [op(add('cay'), 0)], items, groups, offline([{ ...p, usageLimit: null, customerLimit: 1 }]))!;
     expect([t.promoTotal, t.localPriceIssue]).toEqual([0, undefined]);
@@ -256,6 +267,9 @@ it.each(['money.ts', 'pricing.ts', 'promotions.ts'])('%s sunucudakiyle aynı (de
 });
 
 describe('kesinti sırasında adisyon kampanyası', () => {
+  // İşlemleri, örnek adisyonun gününde eşitle. 12 saat aşımı ayrı sınanır.
+  beforeEach(() => void vi.useFakeTimers({ now: new Date(late), toFake: ['Date'] }));
+  afterEach(() => void vi.useRealTimers());
   const p = promo({ scope: 'TICKET', endsAt: '2026-12-21T15:05:00.000Z' });
   const rules = { ...rulesOf([p]), offline: true };
   const late = '2026-12-21T15:10:00.000Z';

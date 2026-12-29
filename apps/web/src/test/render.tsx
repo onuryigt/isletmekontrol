@@ -9,7 +9,7 @@ import { fakeApi, Route } from './fakeApi';
 function LocationProbe() {
   const loc = useLocation();
   return (
-    <div data-testid="location" data-search={loc.search}>
+    <div data-testid="location" data-search={loc.search} data-hash={loc.hash}>
       {loc.pathname}
     </div>
   );

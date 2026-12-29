@@ -1,7 +1,8 @@
+import { tableArea } from '../ticketPrices';
 import { APP_HEADERS } from '../../../config';
 import { paymentProof, transferredPaymentProof } from './paymentProof';
-import { externalRecord, type RecordOptions } from './externalReview';
-import { ResultQueue, partialSettlement, settlementProof } from './hub/cloudResult';
+import { externalRecord, type RecordOptions, recordTaken } from './externalReview';
+import { consistentBalance, ResultQueue, partialSettlement, settlementProof } from './hub/cloudResult';
 import type { CloudResult } from './hub/protocol';
 import { fillWords } from '../terminalWords';
 import { openingService, trackPriceLifetime, type PriceRules } from '../automaticPricing';
@@ -15,7 +16,7 @@ import { QUEUEABLE_COMMANDS } from './rebase';
 import { kitchenSend } from './kitchenGuard';
 import { forgetSent, loadKit, saveKit } from './localPrint';
 import { ApiError } from '../../../api/client';
-import { fmtMoney } from '../../../lib/format';
+import { fmtRecordedMoney, recordedCurrency } from '../../../lib/format';
 import { type PrintDriver, type PrintJob, PrintQueue, printJobId, statusFromServer } from './printQueue';
 import type { StaffSession, Ticket, TicketCommand } from '../../../lib/pos';
 import { cachedMenuRevision, POS_PACKAGE_KEY, readCachedPackage, readTerminalToken } from '../../../lib/posTerminal';
@@ -44,7 +45,7 @@ function missingCloseRoute(err: unknown, id: string) {
 
 const PAYMENT_REVIEW_DELAY_MS = 120_000;
 type SettlementCheck = { opId: string; ticketId: string; version: number };
-type LostPayment = { methodId?: string; tip?: number; amount?: number; card?: boolean; terminalId?: string; opId: string; ticketId: string; label: string; at: string; membershipId: string };
+type LostPayment = { paymentCurrency?: string; methodId?: string; tip?: number; amount?: number; card?: boolean; terminalId?: string; opId: string; ticketId: string; label: string; at: string; membershipId: string };
 
 type ServerPrintJob = NonNullable<OpStatus['print']>['jobs'][number];
 const UNCERTAIN = 'Teslim belirsiz. Çıktıyı kontrol edin.';
@@ -176,11 +177,11 @@ class TokenRegistry {
   }
 }
 
-function cmdText(cmd: TicketCommand | undefined, names: (id: string) => string | undefined): string {
+function cmdText(cmd: TicketCommand | undefined, names: (id: string) => string | undefined, currency?: string): string {
   if (!cmd) return 'işlem';
   switch (cmd.type) {
     case 'ADD_ITEM': {
-      const n = (cmd.menuItemId && names(cmd.menuItemId)) || (cmd.barcode ? `barkod ${cmd.barcode}` : 'ürün');
+      const n = cmd.customItem?.name || (cmd.menuItemId && names(cmd.menuItemId)) || (cmd.barcode ? `barkod ${cmd.barcode}` : 'ürün');
       const q = cmd.units?.length ?? cmd.quantity ?? 1;
       return `${q !== 1 ? `${q} × ` : ''}${n} ekleme`;
     }
@@ -205,7 +206,7 @@ function cmdText(cmd: TicketCommand | undefined, names: (id: string) => string |
     case 'DISCARD':
       return 'boş adisyonu kapatma';
     case 'PAY':
-      return cmd.matchLater ? `kart ödemesi (sonra eşle) ${fmtMoney(cmd.amount ?? 0)}` : `nakit ödeme ${fmtMoney(cmd.amount ?? 0)}${cmd.tendered ? ` (alınan ${fmtMoney(cmd.tendered)})` : ''}`;
+      return cmd.matchLater ? `kart ödemesi (sonra eşle) ${fmtRecordedMoney(cmd.amount ?? 0, currency)}` : `nakit ödeme ${fmtRecordedMoney(cmd.amount ?? 0, currency)}${cmd.tendered ? ` (alınan ${fmtRecordedMoney(cmd.tendered, currency)})` : ''}`;
     default:
       return cmd.type;
   }
@@ -299,6 +300,7 @@ export class OfflineRuntime {
   private waitingForFirstReply = false;
   get running() { return this.started; }
   terminalId = '';
+  private terminalCurrency?: string;
   private hubOwner = '';
   staff: { membershipId: string; name: string } | null = null;
   policy: OfflinePolicy = DEFAULT_OFFLINE_POLICY;
@@ -405,6 +407,7 @@ export class OfflineRuntime {
       cloudPayment: async (e, phase) => {
         const terminalId = this.terminalId;
         const originTerminalId = e.origin.terminalId;
+        const paymentCurrency = this.terminalCurrency;
         if (e.cmd?.type !== 'PAY' || !e.cmd.amount || !originTerminalId || !terminalId) return false;
         const { amount, paymentMethodId, expectedRemaining } = e.cmd;
         const receiptKey = 'cloudReceipt:' + terminalId;
@@ -471,7 +474,7 @@ export class OfflineRuntime {
             if (this.terminalId !== terminalId || !this.db.persistent || !paymentMethodId || !expectedRemaining || amount <= 0) return false;
             // Ana kasa bu adisyonu hiç görmemiş olabilir. Yalnız doğrulama kaydı oluştur.
             await this.printReviews.restore({
-              terminalId, originTerminalId, originTerminalName: e.origin.terminalName?.trim(), opId: e.opId, ticketId: e.ticketId, methodId: paymentMethodId, expectedRemaining,
+              terminalId, paymentCurrency, originTerminalId, originTerminalName: e.origin.terminalName?.trim(), opId: e.opId, ticketId: e.ticketId, methodId: paymentMethodId, expectedRemaining,
               membershipId: e.membershipId, staffName: e.staffName, ticket: this.ticketName(e.ticketId),
               card: true, confirmation: true, amount, at: new Date().toISOString(), external: 'CHARGED',
             });
@@ -512,7 +515,7 @@ export class OfflineRuntime {
           }
         }
         await this.printReviews.begin({
-          terminalId, originTerminalId, originTerminalName: e.origin.terminalName?.trim(), opId: e.opId, ticketId: e.ticketId, methodId: e.cmd.paymentMethodId, expectedRemaining: e.cmd.expectedRemaining,
+          terminalId, paymentCurrency, originTerminalId, originTerminalName: e.origin.terminalName?.trim(), opId: e.opId, ticketId: e.ticketId, methodId: e.cmd.paymentMethodId, expectedRemaining: e.cmd.expectedRemaining,
           membershipId: e.membershipId, staffName: e.staffName, ticket: this.ticketName(e.ticketId),
           card: true, confirmation: true, amount, at: new Date().toISOString(),
         });
@@ -523,12 +526,14 @@ export class OfflineRuntime {
       cloudReachable: () => !this.conn.offline,
       outbox: this.outbox,
       relayLog: idbRelayLog(this.db),
-      enqueueRelayed: async (e) => {
+      enqueueRelayed: async (incoming) => {
+        // Ana kasa kendi şubesinin birimini kaydeder. Sonraki ayar değişikliği eski tutarı değiştirmez.
+        const e = incoming.cmd?.type === 'PAY' ? { ...incoming, paymentCurrency: this.terminalCurrency } : incoming;
         try {
           await this.engine.enqueue(e);
           if (e.hubUnverified && e.cmd?.type === 'PAY') this.unverifiedPayment(e, !!e.hubOtherTill);
           if (e.hubExcess && e.cmd?.type === 'PAY') {
-            const text = `${this.ticketName(e.ticketId)} · ${fmtMoney(e.hubExcess)} fazla tahsilat. ${e.origin?.terminalName ?? 'Diğer kasa'} üzerinden ${fmtMoney(e.cmd.amount ?? 0)} alındı. İki kasayı kontrol edin. Tekrar para almayın.`;
+            const text = `${this.ticketName(e.ticketId)} · ${fmtRecordedMoney(e.hubExcess, e.paymentCurrency)} fazla tahsilat. ${e.origin?.terminalName ?? 'Diğer kasa'} üzerinden ${fmtRecordedMoney(e.cmd.amount ?? 0, e.paymentCurrency)} alındı. İki kasayı kontrol edin. Tekrar para almayın.`;
             void this.log.add('conflict', `${text} · Adisyon ${e.ticketId} · İşlem ${e.opId}`);
             this.ui({ type: 'toast', severity: 'warning', text });
           }
@@ -542,7 +547,11 @@ export class OfflineRuntime {
       knownTickets: () => this.engine.knownTickets(),
       localTicket: (e) => this.localTicket(e),
       itemName: (id) => this.itemNames.get(id),
-      menu: table => this.hubMenu(table),
+      menu: (table, id) => {
+        const cached = this.hubMenu(table);
+        if (!cached?.catalog || !id) return cached;
+        return { ...cached, catalog: { ...cached.catalog, areaId: tableArea(this.snapshots.peek('floor'), id) } };
+      },
       lineAlias: (tmp) => {
         const real = this.engine.alias(tmp);
         return real === tmp ? undefined : real;
@@ -872,7 +881,8 @@ export class OfflineRuntime {
     this.noteDrawer('closed');
   }
 
-  setTerminal(id: string, scope?: { accountId?: string; businessId?: string }) {
+  setTerminal(id: string, scope?: { accountId?: string; businessId?: string; currency?: string }) {
+    this.terminalCurrency = id ? recordedCurrency(scope?.currency) ?? undefined : undefined;
     const owner = JSON.stringify([scope?.accountId, scope?.businessId, id]);
     if (id === this.terminalId && owner === this.hubOwner) return;
     this.pendingReports = [];
@@ -922,7 +932,7 @@ export class OfflineRuntime {
 
   // Yalnız bu işletmenin aynı terminaline ait şube kurallarını geri yükle.
   // Kişisel yetkiler hiçbir zaman bu kayda girmez.
-  async restorePricing() {
+  async restorePricing(terminalCurrency?: string) {
     const owner = this.hubOwner;
     if (!owner) return;
     const cached = await this.snapshots.load(`pricing:${owner}`);
@@ -930,7 +940,8 @@ export class OfflineRuntime {
     const now = Date.now();
     if (!Number.isFinite(cached.fetchedAt) || !Number.isFinite(cached.expiresAt) || cached.fetchedAt > now || cached.expiresAt <= now ||
         (this.pricing?.fetchedAt ?? 0) >= cached.fetchedAt) return;
-    this.notePricing(cached);
+    // Eski kayıtta eksik olan yalnız birimi tamamla, geçerlilik süresini yenileme.
+    this.notePricing({ ...cached, currency: cached.currency ?? terminalCurrency });
   }
 
   notePricing(next: PriceRules | null, fromServer = false) {
@@ -938,10 +949,11 @@ export class OfflineRuntime {
     if (next) {
       const { serviceChargeType, serviceChargeValue, serviceChargeOrderTypes, serviceChargeAuto } = next.policy;
       const fetchedAt = next.fetchedAt ?? Date.now();
+      const previous = this.pricing;
       this.pricing = { offline: this.offline, policy: { serviceChargeType, serviceChargeValue, serviceChargeOrderTypes, serviceChargeAuto },
-        autoPromotions: next.autoPromotions, fetchedAt,
+        currency: next.currency, autoPromotions: next.autoPromotions, fetchedAt,
         expiresAt: Math.min(next.expiresAt ?? Infinity, fetchedAt + this.policy.maxMinutes * 60_000) };
-      if (fromServer) trackPriceLifetime(this.pricing);
+      if (fromServer) trackPriceLifetime(this.pricing, previous);
     } else this.pricing = null;
     if (fromServer && this.hubOwner) void this.snapshots.save(`pricing:${this.hubOwner}`, this.pricing);
     this.menuCache = null;
@@ -960,7 +972,9 @@ export class OfflineRuntime {
     const revision = cachedMenuRevision();
     if (this.menuCache && this.menuCache.table === table && this.menuCache.revision === revision && n - this.menuCache.at < 30_000) return this.menuCache.menu;
     const pkg = readCachedPackage(this.terminalId, table ? 'DINE_IN' : 'TAKEAWAY');
-    const menu: HubMenu | undefined = pkg || this.pricing ? { pricing: this.pricing, items: new Map((pkg?.items ?? []).map(i => [i.id, i])), groups: new Map((pkg?.optionGroups ?? []).map(g => [g.id, g])) } : undefined;
+    const menu: HubMenu | undefined = pkg || this.pricing ? {
+      catalog: pkg && (pkg.areaPrices?.length || pkg.typePrices?.length) ? { menu: pkg } : undefined,
+      pricing: this.pricing, items: new Map((pkg?.items ?? []).map(i => [i.id, i])), groups: new Map((pkg?.optionGroups ?? []).map(g => [g.id, g])) } : undefined;
     this.menuCache = { revision, table, at: n, menu };
     return menu;
   }
@@ -981,9 +995,9 @@ export class OfflineRuntime {
     for (const i of items) this.itemNames.set(i.id, i.name);
   }
 
-  describe(e: Pick<OutboxEntry, 'kind' | 'cmd' | 'open'>): string {
+  describe(e: Pick<OutboxEntry, 'kind' | 'cmd' | 'open' | 'paymentCurrency' | 'conflict'>): string {
     if (e.kind === 'OPEN') return e.open?.tableName ? `${e.open.tableName} masasını açma` : 'adisyon açma';
-    return cmdText(e.cmd, (id) => this.itemNames.get(id));
+    return cmdText(e.cmd, (id) => this.itemNames.get(id), e.conflict?.pay?.currency ?? e.paymentCurrency);
   }
 
   // ---- Adisyonlar ----
@@ -1066,7 +1080,7 @@ export class OfflineRuntime {
       tableId: o.tableId ?? null,
       tableName: o.tableName ?? table?.tableName ?? null,
       areaName: o.areaName ?? table?.areaName ?? null,
-      guestCount: o.guestCount ?? null,
+      guestCount: o.guestCount ?? null, ...(o.guests ? { guests: o.guests } : {}),
       customerName: o.customerName ?? null,
       waiterMembershipId: e.membershipId,
       waiterName: e.staffName,
@@ -1081,13 +1095,13 @@ export class OfflineRuntime {
    * Alınan ödemenin tutarı ana kasada doğrulanamadı (iki kasada da gösterilir).
    * Güçlü uyarı yalnız başka kasa da bu hesaptan aldıysa ya da ayırdıysa: olağan ilk ödemede çıkarsa kimse dikkate almaz.
    */
-  private unverifiedPayment(e: Pick<OutboxEntry, 'opId' | 'ticketId' | 'cmd'>, otherTill: boolean) {
+  private unverifiedPayment(e: Pick<OutboxEntry, 'opId' | 'ticketId' | 'cmd' | 'paymentCurrency'>, otherTill: boolean) {
     const [tr, en] = otherTill
       ? ['{hesap} · {tutar} tahsilat kaydedildi. Hesap tutarı doğrulanamadı. Başka kasa da ödeme almış olabilir. Tekrar para almayın. Ana kasada menüyü yenileyip ödeme geçmişini kontrol edin.',
         '{hesap} · {tutar} payment saved. The bill total could not be verified. Another till may also have taken a payment. Do not collect again. Refresh the menu on the main till and check the payment history.']
       : ['{hesap} · {tutar} tahsilat kaydedildi. Hesap tutarı doğrulanamadı. Ana kasada menüyü yenileyin.',
         '{hesap} · {tutar} payment saved. The bill total could not be verified. Refresh the menu on the main till.'];
-    const vars = { hesap: this.ticketName(e.ticketId), tutar: fmtMoney((e.cmd?.type === 'PAY' && e.cmd.amount) || 0) };
+    const vars = { hesap: this.ticketName(e.ticketId), tutar: fmtRecordedMoney((e.cmd?.type === 'PAY' && e.cmd.amount) || 0, e.paymentCurrency) };
     const text = fillWords(tr, vars);
     void this.log.add('conflict', `${text} · Adisyon ${e.ticketId} · İşlem ${e.opId}`);
     this.ui({ type: 'toast', severity: 'warning', text, words: { tr, en, vars }, ...(otherTill ? { sticky: true as const } : {}) });
@@ -1143,7 +1157,7 @@ export class OfflineRuntime {
   }
 
   /** Yeni adisyon açılışını kuyruğa yazar (çevrimdışı ya da çevrimiçi hızlı satış). */
-  async newOpenEntry(spec: { tableId?: string; tableName?: string | null; areaName?: string | null; guestCount?: number; customerName?: string }, offline: boolean): Promise<NewOutboxEntry> {
+  async newOpenEntry(spec: { tableId?: string; tableName?: string | null; areaName?: string | null; guestCount?: number; guests?: import('../../../lib/pos').GuestMix; customerName?: string }, offline: boolean): Promise<NewOutboxEntry> {
     if (offline) {
       const err = this.policyError();
       if (err) throw err;
@@ -1168,7 +1182,7 @@ export class OfflineRuntime {
   }
 
   /** Masayı / hızlı satışı yerelde açar (kesikken). */
-  async openLocal(spec: { tableId?: string; tableName?: string | null; areaName?: string | null; guestCount?: number; customerName?: string }): Promise<LocalTicket> {
+  async openLocal(spec: { tableId?: string; tableName?: string | null; areaName?: string | null; guestCount?: number; guests?: import('../../../lib/pos').GuestMix; customerName?: string }): Promise<LocalTicket> {
     const entry = await this.newOpenEntry(spec, true);
     const stored = await this.enqueue(entry);
     return this.localTicket(stored);
@@ -1324,7 +1338,7 @@ export class OfflineRuntime {
         this.ui({ type: 'remap', from: e.from, to: e.to });
         break;
       case 'cashdiff':
-        void this.log.add('resolved', `Kasa farkı (${this.staff?.name ?? 'personel'}): ${this.describe(e.entry)} için kaydedilen fark — ${fmtMoney(e.amount)} ${e.resolution === 'REFUNDED' ? 'müşteriye iade edildi' : 'kasada fazla'}.`);
+        void this.log.add('resolved', `Kasa farkı (${this.staff?.name ?? 'personel'}): ${this.describe(e.entry)} için kaydedilen fark — ${fmtRecordedMoney(e.amount, e.entry.conflict?.pay?.currency ?? e.entry.paymentCurrency)} ${e.resolution === 'REFUNDED' ? 'müşteriye iade edildi' : 'kasada fazla'}.`);
         break;
       case 'paymentVerified': {
         if (e.transferred) this.ui({ type: 'paymentTransferred', ticketId: e.entry.ticketId, opId: e.entry.opId });
@@ -1342,6 +1356,7 @@ export class OfflineRuntime {
         break;
       }
       case 'hubpay': {
+        const money = (n: number) => fmtRecordedMoney(n, e.entry.conflict?.pay?.currency ?? e.entry.paymentCurrency);
         // §24: ana kasa (ve kayıt) için kısa bilgi: hesap değişmişti ya da fazla tahsilat kasa farkına yazıldı.
         const who = `${e.entry.origin?.terminalName ?? this.ticketName(e.entry.ticketId)} · ${e.entry.staffName}`;
         const text = e.manager
@@ -1349,11 +1364,11 @@ export class OfflineRuntime {
           : e.hubRejected
           ? `Ana kasa ödemeyi almadı (${e.hubRejected.message}). ${this.describe(e.entry)} bu cihazda kayıtlı; internet gelince buluta gider. Parayı yeniden tahsil etmeyin.`
           : e.held?.resolution === 'REFUNDED'
-          ? `${who} · ${fmtMoney(e.held.amount)} için iade kayıtlı. İkinci kez para vermeyin.`
+          ? `${who} · ${money(e.held.amount)} için iade kayıtlı. İkinci kez para vermeyin.`
           : e.held
-          ? `${who}: ${this.describe(e.entry)} — ${e.held.applied ? `${fmtMoney(e.held.applied)} adisyona işlendi, ` : ''}${fmtMoney(e.held.amount)} kasa farkına yazıldı (${HELD_TEXT[e.held.reason] ?? e.held.reason}). Para almadan veya iade yapmadan önce kasa hareketlerini kontrol edin.`
+          ? `${who}: ${this.describe(e.entry)} — ${e.held.applied ? `${money(e.held.applied)} adisyona işlendi, ` : ''}${money(e.held.amount)} kasa farkına yazıldı (${HELD_TEXT[e.held.reason] ?? e.held.reason}). Para almadan veya iade yapmadan önce kasa hareketlerini kontrol edin.`
           : e.rebased
-            ? `${who}: hesap değişmişti, ödeme ${fmtMoney(e.rebased.amount)} ile işlendi (güncel kalan ${fmtMoney(e.rebased.remaining)}${e.rebased.change ? `, para üstü ${fmtMoney(e.rebased.change)}` : ''}).`
+            ? `${who}: hesap değişmişti, ödeme ${money(e.rebased.amount)} ile işlendi (güncel kalan ${money(e.rebased.remaining)}${e.rebased.change ? `, para üstü ${money(e.rebased.change)}` : ''}).`
             : '';
         if (text) {
           const warn = !!(e.held || e.hubRejected || e.manager);
@@ -1642,7 +1657,7 @@ export class OfflineRuntime {
     } else await this.printReviews.markCharged(row, true, true);
     const charged: PrintReview = { ...row, external: 'CHARGED' };
     if (!current()) return false;
-    await api.command(row.ticketId, body);
+    await recordTaken(api, row.ticketId, body);
     if (!current() || await this.inspectPaymentReview(charged, member) !== 'recorded' || !current()) return false;
     if (ticket.split?.mode === 'ITEMS' || row.recovery?.allocated) {
       const tr = 'Tutar kişiye veya ürüne yazılmadı. Kalanı tutarla kapatın.';
@@ -1709,7 +1724,7 @@ export class OfflineRuntime {
         stored.methodId !== row.methodId || stored.amount !== row.amount || stored.tip !== row.tip || stored.at !== row.at) return false;
     // Aynı işlem anahtarını koru. Pay ve kasiyer devri sunucuda çevrimiçi denetlenir.
     try {
-      await api.command(row.ticketId, { type: 'PAY', mode: keepShare ? 'SPLIT' : 'AMOUNT',
+      await recordTaken(api, row.ticketId, { type: 'PAY', mode: keepShare ? 'SPLIT' : 'AMOUNT',
         ...(row.tendered !== undefined && { tendered: row.tendered }),
         ...(!share && !allocationChanged && !other && { offline: true, clientAt: row.at }),
         ...(other && { startedByMembershipId: row.membershipId, ...(options.approval && { approval: options.approval }) }),
@@ -1943,6 +1958,9 @@ export class OfflineRuntime {
       return status.payment?.status === 'VOIDED' ? 'failed' : 'recorded';
     }
     if (status.applied !== true || !status.ticket || !status.payment?.id || status.payment.amount !== row.amount) return 'unknown';
+    // Kasalar arası ayırmayı açmadan önce bakiyeyi doğrula. Tek kasa
+    // işlem sorgusu yalnız işlem kimliği ve sürümüyle de dönebilir.
+    if ((hold || row.originTerminalId) && status.payment.status === 'SUCCESS' && !consistentBalance(status.ticket)) return 'unknown';
     // Ana kasaya gelen ayırma yalnız ödeme tutarını taşır. Bahşişi kaynak kasa doğrular.
     if (row.methodId && !paymentProof(status, ticketId, row.methodId, row.amount, row.originTerminalId ? null : row.tip ?? row.recovery?.tip)) return 'unknown';
     if (hold) {

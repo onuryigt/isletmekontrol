@@ -1,6 +1,6 @@
 # Adlı fiyat listeleri: ekran sözleşmesi
 
-Sunucu hazır, ekran yapılmadı. "Bahçe", "Sahil şubeleri" gibi bir liste açılır, yalnız farklı fiyatlar yazılır, sonra bölümlere ya da şubelere bağlanır. Yetki: `POS_MANAGE`, işletmenin tamamı.
+Sunucu ve panel ekranı hazır (Satış ekranı, Fiyat listeleri: `apps/web/src/pages/panel/pos/PosPriceListsPage.tsx`). "Bahçe", "Sahil şubeleri" gibi bir liste açılır, yalnız farklı fiyatlar yazılır, sonra bölümlere ya da şubelere bağlanır. Yetki: `POS_MANAGE`, işletmenin tamamı.
 
 | Uç | İş |
 |---|---|

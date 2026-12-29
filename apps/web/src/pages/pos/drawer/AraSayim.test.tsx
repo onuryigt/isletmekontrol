@@ -45,7 +45,13 @@ function till(changes: Partial<State> = {}) {
     return { ...answer, ...(server.state.canReport ? { expected: MONEY, diff: row.cash - MONEY, courierOutside: 0 } : { recorded: true }) };
   };
   const view = () => ({ ...server.state, spotCounts: server.state.spotCounts && [...server.state.spotCounts, ...rows.map(({ request: _, ...r }) => r)] });
-  const fake = fakeApi({ 'GET /pos/day-end': async () => { await server.waitForState; return view(); }, ['POST ' + COUNT]: count, 'POST /pos/day-end': result, 'GET /pos/reports/x': async () => ({ ...stats, cards: [{ label: 'Toplam ciro', value: await server.revenue }] }) });
+  const fake = fakeApi({
+    'POST /pos/drawers/spot-counts/mid/decision': ({ body }: FakeRequest) => {
+      const approval = { ...body, byName: 'Yönetici', at };
+      server.state.spotCounts = server.state.spotCounts?.map(r => r.id === 'mid' ? { ...r, approval } : r);
+      return { id: 'mid', approval };
+    },
+    'GET /pos/day-end': async () => { await server.waitForState; return view(); }, ['POST ' + COUNT]: count, 'POST /pos/day-end': result, 'GET /pos/reports/x': async () => ({ ...stats, cards: [{ label: 'Toplam ciro', value: await server.revenue }] }) });
   const fetchImpl: typeof fetch = async (...args) => {
     if (server.offline) throw new TypeError('Failed to fetch');
     return fake.fetchImpl(...args);
@@ -656,4 +662,60 @@ it('ara sayımda geçerli küpür kalmazsa teyitsiz kayıt yapmaz ve toplam alan
   expect(screen.queryByLabelText('₺500,00 × adet')).toBeNull();
   expect(screen.getByLabelText('Sayılan nakit')).toHaveValue('');
   expect(save()).toBeDisabled();
+});
+
+describe('ödeme türleriyle ara sayım', () => {
+  it('sayılmayanı atlar, sıfırı ve iade fazlasını kuruşla korur', async () => {
+    const { open, counts } = till({ spotCountKinds: ['CASH','CARD','MOBILE','ONLINE'] });
+    await open('spot');
+    type('Sayılan nakit', '20');
+    type('Kart', '0');
+    type('Mobil ödeme', '1,001');
+    expect(save()).toBeDisabled();
+    type('Mobil ödeme', '-10,25');
+    await send();
+    expect(counts()).toEqual([expect.objectContaining({
+      cash: 2000, counts: [{ kind: 'CARD', amount: 0 }, { kind: 'MOBILE', amount: -1025 }],
+    })]);
+  });
+  it('sayım ekranı açıkken tür kapatılırsa eski tutarı göndermez', async () => {
+    const { open, counts, server } = till({ spotCountKinds: ['CASH','CARD'] });
+    await open('spot');
+    type('Sayılan nakit', '50');
+    type('Kart', '40');
+    server.state.spotCountKinds = ['CASH'];
+    await send();
+    expect(counts()).toEqual([]);
+    expect(screen.queryByLabelText('Kart')).toBeNull();
+  });
+});
+
+describe('ara sayım kararı', () => {
+  const row: SpotCount = { id: 'mid', actor: 'Veli', createdAt: at, cash: 100, expected: 100, diff: 0,
+    counts: [{ kind: 'CARD', counted: 0, expected: 1050, diff: -1050 },
+      { kind: 'MOBILE', counted: null, expected: 7250, diff: null }], totalDiff: -1050 };
+  it('kör sayımda sayılmayan türü, farkı, karar notunu ve düğmeleri göstermez', async () => {
+    const { open } = till({ spotCounts: [{ ...row, id: 'old', approval: { decision: 'REJECTED', byName: 'Deniz', at, note: 'Gizli bilgi' } }, row],
+      canApprove: true, spotCountsToDecide: ['mid'] });
+    await open('spot');
+    expect(screen.queryByText(/Sayılmadı|Mobil ödeme|Gizli bilgi|10,50|72,50|Sayımı onayla/)).toBeNull();
+  });
+  it('rapor yetkisi karar listesinin yerini tutmaz', async () => {
+    const { open } = till({ spotCounts: [row], canApprove: true, canReport: true, spotCountsToDecide: ['other'] });
+    await open('spot');
+    expect(screen.getByText('Sayılmadı')).toBeVisible();
+    expect(screen.queryByText('Sayımı onayla')).toBeNull();
+  });
+  it('ret gerekçesi zorunludur ve karar sonrası düğmeler kapanır', async () => {
+    const { open, find } = till({ spotCounts: [row], canApprove: true, canReport: true, spotCountsToDecide: ['mid'] });
+    await open('spot');
+    fireEvent.click(screen.getByText('Sayımı reddet'));
+    const button = screen.getByText('Kararı kaydet');
+    expect(button).toBeDisabled();
+    fireEvent.change(screen.getByRole('textbox', { name: /Ret gerekçesi/ }), { target: { value: '  Eksik slip  ' } });
+    fireEvent.click(button);
+    await screen.findByText(/Reddedildi.*Yönetici/);
+    expect(screen.queryByText('Sayımı reddet')).toBeNull();
+    expect(find('POST','/pos/drawers/spot-counts/mid/decision').map(c => c.body)).toEqual([{ decision: 'REJECTED', note: 'Eksik slip' }]);
+  });
 });

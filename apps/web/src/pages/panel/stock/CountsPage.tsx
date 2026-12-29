@@ -35,10 +35,13 @@ import {
   Typography,
 } from '@mui/material';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useLeaveGuard } from '../pos/leaveGuard';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 
 import { ApiError } from '../../../api/client';
+import { ambiguousQuantityHint } from '../../../lib/numberInput';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime } from '../../../lib/format';
@@ -182,7 +185,7 @@ function RecountDialog({ line, busy, error, onSave, onClose }: { line: CountLine
           {translate('İlk sayım {miktar}', { miktar: `${fmtQty(line.firstCountedQuantity ?? line.countedQuantity ?? 0)} ${line.unit}` })}
           {line.firstCountedByName ?? line.countedByName ? ` (${line.firstCountedByName ?? line.countedByName})` : ''}{translate('. Ürünü yeniden sayıp bulduğunuz miktarı yazın; ilk sayım kayıtta kalır.')}
         </Typography>
-        <TextField size="small" autoFocus fullWidth label={translate('İkinci sayım ({unit})', { unit: line.unit })} value={text} onChange={(e) => setText(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal' } }} error={text !== '' && (qty === null || qty < 0)} />
+        <TextField size="small" autoFocus fullWidth label={translate('İkinci sayım ({unit})', { unit: line.unit })} value={text} onChange={(e) => setText(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal' } }} helperText={ambiguousQuantityHint(text)} error={text !== '' && (qty === null || qty < 0)} />
         <ErrorAlert error={error} />
       </DialogContent>
       <DialogActions>
@@ -360,35 +363,44 @@ export function StockCountsPage() {
 // Sayım kartı
 // ---------------------------------------------------------------------------
 
-function QtyCell({ line, editable, onSave, busy }: { line: CountLine; editable: boolean; busy: boolean; onSave(entry: { quantity?: number | null; outOfStock?: boolean }): void }) {
-  const initial = line.countedQuantity === null ? '' : String(line.countedQuantity).replace('.', ',');
-  const [text, setText] = useState(initial);
-  useEffect(() => setText(initial), [initial]);
+type Entry = { productId: string; quantity?: number | null; outOfStock?: boolean; add?: boolean };
+type Draft = { text: string; availability?: boolean; state: 'editing' | 'saving' | 'failed' };
+
+function QtyCell({ line, editable, draft, change, save }: {
+  line: CountLine; editable: boolean; draft?: Draft;
+  change(text: string): void; save(text: string, quantity: number | null): void;
+}) {
   if (!editable) return <>{line.countedQuantity === null ? '–' : `${fmtQty(line.countedQuantity)} ${line.unit}`}</>;
-  const commit = () => {
-    if (text === initial) return;
-    if (!text.trim()) return onSave({ quantity: null });
-    const q = parseQty(text);
-    if (q === null || q < 0) return setText(initial);
-    onSave({ quantity: q });
-  };
+  const text = draft?.text ?? (line.countedQuantity === null ? '' : String(line.countedQuantity).replace('.', ','));
+  const quantity = text.trim() ? parseQty(text) : null;
+  const invalid = !!text.trim() && (quantity === null || quantity < 0);
+  const failed = draft?.state === 'failed';
   return (
-    <TextField
-      size="small"
-      value={text}
-      disabled={busy}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-      sx={{ width: 120 }}
-      slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': translate('{productName}: sayılan miktar ({unit})', { productName: line.productName, unit: line.unit }) }, input: { endAdornment: <Typography variant="caption">{line.unit}</Typography> } }}
-    />
+    <Stack alignItems="flex-start">
+      <TextField
+        size="small"
+        value={text}
+        error={invalid || failed}
+        helperText={ambiguousQuantityHint(text) ?? (invalid ? translate('Geçerli bir sayı girin.') : undefined)}
+        onChange={(e) => change(e.target.value)}
+        onBlur={() => { if (draft?.state === 'editing' && !invalid) save(text, quantity); }}
+        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        sx={{ width: 120 }}
+        slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': translate('{productName}: sayılan miktar ({unit})', { productName: line.productName, unit: line.unit }) }, input: { endAdornment: <Typography variant="caption">{line.unit}</Typography> } }}
+      />
+      {failed && <Button onClick={() => save(text, quantity)}>{translate('Yeniden dene')}</Button>}
+    </Stack>
   );
 }
 
 export function StockCountDetailPage() {
   const { id } = useParams();
-  const { api } = useSession();
+  const { accountId } = useSession();
+  return <CountEditor key={JSON.stringify([accountId, id])} id={id} />;
+}
+
+function CountEditor({ id }: { id?: string }) {
+  const { api, accountId } = useSession();
   const navigate = useNavigate();
   const count = useCount(id);
   const c = count.data;
@@ -400,9 +412,51 @@ export function StockCountDetailPage() {
   const [confirm, setConfirm] = useState<'submit' | 'approve' | 'archive' | null>(null);
   const [reopen, setReopen] = useState(false);
   const [recounting, setRecounting] = useState<CountLine | null>(null);
-  const enter = useAccountMutation((a, entries: { productId: string; quantity?: number | null; unitId?: string; outOfStock?: boolean; add?: boolean }[]) => a.post(`/stock/counts/${id}/entries`, { entries }), STOCK2_INVALIDATE);
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [scanning, setScanning] = useState(false);
+  const client = useQueryClient();
+  const mutationKey = ['stock-count-entry', accountId, id];
+  // Aynı sayımın yazıları sırayla tamamlanır. Bekleyen istekler de onayı kilitler.
+  const pending = useIsMutating({ mutationKey }) > 0;
+  const enter = useMutation({
+    mutationKey, scope: { id: JSON.stringify(mutationKey) }, retry: false,
+    mutationFn: (entries: Entry[]) => api.post(`/stock/counts/${id}/entries`, { entries }),
+    onSuccess: async () => {
+      await Promise.all(STOCK2_INVALIDATE.map(k => client.invalidateQueries({ queryKey: [k] })));
+    },
+  });
+  const unsettled = pending || scanning || Object.keys(drafts).length > 0;
+  const leave = useLeaveGuard(unsettled);
+  const edit = (productId: string, text: string) =>
+    setDrafts(old => ({ ...old, [productId]: { text, state: 'editing' } }));
+  async function saveEntry(productId: string, text: string, quantity: number | null, availability?: boolean) {
+    const draft: Draft = { text, availability, state: 'saving' };
+    setDrafts(old => ({ ...old, [productId]: draft }));
+    let failed = false;
+    try { await enter.mutateAsync([availability ? { productId, outOfStock: true } : { productId, quantity }]); }
+    catch { failed = true; }
+    setDrafts(old => {
+      // Eski yanıt, aynı ürüne sonradan yazılan değeri silmemeli.
+      if (old[productId] !== draft) return old;
+      const next = { ...old };
+      if (failed) next[productId] = { ...draft, state: 'failed' };
+      else delete next[productId];
+      return next;
+    });
+  }
+  const quantityCell = (line: CountLine) => {
+    const draft = drafts[line.productId];
+    if (draft?.availability !== undefined) {
+      return <Stack>
+        {draft.availability ? translate('Stokta yok') : '–'}
+        {draft.state === 'failed' && <Button onClick={() => void saveEntry(line.productId, '', null, draft.availability)}>{translate('Yeniden dene')}</Button>}
+      </Stack>;
+    }
+    return <QtyCell line={line} editable={!!c?.can.count && !line.outOfStock} draft={draft}
+      change={text => edit(line.productId, text)} save={(text, qty) => void saveEntry(line.productId, text, qty)} />;
+  };
   const act = useAccountMutation((a, v: { path: string; body?: unknown }) => a.post<CountDetail>(`/stock/counts/${id}/${v.path}`, v.body ?? {}), STOCK2_INVALIDATE);
-  const lines = useMemo(() => (c?.lines ?? []).filter((l) => (!category || l.categoryId === category) && (!onlyDiff || (l.diff !== null && l.diff !== 0))), [c, category, onlyDiff]);
+  const lines = useMemo(() => (c?.lines ?? []).filter((l) => !!drafts[l.productId] || ((!category || l.categoryId === category) && (!onlyDiff || (l.diff !== null && l.diff !== 0)))), [c, category, onlyDiff, drafts]);
   const categories = useMemo(() => [...new Map((c?.lines ?? []).map((l) => [l.categoryId, l.categoryName])).entries()], [c]);
   if (count.isPending) return <Loading />;
   if (!c) return <ErrorAlert error={count.error} />;
@@ -410,7 +464,8 @@ export function StockCountDetailPage() {
   const approving = c.status === 'SUBMITTED' && c.can.approve;
 
   const scan = async (code: string) => {
-    if (!code.trim()) return;
+    if (!code.trim() || unsettled) return;
+    setScanning(true);
     setScanInfo(null);
     try {
       const hit = await api.get<{ productId: string; name: string; unit: string; countedQuantity: number | null }>(`/stock/counts/${id}/scan${stockQs({ code: code.trim() })}`);
@@ -418,11 +473,13 @@ export function StockCountDetailPage() {
     } catch (e) {
       setScanInfo(e instanceof ApiError ? e.message : translate('Ürün bulunamadı.'));
     }
+    setScanning(false);
     setScanText('');
   };
 
   return (
     <>
+      {leave.dialog}
       <PageHeader
         title={translate('Sayım: {warehouseName}', { warehouseName: c.warehouseName })}
         subtitle={`${fmtDate(c.countDate)} · ${c.branchName} · ${c.statusLabel}${c.blind ? translate(' · Kör sayım: beklenen miktar gösterilmez') : ''}`}
@@ -430,7 +487,7 @@ export function StockCountDetailPage() {
           <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
             {!c.blind && <ExportButtons path={`/stock/counts/${c.id}/export`} name={`sayim-${c.countDate}`} />}
             {c.can.submit && (
-              <Button variant="contained" onClick={() => setConfirm('submit')} disabled={c.total.countedCount === 0}>
+              <Button variant="contained" onClick={() => setConfirm('submit')} disabled={unsettled || c.total.countedCount === 0}>
                 {translate('Onaya gönder')}
               </Button>
             )}
@@ -445,7 +502,7 @@ export function StockCountDetailPage() {
               </Button>
             )}
             {c.can.archive && !c.archived && (
-              <Button color="error" onClick={() => setConfirm('archive')}>
+              <Button color="error" disabled={unsettled} onClick={() => setConfirm('archive')}>
                 {translate('Arşivle')}
               </Button>
             )}
@@ -514,11 +571,11 @@ export function StockCountDetailPage() {
                 }}
                 sx={{ minWidth: 260 }}
               />
-              <Button onClick={() => void scan(scanText)} disabled={!scanText.trim() || enter.isPending}>
+              <Button onClick={() => void scan(scanText)} disabled={!scanText.trim() || unsettled}>
                 {translate('Ekle')}
               </Button>
               {cameraScanSupported() && (
-                <Button startIcon={<QrCodeScannerIcon />} onClick={() => setCamera(true)}>
+                <Button startIcon={<QrCodeScannerIcon />} disabled={unsettled} onClick={() => setCamera(true)}>
                   {translate('Kamerayla okut')}
                 </Button>
               )}
@@ -563,7 +620,7 @@ export function StockCountDetailPage() {
               }
             : undefined,
           fields: [
-            { label: translate('Sayılan'), value: <QtyCell line={l} editable={editable && !l.outOfStock} busy={enter.isPending} onSave={(v) => enter.mutate([{ productId: l.productId, ...v }])} /> },
+            { label: translate('Sayılan'), value: quantityCell(l) },
             !c.blind && { label: translate('Beklenen'), value: l.expectedQuantity === null ? '–' : `${fmtQty(l.expectedQuantity)} ${l.unit}` },
             !c.blind && { label: translate('Fark'), value: l.diff === null ? '–' : `${l.diff > 0 ? '+' : ''}${fmtQty(l.diff)} ${l.unit}` },
             !!l.countedByName && { label: translate('Sayan'), value: l.countedByName },
@@ -578,8 +635,8 @@ export function StockCountDetailPage() {
             <FormControlLabel
               control={
                 <Checkbox
-                  checked={l.outOfStock}
-                  onChange={(e) => enter.mutate([{ productId: l.productId, ...(e.target.checked ? { outOfStock: true } : { quantity: null }) }])}
+                  checked={drafts[l.productId]?.availability ?? l.outOfStock}
+                  onChange={(e) => void saveEntry(l.productId, '', null, e.target.checked)}
                   slotProps={{ input: { 'aria-label': translate('{productName}: stokta yok', { productName: l.productName }) } }}
                 />
               }
@@ -642,13 +699,13 @@ export function StockCountDetailPage() {
                   )}
                 </TableCell>
                 <TableCell>
-                  <QtyCell line={l} editable={editable && !l.outOfStock} busy={enter.isPending} onSave={(v) => enter.mutate([{ productId: l.productId, ...v }])} />
+                  {quantityCell(l)}
                 </TableCell>
                 {editable && (
                   <TableCell>
                     <Checkbox
-                      checked={l.outOfStock}
-                      onChange={(e) => enter.mutate([{ productId: l.productId, ...(e.target.checked ? { outOfStock: true } : { quantity: null }) }])}
+                      checked={drafts[l.productId]?.availability ?? l.outOfStock}
+                      onChange={(e) => void saveEntry(l.productId, '', null, e.target.checked)}
                       slotProps={{ input: { 'aria-label': translate('{productName}: stokta yok', { productName: l.productName }) } }}
                     />
                   </TableCell>
@@ -708,10 +765,10 @@ export function StockCountDetailPage() {
         }
         confirmLabel={confirm === 'submit' ? translate('Onaya gönder') : confirm === 'approve' ? translate('Stokları eşitle') : translate('Arşivle')}
         danger={confirm === 'archive'}
-        busy={act.isPending}
+        busy={act.isPending || unsettled}
         error={act.error}
         onConfirm={() =>
-          act.mutate(
+          !unsettled && act.mutate(
             confirm === 'submit' ? { path: 'submit' } : confirm === 'approve' ? { path: 'approve', body: { approveAll: c.total.approvedCount === 0 } } : { path: 'archive' },
             { onSuccess: () => (confirm === 'archive' ? navigate(STOCK2_PATHS.counts) : setConfirm(null)) },
           )

@@ -79,7 +79,9 @@ export function PendingCash({ label, missing, canLookup, canRetry, canReport, re
       <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5 }}>
         <Box sx={{ flex: '1 1 140px' }}>
           {missing && canLookup
-            ? t('Kaydedilmemiş görünüyor. Aynı bilgilerle yeniden deneyebilirsiniz.', 'No record found. You can retry with the same details.')
+            ? canRetry
+              ? t('Kaydedilmemiş görünüyor. Aynı bilgilerle yeniden deneyebilirsiniz.', 'No record found. You can retry with the same details.')
+              : t('Kaydedilmemiş görünüyor. Aynı bilgileri forma yeniden girin ve tekrar gönderin.', 'No record found. Re-enter the same details in the form and submit again.')
             : t('Son işlemin sonucu bilinmiyor.', 'Last transaction unconfirmed.')}
           {label && <Typography fontWeight={700}>{label}</Typography>}
         </Box>

@@ -14,6 +14,15 @@ export async function requirePosBranch(tx: Tx, accountId: string, branchId: stri
   }
 }
 
+/** Satış ekranının ek modülü (QR, yemek platformları, rezervasyon) hesapta ve bu şubede açık mı? */
+export async function posAddonEnabled(tx: Tx, accountId: string, branchId: string, key: 'QR' | 'CHANNELS' | 'RESERVATION') {
+  return (await loadModuleState(tx, accountId)).active.includes(key) && await branchModuleEnabled(tx, accountId, branchId, key);
+}
+
+export async function requirePosAddon(tx: Tx, accountId: string, branchId: string, key: 'QR' | 'CHANNELS' | 'RESERVATION') {
+  if (!await posAddonEnabled(tx, accountId, branchId, key)) throw moduleDisabled(key);
+}
+
 // Pairing codes can outlive a subscription or branch setting. Verify the actual
 // target again in the transaction that claims the code, including device pairing.
 export async function requirePairingBranch(tx: Tx, accountId: string, branchId: string) {

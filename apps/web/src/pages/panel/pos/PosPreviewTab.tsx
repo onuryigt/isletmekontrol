@@ -124,7 +124,11 @@ export function PosPreviewTab({
   const pkg = !editing && live.data ? live.data : local;
   const nav = useMemo(() => catalogNav(pkg.categories), [pkg]);
   const names = useMemo(() => new Map(pkg.categories.map((c) => [c.id, c.name])), [pkg]);
-  const visible = useMemo(() => filterItems(pkg.items, category, query, { sub, hidden: nav.hidden }), [pkg, category, query, sub, nav]);
+  const visible = useMemo(() => {
+    // Ön izlemede dokunuş satış yapmaz, düzenleyiciyi açar. Asıl menüyü değiştirme.
+    return filterItems(pkg.items, category, query, { sub, hidden: nav.hidden })
+      .map(item => item.saleWindow ? { ...item, saleWindow: null } : item);
+  }, [pkg, category, query, sub, nav]);
   const hiddenCount = nav.hidden.size;
   const selected = menu.categories.find((c) => c.id === (sub ?? category) && !c.archived);
   const toggleEdit = (v: boolean) => {

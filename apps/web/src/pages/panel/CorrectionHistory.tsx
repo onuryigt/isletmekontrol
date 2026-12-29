@@ -10,7 +10,8 @@ const when = (v?: string | null) => (v ? fmtDateTime(v) : 'yok');
 /** "09:00 – 17:00" yerine tarihli tam değer: düzeltme başka güne taşımış olabilir. */
 export function valuesText(v: CorrectionRow['oldValues']): string {
   if (!v) return t('kayıt yok');
-  return `${when(v.clockInAt)} – ${v.clockOutAt ? when(v.clockOutAt) : t('çıkış yok')}`;
+  const department = v.department === undefined ? '' : ` · ${v.department ?? t('Bölümsüz|çalışma')}`;
+  return `${when(v.clockInAt)} – ${v.clockOutAt ? when(v.clockOutAt) : t('çıkış yok')}${department}`;
 }
 
 /** Bir giriş-çıkış kaydının düzeltme geçmişi: eski değer, yeni değer, neden, kim. */

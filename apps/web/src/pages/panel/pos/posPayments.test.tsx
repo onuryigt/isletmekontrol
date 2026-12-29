@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -44,6 +44,8 @@ describe('yardımcılar', () => {
     expect(shortcutOwner(methods.methods as never, 'F1')).toBe('Nakit');
     expect(shortcutOwner(methods.methods as never, 'F1', 'pm1')).toBeNull();
     expect(parseTipPresets('%15, 5 10')).toEqual([5, 10, 15]);
+    expect(parseTipPresets('1%5')).toMatch(/1 ile 100/);
+    expect(parseTipPresets('5%, %10')).toEqual([5, 10]);
     expect(parseTipPresets('5, 200')).toMatch(/1 ile 100/);
     expect(parseTipPresets('1,2,3,4,5,6')).toMatch(/En çok 5/);
     expect(closeBlocker({ id: 't', number: 1, status: 'OPEN', total: 10_000, paidTotal: 6_000, lines: [], payments: [] })).toMatch(/Kalan ₺40,00/);
@@ -60,6 +62,60 @@ describe('yardımcılar', () => {
 });
 
 describe('ödeme yöntemleri (POS-5)', () => {
+  async function roleForm(roleIds: string[], roles: { id: string; name: string }[] | null = [{ id: 'waiter', name: 'Garson' }]) {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/odeme-yontemleri', { ...signedIn, routes: routes({
+      'GET /pos/payment-methods': { ...methods, methods: [{ ...methods.methods[0], roleIds }] },
+      'GET /pos/ops': { roles: roles ?? undefined, business: { id: BUSINESS_ID } },
+      'PATCH /pos/payment-methods/pm1': { ok: true },
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Nakit yöntemini düzenle' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const save = dialog.getByRole('button', { name: 'Kaydet' });
+    const submit = async () => {
+      await user.click(save);
+      await waitFor(() => expect(api.find('PATCH', '/pos/payment-methods/pm1')).toHaveLength(1));
+      return api.find('PATCH', '/pos/payment-methods/pm1')[0].body;
+    };
+    return { user, dialog, save, submit };
+  }
+
+  it('ödeme rolü seçilmeden kısıtlama kaydedilemez', async () => {
+    const { user, dialog, save, submit } = await roleForm([]);
+    await user.click(await dialog.findByRole('switch', { name: 'Rol kısıtlaması' }));
+    expect(save).toBeDisabled();
+    await user.click(dialog.getByRole('combobox', { name: 'Ödeme alabilecek roller' }));
+    await user.click(await screen.findByRole('option', { name: 'Garson' }));
+    await user.keyboard('{Escape}');
+    expect(await submit()).toMatchObject({ roleIds: ['waiter'] });
+  });
+
+  it.each([false, true])('silinen ödeme rolü herkese açılmaz, açıkça kaldırma: %s', async remove => {
+    const { user, dialog, submit } = await roleForm(['old']);
+    expect(await dialog.findByText('Seçili roller silinmiş. Yalnızca hesap sahibi ödeme alabilir.')).toBeVisible();
+    if (remove) await user.click(dialog.getByRole('switch', { name: 'Rol kısıtlaması' }));
+    else await user.click(dialog.getByRole('switch', { name: 'Fiş çıktısı' }));
+    const body = await submit();
+    if (remove) expect(body.roleIds).toEqual([]);
+    else expect(body).not.toHaveProperty('roleIds');
+  });
+
+  it('ödeme rolü listesi gelmezse mevcut kısıtlama aynen kalır', async () => {
+    const { user, dialog, submit } = await roleForm(['waiter'], null);
+    expect(await dialog.findByText('Roller yüklenemedi. Mevcut kısıtlama korunur.')).toBeVisible();
+    expect(dialog.queryByRole('switch', { name: 'Rol kısıtlaması' })).toBeNull();
+    await user.click(dialog.getByRole('switch', { name: 'Fiş çıktısı' }));
+    expect(await submit()).not.toHaveProperty('roleIds');
+  });
+
+  it('son ödeme rolü kaldırılınca herkese izin verilmez', async () => {
+    const { user, dialog, save } = await roleForm(['waiter']);
+    const input = await dialog.findByRole('combobox', { name: 'Ödeme alabilecek roller' });
+    await user.click(input);
+    await user.keyboard('{Backspace}');
+    expect(save).toBeDisabled();
+  });
+
   it.each([false, true])('eski nakit yöntemi genel baskıyı devralır, fiş ayarını değiştir: %s', async change => {
     const user = userEvent.setup();
     const legacy = { ...methods, methods: [{ ...methods.methods[0], receiptConfigured: false }] };
@@ -77,6 +133,45 @@ describe('ödeme yöntemleri (POS-5)', () => {
     const body = api.find('PATCH', '/pos/payment-methods/pm1')[0].body;
     if (change) expect(body.printReceipt).toBe(false);
     else expect(body).not.toHaveProperty('printReceipt');
+  });
+
+  it('yöntem kuralı: ödeme onayı, not ve hazır metin sınırları', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/odeme-yontemleri', { ...signedIn, routes: routes({
+      'GET /pos/payment-methods': { ...methods, methods: [{ ...methods.methods[0], askConfirm: false, noteMode: 'NONE', notePresets: [] }] },
+      'PATCH /pos/payment-methods/pm1': { ok: true },
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Nakit yöntemini düzenle' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('switch', { name: 'Ödeme onayı' }));
+    await user.click(dialog.getByRole('combobox', { name: 'Ödeme notu' }));
+    await user.click(await screen.findByRole('option', { name: 'Zorunlu' }));
+    const notes = dialog.getByLabelText('Hazır ödeme notları');
+    const save = dialog.getByRole('button', { name: 'Kaydet' });
+    fireEvent.change(notes, { target: { value: 'a'.repeat(61) } });
+    expect(save).toBeDisabled();
+    fireEvent.change(notes, { target: { value: Array.from({ length: 13 }, (_, i) => i).join('\n') } });
+    expect(save).toBeDisabled();
+    fireEvent.change(notes, { target: { value: '  Avans \n\n İş  yemeği ' } });
+    await user.click(save);
+    await waitFor(() => expect(api.find('PATCH', '/pos/payment-methods/pm1')[0]?.body).toMatchObject({
+      askConfirm: true, noteMode: 'REQUIRED', notePresets: ['Avans', 'İş yemeği'],
+    }));
+  });
+
+  it('kayıtlı bahşiş tavanını gösterir ve boşaltınca kaldırır', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/odeme-yontemleri', { ...signedIn, routes: routes({
+      'GET /pos/payment-methods': { ...methods, methods: [{ ...methods.methods[0], tipMaxPercent: 12 }] },
+      'PATCH /pos/payment-methods/pm1': { ok: true },
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Nakit yöntemini düzenle' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const cap = dialog.getByLabelText('Bahşiş üst sınırı (%)');
+    expect(cap).toHaveValue('12');
+    await user.clear(cap);
+    await user.click(dialog.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/pos/payment-methods/pm1')[0]?.body).toMatchObject({ tipMaxPercent: null }));
   });
 
   it('yeni bayraklar gönderilir; kullanılan kısayolun sahibini gösterir ve seçimi engeller', async () => {
@@ -103,6 +198,13 @@ describe('ödeme yöntemleri (POS-5)', () => {
     for (const key of ['F2', 'F4', 'F6', 'F7']) expect(screen.queryByRole('option', { name: key })).not.toBeInTheDocument();
     await user.click(await screen.findByRole('option', { name: 'F3' }));
     await user.click(within(dialog).getByRole('switch', { name: 'Bahşiş alınabilir' }));
+    const cap = within(dialog).getByLabelText('Bahşiş üst sınırı (%)');
+    for (const invalid of ['0', '101', '1,5']) {
+      await user.type(cap, invalid);
+      expect(within(dialog).getByRole('button', { name: 'Ekle' })).toBeDisabled();
+      await user.clear(cap);
+    }
+    await user.type(cap, '10');
     await user.click(within(dialog).getByRole('switch', { name: 'Sadakatli adisyonda kullanılabilir' }));
     await user.click(within(dialog).getByRole('button', { name: 'Ekle' }));
     await waitFor(() => expect(api.find('POST', '/pos/payment-methods')).toHaveLength(1));
@@ -112,6 +214,7 @@ describe('ödeme yöntemleri (POS-5)', () => {
       provider: 'PLUXEE',
       shortcutKey: 'F3',
       allowTip: true,
+      tipMaxPercent: 10,
       loyaltyAllowed: false,
       fastPayment: false,
     });

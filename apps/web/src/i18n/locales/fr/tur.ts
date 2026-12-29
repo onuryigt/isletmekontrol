@@ -109,7 +109,7 @@ const dict: Dictionary = {
   'Açıklama bekleyen, müşteriye dönüş, kapatma onayında, kritik, süresi geçen ve kapanan şikâyetler ayrı sekmelerde.': 'Les réclamations en attente d’explication, à rappeler au client, en attente de validation de clôture, critiques, en retard et clôturées sont dans des onglets séparés.',
   'Açıksa asistan fatura, tahsilat ve vardiyayı yalnız taslak olarak yazar; cari kart önerileri sizin onayınızı bekler. Hiçbir şeyi silemez ya da kesinleştiremez.': 'Si cette option est activée, l’assistant ne rédige les factures, encaissements et créneaux qu’à l’état de brouillon ; les propositions de fiches de compte attendent votre validation. Il ne peut rien supprimer ni finaliser.',
   'Açılan cari kart arşive taşınır.': 'La fiche de compte ouverte est déplacée dans les archives.',
-  'Açılan İşletme Kontrol onay ekranında veri gruplarını, yazma iznini ve süreyi seçip onaylayın. Anahtar kopyalamanız gerekmez.': 'Dans l’écran de validation İşletme Kontrol qui s’ouvre, choisissez les groupes de données, l’autorisation d’écriture et la durée, puis validez. Vous n’avez pas besoin de copier de clé.',
+  'Açılan onay ekranında veri gruplarını, yazma iznini ve süreyi seçip onaylayın. Anahtar kopyalamanız gerekmez.': 'Dans l’écran de validation qui s’ouvre, choisissez les groupes de données, l’autorisation d’écriture et la durée, puis validez. Vous n’avez pas besoin de copier de clé.',
   'Açıldı': 'Ouvert',
   'açıldı / gönderildi': 'ouvert / envoyé',
   'Açılınca gidilecek sayfa (isteğe bağlı)': 'Page à ouvrir (facultatif)',

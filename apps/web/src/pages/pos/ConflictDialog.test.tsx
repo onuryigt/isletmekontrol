@@ -25,3 +25,25 @@ it('başka ekranda kalan tutar değiştiğinde önceki iade onayı geçmez', () 
   expect(off.rt.engine.resolve).not.toHaveBeenCalled();
   expect(screen.getByRole('button', { name: /^Kalanı .*50,00.*onayla/ })).toBeVisible();
 });
+
+it('aynı tutar başka birimde gelirse eski iade onayı geçmez, birimsiz tutara lira eklenmez', () => {
+  const row = (paymentCurrency?: string) => ({
+    seq: 2, opId: 'second', ticketId: 't', cmd: { type: 'PAY', amount: 7500 }, paymentCurrency,
+    staffName: 'Ayşe', createdAt: '2026-12-01T12:00:00Z',
+    conflict: { kind: 'payment', options: ['pay_part_refunded'], at: '2026-12-01T12:00:01Z',
+      pay: { amount: 7500, remaining: 1500, expectedRemaining: 7500, closed: false } },
+  });
+  off.conflicts = [row('EUR')];
+  const view = render(<ConflictDialog />);
+  expect(screen.getByRole('note')).toHaveTextContent('€75,00');
+  fireEvent.click(screen.getByRole('button', { name: /^Kalanı .*€15,00.*€60,00/ }));
+  off.conflicts = [row('USD')];
+  view.rerender(<ConflictDialog />);
+  fireEvent.click(screen.getByRole('button', { name: /^Kalanı .*\$60,00/ }));
+  expect(off.rt.engine.resolve).not.toHaveBeenCalled();
+  const legacy = row();
+  off.conflicts = [{ ...legacy, conflict: { ...legacy.conflict, message: 'Ödeme işlenemedi: sunucuda kalan ₺15,00, bu cihazda ₺75,00 görünüyordu.' } }];
+  view.rerender(<ConflictDialog />);
+  expect(screen.getByRole('dialog')).not.toHaveTextContent('₺');
+  expect(screen.getByRole('note')).toHaveTextContent('75,00');
+});

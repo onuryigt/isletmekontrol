@@ -144,6 +144,9 @@ export interface PosSettingsValues {
   mobileTipAmounts: number[];
   /** Önceden seçili öneri: geçerli listedeki yüzde ya da tutar (kuruş). */
   mobileTipDefault: number | null;
+  /** Cariye karekodla yüklemede hazır tutarlar (kuruş) ve önceden seçili olanı; yalnız işletme katmanında. */
+  topUpAmounts: number[];
+  topUpDefault: number | null;
   breakQr: boolean;
   /** Satış ekranında bahşiş alınır ve hızlı yüzdeler. */
   tipsEnabled: boolean;
@@ -232,6 +235,8 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   mobileTipKind: 'PERCENT',
   mobileTipAmounts: [],
   mobileTipDefault: null,
+  topUpAmounts: [10_000, 25_000, 50_000],
+  topUpDefault: null,
   breakQr: true,
   tipsEnabled: true,
   tipPresets: [5, 10, 15],
@@ -248,7 +253,8 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
 export type SettingKey = keyof PosSettingsValues;
 /** Misafirin telefonundaki bahşiş seçenekleri; işletme katmanında durur. */
 export const MOBILE_TIP_KEYS = ['mobileTipKind', 'mobileTipAmounts', 'mobileTipDefault'] as const satisfies readonly SettingKey[];
-export const isBusinessOnly = (k: string) => k === 'mobileTips' || k === 'breakQr' || k === 'ticketNumberStart' || k === 'orderTypes' || k === 'payButtons' || (MOBILE_TIP_KEYS as readonly string[]).includes(k);
+export const TOP_UP_KEYS = ['topUpAmounts', 'topUpDefault'] as const satisfies readonly SettingKey[];
+export const isBusinessOnly = (k: string) => k === 'mobileTips' || k === 'breakQr' || k === 'ticketNumberStart' || k === 'orderTypes' || k === 'payButtons' || ([...MOBILE_TIP_KEYS, ...TOP_UP_KEYS] as readonly string[]).includes(k);
 export const SETTING_KEYS = Object.keys(DEFAULT_SETTINGS) as SettingKey[];
 
 export class SettingsError extends Error {
@@ -307,6 +313,14 @@ const MAX_TIP_AMOUNT = 1_000_000;
 export function normalizeTipAmounts(raw: unknown): number[] {
   if (!Array.isArray(raw) || raw.length > 5) throw new SettingsError(tmsg('En çok 5 bahşiş tutarı tanımlanabilir.'));
   if (raw.some((v) => !Number.isInteger(v) || v < 1 || v > MAX_TIP_AMOUNT)) throw new SettingsError(tmsg('Bahşiş tutarı 0,01 ile 10.000 arasında olmalı.'));
+  return [...new Set(raw as number[])].sort((a, b) => a - b);
+}
+
+const MAX_TOP_UP = 1_000_000_000;
+/** Hazır yükleme tutarları: 0–6 değer, kuruş, tekil; sıralı döner. */
+export function normalizeTopUpAmounts(raw: unknown): number[] {
+  if (!Array.isArray(raw) || raw.length > 6) throw new SettingsError(tmsg('En çok 6 yükleme tutarı tanımlanabilir.'));
+  if (raw.some((v) => !Number.isInteger(v) || v < 1 || v > MAX_TOP_UP)) throw new SettingsError(tmsg('Yükleme tutarı 0,01 ile 10.000.000 arasında olmalı.'));
   return [...new Set(raw as number[])].sort((a, b) => a - b);
 }
 
@@ -409,6 +423,10 @@ export function normalizePartial(raw: unknown): Partial<PosSettingsValues> {
     else if (key === 'mobileTipDefault') {
       if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > MAX_TIP_AMOUNT) throw new SettingsError(tmsg('Varsayılan bahşiş seçeneklerden biri olmalı.'));
       out[key] = v;
+    } else if (key === 'topUpAmounts') out[key] = normalizeTopUpAmounts(v);
+    else if (key === 'topUpDefault') {
+      if (!Number.isInteger(v)) throw new SettingsError(tmsg('Varsayılan yükleme tutarı listedekilerden biri olmalı.'));
+      out[key] = v;
     } else if (key === 'openingPresets') out[key] = normalizeOpeningPresets(v);
     else if (key === 'orderTypes') out[key] = normalizeOrderTypes(v);
     else if (key === 'payButtons') out[key] = normalizePayButtons(v);
@@ -449,7 +467,7 @@ export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
 
 /** Katmanları birleştirir; her anahtarın hangi katmandan geldiği de döner. */
 export function effectiveSettings(layers: { business?: unknown; profile?: unknown; terminal?: unknown }) {
-  const values: PosSettingsValues = { ...DEFAULT_SETTINGS, colorRules: [...DEFAULT_SETTINGS.colorRules], tipPresets: [...DEFAULT_SETTINGS.tipPresets], mobileTipAmounts: [], openingPresets: [], areaIds: [], orderTypes: [], payButtons: [] };
+  const values: PosSettingsValues = { ...DEFAULT_SETTINGS, colorRules: [...DEFAULT_SETTINGS.colorRules], tipPresets: [...DEFAULT_SETTINGS.tipPresets], mobileTipAmounts: [], topUpAmounts: [...DEFAULT_SETTINGS.topUpAmounts], openingPresets: [], areaIds: [], orderTypes: [], payButtons: [] };
   const source = Object.fromEntries(SETTING_KEYS.map((k) => [k, 'default'])) as Record<SettingKey, SettingSource>;
   for (const name of ['business', 'profile', 'terminal'] as const) {
     const layer = readLayer(layers[name]);

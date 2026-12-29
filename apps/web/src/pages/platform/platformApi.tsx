@@ -57,7 +57,7 @@ interface PlatformCtx {
   setSession(s: StoredSession | null): void;
   get<T>(path: string): Promise<T>;
   patch<T>(path: string, body: unknown): Promise<T>;
-  delete<T>(path: string): Promise<T>;
+  delete<T>(path: string, body?: unknown): Promise<T>;
   put<T>(path: string, body: unknown): Promise<T>;
   post<T>(path: string, body?: unknown): Promise<T>;
 }
@@ -89,7 +89,7 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
       setSession,
       get: <T,>(path: string) => guard(api.get<T>(path, { account: false, headers: headers() })),
       patch: <T,>(path: string, body: unknown) => guard(api.patch<T>(path, body, { account: false, headers: headers() })),
-      delete: <T,>(path: string) => guard(api.delete<T>(path, undefined, { account: false, headers: headers() })),
+      delete: <T,>(path: string, body?: unknown) => guard(api.delete<T>(path, body, { account: false, headers: headers() })),
       put: <T,>(path: string, body: unknown) => guard(api.put<T>(path, body, { account: false, headers: headers() })),
       post: <T,>(path: string, body?: unknown) => guard(api.post<T>(path, body ?? {}, { account: false, headers: headers() })),
     };

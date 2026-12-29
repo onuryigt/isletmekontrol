@@ -15,7 +15,7 @@ import { useHoldRepeat } from './useHoldRepeat';
 import BackspaceOutlinedIcon from '@mui/icons-material/BackspaceOutlined';
 import KeyboardHideOutlinedIcon from '@mui/icons-material/KeyboardHideOutlined';
 import KeyboardReturnIcon from '@mui/icons-material/KeyboardReturn';
-import { Box, ButtonBase, GlobalStyles, Paper, Portal } from '@mui/material';
+import { Box, ButtonBase, GlobalStyles, Paper, Portal, useMediaQuery } from '@mui/material';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useDs } from '../../design/ds';
@@ -57,6 +57,8 @@ const NUM_ROWS = [
   [',', '0', 'back'],
   ['hide', 'enter'],
 ] as const;
+
+const SHORT_NUM_ROWS = [NUM_ROWS[0], NUM_ROWS[1], NUM_ROWS[2], ['hide', ',', '0', 'back', 'enter']] as const;
 
 /** Tuşu metne uygular (imleç her zaman sonda). */
 export function applyOskKey(text: string, key: string, opts: { upper?: boolean; maxLength?: number; layout?: OskLayout } = {}): string {
@@ -129,9 +131,10 @@ export function useOskOpen(): boolean {
 
 function Keyboard({ get, onClose }: { get: () => Binding; onClose(): void }) {
   const ds = useDs();
-  const panel = useRef<HTMLDivElement>(null);
+  // Portal ilk yerleşimden sonra bağlanabilir. Ölçümü gerçek tuş takımı bağlanınca başlat.
+  const [panel, setPanel] = useState<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
-    const node = panel.current;
+    const node = panel;
     if (!node) return;
     const root = document.documentElement.style;
     const update = () => {
@@ -139,13 +142,13 @@ function Keyboard({ get, onClose }: { get: () => Binding; onClose(): void }) {
       if (!height) return;
       root.setProperty('--pos-osk-height', Math.ceil(height) + 'px');
       const field = document.querySelector<HTMLElement>('[data-osk="open"]');
-      if (!field || field.getBoundingClientRect().bottom <= top - 12) return;
+      if (!field) return;
       // Scroll the nearest usable containers, stopping once the field clears the keys.
       for (let el = field.parentElement; el; el = el.parentElement) {
         if (el.scrollHeight <= el.clientHeight || !/auto|scroll/.test(getComputedStyle(el).overflowY)) continue;
-        const offset = field.getBoundingClientRect().bottom - top + 12;
-        if (offset <= 0) break;
-        el.scrollTop += offset;
+        const bounds = el.getBoundingClientRect();
+        const offset = field.getBoundingClientRect().bottom - Math.min(top, bounds.bottom) + 12;
+        if (offset > 0) el.scrollTop += offset;
       }
     };
     update();
@@ -157,10 +160,11 @@ function Keyboard({ get, onClose }: { get: () => Binding; onClose(): void }) {
       observer?.disconnect();
       root.removeProperty('--pos-osk-height');
     };
-  }, []);
+  }, [panel]);
   const [upper, setUpper] = useState(false);
   const b = get();
-  const rows = b.layout === 'numeric' ? NUM_ROWS : TEXT_ROWS;
+  const short = useMediaQuery('(max-height: 420px)');
+  const rows = b.layout === 'numeric' ? (short ? SHORT_NUM_ROWS : NUM_ROWS) : TEXT_ROWS;
 
   const press = (key: string) => {
     const cur = get();
@@ -184,9 +188,10 @@ function Keyboard({ get, onClose }: { get: () => Binding; onClose(): void }) {
     <Portal>
       {/* Pencereler klavyenin üstünde kalsın: açıkken pencere kabı yukarı hizalanır. */}
       <GlobalStyles styles={{ '.MuiDialog-container': { alignItems: 'flex-start !important', paddingTop: 8 },
-        '.MuiDialog-container > .MuiDialog-paper': { maxHeight: 'calc(100dvh - var(--pos-osk-height, 0px) - 52px) !important' } }} />
+        '.MuiDialog-container > .MuiDialog-paper': { maxHeight: 'calc(100dvh - var(--pos-osk-height, 0px) - 52px) !important' },
+        '.MuiDialog-container > .MuiDialog-paperFullScreen': { maxHeight: 'calc(100dvh - var(--pos-osk-height, 0px) - 8px) !important' } }} />
       <Paper
-        ref={panel}
+        ref={setPanel}
         data-osk-panel
         role="group"
         aria-label={`Ekran klavyesi${b.label ? `: ${b.label}` : ''}`}

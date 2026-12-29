@@ -28,7 +28,7 @@ export interface OpenSpec {
   tableId?: string;
   tableName?: string | null;
   areaName?: string | null;
-  guestCount?: number;
+  guestCount?: number; guests?: import('../../../lib/pos').GuestMix;
   customerName?: string;
   /** Çevrimdışı geçici numara ("Ç-2"). */
   tempNumber?: number;
@@ -46,6 +46,8 @@ export interface LineBase {
 }
 
 export interface OutboxEntry {
+  /** Tahsilat anındaki birim. Yalnız yerel gösterim ve onay için. */
+  paymentCurrency?: string;
   /** Gönderim sırası (IndexedDB anahtarı). */
   seq: number;
   /** clientOpId: kuyruğa girerken bir kez üretilir, her denemede aynısı gider. */
@@ -257,9 +259,9 @@ export function paymentDecisionKey(e: OutboxEntry): string | undefined {
   const d = e.cashDiffRequest;
   return JSON.stringify([
     e.opId, e.ticketId, e.terminalId, e.membershipId, e.cmd.paymentMethodId,
-    e.cmd.amount, e.cmd.expectedRemaining, e.cmd.tendered, e.cmd.mode, e.cmd.tip ?? 0,
+    e.paymentCurrency, e.cmd.amount, e.cmd.expectedRemaining, e.cmd.tendered, e.cmd.mode, e.cmd.tip ?? 0,
     e.conflict?.kind, e.conflict?.at, e.conflict?.code, e.conflict?.options,
-    p?.amount, p?.remaining, p?.expectedRemaining, p?.closed, p?.drawer, p?.expiredDrawer,
+    p?.currency, p?.amount, p?.remaining, p?.expectedRemaining, p?.closed, p?.drawer, p?.expiredDrawer,
     d?.clientOpId, d?.ticketId, d?.paymentMethodId, d?.amount, d?.resolution, d?.reason,
   ]);
 }

@@ -3,16 +3,19 @@
  * yalnızca kendi şubelerindeki hareketleri görür. Günler İstanbul saatine
  * göre sayılır.
  */
-import { Box, Card, FormControlLabel, Grid, MenuItem, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Box, Card, FormControlLabel, Grid, MenuItem, Stack, Switch, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { filterRowSx, Meter, SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, fmtPct } from '../../../lib/format';
-import { balanceLabel, pointsLabel, TX_KIND_LABEL, type TxKind, useLoyaltyReport, useLoyaltyTransactions } from '../../../lib/loyalty';
+import { balanceLabel, type LoyaltyTx, pointsLabel, SOURCE_LABEL, TX_KIND_LABEL, type TxKind, type TxSource, useLoyaltyReport, useLoyaltyTransactions } from '../../../lib/loyalty';
 import { DayField } from '../finance/common';
 import { NUM } from '../finance/ledgerCommon';
 import { UnitSelects, useLoyaltyUnits } from './common';
+import { MemberReportSection } from './MemberReport';
 import { t as translate } from '../../../i18n';
 
 function useBranchFilter(units: ReturnType<typeof useLoyaltyUnits>) {
@@ -20,13 +23,24 @@ function useBranchFilter(units: ReturnType<typeof useLoyaltyUnits>) {
   return { all, setAll, branchId: all ? undefined : units.branch?.id };
 }
 
+const itemsText = (items: NonNullable<LoyaltyTx['items']>) => items.map((x) => (x.quantity === 1 ? x.name : `${x.name} × ${fmtNumber(x.quantity)}`)).join(', ');
+
+/** "Kazanım · Satış #12 · Kart kodu"; kaynağı bilmeyen eski sunucuda "Kazanım (satıştan)". */
+function kindText(t: LoyaltyTx) {
+  const source = t.source ? ` · ${translate(SOURCE_LABEL[t.source])}${t.ticketNumber ? ` #${t.ticketNumber}` : ''}` : t.fromSale ? translate(' (satıştan)') : '';
+  const verified = t.verifiedBy ? ` · ${t.verifiedBy === 'SMS' ? translate('SMS kodu') : translate('Kart kodu')}` : '';
+  return `${translate(TX_KIND_LABEL[t.kind])}${source}${verified}`;
+}
+
 export function LoyaltyTransactionsPage() {
   const units = useLoyaltyUnits();
   const scope = useBranchFilter(units);
   const [kind, setKind] = useState('');
+  const [source, setSource] = useState('');
+  const sources = !!units.scope.data?.memberReport;
   const [range, setRange] = useState({ from: '', to: '' });
   const rangeError = range.from && range.to && range.from > range.to ? translate('Başlangıç günü bitişten sonra olamaz.') : null;
-  const list = useLoyaltyTransactions({ businessId: units.businessId, branchId: scope.branchId, kind, from: range.from, to: range.to }, !rangeError);
+  const list = useLoyaltyTransactions({ businessId: units.businessId, branchId: scope.branchId, kind, ...(sources ? { source } : {}), from: range.from, to: range.to }, !rangeError);
   const type = units.business?.programType;
   return (
     <>
@@ -42,6 +56,16 @@ export function LoyaltyTransactionsPage() {
             </MenuItem>
           ))}
         </TextField>
+        {sources && (
+          <TextField select size="small" label={translate('Kaynak')} value={source} onChange={(e) => setSource(e.target.value)} sx={{ minWidth: 150 }}>
+            <MenuItem value="">{translate('Hepsi')}</MenuItem>
+            {(Object.keys(SOURCE_LABEL) as TxSource[]).map((k) => (
+              <MenuItem key={k} value={k}>
+                {translate(SOURCE_LABEL[k])}
+              </MenuItem>
+            ))}
+          </TextField>
+        )}
         <DayField label={translate('Başlangıç')} value={range.from} onChange={(from) => setRange({ ...range, from })} />
         <DayField label={translate('Bitiş')} value={range.to} onChange={(to) => setRange({ ...range, to })} />
       </Stack>
@@ -56,6 +80,24 @@ export function LoyaltyTransactionsPage() {
           {list.data.items.length === 0 ? (
             <EmptyState title={translate('Bu aralıkta hareket yok')} />
           ) : (
+            <ResponsiveTable
+              label={translate('Sadakat hareketleri')}
+              rows={list.data.items}
+              rowKey={(t) => t.id}
+              card={(t) => ({
+                title: t.memberName ?? '–',
+                subtitle: fmtDateTime(t.createdAt),
+                amount: pointsLabel(type, t.points),
+                badge: t.reversed ? <StatusBadge status="info" label={translate('Geri alındı')} /> : undefined,
+                fields: [
+                  { label: translate('İşlem'), value: kindText(t) },
+                  !!t.items?.length && { label: translate('Ürünler'), value: itemsText(t.items) },
+                  t.amount !== null && { label: translate('Tutar'), value: fmtMoney(t.amount) },
+                  !!t.branchName && { label: translate('Şube'), value: t.branchName },
+                  !!t.note && { label: translate('Not'), value: t.note },
+                ],
+              })}
+            >
             <TableContainer component={Card}>
               <Table size="small" aria-label={translate('Sadakat hareketleri')}>
                 <TableHead>
@@ -77,13 +119,16 @@ export function LoyaltyTransactionsPage() {
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDateTime(t.createdAt)}</TableCell>
                       <TableCell>{t.memberName}</TableCell>
                       <TableCell>
-                        {translate(TX_KIND_LABEL[t.kind])}
-                        {t.fromSale ? translate(' (satıştan)') : ''}
-                        {t.verifiedBy ? ` · ${t.verifiedBy === 'SMS' ? 'SMS kodu' : 'kart kodu'}` : ''}
+                        {kindText(t)}
                         {t.reversed && (
                           <Box component="span" sx={{ ml: 1 }}>
                             <StatusBadge status="info" label={translate('Geri alındı')} />
                           </Box>
+                        )}
+                        {!!t.items?.length && (
+                          <Typography variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: 'anywhere' }}>
+                            {itemsText(t.items)}
+                          </Typography>
                         )}
                         {t.note && (
                           <Typography variant="caption" color="text.secondary" component="div">
@@ -104,6 +149,7 @@ export function LoyaltyTransactionsPage() {
                 </TableBody>
               </Table>
             </TableContainer>
+            </ResponsiveTable>
           )}
         </>
       )}
@@ -116,14 +162,35 @@ export function LoyaltyReportPage() {
   const scope = useBranchFilter(units);
   const [range, setRange] = useState({ from: '', to: '' });
   const rangeError = range.from && range.to && range.from > range.to ? translate('Başlangıç günü bitişten sonra olamaz.') : null;
-  const report = useLoyaltyReport({ businessId: units.businessId, branchId: scope.branchId, from: range.from, to: range.to }, !rangeError);
-  const r = report.data;
+  const [params, setParams] = useSearchParams();
+  const hasMembers = !!units.scope.data?.memberReport;
+  const members = hasMembers && params.get('gorunum') === 'uyeler';
+  const period = { businessId: units.businessId, branchId: scope.branchId, from: range.from, to: range.to };
+  const report = useLoyaltyReport(period, !rangeError && !members);
+  const r = members ? undefined : report.data;
   const type = r?.programType;
   const unit = (n: number) => (type === 'POINTS' ? fmtMoney(n) : type === 'STAMP' ? translate('{n} damga', { n: fmtNumber(n) }) : String(n));
   const maxDay = Math.max(1, ...(r?.daily ?? []).map((d) => d.visits));
   return (
     <>
       <PageHeader title={translate('Sadakat raporu')} subtitle={translate('Etkin üye, kazanılan ve kullanılan puan, verilen indirim ve geri gelme oranı. Varsayılan aralık son 30 gün.')} />
+      {hasMembers && (
+        <Tabs
+          value={members ? 'uyeler' : 'ozet'}
+          onChange={(_, v: string) => {
+            const next = new URLSearchParams(params);
+            if (v === 'uyeler') next.set('gorunum', v);
+            else next.delete('gorunum');
+            setParams(next, { replace: true });
+          }}
+          aria-label={translate('Rapor bölümleri')}
+          sx={{ mb: 2 }}
+          data-tour="c-sadakat-rapor-bolum"
+        >
+          <Tab value="ozet" label={translate('Özet')} />
+          <Tab value="uyeler" label={translate('Üye raporu')} />
+        </Tabs>
+      )}
       <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={translate('Süzgeçler')} data-tour="c-sadakat-rapor-suzgec">
         <UnitSelects units={units} showBranch={!scope.all} />
         {units.businessBranches.length > 1 && <FormControlLabel control={<Switch checked={scope.all} onChange={(e) => scope.setAll(e.target.checked)} />} label={translate('Bütün şubeler')} />}
@@ -131,8 +198,9 @@ export function LoyaltyReportPage() {
         <DayField label={translate('Bitiş')} value={range.to} onChange={(to) => setRange({ ...range, to })} />
       </Stack>
       {rangeError && <Typography color="error">{rangeError}</Typography>}
-      {(units.scope.isPending || report.isPending) && !rangeError && <Loading />}
-      <ErrorAlert error={units.scope.error ?? report.error} />
+      {(units.scope.isPending || (!members && report.isPending)) && !rangeError && <Loading />}
+      <ErrorAlert error={units.scope.error ?? (members ? null : report.error)} />
+      {members && !rangeError && <MemberReportSection key={units.businessId} period={period} type={units.business?.programType} enabled={!!units.businessId} />}
       {r && (
         <Stack spacing={2}>
           <Typography variant="body2" color="text.secondary">

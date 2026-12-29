@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -177,6 +177,94 @@ describe('Kasada sadakat', () => {
     expect(screen.getByRole('button', { name: /Su ·/ })).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: /puanla öde/ }));
     expect(pay).toHaveBeenCalledWith({ lineId: 'a', amount: 900 });
+  });
+
+  it('cari detayındaki hazır tutarı kuruşla seçer, QR talebi yalnız onayla gider', async () => {
+    const user = userEvent.setup();
+    const customer = { id: 'a', name: 'Örnek Cari', balance: 0, qrTopUp: true };
+    const account = { ...customer, topUpOptions: { amounts: [7550, 12000, 7550], default: 7550 } };
+    const api = { accounts: async () => ({ items: [customer] }), account: async () => ({ account, entries: [] }),
+      topUp: vi.fn().mockResolvedValue({ id: 'r', amount: 12000, status: 'PENDING', qr: 'data:image/png;base64,AA==' }) };
+    render(<AccountsScreen api={api as unknown as PosApi} open onClose={vi.fn()} />);
+    await user.click(await screen.findByText('Örnek Cari'));
+    const amount = await screen.findByLabelText('Yükleme tutarı');
+    expect(amount).toHaveValue('75,50');
+    expect(screen.queryByText('100 TL')).toBeNull();
+    expect(screen.getByRole('button', { name: '75,50 TL' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: '120 TL' }));
+    expect(amount).toHaveValue('120');
+    expect(api.topUp).not.toHaveBeenCalled();
+    await user.click(screen.getByText('QR oluştur'));
+    expect(api.topUp).toHaveBeenCalledTimes(1);
+    expect(api.topUp).toHaveBeenCalledWith('a', 12000);
+    await user.click(await screen.findByText('Yeni talep'));
+    expect(screen.getByLabelText('Yükleme tutarı')).toHaveValue('75,50');
+  });
+
+  it('QR sorgusu çakışmaz, bağlantı dönünce uyarı ve süresi dolan görsel kalkar', async () => {
+    const account = { id: 'a', name: 'Örnek Cari', balance: 0, qrTopUp: true, topUpOptions: { amounts: [5000], default: 5000 } };
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const topUpStatus = vi.fn().mockImplementationOnce(async () => {
+      await pending;
+      throw new Error('Geçici hata');
+    }).mockResolvedValueOnce({ status: 'PENDING' }).mockResolvedValue({ status: 'EXPIRED' });
+    const api = { accounts: async () => ({ items: [account] }), account: async () => ({ account, entries: [] }),
+      topUp: async () => ({ id: 'r', amount: 5000, status: 'PENDING', qr: 'data:image/png;base64,AA==' }), topUpStatus };
+    render(<AccountsScreen api={api as unknown as PosApi} open onClose={vi.fn()} />);
+    await userEvent.click(await screen.findByText('Örnek Cari'));
+    const create = await screen.findByText('QR oluştur');
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      await act(async () => { fireEvent.click(create); });
+      expect(screen.getByAltText('Yükleme QR kodu')).toBeVisible();
+      const notices = screen.getAllByRole('alert').length;
+      await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+      expect(topUpStatus).toHaveBeenCalledTimes(1);
+      await act(async () => { finish(); await pending; });
+      expect(screen.getAllByRole('alert')).toHaveLength(notices + 1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      expect(screen.getAllByRole('alert')).toHaveLength(notices);
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      expect(screen.getByText(/Süre doldu/)).toBeVisible();
+      expect(screen.queryByAltText('Yükleme QR kodu')).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+      expect(topUpStatus).toHaveBeenCalledTimes(3);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('cari detayı doğrulanmadan listedeki eski QR yetkisini ve tutarı göstermez', async () => {
+    const customer = { id: 'a', name: 'Örnek Cari', balance: 0, qrTopUp: true, topUpOptions: { amounts: [35000], default: 35000 } };
+    let finish!: () => void;
+    const wait = new Promise<void>(resolve => { finish = resolve; });
+    const account = vi.fn(async () => {
+      await wait;
+      return { account: { ...customer, qrTopUp: false }, entries: [] };
+    });
+    const api = { accounts: async () => ({ items: [customer] }), account };
+    render(<AccountsScreen api={api as unknown as PosApi} open onClose={vi.fn()} />);
+    await userEvent.click(await screen.findByText('Örnek Cari'));
+    expect(account).toHaveBeenCalledWith('a');
+    expect(screen.queryByText('350 TL')).toBeNull();
+    expect(screen.queryByText('QR oluştur')).toBeNull();
+    await act(async () => { finish(); await wait; });
+    expect(screen.queryByText('QR oluştur')).toBeNull();
+  });
+
+  it('açıkça boş liste ve geçersiz varsayılanda elle giriş açık kalır', async () => {
+    const account = { id: 'a', name: 'Örnek Cari', balance: 0, qrTopUp: true, topUpOptions: { amounts: [], default: 25000 } };
+    const api = { accounts: async () => ({ items: [account] }), account: async () => ({ account, entries: [] }) };
+    render(<AccountsScreen api={api as unknown as PosApi} open onClose={vi.fn()} />);
+    await userEvent.click(await screen.findByText('Örnek Cari'));
+    const input = await screen.findByLabelText('Yükleme tutarı');
+    expect(input).toHaveValue('');
+    expect(screen.queryByText('250 TL')).toBeNull();
+    const create = screen.getByText('QR oluştur');
+    expect(create).toBeDisabled();
+    fireEvent.change(input, { target: { value: '10000000,01' } });
+    expect(create).toBeDisabled();
+    fireEvent.change(input, { target: { value: '11,25' } });
+    expect(create).toBeEnabled();
   });
 
   it('D·P8 ve X-03 cari zorunlu alanları, baş harfi, net tahsilatı ve QR kısayolları', async () => {

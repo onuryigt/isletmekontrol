@@ -39,7 +39,7 @@ const conflict = () => new ConflictException('Şube veya onaylı sürüm değiş
 
 async function targets(tx: Tx, accountId: string, key: string) {
   const account = await tx.account.findUnique({where:{id:accountId},select:{
-    status:true,trialEndsAt:true,accessEndsAt:true,deletionScheduledFor:true,
+    status:true,trialEndsAt:true,accessEndsAt:true,freeAccessFrom:true, freeAccessUntil:true,deletionScheduledFor:true,
   }});
   if (!account) throw new NotFoundException('Hesap bulunamadı.');
   const branches = await tx.branch.findMany({

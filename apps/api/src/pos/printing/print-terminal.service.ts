@@ -226,8 +226,8 @@ export class PosPrintTerminalService {
     });
   }
 
-  private async answer(tx: Tx, ctx: StaffCtx, clientRequestId: string, duplicate: boolean) {
-    const jobs = await this.findJobs(tx, ctx, clientRequestId);
+  private async answer(tx: Tx, ctx: StaffCtx, clientRequestId: string, duplicate: boolean, found?: PosPrintJob[]) {
+    const jobs = found ?? (await this.findJobs(tx, ctx, clientRequestId));
     const views = await this.views(tx, jobs);
     const failed = views.find((j) => j.status === 'FAILED') ?? views.find((j) => j.errorCode === 'NO_BRIDGE');
     return {
@@ -345,29 +345,7 @@ export class PosPrintTerminalService {
           const id = dto.printerId ?? rule?.printerId;
           const p = id ? await this.printer(tx, ctx, id, { required: '' }) : await this.defaultPrinter(tx, ctx);
           if (p.deviceType === 'LABEL') throw bad('POS_PRINTER_INVALID', tmsg('Etiket yazıcısına hesap fişi gönderilemez.'));
-          const scope = {
-            accountId: ctx.accountId,
-            businessId: ctx.businessId,
-            branchId: ctx.branchId,
-          };
-          let rendered: {
-            document: PrintDocument;
-            templateId: string | null;
-            templateVersion: number | null;
-          };
-          try {
-            const data = await this.receipts.billData(tx, scope, t.id, 'BILL');
-            rendered = await this.receipts.document(tx, scope, 'BILL', data, {
-              columns: p.columns, trackingTicketId: t.id,
-            });
-          } catch (e) {
-            if (e instanceof HttpException) throw e;
-            throw new ServiceUnavailableException({
-              statusCode: 503,
-              code: 'POS_RECEIPT_UNAVAILABLE',
-              message: 'Hesap fişi hazırlanamadı.',
-            });
-          }
+          const rendered = await this.bill(tx, ctx, t.id, 'BILL', p.columns);
           duplicate = (
             await this.queue.enqueue(tx, {
               ...base,
@@ -383,6 +361,8 @@ export class PosPrintTerminalService {
           ).duplicate;
           break;
         }
+        case 'PAYMENT_RECEIPT':
+          return this.paymentReceipt(tx, ctx, dto);
         case 'REPRINT_KITCHEN': {
           const t = await this.ticket(tx, ctx, dto.ticketId);
           if (dto.printerId) await this.printer(tx, ctx, dto.printerId, { required: '' });
@@ -425,6 +405,65 @@ export class PosPrintTerminalService {
       }
       return this.answer(tx, ctx, dto.clientRequestId, duplicate);
     });
+  }
+
+  /**
+   * Ödeme fişi (kasadaki ödeme düğmesi). Kapanışın otomatik fişi ödemeyle aynı
+   * işlemde kuyruğa girer; o ödemeden sonra kuyrukta fiş varsa yenisi eklenmez,
+   * var olan döner. Yoksa ödeme kimliğiyle bir kez eklenir: istemci her denemede
+   * yeni `clientRequestId` verse de ikinci fiş çıkmaz.
+   */
+  private async paymentReceipt(tx: Tx, ctx: StaffCtx, dto: PrintRequestDto) {
+    const t = await this.ticket(tx, ctx, dto.ticketId);
+    // Yalnız ödemeyi alan kişi: başkasının fişini yeniden basmak POS_REPRINT ister.
+    const payment = dto.paymentId
+      ? await tx.posTicketPayment.findFirst({
+          where: { id: dto.paymentId, accountId: ctx.accountId, ticketId: t.id, status: 'SUCCESS', takenByMembershipId: ctx.membershipId },
+          select: { id: true, createdAt: true },
+        })
+      : null;
+    if (!payment) throw bad('POS_RECEIPT_PAYMENT_REQUIRED', tmsg('Bu adisyonda kaydedilmiş ödemeniz yok.'));
+    const dedupeKey = `payment:${payment.id}:RECEIPT`;
+    const queued = await tx.posPrintJob.findMany({
+      where: { accountId: ctx.accountId, branchId: ctx.branchId, ticketId: t.id, kind: 'RECEIPT', OR: [{ dedupeKey }, { createdAt: { gte: payment.createdAt } }] },
+      orderBy: { createdAt: 'asc' },
+    });
+    if (queued.length) return this.answer(tx, ctx, dto.clientRequestId, true, queued);
+    const channel = channelOf(t.orderType, !!t.tableId);
+    const settings = await this.receipts.printSettings(tx, ctx.businessId);
+    const rule = targetsFor(settings.rules, channel === 'DINE_IN' ? 'CLOSE_TABLE' : 'CLOSE_QUICK', channel)[0];
+    const printerId = dto.printerId ?? rule?.printerId;
+    const p = printerId ? await this.printer(tx, ctx, printerId, { required: '' }) : await this.defaultPrinter(tx, ctx);
+    if (p.deviceType === 'LABEL') throw bad('POS_PRINTER_INVALID', tmsg('Etiket yazıcısına hesap fişi gönderilemez.'));
+    const { id, duplicate } = await this.queue.enqueue(tx, {
+      ...(await this.bill(tx, ctx, t.id, 'RECEIPT', p.columns)),
+      accountId: ctx.accountId,
+      branchId: ctx.branchId,
+      createdByName: ctx.staffName,
+      createdTerminalId: ctx.terminalId,
+      printerId: p.id,
+      kind: 'RECEIPT',
+      copies: (rule?.copies || 1) * p.copies,
+      ticketId: t.id,
+      dedupeKey,
+    });
+    return this.answer(tx, ctx, dto.clientRequestId, duplicate, await tx.posPrintJob.findMany({ where: { id } }));
+  }
+
+  /** Hesap (`BILL`) ya da ödeme (`RECEIPT`) fişinin belgesi. */
+  private async bill(tx: Tx, ctx: StaffCtx, ticketId: string, kind: 'BILL' | 'RECEIPT', columns: number) {
+    const scope = { accountId: ctx.accountId, businessId: ctx.businessId, branchId: ctx.branchId };
+    try {
+      const data = await this.receipts.billData(tx, scope, ticketId, kind);
+      return await this.receipts.document(tx, scope, 'BILL', data, { columns, trackingTicketId: ticketId });
+    } catch (e) {
+      if (e instanceof HttpException) throw e;
+      throw new ServiceUnavailableException({
+        statusCode: 503,
+        code: 'POS_RECEIPT_UNAVAILABLE',
+        message: 'Hesap fişi hazırlanamadı.',
+      });
+    }
   }
 
   private async defaultPrinter(tx: Tx, ctx: StaffCtx): Promise<PosPrinter> {

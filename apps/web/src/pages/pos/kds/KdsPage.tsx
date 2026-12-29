@@ -1,3 +1,4 @@
+import { errorCode } from '../../../lib/posTicketOps';
 import { ScreenLogo } from '../ScreenLogo';
 import { Alert, Box, Button, Chip, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
@@ -38,7 +39,7 @@ function Kitchen() {
   const [pending, setPending] = useState<{ ids: string[]; status: string }>();
   const [undo, setUndo] = useState<{ until: number; items: Item[]; before: Item[] }>();
   const now = useClock();
-  const { data, error: readError, offline, received, reload, notice, dismiss } = useKitchen(station, done, sound);
+  const { data, error: readError, offline, received, reload, stopReading, notice, dismiss } = useKitchen(station, done, sound);
   const cancelled = data?.orders.filter(o => o.remoteCancelled) ?? [];
   const blockedItems = useRef(new Set<string>());
   blockedItems.current = new Set(cancelled.flatMap(o => o.items.map(i => i.id)));
@@ -64,6 +65,16 @@ function Kitchen() {
     const timer = setTimeout(() => setFocus(undefined), 2000);
     return () => clearTimeout(timer);
   }, [focus, visible]);
+  if ([readError, error].some(err => errorCode(err) === 'TERMINAL_ROLE')) {
+    return <Box component="main" sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', p: 2 }}>
+      <Stack component={Paper} role="alert" spacing={2} sx={{ p: 3, maxWidth: 480 }}>
+        <Typography component="h1" variant="h5">Mutfak için ayrı cihaz kullanın</Typography>
+        <Typography>Bu cihazın eşlemesini koruyun. Satışa devam etmek için kasa sekmesine dönün.</Typography>
+        <Typography>Panelden ayrı bir mutfak terminali oluşturun. Mutfak cihazında /mutfak sayfasını açıp o terminalin eşleme kodunu girin.</Typography>
+        <Button variant="outlined" sx={{ minHeight: 48 }} onClick={() => window.location.reload()}>Tekrar dene</Button>
+      </Stack>
+    </Box>;
+  }
   async function mark(items: Item[], status: string, order?: Order) {
     if (pending || order?.remoteCancelled || blocked(items)) return;
     setPending({ ids: items.map(i => i.id), status });
@@ -76,15 +87,20 @@ function Kitchen() {
           : (await device.post<{ items: Item[] }>('/pos/kds/bulk', { status, itemIds: items.map(i => i.id) })).items;
         if (status === 'READY' && !blocked(items)) setUndo({ items: result.filter(i => i.status === 'READY'), before: items, until: Date.now() + 5000 });
       }
-    } catch (err) { setError(err); }
-    finally { setPending(undefined); reload.current(); }
+    } catch (err) {
+      setError(err);
+      if (errorCode(err) === 'TERMINAL_ROLE') {
+        stopReading.current();
+        return false;
+      }
+    } finally { setPending(undefined); reload.current(); }
   }
   async function revert() {
     if (!undo || blocked(undo.before) || undo.until <= Date.now()) return;
     setUndo(undefined);
     for (const i of undo.items) {
       const old = undo.before.find(b => b.id === i.id);
-      if (old && i.version === old.version + 1) await mark([i], old.status);
+      if (old && i.version === old.version + 1 && await mark([i], old.status) === false) break;
     }
   }
   const toolbar = { direction: 'row', flexWrap: 'wrap', spacing: 1, useFlexGap: true } as const;

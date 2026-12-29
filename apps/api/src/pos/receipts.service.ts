@@ -9,14 +9,16 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { zonedInstant } from '../common/clock';
-import { PrismaService } from '../db/prisma.service';
+import { PrismaService, type Tx } from '../db/prisma.service';
 import { eventPayloadFor, seesCost } from '../stock/cost-access';
+import { assertClosedVisible, visibleClosed } from './closed-visibility';
+import { TERMINAL_EVENT_LABEL } from './event-labels';
 import type { StaffCtx } from './pos-auth.service';
 import { assertTicketsVisible, visibleTickets } from './ticket-visibility';
 import type { ReceiptQueryDto } from './pos-d1a.dto';
 import { PAID_STATUSES } from './payments';
 import { prepareLanguage } from '../i18n/language';
-import { TICKET_INCLUDE as INCLUDE, removedRows, ticketView } from './tickets.service';
+import { TICKET_INCLUDE as INCLUDE, removedRows, ticketView, withSaleCurrency } from './tickets.service';
 
 export const RECEIPT_PAGE_SIZE = 20;
 /** Tarih verilmezse son 7 gün. Bir sorguda en çok 92 gün. */
@@ -29,56 +31,10 @@ export const RECEIPT_MAX_DAYS = 92;
  */
 export const PRICE_EVENT_TYPES = ['PRICE_OVERRIDE', 'DISCOUNT', 'REMOVE_DISCOUNT', 'TREAT', 'UNTREAT', 'SERVICE_CHARGE'] as const;
 
-/** Olay türlerinin Türkçe adı (detaydaki işlem geçmişi). */
-export const EVENT_LABEL: Record<string, string> = {
-  OPEN: 'Adisyon açıldı',
-  ADD_ITEM: 'Ürün eklendi',
-  SET_QUANTITY: 'Adet değişti',
-  REMOVE_LINE: 'Kalem çıkarıldı',
-  SET_CUSTOMER: 'Müşteri',
-  PAY: 'Ödeme alındı',
-  PAYMENT_VOID: 'Ödeme silindi',
-  PAYMENT_EDIT: 'Ödeme düzeltildi',
-  PAYMENT_RETURN: 'Ödeme iade edildi',
-  PAYMENT_RESTORE: 'Silinen ödeme geri alındı',
-  REOPEN: 'Adisyon yeniden açıldı',
-  REFUND: 'İade alındı',
-  CLOSE: 'Adisyon kapatıldı',
-  SET_SPLIT: 'Hesap bölümü değişti',
-  DISCARD: 'Adisyon iptal edildi',
-  UPDATE_LINE: 'Kalem düzenlendi',
-  SET_NOTE: 'Kalem notu',
-  SET_INFO: 'Kişi / müşteri bilgisi',
-  SET_WAITER: 'Garson değişti',
-  SET_WAITER_HANDOVER: 'Garson devredildi',
-  SET_STAGE: 'Masa durumu',
-  TAKEOVER: 'Adisyon devralındı',
-  PRICE_OVERRIDE: 'Fiyat değiştirildi',
-  DISCOUNT: 'İndirim uygulandı',
-  REMOVE_DISCOUNT: 'İndirim kaldırıldı',
-  TREAT: 'İkram',
-  UNTREAT: 'İkram geri alındı',
-  SERVICE_CHARGE: 'Servis ücreti',
-  VOID_LINE: 'Kalem iptal edildi',
-  WASTE_LINE: 'Zayi',
-  CANCEL_TICKET: 'Adisyon iptal edildi',
-  MOVE_TABLE: 'Masa taşındı',
-  MERGE_IN: 'Birleştirme',
-  MERGE: 'Adisyonlar birleştirildi',
-  UNDO_MERGE: 'Birleştirme geri alındı',
-  MOVE_LINES: 'Kalem taşındı',
-  SET_TICKET_NOTE: 'Adisyon notu',
-  APPLY_PROMOTION: 'Kampanya seçildi',
-  REMOVE_PROMOTION: 'Kampanya kaldırıldı',
-  PROMO_LOST: 'Kampanya hakkı bitti',
-  PAYMENT_ABANDONED: 'Yanıtı kaybolan ödeme "alınmadı" diye kapatıldı',
-  PAYMENT_DEVICE_RETURNED: 'Kart tutarı ödeme cihazından iade edildi',
-};
-
 function eventLabel(type: string, payload: Prisma.JsonValue) {
   const from = (payload as { from?: { number?: number } } | null)?.from;
   if (type === 'MERGE_IN' && from?.number) return 'Birleştirme · #' + from.number;
-  return EVENT_LABEL[type] ?? type;
+  return TERMINAL_EVENT_LABEL[type] ?? type;
 }
 
 /** Gün aralığı → [başlangıç, bitiş) anları (şubenin saat diliminde, uçlar dahil). */
@@ -125,6 +81,7 @@ export class PosReceiptsService {
       AND: marks,
     };
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      marks.push(await visibleClosed(tx, ctx, now));
       if (q.merged) {
         // Geri alınan birleştirmenin olayı kalır; ölçü, bu adisyonu hâlâ gösteren kaynak adisyondur.
         const targets = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT DISTINCT t.id::text AS id FROM pos_tickets t
@@ -138,6 +95,7 @@ export class PosReceiptsService {
         tx.posTicket.findMany({ where, include: INCLUDE, orderBy: [{ closedAt: 'desc' }, { number: 'desc' }], skip: (page - 1) * pageSize, take: pageSize }),
         tx.posTicket.aggregate({ where: { ...where, status: { in: status.filter(s => s === 'PAID') } }, _sum: { total: true, paidTotal: true, refundedTotal: true }, _count: true }),
       ]);
+      const currency = sums._count ? await sharedCurrency(tx, where) : null;
       return {
         from: range.fromDay,
         to: range.toDay,
@@ -146,9 +104,9 @@ export class PosReceiptsService {
         total,
         pages: Math.max(1, Math.ceil(total / pageSize)),
         /** Süzgece uyan ödenmiş adisyonların toplamı (sayfadan bağımsız). */
-        summary: { paidCount: sums._count, total: sums._sum.total ?? 0, paidTotal: sums._sum.paidTotal ?? 0,
+        summary: { ...(currency ? { currency } : {}), paidCount: sums._count, total: sums._sum.total ?? 0, paidTotal: sums._sum.paidTotal ?? 0,
           ...(sums._sum.refundedTotal ? { refundedTotal: sums._sum.refundedTotal, netTotal: (sums._sum.total ?? 0) - sums._sum.refundedTotal } : {}) },
-        rows: rows.map((t) => receiptRow(ticketView(t))),
+        rows: (await withSaleCurrency(tx, rows)).map((t) => receiptRow(ticketView(t))),
       };
     });
   }
@@ -158,12 +116,14 @@ export class PosReceiptsService {
       const t = await tx.posTicket.findFirst({ where: { id, accountId: ctx.accountId, branchId: ctx.branchId, status: { in: ['PAID', 'CANCELLED'] } }, include: INCLUDE });
       if (!t) throw new NotFoundException('Adisyon bulunamadı.');
       await assertTicketsVisible(tx, ctx, [t.id]);
+      await assertClosedVisible(tx, ctx, t.id);
       await prepareLanguage(tx);
       const events = await tx.posTicketEvent.findMany({ where: { accountId: ctx.accountId, ticketId: id }, orderBy: [{ createdAt: 'asc' }, { versionAfter: 'asc' }] });
       const approvalIds = [...new Set(events.map((e) => e.approvalId).filter((x): x is string => !!x))];
       const approverOf = new Map((approvalIds.length ? await tx.posApproval.findMany({ where: { id: { in: approvalIds } }, select: { id: true, approverName: true } }) : []).map((a) => [a.id, a.approverName]));
       const branch = { id: ctx.branchId, businessId: ctx.businessId };
       const showCost = seesCost(ctx.access, [branch]);
+      await withSaleCurrency(tx, [t]);
       const view = ticketView(t);
       const removed = removedRows(t.lines)
         .map((l) => ({ id: l.id, name: l.name, quantity: Number(l.quantity), total: l.total, removedAt: l.removedAt, removedByName: l.removedByName, addedByName: l.addedByName }));
@@ -178,7 +138,7 @@ export class PosReceiptsService {
           startedByName: (e.payload as { startedByName?: string } | null)?.startedByName ?? null })),
         priceChanges: events
           .filter((e) => (PRICE_EVENT_TYPES as readonly string[]).includes(e.type))
-          .map((e) => ({ id: e.id, type: e.type, label: EVENT_LABEL[e.type] ?? e.type, actorName: e.actorName, createdAt: e.createdAt, payload: eventPayloadFor(e.type, e.payload, showCost), amount: e.amount })),
+          .map((e) => ({ id: e.id, type: e.type, label: TERMINAL_EVENT_LABEL[e.type] ?? e.type, actorName: e.actorName, createdAt: e.createdAt, payload: eventPayloadFor(e.type, e.payload, showCost), amount: e.amount })),
         can: {
           reprint: ctx.access.coversBranch('POS_REPRINT', branch),
           reopen: t.status === 'PAID' && !t.refundedTotal && ctx.access.coversBranch('POS_REOPEN', branch),
@@ -187,6 +147,14 @@ export class PosReceiptsService {
       };
     }, { snapshot: true });
   }
+}
+
+/** Süzgece uyan bütün ödenmiş fişlerin ortak birimi; biri farklıysa ya da satış kaydı yoksa null. */
+async function sharedCurrency(tx: Tx, where: Prisma.PosTicketWhereInput): Promise<string | null> {
+  const paid = await tx.posTicket.findMany({ where: { AND: [where, { status: 'PAID' }] }, select: { saleId: true } });
+  if (paid.some((t) => !t.saleId)) return null;
+  const found = await tx.$queryRaw<{ currency: string }[]>(Prisma.sql`SELECT DISTINCT currency FROM sales WHERE id = ANY(${paid.map((t) => t.saleId)}::uuid[])`);
+  return found.length === 1 ? found[0].currency : null;
 }
 
 /**
@@ -211,6 +179,7 @@ export function receiptRow(v: View) {
     id: v.id,
     number: v.number,
     status: v.status,
+    ...(v.currency ? { currency: v.currency } : {}),
     tableName: v.tableName,
     areaName: v.areaName,
     customerLabel: v.customerLabel,

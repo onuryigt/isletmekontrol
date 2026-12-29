@@ -11,6 +11,7 @@ import { currentLocale, t as translate, tx } from '../i18n';
 // ---- D1-2: önceki adisyonlar ----
 
 export interface ReceiptRow {
+  currency?: string | null;
   id: string;
   number: number;
   status: 'PAID' | 'CANCELLED' | 'OPEN';
@@ -46,7 +47,7 @@ export interface ReceiptPage {
   pageSize: number;
   total: number;
   pages: number;
-  summary: { refundedTotal?: number; netTotal?: number; paidCount: number; total: number; paidTotal: number };
+  summary: { currency?: string | null; refundedTotal?: number; netTotal?: number; paidCount: number; total: number; paidTotal: number };
   rows: ReceiptRow[];
 }
 
@@ -181,7 +182,7 @@ export function filterToSearch(f: ReceiptFilter, current: string, extra: Record<
 
 /** Süzgeç → API sorgusu. */
 export function filterToQuery(f: ReceiptFilter, pageSize: number): string {
-  const q = new URLSearchParams({ from: f.from, to: f.to, page: String(f.page), pageSize: String(pageSize) });
+  const q = new URLSearchParams({ ...(f.from ? { from: f.from } : {}), ...(f.to ? { to: f.to } : {}), page: String(f.page), pageSize: String(pageSize) });
   if (f.table) q.set('table', f.table);
   if (f.staff) q.set('staff', f.staff);
   if (f.method) q.set('method', f.method);

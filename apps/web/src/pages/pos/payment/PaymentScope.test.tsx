@@ -15,24 +15,85 @@ const initial = {
 
 function Pos({ deps, method }: { deps: PaymentDeps; method: Method }) {
   const p = usePayments(deps);
-  return <><button onClick={() => p.quick(method)}>Öde</button>{p.layer}</>;
+  return <><button onClick={() => p.quick(method)}>Öde</button><button onClick={p.openScreen}>Adisyon</button>{p.layer}</>;
 }
 
-async function open(method: Method) {
+async function open(method: Method, screenFirst = false, currency?: string) {
   const run = vi.fn().mockResolvedValue(undefined);
   const deps = {
-    api: {}, methods: [method], ops: null, staff: { name: 'Kasiyer' },
+    currency, api: {}, methods: [method], ops: null, staff: { name: 'Kasiyer' },
     server: initial, settings: {}, online: true, busy: false, readOnly: false, payAllowed: true,
     isDraft: () => false, run, adopt: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(),
   } as unknown as PaymentDeps;
   const { rerender } = render(<Pos deps={deps} method={method} />);
-  await act(async () => { fireEvent.click(screen.getByText('Öde')); });
+  await act(async () => { fireEvent.click(screen.getByText(screenFirst ? 'Adisyon' : 'Öde')); });
   expect(screen.getByRole('dialog')).toBeVisible();
   expect(run).toHaveBeenCalledWith({ type: 'SET_STAGE', stage: 'PAYING' });
   run.mockClear();
   return { run, notify: deps.notify, update: (patch: Partial<Ticket>, flags: Partial<PaymentDeps> = {}) =>
     rerender(<Pos method={method} deps={{ ...deps, ...flags, server: { ...initial, ...patch } }} />) };
 }
+
+it.each(['kesinti', 'ayar', 'başka masa'] as const)('para üstü onayı yeni koşullara taşınmaz (%s)', async reason => {
+  const { run, update } = await open({ ...cash, allowTip: true });
+  update({}, { settings: { tipsEnabled: true } });
+  fireEvent.change(screen.getByLabelText('Alınan nakit'), { target: { value: '55' } });
+  const choice = () => screen.queryByRole('checkbox', { name: /Üstü kalsın/ });
+  fireEvent.click(choice()!);
+  expect(choice()).toBeChecked();
+  if (reason === 'başka masa') {
+    update({ id: 'other', tableId: 'b' });
+    expect(screen.queryByRole('button', { name: /Ödemeyi al/ })).toBeNull();
+  } else {
+    update({}, reason === 'ayar' ? { settings: { tipsEnabled: false } } : {
+      online: false, view: initial, queue: { active: true, allowCash: true, cardLater: false },
+    });
+    expect(choice()).toBeNull();
+    expect(screen.getByLabelText('Para üstü')).toHaveTextContent('₺5,00');
+    expect(screen.getByRole('button', { name: /Ödemeyi al/ })).toBeDisabled();
+    update({}, { settings: { tipsEnabled: true } });
+    expect(screen.getByRole('button', { name: /Ödemeyi al/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /Para üstünü kontrol ettim/ }));
+    expect(choice()).not.toBeChecked();
+    expect(screen.getByRole('button', { name: /Ödemeyi al/ })).toBeEnabled();
+  }
+  expect(run).not.toHaveBeenCalled();
+});
+
+it.each(['yüzde', 'serbest'])('terminal bahşişi kapatınca önceden seçilen tutarla nakit almaz (%s)', async kind => {
+  const { run, update } = await open({ ...cash, allowTip: true }, true);
+  update({}, { settings: { tipsEnabled: true, tipPresets: [10] } });
+  if (kind === 'yüzde') fireEvent.click(screen.getByRole('button', { name: 'Yüzde 10 bahşiş' }));
+  else fireEvent.change(screen.getByLabelText('Serbest bahşiş'), { target: { value: '5' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Nakit ile öde' }));
+  const confirm = () => screen.queryByRole('button', { name: /Ödemeyi al/ });
+  expect(confirm()).toBeEnabled();
+  update({}, { settings: { tipsEnabled: false } });
+  expect(confirm()).toBeNull();
+  update({}, { settings: { tipsEnabled: true } });
+  expect(confirm()).toBeNull();
+  expect(run).not.toHaveBeenCalled();
+});
+
+it.each([true, false])('bahşiş kapandığında kart cihaz ayrımı (entegre %s)', async integrated => {
+  const method: Method = { ...card, allowTip: true, terminalType: 'CARD', terminalAvailable: integrated };
+  const { run, update } = await open(method, true);
+  update({}, { settings: { tipsEnabled: true, tipPresets: [10] } });
+  fireEvent.click(screen.getByRole('button', { name: 'Yüzde 10 bahşiş' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Kart ile öde' }));
+  const confirm = () => screen.queryByRole('button', { name: integrated ? /Terminale gönder/ : /Cihazda onaylandı, kaydet/ });
+  expect(confirm()).toBeEnabled();
+  update({}, { settings: { tipsEnabled: false } });
+  if (integrated) {
+    expect(confirm()).toBeNull();
+    update({}, { settings: { tipsEnabled: true } });
+    expect(confirm()).toBeNull();
+  } else {
+    // Bağımsız cihazda zaten çekilmiş kartın kaydını engelleme.
+    expect(confirm()).toBeEnabled();
+  }
+  expect(run).not.toHaveBeenCalled();
+});
 
 describe.each([cash, card])('$name onayı', method => {
   it.each([
@@ -45,6 +106,8 @@ describe.each([cash, card])('$name onayı', method => {
     ['kilit kaybı', {}, { readOnly: true }],
     ['yetki kaybı', {}, { payAllowed: false }],
     ['adisyon kapandı', { status: 'PAID' }, {}],
+    ['bahşiş sınırı değişti', {}, { methods: [{ ...method, tipMaxPercent: 5 }] }],
+    ['bahşiş izni değişti', {}, { methods: [{ ...method, allowTip: true }] }],
     ['ödeme yöntemi değişti', {}, { methods: [{ ...method, terminalType: 'CARD' }] }],
     ['yöntem kaldırıldı', {}, { methods: [] }],
   ] as [string, Partial<Ticket>, Partial<PaymentDeps>][])('%s sonrası eski onay işlem başlatamaz', async (_, patch, flags) => {
@@ -266,4 +329,102 @@ it.each(['beklerken', 'yanıt anında', 'pencere açılınca'])('kart ayırması
   expect(cancelExternal).toHaveBeenCalledTimes(shown ? 0 : 1);
   if (!shown) expect(cancelExternal).toHaveBeenCalledWith();
   expect(runPay).not.toHaveBeenCalled();
+});
+
+describe('yöntem kuralı', () => {
+  it('tek dokunuş nakit onay istemini atlamaz', async () => {
+    const { run } = await open({ ...cash, fastPayment: true, showChangeCalculator: false, askConfirm: true });
+    expect(screen.getByText(/Emin misiniz/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /Vazgeç/ }));
+    expect(run.mock.calls.some(([cmd]) => cmd.type === 'PAY')).toBe(false);
+  });
+
+  it('zorunlu not boşluk kabul etmez, hazır not kısmi tahsilatla gider', async () => {
+    const { run } = await open({ ...cash, noteMode: 'REQUIRED', notePresets: ['Avans'] });
+    const submit = screen.getByRole('button', { name: /Ödemeyi al/ });
+    expect(submit).toBeDisabled();
+    fireEvent.change(screen.getByRole('textbox', { name: /Ödeme notu/ }), { target: { value: '   ' } });
+    expect(submit).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Avans' }));
+    expect(run).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Alınan nakit'), { target: { value: '20' } });
+    run.mockResolvedValue({ ...initial, paidTotal: 2000 });
+    fireEvent.click(screen.getByRole('button', { name: /kalanı bırak/ }));
+    await waitFor(() => expect(run).toHaveBeenCalledWith(expect.objectContaining({ type: 'PAY', note: 'Avans', amount: 2000 })));
+  });
+
+  it('yöntem zorunlu nota geçince eski pencere tahsil edemez', async () => {
+    const { run, update } = await open(cash);
+    update({}, { methods: [{ ...cash, noteMode: 'REQUIRED' }] });
+    const button = screen.queryByRole('button', { name: /Ödemeyi al/ });
+    if (button) fireEvent.click(button);
+    expect(run.mock.calls.some(([cmd]) => cmd.type === 'PAY')).toBe(false);
+  });
+});
+
+it('yöntem kuralı: sunucu not isterse kendiliğinden tekrar ödemez, aynı tutarla not bekler', async () => {
+  const { run } = await open(cash);
+  run.mockRejectedValueOnce(new ApiError(400, 'Not girin', 'POS_PAY_NOTE_REQUIRED'));
+  fireEvent.click(screen.getByRole('button', { name: /Ödemeyi al/ }));
+  const field = await screen.findByRole('textbox', { name: /Ödeme notu/ });
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('button', { name: /Ödemeyi al/ })).toBeDisabled();
+  fireEvent.change(field, { target: { value: '  Grup  ' } });
+  run.mockResolvedValue({ ...initial, status: 'PAID', paidTotal: 5000 });
+  fireEvent.click(screen.getByRole('button', { name: /Ödemeyi al/ }));
+  await waitFor(() => expect(run).toHaveBeenCalledWith(expect.objectContaining({ amount: 5000, note: 'Grup' })));
+});
+
+it.each(['kesinti', 'ana kasa', 'kur reddi'] as const)('döviz normal nakit kuyruğuna düşmez (%s)', async reason => {
+  const { update } = await open(cash, false, 'TRY');
+  const runPay = vi.fn().mockRejectedValue(new ApiError(409, 'Kur güncellendi', 'POS_CURRENCY_RATE_CHANGED'));
+  const refreshRates = vi.fn().mockResolvedValue(undefined);
+  const flags = { runPay, refreshRates, currency: 'TRY', currencyRates: [{ code: 'EUR', rate: 40 }] };
+  update({}, flags);
+  fireEvent.click(screen.getByRole('button', { name: 'EUR' }));
+  fireEvent.change(screen.getByLabelText('Alınan nakit'), { target: { value: '2' } });
+  const submit = () => screen.getByRole('button', { name: /Ödemeyi al/ });
+  expect(submit()).toBeEnabled();
+  if (reason === 'kur reddi') {
+    fireEvent.click(submit());
+    await waitFor(() => expect(refreshRates).toHaveBeenCalledTimes(1));
+    expect(runPay).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ foreign: { code: 'EUR', rate: 40, amount: 200 } }),
+      expect.objectContaining({ queue: false, cashFallback: false }));
+    expect(submit()).toBeDisabled();
+  } else {
+    update({}, { ...flags, online: reason === 'ana kasa', view: initial,
+      queue: { active: reason === 'kesinti', allowCash: true, cardLater: false, hubCash: reason === 'ana kasa' } });
+    expect(submit()).toBeDisabled();
+    fireEvent.click(submit());
+    expect(runPay).not.toHaveBeenCalled();
+  }
+});
+
+it.each([true, false])('ana para birimi değişen kasa eski nakit onayını kullanamaz (döviz %s)', async foreign => {
+  const { run, update } = await open(cash, false, 'TRY');
+  const runPay = vi.fn();
+  const rates = { runPay, currencyRates: [{ code: 'EUR', rate: 40 }] };
+  update({}, { ...rates, currency: 'TRY' });
+  if (foreign) fireEvent.click(screen.getByRole('button', { name: 'EUR' }));
+  fireEvent.change(screen.getByLabelText('Alınan nakit'), { target: { value: foreign ? '2' : '100' } });
+  const submit = () => screen.queryByRole('button', { name: /Ödemeyi al/ });
+  expect(submit()).toBeEnabled();
+  for (const currency of ['USD', 'TRY']) {
+    update({}, { ...rates, currency });
+    expect(submit()).toBeNull();
+    expect(screen.getByText(/Para birimi değişti/)).toBeVisible();
+  }
+  expect(run).not.toHaveBeenCalled();
+  expect(runPay).not.toHaveBeenCalled();
+});
+
+it('kısmi nakitte işlem etiketi, alınan ve kalan aynı işletme birimindedir', async () => {
+  const { update, notify } = await open(cash, false, 'EUR');
+  const runPay = vi.fn().mockResolvedValue({ ticket: { ...initial, version: 6, paidTotal: 2000, remaining: 3000,
+    payments: [{ id: 'p', kind: 'CASH', paymentMethodId: cash.id, amount: 2000, status: 'SUCCESS' }] }, paymentId: 'p' });
+  update({}, { runPay });
+  fireEvent.change(screen.getByLabelText('Alınan nakit'), { target: { value: '20' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /al, kalanı bırak/ })); });
+  expect(runPay).toHaveBeenCalledWith(expect.objectContaining({ amount: 2000 }), expect.objectContaining({ label: expect.stringContaining('€20,00') }));
+  expect(notify).toHaveBeenCalledWith(expect.objectContaining({ text: '€20,00 alındı · kalan €30,00' }));
 });

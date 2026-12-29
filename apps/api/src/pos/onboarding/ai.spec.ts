@@ -171,6 +171,18 @@ describe('Şube menüsü için yapay zekâ taslağı', () => {
     expect(mock).not.toHaveBeenCalled();
   });
 
+  it('akıl yürüten modelde düşünme payı menü yanıtının sınırını daraltmaz', async () => {
+    const sent = [];
+    for (const model of ['gpt-4.1', 'gpt-5']) {
+      mock.mockResolvedValueOnce(Response.json(output([product])));
+      await extractMenu('mock-secret', 'Çay 40', [], model);
+      sent.push(JSON.parse(mock.mock.calls.at(-1)![1].body));
+    }
+    expect(sent[0].reasoning).toBeUndefined();
+    expect(sent[1].reasoning).toEqual({ effort: 'low' });
+    expect(sent[1].max_output_tokens).toBe(sent[0].max_output_tokens + 8000);
+  });
+
   it('metin ve görselleri sabit adrese gönderir, oturum bilgisi eklemez', async () => {
     mock.mockResolvedValueOnce(Response.json(output([product])));
     await expect(api.extract(access, id, await validate(input))).resolves.toEqual({ items: [product], warnings: [] });
@@ -288,9 +300,9 @@ describe('Şube menüsü için yapay zekâ taslağı', () => {
     mock.mockRejectedValueOnce(new Error('mock-secret'));
     await expect(api.extract(access, id, input)).rejects.not.toThrow('mock-secret');
     mock.mockImplementation(() => Response.json(output([])));
-    for (let i = 0; i < 11; i++) await api.extract(access, id, input);
+    for (let i = 0; i < 59; i++) await api.extract(access, id, input);
     await expect(api.extract({ ...access, userId: 'other' } as Access, id, input)).rejects.toMatchObject({ status: 429 });
-    expect(mock).toHaveBeenCalledTimes(12);
+    expect(mock).toHaveBeenCalledTimes(60);
   });
 
   it('şube kapsamında AI_USE veya AI_MANAGE ve aktif modül gerekir', async () => {

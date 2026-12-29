@@ -174,10 +174,10 @@ Yazılan metni herkes görür. `--baslik-en` ve `--metin-en` verilmezse İngiliz
 
 - **Test sitesine bağlı değildir.** Üç imaj (`roofpos-deneme-api`, `-web`, `-migrate`) burada, `git archive` ile alınan kopyadan derlenir.
   Test sitesinin güncelleyicisine, imajlarına ve `/opt/isletmekontrol` klasörüne bakılmaz. Test sitesi bozuksa yalnız not yazılır.
-- **Derleme sınırı.** İmajlar tek tek, 2304 MB bellek sınırıyla, düşük işlemci ve disk önceliğiyle derlenir. Eski BuildKit sürümleri
+- **Derleme sınırı.** İmajlar tek tek, 2944 MB bellek sınırıyla, düşük işlemci ve disk önceliğiyle derlenir. Eski BuildKit sürümleri
   `--memory` seçeneğini sessizce yok saydığı için sürüme güvenilmez: küçük bir derlemenin içinden sınır okunur, uygulanmıyorsa durulur.
-- **Bellek ve disk.** Her derlemeden önce 3204 MB boş bellek aranır. Derleme sırasında boş bellek 600 MB'ın, boş disk 2000 MB'ın altına inerse ya da takas 1 GB artarsa
-  derleme bırakılır. Çalışan denemenin üst sınırı 1024 MB, örnek işletme dolarken 2048 MB. Bellek biterse çekirdek önce denemeyi kapatır.
+- **Bellek ve disk.** Her derlemeden önce 3844 MB boş bellek aranır. Derleme sırasında boş bellek 600 MB'ın, boş disk 2000 MB'ın altına inerse ya da takas 1 GB artarsa
+  derleme bırakılır. Çalışan denemenin üst sınırı 1120 MB, örnek işletme dolarken 2048 MB. Bellek biterse çekirdek önce denemeyi kapatır.
 - **Yayınlar.** Kasa ya da test sitesi yayını sürüyorsa beklenir; derleme sırasında başlarsa derleme bırakılır, o bitince sürer.
 - **Temizlik.** Yalnız denemenin kendi izini taşıyan ara katmanlar ve eski sürümler silinir. `node`, `caddy`, `postgres` imajları yalnız sunucuda yoksa
   indirilir, varsa yenilenmez. BuildKit ile derlenirse ortak derleme önbelleği silinmez, birkaç GB yer tutabilir.
@@ -186,7 +186,7 @@ Yazılan metni herkes görür. `--baslik-en` ve `--metin-en` verilmezse İngiliz
 API `nest build` ile derlenmez, çünkü o 4 GB'tan fazla bellek ister. `derle.js` dosyaları tür denetimi yapmadan tek tek dönüştürür (yaklaşık 300 MB).
 Tür denetimini aynı commit için CI yapar; bu yüzden **CI'ı geçmemiş commit kurmayın**.
 
-`kur` kendisi şunları sınar: sağlık, deneme işareti, noindex, kapalı kayıt ve asistan girişi, API'nin dışarı yolu olmadığı, girilen parolalarla
+`kur` kendisi şunları sınar: sağlık, deneme işareti, noindex, kapalı kayıt ve asistan girişi, API'nin doğrudan dışarı yolu olmadığı, girilen parolalarla
 sahip ve personel girişi, belgelerdeki örnek parolanın reddi, örnek işletmenin doluluğu, ikinci çalıştırmanın hiçbir şeyi değiştirmediği.
 
 Depo gizliye alınırsa 1. komuttaki adres çalışmaz. O zaman sürüm önce sunucudaki kopyaya, o klasörün sahibi olan kullanıcıyla indirilir
@@ -226,8 +226,14 @@ Telefon kaybolursa doğrulayıcıyı sıfırlamak için (`/opt/roofpos-deneme` i
 
 ## Dışarıya ne gidebilir?
 
-Hiçbir şey. Üç kat vardır: ayarlarda bütün sağlayıcılar kapalı; API sürecinde kendi veritabanı dışına bağlantı kapalı
+Yalnız yapay zekâ isteği, başka hiçbir şey. Üç kat vardır: ayarlarda öteki sağlayıcılar kapalı; API sürecinde kendi veritabanı dışına bağlantı kapalı
 (`APP_ENVIRONMENT=demo`, `apps/api/src/common/demo-egress.ts`); Docker ağında API ve veritabanının dışarıya yolu yok.
+
+**Yapay zekâ istisnası** (sahibin kararı, 28 Aralık 2026). API, `DEMO_EGRESS_AI: "on"` ile yalnız dört adresin 443 kapısına bağlanabilir: `api.openai.com`,
+`api.anthropic.com`, `generativelanguage.googleapis.com`, `api.x.ai`. API'nin ağı yine dışarıya kapalıdır; bu adlar iç ağda `cikis` kapsayıcısını gösterir. O da bağlantı
+açılırken yazılan adı listeyle karşılaştırır, tutmazsa kapatır, tutarsa şifreli trafiği olduğu gibi taşır. Betik `compose.yml` içindedir, liste ancak root onayıyla değişir.
+HQ'ya girilen anahtarla yapılan kullanım o anahtarın sahibine ücretlenir. HQ'daki "özel sağlayıcı" adresleri kapalı kalır.
+`kur.py durum` bağlantıyı sınar ve sonucu `yapay zekâ bağlantısı:` satırında yazar. Kapatmak için `DEMO_EGRESS_AI` satırı ve `cikis` servisi kaldırılır.
 
 | Alan | Denemede |
 | --- | --- |
@@ -235,14 +241,15 @@ Hiçbir şey. Üç kat vardır: ayarlarda bütün sağlayıcılar kapalı; API s
 | Yazar kasa (Hugin, GMP3), e-belge | Kapalı, mali belge oluşmaz |
 | Abonelik ödemesi, fatura | Kapalı |
 | E-posta, SMS, telefon bildirimi | Gitmez. Doğum günü iletisi zamanlayıcısı kapalı |
-| Tarayıcı bildirimi, kendi yapay zekâ anahtarı, GoPOS/Kardo bağlantısı, bağlantıdan menü okuma | Panelden ayarlanabilir ama bağlantı engellenir, ekranda "bağlanılamadı" görünür |
+| Yapay zekâ (HQ'daki ya da müşterinin kendi anahtarı) | **Açık**, yukarıdaki dört adres. Kurulum soruları, menü metni, eklenen fotoğraf ve asistan sorusu sağlayıcıya gider |
+| Tarayıcı bildirimi, GoPOS/Kardo bağlantısı, bağlantıdan menü okuma | Panelden ayarlanabilir ama bağlantı engellenir, ekranda "bağlanılamadı" görünür |
 | Dış asistan bağlantısı (Claude, ChatGPT) | Dışarıdan bağlanıp veri okuyan yol. Giriş kapısında kapalı, bağlantı kurulamaz |
 | Yemek platformları, muhasebe programları | Gerçek bağlantı açılamaz |
 | Hata takibi, dış yedek | Kapalı |
 
 Mümkün kalan: panelden açılan veri API'si anahtarını ya da kasa ajanını alan kişi, onunla deneme verisini kendi bilgisayarından okuyabilir ve yazabilir; anahtarı kimseye vermeyin.
 Şubedeki bilgisayara kurulan yazdırma köprüsü kendi ağındaki yazıcıya fiş basabilir, para çekmecesini açabilir.
-Bağlantıya tıklayan kişinin tarayıcısı dış sayfa açabilir. Panele girilen anahtar gönderilmez ama denemenin veritabanında şifreli durur; gerçek anahtar girmeyin.
+Bağlantıya tıklayan kişinin tarayıcısı dış sayfa açabilir. Yapay zekâ anahtarı veritabanında şifreli durur ve yalnız kendi sağlayıcısına gönderilir. Panele başka bir hizmetin gerçek anahtarını girmeyin.
 
 ## Arama motorları
 

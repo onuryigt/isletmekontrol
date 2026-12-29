@@ -17,7 +17,7 @@ type Request = { query: ReportQuery; filter: Filter };
 
 function branchQuery(filter: Filter): ReportQuery {
   const query: ReportQuery = { scope: 'branch' };
-  for (const key of ['from', 'to', 'memberId', 'terminalId'] as const) {
+  for (const key of ['from', 'to', 'memberId', 'terminalId', 'areaId'] as const) {
     if (filter[key]) query[key] = filter[key];
   }
   return query;
@@ -29,7 +29,7 @@ export function RegisterReport({ api, state, memberId, lock }: Props) {
   const [expanded, setExpanded] = useState(false);
   const dayFilter: Filter = {
     from: localInput(state.from, state.timezone), to: localInput(state.to, state.timezone),
-    memberId: '', terminalId: '',
+    memberId: '', terminalId: '', areaId: '',
   };
   const [filter, setFilter] = useState<Filter>(dayFilter);
   const [request, setRequest] = useState<Request>(() => ({ query: { scope: state.canApprove && state.canReport ? 'branch' : 'shift' }, filter }));
@@ -100,7 +100,7 @@ export function RegisterReport({ api, state, memberId, lock }: Props) {
   const dirty = (Object.keys(filter) as (keyof Filter)[]).some(key => request.filter[key] !== filter[key]);
   const disabled = loading || legacyBusy;
   const shift = request.query.scope === 'shift';
-  const branchDay = !shift && !request.query.from && !request.query.to && !request.query.memberId && !request.query.terminalId;
+  const branchDay = !shift && !request.query.from && !request.query.to && !request.query.memberId && !request.query.terminalId && !request.query.areaId;
   const changeScope = (scope: ReportQuery['scope']) => {
     setFilter(dayFilter);
     load({ scope }, dayFilter);
@@ -116,6 +116,11 @@ export function RegisterReport({ api, state, memberId, lock }: Props) {
           <MenuItem value="">{t('Tümü', 'All')}</MenuItem>
           {(i ? state.terminals : state.people).map(p => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
         </TextField>)}
+      {!!state.reportAreas?.length && <TextField select label={t('Salon', 'Area')} value={filter.areaId}
+        onChange={e => setFilter({ ...filter, areaId: e.target.value })}>
+        <MenuItem value="">{t('Tümü', 'All')}</MenuItem>
+        {state.reportAreas.map(a => <MenuItem key={a.id} value={a.id}>{a.name}</MenuItem>)}
+      </TextField>}
     </Box>}
     <Box sx={wrap}>
       {compact && <Button variant="outlined" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{t('Filtreler', 'Filters')}</Button>}
@@ -137,7 +142,7 @@ export function RegisterReport({ api, state, memberId, lock }: Props) {
       {dirty && <Typography color="text.secondary" variant="body2" role="status">
         {t('Fiş, ekrandaki son sonuca göre basılır.', 'The receipt uses the last displayed results.')}
       </Typography>}
-      <Report data={data} view={view} printing={{ api, query: request.query, dirty, denied, pending, remember, printKey, people: state.people, terminals: state.terminals }}/>
+      <Report data={data} view={view} printing={{ api, query: request.query, dirty, denied, pending, remember, printKey, people: state.people, terminals: state.terminals, areas: state.reportAreas, printers: state.reportPrinters }}/>
     </>}
   </Stack>;
 }

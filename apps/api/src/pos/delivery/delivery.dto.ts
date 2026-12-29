@@ -178,6 +178,8 @@ export class QrItemDto {
   @IsOptional() @IsInt() @Min(0) @Max(50000) calories?: number;
   /** Şubeye özel hazırlama süresi (dakika); boşsa katalogdaki geçer. */
   @IsOptional() @IsInt() @Min(1) @Max(600) prepMinutes?: number | null;
+  /** Listede kare görsel yerine geçebilecek geniş görsel; null kaldırır. */
+  @IsOptional() @IsString() @MaxLength(200) wideImageUrl?: string | null;
   /** Ürünün bu menülerde görünen adı ve görseli. */
   @IsOptional() @IsObject() @ValidateNested() @Type(() => ItemChannelsDto) channels?: ItemChannelsDto | null;
   // qr2: görünme saat aralığı (şube saatiyle) ve günler (1 Pazartesi … 7 Pazar).

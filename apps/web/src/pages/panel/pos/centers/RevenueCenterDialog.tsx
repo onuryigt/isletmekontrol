@@ -1,0 +1,99 @@
+/**
+ * Gelir merkezinin adı, salon bölümleri ve cihazları tek pencerede. Bağlar
+ * bölüm ve cihaz kayıtlarında durduğu için kaydetmek birkaç istektir; biri
+ * başarısız olursa pencere açık kalır ve yeniden denemede kalanlar gider.
+ */
+import { Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Stack, TextField, Typography } from '@mui/material';
+import { useQueryClient } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
+
+import { ErrorAlert } from '../../../../components/common';
+import { t } from '../../../../i18n';
+import type { PosTerminal } from '../../../../lib/pos';
+import type { AreaAdmin } from '../../../../lib/posFloor';
+import { useAccountMutation } from '../../../../lib/queries';
+import { REVENUE_CENTER_NAME_MAX, REVENUE_CENTERS_INVALIDATE, type RevenueCenter } from '../../../../lib/revenueCenters';
+
+interface Linkable {
+  id: string;
+  name: string;
+  revenueCenterId?: string | null;
+}
+
+export function RevenueCenterDialog({ branchId, center, centers, areas, devices, onClose }: { branchId: string; center: RevenueCenter | null; centers: RevenueCenter[]; areas: AreaAdmin[]; devices: PosTerminal[]; onClose(): void }) {
+  const qc = useQueryClient();
+  const [name, setName] = useState(center?.name ?? '');
+  // Yalnız kullanıcının değiştirdiği kutular gider; başkasının bu arada yaptığı bağ ezilmez.
+  const [links, setLinks] = useState<Record<string, boolean>>({});
+  // Başarılı adımlar yeniden denemede tekrarlanmaz.
+  const done = useRef({ id: center?.id, name: center?.name ?? '', links: {} as Record<string, boolean> });
+  const linked = (x: Linkable) => links[x.id] ?? (!!center && x.revenueCenterId === center.id);
+  const save = useAccountMutation(async (api) => {
+    const d = done.current;
+    const wanted = name.trim();
+    if (!d.id) d.id = (await api.post<RevenueCenter>('/pos-admin/revenue-centers', { branchId, name: wanted })).id;
+    else if (wanted !== d.name) await api.patch(`/pos-admin/revenue-centers/${d.id}`, { name: wanted });
+    d.name = wanted;
+    for (const [path, rows] of [['areas', areas], ['terminals', devices]] as [string, Linkable[]][]) {
+      for (const x of rows) {
+        const on = links[x.id];
+        const was = d.links[x.id] ?? (!!center && x.revenueCenterId === center.id);
+        if (on === undefined || on === was) continue;
+        await api.patch(`/pos/${path}/${x.id}`, { revenueCenterId: on ? d.id : null });
+        d.links[x.id] = on;
+      }
+    }
+  }, REVENUE_CENTERS_INVALIDATE);
+  const refresh = () => REVENUE_CENTERS_INVALIDATE.forEach((k) => void qc.invalidateQueries({ queryKey: [k] }));
+  const close = () => {
+    if (save.isPending) return;
+    // Yarıda kalan kayıtta tamamlanan adımlar listede görünsün.
+    if (save.isError) refresh();
+    onClose();
+  };
+  const list = (title: string, empty: string, rows: Linkable[]) => (
+    <Box role="group" aria-label={title}>
+      <Typography variant="subtitle2">{title}</Typography>
+      {!rows.length && (
+        <Typography variant="body2" color="text.secondary">
+          {empty}
+        </Typography>
+      )}
+      {rows.map((x) => {
+        const other = centers.find((c) => c.id === x.revenueCenterId && c.id !== center?.id);
+        return (
+          <FormControlLabel
+            key={x.id}
+            sx={{ display: 'flex', minHeight: 44, overflowWrap: 'anywhere' }}
+            control={<Checkbox checked={linked(x)} disabled={save.isPending} onChange={(e) => setLinks((p) => ({ ...p, [x.id]: e.target.checked }))} />}
+            label={other ? t('{ad} (şu an: {merkez})', { ad: x.name, merkez: other.name }) : x.name}
+          />
+        );
+      })}
+    </Box>
+  );
+  return (
+    <Dialog open onClose={close} maxWidth="sm" fullWidth>
+      <DialogTitle>{center ? t('Gelir merkezini düzenle') : t('Yeni gelir merkezi')}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 0.5 }}>
+          <TextField label={t('Ad')} placeholder={t('Bar')} value={name} onChange={(e) => setName(e.target.value)} disabled={save.isPending} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: REVENUE_CENTER_NAME_MAX } }} />
+          {list(t('Salon bölümleri'), t('Bu şubede salon bölümü yok.'), areas)}
+          {list(t('Cihazlar'), t('Bu şubede cihaz yok.'), devices)}
+          <Typography variant="body2" color="text.secondary">
+            {t('Değişiklik yalnız yeni adisyonları etkiler; geçmiş raporlar aynı kalır.')}
+          </Typography>
+          <ErrorAlert error={save.error} />
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={close} disabled={save.isPending}>
+          {t('Vazgeç')}
+        </Button>
+        <Button variant="contained" onClick={() => save.mutate(undefined, { onSuccess: onClose })} disabled={save.isPending || !name.trim()}>
+          {t('Kaydet')}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}

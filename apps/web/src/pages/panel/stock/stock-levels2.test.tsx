@@ -180,6 +180,68 @@ describe('stok durumu: şube görünümleri', () => {
     expect(await screen.findByText('Kritik seviyenin altında ürün yok')).toBeInTheDocument();
   });
 
+  it.each([
+    [{ levelProductCount: 0, levelTrackedCount: 0, levelMissingCount: 0 }, 'Henüz stokta izlenen ürün yok', true],
+    [{ levelProductCount: 5, levelTrackedCount: 0, levelMissingCount: 5 }, 'Kritik seviye girilmemiş', true],
+    [{ levelProductCount: 5, levelTrackedCount: 3, levelMissingCount: 2 }, 'Seviyesi girilen ürünler yeterli', true],
+    [{ levelProductCount: 5, levelTrackedCount: 5, levelMissingCount: 0 }, 'Hepsi yeterli', false],
+  ])('kritik liste boşken seviyesi eksik ürünler gizlenmez: %o', async (coverage, title, link) => {
+    renderApp('/panel/stok/durum?gorunum=kritik', {
+      ...signedIn,
+      routes: { ...baseRoutes(stockAccess()), 'GET /stock/levels': levels(), 'GET /stock/levels/critical': { ...critical(), items: [], total: { count: 0, productCount: 0, branchCount: 0, suggestionValue: 0, unpricedCount: 0, ...coverage } } },
+    });
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expect(screen.queryAllByRole('link', { name: 'Ürün kartlarına git' })).toHaveLength(link ? 1 : 0);
+  });
+
+  it('seviyesi girilmemiş satır ve hücre "yeterli" görünmez', async () => {
+    const list = levels();
+    const { unmount } = renderApp('/panel/stok/durum', {
+      ...signedIn,
+      routes: { ...baseRoutes(stockAccess()), 'GET /stock/levels': { ...list, items: list.items.map((i) => ({ ...i, critical: false, levelTracked: false, levelMissing: true })), total: { ...list.total, criticalCount: 0, levelProductCount: list.items.length, levelTrackedCount: 0, levelMissingCount: list.items.length } } },
+    });
+    expect((await screen.findAllByText('Kritik seviye yok')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Yeterli')).not.toBeInTheDocument();
+    expect(screen.getByText(`${list.items.length} üründe kritik seviye eksik`)).toBeInTheDocument();
+    unmount();
+    const m = matrix();
+    renderApp('/panel/stok/durum?gorunum=matris', {
+      ...signedIn,
+      routes: { ...baseRoutes(stockAccess()), 'GET /stock/levels': list, 'GET /stock/levels/matrix': { ...m, items: m.items.map((i) => ({ ...i, cells: i.cells.map((c) => ({ ...c, status: 'OK' as const, criticalLevel: null })) })) } },
+    });
+    expect((await screen.findAllByRole('cell', { name: /Kritik seviye yok/ })).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('cell', { name: /Yeterli/ })).not.toBeInTheDocument();
+  });
+
+  it('stoğu kalan arşivli ürünler istenince gelir; etiketlenir, sevk talebi açılmaz, dosyaya da geçer', async () => {
+    const user = userEvent.setup();
+    const base = matrix();
+    const { api } = renderApp('/panel/stok/durum?gorunum=matris', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(stockAccess()), 'GET /stock/levels': levels(),
+        'GET /stock/levels/matrix': (r: FakeRequest) => ({ ...base, items: base.items.map((i) => ({ ...i, archived: r.query.get('archived') === 'only' })) }),
+        'GET /stock/levels/matrix/export': 'x',
+      },
+    });
+    const table = await screen.findByRole('table', { name: 'Şube stok matrisi' });
+    expect(within(table).getByRole('button', { name: /sevk talebi aç/ })).toBeInTheDocument();
+    expect(within(table).queryByText('Arşivde')).toBeNull();
+    expect(api.find('GET', '/stock/levels/matrix').at(-1)!.query.has('archived')).toBe(false);
+    await user.click(screen.getByLabelText('Ürünler'));
+    await user.click(await screen.findByRole('option', { name: 'Yalnız stoğu kalan arşivliler' }));
+    expect(await screen.findByText('Arşivde')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /sevk talebi aç/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Excel' }));
+    await waitFor(() => expect(api.find('GET', '/stock/levels/matrix/export').at(-1)?.query.get('archived')).toBe('only'));
+  });
+
+  it('eski sunucuda arşiv seçimi çizilmez', async () => {
+    renderApp('/panel/stok/durum?gorunum=matris', { ...signedIn, routes: { ...baseRoutes(stockAccess()), 'GET /stock/levels': levels(), 'GET /stock/levels/matrix': matrix() } });
+    await screen.findByRole('table', { name: 'Şube stok matrisi' });
+    expect(screen.queryByLabelText('Ürünler')).toBeNull();
+  });
+
   it('tek işletme hesabında şube görünümleri gizlidir', async () => {
     const { api } = renderApp('/panel/stok/durum?gorunum=matris', { ...signedIn, routes: { ...baseRoutes(singleAccess()), 'GET /stock/levels': levels(), 'GET /stock/levels/matrix': matrix() } });
     await screen.findByRole('table', { name: 'Stok durumu' });

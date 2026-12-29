@@ -9,6 +9,7 @@
  */
 import AddIcon from '@mui/icons-material/Add';
 import CloseIcon from '@mui/icons-material/Close';
+import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import { Alert, Autocomplete, Box, Button, Card, IconButton, Link, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
@@ -18,7 +19,7 @@ import { ErrorAlert, Loading } from '../../../components/common';
 import { StatusBadge } from '../../../components/ui';
 import { itemPath } from '../../../lib/posD1b';
 import type { MenuAdmin, OptionGroupAdmin, SetSlotAdmin } from '../../../lib/pos';
-import { GROUP_TAB_LABEL, groupTab, lonelyAlternatives, POS_PATHS, pruneConditions, selectionText, usePosMenu, usePosOptionGroups, usePosSetSlots } from '../../../lib/posPanel';
+import { GROUP_TAB_LABEL, groupTab, type LimitDraft, limitProblem, lonelyAlternatives, POS_PATHS, pruneConditions, selectionText, usePosMenu, usePosOptionGroups, usePosSetSlots } from '../../../lib/posPanel';
 import { optionGroupPath, setSlotPath } from '../../../lib/posOptionPages';
 import { OptionGroupDialog, SetSlotDialog } from './optionEditors';
 import { draggingSx, useSortable } from './Sortable';
@@ -72,6 +73,8 @@ export function OptionGroupLinks({
   onConditions,
   hidden = {},
   onHidden,
+  limits = {},
+  onLimits,
   itemName,
 }: {
   businessId: string;
@@ -82,6 +85,9 @@ export function OptionGroupLinks({
   /** d1c: bu üründe gizlenen seçenekler (grup → seçenekler). */
   hidden?: Record<string, string[]>;
   onHidden?(h: Record<string, string[]>): void;
+  /** Bu üründe ayrı seçim sınırı (grup → giriş metni). */
+  limits?: Record<string, LimitDraft>;
+  onLimits?(l: Record<string, LimitDraft>): void;
   /** d1c: "Bu ürüne özel seçenek" önerisi için ürünün adı. */
   itemName?: string;
 }) {
@@ -91,6 +97,8 @@ export function OptionGroupLinks({
   const [notice, setNotice] = useState('');
   const [ownGroup, setOwnGroup] = useState(false);
   const [hiding, setHiding] = useState<string | null>(null);
+  const [limiting, setLimiting] = useState<string | null>(null);
+  const limitMax = q.data?.itemLimitMax;
   const groups = q.data?.groups ?? [];
   const byId = new Map(groups.map((g) => [g.id, g]));
   const optionGroup = new Map(groups.flatMap((g) => g.options.map((o) => [o.id, g.id] as const)));
@@ -100,6 +108,8 @@ export function OptionGroupLinks({
   /** Grup listesi değişince koşullar sıraya göre ayıklanır; düşen koşul söylenir. */
   const change = (ids: string[]) => {
     onChange(ids);
+    // Üründen kalkan grubun sınırı da kalkar.
+    if (onLimits && Object.keys(limits).some((k) => !ids.includes(k))) onLimits(Object.fromEntries(Object.entries(limits).filter(([k]) => ids.includes(k))));
     if (!onConditions || !q.data) return;
     const next = pruneConditions(ids, conditions, optionGroup);
     const lost = ids.filter((id) => (conditions[id]?.length ?? 0) > (next[id]?.length ?? 0));
@@ -166,12 +176,16 @@ export function OptionGroupLinks({
                   .flatMap((pg) => pg.options.map((o) => ({ ...o, groupName: pg.name })));
                 const chosen = conditions[g.id] ?? [];
                 const off = hidden[g.id] ?? [];
+                const limit = limits[g.id];
+                const limited = !!limit && !!(limit.min.trim() || limit.max.trim());
+                const canLimit = !!onLimits && !!limitMax && !!g.options && g.kind !== 'PORTION';
+                const limitErr = canLimit ? limitProblem(g, limit, limitMax) : null;
                 const chosenOpts = chosen.map((id) => earlier.find((o) => o.id === id) ?? ({ id, name: optName(id), groupName: '' } as GroupOption));
                 return (
                   <Card key={g.id} component="li" variant="outlined" {...sort.rowProps(g)} aria-label={g.name} sx={{ px: 1, py: 0.5, ...draggingSx }}>
-                    <Stack direction="row" alignItems="center" spacing={1}>
+                    <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
                       {sort.handle(g)}
-                      <Box sx={{ flex: 1, minWidth: 0 }}>
+                      <Box sx={{ flex: '1 1 140px', minWidth: 0 }}>
                         <Typography variant="body2" fontWeight={600} noWrap>
                           {g.options ? <DetailLink to={optionGroupPath(g.id)} name={g.name} kind="group" /> : g.name}
                           {g.archived ? t(' (arşivde)') : ''}
@@ -181,25 +195,63 @@ export function OptionGroupLinks({
                             {selectionText(g)} · {g.options.map((o) => (off.includes(o.id) ? t('{secenek} (gizli)', { secenek: o.name }) : o.name)).join(', ')}
                           </Typography>
                         )}
+                        <Stack direction="row" columnGap={1} flexWrap="wrap" useFlexGap>
+                          {off.length > 0 && <StatusBadge status="behind" label={t('{adet} gizli', { adet: off.length })} />}
+                          {chosen.length > 0 && <StatusBadge status="info" label={t('Koşullu')} />}
+                          {limited && <StatusBadge status="info" label={t('Bu üründe ayrı sınır')} />}
+                          {g.kind && <StatusBadge status={groupTab(g) === 'portion' ? 'info' : groupTab(g) === 'required' ? 'behind' : 'ontrack'} label={t(GROUP_TAB_LABEL[groupTab(g)])} />}
+                        </Stack>
                       </Box>
-                      {off.length > 0 && <StatusBadge status="behind" label={t('{adet} gizli', { adet: off.length })} />}
-                      {chosen.length > 0 && <StatusBadge status="info" label={t('Koşullu')} />}
-                      {g.kind && <StatusBadge status={groupTab(g) === 'portion' ? 'info' : groupTab(g) === 'required' ? 'behind' : 'ontrack'} label={t(GROUP_TAB_LABEL[groupTab(g)])} />}
-                      {onHidden && g.options && (
-                        <IconButton
-                          size="small"
-                          aria-label={t('{ad}: bu üründe gizlenecek seçenekler', { ad: g.name })}
-                          aria-expanded={hiding === g.id}
-                          onClick={() => setHiding(hiding === g.id ? null : g.id)}
-                          sx={{ ...iconSx, color: off.length ? 'warning.main' : undefined }}
-                        >
-                          <VisibilityOffOutlinedIcon fontSize="small" />
+                      <Stack direction="row" sx={{ ml: 'auto' }}>
+                        {canLimit && (
+                          <IconButton
+                            size="small"
+                            aria-label={t('{ad}: bu üründe seçim sınırı', { ad: g.name })}
+                            aria-expanded={limiting === g.id || limited || !!limitErr}
+                            onClick={() => setLimiting(limiting === g.id ? null : g.id)}
+                            sx={{ ...iconSx, color: limited ? 'info.main' : undefined }}
+                          >
+                            <TuneOutlinedIcon fontSize="small" />
+                          </IconButton>
+                        )}
+                        {onHidden && g.options && (
+                          <IconButton
+                            size="small"
+                            aria-label={t('{ad}: bu üründe gizlenecek seçenekler', { ad: g.name })}
+                            aria-expanded={hiding === g.id}
+                            onClick={() => setHiding(hiding === g.id ? null : g.id)}
+                            sx={{ ...iconSx, color: off.length ? 'warning.main' : undefined }}
+                          >
+                            <VisibilityOffOutlinedIcon fontSize="small" />
+                          </IconButton>
+                        )}
+                        <IconButton size="small" aria-label={t('{ad} grubunu üründen kaldır', { ad: g.name })} onClick={() => change(value.filter((id) => id !== g.id))} sx={iconSx}>
+                          <CloseIcon fontSize="small" />
                         </IconButton>
-                      )}
-                      <IconButton size="small" aria-label={t('{ad} grubunu üründen kaldır', { ad: g.name })} onClick={() => change(value.filter((id) => id !== g.id))} sx={iconSx}>
-                        <CloseIcon fontSize="small" />
-                      </IconButton>
+                      </Stack>
                     </Stack>
+                    {canLimit && (limiting === g.id || !!limit) && (
+                      <Box sx={{ pl: { xs: 0, sm: 5 }, pb: 0.75, pt: 0.75 }}>
+                        <Stack direction="row" spacing={1}>
+                          {(['min', 'max'] as const).map((side) => (
+                            <TextField
+                              key={side}
+                              size="small"
+                              label={side === 'min' ? t('En az') : t('En çok')}
+                              value={limit?.[side] ?? ''}
+                              onChange={(e) => onLimits!({ ...limits, [g.id]: { ...(limit ?? { min: '', max: '' }), [side]: e.target.value } })}
+                              placeholder={side === 'min' ? String(g.minSelect) : g.maxSelect === null ? t('Sınırsız') : String(g.maxSelect)}
+                              error={!!limitErr}
+                              slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'numeric', maxLength: 2, 'aria-label': side === 'min' ? t('{ad}: bu üründe en az', { ad: g.name }) : t('{ad}: bu üründe en çok', { ad: g.name }) } }}
+                              sx={{ width: 120 }}
+                            />
+                          ))}
+                        </Stack>
+                        <Typography variant="caption" component="p" role={limitErr ? 'alert' : undefined} color={limitErr ? 'error' : 'text.secondary'} sx={{ m: 0, mt: 0.5 }}>
+                          {limitErr ?? t('Yalnız bu üründe geçer. Boş kutuda grubun kendi sınırı kalır.')}
+                        </Typography>
+                      </Box>
+                    )}
                     {onHidden && g.options && (hiding === g.id || off.length > 0) && (
                       <Box sx={{ pl: { xs: 0, sm: 5 }, pb: 0.75, pt: 0.25 }}>
                         <Autocomplete

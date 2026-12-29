@@ -1,7 +1,11 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
+import { setLanguage, t } from '../../../i18n';
+import { PANEL_LANGUAGES } from '../../../i18n/languages';
+import { buttonProblem } from './PayButtonsEditor';
+import { businessBody, orderTypesProblem } from './settingsLayers';
 import type { MyAccess } from '../../../api/types';
 import type { PosTerminal } from '../../../lib/pos';
 import { DEFAULT_SETTINGS, type PosSettingsAdmin, type SettingKey, type TerminalProfileAdmin } from '../../../lib/posFloor';
@@ -78,6 +82,105 @@ const routes = (extra: Record<string, unknown> = {}) => ({
 const SETTINGS_PATH = '/panel/satis-ekrani/ayarlar';
 
 describe('satış ekranı ayarları ve profiller', () => {
+  it.each([true, false])('fişsiz iade yalnız destekleniyorsa açılır (%s)', async supported => {
+    const data = settings({ keys: settings().keys.filter(key => supported || key !== 'looseRefund') });
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': data, 'PUT /pos/settings': data,
+    }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    const option = section.queryByLabelText('Fişsiz iade');
+    if (!supported) {
+      expect(option).toBeNull();
+      return;
+    }
+    expect(option).not.toBeChecked();
+    await userEvent.click(option!);
+    await userEvent.click(section.getByRole('button', { name: 'Ayarları kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')[0]?.body).toEqual({ businessId: BUSINESS_ID, settings: { looseRefund: true } }));
+  });
+
+  it('ödeme düğmeleri değişmedikçe gönderilmez, son düğme açıkça temizlenir', () => {
+    const saved = { payButtons: [{ name: 'İş  yemeği', steps: [{ type: 'PAY' as const, paymentMethodId: P1 }] }] };
+    expect(businessBody({ ...saved, autoLockSec: 30 }, saved)).toEqual({ autoLockSec: 30 });
+    expect(businessBody({ payButtons: [] }, saved)).toEqual({ payButtons: null });
+    expect(buttonProblem([...saved.payButtons, { ...saved.payButtons[0], name: ' iş yemeği ' }])).toBeTruthy();
+  });
+
+  it('düğme yöntemi çekmeceyi açamıyorsa kaydetmez, adım kaldırılınca kaydeder', async () => {
+    const data = settings({ keys: ['payButtons'] });
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': data, 'PUT /pos/settings': data,
+      'GET /pos/payment-methods': { methods: [
+        { id: P1, name: 'Kasada nakit', kind: 'CASH', openDrawer: true },
+        { id: T1, name: 'Banka kartı', kind: 'CARD', terminalType: 'NONE', openDrawer: false },
+        { id: 'acct', name: 'Deftere yaz', kind: 'ACCOUNT' },
+      ] },
+    }) });
+    fireEvent.click(await screen.findByRole('button', { name: /Ödeme düğmeleri/ }));
+    fireEvent.click(screen.getByText('Ödeme düğmesi ekle'));
+    fireEvent.change(screen.getByLabelText('Düğme adı'), { target: { value: 'Kasa' } });
+    await screen.findByText('Banka kartı');
+    expect(screen.queryByText('Deftere yaz')).toBeNull();
+    const method = screen.getByLabelText('Ödeme yöntemi');
+    const save = screen.getByText('Ayarları kaydet');
+    fireEvent.change(method, { target: { value: T1 } });
+    expect(screen.getByText('+ Çekmeceyi aç')).toBeDisabled();
+    fireEvent.change(method, { target: { value: P1 } });
+    fireEvent.click(screen.getByText('+ Çekmeceyi aç'));
+    fireEvent.change(method, { target: { value: T1 } });
+    expect(save).toBeDisabled();
+    expect(screen.getByText(/Bu yöntem çekmeceyi açamaz/)).toBeVisible();
+    fireEvent.click(screen.getByText('Adımı kaldır'));
+    fireEvent.click(save);
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')[0]?.body).toMatchObject({ settings: {
+      payButtons: [{ name: 'Kasa', steps: [{ type: 'PAY', paymentMethodId: T1 }] }],
+    } }));
+  });
+
+  it('ödeme düğmesi adımları tek ödeme çevresinde sıralanır ve son ekran sonda kalır', async () => {
+    const data = settings({ keys: ['payButtons'] });
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': data, 'PUT /pos/settings': data,
+      'GET /pos/payment-methods': { methods: [{ id: P1, name: 'Yemek kartı', kind: 'MEAL_CARD', terminalType: 'NONE', openDrawer: true }, { id: T1, name: 'Eski kart', archived: true }] },
+    }) });
+    fireEvent.click(await screen.findByRole('button', { name: /Ödeme düğmeleri/ }));
+    fireEvent.click(screen.getByText('Ödeme düğmesi ekle'));
+    const save = screen.getByText('Ayarları kaydet');
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Düğme adı'), { target: { value: 'Öğlen' } });
+    await screen.findByText('Yemek kartı');
+    expect(screen.queryByText('Eski kart')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Ödeme yöntemi'), { target: { value: P1 } });
+    for (const label of ['Sonraki ekran', 'Fiş yazdır', 'Çekmeceyi aç', 'Onay sorusu']) fireEvent.click(screen.getByText('+ ' + label));
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Onay sorusu'), { target: { value: 'Kart okundu mu?' } });
+    fireEvent.click(screen.getByText('Yukarı taşı'));
+    act(() => { save.click(); save.click(); });
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')[0]?.body).toMatchObject({ settings: {
+      payButtons: [{ name: 'Öğlen', steps: [
+        { type: 'CONFIRM', text: 'Kart okundu mu?' }, { type: 'PAY', paymentMethodId: P1 },
+        { type: 'DRAWER' }, { type: 'PRINT' }, { type: 'GO', to: 'TABLES' },
+      ] }],
+    } }));
+    expect(api.find('PUT', '/pos/settings')).toHaveLength(1);
+  });
+  it.each([true, false])('menü dışı satış yalnız destekleniyorsa açılır (%s)', async supported => {
+    const data = settings({ keys: settings().keys.filter(key => supported || key !== 'customItems') });
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': data, 'PUT /pos/settings': data,
+    }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    const option = section.queryByLabelText('Menü dışı ürün satışı');
+    if (!supported) {
+      expect(option).toBeNull();
+      return;
+    }
+    expect(option).not.toBeChecked();
+    await userEvent.click(option!);
+    await userEvent.click(section.getByRole('button', { name: 'Ayarları kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')[0]?.body).toEqual({ businessId: BUSINESS_ID, settings: { customItems: true } }));
+  });
+
   it('işletme ayarında yalnız değiştirilen anahtar gönderilir; varsayılan göstergesi ve sıfırla', async () => {
     const user = userEvent.setup();
     let stored = settings();
@@ -147,6 +250,74 @@ describe('satış ekranı ayarları ve profiller', () => {
     expect(api.find('PUT', '/pos/settings')[0].body.settings).toEqual({ noteOnTreat: true, openingPresets: [0, 50025] });
   });
 
+  it.each(PANEL_LANGUAGES.filter(l => l !== 'tr'))('sipariş türü uyarıları %s dilinde adları ve sıra numarasını korur', async language => {
+    await setLanguage(language, { remember: false });
+    expect(orderTypesProblem(['İçecek', 'içecek'])).not.toBe('Aynı sipariş türü iki kez yazılmış.');
+    expect(orderTypesProblem([''])).toMatch(/1.*30/);
+    expect(orderTypesProblem(Array(13).fill('A'))).toContain('12');
+    const remove = t('Sipariş türü {no} kaldır', { no: 3 });
+    expect(remove).toContain('3');
+    expect(remove).not.toContain('Sipariş türü');
+    for (const message of [
+      'Kaydederseniz şu adlara bağlı fiyatlar ve kampanyalar yeni adlara aktarılmaz: {adlar}.',
+      'Artık tanımlı olmayan sipariş türleri: {adlar}. Bu adlar yeni siparişlerde fiyatı değiştirmez. Türleri güncellemek için eski seçimleri kaldırın.',
+    ]) {
+      const warning = t(message, { adlar: 'Gel al' });
+      expect(warning).toContain('Gel al');
+      expect(warning).not.toEqual(message.replace('{adlar}', 'Gel al'));
+    }
+  });
+
+  it('işletme sipariş türlerini temizler, Türkçe tekrarı reddeder ve zorunluluğu kaydeder', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': settings({ settings: { noteOnTreat: true, orderTypes: ['İç servis'] } }),
+      'PUT /pos/settings': (r: FakeRequest) => settings({ settings: r.body.settings }),
+    }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    const save = section.getByRole('button', { name: 'Ayarları kaydet' });
+    await user.click(section.getByRole('button', { name: 'Sipariş türü ekle' }));
+    expect(save).toBeDisabled();
+    const field = section.getByLabelText('Sipariş türü 2');
+    fireEvent.change(field, { target: { value: ' iç  SERVİS ' } });
+    expect(save).toBeDisabled();
+    expect(section.getByText(/Aynı sipariş türü/)).toBeInTheDocument();
+    fireEvent.change(field, { target: { value: 'A'.repeat(31) } });
+    expect(save).toBeDisabled();
+    fireEvent.change(field, { target: { value: ' Gel   al ' } });
+    await user.click(section.getByRole('switch', { name: /sipariş türü seçimini/ }));
+    await user.click(save);
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')[0]?.body.settings).toEqual({
+      noteOnTreat: true, orderTypes: ['İç servis', 'Gel al'], orderTypeRequired: true,
+    }));
+  });
+
+  it('son tür kaldırıldığında zorunlu seçim de kalkar, vazgeç iki ayarı geri getirir', async () => {
+    const user = userEvent.setup({ delay: null });
+    renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': settings({ settings: { orderTypes: ['Gel al'], orderTypeRequired: true } }),
+    }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    const required = section.getByRole('switch', { name: /sipariş türü seçimini/ });
+    await user.click(section.getByRole('button', { name: 'Sipariş türü 1 kaldır' }));
+    expect(required).not.toBeChecked();
+    expect(required).toBeDisabled();
+    expect(section.getByRole('alert')).toHaveTextContent(/aktarılmaz: Gel al/);
+    await user.click(section.getByRole('button', { name: 'Vazgeç' }));
+    expect(section.queryByText(/aktarılmaz/)).toBeNull();
+    expect(required).toBeChecked();
+    expect(section.getByLabelText('Sipariş türü 1')).toHaveValue('Gel al');
+  });
+
+  it('sunucu yalnız tür adını destekliyorsa zorunluluk ve tür düzenleyicisi gizlenir', async () => {
+    renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': settings({ keys: settings().keys.filter(key => key !== 'orderTypeRequired') }),
+    }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    expect(section.queryByText('Sipariş türü ekle')).not.toBeInTheDocument();
+    expect(section.queryByText(/sipariş türü seçimini/)).not.toBeInTheDocument();
+  });
+
   it('hazır açılış anahtarı eski sunucuda yoksa alan görünmez', async () => {
     renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
       'GET /pos/settings': settings({ keys: settings().keys.filter(key => key !== 'openingPresets') }),
@@ -167,11 +338,34 @@ describe('satış ekranı ayarları ve profiller', () => {
     await user.clear(tips);
     await user.type(tips, '5, 300');
     expect(within(group).getByText(/1 ile 100 arasında/)).toBeInTheDocument();
+    const save = within(section).getByRole('button', { name: 'Ayarları kaydet' });
+    expect(save).toBeDisabled();
+    fireEvent.change(within(section).getByLabelText('Ayar ara'), { target: { value: 'Masa' } });
+    expect(save).toBeDisabled();
+    save.click();
+    expect(api.find('PUT', '/pos/settings')).toHaveLength(0);
+    await user.click(within(section).getByRole('button', { name: 'Süzgeci temizle' }));
     await user.clear(tips);
     await user.type(tips, '10, 5, 20');
     await user.click(within(section).getByRole('button', { name: 'Ayarları kaydet' }));
     await waitFor(() => expect(api.find('PUT', '/pos/settings')).toHaveLength(1));
     expect(api.find('PUT', '/pos/settings')[0].body).toEqual({ businessId: BUSINESS_ID, settings: { autoCloseOnPaid: false, defaultPaymentAmount: 'EMPTY', tipPresets: [5, 10, 20] } });
+  });
+
+  it('geçersiz yüzde hazır profil uygulanınca kaybolmaz, Vazgeç ilk yüzdeleri geri getirir', async () => {
+    renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({}) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    const tips = () => section.getByLabelText('Bahşiş yüzdeleri') as HTMLInputElement;
+    const initial = tips().value;
+    fireEvent.change(tips(), { target: { value: '1%5' } });
+    fireEvent.click(section.getByRole('button', { name: 'Kafe' }));
+    fireEvent.click(section.getByRole('button', { name: 'Taslağa uygula' }));
+    expect(tips()).toHaveValue('1%5');
+    expect(section.getByRole('button', { name: 'Ayarları kaydet' })).toBeDisabled();
+    fireEvent.click(section.getByRole('button', { name: 'Vazgeç' }));
+    fireEvent.click(section.getByRole('button', { name: 'Süzgeci temizle' }));
+    expect(tips()).toHaveValue(initial);
+    expect(tips()).not.toBeInvalid();
   });
 
   it('POS-10b: çevrimdışı satış kartı nakit, kart "sonra eşle" ve mutfağa gönderme ayarını yalnız `offline` ile kaydeder', async () => {
@@ -206,6 +400,13 @@ describe('satış ekranı ayarları ve profiller', () => {
     expect(within(dialog).getByText('İşletmeden: 5 dk')).toBeInTheDocument();
     expect(within(dialog).getAllByText('İşletmeden: Açık').length).toBeGreaterThan(0);
     await user.click(within(dialog).getByLabelText('Bir masada birden çok adisyon'));
+    const tips = within(dialog).getByLabelText('Bahşiş yüzdeleri');
+    const before = (tips as HTMLInputElement).value;
+    fireEvent.change(tips, { target: { value: '5, 300' } });
+    expect(within(dialog).getByRole('button', { name: 'Profili kaydet' })).toBeDisabled();
+    fireEvent.submit(within(dialog).getByRole('button', { name: 'Profili kaydet' }).closest('form')!);
+    expect(api.find('PATCH', `/pos/terminal-profiles/${P1}`)).toHaveLength(0);
+    fireEvent.change(tips, { target: { value: before } });
     await user.click(within(dialog).getByRole('button', { name: 'Profili kaydet' }));
     await waitFor(() => expect(api.find('PATCH', `/pos/terminal-profiles/${P1}`)).toHaveLength(1));
     expect(api.find('PATCH', `/pos/terminal-profiles/${P1}`)[0].body).toEqual({ name: 'Salon el terminali', role: 'ORDER', settings: { autoLockSec: 30, multiTicket: true } });
@@ -298,6 +499,50 @@ describe('terminaller: profil, köprü ve özel ayar (POS-3)', () => {
     expect(api.find('PATCH', `/pos/terminals/${T1}`)[1].body).toEqual({ bridgeTerminalId: T2 });
   });
 
+  it('terminal açılış salonu yalnız bu şubenin etkin bölümlerinden kaydedilir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes({
+      'GET /pos/settings': settings(),
+      'GET /pos/floor-plan': { branch: { id: BRANCH_ID }, areas: [{ id: P1, name: 'Teras' }, { id: T2, name: 'Kapalı', archived: true }] },
+      [`PATCH /pos/terminals/${T1}`]: terminal(),
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Bar kasası: bu terminale özel ayarlar' }));
+    const dialog = within(await screen.findByRole('dialog', { name: /Bar kasası/ }));
+    await user.click(await dialog.findByRole('combobox', { name: 'Açılış bölümü' }));
+    expect(screen.queryByRole('option', { name: 'Kapalı' })).toBeNull();
+    await user.click(await screen.findByRole('option', { name: 'Teras' }));
+    await user.click(dialog.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', `/pos/terminals/${T1}`)[0]?.body).toEqual({ settings: { startAreaId: P1 } }));
+  });
+
+  it('terminal açılış tercihi görünmeyen salonu sunmaz, son bölüme dönünce kısıtı korur', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes({
+      'GET /pos/terminals': [terminal({ settings: { areaIds: [P1], startAreaId: P1 } })],
+      'GET /pos/floor-plan': { branch: { id: BRANCH_ID }, areas: [{ id: P1, name: 'Teras' }, { id: T2, name: 'Salon' }] },
+      [`PATCH /pos/terminals/${T1}`]: terminal(),
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Bar kasası: bu terminale özel ayarlar' }));
+    const dialog = within(await screen.findByRole('dialog', { name: /Bar kasası/ }));
+    const field = await dialog.findByRole('combobox', { name: 'Açılış bölümü' });
+    await waitFor(() => expect(field).toHaveTextContent('Teras'));
+    await user.click(field);
+    expect(screen.queryByRole('option', { name: 'Salon' })).toBeNull();
+    await user.click(await screen.findByRole('option', { name: 'Son bakılan bölüm' }));
+    await user.click(dialog.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', `/pos/terminals/${T1}`)[0]?.body).toEqual({ settings: { areaIds: [P1] } }));
+  });
+
+  it('terminal açılış bölümü desteklenmiyorsa salonları istemez', async () => {
+    const { api } = renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes({
+      'GET /pos/settings': settings({ keys: ['startPage'] }),
+    }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Bar kasası: bu terminale özel ayarlar' }));
+    const dialog = within(await screen.findByRole('dialog', { name: /Bar kasası/ }));
+    expect(dialog.queryByText('Açılış bölümü')).toBeNull();
+    expect(api.find('GET', '/pos/floor-plan')).toHaveLength(0);
+  });
+
   it('terminale özel ayar profilin üstüne yazılır; profile bırakınca null gider', async () => {
     const user = userEvent.setup();
     const t2 = terminal({ id: T2, name: 'Salon tableti', profileId: P1, profileName: 'Salon el terminali', role: 'ORDER', settings: { orderBell: true } });
@@ -309,6 +554,11 @@ describe('terminaller: profil, köprü ve özel ayar (POS-3)', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Salon tableti: bu terminale özel ayarlar' });
     expect(within(dialog).getByText('Profilden: 30 sn')).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Yeni siparişte zil: Profile bırak' }));
+    const tips = within(dialog).getByLabelText('Bahşiş yüzdeleri');
+    const before = (tips as HTMLInputElement).value;
+    fireEvent.change(tips, { target: { value: '5, 300' } });
+    expect(within(dialog).getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    fireEvent.change(tips, { target: { value: before } });
     await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('PATCH', `/pos/terminals/${T2}`)).toHaveLength(1));
     expect(api.find('PATCH', `/pos/terminals/${T2}`)[0].body).toEqual({ settings: null });
@@ -333,6 +583,87 @@ describe('E15 · işletme ayarı ve şube özeti', () => {
     expect(section.getByRole('status', { name: '' })).toHaveTextContent('2 ayar');
     await user.click(section.getByRole('button', { name: 'Ayarları kaydet' }));
     await waitFor(() => expect(api.find('PUT', '/pos/settings')[0].body.settings).toEqual({ breakQr: false, mobileTips: true }));
+  });
+
+  it('misafire bahşiş tutarları ve önceden seçili değer kaydedilir; listeden çıkan seçim düşer', async () => {
+    const user = userEvent.setup();
+    const saved = { mobileTips: true, mobileTipKind: 'AMOUNT' as const, mobileTipAmounts: [2000], mobileTipDefault: 2000 };
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': settings({ settings: saved }),
+      'PUT /pos/settings': (r: FakeRequest) => settings({ settings: r.body.settings }),
+    }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    await user.type(section.getByLabelText('Ayar ara'), 'misafir');
+    await user.type(section.getByRole('textbox', { name: 'Misafire önerilen bahşiş tutarları' }), '50');
+    await user.click(section.getByRole('button', { name: 'Misafire önerilen bahşiş tutarları · Ekle' }));
+    await user.click(section.getByRole('combobox', { name: 'Misafire önceden seçili bahşiş' }));
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Seçimsiz', '20,00', '50,00']);
+    await user.click(screen.getByRole('option', { name: '50,00' }));
+    await user.click(section.getByRole('button', { name: 'Ayarları kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')[0]?.body.settings).toEqual({ ...saved, mobileTipAmounts: [2000, 5000], mobileTipDefault: 5000 }));
+    await user.click(section.getByRole('button', { name: 'Kaldır · 50,00' }));
+    await user.click(section.getByRole('button', { name: 'Ayarları kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')[1]?.body.settings).toEqual({ ...saved, mobileTipDefault: null }));
+  });
+
+  it('yüzdeye dönünce kayıtlı tutar ve seçim sunucuda da kaldırılır; eski sunucuda ayar görünmez', async () => {
+    const user = userEvent.setup();
+    const { api, unmount } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': settings({ settings: { mobileTipKind: 'AMOUNT', mobileTipAmounts: [2000], mobileTipDefault: 2000 } }),
+      'PUT /pos/settings': settings(),
+    }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    await user.click(section.getByRole('combobox', { name: 'Misafire bahşiş önerisi' }));
+    await user.click(await screen.findByRole('option', { name: 'Yüzde' }));
+    expect(section.queryByRole('textbox', { name: 'Misafire önerilen bahşiş tutarları' })).toBeNull();
+    await user.click(section.getByRole('button', { name: 'Ayarları kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')[0]?.body.settings).toEqual({ mobileTipKind: null, mobileTipAmounts: [2000], mobileTipDefault: null }));
+    unmount();
+    renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({ 'GET /pos/settings': settings({ keys: (Object.keys(DEFAULT_SETTINGS) as SettingKey[]).filter((k) => !k.startsWith('mobileTip') || k === 'mobileTips') }) }) });
+    const old = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    expect(old.getByLabelText('Mobil menüde bahşiş öner')).toBeInTheDocument();
+    expect(old.queryByRole('combobox', { name: 'Misafire bahşiş önerisi' })).toBeNull();
+  });
+
+  it('hazır yükleme tutarları ve önceden seçili tutar kaydedilir; varsayılana dönünce kayıt kaldırılır', async () => {
+    const user = userEvent.setup();
+    let stored = {};
+    const { api, unmount } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': () => settings({ settings: stored }),
+      'PUT /pos/settings': (r: FakeRequest) => {
+        stored = Object.fromEntries(Object.entries(r.body.settings).filter(([, v]) => v !== null));
+        return settings({ settings: stored });
+      },
+    }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    await user.type(section.getByLabelText('Ayar ara'), 'yükleme');
+    await user.click(section.getByRole('button', { name: 'Kaldır · 250,00' }));
+    await user.click(section.getByRole('combobox', { name: 'Önceden seçili yükleme tutarı' }));
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Seçimsiz', '100,00', '500,00']);
+    await user.click(screen.getByRole('option', { name: '500,00' }));
+    await user.click(section.getByRole('button', { name: 'Ayarları kaydet' }));
+    const sent = (n: number) => api.find('PUT', '/pos/settings')[n]?.body.settings;
+    await waitFor(() => expect(sent(0)).toEqual({ topUpAmounts: [10000, 50000], topUpDefault: 50000 }));
+    // Listeden çıkan tutar seçili kalmaz.
+    await user.click(section.getByRole('button', { name: 'Kaldır · 500,00' }));
+    await user.click(section.getByRole('button', { name: 'Ayarları kaydet' }));
+    await waitFor(() => expect(sent(1)).toEqual({ topUpAmounts: [10000], topUpDefault: null }));
+    const box = section.getByRole('textbox', { name: 'Hazır yükleme tutarları' });
+    await user.type(box, '100');
+    expect(section.getByText('Bu tutar listede var.')).toBeInTheDocument();
+    await user.clear(box);
+    // Bugünkü listeye dönünce kayıtlı liste sunucuda da kalkar.
+    for (const amount of ['250', '500']) {
+      await user.type(section.getByRole('textbox', { name: 'Hazır yükleme tutarları' }), amount);
+      await user.click(section.getByRole('button', { name: 'Hazır yükleme tutarları · Ekle' }));
+    }
+    await user.click(section.getByRole('button', { name: 'Ayarları kaydet' }));
+    await waitFor(() => expect(sent(2)).toEqual({ topUpAmounts: null }));
+    unmount();
+    renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({ 'GET /pos/settings': settings({ keys: (Object.keys(DEFAULT_SETTINGS) as SettingKey[]).filter((k) => !k.startsWith('topUp')) }) }) });
+    const old = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    expect(old.getByLabelText('Mobil menüde bahşiş öner')).toBeInTheDocument();
+    expect(old.queryByRole('textbox', { name: 'Hazır yükleme tutarları' })).toBeNull();
   });
 
   it('§7/15 · şube, profil, kaynak ve geçerli değer tek dokunuşta, yabancı şube gizli', async () => {
@@ -391,4 +722,15 @@ describe('E15 · işletme ayarı ve şube özeti', () => {
     await waitFor(() => expect(api.find('POST', '/pos/terminals/attach')[0].body).toEqual({ code: '123456', branchId: BRANCH_ID, name: 'Kasa tableti' }));
     expect(await screen.findByText(/Cihazda işletme ve şubeyi/)).toBeVisible();
   });
+});
+
+it.each([BUSINESS_ID, 'baska-isletme'])('QR çağrı bağlantısı işletme eşleşirse yalnız anahtara odaklanır (%s)', async id => {
+  const { api } = renderApp(SETTINGS_PATH + '?ayar=waiterCalls&isletme=' + id, { ...signedIn, routes: routes() });
+  const section = await screen.findByRole('region', { name: 'İşletme geneli' });
+  const input = section.querySelector('[data-setting="waiterCalls"] input');
+  expect(input).toBeInTheDocument();
+  if (id === BUSINESS_ID) expect(input).toHaveFocus();
+  else expect(input).not.toHaveFocus();
+  expect(input).not.toBeChecked();
+  expect(api.find('PUT', '/pos/settings')).toHaveLength(0);
 });

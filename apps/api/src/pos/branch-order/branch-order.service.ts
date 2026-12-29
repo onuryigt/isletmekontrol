@@ -6,8 +6,8 @@ import { PrismaService, type Tx } from '../../db/prisma.service';
 import { coveredBranch } from '../../finance/finance-common';
 import { tmsg } from '../../i18n/msg';
 import { PosEventsService } from '../events.service';
-import { arrange, branchOrders } from './branch-order';
-import type { BranchOrderDto } from './branch-order.dto';
+import { arrange, branchFavorites, branchOrders } from './branch-order';
+import type { BranchFavoriteDto, BranchOrderDto } from './branch-order.dto';
 
 @Injectable()
 export class BranchOrderService {
@@ -39,6 +39,33 @@ export class BranchOrderService {
         await audit(tx, access, { action: 'pos.branch_item_order_cleared', entityType: 'BRANCH', entityId: branchId, meta });
       }
       return this.view(tx, branch);
+    });
+    this.events.publish(branchId, { type: 'menu' });
+    return result;
+  }
+
+  favorites(access: Access, branchId: string) {
+    return this.db.run(access, async (tx) => {
+      await coveredBranch(tx, access, branchId, ['POS_MANAGE']);
+      return { favorites: await branchFavorites(tx, branchId) };
+    });
+  }
+
+  /** İşletmenin seçimiyle aynı olan seçim ayrı tutulmaz: ürün sonradan merkezde değişirse şube onu izler. */
+  async setFavorite(access: Access, { branchId, itemId, favorite }: BranchFavoriteDto) {
+    const result = await this.db.run(access, async (tx) => {
+      const branch = await coveredBranch(tx, access, branchId, ['POS_MANAGE']);
+      const item = await tx.posMenuItem.findFirst({ where: { id: itemId, businessId: branch.businessId, archivedAt: null }, select: { name: true, favorite: true } });
+      if (!item) throw new NotFoundException({ statusCode: 404, code: 'POS_ITEM_NOT_FOUND', message: tmsg('Ürün bulunamadı.') });
+      const changed = item.favorite === favorite
+        ? (await tx.posBranchFavorite.deleteMany({ where: { branchId, itemId } })).count
+        : await tx.$executeRaw`
+            INSERT INTO pos_branch_favorites AS f (account_id, branch_id, item_id, favorite)
+            VALUES (${access.accountId}::uuid, ${branchId}::uuid, ${itemId}::uuid, ${favorite})
+            ON CONFLICT (branch_id, item_id) DO UPDATE SET favorite = EXCLUDED.favorite, updated_at = CURRENT_TIMESTAMP
+            WHERE f.favorite <> EXCLUDED.favorite`;
+      if (changed) await audit(tx, access, { action: 'pos.branch_favorite_set', entityType: 'BRANCH', entityId: branchId, meta: { itemId, name: item.name, favorite } });
+      return { favorites: await branchFavorites(tx, branchId) };
     });
     this.events.publish(branchId, { type: 'menu' });
     return result;

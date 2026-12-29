@@ -269,8 +269,8 @@ export async function readCustomerFile(file: FileLike) {
   return { table, lines: source.lines };
 }
 
-/** Dosyayı türüne göre okur. */
-export async function readSheetFile(file: FileLike, purpose?: 'price'): Promise<Table> {
+/** Dosyayı türüne göre okur. `source` verilirse her satırın dosyadaki sırası yazılır (boş satırlar atlandığı için gerekir). */
+export async function readSheetFile(file: FileLike, purpose?: 'price', source?: SourceRows): Promise<Table> {
   if (purpose === 'price') {
     if (file.size > 25 * 1024 * 1024) throw new SheetError(translate('Fiyat dosyası en çok 25 MB olabilir.'));
   } else if (file.size > MAX_FILE_BYTES) throw new SheetError(translate('Dosya 15 MB’tan büyük. Daha kısa bir tarih aralığıyla dışa aktarın.'));
@@ -278,15 +278,17 @@ export async function readSheetFile(file: FileLike, purpose?: 'price'): Promise<
   const lower = file.name.toLowerCase();
   const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b;
   if (lower.endsWith('.xls') && !isZip) throw new SheetError(translate('Eski Excel biçimi (.xls) okunamıyor. Dosyayı Excel’de .xlsx ya da CSV olarak kaydedip yükleyin.'));
-  const table = isZip ? (await readXlsx(bytes)).table : parseCsv(decodeText(bytes));
-  return trimTable(table);
+  const text = isZip ? '' : decodeText(bytes);
+  const table = isZip ? (await readXlsx(bytes, source)).table : parseCsv(text, detectDelimiter(text), source);
+  return trimTable(table, source);
 }
 
 /** Başlıktan önceki boş/başlık dışı satırları atar, sağdaki boş sütunları kırpar. */
-export function trimTable(table: Table): Table {
+export function trimTable(table: Table, source?: SourceRows): Table {
   // Başlık: en az iki dolu hücresi olan ilk satır (bazı kasalar üstte rapor başlığı yazar).
   const start = table.findIndex((r) => r.filter((c) => c !== null && String(c).trim() !== '').length >= 2);
   const rows = start < 0 ? [] : table.slice(start);
+  source?.lines.splice(0, start < 0 ? source.lines.length : start);
   const width = rows.length ? Math.max(...rows[0].map((c, i) => (c === null ? 0 : i + 1))) : 0;
   return rows.map((r) => {
     const out = r.slice(0, width).map((c) => (typeof c === 'string' ? c.slice(0, 500) : c));

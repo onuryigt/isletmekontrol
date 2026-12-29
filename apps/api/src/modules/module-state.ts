@@ -1,5 +1,6 @@
 import type { Tx } from '../db/prisma.service';
 import { effectiveAccountState } from '../billing/account-state';
+import { loadFreeRights } from '../billing/free-grants';
 import { activeModules, enabledModules, entitledModules, ModuleEntitlement, ModuleKey } from './modules';
 
 export interface ModuleState {
@@ -20,11 +21,11 @@ export async function loadModuleState(tx: Tx, accountId?: string, now: Date = ne
   if (!id) return { active: [], switchedOn: [], entitlement: { keys: [], basis: 'ACCOUNT' } };
   const [rows, account, subscription] = await Promise.all([
     tx.accountModule.findMany({ select: { module: true, enabled: true } }),
-    tx.account.findUnique({ where: { id }, select: { status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true, deletionScheduledFor: true } }),
+    tx.account.findUnique({ where: { id }, select: { status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true, deletionScheduledFor: true, freeAccessFrom: true, freeAccessUntil: true, freeGrantsUntil: true } }),
     tx.subscription.findUnique({ where: { accountId: id }, select: { modules: true } }),
   ]);
   const status = account ? effectiveAccountState(account, now).status : 'SUSPENDED';
-  const entitlement = entitledModules(status, subscription);
+  const entitlement = entitledModules(status, subscription, account?.freeGrantsUntil && account.freeGrantsUntil > now ? await loadFreeRights(tx, id, now) : null);
   return { active: activeModules(rows, entitlement), switchedOn: enabledModules(rows), entitlement };
 }
 

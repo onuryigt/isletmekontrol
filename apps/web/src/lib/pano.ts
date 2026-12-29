@@ -3,6 +3,8 @@
  * şerit, durum akışı ve kayıt araması. Tipler burada (ortak api/types.ts
  * dosyasıyla çakışmasın).
  */
+import { useQuery } from '@tanstack/react-query';
+import { useSession } from './session';
 import { ApiError } from '../api/client';
 import type { DailyOverview, SalesCurrency } from '../api/types';
 import { useAccountQuery } from './queries';
@@ -60,6 +62,27 @@ export function canCompareLabor(d: OverviewCurrency): boolean {
   return d.currency !== null && d.laborCurrency !== null && (d.currency ?? 'TRY') === (d.laborCurrency ?? 'TRY');
 }
 
+export interface BranchMover {
+  id: string;
+  name: string;
+  businessName: string;
+  net: number;
+  previousNet: number;
+  changePct: number;
+}
+
+/** Son biten hafta, önceki haftaya göre. Listeler en çok beş şubedir, sayılar hepsini kapsar. */
+export interface BranchMovers {
+  comparison: { from: string; to: string; previousFrom: string; previousTo: string };
+  risingCount: number;
+  fallingCount: number;
+  unchangedCount: number;
+  notComparedCount: number;
+  rising: BranchMover[];
+  falling: BranchMover[];
+  notCompared: { id: string; name: string; businessName: string; reason: 'NO_SALES_LAST_WEEK' | 'NO_POSITIVE_BASE' | 'NO_SALES_PREVIOUS_WEEK' | 'NO_SALES' }[];
+}
+
 export interface PanoPeriod extends OverviewCurrency {
   period: PanoPeriodInfo;
   timeZone: string;
@@ -69,7 +92,11 @@ export interface PanoPeriod extends OverviewCurrency {
     total: { net: number; previousNet: number; changePct: number | null; receipts: number; avgBasket: number };
     branches: PanoBranchSales[];
     daily: { day: string; net: number; previousDay: string | null; previousNet: number | null }[];
+    /** Günün saatine göre 24 satır; iadesi çok saatte `net` eksi olabilir. */
+    hourly?: { hour: number; net: number; receipts: number; previousNet: number }[];
   } | null;
+  /** Seçilen dönemden bağımsız, şu an. */
+  openNow?: { tables: number; tickets: number } | null;
   labor: {
     total: { cost: number; previousCost: number; minutes: number; changePct: number | null; ratio: number | null; previousRatio: number | null };
     branches: PanoLaborBranch[];
@@ -85,12 +112,24 @@ export interface PanoPeriod extends OverviewCurrency {
     sentence: string;
     topRiser: { id: string; name: string; changePct: number } | null;
     topFaller: { id: string; name: string; changePct: number } | null;
+    /** Tek şubede `null`, eski sunucuda yoktur. */
+    movers?: BranchMovers | null;
   } | null;
 }
 
 export type FreshnessState = 'FRESH' | 'LATE' | 'STALE' | 'NEVER' | 'ERROR';
 
+export interface BranchSignalRow {
+  limitMinutes?: number | null;
+  branchId: string;
+  lastSaleAt: string | null;
+  late: boolean;
+  openNow: boolean | null;
+  state: FreshnessState | 'PAUSED' | 'NO_SOURCE';
+}
+
 export interface PanoFreshness {
+  branches?: BranchSignalRow[];
   asOf: string;
   sources: {
     id: string;
@@ -173,6 +212,28 @@ const periodQs = (f: PanoFilter) => qs({ preset: f.preset, from: f.preset === 'c
 export const usePanoPeriod = (f: PanoFilter, enabled = true) => useAccountQuery<PanoPeriod>('pano-period', `/overview/period${periodQs(f)}`, enabled, [f.preset, f.from, f.to, f.branchId]);
 export const usePanoFreshness = (branchId: string | undefined, enabled = true) =>
   useAccountQuery<PanoFreshness>('pano-freshness', `/overview/freshness${qs({ branchId })}`, enabled, [branchId]);
+// Genel özet 50 satırla sınırlı. Raporda görünen şubeleri hesap ve süzgeçle birlikte sorgula.
+export function useBranchFreshness(ids: (string | undefined)[], branchId?: string, businessId?: string) {
+  const { api, accountId } = useSession();
+  const selected = [...new Set(ids.filter((id): id is string => !!id))].sort();
+  return useQuery({
+    queryKey: ['pano-freshness', accountId, branchId, businessId, selected],
+    enabled: !!accountId && selected.length > 0,
+    queryFn: async () => {
+      const branches: BranchSignalRow[] = [];
+      let first: PanoFreshness | undefined;
+      for (let i = 0; i < selected.length; i += 100) {
+        const group = selected.slice(i, i + 100);
+        const page = await api.get<PanoFreshness>('/overview/freshness' + qs({ branchId, businessId, branchIds: group.join(',') }));
+        if (!page.branches) return null;
+        first ??= page;
+        branches.push(...page.branches.filter(row => group.includes(row.branchId)));
+      }
+      return first ? { ...first, branches } : null;
+    },
+  });
+}
+
 export const usePanoPulse = (enabled = true) => useAccountQuery<PanoPulse>('pano-pulse', '/overview/pulse', enabled);
 
 export interface ActivityFilter {

@@ -1,7 +1,7 @@
 import * as compatible from '../src/platform/ai-compatible';
 import { Client } from 'pg';
 import { PrismaService } from '../src/db/prisma.service';
-import { platformAiKey } from '../src/platform/ai-settings.controller';
+import { CATALOG_CONTEXT, platformAiKey, platformAssistantOffers } from '../src/platform/ai-settings.controller';
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
@@ -88,6 +88,39 @@ describe('Kurulum asistanı erişimi', () => {
     await status(a,false);
     expect((await admin.api.del().expect(200)).body.configured).toBe(false);
     await status(a,false);
+  });
+
+  it('HQ\'da açılan asistan modelleri okunur; hizmet kapanınca ve anahtar silinince kalkar', async()=>{
+    const admin=await enroll('yonetici');
+    const db=app.get(PrismaService);
+    const offers=()=>db.run(CATALOG_CONTEXT,platformAssistantOffers);
+    const state=(await admin.api.get().expect(200)).body;
+    const base=state.models.filter((m:any)=>m.provider==='openai'&&['gpt-4.1-mini','gpt-4.1'].includes(m.id)||m.feature==='style')
+      .map(({id,feature,credits,enabled,provider,label}:any)=>({id,feature,credits,enabled,provider,label}));
+    expect(state.suggestions['gpt-4.1'].guide).toBe(5);
+    const providers=[{id:'openai',enabled:true,apiKey:'sk-'+'asistan'.repeat(5)},{id:'claude',enabled:false,remove:true},{id:'gemini',enabled:false,remove:true}];
+    const astra={feature:'assistant',provider:'openai',id:'gpt-6.3-astra',label:'En güçlü',credits:4,enabled:true};
+    const luna={...astra,id:'gpt-6-luna',label:'Hızlı',credits:0.5};
+    const put=(revision:number,enabled:boolean,models:unknown[])=>admin.api.put().send({revision,enabled,providers,models:[...base,...models]});
+    await put(state.revision,true,[{...astra,credits:0.25}]).expect(400);
+    await put(state.revision,true,[{...astra,credits:101}]).expect(400);
+    await put(state.revision,true,[{...astra,credits:0.7}]).expect(400);
+    await put(state.revision,true,[{...luna,feature:'guide'}]).expect(400);
+    let saved=(await put(state.revision,true,[astra,luna,{...astra,id:'gpt-5',enabled:false}]).expect(200)).body;
+    expect(await offers()).toEqual([
+      {provider:'openai',id:'gpt-6.3-astra',label:'En güçlü',multiplier:4},{provider:'openai',id:'gpt-6-luna',label:'Hızlı',multiplier:0.5}]);
+    // Kurulum asistanının listesine karışmaz.
+    await a.api.put('/modules/AI').send({enabled:true});
+    const setup=(await a.api.get('/pos/onboarding/'+a.branchId+'/ai').expect(200)).body;
+    expect(setup.models.some((m:any)=>m.feature==='assistant')).toBe(false);
+    saved=(await put(saved.revision,false,[astra]).expect(200)).body;
+    expect(await offers()).toEqual([]);
+    await put(saved.revision,true,[astra]).expect(200);
+    expect(await offers()).toHaveLength(1);
+    await admin.api.del().expect(200);
+    expect(await offers()).toEqual([]);
+    expect((await admin.api.post(url+'/models').send({provider:'openai'}).expect(200)).body).toEqual({ok:false,code:'MISSING_KEY',models:[]});
+    await admin.api.post(url+'/models').send({provider:'custom1'}).expect(400);
   });
 
   it('sağlayıcı anahtarları ayrı tutulur, model ve kredi değişiklikleri yalnız ilgili sağlayıcıya uygulanır', async()=>{

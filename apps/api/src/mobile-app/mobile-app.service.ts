@@ -22,7 +22,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { inChunks } from '../db/id-list';
 import { lockRow } from '../db/row-lock';
 import { actorName } from '../finance/finance-common';
-import { applyTx, requireLoyalty } from '../loyalty/loyalty.service';
+import { applyTx, MOBILE_APP_ALL, requireLoyalty } from '../loyalty/loyalty.service';
 import { newMemberCode } from '../loyalty/loyalty';
 import { branchBalances } from '../loyalty/loyalty-pool';
 import { loyaltyProducts } from '../loyalty/loyalty-scope';
@@ -64,7 +64,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const INTRO_LIMIT = 5;
 /** Bir bildirime elle seçilebilen üye sayısı. */
 export const MAX_SELECTED = 1000;
-const APP_PERMISSIONS = ['MOBILE_CONTENT', 'MOBILE_NOTIFY', 'MOBILE_PAYMENT', 'LOYALTY_MANAGE'] as const satisfies readonly PermissionKey[];
 
 export type ContentKind = 'STORY' | 'SLIDER' | 'POPUP' | 'ARTICLE' | 'INTRO';
 /** Eski ekranın tanıdığı türler; ötekiler ayrı alanlarda döner. */
@@ -164,7 +163,7 @@ export class MobileAppService {
 
   /** Hesap açık, sadakat modülü ve işletmenin programı etkin olmalı. */
   async open(tx: Tx, accountId: string, businessId: string) {
-    const account = await tx.account.findUnique({ where: { id: accountId }, select: { status: true, trialEndsAt: true, accessEndsAt: true, deletionScheduledFor: true } });
+    const account = await tx.account.findUnique({ where: { id: accountId }, select: { status: true, trialEndsAt: true, accessEndsAt: true, freeAccessFrom: true, freeAccessUntil: true, deletionScheduledFor: true } });
     const closed = () => new NotFoundException({ statusCode: 404, code: 'APP_CLOSED', message: 'Uygulama şu anda açık değil.' });
     if (!account || !['TRIAL', 'ACTIVE'].includes(effectiveAccountState(account).status)) throw closed();
     const { active } = await loadModuleState(tx, accountId);
@@ -711,7 +710,7 @@ export class MobileAppService {
 
   overview(access: Access, businessId: string) {
     return this.db.run(access, async (tx) => {
-      const b = await this.business(tx, access, businessId, APP_PERMISSIONS);
+      const b = await this.business(tx, access, businessId, MOBILE_APP_ALL);
       const can = (p: PermissionKey) => access.coversBusiness(p, businessId);
       const program = await tx.loyaltyProgram.findFirst({ where: { businessId }, select: { active: true, name: true, type: true } });
       const contents = can('MOBILE_CONTENT') ? await tx.mobileContent.findMany({ where: { businessId }, orderBy: [{ kind: 'asc' }, { sortOrder: 'asc' }, { createdAt: 'desc' }] }) : [];
