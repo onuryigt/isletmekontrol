@@ -203,6 +203,47 @@ it('şubeler: açık/kapalı, kapanışa kalan dakika ve yol tarifi', async () =
   expect(screen.getByRole('link', { name: 'Ara' })).toHaveAttribute('href', 'tel:02160000000');
 });
 
+it.each([
+  ['menü anahtarı', 'call'], ['üye bilgileri', 'call'],
+  ['menü anahtarı', 'order'], ['üye bilgileri', 'order'],
+])('konum beklerken aynı masada %s yenilense de %s bir kez gider', async (refresh, action) => {
+  const menu = { table: 'M1', ticketToken: 'ilk', name: 'Kafe', style: { gps: true, calls: true, orders: true }, items: [{ id: 'a', name: 'Çay', price: 1000, groups: [], slots: [], discount: 0, soldOut: false }], open: true };
+  const api = fakeApi({ 'GET /pos/qr': menu, 'POST /pos/qr/visit': {}, 'POST /pos/qr/call': {},
+    'POST /pos/qr/order': { id: 'siparis', status: 'PENDING', number: '71' }, 'POST /mobile-app/orders': { cardLinked: true } });
+  const qc = new QueryClient();
+  const locate = vi.fn<(success: PositionCallback) => void>();
+  const original = Object.getOwnPropertyDescriptor(navigator, 'geolocation');
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: locate } });
+  vi.stubGlobal('fetch', api.fetchImpl);
+  const section = () => <QueryClientProvider client={qc}><SessionProvider fetchImpl={api.fetchImpl}>
+    <OrderSection session="uye" extras={{ ...extras } as Extras} fakePay={false} />
+  </SessionProvider></QueryClientProvider>;
+  try {
+    const view = render(section());
+    fireEvent.change(screen.getByLabelText('Masa bağlantısı'), { target: { value: 'masa1' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Menüyü aç' })[0]);
+    if (action === 'order') {
+      fireEvent.click(await screen.findByText('Çay · Ayrıntılar'));
+      fireEvent.click(screen.getByText('Garson onayına gönder'));
+    } else fireEvent.click(await screen.findByText('Garson çağır'));
+    expect(locate).toHaveBeenCalledTimes(1);
+    if (refresh === 'üye bilgileri') view.rerender(section());
+    else {
+      qc.setQueryData(['uye-masa', 'masa1'], { ...menu, name: 'Kafe yeni', ticketToken: 'yeni' });
+      await screen.findByText(/Kafe yeni/);
+    }
+    await act(async () => locate.mock.calls[0][0]({ coords: { latitude: 38, longitude: 27 } } as GeolocationPosition));
+    expect(api.find('POST', '/pos/qr/' + action)).toHaveLength(1);
+    expect(api.find('POST', '/mobile-app/orders')).toHaveLength(action === 'order' ? 1 : 0);
+    if (action === 'call') expect(screen.getByText('İsteğiniz iletildi.')).toBeVisible();
+  } finally {
+    vi.unstubAllGlobals();
+    if (original) Object.defineProperty(navigator, 'geolocation', original);
+    else Reflect.deleteProperty(navigator, 'geolocation');
+    qc.clear();
+  }
+});
+
 it('sipariş: masa bağlantısı belirteci ayıklanır ve QR sipariş başarılı olunca karta bağlanır', async () => {
   const { linkedClient, menuTokenOf } = await import('./MemberAppExtras');
   expect(menuTokenOf('https://x.test/m#abc.def ')).toBe('abc.def');
@@ -427,37 +468,4 @@ it('yanıtı kaybolan ödeme yinelenince yeni ödeme gibi yazılmaz; sonraki öd
   const ids = api.find('POST', '/mobile-app/payments').map((x) => (x.body as { clientRequestId: string }).clientRequestId);
   expect(ids[1]).toBe(ids[0]);
   expect(ids[2]).not.toBe(ids[0]);
-});
-
-it.each(['menü anahtarı', 'üye bilgileri'])('konum beklerken aynı masada %s yenilense de çağrı bir kez gider', async refresh => {
-  const menu = { table: 'M1', ticketToken: 'ilk', name: 'Kafe', style: { gps: true, calls: true }, items: [], open: true };
-  const api = fakeApi({ 'GET /pos/qr': menu, 'POST /pos/qr/visit': {}, 'POST /pos/qr/call': {} });
-  const qc = new QueryClient();
-  const locate = vi.fn<(success: PositionCallback) => void>();
-  const original = Object.getOwnPropertyDescriptor(navigator, 'geolocation');
-  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: locate } });
-  vi.stubGlobal('fetch', api.fetchImpl);
-  const section = () => <QueryClientProvider client={qc}><SessionProvider fetchImpl={api.fetchImpl}>
-    <OrderSection session="uye" extras={{ ...extras } as Extras} fakePay={false} />
-  </SessionProvider></QueryClientProvider>;
-  try {
-    const view = render(section());
-    fireEvent.change(screen.getByLabelText('Masa bağlantısı'), { target: { value: 'masa1' } });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Menüyü aç' })[0]);
-    fireEvent.click(await screen.findByText('Garson çağır'));
-    expect(locate).toHaveBeenCalledTimes(1);
-    if (refresh === 'üye bilgileri') view.rerender(section());
-    else {
-      qc.setQueryData(['uye-masa', 'masa1'], { ...menu, name: 'Kafe yeni', ticketToken: 'yeni' });
-      await screen.findByText(/Kafe yeni/);
-    }
-    await act(async () => locate.mock.calls[0][0]({ coords: { latitude: 38, longitude: 27 } } as GeolocationPosition));
-    expect(api.find('POST', '/pos/qr/call')).toHaveLength(1);
-    expect(screen.getByText('İsteğiniz iletildi.')).toBeVisible();
-  } finally {
-    vi.unstubAllGlobals();
-    if (original) Object.defineProperty(navigator, 'geolocation', original);
-    else Reflect.deleteProperty(navigator, 'geolocation');
-    qc.clear();
-  }
 });
