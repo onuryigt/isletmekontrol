@@ -270,6 +270,18 @@ export class OfflineRuntime {
    * `none`: eski sunucu (kasa ucu yok, kural yok); `null`: hiç öğrenilmedi.
    */
   drawer: { state: DrawerState; at: string | null } = { state: null, at: null };
+  // Sınır bilgisi cihazda saklanmaz ve çevrimdışı ödeme iznini değiştirmez.
+  cashWarning = false;
+  private cashCheck = 0;
+  private resetCashWarning() {
+    this.cashCheck++;
+    this.setCashWarning(false);
+  }
+  private setCashWarning(over: boolean) {
+    if (this.cashWarning === over) return;
+    this.cashWarning = over;
+    for (const fn of [...this.drawerListeners]) fn();
+  }
   private drawerListeners = new Set<() => void>();
   /** Bağlantı izleyicisinden geçen fetch: sonuçları bildirir, deneme kipinde keser. */
   readonly fetch: typeof fetch;
@@ -769,6 +781,7 @@ export class OfflineRuntime {
 
   /** Girişli personel (çevrimiçi ya da çevrimdışı giriş). */
   registerSession(s: StaffSession) {
+    this.resetCashWarning();
     this.tokens.set(s);
     this.queuePaused = false;
     this.resetQueueReport();
@@ -791,6 +804,7 @@ export class OfflineRuntime {
 
   /** Sunucudan öğrenilen kasa durumu (durum ucu, ödeme yanıtı, `DRAWER_REQUIRED`). Cihazda saklanır. */
   noteDrawer(state: Exclude<DrawerState, null>) {
+    if (state !== 'open') this.resetCashWarning();
     const d = { state, at: new Date().toISOString() };
     this.setDrawer(d);
     void this.db.put('meta', d, 'drawer').catch(() => undefined);
@@ -801,12 +815,16 @@ export class OfflineRuntime {
     if (this.conn.offline) return;
     const token = this.o.getSessionToken();
     if (!token) return;
+    const check = ++this.cashCheck;
+    const current = () => check === this.cashCheck && token === this.o.getSessionToken();
     try {
-      const r = await this.api(token).drawer.get<{ open: boolean }>('/drawers/status');
-      if (token === this.o.getSessionToken()) this.noteDrawer(r.open ? 'open' : 'closed');
+      const r = await this.api(token).drawer.get<{ open: boolean; cashLimit?: { over: boolean } }>('/drawers/status');
+      if (!current()) return;
+      this.setCashWarning(r.open && r.cashLimit?.over === true);
+      this.noteDrawer(r.open ? 'open' : 'closed');
     } catch (err) {
       // Eski sunucu (uç yok): kasa kuralı da yok.
-      if (token === this.o.getSessionToken() && err instanceof ApiError && err.status === 404 && !err.code) this.noteDrawer('none');
+      if (current() && err instanceof ApiError && err.status === 404 && !err.code) this.noteDrawer('none');
     }
   }
 
@@ -818,7 +836,10 @@ export class OfflineRuntime {
   }
 
   setStaff(staff: { membershipId: string; name: string } | null) {
-    if (staff?.membershipId !== this.staff?.membershipId) this.resetKitchen();
+    if (staff?.membershipId !== this.staff?.membershipId) {
+      this.resetCashWarning();
+      this.resetKitchen();
+    }
     this.staff = staff;
     this.resumeKitchen();
   }
@@ -1263,6 +1284,7 @@ export class OfflineRuntime {
     const prev = this.lastState;
     this.lastState = s.state;
     if (s.state === 'offline' && prev !== 'offline') {
+      this.resetCashWarning();
       if (!this.log.currentOutage()) this.resetTempIfIdle();
       this.log.beginOutage(s.testMode);
       void this.engine.markOffline();

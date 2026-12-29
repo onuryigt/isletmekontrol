@@ -1,7 +1,8 @@
+import { CashWarning } from './drawer/CashWarning';
 import { ItemCurrency } from './itemCurrency';
 import { useLegacyMenu } from './useLegacyMenu';
 import { touchKeyboardDevice } from './keyboardPolicy';
-import { fmtMoney } from '../../lib/format';
+import { fmtMoney, fmtRecordedMoney } from '../../lib/format';
 import { lineNet } from './TicketOpsView';
 import { FiscalBadge, FiscalTools } from './FiscalTools';
 /**
@@ -632,6 +633,7 @@ export function SaleScreen({
   // (yalnız nakit; ayarla kart "sonra eşle"). Çakışmalı adisyonda ödeme alınmaz.
   const queueActive = payAllowed && rt.policy.enabled && !ticketConflict && (!online || ticket.queued > 0 || !!ticket.server?.localOnly);
   // POS-8: sunucu nakdi açık kasa olmadan almaz. Kesikken nakit yalnız son eşitlemede kasa açıksa (ya da sunucuda kasa kuralı yoksa).
+  const cashWarning = useSyncExternalStore(rt.onDrawer, () => rt.cashWarning);
   const drawerState = useSyncExternalStore(rt.onDrawer, () => rt.drawer.state);
   const drawerOk = drawerState === 'open' || drawerState === 'none';
   const cashBlock = !drawerOk ? (drawerState === 'closed' ? tr('Kasa başlatılmamış: çevrimdışıyken nakit alınamaz. Bağlantı gelince kasayı başlatın.', 'Register closed. Reconnect to open it.') : tr('Kasa durumu bilinmiyor (bu cihaz bağlantı varken kasayı görmedi): çevrimdışıyken nakit alınamaz.', 'Register status unknown. No offline cash payments.')) : null;
@@ -1136,6 +1138,8 @@ export function SaleScreen({
   const paidDone = useCallback(
     (res: Ticket, destination?: 'PIN' | 'QUICK' | 'TABLES', restored = false) => {
       if (res.status !== 'PAID') return;
+      // Eşik son nakit ödemeyle aşılmış olabilir. Kesintide eşitleme zaten yeniler.
+      if (!restored && !res.queuedClose && res.payments?.some(p => p.kind === 'CASH')) void rt.refreshDrawer();
       setNotice(current => current?.sticky ? null : current);
       // Para üstünü teslim etmeden yeni satışa geçme. PIN kilidi daima öncelikli.
       const showChange = !restored && destination && destination !== 'PIN' && settings.afterPayment !== 'PIN' && lastChange(res) > 0;
@@ -1149,7 +1153,7 @@ export function SaleScreen({
       if (destination && (destination === 'PIN' || settings.afterPayment === 'PIN')) onLock();
       else if (!showChange && destination === 'TABLES') onFloor?.();
     },
-    [ticket, loadOpen, onLock, onFloor, settings.afterPayment],
+    [ticket, loadOpen, onLock, onFloor, settings.afterPayment, rt],
   );
 
   // ---- POS-5: ödeme ----
@@ -2157,6 +2161,7 @@ export function SaleScreen({
                   }}
                 />
               )}
+              {online && drawerState === 'open' && cashWarning && <CashWarning/>}
               {measurement != null && <Typography variant="body2" sx={{ px: 2 }}>
                 {tr('Ölçüm', 'Measurement')} · {measurement.toLocaleString(language, { minimumFractionDigits: 5 })} kg
               </Typography>}
@@ -2346,10 +2351,10 @@ export function SaleScreen({
             {closedPreview.lines.map(line => (
               <Box key={line.id} sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, mb: 1 }}>
                 <span>{quantityText(line.quantity, unitOf(line))} × {line.name}</span>
-                <span>{fmtMoney(lineNet(line), pkg?.terminal.currency)}</span>
+                <span>{fmtRecordedMoney(lineNet(line), closedPreview.currency)}</span>
               </Box>
             ))}
-            <Typography fontWeight={700}>{tr('Toplam', 'Total')} · {fmtMoney(closedPreview.total, pkg?.terminal.currency)}</Typography>
+            <Typography fontWeight={700}>{tr('Toplam', 'Total')} · {fmtRecordedMoney(closedPreview.total, closedPreview.currency)}</Typography>
           </DialogContent>
           <DialogActions>
             <Button sx={{ minHeight: 48 }} onClick={() => setClosedPreview(null)}>{tr('Kapat', 'Close')}</Button>
@@ -2432,6 +2437,7 @@ export function SaleScreen({
       <PaidScreen currency={pkg?.terminal.currency} persistent={rt.db.persistent} ticket={paid} onNew={newSale} onRefund={payAllowed && !paid?.queuedClose ? (t) => netGate('iade', () => payments.refund(t))() : undefined} onReopen={payAllowed && !paid?.queuedClose ? (t) => netGate('yeniden açma', () => payments.reopen(t))() : undefined} />
       <CustomerDialog open={customerOpen} current={view?.customerLabel ?? null} onClose={() => setCustomerOpen(false)} onSave={saveCustomer} />
       <TicketsDrawer
+        currency={pkg?.terminal.currency}
         onCompleteCount={drawerTickets === openTickets ? setCompleteCount : undefined}
         mode={drawer}
         tickets={drawerTickets}

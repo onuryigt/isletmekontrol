@@ -60,14 +60,16 @@ export interface GiftLoad {
 }
 
 export interface WasteBody {
+  expectedCurrency?: string;
   clientOpId: string;
   items: (import('../../lib/pos').UnitSelection & { menuItemId: string; quantity: number; unitPrice?: number })[];
   reason?: string;
   reasonNote: string | null;
 }
 export interface LooseRefundBody extends WasteBody { methodId: string; amount: number; restock: boolean }
-export interface LooseRefundReceipt { ticketId: string; number: number; refundId: string; amount: number; restock: boolean; duplicate: boolean; payments: { methodId: string; amount: number; status: string }[] }
-export interface WasteReceipt { ticketId: string; number: number; amount: number; count: number; undoUntil: string; duplicate: boolean }
+export interface LooseRefundReceipt { currency?: string | null; ticketId: string; number: number; refundId: string; amount: number; restock: boolean; duplicate: boolean; payments: { methodId: string; amount: number; status: string }[] }
+type LooseStatus = OpStatus & { acceptsClose?: boolean; closed?: boolean; loose?: LooseRefundReceipt | WasteReceipt };
+export interface WasteReceipt { currency?: string | null; ticketId: string; number: number; amount: number; count: number; undoUntil: string; duplicate: boolean }
 
 export interface PosApiDeps {
   fetchImpl?: typeof fetch;
@@ -191,7 +193,8 @@ export function createPosApi(deps: PosApiDeps) {
     /** İşlem bu anahtarla sunucuda uygulandı mı (yanıtı kaybolan ödeme yeniden denenmeden önce sorulur). */
     abandonPayment: (clientOpId: string, body: { returnedOnDevice?: true; ticketId: string; startedByMembershipId: string; amount: number; approval?: { membershipId: string; pin: string } }) =>
       api.post<OpStatus>(`/pos/ops/${encodeURIComponent(clientOpId)}/abandon`, body, staff()),
-    opStatus: (clientOpId: string) => api.get<OpStatus>(`/pos/ops/${encodeURIComponent(clientOpId)}`, staff()),
+    closeLooseOp: (clientOpId: string) => api.post<LooseStatus>(`/pos/ops/${encodeURIComponent(clientOpId)}/close`, undefined, staff()),
+    opStatus: (clientOpId: string) => api.get<LooseStatus>(`/pos/ops/${encodeURIComponent(clientOpId)}`, staff()),
     /** Kuyruktaki nakit adisyona işlenemedi: kasa farkı. */
     cashDiff: (body: CashDiffBody) => api.post<unknown>('/pos/offline/cash-diffs', body, staff()),
     /** Kuyruk özeti (gün sonu uyarısı). */
@@ -228,7 +231,7 @@ export function createPosApi(deps: PosApiDeps) {
     waste: (body: WasteBody, approval?: { membershipId: string; pin: string }) =>
       api.post<WasteReceipt>('/pos/waste', { ...body, approval }, staff()),
     undoWaste: (ticketId: string, clientOpId: string) =>
-      api.post<{ ticketId: string; duplicate: boolean }>('/pos/waste/' + encodeURIComponent(ticketId) + '/undo', { clientOpId }, staff()),
+      api.post<Pick<WasteReceipt, 'ticketId' | 'number' | 'count' | 'duplicate'>>('/pos/waste/' + encodeURIComponent(ticketId) + '/undo', { clientOpId }, staff()),
     ops: () => api.get<TerminalOps>('/pos/terminal/ops', staff()),
     /** İşlemi onaylayabilecek kişiler (PIN'i olan, POS_APPROVE ve işlemin yetkisi olan). */
     approvers: (action: ApprovalAction | 'PAYMENT_ABANDONED' | 'CHARGE_RECORD') => api.get<Approver[]>(`/pos/terminal/approvers?action=${encodeURIComponent(action)}`, staff()),

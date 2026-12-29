@@ -211,6 +211,40 @@ describe('çevrimdışı nakit ödeme (POS-10b)', () => {
     expect(srv.opens).toHaveLength(1);
   });
 
+  it('bağlantı dönünce yeni kasa yanıtı gelmeden eski nakit uyarısını göstermez', async () => {
+    const srv = offlineServer({ replay: true });
+    const original = srv.fetchImpl;
+    let reconnecting = false;
+    let pending = false;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    srv.fetchImpl = async (input, init) => {
+      const response = await original(input, init);
+      if (!String(input).endsWith('/drawers/status')) return response;
+      if (reconnecting) {
+        pending = true;
+        await gate;
+      }
+      return Response.json({ open: true, cashLimit: { over: !reconnecting } });
+    };
+    renderPos(srv, { signedIn: true });
+    expect(await screen.findByText(/Kasada nakit birikti/)).toBeVisible();
+    srv.net.down = true;
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
+    await indicator(/^Bağlantı: Çevrimdışı/);
+    expect(screen.queryByText(/Kasada nakit birikti/)).toBeNull();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled());
+    reconnecting = true;
+    srv.net.down = false;
+    try {
+      await waitFor(() => expect(pending).toBe(true));
+      await waitFor(() => expect(srv.applied.some(c => c.type === 'ADD_ITEM')).toBe(true));
+      expect(screen.queryByText(/Kasada nakit birikti/)).toBeNull();
+    } finally {
+      await act(async () => { release(); });
+    }
+  });
+
   it('kesikken nakit alınır, para üstü cihazda gösterilir, adisyon "Kapandı (kuyrukta)" olur; bağlantı gelince tek ödeme satırı ve kapanmış adisyon', async () => {
     const srv = offlineServer({ replay: true });
     renderPos(srv, { signedIn: true });

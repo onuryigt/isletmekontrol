@@ -2,7 +2,7 @@ import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogT
 import { NoteKeyboard } from './NoteKeyboard';
 import { useMemo, useState } from 'react';
 import { errorText } from '../../components/common';
-import { fmtMoney } from '../../lib/format';
+import { fmtRecordedMoney } from '../../lib/format';
 import { countdownText } from '../../lib/posPanel';
 import { actions, channels, dailyText, type Decide, failures, type RequestRow, states, waitingForVoid, waitText } from './approvals';
 import { tx } from '../../i18n';
@@ -19,6 +19,7 @@ export function ApprovalCard({ row: r, decide, expanded, onToggle, cancel, withd
   const t = useSharedText();
   const locale = useSharedLocale();
   const s = r.snapshot;
+  const money = (value: number) => fmtRecordedMoney(value, s?.currency);
   const pointsBack = r.action === 'REFUND' && !!s?.payments.some(p => p.kind === 'LOYALTY' && p.requestedRefund);
   const now = useClock().getTime();
   // Sunucunun ölçtüğü bekleme süresine satırın geldiği andan beri geçen süre eklenir.
@@ -45,7 +46,7 @@ export function ApprovalCard({ row: r, decide, expanded, onToggle, cancel, withd
   </Stack>;
   return <Stack component="article" spacing={1} sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: 2, bgcolor: 'background.paper', overflowWrap: 'anywhere' }}>
     <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap">
-      <Typography fontWeight={700}>{t(actions[r.action])} · {fmtMoney(r.amount)}{pointsBack && ` (${t('puan dahil', 'points included')})`}</Typography>
+      <Typography fontWeight={700}>{t(actions[r.action])} · {money(r.amount)}{pointsBack && ` (${t('puan dahil', 'points included')})`}</Typography>
       <Chip color={expired || r.failureCode ? 'error' : pending ? 'warning' : 'default'} label={t(expired ? states.EXPIRED : states[r.decision] ?? '')} />
     </Stack>
     {waitingForVoid(r) && <Chip label={t(states.WAITING_POS)} />}
@@ -65,25 +66,25 @@ export function ApprovalCard({ row: r, decide, expanded, onToggle, cancel, withd
     {s && <Button sx={{ minHeight: 48 }} aria-expanded={expanded} onClick={onToggle}>{expanded ? t('Ayrıntıyı kapat', 'Hide details') : t('Talep ayrıntısı', 'Request details')}</Button>}
     {expanded && s && <>
       {s.suspicious && <Alert severity="warning">{t('Şüpheli işlem', 'Suspicious transaction')}</Alert>}
-      <Typography>{t('Talep anı')} · {t('sürüm {n}', { n: s.version })} · {fmtMoney(s.total)}</Typography>
+      <Typography>{t('Talep anı')} · {t('sürüm {n}', { n: s.version })} · {money(s.total)}</Typography>
       {(s.targetTable || s.targetNumber) && <Typography fontWeight={600}>
-        {t('Hedef')} · {s.targetTable} {s.targetNumber && `#${s.targetNumber} · ${t('sürüm {n}', { n: s.targetVersion ?? '' })} · ${fmtMoney(s.targetTotal ?? 0)}`}
+        {t('Hedef')} · {s.targetTable} {s.targetNumber && `#${s.targetNumber} · ${t('sürüm {n}', { n: s.targetVersion ?? '' })} · ${money(s.targetTotal ?? 0)}`}
       </Typography>}
       {s.lines.map(l => <Box key={l.id} sx={{ display: 'flex', justifyContent: 'space-between', fontWeight: l.selected ? 700 : 400 }}>
-        <span>{l.quantity} × {l.name}{!!l.requestedQuantity && ` · ${t('İstenen')} ${l.requestedQuantity}`}{!!l.refundedQuantity && ` · ${t('İade edilen')} ${l.refundedQuantity}`}</span><span>{fmtMoney(l.unitPrice)}</span>
+        <span>{l.quantity} × {l.name}{!!l.requestedQuantity && ` · ${t('İstenen')} ${l.requestedQuantity}`}{!!l.refundedQuantity && ` · ${t('İade edilen')} ${l.refundedQuantity}`}</span><span>{money(l.unitPrice)}</span>
       </Box>)}
-      <Typography>{t('Adisyon indirimi')} {fmtMoney(s.discountTotal)}</Typography>
-      {s.paid != null && <Typography>{t('Ödenen')} {fmtMoney(s.paid)} · {t('Bekleyen')} {fmtMoney(s.pending ?? 0)}</Typography>}
+      <Typography>{t('Adisyon indirimi')} {money(s.discountTotal)}</Typography>
+      {s.paid != null && <Typography>{t('Ödenen')} {money(s.paid)} · {t('Bekleyen')} {money(s.pending ?? 0)}</Typography>}
       {s.payments.map(p => <Typography key={p.id} fontWeight={p.selected ? 700 : 400}>
-        {p.selected && t('Seçilen ödeme') + ' · '}{p.name} · {fmtMoney(p.amount)}
-        {p.status && ' · ' + t(paymentStates[p.status] ?? p.status)}{!!p.refunded && ' · ' + t('İade') + ' ' + fmtMoney(p.refunded)}
-        {!!p.requestedRefund && ' · ' + (p.kind === 'LOYALTY' ? t('Puan olarak dönecek', 'Returned as points') : t('İade talebi')) + ' ' + fmtMoney(p.requestedRefund)}
+        {p.selected && t('Seçilen ödeme') + ' · '}{p.name} · {money(p.amount)}
+        {p.status && ' · ' + t(paymentStates[p.status] ?? p.status)}{!!p.refunded && ' · ' + t('İade') + ' ' + money(p.refunded)}
+        {!!p.requestedRefund && ' · ' + (p.kind === 'LOYALTY' ? t('Puan olarak dönecek', 'Returned as points') : t('İade talebi')) + ' ' + money(p.requestedRefund)}
       </Typography>)}
       {r.action === 'REFUND' && s.refundable != null && <Alert severity="info">
-        {t('İade edilebilir')} {fmtMoney(s.refundable)} · {t('Önceki iade')} {fmtMoney(s.refunded ?? 0)} · {s.restock ? t('Stoğa dönecek') : t('Stoğa dönmeyecek')}
+        {t('İade edilebilir')} {money(s.refundable)} · {t('Önceki iade')} {money(s.refunded ?? 0)} · {s.restock ? t('Stoğa dönecek') : t('Stoğa dönmeyecek')}
       </Alert>}
-      {s.unitPrice != null && <Typography>{t('Yeni birim fiyat')} {fmtMoney(s.unitPrice)}</Typography>}
-      {s.discountValue != null && <Typography>{t('İstenen indirim')} {s.discountType === 'PERCENT' ? '%' + s.discountValue / 100 : fmtMoney(s.discountValue)}</Typography>}
+      {s.unitPrice != null && <Typography>{t('Yeni birim fiyat')} {money(s.unitPrice)}</Typography>}
+      {s.discountValue != null && <Typography>{t('İstenen indirim')} {s.discountType === 'PERCENT' ? '%' + s.discountValue / 100 : money(s.discountValue)}</Typography>}
       <Typography>{[s.reason, s.note].filter(Boolean).join(' · ')}</Typography>
       <Typography variant="body2">{t('Bugünkü iptal ve zayi')} · {dailyText(s.voids, t)}<br />{t('Bugünkü ikram')} · {dailyText(s.treats, t)}</Typography>
       {r.decidedAt && <Typography>{r.decidedName} · {t(channels[r.decidedVia ?? ''] ?? '')} · {time(r.decidedAt)}<br />{r.decisionNote}</Typography>}

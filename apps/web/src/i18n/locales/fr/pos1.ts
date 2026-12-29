@@ -945,6 +945,8 @@ const dict: Dictionary = {
   'Izgara boyutu (sütun × satır)': 'Taille de la grille (colonnes × lignes)',
   'Izgarada boş yer yok; ızgarayı büyütün ya da masaları sıkıştırın.': 'Plus de place libre dans la grille ; agrandissez-la ou resserrez les tables.',
   'Izgarada boş yer yok; ızgarayı büyütün.': 'Plus de place libre dans la grille ; agrandissez-la.',
+  'Masaları kontrol ettim': 'Tables vérifiées',
+  'Yanıt alınamadı. Masalar eklenmiş olabilir. Yeniden eklemeden önce güncel planı kontrol edin.': 'Aucune réponse. Les tables ont peut-être été ajoutées. Vérifiez le plan actualisé avant de les ajouter à nouveau.',
   'Izgarada yer kalmadığı için {adet} masa eklendi.': 'Faute de place dans la grille, {adet} tables ont été ajoutées.',
   'Izgarayı değiştirmeden önce yerleşimi kaydedin ya da vazgeçin.': 'Enregistrez ou abandonnez la disposition avant de modifier la grille.',
   'İç barkod üret': 'Générer un code-barres interne',

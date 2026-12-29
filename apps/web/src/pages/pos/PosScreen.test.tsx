@@ -407,6 +407,18 @@ describe('satış ekranı (/satis)', () => {
     }
   });
 
+  it('sınır aşımında kasa tutarını göstermeden uyarır ve nakit ödemeyi açık tutar', async () => {
+    const server = posServer();
+    server.routes['GET /pos/drawers/status'] = { open: true, cashLimit: { over: true, cash: 987654 } };
+    renderPos(server.routes, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay,/ }));
+    expect(await screen.findByText(/Kasada nakit birikti/)).toBeVisible();
+    expect(screen.queryByText(/9\.876,54/)).toBeNull();
+    await waitFor(() => expect(payButton('Nakit ile öde')).toBeEnabled());
+    await userEvent.click(payButton('Nakit ile öde'));
+    expect(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' })).toBeVisible();
+  });
+
   it('kasa açılmamışsa nakit seçildiğinde tahsilat göndermeden açılışı sorar', async () => {
     const server = posServer();
     server.routes['GET /pos/drawers/status'] = { open: false };
@@ -465,6 +477,9 @@ describe('satış ekranı (/satis)', () => {
     expect(server.commands[0].body.clientOpId).toMatch(/^[0-9a-f-]{36}$/);
 
     // Nakit öde: 20 TL alındı → 5 TL para üstü
+    server.routes['GET /pos/drawers/status'] = () => ({
+      open: true, cashLimit: { over: server.commands.some(c => c.body.type === 'PAY') },
+    });
     await userEvent.click(cash);
     const dialog = await screen.findByRole('dialog', { name: 'Nakit ile ödeme' });
     await userEvent.click(within(dialog).getByRole('button', { name: '₺20,00 alındı' }));
@@ -483,6 +498,7 @@ describe('satış ekranı (/satis)', () => {
     expect(await screen.findByRole('heading', { name: 'Yeni satış' })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Ürün ara' })).toHaveFocus());
     expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺0,00');
+    expect(await screen.findByText(/Kasada nakit birikti/)).toBeVisible();
   });
 
   it('hatalı eşleme kodu gösterilir', async () => {

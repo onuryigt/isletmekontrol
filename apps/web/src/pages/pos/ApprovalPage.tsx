@@ -72,7 +72,8 @@ export function ApprovalPage() {
   const rows = data?.rows ?? [];
   const branch = data?.branches.find(b => b.id === get('sube'));
   const requesters = branch ? branch.requesters : data?.requesters;
-  const summary = metrics(rows.filter(r => !branch || r.branchId === branch.id));
+  const branchRows = rows.filter(r => !branch || r.branchId === branch.id);
+  const summary = metrics(branchRows);
   const selected = !get('hesap') || get('hesap') === accountId ? rows.find(r => r.id === get('id')) : undefined;
   const people = new Map(rows.filter(r => r.requesterName && (!branch || r.branchId === branch.id))
     .map(r => [r.requesterId ?? r.requesterName!, r.requesterName!]));
@@ -173,7 +174,7 @@ export function ApprovalPage() {
         <Button size="small" onClick={() => setParams(history ? { sekme: 'gecmis' } : {})}>{t('Süzgeçleri temizle')}</Button>
       </Stack>
     </>}
-    {!get('id') && history && !!requesters?.length && <RequesterTable rows={requesters} selected={person}
+    {!get('id') && history && !!requesters?.length && <RequesterTable requests={branchRows} rows={requesters} selected={person}
       onSelect={id => { const next = new URLSearchParams(params); next.delete('kisi'); if (id) next.set('uye', id); else next.delete('uye'); setParams(next, { replace: true }); }} />}
     {get('id') && <Button onClick={() => change('id', '')}>{t('Listeye dön')}</Button>}
     {error && <Alert severity="error">{errorText(error)}</Alert>}

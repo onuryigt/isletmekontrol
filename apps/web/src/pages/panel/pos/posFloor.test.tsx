@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, describe, expect, it } from 'vitest';
 
@@ -215,6 +215,95 @@ describe('salon ve masalar: kroki tasarımcısı', () => {
     expect(within(grid).queryByRole('gridcell', { name: /^Masa 1,/ })).not.toBeInTheDocument();
     expect(saveButton()).toBeDisabled();
     expect(api.find('GET', '/pos/floor-plan').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('toplu ekleme yanıtı kaybolunca planı yeniden okuyup kontrol edilene kadar ikinci gönderimi durdurur', async () => {
+    const path = `/pos/areas/${AREA}/tables`;
+    let saved = false;
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    const { api } = renderApp(PATH, { ...signedIn, routes: routes({
+      'GET /pos/floor-plan': () => saved ? plan([area({ layoutVersion: 2, tables: [
+        ...area().tables, { ...area().tables[0], id: 't3', name: 'Yeni 3', x: 4 },
+      ] })]) : plan(),
+      [`POST ${path}`]: async () => { saved = true; await pending; throw new TypeError('Failed to fetch'); },
+    }) });
+    await openGrid();
+    const add = () => screen.getByRole('button', { name: 'Toplu masa ekle' });
+    await userEvent.click(add());
+    const dialog = within(await screen.findByRole('dialog', { name: 'Toplu masa ekle' }));
+    fireEvent.change(dialog.getByLabelText('Adet'), { target: { value: '1' } });
+    const form = dialog.getByRole('button', { name: 'Masaları ekle' }).closest('form')!;
+    act(() => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    try {
+      await waitFor(() => expect(api.find('POST', path)).toHaveLength(1));
+      fireEvent.submit(form);
+      await act(async () => { await Promise.resolve(); });
+      expect(api.find('POST', path)).toHaveLength(1);
+    } finally {
+      await act(async () => { release(); });
+    }
+    expect(await screen.findByText(/Masalar eklenmiş olabilir/)).toBeVisible();
+    expect(await screen.findByRole('gridcell', { name: /^Yeni 3,/ })).toBeVisible();
+    expect(add()).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Masaları kontrol ettim' }));
+    expect(add()).toBeEnabled();
+    expect(api.find('POST', path)).toHaveLength(1);
+  });
+
+  it('toplu yazma ve okumada bağlantı koparsa yalnız planı yeniden ister', async () => {
+    const path = `/pos/areas/${AREA}/tables`;
+    let down = false;
+    const { api } = renderApp(PATH, { ...signedIn, routes: routes({
+      'GET /pos/floor-plan': () => down ? reply(503, { message: 'Plan okunamadı' }) : plan(),
+      [`POST ${path}`]: () => { down = true; return reply(504, {}); },
+    }) });
+    await openGrid();
+    await userEvent.click(screen.getByRole('button', { name: 'Toplu masa ekle' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Masaları ekle' }));
+    const retry = await screen.findByRole('button', { name: 'Tekrar dene' });
+    expect(screen.queryByRole('button', { name: 'Toplu masa ekle' })).toBeNull();
+    down = false;
+    await userEvent.click(retry);
+    expect(await screen.findByRole('button', { name: 'Masaları kontrol ettim' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Toplu masa ekle' })).toBeDisabled();
+    expect(api.find('POST', path)).toHaveLength(1);
+    expect(api.find('GET', '/pos/floor-plan')).toHaveLength(3);
+  });
+
+  it('200 masa isteğini bir kez yollar ve sığan masa sayısını gösterir', async () => {
+    const path = `/pos/areas/${AREA}/tables`;
+    const { api } = renderApp(PATH, { ...signedIn, routes: routes({
+      [`POST ${path}`]: reply(201, { ...area({ layoutVersion: 2 }), created: ['Masa 3', 'Masa 4'] }),
+    }) });
+    await openGrid();
+    await userEvent.click(screen.getByRole('button', { name: 'Toplu masa ekle' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Toplu masa ekle' }));
+    const count = dialog.getByLabelText('Adet');
+    const seats = dialog.getByLabelText('Sandalye');
+    const submit = dialog.getByRole('button', { name: 'Masaları ekle' });
+    const form = submit.closest('form')!;
+    for (const value of ['0', '201', '2000', '-2', '1,5', '1e2']) {
+      fireEvent.change(count, { target: { value } });
+      expect(submit).toBeDisabled();
+      fireEvent.submit(form);
+    }
+    fireEvent.change(count, { target: { value: '200' } });
+    expect(submit).toBeEnabled();
+    for (const value of ['', '-3', '400']) {
+      fireEvent.change(seats, { target: { value } });
+      expect(submit).toBeDisabled();
+      fireEvent.submit(form);
+    }
+    expect(api.find('POST', path)).toHaveLength(0);
+    fireEvent.change(seats, { target: { value: '0' } });
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    expect(await screen.findByText('Izgarada yer kalmadığı için 2 masa eklendi.')).toBeVisible();
+    expect(api.find('POST', path).map(r => r.body)).toEqual([{ count: 200, seats: 0, prefix: 'Masa' }]);
   });
 
   it('toplu masa ekler (değişiklik varken kapalı) ve ızgara boyutunu değiştirir', async () => {
