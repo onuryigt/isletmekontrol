@@ -109,6 +109,8 @@ const split = (cell: string): { text: string; label: boolean }[] => {
 /** Satıcının bölümünde geçebilen adres ve iletişim satırları; tanınmayan başka satır yeni bir bölümün başlığı olabilir. */
 const CONTACT = /^(vergi dairesi|v d|adres\w*|address|tel|telefon\w*|phone|gsm|cep|faks|fax|e posta|eposta|e mail|email|mail|web\w*|https?|mersis\w*|ticaret sicil\w*|sicil no|iban|banka|il|ilce|ulke|posta kodu)( no| numarasi)?$/;
 const PLACE = /(^| )(mah|mahallesi|cad|caddesi|cd|sok|sokak|sokagi|sk|bulvari|blv|kat|daire|apt|sitesi|osb|organize sanayi|vergi dairesi|v d|street|road|avenue)( |$)|(^| )no \d|(^| )\d{5}( |$)|^www /;
+/** Şirket adı: satıcı başlığının altında etiketsiz duran yazı ancak böyleyse satıcının adı sayılır, yoksa başka bir başlık olabilir. */
+const COMPANY = /(^| )(ltd|limited|sti|sirketi|a s|anonim|san|sanayi|tic|ticaret|koop\w*|holding|inc|llc|gmbh|corp)( |$)/;
 /** Tanınan alan, adres, iletişim ya da harfsiz değer. */
 const known = (label: string) => !!columnOf(label) || CONTACT.test(key(label)) || !/\p{L}/u.test(label);
 
@@ -126,6 +128,8 @@ export function headReader() {
   /** `OTHER`: satıcı başlığından sonra kimin olduğu bilinmeyen bölüm; oradaki numara hiçbir tarafa yazılmaz. */
   let side: Party | 'OTHER' | null = null;
   let named = false;
+  /** Satıcı başlığının sütunu: sağındaki sütunda duran numara başka tarafın olabilir. */
+  let column = -1;
   /** Satıcının bölümünde adından sonra gelen tanınmayan ilk yazı bölümü kapatır. */
   const foreign = (cells: string[]) => {
     const parts = cells.filter((c) => !PLACE.test(key(c)) && !c.includes('@')).flatMap(split).filter((p) => p.text);
@@ -138,7 +142,7 @@ export function headReader() {
         i += 1; // Satıcının adı.
       } else if (known(text)) {
         if (/\p{L}/u.test(text)) i += 1; // Alanın değeri.
-      } else if (label || named) return true;
+      } else if (label || named || !COMPANY.test(key(text))) return true;
       else named = true;
     }
     return false;
@@ -155,14 +159,17 @@ export function headReader() {
         if (side !== 'SELLER') named = false;
         side = 'SELLER';
       }
+      const at = labels.findIndex((l) => partyOf(l) === 'SELLER' || isFirm(l));
+      if (at >= 0) column = at;
       if (side === 'SELLER' && foreign(cells)) side = 'OTHER';
-      for (const [c, v, label] of headPairs(cells)) {
+      for (const [c, v, label, cell] of headPairs(cells)) {
         if (!PARTY.includes(c)) {
           head[c] ??= v;
           if (c === 'documentNo' && /^(fatura|invoice)/.test(key(cells.join(' ')))) documentNos.add(v);
           continue;
         }
-        const owner = partyOf(label) ?? side;
+        const beside = side === 'SELLER' && at < 0 && cell > column;
+        const owner = partyOf(label) ?? (beside ? 'OTHER' : side);
         if (c === 'supplierName') {
           if (owner === 'SELLER') head.supplierName ??= v;
         } else if (owner !== 'OTHER') (owner === 'SELLER' ? seller : owner === 'BUYER' ? buyer : unknown).add(v);
@@ -281,13 +288,13 @@ export function bestTable(tables: Iterable<string[][]>): ItemTable | null {
 }
 
 /** `Fatura No: A1`, `Fatura No;A1` ya da `Fatura No;A1;Tarih;01.03.2027` satırındaki belge bilgisi. */
-export function headPairs(cells: string[]): [Column, string, string][] {
-  const parts = cells.flatMap(split).map((p) => p.text).filter(Boolean);
-  const pairs: [Column, string, string][] = [];
+export function headPairs(cells: string[]): [Column, string, string, number][] {
+  const parts = cells.flatMap((c, cell) => split(c).map((p) => ({ text: p.text, cell }))).filter((p) => p.text);
+  const pairs: [Column, string, string, number][] = [];
   for (let i = 0; i + 1 < parts.length; i += 1) {
-    const column = columnOf(parts[i]);
+    const column = columnOf(parts[i].text);
     if (!column || !HEAD.includes(column)) continue;
-    pairs.push([column, parts[i + 1], parts[i]]);
+    pairs.push([column, parts[i + 1].text, parts[i].text, parts[i].cell]);
     i += 1;
   }
   return pairs;

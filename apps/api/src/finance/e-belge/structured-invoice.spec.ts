@@ -90,6 +90,9 @@ describe('HTML faturadan taslak', () => {
     for (const title of ['Sipariş Veren', 'Muhatap', 'Nihai Tüketici', 'Abone']) expect(at(['Satıcı', 'Un Ltd', title, 'VKN: 9999999999']).supplierTaxId).toBeNull();
     expect(at(['Satıcı', 'Un Ltd', 'VKN: 1234567890', 'Muhatap', 'VKN: 9999999999']).supplierTaxId).toBe('1234567890');
     expect(at(['Satıcı<td>Abone', 'Un Ltd<td>Ali', '<td>VKN: 9999999999']).supplierTaxId).toBeNull();
+    expect(at(['Satıcı<td>Abone', '<td>VKN: 1234567890']).supplierTaxId).toBeNull();
+    expect(at(['Satıcı<td>Abone', 'VKN: 1234567890<td>VKN: 9999999999']).supplierTaxId).toBe('1234567890');
+    expect(at(['Satıcı<td>Acme', 'VKN<td>1234567890'])).toMatchObject({ supplierName: 'Acme', supplierTaxId: '1234567890' });
     expect(at(['Satıcı']).lines.map((l) => l.productName)).toEqual(['Un']);
   });
 
