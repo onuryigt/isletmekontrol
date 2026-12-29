@@ -3,6 +3,7 @@ import { ApiError } from '../../../api/client';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { Ticket } from '../../../lib/pos';
+import type { OpsDiscount } from '../../../lib/posTicketOps';
 import type { PayButton } from '../../../lib/posFloor';
 import { terminalOps } from '../offlineTestKit';
 import { usePayments, type PaymentDeps } from './usePayments';
@@ -403,12 +404,12 @@ const meal = { id: 'meal', name: 'Öğlen', scope: 'TICKET', type: 'PERCENT', va
 const discounted = { ...ticket, version: 6, total: 4500, discount: {
   name: meal.name, type: meal.type, value: meal.value, amount: 500, reason: null, byName: 'Kasiyer',
 } };
-async function beforePayment(first: PayButton['steps'][number], initial = ticket, canDiscount = true, closed = false) {
+async function beforePayment(first: PayButton['steps'][number], initial = ticket, canDiscount = true, closed = false, definition: OpsDiscount = meal) {
   const onDrawer = vi.fn();
   const runPay = vi.fn();
   const run = vi.fn().mockResolvedValue(ticket);
   const notify = vi.fn();
-  const ops = terminalOps({ discounts: [meal] });
+  const ops = terminalOps({ discounts: [definition] });
   ops.can.discount = canDiscount;
   ops.policy.serviceChargeType = 'PERCENT';
   const deps = { api: { drawer: { get: vi.fn().mockResolvedValue({ open: !closed }) } },
@@ -521,4 +522,41 @@ it('terminal beklerken özel tuşta çekilecek tutar işletme birimindedir', asy
   fireEvent.click(submit);
   await screen.findByText('Terminal bekleniyor');
   expect(screen.getByLabelText('Çekilecek tutar')).toHaveTextContent('$');
+});
+
+const categoryMeal = { ...meal, categoryRates: [{ categoryId: 'coffee', value: 2000 }] };
+
+it('kategori indirimi aynı ad ve genel orandaki eski adisyon indirimiyle karıştırılmaz', async () => {
+  const { notify, runPay, run } = await beforePayment({ type: 'DISCOUNT', discountId: 'meal' }, discounted, true, false, categoryMeal);
+  await waitFor(() => expect(notify).toHaveBeenCalledWith(expect.objectContaining({ text: 'İndirim için adisyon işlemlerini kullanın.' })));
+  expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  expect(run.mock.calls).toEqual([[{ type: 'SET_STAGE', stage: 'PAYING' }]]);
+  expect(runPay).not.toHaveBeenCalled();
+});
+
+it.each(['rol', 'yetki', 'oran', 'kaldırma'])('kategori indirimi onay beklerken değişirse kasadan işlem gönderilmez (%s)', async scenario => {
+  const { update, run, runPay, notify } = await beforePayment({ type: 'DISCOUNT', discountId: 'meal' }, ticket, true, false, categoryMeal);
+  const accept = await screen.findByRole('button', { name: 'Devam et' });
+  const changed = scenario === 'rol' ? { ...categoryMeal, restricted: true }
+    : scenario === 'oran' ? { ...categoryMeal, categoryRates: [{ categoryId: 'coffee', value: 3000 }] } : categoryMeal;
+  const ops = terminalOps({ discounts: scenario === 'kaldırma' ? [] : [changed] });
+  ops.can.discount = scenario !== 'yetki';
+  update({ ops });
+  await act(async () => { fireEvent.click(accept); });
+  expect(run.mock.calls).toEqual([[{ type: 'SET_STAGE', stage: 'PAYING' }]]);
+  expect(runPay).not.toHaveBeenCalled();
+  await waitFor(() => expect(notify).toHaveBeenCalledWith(expect.objectContaining({ text: 'İndirim için adisyon işlemlerini kullanın.' })));
+});
+
+it('kategori indirimi ödeme düğmesinde yalnız tanım kimliğiyle uygulanır ve yeni tutarı bekler', async () => {
+  const { update, run, runPay } = await beforePayment({ type: 'DISCOUNT', discountId: 'meal' }, ticket, true, false, categoryMeal);
+  const accept = await screen.findByRole('button', { name: 'Devam et' });
+  const next = { ...ticket, version: 6, total: 4000, lines: ticket.lines.map(l => ({ ...l, total: 4000, discount: { ...discounted.discount, value: 2000, amount: 1000 } })) };
+  run.mockResolvedValue(next);
+  await act(async () => { fireEvent.click(accept); });
+  expect(run).toHaveBeenCalledWith({ type: 'DISCOUNT', discountId: 'meal' });
+  expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  update({ server: next });
+  expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '40,00');
+  expect(runPay).not.toHaveBeenCalled();
 });
