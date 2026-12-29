@@ -74,11 +74,13 @@ export class UpdateBranchDto {
 }
 
 /** Şube kopyalamada taşınan bölümler. */
-export const COPY_PARTS = ['FLOOR', 'STATIONS', 'PRICES'] as const;
+export const COPY_PARTS = ['FLOOR', 'STATIONS', 'PRICES', 'HOURS', 'RECEIPTS', 'DELIVERY'] as const;
+/** `parts` göndermeyen istek yalnız bunları taşır; sonradan eklenen bölümler açıkça istenir. */
+export const DEFAULT_COPY_PARTS = ['FLOOR', 'STATIONS', 'PRICES'] as const;
 export type CopyPart = (typeof COPY_PARTS)[number];
 export const COPY_MEMBERS_MAX = 200;
 
-/** Var olan şubeden yeni şube. `parts` verilmezse bölümlerin hepsi, `memberIds` verilmezse hiç kimse taşınmaz. */
+/** Var olan şubeden yeni şube. `parts` verilmezse `DEFAULT_COPY_PARTS`, `memberIds` verilmezse hiç kimse taşınmaz. */
 export class CopyBranchDto {
   @Transform(trim) @IsString() @Length(2, 120) name: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(300) address?: string;

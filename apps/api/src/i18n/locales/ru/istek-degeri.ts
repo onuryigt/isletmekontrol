@@ -8,6 +8,7 @@ const dict: Record<string, string> = {
   "Gün sonu siz bakarken değişti. Ekranı yenileyip yeniden deneyin.": "Закрытие дня изменилось, пока вы его просматривали. Обновите экран и попробуйте снова.",
   "Personel seçimi zorunlu": "Выбор сотрудника обязателен",
   "Referans numarası zorunlu": "Справочный номер обязателен",
+  "Çalışma saatlerini taşımak için iki şubeyi de düzenleme yetkisi gerekir.": "Чтобы перенести часы работы, нужно право редактировать оба филиала.",
 };
 
 export default dict;
