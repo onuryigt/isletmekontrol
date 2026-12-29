@@ -860,6 +860,20 @@ describe('ödeme ekranı (POS-5)', () => {
     expect(await within(within(ps).getByRole('list', { name: 'Ödeme geçmişi' })).findByText('İade edildi')).toBeInTheDocument();
   });
 
+  it('cari ödeme tutarı ve son onay güncel avro biriminde kalır', async () => {
+    const srv = payServer({ ops: opsOf({}, true) });
+    renderPos({ ...srv.routes, 'GET /pos/menu/terminal': { ...pkg, terminal: { ...terminal, currency: 'EUR' } } });
+    await addItems(srv, ['Tost']);
+    await userEvent.click(screen.getByRole('button', { name: 'Ödeme ekranı' }));
+    await userEvent.click(within(await payScreen()).getByRole('button', { name: 'Cari hesap ile öde' }));
+    const pick = await screen.findByRole('dialog', { name: /Cariye yaz ·/ });
+    expect(pick).toHaveAccessibleName('Cariye yaz · €60,00');
+    await userEvent.click(await within(pick).findByRole('button', { name: /^Limitli Ltd/ }));
+    const confirm = await screen.findByRole('dialog', { name: 'Cari hesaba yazılsın mı?' });
+    expect(confirm).toHaveTextContent('€60,00');
+    expect(srv.pays()).toHaveLength(0);
+  });
+
   it('cari: limit aşımında 422 mesajı pencerede kalır, "Yetkili onayıyla yaz" sunulur; uygun cariye yazılır', async () => {
     const srv = payServer({ ops: opsOf({}, true) });
     renderPos(srv.routes);

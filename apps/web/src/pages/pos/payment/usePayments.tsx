@@ -132,7 +132,7 @@ type Correction = { currency?: string; cashier?: string; kind: 'restore' | 'void
 type SpecialPayment =
   | { kind: 'unpaid'; ticket: Ticket; method: Method; intent: PayIntent }
   | { kind: 'gift'; cashier: string; ticket: Ticket; method: Method; intent: PayIntent }
-  | { kind: 'account'; ticket: Ticket; method: Method; intent: PayIntent }
+  | { kind: 'account'; currency?: string; ticket: Ticket; method: Method; intent: PayIntent }
   | { kind: 'loyalty'; ticket: Ticket; method: Method; intent: PayIntent }
   | { kind: 'staff'; ticket: Ticket; method: Method };
 type Special =
@@ -377,7 +377,7 @@ export function usePayments(d: PaymentDeps) {
   const staleSpecial = special && 'method' in special && !inFlight && (
     !paymentScopeValid(special.ticket, special.method, d) ||
     (special.kind === 'gift' && (!d.online || queued || d.cashierId !== special.cashier)) ||
-    (special.kind === 'account' && !can.accountsEnabled) ||
+    (special.kind === 'account' && (!can.accountsEnabled || special.currency !== d.currency)) ||
     (special.kind === 'unpaid' && !can.unpaid)
   );
   useEffect(() => {
@@ -571,7 +571,7 @@ export function usePayments(d: PaymentDeps) {
       const hubCash = method.kind === 'CASH' && !!dd.queue?.hubCash;
       const viaQueue = (!!dd.queue?.active || hubCash || recordCard) && !!dd.runPay;
       const checkRate = () => {
-        if (method.kind === 'CASH' && dd.currency !== ref.current.currency) {
+        if ((method.kind === 'CASH' || method.kind === 'ACCOUNT') && dd.currency !== ref.current.currency) {
           throw new ApiError(409, CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
         }
         const f = extra.foreign;
@@ -740,7 +740,7 @@ export function usePayments(d: PaymentDeps) {
       if (!opened) return;
       tried.current = false;
       // İstemci engeli: tutar kalandan fazla olamaz (sunucu da 422 verir).
-      if (intent.amount > amounts.remaining) return ref.current.notify({ severity: 'error', text: `Tutar kalandan fazla olamaz (kalan ${fmtMoney(amounts.remaining)}).` });
+      if (intent.amount > amounts.remaining) return ref.current.notify({ severity: 'error', text: `Tutar kalandan fazla olamaz (kalan ${fmtMoney(amounts.remaining, ref.current.currency)}).` });
       // POS-10b: kuyruk kipinde yalnız nakit (ve ayarla kart "sonra eşle"); hep pencereyle (para üstü / eşleme uyarısı).
       if (ref.current.queue?.active) {
         if (!offlineOk(m)) return ref.current.notify({ severity: 'warning', text: m.kind === 'CASH' && ref.current.queue.cashBlock ? ref.current.queue.cashBlock : `İnternet gerekli: ${m.name} ile ödeme bağlantı gelince alınır. Çevrimdışıyken yalnız nakit alınır.` });
@@ -756,7 +756,7 @@ export function usePayments(d: PaymentDeps) {
           if (!cashier || !ref.current.online) return ref.current.notify({ severity: 'warning', text: CHECK_PAYMENT });
           return setSpecial({ kind: 'gift', cashier, ticket, method: m, intent });
         }
-        if (m.kind === 'ACCOUNT') return setSpecial({ kind: 'account', ticket, method: m, intent });
+        if (m.kind === 'ACCOUNT') return setSpecial({ kind: 'account', currency: ref.current.currency, ticket, method: m, intent });
         if (m.kind === 'STAFF_POINTS') return setSpecial({ kind: 'staff', ticket, method: m });
         if (m.kind === 'LOYALTY') return setSpecial({ kind: 'loyalty', ticket, method: m, intent });
         return;
@@ -1033,13 +1033,14 @@ export function usePayments(d: PaymentDeps) {
   } else if (sp?.kind === 'account') {
     specialLayer = (
       <AccountPicker
+        currency={sp.currency}
         key={JSON.stringify([t?.id, sp.intent])}
         api={d.api}
         amount={sp.intent.amount}
         onClose={() => setSpecial(null)}
         onPick={async (acc, override) => {
           await pay(sp.method, sp.intent, { ...note, partyId: acc.id }, override ? {
-            label: `${acc.name} · ${fmtMoney(sp.intent.amount)}`,
+            label: `${acc.name} · ${fmtMoney(sp.intent.amount, sp.currency)}`,
             request: APPROVAL('ACCOUNT_LIMIT', 'Cari limit aşımı', sp.intent.amount),
           } : undefined);
         }}
@@ -1048,7 +1049,7 @@ export function usePayments(d: PaymentDeps) {
           // Şirket payı ödeme tutarından azsa yalnız şirket payı yazılır; kalan adisyonda açık kalır.
           const intent: PayIntent = payAmount >= sp.intent.amount ? sp.intent : { mode: 'AMOUNT', amount: payAmount };
           await pay(sp.method, intent, { ...note, partyId: r.partyId, employeeCode: code }, override ? {
-            label: `${r.company.title} · ${r.employee.fullName} · ${fmtMoney(payAmount)}`,
+            label: `${r.company.title} · ${r.employee.fullName} · ${fmtMoney(payAmount, sp.currency)}`,
             request: APPROVAL('ACCOUNT_LIMIT', 'Anlaşmalı şirket limit aşımı', payAmount),
           } : undefined);
         }}

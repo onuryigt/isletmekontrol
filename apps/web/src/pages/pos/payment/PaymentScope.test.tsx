@@ -428,3 +428,23 @@ it('kısmi nakitte işlem etiketi, alınan ve kalan aynı işletme birimindedir'
   expect(runPay).toHaveBeenCalledWith(expect.objectContaining({ amount: 2000 }), expect.objectContaining({ label: expect.stringContaining('€20,00') }));
   expect(notify).toHaveBeenCalledWith(expect.objectContaining({ text: '€20,00 alındı · kalan €30,00' }));
 });
+
+it('cari onayı açıkken terminal birimi değişirse tutar yeni birimle yazılmaz', async () => {
+  const method: Method = { id: 'cari', kind: 'ACCOUNT', name: 'Cari' };
+  const run = vi.fn().mockResolvedValue(undefined);
+  const deps = {
+    currency: 'EUR', api: { pickAccounts: async () => ({ items: [{ id: 'a', name: 'Deneme', balance: 0 }] }) },
+    methods: [method], ops: null, can: { accountsEnabled: true }, staff: { name: 'Kasiyer' },
+    server: initial, settings: {}, online: true, busy: false, readOnly: false, payAllowed: true,
+    isDraft: () => false, run, adopt: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(),
+  } as unknown as PaymentDeps;
+  const { rerender } = render(<Pos deps={deps} method={method} />);
+  fireEvent.click(screen.getByText('Öde'));
+  fireEvent.click(await screen.findByRole('button', { name: /^Deneme,/ }));
+  expect(await screen.findByRole('dialog', { name: 'Cari hesaba yazılsın mı?' })).toHaveTextContent('€50,00');
+  run.mockClear();
+  rerender(<Pos deps={{ ...deps, currency: 'USD' }} method={method} />);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(deps.notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning' }));
+  expect(run).not.toHaveBeenCalled();
+});

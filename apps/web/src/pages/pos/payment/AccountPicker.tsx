@@ -47,6 +47,7 @@ export function limitText(a: PosAccount): { text: string; tone: 'ok' | 'warn' | 
 export function AccountPicker({
   api,
   amount,
+  currency,
   onPick,
   onCorporate,
   ticketId,
@@ -54,6 +55,7 @@ export function AccountPicker({
 }: {
   api: PosApi;
   amount: number;
+  currency?: string;
   /** Anlaşmalı şirket çalışanı kodu alanı; verilmezse alan görünmez. */
   onCorporate?(r: CorporateLookup, code: string, payAmount: number, override: boolean): Promise<void>;
   ticketId?: string | null;
@@ -117,7 +119,7 @@ export function AccountPicker({
   return (
     <Dialog open onClose={busy ? undefined : onClose} aria-labelledby={titleId} fullWidth maxWidth="sm">
       <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700 }}>
-        Cariye yaz · {fmtMoney(amount)}
+        Cariye yaz · {fmtMoney(amount, currency)}
       </DialogTitle>
       <DialogContent>
         <Stack direction="row" spacing={1} sx={{ mb: 1.5, mt: 0.5 }}>
@@ -126,7 +128,7 @@ export function AccountPicker({
             Yeni cari
           </Button>
         </Stack>
-        {onCorporate && <CorporateCode api={api} ticketId={ticketId} amount={amount} disabled={!!busy} onPay={onCorporate} />}
+        {onCorporate && <CorporateCode currency={currency} api={api} ticketId={ticketId} amount={amount} disabled={!!busy} onPay={onCorporate} />}
         {creating && <NewAccount api={api} onCreated={(acc) => {
           setCreating(false);
           setRows((r) => [acc, ...(r ?? [])]);
@@ -207,7 +209,7 @@ export function AccountPicker({
           <Stack spacing={1}>
             <Typography variant="h6" sx={{ overflowWrap: 'anywhere' }}>{selection.account.name}</Typography>
             {selection.account.phone && <Typography>{selection.account.phone}</Typography>}
-            <Typography variant="h5" fontWeight={700}>{fmtMoney(amount)}</Typography>
+            <Typography variant="h5" fontWeight={700}>{fmtMoney(amount, currency)}</Typography>
             <Typography>Bu tutar müşterinin hesabına borç olarak yazılacak. Nakit veya kart tahsilatı yapılmayacak.</Typography>
             {selection.override && <Alert severity="warning">Cari limit aşılıyor. Yetkili onayı gerekiyor.</Alert>}
           </Stack>

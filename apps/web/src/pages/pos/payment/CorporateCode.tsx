@@ -48,12 +48,14 @@ export function CorporateCode({
   api,
   ticketId,
   amount,
+  currency,
   disabled,
   onPay,
 }: {
   api: PosApi;
   ticketId?: string | null;
   amount: number;
+  currency?: string;
   disabled?: boolean;
   /** Şirkete yazar; `override`: yetkili onayıyla limit aşımı. Hata fırlatırsa burada gösterilir. */
   onPay(r: CorporateLookup, code: string, payAmount: number, override: boolean): Promise<void>;
@@ -148,12 +150,12 @@ export function CorporateCode({
             <>
               {share < amount && (
                 <Typography variant="body2">
-                  Şirket payı {fmtMoney(share)}; kalan {fmtMoney(amount - share)} çalışandan başka yöntemle alınır.
+                  Şirket payı {fmtMoney(share, currency)}; kalan {fmtMoney(amount - share, currency)} çalışandan başka yöntemle alınır.
                 </Typography>
               )}
               {!found.withinLimits && <Alert severity="warning">Limit aşılıyor; yazarken yetkili onayı istenebilir.</Alert>}
               <Button variant="contained" onClick={() => void pay(false)} disabled={disabled || busy || share <= 0} sx={{ minHeight: 48, alignSelf: 'flex-start' }}>
-                Şirkete yaz · {fmtMoney(share)}
+                Şirkete yaz · {fmtMoney(share, currency)}
               </Button>
             </>
           )}
