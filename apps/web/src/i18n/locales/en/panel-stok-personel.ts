@@ -873,6 +873,8 @@ const dict: Dictionary = {
   'Harcama sınırını yazın.': 'Enter the spending threshold.',
   'Harcaması azalan üye alt kademeye düşebilir.': 'Members who spend less may drop to a lower tier.',
   'Hareket olmayan dönemler tabloda gösterilmez.': 'Periods without activity are not shown in the table.',
+  'Hata {oran}': 'Error {oran}',
+  'Hata oranı': 'Error rate',
   'Hatalı: {n}': 'With errors: {n}',
   'Hatırlatmalar': 'Reminders',
   'Havuzun kaynağı': 'Source of the pool',

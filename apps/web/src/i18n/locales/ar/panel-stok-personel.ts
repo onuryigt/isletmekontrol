@@ -873,6 +873,8 @@ const dict: Dictionary = {
   'Harcama sınırını yazın.': 'اكتب حد الإنفاق.',
   'Harcaması azalan üye alt kademeye düşebilir.': 'قد ينخفض مستوى العضو إذا قلّ إنفاقه.',
   'Hareket olmayan dönemler tabloda gösterilmez.': 'لا تظهر في الجدول الفترات التي لا حركة فيها.',
+  'Hata {oran}': 'خطأ {oran}',
+  'Hata oranı': 'نسبة الخطأ',
   'Hatalı: {n}': 'بها خطأ: {n}',
   'Hatırlatmalar': 'التذكيرات',
   'Havuzun kaynağı': 'مصدر الصندوق',
