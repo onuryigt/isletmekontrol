@@ -228,3 +228,21 @@ it('alçak ekran ve büyük yazı siparişi korur, sonraki misafire taşınmaz',
     expect(screen.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'false');
   }
 });
+
+it('kioskta sepete dönüş adet ve tutarı günceller, sepeti odaklar ve sipariş göndermez', async () => {
+  const { api, bodies } = guest(() => ({ total: 1800, amounts: [1800] }));
+  render(<SalesKiosk api={{ ...(api as object), get: vi.fn().mockResolvedValue(kioskOf({})) } as never} />);
+  await screen.findByText('Siparişe başla');
+  click('Alçak ekran');
+  click('Büyük yazı');
+  click('Siparişe başla');
+  click('Kola · Sepete ekle');
+  const back = await screen.findByRole('button', { name: /Sepeti gör · 1 ürün · ₺18,00/ });
+  fireEvent.click(back);
+  expect(screen.getByRole('heading', { name: 'Sepet · 1 ürün' })).toHaveFocus();
+  click('Kola artır');
+  expect(await screen.findByRole('button', { name: /Sepeti gör · 2 ürün · ₺18,00/ })).toBeVisible();
+  click('Temizle');
+  expect(screen.queryByRole('button', { name: /Sepeti gör/ })).toBeNull();
+  expect(bodies('/order')).toHaveLength(0);
+});
