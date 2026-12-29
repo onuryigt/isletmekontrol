@@ -17,3 +17,6 @@ export function resolveApiBase(envUrl: string | undefined = process.env.EXPO_PUB
 }
 
 export const API_BASE = resolveApiBase();
+
+/** Kurulu uygulamanın sürümü; yönetici, personelin bağlı cihazlarında görür. */
+export const APP_VERSION = Constants.expoConfig?.version;
