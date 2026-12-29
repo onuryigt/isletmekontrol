@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import './kioskAccess.css';
 import { API_BASE } from '../../../config';
 import { fmtMoney } from '../../../lib/format';
 import { GuestMenu, type Menu } from './MobileMenu';
@@ -25,6 +26,8 @@ export function kioskReel(data: (Menu & { kioskSlides?: KioskSlide[] }) | undefi
 
 function KioskSession({ api, reset }: { api: Client; reset: () => void }) {
   const { data, error, refresh } = useRead<Menu & { kioskSlides?: KioskSlide[] }>(api, '');
+  const [low, setLow] = useState(false);
+  const [large, setLarge] = useState(false);
   const [active, start] = useState(false);
   const [slide, next] = useState(0);
   const reel = kioskReel(data);
@@ -53,21 +56,29 @@ function KioskSession({ api, reset }: { api: Client; reset: () => void }) {
       window.removeEventListener('keydown', touch);
     };
   }, [active, reset, idleMs]);
-  if (active && data) return <GuestMenu menu={data} api={api} reset={reset} />;
+
   const cover = data?.style.cover;
-  return <main className="p7 full kiosk">
-    {current?.kind === 'VIDEO' && current.url ? <video key={current.id} src={API_BASE + current.url} autoPlay muted playsInline loop aria-label={current.title ?? 'Kiosk videosu'} />
-      : current?.kind === 'PRODUCT' && current.product ? <figure key={current.id} className="kiosk-product" aria-label={current.title ?? current.product.name}>
-        {current.product.imageUrl && <img src={API_BASE + current.product.imageUrl} alt="" />}
-        <figcaption><strong>{current.title || current.product.name}</strong> <span>{fmtMoney(current.product.price)}</span></figcaption>
-      </figure>
-      : (current?.url || cover) ? <img key={current?.id ?? 'cover'} src={API_BASE + (current?.url || cover)} alt={current?.title ?? ''} /> : null}
-    <div className="card stack">
-      <h1>{data?.name ?? 'Kiosk'}</h1>
-      {error ? <p role="alert">{error} <button onClick={refresh}>Yenile</button></p>
-        : !data ? 'Menü hazırlanıyor…' : data.kioskSettings?.outOfService ? 'Hizmet dışı. Siparişinizi kasadan verebilirsiniz.'
-          : !data.open ? 'Mutfak şu an kapalı.'
-          : <button className="go" onClick={() => start(true)}>Siparişe başla</button>}
+  return <div className="sales-kiosk" data-low={low} data-large={large}>
+    <div className="p7 kiosk-tools" role="group" aria-label="Ekran görünümü">
+      <button aria-pressed={low} onClick={() => setLow(v => !v)}>Alçak ekran</button>
+      <button aria-pressed={large} onClick={() => setLarge(v => !v)}>Büyük yazı</button>
     </div>
-  </main>;
+    <div className="kiosk-viewport" key={active ? 'order' : 'welcome'}>
+      {active && data ? <GuestMenu menu={data} api={api} reset={reset} /> : <main className="p7 full kiosk">
+          {current?.kind === 'VIDEO' && current.url ? <video key={current.id} src={API_BASE + current.url} autoPlay muted playsInline loop aria-label={current.title ?? 'Kiosk videosu'} />
+            : current?.kind === 'PRODUCT' && current.product ? <figure key={current.id} className="kiosk-product" aria-label={current.title ?? current.product.name}>
+              {current.product.imageUrl && <img src={API_BASE + current.product.imageUrl} alt="" />}
+              <figcaption><strong>{current.title || current.product.name}</strong> <span>{fmtMoney(current.product.price)}</span></figcaption>
+            </figure>
+            : (current?.url || cover) ? <img key={current?.id ?? 'cover'} src={API_BASE + (current?.url || cover)} alt={current?.title ?? ''} /> : null}
+          <div className="card stack">
+            <h1>{data?.name ?? 'Kiosk'}</h1>
+            {error ? <p role="alert">{error} <button onClick={refresh}>Yenile</button></p>
+              : !data ? 'Menü hazırlanıyor…' : data.kioskSettings?.outOfService ? 'Hizmet dışı. Siparişinizi kasadan verebilirsiniz.'
+                : !data.open ? 'Mutfak şu an kapalı.'
+                : <button className="go" onClick={() => start(true)}>Siparişe başla</button>}
+          </div>
+      </main>}
+    </div>
+  </div>;
 }
