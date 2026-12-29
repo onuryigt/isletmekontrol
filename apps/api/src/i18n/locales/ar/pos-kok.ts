@@ -1184,6 +1184,8 @@ const sozluk: Record<string, string> = {
   "Sıralamada bu işletmeye ait olmayan alan var.": "يحتوي الترتيب على حقل لا ينتمي إلى هذه المنشأة.",
   "Adisyon başka bir kasada taşınmış; masası değiştirilmedi.": "نُقل الطلب من صندوق آخر؛ لم تتغير طاولته.",
   "Kesintide masa taşıma açık/kapalı olmalı.": "يجب أن يكون نقل الطاولة أثناء الانقطاع مفعّلاً أو معطّلاً.",
+  "İndirim tutardan büyük olamaz.": "لا يمكن أن يتجاوز الخصم المبلغ.",
+  "Borcun tamamı silinecekse not yazın.": "اكتب ملاحظة لإسقاط الدين بالكامل.",
 };
 
 export default sozluk;
