@@ -42,6 +42,7 @@ import { useSession } from '../../lib/session';
 import { parseTl } from './WageDialog';
 import { SalesTargetsTransfer } from './SalesTargetsTransfer';
 import { writeMoney } from '../../lib/numberInput';
+import { moneyUnit } from '../../lib/printRender/money-unit';
 import { t as translate, tx } from '../../i18n';
 
 export const WEEKDAYS = [tx('Pazartesi'), tx('Salı'), tx('Çarşamba'), tx('Perşembe'), tx('Cuma'), tx('Cumartesi'), tx('Pazar')];
@@ -68,10 +69,10 @@ export function parseDailyAmounts(values: string[]): number[] | null {
 }
 
 /** Hedef özeti: hepsi aynıysa "Her gün 10.000 TL", değilse hafta toplamı. */
-export function targetSummary(amounts: number[]): string {
+export function targetSummary(amounts: number[], currency?: string): string {
   const set = new Set(amounts);
-  if (set.size === 1) return amounts[0] ? translate('Her gün {tutar}', { tutar: fmtMoney(amounts[0]) }) : translate('Hedef yok');
-  return translate('Haftalık {fmtMoney}', { fmtMoney: fmtMoney(amounts.reduce((a, b) => a + b, 0)) });
+  if (set.size === 1) return amounts[0] ? translate('Her gün {tutar}', { tutar: fmtMoney(amounts[0], currency) }) : translate('Hedef yok');
+  return translate('Haftalık {fmtMoney}', { fmtMoney: fmtMoney(amounts.reduce((a, b) => a + b, 0), currency) });
 }
 
 const hourLabel = (h: number) => `${String(h).padStart(2, '0')}:00`;
@@ -101,6 +102,7 @@ const ALERT_LABEL: Record<SalesAlertKind, string> = { BEHIND_TARGET: tx('Hedefin
 
 function TargetDialog({ row, onClose }: { row: BranchSalesTarget; onClose(): void }) {
   const t = row.target;
+  const birim = moneyUnit(row.currency);
   const [amounts, setAmounts] = useState<string[]>(() => (t ? t.dailyAmounts.map((v) => writeMoney(v)) : Array(7).fill('')));
   const [alertEnabled, setAlertEnabled] = useState(t?.alertEnabled ?? true);
   const [threshold, setThreshold] = useState(String(t?.alertThresholdPct ?? 100));
@@ -140,7 +142,7 @@ function TargetDialog({ row, onClose }: { row: BranchSalesTarget; onClose(): voi
     e.preventDefault();
     setFormError(null);
     const parsed = parseDailyAmounts(amounts);
-    if (!parsed) return setFormError(translate('Tutarları TL olarak girin, en fazla iki kuruş hanesi. Hedef olmayan günü boş bırakın.'));
+    if (!parsed) return setFormError(translate('Tutarları {birim} olarak girin, en fazla iki ondalık hane. Hedef olmayan günü boş bırakın.', { birim }));
     if (parsed.every((v) => v === 0)) return setFormError(translate('En az bir gün için hedef girin.'));
     const pct = Number(threshold);
     if (!Number.isInteger(pct) || pct < 1 || pct > 100) return setFormError(translate('Bildirim eşiği 1 ile 100 arasında olmalı.'));
@@ -167,7 +169,7 @@ function TargetDialog({ row, onClose }: { row: BranchSalesTarget; onClose(): voi
             {WEEKDAYS.map((d, i) => (
               <Grid key={d} size={{ xs: 6, sm: 4 }}>
                 <TextField
-                  label={translate('{gun} (TL)', { gun: translate(d) })}
+                  label={translate('{gun} ({birim})', { gun: translate(d), birim })}
                   value={amounts[i]}
                   onChange={(e) => setAmounts((a) => a.map((v, j) => (j === i ? e.target.value : v)))}
                   inputMode="decimal"
@@ -304,7 +306,7 @@ export function SalesTargets() {
     <Box component="section" aria-label={translate('Ciro hedefleri')} sx={{ mt: 3 }}>
       <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={1} sx={{ mb: 1 }}>
         <Typography variant="h6">{translate('Ciro hedefleri')}</Typography>
-        <SalesTargetsTransfer canManage={rows.some((r) => r.canManage)} />
+        <SalesTargetsTransfer canManage={rows.some((r) => r.canManage)} targets={rows} />
       </Stack>
       <ErrorAlert error={q.error} />
       <TableContainer component={Card}>
@@ -322,7 +324,7 @@ export function SalesTargets() {
               <TableRow key={r.branchId}>
                 <TableCell>{multiBusiness ? `${r.businessName} · ${r.branchName}` : r.branchName}</TableCell>
                 <TableCell>
-                  {r.target ? targetSummary(r.target.dailyAmounts) : '–'}
+                  {r.target ? targetSummary(r.target.dailyAmounts, r.currency) : '–'}
                   {r.target && !r.target.alertEnabled && (
                     <Typography variant="caption" color="text.secondary" component="div">
                       {translate('Bildirim kapalı')}
@@ -342,7 +344,7 @@ export function SalesTargets() {
                 <TableCell>
                   <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
                     {r.recent.map((x) => (
-                      <Tooltip key={x.day} title={`${fmtDate(x.day)}: ${fmtMoney(x.net)} / ${fmtMoney(x.target)}`}>
+                      <Tooltip key={x.day} title={`${fmtDate(x.day)}: ${fmtMoney(x.net, r.currency)} / ${fmtMoney(x.target, r.currency)}`}>
                         <Chip size="small" variant="outlined" color={STATUS[x.status].color} label={x.status === 'NO_DATA' ? translate(STATUS.NO_DATA.label) : `%${fmtNumber(x.achievement)}`} />
                       </Tooltip>
                     ))}

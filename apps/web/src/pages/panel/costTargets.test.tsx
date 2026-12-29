@@ -173,6 +173,22 @@ describe('ciro hedefleri', () => {
     });
   });
 
+  it('hedef şubenin para biriminde gösterilir ve girilir', async () => {
+    const saved = { dailyAmounts: Array(7).fill(500_000), alertEnabled: true, alertThresholdPct: 90, checkHour: 9, openHour: 9, closeHour: 23, intradayEnabled: false, intradayThresholdPct: 80, intradayFromHour: 13, noSalesMinutes: 0, updatedAt: '' };
+    renderApp('/panel/satislar', {
+      ...signedIn,
+      routes: { ...signedInRoutes(ownerAccess()), 'GET /sales/summary': summary, 'GET /sales-targets': [target({ currency: 'EUR', target: saved })] },
+    });
+    const table = await screen.findByRole('table', { name: 'Ciro hedefleri' });
+    expect(within(table).getByText('Her gün €5.000,00')).toBeInTheDocument();
+    await userEvent.click(within(table).getByRole('button', { name: 'Düzenle' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByLabelText('Pazartesi (EUR)')).toHaveValue('5.000');
+    await userEvent.type(dialog.getByLabelText('Pazar (EUR)'), 'abc');
+    await userEvent.click(dialog.getByRole('button', { name: 'Kaydet' }));
+    expect(dialog.getByText(/EUR olarak girin/)).toBeInTheDocument();
+  });
+
   it('gün içi uyarıları ayarlar ve son uyarıları gösterir', async () => {
     const saved = { dailyAmounts: Array(7).fill(500_000), alertEnabled: true, alertThresholdPct: 90, checkHour: 9, openHour: 9, closeHour: 23, intradayEnabled: false, intradayThresholdPct: 80, intradayFromHour: 13, noSalesMinutes: 0, updatedAt: '' };
     const { api } = renderApp('/panel/satislar', {

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
-import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
+import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -131,6 +131,99 @@ describe('Toplu fatura okuma', () => {
     await userEvent.click(screen.getByRole('option', { name: 'Stoğa işleme' }));
     await waitFor(() => expect(api.find('POST', `${BASE}/items/${ITEM}/warehouse`)).toHaveLength(1));
     expect(api.find('POST', `${BASE}/items/${ITEM}/warehouse`)[0].body).toEqual({ warehouseId: null });
+  });
+
+  it('vergi numarası olmayan belgede adı tutan tedarikçi seçili gelir; başkası seçilince onun eşleşmeleri görünür', async () => {
+    const line = (productName: string | null) => [{ ...detail.lines[0], match: productName ? { productId: 'p1', productName, unitName: 'kg', multiplier: 1 } : null }];
+    const party = (id: string, name: string) => ({ id, name, isSupplier: true, archived: false });
+    const open = async (routesOver: Record<string, unknown>) => {
+      const r = renderApp(`/panel/finans/toplu-fatura-okuma?parti=${BATCH}`, {
+        ...signedIn,
+        routes: routes({
+          [`GET ${BASE}/items/${ITEM}`]: (req: FakeRequest) => ({ ...detail, suggestedSupplier: { id: 's1', name: 'Manav Ali' }, lines: line(req.query.get('partyId') === 's2' ? 'Pembe domates' : 'Salkım domates') }),
+          'GET /finance/parties': { items: [party('s1', 'Manav Ali'), party('s2', 'Hal Pazarı')], truncated: false, partialScope: false, cities: [], totals: { count: 2, payable: 0, receivable: 0, overduePayable: 0, overdueReceivable: 0 }, canCreate: true },
+          [`POST ${BASE}/items/${ITEM}/confirm`]: { invoiceId: 'inv1' },
+          ...routesOver,
+        }),
+      });
+      await userEvent.click(await screen.findByRole('button', { name: 'Eşleşmeleri onayla' }));
+      return { ...r, dialog: within(await screen.findByRole('dialog')) };
+    };
+    const { api, dialog } = await open({});
+    expect(await dialog.findByRole('radio', { name: 'Manav Ali (belgedeki adla aynı)' })).toBeChecked();
+    expect(dialog.getByText('Salkım domates')).toBeInTheDocument();
+    // Seçim yapılmadan önerilenin eşleşmesi başka tedarikçininmiş gibi durmaz.
+    await userEvent.click(dialog.getByRole('radio', { name: 'Tedarikçi seç' }));
+    expect(dialog.queryByText('Salkım domates')).toBeNull();
+    expect(dialog.getByText('Tedarikçiye göre belirlenir')).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Onayla ve taslak fatura aç' })).toBeDisabled();
+    await userEvent.click(dialog.getByRole('combobox', { name: /^Tedarikçi/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Hal Pazarı' }));
+    expect(await dialog.findByText('Pembe domates')).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('radio', { name: /belgedeki adla aynı/ }));
+    expect(dialog.getByText('Salkım domates')).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Onayla ve taslak fatura aç' }));
+    await waitFor(() => expect(api.find('POST', `${BASE}/items/${ITEM}/confirm`)).toHaveLength(1));
+    expect(api.find('POST', `${BASE}/items/${ITEM}/confirm`)[0].body).toMatchObject({ partyId: 's1' });
+  });
+
+  describe('seçilen tedarikçinin eşleşmeleri görünmeden', () => {
+    const party = { id: 's2', name: 'Hal Pazarı', isSupplier: true, archived: false };
+    const pick = async (forChosen: () => unknown) => {
+      const { api } = renderApp(`/panel/finans/toplu-fatura-okuma?parti=${BATCH}`, {
+        ...signedIn,
+        routes: routes({
+          [`GET ${BASE}/items/${ITEM}`]: (r: FakeRequest) => (r.query.get('partyId') ? forChosen() : { ...detail, suggestedSupplier: { id: 's1', name: 'Manav Ali' } }),
+          'GET /finance/parties': { items: [party], truncated: false, partialScope: false, cities: [], totals: { count: 1, payable: 0, receivable: 0, overduePayable: 0, overdueReceivable: 0 }, canCreate: true },
+          [`POST ${BASE}/items/${ITEM}/confirm`]: { invoiceId: 'inv1' },
+        }),
+      });
+      await userEvent.click(await screen.findByRole('button', { name: 'Eşleşmeleri onayla' }));
+      const dialog = within(await screen.findByRole('dialog'));
+      await userEvent.click(await dialog.findByRole('radio', { name: 'Tedarikçi seç' }));
+      await userEvent.click(dialog.getByRole('combobox', { name: /^Tedarikçi/ }));
+      await userEvent.click(await screen.findByRole('option', { name: 'Hal Pazarı' }));
+      return { api, dialog, send: dialog.getByRole('button', { name: 'Onayla ve taslak fatura aç' }), accept: dialog.getByRole('checkbox', { name: 'Önerilen stok kartlarını da kabul et' }) };
+    };
+
+    it('yanıt beklenirken onaylanamaz, gelince onaylanır', async () => {
+      let open!: () => void;
+      const gate = new Promise<void>((done) => { open = done; });
+      const { api, send, accept } = await pick(() => gate.then(() => detail));
+      expect(send).toBeDisabled();
+      expect(accept).not.toBeChecked();
+      open();
+      await waitFor(() => expect(send).toBeEnabled());
+      expect(accept).toBeChecked();
+      await userEvent.click(send);
+      await waitFor(() => expect(api.find('POST', `${BASE}/items/${ITEM}/confirm`)).toHaveLength(1));
+      expect(api.find('POST', `${BASE}/items/${ITEM}/confirm`)[0].body).toMatchObject({ partyId: 's2', acceptSuggestions: true });
+    });
+
+    it('istek hata verirse öneriler kabul edilmeden aktarılır', async () => {
+      const { api, send, accept } = await pick(() => reply(500, { statusCode: 500, message: 'Sunucu hatası' }));
+      await waitFor(() => expect(send).toBeEnabled(), { timeout: 8000 });
+      expect(accept).not.toBeChecked();
+      expect(accept).toBeDisabled();
+      await userEvent.click(send);
+      await waitFor(() => expect(api.find('POST', `${BASE}/items/${ITEM}/confirm`)).toHaveLength(1));
+      expect(api.find('POST', `${BASE}/items/${ITEM}/confirm`)[0].body).toMatchObject({ partyId: 's2', acceptSuggestions: false });
+    });
+  });
+
+  it('eski sunucuda öneri yoktur, seçilen tedarikçi için yeniden sorulmaz', async () => {
+    const { api } = renderApp(`/panel/finans/toplu-fatura-okuma?parti=${BATCH}`, {
+      ...signedIn,
+      routes: routes({ 'GET /finance/parties': { items: [{ id: 's2', name: 'Hal Pazarı', isSupplier: true, archived: false }], truncated: false, partialScope: false, cities: [], totals: { count: 1, payable: 0, receivable: 0, overduePayable: 0, overdueReceivable: 0 }, canCreate: true } }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Eşleşmeleri onayla' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByRole('radio', { name: 'Tedarikçi seç' })).toBeChecked();
+    expect(dialog.queryByText(/belgedeki adla aynı/)).toBeNull();
+    await userEvent.click(dialog.getByRole('combobox', { name: /^Tedarikçi/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Hal Pazarı' }));
+    expect(dialog.getByRole('button', { name: 'Onayla ve taslak fatura aç' })).toBeEnabled();
+    expect(api.find('GET', `${BASE}/items/${ITEM}`)).toHaveLength(1);
   });
 
   it('PDF tarayıcının görüntüleyicisinde önizlenir', async () => {

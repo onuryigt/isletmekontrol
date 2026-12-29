@@ -203,6 +203,33 @@ describe('personel indirimi aylık limiti', () => {
     expect(limitNote({ monthlyLimit: 100_000, monthUsed: 100_000, monthLeft: 0, monthLevel: 'FULL' }).level).toBe('full');
   });
 
+  it('aylık sınır İngilizce arayüzde de geçerli kalır ve değiştirilir', async () => {
+    const user = userEvent.setup();
+    const a = ownerAccess();
+    const access = { ...a, permissions: { ...a.permissions, POS_MANAGE: 'ACCOUNT', POS_SELL: 'ACCOUNT' }, modules: { POS: true } } as MyAccess;
+    const { api } = renderApp('/panel/satis-ekrani/personel-indirimleri', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(access),
+        'GET /me/branches': [{ id: BRANCH_ID, name: 'Kadıköy', businessId: BUSINESS_ID, businessName: 'Yılmaz Kafe' }],
+        'GET /pos-admin/staff-points/wallets': { today: '2026-12-13', items: [{ membershipId: MEMBER, name: 'Deniz Kaya', balance: 120, dailyPoints: 50, usedToday: 0, monthlyLimit: 150_000, monthUsed: 0, monthLeft: 150_000, monthPct: 0, monthLevel: 'OK' }] },
+        [`PUT /pos-admin/staff-points/wallets/${MEMBER}`]: { ok: true },
+      },
+    });
+    await screen.findByRole('table', { name: 'Personel puanları' });
+    await act(() => setLanguage('en', { remember: false }));
+    const box = await screen.findByDisplayValue('1.500');
+    await user.click(box);
+    await user.tab();
+    expect(box).toBeValid();
+    expect(api.find('PUT', `/pos-admin/staff-points/wallets/${MEMBER}`)).toHaveLength(0);
+    await user.clear(box);
+    await user.type(box, '1.750');
+    await user.tab();
+    await waitFor(() => expect(api.find('PUT', `/pos-admin/staff-points/wallets/${MEMBER}`)).toHaveLength(1));
+    expect(api.find('PUT', `/pos-admin/staff-points/wallets/${MEMBER}`)[0].body).toMatchObject({ monthlyLimit: 1750 });
+  });
+
   it('cüzdan satırında aylık limit girilir, dolunca uyarı görünür', async () => {
     const user = userEvent.setup();
     const a = ownerAccess();

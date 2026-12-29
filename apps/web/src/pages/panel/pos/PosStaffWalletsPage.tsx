@@ -17,7 +17,7 @@ import { useAccess } from '../../../lib/session';
 import { POS_PATHS } from '../../../lib/posPanel';
 import { dailyLeft, pointsOf, spendable, STAFF_POINTS_INVALIDATE, type StaffPointItem, type StaffWallet, useStaffPointItems, useStaffWallets } from '../../../lib/posPayments';
 import { useAccountMutation } from '../../../lib/queries';
-import { readMoney } from '../../../lib/numberInput';
+import { readMoney, writeMoney } from '../../../lib/numberInput';
 import { BusinessPicker, NoUnits, usePosBusiness } from './common';
 import { t as translate, currentLocale } from '../../../i18n';
 import { mark, richText } from './richText';
@@ -209,7 +209,7 @@ export function limitNote(w: Pick<StaffWallet, 'monthlyLimit' | 'monthUsed' | 'm
 }
 
 function MonthlyLimitField({ businessId, w }: { businessId: string; w: StaffWallet }) {
-  const shown = w.monthlyLimit ? (w.monthlyLimit / 100).toLocaleString(currentLocale(), { maximumFractionDigits: 2 }) : '';
+  const shown = writeMoney(w.monthlyLimit ?? null);
   const [text, setText] = useState(shown);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => setText(shown), [shown]);
