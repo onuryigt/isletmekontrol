@@ -1,3 +1,4 @@
+import { useOfflineOptional } from './offline/OfflineContext';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -48,6 +49,7 @@ export function WasteDialog(props: Props) {
 }
 
 function EntryDialog({ refund = false, onSearch, scope, api, settings, online, onFatal, onClose }: Props) {
+  const rt = useOfflineOptional()?.rt;
   const { t } = useLanguage();
   const key = (refund ? 'pos:loose-refund:' : 'pos:waste:') + scope;
   const [amountText, setAmount] = useState('');
@@ -77,6 +79,10 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
     return () => { active.current = false; };
   }, []);
   const [notice, notify] = useState('');
+  // Önceden kaydedilen iadede yöntem menüden kalkmış olabilir.
+  useEffect(() => {
+    if (refund && notice) void rt?.refreshDrawer();
+  }, [refund, notice, rt]);
   const [confirmUndo, setUndo] = useState<string>();
   useEffect(() => {
     if (!online) return;

@@ -3,6 +3,7 @@
  * ister): liste (ad, telefon, bakiye, limit), arama, detay (hareketler) ve
  * tahsilat (nakit, kart, EFT, hesaba ödeme, diğer). ⋮ menüsünden açılır.
  */
+import { useOfflineOptional } from '../offline/OfflineContext';
 import { ApiError } from '../../../api/client';
 import { RegisterTextField } from '../RegisterTextField';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
@@ -194,6 +195,12 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<CollectionNotice | null>(null);
+  const rt = useOfflineOptional()?.rt;
+  // Önceki tahsilatın sonucu her sunucuda yöntem içermiyor. Yalnız sonuç
+  // bildiriminde kasayı oku, form açılışında veya belirsiz yanıtta değil.
+  useEffect(() => {
+    if (notice) void rt?.refreshDrawer();
+  }, [notice, rt]);
 
   const [advanceApproved, setAdvanceApproved] = useState(false);
   // null: en eski borçtan otomatik dağıt. []: seçim bekle, asla otomatiğe düşme.

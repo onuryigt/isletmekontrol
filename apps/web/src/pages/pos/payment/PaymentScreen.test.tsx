@@ -498,6 +498,7 @@ describe('ödeme ekranı (POS-5)', () => {
 
   it('kısmi nakit: alınan kalan tutardan azsa "kalan X kalacak" uyarısı; ödeme sonrası panelde ödenen ve kalan', async () => {
     const srv = payServer();
+    srv.routes['GET /pos/drawers/status'] = () => ({ open: true, cashLimit: { over: srv.pays().length > 0 } });
     renderPos(srv.routes);
     await addItems(srv, ['Tost', 'Çay']);
     expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺75,00');
@@ -514,6 +515,8 @@ describe('ödeme ekranı (POS-5)', () => {
     expect(await screen.findByLabelText('Kalan')).toHaveTextContent('Kalan ₺25,00');
     expect(screen.getByLabelText('Ödenen')).toHaveTextContent('₺50,00');
     expect(screen.getByText('₺50,00 alındı · kalan ₺25,00')).toBeInTheDocument();
+
+    expect(await screen.findByText(/Kasada nakit birikti/)).toBeVisible();
 
     // Kalanın tamamı: Nakit → Enter (iki dokunuş) adisyonu kapatır.
     await userEvent.click(await screen.findByRole('button', { name: 'Nakit ile öde' }));
