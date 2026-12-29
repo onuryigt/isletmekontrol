@@ -80,6 +80,7 @@ export interface PaymentDeps {
   server: Ticket | null;
   methods: Method[];
   shortcutCatalog?: Method[];
+  discountMenu?: import('../categoryDiscount').DiscountMenu | null;
   methodNotice?: string;
   settings: Partial<PosSettingsValues> | null | undefined;
   ops: TerminalOps | null;
