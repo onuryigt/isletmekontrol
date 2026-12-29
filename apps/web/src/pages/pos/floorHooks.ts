@@ -66,24 +66,32 @@ export function useTerminalSettings(api: PosApi, initial: TerminalSettings | und
   const fatalRef = useRef(onFatal);
   fatalRef.current = onFatal;
   const rt = useOfflineOptional()?.rt;
-  const refresh = useCallback(async () => {
-    try {
-      const next = await api.settings();
-      if (next && typeof next === 'object' && next.settings) {
-        setCfg(next);
-        void rt?.snapshots.save('settings', next); // POS-10a: çevrimdışı açılış için
-      }
-    } catch (err) {
-      fatalRef.current(err);
-    }
-  }, [api, rt]);
   useEffect(() => {
     if (!enabled) return;
+    let active = true;
+    let generation = 0;
+    const refresh = async () => {
+      // Yeniden bağlantı veya ayar olayı, önceki okumayı geçersiz kılar.
+      const request = ++generation;
+      try {
+        const next = await api.settings();
+        if (active && request === generation && next && typeof next === 'object' && next.settings) {
+          setCfg(next);
+          void rt?.snapshots.save('settings', next); // POS-10a: çevrimdışı açılış için
+        }
+      } catch (err) {
+        if (active) fatalRef.current(err);
+      }
+    };
     void refresh();
-    return live.subscribe((e) => {
+    const unsubscribe = live.subscribe((e) => {
       if (e.type === 'settings' || e.type === 'reconnected') void refresh();
     });
-  }, [enabled, refresh, live]);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [enabled, api, rt, live]);
   return cfg;
 }
 
