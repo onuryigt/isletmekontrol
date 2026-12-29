@@ -5,6 +5,7 @@ import { errorText } from '../../components/common';
 import { fmtMoney } from '../../lib/format';
 import { validateTaxId } from '../../lib/taxId';
 import type { PosApi } from './posApi';
+import { errorCode } from '../../lib/posTicketOps';
 import { answerLost } from '../../lib/safePost';
 import type { LiveHub } from './floorHooks';
 import { PosShellContext, usePosShell } from './PosShell';
@@ -176,7 +177,7 @@ export function BuyerForm({ id, open, offices, post, done, onUncertain, onIssuin
         setNotice(t('Alıcı kaydedildi. Belge oluşturulmadı.', 'Recipient saved without issuing a document.'));
       }
     } catch (e) {
-      if (kind && onUncertain && answerLost(e)) onUncertain(e);
+      if (kind && onUncertain && (answerLost(e) || errorCode(e) === 'POS_DOCUMENT_BUYER')) onUncertain(e);
       else setError(errorText(e));
     } finally { if (kind) onIssuing?.(false); setBusy(false); }
   };
@@ -254,6 +255,7 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
   const {t} = useLanguage();
   const [show,setShow] = useState(false);
   const [data,setData] = useState<Detail>();
+  const [buyerConflict, setBuyerConflict] = useState<{ticketId:string; addition:boolean; message:string}>();
   const [uncertain,setUncertain] = useState('');
   const [readError,setReadError] = useState('');
   const [issuing, setIssuing] = useState(false);
@@ -273,6 +275,8 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
     void api.get<Detail>(id).then(r => {
       if (!active) return;
       setData(r);
+      setBuyerConflict(old => old && r.documents.some(row => row.ticketId === old.ticketId && row.status === 'VOID' &&
+        (old.addition ? row.kind === 'ADDITION' : row.kind === 'ARCHIVE' || row.kind === 'INVOICE')) ? undefined : old);
       setIssued(old => old && r.documents.some(row => row.id === old.id && row.status === 'VOID') ? undefined : old);
     }, e => { if (active) setReadError(errorText(e)); });
     return ()=>{active=false;};
@@ -287,6 +291,7 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
     ? [...rows.filter(row => row.id !== issued.id), issued] : rows;
   const hasDocument = documents.some(row => row.ticketId === id && row.status === 'OK' &&
     (open ? row.kind === 'ADDITION' : row.kind === 'INVOICE' || row.kind === 'ARCHIVE'));
+  const conflict = buyerConflict?.ticketId === id && buyerConflict.addition === open ? buyerConflict.message : '';
   const state = data?.state;
   const tsm = beat?.protocol === 'TSM';
   const reload = () => {setTick(n=>n+1);ctx.refresh();};
@@ -312,6 +317,8 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
           : <Alert severity="info">{t('Deneme · Resmi belge düzenlenmez.','Test · No official document.')}</Alert>}
         {error && <Alert severity="error" action={retry && <Button onClick={()=>void act(retry)}>{t('Yeniden dene','Retry')}</Button>}>{error}</Alert>}
         {notice && <Alert severity="success">{notice}</Alert>}
+        {conflict && !readError && <Alert severity="warning" action={data && !hasDocument
+          ? <Button onClick={reload}>{t('Yenile','Refresh')}</Button> : undefined}>{conflict}</Alert>}
         {uncertain && !hasDocument && !readError && <Alert severity="warning">{uncertain}</Alert>}
         {readError && <Alert severity="error" action={<Button onClick={reload}>{t('Yenile','Refresh')}</Button>}>{readError}</Alert>}
         {!data && !readError && <Typography role="status">{t('Yükleniyor…','Loading…')}</Typography>}
@@ -348,12 +355,17 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
           </>}
           <DocumentList rows={documents}/>
           {documents.length>0 && button('PRINT',t('Fişi yazdır','Print receipt'))}
-          {!hasDocument && <BuyerForm key={id} id={id} open={open} post={api.post} offices={data.offices}
+          {!hasDocument && !conflict && <BuyerForm key={id} id={id} open={open} post={api.post} offices={data.offices}
             buyers={data.buyers ?? (data.buyer ? [data.buyer] : [])}
             onIssuing={setIssuing}
             onUncertain={e => {
               // Yanıt gelmese de belge düzenlenmiş olabilir. Yeni alıcıya geçmeden önce yalnızca oku.
-              setData(undefined); setRetry(undefined); setNotice(''); setError(''); setUncertain(errorText(e)); reload();
+              setData(undefined); setRetry(undefined); setNotice(''); setError('');
+              if (errorCode(e) === 'POS_DOCUMENT_BUYER') {
+                setUncertain('');
+                setBuyerConflict({ ticketId: id, addition: open, message: errorText(e) });
+              } else setUncertain(errorText(e));
+              reload();
             }}
             done={doc => {
               setUncertain('');

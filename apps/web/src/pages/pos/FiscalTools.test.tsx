@@ -363,3 +363,20 @@ it('alıcı sorgusu kesilince aynı alıcıyı yeniden yazmadan yalnız sorguyu 
   expect(lookup.mock.calls).toEqual([[company.taxId], [company.taxId]]);
   expect(post.mock.calls.some(([path]) => path === 'buyer/save' || path.startsWith('document/'))).toBe(false);
 });
+
+it('belge başka alıcıya kesildiyse eski listeyle ikinci belge sunmaz, yalnız kaydı okur', async () => {
+  const { post, get } = openBuyer({ buyers: [company] });
+  fireEvent.click(await screen.findByRole('button', { name: /Deneme Lokantası/ }));
+  await screen.findByDisplayValue(company.title);
+  post.mockRejectedValueOnce(new ApiError(409, 'Belge başka alıcıya kesilmiş.', 'POS_DOCUMENT_BUYER'));
+  get.mockResolvedValueOnce({ documents: [], offices, buyers: [company] });
+  get.mockResolvedValueOnce({ documents: [doc], offices });
+  fireEvent.click(screen.getByRole('button', { name: 'e-Arşiv' }));
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+  expect(screen.queryByLabelText('VKN / TCKN')).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: 'Yenile' }));
+  expect(await screen.findByText(/D-1/)).toBeVisible();
+  expect(screen.getByText('Belge başka alıcıya kesilmiş.')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'e-Arşiv' })).toBeNull();
+  expect(post.mock.calls.filter(([path]) => path === 'document/t')).toHaveLength(1);
+});
