@@ -1102,3 +1102,22 @@ it.each(['adisyon', 'kategori', 'kampanya'])('servissiz satışta eski toplamla 
   fireEvent.click(await screen.findByRole('button', { name: /Nakit/ }));
   expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '45,00');
 });
+
+it('tam dökümde uygulanmış tarifenin bedeli sıfırlanırsa elle ve F8 ile eksik tahsilat açılmaz', async () => {
+  const { run, update, runPay } = await beforePayment({ type: 'SERVICE_CHARGE', action: 'APPLY' });
+  const wrong = { ...withService, version: 6, total: 5000, subtotal: 5000, discountTotal: 0, promoTotal: 0,
+    treatTotal: 0, serviceChargeTotal: 0, serviceCharge: { ...withService.serviceCharge!, amount: 0 } };
+  run.mockResolvedValue(wrong);
+  const accept = await screen.findByRole('button', { name: 'Devam et' });
+  await act(async () => { fireEvent.click(accept); });
+  update({ server: wrong });
+  const cash = await screen.findByRole('button', { name: /Nakit/ });
+  fireEvent.click(cash);
+  fireEvent.keyDown(window, { key: 'F8' });
+  expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  expect(cash).toBeDisabled();
+  expect(runPay).not.toHaveBeenCalled();
+  update({ server: { ...withService, version: 7 } });
+  fireEvent.click(await screen.findByRole('button', { name: /Nakit/ }));
+  expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '55,00');
+});

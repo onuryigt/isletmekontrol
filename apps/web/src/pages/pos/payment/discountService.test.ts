@@ -62,3 +62,19 @@ it('eski kasada yalnız servis toplamı varsa tarifeyi zorunlu tutmaz, tam dök�
   expect(inconsistentService({ ...full, serviceCharge: null })).toBe(true);
   expect(inconsistentService({ ...full, serviceChargeRemoved: true })).toBe(true);
 });
+
+it('tam dökümde sıfır servisi matrah, yuvarlama ve kişi sayısına göre doğrular', () => {
+  const tiny = { ...perGuest(2), subtotal: 1, discountTotal: 0, treatTotal: 0, promoTotal: 0,
+    total: 1, lines: [{ total: 1 }], serviceChargeTotal: 0,
+    serviceCharge: { type: 'PERCENT', value: 1000, amount: 0, guestCountMissing: false } } as Ticket;
+  expect(inconsistentService(tiny)).toBe(false);
+  const normal: Ticket = { ...tiny, total: 5000, subtotal: 5000, lines: [{ ...tiny.lines[0], total: 5000 }] };
+  for (const type of ['PERCENT', 'FIXED', 'PER_GUEST'] as const) {
+    const sale = { ...normal, serviceCharge: { ...tiny.serviceCharge!, type } };
+    expect(inconsistentService(sale)).toBe(true);
+    expect(inconsistentService({ ...sale, treatTotal: 5000, total: 0 })).toBe(false);
+    expect(inconsistentService({ ...sale, lines: [{ ...tiny.lines[0], kind: 'FEE', total: 5000 }] })).toBe(false);
+  }
+  expect(inconsistentService({ ...normal, needsGuestCount: true, guestCount: null,
+    serviceCharge: { type: 'PER_GUEST', value: 1000, amount: 0, guestCountMissing: true } })).toBe(false);
+});

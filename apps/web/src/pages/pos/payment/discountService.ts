@@ -72,8 +72,9 @@ export function inconsistentService(ticket: Ticket): boolean {
       (ticket.discountTotal ?? 0) - (ticket.promoTotal ?? 0)) return true;
   if (!charge) return !!ticket.serviceChargeRemoved && service !== 0;
   if (charge.amount !== service) return true;
-  // Servis sıfırken tarife kaldırma ve eksik kişi sayısını tamamlama açık kalır.
-  if (!service) return false;
+  // Eski, eksik dökümlü kasada tarife kaldırmaya izin ver. Tam dökümde
+  // sıfır da doğrulanır: kişi sayısı atlanmış, matrah sıfır ya da küsurat olabilir.
+  if (!service && (!fullSummary || skippedGuestCharge(ticket))) return false;
   const fees = ticket.lines.reduce((sum, line) => line.kind === 'FEE'
     ? sum + (line.netTotal ?? line.displayTotal ?? line.total) : sum, 0);
   return !discountServiceMatches(ticket, net - fees);
