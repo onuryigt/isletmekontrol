@@ -77,6 +77,9 @@ export interface PosSettingsValues {
   /** Yalnız satış terminali açıkça seçerse test köprüsünü izle. */
   marketplaceWatch: boolean;
   hideSoftKeyboard: boolean;
+  kdsShowWaiter: boolean;
+  kdsShowChannel: boolean;
+  kdsShowStation: boolean;
   waiterCalls: boolean;
   waiterCallBell: boolean;
   // ---- D1a ----
@@ -173,6 +176,9 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   orderBell: false,
   marketplaceWatch: false,
   hideSoftKeyboard: false,
+  kdsShowWaiter: true,
+  kdsShowChannel: true,
+  kdsShowStation: true,
   waiterCalls: false,
   waiterCallBell: false,
   confirmPayment: false,
@@ -244,6 +250,9 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
     hint: tx('Bu terminalde satış ekranı açık ve görünürken test köprüsü üzerinden siparişler alınır. Kanalda otomatik kabul açıksa gelen siparişler otomatik kabul edilir.') },
   { key: 'orderBell', label: tx('Yeni siparişte zil'), hint: tx('Mutfak ve paket siparişleriyle (POS-6/7) çalışır.'), group: tx('Cihaz') },
   { key: 'hideSoftKeyboard', label: tx('Ekran klavyesini gizle'), hint: tx('Barkod okuyuculu kasalarda sistem klavyesi açılmaz.'), group: tx('Cihaz') },
+  { key: 'kdsShowWaiter', label: tx('Mutfak kartında garsonu göster'), group: tx('Cihaz') },
+  { key: 'kdsShowChannel', label: tx('Mutfak kartında sipariş kanalını göster'), group: tx('Cihaz') },
+  { key: 'kdsShowStation', label: tx('Mutfak kartında istasyonu göster'), group: tx('Cihaz') },
   { key: 'waiterCalls', label: tx('Garson çağrısı bildirimi alır'), hint: tx('QR menüyle (POS-7) çalışır.'), group: tx('Cihaz') },
   { key: 'waiterCallBell', label: tx('Garson çağrısında zil'), hint: tx('QR menüyle (POS-7) çalışır.'), group: tx('Cihaz') },
   // D1a

@@ -62,6 +62,7 @@ export function SettingsEditor({
   disabled,
   keys,
   terminalRole,
+  profileRole,
   terminalPlan: plan,
 }: {
   /** Bu katmanın değiştirdiği anahtarlar. */
@@ -76,6 +77,7 @@ export function SettingsEditor({
   /** Sunucunun bildiği anahtarlar (eski sunucuda olmayan ayar gösterilmez). */
   keys?: readonly SettingKey[];
   terminalRole?: TerminalRole;
+  profileRole?: TerminalRole;
   terminalPlan?: Pick<ReturnType<typeof usePosFloorPlan>, 'data' | 'isPending' | 'error'>;
 }) {
   const ds = useDs();
@@ -96,6 +98,9 @@ export function SettingsEditor({
   const areas = restricted.length ? restricted : active;
   const areaName = (id: string) => id ? areas.find(a => a.id === id)?.name ?? translate('Bölüm kullanılamıyor') : translate('Son bakılan bölüm');
   const supports = (key: SettingKey) => {
+    if (key === 'kdsShowWaiter' || key === 'kdsShowChannel' || key === 'kdsShowStation') {
+      return known?.has(key) && (parent === 'default' || (terminalRole ?? profileRole) === 'KDS');
+    }
     if (key === 'guestMix') return known?.has(key);
     if (key === 'startAreaId') return !!plan && known?.has(key);
     if (key === 'ticketNumberStart') return parent === 'default' && !!numberDraft && known?.has(key);

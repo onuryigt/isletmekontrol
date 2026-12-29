@@ -71,6 +71,7 @@ function Kitchen() {
   const blocked = (items: Item[]) => items.some(i => blockedItems.current.has(i.id));
   const undoBlocked = !!undo && blocked(undo.before);
   useEffect(() => { if (undoBlocked) setUndo(undefined); }, [undoBlocked]);
+  const fields = data?.cardFields;
   const cards = (data?.orders ?? []).filter(o => !channel || o.channel === channel).map(o => {
     const s = data?.stations.find(s => s.id === o.stationId);
     const age = o.remoteCancelled || o.ageSec === null ? null : o.ageSec + Math.max(0, Math.floor((now - received) / 1000));
@@ -211,7 +212,12 @@ function Kitchen() {
             Yerel onay bekleniyor. Kasayla görüşün.
           </Alert>}
           {!mixed && warn && <Chip size="small" color="warning" sx={{ mr: 1, ...(late && { bgcolor: brandColors.saffron, color: brandColors.ink }) }} label={late ? 'Gecikti' : 'Hedef yaklaşıyor'} />}
-          {[o.channel && channels[o.channel], s?.name, o.courseName, o.waiterName].filter(Boolean).join(' · ')}
+          {[
+            fields?.channel !== false && o.channel && channels[o.channel],
+            fields?.station !== false && s?.name,
+            o.courseName,
+            fields?.waiter !== false && o.waiterName,
+          ].filter(Boolean).join(' · ')}
           {o.ticketNote && <KitchenNote label="Sipariş notu" text={o.ticketNote} />}
           {o.items.map(i => <Box key={i.id} sx={{ py: 1, borderBottom: 1, borderColor: 'divider' }}>
             {(i.status === 'VOIDED' || i.changeNote) && <Box sx={{ bgcolor: 'error.main', color: 'error.contrastText', p: 1 }}>{i.status === 'VOIDED' ? 'İptal' : 'Değişti'} {i.changeNote || i.voidReason}</Box>}
