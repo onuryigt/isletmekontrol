@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
-import { countDifference, discountBpOf, marginTone, profitOf, transferLineTotal } from '../../../lib/stock2';
+import { countDifference, discountBpOf, marginTone, profitOf, transferLineTotal, usagePeriodStarts } from '../../../lib/stock2';
 import { BRANCH_ID, BUSINESS_ID, gate, reply, staffAccess } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import { visibleCards } from '../../staff/StaffHome';
@@ -779,6 +779,41 @@ describe('k4-muhasebe 49–50: tüketimden eyleme', () => {
     // Eşik ayarı
   });
 
+  it('isletme-154: grafik bütün dönemleri gösterir, ölçüyle değişir, sayım fazlası sıfırın altındadır; tutar yoksa çizilmez', async () => {
+    const user = userEvent.setup({ delay: null });
+    const cell = { ...usage.periods[0], recipeValue: 8000, countValue: -3000, actualValue: 5000 };
+    renderApp('/panel/stok/tuketim?gorunum=kullanim&donem=week', { ...signedIn, routes: {
+      ...baseRoutes(stockAccess()), 'GET /stock/categories': { items: [] }, 'GET /stock/sale-deduction/settings': { canManage: false, usageDeviationAlert: null },
+      'GET /stock/usage': { ...usage, from: '2026-12-03', to: '2026-12-20', period: 'week', periods: [{ ...cell, period: '2026-11-30' }, { ...cell, period: '2026-12-14', countValue: 1000 }],
+        total: { ...usage.total, wasteValue: 0, countValue: -2000, actualValue: 10000 } },
+    } });
+    const chart = await screen.findByRole('img', { name: /Gerçek kullanım.*₺100,00/ });
+    // Hareketsiz 7 Aralık haftası da eksendedir.
+    expect(within(chart).getAllByTestId(/^bar-/).map((b) => b.dataset.testid)).toEqual(['bar-2026-11-30', 'bar-2026-12-07', 'bar-2026-12-14']);
+    await user.hover(within(chart).getByTestId('bar-2026-12-07'));
+    expect(screen.getByRole('tooltip')).toHaveTextContent('₺0,00');
+
+    const pick = async (name: string) => {
+      await user.click(screen.getByRole('combobox', { name: 'Ölçü' }));
+      await user.click(await screen.findByRole('option', { name }));
+    };
+    await pick('Sayım farkı');
+    const count = await screen.findByRole('img', { name: /Sayım farkı.*-₺20,00/ });
+    await user.hover(within(count).getByTestId('bar-2026-11-30'));
+    expect(screen.getByRole('tooltip')).toHaveTextContent('-₺30,00');
+    expect(count.querySelectorAll('path')).toHaveLength(2);
+    expect(within(count).getByText('-₺50')).toBeInTheDocument();
+    await pick('Zayi');
+    await waitFor(() => expect(screen.queryByRole('img', { name: /Toplam/ })).not.toBeInTheDocument());
+  });
+
+  it('dönem başlangıçları: ay, yıl ve hafta sınırları', () => {
+    expect(usagePeriodStarts('2026-12-30', '2027-01-02', 'day')).toEqual(['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02']);
+    expect(usagePeriodStarts('2026-11-15', '2027-01-02', 'month')).toEqual(['2026-11-01', '2026-12-01', '2027-01-01']);
+    expect(usagePeriodStarts('2025-06-01', '2026-01-01', 'year')).toEqual(['2025-01-01', '2026-01-01']);
+    expect(usagePeriodStarts('2026-12-13', '2026-12-14', 'week')).toEqual(['2026-12-07', '2026-12-14']);
+  });
+
   it('k5: "Sayım iste" bugünün açık kartına eklendiğini, zaten olduğunu ya da kartın kapalı olduğunu söyler', async () => {
     const outcomes = [
       { outcome: 'ADDED', text: 'Süt, Merkez depo deposundaki bugünün açık sayım kartına eklendi.', go: true },
@@ -852,7 +887,8 @@ describe('k4-muhasebe 49–50: tüketimden eyleme', () => {
       },
     });
     await screen.findByRole('table', { name: 'Dönemlere göre kullanım' });
-    expect(screen.queryByRole('combobox', { name: 'Ölçü' })).toBeNull();
+    // Eski sunucu dönem sütunlu dosya veremez; ölçü seçimi yalnız grafiği değiştirir.
+    expect(screen.queryByRole('button', { name: 'Excel' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Reçetelerde kullanım' })).toBeNull();
     const last = () => api.find('GET', '/stock/usage').at(-1)!.query;
     expect(last().get('period')).toBe('day');
