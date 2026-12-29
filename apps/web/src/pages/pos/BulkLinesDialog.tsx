@@ -66,7 +66,7 @@ export function BulkLinesDialog({ ticket, ops, settings, blocked, onClose, submi
       modes={[{ kind, label }]} reasons={ops.reasons} settings={settings} ticketNote={ticket.ticketNote}
       effect={() => ({ label: 'Seçilen kalemlerin brüt tutarı', amount: total })}
       confirmLabel={() => `${label} · ${fmtMoney(total, currency)}`} danger={() => kind !== 'TREAT'}
-      approvalHint={() => approvalHint(ops, kind === 'VOID' ? 'LINE_VOID' : kind, total)}
+      approvalHint={() => approvalHint(ops, kind === 'VOID' ? 'LINE_VOID' : kind, total, undefined, currency)}
       blocked={blocked} onClose={back}
       onSubmit={({ reason, note }) => send({ type: action, lineIds: ids,
         ...(reason ? { reason } : {}), ...(note ? { reasonNote: note } : {}) })} />;

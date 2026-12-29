@@ -1569,3 +1569,27 @@ describe('adisyon işlem para birimi', () => {
     expect(dlg).not.toHaveTextContent('₺');
   });
 });
+
+it('salon para birimi masa menüsü, hedef liste ve birleşim özetinde korunur', async () => {
+  const srv = opsServer();
+  const eur = { ...terminal, currency: 'EUR' };
+  renderPos({ ...srv.routes, 'GET /pos/terminal': { ...srv.routes['GET /pos/terminal'] as TerminalHome, terminal: eur }, 'GET /pos/menu/terminal': { ...pkg, terminal: eur } });
+  fireEvent.contextMenu(await screen.findByRole('button', { name: /^Masa 1, Açık/ }));
+  const menu = await screen.findByRole('dialog', { name: 'Salon · Masa 1' });
+  expect.soft(menu).toHaveTextContent('€30,00');
+  await userEvent.click(within(menu).getByRole('menuitem', { name: /^Masa birleştir/ }));
+  const pick = await screen.findByRole('dialog', { name: 'Hangi adisyonla birleştirilsin?' });
+  const target = await within(pick).findByRole('button', { name: /^Masa 2, Açık/ });
+  expect.soft(target).toHaveAccessibleName(/€60,00/);
+  await userEvent.click(target);
+  expect(await screen.findByTestId('merge-summary')).toHaveTextContent('€90,00');
+});
+
+it('salon para birimi yönetici eşiğinde ve rol sınırında da korunur', async () => {
+  const { approvalHint } = await import('../../lib/posTicketOps');
+  const ops = baseOps({ rules: [{ action: 'DISCOUNT', threshold: 5000 }], limit: {
+    maxDiscountPercent: null, maxDiscountAmount: 2000, maxTreatDaily: null,
+    maxVoidCountDaily: null, maxVoidAmountDaily: null, maxPriceDropPercent: null } });
+  expect.soft(approvalHint(ops, 'DISCOUNT', 6000, undefined, 'EUR')).toContain('€50,00');
+  expect(approvalHint(ops, 'DISCOUNT', 3000, undefined, 'USD')).toContain('$20,00');
+});

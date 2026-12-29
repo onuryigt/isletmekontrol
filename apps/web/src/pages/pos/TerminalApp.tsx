@@ -516,6 +516,7 @@ export function TerminalApp({
   // POS-4b: masa planından taşıma/birleştirme (menü ve sürükle-bırak); yetkiler işlem ayarından.
   // POS-10a: kesikken `online` false: taşıma/birleştirme "İnternet gerekli" ile kapalı.
   const floorMoves = useFloorMoves({
+    currency: menus.table.pkg?.terminal.currency ?? home.terminal.currency,
     api,
     ops: opsState.ops,
     floor: floorView,

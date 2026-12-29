@@ -183,7 +183,7 @@ export function DiscountDialog({
   // Toplu işlemde küçük kalemin indirim oranı ortalamada kaybolmasın.
   const percentWhole = bases && preview ? Math.ceil(preview.percent - 1e-9)
     : preview && base + previous > 0 ? Math.ceil((combined * 100) / (base + previous) - 1e-9) : 0;
-  const hint = picked?.def?.restricted ? 'Bu indirim türü rolünüze kapalı: yönetici onayı gerekir.' : preview ? approvalHint(ops, 'DISCOUNT', combined, percentWhole) : null;
+  const hint = picked?.def?.restricted ? 'Bu indirim türü rolünüze kapalı: yönetici onayı gerekir.' : preview ? approvalHint(ops, 'DISCOUNT', combined, percentWhole, currency) : null;
   const invalid = !picked || !preview || preview.empty || tooBig || percentNotAllowed;
 
   const submit = async () => {
@@ -536,7 +536,7 @@ export function PriceDialog({
   const missingNote = needsNote && !note.trim();
   const invalid = price === null || (mode === 'add' && price <= 0) || same || (multi && !ids.length);
   // POS-4b: düşürme (POS_PRICE_OVERRIDE) ve artırma (POS_PRICE_INCREASE) ayrı yetki; yetkisizse "Onay iste".
-  const dropHint = override && ops && drops.length ? approvalHint(ops, 'PRICE_DROP', dropAmount, dropPercent) : null;
+  const dropHint = override && ops && drops.length ? approvalHint(ops, 'PRICE_DROP', dropAmount, dropPercent, currency) : null;
   const upHint = override && ops && increase && !canIncrease(ops) ? 'Fiyat artırma yetkiniz yok: yönetici onayı gerekir.' : null;
   const hint = dropHint ?? upHint;
   const askApproval = !!hint;

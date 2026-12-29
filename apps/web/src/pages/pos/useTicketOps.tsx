@@ -306,7 +306,7 @@ export function useTicketOps(d: TicketOpsDeps) {
         effect: (k, q) => ({ label: `${k === 'WASTE' ? 'Zayi' : 'İptal'} edilecek tutar`, amount: lineShare(line, whole ? q : unpaid) }),
         confirmLabel: (k, q) => `${k === 'WASTE' ? 'Zayi olarak düş' : 'İptal et'} · ${fmtMoney(lineShare(line, whole ? q : unpaid), depsRef.current.currency)}`,
         danger: () => true,
-        approvalHint: (k, q) => (k === 'VOID' && draft ? null : approvalHint(ops, k === 'WASTE' ? 'WASTE' : 'LINE_VOID', lineShare(line, whole ? q : unpaid))),
+        approvalHint: (k, q) => (k === 'VOID' && draft ? null : approvalHint(ops, k === 'WASTE' ? 'WASTE' : 'LINE_VOID', lineShare(line, whole ? q : unpaid), undefined, depsRef.current.currency)),
         submit: async (r) => {
           const amount = whole ? r.quantity : unpaid;
           const t = await exec(
@@ -334,7 +334,7 @@ export function useTicketOps(d: TicketOpsDeps) {
         quantity: whole ? { max: line.quantity, initial: line.quantity } : undefined,
         effect: (_k, q) => ({ label: 'İkram tutarı', amount: lineShare(line, whole ? q : line.quantity) }),
         confirmLabel: (_k, q) => `İkram et · ${fmtMoney(lineShare(line, whole ? q : line.quantity), depsRef.current.currency)}`,
-        approvalHint: (_k, q) => approvalHint(ops, 'TREAT', lineShare(line, whole ? q : line.quantity)),
+        approvalHint: (_k, q) => approvalHint(ops, 'TREAT', lineShare(line, whole ? q : line.quantity), undefined, depsRef.current.currency),
         submit: async (r) => {
           const partial = whole && r.quantity < line.quantity;
           const t = await exec({ type: 'TREAT', lineId: line.id, ...(partial ? { quantity: r.quantity } : {}), reason: r.reason ?? undefined, ...(r.note ? { reasonNote: r.note } : {}) }, `${qtyText(partial ? r.quantity : line.quantity)} × ${line.name} ikram`);
@@ -359,7 +359,7 @@ export function useTicketOps(d: TicketOpsDeps) {
       effect: () => ({ label: 'İptal edilecek tutar', amount: t.total }),
       confirmLabel: () => 'Adisyonu iptal et',
       danger: () => true,
-      approvalHint: () => (allDraft ? null : approvalHint(ops, 'TICKET_CANCEL', t.total)),
+      approvalHint: () => (allDraft ? null : approvalHint(ops, 'TICKET_CANCEL', t.total, undefined, depsRef.current.currency)),
       submit: async (r) => {
         const res = await exec({ type: 'CANCEL_TICKET', ...(r.reason ? { reason: r.reason } : {}), ...(r.note ? { reasonNote: r.note } : {}) }, `Adisyon #${t.number} · ${fmtMoney(t.total, depsRef.current.currency)}`);
         if (!res) return;
@@ -379,7 +379,7 @@ export function useTicketOps(d: TicketOpsDeps) {
       modes: [{ kind: 'DISCOUNT', label: 'Servis ücreti' }],
       effect: () => ({ label: 'Kaldırılacak servis ücreti', amount }),
       confirmLabel: () => `Servis ücretini kaldır · ${fmtMoney(amount, depsRef.current.currency)}`,
-      approvalHint: () => approvalHint(ops, 'DISCOUNT', amount),
+      approvalHint: () => approvalHint(ops, 'DISCOUNT', amount, undefined, depsRef.current.currency),
       submit: async (r) => {
         const res = await exec({ type: 'SERVICE_CHARGE', serviceCharge: 'REMOVE', ...(r.reason ? { reason: r.reason } : {}), ...(r.note ? { reasonNote: r.note } : {}) }, `Servis ücreti ${fmtMoney(amount, depsRef.current.currency)}`);
         if (!res) return;
