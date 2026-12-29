@@ -91,11 +91,14 @@ export function CategoryPicker({ data, selected, onChange, t }: {
 }
 
 type ProductProps = Common & {
+  openTickets?: boolean;
   data: ProductList; selection: Selection; change(value: Selection): void; personal: boolean;
   search: string; onSearch(search: string): void;
 };
 
 export function ProductSales(props: ProductProps) {
+  const title = props.openTickets ? props.t('Açık adisyonlardaki ürünler', 'Items on open tickets') : props.t('Ürün satışları', 'Product sales report');
+  const amountLabel = props.openTickets ? props.t('Tutar', 'Amount') : props.t('Satış', 'Sale');
   const { data, selection, change, personal, t, locale, search, onSearch } = props;
   const currency = reportCurrency(data, data.currencyTotals, props.currency);
   const money = displayMoney(currency);
@@ -119,10 +122,10 @@ export function ProductSales(props: ProductProps) {
 
   return <Stack spacing={2} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
     <Box>
-      <Typography variant="h6">{t('Ürün satışları', 'Product sales report')}</Typography>
-      <Typography variant="body2" color="text.secondary">
+      <Typography variant="h6">{title}</Typography>
+      {!props.openTickets && <Typography variant="body2" color="text.secondary">
         {t('Açık adisyonlar listeye girmez. Seçenekler ürün adedine katılmaz.', 'Open tickets and option quantities are excluded from the product count.')}
-      </Typography>
+      </Typography>}
       {personal && <Typography variant="body2" color="text.secondary">
         {t('Ortak tahsil edilen fiş her kasiyerin listesinde tam görünür.', 'Shared receipts appear in full for each cashier.')}
       </Typography>}
@@ -138,7 +141,7 @@ export function ProductSales(props: ProductProps) {
       </Box>
     </Stack>}
     {!filtered.length && <Typography role="status">{needle ? t('Bu ada uyan ürün yok.', 'No matching products.') :
-      t('Bu aralıkta ürün satışı yok.', 'No products sold in this period.')}</Typography>}
+      props.openTickets ? t('Ürün bulunamadı.', 'No products found.') : t('Bu aralıkta ürün satışı yok.', 'No products sold in this period.')}</Typography>}
     {filtered.map(({ category, rows }) => <Box key={category.name} sx={{ minWidth: 0 }}>
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', px: 1.25, py: 1.25, alignItems: 'baseline', bgcolor: 'action.hover', borderRadius: 1 }}>
         <Typography component="h3" fontWeight={700} sx={{ flex: '1 1 140px' }}>{category.name}</Typography>
@@ -148,10 +151,10 @@ export function ProductSales(props: ProductProps) {
         </>}
       </Box>
       <Box sx={tableStyle} tabIndex={0}>
-        <table aria-label={t('Ürün satışları', 'Product sales report')}>
+        <table aria-label={title}>
           <thead><tr>
             <th scope="col">{t('Ürün', 'Product')}</th><th scope="col">{t('Adet', 'Quantity')}</th>
-            <th scope="col">{t('İade', 'Refund')}</th>{currency !== null && <><th scope="col">{t('Satış', 'Sale')}</th><th scope="col">{t('Net', 'Net')}</th></>}
+            <th scope="col">{t('İade', 'Refund')}</th>{currency !== null && <><th scope="col">{amountLabel}</th><th scope="col">{t('Net', 'Net')}</th></>}
           </tr></thead>
           <tbody>{rows.map((row, i) => <tr key={i}>
             <th scope="row">{row.name}
@@ -166,13 +169,13 @@ export function ProductSales(props: ProductProps) {
               {qty(row.returnedQuantity, row.unit)}
               {currency !== null && <><br/><bdi>{money(row.returnedTotal)}</bdi></>}
             </> : '—'}</td>
-            {currency !== null && <><td data-label={t('Satış', 'Sale')}><bdi>{money(row.total)}</bdi></td>
+            {currency !== null && <><td data-label={amountLabel}><bdi>{money(row.total)}</bdi></td>
               <td data-label={t('Net', 'Net')} data-total=""><strong><bdi>{money(row.net)}</bdi></strong></td></>}
           </tr>)}</tbody>
         </table>
       </Box>
     </Box>)}
-    {(currency !== null || !!data.currencyTotals?.length) && <Box>
+    {!props.openTickets && (currency !== null || !!data.currencyTotals?.length) && <Box>
       <Typography variant="subtitle1" fontWeight={700}>{t('Bütün liste', 'Full list')}</Typography>
       <Box sx={totalsStyle}>
         {currency === null ? data.currencyTotals?.map(rec =>

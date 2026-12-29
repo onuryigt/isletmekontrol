@@ -46,6 +46,7 @@ export type ReportQuery = {
   memberId?: string;
   terminalId?: string;
   areaId?: string;
+  ticketState?: import('./reportTicketState').ReportTicketState;
 };
 export type ReportSection = 'SUMMARY' | 'PRODUCTS' | 'COURIERS';
 export type Selection = { categories: string[]; options: boolean };

@@ -45,6 +45,7 @@ export interface State {
   closed: boolean; day: string; timezone: string; from: string; to: string; suggested: number | null;
   cashLimit?: { over: boolean };
   canReport: boolean; canOpenDrawer: boolean; canApprove: boolean; people: Choice[]; terminals: Choice[];
+  reportTicketStates?: import('./reportTicketState').ReportTicketState[];
   reportAreas?: Choice[]; reportPrinters?: (Choice & { isDefault?: boolean })[];
   control: { open: OpenTicket[]; pending: number; pendingVoid: number; approvals: number; couriers?: number; manual: number; issues: number; offline?: OfflineDay };
   expenses: Expense[]; categories: Choice[]; denominations: number[]; timeline: Entry[];
@@ -76,7 +77,7 @@ export interface Issue { types: string[]; id: string; receipt: string; diff: num
 export interface Group { name: string; quantity: number; total: number; percent: number }
 export interface Stats {
   paymentBreakdown?: PaymentBreakdown | null;
-  applied?: { scope: 'shift' | 'branch'; memberName: string | null; terminalName: string | null; areaName?: string | null };
+  applied?: { scope: 'shift' | 'branch'; memberName: string | null; terminalName: string | null; areaName?: string | null; ticketState?: import('./reportTicketState').ReportTicketState };
   products?: ProductList;
   couriers?: CourierList;
   currency?: string | null;
