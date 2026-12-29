@@ -1,7 +1,7 @@
 import { branchBlocks } from '../modules/branch-policy';
 import { Injectable } from '@nestjs/common';
 
-import { memberSessionOpen, type UsedSession } from '../account/member-session-gate';
+import { memberSessionGate, type UsedSession } from '../account/member-session-gate';
 import { PrismaService } from '../db/prisma.service';
 import { effectiveAccountState } from '../billing/account-state';
 import { loadModuleState } from '../modules/module-state';
@@ -11,7 +11,7 @@ import { regionManagerBranches } from '../network/region-access';
 
 export type AccessLoadResult =
   | { ok: true; access: Access; accountStatus: string; statusReason?: string; /** u-merkez G10: rol iki adımlı doğrulamayı zorunlu kılıyor mu? */ twoFactorRequired?: boolean }
-  | { ok: false; reason: 'NOT_MEMBER' | 'SESSION_ENDED' };
+  | { ok: false; reason: 'NOT_MEMBER' | 'SESSION_ENDED' | 'APP_STOPPED' };
 
 /** Bir kullanıcının seçtiği hesaptaki yetkisini yükler. */
 @Injectable()
@@ -31,7 +31,10 @@ export class AccessService {
         },
       });
       if (!membership) return { ok: false, reason: 'NOT_MEMBER' } as const;
-      if (session && !(await memberSessionOpen(tx, { accountId, membershipId: membership.id }, session, { touch: true }))) return { ok: false, reason: 'SESSION_ENDED' } as const;
+      if (session) {
+        const gate = await memberSessionGate(tx, { accountId, membershipId: membership.id }, session, { touch: true });
+        if (gate !== 'OPEN') return { ok: false, reason: gate === 'ENDED' ? 'SESSION_ENDED' : gate } as const;
+      }
       const moduleState = await loadModuleState(tx, accountId);
       // Kişiye özel izin istisnaları (54. aşama); süresi dolanlar sayılmaz.
       const overrides = membership.role.isOwner

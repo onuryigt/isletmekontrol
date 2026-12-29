@@ -120,6 +120,10 @@ export class AuthGuard implements CanActivate {
     const loaded = await this.accessService.load(userId, accountId, req.session);
     // Yönetici bu oturumu bu hesapta kapattı: kişi yeniden giriş yapar.
     if (!loaded.ok && loaded.reason === 'SESSION_ENDED') throw sessionEnded();
+    // Oturum sürer (kişi başka hesapta ve tarayıcıda çalışabilir); yalnız uygulama bu hesaba giremez.
+    if (!loaded.ok && loaded.reason === 'APP_STOPPED') {
+      throw new ForbiddenException({ statusCode: 403, code: 'APP_ACCESS_STOPPED', message: 'Telefon uygulamasından girişiniz durduruldu. Yöneticinize başvurun.' });
+    }
     if (!loaded.ok) throw new ForbiddenException('Bu hesaba erişiminiz yok.');
     if (loaded.accountStatus === 'SUSPENDED') {
       throw new ForbiddenException('Hesap askıya alınmış.');

@@ -135,3 +135,5 @@
 20270301283000_anahtar_izleme 08d197cb9b8d53e8ef2a2624ca3d89fb0839163383ece7c341d145d78df5ebf1
 # QR ziyaretine boş ve varsayılanı kapalı iki sütun eklenir; eski sürüm okumaz, yazdığı kayıt menüsü bilinmeyen sayılır.
 20270301283100_qr_ziyaret_menusu b1061e41e6c1193de1521d44db4db0e154da6afa6574d3feefbe447350ff0368
+# Kişi güvenlik satırına boş iki sütun eklenir; eski sürüm okumaz, telefon erişimi orada durdurulmamış sayılır.
+20270301283200_telefon_erisimi 4b123dcccb9cf5665bc70ad7648c7f00d808f77f1d6b6688f43a44df40a29e94

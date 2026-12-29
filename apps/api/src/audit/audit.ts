@@ -61,6 +61,7 @@ export const AUDIT_ACTIONS = {
   'member.external_code_set': 'Kasa personeli dış programın koduna bağlandı',
   'member.updated': 'Kişinin rolü veya birimleri değişti',
   'member.sessions_closed': 'Kişinin açık oturumları kapatıldı',
+  'member.app_access_changed': 'Kişinin telefon uygulamasından girişi değişti',
   'member.phone_link_created': 'Telefona bağlama bağlantısı üretildi',
   'member.phone_link_cancelled': 'Telefona bağlama bağlantısı iptal edildi',
   'member.phone_link_used': 'Kişi telefonunu bağladı',

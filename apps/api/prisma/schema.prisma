@@ -7953,6 +7953,9 @@ model MemberSecurity {
   accountId          String    @map("account_id") @db.Uuid
   /// Bu andan önce açılmış oturumlar bu hesapta geçersizdir.
   sessionsValidAfter DateTime? @map("sessions_valid_after")
+  /// Telefon uygulamasından girişi durdurulduysa zamanı ve durduran; boşsa açık.
+  appStoppedAt       DateTime? @map("app_stopped_at")
+  appStoppedByName   String?   @map("app_stopped_by_name")
   updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at")
 
   account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)

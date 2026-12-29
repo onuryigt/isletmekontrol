@@ -10,6 +10,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 
 import type { Access } from '../access/access';
 import { describeDevice } from '../account/device';
+import { isPhoneApp } from '../account/member-session-gate';
 import { LiveSessionsService } from '../account/live-sessions.service';
 import { SessionsService } from '../account/sessions.service';
 import { audit } from '../audit/audit';
@@ -17,9 +18,12 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { t } from '../i18n/dictionary';
 import { NotificationsService } from '../notifications/notifications.service';
 import { actorName, managedPerson } from './manage-person';
+import { revokePhoneLinks } from './revoke-phone-links';
 
 /** Listelenen en fazla oturum. */
 const LIST_MAX = 100;
+const appAccessOf = (s: { appStoppedAt: Date | null; appStoppedByName: string | null } | null) => ({ allowed: !s?.appStoppedAt, stoppedAt: s?.appStoppedAt ?? null, stoppedByName: s?.appStoppedByName ?? null });
+
 /** Bu süre içinde aynı yetkilinin "hepsini kapat" yinelemesi, kapanan oturum yoksa ayrıca kaydolmaz. */
 const REPEAT_MS = 60_000;
 
@@ -33,8 +37,9 @@ export class MemberSessionsService {
   ) {}
 
   async list(access: Access, membershipId: string) {
-    const { rows } = await this.openRows(access, membershipId);
+    const { rows, appAccess } = await this.openRows(access, membershipId);
     return {
+      appAccess,
       items: rows.map((r) => {
         const device = describeDevice(r.userAgent);
         return { id: r.id, device, app: device.kind === 'app', appVersion: r.appVersion, firstSeenAt: r.createdAt, lastSeenAt: r.lastSeenAt };
@@ -98,6 +103,44 @@ export class MemberSessionsService {
     return { closed };
   }
 
+  /**
+   * Kişinin yalnız telefon uygulamasından bu hesaba girişini durdurur ya da
+   * yeniden açar; tarayıcı ve kasa etkilenmez. Oturumlar silinmez: açılınca
+   * uygulama yeniden giriş istemeden sürer, bildirim adresini kendisi yollar.
+   */
+  setAppAccess(access: Access, membershipId: string, allowed: boolean) {
+    return this.db.run(access, async (tx) => {
+      await managedPerson(tx, access, membershipId, 'EMPLOYMENT', { lock: true });
+      const old = await tx.memberSecurity.findUnique({ where: { membershipId } });
+      if (!old?.appStoppedAt === allowed) return appAccessOf(old);
+      const byName = await actorName(tx, access);
+      const data = allowed ? { appStoppedAt: null, appStoppedByName: null } : { appStoppedAt: new Date(), appStoppedByName: byName };
+      const saved = await tx.memberSecurity.upsert({ where: { membershipId }, create: { membershipId, accountId: access.accountId, ...data }, update: data });
+      if (!allowed) {
+        await revokePhoneLinks(tx, membershipId);
+        await tx.pushDevice.deleteMany({ where: { membershipId } });
+        const used = await tx.memberSession.findMany({ where: { membershipId, revokedAt: null }, select: { sessionId: true, userAgent: true } });
+        const apps = used.filter((s) => isPhoneApp(s.userAgent)).map((s) => s.sessionId);
+        if (apps.length) this.live.end(membershipId, apps);
+      }
+      await audit(tx, access, { action: 'member.app_access_changed', entityType: 'Membership', entityId: membershipId, meta: { allowed } });
+      await this.notifications.notifyLocalized(tx, access.accountId, {
+        kind: 'MEMBER_APP_ACCESS',
+        title: (lang) => t(lang, allowed ? 'Telefon uygulaması girişiniz açıldı' : 'Telefon uygulaması girişiniz durduruldu'),
+        body: (lang) => {
+          const ad = byName ?? t(lang, 'Yöneticiniz');
+          return allowed
+            ? t(lang, '{ad} telefon uygulamasından girişinizi yeniden açtı.', { ad })
+            : t(lang, '{ad} telefon uygulamasından girişinizi durdurdu. Tarayıcıdan girmeyi sürdürebilirsiniz.', { ad });
+        },
+        entityType: 'MEMBER',
+        entityId: membershipId,
+        recipients: [membershipId],
+      });
+      return appAccessOf(saved);
+    });
+  }
+
   /** Aynı yetkili bu işi az önce yaptı mı (çift tıklama, ağ yinelemesi)? */
   private async justClosedAll(tx: Tx, access: Access, membershipId: string, now: Date): Promise<boolean> {
     const last = await tx.auditLog.findFirst({
@@ -112,16 +155,17 @@ export class MemberSessionsService {
 
   /** Yetkiyi denetler; kişinin bu hesapta kullandığı ve hâlâ açık olan oturumlar (son hareket önce). */
   private async openRows(access: Access, membershipId: string) {
-    const { userId, all, cutoff } = await this.db.run(access, async (tx) => {
+    const { userId, all, cutoff, appAccess } = await this.db.run(access, async (tx) => {
       const person = await managedPerson(tx, access, membershipId, 'EMPLOYMENT');
       const all = await tx.memberSession.findMany({ where: { membershipId }, orderBy: { lastSeenAt: 'desc' }, take: LIST_MAX });
-      const security = await tx.memberSecurity.findUnique({ where: { membershipId }, select: { sessionsValidAfter: true } });
-      return { userId: person.userId, all, cutoff: security?.sessionsValidAfter ?? null };
+      const security = await tx.memberSecurity.findUnique({ where: { membershipId }, select: { sessionsValidAfter: true, appStoppedAt: true, appStoppedByName: true } });
+      return { userId: person.userId, all, cutoff: security?.sessionsValidAfter ?? null, appAccess: appAccessOf(security) };
     });
     const alive = all.filter((r) => !r.revokedAt && !(cutoff && r.createdAt <= cutoff));
     const open = await this.sessions.openSessions(userId);
     return {
       userId,
+      appAccess,
       known: new Set(all.map((r) => r.id)),
       rows: alive.filter((r) => open.has(r.sessionId)),
       open,
