@@ -56,6 +56,9 @@ export interface OpsReason {
   builtin?: boolean;
 }
 
+/** Kategoriye göre oran, on binde; 0: bu kategori indirilmez. */
+export interface OpsCategoryRate { categoryId: string; value: number }
+
 export interface OpsDiscount {
   id: string;
   name: string;
@@ -74,6 +77,10 @@ export interface OpsDiscount {
   roleIds?: string[];
   /** Pasif tür satış ekranında görünmez (arşivden farklı: listede kalır). */
   active?: boolean;
+  /** Geçerli olduğu şubeler; boş: hepsi. Kapsam alanları eski sunucuda yoktur. */
+  branchIds?: string[];
+  categoryRates?: OpsCategoryRate[];
+  nameI18n?: Record<string, string> | null;
   /** Son 30 gün kullanım. */
   usage?: { count: number; amount: number };
 }
@@ -323,7 +330,8 @@ export function serviceChargeText(p: Pick<OpsPolicy, 'serviceChargeType' | 'serv
 }
 
 /** İndirim türünün değeri: "%10" ya da "₺25,00". */
-export function discountValueText(d: Pick<OpsDiscount, 'type' | 'value'>): string {
+export function discountValueText(d: Pick<OpsDiscount, 'type' | 'value' | 'categoryRates'>): string {
+  if (d.categoryRates?.length) return d.value ? translate('{oran} · kategoriye göre değişir', { oran: bpText(d.value) }) : translate('Kategoriye göre');
   return d.type === 'PERCENT' ? bpText(d.value) : fmtMoney(d.value);
 }
 
