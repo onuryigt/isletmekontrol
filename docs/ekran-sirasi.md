@@ -23,4 +23,3 @@ Kaynak: `docs/ustunluk.md`, otuz ikinci güncelleme. Her satır bir sözleşme (
 | parcalama | 0 | 1 | kısmi: simpra-rapor-personel-34 |
 | sube-urun-talebi | 0 | 1 | kısmi: isletme-5 |
 | tedarikci-fiyat-ve-siparis-postasi | 0 | 1 | kısmi: simpra-rapor-personel-34 |
-| vade-ve-acik-bildirim | 0 | 1 | kısmi: bildirim-mobil-10 |
