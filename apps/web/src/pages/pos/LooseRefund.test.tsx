@@ -404,3 +404,14 @@ it('vazgeçme yanıtı kaybolunca yeniden iade sunmaz, geç gelen kaydı sorgula
   await screen.findByText(/Tekrar ödeme yapmayın.*#42/);
   expect(api.looseRefund).not.toHaveBeenCalled();
 });
+
+it('sorgu eski iadeyi kayıtlı tutarıyla gösterir, para teslimini varsaymaz', async () => {
+  const { api, status } = lostRefund('EUR');
+  api.opStatus.mockResolvedValue({ ...status, ticket: undefined, loose: { ...result, duplicate: true, currency: 'EUR' } });
+  fireEvent.click(await screen.findByText('İade kaydını sorgula'));
+  const message = await screen.findByText(/Tekrar ödeme yapmayın.*#42/);
+  expect(message).toHaveTextContent('€30,50');
+  expect(message).toHaveTextContent('Müşterinin parayı alıp almadığını kontrol edin');
+  expect(message).not.toHaveTextContent('$');
+  expect(api.looseRefund).not.toHaveBeenCalled();
+});

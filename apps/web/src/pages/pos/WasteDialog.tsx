@@ -141,6 +141,14 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
   const unit = currency === 'TRY' ? 'TL' : (currency ?? '—');
   const recorded = (value: number, code?: string) => code && /^[A-Z]{3}$/.test(code)
     ? fmtMoney(value, code) : numberFormat({ minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value / 100);
+  function previousRefund(number: number, amount: number, code?: string | null) {
+    const known = !!code && /^[A-Z]{3}$/.test(code);
+    const advice = known
+      ? t('Müşterinin parayı alıp almadığını kontrol edin. Yalnızca almadıysa ödemeyi tamamlayın.', 'Check whether the customer received the refund. Complete the payout only if they have not.')
+      : t('Para birimi bilinmiyor. Ödeme yapmadan önce iade raporunu ve para teslimini kontrol edin.', 'Currency unknown. Check the refund report and payment handover before paying out.');
+    return t('İade kaydı bulundu.', 'Refund record found.') + ' ' + advice + ' ' +
+      t('Tekrar ödeme yapmayın.', 'Do not pay twice.') + ' · #' + number + ' · ' + recorded(amount, code ?? undefined);
+  }
   const groups = useMemo(() => new Map(data?.menu.optionGroups.map(g => [g.id, g])), [data]);
   const items = data?.menu.items ?? [];
   const methods = refund ? data?.menu.paymentMethods.filter(m =>
@@ -222,7 +230,7 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
         if (pendingRefund && status.type === 'REFUND' && 'refundId' in receipt && matchesRefund(receipt, pendingRefund)) {
           if (!persist({ receipts: [] })) return;
           setRows([]); filter(''); setAmount(''); setRestock(false); setMethod('');
-          notify(t('Önceden kaydedilmiş iade. Tekrar ödeme yapmayın.', 'Already refunded. Do not pay again.') + ' · #' + receipt.number);
+          notify(previousRefund(receipt.number, pendingRefund.amount, receipt.currency));
         } else if (!refund && status.type === 'WASTE_LINE' && 'undoUntil' in receipt && validWaste(receipt)) {
           const row = { ...receipt, currency: receipt.currency ?? undefined };
           if (!persist({ receipts: [row, ...saved.receipts.filter(r => r.ticketId !== row.ticketId)] })) return;
@@ -249,7 +257,7 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
       }
       if (!persist({ receipts: [] })) return;
       setRows([]); filter(''); setAmount(''); setRestock(false); setMethod('');
-      notify(t('Önceden kaydedilmiş iade. Tekrar ödeme yapmayın.', 'Already refunded. Do not pay again.') + ' · #' + ticket.number);
+      notify(previousRefund(ticket.number, pendingRefund.amount, 'currency' in ticket && typeof ticket.currency === 'string' ? ticket.currency : undefined));
     } catch (err) {
       if (active.current && !onFatal?.(err)) fail(invalid);
     } finally {
@@ -314,9 +322,9 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
           }
           if (!persist({ receipts: [] })) return;
           setRows([]); filter(''); setAmount(''); setRestock(false); setMethod('');
-          notify((receipt.duplicate
-            ? t('Önceden kaydedilmiş iade. Tekrar ödeme yapmayın.', 'Already refunded. Do not pay again.')
-            : t('İade kaydedildi', 'Refund recorded')) + ' · #' + receipt.number + ' · ' + fmtMoney(receipt.amount, pendingCurrency));
+          notify(receipt.duplicate
+            ? previousRefund(receipt.number, receipt.amount, receipt.currency)
+            : t('İade kaydedildi', 'Refund recorded') + ' · #' + receipt.number + ' · ' + fmtMoney(receipt.amount, pendingCurrency));
           return;
         }
         result = await api.waste(body, pin);
