@@ -32,6 +32,10 @@ function start() {
 it.each([
   ['başka adisyon', { server: { ...paid, id: 'other' } }],
   ['başka sürüm', { server: { ...paid, version: 6 } }],
+  ['ana para birimi değişti', { currency: 'USD' }],
+  ['kasiyer değişti', { cashierId: 'another' }],
+  ['alınan nakit değişti', { server: { ...paid, payments: [{ ...paid.payments[0], tendered: 2000, change: 1000 }] } }],
+  ['iade durumu değişti', { server: { ...paid, payments: [{ ...paid.payments[0], returnable: true }] } }],
   ['bağlantı kesildi', { online: false }],
   ['ödeme yetkisi gitti', { payAllowed: false }],
   ['adisyon devredildi', { readOnly: true }],
@@ -116,4 +120,17 @@ it('yönetici onayı beklenirken masa değişince önceki işlem kapatılır', a
   update({ server: { ...paid, tableId: 'other' } });
   expect(screen.queryByRole('dialog', { name: 'Yönetici onayı' })).toBeNull();
   expect(run).toHaveBeenCalledOnce();
+});
+
+it.each([
+  [/ödemesini iade et/, /Ödemeyi iade et/, 2, true],
+  [/ödemesini sil/, /Ödemeyi sil/, 2, false],
+  [/yöntemini düzelt/, /Yöntemi düzelt/, 1, false],
+] as const)('ödeme geçmişi ve onayı aynı işletme biriminde kalır (%s)', (button, title, count, returnable) => {
+  const { update } = start();
+  update({ currency: 'EUR', server: { ...paid, payments: [{ ...paid.payments[0], returnable }] } });
+  fireEvent.click(screen.getByRole('button', { name: button }));
+  const dialog = screen.getByRole('dialog', { name: title });
+  expect(dialog.textContent?.match(/€/g)).toHaveLength(count);
+  expect(dialog).not.toHaveTextContent('₺');
 });
