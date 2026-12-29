@@ -293,9 +293,17 @@ function TagFilter({ tags, value, onChange, lang }: { tags: GuestTag[]; value: s
   </div>;
 }
 interface Quote { tips?: { percent: number; amount: number }[]; tipOptions?: { kind: 'PERCENT' | 'AMOUNT'; options: { value: number; amount: number }[]; default: number | null }; subtotal: number; discount: number; service: number; total: number | null; amounts?: number[]; suggestions?: string[]; loyalty?: LoyaltyQuote }
-export function GuestMenu({ menu: m, api, reset, onStep, onLanguage }: { onLanguage?: (lang: string) => void; menu: Menu; api: Client; reset?: () => void; onStep?: (step: KioskStep) => void }) {
+export function MenuLanguage({ menu, lang, change }: { menu: Menu; lang: string; change(value: string): void }) {
+  const langs = [...new Set(['tr', ...menu.items.flatMap(i => Object.keys(i.names ?? {}))])];
+  if (langs.length === 1) return null;
+  return <select aria-label={guestWords(lang).language} value={lang} onChange={e => change(e.target.value)}>
+    {langs.map(l => <option value={l} key={l} lang={l}>{ownName(l)}</option>)}
+  </select>;
+}
+
+export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLanguage = 'tr' }: { initialLanguage?: string; onLanguage?: (lang: string) => void; menu: Menu; api: Client; reset?: () => void; onStep?: (step: KioskStep) => void }) {
   const [session] = useState(() => m.session ?? newOpId());
-  const [lang, setLang] = useState('tr');
+  const [lang, setLang] = useState(initialLanguage);
   const w = guestWords(lang);
   const countUnit = w === guestWords('tr') ? ' ürün' : '';
   const [current, setCurrent] = useState('');
@@ -342,7 +350,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage }: { onLangu
   const numberLabel = callNumber?.kind === 'TABLE' ? w.table : w.marker;
   const typeNumber = (v: string) => { setNumber(v.replace(/[^\p{L}\p{N}-]/gu, '').slice(0, callNumber?.maxLength ?? 12)); setNumberError(''); };
   const nameMissing = !!q.requireName && !guestName.trim();
-  const langs = [...new Set(['tr', ...m.items.flatMap(i => Object.keys(i.names ?? {}))])];
+  const languagePicker = <MenuLanguage menu={m} lang={lang} change={l => { setLang(l); onLanguage?.(l); }} />;
   useEffect(() => {
     if (!target) return;
     document.getElementById('guest-item-' + target)?.scrollIntoView?.({ block: 'center' });
@@ -451,7 +459,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage }: { onLangu
     return () => { active = false; observer.disconnect(); setBasketTitleVisible(false); };
   }, [watchBasket]);
   if (reset && receipts[0]) return <main className="p7 full kiosk"><Tracking lang={lang} api={api} session={session} receipt={receipts[0]} reset={reset} /></main>;
-  if (reset && askPlace && !place) return <PlaceChoice lang={lang} name={m.name} theme={q.theme} onPick={setPlace} onCancel={reset} />;
+  if (reset && askPlace && !place) return <PlaceChoice lang={lang} name={m.name} theme={q.theme} onPick={setPlace} onCancel={reset} languagePicker={languagePicker} />;
   if (reset && login && entry) return <MemberEntry login={login} only={entry === 'sms' ? 'sms' : undefined} theme={q.theme} api={api} auth={{ session, ticketToken: m.ticketToken }} reset={reset}
     onDone={who => { setNotice(''); signIn(who); }} onClose={() => setEntry(undefined)}
     onOff={() => { setLogin(undefined); setEntry(undefined); setNotice('Üye girişi şu an kapalı. Siparişinize üyeliksiz devam edebilirsiniz.'); }} />;
@@ -468,7 +476,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage }: { onLangu
       {q.cover && <img className="cover" src={API_BASE + q.cover} alt="" />}
       <header className="row spread">{q.logo && <img alt="" src={API_BASE + q.logo} className="photo" />}
         <h1>{m.name} {m.table && '· ' + m.table}</h1>
-        <select aria-label={w.language} value={lang} onChange={e => { setLang(e.target.value); onLanguage?.(e.target.value); }}>{langs.map(l => <option value={l} key={l} lang={l}>{ownName(l)}</option>)}</select>
+        {languagePicker}
       </header>
       {reset && <div className="row">
         <button disabled={busy} onClick={reset}>{w.cancel}</button>

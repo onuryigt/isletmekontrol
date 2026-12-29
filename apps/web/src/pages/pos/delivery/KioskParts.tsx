@@ -40,10 +40,11 @@ export function Offers({ ids, items, lang, busy, onPick }: { ids: string[]; item
   </section>;
 }
 
-export function PlaceChoice({ lang, name, theme, onPick, onCancel }: { lang: string; name: string; theme?: string; onPick(p: Place): void; onCancel(): void }) {
+export function PlaceChoice({ lang, name, theme, onPick, onCancel, languagePicker }: { languagePicker?: React.ReactNode; lang: string; name: string; theme?: string; onPick(p: Place): void; onCancel(): void }) {
   const w = guestWords(lang);
   return <main lang={lang} dir={lang.startsWith('ar') ? 'rtl' : 'ltr'} className={'p7 full kiosk ' + (theme ?? '').toLowerCase()}><div className="card stack">
     <h1>{name}</h1>
+    {languagePicker}
     <p>{w.where}</p>
     <button className="go" onClick={() => onPick('HERE')}>{w.eat}</button>
     <button className="go" onClick={() => onPick('TAKEAWAY')}>{w.take}</button>
