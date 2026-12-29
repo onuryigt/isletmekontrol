@@ -49,7 +49,7 @@ import { fmtDateTime, fmtNumber } from '../../lib/format';
 import { ago } from '../../lib/posHub';
 import { useAccountMutation, useBranches, useOnce } from '../../lib/queries';
 import { useSession } from '../../lib/session';
-import { GroupsField, groupsText, RotateKeyDialog, sentGroups } from './api-access/KeyGroups';
+import { GroupsField, groupsText, type Monitor, monitorBody, MonitorField, RotateKeyDialog, sentGroups } from './api-access/KeyGroups';
 import { SecretDialog } from './api-access/SecretDialog';
 import { useWebhooks, WebhooksTab } from './api-access/WebhooksTab';
 import { ApiReleaseNotesTab } from './help/ReleaseNotesPage';
@@ -175,6 +175,7 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
   const state = (k: DataApiKey) => (
     <>
       <StatusBadge status={k.archivedAt ? 'locked' : KEY_STATUS[k.status].status} label={k.archivedAt ? translate('Arşivde') : translate(KEY_STATUS[k.status].label)} />
+      {k.monitorUntil && k.status === 'ACTIVE' && <Typography variant="caption" color="text.secondary" component="div">{translate('Yalnız izleniyor, {tarih} anında engelleme başlar', { tarih: fmtDateTime(k.monitorUntil) })}</Typography>}
       {k.rotatedToId && k.status === 'ACTIVE' && <Typography variant="caption" color="text.secondary" component="div">{translate('Yenilendi, bu anahtar kapanacak')}</Typography>}
     </>
   );
@@ -378,7 +379,7 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
         />
       )}
       {created && <CreatedKeyDialog created={created} onClose={() => setCreated(null)} />}
-      {editing && <EditKeyDialog apiKey={editing} onClose={() => setEditing(null)} />}
+      {editing && <EditKeyDialog list={data} apiKey={editing} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={!!revoking}
         title={translate('Anahtar iptal edilsin mi?')}
@@ -451,6 +452,7 @@ function CreateKeyDialog({ list, onClose, onCreated }: { list: ApiKeyList; onClo
   const [expires, setExpires] = useState('');
   const [limit, setLimit] = useState('');
   const limitValue = parseDailyLimit(limit);
+  const [monitor, setMonitor] = useState<Monitor>('keep');
   const create = useAccountMutation<void, CreatedApiKey>(
     (a) =>
       a.post('/api-access/keys', {
@@ -461,6 +463,7 @@ function CreateKeyDialog({ list, onClose, onCreated }: { list: ApiKeyList; onClo
         ...(dataGroups ? { dataGroups } : {}),
         ...(expires ? { expiresAt: dayEdge(expires, 'end') } : {}),
         ...(typeof limitValue === 'number' ? { dailyLimit: limitValue } : {}),
+        ...monitorBody(monitor),
       }),
     KEY_QUERIES,
   );
@@ -509,6 +512,7 @@ function CreateKeyDialog({ list, onClose, onCreated }: { list: ApiKeyList; onClo
             helperText={translate('Bu günün sonunda anahtar kendiliğinden çalışmaz olur.')}
           />
           <DailyLimitField value={limit} onChange={setLimit} />
+          <MonitorField list={list} value={monitor} onChange={setMonitor} />
         </Stack>
       </DialogContent>
       <DialogActions>
@@ -535,17 +539,19 @@ function CreatedKeyDialog({ created, onClose }: { created: Shown; onClose(): voi
   );
 }
 
-function EditKeyDialog({ apiKey, onClose }: { apiKey: DataApiKey; onClose(): void }) {
+function EditKeyDialog({ list, apiKey, onClose }: { list?: ApiKeyList; apiKey: DataApiKey; onClose(): void }) {
   const [name, setName] = useState(apiKey.name);
   const [note, setNote] = useState(apiKey.note ?? '');
   const [limit, setLimit] = useState(apiKey.dailyLimit ? String(apiKey.dailyLimit) : '');
   const limitValue = parseDailyLimit(limit);
+  const [monitor, setMonitor] = useState<Monitor>('keep');
   const save = useAccountMutation<void>(
     (a) =>
       a.patch(`/api-access/keys/${apiKey.id}`, {
         name: name.trim(),
         note: note.trim() || null,
         ...(limitValue !== 'invalid' && limitValue !== (apiKey.dailyLimit ?? null) ? { dailyLimit: limitValue } : {}),
+        ...monitorBody(monitor),
       }),
     KEY_QUERIES,
   );
@@ -558,6 +564,7 @@ function EditKeyDialog({ apiKey, onClose }: { apiKey: DataApiKey; onClose(): voi
           <TextField label={translate('Ad')} value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 80 }} />
           <TextField label={translate('Not')} value={note} onChange={(e) => setNote(e.target.value)} inputProps={{ maxLength: 300 }} />
           <DailyLimitField value={limit} onChange={setLimit} />
+          <MonitorField list={list} until={apiKey.monitorUntil} value={monitor} onChange={setMonitor} />
           <Typography variant="body2" color="text.secondary">
             {translate('Yetki, şubeler ve son kullanma tarihi sonradan değişmez; gerekirse yeni bir anahtar oluşturup bunu iptal edin.')}
           </Typography>
@@ -685,6 +692,17 @@ function UsageTab({ params, go }: { params: URLSearchParams; go: Go }) {
               </TableContainer>
             )}
           </SectionCard>
+          {!!u.watched?.length && (
+            <SectionCard title={translate('İzleme bitince engellenecek istekler')} subtitle={translate('Bu istekler yalnız izlendiği için geçti. Program bu verilere ihtiyaç duyuyorsa izin verin, duymuyorsa engellemeye geçin.')}>
+              <Stack spacing={0.5}>
+                {u.watched.map((r) => (
+                  <Typography key={r.code} variant="body2">
+                    {r.label || r.code} ({r.code}): {fmtNumber(r.count)}
+                  </Typography>
+                ))}
+              </Stack>
+            </SectionCard>
+          )}
           {u.reasons.length > 0 && (
             <SectionCard title={translate('Ret nedenleri')} subtitle={translate('Son 90 günün istek kaydından')}>
               <Stack spacing={0.5}>
@@ -706,6 +724,7 @@ function UsageTab({ params, go }: { params: URLSearchParams; go: Go }) {
             <MenuItem value="">{translate('Tümü')}</MenuItem>
             <MenuItem value="ok">{translate('Başarılı')}</MenuItem>
             <MenuItem value="rejected">{translate('Reddedilen')}</MenuItem>
+            {(keys.data?.acceptsMonitoring || result === 'watched') && <MenuItem value="watched">{translate('İzlenen')}</MenuItem>}
           </TextField>
         }
       >
@@ -741,7 +760,7 @@ function UsageTab({ params, go }: { params: URLSearchParams; go: Go }) {
                       {r.method} {r.path}
                     </TableCell>
                     <TableCell>
-                      <StatusBadge status={r.ok ? 'ahead' : 'critical'} label={r.ok ? String(r.status) : `${r.status} ${r.reasonLabel || r.reason || ''}`.trim()} />
+                      <StatusBadge status={r.watched ? 'behind' : r.ok ? 'ahead' : 'critical'} label={r.watched ? translate('{kod} İzlendi: {neden}', { kod: r.status, neden: r.reasonLabel || (r.reason ?? '') }) : r.ok ? String(r.status) : `${r.status} ${r.reasonLabel || r.reason || ''}`.trim()} />
                     </TableCell>
                     <TableCell align="right">{durationText(r.durationMs)}</TableCell>
                   </TableRow>

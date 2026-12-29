@@ -131,3 +131,5 @@
 20270301282800_rezervasyon_sayfasi 875395886f1236279e4a3a031b887ad72b3dbc11575896dbda5939a80a50021b
 # Kampanyaya boş ya da kapalı açılan beş görünüm alanı eklenir; eski sürüm onları okumadan çalışır.
 20270301282900_kampanya_uygulamada d43aff5157822ece68f95c1bf7b5e1fb92075875a6b640ada0423a5e835f26a0
+# Dış anahtara boş açılan bir sütun eklenir; eski sürüm okumaz ve engellemeyi sürdürür.
+20270301283000_anahtar_izleme 08d197cb9b8d53e8ef2a2624ca3d89fb0839163383ece7c341d145d78df5ebf1

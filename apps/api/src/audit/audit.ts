@@ -514,7 +514,7 @@ export const AUDIT_ACTIONS = {
   'pos.agent_setup': 'Yerel kasa ajanı için yapılandırma ve anahtar üretildi',
   'pos.agent_removed': 'Yerel kasa ajanı listeden kaldırıldı',
   'api.key_created': "Veri API'si anahtarı oluşturuldu",
-  'api.key_updated': "Veri API'si anahtarının adı ya da notu değişti",
+  'api.key_updated': "Veri API'si anahtarının bilgisi ya da sınırı değişti",
   'api.key_revoked': "Veri API'si anahtarı iptal edildi",
   'api.key_rotated': "Veri API'si anahtarı yenilendi",
   'webhook.created': 'Dış sisteme bildirim adresi eklendi',

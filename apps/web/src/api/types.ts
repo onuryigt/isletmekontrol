@@ -3735,6 +3735,8 @@ export interface DataApiKey {
   today: { requests: number; rejected: number };
   /** Anahtar başına günlük istek tavanı; null: tavan yok. Eski sunucu göndermez. */
   dailyLimit?: number | null;
+  /** İzleme kipinin biteceği an; null: hemen engeller. Eski sunucu göndermez. */
+  monitorUntil?: string | null;
   /** Seçilmiş veri izinleri; null: satış, personel ve stok. Eski sunucu göndermez. */
   dataGroups?: string[] | null;
   rotatedFromId?: string | null;
@@ -3763,6 +3765,7 @@ export interface ApiKeyList {
   acceptsPurchases?: boolean;
   acceptsStaffWrite?: boolean;
   acceptsPosActivity?: boolean;
+  acceptsMonitoring?: boolean;
   limits: { perMinute: number; retentionDays: number; prefix: string };
   archivable: number;
   keys: DataApiKey[];
@@ -3797,6 +3800,8 @@ export interface ApiUsage {
     writes: number;
   }[];
   reasons: { code: string; label: string; count: number }[];
+  /** İzleme kipi olmasa engellenecek, ama geçen istekler. */
+  watched?: { code: string; label: string; count: number }[];
 }
 
 export interface ApiRequestRow {
@@ -3809,6 +3814,8 @@ export interface ApiRequestRow {
   path: string;
   status: number;
   ok: boolean;
+  /** Geçti; izleme kipi olmasa `reason` nedeniyle engellenecekti. */
+  watched?: boolean;
   durationMs: number;
   reason: string | null;
   reasonLabel: string;

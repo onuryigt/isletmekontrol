@@ -7220,6 +7220,8 @@ model ApiKey {
   createdByName String?     @map("created_by_name")
   /// Günlük (İstanbul günü) kabul edilen istek tavanı; aşılınca 429. Boş: tavan yok.
   dailyLimit    Int?        @map("daily_limit")
+  /// Bu ana kadar kapalı okuma grubu ve dolan tavan engellenmez, istek kaydına nedeniyle düşer. Boş: engellenir.
+  monitorUntil  DateTime?   @map("monitor_until")
   /// Verilen veri grupları (SALES, STAFF, STOCK, CATALOG, CATALOG_WRITE, CUSTOMERS_WRITE, ORDERS_WRITE, TICKETS_WRITE, TICKETS_PAY). Boş dizi: ayrım gelmeden önceki anahtar; yalnız ilk üçünü kapsar.
   dataGroups    String[]    @default([]) @map("data_groups")
   /// Bu anahtar yenilemeyle açıldıysa yerine geçtiği anahtar; eskisi `expiresAt` anında kapanır.
@@ -7363,7 +7365,7 @@ model ApiRequestLog {
   path       String
   status     Int
   durationMs Int      @map("duration_ms")
-  /// Reddedilen istekte neden kodu (bkz. src/api-access/reasons.ts).
+  /// Reddedilen istekte neden kodu; geçen istekte doluysa izleme kipi olmasa bu nedenle engellenecekti.
   reason     String?
   isWrite    Boolean  @default(false) @map("is_write")
   createdAt  DateTime @default(now()) @map("created_at")
