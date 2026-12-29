@@ -1,6 +1,6 @@
 # Tanımlı indirimde kategori oranı, şube ve ad çevirisi: ekran sözleşmesi
 
-Panelde İşlem kuralları → İndirim türleri ekranı bu alanları kullanır; satış ekranının penceresi henüz kategori oranını tanımaz. Eski ekran değişmeden çalışır; alanlar gönderilmezse kayıttaki değerleri korunur.
+Panelde İşlem kuralları → İndirim türleri ekranı bu alanları kullanır; satış ekranının penceresi de kategori oranını uygular. Eski ekran değişmeden çalışır; alanlar gönderilmezse kayıttaki değerleri korunur.
 
 **Yetenek bayrağı:** `GET /pos/ops` → `discounts[].categoryRates` alanının varlığı. Yoksa bu alanlar gönderilmez.
 
