@@ -3,6 +3,10 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Açık adisyonlar ciroya dahil değildir. Ödemeler ön ödemedir.': 'Las cuentas abiertas no se incluyen en los ingresos. Los pagos son anticipos.',
+  'Açık adisyonlardaki ürünler': 'Artículos de cuentas abiertas',
+  'Kapalı adisyonlar': 'Cuentas cerradas',
+  'Adisyon durumu doğrulanamadı. Raporu yenileyin.': 'No se pudo verificar el estado de la cuenta. Actualiza el informe.',
   '{toplam} satırın ilk {n} satırına göre yorumlandı.': 'Basado en las primeras {n} de {toplam} filas.',
   'açık adisyon': 'cuentas abiertas',
   'Açık adisyon yok.': 'No hay cuentas abiertas.',
