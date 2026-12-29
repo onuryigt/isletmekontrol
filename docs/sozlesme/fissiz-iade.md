@@ -28,7 +28,7 @@ Adisyonsuz zayi (`POST /pos/waste`) için de aynıdır.
 - Önce `clientOpId` aranır. Kayıt varsa birim değişmiş olsa da ilk sonuç `duplicate: true` ve kendi birimiyle döner.
 - Yanıttaki `currency` kaydın birimidir; `POST /pos/waste/:id/undo` yanıtında da vardır.
 - Yazmadan sorgu: `GET /pos/ops/:clientOpId`. İşlem fişsiz iade ya da adisyonsuz zayiyse yanıta `loose` eklenir; içeriği o ucun `duplicate: true` yanıtıdır. `applied: false` kesin değildir: istek hâlâ yolda olabilir.
-- Vazgeçme: `POST /pos/ops/:clientOpId/close` (gövdesiz). İşlem yazılmışsa sorgunun `applied: true` yanıtı döner ve bir şey kapanmaz. Yazılmamışsa kimlik kapanır, yanıt `applied: false, closed: true` olur; sonra gelen aynı istek 409 `POS_OPERATION_CLOSED` alır ve yazılmaz. Yalnız fişsiz iade ve adisyonsuz zayi içindir; ödemede `abandon` kullanılır. Desteklendiği, sorgunun `applied: false` yanıtındaki `acceptsClose: true` ile anlaşılır.
+- Vazgeçme: `POST /pos/ops/:clientOpId/close` (gövdesiz). İşlem yazılmışsa sorgunun `applied: true` yanıtı döner ve bir şey kapanmaz. Yazılmamışsa kimlik kapanır, yanıt `applied: false, closed: true` olur; sonra gelen aynı istek 409 `POS_OPERATION_CLOSED` alır ve yazılmaz. Kapanışın süresi yoktur, günler sonra gelen istek de aynı yanıtı alır. Yalnız fişsiz iade ve adisyonsuz zayi içindir; ödemede `abandon` kullanılır. Desteklendiği, sorgunun `applied: false` yanıtındaki `acceptsClose: true` ile anlaşılır.
 - Sunucunun desteklediği `GET /pos/terminal/menu` içindeki `terminal.acceptsExpectedCurrency: true` ile anlaşılır. Bu alan yoksa `expectedCurrency` gönderilmez; eski sunucu tanımadığı alana 400 verir.
 
 ## Onay
