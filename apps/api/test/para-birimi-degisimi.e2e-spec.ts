@@ -49,4 +49,17 @@ describe('açık hesap varken para birimi', () => {
     await k.db.query('COMMIT');
     expect([(await change).status, (await change).body.code]).toEqual([409, 'CURRENCY_IN_USE']);
   });
+
+  it('birim değişirken açılan kasa değişikliğin bitmesini bekler', async () => {
+    await k.db.query(`UPDATE pos_tickets SET status = 'CANCELLED', closed_at = now() WHERE account_id = $1 AND status = 'OPEN'`, [k.A.accountId]);
+    const till = (await k.M().post('/pos/drawers').send({ name: 'Bar' })).body.id ?? (await k.M().get('/pos/day-end').expect(200)).body.id;
+    let done = false;
+    await k.db.query('BEGIN');
+    await k.db.query(`UPDATE businesses SET currency = 'EUR' WHERE id = $1`, [k.A.businessId]);
+    const open = k.M().post('/pos/drawers/' + till + '/open').send({ opening: 0 }).then((r) => { done = true; return r; });
+    await new Promise((r) => setTimeout(r, 1_500));
+    const early = done;
+    await k.db.query('COMMIT');
+    expect([(await open).status, early]).toEqual([200, false]);
+  });
 });

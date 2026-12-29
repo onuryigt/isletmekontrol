@@ -1966,7 +1966,11 @@ export class PosTicketsService {
       await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE id IN (${id}::uuid, ${peer}::uuid) ORDER BY id FOR UPDATE`);
     }
     await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE id = ${id}::uuid FOR UPDATE`);
-    if (dto.type === 'PAY') await lockPayChain(tx, ctx.accountId, dto.clientOpId);
+    if (dto.type === 'PAY') {
+      await lockPayChain(tx, ctx.accountId, dto.clientOpId);
+      // Kapatma ucu kimliğin ödeme olduğunu bilemez: aynı kilit ve aynı ret burada da geçer.
+      await lockOperation(tx, ctx.accountId, dto.clientOpId);
+    }
     // Beklediğimiz komut aynı işlem olabilir. Kilidi aldıktan sonra kontrol et
     // ki tekrar, sürüm çakışmasına düşmeden kayıtlı kalem kimliklerini alsın.
     const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true, type: true, payload: true } });
@@ -1993,6 +1997,7 @@ export class PosTicketsService {
       }
       return { ticket, duplicate: true, ...addedLines(seen), ...droppedNotesOf(seen.payload) };
     }
+    if (dto.type === 'PAY') await assertOperationOpen(tx, ctx.accountId, dto.clientOpId);
     if (dto.type === 'PAY' && (await inDeviceDiff(tx, ctx, dto, relayMarkStorage.getStore()?.clientOpId === dto.clientOpId))) throw paidIntoDiff();
     let t = await this.load(tx, ctx, id);
     // Paket durumunu, tutarını ve kurye hesabını yalnız paket komutu birlikte değiştirebilir.
