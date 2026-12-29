@@ -62,6 +62,34 @@ it('sunucu öneri vermezse ya da hesap alt sınırda kalırsa: önce hiç, sonra
   expect(within(offers()!).getAllByRole('button')).toHaveLength(2);
 });
 
+it('sepet doluyken yer değiştirildiğinde yeni tutar gelmeden sipariş verilemez', async () => {
+  const { api, bodies } = guest();
+  render(<GuestMenu menu={kioskOf({ askPlace: true })} api={api} reset={vi.fn()} />);
+  click('Burada yiyeceğim');
+  click('Kola · Sepete ekle');
+  await screen.findByRole('button', { name: 'Siparişi gönder' });
+  click('Burada yenecek · Değiştir');
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+  click('Paket alacağım');
+  expect(screen.getByRole('button', { name: 'Hesaplanıyor…' })).toBeDisabled();
+  expect(bodies('/order')).toHaveLength(0);
+  await screen.findByRole('button', { name: 'Siparişi gönder' });
+  expect(bodies('/quote').map(body => body.place)).toEqual(['HERE', 'TAKEAWAY']);
+});
+
+it('gönderirken yer sorusu kapanırsa eski fiyatla tekrar gönderilemez', async () => {
+  const { api, bodies } = guest({}, () => { throw new ApiError(400, 'Yer seçimi kapalı.', 'POS_KIOSK_PLACE_OFF'); });
+  render(<GuestMenu menu={kioskOf({ askPlace: true })} api={api} reset={vi.fn()} />);
+  click('Paket alacağım');
+  click('Kola · Sepete ekle');
+  fireEvent.click(await screen.findByRole('button', { name: 'Siparişi gönder' }));
+  await screen.findByText('Yer seçimi kapalı.');
+  expect(screen.getByRole('button', { name: 'Hesaplanıyor…' })).toBeDisabled();
+  await screen.findByRole('button', { name: 'Siparişi gönder' });
+  expect(bodies('/quote').at(-1)).not.toHaveProperty('place');
+  expect(bodies('/order')).toHaveLength(1);
+});
+
 it('burada mı paket mi menüden önce sorulur, hesaba ve siparişe yazılır, değiştirilebilir', async () => {
   const { api, bodies } = guest();
   render(<GuestMenu menu={kioskOf({ askPlace: true })} api={api} reset={vi.fn()} />);

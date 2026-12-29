@@ -51,6 +51,8 @@ Kaynakta çıkış, hedefte giriş aynı anda yazılır; ikisi aynı `reference`
 
 `toSessionId` isteğe bağlıdır: ekranda görülen hedef kasanın açık oturumu (`GET /pos/day-end` içindeki `tills[].session.id`). Hedef bu arada kapanıp yeniden açıldıysa 409 `TRANSFER_TARGET_CHANGED` döner ve hiçbir şey yazılmaz. Daha önce yazılmış istek aynı `clientRequestId` ile yinelenirse hedef değişmiş olsa da `{ "ok": true, "duplicate": true }` döner.
 
+Hareket listesinde (`timeline`, yalnız rapor yetkisi olana) aktarımın iki satırı da `transfer: { from: { drawerId, name }, to: { drawerId, name } }` taşır; adlar aktarım anındakidir. Başka satırlarda alan yoktur.
+
 Yanıtı kaybolan aktarım `GET /pos/drawers/requests/:clientRequestId` ile sorulur; yanıtta `sessionId` kaynağı, `transfer: { drawerId, name, sessionId }` paranın yazıldığı hedefi söyler.
 
 ### Kurye nakdi

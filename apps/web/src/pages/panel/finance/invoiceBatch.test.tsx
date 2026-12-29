@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
+import { fmtMoney } from '../../../lib/format';
 import { renderApp } from '../../../test/render';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -306,8 +307,10 @@ describe('Toplu fatura okuma', () => {
       const path = BASE+'/items/'+A;
       const { api, dialog } = await openFirst({
         ['GET '+path]: { ...detail, ...list[0], supplierTaxId: '1234567890', currency: 'USD', currencyMismatch: true,
-          suggestedRate: 40.5, uncertainFields: ['documentNo','lines.0.vatRate'] },
+          suggestedRate: 40.5, uncertainFields: ['documentNo','lines.0.vatRate'],
+          warnings: ['Belge USD cinsinden; tutarlar TL olarak aktarıldı, kontrol edin.', 'Tevkifat satırı okunamadı.'] }, // i18n-ignore: test verisi
         ['POST '+path+'/confirm']: { invoiceId: 'f1' },
+        'GET /finance/ledger/scope': { ...scope, businesses: [{ ...scope.businesses[0], currency: 'TRY' }] },
       });
       const box = within(dialog);
       const save = await box.findByRole('button', { name: 'Onayla ve taslak fatura aç' });
@@ -318,6 +321,11 @@ describe('Toplu fatura okuma', () => {
       await userEvent.click(box.getByRole('radio', { name: 'Kurla çevir' }));
       const field = box.getByLabelText('Döviz kuru');
       expect(field).toHaveValue('40,5');
+      // Belge henüz aktarılmadı: "TL olarak aktarıldı" yazmaz, öbür uyarı kalır, dönüşüm önceden görünür.
+      expect(box.queryByText(/TL olarak aktarıldı/)).toBeNull();
+      expect(box.getByText('Tevkifat satırı okunamadı.')).toBeVisible();
+      expect(box.getAllByTitle('Emin olunamadı')).toHaveLength(1);
+      expect(box.getByText(/taslakta yaklaşık/)).toHaveTextContent(`Belgedeki ${fmtMoney(detail.draftTotal, 'USD')}, taslakta yaklaşık ${fmtMoney(Math.round(detail.draftTotal * 40.5))} olur.`);
       await userEvent.clear(field);
       await userEvent.type(field, '0,0000001');
       expect(save).toBeDisabled();
@@ -328,6 +336,14 @@ describe('Toplu fatura okuma', () => {
       expect(api.find('POST', path+'/confirm')[0].body).toMatchObject({ exchangeRate: 41.123456 });
       expect(box.queryByLabelText('Döviz kuru')).toBeNull();
       expect(box.getByRole('button', { name: 'Onayla ve taslak fatura aç' })).toBeEnabled();
+    });
+
+    it('listede kur bekleyen belge ve kesin okunamayan alan sayısı yazar; onaylanan belgede yazmaz', async () => {
+      const flags = { currency: 'USD', currencyMismatch: true, uncertainFields: ['documentNo', 'lines.0.vatRate'] };
+      renderApp(`/panel/finans/toplu-fatura-okuma?parti=${BATCH}`, { ...signedIn, routes: { ...three(), [`GET ${BASE}/${BATCH}`]: batch({ items: [{ ...list[0], ...flags }, { ...list[1], ...flags, status: 'CONFIRMED', statusLabel: 'Onaylandı' }] }) } });
+      const table = await screen.findByRole('table', { name: 'Partideki belgeler' });
+      expect(within(table).getAllByText('USD belge, kur gerekli')).toHaveLength(1);
+      expect(within(table).getAllByText('2 alan kesin okunamadı')).toHaveLength(1);
     });
 
     it('sıra ve toplam yazar, önceki ve sonraki belgeye pencereyi kapatmadan geçer', async () => {

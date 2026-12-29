@@ -4,16 +4,16 @@
  * olan kişi elle maliyet girebilir; giriş ayrı bir kayıt olarak geçmişe
  * düşer ve reçete maliyetleri yeniden hesaplanır.
  */
-import { Alert, Button, Card, Dialog, DialogActions, DialogContent, DialogTitle, Grid, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Button, Card, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, Grid, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { SectionCard, StatTile } from '../../../components/ui';
-import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
+import { fmtChange, fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, fmtUnitCost, type Product, useProductLookup } from '../../../lib/stock';
-import { STOCK2_INVALIDATE, STOCK2_PATHS, useProductCosts, useProductInsights } from '../../../lib/stock2';
+import { STOCK2_INVALIDATE, STOCK2_PATHS, type ProductCosts, useProductCosts, useProductInsights } from '../../../lib/stock2';
 import { DayField, kurusOf, ReasonDialog, MoneyField, numCell, todayKey, unitsOfFamily } from './common';
 import { t } from '../../../i18n';
 
@@ -66,10 +66,35 @@ function ManualCostDialog({ product, onClose }: { product: Product; onClose(): v
   );
 }
 
+/** Geçmişte işaretlenen iki kaydın farkı: eski günden yeni güne. */
+function CostDifference({ picked, unit }: { picked: ProductCosts['items']; unit: string }) {
+  if (picked.length < 2) {
+    return (
+      <Typography variant="body2" color="text.secondary">
+        {picked.length ? t('Farkı görmek için bir kayıt daha işaretleyin.') : t('Farkı görmek için iki kayıt işaretleyin.')}
+      </Typography>
+    );
+  }
+  const [from, to] = [...picked].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate) || a.createdAt.localeCompare(b.createdAt));
+  const diff = to.unitCost - from.unitCost;
+  const pct = from.unitCost > 0 && diff ? ` (${fmtChange((diff / from.unitCost) * 100)})` : '';
+  return (
+    <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+      {fmtDate(from.effectiveDate)}: {fmtUnitCost(from.unitCost)} → {fmtDate(to.effectiveDate)}: {fmtUnitCost(to.unitCost)}
+      <br />
+      <strong>
+        {t('Fark: {fark} / {birim}', { fark: `${diff > 0 ? '+' : ''}${fmtUnitCost(diff)}`, birim: unit })}
+        {pct}
+      </strong>
+    </Typography>
+  );
+}
+
 export function ProductCostTab({ product }: { product: Product }) {
   const costs = useProductCosts(product.id);
   const insights = useProductInsights(product.id);
   const [adding, setAdding] = useState(false);
+  const [pickedIds, setPickedIds] = useState<string[]>([]);
   const [cancelling, setCancelling] = useState<string | null>(null);
   const [reverted, setReverted] = useState<{ reverted: boolean; lastCost: number | null } | null>(null);
   const cancel = useAccountMutation((api, v: { id: string; reason: string }) => api.post<{ reverted: boolean; lastCost: number | null }>(`/stock/cost-records/${v.id}/cancel`, { reason: v.reason }), STOCK2_INVALIDATE);
@@ -168,10 +193,18 @@ export function ProductCostTab({ product }: { product: Product }) {
           {c.items.length === 0 ? (
             <EmptyState title={t('Maliyet kaydı yok')} text={t('Onaylı stok girişi, alış faturası ya da elle maliyet girişi burada görünür.')} />
           ) : (
+            <>
+            {c.items.length > 1 && (
+              <Stack role="status" direction="row" spacing={2} alignItems="center" sx={{ mb: 1, minHeight: 44 }}>
+                <CostDifference picked={c.items.filter((r) => pickedIds.includes(r.id))} unit={c.unit} />
+                {pickedIds.length > 0 && <Button onClick={() => setPickedIds([])} sx={{ minHeight: 44 }}>{t('Seçimi temizle')}</Button>}
+              </Stack>
+            )}
             <TableContainer component={Card}>
               <Table size="small" aria-label={t('Maliyet geçmişi')}>
                 <TableHead>
                   <TableRow>
+                    {c.items.length > 1 && <TableCell padding="checkbox">{t('Seç')}</TableCell>}
                     <TableCell>{t('Gün')}</TableCell>
                     <TableCell>{t('Kaynak')}</TableCell>
                     <TableCell align="right">{t('Birim maliyet')}</TableCell>
@@ -181,7 +214,17 @@ export function ProductCostTab({ product }: { product: Product }) {
                 </TableHead>
                 <TableBody>
                   {c.items.map((r) => (
-                    <TableRow key={r.id}>
+                    <TableRow key={r.id} selected={pickedIds.includes(r.id)}>
+                      {c.items.length > 1 && (
+                        <TableCell padding="checkbox">
+                          <Checkbox
+                            checked={pickedIds.includes(r.id)}
+                            onChange={(e) => setPickedIds((ids) => (e.target.checked ? [...ids, r.id].slice(-2) : ids.filter((x) => x !== r.id)))}
+                            slotProps={{ input: { 'aria-label': t('{gun} · {tutar} kaydını karşılaştır', { gun: fmtDate(r.effectiveDate), tutar: fmtUnitCost(r.unitCost) }) } }}
+                            sx={{ width: 44, height: 44 }}
+                          />
+                        </TableCell>
+                      )}
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(r.effectiveDate)}</TableCell>
                       <TableCell sx={{ minWidth: 170 }}>
                         {r.sourceLabel}
@@ -219,6 +262,7 @@ export function ProductCostTab({ product }: { product: Product }) {
                 </TableBody>
               </Table>
             </TableContainer>
+            </>
           )}
         </>
       )}

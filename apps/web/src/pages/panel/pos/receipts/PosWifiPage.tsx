@@ -18,7 +18,7 @@ import { useSharedBranch } from '../../../../lib/sharedBranch';
 import { BranchPicker } from '../common';
 
 interface Network { ssid: string; password: string | null; label: string | null }
-interface Wifi { branchId: string; branchName: string; limit: number; version: string; wifi: (Network & { qr: string })[] }
+interface Wifi { branchId: string; branchName: string; limit: number; shown?: number; version: string; wifi: (Network & { qr: string })[] }
 
 const byteLength = (v: string) => new TextEncoder().encode(v).length;
 const plain = ({ ssid, password, label }: Network): Network => ({ ssid, password, label });
@@ -128,6 +128,11 @@ function BranchWifi({ branchId }: { branchId: string }) {
             {add}
             {full && <Typography variant="body2" color="text.secondary">{t('Bir şubeye en çok {adet} ağ eklenir.', { adet: data.limit })}</Typography>}
           </Stack>
+          {!!data.shown && data.wifi.length > data.shown && (
+            <Typography variant="body2" color="text.secondary">
+              {t('Fişe ve müşteri ekranına listedeki ilk {adet} ağ yazılır. QR menüde Wi-Fi açıksa hepsi görünür.', { adet: data.shown })}
+            </Typography>
+          )}
           <Box component="ul" data-tour="pos-wifi-liste" sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gap: 1.5, gridTemplateColumns: { md: 'repeat(2, minmax(0, 1fr))' } }}>
             {data.wifi.map((w) => <NetworkCard key={w.ssid} network={w} onEdit={() => setEditing(plain(w))} onRemove={() => setRemoving(plain(w))} />)}
           </Box>

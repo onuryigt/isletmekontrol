@@ -63,6 +63,16 @@ export function moduleTarget(value: unknown) {
   return typeof value === 'string' && (CUSTOMER_TARGETS.includes(value) || SUPPORT_TICKET.test(value) || isRegisterReturn(value)) ? value : null;
 }
 
+/** Düz sayfa adresi: yalnız harf, rakam ve kısa çizgiden oluşan bölümler; sorgu, kaçış ve üst dizin yok. */
+const APP_PAGE = /^\/(?:panel|m)(?:\/[A-Za-z0-9][A-Za-z0-9-]*)+$/;
+/** Telefona bağlama adresi tek kullanımlıktır, girişten sonra açılmaz. */
+const ONE_TIME = /^\/m\/baglan(?:\/|$)/i;
+
+/** Girişten sonra dönülecek sayfa: bilinen girişler ve kendi panel ile personel sayfalarımız. Yetkiyi sayfa ve sunucu ayrıca denetler. */
+export function returnTarget(value: unknown): string | null {
+  return moduleTarget(value) ?? (typeof value === 'string' && APP_PAGE.test(value) && !ONE_TIME.test(value) ? value : null);
+}
+
 /** Ayarlı personel adresi; boşsa ya da müşteri adresiyle aynıysa null. */
 export function staffHost(w: Window = window): string | null {
   if (roofPortal(w.location.hostname)) return w.location.hostname.toLowerCase();

@@ -172,11 +172,13 @@ it.each([
   expect(await screen.findByText(done)).toBeVisible();
 });
 
-it('çok kasalı şubede kurye nakdinin hangi kasaya gittiğini bildirir', async () => {
-  start(board, { ...board, couriers: [] }, { ...closed, receivedBy: { drawerId: 'd', name: 'Bahçe', cash: 15050 } });
+it.each(['Bahçe', 'Ana kasa', 'Paket kasası'])('çok kasalı şubede kurye nakdinin hangi kasaya gittiğini bildirir (%s)', async name => {
+  start(board, { ...board, couriers: [] }, { ...closed, receivedBy: { drawerId: 'd', name, cash: 15050 } });
   await handOver();
   const status = screen.getByRole('status');
-  expect(status).toHaveTextContent('Bahçe');
+  expect(status).toHaveTextContent(name);
+  expect(status.textContent?.match(/₺150,50/g)).toHaveLength(1);
+  expect(status.textContent).not.toMatch(/kasa(sı)? kasasına/i);
   expect(status).toHaveTextContent('₺150,50');
 });
 

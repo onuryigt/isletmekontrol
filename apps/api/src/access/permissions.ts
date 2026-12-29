@@ -75,7 +75,11 @@ export const PERMISSIONS = [
   // Belge ve sözleşme onayı (45. aşama). Personelin kendi belgelerini görmesi ve onaylaması izin istemez.
   { key: 'DOC_ACK_MANAGE', label: 'Onaya sunulan belgeleri hazırla, yayınla, hatırlat ve soruları yanıtla', group: 'Belge onayı', scopes: ABR },
   // Yönetici duyuruları (42. aşama). Personelin kendi duyurularını görmesi izin istemez.
-  { key: 'ANNOUNCEMENT_MANAGE', label: 'Personele duyuru gönder, zamanla, şablon kaydet ve okundu bilgisini gör', group: 'Duyuru', scopes: ABR },
+  // Kendi taslağını değiştirmek ve silmek hazırlama iznine dahildir; ötekiler ayrı izin ister.
+  { key: 'ANNOUNCEMENT_MANAGE', label: 'Personel duyurusu hazırla, şablon kaydet ve okundu bilgisini gör', group: 'Duyuru', scopes: ABR },
+  { key: 'ANNOUNCEMENT_SEND', label: 'Personel duyurusunu gönder, zamanla ve okumayanlara hatırlat', group: 'Duyuru', scopes: ABR },
+  { key: 'ANNOUNCEMENT_EDIT', label: 'Başkasının hazırladığı ya da gönderilmiş personel duyurusunu düzenle', group: 'Duyuru', scopes: ABR },
+  { key: 'ANNOUNCEMENT_DELETE', label: 'Başkasının hazırladığı ya da gönderilmiş personel duyurusunu arşivle ve sil', group: 'Duyuru', scopes: ABR },
   // Merkez yazışması. Yazma, duyuru ya da görev yönetimi olan kişidedir; bu ikisi hazır rollerde kapalı gelir.
   { key: 'HQ_MESSAGE_VIEW', label: 'Genel merkez ile şube yazışmalarını yalnız oku', group: 'Duyuru', scopes: ABR },
   { key: 'BRANCH_MESSAGE', label: 'Başka şubelerle yazışma başlat', group: 'Duyuru', scopes: ABR },

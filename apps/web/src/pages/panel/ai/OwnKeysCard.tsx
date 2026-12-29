@@ -22,6 +22,8 @@ import {
 } from '@mui/material';
 import { useState } from 'react';
 
+import { OWN_KEY_STEPS } from './ownKeySteps';
+
 import { ConfirmDialog, ErrorAlert, Loading } from '../../../components/common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
 import { AI_INVALIDATE, COST_LABEL, OWN_KEY_TASK_LABEL, type OwnKeyList, type OwnKeyProvider, type OwnKeyTask, type OwnKeyTestResult, ownKeyTone, useOwnKeys } from '../../../lib/ai';
@@ -174,6 +176,14 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
             {translate('Model listesi')}{' '}<OpenInNewIcon sx={{ fontSize: 14 }} aria-hidden />
           </Link>
         </Stack>
+        {OWN_KEY_STEPS[p.provider] && (
+          <Box component="details">
+            <Typography component="summary" variant="body2" sx={{ cursor: 'pointer' }}>{translate('Anahtar nasıl alınır?')}</Typography>
+            <Box component="ol" aria-label={translate('Anahtar alma adımları')} sx={{ m: 0, mt: 1, pl: 2.5, '& li': { mb: 0.75 } }}>
+              {OWN_KEY_STEPS[p.provider]!.map((s) => <Typography key={s} component="li" variant="body2" color="text.secondary">{translate(s)}</Typography>)}
+            </Box>
+          </Box>
+        )}
         {live && <Typography variant="caption" color="text.secondary">{live.length ? translate('Anahtarınızla {n} model erişilebilir; listeye eklendi.', { n: live.length }) : translate('Sağlayıcı bu anahtar için sohbet modeli döndürmedi.')}</Typography>}
         {liveError && <Alert severity="warning">{liveError}</Alert>}
         <Box component="details" data-testid={`own-key-tasks-${p.provider}`}>

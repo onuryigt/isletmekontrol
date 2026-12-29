@@ -12,7 +12,7 @@ const dict: Dictionary = {
   '{cash} nakit': '{cash} en espèces',
   '{n} mahalle. Virgülle ayrılmış listeyi de yapıştırabilirsiniz.': '{n} quartiers. Vous pouvez aussi coller une liste séparée par des virgules.',
   '{amount} sayılmış kasada kaldı.': '{amount} sont restés dans la caisse déjà comptée.',
-  '{drawer} kasasına alınan nakit · {amount}.': 'Espèces reçues à la caisse {drawer} · {amount}.',
+  '{drawer} · alınan nakit {amount}.': '{drawer} · Espèces reçues {amount}.',
   '{name} nakdi devretti · {cash}.': '{name} a remis les espèces · {cash}.',
   '{name} nakdi devretti. {count} paket yeni vardiyaya aktarıldı.': '{name} a remis les espèces. {count} livraisons ont été transférées au nouveau service.',
   '{name} vardiyası {cash} ile kapandı. Onayladığınız tutar {seen} idi. Farkı kuryeyle kontrol edin.': 'Le service de {name} a été clôturé avec {cash}. Vous aviez confirmé {seen}. Vérifiez l’écart avec le livreur.',

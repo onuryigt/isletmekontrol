@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
-import { parseReportFilters, paymentsDrillSearch, reportPath, reportSearch } from '../../../lib/posPayments';
+import { linesDrillSearch, parseReportFilters, paymentsDrillSearch, reportPath, reportSearch } from '../../../lib/posPayments';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 
@@ -39,6 +39,7 @@ describe('adisyon raporları: yardımcılar', () => {
 
     expect(paymentsDrillSearch('2026-12-05', 'pm1', '')).toBe('?bas=2026-12-05&bit=2026-12-05&yontem=pm1');
     expect(paymentsDrillSearch('2026-12-05', null, 'b1')).toBe('?bas=2026-12-05&bit=2026-12-05&sube=b1');
+    expect(parseReportFilters(new URLSearchParams(linesDrillSearch('2026-12-05', 'waste', 'b1')))).toMatchObject({ tab: 'sold-lines', from: '2026-12-05', to: '2026-12-05', branchId: 'b1', waste: 'yes', voided: '' });
   });
 });
 
@@ -69,6 +70,10 @@ describe('adisyon raporları: sayfa', () => {
 
     await user.click(screen.getByRole('button', { name: 'XLSX indir' }));
     await waitFor(() => expect(api.find('GET', '/pos-admin/reports/daily-methods').some((c) => c.query.get('format') === 'xlsx' && c.query.get('from') === '2026-12-01')).toBe(true));
+
+    // Silinen tutar o günün silinen kalemlerine iner; atık olmayan günde bağlantı yoktur.
+    expect(within(table).getByRole('link', { name: /İptal edilen kalem ayrıntısı/ })).toHaveAttribute('href', '/panel/satis-ekrani/odeme-raporlari?sekme=satilan-urunler&bas=2026-12-05&bit=2026-12-05&iptal=yes');
+    expect(within(table).queryByRole('link', { name: /Atık/ })).toBeNull();
 
     await user.click(cardCell);
     await waitFor(() => expect(search().get('yontem')).toBe('pm2'));

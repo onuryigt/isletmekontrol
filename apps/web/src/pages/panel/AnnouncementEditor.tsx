@@ -59,6 +59,7 @@ export function AnnouncementEditor({
   const templates = useAnnouncementTemplates(false, !announcement);
   const { api } = useSession();
   const opts = options.data;
+  const canSend = opts?.canSend !== false;
   const [title, setTitle] = useState(announcement?.title ?? '');
   const [body, setBody] = useState(announcement?.body ?? '');
   const [audience, setAudience] = useState<AnnouncementAudience>(announcement?.audience ?? 'ALL');
@@ -320,7 +321,7 @@ export function AnnouncementEditor({
                   : !count.names.length ? translate('Şu an {n} kişiye gider.', { n: count.count }) : count.count > count.names.length ? translate('Şu an {n} kişiye gider: {kisiler} ve diğerleri.', { n: count.count, kisiler: count.names.join(', ') }) : translate('Şu an {n} kişiye gider: {kisiler}.', { n: count.count, kisiler: count.names.join(', ') })}
           </Alert>
 
-          <Box>
+          {canSend ? <Box>
             <Typography fontWeight={600} sx={{ mb: 0.5 }}>
               {translate('Zamanla (isteğe bağlı)')}
             </Typography>
@@ -333,7 +334,7 @@ export function AnnouncementEditor({
               slotProps={{ inputLabel: { shrink: true } }}
               helperText={translate('Seçerseniz duyuru o an gönderilir; o zamana kadar düzenleyebilir ya da zamanlamayı kaldırabilirsiniz.')}
             />
-          </Box>
+          </Box> : <Alert severity="info">{translate('Duyuru gönderme yetkiniz yok. Taslağı kaydedin; gönderme yetkisi olan biri gönderir.')}</Alert>}
           {formError && <Alert severity="warning">{formError}</Alert>}
           {confirmSend && (
             <Alert severity="info">
@@ -348,7 +349,7 @@ export function AnnouncementEditor({
         <Button onClick={() => run('draft')} disabled={save.isPending}>
           {mode === 'draft' && save.isPending ? translate('Kaydediliyor…') : translate('Taslak olarak kaydet')}
         </Button>
-        {scheduleAt ? (
+        {!canSend ? null : scheduleAt ? (
           <Button variant="contained" onClick={() => run('schedule')} disabled={save.isPending}>
             {translate('Zamanla')}
           </Button>

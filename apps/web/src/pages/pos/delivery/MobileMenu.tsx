@@ -357,7 +357,7 @@ export function GuestMenu({ menu: m, api, reset, onStep }: { menu: Menu; api: Cl
     void api.post('/visit', { session }).catch(() => undefined);
   }, [session, api, reset]);
   useEffect(() => {
-    if (!cart.length) return;
+    if (!cart.length || (reset && askPlace && !place)) return;
     let stale = false;
     const timer = setTimeout(async () => {
       try {
@@ -375,13 +375,19 @@ export function GuestMenu({ menu: m, api, reset, onStep }: { menu: Menu; api: Cl
         if (stale) return;
         const code = e instanceof ApiError ? e.code : undefined;
         if (reset && code === 'POS_KIOSK_OUT_OF_SERVICE') return reset();
-        if (code === 'POS_KIOSK_PLACE_OFF') return setAskPlace(false);
+        if (code === 'POS_KIOSK_PLACE_OFF') return changePlaceRule(false);
         if (code === 'POS_KIOSK_MEMBER_EXPIRED') { signIn(undefined); return setNotice(errorText(e)); }
         setQuoteError(errorText(e));
       }
     }, 150);
     return () => { stale = true; clearTimeout(timer); };
   }, [cart, q.gps, revision, session, m.ticketToken, api, askPlace, place, reset, member, spend.amount, spend.line]);
+  function changePlaceRule(required: boolean) {
+    setAskPlace(required);
+    setPlace(undefined);
+    setPrice(undefined);
+    setQuoteError('');
+  }
   function signIn(who: Member | undefined) {
     setMember(who); setSpend({ on: false }); setPrice(undefined); setQuoteError(''); setEntry(undefined);
   }
@@ -413,8 +419,8 @@ export function GuestMenu({ menu: m, api, reset, onStep }: { menu: Menu; api: Cl
       if (reset && code === 'POS_KIOSK_OUT_OF_SERVICE') return reset();
       if (code === 'POS_KIOSK_CALL_NUMBER_REQUIRED') askNumber(prev => ({ kind: 'MARKER', maxLength: 12, ...prev, required: true }));
       if (code === 'POS_KIOSK_CALL_NUMBER_OFF') { askNumber(undefined); setNumber(''); }
-      if (code === 'POS_KIOSK_PLACE_REQUIRED') setAskPlace(true);
-      if (code === 'POS_KIOSK_PLACE_OFF') setAskPlace(false);
+      if (code === 'POS_KIOSK_PLACE_REQUIRED') changePlaceRule(true);
+      if (code === 'POS_KIOSK_PLACE_OFF') changePlaceRule(false);
       if (code === 'POS_KIOSK_MEMBER_EXPIRED') signIn(undefined);
       if (code === 'POS_KIOSK_LOYALTY_CHANGED') {
         setPrice(undefined); setSpend({ on: false }); retry(n => n + 1);
@@ -466,7 +472,7 @@ export function GuestMenu({ menu: m, api, reset, onStep }: { menu: Menu; api: Cl
       </header>
       {reset && <div className="row">
         <button disabled={busy} onClick={reset}>{w.cancel}</button>
-        {askPlace && place && <button disabled={busy} onClick={() => { setPlace(undefined); setPrice(undefined); }}>{place === 'HERE' ? w.here : w.away} · {w.change}</button>}
+        {askPlace && place && <button disabled={busy} onClick={() => changePlaceRule(true)}>{place === 'HERE' ? w.here : w.away} · {w.change}</button>}
         {login && orderable && !member && <button disabled={busy} onClick={() => setEntry('any')}>Üye girişi</button>}
         {!!home?.length && (area || narrowed) && <button onClick={() => { setSearch(''); setPicked([]); setCurrent(''); setArea(null); }}>{w.home}</button>}
       </div>}

@@ -1,8 +1,10 @@
 import { buttonMethod } from '../../../lib/posPaymentMethod';
 import type { PosPaymentMethodRow } from '../../../lib/pos';
 import { validSequence } from '../../pos/payment/payButtonRun';
-import { useState } from 'react';
-import { Alert, Button, Paper, Stack, TextField, Typography } from '@mui/material';
+import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
+import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { Alert, Button, IconButton, Paper, Stack, TextField, Typography } from '@mui/material';
 import { t } from '../../../i18n';
 import type { PayButton, PayStep } from '../../../lib/posFloor';
 import { usePosOps } from '../../../lib/posOps';
@@ -45,6 +47,23 @@ export function PayButtonsEditor({ businessId, buttons, disabled, onChange }: {
   businessId: string; buttons: PayButton[]; disabled: boolean; onChange(buttons: PayButton[]): void;
 }) {
   const [open, setOpen] = useState(false);
+  const arrows = useRef<(HTMLButtonElement | null)[]>([]);
+  const pendingFocus = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (pendingFocus.current === null) return;
+    arrows.current[pendingFocus.current]?.focus();
+    pendingFocus.current = null;
+  }, [buttons]);
+  const shift = (from: number, direction: -1 | 1) => {
+    const to = from + direction;
+    if (disabled || to < 0 || to >= buttons.length) return;
+    const next = [...buttons];
+    [next[from], next[to]] = [next[to], next[from]];
+    // Uçta aynı yön kapanır. Odağı taşınan düğmenin kullanılabilir okunda tut.
+    const down = to === 0 || (direction === 1 && to < buttons.length - 1);
+    pendingFocus.current = 2 * to + Number(down);
+    onChange(next);
+  };
   const methods = usePosPaymentMethods(open ? businessId : undefined);
   const ops = usePosOps(open && buttons.some(b => b.steps.some(s => s.type === 'DISCOUNT')) ? businessId : undefined);
   const extras: [PayStep, string][] = [
@@ -80,6 +99,17 @@ export function PayButtonsEditor({ businessId, buttons, disabled, onChange }: {
         };
         return <Paper key={i} variant="outlined" sx={{ p: 2 }}>
           <Stack spacing={2}>
+            {buttons.length > 1 && <Stack direction="row" alignItems="center" spacing={1}>
+              <Typography variant="body2" sx={{ flex: 1 }}>{i + 1} / {buttons.length}</Typography>
+              {([-1, 1] as const).map((dir, index) => {
+                const action = dir === -1 ? t('Yukarı taşı') : t('Aşağı taşı');
+                return <IconButton key={dir} ref={el => { arrows.current[2 * i + index] = el; }}
+                  sx={{ width: 44, height: 44 }} title={action} aria-label={(button.name.trim() || i + 1) + ' · ' + action}
+                  disabled={disabled || !buttons[i + dir]} onClick={() => shift(i, dir)}>
+                  {dir === -1 ? <ArrowUpwardIcon /> : <ArrowDownwardIcon />}
+                </IconButton>;
+              })}
+            </Stack>}
             <Stack direction="row" spacing={1}>
               <TextField fullWidth label={t('Düğme adı')} inputProps={{ maxLength: 30 }} disabled={disabled} value={button.name}
                 onChange={e => update({ name: e.target.value })} />

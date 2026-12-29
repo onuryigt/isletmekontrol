@@ -35,6 +35,7 @@ import {
   MISMATCH_REVIEW_TEXT,
   mismatchReviewPath,
   MISMATCH_TOLERANCES,
+  linesDrillSearch,
   paymentsDrillSearch,
   PAYMENT_STATUS_TEXT,
   parseReportFilters,
@@ -928,6 +929,15 @@ function DrillCell({ day: d, methodId, branchId, amount, label }: { day: string;
   );
 }
 
+/** Silinen ve atık tutarından iniş: o günün o türe süzülmüş kalem listesi. */
+function LinesCell({ day: d, kind, branchId, amount, label }: { day: string; kind: 'voided' | 'waste'; branchId: string; amount: number; label: string }) {
+  return (
+    <Link component={RouterLink} color="inherit" to={`/panel/satis-ekrani/odeme-raporlari${linesDrillSearch(d, kind, branchId)}`} aria-label={translate('{tarih} {label} ayrıntısı: {tutar}', { tarih: fmtDate(d), label, tutar: fmtMoney(amount) })} underline="hover">
+      {fmtMoney(amount)}
+    </Link>
+  );
+}
+
 /** Günlük hesap: satırlar iş günü, sütunlar dönemin ödeme yöntemleri; altta toplam ve yöntem payı. */
 function DailyMethodsTable({ rows, methods, totals, branchId }: { rows: Row[]; methods: DailyMethodColumn[]; totals: Record<string, unknown>; branchId: string }) {
   const tail: [string, string, boolean?][] = [
@@ -988,9 +998,9 @@ function DailyMethodsTable({ rows, methods, totals, branchId }: { rows: Row[]; m
                       <DrillCell day={d} methodId={m.methodId} branchId={branchId} amount={byMethod[m.key] ?? 0} label={m.name} />
                     </TableCell>
                   ))}
-                  {tail.map(([k, , red]) => (
+                  {tail.map(([k, label, red]) => (
                     <TableCell key={k} align="right" sx={{ ...numeric, ...(red && num(r[k]) ? warn : {}) }}>
-                      {num(r[k]) ? fmtMoney(num(r[k])!) : '–'}
+                      {!num(r[k]) ? '–' : k === 'voided' || k === 'waste' ? <LinesCell day={d} kind={k} branchId={branchId} amount={num(r[k])!} label={label} /> : fmtMoney(num(r[k])!)}
                     </TableCell>
                   ))}
                 </TableRow>
