@@ -4,6 +4,7 @@
  */
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
+import CloseIcon from '@mui/icons-material/Close';
 import {
   Alert,
   Box,
@@ -32,7 +33,7 @@ import { useEffect, useState } from 'react';
 
 import { ErrorAlert, Loading } from '../../../components/common';
 import { Meter, SectionCard, StatusBadge } from '../../../components/ui';
-import { AI_INVALIDATE, type AiModel, type AiSettings, fmtCredits, MODEL_TASK_LABEL, type ModelTask, modelsByProvider, multiplierLabel, speedLabel, taskModel, useAiOverview } from '../../../lib/ai';
+import { AI_INVALIDATE, type AiModel, type AiSettings, fmtCredits, MODEL_TASK_LABEL, MODEL_TRIES, type ModelTask, modelsByProvider, multiplierLabel, recommendedOrder, speedLabel, useAiOverview } from '../../../lib/ai';
 import { useAccountMutation } from '../../../lib/queries';
 import { OwnKeysCard } from './OwnKeysCard';
 import { t as translate, tx } from '../../../i18n';
@@ -48,11 +49,10 @@ const SWITCHES: { key: keyof Switches; label: string; help: string; needsProvide
   { key: 'connectionsEnabled', label: tx('Dış asistan bağlantısı'), help: tx('ChatGPT, Claude gibi asistanların salt okunur anahtarla bağlanması.') },
 ];
 
-function ModelOrderDialog({ open, models, order, onClose, onSave, busy }: { open: boolean; models: AiModel[]; order: string[]; busy: boolean; onClose(): void; onSave(next: string[]): void }) {
-  const [list, setList] = useState<string[]>(order);
-  useEffect(() => {
-    if (open) setList(order.length ? order.filter((k) => models.some((m) => m.key === k)).concat(models.map((m) => m.key).filter((k) => !order.includes(k))) : models.map((m) => m.key));
-  }, [open, order, models]);
+/** `task` doluysa o işin kendi sırasıdır: model eklenir, çıkarılır; boş sıra genel sırayı izler. */
+function ModelOrderDialog({ task, models, order, onClose, onSave, busy, error }: { task: ModelTask | null; models: AiModel[]; order: string[]; busy: boolean; error: unknown; onClose(): void; onSave(next: string[]): void }) {
+  const known = order.filter((k) => models.some((m) => m.key === k));
+  const [list, setList] = useState<string[]>(() => (task ? known : known.concat(models.map((m) => m.key).filter((k) => !known.includes(k)))));
   const move = (i: number, d: -1 | 1) => {
     const next = [...list];
     const j = i + d;
@@ -60,34 +60,60 @@ function ModelOrderDialog({ open, models, order, onClose, onSave, busy }: { open
     [next[i], next[j]] = [next[j]!, next[i]!];
     setList(next);
   };
+  const best = recommendedOrder(models).slice(0, task ? MODEL_TRIES : undefined);
+  const rest = models.filter((m) => !list.includes(m.key));
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>{translate('Model sırasını yönet')}</DialogTitle>
+    <Dialog open onClose={busy ? undefined : onClose} maxWidth="xs" fullWidth>
+      <DialogTitle>{task ? translate('{is} sırası', { is: translate(MODEL_TASK_LABEL[task].label) }) : translate('Model sırasını yönet')}</DialogTitle>
       <DialogContent>
+        <ErrorAlert error={error} />
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          {translate('"Otomatik" seçildiğinde listenin başındaki model kullanılır; asistandaki model listesi de bu sırayla görünür.')}
+          {translate('Önce ilk model denenir; yanıt veremezse sıradaki dener, en çok {n} model. Kredi yalnız yanıt verenden bir kez düşer.', { n: MODEL_TRIES })}
         </Typography>
+        <Button variant="outlined" sx={{ mb: 2, minHeight: 44 }} disabled={busy || best.join() === list.join()} onClick={() => setList(best)}>
+          {translate('Önerilen sırayı uygula')}
+        </Button>
+        {!list.length && <Typography variant="body2">{translate('Bu iş genel sırayı izler.')}</Typography>}
         <Stack spacing={1} component="ol" sx={{ p: 0, m: 0, listStyle: 'none' }} aria-label={translate('Model sırası')}>
           {list.map((k, i) => {
             const m = models.find((x) => x.key === k)!;
             return (
-              <Stack key={k} component="li" direction="row" alignItems="center" spacing={1} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, pl: 1.5 }}>
-                <Typography variant="body2" sx={{ flex: 1 }}>
-                  {i + 1}. {m.label} <Typography component="span" variant="caption" color="text.secondary">({m.providerLabel})</Typography>
-                </Typography>
-                <IconButton aria-label={translate('{model} yukarı', { model: m.label })} disabled={i === 0} onClick={() => move(i, -1)}>
+              <Stack key={k} component="li" direction="row" alignItems="center" spacing={0.5} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, pl: 1.5, minHeight: 48 }}>
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <Typography variant="body2">
+                    {i + 1}. {m.label}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {m.providerLabel} · {multiplierLabel(m.creditMultiplier)}
+                  </Typography>
+                </Box>
+                <IconButton sx={{ width: 44, height: 44 }} aria-label={translate('{model} yukarı', { model: m.label })} disabled={busy || i === 0} onClick={() => move(i, -1)}>
                   <ArrowUpwardIcon fontSize="small" />
                 </IconButton>
-                <IconButton aria-label={translate('{model} aşağı', { model: m.label })} disabled={i === list.length - 1} onClick={() => move(i, 1)}>
+                <IconButton sx={{ width: 44, height: 44 }} aria-label={translate('{model} aşağı', { model: m.label })} disabled={busy || i === list.length - 1} onClick={() => move(i, 1)}>
                   <ArrowDownwardIcon fontSize="small" />
                 </IconButton>
+                {task && (
+                  <IconButton sx={{ width: 44, height: 44 }} aria-label={translate('{model} modelini çıkar', { model: m.label })} disabled={busy} onClick={() => setList(list.filter((x) => x !== k))}>
+                    <CloseIcon fontSize="small" />
+                  </IconButton>
+                )}
               </Stack>
             );
           })}
         </Stack>
+        {task && rest.length > 0 && (
+          <TextField select size="small" fullWidth sx={{ mt: 2 }} label={translate('Sıraya model ekle')} value="" disabled={busy} onChange={(e) => setList([...list, e.target.value])}>
+            {rest.map((m) => (
+              <MenuItem key={m.key} value={m.key}>
+                {m.label} · {m.providerLabel} · {multiplierLabel(m.creditMultiplier)}
+              </MenuItem>
+            ))}
+          </TextField>
+        )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={busy}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={busy} onClick={() => onSave(list)}>
           {translate('Sırayı kaydet')}
         </Button>
@@ -101,7 +127,12 @@ export function AiSettingsTab() {
   const save = useAccountMutation((api, body: Partial<AiSettings>) => api.put<AiSettings>('/ai/settings', body), AI_INVALIDATE);
   const [limit, setLimit] = useState('');
   const [warn, setWarn] = useState('20');
-  const [ordering, setOrdering] = useState(false);
+  /** Açık sıra penceresi: `null` kapalı, `GENERAL` genel sıra. */
+  const [ordering, setOrdering] = useState<ModelTask | 'GENERAL' | null>(null);
+  const openOrder = (which: ModelTask | 'GENERAL') => {
+    save.reset();
+    setOrdering(which);
+  };
   const s = overview.data?.settings;
   useEffect(() => {
     if (!s) return;
@@ -123,7 +154,7 @@ export function AiSettingsTab() {
 
   return (
     <Stack spacing={3}>
-      <ErrorAlert error={save.error} />
+      <ErrorAlert error={ordering ? null : save.error} />
       <OwnKeysCard />
 
       <SectionCard title={translate('Sağlayıcılar')} subtitle={translate('Kendi anahtarınız kullanılmadığında serbest soru, belge okuma ve açıklamalar platformun sağlayıcısından geçer ve yapay zekâ kredisi düşer.')}>
@@ -156,7 +187,7 @@ export function AiSettingsTab() {
           subtitle={translate('Her yanıt, modelin kredi çarpanıyla hesaplanır. Hazır sorular hiçbir modelde kredi harcamaz.')}
           action={
             o.ownKey ? undefined : (
-              <Button variant="outlined" onClick={() => setOrdering(true)}>
+              <Button variant="outlined" onClick={() => openOrder('GENERAL')}>
                 {translate('Model sırasını yönet')}
               </Button>
             )
@@ -197,28 +228,23 @@ export function AiSettingsTab() {
 
       {o.models.length > 0 && !o.ownKey && (
         <SectionCard title={translate('Görev başına model')} subtitle={translate('Her iş için ayrı model seçebilirsiniz; örneğin fatura okumada daha dikkatli, asistanda daha hızlı bir model. Seçilmeyen iş genel sırayı izler.')}>
-          <Stack spacing={2} sx={{ maxWidth: 560 }}>
+          <Stack component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }} aria-label={translate('Görev başına model')}>
             {(Object.keys(MODEL_TASK_LABEL) as ModelTask[]).map((t) => {
-              const cur = taskModel(s, o.models, t);
+              const own = (s.taskModelOrder?.[t] ?? []).flatMap((k) => o.models.find((m) => m.key === k)?.label ?? []);
+              const label = translate(MODEL_TASK_LABEL[t].label);
               return (
-                <TextField
-                  key={t}
-                  select
-                  size="small"
-                  label={translate(MODEL_TASK_LABEL[t].label)}
-                  helperText={translate(MODEL_TASK_LABEL[t].help)}
-                  value={cur.custom && cur.key ? cur.key : ''}
-                  disabled={save.isPending}
-                  onChange={(e) => save.mutate({ taskModelOrder: { [t]: e.target.value ? [e.target.value] : [] } })}
-                  slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
-                >
-                  <MenuItem value="">{translate('Genel sırayı izle ({model})', { model: o.models[0]?.label ?? '' })}</MenuItem>
-                  {o.models.map((m) => (
-                    <MenuItem key={m.key} value={m.key}>
-                      {m.label} · {m.providerLabel} · {multiplierLabel(m.creditMultiplier)}
-                    </MenuItem>
-                  ))}
-                </TextField>
+                <Stack key={t} component="li" direction={{ xs: 'column', sm: 'row' }} alignItems={{ sm: 'center' }} spacing={1} sx={{ py: 1.5, borderTop: 1, borderColor: 'divider', '&:first-of-type': { borderTop: 0 } }}>
+                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <Typography variant="body2" fontWeight={600}>{label}</Typography>
+                    <Typography variant="caption" color="text.secondary" component="p">{translate(MODEL_TASK_LABEL[t].help)}</Typography>
+                    <Typography variant="body2" sx={{ mt: 0.5 }}>
+                      {own.length ? own.map((name, i) => `${i + 1}. ${name}`).join(' · ') : translate('Genel sırayı izle ({model})', { model: o.models[0]?.label ?? '' })}
+                    </Typography>
+                  </Box>
+                  <Button variant="outlined" sx={{ minHeight: 44, alignSelf: { xs: 'flex-start', sm: 'center' } }} aria-label={translate('{is} sırasını düzenle', { is: label })} disabled={save.isPending} onClick={() => openOrder(t)}>
+                    {translate('Sırayı düzenle')}
+                  </Button>
+                </Stack>
               );
             })}
           </Stack>
@@ -305,14 +331,21 @@ export function AiSettingsTab() {
         </Stack>
       </SectionCard>
 
-      <ModelOrderDialog
-        open={ordering}
-        models={o.models}
-        order={s.modelOrder}
-        busy={save.isPending}
-        onClose={() => setOrdering(false)}
-        onSave={(next) => save.mutate({ modelOrder: next }, { onSuccess: () => setOrdering(false) })}
-      />
+      {ordering && (
+        <ModelOrderDialog
+          key={ordering}
+          task={ordering === 'GENERAL' ? null : ordering}
+          models={o.models}
+          order={ordering === 'GENERAL' ? s.modelOrder : (s.taskModelOrder?.[ordering] ?? [])}
+          busy={save.isPending}
+          error={save.error}
+          onClose={() => {
+            save.reset();
+            setOrdering(null);
+          }}
+          onSave={(next) => save.mutate(ordering === 'GENERAL' ? { modelOrder: next } : { taskModelOrder: { [ordering]: next } }, { onSuccess: () => setOrdering(null) })}
+        />
+      )}
     </Stack>
   );
 }
