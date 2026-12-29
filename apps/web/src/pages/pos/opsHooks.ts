@@ -64,6 +64,8 @@ export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknow
   } | null>(null);
   const generation = useRef(0);
   const fatalRef = useRef(onFatal);
+  const currencyRef = useRef(currency);
+  currencyRef.current = currency;
   fatalRef.current = onFatal;
   const off = useOfflineOptional();
   const rt = off?.rt;
@@ -109,7 +111,7 @@ export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknow
         return null;
       }
       if (rt && canReadSnapshot(error)) {
-        const [snap] = await Promise.all([rt.snapshots.loadOps(terminalId, membershipId), rt.restorePricing()]);
+        const [snap] = await Promise.all([rt.snapshots.loadOps(terminalId, membershipId), rt.restorePricing(currencyRef.current)]);
         if (!current()) return null;
         if (snap) {
           setResult({ ...owner, ...snap, cached: true });
