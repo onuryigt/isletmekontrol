@@ -13,6 +13,7 @@ import { tmsg } from '../../i18n/msg';
 import { seesCost } from '../../stock/cost-access';
 import { membersWithAccess } from '../members';
 import { verifyPin } from '../pin-check';
+import { approversFor } from '../ticket-ops';
 import type { StaffCtx } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
 import { canTakePayment } from '../settings';
@@ -259,6 +260,11 @@ export class DrawerService {
       const unfinished = (await unfinishedDays(tx, accountId, [branchId])).map(d => d.businessDate).filter(d => d < today && !opens.some(s => dayOf(s.businessDate) === d));
       const late = session ? await tx.posTicketPayment.findMany({ where: { accountId, drawerSessionId: session.id, offline: true, status: 'SUCCESS',
         clientAt: { lt: session.openedAt } }, select: { kind: true, amount: true, tip: true } }) : [];
+      const canReopenDay = closed && parts.days.length > 0 && p.day === today && payer && todays?.status !== 'APPROVED';
+      // Alanın varlığı `expected` desteğini gösterir; ekran gördüğü günü ve bölümü geri yollar.
+      const needsApproval = !permission(ctx, 'POS_MANAGE');
+      const dayReopen = canReopenDay && { day: p.day, part: parts.days.at(-1)!.part, needsApproval,
+        approvers: needsApproval ? await approversFor(tx, ctx, 'POS_MANAGE') : [] };
       const expectedCash = session && canReport ? (await cashInTill(tx, p, session)).cash : undefined;
       return { id: drawer.id, session: session && { ...sessionView(session), overdue: overdueTill(session, today), openedMinutes: openMinutes(session, now), ...await carried(tx, session) },
         spotCounts: counts.map(c => c.view), spotCountKinds: await countKinds(tx, accountId, businessId), foreignCurrencies: (await tx.posCurrencyRate.findMany({ where: { businessId }, select: { code: true }, orderBy: { code: 'asc' } })).map(r => r.code).filter(c => c !== currencyCode(ctx.currency)), spotCountsToDecide: toDecide, currency: currencyCode(ctx.currency), day: p.day, timezone: site.tz, from: p.from, to: p.to, closed, till,
@@ -269,7 +275,7 @@ export class DrawerService {
         terminals, control: { ...control, open, issues: issues.length, offline }, expenses, categories, denominations: DENOMINATIONS,
         timeline: canReport ? await history(tx, accountId, branchId, p.from, p.to) : [],
         drawer: { id: drawer.id, name: tillName(drawer), main: drawer.main }, multi, part: session?.part ?? (closed ? Math.max(1, parts.part - 1) : parts.part),
-        canReopenDay: closed && parts.days.length > 0 && p.day === today && payer && todays?.status !== 'APPROVED', reopened: parts.days.filter(d => d.reopenedAt).map(d => ({ part: d.part, at: d.reopenedAt, by: d.reopenedBy, reason: d.reopenReason })),
+        canReopenDay, ...(dayReopen ? { dayReopen } : {}), reopened: parts.days.filter(d => d.reopenedAt).map(d => ({ part: d.part, at: d.reopenedAt, by: d.reopenedBy, reason: d.reopenReason })),
         tills: tills.map(d => {
           const s = opens.find(x => x.drawerId === d.id);
           return { id: d.id, name: tillName(d), main: d.main, countedToday: days.filter(x => x.drawerId === d.id).length, session: s ? { id: s.id, cashier: s.cashier,
@@ -819,7 +825,7 @@ export class DrawerService {
       await guardPosOpening(tx, ctx);
       const now = new Date();
       const { day } = await period(tx, site, now);
-      const opened = await reopenDay(tx, ctx, day, why, by, now);
+      const opened = await reopenDay(tx, ctx, day, why, by, now, body.expected);
       await log(tx, ctx, null, 'DAY_REOPEN', 0, why, undefined, { part: opened.part, businessDate: day, by: by.name });
       return opened;
     });
