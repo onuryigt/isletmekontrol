@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SalesKiosk } from './SalesKiosk';
+import { KioskVoice } from './KioskVoice';
+import { guestWords } from './guestWords';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -103,4 +105,45 @@ it('erişim araçları menü diline geçer, yerel sesi yoksa susar, oturum sonun
   await screen.findByText('Siparişe başla');
   expect(screen.getByRole('button', { name: 'Büyük yazı', pressed: false })).toBeVisible();
   expect(screen.getByRole('button', { name: label, pressed: false })).toBeVisible();
+});
+
+it.each(['tr', 'en', 'de', 'fr', 'es', 'ru', 'ar'])('%s yönlendirmesi ekrandaki ekle, ayrıntı ve gönderme düğmelerini okur', lang => {
+  const { synth } = device();
+  synth.getVoices().push({ lang, localService: true });
+  const w = guestWords(lang);
+  const { rerender } = render(<KioskVoice lang={lang} step="menu" direct />);
+  click(w.voice);
+  const last = () => synth.speak.mock.lastCall?.[0].text;
+  expect(last()).toContain(w.add);
+  expect(last()).toContain(w.details);
+  rerender(<KioskVoice lang={lang} step="basket" direct />);
+  expect(last()).toContain(w.send);
+  rerender(<KioskVoice lang={lang} step="basket" direct={false} />);
+  expect(last()).toContain(w.approve);
+  expect(synth.speak).toHaveBeenCalledTimes(3);
+});
+
+it('aynı misafir dili değiştirince yalnız yeni yerel sesle devam eder', async () => {
+  const { synth, enable, api } = device();
+  enable();
+  render(<SalesKiosk api={api as never} />);
+  await screen.findByText('Siparişe başla');
+  click('Siparişe başla');
+  click('Burada yiyeceğim');
+  click(label);
+  const old = synth.speak.mock.lastCall?.[0];
+  synth.speak.mockClear();
+  synth.cancel.mockClear();
+  const select = screen.getByLabelText('Menü dili');
+  fireEvent.change(select, { target: { value: 'en' } });
+  act(() => old.onerror());
+  expect(synth.cancel).toHaveBeenCalled();
+  expect(synth.speak).toHaveBeenCalledTimes(1);
+  expect(synth.speak.mock.lastCall?.[0]).toMatchObject({ lang: 'en-US', text: expect.stringContaining('Add to cart') });
+  expect(screen.getByRole('button', { name: 'Voice guidance', pressed: true })).toBeVisible();
+  fireEvent.change(select, { target: { value: 'ar' } });
+  expect(synth.speak).toHaveBeenCalledTimes(1);
+  fireEvent.change(select, { target: { value: 'en' } });
+  expect(screen.getByRole('button', { name: 'Voice guidance', pressed: false })).toBeVisible();
+  expect(synth.speak).toHaveBeenCalledTimes(1);
 });
