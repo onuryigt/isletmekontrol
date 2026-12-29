@@ -51,6 +51,7 @@ describe('aylık ciro bütçesi yardımcıları', () => {
     expect(budgetChangeText({ row: 2, branchId: 'b', branchName: 'Moda', status: 'CHANGED', months: [12_000_000, null, ...Array(10).fill(null)], before: [10_000_000, 5_000_000, ...Array(10).fill(null)] })).toBe(
       'Oca ₺100.000,00 → ₺120.000,00 · Şub ₺50.000,00 → yok',
     );
+    expect(budgetChangeText({ row: 2, branchId: 'b', branchName: 'Moda', status: 'NEW', months: [12_000_000, ...Array(11).fill(null)] }, 'EUR')).toBe('Oca €120.000,00');
     expect(budgetChangeText({ row: 3, branchId: null, branchName: null, status: 'ERROR', error: 'Şube bulunamadı' })).toBe('Şube bulunamadı');
   });
 });
@@ -103,6 +104,52 @@ describe('satışlar sayfasında aylık ciro bütçesi', () => {
       alertThresholdPct: 90,
       rows: [{ branchId: BRANCH_ID, months: [...Array(11).fill(12000), 0] }],
     });
+  });
+
+  it('birimi farklı şubeler ayrı toplanır, sayılmayan satış söylenir', async () => {
+    const user = userEvent.setup();
+    const budget = { budget: 1_000_000, actual: 250_000, progressPct: 25, lastYear: 0, changeVsLastYear: null };
+    const one = branch({ currency: 'EUR', otherCurrencies: ['TRY', 'USD'], year: budget, months: Array.from({ length: 12 }, (_, i) => month(i + 1, i ? {} : { budget: 1_000_000, actual: 250_000, lastYear: 100_000, progressPct: 25, status: 'MISSED' })) });
+    const two = branch({ branchId: BRANCH2, branchName: 'Moda', currency: 'EUR', otherCurrencies: [], year: budget });
+    const three = branch({ branchId: MEMBER, branchName: 'Bodrum', currency: 'TRY', otherCurrencies: [] });
+    const monthTotals = (progressPct: number | null) => Array.from({ length: 12 }, (_, i) => ({ month: i + 1, budget: progressPct ? 100 : 0, actual: 0, lastYear: 0, progressPct }));
+    const none = { budget: null, actual: null, progressPct: null };
+    renderApp('/panel/satislar', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /sales/summary': summary,
+        'GET /sales-targets': [],
+        'GET /sales-targets/budgets': {
+          ...overview([one, two, three]),
+          currency: null,
+          totals: Array.from({ length: 12 }, (_, i) => ({ month: i + 1, ...none, lastYear: null })),
+          total: { ...none, behind: 0 },
+          currencyTotals: [
+            { currency: 'EUR', totals: monthTotals(25), total: { budget: 2_000_000, actual: 500_000, progressPct: 25 } },
+            { currency: 'TRY', totals: monthTotals(null), total: { budget: 0, actual: 0, progressPct: null } },
+          ],
+        } satisfies BudgetOverview,
+      },
+    });
+    const table = await screen.findByRole('table', { name: `${YEAR} ciro bütçesi` });
+    expect(within(table).getByText('Sayılmayan satış: TL, USD')).toBeInTheDocument();
+    // Tek şubeli TL için ayrıca toplam satırı yazılmaz; birimsiz "Toplam" hiç yoktur.
+    expect(within(table).getByText('Toplam (EUR)')).toBeInTheDocument();
+    expect(within(table).queryByText('Toplam (TL)')).toBeNull();
+    expect(within(table).queryByText('Toplam')).toBeNull();
+    expect(screen.getByText('Yıl bütçesi €20.000,00 · İlerleme %25')).toBeInTheDocument();
+    expect(screen.getByText('€5.000,00')).toBeInTheDocument();
+    expect(screen.getByText(/Kur çevrilmez/)).toBeInTheDocument();
+    expect(screen.queryByText(/için bütçe girilmemiş/)).toBeNull();
+
+    await user.click(within(table).getAllByRole('button')[0]);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText('Ocak (EUR)')).toHaveValue('10.000');
+    expect(within(dialog).getByText('Geçen yıl €1.000,00')).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText('Şubat (EUR)'), 'abc');
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    expect(within(dialog).getByText(/EUR olarak girin/)).toBeInTheDocument();
   });
 
   it('bütçe yoksa yönlendirir; yetkisiz kullanıcı içe aktaramaz', async () => {
