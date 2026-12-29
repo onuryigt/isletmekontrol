@@ -1,6 +1,9 @@
+import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
+import { tmsg } from '../i18n/msg';
+import { currencyCode } from './currency';
 
 /** Satırın işletmesi hangi sütundan bulunur. */
 const SCOPE = {
@@ -63,4 +66,14 @@ export async function hasMoneyRecords(tx: Tx, businessId: string): Promise<boole
   });
   const [{ found }] = await tx.$queryRaw<{ found: boolean }[]>(Prisma.raw(`SELECT ${checks.join(' OR ')} AS found`));
   return found;
+}
+
+/**
+ * Ekranların ve dökümlerin bir bölümü tutarı hâlâ lira yazar; hepsi bitene kadar işletme yalnız lirayla açılır.
+ * `FOREIGN_BASE_CURRENCY=on` sınırı kaldırır. Önceden başka birimle açılmış işletme kendi biriminde çalışmayı sürdürür.
+ */
+export function assertCurrencyOpen(next: string | undefined, current?: string) {
+  if (!next || currencyCode(next) === 'TRY' || process.env.FOREIGN_BASE_CURRENCY === 'on') return;
+  if (current !== undefined && currencyCode(next) === currencyCode(current)) return;
+  throw new BadRequestException({ statusCode: 400, code: 'CURRENCY_CLOSED', message: tmsg('Şimdilik yalnız Türk lirasıyla çalışan işletme açılır. Döviz tahsilatı ödeme ekranında açıktır.') });
 }

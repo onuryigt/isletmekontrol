@@ -4,6 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import { eskiBirimDegisimi } from './birim-kit';
 import { Pos5, pos5Setup } from './pos5-kit';
 
 jest.setTimeout(120_000);
@@ -87,5 +88,40 @@ describe('para kaydından sonra para birimi', () => {
       await add(id);
       await blocked();
     } finally { k.A.businessId = first; }
+  });
+
+  describe('lira dışı ana birim kapalıyken', () => {
+    const add = (body: object) => k.kit.api(k.A).post('/businesses').send({ name: 'Yeni ' + randomUUID().slice(0, 6), ...body });
+    beforeAll(() => { process.env.FOREIGN_BASE_CURRENCY = 'off'; });
+    afterAll(() => { process.env.FOREIGN_BASE_CURRENCY = 'on'; });
+
+    it('yeni işletme yalnız lirayla açılır', async () => {
+      expect((await add({ currency: 'EUR' }).expect(400)).body).toMatchObject({ code: 'CURRENCY_CLOSED' });
+      expect((await add({ currency: 'TRY' }).expect(201)).body.currency).toBe('TRY');
+      expect((await add({}).expect(201)).body.currency).toBe('TRY');
+    });
+
+    it('birim lira dışına çevrilemez, hiçbir alan yazılmaz', async () => {
+      const id = (await add({}).expect(201)).body.id;
+      expect((await k.kit.api(k.A).patch('/businesses/' + id).send({ currency: 'USD', taxOffice: 'Yazılmamalı' }).expect(400)).body).toMatchObject({ code: 'CURRENCY_CLOSED' });
+      expect((await k.db.query('SELECT currency, tax_office FROM businesses WHERE id = $1', [id])).rows[0]).toEqual({ currency: 'TRY', tax_office: null });
+      expect((await k.kit.api(k.A).put('/onboarding/business').send({ name: 'Birim değişimi', currency: 'EUR' }).expect(400)).body.code).toBe('CURRENCY_CLOSED');
+    });
+
+    it('önceden avroyla açılmış işletme çalışmayı sürdürür; para kaydı yoksa liraya döner, başka dövize dönmez', async () => {
+      const id = (await add({}).expect(201)).body.id;
+      const send = (body: object) => k.kit.api(k.A).patch('/businesses/' + id).send(body);
+      await eskiBirimDegisimi(id, 'EUR');
+      expect((await send({ currency: 'EUR', taxOffice: 'Kadıköy' }).expect(200)).body).toMatchObject({ currency: 'EUR', taxOffice: 'Kadıköy' });
+      await send({ currency: 'USD' }).expect(400);
+      expect((await send({ currency: 'TRY' }).expect(200)).body.currency).toBe('TRY');
+    });
+
+    it('avroyla para kaydı varsa liraya da dönmez', async () => {
+      const id = (await add({}).expect(201)).body.id;
+      await eskiBirimDegisimi(id, 'EUR');
+      await k.db.query("INSERT INTO pos_account_entries(id,account_id,business_id,party_id,kind,amount,by_name) VALUES($1,$2,$3,$4,'CHARGE',-9000,'Deneme')", [randomUUID(), k.A.accountId, id, party]);
+      expect((await k.kit.api(k.A).patch('/businesses/' + id).send({ currency: 'TRY' }).expect(409)).body.code).toBe('CURRENCY_IN_USE');
+    });
   });
 });

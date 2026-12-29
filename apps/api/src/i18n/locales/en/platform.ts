@@ -810,6 +810,7 @@ const sozluk: Record<string, string> = {
   "Para birimi {eski} yerine {yeni} oldu. Tutarı kontrol edip yeniden deneyin.": "The currency changed from {eski} to {yeni}. Check the amount and try again.",
   "Bu işlem kaydedilmeden kapatılmış. Gerekiyorsa yeniden girin.": "This operation was closed without being recorded. Enter it again if needed.",
   'Para birimi ilk satış ya da para kaydından sonra değişmez; eski tutarlar başka birimde görünürdü. Başka birimle çalışmak için yeni bir işletme açın.': 'The currency cannot change after the first sale or money record; old amounts would appear in another currency. To work in another currency, open a new business.',
+  'Şimdilik yalnız Türk lirasıyla çalışan işletme açılır. Döviz tahsilatı ödeme ekranında açıktır.': 'For now, a business can only run in Turkish lira. Foreign cash can still be taken on the payment screen.',
 };
 
 export default sozluk;
