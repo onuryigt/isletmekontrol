@@ -102,7 +102,7 @@ function maskedPhone(text: string) {
   return [text.slice(0, 4), text.slice(4, 7), text.slice(7, 9), text.slice(9)].filter(Boolean).join(' ');
 }
 
-export function BuyerForm({id,open,offices,post,done,buyers = []}:{buyers?:Recipient[];id:string;open:boolean;offices:Office[];post:Post;done:()=>void}) {
+export function BuyerForm({id,open,offices,post,done,buyers = []}:{buyers?:Recipient[];id:string;open:boolean;offices:Office[];post:Post;done:(document:FiscalDoc)=>void}) {
   const t = useSharedText();
   const [selected, select] = useState<Recipient>();
   const card = selected && buyers.includes(selected) ? selected : undefined;
@@ -156,7 +156,7 @@ export function BuyerForm({id,open,offices,post,done,buyers = []}:{buyers?:Recip
       if (kind) {
         const doc = await post<FiscalDoc>('document/' + id, { ...body, taxId, kind });
         setError(doc.error ?? '');
-        done();
+        done(doc);
       } else {
         setWho(await post<Lookup>('buyer/save', { ...body, taxId }));
         setNotice(t('Alıcı kaydedildi. Belge oluşturulmadı.', 'Recipient saved without issuing a document.'));
@@ -235,6 +235,7 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
   const {t} = useLanguage();
   const [show,setShow] = useState(false);
   const [data,setData] = useState<Detail>();
+  const [issued, setIssued] = useState<FiscalDoc>();
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
   const [rates,setRates] = useState<Record<string,string>>({});
@@ -246,12 +247,23 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
   useEffect(()=>{
     if (!api || !show) return;
     let active = true;
-    void api.get<Detail>(id).then(r=>{if(active)setData(r);},e=>{if(active)setError(errorText(e));});
+    void api.get<Detail>(id).then(r => {
+      if (!active) return;
+      setData(r);
+      setIssued(old => old && r.documents.some(row => row.id === old.id && row.status === 'VOID') ? undefined : old);
+    }, e => { if (active) setError(errorText(e)); });
     return ()=>{active=false;};
   },[id,api,show,tick]);
   if (!ctx || !api) return null;
   const beat = ctx.beat;
   const close = () => { setShow(false); setData(undefined); };
+  // Belge yanıtı listeye daha sonra yansıyabilir. İptal edilen belgeyi geri getirme.
+  const rows = data?.documents ?? [];
+  const listed = issued && rows.find(row => row.id === issued.id);
+  const documents = issued?.ticketId === id && (!listed || listed.status === 'FAILED')
+    ? [...rows.filter(row => row.id !== issued.id), issued] : rows;
+  const hasDocument = documents.some(row => row.ticketId === id && row.status === 'OK' &&
+    (open ? row.kind === 'ADDITION' : row.kind === 'INVOICE' || row.kind === 'ARCHIVE'));
   const state = data?.state;
   const tsm = beat?.protocol === 'TSM';
   const reload = () => {setTick(n=>n+1);ctx.refresh();};
@@ -308,9 +320,14 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
               {button('EXCEPTION',t('Gerekçeyi kaydet ve ödemeye dön','Save reason and return'),{reason})}
             </>}
           </>}
-          <DocumentList rows={data.documents}/>
-          {data.documents.length>0 && button('PRINT',t('Fişi yazdır','Print receipt'))}
-          <BuyerForm key={id} id={id} open={open} post={api.post} offices={data.offices} buyers={data.buyers ?? (data.buyer ? [data.buyer] : [])} done={reload}/>
+          <DocumentList rows={documents}/>
+          {documents.length>0 && button('PRINT',t('Fişi yazdır','Print receipt'))}
+          {!hasDocument && <BuyerForm key={id} id={id} open={open} post={api.post} offices={data.offices}
+            buyers={data.buyers ?? (data.buyer ? [data.buyer] : [])}
+            done={doc => {
+              if (doc.status === 'OK') setIssued(doc);
+              reload();
+            }}/>}
         </>}
       </Stack></DialogContent>
       <DialogActions><Button onClick={close}>{t('Kapat','Close')}</Button></DialogActions>

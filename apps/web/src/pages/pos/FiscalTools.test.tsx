@@ -244,3 +244,41 @@ it('boş yetkili listede eski tek alıcıyı göstermeden elle girişe izin veri
   expect(post).not.toHaveBeenCalledWith('buyer', expect.anything());
   expect(screen.getByRole('button', { name: 'e-Arşiv' })).toBeDisabled();
 });
+
+it.each(['ARCHIVE', 'INVOICE'])('başarılı %s belgesinin alıcısı sonradan değiştirilemez, yeniden baskı açık kalır', async kind => {
+  const { post } = openBuyer({ buyer: company, documents: [{ ...doc, kind }] });
+  expect(await screen.findByText(/D-1/)).toBeVisible();
+  expect(screen.queryByLabelText('VKN / TCKN')).toBeNull();
+  expect(screen.queryByText(/Deneme Lokantası/)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Fişi yazdır' })).toBeEnabled();
+  expect(post).not.toHaveBeenCalledWith('document/t', expect.anything());
+});
+
+it.each([{ kind: 'ADDITION', status: 'OK' }, { kind: 'ARCHIVE', status: 'FAILED' }, { kind: 'INVOICE', status: 'VOID' }])(
+  'önceki $kind $status ise ödenmiş adisyon için fatura seçilebilir', async previous => {
+    openBuyer({ documents: [{ ...doc, ...previous }] });
+    expect(await screen.findByLabelText('VKN / TCKN')).toBeVisible();
+  });
+
+it('başarılı belge yanıtı sonrası liste gecikse de ikinci alıcıyla tekrar düzenleme açılmaz', async () => {
+  const { get } = openBuyer({ buyer: company });
+  fireEvent.click(await screen.findByRole('button', { name: /Deneme Lokantası/ }));
+  await screen.findByDisplayValue(company.title);
+  get.mockResolvedValueOnce({ documents: [], offices, buyer: individual });
+  fireEvent.click(screen.getByRole('button', { name: 'e-Arşiv' }));
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+  expect(screen.queryByLabelText('VKN / TCKN')).toBeNull();
+  expect(screen.getByText(/D-1/)).toBeVisible();
+});
+
+it('yeniden deneme başarılıysa listedeki eski başarısız kayıt aynı numarayla tekrar teklif edilmez', async () => {
+  const stale = { ...doc, status: 'FAILED', error: 'Önceki hata' };
+  const { get } = openBuyer({ buyer: company, documents: [stale] });
+  fireEvent.click(await screen.findByRole('button', { name: /Deneme Lokantası/ }));
+  await screen.findByDisplayValue(company.title);
+  fireEvent.click(screen.getByRole('button', { name: 'e-Arşiv' }));
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText('Önceki hata')).toBeNull();
+  expect(screen.getAllByText(/D-1/)).toHaveLength(1);
+  expect(screen.queryByLabelText('VKN / TCKN')).toBeNull();
+});
