@@ -81,19 +81,32 @@ export function ZReport({ z, retry, currency }: { currency?: string; z: FiscalZ;
 export function Result({ data, retry, currency }: { currency?: string; data: Count; retry?: () => void }) {
   const t = useSharedText();
   const money = (amount: number) => amount == null ? '–' : countMoney(amount, currency ?? data.currency);
+  const labels = { cash: t('Nakit'), card: t('Kart'), mobile: t('Mobil') };
+  const methods = ['cash', 'card', 'mobile'] as const;
+  const differences = data.countHidden ? [] : methods.filter(k => data.diff[k]);
+  const visible = data.countHidden ? data.tills?.flatMap(({ name, cashier, sessionId, cash, totalDiff }) =>
+    cash == null || totalDiff == null ? [] : [{ name, cashier, sessionId, cash, totalDiff }]
+  ).sort((a, b) => Number(!!b.totalDiff) - Number(!!a.totalDiff)) : undefined;
   return <Stack spacing={1}>
+    {data.countHidden ? visible?.map(row =>
+      <Alert key={row.sessionId} severity={row.totalDiff ? 'warning' : 'success'}>
+        <strong>{row.name}</strong>
+        <div>{row.cashier} · {t('Nakit')} {money(row.cash)} · {t('Toplam fark')} {money(row.totalDiff)}</div>
+      </Alert>
+    ) : <Alert severity={data.totalDiff || differences.length ? 'warning' : 'success'}>
+      <strong>{t('Toplam fark')} {money(data.totalDiff)}</strong>
+      {!!differences.length && <div>{differences.map(k =>
+        labels[k] + ' ' + (data.diff[k] > 0 ? '+' : '') + money(data.diff[k])).join(' · ')}</div>}
+    </Alert>}
     <CountSummary data={data}/>
     {data.fiscalZ ? <ZReport currency={currency ?? data.currency} z={data.fiscalZ} retry={retry}/> : data.zNo && <Typography variant="subtitle1">{t('Z')} · {data.zNo}</Typography>}
     <Typography variant="subtitle2">{t('Kasa sayımı', 'Drawer count')}</Typography>
     {data.countHidden ? <>
-      {data.tills?.map(row => row.cash != null && row.totalDiff != null && <Alert key={row.sessionId} severity={row.totalDiff ? 'warning' : 'success'}>
-        {row.cashier} · {t('Nakit')} {money(row.cash)} · {t('Toplam fark')} {money(row.totalDiff)}
-      </Alert>)}
       <Typography color="text.secondary">{t('Diğer kasaların sayımını yalnız rapor yetkisi olanlar görür.', 'Only people with report access can see the other register counts.')}</Typography>
     </> : <>
-    <Alert severity={Object.values(data.diff).some(Boolean) ? 'warning' : 'success'}>{t('Toplam fark')} {money(data.totalDiff)} {data.note && ' · ' + data.note}</Alert>
-    {(['cash','card','mobile'] as const).map((k,i) => <Typography key={k}>
-      <b>{[t('Nakit'),t('Kart'),t('Mobil')][i]}</b> · {t('Sayılan')} {money(data[k])} · {t('Beklenen')} {money(data.system[k])} · {t('Fark')} {money(data.diff[k])}
+    {data.note && <Typography>{data.note}</Typography>}
+    {methods.map(k => <Typography key={k}>
+      <b>{labels[k]}</b> · {t('Sayılan')} {money(data[k])} · {t('Beklenen')} {money(data.system[k])} · {t('Fark')} {money(data.diff[k])}
     </Typography>)}
     {data.banks.map(b => <Typography key={b.name}>{b.name} · {money(b.amount)}</Typography>)}
     <Typography variant="body2">{t('Cari tahsilat')} {money(data.system.collections)} · {t('Kurye nakdi')} {money(data.system.courier)} · {t('Kasadan bahşiş')} {money(data.system.cashPayout)} · {t('Gider')} {money(data.system.expenses)} · {t('İade')} {money(data.system.refund)} · {t('Net giriş')} {money(data.system.flow)}</Typography>

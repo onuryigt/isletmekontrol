@@ -301,6 +301,28 @@ describe('Kaybolan yanıt ve gizli sayım', () => {
     expect(await screen.findByText('Kapanış kaydedilmiş olabilir. Raporu kontrol edin.')).toBeVisible();
     expect(screen.queryByText(/Gün sonu alındı/)).toBeNull();
   });
+  it('kapanışta net sıfır olsa da nakit ve kart farkları uzun listenin önündedir', () => {
+    const tills = [{ sessionId: 'a', name: 'Teras', cashier: 'Ayşe', share: { total: 500, currencyTotals: [] } }];
+    render(<ClosingResult dismiss={vi.fn()} data={{ ...result, card: 500, system: { ...result.system, cash: 500 },
+      diff: { cash: -500, card: 500, mobile: 0 }, tills, dayDifference: 125 }}/>);
+    const first = screen.getAllByRole('alert')[0];
+    expect(first).toHaveTextContent('Toplam fark ₺0,00');
+    expect(first).toHaveTextContent('Nakit -₺5,00 · Kart +₺5,00');
+    expect(first).not.toHaveTextContent('Mobil');
+    const row = screen.getByText(/Teras · Ayşe/);
+    for (const alert of [first, screen.getByText(/Gün farkı/)]) {
+      expect(alert.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+  it('gizli sayımda önce izinli fark gelir, genel tutar ve diğer kasa farkı gösterilmez', () => {
+    const base = { name: 'Salon', cashier: 'Ali', share: { total: 0, currencyTotals: [] } };
+    render(<ClosingResult dismiss={vi.fn()} data={{ ...result, countHidden: true, totalDiff: 98765, diff: { ...zero, mobile: 98765 },
+      tills: [{ ...base, sessionId: 'a', cash: 0, totalDiff: 0 }, { ...base, sessionId: 'b', totalDiff: 98765 },
+        { ...base, name: 'Teras', sessionId: 'c', cash: 300, totalDiff: -100 }], carriedTickets: 1 }}/>);
+    expect(screen.getAllByRole('alert')[0]).toHaveTextContent('Teras');
+    expect(screen.getAllByRole('alert')[0]).toHaveTextContent('Ali · Nakit ₺3,00 · Toplam fark -₺1,00');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('987,65');
+  });
   it('başkasının sayımı gelmeyince kasiyer yalnız kendi sayımını görür, ekran bozulmaz', () => {
     const { cash: _a, card: _b, mobile: _c, banks: _d, totalDiff: _e, diff: _f, system: _g, ...rest } = result;
     const share = { total: 0, currencyTotals: [] };
