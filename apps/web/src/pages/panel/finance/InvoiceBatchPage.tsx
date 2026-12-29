@@ -7,6 +7,8 @@
  */
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import CloudUploadIcon from '@mui/icons-material/CloudUploadOutlined';
 import {
   Alert,
@@ -222,17 +224,24 @@ function useBusinessWarehouses(businessId: string) {
   return { ok, items: (q.data?.items ?? []).filter((w) => !w.archived && w.businessId === businessId) };
 }
 
-function ItemDialog({ id, branches, businessId, defaultWarehouseId, onClose }: { id: string; branches: LedgerBranch[]; businessId: string; defaultWarehouseId: string | null; onClose(): void }) {
+/** Belge penceresinde yazılıp henüz onaylanmayan alanlar: öbür belgeye geçince yerinde durur. */
+interface ItemEdits {
+  branchId?: string;
+  mode?: 'found' | 'create' | 'pick';
+  picked?: string | null;
+  documentNo?: string;
+  documentDate?: string;
+  acceptSuggestions?: boolean;
+}
+
+function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehouseId, onClose }: { id: string; siblings: BatchItem[]; onOpen(id: string): void; branches: LedgerBranch[]; businessId: string; defaultWarehouseId: string | null; onClose(): void }) {
   const q = useBatchQuery<ItemDetail>('invoice-batch-item', `${BASE}/items/${id}`);
   const { api } = useSession();
   const d = q.data;
   const writable = branches.filter((b) => b.businessId === businessId && b.canCreate);
-  const [branchId, setBranchId] = useState(writable[0]?.id ?? '');
-  const [mode, setMode] = useState<'found' | 'create' | 'pick' | null>(null);
-  const [picked, setPicked] = useState<string | null>(null);
-  const [documentNo, setDocumentNo] = useState<string | null>(null);
-  const [documentDate, setDocumentDate] = useState<string | null>(null);
-  const [acceptSuggestions, setAcceptSuggestions] = useState(true);
+  const [edits, setEdits] = useState<Record<string, ItemEdits>>({});
+  const { branchId = writable[0]?.id ?? '', mode, picked = null, documentNo, documentDate, acceptSuggestions = true } = edits[id] ?? {};
+  const edit = (patch: ItemEdits) => setEdits((all) => ({ ...all, [id]: { ...all[id], ...patch } }));
   const [fileError, setFileError] = useState<unknown>(null);
   const confirm = useAccountMutation((a, body: object) => a.post<{ invoiceId: string }>(`${BASE}/items/${id}/confirm`, body), INVALIDATE);
   const wh = useBusinessWarehouses(businessId);
@@ -243,6 +252,21 @@ function ItemDialog({ id, branches, businessId, defaultWarehouseId, onClose }: {
   const partyMode = mode ?? (supplierOk ? 'found' : d?.supplierTaxId && !d?.supplier ? 'create' : 'pick');
   const no = documentNo ?? d?.documentNo ?? '';
   const day = documentDate ?? d?.documentDate ?? '';
+  const busy = confirm.isPending || setWarehouse.isPending;
+  const index = siblings.findIndex((i) => i.id === id);
+  const go = (next?: BatchItem) => {
+    if (!next) return;
+    confirm.reset();
+    setWarehouse.reset();
+    setFileError(null);
+    onOpen(next.id);
+  };
+  // Onaydan sonra sırada onay bekleyen belge varsa pencere onunla sürer.
+  const afterConfirm = () => {
+    const next = siblings.slice(index + 1).find((i) => i.status === 'READ');
+    if (next) go(next);
+    else onClose();
+  };
   const openFile = async () => {
     setFileError(null);
     try {
@@ -257,10 +281,17 @@ function ItemDialog({ id, branches, businessId, defaultWarehouseId, onClose }: {
     <Dialog open onClose={onClose} maxWidth="lg" fullWidth aria-labelledby="batch-item-title">
       <DialogTitle id="batch-item-title">{d ? `${d.fileName}${d.supplierName ? ` · ${d.supplierName}` : ''}` : t('Belge')}</DialogTitle>
       <DialogContent>
+        {siblings.length > 1 && index >= 0 && (
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+            <Button variant="outlined" startIcon={<ChevronLeftIcon />} disabled={index === 0 || busy} onClick={() => go(siblings[index - 1])} sx={{ minHeight: 44 }}>{t('Önceki belge')}</Button>
+            <Typography variant="body2" role="status" sx={{ fontVariantNumeric: 'tabular-nums' }}>{t('Belge {sira} / {toplam}', { sira: index + 1, toplam: siblings.length })}</Typography>
+            <Button variant="outlined" endIcon={<ChevronRightIcon />} disabled={index === siblings.length - 1 || busy} onClick={() => go(siblings[index + 1])} sx={{ minHeight: 44 }}>{t('Sonraki belge')}</Button>
+          </Stack>
+        )}
         {q.isPending && <Loading />}
         <ErrorAlert error={q.error} onRetry={() => void q.refetch()} />
         {d && (
-          <Grid container spacing={2} sx={{ mt: 0.5 }}>
+          <Grid key={id} container spacing={2} sx={{ mt: 0.5 }}>
           <Grid size={{ xs: 12, md: 5 }}>
             <FilePreview item={d} />
           </Grid>
@@ -335,22 +366,22 @@ function ItemDialog({ id, branches, businessId, defaultWarehouseId, onClose }: {
                 {writable.length === 0 ? (
                   <Alert severity="warning">{t('Bu işletmede fatura girebildiğiniz şube yok.')}</Alert>
                 ) : (
-                  <FinanceBranchSelect branches={writable} value={branchId} onChange={setBranchId} required fullWidth />
+                  <FinanceBranchSelect branches={writable} value={branchId} onChange={(v) => edit({ branchId: v })} required fullWidth />
                 )}
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-                  <TextField size="small" label={t('Belge no')} value={no} onChange={(e) => setDocumentNo(e.target.value)} inputProps={{ maxLength: 40 }} />
-                  <DayField label={t('Fatura tarihi')} value={day} onChange={setDocumentDate} required />
+                  <TextField size="small" label={t('Belge no')} value={no} onChange={(e) => edit({ documentNo: e.target.value })} inputProps={{ maxLength: 40 }} />
+                  <DayField label={t('Fatura tarihi')} value={day} onChange={(v) => edit({ documentDate: v })} required />
                 </Stack>
                 <Box>
                   <Typography variant="subtitle2">{t('Tedarikçi')}</Typography>
-                  <RadioGroup value={partyMode} onChange={(e) => setMode(e.target.value as 'found' | 'create' | 'pick')}>
+                  <RadioGroup value={partyMode} onChange={(e) => edit({ mode: e.target.value as ItemEdits['mode'] })}>
                     {supplierOk && <FormControlLabel value="found" control={<Radio />} label={t('{name} (vergi numarasıyla bulundu)', { name: d.supplier!.name })} />}
                     {!d.supplier && d.supplierName && <FormControlLabel value="create" control={<Radio />} label={t('Yeni tedarikçi kartı aç: {ad}', { ad: d.supplierTaxId ? `${d.supplierName} (VKN ${d.supplierTaxId})` : d.supplierName })} />}
                     <FormControlLabel value="pick" control={<Radio />} label={t('Tedarikçi seç')} />
                   </RadioGroup>
-                  {partyMode === 'pick' && <PartySelect businessId={businessId} role="SUPPLIER" value={picked} onChange={(p) => setPicked(p?.id ?? null)} label={t('Tedarikçi')} required />}
+                  {partyMode === 'pick' && <PartySelect businessId={businessId} role="SUPPLIER" value={picked} onChange={(p) => edit({ picked: p?.id ?? null })} label={t('Tedarikçi')} required />}
                 </Box>
-                {d.stockEnabled && <FormControlLabel control={<Checkbox checked={acceptSuggestions} onChange={(e) => setAcceptSuggestions(e.target.checked)} />} label={t('Önerilen stok kartlarını da kabul et')} />}
+                {d.stockEnabled && <FormControlLabel control={<Checkbox checked={acceptSuggestions} onChange={(e) => edit({ acceptSuggestions: e.target.checked })} />} label={t('Önerilen stok kartlarını da kabul et')} />}
                 {d.stockEnabled && wh.ok && (
                   <Box data-tour="muh-toplu-okuma-depo">
                     <WarehouseSelect
@@ -377,7 +408,7 @@ function ItemDialog({ id, branches, businessId, defaultWarehouseId, onClose }: {
         {d?.status === 'READ' && (
           <Button
             variant="contained"
-            disabled={!ready || confirm.isPending}
+            disabled={!ready || busy}
             onClick={() =>
               confirm.mutate(
                 {
@@ -387,7 +418,7 @@ function ItemDialog({ id, branches, businessId, defaultWarehouseId, onClose }: {
                   acceptSuggestions,
                   ...(partyMode === 'pick' ? { partyId: picked } : partyMode === 'create' ? { createParty: true } : {}),
                 },
-                { onSuccess: onClose },
+                { onSuccess: afterConfirm },
               )
             }
           >
@@ -600,7 +631,7 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
               </TableBody>
             </Table>
           </ResponsiveTable>
-          {open && <ItemDialog key={open} id={open} branches={branches} businessId={b.businessId} defaultWarehouseId={b.defaultWarehouseId} onClose={() => setOpen(null)} />}
+          {open && <ItemDialog id={open} siblings={b.items} onOpen={setOpen} branches={branches} businessId={b.businessId} defaultWarehouseId={b.defaultWarehouseId} onClose={() => setOpen(null)} />}
           {confirmAll && <ConfirmAllDialog batch={b} branches={branches} onClose={() => setConfirmAll(false)} />}
         </Stack>
       )}
