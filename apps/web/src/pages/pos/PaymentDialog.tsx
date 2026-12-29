@@ -20,7 +20,7 @@ import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney, timeOf } from '../../lib/format';
 import { cashButtons, PAYMENT_KIND_LABEL, type PayMode, type SalePackage, type Ticket } from '../../lib/pos';
 import type { CashRoom } from './payment/cashRoom';
-import { amountText, cashChange, exceededTipLimit, tipAllowed, lastChange, isExternalCard, isTerminalMethod, MODE_LABEL, partialCash, paymentStatus, payErrorText, usesCashStep } from './payment/paymentModel';
+import { amountText, cashChange, exceededTipLimit, tipAllowed, lastChange, isExternalCard, isTerminalMethod, partialCash, paymentStatus, payErrorText, usesCashStep } from './payment/paymentModel';
 import { parseMoneyInput } from './ticketModel';
 import { displayNumberSx, Kbd } from './ui';
 import { ticketLabel } from './offline/labels';
@@ -78,7 +78,7 @@ export function PaymentDialog({
   checking = false,
   attempted = false,
   onRestart,
-  restartLabel = 'Güncel tutarla devam et',
+  restartLabel,
   onClose,
   onConfirm,
   // Eski çağrı biçimi (POS-1): yöntem + toplam.
@@ -103,7 +103,7 @@ export function PaymentDialog({
   onConfirm(r: PayConfirm): Promise<void>;
 }) {
   const ds = useDs();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const s: PayStep | null = step ?? (legacyMethod ? { method: legacyMethod, amount: legacyTotal ?? 0, mode: 'FULL', remaining: legacyTotal ?? 0, tip: 0 } : null);
   const [rejectedRate, rejectRate] = useState<Rate | null>(null);
   const [selected, select] = useState<Rate | null>(null);
@@ -206,24 +206,32 @@ export function PaymentDialog({
     }
   }
 
+  const title = t('{method} ile ödeme', 'Pay with {method}').replace('{method}', () => method?.name ?? '');
+  const kinds: Partial<Record<Method['kind'], string>> = {
+    CASH: t('Nakit', 'Cash'), CARD: t('Kredi/banka kartı', 'Card'),
+    MEAL_CARD: t('Yemek kartı', 'Meal card'), MOBILE: t('Mobil ödeme', 'Mobile payment'),
+    ONLINE: t('Online / paket platformu', 'Online / delivery platform'), OTHER: t('Diğer', 'Other payment'),
+  };
+  const mode = s?.mode === 'AMOUNT' ? t('Kısmi ödeme', 'Partial payment')
+    : s?.mode === 'ITEMS' ? t('Kalem ödeme', 'Pay by item') : t('Bölme ödeme', 'Split payment');
   const reservedLabel = attempted ? t('Kapat, ödemeyi kontrol et', 'Close and check payment') : t('Çekim yapılmadı', 'Card not charged');
   if (warning && method) {
     return (
       <Dialog open onClose={s?.reserved ? undefined : onClose} fullWidth maxWidth="xs" aria-labelledby="pos-pay-changed">
-        <DialogTitle id="pos-pay-changed">{method.name} ile ödeme</DialogTitle>
+        <DialogTitle id="pos-pay-changed">{title}</DialogTitle>
         <DialogContent>
           <Alert severity="warning">{warning}</Alert>
-          {onRestart && <Button onClick={onRestart} fullWidth sx={{ mt: 2, minHeight: 52 }} variant="outlined">{restartLabel}</Button>}
-          <Button onClick={onClose} fullWidth sx={{ mt: 2, minHeight: 52 }} variant="contained">{s?.reserved ? reservedLabel : 'Vazgeç'}</Button>
+          {onRestart && <Button onClick={onRestart} fullWidth sx={{ mt: 2, minHeight: 52 }} variant="outlined">{restartLabel ?? t('Güncel tutarla devam et', 'Continue with updated amount')}</Button>}
+          <Button onClick={onClose} fullWidth sx={{ mt: 2, minHeight: 52 }} variant="contained">{s?.reserved ? reservedLabel : t('Vazgeç', 'Cancel')}</Button>
         </DialogContent>
       </Dialog>
     );
   }
 
-  const kindText = method ? `${PAYMENT_KIND_LABEL[method.kind] ?? method.kind}${method.provider ? ` · ${method.provider}` : ''}` : '';
+  const kindText = method ? `${kinds[method.kind] ?? PAYMENT_KIND_LABEL[method.kind] ?? method.kind}${method.provider ? ` · ${method.provider}` : ''}` : '';
   return (
     <Dialog
-      open={!!s}
+      sx={{ overflowWrap: 'anywhere' }} open={!!s}
       onClose={submitting || s?.reserved ? undefined : onClose}
       fullWidth
       maxWidth={cash ? 'sm' : 'xs'}
@@ -243,12 +251,12 @@ export function PaymentDialog({
           }}
           sx={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
           <DialogTitle id="pos-pay-title" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, pb: 0.5 }}>
-            {method.name} ile ödeme
+            {title}
           </DialogTitle>
           <DialogContent>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
               {kindText}
-              {s.mode !== 'FULL' ? ` · ${MODE_LABEL[s.mode]} ödeme` : ''}
+              {s.mode !== 'FULL' ? ' · ' + mode : ''}
               {s.label ? ` · ${s.label}` : ''}
             </Typography>
             {excess && (
@@ -272,26 +280,26 @@ export function PaymentDialog({
             {wantsNote && <PaymentNote method={requireNote ? { ...method, noteMode: 'REQUIRED' } : method} value={note} onChange={setNote} disabled={submitting}/>}
             {(method.askConfirm || (s.confirm && !cash && !s.offline)) && (
               <Typography sx={{ fontWeight: 600, mb: 1 }} role="alert">
-                Emin misiniz? Bu ödeme kayda geçer.
+                {t('Emin misiniz? Bu ödeme kayda geçer.', 'Record this payment?')}
               </Typography>
             )}
-            {s.offline && (
+            {s.offline && !s.recordedOffline && (
               <Alert severity="warning" icon={<CloudOffIcon />} sx={{ mb: 2 }} role="status">
                 {s.matchLater
-                  ? 'Çevrimdışı: kartı bağımsız POS cihazından çekin. Ödeme "sonra eşle" olarak bu cihazda kuyruğa yazılır; yönetici panelde cihaz raporuyla eşler.'
-                  : 'Çevrimdışı: ödeme bu cihazda kuyruğa yazılır, bağlantı gelince sunucuya gönderilir. Para üstünü şimdi verin.'}
+                  ? t('Çevrimdışı: kartı bağımsız POS cihazından çekin. Ödeme "sonra eşle" olarak bu cihazda kuyruğa yazılır; yönetici panelde cihaz raporuyla eşler.', 'Offline. This card payment will be queued for the manager to match with the terminal report.')
+                  : t('Çevrimdışı: ödeme bu cihazda kuyruğa yazılır, bağlantı gelince sunucuya gönderilir. Para üstünü şimdi verin.', 'Offline. This payment will sync when reconnected. Give change now.')}
               </Alert>
             )}
-            <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ mb: tip ? 0.5 : 2 }}>
-              <Typography color="text.secondary">Ödenecek</Typography>
-              <Typography sx={{ ...displayNumberSx, fontSize: 34 }} aria-label="Ödenecek tutar">
+            <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ flexWrap: 'wrap', mb: tip ? 0.5 : 2 }}>
+              <Typography color="text.secondary">{t('Ödenecek', 'Balance due')}</Typography>
+              <Typography sx={{ ...displayNumberSx, fontSize: 34 }} aria-label={t('Ödenecek tutar', 'Payment amount')}>
                 {fmtMoney(due, currency)}
               </Typography>
             </Stack>
             {tip > 0 && (
               <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ mb: 2 }}>
-                <Typography color="text.secondary">+ Bahşiş</Typography>
-                <Typography sx={{ ...displayNumberSx, fontSize: 20 }} aria-label="Bahşiş">
+                <Typography color="text.secondary">+ {t('Bahşiş', 'Tip')}</Typography>
+                <Typography sx={{ ...displayNumberSx, fontSize: 20 }} aria-label={t('Bahşiş', 'Tip')}>
                   {fmtMoney(tip, currency)}
                 </Typography>
               </Stack>
@@ -313,7 +321,7 @@ export function PaymentDialog({
                     : <Typography role="status" sx={{ mb: 1 }}>1 {selected.code} = {selected.rate.toLocaleString(t('tr-TR', 'en-US'), { maximumFractionDigits: 6 })} {currency}
                       {tendered !== null && ' · ' + fmtMoney(tendered, currency)}</Typography>)}
                   <TextField data-pos-decimal=""
-                    label="Alınan nakit"
+                    label={t('Alınan nakit', 'Cash received')}
                     value={text}
                     onChange={(e) => changeCash(e.target.value)}
                     // Aynı tutar yeniden yapıştırıldığında React onChange göndermeyebilir.
@@ -339,19 +347,19 @@ export function PaymentDialog({
                     error={invalid || blockedShort}
                     helperText={
                       invalid
-                        ? 'Tutarı rakamla yazın (ör. 200 ya da 152,50).'
+                        ? t('Tutarı rakamla yazın (ör. 200 ya da 152,50).', 'Enter digits, e.g. 200 or 152.50.')
                         : blockedShort
-                          ? `Eksik: ${fmtMoney(short, currency)}`
+                          ? `${t('Eksik', 'Short by')}: ${fmtMoney(short, currency)}`
                           : partial
-                            ? `Kısmi ödeme: ${fmtMoney(partial.amount, currency)} alınır.`
-                            : selected ? t('Para üstü işletmenin para birimindedir.', 'Change is in the local currency.') : 'Boş bırakılırsa tam tutar alınmış sayılır.'
+                            ? language === 'tr' ? `Kısmi ödeme: ${fmtMoney(partial.amount, currency)} alınır.` : t('Kısmi ödeme', 'Partial payment') + ': ' + fmtMoney(partial.amount, currency)
+                            : selected ? t('Para üstü işletmenin para birimindedir.', 'Change is in the local currency.') : t('Boş bırakılırsa tam tutar alınmış sayılır.', 'Leave blank for the exact amount.')
                     }
                     slotProps={{
                       htmlInput: { inputMode: noSystemKeyboard ? 'none' : 'decimal', style: { fontSize: 24, fontWeight: 600, height: 40 } },
                       input: { startAdornment: <Box sx={{ mr: 1, color: ds.ink3, fontSize: 22 }}>{selected?.code ?? (currency && currency !== 'TRY' ? currency : '₺')}</Box> },
                     }}
                   />
-                  {!selected && <Box role="group" aria-label="Hızlı tutarlar" sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(76px, 1fr))', gap: 1, mt: 1.5 }}>
+                  {!selected && <Box role="group" aria-label={t('Hızlı tutarlar', 'Quick amounts')} sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(76px, 1fr))', gap: 1, mt: 1.5 }}>
                     {cashButtons(need).map((v) => (
                       <Button
                         key={v}
@@ -361,23 +369,24 @@ export function PaymentDialog({
                           changeCash(String(v / 100).replace('.', ','));
                           confirmRef.current?.focus();
                         }}
-                        aria-label={v === need ? `Tam tutar ${fmtMoney(v, currency)}` : `${fmtMoney(v, currency)} alındı`}
+                        aria-label={v === need ? t('Tam tutar', 'Exact amount') + ' ' + fmtMoney(v, currency) : fmtMoney(v, currency) + ' ' + t('alındı', 'Received')}
                         sx={{ minHeight: 52, px: 0.5, fontWeight: 700, borderColor: ds.line2, fontVariantNumeric: 'tabular-nums' }}
                       >
-                        {v === need ? ([10_000, 15_000, 20_000].includes(v) ? 'Tam · ' + fmtMoney(v, currency).replace(',00', '') : 'Tam') : fmtMoney(v, currency).replace(',00', '')}
+                        {v === need ? ([10_000, 15_000, 20_000].includes(v) ? t('Tam', 'Exact') + ' · ' + fmtMoney(v, currency).replace(',00', '') : t('Tam', 'Exact')) : fmtMoney(v, currency).replace(',00', '')}
                       </Button>
                     ))}
                   </Box>}
                   {partial ? (
                     <Alert severity="warning" sx={{ mt: 2.5, fontSize: 16 }} role="status" aria-live="polite">
-                      Alınan tutar eksik: <b>{fmtMoney(partial.amount, currency)}</b> ödenir, <b>kalan {fmtMoney(partial.leftAfter, currency)} kalacak</b>.
+                      {language === 'tr' ? <>Alınan tutar eksik: <b>{fmtMoney(partial.amount, currency)}</b> ödenir, <b>kalan {fmtMoney(partial.leftAfter, currency)} kalacak</b>.</>
+                        : <>{t('Kısmi ödeme', 'Partial payment')} <b>{fmtMoney(partial.amount, currency)}</b> · {t('Kalan', 'Remaining')} <b>{fmtMoney(partial.leftAfter, currency)}</b></>}
                     </Alert>
                   ) : (
                     <Box sx={{ mt: 2.5, p: 2, borderRadius: '12px', bgcolor: change > 0 ? ds.goodSoft : ds.surface2, border: `1px solid ${ds.line}` }}>
                       <Typography variant="body2" sx={{ color: ds.ink2, fontWeight: 600 }}>
-                        Para üstü
+                        {t('Para üstü', 'Change')}
                       </Typography>
-                      <Typography aria-label="Para üstü" aria-live="polite" sx={{ ...displayNumberSx, fontSize: 48, lineHeight: 1.1, color: change > 0 ? ds.good : ds.ink }}>
+                      <Typography aria-label={t('Para üstü', 'Change')} aria-live="polite" sx={{ ...displayNumberSx, fontSize: 48, lineHeight: 1.1, color: change > 0 ? ds.good : ds.ink }}>
                         {invalid || short ? '—' : fmtMoney(change, currency)}
                       </Typography>
                       {reviewChange && (
@@ -398,7 +407,7 @@ export function PaymentDialog({
                     </Box>
                   )}
                 </Box>
-                <Numpad label="Alınan nakit tuş takımı" onKey={(k) => {
+                <Numpad label={t('Alınan nakit tuş takımı', 'Cash keypad')} onKey={(k) => {
                   setChangeChoice('return');
                   if (pasteRejected) changeCash(applyKey('', k, 9));
                   else setText((v) => applyKey(v, k, 9));
@@ -411,12 +420,12 @@ export function PaymentDialog({
                   : s.recordedOffline
                     ? t('Kartı yeniden çekmeyin. Cihazda {amount} tutarındaki önceki işlemi doğrulayın. Yalnızca onaylanmış işlemi eşleme için kaydedin.', 'Do not charge the card again. Verify the previous transaction for {amount} on the device. Save only an approved transaction for matching.').replace('{amount}', fmtMoney(need, currency))
                   : s.matchLater
-                    ? `Çekilecek: ${fmtMoney(need, currency)}. Bağımsız kart cihazından çekin; cihaz onayladıktan sonra onaylayın.`
+                    ? t('Çekilecek: {amount}. Bağımsız kart cihazından çekin; cihaz onayladıktan sonra onaylayın.', 'Charge {amount} on the separate terminal. Confirm only after approval.').replace('{amount}', fmtMoney(need, currency))
                     : external
-                    ? `Bağlı ödeme cihazı yok. Bu kasa karttan para çekmez. Ayrı cihazda ${fmtMoney(need, currency)} tutarı onaylandıysa işlemi kaydedin.`
+                    ? t('Bağlı ödeme cihazı yok. Bu kasa karttan para çekmez. Ayrı cihazda {amount} tutarı onaylandıysa işlemi kaydedin.', 'No terminal connected. This till does not charge the card. Save only if the device approved {amount}.').replace('{amount}', fmtMoney(need, currency))
                     : terminal
-                    ? `Çekilecek: ${fmtMoney(need, currency)}${tip ? ` (${fmtMoney(due, currency)} + bahşiş ${fmtMoney(tip, currency)})` : ''}. Tutar terminale gönderilir; müşteri kartını cihaza okutur.`
-                    : `Çekilecek: ${fmtMoney(need, currency)}${tip ? ` (${fmtMoney(due, currency)} + bahşiş ${fmtMoney(tip, currency)})` : ''}. ${method.kind === 'MEAL_CARD' ? 'Yemek kartı' : 'Kart'} cihazından çekin; cihaz onayladıktan sonra onaylayın.`}
+                    ? t('Çekilecek: {amount}. Tutar terminale gönderilir; müşteri kartını cihaza okutur.', 'The terminal will receive {amount}. Ask the customer to present their card.').replace('{amount}', fmtMoney(need, currency) + (tip ? ' (' + fmtMoney(due, currency) + ' + ' + t('bahşiş', 'Tip') + ' ' + fmtMoney(tip, currency) + ')' : ''))
+                    : t('{amount} tutarındaki ödemeyi doğrulayın. Tekrar tahsil etmeyin.', 'Verify the {amount} payment before recording it. Do not charge again.').replace('{amount}', fmtMoney(need, currency))}
               </Alert>
             )}
 
@@ -441,8 +450,8 @@ export function PaymentDialog({
 
           </DialogContent>
           <Stack direction="row" spacing={1} sx={{ flexShrink: 0, p: 1.5, borderTop: `1px solid ${ds.line}` }}>
-              <Button onClick={onClose} disabled={submitting} sx={{ flex: 1, minHeight: 52 }} aria-keyshortcuts="Escape">
-                {s?.reserved ? reservedLabel : <>Vazgeç <Kbd sx={{ ml: 1 }}>Esc</Kbd></>}
+              <Button onClick={onClose} disabled={submitting} sx={{ flexWrap: 'wrap', minWidth: 0, flex: 1, minHeight: 52 }} aria-keyshortcuts="Escape">
+                {s?.reserved ? reservedLabel : <>{t('Vazgeç', 'Cancel')} <Kbd sx={{ ml: 1 }}>Esc</Kbd></>}
               </Button>
               <Button
                 ref={confirmRef}
@@ -451,13 +460,13 @@ export function PaymentDialog({
                 color={partial ? 'warning' : 'primary'}
                 disabled={!canPay}
                 aria-disabled={checking || undefined}
-                sx={{ flex: 2, ...(checking ? { opacity: 0.6 } : {}), minHeight: 52, fontSize: 16, fontWeight: 700 }}
+                sx={{ flexWrap: 'wrap', minWidth: 0, flex: 2, ...(checking ? { opacity: 0.6 } : {}), minHeight: 52, fontSize: 16, fontWeight: 700 }}
                 aria-keyshortcuts="Enter"
                 autoFocus={!cash}
               >
-                {submitting ? 'Ödeme alınıyor…' : checking ? t('Adisyon kontrol ediliyor…', 'Checking the ticket…') : partial ? `${fmtMoney(partial.amount, currency)} al, kalanı bırak` : cash ? (s.offline ? 'Ödemeyi al (kuyruğa)' : offerTip && keepChange
-                    ? 'Ödemeyi al · ' + t('Bahşiş', 'Tip') + ' ' + fmtMoney(selectedTip, currency)
-                    : 'Ödemeyi al') : s.recordedOffline ? t('Cihaz kaydını doğruladım, kaydet', 'Device record verified, save') : s.matchLater ? t('Kart çekildi, sonra eşle', 'Card charged, match later') : external ? t('Cihazda onaylandı, kaydet', 'Approved on device, save') : terminal ? t('Terminale gönder', 'Send to terminal') : 'Onaylandı, kapat'}
+                {submitting ? t('Ödeme alınıyor…', 'Processing payment…') : checking ? t('Adisyon kontrol ediliyor…', 'Checking the ticket…') : partial ? t('{amount} al, kalanı bırak', 'Collect {amount}, leave balance open').replace('{amount}', fmtMoney(partial.amount, currency)) : cash ? (s.offline ? t('Ödemeyi al (kuyruğa)', 'Take payment (queue)') : offerTip && keepChange
+                    ? t('Ödemeyi al', 'Take payment') + ' · ' + t('Bahşiş', 'Tip') + ' ' + fmtMoney(selectedTip, currency)
+                    : t('Ödemeyi al', 'Take payment')) : s.recordedOffline ? t('Cihaz kaydını doğruladım, kaydet', 'Device record verified, save') : s.matchLater ? t('Kart çekildi, sonra eşle', 'Card charged, match later') : external ? t('Cihazda onaylandı, kaydet', 'Approved on device, save') : terminal ? t('Terminale gönder', 'Send to terminal') : t('Onaylandı, kapat', 'Verified, close')}
                 <Kbd sx={{ ml: 1, bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 }}>Enter</Kbd>
               </Button>
           </Stack>
