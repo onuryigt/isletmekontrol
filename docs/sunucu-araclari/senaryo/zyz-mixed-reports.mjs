@@ -1,5 +1,5 @@
 /** Bir lira, bir euro işletmesi: hangi rapor iki birimi tek rakamda topluyor? Tutarlar ayırt edilebilir: 123,45 ve 77,77. */
-// Ortam: TEK=1 tek işletmede birim değişir, PRIM=1 prim planı, EKRAN=/panel/… sayfada arar. /tmp/uclar.txt: apps/api/src içindeki @Get yolları (parametreliler hariç).
+// Ortam: TEK=1 tek işletmede birim değişir; PRIM=1 prim planı; KISI=1 personel kartı; KIMLIK=1 tek kimlikli yollar (/tmp/uclar-id.txt); EKRAN=/panel/… sayfada arar. /tmp/uclar.txt: apps/api/src içindeki kimliksiz @Get yolları.
 import { writeFileSync, readFileSync } from 'node:fs';
 import { ownerApi, terminalApi } from '../lib/http.mjs';
 import { sql } from '../lib/db.mjs';
@@ -21,6 +21,14 @@ export default { name: 'zyz', title: 'Raporlarda karışık para birimi', timeou
     const pm = (await api.get(`/pos/payment-methods?businessId=${o.businessId}`)); const m = (pm.items ?? pm.methods ?? pm).find((x) => x.kind === 'CASH'); await k.cmd(id, { type: 'PAY', paymentMethodId: m.id, amount: fiyat, tendered: fiyat, mode: 'AMOUNT' });
     t.log(birim + ' ' + JSON.stringify((await sql('SELECT currency,total,status FROM sales WHERE branch_id=$1', [o.branchId]))));
   }
+  if (process.env.KIMLIK) { const g = new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10); const hafta = (n) => { const d = new Date(g + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7) + n * 7); return d.toISOString().slice(0, 10); };
+    const v = await api.get(`/shifts/week-summary?branchId=${owner.branchId}&weekStart=${hafta(1)}`).catch((e) => ({ hata: e.message })); t.log('hafta ' + JSON.stringify((v.days ?? []).map((d) => d.expectedNet)) + ' ' + (v.hata ?? ''));
+    const kim = { sube: owner.branchId, isletme: owner.businessId, kisi: mid }; const H = { authorization: `Bearer ${owner.token}`, 'x-account-id': owner.accountId }; const hedef = [20122, 18293, 18292, 18294]; const say = {};
+    const bul = (v, yol, out) => { if (typeof v === 'number' && (hedef.includes(v) || hedef.includes(Math.round(v * 100)))) out.push(yol + '=' + v); else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) bul(x, yol + '.' + k, out); };
+    const qs = ['', `from=${g}&to=${g}`, `from=${g.slice(0, 7)}-01&to=${g}`, `month=${g.slice(0, 7)}`, `date=${g}`, `day=${g}`, `businessId=${owner.businessId}`, `branchId=${owner.branchId}`, `businessId=${owner.businessId}&from=${g}&to=${g}`, `year=${g.slice(0, 4)}`];
+    for (const u of readFileSync('/tmp/uclar-id.txt', 'utf8').split('\n')) { if (/stream|export|\/hub|csv|xlsx|\/platform\//.test(u)) continue; let ok = false; for (const [ad, id] of Object.entries(kim)) for (const q of qs) { try { const x = await fetch(`http://127.0.0.1:3905${u.replace(/:\w+/, id)}${q ? '?' + q : ''}`, { headers: H, signal: AbortSignal.timeout(6000) }); if (!x.ok) { if (x.status === 401 || x.status === 404) break; continue; } ok = true; const o = []; bul(await x.json(), '', o); if (o.length) { t.log(`TOPLUYOR ${u} ${ad} ${q} ${o.slice(0, 5).join(' ')}`); break; } } catch { /* zaman aşımı */ } } say[ok] = (say[ok] ?? 0) + 1; }
+    t.log('yanıt veren/vermeyen ' + JSON.stringify(say)); return; }
+  if (process.env.KISI) { const v = await api.get(`/members/${mid}/profile`).catch((e) => ({ hata: e.message })); t.log('kişi ' + JSON.stringify(v.sales ?? v).slice(0, 400) + ' ' + JSON.stringify(v.visible)); t.log(JSON.stringify(await sql('SELECT currency,staff_membership_id FROM sales WHERE branch_id=$1', [owner.branchId]))); return; }
   if (process.env.PRIM) { const g = new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10); const planlar = [];
     for (const attribution of ['BRANCH', 'SHIFT']) { const r = await api.post('/bonus/plans', { businessId: owner.businessId, branchId: owner.branchId, name: 'Ciro ' + attribution, kind: 'TARGET', period: 'MONTHLY', metric: 'REVENUE', attribution, tiers: [{ min: 0, rate: 10 }] }).catch((e) => t.log(attribution + ' ' + e.message)); if (r) planlar.push(r); }
     for (const pl of planlar) { const r = await api.get(`/bonus/plans/${(pl.plan ?? pl).id}/results`).catch((e) => ({ hata: e.message })); t.log(JSON.stringify(r).slice(0, 1500)); }
@@ -33,7 +41,7 @@ export default { name: 'zyz', title: 'Raporlarda karışık para birimi', timeou
   if (process.env.TEK) { const B = `businessId=${owner.businessId}`, D = `branchId=${owner.branchId}`; const eski = denemeler.splice(0); for (const k of [B, `${B}&${D}`, D, '']) for (const e of eski) denemeler.push([k, e].filter(Boolean).join('&')); }
   const hedef = [20122, 18293, 18292, 18294]; const sonuc = {}; const H = { authorization: `Bearer ${owner.token}`, 'x-account-id': owner.accountId };
   const bul = (v, yol, out) => { if (typeof v === 'number' && (hedef.includes(v) || hedef.includes(Math.round(v * 100)))) out.push(yol + '=' + v); else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) bul(x, yol + '.' + k, out); };
-  for (const u of readFileSync('/tmp/uclar.txt', 'utf8').split('\n')) { if (/stream|export|file|events|\/hub|logout|\.csv|\.xlsx|platform/.test(u)) continue; const r = { tam: [], durum: {} };
+  for (const u of readFileSync('/tmp/uclar.txt', 'utf8').split('\n')) { if (/stream|export|\/hub|logout|\.csv|\.xlsx|^\/platform/.test(u)) continue; const r = { tam: [], durum: {} };
     for (const q of denemeler) { let y; try { const x = await fetch(`http://127.0.0.1:3905${u}${q ? '?' + q : ''}`, { headers: H, signal: AbortSignal.timeout(6000) }); r.durum[x.status] = (r.durum[x.status] ?? 0) + 1; if (!x.ok) { if (x.status === 401 || x.status === 404) break; continue; } y = await x.json(); } catch { continue; }
       const o = []; bul(y, '', o); const j = JSON.stringify(y); if (o.length) { r.tam.push({ q, o: o.slice(0, 8), birim: [...new Set((j.match(/"currency":("[A-Z]{3}"|null)/g) ?? []))] }); break; } }
     sonuc[u] = r; }
