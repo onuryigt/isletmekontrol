@@ -13,11 +13,13 @@ export const SECRET_PREFIXES = [
   '/public/mutabakat/',
   '/public/itiraz/',
   '/me/staff-points/purchases/',
+  '/public/rezervasyon/istek/',
   '/pos/board/',
 
   '/mutabakat/',
   '/itiraz/',
   '/m/puanim/onay/',
+  '/rezervasyon/istek/',
   '/numarator/',
 ] as const;
 
