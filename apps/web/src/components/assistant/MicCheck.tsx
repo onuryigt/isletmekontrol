@@ -19,6 +19,13 @@ export function MicCheck({ onClose }: { onClose(): void }) {
     let stream: MediaStream | null = null;
     let audio: AudioContext | null = null;
     let timer: ReturnType<typeof setInterval> | undefined;
+    const release = () => {
+      clearInterval(timer);
+      stream?.getTracks().forEach((x) => x.stop());
+      stream = null;
+      void audio?.close();
+      audio = null;
+    };
     void (async () => {
       try {
         const got = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -40,14 +47,13 @@ export function MicCheck({ onClose }: { onClose(): void }) {
           setLevel(Math.min(100, Math.round(loud * 300)));
         }, 100);
       } catch (e) {
+        release();
         if (!closed) setError(translate(FAILED[(e as Error)?.name] ?? tx('Mikrofon açılamadı. Tarayıcı izinlerini denetleyin.')));
       }
     })();
     return () => {
       closed = true;
-      clearInterval(timer);
-      stream?.getTracks().forEach((x) => x.stop());
-      void audio?.close();
+      release();
     };
   }, []);
   return (
