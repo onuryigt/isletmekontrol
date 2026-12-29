@@ -539,6 +539,7 @@ describe('terminaller: profil, köprü ve özel ayar (POS-3)', () => {
     }) });
     await userEvent.click(await screen.findByRole('button', { name: 'Bar kasası: bu terminale özel ayarlar' }));
     const dialog = within(await screen.findByRole('dialog', { name: /Bar kasası/ }));
+    expect(dialog.queryByText('Görünecek bölümler')).toBeNull();
     expect(dialog.queryByText('Açılış bölümü')).toBeNull();
     expect(api.find('GET', '/pos/floor-plan')).toHaveLength(0);
   });
@@ -562,6 +563,72 @@ describe('terminaller: profil, köprü ve özel ayar (POS-3)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('PATCH', `/pos/terminals/${T2}`)).toHaveLength(1));
     expect(api.find('PATCH', `/pos/terminals/${T2}`)[0].body).toEqual({ settings: null });
+  });
+});
+
+describe('Terminalin görünen bölümleri', () => {
+  async function edit(saved: Partial<typeof DEFAULT_SETTINGS>, business: Partial<typeof DEFAULT_SETTINGS> = {}, branchId = BRANCH_ID, more: { id: string; name: string }[] = []) {
+    const { api } = renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes({
+      'GET /pos/settings': settings({ settings: business }),
+      'GET /pos/terminals': [terminal({ settings: saved })],
+      'GET /pos/floor-plan': { branch: { id: branchId }, areas: [{ id: P1, name: 'Teras' }, { id: T2, name: 'Salon' }, { id: T1, name: 'Depo', archived: true }, ...more] },
+      [`PATCH /pos/terminals/${T1}`]: terminal(),
+    }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Bar kasası: bu terminale özel ayarlar' }));
+    const dialog = within(await screen.findByRole('dialog', { name: /Bar kasası/ }));
+    const save = async (value: unknown) => {
+      fireEvent.click(dialog.getByRole('button', { name: 'Kaydet' }));
+      await waitFor(() => expect(api.find('PATCH', `/pos/terminals/${T1}`)[0]?.body).toEqual({ settings: value }));
+    };
+    return { dialog, save };
+  }
+
+  it('yalnız seçilen bölümü kaydeder, görünmeyen açılış bölümünü ve arşivi dışarıda tutar', async () => {
+    const { dialog, save } = await edit({ startAreaId: T2, quickSales: true });
+    const group = within(await dialog.findByRole('group', { name: 'Görünecek bölümler' }));
+    expect(group.queryByText('Depo')).toBeNull();
+    fireEvent.click(group.getByRole('button', { name: 'Teras' }));
+    expect(group.getByRole('button', { name: 'Teras', pressed: true })).toBeDisabled();
+    expect(dialog.getByRole('combobox', { name: 'Açılış bölümü' })).toHaveTextContent('Son bakılan bölüm');
+    await save({ areaIds: [P1], quickSales: true });
+  });
+
+  it('birden çok seçim yapılabilir ve üst katman kimlikleri ekrana yazılmaz', async () => {
+    const { dialog, save } = await edit({}, { areaIds: [P1] });
+    fireEvent.click(await dialog.findByRole('button', { name: 'Salon' }));
+    expect(screen.queryByText(new RegExp(P1))).toBeNull();
+    await save({ areaIds: [P1, T2] });
+  });
+
+  it('başka şubenin planı gelirse bölüm seçtirmez', async () => {
+    const { dialog } = await edit({}, {}, T2);
+    await waitFor(() => expect(dialog.queryByText('Görünecek bölümler')).toBeNull());
+    expect(dialog.queryByRole('button', { name: 'Teras' })).toBeNull();
+  });
+
+  it('50 bölüm sınırında çıkarıp başka bir bölüm ekleyebilir', async () => {
+    const more = Array.from({ length: 49 }, (_, i) => ({ id: 'extra-' + i, name: 'Kat ' + i }));
+    const ids = more.map(a => a.id);
+    const { dialog, save } = await edit({ areaIds: [P1, ...ids] }, {}, BRANCH_ID, more);
+    const group = within(await dialog.findByRole('group', { name: 'Görünecek bölümler' }));
+    const salon = group.getByRole('button', { name: 'Salon' });
+    expect(salon).toBeDisabled();
+    fireEvent.click(group.getByRole('button', { name: 'Teras' }));
+    expect(salon).toBeEnabled();
+    fireEvent.click(salon);
+    await save({ areaIds: [...ids, T2] });
+  });
+
+  it('işletmeye bırakınca eski terminal seçimini kaldırır', async () => {
+    const { dialog, save } = await edit({ areaIds: [T2] }, { areaIds: [P1] });
+    fireEvent.click(await dialog.findByRole('button', { name: 'Görünecek bölümler: İşletmeye bırak' }));
+    await save(null);
+  });
+
+  it('tüm bölümler açık seçildiğinde işletme kısıtını boş listeyle geçersiz kılar', async () => {
+    const { dialog, save } = await edit({}, { areaIds: [P1] });
+    fireEvent.click(await dialog.findByRole('button', { name: 'Tüm bölümler', pressed: false }));
+    await save({ areaIds: [] });
   });
 });
 

@@ -212,6 +212,7 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'looseRefund', label: tx('Fişsiz iade'), hint: tx('Adisyon bulunamadığında kullanılır. Hesap sahibi dışındaki çalışanlar için başka bir yetkilinin onayı gerekir.'), group: tx('Akış') },
   { key: 'quickSales', label: tx('Hızlı (masasız) satış'), group: tx('Akış') },
   { key: 'deliveryShortcut', label: tx('Paket servisi kasada göster'), hint: tx('Kısayolu gizlemek sipariş kanallarını kapatmaz. Bekleyen sipariş varsa kısayol görünür.'), group: tx('Akış') },
+  { key: 'areaIds', label: tx('Görünecek bölümler'), hint: tx('Bu kasada gösterilecek en fazla 50 bölüm seçin. Bu ayar personel yetkilerini değiştirmez.'), group: tx('Masa') },
   { key: 'startPage', label: tx('PIN sonrası açılış'), group: tx('Akış') },
   { key: 'startAreaId', label: tx('Açılış bölümü'), group: tx('Masa') },
   { key: 'afterOrder', label: tx('Masada "Kaydet" sonrası'), group: tx('Akış') },
