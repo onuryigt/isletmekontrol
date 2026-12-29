@@ -127,6 +127,7 @@ import { BranchResetDialog, BranchResetUndoBar, BulkEditDialog } from './BulkEdi
 import { useLeaveGuard } from './leaveGuard';
 import { draggingSx, useSortable } from './Sortable';
 import { SuggestionField } from './SuggestionField';
+import { useOpeningOrigin } from '../OpeningReturn';
 import { BulkMoveDialog, BulkSkipAlert, CatalogGuide, CategoryHeader, CategoryKindField, CopyCategoryDialog, type RowAction, RowMenu, UndoBatchBar, useArchiveUndo, useBulkArchiveUndo } from './CatalogD1b';
 import { BULK_MAX, type BulkRestoreResult, restoreText, selectedText, toggleAll, toggleOne, useBulkArchive, useBulkUnarchive, visibleSelection } from '../../../lib/posCatalogBulk';
 import { imageSrc } from '../../pos/CatalogPane';
@@ -149,6 +150,7 @@ const VIEWS: { value: View; label: string; edit?: boolean; needs?: 'tags' | 'ite
 const KATEGORISIZ = 'kategorisiz';
 
 export function PosCatalogPage() {
+  const origin = useOpeningOrigin();
   const prefKey = useCatalogPrefKey();
   const [params, setParams] = useSearchParams();
   const { units, businessId, branchId } = usePosBusiness(params.get('isletme') ?? '');
@@ -202,7 +204,7 @@ export function PosCatalogPage() {
         else next.delete(key);
         return next;
       },
-      { replace: true },
+      { replace: true, state: key !== 'sube' && origin?.opening.businessId === businessId && origin.opening.branchId === branchId ? origin : undefined },
     );
   const setCategoryFilter = (id: string) => setParam('kategori', id === NO_CATEGORY ? KATEGORISIZ : id || null);
   const setShowArchived = (v: boolean) => setParam('arsiv', v ? '1' : null);
