@@ -1397,14 +1397,16 @@ export function SaleScreen({
     [api, onFatal, refreshPkg],
   );
 
+  const canHoldEmpty = !!ticket.server && view?.id === ticket.server.id && isOpenQuickSale(view) &&
+    !!view.customerName?.trim() && !readOnly && !view.queuedClose;
   const hold = useCallback(() => {
     const t = ticket.server;
-    if (!t || !lines.length || ticket.busy) return;
+    if (!t || (!lines.length && !canHoldEmpty) || ticket.busy) return;
     ticket.switchTo(null);
     setSelectedLineId(null);
     setNotice({ severity: 'info', text: tr(`Adisyon ${ticketLabel(t)} bekletildi. Bekleyenler'den devam edebilirsiniz.`, 'Ticket {id} on hold.').replace('{id}', ticketLabel(t)) });
     void loadOpen();
-  }, [ticket, lines.length, loadOpen]);
+  }, [ticket, lines.length, canHoldEmpty, loadOpen]);
 
   const clear = useCallback(async () => {
     setConfirmClear(false);
@@ -2110,6 +2112,7 @@ export function SaleScreen({
           onPay={quickPay}
           onCustomer={() => setCustomerOpen(true)}
           onLoyalty={loyalty ? openLoyalty : undefined}
+          canHoldEmpty={canHoldEmpty}
           onHold={basket.length ? () => requestLeave(hold) : hold}
           onSend={!tableMode && basket.length && !orderBlocked && !readOnly ? () => void sendOrder() : undefined}
           onClear={askClear}

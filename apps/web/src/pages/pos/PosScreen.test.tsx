@@ -718,6 +718,27 @@ describe('satış ekranı (/satis)', () => {
     expect(server.commands[0].body).not.toHaveProperty('guestCount');
   });
 
+  it('ürün eklemeden isimli adisyonu bekletir, aynı hesaba dönüp ilk ürünü ekler', async () => {
+    const server = posServer();
+    server.routes['GET /pos/tickets/t1'] = () => server.ticket;
+    renderPos(server.routes, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: 'İsme aç' }));
+    await userEvent.type(await screen.findByRole('textbox', { name: /Müşteri adı/ }), 'Ela{Enter}');
+    await screen.findByRole('button', { name: 'Adisyon adını değiştir: Ela' });
+    await openBasketTools();
+    const hold = await screen.findByRole('button', { name: 'Beklet' });
+    expect(hold).toBeEnabled();
+    await userEvent.click(hold);
+    await userEvent.click(await screen.findByRole('button', { name: 'Bekleyenler (1)' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'İsme açılanlar' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Adisyon #12 devam et' }));
+    await screen.findByRole('button', { name: 'Adisyon adını değiştir: Ela' });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay,/ }));
+    await waitFor(() => expect(server.ticket?.itemCount).toBe(1));
+    expect(server.ticket?.customerName).toBe('Ela');
+    expect(server.commands.map(c => c.body.type)).toEqual(['ADD_ITEM']);
+  });
+
   it('Beklet adisyonu açık bırakır; Bekleyenler\'den devam edilir', async () => {
     const server = posServer();
     server.routes['GET /pos/tickets/t1'] = () => server.ticket;
