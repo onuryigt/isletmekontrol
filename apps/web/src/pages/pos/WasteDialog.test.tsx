@@ -12,7 +12,7 @@ function setup(onFatal?: (err: unknown) => boolean) {
   const api = {
     menu: vi.fn().mockResolvedValue({ terminal: { currency: 'TRY' }, items: [item], optionGroups: [] }),
     ops: vi.fn().mockResolvedValue({ reasons: { WASTE: [{ name: 'Döküldü', needsNote: false }] } }),
-    waste: vi.fn().mockResolvedValue(receipt),
+    opStatus: vi.fn(), closeLooseOp: vi.fn(), waste: vi.fn().mockResolvedValue(receipt),
     undoWaste: vi.fn().mockResolvedValue({ ticketId: 't', number: 42, count: 1, duplicate: false }),
   };
   const view = (scope = 'a', online = true) => <WasteDialog key={scope} api={api as unknown as PosApi}
@@ -286,3 +286,27 @@ it.each([{ ticketId: 'other' }, { number: 43 }, { count: 2 }, { duplicate: null 
     expect(api.undoWaste.mock.calls[1]).toEqual(api.undoWaste.mock.calls[0]);
   },
 );
+
+it('zayi için ekrandaki birimi gönderir, farklı birimli yanıtı başarılı saymaz', async () => {
+  const { api, view } = setup();
+  api.menu.mockResolvedValue({ terminal: { currency: 'EUR', acceptsExpectedCurrency: true }, items: [item], optionGroups: [] });
+  api.waste.mockResolvedValue({ ...receipt, currency: 'TRY' });
+  render(view());
+  await submit();
+  expect(api.waste.mock.calls[0][0]).toHaveProperty('expectedCurrency', 'EUR');
+  await screen.findByText(/Zayi kaydı doğrulanamadı/);
+  expect(JSON.parse(sessionStorage.getItem('pos:waste:a')!).pendingCurrency).toBe('EUR');
+  expect(screen.queryByText(/Zayi kaydedildi/)).toBeNull();
+});
+
+it('eski zayiyi yeniden yazmadan kayıtlı para birimiyle getirir', async () => {
+  const { api, view } = setup();
+  sessionStorage.setItem('pos:waste:a', JSON.stringify({ receipts: [], pending: { clientOpId: 'op', items: [{ menuItemId: 'p', quantity: 1 }] } }));
+  api.opStatus.mockResolvedValue({ clientOpId: 'op', applied: true, type: 'WASTE_LINE', ticketId: 't',
+    loose: { ...receipt, duplicate: true, currency: 'EUR' } });
+  render(view());
+  fireEvent.click(await screen.findByText('Zayi kaydını sorgula'));
+  expect(await screen.findByText(/Zayi kaydedildi/)).toHaveTextContent('€50,00');
+  expect(api.waste).not.toHaveBeenCalled();
+  expect(JSON.parse(sessionStorage.getItem('pos:waste:a')!).receipts[0].currency).toBe('EUR');
+});

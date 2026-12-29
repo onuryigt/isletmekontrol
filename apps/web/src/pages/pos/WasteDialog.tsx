@@ -16,7 +16,7 @@ import { RegisterTextField } from './RegisterTextField';
 import { SetMenuDialog, type SetMenuDialogResult } from './SetMenuDialog';
 import { ReasonPrompt, reasonsFor } from './payment/ReasonPrompt';
 import { isExternalCard, parseAmount } from './payment/paymentModel';
-import { classifyPosError, newOpId, type PosApi, type LooseRefundBody, type WasteBody, type WasteReceipt } from './posApi';
+import { classifyPosError, newOpId, type PosApi, type LooseRefundBody, type LooseRefundReceipt, type WasteBody, type WasteReceipt } from './posApi';
 import { useLanguage } from './terminalLanguage';
 
 type Row = WasteBody['items'][number];
@@ -37,6 +37,23 @@ function validRefund(body: WasteBody | LooseRefundBody) {
     typeof body.restock === 'boolean' && Array.isArray(body.items) && body.items.length > 0 && body.items.length <= 40 &&
     body.items.every(row => typeof row?.menuItemId === 'string' && !!row.menuItemId.trim() &&
       Number.isFinite(row.quantity) && row.quantity >= 0.001 && row.quantity <= 100);
+}
+
+function matchesRefund(receipt: LooseRefundReceipt, body: LooseRefundBody) {
+  const payment = receipt?.payments?.[0];
+  return !!receipt?.refundId && !!receipt.ticketId && Number.isSafeInteger(receipt.number) && receipt.number > 0 &&
+    receipt.amount === body.amount && receipt.payments?.length === 1 && payment?.methodId === body.methodId &&
+    payment.amount === body.amount && payment.status === 'SUCCESS' && receipt.restock === body.restock &&
+    typeof receipt.duplicate === 'boolean';
+}
+
+function validWaste(result: WasteReceipt) {
+  return typeof result?.ticketId === 'string' && !!result.ticketId.trim() &&
+    Number.isSafeInteger(result.number) && result.number > 0 &&
+    Number.isSafeInteger(result.amount) && result.amount >= 0 &&
+    Number.isSafeInteger(result.count) && result.count > 0 &&
+    typeof result.duplicate === 'boolean' && typeof result.undoUntil === 'string' &&
+    Number.isFinite(Date.parse(result.undoUntil));
 }
 
 function restore(key: string, refund: boolean): Saved | null {
@@ -150,22 +167,58 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
       return false;
     }
   }
-  // Sonucu kaybolan fişsiz iadede sorgu yeni bir ödeme veya stok hareketi oluşturmaz.
-  // Henüz görünmeyen kayıt hâlâ yazılıyor olabilir. Bu durumda bekleyen kimliği koru.
-  async function checkRefund() {
-    if (!active.current || !online || !pendingRefund || sending.current) return;
+  const [closable, setClosable] = useState<string>();
+  const wasteError = t('Zayi kaydı doğrulanamadı. Sonucu kontrol edin.', 'Waste entry not verified. Check the result.');
+  // Sorgu yazmaz. Vazgeçme yalnız sunucu geç gelen isteği de engelleyebiliyorsa sunulur.
+  async function checkEntry(close = false) {
+    const pending = saved?.pending;
+    if (!active.current || !online || !saved || !pending?.clientOpId || sending.current ||
+        (close && closable !== pending.clientOpId)) return;
     sending.current = true;
     setBusy(true);
+    setClosable(undefined);
     fail('');
     notify('');
+    const invalid = refund ? unverified : wasteError;
     try {
-      const status = await api.opStatus(pendingRefund.clientOpId);
+      const status = close ? await api.closeLooseOp(pending.clientOpId) : await api.opStatus(pending.clientOpId);
       if (!active.current) return;
+      if (status.clientOpId !== pending.clientOpId || status.hidden) { fail(invalid); return; }
+      if (status.applied === false && !status.ticket && !status.ticketId && !status.loose && !status.type) {
+        if (status.closed === true) {
+          if (persist({ receipts: saved.receipts })) {
+            setRows([]); setAmount(''); setMethod(''); setRestock(false);
+            notify(t('İşlem kaydedilmeden kapatıldı.', 'Operation closed without recording.'));
+          }
+          return;
+        }
+        if (!close && status.acceptsClose === true) {
+          setClosable(pending.clientOpId);
+          return;
+        }
+      }
+      if (status.applied !== true || status.closed) { fail(invalid); return; }
+      const receipt = status.loose;
+      if (receipt) {
+        if (receipt.duplicate !== true || receipt.ticketId !== status.ticketId) { fail(invalid); return; }
+        if (pendingRefund && status.type === 'REFUND' && 'refundId' in receipt && matchesRefund(receipt, pendingRefund)) {
+          if (!persist({ receipts: [] })) return;
+          setRows([]); filter(''); setAmount(''); setRestock(false); setMethod('');
+          notify(t('Önceden kaydedilmiş iade. Tekrar ödeme yapmayın.', 'Already refunded. Do not pay again.') + ' · #' + receipt.number);
+        } else if (!refund && status.type === 'WASTE_LINE' && 'undoUntil' in receipt && validWaste(receipt)) {
+          const row = { ...receipt, currency: receipt.currency ?? undefined };
+          if (!persist({ receipts: [row, ...saved.receipts.filter(r => r.ticketId !== row.ticketId)] })) return;
+          setRows([]); filter('');
+          notify(t('Zayi kaydedildi', 'Waste recorded') + ' · #' + row.number + ' · ' + recorded(row.amount, row.currency));
+        } else fail(invalid);
+        return;
+      }
+      if (!pendingRefund) { fail(invalid); return; }
       const ticket = status.ticket;
       const entry = ticket?.refunds?.[0];
       const part = entry?.payments?.[0];
-      if (status.applied !== true || status.hidden || status.type !== 'REFUND' ||
-          status.clientOpId !== pendingRefund.clientOpId || !ticket?.id || status.ticketId !== ticket.id ||
+      if (status.type !== 'REFUND' ||
+          !ticket?.id || status.ticketId !== ticket.id ||
           ticket.status !== 'CANCELLED' || !Number.isSafeInteger(ticket.number) || ticket.number <= 0 ||
           ticket.refundedTotal !== pendingRefund.amount || ticket.refunds?.length !== 1 ||
           !entry?.id || entry.kind !== 'LOOSE' || entry.amount !== pendingRefund.amount ||
@@ -180,7 +233,7 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
       setRows([]); filter(''); setAmount(''); setRestock(false); setMethod('');
       notify(t('Önceden kaydedilmiş iade. Tekrar ödeme yapmayın.', 'Already refunded. Do not pay again.') + ' · #' + ticket.number);
     } catch (err) {
-      if (active.current && !onFatal?.(err)) fail(unverified);
+      if (active.current && !onFatal?.(err)) fail(invalid);
     } finally {
       sending.current = false;
       if (active.current) setBusy(false);
@@ -212,6 +265,13 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
         fail(t('Para birimi değişti veya doğrulanamadı. İşlem gönderilmedi.', 'Currency changed or could not be verified. Nothing was sent.'));
         return;
       }
+      setClosable(undefined);
+      if (current.terminal.acceptsExpectedCurrency === true) {
+        body = { ...body, expectedCurrency: pendingCurrency };
+      } else if (body.expectedCurrency !== undefined) {
+        ask(false); setApproval(undefined); fail(refund ? unverified : wasteError);
+        return;
+      }
       if (!persist({ receipts: saved.receipts, pending: body, pendingCurrency })) { ask(false); setApproval(undefined); return; }
       ask(false);
       let result: WasteReceipt;
@@ -219,17 +279,14 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
         if ('methodId' in body) {
           const receipt = await api.looseRefund(body, pin);
           if (!active.current) return;
-          const payment = receipt?.payments?.[0];
           setApproval(undefined);
-          if (!receipt?.refundId || !receipt.ticketId || receipt.amount !== body.amount ||
-              receipt.payments?.length !== 1 || payment?.methodId !== body.methodId || payment.amount !== body.amount || payment.status !== 'SUCCESS' ||
-              receipt.restock !== body.restock || typeof receipt.duplicate !== 'boolean') {
+          if (!matchesRefund(receipt, body)) {
             fail(unverified);
             return;
           }
           // Eski sunucu kaydın birimini döndürmez. En azından yazma sırasında
           // değişen birimi yakala. Bu kontrol sunucudaki işlem kilidinin yerini tutmaz.
-          const resultCurrency = receipt.currency === undefined
+          const resultCurrency = receipt.currency === undefined && !body.expectedCurrency
             ? await api.menu().then(menu => menu.terminal?.currency, () => undefined)
             : receipt.currency;
           if (!active.current) return;
@@ -237,8 +294,8 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
             fail(unverified);
             return;
           }
+          if (!persist({ receipts: [] })) return;
           setRows([]); filter(''); setAmount(''); setRestock(false); setMethod('');
-          persist({ receipts: [] });
           notify((receipt.duplicate
             ? t('Önceden kaydedilmiş iade. Tekrar ödeme yapmayın.', 'Already refunded. Do not pay again.')
             : t('İade kaydedildi', 'Refund recorded')) + ' · #' + receipt.number + ' · ' + fmtMoney(receipt.amount, pendingCurrency));
@@ -262,6 +319,15 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
           setApproval({ request, body });
           return;
         }
+        if (err instanceof ApiError && err.status === 409 && err.code === 'POS_CURRENCY_CHANGED') {
+          setApproval(undefined);
+          if (!saved.pending) {
+            if (!persist({ receipts: saved.receipts })) return;
+            refresh(n => n + 1);
+          }
+          fail(t('Para birimi değişti. Kaydı kontrol edin.', 'Currency changed. Check the record.'));
+          return;
+        }
         if (onFatal?.(err)) { setApproval(undefined); return; }
         if (pin && (rejected(err) || (err instanceof ApiError && err.code === 'POS_PIN_LOCKED'))) {
           if (!saved.pending) persist({ receipts: saved.receipts });
@@ -276,13 +342,8 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
         return;
       }
       setApproval(undefined);
-      if (typeof result?.ticketId !== 'string' || !result.ticketId.trim() ||
-          !Number.isSafeInteger(result.number) || result.number < 1 ||
-          !Number.isSafeInteger(result.amount) || result.amount < 0 ||
-          !Number.isSafeInteger(result.count) || result.count < 1 ||
-          typeof result.duplicate !== 'boolean' || typeof result.undoUntil !== 'string' ||
-          !Number.isFinite(Date.parse(result.undoUntil))) {
-        fail(t('Zayi kaydı doğrulanamadı. Sonucu kontrol edin.', 'Waste entry not verified. Check the result.'));
+      if (!validWaste(result) || ((body.expectedCurrency || result.currency !== undefined) && result.currency !== pendingCurrency)) {
+        fail(wasteError);
         return;
       }
       if (!persist({ receipts: [{ ...result, currency: pendingCurrency }, ...saved.receipts.filter(r => r.ticketId !== result.ticketId)] })) return;
@@ -354,9 +415,16 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
             {' · '}{pendingRefund.restock ? t('Stoğa dönecek', 'Return to stock') : t('Stoğa dönmeyecek', 'Do not restock')}
           </Typography>}
           {!pendingCurrency && <Typography>{t('Eski kaydın para birimi bilinmiyor. Yeniden göndermeden önce raporu kontrol edin.', 'Previous currency unknown. Check the report before retrying.')}</Typography>}
-          {pendingRefund && <Button variant="contained" disabled={!online} onClick={() => void checkRefund()}>
+          {pendingRefund && <Button variant="contained" disabled={!online} onClick={() => void checkEntry()}>
             {t('İade kaydını sorgula', 'Check refund record')}
           </Button>}
+          {!refund && <Button disabled={!online} onClick={() => void checkEntry()}>
+            {t('Zayi kaydını sorgula', 'Check waste record')}
+          </Button>}
+          {closable && closable === saved.pending.clientOpId &&
+            <Button disabled={!online} onClick={() => void checkEntry(true)}>
+              {t('Kaydedilmediyse vazgeç', 'Cancel if not recorded')}
+            </Button>}
           <Button disabled={!online || !pendingCurrency} onClick={() => void send(saved.pending!)}>{refund
             ? t('Aynı iadeyi yeniden gönder', 'Retry same refund') : t('Sonucu kontrol et', 'Check result')}</Button>
         </Alert>}
