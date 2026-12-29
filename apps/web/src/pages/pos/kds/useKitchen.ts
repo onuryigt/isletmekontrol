@@ -19,6 +19,7 @@ export interface Order {
   channel?: string; ticketNote?: string; waiterName?: string; ageSec: number | null; items: Item[];
 }
 interface State {
+  cardFields?: { waiter?: boolean; channel?: boolean; station?: boolean };
   screens: { id: string; name: string; stationId: string | null }[];
   stations: { id: string; name: string; warnMinutes: number; targetMinutes: number }[];
   counters: { active: number; done: number }; orders: Order[]; removed?: string[];

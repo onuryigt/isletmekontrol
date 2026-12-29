@@ -34,6 +34,27 @@ it('mutfakta sipariş ve kalem notlarını ayrı gösterir, görünüm düğmesi
   expect(screen.getByRole('button', { name: 'Kapat' })).toBeVisible();
 });
 
+it.each([undefined, 0, 1, 2, 3, 4, 5, 6, 7])('kart alanları ayrı seçilebilir, aşama ve uyarılar korunur (%s)', async mask => {
+  writeTerminalToken('deneme');
+  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+  const flags = mask ?? 7;
+  vi.spyOn(device, 'get').mockResolvedValue({
+    cardFields: mask === undefined ? undefined : { waiter: !!(mask & 1), channel: !!(mask & 2), station: !!(mask & 4) },
+    screens: [], stations: [{ id: 'bar', name: 'Soğuk bar', targetMinutes: 2, warnMinutes: 1 }],
+    heldCourses: [], notifications: [], cursor: 1, counters: { active: 1, done: 0 },
+    orders: [{ id: 'siparis', number: '12', tableName: 'Teras 3', ageSec: 145, stationId: 'bar',
+      waiterName: 'İpek', courseName: 'Başlangıç', channel: 'DELIVERY', ticketNote: 'Alerji uyarısı',
+      items: [{ id: 'a', name: 'Meze', quantity: 1, version: 1, status: 'SENT', detail: [], changeNote: 'Yoğurtsuz' }] }],
+  });
+  render(<KdsPage />);
+  const card = (await screen.findByRole('heading', { name: '#12 Teras 3' })).closest('#siparis')!;
+  for (const [index, field] of ['İpek', 'Paket', 'Soğuk bar'].entries()) {
+    expect(card.textContent?.includes(field)).toBe(!!(flags & (1 << index)));
+  }
+  for (const text of ['Başlangıç', 'Alerji uyarısı', 'Yoğurtsuz', 'Gecikti', 'Meze']) expect(card).toHaveTextContent(text);
+  expect(screen.getByRole('combobox', { name: 'Sipariş kanalı' })).toBeEnabled();
+});
+
 it('istasyon hedefine göre gecikenleri süzer ve yalnız sıradaki kalemleri başlatır', async () => {
   writeTerminalToken('deneme');
   vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
