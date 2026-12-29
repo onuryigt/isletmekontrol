@@ -30,6 +30,7 @@ it('kur ondalıklarını korur, yeni döviz ekler, değişmeyen kuru tutar ve ç
   fireEvent.change(dlg.getByRole('textbox', { name: 'GBP' }), { target: { value: '50.75' } });
   fireEvent.click(dlg.getByText('Değişiklikleri incele'));
   expect(writes()).toHaveLength(0);
+  expect(dlg.queryByText(/%20/)).toBeNull();
   const ok = dlg.getByText('Kurları kaydet');
   fireEvent.click(ok); fireEvent.click(ok);
   await screen.findByText('Döviz kurları kaydedildi.');
@@ -48,6 +49,7 @@ it('boş veya hatalı kur sessizce dövizi kapatmaz, son kuru kapatmak açık on
   for (const code of ['EUR', 'USD']) fireEvent.click(dlg.getByRole('button', { name: code + ' kapat' }));
   fireEvent.click(dlg.getByText('Değişiklikleri incele'));
   expect(dlg.getByText(/Dövizle ödeme kapanacak/)).toBeVisible();
+  expect(dlg.queryByText(/%20/)).toBeNull();
   expect(writes()).toHaveLength(0);
   fireEvent.click(dlg.getByText('Kurları kaydet'));
   await waitFor(() => expect(writes()[0].body.rates).toEqual([]));
@@ -90,3 +92,31 @@ it.each([{ ...view, rates: [], revision: 'v2' }, { ...view, rates: [rows[1]] }])
     expect(await dlg.findByText(/Kayıt doğrulanamadı/)).toBeVisible();
     expect(screen.queryByText('Döviz kurları kaydedildi.')).toBeNull();
   });
+
+it.each([['42', false], ['28', false], ['42,000001', true], ['27,999999', true], ['350', true]] as const)(
+  'kayıtlı kurdan yüzde 20 üzeri sapmayı incelemede bildirir, kaydı engellemez (%s)', async (value, warn) => {
+    const { dlg, writes } = await open();
+    fireEvent.change(await dlg.findByRole('textbox', { name: 'USD' }), { target: { value } });
+    fireEvent.click(dlg.getByText('Değişiklikleri incele'));
+    expect(!!dlg.queryByText(/USD.*%20/)).toBe(warn);
+    expect(writes()).toHaveLength(0);
+    fireEvent.click(dlg.getByText('Kurları kaydet'));
+    await screen.findByText('Döviz kurları kaydedildi.');
+    expect(writes()).toHaveLength(1);
+  });
+
+it('öncelikli dövizleri doğrudan, diğerlerini açılır listede sunar ve seçili kurları gizlemez', async () => {
+  const { dlg, writes } = await open({ ...view, codes: ['CAD', 'GBP', 'EUR', 'USD', 'CHF'], rates: [] });
+  await dlg.findByRole('button', { name: 'EUR ekle' });
+  const buttons = () => dlg.queryAllByRole('button', { name: / ekle$/ }).map(b => b.getAttribute('aria-label'));
+  expect(buttons()).toEqual(['EUR ekle', 'USD ekle', 'GBP ekle']);
+  const toggle = dlg.getByRole('button', { name: 'Başka döviz' });
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(dlg.getByRole('button', { name: 'CHF ekle' }));
+  fireEvent.change(dlg.getByRole('textbox', { name: 'CHF' }), { target: { value: '45' } });
+  fireEvent.click(toggle);
+  expect(dlg.getByRole('textbox', { name: 'CHF' })).toHaveValue('45');
+  expect(dlg.queryByRole('button', { name: 'CAD ekle' })).toBeNull();
+  expect(writes()).toHaveLength(0);
+});

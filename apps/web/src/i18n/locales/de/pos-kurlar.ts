@@ -1,4 +1,6 @@
 const dict: Record<string, string> = {
+  "Başka döviz": "Weitere Währungen",
+  "Kur %20’den fazla değişiyor. Ondalık ayracını kontrol edin.": "Der Kurs ändert sich um mehr als 20 %. Prüfen Sie das Dezimaltrennzeichen.",
   "0,0001 ile 1000000 arasında, en fazla 6 ondalık basamak girin.": "Wert zwischen 0,0001 und 1000000 mit bis zu 6 Nachkommastellen eingeben.",
   "Değişiklikleri incele": "Änderungen prüfen",
   "Döviz kurları": "Wechselkurse",
