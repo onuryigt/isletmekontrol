@@ -95,8 +95,8 @@ export function SettingsEditor({
   const areas = restricted.length ? restricted : active;
   const areaName = (id: string) => id ? areas.find(a => a.id === id)?.name ?? translate('Bölüm kullanılamıyor') : translate('Son bakılan bölüm');
   const supports = (key: SettingKey) => {
-    if (key === 'ticketNumberStart') return parent === 'default' && !!numberDraft && known?.has(key);
     if (key === 'startAreaId') return !!plan && known?.has(key);
+    if (key === 'ticketNumberStart') return parent === 'default' && !!numberDraft && known?.has(key);
     if (key === 'orderTypes' || key === 'orderTypeRequired') {
       return parent === 'default' && known?.has('orderTypes') && known.has('orderTypeRequired');
     }
