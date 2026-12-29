@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { ApiError } from '../../api/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { BuyerForm, DocumentList, FiscalBoundary, FiscalTools, Post } from './FiscalTools';
 import type { PosApi } from './posApi';
@@ -192,6 +193,35 @@ it('birden çok alıcıda seçimden önce sorgulamaz, yalnız seçilenin belge a
   expect(post).toHaveBeenCalledWith('document/t', {
     taxId: company.taxId, title: company.title, kind: 'ARCHIVE', city: company.city, officeId: 'v', country: 'Türkiye',
   });
+});
+
+it('belge yanıtı kaybolunca alıcı değişmez, yalnız belge listesi yenilenir', async () => {
+  const { post, get } = openBuyer({ buyers: [company, individual] });
+  fireEvent.click(await screen.findByRole('button', { name: /Deneme Lokantası/ }));
+  await screen.findByDisplayValue(company.title);
+  post.mockRejectedValueOnce(new ApiError(0, 'Yanıt yok'));
+  get.mockRejectedValueOnce(new ApiError(0, 'Liste alınamadı'));
+  get.mockResolvedValueOnce({ documents: [doc], offices, buyers: [individual] });
+  fireEvent.click(screen.getByRole('button', { name: 'e-Arşiv' }));
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(2), { timeout: 1000 });
+  expect(screen.queryByLabelText('VKN / TCKN')).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: 'Yenile' }));
+  expect(await screen.findByText(/D-1/)).toBeVisible();
+  expect(screen.queryByText('Liste alınamadı')).toBeNull();
+  expect(screen.queryByText('Yanıt yok')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'e-Arşiv' })).toBeNull();
+  expect(post.mock.calls.filter(([p]) => p === 'document/t')).toHaveLength(1);
+});
+
+it('kesin belge reddi alıcı alanlarını silmez ve kendiliğinden istek göndermez', async () => {
+  const { post, get } = openBuyer({ buyers: [company] });
+  fireEvent.click(await screen.findByRole('button', { name: /Deneme Lokantası/ }));
+  await screen.findByDisplayValue(company.title);
+  post.mockRejectedValueOnce(new ApiError(422, 'Eksik adres'));
+  fireEvent.click(screen.getByRole('button', { name: 'e-Arşiv' }));
+  expect(await screen.findByText('Eksik adres')).toBeVisible();
+  expect(screen.getByDisplayValue(company.title)).toBeVisible();
+  expect(get).toHaveBeenCalledTimes(1);
 });
 
 it('geç dönen ilk sorgu ikinci alıcının bilgilerini değiştiremez', async () => {

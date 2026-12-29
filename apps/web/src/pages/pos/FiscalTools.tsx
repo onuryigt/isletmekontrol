@@ -5,6 +5,7 @@ import { errorText } from '../../components/common';
 import { fmtMoney } from '../../lib/format';
 import { validateTaxId } from '../../lib/taxId';
 import type { PosApi } from './posApi';
+import { answerLost } from '../../lib/safePost';
 import type { LiveHub } from './floorHooks';
 import { PosShellContext, usePosShell } from './PosShell';
 import { useLanguage, useSharedText } from './terminalLanguage';
@@ -102,7 +103,7 @@ function maskedPhone(text: string) {
   return [text.slice(0, 4), text.slice(4, 7), text.slice(7, 9), text.slice(9)].filter(Boolean).join(' ');
 }
 
-export function BuyerForm({id,open,offices,post,done,buyers = []}:{buyers?:Recipient[];id:string;open:boolean;offices:Office[];post:Post;done:(document:FiscalDoc)=>void}) {
+export function BuyerForm({id,open,offices,post,done,onUncertain,buyers = []}:{onUncertain?:(error:unknown)=>void;buyers?:Recipient[];id:string;open:boolean;offices:Office[];post:Post;done:(document:FiscalDoc)=>void}) {
   const t = useSharedText();
   const [selected, select] = useState<Recipient>();
   const card = selected && buyers.includes(selected) ? selected : undefined;
@@ -161,7 +162,10 @@ export function BuyerForm({id,open,offices,post,done,buyers = []}:{buyers?:Recip
         setWho(await post<Lookup>('buyer/save', { ...body, taxId }));
         setNotice(t('Alıcı kaydedildi. Belge oluşturulmadı.', 'Recipient saved without issuing a document.'));
       }
-    } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+    } catch (e) {
+      if (kind && onUncertain && answerLost(e)) onUncertain(e);
+      else setError(errorText(e));
+    } finally { setBusy(false); }
   };
   const change = (key: keyof BuyerFields, value: string) => {
     setNotice('');
@@ -235,6 +239,8 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
   const {t} = useLanguage();
   const [show,setShow] = useState(false);
   const [data,setData] = useState<Detail>();
+  const [uncertain,setUncertain] = useState('');
+  const [readError,setReadError] = useState('');
   const [issued, setIssued] = useState<FiscalDoc>();
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
@@ -247,16 +253,17 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
   useEffect(()=>{
     if (!api || !show) return;
     let active = true;
+    setReadError('');
     void api.get<Detail>(id).then(r => {
       if (!active) return;
       setData(r);
       setIssued(old => old && r.documents.some(row => row.id === old.id && row.status === 'VOID') ? undefined : old);
-    }, e => { if (active) setError(errorText(e)); });
+    }, e => { if (active) setReadError(errorText(e)); });
     return ()=>{active=false;};
   },[id,api,show,tick]);
   if (!ctx || !api) return null;
   const beat = ctx.beat;
-  const close = () => { setShow(false); setData(undefined); };
+  const close = () => { setShow(false); setData(undefined); setUncertain(''); setReadError(''); };
   // Belge yanıtı listeye daha sonra yansıyabilir. İptal edilen belgeyi geri getirme.
   const rows = data?.documents ?? [];
   const listed = issued && rows.find(row => row.id === issued.id);
@@ -289,6 +296,9 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
           : <Alert severity="info">{t('Deneme · Resmi belge düzenlenmez.','Test · No official document.')}</Alert>}
         {error && <Alert severity="error" action={retry && <Button onClick={()=>void act(retry)}>{t('Yeniden dene','Retry')}</Button>}>{error}</Alert>}
         {notice && <Alert severity="success">{notice}</Alert>}
+        {uncertain && !hasDocument && !readError && <Alert severity="warning">{uncertain}</Alert>}
+        {readError && <Alert severity="error" action={<Button onClick={reload}>{t('Yenile','Refresh')}</Button>}>{readError}</Alert>}
+        {!data && !readError && <Typography role="status">{t('Yükleniyor…','Loading…')}</Typography>}
         {data && <>
           <FiscalBadge id={id}/>
           {beat?.enabled && <>
@@ -324,7 +334,12 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
           {documents.length>0 && button('PRINT',t('Fişi yazdır','Print receipt'))}
           {!hasDocument && <BuyerForm key={id} id={id} open={open} post={api.post} offices={data.offices}
             buyers={data.buyers ?? (data.buyer ? [data.buyer] : [])}
+            onUncertain={e => {
+              // Yanıt gelmese de belge düzenlenmiş olabilir. Yeni alıcıya geçmeden önce yalnızca oku.
+              setData(undefined); setRetry(undefined); setNotice(''); setError(''); setUncertain(errorText(e)); reload();
+            }}
             done={doc => {
+              setUncertain('');
               if (doc.status === 'OK') setIssued(doc);
               reload();
             }}/>}
