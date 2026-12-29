@@ -4,7 +4,7 @@ export type TicketGrouping = 'list' | 'time' | 'category';
 type Row = { line: ViewLine; heading?: string };
 
 /** Gruplama sadece görünümü etkiler. Aynı dakikadaki kalemlerin fiş sırası korunur. */
-export function ticketRows(lines: ViewLine[], mode: TicketGrouping, zone: string | undefined, unknown: string, locale: string): Row[] {
+export function ticketRows(lines: ViewLine[], mode: TicketGrouping, zone: string | undefined, unknown: string, locale: string, localCategory?: (id: string) => string | undefined): Row[] {
   if (mode === 'list') return lines.map(line => ({ line }));
   let formatTime: ((ms: number) => string) | undefined;
   if (mode === 'time' && zone) {
@@ -18,7 +18,10 @@ export function ticketRows(lines: ViewLine[], mode: TicketGrouping, zone: string
   for (const line of lines) {
     const stamp = line.orderedAt ?? line.createdAt;
     const minute = formatTime && stamp ? Math.floor(Date.parse(stamp) / 60000) : NaN;
-    const key = mode === 'category' ? line.categoryName?.trim() || null : Number.isFinite(minute) ? minute : null;
+    // Sunucudaki tarihsel kategoriyi bugünün menüsüyle değiştirme.
+    const category = mode === 'category' && line.localAdd && line.menuItemId
+      ? line.categoryName ?? localCategory?.(line.menuItemId) : line.categoryName;
+    const key = mode === 'category' ? category?.trim() || null : Number.isFinite(minute) ? minute : null;
     const group = groups.get(key);
     if (group) group.push(line);
     else groups.set(key, [line]);

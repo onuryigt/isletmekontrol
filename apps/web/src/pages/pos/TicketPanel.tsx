@@ -46,7 +46,7 @@ export function TicketPanel({
   onEdit,
   onNote,
   isEditable,
-  unitOf,
+  unitOf, localCategory,
   onEditQuantity,
   onPay,
   onCustomer,
@@ -92,6 +92,7 @@ export function TicketPanel({
   /** Kalemin seçim penceresi var mı (ürün seçimli ya da menü). */
   isEditable?(line: ViewLine): boolean;
   /** Kalemin satış birimi (kg kaleminde +/− yerine miktar düzenlenir). */
+  localCategory?(id: string): string | undefined;
   unitOf?(line: ViewLine): SaleUnit;
   /** Kg kaleminin miktar penceresi. */
   onEditQuantity?(line: ViewLine): void;
@@ -169,7 +170,7 @@ export function TicketPanel({
   const separate = lines.some(l => l.sent !== undefined || l.queued);
   const shown = useMemo(() => (separate && selectedTab !== 'all' ? lines.filter(l => !l.sent === (selectedTab === 'basket')) : lines), [lines, separate, selectedTab]);
   const unknown = grouping === 'time' ? t('Saat bilinmiyor', 'Time unknown') : t('Kategorisiz', 'Uncategorized');
-  const rows = useMemo(() => ticketRows(shown, grouping, timeZone, unknown, language), [shown, grouping, timeZone, unknown, language]);
+  const rows = useMemo(() => ticketRows(shown, grouping, timeZone, unknown, language, localCategory), [shown, grouping, timeZone, unknown, language, localCategory]);
   const lastTap = useRef({ id: '', at: 0 });
   const editTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(editTimer.current), [ticket?.id, locked, busy]);

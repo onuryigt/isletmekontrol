@@ -13,9 +13,9 @@ const methods: Parameters<typeof TicketPanel>[0]['methods'] = [
   { id: 'meal', kind: 'MEAL_CARD', name: 'Yemek kartı' },
 ] as Parameters<typeof TicketPanel>[0]['methods'];
 
-function panel(selected: string | null = line.id, shown = ticket, currency?: string, timeZone?: string) {
+function panel(selected: string | null = line.id, shown = ticket, currency?: string, timeZone?: string, localCategory?: (id: string) => string | undefined) {
   const onSelectLine = vi.fn(), onQuantity = vi.fn(), onRemove = vi.fn(), onPay = vi.fn(), onSend = vi.fn(), onPayScreen = vi.fn();
-  render(<TicketPanel timeZone={timeZone} currency={currency} ticket={shown} methods={methods} selectedLineId={selected} onSelectLine={onSelectLine}
+  render(<TicketPanel localCategory={localCategory} timeZone={timeZone} currency={currency} ticket={shown} methods={methods} selectedLineId={selected} onSelectLine={onSelectLine}
     onQuantity={onQuantity} onRemove={onRemove} onPay={onPay} onPayScreen={onPayScreen} onCloseTicket={vi.fn()}
     onCustomer={vi.fn()} onSend={onSend} onHold={vi.fn()} onClear={vi.fn()} busy={false} />);
   return { onSelectLine, onQuantity, onRemove, onPay, onSend, onPayScreen, panel: within(screen.getByRole('complementary', { name: 'Adisyon' })) };
@@ -115,6 +115,19 @@ describe('adisyon görünümü', () => {
     if (button.getAttribute('aria-expanded') !== 'true') await userEvent.click(button);
     await userEvent.click(screen.getByRole('button', { name }));
   };
+
+  it('kesintide menü kategorisini yalnız yerel eklemelerde kullanır', async () => {
+    const localCategory = vi.fn(() => 'Fırın');
+    panel(null, { ...ticket, lines: [
+      { ...tea, menuItemId: 'urun' },
+      { ...food, id: 'yerel', menuItemId: 'urun', categoryName: null, sent: false, localAdd: true, queued: true },
+      { ...food, menuItemId: 'urun', categoryName: null },
+    ] }, 'TRY', undefined, localCategory);
+    await choose('Kategori');
+    expect(headings()).toEqual(['İçecek', 'Fırın', 'Kategorisiz']);
+    expect(localCategory).toHaveBeenCalledWith('urun');
+    expect(rows()).toEqual(['cay', 'yerel', 'pide']);
+  });
 
   it('kategori aynı kalemleri toplar, adet doğru ürüne gider ve listeye dönünce sıra değişmez', async () => {
     const p = panel(line.id, { ...ticket, lines });
