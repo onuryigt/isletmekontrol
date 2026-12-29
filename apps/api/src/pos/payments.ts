@@ -587,6 +587,8 @@ async function pay(env: PayEnv) {
     if (!ctx.access.coversBranch('POS_UNPAID', branchOf(ctx))) throw new ForbiddenException({ statusCode: 403, code: 'POS_UNPAID_NOT_ALLOWED', message: '"Ödenmez" ile kapatma yetkiniz yok.' });
     reason = await takeReason(env, 'UNPAID');
   }
+  // Sebebin açıklaması kasiyerin ödeme notunu silmez.
+  const note = [...new Set([reason.note, payNote].filter(Boolean))].join(' · ') || null;
 
   const terminalMethod = !special && requiresCardApproval(method);
   const integrated = terminalMethod && TERMINAL_CHANNELS.includes(method.terminalType) && !!ctx.terminalId && env.terminal.available;
@@ -686,7 +688,7 @@ async function pay(env: PayEnv) {
       settledAt,
       allocation: allocation.length ? (allocation as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
       reason: reason.reason,
-      note: reason.note ?? payNote,
+      note,
       ...(kind?.data ?? {}),
       // POS-10b
       clientOpId: dto.clientOpId,
@@ -723,7 +725,7 @@ async function pay(env: PayEnv) {
     ...(splitPart ? { splitPart, splitOf: splitOfN } : {}),
     ...(splitLabel ? { splitLabel } : {}),
     ...(reason.reason ? { reason: reason.reason } : {}),
-    ...(reason.note ?? payNote ? { note: reason.note ?? payNote } : {}),
+    ...(note ? { note } : {}),
     ...(done.closed ? { closed: true } : {}),
     ...(fromQueue ? { offline: true } : {}),
     ...(matchLater ? { matchLater: true } : {}),

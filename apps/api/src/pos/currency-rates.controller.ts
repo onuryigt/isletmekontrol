@@ -1,7 +1,7 @@
 /** Kasada alınan dövizlerin kurları (docs/sozlesme/dovizle-odeme.md). */
 import { Body, Controller, Get, Put, Query } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayUnique, IsArray, IsIn, IsNumber, IsUUID, Max, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsIn, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
@@ -21,6 +21,8 @@ export class PutCurrencyRatesDto {
   @IsUUID() businessId!: string;
   /** Tam liste: gönderilmeyen döviz kapanır. */
   @IsArray() @ArrayMaxSize(FOREIGN_CODES.length) @ArrayUnique((r: CurrencyRateDto | null) => r?.code) @ValidateNested({ each: true }) @Type(() => CurrencyRateDto) rates!: CurrencyRateDto[];
+  /** Ekranda görülen listenin sürümü (`revision`); liste değiştiyse kayıt geri çevrilir. */
+  @IsOptional() @IsString() @MaxLength(40) expectedRevision?: string;
 }
 
 @Controller('pos-admin/currency-rates')

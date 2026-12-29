@@ -28,7 +28,7 @@ Bütün uçlar `AI_USE` ister. Başkasının sohbeti ve işi `404` döner. Deste
 { "text": "Fişin toplamı ne?", "mimeType": "application/pdf", "size": 183204, "pages": 2, "conversationId": "uuid", "model": "auto", "effort": "low" }
 ```
 
-Zorunlu: `text` (1-2000 karakter), `mimeType`, `size` (bayt). `pages` PDF'in sayfa sayısıdır; verilmezse beş sayfa sayılır ve tutar yüksek çıkar, beşten büyükse `422 AI_FILE_LIMIT` döner. `effort` verilmezse sohbetinki, o da yoksa `medium`.
+Zorunlu: `text` (1-8000 karakter), `mimeType`, `size` (bayt). `pages` PDF'in sayfa sayısıdır; verilmezse beş sayfa sayılır ve tutar yüksek çıkar, beşten büyükse `422 AI_FILE_LIMIT` döner. `effort` verilmezse sohbetinki, o da yoksa `medium`.
 
 Yanıt `200`:
 

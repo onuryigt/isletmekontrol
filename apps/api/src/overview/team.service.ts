@@ -19,7 +19,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { dayStartIn } from '../reports/period';
-import { EARLY_WINDOW_MS, evaluateShift } from '../reports/punctuality';
+import { EARLY_WINDOW_MS, evaluateShift, recordsUntil } from '../reports/punctuality';
 import { dayIn, parseDay } from '../workforce/dates';
 import { breakOverMinutes } from './attention';
 
@@ -171,7 +171,7 @@ export class TeamService {
       if (attBranches?.length) {
         const { start, end } = span(attBranches);
         const rows = await tx.attendanceRecord.findMany({
-          where: { branchId: { in: [...attIds] }, clockInAt: { gte: new Date(start.getTime() - EARLY_WINDOW_MS), lt: end } },
+          where: { branchId: { in: [...attIds] }, clockInAt: { gte: new Date(start.getTime() - EARLY_WINDOW_MS), lt: recordsUntil(end) } },
           select: {
             id: true,
             membershipId: true,

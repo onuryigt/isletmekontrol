@@ -49,6 +49,7 @@ export interface PosSettingsValues {
   languages: PosLanguage[];
   selfServiceTable: string;
   tableSales: boolean;
+  looseRefund: boolean;
   quickSales: boolean;
   customItems: boolean;
   deliveryShortcut: boolean;
@@ -139,6 +140,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   languages: [...POS_LANGUAGES],
   selfServiceTable: tx('Self Servis'),
   tableSales: true,
+  looseRefund: false,
   quickSales: true,
   customItems: false,
   deliveryShortcut: true,
@@ -207,6 +209,7 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'orderTypeRequired', label: tx('Ödemeden önce sipariş türü seçimini zorunlu tut'), group: tx('Akış') },
   { key: 'tableSales', label: tx('Masalı satış'), group: tx('Akış') },
   { key: 'customItems', label: tx('Menü dışı ürün satışı'), group: tx('Akış') },
+  { key: 'looseRefund', label: tx('Fişsiz iade'), hint: tx('Adisyon bulunamadığında kullanılır. Hesap sahibi dışındaki çalışanlar için başka bir yetkilinin onayı gerekir.'), group: tx('Akış') },
   { key: 'quickSales', label: tx('Hızlı (masasız) satış'), group: tx('Akış') },
   { key: 'deliveryShortcut', label: tx('Paket servisi kasada göster'), hint: tx('Kısayolu gizlemek sipariş kanallarını kapatmaz. Bekleyen sipariş varsa kısayol görünür.'), group: tx('Akış') },
   { key: 'startPage', label: tx('PIN sonrası açılış'), group: tx('Akış') },

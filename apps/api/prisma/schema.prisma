@@ -7453,6 +7453,10 @@ model ReleaseNote {
   notifiedAt    DateTime?        @map("notified_at")
   /// Yayında da bildirim gönderilsin mi (kırıcı olmayan notlar için isteğe bağlı).
   notify        Boolean          @default(false)
+  /// Panelin üstündeki duyuru bandı: INFO, SUCCESS, WARNING ya da ERROR; boşsa bant yok.
+  banner        String?
+  /// Bandın kalkacağı an (`banner` ile birlikte dolar).
+  bannerUntil   DateTime?        @map("banner_until")
   createdById   String?          @map("created_by_id") @db.Uuid
   createdByName String?          @map("created_by_name")
   archivedAt    DateTime?        @map("archived_at")

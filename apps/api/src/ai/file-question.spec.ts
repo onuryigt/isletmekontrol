@@ -23,7 +23,7 @@ const err = async (work: () => unknown) => {
 
 describe('dosyaya soru: en yüksek tutar', () => {
   it.each([0.5, 1, 3])('çarpan %s: fotoğraf, PDF sayfası, uzun ve çok baytlı soru', (creditMultiplier) => {
-    for (const q of ['Ne?', 'ş'.repeat(2000), '€'.repeat(2000)]) {
+    for (const q of ['Ne?', 'ş'.repeat(8000), '€'.repeat(8000)]) {
       const input = questionInput('fake', q);
       const text = Buffer.byteLength(input.system, 'utf8') + Buffer.byteLength(q, 'utf8');
       const expected = (file: number) => Math.max(1, Math.ceil(Math.ceil((file + text + 3 * 2048) / 400) * creditMultiplier));
@@ -57,8 +57,8 @@ describe('dosyaya soru: en yüksek tutar', () => {
 describe('dosyaya soru: metin', () => {
   it('satır sonları tekleşir; boş, uzun ve geçersiz karakterli metin reddedilir', async () => {
     expect(normalizeQuestion(' a\r\nb\rc\n ')).toBe('a\nb\nc');
-    expect(normalizeQuestion('😀'.repeat(2000))).toHaveLength(4000);
-    for (const bad of ['', ' \r\n ', 'x'.repeat(2001), 'a\0b', 'a\ud800b', '\udc00']) expect((await err(() => normalizeQuestion(bad))).statusCode).toBe(400);
+    expect(normalizeQuestion('😀'.repeat(8000))).toHaveLength(16_000);
+    for (const bad of ['', ' \r\n ', 'x'.repeat(8001), 'a\0b', 'a\ud800b', '\udc00']) expect((await err(() => normalizeQuestion(bad))).statusCode).toBe(400);
     expect(cleanAnswer('a\0b\ud800c 😀')).toBe('abc 😀');
   });
 });

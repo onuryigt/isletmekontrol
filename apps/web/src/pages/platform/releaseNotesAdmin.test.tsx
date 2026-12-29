@@ -1,5 +1,5 @@
 /** 51. aşama: yönetim panelinde yenilik notları. */
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -73,5 +73,22 @@ describe('yönetim: yenilik notları', () => {
     await userE.click(save);
     await waitFor(() => expect(created).toHaveLength(1));
     expect(created[0]!.body).toMatchObject({ title: 'Satış uçu değişiyor', breaking: true, effectiveAt: '2027-02-01' });
+  });
+
+  it('duyuru bandı: türü seçilince bitişi zorunlu olur, ikisi birlikte gider', async () => {
+    const userE = userEvent.setup();
+    const saved: FakeRequest[] = [];
+    renderApp('/yonetim/yenilikler', { token: 'tok', routes: routes('ADMIN', { 'PUT /platform/release-notes/rn1': (req: FakeRequest) => { saved.push(req); return draft; } }) });
+    await userE.click(await screen.findByRole('button', { name: 'Düzenle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Yeniliği düzenle' });
+    const save = within(dialog).getByRole('button', { name: 'Kaydet' });
+    expect(within(dialog).queryByLabelText(/Bandın bitişi/)).toBeNull();
+    await userE.click(within(dialog).getByRole('combobox', { name: 'Üstte duyuru bandı' }));
+    await userE.click(await screen.findByRole('option', { name: 'Uyarı' }));
+    expect(save).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText(/Bandın bitişi/), { target: { value: '2027-02-01T10:30' } });
+    await userE.click(save);
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]!.body).toMatchObject({ banner: 'WARNING', bannerUntil: new Date('2027-02-01T10:30').toISOString() });
   });
 });

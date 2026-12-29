@@ -7,8 +7,8 @@ import { tmsg } from '../i18n/msg';
 export const FOREIGN_CODES = ['USD', 'EUR', 'GBP', 'CHF', 'SEK', 'NOK', 'DKK', 'CAD', 'AUD', 'RUB', 'AED', 'SAR', 'QAR', 'TRY', 'AZN', 'GEL', 'BGN', 'RON', 'UAH'] as const;
 export type ForeignCode = typeof FOREIGN_CODES[number];
 
-/** Dövizin işletme birimindeki karşılığı. */
-export const foreignValue = (amount: number, rate: number) => Math.round(amount * rate + 1e-9);
+/** Dövizin işletme birimindeki karşılığı. Kur altı ondalıklıdır; çarpım ve yuvarlama tam sayıyla yapılır, yarım kuruş yukarı yuvarlanır. */
+export const foreignValue = (amount: number, rate: number) => Number((BigInt(amount) * BigInt(Math.round(rate * 1e6)) + 500_000n) / 1_000_000n);
 
 export interface ForeignPaid { kind: string; tendered: number | null; foreignCode?: string | null; foreignAmount?: number | null }
 export interface ForeignCount { code: string; amount: number }

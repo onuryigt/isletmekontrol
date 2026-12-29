@@ -7,12 +7,14 @@
 import MarkEmailReadIcon from '@mui/icons-material/MarkEmailRead';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, lazy, Suspense, useEffect, useRef, useState } from 'react';
 
 import type { EmailVerificationStatus } from '../api/types';
 import { useSession } from '../lib/session';
 import { errorText } from './common';
 import { t as translate } from '../i18n';
+
+const ChangeEmailDialog = lazy(() => import('../pages/panel/account/AccountPage').then((m) => ({ default: m.ChangeEmailDialog })));
 
 /** Çevrilmiş cümlede yer tutucunun yerine kalın değer koyar (dil sırası korunur). */
 const MARK = '\u0000';
@@ -55,6 +57,8 @@ export function EmailVerifyForm({ onVerified }: { onVerified?: () => void }) {
   const status = useEmailVerificationStatus();
   const [code, setCode] = useState('');
   const [resent, setResent] = useState<{ retryAfterSec: number; at: number } | null>(null);
+  const [changing, setChanging] = useState(false);
+  const [changed, setChanged] = useState('');
   const wait = useCountdown(resent?.retryAfterSec ?? status.data?.retryAfterSec, resent?.at ?? status.dataUpdatedAt);
 
   const done = async () => {
@@ -67,7 +71,8 @@ export function EmailVerifyForm({ onVerified }: { onVerified?: () => void }) {
     onSuccess: done,
   });
   const resend = useMutation({
-    mutationFn: () => api.post<{ sent: boolean; retryAfterSec?: number; alreadyVerified?: boolean }>('/auth/email/verification', {}, { account: false }),
+    /** `true`: form açılınca kendiliğinden; "yeni kod" iletisi gösterilmez. */
+    mutationFn: (_auto: boolean) => api.post<{ sent: boolean; retryAfterSec?: number; alreadyVerified?: boolean }>('/auth/email/verification', {}, { account: false }),
     onSuccess: async (r) => {
       if (r.alreadyVerified) return done();
       setResent({ retryAfterSec: r.retryAfterSec ?? 60, at: Date.now() });
@@ -83,6 +88,14 @@ export function EmailVerifyForm({ onVerified }: { onVerified?: () => void }) {
   }
 
   const s = status.data;
+  // Form açıldığında geçerli kod yoksa beklemeden gönderilir; yeni gönderilmişse (bekleme sürüyorsa) gönderilmez.
+  const auto = useRef(false);
+  const { mutate: send } = resend;
+  useEffect(() => {
+    if (!s || auto.current) return;
+    auto.current = true;
+    if (!s.verified && !s.pending && !s.retryAfterSec) send(true);
+  }, [s, send]);
   if (s?.verified) {
     return (
       <Alert severity="success" icon={<MarkEmailReadIcon />}>
@@ -92,6 +105,7 @@ export function EmailVerifyForm({ onVerified }: { onVerified?: () => void }) {
   }
   const digits = code.replace(/[\s-]/g, '');
   return (
+    <>
     <Box component="form" onSubmit={submit} noValidate>
       <Typography variant="body2" sx={{ mb: 2 }}>
         {s ? (
@@ -126,7 +140,7 @@ export function EmailVerifyForm({ onVerified }: { onVerified?: () => void }) {
           {errorText(resend.error)}
         </Alert>
       )}
-      {resend.isSuccess && !resend.data.alreadyVerified && (
+      {resend.isSuccess && !resend.variables && !resend.data.alreadyVerified && (
         <Alert severity="success" sx={{ mt: 2 }}>
           {translate('Yeni kod gönderildi. Önceki kod artık geçmez.')}
         </Alert>
@@ -135,11 +149,36 @@ export function EmailVerifyForm({ onVerified }: { onVerified?: () => void }) {
         <Button type="submit" variant="contained" disabled={!/^\d{6}$/.test(digits) || verify.isPending}>
           {translate('Doğrula')}
         </Button>
-        <Button onClick={() => resend.mutate()} disabled={wait > 0 || resend.isPending}>
+        <Button onClick={() => resend.mutate(false)} disabled={wait > 0 || resend.isPending}>
           {wait > 0 ? translate('Yeni kod gönder ({wait} sn)', { wait }) : translate('Yeni kod gönder')}
         </Button>
       </Stack>
     </Box>
+    {/* Kod formunun dışında: iç içe formda gönderme olayı dıştaki kodu da gönderirdi. */}
+    {changed ? (
+      <Alert severity="info" sx={{ mt: 2 }}>
+        {translate('{email} adresine onay bağlantısı gönderdik. Bağlantıya tıklayınca adresiniz değişir ve doğrulanır.', { email: changed })}
+      </Alert>
+    ) : (
+      s && (
+        <Button size="small" onClick={() => setChanging(true)} sx={{ mt: 1 }}>
+          {translate('Adres yanlış mı? Değiştir')}
+        </Button>
+      )
+    )}
+    {changing && s && (
+      <Suspense fallback={null}>
+        <ChangeEmailDialog
+          current={s.email}
+          onClose={() => setChanging(false)}
+          onDone={(email) => {
+            setChanging(false);
+            setChanged(email);
+          }}
+        />
+      </Suspense>
+    )}
+    </>
   );
 }
 

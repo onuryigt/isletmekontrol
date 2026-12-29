@@ -8,6 +8,7 @@ import { accountSummary, ACCOUNT_ID, ownerAccess, reply, signedInRoutes, staffAc
 import { renderApp } from '../../test/render';
 import { readInviteToken } from './AcceptInvitePage';
 import { validateSignup } from './SignupPage';
+import { PROVINCES } from '../../lib/provinces';
 
 async function login(email = 'ayse@ornek.com', password = 'gizli-parola') {
   await userEvent.type(screen.getByLabelText(/E-posta/), email);
@@ -122,6 +123,11 @@ describe('kayıt', () => {
     await userEvent.type(screen.getByLabelText(/^Parola/), 'gizli-parola');
     await userEvent.type(screen.getByLabelText(/^Cep telefonu/), '0532 123 45 67');
     await userEvent.type(screen.getByLabelText('İşletme adı'), 'Yılmaz Kafe');
+    // İl listeden, Türkçe harf yazmadan da bulunur.
+    expect(PROVINCES).toHaveLength(81);
+    await userEvent.type(screen.getByRole('combobox', { name: 'İl (isteğe bağlı)' }), 'sanli');
+    await userEvent.click(await screen.findByRole('option', { name: 'Şanlıurfa' }));
+    await userEvent.type(screen.getByLabelText('İlçe (isteğe bağlı)'), 'Haliliye');
     await userEvent.click(screen.getByRole('button', { name: 'Hesabımı oluştur' }));
     expect(await screen.findByText('Devam etmek için iki kutuyu da işaretleyin.')).toBeInTheDocument();
     expect(api.find('POST', '/auth/signup')).toHaveLength(0);
@@ -139,6 +145,7 @@ describe('kayıt', () => {
       acceptTerms: true,
       acceptPrivacyNotice: true,
     });
+    expect(api.find('POST', '/auth/signup')[0].body).toMatchObject({ city: 'Şanlıurfa', district: 'Haliliye' });
     expect(api.find('POST', '/auth/signup')[0].body).not.toHaveProperty('branchName');
   });
 });
