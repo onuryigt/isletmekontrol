@@ -165,6 +165,29 @@ describe('panelden veresiye tahsilatı', () => {
     expect(api.find('POST', `${BASE}/p1/match`)).toHaveLength(1);
   });
 
+  it.each([['listeden düşünce', false], ['karşılanmış görününce', true]])('seçilen adisyon %s tutar başka borca gitmez: seçim ve tutar silinir', async (_, stays) => {
+    const user = userEvent.setup();
+    let matched = false;
+    const { api } = open({
+      [`GET ${BASE}/p1/open-tickets`]: () => (matched ? sheet({ items: [ticket('e1', 41, 30_000), ...(stays ? [ticket('e2', 42, 20_000, { due: 0 })] : [])], totals: { remaining: 30_000, unmatched: 0, advance: 0, balance: -30_000, due: 30_000 } }) : sheet({ totals: { remaining: 50_000, unmatched: 0, advance: 20_000, balance: -30_000, due: 30_000 } })),
+      [`POST ${BASE}/p1/match`]: () => { matched = true; return { matched: 20_000 }; },
+      [`POST ${BASE}/p1/collect`]: done(),
+    });
+    await user.click(await pick(42));
+    fireEvent.change(screen.getByRole('textbox', { name: /^İndirim/ }), { target: { value: '10' } });
+    expect(amount()).toHaveValue('200');
+    await user.click(screen.getByRole('button', { name: 'Borca bağla' }));
+    expect(await screen.findByText(/Seçtiğiniz adisyon bu arada kapandı/)).toBeInTheDocument();
+    expect(amount()).toHaveValue('');
+    expect(screen.getByRole('textbox', { name: /^İndirim/ })).toHaveValue('');
+    expect(collect()).toBeDisabled();
+    await user.click(await pick(41));
+    expect(screen.queryByText(/bu arada kapandı/)).toBeNull();
+    expect(amount()).toHaveValue('300');
+    await user.click(collect());
+    await waitFor(() => expect(api.find('POST', `${BASE}/p1/collect`)[0]?.body).toMatchObject({ amount: 30_000, tickets: [{ id: 'e1', amount: 30_000 }] }));
+  });
+
   it('son tahsilat gerekçeyle geri alınır; kasadan alınan ve başka şubeninki listede yoktur', async () => {
     const user = userEvent.setup();
     const row = { id: 'c1', date: '2026-12-10', createdAt: '2026-12-10T10:00:00Z', kind: 'COLLECTION', kindLabel: 'Tahsilat', methodLabel: 'EFT / havale', ticketNumber: null, saleId: null, branchName: 'Kadıköy', note: null, byName: 'Ayşe', debit: 0, credit: 12_000, reversed: false, balance: 0 };
