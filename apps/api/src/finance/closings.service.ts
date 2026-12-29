@@ -46,6 +46,7 @@ import {
   expenseDays,
   financeRuns,
   FinBranch,
+  mixedDay,
   LineRow,
   manualDays,
   ManualRow,
@@ -153,13 +154,21 @@ function denominationsOf(json: unknown): DenominationCount[] {
 /**
  * Karşılaştırılacak sistem tarafı. Elle ciro bu kapanışın kendi beyanından
  * kaydedildiyse (kasası olmayan işletme) karşılaştırma anlamsızdır: yok sayılır.
+ * İki para biriminin toplamı da karşılaştırılmaz.
  */
 function comparable(lines: LineRow[], till: TillDay | undefined, manual: ManualRow | undefined): SystemSide | null {
+  if (mixedDay(till)) return null;
   const s = systemByLine(lines, till, manual);
   if (!s) return null;
   if (s.source === 'MANUAL' && manual?.origin === 'CLOSING') return null;
   return s;
 }
+
+/** Satırın birimi: günün satışlarınınki, satış yoksa işletmeninki; aynı gün birden çoksa null. */
+const dayMoney = (b: FinBranch, till: TillDay | undefined) => {
+  const currencies = till?.currencies?.length ? [...till.currencies].sort() : [b.currency];
+  return { currency: currencies.length === 1 ? currencies[0] : null, currencies };
+};
 
 const closingLink = (branchId: string, day: string) => `/panel/finans/kasa-kapanisi?sube=${branchId}&gun=${day}`;
 
@@ -327,6 +336,8 @@ export class ClosingsService {
         })
       : [];
     const hasTillSales = hasTillData(till);
+    const mixed: ClosingWarning[] = [];
+    if (mixedDay(till)) mixed.push({ code: 'MIXED_CURRENCY', message: tmsg('Bu günde birden çok para birimiyle satış var ({birimler}). Sistem tutarı ve fark hesaplanmadı.', { birimler: till!.currencies!.join(', ') }), blocksApproval: false });
     const pos = await posOfflineWarnings(tx, branch, day, this.now());
     return [...closingWarnings({
       now: this.now(),
@@ -337,7 +348,7 @@ export class ClosingsService {
       hasTillSales,
       manualIgnored: hasTillSales && !!manual,
       staleAfterHours: settings.staleAfterHours,
-    }), ...pos];
+    }), ...mixed, ...pos];
   }
 
   private perms(access: Access, branch: { id: string; businessId: string }) {
@@ -932,6 +943,7 @@ export class ClosingsService {
               branchId: b.id,
               branchName: b.name,
               businessDate: day,
+              ...dayMoney(b, till),
               closingId: c.id,
               status: c.status as string,
               statusLabel: STATUS_LABEL[c.status],
@@ -959,11 +971,12 @@ export class ClosingsService {
           } else {
             const firstDay = firstOf.get(b.id) ?? null;
             const tracked = set.closingRequired && !!firstDay && day > firstDay;
-            const system = sees ? systemByLine(linesOf.get(b.businessId) ?? [], till, manual) : null;
+            const system = sees && !mixedDay(till) ? systemByLine(linesOf.get(b.businessId) ?? [], till, manual) : null;
             rows.push({
               branchId: b.id,
               branchName: b.name,
               businessDate: day,
+              ...dayMoney(b, till),
               closingId: null,
               status: 'NOT_ENTERED',
               statusLabel: STATUS_LABEL.NOT_ENTERED,
@@ -992,6 +1005,8 @@ export class ClosingsService {
           }
         }
       }
+      const diffs = rows.flatMap((r) => (r.totalDiff === null || !r.currency ? [] : [{ currency: r.currency, amount: r.totalDiff }]));
+      const units = [...new Set(diffs.map((d) => d.currency))].sort();
       const filtered = q.status ? rows.filter((r) => r.status === q.status) : rows;
       return {
         from: range.from,
@@ -1002,7 +1017,10 @@ export class ClosingsService {
           missing: rows.filter((r) => r.missing).length,
           pendingApproval: rows.filter((r) => r.status === 'SUBMITTED').length,
           diffDays: rows.filter((r) => r.verdict === 'DIFF').length,
-          totalDiff: rows.reduce((a, r) => a + (r.totalDiff ?? 0), 0),
+          currency: units.length === 1 ? units[0] : null,
+          /** Farklı birimlerin farkı toplanmaz: birden çok birimde null, dökümü `totalDiffs`. */
+          totalDiff: units.length > 1 ? null : rows.reduce((a, r) => a + (r.totalDiff ?? 0), 0),
+          totalDiffs: units.map((currency) => ({ currency, amount: diffs.reduce((a, d) => a + (d.currency === currency ? d.amount : 0), 0) })),
         },
         branches: branches.map((b) => ({ id: b.id, name: b.name, businessId: b.businessId, today: todayOf.get(b.id)!, ...this.perms(access, b) })),
       };
@@ -1069,8 +1087,8 @@ export class ClosingsService {
   }
 }
 
-/** Kuruşu "₺1.234,50" yazar (uyarı metinleri için). */
-const money = (k: number) => new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(k / 100);
+/** Kuruşu işletmenin biriminde yazar, "₺1.234,50" gibi (uyarı metinleri için). */
+const moneyIn = (currency: string) => (k: number) => new Intl.NumberFormat('tr-TR', { style: 'currency', currency }).format(k / 100);
 
 /**
  * POS-10b (docs/pos-cevrimdisi.md §16): gün sonu kapanışında satış ekranının
@@ -1086,6 +1104,7 @@ const money = (k: number) => new Intl.NumberFormat('tr-TR', { style: 'currency',
  * - `POS_CASH_DIFFS`: adisyona işlenemeyen çevrimdışı nakit (kasa farkı).
  */
 async function posOfflineWarnings(tx: Tx, branch: FinBranch, day: string, now: Date): Promise<ClosingWarning[]> {
+  const money = moneyIn(branch.currency);
   const out: ClosingWarning[] = [];
   const terminals = await tx.posTerminal.findMany({ where: { branchId: branch.id, revokedAt: null, queuePayments: { gt: 0 } }, select: { name: true, queuePayments: true, queuePaymentTotal: true, queueReportedAt: true } });
   if (terminals.length) {

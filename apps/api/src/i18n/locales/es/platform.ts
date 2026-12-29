@@ -810,6 +810,7 @@ const sozluk: Record<string, string> = {
   "Para birimi {eski} yerine {yeni} oldu. Tutarı kontrol edip yeniden deneyin.": "La moneda cambió de {eski} a {yeni}. Compruebe el importe e inténtelo de nuevo.",
   "Bu işlem kaydedilmeden kapatılmış. Gerekiyorsa yeniden girin.": "Esta operación se cerró sin registrarse. Introdúzcala de nuevo si es necesario.",
   "Para birimi açık hesap ya da açık kasa varken değişmez. Önce hesapları ve kasaları kapatın. Açık hesap: {hesap}, açık kasa: {kasa}.": "La moneda no se puede cambiar mientras haya cuentas o cajas abiertas. Ciérrelas primero. Cuentas abiertas: {hesap}, cajas abiertas: {kasa}.",
+  "Bu günde birden çok para birimiyle satış var ({birimler}). Sistem tutarı ve fark hesaplanmadı.": "En este día hay ventas en más de una moneda ({birimler}). No se calcularon el importe del sistema ni la diferencia.",
 };
 
 export default sozluk;

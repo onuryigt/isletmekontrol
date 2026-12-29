@@ -18,6 +18,7 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { zonedInstant } from '../common/clock';
+import { currencyCode } from '../sales/currency';
 import { PrismaService } from '../db/prisma.service';
 import { BranchDayWindow, costRatio, laborByPersonDay, RateBook } from '../payroll/cost';
 import { addDays, isoWeekday, localParts } from './availability';
@@ -109,7 +110,7 @@ export class ShiftWeekSummaryService {
     return this.db.run(access, async (tx) => {
       const branch = await tx.branch.findUnique({
         where: { id: q.branchId },
-        include: { business: { select: { timezone: true } } },
+        include: { business: { select: { timezone: true, currency: true } } },
       });
       if (!branch || !access.coversBranch('SHIFT_MANAGE', branch)) throw new NotFoundException('Şube bulunamadı.');
       const tz = branchTimeZone(branch);
@@ -252,18 +253,25 @@ export class ShiftWeekSummaryService {
 
       // Beklenen ciro: son 4 haftanın aynı günleri, saat saat.
       const salesVisible = access.coversBranch('SALES_VIEW', branch);
+      const currency = currencyCode(branch.business.currency);
+      const others = new Set<string>();
       let history: Map<string, number[]> | null = null;
       if (salesVisible) {
         const from = zonedInstant(addDays(q.weekStart, -7 * LOOKBACK_WEEKS), 0, tz);
-        const rows = await tx.$queryRaw<{ day: string; hour: number; net: number }[]>(Prisma.sql`
+        const rows = await tx.$queryRaw<{ day: string; hour: number; currency: string; net: number }[]>(Prisma.sql`
           SELECT to_char((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE ${tz}, 'YYYY-MM-DD') AS day,
-            EXTRACT(HOUR FROM (s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE ${tz})::int AS hour,
+            EXTRACT(HOUR FROM (s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE ${tz})::int AS hour, upper(trim(s.currency)) AS currency,
             COALESCE(SUM((CASE WHEN s.type = 'RETURN' THEN -1 ELSE 1 END) * (s.total - s.non_revenue_total)), 0)::float8 AS net
           FROM sales s
           WHERE s.branch_id = ${branch.id}::uuid AND s.status = 'COMPLETED' AND s.sold_at >= ${from} AND s.sold_at < ${weekFrom}
-          GROUP BY 1, 2`);
+          GROUP BY 1, 2, 3`);
         history = new Map();
         for (const r of rows) {
+          // Planlanan maliyet işletmenin birimindedir; beklenen ciro da o birimin satışından gelir.
+          if (r.currency !== currency) {
+            others.add(r.currency);
+            continue;
+          }
           const hours = history.get(r.day) ?? new Array(24).fill(0);
           hours[num(r.hour)] += num(r.net);
           history.set(r.day, hours);
@@ -309,6 +317,8 @@ export class ShiftWeekSummaryService {
       const totalCost = costVisible ? (sum((d) => d.plannedCost) ?? 0) : null;
       const totalNet = salesVisible ? sum((d) => d.expectedNet) : null;
       return {
+        currency,
+        otherCurrencies: [...others].sort(),
         branchId: branch.id,
         weekStart: q.weekStart,
         timeZone: tz,

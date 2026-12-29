@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { Access } from '../access/access';
 import { requireBranches } from '../accounts/business-model';
 import { audit } from '../audit/audit';
+import { comparable, one, storedCurrencies } from '../sales/currency';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PosEventsService } from '../pos/events.service';
@@ -437,9 +438,13 @@ export class NetworkService {
       await requireBranches(tx, access.accountId);
       const where = access.branchWhere('SALES_VIEW');
       if (!where) throw new ForbiddenException('Satışları görme yetkiniz yok.');
-      const branches = await tx.branch.findMany({ where: { AND: [where, { archivedAt: null }] }, select: { id: true, name: true } });
+      const branches = await tx.branch.findMany({ where: { AND: [where, { archivedAt: null }] }, select: { id: true, name: true, business: { select: { currency: true } } } });
       const ids = branches.map((b) => b.id);
       const prev = previousRange(q.from, q.to);
+      const [found, foundBefore] = await storedCurrencies(tx, ids, [{ fromDay: q.from, toDay: q.to }, { fromDay: prev.from, toDay: prev.to }]);
+      const money = one(found, branches.map((b) => b.business.currency));
+      // Önceki dönem başka birimdeyse değişim yoktur.
+      const same = comparable(money, foundBefore);
       const sum = async (from: string, to: string) =>
         ids.length
           ? tx.$queryRaw<{ branch_id: string; revenue: bigint | number | null; tickets: bigint | number }[]>(Prisma.sql`
@@ -471,7 +476,7 @@ export class NetworkService {
         add(regions, r.regionId ?? 'none', r.regionName ?? 'Bölgesiz', null, b.id);
         if (r.areaId) add(areas, r.areaId, r.regionName ?? '', r.areaName, b.id);
         const revenue = cur.get(b.id)?.revenue ?? 0;
-        return { branchId: b.id, branchName: b.name, regionName: r.regionName, areaName: r.areaName, revenue, tickets: cur.get(b.id)?.tickets ?? 0, previous: old.get(b.id) ?? 0, changePct: changePct(revenue, old.get(b.id) ?? 0) };
+        return { branchId: b.id, branchName: b.name, regionName: r.regionName, areaName: r.areaName, revenue, tickets: cur.get(b.id)?.tickets ?? 0, previous: same ? old.get(b.id) ?? 0 : null, changePct: same ? changePct(revenue, old.get(b.id) ?? 0) : null };
       });
       const total = branchRows.reduce((s, r) => s + r.revenue, 0);
       const shape = (a: Agg) => ({
@@ -479,9 +484,11 @@ export class NetworkService {
         averagePerBranch: a.branches ? Math.round(a.revenue / a.branches) : 0,
         averageTicket: a.tickets ? Math.round(a.revenue / a.tickets) : 0,
         sharePct: total ? Math.round((a.revenue / total) * 1000) / 10 : 0,
-        changePct: changePct(a.revenue, a.previous),
+        previous: same ? a.previous : null,
+        changePct: same ? changePct(a.revenue, a.previous) : null,
       });
       return {
+        currency: money.currency,
         from: q.from,
         to: q.to,
         previous: prev,

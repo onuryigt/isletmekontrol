@@ -698,9 +698,9 @@ export class AiToolsService {
       const ratio = sameSales ? e.revenue?.ratioPct : null;
       return {
         text: e.total.count
-          ? `Bu ay (${dmy(from)}–${dmy(today)}) ${e.total.count} gider kaydı, toplam ${tl(e.total.amount)}.${ratio !== null && ratio !== undefined ? ` Ciroya oranı %${ratio.toLocaleString('tr-TR')}.` : ''}`
+          ? `Bu ay (${dmy(from)}–${dmy(today)}) ${e.total.count} gider kaydı, toplam ${tl(e.total.amount ?? 0)}.${ratio !== null && ratio !== undefined ? ` Ciroya oranı %${ratio.toLocaleString('tr-TR')}.` : ''}`
           : none,
-        table: e.byCategory.length ? { columns: ['Kategori', 'Tutar', 'Kayıt', 'Pay'], rows: e.byCategory.slice(0, ROW_LIMIT).map((c) => [c.name, tl(c.amount), c.count, `%${c.sharePct.toLocaleString('tr-TR')}`]) } : undefined,
+        table: e.byCategory.length ? { columns: ['Kategori', 'Tutar', 'Kayıt', 'Pay'], rows: e.byCategory.slice(0, ROW_LIMIT).map((c) => [c.name, tl(c.amount ?? 0), c.count, `%${(c.sharePct ?? 0).toLocaleString('tr-TR')}`]) } : undefined,
         rowCount: e.byCategory.length,
         sources,
         data: { from, to: today, total: e.total.amount, count: e.total.count, currency, unit: 'kuruş' },

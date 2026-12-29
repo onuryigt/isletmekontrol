@@ -18,6 +18,7 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
+import { currencyCode, MixedCurrencyException, moneyHead } from '../sales/currency';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { Bucket, bucketKey, buckets, BucketSize, defaultRange } from '../reports/buckets';
 import { CsvColumn, toCsv } from '../reports/csv';
@@ -47,6 +48,7 @@ interface RBranch {
   businessId: string;
   businessName: string;
   timezone: string;
+  currency: string;
 }
 
 /** Kesirli toplam; çıktıda yuvarlanır. */
@@ -106,7 +108,7 @@ export class LaborReportService {
     }
     const rows = await tx.branch.findMany({
       where: { AND: [where, { archivedAt: null, business: { archivedAt: null } }] },
-      include: { business: { select: { name: true, timezone: true } } },
+      include: { business: { select: { name: true, timezone: true, currency: true } } },
       orderBy: [{ business: { name: 'asc' } }, { name: 'asc' }],
     });
     let list: RBranch[] = rows.map((b) => ({
@@ -115,6 +117,7 @@ export class LaborReportService {
       businessId: b.businessId,
       businessName: b.business.name,
       timezone: b.timezone ?? b.business.timezone,
+      currency: currencyCode(b.business.currency),
     }));
     if (q.businessId) {
       list = list.filter((b) => b.businessId === q.businessId);
@@ -127,12 +130,16 @@ export class LaborReportService {
     return list;
   }
 
-  async report(access: Access, q: LaborReportQuery, now = new Date()) {
+  /** `allBusinesses`: çağıran yalnız şube satırlarını kullanır, işletmelerin birimi farklı olabilir. */
+  async report(access: Access, q: LaborReportQuery, now = new Date(), opts: { allBusinesses?: boolean } = {}) {
     if (!access.has(VIEW)) throw new ForbiddenException('Personel maliyetini görme yetkiniz yok.');
     const size: BucketSize = q.groupBy ?? 'week';
     return this.db.run(access, async (tx) => {
       const branches = await this.branches(tx, access, q);
       const allBranches = await activeBranches(tx);
+      // Ücretler işletmenin birimindedir: birimler farklıysa ortak maliyet yoktur.
+      const units = [...new Set(branches.map((b) => b.currency))].sort();
+      if (units.length > 1 && !opts.allBusinesses) throw new MixedCurrencyException(units);
 
       if (q.membershipId) {
         const m = await tx.membership.findUnique({ where: { id: q.membershipId }, include: { units: { select: { businessId: true, branchId: true } } } });
@@ -185,16 +192,26 @@ export class LaborReportService {
 
       // Ciro: yalnızca SALES_VIEW ile de görülen şubeler.
       const salesBranches = branches.filter((b) => access.coversBranch('SALES_VIEW', b));
+      const others = new Set<string>();
+      const otherAt = new Set<string>(); // `${branchId}|${bucket}`
       const net = new Map<string, number>(); // `${branchId}|${day}`
       if (salesBranches.length && ids.length) {
-        const rows = await tx.$queryRaw<{ branch_id: string; day: string; net: number }[]>(Prisma.sql`
-          SELECT s.branch_id::text AS branch_id, to_char(s.business_date, 'YYYY-MM-DD') AS day,
+        const rows = await tx.$queryRaw<{ branch_id: string; day: string; currency: string; net: number }[]>(Prisma.sql`
+          SELECT s.branch_id::text AS branch_id, to_char(s.business_date, 'YYYY-MM-DD') AS day, upper(trim(s.currency)) AS currency,
             COALESCE(SUM((CASE WHEN s.type = 'SALE' THEN 1 ELSE -1 END) * (s.total - s.non_revenue_total)), 0)::float8 AS net
           FROM sales s
           WHERE s.status = 'COMPLETED' AND s.branch_id = ANY(${salesBranches.map((b) => b.id)}::uuid[])
             AND s.business_date BETWEEN ${period.fromDay}::date AND ${period.toDay}::date
-          GROUP BY 1, 2`);
-        for (const r of rows) net.set(`${r.branch_id}|${r.day}`, Number(r.net));
+          GROUP BY 1, 2, 3`);
+        const unitOf = new Map(branches.map((b) => [b.id, b.currency]));
+        // Maliyet işletmenin birimindedir; başka birimin cirosu eklenmez, o dönemin oranı verilmez.
+        for (const r of rows) {
+          if (r.currency === unitOf.get(r.branch_id)) net.set(`${r.branch_id}|${r.day}`, Number(r.net));
+          else {
+            others.add(r.currency);
+            otherAt.add(`${r.branch_id}|${bucketKey(r.day, size)}`);
+          }
+        }
       }
       const hasSales = new Set(salesBranches.map((b) => b.id));
       const inRange = (day: string) => day >= period.fromDay && day <= period.toDay;
@@ -238,7 +255,8 @@ export class LaborReportService {
         }
         const seen = branchIds.some((id) => hasSales.has(id));
         const out = cell(a, seen ? n : null);
-        out.ratio = seen ? costRatio(Math.round(ratioPart.cost), n) : null;
+        const partial = branchIds.some((id) => bucketKeys.some((bk) => otherAt.has(`${id}|${bk}`)));
+        out.ratio = seen && !partial ? costRatio(Math.round(ratioPart.cost), n) : null;
         return out;
       };
       const keys = periods.map((p) => p.key);
@@ -292,6 +310,9 @@ export class LaborReportService {
       const activePeople = new Set(labor.rows.filter((r) => inRange(r.day)).map((r) => r.membershipId));
 
       return {
+        currency: units.length === 1 ? units[0] : null,
+        /** Ciroya katılmayan satışların birimleri. */
+        otherCurrencies: [...others].sort(),
         from: period.fromDay,
         to: period.toDay,
         groupBy: size,
@@ -338,9 +359,9 @@ export class LaborReportService {
         { header: t(lang, 'Kişi'), value: (x) => x.person.personName },
         { header: t(lang, 'Şubeler'), value: (x) => x.person.branchIds.map((id) => name.get(id)?.name ?? '').filter(Boolean).join(', ') },
         { header: t(lang, 'Çalışılan saat'), value: (x) => hours(x.c.minutes) },
-        { header: t(lang, 'Personel maliyeti (TL)'), value: (x) => tl(x.c.cost) },
+        { header: moneyHead(t(lang, 'Personel maliyeti (TL)'), r.currency), value: (x) => tl(x.c.cost) },
         { header: t(lang, 'Planlanan saat'), value: (x) => hours(x.c.plannedMinutes) },
-        { header: t(lang, 'Planlanan maliyet (TL)'), value: (x) => tl(x.c.plannedCost) },
+        { header: moneyHead(t(lang, 'Planlanan maliyet (TL)'), r.currency), value: (x) => tl(x.c.plannedCost) },
       ];
       return { filename: `personel-maliyeti-kisi_${r.from}_${r.to}.csv`, csv: toCsv(cols, rows) };
     }
@@ -360,10 +381,10 @@ export class LaborReportService {
       { header: t(lang, 'İşletme'), value: (x) => x.businessName },
       { header: t(lang, 'Şube'), value: (x) => x.branchName },
       { header: t(lang, 'Çalışılan saat'), value: (x) => hours(x.c.minutes) },
-      { header: t(lang, 'Personel maliyeti (TL)'), value: (x) => tl(x.c.cost) },
+      { header: moneyHead(t(lang, 'Personel maliyeti (TL)'), r.currency), value: (x) => tl(x.c.cost) },
       { header: t(lang, 'Planlanan saat'), value: (x) => hours(x.c.plannedMinutes) },
-      { header: t(lang, 'Planlanan maliyet (TL)'), value: (x) => tl(x.c.plannedCost) },
-      { header: t(lang, 'Net ciro (TL)'), value: (x) => tl(x.c.net) },
+      { header: moneyHead(t(lang, 'Planlanan maliyet (TL)'), r.currency), value: (x) => tl(x.c.plannedCost) },
+      { header: moneyHead(t(lang, 'Net ciro (TL)'), r.currency), value: (x) => tl(x.c.net) },
       { header: t(lang, 'Maliyet / ciro (%)'), value: (x) => x.c.ratio },
     ];
     return { filename: `personel-maliyeti_${r.from}_${r.to}.csv`, csv: toCsv(cols, rows) };

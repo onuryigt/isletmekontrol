@@ -810,6 +810,7 @@ const sozluk: Record<string, string> = {
   "Para birimi {eski} yerine {yeni} oldu. Tutarı kontrol edip yeniden deneyin.": "تغيّرت العملة من {eski} إلى {yeni}. تحقّق من المبلغ ثم أعد المحاولة.",
   "Bu işlem kaydedilmeden kapatılmış. Gerekiyorsa yeniden girin.": "أُغلقت هذه العملية دون تسجيلها. أدخلها من جديد إذا لزم الأمر.",
   "Para birimi açık hesap ya da açık kasa varken değişmez. Önce hesapları ve kasaları kapatın. Açık hesap: {hesap}, açık kasa: {kasa}.": "لا يمكن تغيير العملة مع وجود حسابات أو صناديق مفتوحة. أغلقها أولًا. الحسابات المفتوحة: {hesap}، الصناديق المفتوحة: {kasa}.",
+  "Bu günde birden çok para birimiyle satış var ({birimler}). Sistem tutarı ve fark hesaplanmadı.": "توجد في هذا اليوم مبيعات بأكثر من عملة ({birimler}). لم يُحسب مبلغ النظام ولا الفرق.",
 };
 
 export default sozluk;

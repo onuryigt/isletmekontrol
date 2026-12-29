@@ -13,6 +13,7 @@ import { currentRequestMeta } from '../db/request-context';
 import { effectiveAccountState } from '../billing/account-state';
 import { moduleDisabled } from '../modules/errors';
 import { isModuleEnabled } from '../modules/module-state';
+import { currencyCode, CurrencyInfo, MixedCurrencyException, resolve } from '../sales/currency';
 import { parseDay } from '../workforce/dates';
 import {
   dayOf,
@@ -49,6 +50,8 @@ export interface FinBranch {
   /** İş günü kayması (dakika): gece yarısını geçen şubede gün, kapanışa kadar sürer. */
   shift: number;
   archived: boolean;
+  /** İşletmenin bugünkü birimi; gider, kapanış ve elle ciro kendi birimini saklamaz. */
+  currency: string;
 }
 
 const BRANCH_SELECT = {
@@ -58,7 +61,7 @@ const BRANCH_SELECT = {
   timezone: true,
   dayCutoffHour: true,
   archivedAt: true,
-  business: { select: { name: true, timezone: true, archivedAt: true } },
+  business: { select: { name: true, timezone: true, archivedAt: true, currency: true } },
   salesTarget: { select: { openHour: true, closeHour: true } },
 } satisfies Prisma.BranchSelect;
 
@@ -72,6 +75,7 @@ const toFinBranch = (b: BranchRow): FinBranch => ({
   tz: b.timezone ?? b.business.timezone,
   shift: recordedDayShift(b.dayCutoffHour, b.salesTarget),
   archived: !!(b.archivedAt || b.business.archivedAt),
+  currency: currencyCode(b.business.currency),
 });
 
 /** Şubenin kapsam denetimi yapılmamış hali: yalnız kimliği oturumdan gelen şube için. */
@@ -265,15 +269,15 @@ export async function tillDays(tx: Tx, branches: FinBranch[], from: string, to: 
   const ids = branches.map((b) => b.id);
   const day = Prisma.sql`to_char(s.business_date, 'YYYY-MM-DD')`;
   const where = Prisma.sql`s.status = 'COMPLETED' AND s.branch_id = ANY(${ids}::uuid[]) AND s.business_date BETWEEN ${from}::date AND ${to}::date`;
-  const totals = await tx.$queryRaw<{ branch_id: string; day: string; net: number; received: number; receipts: number }[]>(Prisma.sql`
-    SELECT s.branch_id::text AS branch_id, ${day} AS day,
+  const totals = await tx.$queryRaw<{ branch_id: string; day: string; net: number; received: number; receipts: number; currencies: string[] }[]>(Prisma.sql`
+    SELECT s.branch_id::text AS branch_id, ${day} AS day, array_agg(DISTINCT upper(trim(s.currency))) AS currencies,
       COALESCE(SUM((CASE WHEN s.type = 'RETURN' THEN -1 ELSE 1 END) * (s.total - s.non_revenue_total)), 0)::float8 AS net,
       COALESCE(SUM(CASE WHEN s.type = 'RETURN' THEN -s.total ELSE s.total END), 0)::float8 AS received,
       COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts
     FROM sales s
     WHERE ${where}
     GROUP BY 1, 2`);
-  for (const r of totals) out.set(dayKey(r.branch_id, r.day), { net: Math.round(Number(r.net)), received: Math.round(Number(r.received)), receipts: Number(r.receipts), payments: [] });
+  for (const r of totals) out.set(dayKey(r.branch_id, r.day), { net: Math.round(Number(r.net)), received: Math.round(Number(r.received)), receipts: Number(r.receipts), payments: [], currencies: r.currencies });
   const pays = await tx.$queryRaw<{ branch_id: string; day: string; method: string; label: string | null; amount: number }[]>(Prisma.sql`
     SELECT s.branch_id::text AS branch_id, ${day} AS day,
       COALESCE(p.method::text, 'UNKNOWN') AS method, p.label AS label,
@@ -287,6 +291,31 @@ export async function tillDays(tx: Tx, branches: FinBranch[], from: string, to: 
   }
   return out;
 }
+
+/**
+ * Kapsamın birimleri: her işletmede dönemin satışlarının birimi, satış yoksa ayarı. Gider ve kapanış
+ * birimini saklamadığı için satışla aynı birimde sayılır. Satışı olmayan arşiv şubesi kapsamı karıştırmaz.
+ */
+export function scopeMoney(branches: FinBranch[], till: ReadonlyMap<string, TillDay>): CurrencyInfo {
+  const sold = new Map<string, string[]>();
+  for (const [key, d] of till) sold.set(key.split('|')[0], [...(sold.get(key.split('|')[0]) ?? []), ...(d.currencies ?? [])]);
+  const codes = [...new Set(branches.map((b) => b.businessId))].flatMap((id) => {
+    const own = branches.filter((b) => b.businessId === id);
+    const found = own.flatMap((b) => sold.get(b.id) ?? []);
+    return found.length ? found : own.filter((b) => !b.archived).map((b) => b.currency);
+  });
+  return resolve(codes, branches.map((b) => b.currency));
+}
+
+/** `scopeMoney` gibi; iki birim varsa 409 `MIXED_CURRENCY`. */
+export function oneMoney(branches: FinBranch[], till: ReadonlyMap<string, TillDay>): CurrencyInfo {
+  const info = scopeMoney(branches, till);
+  if (info.currencies.length > 1) throw new MixedCurrencyException(info.currencies);
+  return info;
+}
+
+/** Aynı gün iki birimle satış varsa sistem tutarı karşılaştırılamaz. */
+export const mixedDay = (till: TillDay | undefined) => (till?.currencies?.length ?? 0) > 1;
 
 export interface ManualRow extends ManualDay {
   id: string;

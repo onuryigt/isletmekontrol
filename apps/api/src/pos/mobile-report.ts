@@ -60,28 +60,22 @@ export const mask = (last: string | null) => last && /^\d{4}$/.test(last) ? '•
 const summaryWhere = (accountId: string, { id: branchId, businessId }: FinBranch, from: Date, to: Date) =>
   ({ accountId, businessId, branchId, source: { accountId, kind: 'POS' }, status: 'COMPLETED', soldAt: { gte: from, lt: to } }) satisfies Prisma.SaleWhereInput;
 
-/** `mobileSummary` toplamındaki satışların saklanan para birimleri; satış yoksa boş. */
-export async function summaryCurrencies(tx: Tx, accountId: string, branch: FinBranch, now: Date) {
-  const { from, to } = mobilePeriod(branch, { period: 'today' }, now);
-  return (await tx.sale.groupBy({ by: ['currency'], where: summaryWhere(accountId, branch, from, to) })).map(r => r.currency);
-}
-
 // Keep the small mobile view on the same business day and revenue definition
 // as mobileReport, without loading any ticket, line, payment or staff detail.
 export async function mobileSummary(tx: Tx, accountId: string, branch: FinBranch, now: Date) {
   const { id: branchId, businessId } = branch;
   const { localFrom, localTo, from, to } = mobilePeriod(branch, { period: 'today' }, now);
   const rows = await tx.sale.groupBy({
-    by: ['type'],
+    by: ['type', 'currency'],
     where: summaryWhere(accountId, branch, from, to),
     _count: true,
     _sum: { total: true, nonRevenueTotal: true },
   });
-  const revenue = sum(rows, row => net({
-    type: row.type, total: row._sum.total ?? 0, nonRevenueTotal: row._sum.nonRevenueTotal ?? 0,
-  }));
-  const receipts = rows.find(row => row.type === 'SALE')?._count ?? 0;
-  return { accountId, branchId, businessId, localFrom, localTo, revenue, receipts };
+  const { currency, currencies, revenue, receipts } = byCurrency(rows.map(row => ({
+    currency: currencyCode(row.currency), receipts: row.type === 'SALE' ? row._count : 0,
+    revenue: net({ type: row.type, total: row._sum.total ?? 0, nonRevenueTotal: row._sum.nonRevenueTotal ?? 0 }),
+  })));
+  return { accountId, branchId, businessId, localFrom, localTo, currency: currencies.length ? currency : branch.currency, currencies: currencies.length ? currencies : [branch.currency], revenue, receipts };
 }
 
 /**
