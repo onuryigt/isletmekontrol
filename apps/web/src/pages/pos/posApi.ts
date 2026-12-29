@@ -266,7 +266,7 @@ export function createPosApi(deps: PosApiDeps) {
       totals: { balance: number; advance?: number; unmatched?: number; due?: number };
       truncated: boolean;
     }>(`/pos/accounts/${encodeURIComponent(id)}/open-tickets`, staff()),
-    collectionResult: (id: string) => api.get<{ recorded: false } | { recorded: true; kind: 'COLLECTION'; partyId: string; net: number; reversed?: boolean }>(
+    collectionResult: (id: string) => api.get<{ recorded: false } | { recorded: true; kind: 'COLLECTION'; partyId: string; net: number; amount?: number; discount?: number; reversed?: boolean }>(
       '/pos/accounts/requests/' + encodeURIComponent(id), staff()),
     reverseCollection: (id: string, entryId: string, body: { reason: string; sessionId: string }) =>
       api.post<{ account: { id: string }; entry: { id: string; reversed?: boolean; reversal?: { entryId?: string | null } }; duplicate?: boolean }>(

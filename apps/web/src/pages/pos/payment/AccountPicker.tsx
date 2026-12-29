@@ -22,6 +22,7 @@ export interface PosAccount {
   qrTopUp?: boolean;
   topUpOptions?: { amounts: number[]; default?: number | null } | null;
   canDiscount?: boolean;
+  fullDiscount?: boolean;
   id: string;
   name: string;
   phone?: string | null;
