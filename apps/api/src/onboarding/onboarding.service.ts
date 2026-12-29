@@ -9,6 +9,7 @@ import { CELEBRATE_MS, findFirstSale } from './first-sale';
 import { markDone, markSkipped, progress, SAVED_STEPS, type SavedStep } from './steps';
 import { emailText } from '../members/login-type';
 import { closeRatesOnCurrencyChange } from '../pos/currency-rates.service';
+import { PosEventsService } from '../pos/events.service';
 
 function validTimeZone(tz: string) {
   try {
@@ -41,7 +42,7 @@ export async function accountSettingUp(tx: Tx, accountId: string, now = new Date
  */
 @Injectable()
 export class OnboardingService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(private readonly db: PrismaService, private readonly events: PosEventsService) {}
 
   /** Hesabın ilk (en eski, arşivlenmemiş) işletmesi ve onun ilk şubesi. */
   private async firstUnits(tx: Tx) {
@@ -135,7 +136,7 @@ export class OnboardingService {
         ...(dto.city ? { city: dto.city } : {}),
         ...(dto.district ? { district: dto.district } : {}),
       };
-      await closeRatesOnCurrencyChange(tx, business.id, dto.currency);
+      await closeRatesOnCurrencyChange(tx, business.id, dto.currency, this.events);
       await tx.business.update({ where: { id: business.id }, data });
       await audit(tx, access, { action: 'business.updated', entityType: 'Business', entityId: business.id, meta: { fields: Object.keys(data), via: 'onboarding' } });
       await followBusinessName(tx, access, business.name, data.name);

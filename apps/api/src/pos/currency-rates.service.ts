@@ -6,6 +6,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { changed } from '../audit/changes';
 import { PrismaService, type Tx } from '../db/prisma.service';
+import { onCommit } from '../db/request-context';
 import { visibleBranches } from '../finance/finance-common';
 import { tmsg } from '../i18n/msg';
 import { currencyCode } from '../sales/currency';
@@ -23,13 +24,17 @@ const lockRates = (tx: Tx, businessId: string) => tx.$executeRaw`SELECT pg_advis
 
 /**
  * İşletmenin para birimi değişiyorsa eski kurlar kapanır: 1 EUR = 44 TL, 44 dolar sayılmamalı.
- * İşletme satırı yazılmadan önce çağrılır; süren kur kaydı bitene kadar bekler.
+ * İşletme satırı yazılmadan önce çağrılır; süren kur kaydı bitene kadar bekler. Kayıt kesinleşince
+ * açık kasalar menüyü yeniden okur: birim ve kurlar o yanıttadır.
  */
-export async function closeRatesOnCurrencyChange(tx: Tx, businessId: string, next: string | undefined) {
+export async function closeRatesOnCurrencyChange(tx: Tx, businessId: string, next: string | undefined, events: PosEventsService) {
   if (!next) return;
   await lockRates(tx, businessId);
   const { currency } = await tx.business.findUniqueOrThrow({ where: { id: businessId }, select: { currency: true } });
-  if (currencyCode(currency) !== currencyCode(next)) await tx.posCurrencyRate.updateMany({ where: { businessId, active: true }, data: { active: false } });
+  if (currencyCode(currency) === currencyCode(next)) return;
+  await tx.posCurrencyRate.updateMany({ where: { businessId, active: true }, data: { active: false } });
+  const ids = (await tx.branch.findMany({ where: { businessId }, select: { id: true } })).map((b) => b.id);
+  if (ids.length) onCommit(() => events.publish(ids, { type: 'menu' }));
 }
 
 @Injectable()
@@ -57,11 +62,11 @@ export class CurrencyRatesService {
       const business = await tx.business.findUnique({ where: { id: businessId }, select: { currency: true } });
       if (!business) throw new NotFoundException('İşletme bulunamadı.');
       if (!access.coversBusiness('POS_MANAGE', businessId)) throw new ForbiddenException('Bu işletmenin satış ekranı işlem kurallarını yönetme yetkiniz yok.');
-      if (rates.some((r) => r.code === currencyCode(business.currency))) throw new BadRequestException(tmsg('İşletmenin kendi para birimi döviz olarak eklenmez.'));
       if (expectedRevision !== undefined) {
         const current = await this.view(tx, access, businessId);
         if (current.revision !== expectedRevision) throw new ConflictException({ statusCode: 409, code: 'POS_CURRENCY_RATES_STALE', message: tmsg('Kurlar bu arada değişti. Güncel listeyi görüp yeniden kaydedin.'), current });
       }
+      if (rates.some((r) => r.code === currencyCode(business.currency))) throw new BadRequestException(tmsg('İşletmenin kendi para birimi döviz olarak eklenmez.'));
       const old = await tx.posCurrencyRate.findMany({ where: { businessId }, orderBy: { code: 'asc' } });
       const updatedByName = await actorName(tx, access);
       for (const { code, rate } of rates) {

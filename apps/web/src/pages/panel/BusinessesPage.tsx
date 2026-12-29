@@ -358,7 +358,7 @@ function BusinessDialog({ business, onClose }: { business: Business | null; onCl
         <ConfirmDialog
           open
           title={t('Para birimi değişsin mi?')}
-          text={t('{old} → {next}. Eski satışlar eski para biriminde kalır. Tutarlar çevrilmez. İki dönemi kapsayan raporlarda tek toplam gösterilmez.', { old: business.currency, next: f.currency })}
+          text={t('{old} → {next}. Eski satışlar eski para biriminde kalır. Tutarlar çevrilmez. İki dönemi kapsayan raporlarda tek toplam gösterilmez. Tanımlı döviz kurları kapanır; yeniden girmeniz gerekir.', { old: business.currency, next: f.currency })}
           confirmLabel={t('Kaydet')}
           onClose={() => setConfirmCurrency(false)}
           onConfirm={() => {
