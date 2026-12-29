@@ -408,42 +408,19 @@ internal sealed class Kasa : Form
             await view.EnsureCoreWebView2Async();
             if (IsDisposed) return;
             var core = view.CoreWebView2;
-            view.AllowExternalDrop = false;
-            var settings = core.Settings;
-            settings.AreHostObjectsAllowed = false;
-            settings.IsWebMessageEnabled = false;
-            settings.AreDevToolsEnabled = false;
-            settings.AreDefaultContextMenusEnabled = false;
-            settings.AreBrowserAcceleratorKeysEnabled = false;
-            settings.IsGeneralAutofillEnabled = false;
-            settings.IsPasswordAutosaveEnabled = false;
-            settings.IsStatusBarEnabled = false;
-            settings.IsSwipeNavigationEnabled = false;
-            settings.IsZoomControlEnabled = false;
-            settings.IsPinchZoomEnabled = false;
-            core.LaunchingExternalUriScheme += (_, e) => e.Cancel = true;
-            core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
-            core.DownloadStarting += (_, e) => e.Cancel = true;
-            settings.IsBuiltInErrorPageEnabled = false;
-            core.BasicAuthenticationRequested += (_, e) => e.Cancel = true;
-            core.ClientCertificateRequested += (_, e) => e.Cancel = true;
-            core.ServerCertificateErrorDetected += (_, e) => e.Action = CoreWebView2ServerCertificateErrorAction.Cancel;
-            core.FrameNavigationStarting += (_, e) => e.Cancel = true;
+            SecureView(view, core, false);
             core.NewWindowRequested += (_, e) => {
                 e.Handled = true;
-                if (!e.IsUserInitiated) return;
+                if (!e.IsUserInitiated || IsDisposed || !ready || navigating) return;
                 var address = e.Uri;
+                var source = core.Source;
                 BeginInvoke(new Action(() => {
-                    if (site.Screen(address)) Navigate(address);
+                    if (IsDisposed || !ready || navigating || core.Source != source) return;
+                    if (site.DisplayWindow(source, address, true)) OpenDisplay(address);
+                    else if (site.Screen(address) && !site.DisplayRoute(address)) Navigate(address);
                     else MessageBox.Show(this, "Bu bağlantıyı yönetim cihazınızdan açın.", Text);
                 }));
             };
-            core.WebResourceRequested += (_, e) => {
-                if (!site.Request(e.Request.Uri, e.Request.Method))
-                    e.Response = core.Environment.CreateWebResourceResponse(null, 403, "Forbidden", "Cache-Control: no-store");
-            };
-            core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All,
-                CoreWebView2WebResourceRequestSourceKinds.All);
             core.NavigationStarting += (_, e) => {
                 // An update or restored network must never restart an active till silently.
                 if (!site.CanNavigate(e.Uri, core.Source, ready, navigating)) {
@@ -451,6 +428,7 @@ internal sealed class Kasa : Form
                     if (ready) retry.Text = "Yenile *";
                     return;
                 }
+                RetireDisplay();
                 navigating = true;
                 retry.Enabled = false;
                 // The hub answers 503 until the new page has written its own state.
@@ -471,11 +449,11 @@ internal sealed class Kasa : Form
                 }
             };
             core.ProcessFailed += (_, e) => {
-                if (e.ProcessFailedKind != CoreWebView2ProcessFailedKind.BrowserProcessExited &&
-                    e.ProcessFailedKind != CoreWebView2ProcessFailedKind.RenderProcessExited) return;
+                if (!PageExited(e.ProcessFailedKind)) return;
                 Log("Kasa ekranı durdu: " + e.ProcessFailedKind + ".");
                 // Only the page stopped: it can be opened again without restarting the till.
                 var page = e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited;
+                RetireDisplay();
                 ready = false;
                 navigating = false;
                 hub.PageUp(false);
@@ -497,6 +475,115 @@ internal sealed class Kasa : Form
     private void Reconnect()
     {
         Navigate(site.Origin + "/satis");
+    }
+
+    private void SecureView(WebView2 browser, CoreWebView2 core, bool display)
+    {
+        browser.AllowExternalDrop = false;
+        var settings = core.Settings;
+        settings.AreHostObjectsAllowed = false;
+        settings.IsWebMessageEnabled = false;
+        settings.AreDevToolsEnabled = false;
+        settings.AreDefaultContextMenusEnabled = false;
+        settings.AreBrowserAcceleratorKeysEnabled = false;
+        settings.IsGeneralAutofillEnabled = false;
+        settings.IsPasswordAutosaveEnabled = false;
+        settings.IsStatusBarEnabled = false;
+        settings.IsSwipeNavigationEnabled = false;
+        settings.IsZoomControlEnabled = false;
+        settings.IsPinchZoomEnabled = false;
+        core.LaunchingExternalUriScheme += (_, e) => e.Cancel = true;
+        core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
+        core.DownloadStarting += (_, e) => e.Cancel = true;
+        settings.IsBuiltInErrorPageEnabled = false;
+        core.BasicAuthenticationRequested += (_, e) => e.Cancel = true;
+        core.ClientCertificateRequested += (_, e) => e.Cancel = true;
+        core.ServerCertificateErrorDetected += (_, e) => e.Action = CoreWebView2ServerCertificateErrorAction.Cancel;
+        core.FrameNavigationStarting += (_, e) => e.Cancel = true;
+        core.WebResourceRequested += (_, e) => {
+            if ((display && e.Request.Method != "GET" && e.Request.Method != "HEAD") || !site.Request(e.Request.Uri, e.Request.Method))
+                e.Response = core.Environment.CreateWebResourceResponse(null, 403, "Forbidden", "Cache-Control: no-store");
+        };
+        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All,
+            CoreWebView2WebResourceRequestSourceKinds.All);
+    }
+
+    // WebView2 also reports recoverable GPU restarts and temporary hangs.
+    private static bool PageExited(CoreWebView2ProcessFailedKind kind)
+    {
+        return kind == CoreWebView2ProcessFailedKind.BrowserProcessExited ||
+            kind == CoreWebView2ProcessFailedKind.RenderProcessExited;
+    }
+
+    private Form customer;
+    // Leave the WebView2 callback before disposing another controller in the same environment.
+    private void RetireDisplay()
+    {
+        var window = customer;
+        if (window == null || window.IsDisposed) return;
+        window.Hide();
+        BeginInvoke(new Action(() => { if (customer == window) CloseDisplay(); }));
+    }
+
+    private void CloseDisplay()
+    {
+        var window = customer;
+        customer = null;
+        if (window != null && !window.IsDisposed) window.Close();
+    }
+
+    private async void OpenDisplay(string address)
+    {
+        CloseDisplay();
+        var main = Screen.FromControl(this);
+        var screens = Screen.AllScreens;
+        var index = Policy.CustomerMonitor(screens.Length, Array.FindIndex(screens, screen => screen.DeviceName == main.DeviceName));
+        var other = index < 0 ? null : screens[index];
+        var area = (other ?? main).WorkingArea;
+        var window = new Form {
+            Text = "Müşteri ekranı", BackColor = BackColor, StartPosition = FormStartPosition.Manual,
+            Bounds = other != null ? other.Bounds : new Rectangle(area.Left + area.Width / 4,
+                area.Top + area.Height / 4, area.Width / 2, area.Height / 2),
+            FormBorderStyle = other != null ? FormBorderStyle.None : FormBorderStyle.Sizable
+        };
+        var opened = false;
+        customer = window;
+        window.FormClosed += (_, e) => { if (customer == window) customer = null; };
+        try {
+            var browser = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor };
+            window.Controls.Add(browser);
+            window.Show(this);
+            if (other != null) Activate();
+            // The sales page and the display share a BroadcastChannel, never a native bridge.
+            await browser.EnsureCoreWebView2Async(view.CoreWebView2.Environment);
+            if (IsDisposed || window.IsDisposed || customer != window) return;
+            var core = browser.CoreWebView2;
+            SecureView(browser, core, true);
+            core.NewWindowRequested += (_, e) => e.Handled = true;
+            core.NavigationStarting += (_, e) => e.Cancel = e.Uri != address;
+            core.SourceChanged += (_, e) => {
+                if (core.Source != address) DisplayFailed(window, opened);
+            };
+            core.NavigationCompleted += (_, e) => {
+                if (!e.IsSuccess || e.HttpStatusCode >= 400 || core.Source != address) DisplayFailed(window, opened);
+                else opened = true;
+            };
+            core.ProcessFailed += (_, e) => {
+                if (PageExited(e.ProcessFailedKind)) DisplayFailed(window, opened);
+            };
+            core.Navigate(address);
+        } catch (Exception) { DisplayFailed(window, opened); }
+    }
+
+    private void DisplayFailed(Form window, bool opened)
+    {
+        if (IsDisposed || customer != window) return;
+        BeginInvoke(new Action(() => {
+            if (IsDisposed || customer != window) return;
+            CloseDisplay();
+            Log(opened ? "Müşteri ekranı durdu." : "Müşteri ekranı açılamadı.");
+            if (!opened && ready && !navigating) MessageBox.Show(this, "Müşteri ekranı açılamadı. Satış ekranından tekrar deneyin.", Text);
+        }));
     }
 
     private void Navigate(string address)

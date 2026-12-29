@@ -41,17 +41,29 @@
 .sales-kiosk[data-large=true] .p7 .kiosk-home button { font-size: 26px }
 .sales-kiosk .kiosk-viewport .p7.kiosk { align-content: safe center }
 
-.sales-kiosk .kiosk-basket-link { display: none }
-@container (max-height: 660px) {
-  .sales-kiosk .p7 .kiosk-basket-link {
-    display: block;
-    position: sticky;
-    bottom: 6px;
-    z-index: 3;
-    width: min(100%, 780px);
-    min-height: 50px;
-    margin: 12px auto 0;
-  }
-  .sales-kiosk .guest :focus { scroll-margin-bottom: 76px }
-  .sales-kiosk .basket h2 { scroll-margin-top: 12px }
+@container (min-height: 661px) {
+  .sales-kiosk .p7:not([data-basket-fields]) .kiosk-basket-link { display: none }
+}
+.sales-kiosk .p7 .kiosk-basket-link {
+  display: block;
+  position: sticky;
+  bottom: 6px;
+  z-index: 3;
+  width: min(100%, 780px);
+  min-height: 50px;
+  margin: 12px auto 0;
+}
+.sales-kiosk .guest :focus { scroll-margin-bottom: 76px }
+.sales-kiosk .basket h2 { scroll-margin-top: 12px }
+
+/* Numara veya ad formunda ürünler ve gönder düğmesi aynı sayfada kayar. */
+.sales-kiosk .kiosk-viewport .p7[data-basket-fields] .basket {
+  position: static;
+  max-height: none;
+  overflow: visible;
+}
+.sales-kiosk .p7[data-basket-fields] .basket > .scroll {
+  min-height: auto;
+  max-height: none;
+  overflow: visible;
 }

@@ -15,7 +15,7 @@ function device() {
   });
   const menu = { name: 'Özel işletme', session: 'gizli', ticketToken: 'gizli', open: true,
     kioskSettings: { askPlace: true }, style: { orders: true, direct: true },
-    items: [{ id: 'a', name: 'Özel ürün', groups: [], slots: [], price: 1000, discount: 0, soldOut: false }] };
+    items: [{ id: 'a', name: 'Özel ürün', names: { en: 'Tea', ar: 'شاي' }, groups: [], slots: [], price: 1000, discount: 0, soldOut: false }] };
   const api = { get: vi.fn().mockResolvedValue(menu), post: vi.fn().mockResolvedValue({ total: 1000, amounts: [1000] }) };
   return { synth, enable, api };
 }
@@ -77,4 +77,30 @@ it('ses kapatıldığında adım değişse de konuşmaz ve geciken hata yeni ses
   act(() => old.onerror());
   expect(screen.getByRole('button', { name: label, pressed: true })).toBeVisible();
   expect(synth.speak).toHaveBeenCalledTimes(2);
+});
+
+it('erişim araçları menü diline geçer, yerel sesi yoksa susar, oturum sonunda sıfırlanır', async () => {
+  const { synth, enable, api } = device();
+  enable();
+  render(<SalesKiosk api={api as never} />);
+  await screen.findByText('Siparişe başla');
+  click('Alçak ekran');
+  click('Siparişe başla');
+  click('Burada yiyeceğim');
+  const select = screen.getByLabelText('Menü dili');
+  fireEvent.change(select, { target: { value: 'en' } });
+  expect(screen.getByRole('button', { name: 'Lower screen', pressed: true })).toBeVisible();
+  click('Large text');
+  click('Voice guidance');
+  expect(synth.speak.mock.lastCall?.[0]).toMatchObject({ lang: 'en-US', voice: { localService: true }, text: expect.stringMatching(/menu|item/i) });
+  synth.cancel.mockClear();
+  fireEvent.change(select, { target: { value: 'ar' } });
+  expect(synth.cancel).toHaveBeenCalled();
+  expect(screen.getByRole('group', { name: 'إعدادات الشاشة' })).toHaveAttribute('dir', 'rtl');
+  expect(screen.getByRole('button', { name: 'نص كبير', pressed: true })).toBeVisible();
+  expect(screen.queryByText('إرشاد صوتي')).toBeNull();
+  click('إلغاء والعودة للبداية');
+  await screen.findByText('Siparişe başla');
+  expect(screen.getByRole('button', { name: 'Büyük yazı', pressed: false })).toBeVisible();
+  expect(screen.getByRole('button', { name: label, pressed: false })).toBeVisible();
 });

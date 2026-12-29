@@ -1,3 +1,4 @@
+import { guestWords } from './guestWords';
 /** Misafir menüsünün öneri şeridi ile kioskun ana sayfası ve "burada mı, paket mi" sorusu (docs/sozlesme/oneri-ve-kiosk.md). */
 import { API_BASE } from '../../../config';
 import { fmtMoney } from '../../../lib/format';
@@ -26,10 +27,11 @@ export function cartOffers(items: Item[], cart: Line[]): string[] {
 }
 
 export function Offers({ ids, items, lang, busy, onPick }: { ids: string[]; items: Item[]; lang: string; busy: boolean; onPick(i: Item): void }) {
+  const w = guestWords(lang);
   const list = ids.flatMap(id => items.filter(i => i.id === id && open(i)));
   if (!list.length) return null;
-  return <section aria-label="Yanına ister misiniz?" className="stack offers">
-    <strong>Yanına ister misiniz?</strong>
+  return <section aria-label={w.offers} className="stack offers">
+    <strong>{w.offers}</strong>
     <div className="row">{list.map(i => <button type="button" key={i.id} disabled={busy} onClick={() => onPick(i)}>
       {i.imageUrl && <img src={API_BASE + i.imageUrl} alt="" loading="lazy" />}
       <span lang={lang}>{i.names?.[lang] || i.name}</span>
@@ -38,18 +40,20 @@ export function Offers({ ids, items, lang, busy, onPick }: { ids: string[]; item
   </section>;
 }
 
-export function PlaceChoice({ name, theme, onPick, onCancel }: { name: string; theme?: string; onPick(p: Place): void; onCancel(): void }) {
-  return <main className={'p7 full kiosk ' + (theme ?? '').toLowerCase()}><div className="card stack">
+export function PlaceChoice({ lang, name, theme, onPick, onCancel }: { lang: string; name: string; theme?: string; onPick(p: Place): void; onCancel(): void }) {
+  const w = guestWords(lang);
+  return <main lang={lang} dir={lang.startsWith('ar') ? 'rtl' : 'ltr'} className={'p7 full kiosk ' + (theme ?? '').toLowerCase()}><div className="card stack">
     <h1>{name}</h1>
-    <p>Siparişinizi nerede yiyeceksiniz?</p>
-    <button className="go" onClick={() => onPick('HERE')}>Burada yiyeceğim</button>
-    <button className="go" onClick={() => onPick('TAKEAWAY')}>Paket alacağım</button>
-    <button onClick={onCancel}>Vazgeç ve başa dön</button>
+    <p>{w.where}</p>
+    <button className="go" onClick={() => onPick('HERE')}>{w.eat}</button>
+    <button className="go" onClick={() => onPick('TAKEAWAY')}>{w.take}</button>
+    <button onClick={onCancel}>{w.cancel}</button>
   </div></main>;
 }
 
 export function KioskHome({ home, items, lang, onCategory, onItem, onAll }: { home: HomeEntry[]; items: Item[]; lang: string; onCategory(path: string[]): void; onItem(i: Item): void; onAll(): void }) {
-  return <section aria-label="Ana sayfa" className="kiosk-home">
+  const w = guestWords(lang);
+  return <section aria-label={w.home} className="kiosk-home">
     {home.map(h => {
       const item = h.kind === 'ITEM' ? items.find(i => i.id === h.id) : undefined;
       if (h.kind === 'ITEM' && !item) return null;
@@ -61,7 +65,7 @@ export function KioskHome({ home, items, lang, onCategory, onItem, onAll }: { ho
         {item && item.price !== null && <span>{fmtMoney(item.price)}</span>}
       </button>;
     })}
-    <button type="button" className="card" onClick={onAll}><strong>Bütün menü</strong></button>
+    <button type="button" className="card" onClick={onAll}><strong>{w.all}</strong></button>
   </section>;
 }
 

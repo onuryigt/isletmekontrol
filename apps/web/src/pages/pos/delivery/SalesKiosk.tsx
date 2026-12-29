@@ -1,3 +1,4 @@
+import { guestWords } from './guestWords';
 import { useCallback, useEffect, useState } from 'react';
 import './kioskAccess.css';
 import { API_BASE } from '../../../config';
@@ -9,7 +10,8 @@ import type { Client } from './types';
 
 export function SalesKiosk({ api }: { api: Client }) {
   const [turn, setTurn] = useState(0);
-  const reset = useCallback(() => setTurn(n => n + 1), []);
+  // Önceki oturumun geç yanıtı sonraki misafirin sepetini sıfırlamamalı.
+  const reset = useCallback(() => setTurn(n => n === turn ? n + 1 : n), [turn]);
   return <KioskSession key={turn} api={api} reset={reset} />;
 }
 
@@ -27,6 +29,8 @@ export function kioskReel(data: (Menu & { kioskSlides?: KioskSlide[] }) | undefi
 
 function KioskSession({ api, reset }: { api: Client; reset: () => void }) {
   const { data, error, refresh } = useRead<Menu & { kioskSlides?: KioskSlide[] }>(api, '');
+  const [lang, setLang] = useState('tr');
+  const w = guestWords(lang);
   const [step, setStep] = useState<KioskStep>();
   const [low, setLow] = useState(false);
   const [large, setLarge] = useState(false);
@@ -61,13 +65,13 @@ function KioskSession({ api, reset }: { api: Client; reset: () => void }) {
 
   const cover = data?.style.cover;
   return <div className="sales-kiosk" data-low={low} data-large={large}>
-    <div className="p7 kiosk-tools" role="group" aria-label="Ekran görünümü">
-      <KioskVoice step={active ? step : error || data?.kioskSettings?.outOfService || data?.open === false ? 'closed' : data ? 'welcome' : undefined} />
-      <button aria-pressed={low} onClick={() => setLow(v => !v)}>Alçak ekran</button>
-      <button aria-pressed={large} onClick={() => setLarge(v => !v)}>Büyük yazı</button>
+    <div className="p7 kiosk-tools" role="group" lang={lang} dir={lang.startsWith('ar') ? 'rtl' : 'ltr'} aria-label={w.display}>
+      <KioskVoice key={lang} lang={lang} step={active ? step : error || data?.kioskSettings?.outOfService || data?.open === false ? 'closed' : data ? 'welcome' : undefined} />
+      <button aria-pressed={low} onClick={() => setLow(v => !v)}>{w.low}</button>
+      <button aria-pressed={large} onClick={() => setLarge(v => !v)}>{w.large}</button>
     </div>
     <div className="kiosk-viewport" key={active ? 'order' : 'welcome'}>
-      {active && data ? <GuestMenu onStep={setStep} menu={data} api={api} reset={reset} /> : <main className="p7 full kiosk">
+      {active && data ? <GuestMenu onLanguage={setLang} onStep={setStep} menu={data} api={api} reset={reset} /> : <main className="p7 full kiosk">
           {current?.kind === 'VIDEO' && current.url ? <video key={current.id} src={API_BASE + current.url} autoPlay muted playsInline loop aria-label={current.title ?? 'Kiosk videosu'} />
             : current?.kind === 'PRODUCT' && current.product ? <figure key={current.id} className="kiosk-product" aria-label={current.title ?? current.product.name}>
               {current.product.imageUrl && <img src={API_BASE + current.product.imageUrl} alt="" />}

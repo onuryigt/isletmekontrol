@@ -5,6 +5,7 @@ import { useItemCurrency } from './itemCurrency';
 import type { Ticket, TicketCommand, TicketLine } from '../../lib/pos';
 import type { PosSettingsValues } from '../../lib/posFloor';
 import { approvalHint, opsErrorText, type TerminalOps } from '../../lib/posTicketOps';
+import type { LoadDiscountStaff } from './DiscountDetails';
 import { DiscountDialog } from './DiscountDialog';
 import { ReasonDialog } from './ReasonDialog';
 import { qtyText } from './ticketModel';
@@ -24,7 +25,8 @@ export const canBulk = (ops: TerminalOps | null) => !!ops && allowed(ops).length
 const gross = (l: TicketLine) => l.displayTotal ?? l.total;
 const paid = (l: TicketLine) => !!(l.paidAmount || l.paidQuantity);
 
-export function BulkLinesDialog({ menu, ticket, ops, settings, blocked, onClose, submit }: {
+export function BulkLinesDialog({ loadStaff, menu, ticket, ops, settings, blocked, onClose, submit }: {
+  loadStaff?: LoadDiscountStaff;
   menu?: import('./categoryDiscount').DiscountMenu | null;
   ticket: Ticket; ops: TerminalOps; settings: PosSettingsValues; blocked: string | null;
   onClose(): void; submit(command: TicketCommand, summary: string): Promise<void>;
@@ -56,7 +58,7 @@ export function BulkLinesDialog({ menu, ticket, ops, settings, blocked, onClose,
     finally { sending.current = false; setBusy(false); }
   };
   if (action === 'DISCOUNT' && label && valid) return (
-    <DiscountDialog lines={lines} menu={menu} title={`${ids.length} kaleme indirim`} scope="LINE" base={total} bases={lines.map(gross)}
+    <DiscountDialog loadStaff={loadStaff} lines={lines} menu={menu} title={`${ids.length} kaleme indirim`} scope="LINE" base={total} bases={lines.map(gross)}
       settings={settings} ops={ops} blocked={blocked} onClose={back}
       onSubmit={(choice, reason, note) => send({ type: 'DISCOUNT', lineIds: ids, ...choice,
         ...(reason ? { reason } : {}), ...(note ? { reasonNote: note } : {}) })} />
