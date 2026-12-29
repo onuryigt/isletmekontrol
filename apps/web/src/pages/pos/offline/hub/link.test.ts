@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Ticket, TicketLine } from '../../../../lib/pos';
+import * as renderer from '../../../../lib/printRender/receipt-render';
 import { defaultBlocks } from '../../../../lib/printRender/receipt-blocks';
 import { memoryDb } from '../idb';
 import { type PrintKit, saveKit } from '../localPrint';
@@ -158,6 +159,7 @@ interface DeviceOpts {
   printTill?: HubLinkDeps['printTill'];
   printWait?: HubLinkDeps['printWait'];
   terminalName?: string;
+  paymentCurrency?: string;
   notify?: HubLinkDeps['notify'];
   /** Verilirse bağlantının beklemeleri testin elindedir. */
   sleep?: HubLinkDeps['sleep'];
@@ -210,7 +212,7 @@ function device(o: DeviceOpts): Device {
     outbox,
     relayLog: idbRelayLog(db),
     enqueueRelayed: async (e) => {
-      await engine.enqueue(e);
+      await engine.enqueue(e.cmd?.type === 'PAY' && o.paymentCurrency ? { ...e, paymentCurrency: o.paymentCurrency } : e);
     },
     assignTempNumber: async () => ++temp,
     knownTicket: (id) => engine.knownTicket(id),
@@ -1116,13 +1118,13 @@ function fakeTill(fail: string[] = []) {
   return { jobs, printTill, st, release: () => release?.() };
 }
 
-async function kitchenPair(o: { print?: (jobs: TillJob[]) => Promise<Record<string, TillResult>>; barHere?: boolean; fail?: string[]; waitForever?: boolean } = {}) {
+async function kitchenPair(o: { paymentCurrency?: string; print?: (jobs: TillJob[]) => Promise<Record<string, TillResult>>; barHere?: boolean; fail?: string[]; waitForever?: boolean } = {}) {
   const clock = { t: Date.parse('2026-12-20T10:00:00Z') };
   const cloud = fakeCloud();
   const sent: CommandRequest[] = [];
   const till = fakeTill(o.fail);
   const notes: { hub: string[]; client: string[] } = { hub: [], client: [] };
-  const hub = device({ role: 'hub', cloud, clock, printTill: o.print ?? till.printTill, printWait: o.waitForever === false ? async () => undefined : () => new Promise<void>(() => undefined), notify: (_s, t) => notes.hub.push(t) });
+  const hub = device({ role: 'hub', cloud, clock, paymentCurrency: o.paymentCurrency, printTill: o.print ?? till.printTill, printWait: o.waitForever === false ? async () => undefined : () => new Promise<void>(() => undefined), notify: (_s, t) => notes.hub.push(t) });
   const client = device({ role: 'client', cloud, clock, transport: shellTransport(() => hub, clock, sent), terminalName: 'Kasa 2', notify: (_s, t) => notes.client.push(t) });
   saveKit(hubKit(o.barHere ?? true), hub.store);
   await Promise.all([hub.outbox.ready, client.outbox.ready]);
@@ -1662,6 +1664,21 @@ describe('§24: ikinci kasadan kesintide nakit (ana kasaya önce sorulur)', () =
       expect(notes.join(' ')).toMatch(/ödeme fişi.*belirsiz/i);
       expect(notes.join(' ')).not.toMatch(/mutfak fiş/i);
     }
+  });
+
+  it('ana kasa fişi eski yazıcı ayarı yerine kendi ödeme kaydındaki birimi kullanır', async () => {
+    const k = await kitchenPair({ waitForever: false, paymentCurrency: 'USD' });
+    saveKit({ ...billKit(), currency: 'TRY' }, k.hub.store);
+    await known(k, 'birim');
+    const render = vi.spyOn(renderer, 'renderReceipt');
+    try {
+      const draft = payEntry('birim', 30000, 30000);
+      expect((await take(k, draft, [])).kind).toBe('accepted');
+      await new Promise(resolve => setTimeout(resolve, 0));
+      await k.hub.link.fast();
+      expect(k.till.jobs.flat().map(j => j.kind)).toEqual(['RECEIPT']);
+      expect(render.mock.calls.at(-1)?.[2]).toMatchObject({ currency: 'USD', total: 30000 });
+    } finally { render.mockRestore(); }
   });
 
   it('yazıcısı olmayan ikinci kasanın fişini ana kasa basar (çekmeceyi açmaz); işaret iki kayda da yazılır, buluta bir kez', async () => {
