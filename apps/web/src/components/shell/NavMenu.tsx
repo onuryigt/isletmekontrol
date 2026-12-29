@@ -225,6 +225,7 @@ export function NavMenu({ groups, badge, onNavigate, scope, footer }: Common & {
               onClick={() => !filtering && toggle(key)}
               aria-expanded={isOpen}
               aria-controls={listId}
+              data-nav-group={key}
               sx={{
                 py: 0.5,
                 px: 1.5,
@@ -289,6 +290,7 @@ export function NavRail({ groups, badge, onNavigate }: Common) {
             <IconButton
               aria-label={g.label}
               aria-haspopup="menu"
+              data-nav-group={key}
               aria-expanded={anchor?.key === key}
               onClick={(e) => setAnchor({ el: e.currentTarget, key })}
               sx={{ ...railButton, ...(on && railSelection) }}

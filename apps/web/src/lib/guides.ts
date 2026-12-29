@@ -12,7 +12,7 @@ import { INSPECTION_ANY } from './inspections';
 import { LEDGER_READERS } from './ledger';
 import { modelAllows } from './businessModel';
 import { moduleOn } from './modules';
-import { activeItem, itemMatches, type MenuGroupLike } from './navMenu';
+import { activeItem, groupKey, itemMatches, type MenuGroupLike } from './navMenu';
 import { can, canAny, isOwner } from './permissions';
 import { POS_PATHS } from './posPanel';
 import { useAccountQuery } from './queries';
@@ -310,6 +310,44 @@ export const TOURS: TourDef[] = [...CORE_TOURS, ...PART_A_TOURS, ...PART_B_TOURS
   .map((t, i) => ({ t, i }))
   .sort((a, b) => TOUR_SECTIONS.indexOf(a.t.section) - TOUR_SECTIONS.indexOf(b.t.section) || a.i - b.i)
   .map(({ t }) => t);
+
+/**
+ * Panel turunun menü durakları: iş alanı başına bir durak. Birden çok grup
+ * yazılıysa menüde bulunan ilki gösterilir (stok ya da muhasebe, sadakat ya da QR menü).
+ */
+const MENU_STOPS: { group: string; title: string; text: string }[][] = [
+  [
+    { group: 'satis-ekrani', title: tx('Satış ekranı'), text: tx('Ürünler, masalar, ödeme yöntemleri ve kasa cihazları buradan yönetilir. Satış ekranını da buradan açarsınız.') },
+    { group: 'satis', title: tx('Satış ve kasa'), text: tx('Kasalardan gelen satışlar, fişler ve gün sonu sayımı buradadır.') },
+  ],
+  [{ group: 'personel', title: tx('Personel'), text: tx('Ekibi davet edin, vardiya planlayın, giriş-çıkış ve izinleri izleyin.') }],
+  [
+    { group: 'stok', title: tx('Stok'), text: tx('Depodaki miktarlar, mal girişi, sayım ve reçeteler buradadır.') },
+    { group: 'muhasebe', title: tx('Muhasebe'), text: tx('Giderler, faturalar, cari hesaplar ve kasa kapanışları buradadır.') },
+  ],
+  [
+    { group: 'sadakat', title: tx('Sadakat'), text: tx('Üyeler, puanlar, ödüller ve müşteri uygulaması buradan yönetilir.') },
+    { group: 'qr', title: tx('QR menü'), text: tx('Misafirin telefonunda açılan menü ve geri bildirimler buradadır.') },
+  ],
+  [{ group: 'raporlar', title: tx('Raporlar'), text: tx('Ciro, ürün, personel ve şube karşılaştırmaları. Raporların çoğu dosya olarak iner.') }],
+  [{ group: 'entegrasyon', title: tx('Yapay zekâ ve entegrasyonlar'), text: tx('Asistana soru sorun, dış uygulamaları bağlayın.') }],
+  [{ group: 'yonetim', title: tx('Yönetim'), text: tx('Şubeler, roller, ayarlar ve abonelik buradadır.') }],
+];
+
+/** Menüdeki grubun turda işaret edilen yeri (`NavMenu`, `NavRail`). */
+export const navGroupTarget = (key: string) => `[data-nav-group="${key}"]`;
+
+/** Panel turuna, kişinin menüsünde bulunan iş alanlarının duraklarını ekler. İkiden az durak kalıyorsa tur olduğu gibi kalır. */
+export function withMenuStops(tour: TourDef, groups: readonly MenuGroupLike[] | undefined): TourDef {
+  if (tour.key !== 'kabuk' || !groups) return tour;
+  const stops = MENU_STOPS.flatMap((options) => {
+    const stop = options.find((o) => groups.some((g) => groupKey(g) === o.group));
+    return stop ? [{ target: navGroupTarget(stop.group), optional: true, title: stop.title, text: stop.text }] : [];
+  });
+  if (stops.length < 2) return tour;
+  const at = tour.steps.findIndex((s) => s.target === MENU) + 1;
+  return { ...tour, steps: [...tour.steps.slice(0, at), ...stops, ...tour.steps.slice(at)] };
+}
 
 export function canSeeTour(access: MyAccess | undefined | null, t: TourDef): boolean {
   if (!access) return false;
