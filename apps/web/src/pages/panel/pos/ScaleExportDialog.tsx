@@ -1,5 +1,6 @@
 /** Terazi ürün dosyası: şubenin kilogramla satılan ürünleri, kodları ve kg fiyatları; giremeyenler nedeniyle listelenir. */
 import DownloadIcon from '@mui/icons-material/Download';
+import MailOutlineIcon from '@mui/icons-material/MailOutline';
 import {
   Alert,
   Box,
@@ -42,6 +43,9 @@ interface ScaleList {
   branchId: string;
   branchName: string;
   prefix: string;
+  currency?: string;
+  /** Dosyanın gönderileceği kendi adresi; e-posta kapalıysa boş. */
+  mailTo?: string | null;
   items: { itemId: string; code: string; name: string; pricePerKg: number }[];
   skipped: ScaleSkip[];
 }
@@ -67,6 +71,8 @@ export function ScaleExportDialog({ menu, initialBranch, onClose }: { menu: Menu
   const [prefix, setPrefix] = useState('27');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [sent, setSent] = useState<{ to: string; key: string } | null>(null);
+  const key = `${branchId}:${prefix}`;
   const path = (format: string) => `/pos/menu/scale-export${financeQs({ branchId, format, prefix })}`;
   // `pos-menu`: ürün, kod ya da fiyat değişince liste de yenilenir.
   const q = useAccountQuery<ScaleList>('pos-menu', path('json'), !!branchId, ['scale-export', branchId, prefix]);
@@ -78,6 +84,20 @@ export function ScaleExportDialog({ menu, initialBranch, onClose }: { menu: Menu
     try {
       const out = await api.download(path(format), `terazi.${format}`);
       saveBlob(out.blob, out.filename);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const send = async () => {
+    setBusy(true);
+    setError(null);
+    setSent(null);
+    try {
+      const out = await api.post<{ to: string }>('/pos/menu/scale-export/mail', { branchId, prefix, format: 'csv' });
+      setSent({ to: out.to, key });
     } catch (err) {
       setError(err);
     } finally {
@@ -107,7 +127,7 @@ export function ScaleExportDialog({ menu, initialBranch, onClose }: { menu: Menu
           </TextField>
         </Stack>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          {prefix === '28' ? t('Tutar basan etikete en çok 999,99 TL sığar.') : t('Etiketin ilk iki hanesidir; terazinizin ayarından bakın.')}
+          {prefix === '28' ? t('Tutar basan etikete en çok 999,99 {birim} sığar.', { birim: !list?.currency || list.currency === 'TRY' ? 'TL' : list.currency }) : t('Etiketin ilk iki hanesidir; terazinizin ayarından bakın.')}
         </Typography>
         <Box aria-live="polite">
           {q.isPending ? (
@@ -133,7 +153,7 @@ export function ScaleExportDialog({ menu, initialBranch, onClose }: { menu: Menu
                           <TableCell sx={{ fontVariantNumeric: 'tabular-nums' }}>{i.code}</TableCell>
                           <TableCell>{i.name}</TableCell>
                           <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                            {fmtMoney(i.pricePerKg)}
+                            {fmtMoney(i.pricePerKg, list.currency)}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -156,10 +176,20 @@ export function ScaleExportDialog({ menu, initialBranch, onClose }: { menu: Menu
         </Box>
         <Box sx={{ mt: 2 }}>
           <ErrorAlert error={error} />
+          {sent?.key === key && (
+            <Alert severity="success" sx={{ overflowWrap: 'anywhere' }}>
+              {t('Dosya {adres} adresine gönderildi.', { adres: sent.to })}
+            </Alert>
+          )}
         </Box>
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ flexWrap: 'wrap', rowGap: 1 }}>
         <Button onClick={onClose}>{t('Kapat')}</Button>
+        {list?.mailTo && (
+          <Button startIcon={<MailOutlineIcon />} disabled={busy || !list.items.length} onClick={() => void send()}>
+            {t('E-postama gönder')}
+          </Button>
+        )}
         <Button startIcon={<DownloadIcon />} disabled={busy || !list?.items.length} onClick={() => void download('xlsx')}>
           {t('Excel (.xlsx) indir')}
         </Button>

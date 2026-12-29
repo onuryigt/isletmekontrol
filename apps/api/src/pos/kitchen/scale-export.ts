@@ -4,7 +4,7 @@
  * okutunca kasada aynı ürünü bulur; bunu sağlamayan ürün dosyaya girmez,
  * nedeniyle ayrı listelenir. Eşleşme kuralı `resolveWeighedBarcode` ile aynıdır.
  */
-import { Controller, ForbiddenException, Get, Injectable, NotFoundException, Query, Res } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Inject, Injectable, Logger, NotFoundException, Post, Query, Res, ServiceUnavailableException } from '@nestjs/common';
 import { IsIn, IsOptional, IsUUID } from 'class-validator';
 import type { Response } from 'express';
 
@@ -12,7 +12,12 @@ import { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
 import { PrismaService } from '../../db/prisma.service';
-import { requestLanguage } from '../../i18n/language';
+import { t } from '../../i18n/dictionary';
+import { type Lang, requestLanguage } from '../../i18n/language';
+import { tmsg } from '../../i18n/msg';
+import { MAIL_SENDER, type MailSender, sendsRealMail } from '../../mail/mail';
+import { autoFooter, layout, para } from '../../mail/templates';
+import { currencyCode, moneyUnit } from '../../sales/currency';
 import { byItem } from '../catalog-rows';
 import { effectivePrice } from '../catalog.service';
 import { branchListPrices } from '../price-lists/price-lists';
@@ -27,6 +32,12 @@ export class ScaleExportQueryDto {
   @IsUUID() branchId!: string;
   @IsOptional() @IsIn(['csv', 'xlsx', 'json']) format?: 'csv' | 'xlsx' | 'json';
   /** Terazinin etikete bastığı önek: 27 ve 29 gram, 28 tutar. */
+  @IsOptional() @IsIn(PREFIXES) prefix?: ScalePrefix;
+}
+
+export class ScaleMailDto {
+  @IsUUID() branchId!: string;
+  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
   @IsOptional() @IsIn(PREFIXES) prefix?: ScalePrefix;
 }
 
@@ -59,12 +70,57 @@ export function scaleOwners(all: ScaleCandidate[], prefix: ScalePrefix): Map<str
 
 @Injectable()
 export class PosScaleExportService {
-  constructor(private readonly db: PrismaService) {}
+  private readonly logger = new Logger('ScaleExport');
+
+  constructor(
+    private readonly db: PrismaService,
+    @Inject(MAIL_SENDER) private readonly mail: MailSender,
+  ) {}
+
+  file(lang: Lang, format: 'csv' | 'xlsx', out: Awaited<ReturnType<PosScaleExportService['list']>>) {
+    // Başlık sözlükteki hâliyle çevrilir, birim çeviriden sonra yazılır.
+    const head = t(lang, 'Kg fiyatı (TL)');
+    const price = out.currency === 'TRY' ? head : head.replace(/\([^)]*\)$/, `(${moneyUnit(out.currency)})`);
+    return localizedTableFile(lang, format, `terazi-${out.prefix}`, 'Terazi', [
+      { header: 'Kod', value: (r) => r.code, width: 10 },
+      { header: 'Ürün', value: (r) => r.name, width: 40 },
+      { header: price, value: (r) => r.pricePerKg / 100, width: 14 },
+    ], out.items, {});
+  }
+
+  /** Dosyayı yalnız isteyenin kendi adresine gönderir; adres seçilmez. */
+  async send(access: Access, dto: ScaleMailDto, lang: Lang) {
+    const format = dto.format ?? 'csv';
+    const out = await this.list(access, { ...dto, format });
+    if (!out.mailTo) throw new ConflictException({ statusCode: 409, code: 'MAIL_DISABLED', message: tmsg('E-posta gönderimi bu kurulumda kapalı. Dosyayı indirin.') });
+    if (!out.items.length) throw new BadRequestException(tmsg('Dosyaya girecek ürün yok.'));
+    const file = this.file(lang, format, out);
+    const subject = t(lang, 'Terazi dosyası: {sube}', { sube: out.branchName });
+    const lines = [
+      t(lang, '{adet} ürünün kodu, adı ve kg fiyatı ektedir. Dosyayı terazinin programına yükleyin.', { adet: out.items.length }),
+      ...(out.skipped.length ? [t(lang, '{adet} ürün dosyaya giremedi; nedenlerini paneldeki terazi dosyası penceresinde görürsünüz.', { adet: out.skipped.length })] : []),
+    ];
+    const html = layout({ heading: subject, preheader: lines[0], body: lines.map(para).join(''), footer: autoFooter(lang), lang });
+    try {
+      await this.mail.send({
+        to: out.mailTo,
+        subject,
+        text: lines.join('\n\n'),
+        html,
+        attachments: [{ filename: file.filename, contentType: file.mime, content: Buffer.from(file.body) }],
+      });
+    } catch (e) {
+      // Adres günlüğe yazılmaz.
+      this.logger.warn(`Terazi dosyası gönderilemedi: ${(e as Error).name}`);
+      throw new ServiceUnavailableException({ statusCode: 503, code: 'MAIL_FAILED', message: tmsg('E-posta gönderilemedi. Yeniden deneyin ya da dosyayı indirin.') });
+    }
+    return { to: out.mailTo, items: out.items.length };
+  }
 
   list(access: Access, q: ScaleExportQueryDto) {
     const prefix = q.prefix ?? '27';
     return this.db.run(access, async (tx) => {
-      const branch = await tx.branch.findFirst({ where: { id: q.branchId, archivedAt: null }, select: { id: true, name: true, businessId: true } });
+      const branch = await tx.branch.findFirst({ where: { id: q.branchId, archivedAt: null }, select: { id: true, name: true, businessId: true, business: { select: { currency: true } } } });
       if (!branch) throw new NotFoundException('Şube bulunamadı.');
       if (!access.coversBranch(PERM, branch)) throw new ForbiddenException('Bu işletmenin satış kataloğunu görme yetkiniz yok.');
       await applyDuePrices(tx, access.accountId, branch.businessId);
@@ -89,7 +145,8 @@ export class PosScaleExportService {
         else items.push({ itemId: i.id, code, name: i.name, pricePerKg: listed.get(i.id) ?? e.price });
       }
       if (q.format !== 'json') await audit(tx, access, { action: 'pos.price_list_exported', entityType: 'Branch', entityId: branch.id, meta: { kind: 'scale', items: items.length, skipped: skipped.length, prefix, format: q.format ?? 'csv' } });
-      return { branchId: branch.id, branchName: branch.name, prefix, items, skipped };
+      const mailTo = sendsRealMail(this.mail) && access.userId ? (await tx.user.findUnique({ where: { id: access.userId }, select: { email: true } }))?.email ?? null : null;
+      return { currency: currencyCode(branch.business.currency), mailTo, branchId: branch.id, branchName: branch.name, prefix, items, skipped };
     });
   }
 }
@@ -107,14 +164,17 @@ export class PosScaleExportController {
       res.json(out);
       return;
     }
-    const file = localizedTableFile(await requestLanguage(), q.format ?? 'csv', `terazi-${out.prefix}`, 'Terazi', [
-      { header: 'Kod', value: (r) => r.code, width: 10 },
-      { header: 'Ürün', value: (r) => r.name, width: 40 },
-      { header: 'Kg fiyatı (TL)', value: (r) => r.pricePerKg / 100, width: 14 },
-    ], out.items, {});
+    const file = this.scale.file(await requestLanguage(), q.format ?? 'csv', out);
     res.setHeader('Content-Type', file.mime);
     res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
     res.setHeader('X-Skipped-Items', String(out.skipped.length));
     res.send(file.body);
+  }
+
+  @Post('menu/scale-export/mail')
+  @HttpCode(200)
+  @RequirePermission('POS_MANAGE')
+  async send(@CurrentAccess() access: Access, @Body() dto: ScaleMailDto) {
+    return this.scale.send(access, dto, await requestLanguage());
   }
 }

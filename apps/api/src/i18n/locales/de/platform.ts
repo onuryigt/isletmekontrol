@@ -801,6 +801,12 @@ const sozluk: Record<string, string> = {
   "Kişinin geçmişinde {sayi} fiş var; puan için en az {gerek} fiş gerekir.": "Die Person hat in ihrem Verlauf {sayi} Belege; für eine Bewertung sind mindestens {gerek} nötig.",
   "Şubenin geçmişinde {sayi} fiş var; puan için en az {gerek} fiş gerekir.": "Die Filiale hat in ihrem Verlauf {sayi} Belege; für eine Bewertung sind mindestens {gerek} nötig.",
   "Seçilen alıcılardan biri bu şubenin satışlarını göremiyor. Listeyi yenileyip yeniden seçin.": "Eine der ausgewählten Personen kann die Verkäufe dieser Filiale nicht sehen. Aktualisieren Sie die Liste und wählen Sie erneut.",
+  "E-posta gönderimi bu kurulumda kapalı. Dosyayı indirin.": "Der E-Mail-Versand ist in dieser Installation ausgeschaltet. Laden Sie die Datei herunter.",
+  "Dosyaya girecek ürün yok.": "Es gibt keine Produkte für die Datei.",
+  "Terazi dosyası: {sube}": "Waagendatei: {sube}",
+  "{adet} ürünün kodu, adı ve kg fiyatı ektedir. Dosyayı terazinin programına yükleyin.": "Codes, Namen und Kilopreise von {adet} Produkten sind angehängt. Laden Sie die Datei in die Software der Waage.",
+  "{adet} ürün dosyaya giremedi; nedenlerini paneldeki terazi dosyası penceresinde görürsünüz.": "{adet} Produkte konnten nicht aufgenommen werden; die Gründe sehen Sie im Panel im Fenster der Waagendatei.",
+  "E-posta gönderilemedi. Yeniden deneyin ya da dosyayı indirin.": "Die E-Mail konnte nicht gesendet werden. Versuchen Sie es erneut oder laden Sie die Datei herunter.",
 };
 
 export default sozluk;

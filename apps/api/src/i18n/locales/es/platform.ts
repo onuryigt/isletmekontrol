@@ -801,6 +801,12 @@ const sozluk: Record<string, string> = {
   "Kişinin geçmişinde {sayi} fiş var; puan için en az {gerek} fiş gerekir.": "La persona tiene {sayi} tiques en su historial; para puntuar se necesitan al menos {gerek}.",
   "Şubenin geçmişinde {sayi} fiş var; puan için en az {gerek} fiş gerekir.": "La sucursal tiene {sayi} tiques en su historial; para puntuar se necesitan al menos {gerek}.",
   "Seçilen alıcılardan biri bu şubenin satışlarını göremiyor. Listeyi yenileyip yeniden seçin.": "Uno de los destinatarios elegidos no puede ver las ventas de esta sucursal. Actualice la lista y elija de nuevo.",
+  "E-posta gönderimi bu kurulumda kapalı. Dosyayı indirin.": "El envío de correos está desactivado en esta instalación. Descargue el archivo.",
+  "Dosyaya girecek ürün yok.": "No hay productos para incluir en el archivo.",
+  "Terazi dosyası: {sube}": "Archivo de la balanza: {sube}",
+  "{adet} ürünün kodu, adı ve kg fiyatı ektedir. Dosyayı terazinin programına yükleyin.": "Se adjuntan los códigos, nombres y precios por kg de {adet} productos. Cargue el archivo en el programa de la balanza.",
+  "{adet} ürün dosyaya giremedi; nedenlerini paneldeki terazi dosyası penceresinde görürsünüz.": "{adet} productos no se pudieron incluir; vea los motivos en la ventana del archivo de la balanza del panel.",
+  "E-posta gönderilemedi. Yeniden deneyin ya da dosyayı indirin.": "No se pudo enviar el correo. Inténtelo de nuevo o descargue el archivo.",
 };
 
 export default sozluk;
