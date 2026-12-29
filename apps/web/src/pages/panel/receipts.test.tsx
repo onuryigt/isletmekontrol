@@ -806,7 +806,7 @@ describe('POS fişi: panelden düzeltme (POS-5)', () => {
     detail({ id: SALE_P, externalId: 'POS-57', receiptNo: '57', sourceKind: 'POS', sourceName: 'Satış ekranı', status: 'OPEN', cancelledAt: null, cancelledAfterClose: false, flags: [], total: 10_000, paidTotal: 6_000, payments: [{ method: 'CASH', label: 'Nakit', amount: 6_000 }] });
   const ticket = (over: object = {}) => ({
     ticket: {
-      id: TICKET, number: 57, status: 'OPEN', total: 10_000, paidTotal: 6_000, pendingTotal: 0, remaining: 4_000, tipTotal: 0, refundedTotal: 0, reopenCount: 0, canClose: false,
+      id: TICKET, version: 5, number: 57, status: 'OPEN', total: 10_000, paidTotal: 6_000, pendingTotal: 0, remaining: 4_000, tipTotal: 0, refundedTotal: 0, reopenCount: 0, canClose: false,
       lines: [
         { id: 'l1', name: 'Latte', quantity: 2, unitPrice: 4_500, total: 9_000, netTotal: 9_000, paidQuantity: 0, paidAmount: 0, unpaidNet: 9_000, refundedQuantity: 0, addedByName: 'Can Demir' },
         { id: 'l2', name: 'Su', quantity: 1, unitPrice: 1_000, total: 1_000, netTotal: 1_000, paidQuantity: 1, paidAmount: 1_000, unpaidNet: 0, refundedQuantity: 0 },
@@ -862,7 +862,7 @@ describe('POS fişi: panelden düzeltme (POS-5)', () => {
     await userEvent.click(await screen.findByRole('option', { name: 'Hatalı tahsilat' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'İade et' }));
     await waitFor(() => expect(api.find('POST', path)).toHaveLength(1));
-    expect(api.find('POST', path)[0].body).toEqual({ reason: 'Hatalı tahsilat', reasonNote: null });
+    expect(api.find('POST', path)[0].body).toEqual({ expectedVersion: 5, reason: 'Hatalı tahsilat', reasonNote: null });
   });
 
   it('D·P14/26 · onaydan önce ve vazgeçince kapanış isteği gitmez', async () => {
@@ -1050,7 +1050,7 @@ describe('POS fişi: panelden düzeltme (POS-5)', () => {
     await user.dblClick(within(dialog).getByRole('button', { name: 'Geri al' }));
     await waitFor(() => expect(screen.queryByText('Silinen ödeme geri alınsın mı?')).not.toBeInTheDocument());
     expect(api.find('POST', restorePath)).toHaveLength(1);
-    expect(api.find('POST', restorePath)[0].body).toEqual({});
+    expect(api.find('POST', restorePath)[0].body).toEqual({ expectedVersion: 7 });
     expect(api.find('GET', bySale.slice(4)).length).toBeGreaterThan(1);
     expect(screen.queryByRole('button', { name: restoreName })).not.toBeInTheDocument();
   });
@@ -1086,6 +1086,44 @@ describe('POS fişi: panelden düzeltme (POS-5)', () => {
     expect(screen.queryByRole('button', { name: restoreName })).not.toBeInTheDocument();
   });
 
+  it('sürüm koruması eski geri alma onayını yenilenmiş fişe taşımaz', async () => {
+    const user = userEvent.setup();
+    let current = beforeRestore;
+    const { api } = renderApp(`/panel/fisler?fis=${SALE_P}`, { ...signedIn, routes: posRoutes({
+      [bySale]: () => ticket({ ticket: current }),
+      [`POST ${restorePath}`]: () => {
+        current = { ...beforeRestore, version: 9 };
+        return reply(409, { code: 'TICKET_VERSION', message: 'Adisyon değişti.', ticket: current });
+      },
+    }) });
+    await user.click(await screen.findByRole('button', { name: restoreName }));
+    const dialog = await screen.findByRole('dialog', { name: 'Silinen ödeme geri alınsın mı?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Geri al' }));
+    expect(await screen.findByText(/Fişi yeniden kontrol edin/)).toBeVisible();
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(api.find('GET', bySale.slice(4)).length).toBeGreaterThan(1);
+    expect(api.find('POST', restorePath)).toHaveLength(1);
+    expect(api.find('POST', restorePath)[0].body).toEqual({ expectedVersion: 7 });
+  });
+
+  it('sürüm koruması eski silme onayını kapatır, fişi yeniler ve ikinci kez göndermez', async () => {
+    const user = userEvent.setup();
+    const path = `/pos-admin/tickets/${TICKET}/payments/p1/void`;
+    const { api } = renderApp(`/panel/fisler?fis=${SALE_P}`, { ...signedIn, routes: posRoutes({
+      [`POST ${path}`]: () => reply(409, { code: 'TICKET_VERSION', message: 'Adisyon değişti.' }),
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Nakit ödemesini sil' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ödemeyi sil' });
+    await user.click(within(dialog).getByLabelText(/Sebep/));
+    await user.click(await screen.findByRole('option', { name: 'Yanlış tutar' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Sil' }));
+    expect(await screen.findByText(/Fişi yeniden kontrol edin/)).toBeVisible();
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(api.find('GET', bySale.slice(4)).length).toBeGreaterThan(1);
+    expect(api.find('POST', path)).toHaveLength(1);
+    expect(api.find('POST', path)[0].body).toMatchObject({ expectedVersion: 5 });
+  });
+
   it('ödeme silmek onay isterse onay penceresi açılır; aynı silme başka yetkilinin PIN\'iyle yeniden gider', async () => {
     const user = userEvent.setup();
     const path = `/pos-admin/tickets/${TICKET}/payments/p1/void`;
@@ -1108,7 +1146,7 @@ describe('POS fişi: panelden düzeltme (POS-5)', () => {
     for (const n of '9753') await user.click(within(ask).getByRole('button', { name: n }));
     await user.click(within(ask).getByRole('button', { name: 'Onayla' }));
     await waitFor(() => expect(api.find('POST', path)).toHaveLength(2));
-    expect(api.find('POST', path)[1].body).toEqual({ reason: 'Yanlış tutar', reasonNote: null, approval: { membershipId: 'm2', pin: '9753' } });
+    expect(api.find('POST', path)[1].body).toEqual({ expectedVersion: 5, reason: 'Yanlış tutar', reasonNote: null, approval: { membershipId: 'm2', pin: '9753' } });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ödemeyi sil' })).not.toBeInTheDocument());
   });
 
@@ -1143,7 +1181,7 @@ describe('POS fişi: panelden düzeltme (POS-5)', () => {
     for (const n of '9753') await user.click(within(ask).getByRole('button', { name: n }));
     await user.click(within(ask).getByRole('button', { name: 'Onayla' }));
     await waitFor(() => expect(api.find('POST', path)).toHaveLength(3));
-    expect(api.find('POST', path)[2].body).toEqual({ reason: 'Hatalı tahsilat', reasonNote: null, approval: { membershipId: 'm2', pin: '9753' } });
+    expect(api.find('POST', path)[2].body).toEqual({ expectedVersion: 5, reason: 'Hatalı tahsilat', reasonNote: null, approval: { membershipId: 'm2', pin: '9753' } });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ödemeyi iade et' })).not.toBeInTheDocument());
   });
 

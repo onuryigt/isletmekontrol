@@ -124,7 +124,12 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
   const q = useAdminTicket(saleId, true);
   const [confirmClose, setConfirmClose] = useState('');
   const [adding, setAdding] = useState(false);
+  const [stalePayment, setStalePayment] = useState(false);
   const [reasonFor, setReasonFor] = useState<ReasonTarget | null>(null);
+  const startPaymentChange = (target: Extract<ReasonTarget, { kind: 'return' | 'void' }>) => {
+    setStalePayment(false);
+    setReasonFor(target);
+  };
   const [changing, setChanging] = useState<ChangeTarget | null>(null);
   const close =useAccountMutation((api, id: string) => api.post(`/pos-admin/tickets/${id}/close`, {}), POS_ADMIN_TICKET_INVALIDATE);
   const restore = useAccountMutation((api, v: { id: string; lineId: string }) => api.post(`/pos-admin/tickets/${v.id}/lines/${v.lineId}/restore`, {}), POS_ADMIN_TICKET_INVALIDATE);
@@ -132,7 +137,7 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
   const [selected, select] = useState<{ account: typeof accountId; ticket: string; version?: number; currency?: string | null; payment: AdminTicketPayment } | null>(null);
   const sending = useRef(false);
   const undo = useAccountMutation(async (api, v: { id: string; p: AdminTicketPayment; before: AdminTicket }) => {
-    const result = await api.post<{ ticket: AdminTicket } | null>(`/pos-admin/tickets/${v.id}/payments/${v.p.id}/restore`, {});
+    const result = await api.post<{ ticket: AdminTicket } | null>(`/pos-admin/tickets/${v.id}/payments/${v.p.id}/restore`, { expectedVersion: v.before.version });
     const ticket = result?.ticket;
     const rows = Array.isArray(ticket?.payments) ? ticket.payments.filter(row => row?.id === v.p.id) : [];
     const paid = v.before.paidTotal + v.p.amount;
@@ -200,6 +205,9 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
           {panel?.closingApprovedByName ? translate('Bu iş gününün kasa kapanışı {kisi} tarafından onaylandı; ödeme eklenemez, ödeme silinemez ve kalem kaldırılamaz. Önce kapanışın onayını geri alın.', { kisi: panel.closingApprovedByName }) : translate('Bu iş gününün kasa kapanışı onaylandı; ödeme eklenemez, ödeme silinemez ve kalem kaldırılamaz. Önce kapanışın onayını geri alın.')}
         </Alert>
       )}
+      {stalePayment && <Alert severity="warning" onClose={() => setStalePayment(false)}>
+        {translate('Ödeme doğrulanamadı. Fişi yeniden kontrol edin.')}
+      </Alert>}
       <ErrorAlert error={close.error ?? restore.error ?? (!chosen ? undo.error : null)} />
       {chosen && <ConfirmDialog open
         title={translate('Silinen ödeme geri alınsın mı?')}
@@ -217,7 +225,14 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
           sending.current = true;
           undo.mutate({ id: t.id, p: chosen, before: t }, {
             onSuccess: () => select(null),
-            onError: () => { select(null); void q.refetch(); },
+            onError: (err) => {
+              select(null);
+              if (err instanceof ApiError && err.code === 'TICKET_VERSION') {
+                undo.reset();
+                setStalePayment(true);
+              }
+              void q.refetch();
+            },
             onSettled: () => { sending.current = false; },
           });
         }} />}
@@ -277,9 +292,9 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
               {t.payments.map((p) => {
                 const s = statusOf(p);
                 const badge = PAYMENT_STATUS_TEXT[s] ?? { label: s, status: 'locked' as const };
-                const voidable = open && can.voidPayment && !locked && !p.returnable && (s === 'SUCCESS' || s === 'PENDING');
+                const voidable = Number.isSafeInteger(t.version) && open && can.voidPayment && !locked && !p.returnable && (s === 'SUCCESS' || s === 'PENDING');
                 // Kasası sayılmış ödeme silinmez; para bugünden iade edilir, eski günün kapanışı değişmez.
-                const returnable = open && !!can.returnPayment && !!p.returnable;
+                const returnable = Number.isSafeInteger(t.version) && open && !!can.returnPayment && !!p.returnable;
                 return (
                   <TableRow key={p.id}>
                     <TableCell>
@@ -306,16 +321,17 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
                         <Button size="small" disabled={undo.isPending} aria-label={translate('{name} ödemesini geri al', { name: p.name })}
                           onClick={() => {
                             undo.reset();
+                            setStalePayment(false);
                             select({ account: accountId, ticket: t.id, version: t.version, currency, payment: p });
                           }}>
                           {translate('Geri al')}
                         </Button>
                       ) : returnable ? (
-                        <Button size="small" color="error" onClick={() => setReasonFor({ kind: 'return', ticketId: t.id, paymentId: p.id, label: `${p.name} ${fmtMoney(p.amount, currency)}` })} aria-label={translate('{name} ödemesini iade et', { name: p.name })}>
+                        <Button size="small" color="error" onClick={() => startPaymentChange({ kind: 'return', ticketId: t.id, expectedVersion: t.version!, paymentId: p.id, label: `${p.name} ${fmtMoney(p.amount, currency)}` })} aria-label={translate('{name} ödemesini iade et', { name: p.name })}>
                           {translate('İade et')}
                         </Button>
                       ) : voidable ? (
-                        <Button size="small" color="error" onClick={() => setReasonFor({ kind: 'void', ticketId: t.id, paymentId: p.id, label: `${p.name} ${fmtMoney(p.amount, currency)}` })} aria-label={translate('{name} ödemesini sil', { name: p.name })}>
+                        <Button size="small" color="error" onClick={() => startPaymentChange({ kind: 'void', ticketId: t.id, expectedVersion: t.version!, paymentId: p.id, label: `${p.name} ${fmtMoney(p.amount, currency)}` })} aria-label={translate('{name} ödemesini sil', { name: p.name })}>
                           {translate('Sil')}
                         </Button>
                       ) : (
@@ -512,7 +528,11 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
       )}
 
       {adding && <AddPaymentDrawer ticket={t} branchId={branchId} currency={currency} given={data.paymentMethods} remaining={rest} onClose={() => setAdding(false)} />}
-      {reasonFor && <ReasonDialog target={reasonFor} onClose={() => setReasonFor(null)} />}
+      {reasonFor && <ReasonDialog target={reasonFor} onVersionConflict={() => {
+        setReasonFor(null);
+        setStalePayment(true);
+        void q.refetch();
+      }} onClose={() => setReasonFor(null)} />}
       {changing && <PosLineProductDialog target={changing} currency={currency} onClose={() => setChanging(null)} />}
     </Box>
   );
@@ -614,8 +634,8 @@ function AddPaymentDrawer({ ticket, branchId, currency, given, remaining, onClos
 
 type ReasonTarget =
   | { kind: 'remove'; ticketId: string; lineId: string; label: string; max: number }
-  | { kind: 'void'; ticketId: string; paymentId: string; label: string }
-  | { kind: 'return'; ticketId: string; paymentId: string; label: string }
+  | { kind: 'void'; ticketId: string; expectedVersion: number; paymentId: string; label: string }
+  | { kind: 'return'; ticketId: string; expectedVersion: number; paymentId: string; label: string }
   | { kind: 'reopen'; ticketId: string };
 
 const REASON_COPY: Record<ReasonTarget['kind'], { title: string; action: string; reasons: string[]; hint: string }> = {
@@ -625,7 +645,7 @@ const REASON_COPY: Record<ReasonTarget['kind'], { title: string; action: string;
   reopen: { title: tx('Adisyonu yeniden aç'), action: tx('Yeniden aç'), reasons: [tx('Ödeme düzeltme'), tx('Ürün eklenecek'), tx('Yanlış kapatıldı'), tx('Diğer')], hint: tx('Adisyon açılır; ödemeler kalır. Düzeltmeden sonra yeniden kapatın.') },
 };
 
-function ReasonDialog({ target, onClose }: { target: ReasonTarget; onClose(): void }) {
+function ReasonDialog({ target, onClose, onVersionConflict }: { target: ReasonTarget; onClose(): void; onVersionConflict(): void }) {
   const copy = REASON_COPY[target.kind];
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
@@ -635,7 +655,7 @@ function ReasonDialog({ target, onClose }: { target: ReasonTarget; onClose(): vo
   const approval = useApproval(null);
   const run = useAccountMutation((api, body: Record<string, unknown>): Promise<unknown> => {
     if (target.kind === 'remove') return api.post(`/pos-admin/tickets/${target.ticketId}/lines/${target.lineId}/remove`, body);
-    if (target.kind === 'void' || target.kind === 'return') return approval.run((ok) => api.post<object>(`/pos-admin/tickets/${target.ticketId}/payments/${target.paymentId}/${target.kind}`, { ...body, ...(ok ? { approval: ok } : {}) }), target.label);
+    if (target.kind === 'void' || target.kind === 'return') return approval.run((ok) => api.post<object>(`/pos-admin/tickets/${target.ticketId}/payments/${target.paymentId}/${target.kind}`, { ...body, expectedVersion: target.expectedVersion, ...(ok ? { approval: ok } : {}) }), target.label);
     return api.post(`/pos-admin/tickets/${target.ticketId}/reopen`, body);
   }, POS_ADMIN_TICKET_INVALIDATE);
   const titleId = useId();
@@ -651,7 +671,12 @@ function ReasonDialog({ target, onClose }: { target: ReasonTarget; onClose(): vo
       if (n !== target.max) body.quantity = n;
     }
     setProblem(null);
-    run.mutate(body, { onSuccess: (done) => { if ((target.kind !== 'void' && target.kind !== 'return') || done) onClose(); } });
+    run.mutate(body, {
+      onSuccess: (done) => { if ((target.kind !== 'void' && target.kind !== 'return') || done) onClose(); },
+      onError: (err) => {
+        if ((target.kind === 'void' || target.kind === 'return') && err instanceof ApiError && err.code === 'TICKET_VERSION') onVersionConflict();
+      },
+    });
   };
   return (
     <>
