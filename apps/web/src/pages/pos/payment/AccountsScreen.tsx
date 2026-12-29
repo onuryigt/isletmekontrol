@@ -46,7 +46,7 @@ interface Entry {
   byName?: string | null;
 }
 
-export function AccountsScreen({ api, open, onClose }: { api: PosApi; open: boolean; onClose(): void }) {
+export function AccountsScreen({ api, currency, open, onClose }: { api: PosApi; currency?: string; open: boolean; onClose(): void }) {
   const ds = useDs();
   const ring = useFocusRing();
   const [initial, setInitial] = useState('');
@@ -151,7 +151,7 @@ export function AccountsScreen({ api, open, onClose }: { api: PosApi; open: bool
                           {a.phone ?? '—'}
                         </Typography>
                       </Box>
-                      <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: a.balance < 0 ? ds.crit : ds.ink }}>{fmtMoney(a.balance)}</Typography>
+                      <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: a.balance < 0 ? ds.crit : ds.ink }}>{fmtMoney(a.balance, currency)}</Typography>
                     </ButtonBase>
                   </Box>
                 ))}
@@ -161,7 +161,7 @@ export function AccountsScreen({ api, open, onClose }: { api: PosApi; open: bool
         </Box>
         <Box sx={{ display: { xs: sel ? 'block' : 'none', md: 'block' }, overflow: 'auto', p: 2 }}>
           {error?.blocked ? null : sel ? (
-            <AccountDetail key={sel.id} api={api} account={sel} onChanged={refresh} />
+            <AccountDetail currency={currency} key={sel.id} api={api} account={sel} onChanged={refresh} />
           ) : (
             <Typography color="text.secondary" sx={{ textAlign: 'center', py: 6 }}>
               Bir cari seçin.
@@ -177,13 +177,13 @@ const unknownCollection = 'Tahsilatın sonucu bilinmiyor. Yeniden ödeme almadan
 
 type CollectionNotice = { severity: 'success' | 'warning' | 'info'; message: string };
 
-function previousCollection(net: number, reversed: boolean): CollectionNotice {
+function previousCollection(net: number, reversed: boolean, currency?: string): CollectionNotice {
   return reversed
     ? { severity: 'warning', message: 'Önceki tahsilat geri alınmış.' }
-    : { severity: 'info', message: 'Önceki tahsilat kaydedilmiş. ' + fmtMoney(net) };
+    : { severity: 'info', message: 'Önceki tahsilat kaydedilmiş. ' + fmtMoney(net, currency) };
 }
 
-function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosAccount; onChanged(): void }) {
+function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; currency?: string; account: PosAccount; onChanged(): void }) {
   const ds = useDs();
   const [acc, setAcc] = useState<PosAccount>(() => ({ ...account, qrTopUp: false }));
   const [entries, setEntries] = useState<Entry[] | null>(null);
@@ -214,6 +214,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
 
   const [branchWarning, setBranchWarning] = useState('');
   const branch = useRef<string | undefined>(undefined);
+  const drawer = useRef<string | null | undefined>(undefined);
   const load = useCallback(async (reason?: string) => {
     let checking = false;
     const request = ++generation.current;
@@ -242,6 +243,14 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
       setAcc(a);
       setEntries(listOf<Entry>(r, 'entries', 'movements'));
       branch.current = r.branchId;
+      // Yanıt gecikirken kasa kapanmış olabilir. Aynı istek numarasını
+      // koru ama önceki kasanın tutarını, indirimini ve notunu taşıma.
+      const session = r.acceptsSessionId ? r.drawerSessionId ?? null : null;
+      const changed = drawer.current !== undefined && drawer.current !== session;
+      if (changed) {
+        resetForm();
+        setMethod('CASH');
+      }
       const id = pendingCollection(account.id, branch.current);
       checking = !!id;
       if (id) {
@@ -252,10 +261,12 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
           clearCollection(account.id, id, r.branchId);
           resetForm();
           setError(null);
-          setNotice(previousCollection(result.net, !!result.reversed));
+          setNotice(previousCollection(result.net, !!result.reversed, currency));
         } else {
           setRetryId(id);
-          setError(reason || 'Kayıt bulunamadı. Aynı tahsilatı aynı işlem numarasıyla yeniden deneyebilirsiniz.');
+          setError(changed
+            ? 'Kasa oturumu değişti. Önceki tahsilat bulunamadı. Parayı tekrar almadan önce kasa hareketlerini kontrol edin.'
+            : reason || 'Kayıt bulunamadı. Aynı tahsilatı aynı işlem numarasıyla yeniden deneyebilirsiniz.');
         }
       }
       checking = false;
@@ -265,6 +276,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
         if (open.totals.balance !== a.balance || !Array.isArray(open.items)) throw new CollectionChanged();
         setSheet(open);
       }
+      drawer.current = session;
       setFlags({ ...r, revision });
     } catch (err) {
       if (generation.current !== request) return;
@@ -273,7 +285,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
       setUnresolved(true);
       setEntries([]);
     }
-  }, [api, account.id]);
+  }, [api, account.id, currency]);
   useEffect(() => {
     void load();
     return () => { generation.current++; };
@@ -316,15 +328,15 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
       if (!active()) return;
       const reversed = !!(result?.entry?.reversed || result?.entry?.reversal);
       setNotice(reversed || result?.duplicate
-        ? previousCollection(net, reversed)
-        : { severity: 'success', message: `${fmtMoney(net)} tahsil edildi.` });
+        ? previousCollection(net, reversed, currency)
+        : { severity: 'success', message: `${fmtMoney(net, currency)} tahsil edildi.` });
       resetForm();
       await load();
       onChanged();
     } catch (err) {
       if (!active()) return;
       const code = errorCode(err);
-      if (err instanceof CollectionChanged || code === 'ACCOUNT_BALANCE_CHANGED' || code === 'ACCOUNT_TICKET_CHANGED' || code === 'ACCOUNT_TICKET_SETTLED') resetForm();
+      if (err instanceof CollectionChanged || code === 'POS_DRAWER_SESSION_CHANGED' || code === 'ACCOUNT_BALANCE_CHANGED' || code === 'ACCOUNT_TICKET_CHANGED' || code === 'ACCOUNT_TICKET_SETTLED') resetForm();
       const reason = collectionRejected(err) || err instanceof CollectionChanged ? err.message : undefined;
       setError(reason || (flags.acceptsRequestId ? unknownCollection : payErrorText(err)));
       // Yeniden okunduğunda seçilen borç kapanmış olabilir. Tutarı başka satıra taşıma.
@@ -356,7 +368,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
       if (generation.current !== request) return;
       if (!Number.isSafeInteger(result?.matched) || result.matched < 0) throw new Error();
       setNotice({ severity: result.matched ? 'success' : 'info',
-        message: translate('Borçla eşleştirildi') + ' · ' + fmtMoney(result.matched) });
+        message: translate('Borçla eşleştirildi') + ' · ' + fmtMoney(result.matched, currency) });
     } catch (err) {
       if (generation.current !== request) return;
       setError(collectionRejected(err) || err instanceof CollectionChanged ? err.message
@@ -378,7 +390,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
     </Stack>;
   }
 
-  const lim = limitText(acc);
+  const lim = limitText(acc, currency);
   return (
     <Stack spacing={2} sx={{ maxWidth: 760 }}>
       <Box>
@@ -389,14 +401,14 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
       </Box>
       <Stack direction="row" spacing={2} alignItems="baseline" sx={{ flexWrap: 'wrap' }}>
         <Typography sx={{ ...displayNumberSx, fontSize: 36, color: acc.balance < 0 ? ds.crit : ds.ink }} aria-label="Bakiye">
-          {fmtMoney(acc.balance)}
+          {fmtMoney(acc.balance, currency)}
         </Typography>
         <Chip label={lim.text} />
       </Stack>
       <Box component="form" onSubmit={(e) => { e.preventDefault(); void collect(); }} sx={{ containerType: 'inline-size', p: 1.5, borderRadius: '12px', bgcolor: ds.surface, border: `1px solid ${ds.line}` }}>
         <Typography sx={{ fontWeight: 700, mb: 1 }}>Tahsilat al</Typography>
         {canMatch && <Alert severity="info" sx={{ mb: 1 }}>
-          {translate('Önceden ödenen tutar')} · {fmtMoney(credit)}
+          {translate('Önceden ödenen tutar')} · {fmtMoney(credit, currency)}
           <Typography variant="body2">{translate('Eşleştirme bakiyeyi değiştirmez. Yeni ödeme alınmaz.')}</Typography>
           <Button type="button" disabled={busy || selection?.length === 0} onClick={() => void match()} sx={{ minHeight: 44 }}>
             {selection ? translate('Seçilen borçlarla eşleştir') : translate('En eskiden başlayarak eşleştir')}
@@ -419,12 +431,12 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
                     control={<Checkbox checked={order >= 0} disabled={busy || (row.due <= 0 && !canMatch) || (order < 0 && selection.length >= 200)}
                       onChange={(_, on) => selectTickets(on ? [...selection, row.id] : selection.filter(id => id !== row.id))} />}
                     label={[order >= 0 ? (order + 1) + '.' : '', label, row.at && new Date(row.at).toLocaleDateString(),
-                      row.remaining > row.due ? fmtMoney(row.remaining) + ' → ' + fmtMoney(row.due) : fmtMoney(row.due),
-                      order >= 0 && !selectionInvalid && part < row.due ? '→ ' + fmtMoney(part) : ''].filter(Boolean).join(' ')} />;
+                      row.remaining > row.due ? fmtMoney(row.remaining, currency) + ' → ' + fmtMoney(row.due, currency) : fmtMoney(row.due, currency),
+                      order >= 0 && !selectionInvalid && part < row.due ? '→ ' + fmtMoney(part, currency) : ''].filter(Boolean).join(' ')} />;
                 })}
               </Box>
               <Typography role="status" variant="body2">
-                {translate('Seçim sırasına göre tahsil edilir.')} {selection.length}/200 · {fmtMoney(Math.min(debt, selectedDue))}
+                {translate('Seçim sırasına göre tahsil edilir.')} {selection.length}/200 · {fmtMoney(Math.min(debt, selectedDue), currency)}
               </Typography>
             </>}
           </Stack>
@@ -436,7 +448,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
           },
         }}>
           <RegisterTextField label="Tutar" disabled={busy} value={amount} onValue={v => { setAmount(v); setAdvanceApproved(false); }} mode="decimal" error={!!amount && value === null} />
-          {acc.canDiscount && <RegisterTextField label="İndirim (TL)" disabled={busy} value={discount} onValue={v => { setDiscount(v); setAdvanceApproved(false); }} error={!!discount && invalid} mode="decimal" />}
+          {acc.canDiscount && <RegisterTextField label={currency && currency !== 'TRY' ? `İndirim (${currency})` : 'İndirim (TL)'} disabled={busy} value={discount} onValue={v => { setDiscount(v); setAdvanceApproved(false); }} error={!!discount && invalid} mode="decimal" />}
           <TextField select label="Yöntem" disabled={busy} value={method} onChange={(e) => setMethod(e.target.value)}>
             {COLLECT_METHODS.map((m) => (
               <MenuItem key={m.value} value={m.value}>
@@ -460,12 +472,12 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
         {flags && selection === null && !invalid && advance > 0 && (
           <FormControlLabel
             control={<Checkbox checked={advanceApproved} disabled={busy} onChange={(_, checked) => setAdvanceApproved(checked)} />}
-            label={fmtMoney(advance) + ' avans olarak kaydedilsin'}
+            label={fmtMoney(advance, currency) + ' avans olarak kaydedilsin'}
           />
         )}
         {unresolved && <Button onClick={() => { setError(null); void load(); }}>Sonucu kontrol et</Button>}
         {!!discount && !selectionInvalid && <Typography sx={{ mt: 1 }} color={invalid ? 'error' : undefined}>
-          {invalid ? 'İndirim tutardan küçük olmalı ve brüt tutar borcu aşmamalı.' : 'Net tahsilat ' + fmtMoney(net) + ' · Son bakiye ' + fmtMoney(acc.balance + (value ?? 0))}
+          {invalid ? 'İndirim tutardan küçük olmalı ve brüt tutar borcu aşmamalı.' : 'Net tahsilat ' + fmtMoney(net, currency) + ' · Son bakiye ' + fmtMoney(acc.balance + (value ?? 0), currency)}
         </Typography>}
         {notice && (
           <Alert severity={notice.severity} sx={{ mt: 1 }}>
@@ -478,7 +490,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
           </Alert>
         )}
       </Box>
-      {acc.qrTopUp && <TopUp api={api} accountId={account.id} options={acc.topUpOptions} disabled={!flags || busy} />}
+      {acc.qrTopUp && <TopUp currency={currency} api={api} accountId={account.id} options={acc.topUpOptions} disabled={!flags || busy} />}
       <Box>
         <Typography sx={{ fontWeight: 700, mb: 1 }}>Hareketler</Typography>
         {!entries ? (
@@ -502,7 +514,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
                     {e.byName ? ` · ${e.byName}` : ''}
                   </Typography>
                 </Box>
-                <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: e.amount < 0 ? ds.crit : ds.good }}>{fmtMoney(e.amount)}</Typography>
+                <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: e.amount < 0 ? ds.crit : ds.good }}>{fmtMoney(e.amount, currency)}</Typography>
               </Stack>
             ))}
           </Box>
@@ -516,7 +528,8 @@ const validTopUp = (n: number | null | undefined): n is number =>
   n != null && Number.isSafeInteger(n) && n > 0 && n <= 1_000_000_000;
 const topUpText = (cents: number) => (cents / 100).toFixed(2).replace(/\.00$/, '').replace('.', ',');
 
-function TopUp({ api, accountId, options, disabled }: {
+function TopUp({ api, currency, accountId, options, disabled }: {
+  currency?: string;
   api: PosApi; accountId: string; options: PosAccount['topUpOptions']; disabled: boolean;
 }) {
   // Yalnız eski sunucu alanı hiç göndermediğinde önceki kısayolları koru.
@@ -569,13 +582,13 @@ function TopUp({ api, accountId, options, disabled }: {
     <Alert severity="info">Ödeme bağlantısı kurulmadı. Bu QR bakiyeyi değiştirmez.</Alert>
     {request ? <>
       {request.status === 'PENDING' && <Box component="img" src={request.qr} alt="Yükleme QR kodu" sx={{ width: 190 }} />}
-      <Typography role="status">{fmtMoney(request.amount)} · {request.status === 'PENDING' ? 'Ödeme bekleniyor' : request.status === 'EXPIRED' ? 'Süre doldu' : 'İşlem sonlandı'}</Typography>
+      <Typography role="status">{fmtMoney(request.amount, currency)} · {request.status === 'PENDING' ? 'Ödeme bekleniyor' : request.status === 'EXPIRED' ? 'Süre doldu' : 'İşlem sonlandı'}</Typography>
       <Button onClick={() => { setRequest(undefined); setText(undefined); setError(''); }}>Yeni talep</Button>
     </> : <>
       {amounts.length > 0 && <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
         {amounts.map(n => <Button key={n} disabled={disabled || busy} sx={{ minHeight: 44 }}
           aria-pressed={amount === n} variant={amount === n ? 'contained' : 'outlined'}
-          onClick={() => setText(topUpText(n))}>{topUpText(n)} TL</Button>)}
+          onClick={() => setText(topUpText(n))}>{topUpText(n)} {currency && currency !== 'TRY' ? currency : 'TL'}</Button>)}
       </Stack>}
       <RegisterTextField label="Yükleme tutarı" mode="decimal" disabled={disabled || busy}
         error={!!text && !validTopUp(amount)} value={text} onValue={v => setText(v)} />

@@ -35,11 +35,11 @@ export interface PosAccount {
 }
 
 /** "Limit ₺500 · kalan ₺320", "Veresiye kapalı", "Limitsiz". */
-export function limitText(a: PosAccount): { text: string; tone: 'ok' | 'warn' | 'crit' } {
-  if (a.allowNegative === false) return { text: a.balance > 0 ? `Ön ödemeli · ${fmtMoney(a.balance)}` : 'Veresiye kapalı', tone: a.balance > 0 ? 'ok' : 'crit' };
+export function limitText(a: PosAccount, currency?: string): { text: string; tone: 'ok' | 'warn' | 'crit' } {
+  if (a.allowNegative === false) return { text: a.balance > 0 ? `Ön ödemeli · ${fmtMoney(a.balance, currency)}` : 'Veresiye kapalı', tone: a.balance > 0 ? 'ok' : 'crit' };
   if (typeof a.creditLimit === 'number') {
     const left = typeof a.remainingLimit === 'number' ? a.remainingLimit : a.balance + a.creditLimit;
-    return { text: `Limit ${fmtMoney(a.creditLimit)} · kalan ${fmtMoney(Math.max(0, left))}`, tone: left <= 0 ? 'crit' : left < a.creditLimit * 0.2 ? 'warn' : 'ok' };
+    return { text: `Limit ${fmtMoney(a.creditLimit, currency)} · kalan ${fmtMoney(Math.max(0, left), currency)}`, tone: left <= 0 ? 'crit' : left < a.creditLimit * 0.2 ? 'warn' : 'ok' };
   }
   return { text: 'Limitsiz', tone: 'ok' };
 }
@@ -47,6 +47,7 @@ export function limitText(a: PosAccount): { text: string; tone: 'ok' | 'warn' | 
 export function AccountPicker({
   api,
   amount,
+  currency,
   onPick,
   onCorporate,
   ticketId,
@@ -54,6 +55,7 @@ export function AccountPicker({
 }: {
   api: PosApi;
   amount: number;
+  currency?: string;
   /** Anlaşmalı şirket çalışanı kodu alanı; verilmezse alan görünmez. */
   onCorporate?(r: CorporateLookup, code: string, payAmount: number, override: boolean): Promise<void>;
   ticketId?: string | null;
@@ -117,7 +119,7 @@ export function AccountPicker({
   return (
     <Dialog open onClose={busy ? undefined : onClose} aria-labelledby={titleId} fullWidth maxWidth="sm">
       <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700 }}>
-        Cariye yaz · {fmtMoney(amount)}
+        Cariye yaz · {fmtMoney(amount, currency)}
       </DialogTitle>
       <DialogContent>
         <Stack direction="row" spacing={1} sx={{ mb: 1.5, mt: 0.5 }}>
@@ -126,7 +128,7 @@ export function AccountPicker({
             Yeni cari
           </Button>
         </Stack>
-        {onCorporate && <CorporateCode api={api} ticketId={ticketId} amount={amount} disabled={!!busy} onPay={onCorporate} />}
+        {onCorporate && <CorporateCode currency={currency} api={api} ticketId={ticketId} amount={amount} disabled={!!busy} onPay={onCorporate} />}
         {creating && <NewAccount api={api} onCreated={(acc) => {
           setCreating(false);
           setRows((r) => [acc, ...(r ?? [])]);
@@ -162,13 +164,13 @@ export function AccountPicker({
         ) : (
           <Box component="ul" aria-label="Cariler" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 0.75 }}>
             {rows.map((a) => {
-              const lim = limitText(a);
+              const lim = limitText(a, currency);
               return (
                 <Box component="li" key={a.id}>
                   <ButtonBase
                     onClick={() => { setError(null); setSelection({ account: a, override: false }); }}
                     disabled={!!busy}
-                    aria-label={`${a.name}, bakiye ${fmtMoney(a.balance)}, ${lim.text}`}
+                    aria-label={`${a.name}, bakiye ${fmtMoney(a.balance, currency)}, ${lim.text}`}
                     sx={{ width: '100%', minHeight: 56, px: 1.5, py: 1, gap: 1, justifyContent: 'flex-start', textAlign: 'left', border: `1px solid ${ds.line}`, borderRadius: '12px', ...ring }}
                   >
                     <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -180,7 +182,7 @@ export function AccountPicker({
                       </Typography>
                     </Box>
                     <Stack alignItems="flex-end" spacing={0.5}>
-                      <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: a.balance < 0 ? ds.crit : ds.ink }}>{fmtMoney(a.balance)}</Typography>
+                      <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: a.balance < 0 ? ds.crit : ds.ink }}>{fmtMoney(a.balance, currency)}</Typography>
                       <Chip
                         size="small"
                         label={lim.text}
@@ -207,7 +209,7 @@ export function AccountPicker({
           <Stack spacing={1}>
             <Typography variant="h6" sx={{ overflowWrap: 'anywhere' }}>{selection.account.name}</Typography>
             {selection.account.phone && <Typography>{selection.account.phone}</Typography>}
-            <Typography variant="h5" fontWeight={700}>{fmtMoney(amount)}</Typography>
+            <Typography variant="h5" fontWeight={700}>{fmtMoney(amount, currency)}</Typography>
             <Typography>Bu tutar müşterinin hesabına borç olarak yazılacak. Nakit veya kart tahsilatı yapılmayacak.</Typography>
             {selection.override && <Alert severity="warning">Cari limit aşılıyor. Yetkili onayı gerekiyor.</Alert>}
           </Stack>
