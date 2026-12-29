@@ -44,6 +44,7 @@ export interface State {
   unmatched?: { id: string; number: number; reason?: string }[];
   id: string; session: { id: string; opening: number; cashierId: string; cashier: string; previousCarryOver?: number | null; openingDifference?: number | null; overdue?: boolean; openedMinutes?: number } | null;
   closed: boolean; day: string; timezone: string; from: string; to: string; suggested: number | null;
+  expectedCash?: number;
   cashLimit?: { over: boolean; cash?: number };
   canReport: boolean; canOpenDrawer: boolean; canApprove: boolean; people: Choice[]; terminals: Choice[];
   reportTicketStates?: import('./reportTicketState').ReportTicketState[];

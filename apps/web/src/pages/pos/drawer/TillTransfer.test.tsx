@@ -171,3 +171,20 @@ it('aktarımı iki yönde de kaynak ve hedefle gösterir, sıradan ya da eksik h
   expect(screen.getAllByText('Paket')).toHaveLength(2);
   expect(screen.getAllByText('Salon')[0].parentElement).toHaveTextContent('Salon → Paket');
 });
+
+it.each([
+  [true, 22000, undefined, '220,00'],
+  [true, 0, 50000, '0,00'],
+  [true, 22001, 10000, null],
+  [false, 22000, undefined, null],
+  [false, 0, 10000, null],
+] as const)('güncel nakit önceliklidir: rapor %s, nakit %s, eski alan %s', async (canReport, expectedCash, cash, shown) => {
+  const { state, mount, post } = scene();
+  Object.assign(state, { canReport, expectedCash, ...(cash === undefined ? {} : { cashLimit: { over: false, cash } }) });
+  mount();
+  expect(await choose()).toBeEnabled();
+  const warning = screen.queryByText(/Beklenen nakit/);
+  if (shown === null) expect(warning).toBeNull();
+  else expect(warning).toHaveTextContent('Beklenen nakit ₺' + shown);
+  expect(post).not.toHaveBeenCalled();
+});

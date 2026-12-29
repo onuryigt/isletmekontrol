@@ -221,7 +221,7 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
   const amountLabel = (label: string) => unit ? `${label} (${unit})` : label;
   const targets = transferChoices(state);
   const target = targets.find(d => d.session === destination);
-  const expectedCash = state?.canReport === true ? state.cashLimit?.cash : undefined;
+  const expectedCash = state?.canReport === true ? (state.expectedCash ?? state.cashLimit?.cash) : undefined;
   const transferSum = transferAmount(values.movement ?? '');
   const money = (amount: number) => fmtMoney(amount, currency);
   const input = (key: string, label: string) => <TextField key={key} label={label} size="small" value={values[key] ?? ''}
