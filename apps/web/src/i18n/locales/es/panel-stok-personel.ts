@@ -621,6 +621,7 @@ const dict: Dictionary = {
   'Bu rolde açık izin yok.': 'Este rol no tiene permisos activos.',
   'Bu rolün izinleri sizinkinden geniş; daha yetkili bir yönetici değiştirebilir.': 'Este rol tiene permisos más amplios que los suyos; puede cambiarlo un responsable con más acceso.',
   'Bu satır hatalı': 'Esta línea es incorrecta',
+  'Bu satışın belgesi düzenlendi. Başka alıcı için yeni belge düzenlenemez.': 'El documento de esta venta ya se emitió. No se puede emitir otro para otro destinatario.',
   'Bu sebep için fotoğraf ya da belge ekleyin; dosya olmadan itiraz kabul edilemez.': 'Añada una foto o un documento para este motivo; sin archivo no se puede aceptar la disputa.',
   'Bu sebep için fotoğraf ya da belge gerekir. İtirazı kaydettikten sonra ayrıntısından dosya ekleyin; dosya olmadan kabul edilemez.': 'Este motivo requiere una foto o un documento. Guarde la disputa y añada el archivo desde su detalle; sin él no se puede aceptar.',
   'Bu sebep için kanıt dosyası gerekir. Şube dosyayı ekleyene kadar itiraz kabul edilemez.': 'Este motivo requiere una prueba. No se puede aceptar la disputa hasta que la sucursal añada el archivo.',

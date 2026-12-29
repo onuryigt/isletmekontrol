@@ -621,6 +621,7 @@ const dict: Dictionary = {
   'Bu rolde açık izin yok.': 'В этой роли нет включённых прав.',
   'Bu rolün izinleri sizinkinden geniş; daha yetkili bir yönetici değiştirebilir.': 'Права этой роли шире ваших; изменить её может руководитель с большими правами.',
   'Bu satır hatalı': 'Эта строка неверна',
+  'Bu satışın belgesi düzenlendi. Başka alıcı için yeni belge düzenlenemez.': 'Документ по этой продаже оформлен. Оформить новый на другого получателя нельзя.',
   'Bu sebep için fotoğraf ya da belge ekleyin; dosya olmadan itiraz kabul edilemez.': 'Для этой причины добавьте фото или документ; без файла спор принять нельзя.',
   'Bu sebep için fotoğraf ya da belge gerekir. İtirazı kaydettikten sonra ayrıntısından dosya ekleyin; dosya olmadan kabul edilemez.': 'Для этой причины нужны фото или документ. Сохраните спор и добавьте файл в его подробностях; без файла принять его нельзя.',
   'Bu sebep için kanıt dosyası gerekir. Şube dosyayı ekleyene kadar itiraz kabul edilemez.': 'Для этой причины нужно подтверждение. Спор нельзя принять, пока филиал не добавит файл.',
