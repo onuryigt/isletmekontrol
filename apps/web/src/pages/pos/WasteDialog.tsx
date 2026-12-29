@@ -20,7 +20,7 @@ import { classifyPosError, newOpId, type PosApi, type LooseRefundBody, type Loos
 import { useLanguage } from './terminalLanguage';
 
 type Row = WasteBody['items'][number];
-type Saved = { receipts: (WasteReceipt & { currency?: string })[]; pendingCurrency?: string; pending?: WasteBody | LooseRefundBody; undo?: { ticketId: string; clientOpId: string } };
+type Saved = { closingOpId?: string; receipts: (WasteReceipt & { currency?: string })[]; pendingCurrency?: string; pending?: WasteBody | LooseRefundBody; undo?: { ticketId: string; clientOpId: string } };
 type Props = { refund?: boolean; onSearch?(): void; scope: string; api: PosApi; settings: PosSettingsValues; online: boolean; onFatal?(err: unknown): boolean; onClose(): void };
 
 // Oturum veya ağ hatası, önceki yazmanın sunucuya ulaşmadığı anlamına gelmez.
@@ -69,6 +69,7 @@ function restore(key: string, refund: boolean): Saved | null {
       typeof data.undo.clientOpId !== 'string' || !data.undo.clientOpId.trim() ||
       !data.receipts.some(r => r.ticketId === data.undo?.ticketId && validWaste(r)))) return null;
   const pending = data.pending;
+  if (data.closingOpId !== undefined && (!pending || data.closingOpId !== pending.clientOpId)) return null;
   if (pending !== undefined) {
     if (!validBody(pending, refund)) return null;
     if (pending.expectedCurrency !== undefined && data.pendingCurrency !== undefined &&
@@ -196,6 +197,8 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
     notify('');
     const invalid = refund ? unverified : wasteError;
     try {
+      // Vazgeçme isteği yoldayken ekran kapanabilir. Sonucu bilinmeden yeni kayıt başlatma.
+      if (close && !persist({ ...saved, closingOpId: pending.clientOpId })) return;
       const status = close ? await api.closeLooseOp(pending.clientOpId) : await api.opStatus(pending.clientOpId);
       if (!active.current) return;
       if (status.clientOpId !== pending.clientOpId || status.hidden) { fail(invalid); return; }
@@ -256,7 +259,7 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
   }
   async function send(body: WasteBody | LooseRefundBody, pin?: { membershipId: string; pin: string }) {
     if (!validBody(body, refund)) { fail(storageError); return; }
-    if (!active.current || !online || !saved || sending.current || saved.undo) return;
+    if (!active.current || !online || !saved || sending.current || saved.undo || saved.closingOpId) return;
     sending.current = true;
     setBusy(true);
     fail('');
@@ -424,12 +427,13 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
           ? <Button onClick={() => { fail(''); refresh(n => n + 1); }}>{t('Yeniden dene', 'Retry')}</Button>
           : <Typography>{t('Yükleniyor…', 'Loading…')}</Typography>)}
         {saved?.pending && !approval && !busy && <Alert severity="warning">
-          {refund ? t('İade sonucu belirsiz. Para vermeyin. Yeniden gönderirseniz kayıt yoksa iade tamamlanır.', 'Refund unconfirmed. Do not pay out. Retrying completes any missing refund.') : t('Önce zayi kaydını sorgulayın. Yeniden gönderirseniz kayıt yoksa ürün stoktan düşer.', 'Check the waste record first. Retrying deducts stock if no record exists.')}
+          {saved.closingOpId ? t('Vazgeçme sonucu belirsiz. Para vermeyin. Kaydı sorgulayın.', 'Cancellation unconfirmed. Do not pay out. Check the record.')
+            : refund ? t('İade sonucu belirsiz. Para vermeyin. Yeniden gönderirseniz kayıt yoksa iade tamamlanır.', 'Refund unconfirmed. Do not pay out. Retrying completes any missing refund.') : t('Önce zayi kaydını sorgulayın. Yeniden gönderirseniz kayıt yoksa ürün stoktan düşer.', 'Check the waste record first. Retrying deducts stock if no record exists.')}
           {pendingRefund && <Typography fontWeight={600}>
             {recorded(pendingRefund.amount, pendingCurrency)} · {data?.menu.paymentMethods.find(m => m.id === pendingRefund.methodId)?.name ?? t('Önceki yöntem', 'Previous method')}
             {' · '}{pendingRefund.restock ? t('Stoğa dönecek', 'Return to stock') : t('Stoğa dönmeyecek', 'Do not restock')}
           </Typography>}
-          {!pendingCurrency && <Typography>{t('Eski kaydın para birimi bilinmiyor. Yeniden göndermeden önce raporu kontrol edin.', 'Previous currency unknown. Check the report before retrying.')}</Typography>}
+          {!saved.closingOpId && !pendingCurrency && <Typography>{t('Eski kaydın para birimi bilinmiyor. Yeniden göndermeden önce raporu kontrol edin.', 'Previous currency unknown. Check the report before retrying.')}</Typography>}
           {pendingRefund && <Button variant="contained" disabled={!online} onClick={() => void checkEntry()}>
             {t('İade kaydını sorgula', 'Check refund record')}
           </Button>}
@@ -440,8 +444,8 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
             <Button disabled={!online} onClick={() => void checkEntry(true)}>
               {t('Kaydedilmediyse vazgeç', 'Cancel if not recorded')}
             </Button>}
-          <Button disabled={!online || !pendingCurrency} onClick={() => void send(saved.pending!)}>{refund
-            ? t('Aynı iadeyi yeniden gönder', 'Retry same refund') : t('Aynı zayiyi yeniden gönder', 'Retry same waste entry')}</Button>
+          {!saved.closingOpId && <Button disabled={!online || !pendingCurrency} onClick={() => void send(saved.pending!)}>{refund
+            ? t('Aynı iadeyi yeniden gönder', 'Retry same refund') : t('Aynı zayiyi yeniden gönder', 'Retry same waste entry')}</Button>}
         </Alert>}
         {selected.map((r, index) => <Stack key={index} direction="row" alignItems="center" spacing={1}>
           <Typography sx={{ flex: 1 }}>{r.quantity.toLocaleString('tr-TR')}{items.find(i => i.id === r.menuItemId)?.saleUnit === 'KG' ? ' kg' : ''} × {items.find(i => i.id === r.menuItemId)?.name ?? r.menuItemId}

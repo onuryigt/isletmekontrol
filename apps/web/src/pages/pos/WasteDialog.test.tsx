@@ -355,3 +355,43 @@ it.each([{ clientOpId: '' }, { ticketId: 'başka' }])('bozuk geri alma kaydında
   expect(api.undoWaste).not.toHaveBeenCalled();
   expect(sessionStorage.getItem('pos:waste:a')).toBe(raw);
 });
+
+it('vazgeçme yanıtı kaybolunca yeniden açılan ekrandan zayi tekrar yazılamaz', async () => {
+  const { api, view } = setup();
+  api.waste.mockRejectedValueOnce(new TypeError());
+  const first = render(view());
+  await submit();
+  const { clientOpId } = api.waste.mock.calls[0][0];
+  api.opStatus.mockResolvedValue({ clientOpId, applied: false, acceptsClose: true });
+  api.closeLooseOp.mockRejectedValueOnce(new TypeError()).mockResolvedValue({ clientOpId, applied: false, closed: true });
+  fireEvent.click(await screen.findByText('Zayi kaydını sorgula'));
+  fireEvent.click(await screen.findByText('Kaydedilmediyse vazgeç'));
+  await screen.findByText(/Zayi kaydı doğrulanamadı/);
+  first.unmount();
+  render(view());
+  const query = await screen.findByText('Zayi kaydını sorgula');
+  expect(screen.queryByText('Aynı zayiyi yeniden gönder')).toBeNull();
+  fireEvent.click(query);
+  fireEvent.click(await screen.findByText('Kaydedilmediyse vazgeç'));
+  await screen.findByText(/İşlem kaydedilmeden kapatıldı/);
+  expect(api.closeLooseOp).toHaveBeenCalledTimes(2);
+  expect(api.waste).toHaveBeenCalledTimes(1);
+});
+
+it('vazgeçme kararı cihazda saklanamazsa kapatma isteği göndermez', async () => {
+  const { api, view } = setup();
+  api.waste.mockRejectedValueOnce(new TypeError());
+  render(view());
+  await submit();
+  const { clientOpId } = api.waste.mock.calls[0][0];
+  api.opStatus.mockResolvedValue({ clientOpId, applied: false, acceptsClose: true });
+  fireEvent.click(await screen.findByText('Zayi kaydını sorgula'));
+  const cancel = await screen.findByText('Kaydedilmediyse vazgeç');
+  const save = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('storage'); });
+  try {
+    fireEvent.click(cancel);
+    await screen.findByText(/İşlem kaydı korunamıyor/);
+    expect(api.closeLooseOp).not.toHaveBeenCalled();
+    expect(api.waste).toHaveBeenCalledTimes(1);
+  } finally { save.mockRestore(); }
+});

@@ -383,10 +383,24 @@ it.each(['closed', 'late', 'other', 'missing'] as const)('eski iade kimliğini y
   expect(api.closeLooseOp).toHaveBeenCalledWith('op');
   expect(api.looseRefund).not.toHaveBeenCalled();
   if (mode === 'other' || mode === 'missing') {
-    expect(sessionStorage.getItem('pos:loose-refund:a')).toBe(raw);
+    expect(JSON.parse(sessionStorage.getItem('pos:loose-refund:a')!)).toEqual({ ...JSON.parse(raw), closingOpId: 'op' });
+    expect(screen.queryByText('Aynı iadeyi yeniden gönder')).toBeNull();
     await screen.findByText(/İade doğrulanamadı/);
   } else {
     await screen.findByText(mode === 'late' ? /Tekrar ödeme yapmayın.*#42/ : /İşlem kaydedilmeden kapatıldı/);
     expect(JSON.parse(sessionStorage.getItem('pos:loose-refund:a')!)).not.toHaveProperty('pending');
   }
+});
+
+it('vazgeçme yanıtı kaybolunca yeniden iade sunmaz, geç gelen kaydı sorgular', async () => {
+  const { api, status } = lostRefund('USD');
+  api.opStatus.mockResolvedValueOnce({ clientOpId: 'op', applied: false, acceptsClose: true }).mockResolvedValue(status);
+  api.closeLooseOp.mockRejectedValue(new TypeError());
+  fireEvent.click(await screen.findByText('İade kaydını sorgula'));
+  fireEvent.click(await screen.findByText('Kaydedilmediyse vazgeç'));
+  await screen.findByText('İade kaydını sorgula');
+  expect(screen.queryByText('Aynı iadeyi yeniden gönder')).toBeNull();
+  fireEvent.click(await screen.findByText('İade kaydını sorgula'));
+  await screen.findByText(/Tekrar ödeme yapmayın.*#42/);
+  expect(api.looseRefund).not.toHaveBeenCalled();
 });
