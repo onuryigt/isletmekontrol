@@ -160,6 +160,35 @@ describe('kasa uygulamasıyla yazdırma kanalı', () => {
     return { now: () => t, sleep: async (ms: number) => { t += ms; } };
   };
 
+  it.each([0, 1])('Windows fiş aktarım sınırı +%i karakterde eski işi ve çekmeceyi korur', async extra => {
+    const store = new Mem();
+    const now = () => 1_800_000_000_000;
+    const existing = job('old');
+    const drawer = { ...job('drawer'), kind: 'DRAWER' as const };
+    const size = () => JSON.stringify({ now: now(), jobs: [existing, drawer] }).length;
+    existing.printer.name += 'x'.repeat(4_000_000 + extra - size());
+    const old = JSON.stringify([existing]);
+    store.setItem(QUEUE_KEY, old);
+    store.setItem(TILL_KEY, JSON.stringify({ at: now() }));
+    const sleep = vi.fn(async () => {
+      const jobs = JSON.parse(store.getItem(QUEUE_KEY)!);
+      store.setItem(QUEUE_KEY, '[]');
+      if (JSON.stringify({ now: now(), jobs }).length <= 4_000_000) {
+        store.setItem(RESULT_KEY, JSON.stringify({ drawer: { ok: true, at: now() } }));
+      } else throw new Error('Kasa sınırı aşıldı');
+    });
+    const r = await printOnTill([drawer], { store, now, sleep });
+    if (extra) {
+      expect(r.drawer.code).toBe('DRIVER_ERROR');
+      expect(sleep).not.toHaveBeenCalled();
+      expect(store.getItem(QUEUE_KEY) === old).toBe(true);
+      expect(store.getItem(RESULT_KEY)).toBeNull();
+    } else {
+      expect(r.drawer.ok).toBe(true);
+      expect(sleep).toHaveBeenCalledOnce();
+    }
+  });
+
   it.each(['RECEIPT', 'DRAWER'] as const)('geç gelen başarılı %s yanıtıyla aynı işi ikinci kez sıraya koymaz', async kind => {
     const store = new Mem();
     const c = clock();
