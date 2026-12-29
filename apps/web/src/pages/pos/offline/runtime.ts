@@ -1284,6 +1284,7 @@ export class OfflineRuntime {
     const prev = this.lastState;
     this.lastState = s.state;
     if (s.state === 'offline' && prev !== 'offline') {
+      this.resetCashWarning();
       if (!this.log.currentOutage()) this.resetTempIfIdle();
       this.log.beginOutage(s.testMode);
       void this.engine.markOffline();
