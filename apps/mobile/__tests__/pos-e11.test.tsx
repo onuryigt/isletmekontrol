@@ -138,14 +138,14 @@ it('F·M-01/41 · aynı bildirime 3 saniyede bir geçiş, hesaplar bağımsız',
   expect(router().push.mock.calls).toEqual([['/satis-onay?hesap=acc-1&id=r']]);
 });
 
-const ref = { ticketId: 't', number: 7 };
+const ref = { ticketId: 't', number: 7, currency: 'TRY' };
 const sales = {
-  ...dates, revenue: 4000, receipts: 2, perReceipt: 1.5, cost: { amount: 800, missing: 0, untracked: 0 },
+  ...dates, currency: 'TRY', currencies: ['TRY'], currencyTotals: [{ currency: 'TRY', revenue: 4000, receipts: 2 }], revenue: 4000, receipts: 2, perReceipt: 1.5, cost: { amount: 800, missing: 0, untracked: 0 },
   open: [{ ...ref, at: now, name: 'Salon', staff: 'Görevli', total: 4000, unpaid: 200 }],
   losses: ['İptal', 'Zayi', 'İndirim', 'İkram'].map(kind => ({ ...ref, kind, name: 'Ürün', quantity: 1, at: now, staff: 'Görevli', reason: 'Neden', note: 'Not', total: 300 })),
   lossTotals: [], orders: [{ ...ref, channel: 'Paket', createdAt: now, note: 'Kapıya', status: 'READY', total: 4200 }],
   payments: [{ ...ref, name: 'Puan', staffName: 'Görevli', status: 'SUCCESS', kind: 'STAFF_POINTS', amount: 1200, createdAt: now }],
-  breakdowns: { Kanallar: [{ name: 'POS', quantity: 1, total: 4000, percent: 100 }] },
+  breakdowns: { Kanallar: [{ name: 'POS', quantity: 1, total: 4000, percent: 100, currency: 'TRY' }] },
 };
 
 it('F·M-02/07–29,30–33,45–47 · dönem, satış, kayıp, paket, personel alımı ve kart geçmişi', async () => {
@@ -191,4 +191,106 @@ it('E·S-05/05–11 · şubede mola, net süre, eksik çıkış ve gecikme', asy
   await screen.findByText(/Görevli · Net 20 dk/);
   for (const text of [/13:15.*Çıkış —/, /Molada · 5 dk/, /Geç giriş 2 dk/]) expect(screen.getByText(text)).toBeTruthy();
   expect(f.calls.some(c => c.path.includes('/sales'))).toBe(false);
+});
+
+describe('bütün şubelerin toplamı', () => {
+  const two = [...branches, { id: 's2', name: 'Şube B', businessId: 'i', businessName: 'Örnek' }];
+  const row = (branchId: string, branch: string, revenue: number, currency = 'TRY') => ({
+    ...dates, branchId, branch, businessId: 'i', business: 'Örnek', currency, currencies: [currency], revenue, receipts: 2, currencyTotals: [{ currency, revenue, receipts: 2 }],
+  });
+  const total = (over: object) => ({ accountId: 'acc-1', period: 'today', receipts: 4, currency: 'TRY', currencies: ['TRY'], currencyTotals: [], revenue: 500000,
+    branches: [row('s', 'Şube A', 200000), row('s2', 'Şube B', 300000)], ...over });
+  const open = async (reply: unknown, more: object = {}) => {
+    const f = fakeFetch({ ...base, 'GET /me/branches': two, 'GET /pos-admin/mobile/s/sales': sales, 'GET /pos-admin/mobile/s2/sales': sales, ...(reply ? { 'GET /pos-admin/mobile/total': reply } : {}), ...more });
+    await renderWithSession(<PosReport attendance={false} />, f.impl);
+    await fireEvent.press(await screen.findByText('Bütün şubeler'));
+    return f;
+  };
+
+  it('toplam ve şube satırları gelir, satıra dokununca o şube açılır', async () => {
+    const f = await open(total({}));
+    await screen.findByText('Net ciro ₺5.000');
+    expect(screen.getByText('4 fiş · 2 şube')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Dün'));
+    await waitFor(() => expect(f.calls.some(c => c.path.startsWith('/pos-admin/mobile/total') && c.path.includes('period=yesterday'))).toBe(true));
+    await fireEvent.press(await screen.findByLabelText('Şube B, ₺3.000'));
+    await waitFor(() => expect(f.calls.some(c => c.path.startsWith('/pos-admin/mobile/s2/sales'))).toBe(true));
+  });
+
+  it('iki para birimi toplanmaz, ayrı yazılır', async () => {
+    await open(total({ currency: null, revenue: null, currencyTotals: [{ currency: 'EUR', revenue: 20000, receipts: 1 }, { currency: 'TRY', revenue: 150000, receipts: 3 }], branches: [row('s', 'Şube A', 150000), row('s2', 'Şube B', 20000, 'EUR')] }));
+    await screen.findByText('Net ciro 200,00 EUR + ₺1.500');
+    expect(screen.getByLabelText('Şube B, 200,00 EUR')).toBeTruthy();
+  });
+
+  /** Verilen birimdeki şube raporu; ayrıntıya kadar bütün tutarlar o birimde beklenir. */
+  const inUnit = (currency: string) => ({ ...sales, currency, currencies: [currency], revenue: 20000, currencyTotals: [{ currency, revenue: 20000, receipts: 2 }],
+    ...Object.fromEntries((['open', 'losses', 'orders', 'payments'] as const).map(k => [k, sales[k].map(r => ({ ...r, currency }))])),
+    lossTotals: [{ name: 'İptal', quantity: 1, total: 300, percent: 100, currency }], breakdowns: { Kanallar: [{ name: 'POS', quantity: 1, total: 20000, percent: 100, currency }] } });
+  const ticket = (currency?: string) => ({ currency, ticket: { number: 7, total: 4000, paidTotal: 3800, remaining: 200, pendingTotal: 0, serviceChargeTotal: 0, removed: [],
+    lines: [{ id: 'l', name: 'Ürün', quantity: 1, netTotal: 4000, children: [] }], discountTotal: 0, promoTotal: 0, treatTotal: 0,
+    payments: [{ id: 'p', status: 'SUCCESS', name: 'Kart', amount: 3800, createdAt: now, refundedAmount: 100 }] } });
+  const euroRow = total({ branches: [row('s', 'Şube A', 150000), row('s2', 'Şube B', 20000, 'EUR')] });
+
+  it('avrolu şubeye dokununca toplam, listeler ve adisyon ayrıntısı avro yazar', async () => {
+    await open(euroRow, { 'GET /pos-admin/mobile/s2/sales': inUnit('EUR'), 'GET /pos-admin/tickets/t': ticket('EUR') });
+    await fireEvent.press(await screen.findByLabelText('Şube B, 200,00 EUR'));
+    await screen.findByText('Net ciro 200,00 EUR');
+    expect(screen.getByText(/Stok hareketi maliyeti 8,00 EUR/)).toBeTruthy();
+    for (const tab of ['İptal 3,00 EUR', 'Paketler', 'Ödemeler', 'Kanallar', 'Açık adisyonlar']) {
+      await fireEvent.press(screen.getByText(tab));
+      expect(screen.queryAllByText(/ EUR/).length).toBeGreaterThan(1);
+      expect(screen.queryByText(/₺/)).toBeNull();
+    }
+    await fireEvent.press(screen.getByText(/#7 · Salon · 40,00 EUR/));
+    await screen.findByText(/Toplam 40,00 EUR · Ödenen 38,00 EUR/);
+    expect(screen.queryByText(/₺/)).toBeNull();
+  });
+
+  it('karışık birimli şubede birimler toplanmaz, her satır kendi birimindedir', async () => {
+    const parts = [{ currency: 'EUR', revenue: 20000, receipts: 1 }, { currency: 'TRY', revenue: 150000, receipts: 1 }];
+    const mixed = { currency: null, currencies: ['EUR', 'TRY'], revenue: null, currencyTotals: parts };
+    const group = (unit: string, amount: number) => ({ name: 'POS', quantity: 1, total: amount, percent: 100, currency: unit });
+    await open(total({ ...mixed, branches: [row('s', 'Şube A', 1000), { ...row('s2', 'Şube B', 0), ...mixed }] }), { 'GET /pos-admin/mobile/s2/sales': { ...sales, ...mixed, cost: null,
+      breakdowns: { Kanallar: [group('EUR', 20000), group('TRY', 150000)] }, lossTotals: ['EUR', 'TRY'].map(unit => ({ ...group(unit, 500), name: 'İptal' })) } });
+    await fireEvent.press(await screen.findByLabelText('Şube B, 200,00 EUR + ₺1.500'));
+    await screen.findByText('Açık adisyonlar');
+    expect(screen.getByText('Net ciro 200,00 EUR + ₺1.500')).toBeTruthy();
+    expect(screen.getByText('İptal 5,00 EUR + ₺5')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Kanallar'));
+    expect(screen.getByText('POS · 200,00 EUR')).toBeTruthy();
+    expect(screen.getByText('POS · ₺1.500')).toBeTruthy();
+  });
+
+  it('bin liranın üstünde ve eksi tutarda kuruş yuvarlanmaz: toplam, şube, fiş listesi ve ayrıntı', async () => {
+    const detail = ticket('TRY');
+    Object.assign(detail.ticket, { total: 150075, paidTotal: 100050, remaining: 50025 });
+    await open(total({ revenue: 150075, branches: [row('s', 'Şube A', -100025), row('s2', 'Şube B', 250100)] }), {
+      'GET /pos-admin/mobile/s/sales': { ...sales, revenue: -100025, open: [{ ...sales.open[0], total: 150075, unpaid: 100050 }] }, 'GET /pos-admin/tickets/t': detail });
+    await screen.findByText('Net ciro ₺1.500,75');
+    expect(screen.getByLabelText('Şube B, ₺2.501')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Şube A, -₺1.000,25'));
+    await screen.findByText('Net ciro -₺1.000,25');
+    await fireEvent.press(screen.getByText('#7 · Salon · ₺1.500,75'));
+    await screen.findByText('Toplam ₺1.500,75 · Ödenen ₺1.000,50');
+  });
+
+  it('birim gelmezse lira varsayılmaz: satışsız toplam ve eski sunucu yalnız sayı yazar', async () => {
+    const none = { currency: null, currencies: [], revenue: 0, receipts: 0, currencyTotals: [] };
+    const bare = JSON.parse(JSON.stringify(inUnit('EUR'), (k, v) => k.startsWith('currenc') ? undefined : v));
+    await open(total({ ...none, branches: [{ ...row('s', 'Şube A', 0), ...none }, { ...row('s2', 'Şube B', 0), ...none }] }),
+      { 'GET /pos-admin/mobile/s2/sales': bare, 'GET /pos-admin/tickets/t': ticket() });
+    await screen.findByText('Net ciro 0,00');
+    await fireEvent.press(screen.getByLabelText('Şube B, 0,00'));
+    await screen.findByText('Net ciro 200,00');
+    expect(screen.getByText(/Tutarlar birimsiz yazıldı/)).toBeTruthy();
+    await fireEvent.press(screen.getByText(/#7 · Salon · 40,00/));
+    await screen.findByText(/Toplam 40,00 · Ödenen 38,00/);
+    expect(screen.queryByText(/₺|EUR|TRY/)).toBeNull();
+  });
+
+  it('eski sunucuda açıklama yazar', async () => {
+    await open(null);
+    await screen.findByText(/bu sunucuda henüz yok/);
+  });
 });

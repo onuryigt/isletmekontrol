@@ -10,13 +10,18 @@ const names: Record<AllergenCode, string> = {
 const originals = new Map<string, string>(ALLERGENS.map(a => [a.code, a.name]));
 
 // Yalnız ürün kaydındaki bilgiler. Seçeneklerden ya da porsiyon adedinden türetilmez.
-export function productFood(item: Pick<SaleItem, 'allergens' | 'calories'>, t: (tr: string, en: string) => string) {
+export function productFoodData(item: Pick<SaleItem, 'allergens' | 'calories'>, t: (tr: string, en: string) => string) {
   const codes = Array.isArray(item.allergens) ? item.allergens.filter(c => typeof c === 'string' && c.trim()) : [];
   const allergens = [...new Set(codes)].map(code =>
     isAllergenCode(code) ? t(originals.get(code) ?? code, names[code]) : code);
   const kcal = item.calories;
-  return [
-    allergens.length ? t('Alerjenler', 'Allergens') + ' · ' + allergens.join(', ') : '',
-    typeof kcal === 'number' && Number.isFinite(kcal) && kcal >= 0 ? kcal + ' kcal' : '',
-  ].filter(Boolean).join(' · ');
+  return {
+    allergens,
+    calories: typeof kcal === 'number' && Number.isFinite(kcal) && kcal >= 0 ? kcal + ' kcal' : '',
+  };
+}
+
+export function productFood(item: Pick<SaleItem, 'allergens' | 'calories'>, t: (tr: string, en: string) => string) {
+  const { allergens, calories } = productFoodData(item, t);
+  return [allergens.length ? t('Alerjenler', 'Allergens') + ' · ' + allergens.join(', ') : '', calories].filter(Boolean).join(' · ');
 }

@@ -1,5 +1,5 @@
 import { ReasonDialog, type ReasonResult } from '../ReasonDialog';
-import { approvalHint, approvalRequest, errorCode, reasonError } from '../../../lib/posTicketOps';
+import { approvalHint, approvalRequest, errorCode, reasonError, percentText } from '../../../lib/posTicketOps';
 import { useApproval } from './useApproval';
 import { UserError } from '../../../lib/userError';
 import { ApiError } from '../../../api/client';
@@ -28,6 +28,13 @@ type Confirmation = { requireNote: boolean; initialTendered?: number; initialNot
 // Sıfır tutarlı bir servis tanımı hâlâ kaldırma onayı gerektirir.
 function noServiceCharge(ticket: Ticket) {
   return ticket.serviceCharge === null && ticket.serviceChargeTotal === 0;
+}
+
+function serviceApplied(ticket: Ticket | null | undefined, approved: { type: string; value: number }) {
+  const charge = ticket?.serviceCharge;
+  return !!charge && !ticket.serviceChargeRemoved && !charge.guestCountMissing &&
+    charge.type === approved.type && charge.value === approved.value &&
+    Number.isSafeInteger(charge.amount) && charge.amount >= 0 && charge.amount === ticket.serviceChargeTotal;
 }
 
 export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, openDrawer }: {
@@ -130,15 +137,29 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
         if (step.type === 'SERVICE_CHARGE' && (!ops || ops.policy.serviceChargeType === 'NONE' || opened.needsGuestCount)) {
           throw new UserError(t('Servis ücreti ayarlarını kontrol edin.', 'Check service charge settings.'));
         }
+        const service = step.type === 'SERVICE_CHARGE' && step.action === 'APPLY' && ops
+          ? { type: ops.policy.serviceChargeType, value: ops.policy.serviceChargeValue } : null;
+        if (service && (!Number.isSafeInteger(service.value) || service.value <= 0)) {
+          throw new UserError(t('Servis ücreti ayarlarını kontrol edin.', 'Check service charge settings.'));
+        }
+        const fee = !service ? '' : service.type === 'PERCENT' ? percentText(service.value)
+          : service.type === 'PER_GUEST' ? t('Kişi başı ücret', 'Fee per guest') + ' ' + fmtMoney(service.value, currency)
+          : fmtMoney(service.value, currency);
         const text = step.type === 'CONFIRM' ? step.text : step.type === 'DISCOUNT'
           ? t('İndirim uygula', 'Apply discount') + ' · ' + discount?.name
-          : step.action === 'APPLY' ? t('Servis ücretini uygula', 'Apply service charge') : t('Servis ücretini kaldır', 'Remove service charge');
+          : service ? t('Servis ücretini uygula', 'Apply service charge') + ' · ' + fee : t('Servis ücretini kaldır', 'Remove service charge');
         const confirmedDiscount = discount && JSON.stringify(discount);
         const removing = step.type === 'SERVICE_CHARGE' && step.action === 'REMOVE';
-        const accepted = removing || await ask(text);
+        const accepted = removing || await ask(service ? text + ' · ' + t('Kalan', 'Remaining') : text);
         if (disposed) return null;
         setQuestion(undefined);
         if (!accepted || !current() || !latest.current.valid(opened)) return null;
+        if (service) {
+          const policy = latest.current.deps.ops?.policy;
+          if (policy?.serviceChargeType !== service.type || policy.serviceChargeValue !== service.value) {
+            throw new UserError(t('Servis ücreti ayarlarını kontrol edin.', 'Check service charge settings.'));
+          }
+        }
         if (step.type === 'CONFIRM') return opened;
         if (step.type === 'DISCOUNT') {
           // Onay penceresi açıkken yetki veya tanım yenilenmiş olabilir.
@@ -225,7 +246,8 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
         // Önceden uygulanmış indirim yukarıda komut göndermeden döner.
         // Yeni bir indirim veya servis komutu ise adisyon sürümünü ilerletir.
         if (!result || result.id !== opened.id || !Number.isSafeInteger(result.version) || result.version <= opened.version ||
-            (removing && !noServiceCharge(result))) {
+            (removing && !noServiceCharge(result)) ||
+            (service && !serviceApplied(result, service))) {
           throw new UserError(t('Adisyon değişti. Önceki adımları kontrol edin.', 'Ticket changed. Review completed steps.'));
         }
         changed = true;
@@ -235,6 +257,10 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
           if (!shown || !ticketDiscountMatches(shown, discount) || (shown.discounts?.[0] ?? shown.discount)?.amount !== (result.discounts?.[0] ?? result.discount)?.amount) {
             throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
           }
+        }
+        const displayed = latest.current.deps.server;
+        if (service && (!serviceApplied(displayed, service) || displayed?.serviceChargeTotal !== result.serviceChargeTotal)) {
+          throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
         }
         return result;
       },

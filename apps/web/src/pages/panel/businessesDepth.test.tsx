@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import type { Business, Member } from '../../api/types';
-import { ACCOUNT_ID, branch, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, signedInRoutes } from '../../test/fakeApi';
+import { ACCOUNT_ID, branch, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, signedInRoutes } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 import { businessStaff, invoiceReadiness, isValidTckn, isValidVkn, taxNumberProblem } from './businessInsights';
 
@@ -77,73 +77,38 @@ describe('işletmeler ekranı (derinlik)', () => {
 
 describe('işletmenin para birimi', () => {
   const PATCH = `/businesses/${BUSINESS_ID}`;
-  const QUESTION = 'Para birimi değişsin mi?';
 
-  /** Kayıt sonrası liste sunucudaki yeni değeri döndürür. */
-  async function edit(currency = 'TRY', patch?: (req: FakeRequest) => unknown) {
-    let saved = business({ currency });
+  // Sunucu açılmış işletmenin birimini hiçbir yöne değiştirmez (CURRENCY_CLOSED); form da seçenek sunmaz.
+  it.each([
+    ['TRY', 'Türk lirası (TRY)'],
+    ['EUR', 'Euro (EUR)'],
+    ['GBP', 'GBP'],
+  ])('%s işletmesinde birim yalnız okunur ve kayıtta aynı kalır', async (currency, label) => {
     const { api } = renderApp('/panel/isletmeler', {
       ...signedIn,
-      routes: {
-        ...signedInRoutes(ownerAccess()),
-        'GET /businesses': () => [saved],
-        [`PATCH ${PATCH}`]: patch ?? ((req: FakeRequest) => (saved = { ...saved, ...req.body })),
-      },
+      routes: { ...signedInRoutes(ownerAccess()), 'GET /businesses': () => [business({ currency })], [`PATCH ${PATCH}`]: (req: FakeRequest) => business(req.body) },
     });
     await userEvent.click(await screen.findByRole('button', { name: 'Yılmaz Kafe düzenle' }));
     const form = await screen.findByRole('dialog');
-    const choose = async (option: string) => {
-      await userEvent.click(within(form).getByRole('combobox', { name: 'Para birimi' }));
-      await userEvent.click(await screen.findByRole('option', { name: option }));
-    };
-    const save = () => userEvent.click(within(form).getByRole('button', { name: 'Kaydet' }));
-    return { api, form, choose, save };
-  }
-
-  it('değişiklik sonucu söylenmeden kaydedilmez; vazgeçince form ve seçim durur', async () => {
-    const { api, form, choose, save } = await edit();
-    await choose('Euro (EUR)');
-    await save();
-    const question = await screen.findByRole('dialog', { name: QUESTION });
-    expect(question).toHaveTextContent('TRY → EUR. Eski satışlar eski para biriminde kalır. Tutarlar çevrilmez. İki dönemi kapsayan raporlarda tek toplam gösterilmez. Tanımlı döviz kurları kapanır; yeniden girmeniz gerekir.');
-    expect(api.find('PATCH', PATCH)).toHaveLength(0);
-
-    await userEvent.click(within(question).getByRole('button', { name: 'Vazgeç' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: QUESTION })).not.toBeInTheDocument());
-    expect(api.find('PATCH', PATCH)).toHaveLength(0);
-    expect(within(form).getByRole('combobox', { name: 'Para birimi' })).toHaveTextContent('Euro (EUR)');
-  });
-
-  it('onaylanınca bir kez kaydedilir ve kart yeni birimi gösterir', async () => {
-    const { api, choose, save } = await edit();
-    await choose('Euro (EUR)');
-    await save();
-    await userEvent.click(within(await screen.findByRole('dialog', { name: QUESTION })).getByRole('button', { name: 'Kaydet' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(api.find('PATCH', PATCH).map((c) => c.body.currency)).toEqual(['EUR']);
-    expect(await within(screen.getByRole('region', { name: 'Yılmaz Kafe işletmesi' })).findByText('EUR')).toBeInTheDocument();
-  });
-
-  it('onaydan sonra kayıt başarısızsa pencere hatayla açık kalır', async () => {
-    const { api, form, choose, save } = await edit('TRY', () => reply(400, { message: 'Para birimi değiştirilemedi.' }));
-    await choose('Euro (EUR)');
-    await save();
-    await userEvent.click(within(await screen.findByRole('dialog', { name: QUESTION })).getByRole('button', { name: 'Kaydet' }));
-    expect(await within(form).findByText('Para birimi değiştirilemedi.')).toBeInTheDocument();
-    expect(within(form).getByRole('combobox', { name: 'Para birimi' })).toHaveTextContent('Euro (EUR)');
-    expect(api.find('PATCH', PATCH)).toHaveLength(1);
-  });
-
-  it('listede olmayan kayıtlı kod korunur; birim değişmediyse soru sorulmaz', async () => {
-    const { api, form, choose, save } = await edit('GBP');
-    const currency = within(form).getByRole('combobox', { name: 'Para birimi' });
-    expect(currency).toHaveTextContent('GBP');
-    // Başka birime geçip geri dönmek de değişiklik sayılmaz.
-    await choose('ABD doları (USD)');
-    await choose('GBP');
-    await save();
+    const field = within(form).getByRole('textbox', { name: 'Para birimi' });
+    expect(field).toHaveValue(label);
+    expect(field).toHaveAttribute('readonly');
+    await userEvent.click(within(form).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('PATCH', PATCH)).toHaveLength(1));
-    expect(api.find('PATCH', PATCH)[0].body.currency).toBe('GBP');
-    expect(screen.queryByRole('dialog', { name: QUESTION })).not.toBeInTheDocument();
+    expect(api.find('PATCH', PATCH)[0].body.currency).toBe(currency);
+  });
+
+  it('yeni işletme lirayla açılır, başka birim seçilemez', async () => {
+    const { api } = renderApp('/panel/isletmeler', {
+      ...signedIn,
+      routes: { ...signedInRoutes(ownerAccess()), 'GET /businesses': () => [business()], 'POST /businesses': (req: FakeRequest) => business(req.body) },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: /Yeni işletme|İşletme ekle/ }));
+    const form = await screen.findByRole('dialog');
+    expect(within(form).getByRole('textbox', { name: 'Para birimi' })).toHaveValue('Türk lirası (TRY)');
+    await userEvent.type(within(form).getByRole('textbox', { name: 'İşletme adı' }), 'Yeni Kafe');
+    await userEvent.click(within(form).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/businesses')).toHaveLength(1));
+    expect(api.find('POST', '/businesses')[0].body.currency).toBe('TRY');
   });
 });

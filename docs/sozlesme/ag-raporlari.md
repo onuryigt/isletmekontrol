@@ -112,6 +112,12 @@ Her satırda `archived: true|false` gelir; `true` ise "Arşivde" etiketi göster
 - `currency` `null` ve `currencies` boşsa o dönemde satış yoktur (`revenue` 0). Birden çok birim varsa `revenue` `null` gelir; `currencyTotals` gösterilir.
 - Yanıt saklanmaz (`Cache-Control: no-store`).
 
+Tek şube, `GET /pos-admin/mobile/:id/sales`:
+
+- `currency`, `currencies`, `currencyTotals` ve `revenue` yukarıdaki gibidir; tek fark, dönemde satış yoksa `currency` işletmenin birimidir. `open`, `losses`, `orders`, `payments`, `lossTotals` ve `breakdowns` satırlarında `currency` gelir: satışı yazılmış adisyonda satışın kayıtlı birimi, öbüründe işletmenin bugünkü birimi. Aynı ad iki birimdeyse iki satırdır, `percent` kendi birimi içindedir.
+- `cost` işletmenin bugünkü birimindedir; dönemde başka birimli satış varsa `null` gelir.
+- `GET /pos-admin/tickets/:id` yanıtında `currency` hep vardır. Alanların gelmediği eski sunucuda tutar birimsiz yazılır, lira varsayılmaz.
+
 ## Hatalar
 
 | Durum | Yanıt |

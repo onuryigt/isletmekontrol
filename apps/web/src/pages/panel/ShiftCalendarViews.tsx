@@ -816,7 +816,7 @@ export function ShiftDayView({
               </Box>
             </Box>
           </Card>
-          <TableContainer component={Card} variant="outlined">
+          <TableContainer component={Card} variant="outlined" sx={{ position: 'relative' /* gizli başlık metni sayfayı genişletmesin */ }}>
             <Table size="small" aria-label={translate('Günün vardiyaları')}>
               <TableHead>
                 <TableRow>

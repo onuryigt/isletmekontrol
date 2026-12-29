@@ -45,6 +45,7 @@ import type { ApprovalPinDto, TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { applyDuePrices } from './price-schedule';
 import { type ResolvedChild, resolveSelection, SelectionError } from './selection';
+import { currencyCode } from '../sales/currency';
 import { reasonOptions } from './ticket-ops';
 import { pricingOf, PosTicketsService } from './tickets.service';
 import { treatCostOf } from './treat-cost';
@@ -313,6 +314,8 @@ export class PosPanelTicketsService {
     const hidden = new Set(events.filter((e) => e.type === 'RESTORE_LINE' || e.type === 'CHANGE_PRODUCT').map((e) => (e.payload as Record<string, unknown> | null)?.recalcOpId).filter((x): x is string => typeof x === 'string'));
     return {
       ticket,
+      /** Satışın kayıtlı birimi; satışı yoksa işletmenin bugünkü birimi. */
+      currency: ticket.currency ?? currencyCode(ctx.currency),
       events: events.filter((e) => !e.clientOpId || !hidden.has(e.clientOpId)).map((e) => {
         const payload = (e.payload ?? null) as Record<string, unknown> | null;
         return {
