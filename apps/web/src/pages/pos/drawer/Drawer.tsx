@@ -485,6 +485,8 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
     </Box>)}
   </Stack>;
   const s = state?.session;
+  const matches = state?.tills && state.tills.length > 1 ? state.tills.filter(row => row.id === state.id) : [];
+  const tillName = matches.length === 1 && matches[0].session?.id === s?.id ? matches[0].name?.trim() : undefined;
   const control = state?.control;
   const queued = state ? pendingQueues(state) : [];
   const acknowledged = queueAck && queued.length > 0;
@@ -623,10 +625,14 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
     ...touch,
     '& .MuiTab-root, & .MuiDialogContent-root .MuiInputBase-root, & .MuiIconButton-root': { minHeight: 48, minWidth: 48 },
     '& .MuiInputLabel-root:not(.MuiInputLabel-shrink)': { mt: '4px' },
-    '& .MuiDialog-paper': { mx: { xs: 1, sm: 4 }, width: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 64px)' } },
+    '& .MuiDialog-paper': { mx: { xs: 1, sm: 4 }, width: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 64px)' },
+      '@media (max-height: 420px)': { my: 0.5, maxHeight: 'calc(100dvh - 8px)' } },
     '& .MuiDialogContent-root': { px: { xs: 1.75, sm: 3 } },
   }} onClose={busy ? undefined : dismiss} aria-labelledby="drawer-title">
-    <DialogTitle id="drawer-title" sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, px: { xs: 1.75, sm: 3 } }}>{t('Kasa ve gün sonu','Register and day end')} {state && ' · ' + state.day}
+    <DialogTitle id="drawer-title" sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, px: { xs: 1.75, sm: 3 },
+      '@media (max-height: 420px)': { py: 0.5, rowGap: 0.25, fontSize: 16, maxHeight: '30dvh', overflowY: 'auto' },
+    }}>{t('Kasa ve gün sonu','Register and day end')} {state && ' · ' + state.day}
+      {tillName && <Typography component="bdi" dir="auto" fontWeight={700} sx={{ overflowWrap: 'anywhere', maxWidth: '100%' }}>{tillName}</Typography>}
       {s && <Chip sx={{ maxWidth: '100%', height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal', overflowWrap: 'anywhere', py: 0.5 } }}
         label={s.cashier + ' · ' + t('Açılış','Opening') + ' ' + countMoney(s.opening, state?.currency)}/>}</DialogTitle>
     {state && <Tabs variant="scrollable" value={view} onChange={(_,v: DrawerView) => { if (busy) return; switchTab(v); }}>
@@ -823,6 +829,7 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
       <DialogContent id="end-day-message">
         {carryNotice}
         <Typography>{state.day} · {s?.cashier}</Typography>
+        {tillName && <Typography component="bdi" dir="auto" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{tillName}</Typography>}
         {split && <FormControlLabel control={<Checkbox checked={print} onChange={e => setPrint(e.target.checked)}/>} label={t('Kapanış fişini yazdır','Print closing receipt')}/>}
         <Alert severity="warning" sx={{ mt: 2 }}>{t('Gün sonu alındığında bu şubede aynı iş günü içinde tekrar satış yapılamaz.', 'After closing, this branch cannot make more sales for this business day.')}</Alert>
       </DialogContent>
@@ -832,7 +839,7 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
           onClick={event => { if (closeGuard.accepts(event)) void confirmCountAndDay(); }}>{t('Günü kapat','Close day')}</Button>
       </DialogActions>
     </Dialog>}
-    {choice && state && <ClosePrompt carry={carriesTickets(state, choice.day)} choice={choice} busy={busy} cancel={() => setChoice(undefined)} accept={confirm}/>}
+    {choice && state && <ClosePrompt tillName={tillName} carry={carriesTickets(state, choice.day)} choice={choice} busy={busy} cancel={() => setChoice(undefined)} accept={confirm}/>}
     {finished && <Dialog open maxWidth="sm" fullWidth sx={touch} onClose={() => setFinished(undefined)} aria-labelledby="finished-day-title">
       <DialogTitle id="finished-day-title">{t('Gün sonu', 'Day end')}</DialogTitle>
       <DialogContent dividers><Result data={finished}/></DialogContent>

@@ -219,7 +219,7 @@ describe('asistan çekmecesi', () => {
       }),
     });
     const model = await screen.findByRole('combobox', { name: 'Model' });
-    expect(model).toHaveTextContent('Otomatik');
+    expect(model).toHaveValue('Otomatik');
     await userEvent.click(model);
     expect(screen.getByRole('option', { name: 'Dengeli · ×1 · Önerilen' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('option', { name: 'Derin · ×3' }));

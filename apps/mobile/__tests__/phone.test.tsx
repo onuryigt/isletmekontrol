@@ -90,7 +90,7 @@ describe('Telefonum (doğrulama açık)', () => {
     await waitFor(() => expect(saved?.body).toEqual({ phone: '05321234567', phoneCode: '123456' }));
     expect(saved?.headers['X-Account-Id']).toBeUndefined();
     expect(await screen.findByText('Telefonunuz doğrulandı.')).toBeTruthy();
-    expect(screen.getByText('Doğrulandı')).toBeTruthy();
+    expect(await screen.findByText('Doğrulandı')).toBeTruthy();
   });
 
   it('kod istemeden kaydetmeye izin vermez', async () => {

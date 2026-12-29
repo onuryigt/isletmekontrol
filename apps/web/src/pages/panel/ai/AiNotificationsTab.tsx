@@ -1,7 +1,7 @@
 import { Alert, Box, Button, Checkbox, Chip, Divider, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 
 import type { NotificationCategoryPref, NotificationPreferences } from '../../../api/types';
 import { ConfirmDialog, ErrorAlert, Loading } from '../../../components/common';
@@ -9,9 +9,11 @@ import { NotificationSettingsDialog } from '../../../components/NotificationSett
 import { describeRange } from '../../../components/QuietHours';
 import { SectionCard } from '../../../components/ui';
 import { dateFormat, t } from '../../../i18n';
+import { AI_INVALIDATE, AI_PATH } from '../../../lib/ai';
 import { useAccountQuery } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { SubscriptionsTab } from '../report-delivery/ReportDeliveryPage';
+import { heldRequestId, type PastMonth, releaseRequestId } from './pastMonthRequest';
 
 const PREFS_PATH = '/notifications/preferences';
 const BRIEF = 'ASSISTANT_BRIEF';
@@ -49,9 +51,81 @@ export function AiNotificationsTab({ openingBranchId }: { openingBranchId?: stri
           <MonthlyForm prefs={prefs.data} schedule={prefs.data.assistantMonthly} />
         </SectionCard>
       )}
+      {!!prefs.data?.assistantMonthlyChoices?.length && !prefs.error && (
+        <SectionCard title={t('Geçmiş bir ay için öneri')} subtitle={t('Seçtiğiniz ayı bir önceki ayla karşılaştıran öneri şimdi hazırlanır ve asistanda sohbet olarak açılır.')}>
+          <PastMonthForm branches={prefs.data.assistantBriefBranches ?? []} choices={prefs.data.assistantMonthlyChoices} />
+        </SectionCard>
+      )}
       <SectionCard title={t('Günlük ve haftalık e-posta raporları')}>
         <SubscriptionsTab />
       </SectionCard>
+    </Stack>
+  );
+}
+
+/** YYYY-AA ayları, yeniden eskiye. */
+function monthsBetween(from: string, to: string) {
+  const out: string[] = [];
+  let [y, m] = to.split('-').map(Number);
+  for (let key = to; key >= from; key = `${y}-${String(m).padStart(2, '0')}`) {
+    out.push(key);
+    if (--m === 0) { m = 12; y--; }
+  }
+  return out;
+}
+
+function PastMonthForm({ branches, choices }: { branches: Branch[]; choices: NonNullable<NotificationPreferences['assistantMonthlyChoices']> }) {
+  const { api, accountId, view } = useSession();
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const usable = branches.filter((b) => choices.some((c) => c.branchId === b.id));
+  const [picked, setPicked] = useState<{ branchId?: string; month?: string }>({});
+  const [comment, setComment] = useState(false);
+  const branchId = picked.branchId ?? (usable.length === 1 ? usable[0].id : '');
+  const range = choices.find((c) => c.branchId === branchId) ?? choices[0];
+  const months = monthsBetween(range.from, range.to);
+  const month = picked.month && months.includes(picked.month) ? picked.month : months[0];
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => { shown.current = false; };
+  }, []);
+  const prepare = useMutation({
+    mutationFn: async (choice: PastMonth) => {
+      const requestId = heldRequestId(accountId, choice);
+      return { requestId, ...(await api.post<{ conversationId: string }>('/ai/monthly-advice', { requestId, ...choice })) };
+    },
+    onSuccess: async ({ conversationId, requestId }, choice) => {
+      releaseRequestId(accountId, choice, requestId);
+      await Promise.all(AI_INVALIDATE.map((k) => client.invalidateQueries({ queryKey: [k] })));
+      // Kişi bu arada başka sekmeye ya da hesaba geçtiyse oradan alınmaz; öneri sohbet listesinde durur.
+      if (shown.current) navigate(`${AI_PATH}?sekme=asistan&sohbet=${conversationId}`);
+    },
+  });
+  const change = (patch: typeof picked) => { prepare.reset(); setPicked((p) => ({ ...p, ...patch })); };
+  const monthName = (key: string) => dateFormat({ month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${key}-01T00:00:00Z`));
+  return (
+    <Stack spacing={2}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+        <TextField select fullWidth label={t('Şube')} value={branchId} disabled={prepare.isPending} onChange={(e) => change({ branchId: e.target.value })}>
+          {usable.map((b) => <MenuItem key={b.id} value={b.id}>{branchLabel(b)}</MenuItem>)}
+        </TextField>
+        <TextField select fullWidth label={t('Ay')} value={month} disabled={prepare.isPending} onChange={(e) => change({ month: e.target.value })}>
+          {months.map((key) => <MenuItem key={key} value={key}>{monthName(key)}</MenuItem>)}
+        </TextField>
+      </Stack>
+      <Box>
+        <FormControlLabel control={<Checkbox checked={comment} disabled={prepare.isPending} onChange={(e) => { prepare.reset(); setComment(e.target.checked); }} />} label={t('Yapay zekâ yorumu ekle')} />
+        <Typography variant="body2" color="text.secondary">
+          {comment ? t('Yorum bu öneri için bir kez kredi harcar.') : t('Öneri yalnız raporlarınızdaki sayılardan hazırlanır, kredi harcamaz.')}
+        </Typography>
+      </Box>
+      <ErrorAlert error={prepare.error} />
+      <Box>
+        <Button variant="outlined" disabled={!branchId || prepare.isPending || !!view} onClick={() => prepare.mutate({ branchId, month, comment })}>
+          {prepare.isPending ? t('Hazırlanıyor…') : t('Öneriyi hazırla')}
+        </Button>
+      </Box>
     </Stack>
   );
 }

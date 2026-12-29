@@ -36,6 +36,23 @@ function matches(board: Board, selection: Selection, member: string) {
     updated?.id === shift?.id && updated?.cash === shift?.cash && updated?.active === shift?.active && (!updated || canClose(updated));
 }
 
+type Closure = Pick<Shift, 'id' | 'membershipId' | 'closedAt'> & {
+  cash: number; movedDeliveries?: number; alreadyClosed?: boolean;
+  receivedBy?: { drawerId: string; name: string; cash: number };
+};
+
+function confirmsShift(result: Closure | null, shift: Shift): result is Closure {
+  if (!result || result.id !== shift.id || result.membershipId !== shift.membershipId ||
+      typeof result.closedAt !== 'string' || !Number.isFinite(Date.parse(result.closedAt)) ||
+      !Number.isSafeInteger(result.cash) || result.cash < 0 ||
+      (result.alreadyClosed !== undefined && typeof result.alreadyClosed !== 'boolean') ||
+      (result.movedDeliveries !== undefined && (!Number.isSafeInteger(result.movedDeliveries) || result.movedDeliveries < 0)) ||
+      (result.alreadyClosed && (result.receivedBy !== undefined || result.movedDeliveries))) return false;
+  const till = result.receivedBy;
+  return till === undefined || (!!till && typeof till.drawerId === 'string' && !!till.drawerId.trim() &&
+    typeof till.name === 'string' && !!till.name.trim() && Number.isSafeInteger(till.cash) && till.cash >= 0 && till.cash <= result.cash);
+}
+
 function outcome(name: string, cash: number, result?: { movedDeliveries?: number; alreadyClosed?: boolean }) {
   if (result?.alreadyClosed) {
     return t('{name} vardiyasının nakdi ({cash}) daha önce devralınmış. Bu onayla yeni nakit kaydedilmedi.', { name, cash: fmtMoney(cash) });
@@ -118,16 +135,25 @@ export function CourierShifts({ board, api, courier, membershipId, visible, stal
       try {
         if (shift) {
           // Tutarı denetlemeyen eski sunucu tanımadığı alanları reddeder.
-          const result = await api.post<{ movedDeliveries?: number; alreadyClosed?: boolean; cash?: number }>('/shift/close',
+          const result = await api.post<Closure | null>('/shift/close',
             shift.canHandOver === undefined ? { membershipId: id } : { membershipId: id, shiftId: shift.id, expectedCash: shift.cash });
           if (token === session.current) {
             const seen = shift.cash ?? 0;
-            const recorded = result?.cash;
             // Tutarı denetlemeyen eski sunucu, son anda değişen nakdi ekrandakinden farklı kaydetmiş olabilir.
-            if (recorded != null && Number.isSafeInteger(recorded) && recorded !== seen) {
+            if (!confirmsShift(result, shift)) {
+              setWarning(t('İşlemi tekrarlamadan önce vardiyayı kontrol edin.'));
+            } else if (result.cash !== seen) {
               setWarning(t('{name} vardiyası {cash} ile kapandı. Onayladığınız tutar {seen} idi. Farkı kuryeyle kontrol edin.',
-                { name: person.name, cash: fmtMoney(recorded), seen: fmtMoney(seen) }));
-            } else setMessage(outcome(person.name, seen, result));
+                { name: person.name, cash: fmtMoney(result.cash), seen: fmtMoney(seen) }));
+            } else {
+              const till = result.receivedBy;
+              let receipt = '';
+              if (till && seen > 0) {
+                receipt = ' ' + t('{drawer} kasasına alınan nakit · {amount}.', { drawer: till.name, amount: fmtMoney(till.cash) });
+                if (till.cash < seen) receipt += ' ' + t('{amount} sayılmış kasada kaldı.', { amount: fmtMoney(seen - till.cash) });
+              }
+              setMessage(outcome(person.name, seen, result) + receipt);
+            }
           }
         } else await api.post('/shift/open', { membershipId: id });
       } catch (err) {

@@ -1,3 +1,4 @@
+import { serviceChangeMatches } from './discountService';
 import { ReasonDialog, type ReasonResult } from '../ReasonDialog';
 import { approvalHint, approvalRequest, errorCode, reasonError, percentText } from '../../../lib/posTicketOps';
 import { useApproval } from './useApproval';
@@ -10,7 +11,7 @@ import type { Ticket, TicketCommand } from '../../../lib/pos';
 import { fmtMoney } from '../../../lib/format';
 import { PaymentDialog, type PayConfirm } from '../PaymentDialog';
 import { useLanguage } from '../terminalLanguage';
-import { categoryDiscountApplied } from '../categoryDiscount';
+import { categoryTicketMatches } from '../categoryDiscount';
 import { ticketDiscountMatches } from './ticketDiscountCheck';
 import { cashRoom } from './cashRoom';
 import { TerminalWait } from './TerminalWait';
@@ -130,7 +131,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
           if (ticketDiscountMatches(opened, discount) && latest.current.valid(opened)) return opened;
           throw new UserError(t('İndirim için adisyon işlemlerini kullanın.', 'Use ticket actions for this discount.'));
         }
-        if (discount && categoryDiscountApplied(latest.current.deps.discountMenu, opened.lines, discount) &&
+        if (discount && categoryTicketMatches(latest.current.deps.discountMenu, opened, discount) &&
             latest.current.valid(opened)) return opened;
         if (step.type === 'SERVICE_CHARGE' && step.action === 'REMOVE' && noServiceCharge(opened) &&
             !opened.needsGuestCount && latest.current.valid(opened)) return opened;
@@ -240,7 +241,12 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
             : { type: 'SERVICE_CHARGE', serviceCharge: step.action });
           if (!result) return null;
         }
-        if (discount && !discount.categoryRates?.length && !ticketDiscountMatches(result, discount)) {
+        if (step.type === 'SERVICE_CHARGE' && !serviceChangeMatches(opened, result, removing)) {
+          throw new UserError(t('Adisyon değişti. Önceki adımları kontrol edin.', 'Ticket changed. Review completed steps.'));
+        }
+        if (discount && !(discount.categoryRates?.length
+          ? categoryTicketMatches(latest.current.deps.discountMenu, result, discount, opened)
+          : ticketDiscountMatches(result, discount, opened))) {
           throw new UserError(t('Adisyon değişti. Önceki adımları kontrol edin.', 'Ticket changed. Review completed steps.'));
         }
         // Önceden uygulanmış indirim yukarıda komut göndermeden döner.
@@ -252,9 +258,20 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
         }
         changed = true;
         if (!await waitForTicket(result)) throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
-        if (discount && !discount.categoryRates?.length) {
+        if (step.type === 'SERVICE_CHARGE') {
           const shown = latest.current.deps.server;
-          if (!shown || !ticketDiscountMatches(shown, discount) || (shown.discounts?.[0] ?? shown.discount)?.amount !== (result.discounts?.[0] ?? result.discount)?.amount) {
+          if (!shown || shown.total !== result.total || !serviceChangeMatches(opened, shown, removing)) {
+            throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
+          }
+        }
+        if (discount?.categoryRates?.length) {
+          const { server: shown, discountMenu } = latest.current.deps;
+          if (!shown || shown.total !== result.total || !categoryTicketMatches(discountMenu, shown, discount, opened)) {
+            throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
+          }
+        } else if (discount) {
+          const shown = latest.current.deps.server;
+          if (!shown || shown.total !== result.total || !ticketDiscountMatches(shown, discount, opened) || (shown.discounts?.[0] ?? shown.discount)?.amount !== (result.discounts?.[0] ?? result.discount)?.amount) {
             throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
           }
         }

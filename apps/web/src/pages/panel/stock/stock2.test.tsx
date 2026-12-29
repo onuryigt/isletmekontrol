@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
-import { countDifference, discountBpOf, marginTone, profitOf, transferLineTotal } from '../../../lib/stock2';
+import { countDifference, discountBpOf, marginTone, profitOf, transferLineTotal, usagePeriodStarts } from '../../../lib/stock2';
 import { BRANCH_ID, BUSINESS_ID, gate, reply, staffAccess } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import { visibleCards } from '../../staff/StaffHome';
@@ -779,6 +779,41 @@ describe('k4-muhasebe 49–50: tüketimden eyleme', () => {
     // Eşik ayarı
   });
 
+  it('isletme-154: grafik bütün dönemleri gösterir, ölçüyle değişir, sayım fazlası sıfırın altındadır; tutar yoksa çizilmez', async () => {
+    const user = userEvent.setup({ delay: null });
+    const cell = { ...usage.periods[0], recipeValue: 8000, countValue: -3000, actualValue: 5000 };
+    renderApp('/panel/stok/tuketim?gorunum=kullanim&donem=week', { ...signedIn, routes: {
+      ...baseRoutes(stockAccess()), 'GET /stock/categories': { items: [] }, 'GET /stock/sale-deduction/settings': { canManage: false, usageDeviationAlert: null },
+      'GET /stock/usage': { ...usage, from: '2026-12-03', to: '2026-12-20', period: 'week', periods: [{ ...cell, period: '2026-11-30' }, { ...cell, period: '2026-12-14', countValue: 1000 }],
+        total: { ...usage.total, wasteValue: 0, countValue: -2000, actualValue: 10000 } },
+    } });
+    const chart = await screen.findByRole('img', { name: /Gerçek kullanım.*₺100,00/ });
+    // Hareketsiz 7 Aralık haftası da eksendedir.
+    expect(within(chart).getAllByTestId(/^bar-/).map((b) => b.dataset.testid)).toEqual(['bar-2026-11-30', 'bar-2026-12-07', 'bar-2026-12-14']);
+    await user.hover(within(chart).getByTestId('bar-2026-12-07'));
+    expect(screen.getByRole('tooltip')).toHaveTextContent('₺0,00');
+
+    const pick = async (name: string) => {
+      await user.click(screen.getByRole('combobox', { name: 'Ölçü' }));
+      await user.click(await screen.findByRole('option', { name }));
+    };
+    await pick('Sayım farkı');
+    const count = await screen.findByRole('img', { name: /Sayım farkı.*-₺20,00/ });
+    await user.hover(within(count).getByTestId('bar-2026-11-30'));
+    expect(screen.getByRole('tooltip')).toHaveTextContent('-₺30,00');
+    expect(count.querySelectorAll('path')).toHaveLength(2);
+    expect(within(count).getByText('-₺50')).toBeInTheDocument();
+    await pick('Zayi');
+    await waitFor(() => expect(screen.queryByRole('img', { name: /Toplam/ })).not.toBeInTheDocument());
+  });
+
+  it('dönem başlangıçları: ay, yıl ve hafta sınırları', () => {
+    expect(usagePeriodStarts('2026-12-30', '2027-01-02', 'day')).toEqual(['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02']);
+    expect(usagePeriodStarts('2026-11-15', '2027-01-02', 'month')).toEqual(['2026-11-01', '2026-12-01', '2027-01-01']);
+    expect(usagePeriodStarts('2025-06-01', '2026-01-01', 'year')).toEqual(['2025-01-01', '2026-01-01']);
+    expect(usagePeriodStarts('2026-12-13', '2026-12-14', 'week')).toEqual(['2026-12-07', '2026-12-14']);
+  });
+
   it('k5: "Sayım iste" bugünün açık kartına eklendiğini, zaten olduğunu ya da kartın kapalı olduğunu söyler', async () => {
     const outcomes = [
       { outcome: 'ADDED', text: 'Süt, Merkez depo deposundaki bugünün açık sayım kartına eklendi.', go: true },
@@ -787,7 +822,7 @@ describe('k4-muhasebe 49–50: tüketimden eyleme', () => {
     ];
     for (const o of outcomes) {
       const user = userEvent.setup({ delay: null });
-      const { unmount } = renderApp('/panel/stok/tuketim?gorunum=kullanim&depo=' + WH_MAIN, {
+      const { api, unmount } = renderApp('/panel/stok/tuketim?gorunum=kullanim&depo=' + WH_MAIN, {
         ...signedIn,
         routes: {
           ...baseRoutes(stockAccess()),
@@ -797,8 +832,9 @@ describe('k4-muhasebe 49–50: tüketimden eyleme', () => {
           'POST /stock/counts': { dryRun: false, created: [], skipped: [{ warehouseId: 'w-1', warehouseName: 'Merkez depo', countId: 'c-1' }], preview: [], results: [{ warehouseId: 'w-1', warehouseName: 'Merkez depo', countId: 'c-1', outcome: o.outcome, status: o.outcome === 'CLOSED' ? 'APPROVED' : 'OPEN', added: o.outcome === 'ADDED' ? 1 : 0 }] },
         },
       });
-      const table = await screen.findByRole('table', { name: 'Ürünlere göre kullanım' });
-      await user.click(within(table).getByRole('button', { name: 'Süt için sayım iste' }));
+      // Depolar gelmeden adresteki depo süzgece yazılmaz; önceki yanıtın düğmesi deponun yanıtında yenilenir.
+      await waitFor(() => expect(api.find('GET', '/stock/usage').at(-1)?.query.get('warehouseId')).toBe(WH_MAIN));
+      await user.click(await screen.findByRole('button', { name: 'Süt için sayım iste' }));
       const dialog = await screen.findByRole('dialog', { name: 'Süt için sayım iste' });
       await user.click(within(dialog).getByRole('button', { name: 'Sayım iste' }));
       expect(await within(dialog).findByText(o.text)).toBeInTheDocument();
@@ -852,7 +888,8 @@ describe('k4-muhasebe 49–50: tüketimden eyleme', () => {
       },
     });
     await screen.findByRole('table', { name: 'Dönemlere göre kullanım' });
-    expect(screen.queryByRole('combobox', { name: 'Ölçü' })).toBeNull();
+    // Eski sunucu dönem sütunlu dosya veremez; ölçü seçimi yalnız grafiği değiştirir.
+    expect(screen.queryByRole('button', { name: 'Excel' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Reçetelerde kullanım' })).toBeNull();
     const last = () => api.find('GET', '/stock/usage').at(-1)!.query;
     expect(last().get('period')).toBe('day');
@@ -867,6 +904,42 @@ describe('k4-muhasebe 49–50: tüketimden eyleme', () => {
     await waitFor(() => expect(last().get('categoryId')).toBe('c-sut'));
     expect(last().get('period')).toBe('year');
     expect(screen.getByTestId('location').dataset.search).toMatch(/donem=year.*kategori=c-sut/);
+  });
+
+  it.each([['Dönem', 'Haftalık'], ['Depo', 'Bar deposu']])('%s değişince yanıt gecikirse önceki grafik, rakam ve satır düğmeleri görünmez', async (field, option) => {
+    const user = userEvent.setup({ delay: null });
+    const late = gate({ ...usage, period: field === 'Dönem' ? 'week' : 'day', items: [], periods: [{ ...usage.periods[0], period: '2026-12-07' }] });
+    let n = 0;
+    const { api } = renderApp('/panel/stok/tuketim?gorunum=kullanim', { ...signedIn, routes: {
+      ...baseRoutes(stockAccess()),
+      'GET /stock/categories': { items: [] },
+      'GET /stock/usage': () => (n++ === 0 ? { ...usage, periodExport: true } : late.route()),
+    } });
+    await screen.findByRole('button', { name: 'Süt için sayım iste' });
+    await user.click(screen.getByRole('combobox', { name: field }));
+    await user.click(await screen.findByRole('option', { name: new RegExp(option) }));
+    await waitFor(() => expect(api.find('GET', '/stock/usage')).toHaveLength(2));
+    expect(screen.queryByRole('table', { name: 'Ürünlere göre kullanım' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Süt için sayım iste' })).toBeNull();
+    expect(screen.queryByTestId('bar-2026-12-01')).toBeNull();
+    expect(screen.queryByText(/eşiğini aşıyor/)).toBeNull();
+    late.open();
+    expect(await screen.findByRole('table', { name: 'Dönemlere göre kullanım' })).toHaveTextContent('7 Ara 2026');
+    expect(screen.queryByRole('button', { name: 'Süt için sayım iste' })).toBeNull();
+  });
+
+  it('hareket türüne göre tüketimde depo değişince yanıt gecikirse önceki rakamlar görünmez', async () => {
+    const user = userEvent.setup({ delay: null });
+    const page = (value: number) => ({ from: '2026-12-01', to: '2026-12-13', types: [], items: [], total: { products: 0, consumptionValue: value, purchaseValue: 0, closingValue: 0 } });
+    const late = gate(page(9900));
+    let n = 0;
+    renderApp('/panel/stok/tuketim', { ...signedIn, routes: { ...baseRoutes(stockAccess()), 'GET /stock/categories': { items: [] }, 'GET /stock/consumption': () => (n++ === 0 ? page(4400) : late.route()) } });
+    await screen.findByText('₺44,00');
+    await user.click(screen.getByRole('combobox', { name: 'Depo' }));
+    await user.click(await screen.findByRole('option', { name: /Bar deposu/ }));
+    await waitFor(() => expect(screen.queryByText('₺44,00')).toBeNull());
+    late.open();
+    expect(await screen.findByText('₺99,00')).toBeInTheDocument();
   });
 
   it('sapma eşiği işletme ayarından değiştirilir', async () => {

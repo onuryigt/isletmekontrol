@@ -1,5 +1,6 @@
-import type { SalePackage, TicketLine } from '../../lib/pos';
-import { discountPreview, type OpsDiscount } from '../../lib/posTicketOps';
+import { discountServiceMatches } from './payment/discountService';
+import type { SalePackage, Ticket, TicketLine } from '../../lib/pos';
+import { discountAmount, discountPreview, type OpsDiscount } from '../../lib/posTicketOps';
 
 export type DiscountMenu = {
   categories: Pick<SalePackage['categories'][number], 'id' | 'parentId'>[];
@@ -46,9 +47,46 @@ export function categoryDiscountApplied(menu: DiscountMenu | null | undefined, l
     if (applied.name !== d.name) continue;
     if (rate <= 0 || applied.type !== d.type || applied.value !== rate || !(applied.amount > 0) ||
         (applied.maxAmount ?? null) !== (d.maxAmount ?? null)) return false;
+    const raw = discountAmount(line.displayTotal ?? line.total, d.type, rate);
+    if (applied.amount !== Math.min(raw, d.maxAmount ?? raw)) return false;
     matched = true;
   }
   return matched;
+}
+
+// Kategori indirimi kalemlere yazılır. Aynı isimli eski bir kalem yeni
+// komutun kanıtı değildir; uygun satırların her biri değişmiş olmalı.
+export function categoryTicketMatches(menu: DiscountMenu | null | undefined, ticket: Ticket, d: OpsDiscount, before?: Ticket) {
+  if (!menu || ticket.discount || ticket.discounts?.length || !categoryDiscountApplied(menu, ticket.lines, d)) return false;
+  const original = new Map(before?.lines.map(line => [line.id, line]));
+  if (before && (original.size !== ticket.lines.length || before.paidTotal !== ticket.paidTotal)) return false;
+  const index = categoryIndex(menu);
+  const rates = new Map(d.categoryRates?.map(r => [r.categoryId, r.value]));
+  let gross = 0, cut = 0, treated = 0, fees = 0, added = false;
+  for (const line of ticket.lines) {
+    const amount = line.displayTotal ?? line.total;
+    const reduction = line.discount?.amount ?? 0;
+    if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(reduction) || reduction < 0 || reduction > amount) return false;
+    if (before) {
+      const old = original.get(line.id);
+      if (!old || old.menuItemId !== line.menuItemId || old.quantity !== line.quantity ||
+          (old.displayTotal ?? old.total) !== amount || !!old.treat !== !!line.treat || old.paidQuantity !== line.paidQuantity) return false;
+      original.delete(line.id);
+      if (!old.discount && !old.treat && !old.paidQuantity && amount > 0 && (categoryRate(index, rates, old, d.value) ?? 0) > 0) {
+        if (line.discount?.name !== d.name) return false;
+        added = true;
+      } else if (old.discount?.amount !== line.discount?.amount || old.discount?.name !== line.discount?.name) return false;
+    }
+    if (line.kind === 'FEE' && !line.treat) fees += amount - reduction;
+    gross += amount;
+    cut += reduction;
+    if (line.treat) treated += amount;
+  }
+  const promo = ticket.promoTotal ?? 0;
+  const service = ticket.serviceChargeTotal ?? ticket.serviceCharge?.amount ?? 0;
+  return (!before || added) && (ticket.subtotal ?? gross) === gross && (ticket.discountTotal ?? cut) === cut &&
+    (ticket.treatTotal ?? treated) === treated && Number.isSafeInteger(promo) && promo >= 0 && promo <= gross - treated - cut &&
+    discountServiceMatches(ticket, gross - treated - cut - promo - fees, before ?? ticket) && ticket.total === gross - treated - cut - promo + service;
 }
 
 export function categoryPreview(index: ReturnType<typeof categoryIndex>, lines: Row[], spread: boolean, base: number, d: OpsDiscount) {

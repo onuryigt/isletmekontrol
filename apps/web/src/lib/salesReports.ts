@@ -6,6 +6,7 @@
 import { useQuery } from '@tanstack/react-query';
 
 import type { MyAccess } from '../api/types';
+import { presetRange } from './dateRange';
 import { can } from './permissions';
 import { fmtMoney } from './format';
 import { SALE_SEARCH_PARAMS } from './saleSearch';
@@ -309,6 +310,8 @@ export function datePresets(now = new Date()): { key: string; label: string; fro
   return [
     { key: 'today', label: t('Bugün'), from: today, to: today },
     { key: 'yesterday', label: t('Dün'), from: iso(shift(now, -1)), to: iso(shift(now, -1)) },
+    { key: 'week', label: t('Bu hafta'), ...presetRange('thisWeek', now) },
+    { key: 'prevWeek', label: t('Geçen hafta'), ...presetRange('lastWeek', now) },
     { key: '7', label: t('Son 7 gün'), from: iso(shift(now, -6)), to: today },
     { key: '30', label: t('Son 30 gün'), from: iso(shift(now, -29)), to: today },
     { key: 'month', label: t('Bu ay'), from: iso(monthStart), to: today },
@@ -320,6 +323,7 @@ export function datePresets(now = new Date()): { key: string; label: string; fro
       return { key: `m${months}`, label: months < 12 ? t('Son {months} ay', { months }) : t('Son {deger} yıl', { deger: months / 12 }), from: iso(shift(start, 1)), to: today };
     }),
     { key: 'year', label: t('Bu yıl'), from: iso(new Date(now.getFullYear(), 0, 1)), to: today },
+    { key: 'prevYear', label: t('Geçen yıl'), from: iso(new Date(now.getFullYear() - 1, 0, 1)), to: iso(new Date(now.getFullYear() - 1, 11, 31)) },
   ];
 }
 
