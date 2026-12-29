@@ -468,7 +468,7 @@ function ReceiptDrawer({ timeZone, id, load, onClose, actions }: { actions: Rece
   }, [id, load, tick]);
 
   return (
-    <Drawer anchor="right" open={!!id} onClose={onClose} sx={{ zIndex: (t) => t.zIndex.modal + 1 }} slotProps={{ paper: { sx: { width: { xs: '100%', sm: 460 }, bgcolor: ds.bg }, role: 'dialog', 'aria-labelledby': 'pos-receipt-title' } as object }}>
+    <Drawer anchor="right" open={!!id} onClose={onClose} sx={{ zIndex: (t) => t.zIndex.modal }} slotProps={{ paper: { sx: { width: { xs: '100%', sm: 460 }, bgcolor: ds.bg }, role: 'dialog', 'aria-labelledby': 'pos-receipt-title' } as object }}>
       <Stack direction="row" alignItems="center" sx={{ px: 2, minHeight: 60, bgcolor: ds.surface, borderBottom: `1px solid ${ds.line}` }}>
         <Typography id="pos-receipt-title" component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 20, flex: 1 }}>
           {d ? `Adisyon #${d.number}` : 'Adisyon'}

@@ -346,6 +346,10 @@ describe('önceki adisyonlar (D1-2)', () => {
     // Detay.
     await userEvent.click(within(dlg).getAllByRole('button', { name: 'Adisyon #100 ayrıntısı' })[0]);
     const drawer = await screen.findByRole('dialog', { name: 'Adisyon #100' });
+    // Aynı katmanda açılış sırası geçerli olmalı. Aksi halde panel iade penceresini örter.
+    const layer = (el: HTMLElement) => Number(getComputedStyle(el.closest('.MuiModal-root')!).zIndex);
+    expect(layer(drawer)).toBeGreaterThan(0);
+    expect(layer(drawer)).toBe(layer(dlg));
     expect(window.location.search).toContain('adisyon=r100');
     expect(within(drawer).getByText('2 × Çay')).toBeInTheDocument();
     expect(within(drawer).getByText('Not: Demli')).toBeInTheDocument();
