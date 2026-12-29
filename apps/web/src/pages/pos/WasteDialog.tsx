@@ -150,6 +150,42 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
       return false;
     }
   }
+  // Sonucu kaybolan fişsiz iadede sorgu yeni bir ödeme veya stok hareketi oluşturmaz.
+  // Henüz görünmeyen kayıt hâlâ yazılıyor olabilir. Bu durumda bekleyen kimliği koru.
+  async function checkRefund() {
+    if (!active.current || !online || !pendingRefund || sending.current) return;
+    sending.current = true;
+    setBusy(true);
+    fail('');
+    notify('');
+    try {
+      const status = await api.opStatus(pendingRefund.clientOpId);
+      if (!active.current) return;
+      const ticket = status.ticket;
+      const entry = ticket?.refunds?.[0];
+      const part = entry?.payments?.[0];
+      if (status.applied !== true || status.hidden || status.type !== 'REFUND' ||
+          status.clientOpId !== pendingRefund.clientOpId || !ticket?.id || status.ticketId !== ticket.id ||
+          ticket.status !== 'CANCELLED' || !Number.isSafeInteger(ticket.number) || ticket.number <= 0 ||
+          ticket.refundedTotal !== pendingRefund.amount || ticket.refunds?.length !== 1 ||
+          !entry?.id || entry.kind !== 'LOOSE' || entry.amount !== pendingRefund.amount ||
+          !('restock' in entry) || entry.restock !== pendingRefund.restock ||
+          entry.payments?.length !== 1 || !part || part.amount !== pendingRefund.amount ||
+          !('methodId' in part) || part.methodId !== pendingRefund.methodId ||
+          !('status' in part) || part.status !== 'SUCCESS') {
+        fail(unverified);
+        return;
+      }
+      if (!persist({ receipts: [] })) return;
+      setRows([]); filter(''); setAmount(''); setRestock(false); setMethod('');
+      notify(t('Önceden kaydedilmiş iade. Tekrar ödeme yapmayın.', 'Already refunded. Do not pay again.') + ' · #' + ticket.number);
+    } catch (err) {
+      if (active.current && !onFatal?.(err)) fail(unverified);
+    } finally {
+      sending.current = false;
+      if (active.current) setBusy(false);
+    }
+  }
   async function send(body: WasteBody | LooseRefundBody, pin?: { membershipId: string; pin: string }) {
     if (refund ? !validRefund(body) : 'methodId' in body) { fail(storageError); return; }
     if (!active.current || !online || !saved || sending.current || saved.undo) return;
@@ -291,6 +327,9 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
             {' · '}{pendingRefund.restock ? t('Stoğa dönecek', 'Return to stock') : t('Stoğa dönmeyecek', 'Do not restock')}
           </Typography>}
           {!pendingCurrency && <Typography>{t('Eski kaydın para birimi bilinmiyor. Yeniden göndermeden önce raporu kontrol edin.', 'Previous currency unknown. Check the report before retrying.')}</Typography>}
+          {pendingRefund && <Button variant="contained" disabled={!online} onClick={() => void checkRefund()}>
+            {t('İade kaydını sorgula', 'Check refund record')}
+          </Button>}
           <Button disabled={!online || !pendingCurrency} onClick={() => void send(saved.pending!)}>{refund
             ? t('Aynı iadeyi yeniden gönder', 'Retry same refund') : t('Sonucu kontrol et', 'Check result')}</Button>
         </Alert>}

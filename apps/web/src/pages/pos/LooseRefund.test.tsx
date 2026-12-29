@@ -17,7 +17,7 @@ function setup(currency = 'TRY') {
       { id: 'closed', name: 'Kapalı', kind: 'MOBILE' }, { id: 'points', name: 'Puan', kind: 'POINTS' },
     ] }),
     ops: vi.fn().mockResolvedValue({ restrictedPaymentMethodIds: ['closed'], reasons: { REFUND: [{ name: 'Kusurlu', needsNote: false }] } }),
-    looseRefund: vi.fn().mockResolvedValue(result), waste: vi.fn(),
+    opStatus: vi.fn(), looseRefund: vi.fn().mockResolvedValue(result), waste: vi.fn(),
   };
   const search = vi.fn();
   const fatal = vi.fn(() => true);
@@ -269,4 +269,39 @@ it('yanıt kaydı doğru birimi içeriyorsa işletme değişse de iade birimi ko
   await submit('EUR');
   expect(await screen.findByText(/İade kaydedildi/)).toHaveTextContent('€30,50');
   expect(api.menu).toHaveBeenCalledTimes(2);
+});
+
+function lostRefund(savedCurrency?: string) {
+  const { api, view } = setup('USD');
+  const pending = { clientOpId: 'op', items: [{ menuItemId: 'p', quantity: 1 }], amount: 3050, methodId: 'cash', restock: false };
+  const raw = JSON.stringify({ receipts: [], pending, pendingCurrency: savedCurrency });
+  sessionStorage.setItem('pos:loose-refund:a', raw);
+  const refund = { id: 'r', kind: 'LOOSE', amount: 3050, restock: false, payments: result.payments };
+  const ticket = { id: 't', number: 42, status: 'CANCELLED', refundedTotal: 3050, refunds: [refund] };
+  const status = { clientOpId: 'op', applied: true, type: 'REFUND', ticketId: 't', ticket };
+  render(view());
+  return { api, raw, status, refund, ticket };
+}
+
+it.each([undefined, 'EUR'])('birim eksik veya farklı olsa da kaydedilmiş iadeyi yazmadan doğrular (%s)', async code => {
+  const { api, status } = lostRefund(code);
+  api.opStatus.mockResolvedValue(status);
+  fireEvent.click(await screen.findByText('İade kaydını sorgula'));
+  expect(await screen.findByText(/Tekrar ödeme yapmayın.*#42/)).not.toHaveTextContent(/[₺$€]/);
+  expect(api.opStatus).toHaveBeenCalledWith('op');
+  expect(api.looseRefund).not.toHaveBeenCalled();
+  expect(JSON.parse(sessionStorage.getItem('pos:loose-refund:a')!)).not.toHaveProperty('pending');
+  expect(await screen.findByText('Çay')).toBeVisible();
+});
+
+it.each([{ applied: false }, { hidden: true }, { type: 'PAY' }, { clientOpId: 'other' }, { ticketId: 'other' },
+  { ticket: null }, { refund: { amount: 3200 } }, { refund: { kind: 'ITEM' } }, { refund: { restock: true } },
+  { refund: { payments: [{ methodId: 'card', amount: 3050, status: 'SUCCESS' }] } },
+])('sorgu eşleşmezse bekleyen işlem saklanır (%#)', async ({ refund: patch, ...change }) => {
+  const { api, status, refund, raw, ticket } = lostRefund();
+  api.opStatus.mockResolvedValue({ ...status, ticket: { ...ticket, refunds: [{ ...refund, ...patch }] }, ...change });
+  fireEvent.click(await screen.findByText('İade kaydını sorgula'));
+  await screen.findByText(/İade doğrulanamadı/);
+  expect(sessionStorage.getItem('pos:loose-refund:a')).toBe(raw);
+  expect(api.looseRefund).not.toHaveBeenCalled();
 });
