@@ -1,11 +1,12 @@
-import { approvalRequest } from '../../../lib/posTicketOps';
+import { ReasonDialog, type ReasonResult } from '../ReasonDialog';
+import { approvalHint, approvalRequest, errorCode, reasonError } from '../../../lib/posTicketOps';
 import { useApproval } from './useApproval';
 import { UserError } from '../../../lib/userError';
 import { ApiError } from '../../../api/client';
 import { Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PayButton } from '../../../lib/posFloor';
-import type { Ticket } from '../../../lib/pos';
+import type { Ticket, TicketCommand } from '../../../lib/pos';
 import { fmtMoney } from '../../../lib/format';
 import { PaymentDialog, type PayConfirm } from '../PaymentDialog';
 import { useLanguage } from '../terminalLanguage';
@@ -39,6 +40,9 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
 }) {
   const { t } = useLanguage();
   const [question, setQuestion] = useState<Question>();
+  const [removal, setRemoval] = useState<{
+    ticket: Ticket; amount: number; submit(reason: ReasonResult): Promise<void>; close(): void;
+  }>();
   const promptShown = useRef(false);
   const [prompt, setPrompt] = useState<Confirmation>();
   const [terminal, setTerminal] = useState<{
@@ -75,6 +79,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
     checkRender.current?.();
     if (prompt) promptShown.current = true;
     if (interrupted.current || (prompt && !valid(prompt.ticket))) cancel.current?.();
+    if (removal && !deps.busy && !valid(removal.ticket)) removal.close();
   });
   useEffect(() => {
     let disposed = false;
@@ -134,7 +139,8 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
           ? t('İndirim uygula', 'Apply discount') + ' · ' + discount?.name
           : step.action === 'APPLY' ? t('Servis ücretini uygula', 'Apply service charge') : t('Servis ücretini kaldır', 'Remove service charge');
         const confirmedDiscount = discount && JSON.stringify(discount);
-        const accepted = await ask(text);
+        const removing = step.type === 'SERVICE_CHARGE' && step.action === 'REMOVE';
+        const accepted = removing || await ask(text);
         if (disposed) return null;
         setQuestion(undefined);
         if (!accepted || !current() || !latest.current.valid(opened)) return null;
@@ -147,43 +153,81 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
             throw new UserError(t('İndirim için adisyon işlemlerini kullanın.', 'Use ticket actions for this discount.'));
           }
         }
-        const cmd = step.type === 'DISCOUNT'
-          ? { type: 'DISCOUNT' as const, discountId: step.discountId }
-          : { type: 'SERVICE_CHARGE' as const, serviceCharge: step.action };
+        const sameService = () => {
+          const now = latest.current.deps;
+          return !!now.ops && now.ops.policy.serviceChargeType !== 'NONE' &&
+            now.server?.serviceChargeTotal === opened.serviceChargeTotal &&
+            now.server?.serviceCharge?.amount === opened.serviceCharge?.amount;
+        };
+        const execute = async (cmd: Extract<TicketCommand, { type: 'DISCOUNT' | 'SERVICE_CHARGE' }>) => {
+          try {
+            return await latest.current.deps.run(cmd);
+          } catch (err) {
+            const req = approvalRequest(err);
+            if (req?.action !== 'DISCOUNT' || (cmd.type !== 'DISCOUNT' && cmd.serviceCharge !== 'REMOVE')) throw err;
+            if (latest.current.deps.busy && !await waitForTicket(opened)) return null;
+            const valid = () => {
+              const ops = latest.current.deps.ops;
+              if (disposed || !current() || !latest.current.valid(opened)) return false;
+              if (cmd.type === 'SERVICE_CHARGE') return sameService();
+              return !!ops?.can.discount && JSON.stringify(ops.discounts.find(d => d.id === cmd.discountId)) === confirmedDiscount;
+            };
+            // Onaylı komut sürerken kendi meşgul durumumuz pencereyi düşürmesin.
+            let sending = false;
+            return await approval.run(async input => {
+              if (!input || !valid()) throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
+              sending = true;
+              try {
+                return await latest.current.deps.run({ ...cmd, approval: {
+                  ...input, ...(req.requestedAt ? { requestedAt: req.requestedAt } : {}),
+                } });
+              } finally {
+                sending = false;
+              }
+            }, text, req, {
+              ticket: opened, cmd, valid: () => sending || valid(),
+              sent: () => latest.current.deps.notify({ severity: 'info', text: t('Talep gönderildi. Sonucu Onaylar bölümünde izleyebilirsiniz.', 'Request sent. Track it in Approvals.') }),
+            });
+          }
+        };
         let result: Ticket | null;
-        try {
-          result = await latest.current.deps.run(cmd);
-        } catch (err) {
-          const req = approvalRequest(err);
-          if (cmd.type !== 'DISCOUNT' || req?.action !== 'DISCOUNT') throw err;
-          if (latest.current.deps.busy && !await waitForTicket(opened)) return null;
-          const valid = () => {
-            const ops = latest.current.deps.ops;
-            return !disposed && current() && latest.current.valid(opened) && !!ops?.can.discount &&
-              JSON.stringify(ops.discounts.find(d => d.id === cmd.discountId)) === confirmedDiscount;
-          };
-          // Onaylı komut sürerken kendi meşgul durumumuz pencereyi düşürmesin.
-          let sending = false;
-          result = await approval.run(async input => {
-            if (!input || !valid()) throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
-            sending = true;
-            try {
-              return await latest.current.deps.run({ ...cmd, approval: {
-                ...input, ...(req.requestedAt ? { requestedAt: req.requestedAt } : {}),
-              } });
-            } finally {
-              sending = false;
-            }
-          }, text, req, {
-            ticket: opened, cmd, valid: () => sending || valid(),
-            sent: () => latest.current.deps.notify({ severity: 'info', text: t('Talep gönderildi. Sonucu Onaylar bölümünde izleyebilirsiniz.', 'Request sent. Track it in Approvals.') }),
+        if (removing) {
+          const amount = opened.serviceChargeTotal ?? opened.serviceCharge?.amount;
+          if (amount == null || !Number.isSafeInteger(amount) || amount < 0 || !opened.serviceCharge ||
+              opened.serviceCharge.amount !== amount) throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
+          result = await new Promise<Ticket | null>((resolve, reject) => {
+            let sending = false;
+            const close = () => { if (!sending) resolve(null); };
+            cancel.current = close;
+            setRemoval({ ticket: opened, amount, close, submit: async ({ reason, note }) => {
+              if (sending || !reason) return;
+              if (disposed || !current() || !latest.current.valid(opened) || !sameService()) return close();
+              sending = true;
+              try {
+                resolve(await execute({ type: 'SERVICE_CHARGE', serviceCharge: 'REMOVE', reason, ...(note ? { reasonNote: note } : {}) }));
+              } catch (err) {
+                // İşletmenin sebep listesi veya açıklama zorunluluğu yenilenmiş olabilir.
+                if (reasonError(err) || errorCode(err) === 'NOTE_REQUIRED') throw err;
+                reject(err);
+              } finally {
+                sending = false;
+              }
+            } });
           });
+          if (disposed) return null;
+          setRemoval(undefined);
+          cancel.current = undefined;
+          if (!result) return null;
+        } else {
+          result = await execute(step.type === 'DISCOUNT'
+            ? { type: 'DISCOUNT', discountId: step.discountId }
+            : { type: 'SERVICE_CHARGE', serviceCharge: step.action });
           if (!result) return null;
         }
         // Önceden uygulanmış indirim yukarıda komut göndermeden döner.
         // Yeni bir indirim veya servis komutu ise adisyon sürümünü ilerletir.
         if (!result || result.id !== opened.id || !Number.isSafeInteger(result.version) || result.version <= opened.version ||
-            (cmd.type === 'SERVICE_CHARGE' && cmd.serviceCharge === 'REMOVE' && !noServiceCharge(result))) {
+            (removing && !noServiceCharge(result))) {
           throw new UserError(t('Adisyon değişti. Önceki adımları kontrol edin.', 'Ticket changed. Review completed steps.'));
         }
         changed = true;
@@ -305,6 +349,16 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
     return () => { disposed = true; cancel.current?.(); };
   }, [choice]);
   if (approval.layer) return approval.layer;
+  if (removal) {
+    const title = t('Servis ücretini kaldır', 'Remove service charge');
+    return <ReasonDialog title={title} subtitle={button.name}
+      modes={[{ kind: 'DISCOUNT', label: t('Servis ücreti', 'Service charge') }]}
+      reasons={deps.ops?.reasons ?? {}} settings={deps.settings ?? undefined} ticketNote={removal.ticket.ticketNote}
+      effect={() => ({ label: t('Kaldırılacak servis ücreti', 'Service charge to remove'), amount: removal.amount })}
+      confirmLabel={() => title + ' · ' + fmtMoney(removal.amount, currency)}
+      approvalHint={() => approvalHint(deps.ops, 'DISCOUNT', removal.amount, undefined, currency)}
+      onSubmit={removal.submit} onClose={removal.close} />;
+  }
   if (terminal) {
     const server = deps.server;
     const seen = server?.id === terminal.ticket.id && server.version >= terminal.ticket.version ? server : terminal.ticket;
