@@ -164,6 +164,7 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
   const [conflict, setConflict] = useState(false);
   const [reloadWanted, setReloadWanted] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkCheck, setBulkCheck] = useState<'loading' | 'review' | null>(null);
   const [dropCell, setDropCell] = useState<{ x: number; y: number; kind: FixtureKind } | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef(new Map<string, HTMLElement>());
@@ -188,6 +189,15 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
   const selected = getItem(draft, sel);
 
   const qc = useQueryClient();
+  // Toplu ekleme tekrarlanabilir bir işlem değil. Belirsiz sonuçta yalnızca planı oku.
+  const checkBulk = async () => {
+    setBulkOpen(false);
+    setNotice(null);
+    setBulkCheck('loading');
+    // Okuma hatasında üst sayfa planı gizler ve yalnız okuma için tekrar deneme sunar.
+    await qc.invalidateQueries({ queryKey: POS_FLOOR_INVALIDATE });
+    setBulkCheck('review');
+  };
   const save = useAccountMutation((api, body: ReturnType<typeof layoutBody>) => api.put<AreaAdmin>(`/pos/areas/${area.id}/layout`, body), POS_FLOOR_INVALIDATE);
 
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
@@ -535,7 +545,7 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
         </Button>
         <Tooltip title={dirty ? translate('Önce yerleşimi kaydedin ya da vazgeçin.') : ''}>
           <span>
-            <Button variant="outlined" startIcon={<PlaylistAddIcon />} disabled={dirty} onClick={() => setBulkOpen(true)} aria-describedby={dirty ? `${helpId}-bulk` : undefined}>
+            <Button variant="outlined" startIcon={<PlaylistAddIcon />} disabled={dirty || !!bulkCheck} onClick={() => setBulkOpen(true)} aria-describedby={dirty ? `${helpId}-bulk` : undefined}>
               {translate('Toplu masa ekle')}
             </Button>
           </span>
@@ -599,6 +609,13 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
       {notice && (
         <Alert severity="info" sx={{ mb: 1.5 }} onClose={() => setNotice(null)}>
           {notice}
+        </Alert>
+      )}
+      {bulkCheck && (
+        <Alert severity="warning" sx={{ mb: 1.5 }} action={
+          <Button color="inherit" disabled={dirty || bulkCheck === 'loading'} onClick={() => setBulkCheck(null)}>{translate('Masaları kontrol ettim')}</Button>
+        }>
+          {translate('Yanıt alınamadı. Masalar eklenmiş olabilir. Yeniden eklemeden önce güncel planı kontrol edin.')}
         </Alert>
       )}
       <ErrorAlert error={saveError} />
@@ -693,7 +710,7 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
                       <Button variant="contained" startIcon={<AddIcon />} onClick={addOne}>
                         {translate('Masa ekle')}
                       </Button>
-                      <Button variant="outlined" startIcon={<PlaylistAddIcon />} disabled={dirty} onClick={() => setBulkOpen(true)}>
+                      <Button variant="outlined" startIcon={<PlaylistAddIcon />} disabled={dirty || !!bulkCheck} onClick={() => setBulkOpen(true)}>
                         {translate('Toplu ekle')}
                       </Button>
                     </Stack>
@@ -903,6 +920,7 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
 
       {bulkOpen && (
         <BulkDialog
+          onUncertain={checkBulk}
           areaId={area.id}
           onClose={() => setBulkOpen(false)}
           onDone={(a, asked) => {
@@ -1167,11 +1185,18 @@ function AreaSummary({ area, draft, dirty, seats, onAdopt }: { area: AreaAdmin; 
 
 const BULK_MAX = 200;
 
-function BulkDialog({ areaId, onClose, onDone }: { areaId: string; onClose(): void; onDone(a: AreaAdmin & { created?: string[] }, asked: number): void }) {
+function BulkDialog({ areaId, onClose, onDone, onUncertain }: { areaId: string; onUncertain(): void; onClose(): void; onDone(a: AreaAdmin & { created?: string[] }, asked: number): void }) {
   const [count, setCount] = useState('6');
   const [prefix, setPrefix] = useState('Masa'); // i18n-ignore kaydedilen masa adı öneki (veri)
   const [seats, setSeats] = useState('4');
-  const bulk = useAccountMutation((api, body: { count: number; prefix?: string; seats: number }) => api.post<AreaAdmin & { created?: string[] }>(`/pos/areas/${areaId}/tables`, body), POS_FLOOR_INVALIDATE);
+  const bulk = useAccountMutation(async (api, body: { count: number; prefix?: string; seats: number }) => {
+    try {
+      return await api.post<AreaAdmin & { created?: string[] }>(`/pos/areas/${areaId}/tables`, body);
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status === 0 || error.status === 408 || error.status >= 500) onUncertain();
+      throw error;
+    }
+  }, POS_FLOOR_INVALIDATE);
   const create = useOnce(bulk);
   const n = Number(count);
   const s = Number(seats);

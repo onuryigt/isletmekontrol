@@ -945,6 +945,8 @@ const dict: Dictionary = {
   'Izgara boyutu (sütun × satır)': 'Tamaño de la cuadrícula (columnas × filas)',
   'Izgarada boş yer yok; ızgarayı büyütün ya da masaları sıkıştırın.': 'No queda espacio libre en la cuadrícula; amplíela o junte las mesas.',
   'Izgarada boş yer yok; ızgarayı büyütün.': 'No queda espacio libre en la cuadrícula; amplíela.',
+  'Masaları kontrol ettim': 'He revisado las mesas',
+  'Yanıt alınamadı. Masalar eklenmiş olabilir. Yeniden eklemeden önce güncel planı kontrol edin.': 'Sin respuesta. Es posible que las mesas se hayan añadido. Revise el plano actualizado antes de volver a añadirlas.',
   'Izgarada yer kalmadığı için {adet} masa eklendi.': 'Por falta de espacio en la cuadrícula, se añadieron {adet} mesas.',
   'Izgarayı değiştirmeden önce yerleşimi kaydedin ya da vazgeçin.': 'Guarde o descarte la distribución antes de cambiar la cuadrícula.',
   'İç barkod üret': 'Generar código de barras interno',

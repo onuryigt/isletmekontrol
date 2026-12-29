@@ -92,7 +92,7 @@ export function PosFloorPage() {
           <Stack direction="row" spacing={1.5} sx={{ mb: 2 }}>
             <BranchPicker branches={units.branches} value={branch.id} onChange={(id) => leave.guard(() => { setBranchId(id); setPicked(null); setAdded(null); })} />
           </Stack>
-          {data && (
+          {data && !plan.isError && (
             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
               <Button sx={{ minHeight: 44 }} variant="outlined" disabled={dirty} onClick={() => setBulk('add')}>
                 {translate('Bütün bölümlere masa aç')}
@@ -107,10 +107,9 @@ export function PosFloorPage() {
               {translate('Eklenen masa: {n}. Yerlerini krokide değiştirebilirsiniz.', { n: added })}
             </Alert>
           )}
-          {plan.isError ? (
-            <ErrorAlert error={plan.error} />
-          ) : !data ? (
-            <Loading label={translate('Salon yükleniyor')} />
+          {plan.isError && <ErrorAlert error={plan.error} />}
+          {!data ? (
+            !plan.isError && <Loading label={translate('Salon yükleniyor')} />
           ) : active.length === 0 && archived.length === 0 ? (
             <EmptyState
               title={translate('İlk bölümü ekleyin')}
@@ -122,7 +121,8 @@ export function PosFloorPage() {
               }
             />
           ) : (
-            <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems="flex-start">
+            // Yeniden okuma başarısızsa taslağı ve belirsiz toplu ekleme uyarısını koru.
+            <Stack sx={{ display: plan.isError ? 'none' : 'flex' }} direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems="flex-start">
               <AreaList
                 branchId={branch.id}
                 active={active}
