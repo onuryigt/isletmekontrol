@@ -898,6 +898,11 @@ const dict: Dictionary = {
   'Zamanlanmış onay bekliyor': 'Geplante Freigabe ausstehend',
   'Zayi onayında zorunlu': 'Bei Freigabe von Schwund Pflicht',
   'Zeytin': 'Olive',
+  'Silinen ödeme geri alındı': 'Gelöschte Zahlung wiederhergestellt',
+  'Ödeme doğrulanamadı. Fişi yeniden kontrol edin.': 'Zahlung nicht bestätigt. Prüfen Sie den Beleg erneut.',
+  'Silinen ödeme geri alınsın mı?': 'Gelöschte Zahlung wiederherstellen?',
+  '{yontem} · {tutar} adisyona geri eklenecek. Müşteriden tekrar para alınmayacak. Kalan tutar {kalan}.': '{yontem} · {tutar} wird wieder auf der Rechnung erfasst. Der Gast wird nicht erneut belastet. Restbetrag: {kalan}.',
+  '{name} ödemesini geri al': 'Zahlung für {name} wiederherstellen',
 };
 
 export default dict;

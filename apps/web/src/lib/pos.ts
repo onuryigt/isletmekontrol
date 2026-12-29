@@ -1160,6 +1160,7 @@ export type TicketCommand =
   // ---- POS-5 ----
   | { type: 'SET_SPLIT'; split: SplitInput | null }
   | { type: 'CLOSE' }
+  | { type: 'PAYMENT_RESTORE'; paymentId: string }
   | ({ type: 'PAYMENT_VOID' | 'PAYMENT_RETURN'; paymentId: string } & ReasonFields & Approval)
   | ({ type: 'PAYMENT_EDIT'; paymentId: string; paymentMethodId: string } & ReasonFields & Approval)
   | ({ type: 'REOPEN' } & ReasonFields & Approval)

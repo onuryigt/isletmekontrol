@@ -407,6 +407,7 @@ export const EVENT_TEXT: Record<string, string> = {
   PAY: tx('Ödeme alındı'),
   PAYMENT_ADD: tx('Panelden ödeme eklendi'),
   PAYMENT_VOID: tx('Ödeme silindi'),
+  PAYMENT_RESTORE: tx('Silinen ödeme geri alındı'),
   PAYMENT_RETURN: tx('Ödeme iade edildi'),
   PAYMENT_EDIT: tx('Ödeme düzenlendi'),
   PAYMENT_FAILED: tx('Ödeme geçmedi'),

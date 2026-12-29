@@ -85,7 +85,7 @@ const cfgOf = (over: Partial<typeof DEFAULT_SETTINGS> = {}): TerminalSettings =>
  * `cardPending` iken PENDING; PAYMENT_VOID yönetici onayı ister (PIN 2468);
  * cari "Limitli Ltd" 422 ACCOUNT_LIMIT.
  */
-function payServer(opts: { ops?: TerminalOps; cfg?: TerminalSettings; cardPending?: boolean; /** Alınan ödemenin kasası sayılmış; open: şimdi kasa açık mı. */ till?: { open: boolean; approval?: boolean } } = {}) {
+function payServer(opts: { voidedCash?: number; tableSale?: boolean; ops?: TerminalOps; cfg?: TerminalSettings; cardPending?: boolean; /** Alınan ödemenin kasası sayılmış; open: şimdi kasa açık mı. */ till?: { open: boolean; approval?: boolean } } = {}) {
   let ticket: Ticket | null = null;
   const seen = new Map<string, Ticket>();
   const cmds: FakeRequest[] = [];
@@ -132,6 +132,11 @@ function payServer(opts: { ops?: TerminalOps; cfg?: TerminalSettings; cardPendin
         const q = (i >= 0 ? next.lines[i].quantity : 0) + (b.quantity ?? 1);
         if (i >= 0) next.lines[i] = mkLine(b.menuItemId, q);
         else next.lines.push(mkLine(b.menuItemId, q));
+        if (opts.tableSale) next.tableId = 'table-1';
+        if (opts.voidedCash && !next.payments.length) next.payments.push({
+          id: 'old', kind: 'CASH', name: 'Nakit', source: 'MANUAL', status: 'VOIDED', amount: opts.voidedCash,
+          change: 1000, tendered: opts.voidedCash + 1000, takenByName: 'Ayşe', createdAt: new Date().toISOString(), paymentMethodId: PM_CASH,
+        });
         break;
       }
       case 'SET_SPLIT':
@@ -175,6 +180,9 @@ function payServer(opts: { ops?: TerminalOps; cfg?: TerminalSettings; cardPendin
         if (t.split?.mode === 'EQUAL' && b.mode === 'SPLIT') next.split = { ...t.split, paidParts: t.split.paidParts + 1 };
         break;
       }
+      case 'PAYMENT_RESTORE':
+        next.payments = next.payments.map(p => p.id === b.paymentId && p.status === 'VOIDED' ? { ...p, status: 'SUCCESS' } : p);
+        break;
       case 'PAYMENT_VOID': {
         if (!b.approval) return bad(403, { code: 'POS_APPROVAL_REQUIRED', message: 'Onay gerekli.', action: 'PAYMENT_DELETE', actionLabel: 'Ödeme silme', amount: 0, reasons: ['PERMISSION'], details: ['Bu işlem için yetkiniz yok.'], approvers: [MANAGER] });
         if (b.approval.pin !== '2468') return bad(403, { code: 'POS_APPROVER_PIN_INVALID', attemptsLeft: 4, message: "Onay PIN'i hatalı. 4 deneme hakkı kaldı." });
@@ -740,6 +748,40 @@ describe('ödeme ekranı (POS-5)', () => {
     const hist = within(ps).getByRole('list', { name: 'Ödeme geçmişi' });
     expect(await within(hist).findByText('Silindi')).toBeInTheDocument();
     expect(within(ps).getByLabelText('Kalan')).toHaveTextContent('₺60,00');
+  });
+
+  it.each(['TABLES', 'PIN'] as const)('masa kapandığında geri alındı mesajı yeni ekranda kalır (%s)', async afterPayment => {
+    const srv = payServer({ ops: opsOf({ takePayment: true, paymentVoid: true }), cfg: cfgOf({ autoCloseOnPaid: true, tableSales: true, afterPayment }), voidedCash: 6000, tableSale: true });
+    srv.routes['GET /pos/floor'] = { areas: [], quickTickets: [], settingsVersion: '1', serverNow: new Date().toISOString() };
+    renderPos(srv.routes);
+    await addItems(srv, ['Tost']);
+    await userEvent.click(screen.getByRole('button', { name: 'Ödeme ekranı' }));
+    const ps = await payScreen();
+    await userEvent.click(await within(ps).findByRole('button', { name: /ödemesini geri al/ }));
+    await userEvent.click(await screen.findByText('Kaydı geri al'));
+    await waitFor(() => expect(srv.ticket?.status).toBe('PAID'));
+    await waitFor(() => expect(ps).not.toBeInTheDocument());
+    if (afterPayment === 'PIN') await screen.findByLabelText('PIN tuş takımı');
+    else await screen.findByText('Henüz salon tanımlı değil');
+    expect(await screen.findByText('Silinen ödeme geri alındı. Yeniden tahsilat yapmayın.')).toBeVisible();
+  });
+
+  it.each([2000, 6000])('silinen nakdi tek komutla geri alır, tekrar para üstü göstermez (%i)', async amount => {
+    const srv = payServer({ ops: opsOf({ takePayment: true, paymentVoid: true }), cfg: cfgOf({ autoCloseOnPaid: true }), voidedCash: amount });
+    renderPos(srv.routes);
+    await addItems(srv, ['Tost']);
+    await userEvent.click(screen.getByRole('button', { name: 'Ödeme ekranı' }));
+    const ps = await payScreen();
+    await userEvent.click(await within(ps).findByRole('button', { name: /ödemesini geri al/ }));
+    await userEvent.click(await screen.findByText('Kaydı geri al'));
+    await waitFor(() => expect(srv.ticket?.paidTotal).toBe(amount));
+    if (amount === 6000) {
+      await waitFor(() => expect(ps).not.toBeInTheDocument());
+      expect(srv.ticket?.status).toBe('PAID');
+    } else await waitFor(() => expect(within(ps).getByLabelText('Kalan')).toHaveTextContent('₺40,00'));
+    expect(screen.queryByLabelText('Verilecek para üstü')).toBeNull();
+    expect(srv.pays()).toHaveLength(0);
+    expect(srv.cmds.filter(c => c.body.type === 'PAYMENT_RESTORE').map(c => c.body.paymentId)).toEqual(['old']);
   });
 
   it('kasası sayılmış ödeme: silme ve düzeltme yerine tek düğmeyle iade edilir; kasa kapalıysa ne yapılacağı yazar', async () => {

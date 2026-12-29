@@ -85,6 +85,7 @@ export interface PaymentScreenProps {
   onSplit(parts: number | null): Promise<void>;
   onSplitGroups(groups: { label: string; lines: { lineId: string; quantity: number }[] }[] | null): Promise<void>;
   onCloseTicket(): Promise<void>;
+  restore?(payment: TicketPayment): (() => void) | undefined;
   onVoid(p: TicketPayment): void;
   onReturn?(p: TicketPayment): void;
   onEdit(p: TicketPayment): void;
@@ -538,7 +539,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                 <Typography id={`${titleId}-h`} component="h2" sx={{ px: 1.5, pt: 1, fontWeight: 700 }}>
                   Ödeme geçmişi
                 </Typography>
-                <PaymentHistory currency={p.currency} payments={t.payments} editable={t.status === 'OPEN'} onVoid={p.onVoid} onReturn={p.onReturn} onEdit={p.onEdit} onWait={p.onWait} />
+                <PaymentHistory currency={p.currency} payments={t.payments} editable={t.status === 'OPEN'} restore={p.restore} onVoid={p.onVoid} onReturn={p.onReturn} onEdit={p.onEdit} onWait={p.onWait} />
               </Box>
             )}
             {(!narrow || showDetails) && summary}
