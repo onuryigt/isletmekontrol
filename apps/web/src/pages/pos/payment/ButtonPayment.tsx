@@ -131,12 +131,15 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
           throw new UserError(t('İndirim için adisyon işlemlerini kullanın.', 'Use ticket actions for this discount.'));
         }
         if (discount && (opened.discount || opened.discounts?.length)) {
-          if (!discount.staffRequired && !discount.referenceRequired && ticketDiscountMatches(opened, discount) && latest.current.valid(opened)) return opened;
+          if (ticketDiscountMatches(opened, discount) && latest.current.valid(opened)) {
+            if (discount.staffRequired || discount.referenceRequired) throw new UserError(t('İndirim uygulandı. Ödeme türünü seçin.', 'Discount applied. Choose a payment method.'));
+            return opened;
+          }
           throw new UserError(t('İndirim için adisyon işlemlerini kullanın.', 'Use ticket actions for this discount.'));
         }
         if (discount && categoryTicketMatches(latest.current.deps.discountMenu, opened, discount) &&
             latest.current.valid(opened)) {
-          if (discount.staffRequired || discount.referenceRequired) throw new UserError(t('İndirim için adisyon işlemlerini kullanın.', 'Use ticket actions for this discount.'));
+          if (discount.staffRequired || discount.referenceRequired) throw new UserError(t('İndirim uygulandı. Ödeme türünü seçin.', 'Discount applied. Choose a payment method.'));
           return opened;
         }
         if (step.type === 'SERVICE_CHARGE' && step.action === 'REMOVE' && noServiceCharge(opened) &&

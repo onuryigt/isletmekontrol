@@ -1148,3 +1148,10 @@ it('kısayol seçilen kişi ve referansı tek indirim komutunda taşır', async 
     [{ type: 'DISCOUNT', discountId: meal.id, discountStaffId: 'u5', discountReference: '1234' }],
   ]));
 });
+
+it('personel indirimi uygulanmışsa yeni indirim veya ödeme başlatmadan ödeme türüne yönlendirir', async () => {
+  const { notify, run, runPay } = await beforePayment({ type: 'DISCOUNT', discountId: meal.id }, discounted, true, false, { ...meal, staffRequired: true });
+  await waitFor(() => expect(notify).toHaveBeenCalledWith(expect.objectContaining({ text: 'İndirim uygulandı. Ödeme türünü seçin.' })));
+  expect(run.mock.calls.filter(([cmd]) => cmd.type === 'DISCOUNT')).toEqual([]);
+  expect(runPay).not.toHaveBeenCalled();
+});

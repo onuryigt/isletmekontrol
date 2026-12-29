@@ -11,6 +11,7 @@
  * penceresi açılır ve aynı komut `approval` ile (yeni clientOpId) yeniden
  * gönderilir; PIN hiçbir durumda saklanmaz.
  */
+import { useLanguage } from './terminalLanguage';
 import { MobileGiftDialog } from './MobileGiftDialog';
 import { Alert, Button, Snackbar } from '@mui/material';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
@@ -70,7 +71,7 @@ type Flow =
   | { kind: 'ticket' }
   | { kind: 'bulk'; id: string; version: number; member: string }
   | { kind: 'reason'; spec: ReasonSpec; seq: number }
-  | { kind: 'discount'; id: string; version: number; member: string; line: ViewLine | null; add?: boolean }
+  | { kind: 'discount'; pendingAdds?: number; id: string; version: number; member: string; line: ViewLine | null; add?: boolean }
   | { kind: 'price'; line: ViewLine }
   | { kind: 'openPrice'; item: SaleItem; suggested: number; resolve(price: number | null): void }
   | { kind: 'pick'; mode: MoveMode; lines?: LinePick[] }
@@ -134,6 +135,7 @@ const offlineError = () => new ApiError(0, OFFLINE_TEXT, 'OFFLINE');
 let flowSeq = 0;
 
 export interface TicketOpsDeps {
+  pendingCount?: number;
   discountMenu?: import('./categoryDiscount').DiscountMenu | null;
   currency?: string;
   opsState: OpsState;
@@ -165,6 +167,7 @@ export interface TicketOpsDeps {
 }
 
 export function useTicketOps(d: TicketOpsDeps) {
+  const { t: tr } = useLanguage();
   const depsRef = useRef(d);
   depsRef.current = d;
   const fatal = useCallback((err: unknown) => depsRef.current.onFatal(err), []);
@@ -206,6 +209,13 @@ export function useTicketOps(d: TicketOpsDeps) {
   const [removeUndo, setRemoveUndo] = useState<{ offer: UndoOffer; text: string; until: number } | null>(null);
   const onResult = useCallback((cmd: TicketCommand, res: TicketResult) => {
     lastRef.current = { cmd, res };
+    // Yalnız bu kasanın tek adımlık kayıt yanıtı. Dış güncelleme ve eski tekrarlar onay değildir.
+    if (cmd.type === 'ADD_ITEM' && res.duplicate === false && res.ticket.status === 'OPEN') {
+      const member = depsRef.current.membershipId;
+      setFlow(open => open?.kind === 'discount' && !open.line && open.pendingAdds &&
+        open.id === res.ticket.id && open.member === member && open.version + 1 === res.ticket.version
+        ? { ...open, version: res.ticket.version, pendingAdds: open.pendingAdds - 1 } : open);
+    }
     const u = res.undo;
     if (u?.type !== 'UNDO_REMOVE' || suppressRemoveUndo.current) return;
     const r = (res.result ?? {}) as { name?: string; quantity?: number; bulk?: { count: number } };
@@ -540,9 +550,9 @@ export function useTicketOps(d: TicketOpsDeps) {
       }
       switch (a) {
         case 'ADD_DISCOUNT':
-          return setFlow({ kind: 'discount', id: t.id, version: t.version, member: depsRef.current.membershipId, line: null, add: true });
+          return setFlow({ kind: 'discount', pendingAdds: depsRef.current.pendingCount, id: t.id, version: t.version, member: depsRef.current.membershipId, line: null, add: true });
         case 'DISCOUNT':
-          return setFlow({ kind: 'discount', id: t.id, version: t.version, member: depsRef.current.membershipId, line: null });
+          return setFlow({ kind: 'discount', pendingAdds: depsRef.current.pendingCount, id: t.id, version: t.version, member: depsRef.current.membershipId, line: null });
         case 'REMOVE_DISCOUNT':
           setFlow(null);
           return void direct({ type: 'REMOVE_DISCOUNT' }, 'Adisyon indirimi kaldırıldı.');
@@ -690,11 +700,12 @@ export function useTicketOps(d: TicketOpsDeps) {
       />
     );
   } else if (flow?.kind === 'discount' && ops && server && server.id === flow.id && flow.member === d.membershipId) {
-    const changed = 'Adisyon değişti.';
+    const changed = tr('Adisyon değişti. Sepeti kontrol edip indirimi yeniden açın.', 'Ticket changed. Check the basket and reopen the discount.');
     const line = flow.line;
     const add = !line && flow.add;
     layer = (
       <DiscountDialog
+        waitReason={d.pendingCount ? tr('Kaydediliyor…', 'Saving…') : server.version !== flow.version ? changed : null}
         loadStaff={d.api.discountStaff}
         lines={line ? [line] : server.lines}
         menu={d.discountMenu}
@@ -708,11 +719,11 @@ export function useTicketOps(d: TicketOpsDeps) {
         previous={add ? server.discount?.amount : undefined}
         current={line ? line.discount : add ? null : server.discount}
         promo={line?.promo ?? null}
-        blocked={blocked ?? (server.version !== flow.version ? changed : null)}
+        blocked={blocked}
         onClose={close}
         onSubmit={async (choice, why, note) => {
           const now = depsRef.current;
-          if (now.readOnly || now.server?.id !== flow.id || now.server.version !== flow.version || now.membershipId !== flow.member) throw new Error(changed);
+          if (now.pendingCount || now.readOnly || now.server?.id !== flow.id || now.server.version !== flow.version || now.membershipId !== flow.member) throw new Error(changed);
           const t = await exec({ type: 'DISCOUNT', ...(line ? { lineId: line.id } : add ? { addDiscount: true } : {}), ...choice, ...(why ? { reason: why } : {}), ...(note ? { reasonNote: note } : {}) }, line ? `${line.name} indirimi` : `Adisyon #${server.number} indirimi`);
           if (!t) return;
           setFlow(null);

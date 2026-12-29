@@ -1791,3 +1791,47 @@ it('toplu indirim geç gelen personeli yeni seçime taşımaz, tekrar dokununca 
   expect(submit).toHaveBeenCalledTimes(1);
   expect(submit.mock.calls[0][0]).toEqual({ type: 'DISCOUNT', lineIds: ['a', 'b'], discountId: 'Akşam', discountStaffId: 'u2', discountReference: 'R-1' });
 });
+
+it.each([false, true])('ürünün geç yanıtında adisyon indirimini yalnız kendi tek sürüm artışında korur (arada değişiklik %s)', async changed => {
+  const ops = baseOps({ discounts: [{ id: 'd1', name: 'Çalışan', type: 'PERCENT', value: 1000, scope: 'ANY', staffRequired: true, referenceRequired: true }] });
+  const srv = opsServer({ ops });
+  const key = 'POST /pos/tickets/tk-1/commands';
+  const apply = srv.routes[key] as (r: FakeRequest) => unknown;
+  let finish!: () => void;
+  const wait = new Promise<void>(resolve => { finish = resolve; });
+  const api = renderPos({ ...srv.routes, 'GET /pos/terminal/discount-staff': { staff: [{ membershipId: 'm-ece', name: 'Ece' }] },
+    [key]: async (req: FakeRequest) => {
+      if (req.body.type === 'ADD_ITEM') {
+        await wait;
+        if (changed) srv.tickets['tk-1'].version++;
+      }
+      return apply(req);
+    } });
+  await openTable1(api);
+  fireEvent.click(screen.getByRole('button', { name: /^Tost, ₺60,00/ }));
+  await openBasketTools();
+  fireEvent.click(screen.getByRole('button', { name: 'Adisyon işlemleri' }));
+  fireEvent.click(within(await screen.findByRole('dialog', { name: 'Adisyon işlemleri' })).getByRole('menuitem', { name: /^Adisyon indirimi/ }));
+  const dlg = within(await screen.findByRole('dialog', { name: /^Adisyon #.*: indirim/ }));
+  fireEvent.click(dlg.getByRole('tab', { name: 'Tanımlı' }));
+  fireEvent.click(dlg.getByRole('radio', { name: /^Çalışan,/ }));
+  await dlg.findByRole('option', { name: 'Ece' });
+  fireEvent.change(dlg.getByRole('combobox'), { target: { value: 'm-ece' } });
+  fireEvent.change(dlg.getByRole('textbox', { name: /Referans/ }), { target: { value: 'A-1' } });
+  const save = dlg.getByRole('button', { name: /^İndirim uygula/ });
+  expect(save).toBeDisabled();
+  expect(save).toHaveTextContent('₺3,00');
+  await act(async () => { finish(); });
+  await waitFor(() => expect(srv.cmds.some(x => x.body.type === 'ADD_ITEM')).toBe(true));
+  if (changed) {
+    await dlg.findByText(/Adisyon değişti.*yeniden/);
+    expect(save).toBeDisabled();
+  } else {
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(save).toHaveTextContent('₺9,00');
+    expect(dlg.getByRole('combobox')).toHaveValue('m-ece');
+    expect(dlg.getByRole('textbox', { name: /Referans/ })).toHaveValue('A-1');
+    fireEvent.click(save);
+    await waitFor(() => expect(srv.cmds.at(-1)?.body).toMatchObject({ type: 'DISCOUNT', discountStaffId: 'm-ece', discountReference: 'A-1' }));
+  }
+}, 30000);
