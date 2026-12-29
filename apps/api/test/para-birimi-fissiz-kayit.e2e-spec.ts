@@ -95,4 +95,24 @@ describe('fişsiz kayıtlarda beklenen para birimi', () => {
     const [w, c] = await Promise.all([send(race).then((r) => r), close(race)]);
     expect([w.status, c.body.applied, !!c.body.closed]).toEqual(w.status === 200 ? [200, true, false] : [409, false, true]);
   });
+
+  it('kapatılan kimlik ödeme olarak da işlenmez; aynı anda gelirse ya ödenir ya kapanır', async () => {
+    const pay = async (id: string) => {
+      const t = await k.ticketWith(k.M(), [[k.items.cay, 1]]);
+      return { t, send: () => k.M().post('/pos/tickets/' + t.id + '/commands').send({ type: 'PAY', clientOpId: id, version: t.version, paymentMethodId: k.methods.cash.id }) };
+    };
+    const close = (id: string) => k.M().post('/pos/ops/' + id + '/close').send({}).expect(200);
+    const id = randomUUID();
+    const first = await pay(id);
+    expect((await close(id)).body).toMatchObject({ applied: false, closed: true });
+    expect((await first.send().expect(409)).body.code).toBe('POS_OPERATION_CLOSED');
+    expect((await k.db.query('SELECT status, paid_total FROM pos_tickets WHERE id = $1', [first.t.id])).rows[0]).toEqual({ status: 'OPEN', paid_total: 0 });
+
+    for (let i = 0; i < 6; i++) {
+      const race = randomUUID();
+      const next = await pay(race);
+      const [w, c] = await Promise.all([next.send().then((r) => r), close(race)]);
+      expect([w.status, c.body.applied, !!c.body.closed]).toEqual(w.status === 200 ? [200, true, false] : [409, false, true]);
+    }
+  });
 });

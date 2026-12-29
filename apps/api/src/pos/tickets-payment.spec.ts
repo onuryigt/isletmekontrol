@@ -77,6 +77,9 @@ function setup(rows: ReturnType<typeof payment>[] = []) {
     posApprovalRule: { findMany: async () => [] },
     posTicketEvent: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn((_event: { data: { type: string; payload: unknown } }) => ({ id: 'olay' })) },
     posCashDiff: { findUnique: jest.fn().mockResolvedValue(null) },
+    posClosedOperation: { findUnique: jest.fn().mockResolvedValue(null) },
+    // Kimlik kilidi; yarışı fişsiz kayıt testinde gerçek veritabanıyla denenir.
+    $executeRaw: jest.fn().mockResolvedValue(1),
   };
   const db = {
     run: jest.fn(async (scope, fn) => {
