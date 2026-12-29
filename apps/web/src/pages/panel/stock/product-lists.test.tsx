@@ -186,7 +186,7 @@ describe('fiyatları listeden düzenleme', () => {
   const open = async (extra: object = {}) => {
     const user = userEvent.setup({ delay: null });
     const { api } = renderApp('/panel/stok/urunler', { ...signedIn, routes: routes({ 'GET /stock/products': productList({ items }), 'PATCH /stock/products/p-un': {}, 'PATCH /stock/products/p-sut': {}, 'PATCH /stock/products/p-tuz': {}, ...extra }) });
-    await user.click(await screen.findByRole('button', { name: 'Fiyatları düzenle' }));
+    await user.click(await screen.findByRole('button', { name: 'Fiyatlar' }));
     return { user, api, box: within(await screen.findByRole('dialog', { name: 'Fiyatları düzenle' })) };
   };
   const fill = async (user: ReturnType<typeof userEvent.setup>, input: HTMLElement, text: string) => {

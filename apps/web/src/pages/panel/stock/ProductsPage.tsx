@@ -574,7 +574,7 @@ export function StockProductsPage() {
             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" justifyContent="flex-end">
               {data.canManage && !archived && rows.length > 0 && (
                 <Button size="small" onClick={() => setPricing(true)}>
-                  {translate('Fiyatları düzenle')}
+                  {translate('Fiyatlar')}
                 </Button>
               )}
               {data.canManage && !!data.bulkMax && !archived && rows.length > 0 && (
