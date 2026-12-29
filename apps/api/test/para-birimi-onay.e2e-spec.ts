@@ -36,6 +36,17 @@ describe('onay yazılarında para birimi', () => {
     expect(row.summary).toContain('1.000,00 €');
     // Onaylayanın ekranı tutarları bu birimle yazar.
     expect(row.snapshot.currency).toBe('EUR');
+    // Birim saklanmadan önce açılmış talep, adisyonun satışındaki birimi alır; satışı yoksa tahmin edilmez.
+    await k.db.query(`UPDATE pos_approval_requests SET snapshot = snapshot - 'currency' WHERE id = $1`, [id]);
+    const again = async () => (await owner().get('/pos/approvals').expect(200)).body.rows.find((r: any) => r.id === id).snapshot;
+    const saleId = (await k.db.query('SELECT sale_id FROM pos_tickets WHERE id = $1', [t.id])).rows[0].sale_id;
+    expect(saleId).toBeTruthy();
+    await setCurrency('USD');
+    expect((await again()).currency).toBe('EUR');
+    await k.db.query('UPDATE pos_tickets SET sale_id = NULL WHERE id = $1', [t.id]);
+    expect((await again()).currency).toBeUndefined();
+    await k.db.query('UPDATE pos_tickets SET sale_id = $2 WHERE id = $1', [t.id, saleId]);
+    await setCurrency('EUR');
     const note = (await k.db.query(`SELECT body FROM notifications WHERE account_id = $1 AND entity_id = $2`, [k.A.accountId, id])).rows;
     expect(note.length).toBeGreaterThan(0);
     for (const n of note) expect(n.body).toContain('1.000,00 €');

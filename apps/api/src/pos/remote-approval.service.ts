@@ -138,6 +138,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       // Kasada başkasının adisyonunu göremeyen kişi, onun bekleyen talebinin tutarını da görmez.
       const shown = terminal && !seesAllTickets(terminal)
         ? new Set((await tx.posTicket.findMany({ where: { id: { in: rows.map(r => r.ticketId) }, ...visibleTickets(terminal) }, select: { id: true } })).map(t => t.id)) : null;
+      await fillCurrency(tx, rows);
       const now = new Date();
       const ordered = terminal ? rows : panelOrder(rows, now);
       return { branches: branches.map(b => ({ ...b, requesters: requesterSummary(rows.filter(r => r.branchId === b.id)) })),
@@ -415,6 +416,19 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
         }
       });
     }
+  }
+}
+
+/** Birim saklanmadan önce açılmış taleplerde adisyonun satışındaki birim yazılır; satışı yoksa boş kalır. */
+async function fillCurrency(tx: Tx, rows: PosApprovalRequest[]): Promise<void> {
+  const old = rows.filter((r) => r.snapshot && typeof r.snapshot === 'object' && !Array.isArray(r.snapshot) && !(r.snapshot as { currency?: string }).currency);
+  if (!old.length) return;
+  const sold = await tx.posTicket.findMany({ where: { id: { in: [...new Set(old.map((r) => r.ticketId))] }, saleId: { not: null } }, select: { id: true, saleId: true } });
+  const units = new Map((await tx.sale.findMany({ where: { id: { in: sold.map((t) => t.saleId!) } }, select: { id: true, currency: true } })).map((s) => [s.id, s.currency]));
+  const byTicket = new Map(sold.map((t) => [t.id, units.get(t.saleId!)]));
+  for (const r of old) {
+    const currency = byTicket.get(r.ticketId);
+    if (currency) r.snapshot = { ...(r.snapshot as Prisma.JsonObject), currency };
   }
 }
 
