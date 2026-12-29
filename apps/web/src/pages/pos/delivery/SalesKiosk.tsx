@@ -66,7 +66,7 @@ function KioskSession({ api, reset }: { api: Client; reset: () => void }) {
   const cover = data?.style.cover;
   return <div className="sales-kiosk" data-low={low} data-large={large}>
     <div className="p7 kiosk-tools" role="group" lang={lang} dir={lang.startsWith('ar') ? 'rtl' : 'ltr'} aria-label={w.display}>
-      <KioskVoice key={lang} lang={lang} step={active ? step : error || data?.kioskSettings?.outOfService || data?.open === false ? 'closed' : data ? 'welcome' : undefined} />
+      <KioskVoice direct={!!data?.style.direct} lang={lang} step={active ? step : error || data?.kioskSettings?.outOfService || data?.open === false ? 'closed' : data ? 'welcome' : undefined} />
       <button aria-pressed={low} onClick={() => setLow(v => !v)}>{w.low}</button>
       <button aria-pressed={large} onClick={() => setLarge(v => !v)}>{w.large}</button>
     </div>
