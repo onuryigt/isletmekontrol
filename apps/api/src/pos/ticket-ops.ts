@@ -47,6 +47,7 @@ import { clampRequestedAt, resolveRule } from './approvals';
 import { refundedSince, secondApprovals, voidedSince } from './refund-rule';
 import { chosen, defaults, remoteApprovers, type RemotePolicyDto } from './remote-policy';
 import { planPriceChange, SKIP_CODE } from './price-plan';
+import { branchStaff, type DiscountStaff } from './discount-staff';
 import { categoryRatesOf, rateFor } from './discount-scope';
 import { cappedDiscount, ExtraDiscount, extraDiscountsOf, percentOf, PriceTicket, priceTicket } from './pricing';
 import { recordPriceChanges } from './sales-bridge';
@@ -675,6 +676,7 @@ async function discount(env: OpsEnv) {
   let discountId: string | null = null;
   let maxAmount: number | null = null;
   let roleOnly: { roleIds: string[]; name: string } | undefined;
+  let staff: DiscountStaff | undefined;
   const forLine = !!dto.lineId;
   if (dto.discountId) {
     const d = await tx.posDiscount.findFirst({ where: { id: dto.discountId, businessId: ctx.businessId, archivedAt: null } });
@@ -683,6 +685,8 @@ async function discount(env: OpsEnv) {
     if (!d.active) throw bad('POS_DISCOUNT_INACTIVE', tmsg('"{name}" indirimi pasif.', { name: d.name }));
     if ((d.scope === 'LINE' && !forLine) || (d.scope === 'TICKET' && forLine && !env.spread)) throw bad('POS_DISCOUNT_SCOPE', d.scope === 'LINE' ? tmsg('Bu indirim yalnız kaleme uygulanır.') : tmsg('Bu indirim yalnız adisyona uygulanır.'));
     if (d.noteRequired && !dto.reasonNote?.trim()) throw new UnprocessableEntityException({ statusCode: 422, code: 'NOTE_REQUIRED', kind: 'DISCOUNT', message: tmsg('"{name}" seçildiğinde açıklama yazın.', { name: d.name }) });
+    if (d.staffRequired && !dto.discountStaffId) throw new UnprocessableEntityException({ statusCode: 422, code: 'DISCOUNT_STAFF_REQUIRED', message: tmsg('"{name}" indiriminin hangi çalışan için yapıldığını seçin.', { name: d.name }) });
+    if (d.referenceRequired && !dto.discountReference) throw new UnprocessableEntityException({ statusCode: 422, code: 'DISCOUNT_REFERENCE_REQUIRED', message: tmsg('"{name}" indirimi için referans numarasını yazın.', { name: d.name }) });
     if (d.branchIds.length && !d.branchIds.includes(ctx.branchId)) throw bad('POS_DISCOUNT_NOT_IN_BRANCH', tmsg('"{name}" indirimi bu şubede geçerli değil.', { name: d.name }));
     type = d.type;
     value = d.value;
@@ -695,7 +699,12 @@ async function discount(env: OpsEnv) {
     discountId = d.id;
     maxAmount = d.maxAmount;
     if (d.roleIds.length) roleOnly = { roleIds: d.roleIds, name: d.name };
+    if (dto.discountStaffId) {
+      [staff] = await branchStaff(tx, ctx, dto.discountStaffId);
+      if (!staff) throw bad('DISCOUNT_STAFF_INVALID', tmsg('Seçilen kişi bu şubede çalışmıyor.'));
+    }
   } else {
+    if (dto.discountStaffId || dto.discountReference) throw bad('POS_COMMAND_INVALID', tmsg('Personel ve referans yalnız tanımlı indirimde yazılır.'));
     if (!dto.discountType || !dto.discountValue) throw bad('POS_COMMAND_INVALID', tmsg('İndirim türünü ve değerini girin.'));
     if (policy.onlyDefinedDiscounts) throw bad('POS_DISCOUNT_DEFINED_ONLY', tmsg('Yalnız tanımlı indirimler uygulanabilir.'));
     type = dto.discountType;
@@ -755,7 +764,7 @@ async function discount(env: OpsEnv) {
     env.ticketData.extraDiscounts = asJson([...extraDiscountsOf(env.t.extraDiscounts), extra]);
   } else Object.assign(env.ticketData, fields, { extraDiscounts: [] });
   env.event.amount = amount;
-  return { ...(line ? { lineId: line.id, name: line.name } : { scope: 'TICKET' }), type, value, amount, percent, ...(current.length ? { added: true, discountTotal: before + amount } : {}), ...(capped ? { capped: true, maxAmount } : {}), ...(discountId ? { discountId } : {}), ...(name ? { discountName: name } : {}), reason: r.reason, ...(r.note ? { note: r.note } : {}), ...(from.type && !current.length ? { from } : {}) };
+  return { ...(line ? { lineId: line.id, name: line.name } : { scope: 'TICKET' }), type, value, amount, percent, ...(current.length ? { added: true, discountTotal: before + amount } : {}), ...(capped ? { capped: true, maxAmount } : {}), ...(discountId ? { discountId } : {}), ...(name ? { discountName: name } : {}), reason: r.reason, ...(r.note ? { note: r.note } : {}), ...(staff ? { staff } : {}), ...(dto.discountReference ? { reference: dto.discountReference } : {}), ...(from.type && !current.length ? { from } : {}) };
 }
 
 async function removeDiscount(env: OpsEnv) {

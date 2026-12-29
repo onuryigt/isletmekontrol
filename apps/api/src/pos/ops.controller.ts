@@ -128,6 +128,11 @@ export class PosOpsTerminalController {
     return this.ops.terminalOps(ctx);
   }
 
+  @Get('discount-staff')
+  async discountStaff(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined) {
+    return this.ops.discountStaff(await this.auth.staff(authorization, session));
+  }
+
   @Get('approvers')
   @HttpCode(200)
   async approvers(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Query() q: ApproversQueryDto) {

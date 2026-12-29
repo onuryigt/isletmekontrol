@@ -27,6 +27,7 @@ import { approverPool, approversFor, canApprove, opsPolicy, pinHolders, reasonOp
 import { resolveRule, suspiciousFlags } from './approvals';
 import { assertRefundRuleKept, refundRuleOwnerOnly, secondApprovals } from './refund-rule';
 import { I18nError, mergeI18n } from './catalog-extras';
+import { branchStaff } from './discount-staff';
 import { type CategoryRate, categoryRatesOf } from './discount-scope';
 import { assertCouponFree, checkPromoScope, couponClash, promoData, promotionRows } from './promo-admin';
 import { methodRestricted } from './payment-methods.service';
@@ -200,6 +201,8 @@ export class PosOpsService {
           archived: !!d.archivedAt,
           maxAmount: d.maxAmount,
           noteRequired: d.noteRequired,
+          staffRequired: d.staffRequired,
+          referenceRequired: d.referenceRequired,
           roleIds: d.roleIds,
           active: d.active,
           branchIds: d.branchIds,
@@ -357,6 +360,8 @@ export class PosOpsService {
           // POS-4b
           maxAmount: dto.type === 'PERCENT' ? (dto.maxAmount ?? null) : null,
           noteRequired: dto.noteRequired ?? false,
+          staffRequired: dto.staffRequired ?? false,
+          referenceRequired: dto.referenceRequired ?? false,
           roleIds: [...new Set(dto.roleIds ?? [])],
           active: dto.active ?? true,
           ...scope,
@@ -387,6 +392,8 @@ export class PosOpsService {
           // POS-4b: en çok tutar yalnız yüzde türünde anlamlıdır.
           ...(dto.maxAmount !== undefined || type !== 'PERCENT' ? { maxAmount: type === 'PERCENT' ? (dto.maxAmount ?? null) : null } : {}),
           ...(dto.noteRequired !== undefined ? { noteRequired: dto.noteRequired } : {}),
+          ...(dto.staffRequired !== undefined ? { staffRequired: dto.staffRequired } : {}),
+          ...(dto.referenceRequired !== undefined ? { referenceRequired: dto.referenceRequired } : {}),
           ...(dto.roleIds !== undefined ? { roleIds: [...new Set(dto.roleIds)] } : {}),
           ...(dto.active !== undefined ? { active: dto.active } : {}),
           ...(dto.scope !== undefined ? { scope: dto.scope } : {}),
@@ -408,7 +415,7 @@ export class PosOpsService {
     const categories = rates.length ? await tx.posMenuCategory.findMany({ where: { id: { in: rates.map((r) => r.categoryId) } }, select: { id: true, name: true }, orderBy: { name: 'asc' } }) : [];
     const branches = d.branchIds.length ? await tx.branch.findMany({ where: { id: { in: d.branchIds } }, select: { name: true }, orderBy: { name: 'asc' } }) : [];
     const rateOf = new Map(rates.map((r) => [r.categoryId, r.value]));
-    return { branches: branches.map((b) => b.name), categoryRates: categories.map((c) => `${c.name} %${rateOf.get(c.id)! / 100}`), name: d.name, type: d.type, ...discountValue(d.type, d.value), maxAmount: d.maxAmount, scope: d.scope, noteRequired: d.noteRequired, roles: roles.map((r) => r.name), active: d.active, archived: !!d.archivedAt };
+    return { branches: branches.map((b) => b.name), categoryRates: categories.map((c) => `${c.name} %${rateOf.get(c.id)! / 100}`), name: d.name, type: d.type, ...discountValue(d.type, d.value), maxAmount: d.maxAmount, scope: d.scope, noteRequired: d.noteRequired, staffRequired: d.staffRequired, referenceRequired: d.referenceRequired, roles: roles.map((r) => r.name), active: d.active, archived: !!d.archivedAt };
   }
 
   /** Kategori oranları, şubeler ve ad çevirisi: kayıttaki hâliyle birlikte denetlenir, yalnız gönderilenler yazılır. */
@@ -639,6 +646,9 @@ export class PosOpsService {
           amount: e.amount,
           reason: (p.reason as string | undefined) ?? null,
           note: (p.note as string | undefined) ?? null,
+          /** İndirimin yapıldığı çalışan ve referans numarası. */
+          staffName: (p.staff as { name: string } | undefined)?.name ?? null,
+          reference: (p.reference as string | undefined) ?? null,
           detail: p,
           approverName: a?.approverName ?? null,
           approvalMethod: a?.method ?? null,
@@ -769,7 +779,7 @@ export class PosOpsService {
       const has = (p: string) => ctx.access.coversBranch(p, branch);
       return {
         reasons,
-        discounts: discounts.map((d) => ({ id: d.id, name: d.name, type: d.type, value: d.value, scope: d.scope, maxAmount: d.maxAmount, noteRequired: d.noteRequired, categoryRates: categoryRatesOf(d.categoryRates), nameI18n: d.nameI18n, restricted: d.roleIds.length > 0 && !d.roleIds.includes(ctx.access.roleId) })),
+        discounts: discounts.map((d) => ({ id: d.id, name: d.name, type: d.type, value: d.value, scope: d.scope, maxAmount: d.maxAmount, noteRequired: d.noteRequired, staffRequired: d.staffRequired, referenceRequired: d.referenceRequired, categoryRates: categoryRatesOf(d.categoryRates), nameI18n: d.nameI18n, restricted: d.roleIds.length > 0 && !d.roleIds.includes(ctx.access.roleId) })),
         // POS-5: cari açık mı, personel puanı ayarları (ödeme ekranı).
         policy: { ...policy, ...(await pos5Policy(tx, ctx.businessId)) },
         // Nakit sınırı: yalnız belirlenmişse gelir. Ekran adisyondaki nakdi toplayıp ödemeden önce uyarır.
@@ -833,6 +843,11 @@ export class PosOpsService {
         serviceChargeNeedsGuestCount: policy.serviceChargeType === 'PER_GUEST',
       };
     });
+  }
+
+  /** İndirimin yapılabileceği kişiler: bu şubede çalışanlar. */
+  discountStaff(ctx: StaffCtx) {
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => ({ staff: await branchStaff(tx, ctx) }));
   }
 
   approvers(ctx: StaffCtx, action: string) {
