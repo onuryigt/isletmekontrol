@@ -22,6 +22,7 @@ const dict: Dictionary = {
   'Bu sayfanın öbür rehberleri': 'Другие руководства этой страницы',
   'Bu süzgece uyan yanıt yok.': 'Нет ответов, подходящих под этот фильтр.',
   'Bu şubede görülmemiş {n} görüş var.': 'Непрочитанных отзывов в этом филиале: {n}.',
+  'Bu türde kayıt yok.': 'Записей этого типа нет.',
   'Bütün işletmelerim': 'Все мои заведения',
   'Destek hattı': 'Линия поддержки',
   'Duyuruyu kapat': 'Закрыть объявление',

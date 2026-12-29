@@ -19,7 +19,7 @@ import { Access } from '../access/access';
 import type { PermissionKey } from '../access/permissions';
 import { recordedClock, recordedDayShift } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
-import { INVOICE_KIND_LABEL, INVOICE_STATUS_LABEL } from '../finance/ledger';
+import { INVOICE_KIND_LABEL, INVOICE_KINDS, INVOICE_STATUS_LABEL } from '../finance/ledger';
 import { LEDGER_READERS } from '../finance/ledger-common';
 import { isModuleEnabled } from '../modules/module-state';
 import { audit } from '../audit/audit';
@@ -44,6 +44,9 @@ import { notifyLocalized } from '../notices/localized-notify';
 const DEFAULT_TZ = 'Europe/Istanbul';
 const BIRTHDAY_DAYS = 30;
 const RECENT_LIMIT = 8;
+/** Son kayıtların süzülebildiği türler: belge türleri ve gider. */
+export const ENTRY_KINDS = [...INVOICE_KINDS, 'EXPENSE'] as const;
+export type EntryKind = (typeof ENTRY_KINDS)[number];
 const PENDING_SHOWN = 5;
 const APPROVED_SHOWN = 8;
 const EXPENSE_READERS = ['FINANCE_VIEW', 'FINANCE_MANAGE'] as const satisfies readonly PermissionKey[];
@@ -416,7 +419,7 @@ export class PanoHomeService {
   // Son muhasebe kayıtları
   // ---------------------------------------------------------------------------
 
-  recentEntries(access: Access, q: HomeQuery) {
+  recentEntries(access: Access, q: HomeQuery, kind?: EntryKind) {
     const canInvoices = LEDGER_READERS.some((p) => access.has(p));
     const canExpenses = EXPENSE_READERS.some((p) => access.has(p));
     if (!canInvoices && !canExpenses) throw new ForbiddenException('Muhasebe kayıtlarını görme yetkiniz yok.');
@@ -425,9 +428,9 @@ export class PanoHomeService {
       const invBranches = canInvoices ? await visibleBranches(tx, access, LEDGER_READERS, filter) : [];
       const expBranches = canExpenses ? await visibleBranches(tx, access, EXPENSE_READERS, filter) : [];
       const [invoices, expenses] = await Promise.all([
-        invBranches.length
+        invBranches.length && kind !== 'EXPENSE'
           ? tx.ledgerInvoice.findMany({
-              where: { branchId: { in: invBranches.map((b) => b.id) }, status: { not: 'CANCELLED' } },
+              where: { branchId: { in: invBranches.map((b) => b.id) }, status: { not: 'CANCELLED' }, ...(kind && kind !== 'EXPENSE' ? { kind } : {}) },
               select: {
                 id: true, kind: true, status: true, isReturn: true, documentNo: true, documentDate: true, grandTotal: true, description: true, createdAt: true, createdByName: true,
                 party: { select: { name: true } }, branch: { select: { name: true } }, counterBranch: { select: { name: true } },
@@ -436,7 +439,7 @@ export class PanoHomeService {
               take: RECENT_LIMIT,
             })
           : [],
-        expBranches.length
+        expBranches.length && (!kind || kind === 'EXPENSE')
           ? tx.expense.findMany({
               // Faturadan doğan gider fatura satırıyla zaten listede.
               where: { branchId: { in: expBranches.map((b) => b.id) }, deletedAt: null, invoiceId: null },
@@ -487,7 +490,8 @@ export class PanoHomeService {
       ]
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         .slice(0, RECENT_LIMIT);
-      return { items, canInvoices: invBranches.length > 0, canExpenses: expBranches.length > 0 };
+      const kinds = ENTRY_KINDS.filter((k) => (k === 'EXPENSE' ? expBranches.length : invBranches.length) > 0);
+      return { items, kinds, canInvoices: invBranches.length > 0, canExpenses: expBranches.length > 0 };
     });
   }
 }
