@@ -449,8 +449,7 @@ internal sealed class Kasa : Form
                 }
             };
             core.ProcessFailed += (_, e) => {
-                if (e.ProcessFailedKind != CoreWebView2ProcessFailedKind.BrowserProcessExited &&
-                    e.ProcessFailedKind != CoreWebView2ProcessFailedKind.RenderProcessExited) return;
+                if (!PageExited(e.ProcessFailedKind)) return;
                 Log("Kasa ekranı durdu: " + e.ProcessFailedKind + ".");
                 // Only the page stopped: it can be opened again without restarting the till.
                 var page = e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited;
@@ -509,6 +508,13 @@ internal sealed class Kasa : Form
             CoreWebView2WebResourceRequestSourceKinds.All);
     }
 
+    // WebView2 also reports recoverable GPU restarts and temporary hangs.
+    private static bool PageExited(CoreWebView2ProcessFailedKind kind)
+    {
+        return kind == CoreWebView2ProcessFailedKind.BrowserProcessExited ||
+            kind == CoreWebView2ProcessFailedKind.RenderProcessExited;
+    }
+
     private Form customer;
     // Leave the WebView2 callback before disposing another controller in the same environment.
     private void RetireDisplay()
@@ -540,6 +546,7 @@ internal sealed class Kasa : Form
                 area.Top + area.Height / 4, area.Width / 2, area.Height / 2),
             FormBorderStyle = other != null ? FormBorderStyle.None : FormBorderStyle.Sizable
         };
+        var opened = false;
         customer = window;
         window.FormClosed += (_, e) => { if (customer == window) customer = null; };
         try {
@@ -555,23 +562,27 @@ internal sealed class Kasa : Form
             core.NewWindowRequested += (_, e) => e.Handled = true;
             core.NavigationStarting += (_, e) => e.Cancel = e.Uri != address;
             core.SourceChanged += (_, e) => {
-                if (core.Source != address) DisplayFailed(window);
+                if (core.Source != address) DisplayFailed(window, opened);
             };
             core.NavigationCompleted += (_, e) => {
-                if (!e.IsSuccess || e.HttpStatusCode >= 400 || core.Source != address) DisplayFailed(window);
+                if (!e.IsSuccess || e.HttpStatusCode >= 400 || core.Source != address) DisplayFailed(window, opened);
+                else opened = true;
             };
-            core.ProcessFailed += (_, e) => DisplayFailed(window);
+            core.ProcessFailed += (_, e) => {
+                if (PageExited(e.ProcessFailedKind)) DisplayFailed(window, opened);
+            };
             core.Navigate(address);
-        } catch (Exception) { DisplayFailed(window); }
+        } catch (Exception) { DisplayFailed(window, opened); }
     }
 
-    private void DisplayFailed(Form window)
+    private void DisplayFailed(Form window, bool opened)
     {
         if (IsDisposed || customer != window) return;
         BeginInvoke(new Action(() => {
             if (IsDisposed || customer != window) return;
             CloseDisplay();
-            MessageBox.Show(this, "Müşteri ekranı açılamadı. Satış ekranından tekrar deneyin.", Text);
+            Log(opened ? "Müşteri ekranı durdu." : "Müşteri ekranı açılamadı.");
+            if (!opened && ready && !navigating) MessageBox.Show(this, "Müşteri ekranı açılamadı. Satış ekranından tekrar deneyin.", Text);
         }));
     }
 

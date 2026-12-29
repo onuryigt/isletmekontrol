@@ -8,7 +8,7 @@ Yönetici modu 64 bit `HKLM\SOFTWARE\IsletmeKontrol\Kasa` altında `Origin` (REG
 
 Windows’ta iki monitörü genişletilmiş masaüstü olarak ayarlayın. Satışta müşteri ekranını açınca yalnız diğer monitörde ayrı bir pencere açılır. Tek ekran veya ikiden fazla ekran varsa kasa tarafında taşınabilir bir pencere açılır. Doğru monitöre taşıyın. Ekranı yeniden açmak önceki pencereyi kapatır. Pencere satış sekmesiyle aynı profili kullanır, yalnız o açılışa ait kanalı dinler. Yerel yazıcı ve ödeme köprüsüne bağlanmaz.
 
-Cihaz kontrolü için örnek bir adisyon açın. Ürün ve tutarın ikinci ekrana geldiğini, kasada ürün eklenebildiğini, adisyon kapanınca tutarın silindiğini kontrol edin. İkinci pencereyi kapatıp yeniden açın, tek pencere kaldığını ve kasa kapanınca onun da kapandığını doğrulayın. Tek monitörde ve iki farklı ölçekli monitörde tekrarlayın.
+Cihaz kontrolü için örnek bir adisyon açın. Ürün ve tutarın ikinci ekrana geldiğini, kasada ürün eklenebildiğini, adisyon kapanınca tutarın silindiğini kontrol edin. Alt+Tab ile “Müşteri ekranı” penceresini seçin ve Alt+F4 ile kapatın. Satıştan yeniden açın, tek pencere kaldığını ve kasa kapanınca onun da kapandığını doğrulayın. Tek monitörde ve iki farklı ölçekli monitörde tekrarlayın.
 
 ## Derleme ve kontroller
 
