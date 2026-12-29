@@ -129,3 +129,5 @@
 20270301282700_indirim_personel_referans 190a163a03794a2d624b5cdfc1aa591ffce83d453ce3f3a1979d156dc221d323
 # Yeni tablo ve varsayılanı kapalı yeni bir sütun; eski sürüm ikisini de okumadan çalışır.
 20270301282800_rezervasyon_sayfasi 875395886f1236279e4a3a031b887ad72b3dbc11575896dbda5939a80a50021b
+# Kampanyaya boş ya da kapalı açılan beş görünüm alanı eklenir; eski sürüm onları okumadan çalışır.
+20270301282900_kampanya_uygulamada d43aff5157822ece68f95c1bf7b5e1fb92075875a6b640ada0423a5e835f26a0

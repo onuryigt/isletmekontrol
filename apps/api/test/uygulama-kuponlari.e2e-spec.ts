@@ -22,7 +22,7 @@ describe('Müşteri uygulaması · kuponlarım', () => {
   afterAll(async () => { await k?.db.end(); await k?.app.close(); });
 
   it('kod bir kez eklenir, listede durur, kasada kullanılınca durumu değişir', async () => {
-    const id = await promo({ description: 'Bir kahve' });
+    const id = await promo({ description: 'Personel notu', app: { text: 'Bir kahve' } });
     const [code] = await codes(id, 2);
     const [m, other] = [await k.member('Kodlu Üye'), await k.member('Meraklı Üye')];
     expect(await mine(m)).toEqual([]);

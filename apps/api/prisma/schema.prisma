@@ -10184,6 +10184,15 @@ model PosPromotion {
   conditions         Json?
   /// Haftalık program [{weekday, start, end}]; doluysa weekdays/dailyStart/dailyEnd yerine geçer.
   schedule           Json?
+  // ---- Müşteri uygulamasındaki görünümü; kasadaki kuralı değiştirmez ----
+  /// Uygulamada listelenmez, kasada geçerli kalır.
+  appHidden          Boolean   @default(false) @map("app_hidden")
+  appFeatured        Boolean   @default(false) @map("app_featured")
+  /// Sabit sıra (1 en üst); boş: sabit değil.
+  appPin             Int?      @map("app_pin")
+  /// Müşterinin okuduğu açıklama ve koşullar. `description` personel notudur, müşteriye gitmez.
+  appText            String?   @map("app_text")
+  appImageUrl        String?   @map("app_image_url")
   archivedAt         DateTime? @map("archived_at")
   updatedByName      String?   @map("updated_by_name")
   createdAt          DateTime  @default(now()) @map("created_at")

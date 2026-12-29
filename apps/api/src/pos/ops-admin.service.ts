@@ -29,7 +29,7 @@ import { assertRefundRuleKept, refundRuleOwnerOnly, secondApprovals } from './re
 import { I18nError, mergeI18n } from './catalog-extras';
 import { branchStaff } from './discount-staff';
 import { type CategoryRate, categoryRatesOf } from './discount-scope';
-import { assertCouponFree, checkPromoScope, couponClash, promoData, promotionRows } from './promo-admin';
+import { assertCouponFree, checkPromoScope, couponClash, promoApp, promoData, promotionRows } from './promo-admin';
 import { methodRestricted } from './payment-methods.service';
 import { autoPromotions } from './promo-ops';
 import { maskCustomer } from '../sales/customer-ref';
@@ -97,6 +97,8 @@ function policyAudit({ serviceChargeValue: value, ...p }: Partial<PosOpsPolicy> 
   };
 }
 
+const appOf = ({ appHidden, appFeatured, appPin, appText, appImageUrl }: PosPromotion) => ({ appHidden, appFeatured, appPin, appText, appImageUrl });
+
 /** Promosyonun işlem kaydındaki hâli: indirim değeri etkisine göre oran ya da tutardır. */
 async function promoAudit(tx: Tx, { effectValue, ...p }: Omit<PosPromotion, 'id' | 'accountId' | 'businessId' | 'kind' | 'archivedAt' | 'createdAt' | 'updatedAt' | 'updatedByName' | 'conditions' | 'schedule'> & { conditions: unknown; schedule: unknown }) {
   const { effectType } = p;
@@ -118,6 +120,7 @@ async function promoAudit(tx: Tx, { effectValue, ...p }: Omit<PosPromotion, 'id'
     buyQty: p.buyQty, payQty: p.payQty, minSubtotal: p.minSubtotal, startsAt: p.startsAt, endsAt: p.endsAt, dailyStart: p.dailyStart, dailyEnd: p.dailyEnd, weekdays: p.weekdays, schedule: json(p.schedule),
     applyMode: p.applyMode, couponCode: p.couponCode, usageLimit: p.usageLimit, customerLimit: p.customerLimit, stackable: p.stackable, requireCustomer: p.requireCustomer, orderTypes: p.orderTypes,
     items, categories, branches, customerTypes, members, conditions: json(p.conditions),
+    appHidden: p.appHidden, appFeatured: p.appFeatured, appPin: p.appPin, appText: p.appText, appImage: !!p.appImageUrl,
   };
 }
 
@@ -723,7 +726,7 @@ export class PosOpsService {
       const data = promoData(dto, tz);
       await checkPromoScope(tx, dto.businessId, dto);
       await assertCouponFree(tx, dto.businessId, data.couponCode, null);
-      const p = await tx.posPromotion.create({ data: { accountId: access.accountId, businessId: dto.businessId, ...data, updatedByName: await actorName(tx, access) } }).catch(couponClash);
+      const p = await tx.posPromotion.create({ data: { accountId: access.accountId, businessId: dto.businessId, ...data, ...await promoApp(tx, { accountId: access.accountId, businessId: dto.businessId }, dto), updatedByName: await actorName(tx, access) } }).catch(couponClash);
       await audit(tx, access, { action: 'pos.promotion_saved', entityType: 'PosPromotion', entityId: p.id, meta: { name: p.name, effectType: p.effectType } });
       await this.notify(tx, dto.businessId);
       return { id: p.id };
@@ -743,8 +746,9 @@ export class PosOpsService {
       await checkPromoScope(tx, p.businessId, dto);
       const archived = dto.archived !== undefined ? dto.archived : !!p.archivedAt;
       if (!archived) await assertCouponFree(tx, p.businessId, data.couponCode, id);
-      await tx.posPromotion.update({ where: { id }, data: { ...data, ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (p.archivedAt ?? new Date()) : null } : {}), updatedByName: await actorName(tx, access) } }).catch(couponClash);
-      await audit(tx, access, { action: dto.archived ? 'pos.promotion_archived' : 'pos.promotion_saved', entityType: 'PosPromotion', entityId: id, meta: { name: data.name, ...changed({ ...await promoAudit(tx, p), archived: !!p.archivedAt }, { ...await promoAudit(tx, data), archived }) } });
+      const app = await promoApp(tx, p, dto);
+      await tx.posPromotion.update({ where: { id }, data: { ...data, ...app, ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (p.archivedAt ?? new Date()) : null } : {}), updatedByName: await actorName(tx, access) } }).catch(couponClash);
+      await audit(tx, access, { action: dto.archived ? 'pos.promotion_archived' : 'pos.promotion_saved', entityType: 'PosPromotion', entityId: id, meta: { name: data.name, ...changed({ ...await promoAudit(tx, p), archived: !!p.archivedAt }, { ...await promoAudit(tx, { ...appOf(p), ...data, ...app }), archived }) } });
       await this.notify(tx, p.businessId);
       return { ok: true };
     });

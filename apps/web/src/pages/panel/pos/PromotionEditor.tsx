@@ -53,11 +53,13 @@ import {
   type CondEffect,
   type DayDraft,
   EFFECT_LABEL,
+  EMPTY_APP,
   emptyCondition,
   maskDate,
   maskTime,
   type PromoKind,
   PROMO_KINDS,
+  type PromoAppDraft,
   type PromoDraft,
   type PromoEffect,
   promoBody,
@@ -77,6 +79,7 @@ import { useSession } from '../../../lib/session';
 import { PromotionCalendar } from './PromotionCalendar';
 import { salesQuery } from '../salesFilters';
 import { useNarrow } from './common';
+import { AppImageField } from '../loyalty/AppMedia';
 import { MemberPicker } from '../loyalty/MemberPicker';
 import { useCustomerTypes } from './customers/CustomerTypesDialog';
 import { t as translate, tx, currentLocale } from '../../../i18n';
@@ -155,6 +158,31 @@ function TimeField({ label, value, onChange, helperText, width = 120, size, aria
   );
 }
 
+/** Müşterinin uygulamada gördüğü hâl. Kasadaki kural bundan etkilenmez. */
+function AppLook({ value, onChange, businessId, canUpload, listed, onBusy }: { value: PromoAppDraft; onChange(v: PromoAppDraft): void; businessId: string; canUpload: boolean; listed: boolean; onBusy(b: boolean): void }) {
+  const set = (patch: Partial<PromoAppDraft>) => onChange({ ...value, ...patch });
+  const shown = listed && !value.hidden;
+  return (
+    <Section title={translate('Müşteri uygulaması')} hint={translate('Kampanyanın uygulamada nasıl görüneceği. Kasadaki indirimi değiştirmez.')}>
+      {!listed && <Alert severity="info">{translate('Müşteri türüne ya da kişiye özel kampanya uygulamada herkese gösterilmez.')}</Alert>}
+      <FormControlLabel control={<Switch checked={shown} disabled={!listed} onChange={(e) => set({ hidden: !e.target.checked })} />} label={translate('Uygulamada göster')} />
+      {value.hidden && listed && <Typography variant="body2" color="text.secondary">{translate('Uygulamada listelenmez; kasada uygulanmaya devam eder.')}</Typography>}
+      <TextField multiline minRows={2} label={translate('Müşteriye açıklama')} value={value.text} onChange={(e) => set({ text: e.target.value })}
+        helperText={translate('Koşulları da buraya yazın. Yukarıdaki personel notu müşteriye gösterilmez.')} slotProps={{ htmlInput: { maxLength: 500 } }} />
+      {shown && (
+        <>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'flex-start' }}>
+            <TextField label={translate('Sabit sıra')} value={value.pin} onChange={(e) => set({ pin: e.target.value.replace(/\D/g, '').slice(0, 2) })}
+              helperText={translate('1 en üstte. Boş: sabit değil.')} slotProps={{ htmlInput: { inputMode: 'numeric' } }} sx={{ width: { xs: '100%', sm: 220 } }} />
+            <FormControlLabel control={<Switch checked={value.featured} onChange={(e) => set({ featured: e.target.checked })} />} label={translate('Öne çıkar')} />
+          </Stack>
+          {canUpload && <AppImageField label={translate('Kampanya görseli')} value={value.imageUrl} onChange={(imageUrl) => set({ imageUrl })} upload businessId={businessId} onBusy={onBusy} />}
+        </>
+      )}
+    </Section>
+  );
+}
+
 export function PromotionDialog({
   menu,
   businessId,
@@ -163,6 +191,8 @@ export function PromotionDialog({
   initial,
   title,
   personal,
+  inApp,
+  canUpload,
   onClose,
 }: {
   menu: MenuAdmin;
@@ -174,6 +204,10 @@ export function PromotionDialog({
   title: string;
   /** Sunucu kişiye özel kampanyayı biliyor ve kullanıcı üye listesini açabiliyor. */
   personal?: boolean;
+  /** Sunucu uygulama görünümünü biliyor ve işletmede sadakat açık. */
+  inApp?: boolean;
+  /** Uygulama görseli yükleme yetkisi. */
+  canUpload?: boolean;
   onClose(): void;
 }) {
   const ds = useDs();
@@ -181,6 +215,7 @@ export function PromotionDialog({
   const [d, setD] = useState<PromoDraft>(initial);
   const [tried, setTried] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const save = useAccountMutation(
     (api, body: object) => (promotionId ? api.put(`/pos/ops/promotions/${promotionId}`, body) : api.post('/pos/ops/promotions', { businessId, ...body })),
     POS_PROMOS_INVALIDATE,
@@ -523,6 +558,8 @@ export function PromotionDialog({
               </Stack>
             </Section>
 
+            {inApp && <AppLook value={d.app ?? EMPTY_APP} onChange={(app) => set({ app })} businessId={businessId} canUpload={!!canUpload} listed={!d.customerTypeIds?.length && !d.members?.length} onBusy={setUploading} />}
+
             <Simulator menu={menu} businessId={businessId} timezone={timezone} draft={result} editingId={promotionId ?? null} customerTypes={customerTypes} members={d.members ?? []} />
 
             {tried && result.problem && (
@@ -537,7 +574,7 @@ export function PromotionDialog({
           <Button onClick={close} sx={{ minHeight: 44 }}>
             {translate('Vazgeç')}
           </Button>
-          <Button type="submit" variant="contained" disabled={save.isPending} sx={{ minHeight: 44 }}>
+          <Button type="submit" variant="contained" disabled={save.isPending || uploading} sx={{ minHeight: 44 }}>
             {promotionId ? translate('Kaydet') : translate('Promosyonu ekle')}
           </Button>
         </DialogActions>

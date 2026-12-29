@@ -201,6 +201,15 @@ export class ScheduleSlotDto {
 }
 
 /** POS-4: promosyon (kampanya, happy hour, süreli indirim). */
+/** Kampanyanın müşteri uygulamasındaki görünümü; verilmeyen alan varsayılana döner. */
+export class PromotionAppDto {
+  @IsOptional() @IsBoolean() hidden?: boolean;
+  @IsOptional() @IsBoolean() featured?: boolean;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(99) pin?: number | null;
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 500) text?: string | null;
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 2000) imageUrl?: string | null;
+}
+
 export class PromotionDto {
   @ValidateIf((_, v) => v !== undefined) @IsIn(['CAMPAIGN', 'HAPPY_HOUR', 'TIMED']) kind?: 'CAMPAIGN' | 'HAPPY_HOUR' | 'TIMED';
   @Transform(trim) @IsString() @Length(1, 80) name!: string;
@@ -246,6 +255,8 @@ export class PromotionDto {
   @IsOptional() @ValidateIf(nullable) @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PromoConditionDto) conditions?: PromoConditionDto[] | null;
   /** Haftalık program; doluysa weekdays/dailyStart/dailyEnd yerine geçer. */
   @IsOptional() @ValidateIf(nullable) @IsArray() @ArrayMaxSize(28) @ValidateNested({ each: true }) @Type(() => ScheduleSlotDto) schedule?: ScheduleSlotDto[] | null;
+  /** Gönderilmezse kayıtlı görünüm değişmez. */
+  @IsOptional() @ValidateNested() @Type(() => PromotionAppDto) app?: PromotionAppDto;
 }
 
 export class CreatePromotionDto extends PromotionDto {

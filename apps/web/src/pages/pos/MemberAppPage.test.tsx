@@ -425,3 +425,17 @@ it('yanıtı kaybolan ödeme yinelenince yeni ödeme gibi yazılmaz; sonraki öd
   expect(ids[1]).toBe(ids[0]);
   expect(ids[2]).not.toBe(ids[0]);
 });
+
+it('kampanyanın görseli, gün ve saatleri, kalan hakkı görünür; eski sunucuda yalnız adı yeter', async () => {
+  const row = { description: null, endsAt: null, membersOnly: false, couponCode: null };
+  renderApp('/uye#' + TOKEN, { routes: { 'GET /mobile-app/home': { ...home, popup: null, campaigns: [
+    { ...row, id: 'k1', name: 'Tatlı günü', description: 'Kahve alana', imageUrl: 'https://cdn.example.com/tatli.webp', featured: true, left: 12, weekdays: [2, 4], dailyStart: '14:00', dailyEnd: '17:00', schedule: null },
+    { ...row, id: 'k2', name: 'Akşam', imageUrl: null, featured: false, left: null, weekdays: [], dailyStart: null, dailyEnd: null, schedule: [{ weekday: 5, start: '20:00', end: '23:00' }, { weekday: 6, start: '00:00', end: '00:00' }] },
+    { ...row, id: 'k3', name: 'Eski' },
+  ] } } });
+  expect(await screen.findByText('Sal, Per 14:00–17:00 · Kalan hak: 12')).toBeVisible();
+  expect(document.querySelector('img[src="https://cdn.example.com/tatli.webp"]')).toBeInTheDocument();
+  expect(screen.getAllByText('Öne çıkan')).toHaveLength(1);
+  expect(screen.getByText('Cum 20:00–23:00, Cmt')).toBeVisible();
+  expect(screen.getByText('Eski')).toBeVisible();
+});
