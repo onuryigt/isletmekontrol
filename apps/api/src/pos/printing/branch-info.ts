@@ -23,12 +23,12 @@ import { actorName } from '../../stock/stock-common';
 import { MAX_FOOTER } from './print-types';
 import { guestWifi } from '../qr/wifi';
 import { isHttpsUrl } from './receipt-blocks';
-import { parseWifi } from './receipts.service';
+import { parseWifi, SHOWN_WIFI } from './receipts.service';
 import { tmsg } from '../../i18n/msg';
 
 const PERM = 'POS_MANAGE';
 const WIFI_PERM = 'POS_WIFI';
-export const MAX_WIFI = 5;
+export const MAX_WIFI = 30;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const nullable = (_: unknown, v: unknown) => v !== null;
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -118,7 +118,7 @@ export class PosBranchInfoService {
 
   private async wifiView(tx: Tx, br: { id: string; name: string }) {
     const row = await tx.posBranchInfo.findUnique({ where: { branchId: br.id }, select: { wifi: true } });
-    return { branchId: br.id, branchName: br.name, limit: MAX_WIFI, version: versionOf(parseWifi(row?.wifi)), wifi: await guestWifi(row?.wifi) };
+    return { branchId: br.id, branchName: br.name, limit: MAX_WIFI, shown: SHOWN_WIFI, version: versionOf(parseWifi(row?.wifi)), wifi: await guestWifi(row?.wifi) };
   }
 
   getWifi(access: Access, branchId: string) {

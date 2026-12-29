@@ -94,6 +94,7 @@ const dict: Dictionary = {
   'Favori: şubeye özel': 'Favorit: eigene Auswahl der Filiale',
   'Firefox bildirimleri': 'Firefox-Benachrichtigungen',
   'Fiş ve mutfak yazdırma. Yazıcı kartında başka kapı yazıyorsa o kapı.': 'Beleg- und Küchendruck. Steht beim Drucker ein anderer Port, gilt dieser.',
+  'Fişe ve müşteri ekranına listedeki ilk {adet} ağ yazılır. QR menüde Wi-Fi açıksa hepsi görünür.': 'Beleg und Kundenanzeige zeigen die ersten {adet} Netzwerke der Liste. Im QR-Menü stehen alle, wenn WLAN dort eingeschaltet ist.',
   'Geçerli olduğu adresler': 'Gilt für',
   'Geçerli şubeler': 'Gültige Filialen',
   'Geçmiş bir ay için öneri': 'Empfehlung für einen vergangenen Monat',
