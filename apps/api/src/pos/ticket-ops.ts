@@ -565,9 +565,10 @@ async function treat(env: OpsEnv) {
   }
   // POS-4b: ikram edilen adedin reçete maliyeti (opsiyon ve menü bileşenleri dahil; reçete yoksa boş).
   const cost = await treatCostOf(tx, ctx.businessId, subtree(env.live, line.id));
+  const dropped = discountDropOf(env, line);
   await tx.posTicketLine.update({ where: { id: line.id }, data: { treat: true, treatReason: r.reason, treatNote: r.note, treatedByName: ctx.staffName, treatCost: cost, ...NO_LINE_DISCOUNT } });
   env.event.amount = amount;
-  return { lineId: line.id, name: line.name, quantity: qty, amount, cost, reason: r.reason, ...(r.note ? { note: r.note } : {}) };
+  return { lineId: line.id, name: line.name, quantity: qty, amount, cost, reason: r.reason, ...dropped, ...(r.note ? { note: r.note } : {}) };
 }
 
 async function untreat(env: OpsEnv) {
@@ -714,10 +715,21 @@ export function discountTotalsOf(live: LineRow[]): { discountTotals?: Record<str
 }
 
 /**
+ * Kalemde duran sınırlı indirim bilerek kaldırılıyor, ikramla düşüyor ya da değişiyor: azalan tutar olaya
+ * yazılır ve daha önceki olaylardaki toplamdan düşülür. Aynı indirim başka kaleme verilince iki kez sayılmaz.
+ */
+function discountDropOf(env: OpsEnv, line: LineRow, now: { discountId: string | null; amount: number } | null = null): { discountDrop?: Record<string, number> } {
+  if (!line.discountId || line.discountMaxAmount === null) return {};
+  const drop = (priceTicket(priceable(env.live)).tops.get(line.id)?.lineDiscount ?? 0) - (now?.discountId === line.discountId ? now.amount : 0);
+  return drop > 0 ? { discountDrop: { [line.discountId]: drop } } : {};
+}
+
+/**
  * Silinen ya da taşınan kalem geri gelince adisyon sınırı yeniden tutturulur: o arada aynı indirim
  * başka kaleme verildiyse dönen kalem yalnız kalan tutarı alır, kalan yoksa indirimsiz döner.
  * Sınır, tanımdaki tutar ile adisyonun çıkarmadan önce taşıdığı toplamın büyüğüdür. Birkaç işlem
- * farklı sırayla geri alınabildiği için adisyonun bütün çıkarma ve taşıma olaylarına bakılır.
+ * farklı sırayla geri alınabildiği için adisyonun bütün çıkarma ve taşıma olaylarına bakılır;
+ * olaydan sonra bilerek kaldırılan indirim (`discountDrop`) o olayın toplamından düşer.
  * Dönen kalemin payı hiçbir zaman eskisini aşmaz.
  */
 async function fitCaps(tx: Tx, ticketId: string, returned: string[]) {
@@ -728,10 +740,13 @@ async function fitCaps(tx: Tx, ticketId: string, returned: string[]) {
   const { tops } = priceTicket(priceable(live));
   const amountOf = (l: LineRow) => tops.get(l.id)?.lineDiscount ?? 0;
   const defs = await tx.posDiscount.findMany({ where: { id: { in: [...new Set(back.map((l) => l.discountId!))] } } });
-  const events = await tx.posTicketEvent.findMany({ where: { ticketId, type: { in: [...REMOVE_EVENTS, 'MOVE_LINES'] } }, select: { payload: true } });
+  const events = await tx.posTicketEvent.findMany({ where: { ticketId, type: { in: [...REMOVE_EVENTS, 'MOVE_LINES', 'DISCOUNT', 'REMOVE_DISCOUNT', 'TREAT'] } }, select: { payload: true, versionAfter: true } });
+  const noted = (e: (typeof events)[number], key: 'discountTotals' | 'discountDrop', id: string) => (e.payload as Partial<Record<typeof key, Record<string, number>>> | null)?.[key]?.[id] ?? 0;
   for (const d of defs) {
     if (d.type !== 'PERCENT' || d.maxAmount === null || !categoryRatesOf(d.categoryRates).length) continue;
-    const limit = Math.max(d.maxAmount, ...events.map((e) => (e.payload as { discountTotals?: Record<string, number> } | null)?.discountTotals?.[d.id] ?? 0));
+    const drops = events.map((e) => ({ at: e.versionAfter, amount: noted(e, 'discountDrop', d.id) })).filter((x) => x.amount);
+    const kept = events.map((e) => noted(e, 'discountTotals', d.id) - drops.reduce((a, x) => a + (x.at > e.versionAfter ? x.amount : 0), 0));
+    const limit = Math.max(d.maxAmount, ...kept);
     const all = capped.filter((l) => l.discountId === d.id);
     if (all.reduce((a, l) => a + l.discountMaxAmount!, 0) <= limit) continue;
     const mine = back.filter((l) => l.discountId === d.id);
@@ -844,7 +859,7 @@ async function discount(env: OpsEnv) {
     env.ticketData.extraDiscounts = asJson([...extraDiscountsOf(env.t.extraDiscounts), extra]);
   } else Object.assign(env.ticketData, fields, { extraDiscounts: [] });
   env.event.amount = amount;
-  return { ...(line ? { lineId: line.id, name: line.name } : { scope: 'TICKET' }), type, value, amount, percent, ...(current.length ? { added: true, discountTotal: before + amount } : {}), ...(capped ? { capped: true, maxAmount } : {}), ...(discountId ? { discountId } : {}), ...(name ? { discountName: name } : {}), reason: r.reason, ...(r.note ? { note: r.note } : {}), ...(staff ? { staff } : {}), ...(dto.discountReference ? { reference: dto.discountReference } : {}), ...(from.type && !current.length ? { from } : {}) };
+  return { ...(line ? { lineId: line.id, name: line.name, ...discountDropOf(env, line, { discountId, amount }) } : { scope: 'TICKET' }), type, value, amount, percent, ...(current.length ? { added: true, discountTotal: before + amount } : {}), ...(capped ? { capped: true, maxAmount } : {}), ...(discountId ? { discountId } : {}), ...(name ? { discountName: name } : {}), reason: r.reason, ...(r.note ? { note: r.note } : {}), ...(staff ? { staff } : {}), ...(dto.discountReference ? { reference: dto.discountReference } : {}), ...(from.type && !current.length ? { from } : {}) };
 }
 
 async function removeDiscount(env: OpsEnv) {
@@ -858,7 +873,7 @@ async function removeDiscount(env: OpsEnv) {
     env.event.amount = pricing.tops.get(line.id)?.lineDiscount ?? 0;
     await gate(env, { action: 'DISCOUNT', amount: env.event.amount, summary: `Kalem indirimi kaldırıldı: ${line.name}` });
     await tx.posTicketLine.update({ where: { id: line.id }, data: clear });
-    return { lineId: line.id, name: line.name, from: { type: line.discountType, value: line.discountValue, name: line.discountName, reason: line.discountReason, by: line.discountByName } };
+    return { lineId: line.id, name: line.name, ...discountDropOf(env, line), from: { type: line.discountType, value: line.discountValue, name: line.discountName, reason: line.discountReason, by: line.discountByName } };
   }
   if (!env.t.discountType) throw bad('POS_NO_DISCOUNT', tmsg('Adisyonda indirim yok.'));
   const all = ticketDiscounts(env.t);
