@@ -108,3 +108,9 @@ it('bir kuruşun iki eşit kalemde yalnız son kaleme düştüğünü doğrular'
 it('toplam doğru olsa dahi üst sınır payları toplamı tavanı aşamaz', () => {
   expect(categoryDiscountApplied(menu, [discounted(26, 30), discounted(4)], capped)).toBe(false);
 });
+
+it('tavanlı dağıtımda sıfıra yuvarlanan satırı atlar, diğer satırın indirimini korur', () => {
+  const tiny = { ...hot, displayTotal: 1 };
+  expect(categoryPreview(index, [hot, tiny], true, 103, capped)).toMatchObject({ amount: 26, count: 1, after: 77 });
+  expect(categoryPreview(index, [tiny], true, 1, capped)).toMatchObject({ empty: true });
+});

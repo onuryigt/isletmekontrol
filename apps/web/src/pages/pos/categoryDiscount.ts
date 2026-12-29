@@ -1,5 +1,5 @@
 import { allocate } from '../../lib/posPricing/money';
-import { discountServiceMatches } from './payment/discountService';
+import { checkedLineAmounts, discountServiceMatches } from './payment/discountService';
 import type { SalePackage, Ticket, TicketLine } from '../../lib/pos';
 import { discountAmount, discountPreview, type OpsDiscount } from '../../lib/posTicketOps';
 
@@ -107,14 +107,16 @@ export function categoryTicketMatches(menu: DiscountMenu | null | undefined, tic
     if (!Number.isSafeInteger(left) || left <= 0 || left > d.maxAmount) return false;
     allocate(left, weights).forEach((share, i) => shares.set(ids[i], share));
   }
-  let gross = 0, cut = 0, treated = 0, fees = 0, added = false;
+  let gross = 0, cut = 0, linePromos = 0, treated = 0, fees = 0, added = false;
   for (const line of ticket.lines) {
-    const amount = line.displayTotal ?? line.total;
-    const reduction = line.discount?.amount ?? 0;
-    if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(reduction) || reduction < 0 || reduction > amount) return false;
+    const amounts = checkedLineAmounts(line);
+    if (!amounts) return false;
+    const { amount, reduction, promo, net } = amounts;
+    linePromos += promo;
     if (before) {
       const old = original.get(line.id);
-      if (!old || old.menuItemId !== line.menuItemId || old.quantity !== line.quantity ||
+      if (!old || old.menuItemId !== line.menuItemId || old.kind !== line.kind ||
+          old.measuredKg !== line.measuredKg || old.paidAmount !== line.paidAmount || old.quantity !== line.quantity ||
           (old.displayTotal ?? old.total) !== amount || !!old.treat !== !!line.treat || old.paidQuantity !== line.paidQuantity) return false;
       original.delete(line.id);
       if (!old.discount && !old.treat && !old.paidQuantity && amount > 0 && (categoryRate(index, rates, old, d.value) ?? 0) > 0) {
@@ -129,7 +131,7 @@ export function categoryTicketMatches(menu: DiscountMenu | null | undefined, tic
       } else if (old.discount?.amount !== line.discount?.amount || old.discount?.name !== line.discount?.name ||
           old.discount?.discountId !== line.discount?.discountId) return false;
     }
-    if (line.kind === 'FEE' && !line.treat) fees += amount - reduction;
+    if (line.kind === 'FEE') fees += net;
     gross += amount;
     cut += reduction;
     if (line.treat) treated += amount;
@@ -137,7 +139,7 @@ export function categoryTicketMatches(menu: DiscountMenu | null | undefined, tic
   const promo = ticket.promoTotal ?? 0;
   const service = ticket.serviceChargeTotal ?? ticket.serviceCharge?.amount ?? 0;
   return (!before || added) && (ticket.subtotal ?? gross) === gross && (ticket.discountTotal ?? cut) === cut &&
-    (ticket.treatTotal ?? treated) === treated && Number.isSafeInteger(promo) && promo >= 0 && promo <= gross - treated - cut &&
+    (ticket.treatTotal ?? treated) === treated && Number.isSafeInteger(promo) && promo >= linePromos && promo <= gross - treated - cut - fees &&
     discountServiceMatches(ticket, gross - treated - cut - promo - fees, before ?? ticket) && ticket.total === gross - treated - cut - promo + service;
 }
 
@@ -154,7 +156,9 @@ export function categoryPreview(index: ReturnType<typeof categoryIndex>, lines: 
     if (rate === null) return { ...empty, unknown: true, serverOnly: spread && !!line.menuItemId && !index.items.has(line.menuItemId) };
     if (!rate && spread) continue;
     const row = discountPreview(gross, 'PERCENT', rate);
-    // Sunucu tek bir kalemde bile sıfır kuruşu kabul etmez.
+    // Ortak tavan dağıtılırken sıfıra yuvarlanan satır pay almaz.
+    // Tek başına ya da tavansız işlemde sıfır indirimi yine engelle.
+    if (d.maxAmount != null && rate > 0 && row.amount === 0) continue;
     if (row.amount <= 0) return empty;
     weights.push(row.amount);
     amount += row.amount;
