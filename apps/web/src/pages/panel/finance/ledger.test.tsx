@@ -718,6 +718,39 @@ describe('fatura kalemleri, etiketler ve KDV', () => {
     await waitFor(() => expect(api.find('POST', '/finance/tags/t1/archive')).toHaveLength(1));
   });
 
+  it('tevkif edilen KDV faturada ve KDV raporunda ayrı görünür', async () => {
+    const base = detail();
+    const view = renderApp('/panel/finans/faturalar?belge=i1', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(ledgerAccess()),
+        'GET /finance/branch-settings': { items: [] },
+        'GET /finance/invoices': invoiceList([]),
+        'GET /finance/invoices/i1': { ...base, withheldVat: 10000, grandTotal: 110000, lines: [{ ...base.lines[0], withholdingCode: '604', withholdingRate: 5, withheld: 10000 }] },
+      },
+    });
+    const totals = within(await screen.findByRole('region', { name: 'Toplamlar' }));
+    expect(totals.getByText('Tevkif edilen KDV')).toBeInTheDocument();
+    expect(totals.getByText('Ödenecek tutar')).toBeInTheDocument();
+    expect(totals.queryByText('Genel toplam')).toBeNull();
+    expect(screen.getByText(/Tevkifat 5\/10 \(kod 604\)/)).toBeInTheDocument();
+    view.unmount();
+
+    const sum = { byRate: [{ rate: 20, base: 100000, vat: 20000 }], base: 100000, vat: 20000, total: 120000, withheld: 10000 };
+    renderApp('/panel/finans/kdv-raporlari', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(ledgerAccess()),
+        'GET /finance/branch-settings': { items: [] },
+        'GET /finance/vat-report': { side: 'SUPPLIER', sideLabel: '', from: null, to: null, rates: [20], rows: [{ ...sum, partyId: 'p1', partyName: 'Toptancı Ahmet', taxId: null, taxOffice: null, invoiceCount: 1, returnCount: 0 }], byMonth: [{ ...sum, month: '2026-12' }], totals: { ...sum, invoiceCount: 1, returnCount: 0 }, truncated: false },
+      },
+    });
+    const table = within(await screen.findByRole('table', { name: 'Tedarikçi KDV raporu' }));
+    expect(table.getByRole('columnheader', { name: 'Tevkif edilen' })).toBeInTheDocument();
+    expect(table.getAllByText(fmtMoney(10000))).toHaveLength(2);
+    expect(screen.getByText(`${fmtMoney(10000)} tevkif edildi`)).toBeInTheDocument();
+  });
+
   it('KDV raporu orana göre döküm verir; ürün KDV grubu eklenir', async () => {
     const user = userEvent.setup();
     const totals = { byRate: [{ rate: 20, base: 100000, vat: 20000 }, { rate: 1, base: 50000, vat: 500 }], base: 150000, vat: 20500, total: 170500 };

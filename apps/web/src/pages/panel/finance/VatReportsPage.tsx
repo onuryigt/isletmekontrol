@@ -55,7 +55,7 @@ function Report({ side }: { side: 'SUPPLIER' | 'CUSTOMER' }) {
               <StatTile label={translate('Matrah')} value={fmtMoney(r.totals.base)} note={`${translate('{n} fatura', { n: r.totals.invoiceCount })}${r.totals.returnCount ? `, ${translate('{n} iade', { n: r.totals.returnCount })}` : ''}`} />
             </Grid>
             <Grid size={{ xs: 6, sm: 4 }}>
-              <StatTile label={side === 'SUPPLIER' ? translate('İndirilecek KDV') : translate('Hesaplanan KDV')} value={fmtMoney(r.totals.vat)} />
+              <StatTile label={side === 'SUPPLIER' ? translate('İndirilecek KDV') : translate('Hesaplanan KDV')} value={fmtMoney(r.totals.vat)} note={r.totals.withheld ? translate('{tutar} tevkif edildi', { tutar: fmtMoney(r.totals.withheld) }) : undefined} />
             </Grid>
             <Grid size={{ xs: 6, sm: 4 }}>
               <StatTile label={translate('KDV dahil toplam')} value={fmtMoney(r.totals.total)} />
@@ -84,6 +84,7 @@ function Report({ side }: { side: 'SUPPLIER' | 'CUSTOMER' }) {
                   amountLabel: 'KDV',
                   fields: [
                     { label: translate('Matrah'), value: fmtMoney(row.base) },
+                    !!row.withheld && { label: translate('Tevkif edilen KDV'), value: fmtMoney(row.withheld) },
                     ...r.rates.filter((rate) => rateOf(row, rate)).map((rate) => ({ label: translate('KDV %{rate}', { rate }), value: fmtMoney(rateOf(row, rate)!.vat) })),
                   ],
                 })}
@@ -107,6 +108,7 @@ function Report({ side }: { side: 'SUPPLIER' | 'CUSTOMER' }) {
                       ))}
                       <TableCell align="right">{translate('Matrah')}</TableCell>
                       <TableCell align="right">{translate('KDV')}</TableCell>
+                      {!!r.totals.withheld && <TableCell align="right">{translate('Tevkif edilen')}</TableCell>}
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -129,6 +131,7 @@ function Report({ side }: { side: 'SUPPLIER' | 'CUSTOMER' }) {
                         <TableCell align="right" sx={NUM}>
                           {fmtMoney(row.vat)}
                         </TableCell>
+                        {!!r.totals.withheld && <TableCell align="right" sx={NUM}>{fmtMoney(row.withheld ?? 0)}</TableCell>}
                       </TableRow>
                     ))}
                     <TableRow>
@@ -148,6 +151,7 @@ function Report({ side }: { side: 'SUPPLIER' | 'CUSTOMER' }) {
                       <TableCell align="right" sx={{ ...NUM, fontWeight: 700 }}>
                         {fmtMoney(r.totals.vat)}
                       </TableCell>
+                      {!!r.totals.withheld && <TableCell align="right" sx={{ ...NUM, fontWeight: 700 }}>{fmtMoney(r.totals.withheld)}</TableCell>}
                     </TableRow>
                   </TableBody>
                 </Table>
@@ -188,6 +192,7 @@ function Report({ side }: { side: 'SUPPLIER' | 'CUSTOMER' }) {
                           <TableCell>{translate('Ay')}</TableCell>
                           <TableCell align="right">{translate('Matrah')}</TableCell>
                           <TableCell align="right">{translate('KDV')}</TableCell>
+                          {!!r.totals.withheld && <TableCell align="right">{translate('Tevkif edilen')}</TableCell>}
                         </TableRow>
                       </TableHead>
                       <TableBody>
@@ -200,6 +205,7 @@ function Report({ side }: { side: 'SUPPLIER' | 'CUSTOMER' }) {
                             <TableCell align="right" sx={NUM}>
                               {fmtMoney(m.vat)}
                             </TableCell>
+                            {!!r.totals.withheld && <TableCell align="right" sx={NUM}>{fmtMoney(m.withheld ?? 0)}</TableCell>}
                           </TableRow>
                         ))}
                       </TableBody>

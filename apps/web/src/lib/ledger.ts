@@ -259,6 +259,8 @@ export interface Invoice {
   paymentMethodLabel: string | null;
   subtotal: number;
   vatTotal: number;
+  /** Alıcının vergi dairesine yatırdığı KDV (docs/sozlesme/fatura-tevkifat.md); `grandTotal` bu düşülmüş tutardır. */
+  withheldVat?: number;
   grandTotal: number;
   paid: number | null;
   open: number | null;
@@ -308,6 +310,11 @@ export interface InvoiceLine {
   base: number;
   vat: number;
   total: number;
+  /** Tevkifat ve istisna; eski sunucuda yok. */
+  withholdingCode?: string | null;
+  withholdingRate?: number | null;
+  withheld?: number;
+  exemptionCode?: string | null;
   tags: LedgerTag[];
 }
 
@@ -478,6 +485,8 @@ export interface VatTotals {
   base: number;
   vat: number;
   total: number;
+  /** Tevkif edilen KDV; `vat` KDV'nin tamamıdır. */
+  withheld?: number;
 }
 
 export interface VatReport {

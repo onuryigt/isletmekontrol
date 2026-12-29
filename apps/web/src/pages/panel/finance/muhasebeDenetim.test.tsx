@@ -42,6 +42,15 @@ const base = () => ({
 });
 
 describe('KDV beyanname kilidi', () => {
+  it('tevkif edilen KDV satışta ve alışta ayrı açıklanır', async () => {
+    renderApp('/panel/finans/kdv-raporlari?sekme=beyanname', {
+      ...signedIn,
+      routes: { ...base(), 'GET /finance/vat-locks': { cadence: 'MONTHLY', canManage: true, locks: [], preview: preview({ totals: { output: 200000, input: 50000, invoiceCount: 4, byRate: [], withheldSales: 30000, withheldPurchases: 0 } }) } },
+    });
+    expect(await screen.findByText(/Satışta tevkif edilen KDV/)).toBeInTheDocument();
+    expect(screen.queryByText(/Alışta sizin tevkif ettiğiniz/)).toBeNull();
+  });
+
   it('dönem özetini gösterir, kilitler ve gerekçeyle kilidi kaldırır', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel/finans/kdv-raporlari?sekme=beyanname', {
