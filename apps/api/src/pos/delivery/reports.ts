@@ -76,12 +76,14 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     include: { ticket: { select: { number: true, total: true, taxTotal: true, orderType: true, typeName: true } }, externalOrders: { select: { externalId: true, raw:true } } }, orderBy: { createdAt: 'desc' }
   });
   const all = rows.map(d => ({ ...d, ...timing(d, now, cfg.platforms[d.channel]?.alertMinutes ?? cfg.branch.alertMinutes) }));
+  const platformCancelled = (d: typeof all[number]) => d.externalOrders.some(row => wasCancelled(row.raw));
+  // Platformun iptal ettiği paket yola çıkmayacak; kurye beklemez.
   const waiting = (d: typeof all[number]) => {
-    const minutes = cfg.branch.assign ? courierWait(d, now) : null;
+    const minutes = cfg.branch.assign && !platformCancelled(d) ? courierWait(d, now) : null;
     return { courierWait: minutes, courierLate: minutes !== null && !!cfg.branch.courierMinutes && minutes >= cfg.branch.courierMinutes };
   };
   const keys = ['ALL', 'REMOTE_STOP', 'PENDING', 'PREPARING', 'ROAD', 'DONE', 'CANCELLED', 'SCHEDULED', 'LATE'];
-  const matches = (d: typeof all[number], key: string) => key === 'ALL' || (key === 'REMOTE_STOP' && !d.completedAt && d.externalOrders.some(row=>wasCancelled(row.raw))) || key === d.group || (key === 'SCHEDULED' && d.scheduled) || (key === 'LATE' && d.late);
+  const matches = (d: typeof all[number], key: string) => key === 'ALL' || (key === 'REMOTE_STOP' && !d.completedAt && platformCancelled(d)) || key === d.group || (key === 'SCHEDULED' && d.scheduled) || (key === 'LATE' && d.late);
   const counts = Object.fromEntries(keys.map(key => [key, all.filter(d => matches(d, key)).length]));
   const filtered = all.filter(d => matches(d, filter));
   const slice = filtered.slice(page * 25, page * 25 + 25);
@@ -93,7 +95,7 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     where: { businessId: s.businessId, id: { in: lineItemIds }, saleUnit: 'KG' }, select: { id: true },
   })).map(i => i.id) : []);
   const orders = slice.map(d => {
-    const remoteCancelled = d.externalOrders.some(row=>wasCancelled(row.raw));
+    const remoteCancelled = platformCancelled(d);
     const actions = nextActions(d, cfg.branch.assign);
     const customer = clients.find(c => c.id === d.customerId);
     const address = addresses.find(a => a.id === d.addressId);
