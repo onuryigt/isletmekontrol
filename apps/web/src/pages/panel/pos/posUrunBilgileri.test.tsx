@@ -308,6 +308,30 @@ describe('şubeye özel ürün sırası', () => {
     await waitFor(() => expect(api.find('PUT', '/pos-admin/branch-item-order')[0]?.body).toEqual({ branchId: BRANCH_ID, categoryId: COFFEE, itemIds: [] }));
   });
 
+  it('yıldız yalnız bu şubenin favorisini değiştirir; işletmeden ayrılan ürün işaretlenir', async () => {
+    const user = userEvent.setup();
+    const { api } = open('sira', {
+      'GET /pos/menu': menu({ branchFavorites: true, items: [item({ favorite: true }), item({ id: MOCHA, name: 'Mocha', productKey: 'mocha', sortOrder: 1 })] }),
+      'GET /pos-admin/branch-favorites': { favorites: [{ itemId: LATTE, favorite: false }] },
+      'PUT /pos-admin/branch-favorites': { favorites: [{ itemId: LATTE, favorite: false }, { itemId: MOCHA, favorite: true }] },
+    });
+    const latte = within(await screen.findByRole('listitem', { name: 'Latte' }));
+    expect(await latte.findByRole('button', { name: 'Latte: bu şubede favori' })).toHaveAttribute('aria-pressed', 'false');
+    expect(latte.getByText('Favori: şubeye özel')).toBeInTheDocument();
+    const mocha = within(screen.getByRole('listitem', { name: 'Mocha' }));
+    expect(mocha.queryByText('Favori: şubeye özel')).toBeNull();
+    await user.click(mocha.getByRole('button', { name: 'Mocha: bu şubede favori' }));
+    await waitFor(() => expect(api.find('PUT', '/pos-admin/branch-favorites')[0]?.body).toEqual({ branchId: BRANCH_ID, itemId: MOCHA, favorite: true }));
+    expect(api.find('GET', '/pos-admin/branch-favorites')[0].query.get('branchId')).toBe(BRANCH_ID);
+  });
+
+  it('eski sunucuda yıldız çıkmaz, favori istenmez', async () => {
+    const { api } = open('sira');
+    await screen.findByRole('listitem', { name: 'Latte' });
+    expect(screen.queryByRole('button', { name: 'Latte: bu şubede favori' })).toBeNull();
+    expect(api.find('GET', '/pos-admin/branch-favorites')).toHaveLength(0);
+  });
+
   it('sıra yazılırken şube ve kategori değişmez', async () => {
     const user = userEvent.setup();
     let release!: () => void;

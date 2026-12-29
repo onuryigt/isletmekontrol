@@ -29,3 +29,7 @@ export const branchOrders = (tx: Tx, branchId: string): Promise<BranchItemOrder[
 export async function inBranchOrder<T extends Ordered>(tx: Tx, branchId: string, items: T[]): Promise<T[]> {
   return arrange(items, await branchOrders(tx, branchId));
 }
+
+/** Şubenin işletmeden ayrılan favori seçimleri. Listede olmayan üründe işletmenin seçimi geçer. */
+export const branchFavorites = (tx: Tx, branchId: string): Promise<{ itemId: string; favorite: boolean }[]> =>
+  tx.posBranchFavorite.findMany({ where: { branchId }, select: { itemId: true, favorite: true }, orderBy: { itemId: 'asc' } });

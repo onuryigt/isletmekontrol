@@ -124,9 +124,9 @@ import { PriceListsController } from './price-lists/price-lists.controller';
 import { PriceListsService } from './price-lists/price-lists.service';
 import { RevenueCentersController } from './revenue-centers/revenue-centers.controller';
 import { RevenueCentersService } from './revenue-centers/revenue-centers.service';
-import { BranchOrderController } from './branch-order/branch-order.controller';
+import { BranchFavoriteController, BranchOrderController } from './branch-order/branch-order.controller';
 import { BranchOrderService } from './branch-order/branch-order.service';
-(POS_CONTROLLERS as unknown[]).push(DrawerController, DrawerPanelController, CashLimitsController, CurrencyRatesController, PriceListsController, RevenueCentersController, BranchOrderController);
+(POS_CONTROLLERS as unknown[]).push(DrawerController, DrawerPanelController, CashLimitsController, CurrencyRatesController, PriceListsController, RevenueCentersController, BranchOrderController, BranchFavoriteController);
 (POS_PROVIDERS as unknown[]).push(DrawerService, FiscalEnd, DrawerDayBackfill, TillAdminService, TillWarningService, TillCashService, OpenTicketNoticeService, TillWarningScheduler, CashLimitsService, CurrencyRatesService, PriceListsService, RevenueCentersService, BranchOrderService, { provide: APP_INTERCEPTOR, useClass: DrawerErrors });
 
 // POS sadakat programı, kartlar ve ürün kuralları

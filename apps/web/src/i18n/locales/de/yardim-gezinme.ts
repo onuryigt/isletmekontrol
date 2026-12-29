@@ -3,6 +3,7 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  '{ad}: bu şubede favori': '{ad}: Favorit in dieser Filiale',
   '{email} adresine onay bağlantısı gönderdik. Bağlantıya tıklayınca adresiniz değişir ve doğrulanır.': 'Wir haben einen Bestätigungslink an {email} gesendet. Ein Klick ändert und bestätigt Ihre Adresse.',
   '{n} görülmemiş': '{n} ungelesen',
   '{n} görüş görüldü olarak işaretlendi.': 'Als gelesen markiert: {n}.',
@@ -26,6 +27,7 @@ const dict: Dictionary = {
   'Bütün işletmelerim': 'Alle meine Betriebe',
   'Destek hattı': 'Support-Hotline',
   'Duyuruyu kapat': 'Ankündigung schließen',
+  'Favori: şubeye özel': 'Favorit: eigene Auswahl der Filiale',
   'Firefox bildirimleri': 'Firefox-Benachrichtigungen',
   'Fiş ve mutfak yazdırma. Yazıcı kartında başka kapı yazıyorsa o kapı.': 'Beleg- und Küchendruck. Steht beim Drucker ein anderer Port, gilt dieser.',
   'Giriş ve tanıtım sayfası': 'Anmeldung und Startseite',
@@ -79,6 +81,7 @@ const dict: Dictionary = {
   'Yanıtlar yükleniyor…': 'Antworten werden geladen…',
   'Yanlış işletmede olabilirsiniz': 'Vielleicht sind Sie im falschen Betrieb',
   'Yeni|görüş': 'Neu',
+  'Yıldız, ürünü yalnız bu şubenin satış ekranında Favoriler sekmesine koyar ya da oradan çıkarır.': 'Der Stern nimmt den Artikel nur im Verkaufsbildschirm dieser Filiale in den Tab „Favoriten“ auf oder entfernt ihn dort.',
 };
 
 export default dict;

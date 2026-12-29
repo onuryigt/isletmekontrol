@@ -278,10 +278,14 @@ export class BranchCopyService {
       INSERT INTO pos_branch_item_orders (id, account_id, branch_id, category_id, item_ids, updated_at)
       SELECT gen_random_uuid(), o.account_id, ${branch.id}::uuid, o.category_id, o.item_ids, ${now}::timestamp
       FROM pos_branch_item_orders o WHERE o.account_id = ${source.accountId}::uuid AND o.branch_id = ${source.id}::uuid`;
+    const favorites = await tx.$executeRaw`
+      INSERT INTO pos_branch_favorites (account_id, branch_id, item_id, favorite, updated_at)
+      SELECT f.account_id, ${branch.id}::uuid, f.item_id, f.favorite, ${now}::timestamp
+      FROM pos_branch_favorites f WHERE f.account_id = ${source.accountId}::uuid AND f.branch_id = ${source.id}::uuid`;
     // Bölümün listesi ancak bölüm de taşındıysa bağlanır.
     const linked = (await tx.posPriceListLink.findMany({ where: { branchId: source.id } })).filter((l) => !l.areaId || areaIds.has(l.areaId));
     if (linked.length) await tx.posPriceListLink.createMany({ data: linked.map((l) => ({ accountId: l.accountId, listId: l.listId, branchId: branch.id, areaId: l.areaId && areaIds.get(l.areaId)! })) });
-    return { prices, channelPrices, ...(optionPrices ? { optionPrices } : {}), ...(itemOrders ? { itemOrders } : {}), ...(linked.length ? { priceLists: linked.length } : {}) };
+    return { prices, channelPrices, ...(optionPrices ? { optionPrices } : {}), ...(itemOrders ? { itemOrders } : {}), ...(favorites ? { favorites } : {}), ...(linked.length ? { priceLists: linked.length } : {}) };
   }
 
   /** Kişiler kilitlenir, sonra okunur: rolü ya da birimi aynı anda değişen kişi eski yetkisiyle taşınmaz. NO KEY: kişinin süren satışı beklemez. */

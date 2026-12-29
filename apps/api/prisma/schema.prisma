@@ -11679,6 +11679,19 @@ model PosBranchItemOrder {
   @@map("pos_branch_item_orders")
 }
 
+/// Şubenin favori seçimi; satır yoksa ürünün işletmedeki seçimi geçer.
+model PosBranchFavorite {
+  accountId String   @map("account_id") @db.Uuid
+  branchId  String   @map("branch_id") @db.Uuid
+  itemId    String   @map("item_id") @db.Uuid
+  favorite  Boolean
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@id([branchId, itemId])
+  @@index([itemId])
+  @@map("pos_branch_favorites")
+}
+
 model PosDrawerSession {
   id           String @id @default(uuid()) @db.Uuid
   accountId    String @map("account_id") @db.Uuid
