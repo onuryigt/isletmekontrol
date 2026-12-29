@@ -347,6 +347,8 @@ export interface PlanningRuleValues {
   consecutiveMode: PlanningMode;
   /** Haftalık saat sınırı aşılınca. Eski sunucuda yok. */
   weeklyMode?: PlanningMode;
+  /** Kişi ya da rolün günlük saat sınırı aşılınca. Eski sunucuda yok. */
+  dailyMode?: PlanningMode;
 }
 export interface PlanningRules extends PlanningRuleValues {
   businessId: string;

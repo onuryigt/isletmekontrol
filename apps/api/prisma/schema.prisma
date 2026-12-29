@@ -5061,6 +5061,8 @@ model PlanningRule {
   consecutiveMode    PlanningRuleMode @default(WARN) @map("consecutive_mode")
   /// Haftalık çalışma sınırı aşılınca: uyar ya da vardiyayı yazdırma.
   weeklyMode         PlanningRuleMode @default(WARN) @map("weekly_mode")
+  /// Kişi ya da rolün günlük sınırı aşılınca: uyar ya da vardiyayı yazdırma.
+  dailyMode          PlanningRuleMode @default(WARN) @map("daily_mode")
   updatedById        String?          @map("updated_by_id") @db.Uuid
   createdAt          DateTime         @default(now()) @map("created_at")
   updatedAt          DateTime         @updatedAt @map("updated_at")

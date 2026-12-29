@@ -13,15 +13,17 @@ export interface PlanningRuleValues {
   consecutiveMode: PlanningMode;
   /** Haftalık sınır aşılınca: uyar ya da yazdırma. */
   weeklyMode: PlanningMode;
+  /** Kişi ya da rolün günlük sınırı aşılınca: uyar ya da yazdırma. */
+  dailyMode: PlanningMode;
 }
 
 /** Kayıt yokken geçerli olan değerler: 36. aşamadaki davranışın aynısı. */
-export const DEFAULT_PLANNING_RULES: PlanningRuleValues = { minRestHours: 11, restMode: 'WARN', maxConsecutiveDays: null, consecutiveMode: 'WARN', weeklyMode: 'WARN' };
+export const DEFAULT_PLANNING_RULES: PlanningRuleValues = { minRestHours: 11, restMode: 'WARN', maxConsecutiveDays: null, consecutiveMode: 'WARN', weeklyMode: 'WARN', dailyMode: 'WARN' };
 
 /** Kayıttaki kural değerleri; kayıt yoksa varsayılanlar. */
 export function ruleValues(row: PlanningRuleValues | null): PlanningRuleValues {
   if (!row) return DEFAULT_PLANNING_RULES;
-  return { minRestHours: row.minRestHours, restMode: row.restMode, maxConsecutiveDays: row.maxConsecutiveDays, consecutiveMode: row.consecutiveMode, weeklyMode: row.weeklyMode };
+  return { minRestHours: row.minRestHours, restMode: row.restMode, maxConsecutiveDays: row.maxConsecutiveDays, consecutiveMode: row.consecutiveMode, weeklyMode: row.weeklyMode, dailyMode: row.dailyMode };
 }
 
 export const MODE_LABEL: Record<PlanningMode, string> = { WARN: 'Uyar', BLOCK: 'Engelle' };

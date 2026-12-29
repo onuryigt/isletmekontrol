@@ -27,6 +27,10 @@ const dict: Record<string, string> = {
   "Not güncellendi": "Note mise à jour",
   "Bölüm güncellendi": "Service mis à jour",
   "Vardiya bu arada başka birine geçti. Sayfayı yenileyip yeniden deneyin.": "Le service a entre-temps été attribué à une autre personne. Actualisez la page et réessayez.",
+  "{ad} bu vardiyayla o gün {sure} çalışmış oluyor; günde en fazla {sinir} yazılabilir.": "Avec ce créneau, {ad} travaillerait {sure} ce jour-là ; on peut planifier au maximum {sinir} par jour.",
+  "Bu kişi bu vardiyayla o gün {sure} çalışmış oluyor; günde en fazla {sinir} yazılabilir.": "Avec ce créneau, cette personne travaillerait {sure} ce jour-là ; on peut planifier au maximum {sinir} par jour.",
+  "{ad} bu vardiyayla o gün {sure} çalışmış oluyor; günde en fazla {sinir} yazılabilir. Açık vardiya olarak yayınlanır.": "Avec ce créneau, {ad} travaillerait {sure} ce jour-là ; on peut planifier au maximum {sinir} par jour. Il sera publié comme créneau ouvert.",
+  "Günlük sınır aşılırsa": "Si la limite quotidienne est dépassée",
 };
 
 export default dict;

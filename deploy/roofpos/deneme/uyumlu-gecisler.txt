@@ -137,3 +137,5 @@
 20270301283100_qr_ziyaret_menusu b1061e41e6c1193de1521d44db4db0e154da6afa6574d3feefbe447350ff0368
 # Kişi güvenlik satırına boş iki sütun eklenir; eski sürüm okumaz, telefon erişimi orada durdurulmamış sayılır.
 20270301283200_telefon_erisimi 4b123dcccb9cf5665bc70ad7648c7f00d808f77f1d6b6688f43a44df40a29e94
+# Planlama kuralına varsayılanı bugünkü davranış olan bir sütun eklenir; eski sürüm okumaz, günlük sınır orada yalnız uyarır.
+20270301283300_gunluk_sinir_kipi 8dea2cc1e26b6b74ffad4377e8f49afca27b90ec7be24c91ab6c73eda0c2d3af
