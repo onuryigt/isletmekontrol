@@ -56,7 +56,7 @@ print('puanla ödenen',Pu,'iadesi',Pi,'hareket',dict(E),'paket',len(d.get('packe
 c=d['close']['b'];sy=c.get('system',{})
 def net(k): return sum(p['amount'] for t in T for p in t['payments'] if p['kind']==k and not p.get('voidedAt'))-sum(abs(p['amount']) for p in d['pays'] if p['sstatus']=='COMPLETED' and p['stype']=='RETURN' and p['method']==k)
 tip=sum(p.get('tip') or 0 for t in T for p in t['payments'] if not p.get('voidedAt'));col=sum(x['amount'] for x in d['collected'] if x['method']=='CASH')
-bad('kapanış nakit',sy.get('cash'),net('CASH')+col-sy.get('cashPayout',0));bad('kapanış kart',sy.get('card'),net('CARD')+tip);bad('kapanış ciro',c.get('z',{}).get('total'),g-r)
+bad('kapanış nakit',sy.get('cash'),net('CASH')+col-sy.get('cashPayout',0));colk=sum(x['amount'] for x in d['collected'] if x['method']=='CARD');bad('kapanış kart',sy.get('card'),net('CARD')+tip+colk);bad('kapanış ciro',c.get('z',{}).get('total'),g-r)
 # İki kasa: her kasa kendi ödemelerinden bağımsız hesaplanır.
 if 'side' in d:
   TL={'EUR':44,'USD':40.5};dr=d['drawers'];cb=d['close']['b'];tl={t['drawerId']:t for t in cb['tills']}
@@ -66,15 +66,23 @@ if 'side' in d:
     rs=[(r,p) for r in d['rf'] if r['drawer_id']==i for p in r['payments']]
     k=lambda K:sum(p['amount'] for p in ps if p['kind']==K)-sum(p['amount'] for r,p in rs if p['kind']==K)
     tip=sum(p['tip'] or 0 for p in ps);co=sum(a['amount'] for a in d['ae'] if a['kind']=='COLLECTION' and a['method']=='CASH' and a['drawer_id']==i and not a['reversed_at'])
+    ck=sum(a['amount'] for a in d['ae'] if a['kind']=='COLLECTION' and a['method']=='CARD' and a['drawer_id']==i and not a['reversed_at'])
     f=C.Counter()
     for p in ps:
       if p.get('foreign_code') or p.get('foreign'): fo=p.get('foreign') or {'code':p['foreign_code'],'amount':p['foreign_amount']};f[fo['code']]+=fo['amount']
     sys_=d['side']['b']['system'] if ad=='side' else None
-    t=tl[i];tot['cash']+=k('CASH')+co-tip;tot['card']+=k('CARD')+tip
+    t=tl[i];tot['cash']+=k('CASH')+co-tip;tot['card']+=k('CARD')+tip+ck
     for c_,v in f.items(): tot[c_]+=v
     print(ad,'ödeme',len(ps),'iade',len(rs),'tahsilat',co,'döviz',dict(f))
     exp=sys_ or {a:-t['diff'][a] for a in ('cash','card')}
-    bad(ad+' nakit',exp.get('cash'),k('CASH')+co-tip);bad(ad+' kart',exp.get('card'),k('CARD')+tip)
+    bad(ad+' nakit',exp.get('cash'),k('CASH')+co-tip);bad(ad+' kart',exp.get('card'),k('CARD')+tip+ck)
     fr=d['side']['b']['foreign'] if ad=='side' else None
     if fr is not None: bad(ad+' döviz',{x['code']:x['expected'] for x in fr if x['expected']},dict(f))
   bad('gün nakit',cb['system']['cash'],tot['cash']);bad('gün kart',cb['system']['card'],tot['card']);bad('gün döviz',{x['code']:x['expected'] for x in cb['foreign']},{c_:tot[c_] for c_ in TL if tot[c_]})
+
+if 'gift' in d:
+  bad('kart bakiyesi = hareket',sum(c['balance'] for c in d['gift']),sum(c['entries'] for c in d['gift']));bad('kart bakiyesi = cari',sum(c['balance'] for c in d['gift']),d['giftParty'])
+  gp=sum(p['amount'] for p in d['tp'] if p['payment_method_id']==d['giftMethod'] and p['status']=='SUCCESS' and not p['voided_at']); gi=sum(p['amount'] for r in d['rf'] for p in r['payments'] if p.get('paymentMethodId',p.get('methodId'))==d['giftMethod'])
+  ld=sum(l['amount'] for l in d['loads'] if not l['undone']);print('kart ödeme',gp,'iade',gi,'yükleme',ld,'geri alınan',sum(l['undone'] for l in d['loads']))
+  bad('kart beklenen bakiye',sum(c['balance'] for c in d['gift']),450000+ld-gp+gi);print('kart hareket',dict(C.Counter(e['kind'] for e in d['giftEntries'])))
+  bad('geri alınan ödeme kalanı düşürür',[x['before']-x['after'] for x in d['restored']],[x['amount'] for x in d['restored']]);print('geri alma',len(d['restored']),[x['kind'] for x in d['restored']])
