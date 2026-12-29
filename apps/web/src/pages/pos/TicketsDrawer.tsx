@@ -11,6 +11,7 @@ import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtDuration, fmtMoney, fmtRecordedMoney, minutesBetween, timeOf } from '../../lib/format';
 import type { Ticket } from '../../lib/pos';
+import { isOpenQuickSale } from './ticketModel';
 import { ticketLabel } from './offline/labels';
 import { displayNumberSx } from './ui';
 import { HistoryButton } from './HistoryButton';
@@ -64,6 +65,7 @@ function TicketList({
   const open = mode === 'OPEN';
   const title = open ? 'Bekleyen adisyonlar' : 'Son satışlar';
   const { t: tr } = useLanguage();
+  const [namedOnly, setNamedOnly] = useState(false);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<Sort>('default');
   const label = tr('Adisyon, masa, müşteri veya görevli', 'Ticket, table, customer or staff');
@@ -153,13 +155,14 @@ function TicketList({
     keepLatest(byId, row);
     if (byId.get(row.id) === row) remote.add(row.id);
   }
-  const rows = [...byId.values()].filter(row => !transferred?.has(row.id) &&
+  const matches = [...byId.values()].filter(row => !transferred?.has(row.id) &&
     (!term || remote.has(row.id) || matchesTerm(row)));
+  const rows = open && namedOnly ? matches.filter(row => isOpenQuickSale(row) && row.customerName?.trim()) : matches;
   // Yalnız son sayfası gelen süzülmemiş açık liste genel sayacı günceller.
   const complete = open && !term && current && !current.more && !current.busy && !current.error;
   useEffect(() => {
-    if (complete) onCompleteCount?.(rows.length);
-  }, [complete, onCompleteCount, rows.length]);
+    if (complete) onCompleteCount?.(matches.length);
+  }, [complete, onCompleteCount, matches.length]);
   const searching = !!loadPage && !current && (!!term || order !== 'NEWEST');
   const time = (row: Ticket) => Date.parse(open ? row.openedAt : row.closedAt ?? row.openedAt);
   if (sort === 'total' || sort === 'low') rows.sort((a, b) => sort === 'low' ? a.total - b.total : b.total - a.total);
@@ -176,6 +179,13 @@ function TicketList({
       </Stack>
       {showFilters && !error && (available.length > 0 || loadPage) && (
         <Stack spacing={1.5} sx={{ px: 1.5, pt: 2 }}>
+          {open && <Stack direction="row" spacing={1}>
+            {[false, true].map(named => <Button key={String(named)} fullWidth aria-pressed={namedOnly === named}
+              variant={namedOnly === named ? 'contained' : 'outlined'} sx={{ minHeight: 44 }}
+              onClick={() => setNamedOnly(named)}>
+              {named ? tr('İsme açılanlar', 'Named tickets') : tr('Tümü', 'All')}
+            </Button>)}
+          </Stack>}
           <TextField type="text" size="small" label={label} value={query} onChange={e => changeQuery(e.target.value)}
             autoComplete="off" inputProps={{ inputMode: 'search', ...keyboard }}
             InputProps={{ endAdornment: query && <InputAdornment position="end">
@@ -193,7 +203,7 @@ function TicketList({
           </Stack>
         </Stack>
       )}
-      <Box sx={{ p: 1.5, overflow: 'auto' }}>
+      <Box sx={{ p: 1.5, overflow: 'auto', minHeight: 144 }}>
         {error ? (
           <Alert severity="warning">{errorText(error)}</Alert>
         ) : loading && !tickets ? (
@@ -204,7 +214,8 @@ function TicketList({
           </Stack>
         ) : !rows.length && (searching || current?.busy || current?.error) ? null : !rows.length ? (
           <Typography color="text.secondary" sx={{ textAlign: 'center', py: 6 }}>
-            {available.length ? tr('Eşleşen adisyon yok.', 'No matching tickets.') : open ? 'Bekleyen adisyon yok.' : 'Son 24 saatte kapanan satış yok.'}
+            {open && namedOnly && loadPage && (current?.more ?? true) ? tr('Yüklenen adisyonlarda eşleşme yok.', 'No match in the tickets loaded so far.') :
+              available.length ? tr('Eşleşen adisyon yok.', 'No matching tickets.') : open ? 'Bekleyen adisyon yok.' : 'Son 24 saatte kapanan satış yok.'}
           </Typography>
         ) : (
           <Stack component="ul" spacing={1} aria-label={title} sx={{ listStyle: 'none', m: 0, p: 0 }}>

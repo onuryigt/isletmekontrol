@@ -262,6 +262,9 @@ function posServer(pkg: SalePackage = basePkg) {
         next.lines[i] = line;
         break;
       }
+      case 'SET_INFO':
+        next.customerName = body.customerName;
+        break;
       case 'SET_NOTE':
         next.lines = next.lines.map((l) => (l.id === body.lineId ? { ...l, note: body.note?.trim() || null } : l));
         break;
@@ -695,6 +698,19 @@ describe('satış ekranı (/satis)', () => {
     expect(await screen.findByText('Satışta ürün yok')).toBeInTheDocument();
     expect(screen.getByText(/Panel › Satış ekranı › Katalog/)).toBeInTheDocument();
     expect(payButton('Nakit ile öde')).toBeDisabled();
+  });
+
+  it('isme açarken boş adla satış başlatmaz, kişi sayısına dokunmadan adı saklar', async () => {
+    const server = posServer();
+    renderPos(server.routes, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: 'İsme aç' }));
+    const input = await screen.findByRole('textbox', { name: /Müşteri adı/ });
+    await userEvent.type(input, '   {Enter}');
+    expect(server.ticket).toBeFalsy();
+    await userEvent.type(input, 'Işıl  {Enter}');
+    expect(await screen.findByRole('button', { name: 'Adisyon adını değiştir: Işıl' })).toBeEnabled();
+    expect(server.commands[0].body).toMatchObject({ type: 'SET_INFO', customerName: 'Işıl' });
+    expect(server.commands[0].body).not.toHaveProperty('guestCount');
   });
 
   it('Beklet adisyonu açık bırakır; Bekleyenler\'den devam edilir', async () => {

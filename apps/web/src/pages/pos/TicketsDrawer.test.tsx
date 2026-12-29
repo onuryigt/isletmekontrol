@@ -333,3 +333,34 @@ it('bekleyen adisyonu terminal biriminde gösterir', () => {
   render(<TicketsDrawer {...props} mode="OPEN" tickets={[base]} currency="EUR" />);
   expect(screen.getByRole('listitem')).toHaveTextContent('€55,00');
 });
+
+it('isme açılanlarda masa, paket, boş ad ve sadakat kaydını ayırır, seçilen satışa döner', async () => {
+  const named = { ...base, orderType: 'TAKEAWAY', customerName: 'Işıl', waiterMembershipId: 'm' };
+  const onResume = vi.fn();
+  render(<TicketsDrawer {...props} onResume={onResume} mode="OPEN" tickets={[
+    named,
+    { ...named, id: 'table', tableId: 't' },
+    { ...named, id: 'delivery', orderType: 'DELIVERY' },
+    { ...named, id: 'pickup', waiterMembershipId: null },
+    { ...named, id: 'loyalty', customerName: ' ', customerLabel: 'Işıl' },
+  ]} />);
+  await userEvent.click(screen.getByRole('button', { name: 'İsme açılanlar' }));
+  search('ışıl');
+  expect(buttons()).toHaveLength(1);
+  await userEvent.click(buttons()[0]);
+  expect(onResume).toHaveBeenCalledWith(named);
+});
+
+it('isme açılan sonraki sayfadan gelirse bulur, genel bekleyen sayısını azaltmaz', async () => {
+  const onCompleteCount = vi.fn();
+  const named = { ...base, id: 'z', orderType: 'TAKEAWAY', customerName: 'Deniz', waiterMembershipId: 'm' };
+  const page = vi.fn().mockResolvedValue({ tickets: [base, named], count: 2 });
+  render(<TicketsDrawer {...props} mode="OPEN" tickets={[base]} loadPage={page} onCompleteCount={onCompleteCount} />);
+  await userEvent.click(screen.getByRole('button', { name: 'İsme açılanlar' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Daha fazla göster' }));
+  expect(await screen.findByText('Deniz')).toBeVisible();
+  expect(buttons()).toHaveLength(1);
+  expect(onCompleteCount).toHaveBeenCalledWith(2);
+  await userEvent.click(screen.getByRole('button', { name: 'Tümü' }));
+  expect(buttons()).toHaveLength(2);
+});

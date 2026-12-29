@@ -24,6 +24,7 @@ export function GuestDialog({
   askGuests,
   guestsRequired,
   askName,
+  nameRequired = false,
   initial,
   busy,
   error,
@@ -38,6 +39,7 @@ export function GuestDialog({
   askGuests: boolean;
   guestsRequired: boolean;
   askName: boolean;
+  nameRequired?: boolean;
   initial?: TableInfo;
   busy?: boolean;
   error?: string | null;
@@ -73,7 +75,8 @@ export function GuestDialog({
     setEdited(false);
     setCount(next);
   };
-  const missing = askGuests && guestsRequired && !guests;
+  const missingGuests = askGuests && guestsRequired && !guests;
+  const missing = missingGuests || (askName && nameRequired && !name.trim());
   // D3-4 (Kardo K kod/A:29): kişi sayısı zorunluyken pencere dışına dokunmak ya da Esc kapatmaz;
   // yalnız açıkça "Vazgeç" (henüz adisyon açılmadı). Zorunlu değilken her yolla kapanır.
   const sticky = askGuests && guestsRequired && !initial?.guestCount;
@@ -146,7 +149,7 @@ export function GuestDialog({
             </Box>
           )}
           {askName && (
-            <GuestNameField value={name} onChange={setName} hideSoftKeyboard={hideSoftKeyboard} autoFocus={!askGuests} busy={busy} onEnter={submit} />
+            <GuestNameField required={nameRequired} value={name} onChange={setName} hideSoftKeyboard={hideSoftKeyboard} autoFocus={!askGuests} busy={busy} onEnter={submit} />
           )}
           {error && (
             <Alert severity="error" role="alert">
@@ -160,7 +163,7 @@ export function GuestDialog({
           Vazgeç
         </Button>
         <Button variant="contained" size="large" onClick={submit} disabled={missing || busy}>
-          {missing ? 'Kişi sayısını seçin' : submitLabel}
+          {missingGuests ? 'Kişi sayısını seçin' : submitLabel}
         </Button>
       </DialogActions>
     </Dialog>

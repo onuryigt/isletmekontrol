@@ -13,10 +13,11 @@ const digits = '1234567890.-\'';
 const limit = 60;
 
 /** Açılış ve sonradan ad vermede aynı alan. Fiziksel klavye her zaman kullanılabilir. */
-export function GuestNameField({ value, onChange, hideSoftKeyboard, busy, autoFocus, onEnter }: {
+export function GuestNameField({ value, onChange, required, hideSoftKeyboard, busy, autoFocus, onEnter }: {
   value: string;
   onChange(name: string): void;
   onEnter(): void;
+  required?: boolean;
   hideSoftKeyboard?: boolean;
   busy?: boolean;
   autoFocus: boolean;
@@ -59,7 +60,8 @@ export function GuestNameField({ value, onChange, hideSoftKeyboard, busy, autoFo
   return (
     <Box>
       <TextField
-        label="Müşteri adı (isteğe bağlı)"
+        required={required}
+        label={required ? 'Müşteri adı' : 'Müşteri adı (isteğe bağlı)'}
         inputRef={input}
         value={value}
         disabled={busy}
