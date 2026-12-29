@@ -96,10 +96,10 @@ describe('sabit gider ayrıntısı', () => {
   });
 });
 
-it('kayıtlı ödeme şekli artık yoksa yanlış yöntemle gider oluşturmaz', async () => {
+it.each([['CASH', 'Nakit'], ['CASH_REGISTER', 'Kasadan nakit']])('kayıtlı ödeme şekli artık yoksa yanlış yöntemle gider oluşturmaz (%s)', async (key, label) => {
   const { api } = renderApp('/panel/finans/sabit-maliyetler/rc1?durum=geciken', {
     ...signedIn,
-    routes: { ...routes(financeAccess()), 'GET /finance/meta': { paymentMethods: [{ key: 'CASH', label: 'Nakit' }] } },
+    routes: { ...routes(financeAccess()), 'GET /finance/meta': { paymentMethods: [{ key, label }] } },
   });
   const plan = await screen.findByRole('table', { name: 'Ödeme planı' });
   await userEvent.click(within(plan).getByRole('button', { name: /ödendi/ }));
@@ -109,10 +109,10 @@ it('kayıtlı ödeme şekli artık yoksa yanlış yöntemle gider oluşturmaz', 
   expect(api.find('POST', '/finance/recurring-costs/occurrences/o2/pay')).toHaveLength(0);
   expect(save).toBeDisabled();
   await userEvent.click(dialog.getByRole('combobox', { name: 'Ödeme şekli' }));
-  await userEvent.click(await screen.findByRole('option', { name: 'Nakit' }));
+  await userEvent.click(await screen.findByRole('option', { name: label }));
   await userEvent.click(save);
   await waitFor(() => expect(api.find('POST', '/finance/recurring-costs/occurrences/o2/pay')).toHaveLength(1));
-  expect(api.find('POST', '/finance/recurring-costs/occurrences/o2/pay')[0].body).toMatchObject({ paymentMethod: 'CASH' });
+  expect(api.find('POST', '/finance/recurring-costs/occurrences/o2/pay')[0].body).toMatchObject({ paymentMethod: key });
 });
 
 it.each(['boş liste', 'sunucu hatası'])('ödeme şekilleri yüklenemezse tekrar denemede yazılmış tutarı korur (%s)', async reason => {
