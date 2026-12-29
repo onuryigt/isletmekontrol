@@ -24,15 +24,24 @@ import { TableCalls, kinds } from './CallBadge';
 type Props = { api: PosApi; onFatal: (e: unknown) => boolean };
 function ring() {
   if (!window.AudioContext) return;
-  const audio = new AudioContext();
-  const tone = audio.createOscillator();
-  const gain = audio.createGain();
-  gain.gain.setValueAtTime(.12, audio.currentTime);
-  gain.gain.exponentialRampToValueAtTime(.001, audio.currentTime + .7);
-  tone.frequency.value = 740;
-  tone.connect(gain).connect(audio.destination);
-  tone.start(); tone.stop(audio.currentTime + .7);
-  tone.onended = () => void audio.close();
+  let audio: AudioContext | undefined;
+  const close = async () => {
+    try { await audio?.close(); } catch { /* Cihaz kapanmış olabilir. */ }
+  };
+  try {
+    audio = new AudioContext();
+    const tone = audio.createOscillator();
+    const gain = audio.createGain();
+    gain.gain.setValueAtTime(.12, audio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(.001, audio.currentTime + .7);
+    tone.frequency.value = 740;
+    tone.connect(gain).connect(audio.destination);
+    tone.onended = close;
+    tone.start(); tone.stop(audio.currentTime + .7);
+  } catch {
+    // Ses kullanılamıyorsa görsel uyarı ve sipariş işlemleri devam eder.
+    void close();
+  }
 }
 
 export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, children, watchMarketplace = false, onOrderBell = ring }: { watchMarketplace?: boolean; children?: React.ReactNode; onPhone?: (phone: string) => void; phoneBusy?: boolean; onOrderBell?: () => void } & Props) {
@@ -273,11 +282,16 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, or
   const [notice, setNotice] = useState<string>();
   const [phone, setPhone] = useState('');
   const [shifts, showShifts] = useState(courier);
-  const previous = useRef<string[]>([]);
+  const previous = useRef(new Set<string>());
   useEffect(() => {
-    if (b?.urgent.some(id => !previous.current.includes(id))) ring();
-    previous.current = b?.urgent ?? [];
-  }, [b]);
+    const cancelled = new Set(b?.orders.filter(o => o.remoteCancelled).map(o => o.id));
+    const alerts = [
+      ...(b?.urgent ?? []).map(id => 'urgent:' + id),
+      ...(b?.branch.assign && !courier ? b.courierLate ?? [] : []).filter(id => !cancelled.has(id)).map(id => 'courier:' + id),
+    ];
+    if (alerts.some(key => !previous.current.has(key))) ring();
+    previous.current = new Set(alerts);
+  }, [b, courier]);
   async function send(path: string, body: unknown) {
     try { await api.delivery.post(path, body); await refresh(); }
     catch (e) { if (!onFatal(e)) setError(errorText(e)); }

@@ -10,7 +10,7 @@ export interface Customer {
 /** Kart geçmişindeki sipariş (docs/sozlesme/musteri-karti.md). `repeat` yalnız paket siparişinde doludur. */
 export interface PastOrder { ticketId: string; number: number; at: string; status: string; total: number; items: { name: string; quantity: number }[]; repeat?: Customer['last'] }
 export type Staff = { membershipId: string; name: string };
-export type Branch = { scheduledOrders?: boolean; phone: boolean; assign: boolean; requireMinutes: boolean; printOnAccept: boolean; alertMinutes: number; minimum: number; retention: number; couriers: string[]; courierLimit?: number };
+export type Branch = { scheduledOrders?: boolean; phone: boolean; assign: boolean; requireMinutes: boolean; printOnAccept: boolean; alertMinutes: number; minimum: number; retention: number; couriers: string[]; courierLimit?: number; courierMinutes?: number };
 export type Platform = {
   serverWatch?: boolean;
   serverStatus?: {
@@ -59,6 +59,7 @@ export interface Panel {
 }
 export type Shift = Staff & { full?: boolean; id: string; canHandOver?: boolean; cash: number | null; closedAt: string | null; active: number; daily: number; averageMinutes: number | null };
 export type Order = {
+  courierLate?: boolean; courierWait?: number | null;
   zoneName?: string | null; deliveryFee?: number;
   typeName?: string | null;
   remoteCancelled?: boolean;
@@ -77,7 +78,7 @@ export interface Board {
   bridgePlatforms?: string[];
   demoSettings?: { simulateCalls: boolean };
   labels: Record<string, string>; counts: Record<string, number>; orders: Order[]; couriers: Shift[]; staff: Staff[];
-  platforms: { platform: string; state: string; minutes?: number }[]; prepMinutes?: number[]; urgent: string[]; branch: Branch; timezone: string; canManage: boolean;
+  platforms: { platform: string; state: string; minutes?: number }[]; prepMinutes?: number[]; urgent: string[]; courierLate?: string[]; branch: Branch; timezone: string; canManage: boolean;
   closing?: { cashFromCouriers: number; payments: { paymentChannel: string; total: number }[] };
   reportRange?: { from: string; to: string };
   channels?: { channel: string; count: number; shareBp: number; gross: number; deliveryFee?: number; commission: number | null; net: number | null; commissionMissing?: number; profit: number | null; acceptSeconds: number | null; rejected: number; cancelled: number; cancelBp: number; reasons: Record<string, number> }[];
