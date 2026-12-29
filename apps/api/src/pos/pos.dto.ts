@@ -662,6 +662,8 @@ export class TicketListQueryDto {
   /** Adisyon numarası, masa, müşteri, garson, açan kişi ya da not. */
   @IsOptional() @Transform(trim) @IsString() @Length(0, 60) q?: string;
   @IsOptional() @IsIn(['NEWEST', 'OLDEST', 'TOTAL_DESC', 'TOTAL_ASC']) sort?: 'NEWEST' | 'OLDEST' | 'TOTAL_DESC' | 'TOTAL_ASC';
+  /** Yalnız isme açılan masasız satışlar. */
+  @IsOptional() @IsIn(['true', 'false']) named?: 'true' | 'false';
   /** Baştan atlanacak adisyon sayısı (sonraki sayfa). */
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100_000) skip?: number;
 }

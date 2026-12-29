@@ -59,6 +59,8 @@ export interface PosSettingsValues {
   tableSales: boolean;
   /** Hızlı (masasız) satış açık mı. */
   quickSales: boolean;
+  /** Masasız adisyon müşteri adıyla açılabilir mi. */
+  namedTickets: boolean;
   deliveryShortcut: boolean;
   /** PIN sonrası açılan sayfa. */
   startPage: 'TABLES' | 'QUICK';
@@ -186,6 +188,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   selfServiceTable: 'Self Servis',
   tableSales: true,
   quickSales: true,
+  namedTickets: true,
   deliveryShortcut: true,
   startPage: 'TABLES',
   afterOrder: 'TABLES',

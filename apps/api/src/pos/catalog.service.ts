@@ -879,7 +879,7 @@ export class PosCatalogService {
         tx.posMenuItem.findMany({
           where: { businessId: ctx.businessId, archivedAt: null, active: true },
           orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-          select: { id: true, menuCategoryId: true, name: true, nameI18n: true, code: true, barcode: true, price: true, taxRateBp: true, color: true, sortOrder: true, active: true, archivedAt: true, saleUnit: true, favorite: true, courseNo: true, imageKey: true, splitOptionsPerUnit: true, printAsSingleLine: true, openPrice: true, saleWindow: true },
+          select: { id: true, menuCategoryId: true, name: true, nameI18n: true, code: true, barcode: true, price: true, taxRateBp: true, color: true, sortOrder: true, active: true, archivedAt: true, saleUnit: true, favorite: true, courseNo: true, imageKey: true, splitOptionsPerUnit: true, printAsSingleLine: true, openPrice: true, saleWindow: true, allergens: true, calories: true },
         }),
         tx.posMenuItemBarcode.findMany({ where: { businessId: ctx.businessId }, orderBy: BARCODE_ORDER, select: { itemId: true, barcode: true } }),
         activePaymentMethods(tx, ctx.accountId, ctx.businessId),
@@ -925,6 +925,9 @@ export class PosCatalogService {
           ...((ownFavorites.get(i.id) ?? i.favorite) ? { favorite: true } : {}),
           courseNo: i.courseNo ?? null,
           imageUrl: imageUrlOf(i.imageKey),
+          // Girilmemiş bilgi "yok" demek değildir: boş liste ve null, ekranda "girilmemiş" yazılır.
+          allergens: i.allergens,
+          calories: i.calories,
           barcodes: barcodesOf(i.id).map((b) => b.barcode),
           splitOptionsPerUnit: i.splitOptionsPerUnit,
           printAsSingleLine: i.printAsSingleLine,

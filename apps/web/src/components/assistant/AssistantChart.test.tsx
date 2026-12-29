@@ -71,14 +71,28 @@ function bars(values: number[]) {
 }
 
 describe('Asistan yanıtında grafik ölçüsü', () => {
+  it('uygun yanıtta grafik kendiliğinden açılır; başka sütun varsa tablo da altında kalır', async () => {
+    const { bubble } = await answer({ columns: ['Ürün', 'Adet', 'Ciro'], rows: [['Simit', 12, '1.200 ₺'], ['Çay', 4, '80 ₺']] });
+    expect(bubble.getByRole('img', { name: 'Adet grafiği' })).toBeVisible();
+    expect(bubble.getByRole('button', { name: 'Grafik' })).toHaveAttribute('aria-pressed', 'true');
+    expect(bubble.getByRole('table', { name: 'Yanıt tablosu' })).toBeVisible();
+    await userEvent.click(bubble.getByRole('button', { name: 'Tablo' }));
+    expect(bubble.queryByRole('img')).toBeNull();
+    expect(bubble.getByRole('table', { name: 'Yanıt tablosu' })).toBeVisible();
+  });
+
+  it('bütün değerler sıfırsa yalnız tablo gösterir', async () => {
+    const { bubble } = await answer({ columns: ['Ürün', 'Ciro'], rows: [['Simit', '0 ₺'], ['Çay', '0,00 ₺']] });
+    expect(bubble.queryByRole('img')).toBeNull();
+    expect(bubble.queryByRole('button', { name: 'Grafik' })).toBeNull();
+    expect(bubble.getByRole('table', { name: 'Yanıt tablosu' })).toBeVisible();
+  });
+
   it('tutar, miktar ve marj arasında seçtirir, seçim yeni soru göndermez', async () => {
     const { api, bubble } = await answer({
       columns: ['Ürün', 'Net miktar', 'Satır tutarı', 'Marj'],
       rows: [['Simit', 12, '1.200,00 TL', '%12,5'], ['İade çay', -2, '-80,00 TL', '-%3'], ['Su', 0, '0,00 TL', '%0']],
     });
-    expect(bubble.getByRole('table', { name: 'Yanıt tablosu' })).toBeVisible();
-    expect(bubble.queryByRole('combobox')).toBeNull();
-    await userEvent.click(bubble.getByRole('button', { name: 'Grafik' }));
     expect(within(bubble.getByRole('img', { name: 'Net miktar grafiği' })).getByText('-2')).toBeVisible();
 
     const amount = await choose(bubble, 'Satır tutarı');
@@ -109,7 +123,6 @@ describe('Asistan yanıtında grafik ölçüsü', () => {
       columns: ['Ürün', 'Miktar', 'Birim', 'Ciro', 'Marj'],
       rows: [['Et', '1,5', 'kg', '900 ₺', '%20'], ['Su', '2', 'adet', '80 ₺', '%35']],
     });
-    await userEvent.click(bubble.getByRole('button', { name: 'Grafik' }));
     await userEvent.click(bubble.getByRole('combobox', { name: 'Ölçü' }));
     expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Ciro', 'Marj']);
   });
@@ -118,7 +131,6 @@ describe('Asistan yanıtında grafik ölçüsü', () => {
     const { bubble } = await answer({
       columns: ['Ürün', 'Kalan'], rows: Array.from({ length: 13 }, (_, i) => ['Ürün ' + (i + 1), i + ' kg']),
     });
-    await userEvent.click(bubble.getByRole('button', { name: 'Grafik' }));
     expect(bubble.queryByRole('combobox')).toBeNull();
     expect(bubble.getByText('Kalan')).toBeVisible();
     expect(bubble.getByText('Grafik ilk 12 satırı gösteriyor, 1 satır dışarıda kaldı. Tümü için tabloya geçin.')).toBeVisible();

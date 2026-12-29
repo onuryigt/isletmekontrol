@@ -35,6 +35,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { NotificationItem, NotificationList, NotificationPreferences } from '../../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { notificationTarget } from '../../../components/NotificationBell';
+import { ReportNoticeDownload } from '../../../components/ReportNoticeDownload';
 import { NotificationSettingsDialog } from '../../../components/NotificationSettings';
 import { fmtDateTime } from '../../../lib/format';
 import { supportsLive, useNoticeStart } from '../../../lib/liveNotices';
@@ -332,6 +333,7 @@ export function NotificationsPage() {
                 checked={selected.has(n.id)}
                 onToggle={() => toggle(n.id)}
                 onOpen={() => open(n)}
+                onDownloaded={() => { if (!n.read) markOne.mutate(n.id); }}
                 onDelete={() => setPending({ kind: 'one', item: n })}
                 onUnread={rich && n.read ? () => markUnread.mutate([n.id]) : undefined}
                 onMute={n.mutable ? (days) => mute.mutate({ item: n, days }) : undefined}
@@ -375,6 +377,7 @@ function NotificationRow({
   canOpen,
   onToggle,
   onOpen,
+  onDownloaded,
   onDelete,
   onUnread,
   onMute,
@@ -385,6 +388,7 @@ function NotificationRow({
   canOpen: boolean;
   onToggle(): void;
   onOpen(): void;
+  onDownloaded(): void;
   onDelete(): void;
   onUnread?: () => void;
   /** Yoksa bu tür sessize alınamaz (hesap bildirimleri). */
@@ -427,6 +431,7 @@ function NotificationRow({
       <Typography variant="caption" color="text.secondary">
         {fmtDateTime(n.createdAt)}
       </Typography>
+      <ReportNoticeDownload n={n} onDone={onDownloaded} />
     </Box>
   );
   const check = <Checkbox checked={checked} onChange={onToggle} inputProps={{ 'aria-label': t('Seç: {title}', { title: n.title }) }} sx={{ mt: -0.5 }} />;

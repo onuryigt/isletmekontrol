@@ -49,6 +49,7 @@ import {
 } from '../../../lib/ai';
 import { fmtDate, fmtDateTime, fmtNumber } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
+import { useSession } from '../../../lib/session';
 import { AiCallLog } from './AiCallLog';
 import { AiWriteLog } from './AiWriteLog';
 import { categoryBody, CategoryChoice, hasCategory, NO_CATEGORY, RenameDialog, WriteToolChoice, WriteToolsDialog } from './ConnectionPermissions';
@@ -202,6 +203,8 @@ const GUIDES = [
 ];
 
 export function AiConnectionsTab() {
+  // Görüntüleme oturumunda sunucu yazmayı reddeder: düğmeler baştan kapalı gelir.
+  const locked = !!useSession().view;
   const [archived, setArchived] = useState(false);
   const [all, setAll] = useState(false);
   const list = useConnections({ all, archived });
@@ -229,6 +232,7 @@ export function AiConnectionsTab() {
 
   return (
     <Stack spacing={3}>
+      {locked && <Alert severity="info">{t('Salt okunur görüntüleme: bağlantılar ve öneriler burada değiştirilemez.')}</Alert>}
       {!d.connectionsEnabled && <Alert severity="info">{t('Dış asistan bağlantısı yapay zekâ ayarlarında kapalı. Var olan bağlantılar şu an çalışmaz.')}</Alert>}
 
       <Grid container spacing={2}>
@@ -259,7 +263,7 @@ export function AiConnectionsTab() {
         title={t('Bağlı asistanlar')}
         subtitle={t('{n} etkin bağlantı (en çok {enCok}).', { n: d.totals.active, enCok: d.maxActive })}
         action={external && !external.canConnect ? undefined :
-          <Button variant="contained" onClick={() => setCreating(true)} disabled={!d.connectionsEnabled || d.totals.active >= d.maxActive}>
+          <Button variant="contained" onClick={() => setCreating(true)} disabled={locked || !d.connectionsEnabled || d.totals.active >= d.maxActive}>
             {t('Asistan bağla')}
           </Button>
         }
@@ -268,7 +272,7 @@ export function AiConnectionsTab() {
           <FormControlLabel control={<Switch checked={archived} onChange={(e) => setArchived(e.target.checked)} />} label={t('Arşivdekiler')} />
           {d.canManage && <FormControlLabel control={<Switch checked={all} onChange={(e) => setAll(e.target.checked)} />} label={t('Hesaptaki herkesin bağlantıları')} />}
           {!archived && inactive > 0 && (
-            <Button size="small" onClick={() => setConfirm({ kind: 'archiveInactive' })}>
+            <Button size="small" disabled={locked} onClick={() => setConfirm({ kind: 'archiveInactive' })}>
               {t('İptal ve süresi dolanları arşivle (')}{inactive})
             </Button>
           )}
@@ -314,7 +318,7 @@ export function AiConnectionsTab() {
                           <Typography variant="caption" color="text.secondary" display="block">
                             {t('Bağlandı: {tarih}', { tarih: fmtDate(c.createdAt) })}{c.approvedBy ? ` · ${t('Onaylayan: {kisi}', { kisi: c.approvedBy.name })}` : ''}
                           </Typography>
-                          {!c.archivedAt && <Button size="small" sx={{ px: 0, minWidth: 0 }} aria-label={t('{ad} adını değiştir', { ad: c.name })} onClick={() => setRenaming(c)}>{t('Adını değiştir')}</Button>}
+                          {!c.archivedAt && <Button size="small" disabled={locked} sx={{ px: 0, minWidth: 0 }} aria-label={t('{ad} adını değiştir', { ad: c.name })} onClick={() => setRenaming(c)}>{t('Adını değiştir')}</Button>}
                         </>
                       )}
                     </TableCell>
@@ -328,7 +332,7 @@ export function AiConnectionsTab() {
                         <Stack alignItems="flex-start">
                           <Typography variant="body2">{c.writeEnabled ? t('{n} işlem açık', { n: c.writeTools?.length ?? 0 }) : t('Yalnız okuma')}</Typography>
                           {c.status === 'ACTIVE' && (external.canConnect || c.writeEnabled) && (
-                            <Button size="small" sx={{ px: 0, minWidth: 0 }} aria-label={t('{ad} yazma izinleri', { ad: c.name })} disabled={toggle.isPending}
+                            <Button size="small" sx={{ px: 0, minWidth: 0 }} aria-label={t('{ad} yazma izinleri', { ad: c.name })} disabled={locked || toggle.isPending}
                               onClick={() => (external.canConnect ? setWriting(c) : toggle.mutate({ id: c.id, enabled: false }))}>
                               {external.canConnect ? t('Değiştir') : t('Yazmayı kapat')}
                             </Button>
@@ -341,7 +345,7 @@ export function AiConnectionsTab() {
                           <Switch
                             size="small"
                             checked={!!c.writeEnabled}
-                            disabled={c.status !== 'ACTIVE' || toggle.isPending}
+                            disabled={locked || c.status !== 'ACTIVE' || toggle.isPending}
                             onChange={(e) => (e.target.checked ? setConfirmWrite(c) : toggle.mutate({ id: c.id, enabled: false }))}
                             slotProps={{ input: { 'aria-label': t('{ad} yazma izni', { ad: c.name }) } }}
                           />
@@ -355,12 +359,12 @@ export function AiConnectionsTab() {
                     <TableCell>{c.status === 'ACTIVE' ? t('{n} gün kaldı', { n: c.daysLeft }) : fmtDateTime(c.revokedAt ?? c.expiresAt)}</TableCell>
                     <TableCell align="right">
                       {c.status === 'ACTIVE' ? (
-                        <Button size="small" color="error" onClick={() => setConfirm({ kind: 'revoke', c })}>
+                        <Button size="small" color="error" disabled={locked} onClick={() => setConfirm({ kind: 'revoke', c })}>
                           {t('İptal et')}
                         </Button>
                       ) : (
                         !c.archivedAt && (
-                          <Button size="small" onClick={() => setConfirm({ kind: 'archive', c })}>
+                          <Button size="small" disabled={locked} onClick={() => setConfirm({ kind: 'archive', c })}>
                             {t('Arşivle')}
                           </Button>
                         )

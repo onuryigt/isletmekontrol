@@ -10,6 +10,7 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import { numberFormat, t as translate } from '../../i18n';
 import { type AiMessage, type AiModel, type AiRun, EFFORT_LABEL, fmtCredits, fmtSeconds, PROVIDER_LABEL } from '../../lib/ai';
+import { fmtDateTime } from '../../lib/format';
 import { isPanelSource } from './AnswerSources';
 
 /** Yeniden denemenin işe yaramayacağı hatalar: ayar, izin, kredi ya da soruya ait. */
@@ -49,12 +50,31 @@ const FILE_RETRY = /^AI_(ATTACHMENT_REQUIRED|PRICE_CHANGED)$/;
 export function RunFailed({ run, disabled, file, onRetry, onFresh }: { run: AiRun; disabled: boolean; /** Dosyayla sorulduysa dosyanın hâlâ elde olup olmadığı. */ file?: 'kept' | 'missing'; onRetry?(): void; onFresh(): void }) {
   const code = run.errorCode ?? '';
   const retry = NO_RETRY.test(code) && !(file && FILE_RETRY.test(code)) ? undefined : onRetry;
+  const [detail, setDetail] = useState(false);
+  const detailId = useId();
   const tooLong = code.endsWith('_CONTEXT_LIMIT');
   return (
     <Alert severity="error" sx={{ '& .MuiAlert-message': { minWidth: 0, overflowWrap: 'anywhere' } }}>
       <Typography variant="body2">{run.error ?? translate('Yanıt hazırlanamadı.')}</Typography>
       {retry && <Button color="inherit" startIcon={<ReplayIcon />} sx={{ minHeight: 44 }} disabled={disabled} onClick={() => retry()}>{file === 'missing' ? translate('Dosyayı seçip yeniden dene') : translate('Yeniden dene')}</Button>}
       {tooLong && <Button color="inherit" sx={{ minHeight: 44 }} disabled={disabled} onClick={onFresh}>{translate('Yeni konuşma aç')}</Button>}
+      <Button color="inherit" sx={{ minHeight: 44 }} aria-expanded={detail} aria-controls={detail ? detailId : undefined} onClick={() => setDetail(!detail)}>{translate('Teknik ayrıntı')}</Button>
+      {/* Sağlayıcının ham iletisi burada da gösterilmez: anahtar ya da soru metni taşıyabilir. */}
+      {detail && (
+        <Box component="dl" id={detailId} aria-label={translate('Hatanın teknik ayrıntısı')} sx={{ m: 0, mt: 0.5, display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', columnGap: 1.5 }}>
+          {([
+            [translate('Hata kodu'), code || '–'],
+            [translate('İşlem no'), run.id],
+            [translate('Zaman'), fmtDateTime(run.finishedAt ?? run.createdAt)],
+            [translate('Deneme sayısı'), run.attempts],
+          ] as const).map(([label, value]) => (
+            <Box key={label} sx={{ display: 'contents' }}>
+              <Typography component="dt" variant="caption">{label}</Typography>
+              <Typography component="dd" variant="caption" sx={{ m: 0, overflowWrap: 'anywhere' }}>{value}</Typography>
+            </Box>
+          ))}
+        </Box>
+      )}
     </Alert>
   );
 }
