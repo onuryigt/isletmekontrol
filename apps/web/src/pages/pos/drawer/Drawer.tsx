@@ -221,6 +221,7 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
   const amountLabel = (label: string) => unit ? `${label} (${unit})` : label;
   const targets = transferChoices(state);
   const target = targets.find(d => d.session === destination);
+  const expectedCash = state?.canReport === true ? state.cashLimit?.cash : undefined;
   const transferSum = transferAmount(values.movement ?? '');
   const money = (amount: number) => fmtMoney(amount, currency);
   const input = (key: string, label: string) => <TextField key={key} label={label} size="small" value={values[key] ?? ''}
@@ -714,6 +715,8 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
               {move === 'HANDOVER' ? <TextField select label={t('Yeni kasiyer','New cashier')} value={next} onChange={e => setNext(e.target.value)}>
                 {state.people.filter(p => p.id !== s.cashierId).map(p => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
               </TextField> : move !== 'NO_SALE' && input('movement',amountLabel(t('Tutar', 'Amount')))}
+              {move === 'TRANSFER' && !!transferSum && expectedCash != null && Number.isSafeInteger(expectedCash) && transferSum > expectedCash &&
+                <Alert severity="warning">{t('Kasa aktarımı', 'Cash transfer')} {money(transferSum)} {'>'} {t('Beklenen nakit', 'Expected cash')} {money(expectedCash)}</Alert>}
               <NoteKeyboard value={why} onChange={setWhy} label={t('Neden','Reason')} maxLength={move === 'NO_SALE' ? 200 : 300}>
                 <TextField label={t('Neden','Reason')} value={why} onChange={e => setWhy(e.target.value)}/>
               </NoteKeyboard>
