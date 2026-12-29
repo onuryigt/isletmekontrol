@@ -995,3 +995,20 @@ it.each([false, true])('kişi sayısı atlanmışken 150 TL için 135 TL nakit a
   expect(run.mock.calls.filter(([command]) => command.type === 'DISCOUNT')).toHaveLength(applied ? 0 : 1);
   expect(runPay).not.toHaveBeenCalled();
 });
+
+it.each(['adet', 'ürün', 'tutar', 'ekran'])('indirim onayı sonrası sepet değişirse yeni bakiye ile tahsilata geçmez (%s)', async change => {
+  const { run, update, runPay, notify } = await beforePayment({ type: 'DISCOUNT', discountId: meal.id });
+  const doubled = change === 'adet';
+  const changed = { ...discounted, total: doubled ? 9000 : 4500,
+    discount: { ...discounted.discount, amount: doubled ? 1000 : 500 },
+    lines: [{ ...ticket.lines[0], quantity: doubled ? 2 : 1, total: doubled ? 10000 : 5000,
+      ...(change === 'tutar' ? { total: 6000, netTotal: 5000 } : {}),
+      ...(change === 'ürün' || change === 'ekran' ? { menuItemId: 'other' } : {}) }] };
+  run.mockResolvedValue(change === 'ekran' ? discounted : changed);
+  const accept = await screen.findByRole('button', { name: 'Devam et' });
+  await act(async () => { fireEvent.click(accept); });
+  update({ server: changed });
+  await waitFor(() => expect(notify.mock.calls.length > 0 || screen.queryByLabelText('Alınan nakit') !== null).toBe(true));
+  expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  expect(runPay).not.toHaveBeenCalled();
+});
