@@ -307,6 +307,7 @@ describe('fiş ayrıntısında derinlik', () => {
           items: [
             { name: 'Latte', category: 'İçecek', productCode: null, quantity: 1, unitPrice: 9_500, total: 9_500, taxLabel: null, taxRateBp: null, staffName: null },
             { name: 'Kurabiye', category: 'Tatlı', productCode: null, quantity: 1, unitPrice: 0, total: 0, taxLabel: null, taxRateBp: null, staffName: null, treat: true, grossTotal: 4_000 },
+            { name: 'Kek', category: 'Tatlı', productCode: null, quantity: 1, unitPrice: 5_000, total: 3_000, taxLabel: null, taxRateBp: null, staffName: null, treat: false, treatPart: 2_000, grossTotal: 5_000, discountTotal: 0 },
           ],
           payments: [{ method: 'CARD', label: 'Kredi/banka kartı', amount: 9_500, bank: { bankName: 'Örnek Bank', authCode: 'A1B2', referenceNo: 'R-77', terminalId: null, cardLast4: '4242', paidAt: null } }],
           removedItems: [{ name: 'Çay', quantity: 2, total: 3_000, waste: true, sentToKitchen: true, reason: 'Yanlış sipariş', note: null, removedAt: null, removedByName: 'Ece' }],
@@ -318,7 +319,8 @@ describe('fiş ayrıntısında derinlik', () => {
     expect(await within(dialog).findByText('Masa 4 (Bahçe)')).toBeInTheDocument();
     expect(within(dialog).getByText('Salon')).toBeInTheDocument();
     expect(within(dialog).getByText(/toplama girmez/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/^İkram \(/)).toBeInTheDocument();
+    // Tamamı ikram olan kurabiye ve kalanı "Ödenmez" kapanan kek.
+    expect(within(dialog).getAllByText(/^İkram \(/).map((e) => e.textContent)).toEqual([expect.stringContaining('40,00'), expect.stringContaining('20,00')]);
     const removed = within(dialog).getByRole('table', { name: 'Silinen kalemler' });
     expect(within(removed).getByText('Yanlış sipariş')).toBeInTheDocument();
     expect(within(removed).getByText('Zayi', { selector: 'td' })).toBeInTheDocument();

@@ -336,6 +336,6 @@ it('ürün listesi etikete göre süzülmüşken sürükleyerek sıralama kapal�
   expect(await screen.findByRole('button', { name: 'Latte: sırasını değiştir' })).toBeInTheDocument();
   unmount();
   renderApp(`${PATH}?gorunum=urunler&kategori=${COFFEE}&etiket=${VEGAN}`, { ...signedIn, routes: routes() });
-  expect(await screen.findByText('Aramadayken sıralama kapalı.')).toBeInTheDocument();
+  expect(await screen.findByText('Aramadayken ya da süzerken sıralama kapalı.')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Latte: sırasını değiştir' })).toBeNull();
 });

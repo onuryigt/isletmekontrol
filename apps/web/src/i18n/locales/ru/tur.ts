@@ -109,7 +109,7 @@ const dict: Dictionary = {
   'Açıklama bekleyen, müşteriye dönüş, kapatma onayında, kritik, süresi geçen ve kapanan şikâyetler ayrı sekmelerde.': 'Жалобы, ожидающие объяснения, ответа клиенту, подтверждения закрытия, а также критические, просроченные и закрытые — на отдельных вкладках.',
   'Açıksa asistan fatura, tahsilat ve vardiyayı yalnız taslak olarak yazar; cari kart önerileri sizin onayınızı bekler. Hiçbir şeyi silemez ya da kesinleştiremez.': 'Когда включено, ассистент записывает счета, поступления и смены только как черновики; предложения по карточкам контрагентов ждут вашего подтверждения. Он ничего не может удалить или провести окончательно.',
   'Açılan cari kart arşive taşınır.': 'Открытая карточка контрагента переносится в архив.',
-  'Açılan İşletme Kontrol onay ekranında veri gruplarını, yazma iznini ve süreyi seçip onaylayın. Anahtar kopyalamanız gerekmez.': 'На открывшемся экране подтверждения İşletme Kontrol выберите группы данных, право записи и срок, затем подтвердите. Копировать ключ не нужно.',
+  'Açılan onay ekranında veri gruplarını, yazma iznini ve süreyi seçip onaylayın. Anahtar kopyalamanız gerekmez.': 'На открывшемся экране подтверждения выберите группы данных, право записи и срок, затем подтвердите. Копировать ключ не нужно.',
   'Açıldı': 'Открыто',
   'açıldı / gönderildi': 'открыто / отправлено',
   'Açılınca gidilecek sayfa (isteğe bağlı)': 'Страница после открытия (необязательно)',

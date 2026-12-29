@@ -34,15 +34,21 @@ function answerAsHtml(m: AiMessage): string {
   return `<p>${escape(plainContent(m)).replace(/\n/g, '<br>')}</p>${table}`;
 }
 
-/** Açık grafiğin görseli: koyu temada da beyaz zemin ve koyu yazı. */
-async function chartImage(svg: SVGSVGElement): Promise<Blob> {
+/** Açık grafiğin tek başına açılan SVG metni: koyu temada da koyu yazı. */
+export function chartSource(svg: SVGSVGElement): string {
   const { width, height } = svg.viewBox.baseVal;
   const copy = svg.cloneNode(true) as SVGSVGElement;
   copy.setAttribute('width', String(width));
   copy.setAttribute('height', String(height));
-  copy.setAttribute('style', `color:${lightTokens.ink};font-family:sans-serif`);
+  copy.setAttribute('style', `color:${lightTokens.ink};background:${lightTokens.surface};font-family:sans-serif`);
+  return new XMLSerializer().serializeToString(copy);
+}
+
+/** Açık grafiğin görseli: koyu temada da beyaz zemin ve koyu yazı. */
+export async function chartImage(svg: SVGSVGElement): Promise<Blob> {
+  const { width, height } = svg.viewBox.baseVal;
   const image = new Image();
-  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(copy))}`;
+  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(chartSource(svg))}`;
   await image.decode();
   const canvas = document.createElement('canvas');
   canvas.width = width * 2;

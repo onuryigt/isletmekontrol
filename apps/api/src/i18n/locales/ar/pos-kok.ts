@@ -1092,6 +1092,7 @@ const sozluk: Record<string, string> = {
   "Bu istek başka bir kampanyada kullanıldı. Yeniden deneyin.": "استُخدم هذا الطلب في حملة أخرى. حاول مجددًا.",
   "Tek kullanımlık kuponda ortak kod girilmez; kodlar kaydettikten sonra üretilir.": "لا رمز مشترك للقسائم ذات الاستخدام الواحد؛ أنشئ الرموز بعد الحفظ.",
   "Ücretsiz ürün kuponu": "قسيمة منتج مجاني",
+  "Hesabın bir kısmı ödenip kalanı \"Ödenmez\" kapandıysa kalemin yalnız ödenmeyen kısmı ikram değerine yazılır; adede ve maliyete girmez.": "إذا دُفع جزء من الحساب وأُغلق الباقي على أنه «بدون دفع»، يُحتسب الجزء غير المدفوع فقط من الصنف ضمن قيمة الضيافة، ولا يدخل في الكمية ولا في التكلفة.",
   "Ücretsiz ürün kuponunda bedava verilen bir adet sayılır. Aynı satırda birden çok adet satıldıysa o adedin maliyeti hesaba katılmaz.": "في قسائم المنتج المجاني تُحسب الوحدة المجانية فقط. إذا كان في السطر أكثر من وحدة فلا تُحسب تكلفتها.",
   "Kasiyer": "أمين الصندوق",
   "Kuponlar": "القسائم",

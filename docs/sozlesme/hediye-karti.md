@@ -2,6 +2,8 @@
 
 Ekranlar için uçların ve kuralların özeti. Tutarlar kuruştur.
 
+Panel ekranı hazır: Muhasebe, Hediye kartları (`/panel/finans/hediye-kartlari`). Satış ekranında kart okutma, yükleme ve kartla ödeme henüz yok.
+
 ## Para nasıl yürür
 
 - Her kart grubunun bir carisi vardır; kartın parası orada durur. Carinin bakiyesi her zaman grubun kart bakiyelerinin toplamıdır.

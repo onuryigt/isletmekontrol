@@ -53,13 +53,14 @@ import { saleDays } from './day-sql';
 import { BUNDLE_EXTRA, BUNDLE_EXTRA_SUM, ITEM_UNITS } from './item-units';
 import { DayRange, NO_STAFF, SalesReportsService, SalesScope, SNAPSHOT } from './sales-reports.service';
 import { discountAlert, feeOf, loadThresholds, netCollection, type PaymentFee } from './sales-report-settings';
-import { FREE_ITEM, TREAT_VALUE, TREATED, TREATED_QTY, TREATED_VALUE } from './treat-sql';
+import { FREE_ITEM, LINE_TREAT_VALUE, TREAT_VALUE, TREATED, TREATED_QTY, TREATED_VALUE } from './treat-sql';
 import { tmsg } from '../i18n/msg';
 import { t, translateText } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
 import { trMatch } from '../db/tr-search';
 
 type Sql = Prisma.Sql;
+const PARTIAL_TREAT_NOTE = 'Hesabın bir kısmı ödenip kalanı "Ödenmez" kapandıysa kalemin yalnız ödenmeyen kısmı ikram değerine yazılır; adede ve maliyete girmez.';
 const sql = Prisma.sql;
 
 export type ColKind = 'text' | 'money' | 'number' | 'percent' | 'minutes' | 'bool' | 'rowkind';
@@ -841,7 +842,7 @@ export class SalesDepthService {
       [q.approved, sql`(NOT i.deleted OR i.sent)`],
     ];
     for (const [choice, expr] of flags) if (choice) parts.push(sql`${expr} = ${choice === 'yes'}`);
-    if (ctx.q.line === 'treat') parts.push(sql`i.treat`);
+    if (ctx.q.line === 'treat') parts.push(sql`(i.treat OR i.treat_part > 0)`);
     if (ctx.q.line === 'discounted') parts.push(sql`i.discount_total > 0`);
     if (ctx.q.line === 'bundle') parts.push(sql`i.in_bundle`);
     const W = and(parts);
@@ -852,11 +853,11 @@ export class SalesDepthService {
           s.table_name, i.deleted, i.sent, i.removed_by, i.waste, ${TREAT_VALUE} AS gross,
           COALESCE(i.discount_reason, s.discount_reason) AS reason, i.name, i.product_code, i.category, i.quantity::float8 AS quantity, i.unit_price, i.total, i.discount_total,
           COALESCE(i.discount_name, CASE WHEN i.discount_total > 0 THEN s.discount_name END) AS discount_name,
-          i.treat, CASE WHEN i.treat THEN ${TREAT_VALUE} END AS treat_value, i.in_bundle, COALESCE(i.staff_name, s.staff_name) AS staff, s.channel, s.status::text AS status, s.type::text AS type, i.note
+          i.treat, CASE WHEN i.treat OR i.treat_part > 0 THEN ${LINE_TREAT_VALUE} END AS treat_value, i.in_bundle, COALESCE(i.staff_name, s.staff_name) AS staff, s.channel, s.status::text AS status, s.type::text AS type, i.note
         ${J} WHERE ${W} ORDER BY s.sold_at DESC, s.id, i.id ${this.page(ctx)}`),
       ctx.tx.$queryRaw<Row[]>(sql`
         SELECT COUNT(*)::int AS n, COALESCE(SUM(${signed(ITEM_UNITS)}) FILTER (WHERE NOT i.deleted), 0)::float8 AS quantity, COALESCE(SUM(${signed(sql`i.total`)}), 0)::float8 AS total,
-          COALESCE(SUM(${signed(sql`i.discount_total`)}), 0)::float8 AS discount, COALESCE(SUM(${TREAT_VALUE}) FILTER (WHERE i.treat), 0)::float8 AS treat
+          COALESCE(SUM(${signed(sql`i.discount_total`)}), 0)::float8 AS discount, COALESCE(SUM(${LINE_TREAT_VALUE}), 0)::float8 AS treat
         ${J} WHERE ${W}`),
     ]);
     return {
@@ -868,7 +869,7 @@ export class SalesDepthService {
         at: r.at, day: r.day, branch: r.branch, receipt: r.receipt, table: r.table_name, name: r.name, code: r.product_code, category: r.category ?? 'Kategorisiz',
         gross: num(r.gross), reason: r.reason, kitchen: kitchenLabel(!!r.deleted, r.sent as boolean | null), deleted: !!r.deleted, waste: !!r.waste, removedBy: r.removed_by,
         quantity: qty(r.quantity), unitPrice: num(r.unit_price), total: num(r.total), discount: num(r.discount_total), discountName: r.discount_name, treat: !!r.treat,
-        treatValue: r.treat ? num(r.treat_value) : null, bundle: !!r.in_bundle, staff: r.staff, channel: r.channel, status: r.sale_id ? statusText(r.status, r.type) : 'Fişsiz taslak', note: r.note, _saleId: r.sale_id,
+        treatValue: r.treat_value === null ? null : num(r.treat_value), bundle: !!r.in_bundle, staff: r.staff, channel: r.channel, status: r.sale_id ? statusText(r.status, r.type) : 'Fişsiz taslak', note: r.note, _saleId: r.sale_id,
       })),
       totals: { quantity: qty(t.quantity), total: num(t.total), discount: num(t.discount), treatValue: num(t.treat) },
       cards: [
@@ -1537,7 +1538,7 @@ export class SalesDepthService {
         ${BUNDLE_EXTRA_SUM} AS bundle_extra,
         COALESCE(SUM(${signed(sql`i.discount_total`)}), 0)::float8 AS discount,
         COALESCE(SUM(${signed(ITEM_REVENUE)}), 0)::float8 AS revenue,
-        COALESCE(SUM(${TREAT_VALUE}) FILTER (WHERE i.treat), 0)::float8 AS treat_value,
+        COALESCE(SUM(${LINE_TREAT_VALUE}), 0)::float8 AS treat_value,
         COUNT(DISTINCT s.id) FILTER (WHERE NOT i.deleted)::int AS receipts
       ${FROM} ${receiptLines} ${join}
       ${BUNDLE_EXTRA}
@@ -2610,7 +2611,7 @@ export class SalesDepthService {
     const raw = await ctx.tx.$queryRaw<Row[]>(sql`
       SELECT ${key} AS label, COALESCE(SUM(${TREATED_QTY}), 0)::float8 AS quantity,
         COALESCE(SUM(${TREATED_VALUE}), 0)::float8 AS value,
-        COUNT(*) FILTER (WHERE ${FREE_ITEM})::int AS free, COUNT(DISTINCT s.id)::int AS receipts
+        COUNT(*) FILTER (WHERE ${FREE_ITEM})::int AS free, COUNT(*) FILTER (WHERE i.treat_part > 0)::int AS partial, COUNT(DISTINCT s.id)::int AS receipts
       ${FROM} JOIN sale_items i ON i.sale_id = s.id WHERE ${W} GROUP BY 1`);
     const sorted = raw.map((r) => ({ label: String(r.label), quantity: num(r.quantity), value: num(r.value), receipts: num(r.receipts) }))
       .sort((a, b) => (by === 'day' ? b.label.localeCompare(a.label) : b.value - a.value)).slice(0, MAX_ROWS);
@@ -2653,6 +2654,7 @@ export class SalesDepthService {
       notes: [
         'İkram, müşteriden alınmayan üründür: ciroya katılmaz, liste fiyatıyla ayrı gösterilir.',
         ...(raw.some((r) => num(r.free)) ? ['Ücretsiz ürün kuponunda bedava verilen bir adet sayılır. Aynı satırda birden çok adet satıldıysa o adedin maliyeti hesaba katılmaz.'] : []),
+        ...(raw.some((r) => num(r.partial)) ? [PARTIAL_TREAT_NOTE] : []),
         stockOn ? method === 'LAST' && byBranch === undefined
           ? 'Reçete maliyeti tahminidir: satış günündeki son alış fiyatı ve bugünkü reçeteyle hesaplanır. Reçetesi olmayan ya da maliyeti eksik ürünler "maliyeti bilinen kalem" sayısına girmez.'
           : costs.info.text

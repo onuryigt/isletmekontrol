@@ -1088,6 +1088,7 @@ const sozluk: Record<string, string> = {
   "Bu istek başka bir kampanyada kullanıldı. Yeniden deneyin.": "Esta solicitud se usó en otra campaña. Inténtelo de nuevo.",
   "Tek kullanımlık kuponda ortak kod girilmez; kodlar kaydettikten sonra üretilir.": "Los cupones de un solo uso no llevan código común; genere los códigos después de guardar.",
   "Ücretsiz ürün kuponu": "Cupón de producto gratis",
+  "Hesabın bir kısmı ödenip kalanı \"Ödenmez\" kapandıysa kalemin yalnız ödenmeyen kısmı ikram değerine yazılır; adede ve maliyete girmez.": "Si parte de la cuenta se pagó y el resto se cerró como «Sin cobro», solo la parte no pagada del artículo suma al valor de invitaciones; no entra en la cantidad ni en el coste.",
   "Ücretsiz ürün kuponunda bedava verilen bir adet sayılır. Aynı satırda birden çok adet satıldıysa o adedin maliyeti hesaba katılmaz.": "En los cupones de producto gratis solo cuenta la unidad gratis. Si la línea tiene más unidades, su coste no se incluye.",
   "Kasiyer": "Cajero",
   "Kuponlar": "Cupones",

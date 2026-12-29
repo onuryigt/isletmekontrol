@@ -171,7 +171,8 @@ describe('şüpheli ikram, alıcı seçimi ve sapma', () => {
     got = await notes(k.A);
     expect(got).toHaveLength(before + 2);
     expect(got[0].body).toContain('ödenmez 200 TL');
-    expect((await list({ kind: 'UNPAID' })).rows.find((r: any) => r.externalId === p.id)).toMatchObject({ kinds: ['UNPAID'], unpaidValue: 20_000, treatValue: 0 });
+    // Kalemin ödenmeyen kısmı da ikramdır: gün defteri, ikram raporu ve bu kural aynı tutarı söyler.
+    expect((await list({ kind: 'UNPAID' })).rows.find((r: any) => r.externalId === p.id)).toMatchObject({ kinds: ['UNPAID', 'TREAT'], unpaidValue: 20_000, treatValue: 20_000 });
   });
 
   it('seçilen alıcı: yalnız ona gider; şube yetkisi bitince gitmez; başka hesap, başka şube ve izinsiz rol giremez', async () => {

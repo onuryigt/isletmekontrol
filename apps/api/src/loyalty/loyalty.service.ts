@@ -46,6 +46,8 @@ import { foldTr, trContains } from '../db/tr-search';
 import { forgetMemberGuest } from '../pos/reservations/guests';
 
 export const LOYALTY_ALL = ['LOYALTY_MANAGE', 'LOYALTY_OPERATE'] as const satisfies readonly PermissionKey[];
+/** Müşteri uygulaması sayfasını bunlardan biri açar. */
+export const MOBILE_APP_ALL = ['MOBILE_CONTENT', 'MOBILE_NOTIFY', 'MOBILE_PAYMENT', 'LOYALTY_MANAGE'] as const satisfies readonly PermissionKey[];
 const MANAGE = ['LOYALTY_MANAGE'] as const satisfies readonly PermissionKey[];
 
 const CODE_TTL_MS = 5 * 60_000;
@@ -185,12 +187,14 @@ export class LoyaltyService {
 
   /**
    * Kişinin sadakat ekranlarında seçebileceği şubeler ve işletmeler (arşivli
-   * şubeler hariç), her işletmenin programının özetiyle.
+   * şubeler hariç), her işletmenin programının özetiyle. `app`: müşteri
+   * uygulaması sayfası sorar; yalnız uygulama izni olan kişi de işletmesini seçer.
    */
-  scope(access: Access) {
-    requireLoyalty(access, LOYALTY_ALL);
+  scope(access: Access, app = false) {
+    const perms = app ? MOBILE_APP_ALL : LOYALTY_ALL;
+    requireLoyalty(access, perms);
     return this.db.run(access, async (tx) => {
-      const { branches } = await ledgerScope(tx, access, LOYALTY_ALL);
+      const { branches } = await ledgerScope(tx, access, perms);
       const items = branches
         .filter((b) => !b.archived)
         .map((b) => ({ branchId: b.id, branchName: b.name, businessId: b.businessId, businessName: b.businessName, canManage: access.coversBranch('LOYALTY_MANAGE', b) }));
