@@ -38,6 +38,11 @@ type EntryKind = { kind: string; reversesId?: string | null; reversal?: unknown 
 export const entryLabel = (e: EntryKind) => (e.reversesId ? tmsg('Tahsilat iadesi') : ENTRY_KIND_LABEL[e.kind] ?? e.kind);
 /** Geri alınan tahsilatın bilgisi ve geri veren satırın bağı; öteki satırlarda alan yoktur. */
 export const reversalView = (e: EntryKind) => ({ ...(e.reversal ? { reversal: e.reversal as CollectionReversal } : {}), ...(e.reversesId ? { reversesId: e.reversesId } : {}) });
+/** İndirim satırını tahsilata bağlayan not (kayıtta kimlikle durur, eşleştirme ona dayanır). */
+export const discountNote = (entryId: string) => DISCOUNT_NOTE + entryId;
+const DISCOUNT_NOTE = 'Tahsilat indirimi · ';
+/** Kişiye gösterilen not: bağ taşıyan satırda kayıt kimliği görünmez. */
+export const noteView = (e: { kind: string; note: string | null }) => (e.kind === 'ADJUST' && e.note?.startsWith(DISCOUNT_NOTE) ? tmsg('Tahsilat indirimi') : e.note);
 export interface CollectionReversal { at: string; byName: string; reason: string; entryId: string | null }
 
 /** Vade günü girilmemiş caride borcun vadesi (gün). */
@@ -339,7 +344,7 @@ export async function posStatementRows(tx: Tx, partyId: string, range: { from: s
       saleId: e.ticketId ? (saleOf.get(e.ticketId) ?? e.saleId) : e.saleId,
       ...reversalView(e),
       branchName: e.branchId ? (branchName.get(e.branchId) ?? null) : null,
-      note: e.note,
+      note: noteView(e),
       byName: e.byName,
       /** Borç (harcama) ve alacak (tahsilat) — müşterinin bize borcu açısından. */
       debit: e.amount < 0 ? -e.amount : 0,

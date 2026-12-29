@@ -8,7 +8,7 @@ import type { Lang } from '../../i18n/language';
 import { openConnectionSecret, sealConnectionSecret } from '../../pos-hub/secret';
 import { normalizeMobile, phoneRefHash } from '../../sales/customer-ref';
 import { buildXlsx } from '../../timesheet/xlsx';
-import { type CardScope, cardData, linksOf, linkView } from './customer-card';
+import { type CardScope, cardData, DETAILS, linksOf, linkView } from './customer-card';
 import { holdTypes } from './customer-types';
 import type { CardFields, CustomerDto } from './delivery.dto';
 import { connectionId, Scope } from './drivers';
@@ -26,8 +26,8 @@ export function addressContact(s: Scope, a: { id: string; contactCipher: string 
 }
 const withAddresses = () => ({ addresses: { where: { expiresAt: { gt: new Date() } }, orderBy: { createdAt: 'desc' } } }) satisfies Prisma.PosCustomerInclude;
 type CustomerRow = Prisma.PosCustomerGetPayload<{ include: { addresses: true } }>;
-const view = (s: Scope, { id, name, kind, typeId, phoneCipher, addresses }: CustomerRow) => ({
-  id, name, kind, typeId, phone: openConnectionSecret<string>(connectionId(s, id), phoneCipher),
+const view = (s: Scope, { id, name, code, kind, typeId, phoneCipher, addresses }: CustomerRow) => ({
+  id, name, code, kind, typeId, phone: openConnectionSecret<string>(connectionId(s, id), phoneCipher),
   addresses: addresses.map(a => ({ id: a.id, address: a.address, neighborhood: a.neighborhood, note: a.note, location: a.location, expiresAt: a.expiresAt, label: a.label, contact: addressContact(s, a) })),
 });
 const RESULTS = 30;
@@ -41,7 +41,7 @@ async function matching(tx: Tx, s: Scope, query: string): Promise<Prisma.PosCust
   const number = normalizeMobile(q);
   if (number) return { branchId, phoneHash: phoneRefHash(number) };
   if (!foldTr(q)) return { branchId };
-  const text: Prisma.PosCustomerWhereInput[] = [trContains('name', q), trContains('kind', q)];
+  const text: Prisma.PosCustomerWhereInput[] = [trContains('name', q), trContains('kind', q), trContains('code', q)];
   const digits = /^[+()0-9 -]+$/.test(q) ? q.replace(/\D/g, '') : '';
   if (digits) {
     const phones = await tx.posCustomer.findMany({ where: { branchId }, select: { id: true, phoneCipher: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }] });
@@ -87,10 +87,10 @@ export async function saveCustomers(tx: Tx, s: CardScope, rows: CustomerDto[], a
     const phoneHash = phoneRefHash(phone);
     let name = clean(row.name), card: CardFields & { kind?: string } = row;
     if (!name || (!row.typeId && !clean(row.kind ?? ''))) throw new BadRequestException('Ad ve müşteri tipi gerekli.');
-    const known = await tx.posCustomer.findFirst({ where: { branchId, phoneHash }, select: { id: true, name: true, kind: true, typeId: true, phoneHash: true } });
+    const known = await tx.posCustomer.findFirst({ where: { branchId, phoneHash }, select: { id: true, name: true, kind: true, typeId: true, phoneHash: true, detailsCipher: true } });
     const id = known?.id ?? randomUUID();
     if (known && foldTr(known.name) !== foldTr(name) && row.onNameConflict !== 'UPDATE') {
-      if (row.onNameConflict === 'KEEP') [name, card] = [known.name, { tax: row.tax, partyId: row.partyId, memberId: row.memberId }];
+      if (row.onNameConflict === 'KEEP') [name, card] = [known.name, { tax: row.tax, partyId: row.partyId, memberId: row.memberId, code: row.code, email: row.email, gender: row.gender, extra: row.extra }];
       // Kendi adresiyle gelen satır o karttan açılmıştır: ad bilerek düzeltiliyor.
       else if (!row.addressId || !await tx.posAddress.count({ where: { branchId, customerId: id, id: row.addressId } })) {
         conflicts.push({ row: i + 1, customerId: id, name: known.name });
@@ -100,7 +100,7 @@ export async function saveCustomers(tx: Tx, s: CardScope, rows: CustomerDto[], a
     const data = await cardData(tx, s, card, known, id, mayLink);
     if (known) await tx.posCustomer.update({ where: { id, branchId }, data: { ...data, name } });
     else await tx.posCustomer.create({ data: { ...data, id, accountId, branchId, name, phoneHash, phoneCipher: sealConnectionSecret(connectionId(s, id), phone) } as Prisma.PosCustomerUncheckedCreateInput });
-    const fields = known ? [...(known.name !== name ? ['name'] : []), ...(['tax', 'partyId', 'memberId'] as const).filter(k => row[k] !== undefined)] : [];
+    const fields = known ? [...(known.name !== name ? ['name'] : []), ...(['tax', 'partyId', 'memberId', 'code', ...DETAILS] as const).filter(k => row[k] !== undefined)] : [];
     if (fields.length) await audit(tx, actor, { action: 'pos.customer_updated', entityType: 'PosCustomer', entityId: id, meta: { branchId, fields: fields.sort() } });
     ids.push(id);
     const address = row.address?.trim();

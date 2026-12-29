@@ -233,7 +233,7 @@ export function PanelAddressBook({ api, download, branchId, businessId, manageTy
   const setAddr = (i: number, patch: Partial<AddressDraft>) =>
     setDraft((d) => (d ? { ...d, addresses: d.addresses.map((a, j) => (j === i ? { ...a, ...patch } : a)) } : d));
 
-  const linkText = (c: Listed) => [c.party && translate('Cari: {ad}', { ad: c.party.name }), c.member && translate('Üye: {ad}', { ad: c.member.name }), c.hasTax && translate('Fatura bilgisi var')].filter(Boolean).join(' · ');
+  const linkText = (c: Listed) => [c.code && translate('Kod: {kod}', { kod: c.code }), c.party && translate('Cari: {ad}', { ad: c.party.name }), c.member && translate('Üye: {ad}', { ad: c.member.name }), c.hasTax && translate('Fatura bilgisi var')].filter(Boolean).join(' · ');
   const nameChoice = (pick: (c: NameChoice) => void, many: boolean) => (
     <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
       <Button size="small" variant="outlined" sx={touch} disabled={saving || uploading} onClick={() => pick('KEEP')}>{many ? translate('Kayıtlı adları koru') : translate('Kayıtlı adı koru')}</Button>
@@ -293,7 +293,7 @@ export function PanelAddressBook({ api, download, branchId, businessId, manageTy
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder={translate('Telefon, ad ya da müşteri tipi')}
+        placeholder={translate('Telefon, ad, müşteri kodu ya da tipi')}
         inputProps={{ 'aria-label': translate('Müşteri ara'), enterKeyHint: 'search' }}
         size="small"
         fullWidth

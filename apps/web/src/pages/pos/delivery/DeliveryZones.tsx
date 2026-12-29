@@ -12,7 +12,7 @@ import { useRead } from './shared';
 import type { Client } from './types';
 
 /** `minimum` boşsa (`null`) şubenin en az sepeti geçer. Tutarlar kuruş ve KDV dahildir. */
-export type Zone = { id: string; name: string; neighborhoods: string[]; minimum: number | null; fee: number; taxRateBp: number; active: boolean; sortOrder: number };
+export type Zone = { id: string; name: string; neighborhoods: string[]; /** Mahallesi başka bölgede yazmayan bütün adresler. */ everywhere?: boolean; minimum: number | null; fee: number; taxRateBp: number; active: boolean; sortOrder: number };
 export type ZoneClient = Client & { put<T>(path: string, body: unknown): Promise<T>; delete<T>(path: string): Promise<T> };
 
 const MAX_ZONES = 100, MAX_NEIGHBORHOODS = 200, MAX_NAME = 80;
@@ -49,13 +49,13 @@ export function DeliveryZones({ api, branchMinimum }: { api: ZoneClient; branchM
   return <section className="card stack" aria-labelledby="zones-heading" data-tour="f-teslimat-bolgeleri">
     <div className="row spread"><h2 id="zones-heading">{t('Teslimat bölgeleri')}</h2>
       <button type="button" className="go" disabled={data.zones.length >= MAX_ZONES} onClick={() => { setNotice(''); setEditing('new'); }}>{t('Bölge ekle')}</button></div>
-    <p className="hint">{t('Mahallelere göre teslimat ücreti ve en az sepet belirleyin. Açık bir bölge varken listede olmayan mahalleye telefon siparişi alınmaz. Gel-al ve yemek platformu siparişleri etkilenmez.')}</p>
+    <p className="hint">{t('Bütün adreslere tek ücret ya da mahallelere göre ayrı ücret ve en az sepet belirleyin. Yalnız mahalle yazdığınız bölgeler varsa listede olmayan mahalleye telefon siparişi alınmaz. Gel-al ve yemek platformu siparişleri etkilenmez.')}</p>
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     {!data.zones.length && <p>{t('Bölge eklemezseniz her adrese sipariş alınır ve teslimat ücreti eklenmez.')}</p>}
     {!!data.zones.length && <ul className="p7-zones">{data.zones.map(z => <li key={z.id} className="rule">
       <div className="p7-zones__text">
         <strong dir="auto">{z.name}</strong>{!z.active && <> <span className="tag">{t('Kapalı')}</span></>}
-        <p dir="auto">{z.neighborhoods.join(', ')}</p>
+        <p dir="auto">{z.everywhere ? t('Mahallesi başka bölgede yazmayan bütün adresler') : z.neighborhoods.join(', ')}</p>
         <small>{t('Teslimat ücreti')}: {z.fee ? `${fmtMoney(z.fee)} (${t('KDV')} ${fmtPct(z.taxRateBp / 100, 0)})` : t('Ücretsiz')} · {t('En az sepet')}: {z.minimum === 0 ? t('Sınır yok')
           : z.minimum === null ? `${fmtMoney(branchMinimum)} (${t('şubenin sınırı')})` : fmtMoney(z.minimum)}</small>
       </div>
@@ -75,6 +75,7 @@ export function DeliveryZones({ api, branchMinimum }: { api: ZoneClient; branchM
 
 function ZoneForm({ api, zone, branchMinimum, onClose, onSaved, onUnsure }: { api: ZoneClient; zone?: Zone; branchMinimum: number; onClose(): void; onSaved(name: string): void; /** Yanıt kayboldu: kayıt yazılmış olabilir. */ onUnsure(): void }) {
   const [name, setName] = useState(zone?.name ?? '');
+  const [everywhere, setEverywhere] = useState(zone?.everywhere ?? false);
   const [places, setPlaces] = useState(zone?.neighborhoods.join('\n') ?? '');
   const [fee, setFee] = useState(zone?.fee ? tlInput(zone.fee) : '');
   const [rate, setRate] = useState(zone?.fee ? String(zone.taxRateBp) : '');
@@ -92,17 +93,19 @@ function ZoneForm({ api, zone, branchMinimum, onClose, onSaved, onUnsure }: { ap
     const minimumKurus = minimum.trim() ? readKurus(minimum) : null;
     const title = name.trim().replace(/\s+/g, ' ');
     const long = list.find(n => n.length > MAX_NAME);
+    const feeProblem = () => feeKurus === null || feeKurus < 0 ? t('Teslimat ücretini TL olarak yazın (ör. 29,90).')
+      : feeKurus > 0 && rate === '' ? t('Teslimat ücretinin KDV oranını seçin.')
+      : minimum.trim() && (minimumKurus === null || minimumKurus < 0) ? t('En az sepeti TL olarak yazın (ör. 150).') : '';
     const problem = !title ? t('Bölgeye bir ad verin.')
+      : everywhere ? feeProblem()
       : !list.length ? t('En az bir mahalle yazın.')
       : list.length > MAX_NEIGHBORHOODS ? t('Bir bölgeye en çok {n} mahalle yazılır.', { n: MAX_NEIGHBORHOODS })
       : long ? t('Mahalle adı en çok {n} harf olabilir: {ad}', { n: MAX_NAME, ad: long })
-      : feeKurus === null || feeKurus < 0 ? t('Teslimat ücretini TL olarak yazın (ör. 29,90).')
-      : feeKurus > 0 && rate === '' ? t('Teslimat ücretinin KDV oranını seçin.')
-      : minimum.trim() && (minimumKurus === null || minimumKurus < 0) ? t('En az sepeti TL olarak yazın (ör. 150).') : '';
+      : feeProblem();
     setError(problem);
     if (problem) return;
     // Kayıt bütün olarak yazılır: gönderilmeyen ücret ve sınır eski değerinde kalmaz.
-    const body = { name: title, neighborhoods: list, minimum: minimumKurus, fee: feeKurus, taxRateBp: feeKurus ? Number(rate) : 0, active, ...(zone ? { sortOrder: zone.sortOrder } : {}) };
+    const body = { name: title, neighborhoods: everywhere ? [] : list, ...(everywhere ? { everywhere } : {}), minimum: minimumKurus, fee: feeKurus, taxRateBp: feeKurus ? Number(rate) : 0, active, ...(zone ? { sortOrder: zone.sortOrder } : {}) };
     saving.current = true; setBusy(true);
     try {
       await (zone ? api.put('/zones/' + zone.id, body) : api.post('/zones', body));
@@ -115,8 +118,13 @@ function ZoneForm({ api, zone, branchMinimum, onClose, onSaved, onUnsure }: { ap
       <DialogTitle id="zone-title">{zone ? t('Teslimat bölgesini düzenle') : t('Yeni teslimat bölgesi')}</DialogTitle>
       <DialogContent className="p7 stack p7-zones__form">
         <label>{t('Bölge adı')}<input value={name} maxLength={60} autoFocus onChange={e => setName(e.target.value)} /></label>
-        <label>{t('Mahalleler (her satıra bir tane)')}<textarea rows={6} value={places} onChange={e => setPlaces(e.target.value)} /></label>
-        <small>{t('{n} mahalle. Virgülle ayrılmış listeyi de yapıştırabilirsiniz.', { n: list.length })}</small>
+        <label>{t('Geçerli olduğu adresler')}<select value={everywhere ? 'all' : 'list'} onChange={e => setEverywhere(e.target.value === 'all')}>
+          <option value="list">{t('Yazdığım mahalleler')}</option><option value="all">{t('Öteki bütün adresler')}</option>
+        </select></label>
+        {everywhere ? <small>{t('Mahallesi başka açık bölgede yazmayan her adrese bu ücret uygulanır. Başka bölge yoksa bütün adresler buraya girer.')}</small> : <>
+          <label>{t('Mahalleler (her satıra bir tane)')}<textarea rows={6} value={places} onChange={e => setPlaces(e.target.value)} /></label>
+          <small>{t('{n} mahalle. Virgülle ayrılmış listeyi de yapıştırabilirsiniz.', { n: list.length })}</small>
+        </>}
         <div className="grid">
           <label>{t('Teslimat ücreti (TL, KDV dahil)')}<input inputMode="decimal" value={fee} placeholder={t('Ücretsiz')} onChange={e => setFee(e.target.value)} /></label>
           <label>{t('Ücretin KDV oranı')}<select value={rate} disabled={!fee.trim()} onChange={e => setRate(e.target.value)}>

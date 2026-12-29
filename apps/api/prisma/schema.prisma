@@ -10948,6 +10948,10 @@ model PosCustomer {
   memberId    String?      @map("member_id") @db.Uuid
   /// Fatura bilgisi (unvan, vergi ya da T.C. kimlik no, adres), şifreli.
   taxCipher   String?      @map("tax_cipher")
+  /// İşletmenin verdiği müşteri kodu, büyük harfli; şubede tekildir (göçte koşullu dizin).
+  code        String?
+  /// E-posta, cinsiyet ve ek alanlar, şifreli.
+  detailsCipher String?    @map("details_cipher")
   /// Misafir notu (ör. "pencere kenarı sever"); rezervasyona bakan herkes görür.
   guestNote   String?      @map("guest_note")
   /// Notun yazıldığı an: numara el değiştirdiyse not o gün numara kimdeyse onundur. Eski notta boş.
@@ -11096,6 +11100,7 @@ model PosDeliveryZone {
   branchId      String   @map("branch_id") @db.Uuid
   branch        Branch   @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
   name          String
+  /// Boşsa öteki bütün adresler; şubede açık olanı tektir (göçte koşullu dizin).
   neighborhoods String[]
   minimum       Int?
   fee           Int      @default(0)

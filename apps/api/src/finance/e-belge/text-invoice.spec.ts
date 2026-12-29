@@ -66,6 +66,47 @@ describe('CSV ve metin faturadan taslak', () => {
     expect(cur('Ürün;Miktar;Birim Fiyat\nEUR palet;2;12,50')).toBeNull();
   });
 
+  it('alıcının vergi numarası satıcıya yazılmaz', () => {
+    const lines = 'Ürün;Miktar;Fiyat\nUn;1;10,00';
+    for (const top of ['Fatura Alıcısı;Bizim Kafe\nVKN;9999999999', 'VKN;9999999999', 'SAYIN\nFirma;Bizim Kafe\nVKN;9999999999']) expect(read(`${top}\n${lines}`)).toMatchObject({ supplierName: null, supplierTaxId: null });
+    expect(read(`Alıcı;Bizim Kafe\nVKN;9999999999\nSatıcı;Acme\nVKN;1234567890\n${lines}`)).toMatchObject({ supplierName: 'Acme', supplierTaxId: '1234567890' });
+    expect(read('Alıcı;VKN;Ürün;Miktar;Fiyat\nBizim Kafe;9999999999;Un;1;10,00').supplierTaxId).toBeNull();
+    expect(read('Tedarikçi;VKN;Ürün;Miktar;Fiyat\nAcme;1234567890;Un;1;10,00')).toMatchObject({ supplierName: 'Acme', supplierTaxId: '1234567890' });
+  });
+
+  it.each(['Sipariş Veren', 'Muhatap', 'Nihai Tüketici', 'Yetkili Kişi', 'Sipariş Veren: Ali', 'Abone Bilgileri', 'Telefonla Sipariş Eden Kişi'])('satıcı başlığından sonra gelen "%s" bölümünün numarası satıcıya yazılmaz', (title) => {
+    const at = (head: string) => draftFromText(Buffer.from(`${head}\nUn 2 kg x 10,00 TL`)).supplierTaxId;
+    expect(at(`Satıcı\nUn Ltd\n${title}\nVKN: 9999999999`)).toBeNull();
+    expect(at(`Satıcı: Un Ltd\n${title}\nVKN: 9999999999\nAlıcı\nVKN: 1111111111`)).toBeNull();
+    expect(at(`Satıcı\n${title}: Ali\nVKN: 9999999999`)).toBeNull();
+    expect(at(`Satıcı\nUn Ltd\nAtatürk Mah. 5. Cad. No: 3\nTel: 0212 000 00 00\nVergi Dairesi: Kadıköy\nVKN: 1234567890\n${title}\nVKN: 9999999999`)).toBe('1234567890');
+  });
+
+  it.each(['Abone', 'Yetkili Kişi', 'Ahmet Yılmaz'])('satıcı başlığının hemen altındaki "%s" ad sayılmaz, geçerli numara da yazılmaz', (title) => {
+    const d = draftFromText(Buffer.from(`Satıcı\n${title}\nVKN: 1234567890\nUn 2 kg x 10,00 TL`));
+    expect(d.supplierTaxId).toBeNull();
+    expect(d.uncertainFields).toContain('supplierTaxId');
+    expect(draftFromText(Buffer.from('Satıcı\nHal Sebze San. Tic. A.Ş.\nVKN: 1234567890\nUn 2 kg x 10,00 TL')).supplierTaxId).toBe('1234567890');
+    expect(draftFromText(Buffer.from('Satıcı\nVKN: 1234567890\nUn 2 kg x 10,00 TL')).supplierTaxId).toBe('1234567890');
+  });
+
+  it('kalem tablosunda satıcı ile numara arasına giren tanınmayan sütun satıcıyı belirsiz yapar', () => {
+    const at = (head: string) => draftFromText(Buffer.from(`${head};Ürün;Miktar;Fiyat\nUn Ltd;Ali;9999999999;Un;1;10,00`)).supplierTaxId;
+    expect(at('Satıcı;Abone;VKN')).toBeNull();
+    expect(draftFromText(Buffer.from('Satıcı;Tarih;VKN;Ürün;Miktar;Fiyat\nUn Ltd;01.03.2027;1234567890;Un;1;10,00')).supplierTaxId).toBe('1234567890');
+  });
+
+  it('tablonun içindeki toplam ve vergi satırları ürün olmaz', () => {
+    const at = (rows: string) => draftFromText(Buffer.from(`Ürün;Miktar;Fiyat;Tutar\nUn;2;10,00;20,00\n${rows}\nÖdenecek Tutar;;;24,00`));
+    for (const row of ['Hesaplanan KDV;;;4,00', 'Hesaplanan KDV (%20);;;4,00', 'KDV %20;4,00', 'KDV Matrahı;;20,00', 'Toplam İskonto;;;0,00', 'Toplam KDV;;;4,00', 'Mal Hizmet Toplam Tutarı;;;20,00', 'Vergiler Hariç Toplam;;;20,00']) {
+      const d = at(row);
+      expect([row, d.lines.map((l) => l.productName)]).toEqual([row, ['Un']]);
+      expect(d.warnings.join()).toContain('ödenecek tutardan farklı');
+    }
+    expect(at('KDV Rehberi Kitabı;;;4,00').lines).toHaveLength(2);
+    expect(at('Net İndirim;1;4,00;4,00').lines).toHaveLength(2);
+  });
+
   it('yüzde iskonto tutar sayılmaz; kayan sütun işaretlenir', () => {
     expect(read('Ürün;Miktar;Birim Fiyat;KDV;İskonto\nUn;5;40,00;1;%10').lines[0]).toMatchObject({ unitPrice: 4_000, discount: 2_000 });
     expect(read('Ürün;Miktar;Birim Fiyat;İskonto %;Tutar\nUn;5;40,00;10;180,00').lines[0]).toMatchObject({ unitPrice: 4_000, discount: 2_000 });

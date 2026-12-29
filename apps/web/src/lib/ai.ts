@@ -264,14 +264,16 @@ export interface InvoiceReading {
   durationMs: number;
 }
 
-/** s-ai: faturadan taslak için kabul edilen dosyalar (okuyucu ve e-Fatura XML). */
-export const INVOICE_FILE_ACCEPT = '.jpg,.jpeg,.png,.webp,.pdf,.xml,image/jpeg,image/png,image/webp,application/pdf,text/xml,application/xml';
-/** CSV ve düz metin fatura sunucuda okunur, kredi harcamaz. */
-export const INVOICE_TEXT_ACCEPT = '.csv,.txt,text/csv,text/plain';
-export const isInvoiceText = (f: { name: string; type?: string }) => /\.(csv|txt)$/i.test(f.name) || /^text\/(csv|plain)$/.test(f.type ?? '');
+/** s-ai: faturadan taslak için kabul edilen, soruya eklenemeyen dosyalar (okuyucu, e-Fatura XML ve sayfası). */
+export const INVOICE_FILE_ACCEPT = '.jpg,.jpeg,.png,.webp,.gif,.pdf,.xml,.html,.htm,image/jpeg,image/png,image/webp,image/gif,application/pdf,text/xml,application/xml,text/html';
+/** CSV, JSON ve düz metin fatura sunucuda okunur, kredi harcamaz. */
+export const INVOICE_TEXT_ACCEPT = '.csv,.txt,.json,text/csv,text/plain,application/json';
+/** Belge okuyucu bağlı olmasa da sunucunun okuduğu türler. */
+export const INVOICE_LOCAL_ACCEPT = `.xml,.html,.htm,text/xml,application/xml,text/html,${INVOICE_TEXT_ACCEPT}`;
+export const isInvoiceText = (f: { name: string; type?: string }) => /\.(csv|txt|json)$/i.test(f.name) || /^(text\/(csv|plain)|application\/json)$/.test(f.type ?? '');
 export function isInvoiceFile(f: { name: string; type?: string }): boolean {
   const n = f.name.toLowerCase();
-  return /\.(jpe?g|png|webp|pdf|xml)$/.test(n) || /^(image\/(jpeg|png|webp)|application\/pdf|(text|application)\/xml)$/.test(f.type ?? '');
+  return /\.(jpe?g|png|webp|gif|pdf|xml|html?)$/.test(n) || /^(image\/(jpeg|png|webp|gif)|application\/pdf|(text|application)\/xml|text\/html)$/.test(f.type ?? '');
 }
 
 export interface AskResponse {

@@ -290,7 +290,7 @@ describe('ek dosyalı kayıtta açık maddeler: formlar', { timeout: 90_000 }, (
     await screen.findByRole('button', { name: 'Taslak kaydet' }, START);
     await fillInvoice(user, document.body);
     await attach(user, document.body, 'Fatura dosyası');
-    fireEvent.change(await screen.findByLabelText('Okunacak fatura görseli ya da PDF'), { target: { files: [pdf('okunan.pdf')] } });
+    fireEvent.change(await screen.findByLabelText('Okunacak fatura dosyası'), { target: { files: [pdf('okunan.pdf')] } });
     await waitFor(() => expect(api.find('POST', '/finance/invoice-reader/read')).toHaveLength(1));
     for (const name of ['Taslak kaydet', 'Kaydet ve onaya gönder']) {
       expect(button(document.body, name)).toBeDisabled();
