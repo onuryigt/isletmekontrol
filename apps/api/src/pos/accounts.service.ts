@@ -13,8 +13,8 @@ import { tmsg } from '../i18n/msg';
 
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
-import { accountsDisabled, accountsEnabled, accountSummaries, COLLECT_METHOD_LABEL, CollectMethod, DEFAULT_TERM_DAYS, entryLabel, reversalView } from './accounts';
-import { collectionResult, discountNote, discountOf, findCollection, picksOf, openTill, refuseReusedCollection, sameTill, undoCollection } from './collection-repeat';
+import { accountsDisabled, accountsEnabled, accountSummaries, COLLECT_METHOD_LABEL, CollectMethod, DEFAULT_TERM_DAYS, discountNote, entryLabel, noteView, reversalView } from './accounts';
+import { collectionResult, discountOf, findCollection, picksOf, openTill, refuseReusedCollection, sameTill, undoCollection } from './collection-repeat';
 import { entryMatches, aging, link, loadBook, lockParty, matchOldest, releaseCredits, ticketRows, wanted, type MatchBook } from './account-matching';
 import { takeCash } from './cash-limit';
 import { businessDayAt } from './drawer/session-day';
@@ -58,7 +58,7 @@ export function entryRows(
       ticketNumber: e.ticketNumber,
       saleId: e.ticketId ? (saleOf.get(e.ticketId) ?? e.saleId) : e.saleId,
       paymentId: e.paymentId,
-      note: e.note,
+      note: noteView(e),
       byName: e.byName,
       businessDate: e.businessDate ? e.businessDate.toISOString().slice(0, 10) : null,
       createdAt: e.createdAt,

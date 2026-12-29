@@ -1083,6 +1083,7 @@ const sozluk: Record<string, string> = {
   "Seçilen adisyonların toplamı tahsilattan fazla olamaz ve bir adisyon iki kez seçilemez.": "The total of the selected tickets cannot exceed the collection, and a ticket cannot be selected twice.",
   "Tahsilatı geri almak için cari yönetme ve ödeme silme yetkisi gerekir.": "Reversing a collection requires permission to manage accounts and to delete payments.",
   "Tahsilat iadesi": "Collection refund",
+  "Tahsilat indirimi": "Collection discount",
   "Tahsilat bulunamadı.": "Collection not found.",
   "Bu tahsilatı yalnız alındığı şube geri alabilir.": "Only the branch that took this collection can reverse it.",
   "Ürünü kayıtlı olmayan satış": "Sale without recorded products",

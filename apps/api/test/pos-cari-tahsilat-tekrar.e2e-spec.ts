@@ -72,6 +72,13 @@ describe('Cari tahsilat tekrarı ve kasa oturumu', () => {
     const body = pay({ amount: 100000, discount: 10000, note: ' Elden ', sessionId: open });
     const first = (await collect(id, body).expect(200)).body;
     expect(first).toMatchObject({ net: 90000, discount: 10000, account: { balance: 0 }, entry: { id: body.clientRequestId, amount: 90000, note: 'Elden' } });
+    // Bağ kayıtta kimlikle durur; kasiyer ve panel yalnız ne olduğunu görür.
+    const till = (await k.M().get('/pos/accounts/' + id).expect(200)).body.entries;
+    const statement = (await k.kit.api(k.A).get(`/finance/parties/${id}/statement`).expect(200)).body.pos.rows;
+    for (const rows of [till, statement]) {
+      expect(rows.find((r: any) => r.kind === 'ADJUST').note).toBe('Tahsilat indirimi');
+      expect(rows.find((r: any) => r.kind === 'COLLECTION').note).toBe('Elden');
+    }
     const before = await everything();
     // Borç kapandığı için yeniden işlense "borcu aşamaz" reddi alırdı.
     expect((await collect(id, body).expect(200)).body).toEqual({ ...first, duplicate: true });
