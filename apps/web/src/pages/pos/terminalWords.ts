@@ -2,6 +2,11 @@ import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
 const words: Record<string, [string, string, string, string, string, string]> = {
+  "Loading staff…": ["Personeel laden…", "Загрузка сотрудников…", "Xodimlar yuklanmoqda…", "Ładowanie personelu…", "Se încarcă personalul…", "Učitavanje osoblja…"],
+  "Could not load staff.": ["Personeelslijst niet beschikbaar.", "Не удалось загрузить сотрудников.", "Xodimlar ro‘yxatini yuklab bo‘lmadi.", "Nie udało się wczytać personelu.", "Nu s-a putut încărca lista angajaților.", "Spisak zaposlenih nije učitan."],
+  "No eligible staff.": ["Geen geschikte medewerkers.", "Нет подходящих сотрудников.", "Mos xodimlar yo‘q.", "Brak uprawnionych pracowników.", "Niciun angajat eligibil.", "Nema zaposlenih koji ispunjavaju uslove."],
+  "Select staff": ["Kies medewerker", "Выберите сотрудника", "Xodimni tanlang", "Wybierz pracownika", "Selectează angajatul", "Izaberite zaposlenog"],
+  "Reference": ["Referentie", "Номер документа", "Ma’lumotnoma raqami", "Numer referencyjny", "Referință", "Referenca"],
   "Allergens and calories": ["Allergenen en calorieën", "Аллергены и калории", "Allergenlar va kaloriyalar", "Alergeny i kalorie", "Alergeni și calorii", "Alergeni i kalorije"],
   "Information unavailable on this register. Refresh the menu.": ["Geen informatie op deze kassa. Vernieuw het menu.", "На этой кассе нет данных. Обновите меню.", "Bu kassada ma’lumot yo‘q. Menyuni yangilang.", "Brak informacji na tej kasie. Odśwież menu.", "Informații indisponibile pe această casă. Actualizați meniul.", "Na ovoj kasi nema podataka. Osvežite meni."],
   "Not recorded": ["Niet ingevuld", "Нет данных", "Kiritilmagan", "Brak danych", "Nespecificat", "Nije uneto"],

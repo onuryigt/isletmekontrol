@@ -70,7 +70,7 @@ type Flow =
   | { kind: 'ticket' }
   | { kind: 'bulk'; id: string; version: number; member: string }
   | { kind: 'reason'; spec: ReasonSpec; seq: number }
-  | { kind: 'discount'; line: ViewLine | null; add?: boolean }
+  | { kind: 'discount'; id: string; version: number; member: string; line: ViewLine | null; add?: boolean }
   | { kind: 'price'; line: ViewLine }
   | { kind: 'openPrice'; item: SaleItem; suggested: number; resolve(price: number | null): void }
   | { kind: 'pick'; mode: MoveMode; lines?: LinePick[] }
@@ -408,7 +408,9 @@ export function useTicketOps(d: TicketOpsDeps) {
         case 'WASTE':
           return openRemove(line, line.quantity, a);
         case 'DISCOUNT':
-          return setFlow({ kind: 'discount', line });
+          if (depsRef.current.server) setFlow({ kind: 'discount', line, id: depsRef.current.server.id,
+            version: depsRef.current.server.version, member: depsRef.current.membershipId });
+          return;
         case 'REMOVE_DISCOUNT':
           setFlow(null);
           return void direct({ type: 'REMOVE_DISCOUNT', lineId: line.id }, `${line.name}: indirim kaldırıldı.`);
@@ -538,9 +540,9 @@ export function useTicketOps(d: TicketOpsDeps) {
       }
       switch (a) {
         case 'ADD_DISCOUNT':
-          return setFlow({ kind: 'discount', line: null, add: true });
+          return setFlow({ kind: 'discount', id: t.id, version: t.version, member: depsRef.current.membershipId, line: null, add: true });
         case 'DISCOUNT':
-          return setFlow({ kind: 'discount', line: null });
+          return setFlow({ kind: 'discount', id: t.id, version: t.version, member: depsRef.current.membershipId, line: null });
         case 'REMOVE_DISCOUNT':
           setFlow(null);
           return void direct({ type: 'REMOVE_DISCOUNT' }, 'Adisyon indirimi kaldırıldı.');
@@ -655,7 +657,7 @@ export function useTicketOps(d: TicketOpsDeps) {
     layer = <TicketMenuDialog ticket={server} ops={ops} tableSales={d.tableSales} canAssignWaiter={d.canAssignWaiter} canUseLoyalty={!!d.onLoyalty} undo={undoItem} blocked={blocked} onPick={pickTicket} onClose={close} />;
   } else if (flow?.kind === 'bulk' && server && ops && server.id === flow.id && flow.member === d.membershipId) {
     const changed = 'Adisyon değişti. Kalemleri yeniden seçin.';
-    layer = <BulkLinesDialog ticket={server} menu={d.discountMenu} ops={ops} settings={s} onClose={close}
+    layer = <BulkLinesDialog loadStaff={d.api.discountStaff} ticket={server} menu={d.discountMenu} ops={ops} settings={s} onClose={close}
       blocked={blocked ?? (server.version !== flow.version ? changed : null)}
       submit={async (cmd, summary) => {
         const now = depsRef.current;
@@ -687,11 +689,13 @@ export function useTicketOps(d: TicketOpsDeps) {
         onClose={close}
       />
     );
-  } else if (flow?.kind === 'discount' && ops && server) {
+  } else if (flow?.kind === 'discount' && ops && server && server.id === flow.id && flow.member === d.membershipId) {
+    const changed = 'Adisyon değişti.';
     const line = flow.line;
     const add = !line && flow.add;
     layer = (
       <DiscountDialog
+        loadStaff={d.api.discountStaff}
         lines={line ? [line] : server.lines}
         menu={d.discountMenu}
         additional={!!add}
@@ -704,9 +708,11 @@ export function useTicketOps(d: TicketOpsDeps) {
         previous={add ? server.discount?.amount : undefined}
         current={line ? line.discount : add ? null : server.discount}
         promo={line?.promo ?? null}
-        blocked={blocked}
+        blocked={blocked ?? (server.version !== flow.version ? changed : null)}
         onClose={close}
         onSubmit={async (choice, why, note) => {
+          const now = depsRef.current;
+          if (now.readOnly || now.server?.id !== flow.id || now.server.version !== flow.version || now.membershipId !== flow.member) throw new Error(changed);
           const t = await exec({ type: 'DISCOUNT', ...(line ? { lineId: line.id } : add ? { addDiscount: true } : {}), ...choice, ...(why ? { reason: why } : {}), ...(note ? { reasonNote: note } : {}) }, line ? `${line.name} indirimi` : `Adisyon #${server.number} indirimi`);
           if (!t) return;
           setFlow(null);
