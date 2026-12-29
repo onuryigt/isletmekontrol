@@ -53,6 +53,8 @@ Kaynakta çıkış, hedefte giriş aynı anda yazılır; ikisi aynı `reference`
 
 Hareket listesinde (`timeline`, yalnız rapor yetkisi olana) aktarımın iki satırı da `transfer: { from: { drawerId, name }, to: { drawerId, name } }` taşır; adlar aktarım anındakidir. Başka satırlarda alan yoktur.
 
+`GET /pos/day-end` açık kasada `expectedCash` taşır: çekmecede şu anda olması gereken para (kuryedeki nakit hariç). Yalnız `POS_REPORTS_VIEW` olana gelir; nakit sınırı tanımlı olması gerekmez. Ekran, kasadakinden fazla para çıkarılırken ya da aktarılırken yalnız bu alan varsa uyarır; yetkisi olmayana hiçbir ipucu verilmez. Sunucu işlemi engellemez.
+
 Yanıtı kaybolan aktarım `GET /pos/drawers/requests/:clientRequestId` ile sorulur; yanıtta `sessionId` kaynağı, `transfer: { drawerId, name, sessionId }` paranın yazıldığı hedefi söyler.
 
 ### Kurye nakdi

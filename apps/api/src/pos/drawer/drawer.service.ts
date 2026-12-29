@@ -259,6 +259,7 @@ export class DrawerService {
       const unfinished = (await unfinishedDays(tx, accountId, [branchId])).map(d => d.businessDate).filter(d => d < today && !opens.some(s => dayOf(s.businessDate) === d));
       const late = session ? await tx.posTicketPayment.findMany({ where: { accountId, drawerSessionId: session.id, offline: true, status: 'SUCCESS',
         clientAt: { lt: session.openedAt } }, select: { kind: true, amount: true, tip: true } }) : [];
+      const expectedCash = session && canReport ? (await cashInTill(tx, p, session)).cash : undefined;
       return { id: drawer.id, session: session && { ...sessionView(session), overdue: overdueTill(session, today), openedMinutes: openMinutes(session, now), ...await carried(tx, session) },
         spotCounts: counts.map(c => c.view), spotCountKinds: await countKinds(tx, accountId, businessId), foreignCurrencies: (await tx.posCurrencyRate.findMany({ where: { businessId }, select: { code: true }, orderBy: { code: 'asc' } })).map(r => r.code).filter(c => c !== currencyCode(ctx.currency)), spotCountsToDecide: toDecide, currency: currencyCode(ctx.currency), day: p.day, timezone: site.tz, from: p.from, to: p.to, closed, till,
         fiscalZ: closed ? lastPart?.fiscalZ ?? days.map(d => snapshotOf(d)?.fiscalZ).find(Boolean) : undefined,
@@ -280,7 +281,8 @@ export class DrawerService {
         tillControl: { pending: own.pending, pendingVoid: own.pendingVoid, couriers: own.couriers, offline: { queues: ownQueues },
           lateOffline: { count: late.length, cash: sum(late, y => y.kind === 'CASH' ? y.amount : 0) } },
         ...(canReport ? await this.reportChoices(tx, accountId, branchId) : {}),
-        ...(session ? tillCashView(await tillCash(tx, site, session, now), canReport) : {}) };
+        ...(expectedCash === undefined ? {} : { expectedCash }),
+        ...(session ? tillCashView(await tillCash(tx, site, session, now, expectedCash), canReport) : {}) };
     });
   }
 
