@@ -88,3 +88,36 @@ describe('sunucuda hâlâ açık olan ödeme çakışması', () => {
     expect(withLocalTickets(plan, [{ ...rejected, state: 'queued' }])!.areas[0].tables[0].tickets).toEqual([]);
   });
 });
+
+describe('ana kasadan öğrenilen yeniden açılış', () => {
+  const paid = () => ({ status: 'PAID' as const, version: 3 });
+  const stale = { ...copy('m', 'm1'), version: 10 };
+  const newer = { ...stale, serverVersion: 4, total: 3000 };
+  it('kuyrukla büyüyen sürüm kapanışı geçemez', () => {
+    const old = withLocalTickets(floor, [], [stale])!;
+    old.areas[0].tables[0].tickets[0].version = 10;
+    expect(withLocalTickets(old, [], [stale], paid)!.areas[0].tables[0].state).toBe('EMPTY');
+  });
+  it('sunucudaki daha yeni açılış eski salon satırını değiştirir', () => {
+    const old = withLocalTickets(floor, [], [stale])!;
+    for (const plan of [floor, old]) {
+      const view = withLocalTickets(plan, [], [newer], paid)!;
+      expect(view.areas[0].tables[0]).toMatchObject({ state: 'OPEN', tickets: [{ id: 'm', total: 3000 }] });
+    }
+  });
+  it('eski, kesirli ve yayın sürümünü aşan bilgi kapanışı geçemez', () => {
+    for (const serverVersion of [2, 3, 3.5, 11]) {
+      const h = { ...newer, serverVersion };
+      expect(withLocalTickets(floor, [], [h], paid)!.areas[0].tables[0].state).toBe('EMPTY');
+    }
+  });
+  it('birleştirme geri alınırsa açık masayı gösterir, iptali geri almaz', () => {
+    for (const status of ['MERGED', 'CANCELLED'] as const) {
+      const view = withLocalTickets(floor, [], [newer], () => ({ status, version: 3 }))!;
+      expect(view.areas[0].tables[0].state).toBe(status === 'MERGED' ? 'OPEN' : 'EMPTY');
+    }
+  });
+  it('bekleyen tam ödeme yeni yayından önce gelir', () => {
+    expect(withLocalTickets(floor, [pay('m', true)], [newer], paid)!.areas[0].tables[0].state).toBe('EMPTY');
+  });
+});
