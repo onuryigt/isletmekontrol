@@ -98,6 +98,7 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [savedBeforeRefresh, setSavedBeforeRefresh] = useState('');
+  const [receiptWarning, setReceiptWarning] = useState('');
   const [shiftChanged, setShiftChanged] = useState(false);
   const [values, setValues] = useState<Record<string,string>>({});
   const [focus, setFocus] = useState('opening');
@@ -435,9 +436,10 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
   };
   const sendOpening = async (body: CashBody, again?: boolean) => {
     const opened = await postCash<{ id: string }>('open', body, again);
-    const fresh = await refresh();
+    const recorded = t('Açılış kaydı bulundu. Güncel kasa oturumunu kontrol edin.', 'Opening recorded. Check the current register session.');
+    const fresh = await refreshAfterRecord(recorded);
     if (!fresh.session || fresh.closed || fresh.session.id !== opened.id || fresh.session.cashierId !== memberId) {
-      throw new Error(t('Açılış kaydı bulundu. Güncel kasa oturumunu kontrol edin.', 'Opening recorded. Check the current register session.'));
+      throw new Error(recorded);
     }
     setNotice(t('Kasa açıldı. Nakit ödeme alabilirsiniz.','Register open. Cash payments are available.'));
   };
@@ -458,10 +460,10 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
       catch { warning = t('Fiş yüklenemedi. Gideri düzenleyerek tekrar deneyin.', 'Receipt upload failed. Edit the expense to retry.'); }
     }
     if (!currentCashier()) return;
-    try { await refresh(); }
-    catch { warning += ' ' + t('Liste yenilenemedi. Yenile düğmesine basın.', 'List update failed. Tap Refresh.'); }
+    // Gider kaydı, ek dosya ve yeni bakiye ayrı sonuçlardır.
+    setReceiptWarning(warning);
     const message = t('Gider kaydedildi.', 'Expense saved.');
-    if (warning) throw new Error(message + ' ' + warning.trim());
+    await refreshAfterRecord(message);
     setNotice(message);
   };
   const saveExpense = (remove: boolean) => run(() => sendExpense({
@@ -681,6 +683,7 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
         {s.openedMinutes != null && ' · ' + s.openedMinutes + ' ' + t('dk', 'min')}
       </Alert>}
       {(savedBeforeRefresh || notice) && <Alert severity="success">{savedBeforeRefresh || notice}</Alert>}
+      {receiptWarning && <Alert severity="warning" onClose={() => setReceiptWarning('')}>{receiptWarning}</Alert>}
       {state && !savedBeforeRefresh && <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
         {view === 'report' && state.canReport && <RegisterReport key={JSON.stringify([state.id, memberId, state.day, state.session?.id, state.session?.cashierId])}
           api={api} state={state} memberId={memberId} lock={lock}/>}
