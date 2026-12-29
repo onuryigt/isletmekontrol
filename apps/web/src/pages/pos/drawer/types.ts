@@ -2,7 +2,8 @@ import type { CourierList, ProductList } from './ReportLists.types';
 
 export interface Choice { id: string; name: string; approve?: boolean }
 export interface OpenTicket extends Choice { hidden?: boolean; openedAt: string; total: number; unpaid: number; stale: boolean }
-export interface Entry { terminal?: string; note?: string; status?: string; errorCode?: string; id: string; actor: string; kind: string; amount: number; diff?: number; reason?: string; createdAt: string }
+type TransferTill = { drawerId: string; name: string };
+export interface Entry { transfer?: { from: TransferTill; to: TransferTill }; terminal?: string; note?: string; status?: string; errorCode?: string; id: string; actor: string; kind: string; amount: number; diff?: number; reason?: string; createdAt: string }
 export interface Expense { id: string; description: string; categoryId: string; createdAt: string; createdByName: string; amount: number; source: string }
 type ZStatus = 'OK' | 'PENDING' | 'ERROR';
 export interface FiscalZ {
@@ -43,7 +44,8 @@ export interface State {
   unmatched?: { id: string; number: number; reason?: string }[];
   id: string; session: { id: string; opening: number; cashierId: string; cashier: string; previousCarryOver?: number | null; openingDifference?: number | null; overdue?: boolean; openedMinutes?: number } | null;
   closed: boolean; day: string; timezone: string; from: string; to: string; suggested: number | null;
-  cashLimit?: { over: boolean };
+  expectedCash?: number;
+  cashLimit?: { over: boolean; cash?: number };
   canReport: boolean; canOpenDrawer: boolean; canApprove: boolean; people: Choice[]; terminals: Choice[];
   reportTicketStates?: import('./reportTicketState').ReportTicketState[];
   reportAreas?: Choice[]; reportPrinters?: (Choice & { isDefault?: boolean })[];
@@ -112,7 +114,12 @@ export interface Pulse {
   noSale: number; ratio: number; past: number; alerts: string[]; missing: number; issues: Issue[]; drawer?: Rules; staleMinutes: number;
   diff: number; closing?: string; z: { zNo: string | null; total: number }[];
 }
+export interface DayPart {
+  businessDate: string; part: number; closedAt: string; closedBy: string; zNo?: string | null;
+  reopenedAt?: string | null; reopenedBy?: string | null; reopenReason?: string | null;
+}
 export interface Panel {
+  days?: DayPart[];
   spotCountsToDecide?: string[];
   stats: Stats; issues: Issue[]; manage: boolean; timeline: Entry[];
   /** `drawerName` yalnız çok kasalı şubede gelir (docs/sozlesme/cok-kasa.md). */

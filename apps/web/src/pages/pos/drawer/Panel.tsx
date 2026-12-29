@@ -15,6 +15,7 @@ import { CLOSING_READERS } from '../../../lib/finance';
 import { useAccess, useSession } from '../../../lib/session';
 import { OpenList, Report, Result, wrap } from './Report';
 import { OpeningDifference } from './CountSummary';
+import { ReopenedDays } from './ReopenedDays';
 import { DrawerHistory } from './DrawerHistory';
 import { TillsSection } from '../../panel/pos/TillsSection';
 import { Issue, localInput, Panel, Pulse, Rules, Stats } from './types';
@@ -185,6 +186,7 @@ export default function DrawerPanel() {
       {panel.error && <ErrorAlert error={panel.error}/>}
       {data && <>
         <Typography variant="h6" data-tour="f-kasa-z-kayitlar">{translate('Kasa açılışları ve Z kayıtları')}</Typography>
+        <ReopenedDays days={data.days} timezone={data.stats.timezone}/>
         {!data.sessions.length && <Alert severity="info">{translate('Bu aralıkta kasa açılmamış.')}</Alert>}
         {data.sessions.map(s => <Card key={s.id} variant="outlined" sx={{ p: 2 }}>
           <Typography>{s.drawerName && manyTills && <><b>{s.drawerName}</b> · </>}{localInput(s.openedAt,data.stats.timezone).replace('T',' ')} · {s.openedBy} · {translate('Açılış')} {fmtMoney(s.opening, data.stats.currency ?? '')} · {s.closedBy ?? translate('Kasa açık')} · {translate(statusTitle[s.status ?? ''] ?? '')}</Typography>
