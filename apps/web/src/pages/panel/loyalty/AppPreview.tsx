@@ -13,7 +13,7 @@ import type { ContentKind } from './appAdmin';
 const wrap = { overflowWrap: 'anywhere' } as const;
 const lines = (n: number) => ({ ...wrap, display: '-webkit-box', WebkitLineClamp: n, WebkitBoxOrient: 'vertical', overflow: 'hidden' }) as const;
 
-function Frame({ note, children }: { note?: string; children: ReactNode }) {
+export function Frame({ note, children }: { note?: string; children: ReactNode }) {
   return (
     <Stack component="section" aria-label={t('Telefonda ön izleme')} spacing={1} sx={{ width: '100%', maxWidth: 300, mx: 'auto' }}>
       <Typography variant="subtitle2" component="p">{t('Telefonda ön izleme')}</Typography>
