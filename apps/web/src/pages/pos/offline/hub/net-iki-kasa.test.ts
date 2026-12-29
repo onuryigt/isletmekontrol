@@ -170,5 +170,6 @@ describe('yeni ana kasa, eski ikinci kasa', () => {
 
 it('yayın açık sunucu sürümünü yerel sürümden ayırır, geçici satışa kanıt eklemez', () => {
   expect(hubView(base, [], () => undefined).ticket.serverVersion).toBe(3);
+  expect(hubView({ ...base, status: 'PAID' }, [], () => undefined).ticket.serverVersion).toBeUndefined();
   expect(hubView({ ...base, tempNumber: 1 }, [], () => undefined).ticket.serverVersion).toBeUndefined();
 });

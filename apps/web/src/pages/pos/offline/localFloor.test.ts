@@ -111,6 +111,12 @@ describe('ana kasadan öğrenilen yeniden açılış', () => {
       expect(withLocalTickets(floor, [], [h], paid)!.areas[0].tables[0].state).toBe('EMPTY');
     }
   });
+  it('birleştirme geri alınırsa açık masayı gösterir, iptali geri almaz', () => {
+    for (const status of ['MERGED', 'CANCELLED'] as const) {
+      const view = withLocalTickets(floor, [], [newer], () => ({ status, version: 3 }))!;
+      expect(view.areas[0].tables[0].state).toBe(status === 'MERGED' ? 'OPEN' : 'EMPTY');
+    }
+  });
   it('bekleyen tam ödeme yeni yayından önce gelir', () => {
     expect(withLocalTickets(floor, [pay('m', true)], [newer], paid)!.areas[0].tables[0].state).toBe('EMPTY');
   });

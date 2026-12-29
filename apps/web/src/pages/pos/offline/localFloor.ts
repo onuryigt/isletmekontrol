@@ -73,7 +73,7 @@ export function withLocalTickets(
     if (!known || known.status === 'OPEN') return true;
     // Yalnız görünürlük: kuyruktaki işlemleri sayan version tek başına
     // yeniden açılış kanıtı değildir. Tahsilatın doğrulaması değişmez.
-    return known.status === 'PAID' && typeof t.serverVersion === 'number' &&
+    return (known.status === 'PAID' || known.status === 'MERGED') && typeof t.serverVersion === 'number' &&
       Number.isSafeInteger(t.serverVersion) && t.serverVersion > known.version && t.serverVersion <= t.version;
   });
   const plan = withHubTickets(localPlan(floor, entries, closed), current);
