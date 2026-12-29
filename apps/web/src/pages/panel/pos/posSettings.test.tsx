@@ -525,6 +525,7 @@ describe('terminaller: profil, köprü ve özel ayar (POS-3)', () => {
     await user.click(await screen.findByRole('button', { name: 'Bar kasası: bu terminale özel ayarlar' }));
     const dialog = within(await screen.findByRole('dialog', { name: /Bar kasası/ }));
     await user.click(await dialog.findByRole('combobox', { name: 'Açılış bölümü' }));
+    expect(dialog.queryByLabelText('İlk adisyon numarası')).toBeNull();
     expect(screen.queryByRole('option', { name: 'Kapalı' })).toBeNull();
     await user.click(await screen.findByRole('option', { name: 'Teras' }));
     await user.click(dialog.getByRole('button', { name: 'Kaydet' }));
@@ -555,6 +556,7 @@ describe('terminaller: profil, köprü ve özel ayar (POS-3)', () => {
     }) });
     await userEvent.click(await screen.findByRole('button', { name: 'Bar kasası: bu terminale özel ayarlar' }));
     const dialog = within(await screen.findByRole('dialog', { name: /Bar kasası/ }));
+    expect(dialog.queryByText('Görünecek bölümler')).toBeNull();
     expect(dialog.queryByText('Açılış bölümü')).toBeNull();
     expect(dialog.queryByRole('combobox', { name: 'Kişi sayısı' })).toBeNull();
     expect(api.find('GET', '/pos/floor-plan')).toHaveLength(0);
@@ -579,6 +581,72 @@ describe('terminaller: profil, köprü ve özel ayar (POS-3)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('PATCH', `/pos/terminals/${T2}`)).toHaveLength(1));
     expect(api.find('PATCH', `/pos/terminals/${T2}`)[0].body).toEqual({ settings: null });
+  });
+});
+
+describe('Terminalin görünen bölümleri', () => {
+  async function edit(saved: Partial<typeof DEFAULT_SETTINGS>, business: Partial<typeof DEFAULT_SETTINGS> = {}, branchId = BRANCH_ID, more: { id: string; name: string }[] = []) {
+    const { api } = renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes({
+      'GET /pos/settings': settings({ settings: business }),
+      'GET /pos/terminals': [terminal({ settings: saved })],
+      'GET /pos/floor-plan': { branch: { id: branchId }, areas: [{ id: P1, name: 'Teras' }, { id: T2, name: 'Salon' }, { id: T1, name: 'Depo', archived: true }, ...more] },
+      [`PATCH /pos/terminals/${T1}`]: terminal(),
+    }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Bar kasası: bu terminale özel ayarlar' }));
+    const dialog = within(await screen.findByRole('dialog', { name: /Bar kasası/ }));
+    const save = async (value: unknown) => {
+      fireEvent.click(dialog.getByRole('button', { name: 'Kaydet' }));
+      await waitFor(() => expect(api.find('PATCH', `/pos/terminals/${T1}`)[0]?.body).toEqual({ settings: value }));
+    };
+    return { dialog, save };
+  }
+
+  it('yalnız seçilen bölümü kaydeder, görünmeyen açılış bölümünü ve arşivi dışarıda tutar', async () => {
+    const { dialog, save } = await edit({ startAreaId: T2, quickSales: true });
+    const group = within(await dialog.findByRole('group', { name: 'Görünecek bölümler' }));
+    expect(group.queryByText('Depo')).toBeNull();
+    fireEvent.click(group.getByRole('button', { name: 'Teras' }));
+    expect(group.getByRole('button', { name: 'Teras', pressed: true })).toBeDisabled();
+    expect(dialog.getByRole('combobox', { name: 'Açılış bölümü' })).toHaveTextContent('Son bakılan bölüm');
+    await save({ areaIds: [P1], quickSales: true });
+  });
+
+  it('birden çok seçim yapılabilir ve üst katman kimlikleri ekrana yazılmaz', async () => {
+    const { dialog, save } = await edit({}, { areaIds: [P1] });
+    fireEvent.click(await dialog.findByRole('button', { name: 'Salon' }));
+    expect(screen.queryByText(new RegExp(P1))).toBeNull();
+    await save({ areaIds: [P1, T2] });
+  });
+
+  it('başka şubenin planı gelirse bölüm seçtirmez', async () => {
+    const { dialog } = await edit({}, {}, T2);
+    await waitFor(() => expect(dialog.queryByText('Görünecek bölümler')).toBeNull());
+    expect(dialog.queryByRole('button', { name: 'Teras' })).toBeNull();
+  });
+
+  it('50 bölüm sınırında çıkarıp başka bir bölüm ekleyebilir', async () => {
+    const more = Array.from({ length: 49 }, (_, i) => ({ id: 'extra-' + i, name: 'Kat ' + i }));
+    const ids = more.map(a => a.id);
+    const { dialog, save } = await edit({ areaIds: [P1, ...ids] }, {}, BRANCH_ID, more);
+    const group = within(await dialog.findByRole('group', { name: 'Görünecek bölümler' }));
+    const salon = group.getByRole('button', { name: 'Salon' });
+    expect(salon).toBeDisabled();
+    fireEvent.click(group.getByRole('button', { name: 'Teras' }));
+    expect(salon).toBeEnabled();
+    fireEvent.click(salon);
+    await save({ areaIds: [...ids, T2] });
+  });
+
+  it('işletmeye bırakınca eski terminal seçimini kaldırır', async () => {
+    const { dialog, save } = await edit({ areaIds: [T2] }, { areaIds: [P1] });
+    fireEvent.click(await dialog.findByRole('button', { name: 'Görünecek bölümler: İşletmeye bırak' }));
+    await save(null);
+  });
+
+  it('tüm bölümler açık seçildiğinde işletme kısıtını boş listeyle geçersiz kılar', async () => {
+    const { dialog, save } = await edit({}, { areaIds: [P1] });
+    fireEvent.click(await dialog.findByRole('button', { name: 'Tüm bölümler', pressed: false }));
+    await save({ areaIds: [] });
   });
 });
 
@@ -750,4 +818,51 @@ it.each([BUSINESS_ID, 'baska-isletme'])('QR çağrı bağlantısı işletme eşl
   else expect(input).not.toHaveFocus();
   expect(input).not.toBeChecked();
   expect(api.find('PUT', '/pos/settings')).toHaveLength(0);
+});
+
+describe('Adisyon başlangıç numarası', () => {
+  const label = 'İlk adisyon numarası';
+  it('hatalı giriş varken diğer tercihleri kaydetmez, üst sınırı sayı olarak gönderir', async () => {
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'PUT /pos/settings': (r: FakeRequest) => settings({ settings: r.body.settings }),
+    }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    const field = section.getByLabelText(label);
+    expect(field).toHaveAccessibleDescription(/Mevcut adisyon numarası geri gitmez/);
+    const save = section.getByRole('button', { name: 'Ayarları kaydet' });
+    fireEvent.click(section.getByLabelText('Satış terminalinde mola QR kodu'));
+    for (const value of ['', '0', '1.5', '-1', '1e3', '10000000']) {
+      fireEvent.change(field, { target: { value } });
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(save).toBeDisabled();
+    }
+    fireEvent.change(section.getByLabelText('Ayar ara'), { target: { value: 'mola' } });
+    expect(section.getByLabelText(label)).toBeVisible();
+    expect(api.find('PUT', '/pos/settings')).toHaveLength(0);
+    fireEvent.change(field, { target: { value: '9999999' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')[0]?.body.settings).toEqual({ ticketNumberStart: 9999999, breakQr: false }));
+  });
+
+  it('vazgeçince kayıtlı değer döner, 1 seçilince yalnız numara ayarı sıfırlanır', async () => {
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': settings({ settings: { ticketNumberStart: 5000, breakQr: false } }),
+      'PUT /pos/settings': (r: FakeRequest) => settings({ settings: r.body.settings }),
+    }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    const field = section.getByLabelText(label);
+    expect(field).toHaveValue('5000');
+    fireEvent.change(field, { target: { value: '' } });
+    fireEvent.click(section.getByRole('button', { name: 'Vazgeç' }));
+    expect(field).toHaveValue('5000');
+    fireEvent.change(field, { target: { value: '1' } });
+    fireEvent.click(section.getByRole('button', { name: 'Ayarları kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')[0]?.body.settings).toEqual({ breakQr: false }));
+  });
+
+  it('eski sunucu ayarı tanımıyorsa alanı sunmaz', async () => {
+    renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({ 'GET /pos/settings': settings({ keys: ['breakQr'] }) }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    expect(section.queryByLabelText(label)).toBeNull();
+  });
 });

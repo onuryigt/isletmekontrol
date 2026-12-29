@@ -181,3 +181,117 @@ it('erişim reddinden sonra bağlantı kopsa da aynı görevliye eski plan dönm
   await act(async () => { await result.current.refresh(); });
   expect(result.current.floor).toEqual(floor);
 });
+
+it.each(['disk', 'bellek'])('kesinti yeni bölüm ayarından önceki geniş planı geri getirmez (%s)', async source => {
+  const before = { ...floor, startAreaId: 'salon', areas: [{ id: 'salon', tables: [] }, { id: 'teras', tables: [] }] };
+  runtime.offline = source === 'disk';
+  runtime.snapshots.load.mockResolvedValue(before);
+  const get = vi.fn().mockResolvedValue(before);
+  const api = { floor: get } as unknown as PosApi;
+  const { result, rerender } = renderHook(({ ids }) => useFloor(api, live, vi.fn(), true, 'ali',
+    { areaIds: ids, startAreaId: 'teras', version: '2' }), { initialProps: { ids: ['teras'] } });
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  if (source === 'bellek') {
+    runtime.offline = true;
+    rerender({ ids: ['teras'] });
+  }
+  expect(result.current.floor?.areas.map(a => a.id)).toEqual(['teras']);
+  expect(result.current.floor?.startAreaId).toBe('teras');
+  rerender({ ids: ['bahce'] });
+  expect(result.current.floor?.areas).toEqual([]);
+  expect(before.areas).toHaveLength(2);
+  runtime.offline = false;
+  rerender({ ids: ['bahce'] });
+  expect(result.current.floor?.areas).toEqual([]);
+  get.mockResolvedValueOnce({ ...floor, settingsVersion: '2', areas: [{ id: 'bahce', tables: [] }] });
+  await act(async () => { await result.current.refresh(); });
+  expect(result.current.floor?.areas.map(a => a.id)).toEqual(['bahce']);
+});
+
+it('aynı ayardaki son plan tüm seçimler arşivlendiğinde sunucunun döndürdüğü bölümleri korur', async () => {
+  runtime.offline = true;
+  const current = { ...floor, areas: [{ id: 'salon', tables: [] }] };
+  runtime.snapshots.load.mockResolvedValueOnce(current);
+  const api = { floor: vi.fn() } as unknown as PosApi;
+  const { result } = renderHook(() => useFloor(api, live, vi.fn(), true, 'ali',
+    { areaIds: ['arsiv'], startAreaId: '', version: '1' }));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(result.current.floor?.areas).toEqual(current.areas);
+});
+
+it.each(['kesintide', 'bağlantı dönünce'])('kesintiden önce istenen plan %s gelirse yeni bölüm seçimini genişletmez', async when => {
+  const before = { ...floor, areas: [{ id: 'salon', tables: [] }, { id: 'teras', tables: [] }] };
+  runtime.snapshots.load.mockResolvedValueOnce(before);
+  let finish!: () => void;
+  const delayed = new Promise(resolve => { finish = () => resolve(before); });
+  const get = vi.fn().mockResolvedValueOnce(before).mockReturnValueOnce(delayed);
+  const api = { floor: get } as unknown as PosApi;
+  const { result, rerender } = renderHook(() => useFloor(api, live, vi.fn(), true, 'ali',
+    { areaIds: ['teras'], startAreaId: 'teras', version: '2' }));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  act(() => { void result.current.refresh(); });
+  runtime.offline = true;
+  rerender();
+  expect(result.current.floor?.areas.map(a => a.id)).toEqual(['teras']);
+  if (when === 'kesintide') await act(async () => finish());
+  runtime.offline = false;
+  rerender();
+  if (when === 'bağlantı dönünce') await act(async () => finish());
+  expect(result.current.floor?.areas.map(a => a.id)).toEqual(['teras']);
+  expect(runtime.snapshots.save).toHaveBeenCalledTimes(1);
+  expect(result.current.dayStatusStale).toBe(true);
+  expect(result.current.cached).toBe(true);
+  get.mockResolvedValueOnce({ ...before, settingsVersion: '2', areas: [before.areas[1]] });
+  await act(async () => { await result.current.refresh(); });
+  expect(result.current.floor?.areas.map(a => a.id)).toEqual(['teras']);
+  expect(result.current.dayStatusStale).toBe(false);
+  expect(result.current.cached).toBe(false);
+});
+
+it.each(['own', 'denied', 'all'])('kısa kesintiden sonra yeni plan gelene kadar kayıtlı yetki geçerlidir (%s)', async access => {
+  const rows = ['ali', 'ayse'].map(ownerMembershipId => ({
+    id: ownerMembershipId, ownerMembershipId, customerName: 'Konuk', total: 2400, itemCount: 1,
+  }));
+  const full = { ...floor, areas: [{ id: 'teras', tables: [{ tickets: rows }] }, { id: 'salon', tables: [] }], quickTickets: rows };
+  const api = { floor: vi.fn().mockResolvedValue(full) } as unknown as PosApi;
+  const { result, rerender } = renderHook(() => useFloor(api, live, vi.fn(), true, 'ali',
+    { areaIds: ['teras'], startAreaId: 'teras', version: '2' }));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(result.current.floor?.quickTickets).toHaveLength(2);
+  runtime.snapshots.cachedAccess.mockResolvedValueOnce(access);
+  runtime.offline = true;
+  rerender();
+  runtime.offline = false;
+  rerender();
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(api.floor).toHaveBeenCalledTimes(1);
+  expect(result.current.floor?.areas.map(a => a.id)).toEqual(['teras']);
+  expect(result.current.floor?.quickTickets.map(t => t.id)).toEqual(access === 'all' ? ['ali', 'ayse'] : access === 'own' ? ['ali'] : []);
+  if (access !== 'all') expect(result.current.floor?.areas[0].tables[0].tickets[1]).toMatchObject({ hidden: true, total: 0, customerName: null });
+  expect(result.current.cached).toBe(true);
+  await act(() => vi.advanceTimersByTimeAsync(120));
+  expect(api.floor).toHaveBeenCalledTimes(2);
+  expect(result.current.cached).toBe(false);
+  expect(result.current.floor?.quickTickets).toHaveLength(2);
+});
+
+it('art arda kesintide önceki geniş izin sonradan dönse de en son kısıt kalır', async () => {
+  const rows = ['ali', 'ayse'].map(ownerMembershipId => ({ id: ownerMembershipId, ownerMembershipId }));
+  const api = { floor: vi.fn().mockResolvedValue({ ...floor, quickTickets: rows }) } as unknown as PosApi;
+  const { result, rerender } = renderHook(() => useFloor(api, live, vi.fn(), true, 'ali'));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  let finish!: () => void;
+  runtime.snapshots.cachedAccess.mockReturnValueOnce(new Promise<string>(resolve => { finish = () => resolve('all'); }))
+    .mockResolvedValueOnce('own');
+  runtime.offline = true;
+  rerender();
+  expect(result.current.floor?.quickTickets).toHaveLength(0);
+  runtime.offline = false;
+  rerender();
+  runtime.offline = true;
+  rerender();
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(result.current.floor?.quickTickets.map(t => t.id)).toEqual(['ali']);
+  await act(async () => finish());
+  expect(result.current.floor?.quickTickets.map(t => t.id)).toEqual(['ali']);
+});

@@ -229,6 +229,8 @@ export interface HubLine {
   taxRateBp?: number;
   /** Seçenek / bileşen adları. */
   options?: string[];
+  /** `options` ile aynı sırada: fişte gizlenen seçeneği tanımak için kimlik; `paid` ücretlidir, hesapta hep yazılır. */
+  optionRefs?: ({ id: string; paid?: true } | null)[];
   /** Ana kasa ürünü kendi menüsünde bulamadı: ad ve tutar eksik olabilir. */
   incomplete?: true;
 }

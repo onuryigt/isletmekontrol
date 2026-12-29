@@ -23,7 +23,7 @@ import { HUB_HANDOVER_CODES, HUB_READ_NEEDS_STAFF } from '../sync';
 import { changesPrice } from '../../ticketPricing';
 import { requiresOnlinePrice } from '../../automaticPricing';
 import { unapplied } from '../../appliedOps';
-import { fromHubTicket, type HubLocalTicket, type HubMenu, hubView, signedOpen } from './adapt';
+import { fromHubTicket, type HubLocalTicket, type HubMenu, hubOptions, hubView, signedOpen } from './adapt';
 import type { Snapshots } from '../snapshots';
 import { ApiError } from '../../../../api/client';
 import { canReadSnapshot } from '../../posApi';
@@ -897,7 +897,7 @@ export class HubLink {
     const lines: LocalLine[] = view.ticket.lines.map((l) => ({
       id: l.id, menuItemId: l.menuItemId ?? null, name: l.name, quantity: l.quantity, unitPrice: l.unitPrice ?? (l.quantity ? Math.round((l.total ?? 0) / l.quantity) : 0),
       treat: !!l.treat, discount: l.treat ? 0 : Math.max(0, (l.total ?? 0) - (l.net ?? l.total ?? 0)),
-      total: l.total ?? 0, taxRateBp: l.taxRateBp ?? 0, note: l.note, children: (l.options ?? []).map((name) => ({ kind: 'OPTION', name, quantity: 1, groupName: null })),
+      total: l.total ?? 0, taxRateBp: l.taxRateBp ?? 0, note: l.note, children: hubOptions(l),
     }));
     const m = kit.methods.find((x) => x.id === cmd.paymentMethodId);
     const change = typeof cmd.tendered === 'number' && cmd.tendered > amount ? cmd.tendered - amount : 0;
@@ -1385,7 +1385,7 @@ export function describeHubPrint(r: HubPrintReport, payment = false): { severity
 function kitchenLine(l: HubLine): LocalLine {
   return {
     id: l.id, menuItemId: l.menuItemId ?? null, name: l.name, quantity: l.quantity, unitPrice: l.unitPrice ?? 0, total: l.total ?? 0,
-    taxRateBp: l.taxRateBp ?? 0, note: l.note, children: (l.options ?? []).map((name) => ({ kind: 'OPTION', name, quantity: 1, groupName: null })),
+    taxRateBp: l.taxRateBp ?? 0, note: l.note, children: hubOptions(l),
   };
 }
 
