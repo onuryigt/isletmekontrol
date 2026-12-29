@@ -280,7 +280,7 @@ export function createPosApi(deps: PosApiDeps) {
     completeStaffPurchase: (id: string) => api.post<unknown>(`/pos/staff-purchases/${encodeURIComponent(id)}/complete`, {}, staff()),
     // ---- POS-4b ----
     /** Elle seçilebilen kampanyalar; `ticketId` ile her biri için uygulanır mı ve neden. */
-    promotions: (ticketId?: string | null) => api.get<{ promotions: ManualPromotion[] }>(`/pos/terminal/promotions${ticketId ? `?ticketId=${encodeURIComponent(ticketId)}` : ''}`, staff()),
+    promotions: (ticketId?: string | null) => api.get<TerminalPromotions>(`/pos/terminal/promotions${ticketId ? `?ticketId=${encodeURIComponent(ticketId)}` : ''}`, staff()),
     /** Canlı akış için başlıklar (fetch akışı). */
     kitchenGet: <T>(path: string) => api.get<T>('/pos/' + path, staff()),
     kitchenPost: <T>(path: string, body?: unknown) => api.post<T>('/pos/' + path, body, staff()),
@@ -294,6 +294,22 @@ export function createPosApi(deps: PosApiDeps) {
       return h;
     },
   };
+}
+
+export interface TerminalPromotions {
+  promotions: ManualPromotion[];
+  customerRights?: {
+    id: string;
+    name: string;
+    personal: boolean;
+    applyMode: string;
+    endsAt: string | null;
+    limit: number | null;
+    limitDays: number | null;
+    used: number | null;
+    /** Müşteri ve kampanya sınırlarından geriye kalan en küçük değer. */
+    left: number | null;
+  }[];
 }
 
 export type PosApi = ReturnType<typeof createPosApi>;

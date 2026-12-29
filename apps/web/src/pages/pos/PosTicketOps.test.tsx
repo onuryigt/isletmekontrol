@@ -916,6 +916,28 @@ describe('satış ekranı ekleri (POS-4b)', () => {
     expect(ticketMenu.getByRole('menuitem', { name: /^Adisyon indirimi/ })).toHaveTextContent('Onay iste');
   });
 
+  it('adisyona bağlı müşterinin kampanya hakkını gösterir ve başka kasada kullanılan hakkı yeniler', async () => {
+    const srv = opsServer();
+    srv.tickets['tk-1'].customerLabel = 'Deniz';
+    let remaining = 2;
+    srv.routes['GET /pos/terminal/promotions'] = (req: FakeRequest) => {
+      expect(req.query.get('ticketId')).toBe('tk-1');
+      return { promotions: [], customerRights: [{ id: 'p', name: 'Kahve hakkı', personal: true, applyMode: 'AUTO',
+        endsAt: null, limit: 3, limitDays: 7, used: 3 - remaining, left: remaining }] };
+    };
+    const api = renderPos(srv.routes);
+    await openTable1(api);
+    await userEvent.keyboard('{F6}');
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Adisyon işlemleri' })).getByRole('menuitem', { name: /^Kampanya \/ kupon/ }));
+    const dlg = within(await screen.findByRole('dialog', { name: 'Kampanya / kupon' }));
+    expect(await dlg.findByText('Kalan hak: 2')).toBeVisible();
+    remaining = 1;
+    await userEvent.click(dlg.getByRole('button', { name: 'Yenile' }));
+    expect(await dlg.findByText('Kalan hak: 1')).toBeVisible();
+    expect(dlg.queryByText('Kalan hak: 2')).toBeNull();
+    expect(srv.cmds.filter(c => c.body.type === 'APPLY_PROMOTION')).toEqual([]);
+  });
+
   it('seçildikten sonra kapatılan elle kampanya adisyondan kaldırılabilir', async () => {
     const srv = opsServer({ promos: [] });
     srv.tickets['tk-1'] = {
@@ -1835,3 +1857,30 @@ it.each([false, true])('ürünün geç yanıtında adisyon indirimini yalnız ke
     await waitFor(() => expect(srv.cmds.at(-1)?.body).toMatchObject({ type: 'DISCOUNT', discountStaffId: 'm-ece', discountReference: 'A-1' }));
   }
 }, 30000);
+
+it.each([500, 800])('toplu seçimde ödenen kalemin kullandığı payı da hesaba katar (%i kuruş tavan)', async maxAmount => {
+  const { BulkLinesDialog } = await import('./BulkLinesDialog');
+  const ticket = ticketOf({ lines: [
+    line({ id: 'paid', name: 'Eski', unitPrice: 1000, paidQuantity: 1, paidAmount: 500,
+      discount: { type: 'PERCENT', value: 5000, name: 'Sıcak', amount: 500, maxAmount: 500, byName: null, reason: null } }),
+    line({ id: 'a', name: 'Çay', unitPrice: 1000 }),
+    line({ id: 'b', name: 'Kahve', unitPrice: 1000 }),
+  ] });
+  const ops = baseOps({ discountRateCap: true, discounts: [{ id: 'cat', name: 'Sıcak', scope: 'ANY', type: 'PERCENT', value: 0,
+    categoryRates: [{ categoryId: 'c1', value: 5000 }], maxAmount }] });
+  const submit = vi.fn();
+  render(<BulkLinesDialog menu={{ items: [{ id: ITEM_CAY, categoryId: 'c1' }], categories: [{ id: 'c1' }] }}
+    ticket={ticket} ops={ops} settings={DEFAULT_SETTINGS} blocked={null} onClose={vi.fn()} submit={submit} />);
+  for (const name of [/Çay/, /Kahve/]) fireEvent.click(screen.getByRole('checkbox', { name }));
+  fireEvent.click(screen.getByRole('button', { name: 'İndirim uygula' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Tanımlı' }));
+  fireEvent.click(screen.getByRole('radio', { name: /^Sıcak,/ }));
+  if (maxAmount === 500) {
+    expect(screen.getByText('Bu adisyonda indirim üst sınırı doldu.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'İndirim uygula' })).toBeDisabled();
+  } else {
+    expect(screen.getByLabelText('Yeni tutar')).toHaveTextContent('₺17,00');
+    expect(screen.getByRole('button', { name: 'İndirim uygula · −₺3,00' })).toBeEnabled();
+  }
+  expect(submit).not.toHaveBeenCalled();
+});

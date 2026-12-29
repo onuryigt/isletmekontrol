@@ -305,3 +305,17 @@ describe('fiyatı değiştirmeyen işlem', () => {
     expectPayable(base, [cmd], 12_345, 12_345);
   });
 });
+
+it.each(['kahve', null, undefined])('kesintide ikinci kasaya indirim kimliği (%s) ulaşır, personel bilgisi ulaşmaz', id => {
+  const ticket = serverTicket([{ ...tost, discount: pct(5000, 3000) }, { ...cay, discount: pct(5000, 1200) }], { discount: pct(1000) });
+  const identity = { discountId: id, name: 'Aynı ad', reason: 'Gerekçe', byName: 'Görevli' };
+  Object.assign(ticket.discount!, identity);
+  Object.assign(ticket.lines[0].discount!, identity);
+  Object.assign(ticket.lines[1].discount!, { ...identity, discountId: 'ikinci' });
+  const payload = wire(hubView(ticket, [], () => undefined).ticket);
+  const received = fromHubTicket(payload);
+  expect(received.discount?.discountId).toBe(id);
+  expect(received.lines.map(line => line.discount?.discountId)).toEqual([id, 'ikinci']);
+  expect(received.total).toBe(ticket.total);
+  expect(JSON.stringify(payload)).not.toMatch(/Görevli|Gerekçe/);
+});

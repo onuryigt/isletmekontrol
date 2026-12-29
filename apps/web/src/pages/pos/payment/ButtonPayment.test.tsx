@@ -436,12 +436,13 @@ const meal = { id: 'meal', name: 'Öğlen', scope: 'TICKET', type: 'PERCENT', va
 const discounted = { ...ticket, version: 6, total: 4500, discount: {
   name: meal.name, type: meal.type, value: meal.value, amount: 500, reason: null, byName: 'Kasiyer',
 } };
-async function beforePayment(first: PayButton['steps'][number], initial = ticket, canDiscount = true, closed = false, definition: OpsDiscount = meal, discountMenu?: PaymentDeps['discountMenu'], discountStaff = vi.fn()) {
+async function beforePayment(first: PayButton['steps'][number], initial = ticket, canDiscount = true, closed = false, definition: OpsDiscount = meal, discountMenu?: PaymentDeps['discountMenu'], discountStaff = vi.fn(), others: OpsDiscount[] = [], discountRateCap = true) {
   const onDrawer = vi.fn();
   const runPay = vi.fn();
   const run = vi.fn().mockResolvedValue(initial);
   const notify = vi.fn();
-  const ops = terminalOps({ discounts: [definition] });
+  const ops = terminalOps({ discounts: [definition, ...others] });
+  ops.discountRateCap = discountRateCap;
   ops.can.discount = canDiscount;
   ops.policy.serviceChargeType = 'PERCENT';
   ops.policy.serviceChargeValue = 1000;
@@ -1154,4 +1155,163 @@ it('personel indirimi uygulanmışsa yeni indirim veya ödeme başlatmadan ödem
   await waitFor(() => expect(notify).toHaveBeenCalledWith(expect.objectContaining({ text: 'İndirim uygulandı. Ödeme türünü seçin.' })));
   expect(run.mock.calls.filter(([cmd]) => cmd.type === 'DISCOUNT')).toEqual([]);
   expect(runPay).not.toHaveBeenCalled();
+});
+
+it.each([500, 1000, 499])('iki kahvede ortak 10 TL tavanı doğrulamadan ödeme açılmaz (pay %i kuruş)', async share => {
+  const definition = { ...drinksCut, maxAmount: 1000 };
+  const initial = { ...ticket, subtotal: 12000, total: 12000, lines: [coffee, { ...coffee, id: 'ikinci' }] };
+  const { run, runPay, update, notify } = await beforePayment(drinksStep, initial, true, false, definition, drinksMenu);
+  const lines = initial.lines.map(line => ({
+    ...line, netTotal: line.total - share,
+    discount: { ...reducedCoffee.discount, amount: share, maxAmount: share },
+  }));
+  const next = { ...initial, version: 6, lines, discountTotal: share * 2, total: initial.total - share * 2 };
+  run.mockResolvedValue(next);
+  const accept = await screen.findByRole('button', { name: 'Devam et' });
+  await act(async () => { fireEvent.click(accept); });
+  update({ server: next });
+  if (share === 500) {
+    const cash = await screen.findByLabelText('Alınan nakit');
+    expect(cash).toHaveAttribute('placeholder', '110,00');
+    fireEvent.click(within(cash.closest<HTMLElement>('[role="dialog"]')!).getByRole('button', { name: 'Vazgeç' }));
+    await waitFor(() => expect(screen.queryByLabelText('Alınan nakit')).toBeNull());
+    fireEvent.click(await screen.findByRole('button', { name: 'Menü' }));
+    expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '110,00');
+    expect(run.mock.calls.filter(([cmd]) => cmd.type === 'DISCOUNT')).toHaveLength(1);
+  } else {
+    await waitFor(() => expect(notify).toHaveBeenCalled());
+    expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  }
+  expect(runPay).not.toHaveBeenCalled();
+});
+
+it.each([undefined, null, 'another', meal.id])('aynı adlı indirimde yalnız doğrulanan tanım ödeme açar (%s)', async discountId => {
+  const initial = { ...discounted, discount: { ...discounted.discount, discountId } };
+  const { runPay, notify, run } = await beforePayment(drinksStep, initial, true, false, meal, undefined, vi.fn(), [{ ...meal, id: 'another' }]);
+  if (discountId === meal.id) {
+    expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '45,00');
+  } else {
+    await waitFor(() => expect(notify).toHaveBeenCalled());
+    expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  }
+  expect(run).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'DISCOUNT' }));
+  expect(runPay).not.toHaveBeenCalled();
+});
+
+it.each([undefined, null, 'another', meal.id])('sunucudan dönen aynı adlı indirimin kimliğini denetler (%s)', async discountId => {
+  const { run, runPay, notify, update } = await beforePayment(drinksStep, ticket, true, false, meal, undefined, vi.fn(), [{ ...meal, id: 'another' }]);
+  const next = { ...discounted, discount: { ...discounted.discount, discountId } };
+  run.mockResolvedValue(next);
+  const accept = await screen.findByRole('button', { name: 'Devam et' });
+  await act(async () => { fireEvent.click(accept); });
+  update({ server: next });
+  expect(run.mock.calls.filter(([cmd]) => cmd.type === 'DISCOUNT')).toHaveLength(1);
+  if (discountId === meal.id) {
+    expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '45,00');
+  } else {
+    await waitFor(() => expect(notify).toHaveBeenCalled());
+    expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  }
+  expect(runPay).not.toHaveBeenCalled();
+});
+
+it('ortak sınırı desteklemeyen kasada kategori tavanlı komut göndermez', async () => {
+  const { run, notify, runPay } = await beforePayment(drinksStep, ticket, true, false, { ...drinksCut, maxAmount: 1 }, drinksMenu, vi.fn(), [], false);
+  await waitFor(() => expect(notify).toHaveBeenCalled());
+  expect(run).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'DISCOUNT' }));
+  expect(runPay).not.toHaveBeenCalled();
+});
+
+it.each([0, 1])('eşit iki kahvede tek kuruş yalnız ikinci kaleme düşer (sıra %i)', async position => {
+  const initial = { ...ticket, subtotal: 12000, total: 12000, lines: [coffee, { ...coffee, id: 'ikinci' }] };
+  const { run, runPay, update, notify } = await beforePayment(drinksStep, initial, true, false, { ...drinksCut, maxAmount: 1 }, drinksMenu);
+  const lines = initial.lines.map((line, i) => i !== position ? line : {
+    ...line, netTotal: 5999, discount: { ...reducedCoffee.discount, amount: 1, maxAmount: 1 },
+  });
+  const next = { ...initial, version: 6, lines, discountTotal: 1, total: 11999 };
+  run.mockResolvedValue(next);
+  const accept = await screen.findByRole('button', { name: 'Devam et' });
+  await act(async () => { fireEvent.click(accept); });
+  update({ server: next });
+  if (position === 1) {
+    expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '119,99');
+  } else {
+    await waitFor(() => expect(notify).toHaveBeenCalled());
+    expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  }
+  expect(runPay).not.toHaveBeenCalled();
+});
+
+it.each(['eski net', 'ödenen pay değişti', 'ağırlık değişti', 'ücret oldu', 'eksik kampanya', 'doğru'])(
+  'kategori indirimi sonrası satır dökümüyle tahsilatı karşılaştırır (%s)', async scenario => {
+    const initial = { ...ticket, subtotal: 15000, total: 15000, paidTotal: 4500,
+      lines: [coffee, { ...toast, paidQuantity: 0.5, paidAmount: 4500 }] };
+    const { run, runPay, notify, update } = await beforePayment(drinksStep, initial, true, false, drinksCut, drinksMenu);
+    const promoTotal = scenario === 'eksik kampanya' ? 0 : 100;
+    const next = { ...initial, version: 6, total: 12000 - promoTotal, discountTotal: 3000, promoTotal,
+      lines: [{ ...reducedCoffee, promo: { name: 'Saat indirimi', amount: 100 }, netTotal: scenario === 'eski net' ? 6000 : 2900,
+        ...(scenario === 'ağırlık değişti' ? { measuredKg: 2 } : {}), ...(scenario === 'ücret oldu' ? { kind: 'FEE' } : {}) },
+        { ...initial.lines[1], paidAmount: scenario === 'ödenen pay değişti' ? 4000 : 4500 }] };
+    run.mockResolvedValue(next);
+    const accept = await screen.findByRole('button', { name: 'Devam et' });
+    await act(async () => { fireEvent.click(accept); });
+    update({ server: next });
+    await waitFor(() => expect(notify.mock.calls.length > 0 || !!screen.queryByLabelText('Alınan nakit')).toBe(true));
+    if (scenario === 'doğru') {
+      expect(screen.getByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '74,00');
+    } else {
+      expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+      expect(notify).toHaveBeenCalled();
+    }
+    expect(runPay).not.toHaveBeenCalled();
+  },
+);
+
+it.each(['satır neti', 'kampanya toplamı', 'indirim toplamı'])('kategori indirimi sonrası tutarsız %s ile elle veya F8 ile ödeme açılmaz', async kind => {
+  const initial = { ...ticket, lines: [coffee], subtotal: 6000, total: 6000, discountTotal: 0, promoTotal: 0, treatTotal: 0,
+    serviceCharge: null, serviceChargeTotal: 0 };
+  const { run, update, runPay } = await beforePayment(drinksStep, initial, true, false, drinksCut, drinksMenu);
+  const valid = { ...initial, version: 7, discountTotal: 3000, promoTotal: 100, total: 2900,
+    lines: [{ ...reducedCoffee, netTotal: 2900, promo: { name: 'Saat indirimi', amount: 100 } }] };
+  const wrong = { ...valid, version: 6, ...(kind === 'satır neti' ? { lines: [{ ...valid.lines[0], netTotal: 6000 }] }
+    : kind === 'kampanya toplamı' ? { promoTotal: 0, total: 3000 } : { discountTotal: 2000, total: 3900 }) };
+  run.mockResolvedValue(wrong);
+  const accept = await screen.findByRole('button', { name: 'Devam et' });
+  await act(async () => { fireEvent.click(accept); });
+  update({ server: wrong });
+  const cash = await screen.findByRole('button', { name: /Nakit/ });
+  expect(cash).toBeDisabled();
+  fireEvent.click(cash);
+  fireEvent.keyDown(window, { key: 'F8' });
+  expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  expect(runPay).not.toHaveBeenCalled();
+  update({ server: valid });
+  fireEvent.click(await screen.findByRole('button', { name: /Nakit/ }));
+  expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '29,00');
+});
+
+it.each([false, true])('iki masanın geçerli indirimleri birleşince kasiyer ödeme alabilir (kart %s)', async card => {
+  const ops = { ...terminalOps({ discounts: [{ ...drinksCut, maxAmount: 2000 }] }), discountRateCap: true };
+  ops.can.discount = false;
+  const lines = ['a', 'b'].map(id => ({ ...coffee, id, netTotal: 4000,
+    discount: { ...reducedCoffee.discount, discountId: drinksCut.id, amount: 2000, maxAmount: 2000 } }));
+  const server = { ...ticket, lines, subtotal: 12000, total: 8000, discountTotal: 4000, promoTotal: 0, treatTotal: 0,
+    serviceCharge: null, serviceChargeTotal: 0 };
+  const { runPay, submit } = await open(card, { ops, server });
+  fireEvent.click(submit);
+  await waitFor(() => expect(runPay).toHaveBeenCalledTimes(1));
+  expect(runPay.mock.calls[0][0].amount).toBe(8000);
+});
+
+it.each([false, true])('tanım sonradan değişse de açık adisyonun kayıtlı indirimi korunur (kart %s)', async card => {
+  const ops = { ...terminalOps({ discounts: [{ ...drinksCut, maxAmount: 2000 }] }), discountRateCap: true };
+  ops.can.discount = false;
+  const server = { ...ticket, subtotal: 6000, total: 4000, discountTotal: 2000, promoTotal: 0, treatTotal: 0,
+    lines: [{ ...coffee, netTotal: 4000,
+      discount: { ...reducedCoffee.discount, discountId: drinksCut.id, maxAmount: 2000, amount: 2000 } }] };
+  const { update, runPay, submit } = await open(card, { ops, server });
+  update({ ops: { ...ops, discounts: [{ ...drinksCut, maxAmount: 1500 }] } });
+  fireEvent.click(submit);
+  await waitFor(() => expect(runPay).toHaveBeenCalledTimes(1));
+  expect(runPay.mock.calls[0][0].amount).toBe(4000);
 });

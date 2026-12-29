@@ -409,7 +409,7 @@ export function PaymentDialog({
                 {method.kind === 'CASH'
                   ? t('Nakit tutarı', 'Cash amount') + ' · ' + fmtMoney(need, currency)
                   : s.recordedOffline
-                    ? `Kartı yeniden çekmeyin. Cihazda ${fmtMoney(need, currency)} tutarındaki önceki işlemi doğrulayın. Yalnızca onaylanmış işlemi eşleme için kaydedin.`
+                    ? t('Kartı yeniden çekmeyin. Cihazda {amount} tutarındaki önceki işlemi doğrulayın. Yalnızca onaylanmış işlemi eşleme için kaydedin.', 'Do not charge the card again. Verify the previous transaction for {amount} on the device. Save only an approved transaction for matching.').replace('{amount}', fmtMoney(need, currency))
                   : s.matchLater
                     ? `Çekilecek: ${fmtMoney(need, currency)}. Bağımsız kart cihazından çekin; cihaz onayladıktan sonra onaylayın.`
                     : external
@@ -427,7 +427,7 @@ export function PaymentDialog({
                 sx={{ mt: 2 }}
                 action={
                   <Button color="inherit" disabled={!canPay} sx={{ minHeight: 48 }} onClick={() => void submit(undefined, true)}>
-                    Yine de al
+                    {t('Yine de al', 'Collect anyway')}
                   </Button>
                 }
               >
@@ -457,7 +457,7 @@ export function PaymentDialog({
               >
                 {submitting ? 'Ödeme alınıyor…' : checking ? t('Adisyon kontrol ediliyor…', 'Checking the ticket…') : partial ? `${fmtMoney(partial.amount, currency)} al, kalanı bırak` : cash ? (s.offline ? 'Ödemeyi al (kuyruğa)' : offerTip && keepChange
                     ? 'Ödemeyi al · ' + t('Bahşiş', 'Tip') + ' ' + fmtMoney(selectedTip, currency)
-                    : 'Ödemeyi al') : s.recordedOffline ? 'Cihaz kaydını doğruladım, kaydet' : s.matchLater ? 'Kart çekildi, sonra eşle' : external ? 'Cihazda onaylandı, kaydet' : terminal ? 'Terminale gönder' : 'Onaylandı, kapat'}
+                    : 'Ödemeyi al') : s.recordedOffline ? t('Cihaz kaydını doğruladım, kaydet', 'Device record verified, save') : s.matchLater ? t('Kart çekildi, sonra eşle', 'Card charged, match later') : external ? t('Cihazda onaylandı, kaydet', 'Approved on device, save') : terminal ? t('Terminale gönder', 'Send to terminal') : 'Onaylandı, kapat'}
                 <Kbd sx={{ ml: 1, bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 }}>Enter</Kbd>
               </Button>
           </Stack>
