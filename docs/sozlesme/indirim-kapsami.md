@@ -42,7 +42,7 @@ Panelde İşlem kuralları → İndirim türleri ekranı bu alanları kullanır;
 - Pay, kalemin `discount.maxAmount` alanındadır; tanımın `maxAmount` değerinden küçük olabilir. Uygulamayı doğrularken kalem kalem değil, `discountId` ya da ada göre **toplamı** tanımın sınırıyla karşılaştırın.
 - Sınır dolmadıysa da pay dağıtılır: adet sonradan artarsa toplam yine sınırı aşmaz.
 - Aynı indirim sonradan başka kaleme uygulanırsa yalnız kalan tutar dağıtılır, önceki kalemlerin indirimi değişmez. Kalan yoksa `400 POS_DISCOUNT_CAP_REACHED`.
-- Silinen ya da taşınan kalem geri alınınca (`UNDO_REMOVE`, `UNDO_MOVE`) sınır yeniden tutturulur: o arada aynı indirim başka kaleme verildiyse dönen kalem yalnız kalan tutarı alır, kalan yoksa indirimsiz döner. İki adisyonu birleştirmek indirimleri azaltmaz.
+- Silinen ya da taşınan kalem geri alınınca (`UNDO_REMOVE`, `UNDO_MOVE`) sınır yeniden tutturulur: o arada aynı indirim başka kaleme verildiyse dönen kalem yalnız kalan tutarı alır, kalan yoksa indirimsiz döner. Buradaki sınır, tanımdaki tutar ile adisyonun çıkarmadan önce taşıdığı toplam indirimin büyüğüdür (olayda `discountTotals`); birleşen masalarda ve sınır sonradan düşürülünce geri almak indirimi azaltmaz. Dönen kalemin payı eskisini aşmaz. İki adisyonu birleştirmek indirimleri azaltmaz.
 - Payı bir kuruşun altında kalan kalem atlanır. Onay, sınırlanmış toplam tutarla istenir.
 - Kategori oranı olmayan kalem indiriminde sınır eskisi gibi kalem başınadır.
 

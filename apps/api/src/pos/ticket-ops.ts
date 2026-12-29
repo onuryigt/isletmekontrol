@@ -583,6 +583,7 @@ async function untreat(env: OpsEnv) {
 async function voidLine(env: OpsEnv, waste: boolean) {
   const { tx, ctx, dto, now } = env;
   let line = topLine(env, dto.lineId);
+  const discountTotals = discountTotalsOf(env.live);
   // Paneldeki gerekçeli kaldırma, aynı kişinin terminalde açtığı taslakta da iptaldir.
   const draft = !!ctx.terminalId && isDraft(line, env.t, ctx.membershipId);
   const qty = dto.quantity !== undefined && dto.quantity < Number(line.quantity) ? dto.quantity : Number(line.quantity);
@@ -611,7 +612,7 @@ async function voidLine(env: OpsEnv, waste: boolean) {
   if (!waste && line.menuItemId) await env.host.consume(tx, ctx, line.menuItemId, line.name, -qty, env.effects);
   env.event.amount = removeKind === 'DRAFT' ? null : amount;
   // POS-4b: geri alma için çıkarılan satırlar ve (kısmi adette) kalan kalem.
-  return { lineId: line.id, name: line.name, quantity: qty, amount, kind: removeKind, ...(r.reason ? { reason: r.reason } : {}), ...(r.reasonId ? { reasonId: r.reasonId } : {}), ...(r.note ? { note: r.note } : {}), rowIds: rows.map((x) => x.id), ...(split ? { split } : {}) };
+  return { lineId: line.id, name: line.name, quantity: qty, amount, kind: removeKind, ...(r.reason ? { reason: r.reason } : {}), ...(r.reasonId ? { reasonId: r.reasonId } : {}), ...(r.note ? { note: r.note } : {}), rowIds: rows.map((x) => x.id), ...discountTotals, ...(split ? { split } : {}) };
 }
 
 async function opsPolicy(tx: Tx, businessId: string) {
@@ -700,8 +701,24 @@ async function capShares(env: OpsEnv, ids: string[]): Promise<Map<string, number
 }
 
 /**
+ * Kalem çıkmadan önce sınırlı indirimlerin adisyondaki toplamı. Çıkarma ve taşıma olayında durur:
+ * geri alınca adisyonda zaten verilmiş indirim azalmasın (birleşen masalar, sonradan düşürülen sınır).
+ */
+export function discountTotalsOf(live: LineRow[]): { discountTotals?: Record<string, number> } {
+  const capped = live.filter((l) => !l.parentLineId && !l.treat && l.discountId && l.discountMaxAmount !== null);
+  if (!capped.length) return {};
+  const { tops } = priceTicket(priceable(live));
+  const totals: Record<string, number> = {};
+  for (const l of capped) totals[l.discountId!] = (totals[l.discountId!] ?? 0) + (tops.get(l.id)?.lineDiscount ?? 0);
+  return { discountTotals: totals };
+}
+
+/**
  * Silinen ya da taşınan kalem geri gelince adisyon sınırı yeniden tutturulur: o arada aynı indirim
  * başka kaleme verildiyse dönen kalem yalnız kalan tutarı alır, kalan yoksa indirimsiz döner.
+ * Sınır, tanımdaki tutar ile adisyonun çıkarmadan önce taşıdığı toplamın büyüğüdür. Birkaç işlem
+ * farklı sırayla geri alınabildiği için adisyonun bütün çıkarma ve taşıma olaylarına bakılır.
+ * Dönen kalemin payı hiçbir zaman eskisini aşmaz.
  */
 async function fitCaps(tx: Tx, ticketId: string, returned: string[]) {
   const live = await tx.posTicketLine.findMany({ where: { ticketId, removedAt: null }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] });
@@ -711,17 +728,22 @@ async function fitCaps(tx: Tx, ticketId: string, returned: string[]) {
   const { tops } = priceTicket(priceable(live));
   const amountOf = (l: LineRow) => tops.get(l.id)?.lineDiscount ?? 0;
   const defs = await tx.posDiscount.findMany({ where: { id: { in: [...new Set(back.map((l) => l.discountId!))] } } });
+  const events = await tx.posTicketEvent.findMany({ where: { ticketId, type: { in: [...REMOVE_EVENTS, 'MOVE_LINES'] } }, select: { payload: true } });
   for (const d of defs) {
     if (d.type !== 'PERCENT' || d.maxAmount === null || !categoryRatesOf(d.categoryRates).length) continue;
+    const limit = Math.max(d.maxAmount, ...events.map((e) => (e.payload as { discountTotals?: Record<string, number> } | null)?.discountTotals?.[d.id] ?? 0));
     const all = capped.filter((l) => l.discountId === d.id);
-    if (all.reduce((a, l) => a + l.discountMaxAmount!, 0) <= d.maxAmount) continue;
+    if (all.reduce((a, l) => a + l.discountMaxAmount!, 0) <= limit) continue;
     const mine = back.filter((l) => l.discountId === d.id);
     const others = all.filter((l) => !mine.includes(l));
-    const left = Math.max(0, d.maxAmount - others.reduce((a, l) => a + amountOf(l), 0));
+    const left = Math.max(0, limit - others.reduce((a, l) => a + amountOf(l), 0));
     for (const l of others) if (l.discountMaxAmount !== amountOf(l)) await tx.posTicketLine.update({ where: { id: l.id }, data: { discountMaxAmount: amountOf(l) } });
     const amounts = mine.map(amountOf);
     const shares = left && amounts.some(Boolean) ? allocate(left, amounts) : amounts.map(() => 0);
-    for (const [i, l] of mine.entries()) await tx.posTicketLine.update({ where: { id: l.id }, data: shares[i] ? { discountMaxAmount: shares[i] } : NO_LINE_DISCOUNT });
+    for (const [i, l] of mine.entries()) {
+      const share = Math.min(shares[i], l.discountMaxAmount!);
+      await tx.posTicketLine.update({ where: { id: l.id }, data: share ? { discountMaxAmount: share } : NO_LINE_DISCOUNT });
+    }
   }
 }
 
@@ -1103,6 +1125,7 @@ async function moveLines(env: OpsEnv) {
   }
   if (!dto.offline) await assertTicketsVisible(tx, ctx, [targetId]);
   const target = await loadTarget(env, targetId);
+  const discountTotals = discountTotalsOf(env.live);
   const moved: { lineId: string; name: string; quantity: number }[] = [];
   // POS-4b: geri alma için taşınan satırlar (eski sıralarıyla), ayrılan kalemler ve kalemin taşındığı andaki hali.
   const rowsBefore: { id: string; sortOrder: number }[] = [];
@@ -1142,7 +1165,7 @@ async function moveLines(env: OpsEnv) {
   const other = await env.host.commitOther(tx, ctx, target.id, { lastOrderAt: now }, { clientOpId: null, type: 'MOVE_LINES_IN', payload: { from: { ticketId: t.id, number: t.number, tableId: t.tableId }, lines: moved }, approvalId: env.event.approvalId });
   env.effects.others.push(other);
   env.effects.floor = true;
-  return { to: { ticketId: target.id, number: target.number, tableId: target.tableId, tableName: target.table?.name ?? null, created }, lines: moved, ...(emptied ? { emptied: true, traceRowIds } : {}), rows: rowsBefore, splits, fingerprint };
+  return { to: { ticketId: target.id, number: target.number, tableId: target.tableId, tableName: target.table?.name ?? null, created }, lines: moved, ...(emptied ? { emptied: true, traceRowIds } : {}), rows: rowsBefore, ...discountTotals, splits, fingerprint };
 }
 
 // ---- POS-4b: geri alma ----
