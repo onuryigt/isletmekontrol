@@ -158,6 +158,15 @@ describe('ay sonu önerisi', () => {
       expect(calls.length - n).toBe(1);
       expect(await usage(p)).toEqual([-13]);
       expect(await conversations(p)).toHaveLength(1);
+      // Başka bir sunucu süreci aynı isteği aynı anda hazırlıyorsa ikincisi hata vermez, ilk sohbeti döndürür.
+      const shared = randomUUID();
+      const seen = jest.spyOn((service() as unknown as { inFlight: Map<string, unknown> }).inFlight, 'get').mockReturnValue(undefined);
+      const [c, d] = await Promise.all([ask({ requestId: shared, month: '2026-09' }), ask({ requestId: shared, month: '2026-09' })]);
+      expect(seen).toHaveBeenCalledTimes(2);
+      seen.mockRestore();
+      expect([c.status, d.status]).toEqual([200, 200]);
+      expect(d.body).toEqual(c.body);
+      expect(await conversations(p)).toHaveLength(2);
       const saved = (await api(p).get(`/ai/conversations/${a.body.conversationId}`).expect(200)).body;
       expect(saved.title).toContain('Ekim 2026');
       expect(saved.messages.at(-1)).toMatchObject({ credits: 13, content: expect.stringContaining('Ciro önceki aya göre %40 düştü') });
@@ -169,7 +178,7 @@ describe('ay sonu önerisi', () => {
       await ask({ month: '2026-09' }).expect(200);
       expect(await usage(p)).toEqual([-13]);
       expect((await ask({ month: '2026-02' }).expect(400)).body.code).toBe('AI_NO_SALES');
-      expect(await conversations(p)).toHaveLength(2);
+      expect(await conversations(p)).toHaveLength(3);
       // Başka hesabın şubesi ve kapalı asistan.
       await ask({ branchId: other.branchId }).expect(404);
       await api(p).put('/ai/settings').send({ assistantEnabled: false }).expect(200);

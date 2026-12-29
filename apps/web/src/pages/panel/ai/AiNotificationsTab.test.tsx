@@ -235,6 +235,56 @@ describe('Asistan özetleri', () => {
       expect(ids[2]).not.toBe(ids[0]);
     });
 
+    const past = async () => within(await screen.findByRole('region', { name: 'Geçmiş bir ay için öneri' }));
+    const start = async () => userEvent.click((await past()).getByRole('button', { name: 'Öneriyi hazırla' }));
+    const tab = (name: string) => userEvent.click(screen.getByRole('tab', { name }));
+
+    it('yanıtı kaybolan istek sekme değişince ve sayfa yenilenince de aynı kimlikle yinelenir', async () => {
+      const lost = { 'POST /ai/monthly-advice': reply(504, { message: 'Zaman aşımı' }) };
+      const first = open(ready, lost);
+      await userEvent.click((await past()).getByLabelText('Yapay zekâ yorumu ekle'));
+      await start();
+      await waitFor(async () => expect((await past()).getByRole('button', { name: 'Öneriyi hazırla' })).toBeEnabled());
+      await tab('Dış asistan bağlantısı');
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Geçmiş bir ay için öneri' })).toBeNull());
+      await tab('Özetler ve bildirimler');
+      await userEvent.click((await past()).getByLabelText('Yapay zekâ yorumu ekle'));
+      await start();
+      await waitFor(() => expect(first.api.find('POST', '/ai/monthly-advice')).toHaveLength(2));
+      const id = (api: typeof first.api, i: number) => (api.find('POST', '/ai/monthly-advice')[i].body as { requestId: string }).requestId;
+      expect(id(first.api, 1)).toBe(id(first.api, 0));
+
+      first.unmount();
+      const again = open(ready, { 'POST /ai/monthly-advice': { conversationId: CHAT }, [`GET /ai/conversations/${CHAT}`]: { id: CHAT, title: 'Aylık öneri', messages: [] } });
+      await userEvent.click((await past()).getByLabelText('Yapay zekâ yorumu ekle'));
+      await start();
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveAttribute('data-search', `?sekme=asistan&sohbet=${CHAT}`));
+      expect(id(again.api, 0)).toBe(id(first.api, 0));
+
+      // Sonuç alındı: aynı ay yeniden istenirse yeni öneri hazırlanır.
+      again.unmount();
+      const fresh = open(ready, lost);
+      await userEvent.click((await past()).getByLabelText('Yapay zekâ yorumu ekle'));
+      await start();
+      await waitFor(() => expect(fresh.api.find('POST', '/ai/monthly-advice')).toHaveLength(1));
+      expect(id(fresh.api, 0)).not.toBe(id(first.api, 0));
+    });
+
+    it('hazırlanırken başka sekmeye geçen kişi oradan alınmaz', async () => {
+      let finish = (_: unknown) => {};
+      const { api } = open(ready, { 'POST /ai/monthly-advice': () => new Promise((done) => { finish = done; }) });
+      await start();
+      await waitFor(() => expect(api.find('POST', '/ai/monthly-advice')).toHaveLength(1));
+      await tab('Dış asistan bağlantısı');
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Geçmiş bir ay için öneri' })).toBeNull());
+      const here = screen.getByTestId('location').getAttribute('data-search');
+      await act(async () => {
+        finish({ conversationId: CHAT });
+        await new Promise((done) => setTimeout(done, 300));
+      });
+      expect(screen.getByTestId('location')).toHaveAttribute('data-search', here);
+    });
+
     it('eski sunucuda görünmez', async () => {
       open({ ...ready, assistantMonthlyChoices: undefined });
       await screen.findByRole('region', { name: 'Ay sonu önerisi' });

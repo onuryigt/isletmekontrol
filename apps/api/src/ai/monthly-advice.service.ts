@@ -101,7 +101,12 @@ export class MonthlyAdviceService {
     const month = { from: `${dto.month}-01`, to: new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10) };
     const reply = await this.write(access, branch, month, lang, dto.comment);
     if (!reply.content) throw new BadRequestException({ statusCode: 400, code: 'AI_NO_SALES', message: 'Bu ayda ve önceki ayda satış yok; öneri hazırlanamadı.' });
-    await this.db.run(access, (tx) => this.saveConversation(tx, access, titleOf(lang, branch.name, month.from), reply, { id, unread: 0 }));
+    try {
+      await this.db.run(access, (tx) => this.saveConversation(tx, access, titleOf(lang, branch.name, month.from), reply, { id, unread: 0 }));
+    } catch (e) {
+      // Başka bir sunucu süreci aynı isteği önce yazdı: o sohbet açılır.
+      if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e;
+    }
     return { conversationId: id };
   }
 

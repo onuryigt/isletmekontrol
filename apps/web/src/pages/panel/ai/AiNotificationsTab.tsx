@@ -1,6 +1,6 @@
 import { Alert, Box, Button, Checkbox, Chip, Divider, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import type { NotificationCategoryPref, NotificationPreferences } from '../../../api/types';
@@ -12,8 +12,8 @@ import { dateFormat, t } from '../../../i18n';
 import { AI_INVALIDATE, AI_PATH } from '../../../lib/ai';
 import { useAccountQuery } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
-import { newOpId } from '../../pos/posApi';
 import { SubscriptionsTab } from '../report-delivery/ReportDeliveryPage';
+import { heldRequestId, type PastMonth, releaseRequestId } from './pastMonthRequest';
 
 const PREFS_PATH = '/notifications/preferences';
 const BRIEF = 'ASSISTANT_BRIEF';
@@ -75,7 +75,7 @@ function monthsBetween(from: string, to: string) {
 }
 
 function PastMonthForm({ branches, choices }: { branches: Branch[]; choices: NonNullable<NotificationPreferences['assistantMonthlyChoices']> }) {
-  const { api, view } = useSession();
+  const { api, accountId, view } = useSession();
   const client = useQueryClient();
   const navigate = useNavigate();
   const usable = branches.filter((b) => choices.some((c) => c.branchId === b.id));
@@ -85,18 +85,18 @@ function PastMonthForm({ branches, choices }: { branches: Branch[]; choices: Non
   const range = choices.find((c) => c.branchId === branchId) ?? choices[0];
   const months = monthsBetween(range.from, range.to);
   const month = picked.month && months.includes(picked.month) ? picked.month : months[0];
-  // Yanıtı kaybolan istek aynı kimlikle yinelenir: ikinci kez kredi düşmez.
-  const request = useRef<{ key: string; id: string } | null>(null);
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => { shown.current = false; };
+  }, []);
   const prepare = useMutation({
-    mutationFn: (body: { branchId: string; month: string; comment: boolean }) => {
-      const key = JSON.stringify(body);
-      if (request.current?.key !== key) request.current = { key, id: newOpId() };
-      return api.post<{ conversationId: string }>('/ai/monthly-advice', { requestId: request.current.id, ...body });
-    },
-    onSuccess: async ({ conversationId }) => {
-      request.current = null;
+    mutationFn: (choice: PastMonth) => api.post<{ conversationId: string }>('/ai/monthly-advice', { requestId: heldRequestId(accountId, choice), ...choice }),
+    onSuccess: async ({ conversationId }, choice) => {
+      releaseRequestId(accountId, choice);
       await Promise.all(AI_INVALIDATE.map((k) => client.invalidateQueries({ queryKey: [k] })));
-      navigate(`${AI_PATH}?sekme=asistan&sohbet=${conversationId}`);
+      // Kişi bu arada başka sekmeye ya da hesaba geçtiyse oradan alınmaz; öneri sohbet listesinde durur.
+      if (shown.current) navigate(`${AI_PATH}?sekme=asistan&sohbet=${conversationId}`);
     },
   });
   const change = (patch: typeof picked) => { prepare.reset(); setPicked((p) => ({ ...p, ...patch })); };
