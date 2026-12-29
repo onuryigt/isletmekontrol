@@ -2,7 +2,7 @@ import AddIcon from '@mui/icons-material/Add';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { Button, Card, CardActionArea, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
 import { FormEvent, useState } from 'react';
-import { moduleTarget } from '../../lib/staffSite';
+import { returnTarget } from '../../lib/staffSite';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import type { AccountStatus, PhoneCodeSent } from '../../api/types';
@@ -23,7 +23,7 @@ export function AccountPickerPage() {
   useLanguage(); // dil değişince sayfa yeniden çizilsin
   const { accounts, user, selectAccount, logout } = useSession();
   const navigate = useNavigate();
-  const target = moduleTarget(useLocation().state?.from);
+  const target = returnTarget(useLocation().state?.from);
   const [creating, setCreating] = useState(false);
 
   function choose(id: string) {

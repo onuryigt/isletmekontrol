@@ -8,7 +8,7 @@ import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { ErrorAlert } from '../../components/common';
 import { BRAND } from '../../config';
 import { useSession } from '../../lib/session';
-import { adminPath, isStaffSite, moduleTarget, roofPortal, STAFF_ADMIN_BASE } from '../../lib/staffSite';
+import { adminPath, isStaffSite, returnTarget, roofPortal, STAFF_ADMIN_BASE } from '../../lib/staffSite';
 import { LoginShell } from './LoginShell';
 import { t, useLanguage } from '../../i18n';
 import type { LoginResponse } from '../../api/types';
@@ -56,7 +56,7 @@ export function LoginPage() {
       navigate(back, { replace: true });
       return;
     }
-    const target = moduleTarget(from);
+    const target = returnTarget(from);
     if (target && res.accounts.length) {
       navigate(res.accounts.length === 1 ? target : '/hesaplar', { replace: true, state: { from: target } });
       return;
