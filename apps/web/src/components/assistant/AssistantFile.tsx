@@ -29,7 +29,7 @@ export interface FileQuote {
   message: string | null;
 }
 interface Picked { file: File; mimeType: string; /** Yeniden denenen iş ve sorusu. */ retry?: { runId: string; text: string } }
-interface Choice { text: string; model: string; effort: AiEffort; conversationId: string | null }
+interface Choice { text: string; model: string; effort: AiEffort; conversationId: string | null; /** Düzenlenen sorunun kimliği. */ editedFrom?: string | null }
 
 const BY_EXTENSION: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf' };
 
@@ -94,6 +94,7 @@ export function useFileQuestion({ limits, choice, onAccepted, onRefused }: {
       if (!v.picked.retry) {
         add('text', v.choice.text);
         add('conversationId', v.choice.conversationId);
+        add('editedFrom', v.choice.editedFrom ?? null);
         add('fileName', v.picked.file.name.slice(0, 120));
       }
       form.append('file', v.picked.file);

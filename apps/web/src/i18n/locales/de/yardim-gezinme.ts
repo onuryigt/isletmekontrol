@@ -64,6 +64,7 @@ const dict: Dictionary = {
   'Bu ağlar fişte ve müşteri ekranında görünür. QR menüde görünmesi menü ayarından açılır.': 'Diese Netzwerke erscheinen auf dem Bon und auf dem Kundendisplay. Für das QR-Menü schalten Sie sie in den Menüeinstellungen ein.',
   'Bu aramaya uyan rehber yok.': 'Keine Anleitung passt zu dieser Suche.',
   'Bu sayfanın öbür rehberleri': 'Weitere Anleitungen für diese Seite',
+  'Bu soruda "{ad}" vardı. Belge saklanmadığı için yeniden ekleyin.': 'Diese Frage enthielt „{ad}“. Dateien werden nicht gespeichert, bitte fügen Sie sie erneut hinzu.',
   'Bu süzgece uyan yanıt yok.': 'Keine Antworten passen zu diesem Filter.',
   'Bu şubede görülmemiş {n} görüş var.': 'Ungelesenes Feedback in dieser Filiale: {n}.',
   'Bu şubede Wi-Fi ağı yok': 'Diese Filiale hat kein WLAN',

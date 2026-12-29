@@ -335,6 +335,24 @@ describe('fotoğraf ve PDF ile asistan sorusu', () => {
     expect((await upload(`/ai/runs/${plain.id}/retry-file`, { approvedCredits: 999 }, img, A).expect(400)).body.code).toBe('AI_ATTACHMENT_DIFFERENT');
   });
 
+  it('düzenlenen dosyalı soru hangi sorudan geldiğini saklar; başka sohbetin sorusu saklanmaz', async () => {
+    answer = () => reply('Tamam.');
+    const { run } = await approve({ file: img, text: 'Toplam ne?' });
+    await settled(run.id);
+    const { conversationId, questionId } = run;
+    const { run: edited } = await approve({ file: img, text: 'Ara toplam ne?', conversationId }, A, { editedFrom: questionId });
+    await settled(edited.id);
+    expect(edited.question).toMatchObject({ content: 'Ara toplam ne?', editedFrom: questionId, fileType: JPEG });
+    const { run: other } = await approve({ file: img, text: 'Başka sohbet' }, A, { editedFrom: questionId });
+    await settled(other.id);
+    expect(other.question.editedFrom).toBeNull();
+    // Aynı istek kimliği başka bir sorunun düzenlemesi için kullanılamaz.
+    const requestId = randomUUID();
+    const { maxCredits } = await approve({ file: img, text: 'Bir daha', conversationId }, A, { requestId }).then(async (r) => { await settled(r.run.id); return r; });
+    expect((await send({ file: img, text: 'Bir daha', conversationId }, maxCredits, A, { requestId, editedFrom: questionId }).expect(409)).body.code).toBe('AI_REQUEST_REUSED');
+    await send({ file: img, text: 'Kimlik bozuk' }, maxCredits, A, { editedFrom: 'x' }).expect(400);
+  });
+
   it('sunucu yeniden başlarsa dosya yeniden istenir; sağlayıcıya gidilmez', async () => {
     runs().autoStart = false;
     const { run } = await approve({ file: img, text: 'Yarıda kalan dosya' }).finally(() => (runs().autoStart = true));
