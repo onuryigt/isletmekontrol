@@ -116,3 +116,19 @@ it('kapatma başarılı ama liste yenilenemiyorsa aynı arama tekrar alınamaz',
   expect(screen.queryByText(past.phone)).toBeNull();
   expect(screen.queryByText('Müşteriyi ara')).toBeNull();
 });
+
+it('yanıttan sonra liste gecikirse aynı numaranın eski aramaları düşer, yeni arama ve başka numara kalır', async () => {
+  const api = apiFor();
+  const older = { ...past, id: 'older', createdAt: '2026-12-29T15:33:00' };
+  const newer = { ...past, id: 'newer', createdAt: '2026-12-29T16:33:00' };
+  const other = { ...older, id: 'other', phone: '905554443333', createdAt: '2026-12-29T15:30:00' };
+  vi.mocked(api.delivery.get).mockResolvedValue({ calls: [], missedCalls: [newer, past, older, other], requests: [], tables: [] });
+  render(<ServiceNotices api={api} onFatal={() => false} onPhone={vi.fn()} />);
+  fireEvent.click(await screen.findByText('Çağrı kaydı (4)'));
+  fireEvent.click(screen.getAllByText('Çağrıyı kapat')[1]);
+  await waitFor(() => expect(screen.queryByText('16:01')).toBeNull());
+  expect(screen.queryByText('15:33')).toBeNull();
+  expect(screen.getByText('16:33')).toBeVisible();
+  expect(screen.getByText(other.phone)).toBeVisible();
+  expect(screen.getByText('Çağrı kaydı (2)')).toBeVisible();
+});

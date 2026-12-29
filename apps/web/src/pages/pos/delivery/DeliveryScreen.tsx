@@ -100,7 +100,21 @@ export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, onClaim, head
     try {
       await api.delivery.post(path, body);
       if (scope !== generation.current) return;
-      if (call) setAnswered(previous => new Set(previous).add(call.id));
+      if (call) {
+        // Yeni sunucu aynı numaranın önceki çağrılarını da kapatır. Eski sürüm yalnız seçileni kapatır.
+        const closed = [call.id];
+        if (data?.missedCalls) {
+          const calls = [...numbers, ...missed];
+          const selected = calls.find(c => c.id === call.id);
+          if (selected?.createdAt) {
+            const at = Date.parse(selected.createdAt);
+            for (const c of calls) {
+              if (c.phone === selected.phone && c.createdAt && Date.parse(c.createdAt) < at) closed.push(c.id);
+            }
+          }
+        }
+        setAnswered(previous => new Set([...previous, ...closed]));
+      }
       if (call?.phone) onPhone?.(call.phone);
       await refresh();
     } catch (e) {
