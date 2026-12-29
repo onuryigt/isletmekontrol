@@ -78,3 +78,41 @@ it.each(additionalLocales)('kasa sayımı, gün sonu ve belirsiz işlem kararlar
     expect(new Set(actions).size).toBe(group.length);
   }
 });
+
+const sales = messages(import.meta.glob<string>([
+  './SaleScreen.tsx', './TicketPanel.tsx', './TerminalApp.tsx', './TopBar.tsx', './FloorScreen.tsx', './useTicket.ts',
+], { eager: true, query: '?raw', import: 'default' }));
+
+it.each(additionalLocales)('satış ve masa ekranlarında adisyon ile bağlantı durumları ayırt edilir (%s)', language => {
+  expect(sales.size).toBeGreaterThan(125);
+  for (const [key, tr] of sales) {
+    const label = additionalText(language, key);
+    expect(label?.trim(), key).toBeTruthy();
+    expect(translate(language, tr, key)).toBe(label);
+    expect(label?.match(/\{\w+\}/g)?.sort(), key).toEqual(key.match(/\{\w+\}/g)?.sort());
+  }
+  for (const group of [
+    ['Order saved.', 'The order was not saved. Reopen the ticket.'],
+    ['Kitchen ticket printed at the till.', 'Kitchen ticket could not be printed.', 'Waiting for the main till to confirm printing.'],
+    ['Clear ticket?', 'Send and leave', 'Hold'],
+    ['The business day was closed at last check. Current status is unavailable.', 'This branch is closed for the business day. Sales resume next business day.'],
+  ]) {
+    expect(group.every(key => sales.has(key))).toBe(true);
+    expect(new Set(group.map(key => additionalText(language, key))).size).toBe(group.length);
+  }
+});
+
+const terminalLabels = messages(import.meta.glob<string>([
+  './**/*.tsx', './**/*.ts', '!./**/*.test.*', '!./terminalAdditional.ts', '!./terminalWords.ts',
+], { eager: true, query: '?raw', import: 'default' }));
+
+it.each(additionalLocales)('terminalde sabit anahtarla çağrılan çevirilerde eksik metin veya değişken yok (%s)', language => {
+  expect(terminalLabels.size).toBeGreaterThan(1050);
+  for (const [key, tr] of terminalLabels) {
+    const label = additionalText(language, key);
+    expect(label?.trim(), key).toBeTruthy();
+    expect(translate(language, tr, key), key).toBe(label);
+    expect(label?.match(/\{\w+\}/g)?.sort(), key).toEqual(key.match(/\{\w+\}/g)?.sort());
+  }
+  expect(Intl.getCanonicalLocales(translate(language, 'tr-TR', 'en-US'))[0].split('-')[0]).toBe(language);
+});
