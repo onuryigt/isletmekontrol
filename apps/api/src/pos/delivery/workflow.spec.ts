@@ -5,7 +5,7 @@ import { resolveSelection, type CatalogItem } from '../selection';
 import { channelPrices } from './channels';
 import { CARRIERS, PAYMENTS, PLATFORMS } from './delivery.dto';
 import { DeliveryDrivers, FakeProvider, MemoryPush, type Connection } from './drivers';
-import { deliveryTimeSource, kitchenTime, nextActions, preparation, promisedAt, timing } from './workflow';
+import { courierWait, deliveryTimeSource, kitchenTime, nextActions, preparation, promisedAt, timing } from './workflow';
 
 const start = new Date('2027-01-10T12:00:00Z');
 const minute = (n: number) => new Date(+start + n * 60000);
@@ -20,6 +20,14 @@ describe('POS-7 · zaman ve geçişler', () => {
     expect(timing(row, minute(11), 12).urgent).toBe(false);
     expect(timing({ ...row, promisedAt: minute(30) }, minute(11), 10)).toMatchObject({ scheduled: true, urgent: false });
     expect(timing({ ...row, promisedAt: minute(10) }, minute(11), 10).late).toBe(true);
+  });
+  it('hazır paket kendi kuryesini beklerken dakika sayılır; kurye atanınca, gel-al ve firma kuryesinde sayılmaz', () => {
+    const timeline = [{ action: 'approve', at: start.toISOString() }, { action: 'prepared', at: minute(10).toISOString() }];
+    const row = { status: 'READY', courier: 'OWN', shiftId: null, timeline };
+    expect(courierWait(row, minute(9))).toBe(0);
+    expect(courierWait(row, minute(14))).toBe(4);
+    for (const other of [{ shiftId: 'x' }, { status: 'ACCEPTED' }, { status: 'CALLED' }, { courier: 'PICKUP' }, { courier: 'PLATFORM' }, { courier: 'MAXIJETT' }, { timeline: null }])
+      expect(courierWait({ ...row, ...other }, minute(30))).toBeNull();
   });
   it('19.30 teslim, yarım saat hazırlıkta 19.00 öncesi gönderilmez, şube saati kullanılır', () => {
     const at = promisedAt('2027-01-10T19:30', 'Europe/Istanbul', start);

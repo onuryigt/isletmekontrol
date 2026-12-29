@@ -102,6 +102,15 @@ Aynı kuruş her yerde vardır: fişin KDV tablosu, gün sonu ve kanal raporlar�
 
 Denetim şube kilidi altındadır; iki kasa aynı anda atasa da sınır aşılmaz. Sınır düşürülürse kuryenin elindeki paketler geri alınmaz.
 
+### Kurye bekleyen paket
+
+Aynı ayar gövdesine `courierMinutes` (0-180, `0`: kapalı) eklendi; gönderilmezse kayıtlı değer kalır. Süre paket "Hazır" olunca başlar, kurye atanınca biter. Yalnız işletmenin kendi kuryesinde ve kurye ataması (`assign`) açıkken işler.
+
+- `orders[].courierWait`: paketin kuryesiz beklediği dakika, beklemiyorsa `null`.
+- `orders[].courierLate`: süre doldu. Satırda "Kurye bekliyor · 6 dk" gösterin.
+- Panonun kökünde `courierLate: ["sipariş"]`: yeni kimlik gelince `urgent` gibi bir kez ses verin. Alan yoksa sunucu eskidir, ayarı göstermeyin ve göndermeyin.
+- Yalnız uyarıdır: sunucu kuryeyi kendiliğinden atamaz, siparişi durdurmaz.
+
 ## 7. Kurye teslimat raporu
 
 `GET /pos/delivery/:branchId/courier-deliveries?courier=&from=&to=&page=0`, yetki `POS_MANAGE`. Günler `YYYY-AA-GG` iş günüdür, en çok 92 gün; ikisi de boşsa bugün, yalnız `to` verilirse o gün. Geçersiz gün, ters aralık ya da bozuk `courier` `400`. `courier` boşsa hepsi; değer `couriers[].key` alanından alınır.
