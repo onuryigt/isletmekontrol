@@ -103,6 +103,7 @@ const SECOND_LANGUAGES = [
   { value: 'nl', label: 'Hollandaca' },
   { value: 'de', label: 'Almanca' },
   { value: 'fr', label: 'Fransızca' },
+  { value: 'es', label: 'İspanyolca' },
 ];
 
 const BILL_BLOCKS: BlockSpec[] = [

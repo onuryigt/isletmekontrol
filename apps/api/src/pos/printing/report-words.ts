@@ -274,7 +274,52 @@ const fr: ReportWords = {
   mixedNote: 'Plusieurs devises : les montants ne sont pas additionnés.',
 };
 
-const WORDS = { tr, en, nl, uz, de, fr };
+const es: ReportWords = {
+  report: 'Informe de ventas',
+  products: 'Ventas por producto',
+  couriers: 'Resumen de repartidores',
+  noProducts: 'No hay ventas de productos en este periodo.',
+  noCouriers: 'No hay entregas en este periodo.',
+  treat: 'Invitación',
+  returned: 'Reembolso',
+  night: 'noches',
+  pieces: 'uds.',
+  total: 'Total',
+  wholeList: 'Lista completa',
+  items: 'Ventas de productos',
+  service: 'Cargo por servicio',
+  nonRevenue: 'Fuera de ingresos',
+  revenue: 'Ingresos',
+  difference: 'Diferencia',
+  delivered: 'Entregas',
+  cash: 'Efectivo',
+  card: 'Tarjeta',
+  online: 'En línea',
+  failed: 'No entregado',
+  active: 'En camino',
+  average: 'Tiempo medio',
+  minutes: 'min',
+  cashOnHand: 'Efectivo en mano',
+  cashHandedOver: 'Efectivo entregado',
+  cashNote: 'El efectivo en mano es el importe en el momento del informe.',
+  platform: 'Repartidor de la plataforma',
+  unassigned: 'Sin repartidor elegido',
+  shift: 'Turno',
+  branch: 'Toda la sucursal',
+  staff: 'Personal',
+  terminal: 'Terminal',
+  area: 'Sala',
+  tickets: 'Cuentas',
+  ticketsOpen: 'Abiertas',
+  ticketsClosed: 'Cerradas',
+  openAmount: 'Importe de cuentas abiertas',
+  category: 'Categoría',
+  printed: 'Impreso',
+  sharedNote: 'Un recibo cobrado por varias personas figura completo en cada lista.',
+  mixedNote: 'Varias monedas: los importes no se suman.',
+};
+
+const WORDS = { tr, en, nl, uz, de, fr, es };
 
 /** Fişte gerçekten kullanılan dil. */
 export function reportLanguage(language?: string | null): keyof typeof WORDS {

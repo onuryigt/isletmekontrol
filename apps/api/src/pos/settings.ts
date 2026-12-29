@@ -39,7 +39,7 @@ export interface ColorRule {
 
 /** Eski kasa ekranının bildiği diller; ayar yapılmamış işletmenin varsayılan listesi de budur. */
 const FIRST_LANGUAGES = ['tr', 'en', 'nl', 'ru', 'uz', 'pl', 'ro', 'sr'] as const;
-export const POS_LANGUAGES = [...FIRST_LANGUAGES, 'de', 'fr', 'ar'] as const;
+export const POS_LANGUAGES = [...FIRST_LANGUAGES, 'de', 'fr', 'ar', 'es'] as const;
 export type PosLanguage = typeof POS_LANGUAGES[number];
 
 /**

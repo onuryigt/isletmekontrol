@@ -161,6 +161,7 @@ const dict: Dictionary = {
   'iPhone, iPad ve Mac bildirimleri': 'iPhone, iPad and Mac notifications',
   'İptal edildi: {tarih}': 'Cancelled: {tarih}',
   'İskonto, ÖTV, tevkifat, etiket': 'Discount, excise tax, withholding, tags',
+  'İspanyolca': 'Spanish',
   'İstasyonu taşınmadığı için atlanan tasarım: {n}': 'Designs skipped because their station was not copied: {n}',
   'İsteğiniz işletmeye ulaştı, onay bekliyor. Onaylanınca bu sayfada görürsünüz.': 'Your request has reached the restaurant and is awaiting approval. You will see it on this page once approved.',
   'İşlem no': 'Reference no.',

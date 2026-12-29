@@ -161,6 +161,7 @@ const dict: Dictionary = {
   'iPhone, iPad ve Mac bildirimleri': 'Notifications iPhone, iPad et Mac',
   'İptal edildi: {tarih}': 'Annulé : {tarih}',
   'İskonto, ÖTV, tevkifat, etiket': 'Remise, accise, retenue, étiquettes',
+  'İspanyolca': 'Espagnol',
   'İstasyonu taşınmadığı için atlanan tasarım: {n}': 'Modèles ignorés car leur poste n’a pas été copié : {n}',
   'İsteğiniz işletmeye ulaştı, onay bekliyor. Onaylanınca bu sayfada görürsünüz.': 'Votre demande est arrivée et attend une confirmation. Vous la verrez confirmée sur cette page.',
   'İşlem no': 'N° d’opération',
