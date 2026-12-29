@@ -1,6 +1,8 @@
 import { createContext, Fragment, useContext } from 'react';
 import type { Inbox } from './types';
 
+export type PhoneNotice = { id: string; phone: string; createdAt?: string; missed: boolean; announce?: boolean };
+export const PhoneNotices = createContext<PhoneNotice[]>([]);
 export const TableCalls = createContext<Inbox['calls']>([]);
 export const kinds: Record<string, string> = {
   WAITER: 'Garson', BILL: 'Hesap', WATER: 'Su', BELL: 'Wi-Fi zili', PHONE: 'Gelen arama',

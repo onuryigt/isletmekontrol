@@ -1,6 +1,11 @@
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
-import { useContext } from 'react';
+import { useContext, useState } from 'react';
+import PhoneCallbackOutlinedIcon from '@mui/icons-material/PhoneCallbackOutlined';
+import PhoneMissedOutlinedIcon from '@mui/icons-material/PhoneMissedOutlined';
+import { Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
+import { kinds, PhoneNotices, type PhoneNotice } from './delivery/CallBadge';
+import { t as panelText } from '../../i18n';
 import { registerActions } from '../../design/tokens';
 import StorefrontRoundedIcon from '@mui/icons-material/StorefrontRounded';
 import { OpenDeliveryCount, useRegister } from './RegisterWorkspace';
@@ -47,6 +52,41 @@ function TopButton({ label, text, icon, ...rest }: { label: string; text?: React
       </Box>
     </Button>
   );
+}
+
+function CallsMenu({ calls, onDelivery }: { calls: PhoneNotice[]; onDelivery?(): void }) {
+  const { t } = useLanguage();
+  const [open, setOpen] = useState(false);
+  const active = calls.filter(c => !c.missed);
+  const count = active.length || calls.length;
+  const caption = active.length ? panelText(kinds.PHONE) : panelText('Çağrı kaydı');
+  const label = panelText('Telefon') + ' · ' + caption + ' (' + count + ')';
+  return <>
+    <TopButton label={label} text={panelText('Telefon')} color="inherit" aria-haspopup="dialog"
+      icon={<Badge color={active.length ? 'error' : 'warning'} badgeContent={count} max={99}>
+        {active.length ? <PhoneCallbackOutlinedIcon /> : <PhoneMissedOutlinedIcon />}
+      </Badge>}
+      onClick={() => setOpen(true)} />
+    <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="xs" aria-label={label}>
+      <DialogTitle>{panelText('Telefon')} ({calls.length})</DialogTitle>
+      <DialogContent dividers>
+        <Stack component="ul" sx={{ m: 0, p: 0, fontVariantNumeric: 'tabular-nums' }}>
+          {calls.map(call => (
+            <Stack component="li" direction="row" key={call.id} alignItems="center" spacing={1.5} sx={{ minHeight: 48 }}>
+              {call.missed ? <PhoneMissedOutlinedIcon color="warning" titleAccess={panelText('Çağrı kaydı')} /> : <PhoneCallbackOutlinedIcon />}
+              <Typography component="b" dir="ltr" sx={{ flex: 1 }}>••• {call.phone.slice(-4)}</Typography>
+              {call.createdAt && <time dateTime={call.createdAt}>{timeOf(call.createdAt)}</time>}
+            </Stack>
+          ))}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button sx={{ minHeight: 48 }} onClick={() => setOpen(false)}>{t('Kapat', 'Close')}</Button>
+        <Button variant="contained" sx={{ minHeight: 48 }} href={onDelivery ? undefined : '/satis/paket'}
+          onClick={() => { setOpen(false); onDelivery?.(); }}>{t('Paket servis', 'Delivery')}</Button>
+      </DialogActions>
+    </Dialog>
+  </>;
 }
 
 export function TopBar({
@@ -106,6 +146,8 @@ export function TopBar({
   const countLabel = openCountLimited && openCount > 0 ? `${openCount}+` : String(openCount);
   const compact = useMediaQuery(useTheme().breakpoints.down('md'));
   const deliveries = useContext(OpenDeliveryCount);
+  const calls = useContext(PhoneNotices);
+  const incoming = online ? calls.filter(c => c.announce && !c.missed) : [];
   const now = useClock();
   const location = [trail?.area, trail?.table].filter((part): part is string => !!part);
   const details = trail?.ticket ? [...location, trail.ticket] : location;
@@ -177,22 +219,37 @@ export function TopBar({
         <Typography component="h1" noWrap title={`${branchName} · ${terminalName}`} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: { xs: 16, lg: 20 }, letterSpacing: '-.035em', lineHeight: 1.2 }}>
           {trail?.table || terminalName}
         </Typography>
-        <Typography variant="caption" color="text.secondary" noWrap component="nav" aria-label={t('Sayfa yolu', 'Page path')}
-          sx={{
-            display: 'flex',
-            '& > span': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'pre' },
-            ...(!!trail?.ticket && !trail.table && {
-              '@media (max-width: 599.95px)': {
-                '& > span:not([aria-current])': { position: 'absolute', clipPath: 'inset(50%)', width: '1px', height: '1px' },
-                '& > [aria-current] > span': { display: 'none' },
-              },
-            }),
-            '& > [aria-current]': { flexShrink: 0, maxWidth: '75%' },
-          }}
-          title={[branchName, terminalName, modeLabel, ...details].join(' › ')}>
-          {visiblePath.map((part, i, path) =>
-            <span key={i} aria-current={i === path.length - 1 ? 'page' : undefined}>{i > 0 && <span>{trail ? ' › ' : ' / '}</span>}{part}</span>)}
-        </Typography>
+        <Box sx={{ position: 'relative', containerType: 'inline-size' }}>
+          <Typography variant="caption" color="text.secondary" noWrap component="nav" aria-label={t('Sayfa yolu', 'Page path')}
+            sx={{
+              display: 'flex', opacity: incoming.length ? 0 : 1,
+              '& > span': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'pre' },
+              ...(!!trail?.ticket && !trail.table && {
+                '@media (max-width: 599.95px)': {
+                  '& > span:not([aria-current])': { position: 'absolute', clipPath: 'inset(50%)', width: '1px', height: '1px' },
+                  '& > [aria-current] > span': { display: 'none' },
+                },
+              }),
+              '& > [aria-current]': { flexShrink: 0, maxWidth: '75%' },
+            }}
+            title={[branchName, terminalName, modeLabel, ...details].join(' › ')}>
+            {visiblePath.map((part, i, path) =>
+              <span key={i} aria-current={i === path.length - 1 ? 'page' : undefined}>{i > 0 && <span>{trail ? ' › ' : ' / '}</span>}{part}</span>)}
+          </Typography>
+          <Box role={incoming.length ? 'status' : undefined} aria-live="polite" aria-atomic="true"
+            sx={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden' }}>
+            {incoming.length > 0 && <Box key={incoming[0].id} sx={{
+              display: 'flex', width: 'fit-content', maxWidth: '100%', alignItems: 'center', gap: 0.5,
+              bgcolor: 'info.main', color: 'info.contrastText', borderRadius: 1, px: 0.5,
+              fontSize: 12, lineHeight: '18px', fontWeight: 700, whiteSpace: 'nowrap',
+              '@container (max-width: 154px)': { '& > span': { position: 'absolute', clipPath: 'inset(50%)' } },
+            }}>
+              <span>{panelText(kinds.PHONE)}</span>
+              <bdi dir="ltr">••• {incoming[0].phone.slice(-4)}</bdi>
+              {incoming.length > 1 && <span>+{incoming.length - 1}</span>}
+            </Box>}
+          </Box>
+        </Box>
       </Box>
       {search && <Box sx={{
         flex: '3 1 280px', minWidth: 240, maxWidth: 540, mx: 'auto',
@@ -223,6 +280,7 @@ export function TopBar({
         </Stack>
       )}
       </Box>
+      {online && calls.length > 0 && <CallsMenu calls={calls} onDelivery={onDelivery} />}
       {shell?.deliveryShortcut === false && !deliveries ? null : online ? (
         <TopButton sx={{ bgcolor: search ? 'transparent' : ds.accentSoft, color: search ? ds.ink : ds.accent, borderRadius: '8px', '&:hover': { bgcolor: ds.surface2 } }} href="/satis/paket" onClick={onDelivery ? (event) => { event.preventDefault(); onDelivery(); } : undefined} color="inherit" icon={<Badge color="warning" badgeContent={deliveries} max={99}><LocalShippingOutlinedIcon /></Badge>} label={t('Paket servis', 'Delivery')} />
       ) : (
