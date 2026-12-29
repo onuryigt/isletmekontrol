@@ -881,12 +881,12 @@ describe('üçüncü tur ekleri (D1-15, Y-16)', () => {
     expect(s.commands.map(c => c.body.type)).toEqual(['ADD_ITEM']);
   });
 
-  it('bekleyen iadeden kapanmış hesaba bakınca açık satış değişmez', async () => {
+  it.each([['TRY', '₺'], ['EUR', '€']] as const)('bekleyen iadeden kapanmış hesaba bakınca açık satış değişmez (%s)', async (currency, symbol) => {
     const s = server();
     s.routes['GET /pos/payments/pending'] = { payments: [], refunds: [{
       id: 'r1', ticketId: 'closed', ticketNumber: 78, amount: 1500, createdAt: '2026-12-12T10:00:00Z', byName: 'Kasiyer', payments: [],
     }] };
-    s.routes['GET /pos/tickets/closed'] = () => ({ ...s.ticket!, id: 'closed', number: 78, status: 'PAID' });
+    s.routes['GET /pos/tickets/closed'] = () => ({ ...s.ticket!, id: 'closed', number: 78, status: 'PAID', currency });
     renderPos(s.routes);
     await addTea();
     await userEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
@@ -894,7 +894,8 @@ describe('üçüncü tur ekleri (D1-15, Y-16)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Adisyonu aç' }));
     const preview = await screen.findByRole('dialog', { name: 'Adisyon #78 artık açık değil.' });
     expect(preview).toHaveTextContent('Çay');
-    expect(preview).toHaveTextContent('₺15,00');
+    expect(preview).toHaveTextContent(symbol + '15,00');
+    expect(preview).toHaveTextContent('Toplam · ' + symbol + '15,00');
     expect(within(preview).getAllByRole('button')).toHaveLength(1);
     await userEvent.click(within(preview).getByRole('button', { name: 'Kapat' }));
     expect(await screen.findByRole('heading', { name: 'Adisyon #12' })).toBeVisible();
