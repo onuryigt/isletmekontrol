@@ -7,6 +7,7 @@ import { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 
 import type { HttpRequest, HttpResponse } from '../src/ai/own-key/providers';
+import { AiService } from '../src/ai/ai.service';
 import { MonthlyAdviceService } from '../src/ai/monthly-advice.service';
 import { AI_PROVIDER, PlatformAiProvider } from '../src/ai/provider';
 import { MONTHLY_KIND } from '../src/notifications/assistant-monthly';
@@ -135,6 +136,47 @@ describe('ay sonu önerisi', () => {
     const text = async (p: SignedUp) => (await api(p).get(`/ai/conversations/${(await conversations(p))[0].id}`).expect(200)).body.messages.at(-1).content;
     expect(await text(off)).not.toContain('Yapay zekâ yorumu');
     expect(await text(failing)).toContain('Yapay zekâ yorumu hazırlanamadı; kredi düşülmedi.');
+  });
+
+  it('kişi geçmiş ayı seçip öneri alır; aynı istek ikinci sohbet açmaz ve ikinci kez kredi harcamaz', async () => {
+    const p = await cafe('Seçen Kafe');
+    const ask = (body: object, who = p) => api(who).post('/ai/monthly-advice').send({ requestId: randomUUID(), branchId: p.branchId, month: '2026-10', comment: false, ...body });
+    app.get(AiService).now = () => now;
+    try {
+      // Ekim 20'sinde ekim bitmemiştir; kapanış saati geçmeden de bitmiş sayılmaz.
+      expect((await ask({}).expect(400)).body.message).toContain('Kapanmış bir ay seçin');
+      await ask({ month: '2026-13' }).expect(400);
+      expect((await api(p).get(PATH).expect(200)).body.assistantMonthlyChoices).toEqual([{ branchId: p.branchId, from: '2024-10', to: '2026-09' }]);
+      await ask({ month: '2024-09' }).expect(400);
+      now = new Date('2026-12-15T09:00:00Z');
+      const requestId = randomUUID();
+      const n = calls.length;
+      const [a, b] = await Promise.all([ask({ requestId, comment: true }), ask({ requestId, comment: true })]);
+      const again = await ask({ requestId, comment: true }).expect(200);
+      expect(a.body).toEqual({ conversationId: expect.any(String) });
+      expect([b.body, again.body]).toEqual([a.body, a.body]);
+      expect(calls.length - n).toBe(1);
+      expect(await usage(p)).toEqual([-13]);
+      expect(await conversations(p)).toHaveLength(1);
+      const saved = (await api(p).get(`/ai/conversations/${a.body.conversationId}`).expect(200)).body;
+      expect(saved.title).toContain('Ekim 2026');
+      expect(saved.messages.at(-1)).toMatchObject({ credits: 13, content: expect.stringContaining('Ciro önceki aya göre %40 düştü') });
+      expect(saved.messages.at(-1).table.rows[0]).toEqual(['Net ciro', tl(60_000), tl(100_000)]);
+      // Kişinin kendi istediği öneri için bildirim gitmez; aylık gönderim ayarına dokunulmaz.
+      expect(await notices(p)).toEqual([]);
+
+      // Yorumsuz öneri kredisizdir; satışı olmayan ayda sohbet açılmaz.
+      await ask({ month: '2026-09' }).expect(200);
+      expect(await usage(p)).toEqual([-13]);
+      expect((await ask({ month: '2026-02' }).expect(400)).body.code).toBe('AI_NO_SALES');
+      expect(await conversations(p)).toHaveLength(2);
+      // Başka hesabın şubesi ve kapalı asistan.
+      await ask({ branchId: other.branchId }).expect(404);
+      await api(p).put('/ai/settings').send({ assistantEnabled: false }).expect(200);
+      expect((await ask({}).expect(403)).body.code).toBe('AI_FEATURE_OFF');
+    } finally {
+      app.get(AiService).now = () => new Date();
+    }
   });
 
   it('yarıda kalan iş yeniden alınır ama ikinci kez kredi harcamaz', async () => {
