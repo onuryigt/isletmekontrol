@@ -567,6 +567,9 @@ export interface Role {
 // ---- Personel işlevleri ----
 
 export interface Shift {
+  source?: 'MANUAL' | 'SUGGESTION' | 'TEMPLATE' | 'COPY' | 'OPEN_SHIFT' | 'FIXED' | null;
+  proposedByName?: string | null;
+  approvedByName?: string | null;
   id: string;
   branchId: string;
   branchName: string;
