@@ -790,6 +790,14 @@ describe('fatura kalemleri, etiketler ve KDV', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('POST', '/finance/vat-groups')).toHaveLength(1));
     expect(api.find('POST', '/finance/vat-groups')[0].body).toEqual({ businessId: BUSINESS_ID, name: 'Alkollü içecek', rate: 20 });
+
+    // Kopya: oran kaynaktan gelir, sıra gönderilmez (sunucu sona ekler), kaynak değişmez.
+    await user.click(await within(groups).findByRole('button', { name: 'Temel gıda grubunu kopyala' }));
+    const copy = await screen.findByRole('dialog', { name: 'KDV grubunu kopyala' });
+    expect(within(copy).getByLabelText(/Grup adı/)).toHaveValue('Temel gıda (kopya)');
+    await user.click(within(copy).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/finance/vat-groups')).toHaveLength(2));
+    expect(api.find('POST', '/finance/vat-groups')[1].body).toEqual({ businessId: BUSINESS_ID, name: 'Temel gıda (kopya)', rate: 1 });
   });
 
   it('raporu göremeyen kişi KDV sayfasında yalnızca grupları görür', async () => {
