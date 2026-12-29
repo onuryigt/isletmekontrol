@@ -97,6 +97,24 @@ describe('tanımlı indirimin kapsamı', () => {
     expect(await k.kit.cmd(k.W(), w, { type: 'DISCOUNT', discountId: id }, 403)).toMatchObject({ code: 'POS_APPROVAL_REQUIRED', amount: 5_500 });
   });
 
+  it('adisyon hangi indirim türünün uygulandığını söyler: aynı adlı iki tür ayrılır, elle girilen boştur', async () => {
+    const rates = [{ categoryId: drinks, value: 1_000 }];
+    const one = (await create({ name: 'Aynı ad', value: 0, categoryRates: rates })).body.id;
+    const two = (await create({ name: 'Aynı ad', value: 2_000 })).body.id;
+    let t = (await run(await three(), { discountId: one })).ticket;
+    t = (await run(t, { discountId: two, lineId: lineOf(t, 'Kebap').id })).ticket;
+    t = (await run(t, { discountType: 'AMOUNT', discountValue: 100, reason: 'Personel', lineId: lineOf(t, 'Tatlı').id })).ticket;
+    expect(['Çay', 'Kebap', 'Tatlı'].map((n) => lineOf(t, n).discount.discountId)).toEqual([one, two, null]);
+    // Ad değişse de kimlik aynıdır.
+    await admin().patch(`/pos/ops/discounts/${one}`).send({ name: 'Yeni ad' }).expect(200);
+    t = (await k.M().get(`/pos/tickets/${t.id}`).expect(200)).body;
+    expect(t.lines.find((l: any) => l.name === 'Çay').discount).toMatchObject({ discountId: one, name: 'Aynı ad' });
+    const whole = (await run(await three(), { discountId: two })).ticket;
+    expect(whole.discount.discountId).toBe(two);
+    const both = (await run(whole, { discountType: 'AMOUNT', discountValue: 100, reason: 'Personel', addDiscount: true })).ticket;
+    expect(both.discounts.map((d: any) => d.discountId)).toEqual([two, null]);
+  });
+
   it('yalnız seçilen şubede görünür ve uygulanır', async () => {
     const other = (await admin().post('/branches').send({ businessId: k.A.businessId, name: 'Moda' }).expect(201)).body.id;
     const id = (await create({ name: 'Moda açılışı', value: 1_000, branchIds: [other], nameI18n: { en: 'Moda opening' } })).body.id;

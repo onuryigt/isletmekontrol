@@ -293,9 +293,9 @@ export function ticketView(t: TicketRow) {
     selectedPromotionIds: t.selectedPromoIds,
     treatTotal: pricing.treatTotal,
     serviceChargeTotal: pricing.serviceCharge,
-    discount: t.discountType ? { type: t.discountType, value: t.discountValue, maxAmount: t.discountMaxAmount, name: t.discountName, reason: t.discountReason, byName: t.discountByName, amount: pricing.ticketDiscount } : null,
-    /** Adisyonun elle indirimleri, uygulanma sırasıyla; `discount.amount` hepsinin toplamıdır. */
-    discounts: ticketDiscounts(t).map(({ discountId: _, ...d }, i) => ({ ...d, amount: pricing.ticketDiscounts[i] })),
+    discount: t.discountType ? { type: t.discountType, value: t.discountValue, maxAmount: t.discountMaxAmount, discountId: t.discountId, name: t.discountName, reason: t.discountReason, byName: t.discountByName, amount: pricing.ticketDiscount } : null,
+    /** Adisyonun elle indirimleri, uygulanma sırasıyla; `discountId` indirim türüdür, elle girilen tutarda boştur; `discount.amount` hepsinin toplamıdır. */
+    discounts: ticketDiscounts(t).map((d, i) => ({ ...d, amount: pricing.ticketDiscounts[i] })),
     serviceCharge: t.serviceChargeType ? { type: t.serviceChargeType, value: t.serviceChargeValue, amount: pricing.serviceCharge, guestCountMissing: pricing.guestCountMissing } : null,
     /** POS-4b: kişi başı servis ücreti var ama kişi sayısı yok (ücret 0; kişi sayısı girilince uygulanır). */
     needsGuestCount: pricing.guestCountMissing,
@@ -378,7 +378,7 @@ export function ticketView(t: TicketRow) {
         /** Kayda geçti (düzenleme oturumu kapandı): çıkarmak iptal/zayi ister. */
         sent: !!l.sentAt,
         treat: l.treat ? { reason: l.treatReason, note: l.treatNote, byName: l.treatedByName } : null,
-        discount: l.discountType ? { type: l.discountType, value: l.discountValue, maxAmount: l.discountMaxAmount, name: l.discountName, reason: l.discountReason, byName: l.discountByName, amount: p?.lineDiscount ?? 0 } : null,
+        discount: l.discountType ? { type: l.discountType, value: l.discountValue, maxAmount: l.discountMaxAmount, discountId: l.discountId, name: l.discountName, reason: l.discountReason, byName: l.discountByName, amount: p?.lineDiscount ?? 0 } : null,
         listUnitPrice: l.listUnitPrice,
         priceReason: l.priceReason,
         // POS-5: kalem bazlı ödeme ve iade

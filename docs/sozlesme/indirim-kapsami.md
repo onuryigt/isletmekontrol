@@ -30,6 +30,10 @@ Panelde İşlem kuralları → İndirim türleri ekranı bu alanları kullanır;
 - Onay bir kez, toplam tutar ve en yüksek oranla istenir. İndirim başka şubeye aitse `400 POS_DISCOUNT_NOT_IN_BRANCH`.
 - Adisyonda indirimin Türkçe adı saklanır; ekran çeviriyi `nameI18n` ile gösterir.
 
+## Adisyondaki indirim hangi tür?
+
+`ticket.discount`, `ticket.discounts[]` ve `ticket.lines[].discount` içinde `discountId`: uygulanan indirim türünün kimliği, elle girilen indirimde `null`. Ad sonradan değişse de kimlik aynı kalır; aynı adlı iki tür böyle ayrılır. Alan hiç yoksa sunucu eskidir. Türün silinmiş olması mümkündür.
+
 ## Kategori oranı ile en çok tutar birlikte
 
 **Yetenek bayrağı:** `GET /pos/ops` ve `GET /pos/terminal/ops` yanıtında kökteki `discountRateCap: true`. Yoksa sunucu ikisini birlikte kabul etmez.
