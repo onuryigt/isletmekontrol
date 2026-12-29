@@ -22,6 +22,7 @@ import DockIcon from '@mui/icons-material/ViewSidebarOutlined';
 import ThumbDownIcon from '@mui/icons-material/ThumbDownOutlined';
 import ThumbUpIcon from '@mui/icons-material/ThumbUpOutlined';
 import {
+  Autocomplete,
   Alert,
   Box,
   Button,
@@ -35,7 +36,6 @@ import {
   DialogTitle,
   IconButton,
   InputAdornment,
-  ListSubheader,
   MenuItem,
   Select,
   Stack,
@@ -92,6 +92,7 @@ import {
   useConversations,
   useRun,
 } from '../../lib/ai';
+import { fold } from '../../lib/fold';
 import { fmtDateTime } from '../../lib/format';
 import { can, isOwner } from '../../lib/permissions';
 import { useBranches } from '../../lib/queries';
@@ -193,7 +194,7 @@ export function AnswerLine({ data }: { data: ChartData }) {
   );
 }
 
-function MessageBubble({ m, turn, superseded, models = [], onPick, onRate, disabled }: { m: AiMessage; /** Kişinin sorusunda son yanıt: süre ve toplam kredi. */ turn?: AiMessage; /** Aynı sorunun daha yeni yanıtı var. */ superseded?: boolean; models?: AiModel[]; disabled: boolean; onPick(key: string, question: string): void; onRate?(id: string, rating: 1 | -1): void }) {
+function MessageBubble({ m, turn, superseded, models = [], onPick, onRate, disabled }: { m: AiMessage; /** Kişinin sorusunda son yanıt: süre ve toplam kredi. */ turn?: AiMessage; /** Aynı sorunun daha yeni yanıtı ya da düzenlenmiş hâli var. */ superseded?: boolean; models?: AiModel[]; disabled: boolean; onPick(key: string, question: string): void; onRate?(id: string, rating: 1 | -1): void }) {
   const linked = m.sources.filter((s) => isPanelSource(s.path));
   const mine = m.role === 'USER';
   const locale = currentLocale();
@@ -217,13 +218,13 @@ function MessageBubble({ m, turn, superseded, models = [], onPick, onRate, disab
           bgcolor: mine ? t.palette.action.hover : 'background.paper',
         })}
       >
-        {superseded && <Typography variant="overline" component="div" color="text.secondary" sx={{ lineHeight: 1.6 }}>{translate('Önceki yanıt')}</Typography>}
+        {superseded && <Typography variant="overline" component="div" color="text.secondary" sx={{ lineHeight: 1.6 }}>{mine ? translate('Önceki soru') : translate('Önceki yanıt')}</Typography>}
         {m.attachmentName && (
           <Typography variant="caption" color="text.secondary" component="div">
             {translate('Eklenen belge:')}{' '}{m.attachmentName}
           </Typography>
         )}
-        <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+        <Typography variant="body2" color={mine && superseded ? 'text.secondary' : undefined} sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
           {mine ? m.content : <AnswerText content={m.content} sources={m.sources} />}
         </Typography>
         {!mine && m.truncated && <Typography variant="caption" component="div" color="warning.dark">{translate('Yanıt uzunluk sınırında kesildi.')}</Typography>}
@@ -329,6 +330,14 @@ function MessageBubble({ m, turn, superseded, models = [], onPick, onRate, disab
     </Box>
   );
 }
+
+type ModelChoice = AiModel | { key: 'auto' };
+const AUTO_MODEL: ModelChoice = { key: 'auto' };
+/** Model ve sağlayıcı adında arar. */
+const findModels = (options: ModelChoice[], { inputValue }: { inputValue: string }) => {
+  const q = fold(inputValue.trim());
+  return q ? options.filter((m) => fold('provider' in m ? `${m.label} ${m.providerLabel}` : translate('Otomatik')).includes(q)) : options;
+};
 
 type AskBody = { text: string; /** Düzenlenen sorunun kimliği. */ editedFrom?: string; tool?: string; conversationId?: string; model?: string; effort?: AiEffort; attachment?: { name: string; text: string } };
 type TopicTab = ConversationTopic | 'ALL' | 'ARCHIVE';
@@ -1051,7 +1060,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                   <MessageBubble
                     models={o.models}
                     turn={m.role === 'USER' ? messages.filter((a) => a.role === 'ASSISTANT' && a.questionId === m.id).at(-1) : undefined}
-                    superseded={m.role === 'ASSISTANT' && !!m.questionId && messages.filter((a) => a.role === 'ASSISTANT' && a.questionId === m.questionId).at(-1) !== m}
+                    superseded={m.role === 'USER' ? messages.some((q) => q.editedFrom === m.id) : !!m.questionId && messages.filter((a) => a.role === 'ASSISTANT' && a.questionId === m.questionId).at(-1) !== m}
                     disabled={disabled || composingInvoice || !!editing}
                     m={{
                       ...m,
@@ -1191,18 +1200,22 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                 <Typography variant="caption" color="text.secondary">
                   {translate('Model')}
                 </Typography>
-                <Select size="small" value={model} onChange={(e) => setModel(e.target.value)} inputProps={{ 'aria-label': translate('Model') }} sx={{ minWidth: 160, maxWidth: '100%' }}>
-                  <MenuItem value="auto">{translate('Otomatik')}</MenuItem>
-                  {modelsByProvider(o.models).flatMap((g) => [
-                    <ListSubheader key={`h-${g.provider}`}>{g.label}</ListSubheader>,
-                    ...g.models.map((m) => (
-                      <MenuItem key={m.key} value={m.key}>
-                        {m.label} · {multiplierLabel(m.creditMultiplier)}
-                        {m.recommended ? translate(' · Önerilen') : ''}
-                      </MenuItem>
-                    )),
-                  ])}
-                </Select>
+                <Autocomplete size="small" disableClearable autoHighlight sx={{ width: 240, maxWidth: '100%' }}
+                  options={[AUTO_MODEL, ...modelsByProvider(o.models).flatMap((g) => g.models)]}
+                  value={o.models.find((m) => m.key === model) ?? AUTO_MODEL}
+                  onChange={(_e, m) => setModel(m.key)}
+                  isOptionEqualToValue={(a, b) => a.key === b.key}
+                  getOptionLabel={(m) => ('provider' in m ? m.label : translate('Otomatik'))}
+                  groupBy={(m) => ('provider' in m ? m.providerLabel : '')}
+                  filterOptions={findModels}
+                  noOptionsText={translate('Model bulunamadı')}
+                  renderOption={({ key: _key, ...props }, m) => (
+                    <li key={m.key} {...props}>
+                      {'provider' in m ? `${m.label} · ${multiplierLabel(m.creditMultiplier)}${m.recommended ? translate(' · Önerilen') : ''}` : translate('Otomatik')}
+                    </li>
+                  )}
+                  renderInput={(params) => <TextField {...params} inputProps={{ ...params.inputProps, 'aria-label': translate('Model') }} />}
+                />
               </Stack>
             )}
             <div ref={endRef} />

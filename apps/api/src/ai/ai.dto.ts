@@ -209,6 +209,16 @@ export class ReportCommentDto {
   @IsOptional() @IsUUID() clientRequestId?: string;
 }
 
+/** Kişinin seçtiği kapanmış ay için öneri. */
+export class MonthlyAdviceDto {
+  /** Yanıtı kaybolan istek aynı kimlikle yinelenir; ikinci sohbet açılmaz, kredi düşmez. */
+  @IsUUID() requestId!: string;
+  @IsUUID() branchId!: string;
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'Ay YYYY-AA biçiminde olmalı.' }) month!: string;
+  /** Yapay zekâ yorumu; kredi harcar. */
+  @IsBoolean() comment!: boolean;
+}
+
 export class RateMessageDto {
   @IsIn([1, -1]) rating!: 1 | -1;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(300) @Storable() note?: string;

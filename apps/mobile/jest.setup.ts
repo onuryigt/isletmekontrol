@@ -1,4 +1,8 @@
 /* Testlerde telefonun yerel modülleri yerine basit sahteleri kullanılır. */
+import { configure } from '@testing-library/react-native';
+
+// Yüklü makinede dosyanın ilk ekranı 1 saniyeyi aşabiliyor; web testleriyle aynı bekleme sınırı.
+configure({ asyncUtilTimeout: process.env.CI === 'true' ? 10_000 : 5_000 });
 
 jest.mock('expo-secure-store', () => {
   const store = new Map<string, string>();

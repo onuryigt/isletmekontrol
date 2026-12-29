@@ -14,5 +14,7 @@ const dict: Record<string, string> = {
   "Bu ay öne çıkan bir sorun görünmüyor.": "Aucun problème notable ce mois-ci.",
   "En çok ciroyu {urun} getirdi: {tutar}.": "{urun} a généré le plus de chiffre d’affaires : {tutar}.",
   "Yapay zekâ yorumu hazırlanamadı; kredi düşülmedi.": "Le commentaire de l’IA n’a pas pu être préparé ; aucun crédit n’a été débité.",
+  "Kapanmış bir ay seçin; en çok iki yıl geriye gidilir.": "Choisissez un mois clôturé ; deux ans en arrière au maximum.",
+  "Bu ayda ve önceki ayda satış yok; öneri hazırlanamadı.": "Aucune vente ce mois-ci ni le mois précédent ; les conseils n’ont pas pu être préparés.",
 };
 export default dict;

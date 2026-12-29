@@ -1,18 +1,20 @@
-import { HttpException, Injectable, Logger } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { BadRequestException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import type { Access } from '../access/access';
 import { AccessService } from '../access/access.service';
-import { PrismaService } from '../db/prisma.service';
+import { PrismaService, type Tx } from '../db/prisma.service';
 import { t, type Lang } from '../i18n/dictionary';
 import { recipientLanguage } from '../i18n/language';
 import { briefBranches } from '../notifications/assistant-brief';
-import { dueMonth, MONTHLY_KIND, nextMonthly } from '../notifications/assistant-monthly';
+import { closedMonths, dueMonth, MONTHLY_KIND, nextMonthly } from '../notifications/assistant-monthly';
 import { NotificationsService } from '../notifications/notifications.service';
 import { wantsInApp } from '../notifications/preferences';
 import { addDays } from '../report-delivery/digest';
 import { reportQuery } from '../report-delivery/scheduled-report';
 import { SalesDepthService } from '../sales/sales-depth.service';
+import type { MonthlyAdviceDto } from './ai.dto';
 import { AiService } from './ai.service';
 import { conversationScope } from './conversation-scope';
 import { monthlyAdvice, type MonthFigures } from './monthly-advice';
@@ -23,14 +25,25 @@ import { commentPrompt } from './report-comment.service';
 const LEASE_MS = 30 * 60_000;
 const RECHECK_MS = 24 * 60 * 60_000;
 
+const titleOf = (lang: Lang, branch: string, from: string) =>
+  t(lang, 'Aylık öneri') + ' · ' + branch + ' · ' + new Intl.DateTimeFormat(lang, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(from));
+
 /** Önceki kişinin yanıtı uzun sürdüyse sonrakinin süresi baştan geçmiş olmasın. */
 function clockFrom(now: Date) {
   const started = Date.now();
   return () => new Date(now.getTime() + Date.now() - started);
 }
 
+/** Yinelenen istek aynı sohbeti bulsun: sohbetin kimliği kişiden ve istekten türetilir. */
+function conversationIdOf(membershipId: string, requestId: string) {
+  const h = createHash('sha256').update(`aylik-oneri:${membershipId}:${requestId}`).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
 @Injectable()
 export class MonthlyAdviceService {
+  /** Hazırlanmakta olan istekler: çift tıklama modele bir kez gider. */
+  private readonly inFlight = new Map<string, Promise<{ conversationId: string }>>();
   private readonly logger = new Logger('MonthlyAdvice');
 
   constructor(
@@ -63,6 +76,40 @@ export class MonthlyAdviceService {
     return sent;
   }
 
+  /** Kişinin seçtiği kapanmış ay: öneri hemen hazırlanır, yeni sohbet olarak yazılır. Bildirim gitmez, aylık gönderim değişmez. */
+  forMonth(access: Access, dto: MonthlyAdviceDto, lang: Lang) {
+    const id = conversationIdOf(access.membershipId, dto.requestId);
+    const waiting = this.inFlight.get(id);
+    if (waiting) return waiting;
+    const work = this.prepareMonth(access, dto, lang, id).finally(() => this.inFlight.delete(id));
+    this.inFlight.set(id, work);
+    return work;
+  }
+
+  private async prepareMonth(access: Access, dto: MonthlyAdviceDto, lang: Lang, id: string) {
+    await this.ai.assertAssistantOn(access);
+    if (!access.has('SALES_VIEW')) throw new ForbiddenException('Satış raporlarını görme yetkiniz yok.');
+    const { known, branch } = await this.db.run(access, async (tx) => ({
+      known: await tx.aiConversation.findFirst({ where: { id, membershipId: access.membershipId }, select: { id: true } }),
+      branch: (await briefBranches(tx, access, dto.branchId))[0],
+    }));
+    if (known) return { conversationId: known.id };
+    if (!branch) throw new NotFoundException('Şube bulunamadı.');
+    const { from, to } = closedMonths(branch, this.ai.now());
+    if (dto.month < from || dto.month > to) throw new BadRequestException('Kapanmış bir ay seçin; en çok iki yıl geriye gidilir.');
+    const [y, m] = dto.month.split('-').map(Number);
+    const month = { from: `${dto.month}-01`, to: new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10) };
+    const reply = await this.write(access, branch, month, lang, dto.comment);
+    if (!reply.content) throw new BadRequestException({ statusCode: 400, code: 'AI_NO_SALES', message: 'Bu ayda ve önceki ayda satış yok; öneri hazırlanamadı.' });
+    try {
+      await this.db.run(access, (tx) => this.saveConversation(tx, access, titleOf(lang, branch.name, month.from), reply, { id, unread: 0 }));
+    } catch (e) {
+      // Başka bir sunucu süreci aynı isteği önce yazdı: o sohbet açılır.
+      if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e;
+    }
+    return { conversationId: id };
+  }
+
   private async prepare(accountId: string, id: string, now: Date): Promise<boolean> {
     const pref = await this.db.run({ accountId }, (tx) => tx.notificationPreference.findUnique({ where: { id }, include: { membership: { select: { userId: true } } } }));
     if (!pref?.assistantMonthlyNextAt || pref.assistantMonthlyNextAt > now) return false;
@@ -82,7 +129,7 @@ export class MonthlyAdviceService {
     if (!claim.count || !work || !access || !branch) return false;
 
     const lang = await this.db.run({ accountId }, (tx) => recipientLanguage(tx, { accountId, membershipId: pref.membershipId }));
-    const title = t(lang, 'Aylık öneri') + ' · ' + branch.name + ' · ' + new Intl.DateTimeFormat(lang, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(month.from));
+    const title = titleOf(lang, branch.name, month.from);
     let reply: Awaited<ReturnType<MonthlyAdviceService['write']>> | null = null;
     try {
       reply = await this.write(access, branch, month, lang, pref.assistantMonthlyComment && !resumed);
@@ -99,22 +146,7 @@ export class MonthlyAdviceService {
       });
       if (!done.count) return false;
       if (reply && !reply.content) return false;
-      let conversationId: string | null = null;
-      if (reply) {
-        const at = this.ai.now();
-        const conv = await tx.aiConversation.create({
-          data: { accountId, membershipId: pref.membershipId, title, topic: 'SALES', lastMessageAt: at, messageCount: 2, creditsUsed: reply.credits, unreadCount: 1, model: reply.model },
-        });
-        conversationId = conv.id;
-        const scope = conversationScope(access);
-        await tx.aiMessage.create({ data: { accountId, conversationId, role: 'USER', content: title, data: { scope }, createdAt: at } });
-        await tx.aiMessage.create({
-          data: {
-            accountId, conversationId, role: 'ASSISTANT', content: reply.content!, model: reply.model, credits: reply.credits, sources: reply.sources,
-            data: { scope, table: reply.table, grounding: 'data', asOf: at.toISOString() }, createdAt: new Date(at.getTime() + 1),
-          },
-        });
-      }
+      const conversationId = reply ? await this.saveConversation(tx, access, title, reply, { unread: 1 }) : null;
       await this.notifications.notify(tx, accountId, {
         kind: MONTHLY_KIND, recipients: [pref.membershipId], branchId: branch.id,
         title: reply ? title : t(lang, 'Aylık öneri hazırlanamadı'),
@@ -124,6 +156,23 @@ export class MonthlyAdviceService {
       });
       return true;
     });
+  }
+
+  private async saveConversation(tx: Tx, access: Access, title: string, reply: Awaited<ReturnType<MonthlyAdviceService['write']>>, o: { id?: string; unread: number }) {
+    const { accountId, membershipId } = access;
+    const at = this.ai.now();
+    const { id: conversationId } = await tx.aiConversation.create({
+      data: { ...(o.id ? { id: o.id } : {}), accountId, membershipId, title, topic: 'SALES', lastMessageAt: at, messageCount: 2, creditsUsed: reply.credits, unreadCount: o.unread, model: reply.model },
+    });
+    const scope = conversationScope(access);
+    await tx.aiMessage.create({ data: { accountId, conversationId, role: 'USER', content: title, data: { scope }, createdAt: at } });
+    await tx.aiMessage.create({
+      data: {
+        accountId, conversationId, role: 'ASSISTANT', content: reply.content!, model: reply.model, credits: reply.credits, sources: reply.sources,
+        data: { scope, table: reply.table, grounding: 'data', asOf: at.toISOString() }, createdAt: new Date(at.getTime() + 1),
+      },
+    });
+    return conversationId;
   }
 
   /** `content` boş: iki ayda da satış yok. */

@@ -48,6 +48,22 @@ describe('POS-6 KDS', () => {
     expect(typeof ok.cursor).toBe('number');
   });
 
+  it('kart alanları ayrı ayrı gizlenir: işletme ayarı bütün ekranlara, cihaz ayarı o ekrana geçer', async () => {
+    const fields = async () => (await state()).cardFields;
+    const open = { waiter: true, channel: true, station: true };
+    expect(await fields()).toEqual(open);
+    const save = (settings: object) => S.admin().put('/pos/settings').send({ businessId: S.A.businessId, settings });
+    await save({ kdsShowWaiter: 'hayır' }).expect(400);
+    await save({ kdsShowWaiter: false, kdsShowStation: false }).expect(200);
+    expect(await fields()).toEqual({ waiter: false, channel: true, station: false });
+    const device = (settings: object | null) => S.admin().patch(`/pos/terminals/${S.kdsT.id}`).send({ settings }).expect(200);
+    await device({ kdsShowStation: true, kdsShowChannel: false });
+    expect(await fields()).toEqual({ waiter: false, channel: false, station: true });
+    await device({});
+    await save({ kdsShowWaiter: true, kdsShowStation: true }).expect(200);
+    expect(await fields()).toEqual(open);
+  });
+
   it('iki ekran aynı kalemi aynı anda "hazır" yapar: tek geçiş; eski sürümle farklı hedef 409 + güncel kalem', async () => {
     const t = await S.ticket(S.W(), [id.kebap]);
     const [item] = await kitchenItems(db, t.id);

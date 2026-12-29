@@ -3,6 +3,7 @@ const sozluk: Record<string, string> = {
   "Bu cihaz başka kasaya bağlı. O kasada yalnız yönetici işlem yapabilir.": "Это устройство привязано к другой кассе. С той кассой может работать только руководитель.",
   "Bu kasa zaten açık.": "Эта касса уже открыта.",
   "Paranın gideceği kasa aynı iş gününde açık olmalı.": "Касса, в которую передаются деньги, должна быть открыта в тот же рабочий день.",
+  "Paranın gideceği kasa bu arada kapanıp yeniden açıldı. Bu işlem kaydedilmedi. Kasa ekranını yenileyip yeniden girin.": "Касса, в которую передаются деньги, за это время была закрыта и открыта снова. Операция не сохранена. Обновите экран кассы и введите её ещё раз.",
   "Başka bir kasa seçin.": "Выберите другую кассу.",
   "Kasa bu şubede bulunamadı.": "Касса не найдена в этом филиале.",
   "Cihazın kasası açık. Önce kasayı kapatın.": "Касса этого устройства открыта. Сначала закройте кассу.",

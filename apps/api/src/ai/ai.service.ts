@@ -1093,6 +1093,11 @@ export class AiService {
   // -------------------------------------------------------------------------
 
   /** "Neden bu öneri": kural tabanlı önerinin yapay zekâyla açıklaması (kredi harcar). */
+  async assertAssistantOn(access: Access) {
+    const settings = await this.db.run(access, (tx) => loadAiSettings(tx, access.accountId));
+    if (!settings.assistantEnabled) throw featureOff('Asistan yapay zekâ ayarlarında kapalı.');
+  }
+
   async assertCommentable(access: Access) {
     const settings = await this.db.run(access, (tx) => loadAiSettings(tx, access.accountId));
     if (!settings.assistantEnabled || !settings.freeTextEnabled) throw featureOff('Asistan yapay zekâ ayarlarında kapalı.');
