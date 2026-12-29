@@ -112,15 +112,23 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
   useEffect(() => {
     if (offline) interruptions.current++;
   }, [offline]);
-  // Bağlantı geri geldiğinde ilk yeni plan gelene kadar eski görünümü genişletme.
+  // Kısa kesintide yoklama yapılmadan bağlantı dönebilir. Yeni plan
+  // doğrulanıncaya kadar bellekteki plan da kayıtlı yetkiyle gösterilir.
+  const checkMemory = saved?.viewer === viewer && (!saved.access || saved.interrupted === true);
   useEffect(() => {
-    if (offline) setSaved(last => last && !last.interrupted ? { ...last, interrupted: true } : last);
-  }, [offline, saved?.value]);
-  const cachedPlan = offline || !!saved?.interrupted || !!saved?.access;
+    if (!offline || !rt || !checkMemory) return;
+    const interruption = interruptions.current;
+    setSaved(cur => cur?.viewer === viewer ? { ...cur, access: 'denied', interrupted: true } : cur);
+    void rt.snapshots.cachedAccess(rt.terminalId, membershipId ?? '').then(access => {
+      if (interruption !== interruptions.current) return;
+      setSaved(cur => cur?.viewer === viewer && cur.interrupted ? { ...cur, access } : cur);
+    }, () => { /* Okunamayan yetki kapalı kalır. */ });
+  }, [offline, rt, viewer, membershipId, checkMemory]);
+  const cachedPlan = offline || !!saved?.access;
   const { areaIds, startAreaId, version } = scope ?? {};
   const floor = useMemo(() => {
     if (saved?.viewer !== viewer) return null;
-    const plan = saved.access ? cachedFloor(saved.value, membershipId ?? '', saved.access, true) : saved.value;
+    const plan = cachedPlan ? cachedFloor(saved.value, membershipId ?? '', saved.access ?? 'denied', true) : saved.value;
     // Ayar ve plan ayrı çağrılardan gelir. Kesintide eski planı yeni seçimle
     // kesiştir. Aynı sürümde arşivlenen bölümlerin yerini sunucu belirler.
     if (!cachedPlan || !areaIds?.length || (version && version === plan.settingsVersion)) return plan;
@@ -172,7 +180,7 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
           const access = await rt.snapshots.cachedAccess(rt.terminalId, membershipId ?? '');
           const snap = await rt.snapshots.load('floor');
           setSaved(cur => {
-            if (cur?.viewer === viewer && (!cur.fromDisk || !snap)) return { ...cur, access };
+            if (cur?.viewer === viewer && (!cur.fromDisk || !snap)) return { ...cur, access, interrupted: false };
             // Eski günün kapanışını diskten taşıma.
             return snap ? { viewer, access, fromDisk: true, value: { ...snap, dayClosed: undefined } } : null;
           });
@@ -220,5 +228,5 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
   }, [enabled, live.status, refresh, floor?.dayClosed]);
 
   const now = useCallback(() => clockRef.current(), []);
-  return { floor, cached: saved?.viewer === viewer && !!saved.access, dayStatusStale, error, loading: loading && !floor, now, refresh };
+  return { floor, cached: saved?.viewer === viewer && cachedPlan, dayStatusStale, error, loading: loading && !floor, now, refresh };
 }
