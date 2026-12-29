@@ -19,7 +19,12 @@ it.each(['ONLINE', 'OTHER'] as const)('%s işlemi kasiyeri kart cihazında tekra
   const message = screen.getByRole('alert');
   expect(message).not.toHaveTextContent(/Kart cihazından çekin|Çekilecek/);
   expect(message).toHaveTextContent('₺120,00');
-  expect(message).toHaveTextContent('ödemeyi doğrulayın');
+  if (kind === 'ONLINE') {
+    expect(message).toHaveTextContent('ödemeyi doğrulayın. Tekrar tahsil etmeyin.');
+  } else {
+    expect(message).toHaveTextContent('Kasa bu tutarı kendisi almaz. ₺120,00 alındıysa kaydedin.');
+    expect(message).not.toHaveTextContent('Tekrar tahsil etmeyin');
+  }
   expect(save).not.toHaveBeenCalled();
 });
 

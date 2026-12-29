@@ -425,6 +425,8 @@ export function PaymentDialog({
                     ? t('Bağlı ödeme cihazı yok. Bu kasa karttan para çekmez. Ayrı cihazda {amount} tutarı onaylandıysa işlemi kaydedin.', 'No terminal connected. This till does not charge the card. Save only if the device approved {amount}.').replace('{amount}', fmtMoney(need, currency))
                     : terminal
                     ? t('Çekilecek: {amount}. Tutar terminale gönderilir; müşteri kartını cihaza okutur.', 'The terminal will receive {amount}. Ask the customer to present their card.').replace('{amount}', fmtMoney(need, currency) + (tip ? ' (' + fmtMoney(due, currency) + ' + ' + t('bahşiş', 'Tip') + ' ' + fmtMoney(tip, currency) + ')' : ''))
+                    : method.kind === 'OTHER'
+                    ? t('Kasa bu tutarı kendisi almaz. {amount} alındıysa kaydedin.', 'This till does not collect payment. Record only after receiving {amount}.').replace('{amount}', fmtMoney(need, currency))
                     : t('{amount} tutarındaki ödemeyi doğrulayın. Tekrar tahsil etmeyin.', 'Verify the {amount} payment before recording it. Do not charge again.').replace('{amount}', fmtMoney(need, currency))}
               </Alert>
             )}
