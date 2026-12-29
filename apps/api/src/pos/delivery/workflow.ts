@@ -72,6 +72,12 @@ export function timing(d: { createdAt: Date; promisedAt: Date | null; status: st
   const late = !!d.promisedAt && now > d.promisedAt && !['DONE', 'CANCELLED'].includes(group);
   return { group, scheduled, age, late, urgent: group === 'PENDING' && !scheduled && age >= threshold };
 }
+/** Hazır paketin işletmenin kendi kuryesini beklediği dakika. Kurye beklemiyorsa `null`. */
+export function courierWait(d: Pick<State, 'status' | 'courier' | 'shiftId' | 'timeline'>, now: Date): number | null {
+  if (d.status !== 'READY' || d.courier !== 'OWN' || d.shiftId || !Array.isArray(d.timeline)) return null;
+  const ready = [...d.timeline].reverse().find(step => !!step && typeof step === 'object' && !Array.isArray(step) && step.action === 'prepared') as { at?: string } | undefined;
+  return ready?.at ? Math.max(0, Math.floor((+now - Date.parse(ready.at)) / 60000)) : null;
+}
 export function kitchenTime(promised: Date | null, minutes: number, now: Date) {
   return new Date(Math.max(+now, Number(promised) - minutes * 60000));
 }

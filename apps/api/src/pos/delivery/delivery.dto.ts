@@ -158,6 +158,8 @@ export class BranchDto {
   @IsInt() @Min(1) @Max(3650) retention!: number;
   /** Kuryenin üstünde aynı anda en çok paket; 0: sınır yok. Gönderilmezse kayıtlı değer kalır. */
   @IsOptional() @IsInt() @Min(0) @Max(100) courierLimit?: number;
+  /** Hazır paket bu kadar dakika kuryesiz kalırsa uyarılır; 0: kapalı. Gönderilmezse kayıtlı değer kalır. */
+  @IsOptional() @IsInt() @Min(0) @Max(180) courierMinutes?: number;
   @IsArray() @ArrayMaxSize(300) @IsUUID('all', { each: true }) couriers!: string[];
 }
 export class PriceDto {

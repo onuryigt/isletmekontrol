@@ -1,6 +1,7 @@
 /**
  * Şube kopyalama: var olan şubenin masa planı, kendi istasyonları, şube
- * fiyatları ve seçilen ekibi yeni şubeye tek işlemde taşınır. Kaynak şubeye
+ * fiyatları, istenirse ayarları (`branch-copy-settings`) ve seçilen ekibi yeni
+ * şubeye tek işlemde taşınır. Kaynak şubeye
  * yazılmaz; ortada hata olursa hiçbir satır kalmaz.
  *
  * İşletme geneli kayıtlar (terminal profilleri, şubesiz istasyonlar, menü)
@@ -30,7 +31,8 @@ import { runPinTx } from '../pos/pin-queue';
 import { applyDuePrices } from '../pos/price-schedule';
 import { actorName } from '../stock/stock-common';
 import { shorten } from '../common/shorten';
-import { COPY_PARTS, type CopyBranchDto, type CopyPart } from './dto';
+import { copyDelivery, copyHours, copyReceipts, settingCounts } from './branch-copy-settings';
+import { type CopyBranchDto, type CopyPart, DEFAULT_COPY_PARTS } from './dto';
 
 /** Kişinin yeni şubeye bağlanmama nedeni ve ekranda gösterilecek açıklaması. */
 const SKIP_REASONS = {
@@ -100,9 +102,10 @@ export class BranchCopyService {
           })).filter((m) => seesMember(access, m))
         : [];
       const grants = await this.extraGrants(tx, team.map((m) => m.id));
+      const settings = await settingCounts(tx, source);
       return {
         source: { id: source.id, name: source.name, businessId: source.businessId },
-        copies: { areas: areas.length, tables, stations, prices, channelPrices, ...(optionPrices ? { optionPrices } : {}), ...(priceLists ? { priceLists } : {}) },
+        copies: { areas: areas.length, tables, stations, prices, channelPrices, ...(optionPrices ? { optionPrices } : {}), ...(priceLists ? { priceLists } : {}), ...settings },
         shared,
         /** İleri tarihli şube fiyatları taşınmaz: fiyat versiyonu yalnız kendi şubesinde geri alınabilir. */
         scheduledPrices,
@@ -118,7 +121,7 @@ export class BranchCopyService {
 
   async copy(access: Access, sourceId: string, dto: CopyBranchDto) {
     const lang = await requestLanguage();
-    const parts = new Set<CopyPart>(dto.parts ?? COPY_PARTS);
+    const parts = new Set<CopyPart>(dto.parts ?? DEFAULT_COPY_PARTS);
     const memberIds = [...new Set((dto.memberIds ?? []).map((id) => id.toLowerCase()))].sort();
     const work = async (tx: Tx) => {
       // Kilit sırası: PIN → paket → kişiler → hesap. Kaynak şube beklemeden sonra okunur.
@@ -127,7 +130,7 @@ export class BranchCopyService {
       if (source.archivedAt) throw new ConflictException({ statusCode: 409, code: 'BRANCH_ARCHIVED', message: tmsg('Arşivdeki şube kopyalanamaz. Önce şubeyi geri alın.') });
       const allowed = this.allowedParts(access, source);
       if ([...parts].some((p) => !allowed[p])) {
-        throw new ForbiddenException({ statusCode: 403, code: 'BRANCH_COPY_FORBIDDEN', message: tmsg('Masa planı, istasyon ve fiyatları taşımak için iki şubede de satış ekranı yönetme yetkisi gerekir.') });
+        throw new ForbiddenException({ statusCode: 403, code: 'BRANCH_COPY_FORBIDDEN', message: parts.has('HOURS') && !allowed.HOURS ? tmsg('Çalışma saatlerini taşımak için iki şubeyi de düzenleme yetkisi gerekir.') : tmsg('Masa planı, istasyon ve fiyatları taşımak için iki şubede de satış ekranı yönetme yetkisi gerekir.') });
       }
       // Kilit sırası: önce kişiler, sonra hesap (şube sınırı). Kişi düzenleyen istek kişiyi kilitleyip
       // işlem kaydı yazarken hesabı bekler; ters sıra iki isteği birbirine kilitlerdi.
@@ -151,11 +154,16 @@ export class BranchCopyService {
       });
       const by = await actorName(tx, access);
       const floor = parts.has('FLOOR') ? await this.copyFloor(tx, source, branch, by) : { areas: 0, tables: 0, areaIds: new Map<string, string>() };
-      const kitchen = parts.has('STATIONS') ? await this.copyStations(tx, source, branch, by) : { stations: [], routes: 0 };
+      const kitchen = parts.has('STATIONS') ? await this.copyStations(tx, source, branch, by) : { stations: [], routes: 0, ids: new Map<string, string>() };
       const { areaIds, ...floorCounts } = floor;
       const prices = parts.has('PRICES') ? await this.copyPrices(tx, source, branch, by, areaIds) : { prices: 0, channelPrices: 0 };
+      const settings = {
+        ...(parts.has('HOURS') ? await copyHours(tx, access, source, branch) : {}),
+        ...(parts.has('RECEIPTS') ? await copyReceipts(tx, source, branch, by, kitchen.ids) : {}),
+        ...(parts.has('DELIVERY') ? await copyDelivery(tx, source, branch) : {}),
+      };
       const team = await this.copyTeam(tx, access, source, branch, members, memberIds, change);
-      const copied = { ...floorCounts, stations: kitchen.stations.length, routes: kitchen.routes, ...prices };
+      const copied = { ...floorCounts, stations: kitchen.stations.length, routes: kitchen.routes, ...prices, ...settings };
       await audit(tx, access, {
         action: 'branch.copied', entityType: 'Branch', entityId: branch.id,
         meta: { name: branch.name, sourceId: source.id, source: source.name, ...copied, members: team.added.length, skipped: team.skipped.length },
@@ -186,10 +194,12 @@ export class BranchCopyService {
     return b;
   }
 
-  /** İstasyon yönlendirmesi işletme genelidir, bu yüzden işletme yetkisi ister (istasyon ekranıyla aynı). */
+  /** İstasyon yönlendirmesi ve fiş tasarımı işletme genelinde yönetilir, bu yüzden işletme yetkisi ister (istasyon ekranıyla aynı). */
   private allowedParts(access: Access, source: Source): Record<CopyPart, boolean> {
     const both = access.coversBranch(PERM, source) && access.coversBranch(PERM, this.target(source));
-    return { FLOOR: both, PRICES: both, STATIONS: both && access.coversBusiness(PERM, source.businessId) };
+    const business = both && access.coversBusiness(PERM, source.businessId);
+    const hours = access.coversBranch('BRANCH_UPDATE', source) && access.coversBranch('BRANCH_UPDATE', this.target(source));
+    return { FLOOR: both, PRICES: both, STATIONS: business, HOURS: hours, RECEIPTS: business, DELIVERY: both };
   }
 
   private async shared(tx: Tx, businessId: string) {
@@ -237,7 +247,7 @@ export class BranchCopyService {
    */
   private async copyStations(tx: Tx, source: Source, branch: Source, by: string | null) {
     const stations = await tx.posStation.findMany({ where: { branchId: source.id, archivedAt: null }, orderBy: LISTED });
-    if (!stations.length) return { stations: [], routes: 0 };
+    if (!stations.length) return { stations: [], routes: 0, ids: new Map<string, string>() };
     const nth = createdInOrder();
     const taken = new Set((await tx.posStation.findMany({ where: { businessId: source.businessId, archivedAt: null }, select: { name: true } })).map((s) => key(s.name)));
     const plan = stations.map((s) => {
@@ -256,7 +266,7 @@ export class BranchCopyService {
     await tx.posStationRoute.createMany({
       data: routes.map((r) => ({ accountId: r.accountId, businessId: r.businessId, stationId: newId.get(r.stationId!)!, menuItemId: r.menuItemId, menuCategoryId: r.menuCategoryId })),
     });
-    return { stations: plan.map((p) => ({ from: p.s.name, id: p.id, name: p.name })), routes: routes.length };
+    return { stations: plan.map((p) => ({ from: p.s.name, id: p.id, name: p.name })), routes: routes.length, ids: newId };
   }
 
   /** Şubenin ürün fiyatı, satışa kapalılığı, personel puanı, kanal ve seçenek fiyatları, ürün sırası, fiyat listesi bağları; binlerce satır tek komutta. */

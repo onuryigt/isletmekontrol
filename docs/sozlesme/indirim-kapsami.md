@@ -30,6 +30,18 @@ Panelde İşlem kuralları → İndirim türleri ekranı bu alanları kullanır;
 - Onay bir kez, toplam tutar ve en yüksek oranla istenir. İndirim başka şubeye aitse `400 POS_DISCOUNT_NOT_IN_BRANCH`.
 - Adisyonda indirimin Türkçe adı saklanır; ekran çeviriyi `nameI18n` ile gösterir.
 
+## Kişiye bağlı ve referans isteyen indirim
+
+**Yetenek bayrağı:** `discounts[].staffRequired` alanının varlığı (`GET /pos/ops` ve `GET /pos/terminal/ops`).
+
+- **Tanım ekranı:** `staffRequired` ve `referenceRequired` (açık/kapalı). Gönderilmezse kayıttaki değer korunur.
+- **Kişi listesi:** `GET /pos/terminal/discount-staff` → `{ staff: [{ membershipId, name }] }`. Bu şubede çalışan etkin kişiler; kasa PIN'i olmayan da gelir. Yalnız indirim kişi istediğinde çağırın.
+- **Uygulama:** `DISCOUNT` komutuna `discountStaffId` ve `discountReference` (1–60 karakter) eklenir. Kalem, toplu ve adisyon indiriminde aynıdır.
+- **Hatalar:** `422 DISCOUNT_STAFF_REQUIRED`, `422 DISCOUNT_REFERENCE_REQUIRED`, `400 DISCOUNT_STAFF_INVALID`. Tanımsız (elle) indirimde bu alanlar `400 POS_COMMAND_INVALID` alır.
+- Zorunlu olmayan indirimde de gönderilebilir, saklanır.
+- **İşlem kaydı:** `GET /pos/ops/log` → `events[].staffName` ve `events[].reference`; yoksa `null`.
+- Eski satış ekranı zorunlu indirimde hata iletisini gösterir ama kişi soramaz. Tanım ekranı, satış ekranıyla aynı sürümde ya da sonra çıkmalıdır.
+
 ## Yayın
 
 Geçiş yalnız boş değerli sütun ekler. Eski sürüme dönülürse kategori oranı ve şube seçimi uygulanmaz: indirim bütün şubelerde görünür ve genel oranı kullanır. Dönmeden önce bu indirimler pasife alınmalıdır.

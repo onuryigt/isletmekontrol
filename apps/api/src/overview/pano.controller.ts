@@ -30,6 +30,12 @@ export class PanoQueryDto {
   @IsOptional() @IsUUID() branchId?: string;
 }
 
+export class PeriodQueryDto extends PanoQueryDto {
+  /** Şube karşılaştırmasında aynı kaldı sayılacak en büyük değişim, yüzde. */
+  @IsOptional() @Type(() => Number) @IsInt({ message: 'Eşik 0 ile 50 arasında tam sayı olmalı.' })
+  @Min(0, { message: 'Eşik 0 ile 50 arasında tam sayı olmalı.' }) @Max(50, { message: 'Eşik 0 ile 50 arasında tam sayı olmalı.' }) flatPct?: number;
+}
+
 export class FreshnessQueryDto extends PanoQueryDto {
   /** Virgülle ayrılmış şubeler: ekranda görünenlerin satırı, 50 satır sınırına takılmadan. */
   @IsOptional() @Transform(({ value }) => (typeof value === 'string' ? value.split(',').filter(Boolean) : value))
@@ -110,7 +116,7 @@ export class PanoController {
 
   @Get('period')
   @RequirePermission('PANO_VIEW')
-  period(@CurrentAccess() access: Access, @Query() q: PanoQueryDto) {
+  period(@CurrentAccess() access: Access, @Query() q: PeriodQueryDto) {
     return this.pano.period(access, q);
   }
 

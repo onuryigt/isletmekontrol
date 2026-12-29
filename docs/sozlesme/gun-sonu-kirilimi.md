@@ -78,6 +78,8 @@ Aralıkta paket satışı varsa her platform ayrı sütundur: anahtar `platform_
 
 Masa raporlarında ekrandaki 366 gün sınırı 731 yapılmalıdır. Yıllık kanal raporunda hakediş, ay ay alınan raporların toplamıdır; dönemi seçilen aralığı aşan kayıt katılmaz ve notta sayılır (ay sınırını aşan bir kayıt yılda sayılır, tek ayda sayılmaz).
 
+**Masa geçmişinde bütün zamanlar:** `GET /sales-reports/table-history?table=<anahtar>&branchId=<şube>&allTime=yes` seçilen masanın ilk adisyonundan bugüne kadar her şeyi, sayfa sayfa verir (`limit`, `offset`; toplam `count`). `from` ve `to` yok sayılır; açılan aralık `range` içindedir. Masa seçilmezse `400`, "Bütün zamanlar için bir masa seçin." Dosyada da geçerlidir. `GET /sales-reports` listesinde `table-history` satırında `allTime: true` varsa seçeneği gösterin; yoksa sunucu eskidir ve alanı `400` ile reddeder.
+
 ## Hatalar
 
 | Durum | Yanıt |

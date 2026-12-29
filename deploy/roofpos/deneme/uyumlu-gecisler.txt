@@ -125,3 +125,5 @@
 20270301282500_wifi_izni 1cc7ab7507bd4f6157ecb3d9decfb7ad378fe0ba382bc41100aac6787acc79fe
 # Üç yeni izin yalnız eklenir; eski sürüm tanımadığı izinleri okumaz.
 20270301282600_duyuru_izinleri 258b2c0583c7190c7ba257b9fe31d1498851ebe9192ee3171313209191252b22
+# İndirim tanımına iki kapalı seçenek eklenir; eski sürüm tanımadığı alanları okumaz.
+20270301282700_indirim_personel_referans 190a163a03794a2d624b5cdfc1aa591ffce83d453ce3f3a1979d156dc221d323

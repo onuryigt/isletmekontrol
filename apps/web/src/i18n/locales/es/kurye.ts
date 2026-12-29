@@ -3,6 +3,8 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Kurye bekleme uyarısı (dk, 0: kapalı)': 'Aviso de espera de repartidor (min, 0: desactivado)',
+  'Kurye bekliyor · {n} dk': 'Esperando repartidor · {n} min',
   '{active} aktif · bugün {daily} paket': '{active} en curso · {daily} entregas hoy',
   '{ad} bölgesi kaydedildi.': 'Se ha guardado la zona {ad}.',
   '{ad} bölgesi silindi.': 'Se ha eliminado la zona {ad}.',

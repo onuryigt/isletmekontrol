@@ -31,3 +31,7 @@ Sunucu hazır; ekran yapılacak (panelde oturum ayrıntısı, telefonda Eğitiml
 | (kodsuz) | 400 | Puan aralık dışı; `present: false` ile puan ya da `present: true` ile `absent` gönderildi |
 | (kodsuz) | 403 / 404 | Yetki yok / oturum başka şubenin ya da hesabın |
 | (kodsuz) | 409 | Oturum iptal edildi ya da (yoklamada) bitti; kontenjan dolu |
+
+## Oturum listesinde arama
+
+`GET /training-sessions?q=<yazı>` (en çok 100 karakter): oturum, eğitmen, yer, kurs ve katılımcı adında arar; büyük küçük harf ve Türkçe harf ayrımı yoktur. Öteki süzgeçlerle birlikte kullanılır. Kişi göremediği katılımcıyı adından bulamaz. Eski sunucu `q` alanını `400` ile reddeder: bu durumda ekrandaki listede aramayı sürdürün.

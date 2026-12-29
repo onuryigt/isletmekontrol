@@ -49,6 +49,11 @@ export interface PanoQuery {
   branchId?: string;
 }
 
+export interface PeriodQuery extends PanoQuery {
+  /** Şube karşılaştırmasında aynı kaldı sayılacak en büyük değişim, yüzde. */
+  flatPct?: number;
+}
+
 interface PBranch {
   id: string;
   name: string;
@@ -111,7 +116,7 @@ export class PanoService {
     return { start, end };
   }
 
-  async period(access: Access, q: PanoQuery, now = new Date()) {
+  async period(access: Access, q: PeriodQuery, now = new Date()) {
     const canSales = access.has('SALES_VIEW');
     const canPay = access.has('PAYROLL_VIEW');
     if (!canSales && !canPay) throw new ForbiddenException('Satış ya da personel maliyeti görme yetkiniz yok.');
@@ -133,7 +138,7 @@ export class PanoService {
         : { ...NO_SALES_MONEY, ...info };
       const sales = mixed ? null : (read?.figures ?? null);
       const paid = payBranches ? await this.labor(tx, payBranches, r.of, now, sales, info.currency) : null;
-      const trend = salesBranches && !mixed ? await this.trend(tx, salesBranches, now, timeZone, r.today, info) : null;
+      const trend = salesBranches && !mixed ? await this.trend(tx, salesBranches, now, timeZone, r.today, info, q.flatPct) : null;
       return {
         period: p,
         timeZone,
@@ -347,7 +352,7 @@ export class PanoService {
    * Son 8 hafta (bu hafta dahil) haftalık net ciro, özet cümlesi ve şube
    * hareketleri. Okunan haftaların hepsi kartın para biriminde değilse null.
    */
-  private async trend(tx: Tx, branches: PBranch[], now: Date, timeZone: string, today: string, info: CurrencyInfo) {
+  private async trend(tx: Tx, branches: PBranch[], now: Date, timeZone: string, today: string, info: CurrencyInfo, flatPct = 0) {
     const thisMonday = mondayOf(today);
     const weeks = Array.from({ length: TREND_WEEKS + 1 }, (_, i) => addDays(thisMonday, -7 * (TREND_WEEKS - i)));
     const values: Prisma.Sql[] = [];
@@ -389,6 +394,7 @@ export class PanoService {
         return { id: b.id, name: b.name, businessName: b.businessName, net: Math.round(last.net), previousNet: Math.round(previous.net), salesDays: last.salesDays, previousSalesDays: previous.salesDays };
       }),
       thisMonday,
+      flatPct,
     );
     const brief = (m?: { id: string; name: string; changePct: number }) => (m ? { id: m.id, name: m.name, changePct: m.changePct } : null);
     const up = brief(movers?.rising[0]);

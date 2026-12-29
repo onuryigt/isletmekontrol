@@ -667,3 +667,81 @@ it('bölge denetimi: düzenlenen adrese yalnız etkin bölgenin mahallesi gönde
   fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
   await waitFor(() => expect(post).toHaveBeenCalledWith('/customer', expect.objectContaining({ addressId: 'a', neighborhood: 'Çınar' })));
 });
+
+it('kurye bekleme süresi ilk kurulumda kapalıdır, yalnız kendi kuryesinde 0–180 dakika kaydedilir', () => {
+  const branch = { ...board.branch, couriers: [], minimum: 0, alertMinutes: 10, retention: 90 };
+  const save = vi.fn();
+  const content = (extra: object) => <BranchSettings p={{ ...board, branch: { ...branch, ...extra } } as unknown as Panel} save={save} />;
+  const view = render(content({ courierMinutes: 0 }));
+  const input = screen.getByLabelText(/Kurye bekleme uyarısı/);
+  expect(input).toHaveValue(0);
+  const submit = () => fireEvent.click(screen.getByRole('button', { name: 'Şube kurallarını kaydet' }));
+  for (const value of ['-1', '181', '2.5', '']) {
+    fireEvent.change(input, { target: { value } });
+    submit();
+    expect(save).not.toHaveBeenCalled();
+  }
+  for (const value of [180, 6, 0]) {
+    fireEvent.change(input, { target: { value: String(value) } });
+    submit();
+    expect(save).toHaveBeenLastCalledWith('/settings', expect.objectContaining({ courierMinutes: value }));
+  }
+  fireEvent.click(screen.getByLabelText('Kendi kuryeme ata'));
+  expect(screen.queryByLabelText(/Kurye bekleme uyarısı/)).toBeNull();
+  submit();
+  expect(save.mock.calls[3][1]).not.toHaveProperty('courierMinutes');
+  fireEvent.click(screen.getByLabelText('Kendi kuryeme ata'));
+  view.rerender(content({}));
+  expect(screen.queryByLabelText(/Kurye bekleme uyarısı/)).toBeNull();
+  submit();
+  expect(save.mock.calls[4][1]).not.toHaveProperty('courierMinutes');
+});
+
+it('kurye bekleme süresi sipariş yaşından ayrıdır, acil siparişte bir kez yeni uyarı verir', async () => {
+  const tone = { frequency: { value: 0 }, connect: (x: unknown) => x, start: vi.fn(), stop: vi.fn() };
+  const audio = vi.fn(function () { return { currentTime: 0, destination: {}, createOscillator: () => tone,
+    createGain: () => ({ gain: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() }, connect: vi.fn() }), close: vi.fn() }; });
+  vi.stubGlobal('AudioContext', audio);
+  try {
+    const ready = { ...row, courier: 'OWN', status: 'READY', nextActions: ['call'] };
+    const data = { ...board, urgent: ['d'], courierLate: [] as string[], orders: [{ ...ready, courierWait: 4, courierLate: false }] };
+    const { api, post, get } = setup(undefined, data);
+    render(<DeliveryScreen {...props} api={api} />);
+    await screen.findByText(/Acil · 11 dk/);
+    expect(audio).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Kurye bekliyor/)).toBeNull();
+    const read = get.getMockImplementation()!;
+    const refresh = async (tab: RegExp, wait: number, late: boolean) => {
+      get.mockImplementation(async (path: string) => path === '/inbox' ? read(path) : {
+        ...data, courierLate: late ? ['d'] : [], orders: [{ ...ready, courierLate: late, courierWait: late ? wait : null, age: wait + 10 }],
+      });
+      fireEvent.click(screen.getByRole('button', { name: tab }));
+      await screen.findByText('Acil · ' + (wait + 10) + ' dk', { exact: false });
+    };
+    await refresh(/^Bekleyen · 26/, 6, true);
+    expect(screen.getByText('Kurye bekliyor · 6 dk')).toBeVisible();
+    expect(audio).toHaveBeenCalledTimes(2);
+    await refresh(/^Tümü · 26/, 7, true);
+    expect(screen.getByText('Kurye bekliyor · 7 dk')).toBeVisible();
+    expect(audio).toHaveBeenCalledTimes(2);
+    await refresh(/^Bekleyen · 26/, 8, false);
+    expect(screen.queryByText(/Kurye bekliyor/)).toBeNull();
+    expect(audio).toHaveBeenCalledTimes(2);
+    expect(post.mock.calls.some(([path]) => path === '/orders/d')).toBe(false);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it.each([true, false])('ses aygıtı açılamasa da paket panosu kullanılabilir, platform iptali %s', async remoteCancelled => {
+  const audio = vi.fn(function () { throw new Error('Ses aygıtı kapalı'); });
+  vi.stubGlobal('AudioContext', audio);
+  try {
+    const { api, post } = setup(undefined, { ...board, courierLate: ['d'], orders: [
+      { ...row, courier: 'OWN', status: 'READY', urgent: false, courierWait: 6, courierLate: true, remoteCancelled },
+    ] });
+    render(<DeliveryScreen {...props} api={api} />);
+    expect(await screen.findByText(remoteCancelled ? 'Platform iptali · Hazırlamayın' : 'Kurye bekliyor · 6 dk')).toBeVisible();
+    expect(audio).toHaveBeenCalledTimes(remoteCancelled ? 0 : 1);
+    if (remoteCancelled) expect(screen.queryByText(/Kurye bekliyor/)).toBeNull();
+    expect(post.mock.calls.map(([path]) => path)).toEqual(['/push']);
+  } finally { vi.unstubAllGlobals(); }
+});

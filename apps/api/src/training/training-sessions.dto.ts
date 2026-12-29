@@ -37,6 +37,8 @@ export class SessionListQueryDto {
   @IsOptional() @IsIn(SESSION_STATUSES) status?: (typeof SESSION_STATUSES)[number];
   @IsOptional() @IsUUID() branchId?: string;
   @IsOptional() @IsUUID() courseId?: string;
+  /** Oturum, eğitmen, yer, kurs ya da katılımcı adı. */
+  @IsOptional() @IsString() @MaxLength(100) q?: string;
 }
 
 export class InviteDto {

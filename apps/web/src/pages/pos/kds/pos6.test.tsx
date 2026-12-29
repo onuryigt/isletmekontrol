@@ -709,3 +709,39 @@ it('mutfak yenilenemediğinde eski toplamı gizler, yeniden bağlandığında ip
   expect(screen.getByText('Görünen kartlarda hazırlanacak ürün · 0')).toBeVisible();
   expect(post).not.toHaveBeenCalled();
 });
+
+it.each(['geç başarı', 'geç hata'])('ikinci ekranda eski ayar yanıtı yeni gizlilik seçimini değiştirmez · %s', async result => {
+  const sent = vi.fn();
+  vi.stubGlobal('BroadcastChannel', class { postMessage = sent; close = vi.fn(); });
+  vi.spyOn(window, 'open').mockReturnValue(null);
+  const background = { showTicket: true, slides: [], business: { name: 'Kafe' }, wifi: [] };
+  let finish!: () => void;
+  const slow = new Promise<void>(resolve => { finish = resolve; });
+  const local = vi.fn().mockImplementationOnce(async () => {
+    await slow;
+    if (result === 'geç hata') throw new Error('Bağlantı koptu');
+    return background;
+  }).mockResolvedValue({ ...background, showTicket: false });
+  const api = {
+    kitchenGet: async (path: string) => path === 'customer-display/local' ? local() : {},
+    kitchenPost: async () => ({}), streamHeaders: () => ({}),
+  } as unknown as PosApi;
+  const ticket = { id: 't', number: 7, lines: [] } as unknown as Ticket;
+  function Sale() {
+    useKitchenTicket(api, ticket, false, null);
+    return <button onClick={useStationEvents().second}>İkinci pencere</button>;
+  }
+  render(<KitchenEvents api={api} settings={{} as PosSettingsValues}><Sale /></KitchenEvents>);
+  fireEvent.click(screen.getByText('İkinci pencere'));
+  await tick(16_100);
+  expect(local).toHaveBeenCalledTimes(2);
+  expect(sent).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'IDLE' }));
+  sent.mockClear();
+  finish();
+  await tick(2200);
+  expect(sent).toHaveBeenCalled();
+  for (const [message] of sent.mock.calls) {
+    expect(message).toMatchObject({ mode: 'IDLE' });
+    expect(message).not.toHaveProperty('cart');
+  }
+});

@@ -76,6 +76,8 @@ describe('şube kopyalama', () => {
     expect(within(dialog).getByText('İleri tarihli fiyat değişiklikleri taşınmaz: 4')).toBeVisible();
     expect(within(dialog).getByLabelText('Can Demir · Muhasebe')).toBeDisabled();
     expect(within(dialog).getByText('Kişinin yetkisi sizinkini aşıyor.')).toBeVisible();
+    expect(within(dialog).queryByLabelText('Çalışma saatleri ve özel günler')).toBeNull();
+    expect(within(dialog).getByText(/çalışma saatleri ve paket servis ayarları taşınmaz/)).toBeVisible();
     await user.click(within(dialog).getByRole('button', { name: 'Şubeyi aç' }));
     expect(within(dialog).getByText('Şube adını yazın.')).toBeVisible();
     expect(api.find('POST', path)).toHaveLength(0);
@@ -89,6 +91,27 @@ describe('şube kopyalama', () => {
     expect(screen.getByText('Bar yeni şubede "Bar (Moda)" adını aldı.')).toBeVisible();
     expect(screen.getByText(/Ayşe Yılmaz adlı kişinin satış ekranı PIN'i kaldırıldı/)).toBeVisible();
     expect(screen.getByText('Efe: Kişi pasif.')).toBeVisible();
+  });
+
+  it('yeni sunucuda çalışma saati, fiş tasarımı ve paket servis bölümleri de seçilir; atlanan tasarım söylenir', async () => {
+    const user = userEvent.setup();
+    const extra = { workingDays: 7, specialDays: 2, receipts: 3, deliveryZones: 4, deliverySettings: 1 };
+    const api = mount({
+      ['GET ' + path]: { ...preview, copies: { ...preview.copies, ...extra }, canCopy: { ...preview.canCopy, HOURS: false, RECEIPTS: true, DELIVERY: true } },
+      ['POST ' + path]: reply(201, { ...result, copied: { ...result.copied, receipts: 2, receiptsSkipped: 1, deliveryZones: 4, deliverySettings: 1 } }),
+    });
+    const dialog = await open(user);
+    expect(await within(dialog).findByLabelText('Çalışma saatleri ve özel günler')).toBeDisabled();
+    expect(within(dialog).getByText('Bunu taşımak için şubeyi düzenleme yetkisi gerekir.')).toBeVisible();
+    expect(within(dialog).getByText('Tasarım: 3')).toBeVisible();
+    expect(within(dialog).getByText('Teslimat bölgesi: 4')).toBeVisible();
+    expect(within(dialog).getByText(/^Yazıcılar, kasalar, cihazlar, kuryeler, platform bağlantıları ve QR menü taşınmaz/)).toBeVisible();
+    await user.type(within(dialog).getByLabelText('Şube adı'), 'Moda');
+    await user.click(within(dialog).getByRole('button', { name: 'Şubeyi aç' }));
+    expect(await screen.findByText('Moda şubesi açıldı')).toBeVisible();
+    expect(api.find('POST', path)[0].body).toMatchObject({ parts: ['FLOOR', 'STATIONS', 'PRICES', 'RECEIPTS', 'DELIVERY'] });
+    expect(screen.getByText('Tasarım: 2')).toBeVisible();
+    expect(screen.getByText('İstasyonu taşınmadığı için atlanan tasarım: 1')).toBeVisible();
   });
 
   it('yetkisiz bölümü göndermez; şube sınırı doluysa kaydettirmez', async () => {

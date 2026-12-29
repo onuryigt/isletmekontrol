@@ -54,10 +54,11 @@ async function sealPlan(tx: Tx, day: PosDrawerDay) {
 }
 
 /** Kasa kilidi altında çağrılır. `by`: PIN'iyle onaylayan yönetici ya da isteyenin kendisi. */
-export async function reopenDay(tx: Tx, ctx: StaffCtx, day: string, reason: string, by: { membershipId: string; name: string }, now: Date) {
+export async function reopenDay(tx: Tx, ctx: StaffCtx, day: string, reason: string, by: { membershipId: string; name: string }, now: Date, expected?: { day: string; part: number }) {
   const { accountId, businessId, branchId } = ctx;
   const businessDate = new Date(day);
   const last = await tx.posDrawerDay.findFirst({ where: { accountId, branchId, businessDate }, orderBy: { part: 'desc' } });
+  if (expected && (expected.day !== day || (last && expected.part !== last.part))) conflict('DAY_CHANGED', tmsg('Gün sonu siz bakarken değişti. Ekranı yenileyip yeniden deneyin.'));
   if (!last || last.reopenedAt || !await isDayClosed(tx, accountId, branchId, day)) conflict('DAY_NOT_CLOSED', tmsg('Bu iş günü zaten açık.'));
   const later = await tx.posDrawerSession.findFirst({ where: { accountId, branchId, businessDate: { gt: businessDate } }, select: { businessDate: true } });
   if (later) conflict('NEXT_DAY_STARTED', tmsg('Sonraki iş gününün kasası açılmış. Bu gün artık yeniden açılamaz.'), { businessDate: dayOf(later.businessDate) });

@@ -135,7 +135,7 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
     if (cfg.branch.assign !== dto.assign || !isDeepStrictEqual([...cfg.branch.couriers].sort(), [...dto.couriers].sort()))
       await requireRetest(tx, s, 'courier');
     cfg.branch = { ...dto, scheduledOrders: dto.scheduledOrders ?? cfg.branch.scheduledOrders,
-      courierLimit: dto.courierLimit ?? cfg.branch.courierLimit };
+      courierLimit: dto.courierLimit ?? cfg.branch.courierLimit, courierMinutes: dto.courierMinutes ?? cfg.branch.courierMinutes };
   } else {
     const defs = await loadMenuDefs(tx, s.businessId, s.branchId, null);
     if ('target' in dto) {
