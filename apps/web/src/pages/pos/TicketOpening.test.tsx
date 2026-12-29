@@ -123,3 +123,15 @@ it('kimlik beklenirken geçilen hesaba dokunulan ürün o hesaba gider', async (
     if (kind === 'adisyon') expect(t('toast')).toBe(ticket.id);
   }
 });
+
+it('isimle açılış tek kuyruk kaydıdır, ikinci bir yazmaya ihtiyaç duymaz', async () => {
+  const { rt, result } = setup();
+  const submit = vi.spyOn(rt, 'submit').mockImplementation(async entry => ({
+    stored: await rt.outbox.add(entry),
+    outcome: Promise.resolve({ status: 'queued', entry: undefined }),
+  }));
+  await act(async () => { await result.current.run({ type: 'SET_INFO', customerName: 'Deniz' }); });
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(submit.mock.calls[0][0]).toMatchObject({ kind: 'OPEN', open: { customerName: 'Deniz' } });
+  expect(result.current.view?.customerName).toBe('Deniz');
+});

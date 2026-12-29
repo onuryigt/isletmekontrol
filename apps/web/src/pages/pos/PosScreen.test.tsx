@@ -308,7 +308,7 @@ function posServer(pkg: SalePackage = basePkg) {
     'GET /pos/tickets': () => (ticket && ticket.status === 'OPEN' ? [ticket] : []),
     'POST /pos/tickets': (req: FakeRequest) => {
       if (seen.has(req.body.clientOpId)) return { ticket: seen.get(req.body.clientOpId), duplicate: true };
-      ticket = { id: 't1', number: 12, status: 'OPEN', version: 1, orderType: 'TAKEAWAY', openedAt: new Date().toISOString(), openedByName: 'Ayşe Yılmaz', closedAt: null, closedByName: null, terminalName: 'Kasa 1', businessDate: '2026-12-13', total: 0, taxTotal: 0, paidTotal: 0, changeGiven: 0, itemCount: 0, customerLabel: null, hasSale: false, lines: [], payments: [] };
+      ticket = { customerName: req.body.customerName, id: 't1', number: 12, status: 'OPEN', version: 1, orderType: 'TAKEAWAY', openedAt: new Date().toISOString(), openedByName: 'Ayşe Yılmaz', closedAt: null, closedByName: null, terminalName: 'Kasa 1', businessDate: '2026-12-13', total: 0, taxTotal: 0, paidTotal: 0, changeGiven: 0, itemCount: 0, customerLabel: null, hasSale: false, lines: [], payments: [] };
       seen.set(req.body.clientOpId, ticket);
       return { ticket, duplicate: false };
     },
@@ -709,7 +709,12 @@ describe('satış ekranı (/satis)', () => {
     expect(server.ticket).toBeFalsy();
     await userEvent.type(input, 'Işıl  {Enter}');
     expect(await screen.findByRole('button', { name: 'Adisyon adını değiştir: Işıl' })).toBeEnabled();
-    expect(server.commands[0].body).toMatchObject({ type: 'SET_INFO', customerName: 'Işıl' });
+    expect(server.commands).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Adisyon adını değiştir: Işıl' }));
+    const edit = await screen.findByRole('textbox', { name: /Müşteri adı/ });
+    await userEvent.clear(edit);
+    await userEvent.type(edit, 'Ece{Enter}');
+    await waitFor(() => expect(server.commands[0]?.body).toMatchObject({ type: 'SET_INFO', customerName: 'Ece' }));
     expect(server.commands[0].body).not.toHaveProperty('guestCount');
   });
 

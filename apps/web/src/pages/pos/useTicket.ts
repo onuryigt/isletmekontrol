@@ -28,7 +28,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 
 import { ApiError } from '../../api/client';
 import type { SaleItem, SaleOptionGroup, Ticket, TicketCommand } from '../../lib/pos';
-import { CommandQueue, type CommandQueueOptions } from './commandQueue';
+import { CommandQueue, openingName, type CommandQueueOptions } from './commandQueue';
 import { requiresOnlinePrice } from './automaticPricing';
 import { useOffline } from './offline/OfflineContext';
 import { addSentVersion, cmdLineId, isTmpLine, type NewOutboxEntry, type OutboxEntry, ticketCommand, tmpOwner } from './offline/outbox';
@@ -193,7 +193,7 @@ export function useTicket(
     let q = queueRef.current;
     if (!q || (cur && q.ticket && q.ticket.id !== cur.id) || (!cur && q.ticket)) {
       const made: CommandQueue = new CommandQueue(cur, {
-        open: (id) => apiRef.current.openTicket(id),
+        open: (id, customerName) => customerName ? apiRef.current.openTableTicket(id, { customerName }) : apiRef.current.openTicket(id),
         send: (id, body) => apiRef.current.command(id, body),
         onTicket: (t) => {
           if (queueRef.current !== made) return;
@@ -407,8 +407,10 @@ export function useTicket(
       if (pending) {
         tid = await pending;
       } else if (!tid) {
+        const customerName = openingName(cmd);
+        const named: { saved?: Awaited<ReturnType<typeof submit>> } = {};
         const opening: Promise<string> = Promise.resolve().then(async () => {
-          const open = await rt.newOpenEntry({}, offline);
+          const open = await rt.newOpenEntry(customerName ? { customerName } : {}, offline);
           openings.current.set(open.ticketId, opening);
           if (openings.current.get(null) === opening) {
             openings.current.delete(null);
@@ -416,6 +418,7 @@ export function useTicket(
           }
           try {
             const { stored, outcome } = await submit(open);
+            if (customerName) named.saved = { stored, outcome };
             outcome.catch(() => undefined); // hata komutun sonucuyla da gelir
             if (idRef.current === open.ticketId) setServer((prev) => (prev && !prev.localOnly ? prev : rt.localTicket(stored)));
           } catch (err) {
@@ -430,6 +433,10 @@ export function useTicket(
         });
         openings.current.set(null, opening);
         tid = await opening;
+        if (named.saved) {
+          const result = await named.saved.outcome;
+          return result.status === 'ok' ? result.ticket : rt.localTicket(named.saved.stored);
+        }
       }
       tid = rt.engine.ticketAlias(tid);
       const line = lineId ? optimisticNow().lines.find((l) => l.id === lineId) : undefined;

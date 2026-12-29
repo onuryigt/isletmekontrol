@@ -15,7 +15,7 @@ import type { Ticket, TicketCommand, TicketResult } from '../../lib/pos';
 import { type CommandBody, conflictTicket, isRetryable, newOpId } from './posApi';
 
 export interface CommandQueueOptions {
-  open(clientOpId: string): Promise<TicketResult>;
+  open(clientOpId: string, customerName?: string): Promise<TicketResult>;
   send(ticketId: string, body: CommandBody): Promise<TicketResult>;
   /** Sunucudan gelen her güncel adisyon (başarı ya da çatışma). */
   onTicket?(ticket: Ticket): void;
@@ -31,12 +31,21 @@ export const DEFAULT_RETRY_DELAYS = [400, 1200, 3000];
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+// Yalnızca isim verilmişse ayrıca SET_INFO göndermek, kesintide isimsiz adisyon bırakabilir.
+export function openingName(cmd: TicketCommand) {
+  return cmd.type === 'SET_INFO' && cmd.guestCount === undefined && cmd.guests === undefined &&
+    cmd.typeName === undefined ? cmd.customerName?.trim() || undefined : undefined;
+}
+
+const recoveredNameWarning = 'Önceki isimli adisyon geri yüklendi. İşlem eklenmedi. Adisyonu kontrol edin.';
+
 export class CommandQueue {
+  private recoveryVersion = 0;
   private current: Ticket | null;
   private tail: Promise<unknown> = Promise.resolve();
   private waiting = 0;
   /** Açılış isteğinin kimliği: başarısız olursa sonraki denemede aynısı kullanılır. */
-  private openOpId: string | null = null;
+  private opening: { id: string; name?: string } | null = null;
 
   constructor(
     ticket: Ticket | null,
@@ -66,7 +75,12 @@ export class CommandQueue {
   /** Komutu kuyruğa ekler; sunucunun uyguladığı adisyonla çözülür. */
   run(cmd: TicketCommand, clientOpId: string = (this.opts.newId ?? newOpId)(), beforeSend?: (ticket: Ticket) => void): Promise<Ticket> {
     this.waiting++;
-    const job = this.tail.then(() => this.execute(cmd, clientOpId, beforeSend));
+    const version = this.recoveryVersion;
+    const job = this.tail.then(() => {
+      // Geri yüklenen hesap görülmeden peş peşe girilmiş dokunuşları da durdur.
+      if (version !== this.recoveryVersion) throw new Error(recoveredNameWarning);
+      return this.execute(cmd, clientOpId, beforeSend);
+    });
     this.tail = job.catch(() => undefined);
     return job.finally(() => {
       this.waiting--;
@@ -92,11 +106,22 @@ export class CommandQueue {
   private async execute(cmd: TicketCommand, clientOpId: string, beforeSend?: (ticket: Ticket) => void): Promise<Ticket> {
     if (!this.current && cmd.type === 'PAYMENT_RESTORE') throw new Error('Adisyon açık değil.');
     if (!this.current) {
-      const openId = (this.openOpId ??= (this.opts.newId ?? newOpId)());
-      const opened = await this.withRetry(() => this.opts.open(openId));
-      this.openOpId = null;
+      const name = openingName(cmd);
+      // Yanıt kaybında aynı kimlikle ilk isteğin içeriğini de koru.
+      const opening = (this.opening ??= { id: (this.opts.newId ?? newOpId)(), name });
+      const opened = await this.withRetry(() => opening.name
+        ? this.opts.open(opening.id, opening.name) : this.opts.open(opening.id));
+      this.opening = null;
       this.current = opened.ticket;
       this.opts.onTicket?.(opened.ticket);
+      if (opening.name && opening.name !== name) {
+        this.recoveryVersion++;
+        throw new Error(recoveredNameWarning);
+      }
+      if (name && opened.ticket.customerName === name) {
+        beforeSend?.(opened.ticket);
+        return opened.ticket;
+      }
     }
     const ticket = this.current;
     // Önceki komutlar bitince kontrol et. Yanıt kaybında aynı işlem kimliğiyle yeniden deneme korunur.
