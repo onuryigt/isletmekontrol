@@ -26,6 +26,9 @@ export function CountSummary({ data }: { data: Count }) {
   const t = useSharedText();
   const late = data.lateRefunds;
   return <>
+    {data.dayDifference != null && data.dayDifference !== 0 && <Alert severity="warning">
+      {t('Gün farkı', 'Business day difference')} · {countMoney(data.dayDifference, data.currency)}
+    </Alert>}
     {!data.countHidden && <CurrencySummary rows={data.foreign} report currency={data.currency}/>}
     {data.businessDate && <Typography fontWeight={700}>{fmtDate(data.businessDate.slice(0, 10))}</Typography>}
     {data.dayEnded !== false && !!data.carriedTickets && <Alert severity="info">{t('Devredilen açık adisyon', 'Open checks carried over')} · {data.carriedTickets}</Alert>}
@@ -38,8 +41,5 @@ export function CountSummary({ data }: { data: Count }) {
     </Fragment>)}
     {data.noTill && <Typography>{t('Kasa dışı', 'Outside the register')} · {formatShare(data.noTill.share, data.currency)}</Typography>}
     {late && <Typography>{t('Geç gelen iadeler', 'Late refunds')} · {late.count} · {formatShare({ total: late.amount, currencyTotals: late.currencyTotals }, data.currency)}</Typography>}
-    {data.dayDifference != null && data.dayDifference !== 0 && <Alert severity="warning">
-      {t('Gün farkı', 'Business day difference')} · {countMoney(data.dayDifference, data.currency)}
-    </Alert>}
   </>;
 }
