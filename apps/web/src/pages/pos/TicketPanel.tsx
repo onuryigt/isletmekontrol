@@ -13,6 +13,7 @@ import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
 import { methodKeys, branchTime } from '../../lib/posD1a';
 import { durationText, minutesSince } from '../../lib/posFloor';
+import { repeatedPayment } from './payment/paymentModel';
 import type { SalePackage, SaleUnit, TicketChildLine } from '../../lib/pos';
 import { quantityText } from '../../lib/posCatalog';
 import { qtyText, shownTotal, shownUnitPrice, type TicketView, type ViewLine } from './ticketModel';
@@ -153,6 +154,7 @@ export function TicketPanel({
   const locked = readOnly;
   const ds = useDs();
   const ring = useFocusRing();
+  const historyConflict = repeatedPayment(ticket);
   const lines = ticket?.lines ?? NO_LINES;
   const [tab, setTab] = useState<'basket' | 'history' | 'all'>();
   const [units, setUnits] = useState<string>();
@@ -211,7 +213,7 @@ export function TicketPanel({
     const offlineClosed = !!offlineHint && !offlineOk?.(m);
     return (
       <Button key={m.id} variant="outlined" color="inherit"
-        disabled={!hasLines || busy || locked || !!payBlocked || offlineClosed || (partlyPaid && remaining === 0)}
+        disabled={!hasLines || historyConflict || busy || locked || !!payBlocked || offlineClosed || (partlyPaid && remaining === 0)}
         onClick={() => onPay(m)} aria-label={`${m.name} ile öde${fast ? ' (tek dokunuşla tam tutar)' : ''}`}
         aria-description={offlineClosed ? `${m.name} kesintide kapalı: internet gerekli. Kesintide yalnız nakit alınır.` : undefined}
         aria-keyshortcuts={key}
@@ -407,12 +409,12 @@ export function TicketPanel({
             </Typography>
           </Box>
         )}
-        {settled && pending === 0 && paid > 0 && <PaidOpenWarning onPayments={canPay ? onPayScreen : undefined} disabled={busy || locked || !!offlineHint} />}
+        {settled && pending === 0 && paid > 0 && <PaidOpenWarning onPayments={canPay ? onPayScreen : undefined} disabled={historyConflict || busy || locked || !!offlineHint} />}
         {hasLines && payBlocked && <Typography variant="body2" role="note" sx={{ color: ds.warn, mb: 1 }}>{payBlocked}</Typography>}
         {canPay && !settled && (!!fastMethods.length || onSplit) && <Stack direction="row" gap={0.75} sx={{ mb: 1, '& .MuiButton-endIcon': { display: 'none' } }}>
           {fastMethods.map(payButton)}
           {onSplit && <Button variant="outlined" color="inherit" onClick={onSplit}
-            disabled={!ticket?.id || !hasLines || busy || locked || (!!offlineHint && !offlineSplit) || !!payBlocked}
+            disabled={!ticket?.id || !hasLines || historyConflict || busy || locked || (!!offlineHint && !offlineSplit) || !!payBlocked}
             aria-description={offlineSplit ? t('Kalanı eşit böl ve nakit al', 'Split the balance into equal cash payments') : undefined}
             sx={{ bgcolor: ds.surface, minHeight: 48, px: 0.5, minWidth: 0, flex: 1, borderColor: ds.line2, fontWeight: 700, fontSize: 15 }}>{t('Böl', 'Split')}</Button>}
         </Stack>}
@@ -426,12 +428,12 @@ export function TicketPanel({
             </Button>
           )}
           {canPay && (settled && onCloseTicket ? (
-            <Button variant="contained" onClick={onCloseTicket} disabled={busy || locked || pending > 0 || !!offlineHint || ticket?.canClose === false} sx={primary}>
+            <Button variant="contained" onClick={onCloseTicket} disabled={historyConflict || busy || locked || pending > 0 || !!offlineHint || ticket?.canClose === false} sx={primary}>
               {t('Adisyonu kapat', 'Close ticket')}
             </Button>
           ) : onPayScreen ? (
             <Button variant={sendFirst ? 'text' : 'contained'} color={sendFirst ? 'inherit' : 'primary'}
-              disabled={!ticket?.id || !hasLines || busy || locked || !!offlineHint} onClick={onPayScreen}
+              disabled={!ticket?.id || !hasLines || historyConflict || busy || locked || !!offlineHint} onClick={onPayScreen}
               aria-label={t('Ödeme ekranı', 'Payment screen')} aria-keyshortcuts="F7" title="F7" sx={sendFirst ? { ...footerButtonSx(ds), ...ring } : primary}>
               {t('Ödeme al', 'Take payment')}
             </Button>

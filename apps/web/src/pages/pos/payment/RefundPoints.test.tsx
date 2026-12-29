@@ -182,3 +182,17 @@ it.each([true, false])('yanıtı kaybolan kısmi iade ikinci kez işlenmez (ilk 
     expect(command.mock.calls[1][1]).toEqual(command.mock.calls[0][1]);
   }
 });
+
+it.each(['refund', 'reopen'] as const)('aynı kimlikli ödeme varsa kapalı hesapta %s işlemi başlamaz', async kind => {
+  const command = vi.fn();
+  const refundPreview = vi.fn().mockResolvedValue(full());
+  const onClose = vi.fn();
+  const repeated = { ...ticket, payments: ticket.payments.map(p => ({ ...p, id: 'n' })) };
+  render(<ClosedTicketAction action={{ kind, ticket: repeated }} api={{ command, refundPreview } as unknown as PosApi}
+    ops={null} can={can} onClose={onClose} onReopened={vi.fn()} notify={vi.fn()} />);
+  expect(screen.getByRole('alert')).toHaveTextContent('adisyonu ve ödemeleri kontrol edin');
+  await userEvent.click(screen.getByRole('button', { name: 'Kapat' }));
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(refundPreview).not.toHaveBeenCalled();
+  expect(command).not.toHaveBeenCalled();
+});

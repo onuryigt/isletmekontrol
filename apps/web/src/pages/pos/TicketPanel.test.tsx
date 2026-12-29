@@ -95,3 +95,10 @@ describe('adisyonun ana işlemleri', () => {
     expect(p.panel.getByRole('definition', { name: 'KDV' })).toBeVisible();
   });
 });
+
+it('tekrarlanan işlem kimliğiyle adisyonu kapatma ve ödeme geçmişi düğmeleri kapalıdır', () => {
+  const row = { id: 'p', amount: 1000, status: 'SUCCESS' } as TicketView['payments'][number];
+  const p = panel(null, { ...ticket, paidTotal: 2000, remaining: 0, payments: [row, row] });
+  expect(p.panel.getByRole('button', { name: 'Adisyonu kapat' })).toBeDisabled();
+  expect(p.panel.getByRole('button', { name: 'Ödemeler' })).toBeDisabled();
+});

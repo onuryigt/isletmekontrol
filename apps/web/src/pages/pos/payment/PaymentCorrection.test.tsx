@@ -31,6 +31,7 @@ function start() {
 
 it.each([
   ['başka adisyon', { server: { ...paid, id: 'other' } }],
+  ['aynı ödeme kimliği iki kez geldi', { server: { ...paid, payments: [...paid.payments, ...paid.payments] } }],
   ['başka sürüm', { server: { ...paid, version: 6 } }],
   ['ana para birimi değişti', { currency: 'USD' }],
   ['kasiyer değişti', { cashierId: 'another' }],
@@ -137,4 +138,42 @@ it.each([
   const dialog = screen.getByRole('dialog', { name: title });
   expect(dialog.textContent?.match(/€/g)).toHaveLength(count);
   expect(dialog).not.toHaveTextContent('₺');
+});
+
+it('yinelenen ödeme kimliğinde düzeltme, iade ve silme durur, yeni kayıt gelince düzelir', () => {
+  const { run, update } = start();
+  update({ server: { ...paid, payments: [...paid.payments, { ...paid.payments[0], returnable: true }] } });
+  expect(screen.queryAllByRole('button', { name: /ödemesini sil|yöntemini düzelt|ödemesini iade et/ })).toHaveLength(0);
+  expect(screen.getByRole('alert')).toHaveTextContent(/ödeme geçmişini/i);
+  expect(screen.queryByRole('group', { name: 'Ödeme yöntemleri' })).toBeNull();
+  update({ server: { ...paid, paidTotal: 5000, payments: [...paid.payments, ...paid.payments] } });
+  expect(screen.queryByRole('button', { name: 'Adisyonu kapat' })).toBeNull();
+  expect(screen.queryByText('Ödenecek tutar kalmadı.')).toBeNull();
+  update({ server: { ...paid, version: 6, payments: [...paid.payments, { ...paid.payments[0], id: 'p2' }] } });
+  expect(screen.getAllByRole('button', { name: /ödemesini sil/ })).toHaveLength(2);
+  expect(run).not.toHaveBeenCalled();
+});
+
+it('yinelenen kimlikle doğrudan hızlı ödeme ve adisyon kapatma komutu gönderilmez', async () => {
+  const run = vi.fn();
+  const notify = vi.fn();
+  const deps = {
+    api: {}, methods: [{ id: 'cash', kind: 'CASH', name: 'Nakit' }], ops: null, staff: { name: 'Kasiyer' },
+    server: { ...paid, payments: [...paid.payments, ...paid.payments] }, settings: {}, online: true, busy: false,
+    readOnly: false, payAllowed: true, isDraft: () => false, run, notify, onFatal: () => false, onPaid: vi.fn(),
+  } as unknown as PaymentDeps;
+  function Shortcuts() {
+    const actions = usePayments(deps);
+    return <>
+      <button onClick={() => actions.quick(deps.methods[0])}>Hızlı ödeme</button>
+      <button onClick={actions.closeTicket}>Kapat</button>
+      {actions.layer}
+    </>;
+  }
+  render(<Shortcuts />);
+  fireEvent.click(screen.getByText('Hızlı ödeme'));
+  expect(notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning', text: expect.stringMatching(/ödeme geçmişini/i) }));
+  fireEvent.click(screen.getByText('Kapat'));
+  await vi.waitFor(() => expect(notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', text: expect.stringMatching(/ödeme geçmişini/i) })));
+  expect(run).not.toHaveBeenCalled();
 });
