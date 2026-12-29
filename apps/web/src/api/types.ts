@@ -2348,6 +2348,8 @@ export interface BranchSalesTarget {
   businessId: string;
   businessName: string;
   timeZone: string;
+  /** Hedefin ve satış tutarlarının birimi; eski sunucuda gelmez. */
+  currency?: string;
   canManage: boolean;
   target: SalesTarget | null;
   recent: { day: string; target: number; net: number; status: SalesTargetStatus; achievement: number }[];

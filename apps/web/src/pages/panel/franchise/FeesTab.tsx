@@ -28,6 +28,7 @@ import { parseMoney } from '../../../lib/accounting';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { FEE_KIND_LABEL, type FeeBasis, type FeeItem, type FeeKind, type FeesResponse, MERKEZ_INVALIDATE, todayLocal, useFees } from '../../../lib/franchiseOffice';
 import { useAccountMutation } from '../../../lib/queries';
+import { writeMoney } from '../../../lib/numberInput';
 import { currentLocale, t } from '../../../i18n';
 
 function rateText(i: FeeItem, branches: FeesResponse['branches']) {
@@ -133,7 +134,7 @@ export function FeesTab() {
   );
 }
 
-const money = (k: number | null) => (k === null ? '' : (k / 100).toLocaleString(currentLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+const money = (k: number | null) => (k === 0 ? '0' : writeMoney(k));
 
 function FeeDialog({ item, branches, onClose }: { item: FeeItem | null; branches: FeesResponse['branches']; onClose(): void }) {
   const [branchId, setBranchId] = useState(item?.branchId ?? branches[0]?.id ?? '');

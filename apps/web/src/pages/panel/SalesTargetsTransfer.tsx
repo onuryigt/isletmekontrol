@@ -13,6 +13,7 @@ import { useState } from 'react';
 import { ErrorAlert } from '../../components/common';
 import { ResponsiveTable } from '../../components/ResponsiveTable';
 import { saveBlob } from '../../lib/download';
+import type { BranchSalesTarget } from '../../api/types';
 import { fmtMoney } from '../../lib/format';
 import { useSession } from '../../lib/session';
 import { readSheetFile, type Table as SheetTable } from '../../lib/sheet';
@@ -44,19 +45,20 @@ const STATUS: Record<TargetImportRow['status'], { label: string; color: 'success
 };
 
 /** "Pzt 12.000 ₺ → 14.000 ₺" biçiminde değişen günler. */
-export function changeText(r: TargetImportRow): string {
+export function changeText(r: TargetImportRow, currency?: string): string {
   if (r.status === 'ERROR') return r.error ?? t('Hatalı satır');
   if (!r.dailyAmounts) return '';
   const before = r.before?.dailyAmounts;
   const days = r.dailyAmounts
-    .map((v, i) => (before && before[i] === v ? null : `${t(DAYS[i])} ${before ? `${fmtMoney(before[i])} → ` : ''}${fmtMoney(v)}`))
+    .map((v, i) => (before && before[i] === v ? null : `${t(DAYS[i])} ${before ? `${fmtMoney(before[i], currency)} → ` : ''}${fmtMoney(v, currency)}`))
     .filter(Boolean);
   const pct = r.before && r.before.alertThresholdPct !== r.alertThresholdPct ? [t('eşik %{once} → %{sonra}', { once: String(r.before.alertThresholdPct), sonra: String(r.alertThresholdPct) })] : [];
   const out = [...days, ...pct];
   return out.length ? out.join(' · ') : t('Değişiklik yok');
 }
 
-export function SalesTargetsTransfer({ canManage }: { canManage: boolean }) {
+export function SalesTargetsTransfer({ canManage, targets = [] }: { canManage: boolean; targets?: Pick<BranchSalesTarget, 'branchId' | 'currency'>[] }) {
+  const change = (r: TargetImportRow) => changeText(r, targets.find((x) => x.branchId === r.branchId)?.currency);
   const { api } = useSession();
   const qc = useQueryClient();
   const [error, setError] = useState<unknown>(null);
@@ -161,7 +163,7 @@ export function SalesTargetsTransfer({ canManage }: { canManage: boolean }) {
                 badge: <Chip size="small" label={t(STATUS[r.status].label)} color={STATUS[r.status].color} />,
                 fields: [
                   { label: t('Satır'), value: r.row },
-                  { label: r.status === 'ERROR' ? t('Hata') : t('Değişiklik'), value: changeText(r) },
+                  { label: r.status === 'ERROR' ? t('Hata') : t('Değişiklik'), value: change(r) },
                 ],
               })}
             >
@@ -182,7 +184,7 @@ export function SalesTargetsTransfer({ canManage }: { canManage: boolean }) {
                       <TableCell>
                         <Chip size="small" label={t(STATUS[r.status].label)} color={STATUS[r.status].color} />
                       </TableCell>
-                      <TableCell>{changeText(r)}</TableCell>
+                      <TableCell>{change(r)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
