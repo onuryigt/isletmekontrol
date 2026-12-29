@@ -276,9 +276,18 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
         return;
       }
       setApproval(undefined);
+      if (typeof result?.ticketId !== 'string' || !result.ticketId.trim() ||
+          !Number.isSafeInteger(result.number) || result.number < 1 ||
+          !Number.isSafeInteger(result.amount) || result.amount < 0 ||
+          !Number.isSafeInteger(result.count) || result.count < 1 ||
+          typeof result.duplicate !== 'boolean' || typeof result.undoUntil !== 'string' ||
+          !Number.isFinite(Date.parse(result.undoUntil))) {
+        fail(t('Zayi kaydı doğrulanamadı. Sonucu kontrol edin.', 'Waste entry not verified. Check the result.'));
+        return;
+      }
+      if (!persist({ receipts: [{ ...result, currency: pendingCurrency }, ...saved.receipts.filter(r => r.ticketId !== result.ticketId)] })) return;
       setRows([]);
       filter('');
-      persist({ receipts: [{ ...result, currency: pendingCurrency }, ...saved.receipts.filter(r => r.ticketId !== result.ticketId)] });
       notify(t('Zayi kaydedildi', 'Waste recorded') + ' · #' + result.number + ' · ' + fmtMoney(result.amount, pendingCurrency));
     } finally { sending.current = false; setBusy(false); }
   }
@@ -292,9 +301,15 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
     setUndo(undefined);
     try {
       if (!persist({ receipts: saved.receipts, undo: op })) return;
-      await api.undoWaste(op.ticketId, op.clientOpId);
+      const result = await api.undoWaste(op.ticketId, op.clientOpId);
       if (!active.current) return;
-      persist({ receipts: saved.receipts.filter(r => r.ticketId !== op.ticketId) });
+      const original = saved.receipts.find(r => r.ticketId === op.ticketId);
+      if (!original || result?.ticketId !== original.ticketId || result.number !== original.number ||
+          result.count !== original.count || typeof result.duplicate !== 'boolean') {
+        fail(t('Zayinin geri alındığı doğrulanamadı.', 'Waste reversal not verified.'));
+        return;
+      }
+      if (!persist({ receipts: saved.receipts.filter(r => r.ticketId !== op.ticketId) })) return;
       notify(t('Zayi geri alındı', 'Waste reversed'));
     } catch (err) {
       if (!active.current || onFatal?.(err)) return;

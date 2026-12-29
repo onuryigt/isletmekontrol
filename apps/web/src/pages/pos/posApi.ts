@@ -228,7 +228,7 @@ export function createPosApi(deps: PosApiDeps) {
     waste: (body: WasteBody, approval?: { membershipId: string; pin: string }) =>
       api.post<WasteReceipt>('/pos/waste', { ...body, approval }, staff()),
     undoWaste: (ticketId: string, clientOpId: string) =>
-      api.post<{ ticketId: string; duplicate: boolean }>('/pos/waste/' + encodeURIComponent(ticketId) + '/undo', { clientOpId }, staff()),
+      api.post<Pick<WasteReceipt, 'ticketId' | 'number' | 'count' | 'duplicate'>>('/pos/waste/' + encodeURIComponent(ticketId) + '/undo', { clientOpId }, staff()),
     ops: () => api.get<TerminalOps>('/pos/terminal/ops', staff()),
     /** İşlemi onaylayabilecek kişiler (PIN'i olan, POS_APPROVE ve işlemin yetkisi olan). */
     approvers: (action: ApprovalAction | 'PAYMENT_ABANDONED' | 'CHARGE_RECORD') => api.get<Approver[]>(`/pos/terminal/approvers?action=${encodeURIComponent(action)}`, staff()),

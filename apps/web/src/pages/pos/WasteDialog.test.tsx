@@ -7,13 +7,13 @@ import { WasteDialog } from './WasteDialog';
 
 const item = { id: 'p', name: 'Çay', categoryId: null, price: 5000, code: null, barcode: null, taxRateBp: 1000,
   color: null, sortOrder: 0, kind: 'ITEM', groupIds: [], slots: [], soldOut: true, remaining: 0 };
-const receipt = { ticketId: 't', number: 42, amount: 5000, count: 1, undoUntil: new Date(Date.now() + 1800000).toISOString() };
+const receipt = { duplicate: false, ticketId: 't', number: 42, amount: 5000, count: 1, undoUntil: new Date(Date.now() + 1800000).toISOString() };
 function setup(onFatal?: (err: unknown) => boolean) {
   const api = {
     menu: vi.fn().mockResolvedValue({ terminal: { currency: 'TRY' }, items: [item], optionGroups: [] }),
     ops: vi.fn().mockResolvedValue({ reasons: { WASTE: [{ name: 'Döküldü', needsNote: false }] } }),
     waste: vi.fn().mockResolvedValue(receipt),
-    undoWaste: vi.fn().mockResolvedValue({ ticketId: 't' }),
+    undoWaste: vi.fn().mockResolvedValue({ ticketId: 't', number: 42, count: 1, duplicate: false }),
   };
   const view = (scope = 'a', online = true) => <WasteDialog key={scope} api={api as unknown as PosApi}
     settings={{} as PosSettingsValues} scope={scope} online={online} onFatal={onFatal} onClose={vi.fn()} />;
@@ -255,3 +255,34 @@ it('avrolu zayi birim fiyatı, ürün seçimi ve sonuçta aynı birimi gösterir
   expect(await screen.findByText(/Zayi kaydedildi/)).toHaveTextContent('€50,00');
   expect(screen.getByText(/Son geri alma/)).toHaveTextContent('€50,00');
 });
+
+it.each([{ ticketId: '' }, { number: 0 }, { amount: -1 }, { count: 0 }, { duplicate: null }, { undoUntil: 'geçersiz' }])(
+  'geçersiz zayi yanıtı başarı göstermez, aynı kimlikle devam eder (%#)', async patch => {
+    const { api, view } = setup();
+    api.waste.mockResolvedValueOnce({ ...receipt, ...patch });
+    render(view());
+    await submit();
+    expect(screen.queryByText(/Zayi kaydedildi/)).toBeNull();
+    fireEvent.click(await screen.findByText('Sonucu kontrol et'));
+    await screen.findByText('Geri al');
+    expect(api.waste.mock.calls[1][0]).toEqual(api.waste.mock.calls[0][0]);
+  },
+);
+
+it.each([{ ticketId: 'other' }, { number: 43 }, { count: 2 }, { duplicate: null }])(
+  'geri alma yanıtı zayiyle uyuşmazsa belgeyi ve işlem kimliğini korur (%#)', async patch => {
+    const { api, view } = setup();
+    api.undoWaste.mockResolvedValueOnce({ ticketId: 't', number: 42, count: 1, duplicate: false, ...patch })
+      .mockResolvedValueOnce({ ticketId: 't', number: 42, count: 1, duplicate: true });
+    const ui = render(view());
+    await submit();
+    fireEvent.click(await screen.findByText('Geri al'));
+    await act(async () => { fireEvent.click(screen.getByText('Geri almayı onayla')); });
+    expect(screen.queryByText('Zayi geri alındı')).toBeNull();
+    ui.unmount();
+    render(view());
+    fireEvent.click(await screen.findByText('Geri almayı kontrol et'));
+    await screen.findByText('Zayi geri alındı');
+    expect(api.undoWaste.mock.calls[1]).toEqual(api.undoWaste.mock.calls[0]);
+  },
+);
