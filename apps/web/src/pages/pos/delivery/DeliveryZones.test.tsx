@@ -51,6 +51,22 @@ it('yeni bölge TL yazılır, kuruş gider; boş en az sepet şubenin sınırıd
   await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
 });
 
+it('mahalle yazmadan bütün adreslere tek ücret kaydedilir ve listede okunur', async () => {
+  const api = show([{ ...near, name: 'Her yer', neighborhoods: [], everywhere: true } as never]);
+  expect(await screen.findByText('Mahallesi başka bölgede yazmayan bütün adresler')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Bölge ekle' }));
+  const box = await screen.findByRole('dialog');
+  type(box, /Bölge adı/, 'Bütün adresler');
+  type(box, /Geçerli olduğu adresler/, 'all');
+  expect(within(box).queryByLabelText(/Mahalleler/)).toBeNull();
+  type(box, /Teslimat ücreti/, '40');
+  fireEvent.click(within(box).getByRole('button', { name: 'Kaydet' }));
+  expect(await within(box).findByRole('alert')).toHaveTextContent('KDV');
+  type(box, /KDV oranı/, '2000');
+  fireEvent.click(within(box).getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(api.post).toHaveBeenCalledWith('/zones', { name: 'Bütün adresler', neighborhoods: [], everywhere: true, minimum: null, fee: 4000, taxRateBp: 2000, active: true }));
+});
+
 it('yanıtı kaybolan kayıt yazılmış olabilir: liste arkada yenilenir, pencere ve yazılanlar durur', async () => {
   const api = show([]);
   api.post.mockImplementationOnce(async () => { api.get.mockResolvedValue({ zonesActive: true, zones: [near] }); throw new ApiError(0, 'Bağlantı koptu'); });

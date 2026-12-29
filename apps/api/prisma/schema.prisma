@@ -11100,6 +11100,7 @@ model PosDeliveryZone {
   branchId      String   @map("branch_id") @db.Uuid
   branch        Branch   @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
   name          String
+  /// Boşsa öteki bütün adresler; şubede açık olanı tektir (göçte koşullu dizin).
   neighborhoods String[]
   minimum       Int?
   fee           Int      @default(0)

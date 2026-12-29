@@ -26,7 +26,8 @@ Yönetim uçları `POS_MANAGE` ister (`403`); başka hesabın şubesi ya da böl
 | Alan | Değer | Gönderilmezse |
 |---|---|---|
 | `name` | 1-60 harf, şubede tek | zorunlu |
-| `neighborhoods` | 1-200 mahalle, her biri en çok 80 harf | zorunlu |
+| `neighborhoods` | 1-200 mahalle, her biri en çok 80 harf | `everywhere` yoksa zorunlu |
+| `everywhere` | `true`: mahallesi başka açık bölgede yazmayan bütün adresler; `neighborhoods` okunmaz, yanıtta `[]` gelir | `false` |
 | `minimum` | En az sepet, teslimat ücreti hariç. `0`: sınır yok. | `null`: şubenin en az tutarı geçerli |
 | `fee` | Teslimat ücreti | `0` |
 | `taxRateBp` | Ücretin KDV oranı; ücret varsa zorunlu | `0` |
@@ -34,7 +35,9 @@ Yönetim uçları `POS_MANAGE` ister (`403`); başka hesabın şubesi ya da böl
 
 `PUT` tam kayıttır: `minimum` ve `fee` gönderilmezse eski değer kalmaz.
 
-Hatalar: `409 DELIVERY_ZONE_NAME`; `409 DELIVERY_ZONE_OVERLAP` + `{ neighborhood, zoneName }` (mahalle başka etkin bölgede); ad, mahalle ya da KDV oranı eksikse `400`. Şube başına en çok 100 bölge.
+**Bütün adreslere tek ücret:** tek kayıt, `{ "name": "Bütün adresler", "everywhere": true, "fee": 4000, "taxRateBp": 2000 }` (`acceptsEverywhereZone: true` olan sunucuda). Mahalle sorulmaz, `quote` yanıtında `neighborhood` `null` gelir. Mahalleli bölgelerle birlikte de çalışır: önce onlar aranır. Adreste onlardan birinin adı mahalle olduğu yazmadan geçiyorsa ("Göztepe Sokak") ücret tahmin edilmez, `400 DELIVERY_ZONE_UNKNOWN` döner.
+
+Hatalar: `409 DELIVERY_ZONE_NAME`; `409 DELIVERY_ZONE_EVERYWHERE` + `{ zoneName }` (şubede açık böyle bir bölge var); `409 DELIVERY_ZONE_OVERLAP` + `{ neighborhood, zoneName }` (mahalle başka etkin bölgede); ad, mahalle ya da KDV oranı eksikse `400`. Şube başına en çok 100 bölge.
 
 Yalnız mahalle adı karşılaştırılır: büyük-küçük harf, Türkçe harf, nokta ve sondaki "Mah.", "Mh.", "Mahallesi" fark yaratmaz. İlçe ayrımı yoktur; aynı adlı iki mahalleyi ekran ayıramaz.
 

@@ -100,7 +100,9 @@ export class CustomerDto extends CardFields {
 }
 export class ZoneDto {
   @IsString() @Length(1, 60) name!: string;
-  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @IsString({ each: true }) @Length(1, 80, { each: true }) neighborhoods!: string[];
+  /** Mahallesi hiçbir açık bölgede yazmayan bütün adresler; `neighborhoods` okunmaz. */
+  @IsOptional() @IsBoolean() everywhere?: boolean;
+  @ValidateIf((o: ZoneDto) => !o.everywhere) @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @IsString({ each: true }) @Length(1, 80, { each: true }) neighborhoods!: string[];
   /** Kuruş, teslimat ücreti hariç. Boşsa şubenin alt sınırı. */
   @IsOptional() @IsInt() @Min(0) @Max(100000000) minimum?: number | null;
   /** Kuruş, KDV dahil. */

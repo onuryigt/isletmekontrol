@@ -725,6 +725,7 @@ const sozluk: Record<string, string> = {
   "Üyenin telefonu yok. Önce üye kartına telefon ekleyin.": "Das Mitglied hat keine Telefonnummer. Fügen Sie zuerst eine in der Mitgliedskarte hinzu.",
   "Aynı ek alan iki kez yazılmış.": "Dasselbe Zusatzfeld wurde zweimal eingegeben.",
   "Bu müşteri kodu başka bir müşteride.": "Dieser Kundencode gehört einem anderen Kunden.",
+  "Öteki bütün adresleri zaten {bölge} bölgesi alıyor.": "Alle übrigen Adressen gehören bereits zum Gebiet {bölge}.",
   "Bu telefonla kayıtlı başka bir müşteri var.": "Mit dieser Telefonnummer ist bereits ein anderer Kunde registriert.",
   "Kampanyadaki müşteri türü bu işletmede bulunamadı.": "Der Kundentyp der Aktion wurde in diesem Betrieb nicht gefunden.",
   "Bu müşteri türünde geçerli değil.": "Für diesen Kundentyp nicht gültig.",
