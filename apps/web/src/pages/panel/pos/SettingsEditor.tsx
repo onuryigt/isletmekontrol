@@ -8,7 +8,7 @@ import { decimal, kurus } from '../../pos/drawer/types';
 import { applyProfile, profiles } from '../../../lib/registerProfiles';
 import { Box, Button, FormControlLabel, MenuItem, Stack, Switch, TextField, Typography } from '@mui/material';
 import { POS6_PATHS } from '../../pos/pos6Routes';
-import { Fragment, useState } from 'react';
+import { Fragment, useId, useState } from 'react';
 
 import { StatusBadge } from '../../../components/ui';
 import type { usePosFloorPlan } from '../../../lib/posPanel';
@@ -53,6 +53,7 @@ export function useTipDraft() {
 
 export function SettingsEditor({
   tips: suppliedTips,
+  numberDraft,
   layer,
   inherited,
   parent,
@@ -64,6 +65,7 @@ export function SettingsEditor({
 }: {
   /** Bu katmanın değiştirdiği anahtarlar. */
   layer: Layer;
+  numberDraft?: { invalid?: string; setInvalid(text?: string): void };
   tips?: ReturnType<typeof useTipDraft>;
   /** Üst katmanların birleşik değeri (bu katman yokken geçerli olan). */
   inherited: PosSettingsValues;
@@ -76,6 +78,7 @@ export function SettingsEditor({
   terminalPlan?: Pick<ReturnType<typeof usePosFloorPlan>, 'data' | 'isPending' | 'error'>;
 }) {
   const ds = useDs();
+  const numberHint = useId();
   const localTips = useTipDraft();
   const tips = suppliedTips ?? localTips;
   const known = keys ? new Set(keys) : null;
@@ -92,6 +95,7 @@ export function SettingsEditor({
   const areas = restricted.length ? restricted : active;
   const areaName = (id: string) => id ? areas.find(a => a.id === id)?.name ?? translate('Bölüm kullanılamıyor') : translate('Son bakılan bölüm');
   const supports = (key: SettingKey) => {
+    if (key === 'ticketNumberStart') return parent === 'default' && !!numberDraft && known?.has(key);
     if (key === 'startAreaId') return !!plan && known?.has(key);
     if (key === 'orderTypes' || key === 'orderTypeRequired') {
       return parent === 'default' && known?.has('orderTypes') && known.has('orderTypeRequired');
@@ -102,7 +106,7 @@ export function SettingsEditor({
     (m.key !== 'marketplaceWatch' || (terminalRole && canSell(terminalRole))) &&
     (parent === 'default' || !['mobileTips', ...MOBILE_TIP_KEYS, ...TOP_UP_KEYS, 'breakQr', 'averageExcludesAccountAndTreat'].includes(m.key)) &&
     (m.key !== 'mobileTipAmounts' || value('mobileTipKind') === 'AMOUNT') &&
-    ((m.key === 'tipPresets' && tips.problem) || ((!onlyOwn || m.key in layer) && match([m.group, m.label, m.hint].join(' ')))));
+    ((m.key === 'ticketNumberStart' && numberDraft?.invalid !== undefined) || (m.key === 'tipPresets' && tips.problem) || ((!onlyOwn || m.key in layer) && match([m.group, m.label, m.hint].join(' ')))));
   const printRows = PRINT_LINKS.filter(m => !onlyOwn && match([m.group, m.label, m.hint].join(' ')));
 
   const set = <K extends SettingKey>(k: K, v: PosSettingsValues[K]) => onChange(withValidChoices(setKey(layer, k, v, inherited), inherited));
@@ -146,6 +150,16 @@ export function SettingsEditor({
       case 'orderTypeRequired':
         return <FormControlLabel label={label} control={<Switch checked={!!value(k)}
           disabled={disabled || (!value(k) && !value('orderTypes')?.length)} onChange={(_, checked) => set(k, checked)} />} />;
+      case 'ticketNumberStart':
+        return <TextField size="small" label={label} disabled={disabled}
+          value={numberDraft?.invalid ?? value(k) ?? 1} error={numberDraft?.invalid !== undefined}
+          slotProps={{ htmlInput: { inputMode: 'numeric', 'aria-describedby': numberHint } }}
+          onChange={e => {
+            const raw = e.target.value;
+            const valid = /^[1-9][0-9]{0,6}$/.test(raw);
+            numberDraft?.setInvalid(valid ? undefined : raw);
+            if (valid) set(k, Number(raw));
+          }} />;
       case 'startAreaId': {
         if (!plan) return null;
         const id = value(k) ?? '';
@@ -265,7 +279,8 @@ export function SettingsEditor({
                     <Box sx={{ minWidth: 0, flex: 1 }}>
                       {!isBool && <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{translate(m.label)}</Typography>}
                       {isBool && control(m.key, translate(m.label))}
-                      {m.hint && <Typography sx={{ fontSize: 12, color: ds.ink3, mt: 0.25 }}>{translate(m.hint)}</Typography>}
+                      {m.hint && <Typography id={m.key === 'ticketNumberStart' ? numberHint : undefined}
+                        sx={{ fontSize: 12, color: m.key === 'ticketNumberStart' && numberDraft?.invalid !== undefined ? ds.crit : ds.ink3, mt: 0.25 }}>{translate(m.hint)}</Typography>}
                       <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 0.75 }}>
                         {own ? <StatusBadge status="info" label={translate('Değiştirildi')} /> : null}
                         <Typography sx={{ fontSize: 12, color: ds.ink3, display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5 }}>
@@ -273,7 +288,7 @@ export function SettingsEditor({
                           {!own && parent === 'default' ? translate('Varsayılan') : `${translate(origin.from)}: ${m.key === 'startAreaId' ? areaName(inherited.startAreaId) : valueText(m.key, parentValue)}`}
                         </Typography>
                         {own && (
-                          <Button size="small" disabled={disabled} onClick={() => { if (m.key === 'tipPresets') tips.setText(undefined); onChange(withValidChoices(dropKey(layer, m.key), inherited)); }} aria-label={`${translate(m.label)}: ${translate(origin.reset)}`}>
+                          <Button size="small" disabled={disabled} onClick={() => { if (m.key === 'ticketNumberStart') numberDraft?.setInvalid(); if (m.key === 'tipPresets') tips.setText(undefined); onChange(withValidChoices(dropKey(layer, m.key), inherited)); }} aria-label={`${translate(m.label)}: ${translate(origin.reset)}`}>
                             {translate(origin.reset)}
                           </Button>
                         )}

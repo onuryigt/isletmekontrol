@@ -509,6 +509,7 @@ describe('terminaller: profil, köprü ve özel ayar (POS-3)', () => {
     await user.click(await screen.findByRole('button', { name: 'Bar kasası: bu terminale özel ayarlar' }));
     const dialog = within(await screen.findByRole('dialog', { name: /Bar kasası/ }));
     await user.click(await dialog.findByRole('combobox', { name: 'Açılış bölümü' }));
+    expect(dialog.queryByLabelText('İlk adisyon numarası')).toBeNull();
     expect(screen.queryByRole('option', { name: 'Kapalı' })).toBeNull();
     await user.click(await screen.findByRole('option', { name: 'Teras' }));
     await user.click(dialog.getByRole('button', { name: 'Kaydet' }));
@@ -733,4 +734,51 @@ it.each([BUSINESS_ID, 'baska-isletme'])('QR çağrı bağlantısı işletme eşl
   else expect(input).not.toHaveFocus();
   expect(input).not.toBeChecked();
   expect(api.find('PUT', '/pos/settings')).toHaveLength(0);
+});
+
+describe('Adisyon başlangıç numarası', () => {
+  const label = 'İlk adisyon numarası';
+  it('hatalı giriş varken diğer tercihleri kaydetmez, üst sınırı sayı olarak gönderir', async () => {
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'PUT /pos/settings': (r: FakeRequest) => settings({ settings: r.body.settings }),
+    }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    const field = section.getByLabelText(label);
+    expect(field).toHaveAccessibleDescription(/Mevcut adisyon numarası geri gitmez/);
+    const save = section.getByRole('button', { name: 'Ayarları kaydet' });
+    fireEvent.click(section.getByLabelText('Satış terminalinde mola QR kodu'));
+    for (const value of ['', '0', '1.5', '-1', '1e3', '10000000']) {
+      fireEvent.change(field, { target: { value } });
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(save).toBeDisabled();
+    }
+    fireEvent.change(section.getByLabelText('Ayar ara'), { target: { value: 'mola' } });
+    expect(section.getByLabelText(label)).toBeVisible();
+    expect(api.find('PUT', '/pos/settings')).toHaveLength(0);
+    fireEvent.change(field, { target: { value: '9999999' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')[0]?.body.settings).toEqual({ ticketNumberStart: 9999999, breakQr: false }));
+  });
+
+  it('vazgeçince kayıtlı değer döner, 1 seçilince yalnız numara ayarı sıfırlanır', async () => {
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': settings({ settings: { ticketNumberStart: 5000, breakQr: false } }),
+      'PUT /pos/settings': (r: FakeRequest) => settings({ settings: r.body.settings }),
+    }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    const field = section.getByLabelText(label);
+    expect(field).toHaveValue('5000');
+    fireEvent.change(field, { target: { value: '' } });
+    fireEvent.click(section.getByRole('button', { name: 'Vazgeç' }));
+    expect(field).toHaveValue('5000');
+    fireEvent.change(field, { target: { value: '1' } });
+    fireEvent.click(section.getByRole('button', { name: 'Ayarları kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')[0]?.body.settings).toEqual({ breakQr: false }));
+  });
+
+  it('eski sunucu ayarı tanımıyorsa alanı sunmaz', async () => {
+    renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({ 'GET /pos/settings': settings({ keys: ['breakQr'] }) }) });
+    const section = within(await screen.findByRole('region', { name: 'İşletme geneli' }));
+    expect(section.queryByLabelText(label)).toBeNull();
+  });
 });

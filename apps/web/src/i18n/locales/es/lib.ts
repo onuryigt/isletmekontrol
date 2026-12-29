@@ -1434,6 +1434,8 @@ const dict: Dictionary = {
   'PIN aynı rakamın tekrarı olamaz.': 'El PIN no puede repetir el mismo dígito.',
   'PIN ekranı': 'Pantalla de PIN',
   'PIN hatalı': 'PIN incorrecto',
+  'İlk adisyon numarası': 'Número de cuenta inicial',
+  '1 ile 9.999.999 arasında bir tam sayı girin. Mevcut adisyon numarası geri gitmez.': 'Introduce un número entero entre 1 y 9.999.999. La numeración de las cuentas nunca retrocede.',
   'Açılış bölümü': 'Sección inicial',
   'Son bakılan bölüm': 'Última sección consultada',
   'Bölüm kullanılamıyor': 'Sección no disponible',

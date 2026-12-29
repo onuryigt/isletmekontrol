@@ -1434,6 +1434,8 @@ const dict: Dictionary = {
   'PIN aynı rakamın tekrarı olamaz.': 'لا يمكن أن يكون PIN تكرارًا للرقم نفسه.',
   'PIN ekranı': 'شاشة PIN',
   'PIN hatalı': 'PIN خاطئ',
+  'İlk adisyon numarası': 'رقم الفاتورة الأول',
+  '1 ile 9.999.999 arasında bir tam sayı girin. Mevcut adisyon numarası geri gitmez.': 'أدخل عددًا صحيحًا من 1 إلى 9,999,999. لا يعود ترقيم الفواتير إلى الوراء.',
   'Açılış bölümü': 'القسم عند الفتح',
   'Son bakılan bölüm': 'آخر قسم تم عرضه',
   'Bölüm kullanılamıyor': 'القسم غير متاح',

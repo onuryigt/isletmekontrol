@@ -54,6 +54,7 @@ export interface PosSettingsValues {
   customItems: boolean;
   deliveryShortcut: boolean;
   areaIds: string[];
+  ticketNumberStart: number;
   startAreaId: string;
   startPage: 'TABLES' | 'QUICK';
   afterOrder: 'PIN' | 'TABLES' | 'STAY';
@@ -145,6 +146,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   customItems: false,
   deliveryShortcut: true,
   areaIds: [],
+  ticketNumberStart: 1,
   startAreaId: '',
   startPage: 'TABLES',
   afterOrder: 'TABLES',
@@ -213,6 +215,7 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'quickSales', label: tx('Hızlı (masasız) satış'), group: tx('Akış') },
   { key: 'deliveryShortcut', label: tx('Paket servisi kasada göster'), hint: tx('Kısayolu gizlemek sipariş kanallarını kapatmaz. Bekleyen sipariş varsa kısayol görünür.'), group: tx('Akış') },
   { key: 'startPage', label: tx('PIN sonrası açılış'), group: tx('Akış') },
+  { key: 'ticketNumberStart', label: tx('İlk adisyon numarası'), hint: tx('1 ile 9.999.999 arasında bir tam sayı girin. Mevcut adisyon numarası geri gitmez.'), group: tx('Masa') },
   { key: 'startAreaId', label: tx('Açılış bölümü'), group: tx('Masa') },
   { key: 'afterOrder', label: tx('Masada "Kaydet" sonrası'), group: tx('Akış') },
   { key: 'autoLockSec', label: tx('Hareketsizlikte PIN ekranına dön'), group: tx('Akış') },
