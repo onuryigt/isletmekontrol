@@ -78,7 +78,7 @@ import { promoNotesView } from './promo-note-language';
 import { applyPromotions, type PromoNote } from './promotions';
 import { branchTimezone, erasedNotes, manualChoices, ticketPromoLines, ticketPromotions } from './promo-ops';
 import { assertPromoCustomerFree, claimPromoRights, holdsPromoRight, limitedApplied, PromoRightLost } from './promo-rights';
-import { ApprovalNeeded, type AppRefund, assertAreaVisible, isDraft, livePayments, tl, lockOf, paidGuard, opsPolicy, OpsEnv, OpsHost, POS4_COMMANDS, reasonOptions, runOp, ticketDiscounts, TWO_TICKET_COMMANDS, tablePeer, undoPeer, type EventInfo } from './ticket-ops';
+import { ApprovalNeeded, type AppRefund, assertAreaVisible, isDraft, livePayments, tl, lockOf, paidGuard, opsPolicy, OpsEnv, OpsHost, POS4_COMMANDS, reasonOptions, runOp, discountTotalsOf, ticketDiscounts, TWO_TICKET_COMMANDS, tablePeer, undoPeer, type EventInfo } from './ticket-ops';
 import { inDeviceDiff, lockPayChain, paidIntoDiff, restDiffs, closedReturn } from './pay-chain';
 import { CHARGE_RECORD, MOVE_UNDO_MS, PAYMENT_ABANDONED, UNDO_OF, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS, undoExpired } from './ops-policy';
 import { recordPriceChanges } from './sales-bridge';
@@ -2204,7 +2204,7 @@ export class PosTicketsService {
         const childIds = await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
         await tx.posTicketLine.update({ where: { id: line.id }, data: { removedAt: now, removedByName: ctx.staffName, removedByMembershipId: ctx.membershipId, removeKind: 'DRAFT' } });
         // POS-4b: geri alma (UNDO_REMOVE) için çıkarılan satırlar.
-        payload = { lineId: line.id, name: line.name, quantity: Number(line.quantity), total: line.total, rowIds: [line.id, ...childIds] };
+        payload = { lineId: line.id, name: line.name, quantity: Number(line.quantity), total: line.total, rowIds: [line.id, ...childIds], ...discountTotalsOf(live) };
         break;
       }
       case 'SET_CUSTOMER': {

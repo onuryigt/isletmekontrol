@@ -132,6 +132,55 @@ describe('tanımlı indirimin kapsamı', () => {
     expect(last.discountTotal).toBe(17_500);
   });
 
+  it('geri alınan kalem, adisyonda zaten verilmiş indirimi azaltmaz ve eskisinden fazla indirim almaz', async () => {
+    const rates = [{ categoryId: drinks, value: 5_000 }, { categoryId: food, value: 5_000 }];
+    const def = async (name: string, maxAmount: number) => (await create({ name, value: 0, maxAmount, categoryRates: rates })).body.id as string;
+    const kebap = async (id: string) => (await run(await k.ticketWith(k.M(), [[k.items.kebap, 1]]), { discountId: id })).ticket;
+    const drop = (t: any, lineId: string, more = {}) => k.kit.cmd(k.M(), t, { type: 'VOID_LINE', lineId, reason: 'Yanlış giriş', ...more });
+    const undo = async (t: any, eventId: string) => (await k.kit.cmd(k.M(), t, { type: 'UNDO_REMOVE', eventId })).ticket;
+    const amounts = (t: any) => t.lines.map((l: any) => l.discount?.amount ?? 0);
+
+    // Her biri kendi sınırını dolduran üç adisyon birleşir; iki kalem silinip silindiği sırayla geri alınır.
+    const id = await def('Birleşen', 1_000);
+    let t = await kebap(id);
+    for (let i = 0; i < 2; i++) {
+      await k.kit.cmd(k.M(), await kebap(id), { type: 'MERGE', targetTicketId: t.id });
+      t = (await k.M().get(`/pos/tickets/${t.id}`).expect(200)).body;
+    }
+    expect(amounts(t)).toEqual([1_000, 1_000, 1_000]);
+    const [first, second] = t.lines;
+    const one = await drop(t, first.id);
+    const two = await drop(one.ticket, second.id);
+    t = await undo(await undo(two.ticket, one.eventId), two.eventId);
+    expect(amounts(t)).toEqual([1_000, 1_000, 1_000]);
+
+    // Tanımın sınırı sonradan düşer: silme, kısmi silme ve taşıma geri alınınca indirim aynı kalır.
+    const low = await def('Düşen sınır', 2_000);
+    let w = (await run(await three(), { discountId: low })).ticket;
+    await admin().patch(`/pos/ops/discounts/${low}`).send({ maxAmount: 1_500 }).expect(200);
+    const whole = await drop(w, lineOf(w, 'Kebap').id);
+    w = await undo(whole.ticket, whole.eventId);
+    expect(w.discountTotal).toBe(2_000);
+    const partial = await drop(w, lineOf(w, 'Çay').id, { quantity: 1 });
+    w = await undo(partial.ticket, partial.eventId);
+    expect(w.discountTotal).toBe(2_000);
+    const moved = await k.kit.cmd(k.M(), w, { type: 'MOVE_LINES', lines: [{ lineId: lineOf(w, 'Kebap').id }], targetTicketId: (await k.ticketWith(k.M(), [[k.items.tatli, 1]])).id });
+    w = (await k.kit.cmd(k.M(), moved.ticket, { type: 'UNDO_MOVE', eventId: moved.eventId })).ticket;
+    expect(w.discountTotal).toBe(2_000);
+
+    // O arada öteki kalemin indirimi azalır: dönen kalem boşalan payı almaz.
+    const grow = await def('Artmayan', 3_000);
+    let g = (await run(await k.ticketWith(k.M(), [[k.items.cay, 10], [k.items.kebap, 1]]), { discountId: grow })).ticket;
+    const before = lineOf(g, 'Kebap').discount.amount;
+    const gone = await drop(g, lineOf(g, 'Kebap').id);
+    g = (await k.kit.cmd(k.M(), gone.ticket, { type: 'VOID_LINE', lineId: lineOf(gone.ticket, 'Çay').id, quantity: 9, reason: 'Yanlış giriş' })).ticket;
+    g = (await k.kit.cmd(k.M(), g, { type: 'ADD_ITEM', menuItemId: k.items.cay, quantity: 1 })).ticket;
+    g = (await run(g, { discountId: grow, lineId: g.lines.find((l: any) => !l.discount).id })).ticket;
+    g = await undo(g, gone.eventId);
+    expect(lineOf(g, 'Kebap').discount.amount).toBe(before);
+    expect(g.discountTotal).toBeLessThanOrEqual(3_000);
+  });
+
   it('adisyon hangi indirim türünün uygulandığını söyler: aynı adlı iki tür ayrılır, elle girilen boştur', async () => {
     const rates = [{ categoryId: drinks, value: 1_000 }];
     const one = (await create({ name: 'Aynı ad', value: 0, categoryRates: rates })).body.id;
