@@ -44,6 +44,7 @@ import { ResponsiveTable } from '../../components/ResponsiveTable';
 import { StatTile } from '../../components/ui';
 import { saveBlob } from '../../lib/download';
 import { fmtMoney } from '../../lib/format';
+import { writeMoney } from '../../lib/numberInput';
 import { moneyUnit } from '../../lib/printRender/money-unit';
 import { useAccountMutation } from '../../lib/queries';
 import { useSession } from '../../lib/session';
@@ -115,7 +116,6 @@ export const STATUS: Record<BudgetStatus, { label: string; color: 'success' | 'e
 };
 
 const pctText = (v: number | null) => (v === null ? '–' : `%${v.toLocaleString(currentLocale())}`);
-const toInput = (kurus: number | null) => (kurus ? (kurus / 100).toLocaleString(currentLocale(), { maximumFractionDigits: 2 }) : '');
 
 /** 12 TL girişini TL sayısına çevirir (boş: 0); geçersiz girişte null. */
 export function parseBudgetInputs(values: string[]): number[] | null {
@@ -134,7 +134,7 @@ export function parseBudgetInputs(values: string[]): number[] | null {
 
 /** Geçen yılın gerçekleşenine büyüme oranı: 100 TL'ye yuvarlı TL girişleri; geçen yıl satış yoksa boş. */
 export function suggestInputs(lastYear: number[], growthPct: number): string[] {
-  return lastYear.map((k) => (k > 0 ? toInput(Math.round((k * (1 + growthPct / 100)) / 10_000) * 10_000) : ''));
+  return lastYear.map((k) => (k > 0 ? writeMoney(Math.round((k * (1 + growthPct / 100)) / 10_000) * 10_000) : ''));
 }
 
 function MonthCell({ m, currency }: { m: BudgetMonth; currency?: string }) {
@@ -168,7 +168,7 @@ function MonthCell({ m, currency }: { m: BudgetMonth; currency?: string }) {
 }
 
 function BudgetDialog({ row, year, onClose }: { row: BudgetBranch; year: number; onClose(): void }) {
-  const [values, setValues] = useState<string[]>(() => row.months.map((m) => toInput(m.budget)));
+  const [values, setValues] = useState<string[]>(() => row.months.map((m) => writeMoney(m.budget)));
   const [threshold, setThreshold] = useState(String(row.alertThresholdPct));
   const [growth, setGrowth] = useState('10');
   const [formError, setFormError] = useState<string | null>(null);
@@ -466,7 +466,7 @@ export function SalesBudgets() {
     <Box component="section" id="ciro-butcesi" aria-label={translate('Aylık ciro bütçesi')} sx={{ mt: 3 }} data-tour="ciro-butcesi">
       <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={1} sx={{ mb: 1 }}>
         <Stack direction="row" spacing={1.5} alignItems="center">
-          <Typography variant="h6">{translate('Aylık ciro bütçesi')}</Typography>
+          <Typography variant="h6" sx={{ flexShrink: { sm: 0 } }}>{translate('Aylık ciro bütçesi')}</Typography>
           <TextField select size="small" label={translate('Yıl')} value={year} onChange={(e) => setYear(Number(e.target.value))} sx={{ minWidth: 100 }}>
             {years.map((y) => (
               <MenuItem key={y} value={y}>

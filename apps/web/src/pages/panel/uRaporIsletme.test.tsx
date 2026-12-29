@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import type { Leave, MyAccess } from '../../api/types';
+import { setLanguage } from '../../i18n';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, signedInRoutes } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 import { actualText, actualTotals } from './LeavesPanelPage';
@@ -150,6 +151,28 @@ describe('satışlar sayfasında aylık ciro bütçesi', () => {
     await user.type(within(dialog).getByLabelText('Şubat (EUR)'), 'abc');
     await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
     expect(within(dialog).getByText(/EUR olarak girin/)).toBeInTheDocument();
+  });
+
+  it('kutudaki tutar İngilizce arayüzde de okunur ve kaydedilir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satislar', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /sales/summary': summary,
+        'GET /sales-targets': [],
+        'GET /sales-targets/budgets': overview([branch({ months: Array.from({ length: 12 }, (_, i) => month(i + 1, { budget: 5_000_050 })) })]),
+        'PUT /sales-targets/budgets': { changed: 1 },
+      },
+    });
+    await screen.findByRole('table', { name: `${YEAR} ciro bütçesi` });
+    await act(() => setLanguage('en', { remember: false }));
+    const table = await screen.findByRole('table', { name: `${YEAR} revenue budget` });
+    await user.click(within(table).getByRole('button'));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.find('PUT', '/sales-targets/budgets')).toHaveLength(1));
+    expect(api.find('PUT', '/sales-targets/budgets')[0].body).toMatchObject({ rows: [{ months: Array(12).fill(50_000.5) }] });
   });
 
   it('bütçe yoksa yönlendirir; yetkisiz kullanıcı içe aktaramaz', async () => {

@@ -60,6 +60,12 @@ export function readKurus(text: string): number | null {
   return tl === null ? null : Math.round(tl * 100);
 }
 
+/**
+ * Kuruş → giriş kutusu metni ("50.000", "1.250,5"); sıfır boş yazılır. `readMoney`'in
+ * tersidir: arayüzün dili ne olursa olsun aynı yazım, çünkü "50,000" tutar sayılmaz.
+ */
+export const writeMoney = (kurus: number | null): string => (kurus ? (kurus / 100).toLocaleString('tr-TR', { maximumFractionDigits: 2 }) : '');
+
 /** "1.500": bin beş yüz mü, bir buçuk mu belli değil. */
 export const isAmbiguousQuantity = (text: string) => /^0*[1-9]\d{0,2}\.\d{3}$/.test(clean(text));
 
