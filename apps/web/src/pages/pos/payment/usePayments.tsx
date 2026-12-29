@@ -9,7 +9,7 @@
  * yeniden deneme, 409'da güncel adisyon). Yetki gerektiren işlemler 403
  * POS_APPROVAL_REQUIRED'de yerinde onayla yeniden gönderilir.
  */
-import { ToggleButton, ToggleButtonGroup } from '@mui/material';
+import { Alert, Button, Dialog, DialogActions, DialogContent, ToggleButton, ToggleButtonGroup } from '@mui/material';
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { restored, sameCashDetails } from './restoreResult';
@@ -37,6 +37,7 @@ import { OfflineSplit } from './OfflineSplit';
 import { PaymentScreen } from './PaymentScreen';
 import {
   amountsOf,
+  repeatedPayment,
   exceededTipLimit,
   fastMethods,
   fKeyMap,
@@ -155,6 +156,7 @@ const CHECK_TERMINAL_CARD = 'Kartı yeniden çekmeyin. Cihazda onaylandıysa ön
 const CHECK_TERMINAL_CARD_EN = 'Do not charge the card again. If the device approved it, first check the payment history and pending payments. If there is no record, do not select this card method again, because the device would charge twice. Tell your manager.';
 const RECORD_CARD = 'Adisyon değişti. Kartı yeniden çekmeyin. Cihazda onaylandıysa çekilen tutarı kaydedin.';
 const RECORD_CARD_EN = 'The ticket changed. Do not charge the card again. If the device approved it, record the charged amount.';
+const CHECK_HISTORY = 'Ödeme değişti. Ödeme geçmişini yeniden kontrol edin.';
 const CHECK_PAYMENT = 'Adisyon değişti. Yeniden tahsil etmeden önce önceki adisyonun ödeme geçmişini kontrol edin.';
 type ScopedStep = PayStep & { ticket: Ticket; expired?: boolean; baseCurrency?: string; currencyChanged?: boolean };
 
@@ -192,7 +194,7 @@ function onlineRates(d: PaymentDeps) {
 
 function paymentScopeValid(opened: Ticket, method: Method, d: PaymentDeps) {
   const current = d.queue?.active && d.view ? d.view : d.server;
-  if (!current || !d.payAllowed || d.readOnly || current.status !== 'OPEN' ||
+  if (!current || repeatedPayment(current) || !d.payAllowed || d.readOnly || current.status !== 'OPEN' ||
     !sameItems(opened, current, d.resolveLine) || current.id !== opened.id || (current.tableId ?? null) !== (opened.tableId ?? null) ||
     (current.customerLabel ?? null) !== (opened.customerLabel ?? null) || current.total !== opened.total ||
     amountsOf(current).remaining !== amountsOf(opened).remaining) return false;
@@ -248,7 +250,7 @@ function canRecordCard(step: ScopedStep, d: PaymentDeps) {
 function correctionValid(action: Correction, d: PaymentDeps) {
   const ticket = d.server;
   const before = action.payment;
-  if (!ticket || ticket.status !== 'OPEN' || !d.payAllowed || d.readOnly || !d.online || d.queue?.active ||
+  if (!ticket || repeatedPayment(ticket) || ticket.status !== 'OPEN' || !d.payAllowed || d.readOnly || !d.online || d.queue?.active ||
     ticket.id !== action.ticket.id || ticket.version !== action.ticket.version ||
     ticket.tableId !== action.ticket.tableId || ticket.paidTotal !== action.ticket.paidTotal) return false;
   const current = ticket.payments.find(p => p.id === before.id);
@@ -344,7 +346,7 @@ export function usePayments(d: PaymentDeps) {
     ref.current.notify({ severity: 'warning', text: 'Ödeme bilgileri veya erişim değişti. Ödeme geçmişini yeniden kontrol edin.' });
   }, [invalid]);
   const checkCorrection = (action: Correction) => {
-    if (!isCurrent(action)) throw new ApiError(409, 'Ödeme değişti. Ödeme geçmişini yeniden kontrol edin.');
+    if (!isCurrent(action)) throw new ApiError(409, CHECK_HISTORY);
   };
   const [wait, setWait] = useState<Wait | null>(null);
   const [pendingOpen, setPendingOpen] = useState(false);
@@ -464,6 +466,7 @@ export function usePayments(d: PaymentDeps) {
   const blocked = useMemo((): string | null => {
     if (!d.payAllowed) return 'Bu terminal ödeme almaz.';
     if (!t) return 'Adisyon yükleniyor.';
+    if (repeatedPayment(t)) return CHECK_HISTORY;
     if (t.status !== 'OPEN') return 'Adisyon açık değil.';
     if (queued && t.needsGuestCount) return 'Servis bedeli için kişi sayısını girin.';
     if (t.localPriceIssue) return d.queue?.cashBlock ?? 'Net tutar doğrulanamadı. Ödeme almayın.';
@@ -603,6 +606,7 @@ export function usePayments(d: PaymentDeps) {
       }
       const cur = viaQueue && dd.view ? dd.view : dd.server;
       if (!cur) return null;
+      if (repeatedPayment(cur)) throw new ApiError(409, cardWarning ?? CHECK_HISTORY, 'POS_PAYMENT_CHANGED');
       const before = new Set(cur.payments.map((p) => p.id));
       const cmd = {
         type: 'PAY' as const,
@@ -966,6 +970,7 @@ export function usePayments(d: PaymentDeps) {
   const closeTicket = useCallback(async () => {
     const opened = ref.current.server;
     if (!opened) return;
+    if (repeatedPayment(opened)) throw new ApiError(409, CHECK_HISTORY, 'POS_PAYMENT_CHANGED');
     const res = await runCmd({ type: 'CLOSE' });
     if (res?.status === 'PAID') {
       const current = ref.current.server;
@@ -1430,6 +1435,7 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
         return null;
       });
       if (!current) throw new ApiError(503, 'Adisyon doğrulanamadı. İşlem gönderilmedi. Bağlantıyı kontrol edip yeniden deneyin.');
+      if (repeatedPayment(current)) throw new ApiError(409, CHECK_HISTORY, 'POS_PAYMENT_CHANGED');
       const pending = action === 'REFUND' && pendingRefund.current?.ticketId === ticket.id ? pendingRefund.current : null;
       const key = JSON.stringify([current.version, cmd, amount]);
       if (pending && (pending.key !== key || !matchesClosedTicket(ticket, current) || refundBasis(current) !== refundBasis(ticket))) {
@@ -1462,6 +1468,14 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
     [api, retryDelays, approval, onClose, notify, t],
   );
 
+  if (repeatedPayment(current)) {
+    return <Dialog open onClose={onClose} aria-label={t('Adisyon', 'Ticket')}>
+      <DialogContent>
+        <Alert severity="error">{t('Ödeme koşulları değişti. Yeniden para almadan önce adisyonu ve ödemeleri kontrol edin.', 'Payment conditions changed. Check the ticket and payments before taking more cash.')}</Alert>
+      </DialogContent>
+      <DialogActions><Button onClick={onClose} sx={{ minHeight: 48 }}>{t('Kapat', 'Close')}</Button></DialogActions>
+    </Dialog>;
+  }
   let specialLayer: ReactNode;
   if (sp.kind === 'refund') {
     const tk = current;

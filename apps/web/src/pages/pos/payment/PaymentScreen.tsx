@@ -32,6 +32,7 @@ import { Keypad } from './Keypad';
 import { PaymentHistory } from './PaymentHistory';
 import {
   amountsOf,
+  repeatedPayment,
   amountText,
   equalSplitOf,
   exceedsRemaining,
@@ -105,6 +106,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const titleId = useId();
   const t = p.ticket;
   const a = amountsOf(t);
+  const historyConflict = repeatedPayment(t);
   const lines = useMemo(() => t?.lines ?? [], [t]);
   const split = equalSplitOf(t, a.remaining);
 
@@ -321,7 +323,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const keyRef = useRef({ press, choose, primaryMethod, fKeys: p.fKeys, methods, onClose: p.onClose, suspended: p.suspended || showDetails || !!moreEl || !!tipCheck, nOpen });
   keyRef.current = { press, choose, primaryMethod, fKeys: p.fKeys, methods, onClose: p.onClose, suspended: p.suspended || showDetails || !!moreEl || !!tipCheck, nOpen };
   useEffect(() => {
-    if (!p.open) return;
+    if (!p.open || historyConflict) return;
     const onKey = (e: KeyboardEvent) => {
       const s = keyRef.current;
       if (e.defaultPrevented || s.suspended || s.nOpen || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -356,7 +358,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [p.open]);
+  }, [p.open, historyConflict]);
 
   const clearSelection = () => {
     setSelection(new Map());
@@ -462,14 +464,16 @@ export function PaymentScreen(p: PaymentScreenProps) {
 
       {selectedPerson && !group && <Alert severity="warning" onClose={() => setSelection(new Map())}>Pay değişti. Kişiyi yeniden seçin.</Alert>}
       {t && error && <Alert severity="error" onClose={() => setError(null)} sx={{ flexShrink: 0 }}>{error}</Alert>}
-      {narrow && t && (
+      {narrow && t && !historyConflict && (
         <Button variant="outlined" aria-label={showDetails ? 'Ödemeye dön' : 'Adisyon ayrıntıları'}
           onClick={() => setDetails(!showDetails)} sx={{ minHeight: 44, flexShrink: 0,
             '@media (max-height: 540px)': { display: keyboardOpen ? 'none' : 'inline-flex' } }}>
           {showDetails ? 'Ödemeye dön' : 'Adisyon ayrıntıları'} · {selection.size ? localMoney(sel) : localMoney(a.remaining)}
         </Button>
       )}
-      {!t ? (
+      {historyConflict ? (
+        <Alert severity="error" sx={{ m: 2 }}>{p.blocked ?? 'Ödeme değişti. Ödeme geçmişini yeniden kontrol edin.'}</Alert>
+      ) : !t ? (
         <Box sx={{ flex: 1, display: 'grid', placeItems: 'center' }}>
           <Stack alignItems="center" spacing={1}>
             <CircularProgress aria-label="Adisyon yükleniyor" />
