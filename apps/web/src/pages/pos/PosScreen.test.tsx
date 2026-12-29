@@ -1166,7 +1166,7 @@ describe('satış ekranı (/satis)', () => {
       fireEvent.change(search, { target: { value: 'peynir' } });
       fireEvent.click(screen.getByRole('button', { name: 'Alerjen ve kalori' }));
       const dialog = within(await screen.findByRole('dialog', { name: 'Alerjen ve kalori' }));
-      expect(dialog.getByText(/Süt .*Susam/)).toBeVisible();
+      expect(dialog.getAllByRole('listitem').map(li => li.textContent)).toEqual(['Süt (laktoz dahil)', 'Susam']);
       expect(dialog.getByText('0 kcal')).toBeVisible();
       const field = dialog.getByRole('textbox');
       fireEvent.change(field, { target: { value: '2000000000015' } });

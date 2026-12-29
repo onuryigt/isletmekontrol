@@ -17,7 +17,7 @@ it('eski çevrimdışı kayıt ve boş listeyi alerjensiz saymaz, güncel pakett
   expect(screen.getAllByText('Bilgi girilmemiş')).toHaveLength(4);
   rerender(<ProductInfo {...props} items={[{ ...item, allergens: ['EGGS', 'EGGS', 'OTHER'], calories: 122 }]} />);
   expect(screen.queryByRole('status')).toBeNull();
-  expect(screen.getByText('Yumurta, OTHER')).toBeVisible();
+  expect(screen.getAllByRole('listitem').map(li => li.textContent)).toEqual(['Yumurta', 'OTHER']);
   expect(screen.getByText('122 kcal')).toBeVisible();
 });
 
@@ -39,7 +39,7 @@ it.each(POS_LANGUAGES)('%s dilinde 14 alerjeni ve set ürünün bilgisini göste
     <ProductInfo {...props} items={[{ ...item, kind: 'SET', allergens: [...ALLERGEN_CODES] }]} />
   </LanguageScope.Provider>);
   const article = screen.getByRole('article');
-  expect(article.querySelector('strong')?.textContent?.split(', ')).toHaveLength(14);
+  expect(screen.getAllByRole('listitem')).toHaveLength(14);
   if (language !== 'tr') expect(article).not.toHaveTextContent('Süt (laktoz dahil)');
   if (language === 'en') expect(article).toHaveTextContent('Milk including lactose');
 });

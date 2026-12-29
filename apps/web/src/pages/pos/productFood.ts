@@ -16,12 +16,12 @@ export function productFoodData(item: Pick<SaleItem, 'allergens' | 'calories'>, 
     isAllergenCode(code) ? t(originals.get(code) ?? code, names[code]) : code);
   const kcal = item.calories;
   return {
-    allergens: allergens.join(', '),
+    allergens,
     calories: typeof kcal === 'number' && Number.isFinite(kcal) && kcal >= 0 ? kcal + ' kcal' : '',
   };
 }
 
 export function productFood(item: Pick<SaleItem, 'allergens' | 'calories'>, t: (tr: string, en: string) => string) {
   const { allergens, calories } = productFoodData(item, t);
-  return [allergens ? t('Alerjenler', 'Allergens') + ' · ' + allergens : '', calories].filter(Boolean).join(' · ');
+  return [allergens.length ? t('Alerjenler', 'Allergens') + ' · ' + allergens.join(', ') : '', calories].filter(Boolean).join(' · ');
 }
