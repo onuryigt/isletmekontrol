@@ -349,6 +349,15 @@ describe('yetki değişikliğinin sınırları', () => {
     it('izinlerini veremeyeceği rolü düzenleyemez ve silemez', async () => {
       const wide = await newRole('Finans Rolü', [['FINANCE_VIEW', 'BUSINESS']]);
       const narrow = await newRole('Dar Rol', [['POS_SELL', 'BRANCH']]);
+      const editable = async (who: Who = A) => new Map((await api(who).get('/roles').expect(200)).body.map((r: { id: string; canEdit: boolean }) => [r.id, r.canEdit]));
+      const seen = await editable(yetkili);
+      const own = (await db.query('SELECT role_id FROM memberships WHERE id = $1', [yetkili.membershipId])).rows[0].role_id;
+      expect([seen.get(wide), seen.get(narrow), seen.get(own), seen.get(roles['Hesap Sahibi'])]).toEqual([false, true, false, false]);
+      const all = await editable();
+      expect([all.get(wide), all.get(roles['Hesap Sahibi'])]).toEqual([true, false]);
+      // Rolleri yalnız görebilen kişi hiçbirini düzenleyemez.
+      await newRole('Rol Gören', [['ROLE_VIEW', 'ACCOUNT']]);
+      expect([...(await editable(await invite('Rol Gören', here(), 'Rol Gören'))).values()].some(Boolean)).toBe(false);
       const refused = { statusCode: 403, code: 'ROLE_WIDER_RIGHTS', message: 'Bu rolün izinleri sizinkinden geniş. Bu rolü daha yetkili bir yönetici değiştirebilir ya da silebilir.' };
       for (const body of [{ name: 'Başka Ad' }, { description: 'x' }, { permissions: scoped([['POS_SELL', 'BRANCH']]) }]) {
         expect((await api(yetkili).patch(`/roles/${wide}`).send(body).expect(403)).body).toEqual(refused);

@@ -40,7 +40,13 @@ export class RolesService {
         orderBy: { createdAt: 'asc' },
       }),
     );
-    return roles.map((r) => ({ ...r, description: roleDescription(r, lang) }));
+    const manages = access.has('ROLE_MANAGE');
+    return roles.map((r) => ({
+      ...r,
+      description: roleDescription(r, lang),
+      /** Bu kişi rolü değiştirebilir ve silebilir (içinde kişi olması silmeyi ayrıca engeller). */
+      canEdit: manages && !r.isOwner && (access.isOwner || r.id !== access.roleId) && access.canGrant(r.permissions),
+    }));
   }
 
   private validate(perms: RolePermissionDto[]) {
