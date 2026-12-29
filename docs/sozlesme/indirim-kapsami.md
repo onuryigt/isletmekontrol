@@ -16,7 +16,7 @@ Panelde İşlem kuralları → İndirim türleri ekranı bu alanları kullanır;
 
 - Kalem, kendi kategorisinden üst kategorilere doğru ilk tanımlı oranı alır. Hiçbiri tanımlı değilse genel `value` geçerlidir.
 - "Yalnız bu kategorilerde" demek için `value: 0` gönderin. `value: 0` yalnız sıfırdan büyük en az bir kategori oranıyla kabul edilir.
-- Kategori oranı yalnız yüzde türünde ve `maxAmount` boşken verilir. Hata: `400 POS_DISCOUNT_INVALID`, `POS_CATEGORY_NOT_FOUND`, `POS_BRANCH_NOT_FOUND`.
+- Kategori oranı yalnız yüzde türünde verilir. `maxAmount` ile birlikte kullanım için aşağıdaki bölüme bakın. Hata: `400 POS_DISCOUNT_INVALID`, `POS_CATEGORY_NOT_FOUND`, `POS_BRANCH_NOT_FOUND`.
 - Listede `value: 0` olan indirimde "%0" değil "Kategoriye göre" yazın.
 
 ## Satış ekranı
@@ -29,6 +29,17 @@ Panelde İşlem kuralları → İndirim türleri ekranı bu alanları kullanır;
 - `addDiscount: true` ile kullanılamaz (`POS_COMMAND_INVALID`).
 - Onay bir kez, toplam tutar ve en yüksek oranla istenir. İndirim başka şubeye aitse `400 POS_DISCOUNT_NOT_IN_BRANCH`.
 - Adisyonda indirimin Türkçe adı saklanır; ekran çeviriyi `nameI18n` ile gösterir.
+
+## Kategori oranı ile en çok tutar birlikte
+
+**Yetenek bayrağı:** `GET /pos/ops` ve `GET /pos/terminal/ops` yanıtında kökteki `discountRateCap: true`. Yoksa sunucu ikisini birlikte kabul etmez.
+
+- Sınır kalem başına değil **bütün adisyonadır**. Kalemlerin hesaplanan indirimleri sınırı aşarsa sınır, bu indirimler oranında dağıtılır. Kalan kuruşlar en büyük kesre, eşitlikte listede sonra gelen kaleme gider.
+- Pay, kalemin `discount.maxAmount` alanındadır; tanımın `maxAmount` değerinden küçük olabilir. Uygulamayı doğrularken kalem kalem değil, `discountId` ya da ada göre **toplamı** tanımın sınırıyla karşılaştırın.
+- Sınır dolmadıysa da pay dağıtılır: adet sonradan artarsa toplam yine sınırı aşmaz.
+- Aynı indirim sonradan başka kaleme uygulanırsa yalnız kalan tutar dağıtılır, önceki kalemlerin indirimi değişmez. Kalan yoksa `400 POS_DISCOUNT_CAP_REACHED`.
+- Payı bir kuruşun altında kalan kalem atlanır. Onay, sınırlanmış toplam tutarla istenir.
+- Kategori oranı olmayan kalem indiriminde sınır eskisi gibi kalem başınadır.
 
 ## Kişiye bağlı ve referans isteyen indirim
 
@@ -44,4 +55,4 @@ Panelde İşlem kuralları → İndirim türleri ekranı bu alanları kullanır;
 
 ## Yayın
 
-Geçiş yalnız boş değerli sütun ekler. Eski sürüme dönülürse kategori oranı ve şube seçimi uygulanmaz: indirim bütün şubelerde görünür ve genel oranı kullanır. Dönmeden önce bu indirimler pasife alınmalıdır.
+Geçiş yalnız boş değerli sütun ekler. Eski sürüme dönülürse kategori oranı ve şube seçimi uygulanmaz: indirim bütün şubelerde görünür ve genel oranı kullanır; en çok tutar adisyona değil her kaleme ayrı uygulanır. Dönmeden önce bu indirimler pasife alınmalıdır.

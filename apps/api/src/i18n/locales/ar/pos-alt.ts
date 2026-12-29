@@ -736,7 +736,7 @@ const sozluk: Record<string, string> = {
   "\"{name}\" indirimi bu şubede geçerli değil.": "الخصم \"{name}\" غير صالح في هذا الفرع.",
   "\"{name}\" indirimi bu ürünlerde geçerli değil.": "الخصم \"{name}\" غير صالح لهذه المنتجات.",
   "Kategoriye göre oran yalnız yüzde indiriminde verilir.": "النسب حسب الفئة متاحة فقط للخصومات المئوية.",
-  "Kategoriye göre oranı olan indirimde en çok tutar kullanılamaz.": "لا يمكن استخدام حد أقصى للمبلغ في خصم له نسب حسب الفئة.",
+  '"{name}" indirimi bu adisyonda en çok tutarına ulaştı.': 'بلغ خصم "{name}" حده الأقصى في هذه الفاتورة.',
   "Aynı kategori bir kez seçilebilir.": "يمكن اختيار كل فئة مرة واحدة فقط.",
   "İndirim oranı ya da tutarı sıfır olamaz.": "لا يمكن أن تكون نسبة الخصم أو مبلغه صفرًا.",
   "İndirimdeki kategori bu işletmede bulunamadı.": "لم يتم العثور على فئة الخصم في هذه المنشأة.",

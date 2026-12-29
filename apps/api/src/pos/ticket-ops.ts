@@ -36,7 +36,7 @@ import type { MemberAccess } from './members';
 import { QR_ONLY_PIN, WITH_PIN } from './pin';
 import { membersWithAccess } from './members';
 import { amountOf } from './line-amount';
-import { isValidQuantity, lineTotal, moneyText } from './money';
+import { allocate, isValidQuantity, lineTotal, moneyText } from './money';
 import { ensureWasteReasons } from '../stock/stock-common';
 import { DEFAULT_WASTE_REASONS } from '../stock/stock';
 import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, ApprovalAction, DAILY_EVENT_TYPES, decide, defaultReasonOptions, GATE_ONLY_LABEL, GateAction, MERGE_UNDO_MS, MOVE_UNDO_MS, NOTE_SETTING, overRefundLimit, ReasonKind, ReasonOption, RoleLimitValues, TICKET_NOTE_COVERS, UNDO_REMOVE_MS, undoExpired } from './ops-policy';
@@ -49,7 +49,7 @@ import { chosen, defaults, remoteApprovers, type RemotePolicyDto } from './remot
 import { planPriceChange, SKIP_CODE } from './price-plan';
 import { branchStaff, type DiscountStaff } from './discount-staff';
 import { categoryRatesOf, rateFor } from './discount-scope';
-import { cappedDiscount, ExtraDiscount, extraDiscountsOf, percentOf, PriceTicket, priceTicket } from './pricing';
+import { cappedDiscount, discountAmount, ExtraDiscount, extraDiscountsOf, percentOf, PriceTicket, priceTicket } from './pricing';
 import { recordPriceChanges } from './sales-bridge';
 import type { PosSettingsValues } from './settings';
 import { applyPromotion, removePromotion } from './promo-ops';
@@ -120,6 +120,8 @@ export interface OpsEnv {
   host: OpsHost;
   /** Adisyona uygulanan indirim kategori oranlarıyla kalemlere dağıtılıyor. */
   spread?: true;
+  /** Kategori oranlı ve üst sınırlı indirimde kalemin sınırdan aldığı pay (bkz. `capShares`). */
+  caps?: Map<string, number>;
   /** Toplu işlemde kalemlerin kapı girdileri burada birikir; hepsi bir kez, toplam tutarla tartılır. */
   collect?: GateInput[];
   /** Toplu işlemde ilk kalemden sonrakilerin olayları (`tickets.service` aynı sürümle yazar). */
@@ -667,6 +669,32 @@ async function spreadLines(env: OpsEnv): Promise<string[] | null> {
   return ids;
 }
 
+/**
+ * Kategoriye göre oranı ve en çok tutarı olan indirimde sınır bütün adisyonundur: aynı indirimin
+ * önceki kalemlerinden kalan tutar, yeni kalemlere hesaplanan indirimleri oranında dağıtılır.
+ * Pay kalemde saklanır; sınır o an dolmasa da hepsi dağıtılır ki adet artınca toplam sınırı aşmasın.
+ * Sınırsız ya da başka türde indirimse null.
+ */
+async function capShares(env: OpsEnv, ids: string[]): Promise<Map<string, number> | null> {
+  const { tx, ctx, dto } = env;
+  if (dto.type !== 'DISCOUNT' || !dto.discountId || !ids.length) return null;
+  const d = await tx.posDiscount.findFirst({ where: { id: dto.discountId, businessId: ctx.businessId, archivedAt: null } });
+  if (!d || d.type !== 'PERCENT' || d.maxAmount === null || !categoryRatesOf(d.categoryRates).length) return null;
+  const picked = env.top.filter((l) => ids.includes(l.id) && !l.treat);
+  const { tops } = ticketPricing(env);
+  const others = env.top.filter((l) => l.discountId === d.id && !l.treat && !ids.includes(l.id));
+  const amountOf = (l: LineRow) => tops.get(l.id)?.lineDiscount ?? 0;
+  const left = d.maxAmount - others.reduce((a, l) => a + amountOf(l), 0);
+  const rates = await lineRates(env, d, picked);
+  const amounts = picked.map((l) => discountAmount(grossOf(subtree(env.live, l.id)), 'PERCENT', rates.get(l.id)));
+  if (!amounts.some(Boolean)) return null;
+  if (left <= 0) throw bad('POS_DISCOUNT_CAP_REACHED', tmsg('"{name}" indirimi bu adisyonda en çok tutarına ulaştı.', { name: d.name }));
+  // Kullanılmayan pay yeni kalemlere geçer: önceki kalemlerin indirimi değişmez, sınırı bugünkü tutarına iner.
+  for (const l of others) if (l.discountMaxAmount !== amountOf(l)) await tx.posTicketLine.update({ where: { id: l.id }, data: { discountMaxAmount: amountOf(l) } });
+  const shares = allocate(left, amounts);
+  return new Map(picked.map((l, i) => [l.id, shares[i]]));
+}
+
 async function discount(env: OpsEnv) {
   const { tx, ctx, dto } = env;
   const policy = await opsPolicy(tx, ctx.businessId);
@@ -697,7 +725,7 @@ async function discount(env: OpsEnv) {
     }
     name = d.name;
     discountId = d.id;
-    maxAmount = d.maxAmount;
+    maxAmount = env.caps?.get(dto.lineId ?? '') ?? d.maxAmount;
     if (d.roleIds.length) roleOnly = { roleIds: d.roleIds, name: d.name };
     if (dto.discountStaffId) {
       [staff] = await branchStaff(tx, ctx, dto.discountStaffId);
@@ -1303,6 +1331,14 @@ async function runBulk(env: OpsEnv, dtos: TicketCommandDto[], label: string): Pr
   return { ...first.payload, bulk: { count: done.length, amount: sum(done.map((x) => ({ amount: x.amount ?? (x.payload.amount as number | null) }))) } };
 }
 
+/** Üst sınırlı kategori indiriminde kalemlerin payını hazırlar; sınırdan bir kuruş bile düşmeyen kalem atlanır. */
+async function withCaps(env: OpsEnv, ids: string[]): Promise<string[]> {
+  const caps = await capShares(env, ids);
+  if (!caps) return ids;
+  env.caps = caps;
+  return ids.filter((id) => caps.get(id) !== 0);
+}
+
 /** POS-4 komutunu uygular; olay günlüğü kaydının gövdesini döner. */
 export async function runOp(env: OpsEnv): Promise<Record<string, unknown>> {
   const { dto } = env;
@@ -1311,11 +1347,14 @@ export async function runOp(env: OpsEnv): Promise<Record<string, unknown>> {
   if (BULK_COMMANDS.has(dto.type) && dto.lineIds?.length) {
     const ids = [...new Set(dto.lineIds)];
     if (dto.lineId || (dto.quantity !== undefined && ids.length > 1)) throw bad('POS_COMMAND_INVALID', tmsg('Birden çok kalem seçiliyken işlem kalemlerin tamamına uygulanır; adet girilmez.'));
-    if (ids.length === 1) return runOne({ ...env, dto: { ...dto, lineId: ids[0], lineIds: undefined } });
-    return runBulk(env, ids.map((lineId) => ({ ...dto, lineId, lineIds: undefined })), BULK_LABEL[dto.type]);
+    const picked = await withCaps(env, ids);
+    if (picked.length === 1) return runOne({ ...env, dto: { ...dto, lineId: picked[0], lineIds: undefined } });
+    return runBulk(env, picked.map((lineId) => ({ ...dto, lineId, lineIds: undefined })), BULK_LABEL[dto.type]);
   }
-  const spread = await spreadLines(env);
-  if (spread) {
+  const all = await spreadLines(env);
+  if (!all && dto.type === 'DISCOUNT' && dto.lineId) await withCaps(env, [dto.lineId]);
+  if (all) {
+    const spread = await withCaps(env, all);
     env.spread = true;
     const each = spread.map((lineId) => ({ ...dto, lineId }));
     return each.length === 1 ? runOne({ ...env, dto: each[0] }) : runBulk(env, each, BULK_LABEL.DISCOUNT);

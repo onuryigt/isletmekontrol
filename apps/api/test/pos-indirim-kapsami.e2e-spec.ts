@@ -65,6 +65,38 @@ describe('tanımlı indirimin kapsamı', () => {
     expect((await k.kit.cmd(k.W(), ok.ticket, { type: 'DISCOUNT', discountId: id }, 400)).code).toBe('POS_DISCOUNT_SCOPE');
   });
 
+  it('kategori oranı üst sınırla birlikte kullanılır: sınır bütün adisyonundur, kalemlere indirimleri oranında dağılır', async () => {
+    const id = (await create({ name: 'Sınırlı', value: 1_000, maxAmount: 3_000, categoryRates: [{ categoryId: drinks, value: 5_000 }] })).body.id;
+    expect(await listed(id)).toMatchObject({ maxAmount: 3_000, categoryRates: [{ categoryId: drinks, value: 5_000 }] });
+    expect((await admin().get('/pos/ops').query({ businessId: k.A.businessId }).expect(200)).body.discountRateCap).toBe(true);
+    expect((await k.M().get('/pos/terminal/ops').expect(200)).body.discountRateCap).toBe(true);
+    const t = await three();
+    // Çay 2.000, kebap 3.000, tatlı 1.000: toplam 6.000, sınır 3.000 → yarısı.
+    const r = await run(t, { discountId: id });
+    expect(['Çay', 'Kebap', 'Tatlı'].map((n) => lineOf(r.ticket, n).discount.amount)).toEqual([1_000, 1_500, 500]);
+    expect(r.result.bulk).toEqual({ count: 3, amount: 3_000 });
+    expect(r.ticket.total).toBe(44_000 - 3_000);
+    // Sınır doluyken yeni ürüne işlemez; indirimli kalem çıkınca kalan kadar işler, öbür kalemler değişmez.
+    let more = (await k.kit.cmd(k.M(), r.ticket, { type: 'ADD_ITEM', menuItemId: k.items.kebap, quantity: 1 })).ticket;
+    expect(await run(more, { discountId: id }, 400)).toMatchObject({ code: 'POS_DISCOUNT_CAP_REACHED' });
+    more = (await k.kit.cmd(k.M(), more, { type: 'REMOVE_DISCOUNT', lineId: lineOf(r.ticket, 'Tatlı').id })).ticket;
+    const again = await run(more, { discountId: id, lineId: more.lines.find((l: any) => l.name === 'Kebap' && !l.discount).id });
+    expect(again.ticket.discountTotal).toBe(3_000);
+    expect(lineOf(again.ticket, 'Çay').discount.amount).toBe(1_000);
+  });
+
+  it('sınır dolmadan uygulanan indirim adet artınca ve kalem bölününce de sınırı aşmaz; onay sınırlı tutarla istenir', async () => {
+    const id = (await create({ name: 'Geniş sınır', value: 0, maxAmount: 5_500, categoryRates: [{ categoryId: drinks, value: 5_000 }, { categoryId: food, value: 1_000 }] })).body.id;
+    const t = await three();
+    const r = await run(t, { discountId: id });
+    expect(r.ticket.discountTotal).toBe(5_000);
+    const grown = (await k.kit.cmd(k.M(), r.ticket, { type: 'SET_QUANTITY', lineId: lineOf(r.ticket, 'Çay').id, quantity: 10 })).ticket;
+    expect(grown.discountTotal).toBeGreaterThan(5_000);
+    expect(grown.discountTotal).toBeLessThanOrEqual(5_500);
+    const w = await k.ticketWith(k.W(), [[k.items.cay, 10], [k.items.kebap, 1]]);
+    expect(await k.kit.cmd(k.W(), w, { type: 'DISCOUNT', discountId: id }, 403)).toMatchObject({ code: 'POS_APPROVAL_REQUIRED', amount: 5_500 });
+  });
+
   it('yalnız seçilen şubede görünür ve uygulanır', async () => {
     const other = (await admin().post('/branches').send({ businessId: k.A.businessId, name: 'Moda' }).expect(201)).body.id;
     const id = (await create({ name: 'Moda açılışı', value: 1_000, branchIds: [other], nameI18n: { en: 'Moda opening' } })).body.id;
@@ -77,11 +109,11 @@ describe('tanımlı indirimin kapsamı', () => {
     expect((await run(t, { discountId: id })).ticket.total).toBe(39_600);
   });
 
-  it('kayıt kuralları: tutar türünde, üst sınırla ya da yabancı kategori ve şubeyle olmaz; okunan kayıt aynen kaydedilir', async () => {
+  it('kayıt kuralları: tutar türünde ya da yabancı kategori ve şubeyle olmaz; okunan kayıt aynen kaydedilir', async () => {
     const rates = [{ categoryId: food, value: 1_500 }];
     const foreign = '00000000-0000-4000-8000-000000000001';
     for (const body of [
-      { value: 0 }, { value: 500, type: 'AMOUNT', categoryRates: rates }, { value: 500, maxAmount: 1_000, categoryRates: rates },
+      { value: 0 }, { value: 500, type: 'AMOUNT', categoryRates: rates }, { value: 500, maxAmount: 0, categoryRates: rates },
       { value: 500, categoryRates: [...rates, ...rates] }, { value: 500, categoryRates: [{ categoryId: food, value: 10_001 }] },
       { value: 500, categoryRates: [{ categoryId: foreign, value: 100 }] }, { value: 0, categoryRates: [{ categoryId: food, value: 0 }] },
       { value: 500, branchIds: [foreign] }, { value: 500, nameI18n: { xx: 'x' } },

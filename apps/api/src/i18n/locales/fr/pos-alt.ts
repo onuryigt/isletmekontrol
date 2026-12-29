@@ -736,7 +736,7 @@ const sozluk: Record<string, string> = {
   "\"{name}\" indirimi bu şubede geçerli değil.": "La remise \"{name}\" n'est pas valable dans cette succursale.",
   "\"{name}\" indirimi bu ürünlerde geçerli değil.": "La remise \"{name}\" n'est pas valable pour ces produits.",
   "Kategoriye göre oran yalnız yüzde indiriminde verilir.": "Les taux par catégorie ne sont possibles que pour les remises en pourcentage.",
-  "Kategoriye göre oranı olan indirimde en çok tutar kullanılamaz.": "Un montant maximal ne peut pas être utilisé avec des taux par catégorie.",
+  '"{name}" indirimi bu adisyonda en çok tutarına ulaştı.': 'La remise « {name} » a atteint son montant maximal sur cette addition.',
   "Aynı kategori bir kez seçilebilir.": "Chaque catégorie ne peut être choisie qu'une fois.",
   "İndirim oranı ya da tutarı sıfır olamaz.": "Le taux ou le montant de la remise ne peut pas être nul.",
   "İndirimdeki kategori bu işletmede bulunamadı.": "La catégorie de la remise est introuvable dans cet établissement.",

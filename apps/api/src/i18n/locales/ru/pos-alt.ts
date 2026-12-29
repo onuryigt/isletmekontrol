@@ -736,7 +736,7 @@ const sozluk: Record<string, string> = {
   "\"{name}\" indirimi bu şubede geçerli değil.": "Скидка \"{name}\" не действует в этом филиале.",
   "\"{name}\" indirimi bu ürünlerde geçerli değil.": "Скидка \"{name}\" не действует на эти товары.",
   "Kategoriye göre oran yalnız yüzde indiriminde verilir.": "Ставки по категориям доступны только для процентных скидок.",
-  "Kategoriye göre oranı olan indirimde en çok tutar kullanılamaz.": "Для скидки со ставками по категориям нельзя задать максимальную сумму.",
+  '"{name}" indirimi bu adisyonda en çok tutarına ulaştı.': 'Скидка «{name}» достигла максимальной суммы в этом счёте.',
   "Aynı kategori bir kez seçilebilir.": "Каждую категорию можно выбрать только один раз.",
   "İndirim oranı ya da tutarı sıfır olamaz.": "Ставка или сумма скидки не может быть нулевой.",
   "İndirimdeki kategori bu işletmede bulunamadı.": "Категория из скидки не найдена в этом заведении.",

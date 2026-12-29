@@ -194,6 +194,8 @@ export class PosOpsService {
         reasonSources: REASON_SOURCES,
         /** Kendi listesi olmayan türde terminalde geçen hazır liste. */
         defaultReasons: Object.fromEntries(REASON_KINDS.map((k) => [k, k === 'WASTE' ? DEFAULT_WASTE_REASONS.map((r) => r.name) : defaultReasonOptions(k).map((o) => o.name)])),
+        /** Kategoriye göre oranı olan indirimde en çok tutar kullanılabilir. */
+        discountRateCap: true,
         discounts: discounts.map((d) => ({
           id: d.id,
           name: d.name,
@@ -349,7 +351,7 @@ export class PosOpsService {
       await this.business(tx, dto.businessId);
       if (dto.type === 'PERCENT' && dto.value > 10_000) throw bad('POS_DISCOUNT_INVALID', tmsg('Yüzde 100\'den büyük olamaz.'));
       await this.checkRoles(tx, access.accountId, dto.roleIds);
-      const scope = await this.discountScope(tx, dto.businessId, dto, { type: dto.type, value: dto.value, maxAmount: dto.maxAmount ?? null });
+      const scope = await this.discountScope(tx, dto.businessId, dto, { type: dto.type, value: dto.value });
       const max = await tx.posDiscount.aggregate({ where: { businessId: dto.businessId }, _max: { sortOrder: true } });
       const d = await tx.posDiscount.create({
         data: {
@@ -385,7 +387,7 @@ export class PosOpsService {
       const value = dto.value ?? d.value;
       if (type === 'PERCENT' && value > 10_000) throw bad('POS_DISCOUNT_INVALID', tmsg('Yüzde 100\'den büyük olamaz.'));
       await this.checkRoles(tx, access.accountId, dto.roleIds);
-      const scope = await this.discountScope(tx, d.businessId, dto, { type, value, maxAmount: dto.maxAmount !== undefined ? dto.maxAmount : d.maxAmount }, d);
+      const scope = await this.discountScope(tx, d.businessId, dto, { type, value }, d);
       const row = await tx.posDiscount.update({
         where: { id },
         data: {
@@ -422,12 +424,11 @@ export class PosOpsService {
   }
 
   /** Kategori oranları, şubeler ve ad çevirisi: kayıttaki hâliyle birlikte denetlenir, yalnız gönderilenler yazılır. */
-  private async discountScope(tx: Tx, businessId: string, dto: Pick<UpdateDiscountDto, 'branchIds' | 'categoryRates' | 'nameI18n'>, next: { type: string; value: number; maxAmount: number | null }, saved?: PosDiscount) {
+  private async discountScope(tx: Tx, businessId: string, dto: Pick<UpdateDiscountDto, 'branchIds' | 'categoryRates' | 'nameI18n'>, next: { type: string; value: number }, saved?: PosDiscount) {
     const before = categoryRatesOf(saved?.categoryRates);
     const rates: CategoryRate[] = dto.categoryRates?.map(({ categoryId, value }) => ({ categoryId, value })) ?? before;
     if (rates.length) {
       if (next.type !== 'PERCENT') throw bad('POS_DISCOUNT_INVALID', tmsg('Kategoriye göre oran yalnız yüzde indiriminde verilir.'));
-      if (next.maxAmount) throw bad('POS_DISCOUNT_INVALID', tmsg('Kategoriye göre oranı olan indirimde en çok tutar kullanılamaz.'));
       if (new Set(rates.map((r) => r.categoryId)).size !== rates.length) throw bad('POS_DISCOUNT_INVALID', tmsg('Aynı kategori bir kez seçilebilir.'));
     }
     if (!next.value && !rates.some((r) => r.value)) throw bad('POS_DISCOUNT_INVALID', tmsg('İndirim oranı ya da tutarı sıfır olamaz.'));
@@ -783,6 +784,7 @@ export class PosOpsService {
       const has = (p: string) => ctx.access.coversBranch(p, branch);
       return {
         reasons,
+        discountRateCap: true,
         discounts: discounts.map((d) => ({ id: d.id, name: d.name, type: d.type, value: d.value, scope: d.scope, maxAmount: d.maxAmount, noteRequired: d.noteRequired, staffRequired: d.staffRequired, referenceRequired: d.referenceRequired, categoryRates: categoryRatesOf(d.categoryRates), nameI18n: d.nameI18n, restricted: d.roleIds.length > 0 && !d.roleIds.includes(ctx.access.roleId) })),
         // POS-5: cari açık mı, personel puanı ayarları (ödeme ekranı).
         policy: { ...policy, ...(await pos5Policy(tx, ctx.businessId)) },
