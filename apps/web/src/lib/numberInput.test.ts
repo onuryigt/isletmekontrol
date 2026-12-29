@@ -89,3 +89,14 @@ describe('elle yazılan miktar ve birim fiyat', () => {
     expect(parseNumber('1,500', 'ITEM')).toBe(1.5);
   });
 });
+
+it('kutuya yazılan tutar her dilde aynıdır ve geri okunur', async () => {
+  const { setLanguage } = await import('../i18n');
+  const { writeMoney } = await import('./numberInput');
+  for (const lang of ['tr', 'en', 'ar'] as const) {
+    await setLanguage(lang, { remember: false });
+    expect(writeMoney(5_000_050)).toBe('50.000,5');
+    for (const kurus of [1, 150_000, 5_000_050, 123_456_789]) expect(Math.round(readMoney(writeMoney(kurus))! * 100)).toBe(kurus);
+  }
+  expect([writeMoney(0), writeMoney(null)]).toEqual(['', '']);
+});

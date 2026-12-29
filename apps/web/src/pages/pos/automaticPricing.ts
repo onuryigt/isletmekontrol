@@ -3,6 +3,7 @@ import { applyPromotions, isLimited, type PromoResult } from '../../lib/posPrici
 import type { OpsPolicy, TerminalOps } from '../../lib/posTicketOps';
 
 export type PriceRules = Pick<TerminalOps, 'autoPromotions'> & {
+  currency?: string;
   offline?: boolean;
   fetchedAt?: number;
   expiresAt?: number;
@@ -18,7 +19,13 @@ export const dropsLimited = (t: Ticket, rules?: PriceRules | null): boolean =>
 // Yalnız bu sayfada sunucudan alınan kurallara ait süre. Saklanan
 // eski kurallar cihaz saati geri alındığında kendiliğinden geçerli olmaz.
 const lifetime = new WeakMap<PriceRules, { deadline: number; received: number }>();
-export function trackPriceLifetime(rules: PriceRules) {
+export function trackPriceLifetime(rules: PriceRules, previous?: PriceRules | null) {
+  // Menü birimi yenilendiğinde aynı sunucu yanıtının ilk saatini koru.
+  const clock = previous && lifetime.get(previous);
+  if (clock && previous.fetchedAt === rules.fetchedAt) {
+    lifetime.set(rules, clock);
+    return;
+  }
   const now = Date.now();
   if (rules.fetchedAt != null && rules.fetchedAt <= now && rules.expiresAt != null && rules.expiresAt > now) {
     const tick = performance.now();
@@ -124,7 +131,7 @@ export function evaluateAutomatic(base: Ticket, rows: Product[], items: Readonly
       return { id: l.id, menuItemId: l.menuItemId ?? null, categoryId: item?.categoryId ?? null, quantity: l.quantity,
         gross, unitGross: Math.round(gross / l.quantity), at, excluded: !!(l.treat || l.discount) };
     });
-    const context = { now, timezone: auto.timezone, orderType: base.orderType,
+    const context = { currency: pricing?.currency, now, timezone: auto.timezone, orderType: base.orderType,
       branchId: '', hasCustomer: !!base.customerLabel, usage: used, offline: pricing?.offline };
     const result = applyPromotions(defs, lines, context);
     if (corrections.size) {

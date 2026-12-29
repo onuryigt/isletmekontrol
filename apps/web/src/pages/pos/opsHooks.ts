@@ -13,7 +13,7 @@ import { useOfflineOptional } from './offline/OfflineContext';
 import { OPS_TTL } from './offline/snapshots';
 import { canReadSnapshot, type PosApi } from './posApi';
 
-function useOpsPricing(enabled: boolean, membershipId: string, terminalId: string, result: LoadedOps | null, refresh: OpsState['refresh']) {
+function useOpsPricing(enabled: boolean, membershipId: string, terminalId: string, result: LoadedOps | null, refresh: OpsState['refresh'], currency?: string) {
   const rt = useOfflineOptional()?.rt;
   // Fiyat kurallarının süresi, ilk sunucu yanıtından itibaren işler.
   useEffect(() => {
@@ -23,9 +23,9 @@ function useOpsPricing(enabled: boolean, membershipId: string, terminalId: strin
     if (result.cached && rt?.pricing?.fetchedAt != null &&
         (!result.expiresAt || rt.pricing.fetchedAt >= result.expiresAt - OPS_TTL)) return;
     rt?.notePricing(result.ops?.policy && result.expiresAt
-      ? { ...result.ops, fetchedAt: result.expiresAt - OPS_TTL }
+      ? { ...result.ops, currency, fetchedAt: result.expiresAt - OPS_TTL }
       : null, !result.cached && !result.error);
-  }, [enabled, result, rt, membershipId, terminalId]);
+  }, [enabled, result, rt, membershipId, terminalId, currency]);
 
   useEffect(() => {
     if (!enabled || !rt) return;
@@ -57,13 +57,15 @@ interface LoadedOps {
   error?: unknown;
 }
 
-export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknown) => boolean, membershipId: string, enabled = true): OpsState {
+export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknown) => boolean, membershipId: string, enabled = true, currency?: string): OpsState {
   const [result, setResult] = useState<LoadedOps | null>(null);
   const [payments, setPayments] = useState<{
     membershipId: string; terminalId: string; closed: string[] | null;
   } | null>(null);
   const generation = useRef(0);
   const fatalRef = useRef(onFatal);
+  const currencyRef = useRef(currency);
+  currencyRef.current = currency;
   fatalRef.current = onFatal;
   const off = useOfflineOptional();
   const rt = off?.rt;
@@ -109,7 +111,7 @@ export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknow
         return null;
       }
       if (rt && canReadSnapshot(error)) {
-        const [snap] = await Promise.all([rt.snapshots.loadOps(terminalId, membershipId), rt.restorePricing()]);
+        const [snap] = await Promise.all([rt.snapshots.loadOps(terminalId, membershipId), rt.restorePricing(currencyRef.current)]);
         if (!current()) return null;
         if (snap) {
           setResult({ ...owner, ...snap, cached: true });
@@ -121,7 +123,7 @@ export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknow
     }
   }, [api, rt, terminalId, membershipId]);
 
-  useOpsPricing(enabled, membershipId, terminalId, result, refresh);
+  useOpsPricing(enabled, membershipId, terminalId, result, refresh, currency);
   useEffect(() => {
     if (!enabled) return;
     void refresh();

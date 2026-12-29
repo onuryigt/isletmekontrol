@@ -176,7 +176,8 @@ export function TerminalApp({
   const [opening, setOpening] = useState<{ table: FloorTable; area: FloorArea } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(() => route === HISTORY_SCREEN);
   const opsFatal = useCallback((err: unknown) => onFatal(err), [onFatal]);
-  const opsState = useTerminalOps(api, live, opsFatal, membershipId);
+  const currency = menus.quick.pkg?.terminal.currency ?? home.terminal.currency;
+  const opsState = useTerminalOps(api, live, opsFatal, membershipId, true, currency);
   const canHistory = opsState.ops?.can.viewClosedTickets === true;
   const allowDates = opsState.ops?.can.viewPastTickets === true;
   const historyScope = [membershipId, allowDates, opsState.ops?.can.viewAllTickets === true].join(':');
@@ -554,7 +555,7 @@ export function TerminalApp({
     <PosShellContext.Provider value={shell}>
     <FiscalBoundary api={api} live={live}>
     <OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}>
-    <KitchenEvents api={api} settings={settings} currency={menus.quick.pkg?.terminal.currency ?? home.terminal.currency}>
+    <KitchenEvents api={api} settings={settings} currency={currency}>
       <InterruptedPayment rt={rt} terminalId={home.terminal.id} member={membershipId} />
       {allowLoose && refundFor === wasteScope && <WasteDialog key={'refund:' + wasteScope} refund scope={wasteScope} api={api} settings={settings}
         online={online} onFatal={onFatal} onClose={() => setRefundFor(undefined)}
