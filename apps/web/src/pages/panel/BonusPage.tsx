@@ -189,8 +189,8 @@ function PlanCard({ plan, onOpen }: { plan: BonusPlan; onOpen(): void }) {
       <CardActionArea onClick={onOpen} sx={{ height: '100%' }}>
         <CardContent>
           <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
-            <Chip size="small" label={plan.kindLabel} color={plan.kind === 'TARGET' ? 'primary' : 'secondary'} variant="outlined" />
-            <Chip size="small" label={planRangeText(plan) ?? plan.periodLabel} variant="outlined" />
+            <Chip size="small" label={translate(KIND_LABEL[plan.kind])} color={plan.kind === 'TARGET' ? 'primary' : 'secondary'} variant="outlined" />
+            <Chip size="small" label={planRangeText(plan) ?? translate(PERIOD_LABEL[plan.period])} variant="outlined" />
             {plan.kind === 'TARGET' && plan.targetScope && plan.targetScope !== 'ALL' && <Chip size="small" label={plan.targetScopeLabel} variant="outlined" />}
           </Stack>
           <Typography variant="h6">{plan.name}</Typography>
@@ -291,7 +291,7 @@ function PlanDetail({ id, onBack }: { id: string; onBack(): void }) {
         <CardContent>
           <Typography variant="h6">{p.name}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-            {p.kindLabel} · {p.periodLabel} · {scopeText(p)}
+            {translate(KIND_LABEL[p.kind])} · {translate(PERIOD_LABEL[p.period])} · {scopeText(p)}
             {p.roleNames.length > 0 && ` · ${p.roleNames.join(', ')}`}
           </Typography>
           <PlanRules plan={p} />
@@ -548,7 +548,7 @@ function MemberFilters({ q, setQ, sort, setSort, total, shown }: { q: string; se
       <TextField size="small" select label={translate('Sırala')} value={sort} onChange={(e) => setSort(e.target.value as BonusSort)} sx={{ minWidth: 200 }}>
         {BONUS_SORTS.map((o) => (
           <MenuItem key={o.value} value={o.value}>
-            {o.label}
+            {translate(o.label)}
           </MenuItem>
         ))}
       </TextField>
@@ -697,6 +697,11 @@ function PointsTable({ r, openPerson }: { r: BonusResults; openPerson?: (id: str
   return (
     <>
       <ErrorAlert error={give.error} />
+      {!!r.totals.pendingTaskPoints && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          {translate('Onay bekleyen görev puanı: {n}', { n: fmtNum(r.totals.pendingTaskPoints) })}. {translate('Görevler onaylanınca toplama eklenir.')}
+        </Alert>
+      )}
       <MemberFilters q={q} setQ={setQ} sort={sort} setSort={setSort} total={r.members.length} shown={members.length} />
       <Card>
         <TableContainer>
@@ -725,7 +730,14 @@ function PointsTable({ r, openPerson }: { r: BonusResults; openPerson?: (id: str
                       </Typography>
                     </TableCell>
                     <TableCell align="right">{fmtNum(m.salesPoints)}</TableCell>
-                    <TableCell align="right">{fmtNum(m.taskPoints)}</TableCell>
+                    <TableCell align="right">
+                      {fmtNum(m.taskPoints)}
+                      {!!m.pendingTaskPoints && (
+                        <Typography variant="caption" color="text.secondary" display="block">
+                          {translate('Onay bekleyen: {n}', { n: fmtNum(m.pendingTaskPoints) })}
+                        </Typography>
+                      )}
+                    </TableCell>
                     <TableCell align="right">{fmtNum(m.manualPoints)}</TableCell>
                     <TableCell align="right">
                       <Typography fontWeight={700}>{fmtNum(m.value)}</Typography>

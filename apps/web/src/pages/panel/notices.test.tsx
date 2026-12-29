@@ -216,6 +216,29 @@ describe('Duyurular: liste ve ayrıntı', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveAttribute('data-search', '?sekme=taslaklar'));
   });
 
+  it('gönderilmiş duyurunun yalnız yazısı düzeltilir ve onayla silinir; eski sunucuda düğmeler çıkmaz', async () => {
+    const { api, unmount } = renderApp(`/panel/duyurular?duyuru=${ANN_1}`, {
+      ...signedIn,
+      routes: routes({ [`GET /announcements/${ANN_1}`]: detail({ canEditText: true, canDelete: true }), [`PUT /announcements/${ANN_1}`]: detail(), [`DELETE /announcements/${ANN_1}`]: { deleted: true } }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Yazıyı düzelt' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Duyurunun yazısını düzelt' });
+    expect(within(dialog).getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Başlık/ }), { target: { value: 'Yeni menü salı başlıyor' } }); // i18n-ignore: test verisi
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PUT', `/announcements/${ANN_1}`)[0]?.body).toEqual({ title: 'Yeni menü salı başlıyor', body: 'Pazartesiden itibaren kahvaltı menüsü değişiyor.' })); // i18n-ignore: test verisi
+    await userEvent.click(await screen.findByRole('button', { name: 'Sil' }));
+    const ask = await screen.findByRole('dialog', { name: 'Gönderilmiş duyuru silinsin mi?' });
+    await userEvent.click(within(ask).getByRole('button', { name: 'Sil' }));
+    await waitFor(() => expect(api.find('DELETE', `/announcements/${ANN_1}`)).toHaveLength(1));
+    unmount();
+
+    renderApp(`/panel/duyurular?duyuru=${ANN_1}`, { ...signedIn, routes: routes() });
+    await screen.findByRole('button', { name: 'Arşivle' });
+    expect(screen.queryByRole('button', { name: 'Yazıyı düzelt' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sil' })).not.toBeInTheDocument();
+  });
+
   it('boş sekme açıklama ve "Duyuru hazırla" düğmesi gösterir; arama listeyi süzer', async () => {
     const { api } = renderApp('/panel/duyurular?sekme=zamanlanmis', { ...signedIn, routes: routes({ 'GET /announcements': list([]) }) });
     expect(await screen.findByText('Zamanlanmış duyuru yok')).toBeInTheDocument();

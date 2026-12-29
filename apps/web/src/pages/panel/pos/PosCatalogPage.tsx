@@ -116,6 +116,7 @@ import { ExcelPriceDialog } from './ExcelPriceDialog';
 import { OptionGroupLinks, SetSlotLinks, type SlotLink } from './ItemLinks';
 import { SampleMenuDialog, useMenuSamples } from './SampleMenuDialog';
 import { ScaleExportDialog } from './ScaleExportDialog';
+import { SetupBatchesDialog } from './SetupBulk';
 import { SetupWizard } from './SetupWizard';
 import { PosPreviewTab } from './PosPreviewTab';
 import { BranchPriceMatrix } from './BranchMatrix';
@@ -169,6 +170,7 @@ export function PosCatalogPage() {
   const [newIn, setNewIn] = useState<string | null>(null);
   const [prices, setPrices] = useState<PosMenuItem | null>(null);
   const [importing, setImporting] = useState(false);
+  const [undoing, setUndoing] = useState(false);
   const [setup, setSetup] = useState(params.get('kurulum') === '1');
   const [excel, setExcel] = useState(false);
   const [scale, setScale] = useState(false);
@@ -280,6 +282,7 @@ export function PosCatalogPage() {
           canEdit && (
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
               <Button variant="outlined" onClick={() => setSetup(true)}>{translate('Kurulum asistanı')}</Button>
+              {!!(catalogBranch ?? data?.branches[0]) && <Button onClick={() => setUndoing(true)}>{translate('Toplu eklemeyi geri al')}</Button>}
               <Button onClick={() => setConflicts(true)}>{translate('Tekrarlanan barkodlar')}</Button>
               {!!data?.bulkMax && live.some((i) => i.saleUnit === 'KG') && <Button onClick={() => setScale(true)}>{translate('Terazi dosyası')}</Button>}
               {can(access, 'SALES_VIEW') && <Button component={RouterLink} to={REPORTS_PATH + '/gruplar'}>{translate('Ürün rapor grupları')}</Button>}
@@ -675,6 +678,7 @@ export function PosCatalogPage() {
       {prices && data && <BranchPricesDialog menu={data} item={data.items.find((i) => i.id === prices.id) ?? prices} onClose={() => setPrices(null)} />}
       {setup && canEdit && data && <SetupWizard key={businessId} menu={data} initialBranch={catalogBranch?.id} close={() => { setSetup(false); if (params.has('kurulum')) setParam('kurulum', null); }} />}
       {importing && data && businessId && <ImportDialog menu={data} businessId={businessId} onClose={() => setImporting(false)} />}
+      {undoing && data && !!(catalogBranch ?? data.branches[0]) && <SetupBatchesDialog branchId={(catalogBranch ?? data.branches[0]).id} kind="MENU" onClose={() => setUndoing(false)} />}
       {sampling && businessId && <SampleMenuDialog key={businessId} businessId={businessId} onClose={() => setSampling(false)} />}
       {scale && data && <ScaleExportDialog menu={data} initialBranch={catalogBranch?.id} onClose={() => setScale(false)} />}
       {excel && data && <ExcelPriceDialog menu={data} onClose={() => setExcel(false)} />}

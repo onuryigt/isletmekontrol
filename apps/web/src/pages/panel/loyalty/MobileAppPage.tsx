@@ -18,15 +18,16 @@ import { RatingsTab } from './AppRatings';
 import { ReportsTab } from './AppReport';
 import { UnitSelects, useLoyaltyUnits } from './common';
 import { AutoRulesTab, BranchesTab, CatalogTab, OrdersTab } from './MobileAppExtras';
+import { resultUnknown, wasRepeat, withRequestId } from '../../../lib/requestIds';
 import { PartialRefundDialog } from './MobilePaymentRefund';
 import { useApproval } from '../../pos/payment/useApproval';
 import { t, tx } from '../../../i18n';
 
 interface Gift { id: string; fromName: string; toName: string; points: number; note: string | null; createdAt: string }
-interface Payment { id: string; memberName: string; amount: number; note: string | null; status: 'PAID' | 'FAILED' | 'REFUNDED' | 'CANCELLED'; provider: string; closedByName: string | null; closeReason: string | null; createdAt: string; refundedAmount?: number }
+interface Payment { id: string; memberName: string; amount: number; note: string | null; status: 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED' | 'CANCELLED'; provider: string; closedByName: string | null; closeReason: string | null; createdAt: string; refundedAmount?: number; refundPending?: boolean; refundFailed?: boolean }
 
 export const MOBILE_APP_PATH = '/panel/sadakat/mobil-uygulama';
-const PAY_LABEL: Record<Payment['status'], string> = { PAID: tx('Alındı'), FAILED: tx('Reddedildi'), REFUNDED: tx('İade edildi'), CANCELLED: tx('İptal edildi') };
+const PAY_LABEL: Record<Payment['status'], string> = { PENDING: tx('Sonucu bekleniyor'), PAID: tx('Alındı'), FAILED: tx('Reddedildi'), REFUNDED: tx('İade edildi'), CANCELLED: tx('İptal edildi') };
 function GiftsTab({ businessId, type }: { businessId: string; type?: string }) {
   const q = useAdmin<{ items: Gift[] }>('mobile-gifts', '/mobile-admin/gifts', businessId);
   const unit = (n: number) => (type === 'STAMP' ? t('{n} damga', { n: fmtNumber(n) }) : fmtMoney(n));
@@ -44,30 +45,39 @@ function GiftsTab({ businessId, type }: { businessId: string; type?: string }) {
 }
 
 function PaymentsTab({ businessId }: { businessId: string }) {
-  const q = useAdmin<{ items: Payment[]; provider: string }>('mobile-payments', '/mobile-admin/payments', businessId);
+  const q = useAdmin<{ items: Payment[]; pending?: Payment[]; provider: string; acceptsRequestId?: boolean }>('mobile-payments', '/mobile-admin/payments', businessId);
   const approval = useApproval(null);
-  const close = useAccountMutation((api, v: { id: string; action: 'REFUND' | 'CANCEL' }) => approval.run((ok) => api.post(`/mobile-admin/payments/${v.id}/close`, { businessId, action: v.action, reason: v.action === 'REFUND' ? 'Panelden iade' : 'Panelden iptal', ...(ok ? { approval: ok } : {}) })), KEYS);
+  const close = useAccountMutation((api, v: { id: string; action: 'REFUND' | 'CANCEL' }) => withRequestId(q.data?.acceptsRequestId, ['close', v.id, v.action], (id) => approval.run((ok) => api.post(`/mobile-admin/payments/${v.id}/close`, { businessId, action: v.action, reason: v.action === 'REFUND' ? 'Panelden iade' : 'Panelden iptal', ...id, ...(ok ? { approval: ok } : {}) }))), KEYS);
+  // Reddedilen iade de satırı değiştirir ("para geri dönmedi"): liste hatada da yenilenir.
+  const closeNow = (id: string, action: 'REFUND' | 'CANCEL') => close.mutate({ id, action }, { onError: () => void q.refetch() });
   // k4-sadakat 6: kısmi iade penceresi.
   const [partial, setPartial] = useState<string>();
   if (q.isPending) return <Loading />;
   if (!q.data) return <ErrorAlert error={q.error} />;
   const provider = q.data.provider;
   const available = !!provider && provider !== 'NONE';
-  const actions = (r: Payment) => (available && r.provider === provider && r.status === 'PAID' ? <><Button size="small" onClick={() => setPartial(r.id)}>{t('Kısmi iade')}</Button><Button size="small" onClick={() => close.mutate({ id: r.id, action: 'REFUND' })}>{t('İade et')}</Button><Button size="small" color="error" onClick={() => close.mutate({ id: r.id, action: 'CANCEL' })}>{t('İptal|eylem')}</Button></> : null);
+  const rows = [...(q.data.pending ?? []), ...q.data.items];
+  const actions = (r: Payment) => (available && r.provider === provider && r.status === 'PAID' ? <>
+    <Button size="small" onClick={() => setPartial(r.id)}>{r.refundFailed || r.refundPending ? t('İadeye bak') : t('Kısmi iade')}</Button>
+    {!r.refundPending && !r.refundFailed && <><Button size="small" disabled={close.isPending} onClick={() => closeNow(r.id, 'REFUND')}>{t('İade et')}</Button><Button size="small" color="error" disabled={close.isPending} onClick={() => closeNow(r.id, 'CANCEL')}>{t('İptal|eylem')}</Button></>}
+  </> : null);
   const paymentLabel = (r: Payment) => (r.provider === 'FAKE' ? t('Deneme') + ' · ' : '') + t(PAY_LABEL[r.status]);
-  const refunded = (r: Payment) => (r.status === 'PAID' && r.refundedAmount ? ` · ${t('İade edilen')} ${fmtMoney(r.refundedAmount)}` : '');
+  const refunded = (r: Payment) => (r.refundFailed ? ` · ${t('Para geri dönmedi')}` : r.refundPending ? ` · ${t('İade sürüyor')}` : r.status === 'PAID' && r.refundedAmount ? ` · ${t('İade edilen')} ${fmtMoney(r.refundedAmount)}` : '');
   return (
     <Stack spacing={2}>
       {!available && <Alert severity="info">{t('Uygulama ödemeleri kapalı. Geçmiş işlemler yalnızca görüntülenebilir.')}</Alert>}
       {provider === 'FAKE' && <Alert severity="warning">{t('Ödeme sağlayıcısı deneme kipinde: gerçek tahsilat ve iade yapılmaz. Gerçek tahsilat bir ödeme kuruluşu hesabı ister.')}</Alert>}
       <ErrorAlert error={close.error} />
+      {q.data.acceptsRequestId && !!close.error && resultUnknown(close.error) && <Alert severity="info">{t('İade yapılmış olabilir. Aynı bilgilerle yeniden deneyin; ikinci kez iade edilmez.')}</Alert>}
+      {close.isSuccess && wasRepeat(close.data) && <Alert severity="info">{t('Bu istek daha önce alınmıştı, ikinci kez yapılmadı.')}</Alert>}
       {approval.layer}
       {partial && available && q.data.items.some(r => r.id === partial && r.provider === provider && r.status === 'PAID') && <PartialRefundDialog businessId={businessId} paymentId={partial} invalidate={KEYS} onClose={() => setPartial(undefined)} />}
-      {!q.data.items.length ? <EmptyState title={t('Henüz uygulama ödemesi yok')} /> : (
-        <ResponsiveTable label={t('Uygulama ödemeleri')} rows={q.data.items} rowKey={(r) => r.id} card={(r) => ({ title: r.memberName, subtitle: fmtDateTime(r.createdAt), amount: fmtMoney(r.amount), badge: <StatusBadge status={r.status === 'PAID' ? 'ontrack' : 'info'} label={paymentLabel(r) + refunded(r)} />, fields: [!!r.note && { label: t('Not'), value: r.note }, !!r.closedByName && { label: t('Kapatan'), value: `${r.closedByName} · ${r.closeReason ?? ''}` }], actions: actions(r) })}>
+      {rows.some((r) => r.refundFailed) && <Alert severity="warning">{t('Bazı iadelerde para üyeye dönmedi. İadeye bakıp yeniden deneyin.')}</Alert>}
+      {!rows.length ? <EmptyState title={t('Henüz uygulama ödemesi yok')} /> : (
+        <ResponsiveTable label={t('Uygulama ödemeleri')} rows={rows} rowKey={(r) => r.id} card={(r) => ({ title: r.memberName, subtitle: fmtDateTime(r.createdAt), amount: fmtMoney(r.amount), badge: <StatusBadge status={r.refundFailed ? 'behind' : r.status === 'PAID' ? 'ontrack' : 'info'} label={paymentLabel(r) + refunded(r)} />, fields: [!!r.note && { label: t('Not'), value: r.note }, !!r.closedByName && { label: t('Kapatan'), value: `${r.closedByName} · ${r.closeReason ?? ''}` }], actions: actions(r) })}>
           <Table size="small" aria-label={t('Uygulama ödemeleri')}>
             <TableHead><TableRow><TableCell>{t('Zaman')}</TableCell><TableCell>{t('Üye')}</TableCell><TableCell align="right">{t('Tutar')}</TableCell><TableCell>{t('Durum')}</TableCell><TableCell>{t('Not')}</TableCell><TableCell align="right">{t('İşlem')}</TableCell></TableRow></TableHead>
-            <TableBody>{q.data.items.map((r) => <TableRow key={r.id}><TableCell>{fmtDateTime(r.createdAt)}</TableCell><TableCell>{r.memberName}</TableCell><TableCell align="right">{fmtMoney(r.amount)}</TableCell><TableCell>{paymentLabel(r)}{refunded(r)}{r.closedByName ? ` · ${r.closedByName}` : ''}</TableCell><TableCell>{r.note ?? ''}</TableCell><TableCell align="right">{actions(r)}</TableCell></TableRow>)}</TableBody>
+            <TableBody>{rows.map((r) => <TableRow key={r.id}><TableCell>{fmtDateTime(r.createdAt)}</TableCell><TableCell>{r.memberName}</TableCell><TableCell align="right">{fmtMoney(r.amount)}</TableCell><TableCell>{paymentLabel(r)}{refunded(r)}{r.closedByName ? ` · ${r.closedByName}` : ''}</TableCell><TableCell>{r.note ?? ''}</TableCell><TableCell align="right">{actions(r)}</TableCell></TableRow>)}</TableBody>
           </Table>
         </ResponsiveTable>
       )}

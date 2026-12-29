@@ -5,16 +5,17 @@
  * gel-al siparişinde kısmi iade yok; sunucunun gerekçesi pencerede yazılır.
  */
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, List, ListItem, ListItemText, Radio, RadioGroup, Stack, TextField, Typography } from '@mui/material';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { ErrorAlert, Loading } from '../../../components/common';
 import { ApiError } from '../../../api/client';
 import { kurusOf } from '../../../lib/finance';
 import { fmtDateTime, fmtMoney } from '../../../lib/format';
+import { resultUnknown, wasRepeat, withRequestId } from '../../../lib/requestIds';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
-import { t } from '../../../i18n';
+import { t, tx } from '../../../i18n';
 import { useApproval } from '../../pos/payment/useApproval';
 
 export interface RefundInfo {
@@ -26,8 +27,12 @@ export interface RefundInfo {
   ticket: { number: number; status: string } | null;
   modes: { amount: string | null; lines: string | null };
   lines: { id: string; name: string; quantity: number; total: number; refundable: number; /** Puanla ödenen pay (eski sunucuda yok). */ points?: number }[];
-  refunds: { id: string; amount: number; reason: string; byName: string; ticketAction: string; createdAt: string; lines: { name: string; quantity: number }[] | null }[];
+  refunds: { id: string; amount: number; reason: string; byName: string; ticketAction: string; createdAt: string; lines: { name: string; quantity: number }[] | null; /** Eski sunucuda yok. */ status?: RefundStatus; error?: string | null }[];
+  acceptsRequestId?: boolean;
 }
+
+export type RefundStatus = 'DONE' | 'PENDING' | 'FAILED';
+const STATUS: Record<RefundStatus, string> = { DONE: tx('Tamamlandı'), PENDING: tx('İade sürüyor'), FAILED: tx('Para geri dönmedi') };
 
 /** Seçilen kalemlerin tutarı (sunucuyla aynı: kalem toplamının adet payı). */
 export function linesAmount(lines: RefundInfo['lines'], picks: Record<string, number>) {
@@ -36,6 +41,7 @@ export function linesAmount(lines: RefundInfo['lines'], picks: Record<string, nu
 
 export function PartialRefundDialog({ businessId, paymentId, onClose, invalidate }: { businessId: string; paymentId: string; onClose: () => void; invalidate: string[] }) {
   const { api, accountId } = useSession();
+  const qc = useQueryClient();
   const info = useQuery({
     queryKey: ['mobile-payment-refunds', accountId, paymentId],
     queryFn: () => api.get<RefundInfo>(`/mobile-admin/payments/${paymentId}/refunds?${new URLSearchParams({ businessId })}`),
@@ -47,23 +53,29 @@ export function PartialRefundDialog({ businessId, paymentId, onClose, invalidate
   // Onay penceresi iadeyi beklerken açılır; vazgeçilirse null döner.
   const approval = useApproval(null);
   const save = useAccountMutation(
-    (a, body: { amount?: number; lines?: { lineId: string; quantity: number }[]; reason: string }) => approval.run((ok) => a.post<object>(`/mobile-admin/payments/${paymentId}/refunds`, { businessId, ...body, ...(ok ? { approval: ok } : {}) })),
+    (a, body: { amount?: number; lines?: { lineId: string; quantity: number }[]; reason: string }) => withRequestId(info.data?.acceptsRequestId, ['refund', paymentId, body], (id) => approval.run((ok) => a.post<{ refund?: { status?: RefundStatus } }>(`/mobile-admin/payments/${paymentId}/refunds`, { businessId, ...body, ...id, ...(ok ? { approval: ok } : {}) }))),
     [...invalidate, 'mobile-payment-refunds'],
   );
+  // Adisyonda iade edilen ama ödeme kuruluşunun geri göndermediği tutar.
+  const retry = useAccountMutation((a, refundId: string) => a.post<{ refund?: { status?: RefundStatus } }>(`/mobile-admin/payments/${paymentId}/refunds/${refundId}/retry`, { businessId }), [...invalidate, 'mobile-payment-refunds']);
+  // Hata da kayıt bırakabilir (para dönmedi, sonuç bekleniyor): liste her durumda yenilenir.
+  const reload = () => { for (const key of [...invalidate, 'mobile-payment-refunds']) void qc.invalidateQueries({ queryKey: [key] }); };
   const d = info.data;
+  const waiting = !!d?.refunds.some((r) => r.status === 'PENDING');
+  const owed = !!d?.refunds.some((r) => r.status === 'FAILED');
   // Sunucu tutarla iadeyi kapatmışsa (kapalı adisyon) kalem seçimine geç.
   const active = d && mode === 'amount' && d.modes.amount && !d.modes.lines ? 'lines' : mode;
   const amount = !d ? 0 : active === 'amount' ? kurusOf(text) ?? 0 : linesAmount(d.lines, picks);
   const block = d ? (active === 'amount' ? d.modes.amount : d.modes.lines) : null;
   const mixed = save.error instanceof ApiError && save.error.code === 'MOBILE_REFUND_MIXED';
   const over = !!d && amount > d.remaining;
-  const valid = !!d && !block && amount > 0 && !over && reason.trim().length >= 2;
+  const valid = !!d && !block && !waiting && amount > 0 && !over && reason.trim().length >= 2;
   const submit = () => {
     if (!valid) return;
     const body = active === 'amount'
       ? { amount, reason: reason.trim() }
       : { lines: Object.entries(picks).filter(([, q]) => q > 0).map(([lineId, quantity]) => ({ lineId, quantity })), reason: reason.trim() };
-    save.mutate(body, { onSuccess: (done) => { if (!done) return; setText(''); setPicks({}); setReason(''); } });
+    save.mutate(body, { onSuccess: (done) => { if (!done) return; setText(''); setPicks({}); setReason(''); }, onError: reload });
   };
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="mobile-refund-title">
@@ -75,6 +87,8 @@ export function PartialRefundDialog({ businessId, paymentId, onClose, invalidate
               {t('Ödenen')}: {fmtMoney(d.amount)} · {t('İade edilen')}: {fmtMoney(d.refundedAmount)} · <strong>{t('Kalan iade edilebilir')}: {fmtMoney(d.remaining)}</strong>
             </Typography>
             {d.ticket && <Typography variant="body2" color="text.secondary">{t('Adisyon')} #{d.ticket.number} · {d.ticket.status === 'OPEN' ? t('Açık: uygulama ödemesi silinip kalan tutar yeniden işlenir.') : t('Kapalı: iade adisyonun kendi iadesiyle yapılır.')}</Typography>}
+            {waiting && <Alert severity="info">{t('İade sürüyor. Ödeme kuruluşu yanıt verince tamamlanır; yeni iade o zaman yapılır.')}</Alert>}
+            {owed && <Alert severity="warning">{t('Adisyonda iade edilen para üyeye dönmedi. Aşağıdaki listeden yeniden deneyin.')}</Alert>}
             <RadioGroup row value={active} onChange={(e) => setMode(e.target.value as 'amount' | 'lines')} aria-label={t('İade biçimi')}>
               <FormControlLabel value="amount" control={<Radio />} label={t('Tutar')} disabled={!!d.modes.amount} />
               <FormControlLabel value="lines" control={<Radio />} label={t('Kalem|belge')} disabled={!!d.modes.lines} />
@@ -106,14 +120,17 @@ export function PartialRefundDialog({ businessId, paymentId, onClose, invalidate
             )}
             {!block && <TextField label={t('İade nedeni')} value={reason} onChange={(e) => setReason(e.target.value)} required slotProps={{ htmlInput: { maxLength: 200 } }} />}
             {mixed ? <Alert severity="error">{t('Bu adisyonda puan ya da başka bir ödeme daha var. İadeyi kasadan, adisyondan yapın.')}</Alert> : <ErrorAlert error={save.error} />}
-            {save.isSuccess && save.data && <Alert severity="success">{t('Kısmi iade yapıldı.')}</Alert>}
+            {d.acceptsRequestId && !!save.error && resultUnknown(save.error) && <Alert severity="info">{t('İade yapılmış olabilir. Aynı bilgilerle yeniden deneyin; ikinci kez iade edilmez.')}</Alert>}
+            {save.isSuccess && save.data && (wasRepeat(save.data) ? <Alert severity="info">{t('Bu istek daha önce alınmıştı, ikinci kez yapılmadı.')}</Alert> : save.data.refund?.status === 'PENDING' ? null : <Alert severity="success">{t('Kısmi iade yapıldı.')}</Alert>)}
+            <ErrorAlert error={retry.error} />
             {!!d.refunds.length && (
               <div>
                 <Typography variant="subtitle2">{t('Önceki iadeler')}</Typography>
                 <List dense aria-label={t('Önceki iadeler')}>
                   {d.refunds.map((r) => (
-                    <ListItem key={r.id} disableGutters>
-                      <ListItemText primary={`${fmtMoney(r.amount)} · ${r.reason}`} secondary={`${fmtDateTime(r.createdAt)} · ${r.byName}${r.lines?.length ? ' · ' + r.lines.map((l) => `${l.quantity} × ${l.name}`).join(', ') : ''}`} />
+                    <ListItem key={r.id} disableGutters sx={{ gap: 1, flexWrap: 'wrap' }}>
+                      <ListItemText primary={`${fmtMoney(r.amount)} · ${r.reason}`} secondary={`${fmtDateTime(r.createdAt)} · ${r.byName}${r.lines?.length ? ' · ' + r.lines.map((l) => `${l.quantity} × ${l.name}`).join(', ') : ''}${r.status && r.status !== 'DONE' ? ' · ' + t(STATUS[r.status]) : ''}${r.status === 'FAILED' && r.error ? ': ' + r.error : ''}`} />
+                      {r.status === 'FAILED' && <Button size="small" variant="outlined" disabled={retry.isPending || save.isPending} onClick={() => retry.mutate(r.id, { onError: reload })} aria-label={t('{tutar} iadesini yeniden dene', { tutar: fmtMoney(r.amount) })}>{t('Yeniden dene')}</Button>}
                     </ListItem>
                   ))}
                 </List>
@@ -124,7 +141,7 @@ export function PartialRefundDialog({ businessId, paymentId, onClose, invalidate
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('Kapat')}</Button>
-        <Button variant="contained" disabled={!valid || save.isPending} onClick={submit}>{t('İade et')}</Button>
+        <Button variant="contained" disabled={!valid || save.isPending || retry.isPending} onClick={submit}>{t('İade et')}</Button>
       </DialogActions>
       {approval.layer}
     </Dialog>

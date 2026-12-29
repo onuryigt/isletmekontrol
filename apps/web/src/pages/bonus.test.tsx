@@ -239,6 +239,33 @@ describe('primim (personel)', () => {
     expect(screen.getByText(/Ücretsiz tatlı için 66 puan kaldı/)).toBeInTheDocument();
   });
 
+  it('onay bekleyen görev puanı toplama katılmadan yazılır; eski sunucuda görünmez', async () => {
+    const points = mine.plans.find((p) => p.kind === 'POINTS')!;
+    const waiting = { ...points, current: { ...points.current, pendingTaskPoints: 30 }, history: [{ ...points.current, periodStart: '2026-11-30', label: '30 Kas – 6 Ara', pendingTaskPoints: 5 }] }; // i18n-ignore: test verisi
+    const { unmount } = renderApp('/m/prim', { ...signedIn, routes: { ...signedInRoutes(staff()), 'GET /bonus/my': { plans: [waiting] } } });
+    expect(await screen.findByText(/Onay bekleyen görev puanı: 30/)).toBeInTheDocument();
+    expect(screen.getByText(/Onay bekleyen görev puanı: 5/)).toBeInTheDocument();
+    unmount();
+    renderApp('/m/prim', { ...signedIn, routes: { ...signedInRoutes(staff()), 'GET /bonus/my': mine } });
+    await screen.findByText('Aylık ciro primi');
+    expect(screen.queryByText(/Onay bekleyen görev puanı/)).not.toBeInTheDocument();
+  });
+
+  it('puan planında yönetici bekleyen puanı kişide ve toplamda görür', async () => {
+    const pointsPlan = { ...plan, kind: 'POINTS' as const, name: 'Görev puanı', tiers: [], metric: null, rewards: [{ points: 100, label: 'Tatlı' }] }; // i18n-ignore: test verisi
+    renderApp('/panel/prim?plan=p1', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /bonus/plans': [pointsPlan],
+        'GET /bonus/plans/p1/results': { ...results, plan: pointsPlan, totals: { people: 1, rewardsEarned: 0, rewardsGiven: 0, pendingTaskPoints: 40 }, members: [{ membershipId: 'm1', name: 'Ayşe Demir', roleName: 'Personel', value: 10, taskPoints: 10, salesPoints: 0, manualPoints: 0, pendingTaskPoints: 40, rewardsEarned: [], nextReward: null, payouts: [] }] },
+      },
+    });
+    if (!screen.queryByText(/Onay bekleyen görev puanı/)) await userEvent.setup().click(await screen.findByText('Görev puanı'));
+    expect(await screen.findByText(/Onay bekleyen görev puanı: 40/)).toBeInTheDocument();
+    expect(screen.getByText('Onay bekleyen: 40')).toBeInTheDocument();
+  });
+
   it('plan yoksa boş durum gösterir', async () => {
     renderApp('/m/prim', { ...signedIn, routes: { ...signedInRoutes(staff()), 'GET /bonus/my': { plans: [] } } });
     expect(await screen.findByText('Size tanımlı prim planı yok')).toBeInTheDocument();

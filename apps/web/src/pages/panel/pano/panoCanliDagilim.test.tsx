@@ -2,14 +2,16 @@
  * Canlı rozet tıklanınca ve canlı olay gelince kanal, ödeme, en çok satan ve açık
  * adisyon kartları ('sales-report' sorgusu) da tazelenir.
  */
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
-import type { PanoPeriod } from '../../../lib/pano';
+import type { BranchMovers, PanoPeriod } from '../../../lib/pano';
 import type { SalesReport } from '../../../lib/salesReports';
 import { ACCOUNT_ID, BRANCH_ID, type FakeRequest, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
+import type { StockOutlook } from '../../../lib/stock';
 import { renderApp } from '../../../test/render';
+import { outlookText } from '../stock/outlook';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
 
@@ -60,6 +62,47 @@ describe('saatlik dağılım ve açık masa', () => {
     await screen.findByText('Sepet ortalaması');
     expect(screen.queryByText('Şu an açık masa')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Saatlik raporu aç' })).not.toBeInTheDocument();
+  });
+});
+
+describe('artan ve düşen şubeler, kritik stok', () => {
+  const shop = (id: string, name: string, net: number, changePct: number) => ({ id, name, businessName: 'Deneme', net, previousNet: 100_000, changePct });
+  const trend: NonNullable<PanoPeriod['trend']> = { weeks: [], sentence: '', topRiser: null, topFaller: null } as never;
+  const movers: BranchMovers = {
+    comparison: { from: '2026-12-14', to: '2026-12-20', previousFrom: '2026-12-07', previousTo: '2026-12-13' },
+    risingCount: 7, fallingCount: 1, unchangedCount: 2, notComparedCount: 1,
+    rising: [shop('s1', 'Kadıköy', 150_000, 50)], falling: [shop('s2', 'Moda', 80_000, -20)],
+    notCompared: [{ id: 's3', name: 'Beşiktaş', businessName: 'Deneme', reason: 'NO_SALES_LAST_WEEK' }],
+  };
+  const mount = (over: Partial<PanoPeriod>) => renderApp('/panel?donem=last7', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /overview/period': { ...period('last7'), ...over } } });
+
+  it('şubeler haftasıyla listelenir, satışı olmayan şube düşmüş sayılmaz', async () => {
+    mount({ trend: { ...trend, movers } });
+    const up = await screen.findByRole('list', { name: 'Satışı artan' });
+    expect(within(up).getByRole('link', { name: 'Kadıköy' })).toHaveAttribute('href', '/panel?donem=lastWeek&sube=s1');
+    const down = screen.getByRole('list', { name: 'Satışı düşen' });
+    expect(within(down).getAllByRole('listitem')).toHaveLength(1);
+    expect(down).not.toHaveTextContent('Beşiktaş');
+    expect(screen.getByText('Beşiktaş: Geçen hafta satış yok')).toBeInTheDocument();
+    expect(screen.getByText('Listede olmayan şube: 6')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Şube raporu' })).toHaveAttribute('href', '/panel/satis-raporlari/branches?from=2026-12-14&to=2026-12-20');
+  });
+
+  it('tek şubede ve eski sunucuda kart çıkmaz', async () => {
+    mount({ trend: { ...trend, movers: null } });
+    await screen.findByText('Sepet ortalaması');
+    expect(screen.queryByText('Satışı artan ve düşen şubeler')).not.toBeInTheDocument();
+  });
+
+  it('kritik ürünün kaç gün yeteceği ya da nedeni yazılır; bilgi yoksa boş kalır', () => {
+    const o = (state: StockOutlook['state'], daysLeft: number | null = null, dailyUse: number | null = null) => outlookText({ state, daysLeft, dailyUse, historyDays: 28 }, 'kg');
+    expect(o('DAYS', 2.5, 1.2)).toBe('Kalan gün: 2,5 · günde 1,2 kg');
+    expect(o('DAYS', 0.4, 5)).toBe('Bir günden az yeter · günde 5 kg');
+    expect(o('OUT')).toBe('Stok bitti');
+    expect(o('NO_USE')).toBe('Son 28 günde kullanım yok');
+    expect(o('PRODUCTION')).toMatch(/Üretimde/);
+    expect(outlookText(undefined, 'kg')).toBe('');
+    expect(outlookText(null, 'kg')).toBe('');
   });
 });
 

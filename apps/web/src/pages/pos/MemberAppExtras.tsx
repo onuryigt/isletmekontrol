@@ -12,6 +12,7 @@ import { dateFormat, t, tx, useT } from '../../i18n';
 import { ErrorAlert, Loading } from '../../components/common';
 import { SectionCard } from '../../components/ui';
 import { fmtDateTime, fmtMoney } from '../../lib/format';
+import { wasRepeat, withRequestId } from '../../lib/requestIds';
 import { useSession } from '../../lib/session';
 import { GuestMenu, type Menu } from './delivery/MobileMenu';
 import type { Client } from './delivery/types';
@@ -152,15 +153,16 @@ export function ContactConsentCard({ session, extras }: { session: string; extra
 }
 
 /** Hediye kataloğu ve teslim kodlarım. */
-export function CatalogSection({ session, extras, balance, type }: { session: string; extras: Extras; balance: number; type: ProgramType }) {
+export function CatalogSection({ session, extras, balance, type, accepts }: { session: string; extras: Extras; balance: number; type: ProgramType; accepts?: boolean }) {
   const { api, init, refresh } = useMember(session);
   const [last, setLast] = useState<{ code: string; expiresAt: string } | null>(null);
-  const redeem = useMutation({ mutationFn: (productId: string) => api.post<{ code: string; expiresAt: string }>('/mobile-app/redemptions', { productId }, init), onSuccess: (r) => { setLast(r); refresh(); } });
+  const redeem = useMutation({ mutationFn: (productId: string) => withRequestId(accepts, ['redeem', session, productId], (id) => api.post<{ code: string | null; expiresAt: string; duplicate?: boolean }>('/mobile-app/redemptions', { productId, ...id }, init)), onSuccess: (r) => { setLast(r.code ? { code: r.code, expiresAt: r.expiresAt } : null); refresh(); }, onError: refresh });
   const cancel = useMutation({ mutationFn: (id: string) => api.post(`/mobile-app/redemptions/${id}/cancel`, {}, init), onSuccess: refresh });
   if (type === 'DISCOUNT') return null;
   const open = extras.redemptions.filter((r) => r.status === 'ISSUED');
   return (
     <Stack spacing={2}>
+      {wasRepeat(redeem.data) && <Alert severity="info">{t('Bu istek daha önce alınmıştı, ikinci kez yapılmadı.')}</Alert>}
       {last && <Alert severity="success">{t('Hediye kodunuz')} <b dir="ltr">{last.code}</b>. {t('Kasada gösterin; {tarih} tarihine kadar geçerli.', { tarih: fmtDateTime(last.expiresAt) })}</Alert>}
       {open.length > 0 && (
         <SectionCard title={t('Kodlarım')} subtitle={t('Kasada kodu gösterin. Kullanılmayan kodun puanı süre dolunca kendiliğinden iade edilir.')}>
