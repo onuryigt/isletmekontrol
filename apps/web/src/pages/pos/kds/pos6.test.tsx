@@ -653,15 +653,19 @@ it.each(['foreign', 'local', 'hidden'])('ikinci ekran yalnız son başarılı ö
     { status: 'VOIDED', foreign: { ...foreign, amount: 5000 } },
     ...(mode === 'local' ? [{ status: 'SUCCESS' }] : []),
   ] } as unknown as Ticket;
-  function Sale() {
-    useKitchenTicket(api, ticket, false, ticket);
+  function Sale({ unit }: { unit: string }) {
+    useKitchenTicket(api, ticket, false, ticket, unit);
     return <button onClick={useStationEvents().second}>İkinci pencere</button>;
   }
-  render(<KitchenEvents api={api} settings={{} as PosSettingsValues} currency="EUR"><Sale /></KitchenEvents>);
+  const view = (unit: string) => <KitchenEvents api={api} settings={{} as PosSettingsValues} currency="TRY"><Sale unit={unit} /></KitchenEvents>;
+  const { rerender } = render(view('TRY'));
   fireEvent.click(screen.getByText('İkinci pencere'));
   await tick(2200);
+  expect(sent.mock.calls.at(-1)?.[0].currency).toBe('TRY');
+  sent.mockClear();
+  rerender(view('EUR'));
   const message = sent.mock.calls.at(-1)?.[0];
-  expect(message.currency).toBe('EUR');
+  expect(message?.currency).toBe('EUR');
   expect(message.cart?.foreign).toEqual(mode === 'foreign' ? foreign : undefined);
   if (mode === 'hidden') expect(message).not.toHaveProperty('cart');
   expect(JSON.stringify(message)).not.toContain('gizli');

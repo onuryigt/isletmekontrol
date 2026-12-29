@@ -541,7 +541,7 @@ export function TerminalApp({
     <PosShellContext.Provider value={shell}>
     <FiscalBoundary api={api} live={live}>
     <OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}>
-    <KitchenEvents api={api} settings={settings} currency={home.terminal.currency}>
+    <KitchenEvents api={api} settings={settings} currency={menus.quick.pkg?.terminal.currency ?? home.terminal.currency}>
       <InterruptedPayment rt={rt} terminalId={home.terminal.id} member={membershipId} />
       {wasteFor === wasteScope && <WasteDialog key={wasteScope} scope={wasteScope} api={api} settings={settings}
         online={online} onFatal={onFatal} onClose={() => setWasteFor(undefined)} />}

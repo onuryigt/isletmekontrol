@@ -72,7 +72,7 @@ export function KitchenEvents({ api, settings, children, currency }: { currency?
     const options = background.current;
     if (!options || !navigator.onLine) return channel.current?.postMessage(null);
     const state = options.showTicket ? data : { mode: 'IDLE', serverNow: data.serverNow };
-    channel.current?.postMessage({ ...state, ...options, currency });
+    channel.current?.postMessage({ ...state, ...options, currency: data.currency ?? currency });
   };
   useEffect(() => {
     if (!windowKey) return;
@@ -160,7 +160,7 @@ export function CallBadge({ id }: { id: string }) {
     {call && <Box component="span" sx={{ fontWeight: 700 }}>Çağrı: <span>{call.kindLabel}</span></Box>}</>;
 }
 
-export function useKitchenTicket(api: PosApi, ticket: Ticket | null | undefined, paying: boolean, paid: Ticket | null) {
+export function useKitchenTicket(api: PosApi, ticket: Ticket | null | undefined, paying: boolean, paid: Ticket | null, currency?: string) {
   const events = useStationEvents();
   const [summary, set] = useState<Summary>();
   const id = ticket?.id;
@@ -184,7 +184,7 @@ export function useKitchenTicket(api: PosApi, ticket: Ticket | null | undefined,
   project.current = events.project;
   useEffect(() => {
     const update = () => project.current?.({
-      mode, serverNow: new Date().toISOString(), business: { name: '' }, slides: [], wifi: [], changeDue,
+      mode, currency, serverNow: new Date().toISOString(), business: { name: '' }, slides: [], wifi: [], changeDue,
       qr: paymentQr(qrPayment, Date.now()),
       cart: t ? {
         ...(last && { foreign: { code: last.code, amount: last.amount, rate: last.rate } }),
@@ -193,7 +193,7 @@ export function useKitchenTicket(api: PosApi, ticket: Ticket | null | undefined,
     update();
     const timer = setInterval(update, 2000);
     return () => clearInterval(timer);
-  }, [t, mode, qrPayment, changeDue]);
+  }, [t, mode, qrPayment, changeDue, currency]);
   useEffect(() => {
     const timer = setTimeout(() => void api.kitchenPost('customer-display/push', { mode, ticketId: t?.id, displayId: events.displayId || undefined })
       .catch(() => { if (events.displayId) events.displayError?.('Seçili müşteri ekranına ulaşılamadı. Eşlemeyi kontrol edin.'); }), 80);
