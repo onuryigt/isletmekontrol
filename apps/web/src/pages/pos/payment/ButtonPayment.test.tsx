@@ -484,6 +484,57 @@ it.each(['indirim', 'servis', 'kasiyer değişti', 'tutar değişti'] as const)(
   expect(runPay).not.toHaveBeenCalled();
 });
 
+it.each(['eksik', 'oran', 'tutar', 'üst sınır', 'fazladan indirim', 'ekran farklı', 'eski bakiye'])('adisyon indirimi uyuşmadan ödeme açılmaz (%s)', async change => {
+  const { run, update, runPay, notify } = await beforePayment({ type: 'DISCOUNT', discountId: meal.id });
+  const next: Ticket = {
+    ...discounted,
+    total: change === 'eski bakiye' ? ticket.total : discounted.total,
+    discount: change === 'eksik' ? null : {
+      ...discounted.discount,
+      value: change === 'oran' ? 500 : meal.value,
+      amount: change === 'tutar' ? 499 : 500,
+      maxAmount: change === 'üst sınır' ? 600 : null,
+    },
+    discounts: change === 'fazladan indirim' ? [discounted.discount, discounted.discount] : undefined,
+  };
+  run.mockResolvedValue(next);
+  const accept = await screen.findByRole('button', { name: 'Devam et' });
+  await act(async () => { fireEvent.click(accept); });
+  await act(async () => update({ server: change === 'ekran farklı' ? { ...next, discount: null } : next }));
+  expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  expect(runPay).not.toHaveBeenCalled();
+  expect(notify).toHaveBeenCalled();
+});
+
+it.each(['üst sınır', 'sabit'] as const)('kampanya, teslimat, servis ve kısmi ödemede yalnız doğru indirimli bakiye açılır (%s)', async kind => {
+  const definition = kind === 'sabit' ? { ...meal, type: 'AMOUNT' as const, value: 300 }
+    : { ...meal, maxAmount: 300 };
+  // Ürün 50 TL, kalem kampanyası 5 TL, adisyon kampanyası 3 TL.
+  // 42 TL tabandan 3 TL indirim + 6 TL teslimat + 4 TL servis - 10 TL ödeme = 39 TL.
+  const initial = { ...ticket, total: 5200, paidTotal: 1000, promoTotal: 800, serviceChargeTotal: 400,
+    lines: [{ ...ticket.lines[0], netTotal: 4500, promo: { name: 'Gün', amount: 500 } },
+      { ...ticket.lines[0], id: 'fee', kind: 'FEE', name: 'Teslimat', netTotal: 600, total: 600 }] };
+  const applied = { ...discounted.discount, type: definition.type, value: definition.value,
+    amount: 300, maxAmount: kind === 'sabit' ? null : 300 };
+  const next = { ...initial, version: 6, discount: applied, discounts: [applied], total: 4900 };
+  const { run, update, runPay } = await beforePayment({ type: 'DISCOUNT', discountId: meal.id }, initial, true, false, definition);
+  run.mockResolvedValue(next);
+  const accept = await screen.findByRole('button', { name: 'Devam et' });
+  await act(async () => { fireEvent.click(accept); });
+  update({ server: next });
+  expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '39,00');
+  expect(runPay).not.toHaveBeenCalled();
+});
+
+it('önceden kayıtlı indirimin tutarı uyuşmazsa yeniden uygulamaz ve tahsilata geçmez', async () => {
+  const { notify, run, runPay } = await beforePayment({ type: 'DISCOUNT', discountId: meal.id },
+    { ...discounted, discount: { ...discounted.discount, amount: 499 } });
+  await waitFor(() => expect(notify).toHaveBeenCalled());
+  expect(run.mock.calls.some(([cmd]) => cmd.type === 'DISCOUNT')).toBe(false);
+  expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  expect(runPay).not.toHaveBeenCalled();
+});
+
 it('önceki indirim aynıysa ikinci kez uygulamadan ödemeye devam eder', async () => {
   const { run } = await beforePayment({ type: 'DISCOUNT', discountId: 'meal' }, discounted);
   expect(await screen.findByLabelText('Alınan nakit')).toBeVisible();
