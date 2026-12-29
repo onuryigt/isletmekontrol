@@ -1,4 +1,5 @@
 /** Bütün bölümlere toplu masa ve toplu eklemeyi geri alma. */
+import { wallet } from './SetupWallet.fixture';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
@@ -89,4 +90,45 @@ it('bölüm yokken işletme türünün önerisi gelir; eski sunucuda bilgi yazar
   await user.click(await screen.findByRole('button', { name: 'Bütün bölümlere masa aç' }));
   expect(await screen.findByText('Bu ekran sunucu sürümünüzde henüz yok.')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Önizle' })).not.toBeInTheDocument();
+});
+
+it('sunucunun key alanındaki masa önerisini yeni şubede düzenlenebilir getirir', async () => {
+  const user = userEvent.setup();
+  const { api } = open({ [`GET ${SETUP}`]: {
+    branchId: BRANCH_ID, batches: [], steps: [{ key: 'TABLES', summary: { suggested: [{ name: 'Teras', count: 6, seats: 3 }] } }],
+  } }, []);
+  await user.click(await screen.findByRole('button', { name: 'Bütün bölümlere masa aç' }));
+  const row = within(await screen.findByRole('group', { name: 'Teras' }));
+  expect(row.getByRole('textbox', { name: 'Toplam masa' })).toHaveValue('6');
+  expect(row.getByRole('textbox', { name: 'Masa başına kişi' })).toHaveValue('3');
+  expect(api.find('POST', SETUP+'/tables')).toHaveLength(0);
+});
+
+it('yazı değişince kredi onayını sıfırlar, şüpheli satırı doğrulatır, taslak masaları kendiliğinden kaydetmez', async () => {
+  const user = userEvent.setup();
+  const path = '/pos/onboarding/' + BRANCH_ID + '/ai';
+  const { api } = open({
+    ['GET ' + path]: wallet,
+    ['POST ' + path + '/tables']: { areas: [{ name: 'Salon', count: 12, check: false }, { name: 'Bahçe', count: 8, check: true }] },
+  });
+  await user.click(await screen.findByRole('button', { name: 'Bütün bölümlere masa aç' }));
+  await user.click(await screen.findByRole('button', { name: 'Yazıdan masa taslağı' }));
+  const text = screen.getByRole('textbox', { name: 'Bölüm adları ve masa sayıları' });
+  await user.type(text, 'Salon 12');
+  const consent = screen.getByRole('checkbox', { name: /gösterilen kredi tutarını/ });
+  await user.click(consent);
+  await user.type(text, ', Bahçe 8');
+  expect(consent).not.toBeChecked();
+  expect(api.find('POST', path+'/tables')).toHaveLength(0);
+  await user.click(consent);
+  await user.click(screen.getByRole('button', { name: 'Taslak oluştur' }));
+  const check = await screen.findByRole('checkbox', { name: /Bahçe.*8/ });
+  const apply = screen.getByRole('button', { name: 'Uygula' });
+  expect(apply).toBeDisabled();
+  expect(api.find('POST', path+'/tables')[0].body).toMatchObject({ description: 'Salon 12, Bahçe 8', expectedCredits: 1, consent: true });
+  await user.click(check);
+  await user.click(apply);
+  expect(within(screen.getByRole('group', { name: 'Salon' })).getByRole('textbox', { name: 'Toplam masa' })).toHaveValue('12');
+  expect(within(screen.getByRole('group', { name: 'Bahçe' })).getByRole('textbox', { name: 'Toplam masa' })).toHaveValue('8');
+  expect(api.find('POST', SETUP+'/tables')).toHaveLength(0);
 });
