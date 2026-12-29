@@ -65,7 +65,7 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
   const [search, filter] = useState('');
   const [rows, setRows] = useState<Row[]>([]);
   const [reason, ask] = useState(false);
-  const [approval, setApproval] = useState<ApprovalRequest>();
+  const [approval, setApproval] = useState<{ request: ApprovalRequest; body: WasteBody | LooseRefundBody }>();
   const [choice, choose] = useState<SaleItem>();
   const [price, setPrice] = useState('');
   const [unitPrice, setUnit] = useState<number>();
@@ -208,6 +208,7 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
       if (!pendingCurrency || !/^[A-Z]{3}$/.test(pendingCurrency) || current.terminal?.currency !== pendingCurrency) {
         ask(false);
         setApproval(undefined);
+        if (!saved.pending) refresh(n => n + 1);
         fail(t('Para birimi değişti veya doğrulanamadı. İşlem gönderilmedi.', 'Currency changed or could not be verified. Nothing was sent.'));
         return;
       }
@@ -253,11 +254,22 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
           fail(unverified);
           return;
         }
-        if (request && !pin) { setApproval(request); return; }
+        // İlk açık ret yazma yapılmadığını bildirir. Daha önce sonucu kaybolmuş
+        // bir isteğin yeniden reddedilmesi ilk denemenin sonucunu kanıtlamaz.
+        if (request && !pin) {
+          if (!(err instanceof ApiError) || err.status !== 403) { fail(opsErrorText(err)); return; }
+          if (!saved.pending && !persist({ receipts: saved.receipts })) return;
+          setApproval({ request, body });
+          return;
+        }
         if (onFatal?.(err)) { setApproval(undefined); return; }
-        if (pin && (rejected(err) || (err instanceof ApiError && err.code === 'POS_PIN_LOCKED'))) throw err;
+        if (pin && (rejected(err) || (err instanceof ApiError && err.code === 'POS_PIN_LOCKED'))) {
+          if (!saved.pending) persist({ receipts: saved.receipts });
+          throw err;
+        }
         setApproval(undefined);
         if (rejected(err)) {
+          if (saved.pending) { fail(opsErrorText(err)); return; }
           setRows(body.items);
           if (persist({ receipts: saved.receipts })) fail(opsErrorText(err));
         }
@@ -402,11 +414,10 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
       reasons={data.ops.reasons} settings={settings} effect={() => null} blocked={!online ? unavailable : null}
       danger={() => true} confirmLabel={() => t('Zayi kaydet', 'Record waste')}
       onClose={() => ask(false)} onSubmit={r => send({ clientOpId: newOpId(), items: rows, reason: r.reason ?? undefined, reasonNote: r.note })} />}
-    {approval && saved?.pending && <ApprovalDialog currency={pendingCurrency} request={approval} loadApprovers={() => api.approvers(refund ? 'REFUND' : 'WASTE')}
-      onSubmit={pin => send(saved.pending!, pin)} onClose={() => {
+    {approval && saved && <ApprovalDialog currency={pendingCurrency} request={approval.request} loadApprovers={() => api.approvers(refund ? 'REFUND' : 'WASTE')}
+      onSubmit={pin => send(approval.body, pin)} onClose={() => {
         if (sending.current) return;
-        setRows(saved.pending!.items);
-        persist({ receipts: saved.receipts });
+        if (!saved.pending) setRows(approval.body.items);
         setApproval(undefined);
       }} />}
   </Dialog>;

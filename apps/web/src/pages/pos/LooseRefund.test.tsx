@@ -228,6 +228,8 @@ it('onay sırasında para birimi değişirse PIN ve eski tutarı göndermez', as
   fireEvent.click(screen.getByText('Onayla'));
   await screen.findByText(/Para birimi değişti/);
   expect(api.looseRefund).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText('Aynı iadeyi yeniden gönder')).toBeNull();
+  expect(await screen.findByLabelText('İade tutarı (USD)')).toHaveValue('');
   expect(sessionStorage.getItem('pos:loose-refund:a')).not.toContain('"pin"');
 });
 
@@ -304,4 +306,52 @@ it.each([{ applied: false }, { hidden: true }, { type: 'PAY' }, { clientOpId: 'o
   await screen.findByText(/İade doğrulanamadı/);
   expect(sessionStorage.getItem('pos:loose-refund:a')).toBe(raw);
   expect(api.looseRefund).not.toHaveBeenCalled();
+});
+
+const approvalRequired = () => new ApiError(403, 'Onay', 'POS_APPROVAL_REQUIRED', {
+  action: 'REFUND', actionLabel: 'İade', amount: 3050, reasons: ['LIMIT'], approvers: [{ membershipId: 'm', name: 'Deniz' }],
+});
+
+it('ilk onay beklenirken yenileme, reddedilmiş isteği belirsiz iade olarak kilitlemez', async () => {
+  const { api, view } = setup();
+  api.looseRefund.mockRejectedValueOnce(approvalRequired());
+  const ui = render(view());
+  await submit();
+  await screen.findByLabelText('Onaylanacak işlem');
+  ui.unmount();
+  render(view());
+  await screen.findByText('Adisyon ara');
+  expect(screen.queryByText('Aynı iadeyi yeniden gönder')).toBeNull();
+  expect(await screen.findByText('Çay')).toBeVisible();
+  expect(api.looseRefund).toHaveBeenCalledTimes(1);
+});
+
+it('PIN sonrası yanıt kaybolursa yeni onaydan vazgeçmek önceki belirsiz iadeyi silmez', async () => {
+  const { api, view } = setup();
+  api.looseRefund.mockRejectedValueOnce(approvalRequired()).mockRejectedValueOnce(new TypeError()).mockRejectedValueOnce(approvalRequired());
+  render(view());
+  await submit();
+  await screen.findByLabelText('Onaylanacak işlem');
+  for (const digit of '1234') fireEvent.click(screen.getByRole('button', { name: digit }));
+  fireEvent.click(screen.getByText('Onayla'));
+  fireEvent.click(await screen.findByText('Aynı iadeyi yeniden gönder'));
+  await screen.findByLabelText('Onaylanacak işlem');
+  const original = api.looseRefund.mock.calls[0][0];
+  fireEvent.click(screen.getByRole('button', { name: /Vazgeç/ }));
+  const stored = sessionStorage.getItem('pos:loose-refund:a')!;
+  expect(JSON.parse(stored).pending).toEqual(original);
+  expect(stored).not.toContain('"pin"');
+  expect(await screen.findByText('İade kaydını sorgula')).toBeEnabled();
+});
+
+it('ilk isteğin yanıtı kaybolduktan sonra ikinci denemedeki ret işlem kimliğini silmez', async () => {
+  const { api, view, fatal } = setup();
+  fatal.mockReturnValue(false);
+  api.looseRefund.mockRejectedValueOnce(new TypeError()).mockRejectedValueOnce(new ApiError(409, 'Ürün değişti', 'POS_MENU_CHANGED'));
+  render(view());
+  await submit();
+  fireEvent.click(await screen.findByText('Aynı iadeyi yeniden gönder'));
+  expect(await screen.findByText('İade kaydını sorgula')).toBeEnabled();
+  expect(api.looseRefund).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(sessionStorage.getItem('pos:loose-refund:a')!).pending).toEqual(api.looseRefund.mock.calls[0][0]);
 });
