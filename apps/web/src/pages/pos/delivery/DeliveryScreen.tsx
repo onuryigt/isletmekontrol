@@ -273,11 +273,15 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, or
   const [notice, setNotice] = useState<string>();
   const [phone, setPhone] = useState('');
   const [shifts, showShifts] = useState(courier);
-  const previous = useRef<string[]>([]);
+  const previous = useRef(new Set<string>());
   useEffect(() => {
-    if (b?.urgent.some(id => !previous.current.includes(id))) ring();
-    previous.current = b?.urgent ?? [];
-  }, [b]);
+    const alerts = [
+      ...(b?.urgent ?? []).map(id => 'urgent:' + id),
+      ...(b?.branch.assign && !courier ? b.courierLate ?? [] : []).map(id => 'courier:' + id),
+    ];
+    if (alerts.some(key => !previous.current.has(key))) ring();
+    previous.current = new Set(alerts);
+  }, [b, courier]);
   async function send(path: string, body: unknown) {
     try { await api.delivery.post(path, body); await refresh(); }
     catch (e) { if (!onFatal(e)) setError(errorText(e)); }

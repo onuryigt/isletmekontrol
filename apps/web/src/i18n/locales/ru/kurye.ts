@@ -3,6 +3,8 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Kurye bekleme uyarısı (dk, 0: kapalı)': 'Оповещение об ожидании курьера (мин, 0: выкл.)',
+  'Kurye bekliyor · {n} dk': 'Ожидание курьера · {n} мин',
   '{active} aktif · bugün {daily} paket': 'Активных: {active} · доставок сегодня: {daily}',
   '{ad} bölgesi kaydedildi.': 'Зона {ad} сохранена.',
   '{ad} bölgesi silindi.': 'Зона {ad} удалена.',

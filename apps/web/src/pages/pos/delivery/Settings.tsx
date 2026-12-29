@@ -37,6 +37,7 @@ export function BranchSettings({ p, save }: SettingsProps) {
     if (valid) void save('/settings', {
     phone: checked(f, 'phone'), assign, scheduledOrders: checked(f, 'scheduledOrders'), printOnAccept: checked(f, 'print'), requireMinutes: checked(f, 'require'),
     minimum, alertMinutes: number(f, 'alert'), retention: number(f, 'days'), couriers: f.getAll('courier'),
+    ...(f.has('courierMinutes') ? { courierMinutes: number(f, 'courierMinutes') } : {}),
     ...(f.has('limit') ? { courierLimit: number(f, 'limit') } : {}),
     });
   })}>
@@ -68,6 +69,10 @@ export function BranchSettings({ p, save }: SettingsProps) {
       <label>{translate('En az sepet (TL)')}<input name="min" inputMode="decimal" required defaultValue={tlInput(b.minimum)} /></label>
       <label>{translate('Acil uyarısı (dk)')}<input name="alert" type="number" required min={1} max={180} defaultValue={b.alertMinutes} /></label>
       <label>{translate('Adres saklama (gün)')}<input name="days" type="number" required min={1} max={3650} defaultValue={b.retention} /></label>
+      {assign && Number.isInteger(b.courierMinutes) && <label>
+        {translate('Kurye bekleme uyarısı (dk, 0: kapalı)')}
+        <input key={b.courierMinutes} name="courierMinutes" type="number" required min={0} max={180} step={1} defaultValue={b.courierMinutes} />
+      </label>}
       {p.acceptsZones && assign && <label>{translate('Kurye başına en çok paket (0: sınır yok)')}<input name="limit" type="number" required min={0} max={100} defaultValue={b.courierLimit ?? 0} /></label>}
     </div>
     {error && <p role="alert">{error}</p>}
