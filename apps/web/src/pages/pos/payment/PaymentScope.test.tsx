@@ -18,10 +18,10 @@ function Pos({ deps, method }: { deps: PaymentDeps; method: Method }) {
   return <><button onClick={() => p.quick(method)}>Öde</button><button onClick={p.openScreen}>Adisyon</button>{p.layer}</>;
 }
 
-async function open(method: Method, screenFirst = false) {
+async function open(method: Method, screenFirst = false, currency?: string) {
   const run = vi.fn().mockResolvedValue(undefined);
   const deps = {
-    api: {}, methods: [method], ops: null, staff: { name: 'Kasiyer' },
+    currency, api: {}, methods: [method], ops: null, staff: { name: 'Kasiyer' },
     server: initial, settings: {}, online: true, busy: false, readOnly: false, payAllowed: true,
     isDraft: () => false, run, adopt: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(),
   } as unknown as PaymentDeps;
@@ -376,7 +376,7 @@ it('yöntem kuralı: sunucu not isterse kendiliğinden tekrar ödemez, aynı tut
 });
 
 it.each(['kesinti', 'ana kasa', 'kur reddi'] as const)('döviz normal nakit kuyruğuna düşmez (%s)', async reason => {
-  const { update } = await open(cash);
+  const { update } = await open(cash, false, 'TRY');
   const runPay = vi.fn().mockRejectedValue(new ApiError(409, 'Kur güncellendi', 'POS_CURRENCY_RATE_CHANGED'));
   const refreshRates = vi.fn().mockResolvedValue(undefined);
   const flags = { runPay, refreshRates, currency: 'TRY', currencyRates: [{ code: 'EUR', rate: 40 }] };
@@ -398,4 +398,22 @@ it.each(['kesinti', 'ana kasa', 'kur reddi'] as const)('döviz normal nakit kuyr
     fireEvent.click(submit());
     expect(runPay).not.toHaveBeenCalled();
   }
+});
+
+it.each([true, false])('ana para birimi değişen kasa eski nakit onayını kullanamaz (döviz %s)', async foreign => {
+  const { run, update } = await open(cash, false, 'TRY');
+  const runPay = vi.fn();
+  const rates = { runPay, currencyRates: [{ code: 'EUR', rate: 40 }] };
+  update({}, { ...rates, currency: 'TRY' });
+  if (foreign) fireEvent.click(screen.getByRole('button', { name: 'EUR' }));
+  fireEvent.change(screen.getByLabelText('Alınan nakit'), { target: { value: foreign ? '2' : '100' } });
+  const submit = () => screen.queryByRole('button', { name: /Ödemeyi al/ });
+  expect(submit()).toBeEnabled();
+  for (const currency of ['USD', 'TRY']) {
+    update({}, { ...rates, currency });
+    expect(submit()).toBeNull();
+    expect(screen.getByText(/Para birimi değişti/)).toBeVisible();
+  }
+  expect(run).not.toHaveBeenCalled();
+  expect(runPay).not.toHaveBeenCalled();
 });

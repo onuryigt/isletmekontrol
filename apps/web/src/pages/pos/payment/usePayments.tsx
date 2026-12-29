@@ -151,7 +151,11 @@ const CHECK_TERMINAL_CARD_EN = 'Do not charge the card again. If the device appr
 const RECORD_CARD = 'Adisyon değişti. Kartı yeniden çekmeyin. Cihazda onaylandıysa çekilen tutarı kaydedin.';
 const RECORD_CARD_EN = 'The ticket changed. Do not charge the card again. If the device approved it, record the charged amount.';
 const CHECK_PAYMENT = 'Adisyon değişti. Yeniden tahsil etmeden önce önceki adisyonun ödeme geçmişini kontrol edin.';
-type ScopedStep = PayStep & { ticket: Ticket; expired?: boolean };
+type ScopedStep = PayStep & { ticket: Ticket; expired?: boolean; baseCurrency?: string; currencyChanged?: boolean };
+
+function currencyChanged(step: ScopedStep, d: PaymentDeps) {
+  return step.method.kind === 'CASH' && (step.currencyChanged || step.baseCurrency !== d.currency);
+}
 
 /** Kalemler aynı mı. Kesintide eklenen kalemin geçici kimliği eşitlenince değişir ve satır birleşebilir (`resolveLine`). */
 function sameItems(opened: Ticket, current: Ticket, resolveLine?: (id: string) => string) {
@@ -220,7 +224,7 @@ function tipAuthorizationRequired(method: Method) {
 
 function canResumeCash(step: ScopedStep, d: PaymentDeps) {
   const current = d.server;
-  return !!step.offline && step.method.kind === 'CASH' && !step.tip && !!current &&
+  return !currencyChanged(step, d) && !!step.offline && step.method.kind === 'CASH' && !step.tip && !!current &&
     !!d.online && !d.queue?.active && !!d.queue?.allowCash && !d.busy && sameSale(step.ticket, current, d) && sameItems(step.ticket, current, d.resolveLine) &&
     amountsOf(current).remaining > 0 && paymentScopeValid(current, step.method, d);
 }
@@ -409,7 +413,9 @@ export function usePayments(d: PaymentDeps) {
     void verify();
     return () => { active = false; };
   }, [checkingId, checkingVersion, step]);
-  if (step && !step.expired && !paying && !waitingItems) {
+  if (step && !step.currencyChanged && currencyChanged(step, d)) {
+    setStep({ ...step, currencyChanged: true, expired: true });
+  } else if (step && !step.expired && !paying && !waitingItems) {
     if (step.tip && tipAuthorizationRequired(step.method) && !s.tipsEnabled) {
       setStep({ ...step, expired: true });
     } else if (step.offline) {
@@ -424,7 +430,9 @@ export function usePayments(d: PaymentDeps) {
       setStep({ ...step, expired: true });
     }
   }
-  const paymentWarning = step?.expired && d.queue?.shared && t && sameSale(step.ticket, t, d) &&
+  const paymentWarning = step?.currencyChanged
+    ? tr('Para birimi değişti. Tutarı kontrol edip ödeme ekranını yeniden açın.', 'Currency changed. Check the amount and reopen payment.')
+    : step?.expired && d.queue?.shared && t && sameSale(step.ticket, t, d) &&
     amountsOf(t).remaining < amountsOf(step.ticket).remaining
     ? 'Adisyon değişti. Başka kasada ödeme alınmış olabilir. Tekrar para almayın. Ödeme geçmişini kontrol edin.'
     : CHECK_PAYMENT;
@@ -551,8 +559,11 @@ export function usePayments(d: PaymentDeps) {
       const hubCash = method.kind === 'CASH' && !!dd.queue?.hubCash;
       const viaQueue = (!!dd.queue?.active || hubCash || recordCard) && !!dd.runPay;
       const checkRate = () => {
+        if (method.kind === 'CASH' && dd.currency !== ref.current.currency) {
+          throw new ApiError(409, CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
+        }
         const f = extra.foreign;
-        if (f && (method.kind !== 'CASH' || viaQueue || extra.tendered !== undefined || dd.currency !== ref.current.currency ||
+        if (f && (method.kind !== 'CASH' || viaQueue || extra.tendered !== undefined ||
             !onlineRates(ref.current)?.some(r => r.code === f.code && r.rate === f.rate))) {
           throw new ApiError(409, CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
         }
@@ -643,7 +654,7 @@ export function usePayments(d: PaymentDeps) {
               ? { ...prev, reviewedNote: undefined, requireNote: true } : prev);
           } else {
             setStep(prev => prev ? { ...prev, requireNote: true } : {
-              ...intent, method, ticket: cur, tip: extra.tip ?? 0, remaining: amountsOf(cur).remaining, requireNote: true,
+              ...intent, method, ticket: cur, baseCurrency: dd.currency, tip: extra.tip ?? 0, remaining: amountsOf(cur).remaining, requireNote: true,
             });
           }
           dd.notify({ severity: 'warning', text: err.message });
@@ -710,7 +721,7 @@ export function usePayments(d: PaymentDeps) {
       if (ref.current.queue?.active) {
         if (!offlineOk(m)) return ref.current.notify({ severity: 'warning', text: m.kind === 'CASH' && ref.current.queue.cashBlock ? ref.current.queue.cashBlock : `İnternet gerekli: ${m.name} ile ödeme bağlantı gelince alınır. Çevrimdışıyken yalnız nakit alınır.` });
         if (intent.mode === 'ITEMS' || intent.mode === 'SPLIT') return ref.current.notify({ severity: 'warning', text: 'İnternet gerekli: kalem ve kişi bölme bağlantı gelince yapılır. Çevrimdışıyken tutarla nakit alınır.' });
-        return setStep({ ticket: opened, method: m, amount: intent.amount, mode: 'AMOUNT', remaining: amounts.remaining, tip, offline: true, matchLater: m.kind !== 'CASH' });
+        return setStep({ ticket: opened, baseCurrency: ref.current.currency, method: m, amount: intent.amount, mode: 'AMOUNT', remaining: amounts.remaining, tip, offline: true, matchLater: m.kind !== 'CASH' });
       }
       if (SPECIAL_KINDS.has(m.kind)) {
         const ticket = ref.current.server;
@@ -721,9 +732,9 @@ export function usePayments(d: PaymentDeps) {
         if (m.kind === 'LOYALTY') return setSpecial({ kind: 'loyalty', ticket, method: m, intent });
         return;
       }
-      const base = { method: m, amount: intent.amount, mode: intent.mode, lines: intent.lines, splitLabel: intent.splitLabel, remaining: amounts.remaining, tip };
+      const base = { method: m, baseCurrency: ref.current.currency, amount: intent.amount, mode: intent.mode, lines: intent.lines, splitLabel: intent.splitLabel, remaining: amounts.remaining, tip };
       const proceed = () => {
-        if (!paymentScopeValid(opened, m, ref.current)) {
+        if ((m.kind === 'CASH' && base.baseCurrency !== ref.current.currency) || !paymentScopeValid(opened, m, ref.current)) {
           ref.current.notify({ severity: 'warning', text: CHECK_PAYMENT });
           return;
         }
@@ -842,7 +853,7 @@ export function usePayments(d: PaymentDeps) {
     const dd = ref.current;
     if (!step || !dd.server || !canResumeCash(step, dd)) return;
     const remaining = amountsOf(dd.server).remaining;
-    setStep({ method: step.method, ticket: dd.server, amount: remaining, remaining, mode: 'AMOUNT', tip: 0 });
+    setStep({ method: step.method, baseCurrency: dd.currency, ticket: dd.server, amount: remaining, remaining, mode: 'AMOUNT', tip: 0 });
   };
 
   /** Çekilmiş tutarla yeni kayıt penceresi açar; karttan para çekmez. */
@@ -864,7 +875,7 @@ export function usePayments(d: PaymentDeps) {
           (!step.recordedOffline && !ref.current.queue.active))) {
         throw new ApiError(409, checkCardOf(step.method), 'POS_CARD_ROUTE_CHANGED');
       }
-      if (step.expired || (r.tip && tipAuthorizationRequired(step.method) && !paySettings(ref.current.settings).tipsEnabled) ||
+      if (step.expired || currencyChanged(step, ref.current) || (r.tip && tipAuthorizationRequired(step.method) && !paySettings(ref.current.settings).tipsEnabled) ||
           !paymentScopeValid(step.ticket, step.method, ref.current)) {
         throw new ApiError(409, step.matchLater || isExternalCard(step.method) ? checkCardOf(step.method) : CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
       }
