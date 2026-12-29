@@ -16,6 +16,8 @@ export function Tracking({ receipt, api, session, reset }: { receipt: Receipt; a
   const [current, set] = useState(receipt);
   // Durum yanıtında gelmez; siparişin yanıtından okunur.
   const { orderNumber, loyalty } = receipt;
+  // İptal veya birleşme sonrası ilk siparişin tutarı artık yönlendirme için kullanılamaz.
+  const ended = current.status === 'CLOSED' || current.status === 'REJECTED';
   const [offline, warn] = useState(false);
   useEffect(() => {
     if (!receipt.id || ['SERVED', 'CLOSED', 'REJECTED'].includes(current.status)) return;
@@ -42,11 +44,13 @@ export function Tracking({ receipt, api, session, reset }: { receipt: Receipt; a
     {orderNumber && orderNumber !== current.number && <p>Adisyon no · {orderNumber}</p>}
     <strong>{stages[current.status]}</strong>
     {offline && 'Durum güncellenemedi. Yeniden deneniyor.'}
-    {reset && <>{!!loyalty?.amount && <p>Puanla ödenen · {fmtMoney(loyalty.amount)}</p>}
+    {reset && !ended && <>
+      {!!loyalty?.amount && <p>Puanla ödenen · {fmtMoney(loyalty.amount)}</p>}
       {!!loyalty?.amount && loyalty.remaining > 0 && <p><strong>Kasada ödenecek · {fmtMoney(loyalty.remaining)}</strong></p>}
       <p>Numaranızı ekrandan takip edin.{loyalty?.paid || (loyalty?.amount && !loyalty.remaining) ? '' : ' Ödemeyi kasada yapabilirsiniz.'}</p>
       {loyalty?.paid && <p>Ödemeniz tamamlandı, kasaya gitmeniz gerekmez.</p>}
-      <button className="go" onClick={reset}>Yeni sipariş</button></>}
+    </>}
+    {reset && <button className="go" onClick={reset}>Yeni sipariş</button>}
   </section>;
 }
 
