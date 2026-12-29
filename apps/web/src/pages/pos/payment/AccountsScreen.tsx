@@ -214,6 +214,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
 
   const [branchWarning, setBranchWarning] = useState('');
   const branch = useRef<string | undefined>(undefined);
+  const drawer = useRef<string | null | undefined>(undefined);
   const load = useCallback(async (reason?: string) => {
     let checking = false;
     const request = ++generation.current;
@@ -242,6 +243,14 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
       setAcc(a);
       setEntries(listOf<Entry>(r, 'entries', 'movements'));
       branch.current = r.branchId;
+      // Yanıt gecikirken kasa kapanmış olabilir. Aynı istek numarasını
+      // koru ama önceki kasanın tutarını, indirimini ve notunu taşıma.
+      const session = r.acceptsSessionId ? r.drawerSessionId ?? null : null;
+      const changed = drawer.current !== undefined && drawer.current !== session;
+      if (changed) {
+        resetForm();
+        setMethod('CASH');
+      }
       const id = pendingCollection(account.id, branch.current);
       checking = !!id;
       if (id) {
@@ -255,7 +264,9 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
           setNotice(previousCollection(result.net, !!result.reversed));
         } else {
           setRetryId(id);
-          setError(reason || 'Kayıt bulunamadı. Aynı tahsilatı aynı işlem numarasıyla yeniden deneyebilirsiniz.');
+          setError(changed
+            ? 'Kasa oturumu değişti. Önceki tahsilat bulunamadı. Parayı tekrar almadan önce kasa hareketlerini kontrol edin.'
+            : reason || 'Kayıt bulunamadı. Aynı tahsilatı aynı işlem numarasıyla yeniden deneyebilirsiniz.');
         }
       }
       checking = false;
@@ -265,6 +276,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
         if (open.totals.balance !== a.balance || !Array.isArray(open.items)) throw new CollectionChanged();
         setSheet(open);
       }
+      drawer.current = session;
       setFlags({ ...r, revision });
     } catch (err) {
       if (generation.current !== request) return;
@@ -324,7 +336,7 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
     } catch (err) {
       if (!active()) return;
       const code = errorCode(err);
-      if (err instanceof CollectionChanged || code === 'ACCOUNT_BALANCE_CHANGED' || code === 'ACCOUNT_TICKET_CHANGED' || code === 'ACCOUNT_TICKET_SETTLED') resetForm();
+      if (err instanceof CollectionChanged || code === 'POS_DRAWER_SESSION_CHANGED' || code === 'ACCOUNT_BALANCE_CHANGED' || code === 'ACCOUNT_TICKET_CHANGED' || code === 'ACCOUNT_TICKET_SETTLED') resetForm();
       const reason = collectionRejected(err) || err instanceof CollectionChanged ? err.message : undefined;
       setError(reason || (flags.acceptsRequestId ? unknownCollection : payErrorText(err)));
       // Yeniden okunduğunda seçilen borç kapanmış olabilir. Tutarı başka satıra taşıma.
