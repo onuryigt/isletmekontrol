@@ -927,7 +927,7 @@ export class OfflineRuntime {
 
   // Yalnız bu işletmenin aynı terminaline ait şube kurallarını geri yükle.
   // Kişisel yetkiler hiçbir zaman bu kayda girmez.
-  async restorePricing() {
+  async restorePricing(terminalCurrency?: string) {
     const owner = this.hubOwner;
     if (!owner) return;
     const cached = await this.snapshots.load(`pricing:${owner}`);
@@ -935,7 +935,8 @@ export class OfflineRuntime {
     const now = Date.now();
     if (!Number.isFinite(cached.fetchedAt) || !Number.isFinite(cached.expiresAt) || cached.fetchedAt > now || cached.expiresAt <= now ||
         (this.pricing?.fetchedAt ?? 0) >= cached.fetchedAt) return;
-    this.notePricing(cached);
+    // Eski kayıtta eksik olan yalnız birimi tamamla, geçerlilik süresini yenileme.
+    this.notePricing({ ...cached, currency: cached.currency ?? terminalCurrency });
   }
 
   notePricing(next: PriceRules | null, fromServer = false) {
@@ -943,10 +944,11 @@ export class OfflineRuntime {
     if (next) {
       const { serviceChargeType, serviceChargeValue, serviceChargeOrderTypes, serviceChargeAuto } = next.policy;
       const fetchedAt = next.fetchedAt ?? Date.now();
+      const previous = this.pricing;
       this.pricing = { offline: this.offline, policy: { serviceChargeType, serviceChargeValue, serviceChargeOrderTypes, serviceChargeAuto },
-        autoPromotions: next.autoPromotions, fetchedAt,
+        currency: next.currency, autoPromotions: next.autoPromotions, fetchedAt,
         expiresAt: Math.min(next.expiresAt ?? Infinity, fetchedAt + this.policy.maxMinutes * 60_000) };
-      if (fromServer) trackPriceLifetime(this.pricing);
+      if (fromServer) trackPriceLifetime(this.pricing, previous);
     } else this.pricing = null;
     if (fromServer && this.hubOwner) void this.snapshots.save(`pricing:${this.hubOwner}`, this.pricing);
     this.menuCache = null;
