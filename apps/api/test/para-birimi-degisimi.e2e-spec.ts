@@ -83,7 +83,7 @@ describe('para kaydından sonra para birimi', () => {
       await k.db.query("INSERT INTO branches(id,account_id,business_id,name,updated_at) VALUES($1,$2,$3,'Sayım',now())", [branch, k.A.accountId, k.A.businessId]);
       await k.db.query("INSERT INTO count_templates(id,account_id,business_id,name,updated_at) VALUES($1,$2,$3,'Kasa',now())", [id, k.A.accountId, k.A.businessId]);
       await k.db.query("INSERT INTO count_template_items(id,account_id,template_id,kind,name,updated_at) VALUES($1,$2,$1,'CASH','Nakit',now())", [id, k.A.accountId]);
-      await k.db.query("INSERT INTO count_sessions(id,account_id,business_id,branch_id,template_id,template_name,business_date,counted_by_id,counted_by_name) VALUES($1,$2,$3,$4,$1,'Kasa',now(),$1,'Deneme')", [id, k.A.accountId, k.A.businessId, branch]);
+      await k.db.query("INSERT INTO count_sessions(id,account_id,business_id,branch_id,template_id,template_name,business_date,counted_by_id,counted_by_name) SELECT $1,$2,$3,$4,$1,'Kasa',now(),id,'Deneme' FROM memberships WHERE account_id = $2 LIMIT 1", [id, k.A.accountId, k.A.businessId, branch]);
       await k.db.query("INSERT INTO count_entries(id,account_id,session_id,item_id,kind,name,expectation,counted_amount) VALUES($1,$2,$1,$1,'CASH','Nakit','NONE',9000)", [id, k.A.accountId]);
     }],
     ['ödenen prim', async (id: string) => {
