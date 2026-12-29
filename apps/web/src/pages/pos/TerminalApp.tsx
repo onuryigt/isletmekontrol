@@ -27,7 +27,6 @@ import { useTerminalOps } from './opsHooks';
 import { useIdleHold, useIdleLock, useTerminalMenus } from './hooks';
 import { ConnectionIndicator } from './ConnectionIndicator';
 import { withLocalTickets } from './offline/localFloor';
-import { withHubTickets } from './offline/hub/adapt';
 import { readOpenTickets, watchOpenTickets } from './openTickets';
 import { useOffline } from './offline/OfflineContext';
 import { offlinePolicyOf } from './offline/runtime';
@@ -228,7 +227,7 @@ export function TerminalApp({
   const stored = permission?.owner === owner ? permission.access : 'denied';
   const access = stored === 'all' && opsState.ops?.can.viewAllTickets === false ? 'own' : stored;
   const floorView = useMemo(() => {
-    const merged = withHubTickets(withLocalTickets(floor.floor, off.entries), off.hub.tickets);
+    const merged = withLocalTickets(floor.floor, off.entries, off.hub.tickets);
     // Bağlantı kesildiği anda ekrandaki planı da süz, sonraki yoklamayı bekleme.
     const cached = !online || !!floor.cached;
     if (!merged || (!cached && !off.entries.length && !off.hub.tickets.length)) return merged;
