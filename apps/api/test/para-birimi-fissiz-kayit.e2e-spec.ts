@@ -78,6 +78,12 @@ describe('fişsiz kayıtlarda beklenen para birimi', () => {
     expect((await who().get('/pos/ops/' + id).expect(200)).body).toMatchObject({ applied: false, closed: true });
     expect((await k.db.query("SELECT count(*)::int AS n FROM audit_logs WHERE account_id = $1 AND action = 'pos.op_closed' AND entity_id = $2", [k.A.accountId, id])).rows[0].n).toBe(1);
 
+    // Bekleyen kayıt cihazda süresiz durur: günlük eskiyip silinse de kapatılan kimlik kapalı kalır.
+    await k.db.query("DELETE FROM audit_logs WHERE account_id = $1 AND action = 'pos.op_closed'", [k.A.accountId]);
+    expect((await send(id).expect(409)).body.code).toBe('POS_OPERATION_CLOSED');
+    expect((await who().get('/pos/ops/' + id).expect(200)).body).toMatchObject({ applied: false, closed: true });
+    expect(await counts()).toEqual(before);
+
     const written = randomUUID();
     const done = (await send(written).expect(200)).body;
     const res = (await close(written)).body;

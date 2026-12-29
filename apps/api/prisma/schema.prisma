@@ -11692,6 +11692,16 @@ model PosBranchFavorite {
   @@map("pos_branch_favorites")
 }
 
+/// Kaydedilmeden kapatılan kasa işlemi: aynı kimlik sonradan yazılamaz, satır silinmez.
+model PosClosedOperation {
+  accountId  String   @map("account_id") @db.Uuid
+  clientOpId String   @map("client_op_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@id([accountId, clientOpId])
+  @@map("pos_closed_operations")
+}
+
 model PosDrawerSession {
   id           String @id @default(uuid()) @db.Uuid
   accountId    String @map("account_id") @db.Uuid

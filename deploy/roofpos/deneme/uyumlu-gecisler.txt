@@ -113,3 +113,5 @@
 20270301281900_duyuru_bandi 2bc1291496bc17e3d197a19df2f95f413708582e5e70982e9148daa63aaa6d84
 # Yeni tablo; eski sürüm okumaz ve yazmaz.
 20270301282000_sube_favorileri 569281140ae482d5651de8c0320b4a5916a8d3c650709bc6581f89ea67026489
+# Yeni tablo; eski sürüm okumaz ve yazmaz.
+20270301282100_kapatilan_islemler 4ee9c44647a836fd7d31a8a9e34344d548c3166bf0eb6c41f3f8cc53c69fde69

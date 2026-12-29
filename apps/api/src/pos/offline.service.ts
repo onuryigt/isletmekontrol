@@ -802,6 +802,7 @@ export class PosOfflineService {
       await lockOperation(tx, ctx.accountId, id);
       const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: id } }, select: { id: true } });
       if (seen || (await operationClosed(tx, ctx.accountId, id))) return;
+      await tx.posClosedOperation.create({ data: { accountId: ctx.accountId, clientOpId: id } });
       await audit(tx, { accountId: ctx.accountId, userId: ctx.userId || null }, { action: OP_CLOSED, entityType: 'PosOperation', entityId: id, meta: { terminal: ctx.terminalName, staff: ctx.staffName } });
     });
     return this.opStatus(ctx, clientOpId);
