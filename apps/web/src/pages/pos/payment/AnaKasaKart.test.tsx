@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { createPosDb } from '../offline/idb';
 import { HubLink } from '../offline/hub/link';
+import type { StateBroadcast } from '../offline/hub/protocol';
 import { HUB_KEYS } from '../offline/hub/channel';
 import { PrintReviews } from '../offline/printReview';
 import { ITEM_TOST, pkg } from '../offlineTestKit';
@@ -646,7 +647,16 @@ it.each([
     // Sanal aktarım da son yayını tekrar tekrar canlı göstermesin.
     localStorage.removeItem(HUB_KEYS.state);
     // Son yayında bu hesabın işlemi varsa, ana kasaya ulaşmadan çekim başlatma.
-    if (pending) scene.client.mirror.hub!.unsettled = [{ ticketId: id, opId: crypto.randomUUID() }];
+    if (pending) {
+      // Belleği doğrudan değiştirmek yerine son yayını ikinci kasaya gerçekten ulaştır.
+      const previous: StateBroadcast = JSON.parse(localStorage.getItem(HUB_KEYS.relayState)!);
+      const unsettled = [{ ticketId: id, opId: crypto.randomUUID() }];
+      const latest = { ...previous, version: previous.version + 1, hub: { ...previous.hub, unsettled } };
+      localStorage.setItem(HUB_KEYS.relayState, JSON.stringify(latest));
+      await waitFor(() => expect(scene.client.mirror.hub?.unsettled).toEqual(unsettled), UZUN);
+      // Önceki tam yayın gecikmeli gelse de bu işlem hâlâ bekliyor.
+      localStorage.setItem(HUB_KEYS.relayState, JSON.stringify(previous));
+    }
     s.srv.net.down = false;
     s.ileri(120_000);
     await waitFor(() => expect(scene.client.snapshot().directCard).toBe(true), UZUN);
