@@ -40,6 +40,8 @@ import { accountLanguage } from '../i18n/language';
 const DAY = 86_400_000;
 const badItem = (): never => { throw new BadRequestException('Satış ekranı ürünü bulunamadı.'); };
 const RATE_WINDOW_DAYS = 14;
+/** Uygulama raporu iki yıla kadar açılır; yanıttaki `maxDays` bunu bildirir. */
+const APP_REPORT_MAX_DAYS = 731;
 /** Üye başına haftalık en çok otomatik bildirim (sıklık sınırı). */
 export const AUTO_WEEKLY_CAP = 2;
 const AUTO_KINDS = ['BIRTHDAY', 'INACTIVE', 'EXPIRING', 'WELCOME'] as const;
@@ -683,12 +685,12 @@ export class MobileExtrasService {
 
   /** Raporun dönemi: verilen günler (bitiş dahil) ya da bugün dahil son `days` gün. */
   private span(q: ReportQueryDto, tz: string, now: Date) {
-    if (q.from || q.to) return reportPeriod(q.from, q.to, tz, now);
+    if (q.from || q.to) return reportPeriod(q.from, q.to, tz, now, APP_REPORT_MAX_DAYS);
     const to = localClock(now, tz).day;
     return reportPeriod(addDays(to, 1 - (q.days ?? 30)), to, tz, now);
   }
 
-  /** Uygulama raporu: dönem, aynı uzunluktaki önceki dönem, günlük seyir ve gün/hafta/ay grupları. Tanımlar: mobile-reports.ts. */
+  /** Uygulama raporu: dönem, aynı uzunluktaki önceki dönem, günlük seyir ve gün/hafta/ay/yıl grupları. Tanımlar: mobile-reports.ts. */
   reports(access: Access, q: ReportQueryDto, now = new Date()) {
     const { businessId } = q;
     return this.db.run(access, async (tx) => {
@@ -710,7 +712,7 @@ export class MobileExtrasService {
       const titles = new Map((await tx.mobileContent.findMany({ where: { id: { in: top.map((t) => t.contentId) } }, select: { id: true, title: true, kind: true } })).map((c) => [c.id, c]));
       const devices = await tx.mobilePushSubscription.count({ where: { businessId, disabledAt: null } });
       return {
-        days, from: p.firstDay, to: end, fromDay: p.fromDay, toDay: p.toDay, customRange: true, current, previous, devices,
+        days, from: p.firstDay, to: end, fromDay: p.fromDay, toDay: p.toDay, customRange: true, maxDays: APP_REPORT_MAX_DAYS, current, previous, devices,
         daily: daily.map(({ stars: _stars, ...d }) => d),
         ...(q.group ? { group: q.group, groups: await groupFigures(tx, businessId, daily, q.group) } : {}),
         payments: await paymentSummary(tx, businessId, tz, p.fromDay, p.toDay),
@@ -720,7 +722,7 @@ export class MobileExtrasService {
     }, { snapshot: true, timeoutMs: 30_000 });
   }
 
-  /** Raporun gün, hafta ya da ay satırları ve dönem toplamı dosyada. */
+  /** Raporun gün, hafta, ay ya da yıl satırları ve dönem toplamı dosyada. */
   async exportReports(access: Access, q: ReportExportQueryDto, lang: Lang = 'tr', now = new Date()): Promise<ExportFile> {
     const { format, ...rest } = q;
     const group = q.group ?? 'day';

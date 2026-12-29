@@ -54,7 +54,7 @@ export interface ReportPeriod {
   lastDay: Date;
 }
 
-export function reportPeriod(from: string | undefined, to: string | undefined, timeZone = 'Europe/Istanbul', now = new Date()): ReportPeriod {
+export function reportPeriod(from: string | undefined, to: string | undefined, timeZone = 'Europe/Istanbul', now = new Date(), maxDays = MAX_REPORT_DAYS): ReportPeriod {
   if (!isValidTimeZone(timeZone)) throw new BadRequestException('Saat dilimi geçersiz.');
   const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
   const today = parseDay(todayStr)!;
@@ -62,8 +62,8 @@ export function reportPeriod(from: string | undefined, to: string | undefined, t
   const firstDay = from ? parseDay(from) : lastDay ? new Date(lastDay.getTime() - 29 * DAY) : null;
   if (!firstDay || !lastDay) throw new BadRequestException('Tarih geçersiz (YYYY-AA-GG).');
   if (lastDay < firstDay) throw new BadRequestException('Bitiş günü başlangıçtan önce olamaz.');
-  if ((lastDay.getTime() - firstDay.getTime()) / DAY + 1 > MAX_REPORT_DAYS) {
-    throw new BadRequestException(tmsg('Rapor aralığı en fazla {max} gün olabilir.', { max: MAX_REPORT_DAYS }));
+  if ((lastDay.getTime() - firstDay.getTime()) / DAY + 1 > maxDays) {
+    throw new BadRequestException(tmsg('Rapor aralığı en fazla {max} gün olabilir.', { max: maxDays }));
   }
   return {
     fromDay: firstDay.toISOString().slice(0, 10),

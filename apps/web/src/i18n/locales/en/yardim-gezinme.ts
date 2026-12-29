@@ -281,6 +281,8 @@ const dict: Dictionary = {
   'Silinmiş kategori': 'Deleted category',
   'Sitenize, sosyal medya hesabınıza ya da harita kaydınıza ekleyin.': 'Add it to your website, social media or map listing.',
   'Sola ve sağa': 'Left and right',
+  'Son 12 ay': 'Last 12 months',
+  'Son 24 ay': 'Last 24 months',
   'Son işlem, önce yeni': 'Latest activity, newest first',
   'Son rezervasyon kapanıştan bu kadar önce başlar.': 'The last reservation starts this long before closing.',
   'Sonraki belge': 'Next document',
@@ -337,6 +339,7 @@ const dict: Dictionary = {
   'Yeni sınırların programı bozup bozmayacağını görmek için önce yalnız izleyebilirsiniz.': 'You can watch first to see whether the new limits would break the program.',
   'Yeni|görüş': 'New',
   'Yıldız, ürünü yalnız bu şubenin satış ekranında Favoriler sekmesine koyar ya da oradan çıkarır.': 'The star adds or removes the item in the Favourites tab of this branch\'s sales screen only.',
+  'Yıllık seyir': 'Yearly trend',
   'Yorum bu öneri için bir kez kredi harcar.': 'The comment uses credits once for this advice.',
   'Yukarı ve aşağı': 'Up and down',
 };

@@ -60,6 +60,31 @@ describe('uygulama raporu', () => {
     await waitFor(() => expect(download).toHaveBeenCalledWith('/mobile-admin/reports/export?businessId=b1&from=2027-03-01&to=2027-03-30&group=week&format=xlsx', expect.any(String)));
   });
 
+  it('iki yılı bildiren sunucuda uzun hazır aralıklar ve yıl görünümü çıkar', async () => {
+    const wide = { ...fresh, maxDays: 731, toDay: '2027-03-30' };
+    get.mockImplementation((p: string) => Promise.resolve(p.includes('group=') ? { ...wide, groups: [
+      { ...figures, key: '2025', from: '2025-03-31', to: '2025-12-31', ratingAvg: null }, { ...figures, key: '2026', from: '2026-01-01', to: '2026-12-31', ratingAvg: null },
+    ] } : wide));
+    mount(<ReportsTab businessId="b1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Yıl' }));
+    const table = within(await screen.findByRole('table', { name: 'Yıllık seyir' }));
+    // Tam yıl adıyla, dönemin kenarında kalan yıl gün aralığıyla yazılır.
+    expect(table.getByRole('cell', { name: '2026' })).toBeInTheDocument();
+    expect(table.queryByRole('cell', { name: '2025' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Tarih aralığı/ }));
+    expect(await screen.findByText('Son 24 ay')).toBeInTheDocument();
+    expect(screen.getByText('Son 12 ay')).toBeInTheDocument();
+  });
+
+  it('sınırı bildirmeyen sunucuda yıl ve 24 ay seçeneği çıkmaz', async () => {
+    get.mockResolvedValue(fresh);
+    mount(<ReportsTab businessId="b1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Tarih aralığı/ }));
+    expect(await screen.findByText('Son 12 ay')).toBeInTheDocument();
+    expect(screen.queryByText('Son 24 ay')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Yıl', hidden: true })).toBeNull();
+  });
+
   it('eski sunucuda yalnız gün düğmeleri vardır; tarih, dağılım ve dosya gösterilmez', async () => {
     get.mockResolvedValue(old);
     mount(<ReportsTab businessId="b1" />);
