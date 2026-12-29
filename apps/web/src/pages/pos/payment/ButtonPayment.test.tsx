@@ -919,6 +919,25 @@ it.each(['vazgeç', 'adisyon değişti', 'bağlantı kesildi'])('servis sebebi s
   expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
 });
 
+it('hatalı servis yanıtı sonrasında elle ve F8 ile tahsilat durur, doğrulanmış sürümde açılır', async () => {
+  const { run, update, runPay } = await beforePayment({ type: 'SERVICE_CHARGE', action: 'APPLY' });
+  const wrong = { ...withService, version: 6, total: 5800, serviceChargeTotal: 800,
+    serviceCharge: { ...withService.serviceCharge!, amount: 800 } };
+  const accept = await screen.findByRole('button', { name: 'Devam et' });
+  run.mockResolvedValue(wrong);
+  await act(async () => { fireEvent.click(accept); });
+  update({ server: wrong });
+  const cash = await screen.findByRole('button', { name: /Nakit/ });
+  expect(cash).toBeDisabled();
+  fireEvent.click(cash);
+  fireEvent.keyDown(window, { key: 'F8' });
+  expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+  expect(runPay).not.toHaveBeenCalled();
+  update({ server: { ...withService, version: 7 } });
+  fireEvent.click(await screen.findByRole('button', { name: /Nakit/ }));
+  expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '55,00');
+});
+
 it.each(['yanlış ücret', 'yanlış toplam', 'ödenen değişti', 'kaldırma', 'ekranda kaldı', 'teslimat'] as const)(
   'servis komutunda tutarlı görünen hatalı bakiye tahsilata geçmez (%s)', async scenario => {
     const remove = scenario === 'kaldırma' || scenario === 'ekranda kaldı';

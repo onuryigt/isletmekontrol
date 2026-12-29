@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { Ticket } from '../../../lib/pos';
-import { discountServiceMatches } from './discountService';
+import { discountServiceMatches, inconsistentService } from './discountService';
 
 function perGuest(count: number, paidTotal = 0): Ticket {
   const amount = count * 1250;
@@ -25,4 +25,12 @@ it('yüzdeyi kuruşa yuvarlar, tarife ile servis toplamı uyuşmalıdır', () =>
   expect(discountServiceMatches({ ...row, serviceChargeTotal: 100 }, 1005)).toBe(false);
   expect(discountServiceMatches({ ...row, serviceChargeRemoved: true }, 1005)).toBe(false);
   expect(discountServiceMatches({ ...row, serviceCharge: null }, 1005)).toBe(false);
+});
+
+it('servis kaldırıldıktan sonra eski toplamla tahsilat yapılamaz', () => {
+  const fixed: Ticket = { ...perGuest(2), serviceCharge: null, serviceChargeTotal: 0, serviceChargeRemoved: true,
+    subtotal: 5000, discountTotal: 500, treatTotal: 1000, promoTotal: 200, total: 3300 };
+  expect(inconsistentService(fixed)).toBe(false);
+  expect(inconsistentService({ ...fixed, total: 5800 })).toBe(true);
+  expect(inconsistentService({ ...fixed, serviceChargeTotal: 2500 })).toBe(true);
 });

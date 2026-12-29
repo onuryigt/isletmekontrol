@@ -25,3 +25,22 @@ export function serviceChangeMatches(before: Ticket, after: Ticket, remove: bool
   return !!after.serviceCharge && (after.serviceCharge.type !== 'PER_GUEST' || before.guestCount === after.guestCount) &&
     discountServiceMatches(after, net - fees) && after.total === net + after.serviceCharge.amount;
 }
+
+/** Kısayoldan çıkınca da aynı adisyon elle veya klavyeyle ödenebilir.
+ * Tarife verilmeyen eski terminalde yalnız özet tutar bulunur. */
+export function inconsistentService(ticket: Ticket): boolean {
+  const charge = ticket.serviceCharge;
+  const service = ticket.serviceChargeTotal ?? charge?.amount ?? 0;
+  if (!Number.isSafeInteger(service) || service < 0) return true;
+  if (!charge && !ticket.serviceChargeRemoved) return charge === null && service !== 0;
+  const net = ticket.total - service;
+  if (ticket.subtotal != null && net !== ticket.subtotal - (ticket.treatTotal ?? 0) -
+      (ticket.discountTotal ?? 0) - (ticket.promoTotal ?? 0)) return true;
+  if (!charge) return service !== 0;
+  if (charge.amount !== service) return true;
+  // Servis sıfırken tarife kaldırma ve eksik kişi sayısını tamamlama açık kalır.
+  if (!service) return false;
+  const fees = ticket.lines.reduce((sum, line) => line.kind === 'FEE'
+    ? sum + (line.netTotal ?? line.displayTotal ?? line.total) : sum, 0);
+  return !discountServiceMatches(ticket, net - fees);
+}
