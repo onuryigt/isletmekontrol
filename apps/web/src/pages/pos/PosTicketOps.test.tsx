@@ -6,7 +6,7 @@ import { openBasketTools, openLineTools } from './ticketPanelTestTools';
  */
 import { CacheProvider } from '@emotion/react';
 import { ThemeProvider } from '@mui/material/styles';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -1675,3 +1675,163 @@ it('salon para birimi yönetici eşiğinde ve rol sınırında da korunur', asyn
   expect.soft(approvalHint(ops, 'DISCOUNT', 6000, undefined, 'EUR')).toContain('€50,00');
   expect(approvalHint(ops, 'DISCOUNT', 3000, undefined, 'USD')).toContain('$20,00');
 });
+
+describe('İndirimde kişi ve referans', () => {
+  async function dialog(loadStaff: () => Promise<{ id: string; name: string }[]>) {
+    const { DiscountDialog } = await import('./DiscountDialog');
+    const ops = baseOps({ discounts: [
+      { id: 'a', name: 'Personel', type: 'PERCENT', value: 1000, scope: 'ANY', staffRequired: true, referenceRequired: true },
+      { id: 'b', name: 'Belge', type: 'PERCENT', value: 2000, scope: 'ANY', referenceRequired: true },
+      { id: 'c', name: 'Genel', type: 'PERCENT', value: 500, scope: 'ANY' },
+    ] });
+    const submit = vi.fn().mockResolvedValue(undefined);
+    render(<DiscountDialog title="İndirim" scope="TICKET" base={5000} ops={ops} settings={DEFAULT_SETTINGS}
+      loadStaff={loadStaff} onClose={() => {}} onSubmit={submit} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Tanımlı' }));
+    return { submit, pick: (name: RegExp) => fireEvent.click(screen.getByRole('radio', { name })),
+      apply: () => fireEvent.click(screen.getByRole('button', { name: /^İndirim uygula/ })) };
+  }
+
+  it('listeyi yalnız gerektiğinde alır, kişi ve dolu referans olmadan göndermez', async () => {
+    const load = vi.fn().mockResolvedValue([{ id: 'm5', name: 'Ece' }]);
+    const { submit, pick, apply } = await dialog(load);
+    pick(/^Genel,/);
+    expect(load).not.toHaveBeenCalled();
+    pick(/^Personel,/);
+    await screen.findByRole('option', { name: 'Ece' });
+    apply();
+    expect(submit).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole('combobox', { name: /Personel/ }), { target: { value: 'm5' } });
+    const ref = screen.getByRole('textbox', { name: /Referans/ });
+    fireEvent.change(ref, { target: { value: '   ' } });
+    fireEvent.keyDown(ref, { key: 'Enter' });
+    expect(submit).not.toHaveBeenCalled();
+    fireEvent.change(ref, { target: { value: '  K-27 ' } });
+    apply();
+    await waitFor(() => expect(submit).toHaveBeenCalledWith({ discountId: 'a', discountStaffId: 'm5', discountReference: 'K-27' }, null, null));
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('liste alınamazsa tekrar dener, tür değişiminde kişi ve referansı taşımaz', async () => {
+    const load = vi.fn().mockRejectedValueOnce(new Error('kapalı')).mockResolvedValue([{ id: 'm5', name: 'Ece' }]);
+    const { submit, pick, apply } = await dialog(load);
+    pick(/^Personel,/);
+    fireEvent.click(await screen.findByRole('button', { name: 'Tekrar dene' }));
+    await screen.findByRole('option', { name: 'Ece' });
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'm5' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /Referans/ }), { target: { value: 'eski' } });
+    pick(/^Belge,/);
+    expect(screen.getByRole('textbox', { name: /Referans/ })).toHaveValue('');
+    apply();
+    expect(submit).not.toHaveBeenCalled();
+    pick(/^Genel,/);
+    apply();
+    await waitFor(() => expect(submit).toHaveBeenCalledWith({ discountId: 'c' }, null, null));
+  });
+});
+
+it('kalem indiriminde terminalin döndürdüğü üyelik ve 60 karakterlik referans birlikte gönderilir', async () => {
+  const ops = baseOps({ discounts: [{ id: 'd1', name: 'Çalışan', type: 'PERCENT', value: 1000, scope: 'ANY',
+    staffRequired: true, referenceRequired: true }] });
+  const srv = opsServer({ ops });
+  const path = '/pos/terminal/discount-staff';
+  const api = renderPos({ ...srv.routes, ['GET ' + path]: { staff: [{ membershipId: 'm-ece', name: 'Ece' }] } });
+  await openTable1(api);
+  await openLineTools('Çay');
+  await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
+  await userEvent.click(within(await screen.findByRole('dialog', { name: 'Çay' })).getByRole('menuitem', { name: 'İndirim' }));
+  const dlg = within(await screen.findByRole('dialog', { name: 'Çay: indirim' }));
+  fireEvent.click(dlg.getByRole('tab', { name: 'Tanımlı' }));
+  expect(api.find('GET', path)).toHaveLength(0);
+  fireEvent.click(dlg.getByRole('radio', { name: /^Çalışan,/ }));
+  await dlg.findByRole('option', { name: 'Ece' });
+  fireEvent.change(dlg.getByRole('combobox', { name: /Personel/ }), { target: { value: 'm-ece' } });
+  const ref = dlg.getByRole('textbox', { name: /Referans/ });
+  expect(ref).toHaveAttribute('maxlength', '60');
+  fireEvent.change(ref, { target: { value: 'a'.repeat(61) } });
+  fireEvent.click(dlg.getByRole('button', { name: /^İndirim uygula/ }));
+  expect(srv.cmds.some(c => c.body.type === 'DISCOUNT')).toBe(false);
+  fireEvent.change(ref, { target: { value: 'a'.repeat(60) } });
+  fireEvent.click(dlg.getByRole('button', { name: /^İndirim uygula/ }));
+  await waitFor(() => expect(srv.cmds.at(-1)?.body).toMatchObject({
+    type: 'DISCOUNT', lineId: 'l-cay', discountId: 'd1', discountStaffId: 'm-ece', discountReference: 'a'.repeat(60),
+  }));
+  expect(api.find('GET', path)).toHaveLength(1);
+});
+
+it('toplu indirim geç gelen personeli yeni seçime taşımaz, tekrar dokununca iki komut göndermez', async () => {
+  const { BulkLinesDialog } = await import('./BulkLinesDialog');
+  const ticket = ticketOf({ lines: [
+    line({ id: 'a', name: 'Çay', menuItemId: ITEM_CAY, unitPrice: 1000 }),
+    line({ id: 'b', name: 'Tost', menuItemId: ITEM_TOST, unitPrice: 9000 }),
+  ] });
+  const ops = baseOps({ discounts: ['Öğle', 'Akşam'].map(name => ({
+    id: name, name, type: 'PERCENT', value: 500, scope: 'ANY', staffRequired: true, referenceRequired: true,
+  })) });
+  let finish!: (people: { id: string; name: string }[]) => void;
+  const load = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValue([{ id: 'u2', name: 'İpek' }]);
+  const submit = vi.fn().mockImplementation(() => new Promise(() => {}));
+  render(<BulkLinesDialog ticket={ticket} ops={ops} settings={DEFAULT_SETTINGS} loadStaff={load}
+    blocked={null} onClose={() => {}} submit={submit} />);
+  for (const name of [/Çay/, /Tost/]) fireEvent.click(screen.getByRole('checkbox', { name }));
+  fireEvent.click(screen.getByRole('button', { name: 'İndirim uygula' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Tanımlı' }));
+  fireEvent.click(screen.getByRole('radio', { name: /^Öğle,/ }));
+  fireEvent.click(screen.getByRole('radio', { name: /^Akşam,/ }));
+  await screen.findByRole('option', { name: 'İpek' });
+  await act(async () => { finish([{ id: 'u1', name: 'Ece' }]); });
+  expect(screen.queryByRole('option', { name: 'Ece' })).toBeNull();
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'u2' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /Referans/ }), { target: { value: ' R-1 ' } });
+  const save = screen.getByRole('button', { name: /^İndirim uygula/ });
+  fireEvent.click(save);
+  expect(save).toBeDisabled();
+  fireEvent.click(save);
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(submit.mock.calls[0][0]).toEqual({ type: 'DISCOUNT', lineIds: ['a', 'b'], discountId: 'Akşam', discountStaffId: 'u2', discountReference: 'R-1' });
+});
+
+it.each([false, true])('ürünün geç yanıtında adisyon indirimini yalnız kendi tek sürüm artışında korur (arada değişiklik %s)', async changed => {
+  const ops = baseOps({ discounts: [{ id: 'd1', name: 'Çalışan', type: 'PERCENT', value: 1000, scope: 'ANY', staffRequired: true, referenceRequired: true }] });
+  const srv = opsServer({ ops });
+  const key = 'POST /pos/tickets/tk-1/commands';
+  const apply = srv.routes[key] as (r: FakeRequest) => unknown;
+  let finish!: () => void;
+  const wait = new Promise<void>(resolve => { finish = resolve; });
+  const api = renderPos({ ...srv.routes, 'GET /pos/terminal/discount-staff': { staff: [{ membershipId: 'm-ece', name: 'Ece' }] },
+    [key]: async (req: FakeRequest) => {
+      if (req.body.type === 'ADD_ITEM') {
+        await wait;
+        if (changed) srv.tickets['tk-1'].version++;
+      }
+      return apply(req);
+    } });
+  await openTable1(api);
+  fireEvent.click(screen.getByRole('button', { name: /^Tost, ₺60,00/ }));
+  await openBasketTools();
+  fireEvent.click(screen.getByRole('button', { name: 'Adisyon işlemleri' }));
+  fireEvent.click(within(await screen.findByRole('dialog', { name: 'Adisyon işlemleri' })).getByRole('menuitem', { name: /^Adisyon indirimi/ }));
+  const dlg = within(await screen.findByRole('dialog', { name: /^Adisyon #.*: indirim/ }));
+  fireEvent.click(dlg.getByRole('tab', { name: 'Tanımlı' }));
+  fireEvent.click(dlg.getByRole('radio', { name: /^Çalışan,/ }));
+  await dlg.findByRole('option', { name: 'Ece' });
+  fireEvent.change(dlg.getByRole('combobox'), { target: { value: 'm-ece' } });
+  fireEvent.change(dlg.getByRole('textbox', { name: /Referans/ }), { target: { value: 'A-1' } });
+  const save = dlg.getByRole('button', { name: /^İndirim uygula/ });
+  expect(save).toBeDisabled();
+  expect(save).toHaveTextContent('₺3,00');
+  await act(async () => { finish(); });
+  await waitFor(() => expect(srv.cmds.some(x => x.body.type === 'ADD_ITEM')).toBe(true));
+  if (changed) {
+    await dlg.findByText(/Adisyon değişti.*yeniden/);
+    expect(save).toBeDisabled();
+  } else {
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(save).toHaveTextContent('₺9,00');
+    expect(dlg.getByRole('combobox')).toHaveValue('m-ece');
+    expect(dlg.getByRole('textbox', { name: /Referans/ })).toHaveValue('A-1');
+    fireEvent.click(save);
+    await waitFor(() => expect(srv.cmds.at(-1)?.body).toMatchObject({ type: 'DISCOUNT', discountStaffId: 'm-ece', discountReference: 'A-1' }));
+  }
+}, 30000);

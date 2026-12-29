@@ -1,3 +1,5 @@
+import { useDiscountDetails, type DiscountDetails } from '../DiscountDetails';
+import type { OpsDiscount } from '../../../lib/posTicketOps';
 import { serviceChangeMatches } from './discountService';
 import { ReasonDialog, type ReasonResult } from '../ReasonDialog';
 import { approvalHint, approvalRequest, errorCode, reasonError, percentText } from '../../../lib/posTicketOps';
@@ -23,7 +25,7 @@ import type { PaymentDeps } from './usePayments';
 export type Destination = 'TABLES' | 'PIN' | 'QUICK';
 export type ButtonReceipt = { ticket: Ticket; paymentId?: string | null; queued?: boolean };
 export type ButtonChoice = { button: PayButton; method: Method; ticket: Ticket; currency?: string; cashier?: string };
-type Question = { text: string; resolve(ok: boolean): void };
+type Question = { text: string; discount?: OpsDiscount; resolve(ok: DiscountDetails | false): void };
 type Confirmation = { requireNote: boolean; initialTendered?: number; initialNote?: string; ticket: Ticket; resolve(confirm: PayConfirm | null): void };
 
 // Sıfır tutarlı bir servis tanımı hâlâ kaldırma onayı gerektirir.
@@ -49,6 +51,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
 }) {
   const { t } = useLanguage();
   const [question, setQuestion] = useState<Question>();
+  const { fields, details, missing } = useDiscountDetails(question?.discount, deps.api.discountStaff);
   const [removal, setRemoval] = useState<{
     ticket: Ticket; amount: number; submit(reason: ReasonResult): Promise<void>; close(): void;
   }>();
@@ -97,9 +100,9 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
     let changed = false;
     let sentToTerminal = false;
     const unverified = new Error(cardWarning);
-    const ask = (text: string) => new Promise<boolean>(resolve => {
+    const ask = (text: string, discount?: OpsDiscount) => new Promise<DiscountDetails | false>(resolve => {
       cancel.current = () => resolve(false);
-      setQuestion({ text, resolve });
+      setQuestion({ text, discount, resolve });
     });
     // Komut yanıtı, güncel adisyon ekrana işlenmeden önce gelebilir.
     const waitForTicket = (next: Ticket) => new Promise<boolean>(resolve => {
@@ -128,11 +131,17 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
           throw new UserError(t('İndirim için adisyon işlemlerini kullanın.', 'Use ticket actions for this discount.'));
         }
         if (discount && (opened.discount || opened.discounts?.length)) {
-          if (ticketDiscountMatches(opened, discount) && latest.current.valid(opened)) return opened;
+          if (ticketDiscountMatches(opened, discount) && latest.current.valid(opened)) {
+            if (discount.staffRequired || discount.referenceRequired) throw new UserError(t('İndirim uygulandı. Ödeme türünü seçin.', 'Discount applied. Choose a payment method.'));
+            return opened;
+          }
           throw new UserError(t('İndirim için adisyon işlemlerini kullanın.', 'Use ticket actions for this discount.'));
         }
         if (discount && categoryTicketMatches(latest.current.deps.discountMenu, opened, discount) &&
-            latest.current.valid(opened)) return opened;
+            latest.current.valid(opened)) {
+          if (discount.staffRequired || discount.referenceRequired) throw new UserError(t('İndirim uygulandı. Ödeme türünü seçin.', 'Discount applied. Choose a payment method.'));
+          return opened;
+        }
         if (step.type === 'SERVICE_CHARGE' && step.action === 'REMOVE' && noServiceCharge(opened) &&
             !opened.needsGuestCount && latest.current.valid(opened)) return opened;
         if (step.type === 'SERVICE_CHARGE' && (!ops || ops.policy.serviceChargeType === 'NONE' || opened.needsGuestCount)) {
@@ -151,7 +160,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
           : service ? t('Servis ücretini uygula', 'Apply service charge') + ' · ' + fee : t('Servis ücretini kaldır', 'Remove service charge');
         const confirmedDiscount = discount && JSON.stringify(discount);
         const removing = step.type === 'SERVICE_CHARGE' && step.action === 'REMOVE';
-        const accepted = removing || await ask(service ? text + ' · ' + t('Kalan', 'Remaining') : text);
+        const accepted = removing ? {} : await ask(service ? text + ' · ' + t('Kalan', 'Remaining') : text, discount ?? undefined);
         if (disposed) return null;
         setQuestion(undefined);
         if (!accepted || !current() || !latest.current.valid(opened)) return null;
@@ -237,7 +246,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
           if (!result) return null;
         } else {
           result = await execute(step.type === 'DISCOUNT'
-            ? { type: 'DISCOUNT', discountId: step.discountId }
+            ? { type: 'DISCOUNT', discountId: step.discountId, ...accepted }
             : { type: 'SERVICE_CHARGE', serviceCharge: step.action });
           if (!result) return null;
         }
@@ -433,10 +442,10 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
   </Dialog>;
   return <Dialog open fullWidth maxWidth="xs" onClose={() => question.resolve(false)} aria-labelledby="button-confirm">
     <DialogTitle id="button-confirm">{button.name}</DialogTitle>
-    <DialogContent>{question.text} · {fmtMoney((deps.server?.total ?? 0) - (deps.server?.paidTotal ?? 0), currency)}</DialogContent>
+    <DialogContent>{question.text} · {fmtMoney((deps.server?.total ?? 0) - (deps.server?.paidTotal ?? 0), currency)}<div style={{ display: "grid", gap: 16, marginTop: 16 }}>{fields}</div></DialogContent>
     <DialogActions data-payment-answer="">
       <Button sx={{ minHeight: 48 }} onClick={() => question.resolve(false)}>{t('Vazgeç', 'Cancel')}</Button>
-      <Button sx={{ minHeight: 48 }} variant="contained" onClick={() => question.resolve(true)}>{t('Devam et', 'Continue')}</Button>
+      <Button sx={{ minHeight: 48 }} variant="contained" disabled={missing} onClick={() => question.resolve(details)}>{t('Devam et', 'Continue')}</Button>
     </DialogActions>
   </Dialog>;
 }
