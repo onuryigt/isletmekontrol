@@ -1,3 +1,4 @@
+import { discountServiceMatches } from './payment/discountService';
 import type { SalePackage, Ticket, TicketLine } from '../../lib/pos';
 import { discountAmount, discountPreview, type OpsDiscount } from '../../lib/posTicketOps';
 
@@ -61,7 +62,7 @@ export function categoryTicketMatches(menu: DiscountMenu | null | undefined, tic
   if (before && (original.size !== ticket.lines.length || before.paidTotal !== ticket.paidTotal)) return false;
   const index = categoryIndex(menu);
   const rates = new Map(d.categoryRates?.map(r => [r.categoryId, r.value]));
-  let gross = 0, cut = 0, treated = 0, added = false;
+  let gross = 0, cut = 0, treated = 0, fees = 0, added = false;
   for (const line of ticket.lines) {
     const amount = line.displayTotal ?? line.total;
     const reduction = line.discount?.amount ?? 0;
@@ -76,6 +77,7 @@ export function categoryTicketMatches(menu: DiscountMenu | null | undefined, tic
         added = true;
       } else if (old.discount?.amount !== line.discount?.amount || old.discount?.name !== line.discount?.name) return false;
     }
+    if (line.kind === 'FEE' && !line.treat) fees += amount - reduction;
     gross += amount;
     cut += reduction;
     if (line.treat) treated += amount;
@@ -84,7 +86,7 @@ export function categoryTicketMatches(menu: DiscountMenu | null | undefined, tic
   const service = ticket.serviceChargeTotal ?? ticket.serviceCharge?.amount ?? 0;
   return (!before || added) && (ticket.subtotal ?? gross) === gross && (ticket.discountTotal ?? cut) === cut &&
     (ticket.treatTotal ?? treated) === treated && Number.isSafeInteger(promo) && promo >= 0 && promo <= gross - treated - cut &&
-    Number.isSafeInteger(service) && service >= 0 && ticket.total === gross - treated - cut - promo + service;
+    discountServiceMatches(ticket, gross - treated - cut - promo - fees, before) && ticket.total === gross - treated - cut - promo + service;
 }
 
 export function categoryPreview(index: ReturnType<typeof categoryIndex>, lines: Row[], spread: boolean, base: number, d: OpsDiscount) {

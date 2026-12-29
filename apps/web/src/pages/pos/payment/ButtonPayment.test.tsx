@@ -479,6 +479,7 @@ it.each(['üst sınır', 'sabit'] as const)('kampanya, teslimat, servis ve kısm
   // Ürün 50 TL, kalem kampanyası 5 TL, adisyon kampanyası 3 TL.
   // 42 TL tabandan 3 TL indirim + 6 TL teslimat + 4 TL servis - 10 TL ödeme = 39 TL.
   const initial = { ...ticket, total: 5200, paidTotal: 1000, promoTotal: 800, serviceChargeTotal: 400,
+    serviceCharge: { type: 'FIXED' as const, value: 400, amount: 400, guestCountMissing: false },
     lines: [{ ...ticket.lines[0], netTotal: 4500, promo: { name: 'Gün', amount: 500 } },
       { ...ticket.lines[0], id: 'fee', kind: 'FEE', name: 'Teslimat', netTotal: 600, total: 600 }] };
   const applied = { ...discounted.discount, type: definition.type, value: definition.value,
@@ -625,6 +626,37 @@ const toast = { ...coffee, id: 'toast', name: 'Tost', menuItemId: 'toast', total
 const reducedCoffee = { ...coffee, discount: { ...discounted.discount, name: drinksCut.name, value: 5000, amount: 3000 } };
 const drinksStep = { type: 'DISCOUNT', discountId: 'meal' } as const;
 
+it.each(['adisyon', 'kategori', 'tarife değişti', 'servis kayboldu', 'ekranda farklı', 'doğru'] as const)(
+  'indirimden sonra servis ücretini net ürün tutarından doğrular (%s)', async scenario => {
+    const category = scenario === 'kategori';
+    const original = { type: 'PERCENT' as const, value: 1000, amount: 500, guestCountMissing: false };
+    const initial = { ...ticket, total: 6100, serviceCharge: original, serviceChargeTotal: 500,
+      lines: [{ ...ticket.lines[0], menuItemId: 'coffee' },
+        { ...ticket.lines[0], id: 'fee', name: 'Teslimat', kind: 'FEE', menuItemId: null, total: 600 }] };
+    const definition = category ? { ...drinksCut, categoryRates: [{ categoryId: 'drinks', value: 1000 }] } : meal;
+    const { run, update, runPay, notify } = await beforePayment(drinksStep, initial, true, false, definition, drinksMenu);
+    const accept = await screen.findByRole('button', { name: 'Devam et' });
+    const correct = { ...initial, version: 6, total: 5550, serviceCharge: { ...original, amount: 450 }, serviceChargeTotal: 450,
+      ...(category ? { lines: [{ ...initial.lines[0], discount: { ...discounted.discount, name: definition.name }, netTotal: 4500 }, initial.lines[1]] }
+        : { discount: discounted.discount }) };
+    const result = scenario === 'doğru' || scenario === 'ekranda farklı' ? correct :
+      scenario === 'servis kayboldu' ? { ...correct, total: 5100, serviceCharge: null, serviceChargeTotal: 0 } :
+      scenario === 'tarife değişti' ? { ...correct, total: 6000, serviceCharge: { ...original, value: 2000, amount: 900 }, serviceChargeTotal: 900 } :
+      { ...correct, total: 5600, serviceCharge: original, serviceChargeTotal: 500 };
+    run.mockResolvedValue(result);
+    await act(async () => { fireEvent.click(accept); });
+    update({ server: scenario === 'ekranda farklı' ? { ...correct, serviceCharge: original } : result });
+    if (scenario === 'doğru') {
+      expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '55,50');
+    } else {
+      await waitFor(() => expect(notify.mock.calls.length > 0 || screen.queryByLabelText('Alınan nakit') !== null).toBe(true));
+      expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
+      expect(notify).toHaveBeenCalled();
+    }
+    expect(runPay).not.toHaveBeenCalled();
+  },
+);
+
 it.each(['eksik', 'yanlış indirim', 'yanlış toplam', 'ekranda farklı'])('kategori indirimini doğrulamadan tahsilata geçmez (%s)', async scenario => {
   const initial = { ...ticket, total: 15000, lines: [coffee, toast] };
   const { update, run, runPay, notify } = await beforePayment(drinksStep, initial, true, false, drinksCut, drinksMenu);
@@ -647,6 +679,7 @@ it('kategori tavanı, kampanya, ikram, servis ve önceki ödemenin ardından do�
   const gift = { ...coffee, id: 'gift', treat: { reason: null, note: null, byName: 'A' }, netTotal: 0 };
   const previous = { ...toast, paidQuantity: 1, paidAmount: 9000 };
   const initial = { ...ticket, subtotal: 21000, total: 15200, paidTotal: 9000, treatTotal: 6000,
+    serviceCharge: { type: 'FIXED' as const, value: 500, amount: 500, guestCountMissing: false },
     serviceChargeTotal: 500, promoTotal: 300, lines: [coffee, previous, gift] };
   const { update, run, runPay } = await beforePayment(drinksStep, initial, true, false, capped, drinksMenu);
   const accept = await screen.findByRole('button', { name: 'Devam et' });

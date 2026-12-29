@@ -221,7 +221,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
         }
         if (discount && !(discount.categoryRates?.length
           ? categoryTicketMatches(latest.current.deps.discountMenu, result, discount, opened)
-          : ticketDiscountMatches(result, discount))) {
+          : ticketDiscountMatches(result, discount, opened))) {
           throw new UserError(t('Adisyon değişti. Önceki adımları kontrol edin.', 'Ticket changed. Review completed steps.'));
         }
         // Önceden uygulanmış indirim yukarıda komut göndermeden döner.
@@ -239,7 +239,7 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
           }
         } else if (discount) {
           const shown = latest.current.deps.server;
-          if (!shown || !ticketDiscountMatches(shown, discount) || (shown.discounts?.[0] ?? shown.discount)?.amount !== (result.discounts?.[0] ?? result.discount)?.amount) {
+          if (!shown || shown.total !== result.total || !ticketDiscountMatches(shown, discount, opened) || (shown.discounts?.[0] ?? shown.discount)?.amount !== (result.discounts?.[0] ?? result.discount)?.amount) {
             throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
           }
         }
