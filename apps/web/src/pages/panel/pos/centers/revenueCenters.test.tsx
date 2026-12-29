@@ -82,3 +82,31 @@ it('kaldırma sonucu anlatır; eski sunucuda özellik yok yazar', async () => {
   expect(await screen.findByText('Gelir merkezi bu sunucu sürümünde yok.')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Yeni gelir merkezi' })).not.toBeInTheDocument();
 });
+
+it('merkeze kişi bağlanır; yalnız değişen liste gider, kasadaki sonucu yazar', async () => {
+  const user = userEvent.setup();
+  const people = [{ id: 'm1', name: 'Ali Usta' }, { id: 'm2', name: 'Buse Garson' }];
+  const { api } = open({
+    'GET /pos-admin/revenue-centers': { limit: 30, people, centers: [{ ...bar, members: [people[0]] }] },
+    'PATCH /pos-admin/revenue-centers/c1': bar,
+  });
+  expect(await screen.findByRole('columnheader', { name: 'Kişiler' })).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Bar: düzenle' }));
+  const box = screen.getByRole('dialog');
+  expect(within(box).getByText('Ali Usta')).toBeInTheDocument();
+  expect(within(box).getByText('Bağlanan kişi kasada yalnız bu merkezin bölümlerini görür. Boş: herkes bütün bölümlerde çalışır.')).toBeInTheDocument();
+  await user.click(within(box).getByRole('combobox', { name: 'Burada çalışan kişiler' }));
+  await user.click(await screen.findByRole('option', { name: 'Buse Garson' }));
+  await user.keyboard('{Escape}');
+  await user.click(within(box).getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(api.find('PATCH', '/pos-admin/revenue-centers/c1').map((c) => c.body)).toEqual([{ memberIds: ['m1', 'm2'] }]);
+});
+
+it('eski sunucuda kişi alanı ve sütunu görünmez', async () => {
+  const user = userEvent.setup();
+  open();
+  await user.click(await screen.findByRole('button', { name: 'Bar: düzenle' }));
+  expect(within(screen.getByRole('dialog')).queryByRole('combobox')).not.toBeInTheDocument();
+  expect(screen.queryByText('Kişiler')).not.toBeInTheDocument();
+});

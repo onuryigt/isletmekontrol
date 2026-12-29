@@ -118,6 +118,7 @@ const sozluk: Record<string, string> = {
   "Aynı ödeme düğmesi adı iki kez yazılmış.": "The same payment button name is entered twice.",
   "Ödeme düğmesindeki yöntem ya da indirim kaldırılmış. Düğmeyi düzenleyin.": "The method or discount in the payment button has been removed. Edit the button.",
   "Bu kasanın ekranı eski, ayrı fiyatı gösteremiyor. Ekranı yenileyip yeniden deneyin.": "This till’s screen is out of date and cannot show the separate price. Refresh the screen and try again.",
+  "Bu bölüm size açık değil.": "This area is not open to you.",
   "Bu bölüm bu terminalde kapalı.": "This area is not available on this terminal.",
   "Bu adla bir fiyat listesi var.": "There is already a price list with this name.",
   "Bu işletmenin fiyat listelerini yönetme yetkiniz yok.": "You are not allowed to manage this business's price lists.",

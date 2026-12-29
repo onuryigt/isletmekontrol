@@ -141,3 +141,5 @@
 20270301283300_gunluk_sinir_kipi 8dea2cc1e26b6b74ffad4377e8f49afca27b90ec7be24c91ab6c73eda0c2d3af
 # Destek kodu ve görüntüleme oturumuna boş sütun eklenir; eski sürüm sınırlı kodu ve oturumu açamaz, sınırsız olanlar aynı çalışır.
 20270301283400_destek_isletme_siniri a7436d70e6db1a10cb80841f787178b5d4f3fcf9931ce195340e4029ff258dec
+# Gelir merkezine varsayılanı boş bir liste sütunu eklenir; eski sürüm okumaz, orada kişi kısıtı uygulanmaz.
+20270301283500_gelir_merkezi_kisileri 4bc205f7638b248c56e94e07c279d1602c5bf6b98d32522cb055f4d08c53aea6

@@ -649,6 +649,7 @@ export const AUDIT_ACTIONS = {
   'pos.terminal_pairing_code': 'Satış terminali için eşleme kodu alındı',
   'pos.revenue_center_created': 'Şubeye gelir merkezi eklendi',
   'pos.revenue_center_updated': 'Gelir merkezinin adı değişti',
+  'pos.revenue_center_members_updated': 'Gelir merkezinde çalışan kişiler değişti',
   'pos.revenue_center_archived': 'Gelir merkezi kaldırıldı',
   'pos.branch_item_order_set': 'Şubenin ürün sırası değişti',
   'pos.branch_item_order_cleared': 'Şubenin ürün sırası işletme sırasına döndü',

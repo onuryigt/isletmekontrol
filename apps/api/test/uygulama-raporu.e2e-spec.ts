@@ -120,7 +120,8 @@ describe('müşteri uygulaması raporu', () => {
     }
     // Aynı yılda birkaç gün gelen üye o yılda bir kez sayılır.
     const byYear = new Map<string, Set<string>>();
-    for (const x of await k.rows('SELECT member_id, day::text AS day FROM mobile_activity_days WHERE business_id = $1', k.a.businessId)) byYear.set(x.day.slice(0, 4), (byYear.get(x.day.slice(0, 4)) ?? new Set()).add(x.member_id));
+    // Etkinlik takvim gününe yazılır: gece yarısı ile iş gününün dönüşü arasında koşan denemede bugünkü satır dönemin dışındadır.
+    for (const x of await k.rows('SELECT member_id, day::text AS day FROM mobile_activity_days WHERE business_id = $1 AND day <= $2::date', k.a.businessId, TODAY)) byYear.set(x.day.slice(0, 4), (byYear.get(x.day.slice(0, 4)) ?? new Set()).add(x.member_id));
     expect(r.groups.map((g: Row) => [g.key, g.activeMembers])).toEqual(years.map((y) => [y, byYear.get(y)?.size ?? 0]));
     const csv = (await k.a.api.get('/mobile-admin/reports/export').query({ ...k.q, ...q, format: 'csv' }).set('Accept-Language', 'tr').expect(200)).text.trim().split('\r\n');
     expect(csv).toHaveLength(years.length + 2);

@@ -55,6 +55,7 @@ import type { PosSettingsValues } from './settings';
 import { applyPromotion, removePromotion } from './promo-ops';
 import { lineShare } from './split';
 import { treatCostOf } from './treat-cost';
+import { openAreas } from './revenue-centers/person-areas';
 import { assertTicketsVisible, OWNER_FIELDS, publicTickets } from './ticket-visibility';
 import { tmsg } from '../i18n/msg';
 
@@ -1001,11 +1002,12 @@ export async function tableLock(tx: Tx, ids: (string | null | undefined)[]) {
   }
 }
 
-/** Terminalde gizli bölümün masasında yeni adisyon açılmaz, oraya adisyon ya da ürün taşınmaz, oradakiyle birleştirilmez. Seçilen bölümlerin hepsi kaldırılmışsa kural yok. */
-export async function assertAreaVisible(tx: Tx, { branchId, terminalId }: Pick<StaffCtx, 'branchId' | 'terminalId'>, areaIds: string[], areaId: string) {
-  if (!terminalId) return;
+/** Terminalde ya da kişiye kapalı bölümün masasında yeni adisyon açılmaz, oraya adisyon ya da ürün taşınmaz, oradakiyle birleştirilmez. Seçilen bölümlerin hepsi kaldırılmışsa kural yok. */
+export async function assertAreaVisible(tx: Tx, ctx: Pick<StaffCtx, 'branchId' | 'terminalId' | 'membershipId'>, terminalAreaIds: string[], areaId: string) {
+  const { branchId } = ctx;
+  const { ids: areaIds, mine } = await openAreas(tx, ctx, terminalAreaIds);
   if (!areaIds.length || areaIds.includes(areaId) || !(await tx.posArea.count({ where: { id: { in: areaIds }, branchId, archivedAt: null } }))) return;
-  throw new ForbiddenException({ statusCode: 403, code: 'POS_AREA_HIDDEN', message: tmsg('Bu bölüm bu terminalde kapalı.') });
+  throw new ForbiddenException({ statusCode: 403, code: 'POS_AREA_HIDDEN', message: mine ? tmsg('Bu bölüm size açık değil.') : tmsg('Bu bölüm bu terminalde kapalı.') });
 }
 
 async function loadTable(tx: Tx, ctx: StaffCtx, tableId: string) {
@@ -1040,7 +1042,7 @@ async function loadTarget(env: OpsEnv, id: string) {
   if (target.status !== 'OPEN') throw new ConflictException({ statusCode: 409, code: 'TICKET_CLOSED', message: tmsg('#{number} adisyonu kapanmış.', { number: target.number }) });
   const held = lockOf(target, env.now.getTime());
   if (held && held.membershipId !== env.ctx.membershipId) throw env.host.lockedError(target, held);
-  const table = target.tableId && env.settings.areaIds.length ? await env.tx.posTable.findUnique({ where: { id: target.tableId }, select: { areaId: true } }) : null;
+  const table = target.tableId ? await env.tx.posTable.findUnique({ where: { id: target.tableId }, select: { areaId: true } }) : null;
   if (table) await assertAreaVisible(env.tx, env.ctx, env.settings.areaIds, table.areaId);
   return target;
 }
