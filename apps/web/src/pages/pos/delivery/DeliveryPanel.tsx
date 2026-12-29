@@ -1,6 +1,6 @@
 import { SeenAll, SeenLine, useSeen } from './FeedbackSeen';
 import { useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Alert } from '@mui/material';
 import { errorText, ErrorAlert, Loading } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
@@ -36,12 +36,21 @@ export default function DeliveryPanel() {
   const { data: access } = useAccess();
   const off = (key: string) => { const m = sectionModule[key]; return m && !moduleOn(access, m) ? m : undefined; };
   const { units, branch, setBranchId } = usePosBranch();
-  const { accountId, user } = useSession();
+  const { accountId, user, view } = useSession();
+  const [params] = useSearchParams();
   const { section = 'siparisler' } = useParams();
   const offModule = off(section);
   if (units.query.isPending) return <Loading />;
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
   if (!branch) return <NoUnits />;
+  // Rehber ve destek görünümü seçilen şubeyi sekmeler arasında taşır.
+  const scope = new URLSearchParams();
+  if (view || params.has('sube') || params.has('rehber')) {
+    scope.set('sube', branch.id);
+    if (params.has('isletme')) scope.set('isletme', branch.businessId);
+    if (params.has('rehber')) scope.set('rehber', '1');
+  }
+  const search = scope.size ? '?' + scope : '';
   return <main className="p7 stack p7-admin">
     <header className="p7-admin__header">
       <div><p className="p7-admin__eyebrow">{translate('SATIŞ KANALLARI')}</p><h1>{translate('Paket ve QR')}</h1><p className="hint">{translate('Sipariş kanallarını, kurye operasyonlarını ve QR menüyü yönetin.')}</p></div>
@@ -51,13 +60,13 @@ export default function DeliveryPanel() {
           : <BranchPicker branches={units.branches} value={branch.id} onChange={setBranchId} />}
       </div>
     </header>
-    <nav className="p7-admin__nav" aria-label={translate('Paket ve QR yönetimi')} data-tour="c-paket-bolumler">{Object.entries(sections).filter(([key]) => !off(key)).map(([key, label]) => <Link className="link" to={panelPath + key} key={key} aria-current={section === key ? 'page' : undefined}
+    <nav className="p7-admin__nav" aria-label={translate('Paket ve QR yönetimi')} data-tour="c-paket-bolumler">{Object.entries(sections).filter(([key]) => !off(key)).map(([key, label]) => <Link className="link" to={panelPath + key + search} key={key} aria-current={section === key ? 'page' : undefined}
       ref={section === key ? showTab : undefined}>{translate(label)}</Link>)}</nav>
     {offModule ? <Alert severity="info">{translate('{modul} modülü bu hesapta kapalı.', { modul: translate(MODULE_LABEL[offModule]) })} <Link className="link" to={`${MODULES_PATH}?modul=${offModule}`}>{translate('Modüller')}</Link></Alert> :
-    <Section key={JSON.stringify([accountId, user?.id, branch.id, section])} branchId={branch.id} businessId={branch.businessId} section={section} />}
+    <Section search={search} key={JSON.stringify([accountId, user?.id, branch.id, section])} branchId={branch.id} businessId={branch.businessId} section={section} />}
   </main>;
 }
-function Section({ branchId, businessId, section }: { branchId: string; businessId?: string; section: string }) {
+function Section({ branchId, businessId, section, search }: { search: string; branchId: string; businessId?: string; section: string }) {
   const { api } = useSession();
   const { data: access } = useAccess();
   const base = '/pos/delivery/' + branchId;
@@ -75,7 +84,7 @@ function Section({ branchId, businessId, section }: { branchId: string; business
   if (section === 'mutabakat') return <Reconcile branchId={branchId} api={client} />;
   if (section === 'kuryeler') return <CourierReport api={client} />;
   if (section === 'formlar') return <FeedbackForms api={client} />;
-  if (section === 'rapor') return <Reports api={client} convert={id => api.post('/pos/complaints/' + branchId + '/from-feedback/' + id, {})}
+  if (section === 'rapor') return <Reports search={search} api={client} convert={id => api.post('/pos/complaints/' + branchId + '/from-feedback/' + id, {})}
     download={query => api.download(base + '/report/export?' + query, 'qr_raporu.xlsx')} />;
   return <>
     {error && <p role="alert">{error}</p>}
@@ -209,7 +218,8 @@ export function feedbackCsv(rows: Feedback[], timezone: string) {
     f.recommend == null ? '' : f.recommend ? translate('Evet') : translate('Hayır'), f.comment ?? '', f.complaint?.number ?? ''].map(csvCell).join(';'));
   return '\uFEFF' + [head.join(';'), ...body].join('\n');
 }
-export function Reports({ api, convert, download }: {
+export function Reports({ api, convert, download, search = '' }: {
+  search?: string;
   api: Client; convert?: (feedbackId: string) => Promise<unknown>; download?: (query: string) => Promise<{ blob: Blob; filename: string }>;
 }) {
   const [period, setPeriod] = useState<{ from: string; to: string }>();
@@ -282,7 +292,7 @@ export function Reports({ api, convert, download }: {
         {!!r.feedback?.length && <div className="row" role="group" aria-label={translate('Görüş süzgeci')}>
           {([['ALL', translate('Tümü')], ...(r.totals?.unseen === undefined ? [] : [['UNSEEN', translate('Görülmemiş ({n})', { n: r.totals.unseen })] as const]), ['NEGATIVE', translate('Olumsuz')], ['COMMENT', translate('Yorumlu')]] as const).map(([k, label]) => <button type="button" key={k} aria-pressed={show === k} onClick={() => setShow(k)}>{label}</button>)}
         </div>}
-        <div className="row"><small>{translate('Soru bazlı sonuçlar için')}</small> <a className="link" href={panelPath + 'formlar'}>{translate('Geri bildirim formları')}</a></div>
+        <div className="row"><small>{translate('Soru bazlı sonuçlar için')}</small> <a className="link" href={panelPath + 'formlar' + search}>{translate('Geri bildirim formları')}</a></div>
         {!r.feedback?.length && <p>{translate('Bu aralıkta görüş yok. Görüşler QR menüdeki “Geri bildirim ver” düğmesinden gelir.')}</p>}
         <SeenAll rows={list} asOf={source?.asOf} seen={seen} />
         {seen.message}
