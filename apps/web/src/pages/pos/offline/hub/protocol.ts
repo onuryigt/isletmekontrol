@@ -205,7 +205,7 @@ export interface CommandRequest extends HubEnvelope {
   entry: HubEntry;
 }
 
-export type HubDiscount = Pick<LineDiscount, 'type' | 'value' | 'amount' | 'maxAmount' | 'name'>;
+export type HubDiscount = Pick<LineDiscount, 'type' | 'value' | 'amount' | 'maxAmount' | 'name' | 'discountId'>;
 
 export interface HubLine {
   orderedAt?: string;

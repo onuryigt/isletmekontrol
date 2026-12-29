@@ -8,7 +8,8 @@ export function ticketDiscountMatches(ticket: Ticket, definition: OpsDiscount, b
   if (before && !sameBasket(before, ticket)) return false;
   const applied = ticket.discounts?.[0] ?? ticket.discount;
   if (!applied || !Number.isSafeInteger(applied.amount) || applied.amount <= 0) return false;
-  const matches = (d: LineDiscount) => d.name === definition.name && d.type === definition.type &&
+  const matches = (d: LineDiscount) =>
+    (d.discountId === undefined ? d.name === definition.name : d.discountId === definition.id) && d.type === definition.type &&
     d.value === definition.value && (d.maxAmount ?? null) === (definition.maxAmount ?? null) &&
     d.amount === applied.amount;
   if (!matches(applied) || (ticket.discount && !matches(ticket.discount))) return false;

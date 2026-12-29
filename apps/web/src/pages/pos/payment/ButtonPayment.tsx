@@ -127,7 +127,17 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
         const ops = latest.current.deps.ops;
         const discount = step.type === 'DISCOUNT' ? ops?.discounts.find(x => x.id === step.discountId) : null;
         if (step.type === 'DISCOUNT' && (!ops?.can.discount || !discount || discount.archived || discount.active === false ||
+            (discount.categoryRates?.length && discount.maxAmount != null && !ops.discountRateCap) ||
             discount.scope === 'LINE' || discount.noteRequired || discount.restricted)) {
+          throw new UserError(t('İndirim için adisyon işlemlerini kullanın.', 'Use ticket actions for this discount.'));
+        }
+        // Eski sunucu tanım kimliğini vermezse aynı adlı iki indirimi
+        // ayırt edemeyiz. Kısayolun sessizce ödemeye geçmesini önle.
+        const ambiguous = (ticket: Ticket) => !!discount &&
+          latest.current.deps.ops?.discounts.some(other => other.id !== discount.id && other.name === discount.name) &&
+          [ticket.discount, ...(ticket.discounts ?? []), ...ticket.lines.map(line => line.discount)]
+            .some(applied => applied?.discountId === undefined && applied?.name === discount.name);
+        if (ambiguous(opened)) {
           throw new UserError(t('İndirim için adisyon işlemlerini kullanın.', 'Use ticket actions for this discount.'));
         }
         if (discount && (opened.discount || opened.discounts?.length)) {
@@ -175,7 +185,9 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
           // Onay penceresi açıkken yetki veya tanım yenilenmiş olabilir.
           const now = latest.current.deps.ops;
           const currentDiscount = now?.discounts.find(d => d.id === step.discountId);
-          if (!now?.can.discount || !currentDiscount || JSON.stringify(currentDiscount) !== confirmedDiscount) {
+          if (!now?.can.discount || !currentDiscount ||
+              (currentDiscount.categoryRates?.length && currentDiscount.maxAmount != null && !now.discountRateCap) ||
+              JSON.stringify(currentDiscount) !== confirmedDiscount) {
             throw new UserError(t('İndirim için adisyon işlemlerini kullanın.', 'Use ticket actions for this discount.'));
           }
         }
@@ -253,9 +265,9 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
         if (step.type === 'SERVICE_CHARGE' && !serviceChangeMatches(opened, result, removing)) {
           throw new UserError(t('Adisyon değişti. Önceki adımları kontrol edin.', 'Ticket changed. Review completed steps.'));
         }
-        if (discount && !(discount.categoryRates?.length
+        if (discount && (ambiguous(result) || !(discount.categoryRates?.length
           ? categoryTicketMatches(latest.current.deps.discountMenu, result, discount, opened)
-          : ticketDiscountMatches(result, discount, opened))) {
+          : ticketDiscountMatches(result, discount, opened)))) {
           throw new UserError(t('Adisyon değişti. Önceki adımları kontrol edin.', 'Ticket changed. Review completed steps.'));
         }
         // Önceden uygulanmış indirim yukarıda komut göndermeden döner.
@@ -275,12 +287,12 @@ export function ButtonPayment({ choice, deps, valid, submit, done, cardWarning, 
         }
         if (discount?.categoryRates?.length) {
           const { server: shown, discountMenu } = latest.current.deps;
-          if (!shown || shown.total !== result.total || !categoryTicketMatches(discountMenu, shown, discount, opened)) {
+          if (!shown || ambiguous(shown) || shown.total !== result.total || !categoryTicketMatches(discountMenu, shown, discount, opened)) {
             throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
           }
         } else if (discount) {
           const shown = latest.current.deps.server;
-          if (!shown || shown.total !== result.total || !ticketDiscountMatches(shown, discount, opened) || (shown.discounts?.[0] ?? shown.discount)?.amount !== (result.discounts?.[0] ?? result.discount)?.amount) {
+          if (!shown || ambiguous(shown) || shown.total !== result.total || !ticketDiscountMatches(shown, discount, opened) || (shown.discounts?.[0] ?? shown.discount)?.amount !== (result.discounts?.[0] ?? result.discount)?.amount) {
             throw new UserError(t('Adisyon değişti.', 'Ticket changed.'));
           }
         }

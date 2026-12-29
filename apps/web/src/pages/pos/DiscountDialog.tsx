@@ -112,7 +112,7 @@ function ReasonChips({ id, label, options, value, onChange, optional }: { id: st
 
 export function DiscountDialog({
   title,
-  lines = [], menu, additional, ticketPromo, loadStaff,
+  lines = [], otherLines, menu, additional, ticketPromo, loadStaff,
   scope,
   bases,
   base,
@@ -129,6 +129,7 @@ export function DiscountDialog({
   title: string;
   loadStaff?: LoadDiscountStaff;
   lines?: import('../../lib/pos').TicketLine[];
+  otherLines?: import('../../lib/pos').TicketLine[];
   menu?: DiscountMenu | null;
   additional?: boolean;
   ticketPromo?: boolean;
@@ -155,11 +156,16 @@ export function DiscountDialog({
   const titleId = useId();
   const noteRef = useRef<HTMLInputElement>(null);
   const { language, t } = useLanguage();
-  const available = additional ? { ...ops, discounts: ops.discounts.filter(d => !d.categoryRates?.length) } : ops;
+  const available = { ...ops, discounts: ops.discounts.filter(d =>
+    !d.categoryRates?.length || (!additional && (d.maxAmount == null || ops.discountRateCap === true))) };
   const tabs = discountTabs(available, scope);
   const defined = localize(shownDiscounts(available, scope), language);
   const index = useMemo(() => categoryIndex(menu), [menu]);
-  const byCategory = (d: OpsDiscount) => categoryPreview(index, lines, scope === 'TICKET', base, d);
+  const byCategory = (d: OpsDiscount) => {
+    // Kayıtlı indirim adı ekran dilinden bağımsızdır.
+    const definition = ops.discounts.find(item => item.id === d.id) ?? d;
+    return categoryPreview(index, lines, scope === 'TICKET', base, definition, otherLines);
+  };
   const rates = ops.policy.allowedDiscountRates ?? [];
   const [tab, setTab] = useState<DiscountTab>(tabs[0]);
   const [pctText, setPercentText] = useState('');
@@ -267,11 +273,13 @@ export function DiscountDialog({
         </Typography>
 
         {serverOnly ? <Alert severity="info">{t('Menüde olmayan ürün var. İndirim tutarını sunucu hesaplayacak.', 'An item is no longer on the menu. The server will calculate the discount.')}</Alert>
-          : category?.empty ? <Alert severity="warning">{category.unknown
+          : category?.empty ? <Alert severity="warning">{category.capped
+          ? t('Bu adisyonda indirim üst sınırı doldu.', 'The discount limit for this ticket has been reached.')
+          : category.unknown
           ? t('Ürün bilgisi eksik. Menüyü yenileyin.', 'Missing product information. Refresh the menu.')
           : t('Bu indirim seçilen ürünlere uygulanamıyor.', 'This discount cannot be applied to the selected items.')}</Alert>
           : spread && category && <Alert severity="info">{t('Uygun kalemler', 'Eligible items')} · {category.count}. {t('Sonradan eklenen ürünleri kapsamaz.', 'Items added later are excluded.')}</Alert>}
-        {bases && <Alert severity="info">{picked?.type === 'AMOUNT' ? `Her kalemden ${fmtMoney(picked.value, currency)} · ${bases.length} kalem` : 'İndirim her kaleme ayrı uygulanır.'} Önceki kalem indirimlerinin ve promosyonlarının yerine geçer.</Alert>}
+        {bases && <Alert severity="info">{category && picked?.def?.maxAmount != null ? t('Üst sınır adisyonun tamamı için geçerlidir.', 'The limit applies to the entire ticket.') : picked?.type === 'AMOUNT' ? `Her kalemden ${fmtMoney(picked.value, currency)} · ${bases.length} kalem` : 'İndirim her kaleme ayrı uygulanır.'} Önceki kalem indirimlerinin ve promosyonlarının yerine geçer.</Alert>}
         {promo && promo.amount > 0 && (
           <Alert severity="info" sx={{ mb: 1.5, py: 0 }}>
             Bu kalemde otomatik promosyon var ({promo.name}, −{fmtMoney(promo.amount, currency)}). Elle indirim promosyonun yerine geçer; ikisi birlikte uygulanmaz.
@@ -402,7 +410,7 @@ export function DiscountDialog({
               {preview?.amount ? `−${fmtMoney(preview.amount, currency)}` : '—'}
               {!bases && preview?.amount && picked?.type === 'AMOUNT' && base > 0 ? ` (%${(preview.percent).toLocaleString('tr-TR', { maximumFractionDigits: 1 })})` : ''}
             </Typography>
-            {preview?.capped && picked?.def?.maxAmount != null && (
+            {preview?.capped && !preview.empty && picked?.def?.maxAmount != null && (
               <Typography variant="caption" sx={{ gridColumn: '1 / -1', color: ds.warn }} role="note">
                 Üst sınır uygulandı: {picked.def.name} en çok {fmtMoney(picked.def.maxAmount, currency)}.
               </Typography>

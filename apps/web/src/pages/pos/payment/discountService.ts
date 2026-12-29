@@ -53,6 +53,33 @@ export function serviceChangeMatches(before: Ticket, after: Ticket, remove: bool
     discountServiceMatches(after, net - fees) && after.total === net + after.serviceCharge.amount;
 }
 
+export function checkedLineAmounts(line: Ticket['lines'][number]) {
+  const amount = line.displayTotal ?? line.total;
+  const reduction = line.discount?.amount ?? 0;
+  if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(reduction) || reduction < 0 || reduction > amount) return null;
+  // Kalemin neti, adisyon geneline ait kampanya ve servis öncesidir.
+  const promoAmount = line.promo?.amount ?? 0;
+  if (!Number.isSafeInteger(promoAmount) || promoAmount < 0 || (line.treat && reduction)) return null;
+  const promo = line.treat ? 0 : Math.min(amount - reduction, promoAmount);
+  const net = line.treat ? 0 : amount - reduction - promo;
+  if (line.netTotal != null && line.netTotal !== net) return null;
+  return { amount, reduction, promo, net };
+}
+
+// Kalemlerin üzerinde görünen indirim ve kampanyalar, adisyonun
+// tamamında belirtilen tutarlardan fazla olamaz.
+function inconsistentLines(ticket: Ticket) {
+  let discounts = 0, promotions = 0;
+  for (const line of ticket.lines ?? []) {
+    if (!line.discount && !line.promo) continue;
+    const amounts = checkedLineAmounts(line);
+    if (!amounts) return true;
+    discounts += amounts.reduction;
+    promotions += amounts.promo;
+  }
+  return discounts > (ticket.discountTotal ?? 0) || promotions > (ticket.promoTotal ?? 0);
+}
+
 /** Kısayoldan çıkınca da aynı adisyon elle veya klavyeyle ödenebilir.
  * Tarife verilmeyen eski terminalde yalnız özet tutar bulunur. */
 export function inconsistentService(ticket: Ticket): boolean {
@@ -63,6 +90,7 @@ export function inconsistentService(ticket: Ticket): boolean {
   // göndermediği indirim veya kampanya tutarını sıfır varsayma.
   const fullSummary = ticket.subtotal != null && ticket.treatTotal != null &&
     ticket.discountTotal != null && ticket.promoTotal != null;
+  if (fullSummary && inconsistentLines(ticket)) return true;
   if (!charge && !ticket.serviceChargeRemoved) {
     if (charge === null && service !== 0) return true;
     if (!fullSummary) return false;
