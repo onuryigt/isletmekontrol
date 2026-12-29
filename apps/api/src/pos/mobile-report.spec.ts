@@ -69,16 +69,16 @@ describe('E11 · mobil yönetici', () => {
       posDelivery: many([{ ...ref, channel: 'GETIR', note: 'Kapıda', status: 'READY' }]),
       posTicketPayment: many([{ ...ref, name: 'Kart', amount: 120, cardLast4: '0123', status: 'SUCCESS' },
         { ...ref, name: 'Kart', amount: 110, status: 'FAILED' }, { ...ref, kind: 'STAFF_POINTS', name: 'Puan', amount: 10, status: 'SUCCESS', staffName: 'Ekip' }]),
-      sale: many([...channels.map((channel, i) => ({ id: channel, type: 'SALE', externalId: String(i), total: 200, nonRevenueTotal: 10,
+      sale: many([...channels.map((channel, i) => ({ id: channel, currency: 'TRY', type: 'SALE', externalId: String(i), total: 200, nonRevenueTotal: 10,
         items: [{ name: 'Ürün', total: 200, quantity: 2, discountTotal: 15 }] })),
-        { id: 'r', type: 'RETURN', externalId: '4:iade', total: 150, nonRevenueTotal: 0, items: [] }]),
+        { id: 'r', currency: 'TRY', type: 'RETURN', externalId: '4:iade', total: 150, nonRevenueTotal: 0, items: [] }]),
       stockMovement: many([{ sourceId: 'POS', quantity: new Prisma.Decimal(-2), unitCost: new Prisma.Decimal(40) }]),
     };
     db.posTicket.findMany.mockResolvedValueOnce([{ id: 't', tableId: 'm', number: 5, total: 1000, paidTotal: 150 }])
       .mockResolvedValueOnce([{ id: 't', lines: [{ name: 'Ürün', total: 100, quantity: 1 }, { name: 'İkinci', total: 50, quantity: 2 }] }])
       .mockResolvedValueOnce(channels.map((channel, i) => ({ id: String(i), deliveries: [{ channel }],
         promoNotes: [{ applied: true, amount: 20, name: 'Öğle' }] })));
-    const report = await mobileReport(db as unknown as Tx, 'a', 's', period, true);
+    const report = await mobileReport(db as unknown as Tx, 'a', { id: 's', currency: 'TRY' }, period, true);
     expect(report.revenue).toBe(800);
     expect(report.open[0]).toMatchObject({ ticketId: 't', name: 'Masa', unpaid: 850 });
     expect(report.losses.map(l => l.kind)).toEqual(['İptal', 'İptal', 'İkram', 'Zayi', 'İndirim']);
@@ -89,7 +89,7 @@ describe('E11 · mobil yönetici', () => {
     expect(mask('12345678')).toBeNull();
     expect(report.perReceipt).toBe(2);
     expect(report.cost?.amount).toBe(80);
-    expect(report.breakdowns['Ödeme tipleri'][0]).toEqual({ name: 'Kart', quantity: 1, total: 120, percent: 92.3 });
+    expect(report.breakdowns['Ödeme tipleri'][0]).toEqual({ name: 'Kart', quantity: 1, total: 120, percent: 92.3, currency: 'TRY' });
     expect(report.breakdowns['Kanallar'].map(g => g.name)).toEqual(['Getir', 'Yemeksepeti', 'Trendyol Yemek', 'Migros Yemek', 'POS']);
     expect(report.breakdowns['Kanallar'][4].total).toBe(40);
     expect(report.breakdowns['İptal edilenler'][1]).toMatchObject({ name: 'İkinci', total: 50, quantity: 2 });
@@ -104,7 +104,7 @@ describe('E11 · mobil yönetici', () => {
       }
     }
     expect(db.posTicketEvent.findMany.mock.calls[0][0].where).toMatchObject({ createdAt: { gte: period.from, lt: period.to }, amount: { not: null } });
-    expect((await mobileReport(db as unknown as Tx, 'a', 's', period, false)).cost).toBeNull();
+    expect((await mobileReport(db as unknown as Tx, 'a', { id: 's', currency: 'TRY' }, period, false)).cost).toBeNull();
     expect(db.stockMovement.findMany).toHaveBeenCalledTimes(1);
   });
 });
@@ -114,9 +114,9 @@ it('fiş başına ürün adedi ayrı kalem yazılan seçeneği saymaz', async ()
   const items = [{ name: 'Latte', productKey: 'latte', note: null, total: 300, quantity: 3, discountTotal: 0 },
     { name: 'Yulaf', productKey: 'sec:yulaf', note: 'Latte seçeneği', total: 30, quantity: 3, discountTotal: 0 }];
   const tx = { posTicket: none, posTable: none, posTicketEvent: none, posDelivery: none, posTicketPayment: none,
-    sale: { findMany: async () => [{ id: 's', type: 'SALE', externalId: 'f', total: 330, nonRevenueTotal: 0, items }] },
+    sale: { findMany: async () => [{ id: 's', currency: 'TRY', type: 'SALE', externalId: 'f', total: 330, nonRevenueTotal: 0, items }] },
     $queryRaw: async () => [{ ticketId: 'f', productKey: 'sec:yulaf', quantity: 3, parentName: 'Latte' }] };
-  const report = await mobileReport(tx as unknown as Tx, 'a', 's', period, false);
+  const report = await mobileReport(tx as unknown as Tx, 'a', { id: 's', currency: 'TRY' }, period, false);
   expect(report).toMatchObject({ revenue: 330, perReceipt: 3 });
   expect(report.breakdowns['Ürünler'].map(g => g.total)).toEqual([300, 30]);
 });
