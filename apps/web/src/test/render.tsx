@@ -1,6 +1,6 @@
 import { CacheProvider } from '@emotion/react';
 import { render } from '@testing-library/react';
-import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
+import { MemoryRouter, type MemoryRouterProps, useLocation, useNavigate } from 'react-router-dom';
 
 import { App, makeQueryClient } from '../App';
 import { freshEmotionCache } from './emotion';
@@ -16,7 +16,10 @@ function LocationProbe() {
   );
 }
 
-export function renderApp(path: string, opts: { routes: Record<string, Route>; token?: string; accountId?: string }) {
+/** `path` panel içi geçiş bilgisini de (`state`) taşıyabilir. */
+type Entry = NonNullable<MemoryRouterProps['initialEntries']>[number];
+
+export function renderApp(path: Entry, opts: { routes: Record<string, Route>; token?: string; accountId?: string }) {
   if (opts.token) localStorage.setItem('ik.token', opts.token);
   if (opts.accountId) localStorage.setItem('ik.account', opts.accountId);
   const api = fakeApi(opts.routes);
