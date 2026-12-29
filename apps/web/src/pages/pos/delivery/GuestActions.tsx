@@ -4,7 +4,10 @@ import { fmtMoney } from '../../../lib/format';
 import type { Client } from './types';
 import { CustomFeedback, useGuestForm } from './GuestFeedbackForm';
 
-export type Receipt = { id: string; number: string; status: string; orderNumber?: string; /** Kioskta üyenin siparişi. */ loyalty?: { amount: number; points: number; remaining: number; paid: boolean } };
+type Payment = { amount: number; points: number; remaining: number; paid: boolean };
+type OrderState = { number: string; status: string };
+type TrackingResult = OrderState & { payment?: (Payment & { refunded: number }) | null };
+export type Receipt = OrderState & { id: string; orderNumber?: string; loyalty?: Payment };
 const stages: Record<string, string> = {
   PENDING: 'Siparişiniz garson onayı bekliyor.', APPROVED: 'Siparişiniz alındı.', REJECTED: 'Sipariş kabul edilmedi.',
   QUEUED: 'Sırada', PREPARING: 'Hazırlanıyor', READY: 'Hazır', SERVED: 'Teslim edildi', CLOSED: 'Sipariş kapandı.',
@@ -13,19 +16,22 @@ const stages: Record<string, string> = {
 export function Tracking({ receipt, api, session, reset }: { receipt: Receipt; api: Client; session: string; reset?: () => void }) {
   const card = useRef<HTMLElement>(null);
   useEffect(() => { card.current?.scrollIntoView?.({ block: 'center' }); }, []);
-  const [current, set] = useState(receipt);
-  // Durum yanıtında gelmez; siparişin yanıtından okunur.
-  const { orderNumber, loyalty } = receipt;
+  const [tracked, set] = useState<TrackingResult>();
+  const current = tracked ?? receipt;
+  const { orderNumber } = receipt;
   // İptal veya birleşme sonrası ilk siparişin tutarı artık yönlendirme için kullanılamaz.
   const ended = current.status === 'CLOSED' || current.status === 'REJECTED';
   const [offline, warn] = useState(false);
+  // İlk sorgudan sonra tutar gizlenmişse ilk siparişe geri dönme.
+  const payment = offline ? undefined : tracked ? tracked.payment : receipt.loyalty;
+  const refunded = offline ? 0 : tracked?.payment?.refunded ?? 0;
   useEffect(() => {
     if (!receipt.id || ['SERVED', 'CLOSED', 'REJECTED'].includes(current.status)) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
       try {
-        const result = await api.post<Receipt>('/track', { id: receipt.id, session });
+        const result = await api.post<TrackingResult>('/track', { id: receipt.id, session });
         if (!stopped) { set(result); warn(false); }
       } catch { if (!stopped) warn(true); }
       if (!stopped) timer = setTimeout(poll, 4000);
@@ -44,11 +50,12 @@ export function Tracking({ receipt, api, session, reset }: { receipt: Receipt; a
     {orderNumber && orderNumber !== current.number && <p>Adisyon no · {orderNumber}</p>}
     <strong>{stages[current.status]}</strong>
     {offline && 'Durum güncellenemedi. Yeniden deneniyor.'}
+    {reset && refunded > 0 && <p>İade edilen · {fmtMoney(refunded)}</p>}
     {reset && !ended && <>
-      {!!loyalty?.amount && <p>Puanla ödenen · {fmtMoney(loyalty.amount)}</p>}
-      {!!loyalty?.amount && loyalty.remaining > 0 && <p><strong>Kasada ödenecek · {fmtMoney(loyalty.remaining)}</strong></p>}
-      <p>Numaranızı ekrandan takip edin.{loyalty?.paid || (loyalty?.amount && !loyalty.remaining) ? '' : ' Ödemeyi kasada yapabilirsiniz.'}</p>
-      {loyalty?.paid && <p>Ödemeniz tamamlandı, kasaya gitmeniz gerekmez.</p>}
+      {!!payment?.amount && <p>Puanla ödenen · {fmtMoney(payment.amount)}</p>}
+      {payment && !payment.paid && payment.remaining > 0 && <p><strong>Kasada ödenecek · {fmtMoney(payment.remaining)}</strong></p>}
+      <p>Numaranızı ekrandan takip edin.{!offline && !tracked && !payment ? ' Ödemeyi kasada yapabilirsiniz.' : ''}</p>
+      {payment?.paid && !refunded && <p>Ödemeniz tamamlandı, kasaya gitmeniz gerekmez.</p>}
     </>}
     {reset && <button className="go" onClick={reset}>Yeni sipariş</button>}
   </section>;
