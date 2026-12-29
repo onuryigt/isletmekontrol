@@ -104,6 +104,15 @@ const SECOND_LANGUAGES = [
   { value: 'es', label: 'İspanyolca' },
 ];
 
+const TIP_VIEWS = [
+  { value: '', label: 'Oran ve tutar' },
+  { value: 'SUM', label: 'Oran, tutar ve bahşişle toplam' },
+  { value: 'TOTAL', label: 'Yalnız bahşişle toplam' },
+  { value: 'LINE', label: 'Tek satırda oranlar' },
+  { value: 'TICK', label: 'İşaret kutulu' },
+  { value: 'WRITE', label: 'Elle yazma alanı' },
+];
+
 const BILL_BLOCKS: BlockSpec[] = [
   { type: 'TICKET_BAND', label: 'Adisyon No Bandı', defaults: base({ enabled: false, bold: true, size: 44 }), common: ALL, options: [] },
   {
@@ -148,6 +157,7 @@ const BILL_BLOCKS: BlockSpec[] = [
     options: [
       { key: 'perPerson', label: 'Kişi başı tutarı yaz', type: 'boolean', default: false, help: 'Kişi sayısı 2 ve üstü olan adisyonda basılır.' },
       { key: 'tipSuggestions', label: 'Bahşiş önerisi yaz', type: 'boolean', default: false, help: 'Yalnız ödeme alınmadan verilen hesap fişinde basılır; paket siparişte ve kapanış fişinde çıkmaz. Oranlar satış ekranı ayarlarındaki bahşiş yüzdeleridir; toplama eklenmez.' },
+      { key: 'tipView', label: 'Bahşiş önerisinin görünümü', type: 'select', default: '', choices: TIP_VIEWS, help: '"Bahşiş önerisi yaz" açıkken geçerlidir. Yazma alanında oran basılmaz; bahşişi ve toplamı müşteri elle yazar.' },
     ],
   },
   { type: 'PAYMENTS', label: 'Ödemeler', defaults: base(), common: ['align', 'invert', 'font', 'size'], options: [] },
