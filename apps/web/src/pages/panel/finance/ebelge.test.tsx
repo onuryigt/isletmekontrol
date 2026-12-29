@@ -291,6 +291,41 @@ describe('fatura satırı eşleşmeleri', () => {
     expect(screen.getByRole('button', { name: 'Şeker 5 kg satırını eşle' })).toHaveTextContent('Öneriyle eşle');
   });
 
+  it('vergi numarası olmayan tedarikçinin kuralı onundur: adı görünür, öneri kabulünde de o cariyle gider', async () => {
+    const user = userEvent.setup();
+    const suggestion = { productId: 'p-seker', productName: 'Şeker', productCode: 'STK-0004', unitId: 'u-kg', unitName: 'Kilogram' }; // i18n-ignore: test verisi
+    const line = (name: string, over: object) => ({ name, supplierTaxId: null, supplierPartyId: null, supplierName: null, barcode: null, code: null, count: 1, lastDate: '2026-12-10', suggestion, ...over });
+    const { api } = renderApp('/panel/finans/fatura-eslesmeleri', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(access()),
+        'GET /finance/line-matches': { total: 2, items: [lineMatch({ supplierTaxId: null, supplierPartyId: 'p-pazar', supplierName: 'Pazarcı Veli' }), lineMatch({ id: 'lm2', lineText: 'tuz', supplierTaxId: null, supplierPartyId: null, supplierName: null })] }, // i18n-ignore: test verisi
+        'GET /finance/line-matches/unmatched': { total: 2, items: [line('Şeker', { supplierPartyId: 'p-pazar', supplierName: 'Pazarcı Veli' }), line('Şeker', { supplierPartyId: 'p-hal', supplierName: 'Hal Ali' })] }, // i18n-ignore: test verisi
+        'GET /stock/products/lookup': { items: [{ id: 'p-un', name: 'Un', code: 'STK-0003', unitId: 'u-kg', displayUnitId: null, family: 'MASS' }], units: [{ id: 'u-kg', name: 'Kilogram', abbreviation: 'kg', family: 'MASS', factor: 1 }] },
+        'PUT /finance/line-matches/lm1': lineMatch(),
+        'POST /finance/line-matches/accept-suggestions': { created: 1, skipped: [] },
+      },
+    });
+    const table = await screen.findByRole('table', { name: 'Eşleşmeler' });
+    expect(within(table).getAllByRole('cell', { name: 'Pazarcı Veli' })).toHaveLength(1);
+    expect(within(table).getAllByRole('cell', { name: 'Bütün tedarikçiler' })).toHaveLength(1);
+    await user.click(within(table).getAllByRole('button', { name: 'Düzenle' })[0]);
+    const dialog = await screen.findByRole('dialog', { name: 'Eşleşmeyi düzenle' });
+    expect(within(dialog).getByText('Pazarcı Veli')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Bütün tedarikçilerde geçerli olsun' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/finance/line-matches/lm1')).toHaveLength(1));
+    expect(api.find('PUT', '/finance/line-matches/lm1')[0].body).toMatchObject({ supplierTaxId: null, supplierPartyId: null });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    // Aynı satır adı iki ayrı caride: yalnız seçilen gider.
+    await user.click(screen.getByRole('tab', { name: /Yalnızca eşlenmemiş/ }));
+    await user.click((await screen.findAllByRole('checkbox', { name: 'Şeker önerisini seç' }))[1]);
+    await user.click(screen.getByRole('button', { name: 'Seçili önerileri kabul et (1)' }));
+    await waitFor(() => expect(api.find('POST', '/finance/line-matches/accept-suggestions')).toHaveLength(1));
+    expect(api.find('POST', '/finance/line-matches/accept-suggestions')[0].body.items).toEqual([{ name: 'Şeker', supplierTaxId: null, supplierPartyId: 'p-hal', barcode: null, code: null }]);
+  });
+
   it('stok modülü kapalıyken eşleşme yapılamayacağını söyler', async () => {
     renderApp('/panel/finans/fatura-eslesmeleri', { ...signedIn, routes: { ...baseRoutes(access({ FINANCE: true, STOCK: false })), 'GET /finance/line-matches': { total: 0, items: [] } } });
     expect(await screen.findByText(/Stok/)).toBeInTheDocument();

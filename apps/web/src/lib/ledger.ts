@@ -751,7 +751,7 @@ export function computeInvoice(lines: CalcLine[], header: { discount?: number; s
 // Sorgular
 // ---------------------------------------------------------------------------
 
-function useLedgerQuery<T>(name: string, path: string, enabled = true) {
+export function useLedgerQuery<T>(name: string, path: string, enabled = true) {
   const { api, accountId } = useSession();
   return useQuery({
     queryKey: [name, accountId, path],

@@ -682,7 +682,7 @@ function PanelShell({ pos }: { pos: boolean }) {
               <ListItemButton
                 key={n.module}
                 component={NavLink}
-                to={`${MODULES_PATH}?modul=${n.module}`}
+                to={n.module === 'LOYALTY' ? LOYALTY_PATHS.intro : `${MODULES_PATH}?modul=${n.module}`}
                 onClick={() => setOpen(false)}
                 aria-label={t('{modul}: paketinizde yok, ekleyin', { modul: t(MODULE_LABEL[n.module]) })}
                 sx={{ mb: 0.25, py: 0.6, color: 'text.secondary', '& .MuiListItemIcon-root': { color: 'text.secondary', opacity: 0.7 }, '& .MuiListItemIcon-root svg': { fontSize: 19 } }}

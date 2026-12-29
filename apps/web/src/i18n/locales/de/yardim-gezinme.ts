@@ -69,7 +69,7 @@ const dict: Dictionary = {
   'Araç plakası': 'Kfz-Kennzeichen',
   'Asistana soru sorun, dış uygulamaları bağlayın.': 'Stellen Sie dem Assistenten Fragen und verbinden Sie externe Apps.',
   'Aynı sayfada "Create API key" düğmesine basın ve anahtarı kopyalayın.': 'Drücken Sie auf derselben Seite „Create API key“ und kopieren Sie den Schlüssel.',
-  'Bağlanan kişi kasada yalnız bu merkezin bölümlerini görür. Boş: herkes bütün bölümlerde çalışır.': 'Zugeordnete Personen sehen an der Kasse nur die Bereiche dieses Profitcenters. Leer: Alle arbeiten in allen Bereichen.',
+  'Bağlanan kişi kasada yalnız bu merkezin bölümlerini görür. Boş: herkes bütün bölümlerde çalışır.': 'Zugeordnete Personen sehen an der Kasse nur die Bereiche dieses Umsatzcenters. Leer: Alle arbeiten in allen Bereichen.',
   'Belge {sira} / {toplam}': 'Beleg {sira} von {toplam}',
   'Billing sayfasında "Add payment details" ile kart ekleyip en az 5 dolar kredi alın. "Use auto-reload" açık gelir; kendiliğinden ödeme istemiyorsanız kapatın.': 'Hinterlegen Sie auf der Seite Billing über „Add payment details“ eine Karte und kaufen Sie mindestens 5 Dollar Guthaben. „Use auto-reload“ ist voreingestellt; schalten Sie es aus, wenn Sie keine automatischen Zahlungen möchten.',
   'Billing sayfasında "Buy credits" düğmesiyle kredi alın. Kredi bir yıl geçerlidir ve iade edilmez; ilk seferde küçük bir tutar yeter.': 'Kaufen Sie auf der Seite Billing über „Buy credits“ Guthaben. Es gilt ein Jahr und wird nicht erstattet; für den Anfang genügt ein kleiner Betrag.',

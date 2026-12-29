@@ -13,6 +13,7 @@ import { INVOICE_FILE_ACCEPT, INVOICE_LOCAL_ACCEPT, INVOICE_TEXT_ACCEPT } from '
 import { useSafePost } from '../../../lib/safePost';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import {
   Alert,
   Autocomplete,
@@ -38,7 +39,7 @@ import { recordedCurrency } from '../../../lib/format';
 import { UserError } from '../../../lib/userError';
 import { useDocumentCurrency, UncertainFields } from './DocumentCurrency';
 import { ConfirmDialog, ErrorAlert, PageHeader } from '../../../components/common';
-import { applyMultiplier, type ReadDraft, type ReadResult, type ResolvedMatch, type UploadResult, useInvoiceReader } from '../../../lib/ebelge';
+import { applyMultiplier, EBELGE_PATHS, type ReadDraft, type ReadResult, type ResolvedMatch, type UploadResult, useInvoiceReader } from '../../../lib/ebelge';
 import { FINANCE_READERS, kurusOf, type PaymentMethodKey, shiftDay, tlInput, useFinanceCategories } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { readQuantity } from '../../../lib/numberInput';
@@ -1278,6 +1279,12 @@ export function InvoiceFormDialog(props: {
             {matchOk && !warehouseBlocked && d.stockWarehouseId && (
               <Button size="small" sx={{ mt: 1, ml: 1 }} disabled={!!pending || matching || importing} onClick={() => void applyMatchesNow()}>
                 {translate('Eşleşmeleri uygula')}
+              </Button>
+            )}
+            {/* Yeni sekmede açılır: yarım kalan fatura kaybolmasın. */}
+            {matchOk && (
+              <Button size="small" component="a" href={EBELGE_PATHS.matches} target="_blank" rel="noopener" endIcon={<OpenInNewIcon />} sx={{ mt: 1, ml: 1 }}>
+                {translate('Kayıtlı eşleşmeler')}
               </Button>
             )}
           </Box>

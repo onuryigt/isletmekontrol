@@ -30,13 +30,15 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 
+import { ApiError } from '../../../api/client';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { can } from '../../../lib/permissions';
 import { saveBlob } from '../../../lib/download';
+import { searchKey } from '../../../lib/searchKey';
 import { useAccess, useSession } from '../../../lib/session';
 import { useTrainingCourses, useTrainingOptions } from '../../../lib/training';
 import {
@@ -52,11 +54,14 @@ import {
   useSessionMutation,
   useTrainingSession,
   useTrainingSessions,
+  useTrainingSessionSearch,
 } from '../../../lib/trainingSessions';
 import { useUrlParam } from '../stock/common';
 import { AttendeeActions, attendanceText } from './Attendance';
 import { t } from '../../../i18n';
 
+/** Sunucu en yeni bu kadar oturumu verir. */
+const SESSION_LIMIT = 300;
 const MARK = '\u0000';
 
 function withStrong(sentence: string, value: string) {
@@ -68,14 +73,31 @@ export function SessionsTab() {
   const { data: access } = useAccess();
   const canManage = can(access, 'PERSONNEL_MANAGE');
   const [status, setStatus] = useState('');
+  const [search, setSearch] = useState('');
   const [openId, setOpenId] = useUrlParam('oturum', '');
   const [creating, setCreating] = useState(false);
   const q = useTrainingSessions({ status: status || undefined });
-  const rows = q.data?.items ?? [];
+  const all = q.data?.items ?? [];
+  const words = searchKey(search).split(' ').filter(Boolean);
+  const [term, setTerm] = useState('');
+  const wanted = search.trim().replace(/\s+/g, ' ');
+  useEffect(() => {
+    const timer = setTimeout(() => setTerm(wanted), 300);
+    return () => clearTimeout(timer);
+  }, [wanted]);
+  // Katılımcı adını yalnız sunucu arar. Yanıt gelene kadar, eski sunucuda da hep, eldeki liste süzülür.
+  const found = useTrainingSessionSearch({ status: status || undefined, q: term });
+  const settled = term === wanted;
+  const oldServer = found.error instanceof ApiError && found.error.status === 400;
+  const served = settled && words.length ? found.data?.items : undefined;
+  const waiting = !!words.length && !served && !(settled && found.error);
+  const rows = served ?? (words.length ? all.filter((s) => { const key = searchKey([s.title, s.courseTitle, s.trainerName, s.location, s.branchName].filter(Boolean).join(' ')); return words.every((w) => key.includes(w)); }) : all);
   return (
     <Stack spacing={2}>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} justifyContent="space-between">
-        <TextField select size="small" label={t('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 180 }} data-tour="egitim-oturum-suzgec">
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ flex: 1, minWidth: 0 }}>
+        <TextField type="search" size="small" label={t('Oturum ara')} placeholder={t('Eğitim, kişi, eğitmen ya da yer')} value={search} onChange={(e) => setSearch(e.target.value)} helperText={oldServer && words.length && all.length >= SESSION_LIMIT ? t('En yeni {n} oturumda aranıyor.', { n: SESSION_LIMIT }) : undefined} sx={{ flex: 1, minWidth: { sm: 200 }, maxWidth: { sm: 360 } }} slotProps={{ htmlInput: { maxLength: 80 } }} />
+        <TextField select size="small" label={t('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ width: { sm: 180 }, flexShrink: 0 }} data-tour="egitim-oturum-suzgec">
           <MenuItem value="">{t('Tümü')}</MenuItem>
           {(Object.keys(SESSION_STATUS_LABEL) as (keyof typeof SESSION_STATUS_LABEL)[]).map((k) => (
             <MenuItem key={k} value={k}>
@@ -83,16 +105,20 @@ export function SessionsTab() {
             </MenuItem>
           ))}
         </TextField>
+        </Stack>
         {canManage && (
           <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setCreating(true)} data-tour="egitim-oturum-ekle">
             {t('Yeni oturum')}
           </Button>
         )}
       </Stack>
-      {q.isPending ? (
+      {!!found.error && !oldServer && settled && <ErrorAlert error={found.error} onRetry={() => void found.refetch()} />}
+      {q.isPending || (waiting && !rows.length) ? (
         <Loading label={t('Oturumlar yükleniyor')} />
       ) : q.isError ? (
         <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
+      ) : !rows.length && words.length ? (
+        <EmptyState title={t('Aramaya uyan oturum yok')} text={status ? t('Aramayı değiştirin ya da durum süzgecini kaldırın.') : t('Aramayı değiştirin.')} />
       ) : !rows.length ? (
         <EmptyState
           title={t('Henüz oturum yok')}

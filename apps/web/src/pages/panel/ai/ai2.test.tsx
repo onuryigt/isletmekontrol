@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { AnswerChart, AnswerLine } from '../../../components/assistant/AssistantPanel';
 import type { MyAccess } from '../../../api/types';
 import type { AiConnection, AiConnectionList, AiOverview, AiWriteAction, AiWriteActionList } from '../../../lib/ai';
-import { chartable, parseTrNumber, partyDiff, speechRecognitionCtor, taskModel, writeQuery } from '../../../lib/ai';
+import { chartable, parseTrNumber, partyDiff, recommendedOrder, speechRecognitionCtor, writeQuery } from '../../../lib/ai';
 import { ACCOUNT_ID, ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import { readConsentParams } from './OAuthConsentPage';
@@ -100,13 +100,12 @@ describe('yardımcılar (ai2)', () => {
     expect(chartable({ columns: ['Şube', 'Zayi'], rows: [['A', '0 ₺'], ['B', '0,00 ₺']] })).toBeNull();
   });
 
-  it('cari önerisinde önce/sonra; görev modeli; sorgu; onay ekranı parametreleri; konuşma tanıma yoksa null', () => {
+  it('cari önerisinde önce/sonra; önerilen sıra; sorgu; onay ekranı parametreleri; konuşma tanıma yoksa null', () => {
     expect(partyDiff({ payload: { paymentTermDays: 45, isSupplier: true }, before: { paymentTermDays: null, isSupplier: false } })).toEqual([
       { field: 'paymentTermDays', label: 'Vade (gün)', before: '—', after: '45' },
       { field: 'isSupplier', label: 'Tedarikçi', before: 'Hayır', after: 'Evet' },
     ]);
-    expect(taskModel({ modelOrder: [], taskModelOrder: { INVOICE_READ: ['m-derin'] } }, models, 'INVOICE_READ')).toEqual({ key: 'm-derin', custom: true });
-    expect(taskModel({ modelOrder: [], taskModelOrder: {} }, models, 'ASSISTANT')).toEqual({ key: 'm-dengeli', custom: false });
+    expect(recommendedOrder([models[1], { ...models[1], key: 'm-hizli', speed: 3, creditMultiplier: 0.5 }, models[0]])).toEqual(['m-dengeli', 'm-hizli', 'm-derin']);
     expect(writeQuery({ all: true, status: 'PENDING', page: 2 })).toContain('status=PENDING');
     expect(writeQuery({})).toBe('');
     expect(readConsentParams('?client_id=c&redirect_uri=https%3A%2F%2Fa.com&code_challenge=x&state=s')).toEqual({ clientId: 'c', redirectUri: 'https://a.com', codeChallenge: 'x', state: 's' });
@@ -216,7 +215,7 @@ describe('dış asistan yazma ve günlük', () => {
 });
 
 describe('ayarlar (ai2)', () => {
-  it('görev başına model seçilir; puan özeti görünür', async () => {
+  it('görev başına sıra kurulur, önerilen uygulanır, boşaltılınca genel sıraya döner; puan özeti görünür', async () => {
     const { api } = renderApp('/panel/yapay-zeka?sekme=ayarlar', {
       ...signedIn,
       routes: {
@@ -227,11 +226,27 @@ describe('ayarlar (ai2)', () => {
       },
     });
     expect(await screen.findByText('3 yararlı · 1 yararlı değil')).toBeInTheDocument();
-    const inv = screen.getByRole('combobox', { name: 'Fatura okuma' });
-    expect(inv).toHaveTextContent('Derin');
-    await userEvent.click(screen.getByRole('combobox', { name: 'Asistan ve belge soruları' }));
-    await userEvent.click(await screen.findByRole('option', { name: /^Derin/ }));
-    await waitFor(() => expect(api.find('PUT', '/ai/settings')[0].body).toEqual({ taskModelOrder: { ASSISTANT: ['m-derin'] } }));
+    const list = screen.getByRole('list', { name: 'Görev başına model' });
+    expect(within(list).getByText('1. Derin')).toBeInTheDocument();
+    const sent = () => api.find('PUT', '/ai/settings').map((r) => r.body);
+    // Boş sıraya öneri uygulanır.
+    await userEvent.click(screen.getByRole('button', { name: 'Asistan ve belge soruları sırasını düzenle' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Asistan ve belge soruları sırası' });
+    expect(within(dialog).getByText('Bu iş genel sırayı izler.')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Önerilen sırayı uygula' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sırayı kaydet' }));
+    await waitFor(() => expect(sent()).toEqual([{ taskModelOrder: { ASSISTANT: ['m-dengeli', 'm-derin'] } }]));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // Var olan sıraya yedek eklenir, sonra ilk model çıkarılır.
+    await userEvent.click(screen.getByRole('button', { name: 'Fatura okuma sırasını düzenle' }));
+    dialog = await screen.findByRole('dialog', { name: 'Fatura okuma sırası' });
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Sıraya model ekle' }));
+    await userEvent.click(await screen.findByRole('option', { name: /^Dengeli/ }));
+    expect(within(dialog).getAllByRole('listitem').map((x) => x.textContent)).toEqual([expect.stringContaining('1. Derin'), expect.stringContaining('2. Dengeli')]);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Derin modelini çıkar' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Dengeli modelini çıkar' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sırayı kaydet' }));
+    await waitFor(() => expect(sent()[1]).toEqual({ taskModelOrder: { INVOICE_READ: [] } }));
   });
 });
 

@@ -1,6 +1,6 @@
 # Şube fiyat tablosunda düzenleme: ekran sözleşmesi
 
-Karşılanan eksik: simpra-urun-stok-16. Sunucu hazır, ekran yapılmadı. Göç yok. Yetki `POS_MANAGE`.
+Karşılanan eksik: simpra-urun-stok-16. Sunucu ve ekran hazır (`apps/web/src/pages/panel/pos/BranchMatrix.tsx`); bölüm fiyatı şubesinin yanında kendi sütunundadır. Liste fiyatı kaydedilmeden hemen önce yeniden okunup karşılaştırılır. Göç yok. Yetki `POS_MANAGE`.
 
 ## Okuma
 

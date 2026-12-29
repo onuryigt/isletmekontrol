@@ -1,7 +1,7 @@
 /** Müşteri uygulamasının içeriği: hikâye, kayan görsel, açılış duyurusu, girişten önceki tanıtım ve yazılar. */
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
-import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, IconButton, Stack, Switch, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, IconButton, Stack, Switch, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 
 import { ConfirmDialog, ErrorAlert } from '../../../components/common';
@@ -14,6 +14,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { draggingSx, useSortable } from '../pos/Sortable';
 import { type Content, type ContentKind, type Features, isoTime, KEYS, localTime, type Overview } from './appAdmin';
 import { AppImageField } from './AppMedia';
+import { ContentPreview } from './AppPreview';
 
 const INTRO_LIMIT = 5;
 const touch = { minHeight: 44 };
@@ -29,7 +30,7 @@ const SECTIONS: Record<ContentKind, [string, string]> = {
 const ORDERED: ContentKind[] = ['INTRO', 'STORY', 'SLIDER'];
 const plain = (html: string) => new DOMParser().parseFromString(html, 'text/html').body.textContent?.trim() ?? '';
 
-function ContentDialog({ businessId, kind, initial, features, nextOrder, onClose }: { businessId: string; kind: ContentKind; initial: Content | null; features?: Features; nextOrder: number; onClose(): void }) {
+function ContentDialog({ businessId, business, kind, initial, features, nextOrder, onClose }: { businessId: string; business: string; kind: ContentKind; initial: Content | null; features?: Features; nextOrder: number; onClose(): void }) {
   const narrow = useNarrowScreen();
   const [f, setF] = useState({
     title: initial?.title ?? '',
@@ -72,10 +73,11 @@ function ContentDialog({ businessId, kind, initial, features, nextOrder, onClose
   const length = article ? plain(f.body).length : 0;
   const missing = !f.title.trim() || (kind === 'INTRO' && !f.imageUrl) || (article && (!length || length > 30_000));
   return (
-    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth={article ? 'md' : 'sm'} fullScreen={narrow}>
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth={article ? 'lg' : 'md'} fullScreen={narrow}>
       <DialogTitle>{initial ? t('{KIND_LABEL} düzenle', { KIND_LABEL: t(KIND_LABEL[kind]) }) : t('Yeni {tur}', { tur: t(KIND_LABEL[kind]).toLocaleLowerCase(currentLocale()) })}</DialogTitle>
       <DialogContent>
-        <Stack spacing={2} sx={{ pt: 1 }}>
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={3} sx={{ pt: 1 }}>
+        <Stack spacing={2} sx={{ flex: 1, minWidth: 0 }}>
           <TextField required label={t('Başlık')} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} slotProps={{ htmlInput: { maxLength: 80 } }} />
           {article && <TextField label={t('Kısa özet (isteğe bağlı)')} value={f.summary} onChange={(e) => setF({ ...f, summary: e.target.value })} helperText={t('Listede başlığın altında görünür. Boşsa yazının başı gösterilir.')} slotProps={{ htmlInput: { maxLength: 300 } }} />}
           {article ? (
@@ -108,6 +110,10 @@ function ContentDialog({ businessId, kind, initial, features, nextOrder, onClose
           {!features && kind !== 'POPUP' && <TextField type="number" label={t('Sıra')} value={f.sortOrder} onChange={(e) => setF({ ...f, sortOrder: e.target.value })} />}
           <FormControlLabel control={<Switch checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} />} label={kind === 'POPUP' ? t('Yayında (diğer duyuru kapanır)') : t('Yayında')} />
           <ErrorAlert error={save.error} />
+        </Stack>
+        <Box sx={{ width: { md: 300 }, flexShrink: 0 }}>
+          <Box sx={{ position: { md: 'sticky' }, top: 0 }}><ContentPreview kind={kind} business={business} f={f} /></Box>
+        </Box>
         </Stack>
       </DialogContent>
       <DialogActions>
@@ -205,7 +211,7 @@ export function ContentsTab({ businessId, data }: { businessId: string; data: Ov
           </SectionCard>
         );
       })}
-      {edit && <ContentDialog businessId={businessId} kind={edit.kind} initial={edit.item} features={f} nextOrder={Math.max(-1, ...listOf(edit.kind).map((x) => x.sortOrder)) + 1} onClose={() => setEdit(null)} />}
+      {edit && <ContentDialog businessId={businessId} business={data.business} kind={edit.kind} initial={edit.item} features={f} nextOrder={Math.max(-1, ...listOf(edit.kind).map((x) => x.sortOrder)) + 1} onClose={() => setEdit(null)} />}
       <ConfirmDialog
         open={!!removing}
         title={t('İçerik silinsin mi?')}

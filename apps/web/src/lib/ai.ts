@@ -81,12 +81,12 @@ export const MODEL_TASK_LABEL: Record<ModelTask, { label: string; help: string }
   SHIFT_EXPLAIN: { label: tx('Vardiya önerisi açıklaması'), help: tx('Vardiya önerisinin gerekçesini düz metne çevirme.') },
 };
 
-/** Görevin kullanacağı model: kendi sırası varsa onun ilki, yoksa genel sıranın ilki. */
-export function taskModel(settings: Pick<AiSettings, 'modelOrder' | 'taskModelOrder'>, models: AiModel[], task: ModelTask): { key: string | null; custom: boolean } {
-  const own = settings.taskModelOrder?.[task];
-  if (own && own.length) return { key: own[0], custom: true };
-  return { key: models[0]?.key ?? null, custom: false };
-}
+/** Sunucu bir soruda en çok bu kadar model dener (docs/sozlesme/asistan-yedek-model.md). */
+export const MODEL_TRIES = 3;
+
+/** Önerilen sıra: önce sağlayıcının önerdiği, sonra daha az kredi harcayan; eşitlikte hızlı olan. */
+export const recommendedOrder = (models: AiModel[]) =>
+  [...models].sort((a, b) => Number(b.recommended) - Number(a.recommended) || a.creditMultiplier - b.creditMultiplier || b.speed - a.speed).map((m) => m.key);
 
 export interface AiSettings {
   modelOrder: string[];

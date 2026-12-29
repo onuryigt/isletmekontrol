@@ -13,6 +13,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { type Audience, type Campaign, type CampaignState, KEYS, localTime, type Overview, stateOf, useAdmin } from './appAdmin';
 import { AppImageField } from './AppMedia';
+import { NotificationPreview } from './AppPreview';
 import { MemberPicker, type PickedMember as Member } from './MemberPicker';
 
 type Outcome = 'SENT' | 'FAILED' | 'NO_DEVICE' | 'SENDING' | 'UNKNOWN';
@@ -95,6 +96,7 @@ function CampaignForm({ businessId, data, initial, id, onSaved, onCancel }: { bu
         {!chosen && <Typography variant="body2" sx={{ alignSelf: 'center' }} color="text.secondary">{count.data ? t('{n} üye · {acik} üyenin bildirimi açık', { n: fmtNumber(count.data.members), acik: fmtNumber(count.data.withDevice) }) : ''}</Typography>}
       </Stack>
       {chosen && <MembersPicker businessId={businessId} value={f.members} onChange={(members) => setF((x) => ({ ...x, members }))} />}
+      <NotificationPreview business={data.business} title={f.title} body={f.body} imageUrl={f.imageUrl} />
       <ErrorAlert error={save.error} />
       <Stack direction="row" spacing={1}>
         <Button variant="contained" sx={touch} disabled={!valid || uploading || save.isPending} onClick={submit}>{t('Taslak kaydet')}</Button>
@@ -126,7 +128,7 @@ function EditCampaign({ businessId, data, id, onClose }: { businessId: string; d
   );
 }
 
-function SendDialog({ campaign, audience, busy, error, onSend, onClose }: { campaign: Campaign; audience: string; busy: boolean; error: unknown; onSend(at: string | null): void; onClose(): void }) {
+function SendDialog({ business, campaign, audience, busy, error, onSend, onClose }: { business: string; campaign: Campaign; audience: string; busy: boolean; error: unknown; onSend(at: string | null): void; onClose(): void }) {
   const [later, setLater] = useState(false);
   const [at, setAt] = useState(() => localTime(new Date(Date.now() + 3_600_000).toISOString()));
   const when = at ? new Date(at) : null;
@@ -136,10 +138,8 @@ function SendDialog({ campaign, audience, busy, error, onSend, onClose }: { camp
       <DialogTitle id="campaign-send-title">{t('Bildirimi gönder')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2}>
-          <Box>
-            <Typography fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>{campaign.title}</Typography>
-            <Typography variant="body2" color="text.secondary">{t('Kitle')}: {audience}</Typography>
-          </Box>
+          <NotificationPreview business={business} title={campaign.title} body={campaign.body} imageUrl={campaign.imageUrl} />
+          <Typography variant="body2" color="text.secondary">{t('Kitle')}: {audience}</Typography>
           <RadioGroup value={later ? 'later' : 'now'} onChange={(e) => setLater(e.target.value === 'later')} aria-label={t('Gönderim zamanı')}>
             <FormControlLabel value="now" control={<Radio />} label={t('Hemen gönder')} sx={touch} />
             <FormControlLabel value="later" control={<Radio />} label={t('İleri bir tarihte gönder')} sx={touch} />
@@ -225,7 +225,7 @@ export function CampaignsTab({ businessId, data }: { businessId: string; data: O
       )}
       {log && <DeliveriesDialog businessId={businessId} campaign={log} onClose={() => setLog(null)} />}
       {editing && <EditCampaign businessId={businessId} data={data} id={editing} onClose={() => setEditing(null)} />}
-      {sending && <SendDialog campaign={sending} audience={audience(sending)} busy={send.isPending} error={send.error} onClose={() => setSending(null)} onSend={(at) => send.mutate({ id: sending.id, at }, { onSuccess: () => setSending(null) })} />}
+      {sending && <SendDialog business={data.business} campaign={sending} audience={audience(sending)} busy={send.isPending} error={send.error} onClose={() => setSending(null)} onSend={(at) => send.mutate({ id: sending.id, at }, { onSuccess: () => setSending(null) })} />}
       <ConfirmDialog
         open={!!removing}
         title={t('Bildirim silinsin mi?')}

@@ -148,6 +148,8 @@ export interface CatalogEntry {
   filters: string[];
   paged?: boolean;
   hidden?: boolean;
+  /** Seçilen masanın ilk adisyonundan bugüne açılabilir. Yoksa sunucu eskidir, `allTime` gönderilmez. */
+  allTime?: boolean;
   /** Dosya türleri. Yoksa sunucu eskidir: bölge ve format süzgeci, şube çıkarma, sütun seçimi ve PDF yoktur. */
   exportFormats?: ('csv' | 'xlsx' | 'pdf')[];
 }
@@ -282,6 +284,12 @@ export function reportQs(params: URLSearchParams | Record<string, string | undef
   // Adres, dosya ve arka plan çıktısında yalnızca ürün satışlarında ve açıkça seçildiğinde.
   if (slug === 'sell-counts' && (params instanceof URLSearchParams ? params.get('cost') : params.cost) === 'yes') {
     out.set('cost', 'yes');
+  }
+  // Bütün zamanlar yalnız tek masada açılır; tarih aralığı o zaman geçmez.
+  if (slug === 'table-history' && out.get('table') && (params instanceof URLSearchParams ? params.get('allTime') : params.allTime) === 'yes') {
+    out.delete('from');
+    out.delete('to');
+    out.set('allTime', 'yes');
   }
   return out.toString();
 }

@@ -140,3 +140,43 @@ it('içerikler tutamaçla da sıralanır; tek içerikte tutamaç çıkmaz', asyn
   await waitFor(() => expect(api.find('PUT', '/mobile-admin/contents/order')[0]!.body).toEqual({ businessId: 'bz', kind: 'SLIDER', ids: ['b', 'c', 'a'] }));
   expect(screen.queryByRole('button', { name: 'Tek: sırasını değiştir' })).toBeNull();
 });
+
+it('bildirim yazılırken ve gönderilmeden önce telefondaki hâli görünür', async () => {
+  open(overview({ campaigns: [campaign('k', 'Hafta sonu', { body: 'Tatlı bizden', imageUrl: 'https://cdn.example.com/a.webp' })] }));
+  fireEvent.click(await screen.findByRole('tab', { name: 'Bildirimler' }));
+  const form = await screen.findByRole('region', { name: 'Telefonda ön izleme' });
+  expect(within(form).getByText('Deneme')).toBeVisible();
+  fireEvent.change(screen.getByLabelText(/^Başlık/), { target: { value: 'Kış geldi' } });
+  fireEvent.change(screen.getByLabelText(/^Metin/), { target: { value: 'Salep başladı' } });
+  expect(within(form).getByText('Kış geldi')).toBeVisible();
+  expect(within(form).getByText('Salep başladı')).toBeVisible();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Gönder' }));
+  const d = within(await screen.findByRole('dialog', { name: 'Bildirimi gönder' }));
+  const box = d.getByRole('region', { name: 'Telefonda ön izleme' });
+  expect(within(box).getByText('Hafta sonu')).toBeVisible();
+  expect(within(box).getByText('Tatlı bizden')).toBeVisible();
+  // Görsel açılmazsa kırık simge yerine yazı çıkar.
+  fireEvent.error(box.querySelector('img[src="https://cdn.example.com/a.webp"]')!);
+  expect(within(box).getByText('Görsel açılmıyor')).toBeVisible();
+});
+
+it('içerik penceresi türüne göre telefondaki hâlini gösterir', async () => {
+  const story = content('h', 'Mutfaktan', { kind: 'STORY', frames: [{ imageUrl: '/a.webp', caption: 'Hamur' }, { imageUrl: '/b.webp', caption: 'Fırın' }] });
+  open(overview({ contents: [story, content('a', 'Tatlı haftası', { imageUrl: '/s.webp' })] }));
+  fireEvent.click(within(await card('Hikâyeler')).getByRole('button', { name: 'Mutfaktan: düzenle' }));
+  let box = within(within(await screen.findByRole('dialog')).getByRole('region', { name: 'Telefonda ön izleme' }));
+  expect(box.getByText('Hamur')).toBeVisible();
+  expect(box.getByText('Kare 1 / 2')).toBeVisible();
+  fireEvent.click(box.getByRole('button', { name: 'Sonraki kare' }));
+  expect(box.getByText('Fırın')).toBeVisible();
+  expect(box.getByRole('button', { name: 'Sonraki kare' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+  // Slider başlığı uygulamada yazmaz: ön izleme de yazmaz, bunu söyler.
+  fireEvent.click(within(await card('Slider')).getByRole('button', { name: 'Tatlı haftası: düzenle' }));
+  box = within(within(await screen.findByRole('dialog')).getByRole('region', { name: 'Telefonda ön izleme' }));
+  expect(box.queryByText('Tatlı haftası')).toBeNull();
+  expect(box.getByText(/Başlık uygulamada yazmaz/)).toBeVisible();
+});

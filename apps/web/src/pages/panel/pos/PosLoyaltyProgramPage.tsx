@@ -1,7 +1,7 @@
 import { Alert, Box, Button, Checkbox, FormControlLabel, MenuItem, Stack, Switch, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 
 import { type BarPoint, BarChart } from '../../../components/charts/BarChart';
 import { Barcode128 } from '../../../components/Barcode128';
@@ -100,7 +100,8 @@ function Program({ program: p, data, openControl }: { program: LoyaltyProgram; d
     discountRateBp: p.discountRateBp, qrTopUp: data.qrTopUp, excluded: data.methods.filter((m) => !m.loyaltyAllowed).map((m) => m.id),
   };
   const [f, set] = useState(initial);
-  const [step, go] = useState(0);
+  // Adım adreste durur: yenilenince ve geri dönünce kalınan yerden sürer.
+  const [params, setParams] = useSearchParams();
   const [code, setCode] = useState('00000001');
   const [preview, show] = useState(0);
   const save = useAccountMutation((api, body: typeof f) => api.put('/pos-admin/loyalty', body), ['pos-loyalty', 'pos-methods', ...CONTROL_KEYS, ...LOYALTY_INVALIDATE]);
@@ -120,6 +121,14 @@ function Program({ program: p, data, openControl }: { program: LoyaltyProgram; d
   const cardOk = f.cardTitle.length <= 60 && f.location.length <= 120 && (!f.locationBranchId || !!mapLink);
   const earningOk = f.earn.length > 0 && f.earn.every((r) => Number.isInteger(r.points) && r.points > 0 && r.points <= 1_000_000);
   const lastStep = !firstOk ? 0 : !cardOk ? 1 : !earningOk ? 2 : 3;
+  const asked = Number(params.get('adim'));
+  const step = Number.isInteger(asked) && asked > 1 ? Math.min(asked - 1, lastStep) : 0;
+  const go = (n: number) => setParams((now) => {
+    const next = new URLSearchParams(now);
+    if (n) next.set('adim', String(n + 1));
+    else next.delete('adim');
+    return next;
+  }, { replace: true });
   const target = f.productMode ? f.rewards[0]?.points ?? 1 : f.stampThreshold;
   const example = f.productMode ? f.earn[0]?.points ?? 0 : Math.min(4, target - 1);
   const color = preview === 2 ? f.samsungColor : themes[f.theme];

@@ -145,6 +145,38 @@ describe('A15 · satış raporları', () => {
     }
   });
 
+  it('masa geçmişi bütün zamanlar: masa seçilince açılır, tarih gönderilmez, dosyaya da gider; eski sunucuda yoktur', async () => {
+    const user = userEvent.setup();
+    const entry = { slug:'table-history', filters:['range','table'], title:'Masa geçmişi', description:'', group:'Salon', allTime:true };
+    const routes = (row: object) => ({
+      ...signedInRoutes(ownerAccess()),
+      'GET /sales-reports': [row],
+      'GET /sales-reports/options': { today:'2024-03-01', tables:[{ value:'m1', label:'Masa 1' }] },
+      'GET /sales-reports/table-history': { ...entry, range:{ fromDay:'2022-05-01', toDay:'2024-03-01' }, columns:[{ key:'name',label:'Ad',kind:'text' }], rows:[{ name:'Örnek' }] },
+      'GET /sales-reports/table-history/export': 'örnek',
+    });
+    const url = '/panel/satis-raporlari/table-history?from=2024-02-01&to=2024-03-01';
+    const first = renderApp(url, { ...signedIn, routes: routes(entry) });
+    expect(await screen.findByRole('checkbox',{name:'Bütün zamanlar (önce masa seçin)'})).toBeDisabled();
+    first.unmount();
+    const { api, unmount } = renderApp(url + '&table=m1', { ...signedIn, routes: routes(entry) });
+    await user.click(await screen.findByRole('checkbox',{name:'Bütün zamanlar'}));
+    await waitFor(() => expect(Object.fromEntries(api.find('GET','/sales-reports/table-history').at(-1)!.query)).toEqual({ table:'m1', allTime:'yes' }));
+    expect(screen.queryByLabelText('Başlangıç')).toBeNull();
+    const csv = screen.getByRole('button',{name:'CSV'});
+    await waitFor(() => expect(csv).toBeEnabled());
+    await user.click(csv);
+    await waitFor(() => expect(Object.fromEntries(api.find('GET','/sales-reports/table-history/export').at(-1)!.query)).toEqual({ table:'m1', allTime:'yes', format:'csv' }));
+    await user.click(screen.getByRole('checkbox',{name:'Bütün zamanlar'}));
+    expect(await screen.findByLabelText('Başlangıç')).toBeInTheDocument();
+    unmount();
+    const { allTime: _, ...oldEntry } = entry;
+    const old = renderApp(url + '&table=m1&allTime=yes', { ...signedIn, routes: routes(oldEntry) });
+    expect(await screen.findByText('Örnek')).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox',{name:/Bütün zamanlar/})).toBeNull();
+    expect(old.api.find('GET','/sales-reports/table-history').every(c => !c.query.has('allTime'))).toBe(true);
+  });
+
   it('X-R13/09–10 karşılaştırma alanları sunucunun iki gününü sırasıyla gösterir', async () => {
     page('day-compare',['day','day2'],{ columns:[{key:'a',label:'2024-02-23',kind:'rowkind'},{key:'b',label:'2024-03-01',kind:'rowkind'}],
       rows:[{a:125,b:150,_kind:'money'}] });

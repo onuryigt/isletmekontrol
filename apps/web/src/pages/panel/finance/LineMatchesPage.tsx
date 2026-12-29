@@ -49,6 +49,11 @@ import { t } from '../../../i18n';
 interface MatchDraft {
   id: string | null;
   supplierTaxId: string;
+  /** Vergi numarası olmayan cari; doluysa kural yalnız onundur. */
+  supplierPartyId: string | null;
+  supplierName: string;
+  /** Cariye bağlı kural genele çevrilecek. */
+  everyone: boolean;
   lineText: string;
   barcode: string;
   supplierCode: string;
@@ -57,7 +62,7 @@ interface MatchDraft {
   multiplier: string;
 }
 
-const emptyDraft: MatchDraft = { id: null, supplierTaxId: '', lineText: '', barcode: '', supplierCode: '', productId: '', unitId: '', multiplier: '1' };
+const emptyDraft: MatchDraft = { id: null, supplierTaxId: '', supplierPartyId: null, supplierName: '', everyone: false, lineText: '', barcode: '', supplierCode: '', productId: '', unitId: '', multiplier: '1' };
 
 function MatchDialog({ businessId, initial, onClose }: { businessId: string; initial: MatchDraft; onClose(): void }) {
   const [d, setD] = useState(initial);
@@ -83,6 +88,7 @@ function MatchDialog({ businessId, initial, onClose }: { businessId: string; ini
       {
         businessId,
         supplierTaxId: d.supplierTaxId || null,
+        ...(d.supplierPartyId && { supplierPartyId: d.everyone ? null : d.supplierPartyId }),
         lineText: d.lineText.trim() || null,
         barcode: d.barcode.trim() || null,
         supplierCode: d.supplierCode.trim() || null,
@@ -103,14 +109,22 @@ function MatchDialog({ businessId, initial, onClose }: { businessId: string; ini
             <TextField size="small" label={t('Barkod')} value={d.barcode} onChange={(e) => setD({ ...d, barcode: e.target.value })} fullWidth slotProps={{ htmlInput: { maxLength: 60 } }} />
             <TextField size="small" label={t('Tedarikçinin stok kodu')} value={d.supplierCode} onChange={(e) => setD({ ...d, supplierCode: e.target.value })} fullWidth slotProps={{ htmlInput: { maxLength: 60 } }} />
           </Stack>
-          <TextField
-            size="small"
-            label={t('Tedarikçi VKN')}
-            value={d.supplierTaxId}
-            onChange={(e) => setD({ ...d, supplierTaxId: e.target.value.replace(/\D/g, '') })}
-            helperText={t('Boş bırakılırsa bütün tedarikçilerde geçerli olur.')}
-            slotProps={{ htmlInput: { maxLength: 11, inputMode: 'numeric' } }}
-          />
+          {d.supplierPartyId ? (
+            <Box>
+              <Typography variant="body2" color="text.secondary">{t('Tedarikçi')}</Typography>
+              <Typography>{d.supplierName || t('Vergi numarası olmayan tedarikçi')}</Typography>
+              <FormControlLabel control={<Checkbox checked={d.everyone} onChange={(e) => setD({ ...d, everyone: e.target.checked })} />} label={t('Bütün tedarikçilerde geçerli olsun')} />
+            </Box>
+          ) : (
+            <TextField
+              size="small"
+              label={t('Tedarikçi VKN')}
+              value={d.supplierTaxId}
+              onChange={(e) => setD({ ...d, supplierTaxId: e.target.value.replace(/\D/g, '') })}
+              helperText={t('Boş bırakılırsa bütün tedarikçilerde geçerli olur.')}
+              slotProps={{ htmlInput: { maxLength: 11, inputMode: 'numeric' } }}
+            />
+          )}
           {lookup.isPending ? (
             <Loading rows={1} />
           ) : (
@@ -149,8 +163,21 @@ function MatchDialog({ businessId, initial, onClose }: { businessId: string; ini
 }
 
 function ruleText(m: LineMatch): string {
-  return [m.lineText && `"${m.lineText}"`, m.barcode && `barkod ${m.barcode}`, m.supplierCode && `kod ${m.supplierCode}`].filter(Boolean).join(' · ');
+  return [m.lineText && `"${m.lineText}"`, m.barcode && t('barkod {barkod}', { barkod: m.barcode }), m.supplierCode && t('kod {kod}', { kod: m.supplierCode })].filter(Boolean).join(' · ');
 }
+
+/** Kuralın hangi tedarikçide geçtiği. */
+function supplierText(m: LineMatch): string {
+  if (m.supplierTaxId) return `${m.supplierName ?? t('Kart yok')} (${m.supplierTaxId})`;
+  if (m.supplierPartyId) return m.supplierName ?? t('Vergi numarası olmayan tedarikçi');
+  return t('Bütün tedarikçiler');
+}
+
+/** Dar ekranda tedarikçi sütunu yoktur; adı satırın altında yazar. */
+const Supplier = ({ children }: { children: string }) => (
+  <Typography variant="caption" color="text.secondary" component="div" sx={{ display: { md: 'none' } }}>{children}</Typography>
+);
+const keyOf = (u: UnmatchedLine) => `${u.supplierTaxId ?? u.supplierPartyId ?? ''}|${u.name}`;
 
 export function LineMatchesPage() {
   const scope = useLedgerBranches();
@@ -175,9 +202,8 @@ export function LineMatchesPage() {
   const toggle = useAccountMutation((api, v: { id: string; archive: boolean }) => api.post(`/finance/line-matches/${v.id}/${v.archive ? 'archive' : 'restore'}`, {}), EBELGE_INVALIDATE);
   // u-muhasebe B4: önerilerin toplu kabulü ve kullanılmayan eşleşmelerin toplu arşivi.
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const keyOf = (u: UnmatchedLine) => `${u.supplierTaxId ?? ''}|${u.name}`;
   const accept = useAccountMutation(
-    (api, items: UnmatchedLine[]) => api.post<{ created: number; skipped: { name: string; reason: string }[] }>('/finance/line-matches/accept-suggestions', { businessId, items: items.map((u) => ({ name: u.name, supplierTaxId: u.supplierTaxId, barcode: u.barcode, code: u.code })) }),
+    (api, items: UnmatchedLine[]) => api.post<{ created: number; skipped: { name: string; reason: string }[] }>('/finance/line-matches/accept-suggestions', { businessId, items: items.map((u) => ({ name: u.name, supplierTaxId: u.supplierTaxId, ...(u.supplierPartyId && { supplierPartyId: u.supplierPartyId }), barcode: u.barcode, code: u.code })) }),
     EBELGE_INVALIDATE,
   );
   const archiveUnused = useAccountMutation((api, ids: string[]) => api.post<{ archived: number }>('/finance/line-matches/archive-unused', { businessId, ids }), EBELGE_INVALIDATE);
@@ -188,6 +214,8 @@ export function LineMatchesPage() {
     ...emptyDraft,
     lineText: u.name,
     supplierTaxId: u.supplierTaxId ?? '',
+    supplierPartyId: u.supplierPartyId ?? null,
+    supplierName: u.supplierName ?? '',
     barcode: u.barcode ?? '',
     supplierCode: u.code ?? '',
     productId: u.suggestion?.productId ?? '',
@@ -284,11 +312,12 @@ export function LineMatchesPage() {
                   <TableRow key={m.id} hover>
                     <TableCell>
                       {ruleText(m)}
+                      <Supplier>{supplierText(m)}</Supplier>
                       <Typography variant="caption" color="text.secondary" component="div">
                         {m.source === 'LEARNED' ? t('Onaylanan faturadan öğrenildi') : `${t('Elle eklendi')}${m.createdByName ? `: ${m.createdByName}` : ''}`}
                       </Typography>
                     </TableCell>
-                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{m.supplierTaxId ? `${m.supplierName ?? t('Kart yok')} (${m.supplierTaxId})` : t('Bütün tedarikçiler')}</TableCell>
+                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{supplierText(m)}</TableCell>
                     <TableCell>
                       {matchSummary(m)}
                       {m.productArchived && (
@@ -318,6 +347,9 @@ export function LineMatchesPage() {
                             setEditing({
                               id: m.id,
                               supplierTaxId: m.supplierTaxId ?? '',
+                              supplierPartyId: m.supplierPartyId ?? null,
+                              supplierName: m.supplierName ?? '',
+                              everyone: false,
                               lineText: m.lineText ?? '',
                               barcode: m.barcode ?? '',
                               supplierCode: m.supplierCode ?? '',
@@ -381,7 +413,7 @@ export function LineMatchesPage() {
               </TableHead>
               <TableBody>
                 {unmatched.data.items.map((u) => (
-                  <TableRow key={`${u.supplierTaxId}|${u.name}`} hover>
+                  <TableRow key={keyOf(u)} hover>
                     {canEdit && (
                       <TableCell padding="checkbox">
                         {u.suggestion && (
@@ -401,6 +433,7 @@ export function LineMatchesPage() {
                     )}
                     <TableCell>
                       {u.name}
+                      {u.supplierName && <Supplier>{u.supplierName}</Supplier>}
                       <Typography variant="caption" color="text.secondary" component="div">
                         {t('son {tarih}', { tarih: fmtDate(u.lastDate.slice(0, 10)) })}
                         {u.barcode ? t(' · barkod {barkod}', { barkod: u.barcode }) : ''}

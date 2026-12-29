@@ -365,7 +365,8 @@ function Filters({ entry, params, set, options, result, mixed }: { mixed: boolea
     : MEASURES;
   const text = (list: string[] | undefined) => (list ?? []).map((x) => ({ value: x, label: x }));
   // Seçim grupları yapı raporu tarihsizdir; dönem kullanımı açılınca tarih seçilir.
-  const withRange = has('range') || (has('usage') && v('usage') === 'yes');
+  const allTime = !!entry.allTime && !!v('table') && v('allTime') === 'yes';
+  const withRange = !allTime && has('range') || (has('usage') && v('usage') === 'yes');
   const kindTabs = optionReport && (GROUP_BY[slug] ?? []).some((o) => o.value === 'required');
   return (
     <Box className="no-print" sx={{ mb: 2.5 }}>
@@ -455,6 +456,7 @@ function Filters({ entry, params, set, options, result, mixed }: { mixed: boolea
         {has('channel') && <Pick label={translate('Kanal')} value={v('channel')} onChange={one('channel')} all="Hepsi" options={text(options?.channels)} width={140} />}
         {has('device') && <Pick label={translate('Cihaz')} value={v('device')} onChange={one('device')} all="Hepsi" options={text(options?.devices)} width={140} />}
         {has('table') && <Pick label={translate('Masa')} value={v('table')} onChange={one('table')} all={translate('Bütün masalar')} options={(options?.tables ?? []).map((t) => ({ value: t.value, label: t.label }))} />}
+        {entry.allTime && <FormControlLabel disabled={!v('table')} label={v('table') ? translate('Bütün zamanlar') : translate('Bütün zamanlar (önce masa seçin)')} control={<Checkbox checked={allTime} onChange={(e) => set(e.target.checked ? { allTime: 'yes', from: undefined, to: undefined } : { allTime: undefined })} />} />}
         {v('dim') !== 'payment' && has('minQty') && <TextFilter label={translate('En az adet')} type="number" value={v('minQty')} onCommit={one('minQty')} width={120} />}
         {has('amount') && <AmountFilter min={v('amountMin')} max={v('amountMax')} set={set} />}
         {has('marks') && SALE_MARKS.map((m) => <Fragment key={m.key}>{choice(m.key, translate(m.label), v(m.key) === 'yes', 'yes')}</Fragment>)}
@@ -645,7 +647,9 @@ export function SalesReportPage() {
   const catalog = useSalesReportCatalog();
   const found = catalog.data?.find((e) => e.slug === slug);
   const entry = found && localizeEntry(found);
-  const qs = reportQs(params, slug);
+  const asked = new URLSearchParams(params);
+  if (!found?.allTime) asked.delete('allTime');
+  const qs = reportQs(asked, slug);
   const { accountId } = useSession();
   const scope = JSON.stringify([accountId, slug, qs]);
   const [conflict, setConflict] = useState<{ scope: string; error: unknown }>();
@@ -675,6 +679,8 @@ export function SalesReportPage() {
     if (next.get('businessId') !== params.get('businessId') || next.get('branchId') !== params.get('branchId')) {
       for (const field of ['staff', 'staffs', 'device', 'devices', 'table']) next.delete(field);
     }
+    // Bütün zamanlar tek masa içindir; tarih seçilince de kalkar.
+    if (!next.get('table') || next.get('from') || next.get('to')) next.delete('allTime');
     // Tek şube seçilince bölge, format ve çıkarılan şubenin anlamı kalmaz.
     if (next.get('branchId')) for (const field of BRANCH_FILTERS) next.delete(field);
     // Başka görünümün sütunları farklıdır; eski seçim dosyayı reddettirir.
