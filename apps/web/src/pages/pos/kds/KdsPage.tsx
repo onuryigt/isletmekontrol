@@ -1,4 +1,5 @@
 import { errorCode } from '../../../lib/posTicketOps';
+import { PreparationList } from './PreparationList';
 import { ScreenLogo } from '../ScreenLogo';
 import { Alert, Box, Button, Chip, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
@@ -58,6 +59,7 @@ function Kitchen() {
   const [individual, setIndividual] = useState(true);
   // Bu ekranda 3 × ürün yerine üç ayrı satır (tabak sayımı için); ayar cihazda kalır.
   const [unitRows, setUnitRows] = useState(() => localStorage.getItem('ik.kds.adet') === '1');
+  const [summary, setSummary] = useState(false);
   const [panel, setPanel] = useState(false);
   const [focus, setFocus] = useState<{ id: string }>();
   const [error, setError] = useState<unknown>();
@@ -86,6 +88,7 @@ function Kitchen() {
   const hiddenCancellations = cancelled.filter(order => !displayed.some(({ o }) => o.id === order.id));
   const units = displayed.reduce((count, { o }) => o.remoteCancelled ? count :
     count + o.items.reduce((sum, i) => ['SENT', 'PREPARING'].includes(i.status) ? sum + i.quantity : sum, 0), 0);
+  const canSummarize = !done && !readError && units > 0;
   const visible = !!focus && displayed.some(({ o }) => o.id === focus.id);
   useEffect(() => {
     if (!focus || !visible) return;
@@ -185,6 +188,8 @@ function Kitchen() {
         {Object.entries(channels).map(([id, title]) => <MenuItem key={id} value={id}>{title}</MenuItem>)}
       </TextField>
       {!done && <Button aria-pressed={lateOnly} variant={lateOnly ? 'contained' : 'outlined'} onClick={() => setLateOnly(!lateOnly)}>Gecikenler ({lateCards.length})</Button>}
+      {canSummarize && <Button aria-expanded={summary} aria-controls={summary ? 'kds-preparation' : undefined}
+        variant={summary ? 'contained' : 'text'} onClick={() => setSummary(!summary)}>Hazırlık listesi</Button>}
       {(channel || (!done && lateOnly)) && <Button onClick={() => { setChannel(''); setLateOnly(false); }}>Filtreleri temizle</Button>}
     </Stack>
     {hiddenCancellations.length > 0 && <Alert severity="error" sx={{ mb: 1 }}>
@@ -193,6 +198,10 @@ function Kitchen() {
     {!done && displayed.length > 0 && <Typography sx={{ mb: 1 }} fontWeight={700}>
       Görünen kartlarda hazırlanacak ürün · {units.toLocaleString('tr-TR')}
     </Typography>}
+    {canSummarize && summary && <PreparationList cards={displayed} channels={channels} jump={id => {
+      document.getElementById(id)?.focus({ preventScroll: true });
+      setFocus({ id });
+    }}/>}
     {data && !!data.orders.length && !displayed.length && <Alert severity="info">Seçili filtrelere uygun sipariş yok.</Alert>}
     {data && !data.orders.length && <Alert severity="info">{done ? 'Tamamlanan sipariş yok.' : 'Bekleyen sipariş yok.'}</Alert>}
     <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,330px),1fr))', gap: 2, alignItems: 'start' }}>
@@ -201,7 +210,7 @@ function Kitchen() {
         const color = o.remoteCancelled ? 'error.main' : warn ? brandColors.saffron : 'divider';
         const queued = o.items.filter(i => i.status === 'SENT');
         const ready = o.items.filter(i => i.status === 'READY');
-        return <Paper key={o.id} id={o.id} aria-current={focus?.id === o.id || undefined} variant="outlined" sx={{ p: 2, borderTop: 6, borderTopColor: color, outline: focus?.id === o.id ? '4px solid' : undefined, outlineColor: 'warning.main' }}>
+        return <Paper key={o.id} id={o.id} tabIndex={-1} aria-current={focus?.id === o.id || undefined} variant="outlined" sx={{ p: 2, borderTop: 6, borderTopColor: color, outline: focus?.id === o.id ? '4px solid' : undefined, outlineColor: 'warning.main' }}>
           <Stack {...toolbar} justifyContent="space-between">
             <Typography component="h2" variant="h5" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>#{o.number} {o.tableName}</Typography>
             {!mixed && timers.length > 0 && <Typography variant="h6" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{timers[0].label}</Typography>}
