@@ -1135,6 +1135,7 @@ describe('D1a ve ana dal birlikte', () => {
     expect(screen.queryByRole('img', { name: 'Terminal QR' })).toBeNull();
     await userEvent.click(phone);
     expect(await screen.findByRole('img', { name: 'Terminal QR' })).toBeVisible();
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('Telefonla giriş');
     await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
     expect(screen.getByRole('region', { name: 'PIN ile doğrudan giriş' })).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'English' }));

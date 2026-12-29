@@ -3,6 +3,8 @@
  * ekler: çevrimdışı açılan masa dolu, hızlı satış "Ç-2" olarak görünür.
  */
 import type { FloorTicket, FloorView } from '../../../lib/posFloor';
+import { withHubTickets } from './hub/adapt';
+import type { HubTicket } from './hub/protocol';
 import type { OutboxEntry } from './outbox';
 
 function localFloorTicket(open: OutboxEntry, entries: OutboxEntry[]): FloorTicket {
@@ -39,10 +41,16 @@ function localFloorTicket(open: OutboxEntry, entries: OutboxEntry[]): FloorTicke
 const closedIds = (entries: OutboxEntry[]) => new Set(entries.filter((e) => e.closes && e.cmd?.type === 'PAY').map((e) => e.ticketId));
 
 /** Kuyruktaki açılışları masa planına ekler (aynı kimlik zaten varsa dokunmaz). */
-export function withLocalTickets(floor: FloorView | null, entries: OutboxEntry[]): FloorView | null {
-  if (!floor) return floor;
-  floor = withoutClosed(floor, entries);
+export function withLocalTickets(floor: FloorView | null, entries: OutboxEntry[], hub: readonly HubTicket[] = []): FloorView | null {
+  if (!floor) return null;
   const closed = closedIds(entries);
+  // Ana kasanın geciken kopyası, bu cihazda kapanmış adisyonu yeniden açmasın.
+  const current = closed.size ? hub.filter(t => !closed.has(t.id)) : hub;
+  return withHubTickets(localPlan(floor, entries, closed), current);
+}
+
+function localPlan(floor: FloorView, entries: OutboxEntry[], closed: ReadonlySet<string>): FloorView {
+  floor = removeClosed(floor, closed);
   const opens = entries.filter((e) => e.kind === 'OPEN' && e.open && !closed.has(e.ticketId));
   if (!opens.length) return floor;
   const known = new Set([...floor.quickTickets.map((t) => t.id), ...floor.areas.flatMap((a) => a.tables.flatMap((t) => t.tickets.map((x) => x.id)))]);
@@ -76,7 +84,10 @@ export function withLocalTickets(floor: FloorView | null, entries: OutboxEntry[]
  * alınca masa kuralı — temizlenecek ya da boş — sunucudan gelir).
  */
 export function withoutClosed(floor: FloorView, entries: OutboxEntry[]): FloorView {
-  const closed = closedIds(entries);
+  return removeClosed(floor, closedIds(entries));
+}
+
+function removeClosed(floor: FloorView, closed: ReadonlySet<string>): FloorView {
   if (!closed.size) return floor;
   return {
     ...floor,

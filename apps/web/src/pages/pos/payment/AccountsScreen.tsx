@@ -596,7 +596,7 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
           </Alert>
         )}
       </Box>
-      {undo && <Dialog open aria-label="Tahsilatı geri al" onClose={() => { if (!busy) setUndo(null); }} maxWidth="xs" fullWidth>
+      {undo && <Dialog open slotProps={{ paper: { 'aria-label': 'Tahsilatı geri al' } }} onClose={() => { if (!busy) setUndo(null); }} maxWidth="xs" fullWidth>
         <Stack spacing={2} p={2}>
           <Typography variant="h6">{acc.name} · {fmtMoney(undo.amount, currency)}</Typography>
           <Typography>{undo.methodLabel} · {new Date(undo.createdAt).toLocaleDateString('tr-TR')} {timeOf(undo.createdAt)} · {undo.byName}</Typography>

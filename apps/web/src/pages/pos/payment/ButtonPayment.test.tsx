@@ -117,6 +117,7 @@ it('çekmece yanıtı beklenirken kesinti yaşanırsa ödeme korunur ve otomatik
   }));
   fireEvent.click(submit);
   await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  expect(screen.getByRole('dialog')).toHaveAccessibleName(button.name);
   update({ online: false });
   update({ online: true });
   await act(async () => finish());

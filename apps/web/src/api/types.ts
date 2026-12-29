@@ -2390,6 +2390,8 @@ export interface NotificationPreferences {
   /** Ay sonu önerisi; şube listesi `assistantBriefBranches`. Eski sunucularda yok. */
   assistantMonthly?: { enabled: boolean; branchId: string | null; comment: boolean };
   assistantMonthlyNextAt?: string | null;
+  /** Seçili şubeye şu an erişilemiyor. Kimliği yanıtta gizlenir. */
+  assistantBriefPaused?: boolean;
   /** Bildirim alabilen kayıtlı telefon sayısı. */
   devices: number;
   /** Sunucuda telefon bildirimi gönderimi açık mı. */
