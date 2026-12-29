@@ -1,3 +1,4 @@
+import { fillWords } from '../terminalWords';
 import { ReopenDay } from './ReopenDay';
 import { cashDenominations } from '../../../lib/cashDenominations';
 import { countCurrencies, currencies, CurrencyInputs } from './ForeignCount';
@@ -719,7 +720,11 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
                 {state.people.filter(p => p.id !== s.cashierId).map(p => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
               </TextField> : move !== 'NO_SALE' && input('movement',amountLabel(t('Tutar', 'Amount')))}
               {move === 'TRANSFER' && !!transferSum && expectedCash != null && Number.isSafeInteger(expectedCash) && transferSum > expectedCash &&
-                <Alert severity="warning">{t('Kasa aktarımı', 'Cash transfer')} {money(transferSum)} {'>'} {t('Beklenen nakit', 'Expected cash')} {money(expectedCash)}</Alert>}
+                <Alert severity="warning">
+                  {fillWords(t('Beklenen nakit {cash}. Aktarmak istediğiniz {amount} bu tutarı aşıyor.',
+                    'Expected cash is {cash}. Your transfer of {amount} exceeds this amount.'),
+                  { cash: money(expectedCash), amount: money(transferSum) })}
+                </Alert>}
               <NoteKeyboard value={why} onChange={setWhy} label={t('Neden','Reason')} maxLength={move === 'NO_SALE' ? 200 : 300}>
                 <TextField label={t('Neden','Reason')} value={why} onChange={e => setWhy(e.target.value)}/>
               </NoteKeyboard>

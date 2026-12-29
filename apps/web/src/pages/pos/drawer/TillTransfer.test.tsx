@@ -155,7 +155,7 @@ it.each([
   mount();
   expect(await choose()).toBeEnabled();
   const warning = screen.queryByText(/Beklenen nakit/);
-  if (warn) expect(warning).toHaveTextContent('220,00');
+  if (warn) expect(warning).toHaveTextContent('Beklenen nakit ₺220,00. Aktarmak istediğiniz ₺220,01 bu tutarı aşıyor.');
   else expect(warning).toBeNull();
   expect(post).not.toHaveBeenCalled();
 });
