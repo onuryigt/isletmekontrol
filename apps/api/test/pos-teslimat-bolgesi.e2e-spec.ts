@@ -144,6 +144,26 @@ describe('P14 · teslimat bölgesi ve kurye sınırı', () => {
       expect((await a.api.get(`${a.panel}/history/${id}`).expect(200)).body).toMatchObject({ zoneName: 'Geçici', deliveryFee: 1_000, deliveryFeeTax: 91 });
     });
 
+    it('mahalle yazmadan bütün adreslere tek ücret: şubede bir tanedir, mahallesi yazılı bölge önce gelir', async () => {
+      const k = await deliveryKit(app, 'Tek ücretli şube');
+      const flat = { name: 'Bütün adresler', everywhere: true, fee: 4_000, taxRateBp: 2000 };
+      const rest = (await k.save('/zones', flat)).body;
+      expect(rest).toMatchObject({ everywhere: true, neighborhoods: [], fee: 4_000, active: true });
+      expect((await k.save('/zones', { ...flat, name: 'İkinci' }, 409)).body).toMatchObject({ code: 'DELIVERY_ZONE_EVERYWHERE', zoneName: 'Bütün adresler' });
+      await k.save('/zones', { ...flat, name: 'Kapalı yedek', active: false });
+      const vague = at(await home(k, 'Bağdat Caddesi No 5'));
+      expect((await k.t.post(k.root + '/quote').send({ addressId: vague.addressId }).expect(200)).body)
+        .toMatchObject({ zonesActive: true, zone: { id: rest.id, name: 'Bütün adresler' }, neighborhood: null, fee: 4_000 });
+      expect((await k.post('/orders', own(k, vague))).body).toMatchObject({ total: 14_000, deliveryFee: 4_000, zoneName: 'Bütün adresler' });
+      await k.save('/zones', near);
+      expect((await k.post('/orders', own(k, at(await home(k, 'Caferağa Mah. No 5'))))).body).toMatchObject({ zoneName: 'Yakın', deliveryFee: 2_990 });
+      expect((await k.post('/orders', own(k, at(await home(k, 'Caferağa, Moda Cad. 5'))), 400)).body.code).toBe('DELIVERY_ZONE_UNKNOWN');
+      expect((await k.api.get(k.panel + '/zones').expect(200)).body.zones.map((z: any) => z.everywhere)).toEqual([true, true, false]);
+      // Eski ekran mahallesiz kaydı yanlışlıkla her yere açmaz.
+      await k.save('/zones', { name: 'Boş', neighborhoods: [] }, 400);
+      await k.save('/zones', { name: 'Boş' }, 400);
+    });
+
     it('eski ekran adresi değiştirince önceki mahalle kalmaz, değiştirmeyince kalır', async () => {
       const saved = await home(a, 'No 7', 'Caferağa');
       const edit = async (address: string) => {

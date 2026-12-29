@@ -35,4 +35,29 @@ describe('teslimat bölgesi eşleme', () => {
   it('iki ayrı bölgeye uyan adres tahmin edilmez', () => {
     expect(of('Caferağa Mah. / Göztepe Mah. sınırı')).toBe('UNKNOWN');
   });
+  it('iki mahalle işaretinden yalnız biri listedeyse de tahmin edilmez', () => {
+    const rest = { name: 'Her yer', neighborhoods: [] as string[] };
+    for (const text of ['Caferağa Mah. 5 Fikirtepe Mah. 4', 'Fikirtepe Mah. Caferağa Mah.']) {
+      expect(of(text)).toBe('UNKNOWN');
+      expect(matchZone([near, rest], { address: text })).toEqual({ zone: null, reason: 'UNKNOWN' });
+    }
+    // Aynı bölgenin iki mahallesi ücreti değiştirmez; yinelenen işaret ayrı mahalle değildir.
+    expect(of('Caferağa Mah. / Osmanağa Mah. sınırı')).toBe('Yakın:Caferağa');
+    expect(of('Yeni Mahalle Mah. 3. Sokak')).toBe('Yakın:Yeni');
+  });
+  it('mahallesiz bölge öteki bütün adresleri alır; adı geçen mahalle varsa tahmin edilmez', () => {
+    const rest = { name: 'Her yer', neighborhoods: [] as string[] };
+    const all = (list: typeof zones, address: string, neighborhood = '') => {
+      const m = matchZone(list, { address, neighborhood });
+      return m.zone ? m.zone.name + ':' + m.neighborhood : m.reason;
+    };
+    for (const text of ['', 'Göztepe Sokak No 4', 'Fikirtepe Mah. 3', 'Mah. No 4']) expect(all([rest], text)).toBe('Her yer:null');
+    const mixed = [rest, near, far];
+    expect(all(mixed, 'Osmanağa Mah. 5')).toBe('Yakın:Osmanağa Mahallesi');
+    expect(all(mixed, 'Fikirtepe Mah. Göztepe Sokak')).toBe('Her yer:null');
+    expect(all(mixed, 'x', 'Fikirtepe')).toBe('Her yer:null');
+    expect(all(mixed, 'Bağdat Caddesi No 5')).toBe('Her yer:null');
+    expect(all(mixed, 'Göztepe Sokak No 4')).toBe('UNKNOWN');
+    expect(all(mixed, 'Caferağa Mah. / Göztepe Mah. sınırı')).toBe('UNKNOWN');
+  });
 });

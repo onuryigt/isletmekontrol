@@ -86,7 +86,7 @@ export const PART_F_TOURS: TourDef[] = [
     summary: tx('Mahalleye göre teslimat ücreti ve en az sepet.'),
     steps: [
       { target: PAKET_NAV, title: tx('Teslimat bölgeleri'), text: tx('Bölgeler seçili şube içindir. Şubeyi sağ üstten değiştirin.') },
-      { target: anchor('f-teslimat-bolgeleri'), optional: true, title: tx('Bölge ekleyin'), text: tx('Bölgeye ad verip mahallelerini yazın, teslimat ücretini ve en az sepeti girin. İlk açık bölgeden sonra yalnız listedeki mahallelere telefon siparişi alınır.') },
+      { target: anchor('f-teslimat-bolgeleri'), optional: true, title: tx('Bölge ekleyin'), text: tx('Bölgeye ad verin, bütün adresleri seçin ya da mahallelerini yazın; teslimat ücretini ve en az sepeti girin. Yalnız mahalleli bölgeler varsa listede olmayan mahalleye telefon siparişi alınmaz.') },
     ],
   },
   {

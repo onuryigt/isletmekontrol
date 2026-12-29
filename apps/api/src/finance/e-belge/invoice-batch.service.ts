@@ -36,8 +36,8 @@ import { coversAnyBranch, supplierByName } from '../ledger-common';
 import { CreateInvoiceDto, InvoiceLineDto } from '../ledger.dto';
 import { applyResolved, resolveLines, ResolvedLine } from '../line-matches.service';
 import { PartiesService } from '../parties.service';
-import { EInvoiceService, EINVOICE_READERS, textDraft } from './einvoice.service';
-import { decodeText } from './text-invoice';
+import { EInvoiceService, EINVOICE_READERS, isXml, readableImage, textDraft } from './einvoice.service';
+import { textOf } from './structured-invoice';
 import { convertDraft, currencyDiffers, documentRate, rateHint } from './document-currency';
 import type { InvoiceDraft } from './ubl';
 import { tmsg } from '../../i18n/msg';
@@ -91,7 +91,6 @@ export interface ConfirmInput {
   lines?: ConfirmLine[];
 }
 
-const isXml = (buf: Buffer) => buf.subarray(0, 200).toString('utf8').replace(/^\uFEFF/, '').trimStart().startsWith('<');
 const sha256 = (buf: Buffer) => createHash('sha256').update(buf).digest('hex');
 const ymd = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 
@@ -165,7 +164,10 @@ export class InvoiceBatchService {
     const list = (files ?? []).filter((f) => f?.buffer?.length);
     if (!list.length) throw new BadRequestException('Dosya seçilmedi.');
     if (list.length > MAX_BATCH_FILES) throw new BadRequestException(tmsg('Bir partide en çok {max} belge okunur.', { max: MAX_BATCH_FILES }));
-    const prepared = list.map((f, i) => {
+    // Büyük görseller birlikte çözülüp belleği doldurmasın: sırayla.
+    const readable: BatchFile[] = [];
+    for (const f of list) readable.push({ ...f, buffer: await readableImage(f.buffer) });
+    const prepared = readable.map((f, i) => {
       const fileName = (f.originalname ?? `belge-${i + 1}`).slice(0, 160);
       if (isXml(f.buffer)) {
         if (f.buffer.length > MAX_XML_BYTES) return { f, fileName, kind: null, error: 'XML dosyası en çok 2 MB olabilir.' };
@@ -176,6 +178,7 @@ export class InvoiceBatchService {
       try {
         // Metin fatura: içerik belgeyle birlikte saklanır; okunamayan dosya baştan nedeniyle ayrılır.
         textDraft(f.buffer);
+        // JSON ve HTML de düz metin olarak saklanır ve iner: yüklenen sayfa bizim adresimizde çalışmaz.
         return { f, fileName, kind: { mime: /\.csv$/i.test(fileName) ? 'text/csv' : 'text/plain', ext: 'text' } as const, error: null };
       } catch (e) {
         return { f, fileName, kind: null, error: errorText(e) };
@@ -206,7 +209,7 @@ export class InvoiceBatchService {
             sizeBytes: p.f.buffer.length,
             fileHash: sha256(p.f.buffer),
             // XML ve metin faturanın içeriği (dosya deposuna yazılmaz).
-            xml: p.kind?.ext === 'xml' ? p.f.buffer.toString('utf8') : p.kind?.ext === 'text' ? decodeText(p.f.buffer) : null,
+            xml: p.kind?.ext === 'xml' ? p.f.buffer.toString('utf8') : p.kind?.ext === 'text' ? textOf(p.f.buffer) : null,
             status: p.error ? 'FAILED' : 'QUEUED',
             error: p.error,
           },

@@ -27,28 +27,37 @@ export function neighborhoodKey(name: string) {
 }
 
 type ZoneLike = Pick<PosDeliveryZone, 'neighborhoods'>;
-export type ZoneMatch<Z> = { zone: Z; neighborhood: string } | { zone: null; reason: 'OUT' | 'UNKNOWN' };
+export type ZoneMatch<Z> = { zone: Z; neighborhood: string | null } | { zone: null; reason: 'OUT' | 'UNKNOWN' };
 
 /**
  * Mahalle alanı doluysa yalnız o geçerlidir. Boşsa açık adreste "… Mah." yazımından önceki ad
- * okunur (bugünkü ekran mahalleyi ayrı sormaz). Birden çok ad uyarsa en uzunu; iki ayrı bölge kalırsa belirsizdir.
+ * okunur (bugünkü ekran mahalleyi ayrı sormaz). Birden çok ad uyarsa en uzunu; iki ayrı bölge kalırsa ya da
+ * işaretlerden yalnız biri listedeyse belirsizdir.
+ * Mahallesiz bölge öteki bütün adresleri alır. Adreste listedeki bir ad geçiyor ama mahalle olduğu yazmıyorsa
+ * ücret tahmin edilmez, mahalle sorulur.
  */
 export function matchZone<Z extends ZoneLike>(zones: Z[], address: { neighborhood?: string | null; address?: string | null }): ZoneMatch<Z> {
   const names = zones.flatMap(zone => zone.neighborhoods.map(neighborhood => ({ zone, neighborhood, key: neighborhoodKey(neighborhood) })));
+  const rest = zones.find(z => !z.neighborhoods.length);
+  const out = (): ZoneMatch<Z> => (rest ? { zone: rest, neighborhood: null } : { zone: null, reason: 'OUT' });
   const given = neighborhoodKey(address.neighborhood ?? '');
   if (given) {
     const hit = names.find(n => n.key === given);
-    return hit ? { zone: hit.zone, neighborhood: hit.neighborhood } : { zone: null, reason: 'OUT' };
+    return hit ? { zone: hit.zone, neighborhood: hit.neighborhood } : out();
   }
   const parts = words(address.address ?? '').split(' ');
-  const marks = parts.flatMap((w, i) => i > 0 && MARK.test(w) ? [i] : []);
+  const marks = parts.flatMap((w, i) => i > 0 && MARK.test(w) && !(i > 1 && MARK.test(parts[i - 1])) ? [i] : []);
   const hits = marks.flatMap(at => {
     const before = parts.slice(0, at).join(' ');
     const fits = names.filter(n => before === n.key || before.endsWith(' ' + n.key)).sort((a, b) => b.key.length - a.key.length);
     return fits.slice(0, 1);
   });
-  if (!hits.length) return { zone: null, reason: marks.length ? 'OUT' : 'UNKNOWN' };
-  return new Set(hits.map(h => h.zone)).size > 1 ? { zone: null, reason: 'UNKNOWN' } : { zone: hits[0].zone, neighborhood: hits[0].neighborhood };
+  if (!hits.length) {
+    if (marks.length) return out();
+    const text = ` ${parts.join(' ')} `;
+    return rest && !names.some(n => text.includes(` ${n.key} `)) ? out() : { zone: null, reason: 'UNKNOWN' };
+  }
+  return hits.length < marks.length || new Set(hits.map(h => h.zone)).size > 1 ? { zone: null, reason: 'UNKNOWN' } : { zone: hits[0].zone, neighborhood: hits[0].neighborhood };
 }
 
 const activeZones = (tx: Tx, s: Scope) =>
@@ -90,7 +99,7 @@ export async function quoteZone(tx: Tx, s: Scope, dto: ZoneQuoteDto) {
     fee: zone.fee, feeTax: vatOf(zone.fee, zone.taxRateBp), taxRateBp: zone.fee ? zone.taxRateBp : null };
 }
 
-const view = (z: PosDeliveryZone) => ({ id: z.id, name: z.name, neighborhoods: z.neighborhoods, minimum: z.minimum, fee: z.fee, taxRateBp: z.taxRateBp, active: z.active, sortOrder: z.sortOrder });
+const view = (z: PosDeliveryZone) => ({ id: z.id, name: z.name, neighborhoods: z.neighborhoods, everywhere: !z.neighborhoods.length, minimum: z.minimum, fee: z.fee, taxRateBp: z.taxRateBp, active: z.active, sortOrder: z.sortOrder });
 export async function listZones(tx: Tx, s: Scope) {
   const zones = await tx.posDeliveryZone.findMany({ where: { accountId: s.accountId, branchId: s.branchId }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] });
   return { zonesActive: zones.some(z => z.active), zones: zones.map(view) };
@@ -105,13 +114,16 @@ export async function saveZone(tx: Tx, s: Scope, access: Access, dto: ZoneDto, i
   if (id && !old) throw new NotFoundException('Teslimat bölgesi bulunamadı.');
   if (!old && all.length >= MAX_ZONES) throw new BadRequestException('Bir şubeye en çok 100 teslimat bölgesi eklenir.');
   const name = dto.name.trim().replace(/\s+/g, ' ');
-  const byKey = new Map(dto.neighborhoods.map(n => n.trim().replace(/\s+/g, ' ')).filter(n => neighborhoodKey(n)).reverse().map(n => [neighborhoodKey(n), n]));
+  const byKey = new Map((dto.everywhere ? [] : dto.neighborhoods).map(n => n.trim().replace(/\s+/g, ' ')).filter(n => neighborhoodKey(n)).reverse().map(n => [neighborhoodKey(n), n]));
   const neighborhoods = [...byKey.values()].reverse();
-  if (!name || !neighborhoods.length) throw new BadRequestException('Bölge adı ve en az bir mahalle girin.');
+  if (!name || (!dto.everywhere && !neighborhoods.length)) throw new BadRequestException('Bölge adı ve en az bir mahalle girin.');
   if (dto.fee && dto.taxRateBp == null) throw new BadRequestException('Teslimat ücretinin KDV oranını seçin.');
   const others = all.filter(z => z.id !== id);
   if (others.some(z => foldTr(z.name) === foldTr(name))) throw new ConflictException({ statusCode: 409, code: 'DELIVERY_ZONE_NAME', message: tmsg('Bu adda bir teslimat bölgesi var.') });
   const active = dto.active ?? old?.active ?? true;
+  const rest = dto.everywhere && active && others.find(z => z.active && !z.neighborhoods.length);
+  if (rest) throw new ConflictException({ statusCode: 409, code: 'DELIVERY_ZONE_EVERYWHERE', zoneName: rest.name,
+    message: tmsg('Öteki bütün adresleri zaten {bölge} bölgesi alıyor.', { bölge: rest.name }) });
   if (active) for (const z of others) {
     const same = z.active && z.neighborhoods.find(n => byKey.has(neighborhoodKey(n)));
     if (same) throw new ConflictException({ statusCode: 409, code: 'DELIVERY_ZONE_OVERLAP', neighborhood: same, zoneName: z.name,

@@ -20,7 +20,7 @@ import { useAccountMutation } from '../../../../lib/queries';
 import { useAccess, useSession } from '../../../../lib/session';
 import { validateTaxId } from '../../../../lib/taxId';
 import { PartySelect } from '../../finance/ledgerCommon';
-import { type CardCustomer, cardChanges, cardDraft, type CardDraft, type CardOrder, type CustomerCard, type CustomerType, taxDraft, taxEmpty, taxErrors, type TaxDraft, TAX_LABEL, TAX_MAX } from './cards';
+import { type CardCustomer, cardChanges, cardDraft, type CardDraft, type CardOrder, type CustomerCard, type CustomerType, detailErrors, type Extra, GENDER_TEXT, type Gender, MAX_EXTRA, taxDraft, taxEmpty, taxErrors, type TaxDraft, TAX_LABEL, TAX_MAX } from './cards';
 
 const KEY = 'pos-customer-card';
 const PAGE = 20;
@@ -113,8 +113,12 @@ function Info({ c, onEdit }: { c: CardCustomer; onEdit(): void }) {
   const rows: [string, string][] = [
     [t('Telefon'), c.phone],
     [t('Müşteri türü'), kindName(c.kind)],
+    ...(c.code ? [[t('Müşteri kodu'), c.code]] as [string, string][] : []),
+    ...(c.email ? [[t('E-posta'), c.email]] as [string, string][] : []),
+    ...(c.gender ? [[t('Cinsiyet'), t(GENDER_TEXT[c.gender])]] as [string, string][] : []),
     [t('Fatura bilgisi'), b ? [b.title ?? [b.firstName, b.lastName].filter(Boolean).join(' '), b.taxId, b.taxOffice, b.source === 'PARTY' && t('bağlı cariden')].filter(Boolean).join(' · ') : c.hasTax ? t('Kayıtlı; görme yetkiniz yok') : t('Yok')],
     [t('Cari hesap'), c.party?.name ?? t('Bağlı değil')],
+    ...(c.extra ?? []).map((x): [string, string] => [x.label, x.value]),
     [t('Sadakat üyesi'), c.member ? `${c.member.name}${c.memberLinked ? '' : ` · ${t('aynı telefondan bulundu')}`}` : t('Bağlı değil')],
   ];
   return (
@@ -124,8 +128,8 @@ function Info({ c, onEdit }: { c: CardCustomer; onEdit(): void }) {
         <Button sx={touch} onClick={onEdit}>{t('Düzenle')}</Button>
       </Stack>
       <Box component="dl" sx={{ m: 0, display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
-        {rows.map(([label, value]) => (
-          <Box key={label} sx={{ minWidth: 0 }}>
+        {rows.map(([label, value], i) => (
+          <Box key={i} sx={{ minWidth: 0 }}>
             <Typography component="dt" variant="body2" color="text.secondary">{label}</Typography>
             <Typography component="dd" sx={{ m: 0, overflowWrap: 'anywhere' }}>{value}</Typography>
           </Box>
@@ -147,10 +151,12 @@ function EditForm({ c, url, businessId, types, onDone }: { c: CardCustomer; url:
   const setTax = (k: keyof TaxDraft, v: string) => setD((x) => ({ ...x, tax: { ...x.tax, [k]: v } }));
   const save = useAccountMutation((api, body: object) => api.put<CustomerCard>(url, body), []);
   const errors = taxErrors(d.tax);
+  const wrong = detailErrors(d);
+  const setExtra = (i: number, patch: Partial<Extra>) => setD((x) => ({ ...x, extra: x.extra.map((r, j) => (j === i ? { ...r, ...patch } : r)) }));
   const id = validateTaxId(d.tax.taxId);
   const person = id.ok ? id.kind === 'TCKN' : d.tax.taxId.replace(/\D/g, '').length === 11;
   const body = cardChanges(before, d);
-  const bad = !d.name.trim() || d.phone.replace(/\D/g, '').length < 10 || Object.keys(errors).length > 0;
+  const bad = !d.name.trim() || d.phone.replace(/\D/g, '').length < 10 || Object.keys(errors).length > 0 || Object.keys(wrong).length > 0;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
@@ -189,6 +195,30 @@ function EditForm({ c, url, businessId, types, onDone }: { c: CardCustomer; url:
           </Box>
         )}
       </Box>
+      {c.code !== undefined && (
+        <Box component="section" aria-label={t('Ek bilgiler')}>
+          <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 600, mb: 1 }}>{t('Ek bilgiler')}</Typography>
+          <Box sx={two}>
+            <TextField fullWidth label={t('Müşteri kodu')} value={d.code} onChange={(e) => set({ code: e.target.value })} error={tried && !!wrong.code} helperText={tried && wrong.code ? t(wrong.code) : t('Adres defterinde bu kodla aranır.')} slotProps={{ htmlInput: { maxLength: 30, autoCapitalize: 'characters' } }} />
+            <TextField select fullWidth label={t('Cinsiyet')} value={d.gender} onChange={(e) => set({ gender: e.target.value as Gender | '' })} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+              <MenuItem value="">{t('Belirtilmedi')}</MenuItem>
+              {(Object.keys(GENDER_TEXT) as Gender[]).map((g) => <MenuItem key={g} value={g}>{t(GENDER_TEXT[g])}</MenuItem>)}
+            </TextField>
+            <TextField fullWidth type="email" label={t('Müşterinin e-postası')} value={d.email} onChange={(e) => set({ email: e.target.value })} error={tried && !!wrong.email} helperText={tried && wrong.email ? t(wrong.email) : undefined} sx={{ gridColumn: { sm: '1 / -1' } }} slotProps={{ htmlInput: { maxLength: 254 } }} />
+          </Box>
+          {d.extra.map((r, i) => {
+            const error = tried ? wrong[`extra.${i}`] : undefined;
+            return (
+              <Stack key={i} direction={{ xs: 'column', sm: 'row' }} spacing={1} role="group" aria-label={t('Ek alan {n}', { n: i + 1 })} sx={{ mt: 2, alignItems: { sm: 'flex-start' } }}>
+                <TextField fullWidth label={t('Alanın adı')} placeholder={t('Araç plakası')} value={r.label} onChange={(e) => setExtra(i, { label: e.target.value })} error={!!error} helperText={error ? t(error) : undefined} slotProps={{ htmlInput: { maxLength: 40 } }} />
+                <TextField fullWidth label={t('Değeri')} value={r.value} onChange={(e) => setExtra(i, { value: e.target.value })} slotProps={{ htmlInput: { maxLength: 200 } }} />
+                <Button color="error" sx={{ ...touch, flexShrink: 0 }} aria-label={t('Ek alan {n}: kaldır', { n: i + 1 })} onClick={() => set({ extra: d.extra.filter((_, j) => j !== i) })}>{t('Kaldır')}</Button>
+              </Stack>
+            );
+          })}
+          <Button sx={{ ...touch, mt: 1 }} disabled={d.extra.length >= MAX_EXTRA} onClick={() => set({ extra: [...d.extra, { label: '', value: '' }] })}>{t('Ek alan ekle')}</Button>
+        </Box>
+      )}
       <Box component="section" aria-label={t('Bağlı hesaplar')}>
         <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 600 }}>{t('Bağlı hesaplar')}</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>{t('Yeni siparişte veresiye bağlı cariye, puan bağlı üyeye yazılır.')}</Typography>

@@ -99,7 +99,7 @@ export function AddressBook({ api, zonesActive, phone = '', onPick, onRepeat, do
           </label>
         );
       })}</div>
-      {zonesActive && !!draft.address.trim() && <label>Mahalle<select value={neighborhood} onChange={e => setNeighborhood(e.target.value)}>
+      {zonesActive && !!draft.address.trim() && !!(neighborhoods.length || neighborhood) && <label>Mahalle<select value={neighborhood} onChange={e => setNeighborhood(e.target.value)}>
         <option value="">Adresten belirle</option>
         {neighborhood && !neighborhoods.includes(neighborhood) && <option value={neighborhood}>{neighborhood}</option>}
         {neighborhoods.map(name => <option key={name} value={name}>{name}</option>)}

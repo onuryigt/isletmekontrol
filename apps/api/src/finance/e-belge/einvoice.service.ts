@@ -1,8 +1,10 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import sharp from 'sharp';
 
 import { Access } from '../../access/access';
 import { PermissionKey } from '../../access/permissions';
+import { IMAGE_MAX_PIXELS } from '../../ai/file-question';
 import { audit } from '../../audit/audit';
 import { PrismaService, Tx } from '../../db/prisma.service';
 import { NotificationsService } from '../../notifications/notifications.service';
@@ -25,7 +27,8 @@ import { ExportFile, exportFile, XLSX_MIME } from '../../stock/stock-products.se
 import { buildXlsx, XlsxCell } from '../../timesheet/xlsx';
 import { einvoiceSecretHint, openEInvoiceSecret, sealEInvoiceSecret } from './secret';
 import { convertDraft, convertLineAmounts, documentRate } from './document-currency';
-import { decodeText, draftFromText, refusedKind, TextInvoiceError } from './text-invoice';
+import { draftFromFile, isHtml, textOf } from './structured-invoice';
+import { refusedKind, TextInvoiceError } from './text-invoice';
 import { draftFromEInvoice, InvoiceDraft, InvoiceDraftLine, ParsedEInvoice, parseUblInvoice, UblError } from './ubl';
 import { t, type Lang } from '../../i18n/dictionary';
 import { tmsg } from '../../i18n/msg';
@@ -37,13 +40,26 @@ const CONVERTERS = ['INVOICE_CREATE'] as const satisfies readonly PermissionKey[
 /** Ticari faturaya kabul / ret yanıtı vermek ve geri almak: faturayı onaylayan ya da gider yöneten. */
 export const EINVOICE_RESPONDERS = ['INVOICE_APPROVE', 'FINANCE_MANAGE'] as const satisfies readonly PermissionKey[];
 const DAY_MS = 86_400_000;
-/** Metin ya da CSV fatura; tanınan ama okunmayan türde ve faturaya benzemeyen metinde nedeni söyler. */
+/** e-Fatura XML: HTML sayfası da `<` ile başlar, o metin yolundan okunur. */
+export const isXml = (buf: Buffer) => buf.subarray(0, 200).toString('utf8').replace(/^\uFEFF/, '').trimStart().startsWith('<') && !isHtml(buf);
+
+/** GIF'i okuyucu almaz; ilk karesi PNG'ye çevrilir. Çevrilemeyen dosya olduğu gibi döner ve türüyle reddedilir. */
+export async function readableImage(buf: Buffer): Promise<Buffer> {
+  if (refusedKind(buf) !== 'GIF') return buf;
+  try {
+    return await sharp(buf, { limitInputPixels: IMAGE_MAX_PIXELS }).png().toBuffer();
+  } catch {
+    return buf;
+  }
+}
+
+/** Metin, CSV, JSON ya da HTML fatura; tanınan ama okunmayan türde ve faturaya benzemeyen metinde nedeni söyler. */
 export function textDraft(buf: Buffer): InvoiceDraft {
   const refused = refusedKind(buf);
-  if (refused) throw new BadRequestException({ statusCode: 400, code: 'UNSUPPORTED_DOCUMENT', message: tmsg('{tur} dosyası okunmaz. Fotoğraf (JPEG, PNG, WebP), PDF, e-Fatura XML, CSV ya da düz metin yükleyin.', { tur: refused }) });
-  if (decodeText(buf) === null) throw new BadRequestException({ statusCode: 400, code: 'UNSUPPORTED_DOCUMENT', message: 'Dosya türü tanınmadı. Fotoğraf (JPEG, PNG, WebP), PDF, e-Fatura XML, CSV ya da düz metin yükleyin.' });
+  if (refused) throw new BadRequestException({ statusCode: 400, code: 'UNSUPPORTED_DOCUMENT', message: tmsg('{tur} dosyası okunmaz. Fotoğraf (JPEG, PNG, WebP), PDF, e-Fatura XML, CSV, JSON, HTML ya da düz metin yükleyin.', { tur: refused }) });
+  if (textOf(buf) === null) throw new BadRequestException({ statusCode: 400, code: 'UNSUPPORTED_DOCUMENT', message: 'Dosya türü tanınmadı. Fotoğraf (JPEG, PNG, WebP), PDF, e-Fatura XML, CSV, JSON, HTML ya da düz metin yükleyin.' });
   try {
-    return draftFromText(buf);
+    return draftFromFile(buf);
   } catch (e) {
     if (e instanceof TextInvoiceError) throw new BadRequestException({ statusCode: 400, code: 'NO_INVOICE_IN_TEXT', message: e.message });
     throw e;
@@ -1145,23 +1161,23 @@ export class EInvoiceService {
     if (!file?.buffer?.length) throw new BadRequestException('Dosya seçilmedi.');
     // Okuyucu dış bir servis olabilir: yetki alanı dışındaki işletme için çağrılmaz.
     await this.db.run(access, (tx) => this.assertBusiness(tx, access, businessId, CONVERTERS));
-    const isXml = file.buffer.subarray(0, 200).toString('utf8').trimStart().startsWith('<');
+    const bytes = await readableImage(file.buffer);
     let draft: InvoiceDraft;
     let via: 'XML' | 'READER' | 'TEXT';
     let model: string | null = null;
     const startedAt = performance.now();
-    if (isXml) {
+    if (isXml(bytes)) {
       draft = this.draftOf(this.parseOrThrow(file.buffer).parsed);
       via = 'XML';
-    } else if (!detectDocument(file.buffer)) {
-      // CSV ve metin burada, dışarı gitmeden okunur; kredi harcanmaz.
-      draft = textDraft(file.buffer);
+    } else if (!detectDocument(bytes)) {
+      // CSV, metin, JSON ve HTML burada, dışarı gitmeden okunur; kredi harcanmaz.
+      draft = textDraft(bytes);
       via = 'TEXT';
     } else {
-      const kind = detectDocument(file.buffer)!;
+      const kind = detectDocument(bytes)!;
       if (!this.reader.enabled) throw new ConflictException({ statusCode: 409, code: 'READER_DISABLED', message: 'Belge okuyucu bağlı değil. Faturayı elle girebilir ya da e-Fatura XML dosyasını yükleyebilirsiniz.' });
       try {
-        const { readerModel, ...read } = await this.reader.read({ fileName: file.originalname ?? `belge.${kind.ext}`, mimeType: kind.mime, bytes: file.buffer, access });
+        const { readerModel, ...read } = await this.reader.read({ fileName: file.originalname ?? `belge.${kind.ext}`, mimeType: kind.mime, bytes, access });
         draft = read;
         model = readerModel ?? null;
       } catch (e) {

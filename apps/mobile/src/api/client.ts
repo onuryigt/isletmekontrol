@@ -3,7 +3,7 @@
  * jeton `Authorization`, seçili hesap `X-Account-Id` başlığıyla gider; hata
  * mesajları kullanıcıya gösterilebilir Türkçe metindir.
  */
-import { API_BASE } from '../config';
+import { API_BASE, APP_VERSION } from '../config';
 
 export class ApiError extends Error {
   constructor(
@@ -80,7 +80,7 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export function createApi(opts: ApiOptions) {
   const base = opts.baseUrl ?? API_BASE;
   function authHeaders(init?: { account?: boolean; accountId?: string }): Record<string, string> {
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = APP_VERSION ? { 'X-App-Version': APP_VERSION } : {};
     const token = opts.getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
     const accountId = init?.account === false ? null : (init?.accountId ?? opts.getAccountId());

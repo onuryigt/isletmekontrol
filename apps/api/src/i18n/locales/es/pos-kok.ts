@@ -1111,6 +1111,7 @@ const sozluk: Record<string, string> = {
   "Seçilen adisyonların toplamı tahsilattan fazla olamaz ve bir adisyon iki kez seçilemez.": "El total de las cuentas seleccionadas no puede superar el cobro y una cuenta no puede seleccionarse dos veces.",
   "Tahsilatı geri almak için cari yönetme ve ödeme silme yetkisi gerekir.": "Para anular un cobro se necesita permiso para gestionar cuentas y eliminar pagos.",
   "Tahsilat iadesi": "Devolución de cobro",
+  "Tahsilat indirimi": "Descuento en el cobro",
   "Tahsilat bulunamadı.": "Cobro no encontrado.",
   "Bu tahsilatı yalnız alındığı şube geri alabilir.": "Solo la sucursal que recibió este cobro puede anularlo.",
   "Ürünü kayıtlı olmayan satış": "Venta sin productos registrados",

@@ -1,7 +1,7 @@
 import { Prisma, type PosAccountEntry } from '@prisma/client';
 import type { Tx } from '../db/prisma.service';
 import { tmsg } from '../i18n/msg';
-import type { CollectionReversal } from './accounts';
+import { discountNote, type CollectionReversal } from './accounts';
 import { conflict, sameSession } from './drawer/rules';
 import { terminalTillId } from './drawer/tills';
 import { businessDayAt } from './drawer/session-day';
@@ -17,8 +17,6 @@ import type { CollectDto } from './pos5-extras.dto';
 const requestReused = (): never => conflict('REQUEST_ID_REUSED',
   tmsg('Bu istek kimliği daha önce başka bir kayıtta kullanılmış. Kayıtları kontrol edin; işlem yoksa yeniden girin.'));
 
-/** İndirim satırını tahsilata bağlayan not. */
-export const discountNote = (entryId: string) => 'Tahsilat indirimi · ' + entryId;
 export const discountOf = (tx: Tx, e: PosAccountEntry) =>
   tx.posAccountEntry.findFirst({ where: { partyId: e.partyId, kind: 'ADJUST', note: discountNote(e.id) }, select: { id: true, amount: true } });
 

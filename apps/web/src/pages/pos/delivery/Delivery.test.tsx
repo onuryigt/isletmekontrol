@@ -641,6 +641,15 @@ it('bölge denetimi: dolu kurye seçilemez, otomatik atama görevli kimliği gö
   expect(post.mock.calls.find(([p]) => p === '/orders/d')![1].shiftId).toBeUndefined();
 });
 
+it('yalnız bütün adresleri alan bölge varken mahalle sorulmaz', async () => {
+  const customer = { id: 'c', phone: '905551112233', kind: 'Bireysel', name: 'Ece', addresses: [{ id: 'a', address: 'Sahil cad. 1' }] };
+  const get = vi.fn().mockResolvedValue({ zones: [{ active: true, neighborhoods: [] }] });
+  render(<AddressBook api={{ get, post: vi.fn().mockResolvedValue([customer]) }} zonesActive/>);
+  fireEvent.click(await screen.findByText('Düzenle'));
+  await waitFor(() => expect(get).toHaveBeenCalled());
+  expect(screen.queryByRole('combobox', { name: 'Mahalle' })).toBeNull();
+});
+
 it('bölge denetimi: düzenlenen adrese yalnız etkin bölgenin mahallesi gönderilir', async () => {
   const customer = { id: 'c', phone: '905551112233', kind: 'Bireysel', name: 'Ece',
     addresses: [{ id: 'a', address: 'Sahil cad. 1', neighborhood: 'Merkez' }] };

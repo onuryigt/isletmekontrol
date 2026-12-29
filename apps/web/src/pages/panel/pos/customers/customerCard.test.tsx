@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../../../../api/client';
 import { PanelAddressBook } from '../../../pos/delivery/PanelAddressBook';
-import { type CardCustomer, cardChanges, cardDraft, type CustomerCard, type CustomerTypes, taxErrors } from './cards';
+import { type CardCustomer, cardChanges, cardDraft, detailErrors, type CustomerCard, type CustomerTypes, taxErrors } from './cards';
 import { CustomerCardDialog } from './CustomerCardDialog';
 import { CustomerTypesDialog } from './CustomerTypesDialog';
 
@@ -83,6 +83,39 @@ describe('müşteri kartı', () => {
     expect(taxErrors({ ...empty, title: 'X' })).toHaveProperty('taxId');
     expect(taxErrors(empty)).toEqual({});
   });
+
+  it('ek bilgiler görünür, düzenlenir ve yalnız değişen gönderilir', async () => {
+    openCard({ code: 'VIP-12', email: 'ayse@ornek.com', gender: 'FEMALE', extra: [{ label: 'Araç plakası', value: '34 ABC 01' }] });
+    const info = within(await screen.findByRole('region', { name: 'Müşteri bilgileri' }));
+    for (const text of ['VIP-12', 'ayse@ornek.com', 'Kadın', '34 ABC 01']) expect(info.getByText(text)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Düzenle' }));
+    const box = within(screen.getByRole('region', { name: 'Ek bilgiler' }));
+    fireEvent.change(box.getByRole('textbox', { name: 'Müşteri kodu' }), { target: { value: 'vip 12' } });
+    fireEvent.click(box.getByRole('button', { name: 'Ek alan ekle' }));
+    const second = within(box.getByRole('group', { name: 'Ek alan 2' }));
+    fireEvent.change(second.getByRole('textbox', { name: 'Alanın adı' }), { target: { value: 'araç PLAKASI' } });
+    fireEvent.change(second.getByRole('textbox', { name: 'Değeri' }), { target: { value: '35 X 1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+    expect(box.getByText('Bu ad yukarıda var.')).toBeInTheDocument();
+    expect(box.getByText(/Yalnız İngilizce harf/)).toBeInTheDocument();
+    expect(put).not.toHaveBeenCalled();
+    fireEvent.change(box.getByRole('textbox', { name: 'Müşteri kodu' }), { target: { value: 'vip-12' } });
+    fireEvent.click(box.getByRole('button', { name: 'Ek alan 1: kaldır' }));
+    fireEvent.mouseDown(box.getByRole('combobox', { name: 'Cinsiyet' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Belirtilmedi' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(put).toHaveBeenCalledWith('/pos/delivery/s1/customers/c1', { gender: null, extra: [{ label: 'araç PLAKASI', value: '35 X 1' }] }));
+  });
+
+  it('eski sunucuda ek bilgi alanları çıkmaz; boş satır gönderilmez, yarım satır uyarır', async () => {
+    openCard();
+    fireEvent.click(await screen.findByRole('button', { name: 'Düzenle' }));
+    expect(screen.queryByRole('region', { name: 'Ek bilgiler' })).toBeNull();
+    const before = cardDraft({ ...customer, code: 'A1', email: 'a@b.co', gender: null, extra: [] });
+    expect(cardChanges(before, { ...before, extra: [{ label: ' ', value: '' }], email: 'A@B.co' })).toEqual({});
+    expect(cardChanges(before, { ...before, code: '', email: '' })).toEqual({ code: null, email: null });
+    expect(detailErrors({ code: '', email: 'x@', extra: [{ label: '', value: '' }, { label: 'Boy', value: '' }] })).toEqual({ email: 'Geçerli bir e-posta adresi yazın.', 'extra.1': 'Alanın adını ve değerini birlikte yazın.' });
+  });
 });
 
 describe('müşteri türleri', () => {
@@ -99,7 +132,7 @@ describe('müşteri türleri', () => {
 });
 
 describe('adres defteri', () => {
-  const list = [{ id: 'c1', name: 'Ayşe Örnek', kind: 'Vip', typeId: 'vip', phone: '905551112233', addresses: [], party: { id: 'p1', name: 'Örnek Cari' }, member: null, hasTax: true }];
+  const list = [{ id: 'c1', name: 'Ayşe Örnek', kind: 'Vip', typeId: 'vip', phone: '905551112233', addresses: [], party: { id: 'p1', name: 'Örnek Cari' }, member: null, hasTax: true, code: 'VIP-12' }];
   const conflict = new ApiError(409, 'Bu telefon kayıtlı', 'CUSTOMER_NAME_DIFFERENT', { conflicts: [{ row: 1, customerId: 'c1', name: 'Ayşe Örnek' }] });
   const book = (typesAnswer: () => Promise<unknown>) => {
     const imports: unknown[] = [];
@@ -116,7 +149,7 @@ describe('adres defteri', () => {
 
   it('telefon başka adla kayıtlıysa adı sorar ve seçimle yeniden gönderir', async () => {
     const imports = book(async () => types);
-    expect(await screen.findByText('Cari: Örnek Cari · Fatura bilgisi var')).toBeInTheDocument();
+    expect(await screen.findByText('Kod: VIP-12 · Cari: Örnek Cari · Fatura bilgisi var')).toBeInTheDocument();
     await screen.findByRole('button', { name: 'Müşteri türleri' });
     fireEvent.click(screen.getByRole('button', { name: 'Yeni müşteri' }));
     const dialog = within(screen.getByRole('dialog'));

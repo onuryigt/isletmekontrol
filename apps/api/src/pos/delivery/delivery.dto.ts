@@ -1,4 +1,4 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { ApprovalPinDto, UnitSelectionDto } from '../pos.dto';
 import { FormAnswerDto } from '../qr/feedback-forms.dto';
@@ -59,8 +59,19 @@ export class CustomerTaxDto {
   @IsOptional() @IsString() @MaxLength(400) address?: string;
   @IsOptional() @IsEmail() @MaxLength(254) email?: string;
 }
+/** İşletmenin kendi alanı, ör. "Araç plakası". */
+export class CustomerExtraDto {
+  @IsString() @MaxLength(40) @Matches(/\S/) label!: string;
+  @IsString() @MaxLength(200) @Matches(/\S/) value!: string;
+}
+export const GENDERS = ['FEMALE', 'MALE'] as const;
 /** Gönderilmeyen alan değişmez, `null` boşaltır. */
 export class CardFields {
+  @IsOptional() @Matches(/^\s*[A-Za-z0-9][A-Za-z0-9._/-]{0,29}\s*$/) code?: string | null;
+  @IsOptional() @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value)) @IsEmail() @MaxLength(254) email?: string | null;
+  @IsOptional() @IsIn(GENDERS) gender?: (typeof GENDERS)[number] | null;
+  /** Bütün olarak yazılır; boş dizi hepsini kaldırır. */
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => CustomerExtraDto) extra?: CustomerExtraDto[] | null;
   @IsOptional() @IsUUID() typeId?: string | null;
   @IsOptional() @IsObject() @ValidateNested() @Type(() => CustomerTaxDto) tax?: CustomerTaxDto | null;
   @IsOptional() @IsUUID() partyId?: string | null;
@@ -89,7 +100,9 @@ export class CustomerDto extends CardFields {
 }
 export class ZoneDto {
   @IsString() @Length(1, 60) name!: string;
-  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @IsString({ each: true }) @Length(1, 80, { each: true }) neighborhoods!: string[];
+  /** Mahallesi hiçbir açık bölgede yazmayan bütün adresler; `neighborhoods` okunmaz. */
+  @IsOptional() @IsBoolean() everywhere?: boolean;
+  @ValidateIf((o: ZoneDto) => !o.everywhere) @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @IsString({ each: true }) @Length(1, 80, { each: true }) neighborhoods!: string[];
   /** Kuruş, teslimat ücreti hariç. Boşsa şubenin alt sınırı. */
   @IsOptional() @IsInt() @Min(0) @Max(100000000) minimum?: number | null;
   /** Kuruş, KDV dahil. */
