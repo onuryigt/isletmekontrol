@@ -155,7 +155,7 @@ it.each([
   mount();
   expect(await choose()).toBeEnabled();
   const warning = screen.queryByText(/Beklenen nakit/);
-  if (warn) expect(warning).toHaveTextContent('220,00');
+  if (warn) expect(warning).toHaveTextContent('Beklenen nakit ₺220,00. Aktarmak istediğiniz ₺220,01 bu tutarı aşıyor.');
   else expect(warning).toBeNull();
   expect(post).not.toHaveBeenCalled();
 });
@@ -187,4 +187,31 @@ it.each([
   if (shown === null) expect(warning).toBeNull();
   else expect(warning).toHaveTextContent('Beklenen nakit ₺' + shown);
   expect(post).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('aktarım doğrulandıktan sonra liste gelmezse eski nakitle yeni işlem başlatmaz (sorguyla %s)', async lookup => {
+  const { source, target, state, mount, get, post } = scene();
+  Object.assign(state, { expectedCash: 40000 });
+  if (lookup) post.mockRejectedValueOnce(new TypeError('lost'));
+  mount();
+  const ok = await choose();
+  if (lookup) get.mockResolvedValueOnce({ recorded: true, kind: 'OUT', sessionId: source.session.id, amount: 22001,
+    createdAt: '2026-01-02T10:00:00Z', transfer: { drawerId: target.id, name: target.name, sessionId: target.session.id } });
+  get.mockRejectedValueOnce(new TypeError('offline'));
+  fireEvent.click(ok);
+  if (lookup) fireEvent.click(await screen.findByText('Sonucu öğren'));
+  await screen.findByText(lookup ? /Kayıt bulundu.*Paket/ : 'Kasa hareketi kaydedildi.');
+  expect(screen.queryByRole('button', { name: 'Kasa aktarımı' })).toBeNull();
+  expect(screen.getByText(/Kayıt doğrulandı\. Güncel liste için/)).toBeVisible();
+  const refresh = await screen.findByRole('button', { name: 'Yenile' });
+  get.mockRejectedValueOnce(new TypeError('offline'));
+  fireEvent.click(refresh);
+  await waitFor(() => expect(refresh).toBeEnabled());
+  expect(screen.getByText(/Kayıt doğrulandı\. Güncel liste için/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Kasa aktarımı' })).toBeNull();
+  get.mockResolvedValueOnce({ ...state, expectedCash: 17999 });
+  fireEvent.click(refresh);
+  await choose();
+  expect(screen.getByText(/Beklenen nakit/)).toHaveTextContent('₺179,99');
+  expect(post).toHaveBeenCalledTimes(1);
 });

@@ -1,3 +1,4 @@
+import { format } from '../../../i18n';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { errorText } from '../../../components/common';
 import { kgText } from '../../../lib/posCatalog';
@@ -90,12 +91,14 @@ export function useBoard(api: Client, terminal: boolean, onFatal?: (err: unknown
   const list = data && <div className="stack">
     <div className="stack list">
       {!data.orders.length && <p className="card">{t('Bu grupta sipariş yok.')}</p>}
-      {data.orders.map(o => <button key={o.id} className={'order ' + (o.remoteCancelled || o.late || o.urgent ? 'warn' : '')} aria-pressed={id === o.id} onClick={() => select(o.id)}>
+      {data.orders.map(o => <button key={o.id} className={'order ' + (o.remoteCancelled || o.late || o.urgent || o.courierLate ? 'warn' : '')} aria-pressed={id === o.id} onClick={() => select(o.id)}>
         {o.remoteCancelled ? <span className="band cancelled">{t('Platform iptali')} · {t('Hazırlamayın')}</span>
           : o.group === 'CANCELLED' ? <span className="band cancelled">{t('İptal|durum')} · {t(statuses[o.status])}</span>
           : o.scheduled && <span className="band scheduled">{t('İleri tarihli')}</span>}
         <span className="row spread"><strong>#{o.number} · {t(data.labels[o.channel])}{o.typeName && <> · <bdi>{o.typeName}</bdi></>}</strong>{fmtMoney(o.total)}</span>
         <span>{o.name ?? o.externalId ?? (o.courier === 'OWN' && !data.branch.assign ? t('Paket') : t(carriers[o.courier]))} · {t(statuses[o.status])}</span>
+        {o.courierLate && !o.remoteCancelled && o.courierWait != null &&
+          <strong>{format(t('Kurye bekliyor · {n} dk', 'Waiting for courier · {n} min'), { n: String(o.courierWait) })}</strong>}
         <span>{o.urgent ? t('Acil') + ' · ' : ''}{o.late ? t('Gecikti') + ' · ' : ''}{t('{n} dk', { n: o.age })} {o.promisedAt && ' · ' + deliveryTime(o, data.timezone, t, locale)}</span>
       </button>)}
     </div>

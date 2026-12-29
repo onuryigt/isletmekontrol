@@ -1,3 +1,5 @@
+import { fillWords } from '../terminalWords';
+import { ReopenDay } from './ReopenDay';
 import { cashDenominations } from '../../../lib/cashDenominations';
 import { countCurrencies, currencies, CurrencyInputs } from './ForeignCount';
 import { matchesTransfer, transferChoices, transferAmount, cashAmount, cashAttempt, cashRequestId, keepDraft, pastCash, readCash, readDraft, writeCash, type CashAction, type CashBody } from './cashRequests';
@@ -95,6 +97,8 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [savedBeforeRefresh, setSavedBeforeRefresh] = useState('');
+  const [receiptWarning, setReceiptWarning] = useState('');
   const [shiftChanged, setShiftChanged] = useState(false);
   const [values, setValues] = useState<Record<string,string>>({});
   const [focus, setFocus] = useState('opening');
@@ -148,6 +152,7 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
     if (!before || !sameShift(before, data) || !pendingQueues(data).length || !queuesCovered(before, data)) setQueueAck(false);
     previous.current = data;
     setState(data);
+    setSavedBeforeRefresh('');
     if (!before || !sameCount(before, data)) {
       const first = before ? 'cash' : initial;
       setValues({ opening: decimal(data.suggested ?? 0) });
@@ -395,6 +400,14 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
     if (result.recorded === false) setAbandoned({ label: cashLabel(past.value, state.currency, t), past: true });
     else setNotice(foundText(result) + (result.sessionId && result.sessionId !== state.session?.id ? previousTill() : ''));
   };
+  // Kayıt kesinleşti. Bakiye okunamazsa yalnızca listeyi yeniden iste, hareketi tekrarlama.
+  const refreshAfterRecord = async (message: string) => {
+    try { return await refresh(); }
+    catch {
+      setSavedBeforeRefresh(message);
+      throw new Error(t('Kayıt doğrulandı. Güncel liste için Yenile’ye basın.', 'Record confirmed. Tap Refresh for the current list.'));
+    }
+  };
   const checkResult = async (abandon = false) => {
     if (!lookupId || !state) return;
     setMissing(false);
@@ -416,19 +429,17 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
     finishReview();
     setNotice(details);
     if (result.kind === 'HANDOVER') return lock();
-    try {
-      const fresh = await refresh();
-      if (result.sessionId && result.sessionId !== fresh.session?.id) {
-        setNotice(details + previousTill());
-      }
+    const fresh = await refreshAfterRecord(details);
+    if (result.sessionId && result.sessionId !== fresh.session?.id) {
+      setNotice(details + previousTill());
     }
-    catch { throw new Error(t('Kayıt doğrulandı. Güncel liste için Yenile’ye basın.', 'Record confirmed. Tap Refresh for the current list.')); }
   };
   const sendOpening = async (body: CashBody, again?: boolean) => {
     const opened = await postCash<{ id: string }>('open', body, again);
-    const fresh = await refresh();
+    const recorded = t('Açılış kaydı bulundu. Güncel kasa oturumunu kontrol edin.', 'Opening recorded. Check the current register session.');
+    const fresh = await refreshAfterRecord(recorded);
     if (!fresh.session || fresh.closed || fresh.session.id !== opened.id || fresh.session.cashierId !== memberId) {
-      throw new Error(t('Açılış kaydı bulundu. Güncel kasa oturumunu kontrol edin.', 'Opening recorded. Check the current register session.'));
+      throw new Error(recorded);
     }
     setNotice(t('Kasa açıldı. Nakit ödeme alabilirsiniz.','Register open. Cash payments are available.'));
   };
@@ -436,8 +447,9 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
     await postCash('movements', body, again);
     if (body.kind === 'HANDOVER') return lock();
     setDestination('');
-    setNotice(t('Kasa hareketi kaydedildi.','Register movement recorded.'));
-    setWhy(''); set('movement',''); await refresh();
+    const message = t('Kasa hareketi kaydedildi.','Register movement recorded.');
+    setNotice(message);
+    setWhy(''); set('movement',''); await refreshAfterRecord(message);
   };
   const sendExpense = async (body: CashBody, file: File | undefined, again?: boolean) => {
     const saved = await postCash<{ id: string }>('expenses', body, again, file);
@@ -448,10 +460,10 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
       catch { warning = t('Fiş yüklenemedi. Gideri düzenleyerek tekrar deneyin.', 'Receipt upload failed. Edit the expense to retry.'); }
     }
     if (!currentCashier()) return;
-    try { await refresh(); }
-    catch { warning += ' ' + t('Liste yenilenemedi. Yenile düğmesine basın.', 'List update failed. Tap Refresh.'); }
+    // Gider kaydı, ek dosya ve yeni bakiye ayrı sonuçlardır.
+    setReceiptWarning(warning);
     const message = t('Gider kaydedildi.', 'Expense saved.');
-    if (warning) throw new Error(message + ' ' + warning.trim());
+    await refreshAfterRecord(message);
     setNotice(message);
   };
   const saveExpense = (remove: boolean) => run(() => sendExpense({
@@ -640,7 +652,7 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
       {tillName && <Typography component="bdi" dir="auto" fontWeight={700} sx={{ overflowWrap: 'anywhere', maxWidth: '100%' }}>{tillName}</Typography>}
       {s && <Chip sx={{ maxWidth: '100%', height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal', overflowWrap: 'anywhere', py: 0.5 } }}
         label={s.cashier + ' · ' + t('Açılış','Opening') + ' ' + countMoney(s.opening, state?.currency)}/>}</DialogTitle>
-    {state && <Tabs variant="scrollable" value={view} onChange={(_,v: DrawerView) => { if (busy) return; switchTab(v); }}>
+    {state && !savedBeforeRefresh && <Tabs variant="scrollable" value={view} onChange={(_,v: DrawerView) => { if (busy) return; switchTab(v); }}>
       <Tab disabled={busy || (expired && !handover)} value="cash" label={handover ? t('Vardiya devri','Handover') : t('Kasa','Register')}/><Tab disabled={busy || !s || (expired && view !== 'expense')} value="expense" label={t('Giderler','Expenses')}/>
       {allowsSpot(state) && <Tab disabled={busy} value="spot" label={t('Ara sayım','Spot count')}/>}
       <Tab disabled={busy || (!expired && !canCount && !waiting)} value="close" label={t('Gün sonu','Day end')}/>
@@ -665,13 +677,14 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
       {shiftChanged && <Alert severity="warning" onClose={() => setShiftChanged(false)}>
         {t('Kasa oturumu değişti. Yeni sayım için tutarları tekrar girin.', 'Register session changed. Enter fresh amounts for this count.')}
       </Alert>}
-      {s && state?.cashLimit?.over === true && <CashWarning/>}
+      {!savedBeforeRefresh && s && state?.cashLimit?.over === true && <CashWarning/>}
       {s?.overdue && <Alert severity="warning" sx={{ mb: 1 }}>
         {t('Kasa önceki iş gününden açık kaldı.', 'The register is still open from the previous business day.')}
         {s.openedMinutes != null && ' · ' + s.openedMinutes + ' ' + t('dk', 'min')}
       </Alert>}
-      {notice && <Alert severity="success">{notice}</Alert>}
-      {state && <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
+      {(savedBeforeRefresh || notice) && <Alert severity="success">{savedBeforeRefresh || notice}</Alert>}
+      {receiptWarning && <Alert severity="warning" onClose={() => setReceiptWarning('')}>{receiptWarning}</Alert>}
+      {state && !savedBeforeRefresh && <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
         {view === 'report' && state.canReport && <RegisterReport key={JSON.stringify([state.id, memberId, state.day, state.session?.id, state.session?.cashierId])}
           api={api} state={state} memberId={memberId} lock={lock}/>}
         {view === 'history' && <DrawerHistory currency={currency} rows={state.timeline} tz={state.timezone}/>}
@@ -686,6 +699,8 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
             {view === 'cash' && (!s ? state.closed ? <>
               {(!state.fiscalZ || state.fiscalZ.status === 'NOT_CONFIGURED') && <Alert severity="info">{t('Bu iş günü kapandı.','This business day is closed.')}</Alert>}
               {state.fiscalZ && <ZReport currency={currency} z={state.fiscalZ}/>}
+              <ReopenDay key={JSON.stringify([state.id, state.dayReopen])} state={state} api={api} memberId={memberId}
+                disabled={busy || !!pending} run={run} refresh={refresh} currentCashier={currentCashier} notice={setNotice}/>
             </> : <>
               <Typography variant="h6">{t('Kasayı başlat','Start register')}</Typography>
               {input('opening', amountLabel(t('Açılış tutarı', 'Opening amount')))}
@@ -716,7 +731,11 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
                 {state.people.filter(p => p.id !== s.cashierId).map(p => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
               </TextField> : move !== 'NO_SALE' && input('movement',amountLabel(t('Tutar', 'Amount')))}
               {move === 'TRANSFER' && !!transferSum && expectedCash != null && Number.isSafeInteger(expectedCash) && transferSum > expectedCash &&
-                <Alert severity="warning">{t('Kasa aktarımı', 'Cash transfer')} {money(transferSum)} {'>'} {t('Beklenen nakit', 'Expected cash')} {money(expectedCash)}</Alert>}
+                <Alert severity="warning">
+                  {fillWords(t('Beklenen nakit {cash}. Aktarmak istediğiniz {amount} bu tutarı aşıyor.',
+                    'Expected cash is {cash}. Your transfer of {amount} exceeds this amount.'),
+                  { cash: money(expectedCash), amount: money(transferSum) })}
+                </Alert>}
               <NoteKeyboard value={why} onChange={setWhy} label={t('Neden','Reason')} maxLength={move === 'NO_SALE' ? 200 : 300}>
                 <TextField label={t('Neden','Reason')} value={why} onChange={e => setWhy(e.target.value)}/>
               </NoteKeyboard>
@@ -853,7 +872,7 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
       <DialogActions><Button onClick={() => setFinished(undefined)}>{t('Kapat', 'Close')}</Button></DialogActions>
     </Dialog>}
     <DialogActions>
-      {view !== 'report' && <Button disabled={busy} onClick={() => run(refresh)}>{t('Yenile','Refresh')}</Button>}
+      {(savedBeforeRefresh || view !== 'report') && <Button disabled={busy} onClick={() => run(savedBeforeRefresh ? () => refreshAfterRecord(savedBeforeRefresh) : refresh)}>{t('Yenile','Refresh')}</Button>}
       <Button disabled={busy} onClick={dismiss}>{t('Kapat','Close')}</Button>
     </DialogActions>
   </Dialog>;

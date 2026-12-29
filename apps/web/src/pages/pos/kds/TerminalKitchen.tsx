@@ -76,19 +76,25 @@ export function KitchenEvents({ api, settings, children, currency }: { currency?
   };
   useEffect(() => {
     if (!windowKey) return;
-    let active = true;
-    const load = () => api.kitchenGet<Background>('customer-display/local').then(result => {
-      if (active) {
+    // Geciken ayar yanıtı daha sonra gizlenen adisyonu yeniden göstermesin.
+    let sequence = 0;
+    const load = async () => {
+      const request = ++sequence;
+      try {
+        const result = await api.kitchenGet<Background>('customer-display/local');
+        if (request !== sequence) return;
         background.current = result;
-        if (!saleMounted.current) idle();
+        if (!saleMounted.current || !result.showTicket) idle();
+      } catch {
+        if (request !== sequence) return;
+        background.current = undefined;
+        channel.current?.postMessage(null);
       }
-    }, () => {
-      if (active) { background.current = undefined; channel.current?.postMessage(null); }
-    });
+    };
     void load();
     const timer = setInterval(load, 15000);
     const heartbeat = setInterval(() => { if (!saleMounted.current) idle(); }, 2000);
-    return () => { active = false; clearInterval(timer); clearInterval(heartbeat); };
+    return () => { sequence++; clearInterval(timer); clearInterval(heartbeat); };
   }, [windowKey, api, currency]);
   const second = () => {
     channel.current?.postMessage(null);

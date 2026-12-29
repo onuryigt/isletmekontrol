@@ -464,3 +464,44 @@ it('bekleyen işlem metinleri altı dilde vardır', () => {
     .filter(lang => translate(lang, '\u0000', en) === '\u0000').map(lang => lang + ': ' + tr));
   expect(missing).toEqual([]);
 });
+
+describe('kayıt kesinleştiğinde güncel kasa gelene dek yalnız yenileme', () => {
+  it('açılış kaydını tekrar göndermez ve yeni oturum görülmeden nakit tahsilata yönlendirmez', async () => {
+    const { get, post, server } = setup('cash', { session: null });
+    const open = await screen.findByText('Kasayı aç');
+    server.answer = { id: 's' };
+    get.mockRejectedValueOnce(new TypeError('offline'));
+    fireEvent.click(open);
+    await ready();
+    expect(screen.queryByText('Kasayı aç')).toBeNull();
+    expect(screen.queryByText(/Nakit ödeme alabilirsiniz/)).toBeNull();
+    expect(screen.getByText(/Açılış kaydı bulundu/)).toBeVisible();
+    server.state = base;
+    fireEvent.click(button('Yenile'));
+    await screen.findByText('Para girişi');
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])('gider kaydı ve fiş yükleme sonucu ayrı kalır (fiş hatası %s)', async failed => {
+    const { get, post, photo } = setup('expense');
+    fireEvent.click(await screen.findByText('Sarf'));
+    amount('7,25');
+    const file = new File(['x'], 'fis.jpg', { type: 'image/jpeg' });
+    fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [file] } });
+    if (failed) photo.mockRejectedValueOnce(new TypeError('upload'));
+    get.mockRejectedValueOnce(new TypeError('offline')).mockRejectedValueOnce(new TypeError('offline'));
+    fireEvent.click(button('Gider ekle'));
+    for (let i = 0; i < 2; i++) {
+      await ready();
+      expect(screen.queryByText('Gider ekle')).toBeNull();
+      expect(screen.getByText('Gider kaydedildi.')).toBeVisible();
+      expect(!!screen.queryByText(/Fiş yüklenemedi/)).toBe(failed);
+      fireEvent.click(button('Yenile'));
+    }
+    await screen.findByText('Gider ekle');
+    expect(!!screen.queryByText(/Fiş yüklenemedi/)).toBe(failed);
+    expect(screen.getByLabelText('Gider tutarı (₺)')).toHaveValue('');
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(photo).toHaveBeenCalledTimes(1);
+  });
+});
