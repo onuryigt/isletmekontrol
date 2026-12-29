@@ -1,22 +1,6 @@
-import { discountServiceMatches } from './discountService';
+import { discountServiceMatches, sameBasket } from './discountService';
 import type { LineDiscount, Ticket } from '../../../lib/pos';
 import { discountAmount, ticketDiscountBase, type OpsDiscount } from '../../../lib/posTicketOps';
-
-// Adisyon indirimi satırlara vergi payı dağıtır, ürün ve indirim öncesi net aynı kalır.
-function sameBasket(before: Ticket, after: Ticket) {
-  if (before.lines.length !== after.lines.length || (before.promoTotal ?? 0) !== (after.promoTotal ?? 0)) return false;
-  const rows = new Map(before.lines.map(line => [line.id, line]));
-  for (const line of after.lines) {
-    const old = rows.get(line.id);
-    if (!old || old.menuItemId !== line.menuItemId || old.kind !== line.kind ||
-        old.quantity !== line.quantity || old.measuredKg !== line.measuredKg || old.paidQuantity !== line.paidQuantity ||
-        !!old.treat !== !!line.treat || old.discount?.amount !== line.discount?.amount ||
-        (old.displayTotal ?? old.total) !== (line.displayTotal ?? line.total) ||
-        (old.netTotal ?? old.displayTotal ?? old.total) !== (line.netTotal ?? line.displayTotal ?? line.total)) return false;
-    rows.delete(line.id);
-  }
-  return rows.size === 0;
-}
 
 /** Tek adisyon indirimi bekleyen kısayol. Kategori oranları kalemlere uygulanır. */
 export function ticketDiscountMatches(ticket: Ticket, definition: OpsDiscount, before?: Ticket): boolean {

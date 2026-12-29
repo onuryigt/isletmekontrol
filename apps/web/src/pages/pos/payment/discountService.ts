@@ -26,12 +26,28 @@ export function discountServiceMatches(ticket: Ticket, goodsNet: number, before?
   return Number.isSafeInteger(amount) && charge.amount === amount && ticket.serviceChargeTotal === amount;
 }
 
+// Adisyon indirimi satırlara vergi payı dağıtır, ürün ve indirim öncesi net aynı kalır.
+export function sameBasket(before: Ticket, after: Ticket) {
+  if (before.lines.length !== after.lines.length || (before.promoTotal ?? 0) !== (after.promoTotal ?? 0)) return false;
+  const rows = new Map(before.lines.map(line => [line.id, line]));
+  for (const line of after.lines) {
+    const old = rows.get(line.id);
+    if (!old || old.menuItemId !== line.menuItemId || old.kind !== line.kind ||
+        old.quantity !== line.quantity || old.measuredKg !== line.measuredKg || old.paidQuantity !== line.paidQuantity ||
+        !!old.treat !== !!line.treat || old.discount?.amount !== line.discount?.amount ||
+        (old.displayTotal ?? old.total) !== (line.displayTotal ?? line.total) ||
+        (old.netTotal ?? old.displayTotal ?? old.total) !== (line.netTotal ?? line.displayTotal ?? line.total)) return false;
+    rows.delete(line.id);
+  }
+  return rows.size === 0;
+}
+
 /** Yalnız servisi değiştirirken ürünlerin neti, teslimat ve önceki ödeme sabit kalır. */
 export function serviceChangeMatches(before: Ticket, after: Ticket, remove: boolean) {
   const net = before.total - (before.serviceChargeTotal ?? before.serviceCharge?.amount ?? 0);
   const fees = before.lines.reduce((sum, line) => line.kind === 'FEE'
     ? sum + (line.netTotal ?? line.displayTotal ?? line.total) : sum, 0);
-  if (!Number.isSafeInteger(net) || net < 0 || before.paidTotal !== after.paidTotal) return false;
+  if (!Number.isSafeInteger(net) || net < 0 || before.paidTotal !== after.paidTotal || !sameBasket(before, after)) return false;
   if (remove) return after.serviceCharge === null && after.serviceChargeTotal === 0 && after.total === net;
   return !!after.serviceCharge && (after.serviceCharge.type !== 'PER_GUEST' || before.guestCount === after.guestCount) &&
     discountServiceMatches(after, net - fees) && after.total === net + after.serviceCharge.amount;

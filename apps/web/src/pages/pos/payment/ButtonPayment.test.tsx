@@ -971,9 +971,9 @@ it('hatalı servis yanıtı sonrasında elle ve F8 ile tahsilat durur, doğrulan
   expect(await screen.findByLabelText('Alınan nakit')).toHaveAttribute('placeholder', '55,00');
 });
 
-it.each(['yanlış ücret', 'yanlış toplam', 'ödenen değişti', 'kaldırma', 'ekranda kaldı', 'teslimat'] as const)(
+it.each(['yanlış ücret', 'yanlış toplam', 'ödenen değişti', 'kaldırma', 'ekranda kaldı', 'teslimat', 'ürün değişti', 'ekranda ürün değişti', 'kaldırmada ürün değişti'] as const)(
   'servis komutunda tutarlı görünen hatalı bakiye tahsilata geçmez (%s)', async scenario => {
-    const remove = scenario === 'kaldırma' || scenario === 'ekranda kaldı';
+    const remove = scenario === 'kaldırma' || scenario === 'ekranda kaldı' || scenario === 'kaldırmada ürün değişti';
     const base = scenario === 'teslimat' ? { ...ticket, total: 5600, lines: [...ticket.lines,
       { ...ticket.lines[0], id: 'fee', name: 'Teslimat', kind: 'FEE', menuItemId: null, total: 600 }] } : ticket;
     const { run, update, runPay, notify } = await beforePayment({ type: 'SERVICE_CHARGE', action: remove ? 'REMOVE' : 'APPLY' },
@@ -985,9 +985,12 @@ it.each(['yanlış ücret', 'yanlış toplam', 'ödenen değişti', 'kaldırma',
       ...base, version: 6, paidTotal: scenario === 'ödenen değişti' ? 100 : 0,
       total: scenario === 'yanlış toplam' ? 5900 : base.total + amount,
       serviceCharge: { ...withService.serviceCharge!, amount }, serviceChargeTotal: amount };
-    run.mockResolvedValue(next);
+    const replaced = { ...next, lines: next.lines.map(line => ({ ...line, menuItemId: 'tea', name: 'Çay' })) };
+    const response = scenario === 'ürün değişti' || scenario === 'kaldırmada ürün değişti' ? replaced : next;
+    run.mockResolvedValue(response);
     await act(async () => { fireEvent.click(accept); });
-    update({ server: scenario === 'ekranda kaldı' ? { ...next, serviceCharge: withService.serviceCharge } : next });
+    update({ server: scenario === 'ekranda kaldı' ? { ...next, serviceCharge: withService.serviceCharge }
+      : scenario === 'ekranda ürün değişti' ? replaced : response });
     await waitFor(() => expect(notify.mock.calls.length > 0 || screen.queryByLabelText('Alınan nakit') !== null).toBe(true));
     expect(screen.queryByLabelText('Alınan nakit')).toBeNull();
     expect(runPay).not.toHaveBeenCalled();
