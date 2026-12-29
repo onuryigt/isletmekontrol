@@ -3,6 +3,7 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Belge bilgileri değişti. Belgeyi kapatıp yeniden açın.': "Los datos del documento han cambiado. Cierra el documento y vuelve a abrirlo.",
   "Ürün değiştiği için stok kartı bağlantısı kaldırıldı.": "Se eliminó el vínculo con el artículo de inventario porque cambió el producto.",
   'Depoyu yeniden seçin': 'Vuelve a seleccionar el almacén',
   'Bu depo kullanılamıyor. Şubenin bir deposunu seçin veya stok girişini kaldırın.': 'Este almacén no está disponible. Elige uno de esta sucursal u omite la entrada de existencias.',
@@ -1921,6 +1922,16 @@ const dict: Dictionary = {
   'Zayi kayıtlarını aç': 'Abrir los registros de merma',
   'Zorunlu, en az 3 karakter (ör. Kendi hesaplar arası virman).': 'Obligatorio, mínimo 3 caracteres (p. ej., transferencia interna entre cuentas propias).',
   'Zorunlu, en az 3 karakter. Gerekçe kayıt altına alınır.': 'Obligatorio, mínimo 3 caracteres. El motivo queda registrado.',
+  'İşletme para birimi': 'Moneda de la empresa',
+  'Kurla çevir': 'Convertir al tipo de cambio',
+  'Döviz kuru': 'Tipo de cambio',
+  '1 {birim} için işletme para birimindeki karşılığı yazın. En fazla 6 ondalık basamak.': 'Indica el valor de 1 {birim} en la moneda de la empresa. Hasta 6 decimales.',
+  'Çevirmeden taslağa aktar': 'Importar al borrador sin conversión',
+  'Tutarlar aynı kalır. Onaylamadan önce taslaktaki fiyatları düzeltin.': 'Los importes no cambian. Corrige los precios del borrador antes de aprobarlo.',
+  '{n}. satır · {alan}': 'Línea {n} · {alan}',
+  'Kontrol edin: {alan}': 'Revisar: {alan}',
+  'Belgenin tekrar okunmasını ve olası kredi kullanımını onaylıyorum.': 'Acepto volver a leer el documento, lo que puede consumir créditos.',
+  'İşletmenin para birimi doğrulanamadı. Belge forma aktarılmadı.': 'No se pudo verificar la moneda de la empresa. El documento no se importó al formulario.',
 };
 
 export default dict;

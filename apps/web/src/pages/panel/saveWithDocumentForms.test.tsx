@@ -67,7 +67,7 @@ function routes(more: Record<string, Route> = {}): Record<string, Route> {
     'GET /finance/expenses': { from: '2026-12-01', to: '2026-12-13', items: [expense], truncated: false, total: { amount: 40000, count: 1 }, byCategory: [], byMethod: [], revenue: null, canCreate: true },
     'GET /finance/ledger/scope': {
       items: [{ branchId: BRANCH_ID, branchName: 'Kadıköy', businessId: BUSINESS_ID, businessName: 'Yılmaz Kafe', canView: true, canCreate: true, canApprove: true, canDelete: true, canManage: true }],
-      businesses: [{ id: BUSINESS_ID, name: 'Yılmaz Kafe', canManageDefinitions: true }],
+      businesses: [{ id: BUSINESS_ID, name: 'Yılmaz Kafe', currency: 'TRY', canManageDefinitions: true }],
     },
     'GET /finance/ledger/meta': { paymentMethods: [{ key: 'BANK_TRANSFER', label: 'Havale / EFT' }] },
     'GET /finance/tags': { canManage: true, items: [] },
@@ -357,14 +357,30 @@ describe('tam sayfa fatura', { timeout: 90_000 }, () => {
   const NEW = '/panel/finans/faturalar/yeni?tur=alis';
   const DOCS = '/finance/documents/INVOICE/new';
   const xml = {
-    duplicate: false, incoming: { id: 'in1', status: 'NEW', documentNo: 'F-1' }, party: { id: 'p1', name: 'Toptancı Ahmet' },
-    draft: { documentNo: 'F-1', documentDate: '2026-12-10', dueDate: null, supplierName: 'Toptancı Ahmet', supplierTaxId: null, isReturn: false, lines: [{ productName: 'Süt', quantity: 1, unit: 'adet', unitPrice: 1000, vatRate: 20, vatIncluded: false, discount: 0 }], expectedTotal: 1200, rounding: 0, discount: 0, warnings: [] },
+    duplicate: false, incoming: { id: 'in1', businessId: BUSINESS_ID, currency: 'TRY', status: 'NEW', documentNo: 'F-1' }, party: { id: 'p1', name: 'Toptancı Ahmet' },
+    draft: { currency: 'TRY', documentNo: 'F-1', documentDate: '2026-12-10', dueDate: null, supplierName: 'Toptancı Ahmet', supplierTaxId: null, isReturn: false, lines: [{ productName: 'Süt', quantity: 1, unit: 'adet', unitPrice: 1000, vatRate: 20, vatIncluded: false, discount: 0 }], expectedTotal: 1200, rounding: 0, discount: 0, warnings: [] },
   };
   const blocksLeaving = () => {
     const e = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(e);
     return e.defaultPrevented;
   };
+
+  it.each([
+    ['işletme', { businessId: 'other' }],
+    ['para birimi', { currency: 'USD' }],
+  ] as const)('e-Fatura yanıtında %s uyuşmuyorsa formu doldurmaz', async (_, change) => {
+    const { api } = open(NEW, {
+      'POST /finance/e-belge/upload': reply(201, { ...xml, incoming: { ...xml.incoming, ...change } }),
+    });
+    await screen.findByRole('button', { name: 'Taslak kaydet' }, START);
+    fireEvent.change(await screen.findByLabelText('e-Fatura XML dosyası'), { target: { files: [new File(['<Invoice/>'], 'f.xml', { type: 'text/xml' })] } });
+    expect(await screen.findByText(/Beklenmeyen yanıt/)).toBeVisible();
+    expect(screen.queryByText(/1 kalem dolduruldu/)).toBeNull();
+    expect(api.find('POST', '/finance/line-matches/resolve')).toHaveLength(0);
+    expect(api.find('POST', '/finance/invoices')).toHaveLength(0);
+    expect(api.find('POST', '/finance/e-belge/incoming/in1/link')).toHaveLength(0);
+  });
 
   it('e-Fatura bağlantısı ve onaya gönderme bir kez olur; taslak kayıt tamamlanınca silinir, kapatınca belge açılır', async () => {
     const user = userEvent.setup();

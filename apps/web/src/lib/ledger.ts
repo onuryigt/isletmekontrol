@@ -75,7 +75,7 @@ export interface LedgerScopeBranch {
 
 export interface LedgerScope {
   items: LedgerScopeBranch[];
-  businesses: { id: string; name: string; canManageDefinitions: boolean }[];
+  businesses: { id: string; name: string; currency?: string; canManageDefinitions: boolean }[];
 }
 
 export interface Party {

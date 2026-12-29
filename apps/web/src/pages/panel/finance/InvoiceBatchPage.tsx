@@ -47,7 +47,8 @@ import { INVOICE_FILE_ACCEPT, INVOICE_TEXT_ACCEPT } from '../../../lib/ai';
 import { saveBlob } from '../../../lib/download';
 import { EBELGE_INVALIDATE, EBELGE_PATHS } from '../../../lib/ebelge';
 import { financeQs } from '../../../lib/finance';
-import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
+import { useDocumentCurrency, UncertainFields, type CurrencyHint } from './DocumentCurrency';
+import { fmtDate, fmtDateTime, fmtRecordedMoney } from '../../../lib/format';
 import { invoicePath } from '../../../lib/ledger';
 import { moduleOn } from '../../../lib/modules';
 import { can, canAny } from '../../../lib/permissions';
@@ -70,7 +71,8 @@ interface BatchHead {
   total: number;
 }
 
-interface BatchItem {
+interface BatchItem extends CurrencyHint {
+  uncertainFields?: string[];
   id: string;
   position: number;
   fileName: string;
@@ -160,7 +162,7 @@ function Flags({ item }: { item: BatchItem }) {
   return (
     <Stack spacing={0.5}>
       {item.duplicate && <Chip size="small" color="warning" label={t('Olası mükerrer')} title={item.duplicate} />}
-      {item.totalGap !== null && Math.abs(item.totalGap) > 100 && <Chip size="small" color="warning" label={t('Toplam farkı {tutar}', { tutar: fmtMoney(item.totalGap) })} title={t('Belgedeki toplam ile okunan kalemlerin toplamı farklı')} />}
+      {item.totalGap !== null && Math.abs(item.totalGap) > 100 && <Chip size="small" color="warning" label={t('Toplam farkı {tutar}', { tutar: fmtRecordedMoney(item.totalGap, item.currency) })} title={t('Belgedeki toplam ile okunan kalemlerin toplamı farklı')} />}
       {item.error && (
         <Typography variant="caption" color="error.main">
           {item.error}
@@ -260,13 +262,19 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
   const chosen = useBatchQuery<ItemDetail>('invoice-batch-item', chosenId ? `${BASE}/items/${id}?partyId=${chosenId}` : null);
   // İlk yanıttaki eşleşmeler önerilen tedarikçinindir; başka seçimde onun gibi gösterilmez.
   const unknownMatches = d?.status === 'READ' && !!suggested && (partyMode === 'create' || (partyMode === 'pick' && !picked));
-  const lines = (chosenId ? chosen.data?.lines : null) ?? d?.lines ?? [];
+  // Tedarikçi seçilirken belge yeniden okunmuş veya başka kasada aktarılmış olabilir.
+  const selected = chosenId ? chosen.data : undefined;
+  const changed = !!selected && (selected.id !== id || selected.status !== 'READ' ||
+    (!!selected.businessId && selected.businessId !== businessId) ||
+    (selected.currency ?? null) !== (d?.currency ?? null) ||
+    !!selected.currencyMismatch !== !!d?.currencyMismatch);
+  const lines = (changed ? null : selected?.lines) ?? d?.lines ?? [];
   // Kişi görmediği öneriyi kabul etmiş olmasın: yanıt beklenirken onay kapalı, eşleşmeler görünmüyorsa öneri kabulü kapalı.
   const matchesPending = !!d?.stockEnabled && !!chosenId && chosen.isFetching && !chosen.data;
-  const matchesHidden = unknownMatches || (!!chosenId && !chosen.data);
+  const matchesHidden = changed || unknownMatches || (!!chosenId && !chosen.data);
   const accepting = acceptSuggestions && !matchesHidden;
   const matchText = (l: ItemLine) =>
-    chosenId && !chosen.data ? (
+    changed ? '–' : chosenId && !chosen.data ? (
       <Typography variant="body2" color="text.secondary">
         {chosen.isError ? '–' : t('Yükleniyor…')}
       </Typography>
@@ -311,7 +319,8 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
       setFileError(e);
     }
   };
-  const ready = d?.status === 'READ' && !!branchId && !!day && (partyMode !== 'pick' || !!picked) && !matchesPending;
+  const decision = useDocumentCurrency(id, d, confirm.error, busy);
+  const ready = !changed && decision.ready && d?.id === id && (!d.businessId || d.businessId === businessId) && d.status === 'READ' && !!branchId && !!day && (partyMode !== 'pick' || !!picked) && !matchesPending;
   return (
     <Dialog open onClose={onClose} maxWidth="lg" fullWidth aria-labelledby="batch-item-title">
       <DialogTitle id="batch-item-title">{d ? `${d.fileName}${d.supplierName ? ` · ${d.supplierName}` : ''}` : t('Belge')}</DialogTitle>
@@ -350,7 +359,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
             {d.duplicate && <Alert severity="warning">{t('Olası mükerrer:')}{' '}{d.duplicate}</Alert>}
             {d.totalGap !== null && Math.abs(d.totalGap) > 100 && (
               <Alert severity="warning">
-                {t('Belgedeki toplam {belge}, okunan kalemlerin toplamı {okunan}. Kalemleri belgeyle karşılaştırın.', { belge: fmtMoney(d.expectedTotal ?? 0), okunan: fmtMoney(d.draftTotal ?? 0) })}
+                {t('Belgedeki toplam {belge}, okunan kalemlerin toplamı {okunan}. Kalemleri belgeyle karşılaştırın.', { belge: fmtRecordedMoney(d.expectedTotal ?? 0, d.currency), okunan: fmtRecordedMoney(d.draftTotal ?? 0, d.currency) })}
               </Alert>
             )}
             {d.warnings.map((w) => (
@@ -358,13 +367,14 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
                 {w}
               </Alert>
             ))}
+            <UncertainFields fields={d.uncertainFields} />
             <ResponsiveTable
               label={t('Okunan kalemler')}
               rows={lines}
               rowKey={(l) => String(l.index)}
               card={(l) => ({
                 title: l.productName,
-                amount: fmtMoney(l.unitPrice),
+                amount: fmtRecordedMoney(l.unitPrice, d.currency),
                 amountLabel: t('Birim fiyat'),
                 fields: [
                   { label: t('Miktar'), value: `${l.quantity} ${l.unit}` },
@@ -390,7 +400,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
                       <TableCell align="right">
                         {l.quantity} {l.unit}
                       </TableCell>
-                      <TableCell align="right">{fmtMoney(l.unitPrice)}</TableCell>
+                      <TableCell align="right">{fmtRecordedMoney(l.unitPrice, d.currency)}</TableCell>
                       <TableCell align="right">%{l.vatRate}</TableCell>
                       {d.stockEnabled && (
                         <TableCell>
@@ -402,6 +412,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
                 </TableBody>
               </Table>
             </ResponsiveTable>
+            {changed && <Alert severity="error">{t('Belge bilgileri değişti. Belgeyi kapatıp yeniden açın.')}</Alert>}
             <ErrorAlert error={chosen.error} onRetry={() => void chosen.refetch()} />
             {d.status === 'READ' && (
               <Stack spacing={1.5}>
@@ -438,6 +449,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
                     />
                   </Box>
                 )}
+                {decision.fields}
                 <ErrorAlert error={confirm.error ?? setWarehouse.error} />
               </Stack>
             )}
@@ -455,6 +467,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
             onClick={() =>
               confirm.mutate(
                 {
+                  ...decision.body,
                   branchId,
                   documentNo: no.trim() || null,
                   documentDate: day,
@@ -625,7 +638,7 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
               title: i.fileName,
               subtitle: [i.supplierName, i.documentNo, i.documentDate ? fmtDate(i.documentDate) : null].filter(Boolean).join(' · ') || undefined,
               badge: <Chip size="small" color={TONE[i.status]} label={i.statusLabel} />,
-              amount: i.draftTotal !== null ? fmtMoney(i.draftTotal) : undefined,
+              amount: i.draftTotal !== null ? fmtRecordedMoney(i.draftTotal, i.currency) : undefined,
               fields: [{ label: t('Sıra'), value: String(index + 1) }, wh.ok && { label: t('Depo'), value: i.warehouseSet ? whName(i.warehouseId) : `${whName(b.defaultWarehouseId)} (parti)` }, (!!i.duplicate || !!i.error || (i.totalGap !== null && Math.abs(i.totalGap) > 100)) && { label: t('Uyarı'), value: <Flags item={i} /> }],
               actions: actions(i, index),
               tone: i.status === 'FAILED' ? 'error' : i.duplicate ? 'warning' : undefined,
@@ -656,7 +669,7 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
                       </TableCell>
                       <TableCell>{i.supplierName ?? '—'}</TableCell>
                       <TableCell>{[i.documentNo, i.documentDate ? fmtDate(i.documentDate) : null].filter(Boolean).join(' · ') || '—'}</TableCell>
-                      <TableCell align="right">{i.draftTotal !== null ? fmtMoney(i.draftTotal) : '—'}</TableCell>
+                      <TableCell align="right">{i.draftTotal !== null ? fmtRecordedMoney(i.draftTotal, i.currency) : '—'}</TableCell>
                       {wh.ok && (
                         <TableCell>
                           {i.warehouseSet ? whName(i.warehouseId) : (

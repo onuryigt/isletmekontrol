@@ -116,6 +116,27 @@ describe('Toplu fatura okuma', () => {
     expect(api.find('POST', `${BASE}/${BATCH}/warehouse`)[0].body).toEqual({ warehouseId: 'w-cold' });
   });
 
+  it('para birimi okunmamışsa liste ve belge ayrıntısında lira simgesi eklemez', async () => {
+    const missing = { currency: null, expectedTotal: 12400, totalGap: 400 };
+    renderApp(`/panel/finans/toplu-fatura-okuma?parti=${BATCH}`, {
+      ...signedIn,
+      routes: routes({
+        [`GET ${BASE}/${BATCH}`]: batch({ items: [item(missing)] }),
+        [`GET ${BASE}/items/${ITEM}`]: { ...detail, ...missing, uncertainFields: ['currency'] },
+      }),
+    });
+    const button = await screen.findByRole('button', { name: 'Eşleşmeleri onayla' });
+    const row = button.closest('tr');
+    expect(row).toHaveTextContent('120,00');
+    expect(row).not.toHaveTextContent('₺');
+    await userEvent.click(button);
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText(/Kontrol edin: Para birimi/)).toBeVisible();
+    expect(dialog).toHaveTextContent('50,00');
+    expect(dialog).toHaveTextContent('124,00');
+    expect(dialog).not.toHaveTextContent('₺');
+  });
+
   it('belge penceresi fotoğrafı okunan alanların yanında önizler ve belgeye özel depo seçtirir', async () => {
     const { api } = renderApp(`/panel/finans/toplu-fatura-okuma?parti=${BATCH}`, {
       ...signedIn,
@@ -169,11 +190,11 @@ describe('Toplu fatura okuma', () => {
 
   describe('seçilen tedarikçinin eşleşmeleri görünmeden', () => {
     const party = { id: 's2', name: 'Hal Pazarı', isSupplier: true, archived: false };
-    const pick = async (forChosen: () => unknown) => {
+    const pick = async (forChosen: () => unknown, currencyMismatch = false) => {
       const { api } = renderApp(`/panel/finans/toplu-fatura-okuma?parti=${BATCH}`, {
         ...signedIn,
         routes: routes({
-          [`GET ${BASE}/items/${ITEM}`]: (r: FakeRequest) => (r.query.get('partyId') ? forChosen() : { ...detail, suggestedSupplier: { id: 's1', name: 'Manav Ali' } }),
+          [`GET ${BASE}/items/${ITEM}`]: (r: FakeRequest) => (r.query.get('partyId') ? forChosen() : { ...detail, currencyMismatch, currency: currencyMismatch ? 'USD' : 'TRY', suggestedRate: 40.5, suggestedSupplier: { id: 's1', name: 'Manav Ali' } }),
           'GET /finance/parties': { items: [party], truncated: false, partialScope: false, cities: [], totals: { count: 1, payable: 0, receivable: 0, overduePayable: 0, overdueReceivable: 0 }, canCreate: true },
           [`POST ${BASE}/items/${ITEM}/confirm`]: { invoiceId: 'inv1' },
         }),
@@ -186,10 +207,35 @@ describe('Toplu fatura okuma', () => {
       return { api, dialog, send: dialog.getByRole('button', { name: 'Onayla ve taslak fatura aç' }), accept: dialog.getByRole('checkbox', { name: 'Önerilen stok kartlarını da kabul et' }) };
     };
 
+    it.each([{ id: 'other' }, { currency: 'EUR' }, { status: 'CONFIRMED' }])('tedarikçi yanıtı belgeyle uyuşmuyorsa onay kapalı kalır (%o)', async changed => {
+      const { api, dialog, send, accept } = await pick(() => ({ ...detail, currency: 'TRY', ...changed }));
+      expect(await dialog.findByText('Belge bilgileri değişti. Belgeyi kapatıp yeniden açın.')).toBeVisible();
+      expect(send).toBeDisabled();
+      expect(accept).not.toBeChecked();
+      expect(api.find('POST', `${BASE}/items/${ITEM}/confirm`)).toHaveLength(0);
+    });
+
+    it('dövizli belgede kur kararı tek başına tedarikçi beklemesini geçemez', async () => {
+      let open!: () => void;
+      const gate = new Promise<void>((done) => { open = done; });
+      const { api, dialog, send, accept } = await pick(() => gate.then(() => ({ ...detail, currency: 'USD', currencyMismatch: true })), true);
+      await userEvent.click(dialog.getByRole('radio', { name: 'Kurla çevir' }));
+      expect(dialog.getByLabelText('Döviz kuru')).toHaveValue('40,5');
+      expect(api.find('POST', `${BASE}/items/${ITEM}/confirm`)).toHaveLength(0);
+      expect(send).toBeDisabled();
+      expect(accept).not.toBeChecked();
+      open();
+      await waitFor(() => expect(send).toBeEnabled());
+      expect(accept).toBeChecked();
+      await userEvent.click(send);
+      await waitFor(() => expect(api.find('POST', `${BASE}/items/${ITEM}/confirm`)).toHaveLength(1));
+      expect(api.find('POST', `${BASE}/items/${ITEM}/confirm`)[0].body).toMatchObject({ partyId: 's2', acceptSuggestions: true, exchangeRate: 40.5 });
+    });
+
     it('yanıt beklenirken onaylanamaz, gelince onaylanır', async () => {
       let open!: () => void;
       const gate = new Promise<void>((done) => { open = done; });
-      const { api, send, accept } = await pick(() => gate.then(() => detail));
+      const { api, send, accept } = await pick(() => gate.then(() => ({ ...detail, currency: 'TRY' })));
       expect(send).toBeDisabled();
       expect(accept).not.toBeChecked();
       open();
@@ -255,6 +301,34 @@ describe('Toplu fatura okuma', () => {
       await userEvent.click((await screen.findAllByRole('button', { name: 'Eşleşmeleri onayla' }))[0]);
       return { ...app, dialog: await screen.findByRole('dialog', { name: /bir\.xml/ }) };
     };
+
+    it('dövizli belgede açık karar ister, belirsiz satırı gösterir ve kuru sonraki belgeye taşımaz', async () => {
+      const path = BASE+'/items/'+A;
+      const { api, dialog } = await openFirst({
+        ['GET '+path]: { ...detail, ...list[0], supplierTaxId: '1234567890', currency: 'USD', currencyMismatch: true,
+          suggestedRate: 40.5, uncertainFields: ['documentNo','lines.0.vatRate'] },
+        ['POST '+path+'/confirm']: { invoiceId: 'f1' },
+      });
+      const box = within(dialog);
+      const save = await box.findByRole('button', { name: 'Onayla ve taslak fatura aç' });
+      expect(save).toBeDisabled();
+      expect(box.getByText(/1\. satır · KDV/)).toBeVisible();
+      expect(box.getByText(/Kontrol edin: Belge no/)).toBeVisible();
+      expect(box.getByText(/Domates/).closest('tr')).not.toHaveTextContent('₺');
+      await userEvent.click(box.getByRole('radio', { name: 'Kurla çevir' }));
+      const field = box.getByLabelText('Döviz kuru');
+      expect(field).toHaveValue('40,5');
+      await userEvent.clear(field);
+      await userEvent.type(field, '0,0000001');
+      expect(save).toBeDisabled();
+      await userEvent.clear(field);
+      await userEvent.type(field, '41,123456');
+      await userEvent.click(save);
+      await screen.findByRole('dialog', { name: /uc\.xml/ });
+      expect(api.find('POST', path+'/confirm')[0].body).toMatchObject({ exchangeRate: 41.123456 });
+      expect(box.queryByLabelText('Döviz kuru')).toBeNull();
+      expect(box.getByRole('button', { name: 'Onayla ve taslak fatura aç' })).toBeEnabled();
+    });
 
     it('sıra ve toplam yazar, önceki ve sonraki belgeye pencereyi kapatmadan geçer', async () => {
       const { dialog } = await openFirst();

@@ -137,6 +137,9 @@ export interface ReadDraftLine {
 }
 
 export interface ReadDraft {
+  currency?: string | null;
+  exchangeRate?: number | null;
+  uncertainFields?: string[];
   documentNo: string | null;
   documentDate: string | null;
   dueDate: string | null;
@@ -158,6 +161,9 @@ export interface UploadResult {
 }
 
 export interface ReadResult {
+  businessCurrency?: string;
+  suggestedRate?: number | null;
+  currencyMismatch?: boolean;
   via: 'XML' | 'READER';
   draft: ReadDraft;
   party: { id: string; name: string } | null;

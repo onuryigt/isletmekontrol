@@ -4,13 +4,13 @@ import type { ReactNode } from 'react';
 
 import { t } from '../../i18n';
 import { type AiModel, fmtSeconds, type InvoiceReading } from '../../lib/ai';
-import { fmtMoney } from '../../lib/format';
+import { fmtRecordedMoney } from '../../lib/format';
 
 export function InvoiceReadingCard({ reading: r, models }: { reading: InvoiceReading; models: AiModel[] }) {
   const rows: [string, ReactNode][] = [
     [t('Tedarikçi'), r.supplierName],
     [t('Fatura no'), r.documentNo],
-    [t('Ödenecek tutar'), r.documentTotal != null && fmtMoney(r.documentTotal, r.currency)],
+    [t('Ödenecek tutar'), r.documentTotal != null && fmtRecordedMoney(r.documentTotal, r.currency)],
     [t('Kalem'), String(r.lineCount)],
     // null: bakılmadı (satış faturası ya da stok kapalı); sıfır diye gösterilmez.
     [t('Stokla eşleşmeyen'), r.unmatchedLineCount != null && String(r.unmatchedLineCount)],
