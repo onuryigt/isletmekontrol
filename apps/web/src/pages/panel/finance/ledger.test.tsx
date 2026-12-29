@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -20,7 +20,8 @@ import {
   tagFitsKind,
   taxIdHint,
 } from '../../../lib/ledger';
-import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, signedInRoutes, staffAccess } from '../../../test/fakeApi';
+import { copyName } from '../../../lib/posOptionPages';
+import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, gate, ownerAccess, reply, signedInRoutes, staffAccess } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import { navFor } from '../PanelLayout';
 import { unitPriceInput, unitPriceOf } from './InvoiceFormDialog';
@@ -798,6 +799,43 @@ describe('fatura kalemleri, etiketler ve KDV', () => {
     await user.click(within(copy).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('POST', '/finance/vat-groups')).toHaveLength(2));
     expect(api.find('POST', '/finance/vat-groups')[1].body).toEqual({ businessId: BUSINESS_ID, name: 'Temel gıda (kopya)', rate: 1 });
+  });
+
+  it('kopya adı 60 karaktere sığar, eki kesilmez ve arşivdekiler dahil var olan adla çakışmaz', async () => {
+    const long = (n: number) => 'a'.repeat(n);
+    for (const n of [52, 53, 59, 60]) {
+      const name = copyName(long(n));
+      expect(name).toHaveLength(60);
+      expect(name.endsWith(' (kopya)')).toBe(true);
+    }
+    expect(copyName(long(60), [copyName(long(60))])).toBe(`${long(50)} (kopya 2)`);
+    expect(copyName('Gıda', ['GIDA  (KOPYA)', 'Gıda (kopya 2)'])).toBe('Gıda (kopya 3)');
+
+    const user = userEvent.setup();
+    const source = vatGroups.items.find((g) => g.name === 'Temel gıda')!;
+    const archived = { ...source, id: 'g-kopya', name: 'Temel gıda (kopya)', archived: true };
+    const first = gate({ ...vatGroups, items: [...vatGroups.items, archived] });
+    const second = gate({ ...vatGroups, items: [...vatGroups.items, archived, { ...source, id: 'g9', name: 'Temel gıda (kopya 2)' }] });
+    let all = first;
+    const { api } = renderApp('/panel/finans/kdv-raporlari?sekme=gruplar', { ...signedIn, routes: { ...baseRoutes(ledgerAccess()), 'GET /finance/vat-groups': (r: FakeRequest) => (r.query.get('includeArchived') === 'true' ? all.route() : vatGroups), 'POST /finance/vat-groups': (r: FakeRequest) => reply(201, { id: 'g9', ...(r.body as object) }) } });
+    await user.click(await screen.findByRole('button', { name: 'Temel gıda grubunu kopyala' }));
+    const copy = within(await screen.findByRole('dialog', { name: 'KDV grubunu kopyala' }));
+    // Bütün adlar gelmeden kaydedilemez.
+    expect(copy.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    await act(async () => first.open());
+    await waitFor(() => expect(copy.getByLabelText(/Grup adı/)).toHaveValue('Temel gıda (kopya 2)'));
+    await user.click(copy.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/finance/vat-groups')[0]?.body).toEqual({ businessId: BUSINESS_ID, name: 'Temel gıda (kopya 2)', rate: 1 }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    // İkinci kopya: eski liste elde dursa da yenisi gelmeden kaydedilemez.
+    all = second;
+    await user.click(await screen.findByRole('button', { name: 'Temel gıda grubunu kopyala' }));
+    const again = within(await screen.findByRole('dialog', { name: 'KDV grubunu kopyala' }));
+    expect(again.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    await act(async () => second.open());
+    await waitFor(() => expect(again.getByLabelText(/Grup adı/)).toHaveValue('Temel gıda (kopya 3)'));
+    expect(again.getByRole('button', { name: 'Kaydet' })).toBeEnabled();
   });
 
   it('raporu göremeyen kişi KDV sayfasında yalnızca grupları görür', async () => {
