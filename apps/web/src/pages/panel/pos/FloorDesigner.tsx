@@ -46,7 +46,7 @@ import { StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { type AreaAdmin, FIXTURE_KINDS, FIXTURE_LABEL, type FixtureKind, footprint, GRID_MAX, GRID_MIN, GRID_PRESETS, type LayoutFixture } from '../../../lib/posFloor';
 import { POS_FLOOR_INVALIDATE } from '../../../lib/posPanel';
-import { useAccountMutation } from '../../../lib/queries';
+import { useAccountMutation, useOnce } from '../../../lib/queries';
 import { srOnly } from '../srOnly';
 import {
   addFixture,
@@ -1165,34 +1165,39 @@ function AreaSummary({ area, draft, dirty, seats, onAdopt }: { area: AreaAdmin; 
 
 // ---- Toplu masa ----
 
+const BULK_MAX = 200;
+
 function BulkDialog({ areaId, onClose, onDone }: { areaId: string; onClose(): void; onDone(a: AreaAdmin & { created?: string[] }, asked: number): void }) {
   const [count, setCount] = useState('6');
   const [prefix, setPrefix] = useState('Masa'); // i18n-ignore kaydedilen masa adı öneki (veri)
   const [seats, setSeats] = useState('4');
   const bulk = useAccountMutation((api, body: { count: number; prefix?: string; seats: number }) => api.post<AreaAdmin & { created?: string[] }>(`/pos/areas/${areaId}/tables`, body), POS_FLOOR_INVALIDATE);
+  const create = useOnce(bulk);
   const n = Number(count);
   const s = Number(seats);
-  const valid = Number.isInteger(n) && n >= 1 && n <= 100 && Number.isInteger(s) && s >= 0 && s <= SEATS_MAX && prefix.trim().length <= 12;
+  const countValid = /^\d+$/.test(count) && n >= 1 && n <= BULK_MAX;
+  const seatsValid = /^\d+$/.test(seats) && s <= SEATS_MAX;
+  const valid = countValid && seatsValid && prefix.trim().length <= 12;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!valid) return;
-    bulk.mutate({ count: n, seats: s, ...(prefix.trim() ? { prefix: prefix.trim() } : {}) }, { onSuccess: (a) => onDone(a, n) });
+    create({ count: n, seats: s, ...(prefix.trim() ? { prefix: prefix.trim() } : {}) }, a => onDone(a, n));
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-bulk-title">
+    <Dialog open onClose={bulk.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="pos-bulk-title">
       <form onSubmit={submit} noValidate>
         <DialogTitle id="pos-bulk-title">{translate('Toplu masa ekle')}</DialogTitle>
         <DialogContent>
           <DialogContentText sx={{ mb: 2 }}>{translate('Masalar ızgaradaki ilk boş hücrelere eklenir; numara şubede kaldığı yerden devam eder (ör. Masa 7, Masa 8).')}</DialogContentText>
           <Stack spacing={2}>
-            <TextField autoFocus label={translate('Adet')} value={count} onChange={(e) => setCount(e.target.value.replace(/\D/g, '').slice(0, 3))} helperText="1–100" slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
-            <TextField label={translate('Ad öneki')} value={prefix} onChange={(e) => setPrefix(e.target.value.slice(0, 12))} helperText={translate('Örn. "Masa", "B", "Bahçe"')} />
-            <TextField label={translate('Sandalye')} value={seats} onChange={(e) => setSeats(e.target.value.replace(/\D/g, '').slice(0, 2))} helperText={`0–${SEATS_MAX}`} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+            <TextField autoFocus label={translate('Adet')} value={count} onChange={(e) => setCount(e.target.value)} error={!countValid} disabled={bulk.isPending} helperText={`1–${BULK_MAX}`} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+            <TextField label={translate('Ad öneki')} disabled={bulk.isPending} value={prefix} onChange={(e) => setPrefix(e.target.value.slice(0, 12))} helperText={translate('Örn. "Masa", "B", "Bahçe"')} />
+            <TextField label={translate('Sandalye')} value={seats} onChange={(e) => setSeats(e.target.value)} error={!seatsValid} disabled={bulk.isPending} helperText={`0–${SEATS_MAX}`} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
             <ErrorAlert error={bulk.error} />
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button disabled={bulk.isPending} onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={!valid || bulk.isPending}>
             {translate('Masaları ekle')}
           </Button>

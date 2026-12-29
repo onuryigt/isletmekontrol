@@ -217,6 +217,38 @@ describe('salon ve masalar: kroki tasarımcısı', () => {
     expect(api.find('GET', '/pos/floor-plan').length).toBeGreaterThanOrEqual(2);
   });
 
+  it('200 masa isteğini bir kez yollar ve sığan masa sayısını gösterir', async () => {
+    const path = `/pos/areas/${AREA}/tables`;
+    const { api } = renderApp(PATH, { ...signedIn, routes: routes({
+      [`POST ${path}`]: reply(201, { ...area({ layoutVersion: 2 }), created: ['Masa 3', 'Masa 4'] }),
+    }) });
+    await openGrid();
+    await userEvent.click(screen.getByRole('button', { name: 'Toplu masa ekle' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Toplu masa ekle' }));
+    const count = dialog.getByLabelText('Adet');
+    const seats = dialog.getByLabelText('Sandalye');
+    const submit = dialog.getByRole('button', { name: 'Masaları ekle' });
+    const form = submit.closest('form')!;
+    for (const value of ['0', '201', '2000', '-2', '1,5', '1e2']) {
+      fireEvent.change(count, { target: { value } });
+      expect(submit).toBeDisabled();
+      fireEvent.submit(form);
+    }
+    fireEvent.change(count, { target: { value: '200' } });
+    expect(submit).toBeEnabled();
+    for (const value of ['', '-3', '400']) {
+      fireEvent.change(seats, { target: { value } });
+      expect(submit).toBeDisabled();
+      fireEvent.submit(form);
+    }
+    expect(api.find('POST', path)).toHaveLength(0);
+    fireEvent.change(seats, { target: { value: '0' } });
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    expect(await screen.findByText('Izgarada yer kalmadığı için 2 masa eklendi.')).toBeVisible();
+    expect(api.find('POST', path).map(r => r.body)).toEqual([{ count: 200, seats: 0, prefix: 'Masa' }]);
+  });
+
   it('toplu masa ekler (değişiklik varken kapalı) ve ızgara boyutunu değiştirir', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(PATH, {
