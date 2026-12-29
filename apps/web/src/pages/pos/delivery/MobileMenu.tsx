@@ -450,7 +450,7 @@ export function GuestMenu({ menu: m, api, reset, onStep }: { menu: Menu; api: Cl
     observer.observe(node);
     return () => { active = false; observer.disconnect(); setBasketTitleVisible(false); };
   }, [watchBasket]);
-  if (reset && receipts[0]) return <main className="p7 full kiosk"><Tracking api={api} session={session} receipt={receipts[0]} reset={reset} /></main>;
+  if (reset && receipts[0]) return <main className="p7 full kiosk"><Tracking lang={lang} api={api} session={session} receipt={receipts[0]} reset={reset} /></main>;
   if (reset && askPlace && !place) return <PlaceChoice lang={lang} name={m.name} theme={q.theme} onPick={setPlace} onCancel={reset} />;
   if (reset && login && entry) return <MemberEntry login={login} only={entry === 'sms' ? 'sms' : undefined} theme={q.theme} api={api} auth={{ session, ticketToken: m.ticketToken }} reset={reset}
     onDone={who => { setNotice(''); signIn(who); }} onClose={() => setEntry(undefined)}
@@ -476,7 +476,7 @@ export function GuestMenu({ menu: m, api, reset, onStep }: { menu: Menu; api: Cl
         {login && orderable && !member && <button disabled={busy} onClick={() => setEntry('any')}>Üye girişi</button>}
         {!!home?.length && (area || narrowed) && <button onClick={() => { setSearch(''); setPicked([]); setCurrent(''); setArea(null); }}>{w.home}</button>}
       </div>}
-      {receipts.map(r => <Tracking key={r.id} receipt={r} api={api} session={session} />)}
+      {receipts.map(r => <Tracking lang={lang} key={r.id} receipt={r} api={api} session={session} />)}
       {m.wifiNetworks?.length ? <WifiCards networks={m.wifiNetworks} /> : q.wifi && <details><summary>Wi-Fi</summary>{q.wifi}</details>}
       {q.calls && m.table && <nav>{[['WAITER', w.waiter], ['BILL', w.bill], ['WATER', w.water]].map(([k, t]) => <button key={k} disabled={busy} onClick={() => send(k)}>{t}</button>)}</nav>}
       {m.table && q.orders && !m.ticketToken && <p>Masada açık adisyon yok. <button onClick={() => window.location.reload()}>Yenile</button></p>}

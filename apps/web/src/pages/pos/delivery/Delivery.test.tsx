@@ -280,7 +280,11 @@ it('QR menü çevirisi, alerjen, sipariş, tükendi ve su çağrısı', async ()
   expect(screen.queryByText('Send for waiter approval')).not.toBeInTheDocument();
   fireEvent.click(screen.getByText('Water · Details'));
   fireEvent.click(screen.getByText('Send for waiter approval'));
-  expect(await screen.findByText(/garson onayı bekliyor/)).toBeInTheDocument();
+  expect(await screen.findByText('Waiting for your server to confirm the order.')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Menu language'), { target: { value: 'tr' } });
+  expect(screen.getByText(/garson onayı bekliyor/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Menü dili'), { target: { value: 'en' } });
+  expect(post.mock.calls.filter(([path]) => path === '/order')).toHaveLength(1);
   expect(post).toHaveBeenCalledWith('/order', expect.objectContaining({ line: expect.objectContaining({ menuItemId: 'su', quantity: 1 }) }));
   fireEvent.click(screen.getByText('Request water'));
   await waitFor(() => expect(post).toHaveBeenCalledWith('/call', expect.objectContaining({ kind: 'WATER' })));

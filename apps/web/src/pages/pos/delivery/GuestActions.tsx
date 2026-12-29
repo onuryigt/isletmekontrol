@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
+import { guestWords } from './guestWords';
 import type { Client } from './types';
 import { CustomFeedback, useGuestForm } from './GuestFeedbackForm';
 
@@ -8,12 +9,12 @@ type Payment = { amount: number; points: number; remaining: number; paid: boolea
 type OrderState = { number: string; status: string };
 type TrackingResult = OrderState & { payment?: (Payment & { refunded: number }) | null };
 export type Receipt = OrderState & { id: string; orderNumber?: string; loyalty?: Payment };
-const stages: Record<string, string> = {
-  PENDING: 'Siparişiniz garson onayı bekliyor.', APPROVED: 'Siparişiniz alındı.', REJECTED: 'Sipariş kabul edilmedi.',
-  QUEUED: 'Sırada', PREPARING: 'Hazırlanıyor', READY: 'Hazır', SERVED: 'Teslim edildi', CLOSED: 'Sipariş kapandı.',
-};
-
-export function Tracking({ receipt, api, session, reset }: { receipt: Receipt; api: Client; session: string; reset?: () => void }) {
+export function Tracking({ receipt, api, session, reset, lang = 'tr' }: { lang?: string; receipt: Receipt; api: Client; session: string; reset?: () => void }) {
+  const w = guestWords(lang);
+  const stages: Record<string, string> = {
+    PENDING: w.pending, APPROVED: w.approved, REJECTED: w.rejected, QUEUED: w.queued,
+    PREPARING: w.preparing, READY: w.ready, SERVED: w.served, CLOSED: w.closed,
+  };
   const card = useRef<HTMLElement>(null);
   useEffect(() => { card.current?.scrollIntoView?.({ block: 'center' }); }, []);
   const [tracked, set] = useState<TrackingResult>();
@@ -47,19 +48,19 @@ export function Tracking({ receipt, api, session, reset }: { receipt: Receipt; a
       return () => clearTimeout(timer);
     }
   }, [reset]);
-  return <section ref={card} className="card stack" role="status">
-    {current.number && <h2>Sipariş no · {current.number}</h2>}
-    {orderNumber && orderNumber !== current.number && <p>Adisyon no · {orderNumber}</p>}
+  return <section ref={card} lang={lang} dir={/^ar(?:$|[-_])/i.test(lang) ? 'rtl' : 'ltr'} className="card stack" role="status">
+    {current.number && <h2>{w.orderNo} · {current.number}</h2>}
+    {orderNumber && orderNumber !== current.number && <p>{w.billNo} · {orderNumber}</p>}
     <strong>{stages[current.status]}</strong>
-    {offline && 'Durum güncellenemedi. Yeniden deneniyor.'}
-    {reset && refunded > 0 && <p>İade edilen · {fmtMoney(refunded)}</p>}
+    {offline && w.retryStatus}
+    {reset && refunded > 0 && <p>{w.refund} · {fmtMoney(refunded)}</p>}
     {reset && !ended && <>
-      {!!payment?.amount && <p>Puanla ödenen · {fmtMoney(payment.amount)}</p>}
-      {payment && !payment.paid && payment.remaining > 0 && <p><strong>Kasada ödenecek · {fmtMoney(payment.remaining)}</strong></p>}
-      <p>Numaranızı ekrandan takip edin.{!receipt.loyalty && tracked?.payment === undefined ? ' Ödemeyi kasada yapabilirsiniz.' : ''}</p>
-      {payment?.paid && !refunded && <p>Ödemeniz tamamlandı, kasaya gitmeniz gerekmez.</p>}
+      {!!payment?.amount && <p>{w.paidPoints} · {fmtMoney(payment.amount)}</p>}
+      {payment && !payment.paid && payment.remaining > 0 && <p><strong>{w.dueCounter} · {fmtMoney(payment.remaining)}</strong></p>}
+      <p>{w.watchNumber}{!receipt.loyalty && tracked?.payment === undefined ? ' ' + w.payCounter : ''}</p>
+      {payment?.paid && !refunded && <p>{w.paidFull}</p>}
     </>}
-    {reset && <button className="go" onClick={reset}>Yeni sipariş</button>}
+    {reset && <button className="go" onClick={reset}>{w.newOrder}</button>}
   </section>;
 }
 
