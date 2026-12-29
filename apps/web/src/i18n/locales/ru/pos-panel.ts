@@ -905,6 +905,16 @@ const dict: Dictionary = {
   'Silinen ödeme geri alınsın mı?': 'Восстановить удалённый платёж?',
   '{yontem} · {tutar} adisyona geri eklenecek. Müşteriden tekrar para alınmayacak. Kalan tutar {kalan}.': '{yontem} · {tutar} будет снова учтено в счёте. Повторного списания не будет. Осталось оплатить: {kalan}.',
   '{name} ödemesini geri al': 'Восстановить платёж {name}',
+  'Tezgâh': 'Обслуживание за стойкой',
+  'Masa servisi': 'Обслуживание за столиками',
+  'Bu adımlar artık hazır değil.': 'Эти шаги нужно проверить снова.',
+  'Kurulum başka bir ekranda değişti. Seçimlerinizi kontrol edip yeniden kaydedin.': 'Настройки изменились на другом экране. Проверьте свой выбор и сохраните снова.',
+  'Yazıdan masa taslağı': 'План столиков по описанию',
+  'Bölüm adları ve masa sayıları': 'Названия зон и количество столиков',
+  'Örnek: Salon 12, Bahçe 8. Kişisel veri yazmayın.': 'Пример: зал 12, сад 8. Не вводите личные данные.',
+  'Masa tarifimin {recipient} gönderilmesini ve gösterilen kredi tutarını onaylıyorum.': 'Согласен отправить описание столиков в {recipient} и списать указанное количество кредитов.',
+  'Doğrula: {ad} · {n} masa': 'Подтвердить: {ad} · столиков: {n}',
+  'En fazla 20 bölüm eklenebilir.': 'Можно добавить до 20 зон.',
 };
 
 export default dict;

@@ -4,6 +4,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
+import { TableDraft, type DraftArea } from './TableDraft';
 import { ApiError } from '../../../api/client';
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { t, tx } from '../../../i18n';
@@ -14,7 +15,7 @@ import { useSession } from '../../../lib/session';
 
 export type BatchKind = 'MENU' | 'TABLES';
 interface Batch { id: string; kind: BatchKind; source: string; count: number; createdAt: string; createdByName: string | null; undoneAt: string | null; undoneByName: string | null; canUndo: boolean }
-interface Setup { batches: Batch[]; steps: { step: string; summary?: { suggested?: { name: string; count: number; seats: number }[] | null } }[] }
+interface Setup { branchId?: string; batches: Batch[]; steps: { key?: string; step?: string; summary?: { suggested?: { name: string; count: number; seats: number }[] | null } }[] }
 interface TablesPlan { created: number; areas: { name: string; areaId: string | null; newArea: boolean; existing: number; added: string[] }[] }
 type KeepReason = 'OPEN_TICKET' | 'USED' | 'RECIPE' | 'IN_SET' | 'LINKED' | 'EDITED';
 interface UndoPlan { kind: BatchKind; removed: { id: string; name: string }[]; kept: { id: string; name: string; reason: KeepReason }[]; groups: { id: string; name: string }[] }
@@ -34,7 +35,13 @@ const REASON: Record<KeepReason, string> = {
 
 function useSetup(branchId: string) {
   const { api, accountId } = useSession();
-  return useQuery({ queryKey: [KEY, accountId, branchId], queryFn: () => api.get<Setup>(`/pos/setup/${branchId}`), retry: false, enabled: !!branchId });
+  return useQuery({ queryKey: [KEY, accountId, branchId], queryFn: async () => {
+    const setup = await api.get<Setup>(`/pos/setup/${branchId}`);
+    if (setup.branchId !== undefined && setup.branchId !== branchId) {
+      throw new Error(t('Seçili şube doğrulanamadı. Şubeyi yeniden seçin.'));
+    }
+    return setup;
+  }, retry: false, enabled: !!branchId });
 }
 const missing = (e: unknown) => e instanceof ApiError && e.status === 404;
 const Old = () => <Alert severity="info">{t('Bu ekran sunucu sürümünüzde henüz yok.')}</Alert>;
@@ -48,7 +55,7 @@ const whole = (v: string, min: number, max: number) => (/^\d{1,3}$/.test(v.trim(
 export function BulkTablesDialog({ branchId, branchName, areas, onClose, onDone }: { branchId: string; branchName: string; areas: { name: string; tables: number }[]; onClose(): void; onDone(created: number): void }) {
   const setup = useSetup(branchId);
   const [rows, setRows] = useState<AreaRow[] | null>(null);
-  const suggested = setup.data?.steps.find((s) => s.step === 'TABLES')?.summary?.suggested;
+  const suggested = setup.data?.steps.find((s) => (s.key ?? s.step) === 'TABLES')?.summary?.suggested;
   useEffect(() => {
     if (rows || !setup.data) return;
     const list = areas.length ? areas.slice(0, MAX_AREAS).map((a) => ({ ...blank, name: a.name, count: String(a.tables) })) : (suggested ?? []).map((a) => ({ ...blank, name: a.name, count: String(a.count), seats: String(a.seats) }));
@@ -75,6 +82,15 @@ export function BulkTablesDialog({ branchId, branchName, areas, onClose, onDone 
     preview.reset();
     setRows(list.map((r, k) => (k === i ? { ...r, ...patch } : r)));
   };
+  const merge = (areas: DraftArea[]) => {
+    const next = list.filter(r => r.name.trim() || r.count || r.prefix);
+    for (const a of areas) {
+      const index = next.findIndex(r => low(r.name) === low(a.name));
+      if (index === -1) next.push({ ...blank, name: a.name, count: String(a.count) });
+      else next[index] = { ...next[index], count: String(a.count) };
+    }
+    return next;
+  };
   const bad = list.map(problem);
   return (
     <Dialog open onClose={busy ? undefined : onClose} maxWidth="md" fullWidth>
@@ -98,6 +114,8 @@ export function BulkTablesDialog({ branchId, branchName, areas, onClose, onDone 
         ) : (
           <Stack spacing={2} sx={{ mt: 1 }}>
             <Typography variant="body2" color="text.secondary">{t('Her bölümde olmasını istediğiniz toplam masa sayısını yazın. Eksik masalar eklenir, var olan masalara dokunulmaz.')}</Typography>
+            <TableDraft key={branchId} branchId={branchId} disabled={busy} fits={areas => merge(areas).length <= MAX_AREAS}
+              apply={areas => { preview.reset(); setRows(merge(areas)); }} />
             {list.map((r, i) => (
               <Stack key={i} role="group" aria-label={r.name.trim() || t('{n}. bölüm', { n: i + 1 })} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'flex-start' }}>
                 <TextField size="small" sx={{ flex: 2 }} label={t('Bölüm adı')} value={r.name} onChange={(e) => edit(i, { name: e.target.value })} error={!!r.name && !!bad[i]} helperText={r.name && bad[i] ? bad[i] : undefined} slotProps={{ htmlInput: { maxLength: 40 } }} />

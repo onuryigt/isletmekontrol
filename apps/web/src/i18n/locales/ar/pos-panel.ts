@@ -905,6 +905,16 @@ const dict: Dictionary = {
   'Silinen ödeme geri alınsın mı?': 'استعادة الدفعة المحذوفة؟',
   '{yontem} · {tutar} adisyona geri eklenecek. Müşteriden tekrar para alınmayacak. Kalan tutar {kalan}.': 'ستُعاد الدفعة {yontem} بقيمة {tutar} إلى الفاتورة. لن يُخصم المبلغ من العميل مرة أخرى. المبلغ المتبقي {kalan}.',
   '{name} ödemesini geri al': 'استعادة دفعة {name}',
+  'Tezgâh': 'خدمة الكاونتر',
+  'Masa servisi': 'خدمة الطاولات',
+  'Bu adımlar artık hazır değil.': 'تحتاج هذه الخطوات إلى مراجعة من جديد.',
+  'Kurulum başka bir ekranda değişti. Seçimlerinizi kontrol edip yeniden kaydedin.': 'تغيّرت إعدادات التهيئة على شاشة أخرى. راجع اختياراتك واحفظها مجددًا.',
+  'Yazıdan masa taslağı': 'مسودة الطاولات من نص',
+  'Bölüm adları ve masa sayıları': 'أسماء الأقسام وعدد الطاولات',
+  'Örnek: Salon 12, Bahçe 8. Kişisel veri yazmayın.': 'مثال: الصالة 12، الحديقة 8. لا تكتب بيانات شخصية.',
+  'Masa tarifimin {recipient} gönderilmesini ve gösterilen kredi tutarını onaylıyorum.': 'أوافق على إرسال وصف الطاولات إلى {recipient} واستخدام الرصيد الموضح.',
+  'Doğrula: {ad} · {n} masa': 'تأكيد: {ad} · عدد الطاولات {n}',
+  'En fazla 20 bölüm eklenebilir.': 'يمكن إضافة 20 قسمًا كحد أقصى.',
 };
 
 export default dict;
