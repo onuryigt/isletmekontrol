@@ -33,7 +33,7 @@ import { courierReport } from './courier-report';
 import { listZones, quoteZone, removeZone, saveZone } from './zones';
 import { connectionId, DeliveryDrivers } from './drivers';
 import { manager, OrdersService, type PollResult } from './orders.service';
-import { board, channelProfit, deliveryChannelCsv, inbox, panel, qrReport, reportItems, reportMenu, tables } from './reports';
+import { board, channelProfit, closeOlderCalls, deliveryChannelCsv, inbox, panel, qrReport, reportItems, reportMenu, tables } from './reports';
 import { PlatformBulkDto, platformsBulk, platformsOverview } from './platforms-overview';
 import { ChannelRequestQueryDto, listChannelRequests } from './channel-requests';
 import { listMappings, MappingQueryDto, MappingSetDto, MappingSuggestDto, setMappings, suggestMappings } from './platform-mapping';
@@ -364,6 +364,7 @@ export class DeliveryTerminalController {
       const receives = await receivesCalls(tx, c.branchId, c.terminalId);
       const hit = await tx.posServiceCall.updateMany({ where: { branchId: c.branchId, id, answeredAt: null, ...(!receives ? { kind: 'PHONE' } : {}) }, data: { answeredAt: new Date() } });
       if (!hit.count) throw new NotFoundException('Açık çağrı bulunamadı.');
+      await closeOlderCalls(tx, c, id);
       return { ok: true };
     });
   }

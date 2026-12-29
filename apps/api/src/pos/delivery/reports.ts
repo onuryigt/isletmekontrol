@@ -229,6 +229,31 @@ async function marketplaceInbox(tx: Tx, { accountId, branchId }: StaffCtx, platf
   return channels.length || pending || cancelled ? { channels, pending, cancelled } : undefined;
 }
 
+/** Gelen arama bu süre boyunca kartta görünür, sonra kaçan aramalara geçer. */
+const CALL_LIVE_MS = 5 * 60_000;
+const MISSED_CALL_MS = 24 * 60 * 60_000;
+const MISSED_CALL_LIMIT = 50;
+
+/** Son 24 saatte yanıtlanmadan süresi geçen telefon aramaları, en yenisi önce. */
+async function missedCalls(tx: Tx, s: { accountId: string; branchId: string }, now = Date.now()) {
+  const rows = await tx.posServiceCall.findMany({
+    where: { branchId: s.branchId, kind: 'PHONE', answeredAt: null, phoneCipher: { not: null }, createdAt: { gte: new Date(now - MISSED_CALL_MS), lt: new Date(now - CALL_LIVE_MS) } },
+    orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: MISSED_CALL_LIMIT,
+  });
+  return rows.map((c) => ({ id: c.id, phone: openConnectionSecret<string>(connectionId(s, c.id), c.phoneCipher!), createdAt: c.createdAt }));
+}
+
+/** Bir numaraya dönülünce aynı numaranın daha eski yanıtsız aramaları da kapanır. Numara şifreli durduğu için tek tek açılıp bakılır. */
+export async function closeOlderCalls(tx: Tx, s: { accountId: string; branchId: string }, id: string) {
+  const call = await tx.posServiceCall.findFirst({ where: { id, branchId: s.branchId, kind: 'PHONE', phoneCipher: { not: null } } });
+  if (!call) return;
+  const phoneOf = (c: { id: string; phoneCipher: string | null }) => openConnectionSecret<string>(connectionId(s, c.id), c.phoneCipher!);
+  const phone = phoneOf(call);
+  const older = await tx.posServiceCall.findMany({ where: { branchId: s.branchId, kind: 'PHONE', answeredAt: null, phoneCipher: { not: null }, createdAt: { lte: call.createdAt } }, orderBy: { createdAt: 'desc' }, take: 500 });
+  const same = older.filter((c) => phoneOf(c) === phone).map((c) => c.id);
+  if (same.length) await tx.posServiceCall.updateMany({ where: { branchId: s.branchId, id: { in: same }, answeredAt: null }, data: { answeredAt: new Date() } });
+}
+
 export async function inbox(tx: Tx, ctx: StaffCtx) {
   const { branchId } = ctx;
   const { settings: prefs } = await terminalSettings(tx, ctx.terminalId);
@@ -244,7 +269,7 @@ export async function inbox(tx: Tx, ctx: StaffCtx) {
   const calls = await tx.posServiceCall.findMany({
     where: { branchId, answeredAt: null, OR: [
       ...(receives ? [{ kind: { not: 'PHONE' } }] : []),
-      ...(cfg.branch.phone ? [{ kind: 'PHONE', createdAt: { gte: new Date(Date.now() - 300_000) } }] : []),
+      ...(cfg.branch.phone ? [{ kind: 'PHONE', createdAt: { gte: new Date(Date.now() - CALL_LIVE_MS) } }] : []),
     ] },
     orderBy: { createdAt: 'asc' },
   });
@@ -263,6 +288,7 @@ export async function inbox(tx: Tx, ctx: StaffCtx) {
       id: c.id, kind: c.kind, tableId: c.tableId, table: name(c.tableId), createdAt: c.createdAt,
       phone: c.phoneCipher ? openConnectionSecret<string>(connectionId(ctx, c.id), c.phoneCipher) : null
     })),
+    ...(cfg.branch.phone ? { missedCalls: await missedCalls(tx, ctx) } : {}),
     requests: requests.map(r => ({ id: r.id, selection: storedCart(r.selection)[0],
       lines: storedCart(r.selection).map(l => {
         const item = names.get(l.menuItemId);
