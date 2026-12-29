@@ -57,6 +57,21 @@ describe('Satış belgesi · alıcı, aktarım ve hesap sınırı',()=>{
     expect((await p.api.get(other)).body.offices).toEqual([]);
   });
 
+  it('belge kayıtlı satışın para birimini taşır; açık adisyonda işletmeninkini',async()=>{
+    const paid=await f.sale(),open=await f.sale();
+    await f.pay(paid);
+    await k.M().post(root+'document/'+paid.id).send(body).expect(201);
+    await k.M().post(root+'document/'+open.id).send({...body,kind:'ADDITION'}).expect(201);
+    const seen=async(id:string)=>[(await f.detail(id)).documents.map((d:{currency:string})=>d.currency),
+      (await f.api.get(f.url).expect(200)).body.documents.filter((d:{ticketId:string})=>d.ticketId===id).map((d:{currency:string})=>d.currency)];
+    const once=(await seen(paid.id))[0].length;
+    expect(once).toBeGreaterThan(0);
+    await k.db.query("UPDATE sales SET currency='EUR' WHERE id=(SELECT sale_id FROM pos_tickets WHERE id=$1)",[paid.id]);
+    expect((await seen(paid.id))[0]).toEqual(Array(once).fill('EUR'));
+    expect(new Set((await seen(paid.id))[1])).toEqual(new Set(['EUR']));
+    expect(await seen(open.id)).toEqual([['TRY'],['TRY']]);
+  });
+
   it('e-Arşiv hatası kılavuzla saklanır ve tekrar aynı belge numarasıyla tekilleşir',async()=>{
     const t=await f.sale();await f.pay(t);
     const url=f.url+'/document/'+t.id;
