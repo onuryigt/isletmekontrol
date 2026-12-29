@@ -499,6 +499,22 @@ describe('terminaller: profil, köprü ve özel ayar (POS-3)', () => {
     expect(api.find('PATCH', `/pos/terminals/${T1}`)[1].body).toEqual({ bridgeTerminalId: T2 });
   });
 
+  it.each([['Kadın · Erkek', 'ADULTS'], ['Kadın · Erkek · Çocuk sayısı', 'CHILD']])('kişi sayısı ayrımını yalnız seçili terminale yazar (%s)', async (name, mode) => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes({
+      'GET /pos/settings': settings(),
+      [`PATCH /pos/terminals/${T1}`]: terminal(),
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Bar kasası: bu terminale özel ayarlar' }));
+    const dialog = within(await screen.findByRole('dialog', { name: /Bar kasası/ }));
+    const field = await dialog.findByRole('combobox', { name: 'Kişi sayısı' });
+    expect(field).toHaveTextContent('Toplam');
+    await user.click(field);
+    await user.click(await screen.findByRole('option', { name }));
+    await user.click(dialog.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', `/pos/terminals/${T1}`)[0]?.body).toEqual({ settings: { guestMix: mode } }));
+  });
+
   it('terminal açılış salonu yalnız bu şubenin etkin bölümlerinden kaydedilir', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes({
@@ -540,6 +556,7 @@ describe('terminaller: profil, köprü ve özel ayar (POS-3)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Bar kasası: bu terminale özel ayarlar' }));
     const dialog = within(await screen.findByRole('dialog', { name: /Bar kasası/ }));
     expect(dialog.queryByText('Açılış bölümü')).toBeNull();
+    expect(dialog.queryByRole('combobox', { name: 'Kişi sayısı' })).toBeNull();
     expect(api.find('GET', '/pos/floor-plan')).toHaveLength(0);
   });
 
