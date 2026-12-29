@@ -52,3 +52,13 @@ it('kişi sayısı atlanmışsa aynı sıfır servisle indirime ve tekrarına iz
     expect(ticketDiscountMatches({ ...after, ...invalid }, offer, before)).toBe(false);
   }
 });
+
+it('eski kasada yalnız servis toplamı varsa tarifeyi zorunlu tutmaz, tam dökümde bakiyeyi denetler', () => {
+  const old = { ...perGuest(1), serviceCharge: undefined, subtotal: 5000, total: 5750 };
+  expect(inconsistentService(old)).toBe(false);
+  const full = { ...old, discountTotal: 500, treatTotal: 0, promoTotal: 0 };
+  expect(inconsistentService(full)).toBe(false);
+  expect(inconsistentService({ ...full, total: 6250 })).toBe(true);
+  expect(inconsistentService({ ...full, serviceCharge: null })).toBe(true);
+  expect(inconsistentService({ ...full, serviceChargeRemoved: true })).toBe(true);
+});

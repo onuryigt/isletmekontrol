@@ -43,11 +43,18 @@ export function inconsistentService(ticket: Ticket): boolean {
   const charge = ticket.serviceCharge;
   const service = ticket.serviceChargeTotal ?? charge?.amount ?? 0;
   if (!Number.isSafeInteger(service) || service < 0) return true;
-  if (!charge && !ticket.serviceChargeRemoved) return charge === null && service !== 0;
+  // Servissiz satışlarda da tam fiyat dökümünü doğrula. Eski kasanın
+  // göndermediği indirim veya kampanya tutarını sıfır varsayma.
+  const fullSummary = ticket.subtotal != null && ticket.treatTotal != null &&
+    ticket.discountTotal != null && ticket.promoTotal != null;
+  if (!charge && !ticket.serviceChargeRemoved) {
+    if (charge === null && service !== 0) return true;
+    if (!fullSummary) return false;
+  }
   const net = ticket.total - service;
   if (ticket.subtotal != null && net !== ticket.subtotal - (ticket.treatTotal ?? 0) -
       (ticket.discountTotal ?? 0) - (ticket.promoTotal ?? 0)) return true;
-  if (!charge) return service !== 0;
+  if (!charge) return !!ticket.serviceChargeRemoved && service !== 0;
   if (charge.amount !== service) return true;
   // Servis sıfırken tarife kaldırma ve eksik kişi sayısını tamamlama açık kalır.
   if (!service) return false;
