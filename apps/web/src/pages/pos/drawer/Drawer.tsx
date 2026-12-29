@@ -1,6 +1,6 @@
 import { cashDenominations } from '../../../lib/cashDenominations';
 import { countCurrencies, currencies, CurrencyInputs } from './ForeignCount';
-import { cashAttempt, cashRequestId, keepDraft, pastCash, readCash, readDraft, writeCash, type CashAction, type CashBody } from './cashRequests';
+import { cashAmount, cashAttempt, cashRequestId, keepDraft, pastCash, readCash, readDraft, writeCash, type CashAction, type CashBody } from './cashRequests';
 import { AbandonedCash, cashKind, cashLabel, PastCash, PendingCash, useAlertFocus } from './PendingCash';
 import { useCloseGuard } from './useCloseGuard';
 import { Alert, Box, Button, Checkbox, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
@@ -348,8 +348,11 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
   const askServer = async (value: string) => {
     const result = await api.drawer.get<{ recorded: false } | { recorded: true; kind: string; amount: number | null; createdAt: string; sessionId?: string | null }>(
       '/drawers/requests/' + cashRequestId(value));
+    // Eski kayıtlarda ve vardiya devrinde karşılaştırılacak tutar olmayabilir.
+    const expectedAmount = cashAmount(value);
     if (result.recorded !== false && (result.recorded !== true || result.kind !== value.split('|')[0] ||
       typeof result.createdAt !== 'string' || !Number.isFinite(Date.parse(result.createdAt)) ||
+      (expectedAmount !== undefined && result.amount !== expectedAmount) ||
       (result.amount !== null && !Number.isSafeInteger(result.amount)))) {
       throw new Error(t('Kayıt doğrulanamadı.', 'Could not verify the record.'));
     }

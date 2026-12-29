@@ -71,6 +71,29 @@ it('gider sorgusuna dönen farklı türde kayıt belirsizliği sona erdirmez', a
   expect(screen.getByText('Sonucu öğren')).toBeEnabled();
 });
 
+it.each([
+  { amount: 724, past: false }, { amount: null, past: false }, { amount: 726, past: true },
+])('giderin tutarı uyuşmadığında bekleyeni korur, doğru yanıtı aynı numarayla sorgular ($amount, $past)', async ({ amount, past }) => {
+  const { server, routes, view, mount } = await start(() => { throw new TypeError('lost'); });
+  const [request] = server.find('POST', '/pos/drawers/d/expenses');
+  const path = '/pos/drawers/requests/' + request.body.clientRequestId;
+  const saved = { recorded: true, kind: 'EXPENSE', amount: 725, createdAt: '2026-01-02T10:00:00Z', sessionId: 's' };
+  routes['GET ' + path] = { ...saved, amount };
+  view.unmount();
+  if (past) routes['GET /pos/day-end'] = { ...drawerState, session: { ...drawerState.session, id: 's2' } };
+  mount();
+  fireEvent.click(await screen.findByText('Sonucu öğren'));
+  await waitFor(() => expect(server.find('GET', path)).toHaveLength(1));
+  await waitFor(() => expect(screen.getByText('Yenile')).toBeEnabled());
+  expect(screen.queryByText(/Kayıt bulundu/)).toBeNull();
+  expect(screen.getByText('Kayıt doğrulanamadı.')).toBeVisible();
+  routes['GET ' + path] = saved;
+  fireEvent.click(screen.getByText('Sonucu öğren'));
+  expect(await screen.findByText(/Kayıt bulundu · Gider · .*7,25/)).toBeVisible();
+  expect(server.find('GET', path)).toHaveLength(2);
+  expect(server.calls.filter(c => c.method === 'POST')).toHaveLength(1);
+});
+
 it('aşağı kaydırılan gider formunda belirsizliği ve sonucu başa getirir', async () => {
   const { server, routes, content } = await start(() => { throw new TypeError('lost'); });
   expect(content.scrollTop).toBe(0);
