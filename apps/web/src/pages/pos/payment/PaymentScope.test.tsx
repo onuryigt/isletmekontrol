@@ -429,7 +429,7 @@ it('kısmi nakitte işlem etiketi, alınan ve kalan aynı işletme birimindedir'
   expect(notify).toHaveBeenCalledWith(expect.objectContaining({ text: '€20,00 alındı · kalan €30,00' }));
 });
 
-it('cari onayı açıkken terminal birimi değişirse tutar yeni birimle yazılmaz', async () => {
+async function openAccountConfirmation() {
   const method: Method = { id: 'cari', kind: 'ACCOUNT', name: 'Cari' };
   const run = vi.fn().mockResolvedValue(undefined);
   const deps = {
@@ -443,7 +443,28 @@ it('cari onayı açıkken terminal birimi değişirse tutar yeni birimle yazılm
   fireEvent.click(await screen.findByRole('button', { name: /^Deneme,/ }));
   expect(await screen.findByRole('dialog', { name: 'Cari hesaba yazılsın mı?' })).toHaveTextContent('€50,00');
   run.mockClear();
-  rerender(<Pos deps={{ ...deps, currency: 'USD' }} method={method} />);
+  return { run, deps, changeCurrency: () => rerender(<Pos deps={{ ...deps, currency: 'USD' }} method={method} />) };
+}
+
+it('yönetici PIN girerken birim değişirse cari ödeme ikinci kez gönderilmez', async () => {
+  const { run, deps, changeCurrency } = await openAccountConfirmation();
+  run.mockRejectedValueOnce(new ApiError(403, 'Onay gerekli', 'POS_APPROVAL_REQUIRED', {
+    action: 'ACCOUNT_LIMIT', approvers: [{ membershipId: 'mgr', name: 'Mine' }],
+  }));
+  fireEvent.click(screen.getByRole('button', { name: 'Hesaba yaz' }));
+  const keys = within(await screen.findByRole('group', { name: 'Onay PIN tuş takımı' }));
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(run).toHaveBeenCalledWith(expect.objectContaining({ type: 'PAY', partyId: 'a' }));
+  changeCurrency();
+  for (const name of ['1', '2', '3', '4']) fireEvent.click(keys.getByRole('button', { name }));
+  await act(async () => { fireEvent.click(keys.getByRole('button', { name: 'Onayla' })); });
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(deps.notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning', text: expect.stringContaining('ödeme geçmişini kontrol edin') }));
+});
+
+it('cari onayı açıkken terminal birimi değişirse tutar yeni birimle yazılmaz', async () => {
+  const { run, deps, changeCurrency } = await openAccountConfirmation();
+  changeCurrency();
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(deps.notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning' }));
   expect(run).not.toHaveBeenCalled();

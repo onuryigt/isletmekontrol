@@ -585,3 +585,22 @@ it('geç gelen eski oturum kaydını gösterir, yeni kasada tahsilatı tekrarlat
   expect(api.collect).toHaveBeenCalledTimes(1);
   expect(localStorage.getItem('pos.collection.pending.a')).toBeNull();
 });
+
+it('pencere kapandıktan sonra reddedilen tahsilatı yeniden açınca sorgular, kendiliğinden yazmaz', async () => {
+  const api = setup();
+  let reject!: (err: Error) => void;
+  api.collect = vi.fn(() => new Promise((_, fail) => { reject = fail; }));
+  const view = await show(api);
+  submit();
+  await waitFor(() => expect(api.collect).toHaveBeenCalledTimes(1));
+  const id = api.collect.mock.calls[0][1].clientRequestId;
+  view.unmount();
+  reject(new ApiError(409, 'Kasa değişti', 'POS_DRAWER_SESSION_CHANGED'));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  await show(api);
+  await waitFor(() => expect(api.collectionResult).toHaveBeenCalledWith(id));
+  expect(screen.getByText(/Kayıt bulunamadı/)).toBeVisible();
+  expect(screen.getByLabelText('Tutar')).toHaveValue('');
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+  expect(api.collect).toHaveBeenCalledTimes(1);
+});
