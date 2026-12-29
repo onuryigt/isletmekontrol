@@ -418,13 +418,24 @@ describe('Ara sayım: kaybolan yanıt', () => {
   });
 
   it('cihazda tutar da not da durmaz, sayım bitince iz kalmaz', async () => {
-    const { ui } = await loseOnce('4321,09');
-    const kept = () => JSON.stringify([Object.entries(sessionStorage), Object.entries(localStorage)]);
-    expect(sessionStorage).toHaveLength(1);
-    expect(kept()).not.toMatch(/4321|432109|Gizli|cash|note/i);
+    // Geçerli bir işlem numarasının içinde de tutarın rakamları bulunabilir.
+    const id = '94321b5c-0d29-4ac1-be42-bbf2d163441f';
+    vi.spyOn(crypto, 'randomUUID').mockReturnValue(id);
+    const { ui, counts } = await loseOnce('4321,09');
+    const key = async (fields: unknown[]) => {
+      const bytes = new TextEncoder().encode(JSON.stringify(fields));
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+      return 'pos.spot.pending.' + Array.from(digest, n => n.toString(16).padStart(2, '0')).join('');
+    };
+    const scope = await key([state.id, session.id, session.cashierId, 'u']);
+    const data = await key([state.day, state.currency, { cash: 432109, note: 'Gizli not' }]);
+    expect(counts()[0]).toMatchObject({ clientRequestId: id, cash: 432109, note: 'Gizli not' });
+    expect(Object.entries(sessionStorage)).toEqual([[scope, data + '|' + id]]);
+    expect(localStorage).toHaveLength(0);
     await send();
     onlyConfirmed('₺4.321,09');
     expect(sessionStorage).toHaveLength(0);
+    expect(localStorage).toHaveLength(0);
     ui.unmount();
   });
 
