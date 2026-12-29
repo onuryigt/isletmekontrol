@@ -29,14 +29,21 @@ function rejected(err: unknown) {
     (err.status === 400 || err.status === 403 || err.status === 409);
 }
 
-// Sunucu tutar belirtilmezse tam iade yapar. Eksik yerel kayıtla yeniden deneme yapılmaz.
-function validRefund(body: WasteBody | LooseRefundBody) {
-  return 'methodId' in body && typeof body.methodId === 'string' && !!body.methodId.trim() &&
-    typeof body.clientOpId === 'string' && !!body.clientOpId.trim() &&
-    Number.isSafeInteger(body.amount) && body.amount > 0 && body.amount <= 100_000_000 &&
-    typeof body.restock === 'boolean' && Array.isArray(body.items) && body.items.length > 0 && body.items.length <= 40 &&
+function validEntry(body: WasteBody) {
+  return typeof body?.clientOpId === 'string' && !!body.clientOpId.trim() &&
+    Array.isArray(body.items) && body.items.length > 0 && body.items.length <= 40 &&
     body.items.every(row => typeof row?.menuItemId === 'string' && !!row.menuItemId.trim() &&
-      Number.isFinite(row.quantity) && row.quantity >= 0.001 && row.quantity <= 100);
+      Number.isFinite(row.quantity) && row.quantity >= 0.001 && row.quantity <= 100 &&
+      (row.unitPrice == null || (Number.isSafeInteger(row.unitPrice) && row.unitPrice >= 0 && row.unitPrice <= 100_000_000)));
+}
+
+// Sunucu tutar belirtilmezse tam iade yapar. Eksik yerel kayıtla yeniden deneme yapılmaz.
+function validBody(body: WasteBody | LooseRefundBody, refund: boolean) {
+  if (!validEntry(body)) return false;
+  if (!refund) return !('methodId' in body);
+  return 'methodId' in body && typeof body.methodId === 'string' && !!body.methodId.trim() &&
+    Number.isSafeInteger(body.amount) && body.amount > 0 && body.amount <= 100_000_000 &&
+    typeof body.restock === 'boolean';
 }
 
 function matchesRefund(receipt: LooseRefundReceipt, body: LooseRefundBody) {
@@ -58,7 +65,15 @@ function validWaste(result: WasteReceipt) {
 
 function restore(key: string, refund: boolean): Saved | null {
   const data = JSON.parse(sessionStorage.getItem(key) ?? '{"receipts":[]}') as Saved;
-  if (refund && (data.undo || (data.pending !== undefined && !validRefund(data.pending)))) return null;
+  if (data.undo && (refund || data.pending !== undefined ||
+      typeof data.undo.clientOpId !== 'string' || !data.undo.clientOpId.trim() ||
+      !data.receipts.some(r => r.ticketId === data.undo?.ticketId && validWaste(r)))) return null;
+  const pending = data.pending;
+  if (pending !== undefined) {
+    if (!validBody(pending, refund)) return null;
+    if (pending.expectedCurrency !== undefined && data.pendingCurrency !== undefined &&
+        pending.expectedCurrency !== data.pendingCurrency) return null;
+  }
   return { ...data, receipts: data.receipts.filter(r => r.ticketId === data.undo?.ticketId || Date.parse(r.undoUntil) > Date.now()) };
 }
 
@@ -240,7 +255,7 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
     }
   }
   async function send(body: WasteBody | LooseRefundBody, pin?: { membershipId: string; pin: string }) {
-    if (refund ? !validRefund(body) : 'methodId' in body) { fail(storageError); return; }
+    if (!validBody(body, refund)) { fail(storageError); return; }
     if (!active.current || !online || !saved || sending.current || saved.undo) return;
     sending.current = true;
     setBusy(true);
@@ -409,7 +424,7 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
           ? <Button onClick={() => { fail(''); refresh(n => n + 1); }}>{t('Yeniden dene', 'Retry')}</Button>
           : <Typography>{t('Yükleniyor…', 'Loading…')}</Typography>)}
         {saved?.pending && !approval && !busy && <Alert severity="warning">
-          {refund ? t('İade sonucu belirsiz. Para vermeyin. Yeniden gönderirseniz kayıt yoksa iade tamamlanır.', 'Refund unconfirmed. Do not pay out. Retrying completes any missing refund.') : t('Önceki kaydın sonucunu kontrol edin.', 'Check the previous entry.')}
+          {refund ? t('İade sonucu belirsiz. Para vermeyin. Yeniden gönderirseniz kayıt yoksa iade tamamlanır.', 'Refund unconfirmed. Do not pay out. Retrying completes any missing refund.') : t('Önce zayi kaydını sorgulayın. Yeniden gönderirseniz kayıt yoksa ürün stoktan düşer.', 'Check the waste record first. Retrying deducts stock if no record exists.')}
           {pendingRefund && <Typography fontWeight={600}>
             {recorded(pendingRefund.amount, pendingCurrency)} · {data?.menu.paymentMethods.find(m => m.id === pendingRefund.methodId)?.name ?? t('Önceki yöntem', 'Previous method')}
             {' · '}{pendingRefund.restock ? t('Stoğa dönecek', 'Return to stock') : t('Stoğa dönmeyecek', 'Do not restock')}
@@ -418,7 +433,7 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
           {pendingRefund && <Button variant="contained" disabled={!online} onClick={() => void checkEntry()}>
             {t('İade kaydını sorgula', 'Check refund record')}
           </Button>}
-          {!refund && <Button disabled={!online} onClick={() => void checkEntry()}>
+          {!refund && <Button variant="contained" disabled={!online} onClick={() => void checkEntry()}>
             {t('Zayi kaydını sorgula', 'Check waste record')}
           </Button>}
           {closable && closable === saved.pending.clientOpId &&
@@ -426,7 +441,7 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
               {t('Kaydedilmediyse vazgeç', 'Cancel if not recorded')}
             </Button>}
           <Button disabled={!online || !pendingCurrency} onClick={() => void send(saved.pending!)}>{refund
-            ? t('Aynı iadeyi yeniden gönder', 'Retry same refund') : t('Sonucu kontrol et', 'Check result')}</Button>
+            ? t('Aynı iadeyi yeniden gönder', 'Retry same refund') : t('Aynı zayiyi yeniden gönder', 'Retry same waste entry')}</Button>
         </Alert>}
         {selected.map((r, index) => <Stack key={index} direction="row" alignItems="center" spacing={1}>
           <Typography sx={{ flex: 1 }}>{r.quantity.toLocaleString('tr-TR')}{items.find(i => i.id === r.menuItemId)?.saleUnit === 'KG' ? ' kg' : ''} × {items.find(i => i.id === r.menuItemId)?.name ?? r.menuItemId}
@@ -461,7 +476,7 @@ function EntryDialog({ refund = false, onSearch, scope, api, settings, online, o
         {saved?.receipts.map(r => <Stack key={r.ticketId} direction="row" alignItems="center" spacing={1}>
           <Typography sx={{ flex: 1 }}>#{r.number} · {recorded(r.amount, r.currency)} · {t('Son geri alma', 'Undo by')} {new Date(r.undoUntil).toLocaleTimeString()}</Typography>
           {saved.undo?.ticketId === r.ticketId
-            ? <Button disabled={busy || !online} onClick={() => void undo(r.ticketId)}>{t('Geri almayı kontrol et', 'Check reversal')}</Button>
+            ? <Button disabled={busy || !online} onClick={() => void undo(r.ticketId)}>{t('Geri almayı yeniden dene', 'Retry reversal')}</Button>
             : confirmUndo === r.ticketId ? <>
               <Button onClick={() => setUndo(undefined)}>{t('Vazgeç', 'Cancel')}</Button>
               <Button disabled={!online || frozen} onClick={() => void undo(r.ticketId)}>{t('Geri almayı onayla', 'Confirm reversal')}</Button>

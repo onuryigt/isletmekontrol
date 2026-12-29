@@ -33,21 +33,21 @@ it('tükenmiş ürünü bir kez düşer, yanıt kaybında aynı işlemle doğrul
   api.waste.mockRejectedValueOnce(new TypeError());
   const ui = render(view());
   await submit();
-  await screen.findByText('Sonucu kontrol et');
+  await screen.findByText('Aynı zayiyi yeniden gönder');
   expect(api.waste).toHaveBeenCalledTimes(1);
   expect(api.waste.mock.calls[0][0]).toMatchObject({ items: [{ menuItemId: 'p', quantity: 1 }], reason: 'Döküldü' });
   ui.rerender(view('b'));
   await screen.findByText('Çay');
-  expect(screen.queryByText('Sonucu kontrol et')).toBeNull();
+  expect(screen.queryByText('Aynı zayiyi yeniden gönder')).toBeNull();
   ui.rerender(view('a', false));
-  expect(screen.getByText('Sonucu kontrol et')).toBeDisabled();
+  expect(screen.getByText('Aynı zayiyi yeniden gönder')).toBeDisabled();
   ui.rerender(view());
-  fireEvent.click(screen.getByText('Sonucu kontrol et'));
+  fireEvent.click(screen.getByText('Aynı zayiyi yeniden gönder'));
   fireEvent.click(await screen.findByText('Geri al'));
   expect(api.waste.mock.calls[1][0]).toEqual(api.waste.mock.calls[0][0]);
   api.undoWaste.mockRejectedValueOnce(new TypeError());
   fireEvent.click(screen.getByText('Geri almayı onayla'));
-  fireEvent.click(await screen.findByText('Geri almayı kontrol et'));
+  fireEvent.click(await screen.findByText('Geri almayı yeniden dene'));
   await screen.findByText('Zayi geri alındı');
   expect(api.undoWaste.mock.calls[0]).toEqual(api.undoWaste.mock.calls[1]);
   expect(api.undoWaste.mock.calls[0][0]).toBe('t');
@@ -185,7 +185,7 @@ it('kesin ret sonrası ürünü düzeltmek için listeye döner', async () => {
   api.waste.mockRejectedValueOnce(new ApiError(409, 'Ürün değişti', 'POS_MENU_CHANGED'));
   render(view());
   await submit();
-  expect(screen.queryByText('Sonucu kontrol et')).toBeNull();
+  expect(screen.queryByText('Aynı zayiyi yeniden gönder')).toBeNull();
   expect(await screen.findByText('Sebep seç (1)')).toBeEnabled();
 });
 
@@ -197,20 +197,20 @@ it.each([401, 403, 408, 429, 503])('yanıt kaybından sonra %i gelince kaydı ve
   api.waste.mockRejectedValueOnce(new TypeError()).mockRejectedValueOnce(interrupted);
   const ui = render(view());
   await submit();
-  await act(async () => { fireEvent.click(screen.getByText('Sonucu kontrol et')); });
+  await act(async () => { fireEvent.click(screen.getByText('Aynı zayiyi yeniden gönder')); });
   ui.unmount();
   const again = render(view());
-  expect(screen.getByText('Sonucu kontrol et')).toBeVisible();
-  fireEvent.click(screen.getByText('Sonucu kontrol et'));
+  expect(screen.getByText('Aynı zayiyi yeniden gönder')).toBeVisible();
+  fireEvent.click(screen.getByText('Aynı zayiyi yeniden gönder'));
   fireEvent.click(await screen.findByText('Geri al'));
   expect(api.waste.mock.calls[2][0]).toEqual(api.waste.mock.calls[0][0]);
   api.undoWaste.mockRejectedValueOnce(new TypeError()).mockRejectedValueOnce(interrupted);
   await act(async () => { fireEvent.click(screen.getByText('Geri almayı onayla')); });
-  await act(async () => { fireEvent.click(screen.getByText('Geri almayı kontrol et')); });
+  await act(async () => { fireEvent.click(screen.getByText('Geri almayı yeniden dene')); });
   expect(onFatal).toHaveBeenCalledWith(interrupted);
   again.unmount();
   render(view());
-  fireEvent.click(screen.getByText('Geri almayı kontrol et'));
+  fireEvent.click(screen.getByText('Geri almayı yeniden dene'));
   await screen.findByText('Zayi geri alındı');
   expect(api.undoWaste.mock.calls[2]).toEqual(api.undoWaste.mock.calls[0]);
 });
@@ -225,18 +225,18 @@ it('önceki pencereden geç dönen zayi geri alma, yeni kaydın numarasını sil
   fireEvent.click(await screen.findByText('Geri almayı onayla'));
   await waitFor(() => expect(api.undoWaste).toHaveBeenCalledTimes(1));
   ui.rerender(view('b'));
-  expect(screen.queryByText('Geri almayı kontrol et')).toBeNull();
+  expect(screen.queryByText('Geri almayı yeniden dene')).toBeNull();
   ui.rerender(view('a'));
-  fireEvent.click(await screen.findByText('Geri almayı kontrol et'));
+  fireEvent.click(await screen.findByText('Geri almayı yeniden dene'));
   await screen.findByText('Zayi geri alındı');
   expect(api.undoWaste.mock.calls[1]).toEqual(api.undoWaste.mock.calls[0]);
   api.waste.mockRejectedValueOnce(new TypeError());
   await submit();
-  await screen.findByText('Sonucu kontrol et');
+  await screen.findByText('Aynı zayiyi yeniden gönder');
   await act(async () => { finish({ ticketId: 't' }); });
   ui.unmount();
   render(view());
-  fireEvent.click(await screen.findByText('Sonucu kontrol et'));
+  fireEvent.click(await screen.findByText('Aynı zayiyi yeniden gönder'));
   await screen.findByText('Geri al');
   expect(api.waste.mock.calls[2][0]).toEqual(api.waste.mock.calls[1][0]);
 });
@@ -263,7 +263,7 @@ it.each([{ ticketId: '' }, { number: 0 }, { amount: -1 }, { count: 0 }, { duplic
     render(view());
     await submit();
     expect(screen.queryByText(/Zayi kaydedildi/)).toBeNull();
-    fireEvent.click(await screen.findByText('Sonucu kontrol et'));
+    fireEvent.click(await screen.findByText('Aynı zayiyi yeniden gönder'));
     await screen.findByText('Geri al');
     expect(api.waste.mock.calls[1][0]).toEqual(api.waste.mock.calls[0][0]);
   },
@@ -281,7 +281,7 @@ it.each([{ ticketId: 'other' }, { number: 43 }, { count: 2 }, { duplicate: null 
     expect(screen.queryByText('Zayi geri alındı')).toBeNull();
     ui.unmount();
     render(view());
-    fireEvent.click(await screen.findByText('Geri almayı kontrol et'));
+    fireEvent.click(await screen.findByText('Geri almayı yeniden dene'));
     await screen.findByText('Zayi geri alındı');
     expect(api.undoWaste.mock.calls[1]).toEqual(api.undoWaste.mock.calls[0]);
   },
@@ -309,4 +309,49 @@ it('eski zayiyi yeniden yazmadan kayıtlı para birimiyle getirir', async () => 
   expect(await screen.findByText(/Zayi kaydedildi/)).toHaveTextContent('€50,00');
   expect(api.waste).not.toHaveBeenCalled();
   expect(JSON.parse(sessionStorage.getItem('pos:waste:a')!).receipts[0].currency).toBe('EUR');
+});
+
+it('belirsiz zayide sonuç sorgusu stok hareketi oluşturmaz, yazma düğmesi yeniden göndereceğini söyler', async () => {
+  const { api, view } = setup();
+  api.waste.mockRejectedValueOnce(new TypeError());
+  render(view());
+  await submit();
+  const body = api.waste.mock.calls[0][0];
+  api.opStatus.mockResolvedValue({ clientOpId: body.clientOpId, applied: false, acceptsClose: true });
+  fireEvent.click(await screen.findByText('Zayi kaydını sorgula'));
+  await screen.findByText('Kaydedilmediyse vazgeç');
+  expect(api.waste).toHaveBeenCalledTimes(1);
+  expect(api.closeLooseOp).not.toHaveBeenCalled();
+  expect(screen.queryByText('Sonucu kontrol et')).toBeNull();
+  expect(screen.getByText(/stoktan düşer/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Aynı zayiyi yeniden gönder' }));
+  await screen.findByText(/Zayi kaydedildi/);
+  expect(api.waste).toHaveBeenCalledTimes(2);
+  expect(api.waste.mock.calls[1][0]).toEqual(body);
+});
+
+it.each([{ clientOpId: '' }, { items: [] }, { items: [{ menuItemId: 'p', quantity: 0 }] },
+  { expectedCurrency: 'USD' }, { methodId: 'cash' }])('tutarsız zayi kaydını korur ve tekrar göndermez (%#)', async patch => {
+  const { api, view } = setup();
+  const raw = JSON.stringify({ receipts: [], pendingCurrency: 'TRY', pending: {
+    clientOpId: 'op', items: [{ menuItemId: 'p', quantity: 1 }], ...patch,
+  } });
+  sessionStorage.setItem('pos:waste:a', raw);
+  render(view());
+  expect(screen.getByText(/İşlem kaydı korunamıyor/)).toBeVisible();
+  expect(await screen.findByText('Çay')).toBeDisabled();
+  expect(screen.queryByText('Aynı zayiyi yeniden gönder')).toBeNull();
+  expect(api.waste).not.toHaveBeenCalled();
+  expect(sessionStorage.getItem('pos:waste:a')).toBe(raw);
+});
+
+it.each([{ clientOpId: '' }, { ticketId: 'başka' }])('bozuk geri alma kaydında stok hareketi başlatmaz (%#)', async patch => {
+  const { api, view } = setup();
+  const raw = JSON.stringify({ receipts: [receipt], undo: { clientOpId: 'op', ticketId: 't', ...patch } });
+  sessionStorage.setItem('pos:waste:a', raw);
+  render(view());
+  expect(screen.getByText(/İşlem kaydı korunamıyor/)).toBeVisible();
+  expect(await screen.findByText('Çay')).toBeDisabled();
+  expect(api.undoWaste).not.toHaveBeenCalled();
+  expect(sessionStorage.getItem('pos:waste:a')).toBe(raw);
 });
