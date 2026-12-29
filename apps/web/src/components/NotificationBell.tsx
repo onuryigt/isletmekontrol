@@ -29,6 +29,7 @@ import { useLiveNotices } from '../lib/liveNotices';
 import { useSession } from '../lib/session';
 import { ConfirmDialog, ErrorAlert } from './common';
 import { NoticeToasts } from './NoticeToasts';
+import { ReportNoticeDownload } from './ReportNoticeDownload';
 import { NotificationSettingsDialog } from './NotificationSettings';
 import { t } from '../i18n';
 
@@ -352,6 +353,7 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
           <List dense sx={{ maxHeight: 420, overflow: 'auto', py: 0 }} aria-label={t('Bildirim listesi')}>
             {items.map((n) => (
               <ListItem key={n.id} disablePadding sx={{ alignItems: 'flex-start', bgcolor: n.read ? undefined : 'action.hover', borderBottom: '1px solid', borderColor: 'divider' }}>
+                <Box sx={{ flex: 1, minWidth: 0 }}>
                 <ListItemButton onClick={() => open(n)} sx={{ alignItems: 'flex-start', minWidth: 0 }}>
                   {!n.read && <Box component="span" aria-label={t('Okunmadı')} sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'info.main', mt: 1, mr: 1, flexShrink: 0 }} />}
                   <ListItemText
@@ -371,6 +373,8 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
                     }
                   />
                 </ListItemButton>
+                {variant === 'panel' && <Box sx={{ px: 1 }}><ReportNoticeDownload n={n} onDone={() => { if (!n.read) markOne.mutate(n.id); }} /></Box>}
+                </Box>
                 <Stack sx={{ py: 0.5, pr: 0.5, flexShrink: 0 }}>
                   {!n.read && (
                     <IconButton aria-label={t('Okundu say: {title}', { title: n.title })} disabled={markOne.isPending} onClick={() => markOne.mutate(n.id)} sx={{ width: 40, height: 40 }}>

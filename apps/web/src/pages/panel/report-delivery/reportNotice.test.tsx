@@ -558,3 +558,49 @@ it.each(['en', 'de', 'fr', 'es', 'ru', 'ar'] as const)('yeni metinlerin %s çevi
     expect(dict[text].includes('{hesap}'), text).toBe(text.includes('{hesap}'));
   }
 });
+
+describe('Bildirim satırından indirme', () => {
+  const N = 'cccccccc-0000-4000-8000-000000000001';
+  const notice = (over: object = {}) => ({
+    id: N, kind: 'REPORT_FILE_READY', title: 'Rapor hazır: Satış sayıları', body: null, link: link(FILE, ACCOUNT_ID),
+    entityType: 'REPORT_FILE', entityId: FILE, read: false, createdAt: '2026-12-21T08:00:05Z', ...over,
+  });
+  const NAME = 'Dosyayı indir: Rapor hazır: Satış sayıları';
+  const start = (path: string, item: object, extra: Record<string, Route> = {}) => renderApp(path, {
+    ...signedIn,
+    routes: routes({
+      'GET /notifications': { unread: 1, total: 1, items: [item] },
+      'GET /notifications/unread-count': { unread: 1 },
+      [`POST /notifications/${N}/read`]: { ok: true },
+      [`GET /report-files/${FILE}/download`]: { ok: true },
+      ...extra,
+    }),
+  }).api;
+
+  it.each(['/panel/bildirimler', '/panel'])('%s: sayfadan ayrılmadan iner ve bildirim okundu olur', async (path) => {
+    const api = start(path, notice());
+    if (path === '/panel') await userEvent.click(await screen.findByRole('button', { name: /^Bildirimler, 1 okunmamış/ }));
+    await userEvent.click(await screen.findByRole('button', { name: NAME }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(api.find('GET', `/report-files/${FILE}/download`)).toHaveLength(1);
+    await waitFor(() => expect(api.find('POST', `/notifications/${N}/read`)).toHaveLength(1));
+  });
+
+  it('indirilemeyen dosyanın nedeni satırda yazar, bildirim okunmamış kalır', async () => {
+    const api = start('/panel/bildirimler', notice(), { [`GET /report-files/${FILE}/download`]: changed });
+    await userEvent.click(await screen.findByRole('button', { name: NAME }));
+    expect(await screen.findByText(/artık erişiminiz olmayan bilgiler/)).toBeVisible();
+    expect(saved).toEqual([]);
+    expect(api.find('POST', `/notifications/${N}/read`)).toHaveLength(0);
+  });
+
+  it.each([
+    ['başka hesabın dosyası', { link: link(FILE, OTHER) }],
+    ['hazırlanamayan rapor', { kind: 'REPORT_FILE_FAILED' }],
+    ['kimliği bozuk dosya', { link: null, entityId: '../me' }],
+  ])('%s için düğme çıkmaz', async (_, over) => {
+    start('/panel/bildirimler', notice(over));
+    expect(await screen.findByText('Rapor hazır: Satış sayıları')).toBeVisible();
+    expect(screen.queryByRole('button', { name: NAME })).toBeNull();
+  });
+});
