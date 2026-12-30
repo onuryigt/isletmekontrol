@@ -18,7 +18,8 @@ const SOMETIMES: Record<string, RegExp> = {
   ledger: /^tax_\d+$/,
   'ledger-receipts': /^((base|tax)_\d+|pay_[A-Z_]+|treat|service|tip|cancelled|taxDelta|unallocated|taxUnknown)$/,
   branches: /^(platform_.+|platformOther|avgBasketAll)$/,
-  matrix: /^b_.+$/,
+  // Uzun günlük ödeme tablosunda günler satıra, ödeme tipleri sütuna geçer; seçim iki yönde de tanınır.
+  matrix: /^(label|day|b_.+|m_.+)$/,
   removed: /^b_\d{4}-\d\d-\d\d$/,
   'days-side': /^d_\d{4}-\d\d-\d\d$/,
   'staff-matrix': /^(c_\d+|other)$/,
@@ -58,6 +59,8 @@ export function pickColumns<C extends { key: string }>(slug: string, columns: C[
   const unknown = absent.find((k) => !SOMETIMES[slug]?.test(k));
   if (unknown) throw new BadRequestException(tmsg('Bilinmeyen sütun: {sutun}', { sutun: unknown.slice(0, 80) }));
   const picked = keys.flatMap((k) => byKey.get(k) ?? []);
+  // Seçim tablonun öteki yönündeyken yapılmış: burada karşılığı yok, sütunların hepsi yazılır.
+  if (slug === 'matrix' && absent.length && picked.every((c) => c.key === 'total')) return { columns, absent: [] };
   if (!picked.length) throw new BadRequestException('Seçilen sütunların hiçbiri bu raporda yok.');
   return { columns: picked, absent };
 }

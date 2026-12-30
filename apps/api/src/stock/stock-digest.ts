@@ -93,12 +93,13 @@ export interface StockPeriodRow {
 
 /**
  * Dönemin tüketimi ve sayım farkı, şube × ürün. Tüketim, stok tüketim
- * raporuyla aynıdır: satıştan düşen + zayi − sayım farkı.
+ * raporuyla aynıdır: satıştan düşen + zayi − sayım farkı. Dönem içinde
+ * arşivlenen şube de yazılır; hareketi olmayan şube satır tutmaz.
  */
 export async function stockPeriodDigest(tx: Tx, access: Access, scope: { businessId: string | null; branchIds: string[] }, period: { from: string; to: string }): Promise<StockPeriodRow[] | null> {
   if (!access.has('STOCK_VIEW')) return null;
   const wanted = new Set(scope.branchIds);
-  const branches = (await visibleBranches(tx, access, ['STOCK_VIEW'], { businessId: scope.businessId ?? undefined })).filter((b) => wanted.has(b.id));
+  const branches = (await visibleBranches(tx, access, ['STOCK_VIEW'], { businessId: scope.businessId ?? undefined, includeArchived: true })).filter((b) => wanted.has(b.id));
   if (!branches.length) return null;
   const sums = await tx.$queryRaw<{ branch_id: string; product_id: string; sold: Prisma.Decimal; waste: Prisma.Decimal; counted: Prisma.Decimal; value: Prisma.Decimal; counted_value: Prisma.Decimal; unpriced: boolean; counted_unpriced: boolean }[]>(Prisma.sql`
     SELECT "branch_id", "product_id",

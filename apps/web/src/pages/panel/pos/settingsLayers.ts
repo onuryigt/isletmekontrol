@@ -85,6 +85,10 @@ export function businessBody(layer: Layer, saved: Layer): Record<string, unknown
   };
 }
 
+/** Açılıştan beri değişen anahtarlar; üst katmana dönen `null` gider. */
+export const changedKeys = (keys: readonly SettingKey[], layer: Layer, base: Layer): Record<string, unknown> =>
+  Object.fromEntries(keys.filter((k) => !equal(layer[k], base[k])).map((k) => [k, k in layer ? layer[k] : null]));
+
 export const sameLayer = (a: Layer, b: Layer) => {
   const ka = Object.keys(a).sort();
   const kb = Object.keys(b).sort();

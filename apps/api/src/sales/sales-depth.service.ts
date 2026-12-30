@@ -1881,9 +1881,11 @@ export class SalesDepthService {
     }
     const kind: ColKind = measure === 'revenue' ? 'money' : 'number';
     const round = (v: number) => (measure === 'quantity' ? qty(v) : Math.round(v));
+    const methodKey = new Map<Row, string>();
     let rows: Row[] = [...byDim.entries()].map(([d, m]) => {
       const row: Row = { ...daily.get(d), label: dim === 'payment' && METHODS.includes(d as (typeof METHODS)[number]) ? methodText(d) : d, total: round([...m.values()].reduce((a, v) => a + v, 0)) };
       for (const k of keys) row[`b_${k}`] = round(m.get(k) ?? 0);
+      methodKey.set(row, `m_${d}`);
       return row;
     });
     rows.sort((a, b) => num(b.total) - num(a.total));
@@ -1952,14 +1954,16 @@ export class SalesDepthService {
     // Saat görünümünde toplam satırının altında her saatin payı (%) görünür.
     if (bucket === 'hour') for (const row of rows) for (const k of keys) row[`share_b_${k}`] = pct(num(row[`b_${k}`]), num(row.total));
     // Uzun günlük ödeme tablosu yüzlerce sütun olmasın: günler satıra, ödeme tipleri sütuna geçer.
+    // Sütun anahtarı ödeme tipinin kendisidir: tutar sırası değişince seçilen sütun başka tipe kaymaz.
+    const mk = (r: Row) => methodKey.get(r) ?? 'm_other';
     const turned = dim === 'payment' && bucket === 'day' && daySpan(range) > 92;
     return {
       range,
       bucket,
-      columns: turned ? [c('day', 'İş günü'), ...rows.map((r, i) => c(`m_${i}`, String(r.label), kind)), c('total', 'Toplam', kind)] : columns,
-      rows: turned ? keys.map((k) => ({ day: bk.label(k), ...Object.fromEntries(rows.map((r, i) => [`m_${i}`, num(r[`b_${k}`])])), total: num(totals[`b_${k}`]) })).reverse() : rows,
+      columns: turned ? [c('day', 'İş günü'), ...rows.map((r) => c(mk(r), String(r.label), kind)), c('total', 'Toplam', kind)] : columns,
+      rows: turned ? keys.map((k) => ({ day: bk.label(k), ...Object.fromEntries(rows.map((r) => [mk(r), num(r[`b_${k}`])])), total: num(totals[`b_${k}`]) })).reverse() : rows,
       sections,
-      totals: dim === 'total' || receiptsDistinct ? null : turned ? { ...Object.fromEntries(rows.map((r, i) => [`m_${i}`, num(r.total)])), total: num(totals.total) } : totals,
+      totals: dim === 'total' || receiptsDistinct ? null : turned ? { ...Object.fromEntries(rows.map((r) => [mk(r), num(r.total)])), total: num(totals.total) } : totals,
       cards: [
         { key: 'total', label: measure === 'revenue' ? 'Toplam tutar' : measure === 'quantity' ? 'Toplam adet' : 'Fiş', value: num(totals.total), kind },
         { key: 'avg', label: 'Dolu sütun ortalaması', value: filled ? round(num(totals.total) / filled) : 0, kind, hint: `${filled} / ${keys.length} sütunda satış var` },

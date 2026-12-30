@@ -9,7 +9,7 @@ import { renderApp } from '../../../test/render';
 const defaults = DEFAULT_SETTINGS;
 const admin = (settings: Record<string, unknown> = {}) => ({ business: { id: 'bz', name: 'Deneme' }, settings, effective: { ...defaults, ...settings }, defaults, keys: Object.keys(defaults), updatedByName: null, updatedAt: null, roles: [], profiles: [] });
 
-function open(manage = true) {
+function open(manage = true, settings: Record<string, unknown> = {}) {
   const base = ownerAccess();
   const { POS_MANAGE: _pos, ...rest } = base.permissions;
   const permissions = { ...rest, LOYALTY_MANAGE: 'ACCOUNT', ...(manage ? { POS_MANAGE: 'ACCOUNT' } : {}) };
@@ -18,7 +18,7 @@ function open(manage = true) {
     ...signedInRoutes({ ...base, permissions, modules: { LOYALTY: true, POS: true } } as unknown as MyAccess),
     'GET /loyalty/scope': { items: ['Merkez', 'Sahil'].map((n) => ({ branchId: n, branchName: n, businessId: 'bz', businessName: 'Deneme', canManage: true })), businesses: [{ id: 'bz', name: 'Deneme', canManage: true, programActive: true, programType: 'POINTS', programName: 'Kart' }], smsEnabled: false },
     'GET /mobile-admin': { business: 'Deneme', program: { active: true, name: 'Kart', type: 'POINTS' }, appToken: 'imza', stats: { members: 5, appUsers: 2, withDevice: 1 }, contents: [], intro: [], articles: [], campaigns: [], permissions: { content: true, notify: true, payment: true, loyalty: true }, features: {}, pushDriver: 'http', payDriver: 'FAKE' },
-    'GET /pos/settings': admin(),
+    'GET /pos/settings': admin(settings),
     'PUT /pos/settings': admin({ mobileTips: true }),
     'GET /pos/delivery/Merkez/app': app,
     'GET /pos/delivery/Sahil/app': { pickup: true, hideImages: false },
@@ -43,7 +43,16 @@ it('bahşiş ayarı buradan kaydedilir; satış ekranının öteki ayarları gö
   expect(screen.getByRole('tab', { name: 'Ayarlar' })).toHaveAttribute('aria-selected', 'true');
   fireEvent.click(save);
   await waitFor(() => expect(api.find('PUT', '/pos/settings')).toHaveLength(1));
-  expect(api.find('PUT', '/pos/settings')[0]!.body).toMatchObject({ businessId: 'bz', settings: { mobileTips: !defaults.mobileTips } });
+  expect(api.find('PUT', '/pos/settings')[0]!.body).toEqual({ businessId: 'bz', changes: { mobileTips: !defaults.mobileTips } });
+});
+
+it('yalnız burada değişen ayar gönderilir; satış ekranının kayıtlı ayarları istekte yoktur', async () => {
+  const api = open(true, { autoLockSec: 60, mobileTips: !defaults.mobileTips, tipPresets: [5, 8] });
+  const card = (await screen.findByRole('heading', { name: 'Bahşiş ve bakiye yükleme' })).closest('.MuiCard-root') as HTMLElement;
+  fireEvent.click(within(card).getAllByRole('switch')[0]!);
+  fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(api.find('PUT', '/pos/settings')).toHaveLength(1));
+  expect(api.find('PUT', '/pos/settings')[0]!.body).toEqual({ businessId: 'bz', changes: { mobileTips: null } });
 });
 
 it('gel-al ve görsel seçilen şubeye yazılır', async () => {

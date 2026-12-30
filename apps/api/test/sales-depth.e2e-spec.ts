@@ -626,6 +626,13 @@ describe('satış derinliği', () => {
         expect(long.rows.reduce((n: number, r: any) => n + r.total, 0)).toBe(long.totals.total);
         expect(long.columns.slice(1, -1).reduce((n: number, c: any) => n + long.totals[c.key], 0)).toBe(long.totals.total);
         expect(long.totals.total).toBe(long.cards.find((c: any) => c.key === 'total').value);
+        // Sütun anahtarı ödeme tipidir; seçim uzun ve kısa aralıkta, arka planda da tanınır.
+        expect(long.columns.some((c: any) => c.key === 'm_Nakit')).toBe(true);
+        const csv = async (columns: string, from: string) => (await api(A).get('/sales-reports/matrix/export').query({ ...merkez, dim: 'payment', bucket: 'day', format: 'csv', columns, from, to: dayOf(0) }).expect(200)).text;
+        expect((await csv('day,m_Nakit', dayOf(-92))).split('\n')[0]).toMatch(/İş günü;Nakit \(TL\)\s*$/);
+        expect(await csv('label,total', dayOf(-92))).toContain('Nakit');
+        expect(await csv('day,m_Nakit', dayOf(-10))).toContain('Nakit');
+        await api(A).get('/sales-reports/matrix/export').query({ ...merkez, dim: 'payment', bucket: 'day', format: 'csv', columns: 'yok', from: dayOf(-92), to: dayOf(0) }).expect(400);
         // Gün başına sayfalı Excel üç ayı geçmez.
         await api(A).get('/sales-reports/matrix/export').query({ ...merkez, dim: 'payment', bucket: 'day', format: 'xlsx', sheets: 'day', from: dayOf(-92), to: dayOf(0) }).expect(400);
       });

@@ -14,19 +14,21 @@ import { MOBILE_TIP_KEYS, type PosSettingsAdmin, type SettingKey, TOP_UP_KEYS } 
 import { POS_PATHS, POS_SETTINGS_INVALIDATE, usePosSettings } from '../../../lib/posPanel';
 import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
 import { SettingsEditor, useTipDraft } from '../pos/SettingsEditor';
-import { businessBody, type Layer, sameLayer } from '../pos/settingsLayers';
+import { changedKeys, type Layer, sameLayer } from '../pos/settingsLayers';
 
 const KEYS: readonly SettingKey[] = ['mobileTips', ...MOBILE_TIP_KEYS, 'tipPresets', ...TOP_UP_KEYS];
 const touch = { minHeight: 44 };
 
 function MoneyChoices({ data, onDirty }: { data: PosSettingsAdmin; onDirty(dirty: boolean): void }) {
   const tips = useTipDraft();
+  // Açılıştaki hâl: yalnız bu ekranda değiştirilen anahtarlar gönderilir, başkasının değiştirdiği geri dönmez.
+  const [base, setBase] = useState<Layer>(data.settings);
   const [layer, setLayer] = useState<Layer>(data.settings);
-  const save = useAccountMutation((api, settings: Layer) => api.put<PosSettingsAdmin>('/pos/settings', { businessId: data.business.id, settings: businessBody(settings, data.settings) }), POS_SETTINGS_INVALIDATE);
-  const dirty = !!tips.problem || !sameLayer(layer, data.settings);
+  const save = useAccountMutation((api, changes: Record<string, unknown>) => api.put<PosSettingsAdmin>('/pos/settings', { businessId: data.business.id, changes }), POS_SETTINGS_INVALIDATE);
+  const dirty = !!tips.problem || !sameLayer(layer, base);
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
   useEffect(() => () => onDirty(false), [onDirty]);
-  const submit = () => save.mutate(layer, { onSuccess: (r) => { tips.setText(undefined); setLayer(r.settings); } });
+  const submit = () => save.mutate(changedKeys(KEYS, layer, base), { onSuccess: (r) => { tips.setText(undefined); setBase(r.settings); setLayer(r.settings); } });
   return (
     <SectionCard title={t('Bahşiş ve bakiye yükleme')} subtitle={t('İşletmenin bütün şubelerinde geçer. Yükleme tutarları kasada müşteri hesabına para yüklerken düğme olarak çıkar.')}>
       <SettingsEditor only={KEYS} tips={tips} layer={layer} inherited={data.defaults} parent="default" keys={data.keys} onChange={setLayer} disabled={save.isPending} />
