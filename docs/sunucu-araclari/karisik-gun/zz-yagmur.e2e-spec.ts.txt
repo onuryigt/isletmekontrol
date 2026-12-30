@@ -1,0 +1,29 @@
+import 'reflect-metadata';
+import request from 'supertest';
+import { AccessService } from '../src/access/access.service';
+import { deliveryKit } from './pos-delivery-kit';
+import { kitchenApp } from './pos6-kit';
+jest.setTimeout(500_000);
+it('yağmur', async () => {
+  const { app, db } = await kitchenApp();
+  try {
+    const a = await deliveryKit(app, 'Yağmur'); const svc = app.get(AccessService); const real = svc.load.bind(svc); const spy = jest.spyOn(svc, 'load').mockImplementation(async (...x: Parameters<AccessService['load']>) => { const r = await real(...x); await new Promise((d) => setTimeout(d, 80)); return r; }); const out: any = {}; let bad = 0, after = 0;
+    const roles = (await a.api.get('/roles').expect(200)).body; const rs = roles.items ?? roles; const mid = a.membershipId;
+
+    const kinds = ['PIN', 'KAPAT', 'PASİF', 'ROL', 'KASA'];
+    for (let i = 0; i < Number(process.env.ADET ?? 60); i++) {
+      const kind = kinds[i % kinds.length]!;
+      const pin = String(471306 + i * 1373), pin2 = String(271309 + i * 1379); const who = kind === 'ROL' ? { membershipId: '' } : await a.kit.invite('Şube Müdürü', [{ branchId: a.branchId }], 'Kişi ' + i); const m = who.membershipId; if (m) await a.api.put(`/pos/staff/${m}/pin`).send({ pin }).expect(200);
+      const role = kind === 'ROL' ? (await a.api.post('/roles').send({ name: 'R' + i, permissions: [{ permission: 'POS_SELL', scope: 'BRANCH' }] }).expect(201)).body.id : null;
+      let mm = m; if (role) { const w2 = await a.kit.invite('R' + i, [{ branchId: a.branchId }], 'Rol ' + i); mm = w2.membershipId; await a.api.put(`/pos/staff/${mm}/pin`).send({ pin }).expect(200); }
+      const d = kind === 'KASA' ? await a.kit.pairedTerminal(a.owner ?? (a as any).A, a.branchId, 'K' + i) : a.terminal; const key = await a.kit.login(d.deviceToken, mm, pin); const t = a.kit.terminal(d.deviceToken, key);
+      let stop = false; let revokedAt = 0; const work: Promise<void>[] = []; const seen: Record<string, number> = {}; spy.mockClear(); let n = 0;
+      const storm = (async () => { while (!stop) { for (let j = 0; j < 4; j++) { const sent = revokedAt; n++; work.push(Promise.resolve(t.get('/pos/session')).then((r) => { const k = (sent ? 'sonra ' : 'önce ') + r.status; seen[k] = (seen[k] ?? 0) + 1; if (sent) { after++; if (r.status === 200) bad++; } })); } await new Promise((r) => setTimeout(r, 3)); } })();
+      await new Promise((r) => setTimeout(r, 60 + (i * 7) % 40));
+      const r = kind === 'PIN' ? await a.api.put(`/pos/staff/${mm}/pin`).send({ pin: pin2 }) : kind === 'KAPAT' ? await request(app.getHttpServer()).delete('/pos/session').set({ Authorization: `Bearer ${d.deviceToken}`, 'x-pos-session': key }) : kind === 'PASİF' ? await a.api.patch('/members/' + mm).send({ status: 'DISABLED' }) : kind === 'ROL' ? await a.api.patch('/roles/' + role).send({ name: 'R' + i, permissions: [{ permission: 'POS_DISCOUNT', scope: 'BRANCH' }] }) : await a.api.delete('/pos/terminals/' + d.id);
+      revokedAt = Date.now(); if (r.status > 299) out['red ' + kind] = JSON.stringify(r.body).slice(0, 300); await new Promise((x) => setTimeout(x, 60)); stop = true; await storm; await Promise.all(work);
+      const o = out[kind] ??= { istek: 0, denetim: 0 }; o.istek += n; o.denetim += spy.mock.calls.length; for (const [k, v] of Object.entries(seen)) o[k] = (o[k] ?? 0) + v;
+    }
+    process.stdout.write(`\nZZ ${JSON.stringify(out)}\nZZ iptalden sonra ${after}, kabul edilen ${bad}\n`);
+  } finally { await db?.end(); await app.close(); }
+});

@@ -1,0 +1,15 @@
+/** Onaycıya telefon ve birden çok kasa seçimi: kaydet, yenile, dar ekran, kaldırılan kasa (#648). */
+import { ownerApi } from '../lib/http.mjs';
+import { pair, sleep } from '../lib/pos.mjs';
+import { newTerminal, PASSWORD, seed } from '../lib/seed.mjs';
+import { addMudur } from '../lib/mudur.mjs';
+export default { name: 'zyx143', title: 'Onay kanalları', timeoutMs: 200_000, async run(t) {
+  const s = await seed(); const api = ownerApi(s.owner); const { branchId } = s.owner; const m = await addMudur(api, branchId); const x = await newTerminal(s.owner, 'Bahçe barı uzun adlı kasa'); const O = process.env.OUT; for (const c of [x.code, s.terminals[0].code]) { const d = await t.newDevice('K' + c, {}); await pair(d.page, c).catch(() => {}); } const path = '/pos/approvals/settings/' + branchId;
+  const { page: p, context } = await t.newDevice('Panel', { contextOptions: { viewport: { width: Number(process.env.EN ?? 390), height: 844 } } }); p.setDefaultTimeout(9000); p.on('pageerror', (e) => t.log('SAYFA HATASI ' + e.message)); const web = `http://127.0.0.1:${process.env.E2E_WEB_PORT}`;
+  await p.goto(web + '/giris'); await p.getByLabel(/E-posta/).fill(s.owner.email); await p.getByLabel(/^Parola/).fill(PASSWORD); await p.getByRole('button', { name: 'Giriş yap' }).click(); await sleep(3000);
+  const ac = async () => { await p.goto(`${web}/panel/satis-ekrani/onaylar?sube=${branchId}`); await sleep(3500); if (await p.getByRole('button', { name: 'Sonra' }).count()) await p.getByRole('button', { name: 'Sonra' }).first().click(); await p.getByText('Onaycılar ve kanallar').first().click(); await sleep(1500); };
+  await ac(); const g = p.getByRole('group', { name: 'Mine Müdür' }); t.log('kişi ' + await g.count() + ' ' + (await g.innerText()).replace(/\s+/g, ' '));
+  const kutu = () => g.getByRole('checkbox').evaluateAll((k) => k.map((e) => e.checked)); await g.getByRole('checkbox', { name: 'Telefon' }).check(); for (const n of [/Bahçe/]) await g.getByRole('checkbox', { name: n }).check(); await g.getByRole('checkbox').nth(1).check(); await g.scrollIntoViewIfNeeded(); await p.screenshot({ path: `${O}-zyx143.png` });
+  t.log('taşma ' + await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)); await p.getByText('Şube ayarlarını kaydet').dblclick(); await sleep(1500); t.log('kayıt ' + JSON.stringify((await api.get(path)).settings.people) + ' ' + JSON.stringify(await kutu())); await ac(); t.log('yenileyince ' + JSON.stringify(await kutu()));
+  await api.delete('/pos/terminals/' + x.id).catch((e) => t.log('sil ' + e.message.slice(0, 120))); await ac(); t.log('kasa kaldırıldı ' + JSON.stringify(await kutu()) + ' ' + (await p.locator('[role=alert]').allInnerTexts()).join('|')); await p.getByText('Şube ayarlarını kaydet').click(); await sleep(1500); t.log('temizlemeden kaydet: ' + (await p.locator('[role=alert]').allInnerTexts()).join('|').replace(/\s+/g, ' ')); await p.getByRole('button', { name: 'Temizle', exact: true }).first().click(); await sleep(400); t.log('temizle sonrası ' + JSON.stringify(await kutu())); await p.screenshot({ path: `${O}-zyx143-kaldirilan.png` });
+} };
