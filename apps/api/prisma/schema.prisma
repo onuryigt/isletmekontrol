@@ -65,6 +65,8 @@ model User {
   avatarKey         String?   @map("avatar_key")
   avatarMime        String?   @map("avatar_mime")
   avatarUpdatedAt   DateTime? @map("avatar_updated_at")
+  /// Tanıtım e-postası almayı kabul ettiği an. Boşsa izin yoktur; tanıtım e-postası gönderilemez.
+  marketingEmailsAt DateTime? @map("marketing_emails_at")
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
   /// u-merkez G10: iki adımlı doğrulama (TOTP). Anahtarlar şifreli; yedek kodların yalnız özetleri.
@@ -95,6 +97,8 @@ model Account {
   name                 String
   status               AccountStatus      @default(TRIAL)
   trialEndsAt          DateTime?          @map("trial_ends_at")
+  /// Kaydın geldiği kampanya: { source, medium?, campaign? }.
+  signupSource         Json?              @map("signup_source")
   /// Ücretli erişimin bittiği an (dönem sonu + varsa ek süre). Bu andan
   /// sonra ACTIVE hesap salt okunur sayılır. Abonelik servisi günceller.
   accessEndsAt         DateTime?          @map("access_ends_at")

@@ -28,6 +28,7 @@ import { type CheckedPhone, PhoneVerificationService } from '../phone/phone-veri
 import { claimTrial, denyTrial, normalizePhone } from '../trial/trial';
 import { parseInvitationToken, secretMatches } from '../members/invitation-token';
 import { AcceptInvitationDto, ChangePhoneDto, CreateAccountDto, LoginDto, LoginTwoFactorDto, SignupDto } from './dto';
+import { signupSource } from './signup-source';
 import { LOGIN_CHALLENGE_SECONDS } from '../account/two-factor';
 import { ProfileChangesService } from '../personnel/profile-changes.service';
 import { hashPassword, verifyPassword } from './password';
@@ -108,6 +109,7 @@ export class AuthService {
             phoneVerifiedAt: checked ? now : null,
             fullName: dto.fullName,
             passwordHash,
+            marketingEmailsAt: dto.marketingEmails ? now : null,
           },
           select: PUBLIC_USER,
         });
@@ -123,6 +125,7 @@ export class AuthService {
           branchName: dto.branchName,
           businessModel: dto.businessModel,
           trialDays: this.pricing.trialDays,
+          signupSource: signupSource(dto.source),
         });
         const account = (await this.applyTrialLimit(tx, accountId, userId, dto.phone)) ?? provisioned.account;
         return { user, ...provisioned, account };

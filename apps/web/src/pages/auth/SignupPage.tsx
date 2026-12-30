@@ -1,5 +1,5 @@
 import { readDemo } from '../../components/DemoNotice';
-import { Alert, Autocomplete, Box, Button, FormControl, FormControlLabel, FormLabel, Link, MenuItem, Radio, RadioGroup, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Autocomplete, Box, Button, Checkbox, FormControl, FormControlLabel, FormLabel, Link, MenuItem, Radio, RadioGroup, Stack, TextField, Typography } from '@mui/material';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 
@@ -8,6 +8,7 @@ import { PhoneCodeInput, usePhoneVerificationRequired, validPhoneCode } from '..
 import type { BusinessModel, PhoneCodeSent } from '../../api/types';
 import { planIntentFromSearch, savePlanIntent } from '../../lib/planIntent';
 import { useSession } from '../../lib/session';
+import { signupSourceFrom } from '../../lib/signupSource';
 import { consentBody, consentGiven, LegalConsent, type Consent } from '../legal/LegalConsent';
 import { AuthShell, DemoLogin } from './AuthShell';
 import { PROVINCES } from '../../lib/provinces';
@@ -58,6 +59,10 @@ function SignupPageForm() {
   // Fiyat sayfasında birden fazla şube seçildiyse çok şubeli ön seçili gelir.
   const [model, setModel] = useState<SignupModel>(() => ((intent?.branches ?? 1) > 1 ? 'MULTI_BRANCH' : 'SINGLE'));
   const [consent, setConsent] = useState<Consent>({ terms: false, privacy: false });
+  const [source] = useState(() => signupSourceFrom(search));
+  // İzin kişinin kendisi işaretlemeden verilmez; eski sunucuya yeni alan gönderilmez.
+  const [marketing, setMarketing] = useState(false);
+  const [accepts, setAccepts] = useState<string[]>([]);
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -67,7 +72,7 @@ function SignupPageForm() {
   const trap = useRef<HTMLInputElement>(null);
   useEffect(() => {
     let live = true;
-    api.get<{ formToken: string }>('/auth/signup/form', { account: false }).then((form) => { if (live) setFormToken(form.formToken); }, () => undefined);
+    api.get<{ formToken: string; accepts?: string[] }>('/auth/signup/form', { account: false }).then((form) => { if (live) { setFormToken(form.formToken); setAccepts(form.accepts ?? []); } }, () => undefined);
     return () => { live = false; };
   }, [api]);
   const errors = validateSignup(v);
@@ -94,6 +99,8 @@ function SignupPageForm() {
         district: place.district.trim() || undefined,
         businessModel: model,
         ...consentBody(consent),
+        ...(accepts.includes('marketingEmails') ? { marketingEmails: marketing } : {}),
+        ...(source && accepts.includes('source') ? { source } : {}),
         ...(formToken ? { formToken } : {}),
         referralNote: trap.current?.value ?? '',
       });
@@ -204,6 +211,12 @@ function SignupPageForm() {
             {t('Ekip arkadaşlarınızı sonra ekleyebilirsiniz.')}
           </Alert>
           <LegalConsent value={consent} onChange={setConsent} showError={touched} />
+          {accepts.includes('marketingEmails') && (
+            <FormControlLabel
+              control={<Checkbox checked={marketing} onChange={(e) => setMarketing(e.target.checked)} />}
+              label={t('Yenilik ve kampanya e-postası almak istiyorum (isteğe bağlı). Hesabım sayfasından istediğim an kapatabilirim.')}
+            />
+          )}
           <Button type="submit" variant="contained" size="large" disabled={busy}>
             {t('Hesabımı oluştur')}
           </Button>

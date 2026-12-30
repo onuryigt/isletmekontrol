@@ -36,6 +36,10 @@ export class SignupDto {
   @IsBoolean() @Equals(true, { message: MUST_ACCEPT }) acceptTerms: boolean;
   /** KVKK aydınlatma metnini okudum (zorunlu). */
   @IsBoolean() @Equals(true, { message: MUST_ACCEPT }) acceptPrivacyNotice: boolean;
+  /** Tanıtım e-postası izni (isteğe bağlı); gönderilmezse izin yoktur. */
+  @IsOptional() @IsBoolean() marketingEmails?: boolean;
+  /** Kaydın geldiği kampanya. Bozuk değer kaydı düşürmesin diye `signupSource` süzer. */
+  @Allow() source?: unknown;
   /** `GET /auth/signup/form` ile alınan imzalı zaman; eski form göndermez. */
   @Allow() formToken?: unknown;
   /** Ekranda görünmeyen alan: yalnız otomatik doldurucular doldurur. Doğrulama iletisi alanı ele vermesin diye ikisini `form-guard` denetler. */

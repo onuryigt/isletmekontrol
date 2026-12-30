@@ -175,3 +175,7 @@
 20270301285100_dis_transfer d8275962a82b8e771a5346dc4e39aa0e04fbb8edd66db33ead682d1c76af5f83
 # Yenilik notuna boş gelen bir sütun ve yeni kapak tablosu; eski sürüm ikisini de okumaz ve yazmaz.
 20270301285200_yenilik_kapagi 721d9288444624b79dc98f3750b20ce58a2ef03f129d0c9d1a58618bfe755996
+# Kullanıcıya boş gelen bir sütun (tanıtım e-postası izni); eski sürüm okumaz ve yazmaz.
+20270301285300_tanitim_eposta_izni a4a95e6fdb708260922ff9c3d96262e9985173f053ae4e9e0827ef24c81a042f
+# Hesaba boş gelen bir sütun (kaydın geldiği kampanya); eski sürüm okumaz ve yazmaz.
+20270301285400_kayit_kaynagi 379fbfc2bc10ab848594bd4c0875fdd0170265cb9105bdb56a6a7d8378e39754
