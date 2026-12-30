@@ -1,7 +1,7 @@
 /** Fotoğraf ya da PDF ile soru: önce en yüksek tutar gösterilir, onaylanınca gönderilir. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { AiMessage, AiOverview, AiRun } from '../../lib/ai';
 import { ACCOUNT_ID, ownerAccess, reply, signedInRoutes, type FakeRequest, type Route } from '../../test/fakeApi';
@@ -301,6 +301,45 @@ describe('Asistana dosyayla soru', () => {
     const form = api.find('POST', '/ai/runs/file')[0].body as FormData;
     expect((form.getAll('file') as File[]).map((f) => f.name)).toEqual(['fis.jpg', 'kira.pdf']);
     expect(form.get('fileName')).toBe('fis.jpg, kira.pdf');
+  });
+
+  it('metin belgesi fotoğrafın yanında gider; fotoğraf kaldırılınca kendi yoluna döner; gönderilen dosya sohbetten açılır', async () => {
+    const { api, panel } = await open({}, { fileQuestions: { ...overview.fileQuestions!, maxFiles: 3, textTotalBytes: 1000 } });
+    const pick = (...files: File[]) => fireEvent.change(panel.getByTestId('ai-file'), { target: { files } });
+    const list = Object.assign(new File(['Un\t12'], 'liste.txt', { type: 'text/plain' }), { text: async () => 'Un\t12' });
+    pick(list);
+    expect(await panel.findByText('Belge: liste.txt')).toBeVisible();
+    pick(photo);
+    const card = await panel.findByRole('group', { name: 'Dosyayla soru' });
+    // Önce fotoğraf numaralanır.
+    expect(within(card).getByText('1. fis.jpg')).toBeVisible();
+    expect(within(card).getByText('2. liste.txt')).toBeVisible();
+    expect(panel.queryByText('Belge: liste.txt')).toBeNull();
+    fireEvent.click(within(card).getByRole('button', { name: 'fis.jpg dosyasını kaldır' }));
+    expect(await panel.findByText('Belge: liste.txt')).toBeVisible();
+    expect(panel.queryByRole('group', { name: 'Dosyayla soru' })).toBeNull();
+    pick(photo);
+    await panel.findByText('2. liste.txt');
+    pick(Object.assign(new File(['x'], 'uzun.txt', { type: 'text/plain' }), { text: async () => 'x'.repeat(1001) }));
+    expect(await panel.findByText(/birlikte tek soruya sığmıyor/)).toBeVisible();
+
+    fireEvent.change(panel.getByLabelText('Sorunuzu yazın'), { target: { value: 'Karşılaştır' } });
+    fireEvent.click(panel.getByRole('button', { name: 'Tutarı göster' }));
+    fireEvent.click(await panel.findByRole('button', { name: 'Onayla ve gönder' }));
+    await waitFor(() => expect(api.find('POST', '/ai/runs/file')).toHaveLength(1));
+    expect(api.find('POST', '/ai/runs/file/quote')[0].body).toMatchObject({ files: [{ mimeType: 'image/jpeg' }, { mimeType: 'text/plain', size: 5 }] });
+    const form = api.find('POST', '/ai/runs/file')[0].body as FormData;
+    expect((form.getAll('file') as File[]).map((f) => [f.name, f.type])).toEqual([['fis.jpg', 'image/jpeg'], ['liste.txt', 'text/plain']]);
+
+    const opened = vi.spyOn(window, 'open').mockReturnValue(null);
+    const urls: Blob[] = [];
+    const before = URL.createObjectURL;
+    URL.createObjectURL = (b) => `blob:${urls.push(b as Blob)}`;
+    fireEvent.click(await panel.findByRole('button', { name: 'liste.txt dosyasını aç' }));
+    expect(opened).toHaveBeenCalledWith('blob:1', '_blank', 'noopener');
+    expect(urls[0]!.type).toBe('text/plain;charset=utf-8');
+    opened.mockRestore();
+    URL.createObjectURL = before;
   });
 
   it('metin belgesi fotoğrafla karışmaz; eski sunucuda tek dosya eklenir', async () => {

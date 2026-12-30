@@ -34,5 +34,6 @@ const dict: Record<string, string> = {
   "Kendi anahtarınızla çalışır; yapay zekâ kredisi düşmez.": "Läuft mit Ihrem eigenen Schlüssel; es wird kein KI-Guthaben verbraucht.",
   "Platform modeli; yapay zekâ kredisi harcar.": "Plattformmodell; verbraucht KI-Guthaben.",
   "{model} modelinin liste fiyatı bilinmiyor, bu yüzden harcaması tavana sayılamaz. Fiyatı bilinen bir model seçin ya da aylık tavanı kaldırın.": "Der Listenpreis von {model} ist unbekannt, daher können seine Kosten nicht auf die Obergrenze angerechnet werden. Wählen Sie ein Modell mit bekanntem Preis oder entfernen Sie die monatliche Obergrenze.",
+  "Metin belgelerinin toplamı en çok {max} KB olabilir.": "Die Textdokumente dürfen zusammen höchstens {max} KB groß sein.",
 };
 export default dict;

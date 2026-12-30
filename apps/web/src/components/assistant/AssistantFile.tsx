@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
 import { t } from '../../i18n';
-import type { AiBalance, AiEffort, AiFileQuestions, AiRun } from '../../lib/ai';
+import type { AiBalance, AiEffort, AiFileQuestions, AiRun, Attachment } from '../../lib/ai';
 import { fmtCredits } from '../../lib/ai';
 import { fmtBytes } from '../../lib/ackDocuments';
 import { useSession } from '../../lib/session';
@@ -34,6 +34,16 @@ interface Picked { files: PickedFile[]; /** Yeniden denenen iş ve sorusu. */ re
 interface Choice { text: string; model: string; effort: AiEffort; conversationId: string | null; /** Düzenlenen sorunun kimliği. */ editedFrom?: string | null }
 
 const PDF = 'application/pdf';
+const TEXT = 'text/plain';
+
+/** Metin belgeleri ve soruya eklenmiş dosya hâlleri. */
+const documents = new WeakMap<File, Attachment>();
+/** Metin belgesini fotoğraf ya da PDF'in yanında gidecek dosyaya çevirir. */
+export function documentFile(doc: Attachment): File {
+  const file = new File([doc.text], doc.name, { type: TEXT });
+  documents.set(file, doc);
+  return file;
+}
 const BY_EXTENSION: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: PDF };
 
 /** Dosya bu hesapta soruyla gönderilebiliyorsa türü, değilse null. */
@@ -71,17 +81,20 @@ export function questionFileNames(names: string[]): string {
 /** Tutarın geçerli olduğu seçim: soru, ayarlar ve dosyalar. */
 const keyOf = (c: Choice, p: Picked | null) => JSON.stringify([c, p?.retry?.runId, p?.files.map(({ file }) => [file.name, file.size, file.lastModified])]);
 
-export function useFileQuestion({ limits, choice, onAccepted, onRefused }: {
+export function useFileQuestion({ limits, choice, onAccepted, onRefused, onDocumentsOnly }: {
   limits: AiFileQuestions | null | undefined;
   choice: Choice;
   onAccepted(run: AiRun, retried: boolean): Promise<void>;
   onRefused(e: unknown): void;
+  /** Son fotoğraf ya da PDF kaldırıldı: kalan metin belgeleri kendi yoluna döner. */
+  onDocumentsOnly(docs: Attachment[]): void;
 }) {
   const { api } = useSession();
   const [picked, setPicked] = useState<Picked | null>(null);
   const [offer, setOffer] = useState<{ key: string; quote: FileQuote } | null>(null);
   const request = useRef<{ key: string; id: string } | null>(null);
-  const sent = useRef<{ questionId: string; files: File[] } | null>(null);
+  /** Bu sekmede sorulan dosyalar; sohbetten yeniden açılır, düzenlemede ve yeniden denemede kullanılır. */
+  const [sent, setSent] = useState<Record<string, File[]>>({});
   // Aynı seçim: tutar yalnız sorulduğu soru, dosyalar, model, derinlik ve sohbet için geçerlidir.
   const now = { ...choice, text: picked?.retry?.text ?? choice.text.trim() };
   const key = keyOf(now, picked);
@@ -123,7 +136,7 @@ export function useFileQuestion({ limits, choice, onAccepted, onRefused }: {
     },
     onSuccess: async (run, v) => {
       request.current = null;
-      sent.current = { questionId: run.questionId, files: v.picked.files.map((f) => f.file) };
+      setSent((s) => ({ ...s, [run.questionId]: v.picked.files.map((f) => f.file) }));
       setPicked(null);
       setOffer(null);
       await onAccepted(run, !!v.picked.retry);
@@ -147,7 +160,7 @@ export function useFileQuestion({ limits, choice, onAccepted, onRefused }: {
   const choose = (list: File[], retry?: Picked['retry'], before: PickedFile[] = []): string | null => {
     const files = [...before];
     for (const file of list) {
-      const mimeType = questionFileType(file, limits);
+      const mimeType = documents.has(file) && limits?.textTotalBytes ? TEXT : questionFileType(file, limits);
       if (!mimeType) return t('Fotoğraf ya da PDF seçin.');
       if (file.size > limits!.maxBytes) return t('Dosya en çok {boyut} olabilir.', { boyut: fmtBytes(limits!.maxBytes) });
       files.push({ file, mimeType });
@@ -155,6 +168,10 @@ export function useFileQuestion({ limits, choice, onAccepted, onRefused }: {
     if (files.length > maxFiles) return t('Bir soruya en çok {n} dosya eklenir.', { n: maxFiles });
     const pdfTotal = files.reduce((sum, f) => sum + (f.mimeType === PDF ? f.file.size : 0), 0);
     if (files.length > 1 && limits?.pdfTotalBytes && pdfTotal > limits.pdfTotalBytes) return t('PDF dosyalarının toplamı en çok {boyut} olabilir.', { boyut: fmtBytes(limits.pdfTotalBytes) });
+    const textTotal = files.reduce((sum, f) => sum + (f.mimeType === TEXT ? f.file.size : 0), 0);
+    if (textTotal > (limits?.textTotalBytes ?? 0)) return t('Belgeler birlikte tek soruya sığmıyor. Birini kaldırıp ayrı sorun.');
+    // Sunucu metin belgelerini fotoğraf ve PDF'lerden sonra numaralar; ekranda da aynı sırada dururlar.
+    files.sort((a, b) => Number(a.mimeType === TEXT) - Number(b.mimeType === TEXT));
     ask.reset();
     deliver.reset();
     setOffer(null);
@@ -168,7 +185,9 @@ export function useFileQuestion({ limits, choice, onAccepted, onRefused }: {
     priceChanged: deliver.error instanceof ApiError && deliver.error.code === 'AI_PRICE_CHANGED',
     error: ask.error ?? (deliver.error instanceof ApiError && deliver.error.code === 'AI_PRICE_CHANGED' ? null : deliver.error),
     /** Dosya bu sekmede hâlâ duruyorsa yeniden seçtirmeye gerek yok. */
-    kept: (questionId: string) => (sent.current?.questionId === questionId ? sent.current.files : null),
+    kept: (questionId: string) => sent[questionId] ?? null,
+    /** Metin belgesiyle sorulan soru: belgeler sohbetten açılabilsin. */
+    remember: (questionId: string, docs: Attachment[]) => setSent((s) => ({ ...s, [questionId]: docs.map(documentFile) })),
     /** Seçime dosya eklenebilir mi. */
     canAdd: !!limits && !busy && !picked?.retry && (picked?.files.length ?? 0) < maxFiles,
     maxFiles,
@@ -181,10 +200,16 @@ export function useFileQuestion({ limits, choice, onAccepted, onRefused }: {
         this.clear();
         return;
       }
+      const rest = picked.files.filter((_, i) => i !== index);
+      if (rest.every((f) => f.mimeType === TEXT)) {
+        this.clear();
+        onDocumentsOnly(rest.map((f) => documents.get(f.file)!));
+        return;
+      }
       ask.reset();
       deliver.reset();
       setOffer(null);
-      setPicked({ files: picked.files.filter((_, i) => i !== index) });
+      setPicked({ files: rest });
     },
     clear() {
       setPicked(null);
@@ -195,6 +220,26 @@ export function useFileQuestion({ limits, choice, onAccepted, onRefused }: {
     askPrice: () => { if (picked && now.text && !busy && !quote) start(picked, now); },
     send: () => { if (picked && quote && !quote.blocked && !busy) deliver.mutate({ picked, choice: now, key, approved: quote.maxCredits }); },
   };
+}
+
+/** Sorulan dosyanın adı; dosya bu sekmede duruyorsa yeni sekmede açar. */
+export function SentFiles({ files }: { files: File[] }) {
+  const show = (file: File) => {
+    // Metin belgesi düz metin olarak açılır; tarayıcı içindekini çalıştırmaz.
+    const url = URL.createObjectURL(documents.has(file) ? new Blob(['\ufeff', file], { type: `${TEXT};charset=utf-8` }) : file);
+    window.open(url, '_blank', 'noopener');
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  };
+  return (
+    <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
+      {files.map((file, i) => (
+        <Button key={`${i}-${file.name}`} size="small" startIcon={<FileIcon />} sx={{ minHeight: 44, maxWidth: '100%', textAlign: 'start', overflowWrap: 'anywhere' }}
+          aria-label={t('{ad} dosyasını aç', { ad: file.name })} onClick={() => show(file)}>
+          {file.name}
+        </Button>
+      ))}
+    </Stack>
+  );
 }
 
 function Preview({ file, mimeType }: { file: File; mimeType: string }) {

@@ -30,6 +30,7 @@ const dict: Dictionary = {
   '{ad} arşivlensin mi? Yeni girişlerde seçilemez; eski kayıtlarda ve raporda adıyla kalır.': 'Архивировать {ad}? При новых отметках его нельзя будет выбрать; в старых записях и отчёте название останется.',
   '{ad} aynı telefondan bulundu. Başka üye için arayıp seçin.': '{ad}: найдено по тому же телефону. Чтобы выбрать другого участника, воспользуйтесь поиском.',
   '{ad} bu hesaptan bütün cihazlarda çıkar ve yeniden giriş yapar. Hesaba girmesini engellemek için kişiyi pasife alın.': '{ad} выйдет из этого аккаунта на всех устройствах и должен будет войти заново. Чтобы закрыть доступ, деактивируйте сотрудника.',
+  '{ad} dosyasını aç': 'Открыть {ad}',
   '{ad} dosyasını indir': 'Скачать {ad}',
   '{ad} dosyasını kaldır': 'Убрать файл {ad}',
   '{ad} dönem dökümü': '{ad}: разбивка по периодам',

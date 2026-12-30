@@ -121,6 +121,8 @@ export interface AiFileQuestions {
   maxFiles?: number;
   /** PDF'lerin toplam boyutu; birden çok dosyada denetlenir. */
   pdfTotalBytes?: number;
+  /** Metin belgesi fotoğraf ya da PDF'in yanında gidebilir; toplam boyutu. Eski sunucularda alan yok. */
+  textTotalBytes?: number;
   pdfMaxPages: number;
   imageMaxPixels: number;
   imageMinSide: number;

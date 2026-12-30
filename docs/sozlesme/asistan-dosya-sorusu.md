@@ -1,6 +1,6 @@
 # Asistana fotoğraf ya da PDF ile soru: ekran sözleşmesi
 
-Sunucu ve ekran hazır (`AssistantFile.tsx`). Kişi bir fotoğraf ya da PDF ekler, sorusunu yazar, en çok kaç kredi harcayacağını görüp onaylar. Yanıt `asistan-arka-plan.md` içindeki işin aynısıyla hazırlanır: durum, okunmamış sayısı, bildirim ve canlı akış orada anlatılır. Metin belgesi (`attachment`) eskisi gibi çalışır.
+Sunucu ve ekran hazır (`AssistantFile.tsx`). Kişi bir fotoğraf ya da PDF ekler, sorusunu yazar, en çok kaç kredi harcayacağını görüp onaylar. Yanıt `asistan-arka-plan.md` içindeki işin aynısıyla hazırlanır: durum, okunmamış sayısı, bildirim ve canlı akış orada anlatılır. Yalnız metin belgesiyle sorulan soru (`attachment`) eskisi gibi çalışır; fotoğraf ya da PDF'in yanındaki metin belgesi bu yolla gider.
 
 Yetenek bayrağı: `GET /ai` yanıtındaki `fileQuestions`. Alan yoksa sunucu desteklemiyordur; `types` boşsa bu hesapta kapalıdır (asistan ya da belge okuma ayarı kapalı, sağlayıcı yok). İki durumda da dosya düğmesi gösterilmez.
 
@@ -11,6 +11,7 @@ Yetenek bayrağı: `GET /ai` yanıtındaki `fileQuestions`. Alan yoksa sunucu de
     "maxBytes": 8388608,
     "maxFiles": 3,
     "pdfTotalBytes": 12582912,
+    "textTotalBytes": 120000,
     "pdfMaxPages": 5,
     "imageMaxPixels": 50000000,
     "imageMinSide": 32
@@ -21,6 +22,8 @@ Yetenek bayrağı: `GET /ai` yanıtındaki `fileQuestions`. Alan yoksa sunucu de
 `types` sağlayıcıya göre değişir (kimi sağlayıcı PDF okumaz); dosya seçicinin `accept` değeri buradan kurulur.
 
 `maxFiles` bir soruya eklenebilen dosya sayısıdır; alan yoksa sunucu eskidir ve bir dosya eklenir. `pdfTotalBytes` PDF'lerin toplam boyut sınırıdır (fotoğraflar küçültüldüğü için sayılmaz).
+
+`textTotalBytes` varsa fotoğraf ya da PDF'in yanında metin belgesi de gönderilebilir (`text/plain`, UTF-8; Excel ve HTML ekranda metne çevrilir). Değer, metin belgelerinin toplam boyutudur. `text/plain` bilerek `types` içinde değildir: tek başına bu yolla sorulmaz (`415`). Alan yoksa sunucu eskidir, belgeler karışmaz.
 
 Bütün uçlar `AI_USE` ister. Başkasının sohbeti ve işi `404` döner. Destek görüntülemesinde soru sorulamaz (`403`).
 
@@ -68,7 +71,7 @@ Yanıt `200`:
 
 | Alan | Zorunlu | Açıklama |
 |---|---|---|
-| `file` | evet | Bir ile `maxFiles` arası dosya; birden çoksa aynı alan adı yinelenir. Sağlayıcıya bu sırayla gider. |
+| `file` | evet | Bir ile `maxFiles` arası dosya; birden çoksa aynı alan adı yinelenir. Sağlayıcıya bu sırayla gider; metin belgeleri (parçanın türü `text/plain`) fotoğraf ve PDF'lerden sonra numaralanır. |
 | `requestId` | evet | Soru başına bir kez üretilen uuid; bağlantı koparsa aynı kimlik ve aynı alanlarla yeniden gönderilir |
 | `text` | evet | Soru |
 | `approvedCredits` | evet | Kişinin onayladığı `maxCredits` (kendi anahtarda `0`) |
@@ -88,7 +91,7 @@ Yanıt `202` ve iş durumu. Dosyalı işte `approvedCredits` doludur; öteki iş
 
 İletilerde yeni alanlar: soruda `fileType` (fotoğraf ya da PDF ile sorulduysa dosya türü, yoksa `null`; dosyalardan biri PDF ise PDF) ve `fileCount` (yalnız birden çok dosyada), yanıtta `truncated` (yanıt uzunluk sınırında kesildi). Yanıtın `intent` ve `grounding` değeri `document` olur.
 
-Dosya sunucuda saklanmaz; önizleme yalnız seçildiği cihazda gösterilebilir. Sağlayıcıya yalnız soru ve dosya gider; dosyanın adı, sohbet geçmişi ve işletme verisi gitmez. Sonraki yazılı sorular bu soru ve yanıtı geçmişte görür, dosyayı görmez.
+Dosya sunucuda saklanmaz; önizleme yalnız seçildiği cihazda gösterilebilir. Ekran, sorulan dosyayı sekme açık kaldıkça sohbetteki adından yeniden açar. Sağlayıcıya yalnız soru ve dosya gider; dosyanın adı, sohbet geçmişi ve işletme verisi gitmez. Sonraki yazılı sorular bu soru ve yanıtı geçmişte görür, dosyayı görmez.
 
 ## 3. Yeniden deneme: `POST /ai/runs/:id/retry-file`
 
@@ -106,9 +109,9 @@ Bu yanıtlarda iş açılmaz, kredi düşmez.
 | 409 | `AI_PRICE_CHANGED` | `maxCredits` | Onaylanan tutar yetmiyor (sayfa sayısı, model ya da anahtar değişti). Yeni tutar gösterilip yeniden onay istenir, yeni `requestId` ile gönderilir. |
 | 409 | `AI_RUN_ACTIVE`, `AI_RUN_LIMIT`, `AI_REQUEST_REUSED` | | `asistan-arka-plan.md` |
 | 413 | `DOCUMENT_TOO_LARGE` | | Dosya `maxBytes` üstünde |
-| 415 | `AI_FILE_TYPE` | `allowed` | Dosyanın içeriği izin verilen türlerden değil. Adı ve uzantısı dikkate alınmaz. |
-| 422 | `AI_FILE_LIMIT` | `limit`, `actual`, `max` ya da `min` | `PDF_PAGES`, `PDF_BYTES`, `IMAGE_PIXELS`, `IMAGE_SIDE` |
-| 422 | `AI_FILE_UNREADABLE` | | Bozuk ya da şifreli dosya |
+| 415 | `AI_FILE_TYPE` | `allowed` | Dosyanın içeriği izin verilen türlerden değil. Adı ve uzantısı dikkate alınmaz. Fotoğraf ya da PDF olmadan yalnız metin belgesi gelirse de döner. |
+| 422 | `AI_FILE_LIMIT` | `limit`, `actual`, `max` ya da `min` | `PDF_PAGES`, `PDF_BYTES`, `TEXT_BYTES`, `IMAGE_PIXELS`, `IMAGE_SIDE` |
+| 422 | `AI_FILE_UNREADABLE` | | Bozuk ya da şifreli dosya; boş ya da UTF-8 olmayan metin |
 | 429 | | | Kişi başına 15 dakikada en çok 20 dosya, 60 tutar sorma |
 
 İşin `errorCode` alanında çıkabilecek yeni değerler (kredi düşmez):
