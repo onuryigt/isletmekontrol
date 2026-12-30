@@ -69,6 +69,7 @@ export interface UseTicket {
   /** D1-15: kuyrukta (gönderilmeyi bekleyen) komut sayısı. */
   pendingCount?: number;
   run(cmd: TicketCommand): Promise<Ticket>;
+  runPackage(cmd: import('./ProductPackages').PackageAction, seen: Ticket): Promise<void>;
   prepareExternal(methodId: string, amount: number, ticket: Ticket, intent: import('../../lib/pos').PayFields): Promise<void>;
   cancelExternal(attempted?: boolean): void;
   /**
@@ -289,6 +290,19 @@ export function useTicket(
       throw new ApiError(409, 'Mutfak fişi basılıyor. Lütfen bekleyin.', 'POS_KITCHEN_PRINTING');
     }
   }, [rt]);
+  const runPackage = useCallback(async (cmd: import('./ProductPackages').PackageAction, seen: Ticket) => {
+    const check = (current: Ticket | null) => {
+      ensureNotPrinting();
+      if (!current || current.id !== seen.id || current.version !== seen.version ||
+        current.customerLabel !== seen.customerLabel || current.status !== 'OPEN' ||
+        rt.offline || rt.hub.route === 'hub' || rt.hub.unsettledTicket(current) || rt.outbox.forTicket(current.id).length) {
+        throw new ApiError(409, 'Adisyon değişti. Paket haklarını yeniden kontrol edin.', 'PACKAGE_CHANGED');
+      }
+    };
+    check(serverRef.current);
+    await runDirect(cmd, newOpId(), check);
+  }, [ensureNotPrinting, rt, runDirect]);
+
   const run = useCallback(
     async (input: TicketCommand): Promise<Ticket> => {
       ensureNotPrinting();
@@ -1147,5 +1161,5 @@ export function useTicket(
   const queued = ticketEntries.filter((e) => !inFlight(e)).length;
   // D1-15: bu adisyonun gönderilmeyi bekleyen bütün komutları (kalıcı kuyruk + sunucuya giden).
   const pendingCount = ticketEntries.length + direct.length;
-  return useMemo(() => ({ view, server: base, busy, queued, pendingCount, run, prepareExternal, cancelExternal, runPay, sendLocal, switchTo, adopt }), [view, base, busy, queued, pendingCount, run, prepareExternal, cancelExternal, runPay, sendLocal, switchTo, adopt]);
+  return useMemo(() => ({ view, server: base, busy, queued, pendingCount, run, runPackage, prepareExternal, cancelExternal, runPay, sendLocal, switchTo, adopt }), [view, base, busy, queued, pendingCount, run, runPackage, prepareExternal, cancelExternal, runPay, sendLocal, switchTo, adopt]);
 }

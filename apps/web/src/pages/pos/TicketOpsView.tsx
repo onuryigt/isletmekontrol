@@ -23,12 +23,17 @@ import { srOnly, useFocusRing } from './ui';
 /** Kalemin müşteriden alınan tutarı (ikram ve kalem indirimi sonrası). */
 export const lineNet = (l: TicketLine) => (l.treat ? 0 : (l.netTotal ?? shownTotal(l)));
 
+function packageLabel(line: TicketLine) {
+  return line.discount?.name ? 'Paket · ' + line.discount.name : 'Paket';
+}
+
 /** Ekran okuyucu için kalem işlemleri özeti. */
 export function lineOpsText(l: TicketLine, currency?: string): string {
   const out: string[] = [];
   if (l.treat) out.push(`ikram${l.treat.reason ? ` (${l.treat.reason})` : ''}`);
   if (l.promo) out.push(`promosyon ${l.promo.name}, ${fmtMoney(l.promo.amount, currency)}`);
-  if (l.discount) out.push(`indirim ${discountLabel(l.discount, currency)}, ${fmtMoney(l.discount.amount, currency)}`);
+  if (l.discount && l.packageGrantId) out.push(packageLabel(l) + ', ' + fmtMoney(l.discount.amount, currency));
+  else if (l.discount) out.push(`indirim ${discountLabel(l.discount, currency)}, ${fmtMoney(l.discount.amount, currency)}`);
   if (l.listUnitPrice && l.listUnitPrice !== l.unitPrice) out.push(`fiyat değişti, liste fiyatı ${fmtMoney(l.listUnitPrice, currency)}`);
   if (l.sent) out.push('kayda geçti');
   return out.join(', ');
@@ -53,7 +58,8 @@ export function LineBadges({ currency, line }: { currency?: string; line: Ticket
           <span aria-label={`Promosyon ${promo.name}, −${fmtMoney(promo.amount, currency)}`}>{`${promo.name} −${fmtMoney(promo.amount, currency)}`}</span>
         </Tooltip>
       )}
-      {d && (
+      {d && line.packageGrantId && <span>{packageLabel(line)} · {discountLabel(d, currency)}</span>}
+      {d && !line.packageGrantId && (
         <Tooltip title={[d.name, d.reason, d.byName ? `Yapan: ${d.byName}` : null].filter(Boolean).join(' · ') || 'İndirim'}>
           <span aria-label={`İndirim ${discountLabel(d, currency)}`}>{discountLabel(d, currency)}</span>
         </Tooltip>

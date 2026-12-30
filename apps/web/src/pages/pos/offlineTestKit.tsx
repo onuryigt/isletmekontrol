@@ -71,6 +71,7 @@ export function offlineServer(opts: { tables?: boolean; customItems?: boolean; a
   const cashDiffs: Json[] = [];
   const queueStatus: Json[] = [];
   const net = { down: false };
+  let menu = pkg;
   /** POS-8 şube kasası (nakit açık kasa ister). */
   const drawer = { open: opts.drawerOpen ?? true };
   let n = 40;
@@ -115,7 +116,7 @@ export function offlineServer(opts: { tables?: boolean; customItems?: boolean; a
         configKey: null, children: [], displayUnitPrice: price, displayTotal: total });
       added.set(body.clientOpId, [lineId]);
     } else if (body.type === 'ADD_ITEM') {
-      const base = pkg.items.find((i) => i.id === body.menuItemId)!;
+      const base = menu.items.find((i) => i.id === body.menuItemId)!;
       const item = { ...base, price: opts.priceForType?.(base.id, t.typeName) ?? base.price };
       const i = lines.findIndex((l) => l.menuItemId === item.id && l.unitPrice === item.price);
       const qty = (i >= 0 ? lines[i].quantity : 0) + (body.quantity ?? 1);
@@ -136,7 +137,7 @@ export function offlineServer(opts: { tables?: boolean; customItems?: boolean; a
         applied.pop();
         return err(400, 'POS_PAYMENT_AMOUNT', 'Ödeme tutarı kalan tutardan fazla.', { ticket: t });
       }
-      const pm = pkg.paymentMethods.find((p) => p.id === body.paymentMethodId)!;
+      const pm = menu.paymentMethods.find((p) => p.id === body.paymentMethodId)!;
       if (pm.kind === 'CASH' && !drawer.open) {
         applied.pop();
         return err(409, 'DRAWER_REQUIRED', 'Nakit işlem için kasayı başlatın.');
@@ -194,7 +195,7 @@ export function offlineServer(opts: { tables?: boolean; customItems?: boolean; a
     } });
     if (method === 'GET' && path === '/pos/terminal') return json(200, opts.layout ? { ...home, settings: { role: 'CASHIER', roleLabel: 'Kasa', profile: null, bridge: null, settings: { ...DEFAULT_SETTINGS, tableSales: false, quickSales: true, startPage: 'QUICK', customItems: !!opts.customItems, layout: opts.layout }, source: {}, version: 'telefon', offline: { enabled: true, maxMinutes: 240, allowCash: true } } } : opts.allowCash === false ? { ...home, settings: { role: 'CASHIER', roleLabel: 'Kasa', profile: null, bridge: null, settings: { ...DEFAULT_SETTINGS, tableSales: false, quickSales: true, startPage: 'QUICK' }, source: {}, version: 'nakitsiz', offline: { enabled: true, maxMinutes: 240, allowCash: false } } } : home);
     if (method === 'GET' && path === '/pos/terminal/ops' && opts.ops !== null) return json(200, terminalOps(opts.ops));
-    if (method === 'GET' && path === '/pos/menu/terminal') return json(200, pkg);
+    if (method === 'GET' && path === '/pos/menu/terminal') return json(200, menu);
 
     if (method === 'POST' && path === '/pos/session') return body.pin === '1234' ? json(200, { ...session, staff: { ...session.staff, membershipId: body.membershipId } }) : json(401, { statusCode: 401, code: 'POS_PIN_INVALID', attemptsLeft: 4, message: 'PIN hatalı. 4 deneme hakkınız kaldı.' });
     if (method === 'GET' && path === '/pos/tickets') return json(200, [...tickets.values()].filter((t) => t.status === 'OPEN'));
@@ -254,6 +255,7 @@ export function offlineServer(opts: { tables?: boolean; customItems?: boolean; a
 
   return {
     fetchImpl,
+    set menu(value: SalePackage) { menu = value; },
     set loseResponses(fn: () => boolean) {
       ctl.loseResponses = fn;
     },

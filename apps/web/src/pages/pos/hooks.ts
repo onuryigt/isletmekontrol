@@ -103,6 +103,7 @@ export function useSalePackage(load: () => Promise<SalePackage>, terminalId: str
   loadRef.current = load;
   const errRef = useRef(onError);
   errRef.current = onError;
+  const [invalidated, invalidate] = useState(false);
   const refreshRef = useRef<() => Promise<void>>(async () => undefined);
 
   useEffect(() => {
@@ -124,6 +125,7 @@ export function useSalePackage(load: () => Promise<SalePackage>, terminalId: str
         const next = await loadRef.current();
         if (stopped || request !== latest || !next) return;
         if (!terminalId || next.terminal?.id !== terminalId) throw new Error('Ürün listesi bu kasaya ait değil.');
+        invalidate(false);
         setError(null);
         if (next.version !== version) {
           setStored({ channel, terminalId, pkg: normalizePackage(next), confirmed: true });
@@ -161,7 +163,12 @@ export function useSalePackage(load: () => Promise<SalePackage>, terminalId: str
   // POS-3: canlı `menu` olayında (tükendi) beklemeden yeniden okunur.
   const refresh = useCallback(() => refreshRef.current(), []);
   const confirmed = stored.channel === channel && stored.terminalId === terminalId && stored.confirmed;
-  return { pkg, confirmed, error, loading: loading && !pkg, refresh };
+  // Ürünler görünür kalır. Eski paketten kart alınıp alınamayacağına karar verilmez.
+  const reload = useCallback(() => {
+    invalidate(true);
+    return refreshRef.current();
+  }, []);
+  return { pkg, confirmed, menuReady: confirmed && !invalidated && !error, error, loading: loading && !pkg, refresh, reload };
 }
 
 // Ekran değişse de her satış türünün istek sırası ve son geçerli fiyatları korunur.
@@ -170,9 +177,9 @@ export function useTerminalMenus(api: { menu: PosApi['menu']; delivery: Pick<Pos
   const quick = useSalePackage(api.menu, id, onError);
   const table = useSalePackage(() => api.delivery.menu('DINE_IN'), id, onError, 'DINE_IN', enableTableMenu);
   const refresh = useCallback(() => {
-    void quick.refresh();
-    if (enableTableMenu) void table.refresh();
-  }, [quick.refresh, table.refresh, enableTableMenu]);
+    void quick.reload();
+    if (enableTableMenu) void table.reload();
+  }, [quick.reload, table.reload, enableTableMenu]);
   useEffect(() => live.subscribe(event => {
     if (event.type === 'menu' || event.type === 'reconnected') refresh();
   }), [live, refresh]);

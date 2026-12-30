@@ -60,6 +60,7 @@ import {
 import { ProductInfo } from './ProductInfo';
 import { ALL, BEST_SELLERS, bestSellers, bestMatch, CatalogPane, CatalogSearch, catalogNav, CategoryRail, FAVORITES, filterItems, matchesBarcode, navDescendants } from './CatalogPane';
 import { CustomItemDialog } from './CustomItemDialog';
+import { ProductPackages } from './ProductPackages';
 import { CustomerDialog } from './CustomerDialog';
 import { canReviewPrices, useClock, useIdleHold, type useTerminalMenus } from './hooks';
 import { DetailAddDialog } from './DetailAddDialog';
@@ -177,7 +178,7 @@ export function SaleScreen({
   const [place, setPlace] = useState({ tableId: initialTicket?.tableId ?? null, typeName: initialTicket?.typeName ?? null });
   const [unknownHubType, setUnknownHubType] = useState(!!initialTicket?.hubTypeUnknown);
   const tablePrices = !!place.tableId;
-  const { pkg: verifiedMenu, error: pkgError, loading: pkgLoading, refresh: refreshPkg } = tablePrices ? menus.table : menus.quick;
+  const { pkg: verifiedMenu, menuReady, error: pkgError, loading: pkgLoading, refresh: refreshPkg } = tablePrices ? menus.table : menus.quick;
   const legacy = useLegacyMenu(terminal.id, tablePrices ? 'DINE_IN' : 'TAKEAWAY',
     !verifiedMenu && rt.policy.enabled && canReviewPrices(pkgError, off.offline));
   const baseMenu = verifiedMenu ?? legacy.pkg;
@@ -195,7 +196,8 @@ export function SaleScreen({
   const [pendingLines, setPendingLines] = useState<string[]>([]);
   const { t: tr, language } = useLanguage();
   const items = useMemo(() => {
-    const list = localize(pkg?.items ?? [], language).map((item) => localizeSlots(item, language));
+    const list = localize(pkg?.items ?? [], language).map((item) =>
+      localizeSlots(item.isPackage ? { ...item, saleUnit: 'PIECE' as const } : item, language));
     return settings.showImages === false ? list.map(item => ({ ...item, imageUrl: null })) : list;
   }, [pkg, language, settings.showImages]);
   const categories = useMemo(() => localize(pkg?.categories ?? [], language), [pkg, language]);
@@ -428,7 +430,10 @@ export function SaleScreen({
   const station = useStationEvents();
   const [kitchenOpen, setKitchenOpen] = useState(false);
   const [waiting, setWaiting] = useState(false);
+  const [packageOpen, setPackageOpen] = useState(false);
+  const [packageCustomer, setPackageCustomer] = useState<string | null>(null);
   const [customerOpen, setCustomerOpen] = useState(false);
+  useEffect(() => { setPackageOpen(false); setPackageCustomer(null); setCustomerOpen(false); }, [ticket.server?.id, session.staff.membershipId]);
   const [confirmClear, setConfirmClear] = useState(false);
   const [drawer, setDrawerMode] = useState<DrawerMode | null>(null);
   // Aynı görünüm yeniden açılsa bile eski isteğin sonucu yeni listeye ait değildir.
@@ -748,7 +753,11 @@ export function SaleScreen({
     ? tr('Ana kasa net tutarı bildirmiyor. Hesabı ana kasadan alın veya ana kasayı güncelleyin.', 'The main register did not send the final amount. Take payment there or update it.')
     : unknownArea || priceIssue ? tr('Hesap tutarı doğrulanamadı. Bağlantı gelene kadar ödeme almayın.', 'The total could not be verified. Wait for the connection before taking payment.') : null;
   const cashQueued = queueActive && rt.policy.allowCash && drawerOk && !missingPrice;
-  const payHint = missingPrice ?? (!payAllowed
+  const packageSale = lines.some(l => !!l.menuItemId && itemMap.get(l.menuItemId)?.isPackage === true);
+  const packageHint = queueActive && (packageSale || ticket.server?.requiresPackageMember || view?.requiresPackageMember)
+    ? tr('Paket satışı için bağlantıyı ve adisyonun eşitlenmesini bekleyin.', 'Wait for connection and ticket sync before selling a package.')
+    : null;
+  const payHint = missingPrice ?? packageHint ?? (!payAllowed
     ? null
     : ticketConflict
       ? tr('Bu adisyonda çakışma var: önce çakışmayı çözün (üstteki bağlantı göstergesi).', 'Resolve the ticket conflict in the connection panel.')
@@ -1276,10 +1285,17 @@ export function SaleScreen({
     rt.hub.directCard && !rt.hub.unsettledTicket(ticket.server);
   const payments = usePayments({
     discountMenu: verifiedMenu,
+    // Yeni sunucuda adisyon üyelik gereksinimini bildirir. Kayıt izni kapalı olsa da alan gelir.
+    cardMenuPending: !menuReady && typeof opsCtl.ops?.can.addMember !== 'boolean',
+    retryCardMenu: pkgError ? refreshPkg : undefined,
+    packageSale,
     currency: pkg?.terminal.currency,
     currencyRates: verifiedMenu?.currencyRates,
     refreshRates: refreshPkg,
     onOrderTypeRequired: requestOrderType,
+    onPackageMemberRequired: id => {
+      if (stillOn(id)) setPackageCustomer(id);
+    },
     cashierId: session.staff.membershipId,
     lineImage: settings.showImages === false ? undefined : lineImage,
     api,
@@ -1375,6 +1391,8 @@ export function SaleScreen({
   const sendHint = !online && lines.length && !readOnly && !canSendLocal ? tr('Bağlantı yok. Siparişi bağlantı gelince gönderebilirsiniz.', 'No connection. You can send the order once reconnected.') : null;
   // POS-4: açık adisyonda ⋮ menüde "Adisyon işlemleri" (F6), işlem yetkisi varsa.
   const opsCan = opsCtl.ops?.can;
+  const addMember = online && !readOnly && !ticket.server?.localOnly && opsCan?.addMember === true
+    ? api.addMember : undefined;
   const anyOpsRight = !!opsCan && (opsCan.treat || opsCan.void || opsCan.waste || opsCan.discount || opsCan.priceOverride || opsCan.moveTable || opsCan.mergeTable || opsCan.moveLines);
   const ticketOpsOn = opsCtl.available && anyOpsRight && ticket.server?.status === 'OPEN' && !readOnly;
   const shell = useMemo(
@@ -1750,7 +1768,7 @@ export function SaleScreen({
     else if (firstCustom) setCustomScope({ context: saleContext, id: activeId });
   }, [customOpen, firstCustom, saleContext, activeId]);
   const [infoOpen, setInfoOpen] = useState(false);
-  const dialogOpen = infoOpen || customOpen || typePrompt || legacy.open || !!closedPreview || !!opening || sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || !!guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
+  const dialogOpen = infoOpen || customOpen || typePrompt || legacy.open || !!closedPreview || !!opening || sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || packageOpen || !!packageCustomer || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || !!guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
   // D1-14: açık pencere / giden komut kilidi bekletir; POS-10a: kesikte kuyruk boşalamaz, kilit yine düşer.
   useIdleHold((dialogOpen && !opening) || ticket.busy || (queued > 0 && online));
   // POS-4: F4 seçili kalemin işlemleri, F6 adisyon işlemleri.
@@ -2230,6 +2248,10 @@ export function SaleScreen({
           unitOf={unitOf}
           onEditQuantity={editKg}
           onPay={quickPay}
+          packageAction={ticket.server && (ticket.server.customerLabel || ticket.server.lines.some(l => l.packageGrantId)) &&
+            <Button disabled={readOnly || orderBlocked} sx={{ minHeight: 44 }} onClick={() => setPackageOpen(true)}>
+              {tr('Ürün paketleri', 'Product packages')}
+            </Button>}
           onCustomer={() => setCustomerOpen(true)}
           onLoyalty={loyalty ? openLoyalty : undefined}
           canHoldEmpty={canHoldEmpty}
@@ -2605,7 +2627,24 @@ export function SaleScreen({
       {opsCtl.layer}
       </ItemCurrency.Provider>
       <PaidScreen currency={pkg?.terminal.currency} persistent={rt.db.persistent} ticket={paid} onNew={newSale} onRefund={payAllowed && !paid?.queuedClose ? (t) => netGate('iade', () => payments.refund(t))() : undefined} onReopen={payAllowed && !paid?.queuedClose ? (t) => netGate('yeniden açma', () => payments.reopen(t))() : undefined} />
-      <CustomerDialog open={customerOpen} current={view?.customerLabel ?? null} onClose={() => setCustomerOpen(false)} onSave={saveCustomer} />
+      {packageOpen && ticket.server && <ProductPackages ticket={ticket.server} api={api}
+        available={!readOnly && online && !queued && !ticket.server.localOnly && !sending}
+        onClose={() => setPackageOpen(false)} onSave={async action => {
+          if (!ticket.server || !stillOn(ticket.server.id) || readOnly || orderBlocked) throw new Error('Adisyonu yeniden kontrol edin.');
+          await ticket.runPackage(action, ticket.server);
+        }} />}
+      {packageCustomer && packageCustomer === activeId && <CustomerDialog key={packageCustomer} addMember={addMember} pending={!!queued} open packageSale current={view?.customerLabel ?? null}
+        onClose={() => setPackageCustomer(null)} onSave={async customer => {
+          if (!stillOn(packageCustomer)) return;
+          await saveCustomer(customer);
+          if (!stillOn(packageCustomer)) return;
+          // Müşteri adı kaydedilebilse de paket için üyelik ayrıca doğrulanır.
+          const { member } = await api.productPackages(packageCustomer);
+          if (!member) throw new ApiError(422,
+            addMember ? tr('Üyelik bulunamadı. Bilgiyi düzeltin veya Yeni üye seçeneğini kullanın.', 'No membership found. Correct the details or select New member.') : tr('Üyelik bulunamadı. Kayıtlı telefonu veya kart kodunu girin. Yeni müşteri için önce panelden üyelik açın.', 'No membership found. Enter a registered phone number or card code. Register new members in the dashboard first.'),
+            'PACKAGE_MEMBER_REQUIRED');
+        }} />}
+      <CustomerDialog key={JSON.stringify([activeId, session.staff.membershipId])} addMember={addMember} pending={!!queued} open={customerOpen} current={view?.customerLabel ?? null} onClose={() => setCustomerOpen(false)} onSave={saveCustomer} />
       <TicketsDrawer
         currency={pkg?.terminal.currency}
         onCompleteCount={drawerTickets === openTickets ? setCompleteCount : undefined}
