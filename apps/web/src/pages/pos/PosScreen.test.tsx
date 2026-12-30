@@ -1616,3 +1616,17 @@ it('seçenek düzenlenirken diğer kasanın notu ikinci kayıtta korunur', async
   expect(server.ticket!.lines[0].note).toBe('Fındık alerjisi');
   expect(server.commands.filter(c => c.body.type === 'UPDATE_LINE')).toHaveLength(1);
 });
+
+it('hazır notu doğrudan kaydet yalnız seçili satırı bir kere değiştirir', async () => {
+  const server = posServer();
+  renderPos(server.routes, { signedIn: true });
+  await userEvent.click(await screen.findByRole('button', { name: /^Çay,/ }));
+  await waitFor(() => expect(payButton('Nakit ile öde')).toBeEnabled());
+  await openLineTools('Çay');
+  await userEvent.click(screen.getByRole('button', { name: 'Çay notu' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Çay · not' }));
+  await userEvent.click(dialog.getByRole('button', { name: 'Soğansız · Kaydet' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', {name: 'Çay · not'})).toBeNull());
+  expect(server.commands.filter(c => c.body.type === 'SET_NOTE')).toHaveLength(1);
+  expect(server.commands.at(-1)!.body).toMatchObject({ type:'SET_NOTE', lineId:server.ticket!.lines[0].id, note:'Soğansız' });
+});
