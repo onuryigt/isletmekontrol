@@ -60,7 +60,7 @@ export const presetGroup = (t: ToolMeta, manyBranches: boolean): { key: string; 
 
 /** Başlangıç ekranındaki gruplar, sırasıyla. */
 export const presetGroups = (manyBranches: boolean): { key: string; label: string }[] =>
-  Object.entries(CATEGORY_LABEL).flatMap(([key, label]) => (key === 'SALES' && manyBranches ? [{ key, label }, { ...BRANCH_GROUP }] : [{ key, label }]));
+  Object.entries(CATEGORY_LABEL).map(([key, text]) => [key, labelText(text)]).flatMap(([key, label]) => (key === 'SALES' && manyBranches ? [{ key, label }, { ...BRANCH_GROUP }] : [{ key, label }]));
 
 export const TOOL_CATALOG: ToolMeta[] = [
   {
