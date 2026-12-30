@@ -174,6 +174,8 @@ export function PaymentScreen(p: PaymentScreenProps) {
     }
   }, [p.open]);
 
+  // Yarım paydan tam ürüne geçerken eski bahşiş yeni tutara taşınmasın.
+  const tipSelection = JSON.stringify([...selection]);
   const typed = text.trim() ? parseAmount(text) : null;
   const invalid = !selection.size && text.trim() !== '' && typed === null;
   const base = payIntent({ remaining: a.remaining, amount: typed, selection, lines, splitShare: split && !selection.size ? split.share : null });
@@ -185,7 +187,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
     setTipText(previous => previous === null ? null : '');
     setTipPct(null);
     setTipCheck(null);
-  }, [group?.label]);
+  }, [group?.label, tipSelection]);
   const intent: PayIntent = group ? { ...base, mode: 'SPLIT', splitLabel: group.label } : base;
   const over = exceedsRemaining(intent.amount, a.remaining);
   const tipBase = intent.amount;

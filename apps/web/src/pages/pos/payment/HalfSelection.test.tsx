@@ -7,23 +7,20 @@ import { makeTheme } from '../../../theme';
 import { PaymentScreen } from './PaymentScreen';
 import { type Method, paySettings } from './paymentModel';
 
-it.each([
-  { cut: true, amount: 7500 }, { cut: true, amount: 8000 },
-  { cut: false, amount: 8000 }, { cut: false, amount: 7000 }, { cut: false, amount: 7500 },
-])('yarım pay eski seçimle ödenemez (%j)', async ({ cut, amount }) => {
+function mount() {
   const actor = userEvent.setup();
   const choose = vi.fn();
   const cash: Method = { id: 'cash', name: 'Nakit', kind: 'CASH' };
-  const card: Method = { id: 'card', name: 'Kredi kartı', kind: 'CARD' };
-  function view(online: boolean, total = 7500, version = 1) {
+  const card: Method = { id: 'card', name: 'Kredi kartı', kind: 'CARD', allowTip: true };
+  function view(online: boolean, total = 7500, version = 1, gross = total) {
     const ticket = {
       id: 'ticket', status: 'OPEN', number: 1, version,
       total, remaining: total, paidTotal: 0, pendingTotal: 0, payments: [],
-      lines: [{ id: 'line', name: 'Tost', kind: 'ITEM', quantity: 1, children: [], total, displayTotal: total, unitPrice: total }],
+      lines: [{ id: 'line', name: 'Tost', kind: 'ITEM', quantity: 1, children: [], total: gross, displayTotal: gross, unitPrice: gross, netTotal: total }],
     } as unknown as Ticket;
     return <ThemeProvider theme={makeTheme('dark')}>
       <PaymentScreen open ticket={ticket} methods={[cash, card].map(method => ({ method, disabled: null }))}
-        settings={paySettings({ defaultPaymentAmount: 'REMAINING' })} fKeys={new Map([['F8',cash],['F9',card]])}
+        settings={paySettings({ defaultPaymentAmount: 'REMAINING', tipsEnabled: true, tipPresets: [10] })} fKeys={new Map([['F8',cash],['F9',card]])}
         busy={false} online={online} suspended={false} blocked={null} onChoose={choose} onCloseTicket={vi.fn()}
         onSplit={vi.fn()} onSplitGroups={vi.fn()} onVoid={vi.fn()} onEdit={vi.fn()} onWait={vi.fn()} onClose={vi.fn()} />
     </ThemeProvider>;
@@ -33,6 +30,44 @@ it.each([
     await actor.click(screen.getByRole('checkbox', { name: /^Tost,/ }));
     await actor.click(screen.getByRole('button', { name: /^Tost · 1\/2/ }));
   };
+  return { actor, choose, cash, card, selectHalf, rerender, view };
+}
+
+it('indirimli tutarın yarısında bahşişi yalnız o pay üzerinden hesaplar', async () => {
+  const { actor, choose, card, selectHalf, rerender, view } = mount();
+  rerender(view(true, 6001, 2, 7500));
+  await selectHalf();
+  await actor.click(screen.getByRole('button', { name: 'Yüzde 10 bahşiş' }));
+  await actor.keyboard('{F9}');
+  expect(choose).toHaveBeenCalledExactlyOnceWith(card, expect.objectContaining({
+    amount: 3001, mode: 'ITEMS', lines: [{ lineId: 'line', quantity: 0.5 }],
+  }), 300);
+});
+
+it.each(['yüzde', 'sabit'])('yarım payın bahşişini tam ürüne aktarmıyor (%s)', async kind => {
+  const { actor, choose, card, selectHalf } = mount();
+  await selectHalf();
+  if (kind === 'yüzde') await actor.click(screen.getByRole('button', { name: 'Yüzde 10 bahşiş' }));
+  else await actor.type(screen.getByLabelText('Serbest bahşiş'), '5');
+  await actor.click(screen.getByRole('button', { name: 'Tost · 1 · ₺75,00' }));
+  await actor.keyboard('{F9}');
+  expect(choose).toHaveBeenCalledExactlyOnceWith(card, expect.objectContaining({ amount: 7500 }), 0);
+});
+
+it('aynı yarım paya yeniden dokununca bahşişi korur', async () => {
+  const { actor, choose, card, selectHalf } = mount();
+  await selectHalf();
+  await actor.click(screen.getByRole('button', { name: 'Yüzde 10 bahşiş' }));
+  await actor.click(screen.getByRole('button', { name: 'Tost · 1/2 · ₺37,50' }));
+  await actor.keyboard('{F9}');
+  expect(choose).toHaveBeenCalledExactlyOnceWith(card, expect.objectContaining({ amount: 3750 }), 375);
+});
+
+it.each([
+  { cut: true, amount: 7500 }, { cut: true, amount: 8000 },
+  { cut: false, amount: 8000 }, { cut: false, amount: 7000 }, { cut: false, amount: 7500 },
+])('yarım pay eski seçimle ödenemez (%j)', async ({ cut, amount }) => {
+  const { actor, choose, cash, selectHalf, rerender, view } = mount();
   await selectHalf();
   if (cut) {
     rerender(view(false));
