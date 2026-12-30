@@ -134,7 +134,7 @@ export class AuthController {
     const out = await this.auth.myAccess(access);
     // Tek işletmeyle sınırlı destek görüntülemesi sahibin rolünü taşımaz.
     if (req.platformView?.businessId) {
-      return { ...out, role: out.role && { ...out.role, isOwner: false }, account: out.account && { ...out.account, paymentDue: null }, twoFactor: { required: false, enabled: false } };
+      return { ...out, role: out.role && { ...out.role, isOwner: false }, account: out.account && { ...out.account, paymentDue: null, billingMissing: [] }, twoFactor: { required: false, enabled: false } };
     }
     // Kişinin güvenlik ayarı görüntüleyene söylenmez, kurulum ekranı da açılmaz.
     return req.memberView ? { ...out, membershipId: req.memberView.membershipId, twoFactor: { required: false, enabled: false } } : out;

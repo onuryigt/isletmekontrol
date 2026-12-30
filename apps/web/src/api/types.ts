@@ -62,7 +62,7 @@ export interface OnboardingState {
   dismissed: boolean;
   email: string;
   emailVerified: boolean;
-  business: { id: string; name: string; sector: string | null; legalName: string | null; taxNumber: string | null; taxOffice: string | null; timezone: string; currency: string } | null;
+  business: { id: string; name: string; sector: string | null; legalName: string | null; taxNumber: string | null; taxOffice: string | null; timezone: string; currency: string; companyType?: string | null; address?: string | null; city?: string | null; district?: string | null; phone?: string | null; contactEmail?: string | null } | null;
   /** İşletmenin ilk şubesi; davetler buna bağlanır. */
   branch: { id: string; name: string } | null;
   team: { invitations: number; members: number };
@@ -129,6 +129,8 @@ export interface MyAccess {
     accessEndsAt?: string | null;
     /** Abonelik yenileme ödemesi alınamadı; `until` gününe kadar alınmazsa hesap salt okunur olur (yalnız hesap sahibine). */
     paymentDue?: { until: string | null } | null;
+    /** Süren abonelikte fatura kesmek için eksik alanlar (yalnız hesap sahibine; eski sunucu göndermez). */
+    billingMissing?: string[];
     /** İşletme türü; panel menüsü buna göre çizilir. Eski sunucu göndermezse her şey görünür. */
     businessModel?: BusinessModel;
     /** Panel dili: hesabın varsayılanı ve kişilerin seçebileceği diller (eski sunucu göndermez). */

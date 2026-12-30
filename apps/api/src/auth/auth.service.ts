@@ -17,6 +17,7 @@ import { effectiveLanguage } from '../accounts/languages';
 import { Access } from '../access/access';
 import { provisionAccount } from '../accounts/provision';
 import { effectiveAccountState } from '../billing/account-state';
+import { billingProfileGaps } from '../billing/profile-gaps';
 import { BILLING_PRICING } from '../billing/branch-limit';
 import type { PricingConfig } from '../billing/pricing';
 import { audit } from '../audit/audit';
@@ -218,7 +219,7 @@ export class AuthService {
   }
 
   async myAccess(access: Access) {
-    const { account, role: roleRow, own, me, settingUp, subscription } = await this.db.run(access, async (tx) => ({
+    const { account, role: roleRow, own, me, settingUp, subscription, billingProfile } = await this.db.run(access, async (tx) => ({
       account: await tx.account.findUnique({
         where: { id: access.accountId },
         select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, freeAccessFrom: true, freeAccessUntil: true, trialDeniedReason: true, deletionScheduledFor: true, businessModel: true, defaultLanguage: true, languages: true },
@@ -230,7 +231,8 @@ export class AuthService {
       }),
       me: await tx.user.findUnique({ where: { id: access.userId }, select: { totpEnabledAt: true } }),
       settingUp: await accountSettingUp(tx, access.accountId),
-      subscription: await tx.subscription.findUnique({ where: { accountId: access.accountId }, select: { status: true } }),
+      subscription: await tx.subscription.findUnique({ where: { accountId: access.accountId }, select: { status: true, cancelAtPeriodEnd: true } }),
+      billingProfile: await tx.billingProfile.findUnique({ where: { accountId: access.accountId } }),
     }));
     const role = roleRow && { id: roleRow.id, name: roleRow.name, isOwner: roleRow.isOwner };
     const state = account && withEffectiveStatus(account);
@@ -239,6 +241,8 @@ export class AuthService {
         ...state,
         /** Yenileme ödemesi alınamadı, ek süre sürüyor: hesap sahibine panelin üstünde gösterilir. */
         paymentDue: role?.isOwner && state.status === 'ACTIVE' && subscription?.status === 'PAST_DUE' ? { until: state.accessEndsAt } : null,
+        /** Süren abonelikte fatura kesmek için eksik alanlar; yalnız hesap sahibine, yoksa boş. */
+        billingMissing: role?.isOwner && subscription && subscription.status !== 'CANCELED' && !subscription.cancelAtPeriodEnd ? billingProfileGaps(billingProfile) : [],
       },
       role,
       membershipId: access.membershipId,
