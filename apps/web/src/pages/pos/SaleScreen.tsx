@@ -1192,6 +1192,7 @@ export function SaleScreen({
     rt.hub.directCard && !rt.hub.unsettledTicket(ticket.server);
   const payments = usePayments({
     discountMenu: verifiedMenu,
+    packageSale: ticket.server?.lines.some(l => !!l.menuItemId && itemMap.get(l.menuItemId)?.isPackage === true),
     currency: pkg?.terminal.currency,
     currencyRates: verifiedMenu?.currencyRates,
     refreshRates: refreshPkg,

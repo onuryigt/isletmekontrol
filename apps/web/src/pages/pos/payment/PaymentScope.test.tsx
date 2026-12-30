@@ -524,3 +524,26 @@ it.each([{ currency: 'TRY' }, { cashierId: 'staff-2' }])('cari tahsilat taslağ�
   expect(await screen.findByLabelText('Tutar')).toHaveValue('');
   expect(api.collect).not.toHaveBeenCalled();
 });
+
+it.each(['üyesiz', 'üye', 'başka masa', 'bağlantı yok'])('paket kart çekiminden önce üyelik doğrulanır (%s)', async scenario => {
+  const prepareExternal = vi.fn().mockResolvedValue(undefined);
+  const onPackageMemberRequired = vi.fn();
+  let finish!: (data: unknown) => void;
+  const productPackages = vi.fn(() => new Promise(resolve => { finish = resolve; }));
+  const deps = {
+    api: { productPackages }, packageSale: true, onPackageMemberRequired, methods: [card], ops: null, staff: { name: 'Kasiyer' },
+    server: initial, settings: { confirmPayment: true }, online: true, busy: false, readOnly: false, payAllowed: true,
+    queue: { active: false, hubCash: true, shared: true, allowCash: true, cardLater: false },
+    prepareExternal, isDraft: () => false, run: vi.fn(), adopt: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(),
+  } as unknown as PaymentDeps;
+  const view = render(<Pos deps={deps} method={card} />);
+  const pay = screen.getByText('Öde');
+  act(() => { pay.click(); pay.click(); });
+  expect(prepareExternal).not.toHaveBeenCalled();
+  expect(productPackages.mock.calls).toEqual([[initial.id]]);
+  if (scenario === 'başka masa') view.rerender(<Pos deps={{ ...deps, server: { ...initial, id: 'other' } }} method={card} />);
+  if (scenario === 'bağlantı yok') view.rerender(<Pos deps={{ ...deps, online: false }} method={card} />);
+  await act(async () => finish({ member: scenario === 'üyesiz' ? null : { id: 'm' } }));
+  expect(prepareExternal).toHaveBeenCalledTimes(scenario === 'üye' ? 1 : 0);
+  expect(onPackageMemberRequired).toHaveBeenCalledTimes(scenario === 'üyesiz' ? 1 : 0);
+});

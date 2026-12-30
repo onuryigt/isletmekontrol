@@ -99,6 +99,7 @@ export interface PaymentDeps {
   adopt(t: Ticket): void;
   onFatal(err: unknown): boolean;
   onOrderTypeRequired?(): void;
+  packageSale?: boolean;
   onPackageMemberRequired?(ticketId: string): void;
   notify(n: Notice): void;
   /** Adisyon ödenip kapandı. */
@@ -369,8 +370,10 @@ export function usePayments(d: PaymentDeps) {
   const drawerLock = useRef(false);
   // Sadece kart penceresi açılmadan kapanan ekranın ayırmasını bırak.
   // Pencere gösterildiyse cihazdan çekim yapılmış olabilir, inceleme kaydı kalmalı.
+  const membershipCheck = useRef<object | null>(null);
   const openingCard = useRef<{ release?: () => void } | null>(null);
   useLayoutEffect(() => () => {
+    membershipCheck.current = null;
     const pending = openingCard.current;
     openingCard.current = null;
     pending?.release?.();
@@ -497,14 +500,22 @@ export function usePayments(d: PaymentDeps) {
     !amounts.pending && !t.payments.some(p => paymentStatus(p) === 'PENDING') &&
     Number.isSafeInteger(amounts.remaining) && amounts.remaining >= (cashSplitOpen ? 1 : 2) && splitCash.length > 0;
 
+  const cancelMemberCheck = useCallback(() => {
+    if (!membershipCheck.current) return;
+    membershipCheck.current = null;
+    drawerLock.current = false;
+    setPaying(false);
+  }, []);
+  useLayoutEffect(cancelMemberCheck, [cancelMemberCheck, d.server?.id, d.cashierId, d.online, queued]);
   const closeAll = useCallback(() => {
+    cancelMemberCheck();
     stage.current = null;
     setCashSplitOpen(false);
     setStep(null);
     setSpecial(null);
     setWait(null);
     setScreen(false);
-  }, []);
+  }, [cancelMemberCheck]);
 
   /** Ödeme sonrası: bekleyen/başarısız terminal ödemesi, kapanış ya da kalan bildirimi. */
   const after = useCallback(
@@ -755,6 +766,47 @@ export function usePayments(d: PaymentDeps) {
     [approval, after, closeAll, onDrawer, tr, checkCardOf],
   );
 
+  // Harici kart çekimi PAY isteğinden önce yapılabilir. Önce üye kaydını
+  // doğrula. Eski adisyonun yanıtıyla yeni masada kart adımı başlatma.
+  const checkPackageCard = useCallback((opened: Ticket, method: Method, proceed: () => void) => {
+    const start = ref.current;
+    if (!start.packageSale || !CARD_LATER_KINDS.has(method.kind)) return false;
+    if (membershipCheck.current) return true;
+    const request = {};
+    membershipCheck.current = request;
+    drawerLock.current = true;
+    setPaying(true);
+    const finish = () => {
+      if (membershipCheck.current !== request) return false;
+      membershipCheck.current = null;
+      drawerLock.current = false;
+      setPaying(false);
+      return true;
+    };
+    void start.api.productPackages(opened.id).then(result => {
+      if (!finish()) return;
+      const latest = ref.current;
+      if (!result || !latest.online || latest.queue?.active || latest.hubOutdated || latest.cashierId !== start.cashierId ||
+          latest.currency !== start.currency || !paymentScopeValid(opened, method, latest)) {
+        latest.notify({ severity: 'warning', text: CHECK_PAYMENT });
+        return;
+      }
+      if (!result.member?.id) {
+        setScreen(false);
+        leaveStage();
+        latest.onPackageMemberRequired?.(opened.id);
+        return;
+      }
+      proceed();
+    }, err => {
+      if (finish() && ref.current.server?.id === opened.id && !ref.current.onFatal(err)) {
+        if (!screen) leaveStage();
+        ref.current.notify({ severity: 'error', text: payErrorText(err) });
+      }
+    });
+    return true;
+  }, [leaveStage, screen]);
+
   /** Yöntem seçildi (hızlı düğme, F-tuşu ya da ödeme ekranı). */
   const choose = useCallback(
     (m: Method, intent: PayIntent, tip = 0, opts: { oneTouch?: boolean } = {}) => {
@@ -824,6 +876,10 @@ export function usePayments(d: PaymentDeps) {
         if (isExternalCard(m) || s.confirmPayment || !opts.oneTouch) return setStep({ ...base, ticket: opened, confirm: s.confirmPayment });
         void pay(m, intent, tip ? { tip } : {}).catch((err) => ref.current.notify({ severity: 'error', text: payErrorText(err) }));
       };
+      if (checkPackageCard(opened, m, () => {
+        proceed();
+        if (!opts.oneTouch || s.confirmPayment) beginStage();
+      })) return;
       if (m.kind === 'CASH' && onDrawer && ref.current.api.drawer) {
         drawerLock.current = true;
         const ticket = ref.current.server?.id;
@@ -844,7 +900,7 @@ export function usePayments(d: PaymentDeps) {
       }
       proceed();
     },
-    [amounts.remaining, s.confirmPayment, pay, closeAll, onDrawer],
+    [amounts.remaining, s.confirmPayment, pay, closeAll, onDrawer, checkPackageCard, beginStage],
   );
 
   /** Tutarın kaynağı: kuyruk kipinde iyimser görünüm. */
@@ -872,7 +928,7 @@ export function usePayments(d: PaymentDeps) {
       const dialog = !oneTouch || s.confirmPayment || usesCashStep(m) || SPECIAL_KINDS.has(m.kind);
       // Ana kasaya bağlıyken aşama bildirimi ödeme yolunu kuyruğa
       // çevirebilir. Kart ayırması zaten diğer kasaları koruyor.
-      if (dialog) beginStage();
+      if (dialog && !membershipCheck.current) beginStage();
     },
     [paying, blocked, states, choose, s.confirmPayment, beginStage],
   );
@@ -891,9 +947,10 @@ export function usePayments(d: PaymentDeps) {
   }, [blocked, offlineSplit, beginStage]);
 
   const closeScreen = useCallback(() => {
+    cancelMemberCheck();
     setScreen(false);
     leaveStage();
-  }, [leaveStage]);
+  }, [cancelMemberCheck, leaveStage]);
 
   const cancelStep = useCallback(() => {
     if (step?.reserved && !payLock.current) ref.current.cancelExternal?.(tried.current);
@@ -1313,7 +1370,8 @@ export function usePayments(d: PaymentDeps) {
         onButton={(button, method) => {
           if (!t || blocked || choice || paying || payLock.current || drawerLock.current || !screen || d.busy ||
               !d.online || queued || d.queue?.hubCash || t.split || !buttonMethod(method, button.steps.some(s => s.type === 'DRAWER')) || !paymentScopeValid(t, method, d)) return;
-          setChoice({ ticket: t, method, button, currency: d.currency, cashier: d.cashierId });
+          const proceed = () => setChoice({ ticket: t, method, button, currency: d.currency, cashier: d.cashierId });
+          if (!checkPackageCard(t, method, proceed)) proceed();
         }}
         cashRoom={room}
         open={screen}

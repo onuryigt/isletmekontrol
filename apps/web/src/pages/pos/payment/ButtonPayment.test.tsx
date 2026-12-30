@@ -1315,3 +1315,20 @@ it.each([false, true])('tanım sonradan değişse de açık adisyonun kayıtlı 
   await waitFor(() => expect(runPay).toHaveBeenCalledTimes(1));
   expect(runPay.mock.calls[0][0].amount).toBe(4000);
 });
+
+it('paket kart kısayolu üyesiz müşteride işlem adımlarını başlatmaz', async () => {
+  const onPackageMemberRequired = vi.fn();
+  const deps = {
+    api: { productPackages: vi.fn().mockResolvedValue({ member: null }) }, packageSale: true, onPackageMemberRequired,
+    cashierId: 'm1', methods: [card], ops: null, staff: { name: 'Kasiyer' },
+    server: ticket, settings: { payButtons: [{ ...button, steps: button.steps.map(s => s.type === 'PAY' ? { ...s, paymentMethodId: card.id } : s) }] },
+    online: true, busy: false, readOnly: false, payAllowed: true, isDraft: () => false, run: vi.fn().mockResolvedValue(ticket),
+    runPay: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(),
+  } as unknown as PaymentDeps;
+  render(<Sale deps={deps}/>);
+  await act(async () => { fireEvent.click(screen.getByText('Adisyon')); });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Öğle' })); });
+  expect(onPackageMemberRequired).toHaveBeenCalledWith(ticket.id);
+  expect(screen.queryByRole('button', { name: 'Devam et' })).toBeNull();
+  expect(deps.runPay).not.toHaveBeenCalled();
+});

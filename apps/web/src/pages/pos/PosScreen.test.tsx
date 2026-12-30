@@ -667,6 +667,19 @@ describe('satış ekranı (/satis)', () => {
     expect(search).toHaveValue('');
   });
 
+  it.each([false, true])('paket satışında F9 kart çekiminden önce üyeyi kontrol eder (üye %s)', async member => {
+    const server = posServer({ ...basePkg, items: basePkg.items.map(item => item.id === ITEM_CAY ? { ...item, isPackage: true } : item) });
+    const check = vi.fn(() => ({ member: member ? { id: 'm', blocked: false } : null, packages: [] }));
+    renderPos({ ...server.routes, 'GET /pos/terminal/packages': check }, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay,/ }));
+    await waitFor(() => expect(payButton('Kredi kartı ile öde')).toBeEnabled());
+    await userEvent.keyboard('{F9}');
+    expect(await screen.findByRole('dialog', { name: member ? 'Kredi kartı ile ödeme' : 'Müşteri ekle' })).toBeVisible();
+    expect(check).toHaveBeenCalledOnce();
+    expect(server.commands.map(req => req.body.type)).toEqual(['ADD_ITEM']);
+    if (!member) expect(screen.queryByText(/Cihazda onaylandı, kaydet/)).toBeNull();
+  });
+
   it('arama kutusunda Enter tek eşleşeni ekler; F9 kartla ödeme penceresini açar', async () => {
     const server = posServer();
     renderPos(server.routes, { signedIn: true });
