@@ -132,17 +132,6 @@ describe('Fiş seçenekleri: toplama, kişi başı, bahşiş ve ikinci dil', () 
     expect(receipts).not.toContain(true);
   });
 
-  it('alınan bahşiş kapanış fişinde ödemenin altında yazılır, para üstü ve kalan doğru kalır', async () => {
-    const cash = (await s.admin().get('/pos/payment-methods').query({ businessId: s.A.businessId }).expect(200)).body.methods.find((m: { kind: string }) => m.kind === 'CASH').id;
-    const t = await s.ticket(s.M(), [corba], { table: 'M6' });
-    const total: number = (await s.relock(s.M(), t.id)).total;
-    await s.cmd(s.M(), await s.relock(s.M(), t.id), { type: 'PAY', paymentMethodId: cash, tip: 3_000, tendered: total + 5_000 });
-    const [receipt] = (await printJobs(k.db, t.id)).filter((j) => j.kind === 'RECEIPT');
-    const rows = lines(receipt!.content, /^(Bahşiş|Verilen|Para üstü|KALAN)/i);
-    expect(rows).toEqual(expect.arrayContaining(['Bahşiş 30,00', 'Para üstü 20,00']));
-    expect(rows.find((l) => /^KALAN/i.test(l))).toMatch(/0,00$/);
-  });
-
   it('basılamayan ya da bilinmeyen dil kaydedilmez; başka hesabın şablonu değiştirilemez', async () => {
     const t = (await s.admin().post('/pos/receipt-templates').send({ businessId: s.A.businessId, kind: 'KITCHEN', name: 'Dil denemesi' }).expect(201)).body;
     for (const secondLanguage of ['ru', 'ar', 'xx']) {
@@ -150,5 +139,14 @@ describe('Fiş seçenekleri: toplama, kişi başı, bahşiş ve ikinci dil', () 
       expect(r.body.code).toBe('POS_TEMPLATE_INVALID');
     }
     await other.kit.api(other.A).put(`/pos/receipt-templates/${t.id}`).send({ version: t.version, blocks: [{ type: 'ITEMS', options: { mergeSame: true } }] }).expect(404);
+  });
+
+  it('alınan bahşiş kapanan hesabın fişinde ödemenin altında yazar, toplama eklenmez', async () => {
+    await s.printSettings({ printOnCloseTable: true, printOnCloseQuick: true });
+    const t = await s.ticket(s.M(), [corba]);
+    const cash = (await s.M().get('/pos/menu/terminal').expect(200)).body.paymentMethods.find((m: { kind: string }) => m.kind === 'CASH').id;
+    await s.cmd(s.M(), await s.relock(s.M(), t.id), { type: 'PAY', paymentMethodId: cash, amount: 5_000, tip: 500, tendered: 10_000 });
+    const text = (await printJobs(k.db, t.id)).find((j) => j.kind === 'RECEIPT')!.content;
+    expect(lines(text, /GENEL|ÖDENEN|KALAN|Nakit|Bahşiş|Verilen|Para üstü/)).toEqual(['GENEL TOPLAM ₺50,00', 'ÖDENEN TUTAR ₺50,00', 'KALAN TUTAR ₺0,00', 'Nakit 50,00', 'Bahşiş 5,00', 'Verilen 100,00', 'Para üstü 45,00']);
   });
 });

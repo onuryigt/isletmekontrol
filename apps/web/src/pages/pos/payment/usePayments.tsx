@@ -1408,6 +1408,7 @@ export function usePayments(d: PaymentDeps) {
         cashRoom={room}
         open={screen}
         startSplit={startSplit}
+        queued={queued}
         ticket={t}
         lineImage={d.lineImage}
         methods={states}

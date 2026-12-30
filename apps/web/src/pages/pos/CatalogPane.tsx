@@ -61,7 +61,7 @@ export function bestSellers(ids: string[] | undefined, items: ReadonlyMap<string
   if (!Array.isArray(ids)) return result;
   for (const id of new Set(ids)) {
     const item = items.get(id);
-    if (!item || item.soldOut || (item.categoryId && hidden.has(item.categoryId))) continue;
+    if (!item || item.centerClosed || item.soldOut || (item.categoryId && hidden.has(item.categoryId))) continue;
     result.push(item);
     if (result.length === 12) break;
   }
@@ -530,8 +530,8 @@ const ProductGrid = memo(function ProductGrid({
         // M26: konaklama gecelik fiyatla satılır (miktar tam gece).
         const night = item.saleUnit === 'LODGING';
         const kindText = isSet ? ', menü' : hasOptions ? ', seçenekli' : kg ? ', kilogramla, miktar sorulur' : night ? ', gecelik' : '';
-        const closed = outsideHours(item.saleWindow, clock);
-        const closedLabel = closed ? t('Satış saati dışında', 'Outside sale hours') + saleHoursSuffix(item.saleWindow) : '';
+        const closed = item.centerClosed || outsideHours(item.saleWindow, clock);
+        const closedLabel = item.centerClosed ? t('Bu bölümde satılmıyor', 'Not sold in this section') : closed ? t('Satış saati dışında', 'Outside sale hours') + saleHoursSuffix(item.saleWindow) : '';
         const soldOut = !!item.soldOut || closed;
         const remaining = item.remaining;
         const lowStock = remaining !== undefined && remaining <= 3;

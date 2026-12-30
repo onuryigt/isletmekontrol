@@ -26,6 +26,7 @@ import { useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../../components/common';
+import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { SectionCard, StatusBadge } from '../../../components/ui';
 import { AI_INVALIDATE, type AiWriteAction, canUndo, partyDiff, useWriteActions, WRITE_STATUS_TONE, type WriteFilter, type WriteStatus, writeQuery } from '../../../lib/ai';
 import { saveBlob } from '../../../lib/download';
@@ -75,6 +76,35 @@ function Details({ a }: { a: AiWriteAction }) {
   return null;
 }
 
+/** Yer, okunur alanlar, hata ve karar verenler; tabloda ve telefondaki kartta aynı. */
+function Notes({ a }: { a: AiWriteAction }) {
+  return (
+    <>
+      {a.target && (
+        <Typography variant="caption" color="text.secondary" display="block">
+          {t('Yer: {yer}', { yer: a.target })}
+        </Typography>
+      )}
+      <Details a={a} />
+      {a.error && (
+        <Typography variant="caption" color="error">
+          {a.error}
+        </Typography>
+      )}
+      {a.decidedBy && (
+        <Typography variant="caption" color="text.secondary" display="block">
+          {a.status === 'REJECTED' ? t('Reddeden: {kisi}', { kisi: a.decidedBy }) : t('Onaylayan: {kisi}', { kisi: a.decidedBy })}
+        </Typography>
+      )}
+      {a.undoneBy && (
+        <Typography variant="caption" color="text.secondary" display="block">
+          {t('Geri alan: {kisi}', { kisi: a.undoneBy })}
+        </Typography>
+      )}
+    </>
+  );
+}
+
 export function AiWriteLog() {
   const { api, view } = useSession();
   const locked = !!view;
@@ -110,6 +140,31 @@ export function AiWriteLog() {
   const d = list.data ?? kept.current;
   if (!d) return <ErrorAlert error={list.error} onRetry={() => list.refetch()} />;
   const pages = Math.max(1, Math.ceil(d.total / d.pageSize));
+
+  const actions = (a: AiWriteAction) => (
+    <>
+      {a.status === 'PENDING' && (
+        <>
+          <Button size="small" variant="contained" disabled={locked} onClick={() => setConfirm({ act: 'approve', a })}>
+            {t('Onayla')}
+          </Button>
+          <Button size="small" disabled={locked} onClick={() => setConfirm({ act: 'reject', a })}>
+            {t('Reddet')}
+          </Button>
+        </>
+      )}
+      {a.path && (
+        <Button size="small" component={RouterLink} to={a.path}>
+          {t('Aç')}
+        </Button>
+      )}
+      {canUndo(a) && (
+        <Button size="small" color="error" disabled={locked} onClick={() => setConfirm({ act: 'undo', a })}>
+          {t('Geri al')}
+        </Button>
+      )}
+    </>
+  );
 
   return (
     <SectionCard
@@ -184,81 +239,59 @@ export function AiWriteLog() {
       {d.items.length === 0 ? (
         <EmptyState title={t('Yazma işlemi yok')} text={t('Bir bağlantıda yazmayı açtığınızda asistanın yazdığı taslaklar burada görünür.')} />
       ) : (
-        <TableContainer>
-          <Table size="small" aria-label={t('Son yazma işlemleri')}>
-            <TableHead>
-              <TableRow>
-                <TableCell>{t('Zaman')}</TableCell>
-                <TableCell>{t('Kaynak')}</TableCell>
-                <TableCell>{t('İşlem|olay')}</TableCell>
-                <TableCell>{t('Özet')}</TableCell>
-                <TableCell>{t('Durum')}</TableCell>
-                <TableCell />
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {d.items.map((a) => (
-                <TableRow key={a.id}>
-                  <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDateTime(a.createdAt)}</TableCell>
-                  <TableCell>
-                    {a.connectionName}
-                    {all ? ` · ${a.personName}` : ''}
-                  </TableCell>
-                  <TableCell>{a.kindLabel}</TableCell>
-                  <TableCell sx={{ minWidth: 260 }}>
-                    <Typography variant="body2">{a.summary}</Typography>
-                    {a.target && (
-                      <Typography variant="caption" color="text.secondary" display="block">
-                        {t('Yazıldığı yer: {yer}', { yer: a.target })}
-                      </Typography>
-                    )}
-                    <Details a={a} />
-                    {a.error && (
-                      <Typography variant="caption" color="error">
-                        {a.error}
-                      </Typography>
-                    )}
-                    {a.decidedBy && (
-                      <Typography variant="caption" color="text.secondary" display="block">
-                        {a.status === 'REJECTED' ? t('Reddeden: {kisi}', { kisi: a.decidedBy }) : t('Onaylayan: {kisi}', { kisi: a.decidedBy })}
-                      </Typography>
-                    )}
-                    {a.undoneBy && (
-                      <Typography variant="caption" color="text.secondary" display="block">
-                        {t('Geri alan: {kisi}', { kisi: a.undoneBy })}
-                      </Typography>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <StatusBadge status={WRITE_STATUS_TONE[a.status]} label={a.statusLabel} />
-                  </TableCell>
-                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                    {a.status === 'PENDING' && (
-                      <>
-                        <Button size="small" variant="contained" disabled={locked} onClick={() => setConfirm({ act: 'approve', a })}>
-                          {t('Onayla')}
-                        </Button>
-                        <Button size="small" disabled={locked} onClick={() => setConfirm({ act: 'reject', a })}>
-                          {t('Reddet')}
-                        </Button>
-                      </>
-                    )}
-                    {a.path && (
-                      <Button size="small" component={RouterLink} to={a.path}>
-                        {t('Aç')}
-                      </Button>
-                    )}
-                    {canUndo(a) && (
-                      <Button size="small" color="error" disabled={locked} onClick={() => setConfirm({ act: 'undo', a })}>
-                        {t('Geri al')}
-                      </Button>
-                    )}
-                  </TableCell>
+        <ResponsiveTable
+          label={t('Son yazma işlemleri')}
+          rows={d.items}
+          rowKey={(a) => a.id}
+          card={(a) => ({
+            title: a.summary,
+            subtitle: [fmtDateTime(a.createdAt), a.kindLabel, a.connectionName, all && a.personName].filter(Boolean).join(' · '),
+            badge: (
+              <>
+                <StatusBadge status={WRITE_STATUS_TONE[a.status]} label={a.statusLabel} />
+                <Notes a={a} />
+              </>
+            ),
+            actions: a.status === 'PENDING' || a.path || canUndo(a) ? actions(a) : undefined,
+          })}
+        >
+          <TableContainer>
+            <Table size="small" aria-label={t('Son yazma işlemleri')}>
+              <TableHead>
+                <TableRow>
+                  <TableCell>{t('Zaman')}</TableCell>
+                  <TableCell>{t('Kaynak')}</TableCell>
+                  <TableCell>{t('İşlem|olay')}</TableCell>
+                  <TableCell>{t('Özet')}</TableCell>
+                  <TableCell>{t('Durum')}</TableCell>
+                  <TableCell />
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
+              </TableHead>
+              <TableBody>
+                {d.items.map((a) => (
+                  <TableRow key={a.id}>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDateTime(a.createdAt)}</TableCell>
+                    <TableCell>
+                      {a.connectionName}
+                      {all ? ` · ${a.personName}` : ''}
+                    </TableCell>
+                    <TableCell>{a.kindLabel}</TableCell>
+                    <TableCell sx={{ minWidth: 260 }}>
+                      <Typography variant="body2">{a.summary}</Typography>
+                      <Notes a={a} />
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge status={WRITE_STATUS_TONE[a.status]} label={a.statusLabel} />
+                    </TableCell>
+                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                      {actions(a)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </ResponsiveTable>
       )}
       {pages > 1 && <Pagination sx={{ mt: 2 }} count={pages} page={page} onChange={(_e, p) => setPage(p)} />}
       <ConfirmDialog

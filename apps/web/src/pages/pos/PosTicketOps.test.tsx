@@ -205,6 +205,9 @@ function opsServer(
     }
     const find = () => next.lines.findIndex((l) => l.id === b.lineId);
     switch (b.type) {
+      case 'SET_STAGE':
+        next.payingAt = b.stage === 'PAYING' ? new Date().toISOString() : null;
+        break;
       case 'REMOVE_LINE': {
         const l = next.lines[find()];
         next.lines = next.lines.filter((x) => x.id !== b.lineId);
@@ -424,6 +427,27 @@ async function openTable1(api: ReturnType<typeof fakeApi>) {
 }
 
 describe('adisyon işlemleri (POS-4)', () => {
+  it.each([
+    { areaId: 'a1', codes: ['USD'], euro: true, dollar: false },
+    { areaId: 'a1', codes: [], euro: true, dollar: true },
+    { areaId: 'a2', codes: [], euro: false, dollar: true },
+  ])('dövizde masa bölümü önceliği $areaId $codes', async ({ areaId, codes, euro, dollar }) => {
+    const srv = opsServer();
+    srv.routes['GET /pos/drawers/status'] = { open: true };
+    const api = renderPos({ ...srv.routes, 'GET /pos/menu/terminal': {
+      ...pkg, currencyRates: [{ code: 'EUR', rate: 40 }, { code: 'USD', rate: 35 }],
+      paymentMethods: pkg.paymentMethods.map(method => ({ ...method, showChangeCalculator: true, fastPayment: true })),
+      centerCurrencies: { terminal: ['EUR'], areas: [{ areaId, codes }] },
+    } });
+    await openTable1(api);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled());
+    await userEvent.click(await screen.findByRole('button', { name: 'Nakit ile öde' }));
+    const cash = within(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' }));
+    expect(!!cash.queryByRole('button', { name: 'EUR' })).toBe(euro);
+    expect(!!cash.queryByRole('button', { name: 'USD' })).toBe(dollar);
+    expect(srv.cmds.filter(c => c.body.type === 'PAY')).toHaveLength(0);
+  });
+
   it('açık masalar şeridinden diğer adisyona geçerken güncel fişi yükler', async () => {
     const srv = opsServer({});
     const api = renderPos({ ...srv.routes, 'GET /pos/tickets': () => Object.values(srv.tickets) });
@@ -552,6 +576,52 @@ describe('adisyon işlemleri (POS-4)', () => {
     const dlg = await screen.findByRole('dialog', { name: 'Çay: iptal / zayi' });
     await userEvent.click(within(dlg).getByRole('radio', { name: 'Müşteri vazgeçti' }));
     expect(within(dlg).getByLabelText(/Açıklama \(zorunlu\)/)).toBeInTheDocument();
+  });
+
+  it('etiket yanıtı beklenirken menüyü kapatıp açmak ikinci baskı başlatmaz', async () => {
+    const srv = opsServer();
+    let finish!: () => void;
+    const wait = new Promise<void>(resolve => { finish = resolve; });
+    const api = renderPos({ ...srv.routes,
+      'GET /pos/print/status': { labelPrinterId: 'p' },
+      'POST /pos/print/labels': async () => {
+        await wait;
+        return { jobs: [{ id: 'a', status: 'PENDING', duplicate: false }] };
+      },
+    });
+    await openTable1(api);
+    const show = async () => {
+      await openLineTools('Çay');
+      await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
+    };
+    await show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Etiket bas' }));
+    await waitFor(() => expect(api.find('POST', '/pos/print/labels')).toHaveLength(1));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Çay' })).getByRole('button', { name: /Kapat/ }));
+    await show();
+    const next = await screen.findByRole('button', { name: /Etiket bas|Gönderiliyor/ });
+    expect(next).toBeDisabled();
+    fireEvent.click(next);
+    await act(async () => finish());
+    await screen.findByText('İş kuyruğa alındı.');
+    expect(api.find('POST', '/pos/print/labels')).toHaveLength(1);
+  });
+
+  it('kalemden etiket basmak adisyonu değiştirmez ve fiyatı sunucuya bırakır', async () => {
+    const srv = opsServer({ ops: baseOps() });
+    const api = renderPos({ ...srv.routes,
+      'GET /pos/print/status': { labelPrinterId: 'p' },
+      'POST /pos/print/labels': { jobs: [{ id: 'a', status: 'PENDING', duplicate: false }] },
+    });
+    await openTable1(api);
+    await openLineTools('Çay');
+    await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Etiket bas' }));
+    await screen.findByText('İş kuyruğa alındı.');
+    expect(api.find('POST', '/pos/print/labels').map(r => r.body)).toEqual([
+      { menuItemId: ITEM_CAY, copies: 1, clientRequestId: expect.any(String) },
+    ]);
+    expect(srv.cmds).toHaveLength(0);
   });
 
   it('indirim penceresi: izinli oranlardan seçilir, önizleme indirim tutarını ve yeni tutarı gösterir; tutar sekmesi tuş takımıyla', async () => {
@@ -714,6 +784,31 @@ describe('adisyon işlemleri (POS-4)', () => {
     expect(await screen.findByText('Liste ₺45,00')).toBeInTheDocument();
   });
 
+  it('açık adisyon kesintide e-Arşiv satışına dönüşmez, bağlantı gelince fiş durumunu yeniden okur', async () => {
+    const srv = opsServer();
+    const path = '/pos/terminal/fiscal/tk-1';
+    const api = renderPos({ ...srv.routes, ['GET ' + path]: { documents: [], offices: [] } });
+    await openTable1(api);
+    await openBasketTools();
+    await userEvent.click(screen.getByText('ÖKC ve belge'));
+    expect(await screen.findByText('e-Adisyon')).toBeInTheDocument();
+    const original = Object.getOwnPropertyDescriptor(navigator, 'onLine');
+    try {
+      Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+      await act(async () => { window.dispatchEvent(new Event('offline')); });
+      expect(screen.queryByText('e-Arşiv')).not.toBeInTheDocument();
+      expect(screen.queryByText('e-Fatura')).not.toBeInTheDocument();
+      expect(screen.getByText('İnternet gerekli')).toBeInTheDocument();
+    } finally {
+      if (original) Object.defineProperty(navigator, 'onLine', original);
+      else Reflect.deleteProperty(navigator, 'onLine');
+      await act(async () => { window.dispatchEvent(new Event('online')); });
+    }
+    await waitFor(() => expect(api.find('GET', path)).toHaveLength(2));
+    expect(await screen.findByText('e-Adisyon')).toBeInTheDocument();
+    expect(api.find('POST', '/pos/terminal/fiscal/document/tk-1')).toHaveLength(0);
+  });
+
   it('bağlantı yokken işlemler kapalıdır ve nedeni yazılır', async () => {
     const srv = opsServer();
     const api = renderPos(srv.routes);
@@ -730,6 +825,36 @@ describe('adisyon işlemleri (POS-4)', () => {
       Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true });
       window.dispatchEvent(new Event('online'));
     }
+  });
+
+  it.each([
+    { terminal: [], areas: [{ areaId: 'a1', categoryIds: ['c1'] }], blocked: true },
+    { terminal: ['c1'], areas: [{ areaId: 'a1', categoryIds: [] }], blocked: false },
+    { terminal: ['c1'], areas: [{ areaId: 'a2', categoryIds: [] }], blocked: true },
+  ])('merkez menüsü terminal $terminal, bölümler $areas için satış durumunu belirler', async ({ terminal, areas, blocked }) => {
+    const srv = opsServer();
+    const api = renderPos({ ...srv.routes, 'GET /pos/menu/terminal': {
+      ...pkg, centerMenus: { terminal, areas },
+      items: pkg.items.map(i => i.id === ITEM_CAY ? { ...i, barcode: '123456' } : i),
+    } });
+    await openTable1(api);
+    const item = await screen.findByRole('button', { name: /^Çay, ₺/ });
+    if (!blocked) {
+      expect(item).toBeEnabled();
+      return;
+    }
+    expect(item).toBeDisabled();
+    expect(item).toHaveAccessibleName(/Bu bölümde satılmıyor/);
+    expect(item).not.toHaveAccessibleName(/tükendi/i);
+    const search = screen.getByRole('textbox', { name: 'Ürün ara' });
+    for (const query of ['Çay', '123456']) {
+      fireEvent.change(search, { target: { value: query } });
+      fireEvent.keyDown(search, { key: 'Enter' });
+      expect(await screen.findByText('Çay · Bu bölümde satılmıyor')).toBeInTheDocument();
+    }
+    expect(srv.cmds).toHaveLength(0);
+    await openLineTools('Çay');
+    expect(screen.getByRole('button', { name: 'Çay işlemleri' })).toBeEnabled();
   });
 
   it('masa taşıma: boş masaya taşınır ve "Geri al" eski masaya taşır; dolu masaya taşımada birleştirme önerilir', async () => {

@@ -18,6 +18,8 @@ export function Keypad({
   onSplit,
   disabled,
   splitDisabled,
+  remaining,
+  minimumShareHint,
 }: {
   onKey(k: KeypadKey): void;
   /** 2, 3, 4 ya da 'n' (kişi sayısı sorulur). */
@@ -25,9 +27,16 @@ export function Keypad({
   disabled?: boolean;
   /** Kesir düğmeleri kapalıysa nedeni. */
   splitDisabled?: string | null;
+  remaining: number;
+  minimumShareHint: string;
 }) {
   const ds = useDs();
   const ring = useFocusRing();
+  const splitOptions = (parts: number) => ({
+    tone: 'accent' as const,
+    off: !!splitDisabled || remaining < parts,
+    title: splitDisabled ?? (remaining < parts ? minimumShareHint : undefined),
+  });
   const key = (label: ReactNode, onClick: () => void, aria: string, opts: { tone?: 'soft' | 'accent'; off?: boolean; title?: string } = {}) => (
     <ButtonBase
       key={aria}
@@ -68,15 +77,15 @@ export function Keypad({
       sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: { xs: 0.75, lg: 1.25 }, flex: '1 0 auto', maxHeight: 430 }}
     >
       {KEYS.slice(0, 3).map((k) => key(k, () => onKey(k), k))}
-      {key('1/2', () => onSplit(2), 'Yarıya böl (1/2)', { tone: 'accent', off: !!splitDisabled, title: splitDisabled ?? undefined })}
+      {key('1/2', () => onSplit(2), 'Yarıya böl (1/2)', splitOptions(2))}
       {KEYS.slice(3, 6).map((k) => key(k, () => onKey(k), k))}
-      {key('1/3', () => onSplit(3), 'Üçe böl (1/3)', { tone: 'accent', off: !!splitDisabled, title: splitDisabled ?? undefined })}
+      {key('1/3', () => onSplit(3), 'Üçe böl (1/3)', splitOptions(3))}
       {KEYS.slice(6, 9).map((k) => key(k, () => onKey(k), k))}
-      {key('1/4', () => onSplit(4), 'Dörde böl (1/4)', { tone: 'accent', off: !!splitDisabled, title: splitDisabled ?? undefined })}
+      {key('1/4', () => onSplit(4), 'Dörde böl (1/4)', splitOptions(4))}
       {key('00', () => onKey('00'), '00')}
       {key('0', () => onKey('0'), '0')}
       {key(',', () => onKey(','), 'Virgül')}
-      {key('1/n', () => onSplit('n'), 'Kişi sayısına böl (1/n)', { tone: 'accent', off: !!splitDisabled, title: splitDisabled ?? undefined })}
+      {key('1/n', () => onSplit('n'), 'Kişi sayısına böl (1/n)', splitOptions(2))}
       <Box sx={{ gridColumn: '1 / span 2', display: 'grid' }}>{key('Temizle', () => onKey('clear'), 'Temizle', { tone: 'soft' })}</Box>
       <Box sx={{ gridColumn: '3 / span 2', display: 'grid' }}>{key(<BackspaceOutlinedIcon />, () => onKey('back'), 'Sil', { tone: 'soft' })}</Box>
     </Box>

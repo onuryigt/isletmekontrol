@@ -625,6 +625,7 @@ const dict: Dictionary = {
   'ÖKC farkı': 'Écart ÖKC',
   'ÖKC gönderimi bekliyor': 'Envoi à l’ÖKC en attente',
   'ÖKC kilidi': 'Verrou ÖKC',
+  'İnternet gerekli': 'Connexion Internet requise',
   'ÖKC ve belge': 'ÖKC et document',
   'ÖKC ve satış belgesi': 'ÖKC et document de vente',
   'ÖKC’ye gönder': 'Envoyer à l’ÖKC',

@@ -27,6 +27,17 @@ export function tableArea(floor: FloorView | null | undefined, tableId: string |
   return tableId ? floor?.areas.find(area => area.tables.some(table => table.id === tableId))?.id : undefined;
 }
 
+// Bölümün boş listesi de geçerlidir. Masa konumu bilinmiyorsa bölüm kuralları
+// netleşene kadar döviz gösterme. Yerel para ve geçmiş ödemeler etkilenmez.
+export function ticketRates(menu: SalePackage | null | undefined, table: boolean, areaId?: string) {
+  const rules = menu?.centerCurrencies;
+  const rates = menu?.currencyRates;
+  if (!rules || !rates?.length) return rates;
+  if (table && !areaId && rules.areas.length) return [];
+  const closed = (table && areaId ? rules.areas.find(area => area.areaId === areaId)?.codes : undefined) ?? rules.terminal;
+  return closed.length ? rates.filter(rate => !closed.includes(rate.code)) : rates;
+}
+
 /** Yalnız yeni ürünlerin kataloğu. Adisyona eklenmiş satırlara ve ortak pakete yazılmaz. */
 export function ticketPrices(pkg: SalePackage, areaId?: string, typeName?: string | null): SalePackage {
   const area = areaId ? pkg.areaPrices?.find(list => list.areaIds.includes(areaId)) : undefined;
