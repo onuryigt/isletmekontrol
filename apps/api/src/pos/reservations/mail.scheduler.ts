@@ -1,10 +1,11 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 
 import { ReservationMailService } from './mail.service';
+import { mailInterval } from './reservation-mail';
 
 /**
- * Misafirin rezervasyon e-postalarını gönderir, süresi dolan adresleri siler. Canlıda dakikada bir çalışır;
- * `POS_RESERVATION_MAIL_INTERVAL_MINUTES` ile değişir (0: kapalı). Testte ve geliştirmede kendiliğinden çalışmaz.
+ * Misafirin rezervasyon e-postalarını gönderir, süresi dolan adresleri siler. Kasa uyarılarıyla aynı aralıkta çalışır
+ * (`POS_TILL_WARN_INTERVAL_MINUTES`); kapalıysa sayfa da e-posta sormaz (`canMail`).
  */
 @Injectable()
 export class ReservationMailScheduler implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -15,11 +16,10 @@ export class ReservationMailScheduler implements OnApplicationBootstrap, OnAppli
   constructor(private readonly mails: ReservationMailService) {}
 
   onApplicationBootstrap() {
-    const minutes = Number(process.env.POS_RESERVATION_MAIL_INTERVAL_MINUTES ?? (process.env.NODE_ENV === 'production' ? 1 : 0));
-    if (!Number.isFinite(minutes) || minutes <= 0) return;
+    const minutes = mailInterval();
+    if (!minutes) return;
     this.timer = setInterval(() => void this.tick(), minutes * 60_000);
     this.timer.unref();
-    this.logger.log(`Rezervasyon e-postaları her ${minutes} dakikada bir denetlenecek.`);
   }
 
   onApplicationShutdown() {

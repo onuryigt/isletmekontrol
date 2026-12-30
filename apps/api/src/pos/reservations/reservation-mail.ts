@@ -9,8 +9,13 @@ import { type MailSender, sendsRealMail } from '../../mail/mail';
 import { button, formatDate, layout, para, type RenderedMail } from '../../mail/templates';
 import { openConnectionSecret, sealConnectionSecret } from '../../pos-hub/secret';
 
-/** E-posta gerçekten gidebiliyor mu; testte bellekteki kutu da sayılır. */
-export const canMail = (sender: MailSender) => sendsRealMail(sender) || sender.driver === 'memory';
+/** Gönderim aralığı (dakika); 0: kapalı. */
+export function mailInterval(env: NodeJS.ProcessEnv = process.env): number {
+  const minutes = Number(env.POS_TILL_WARN_INTERVAL_MINUTES ?? 0);
+  return Number.isFinite(minutes) && minutes > 0 ? minutes : 0;
+}
+/** E-posta gerçekten gidebiliyor mu: gönderici kurulu ve zamanlayıcı açık. Testte bellekteki kutu da sayılır. */
+export const canMail = (sender: MailSender, env: NodeJS.ProcessEnv = process.env) => (sendsRealMail(sender) && mailInterval(env) > 0) || sender.driver === 'memory';
 const context = (reservationId: string) => `pos-reservation-mail:${reservationId}`;
 export const sealEmail = (reservationId: string, email: string) => sealConnectionSecret(context(reservationId), email);
 export const openEmail = (reservationId: string, sealed: string) => openConnectionSecret<string>(context(reservationId), sealed);

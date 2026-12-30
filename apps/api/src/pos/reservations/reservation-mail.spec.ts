@@ -1,5 +1,5 @@
 import { TRANSLATED_LANGUAGES } from '../../i18n/dictionary';
-import { mailDue, reservationIcs, reservationMail, stateKey, type MailKind } from './reservation-mail';
+import { canMail, mailDue, reservationIcs, reservationMail, stateKey, type MailKind } from './reservation-mail';
 
 const HOUR = 3_600_000;
 const now = new Date('2027-03-10T10:00:00Z');
@@ -9,6 +9,13 @@ const visit = { id: 'r1', version: 3, place: 'Deniz <Lokantası>', address: 'Mod
 describe('rezervasyon e-postası', () => {
   const state = (status: string, h = 30, partySize = 4) => ({ status, startsAt: at(h), partySize });
   const none = { sentKey: null, remindedFor: null };
+
+  it('adres ancak gönderici kuruluysa ve zamanlayıcı açıksa sorulur', () => {
+    const smtp = { driver: 'smtp', send: async () => {} };
+    expect(canMail(smtp, { POS_TILL_WARN_INTERVAL_MINUTES: '5' })).toBe(true);
+    for (const env of [{}, { POS_TILL_WARN_INTERVAL_MINUTES: '0' }, { POS_TILL_WARN_INTERVAL_MINUTES: 'x' }]) expect(canMail(smtp, env)).toBe(false);
+    expect(canMail({ ...smtp, driver: 'none' }, { POS_TILL_WARN_INTERVAL_MINUTES: '5' })).toBe(false);
+  });
 
   it('hangi haberin gideceği durumdan okunur', () => {
     expect(mailDue(state('PENDING'), none, now)).toBeNull();
