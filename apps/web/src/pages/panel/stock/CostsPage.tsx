@@ -52,6 +52,7 @@ function LinesTable({ lines, label }: { lines: CostLine[]; label: string }) {
   const branch = lines.some((l) => l.branchCost !== undefined);
   if (lines.length === 0) return <Typography variant="body2" color="text.secondary">{t('Bu reçetede malzeme yok.')}</Typography>;
   return (
+    <TableContainer>
     <Table size="small" aria-label={label}>
       <TableHead>
         <TableRow>
@@ -97,6 +98,7 @@ function LinesTable({ lines, label }: { lines: CostLine[]; label: string }) {
         ))}
       </TableBody>
     </Table>
+    </TableContainer>
   );
 }
 
@@ -222,6 +224,7 @@ function CostDetailDialog({ id, target, branchId, onClose, businessId }: { id: s
                   {t('Henüz kayıt yok.')}
                 </Typography>
               ) : (
+                <TableContainer>
                 <Table size="small" aria-label={t('Maliyet geçmişi')}>
                   <TableHead>
                     <TableRow>
@@ -246,6 +249,7 @@ function CostDetailDialog({ id, target, branchId, onClose, businessId }: { id: s
                     ))}
                   </TableBody>
                 </Table>
+                </TableContainer>
               )}
             </SectionCard>
           </Stack>
