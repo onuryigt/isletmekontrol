@@ -15,6 +15,12 @@ export class ReleaseNotesController {
     return this.notes.list(access, q);
   }
 
+  /** Ana sayfadaki duyurular. */
+  @Get('home')
+  home(@CurrentAccess() access: Access) {
+    return this.notes.home(access);
+  }
+
   @Get('unread-count')
   unread(@CurrentAccess() access: Access) {
     return this.notes.unreadCount(access);

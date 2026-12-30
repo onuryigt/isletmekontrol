@@ -165,3 +165,5 @@
 20270301284600_gelir_merkezi_hazirlik_yeri c1e92cfa6eaffdba71b25db80c20347b3e33b6146a14c8c4eb8300c293e99ffb
 # Dış asistan bağlantısına boş listeyle gelen bir sütun (tek tek seçilen raporlar); eski sürüm okumaz ve yazmaz.
 20270301284700_baglanti_raporlari fc455058b6071a1aee26ea6889621e338ed100077ddbd9fd8901503729c70f5d
+# Yenilik notuna boş gelen bir sütun (ana sayfa duyurusunun bitişi); eski sürüm okumaz ve yazmaz.
+20270301284800_ana_sayfa_duyurusu 105698431020c5ff4505b0e979ca2d90ae936cc411bb94d739f7840f319b50b8

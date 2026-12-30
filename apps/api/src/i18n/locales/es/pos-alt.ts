@@ -805,6 +805,7 @@ const sozluk: Record<string, string> = {
   "Hazırlık yeri seçimi geçersiz: her yer bir kez, bu şubede kullanılan başka bir yerle değiştirilebilir.": "Lugar de preparación no válido: cada lugar se puede sustituir una vez por otro que se use en esta sucursal.",
   "Gelir merkezinin hazırlık yerleri değişti": "Cambiaron los lugares de preparación del centro de ingresos",
   "Ya veri gruplarını ya da tek tek raporları seçin.": "Elija grupos de datos o informes individuales, no ambos.",
+  "Ana sayfadaki duyurunun bitişi geçersiz.": "La hora de finalización del anuncio de la página de inicio no es válida.",
 };
 
 export default sozluk;

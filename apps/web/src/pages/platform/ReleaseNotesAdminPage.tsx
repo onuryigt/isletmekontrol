@@ -63,6 +63,7 @@ interface AdminNote {
   notify: boolean;
   banner?: BannerTone | null;
   bannerUntil?: string | null;
+  homeUntil?: string | null;
   createdByName: string | null;
   archivedAt: string | null;
   updatedAt: string;
@@ -92,6 +93,7 @@ interface Draft {
   notify: boolean;
   banner: BannerTone | '';
   bannerUntil: string;
+  homeUntil: string;
 }
 
 /** Bandın görünümü; sırası hafiften önemliye. */
@@ -104,7 +106,7 @@ function localInput(iso: string | null | undefined): string {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
-const EMPTY: Draft = { title: '', summary: '', body: '', kind: 'NEW', scope: 'PANEL', slug: '', relatedPath: '', moduleKey: '', permission: '', breaking: false, effectiveAt: '', notify: false, banner: '', bannerUntil: '' };
+const EMPTY: Draft = { title: '', summary: '', body: '', kind: 'NEW', scope: 'PANEL', slug: '', relatedPath: '', moduleKey: '', permission: '', breaking: false, effectiveAt: '', notify: false, banner: '', bannerUntil: '', homeUntil: '' };
 
 function draftOf(n: AdminNote): Draft {
   return {
@@ -122,6 +124,7 @@ function draftOf(n: AdminNote): Draft {
     notify: n.notify,
     banner: n.banner ?? '',
     bannerUntil: localInput(n.bannerUntil),
+    homeUntil: localInput(n.homeUntil),
   };
 }
 
@@ -168,6 +171,7 @@ function NoteDialog({ note, onClose }: { note: AdminNote | null; onClose(): void
         notify: d.notify,
         banner: d.banner || null,
         bannerUntil: d.banner && d.bannerUntil ? new Date(d.bannerUntil).toISOString() : null,
+        homeUntil: d.homeUntil ? new Date(d.homeUntil).toISOString() : null,
       };
       return note ? call<AdminNote>('PUT', `/platform/release-notes/${note.id}`, body) : call<AdminNote>('POST', '/platform/release-notes', body);
     },
@@ -267,6 +271,17 @@ function NoteDialog({ note, onClose }: { note: AdminNote | null; onClose(): void
               />
             </Grid>
           )}
+          <Grid size={{ xs: 12 }}>
+            <TextField
+              type="datetime-local"
+              label="Ana sayfada şu ana kadar göster"
+              fullWidth
+              value={d.homeUntil}
+              onChange={(e) => field('homeUntil')(e.target.value)}
+              helperText="Başlık, özet ve metin panelin ana sayfasında bu ana kadar durur; kişi kapatamaz. Boş bırakılırsa ana sayfaya çıkmaz."
+              slotProps={{ inputLabel: { shrink: true } }}
+            />
+          </Grid>
           {d.breaking && (
             <Grid size={{ xs: 12 }}>
               <Alert severity="warning">Yayınlanınca hesap sahiplerine e-posta ve bildirimle yürürlük tarihi duyurulur. Bildirim gittikten sonra tarih öne çekilemez.</Alert>

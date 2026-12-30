@@ -7522,6 +7522,8 @@ model ReleaseNote {
   banner        String?
   /// Bandın kalkacağı an (`banner` ile birlikte dolar).
   bannerUntil   DateTime?        @map("banner_until")
+  /// Panelin ana sayfasında metniyle bu ana kadar durur; boşsa ana sayfaya çıkmaz.
+  homeUntil     DateTime?        @map("home_until")
   createdById   String?          @map("created_by_id") @db.Uuid
   createdByName String?          @map("created_by_name")
   archivedAt    DateTime?        @map("archived_at")
