@@ -149,3 +149,5 @@
 20270301283800_urun_paketleri 3f81e5fa34ed41ba812d893824efd8ff0ff9ac121ff9e57e44f042168375532a
 # Özlük dosyasına boş bir sütun; eski sürüm okumaz ve yazmaz.
 20270301283900_personel_cep_telefonu 8db4f628a7e791260da813f23cc683bcbb4a2ed94aaf89620c20b3894a075187
+# Kasa cihazına iki boş sütun (etiket yazıcısı, mutfak ekranı); eski sürüm okumaz ve yazmaz.
+20270301284000_cihaz_etiket_ve_mutfak_ekrani 2a2ad7282b420011eb34ee228421d473a35e80cc7a5890a0e5366896db26f943

@@ -777,6 +777,8 @@ const sozluk: Record<string, string> = {
   "Bu numaranın üyeliği arşivde; panelden yeniden açılmalı.": "Die Mitgliedschaft zu dieser Nummer ist archiviert; aktivieren Sie sie im Panel wieder.",
   "Cep telefonu": "Handynummer",
   "Şubenin kurye listesi dolu.": "Die Kurierliste der Filiale ist voll.",
+  "Bu şubedeki etkin bir mutfak ekranını seçin.": "Wählen Sie einen aktiven Küchenbildschirm dieser Filiale.",
+  "Bu cihaz için etiket yazıcısı seçilmemiş. Yazıcılar sayfasından seçin.": "Für dieses Gerät ist kein Etikettendrucker ausgewählt. Wählen Sie ihn auf der Seite „Drucker“.",
 };
 
 export default sozluk;

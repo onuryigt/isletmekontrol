@@ -6,13 +6,15 @@
  * değişen ürünler; her basım `PosLabelPrint` olarak saklanır).
  */
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, type PosPrinter } from '@prisma/client';
 
 import { Access } from '../../access/access';
 import { PrismaService, Tx } from '../../db/prisma.service';
 import { actorName } from '../../stock/stock-common';
 import { effectivePrice } from '../catalog.service';
 import { branchListPrices } from '../price-lists/price-lists';
+import type { StaffCtx } from '../pos-auth.service';
+import { labelPrinter } from './terminal-print';
 import { PosPrintQueueService } from './print-queue.service';
 import { PosReceiptsService } from './receipts.service';
 import { DEFAULT_LABEL_FIELDS, labelsPdf, pageCount, type LabelFields, type LabelItem, type LabelOrientation, type LabelSize, type LabelTextSize } from './labels';
@@ -52,28 +54,41 @@ export class PosLabelsService {
       const printer = await tx.posPrinter.findFirst({ where: { id: input.printerId, branchId, kind: 'PRINTER', deviceType: 'LABEL', archivedAt: null } });
       if (!printer) throw bad('POS_PRINTER_INVALID', tmsg('Etkin bir etiket yazıcısı seçin.'));
       if (input.items.reduce((n, i) => n + (i.copies ?? 1), 0) > MAX_LABELS) throw bad('POS_LABEL_TOO_MANY', tmsg('En çok 1000 etiket basılabilir.'));
-      const menu = await this.items(tx, businessId, branchId, input.items.map(i => i.menuItemId));
-      const by = await actorName(tx, access);
-      const scope = { accountId: access.accountId, businessId, branchId };
-      const jobs = [];
-      for (const [index, item] of input.items.entries()) {
-        const m = menu.find(i => i.id === item.menuItemId);
-        if (!m) throw bad('POS_LABEL_ITEM', tmsg('Ürün bulunamadı.'));
-        const doc = await this.receipts.document(tx, scope, 'LABEL', {
-          name: m.name, price: m.price, barcode: m.barcode, code: m.code, saleUnit: m.saleUnit,
-          unitPrice: m.saleUnit === 'KG' ? m.price : null, printedAt: new Date().toISOString(), timezone, currency,
-        }, { columns: printer.columns });
-        doc.document.labelBatch = { businessId, menuItemId: m.id, price: m.price, copies: item.copies ?? 1 };
-        for (let n = item.copies ?? 1; n > 0; n -= 9) {
-          const job = await this.queue.enqueue(tx, {
-            ...doc, accountId: access.accountId, branchId, printerId: printer.id, kind: 'LABEL', copies: Math.min(9, n),
-            dedupeKey: ['label', branchId, input.clientRequestId, index, n].join(':'), createdByName: by,
-          });
-          jobs.push(job);
-        }
-      }
-      return { jobs };
+      return this.enqueue(tx, { accountId: access.accountId, businessId, branchId, timezone, currency, printer, by: await actorName(tx, access) }, input);
     });
+  }
+
+  /** Kasadaki personel: cihazın etiket yazıcısından tek ürün. Fiyatı şubenin geçerli fiyatıdır. */
+  printFromTerminal(ctx: StaffCtx, dto: { clientRequestId: string; menuItemId: string; copies?: number }) {
+    return this.db.run({ accountId: ctx.accountId }, async tx => {
+      const printer = await labelPrinter(tx, ctx);
+      if (!printer) throw bad('POS_LABEL_PRINTER_REQUIRED', tmsg('Bu cihaz için etiket yazıcısı seçilmemiş. Yazıcılar sayfasından seçin.'));
+      const { accountId, businessId, branchId, timezone, currency } = ctx;
+      return this.enqueue(tx, { accountId, businessId, branchId, timezone, currency, printer, by: ctx.staffName, terminalId: ctx.terminalId },
+        { clientRequestId: dto.clientRequestId, items: [{ menuItemId: dto.menuItemId, copies: dto.copies }] });
+    });
+  }
+
+  private async enqueue(tx: Tx, to: { accountId: string; businessId: string; branchId: string; timezone: string; currency: string; printer: PosPrinter; by: string | null; terminalId?: string }, input: Pick<LabelsPdfInput, 'items'> & { clientRequestId: string }) {
+    const { accountId, businessId, branchId, timezone, currency, printer, by, terminalId } = to;
+    const menu = await this.items(tx, businessId, branchId, input.items.map(i => i.menuItemId));
+    const jobs = [];
+    for (const [index, item] of input.items.entries()) {
+      const m = menu.find(i => i.id === item.menuItemId);
+      if (!m) throw bad('POS_LABEL_ITEM', tmsg('Ürün bulunamadı.'));
+      const doc = await this.receipts.document(tx, { accountId, businessId, branchId }, 'LABEL', {
+        name: m.name, price: m.price, barcode: m.barcode, code: m.code, saleUnit: m.saleUnit,
+        unitPrice: m.saleUnit === 'KG' ? m.price : null, printedAt: new Date().toISOString(), timezone, currency,
+      }, { columns: printer.columns });
+      doc.document.labelBatch = { businessId, menuItemId: m.id, price: m.price, copies: item.copies ?? 1 };
+      for (let n = item.copies ?? 1; n > 0; n -= 9) {
+        jobs.push(await this.queue.enqueue(tx, {
+          ...doc, accountId, branchId, printerId: printer.id, kind: 'LABEL', copies: Math.min(9, n),
+          dedupeKey: ['label', branchId, input.clientRequestId, index, n].join(':'), createdByName: by, createdTerminalId: terminalId,
+        }));
+      }
+    }
+    return { jobs };
   }
 
   /** İşletme (verilmezse şubeden) ve yetki. */
