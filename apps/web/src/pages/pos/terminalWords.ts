@@ -3,7 +3,6 @@ import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
 const words: Record<string, [string, string, string, string, string, string]> = {
-  "Not sold in this section": ["Niet verkocht in deze zone", "В этом зале не продаётся", "Bu bo‘limda sotilmaydi", "Niedostępne w tej strefie", "Nu se vinde în această zonă", "Ne prodaje se u ovom delu"],
   "Pay with {method}": ["Betalen met {method}", "Оплата через {method}", "{method} bilan to‘lash", "Zapłać przez {method}", "Plată prin {method}", "Plaćanje preko {method}"],
   "Continue with updated amount": ["Verder met nieuw bedrag", "Продолжить с новой суммой", "Yangi summa bilan davom etish", "Kontynuuj z nową kwotą", "Continuă cu suma actualizată", "Nastavi sa novim iznosom"],
   "Partial payment": ["Deelbetaling", "Частичная оплата", "Qisman to‘lov", "Płatność częściowa", "Plată parțială", "Delimična uplata"],
@@ -489,6 +488,7 @@ const words: Record<string, [string, string, string, string, string, string]> = 
   "Printing completed.": ["Afdrukken voltooid.", "Печать завершена.", "Chop etish tugadi.", "Drukowanie ukończone.", "Imprimare finalizată.", "Štampanje završeno."],
   "Sent to printer.": ["Naar printer verzonden.", "Отправлено на принтер.", "Printerga yuborildi.", "Wysłano do drukarki.", "Trimis la imprimantă.", "Poslato na štampač."],
   "Last receipt queued.": ["Laatste bon in wachtrij.", "Последний чек в очереди.", "Oxirgi chek navbatda.", "Ostatni paragon w kolejce.", "Ultimul bon este în așteptare.", "Poslednji račun je na čekanju."],
+  "Not sold in this section": ["Niet verkocht in deze zone", "В этом зале не продаётся", "Bu bo‘limda sotilmaydi", "Niedostępne w tej strefie", "Nu se vinde în această zonă", "Ne prodaje se u ovom delu"],
   "Job queued.": ["Opdracht in wachtrij.", "Задание в очереди.", "Vazifa navbatda.", "Zadanie w kolejce.", "Sarcină în așteptare.", "Zadatak je na čekanju."],
   "Receipt queued. Printer offline.": ["Bon wacht op de printer.","Чек в очереди. Принтер недоступен.","Chek navbatda. Printer oflayn.","Paragon w kolejce. Drukarka offline.","Bon în așteptare. Imprimantă offline.","Račun čeka. Štampač je van mreže."],
   "Receipt queued.": ["Bon in wachtrij.","Чек в очереди.","Chek navbatda.","Paragon w kolejce.","Bon în așteptare.","Račun čeka štampu."],

@@ -184,8 +184,16 @@ export function SaleScreen({
   const areaId = useMemo(() => tableArea(floor, place.tableId), [floor, place.tableId]);
   const unknownArea = tablePrices && !!baseMenu?.areaPrices?.length && !areaId;
   const unknownTypePrice = unknownHubType && !!baseMenu?.typePrices?.length;
-  const pkg = useMemo(() => !baseMenu || unknownArea || unknownTypePrice ? null : ticketPrices(baseMenu, areaId, place.typeName),
-    [baseMenu, unknownArea, unknownTypePrice, areaId, place.typeName]);
+  const pkg = useMemo(() => {
+    if (!baseMenu || unknownArea || unknownTypePrice) return null;
+    const priced = ticketPrices(baseMenu, areaId, place.typeName);
+    const menus = priced.centerMenus;
+    // Bölümün boş listesi de bir karardır. Cihaz kısıtlarını yeniden uygulama.
+    const closed = new Set(menus?.areas.find(a => a.areaId === areaId)?.categoryIds ?? menus?.terminal);
+    if (!closed.size) return priced;
+    return { ...priced, items: priced.items.map(item => item.categoryId && closed.has(item.categoryId)
+      ? { ...item, centerClosed: true } : item) };
+  }, [baseMenu, unknownArea, unknownTypePrice, areaId, place.typeName]);
   const narrow = useMediaQuery('(max-width:599px)');
   const wide = useMediaQuery('(min-width:900px)');
   const phone = settings.layout === 'PHONE' || (settings.layout === 'AUTO' && narrow);
@@ -194,18 +202,10 @@ export function SaleScreen({
   const sendHintId = useId();
   const [pendingLines, setPendingLines] = useState<string[]>([]);
   const { t: tr, language } = useLanguage();
-  const localizedItems = useMemo(() => {
+  const items = useMemo(() => {
     const list = localize(pkg?.items ?? [], language).map((item) => localizeSlots(item, language));
     return settings.showImages === false ? list.map(item => ({ ...item, imageUrl: null })) : list;
   }, [pkg, language, settings.showImages]);
-  const items = useMemo(() => {
-    const menus = pkg?.centerMenus;
-    // Bölümün boş listesi de bir karardır. Cihaz kısıtlarını yeniden uygulama.
-    const closed = new Set(menus?.areas.find(a => a.areaId === areaId)?.categoryIds ?? menus?.terminal);
-    if (!closed.size) return localizedItems;
-    return localizedItems.map(item => item.categoryId && closed.has(item.categoryId)
-      ? { ...item, centerClosed: true } : item);
-  }, [pkg?.centerMenus, areaId, localizedItems]);
   const categories = useMemo(() => localize(pkg?.categories ?? [], language), [pkg, language]);
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const nav = useMemo(() => catalogNav(categories), [categories]);
