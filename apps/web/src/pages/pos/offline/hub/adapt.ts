@@ -16,7 +16,7 @@ import { kitchenSend, markKitchenLines } from '../kitchenGuard';
 import { isMoneyCommand } from '../moneyOps';
 import type { LocalLine, PrintAs } from '../localPrint';
 import { mergeUnits } from '../../../../lib/posOptions';
-import { applyOptimistic, movedTicket, pricingUnit, type ViewLine } from '../../ticketModel';
+import { applyOptimistic, movedTicket, pricingUnit, scaledLine, type ViewLine } from '../../ticketModel';
 import { addSentVersion, isTmpLine, type OutboxEntry, ticketCommand, tmpOwner } from '../outbox';
 import { changesPrice, lastPriceTime, missingRules, stackedDiscount, priceRows, rowNet, ticketPromo } from '../../ticketPricing';
 import type { HubDiscount, HubLine, HubTicket } from './protocol';
@@ -55,6 +55,14 @@ export function hubOptions(l: HubLine): LocalLine['children'] {
   const refs = Array.isArray(l.optionRefs) && l.optionRefs.length === names.length ? l.optionRefs : [];
   return names.flatMap((name, i) => typeof name === 'string'
     ? [{ kind: 'OPTION', name, quantity: 1, groupName: null, ...(typeof refs[i]?.id === 'string' ? { optionId: refs[i].id, paid: !!refs[i].paid } : {}) }] : []);
+}
+
+/** Eldeki satırla yayındaki satır aynı ürün ve aynı seçim mi. Eski ana kasa kimlik göndermez: ada bakılır. */
+function sameChoice(mine: TicketLine, row: HubLine): boolean {
+  const own = shareOptions(mine);
+  const text = (v: unknown) => JSON.stringify(v ?? []);
+  return (row.menuItemId ?? null) === (mine.menuItemId ?? null) && text(own.options) === text(row.options) &&
+    (!row.optionRefs || text(own.optionRefs) === text(row.optionRefs));
 }
 
 const scaled = (l: HubLine, quantity: number): HubLine =>
@@ -487,6 +495,46 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     lastOrderAt: null,
     lock: null,
   };
+}
+
+/** Ana kasanın kuyruğunda bu cihaza ait olmayan işlem var mı. Eski ana kasa bildirmez. */
+const othersOps = (h: HubTicket, ownOps: ReadonlySet<string>) =>
+  [...Object.keys(h.lineOps ?? {}), ...Object.keys(h.paidOps ?? {})].some(id => !ownOps.has(id));
+
+/**
+ * İkinci kasa, kesinti: internet varken açılmış adisyonun bu cihazdaki kopyası, ana
+ * kasanın sonradan yaptığı değişikliği bilmez. Yayın aynı ya da daha yeni sunucu
+ * sürümünden geliyorsa kalem ve tutarlar ondan alınır; müşteri, garson, ödeme
+ * geçmişi ve değişmeyen kalemin ayrıntısı eldeki kopyadan kalır.
+ */
+export function seenAtHub<T extends Ticket>(base: T, h: HubTicket | undefined, ownOps: ReadonlySet<string>): T {
+  if (!h || h.id !== base.id || base.status !== 'OPEN' || !(typeof h.serverVersion === 'number' && h.serverVersion >= base.version) || !othersOps(h, ownOps)) return base;
+  const { id: _id, localOnly: _local, fromHub: _from, tempNumber: _temp, number: _number, version: _version, status: _status, openedAt: _opened, openedByName: _by,
+    closedAt: _closed, closedByName: _closedBy, terminalName: _terminal, businessDate: _date, changeGiven: _change, customerLabel: _label, customerName: _name,
+    hasSale: _sale, payments: _payments, tableName, areaName: _area, waiterMembershipId: _waiter, ownerMembershipId: _owner, waiterName: _waiterName,
+    billRequestedAt: _bill, payingAt: _paying, lastOrderAt: _last, lock: _lock, ...seen } = fromHubTicket(h, ownOps);
+  const known = new Map(base.lines.map(l => [l.id, l]));
+  const sent = new Map(h.lines.map(l => [l.id, l]));
+  const lines = seen.lines.map(l => {
+    const mine = known.get(l.id);
+    const row = sent.get(l.id);
+    if (!mine || !row || !sameChoice(mine, row)) return l;
+    const same = mine.quantity === l.quantity && (mine.note ?? null) === (l.note ?? null) && !!mine.treat === !!l.treat &&
+      (mine.displayTotal ?? mine.total) === l.displayTotal && JSON.stringify(shareDiscount(mine.discount)) === JSON.stringify(row.discount ?? null) &&
+      (mine.promo?.amount ?? 0) === (row.promo ?? 0) && mine.sent === l.sent;
+    if (same) return mine;
+    // Yayın seçimi yalnız ad olarak taşır. Fiyat aynıysa seçim ve kalemin öbür ayrıntısı eldeki kopyadan kalır.
+    const own = scaledLine(mine, l.quantity);
+    if (own.displayTotal !== l.displayTotal) return l;
+    const { unpaidNet: _unpaid, ...detail } = own;
+    return { ...detail, note: l.note, sent: l.sent, treat: l.treat, discount: l.discount, promo: l.promo, netTotal: l.netTotal };
+  });
+  const moved = (h.tableId ?? null) !== (base.tableId ?? null);
+  const discount = JSON.stringify(shareDiscount(base.discount)) === JSON.stringify(h.discount ?? null) ? base.discount : seen.discount;
+  // Bekleyen tutar yayındaki ödenenin içindedir; sonucu bilinmeden ödenmiş sayılmaz.
+  const paidTotal = seen.paidTotal ?? 0;
+  const pendingTotal = h.serverVersion === base.version ? Math.min(base.pendingTotal ?? 0, paidTotal) : 0;
+  return { ...base, ...seen, lines, discount, paidTotal: paidTotal - pendingTotal, pendingTotal, ...(moved ? { tableName, areaName: null } : {}) };
 }
 
 function floorTicket(h: HubTicket): FloorTicket {

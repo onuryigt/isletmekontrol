@@ -61,6 +61,8 @@ export interface PosSettingsValues {
   quickSales: boolean;
   /** Masasız adisyon müşteri adıyla açılabilir mi. */
   namedTickets: boolean;
+  /** Ödenmemiş hızlı satıştan çıkarken açık kalsın mı, iptal mi diye sorulur (kasa ekranı). */
+  askQuickExit: boolean;
   deliveryShortcut: boolean;
   /** PIN sonrası açılan sayfa. */
   startPage: 'TABLES' | 'QUICK';
@@ -197,6 +199,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   tableSales: true,
   quickSales: true,
   namedTickets: true,
+  askQuickExit: false,
   deliveryShortcut: true,
   startPage: 'TABLES',
   afterOrder: 'TABLES',

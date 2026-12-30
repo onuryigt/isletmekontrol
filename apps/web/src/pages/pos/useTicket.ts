@@ -15,12 +15,12 @@ import type { PriceCatalog } from './ticketPrices';
 import { paymentProof } from './offline/paymentProof';
 import { externalScope, recoveryFields } from './offline/externalReview';
 import { consistentBalance, settlementProof } from './offline/hub/cloudResult';
+import { sentLineExtra } from './sentLineExtra';
 import { changesPrintedLine, hubPrintedAdds, KITCHEN_SENT_TEXT, sentAtHub } from './offline/kitchenGuard';
-import { componentPicks, itemGroups, optionPicks, optionSelectionFromChildren, setSelectionFromChildren } from '../../lib/posOptions';
 import { closedItem, saleHoursSuffix } from './saleHours';
 import { useLanguage } from './terminalLanguage';
 import { printedAtTill, printLocally } from './offline/localPrint';
-import { fromHubTicket } from './offline/hub/adapt';
+import { fromHubTicket, seenAtHub } from './offline/hub/adapt';
 import { checkedView, hubRemaining, type BalanceCheck } from './offline/hub/paymentBalance';
 import { relayablePay } from './offline/hub/protocol';
 import { fmtMoney } from '../../lib/format';
@@ -277,13 +277,17 @@ export function useTicket(
     [inFlight, rt],
   );
 
+  /** Kesintide ikinci kasa: ana kasanın kendi değişiklikleri de ekranda ve hesapta. */
+  const withHub = useCallback(<T extends Ticket | null>(t: T): T => t && rt.offline && rt.hub.role === 'client' && !(t as LocalTicket).localOnly
+    ? seenAtHub(t, rt.hub.mirror.get(t.id), new Set(rt.outbox.entries().map(e => e.opId))) : t, [rt]);
+
   /** Şu anki iyimser hal (React durumu güncellenmeden önce de doğru). */
   const optimisticNow = useCallback((): TicketView => {
     const id = idRef.current;
     const entries = id ? rt.outbox.forTicket(id) : [];
-    const v = checkedView(baseOf(entries), opsOf(entries), itemsRef.current, groupsRef.current, rt.offline ? check : null, rt.hub.mirror, rt.pricing, catalogRef.current);
+    const v = checkedView(withHub(baseOf(entries)), opsOf(entries), itemsRef.current, groupsRef.current, rt.offline ? check : null, rt.hub.mirror, rt.pricing, catalogRef.current);
     return (v ?? baseOf(entries)) as TicketView;
-  }, [rt, baseOf, opsOf, check]);
+  }, [rt, baseOf, withHub, opsOf, check]);
 
   const printing = useRef(false);
   const ensureNotPrinting = useCallback(() => {
@@ -401,18 +405,7 @@ export function useTicket(
         // değiştirme, farkı sonraki gönderime kadar geri alınabilir tut.
         if (protectedLine && row && (cmd.type === 'SET_QUANTITY' || cmd.type === 'UPDATE_LINE')
             && cmd.quantity !== undefined && cmd.quantity > row.quantity) {
-          const item = row.menuItemId && itemsRef.current.get(row.menuItemId);
-          if (!item || item.saleUnit === 'KG' || row.treat || row.discount || row.listUnitPrice != null ||
-              (cmd.type === 'UPDATE_LINE' && cmd.note !== undefined && cmd.note !== row.note)) {
-            throw new ApiError(409, 'Bu ürün mutfağa gönderildi. Ek miktarı yeni ürün olarak girin.', 'POS_KITCHEN_SENT');
-          }
-          const catalog = groupsRef.current ?? new Map<string, SaleOptionGroup>();
-          const groups = itemGroups(item, catalog);
-          const choices = item.kind === 'SET'
-            ? { components: componentPicks(item, setSelectionFromChildren(item, row.children, catalog), catalog) }
-            : row.children.length ? { options: optionPicks(groups, optionSelectionFromChildren(groups, row.children)) } : {};
-          cmd = { type: 'ADD_ITEM', menuItemId: item.id, quantity: cmd.quantity - row.quantity, ...choices,
-            ...(row.note ? { note: row.note } : {}), ...(item.openPrice ? { unitPrice: row.unitPrice } : {}) };
+          cmd = sentLineExtra(row, cmd, itemsRef.current, groupsRef.current ?? new Map<string, SaleOptionGroup>());
           lineId = undefined;
         }
       }
@@ -1158,12 +1151,12 @@ export function useTicket(
   const pendingOps = useMemo(() => [...opsOf(ticketEntries), ...direct], [ticketEntries, direct, opsOf, off.hub]);
   const local = rt.offline || ticketEntries.length > 0 || !!base?.localOnly;
   const view = useMemo(() => {
-    const v = checkedView(base, pendingOps, items, groups, off.offline ? check : null, rt.hub.mirror, pricing, catalog);
+    const v = checkedView(withHub(base), pendingOps, items, groups, off.offline ? check : null, rt.hub.mirror, pricing, catalog);
     if (local && v?.status === 'OPEN' && !v.localPriceIssue && requiresOnlinePrice(pricing)) {
       return { ...v, localPriceIssue: 'INCOMPLETE' as const };
     }
     return v;
-  }, [base, pendingOps, items, groups, pricing, catalog, local, off.offline, check, rt, off.hub]);
+  }, [base, withHub, pendingOps, items, groups, pricing, catalog, local, off.offline, check, rt, off.hub]);
   const busy = direct.length > 0 || ticketEntries.some(e => inFlight(e) || e.hubPrint?.state === 'printing');
   const queued = ticketEntries.filter((e) => !inFlight(e)).length;
   // D1-15: bu adisyonun gönderilmeyi bekleyen bütün komutları (kalıcı kuyruk + sunucuya giden).

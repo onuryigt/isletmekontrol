@@ -805,6 +805,101 @@ describe('satış ekranı (/satis)', () => {
     expect(payButton('Nakit ile öde')).toBeDisabled();
   });
 
+  describe('ödenmemiş hızlı satıştan çıkarken sor', () => {
+    const sale = { id: 't1', number: 12, status: 'OPEN', version: 1, orderType: 'TAKEAWAY', openedAt: new Date().toISOString(),
+      waiterMembershipId: 'm-ayse', openedByName: 'Ayşe Yılmaz', terminalName: 'Kasa 1', customerName: null as string | null, total: 6000,
+      taxTotal: 0, paidTotal: 0, changeGiven: 0, itemCount: 1, payments: [],
+      lines: [{ id: 'l1', kind: 'ITEM', menuItemId: 'x', name: 'Tost', unitPrice: 6000, total: 6000, quantity: 1, taxRateBp: 1000, sent: true, note: null, children: [], addedByName: 'Ayşe' }] };
+    async function leaving(settings: Record<string, unknown>, over: Partial<typeof sale> = {}) {
+      const server = posServer();
+      server.routes['GET /pos/terminal'] = { ...home, settings: { role: 'CASHIER', version: 'v2', source: {},
+        settings: { ...DEFAULT_SETTINGS, tableSales: true, quickSales: true, startPage: 'QUICK', ...settings } } };
+      server.routes['GET /pos/floor'] = { serverNow: new Date().toISOString(), quickTickets: [], areas: [] };
+      const row = { ...sale, ...over };
+      server.routes['GET /pos/tickets'] = [row];
+      server.routes['GET /pos/tickets/t1'] = row;
+      server.routes['POST /pos/tickets/t1/lock'] = { ticket: row };
+      server.routes['POST /pos/tickets/t1/unlock'] = { ticket: row, released: true };
+      renderPos(server.routes, { signedIn: true });
+      await userEvent.click(await screen.findByRole('button', { name: /Bekleyenler/ }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Adisyon #12 devam et' }, { timeout: 4000 }));
+      await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺60,00'));
+      await userEvent.click(screen.getAllByRole('button', { name: /^Masalar/ })[0]);
+    }
+    const ask = { name: 'Bu satış ödenmedi' };
+
+    it('açıkken sorar: vazgeçince satışta kalır, açık bırakınca çıkar', async () => {
+      await leaving({ askQuickExit: true });
+      const box = await screen.findByRole('dialog', ask);
+      expect(box).toHaveTextContent('₺60,00');
+      await userEvent.click(within(box).getByRole('button', { name: 'Vazgeç' }));
+      await waitFor(() => expect(screen.queryByRole('dialog', ask)).toBeNull());
+      expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺60,00');
+      await userEvent.click(screen.getAllByRole('button', { name: /^Masalar/ })[0]);
+      await userEvent.click(within(await screen.findByRole('dialog', ask)).getByRole('button', { name: 'Açık bırak' }));
+      await waitFor(() => expect(screen.queryByLabelText('Toplam')).toBeNull());
+    });
+
+    describe('mutfağa gitmemiş ürün varken', () => {
+      const taze = { lines: [{ ...sale.lines[0], sent: false }] };
+      const gonder = async () => userEvent.click(within(await screen.findByRole('dialog', { name: 'Gönderilmemiş kalemler' })).getByRole('button', { name: 'Onayla ve çık' }));
+
+      it('"Onayla ve çık"tan sonra da sorar; vazgeçince satışta kalır, açık bırakınca çıkar', async () => {
+        await leaving({ askQuickExit: true }, taze);
+        await gonder();
+        const box = await screen.findByRole('dialog', ask);
+        await userEvent.click(within(box).getByRole('button', { name: 'Vazgeç' }));
+        await waitFor(() => expect(screen.queryByRole('dialog', ask)).toBeNull());
+        expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺60,00');
+        await userEvent.click(screen.getAllByRole('button', { name: /^Masalar/ })[0]);
+        await gonder();
+        await userEvent.click(within(await screen.findByRole('dialog', ask)).getByRole('button', { name: 'Açık bırak' }));
+        await waitFor(() => expect(screen.queryByLabelText('Toplam')).toBeNull());
+      });
+
+      it('"Açık bırak"a çift dokunuş alttaki masaya geçmez: ekran bir an örtülü kalır, sonra çıkar', async () => {
+        await leaving({ askQuickExit: true }, taze);
+        await gonder();
+        fireEvent.click(within(await screen.findByRole('dialog', ask)).getByRole('button', { name: 'Açık bırak' }));
+        expect(screen.getByRole('dialog', { name: 'Kaydediliyor…', hidden: true })).toBeVisible();
+        await new Promise(r => setTimeout(r, 250));
+        expect(screen.getByRole('dialog', { name: 'Kaydediliyor…', hidden: true })).toBeVisible();
+        await waitFor(() => expect(screen.queryByLabelText('Toplam')).toBeNull());
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      });
+
+      it('ayar kapalıyken sormadan çıkar', async () => {
+        await leaving({}, taze);
+        await gonder();
+        await waitFor(() => expect(screen.queryByLabelText('Toplam')).toBeNull());
+        expect(screen.queryByRole('dialog', ask)).toBeNull();
+      });
+    });
+
+    it('"Beklet" bilerek açık bırakır: gönderilmemiş ürün varken de sorulmaz', async () => {
+      await leaving({ askQuickExit: true }, { lines: [{ ...sale.lines[0], sent: false }] });
+      await userEvent.click(within(await screen.findByRole('dialog', { name: 'Gönderilmemiş kalemler' })).getByRole('button', { name: 'Vazgeç' }));
+      await openBasketTools();
+      await userEvent.click(await screen.findByRole('button', { name: 'Beklet' }));
+      await userEvent.click(within(await screen.findByRole('dialog', { name: 'Gönderilmemiş kalemler' })).getByRole('button', { name: 'Onayla ve çık' }));
+      expect(await screen.findByText(/bekletildi/)).toBeInTheDocument();
+      expect(screen.queryByRole('dialog', ask)).toBeNull();
+    });
+
+    it('bir kısmı ödenmiş satışta kalanı söyler, iptal önermez', async () => {
+      await leaving({ askQuickExit: true }, { paidTotal: 2000 });
+      const box = await screen.findByRole('dialog', { name: 'Bu satışın kalanı ödenmedi' });
+      expect(box).toHaveTextContent('₺40,00');
+      expect(within(box).queryByRole('button', { name: 'Adisyonu iptal et' })).toBeNull();
+    });
+
+    it.each([['ayar kapalı', {}, {}], ['isme açılmış satış', { askQuickExit: true }, { customerName: 'Ela' }]])('%s: sormadan çıkar', async (_, settings, over) => {
+      await leaving(settings, over);
+      await waitFor(() => expect(screen.queryByLabelText('Toplam')).toBeNull());
+      expect(screen.queryByRole('dialog', ask)).toBeNull();
+    });
+  });
+
   it('isim kapalıyken yeni ad istemez, ilk yüzün dışındaki eski adı bulur ve yalnız onayla kaldırır', async () => {
     const server = posServer();
     server.routes['GET /pos/terminal'] = { ...home, settings: { role: 'CASHIER', version: 'v2', source: {},

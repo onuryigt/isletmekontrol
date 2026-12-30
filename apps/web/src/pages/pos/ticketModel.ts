@@ -176,7 +176,7 @@ function configuredLine(item: SaleItem, picks: { options?: OptionPick[]; compone
 const childrenTotal = (children: readonly TicketChildLine[] | undefined): number => (children ?? []).reduce((sum, c) => sum + c.total + childrenTotal(c.children), 0);
 
 /** Kalemin yeni adetle tutarları: alt satırlar sunucudaki gibi ayrı ayrı yuvarlanır. */
-function scaledLine(l: ViewLine, quantity: number): ViewLine {
+export function scaledLine(l: ViewLine, quantity: number): ViewLine {
   const tree = l.total + childrenTotal(l.children) === shownTotal(l);
   const total = lineTotal(l.unitPrice, quantity);
   const children = scaleChildren(l.children ?? [], quantity);
