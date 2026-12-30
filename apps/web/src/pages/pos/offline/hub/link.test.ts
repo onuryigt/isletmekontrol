@@ -276,6 +276,19 @@ async function pair(moves = false) {
 }
 
 describe('yerel merkez bağlantısı', () => {
+  it('taşıma desteği bildirmeyen ana kasaya taşıma ve aynı hesabın nakdi gitmez, başka masa devam eder', async () => {
+    const { hub, client, clock, sent } = await pair();
+    const move = await client.engine.enqueue(entry({ cmd: { type: 'MOVE_TABLE', fromTableId: 'A', tableId: 'B' } }));
+    const pay = await client.engine.enqueue(entry({ cmd: { type: 'PAY', amount: 500, paymentMethodId: 'cash' } }));
+    await client.engine.enqueue(entry({ kind: 'OPEN', ticketId: 't2', open: { id: 't2', tableId: 'C' } }));
+    feed(client, hub, clock);
+    await client.link.slow();
+    expect(client.link.snapshot().moveTable).toBeUndefined();
+    expect(sent.map(x => x.entry.ticketId)).toEqual(['t2']);
+    expect(client.outbox.byOp(move.opId)?.state).toBe('queued');
+    expect(client.outbox.byOp(pay.opId)?.state).toBe('queued');
+  });
+
   it('masayı taşıyan kasaya ana kasa yeni konumu geri yayınlar', async () => {
     const { hub, client, clock } = await pair(true);
     await client.engine.enqueue(entry({ kind: 'OPEN', open: { id: 't1', tableId: 'A' } }));
@@ -285,6 +298,7 @@ describe('yerel merkez bağlantısı', () => {
     await hub.link.fast();
     feed(client, hub, clock);
     await client.link.slow();
+    expect(client.link.snapshot().moveTable).toBe(true);
     expect(hub.link.view('t1')?.ticket).toMatchObject({ tableId: 'B', label: 'Teras 2' });
     expect(client.link.snapshot().tickets).toMatchObject([{ id: 't1', tableId: 'B', label: 'Teras 2' }]);
   });

@@ -1,4 +1,4 @@
-import { tableArea } from '../ticketPrices';
+import { tableArea, locateTable } from '../ticketPrices';
 import { APP_HEADERS } from '../../../config';
 import { paymentProof, transferredPaymentProof } from './paymentProof';
 import { externalRecord, type RecordOptions, recordTaken } from './externalReview';
@@ -1001,9 +1001,11 @@ export class OfflineRuntime {
     if (!this.terminalId) return undefined;
     const revision = cachedMenuRevision();
     if (this.menuCache && this.menuCache.table === table && this.menuCache.revision === revision && n - this.menuCache.at < 30_000) return this.menuCache.menu;
-    const pkg = readCachedPackage(this.terminalId, table ? 'DINE_IN' : 'TAKEAWAY');
+    const terminal = this.terminalId;
+    const pkg = readCachedPackage(terminal, table ? 'DINE_IN' : 'TAKEAWAY');
     const menu: HubMenu | undefined = pkg || this.pricing ? {
-      catalog: pkg && (pkg.areaPrices?.length || pkg.typePrices?.length) ? { menu: pkg } : undefined,
+      catalog: pkg ? { menu: pkg, byChannel: dine => dine === table ? pkg :
+        readCachedPackage(terminal, dine ? 'DINE_IN' : 'TAKEAWAY') ?? undefined } : undefined,
       pricing: this.pricing, items: new Map((pkg?.items ?? []).map(i => [i.id, i])), groups: new Map((pkg?.optionGroups ?? []).map(g => [g.id, g])) } : undefined;
     this.menuCache = { revision, table, at: n, menu };
     return menu;
@@ -1011,13 +1013,7 @@ export class OfflineRuntime {
 
   /** Masa planındaki masa adı ve bölümü (son bilinen plan; imzaya girmez). */
   private tableInfo(tableId: string | null | undefined): { tableName: string; areaName: string; areaId: string } | null {
-    if (!tableId) return null;
-    const floor = this.snapshots.peek('floor');
-    for (const a of floor?.areas ?? []) {
-      const t = a.tables.find((x) => x.id === tableId);
-      if (t) return { tableName: t.name, areaName: a.name, areaId: a.id };
-    }
-    return null;
+    return tableId ? locateTable(this.snapshots.peek('floor'), tableId) : null;
   }
 
   /** Günlükte ürün adı için. */

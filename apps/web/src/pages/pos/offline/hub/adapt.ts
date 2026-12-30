@@ -241,7 +241,9 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   const requiresRules = !!(base.discount || base.discountTotal || base.treatTotal || base.serviceCharge
     || base.serviceChargeTotal || base.promoTotal || base.selectedPromotionIds?.length
     || base.lines.some(l => l.treat || l.discount || l.promo || l.netTotal != null && l.netTotal !== (l.displayTotal ?? l.total)));
-  const unverified = stackedDiscount(base) || !!base.localPriceIssue || (changed && (auto?.valid === false || missingRules(base, !!result || auto?.frozen))) ||
+  // Eksik katalogla yapılan yedek hesap taşımadan sonraki fiyatı doğrulayamaz.
+  const movedWithoutPrices = changed && edits.some(e => e.cmd?.type === 'MOVE_TABLE');
+  const unverified = movedWithoutPrices || stackedDiscount(base) || !!base.localPriceIssue || (changed && (auto?.valid === false || missingRules(base, !!result || auto?.frozen))) ||
     p.guestCountMissing || (!priced && (requiresRules || !!menu?.pricing?.autoPromotions?.items.length));
   // Ödeme ve not, son doğrulanmış adisyon tutarını değiştirmez.
   const total = !changed && Number.isSafeInteger(base.total) ? base.total : p.total;

@@ -8,7 +8,20 @@ function portionDelta(price: number, multiplier: number) {
 }
 
 export type LocateTable = (id: string) => { areaId: string; areaName: string; tableName: string } | null;
-export interface PriceCatalog { menu: SalePackage; areaId?: string; locate?: LocateTable }
+export interface PriceCatalog {
+  menu: SalePackage;
+  areaId?: string;
+  locate?: LocateTable;
+  byChannel?: (table: boolean) => SalePackage | undefined;
+}
+
+export function locateTable(floor: FloorView | null | undefined, id: string) {
+  for (const area of floor?.areas ?? []) {
+    const table = area.tables.find(t => t.id === id);
+    if (table) return { areaId: area.id, areaName: area.name, tableName: table.name };
+  }
+  return null;
+}
 
 export function tableArea(floor: FloorView | null | undefined, tableId: string | null) {
   return tableId ? floor?.areas.find(area => area.tables.some(table => table.id === tableId))?.id : undefined;

@@ -110,7 +110,7 @@ const EMPTY_ITEM: SaleItem = { id: '', categoryId: null, name: '', code: null, b
 
 import { KitchenTools, useKitchenTicket, useStationEvents } from './kds/TerminalKitchen';
 
-import { tableArea, ticketPrices } from './ticketPrices';
+import { locateTable, tableArea, ticketPrices } from './ticketPrices';
 
 export function SaleScreen({
   floor,
@@ -216,12 +216,16 @@ export function SaleScreen({
   const onResultRef = useRef<(cmd: TicketCommand, res: TicketResult) => void>(() => undefined);
   const ticketOpts = useMemo(() => ({ currency: pkg?.terminal?.currency, timezone: pkg?.terminal?.timezone, ...(retryDelays ? { retryDelays } : {}), onResult: (cmd: TicketCommand, res: TicketResult) => onResultRef.current(cmd, res), onLocalPrint: (text: string) => setNotice({ severity: 'warning', text }) }), [retryDelays, pkg?.terminal?.timezone, pkg?.terminal?.currency]);
   const catalog = useMemo(() => {
-    if (!baseMenu || (!baseMenu.typePrices?.length && !baseMenu.areaPrices?.length)) return undefined;
-    return { areaId, menu: { ...baseMenu,
-      items: localize(baseMenu.items, language).map(item => localizeSlots(item, language)),
-      optionGroups: localizeGroups(baseMenu.optionGroups, language),
-    } };
-  }, [baseMenu, areaId, language]);
+    if (!baseMenu) return undefined;
+    const translated = (source: typeof baseMenu) => ({ ...source,
+      items: localize(source.items, language).map(item => localizeSlots(item, language)),
+      optionGroups: localizeGroups(source.optionGroups, language),
+    });
+    const menu = translated(baseMenu);
+    const other = tablePrices ? menus.quick.pkg : menus.table.pkg;
+    return { areaId, menu, locate: (id: string) => locateTable(floor, id),
+      byChannel: (table: boolean) => table === tablePrices ? menu : other ? translated(other) : undefined };
+  }, [baseMenu, areaId, language, tablePrices, floor, menus.quick.pkg, menus.table.pkg]);
   const ticket = useTicket(api, itemMap, ticketOpts, groupMap, initialTicket, catalog);
   // Geçici sunucu hatasında sonucu belirsiz ödemeyi yerel ödeme gibi kaydetme.
   const directServer = opsState.canRetry && online && rt.hub.route !== 'hub' && !ticket.queued && !ticket.server?.localOnly;
@@ -292,8 +296,9 @@ export function SaleScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const activeTicketId = ticket.server?.id ?? null;
-  const quickId = isQuick(ticket.server) ? ticket.server.id : null;
-  const tableTicketId = ticket.server?.tableId ? ticket.server.id : null;
+  const locationTicket = view ?? ticket.server;
+  const quickId = isQuick(locationTicket) ? locationTicket.id : null;
+  const tableTicketId = locationTicket?.tableId ? locationTicket.id : null;
   const lastQuick = useRef<string | null>(null);
   useEffect(() => {
     try {
@@ -359,9 +364,9 @@ export function SaleScreen({
       }),
     [liveHub, api, ticket.adopt],
   );
-  const tableMode = !!ticket.server?.tableId;
+  const tableMode = !!locationTicket?.tableId;
   // Bekleyen hesaba geçişte eski kanalın fiyatlarıyla bir kare bile gösterme.
-  const tableId = ticket.server?.tableId ?? null;
+  const tableId = locationTicket?.tableId ?? null;
   const typeName = (view ?? ticket.server)?.typeName ?? null;
   if (place.tableId !== tableId || place.typeName !== typeName) setPlace({ tableId, typeName });
   if (unknownHubType !== !!ticket.server?.hubTypeUnknown) setUnknownHubType(!!ticket.server?.hubTypeUnknown);
@@ -2036,7 +2041,7 @@ export function SaleScreen({
         onLock={() => !online || queued ? onLock() : requestLeave(onLock)}
         modeLabel={tableMode ? tr('Masalar', 'Tables') : tr('Hızlı satış', 'Quick sale')}
         scanner={pkg && !readOnly && <SaleScanner {...scanner} />}
-        trail={{ area: ticket.server?.areaName, table: ticket.server?.tableName, ticket: ticketLabel(ticket.server) }}
+        trail={{ area: locationTicket?.areaName, table: locationTicket?.tableName, ticket: ticketLabel(ticket.server) }}
         liveStatus={live?.status}
         onFloor={backToFloor}
         onStockOut={cfg?.can?.stockOut ? () => (online ? setStockOpen(true) : setNotice({ severity: 'warning', text: tr('İnternet gerekli: tükendi işaretleme diğer cihazları etkiler. Bağlantı gelince yeniden deneyin.', 'Internet required') })) : undefined}
@@ -2132,7 +2137,7 @@ export function SaleScreen({
           busy={ticket.busy}
           readOnly={readOnly}
           canPay={payAllowed}
-          title={tableMode && ticket.server ? `${ticket.server.tableName ?? tr('Masa', 'Table')} · ${ticketLabel(ticket.server)}` : ticket.server?.localOnly && ticket.server.tempNumber ? `${tr('Adisyon', 'Ticket')} ${ticketLabel(ticket.server)}` : undefined}
+          title={tableMode && ticket.server ? `${locationTicket?.tableName ?? tr('Masa', 'Table')} · ${ticketLabel(ticket.server)}` : ticket.server?.localOnly && ticket.server.tempNumber ? `${tr('Adisyon', 'Ticket')} ${ticketLabel(ticket.server)}` : undefined}
           offlineHint={payHint}
           offlineOk={payments.offlineOk}
           offlineSplit={payments.offlineSplit}

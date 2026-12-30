@@ -242,8 +242,8 @@ export function applyOptimistic(
   if (first < 0) return applyBatch(ticket, pending, items, groups, pricing, catalog);
   const paid = applyBatch(ticket, pending.slice(0, first + 1), items, groups, pricing, catalog);
   if (!paid || first + 1 === pending.length) return paid;
-  const next = catalog && paid.tableId && paid.tableId !== ticket?.tableId
-    ? { ...catalog, areaId: catalog.locate?.(paid.tableId)?.areaId } : catalog;
+  const next = catalog && paid.tableId && paid.tableId !== ticket?.tableId && !catalog.locate
+    ? { ...catalog, areaId: undefined } : catalog;
   return applyBatch(paid, pending.slice(first + 1), items, groups, pricing, next);
 }
 
@@ -261,15 +261,19 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
   let base = ticket ?? EMPTY;
   // Komutları son seçilen tarifeyle topluca fiyatlandırma. Her ekleme kendi
   // anındaki türü kullanır. Ödeme sınırından sonra da son tür base'den gelir.
-  const initialTable = ticket?.tableId;
   function selectPrices() {
     if (!catalog) return;
-    const areaId = base.tableId && base.tableId !== initialTable ? catalog.locate?.(base.tableId)?.areaId : catalog.areaId;
-    if (base.tableId && catalog.menu.areaPrices?.length && !areaId) {
+    // Ekran hedef menüye geçmiş olsa bile eski eklemeler kendi kanalında kalır.
+    const menu = catalog.byChannel ? catalog.byChannel(!!base.tableId) : catalog.menu;
+    const areaId = base.tableId && catalog.locate ? catalog.locate(base.tableId)?.areaId
+      : base.tableId === ticket?.tableId ? catalog.areaId : undefined;
+    if (!menu || (base.tableId && menu.areaPrices?.length && !areaId)) {
       unknown = true;
       return;
     }
-    const pkg = ticketPrices(catalog.menu, areaId, base.typeName);
+    if (menu === catalog.menu && !menu.areaPrices?.length && !menu.typePrices?.length &&
+        !pending.some(p => p.cmd.type === 'MOVE_TABLE')) return;
+    const pkg = ticketPrices(menu, areaId, base.typeName);
     items = new Map(pkg.items.map(i => [i.id, i]));
     groups = new Map(pkg.optionGroups.map(g => [g.id, g]));
   }

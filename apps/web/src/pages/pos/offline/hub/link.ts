@@ -74,6 +74,7 @@ export function publicHubInfo(h: NonNullable<HubAssignment['hub']>): HubInfo {
 }
 
 export interface HubSnapshot {
+  moveTable?: true;
   directCard?: true;
   unsettled?: HubStatus['unsettled'];
   orderTypes?: true;
@@ -264,6 +265,7 @@ export class HubLink {
       : {
           role: this.info.role,
           ...(this.directCard && { directCard: true as const, unsettled: this.mirror.hub?.unsettled }),
+          ...(client && this.mirror.hub?.moveTable === true ? { moveTable: true as const } : {}),
           ...(client && !this.lacksOrderTypes ? { orderTypes: true as const } : {}),
           hubName: this.info.name,
           light: client ? this.liveness.light(n) : null,
@@ -541,6 +543,7 @@ export class HubLink {
     this.published = new Set(views.filter((v) => v.open).map((v) => v.ticket.id));
     const relayed = this.d.outbox.entries().filter((e) => e.relayed);
     server.state.setStatus({
+      moveTable: this.d.moveTable ? true : undefined,
       customItems: true,
       orderTypes: true,
       ...(this.d.cloudPayment ? { cloudReservations: true as const, chargeNotice: true as const, onlineNotice: true as const, onlineHold: true as const, settlementProof: true as const } : {}),
@@ -1074,7 +1077,8 @@ export class HubLink {
         continue;
       }
       // Eski ana kasaya geçildiyse bu adisyonu buluta bırak. Diğer masalar devam eder.
-      if ((this.lacksOrderTypes && e.cmd?.type === 'SET_INFO' && e.cmd.typeName !== undefined) ||
+      if ((e.cmd?.type === 'MOVE_TABLE' && this.mirror.hub?.moveTable !== true) ||
+          (this.lacksOrderTypes && e.cmd?.type === 'SET_INFO' && e.cmd.typeName !== undefined) ||
           (this.lacksCustomItems && e.cmd?.type === 'ADD_ITEM' && e.cmd.customItem)) {
         stopped.add(e.ticketId);
         continue;

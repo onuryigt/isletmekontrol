@@ -332,6 +332,7 @@ export interface LockResponse extends HubEnvelope {
 }
 
 export interface HubStatus {
+  moveTable?: true;
   /** Açılmamış veya kapanmış hesaplar da dahil, ana kasa kuyruğundaki işlemler. */
   unsettled?: { ticketId: string; opId: string }[];
   orderTypes?: true;
