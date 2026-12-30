@@ -121,6 +121,15 @@ function choicesOf(item: Item | undefined, line: Line, lang: string) {
     return part ? [counted(local(part.name, part.names, lang), p.quantity), ...labels(part.groups, p.options)] : [];
   })].join(' · ');
 }
+/** Önceki siparişin satırı bugünkü menüyle hâlâ verilebilir mi: ürün satışta, seçtikleri duruyor. */
+function repeatable(item: Item | undefined, line: Line, lang: string) {
+  if (!item || item.soldOut || item.availableAt) return false;
+  const kept = (groups: Group[], picks: OptionPick[] = []) => picks.every(p => groups.some(g => g.options.some(o => o.id === p.optionId && o.active))) && !invalidChoices(groups, picks, lang);
+  return kept(item.groups, line.options) && (line.components ?? []).every(p => {
+    const part = item.slots.find(s => s.id === p.slotId)?.components.find(c => c.menuItemId === p.menuItemId);
+    return !!part && kept(part.groups, p.options);
+  });
+}
 function invalidChoices(groups: Group[], picks: OptionPick[], lang: string) {
   const chosen = new Map(picks.map(p => [p.optionId, p.quantity ?? 1]));
   for (const g of groups) {
@@ -351,7 +360,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
   const [price, setPrice] = useState<Quote>();
   // Eski sunucu yalnız yüzde listesini yollar.
   const tips = price?.tipOptions ?? (price?.tips && { kind: 'PERCENT', options: price.tips.map(t => ({ value: t.percent, amount: t.amount })), default: null });
-  const [receipts, setReceipts] = useState<Receipt[]>([]);
+  const [receipts, setReceipts] = useState<(Receipt & { lines: Line[] })[]>([]);
   const requestId = useRef('');
   // Konum izni eski masa kapandıktan sonra da sonuçlanabilir. Aynı masada yenilenen ticketToken bağlamı değiştirmez.
   const menuRevision = useRef(0);
@@ -453,6 +462,14 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
     setCart(lines); setPrice(undefined); setSpend({ on: false }); setQuoteError('');
     setNotice(spend.on && lines.length ? 'Sepetiniz değişti. Puanınızı kullanmak için yeniden seçin.' : ''); requestId.current = newOpId();
   }
+  /** Önceki sipariş sepete eklenir; fiyatı yeniden hesaplanır, misafir göndermeden mutfağa gitmez. */
+  function repeat(lines: Line[]) {
+    const item = (l: Line) => m.items.find(i => i.id === l.menuItemId);
+    const ready = lines.filter(l => repeatable(item(l), l, lang));
+    const missing = lines.filter(l => !ready.includes(l)).map(l => itemName(l.menuItemId) ?? '').filter(Boolean);
+    change([...cart, ...ready].slice(0, 40)); setCurrent('');
+    if (missing.length) setNotice(say(lang, 'Şu an verilemeyen ürünler eklenmedi: {adlar}', { adlar: [...new Set(missing)].join(', ') }));
+  }
   async function send(kind: string, line?: Line) {
     if (kind === 'ORDER' && q.validateProductRequest && !confirm(say(lang, q.direct ? 'Siparişi mutfağa gönderelim mi?' : 'Seçiminiz garson onayına gönderilsin mi?'))) return;
     setBusy(true); setNotice(''); setNumberError('');
@@ -466,7 +483,8 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
         const result = await api.post<Receipt>('/order', { session, ...coords, ...(line ? { line } : { lines: cart }), ticketToken: m.ticketToken, requestId: requestId.current,
           ...(guestName.trim() ? { guestName: guestName.trim() } : {}), ...(askPlace && place ? { place } : {}), ...(callNumber && number ? { callNumber: number } : {}),
           ...(member ? { member: true } : {}), ...(points ? { loyaltyAmount: points.amount } : {}), ...(points?.rewards ? { loyaltyLine: spend.line ?? points.rewards[0].line } : {}) });
-        change([]); setCurrent(''); setReceipts(prev => [{ ...result, currency: result.currency ?? m.currency, id: result.id || requestId.current, status: result.status ?? 'PENDING' }, ...prev]);
+        const lines = line ? [line] : cart;
+        change([]); setCurrent(''); setReceipts(prev => [{ ...result, lines, currency: result.currency ?? m.currency, id: result.id || requestId.current, status: result.status ?? 'PENDING' }, ...prev]);
       } else {
         await api.post('/call', { session, ...coords, kind }); setNotice('İsteğiniz iletildi.');
       }
@@ -527,6 +545,10 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
     const item = m.items.find(i => i.id === id);
     return item?.names?.[lang] || item?.name;
   };
+  const orderedText = (l: Line) => {
+    const amount = weighted(l.menuItemId) ? kgText(l.quantity) + ' kg ' : l.quantity + ' × ';
+    return [amount + (itemName(l.menuItemId) ?? ''), choicesOf(m.items.find(i => i.id === l.menuItemId), l, lang), l.note].filter(Boolean).join(' · ');
+  };
   return <main data-basket-fields={reset && (callNumber || q.requireName) ? true : undefined} lang={lang} dir={lang.startsWith('ar') ? 'rtl' : 'ltr'} className={'p7 full ' + (q.theme ?? '').toLowerCase()} style={{ borderTop: '6px solid ' + q.color }}>
     <div className="guest stack">
       {q.cover && <img className="cover" src={API_BASE + q.cover} alt="" />}
@@ -540,7 +562,9 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
         {login && orderable && !member && <button disabled={busy} onClick={() => setEntry('any')}>{say(lang, 'Üye girişi')}</button>}
         {!!home?.length && (area || narrowed) && <button onClick={() => { setSearch(''); setPicked([]); setCurrent(''); setArea(null); }}>{w.home}</button>}
       </div>}
-      {receipts.map(r => <Tracking lang={lang} key={r.id} receipt={r} api={api} session={session} />)}
+      {receipts.map(r => <Tracking lang={lang} key={r.id} receipt={r} api={api} session={session}
+        items={r.lines.map(orderedText)}
+        onRepeat={orderable && !busy && cart.length < 40 && r.lines.some(l => repeatable(m.items.find(i => i.id === l.menuItemId), l, lang)) ? () => repeat(r.lines) : undefined} />)}
       {m.wifiNetworks?.length ? <WifiCards lang={lang} networks={m.wifiNetworks} /> : q.wifi && <details><summary>Wi-Fi</summary>{q.wifi}</details>}
       {q.calls && m.table && <nav>{[['WAITER', w.waiter], ['BILL', w.bill], ['WATER', w.water]].map(([k, t]) => <button key={k} disabled={busy} onClick={() => send(k)}>{t}</button>)}</nav>}
       {m.table && q.orders && !m.ticketToken && <p>{say(lang, 'Masada açık adisyon yok.')} <button onClick={() => window.location.reload()}>{w.refresh}</button></p>}
