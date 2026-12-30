@@ -117,7 +117,10 @@ describe('şube kopyalama', () => {
   it('yazıcı ve cihazları da taşır; adresi yazılacak yazıcıyı ve eşleştirmeyi söyler', async () => {
     const user = userEvent.setup();
     const extra = { printers: 3, terminals: 2, drawers: 1 };
+    const owner = ownerAccess();
     const api = mount({
+      ...signedInRoutes({ ...owner, permissions: { ...owner.permissions, POS_MANAGE: 'ACCOUNT' }, modules: { ...owner.modules, POS: true } } as typeof owner),
+      'GET /branches': [row],
       ['GET ' + path]: { ...preview, copies: { ...preview.copies, ...extra }, canCopy: { ...preview.canCopy, DEVICES: true } },
       ['POST ' + path]: reply(201, { ...result, copied: { ...result.copied, ...extra, printersWithoutAddress: 2 } }),
     });
