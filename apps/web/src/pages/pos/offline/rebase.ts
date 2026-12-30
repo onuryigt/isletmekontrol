@@ -140,6 +140,10 @@ export function lineUnchanged(base: LineBase | undefined, line: TicketLine | und
   return true;
 }
 
+export function writesLineNote(cmd: OutboxEntry['cmd']): boolean {
+  return cmd?.type === 'SET_NOTE' || (cmd?.type === 'UPDATE_LINE' && cmd.note !== undefined);
+}
+
 // Eski kuyruk kayıtlarında ilk not yok. Başka kasanın dolu notunu bunlarla ezmeyin.
 export function ticketNoteChanged(entry: Pick<OutboxEntry, 'cmd' | 'base'>, ticket: Ticket): boolean {
   return entry.cmd?.type === 'SET_TICKET_NOTE' && (entry.base?.note ?? null) !== (ticket.ticketNote ?? null);
@@ -204,14 +208,15 @@ export function rebase(entry: Pick<OutboxEntry, 'kind' | 'cmd' | 'base' | 'payme
       const line = ticket.lines.find((l) => l.id === lineId);
       if (lineUnchanged(entry.base, line)) return { action: 'resend', ticket };
       const gone = !line;
-      const canApply = !gone && !(cmd.type === 'REMOVE_LINE' && line?.sent);
+      const noteChanged = !gone && writesLineNote(cmd) && (entry.base?.note ?? null) !== (line.note ?? null);
+      const canApply = !gone && !noteChanged && !(cmd.type === 'REMOVE_LINE' && line?.sent);
       return {
         action: 'conflict',
         ticket,
         conflict: {
           ...base,
           kind: 'line_changed',
-          message: gone ? 'Kalem başka cihazda silindi ya da taşındı.' : line?.sent && !entry.base?.sent ? 'Kalem başka cihazda kayda geçti.' : 'Kalem başka cihazda değişti.',
+          message: gone ? 'Kalem başka cihazda silindi ya da taşındı.' : noteChanged ? 'Kalem notu başka kasada değişti.' : line?.sent && !entry.base?.sent ? 'Kalem başka cihazda kayda geçti.' : 'Kalem başka cihazda değişti.',
           options: canApply ? ['apply_mine', 'keep_server'] : ['keep_server'],
         },
       };

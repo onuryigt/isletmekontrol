@@ -968,6 +968,31 @@ describe('eşitleyici (sync)', () => {
     expect(s.srv.tickets.get(id)?.ticketNote).toBe('Fındık alerjisi');
   });
 
+  it('adet çakışması ekrandayken değişen kalem notu eski seçimle ezilmez', async () => {
+    const s = setup();
+    const { id } = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    s.flags.offline = true;
+    const e = await s.engine.enqueue(s.base({
+      ticketId: id, cmd: { type: 'SET_NOTE', lineId: 'L1', note: 'Acele' },
+      base: { lineId: 'L1', quantity: 1, note: null },
+    }));
+    s.srv.edit(id, t => ({ ...t, lines: t.lines.map(l => ({ ...l, quantity: 2 })) }));
+    s.engine.noteTicket(s.srv.tickets.get(id)!);
+    s.flags.offline = false;
+    await s.engine.drain();
+    const shown = s.outbox.find(e.seq)!;
+    expect(shown.conflict?.options).toContain('apply_mine');
+    s.srv.edit(id, t => ({ ...t, lines: t.lines.map(l => ({ ...l, note: 'Süt alerjisi' })) }));
+    s.engine.noteTicket(s.srv.tickets.get(id)!);
+    await expect(s.engine.resolve(e.seq, 'apply_mine', shown)).rejects.toMatchObject({ code: 'POS_NOTE_CHANGED' });
+    await s.engine.resolve(e.seq, 'keep_server', shown);
+    await s.engine.drain();
+    expect(s.outbox.size).toBe(0);
+    expect(s.srv.tickets.get(id)?.lines[0].note).toBe('Süt alerjisi');
+  });
+
   it('kalem başka cihazda değişti ve istemci güncel sürümü (canlı akıştan) zaten biliyor: komut gönderilmeden çakışma (üzerine yazılmaz)', async () => {
     const s = setup();
     const { id } = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }]);
