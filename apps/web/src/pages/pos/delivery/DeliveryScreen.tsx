@@ -202,7 +202,7 @@ function inactiveTicket(o: Order) {
 }
 
 const pendingDeliveries = new Set<string>();
-type DeliveryState = 'sending' | 'sent' | 'unknown' | Pick<Order, 'ticketId' | 'total' | 'paymentChannel' | 'collected' | 'ticketStatus'>;
+type DeliveryState = 'sending' | 'sent' | 'unknown' | ReturnType<typeof deliverySnapshot>;
 
 // Sekme kapanınca silinir. Teslimat isteğinden önce yalnızca karşılaştırma
 // alanlarını sakla. Pano tekrar açıldığında bekleyen yanıt artık belirsizdir.
