@@ -33,5 +33,6 @@ const dict: Record<string, string> = {
   "Maliyet kaydı zaten iptal edilmiş.": "Der Kosteneintrag wurde bereits storniert.",
   "Eşleşme arşivde.": "Die Zuordnung ist archiviert.",
   "Önerilen değerler eşleşmede zaten var.": "Die Zuordnung hat die vorgeschlagenen Werte bereits.",
+  "Uygulandı": "Angewendet",
 };
 export default dict;

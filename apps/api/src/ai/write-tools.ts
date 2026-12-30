@@ -53,6 +53,10 @@ export const WRITE_STATUS_LABEL: Record<WriteStatus, string> = {
   FAILED: 'Yazılamadı',
 };
 
+/** Onay isteyen öneri uygulanınca taslak değil, kayıttır. */
+export const writeStatusLabel = (status: WriteStatus, kind: string): string | undefined =>
+  status === 'APPLIED' && WRITE_TOOLS.some((t) => t.kind === kind && t.needsApproval) ? 'Uygulandı' : WRITE_STATUS_LABEL[status];
+
 /** Yazma araçlarının dayandığı izinler (biri yeterli). */
 export const INVOICE_PERMS = ['INVOICE_CREATE'] as const;
 export const PARTY_PERMS = ['INVOICE_CREATE', 'FINANCE_MANAGE'] as const;

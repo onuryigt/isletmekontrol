@@ -501,10 +501,13 @@ describe('dış asistan bağlantısının izinleri ve kayıtları', () => {
         expect(row).toMatchObject({ kind: 'STOCK_COST', kindLabel: 'Stok maliyeti girme', summary: 'Stok maliyeti önerisi: "Toz şeker", 42,50 TL' });
         expect(row.details).toEqual(expect.arrayContaining([
           { field: 'productId', label: 'Stok kartı', value: 'Toz şeker' }, { field: 'currentCost', label: 'Şimdiki maliyet', value: '30,00 TL / kg' },
-          { field: 'unitCost', label: 'Yeni maliyet', value: '42,50 TL / kg' }, { field: 'effectiveDate', label: 'Geçerli olduğu gün', value: istDay(0) }]));
+          { field: 'unitCost', label: 'Yeni maliyet', value: '42,50 TL / kg' }, { field: 'effectiveDate', label: 'Geçerli olduğu gün', value: istDay(0).split('-').reverse().join('.') }]));
         const ok = await act(id, 'approve').expect(200);
         expect(ok.body).toMatchObject({ entityId: sugarId, path: `/panel/stok/urunler/${sugarId}` });
         expect(await cost(sugarId)).toBe(4250);
+        // Onaylanan öneri taslak değildir; karta yazılmıştır.
+        const done = (await api(A).get('/ai/write-actions?status=APPLIED').expect(200)).body.items;
+        expect(done.find((x: { id: string }) => x.id === id).statusLabel).toBe('Uygulandı');
         await act(id, 'undo').expect(200);
         expect(await cost(sugarId)).toBe(3000);
       });

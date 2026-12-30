@@ -55,12 +55,12 @@ import {
   usableWriteTools,
   withLookupKinds,
   WRITE_KIND_LABEL,
-  WRITE_STATUS_LABEL,
   WRITE_TOOLS,
   WriteInputError,
   WriteKind,
   WriteStatus,
   WriteToolDef,
+  writeStatusLabel,
   writeToolRequired,
 } from './write-tools';
 import { t } from '../i18n/dictionary';
@@ -557,6 +557,7 @@ export class AiWriteActionsService {
         const v = p[field];
         if (field === 'currentCost') return typeof before?.lastCost === 'number' ? [{ field, label: t(lang, label), value: price(before.lastCost, before.unitId) }] : [];
         if (field === 'unitCost') return [{ field, label: t(lang, label), value: price(v as number, p.unitId) }];
+        if (field === 'effectiveDate') return [{ field, label: t(lang, label), value: String(v).split('-').reverse().join('.') }];
         if (field === 'historyOnly') return v ? [{ field, label: t(lang, label), value: t(lang, 'Yalnız geçmişe yazılır; kartta daha yeni maliyet var') }] : [];
         if (r.kind === 'LINE_MATCH_UPDATE' && before && before[field] !== v) return [{ field, label: t(lang, label), value: `${shown(field, before[field])} → ${shown(field, v)}` }];
         if ((field === 'supplierPartyId' || field === 'supplierName') && !v) return [{ field, label: t(lang, label), value: t(lang, 'Bütün tedarikçiler') }];
@@ -625,7 +626,7 @@ export class AiWriteActionsService {
       kind: r.kind,
       kindLabel: t(lang, WRITE_KIND_LABEL[r.kind as WriteKind] ?? r.kind),
       status: r.status,
-      statusLabel: t(lang, WRITE_STATUS_LABEL[r.status as WriteStatus] ?? r.status),
+      statusLabel: t(lang, writeStatusLabel(r.status as WriteStatus, r.kind) ?? r.status),
       summary: r.summary,
       target: target(r),
       /** Satır eşlemesi ve stok kartı önerisinde alanların okunur hâli. */

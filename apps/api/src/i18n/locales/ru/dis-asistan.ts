@@ -33,5 +33,6 @@ const dict: Record<string, string> = {
   "Maliyet kaydı zaten iptal edilmiş.": "Запись о себестоимости уже отменена.",
   "Eşleşme arşivde.": "Соответствие в архиве.",
   "Önerilen değerler eşleşmede zaten var.": "В соответствии уже указаны предложенные значения.",
+  "Uygulandı": "Применено",
 };
 export default dict;
