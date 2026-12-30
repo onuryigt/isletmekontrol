@@ -47,7 +47,7 @@ describe('ilk adımlar ve kayıt', () => {
 
   it('ilk satış iptal, iade ve deneme satışını saymaz; kutlama hesapta bir kez çıkar', async () => {
     const p = await signup(app, 'İlk Satış Kafe');
-    expect(await activation(p)).toEqual({ printers: { total: 0, untested: 0 }, firstSale: null });
+    expect(await activation(p)).toEqual({ printers: { total: 0, untested: 0 }, tables: { needed: true, total: 0 }, firstSale: null });
     const setup = await insert('pos_setups', { account_id: p.accountId, branch_id: p.branchId, created_at: ago(20), updated_at: ago(10) });
     await ticket(p, ago(12));
     await ticket(p, ago(9), { status: 'CANCELLED' });
@@ -87,6 +87,23 @@ describe('ilk adımlar ve kayıt', () => {
     await db.query('UPDATE pos_printers SET last_printed_at = now() WHERE id = $1', [id]);
     expect(await check()).toMatchObject({ status: 'configured' });
     expect((await activation(p)).printers).toEqual({ total: 1, untested: 0 });
+  });
+
+  it('masalı satış kapalıysa masa istenmez; masa varsa rehberi de kalır', async () => {
+    const p = await signup(app, 'Paketçi');
+    await api(p).put('/modules/POS').send({ enabled: true }).expect(200);
+    const read = async () => ({ tables: (await activation(p)).tables, tableSales: (await api(p).get('/me/access').expect(200)).body.tableSales });
+    expect(await read()).toEqual({ tables: { needed: true, total: 0 }, tableSales: true });
+    await insert('pos_settings', { account_id: p.accountId, business_id: p.businessId, settings: JSON.stringify({ tableSales: false }), updated_at: new Date() });
+    expect(await read()).toEqual({ tables: { needed: false, total: 0 }, tableSales: false });
+    const area = (await api(p).post('/pos/areas').send({ branchId: p.branchId, name: 'Salon' }).expect(201)).body;
+    await insert('pos_tables', { account_id: p.accountId, branch_id: p.branchId, area_id: area.id, name: 'Masa 1', updated_at: new Date() });
+    expect(await read()).toEqual({ tables: { needed: false, total: 1 }, tableSales: true });
+    // İkinci işletme masalı çalışıyorsa hesapta masa rehberi yine gerekir.
+    await db.query('DELETE FROM pos_tables WHERE account_id = $1', [p.accountId]);
+    expect((await read()).tableSales).toBe(false);
+    await insert('businesses', { account_id: p.accountId, name: 'Salonlu', updated_at: new Date() });
+    expect((await read()).tableSales).toBe(true);
   });
 
   it('kurulum sürerken çalışan yalnız bu bilgiyi alır; bitince ya da satış başlayınca kalkar', async () => {

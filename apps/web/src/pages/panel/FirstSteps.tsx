@@ -16,8 +16,11 @@ export function FirstSteps({ state, access }: { state: OnboardingState; access: 
   const { api, accountId } = useSession();
   const qc = useQueryClient();
   const [closed, setClosed] = useState(false);
-  const { printers, firstSale } = state.activation ?? {};
-  const untested = printers?.total && !state.dismissed && moduleOn(access, 'POS') && can(access, 'POS_MANAGE') ? printers.untested : 0;
+  const { printers, tables, firstSale } = state.activation ?? {};
+  const manages = !state.dismissed && moduleOn(access, 'POS') && can(access, 'POS_MANAGE');
+  const untested = printers?.total && manages ? printers.untested : 0;
+  // Satışa başlayan işletme masasız çalışmayı seçmiştir; bir daha sorulmaz.
+  const noTables = manages && !!tables?.needed && !tables.total && !firstSale;
 
   const seen = () => {
     setClosed(true);
@@ -28,7 +31,7 @@ export function FirstSteps({ state, access }: { state: OnboardingState; access: 
     );
   };
   const celebrate = !!firstSale?.isNew && !closed;
-  if (!celebrate && !untested) return null;
+  if (!celebrate && !untested && !noTables) return null;
   return (
     <Stack spacing={1.5} sx={{ mb: 2 }}>
       {celebrate && (
@@ -40,6 +43,15 @@ export function FirstSteps({ state, access }: { state: OnboardingState; access: 
               <Button component={Link} to="/panel/satislar" variant="contained" onClick={seen} sx={{ minHeight: 44 }}>{t('Satışları gör')}</Button>
             )}
             <Button color="inherit" onClick={seen} sx={{ minHeight: 44 }}>{t('Kutlamayı kapat')}</Button>
+          </Stack>
+        </Alert>
+      )}
+      {noTables && (
+        <Alert severity="info">
+          {t('Henüz masa eklenmedi. Masalı satış için bölüm ve masaları ekleyin; masasız çalışıyorsanız masalı satışı kapatın.')}
+          <Stack direction="row" useFlexGap flexWrap="wrap" gap={1} sx={{ mt: 1 }}>
+            <Button component={Link} to="/panel/satis-ekrani/salon" color="inherit" variant="outlined" sx={{ minHeight: 44 }}>{t('Masaları ekle')}</Button>
+            <Button component={Link} to="/panel/satis-ekrani/ayarlar" color="inherit" sx={{ minHeight: 44 }}>{t('Masasız çalışıyorum')}</Button>
           </Stack>
         </Alert>
       )}
