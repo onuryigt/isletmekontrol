@@ -29,6 +29,7 @@ import { HttpException, HttpStatus } from '@nestjs/common';
 
 import { type Effort, thinkingLevels } from './own-key/effort';
 import { driverPlatformKey, envPlatformKey, PanelKeys } from './platform-key';
+import type { DocumentFile } from './question-files';
 import { fetchTransport, HttpTransport, isOwnKeyProvider, MODEL_ID, OwnKeyClient, OwnKeyError, OwnKeyErrorCode, OwnKeyProvider, PROVIDER_INFO } from './own-key/providers';
 import { tmsg } from '../i18n/msg';
 
@@ -104,6 +105,8 @@ export interface AiDocumentQuestionInput {
   question: string;
   mimeType: string;
   bytes: Buffer;
+  /** Aynı soruya eklenen öteki dosyalar (sırayla). */
+  more?: DocumentFile[];
   maxOutputTokens: number;
   effort: Effort;
 }

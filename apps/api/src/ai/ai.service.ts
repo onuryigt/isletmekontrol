@@ -939,7 +939,7 @@ export class AiService {
   }
 
   /** Arka planda yanıtlanacak soruyu hemen konuşmaya yazar; konuşma yoksa açar. */
-  async writeQuestion(tx: Tx, access: Access, dto: AskDto, toolKey: string | null, file?: { name: string; type: string }) {
+  async writeQuestion(tx: Tx, access: Access, dto: AskDto, toolKey: string | null, file?: { name: string; type: string; count: number }) {
     const now = this.now();
     await this.purgeOld(tx, now);
     const conv = dto.conversationId
@@ -949,7 +949,7 @@ export class AiService {
         });
     const at = dto.conversationId ? after(conv.lastMessageAt, now) : now;
     const question = await tx.aiMessage.create({
-      data: { accountId: access.accountId, conversationId: conv.id, role: 'USER', content: dto.text, data: { scope: conversationScope(access), ...(await this.editedFrom(tx, conv.id, dto)), ...(file ? { fileType: file.type } : {}) }, attachmentName: file?.name ?? dto.attachment?.name ?? null, createdAt: at },
+      data: { accountId: access.accountId, conversationId: conv.id, role: 'USER', content: dto.text, data: { scope: conversationScope(access), ...(await this.editedFrom(tx, conv.id, dto)), ...(file ? { fileType: file.type, ...(file.count > 1 ? { fileCount: file.count } : {}) } : {}) }, attachmentName: file?.name ?? dto.attachment?.name ?? null, createdAt: at },
     });
     await tx.aiConversation.update({
       where: { id: conv.id },
@@ -1210,6 +1210,8 @@ export function messageView(m: StoredMessage, tries: ReturnType<typeof triesOf> 
     attachmentName: m.attachmentName,
     /** Fotoğraf ya da PDF ile sorulan sorunun dosya türü; metin belgesinde ve eski kayıtlarda null. */
     fileType: (m.data as { fileType?: string } | null)?.fileType ?? null,
+    /** Bir soruya birden çok dosya eklendiyse sayısı. */
+    ...((m.data as { fileCount?: number } | null)?.fileCount ? { fileCount: (m.data as { fileCount: number }).fileCount } : {}),
     /** Yanıt uzunluk sınırında kesildi. */
     truncated: (m.data as { truncated?: boolean } | null)?.truncated ?? false,
     /** Yanıtın sorusu; eski kayıtlarda ve kişinin sorusunda null. */

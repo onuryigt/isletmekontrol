@@ -107,6 +107,10 @@ export interface AiSettings {
 export interface AiFileQuestions {
   types: string[];
   maxBytes: number;
+  /** Bir soruya eklenebilen dosya sayısı; eski sunucularda alan yok ve bir dosya eklenir. */
+  maxFiles?: number;
+  /** PDF'lerin toplam boyutu; birden çok dosyada denetlenir. */
+  pdfTotalBytes?: number;
   pdfMaxPages: number;
   imageMaxPixels: number;
   imageMinSide: number;
@@ -189,6 +193,8 @@ export interface AiMessage {
   reports?: { key: string; label: string; path: string | null; ok: boolean; durationMs: number; /** Listenin bir kısmı okundu; toplam bilinmiyorsa null. */ partial?: { rows: number; of: number | null } }[] | null;
   /** Fotoğraf ya da PDF ile sorulduysa dosya türü. */
   fileType?: string | null;
+  /** Birden çok dosyayla sorulduysa sayısı. */
+  fileCount?: number;
   /** Yanıt uzunluk sınırında kesildi. */
   truncated?: boolean | null;
 }

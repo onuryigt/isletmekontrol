@@ -14,6 +14,7 @@
  * Taşıyıcı (`HttpTransport`) testlerde sahtesiyle değiştirilir.
  */
 import type { AiCompletion, AiCompletionInput, AiDocumentAnswer, AiDocumentQuestionInput, AiDocumentRead, AiDocumentReadInput, AiModel, AiProvider } from '../provider';
+import { questionFiles } from '../question-files';
 import { thinkingFor, thinkingLevels } from './effort';
 import { tmsg } from '../../i18n/msg';
 
@@ -334,9 +335,8 @@ function calls(provider: OwnKeyProvider, key: string): Call {
         return { text, input: num(r.usage?.input_tokens), output: num(r.usage?.output_tokens) };
       };
       const asked = (input: AiDocumentQuestionInput) => {
-        const source = { type: 'base64', media_type: input.mimeType, data: input.bytes.toString('base64') };
-        const block = isPdf(input.mimeType) ? { type: 'document', source } : { type: 'image', source };
-        return { model: input.model, system: input.system, messages: [{ role: 'user', content: [block, { type: 'text', text: input.question }] }] };
+        const blocks = questionFiles(input).map((f) => ({ type: isPdf(f.mimeType) ? 'document' : 'image', source: { type: 'base64', media_type: f.mimeType, data: f.bytes.toString('base64') } }));
+        return { model: input.model, system: input.system, messages: [{ role: 'user', content: [...blocks, { type: 'text', text: input.question }] }] };
       };
       return {
         question: (input) => ({
@@ -389,9 +389,9 @@ function calls(provider: OwnKeyProvider, key: string): Call {
               {
                 role: 'user',
                 content: [
-                  isPdf(input.mimeType)
-                    ? { type: 'input_file', filename: 'belge.pdf', file_data: dataUrl(input.mimeType, input.bytes) }
-                    : { type: 'input_image', image_url: dataUrl(input.mimeType, input.bytes) },
+                  ...questionFiles(input).map((f) => (isPdf(f.mimeType)
+                    ? { type: 'input_file', filename: 'belge.pdf', file_data: dataUrl(f.mimeType, f.bytes) }
+                    : { type: 'input_image', image_url: dataUrl(f.mimeType, f.bytes) })),
                   { type: 'input_text', text: input.question },
                 ],
               },
@@ -459,7 +459,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
             max_tokens: cap('xai', input),
             messages: [
               { role: 'system', content: input.system },
-              { role: 'user', content: [{ type: 'image_url', image_url: { url: dataUrl(input.mimeType, input.bytes) } }, { type: 'text', text: input.question }] },
+              { role: 'user', content: [...questionFiles(input).map((f) => ({ type: 'image_url', image_url: { url: dataUrl(f.mimeType, f.bytes) } })), { type: 'text', text: input.question }] },
             ],
             ...thinkingBody('xai', input),
           },
@@ -523,7 +523,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           timeoutMs: COMPLETION_TIMEOUT,
           body: {
             systemInstruction: { parts: [{ text: input.system }] },
-            contents: [{ role: 'user', parts: [{ inlineData: { mimeType: input.mimeType, data: input.bytes.toString('base64') } }, { text: input.question }] }],
+            contents: [{ role: 'user', parts: [...questionFiles(input).map((f) => ({ inlineData: { mimeType: f.mimeType, data: f.bytes.toString('base64') } })), { text: input.question }] }],
             generationConfig: { maxOutputTokens: cap('gemini', input), ...((thinkingBody('gemini', input).generationConfig as object | undefined) ?? {}) },
           },
         }),
@@ -651,7 +651,7 @@ export class OwnKeyClient implements AiProvider {
   }
 
   async askDocument(input: AiDocumentQuestionInput): Promise<AiDocumentAnswer> {
-    this.assertReadable(input.mimeType);
+    for (const f of questionFiles(input)) this.assertReadable(f.mimeType);
     const json = await this.sendFile(this.call.question({ ...input, model: this.model }));
     const out = this.call.parseCompletion(json);
     if (!out.text) throw new OwnKeyError('EMPTY_RESPONSE');
@@ -659,7 +659,7 @@ export class OwnKeyClient implements AiProvider {
   }
 
   async countDocument(input: AiDocumentQuestionInput): Promise<number | null> {
-    this.assertReadable(input.mimeType);
+    for (const f of questionFiles(input)) this.assertReadable(f.mimeType);
     if (!this.call.count) return null;
     const inputUnits = asRecord(await this.sendFile(this.call.count({ ...input, model: this.model }))).input_tokens;
     // Sayı gelmediyse bütçe denetlenmiş sayılmaz.

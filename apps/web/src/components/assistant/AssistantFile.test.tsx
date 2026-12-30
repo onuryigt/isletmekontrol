@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { AiMessage, AiOverview, AiRun } from '../../lib/ai';
 import { ACCOUNT_ID, ownerAccess, reply, signedInRoutes, type FakeRequest, type Route } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
+import { questionFileNames } from './AssistantFile';
 
 const CHAT = 'cccccccc-0000-4000-8000-000000000001';
 const balance = { period: '2026-12', balance: 98, monthly: { granted: 100, used: 2, remaining: 98 }, extra: 0, low: false, exhausted: false };
@@ -247,5 +248,55 @@ describe('Asistana dosyayla soru', () => {
     await type(panel, 'Toplam ne?');
     await userEvent.click(await panel.findByRole('button', { name: 'Onayla ve gönder' }));
     expect(await panel.findByText('Yanıt uzunluk sınırında kesildi.')).toBeVisible();
+  });
+
+  it('üç dosya tek soruda gider: eklenir, biri kaldırılır, tutar hepsi için sorulur', async () => {
+    const { api, panel } = await open({}, { fileQuestions: { ...overview.fileQuestions!, maxFiles: 3, pdfTotalBytes: 1500 } });
+    const pick = (...files: File[]) => fireEvent.change(panel.getByTestId('ai-file'), { target: { files } });
+    const png = new File(['de'], 'masa.png', { type: 'image/png' });
+    const pdf = new File(['%PDF-1.4 /Type /Page '], 'kira.pdf', { type: 'application/pdf' });
+    pick(photo, png);
+    const card = within(await panel.findByRole('group', { name: 'Dosyayla soru' }));
+    expect(card.getByText('1. fis.jpg')).toBeVisible();
+    expect(card.getByText('2. masa.png')).toBeVisible();
+    // Fatura taslağı tek dosyadan çıkar.
+    expect(card.queryByRole('button', { name: 'Fatura taslağı çıkar' })).toBeNull();
+    pick(pdf, photo);
+    expect(await panel.findByText('Bir soruya en çok 3 dosya eklenir.')).toBeVisible();
+    pick(pdf);
+    expect(await card.findByText('3. kira.pdf')).toBeVisible();
+    expect(panel.queryByText('Bir soruya en çok 3 dosya eklenir.')).toBeNull();
+    expect(card.queryByRole('button', { name: /Dosya ekle/ })).toBeNull();
+    await type(panel, 'Karşılaştır');
+    await card.findByText('Bu soru en çok 73 kredi harcar.');
+    expect(api.find('POST', '/ai/runs/file/quote')[0].body).toMatchObject({ files: [{ mimeType: 'image/jpeg', size: 3 }, { mimeType: 'image/png', size: 2 }, { mimeType: 'application/pdf', size: 21, pages: 1 }] });
+    // Dosya kaldırılınca eski tutar düşer.
+    await userEvent.click(card.getByRole('button', { name: 'masa.png dosyasını kaldır' }));
+    expect(card.queryByText('Bu soru en çok 73 kredi harcar.')).toBeNull();
+    await userEvent.click(card.getByRole('button', { name: 'Tutarı göster' }));
+    await userEvent.click(await card.findByRole('button', { name: 'Onayla ve gönder' }));
+    await waitFor(() => expect(api.find('POST', '/ai/runs/file')).toHaveLength(1));
+    const form = api.find('POST', '/ai/runs/file')[0].body as FormData;
+    expect((form.getAll('file') as File[]).map((f) => f.name)).toEqual(['fis.jpg', 'kira.pdf']);
+    expect(form.get('fileName')).toBe('fis.jpg, kira.pdf');
+  });
+
+  it('metin belgesi fotoğrafla karışmaz; eski sunucuda tek dosya eklenir', async () => {
+    const { panel } = await open();
+    const pick = (...files: File[]) => fireEvent.change(panel.getByTestId('ai-file'), { target: { files } });
+    pick(photo, new File(['a'], 'not.txt', { type: 'text/plain' }));
+    expect(await panel.findByText(/başka tür belgeyle aynı soruya eklenmez/)).toBeVisible();
+    pick(photo, photo);
+    expect(await panel.findByText('Bir soruya en çok 1 dosya eklenir.')).toBeVisible();
+    pick(photo);
+    const card = within(await panel.findByRole('group', { name: 'Dosyayla soru' }));
+    expect(card.queryByRole('button', { name: /Dosya ekle/ })).toBeNull();
+    expect(panel.getByRole('button', { name: 'Belge ekle' })).toBeDisabled();
+  });
+
+  it('uzun dosya adları sohbette 120 karaktere sığar, uzantı görünür kalır', () => {
+    const names = questionFileNames(['a'.repeat(90) + '.jpg', 'b.pdf', 'c'.repeat(90) + '.png']);
+    expect(names.length).toBeLessThanOrEqual(120);
+    expect(names).toMatch(/^a+….*\.jpg, b\.pdf, c+….*\.png$/);
   });
 });

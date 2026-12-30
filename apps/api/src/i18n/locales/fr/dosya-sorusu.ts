@@ -14,5 +14,7 @@ const dict: Record<string, string> = {
   "Dosya okunamadı. Bozuk ya da şifreli olabilir; başka bir dosya deneyin.": "Le fichier n’a pas pu être lu. Il est peut-être endommagé ou chiffré ; essayez un autre fichier.",
   "PDF belge": "Document PDF",
   "Bu soru en çok {azami} kredi harcayabilir; onaylanan tutar yetmiyor. Yeni tutarı onaylayın. Kredi düşülmedi.": "Cette question peut utiliser jusqu'à {azami} crédits ; le montant approuvé ne suffit pas. Approuvez le nouveau montant. Aucun crédit n'a été déduit.",
+  "PDF dosyalarının toplamı en çok {max} MB olabilir.": "Les fichiers PDF peuvent peser au maximum {max} Mo au total.",
+  "{n} dosya": "Fichiers : {n}",
 };
 export default dict;

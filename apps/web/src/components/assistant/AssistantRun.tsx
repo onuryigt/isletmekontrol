@@ -47,7 +47,7 @@ export function RunProgress({ run }: { run: AiRun }) {
 /** Dosyalı soruda dosya yeniden seçilip yeni tutar onaylanınca denenebilir. */
 const FILE_RETRY = /^AI_(ATTACHMENT_REQUIRED|PRICE_CHANGED)$/;
 
-export function RunFailed({ run, disabled, file, onRetry, onFresh }: { run: AiRun; disabled: boolean; /** Dosyayla sorulduysa dosyanın hâlâ elde olup olmadığı. */ file?: 'kept' | 'missing'; onRetry?(): void; onFresh(): void }) {
+export function RunFailed({ run, disabled, file, fileCount = 1, onRetry, onFresh }: { run: AiRun; disabled: boolean; /** Dosyayla sorulduysa dosyanın hâlâ elde olup olmadığı. */ file?: 'kept' | 'missing'; /** Soruya eklenen dosya sayısı. */ fileCount?: number; onRetry?(): void; onFresh(): void }) {
   const code = run.errorCode ?? '';
   const retry = NO_RETRY.test(code) && !(file && FILE_RETRY.test(code)) ? undefined : onRetry;
   const [detail, setDetail] = useState(false);
@@ -56,7 +56,7 @@ export function RunFailed({ run, disabled, file, onRetry, onFresh }: { run: AiRu
   return (
     <Alert severity="error" sx={{ '& .MuiAlert-message': { minWidth: 0, overflowWrap: 'anywhere' } }}>
       <Typography variant="body2">{run.error ?? translate('Yanıt hazırlanamadı.')}</Typography>
-      {retry && <Button color="inherit" startIcon={<ReplayIcon />} sx={{ minHeight: 44 }} disabled={disabled} onClick={() => retry()}>{file === 'missing' ? translate('Dosyayı seçip yeniden dene') : translate('Yeniden dene')}</Button>}
+      {retry && <Button color="inherit" startIcon={<ReplayIcon />} sx={{ minHeight: 44 }} disabled={disabled} onClick={() => retry()}>{file === 'missing' ? (fileCount > 1 ? translate('Aynı {n} dosyayı seçip yeniden dene', { n: fileCount }) : translate('Dosyayı seçip yeniden dene')) : translate('Yeniden dene')}</Button>}
       {tooLong && <Button color="inherit" sx={{ minHeight: 44 }} disabled={disabled} onClick={onFresh}>{translate('Yeni konuşma aç')}</Button>}
       <Button color="inherit" sx={{ minHeight: 44 }} aria-expanded={detail} aria-controls={detail ? detailId : undefined} onClick={() => setDetail(!detail)}>{translate('Teknik ayrıntı')}</Button>
       {/* Sağlayıcının ham iletisi burada da gösterilmez: anahtar ya da soru metni taşıyabilir. */}

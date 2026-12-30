@@ -17,9 +17,12 @@ import {
   MaxLength,
   Min,
   ValidateNested,
+  ArrayMinSize,
+  ValidateIf,
 } from 'class-validator';
 
 import { CONNECTION_CATEGORIES, GRANTABLE_READ_TOOLS } from './connection-scope';
+import { MAX_FILES } from './file-question';
 import { ConversationTopic, TOPICS } from './topics';
 import { GRANTABLE_WRITE_TOOLS } from './write-tools';
 
@@ -86,13 +89,21 @@ export class RetryRunDto {
 }
 
 /** Dosyaya sorunun en yüksek tutarı: dosyanın kendisi gelmez. */
+export class QuotedFileDto {
+  @IsString() @Length(1, 100) mimeType!: string;
+  @IsInt() @Min(1) @Max(2_147_483_647) size!: number;
+  @IsOptional() @IsInt() @Min(1) @Max(10_000) pages?: number;
+}
+
 export class QuoteFileDto {
   /** Uzunluk ve karakter denetimi `normalizeQuestion` içinde (satır sonları tekleştikten sonra). */
   @IsString() @MaxLength(20_000, { message: 'Soru 1 ile 8000 karakter arasında olmalı.' }) text!: string;
-  @IsString() @Length(1, 100) mimeType!: string;
-  @IsInt() @Min(1) @Max(2_147_483_647) size!: number;
+  @ValidateIf((o: QuoteFileDto) => !o.files) @IsString() @Length(1, 100) mimeType?: string;
+  @ValidateIf((o: QuoteFileDto) => !o.files) @IsInt() @Min(1) @Max(2_147_483_647) size?: number;
   /** PDF'in sayfa sayısı; verilmezse izin verilen en çok sayfa sayılır. */
   @IsOptional() @IsInt() @Min(1) @Max(10_000) pages?: number;
+  /** Birden çok dosya; verilirse yukarıdaki üç alanın yerine geçer. */
+  @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MAX_FILES) @ValidateNested({ each: true }) @Type(() => QuotedFileDto) files?: QuotedFileDto[];
   @IsOptional() @IsUUID() conversationId?: string;
   @IsOptional() @IsString() @MaxLength(60) @Storable() model?: string;
   @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high';

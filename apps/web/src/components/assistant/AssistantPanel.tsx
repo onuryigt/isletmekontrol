@@ -868,8 +868,8 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     setEditingId(asked.id);
     setAttachError(null);
     // Belge sunucuda saklanmaz; bu ekranda duruyorsa soruyla birlikte geri gelir.
-    const file = asked.fileType && limits ? fileQuestion.kept(asked.id) : null;
-    if (file) setAttachError(fileQuestion.pick(file));
+    const files = asked.fileType && limits ? fileQuestion.kept(asked.id) : null;
+    if (files) setAttachError(fileQuestion.pick(files));
     else if (canDoc && sentAttachment.current?.questionId === asked.id) setDocs(sentAttachment.current.docs);
     inputRef.current?.focus();
   };
@@ -919,9 +919,9 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     }
   };
   const onRetryFile = (e: ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
+    const files = [...(e.target.files ?? [])];
     e.target.value = '';
-    if (f && retryFileOf.current && !disabled) setAttachError(fileQuestion.pick(f, retryFileOf.current));
+    if (files.length && retryFileOf.current && !disabled) setAttachError(fileQuestion.pick(files, retryFileOf.current));
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -950,14 +950,19 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     e.target.value = '';
     const f = files[0];
     if (!f || disabled) return;
-    const single = files.find((x) => questionFileType(x, limits) || (canInvoice && isInvoiceFile(x)));
+    const asking = files.filter((x) => questionFileType(x, limits)).length;
+    if (asking < files.length ? asking || fileQuestion.picked : docs.length) {
+      setAttachError(translate('Fotoğraf ve PDF, başka tür belgeyle aynı soruya eklenmez. Önce öteki belgeleri kaldırın.'));
+      return;
+    }
+    const single = asking ? undefined : files.find((x) => canInvoice && isInvoiceFile(x));
     if (single && (files.length > 1 || docs.length)) {
       setAttachError(translate('{ad} tek başına eklenir. Önce öteki belgeleri kaldırın.', { ad: single.name }));
       return;
     }
     // Sağlayıcı okuyabiliyorsa dosyayla soru sorulur; fatura taslağı karttaki düğmededir.
-    if (questionFileType(f, limits)) {
-      setAttachError(fileQuestion.pick(f));
+    if (asking) {
+      setAttachError(fileQuestion.add(files));
       return;
     }
     // Fotoğraf ve PDF metin olarak okunmaz: fatura taslağı yoluna gider.
@@ -1132,7 +1137,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
             )}
             {preparing ? <RunProgress run={run!} /> : sending && <Typography variant="body2" role="status">{translate('Hazırlanıyor…')}</Typography>}
             {failed && !sending && (
-              <RunFailed run={failed} disabled={disabled || !!fileQuestion.picked} file={failedFile} onFresh={() => selectConversation(null)}
+              <RunFailed run={failed} disabled={disabled || !!fileQuestion.picked} file={failedFile} fileCount={failedQuestion?.fileCount} onFresh={() => selectConversation(null)}
                 onRetry={supportView ? undefined : failedFile ? () => retryFile(failed, failedQuestion!) : retryOf(failed.id, failedQuestion)} />
             )}
             {!preparing && <ChatUsage messages={messages} disabled={busy} onFresh={() => selectConversation(null)} />}
@@ -1273,7 +1278,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                 </Button>
               </Stack>
             )}
-            <FileQuestionCard q={fileQuestion} disabled={disabled}
+            <FileQuestionCard q={fileQuestion} disabled={disabled} onAdd={() => fileRef.current?.click()}
               onInvoice={canInvoice ? (f) => { if (editing) stopEditing(); fileQuestion.clear(); invoiceDraft.reset(); setInvoiceFile(f); } : undefined} />
             {docs.length > 0 && (
               <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" sx={{ mb: 1 }}>
@@ -1324,7 +1329,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                     <InputAdornment position="end">
                       <Tooltip title={canDoc ? (canInvoice ? translate('Belge ekle (Excel, metin, CSV; fatura fotoğrafı ya da PDF)') : limits ? translate('Belge, fotoğraf ya da PDF ekle') : translate('Belge ekle (Excel, metin, CSV, HTML)')) : canInvoice ? translate('Fatura fotoğrafı ya da PDF\'inden taslak') : translate('Belge okuma için sağlayıcı gerekir')}>
                         <span>
-                          <IconButton aria-label={translate('Belge ekle')} onClick={() => fileRef.current?.click()} disabled={disabled || composingInvoice || (!!editing && !canDoc) || (!canDoc && !canInvoice) || docs.length >= ATTACHMENT_MAX_FILES || !!fileQuestion.picked}>
+                          <IconButton aria-label={translate('Belge ekle')} onClick={() => fileRef.current?.click()} disabled={disabled || composingInvoice || (!!editing && !canDoc) || (!canDoc && !canInvoice) || docs.length >= ATTACHMENT_MAX_FILES || (!!fileQuestion.picked && !fileQuestion.canAdd)}>
                             <AttachFileIcon fontSize="small" />
                           </IconButton>
                         </span>
@@ -1355,13 +1360,13 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
             <input
               ref={fileRef}
               type="file"
-              multiple={canDoc}
+              multiple={canDoc || fileQuestion.maxFiles > 1}
               hidden
               accept={[canDoc && ATTACHMENT_ACCEPT, limits?.types.join(','), canInvoice && INVOICE_FILE_ACCEPT, canInvoice && !canDoc && INVOICE_TEXT_ACCEPT].filter(Boolean).join(',')}
               onChange={onFile}
               data-testid="ai-file"
             />
-            {limits && <input ref={retryFileRef} type="file" hidden accept={limits.types.join(',')} onChange={onRetryFile} data-testid="ai-retry-file" />}
+            {limits && <input ref={retryFileRef} type="file" hidden multiple={(failedQuestion?.fileCount ?? 1) > 1} accept={limits.types.join(',')} onChange={onRetryFile} data-testid="ai-retry-file" />}
             <input ref={invoiceRef} type="file" hidden accept={`${INVOICE_FILE_ACCEPT},${INVOICE_TEXT_ACCEPT}`} onChange={onInvoiceFile} data-testid="ai-invoice-file" />
           </Box>
         </>

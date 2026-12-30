@@ -54,6 +54,33 @@ describe('dosyaya soru: en yüksek tutar', () => {
   });
 });
 
+describe('dosyaya soru: birden çok dosya', () => {
+  it('tutar dosyaların toplamıdır; her sağlayıcıya hepsi seçildiği sırayla gider', async () => {
+    const cases: [OwnKeyProvider, string, (b: any) => unknown[]][] = [
+      ['claude', 'claude-opus-5-5', (b) => b.messages[0].content.map((x: any) => x.source?.data ?? x.text)],
+      ['openai', 'gpt-5', (b) => b.input[0].content.map((x: any) => (x.file_data ?? x.image_url)?.split(',')[1] ?? x.text)],
+      ['xai', 'grok-4.6', (b) => b.messages[1].content.map((x: any) => x.image_url?.url.split(',')[1] ?? x.text)],
+      ['gemini', 'gemini-3.1-pro-preview', (b) => b.contents[0].parts.map((x: any) => x.inlineData?.data ?? x.text)],
+    ];
+    const image = { mimeType: 'image/jpeg', bytes: Buffer.from('ilk') };
+    for (const [provider, key, parts] of cases) {
+      const calls: HttpRequest[] = [];
+      const c = new OwnKeyClient(provider, 'k', key, async (r) => (calls.push(r), { status: 500, json: null }));
+      const second = { mimeType: provider === 'xai' ? 'image/jpeg' : 'application/pdf', bytes: Buffer.from('iki') };
+      const input = questionInput(key, 'Soru');
+      await expect(c.askDocument({ ...input, ...image, more: [second] })).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
+      expect(parts(calls[0]!.body)).toEqual([image.bytes.toString('base64'), second.bytes.toString('base64'), 'Soru']);
+      const price = (f: Parameters<typeof maxPrice>[3]) => maxPrice(provider, { creditMultiplier: 1 }, input, f).inputMax;
+      expect(price([{ mimeType: 'image/jpeg' }, { mimeType: 'application/pdf', pages: 2 }]) - price({ mimeType: 'image/jpeg' })).toBe(16_000);
+    }
+    // PDF okumayan sağlayıcıya ikinci dosya olarak da PDF gitmez.
+    const calls: HttpRequest[] = [];
+    const xai = new OwnKeyClient('xai', 'k', 'grok-4.6', async (r) => (calls.push(r), { status: 500, json: null }));
+    await expect(xai.askDocument({ ...questionInput('grok-4.6', 'Soru'), ...image, more: [{ mimeType: 'application/pdf', bytes: Buffer.from('%PDF') }] })).rejects.toMatchObject({ code: 'UNSUPPORTED_DOCUMENT' });
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe('dosyaya soru: metin', () => {
   it('satır sonları tekleşir; boş, uzun ve geçersiz karakterli metin reddedilir', async () => {
     expect(normalizeQuestion(' a\r\nb\rc\n ')).toBe('a\nb\nc');
