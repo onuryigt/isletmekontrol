@@ -730,6 +730,7 @@ interface PriceList {
 /** GET /pos/menu/terminal (ETag'li satış paketi). */
 export interface SalePackage {
   currencyRates?: { code: string; rate: number }[];
+  centerCurrencies?: { terminal: string[]; areas: { areaId: string; codes: string[] }[] };
   areaPrices?: (PriceList & { areaIds: string[] })[];
   typePrices?: (PriceList & { orderTypes: string[] })[];
   version: string;

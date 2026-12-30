@@ -205,6 +205,9 @@ function opsServer(
     }
     const find = () => next.lines.findIndex((l) => l.id === b.lineId);
     switch (b.type) {
+      case 'SET_STAGE':
+        next.payingAt = b.stage === 'PAYING' ? new Date().toISOString() : null;
+        break;
       case 'REMOVE_LINE': {
         const l = next.lines[find()];
         next.lines = next.lines.filter((x) => x.id !== b.lineId);
@@ -424,6 +427,27 @@ async function openTable1(api: ReturnType<typeof fakeApi>) {
 }
 
 describe('adisyon işlemleri (POS-4)', () => {
+  it.each([
+    { areaId: 'a1', codes: ['USD'], euro: true, dollar: false },
+    { areaId: 'a1', codes: [], euro: true, dollar: true },
+    { areaId: 'a2', codes: [], euro: false, dollar: true },
+  ])('dövizde masa bölümü önceliği $areaId $codes', async ({ areaId, codes, euro, dollar }) => {
+    const srv = opsServer();
+    srv.routes['GET /pos/drawers/status'] = { open: true };
+    const api = renderPos({ ...srv.routes, 'GET /pos/menu/terminal': {
+      ...pkg, currencyRates: [{ code: 'EUR', rate: 40 }, { code: 'USD', rate: 35 }],
+      paymentMethods: pkg.paymentMethods.map(method => ({ ...method, showChangeCalculator: true, fastPayment: true })),
+      centerCurrencies: { terminal: ['EUR'], areas: [{ areaId, codes }] },
+    } });
+    await openTable1(api);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled());
+    await userEvent.click(await screen.findByRole('button', { name: 'Nakit ile öde' }));
+    const cash = within(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' }));
+    expect(!!cash.queryByRole('button', { name: 'EUR' })).toBe(euro);
+    expect(!!cash.queryByRole('button', { name: 'USD' })).toBe(dollar);
+    expect(srv.cmds.filter(c => c.body.type === 'PAY')).toHaveLength(0);
+  });
+
   it('açık masalar şeridinden diğer adisyona geçerken güncel fişi yükler', async () => {
     const srv = opsServer({});
     const api = renderPos({ ...srv.routes, 'GET /pos/tickets': () => Object.values(srv.tickets) });

@@ -480,6 +480,20 @@ describe('ödeme ekranı (POS-5)', () => {
     expect(cash.queryByRole('checkbox', { name: /Üstü kalsın/ })).toBeNull();
   });
 
+  it('masasız satışta merkezin kapalı dövizini gizler, diğerini gösterir', async () => {
+    const srv = payServer();
+    renderPos({ ...srv.routes, 'GET /pos/menu/terminal': {
+      ...pkg, currencyRates: [{ code: 'EUR', rate: 40 }, { code: 'USD', rate: 35 }],
+      centerCurrencies: { terminal: ['EUR'], areas: [{ areaId: 'a1', codes: ['USD'] }] },
+    } });
+    await addItems(srv, ['Tost']);
+    await userEvent.click(screen.getByRole('button', { name: 'Nakit ile öde' }));
+    const cash = within(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' }));
+    expect(cash.queryByRole('button', { name: 'EUR' })).toBeNull();
+    expect(cash.getByRole('button', { name: 'USD' })).toBeEnabled();
+    expect(srv.pays()).toHaveLength(0);
+  });
+
   it('dövizle kısmi ödeme yalnız ekrandaki kur ve döviz tutarıyla gider', async () => {
     const srv = payServer();
     renderPos({ ...srv.routes, 'GET /pos/menu/terminal': { ...pkg, currencyRates: [{ code: 'EUR', rate: 40 }] } });
