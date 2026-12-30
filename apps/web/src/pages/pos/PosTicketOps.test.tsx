@@ -554,6 +554,23 @@ describe('adisyon işlemleri (POS-4)', () => {
     expect(within(dlg).getByLabelText(/Açıklama \(zorunlu\)/)).toBeInTheDocument();
   });
 
+  it('kalemden etiket basmak adisyonu değiştirmez ve fiyatı sunucuya bırakır', async () => {
+    const srv = opsServer({ ops: baseOps() });
+    const api = renderPos({ ...srv.routes,
+      'GET /pos/print/status': { labelPrinterId: 'p' },
+      'POST /pos/print/labels': { jobs: [{ id: 'a', status: 'PENDING', duplicate: false }] },
+    });
+    await openTable1(api);
+    await openLineTools('Çay');
+    await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Etiket bas' }));
+    await screen.findByText('İş kuyruğa alındı.');
+    expect(api.find('POST', '/pos/print/labels').map(r => r.body)).toEqual([
+      { menuItemId: ITEM_CAY, copies: 1, clientRequestId: expect.any(String) },
+    ]);
+    expect(srv.cmds).toHaveLength(0);
+  });
+
   it('indirim penceresi: izinli oranlardan seçilir, önizleme indirim tutarını ve yeni tutarı gösterir; tutar sekmesi tuş takımıyla', async () => {
     const srv = opsServer({ ops: baseOps({ policy: { ...baseOps().policy, allowedDiscountRates: [10, 20] } }) });
     const api = renderPos(srv.routes);

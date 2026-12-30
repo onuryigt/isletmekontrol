@@ -3,6 +3,10 @@ import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
 const words: Record<string, [string, string, string, string, string, string]> = {
+  "Print labels": ["Etiketten afdrukken", "Печать этикеток", "Yorliqlarni chop etish", "Drukuj etykiety", "Tipărește etichete", "Štampaj etikete"],
+  "Labels use the current branch price.": ["Etiketten tonen de actuele vestigingsprijs.", "На этикетках указана текущая цена филиала.", "Yorliqda filialning joriy narxi ko‘rsatiladi.", "Etykiety zawierają aktualną cenę w lokalu.", "Etichetele afișează prețul curent al sucursalei.", "Etikete prikazuju trenutnu cenu u poslovnici."],
+  "Item no longer on menu.": ["Artikel niet meer op de kaart.", "Товара больше нет в меню.", "Mahsulot endi menyuda yo‘q.", "Produktu nie ma już w menu.", "Produsul nu mai este în meniu.", "Artikal više nije na meniju."],
+  "Select a label printer in Printers.": ["Kies een etikettenprinter bij Printers.", "Выберите принтер этикеток в разделе «Принтеры».", "Printerlar bo‘limida yorliq printerini tanlang.", "Wybierz drukarkę etykiet w sekcji Drukarki.", "Selectează o imprimantă de etichete în Imprimante.", "Izaberite štampač etiketa u odeljku Štampači."],
   "Pay with {method}": ["Betalen met {method}", "Оплата через {method}", "{method} bilan to‘lash", "Zapłać przez {method}", "Plată prin {method}", "Plaćanje preko {method}"],
   "Continue with updated amount": ["Verder met nieuw bedrag", "Продолжить с новой суммой", "Yangi summa bilan davom etish", "Kontynuuj z nową kwotą", "Continuă cu suma actualizată", "Nastavi sa novim iznosom"],
   "Partial payment": ["Deelbetaling", "Частичная оплата", "Qisman to‘lov", "Płatność częściowa", "Plată parțială", "Delimična uplata"],
