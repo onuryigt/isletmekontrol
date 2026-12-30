@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { addDays, localClock, zonedInstant } from '../src/common/clock';
 import { readZip } from '../src/pos-hub/zip';
+import { PrismaService } from '../src/db/prisma.service';
 import { DeliveryClock } from '../src/pos/delivery/dispatch';
 import { defaults } from '../src/pos/delivery/settings';
 import { PosEventsService, type PosEvent } from '../src/pos/events.service';
@@ -141,6 +142,31 @@ describe('POS-7 · telefon, paket, kurye hesabı ve şube sınırı', () => {
     await k.act(rejected, 'reject', { reason: 'Ürün tükendi' });
     expect(await row(rejected)).toMatchObject({ ticketStatus: 'CANCELLED', nextActions: [] });
     expect((await k.api.get(`${k.panel}/history/${paid}`).expect(200)).body.ticketStatus).toBe('PAID');
+  });
+
+  it('hesabı kasada kapanmış pakette tahsilat ve fiş hiç başlamaz', async () => {
+    const k = await deliveryKit(app, 'Kapanmış hesap şubesi');
+    const prisma = app.get(PrismaService);
+    for (const status of ['PAID', 'CANCELLED', 'MERGED'] as const) {
+      const id = (await k.post('/orders', k.order())).body.id as string;
+      await k.act(id, 'approve'); await k.act(id, 'prepared');
+      const { ticketId } = (await k.get()).body.orders.find((o: { id: string }) => o.id === id);
+      await prisma.run({ accountId: k.accountId }, (tx) => tx.posTicket.update({ where: { id: ticketId }, data: { status, closedAt: new Date() } }));
+      const collect = jest.spyOn(k.drivers.payment, 'collect'), issue = jest.spyOn(k.drivers.fiscal, 'issue');
+      expect((await k.act(id, 'deliver', {}, 409)).body.code).toBe('TICKET_CLOSED');
+      // Sayı karşılaştırılır: çağrı kaydı veritabanı bağlantısını taşır, yazdırılamaz.
+      expect([collect.mock.calls.length, issue.mock.calls.length]).toEqual([0, 0]);
+      collect.mockRestore(); issue.mockRestore();
+    }
+    // Bir kısmı kasada ödenmiş açık hesapta da kapıda tam tutar çekilmez.
+    const id = (await k.post('/orders', k.order())).body.id as string;
+    await k.act(id, 'approve'); await k.act(id, 'prepared');
+    const { ticketId } = (await k.get()).body.orders.find((o: { id: string }) => o.id === id);
+    await prisma.run({ accountId: k.accountId }, (tx) => tx.posTicketPayment.create({ data: { accountId: k.accountId, ticketId, kind: 'CASH', name: 'Nakit', amount: 4000, status: 'SUCCESS', tendered: 4000, takenByMembershipId: k.membershipId, takenByName: 'Deneme Müdürü', settledAt: new Date() } }));
+    const collect = jest.spyOn(k.drivers.payment, 'collect');
+    expect((await k.act(id, 'deliver', {}, 409)).body.code).toBe('TICKET_UNBALANCED');
+    expect(collect.mock.calls.length).toBe(0);
+    collect.mockRestore();
   });
 
   it('kapıda kart doğrulanmazsa teslim açık kalır ve yeniden denenebilir', async () => {

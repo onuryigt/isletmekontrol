@@ -320,14 +320,19 @@ export async function finishTotals(env: TotalsEnv, total: number, closeAt?: Date
   return { paid: s.paid, pending: s.pending, closed };
 }
 
+/** Kapıda hesabın tamamı bir kez alınır; kasada kısmen ödenmişse ya da tutar tutmuyorsa alınmaz. */
+export function assertDeliveryAmount(t: PayEnv['t'], amount: number) {
+  if (livePayments(t).length || amount !== priceOf(t).total || amount !== t.total) {
+    throw conflict('TICKET_UNBALANCED', tmsg('Paket tahsilatı adisyonla uyuşmuyor.'));
+  }
+}
+
 /** Paket sürücüsünün doğruladığı tahsilat. Kapıdaki kartı kasada yeniden çekmeyiz. */
 export async function recordDeliveryPayment(env: TotalsEnv & { role: TerminalRole }, channel: string, amount: number) {
   requireTakePayment(env);
   const { tx, ctx, t, now } = env;
   if (channel !== 'ONLINE' && channel !== 'CARD' && channel !== 'CASH') throw bad('POS_PAYMENT_METHOD_INVALID', tmsg('Paket ödeme türü geçersiz.'));
-  if (livePayments(t).length || amount !== priceOf(t).total || amount !== t.total) {
-    throw conflict('TICKET_UNBALANCED', tmsg('Paket tahsilatı adisyonla uyuşmuyor.'));
-  }
+  assertDeliveryAmount(t, amount);
   const name = { ONLINE: 'Çevrimiçi ödendi', CARD: 'Teslimde kart', CASH: 'Teslimde nakit' }[channel];
   const payment = await tx.posTicketPayment.create({
     data: {
