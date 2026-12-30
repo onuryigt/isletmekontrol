@@ -24,17 +24,17 @@ O=[('Banka kart cihazı','Bankayla ya da cihaz üreticisiyle anlaşma, deneme ci
 ('Gizlilik kararı','İşletme sahibi, ekibin asistanla yazışmasını okuyabilsin mi?','asistan-46'),
 ('Rakip hesabında bakma','Kardo\'nun Genel Merkez paneli ile Simpra\'nın mutfak, stok, denetim ve dış rapor ekranları açık kaynaktan görülemiyor. Bakmak için açık hesap gerekir; görülmeden durum değişmez.','isletme-9 isletme-124 isletme-153 isletme-178 satis-ui-ux-1 simpra-satis-86 asistan-66 asistan-70 asistan-75 kurulum-rapor-85 kurulum-rapor-86 kurulum-rapor-87 kurulum-rapor-88 simpra-urun-stok-120 simpra-rapor-personel-15 simpra-rapor-personel-16 simpra-rapor-personel-29 simpra-rapor-personel-72 bildirim-mobil-26')]
 N=[('Kanun engelliyor','30 Ocak 2026 yönetmeliğiyle lokantada servis ve kuver ücreti alınamıyor.','simpra-satis-5 simpra-satis-26 simpra-rapor-personel-53'),
-('İzi silen işlem','Kapalı fişi iz bırakmadan silmek ve PIN\'i açıkça göstermek güvenliği düşürür.','simpra-satis-42 isletme-63'),
+('İzi silen işlem','Kapalı fişi iz bırakmadan silmek ve PIN\'i açıkça göstermek güvenliği düşürür.','isletme-63'),
 ('Sağlık bilgisi','Kan grubu ve engel durumu bilerek tutulmuyor.','bildirim-mobil-90 bildirim-mobil-46'),
 ('Rakibe özgü yapı','Eski ana sayfa, ayrı merkez paneli, iki ayrı üründen biri, kontör düzeni. İşletmeye bir şey kazandırmıyor.','kurulum-rapor-28 kurulum-rapor-89 simpra-urun-stok-48 asistan-62'),
 ('Oturum süresi','Boşta 1 saat, en çok 12 saat; 12 saati Onur seçti. Süre dolunca parola istenir, yazılan form kaybolmaz.','bildirim-mobil-51'),
 ('Çok dar kullanım','Hazır basılı fatura kâğıdı ve havalimanı biniş kartı. İsteyen müşteri çıkarsa yapılır.','simpra-satis-92 simpra-kasa-8')]
-Y=[('Test edildi, yayın sırasında','','bildirim-mobil-45 bildirim-mobil-95 simpra-urun-stok-13 simpra-urun-stok-14'),
+Y=[('Test edildi, yayın sırasında','','bildirim-mobil-45 bildirim-mobil-95 '),
 ('Yazılıyor','','simpra-satis-100 kurulum-rapor-64'),
 ('Satış ekranı ve menü','',' simpra-satis-74 simpra-satis-77 simpra-urun-stok-3 simpra-urun-stok-27 simpra-urun-stok-36 simpra-urun-stok-39 simpra-urun-stok-57'),
 ('Asistan','','asistan-22 asistan-41 asistan-51 asistan-56 asistan-60 '),
 ('Uygulama ve müşteri','','bildirim-mobil-63 bildirim-mobil-65 bildirim-mobil-81 bildirim-mobil-83 kurulum-rapor-90 simpra-musteri-baglanti-71'),
-('Kurulum, dil, hesap','','kurulum-rapor-8 simpra-musteri-baglanti-62 simpra-musteri-baglanti-64 bildirim-mobil-42 bildirim-mobil-55 simpra-ek-4 '),
+('Kurulum, dil, hesap','','kurulum-rapor-8 simpra-musteri-baglanti-62 simpra-musteri-baglanti-64 bildirim-mobil-55 simpra-ek-4 '),
 ('Dış geliştirici','','simpra-musteri-baglanti-42 simpra-musteri-baglanti-58')]
 hep=[i for L in(O,N,Y) for g in L for i in g[2].split()]
 iki={i for i in hep if hep.count(i)>1}; print('açık',len(ac),'listesiz',sorted(set(ac)-set(hep)),'fazla',sorted(set(hep)-set(ac)),'iki kez',iki)
