@@ -2,11 +2,12 @@
 import { LoyaltySalesService } from './loyalty-sales.service';
 import { LoyaltyController } from './loyalty.controller';
 import { LoyaltyService } from './loyalty.service';
+import { MemberActivityService } from './member-activity.service';
 import { MemberReportService } from './member-report.service';
 import { BranchProgramService } from './branch-program.service';
 
 export const LOYALTY_CONTROLLERS = [LoyaltyController];
-export const LOYALTY_PROVIDERS = [LoyaltyService, LoyaltySalesService, MemberReportService, BranchProgramService];
+export const LOYALTY_PROVIDERS = [LoyaltyService, LoyaltySalesService, MemberReportService, MemberActivityService, BranchProgramService];
 
 // k-mobil: müşteri uygulaması (telefona kurulan web uygulaması) ve panel yönetimi.
 import { MobileAdminController, MobileAppController, MobileFilesController } from '../mobile-app/mobile-app.controller';

@@ -216,7 +216,7 @@ export class LoyaltyService {
           currency: currencyOf.get(id),
         };
       });
-      return { items: items.map((i) => ({ ...i, ownProgram: owns.get(i.branchId) ?? null })), businesses, smsEnabled: this.sms.enabled, memberReport: true, tiers: true, branchPrograms: true };
+      return { items: items.map((i) => ({ ...i, ownProgram: owns.get(i.branchId) ?? null })), businesses, smsEnabled: this.sms.enabled, memberReport: true, memberActivity: true, tiers: true, branchPrograms: true };
     });
   }
 

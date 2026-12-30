@@ -111,6 +111,60 @@ describe('sadakat hareketleri', () => {
   }, 20000);
 });
 
+describe('paket ve kart hareketleri', () => {
+  const line = (over: object) => ({ id: 'x', type: 'PACKAGE_SALE', at: '2026-12-20T10:00:00Z', memberId: ID, memberName: 'Ayşe Üye', name: '3 kahve paketi', product: null, quantity: 3, amount: 12000, balanceAfter: null, ticketId: 'f1', ticketNumber: 12, branchId: BRANCH_ID, branchName: 'Kadıköy', byName: 'Ali Kasiyer', note: null, reversed: false, ...over });
+  const activity = (over: object = {}) => ({
+    total: 60, from: '2026-12-01', to: '2026-12-31', cards: true,
+    items: [
+      line({ id: 'a', type: 'CARD_SPEND', name: '•••• 4321', quantity: null, amount: -2500, balanceAfter: 7500 }),
+      line({ id: 'b', type: 'PACKAGE_USE', product: 'Kahve', quantity: -2, amount: null, byName: null, reversed: true }),
+      line({ id: 'c' }),
+    ], ...over,
+  });
+  const on = { 'GET /loyalty/scope': scope({ memberActivity: true }), 'GET /loyalty/transactions': { total: 0, from: '2026-12-01', to: '2026-12-31', items: [] }, 'GET /loyalty/activity': activity() };
+
+  it('ikinci sekmede paket satışı, hak kullanımı ve kart harcaması görünür; türe göre süzülür, sayfalanır', async () => {
+    const user = userEvent.setup();
+    const { api } = open('/panel/sadakat/hareketler', on);
+    await user.click(await screen.findByRole('tab', { name: 'Paket ve hediye kartı' }));
+    const table = await screen.findByRole('table', { name: 'Paket ve hediye kartı hareketleri' });
+    const [, spend, use, sale] = within(table).getAllByRole('row');
+    expect(spend).toHaveTextContent('Harcama');
+    expect(spend).toHaveTextContent('•••• 4321');
+    expect(spend).toHaveTextContent('−' + fmtMoney(2500));
+    expect(use).toHaveTextContent('Paket kullanımı');
+    expect(use).toHaveTextContent('Kahve');
+    expect(use).toHaveTextContent('−2 hak');
+    expect(within(use).getByText('Geri alındı')).toBeVisible();
+    expect(sale).toHaveTextContent('+3 hak');
+    expect(sale).toHaveTextContent(fmtMoney(12000));
+    expect(screen.queryByRole('combobox', { name: 'Kaynak' })).toBeNull();
+    const last = () => api.find('GET', '/loyalty/activity').at(-1)!.query;
+    await user.click(screen.getByRole('button', { name: 'Sonraki' }));
+    await waitFor(() => expect(last().get('offset')).toBe('50'));
+    await user.click(screen.getByRole('combobox', { name: 'İşlem' }));
+    await user.click(await screen.findByRole('option', { name: 'Paket satışı' }));
+    await waitFor(() => expect([last().get('type'), last().get('offset') ?? '0']).toEqual(['PACKAGE_SALE', '0']));
+  }, 20000);
+
+  it('kart kayıtlarını göremeyene kart türleri sunulmaz; bağlantıyla tek üye açılır; eski sunucuda sekme yoktur', async () => {
+    const user = userEvent.setup();
+    const { api, unmount } = open(`/panel/sadakat/hareketler?gorunum=paket-kart&uye=${ID}`, { ...on, 'GET /loyalty/activity': activity({ cards: false, total: 1, items: [line({})] }) });
+    expect(await screen.findByRole('table', { name: 'Paket ve hediye kartı hareketleri' })).toBeVisible();
+    expect(api.find('GET', '/loyalty/activity').at(-1)!.query.get('memberId')).toBe(ID);
+    await user.click(screen.getByRole('combobox', { name: 'İşlem' }));
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Hepsi', 'Paket satışı', 'Paket kullanımı']);
+    await user.keyboard('{Escape}');
+    await user.click(await screen.findByRole('button', { name: 'Bütün üyeleri göster' }));
+    await waitFor(() => expect(api.find('GET', '/loyalty/activity').at(-1)!.query.get('memberId')).toBeNull());
+    unmount();
+    const old = open('/panel/sadakat/hareketler?gorunum=paket-kart', { ...on, 'GET /loyalty/scope': scope() });
+    expect(await screen.findByText('Bu aralıkta hareket yok')).toBeVisible();
+    expect(screen.queryByRole('tab', { name: 'Paket ve hediye kartı' })).toBeNull();
+    expect(old.api.find('GET', '/loyalty/activity')).toHaveLength(0);
+  }, 20000);
+});
+
 describe('üyenin kişisel alanları', () => {
   const program = { businessId: BUSINESS_ID, type: 'POINTS', name: 'Puan', active: true, stampThreshold: 10, earnRateBp: 500, discountRateBp: 1000, minSpend: 0, canEdit: true };
   const member = { ...row(), businessId: BUSINESS_ID, hasPhone: true, consentAt: '2026-12-01T09:00:00Z', partyId: null, available: 0, earnedTotal: 0, redeemedTotal: 0, visitCount: 1, expiresAt: null, note: null, archivedAt: null, deleted: false, program, transactions: [] };
@@ -123,6 +177,11 @@ describe('üyenin kişisel alanları', () => {
     await user.click(await screen.findByRole('button', { name: 'Doğum günü ve izni düzenle' }));
     return screen.findByRole('dialog', { name: 'Doğum günü ve iletişim izni' });
   };
+
+  it('üye kartından paket ve kart hareketlerine geçilir', async () => {
+    open(`/panel/sadakat/uyeler?uye=${ID}`, { ...members(birthday), 'GET /loyalty/program': program, 'GET /loyalty/scope': scope({ memberActivity: true }) });
+    expect(await screen.findByRole('link', { name: 'Paket ve kart hareketleri' })).toHaveAttribute('href', `/panel/sadakat/hareketler?gorunum=paket-kart&uye=${ID}`);
+  });
 
   it('doğum yılı ve cinsiyet isteğe bağlıdır; geçersiz yıl gönderilmez', async () => {
     const user = userEvent.setup();

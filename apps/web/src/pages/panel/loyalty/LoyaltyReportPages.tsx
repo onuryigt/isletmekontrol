@@ -16,6 +16,7 @@ import { LoyaltyCurrency } from '../../../lib/loyaltyCurrency';
 import { DayField } from '../finance/common';
 import { NUM } from '../finance/ledgerCommon';
 import { UnitSelects, useLoyaltyUnits } from './common';
+import { MemberActivitySection } from './MemberActivity';
 import { MemberReportSection } from './MemberReport';
 import { t as translate } from '../../../i18n';
 
@@ -31,28 +32,46 @@ export function LoyaltyTransactionsPage() {
   const units = useLoyaltyUnits();
   const currency = units.business?.currency;
   const scope = useBranchFilter(units);
+  const [params, setParams] = useSearchParams();
+  const hasActivity = !!units.scope.data?.memberActivity;
+  const activity = hasActivity && params.get('gorunum') === 'paket-kart';
   const [kind, setKind] = useState('');
   const [source, setSource] = useState('');
   const sources = !!units.scope.data?.memberReport;
   const [range, setRange] = useState({ from: '', to: '' });
   const rangeError = range.from && range.to && range.from > range.to ? translate('Başlangıç günü bitişten sonra olamaz.') : null;
-  const list = useLoyaltyTransactions({ businessId: units.businessId, branchId: scope.branchId, kind, ...(sources ? { source } : {}), from: range.from, to: range.to }, !rangeError);
+  const list = useLoyaltyTransactions({ businessId: units.businessId, branchId: scope.branchId, kind, ...(sources ? { source } : {}), from: range.from, to: range.to }, !rangeError && !activity);
   const type = units.business?.programType;
+  const show = (activities: boolean) => {
+    const next = new URLSearchParams(params);
+    next.delete('uye');
+    if (activities) next.set('gorunum', 'paket-kart');
+    else next.delete('gorunum');
+    setParams(next, { replace: true });
+  };
   return (
     <LoyaltyCurrency.Provider value={currency}>
       <PageHeader title={translate('Sadakat hareketleri')} subtitle={translate('Kazanım, kullanım, düzeltme ve süre dolumu. Satış iptal edilince kazanım geri alınır.')} />
+      {hasActivity && (
+        <Tabs value={activity ? 'paket-kart' : 'puan'} onChange={(_, v: string) => show(v === 'paket-kart')} aria-label={translate('Hareket türü')} sx={{ mb: 2 }}>
+          <Tab value="puan" label={translate('Puan')} />
+          <Tab value="paket-kart" label={translate('Paket ve hediye kartı')} />
+        </Tabs>
+      )}
       <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={translate('Süzgeçler')} data-tour="c-sadakat-hareket-suzgec">
         <UnitSelects units={units} showBranch={!scope.all} />
         {units.businessBranches.length > 1 && <FormControlLabel control={<Switch checked={scope.all} onChange={(e) => scope.setAll(e.target.checked)} />} label={translate('Bütün şubeler')} />}
-        <TextField select size="small" label={translate('İşlem')} value={kind} onChange={(e) => setKind(e.target.value)} sx={{ minWidth: 150 }}>
-          <MenuItem value="">{translate('Hepsi')}</MenuItem>
-          {(Object.keys(TX_KIND_LABEL) as TxKind[]).map((k) => (
-            <MenuItem key={k} value={k}>
-              {translate(TX_KIND_LABEL[k])}
-            </MenuItem>
-          ))}
-        </TextField>
-        {sources && (
+        {!activity && (
+          <TextField select size="small" label={translate('İşlem')} value={kind} onChange={(e) => setKind(e.target.value)} sx={{ minWidth: 150 }}>
+            <MenuItem value="">{translate('Hepsi')}</MenuItem>
+            {(Object.keys(TX_KIND_LABEL) as TxKind[]).map((k) => (
+              <MenuItem key={k} value={k}>
+                {translate(TX_KIND_LABEL[k])}
+              </MenuItem>
+            ))}
+          </TextField>
+        )}
+        {sources && !activity && (
           <TextField select size="small" label={translate('Kaynak')} value={source} onChange={(e) => setSource(e.target.value)} sx={{ minWidth: 150 }}>
             <MenuItem value="">{translate('Hepsi')}</MenuItem>
             {(Object.keys(SOURCE_LABEL) as TxSource[]).map((k) => (
@@ -66,9 +85,10 @@ export function LoyaltyTransactionsPage() {
         <DayField label={translate('Bitiş')} value={range.to} onChange={(to) => setRange({ ...range, to })} />
       </Stack>
       {rangeError && <Typography color="error">{rangeError}</Typography>}
-      {(units.scope.isPending || list.isPending) && !rangeError && <Loading />}
-      <ErrorAlert error={units.scope.error ?? list.error} />
-      {list.data && (
+      {(units.scope.isPending || (!activity && list.isPending)) && !rangeError && <Loading />}
+      <ErrorAlert error={units.scope.error ?? (activity ? null : list.error)} />
+      {activity && <MemberActivitySection period={{ businessId: units.businessId, branchId: scope.branchId, ...range }} memberId={params.get('uye') || undefined} onAllMembers={() => show(true)} currency={currency} enabled={!rangeError} />}
+      {!activity && list.data && (
         <>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
             {fmtDate(list.data.from)} – {fmtDate(list.data.to)} · {translate('{n} hareket', { n: fmtNumber(list.data.total) })}
