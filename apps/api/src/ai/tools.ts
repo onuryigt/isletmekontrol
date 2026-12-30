@@ -32,7 +32,7 @@ import { PlanningService } from '../workforce/planning.service';
 import { dailyPriorities, PRIORITY_KEYS, setupStatus } from './business-brief';
 import { money, reportToday } from './business-day';
 import { comparable, currencyCode, type CurrencyInfo, resolve, storedCurrencies } from '../sales/currency';
-import { matchTool, questionText, TOOL_CATALOG, ToolMeta } from './catalog';
+import { matchTool, questionText, TOOL_CATALOG, ToolMeta, turkishQuestion } from './catalog';
 import { recordSources, ToolRecord } from './record-links';
 import { COVERAGE, UNITS_CHANGED, unitsOf } from './coverage';
 import type { Period } from './period';
@@ -260,6 +260,7 @@ export class AiToolsService {
     const runner = this.runners[key];
     if (!meta || !runner) return { tool: key, text: say('Bu soruyu tanımıyorum.'), sources: [], denied: true };
     if (!this.needs[key](access)) return { tool: key, ...this.deniedResult(key, access) };
+    if (input.text) input = { ...input, text: turkishQuestion(meta, input.text) };
     const began = performance.now();
     // Birleşik özet kendisi rapor değildir; okuduğu raporlar tek tek yazılır.
     const read = (out: RunnerResult | null) => {

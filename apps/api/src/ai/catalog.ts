@@ -613,6 +613,15 @@ function translatedQuestions(): Map<string, string> {
   return translated;
 }
 
+/**
+ * Rapor araçları dönemi ve şubeyi Türkçe metinden okur. Hazır sorunun başka dildeki yazılışı
+ * sorunun Türkçesine çevrilir; elle yazılmış başka bir metin olduğu gibi kalır.
+ */
+export function turkishQuestion(tool: ToolMeta, text: string): string {
+  const asked = plain(text);
+  return PANEL_LANGUAGES.some((lang) => lang !== 'tr' && plain(t(lang, tool.question)) === asked) ? tool.question : text;
+}
+
 /** Türkçe metni eşleşme için sadeleştirir: küçük harf, aksansız, tek boşluk. */
 export function normalizeTr(text: string): string {
   return text

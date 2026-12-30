@@ -13,6 +13,8 @@ import type { Tx } from '../db/prisma.service';
 import type { DepthQueryDto } from '../sales/dto';
 import { EXPORT_ROWS, type ReportResult } from '../sales/sales-depth.service';
 import { NO_STAFF } from '../sales/sales-reports.service';
+import { currentLanguage } from '../i18n/language';
+import { groupName } from '../sales/report-screen';
 import { normalizeTr } from './catalog';
 import { change, nf, num, pctText, signedPct } from './answer-format';
 import { DayRange, rangeText, spanDays } from './period';
@@ -439,7 +441,7 @@ const deliverySales: Run = (kit) =>
     const missing = platforms.some((x) => x.after === null) ? ' ' + say('Komisyon oranı girilmemiş platformun komisyonu hesaplanmadı.') : '';
     return {
       text: say('Paket servis cirosu {net}, {receipts} fiş{part}. Pazaryeri {num}, komisyonsuz {num2}.{missing}', { net: fmt(net), receipts: nf(receipts), part: sharePct === null ? '' : say('; cironun {sharePct} kadarı', { sharePct: pctText(sharePct) }), num: fmt(num(market?.net)), num2: fmt(num(own?.net)), missing }),
-      rows: platforms.map((x) => [x.label, x.type, x.receipts, fmt(x.net), x.commission === null ? '—' : fmt(x.commission), x.after === null ? '—' : fmt(x.after)]),
+      rows: platforms.map((x) => [say(x.label), say(x.type), x.receipts, fmt(x.net), x.commission === null ? '—' : fmt(x.commission), x.after === null ? '—' : fmt(x.after)]),
       data,
     };
   });
@@ -456,7 +458,7 @@ const tableHistory: Run = (kit) =>
     if (!count) return { text: say('masalı adisyon kaydı yok.'), rows: [], data };
     return {
       text: say('{count} masalı adisyon; kapanan {receipts}, ciro {net}, {guests} kişi{part}.{part2}', { count: nf(count), receipts: nf(receipts), net: fmt(net), guests: nf(guests), part: minutes === null || minutes === undefined ? '' : say(', ortalama oturma {num}', { num: hoursText(num(minutes)) }), part2: count > latest.length ? ' ' + say('Tabloda en son {LATEST} adisyon gösteriliyor.', { LATEST }) : '' }),
-      rows: latest.map((x) => [x.table, x.branch, stampText(x.closed), x.minutes === null ? '—' : hoursText(x.minutes), x.guests ?? '—', fmt(x.total), x.status]),
+      rows: latest.map((x) => [x.table, x.branch, stampText(x.closed), x.minutes === null ? '—' : hoursText(x.minutes), x.guests ?? '—', fmt(x.total), say(x.status)]),
       data,
     };
   });
@@ -582,7 +584,7 @@ const staffDemographics: Run = async (kit, ctx) => {
       ? say('{part} personel; yaş bandı, cinsiyet, medeni durum, eğitim, kıdem ve rol dağılımı tabloda. 3 kişiden az olan gruplar gizlidir.', { part: typeof total === 'number' ? nf(total) : total })
       : total === 0 ? say('etkin personel yok.') : say('bu kapsamda 3 kişiden az personel var; gizlilik için dağılım gösterilmez.')) +
       (left ? ' ' + say('Satışını göremediğiniz {left} şube sayılmadı.', { left: nf(left) }) : ''),
-    table: groups.length ? { columns: [say('Boyut'), say('Grup'), say('Kişi'), say('Pay')], rows: groups.map((g) => [g.dimension, g.group, g.count ?? say('Gizli'), g.sharePct === null ? say('Gizli') : pctText(g.sharePct)]) } : undefined,
+    table: groups.length ? { columns: [say('Boyut'), say('Grup'), say('Kişi'), say('Pay')], rows: groups.map((g) => [groupName(currentLanguage(), g.dimension), groupName(currentLanguage(), g.group), g.count ?? say('Gizli'), g.sharePct === null ? say('Gizli') : pctText(g.sharePct)]) } : undefined,
     sources: [kit.link(say('Personel demografisi'), 'staff-demographics')],
     data: { groups },
   };

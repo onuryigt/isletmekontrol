@@ -3,8 +3,10 @@ import { join } from 'node:path';
 
 import { lookup, TRANSLATED_LANGUAGES } from '../i18n/dictionary';
 import { runWithRequestLanguage } from '../i18n/language';
+import { groupName } from '../sales/report-screen';
 import { pctText } from './answer-format';
 import { type BranchSales, money, revenueAnswer } from './business-day';
+import { turkishQuestion, TOOL_CATALOG } from './catalog';
 import { type Period, periodLabel, rangeText } from './period';
 import { hoursText, inline } from './say';
 
@@ -44,6 +46,16 @@ describe('hazır yanıtların dili', () => {
     expect(as('en', () => ['Geçen hafta', 'Son 7 gün', 'Son 6 ay'].map((l) => periodLabel(period(l))))).toEqual(['Last week', 'Last 7 days', 'Last 6 months']);
     expect(as('en', () => periodLabel(p))).toBe('March 2026');
     expect([p.label, periodLabel(p), periodLabel(period('Son 7 gün'))]).toEqual(['Mart 2026', 'Mart 2026', 'Son 7 gün']);
+  });
+
+  it('hazır sorunun çevirisi rapora Türkçesiyle gider, elle yazılan metin değişmez', () => {
+    for (const tool of TOOL_CATALOG.filter((q) => !q.input)) for (const lang of TRANSLATED_LANGUAGES) expect(turkishQuestion(tool, lookup(lang, tool.question) ?? '')).toBe(tool.question);
+    expect(turkishQuestion(TOOL_CATALOG[0], 'Kadıköy geçen ay ciro')).toBe('Kadıköy geçen ay ciro');
+  });
+
+  it('raporun grup adları çevrilir, kayıttaki ad aynen kalır', () => {
+    expect(['Yaş bandı', 'Kadın (gizli)', 'Bütün gruplar (gizli)', 'Bar ekibi'].map((x) => groupName('en', x))).toEqual(['Age group', 'Women (Hidden)', 'All groups (Hidden)', 'Bar ekibi']);
+    expect(groupName('tr', 'Kadın (gizli)')).toBe('Kadın (gizli)');
   });
 
   it('cümle içindeki ad Almancada büyük harfle kalır', () => {
