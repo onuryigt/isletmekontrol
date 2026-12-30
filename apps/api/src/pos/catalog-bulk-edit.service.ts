@@ -88,7 +88,7 @@ export class PosCatalogBulkEditService {
     const list = plan.filter((p) => Object.keys(p.dto).length);
     const changes = new Map<string, Change>(items.map((i) => [i.id, {}]));
     const printers = dto.set.branchPrinterIds ? await this.branchPrinters(tx, dto.businessId, branchId, [...changes.keys()], [...new Set(dto.set.branchPrinterIds)], changes) : null;
-    const groups = dto.set.hideGroupIds?.length || dto.set.showGroupIds?.length ? await this.branchGroups(tx, dto.businessId, branchId, [...changes.keys()], [...new Set(dto.set.hideGroupIds)], [...new Set(dto.set.showGroupIds)], changes) : null;
+    const groups = dto.set.hideGroupIds?.length || dto.set.showGroupIds?.length ? await this.branchGroups(tx, dto.businessId, branchId, items, [...new Set(dto.set.hideGroupIds)], [...new Set(dto.set.showGroupIds)], changes) : null;
     const priced = new Map(list.map((p) => [p.item.id, p.dto]));
     const linked = items.filter((i) => Object.keys(changes.get(i.id)!).length);
     const changed = new Set([...priced.keys(), ...linked.map((i) => i.id)]).size;
@@ -127,12 +127,13 @@ export class PosCatalogBulkEditService {
   }
 
   /** Ürüne bağlı seçim grubunun bu şubede sorulup sorulmaması; bağın kendisi ve öteki şubeler değişmez. */
-  private async branchGroups(tx: Tx, businessId: string, branchId: string, ids: string[], hide: string[], show: string[], changes: Map<string, Change>) {
+  private async branchGroups(tx: Tx, businessId: string, branchId: string, items: { id: string; name: string }[], hide: string[], show: string[], changes: Map<string, Change>) {
     if (hide.some((g) => show.includes(g))) throw bad('POS_OPTIONS_INVALID', tmsg('Aynı seçim grubu hem kapatılıp hem açılamaz.'));
     const groupIds = [...hide, ...show];
     if ((await tx.posOptionGroup.count({ where: { id: { in: groupIds }, businessId } })) !== groupIds.length) throw bad('POS_OPTIONS_INVALID', tmsg('Seçim grubu bulunamadı.'));
-    const links = await tx.posMenuItemOptionGroup.findMany({ where: { itemId: { in: ids }, groupId: { in: groupIds } }, select: { itemId: true, groupId: true, hiddenBranchIds: true } });
-    const moved = links.filter((l) => l.hiddenBranchIds.includes(branchId) !== hide.includes(l.groupId));
+    const links = await tx.posMenuItemOptionGroup.findMany({ where: { itemId: { in: items.map((i) => i.id) } }, select: { itemId: true, groupId: true, hiddenBranchIds: true, showWhenOptionIds: true } });
+    await this.branchConditions(tx, branchId, items, links, hide, show);
+    const moved = links.filter((l) => groupIds.includes(l.groupId) && l.hiddenBranchIds.includes(branchId) !== hide.includes(l.groupId));
     for (const l of moved) {
       const field = hide.includes(l.groupId) ? 'hideGroupIds' : 'showGroupIds';
       const c = (changes.get(l.itemId)![field] ??= { before: [], after: [] });
@@ -149,6 +150,22 @@ export class PosCatalogBulkEditService {
         await save(show, Prisma.sql`array_remove(g.hidden_branch_ids, ${branchId}::uuid)`, true);
       },
     };
+  }
+
+  /** Koşullu grup, bağlı olduğu grup bu şubede sorulmazsa hiç açılmaz: ikisi birlikte kapanır ve açılır. */
+  private async branchConditions(tx: Tx, branchId: string, items: { id: string; name: string }[], links: { itemId: string; groupId: string; hiddenBranchIds: string[]; showWhenOptionIds: string[] }[], hide: string[], show: string[]) {
+    const optionIds = [...new Set(links.flatMap((l) => l.showWhenOptionIds))];
+    if (!optionIds.length) return;
+    const groupOf = new Map((await tx.posOption.findMany({ where: { id: { in: optionIds } }, select: { id: true, groupId: true } })).map((o) => [o.id, o.groupId]));
+    const own = byItem(links);
+    for (const i of items) {
+      const hidden = new Set(own(i.id).filter((l) => hide.includes(l.groupId) || (l.hiddenBranchIds.includes(branchId) && !show.includes(l.groupId))).map((l) => l.groupId));
+      const broken = own(i.id).some((l) => !hidden.has(l.groupId) && l.showWhenOptionIds.some((o) => {
+        const parent = groupOf.get(o);
+        return !!parent && hidden.has(parent) && (hide.includes(parent) || show.includes(l.groupId));
+      }));
+      if (broken) throw bad('POS_GROUP_CONDITION', tmsg('{name}: koşullu seçim grubu, bağlı olduğu grup bu şubede sorulmazken açık kalamaz; ikisini birlikte kapatın ya da açın.', { name: i.name }));
+    }
   }
 
   // ---- İşletme geneli ----

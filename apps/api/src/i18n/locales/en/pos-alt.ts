@@ -882,6 +882,7 @@ const sozluk: Record<string, string> = {
   "Bu alanlar tek şubede değişir; şubeyi seçin.": "These fields change for one branch; choose the branch.",
   "Yazıcı bulunamadı (arşivde ya da başka şubede).": "Printer not found (archived or in another branch).",
   "Aynı seçim grubu hem kapatılıp hem açılamaz.": "The same option group cannot be both turned off and on.",
+  "{name}: koşullu seçim grubu, bağlı olduğu grup bu şubede sorulmazken açık kalamaz; ikisini birlikte kapatın ya da açın.": "{name}: a conditional option group cannot stay on while the group it depends on is off in this branch; turn both off or on together.",
 };
 
 export default sozluk;

@@ -14,7 +14,7 @@ import type { StaffCtx } from '../pos-auth.service';
 
 // Zamanlanmış paket hazırlığı kişi oturumu ve çekmece yetkisi gerektirmez.
 export type KitchenActor = Pick<StaffCtx, 'accountId' | 'businessId' | 'branchId' | 'staffName' |
-  'businessName' | 'branchName' | 'terminalName' | 'timezone'> & { terminalId: string | null };
+  'businessName' | 'branchName' | 'terminalName' | 'timezone'> & Partial<Pick<StaffCtx, 'cancelling'>> & { terminalId: string | null };
 
 export interface KitchenHookArgs {
   tx: Tx;

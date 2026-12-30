@@ -43,7 +43,7 @@ Sunucu hazır, ekran yapılmadı. Bugünkü ekranlar ve eski kasalar aynen çal�
 | `branchPrinterIds` | yalnız `branchId` ile | ürünün bu şubedeki doğrudan yazıcıları, tam liste; `[]` istasyonunun ya da kategorisinin yazıcısına döner. Öteki şubelerin yazıcıları ve istasyonlar kalır |
 | `hideGroupIds`, `showGroupIds` | yalnız `branchId` ile | ürüne bağlı seçim grubu bu şubede sorulmaz / yeniden sorulur. Bağlı olmayan ürün değişmez |
 
-Son iki satır `GET /pos/menu` yanıtında `branchRouting` varsa gönderilir (göç 20270301286500). Sorulmayan gruplar ürünün `optionGroupHiddenBranches` alanında gelir (`grup → şubeler`). Kasa, QR menü, kiosk ve sipariş kabulü aynı menüyü okur; kesintideki kasa son indirdiği menüyle satar. Zorunlu boy grubu sorulmazsa ürün o şubede kendi fiyatıyla satılır. Şube kopyalanınca seçim yeni şubeye de geçer.
+Son iki satır `GET /pos/menu` yanıtında `branchRouting` varsa gönderilir (göç 20270301286500). Sorulmayan gruplar ürünün `optionGroupHiddenBranches` alanında gelir (`grup → şubeler`). Kasa, QR menü, kiosk ve sipariş kabulü aynı menüyü okur; kesintideki kasa son indirdiği menüyle satar. Zorunlu boy grubu sorulmazsa ürün o şubede kendi fiyatıyla satılır. Koşullu grup, bağlı olduğu grup o şubede sorulmazken açık kalamaz: tek başına kapatma ya da açma ön izlemede de `400 POS_GROUP_CONDITION` alır, ikisi aynı istekte kapatılıp açılır. Şube kopyalanınca seçim yeni şubeye de geçer.
 
 İşletme alanları işletme yetkisi ister (`GET /pos/menu` → `canEditCatalog`). `available` için o şubenin yetkisi yeter.
 

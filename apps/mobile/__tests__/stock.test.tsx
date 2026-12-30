@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 
-import { ambiguousQuantityHint, parseQty, purchaseBody, receiveBody, scanCodes } from '../src/lib/stock';
+import { ambiguousQuantityHint, parseQty, purchaseBody, type PurchaseBody, receiveBody, scanCodes } from '../src/lib/stock';
 import { visibleCards } from '../src/screens/HomeScreen';
 import { PurchaseOrdersScreen } from '../src/screens/stock/PurchaseOrdersScreen';
 import { PurchaseReceiveScreen } from '../src/screens/stock/PurchaseReceiveScreen';
@@ -335,5 +335,59 @@ describe('satın alma teslimi', () => {
     await fireEvent.press(await screen.findByText('Yazdıklarımı teslim al'));
     expect(await screen.findByText('Durum: Teslim alındı')).toBeTruthy();
     expect(screen.getByText(/Kaydın ulaşıp ulaşmadığı bilinmiyor/)).toBeTruthy();
+  });
+
+  /** 10 kg beklenen un; her kabul edilen teslim alınana eklenir, eski sayıyla gelen istek 409 alır. */
+  const live = (firstReply: 'lost' | 'ok' = 'lost') => {
+    const got: number[] = [];
+    let first = true;
+    const now = () => {
+      const total = got.reduce((a, b) => a + b, 0);
+      return order({ lines: [orderLine('a', 'Un', { receivedQuantity: total, remaining: 10 - total })], receipts: got.map((_, i) => ({ id: `r${i}` })) });
+    };
+    const f = fakeFetch({
+      'GET /purchasing/orders/o1': () => ({ body: now() }),
+      [`POST ${path}`]: (c: { body: PurchaseBody }) => {
+        if (c.body.receiptCount !== got.length) return { status: 409, body: { code: 'CONFLICT', message: 'Belge bu arada değişti; yeniden deneyin.' } };
+        got.push(c.body.lines[0].quantity);
+        if (first && firstReply === 'lost') { first = false; throw new Error('ağ'); }
+        return { body: now() };
+      },
+    } as never);
+    return { f, got };
+  };
+
+  it('yanıtı kaybolan eksik teslimde yeniden dokunmak malı ikinci kez yazmaz', async () => {
+    await seedSession();
+    const { f, got } = live();
+    await renderWithSession(<PurchaseReceiveScreen id="o1" />, f.impl);
+    await fireEvent.changeText(await screen.findByLabelText('Un: gelen (kg)'), '7');
+    await fireEvent.press(screen.getByText('Yazdıklarımı teslim al'));
+    expect(await screen.findByText(/alınan 7 · kalan 3/)).toBeTruthy();
+    expect(screen.getByText(/Bu siparişe bu arada teslim kaydedildi/)).toBeTruthy();
+    expect(screen.getByLabelText('Un: gelen (kg)').props.value).toBe('0');
+    await fireEvent.press(screen.getByText('Yazdıklarımı teslim al'));
+    expect(await screen.findByText('Teslim alınan en az bir ürün yazın.')).toBeTruthy();
+    expect(got).toEqual([7]);
+    // Kalan gerçekten gelince yazılır ve kaydedilir.
+    await fireEvent.changeText(screen.getByLabelText('Un: gelen (kg)'), '2');
+    await fireEvent.press(screen.getByText('Yazdıklarımı teslim al'));
+    expect(await screen.findByText('Teslim kaydedildi.')).toBeTruthy();
+    expect(got).toEqual([7, 2]);
+    expect(screen.queryByText(/bu arada teslim kaydedildi/)).toBeNull();
+    expect(screen.getByLabelText('Un: gelen (kg)').props.value).toBe('1');
+  });
+
+  it('başkası teslim aldıysa 409 sonrası yeniden dokunmak kalanı kendiliğinden yazmaz', async () => {
+    await seedSession();
+    const { f, got } = live('ok');
+    await renderWithSession(<PurchaseReceiveScreen id="o1" />, f.impl);
+    await screen.findByLabelText('Un: gelen (kg)');
+    got.push(7);
+    await fireEvent.press(screen.getByText('Yazdıklarımı teslim al'));
+    expect(await screen.findByText(/Bu siparişe bu arada teslim kaydedildi/)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Yazdıklarımı teslim al'));
+    expect(await screen.findByText('Teslim alınan en az bir ürün yazın.')).toBeTruthy();
+    expect(got).toEqual([7]);
   });
 });
