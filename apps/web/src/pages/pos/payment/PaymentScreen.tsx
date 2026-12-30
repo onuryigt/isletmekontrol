@@ -200,7 +200,22 @@ export function PaymentScreen(p: PaymentScreenProps) {
       setTipCheck(null);
     }
   }, [p.settings.tipsEnabled]);
-  const payable = (!selectedPerson || !!group) && !!t && t.status === 'OPEN' && !p.blocked && !invalid && !over && intent.amount > 0 && !p.busy && !splitBusy && !(anyTip && invalidTip);
+  // Kesintiden dönerken sunucunun yeni bakiyesi seçimi sıfırlayabilir.
+  // Yarım payın yerine bütün hesabı ödeme kısayollarına göndermeyin.
+  const halfSelected = !selectedPerson && [...selection.values()].some(q => q === 0.5);
+  const [lostShare, setLostShare] = useState<string>();
+  const halfBlocked = halfSelected && (!p.online || !!p.blocked);
+  useEffect(() => {
+    if (!p.open) setLostShare(undefined);
+    else if (halfBlocked) {
+      setLostShare(t?.id);
+      setTipPct(null);
+      setTipText('');
+      setTipCheck(null);
+    }
+  }, [p.open, halfBlocked, t?.id]);
+  const reviewShare = halfBlocked || (!!lostShare && lostShare === t?.id);
+  const payable = !reviewShare && (!selectedPerson || !!group) && !!t && t.status === 'OPEN' && !p.blocked && !invalid && !over && intent.amount > 0 && !p.busy && !splitBusy && !(anyTip && invalidTip);
   const closable = !!t && t.status === 'OPEN' && a.remaining === 0 && a.pending === 0 && (t.canClose ?? true);
 
   const endSplit = useCallback(
@@ -361,6 +376,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
   }, [p.open, historyConflict]);
 
   const clearSelection = () => {
+    setLostShare(undefined);
     setSelection(new Map());
     setTipText(previous => previous === null ? null : '');
     setTipPct(null);
@@ -471,6 +487,10 @@ export function PaymentScreen(p: PaymentScreenProps) {
           {showDetails ? 'Ödemeye dön' : 'Adisyon ayrıntıları'} · {selection.size ? localMoney(sel) : localMoney(a.remaining)}
         </Button>
       )}
+      {reviewShare && <Alert severity="warning" sx={{ flexShrink: 0 }}
+        action={!selection.size && <Button disabled={p.busy} onClick={clearSelection} sx={{ minHeight: 44 }}>{tr('Kalem seçimini kaldır', 'Clear item selection')}</Button>}>
+        {tr('Bağlantı değişti. Ödemeden önce kalem seçimini kaldırıp yeniden seçin.', 'Connection changed. Clear and reselect the items before paying.')}
+      </Alert>}
       {historyConflict ? (
         <Alert severity="error" sx={{ m: 2 }}>{p.blocked ?? 'Ödeme değişti. Ödeme geçmişini yeniden kontrol edin.'}</Alert>
       ) : !t ? (
@@ -630,7 +650,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                       </Typography>
                       <Button variant="outlined" disabled={p.busy || splitBusy || t.status !== 'OPEN'} sx={{ minHeight: 48 }}
                         onClick={clearSelection}>
-                        Kalem seçimini kaldır
+                        {tr('Kalem seçimini kaldır', 'Clear item selection')}
                       </Button>
                     </Stack>
                   ) : (
