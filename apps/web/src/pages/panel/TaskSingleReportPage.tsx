@@ -39,7 +39,7 @@ import { fmtDate, fmtDateTime, timeOf } from '../../lib/format';
 import { useTaskSingleReport } from '../../lib/queries';
 import { Stars } from '../staff/MyTasksPage';
 import { usePhotoUrl } from '../staff/TaskPhotos';
-import { activePreset, presetRange, RANGE_PRESETS } from './reportInsights';
+import { activePresets, presetRange, RANGE_PRESETS } from './reportInsights';
 import { Row, SimpleTable } from './SalesInsights';
 import { ExportButtons, rateText, ratingText, TaskSubNav, useUrlFilters, validDay } from './taskPages';
 import { t as translate } from '../../i18n';
@@ -187,7 +187,7 @@ export function TaskSingleReportPage() {
   // Başka bir göreve geçilirken önceki görevin verisi gösterilmez.
   const r = invalid || (q.data && q.data.key.toLowerCase() !== key.toLowerCase()) ? undefined : q.data;
   const t = r?.totals;
-  const preset = from && to ? activePreset({ from, to }) : null;
+  const active = activePresets({ from, to });
   const exportPath = `/task-reports/single/export?key=${encodeURIComponent(key)}${from ? `&from=${from}` : ''}${to ? `&to=${to}` : ''}`;
 
   const rows = useMemo(() => {
@@ -235,8 +235,8 @@ export function TaskSingleReportPage() {
             key={p.value}
             label={p.label}
             clickable
-            color={preset === p.value ? 'primary' : 'default'}
-            variant={preset === p.value ? 'filled' : 'outlined'}
+            color={active.includes(p.value) ? 'primary' : 'default'}
+            variant={active.includes(p.value) ? 'filled' : 'outlined'}
             onClick={() => patch(presetRange(p.value))}
           />
         ))}

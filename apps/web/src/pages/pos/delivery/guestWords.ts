@@ -4,6 +4,11 @@ type GuestLabels = Record<string, string | Record<KioskStep, string>> & { prompt
 // Misafirin seçimi yalnız açık menüyü etkiler. Panelin ve kasanın dili değişmez.
 const words = {
   tr: {
+    startOrder: "Siparişe başla",
+    outOfService: "Hizmet dışı. Siparişinizi kasadan verebilirsiniz.",
+    kitchenClosed: "Mutfak şu an kapalı.",
+    refresh: "Yenile",
+    kioskVideo: "Kiosk videosu",
     display: 'Ekran görünümü',
     low: 'Alçak ekran',
     large: 'Büyük yazı',
@@ -85,6 +90,11 @@ const words = {
     bill: 'Hesap iste',
   },
   en: {
+    startOrder: "Start order",
+    outOfService: "Out of service. Please order at the counter.",
+    kitchenClosed: "The kitchen is currently closed.",
+    refresh: "Refresh",
+    kioskVideo: "Kiosk video",
     display: 'Display settings',
     low: 'Lower screen',
     large: 'Large text',
@@ -166,6 +176,11 @@ const words = {
     bill: 'Request bill',
   },
   de: {
+    startOrder: "Bestellung starten",
+    outOfService: "Außer Betrieb. Bitte bestellen Sie an der Kasse.",
+    kitchenClosed: "Die Küche ist derzeit geschlossen.",
+    refresh: "Aktualisieren",
+    kioskVideo: "Kioskvideo",
     display: 'Bildschirmeinstellungen',
     low: 'Bildschirm absenken',
     large: 'Große Schrift',
@@ -247,6 +262,11 @@ const words = {
     bill: 'Rechnung anfordern',
   },
   fr: {
+    startOrder: "Commencer la commande",
+    outOfService: "Hors service. Veuillez commander au comptoir.",
+    kitchenClosed: "La cuisine est actuellement fermée.",
+    refresh: "Actualiser",
+    kioskVideo: "Vidéo de la borne",
     display: 'Affichage',
     low: 'Écran abaissé',
     large: 'Grand texte',
@@ -328,6 +348,11 @@ const words = {
     bill: 'Demander l’addition',
   },
   es: {
+    startOrder: "Iniciar pedido",
+    outOfService: "Fuera de servicio. Haz tu pedido en caja.",
+    kitchenClosed: "La cocina está cerrada en este momento.",
+    refresh: "Actualizar",
+    kioskVideo: "Vídeo del quiosco",
     display: 'Ajustes de pantalla',
     low: 'Bajar pantalla',
     large: 'Texto grande',
@@ -409,6 +434,11 @@ const words = {
     bill: 'Pedir la cuenta',
   },
   ru: {
+    startOrder: "Начать заказ",
+    outOfService: "Терминал не работает. Сделайте заказ на кассе.",
+    kitchenClosed: "Кухня сейчас закрыта.",
+    refresh: "Обновить",
+    kioskVideo: "Видео киоска",
     display: 'Настройки экрана',
     low: 'Опустить экран',
     large: 'Крупный текст',
@@ -490,6 +520,11 @@ const words = {
     bill: 'Попросить счёт',
   },
   ar: {
+    startOrder: "بدء الطلب",
+    outOfService: "الجهاز خارج الخدمة. يرجى الطلب عند الصندوق.",
+    kitchenClosed: "المطبخ مغلق حاليًا.",
+    refresh: "تحديث",
+    kioskVideo: "فيديو الكشك",
     display: 'إعدادات الشاشة',
     low: 'خفض الشاشة',
     large: 'نص كبير',

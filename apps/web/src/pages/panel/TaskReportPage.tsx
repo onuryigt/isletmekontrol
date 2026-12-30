@@ -16,7 +16,7 @@ import { fmtDate, fmtDateTime, fmtSignedPct } from '../../lib/format';
 import { useBranches, useBusinesses, useTaskGeneralReport } from '../../lib/queries';
 import { useSharedBranch } from '../../lib/sharedBranch';
 import { BranchSelect } from './BranchFilter';
-import { activePreset, presetRange, RANGE_PRESETS } from './reportInsights';
+import { activePresets, presetRange, RANGE_PRESETS } from './reportInsights';
 import { Row, SimpleTable } from './SalesInsights';
 import { ExportButtons, rateText, ratingText, TaskSubNav, useUrlFilters, validDay } from './taskPages';
 import { t as translate, tx } from '../../i18n';
@@ -248,7 +248,7 @@ export function TaskReportPage() {
   const invalid = from > to;
   const q = useTaskGeneralReport({ from, to, branchId: branchId || undefined }, !invalid);
   const r = invalid ? undefined : q.data;
-  const preset = activePreset({ from, to });
+  const active = activePresets({ from, to });
   const exportPath = `/task-reports/general/export?table=${tab}&from=${from}&to=${to}${branchId ? `&branchId=${branchId}` : ''}`;
   const t = r?.totals;
   const prev = r?.previous;
@@ -279,8 +279,8 @@ export function TaskReportPage() {
             key={p.value}
             label={translate(p.label)}
             clickable
-            color={preset === p.value ? 'primary' : 'default'}
-            variant={preset === p.value ? 'filled' : 'outlined'}
+            color={active.includes(p.value) ? 'primary' : 'default'}
+            variant={active.includes(p.value) ? 'filled' : 'outlined'}
             onClick={() => patch(presetRange(p.value))}
           />
         ))}

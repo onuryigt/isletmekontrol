@@ -44,7 +44,7 @@ import {
   useStaffBankAccounts,
   useStaffPayments,
 } from '../../../lib/staffPayments';
-import { activePreset, presetRange, RANGE_PRESETS } from '../reportInsights';
+import { activePresets, presetRange, RANGE_PRESETS } from '../reportInsights';
 import { useUrlFilters, validDay, validId } from '../taskPages';
 import { StaffLedgerList } from './StaffLedger';
 import { t, tx } from '../../../i18n';
@@ -165,7 +165,7 @@ export function StaffPaymentsPage() {
     const map: Record<string, string> = { sort: 'sirala', dir: 'yon', membershipId: 'kisi', kind: 'tur', category: 'kalem', method: 'sekil', bankAccountId: 'hesap', q: 'ara' };
     patch(Object.fromEntries(Object.entries(p).map(([k, v]) => [map[k] ?? k, v === undefined ? null : String(v)])));
   };
-  const preset = from && to ? activePreset({ from, to }) : null;
+  const active = activePresets({ from, to });
   const activeCount = ['kisi', 'tur', 'kalem', 'sekil', 'hesap', 'ara', 'isletme'].filter((k) => params.get(k)).length + (from || to ? 1 : 0);
   // k5-finans A13: hazine banka hesabı süzgeci.
   const banks = useStaffBankAccounts(view !== 'bakiyeler').data?.items ?? [];
@@ -191,7 +191,7 @@ export function StaffPaymentsPage() {
       <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} flexWrap="wrap" useFlexGap role="group" aria-label={t('Hazır aralıklar')}>
         <Chip label={t('Bütün kayıtlar')} clickable color={!from && !to ? 'primary' : 'default'} variant={!from && !to ? 'filled' : 'outlined'} onClick={() => patch({ from: null, to: null })} />
         {RANGE_PRESETS.map((p) => (
-          <Chip key={p.value} label={t(p.label)} clickable color={preset === p.value ? 'primary' : 'default'} variant={preset === p.value ? 'filled' : 'outlined'} onClick={() => patch(presetRange(p.value))} />
+          <Chip key={p.value} label={t(p.label)} clickable color={active.includes(p.value) ? 'primary' : 'default'} variant={active.includes(p.value) ? 'filled' : 'outlined'} onClick={() => patch(presetRange(p.value))} />
         ))}
       </Stack>
       <Stack direction="row" spacing={1.5} sx={{ mb: 2, ...filterRowSx }} flexWrap="wrap" useFlexGap role="group" aria-label={t('Süzgeçler')}>
