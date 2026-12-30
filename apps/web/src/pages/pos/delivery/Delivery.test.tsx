@@ -923,6 +923,55 @@ describe('Paket tesliminde yinelenen istekler', () => {
     expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(1);
   });
 
+  it.each(['bekliyor', 'belirsiz', 'kaydedildi'])('aynı sekmede pano yeniden açılırsa teslimat korunur (%s)', async state => {
+    const { api, post } = setup(undefined, { ...board, orders: [first, second] });
+    const show = (terminalId: string) => render(<DeliveryScreen {...props} api={api} terminalId={terminalId} />);
+    const initial = show(state);
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    if (state === 'bekliyor') post.mockReturnValueOnce(pending);
+    if (state === 'belirsiz') post.mockRejectedValueOnce(new TypeError('Kesildi'));
+    fireEvent.click(screen.getByText('Teslim edildi'));
+    await screen.findByText(state === 'bekliyor' ? 'Gönderiliyor…' : state === 'belirsiz' ? 'Fişi kontrol ettim, durumu sorgula' : 'İşlem tamamlandı');
+    initial.unmount();
+    const other = show('başka-terminal');
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    expect(screen.getByText('Teslim edildi')).toBeEnabled();
+    other.unmount();
+    show(state);
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    if (state === 'bekliyor') {
+      await act(async () => { fireEvent.click(screen.getByText('Fişi kontrol ettim, durumu sorgula')); });
+      expect(screen.getByText('Teslim edildi')).toBeDisabled();
+    }
+    fireEvent.click(screen.getByText('Teslim edildi'));
+    expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(1);
+    await act(async () => { finish(); await pending; });
+  });
+
+  it('kayıp yanıt sonrası değişen tutarı başarı olarak göstermez, kesin sonuçla kilidi temizler', async () => {
+    const { api, post, get } = setup(undefined, { ...board, orders: [first] });
+    const show = () => render(<DeliveryScreen {...props} api={api} terminalId="kontrol" />);
+    const initial = show();
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    post.mockRejectedValueOnce(new TypeError('Kesildi'));
+    fireEvent.click(screen.getByText('Teslim edildi'));
+    await screen.findByText('Fişi kontrol ettim, durumu sorgula');
+    initial.unmount();
+    get.mockResolvedValueOnce({ ...board, orders: [{ ...first, total: 5000 }] });
+    const changed = show();
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    expect(screen.getByText('Ödeme doğrulanamadı. Fişi yeniden kontrol edin.')).toBeVisible();
+    expect(screen.queryByText('İşlem tamamlandı')).toBeNull();
+    expect(screen.getByText('Teslim edildi')).toBeDisabled();
+    changed.unmount();
+    get.mockResolvedValueOnce({ ...board, orders: [{ ...first, status: 'DELIVERED', collected: true, ticketStatus: 'PAID', nextActions: [] }] });
+    show();
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    expect(sessionStorage.getItem('ik.delivery.' + JSON.stringify(['kontrol', first.id]))).toBeNull();
+  });
+
   it('teslimat başarılıysa eski liste dönse bile tekrar tahsilat isteği göndermez', async () => {
     const { post, get } = open();
     fireEvent.click(await screen.findByText(/Acil · 11 dk/));

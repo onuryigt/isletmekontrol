@@ -201,23 +201,71 @@ function inactiveTicket(o: Order) {
   return o.ticketStatus === 'MERGED' || o.ticketStatus === 'CANCELLED';
 }
 
-type DeliveryState = 'sending' | 'sent' | Pick<Order, 'ticketId' | 'total' | 'paymentChannel' | 'collected' | 'ticketStatus'>;
+const pendingDeliveries = new Set<string>();
+type DeliveryState = 'sending' | 'sent' | 'unknown' | Pick<Order, 'ticketId' | 'total' | 'paymentChannel' | 'collected' | 'ticketStatus'>;
 
-// Ayrıntı kartı sipariş değiştirince sökülür. Teslimatın kilidi panoda kalır.
-function useDeliveries(client: PosApi['delivery'], membershipId: string, board?: Board) {
-  const entries = useMemo(() => new Map<string, DeliveryState>(), [client, membershipId]);
+// Sekme kapanınca silinir. Teslimat isteğinden önce yalnızca karşılaştırma
+// alanlarını sakla. Pano tekrar açıldığında bekleyen yanıt artık belirsizdir.
+function deliverySnapshot({ ticketId, total, paymentChannel, collected, ticketStatus }: Order) {
+  return { ticketId, total, paymentChannel, collected, ticketStatus };
+}
+
+function useDeliveries(client: PosApi['delivery'], membershipId: string, terminalId?: string, board?: Board) {
+  const entries = useMemo(() => new Map<string, DeliveryState>(), [client, membershipId, terminalId]);
   const [revision, update] = useReducer(n => n + 1, 0);
-  useEffect(() => {
+  const storage = useMemo(() => {
+    const key = (id: string) => 'ik.delivery.' + JSON.stringify([terminalId, id]);
+    return {
+      pending: (id: string) => !!terminalId && pendingDeliveries.has(key(id)),
+      read(id: string) {
+        if (!terminalId) return;
+        try { return sessionStorage.getItem(key(id)); } catch { return; }
+      },
+      write(id: string, value?: DeliveryState, sending = false) {
+        if (!terminalId) return;
+        if (sending) pendingDeliveries.add(key(id));
+        else pendingDeliveries.delete(key(id));
+        try {
+          if (value) sessionStorage.setItem(key(id), JSON.stringify(value));
+          else sessionStorage.removeItem(key(id));
+        } catch { /* Depolama kapalıysa açık panodaki kilit devam eder. */ }
+      },
+    };
+  }, [terminalId]);
+  useLayoutEffect(() => {
     for (const order of board?.orders ?? []) {
-      if (entries.has(order.id) && entries.get(order.id) !== 'sending' && (order.status === 'DELIVERED' || inactiveTicket(order) || order.remoteCancelled)) {
-        entries.delete(order.id);
+      if (entries.get(order.id) === 'sending') continue;
+      const saved = storage.read(order.id);
+      if (order.status === 'DELIVERED' || inactiveTicket(order) || order.remoteCancelled) {
+        if (saved && !storage.pending(order.id)) storage.write(order.id);
+        if (entries.delete(order.id)) update();
+      } else if (saved && !entries.has(order.id)) {
+        // Eski veya bozuk kayıt tek başına yeniden gönderim izni vermez.
+        const snapshot = deliverySnapshot(order);
+        entries.set(order.id, saved === JSON.stringify(snapshot) ? snapshot : saved === JSON.stringify('sent') ? 'sent' : 'unknown');
         update();
       }
     }
-  }, [board, entries, revision]);
+  }, [board, entries, revision, storage]);
   return {
     get: (id: string) => entries.get(id),
+    start(order: Order) {
+      storage.write(order.id, deliverySnapshot(order), true);
+      entries.set(order.id, 'sending');
+      update();
+    },
+    canRetry(id: string, value: DeliveryState) {
+      const saved = storage.read(id);
+      if (storage.pending(id) || entries.get(id) !== value) return false;
+      if (saved === JSON.stringify('sent')) {
+        entries.set(id, 'sent');
+        update();
+        return false;
+      }
+      return saved == null || saved === JSON.stringify(value);
+    },
     set(id: string, value?: DeliveryState) {
+      storage.write(id, value);
       if (value) entries.set(id, value);
       else entries.delete(id);
       update();
@@ -257,7 +305,7 @@ function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { rea
     try {
       const current = (await readLatest())?.orders.find(order => order.id === o.id);
       // Sorgu yazma yapmaz. Sadece değişmemiş bir adisyonda kasiyere tekrar seçme izni verir.
-      if (current && deliveries.get(o.id) === delivery && delivery.ticketId && current.ticketId === delivery.ticketId
+      if (current && deliveries.canRetry(o.id, delivery) && delivery.ticketId && current.ticketId === delivery.ticketId
         && !current.remoteCancelled && current.nextActions.includes('deliver') && current.total === delivery.total
         && current.paymentChannel === delivery.paymentChannel && current.collected === delivery.collected
         && typeof current.collected === 'boolean' && current.ticketStatus === delivery.ticketStatus
@@ -281,16 +329,15 @@ function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { rea
     }
     setConfirm('');
     setBusy(true); setError('');
-    if (action === 'deliver') deliveries.set(o.id, 'sending');
+    if (action === 'deliver') deliveries.start(o);
     try {
       await api.delivery.post('/orders/' + o.id, { action, retryOf: action === 'call' && receipt?.status === 'REJECTED' ? receipt.requestId : undefined, minutes: action === 'approve' && b.branch.requireMinutes && minutes ? Number(minutes) : undefined, reason: reason || undefined, shiftId: action === 'call' ? selectedShift?.id : undefined, ...(action === 'call' && automatic ? { auto: true } : {}), approval: pin });
       if (action === 'deliver') deliveries.set(o.id, 'sent');
       setApproval(undefined); await refresh();
     } catch (e) {
       if (action === 'deliver' && deliveries.get(o.id) === 'sending') {
-        const { ticketId, total, paymentChannel, collected, ticketStatus } = o;
         if (answerLost(e)) {
-          deliveries.set(o.id, { ticketId, total, paymentChannel, collected, ticketStatus });
+          deliveries.set(o.id, deliverySnapshot(o));
           setApproval(undefined);
           if (!onFatal(e)) await refresh();
           return;
@@ -318,7 +365,8 @@ function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { rea
     } finally { setBusy(false); }
   }
   return <>
-    {typeof delivery === 'object' ? <>
+    {delivery === 'unknown' ? <p role="alert">{t('Ödeme doğrulanamadı. Fişi yeniden kontrol edin.')}</p>
+    : typeof delivery === 'object' ? <>
       <p role="alert">{t('Ödeme doğrulanamadı. Fişi yeniden kontrol edin.')}</p>
       <Button disabled={working} onClick={checkDelivery}>{t('Fişi kontrol ettim, durumu sorgula')}</Button>
     </> : delivery && <p role="status">{delivery === 'sending' ? t('Gönderiliyor…') : t('İşlem tamamlandı')}</p>}
@@ -429,11 +477,11 @@ function PrepTime({ platform, label, minutes, options, api, readLatest, onFatal 
   </>;
 }
 
-export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, orderTypes }: Props & { orderTypes?: string[]; onLock: () => void; courier: boolean; membershipId: string }) {
+export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, terminalId, orderTypes }: Props & { terminalId?: string; orderTypes?: string[]; onLock: () => void; courier: boolean; membershipId: string }) {
   const ds = useDs();
   const register = useRegister();
   const { data: b, refresh, tryRefresh, readLatest, error, setError, tabs, list, order, pagination, select } = useBoard(api.delivery, true, onFatal, courier);
-  const deliveries = useDeliveries(api.delivery, membershipId, b);
+  const deliveries = useDeliveries(api.delivery, membershipId, terminalId, b);
   const [form, setForm] = useState<string>();
   const [claimPending, setClaimPending] = useState(false);
   const [remote, setRemote] = useState(false);
