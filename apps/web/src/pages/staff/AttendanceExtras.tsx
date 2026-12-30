@@ -184,11 +184,11 @@ function OperationalDialog({ kind, branches, preferred, onClose }: { kind: Opera
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit}>
-        <DialogTitle>{def.label}</DialogTitle>
+        <DialogTitle>{t(def.label)}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={m.error} />
           <Typography variant="body2" color="text.secondary">
-            {def.hint}
+            {t(def.hint)}
           </Typography>
           {def.needs === 'none' && branches.length > 1 && (
             <TextField select fullWidth margin="normal" label={t('Şube')} value={branchId} onChange={(e) => setBranchId(e.target.value)} required>
@@ -354,7 +354,7 @@ export function AttendanceExtras({ me, selectedBranchId }: { me: AttendanceMe; s
         <Stack direction="row" flexWrap="wrap" gap={1}>
           {usable.map((k) => (
             <Button key={k.kind} size="small" variant="outlined" onClick={() => setOp(k.kind)}>
-              {k.label}
+              {t(k.label)}
             </Button>
           ))}
           <Button size="small" variant="outlined" onClick={() => setDeclare(true)} disabled={closed.length === 0}>

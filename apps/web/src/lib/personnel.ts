@@ -186,7 +186,7 @@ export function profileValueText(field: string, value: string | number | null | 
   if (value === null || value === undefined || value === '') return '';
   const def = FIELD_BY_NAME.get(field);
   if (!def) return String(value);
-  if (def.kind === 'select') return def.options?.[String(value)] ?? String(value);
+  if (def.kind === 'select') return t(def.options?.[String(value)] ?? String(value));
   if (def.kind === 'country') return countryName(String(value));
   if (def.kind === 'date') {
     const [y, m, d] = String(value).split('-');
