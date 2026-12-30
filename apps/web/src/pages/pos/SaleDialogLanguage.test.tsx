@@ -2,10 +2,15 @@ import { render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { SaleItem, SaleOptionGroup } from '../../lib/pos';
+import { defaultFilter, type ReceiptDetail, type ReceiptPage } from '../../lib/posD1a';
 import { GuestCountDialog } from './GuestCountDialog';
+import { HistoryScreen } from './HistoryScreen';
 import { OptionDialog } from './OptionDialog';
 import { SetMenuDialog } from './SetMenuDialog';
+import { ErrorScreen } from './StatusScreens';
 import { LanguageScope } from './terminalLanguage';
+
+vi.mock('./FiscalTools', () => ({ FiscalTools: () => null }));
 
 const scope = { id: '', languages: ['tr' as const, 'de' as const] };
 const milk: SaleOptionGroup = {
@@ -48,4 +53,28 @@ it('kişi sayısı penceresi terminalin dilinde açılır', () => {
   show(<GuestCountDialog title="Tisch 4" onSubmit={async () => {}} onClose={vi.fn()} />);
   expect(screen.getByLabelText('Tastenfeld Gästezahl')).toBeVisible();
   expect(words()).not.toMatch(turkish);
+});
+
+it('önceki adisyonlar, süzgeçleri ve adisyon ayrıntısı terminalin dilinde açılır', async () => {
+  const receipt = {
+    id: 'r', number: 12, status: 'PAID', offline: true, tableName: null, currency: 'TRY', closedAt: '2026-01-01T12:00:00Z', closedByName: 'Ada', openedByName: 'Ada', openedAt: '2026-01-01T11:00:00Z',
+    items: [{ name: 'Tee', quantity: 2 }], productTotal: 5000, total: 5000, paymentTotal: 4000, paymentDiff: -1000, paymentNames: ['Bar'], guestCount: 2,
+  };
+  const detail = {
+    ...receipt, ticket: { status: 'PAID', currency: 'TRY', lines: [], taxTotal: 0, discountTotal: 500, payments: [{ id: 'p', name: 'Bar', status: 'SUCCESS', takenByName: 'Ada', createdAt: '2026-01-01T12:00:00Z', amount: 4000, tendered: 5000, change: 1000 }] },
+    priceChanges: [], removedLines: [], events: [], changeGiven: 0, can: { reprint: true, refund: true, reopen: true },
+  } as unknown as ReceiptDetail;
+  show(<HistoryScreen open filter={defaultFilter(new Date())} detailId="r" options={{ tables: [], staff: [], methods: [] }} onAction={vi.fn()} onReprint={async () => ''} onFilter={vi.fn()} onDetail={vi.fn()} onClose={vi.fn()}
+    load={async () => ({ rows: [receipt], total: 30, pages: 2, summary: { paidCount: 30, total: 5000, currency: 'TRY' } } as unknown as ReceiptPage)} loadDetail={async () => detail} />);
+  expect(await screen.findByText('Zahlungen gesamt', { selector: 'p' })).toBeVisible();
+  expect(screen.getByText(/30 Bons · 30 bezahlt/)).toBeInTheDocument();
+  expect(screen.getAllByText(/Unterzahlt/).length).toBeGreaterThan(1);
+  const all = [document.body.textContent, ...[...document.querySelectorAll('[aria-label]')].map(e => e.getAttribute('aria-label'))].join(' | ');
+  expect(all).not.toMatch(/adisyon|ödeme|kapat|süzgeç|tümü|yazdır|sayfa|eksik|masa/i);
+});
+
+it('açılış hatası, eşlemenin neden kaldırılamadığını terminalin dilinde söyler', () => {
+  show(<ErrorScreen error={new Error('x')} onRetry={vi.fn()} queued={3} />);
+  expect(screen.getByRole('main', { name: 'Verkaufsbildschirm konnte nicht geöffnet werden' })).toBeVisible();
+  expect(screen.getByText(/^3 Vorgänge warten auf das Senden/)).toBeVisible();
 });

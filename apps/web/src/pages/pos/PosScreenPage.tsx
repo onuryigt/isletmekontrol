@@ -541,12 +541,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
     if (homeError) {
       const network = canReadSnapshot(homeError) || offline;
       const queued = rt.outbox.size;
-      const note = network
-        ? 'Bu cihazda çevrimdışı açılış için kayıtlı veri yok: internet varken satış ekranı bir kez açılmalı. İnternet yokken eşleme kaldırılamaz.'
-        : queued
-          ? `Kuyrukta gönderilmemiş ${queued} işlem var; gönderilene kadar eşleme kaldırılamaz.`
-          : null;
-      screen = <ErrorScreen error={homeError} onRetry={() => setReload((n) => n + 1)} onUnpair={!verified || network || queued ? undefined : unpair} note={note} />;
+      screen = <ErrorScreen error={homeError} onRetry={() => setReload((n) => n + 1)} onUnpair={!verified || network || queued ? undefined : unpair} offline={network} queued={queued} />;
     } else screen = <LoadingScreen />;
   } else if (home.settings?.role === 'KIOSK') {
     screen = <SalesKiosk api={api.kiosk} />;

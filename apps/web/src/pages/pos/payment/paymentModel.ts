@@ -391,6 +391,11 @@ export const STATUS_LABEL: Record<PaymentStatus, string> = {
   RETURNED: 'İade edildi',
 };
 
+/** Ödeme durumunun terminalin dilindeki adı. */
+export const statusText = (status: PaymentStatus, t: (tr: string, en: string) => string) => t(STATUS_LABEL[status], {
+  SUCCESS: 'Successful', PENDING: 'Awaiting result', FAILED: 'Failed', VOIDED: 'Deleted', PENDING_DEVICE_VOID: 'Waiting for device cancellation', RETURNED: 'Refunded',
+}[status]);
+
 /** Açık adisyonda iade edilen paranın nereden çıkacağı (tek cümle). */
 export function returnHint(p: Pick<TicketPayment, 'kind' | 'source' | 'tip' | 'provider'>): string {
   const where = p.kind === 'CASH' ? 'Para açık kasadan çıkar.'
