@@ -246,12 +246,16 @@ export function statusForError(code: OwnKeyErrorCode): OwnKeyStatus | null {
 // ---------------------------------------------------------------------------
 
 const COMPLETION_TIMEOUT = 90_000;
+/** En derin düzeylerde model dakikalarca düşünür. */
+const DEEP_TIMEOUT = 280_000;
 const CHECK_TIMEOUT = 10_000;
 const COUNT_TIMEOUT = 15_000;
 const MAX_OUTPUT = 4096;
 
 type Msg = AiCompletionInput['messages'][number];
 type Thinking = Pick<AiCompletionInput, 'model' | 'maxOutputTokens' | 'effort'>;
+/** Belge okumanın çıktı sınırı. */
+const readCap = (provider: OwnKeyProvider, input: Thinking) => cap(provider, { ...input, maxOutputTokens: MAX_OUTPUT });
 
 /** Hazır veri ve belge modele düz metin olarak, son kullanıcı mesajına eklenir. */
 function enrich(input: AiCompletionInput): Msg[] {
@@ -278,6 +282,10 @@ const INVOICE_PROMPT =
 export function cap(provider: OwnKeyProvider, input: Thinking): number {
   const base = input.maxOutputTokens ?? MAX_OUTPUT;
   return Math.max(base, thinkingFor(provider, input.model, input.effort)?.maxOutputTokens ?? 0);
+}
+
+function timeout(provider: OwnKeyProvider, input: Thinking): number {
+  return (thinkingFor(provider, input.model, input.effort)?.maxOutputTokens ?? 0) > 16_000 ? DEEP_TIMEOUT : COMPLETION_TIMEOUT;
 }
 
 function thinkingBody(provider: OwnKeyProvider, input: Thinking): Record<string, unknown> {
@@ -343,7 +351,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           method: 'POST',
           url: 'https://api.anthropic.com/v1/messages',
           headers,
-          timeoutMs: COMPLETION_TIMEOUT,
+          timeoutMs: timeout('claude', input),
           body: { ...asked(input), max_tokens: cap('claude', input), ...thinkingBody('claude', input) },
         }),
         truncated: (json) => asRecord(json).stop_reason === 'max_tokens',
@@ -352,7 +360,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           method: 'POST',
           url: 'https://api.anthropic.com/v1/messages',
           headers,
-          timeoutMs: COMPLETION_TIMEOUT,
+          timeoutMs: timeout('claude', input),
           body: { model: input.model, max_tokens: cap('claude', input), system: input.system, messages: enrich(input), ...thinkingBody('claude', input) },
         }),
         parseCompletion: parse,
@@ -363,8 +371,8 @@ function calls(provider: OwnKeyProvider, key: string): Call {
             method: 'POST',
             url: 'https://api.anthropic.com/v1/messages',
             headers,
-            timeoutMs: COMPLETION_TIMEOUT,
-            body: { model: input.model, max_tokens: MAX_OUTPUT, messages: [{ role: 'user', content: [block, { type: 'text', text: INVOICE_PROMPT }] }] },
+            timeoutMs: timeout('claude', input),
+            body: { model: input.model, max_tokens: readCap('claude', input), messages: [{ role: 'user', content: [block, { type: 'text', text: INVOICE_PROMPT }] }], ...thinkingBody('claude', input) },
           };
         },
         check: (model) => ({ method: 'GET', url: `https://api.anthropic.com/v1/models/${encodeURIComponent(model)}`, headers, timeoutMs: CHECK_TIMEOUT }),
@@ -379,7 +387,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           method: 'POST',
           url: 'https://api.openai.com/v1/responses',
           headers,
-          timeoutMs: COMPLETION_TIMEOUT,
+          timeoutMs: timeout('openai', input),
           body: {
             model: input.model,
             store: false,
@@ -405,7 +413,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           method: 'POST',
           url: 'https://api.openai.com/v1/responses',
           headers,
-          timeoutMs: COMPLETION_TIMEOUT,
+          timeoutMs: timeout('openai', input),
           body: { model: input.model, store: false, instructions: input.system, max_output_tokens: cap('openai', input), input: enrich(input).map((m) => ({ role: m.role, content: m.content })), ...thinkingBody('openai', input) },
         }),
         parseCompletion: (json) => {
@@ -423,11 +431,12 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           method: 'POST',
           url: 'https://api.openai.com/v1/responses',
           headers,
-          timeoutMs: COMPLETION_TIMEOUT,
+          timeoutMs: timeout('openai', input),
           body: {
             model: input.model,
             store: false,
-            max_output_tokens: MAX_OUTPUT,
+            max_output_tokens: readCap('openai', input),
+            ...thinkingBody('openai', input),
             input: [
               {
                 role: 'user',
@@ -453,7 +462,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           method: 'POST',
           url: 'https://api.x.ai/v1/chat/completions',
           headers,
-          timeoutMs: COMPLETION_TIMEOUT,
+          timeoutMs: timeout('xai', input),
           body: {
             model: input.model,
             max_tokens: cap('xai', input),
@@ -472,7 +481,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           method: 'POST',
           url: 'https://api.x.ai/v1/chat/completions',
           headers,
-          timeoutMs: COMPLETION_TIMEOUT,
+          timeoutMs: timeout('xai', input),
           body: { model: input.model, max_tokens: cap('xai', input), messages: [{ role: 'system', content: input.system }, ...enrich(input)], ...thinkingBody('xai', input) },
         }),
         parseCompletion: (json) => {
@@ -487,10 +496,11 @@ function calls(provider: OwnKeyProvider, key: string): Call {
             method: 'POST',
             url: 'https://api.x.ai/v1/chat/completions',
             headers,
-            timeoutMs: COMPLETION_TIMEOUT,
+            timeoutMs: timeout('xai', input),
             body: {
               model: input.model,
-              max_tokens: MAX_OUTPUT,
+              max_tokens: readCap('xai', input),
+              ...thinkingBody('xai', input),
               messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: dataUrl(input.mimeType, input.bytes) } }, { type: 'text', text: INVOICE_PROMPT }] }],
             },
           };
@@ -520,7 +530,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           method: 'POST',
           url: `${base}${encodeURIComponent(input.model)}:generateContent`,
           headers,
-          timeoutMs: COMPLETION_TIMEOUT,
+          timeoutMs: timeout('gemini', input),
           body: {
             systemInstruction: { parts: [{ text: input.system }] },
             contents: [{ role: 'user', parts: [...questionFiles(input).map((f) => ({ inlineData: { mimeType: f.mimeType, data: f.bytes.toString('base64') } })), { text: input.question }] }],
@@ -535,7 +545,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           method: 'POST',
           url: `${base}${encodeURIComponent(input.model)}:generateContent`,
           headers,
-          timeoutMs: COMPLETION_TIMEOUT,
+          timeoutMs: timeout('gemini', input),
           body: {
             systemInstruction: { parts: [{ text: input.system }] },
             contents: enrich(input).map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
@@ -547,10 +557,10 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           method: 'POST',
           url: `${base}${encodeURIComponent(input.model)}:generateContent`,
           headers,
-          timeoutMs: COMPLETION_TIMEOUT,
+          timeoutMs: timeout('gemini', input),
           body: {
             contents: [{ role: 'user', parts: [{ inlineData: { mimeType: input.mimeType, data: input.bytes.toString('base64') } }, { text: INVOICE_PROMPT }] }],
-            generationConfig: { maxOutputTokens: MAX_OUTPUT, responseMimeType: 'application/json' },
+            generationConfig: { maxOutputTokens: readCap('gemini', input), responseMimeType: 'application/json', ...((thinkingBody('gemini', input).generationConfig as object | undefined) ?? {}) },
           },
         }),
         check: (model) => ({ method: 'GET', url: `${base}${encodeURIComponent(model)}`, headers, timeoutMs: CHECK_TIMEOUT }),

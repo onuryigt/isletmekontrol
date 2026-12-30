@@ -85,6 +85,8 @@ export interface AiDocumentReadInput {
   fileName: string;
   mimeType: string;
   bytes: Buffer;
+  /** Seçilen düşünme derinliği; verilmezse sağlayıcının varsayılanı. */
+  effort?: Effort;
 }
 
 export interface AiDocumentRead {
@@ -175,7 +177,7 @@ export class FakeAiProvider implements AiProvider {
         creditMultiplier: 1,
         recommended: true,
         description: 'Günlük sorular için dengeli hız ve maliyet.',
-        thinkingLevels: ['low', 'medium', 'high'],
+        thinkingLevels: ['off', 'low', 'medium', 'high', 'xhigh'],
       },
       {
         key: 'fake-hizli',

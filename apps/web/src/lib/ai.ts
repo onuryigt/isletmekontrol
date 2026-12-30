@@ -21,6 +21,10 @@ export type AiCreditKind = 'MONTHLY_GRANT' | 'USAGE' | 'ADJUSTMENT' | 'EXPIRY' |
 
 export interface AiModel {
   key: string;
+  /** Sohbette seçilebilen derinlikler; eski sunucuda alan yok, ilk üçü geçerlidir. */
+  efforts?: AiEffort[];
+  /** Yöneticinin asistan için seçtiği derinlik. */
+  defaultEffort?: AiEffort;
   label: string;
   provider: string;
   providerLabel: string;
@@ -88,8 +92,14 @@ export const MODEL_TRIES = 3;
 export const recommendedOrder = (models: AiModel[]) =>
   [...models].sort((a, b) => Number(b.recommended) - Number(a.recommended) || a.creditMultiplier - b.creditMultiplier || b.speed - a.speed).map((m) => m.key);
 
+/** Sıradaki satırın adı ve düşünme derinliği. */
+export interface AiModelRow { name?: string; effort?: AiEffort }
+export type AiModelRows = Partial<Record<ModelTask | 'GENERAL', Record<string, AiModelRow>>>;
+
 export interface AiSettings {
   modelOrder: string[];
+  /** Eski sunucuda alan yok: satır adı ve derinliği gösterilmez. */
+  modelRows?: AiModelRows;
   /** Görev başına model sırası; tanımsız görev genel sırayı izler. */
   taskModelOrder?: Partial<Record<ModelTask, string[]>>;
   assistantEnabled: boolean;
@@ -118,6 +128,8 @@ export interface AiFileQuestions {
 
 export interface AiOverview {
   greeting: string;
+  /** "Otomatik" seçimde ilk denenecek model; eski sunucuda alan yok. */
+  autoModel?: string | null;
   /** Kişi birden çok şubeyi görüyor; eski sunucularda alan yok. */
   manyBranches?: boolean;
   driver: string;
@@ -766,6 +778,8 @@ export interface OwnKeyProvider {
   model: string | null;
   /** Görev başına model; boş görev ana modeli kullanır. */
   taskModels?: Partial<Record<OwnKeyTask, string>>;
+  /** Görev başına düşünme derinliği; eski sunucuda alan yok. */
+  taskEfforts?: Partial<Record<OwnKeyTask, AiEffort>>;
   active: boolean;
   status: OwnKeyStatus | null;
   statusLabel: string;
@@ -822,8 +836,19 @@ export const COST_LABEL: Record<1 | 2 | 3, string> = { 1: tx('Ucuz'), 2: tx('Ort
 // Asistan yanıtı: grafik, çaba, sesli soru
 // ---------------------------------------------------------------------------
 
-export type AiEffort = 'low' | 'medium' | 'high';
-export const EFFORT_LABEL: Record<AiEffort, string> = { low: tx('Kısa'), medium: tx('Dengeli'), high: tx('Ayrıntılı') };
+export type AiEffort = 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export const EFFORT_LABEL: Record<AiEffort, string> = { off: tx('Düşünmeden'), low: tx('Kısa'), medium: tx('Dengeli'), high: tx('Ayrıntılı'), xhigh: tx('Derin'), max: tx('En derin') };
+export const EFFORTS = Object.keys(EFFORT_LABEL) as AiEffort[];
+
+/** Modelde seçilebilen derinlikler. */
+export const effortsOf = (m: AiModel | undefined): AiEffort[] => m?.efforts ?? ['low', 'medium', 'high'];
+
+/** Modelde olmayan derinlikte bir aşağısı, o da yoksa bir yukarısı (sunucuyla aynı kural). */
+export function nearestEffort(choices: AiEffort[], effort: AiEffort): AiEffort {
+  if (choices.includes(effort)) return effort;
+  const i = EFFORTS.indexOf(effort);
+  return EFFORTS.slice(0, i).reverse().find((e) => choices.includes(e)) ?? EFFORTS.slice(i + 1).find((e) => choices.includes(e)) ?? 'medium';
+}
 
 const CHART_UNITS = new Map([
   ['₺', 'TRY'], ['tl', 'TRY'], ['try', 'TRY'], ['€', 'EUR'], ['eur', 'EUR'],

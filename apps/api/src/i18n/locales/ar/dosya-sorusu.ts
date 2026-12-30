@@ -16,5 +16,8 @@ const dict: Record<string, string> = {
   "Bu soru en çok {azami} kredi harcayabilir; onaylanan tutar yetmiyor. Yeni tutarı onaylayın. Kredi düşülmedi.": "قد يستهلك هذا السؤال حتى {azami} رصيدًا، والمبلغ المعتمد غير كافٍ. وافق على المبلغ الجديد. لم يُخصم أي رصيد.",
   "PDF dosyalarının toplamı en çok {max} MB olabilir.": "يمكن أن يبلغ الحجم الإجمالي لملفات PDF ‏{max} ميغابايت كحد أقصى.",
   "{n} dosya": "الملفات: {n}",
+  "Model satırları geçersiz.": "أسطر النماذج غير صالحة.",
+  "Satır adı en çok {n} karakter olabilir.": "يمكن أن يتكون اسم السطر من {n} حرفًا كحد أقصى.",
+  "Bu derinlik seçilen modelde yok.": "هذا العمق غير متوفر في النموذج المحدد.",
 };
 export default dict;

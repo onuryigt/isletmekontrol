@@ -33,7 +33,7 @@ import { useEffect, useState } from 'react';
 
 import { ErrorAlert, Loading } from '../../../components/common';
 import { Meter, SectionCard, StatusBadge } from '../../../components/ui';
-import { AI_INVALIDATE, type AiModel, type AiSettings, fmtCredits, MODEL_TASK_LABEL, MODEL_TRIES, type ModelTask, modelsByProvider, multiplierLabel, recommendedOrder, speedLabel, useAiOverview } from '../../../lib/ai';
+import { AI_INVALIDATE, type AiEffort, type AiModel, type AiModelRow, type AiSettings, EFFORT_LABEL, effortsOf, fmtCredits, MODEL_TASK_LABEL, MODEL_TRIES, type ModelTask, modelsByProvider, multiplierLabel, recommendedOrder, speedLabel, useAiOverview } from '../../../lib/ai';
 import { useAccountMutation } from '../../../lib/queries';
 import { OwnKeysCard } from './OwnKeysCard';
 import { t as translate, tx } from '../../../i18n';
@@ -50,9 +50,11 @@ const SWITCHES: { key: keyof Switches; label: string; help: string; needsProvide
 ];
 
 /** `task` doluysa o işin kendi sırasıdır: model eklenir, çıkarılır; boş sıra genel sırayı izler. */
-function ModelOrderDialog({ task, models, order, onClose, onSave, busy, error }: { task: ModelTask | null; models: AiModel[]; order: string[]; busy: boolean; error: unknown; onClose(): void; onSave(next: string[]): void }) {
+function ModelOrderDialog({ task, models, order, rows: saved, onClose, onSave, busy, error }: { task: ModelTask | null; models: AiModel[]; order: string[]; /** Yoksa sunucu satır adı ve derinliği saklamıyor. */ rows?: Record<string, AiModelRow>; busy: boolean; error: unknown; onClose(): void; onSave(next: string[], rows: Record<string, AiModelRow>): void }) {
   const known = order.filter((k) => models.some((m) => m.key === k));
   const [list, setList] = useState<string[]>(() => (task ? known : known.concat(models.map((m) => m.key).filter((k) => !known.includes(k)))));
+  const [rows, setRows] = useState<Record<string, AiModelRow>>(saved ?? {});
+  const setRow = (key: string, next: AiModelRow) => setRows((all) => ({ ...all, [key]: { ...all[key], ...next } }));
   const move = (i: number, d: -1 | 1) => {
     const next = [...list];
     const j = i + d;
@@ -78,7 +80,7 @@ function ModelOrderDialog({ task, models, order, onClose, onSave, busy, error }:
           {list.map((k, i) => {
             const m = models.find((x) => x.key === k)!;
             return (
-              <Stack key={k} component="li" direction="row" alignItems="center" spacing={0.5} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, pl: 1.5, minHeight: 48 }}>
+              <Stack key={k} component="li" direction="row" alignItems="center" useFlexGap flexWrap="wrap" columnGap={0.5} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, pl: 1.5, minHeight: 48 }}>
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                   <Typography variant="body2">
                     {i + 1}. {m.label}
@@ -98,6 +100,16 @@ function ModelOrderDialog({ task, models, order, onClose, onSave, busy, error }:
                     <CloseIcon fontSize="small" />
                   </IconButton>
                 )}
+                {saved && (
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ flexBasis: '100%', pr: 1.5, pt: 0.5, pb: 1.5 }}>
+                    <TextField size="small" fullWidth label={translate('Satır adı (isteğe bağlı)')} value={rows[k]?.name ?? ''} disabled={busy} onChange={(e) => setRow(k, { name: e.target.value })} slotProps={{ htmlInput: { maxLength: 60, 'aria-label': translate('{model} satır adı', { model: m.label }) } }} />
+                    <TextField select size="small" fullWidth label={translate('Düşünme derinliği')} value={rows[k]?.effort ?? ''} disabled={busy} onChange={(e) => setRow(k, { effort: (e.target.value || undefined) as AiEffort | undefined })}
+                      slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': translate('{model} düşünme derinliği', { model: m.label }) } }, inputLabel: { shrink: true } }}>
+                      <MenuItem value="">{translate('Varsayılan')}</MenuItem>
+                      {effortsOf(m).map((e) => <MenuItem key={e} value={e}>{translate(EFFORT_LABEL[e])}</MenuItem>)}
+                    </TextField>
+                  </Stack>
+                )}
               </Stack>
             );
           })}
@@ -114,13 +126,16 @@ function ModelOrderDialog({ task, models, order, onClose, onSave, busy, error }:
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={busy}>{translate('Vazgeç')}</Button>
-        <Button variant="contained" disabled={busy} onClick={() => onSave(list)}>
+        <Button variant="contained" disabled={busy} onClick={() => onSave(list, Object.fromEntries(list.flatMap((k) => { const name = rows[k]?.name?.trim(); const effort = rows[k]?.effort; return name || effort ? [[k, { ...(name ? { name } : {}), ...(effort ? { effort } : {}) }]] : []; })))}>
           {translate('Sırayı kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
   );
 }
+
+/** Sırada görünen metin: verilen ad ya da model adı, seçildiyse derinliğiyle. */
+const rowText = (m: AiModel, row: AiModelRow | undefined) => `${row?.name ?? m.label}${row?.effort ? ` (${translate(EFFORT_LABEL[row.effort])})` : ''}`;
 
 export function AiSettingsTab() {
   const overview = useAiOverview();
@@ -230,7 +245,7 @@ export function AiSettingsTab() {
         <SectionCard title={translate('Görev başına model')} subtitle={translate('Her iş için ayrı model seçebilirsiniz; örneğin fatura okumada daha dikkatli, asistanda daha hızlı bir model. Seçilmeyen iş genel sırayı izler.')}>
           <Stack component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }} aria-label={translate('Görev başına model')}>
             {(Object.keys(MODEL_TASK_LABEL) as ModelTask[]).map((t) => {
-              const own = (s.taskModelOrder?.[t] ?? []).flatMap((k) => o.models.find((m) => m.key === k)?.label ?? []);
+              const own = (s.taskModelOrder?.[t] ?? []).flatMap((k) => { const m = o.models.find((x) => x.key === k); return m ? [rowText(m, s.modelRows?.[t]?.[k])] : []; });
               const label = translate(MODEL_TASK_LABEL[t].label);
               return (
                 <Stack key={t} component="li" direction={{ xs: 'column', sm: 'row' }} alignItems={{ sm: 'center' }} spacing={1} sx={{ py: 1.5, borderTop: 1, borderColor: 'divider', '&:first-of-type': { borderTop: 0 } }}>
@@ -336,6 +351,7 @@ export function AiSettingsTab() {
           key={ordering}
           task={ordering === 'GENERAL' ? null : ordering}
           models={o.models}
+          rows={s.modelRows && (s.modelRows[ordering] ?? {})}
           order={ordering === 'GENERAL' ? s.modelOrder : (s.taskModelOrder?.[ordering] ?? [])}
           busy={save.isPending}
           error={save.error}
@@ -343,7 +359,7 @@ export function AiSettingsTab() {
             save.reset();
             setOrdering(null);
           }}
-          onSave={(next) => save.mutate(ordering === 'GENERAL' ? { modelOrder: next } : { taskModelOrder: { [ordering]: next } }, { onSuccess: () => setOrdering(null) })}
+          onSave={(next, rows) => save.mutate({ ...(ordering === 'GENERAL' ? { modelOrder: next } : { taskModelOrder: { [ordering]: next } }), ...(s.modelRows ? { modelRows: { [ordering]: rows } } : {}) }, { onSuccess: () => setOrdering(null) })}
         />
       )}
     </Stack>

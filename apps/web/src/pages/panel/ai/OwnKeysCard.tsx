@@ -16,6 +16,7 @@ import {
   IconButton,
   InputAdornment,
   Link,
+  MenuItem,
   Stack,
   TextField,
   Typography,
@@ -26,7 +27,7 @@ import { OWN_KEY_STEPS } from './ownKeySteps';
 
 import { ConfirmDialog, ErrorAlert, Loading } from '../../../components/common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
-import { AI_INVALIDATE, COST_LABEL, OWN_KEY_TASK_LABEL, type OwnKeyList, type OwnKeyProvider, type OwnKeyTask, type OwnKeyTestResult, ownKeyTone, useOwnKeys } from '../../../lib/ai';
+import { AI_INVALIDATE, type AiEffort, COST_LABEL, EFFORT_LABEL, EFFORTS, OWN_KEY_TASK_LABEL, type OwnKeyList, type OwnKeyProvider, type OwnKeyTask, type OwnKeyTestResult, ownKeyTone, useOwnKeys } from '../../../lib/ai';
 import { fmtDateTime } from '../../../lib/format';
 import { OwnKeyCapForm } from './OwnKeyCap';
 import { useAccountMutation } from '../../../lib/queries';
@@ -45,6 +46,7 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
     INVOICE_READ: p.taskModels?.INVOICE_READ ?? '',
     SHIFT_EXPLAIN: p.taskModels?.SHIFT_EXPLAIN ?? '',
   });
+  const [efforts, setEfforts] = useState<Partial<Record<OwnKeyTask, AiEffort>>>(p.taskEfforts ?? {});
   const [live, setLive] = useState<string[] | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
   const [loadingModels, setLoadingModels] = useState(false);
@@ -52,7 +54,7 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
   const [testResult, setTestResult] = useState<OwnKeyTestResult | null>(null);
   const base = `/ai/own-keys/${p.provider}`;
 
-  const save = useAccountMutation((a, body: { apiKey?: string; model: string; activate?: boolean; taskModels?: Record<OwnKeyTask, string | null> }) => a.put<OwnKeyList>(base, body), AI_INVALIDATE);
+  const save = useAccountMutation((a, body: { apiKey?: string; model: string; activate?: boolean; taskModels?: Record<OwnKeyTask, string | null>; taskEfforts?: Record<OwnKeyTask, AiEffort | null> }) => a.put<OwnKeyList>(base, body), AI_INVALIDATE);
   const test = useAccountMutation((a, _: void) => a.post<OwnKeyTestResult>(`${base}/test`, {}), AI_INVALIDATE);
   const activate = useAccountMutation((a, _: void) => a.post<OwnKeyList>(`${base}/activate`, {}), AI_INVALIDATE);
   const deactivate = useAccountMutation((a, _: void) => a.post<OwnKeyList>('/ai/own-keys/deactivate', {}), AI_INVALIDATE);
@@ -63,7 +65,8 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
   const taskKeys = Object.keys(OWN_KEY_TASK_LABEL) as OwnKeyTask[];
   const taskBad = taskKeys.some((t) => tasks[t].trim() !== '' && !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/.test(tasks[t].trim()));
   const tasksDirty = taskKeys.some((t) => tasks[t].trim() !== (p.taskModels?.[t] ?? ''));
-  const dirty = apiKey.trim() !== '' || (p.configured && (trimmed !== p.model || tasksDirty));
+  const effortsDirty = !!p.taskEfforts && taskKeys.some((t) => (efforts[t] ?? '') !== (p.taskEfforts?.[t] ?? ''));
+  const dirty = apiKey.trim() !== '' || (p.configured && (trimmed !== p.model || tasksDirty || effortsDirty));
   const canSave = !modelBad && !taskBad && (p.configured ? dirty : apiKey.trim() !== '');
   const busy = save.isPending || test.isPending || activate.isPending || deactivate.isPending || remove.isPending;
   const options = [...new Set([...p.suggestions.map((s) => s.id), ...(live ?? [])])];
@@ -84,7 +87,7 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
 
   async function onSave() {
     setTestResult(null);
-    await save.mutateAsync({ ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}), model: trimmed, ...(tasksDirty ? { taskModels: Object.fromEntries(taskKeys.map((t) => [t, tasks[t].trim() || null])) as Record<OwnKeyTask, string | null> } : {}), ...(!anyActive ? { activate: true } : {}) });
+    await save.mutateAsync({ ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}), model: trimmed, ...(tasksDirty ? { taskModels: Object.fromEntries(taskKeys.map((t) => [t, tasks[t].trim() || null])) as Record<OwnKeyTask, string | null> } : {}), ...(effortsDirty ? { taskEfforts: Object.fromEntries(taskKeys.map((t) => [t, efforts[t] ?? null])) as Record<OwnKeyTask, AiEffort | null> } : {}), ...(!anyActive ? { activate: true } : {}) });
     setApiKey('');
     setShow(false);
   }
@@ -190,16 +193,26 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
           <Typography component="summary" variant="body2" sx={{ cursor: 'pointer' }}>{translate('Görev başına model (isteğe bağlı)')}</Typography>
           <Stack gap={1} sx={{ mt: 1 }}>
             <Typography variant="caption" color="text.secondary">{translate('Boş bırakılan görev yukarıdaki modeli kullanır. Kaydedince her model ayrıca sınanır.')}</Typography>
+            {p.taskEfforts && <Typography variant="caption" color="text.secondary">{translate('Derinlik arttıkça model daha uzun düşünür ve daha çok birim harcar. Modelde olmayan düzeyde en yakını kullanılır.')}</Typography>}
             {taskKeys.map((t) => (
+              <Stack key={t} direction={{ xs: 'column', sm: 'row' }} gap={1}>
               <TextField
-                key={t}
                 size="small"
+                fullWidth
                 label={translate(OWN_KEY_TASK_LABEL[t])}
                 placeholder={trimmed || p.defaultModel}
                 value={tasks[t]}
                 onChange={(e) => setTasks((prev) => ({ ...prev, [t]: e.target.value }))}
                 error={tasks[t].trim() !== '' && !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/.test(tasks[t].trim())}
               />
+              {p.taskEfforts && (
+                <TextField select size="small" fullWidth sx={{ maxWidth: { sm: 180 } }} label={translate('Düşünme derinliği')} value={efforts[t] ?? ''} onChange={(e) => setEfforts((prev) => ({ ...prev, [t]: (e.target.value || undefined) as AiEffort | undefined }))}
+                  slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': translate('{is} düşünme derinliği', { is: translate(OWN_KEY_TASK_LABEL[t]) }) } }, inputLabel: { shrink: true } }}>
+                  <MenuItem value="">{translate('Varsayılan')}</MenuItem>
+                  {EFFORTS.map((e) => <MenuItem key={e} value={e}>{translate(EFFORT_LABEL[e])}</MenuItem>)}
+                </TextField>
+              )}
+              </Stack>
             ))}
           </Stack>
         </Box>

@@ -21,6 +21,8 @@ export class SaveOwnKeyDto {
   @IsOptional() @IsBoolean() activate?: boolean;
   /** Görev başına model: { ASSISTANT?, INVOICE_READ?, SHIFT_EXPLAIN? }; boş değer ana modeli kullanır. Değerler serviste denetlenir. */
   @IsOptional() @IsObject() taskModels?: Record<string, string | null>;
+  /** Görev başına düşünme derinliği; boş değer varsayılanı kullanır. */
+  @IsOptional() @IsObject() taskEfforts?: Record<string, string | null>;
 }
 
 /** u-ai: aylık harcama tavanı; `monthlyCapUsd: null` tavanı kaldırır. */

@@ -19,7 +19,7 @@ import { requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 import { shortOf } from './ai-ledger';
 import type { QuoteFileDto } from './ai.dto';
-import { type Answered, AiService, EFFORT, orderFor, type RunHooks } from './ai.service';
+import { type Answered, AiService, chosenEffort, EFFORT, orderFor, rowFor, type RunHooks } from './ai.service';
 import { applyCitations } from './citations';
 import { conversationScope } from './conversation-scope';
 import { completionCredits } from './credits';
@@ -137,8 +137,8 @@ export class AiFileQuestionService {
     const own = await this.ownKeys.route(access, 'ASSISTANT');
     if (!own && !(this.provider.available && this.provider.askDocument)) throw off('Yapay zekâ sağlayıcısı tanımlı değil.');
     const saved = o.effort || !o.conversationId ? null : await this.db.run(access, (tx) => tx.aiConversation.findUnique({ where: { id: o.conversationId! }, select: { effort: true } }));
-    const effort = (o.effort ?? saved?.effort ?? 'medium') as Effort;
     const model = own ? own.client.models()[0]! : this.ai.resolveModel(o.model ?? undefined, orderFor(settings, 'ASSISTANT'), 'ASSISTANT');
+    const effort = chosenEffort(model, !!own, (o.effort ?? saved?.effort ?? (own ? own.effort : rowFor(settings, 'ASSISTANT', model.key).effort) ?? 'medium') as Effort);
     const input = questionInput(model.key, o.text, effort, EFFORT[effort], count);
     return {
       settings, own, model, effort, input,

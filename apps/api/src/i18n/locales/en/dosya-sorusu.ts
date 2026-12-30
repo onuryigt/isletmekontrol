@@ -16,5 +16,8 @@ const dict: Record<string, string> = {
   "Bu soru en çok {azami} kredi harcayabilir; onaylanan tutar yetmiyor. Yeni tutarı onaylayın. Kredi düşülmedi.": "This question may use up to {azami} credits; the approved amount is not enough. Approve the new amount. No credit was deducted.",
   "PDF dosyalarının toplamı en çok {max} MB olabilir.": "The PDF files can be at most {max} MB in total.",
   "{n} dosya": "Files: {n}",
+  "Model satırları geçersiz.": "The model rows are invalid.",
+  "Satır adı en çok {n} karakter olabilir.": "A row name can have at most {n} characters.",
+  "Bu derinlik seçilen modelde yok.": "The selected model does not have this depth.",
 };
 export default dict;

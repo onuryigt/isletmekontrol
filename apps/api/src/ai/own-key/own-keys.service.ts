@@ -20,6 +20,7 @@ import { memberAccesses } from '../../notifications/recipients';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { creditPeriod } from '../credits';
 import { openConnectionSecret, sealConnectionSecret, secretHint } from '../../pos-hub/secret';
+import { type Effort, EFFORTS } from './effort';
 import {
   ERROR_TEXT,
   fetchTransport,
@@ -56,6 +57,8 @@ export interface SaveOwnKeyInput {
   activate?: boolean;
   /** Görev başına model; verilirse tümüyle yerine geçer, boş değer görevi ana modele bırakır. */
   taskModels?: Partial<Record<OwnKeyTask, string | null>>;
+  /** Görev başına düşünme derinliği; verilirse tümüyle yerine geçer, boş değer varsayılanı bırakır. */
+  taskEfforts?: Partial<Record<OwnKeyTask, string | null>>;
 }
 
 /** Kendi anahtarda ayrı model seçilebilen görevler. */
@@ -72,6 +75,15 @@ export function taskModelsOf(raw: unknown): TaskModels {
     if (typeof v === 'string' && MODEL_ID.test(v)) out[t] = v;
   }
   return out;
+}
+
+export type TaskEfforts = Partial<Record<OwnKeyTask, Effort>>;
+const isEffort = (v: unknown): v is Effort => (EFFORTS as readonly unknown[]).includes(v);
+
+/** Kayıttaki görev derinlikleri; bilinmeyen ya da bozuk değerler atlanır. */
+export function taskEffortsOf(raw: unknown): TaskEfforts {
+  const v = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return Object.fromEntries(OWN_KEY_TASKS.flatMap((t) => (isEffort(v[t]) ? [[t, v[t]]] : [])));
 }
 
 /** Bu anahtarın kullandığı ayrı modeller: ana model önce. */
@@ -127,7 +139,7 @@ function view(provider: OwnKeyProvider, r: Row | undefined, now: Date = new Date
     suggestions: info.suggestions,
     readsPdf: info.readsPdf,
   };
-  if (!r) return { ...base, configured: false as const, hint: null, model: null, taskModels: {} as TaskModels, active: false, status: null, statusLabel: 'Yapılandırılmadı', checkedAt: null, lastUsedAt: null, requestCount: 0, errorCount: 0, inputUnits: 0, outputUnits: 0, lastError: null, cap: null };
+  if (!r) return { ...base, configured: false as const, hint: null, model: null, taskModels: {} as TaskModels, taskEfforts: {} as TaskEfforts, active: false, status: null, statusLabel: 'Yapılandırılmadı', checkedAt: null, lastUsedAt: null, requestCount: 0, errorCount: 0, inputUnits: 0, outputUnits: 0, lastError: null, cap: null };
   const status = r.status as OwnKeyStatus;
   return {
     ...base,
@@ -135,6 +147,7 @@ function view(provider: OwnKeyProvider, r: Row | undefined, now: Date = new Date
     hint: r.hint,
     model: r.model,
     taskModels: taskModelsOf(r.taskModels),
+    taskEfforts: taskEffortsOf(r.taskEfforts),
     active: r.active,
     status,
     statusLabel: labelText(STATUS_LABEL[status]) ?? status,
@@ -159,6 +172,8 @@ export interface OwnKeyRoute {
   client: OwnKeyClient;
   /** Görevin modeli hata verirse denenecek ana model; ikisi aynıysa yok. */
   spare?: OwnKeyRoute;
+  /** Görev için seçilen düşünme derinliği. */
+  effort?: Effort;
 }
 
 @Injectable()
@@ -215,6 +230,14 @@ export class OwnKeysService {
         tasks[k as OwnKeyTask] = m;
       }
     }
+    let efforts: TaskEfforts | undefined;
+    if (input.taskEfforts) {
+      for (const [k, v] of Object.entries(input.taskEfforts)) {
+        if (!(OWN_KEY_TASKS as readonly string[]).includes(k)) throw new BadRequestException('Bilinmeyen görev.');
+        if (v && !isEffort(v)) throw new BadRequestException('Bu derinlik seçilen modelde yok.');
+      }
+      efforts = taskEffortsOf(input.taskEfforts);
+    }
     const apiKey = input.apiKey?.trim();
     if (apiKey !== undefined && apiKey !== '' && !info.keyPattern.test(apiKey)) {
       throw new BadRequestException(tmsg('Bu bir {saglayici} anahtarına benzemiyor. Anahtar "{onek}" ile başlamalı.', { saglayici: info.label, onek: info.keyPlaceholder }));
@@ -229,6 +252,7 @@ export class OwnKeysService {
       const data = {
         model,
         ...(tasks !== undefined ? { taskModels: tasks } : {}),
+        ...(efforts !== undefined ? { taskEfforts: efforts } : {}),
         ...(keyChanged ? { sealed: sealConnectionSecret(context(access.accountId, provider), apiKey), hint: secretHint(apiKey)! } : {}),
         ...(keyChanged || modelChanged ? { status: 'UNTESTED', checkedAt: null, lastErrorCode: null, lastErrorAt: null } : {}),
       };
@@ -239,7 +263,7 @@ export class OwnKeysService {
         action: 'ai.own_key_saved',
         entityType: 'AI_OWN_KEY',
         entityId: row.id,
-        meta: { provider, model, keyChanged, modelChanged, ...(tasks !== undefined ? { taskModels: tasks } : {}) },
+        meta: { provider, model, keyChanged, modelChanged, ...(tasks !== undefined ? { taskModels: tasks } : {}), ...(efforts !== undefined ? { taskEfforts: efforts } : {}) },
       });
       return keyChanged || modelChanged;
     });
@@ -382,12 +406,12 @@ export class OwnKeysService {
   // -------------------------------------------------------------------------
 
   /** Etkin anahtarın özeti (anahtar açılmaz); genel bakış ve durum için. */
-  async activeInfo(access: Access): Promise<{ provider: OwnKeyProvider; label: string; model: string; status: OwnKeyStatus; statusLabel: string } | null> {
+  async activeInfo(access: Access): Promise<{ provider: OwnKeyProvider; label: string; model: string; status: OwnKeyStatus; statusLabel: string; assistantModel: string; effort: Effort | null } | null> {
     const row = await this.db.run(access, (tx) => tx.aiOwnKey.findFirst({ where: { accountId: access.accountId, active: true } }));
     if (!row) return null;
     const provider = row.provider as OwnKeyProvider;
     const status = row.status as OwnKeyStatus;
-    return { provider, label: PROVIDER_INFO[provider].label, model: row.model, status, statusLabel: labelText(STATUS_LABEL[status]) ?? status };
+    return { provider, label: PROVIDER_INFO[provider].label, model: row.model, status, statusLabel: labelText(STATUS_LABEL[status]) ?? status, assistantModel: taskModelsOf(row.taskModels).ASSISTANT ?? row.model, effort: taskEffortsOf(row.taskEfforts).ASSISTANT ?? null };
   }
 
   /** Hesabın etkin anahtarı; yoksa null (platform sağlayıcısı ve kredi). */
@@ -397,7 +421,8 @@ export class OwnKeysService {
     const provider = row.provider as OwnKeyProvider;
     // Göreve ayrı model seçildiyse o, yoksa anahtarın ana modeli.
     const model = (task && taskModelsOf(row.taskModels)[task]) || row.model;
-    const at = (m: string): OwnKeyRoute => ({ id: row.id, provider, label: PROVIDER_INFO[provider].label, model: m, client: this.client(row, m) });
+    const effort = task && taskEffortsOf(row.taskEfforts)[task];
+    const at = (m: string): OwnKeyRoute => ({ ...(effort ? { effort } : {}), id: row.id, provider, label: PROVIDER_INFO[provider].label, model: m, client: this.client(row, m) });
     return { ...at(model), ...(model === row.model ? {} : { spare: at(row.model) }) };
   }
 

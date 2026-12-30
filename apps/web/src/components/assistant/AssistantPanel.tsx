@@ -73,6 +73,8 @@ import {
   type ChartData,
   type ConversationTopic,
   EFFORT_LABEL,
+  effortsOf,
+  nearestEffort,
   fmtCredits,
   INVOICE_FILE_ACCEPT,
   type InvoiceDraftResponse,
@@ -630,7 +632,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [model, setModel] = useState('auto');
-  const [effort, setEffort] = useState<AiEffort>('medium');
+  const [chosenEffort, setEffort] = useState<AiEffort | null>(null);
   const [rated, setRated] = useState<Record<string, 1 | -1 | null>>({});
   const dictation = useDictation((said) => said && setText((v) => `${v ? `${v} ` : ''}${said}`.slice(0, MAX_QUESTION)));
   const listening = dictation.listening;
@@ -749,6 +751,10 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     onError: refused,
   });
 
+  const activeModel = overview.data?.models.find((m) => m.key === (model === 'auto' ? overview.data?.autoModel : model)) ?? overview.data?.models[0];
+  const efforts = effortsOf(activeModel);
+  // Seçilmediyse yöneticinin asistan için belirlediği derinlik; modelde yoksa en yakını gider.
+  const effort = nearestEffort(efforts, chosenEffort ?? activeModel?.defaultEffort ?? 'medium');
   const limits = background && overview.data?.fileQuestions?.types.length ? overview.data.fileQuestions : null;
   const fileQuestion = useFileQuestion({
     limits,
@@ -1234,12 +1240,17 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                   {translate('Yanıt')}
                 </Typography>
                 <ToggleButtonGroup size="small" exclusive value={effort} onChange={(_e, v: AiEffort | null) => v && setEffort(v)} aria-label={translate('Yanıt ayrıntısı')} sx={{ flexWrap: 'wrap' }}>
-                  {(Object.keys(EFFORT_LABEL) as AiEffort[]).map((k) => (
+                  {efforts.map((k) => (
                     <ToggleButton key={k} value={k}>
                       {translate(EFFORT_LABEL[k])}
                     </ToggleButton>
                   ))}
                 </ToggleButtonGroup>
+                {(effort === 'xhigh' || effort === 'max') && (
+                  <Typography variant="caption" color="text.secondary" sx={{ flexBasis: '100%' }}>
+                    {translate('Yanıt birkaç dakika sürebilir. Ücreti sağlayıcınız alır.')}
+                  </Typography>
+                )}
               </Stack>
             )}
             {o.models.length > 0 && !composingInvoice && (

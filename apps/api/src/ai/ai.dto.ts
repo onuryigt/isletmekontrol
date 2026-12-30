@@ -23,6 +23,7 @@ import {
 
 import { CONNECTION_CATEGORIES, GRANTABLE_READ_TOOLS } from './connection-scope';
 import { MAX_FILES } from './file-question';
+import { type Effort, EFFORTS } from './own-key/effort';
 import { ConversationTopic, TOPICS } from './topics';
 import { GRANTABLE_WRITE_TOOLS } from './write-tools';
 
@@ -40,6 +41,8 @@ export class TaskModelOrderDto {
 }
 
 export class UpdateAiSettingsDto {
+  /** Sıradaki satırların adı ve derinliği: { GENERAL | görev: { model: { name?, effort? } } }. Gönderilen sıranın hepsinin yerine geçer; serviste denetlenir. */
+  @IsOptional() @IsObject() modelRows?: Record<string, unknown>;
   @IsOptional() @ValidateNested() @Type(() => TaskModelOrderDto) taskModelOrder?: TaskModelOrderDto;
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(60, { each: true }) modelOrder?: string[];
   @IsOptional() @IsBoolean() assistantEnabled?: boolean;
@@ -69,7 +72,7 @@ export class AskDto {
   @IsOptional() @IsString() @MaxLength(60) model?: string;
   @IsOptional() @ValidateNested() @Type(() => AttachmentDto) attachment?: AttachmentDto;
   /** Yanıtın ayrıntısı: kısa, dengeli ya da ayrıntılı (yanıt uzunluğu ve yönerge). */
-  @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high';
+  @IsOptional() @IsIn(EFFORTS) effort?: Effort;
   /** Bu soru sohbetteki hangi sorunun düzenlenmiş hâli; yalnız etiket içindir, yanıtı değiştirmez. */
   @IsOptional() @IsUUID() editedFrom?: string;
 }
@@ -83,7 +86,7 @@ export class StartRunDto extends AskDto {
 export class RetryRunDto {
   @IsUUID() requestId!: string;
   @IsOptional() @IsString() @MaxLength(60) @Storable() model?: string;
-  @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high';
+  @IsOptional() @IsIn(EFFORTS) effort?: Effort;
   /** Belgenin metni saklanmaz; belgeli soru yeniden denenirken yeniden gönderilir. */
   @IsOptional() @ValidateNested() @Type(() => AttachmentDto) attachment?: AttachmentDto;
 }
@@ -106,7 +109,7 @@ export class QuoteFileDto {
   @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MAX_FILES) @ValidateNested({ each: true }) @Type(() => QuotedFileDto) files?: QuotedFileDto[];
   @IsOptional() @IsUUID() conversationId?: string;
   @IsOptional() @IsString() @MaxLength(60) @Storable() model?: string;
-  @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high';
+  @IsOptional() @IsIn(EFFORTS) effort?: Effort;
 }
 
 /** Dosyalı sorunun yeniden denenmesi (multipart; dosya alanı `file`). */
@@ -115,7 +118,7 @@ export class RetryFileRunDto {
   /** Kişinin onayladığı en yüksek kredi. */
   @Type(() => Number) @IsInt({ message: 'Onaylanan kredi geçersiz.' }) @Min(0) @Max(1_000_000) approvedCredits!: number;
   @IsOptional() @IsString() @MaxLength(60) @Storable() model?: string;
-  @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high';
+  @IsOptional() @IsIn(EFFORTS) effort?: Effort;
 }
 
 /** Fotoğraf ya da PDF ile yeni soru (multipart; dosya alanı `file`). */
@@ -144,7 +147,7 @@ export class UpdateConversationDto {
   @IsOptional() @IsIn(TOPICS) topic?: ConversationTopic;
   @IsOptional() @IsBoolean() archived?: boolean;
   /** Düşünme derinliği; null: seçimi kaldırır. */
-  @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high' | null;
+  @IsOptional() @IsIn(EFFORTS) effort?: Effort | null;
 }
 
 /** s-ai: sohbete yüklenen faturadan taslak. */

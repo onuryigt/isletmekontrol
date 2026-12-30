@@ -6888,6 +6888,8 @@ model AiSettings {
   connectionsEnabled  Boolean  @default(true) @map("connections_enabled")
   /// Görev başına model sırası: { assistant, invoice, menuImport } (ai2). Boş görev genel sırayı kullanır.
   taskModelOrder      Json     @default("{}") @map("task_model_order")
+  /// Sıradaki satırların adı ve derinliği: { "GENERAL": { "model": { "name", "effort" } } }.
+  modelRows           Json     @default("{}") @map("model_rows")
   /// Kişi başı aylık kredi sınırı; boşsa sınır yok.
   perUserMonthlyLimit Int?     @map("per_user_monthly_limit")
   /// Bakiye bu yüzdenin altına inince uyarı gider (aylık kotaya göre).
@@ -12294,6 +12296,8 @@ model AiOwnKey {
   /// Görev başına model: { "invoice": "model-adi" } (ai2). Boşsa `model`.
   /// Anahtar: ASSISTANT | INVOICE_READ | SHIFT_EXPLAIN; değer model adı.
   taskModels    Json      @default("{}") @map("task_models")
+  /// Görev başına düşünme derinliği: { "INVOICE_READ": "high" }.
+  taskEfforts   Json      @default("{}") @map("task_efforts")
   lastErrorCode String?   @map("last_error_code") @db.VarChar(32)
   lastErrorAt   DateTime? @map("last_error_at")
   createdById   String?   @map("created_by_id") @db.Uuid
