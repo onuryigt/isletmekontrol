@@ -5,6 +5,7 @@ import { Alert, Box, Button, Checkbox, FormControlLabel, Dialog, DialogContent, 
 import { type FormEvent, useLayoutEffect, useRef, useState } from 'react';
 
 import { errorText } from '../../components/common';
+import { useCloseGuard } from './drawer/useCloseGuard';
 import { useOskField } from './OnScreenKeyboard';
 
 export function CustomerDialog({
@@ -31,6 +32,7 @@ export function CustomerDialog({
   const [consent, setConsent] = useState(false);
   const [registered, setRegistered] = useState<string | null>(null);
   const allowed = !!addMember;
+  const guard = useCloseGuard(open && !!packageSale);
   const epoch = useRef(0);
   const saving = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -99,7 +101,10 @@ export function CustomerDialog({
   const nameOsk = useOskField({ value: name, onChange: editName, label: t('Ad soyad', 'Full name'), maxLength: 120 });
 
   return (
-    <Dialog open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="xs" aria-labelledby="pos-customer-title">
+    <Dialog open={open} {...(packageSale ? guard.dialog : {})} onClose={(_, reason) => {
+      if (busy || (packageSale && reason === 'backdropClick' && !guard.ready)) return;
+      onClose();
+    }} fullWidth maxWidth="xs" aria-labelledby="pos-customer-title">
       <Box component="form" onSubmit={submit} noValidate>
         <DialogTitle id="pos-customer-title" fontWeight={700}>
           {register ? t('Yeni üye', 'New member') : 'Müşteri ekle'}

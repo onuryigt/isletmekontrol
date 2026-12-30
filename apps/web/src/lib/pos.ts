@@ -614,8 +614,6 @@ export interface SaleCategory {
 }
 
 export interface SaleItem {
-  /** Ön ödemeli hak paketi yalnız tam adet satılır. */
-  isPackage?: boolean;
   saleWindow?: { from?: string | null; to?: string | null; days?: number[] | null } | null;
   /** Yalnız yerel fiyat listesi görünümünde, seçeneğin bu ürüne özel hazır farkı. */
   portionDeltas?: Record<string, number>;
@@ -662,6 +660,8 @@ export interface SaleItem {
   hiddenOptions?: Record<string, string[]>;
   /** POS-4: açık fiyatlı ürün — satışta fiyat sorulur (`price` önerilen fiyat). */
   openPrice?: boolean;
+  /** Önceden ödenen paket: yalnız tam adetle ve üyeye satılır. */
+  isPackage?: boolean;
   // ---- menu2 (eski önbellekteki pakette yok) ----
   /** M33: favori ürün (satış ekranında "Favoriler" sekmesi). */
   favorite?: boolean;

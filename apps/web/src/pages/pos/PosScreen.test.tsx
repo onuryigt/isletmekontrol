@@ -1,3 +1,4 @@
+import { terminalOps } from './offlineTestKit';
 import { DEFAULT_SETTINGS } from '../../lib/posFloor';
 import { openBasketTools, openLineTools } from './ticketPanelTestTools';
 import { CacheProvider } from '@emotion/react';
@@ -665,6 +666,42 @@ describe('satış ekranı (/satis)', () => {
     expect(search).toHaveValue('a');
     await userEvent.click(screen.getByRole('button', { name: 'Ürün aramasını temizle' }));
     expect(search).toHaveValue('');
+  });
+
+  it.each([true, false])('menü hatası üyelik denetleyen sunucuda normal kartı durdurmaz (kayıt izni %s)', async addMember => {
+    writeCachedPackage(basePkg);
+    const server = posServer();
+    renderPos({ ...server.routes,
+      'GET /pos/terminal/ops': terminalOps({ can: { ...terminalOps().can, addMember } }),
+      'GET /pos/menu/terminal': reply(500, { message: 'Menü alınamadı.' }),
+    }, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay,/ }));
+    await waitFor(() => expect(payButton('Kredi kartı ile öde')).toBeEnabled());
+    await userEvent.keyboard('{F9}');
+    expect(await screen.findByRole('dialog', { name: 'Kredi kartı ile ödeme' })).toBeVisible();
+    expect(server.commands.map(req => req.body.type)).toEqual(['ADD_ITEM']);
+  });
+
+  it('menü hatası sırasında yeni sunucudaki üyesiz paket F9 ile kartı açmaz', async () => {
+    writeCachedPackage(basePkg);
+    const server = posServer();
+    const detail = vi.fn(() => ({ ...server.ticket, requiresPackageMember: true }));
+    renderPos({ ...server.routes,
+      'GET /pos/terminal/ops': terminalOps({ can: { ...terminalOps().can, addMember: false } }),
+      'GET /pos/menu/terminal': reply(500, { message: 'Menü alınamadı.' }),
+      'GET /pos/tickets/t1': detail,
+    }, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay,/ }));
+    await openBasketTools();
+    await userEvent.click(await screen.findByRole('button', { name: 'Beklet' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Bekleyenler (1)' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Adisyon #12 devam et' }));
+    await waitFor(() => expect(payButton('Kredi kartı ile öde')).toBeEnabled());
+    expect(detail).toHaveBeenCalled();
+    await userEvent.keyboard('{F9}');
+    expect(await screen.findByRole('dialog', { name: 'Müşteri ekle' })).toBeVisible();
+    expect(screen.queryByRole('dialog', { name: 'Kredi kartı ile ödeme' })).toBeNull();
+    expect(server.commands.map(req => req.body.type)).toEqual(['ADD_ITEM']);
   });
 
   it('önbellekteki paket işaretsizse ilk menü doğrulanmadan kart ekranı açılmaz', async () => {

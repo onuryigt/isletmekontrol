@@ -1196,7 +1196,8 @@ export function SaleScreen({
     rt.hub.directCard && !rt.hub.unsettledTicket(ticket.server);
   const payments = usePayments({
     discountMenu: verifiedMenu,
-    cardMenuPending: !menuReady,
+    // Yeni sunucuda adisyon üyelik gereksinimini bildirir. Kayıt izni kapalı olsa da alan gelir.
+    cardMenuPending: !menuReady && typeof opsCtl.ops?.can.addMember !== 'boolean',
     retryCardMenu: pkgError ? refreshPkg : undefined,
     packageSale,
     currency: pkg?.terminal.currency,

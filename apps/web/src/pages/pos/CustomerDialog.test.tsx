@@ -47,3 +47,14 @@ it('kasadan üye kaydı sırasında yetki kalkarsa geç yanıt adisyona eklenmez
   expect(props.onSave).not.toHaveBeenCalled();
   expect(props.onClose).not.toHaveBeenCalled();
 });
+
+it('paket için müşteri seçimi açılırken ikinci dokunuş kapatmaz, vazgeç düğmesi bekletmez', () => {
+  const onClose = vi.fn();
+  render(<CustomerDialog open packageSale current={null} onSave={vi.fn()} onClose={onClose} />);
+  const outside = screen.getByRole('dialog').parentElement!;
+  fireEvent.mouseDown(outside);
+  fireEvent.click(outside);
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  expect(onClose).toHaveBeenCalledOnce();
+});
