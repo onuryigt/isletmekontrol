@@ -195,8 +195,13 @@ describe('tedarikçi fiyatları ve yıllık alış', () => {
     for (const row of [{ name: 'Kakao', unit: 'koli', unitPrice: 5000 }, { name: 'Kakao', unitPrice: 5000 }]) {
       expect((await send([row], { dryRun: true }).expect(200)).body.rows[0].messages[0]).toContain('0,50 TL / g');
     }
-    // İngilizce biçimli sayı 1,25 TL sanılmaz.
-    expect((await send([{ name: 'Kakao', unit: 'kg', unitPrice: '1,250.00' }], { dryRun: true }).expect(200)).body.rows[0].action).toBe('ERROR');
+    // Biçimi bozuk ya da İngilizce yazılmış sayı başka bir fiyat sanılmaz; onaylansa da yazılmaz.
+    const before = await mine();
+    for (const unitPrice of ['1,250.00', '12.34,50', '1..250,75', '5.0,00', '5 0,00']) {
+      for (const dryRun of [true, false]) expect((await send([{ name: 'Kakao', unit: 'kg', unitPrice }], { dryRun }).expect(200)).body).toMatchObject({ summary: { create: 0, update: 0, error: 1 }, rows: [{ action: 'ERROR' }] });
+    }
+    expect(await mine()).toEqual(before);
+    expect((await send([{ name: 'Kakao', unit: 'kg', unitPrice: '1 250,75 TL' }], { dryRun: true }).expect(200)).body.rows[0].messages[0]).toContain('1.250,75 TL / kg');
 
     await send(rows, {}, branchUser).expect(403);
     await api(B, B).post('/purchasing/prices/import').send({ businessId: A.businessId, supplierId: liste, dryRun: true, rows: [{ name: 'Un', unitPrice: 1 }] }).expect((r) => expect([403, 404]).toContain(r.status));

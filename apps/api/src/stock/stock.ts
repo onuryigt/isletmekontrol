@@ -278,14 +278,15 @@ export const cellText = (v: ImportCell): string => (v === null || v === undefine
 export function parseNumberCell(v: ImportCell): Dec | null | 'invalid' {
   if (v === null || v === undefined) return null;
   if (typeof v === 'number') return Number.isFinite(v) ? dec(v) : 'invalid';
-  let s = v.trim().replace(/\s/g, '');
+  let s = v.trim();
   if (!s) return null;
-  // Virgül varsa ondalık virgüldür, noktalar binliktir. Virgül yokken tek nokta
-  // ondalıktır (dışa aktarılan dosyalar böyle yazar); birden çok nokta binliktir.
-  // Nokta virgülden sonra geliyorsa sayı İngilizce biçimlidir ("1,250.00"): 1,25 okumak yerine reddedilir.
-  if (s.includes(',') && s.lastIndexOf('.') > s.indexOf(',')) return 'invalid';
-  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  // Binlik ayırıcı (nokta ya da boşluk) yalnız üçlü gruplar arasında durur. "12.34,50", "5 0,00" ya da
+  // İngilizce "1,250.00" ayırıcıları silinip başka bir sayı sanılmaz, reddedilir.
+  if (/^-?\d{1,3}(\s\d{3})+([.,]\d+)?$/.test(s)) s = s.replace(/\s/g, '');
+  else if (/^-?\d{1,3}(\.\d{3})+,\d+$/.test(s)) s = s.replace(/\./g, '');
+  // Virgül yokken tek nokta ondalıktır (dışa aktarılan dosyalar böyle yazar); birden çok nokta binliktir.
   else if (/^-?\d{1,3}(\.\d{3}){2,}$/.test(s)) s = s.replace(/\./g, '');
+  s = s.replace(',', '.');
   if (!/^-?\d+(\.\d+)?$/.test(s)) return 'invalid';
   return dec(s);
 }
@@ -300,7 +301,7 @@ export function parseQuantityCell(v: ImportCell): Dec | null | 'invalid' {
 
 /** Fiyat hücresi (TL) → kuruş. Miktardan farkı: "1.250" bin iki yüz elli liradır, "0.250" ondalıktır. */
 export function parsePriceCell(v: ImportCell): number | null | 'invalid' {
-  const text = typeof v === 'string' ? v.replace(/[₺\s]|TL|TRY/gi, '') : v;
+  const text = typeof v === 'string' ? v.replace(/₺|TRY|TL/gi, '').trim() : v;
   const n = parseNumberCell(typeof text === 'string' && /^[1-9]\d{0,2}(\.\d{3})+$/.test(text) ? text.replace(/\./g, '') : text);
   if (n === null || n === 'invalid') return n;
   if (n.isNegative()) return 'invalid';
