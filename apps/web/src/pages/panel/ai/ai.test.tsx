@@ -241,7 +241,8 @@ describe('asistan çekmecesi', () => {
       attachment: { name: 'fatura.txt', text: 'Tedarikçi: Ece Gıda\nToplam: 1.200 TL' },
     });
     expect(await screen.findByText('3 kredi harcandı')).toBeInTheDocument();
-    expect(screen.getByText('Eklenen belge: fatura.txt')).toBeInTheDocument();
+    // Sorulan belge sohbetten açılabildiği için adı düğmedir.
+    expect(screen.getByText('Eklenen belge:')).toContainElement(screen.getByRole('button', { name: /fatura\.txt/ }));
   });
 
   it('sunucunun kredi hatasını gösterir', async () => {
