@@ -418,7 +418,9 @@ export function SaleScreen({
   const station = useStationEvents();
   const [kitchenOpen, setKitchenOpen] = useState(false);
   const [waiting, setWaiting] = useState(false);
+  const [packageCustomer, setPackageCustomer] = useState<string | null>(null);
   const [customerOpen, setCustomerOpen] = useState(false);
+  useEffect(() => { setPackageCustomer(null); }, [ticket.server?.id, session.staff.membershipId]);
   const [confirmClear, setConfirmClear] = useState(false);
   const [drawer, setDrawerMode] = useState<DrawerMode | null>(null);
   // Aynı görünüm yeniden açılsa bile eski isteğin sonucu yeni listeye ait değildir.
@@ -1191,6 +1193,9 @@ export function SaleScreen({
     currencyRates: verifiedMenu?.currencyRates,
     refreshRates: refreshPkg,
     onOrderTypeRequired: requestOrderType,
+    onPackageMemberRequired: id => {
+      if (stillOn(id)) setPackageCustomer(id);
+    },
     cashierId: session.staff.membershipId,
     lineImage: settings.showImages === false ? undefined : lineImage,
     api,
@@ -1661,7 +1666,7 @@ export function SaleScreen({
     else if (firstCustom) setCustomScope({ context: saleContext, id: activeId });
   }, [customOpen, firstCustom, saleContext, activeId]);
   const [infoOpen, setInfoOpen] = useState(false);
-  const dialogOpen = infoOpen || customOpen || typePrompt || legacy.open || !!closedPreview || !!opening || sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || !!guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
+  const dialogOpen = infoOpen || customOpen || typePrompt || legacy.open || !!closedPreview || !!opening || sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || !!packageCustomer || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || !!guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
   // D1-14: açık pencere / giden komut kilidi bekletir; POS-10a: kesikte kuyruk boşalamaz, kilit yine düşer.
   useIdleHold((dialogOpen && !opening) || ticket.busy || (queued > 0 && online));
   // POS-4: F4 seçili kalemin işlemleri, F6 adisyon işlemleri.
@@ -2492,6 +2497,8 @@ export function SaleScreen({
       {opsCtl.layer}
       </ItemCurrency.Provider>
       <PaidScreen currency={pkg?.terminal.currency} persistent={rt.db.persistent} ticket={paid} onNew={newSale} onRefund={payAllowed && !paid?.queuedClose ? (t) => netGate('iade', () => payments.refund(t))() : undefined} onReopen={payAllowed && !paid?.queuedClose ? (t) => netGate('yeniden açma', () => payments.reopen(t))() : undefined} />
+      {packageCustomer && packageCustomer === activeId && <CustomerDialog open packageSale current={view?.customerLabel ?? null}
+        onClose={() => setPackageCustomer(null)} onSave={saveCustomer} />}
       <CustomerDialog open={customerOpen} current={view?.customerLabel ?? null} onClose={() => setCustomerOpen(false)} onSave={saveCustomer} />
       <TicketsDrawer
         currency={pkg?.terminal.currency}

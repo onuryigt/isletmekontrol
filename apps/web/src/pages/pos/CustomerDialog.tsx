@@ -9,11 +9,13 @@ import { useOskField } from './OnScreenKeyboard';
 export function CustomerDialog({
   open,
   current,
+  packageSale,
   onClose,
   onSave,
 }: {
   open: boolean;
   current: string | null;
+  packageSale?: boolean;
   onClose(): void;
   onSave(customer: string | null): Promise<void>;
 }) {
@@ -55,6 +57,7 @@ export function CustomerDialog({
           Müşteri ekle
         </DialogTitle>
         <DialogContent>
+          {packageSale && <Alert severity="info" sx={{ mb: 2 }}>Paketi alacak üyeyi seçin. Ödeme otomatik tekrarlanmaz.</Alert>}
           {current && (
             <Typography variant="body2" sx={{ mb: 2 }}>
               Şu an: <b>{current}</b>
@@ -77,7 +80,7 @@ export function CustomerDialog({
             </Alert>
           )}
           <Stack direction="row" spacing={1} sx={{ mt: 3 }}>
-            {current && (
+            {current && !packageSale && (
               <Button color="error" onClick={() => void save(null)} disabled={busy}>
                 Müşteriyi kaldır
               </Button>

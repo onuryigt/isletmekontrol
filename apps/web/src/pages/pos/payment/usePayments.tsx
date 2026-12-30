@@ -99,6 +99,7 @@ export interface PaymentDeps {
   adopt(t: Ticket): void;
   onFatal(err: unknown): boolean;
   onOrderTypeRequired?(): void;
+  onPackageMemberRequired?(ticketId: string): void;
   notify(n: Notice): void;
   /** Adisyon ödenip kapandı. */
   onRestored?(t: Ticket, notice: Notice): void;
@@ -696,6 +697,14 @@ export function usePayments(d: PaymentDeps) {
             });
           }
           dd.notify({ severity: 'warning', text: err.message });
+          return null;
+        }
+        if (err instanceof ApiError && err.status === 422 && err.code === 'PACKAGE_MEMBER_REQUIRED' && dd.onPackageMemberRequired) {
+          closeAll();
+          if (cardTaken) dd.notify({ severity: 'warning', text: checkCard, sticky: true });
+          if (ref.current.server?.id === cur.id && ref.current.cashierId === dd.cashierId) {
+            dd.onPackageMemberRequired(cur.id);
+          }
           return null;
         }
         if (err instanceof ApiError && err.code === 'POS_ORDER_TYPE_REQUIRED' && dd.onOrderTypeRequired) {

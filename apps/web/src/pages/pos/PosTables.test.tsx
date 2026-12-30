@@ -1191,3 +1191,31 @@ it.each(['CHILD', 'ADULTS'] as const)('kişi dağılımı açılış ve düzenle
   }));
   expect(api.find('POST', '/pos/tickets/tk-1/commands')[0].body).not.toHaveProperty('customerName');
 });
+
+it('paket satışı üye isteyince müşteri ekranını açar, ödemeyi kendiliğinden yinelemez', async () => {
+  let ticket = ticketOf({ total: 1500, itemCount: 1, lines: [
+    { id: 'l1', menuItemId: ITEM_CAY, kind: 'ITEM', name: 'Çay paketi', code: null, categoryName: null, unitPrice: 1500, quantity: 1, total: 1500, taxRateBp: 1000, addedByName: 'Ayşe', note: null, configKey: null, children: [], displayUnitPrice: 1500, displayTotal: 1500 },
+  ] });
+  const sent: string[] = [];
+  renderPos(baseRoutes(cfgOf({ startPage: 'TABLES', askGuestCount: false }), () => floorOf([table({})]), {
+    'GET /pos/drawers/status': { open: true },
+    'GET /pos/menu/terminal': { ...pkg, paymentMethods: [{ ...pkg.paymentMethods[0], fastPayment: true, showChangeCalculator: false }] },
+    'POST /pos/tickets': () => ({ ticket, duplicate: false }),
+    'POST /pos/tickets/tk-1/lock': () => ({ ticket }),
+    'POST /pos/tickets/tk-1/commands': (req: FakeRequest) => {
+      sent.push(req.body.type);
+      if (req.body.type === 'PAY') return reply(422, { statusCode: 422, code: 'PACKAGE_MEMBER_REQUIRED', message: 'Üye gerekli.' });
+      ticket = { ...ticket, customerLabel: 'Ada', version: ticket.version + 1 };
+      return { ticket, duplicate: false };
+    },
+  }));
+  await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+  await waitFor(() => expect(screen.getByRole('button', { name: /^Nakit ile öde/ })).toBeEnabled());
+  await userEvent.keyboard('{F8}');
+  const dialog = within(await screen.findByRole('dialog', { name: 'Müşteri ekle' }));
+  expect(sent).toEqual(['PAY']);
+  await userEvent.type(dialog.getByRole('textbox'), 'KART123');
+  await userEvent.click(dialog.getByRole('button', { name: 'Ekle' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Müşteri ekle' })).toBeNull());
+  expect(sent).toEqual(['PAY', 'SET_CUSTOMER']);
+}, 30_000);
