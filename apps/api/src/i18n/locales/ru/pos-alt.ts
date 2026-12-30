@@ -827,6 +827,9 @@ const sozluk: Record<string, string> = {
   "Video alanı doldu (500 MB). Eski yazılardan video kaldırıp yarın yeniden deneyin.": "Место для видео заполнено (500 МБ). Удалите видео из старых статей и попробуйте завтра.",
   "Video bulunamadı.": "Видео не найдено.",
   "Video yalnız yazıya eklenir.": "Видео можно добавить только в статью.",
+  "Yöntemi yazılmamış": "Способ оплаты не указан",
+  "Kart yükleme sayısı: {yontem}": "Пополнений карт: {yontem}",
+  "Kart yükleme tutarı (TL): {yontem}": "Сумма пополнений карт (TRY): {yontem}",
 };
 
 export default sozluk;

@@ -66,6 +66,20 @@ describe('uygulama raporu', () => {
     expect(screen.queryByText('Uygulama siparişlerinde bahşiş')).toBeNull();
   });
 
+  it('kart yüklemelerini ödeme yöntemine göre dönem dönem gösterir; yükleme olmayan gün yazılmaz', async () => {
+    const card = { method: 'CARD', label: 'Kredi kartı', loads: 1, amount: 40000 }, cash = { method: 'CASH', label: 'Nakit', loads: 2, amount: 15000 }; // i18n-ignore: test verisi
+    const none = [{ method: 'CARD', loads: 0, amount: 0 }, { method: 'CASH', loads: 0, amount: 0 }];
+    get.mockResolvedValue({ ...fresh, cardLoads: { methods: [card, cash], groups: [
+      { key: '2027-03-01', from: '2027-03-01', to: '2027-03-01', loads: 3, amount: 55000, methods: [card, cash] },
+      { key: '2027-03-02', from: '2027-03-02', to: '2027-03-02', loads: 0, amount: 0, methods: none },
+    ] } });
+    mount(<ReportsTab businessId="b1" />);
+    const table = within(await screen.findByRole('table', { name: 'Ödeme yöntemine göre kart yüklemeleri' }));
+    expect(table.getAllByRole('row')).toHaveLength(3);
+    expect(table.getAllByRole('row')[1]).toHaveTextContent(/400,00 \(1\).*150,00 \(2\).*550,00 \(3\)/);
+    expect(table.getByText('Bütün dönem').closest('tr')).toHaveTextContent(/550,00 \(3\)/);
+  });
+
   it('hafta seçilince dönemin günleriyle okur ve dosya aynı dönem ve dağılımla iner', async () => {
     get.mockImplementation((p: string) => Promise.resolve(p.includes('group=') ? { ...fresh, groups: [{ ...figures, key: '2027-03-01', from: '2027-03-01', to: '2027-03-07', ratingAvg: null }] } : fresh));
     mount(<ReportsTab businessId="b1" />);
