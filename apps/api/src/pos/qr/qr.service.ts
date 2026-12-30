@@ -78,6 +78,9 @@ export async function serviceCall(tx: Tx, s: Scope, tableId: string, kind: strin
   return { id: call.id };
 }
 
+/** QR menünün üstünde en çok bu kadar afiş döner. */
+const BANNER_LIMIT = 5;
+
 @Injectable()
 export class QrService {
   constructor(private db: PrismaService, private drivers: DeliveryDrivers, private tickets: PosTicketsService, private notifications: NotificationsService,
@@ -285,7 +288,11 @@ export class QrService {
           style: { ...style, ...look, kiosk: true, slides, gps: false, orders: true, direct: true, calls: false }, kioskSlides, items, wifiNetworks: wifi };
       }
       if (noImages) Object.assign(style, { logo: '', cover: '' });
-      return { name: branch.name, menuId: view?.id ?? null, ...loyalty, ...tags, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, style, items, wifiNetworks: wifi };
+      // Üstteki afişler. Ürün afişi yalnız bu menüde olan ve şu an satılan üründe görünür; adı ve fiyatı menüdekidir.
+      const onSale = new Set(items.filter((i) => !i.soldOut && !i.availableAt).map((i) => i.id));
+      const banners = app ? [] : (await activeSlides(tx, businessId, s.branchId, now, 'QR')).filter((b) => !b.menuItemId || onSale.has(b.menuItemId)).slice(0, BANNER_LIMIT)
+        .map((b) => ({ id: b.id, title: b.title, ...(b.url ? { url: b.url } : {}), ...(b.menuItemId ? { itemId: b.menuItemId } : {}) }));
+      return { name: branch.name, menuId: view?.id ?? null, ...loyalty, ...tags, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, style, ...(banners.length ? { banners } : {}), items, wifiNetworks: wifi };
     }, { timeoutMs: 15_000 });
   }
 

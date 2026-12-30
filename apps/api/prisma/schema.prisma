@@ -10778,7 +10778,7 @@ model PosSlide {
   archivedAt  DateTime? @map("archived_at")
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
-  /// k-cihaz: hangi ekranda döner: PAY (müşteri ekranı), KIOSK (kiosk bekleme ekranı), BOTH.
+  /// k-cihaz: hangi ekranda döner: PAY (müşteri ekranı), KIOSK (kiosk bekleme ekranı), BOTH (ikisi), QR (QR menünün üstündeki afiş).
   screen      String    @default("PAY")
 
   account  Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)

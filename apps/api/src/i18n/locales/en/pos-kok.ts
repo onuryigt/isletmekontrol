@@ -1156,6 +1156,7 @@ const sozluk: Record<string, string> = {
   "Borcun tamamı silinecekse not yazın.": "Enter a note to write off the whole debt.",
   'Seçilen menü bu şubede yok ya da kapalı.': "The selected menu does not exist in this branch or is turned off.",
   'Bu kioskta personel siparişi kapalı. Menüyü yenileyin.': "Staff orders are turned off on this kiosk. Refresh the menu.",
+  'QR menü afişi video olamaz; görsel ya da ürün kartı seçin.': "A QR menu banner cannot be a video; choose an image or a product card.",
 };
 
 export default sozluk;

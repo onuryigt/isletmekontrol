@@ -289,6 +289,8 @@ const dict: Dictionary = {
   'Panoya erişilemedi. Şifreyi seçip elle kopyalayın.': 'Could not access the clipboard. Select the password and copy it by hand.',
   'Para alınmaz, borcun bu kısmı silinir. Nedenini nota yazın.': 'No money is collected; this part of the debt is written off. Enter the reason in the note.',
   'Personel siparişi': 'Staff order',
+  'QR menü afişi': 'QR menu banner',
+  'QR menü afişi video olamaz; görsel ya da ürün kartı seçin.': 'A QR menu banner cannot be a video; choose an image or a product card.',
   'Reçetesi ya da fiyatı eksik ürün var': 'Some items have no recipe or price',
   'Rehber tamamlandı. Sıradaki:': 'Guide completed. Next:',
   'Rehberlerde ara': 'Search guides',

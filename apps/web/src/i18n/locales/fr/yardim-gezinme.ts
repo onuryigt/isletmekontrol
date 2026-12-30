@@ -289,6 +289,8 @@ const dict: Dictionary = {
   'Panoya erişilemedi. Şifreyi seçip elle kopyalayın.': 'Accès au presse-papiers impossible. Sélectionnez le mot de passe et copiez-le à la main.',
   'Para alınmaz, borcun bu kısmı silinir. Nedenini nota yazın.': 'Aucun encaissement ; cette partie de la dette est effacée. Indiquez la raison dans la note.',
   'Personel siparişi': 'Commande du personnel',
+  'QR menü afişi': 'Bannière du menu QR',
+  'QR menü afişi video olamaz; görsel ya da ürün kartı seçin.': 'Une bannière du menu QR ne peut pas être une vidéo ; choisissez une image ou une fiche produit.',
   'Reçetesi ya da fiyatı eksik ürün var': 'Recette ou prix manquant pour certains articles',
   'Rehber tamamlandı. Sıradaki:': 'Guide terminé. Suivant :',
   'Rehberlerde ara': 'Rechercher dans les guides',
