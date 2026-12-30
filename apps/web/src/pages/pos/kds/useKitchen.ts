@@ -1,6 +1,8 @@
 import { errorCode } from '../../../lib/posTicketOps';
 import { useEffect, useRef, useState } from 'react';
 import { device, deviceHeaders, ring } from '../deviceScreen';
+import type { PosLanguage } from '../../../lib/posFloor';
+import { useSteadyText } from '../terminalLanguage';
 import { connectLive } from '../liveStream';
 
 const FULL_REFRESH_MS = 30_000;
@@ -26,6 +28,8 @@ interface State {
   stations: { id: string; name: string; warnMinutes: number; targetMinutes: number }[];
   counters: { active: number; done: number }; orders: Order[]; removed?: string[];
   cursor: number; bell: boolean;
+  /** Açık diller, ilki açılış dili; eski sunucu göndermez. */
+  languages?: PosLanguage[];
   notifications: { itemId: string; orderId: string; at: string; name: string; number: string; kind: string; note?: string }[];
   heldCourses: { ticketId: string; ticketNumber: number; courseName: string }[];
 }
@@ -38,7 +42,10 @@ export function mergeOrders(current: Order[], incoming: Order[], removed: string
   return Array.from(map.values());
 }
 
-export function useKitchen(station: string, done: boolean, sound?: boolean) {
+export function useKitchen(station: string, done: boolean, sound?: boolean, language: PosLanguage = 'tr') {
+  const say = useSteadyText();
+  const spoken = useRef(language);
+  spoken.current = language;
   const [data, setData] = useState<State>();
   const [error, setError] = useState<unknown>();
   const [offline, setOffline] = useState(false);
@@ -76,7 +83,7 @@ export function useKitchen(station: string, done: boolean, sound?: boolean) {
       full = false;
       try {
         const comparing = reconcile;
-        const page = await device.get<State>('/pos/kds/state?' + query);
+        const page = await device.get<State>('/pos/kds/state?' + query, { headers: { 'Accept-Language': spoken.current } });
         if (stopped) return;
         const elapsed = Math.floor((Date.now() - lastAt) / 1000);
         lastAt += elapsed * 1000;
@@ -88,12 +95,12 @@ export function useKitchen(station: string, done: boolean, sound?: boolean) {
           const incoming = done ? [] : orders.filter(o => !o.remoteCancelled && !previous?.orders.some(p => p.id === o.id));
           const stoppedOrders = orders.filter(o => o.remoteCancelled && !previous?.orders.some(p => p.id === o.id && p.remoteCancelled));
           if (changes.length || incoming.length || stoppedOrders.length) {
-            const messages = changes.map(n => '#' + n.number + ' · ' + n.name + (n.kind === 'VOID' ? ' iptal edildi' : ' değişti'));
-            if (stoppedOrders.length) messages.unshift('Platform iptali · ' + [...new Set(stoppedOrders.map(o => '#' + o.number))].join(', ') + ' · Hazırlamayın');
-            if (incoming.length) messages.push('Yeni sipariş · ' + [...new Set(incoming.map(o => '#' + o.number))].join(', '));
+            const messages = changes.map(n => '#' + n.number + ' · ' + n.name + ' ' + (n.kind === 'VOID' ? say('iptal edildi', 'cancelled') : say('değişti', 'changed')));
+            if (stoppedOrders.length) messages.unshift(say('Platform iptali · {no} · Hazırlamayın', 'Cancelled by platform · {no} · Do not prepare', { no: [...new Set(stoppedOrders.map(o => '#' + o.number))].join(', ') }));
+            if (incoming.length) messages.push(say('Yeni sipariş', 'New order') + ' · ' + [...new Set(incoming.map(o => '#' + o.number))].join(', '));
             if (comparing) {
               recovered += changes.length + incoming.length + stoppedOrders.length;
-              messages.unshift('Kesintide bulunan bildirim: ' + recovered);
+              messages.unshift(say('Kesintide bulunan bildirim: {n}', 'Alerts found after the outage: {n}', { n: recovered }));
             }
             notify(messages.join(' · '));
             if (audible.current ?? page.bell) ring();
@@ -155,6 +162,6 @@ export function useKitchen(station: string, done: boolean, sound?: boolean) {
     });
     void refresh();
     return stop;
-  }, [station, done]);
+  }, [station, done, say]);
   return { data, error, offline, received, reload, stopReading, notice, dismiss: () => notify('') };
 }

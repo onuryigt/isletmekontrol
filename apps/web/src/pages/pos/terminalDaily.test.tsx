@@ -7,6 +7,7 @@ import { OPTION_ENGLISH } from './offline/rebase';
 import { CALL_NAMES, REASON_NAMES } from './reasonLabel';
 import { SHARED_ENGLISH } from './sharedEnglish';
 import { PRESET_ENGLISH } from './delivery/OrderForm';
+import { CHANGE_NOTES, ITEM_STATUS, KITCHEN_CHANNELS } from './kds/kitchenText';
 import { SplitPanel } from './payment/SplitPanel';
 import { LanguageScope, personLabel, terminalDuration } from './terminalLanguage';
 import { dailyLocales } from './terminalDaily';
@@ -17,7 +18,7 @@ const files = import.meta.glob<string>([
   './TableDialogs.tsx', './TicketPanel.tsx', './CatalogPane.tsx', './FloorScreen.tsx', './TableContext.tsx', './ConnectionIndicator.tsx', './PosShell.tsx', './TicketOpsView.tsx', './ui.tsx',
   './OpsMenus.tsx', './DiscountDialog.tsx', './PromoDialogs.tsx', './TableMoveDialogs.tsx', './FloorMoves.tsx', './useTicketOps.tsx', './offline/opsUsage.ts', '../../lib/posTicketOps.ts',
   './OptionDialog.tsx', './OptionGroupSection.tsx', './SetMenuDialog.tsx', './ReasonDialog.tsx', './TicketsDrawer.tsx', './StockOutDialog.tsx', './GuestCountDialog.tsx', './TicketNoteDialog.tsx', './NoteEditor.tsx', './BulkLinesDialog.tsx', '../../lib/posOptions.ts', './HistoryScreen.tsx', './StatusScreens.tsx', './payment/paymentModel.ts', './payment/AccountPicker.tsx', './payment/CorporateCode.tsx', './payment/AccountsScreen.tsx',
-  './payment/PendingPayments.tsx', './payment/StaffPurchase.tsx', './payment/LoyaltyPay.tsx', './payment/TerminalWait.tsx', './payment/RefundDialog.tsx', './payment/UnpaidDialog.tsx', './payment/ReasonPrompt.tsx', './DailyLimitDialog.tsx', './payment/usePayments.tsx', './WasteDialog.tsx', './ConnectionPanel.tsx', './OfflineLayer.tsx', './BarcodeChoiceDialog.tsx', './OnScreenKeyboard.tsx', './GuestNameField.tsx', './QueuedBadge.tsx', './ConflictDialog.tsx', './offline/rebase.ts', './kds/TerminalKitchen.tsx', './delivery/DeliveryScreen.tsx', './delivery/OrderForm.tsx', './delivery/AddressBook.tsx', './delivery/CourierShifts.tsx', './delivery/MarketplaceSync.tsx', './delivery/CallBadge.tsx', './delivery/BusyState.tsx', './delivery/shared.tsx', './delivery/useDeliveryQuote.ts', './ApprovalDialog.tsx', './ApprovalCard.tsx', './FiscalTools.tsx',
+  './payment/PendingPayments.tsx', './payment/StaffPurchase.tsx', './payment/LoyaltyPay.tsx', './payment/TerminalWait.tsx', './payment/RefundDialog.tsx', './payment/UnpaidDialog.tsx', './payment/ReasonPrompt.tsx', './DailyLimitDialog.tsx', './payment/usePayments.tsx', './WasteDialog.tsx', './ConnectionPanel.tsx', './OfflineLayer.tsx', './BarcodeChoiceDialog.tsx', './OnScreenKeyboard.tsx', './GuestNameField.tsx', './QueuedBadge.tsx', './ConflictDialog.tsx', './offline/rebase.ts', './kds/TerminalKitchen.tsx', './kds/KdsPage.tsx', './kds/PreparationList.tsx', './kds/useKitchen.ts', './kds/kitchenText.ts', './delivery/DeliveryScreen.tsx', './delivery/OrderForm.tsx', './delivery/AddressBook.tsx', './delivery/CourierShifts.tsx', './delivery/MarketplaceSync.tsx', './delivery/CallBadge.tsx', './delivery/BusyState.tsx', './delivery/shared.tsx', './delivery/useDeliveryQuote.ts', './ApprovalDialog.tsx', './ApprovalCard.tsx', './FiscalTools.tsx',
 ], { eager: true, query: '?raw', import: 'default' });
 const slots = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort().join();
 const shown = ['aria-label', 'label', 'title', 'placeholder', 'helperText'];
@@ -60,7 +61,8 @@ function scan() {
   return { keys, bare };
 }
 const { keys, bare } = scan();
-[PRESET_ENGLISH, CALL_NAMES, REASON_NAMES, OPS_ERROR_ENGLISH, PAY_ERROR_ENGLISH, COUPON_REASON_ENGLISH, OPTION_ENGLISH, POS_PHRASES, SHARED_ENGLISH].flatMap(names => Object.values<string | [string, string]>(names)).flat().forEach(name => keys.add(name));
+[...Object.values(ITEM_STATUS), ...Object.values(KITCHEN_CHANNELS)].forEach(([, name]) => keys.add(name));
+[CHANGE_NOTES, PRESET_ENGLISH, CALL_NAMES, REASON_NAMES, OPS_ERROR_ENGLISH, PAY_ERROR_ENGLISH, COUPON_REASON_ENGLISH, OPTION_ENGLISH, POS_PHRASES, SHARED_ENGLISH].flatMap(names => Object.values<string | [string, string]>(names)).flat().forEach(name => keys.add(name));
 
 it('günlük kasa ekranlarında terminalin diline bağlanmamış metin yok', () => {
   expect(bare).toEqual([]);
@@ -77,7 +79,7 @@ it.each(dailyLocales)('günlük kasa ekranlarının metinleri eksiksiz, yer tutu
 
 it.each(['de', 'fr', 'ar', 'es'] as const)('ek dillerde karşılığı olmayan metin İngilizceye düşmez (%s)', (language) => {
   // İki dilde de aynı yazılan sözcükler.
-  const shared = new Set(['Options', 'Details', 'Terminal', 'Page {n}', 'Optional', 'Optional · up to {max}', 'Tables', 'Sections', 'Total', 'Subtotal', 'Version', 'Internet', 'Promotion', 'promotion', 'Promotions', 'Coupon', 'Note', 'note', 'Status', 'Server', 'Person {n}', 'offline', 'Online', 'Offline', 'optional', 'Exact', '{h} h', '{h} h {m} min', '{n} min', 'pcs', 'Order', 'Links', 'Table', 'total {amount}', 'table {table}', 'Promotion / coupon', '{n} s', '{n} points', '{amount} available', 'Test', 'PIN', 'Cloud', 'OK', 'Error', 'Internet (site)', 'Portion: {portion}.', 'Z', 'ETTN', 'SMS', 'Hesap Kurye', 'MaxiJett', 'Mobile', 'version {n}', 'Urgent', 'Name', 'Standard', 'District', '+{n} min', 'Source', 'No']);
+  const shared = new Set(['Options', 'Details', 'Terminal', 'Page {n}', 'Optional', 'Optional · up to {max}', 'Tables', 'Sections', 'Total', 'Subtotal', 'Version', 'Internet', 'Promotion', 'promotion', 'Promotions', 'Coupon', 'Note', 'note', 'Status', 'Server', 'Person {n}', 'offline', 'Online', 'Offline', 'optional', 'Exact', '{h} h', '{h} h {m} min', '{n} min', 'pcs', 'Order', 'Links', 'Table', 'total {amount}', 'table {table}', 'Promotion / coupon', '{n} s', '{n} points', '{amount} available', 'Test', 'PIN', 'Cloud', 'OK', 'Error', 'Internet (site)', 'Portion: {portion}.', 'Z', 'ETTN', 'SMS', 'Hesap Kurye', 'MaxiJett', 'Mobile', 'version {n}', 'Urgent', 'Name', 'Standard', 'District', '+{n} min', 'Source', 'No', 'Station', 'Notifications']);
   expect([...keys].filter(key => /\p{L}/u.test(key) && translate(language, '', key) === key && !shared.has(key))).toEqual([]);
 });
 

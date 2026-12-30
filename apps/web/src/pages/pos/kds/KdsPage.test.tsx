@@ -73,7 +73,7 @@ it('istasyon hedefine göre gecikenleri süzer ve yalnız sıradaki kalemleri ba
   expect(screen.queryByText('#2')).toBeNull();
   expect(screen.getByText('Gecikti')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Hazırlamaya başla' }));
-  expect(post).toHaveBeenCalledWith('/pos/kds/items/a/status', { status: 'PREPARING', version: 3 });
+  expect(post).toHaveBeenCalledWith('/pos/kds/items/a/status', { status: 'PREPARING', version: 3 }, { headers: { 'Accept-Language': 'tr' } });
   fireEvent.click(screen.getByText('Filtreleri temizle'));
   expect(await screen.findByText('#2')).toBeVisible();
 });
@@ -109,7 +109,7 @@ it('iptal kartını sayar, hazırlamaya ve gecikmeye katmaz, yalnız diğer kart
   expect(screen.getByText(/Platform iptali · Hazırlamayın · #17/)).toBeVisible();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Tümü hazır' })); });
   expect(post).toHaveBeenCalledTimes(1);
-  expect(post).toHaveBeenCalledWith('/pos/kds/bulk', { status: 'READY', itemIds: ['a', 'b'] });
+  expect(post).toHaveBeenCalledWith('/pos/kds/bulk', { status: 'READY', itemIds: ['a', 'b'] }, { headers: { 'Accept-Language': 'tr' } });
 });
 
 it('işlemden sonra iptal gelirse geri al ve tamamlanan kartta geri çağır seçeneklerini kaldırır', async () => {
@@ -268,4 +268,33 @@ describe('açılış ekranı', () => {
     await act(async () => {});
     expect(gone.last()).not.toContain('stationId');
   });
+});
+
+it('mutfak ekranı açık dillerden seçilen dilde görünür; sunucunun kısa sözleri çevrilir, personelin yazdığı değişmez', async () => {
+  localStorage.setItem('ik.pos.language', 'de');
+  writeTerminalToken('deneme');
+  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+  const get = vi.spyOn(device, 'get').mockResolvedValue({
+    languages: ['tr', 'de'], bell: true, screens: [], stations: [{ id: 's', name: 'Izgara', targetMinutes: 10, warnMinutes: 5 }], cursor: 1, counters: { active: 1, done: 0 },
+    heldCourses: [{ ticketId: 'x', ticketNumber: 9, courseName: '2. Marş' }], notifications: [{ itemId: 'a', orderId: 'order', at: 'x', name: 'Köfte', number: '15', kind: 'VOID', note: 'Zayi' }],
+    orders: [{ id: 'order', number: '15', tableName: 'Teras 3', stationId: 's', channel: 'DELIVERY', courseName: '1. Marş', ageSec: 700, ticketNote: 'Acele', items: [
+      { id: 'a', name: 'Köfte', quantity: 1, version: 1, status: 'VOIDED', detail: [], voidReason: 'Müşteri vazgeçti' },
+      { id: 'b', name: 'Pilav', quantity: 2, version: 1, status: 'SENT', detail: [], changeNote: 'Adet 1 → 2 · Not: az tuzlu' },
+    ] }],
+  });
+  try {
+    render(<KdsPage />);
+    const card = (await screen.findByRole('heading', { name: '#15 Teras 3' })).closest('#order')!;
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Küche'));
+    for (const text of ['Lieferung', 'Izgara', 'Verspätet', '11:4', '/ 10 Min.', 'Kunde hat es sich anders überlegt', 'Menge 1 → 2 · Notiz: az tuzlu', 'Bestellnotiz', 'Acele', 'Alles fertig']) expect(card).toHaveTextContent(text);
+    fireEvent.click(screen.getByRole('button', { name: /Benachrichtigungen \(1\)/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Zubereitungsliste' }));
+    expect(document.body.textContent).not.toMatch(/Marş|Hazır|İptal|Zayi|Değişti|Bekle|bekliyor|Sırada|Tüm|Kapat|Zil/);
+    expect(document.documentElement.lang).toBe('de');
+    const calls = get.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Türkçe' }));
+    expect(await screen.findByRole('heading', { name: 'Mutfak' })).toBeVisible();
+    expect(card).toHaveTextContent('Adet 1 → 2 · Not: az tuzlu');
+    expect(get.mock.calls.length).toBe(calls);
+  } finally { localStorage.removeItem('ik.pos.language'); }
 });

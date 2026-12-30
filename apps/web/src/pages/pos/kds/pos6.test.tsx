@@ -71,11 +71,11 @@ it('8 saniye sessizlikte kopar, 6 saniyede tam sorgular ve yeniden bağlanınca 
   const count = get.mock.calls.length;
   await tick(6000);
   expect(get).toHaveBeenCalledTimes(count + 1);
-  expect(get).toHaveBeenLastCalledWith('/pos/kds/state?view=active');
+  expect(get).toHaveBeenLastCalledWith('/pos/kds/state?view=active', { headers: { 'Accept-Language': 'tr' } });
   get.mockResolvedValue({ ...state, orders: [order, { ...order, id: 'ikinci', number: '16' }] });
   event('hello');
   await tick();
-  expect(get).toHaveBeenLastCalledWith('/pos/kds/state?view=active');
+  expect(get).toHaveBeenLastCalledWith('/pos/kds/state?view=active', { headers: { 'Accept-Language': 'tr' } });
   expect(screen.queryByText(/Bağlantı yok/)).toBeNull();
   expect(screen.getByText('#15')).toBeVisible();
   expect(screen.getByText('#16')).toBeVisible();
@@ -96,7 +96,7 @@ it('canlı akış değişiklik bildirmese bile tam sorgu eski mutfak kartını k
     event('ping');
     await tick(6000);
   }
-  expect(get).toHaveBeenLastCalledWith('/pos/kds/state?view=active');
+  expect(get).toHaveBeenLastCalledWith('/pos/kds/state?view=active', { headers: { 'Accept-Language': 'tr' } });
   expect(screen.queryByText('#15')).toBeNull();
 });
 
@@ -108,10 +108,10 @@ it('kalem ve seçenekleri gösterir, hazır ve beş saniyelik geri alma doğru s
   expect(screen.getByText('Acısız')).toBeVisible();
   fireEvent.click(screen.getByText('Hazır'));
   await tick();
-  expect(post).toHaveBeenCalledWith('/pos/kds/items/kalem/status', { status: 'READY', version: 3 });
+  expect(post).toHaveBeenCalledWith('/pos/kds/items/kalem/status', { status: 'READY', version: 3 }, { headers: { 'Accept-Language': 'tr' } });
   fireEvent.click(screen.getByText('Geri al'));
   await tick();
-  expect(post).toHaveBeenLastCalledWith('/pos/kds/items/kalem/status', { status: 'SENT', version: 4 });
+  expect(post).toHaveBeenLastCalledWith('/pos/kds/items/kalem/status', { status: 'SENT', version: 4 }, { headers: { 'Accept-Language': 'tr' } });
   fireEvent.click(screen.getByText('Hazır'));
   await tick(5000);
   expect(screen.queryByText('Geri al')).toBeNull();
