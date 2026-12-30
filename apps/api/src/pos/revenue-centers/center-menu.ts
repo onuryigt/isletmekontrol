@@ -1,5 +1,6 @@
-/** Gelir merkezine özel menü: merkezin satmadığı kategoriler (docs/sozlesme/gelir-merkezi.md). */
+/** Gelir merkezine özel menü ve döviz: merkezin satmadığı kategoriler, almadığı dövizler (docs/sozlesme/gelir-merkezi.md). */
 import { BadRequestException } from '@nestjs/common';
+import type { PosRevenueCenter } from '@prisma/client';
 
 import type { Tx } from '../../db/prisma.service';
 import { tmsg } from '../../i18n/msg';
@@ -13,14 +14,33 @@ const withChildren = (hidden: string[], categories: { id: string; parentId: stri
  * merkezi olan bölümde o merkezinki geçer. Şubede kapatılmış kategori yoksa alan hiç gelmez.
  */
 export async function centerMenus(tx: Tx, at: { branchId: string; terminalId: string }, categories: { id: string; parentId: string | null }[]) {
-  const centers = await tx.posRevenueCenter.findMany({ where: { branchId: at.branchId, archivedAt: null }, select: { id: true, hiddenCategoryIds: true } });
-  if (!centers.some((c) => c.hiddenCategoryIds.length)) return undefined;
-  const closed = new Map(centers.map((c) => [c.id, withChildren(c.hiddenCategoryIds, categories)]));
+  const lists = await perPlace(tx, at, (c) => withChildren(c.hiddenCategoryIds, categories), (c) => c.hiddenCategoryIds.length > 0);
+  return lists && { terminal: lists.terminal, areas: lists.areas.map((a) => ({ areaId: a.areaId, categoryIds: a.list })) };
+}
+
+/** Alınmayan dövizler, menüyle aynı düzende: merkezi olan bölümde o merkezinki, değilse cihazınki geçer. */
+export async function centerCurrencies(tx: Tx, at: { branchId: string; terminalId: string }) {
+  const lists = await perPlace(tx, at, (c) => c.closedCurrencies, (c) => c.closedCurrencies.length > 0);
+  return lists && { terminal: lists.terminal, areas: lists.areas.map((a) => ({ areaId: a.areaId, codes: a.list })) };
+}
+
+/** Şubede hiçbir merkezde kısıt yoksa boş döner; kasa paketi değişmez. */
+async function perPlace(tx: Tx, at: { branchId: string; terminalId: string }, listOf: (c: PosRevenueCenter) => string[], limited: (c: PosRevenueCenter) => boolean) {
+  const centers = await tx.posRevenueCenter.findMany({ where: { branchId: at.branchId, archivedAt: null } });
+  if (!centers.some(limited)) return undefined;
+  const lists = new Map(centers.map((c) => [c.id, listOf(c)]));
   const [terminal, areas] = await Promise.all([
     tx.posTerminal.findUnique({ where: { id: at.terminalId }, select: { revenueCenterId: true } }),
     tx.posArea.findMany({ where: { branchId: at.branchId, archivedAt: null, revenueCenterId: { in: centers.map((c) => c.id) } }, orderBy: { id: 'asc' }, select: { id: true, revenueCenterId: true } }),
   ]);
-  return { terminal: closed.get(terminal?.revenueCenterId ?? '') ?? [], areas: areas.map((a) => ({ areaId: a.id, categoryIds: closed.get(a.revenueCenterId!)! })) };
+  return { terminal: lists.get(terminal?.revenueCenterId ?? '') ?? [], areas: areas.map((a) => ({ areaId: a.id, list: lists.get(a.revenueCenterId!)! })) };
+}
+
+/** Adisyonun merkezinde bu döviz alınmıyorsa merkezin adı. */
+export async function centerClosedTo(tx: Tx, centerId: string | null, code: string): Promise<string | null> {
+  if (!centerId) return null;
+  const center = await tx.posRevenueCenter.findFirst({ where: { id: centerId, archivedAt: null, closedCurrencies: { has: code } }, select: { name: true } });
+  return center?.name ?? null;
 }
 
 /** Personelin eklediği ürün, adisyonun merkezinde satılmıyorsa reddedilir. Adisyondaki kalemler masa değişse de kalır. */

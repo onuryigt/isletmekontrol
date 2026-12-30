@@ -11746,6 +11746,8 @@ model PosRevenueCenter {
   groupName  String?   @map("group_name")
   /// Bu merkezde satılmayan menü kategorileri (altındakiler de kapanır). Boşsa menünün tamamı satılır.
   hiddenCategoryIds String[] @default([]) @map("hidden_category_ids") @db.Uuid
+  /// Bu merkezde nakit olarak alınmayan dövizler (ISO kodu). Boşsa kuru girilmiş her döviz alınır.
+  closedCurrencies String[] @default([]) @map("closed_currencies")
   archivedAt DateTime? @map("archived_at")
   createdAt  DateTime  @default(now()) @map("created_at")
 

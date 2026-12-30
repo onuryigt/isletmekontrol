@@ -159,3 +159,5 @@
 20270301284300_gelir_merkezi_menusu e88a6cb8e5664275944f66557b0b1e6aa2516a86d6c8342ec3047fb448e23367
 # Müşteri değerlendirmesine iki boş sütun (ürün ve servis puanı); eski sürüm okumaz ve yazmaz.
 20270301284400_urun_ve_servis_puani 4561ca7950b03a498bb4aebb59e5337c7f41f0858ac6c48a38a87b92d1e221f9
+# Gelir merkezine boş listeyle gelen bir sütun (kabul edilmeyen dövizler); eski sürüm okumaz ve yazmaz.
+20270301284500_gelir_merkezi_dovizi a41a0cb5ead54a7c53e8d05d313c61e29d4b818f37c4cb571edfd2f52ac6bf29

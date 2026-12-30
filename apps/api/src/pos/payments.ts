@@ -67,6 +67,7 @@ import { currencyCode } from '../sales/currency';
 import { movesToOpenDay } from './drawer/session-day';
 import { dayClosed, refuse, tillRequired } from './drawer/rules';
 import { clientTime, offlineCloseAt } from './offline-time';
+import { centerClosedTo } from './revenue-centers/center-menu';
 import { tmsg } from '../i18n/msg';
 
 export { refundablePayments };
@@ -442,12 +443,14 @@ async function chargedByOther(env: PayEnv, cash: boolean, amount: number) {
 }
 
 /** Müşterinin verdiği döviz ve karşılığı. Kur ekranda görünenden farklıysa ödeme alınmaz: müşteriye başka tutar söylenmiştir. */
-async function foreignCash({ tx, ctx, dto }: PayEnv, method: { kind: string }) {
+async function foreignCash({ tx, ctx, t, dto }: PayEnv, method: { kind: string }) {
   const { code, amount, rate } = dto.foreign!;
   if (method.kind !== 'CASH' || dto.tendered !== undefined) throw bad('POS_FOREIGN_INVALID', tmsg('Döviz yalnız nakit ödemede alınır; alınan tutar dövizle girilir.'));
   if (dto.offline) throw bad('POS_FOREIGN_OFFLINE', tmsg('Dövizle ödeme internet ister. İnternet yokken işletmenin para birimiyle nakit alın.'));
   const row = await tx.posCurrencyRate.findFirst({ where: { businessId: ctx.businessId, code, active: true } });
   if (!row || code === currencyCode(ctx.currency)) throw conflict('POS_CURRENCY_CLOSED', tmsg('{birim} kasada kabul edilmiyor. Kurlar yönetim panelinden eklenir.', { birim: code }));
+  const closedAt = await centerClosedTo(tx, t.revenueCenterId, code);
+  if (closedAt) throw conflict('POS_CURRENCY_CLOSED', tmsg('{birim}, {merkez} satış yerinde kabul edilmiyor.', { birim: code, merkez: closedAt }));
   if (Number(row.rate) !== rate) throw conflict('POS_CURRENCY_RATE_CHANGED', tmsg('{birim} kuru değişti. Yeni tutarı müşteriye söyleyip yeniden deneyin.', { birim: code }), { currency: code, rate: Number(row.rate) });
   const value = foreignValue(amount, rate);
   if (value < 1 || value > 1_000_000_000) throw bad('POS_PAYMENT_AMOUNT', tmsg('Tutarı girin.'));

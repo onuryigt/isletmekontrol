@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { ArrayMaxSize, ArrayUnique, IsArray, IsInt, IsOptional, IsString, IsUUID, Length, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
@@ -19,6 +19,8 @@ export class UpdateRevenueCenterDto {
   @IsOptional() @Transform(trim) @IsString() @MaxLength(40) groupName?: string | null;
   /** Merkezde satılmayan menü kategorileri, bütün liste; boş dizi menünün tamamını açar. */
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ArrayUnique() @IsUUID('all', { each: true }) hiddenCategoryIds?: string[];
+  /** Merkezde alınmayan dövizler, bütün liste; boş dizi kuru olan her dövizi açar. */
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @ArrayUnique() @Matches(/^[A-Z]{3}$/, { each: true }) closedCurrencies?: string[];
   /** Merkezde çalışan kişiler, bütün liste. */
   @IsOptional() @IsArray() @ArrayMaxSize(500) @ArrayUnique() @IsUUID('all', { each: true }) memberIds?: string[];
 }

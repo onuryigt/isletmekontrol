@@ -147,3 +147,21 @@ it('merkezde satılmayan kategoriler seçilir, listede görünür; eski sunucuda
   await user.click(await screen.findByRole('button', { name: 'Bar: düzenle' }));
   expect(screen.queryByRole('combobox', { name: 'Burada satılmayan kategoriler' })).not.toBeInTheDocument();
 });
+
+it('merkezde kabul edilmeyen döviz seçilir, listede görünür; döviz yoksa ya da eski sunucuda alan çıkmaz', async () => {
+  const user = userEvent.setup();
+  const { api, unmount } = open({ 'GET /pos-admin/revenue-centers': { limit: 30, currencies: ['EUR', 'USD'], centers: [{ ...bar, closedCurrencies: ['USD'] }] }, 'PATCH /pos-admin/revenue-centers/c1': {} });
+  expect((await screen.findAllByText('USD')).length).toBeGreaterThan(0);
+  await user.click(await screen.findByRole('button', { name: 'Bar: düzenle' }));
+  const box = screen.getByRole('dialog');
+  const group = within(box).getByRole('group', { name: 'Kabul edilen dövizler' });
+  expect(within(group).getByRole('checkbox', { name: 'EUR' })).toBeChecked();
+  expect(within(group).getByRole('checkbox', { name: 'USD' })).not.toBeChecked();
+  await user.click(within(group).getByRole('checkbox', { name: 'EUR' }));
+  await user.click(within(box).getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(api.find('PATCH', '/pos-admin/revenue-centers/c1').map((c) => c.body)).toEqual([{ closedCurrencies: ['USD', 'EUR'] }]));
+  unmount();
+  open();
+  await user.click(await screen.findByRole('button', { name: 'Bar: düzenle' }));
+  expect(screen.queryByRole('group', { name: 'Kabul edilen dövizler' })).not.toBeInTheDocument();
+});

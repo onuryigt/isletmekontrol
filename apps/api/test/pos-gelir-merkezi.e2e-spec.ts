@@ -45,7 +45,7 @@ describe('Gelir merkezleri', () => {
     expect((await add('BAR', 409)).body.code).toBe('REVENUE_CENTER_NAME_TAKEN');
     await add('  ', 400);
     expect(await centers()).toEqual([
-      { id: bar, name: 'Bar', sortOrder: 0, areas: [], terminals: [], members: [], groupName: null, hiddenCategoryIds: [] }, { id: garden, name: 'Bahçe', sortOrder: 1, areas: [], terminals: [], members: [], groupName: null, hiddenCategoryIds: [] }]);
+      { id: bar, name: 'Bar', sortOrder: 0, areas: [], terminals: [], members: [], groupName: null, hiddenCategoryIds: [], closedCurrencies: [] }, { id: garden, name: 'Bahçe', sortOrder: 1, areas: [], terminals: [], members: [], groupName: null, hiddenCategoryIds: [], closedCurrencies: [] }]);
   });
 
   it('masanın bölümü önce gelir, masasız satışta cihazınki geçer; masa değişince merkez de değişir', async () => {
@@ -142,6 +142,35 @@ describe('Gelir merkezleri', () => {
     await hide([food]);
   });
 
+  it('merkezde kabul edilmeyen döviz o merkezin adisyonunda alınmaz, kasa hangi yerde kapalı olduğunu bilir', async () => {
+    await api().put('/pos-admin/currency-rates').send({ businessId: k.A.businessId, rates: [{ code: 'EUR', rate: 44 }, { code: 'USD', rate: 40 }] }).expect(200);
+    const close = (closedCurrencies: string[], status = 200) => api().patch(`${URL}/${bar}`).send({ closedCurrencies }).expect(status);
+    const pack = async () => (await k.W().get('/pos/menu/terminal').expect(200)).body;
+    expect((await api().get(URL).query({ branchId: k.A.branchId }).expect(200)).body.currencies).toEqual(['EUR', 'USD']);
+    expect((await pack()).centerCurrencies).toBeUndefined();
+    await close(['euro'], 400);
+    expect((await close(['EUR'])).body.closedCurrencies).toEqual(['EUR']);
+    const menu = await pack();
+    // Kurlar değişmez: eski ekran çalışır, geri çevrilince nedenini okur.
+    expect(menu.currencyRates.map((r: { code: string }) => r.code)).toEqual(['EUR', 'USD']);
+    expect(menu.centerCurrencies).toEqual({ terminal: ['EUR'], areas: [{ areaId: areas.Teras.id, codes: [] }] });
+    const euro = (t: unknown, status = 200, code = 'EUR', rate = 44) => k.kit.cmd(k.M(), t as never, { type: 'PAY', paymentMethodId: k.methods.cash.id, foreign: { code, amount: 1_000, rate } }, status);
+    const open = async (table?: unknown) => {
+      const t = await at(table as never);
+      await k.W().post(`/pos/tickets/${t.id}/unlock`);
+      return t;
+    };
+    const inBar = await open();
+    const no = await euro(inBar, 409);
+    expect(no).toMatchObject({ code: 'POS_CURRENCY_CLOSED' });
+    expect(no.message).toContain('Bar');
+    expect((await euro(inBar, 200, 'USD', 40)).ticket.status).toBe('PAID');
+    expect((await euro(await open(areas.Teras.tables[1]))).ticket.status).toBe('PAID');
+    await close([]);
+    expect((await pack()).centerCurrencies).toBeUndefined();
+    await close(['EUR']);
+  });
+
   it('kaldırılan merkezin satışları adıyla kalır, bağları kalkar; kaldırılmış ve yabancı merkez bağlanmaz', async () => {
     await api().patch(`${URL}/${garden}`).send({ name: 'Yaz bahçesi' }).expect(200);
     await api().delete(`${URL}/${garden}`).expect(200);
@@ -151,7 +180,7 @@ describe('Gelir merkezleri', () => {
     expect(await centerOf(await at(areas.Teras.tables[2]))).toBe(bar);
     const day = istDay();
     const rows = (await api().get('/sales-reports/matrix').query({ from: day, to: day, dim: 'revenueCenter', bucket: 'day' }).expect(200)).body.rows;
-    expect(rows.find((r: any) => r.label === 'Yaz bahçesi').total).toBe(4_000);
+    expect(rows.find((r: any) => r.label === 'Yaz bahçesi').total).toBe(6_000);
     // Boşalan ad yeniden açılır.
     await api().post(URL).send({ branchId: k.A.branchId, name: 'Yaz bahçesi' }).expect(201);
 
@@ -162,14 +191,14 @@ describe('Gelir merkezleri', () => {
     await other.patch(`${URL}/${bar}`).send({ name: 'Ele geçti' }).expect(404);
     await other.delete(`${URL}/${bar}`).expect(404);
     const actions = (await k.db.query(`SELECT action FROM audit_logs WHERE account_id = $1 AND action LIKE 'pos.revenue_center_%' ORDER BY created_at`, [k.A.accountId])).rows.map((r) => r.action.slice(19));
-    expect(actions).toEqual(['created', 'created', 'grouped', 'grouped', 'grouped', 'menu_updated', 'menu_updated', 'menu_updated', 'updated', 'archived', 'created']);
+    expect(actions).toEqual(['created', 'created', 'grouped', 'grouped', 'grouped', 'menu_updated', 'menu_updated', 'menu_updated', 'currencies_updated', 'currencies_updated', 'currencies_updated', 'updated', 'archived', 'created']);
   });
 
   it('şube kopyalanınca merkezler bölüm bağlarıyla yeni şubeye taşınır', async () => {
     await api().patch(`/pos/areas/${areas.Salon.id}`).send({ revenueCenterId: bar }).expect(200);
     const copy = (await api().post(`/branches/${k.A.branchId}/copy`).send({ name: 'Kopya şube' }).expect(201)).body.branch.id;
     const list = (await api().get(URL).query({ branchId: copy }).expect(200)).body.centers;
-    expect(list).toMatchObject([{ name: 'Bar', groupName: 'Açık alan', hiddenCategoryIds: [expect.any(String)], areas: [{ name: 'Salon' }], terminals: [] }, { name: 'Yaz bahçesi', areas: [] }]);
+    expect(list).toMatchObject([{ name: 'Bar', groupName: 'Açık alan', hiddenCategoryIds: [expect.any(String)], closedCurrencies: ['EUR'], areas: [{ name: 'Salon' }], terminals: [] }, { name: 'Yaz bahçesi', areas: [] }]);
     expect(list[0].id).not.toBe(bar);
   });
 });

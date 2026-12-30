@@ -12,6 +12,8 @@ export interface RevenueCenter {
   groupName?: string | null;
   /** Merkezde satılmayan menü kategorileri; altındakiler de kapanır (eski sunucuda alan yok). */
   hiddenCategoryIds?: string[];
+  /** Merkezde alınmayan dövizler (eski sunucuda alan yok). */
+  closedCurrencies?: string[];
   areas: { id: string; name: string }[];
   terminals: { id: string; name: string }[];
   /** Merkezde çalışan kişiler (eski sunucuda yok). */
@@ -35,7 +37,7 @@ export function useRevenueCenters(branchId: string | undefined) {
   const { api, accountId } = useSession();
   return useQuery({
     queryKey: ['revenue-centers', accountId, branchId],
-    queryFn: () => api.get<{ limit: number; centers: RevenueCenter[]; people?: { id: string; name: string }[]; groups?: string[]; categories?: CenterCategory[] }>('/pos-admin/revenue-centers?branchId=' + branchId),
+    queryFn: () => api.get<{ limit: number; centers: RevenueCenter[]; people?: { id: string; name: string }[]; groups?: string[]; categories?: CenterCategory[]; currencies?: string[] }>('/pos-admin/revenue-centers?branchId=' + branchId),
     enabled: !!accountId && !!branchId,
     retry: false,
   });

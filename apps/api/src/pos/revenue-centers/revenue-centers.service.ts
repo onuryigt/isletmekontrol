@@ -39,7 +39,9 @@ export class RevenueCentersService {
       const people = await branchStaff(tx, { branchId, businessId: branch.businessId });
       // `categories` alanı sunucunun merkeze özel menüyü desteklediğini de söyler.
       const categories = await tx.posMenuCategory.findMany({ where: { businessId: branch.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], select: { id: true, name: true, parentId: true } });
-      return { limit: MAX_CENTERS, categories, groups: await this.groups(tx, branch.businessId), people: people.map((p) => ({ id: p.membershipId, name: p.name })), centers: await this.views(tx, branchId) };
+      // `currencies` (kasada kabul edilen dövizler) sunucunun merkeze özel dövizi desteklediğini de söyler.
+      const currencies = (await tx.posCurrencyRate.findMany({ where: { businessId: branch.businessId, active: true }, orderBy: { code: 'asc' }, select: { code: true } })).map((r) => r.code);
+      return { limit: MAX_CENTERS, currencies, categories, groups: await this.groups(tx, branch.businessId), people: people.map((p) => ({ id: p.membershipId, name: p.name })), centers: await this.views(tx, branchId) };
     });
   }
 
@@ -61,9 +63,12 @@ export class RevenueCentersService {
       if (dto.memberIds) await this.setMembers(tx, access, center, dto.memberIds);
       if (dto.hiddenCategoryIds) await this.setMenu(tx, access, center, dto.hiddenCategoryIds);
       const groupName = dto.groupName === undefined ? undefined : await this.groupFor(tx, center, dto.groupName);
-      await tx.posRevenueCenter.update({ where: { id }, data: { name: dto.name, sortOrder: dto.sortOrder, memberIds: dto.memberIds, hiddenCategoryIds: dto.hiddenCategoryIds, groupName } });
+      await tx.posRevenueCenter.update({ where: { id }, data: { name: dto.name, sortOrder: dto.sortOrder, memberIds: dto.memberIds, hiddenCategoryIds: dto.hiddenCategoryIds, closedCurrencies: dto.closedCurrencies, groupName } });
       if (groupName !== undefined && groupName !== center.groupName)
         await audit(tx, access, { action: 'pos.revenue_center_grouped', entityType: 'BRANCH', entityId: branchId, meta: { centerId: id, name: center.name, groupBefore: center.groupName, groupAfter: groupName } });
+      const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+      if (dto.closedCurrencies && !same(dto.closedCurrencies, center.closedCurrencies))
+        await audit(tx, access, { action: 'pos.revenue_center_currencies_updated', entityType: 'BRANCH', entityId: branchId, meta: { centerId: id, name: center.name, before: center.closedCurrencies, after: dto.closedCurrencies } });
       if (dto.name !== undefined && dto.name !== center.name)
         await audit(tx, access, { action: 'pos.revenue_center_updated', entityType: 'BRANCH', entityId: branchId, meta: { centerId: id, before: center.name, after: dto.name } });
       return this.one(tx, branchId, id);
@@ -167,7 +172,7 @@ export class RevenueCentersService {
       tx.posTerminal.findMany({ where: { branchId, revokedAt: null, revenueCenterId: { not: null } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select }),
     ]);
     const linked = (rows: typeof areas, id: string) => rows.filter((r) => r.revenueCenterId === id).map((r) => ({ id: r.id, name: r.name }));
-    return centers.map((c) => ({ id: c.id, name: c.name, sortOrder: c.sortOrder, groupName: c.groupName, hiddenCategoryIds: c.hiddenCategoryIds, areas: linked(areas, c.id), terminals: linked(terminals, c.id),
+    return centers.map((c) => ({ id: c.id, name: c.name, sortOrder: c.sortOrder, groupName: c.groupName, hiddenCategoryIds: c.hiddenCategoryIds, closedCurrencies: c.closedCurrencies, areas: linked(areas, c.id), terminals: linked(terminals, c.id),
       members: members.filter((m) => c.memberIds.includes(m.id)).map((m) => ({ id: m.id, name: m.user.fullName })).sort((a, b) => a.name.localeCompare(b.name, 'tr')) }));
   }
 }

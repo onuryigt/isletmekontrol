@@ -800,6 +800,8 @@ const sozluk: Record<string, string> = {
   "{bekleyen} belge onayınızı bekliyor.": "En attente de votre validation : {bekleyen}.",
   "{atlanan} belge atlandı.": "Ignorés : {atlanan}.",
   "Yapay zekâ krediniz bittiği için okuma tamamlanamadı.": "La lecture n'a pas pu être terminée car vos crédits IA sont épuisés.",
+  "Gelir merkezinde kabul edilen dövizler değişti": "Devises acceptées au centre de revenus modifiées",
+  "{birim}, {merkez} satış yerinde kabul edilmiyor.": "{birim} n'est pas accepté à {merkez}.",
 };
 
 export default sozluk;

@@ -651,6 +651,7 @@ export const AUDIT_ACTIONS = {
   'pos.revenue_center_updated': 'Gelir merkezinin adı değişti',
   'pos.revenue_center_grouped': 'Gelir merkezinin grubu değişti',
   'pos.revenue_center_menu_updated': 'Gelir merkezinde satılan kategoriler değişti',
+  'pos.revenue_center_currencies_updated': 'Gelir merkezinde kabul edilen dövizler değişti',
   'pos.revenue_center_members_updated': 'Gelir merkezinde çalışan kişiler değişti',
   'pos.revenue_center_archived': 'Gelir merkezi kaldırıldı',
   'pos.branch_item_order_set': 'Şubenin ürün sırası değişti',
