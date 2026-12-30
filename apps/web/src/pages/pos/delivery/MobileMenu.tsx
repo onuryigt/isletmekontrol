@@ -45,7 +45,7 @@ export type GuestWifi = { ssid: string; label: string | null; password: string |
 /** Menüdeki ürünlerde kullanılan etiketler (docs/sozlesme/urun-etiketleri.md); `quick` olan menünün üstünde düğmedir. */
 export type GuestTag = { id: string; name: string; names?: Names; quick: boolean; group?: string; groupNames?: Names };
 /** `menuId`: gösterilen menü görünümü (ana menüde null); eski sunucu göndermez. */
-export type Menu = { menuId?: string | null; currency?: string; /** Döviz karşılığı açıksa kasanın kurları. */ currencies?: Rate[]; tags?: GuestTag[]; minimum?: number; session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; items: Item[]; style: Style; wifiNetworks?: GuestWifi[]; kioskSettings?: KioskSettings; banners?: Banner[] };
+export type Menu = { menuId?: string | null; currency?: string; /** Döviz karşılığı açıksa kasanın kurları. */ currencies?: Rate[]; tags?: GuestTag[]; minimum?: number; session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; /** Mutfak yoğun: eklenen dakika ya da duran sipariş. */ busy?: { extra: number; stop: boolean }; items: Item[]; style: Style; wifiNetworks?: GuestWifi[]; kioskSettings?: KioskSettings; banners?: Banner[] };
 
 /** Ağ karekodu: başka cihazın kamerası okutunca ağa katılır; bu telefonda şifre kopyalanır. */
 export function WifiCards({ networks, lang = 'tr' }: { networks: GuestWifi[]; lang?: string }) {
@@ -573,7 +573,9 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
       {m.wifiNetworks?.length ? <WifiCards lang={lang} networks={m.wifiNetworks} /> : q.wifi && <details><summary>Wi-Fi</summary>{q.wifi}</details>}
       {q.calls && m.table && <nav>{[['WAITER', w.waiter], ['BILL', w.bill], ['WATER', w.water]].map(([k, t]) => <button key={k} disabled={busy} onClick={() => send(k)}>{t}</button>)}</nav>}
       {m.table && q.orders && !m.ticketToken && <p>{say(lang, 'Masada açık adisyon yok.')} <button onClick={() => window.location.reload()}>{w.refresh}</button></p>}
-      {!m.open && <p>{w.kitchenClosed}</p>}
+      {!m.open && !m.busy?.stop && <p>{w.kitchenClosed}</p>}
+      {m.busy?.stop && <p role="status">{say(lang, 'Mutfak şu an çok yoğun, yeni sipariş alınmıyor. Kısa süre sonra yeniden deneyin.')} {!reset && <button onClick={() => window.location.reload()}>{w.refresh}</button>}</p>}
+      {m.open && !!m.busy?.extra && <p role="status">{say(lang, 'Mutfak şu an yoğun. Siparişiniz her zamankinden yaklaşık {n} dakika geç hazır olabilir.', { n: m.busy.extra })}</p>}
       <CurrencyPicker rates={rates} value={foreign} lang={lang} own={m.currency ?? 'TRY'} onChange={showIn} />
       {canOrder && !!m.minimum && q.showRequestPrice && <p>{say(lang, 'En az sepet tutarı')} · {fmtMoney(m.minimum, m.currency)}</p>}
       {notice && <p role="status" className="card" style={{ position: 'sticky', top: 'calc(4px + var(--rp-demo-height, 0px))' }}>{tell(notice)}</p>}

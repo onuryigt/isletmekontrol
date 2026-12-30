@@ -22,6 +22,7 @@ import { storedCart } from '../qr/cart';
 import { seenView } from '../qr/feedback-seen';
 import { menuLinks } from '../qr/menu';
 import { bridgeMode, bridgeReasons, marketplaces } from './bridge';
+import { busyNow } from './busy';
 import { channelPrices } from './channels';
 import { commissionView, orderRate } from './commission';
 import { lastCourierReceipt } from './courier';
@@ -134,7 +135,7 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     bridgeMode: bridgeMode(),
     bridgePlatforms: bridgeMode() ? marketplaces.filter(p => cfg.platforms[p]?.enabled && cfg.platforms[p].driver === 'bridge') : [],
     counts, orders, couriers, staff, platforms, branch: cfg.branch, timezone: s.timezone, labels: LABELS,
-    acceptsTypeName: true, acceptsPrepTime: true, prepMinutes: PREP_MINUTES, acceptsZones: true, acceptsEverywhereZone: true, acceptsCustomerCards: true, acceptsCustomerDetails: true, acceptsCustomerTaxes: true, zonesActive: await zonesOn(tx, s),
+    acceptsTypeName: true, acceptsPrepTime: true, acceptsBusy: true, busy: busyNow(cfg), prepMinutes: PREP_MINUTES, acceptsZones: true, acceptsEverywhereZone: true, acceptsCustomerCards: true, acceptsCustomerDetails: true, acceptsCustomerTaxes: true, zonesActive: await zonesOn(tx, s),
     canManage: !ctx || manager(ctx), urgent: all.filter(d => d.urgent).map(d => d.id), courierLate: all.filter(d => waiting(d).courierLate).map(d => d.id)
   };
   if (ctx) return base;

@@ -864,6 +864,10 @@ const sozluk: Record<string, string> = {
   "Bağlantı düğmesinin adı 1 ile 30 karakter arasında olmalı.": "يجب أن يتراوح اسم زر الرابط بين 1 و30 حرفًا.",
   "Aynı bağlantı düğmesi adı iki kez yazılmış.": "اسم زر الرابط مكرر.",
   "Bağlantı https:// ile ya da uygulamanın kendi adresiyle başlamalı. Adrese yalnız {adisyon}, {masa}, {tutar} ve {kimlik} eklenebilir.": "يجب أن يبدأ الرابط بـ https:// أو بعنوان التطبيق نفسه. يمكن إضافة {adisyon} و{masa} و{tutar} و{kimlik} فقط.",
+  "Mutfak şu an çok yoğun, yeni sipariş alınmıyor. Kısa süre sonra yeniden deneyin.": "المطبخ مزدحم جدًا ولا يستقبل طلبات جديدة الآن. حاول مرة أخرى بعد قليل.",
+  "Yoğun durumunu yalnız yönetici değiştirebilir.": "يمكن للمدير فقط تغيير حالة الازدحام.",
+  "Eklenecek süreyi seçin ya da müşteri siparişini durdurun.": "اختر الوقت الإضافي أو أوقف طلبات العملاء مؤقتًا.",
+  "Yoğun durumu değişti": "تغيّرت حالة الازدحام",
 };
 
 export default sozluk;

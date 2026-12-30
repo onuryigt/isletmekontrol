@@ -77,6 +77,8 @@ export type Order = {
 export interface Board {
   acceptsZones?: boolean; zonesActive?: boolean;
   acceptsTypeName?: boolean;
+  /** Yoğun durumu; `acceptsBusy` yoksa sunucu bilmiyordur. */
+  acceptsBusy?: boolean; busy?: { until: string; extra: number; stop: boolean } | null;
   bridgeMode?: boolean;
   bridgePlatforms?: string[];
   demoSettings?: { simulateCalls: boolean };
