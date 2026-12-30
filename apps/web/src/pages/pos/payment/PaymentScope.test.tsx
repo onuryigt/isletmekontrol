@@ -56,6 +56,29 @@ it.each([
   expect(screen.getByRole('button', { name: /Yarıya böl/ })).toBeEnabled();
 });
 
+it.each([
+  ['kilit kaybı', { readOnly: true }],
+  ['yetki kaybı', { payAllowed: false }],
+  ['kesinti', { online: false }],
+  ['yerel sıra', { queue: { active: true, allowCash: true, cardLater: false } }],
+] as [string, Partial<PaymentDeps>][])('kişi dağıtım taslağı %s sonrasında tekrar kaydedilemez', async (_, flags) => {
+  const { run, update } = await open(cash, true);
+  const ticket = { lines: [{ ...initial.lines[0], quantity: 2, unitPrice: 2500, unpaidNet: 5000 }] };
+  update(ticket);
+  fireEvent.click(screen.getByRole('button', { name: 'Kişilere böl' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Kahve adetlerini paylaştır' }));
+  const save = () => screen.getByRole('button', { name: 'Bölmeyi kaydet' });
+  expect(save()).toBeEnabled();
+  update(ticket, flags);
+  update(ticket);
+  expect(save()).toBeDisabled();
+  fireEvent.click(save());
+  expect(run).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Kahve adetlerini paylaştır' }));
+  await act(async () => { fireEvent.click(save()); });
+  expect(run).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'SET_SPLIT' }));
+});
+
 it('bölme onayı kasa meşgulken Enter ile gönderilmez, işlem bitince yalnız bir kez gönderilir', async () => {
   const { run, update } = await open(cash, true);
   fireEvent.click(screen.getByRole('button', { name: /Kişi sayısına böl/ }));
@@ -574,27 +597,4 @@ it.each([{ currency: 'TRY' }, { cashierId: 'staff-2' }])('cari tahsilat taslağ�
   fireEvent.click(await screen.findByText(account.name));
   expect(await screen.findByLabelText('Tutar')).toHaveValue('');
   expect(api.collect).not.toHaveBeenCalled();
-});
-
-it.each([
-  ['kilit kaybı', { readOnly: true }],
-  ['yetki kaybı', { payAllowed: false }],
-  ['kesinti', { online: false }],
-  ['yerel sıra', { queue: { active: true, allowCash: true, cardLater: false } }],
-] as [string, Partial<PaymentDeps>][])('kişi dağıtım taslağı %s sonrasında tekrar kaydedilemez', async (_, flags) => {
-  const { run, update } = await open(cash, true);
-  const ticket = { lines: [{ ...initial.lines[0], quantity: 2, unitPrice: 2500, unpaidNet: 5000 }] };
-  update(ticket);
-  fireEvent.click(screen.getByRole('button', { name: 'Kişilere böl' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Kahve adetlerini paylaştır' }));
-  const save = () => screen.getByRole('button', { name: 'Bölmeyi kaydet' });
-  expect(save()).toBeEnabled();
-  update(ticket, flags);
-  update(ticket);
-  expect(save()).toBeDisabled();
-  fireEvent.click(save());
-  expect(run).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Kahve adetlerini paylaştır' }));
-  await act(async () => { fireEvent.click(save()); });
-  expect(run).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'SET_SPLIT' }));
 });
