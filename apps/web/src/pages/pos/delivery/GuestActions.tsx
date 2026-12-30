@@ -44,6 +44,14 @@ export function Tracking({ receipt, api, session, reset, items, onRepeat, lang =
     timer = setTimeout(poll, 3000);
     return () => { stopped = true; clearTimeout(timer); };
   }, [api, session, receipt.id, current.status, stopTracking]);
+  // Çift dokunuş siparişi iki kez eklemesin.
+  const repeatedAt = useRef(-Infinity);
+  const repeat = () => {
+    const now = performance.now();
+    if (now - repeatedAt.current < 1000) return;
+    repeatedAt.current = now;
+    onRepeat?.();
+  };
   useEffect(() => {
     if (reset) {
       const timer = setTimeout(reset, 20000);
@@ -63,7 +71,7 @@ export function Tracking({ receipt, api, session, reset, items, onRepeat, lang =
       <p>{w.watchNumber}{!receipt.loyalty && tracked?.payment === undefined ? ' ' + w.payCounter : ''}</p>
       {payment?.paid && !refunded && <p>{w.paidFull}</p>}
     </>}
-    {onRepeat && <button onClick={onRepeat}>{say(lang, 'Aynısını sepete ekle')}</button>}
+    {onRepeat && <button onClick={repeat}>{say(lang, 'Aynısını sepete ekle')}</button>}
     {reset && <button className="go" onClick={reset}>{w.newOrder}</button>}
   </section>;
 }

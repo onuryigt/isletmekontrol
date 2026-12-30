@@ -162,6 +162,8 @@ export interface TicketOpsDeps {
   /** Komut başka personelin kirasıyla reddedildi (bu adisyon). */
   markLocked(err: unknown): boolean;
   notify(n: Notice): void;
+  /** Kesintide bu personelin bu cihazdan eklediği, sunucuya ve mutfağa gitmemiş kalem (ana kasaya iletilmiş olsa da). */
+  ownUnsent?(line: ViewLine): boolean;
   /** Gönderilmemiş kalemi çıkar (POS-1 REMOVE_LINE). */
   removeDraft(line: ViewLine): void;
   onLoyalty?(): void;
@@ -324,7 +326,7 @@ export function useTicketOps(d: TicketOpsDeps) {
     [exec, report],
   );
 
-  const isDraft = useCallback((line: ViewLine) => isDraftLine(line, depsRef.current.server, depsRef.current.membershipId), []);
+  const isDraft = useCallback((line: ViewLine) => isDraftLine(line, depsRef.current.server, depsRef.current.membershipId) || !!depsRef.current.ownUnsent?.(line), []);
 
   const reason = (spec: ReasonSpec) => setFlow({ kind: 'reason', spec, seq: ++flowSeq });
 

@@ -1,3 +1,4 @@
+import { tmpOwner } from './offline/outbox';
 import { lineUnchanged } from './offline/rebase';
 import { CashWarning } from './drawer/CashWarning';
 import { ItemCurrency } from './itemCurrency';
@@ -75,7 +76,7 @@ import { NoteDialog } from './NoteEditor';
 import { droppedNotesText } from './droppedNotes';
 import { OptionDialog } from './OptionDialog';
 import { PaidScreen } from './PaymentDialog';
-import { lastChange } from './payment/paymentModel';
+import { amountsOf, lastChange } from './payment/paymentModel';
 import { usePayments } from './payment/usePayments';
 import { isRetryable, canReadSnapshot, conflictTicket, newOpId, type PosApi } from './posApi';
 import { entryQuantity, MAX_ENTRY, KgDialog, MultiplierDialog } from './QuantityDialogs';
@@ -345,7 +346,8 @@ export function SaleScreen({
   // POS-4: birleştirilmiş ya da iptal edilmiş adisyon salt okunur açılır.
   const closed = !!ticket.server && ticket.server.status !== 'OPEN' && ticket.server.status !== 'PAID';
   const [sending, setSending] = useState(false);
-  const [leave, setLeave] = useState<{ next(): void; id: string; version: number }>();
+  const [leave, setLeave] = useState<{ next(): void; id: string; version: number; asked: boolean }>();
+  const [unpaid, setUnpaid] = useState<{ next(): void; id: string; sent?: true }>();
   const movePending = !!activeTicketId && rt.hub.movePending(activeTicketId);
   const readOnly = !!lease.readOnly || closed || movePending;
   const basket = lines.filter(l => l.sent === false || ((l.pending || l.queued) && !l.sent));
@@ -723,7 +725,15 @@ export function SaleScreen({
         : tr('Öbür kasalarda görünmez, hesabı bu kasadan alın.', 'Other registers cannot see it. Take the payment on this one.'),
     ].filter(Boolean).join(' '),
   } : undefined;
+  const ownUnsent = useCallback((line: ViewLine) => {
+    const first = tmpOwner(line.id);
+    return !line.sent && !!first && [first, ...(line.mergedAdds ?? []).map((a) => a.opId)].every((op) => {
+      const add = rt.outbox.byOp(op);
+      return add?.cmd?.type === 'ADD_ITEM' && add.membershipId === session.staff.membershipId;
+    });
+  }, [rt, session.staff.membershipId]);
   const opsCtl = useTicketOps({
+    ownUnsent,
     offlineMoney,
     offlineMove,
     pendingCount: ticket.pendingCount,
@@ -1918,18 +1928,43 @@ export function SaleScreen({
     setMultDraft('');
   }, [clearMultiplier, setMultDraft, tr]);
 
-  function requestLeave(next?: () => void) {
+  function requestLeave(next?: () => void, asked = false, after?: Promise<unknown>) {
     if (!next || sending) return;
     if (ticket.busy || (queued && online)) {
       setNotice({ severity: 'warning', text: tr('Önce bekleyen işlemin tamamlanmasını bekleyin.', 'Wait for the pending operation.') });
       return;
     }
     // Kesikken taslaklar kalıcı kuyrukta kalır. Sunucudan onay ya da silme istenmez.
-    if (!online || readOnly || !ticket.server) return next();
-    if (basket.length) return setLeave({ next, id: ticket.server.id, version: ticket.server.version });
+    if (!online || readOnly || !ticket.server) {
+      setUnpaid(undefined);
+      return next();
+    }
+    if (basket.length) return setLeave({ next, id: ticket.server.id, version: ticket.server.version, asked });
     const id = ticket.server.id;
+    // Beklet düğmesi ve ekranı kilitlemek satışı bilerek açık bırakır; onlar buradan geçmez ya da `asked` gelir.
+    if (!asked && asksUnpaid(lines.length)) return setUnpaid({ next, id });
+    setUnpaid(undefined);
     setSending(true);
-    void lease.release().then(() => { if (stillOn(id)) next(); }, fail).finally(() => setSending(false));
+    void lease.release().then(() => after).then(() => { if (stillOn(id)) next(); }, fail).finally(() => setSending(false));
+  }
+
+  const asksUnpaid = (left: number) => settings.askQuickExit && !!view && isOpenQuickSale(view) && left > 0 && !view.customerName?.trim();
+  // "Onayla ve çık" kilidi bırakmıştır; satışta kalınırsa düzenleme yeniden başlar.
+  function staySelling() {
+    setUnpaid(undefined);
+    lease.restoreReleased();
+  }
+
+  function leaveOpen() {
+    if (!unpaid || sending) return;
+    const { next, id, sent } = unpaid;
+    // Çift dokunuşun ikincisi kapanan pencerenin altındaki masaya geçmesin: ekran bir an örtülü kalır.
+    const uncovered = new Promise(resolve => setTimeout(resolve, 400));
+    if (!sent) return requestLeave(next, true, uncovered);
+    // Sipariş az önce gönderildi ve kilit bırakıldı; ekrandaki kopya bunu henüz bilmeyebilir, yeniden sorulmaz.
+    setUnpaid(undefined);
+    setSending(true);
+    void uncovered.then(() => { if (stillOn(id)) next(); }).finally(() => setSending(false));
   }
 
   async function decideLeave(discard: boolean) {
@@ -1946,7 +1981,9 @@ export function SaleScreen({
         for (const line of basket) await send({ type: 'REMOVE_LINE', lineId: line.id });
       }
       await lease.sendOrder(leave.id);
-      if (stillOn(leave.id)) leave.next();
+      if (!stillOn(leave.id)) return;
+      if (!leave.asked && asksUnpaid(discard ? lines.length - basket.length : lines.length)) setUnpaid({ next: leave.next, id: leave.id, sent: true });
+      else leave.next();
     } catch (err) { fail(err); }
     finally {
       opsCtl.suppressRemoveUndo(false);
@@ -1954,6 +1991,8 @@ export function SaleScreen({
       setLeave(undefined);
     }
   }
+  // Parası alınmış ya da sonucu beklenen satış iptal edilemez.
+  const unpaidPart = !!view && amountsOf(view).paid + amountsOf(view).pending > 0;
   const backToFloor = onFloor && settings.tableSales ? () => requestLeave(onFloor) : undefined;
   const delivery = () => requestLeave(() => shellNav.go('/satis/paket'));
   // Marş seçimi hızlı ödeme, klavye ve elle kapatma için ortaktır.
@@ -2233,7 +2272,7 @@ export function SaleScreen({
         onOpenTickets={() => void showDrawer('OPEN')}
         onRecent={recentAllowed ? () => void showDrawer('RECENT') : undefined}
         onDelivery={delivery}
-        onLock={() => !online || queued ? onLock() : requestLeave(onLock)}
+        onLock={() => !online || queued ? onLock() : requestLeave(onLock, true)}
         modeLabel={tableMode ? tr('Masalar', 'Tables') : tr('Hızlı satış', 'Quick sale')}
         scanner={pkg && !readOnly && <SaleScanner {...scanner} />}
         trail={{ area: locationTicket?.areaName, table: locationTicket?.tableName, ticket: ticketLabel(ticket.server) }}
@@ -2330,7 +2369,7 @@ export function SaleScreen({
           onCustomer={() => setCustomerOpen(true)}
           onLoyalty={loyalty ? openLoyalty : undefined}
           canHoldEmpty={canHoldEmpty}
-          onHold={basket.length ? () => requestLeave(hold) : hold}
+          onHold={basket.length ? () => requestLeave(hold, true) : hold}
           onSend={!tableMode && basket.length && !orderBlocked && !readOnly ? () => void sendOrder() : undefined}
           onClear={askClear}
           busy={ticket.busy}
@@ -2620,6 +2659,18 @@ export function SaleScreen({
           </DialogActions>
         </Dialog>
       )}
+      <Dialog open={!!unpaid && unpaid.id === ticket.server?.id && !sending} onClose={staySelling} aria-labelledby="unpaid-sale">
+        <DialogTitle id="unpaid-sale">{unpaidPart ? tr('Bu satışın kalanı ödenmedi', 'The rest of this sale is not paid') : tr('Bu satış ödenmedi', 'This sale is not paid')}</DialogTitle>
+        <DialogContent>
+          <Typography>{ticketLabel(ticket.server)} · {fmtMoney(view ? amountsOf(view).remaining : 0, pkg?.terminal.currency)}</Typography>
+          <Typography variant="body2" color="text.secondary">{tr("Açık bırakırsanız Bekleyenler'den devam edebilirsiniz.", 'If you leave it open, you can continue it from the on-hold list.')}</Typography>
+        </DialogContent>
+        <DialogActions sx={{ flexWrap: 'wrap', '& button': { minHeight: 48 } }}>
+          <Button onClick={staySelling}>{tr('Vazgeç', 'Cancel')}</Button>
+          {!unpaidPart && opsCtl.ops?.can.cancelTicket !== false && <Button color="error" disabled={readOnly} onClick={() => { staySelling(); askClear(); }}>{tr('Adisyonu iptal et', 'Cancel ticket')}</Button>}
+          <Button variant="contained" onClick={leaveOpen}>{tr('Açık bırak', 'Leave open')}</Button>
+        </DialogActions>
+      </Dialog>
       <Dialog open={!!leave || sending} onClose={sending ? undefined : () => setLeave(undefined)}>
         <DialogTitle>{leave ? tr('Gönderilmemiş kalemler', 'Unsaved items') : tr('Kaydediliyor…', 'Saving…')}</DialogTitle>
         {leave && <>
