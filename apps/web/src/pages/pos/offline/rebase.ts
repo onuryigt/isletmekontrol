@@ -12,6 +12,7 @@ export type ConflictKind = 'line_changed' | 'closed' | 'locked' | 'table_occupie
 
 export type ConflictOption =
   /** Benim değişikliğimi uygula (güncel halin üzerine). */
+  | 'apply_amount'
   | 'apply_mine'
   /** Sunucudakini koru (benim komutum düşer). */
   | 'keep_server'
@@ -69,6 +70,7 @@ export interface ConflictInfo {
   kind: ConflictKind;
   /** Kasiyere gösterilen düz Türkçe açıklama. */
   message: string;
+  quote?: import('./operationQuote').OperationQuote;
   options: ConflictOption[];
   status: number;
   code?: string;
@@ -295,6 +297,7 @@ export const TRANSIENT_403 = new Set(['ACCOUNT_READ_ONLY', 'ACCOUNT_SUSPENDED', 
 
 /** Seçeneğin düğme metni. */
 export const OPTION_LABEL: Record<ConflictOption, string> = {
+  apply_amount: 'Güncel tutarla uygula',
   apply_mine: 'Benim değişikliğimi uygula',
   keep_server: 'Sunucudakini koru',
   to_new_ticket: 'Kuyruktaki ürünleri yeni adisyona aktar',
@@ -311,6 +314,7 @@ export const OPTION_LABEL: Record<ConflictOption, string> = {
 
 /** Seçeneğin kısa açıklaması. */
 export const OPTION_HINT: Record<ConflictOption, string> = {
+  apply_amount: 'İşlem aynı kayıtla yeniden gönderilir.',
   apply_mine: 'Kalemin güncel halinin üzerine sizin değişikliğiniz yazılır.',
   keep_server: 'Diğer cihazdaki hal kalır; sizin değişikliğiniz düşer ve kayda geçer.',
   to_new_ticket: 'Bu adisyona eklediğiniz ürünler yeni bir hızlı satış adisyonuna taşınır.',

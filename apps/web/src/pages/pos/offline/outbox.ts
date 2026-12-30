@@ -14,6 +14,7 @@ import type { TicketCommand } from '../../../lib/pos';
 import { paymentPrintMarks, type PendingPaymentPrint } from './tillPrint';
 import type { PosDb } from './idb';
 import type { CashDiffBody } from './sync';
+import { operationQuote } from './operationQuote';
 import type { ConflictInfo } from './rebase';
 
 export const OUTBOX_LIMIT = 500;
@@ -515,13 +516,20 @@ export class Outbox {
 
   /** Yeniden deneme yalnız ekranda görülen ret için geçerlidir. Başka bir
    * sekme tutar reddi almışsa eski karar bu kaydı kuyruğa döndüremez. */
-  retryConfirmed(shown: OutboxEntry): Promise<boolean> {
+  retryConfirmed(shown: OutboxEntry, option: 'retry' | 'apply_amount'): Promise<boolean> {
     return this.serial(async () => {
-      if (shown.state !== 'conflict' || !shown.conflict?.options.includes('retry') ||
+      if (shown.state !== 'conflict' || !shown.conflict?.options.includes(option) ||
           ('approval' in shown && shown.approval != null) ||
           (shown.cmd && 'approval' in shown.cmd && shown.cmd.approval != null)) return false;
       const expected = JSON.stringify(shown);
       const next: OutboxEntry = { ...shown, state: 'queued', conflict: undefined, attempts: 0, rebases: 0, nextAt: undefined };
+      if (option === 'apply_amount') {
+        const c = shown.conflict;
+        const quote = operationQuote(shown, c.quote);
+        if (c.code !== 'POS_OFFLINE_AMOUNT_CHANGED' || c.status !== 409 || c.kind !== 'rejected' || !quote || !shown.cmd) return false;
+        const revised = { ...shown.cmd, offlineAmount: quote.amount };
+        next.cmd = revised;
+      }
       const wrote = await this.db.putIfExists<OutboxEntry>('outbox', next, current => JSON.stringify(current) === expected);
       this.list = wrote ? this.list.map(row => row.seq === shown.seq ? next : row)
         : (await this.db.getAll<OutboxEntry>('outbox')).sort((a, b) => a.seq - b.seq);
