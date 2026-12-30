@@ -37,6 +37,7 @@ import { PosOfflineService, type ReplayError } from './offline.service';
 import type { StaffCtx, TerminalCtx } from './pos-auth.service';
 import type { CommandType, TicketCommandDto } from './pos.dto';
 import { addedLines } from './tickets.service';
+import { OFFLINE_AMOUNT_COMMANDS } from './ticket-ops';
 import { tmsg } from '../i18n/msg';
 
 const PERM = 'POS_MANAGE';
@@ -70,6 +71,9 @@ export function relayablePay(body: unknown): boolean {
 
 /** Kesintide kuyruğa yazılmış, yerinde onaysız masa taşıma. */
 const relayableMove = (body: TicketCommandDto) => body.type === 'MOVE_TABLE' && body.offline === true && !body.approval;
+
+/** Kesintide kuyruğa yazılmış, ekrandaki tutarıyla gelen indirim, ikram, iptal ya da zayi. PIN imzalı gövdede taşınmaz (`ReplayOpDto.approval`). */
+const relayableAmountOp = (body: TicketCommandDto) => OFFLINE_AMOUNT_COMMANDS.has(body.type) && body.offline === true && body.offlineAmount !== undefined && !body.approval;
 
 /** Kasa uygulamasının köprü platform adı ("windows kasa"). */
 const isWindowsTill = (platform: string | null | undefined) => !!platform && /^windows\b/i.test(platform.trim());
@@ -249,7 +253,9 @@ export class PosHubService {
   ) {
     const o = op.origin;
     if (!o) return opError(400, 'HUB_ORIGIN_REQUIRED', 'Aktarılan işlemde köken (origin) gerekli.');
-    if (op.kind === 'COMMAND' && !RELAYABLE_COMMANDS.has((op.body as { type: CommandType }).type) && !relayablePay(op.body) && !relayableMove(op.body as TicketCommandDto)) {
+    const priced = op.kind === 'COMMAND' && relayableAmountOp(op.body as TicketCommandDto);
+    if (op.approval && !priced) return opError(422, 'HUB_ONLINE_ONLY', 'Bu işlem ana kasa üzerinden onaylanamaz; internet gelince cihazın kendisinden gönderilmeli.');
+    if (op.kind === 'COMMAND' && !priced && !RELAYABLE_COMMANDS.has((op.body as { type: CommandType }).type) && !relayablePay(op.body) && !relayableMove(op.body as TicketCommandDto)) {
       return opError(422, 'HUB_ONLINE_ONLY', 'Bu işlem ana kasa üzerinden aktarılamaz; internet gelince cihazın kendisinden gönderilmeli.');
     }
     const ticketId = op.kind === 'OPEN' ? (op.body as { id?: string }).id : op.ticketId;
@@ -348,6 +354,7 @@ export class PosHubService {
       // saat arasındaki küçük fark indirimi değiştirirdi. Ana kasa saati ölçülmemişse sınır aktarım anıdır.
       const received = hubAt !== null && keys.skew !== null ? Math.min(now, hubAt) : null;
       const at = clientTime((op.body as { clientAt?: string }).clientAt, received ?? now) ?? (received === null ? null : new Date(received));
+      if (op.approval) (op.body as TicketCommandDto).approval = op.approval;
       const ctx: StaffCtx = { ...who, terminalId: term.id, terminalName: term.name, pairedAt: term.pairedAt, sessionsValidAfter: term.staffSessionsValidAfter };
       return { ctx, at };
     });

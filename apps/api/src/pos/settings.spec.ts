@@ -114,7 +114,7 @@ describe('hazır açılış tutarları', () => {
 describe('POS-10a çevrimdışı ayarı', () => {
   it('eksik ya da geçersiz alan varsayılanı alır', () => {
     expect(readOffline(null)).toEqual(DEFAULT_OFFLINE);
-    expect(readOffline({ enabled: false, maxMinutes: 60 })).toEqual({ enabled: false, maxMinutes: 60, allowCash: true, cardLater: false, kitchenOnSync: 'ASK', moveTable: false });
+    expect(readOffline({ enabled: false, maxMinutes: 60 })).toEqual({ enabled: false, maxMinutes: 60, allowCash: true, cardLater: false, kitchenOnSync: 'ASK', moveTable: false, allowOps: false });
     expect(readOffline({ cardLater: true, kitchenOnSync: 'AUTO' })).toMatchObject({ cardLater: true, kitchenOnSync: 'AUTO' });
     expect(readOffline({ kitchenOnSync: 'BAZEN' }).kitchenOnSync).toBe('ASK');
     expect(readOffline({ maxMinutes: 10, allowCash: 'evet' })).toEqual(DEFAULT_OFFLINE);

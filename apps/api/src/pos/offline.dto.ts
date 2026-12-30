@@ -57,6 +57,8 @@ export class ReplayOpDto {
   body!: OpenTicketDto | TicketCommandDto;
   /** Yerel merkez: yalnız ana kasanın aktarım ucunda (`POST /pos/hub/replay`). */
   @IsOptional() @ValidateNested() @Type(() => ReplayOriginDto) origin?: ReplayOriginDto;
+  /** Ana kasada sonradan verilen yönetici PIN'i: imzalı gövdenin dışındadır, yalnız aktarım ucunda kabul edilir. */
+  @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
 }
 
 export class ReplayDto {

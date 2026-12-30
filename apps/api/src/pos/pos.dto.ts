@@ -846,6 +846,8 @@ export class TicketCommandDto {
   // ---- POS-10a ----
   /** İşlem terminal çevrimdışıyken yapıldı (kuyruktan geliyor). */
   @IsOptional() @IsBoolean() offline?: boolean;
+  /** Yalnız kesintide yapılan DISCOUNT, TREAT, VOID_LINE, WASTE_LINE: ekranda görünen tutar (kuruş). Sunucununki farklıysa uygulanmaz. */
+  @IsOptional() @IsInt() @Min(0) @Max(1_000_000_000) offlineAmount?: number;
   /**
    * Yalnız `offline: true` ile: bağlantı yokken kasanın kendisinin bastığı fişler.
    * Öğe `<yazıcı>:KITCHEN:<toplam adet × 1000>`, `<yazıcı>:RECEIPT` ya da `DRAWER` (çekmece kasada açıldı).

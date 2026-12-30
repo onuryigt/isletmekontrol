@@ -42,6 +42,7 @@ import { DEFAULT_WASTE_REASONS } from '../stock/stock';
 import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, ApprovalAction, DAILY_EVENT_TYPES, decide, defaultReasonOptions, GATE_ONLY_LABEL, GateAction, MERGE_UNDO_MS, MOVE_UNDO_MS, NOTE_SETTING, overRefundLimit, ReasonKind, ReasonOption, RoleLimitValues, TICKET_NOTE_COVERS, UNDO_REMOVE_MS, undoExpired } from './ops-policy';
 import { undoneEvents } from './undone-events';
 import type { TicketCommandDto } from './pos.dto';
+import { offlineCommandAt } from './offline-time';
 import type { StaffCtx } from './pos-auth.service';
 import { clampRequestedAt, resolveRule } from './approvals';
 import { refundedSince, secondApprovals, voidedSince } from './refund-rule';
@@ -105,6 +106,8 @@ export interface OpsEnv {
   t: TicketRowLike;
   dto: TicketCommandDto;
   now: Date;
+  /** Kesintide yapılan işlemin kendi anı; günlük sınır o günden sayılır. Boşsa `now`. */
+  at?: Date | null;
   settings: PosSettingsValues;
   live: LineRow[];
   top: LineRow[];
@@ -130,6 +133,8 @@ export interface OpsEnv {
 }
 
 export const POS4_COMMANDS = new Set(['TREAT', 'UNTREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT', 'REMOVE_DISCOUNT', 'SERVICE_CHARGE', 'PRICE_OVERRIDE', 'CANCEL_TICKET', 'MOVE_TABLE', 'MERGE', 'UNDO_MERGE', 'MOVE_LINES', 'UNDO_REMOVE', 'UNDO_MOVE', 'APPLY_PROMOTION', 'REMOVE_PROMOTION']);
+/** Kesintide kuyruğa ekrandaki tutarıyla (`offlineAmount`) yazılabilen komutlar. */
+export const OFFLINE_AMOUNT_COMMANDS = new Set(['DISCOUNT', 'TREAT', 'VOID_LINE', 'WASTE_LINE']);
 /** İki adisyonu birden değiştiren komutlar: satır kilitleri sıralı alınır. */
 export const TWO_TICKET_COMMANDS = new Set(['MERGE', 'UNDO_MERGE', 'MOVE_LINES', 'UNDO_MOVE']);
 
@@ -232,6 +237,39 @@ export function startOfDay(tz: string, now: Date): Date {
   const local = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
   const offset = local - Math.floor(now.getTime() / 1000) * 1000;
   return new Date(Date.UTC(get('year'), get('month') - 1, get('day')) - offset);
+}
+
+/**
+ * Kişinin `at` anının gününde (şube saati) yaptığı bu türden işlemler; geri alınanlar sayılmaz.
+ * Kesintide yapılan işlem yapıldığı güne, güvenilmeyen cihaz saatiyle gelen ise geldiği güne yazılır:
+ * cihaz saatini geri almak sınırı yenilemez.
+ */
+export async function dailyUse(tx: Tx, ctx: Pick<StaffCtx, 'branchId' | 'membershipId'>, types: string[], at: Date): Promise<{ amount: number; count: number; since: Date }> {
+  const branch = await tx.branch.findUnique({ where: { id: ctx.branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
+  const tz = branch?.timezone ?? branch?.business.timezone ?? 'Europe/Istanbul';
+  const since = startOfDay(tz, at);
+  const until = startOfDay(tz, new Date(since.getTime() + 36 * 60 * 60_000));
+  const undone = await undoneEvents(tx, { membershipId: ctx.membershipId }, since);
+  const rows = await tx.posTicketEvent.findMany({
+    where: { membershipId: ctx.membershipId, type: { in: types }, createdAt: { gte: since } },
+    select: { id: true, amount: true, offline: true, clientAt: true, createdAt: true, ticket: { select: { openedAt: true, clientOpenedAt: true, offline: true } } },
+  });
+  const mine = rows.filter((e) => {
+    if (undone.has(e.id)) return false;
+    const done = offlineCommandAt({ offline: e.offline, clientAt: e.clientAt?.toISOString() }, e.createdAt, e.ticket) ?? e.createdAt;
+    return done >= since && done < until;
+  });
+  return { amount: mine.reduce((a, e) => a + (e.amount ?? 0), 0), count: mine.length, since };
+}
+
+/** Kesintide ekranda görünen tutar sunucununkiyle aynı olmalı; onaydan önce bakılır ki yönetici yanlış tutarı onaylamasın. */
+function assertOfflineAmount(env: OpsEnv, amount: number) {
+  const { offlineAmount } = env.dto;
+  if (env.collect || offlineAmount === undefined || offlineAmount === amount) return;
+  throw new ConflictException({
+    statusCode: 409, code: 'POS_OFFLINE_AMOUNT_CHANGED', expectedAmount: offlineAmount, amount,
+    message: tmsg('Tutar değişmiş: ekranda {expected}, şimdi {amount}.', { expected: tl(offlineAmount, env), amount: tl(amount, env) }),
+  });
 }
 
 /** Satış ekranı PIN'i olan etkin üyeler (kasada onaycı adayları). Yalnız QR ile giren kişi kasada PIN'le onay veremez, telefonundan onaylar. */
@@ -360,11 +398,7 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
     rule = await loadRule(i.action);
     const types = DAILY_EVENT_TYPES[i.action as ApprovalAction];
     if (types && limit) {
-      const branch = await tx.branch.findUnique({ where: { id: ctx.branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
-      const since = startOfDay(branch?.timezone ?? branch?.business.timezone ?? 'Europe/Istanbul', env.now);
-      const undone = await undoneEvents(tx, { membershipId: ctx.membershipId }, since);
-      const agg = await tx.posTicketEvent.aggregate({ where: { membershipId: ctx.membershipId, type: { in: types }, createdAt: { gte: since }, id: { notIn: [...undone] } }, _sum: { amount: true }, _count: { _all: true } });
-      usedToday = { amount: agg._sum.amount ?? 0, count: agg._count._all };
+      usedToday = await dailyUse(tx, ctx, types, env.at ?? env.now);
     }
   }
   if (paysOut) payoutRule = await loadRule('REFUND');
@@ -559,6 +593,7 @@ async function treat(env: OpsEnv) {
   const qty = dto.quantity !== undefined && dto.quantity < Number(line.quantity) ? dto.quantity : Number(line.quantity);
   paidGuard(line, qty);
   const amount = Math.round((grossOf(subtree(env.live, line.id)) * qty) / Number(line.quantity));
+  assertOfflineAmount(env, amount);
   await gate(env, { action: 'TREAT', amount, summary: `İkram: ${qty} × ${line.name} (${tl(amount, env)}) · ${r.reason}` });
   if (qty < Number(line.quantity)) {
     line = await splitLine(env, line, qty);
@@ -595,6 +630,7 @@ async function voidLine(env: OpsEnv, waste: boolean) {
   const kind: ReasonKind = waste ? 'WASTE' : 'VOID';
   const r = !waste && draft ? await takeReason(env, kind, { optional: true }) : await takeReason(env, kind);
   const amount = Math.round((grossOf(subtree(env.live, line.id)) * qty) / Number(line.quantity));
+  assertOfflineAmount(env, amount);
   if (waste || !draft) await gate(env, { action: waste ? 'WASTE' : 'LINE_VOID', amount, summary: `${waste ? 'Zayi' : 'İptal'}: ${qty} × ${line.name} (${tl(amount, env)}) · ${r.reason ?? ''}` });
   let split: { keptLineId: string; keptQty: number; kept?: LineFingerprint } | null = null;
   if (qty < Number(line.quantity)) {
@@ -849,6 +885,7 @@ async function discount(env: OpsEnv) {
   // Yüzde ve üst sınır birlikte saklanır. Sepet büyüyünce sınır, küçülünce oran korunur.
   const { amount, capped } = cappedDiscount(base - before, type, value, maxAmount);
   if (amount <= 0) throw bad('POS_DISCOUNT_INVALID', tmsg('İndirim tutarı sıfır.'));
+  assertOfflineAmount(env, amount);
   const percent = percentOf(before + amount, base);
   const label = type === 'PERCENT' ? `%${(value / 100).toLocaleString('tr-TR')}` : tl(value, env);
   await gate(env, { action: 'DISCOUNT', amount: before + amount, percent, roleOnly, summary: `${forLine ? `Kalem indirimi: ${line!.name}` : before ? 'Ek adisyon indirimi' : 'Adisyon indirimi'} ${label} (${tl(amount, env)}${before ? `, toplam ${tl(before + amount, env)}` : ''}) · ${r.reason ?? ''}` });
@@ -1393,6 +1430,8 @@ async function runBulk(env: OpsEnv, dtos: TicketCommandDto[], label: string): Pr
     done.push({ payload: await runOne({ ...env, dto, event, collect }), amount: event.amount });
   }
   const sum = (rows: { amount?: number | null }[]) => rows.reduce((a, x) => a + (x.amount ?? 0), 0);
+  const total = sum(done.map((x) => ({ amount: x.amount ?? (x.payload.amount as number | null) })));
+  assertOfflineAmount(env, total);
   if (collect.length) {
     const percents = collect.flatMap((i) => (i.percent === undefined ? [] : [i.percent]));
     const amount = sum(collect);
@@ -1401,7 +1440,7 @@ async function runBulk(env: OpsEnv, dtos: TicketCommandDto[], label: string): Pr
   const [first, ...rest] = done;
   env.event.amount = first.amount;
   env.extra = rest;
-  return { ...first.payload, bulk: { count: done.length, amount: sum(done.map((x) => ({ amount: x.amount ?? (x.payload.amount as number | null) }))) } };
+  return { ...first.payload, bulk: { count: done.length, amount: total } };
 }
 
 /** Üst sınırlı kategori indiriminde kalemlerin payını hazırlar; sınırdan bir kuruş bile düşmeyen kalem atlanır. */

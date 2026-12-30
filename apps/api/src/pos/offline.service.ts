@@ -195,7 +195,8 @@ export class PosOfflineService {
   async replay(ctx: StaffCtx, dto: ReplayDto): Promise<{ results: ReplayResult[] }> {
     // Kökenli işlem yalnız ana kasanın aktarım ucundan gelir (§23.9).
     const own: OriginResolver = async (op) =>
-      op.origin ? { error: { status: 400, code: 'HUB_ORIGIN_NOT_ALLOWED', message: 'Başka cihaz adına işlem yalnız ana kasa üzerinden aktarılır.' } } : { ctx };
+      op.origin ? { error: { status: 400, code: 'HUB_ORIGIN_NOT_ALLOWED', message: 'Başka cihaz adına işlem yalnız ana kasa üzerinden aktarılır.' } }
+        : op.approval ? { error: { status: 400, code: 'HUB_APPROVAL_NOT_ALLOWED', message: 'Onay komutun içinde gönderilir.' } } : { ctx };
     return this.apply(ctx, dto, own, null);
   }
 
