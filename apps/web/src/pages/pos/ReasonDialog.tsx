@@ -15,6 +15,7 @@ import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
 import { useItemCurrency } from './itemCurrency';
+import { useLanguage } from './terminalLanguage';
 import type { PosSettingsValues } from '../../lib/posFloor';
 import { coveredByTicketNote, errorCode, noteRequired, opsErrorText, type OpsReason, reasonError, type ReasonKind } from '../../lib/posTicketOps';
 import { Kbd, QtyStepper, useFocusRing } from './ui';
@@ -76,6 +77,7 @@ export function ReasonDialog({
   onSubmit(r: ReasonResult): Promise<void>;
   onClose(): void;
 }) {
+  const { t: tr } = useLanguage();
   const currency = useItemCurrency();
   const ds = useDs();
   const ring = useFocusRing();
@@ -171,7 +173,7 @@ export function ReasonDialog({
                     setError(null);
                   }
                 }}
-                aria-label="İşlem türü"
+                aria-label={tr('İşlem türü', 'Action type')}
               >
                 {modes.map((m) => (
                   <ToggleButton key={m.kind} value={m.kind} sx={{ minHeight: 48, fontWeight: 700, fontSize: 15 }}>
@@ -189,17 +191,17 @@ export function ReasonDialog({
 
           {quantity && quantity.max > 1 && (
             <Stack direction="row" alignItems="center" spacing={1.5} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
-              <Typography fontWeight={600}>Adet</Typography>
-              <QtyStepper label="Adet" value={qty} min={1} max={quantity.max} onChange={value => { setQty(value); setError(null); }} size={48} />
+              <Typography fontWeight={600}>{tr('Adet', 'Quantity')}</Typography>
+              <QtyStepper label={tr('Adet', 'Quantity')} value={qty} min={1} max={quantity.max} onChange={value => { setQty(value); setError(null); }} size={48} />
               <Button variant={qty === quantity.max ? 'contained' : 'outlined'} color="inherit" onClick={() => { setQty(quantity.max); setError(null); }} sx={{ minHeight: 44, borderColor: ds.line2 }} aria-pressed={qty === quantity.max}>
-                Tümü ({quantity.max})
+                {tr('Tümü', 'All')} ({quantity.max})
               </Button>
             </Stack>
           )}
 
           <Box>
             <Typography fontWeight={600} id={`${titleId}-r`} sx={{ mb: 1 }}>
-              Sebep{optional ? ' (isteğe bağlı)' : ''}
+              {tr('Sebep', 'Reason')}{optional ? ` (${tr('isteğe bağlı', 'optional')})` : ''}
             </Typography>
             {options.length ? (
               <Box role="radiogroup" aria-labelledby={`${titleId}-r`} aria-required={!optional} sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
@@ -224,20 +226,20 @@ export function ReasonDialog({
               </Box>
             ) : (
               <Typography variant="body2" color="text.secondary">
-                Sebep listesi yüklenemedi.
+                {tr('Sebep listesi yüklenemedi.', 'The reason list could not be loaded.')}
               </Typography>
             )}
             {tried && missingReason && (
               <Typography role="alert" variant="body2" sx={{ color: ds.crit, mt: 0.75 }}>
-                Bir sebep seçin.
+                {tr('Bir sebep seçin.', 'Select a reason.')}
               </Typography>
             )}
           </Box>
 
-          <NoteKeyboard value={note} onChange={setNote} label="Açıklama" maxLength={200} multiline>
+          <NoteKeyboard value={note} onChange={setNote} label={tr('Açıklama', 'Note')} maxLength={200} multiline>
             <TextField
               inputRef={noteRef}
-              label={needsNote ? 'Açıklama (zorunlu)' : 'Açıklama (isteğe bağlı)'}
+              label={needsNote ? tr('Açıklama (zorunlu)', 'Note (required)') : tr('Açıklama (isteğe bağlı)', 'Note (optional)')}
               value={note}
               onChange={(e) => setNote(e.target.value.slice(0, 200))}
               multiline
@@ -245,12 +247,12 @@ export function ReasonDialog({
               fullWidth
               required={needsNote}
               error={tried && missingNote}
-              helperText={tried && missingNote ? 'Bu işlemde açıklama zorunlu.' : `${note.length}/200`}
+              helperText={tried && missingNote ? tr('Bu işlemde açıklama zorunlu.', 'A note is required for this action.') : `${note.length}/200`}
             />
           </NoteKeyboard>
           {viaTicketNote && (
-            <Typography role="note" aria-label="Açıklama yerine adisyon notu" variant="body2" sx={{ color: 'text.secondary', mt: -1 }}>
-              Açıklama zorunlu; boş bırakırsanız adisyon notu açıklama olarak yazılır: “{ticketNote!.trim()}”
+            <Typography role="note" aria-label={tr('Açıklama yerine adisyon notu', 'Ticket note used as the note')} variant="body2" sx={{ color: 'text.secondary', mt: -1 }}>
+              {tr('Açıklama zorunlu; boş bırakırsanız adisyon notu açıklama olarak yazılır:', 'A note is required; if left empty, the ticket note is used:')} “{ticketNote!.trim()}”
             </Typography>
           )}
 
@@ -280,7 +282,7 @@ export function ReasonDialog({
           )}
           <Stack direction="row" spacing={1}>
             <Button onClick={onClose} disabled={busy} sx={{ flex: 1, minHeight: 52 }} aria-keyshortcuts="Escape">
-              Vazgeç <Kbd sx={{ ml: 1 }}>Esc</Kbd>
+              {tr('Vazgeç', 'Cancel')} <Kbd sx={{ ml: 1 }}>Esc</Kbd>
             </Button>
             <Button
               variant="contained"

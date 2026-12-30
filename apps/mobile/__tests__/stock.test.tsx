@@ -261,9 +261,21 @@ describe('satın alma teslimi', () => {
     const rows = await screen.findAllByLabelText(/^Teslim al: /);
     expect(rows.map((r) => r.props.accessibilityLabel)).toEqual(['Teslim al: S-00007', 'Teslim al: S-00008']);
     expect(screen.getByText('Gecikti')).toBeTruthy();
+    expect(screen.queryByText(/yalnız görebilirsiniz/)).toBeNull();
     await fireEvent.press(rows[0]);
     expect(router().push).toHaveBeenCalledWith('/siparis-teslim?id=o1');
     expect(f.calls.find((c) => c.path.startsWith('/purchasing/orders'))!.path).toContain('status=TO_RECEIVE');
+  });
+
+  it('teslim alma yetkisi olmayan şubenin siparişi listede ve ekranda açıklanır', async () => {
+    await seedSession();
+    const o = order({ can: { receive: false } });
+    const f = fakeFetch({ 'GET /purchasing/orders/o1': o, 'GET /purchasing/orders': { items: [o] } });
+    await renderWithSession(<PurchaseOrdersScreen />, f.impl);
+    expect(await screen.findByLabelText('Siparişi gör: S-00007')).toBeTruthy();
+    expect(screen.getByText(/yalnız görebilirsiniz/)).toBeTruthy();
+    await renderWithSession(<PurchaseReceiveScreen id="o1" />, f.impl);
+    expect(await screen.findByText(/Tedarikçiye gönderildi\. .*yalnız görebilirsiniz/)).toBeTruthy();
   });
 
   it('hepsi tam geldiyse kalan miktarlar, ekranda görülen teslimle birlikte gönderilir', async () => {

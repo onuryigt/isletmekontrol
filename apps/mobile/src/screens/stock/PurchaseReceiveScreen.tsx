@@ -4,7 +4,7 @@ import { Alert, Text, View } from 'react-native';
 import { ApiError } from '../../api/client';
 import { fmtDate } from '../../lib/format';
 import { useAccountMutation, usePurchaseOrder } from '../../lib/queries';
-import { fmtQty, purchaseBody, REJECT_CHOICES, type PurchaseBody, type PurchaseDraft, type PurchaseOrderLine, type RejectReason } from '../../lib/stock';
+import { fmtQty, purchaseBody, REJECT_CHOICES, VIEW_ONLY, type PurchaseBody, type PurchaseDraft, type PurchaseOrderLine, type RejectReason } from '../../lib/stock';
 import { Choice } from '../../ui/Choice';
 import { Banner, Button, Card, Empty, ErrorBanner, Field, Loading, styles } from '../../ui/components';
 import { Screen } from '../../ui/Screen';
@@ -95,7 +95,7 @@ export function PurchaseReceiveScreen({ id }: { id: string | undefined }) {
       {done ? <Banner tone="success">Teslim kaydedildi.</Banner> : null}
       {lost ? <Banner tone="warning">Kaydın ulaşıp ulaşmadığı bilinmiyor. Yeniden göndermeden önce aşağıdaki kalan miktarlara bakın.</Banner> : null}
       {changed ? <Banner tone="warning">Bu siparişe bu arada teslim kaydedildi. Miktarları sıfırladık: aşağıda alınan ve kalana bakın, yalnız henüz kaydedilmemiş geleni yazın.</Banner> : null}
-      {o.can.receive ? null : <Banner tone="info">{`Durum: ${o.statusLabel}`}</Banner>}
+      {o.can.receive ? null : <Banner tone="info">{`Durum: ${o.statusLabel}${waiting.length && ['APPROVED', 'SENT', 'PARTIAL'].includes(o.status) ? `. ${VIEW_ONLY}` : ''}`}</Banner>}
       {o.can.receive && !lots ? (
         <>
           <Button title="Hepsi tam geldi" onPress={all} loading={receive.isPending} large />

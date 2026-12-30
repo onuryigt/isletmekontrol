@@ -1,6 +1,7 @@
 /** Kesintide garson değiştirme (docs/sozlesme/kesintide-garson-degistirme.md). */
 import type { Ticket } from '../../../lib/pos';
 import type { TerminalOps } from '../../../lib/posTicketOps';
+import type { HubTicket } from './hub/protocol';
 import type { OutboxEntry } from './outbox';
 
 /** İşlem bu kasada açık mı. İkinci kasa yalnız bu işlemi tanıyan ve yanıt veren ana kasa üzerinden yapar. */
@@ -18,8 +19,15 @@ export const waiterChoices = <T extends { membershipId: string }>(staff: readonl
 
 type Waiting = { waiterMembershipId?: string | null; ownerMembershipId?: string | null; waiterName?: string | null };
 
-export const assigned = <T extends Waiting>(t: T, membershipId: string, name?: string | null): T =>
+export const assigned = <T extends Waiting>(t: T, membershipId: string | null, name?: string | null): T =>
   ({ ...t, waiterMembershipId: membershipId, ownerMembershipId: membershipId, waiterName: name ?? null });
+
+/** Garson ana kasada değiştiyse bu cihazın bildiği adisyona da yazılır; yayın eldekinden eskiyse yazılmaz. */
+export function withHubWaiter<T extends Waiting & { id: string; version: number }>(t: T, h: HubTicket | undefined): T {
+  if (!h || h.id !== t.id || h.ownerMembershipId === undefined || !(typeof h.serverVersion === 'number' && h.serverVersion >= t.version)) return t;
+  const mine = t.ownerMembershipId !== undefined ? t.ownerMembershipId : t.waiterMembershipId ?? undefined;
+  return h.ownerMembershipId === mine ? t : assigned(t, h.ownerMembershipId, h.waiterName);
+}
 
 /** Kuyruktaki son seçim, gösterim ve görünürlük için. */
 export function withPendingWaiter<T extends Waiting & { id: string }>(t: T, entries: readonly OutboxEntry[]): T {

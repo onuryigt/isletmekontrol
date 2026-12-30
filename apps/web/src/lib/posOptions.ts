@@ -12,6 +12,10 @@ import { lineTotal } from './pos';
 import type { ComponentPick, OptionPick, SaleItem, SaleOptionGroup, SalePackage, SaleSlot, TicketChildLine, TicketLine, UnitSelection } from './pos';
 import { t } from '../i18n';
 
+/** Metnin dili: terminal kendi dilini verir, verilmezse panelin dili. */
+type Say = (tr: string, english: string, vars?: Record<string, string | number>) => string;
+const panelSay: Say = (tr, _english, vars) => t(tr, vars);
+
 /** Seçenek kimliği → adet (tekrar kapalı grupta 1). */
 export type GroupPicks = Record<string, number>;
 /** Grup kimliği → seçimler. */
@@ -230,20 +234,20 @@ export interface GroupState {
   hidden?: boolean;
 }
 
-export function ruleBadge(min: number, max: number | null): string {
+export function ruleBadge(min: number, max: number | null, say: Say = panelSay): string {
   if (min > 0) {
-    if (max === min) return t('Zorunlu · {min} seçin', { min });
-    if (max === null) return t('Zorunlu · en az {min}', { min });
-    return t('Zorunlu · {min}–{max} seçin', { min, max });
+    if (max === min) return say('Zorunlu · {min} seçin', 'Required · choose {min}', { min });
+    if (max === null) return say('Zorunlu · en az {min}', 'Required · at least {min}', { min });
+    return say('Zorunlu · {min}–{max} seçin', 'Required · choose {min}–{max}', { min, max });
   }
-  return max === null ? t('İsteğe bağlı') : t('İsteğe bağlı · en çok {max}', { max });
+  return max === null ? say('İsteğe bağlı', 'Optional') : say('İsteğe bağlı · en çok {max}', 'Optional · up to {max}', { max });
 }
 
-function missingText(name: string, min: number, n: number): string {
-  return min > 1 ? t('{name}: {deger} seçim daha yapın', { name, deger: min - n }) : t('{name} seçilmeli', { name });
+function missingText(name: string, min: number, n: number, say: Say): string {
+  return min > 1 ? say('{name}: {deger} seçim daha yapın', '{name}: choose {deger} more', { name, deger: min - n }) : say('{name} seçilmeli', '{name} must be chosen', { name });
 }
 
-export function groupState(group: SaleOptionGroup, picks: GroupPicks | undefined): GroupState {
+export function groupState(group: SaleOptionGroup, picks: GroupPicks | undefined, say: Say = panelSay): GroupState {
   const n = count(picks);
   const min = groupMin(group);
   const max = groupMax(group);
@@ -255,8 +259,8 @@ export function groupState(group: SaleOptionGroup, picks: GroupPicks | undefined
     required: min > 0,
     satisfied,
     full: max !== null && n >= max,
-    badge: group.kind === 'PORTION' ? t('Zorunlu · 1 seçin') : ruleBadge(min, max),
-    message: n < min ? missingText(group.name, min, n) : max !== null && n > max ? t('{name}: en çok {max} seçim', { name: group.name, max }) : null,
+    badge: group.kind === 'PORTION' ? say('Zorunlu · 1 seçin', 'Required · choose 1') : ruleBadge(min, max, say),
+    message: n < min ? missingText(group.name, min, n, say) : max !== null && n > max ? say('{name}: en çok {max} seçim', '{name}: up to {max} choices', { name: group.name, max }) : null,
   };
 }
 
@@ -267,18 +271,18 @@ export interface OptionValidation {
   firstMissing: { groupId: string; message: string } | null;
 }
 
-export function validateOptions(groups: readonly SaleOptionGroup[], sel: OptionSelection): OptionValidation {
+export function validateOptions(groups: readonly SaleOptionGroup[], sel: OptionSelection, say: Say = panelSay): OptionValidation {
   const states: Record<string, GroupState> = {};
   let firstMissing: OptionValidation['firstMissing'] = null;
   const active = activeGroupIds(groups, sel);
   for (const g of groups) {
     if (!active.has(g.id)) {
-      states[g.id] = { ...groupState(g, {}), required: false, satisfied: true, message: null, hidden: true };
+      states[g.id] = { ...groupState(g, {}, say), required: false, satisfied: true, message: null, hidden: true };
       continue;
     }
-    const s = groupState(g, sel[g.id]);
+    const s = groupState(g, sel[g.id], say);
     states[g.id] = s;
-    if (!s.satisfied && !firstMissing) firstMissing = { groupId: g.id, message: s.message ?? t('{name} seçilmeli', { name: g.name }) };
+    if (!s.satisfied && !firstMissing) firstMissing = { groupId: g.id, message: s.message ?? say('{name} seçilmeli', '{name} must be chosen', { name: g.name }) };
   }
   return { valid: !firstMissing, states, firstMissing };
 }
@@ -504,7 +508,7 @@ export interface StepState {
   optionsMissing: boolean;
 }
 
-export function stepState(step: SetStep, sel: SetSelection, groups: GroupMap): StepState {
+export function stepState(step: SetStep, sel: SetSelection, groups: GroupMap, say: Say = panelSay): StepState {
   const slot = activeSlot(step, sel);
   const choices = sel.slots[slot.id] ?? [];
   const n = slotCount(choices);
@@ -513,11 +517,11 @@ export function stepState(step: SetStep, sel: SetSelection, groups: GroupMap): S
   const max = slot.maxSelect;
   let message: string | null = null;
   let optionsMissing = false;
-  if (n < min) message = min > 1 ? t('{title}: {deger} seçim daha yapın', { title: step.title, deger: min - n }) : t('{title} seçilmeli', { title: step.title });
-  else if (n > max) message = t('{name}: en çok {max} seçim', { name: slot.name, max });
+  if (n < min) message = min > 1 ? say('{name}: {deger} seçim daha yapın', '{name}: choose {deger} more', { name: step.title, deger: min - n }) : say('{name} seçilmeli', '{name} must be chosen', { name: step.title });
+  else if (n > max) message = say('{name}: en çok {max} seçim', '{name}: up to {max} choices', { name: slot.name, max });
   else
     for (const c of choices) {
-      const v = validateOptions(componentGroups(slot, c.menuItemId, groups), c.options);
+      const v = validateOptions(componentGroups(slot, c.menuItemId, groups), c.options, say);
       if (!v.valid) {
         const comp = slot.components.find((x) => x.menuItemId === c.menuItemId);
         message = `${comp?.name ?? slot.name}: ${v.firstMissing!.message}`;
@@ -525,7 +529,7 @@ export function stepState(step: SetStep, sel: SetSelection, groups: GroupMap): S
         break;
       }
     }
-  return { count: n, min, max, satisfied: !message, full: n >= max, badge: ruleBadge(min, max), message, optionsMissing };
+  return { count: n, min, max, satisfied: !message, full: n >= max, badge: ruleBadge(min, max, say), message, optionsMissing };
 }
 
 export interface SetValidation {
@@ -534,17 +538,17 @@ export interface SetValidation {
   firstMissing: { stepKey: string; message: string } | null;
 }
 
-export function validateSet(item: Pick<SaleItem, 'slots'>, sel: SetSelection, groups: GroupMap): SetValidation {
+export function validateSet(item: Pick<SaleItem, 'slots'>, sel: SetSelection, groups: GroupMap, say: Say = panelSay): SetValidation {
   const states: Record<string, StepState> = {};
   let firstMissing: SetValidation['firstMissing'] = null;
   for (const step of setSteps(item.slots)) {
-    const s = stepState(step, sel, groups);
+    const s = stepState(step, sel, groups, say);
     states[step.key] = s;
     if (!s.satisfied && !firstMissing) firstMissing = { stepKey: step.key, message: s.message! };
   }
-  if (!item.slots.length) firstMissing = { stepKey: '', message: t('Bu menüde bölüm tanımlı değil.') };
+  if (!item.slots.length) firstMissing = { stepKey: '', message: say('Bu menüde bölüm tanımlı değil.', 'This set menu has no sections.') };
   if (!firstMissing && !Object.values(states).some((s) => s.count > 0)) {
-    firstMissing = { stepKey: Object.keys(states)[0], message: t('En az bir menü bileşeni seçin.') };
+    firstMissing = { stepKey: Object.keys(states)[0], message: say('En az bir menü bileşeni seçin.', 'Choose at least one menu component.') };
   }
   return { valid: !firstMissing, states, firstMissing };
 }

@@ -7,7 +7,7 @@ import type { FloorTicket, FloorView } from '../../../lib/posFloor';
 import { withHubTickets } from './hub/adapt';
 import type { HubTicket } from './hub/protocol';
 import type { OutboxEntry } from './outbox';
-import { withPendingWaiter } from './waiter';
+import { withHubWaiter, withPendingWaiter } from './waiter';
 
 type KnownTicket = (ticketId: string) => Pick<Ticket, 'status' | 'version'> | undefined;
 type LocalTotal = (ticketId: string) => number | undefined;
@@ -101,9 +101,11 @@ export function withLocalTickets(
 function freshAmounts(floor: FloorView, entries: OutboxEntry[], hub: readonly HubTicket[], localTotal?: LocalTotal, knownTicket?: KnownTicket): FloorView {
   const mirror = new Map(hub.map(h => [h.id, h.serverVersion]));
   const ahead = new Map(hub.filter(h => typeof h.serverVersion === 'number' && !h.priceIncomplete).map(h => [h.id, h]));
+  const waiters = new Map(hub.map(h => [h.id, h]));
   const own = new Set(entries.filter(e => e.kind === 'COMMAND').map(e => e.ticketId));
   if (!hub.length && !own.size) return floor;
-  const fresh = (t: FloorTicket): FloorTicket => {
+  const fresh = (row: FloorTicket): FloorTicket => {
+    const t = withHubWaiter(row, waiters.get(row.id));
     if (t.hidden) return t;
     const h = ahead.get(t.id);
     // Kuyruğu boşalan ana kasanın yayınında bekleyen işlem yoktur, sunucu sürümü planınkinden yenidir.

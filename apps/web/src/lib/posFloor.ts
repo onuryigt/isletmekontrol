@@ -788,10 +788,10 @@ export function sortTables<T extends { t: FloorTable }>(rows: T[], sort: TableSo
 export const tableLabel = (tableName: string | null | undefined, areaName: string | null | undefined) => (tableName ? (areaName ? `${areaName} · ${tableName}` : tableName) : null);
 
 /** İşaretin günü ve saati terminalin ya da paneli açan cihazın değil, şubenin saat dilimindedir. */
-export function stockOutWhen(iso: string, timeZone: string, now = Date.now(), short = false): string {
+export function stockOutWhen(iso: string, timeZone: string, now = Date.now(), short = false, say?: (tr: string, english: string) => string): string {
   const date = new Date(iso);
   const time = date.toLocaleTimeString(currentLocale(), { timeZone, hour: '2-digit', minute: '2-digit' });
   const day = (d: Date) => d.toLocaleDateString(currentLocale(), { timeZone });
-  if (day(date) === day(new Date(now))) return `${short ? translate('bugün') : translate('Bugün')} ${time}`;
+  if (day(date) === day(new Date(now))) return `${say ? say('bugün', 'today') : short ? translate('bugün') : translate('Bugün')} ${time}`;
   return `${date.toLocaleDateString(currentLocale(), { timeZone, day: 'numeric', month: short ? 'short' : 'long' })} ${time}`;
 }

@@ -3,10 +3,10 @@ import type { Ticket } from '../../../lib/pos';
 import type { FloorView } from '../../../lib/posFloor';
 import type { TerminalOps } from '../../../lib/posTicketOps';
 import { applyOptimistic } from '../ticketModel';
-import { fromHubTicket, hubView } from './hub/adapt';
+import { fromHubTicket, hubView, seenAtHub } from './hub/adapt';
 import { withLocalTickets } from './localFloor';
 import type { OutboxEntry } from './outbox';
-import { offlineWaiterRoute, waiterChoices, withPendingWaiter } from './waiter';
+import { offlineWaiterRoute, waiterChoices, withHubWaiter, withPendingWaiter } from './waiter';
 
 const ops = { can: { viewAllTickets: true }, offlineOps: { moveTable: false, soleTerminal: false, setWaiter: true } } as unknown as TerminalOps;
 const hub = { role: 'client', light: 'green', route: 'hub', setWaiter: true as const, shellCode: null };
@@ -48,4 +48,22 @@ it('kuyruktaki son seçim adisyonda, masa planında ve ana kasanın yayınında 
   const published = hubView(ticket, [entry()], () => undefined);
   expect(published.ticket).toMatchObject({ ownerMembershipId: 'm-ayse', version: 4 });
   expect(fromHubTicket(published.ticket).ownerMembershipId).toBe('m-ayse');
+});
+
+it('ana kasada değişen garson, ikinci kasanın önceden bildiği adisyonda ve masa planında görünür', () => {
+  const h = hubView(ticket, [entry()], () => undefined).ticket;
+  const row = { ...ticket, lines: undefined };
+  const floor = (version = 3) => ({ dayClosed: false, quickTickets: [], areas: [{ id: 'x', name: 'Salon', tables: [{ id: 'a', name: 'Masa 1', state: 'OPEN', tickets: [{ ...row, version }] }] }] }) as unknown as FloorView;
+  const seen = (version?: number, list: OutboxEntry[] = []) => withLocalTickets(floor(version), list, [h])!.areas[0].tables[0].tickets[0];
+  expect(seen()).toMatchObject(moved);
+  expect(seenAtHub(ticket, h, new Set())).toMatchObject(moved);
+  expect(withHubWaiter(ticket, h)).toMatchObject(moved);
+  // Bu kasanın kendi seçimi yayından sonradır; daha yeni sunucu kaydına eski yayın yazılmaz.
+  expect(seen(3, [entry({ cmd: { type: 'SET_WAITER', membershipId: 'm-can' }, waiterName: 'Can' })])).toMatchObject({ ownerMembershipId: 'm-can', waiterName: 'Can' });
+  expect(seen(4)).toMatchObject({ ownerMembershipId: 'm-ali', waiterName: 'Ali Demir' });
+  // Garson değişmediyse ya da ana kasa bildirmiyorsa satır aynı kalır.
+  expect(withHubWaiter(ticket, hubView(ticket, [], () => undefined).ticket)).toBe(ticket);
+  expect(withHubWaiter(ticket, { ...h, ownerMembershipId: undefined })).toBe(ticket);
+  // Adı bildirmeyen eski ana kasada eski garsonun adı kalmaz.
+  expect(withHubWaiter(ticket, { ...h, waiterName: undefined })).toMatchObject({ ownerMembershipId: 'm-ayse', waiterName: null });
 });
