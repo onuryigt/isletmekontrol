@@ -16,6 +16,7 @@ const MAX_COLUMNS = 400;
 const COST = /^(unitCost|cost|treatCost|costBase|grossProfit|margin|coverage|costStatus)$/;
 const SOMETIMES: Record<string, RegExp> = {
   ledger: /^tax_\d+$/,
+  'ledger-receipts': /^((base|tax)_\d+|pay_[A-Z_]+|treat|service|tip|cancelled|taxDelta|unallocated|taxUnknown)$/,
   branches: /^(platform_.+|platformOther|avgBasketAll)$/,
   matrix: /^b_.+$/,
   removed: /^b_\d{4}-\d\d-\d\d$/,

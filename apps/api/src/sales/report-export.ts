@@ -12,6 +12,7 @@ import { type CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx, type XlsxCell, type XlsxSheet } from '../timesheet/xlsx';
 import { moneyUnit } from './currency';
 import type { ReportFormat } from './dto';
+import { FIXED_VALUES, fixedValue, rateLabel } from './report-screen';
 import type { Col, ColKind, ReportResult, Row } from './sales-depth.service';
 import { type AppliedUnits, unitNotes } from './report-units';
 
@@ -53,12 +54,13 @@ function cell(col: Col, row: Row, lang: Lang): string | number | null {
   if (kind === 'money') return typeof v === 'string' ? v : Math.round(num(v)) / 100;
   if (kind === 'bool') return typeof v === 'string' ? v : v ? t(lang, 'Evet') : t(lang, 'Hayır');
   if (typeof v === 'number') return v;
+  if (FIXED_VALUES.has(col.key)) return fixedValue(lang, String(v)) ?? String(v);
   return TRANSLATED.has(col.key) ? translateText(lang, String(v)) : String(v);
 }
 
 /** Sütun adları ekrandaki Türkçe etiketlerdir; dosyada istek diline çevrilir. */
 function header(col: Col, currency: string | null, lang: Lang): string {
-  const label = translateText(lang, col.label);
+  const label = rateLabel(lang, col.label) ?? translateText(lang, col.label);
   if (col.kind === 'money') return `${label} (${moneyUnit(currency)})`;
   if (col.kind === 'percent') return `${label} (%)`;
   return col.kind === 'minutes' ? t(lang, '{etiket} (dk)', { etiket: label }) : label;
