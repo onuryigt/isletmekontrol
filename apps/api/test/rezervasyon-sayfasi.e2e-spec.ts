@@ -192,6 +192,9 @@ describe('internetten rezervasyon', () => {
     it('gelen misafir bir kez puan ve yorum bırakır, işletme rezervasyonda görür', async () => {
       const waiting = await ask({ phone: '0532 700 01 00', day: later(9), time: '21:00' });
       expect(waiting).toMatchObject({ canReview: false, review: null });
+      // Personel misafire kendi bağlantısını gönderebilir: durumunu görür, iptal eder.
+      const own = decodeURIComponent((await row(waiting.ref.split('.')[1])).guestUrl.split('/').pop());
+      expect(await at(own)).toMatchObject({ ref: waiting.ref, status: 'PENDING' });
       expect((await review(waiting.ref, { stars: 5 }, 409)).code).toBe('RESERVATION_REVIEW_CLOSED');
 
       const { ref, id } = await visited('0532 700 01 01');
@@ -211,7 +214,8 @@ describe('internetten rezervasyon', () => {
 
     it('telefonla alınan rezervasyonun yorum bağlantısını personel verir; bağlantı ziyaretten önce açılmaz', async () => {
       const r = (await api(manager, A).post(panel()).send({ clientRequestId: randomUUID(), name: 'Telefonla', phone: '0532 700 01 02', partySize: 2, day: later(9), time: '20:00' }).expect(201)).body;
-      expect(r).toMatchObject({ review: null, reviewUrl: null });
+      // Telefonla alınan kaydın sayfası ziyaretten önce açılmaz: bağlantısı da verilmez.
+      expect(r).toMatchObject({ review: null, reviewUrl: null, guestUrl: null });
       await db.query(`UPDATE pos_reservations SET status = 'SEATED', seated_at = now() WHERE id = $1`, [r.id]);
       const ref = decodeURIComponent((await row(r.id)).reviewUrl.split('/').pop());
       expect(await at(ref)).toMatchObject({ canReview: true, canCancel: false });

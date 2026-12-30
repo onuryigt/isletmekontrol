@@ -31,7 +31,7 @@ Ekran bu alanlar yokken "bilgi gizli" gibi bir şey yazmamalıdır.
   "id": "…", "version": 1, "status": "CONFIRMED", "name": "Deniz Misafir", "partySize": 4, "note": null,
   "day": "2027-03-10", "time": "19:30", "startsAt": "2027-03-10T16:30:00.000Z", "endsAt": "2027-03-10T18:30:00.000Z", "durationMinutes": 120,
   "tables": [{ "id": "…", "name": "M1" }], "tableRemoved": false, "seatsShort": false, "late": false, "tableBusy": false,
-  "online": false, "review": null, "reviewUrl": null, "ticket": null,
+  "online": false, "review": null, "reviewUrl": null, "guestUrl": null, "ticket": null,
   "guest": { "id": "…", "name": "Deniz M.", "phone": "905321112233", "note": null, "visits": 3, "lastVisitAt": "…", "member": { "id": "…", "name": "…", "code": "…" },
              "noShows": 1, "cancelled": 0, "lastNoShowAt": "…", "blocked": true, "block": { "note": "…", "at": "…", "byName": "…" } },
   "seatedAt": null, "createdAt": "…", "createdByName": "…", "updatedByName": null, "closedAt": null, "closedByName": null, "closeReason": null
@@ -53,6 +53,7 @@ Ekran bu alanlar yokken "bilgi gizli" gibi bir şey yazmamalıdır.
 - `tableRemoved`: ayrılan masalardan biri salon planından kaldırıldı. Başka masa verin (bölüm 5).
 - `seatsShort`: masaların sandalyesi kişi sayısına yetmiyor. Yalnız uyarıdır, kayıt engellenmez.
 - `late`: saatinden 15 dakika geçti, gelmedi. "Gelmedi" kendiliğinden işaretlenmez.
+- `guestUrl`: internetten isteyen misafirin kendi sayfası (durum, iptal); telefonla alınan kayıtta `null`. Panel onay, sıra, ret ve yorum iletisini bu bağlantılarla personelin WhatsApp yazışmasına hazır koyar; gönderen personeldir.
 - `tableBusy`: saatine 30 dakikadan az kaldı (ya da geçti) ama masasında açık adisyon var.
 
 ## 3. Uçlar

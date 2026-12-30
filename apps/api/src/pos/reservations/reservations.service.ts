@@ -120,6 +120,8 @@ export class ReservationsService {
         review: reviewOf(r),
         /** Misafire verilecek yorum bağlantısı; ziyaret yoksa, yorum yazıldıysa ya da süresi geçtiyse boş. */
         reviewUrl: (status === 'SEATED' || status === 'COMPLETED') && canReview(r, now) ? requestUrl(s.accountId, r.id) : null,
+        /** İnternetten isteyen misafirin kendi sayfası (durum, iptal). Telefonla alınan kayıtta ziyaretten önce açılmadığı için boş. */
+        guestUrl: r.online && !veiled ? requestUrl(s.accountId, r.id) : null,
         ticket: ticket ? { id: ticket.id, number: ticket.number, status: ticket.status } : null,
         guest: r.customerId ? guests.get(r.customerId)! : null,
         seatedAt: r.seatedAt, createdAt: r.createdAt, createdByName: r.createdByName, updatedByName: veiled ? null : r.updatedByName,

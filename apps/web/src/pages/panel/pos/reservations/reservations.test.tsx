@@ -87,6 +87,36 @@ describe('rezervasyonlar', () => {
     expect(await navigator.clipboard.readText()).toBe(url);
   });
 
+  it('onay, sıra, ret ve yorum iletisi misafirin WhatsApp yazışmasında hazır açılır; telefonu olmayanda düğme çıkmaz', async () => {
+    const own = 'https://ornek.test/rezervasyon/istek/r.s';
+    open({
+      [`GET ${K}`]: list([
+        row({ id: 'r1', guest, guestUrl: own }),
+        row({ id: 'r2', name: 'Telefonsuz' }),
+        row({ id: 'r3', name: 'Sırada Bekleyen', status: 'WAITING', guest }),
+        row({ id: 'r4', name: 'Gelen', status: 'COMPLETED', guest, reviewUrl: own + '2' }),
+        row({ id: 'r5', name: 'Yorumlayan', status: 'COMPLETED', guest, review: { stars: 5, comment: null, at: '2027-03-10T20:00:00.000Z' }, reviewUrl: null }),
+        row({ id: 'r6', name: 'Reddedilen', status: 'REJECTED', guest, guestUrl: own }),
+      ], [row({ id: 'r7', name: 'İsteyen', status: 'PENDING', guest, guestUrl: own })]),
+    });
+    const main = await region('Rezervasyonlar');
+    await userEvent.click(main.getByRole('button', { name: 'Kapananları göster (1)' }));
+    const link = (scope: { getByRole: typeof main.getByRole }, name: string) => within(scope.getByRole('group', { name: `19:30 ${name}` })).queryByRole('link', { name: /WhatsApp/ });
+    const sent = (el: HTMLElement | null) => new URL(el!.getAttribute('href')!);
+    const confirmed = sent(link(main, 'Deniz Misafir'));
+    expect(confirmed.origin + confirmed.pathname).toBe('https://wa.me/905321112233');
+    expect(confirmed.searchParams.get('text')).toMatch(/Deniz Misafir.*Yılmaz Kafe Kadıköy.*19:30.*4 kişi/s);
+    expect(confirmed.searchParams.get('text')).toContain(own);
+    expect(link(main, 'Telefonsuz')).toBeNull();
+    expect(sent(link(main, 'Gelen')).searchParams.get('text')).toContain(own + '2');
+    expect(link(main, 'Yorumlayan')).toBeNull();
+    expect(sent(link(main, 'Reddedilen')).searchParams.get('text')).toMatch(/yer ayıramadık/);
+    const waiting = await region('Bekleme listesi');
+    expect(sent(within(waiting.getByRole('group', { name: /Sırada Bekleyen/ })).getByRole('link', { name: /WhatsApp/ })).searchParams.get('text')).toMatch(/masanız hazır/i);
+    // Karar verilmemiş isteğe ileti yoktur: önce onaylanır ya da reddedilir.
+    expect(link(await region('Onay bekleyen istekler'), 'İsteyen')).toBeNull();
+  });
+
   it('yeni rezervasyonda uygun masa kendiliğinden seçilir; engelli misafir ancak onayla alınır', async () => {
     const { api } = open({
       [`GET ${K}`]: list(),

@@ -12,6 +12,7 @@ import { clockIn, phoneText, RESERVATION_STATUS_LABEL, type Reservation, type Re
 import { useSharedBranch } from '../../../../lib/sharedBranch';
 import { BranchPicker, NoUnits } from '../common';
 import { GuestDialog } from './GuestDialog';
+import { guestMessage, shopName, whatsappUrl } from './guestMessage';
 import { OnlinePageDialog } from './OnlinePageDialog';
 import { type FormMode, ReservationForm } from './ReservationForm';
 
@@ -62,10 +63,11 @@ function ReviewLink({ url }: { url: string }) {
 
 interface RowActions { onForm(mode: FormMode, r: Reservation): void; onEnd(kind: CloseKind, r: Reservation): void; onGuest(id: string): void }
 
-function ReservationRow({ r, d, onForm, onEnd, onGuest }: { r: Reservation; d: ReservationDay } & RowActions) {
+function ReservationRow({ r, d, shop, onForm, onEnd, onGuest }: { r: Reservation; d: ReservationDay; shop: string } & RowActions) {
   const now = Date.parse(d.serverNow);
   const waiting = r.status === 'WAITING';
   const closed = CLOSED.includes(r.status);
+  const message = r.guest ? guestMessage(r, shop, now) : null;
   const warnings = [
     r.late && t('Gecikti'),
     r.tableBusy && t('Masasında açık adisyon var'),
@@ -120,6 +122,7 @@ function ReservationRow({ r, d, onForm, onEnd, onGuest }: { r: Reservation; d: R
           {['PENDING', 'WAITING', 'CONFIRMED', 'SEATED'].includes(r.status) && <Button onClick={() => onForm('edit', r)}>{t('Düzelt')}</Button>}
           {r.status === 'CONFIRMED' && Date.parse(r.startsAt) <= now && <Button onClick={() => onEnd('no-show', r)}>{t('Gelmedi')}</Button>}
           {['WAITING', 'CONFIRMED', 'TICKET_CANCELLED'].includes(r.status) && <Button color="error" onClick={() => onEnd('cancel', r)}>{t('İptal et')}</Button>}
+          {message && <Button component="a" href={whatsappUrl(r.guest!.phone, message.text)} target="_blank" rel="noopener noreferrer">{message.label}</Button>}
           {['CANCELLED', 'REJECTED', 'NO_SHOW', 'TICKET_CANCELLED'].includes(r.status) && Date.parse(r.endsAt) > now && <Button onClick={() => onForm('confirm', r)}>{t('Geri aç')}</Button>}
         </Stack>
       </Stack>
@@ -127,11 +130,11 @@ function ReservationRow({ r, d, onForm, onEnd, onGuest }: { r: Reservation; d: R
   );
 }
 
-function Rows({ items, label, ...rest }: { items: Reservation[]; label: string; d: ReservationDay } & RowActions) {
+function Rows({ items, label, ...rest }: { items: Reservation[]; label: string; d: ReservationDay; shop: string } & RowActions) {
   return <Stack component="ul" spacing={1} aria-label={label} sx={{ m: 0, p: 0 }}>{items.map((r) => <ReservationRow key={r.id} r={r} {...rest} />)}</Stack>;
 }
 
-function Day({ branchId }: { branchId: string }) {
+function Day({ branchId, shop }: { branchId: string; /** İletide yazan işletme ve şube adı. */ shop: string }) {
   const [day, setDay] = useState('');
   const [showClosed, setShowClosed] = useState(false);
   const [form, setForm] = useState<{ mode: FormMode; r?: Reservation } | null>(null);
@@ -157,7 +160,7 @@ function Day({ branchId }: { branchId: string }) {
   const closed = d.items.filter((r) => CLOSED.includes(r.status));
   const stars = booked.flatMap((r) => (r.review ? [r.review.stars] : []));
   const expired = d.items.filter((r) => r.status === 'PENDING' && !d.requests.some((x) => x.id === r.id));
-  const actions: RowActions & { d: ReservationDay } = { d, onForm: (mode, r) => setForm({ mode, r }), onEnd: (kind, r) => setEnding({ kind, r }), onGuest: setGuestId };
+  const actions: RowActions & { d: ReservationDay; shop: string } = { d, shop, onForm: (mode, r) => setForm({ mode, r }), onEnd: (kind, r) => setEnding({ kind, r }), onGuest: setGuestId };
   return (
     <>
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
@@ -214,7 +217,7 @@ export function ReservationsPage() {
   return (
     <>
       <PageHeader title={t('Rezervasyonlar')} subtitle={t('Günün rezervasyonları, bekleme listesi ve misafir kartları.')} action={<BranchPicker branches={branches.data} value={branch.id} onChange={setBranchId} />} />
-      <Stack spacing={2} key={branch.id}><Day branchId={branch.id} /></Stack>
+      <Stack spacing={2} key={branch.id}><Day branchId={branch.id} shop={shopName(branch)} /></Stack>
     </>
   );
 }
