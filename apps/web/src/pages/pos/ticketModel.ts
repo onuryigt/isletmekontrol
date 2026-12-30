@@ -187,7 +187,7 @@ function scaleChildren(children: readonly TicketChildLine[], qty: number): Ticke
   return children.map((c) => ({ ...c, quantity: c.unitQuantity * qty, total: lineTotal(c.unitPrice, c.unitQuantity * qty), children: scaleChildren(c.children, qty) }));
 }
 
-function sameChoices(a: TicketChildLine[], b: TicketChildLine[]): boolean {
+export function sameChoices(a: TicketChildLine[], b: TicketChildLine[]): boolean {
   return a.length === b.length && a.every((x, i) => {
     const y = b[i];
     return x.kind === y.kind && x.optionId === y.optionId && x.menuItemId === y.menuItemId &&

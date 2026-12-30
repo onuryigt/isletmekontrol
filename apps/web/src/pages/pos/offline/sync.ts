@@ -23,7 +23,7 @@ import { mergeUnits } from '../../../lib/posOptions';
 import { kitchenSend, movedKitchenMarks } from './kitchenGuard';
 import { printedAtTill, remapPrinted } from './localPrint';
 import { paymentDecisionKey, resolvePaymentPrint, cmdLineId, cmdLineRefs, isTmpLine, movedFromHub, type NewOutboxEntry, type Outbox, type OutboxEntry, relinkPatch, tmpOwner } from './outbox';
-import { CASH_DECISION_NOTICE, type ConflictInfo, type ConflictOption, LINE_COMMANDS, lineUnchanged, type OpError, paymentReview, rebase, toOpError } from './rebase';
+import { CASH_DECISION_NOTICE, type ConflictInfo, type ConflictOption, LINE_COMMANDS, lineUnchanged, type OpError, paymentReview, rebase, ticketNoteChanged, toOpError, writesLineNote } from './rebase';
 import { transferredPaymentProof } from './paymentProof';
 import { losesSent } from './snapshots';
 
@@ -684,11 +684,18 @@ export class SyncEngine {
         continue;
       }
       const known = this.known.get(e.ticketId);
-      const changedLine = known && e.cmd && LINE_COMMANDS.has(e.cmd.type) && e.base && !e.base.fromTmp
-        && !lineUnchanged(e.base, known.lines.find((l) => l.id === lid));
+      // Önceki komut da notu değiştirmiş olabilir. Sonucunu görmeden yeni notu aynı pakete alma.
+      const verifyNote = e.base?.note !== undefined &&
+        (e.cmd?.type === 'SET_TICKET_NOTE' || (writesLineNote(e.cmd) && !e.base.fromTmp));
+      if (verifyNote && versioned.has(e.ticketId)) {
+        blocked.add(e.ticketId);
+        continue;
+      }
+      const changedTarget = known && (ticketNoteChanged(e, known) || (e.cmd && LINE_COMMANDS.has(e.cmd.type) && e.base && !e.base.fromTmp
+        && !lineUnchanged(e.base, known.lines.find((l) => l.id === lid))));
       // Kalemdeki fark, yanıtı kaybolan kendi komutumuzdan kaynaklanmış olabilir.
-      const needsProbe = !e.relayed && (e.cmd?.type === 'PAY' || changedLine) && e.maybeSent && !this.probed.has(e.opId) && this.d.transport.opStatus;
-      if ((needsProbe || changedLine) && versioned.has(e.ticketId)) {
+      const needsProbe = !e.relayed && (e.cmd?.type === 'PAY' || changedTarget) && e.maybeSent && !this.probed.has(e.opId) && this.d.transport.opStatus;
+      if ((needsProbe || changedTarget) && versioned.has(e.ticketId)) {
         blocked.add(e.ticketId);
         continue;
       }
@@ -697,20 +704,21 @@ export class SyncEngine {
         blocked.add(e.ticketId);
         continue;
       }
-      if (changedLine) {
-        await this.applyError(e, { status: 409, code: 'TICKET_VERSION', message: 'Kalem başka cihazda değişti.', details: { ticket: known } });
+      if (changedTarget) {
+        await this.applyError(e, { status: 409, code: 'TICKET_VERSION', message: e.cmd?.type === 'SET_TICKET_NOTE' ? 'Adisyon notu başka kasada değişti.' : 'Kalem başka cihazda değişti.', details: { ticket: known } });
         progressed = true;
         blocked.add(e.ticketId);
         continue;
       }
       if (e.kind === 'COMMAND' && !versioned.has(e.ticketId)) {
-        if (!this.known.has(e.ticketId) && !this.heads.has(e.ticketId)) {
+        // Kilit ekranında alınan sürüm özeti adisyon veya kalem notunu içermez.
+        if (!known && (verifyNote || !this.heads.has(e.ticketId))) {
           // Aktarılmış kayıt: adisyon girişli personelin jetonuyla okunur. Kimse girişli
           // değilse (kilit ekranı) ana kasa terminal kimliğiyle yalnız sürüm ve durumu
           // sorar (`POST /pos/hub/tickets`); o uç yoksa kayıt görünür biçimde bekler.
           const readTok = tok === HUB_RELAY_TOKEN ? this.d.tokenFor(e.membershipId) ?? this.d.anyToken?.() ?? null : tok;
           if (readTok) needFetch.set(e.ticketId, { token: readTok, entry: e });
-          else if (tok === HUB_RELAY_TOKEN && this.d.transport.hubTickets && isUuid(e.ticketId)) needHeads.set(e.ticketId, e);
+          else if (!verifyNote && tok === HUB_RELAY_TOKEN && this.d.transport.hubTickets && isUuid(e.ticketId)) needHeads.set(e.ticketId, e);
           else {
             // (Bu noktada `nextAt` geçmiştir: yeni bekleme yazılır, yoksa zamanlayıcı boşa döner.)
             await this.d.outbox.update(e.seq, {
@@ -1415,6 +1423,11 @@ export class SyncEngine {
       }
       case 'apply_mine': {
         const line = this.known.get(e.ticketId)?.lines.find((l) => l.id === cmdLineId(e.cmd));
+        // Eski bir penceredeki seçim daha sonra eklenen mutfak notunu silemez.
+        if (e.cmd?.type === 'SET_TICKET_NOTE' || (writesLineNote(e.cmd) &&
+          (!c.options.includes(option) || !line || (e.base?.note ?? null) !== (line.note ?? null)))) {
+          throw new ApiError(409, 'Not değişti. Güncel adisyonu kontrol edin.', 'POS_NOTE_CHANGED');
+        }
         await this.d.outbox.update(seq, {
           state: 'queued',
           conflict: undefined,

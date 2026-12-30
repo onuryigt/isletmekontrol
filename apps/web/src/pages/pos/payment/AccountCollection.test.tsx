@@ -179,7 +179,7 @@ it.each([
   submit();
   await screen.findByText(/Kayıt bulunamadı/);
   api.account.mockResolvedValue({ account, entries: [entry], acceptsRequestId: true });
-  api.collect.mockResolvedValue({ net: 9000, duplicate: true, entry });
+  api.collect.mockResolvedValue({ net: 9000, duplicate: true, entry: { ...entry, id: api.collect.mock.calls[0][1].clientRequestId } });
   submit();
   await waitFor(() => expect(api.account).toHaveBeenCalledTimes(3));
   expect(screen.queryByText(/tahsil edildi/)).toBeNull();
@@ -773,9 +773,185 @@ it('listeden çıkan tahsilatı aynı hesaba ait hareket kimliğiyle doğrular',
   await show(api);
   api.reverseCollection.mockRejectedValue(new ApiError(0, 'Kesildi'));
   api.account.mockResolvedValue({ account, entries: [], acceptsRequestId: true });
-  api.collectionResult.mockResolvedValue({ ...saved, reversed: true, net: 2900 });
+  api.collectionResult.mockResolvedValue({ ...saved, reversed: true, amount: 3900, net: 2900 });
   reverseWithReason();
   await screen.findByText(/Geri alma kayıtlarda görünüyor/);
   expect(api.collectionResult).toHaveBeenCalledWith('r1');
   expect(api.reverseCollection).toHaveBeenCalledTimes(1);
+});
+
+function fullDiscountApi(enabled = true) {
+  const api = setup();
+  api.account.mockResolvedValue({ account: { ...account, fullDiscount: enabled }, entries: [], acceptsRequestId: true, acceptsExpectedBalance: true });
+  return api;
+}
+
+async function enterFullDiscount(api: ReturnType<typeof setup>, percent = false) {
+  await show(api);
+  fireEvent.change(screen.getByLabelText('Tutar'), { target: { value: '100' } });
+  if (percent) fireEvent.click(screen.getByRole('button', { name: 'Yüzde' }));
+  fireEvent.change(screen.getByLabelText(percent ? 'İndirim (%)' : 'İndirim (TL)'), { target: { value: '100' } });
+}
+
+it.each([true, false])('tam indirimde gerekçe ister ve nakit tahsil edildi demez (yüzde: %s)', async percent => {
+  const api = fullDiscountApi();
+  api.collect.mockReset().mockResolvedValue({ net: 0, discount: 10000 });
+  await enterFullDiscount(api, percent);
+  const save = screen.getByText('İndirimi kaydet');
+  expect(save).toBeDisabled();
+  expect(screen.queryByRole('combobox', { name: 'Yöntem' })).toBeNull();
+  const reason = screen.getByLabelText('İndirim gerekçesi');
+  fireEvent.change(reason, { target: { value: '   ' } });
+  expect(save).toBeDisabled();
+  fireEvent.change(reason, { target: { value: ' İkram ' } });
+  fireEvent.click(save);
+  await screen.findByText(/indirim kaydedildi/i);
+  expect(api.collect).toHaveBeenCalledTimes(1);
+  expect(api.collect.mock.calls[0][1]).toMatchObject({ amount: 10000, discount: 10000, note: 'İkram', expectedBalance: -10000 });
+  expect(screen.queryByText(/tahsil edildi/)).toBeNull();
+});
+
+it('tam indirim izni yoksa eşit tutar kabul edilmez', async () => {
+  await enterFullDiscount(fullDiscountApi(false));
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+});
+
+it('tam indirim izni yuvarlama veya avans yoluyla borç silmez', async () => {
+  await enterFullDiscount(fullDiscountApi(), true);
+  fireEvent.change(screen.getByLabelText('Tutar'), { target: { value: '0,01' } });
+  fireEvent.change(screen.getByLabelText('İndirim (%)'), { target: { value: '99' } });
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Tutar'), { target: { value: '101' } });
+  fireEvent.change(screen.getByLabelText('İndirim (%)'), { target: { value: '100' } });
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+});
+
+it('yanıt kesilirse aynı kimlikle doğrulanan tam indirimi tahsilat gibi göstermez', async () => {
+  const api = fullDiscountApi();
+  api.collectionResult.mockResolvedValue({ ...saved, discount: 10000, net: 0 });
+  await enterFullDiscount(api);
+  fireEvent.change(screen.getByLabelText('İndirim gerekçesi'), { target: { value: 'İkram' } });
+  fireEvent.click(screen.getByText('İndirimi kaydet'));
+  await screen.findByText(/Önceki tam indirim kaydedilmiş/);
+  expect(api.collectionResult).toHaveBeenCalledWith(api.collect.mock.calls[0][1].clientRequestId);
+  expect(api.collect).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('Tahsil et')).toBeDisabled();
+});
+
+it.each([0, 9999, undefined])('eksik indirimle gelen sıfır net yeni işlemi açmaz (%s)', async discount => {
+  const api = fullDiscountApi();
+  localStorage.setItem('pos.collection.pending.a', 'check');
+  api.collectionResult.mockResolvedValue({ ...saved, discount, net: 0 });
+  await show(api);
+  await screen.findByText('Sonucu kontrol et');
+  expect(localStorage.getItem('pos.collection.pending.a')).toBe('check');
+  expect(screen.queryByText(/tam indirim kaydedilmiş/)).toBeNull();
+});
+
+it('yanlış indirim tutarıyla sıfır net dönerse onay yerine işlem kimliğini sorgular', async () => {
+  const api = fullDiscountApi();
+  api.collect.mockReset().mockResolvedValue({ net: 0, discount: 100 });
+  api.collectionResult.mockRejectedValue(new ApiError(0, 'Kesildi'));
+  await enterFullDiscount(api);
+  fireEvent.change(screen.getByLabelText('İndirim gerekçesi'), { target: { value: 'İkram' } });
+  fireEvent.click(screen.getByText('İndirimi kaydet'));
+  await screen.findByText('Sonucu kontrol et');
+  expect(api.collectionResult).toHaveBeenCalledWith(api.collect.mock.calls[0][1].clientRequestId);
+  expect(screen.queryByText(/indirim kaydedildi/i)).toBeNull();
+});
+
+it('tam indirimi yalnız seçilen adisyonun önceki ödemeden kalan borcuna uygular', async () => {
+  const api = guarded();
+  api.account.mockResolvedValue({ account: { ...account, fullDiscount: true }, entries: [], acceptsRequestId: true, acceptsTickets: true });
+  api.collect.mockResolvedValue({ net: 0, discount: 3000 });
+  await show(api);
+  fireEvent.click(await screen.findByText('Adisyon seç'));
+  fireEvent.click(screen.getByRole('checkbox', { name: /#12 / }));
+  expect(screen.getByLabelText('Tutar')).toHaveValue('30');
+  fireEvent.change(screen.getByLabelText('İndirim (TL)'), { target: { value: '30' } });
+  fireEvent.change(screen.getByLabelText('İndirim gerekçesi'), { target: { value: 'İkram' } });
+  fireEvent.click(screen.getByText('İndirimi kaydet'));
+  await screen.findByText(/indirim kaydedildi/i);
+  expect(api.collect.mock.calls[0][1].tickets).toEqual([{ id: 'one', remaining: 5000, amount: 3000 }]);
+});
+
+it.each([true, false])('sıfır hareketin indirim tutarını geri almadan önce doğrular (eşit: %s)', async valid => {
+  const api = reversalApi();
+  const row = { ...receipt, amount: 0, note: 'İkram' };
+  const owner = { ...account, fullDiscount: true };
+  api.account.mockResolvedValue({ account: owner, entries: [row], acceptsRequestId: true, acceptsSessionId: true, drawerSessionId: 'd1', canReverseCollection: true });
+  api.collectionResult.mockResolvedValue({ ...saved, net: 0, discount: valid ? 10000 : 9999 });
+  await show(api);
+  fireEvent.click(screen.getByText('İndirimi geri al'));
+  expect(api.collectionResult).toHaveBeenCalledWith(row.id);
+  if (!valid) {
+    await screen.findByText('Tam indirim doğrulanamadı. Cari hareketlerini yenileyin.');
+    expect(api.reverseCollection).not.toHaveBeenCalled();
+    return;
+  }
+  const dialog = await screen.findByRole('dialog', { name: 'İndirimi geri al' });
+  expect(dialog).toHaveTextContent('₺100,00');
+  expect(dialog).toHaveTextContent('Kasadan para çıkmayacak');
+  api.reverseCollection.mockResolvedValue({ account, entry: { ...row, reversed: true } });
+  api.account.mockResolvedValue({ account: owner, entries: [{ ...row, reversed: true }] });
+  fireEvent.change(screen.getByLabelText('Geri alma nedeni'), { target: { value: 'Yanlış müşteri' } });
+  fireEvent.click(screen.getByText('Geri almayı onayla'));
+  await screen.findByText(/Tam indirim geri alındı/);
+  expect(api.reverseCollection).toHaveBeenCalledWith('a', row.id, { reason: 'Yanlış müşteri', sessionId: 'd1' });
+  expect(api.collect).not.toHaveBeenCalled();
+});
+
+it.each([
+  { account: { id: 'b' } },
+  { entry: { id: 'farkli' } },
+  { entry: { kind: 'ADJUST' } },
+  { entry: { amount: 10000 } },
+  { entry: { method: 'CARD' } },
+  { discount: 1000 },
+])('tam indirimde ilk yanıt uyuşmazsa aynı kimliği sorgular (%j)', async patch => {
+  const api = fullDiscountApi();
+  api.collect.mockReset().mockImplementation(async (_party, body) => ({
+    net: 0, discount: 10000, account, ...patch,
+    entry: { id: body.clientRequestId, amount: 0, method: 'CASH', kind: 'COLLECTION', ...patch.entry },
+  }));
+  api.collectionResult.mockRejectedValue(new ApiError(0, 'Kesildi'));
+  await enterFullDiscount(api);
+  fireEvent.change(screen.getByLabelText('İndirim gerekçesi'), { target: { value: 'İkram' } });
+  fireEvent.click(screen.getByText('İndirimi kaydet'));
+  await waitFor(() => expect(api.account).toHaveBeenCalledTimes(2));
+  expect(api.collectionResult).toHaveBeenCalledWith(api.collect.mock.calls[0][1].clientRequestId);
+  expect(screen.queryByText(/tam indirim kaydedildi/i)).toBeNull();
+  expect(await screen.findByText('Sonucu kontrol et')).toBeVisible();
+  expect(api.collect).toHaveBeenCalledTimes(1);
+});
+
+it('çelişen brüt ve net tutarla bekleyen tahsilatı kapatmaz', async () => {
+  const api = setup();
+  localStorage.setItem('pos.collection.pending.a', 'kontrol');
+  api.collectionResult.mockResolvedValue({ ...saved, discount: 10000, net: 9000 });
+  await show(api);
+  await waitFor(() => expect(api.collectionResult).toHaveBeenCalledWith('kontrol'));
+  expect(localStorage.getItem('pos.collection.pending.a')).toBe('kontrol');
+  expect(await screen.findByText('Sonucu kontrol et')).toBeVisible();
+  expect(screen.queryByText(/Önceki tahsilat kaydedilmiş/)).toBeNull();
+});
+
+it.each([true, false])('ayrıntılı geçerli yanıtta aynı tahsilatı sorgulamaz (tam indirim %s)', async full => {
+  const api = fullDiscountApi();
+  api.collect.mockReset().mockImplementation(async (_party, body) => ({
+    account, net: body.amount - body.discount, discount: body.discount,
+    entry: { id: body.clientRequestId, amount: body.amount - body.discount, method: body.method, kind: 'COLLECTION' },
+  }));
+  if (full) {
+    await enterFullDiscount(api);
+    fireEvent.change(screen.getByLabelText('İndirim gerekçesi'), { target: { value: 'İkram' } });
+    fireEvent.click(screen.getByText('İndirimi kaydet'));
+  } else {
+    await show(api);
+    submit();
+  }
+  await screen.findByText(full ? /tam indirim kaydedildi/i : /tahsil edildi/);
+  expect(api.collect).toHaveBeenCalledTimes(1);
+  expect(api.collectionResult).not.toHaveBeenCalled();
+  expect(localStorage.getItem('pos.collection.pending.a')).toBeNull();
 });

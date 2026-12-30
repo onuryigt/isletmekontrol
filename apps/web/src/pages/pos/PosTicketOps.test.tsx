@@ -1884,3 +1884,29 @@ it.each([500, 800])('toplu seçimde ödenen kalemin kullandığı payı da hesab
   }
   expect(submit).not.toHaveBeenCalled();
 });
+
+it('diğer kasanın adisyon notu eski ekrandaki kayıtla ezilmez', async () => {
+  const srv = opsServer();
+  const path = 'POST /pos/tickets/tk-1/commands';
+  const apply = srv.routes[path] as (r: FakeRequest) => unknown;
+  let attempts = 0;
+  srv.routes[path] = (r: FakeRequest) => {
+    if (r.body.type === 'SET_TICKET_NOTE' && ++attempts === 1) {
+      const fresh = { ...srv.tickets['tk-1'], version: 2, ticketNote: 'Fındık alerjisi' };
+      srv.tickets['tk-1'] = fresh;
+      return reply(409, { code: 'TICKET_VERSION', message: 'Adisyon değişti.', ticket: fresh });
+    }
+    return apply(r);
+  };
+  const api = renderPos({ ...srv.routes, 'GET /pos/menu/terminal': { ...pkg, notePresets: [{ id: 'n1', text: 'Acele' }] } });
+  await openTable1(api);
+  await openBasketTools();
+  await userEvent.click(await screen.findByRole('button', { name: 'Adisyon notu ekle' }));
+  const dlg = within(await screen.findByRole('dialog', { name: 'Adisyon #41: not' }));
+  await userEvent.click(dlg.getByRole('button', { name: 'Acele' }));
+  await userEvent.click(dlg.getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(attempts).toBeGreaterThan(0));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Adisyon #41: not' })).toBeNull());
+  expect(srv.tickets['tk-1'].ticketNote).toBe('Fındık alerjisi');
+  expect(attempts).toBe(1);
+});
