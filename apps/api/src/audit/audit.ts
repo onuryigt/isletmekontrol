@@ -736,6 +736,7 @@ export const AUDIT_ACTIONS = {
   // qr2: QR menü ekleri
   'pos.channel_commission': 'Kanal komisyon oranı değişti',
   'pos.channel_switched': 'Yemek platformu açıldı ya da kapatıldı',
+  'pos.busy_changed': 'Yoğun durumu değişti',
   'pos.channel_prep_time': 'Platform hazırlama süresi değişti',
   'pos.channel_mapping': 'Platform ürün eşlemesi değişti',
   'pos.qr_menu_settings': 'QR menü ayarları değişti',

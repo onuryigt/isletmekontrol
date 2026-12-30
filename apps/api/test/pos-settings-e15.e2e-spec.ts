@@ -67,6 +67,20 @@ describe('E15 · iki hesapta işletme, şube ve terminal', () => {
     await b.api.put('/pos/settings').send({ businessId: a.businessId, changes: { mobileTips: false } }).expect(404);
   });
 
+  it('düğmeye bağlı indirim arşivlenince başka ayar yine kaydedilir; düğmenin kendisi denetlenir', async () => {
+    const put = (data: object) => a.api.put('/pos/settings').send({ businessId: a.businessId, ...data });
+    const discount = (await a.api.post('/pos/ops/discounts').send({ businessId: a.businessId, name: 'Komşu', type: 'PERCENT', value: 1000 }).expect(201)).body;
+    const method = (await a.api.get('/pos/payment-methods').query({ businessId: a.businessId }).expect(200)).body.methods.find((m: { kind: string }) => m.kind === 'CASH');
+    const payButtons = [{ name: 'Komşu', steps: [{ type: 'DISCOUNT', discountId: discount.id }, { type: 'PAY', paymentMethodId: method.id }] }];
+    await put({ changes: { payButtons } }).expect(200);
+    await a.api.patch(`/pos/ops/discounts/${discount.id}`).send({ archived: true }).expect(200);
+    await put({ changes: { mobileTips: false } }).expect(200);
+    const { settings } = (await a.api.get('/pos/settings').query({ businessId: a.businessId }).expect(200)).body;
+    expect(settings).toMatchObject({ mobileTips: false, payButtons: [{ name: 'Komşu' }] });
+    await put({ changes: { payButtons } }).expect(400);
+    await put({ changes: { payButtons: null } }).expect(200);
+  });
+
   it('§7/15 ve X-08/12 · şube özeti ve QR menü önerileri hesaplar arasında taşınmaz', async () => {
     await a.api.put('/pos/settings').send({ businessId: a.businessId, settings: { mobileTips: true, tipPresets: [10] } }).expect(200);
     await b.api.get('/pos/terminals').query({ branchId: a.branchId }).expect(404);

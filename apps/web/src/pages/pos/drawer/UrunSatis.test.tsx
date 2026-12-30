@@ -4,6 +4,7 @@ import { ApiError } from '../../../api/client';
 import { setLanguage, type PanelLanguage } from '../../../i18n';
 import { POS_LANGUAGES } from '../../../lib/posFloor';
 import type { PosApi } from '../posApi';
+import { LanguageScope } from '../terminalLanguage';
 import { translate } from '../terminalWords';
 import { Drawer } from './Drawer';
 import { RegisterReport } from './RegisterReport';
@@ -66,7 +67,10 @@ function open(reply: (path: string) => Promise<unknown> = async () => stats(), s
   const get = vi.fn((path: string) => reply(path));
   const post = vi.fn(send);
   const lock = vi.fn();
-  const view = render(<RegisterReport api={{ drawer: { get, post } } as unknown as PosApi} state={config} memberId="u" lock={lock}/>);
+  // Yeni diller panelden açılır: kasada hepsi açıkmış gibi.
+  const view = render(<LanguageScope.Provider value={{ id: '', languages: [...POS_LANGUAGES] }}>
+    <RegisterReport api={{ drawer: { get, post } } as unknown as PosApi} state={config} memberId="u" lock={lock}/>
+  </LanguageScope.Provider>);
   return { get, post, lock, view };
 }
 const tab = (name: string) => fireEvent.click(screen.getByRole('button', { name }));

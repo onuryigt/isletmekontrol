@@ -1,5 +1,6 @@
 import { answerLost } from '../../../lib/safePost';
 import { ApiError } from '../../../api/client';
+import { BusyState } from './BusyState';
 import { CourierShifts } from './CourierShifts';
 import { useLanguage } from '../terminalLanguage';
 import { RegisterInput } from '../RegisterInput';
@@ -602,6 +603,7 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, te
         </div>)}
 
         </nav></details>}
+          {b.canManage && b.acceptsBusy && <BusyState busy={b.busy} api={api} readLatest={readLatest} onFatal={onFatal} />}
           {b.branch.assign && <button aria-pressed={shifts} onClick={() => showShifts(!shifts)}>Kurye hesabı</button>}
           {b.canManage && (b.demoSettings
             ? <DemoOptions branch={b.branch} simulateCalls={b.demoSettings.simulateCalls} save={async body => { await api.delivery.post('/demo-settings', body); await refresh(); }} />

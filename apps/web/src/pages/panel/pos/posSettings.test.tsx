@@ -1039,3 +1039,37 @@ it('özel ödeme düğmelerini klavye ve dokunmayla taşırken adımlarını ve 
   fireEvent.click(screen.getByText('Ayarları kaydet'));
   await waitFor(() => expect(api.find('PUT', '/pos/settings')[0]?.body).toMatchObject({ settings: { payButtons: [second, first] } }));
 });
+
+describe('ödeme düğmesinin görünümü', () => {
+  const button = { name: 'Kart', steps: [{ type: 'PAY' as const, paymentMethodId: P1 }] };
+  const open = async (over: object) => {
+    const data = settings({ keys: ['payButtons'], settings: { payButtons: [button] }, ...over });
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({
+      'GET /pos/settings': data, 'PUT /pos/settings': data,
+      'GET /pos/payment-methods': { methods: [{ id: P1, name: 'Banka', kind: 'MEAL_CARD', terminalType: 'NONE' }] },
+    }) });
+    fireEvent.click(await screen.findByRole('button', { name: /Ödeme düğmeleri/ }));
+    return api;
+  };
+
+  it('renk, boy, kasa ve rol seçilip kaydedilir', async () => {
+    const api = await open({ payButtonFor: { terminals: [{ id: T1, name: 'Bar', branchName: 'Moda' }], roles: [{ id: 'r1', name: 'Müdür' }] } });
+    fireEvent.change(screen.getByLabelText('Düğme rengi'), { target: { value: '#D14343' } });
+    fireEvent.click(screen.getByLabelText('Büyük düğme'));
+    for (const [field, option] of [['Görüneceği kasalar', 'Moda · Bar'], ['Görüneceği roller', 'Müdür']]) {
+      await userEvent.click(screen.getByLabelText(field));
+      await userEvent.click(await screen.findByRole('option', { name: option }));
+    }
+    fireEvent.click(screen.getByText('Ayarları kaydet'));
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')[0]?.body).toMatchObject({ settings: {
+      payButtons: [{ ...button, color: '#D14343', wide: true, terminalIds: [T1], roleIds: ['r1'] }],
+    } }));
+  });
+
+  it('sunucu bilmiyorsa seçenekler görünmez', async () => {
+    await open({});
+    expect(screen.getByLabelText('Düğme adı')).toHaveValue('Kart');
+    expect(screen.queryByLabelText('Düğme rengi')).toBeNull();
+    expect(screen.queryByLabelText('Görüneceği kasalar')).toBeNull();
+  });
+});

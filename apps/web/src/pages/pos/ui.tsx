@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY, POS_TILE_COLORS } from '../../design/tokens';
+import { useLanguage } from './terminalLanguage';
 import { fmtMoney } from '../../lib/format';
 
 /** Kısayol etiketi. Ekran okuyucudan gizlidir; düğmede `aria-keyshortcuts` bulunur. */
@@ -126,16 +127,17 @@ export function QtyStepper({
 }) {
   const ds = useDs();
   const ring = useFocusRing();
+  const { t } = useLanguage();
   const btn = { width: size, height: size, border: `1px solid ${ds.line2}`, borderRadius: '10px', ...ring } as const;
   return (
     <Box role="group" aria-label={label} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
-      <IconButton aria-label={`${label} azalt`} disabled={value <= min} onClick={() => onChange(value - 1)} sx={btn}>
+      <IconButton aria-label={t('{name} azalt', '{name}: decrease', { name: label })} disabled={value <= min} onClick={() => onChange(value - 1)} sx={btn}>
         <RemoveIcon fontSize="small" />
       </IconButton>
       <Box component="output" aria-live="polite" aria-label={`${label}: ${value}`} sx={{ minWidth: 32, textAlign: 'center', fontWeight: 700, fontSize: 17, fontVariantNumeric: 'tabular-nums' }}>
         {value}
       </Box>
-      <IconButton aria-label={`${label} artır`} disabled={value >= max} onClick={() => onChange(value + 1)} sx={btn}>
+      <IconButton aria-label={t('{name} artır', '{name}: increase', { name: label })} disabled={value >= max} onClick={() => onChange(value + 1)} sx={btn}>
         <AddIcon fontSize="small" />
       </IconButton>
     </Box>

@@ -8,8 +8,8 @@
  * Süren bölmede kasiyer başka tutar yazarsa ya da kalem seçerse bölme biter
  * ve bu görünür biçimde söylenir (Kardo sessizce bitirir).
  */
-import { useLanguage } from '../terminalLanguage';
-import { t as translate } from '../../../i18n';
+import { payButtonSx } from '../../../lib/payButtonLook';
+import { personLabel, useLanguage } from '../terminalLanguage';
 import { RegisterTextField } from '../RegisterTextField';
 import { useOskOpen } from '../OnScreenKeyboard';
 import { PaidOpenWarning } from '../PaidOpenWarning';
@@ -253,7 +253,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const endSplit = useCallback(
     (why: string) => {
       if (!split || !canSplit) return;
-      setNotice(`Bölme bitti: ${why}.`);
+      setNotice(why);
       keepText.current = true;
       setSplitBusy(true);
       void p.onSplit(null).catch(err => {
@@ -262,10 +262,10 @@ export function PaymentScreen(p: PaymentScreenProps) {
         setFresh(true);
         setSelection(new Map());
         setNotice(null);
-        setError(err instanceof Error ? err.message : 'Bölme sonlandırılamadı.');
+        setError(err instanceof Error ? err.message : tr('Bölme sonlandırılamadı.', 'The split could not be ended.'));
       }).finally(() => setSplitBusy(false));
     },
-    [split, p, canSplit],
+    [split, p, canSplit, tr],
   );
 
   const press = useCallback(
@@ -277,10 +277,10 @@ export function PaymentScreen(p: PaymentScreenProps) {
       setError(null);
       if (split) {
         const v = next.trim() ? parseAmount(next) : null;
-        if (!splitBusy && v !== split.share) endSplit('elle tutar girildi');
+        if (!splitBusy && v !== split.share) endSplit(tr('Bölme bitti: elle tutar girildi.', 'Split ended: an amount was typed.'));
       }
     },
-    [selection.size, text, fresh, split, endSplit, p.busy, splitBusy],
+    [selection.size, text, fresh, split, endSplit, p.busy, splitBusy, tr],
   );
 
   const doSplit = useCallback(
@@ -294,7 +294,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
         await p.onSplit(parts);
         lastKey.current = '';
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Bölme yapılamadı.');
+        setError(err instanceof Error ? err.message : tr('Bölme yapılamadı.', 'Could not split the payment.'));
       } finally {
         setSplitBusy(false);
       }
@@ -423,7 +423,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
     if (split) {
       setText('');
       setFresh(false);
-      endSplit('kalem seçildi');
+      endSplit(tr('Bölme bitti: kalem seçildi.', 'Split ended: an item was selected.'));
     }
     setSelection((s) => toggleLine(s, l));
   };
@@ -439,7 +439,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
         color={primary ? 'primary' : 'inherit'}
         disabled={!payable || !!s.disabled}
         onClick={() => choose(s)}
-        aria-label={`${s.method.name} ile öde`}
+        aria-label={tr('{method} ile öde', 'Pay with {method}', { method: s.method.name })}
         aria-keyshortcuts={[primary ? 'Enter' : null, key].filter(Boolean).join(' ') || undefined}
         title={s.disabled ?? undefined}
         startIcon={icon}
@@ -467,7 +467,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const heading = { fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: { xs: 22, lg: 28 }, letterSpacing: '-0.03em', lineHeight: 1.2 };
   const shortScreen = useMediaQuery('(max-height:540px)');
   const shortcuts = p.methods.length && p.buttons?.length && p.onButton ? (
-    <Stack direction="row" spacing={1} sx={{ gridColumn: '1 / -1', minWidth: 0, overflowX: 'auto', py: 0.5, flexShrink: 0 }}>
+    <Stack direction="row" spacing={1} alignItems="center" sx={{ gridColumn: '1 / -1', minWidth: 0, overflowX: 'auto', py: 0.5, flexShrink: 0 }}>
       {p.buttons.map(button => {
         const pay = button.steps.find(s => s.type === 'PAY');
         const state = methods.find(s => s.method.id === pay?.paymentMethodId);
@@ -476,7 +476,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
           disabled={!p.online || !payable || !!state.disabled || p.suspended || !!tipCheck ||
             !!tip || !!a.pending || !!t?.split || intent.mode !== 'FULL' || intent.amount !== a.remaining}
           onClick={() => p.onButton?.(button, state.method)}
-          sx={{ minHeight: 48, flexShrink: 0, maxWidth: '90%', overflowWrap: 'anywhere' }}>
+          sx={{ ...payButtonSx(button), borderRadius: '11px', flexShrink: 0, maxWidth: '90%', overflowWrap: 'anywhere' }}>
           {button.name}
         </Button>;
       })}
@@ -484,7 +484,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
   ) : null;
 
   const summary = (
-    <Box component="dl" aria-label="Ödeme özeti" sx={{
+    <Box component="dl" aria-label={tr('Ödeme özeti', 'Payment summary')} sx={{
       m: 0, pt: 1, display: 'grid', gap: 0.75,
       gridTemplateColumns: narrow && !showDetails ? 'repeat(2,minmax(0,1fr))' : 'minmax(0,1fr)',
       '& > div': { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 0.5, minWidth: 0, color: ds.ink2, fontSize: narrow ? 13 : 15 },
@@ -494,34 +494,34 @@ export function PaymentScreen(p: PaymentScreenProps) {
         '& dd': { ...displayNumberSx, fontSize: { xs: 25, lg: 34 } },
       },
     }}>
-      <div><dt>{narrow ? 'Toplam' : 'Adisyon toplamı'}</dt><dd aria-label="Toplam tutar">{localMoney(a.total)}</dd></div>
-      <div><dt>Ödenen</dt><dd aria-label="Ödenen">{localMoney(a.paid)}</dd></div>
-      <div><dt>Seçilen</dt><dd aria-label="Seçilen">{localMoney(sel)}</dd></div>
-      <div><dt>Kalan</dt><dd aria-label="Kalan" aria-live="polite" style={{ color: a.remaining ? ds.ink : ds.good }}>{localMoney(a.remaining)}</dd></div>
+      <div><dt>{narrow ? tr('Toplam', 'Total') : tr('Adisyon toplamı', 'Ticket total')}</dt><dd aria-label={tr('Toplam tutar', 'Total amount')}>{localMoney(a.total)}</dd></div>
+      <div><dt>{tr('Ödenen', 'Paid')}</dt><dd aria-label={tr('Ödenen', 'Paid')}>{localMoney(a.paid)}</dd></div>
+      <div><dt>{tr('Seçilen', 'Selected')}</dt><dd aria-label={tr('Seçilen', 'Selected')}>{localMoney(sel)}</dd></div>
+      <div><dt>{tr('Kalan', 'Remaining')}</dt><dd aria-label={tr('Kalan', 'Remaining')} aria-live="polite" style={{ color: a.remaining ? ds.ink : ds.good }}>{localMoney(a.remaining)}</dd></div>
     </Box>
   );
   return (
     <Dialog open={p.open} fullScreen onClose={p.onClose} aria-labelledby={titleId} slotProps={{ paper: { sx: { bgcolor: ds.bg } } }}>
       <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ px: { xs: 1.5, md: '3vw' }, flexShrink: 0, minHeight: 'clamp(56px, 8vh, 72px)', '@media (max-height: 480px)': { minHeight: 46 }, bgcolor: ds.surface, borderBottom: `1px solid ${ds.line}` }}>
         <Typography id={titleId} component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: { xs: 16, sm: 20 }, flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
-          Ödeme{t ? ` · ${t.tableName ? `${t.tableName} · ` : ''}#${t.number}` : ''}
+          {tr('Ödeme', 'Payment')}{t ? ` · ${t.tableName ? `${t.tableName} · ` : ''}#${t.number}` : ''}
         </Typography>
         {a.pending > 0 && p.onPending && (
-          <Chip color="warning" variant="outlined" label={`Bekleyen ${localMoney(a.pending)}`} onClick={p.onPending} sx={{ minHeight: 44, borderRadius: '11px', fontWeight: 700 }} />
+          <Chip color="warning" variant="outlined" label={tr('Bekleyen {amount}', 'Pending {amount}', { amount: localMoney(a.pending) })} onClick={p.onPending} sx={{ minHeight: 44, borderRadius: '11px', fontWeight: 700 }} />
         )}
-        {!p.online && <Typography role="status" variant="body2" sx={{ color: ds.warn, flexBasis: { xs: '100%', sm: 'auto' }, order: { xs: 1, sm: 0 } }}>Bağlantı yok: işlem yeniden denenecek</Typography>}
+        {!p.online && <Typography role="status" variant="body2" sx={{ color: ds.warn, flexBasis: { xs: '100%', sm: 'auto' }, order: { xs: 1, sm: 0 } }}>{tr('Bağlantı yok: işlem yeniden denenecek', 'No connection: the operation will be retried')}</Typography>}
         <Button onClick={p.onClose} startIcon={<CloseIcon />} aria-keyshortcuts="Escape" sx={{ minHeight: 44 }}>
-          Kapat <Kbd sx={{ ml: 1 }}>Esc</Kbd>
+          {tr('Kapat', 'Close')} <Kbd sx={{ ml: 1 }}>Esc</Kbd>
         </Button>
       </Stack>
 
-      {selectedPerson && !group && <Alert severity="warning">Pay değişti. Kişiyi yeniden seçin.</Alert>}
+      {selectedPerson && !group && <Alert severity="warning">{tr('Pay değişti. Kişiyi yeniden seçin.', 'The share changed. Select the person again.')}</Alert>}
       {t && error && <Alert severity="error" onClose={() => setError(null)} sx={{ flexShrink: 0 }}>{error}</Alert>}
       {narrow && t && !historyConflict && (
-        <Button variant="outlined" aria-label={showDetails ? 'Ödemeye dön' : 'Adisyon ayrıntıları'}
+        <Button variant="outlined" aria-label={showDetails ? tr('Ödemeye dön', 'Back to payment') : tr('Adisyon ayrıntıları', 'Ticket details')}
           onClick={() => setDetails(!showDetails)} sx={{ minHeight: 44, flexShrink: 0,
             '@media (max-height: 540px)': { display: keyboardOpen ? 'none' : 'inline-flex' } }}>
-          {showDetails ? 'Ödemeye dön' : 'Adisyon ayrıntıları'} · {selection.size ? localMoney(sel) : localMoney(a.remaining)}
+          {showDetails ? tr('Ödemeye dön', 'Back to payment') : tr('Adisyon ayrıntıları', 'Ticket details')} · {selection.size ? localMoney(sel) : localMoney(a.remaining)}
         </Button>
       )}
       {reviewShare && <Alert severity="warning" sx={{ flexShrink: 0 }}
@@ -529,12 +529,12 @@ export function PaymentScreen(p: PaymentScreenProps) {
         {tr('Bağlantı veya adisyon değişti. Ödeme için kalemleri yeniden seçin.', 'Connection or ticket changed. Reselect the items before paying.')}
       </Alert>}
       {historyConflict ? (
-        <Alert severity="error" sx={{ m: 2 }}>{p.blocked ?? 'Ödeme değişti. Ödeme geçmişini yeniden kontrol edin.'}</Alert>
+        <Alert severity="error" sx={{ m: 2 }}>{p.blocked ?? tr('Ödeme değişti. Ödeme geçmişini yeniden kontrol edin.', 'The payment changed. Check the payment history again.')}</Alert>
       ) : !t ? (
         <Box sx={{ flex: 1, display: 'grid', placeItems: 'center' }}>
           <Stack alignItems="center" spacing={1}>
-            <CircularProgress aria-label="Adisyon yükleniyor" />
-            <Typography color="text.secondary">Adisyon yükleniyor…</Typography>
+            <CircularProgress aria-label={tr('Adisyon yükleniyor', 'Loading ticket')} />
+            <Typography color="text.secondary">{tr('Adisyon yükleniyor…', 'Loading ticket…')}</Typography>
           </Stack>
         </Box>
       ) : (
@@ -560,13 +560,13 @@ export function PaymentScreen(p: PaymentScreenProps) {
                 <Typography component="h2" sx={{ ...heading, flex: 1, overflowWrap: 'anywhere' }}>
                   {t.tableName || `Adisyon #${t.number}`}
                 </Typography>
-                {t.status === 'OPEN' && <Chip label="Açık" sx={{ bgcolor: ds.goodSoft, color: ds.good, fontWeight: 700 }} />}
+                {t.status === 'OPEN' && <Chip label={tr('Açık', 'Open')} sx={{ bgcolor: ds.goodSoft, color: ds.good, fontWeight: 700 }} />}
               </Stack>
               <Typography variant="body2" sx={{ color: ds.ink2, mt: 0.75, overflowWrap: 'anywhere' }}>
-                {[t.tableName && `Adisyon #${t.number}`, `${lines.length} kalem`, t.guestCount && `${t.guestCount} kişi`, t.waiterName || t.openedByName].filter(Boolean).join(' · ')}
+                {[t.tableName && tr('Adisyon #{n}', 'Ticket #{n}', { n: t.number ?? '' }), tr('{n} kalem', 'Items: {n}', { n: lines.length }), t.guestCount && `${t.guestCount} ${tr('kişi', 'guests')}`, t.waiterName || t.openedByName].filter(Boolean).join(' · ')}
               </Typography>
             </Box>
-            <Box component="section" aria-label="Kalemler" sx={{ minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'auto' }}>
+            <Box component="section" aria-label={tr('Kalemler', 'Items')} sx={{ minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'auto' }}>
               <SplitPanel
                 key={JSON.stringify([t.id, p.currency])}
                 currency={p.currency}
@@ -580,7 +580,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                   if (split) {
                     setText('');
                     setFresh(false);
-                    endSplit('kalem seçildi');
+                    endSplit(tr('Bölme bitti: kalem seçildi.', 'Split ended: an item was selected.'));
                   }
                   setSelection(selectAllUnpaid(lines));
                 }}
@@ -592,7 +592,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                   setSelection(new Map());
                   setError(null);
                   setSplitBusy(true);
-                  void p.onSplitGroups(g).catch((err) => setError(err instanceof Error ? err.message : 'Bölme kaydedilemedi.')).finally(() => setSplitBusy(false));
+                  void p.onSplitGroups(g).catch((err) => setError(err instanceof Error ? err.message : tr('Bölme kaydedilemedi.', 'Could not save the split.'))).finally(() => setSplitBusy(false));
                 }}
                 onPayGroup={(ls, label) => {
                   acceptNewSelection();
@@ -606,7 +606,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
             {t.payments.length > 0 && (
               <Box component="section" aria-labelledby={`${titleId}-h`} sx={{ minHeight: 0, overflow: 'auto', borderTop: `1px solid ${ds.line2}` }}>
                 <Typography id={`${titleId}-h`} component="h2" sx={{ px: 1.5, pt: 1, fontWeight: 700 }}>
-                  Ödeme geçmişi
+                  {tr('Ödeme geçmişi', 'Payment history')}
                 </Typography>
                 <PaymentHistory currency={p.currency} payments={t.payments} editable={t.status === 'OPEN'} restore={p.restore} onVoid={p.onVoid} onReturn={p.onReturn} onEdit={p.onEdit} onWait={p.onWait} />
               </Box>
@@ -617,22 +617,22 @@ export function PaymentScreen(p: PaymentScreenProps) {
           {/* Ödeme yöntemleri doğrudan tahsilat başlatabilir. Tutar girişinden sonra göster. */}
           <Box ref={amountPanel} sx={{ ...panel, display: showDetails ? 'none' : 'block', scrollPaddingBlock: '155px 150px' }}>
             <Stack useFlexGap sx={{ gap: 'clamp(10px, 1.7vh, 18px)', minHeight: '100%', '@media (max-height: 820px)': { gap: 1 } }}>
-              {!narrow && <Typography component="h2" sx={heading}>Ödeme al</Typography>}
+              {!narrow && <Typography component="h2" sx={heading}>{tr('Ödeme al', 'Take payment')}</Typography>}
               {t.status === 'OPEN' && a.paid > 0 && a.pending === 0 && a.remaining === 0 && <PaidOpenWarning />}
               {narrow && !showDetails && summary}
               {((a.pending > 0 && !p.onPending) || a.tip > 0) && (
                 <Typography variant="body2" color="text.secondary">
                   {a.pending > 0 && !p.onPending ? `Terminalde bekleyen ${localMoney(a.pending)}` : ''}
                   {a.pending > 0 && !p.onPending && a.tip > 0 ? ' · ' : ''}
-                  {a.tip > 0 ? `Bahşiş ${localMoney(a.tip)}` : ''}
+                  {a.tip > 0 ? `${tr('Bahşiş', 'Tip')} ${localMoney(a.tip)}` : ''}
                 </Typography>
               )}
 
               {split && !selection.size && (
                 <Alert severity="info" icon={false} role="status" sx={{ fontWeight: 600, fontSize: 16 }}>
-                  Kişi {split.person}/{split.parts} · pay {localMoney(split.share)}
+                  {tr('Kişi {n}', 'Person {n}', { n: `${split.person}/${split.parts}` })} · {tr('pay', 'share')} {localMoney(split.share)}
                   <Button size="small" onClick={() => void doSplit(null)} sx={{ ml: 1 }} disabled={!canSplit || p.busy || splitBusy}>
-                    Bölmeyi bitir
+                    {tr('Bölmeyi bitir', 'End split')}
                   </Button>
                 </Alert>
               )}
@@ -645,10 +645,10 @@ export function PaymentScreen(p: PaymentScreenProps) {
 
               {a.remaining === 0 ? (
                 <Box sx={{ p: 2, textAlign: 'center', bgcolor: a.pending ? ds.warnSoft : ds.goodSoft, borderRadius: '12px' }}>
-                  <Typography sx={{ fontWeight: 700, fontSize: 18 }}>{a.pending > 0 ? 'Terminalde bekleyen ödeme var.' : 'Ödenecek tutar kalmadı.'}</Typography>
+                  <Typography sx={{ fontWeight: 700, fontSize: 18 }}>{a.pending > 0 ? tr('Terminalde bekleyen ödeme var.', 'A payment is waiting on the terminal.') : tr('Ödenecek tutar kalmadı.', 'Nothing left to pay.')}</Typography>
                   {closable && (
-                    <Button variant="contained" size="large" onClick={() => void p.onCloseTicket().catch((err) => setError(err instanceof Error ? err.message : 'Kapatılamadı.'))} disabled={p.busy} sx={{ mt: 1.5, minHeight: 56, minWidth: 240, fontWeight: 700 }}>
-                      Adisyonu kapat
+                    <Button variant="contained" size="large" onClick={() => void p.onCloseTicket().catch((err) => setError(err instanceof Error ? err.message : tr('Kapatılamadı.', 'Could not close the ticket.')))} disabled={p.busy} sx={{ mt: 1.5, minHeight: 56, minWidth: 240, fontWeight: 700 }}>
+                      {tr('Adisyonu kapat', 'Close ticket')}
                     </Button>
                   )}
                 </Box>
@@ -661,10 +661,10 @@ export function PaymentScreen(p: PaymentScreenProps) {
                     bgcolor: registerActions.panel, border: `1px solid ${over || invalid ? displayColors.crit : displayColors.line}`,
                   }}>
                     <Typography variant="body2" sx={{ color: displayColors.ink2, fontWeight: 550, mb: 0.75 }}>
-                      {group ? group.label : selection.size ? 'Seçilen kalemler' : split ? `Kişi ${split.person} payı` : 'Ödenecek tutar'}
+                      {group ? personLabel(tr, group.label) : selection.size ? tr('Seçilen kalemler', 'Selected items') : split ? tr('Kişi {n} payı', 'Share of person {n}', { n: split.person }) : tr('Ödenecek tutar', 'Amount to pay')}
                     </Typography>
                     <Typography
-                      aria-label="Ödenecek tutar"
+                      aria-label={tr('Ödenecek tutar', 'Amount to pay')}
                       aria-live="polite"
                       sx={{ ...displayNumberSx, fontSize: { xs: 36, lg: 48 }, '@media (max-height: 820px)': { fontSize: 36 }, '@media (max-height: 480px)': { fontSize: 29 }, overflowWrap: 'anywhere', lineHeight: 1.1, color: fresh || !text ? registerActions.payment : displayColors.ink, display: 'inline-block' }}
                     >
@@ -679,12 +679,12 @@ export function PaymentScreen(p: PaymentScreenProps) {
                     )}
                     {!over && !invalid && intent.amount > 0 && intent.amount < a.remaining && (
                       <Typography variant="body2" sx={{ color: registerActions.payment, mt: 0.5 }} aria-live="polite">
-                        Bu ödemeden sonra kalan {localMoney(a.remaining - intent.amount)}
+                        {tr('Bu ödemeden sonra kalan', 'Remaining after this payment')} {localMoney(a.remaining - intent.amount)}
                       </Typography>
                     )}
                     {(over || invalid) && (
                       <Typography role="alert" sx={{ color: displayColors.crit, fontWeight: 600 }}>
-                        {invalid ? 'Tutar geçersiz.' : `Tutar kalandan fazla olamaz (kalan ${localMoney(a.remaining)}).`}
+                        {invalid ? tr('Tutar geçersiz.', 'Invalid amount.') : tr('Tutar kalandan fazla olamaz (kalan {amount}).', 'The amount cannot exceed the remaining {amount}.', { amount: localMoney(a.remaining) })}
                       </Typography>
                     )}
                   </Box>
@@ -705,17 +705,17 @@ export function PaymentScreen(p: PaymentScreenProps) {
                       disabled={p.busy || t.status !== 'OPEN'}
                       remaining={a.remaining}
                       minimumShareHint={tr('Her pay en az bir kuruş olmalı.', 'Each share must be at least one cent.')}
-                      splitDisabled={splitBusy ? 'Bölünüyor…' : splitBlock}
+                      splitDisabled={splitBusy ? tr('Bölünüyor…', 'Splitting…') : splitBlock}
                     />
                   )}
 
                   {anyTip && (
-                    <Box ref={tipGroup} role="group" aria-label="Bahşiş">
+                    <Box ref={tipGroup} role="group" aria-label={tr('Bahşiş', 'Tip')}>
                       <Typography variant="body2" sx={{ fontWeight: 600, color: ds.ink2, mb: 0.5 }}>
-                        Bahşiş {tip > 0 ? `· ${localMoney(tip)}` : ''}
+                        {tr('Bahşiş', 'Tip')} {tip > 0 ? `· ${localMoney(tip)}` : ''}
                       </Typography>
                       <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75 }}>
-                        <Chip label="Yok" onClick={() => { setTipPct(null); setTipText(''); }} color={!invalidTip && tip === 0 ? 'primary' : 'default'} variant={!invalidTip && tip === 0 ? 'filled' : 'outlined'} sx={{ minHeight: 44, minWidth: 64, borderRadius: '11px' }} />
+                        <Chip label={tr('Yok', 'None')} onClick={() => { setTipPct(null); setTipText(''); }} color={!invalidTip && tip === 0 ? 'primary' : 'default'} variant={!invalidTip && tip === 0 ? 'filled' : 'outlined'} sx={{ minHeight: 44, minWidth: 64, borderRadius: '11px' }} />
                         {p.settings.tipPresets.map((pct) => (
                           <Chip
                             key={pct}
@@ -724,12 +724,12 @@ export function PaymentScreen(p: PaymentScreenProps) {
                             color={tipPct === pct ? 'primary' : 'default'}
                             variant={tipPct === pct ? 'filled' : 'outlined'}
                             sx={{ minHeight: 44, borderRadius: '11px' }}
-                            aria-label={`Yüzde ${pct} bahşiş`}
+                            aria-label={tr('Yüzde {n} bahşiş', '{n} percent tip', { n: pct })}
                           />
                         ))}
                         <RegisterTextField
                           size="small"
-                          label="Serbest bahşiş"
+                          label={tr('Serbest bahşiş', 'Custom tip')}
                           value={tipText ?? ''}
                           onPaste={event => {
                             if (event.defaultPrevented) {
@@ -741,12 +741,12 @@ export function PaymentScreen(p: PaymentScreenProps) {
                           sx={{ width: 150 }}
                           mode="decimal"
                           error={invalidTip}
-                          helperText={tipText === null ? translate('Geçerli bir sayı girin.') : undefined}
+                          helperText={tipText === null ? tr('Geçerli bir sayı girin.', 'Enter a valid number.') : undefined}
                         />
                       </Stack>
                       {tip > 0 && (
                         <Typography variant="body2" sx={{ color: ds.ink2, mt: 0.5 }}>
-                          Kartta çekilecek: {localMoney(intent.amount + tip)} ({localMoney(intent.amount)} + bahşiş {localMoney(tip)})
+                          {tr('Kartta çekilecek', 'Card charge')}: {localMoney(intent.amount + tip)} ({localMoney(intent.amount)} + {tr('bahşiş', 'tip')} {localMoney(tip)})
                         </Typography>
                       )}
                     </Box>
@@ -754,7 +754,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
 
 
                   {p.methods.length ? (
-                    <Box ref={paymentButtons} role="group" aria-label="Ödeme yöntemleri" sx={{
+                    <Box ref={paymentButtons} role="group" aria-label={tr('Ödeme yöntemleri', 'Payment methods')} sx={{
                       position: keyboardOpen ? 'static' : 'sticky', bottom: 0, bgcolor: ds.surface, zIndex: 1, pt: 1, mt: 'auto',
                       display: 'grid', gridTemplateColumns: direct.length === 1 ? '1fr' : 'repeat(2, minmax(0,1fr))', gap: 1,
                       '@media (max-height: 540px)': { position: 'static' },
@@ -769,7 +769,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                       {more.length > 0 && (
                         <>
                           <Button variant="outlined" color="inherit" startIcon={<MoreHorizIcon />} onClick={(e) => setMoreEl(e.currentTarget)} aria-haspopup="menu" disabled={!payable} sx={{ minHeight: 52, px: 1, borderRadius: '11px', fontWeight: 700, borderColor: ds.line2 }}>
-                            Diğer ödemeler
+                            {tr('Diğer ödemeler', 'Other payments')}
                           </Button>
                           <Menu anchorEl={moreEl} open={!!moreEl} onClose={() => setMoreEl(null)}>
                             {more.map((s) => (
@@ -798,7 +798,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                       )}
                     </Box>
                   ) : (
-                    <Alert severity="warning">{p.methodNotice ?? "Ödeme yöntemi tanımlı değil. Panel › Satış ekranı › Ödeme yöntemleri'nden ekleyin."}</Alert>
+                    <Alert severity="warning">{p.methodNotice ?? tr("Ödeme yöntemi tanımlı değil. Panel › Satış ekranı › Ödeme yöntemleri'nden ekleyin.", 'No payment method is set up. Add one in the back office.')}</Alert>
                   )}
                 </>
               )}
@@ -809,14 +809,14 @@ export function PaymentScreen(p: PaymentScreenProps) {
       {validCheck && checkedMethod && tipCheck && (
         <Dialog open maxWidth="xs" fullWidth aria-labelledby={tipTitleId} aria-describedby={tipTitleId + '-body'}
           onClose={() => setTipCheck(null)}>
-          <DialogTitle id={tipTitleId}>Bahşiş olmadan devam edilsin mi?</DialogTitle>
+          <DialogTitle id={tipTitleId}>{tr('Bahşiş olmadan devam edilsin mi?', 'Continue without a tip?')}</DialogTitle>
           <DialogContent>
             <Typography id={tipTitleId + '-body'} sx={{ overflowWrap: 'anywhere' }}>
-              {checkedMethod.method.name} ile bahşiş alınamıyor. Seçtiğiniz {localMoney(tipCheck.tip)} bahşiş bu ödemeye eklenmeyecek.
+              {tr('{method} ile bahşiş alınamıyor. Seçtiğiniz {amount} bahşiş bu ödemeye eklenmeyecek.', '{method} does not accept tips. The {amount} tip will not be added to this payment.', { method: checkedMethod.method.name, amount: localMoney(tipCheck.tip) })}
             </Typography>
             <Stack spacing={1} sx={{ mt: 2 }}>
               <Button variant="contained" sx={{ minHeight: 52 }} onClick={() => setTipCheck(null)}>
-                Başka yöntem seç
+                {tr('Başka yöntem seç', 'Choose another method')}
               </Button>
               <Button variant="outlined" sx={{ minHeight: 52 }} onClick={() => {
                 if (tipConfirmed.current) return;
@@ -824,7 +824,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                 setTipCheck(null);
                 p.onChoose(checkedMethod.method, intent, 0);
               }}>
-                Bahşişsiz devam et · {localMoney(tipCheck.amount)}
+                {tr('Bahşişsiz devam et', 'Continue without tip')} · {localMoney(tipCheck.amount)}
               </Button>
             </Stack>
           </DialogContent>
@@ -895,7 +895,7 @@ export function SplitCountDialog({ remaining, currency, busy, onClose, onSubmit 
             autoFocus
             fullWidth
             error={!!err}
-            helperText={err ?? '2 ile 999 arası.'}
+            helperText={err ?? tr('2 ile 999 arası.', 'Between 2 and 999.')}
             mode="numeric"
             sx={{ mt: 1 }}
           />
@@ -919,15 +919,16 @@ export function SplitCountDialog({ remaining, currency, busy, onClose, onSubmit 
 /** Kalemlerin altında toplamı değiştirenler (indirim, promosyon, ikram, servis ücreti): toplam kalemlerle neden tutmuyor görünsün. */
 function TicketAdjustments({ t, currency }: { t: Ticket; currency?: string }) {
   const ds = useDs();
+  const { t: tr } = useLanguage();
   const rows = [
-    { label: 'İndirim', amount: -(t.discountTotal ?? 0) },
-    { label: 'Promosyon', amount: -(t.promoTotal ?? 0) },
-    { label: 'İkram', amount: -(t.treatTotal ?? 0) },
-    { label: 'Servis ücreti', amount: t.serviceChargeTotal ?? 0 },
+    { label: tr('İndirim', 'Discount'), amount: -(t.discountTotal ?? 0) },
+    { label: tr('Promosyon', 'Promotion'), amount: -(t.promoTotal ?? 0) },
+    { label: tr('İkram', 'Complimentary'), amount: -(t.treatTotal ?? 0) },
+    { label: tr('Servis ücreti', 'Service charge'), amount: t.serviceChargeTotal ?? 0 },
   ].filter((r) => r.amount !== 0);
   if (!rows.length) return null;
   return (
-    <Box component="dl" aria-label="Toplamı değiştirenler" sx={{ m: 0, px: 1.5, py: 1, borderTop: `1px dashed ${ds.line2}`, display: 'grid', gridTemplateColumns: '1fr auto', rowGap: 0.5 }}>
+    <Box component="dl" aria-label={tr('Toplamı değiştirenler', 'Total adjustments')} sx={{ m: 0, px: 1.5, py: 1, borderTop: `1px dashed ${ds.line2}`, display: 'grid', gridTemplateColumns: '1fr auto', rowGap: 0.5 }}>
       {rows.map((r) => (
         <Fragment key={r.label}>
           <Typography component="dt" variant="body2" color="text.secondary">

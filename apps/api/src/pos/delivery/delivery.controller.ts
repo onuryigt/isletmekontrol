@@ -38,6 +38,7 @@ import { PlatformBulkDto, platformsBulk, platformsOverview } from './platforms-o
 import { ChannelRequestQueryDto, listChannelRequests } from './channel-requests';
 import { listMappings, MappingQueryDto, MappingSetDto, MappingSuggestDto, setMappings, suggestMappings } from './platform-mapping';
 import { qrReportFile } from './qr-report-export';
+import { BusyDto, setBusy } from './busy';
 import { adminScope, BranchScope, change, setPrepTime, settings, switchChannel } from './settings';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -314,6 +315,16 @@ export class DeliveryTerminalController {
     return this.run(h, async (tx, c) => {
       if (!manager(c)) throw new ForbiddenException('Platformu yönetme yetkiniz yok.');
       await setPrepTime(tx, c, { accountId: c.accountId, userId: c.userId }, dto.platform, dto.minutes);
+      return { ok: true };
+    });
+  }
+  /** Mutfak yoğunken süreleri uzatır ya da müşterinin kendi verdiği siparişi durdurur; kendiliğinden biter. */
+  @Post('busy')
+  @HttpCode(200)
+  busy(@Headers() h: Head, @Body() dto: BusyDto) {
+    return this.run(h, async (tx, c) => {
+      if (!manager(c)) throw new ForbiddenException('Yoğun durumunu yalnız yönetici değiştirebilir.');
+      await setBusy(tx, c, { accountId: c.accountId, userId: c.userId }, dto);
       return { ok: true };
     });
   }

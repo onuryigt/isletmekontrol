@@ -1,5 +1,5 @@
 import { colorFor, minutesOpen, tableState } from './floor';
-import { canSell, canTakePayment, DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, normalizeColorRules, normalizePartial, readOffline, SettingsError } from './settings';
+import { canSell, canTakePayment, closedPayButtons, DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, normalizeColorRules, normalizePartial, normalizePayButtons, payButtonsAt, readOffline, SettingsError } from './settings';
 
 describe('POS-3 ayar kalıtımı', () => {
   it('varsayılan → işletme → profil → terminal; her anahtarın kaynağı', () => {
@@ -121,5 +121,30 @@ describe('POS-10a çevrimdışı ayarı', () => {
     expect(readOffline({ maxMinutes: 721 }).maxMinutes).toBe(240);
     expect(readOffline({ maxMinutes: 720 }).maxMinutes).toBe(720);
     expect(readOffline([1, 2])).toEqual(DEFAULT_OFFLINE);
+  });
+});
+
+describe('ödeme düğmesinin görünümü', () => {
+  const T = '1b000000-0000-4000-8000-000000000001', R = '1b000000-0000-4000-8000-000000000002';
+  const button = { name: 'Nakit', steps: [{ type: 'PAY', paymentMethodId: T }] };
+
+  it('renk, geniş boy, cihaz ve rol isteğe bağlıdır; boş seçim ve bilinmeyen alan kayda geçmez', () => {
+    expect(normalizePayButtons([{ ...button, color: '#1e7a46', wide: true, terminalIds: [T, T.toUpperCase()], roleIds: [R], x: 1 }]))
+      .toEqual([{ ...button, color: '#1E7A46', wide: true, terminalIds: [T], roleIds: [R] }]);
+    expect(normalizePayButtons([{ ...button, color: null, wide: false, terminalIds: [], roleIds: null }])).toEqual([button]);
+  });
+
+  it.each([{ color: 'red' }, { color: '#12' }, { wide: 1 }, { terminalIds: ['x'] }, { roleIds: 'x' }, { roleIds: Array(51).fill(R) }])('%j reddedilir', (over) => {
+    expect(() => normalizePayButtons([{ ...button, ...over }])).toThrow(SettingsError);
+  });
+
+  it('düğme yalnız seçilen kasada ve rolde görünür; hesap sahibi rolden bağımsız görür', () => {
+    const buttons = normalizePayButtons([button, { ...button, name: 'Bar', terminalIds: [T] }, { ...button, name: 'Müdür', roleIds: [R] }]);
+    expect(payButtonsAt(buttons, T).map((b) => b.name)).toEqual(['Nakit', 'Bar', 'Müdür']);
+    expect(payButtonsAt(buttons, R).map((b) => b.name)).toEqual(['Nakit', 'Müdür']);
+    expect(payButtonsAt(buttons, T)[1]).not.toHaveProperty('terminalIds');
+    expect(closedPayButtons(buttons, { isOwner: false, roleId: T })).toEqual(['Müdür']);
+    expect(closedPayButtons(buttons, { isOwner: false, roleId: R })).toEqual([]);
+    expect(closedPayButtons(buttons, { isOwner: true, roleId: T })).toEqual([]);
   });
 });

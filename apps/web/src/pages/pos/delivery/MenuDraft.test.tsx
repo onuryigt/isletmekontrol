@@ -96,6 +96,21 @@ describe('QR menü taslağı', () => {
     expect(api.find('POST', `${BASE}/menu`)).toHaveLength(0);
   });
 
+  it('döviz karşılığı taslakta açılır; fiyatlar gizliyken seçilemez, sunucu bilmiyorsa çıkmaz', async () => {
+    const user = userEvent.setup({ delay: null });
+    const NAME = 'Misafir fiyatın döviz karşılığını görebilsin';
+    const { api, unmount } = renderApp(PAGE, { ...signedIn, routes: routes({ [`GET ${BASE}`]: panel({ acceptsForeignPrices: true }), [`PUT ${DRAFT}`]: draftOf() }) });
+    const box = await section();
+    await user.click(box.getByRole('checkbox', { name: NAME }));
+    await user.click(box.getByRole('button', { name: 'Taslağı kaydet' }));
+    await waitFor(() => expect(api.find('PUT', DRAFT)[0]?.body).toEqual({ revision: null, content: content({ foreignPrices: true }) }));
+    await user.click(box.getByRole('checkbox', { name: 'Fiyatları göster' }));
+    expect(box.getByRole('checkbox', { name: NAME })).toBeDisabled();
+    unmount();
+    renderApp(PAGE, { ...signedIn, routes: routes() });
+    expect((await section()).queryByRole('checkbox', { name: NAME })).toBeNull();
+  });
+
   it('geniş görsel taslağa yazılır ve kaldırılır; sunucu bilmiyorsa alan çıkmaz', async () => {
     const user = userEvent.setup({ delay: null });
     const wide = '/pos/images/a/b.png';

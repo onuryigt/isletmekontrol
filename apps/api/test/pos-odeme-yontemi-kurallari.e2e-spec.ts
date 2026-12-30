@@ -126,6 +126,24 @@ describe('ödeme yöntemi kuralları', () => {
     await save([]);
   });
 
+  it('düğmenin rengi ve boyu kasaya iner; başka kasaya ayrılan hiç gitmez, role kapalı olanın adı kişiye bildirilir', async () => {
+    const options = (await owner().get('/pos/settings?businessId=' + k.A.businessId).expect(200)).body.payButtonFor;
+    const till = (await k.W().get('/pos/terminal').expect(200)).body.terminal.id;
+    expect(options.terminals.map((x: { id: string }) => x.id)).toContain(till);
+    const other = '1b000000-0000-4000-8000-00000000000f';
+    const steps = [{ type: 'PAY', paymentMethodId: k.methods.cash.id }];
+    await owner().put('/pos/settings').send({ businessId: k.A.businessId, settings: { payButtons: [
+      { name: 'Renkli', steps, color: '#1e7a46', wide: true, terminalIds: [till] },
+      { name: 'Öbür kasa', steps, terminalIds: [other] },
+      { name: 'Özel rol', steps, roleIds: [other] },
+    ] } }).expect(200);
+    expect((await k.W().get('/pos/terminal/settings').expect(200)).body.settings.payButtons).toEqual([
+      { name: 'Renkli', steps, color: '#1E7A46', wide: true }, { name: 'Özel rol', steps, roleIds: [other] },
+    ]);
+    expect((await k.W().get('/pos/terminal/ops').expect(200)).body.closedPayButtons).toEqual(['Özel rol']);
+    await owner().put('/pos/settings').send({ businessId: k.A.businessId, settings: { payButtons: null } }).expect(200);
+  });
+
   it('bağlantı düğmesi kasaya iner; bilmeyen ekranın kaydı silmez, null kaldırır', async () => {
     const save = (settings: object, status = 200) => owner().put('/pos/settings').send({ businessId: k.A.businessId, settings }).expect(status);
     const till = async () => (await k.W().get('/pos/terminal/settings').expect(200)).body.settings.tillLinks;

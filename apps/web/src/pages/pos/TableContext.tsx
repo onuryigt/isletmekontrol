@@ -80,24 +80,24 @@ export function TableContext({
   return (
     <Stack direction="row" useFlexGap flexWrap="wrap" gap={0.5}
       sx={{ py: 0.75, '& .MuiChip-root': { height: 32, borderRadius: '9999px', fontSize: 13, borderColor: ds.line2 }, '& .MuiChip-clickable': { height: 44 } }}
-      aria-label="Masa bilgisi">
+      aria-label={t('Masa bilgisi', 'Table details')}>
       {ticket.areaName && <Chip size="small" label={ticket.areaName} variant="outlined" />}
       <Chip
         size="small"
         icon={<PeopleOutlineIcon />}
         label={ticket.guestCount ? `${ticket.guestCount} ${t('kişi', 'guests')}` : t('Kişi sayısı', 'Guests')}
         onClick={readOnly ? undefined : onGuests}
-        aria-label={ticket.guestCount ? `Kişi sayısı ${ticket.guestCount}, değiştir` : 'Kişi sayısı gir'}
+        aria-label={ticket.guestCount ? `${t('Kişi sayısı', 'Guests')} ${ticket.guestCount}, ${t('değiştir', 'change')}` : t('Kişi sayısı gir', 'Enter guest count')}
         variant="outlined"
       />
       {ticket.customerName ? (
-        <Chip size="small" variant="outlined" icon={<PersonOutlineIcon />} label={ticket.customerName} onClick={readOnly ? undefined : onGuests} aria-label={`Adisyon adı ${ticket.customerName}, değiştir`} />
+        <Chip size="small" variant="outlined" icon={<PersonOutlineIcon />} label={ticket.customerName} onClick={readOnly ? undefined : onGuests} aria-label={`${t('Adisyon adı', 'Ticket name')} ${ticket.customerName}, ${t('değiştir', 'change')}`} />
       ) : (
         // D3-7: ad, açılışta sorulmasa da sonradan verilebilir (Kardo "Adisyona İsim Ver").
-        !readOnly && <Chip size="small" icon={<PersonOutlineIcon />} label="Ad ver" onClick={onGuests} aria-label="Adisyona ad ver" variant="outlined" />
+        !readOnly && <Chip size="small" icon={<PersonOutlineIcon />} label={t('Ad ver', 'Add name')} onClick={onGuests} aria-label={t('Adisyona ad ver', 'Name this ticket')} variant="outlined" />
       )}
       {showWaiter && (
-        <Chip size="small" label={`${t('Garson', 'Waiter')}: ${ticket.waiterName ?? '—'}`} onClick={readOnly ? undefined : onWaiter} aria-label={`Garson ${ticket.waiterName ?? 'yok'}, değiştir`} variant="outlined" />
+        <Chip size="small" label={`${t('Garson', 'Waiter')}: ${ticket.waiterName ?? '—'}`} onClick={readOnly ? undefined : onWaiter} aria-label={`${t('Garson', 'Waiter')} ${ticket.waiterName ?? t('yok', 'none')}, ${t('değiştir', 'change')}`} variant="outlined" />
       )}
       <Box component="span" sx={{ color: ds.ink, fontWeight: 700, fontSize: 13, alignSelf: 'center', px: 0.75 }}>
         {stateLabel(state, TABLE_STATE_LABEL[state])}{sinceText ? ` · ${sinceText}` : ''}
@@ -155,10 +155,11 @@ export function TableFooter({
       </Button>
     </Stack>
   );
+  const place = t(AFTER_ORDER_LABEL[afterOrder], { PIN: 'PIN screen', TABLES: 'Tables', STAY: 'Stay on ticket' }[afterOrder]);
   return (
     <Button color="inherit" onClick={onSave} disabled={busy} aria-describedby={hintId}
-      title={`Kaydet: ${AFTER_ORDER_LABEL[afterOrder]}`}
-      aria-label={basket && !readOnly ? t('Adisyona ekle', 'Add to ticket') : `Kaydet ve ${AFTER_ORDER_LABEL[afterOrder].toLocaleLowerCase('tr')}`}
+      title={`${t('Kaydet', 'Save')}: ${place}`}
+      aria-label={basket && !readOnly ? t('Adisyona ekle', 'Add to ticket') : t(`Kaydet ve ${AFTER_ORDER_LABEL[afterOrder].toLocaleLowerCase('tr')}`, 'Save, then: {place}', { place })}
       sx={footerButtonSx(ds, emphasize)}>
       {basket && !readOnly ? t('Gönder', 'Send') : t('Kaydet', 'Save')}
     </Button>
