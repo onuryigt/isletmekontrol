@@ -20,7 +20,7 @@ import { formatDate } from '../mail/templates';
 import { buildInvitationToken, newInvitationSecret, parseInvitationToken, secretMatches } from '../members/invitation-token';
 import { emailChangeConfirmMail, emailChangeNoticeMail, passwordChangedMail } from './account-mail';
 import { recordSecurityEvent, SECURITY_EVENT_LABEL, SessionsService } from './sessions.service';
-import { describeDevice } from './device';
+import { deviceOnScreen } from './device';
 import { tmsg } from '../i18n/msg';
 import { requestLanguage } from '../i18n/language';
 import { customerUrl } from '../platform/portal';
@@ -87,7 +87,7 @@ export class AccountService {
         security: {
           passwordChangedAt: user.passwordChangedAt,
           openSessions,
-          currentSession: current ? { id: current.id, createdAt: current.createdAt, device: describeDevice(current.userAgent) } : null,
+          currentSession: current ? { id: current.id, createdAt: current.createdAt, device: deviceOnScreen(current.userAgent) } : null,
           previousLoginAt: lastLogin?.createdAt ?? null,
         },
       };
@@ -267,7 +267,7 @@ export class AccountService {
         label: labelText(SECURITY_EVENT_LABEL[r.kind]) ?? r.kind,
         meta: r.meta,
         ip: r.ip,
-        device: describeDevice(r.userAgent),
+        device: deviceOnScreen(r.userAgent),
         createdAt: r.createdAt,
       })),
     };

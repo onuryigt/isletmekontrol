@@ -30,5 +30,7 @@ const sozluk: Record<string, string> = {
   "haftalık sınırı aşıyor": "überschreitet die Wochengrenze",
   "günlük sınırı aşıyor": "überschreitet die Tagesgrenze",
   "istasyonu uymuyor": "Station passt nicht",
+  "Bilinmeyen tarayıcı": "Unbekannter Browser",
+  "Bilinmeyen cihaz": "Unbekanntes Gerät",
 };
 export default sozluk;
