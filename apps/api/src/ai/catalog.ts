@@ -10,7 +10,9 @@
  * yoksa asistan hazır soruları önerir.
  */
 import { asksOpenDebt, asksTomorrow, HOW_TO, matchReport, NOT_LATE_STAFF, takeNames, unitName } from './report-questions';
+import { PANEL_LANGUAGES } from '../accounts/languages';
 import { labelText } from '../i18n/label-text';
+import { t } from '../i18n/dictionary';
 
 export type ToolCategory = 'SALES' | 'FINANCE' | 'STAFF' | 'OPERATIONS';
 
@@ -54,13 +56,16 @@ export interface ToolMeta {
   manyOnly?: boolean;
 }
 
+/** Hazır sorunun isteğin dilindeki metni. */
+export const questionText = (t: Pick<ToolMeta, 'question'>): string => labelText(t.question);
+
 /** Hazır sorunun başlangıç ekranındaki grubu. */
 export const presetGroup = (t: ToolMeta, manyBranches: boolean): { key: string; label: string } =>
-  t.branches && manyBranches ? BRANCH_GROUP : { key: t.category, label: labelText(CATEGORY_LABEL[t.category]) };
+  t.branches && manyBranches ? { key: BRANCH_GROUP.key, label: labelText(BRANCH_GROUP.label) } : { key: t.category, label: labelText(CATEGORY_LABEL[t.category]) };
 
 /** Başlangıç ekranındaki gruplar, sırasıyla. */
 export const presetGroups = (manyBranches: boolean): { key: string; label: string }[] =>
-  Object.entries(CATEGORY_LABEL).map(([key, text]) => [key, labelText(text)]).flatMap(([key, label]) => (key === 'SALES' && manyBranches ? [{ key, label }, { ...BRANCH_GROUP }] : [{ key, label }]));
+  Object.entries(CATEGORY_LABEL).map(([key, text]) => [key, labelText(text)]).flatMap(([key, label]) => (key === 'SALES' && manyBranches ? [{ key, label }, { key: BRANCH_GROUP.key, label: labelText(BRANCH_GROUP.label) }] : [{ key, label }]));
 
 export const TOOL_CATALOG: ToolMeta[] = [
   {
@@ -585,7 +590,7 @@ const FOLLOW_UPS: Record<string, string[]> = {
 /** Preserve priority order without suggesting a disabled module or a tool
  * requiring user-provided record identifiers. */
 export function suggestedQuestions(key: string, presets: ToolMeta[], ranked?: string[]) {
-  const visible = new Map(presets.filter(t => !t.input).map(t => [t.key, t.question]));
+  const visible = new Map(presets.filter(t => !t.input).map(t => [t.key, questionText(t)]));
   return (ranked ?? FOLLOW_UPS[key] ?? []).filter(k => visible.has(k) && k !== key)
     .slice(0, 3).map(k => ({ key: k, question: visible.get(k)! }));
 }
@@ -595,6 +600,17 @@ const BY_KEY = new Map(TOOL_CATALOG.map((t) => [t.key, t]));
 
 export function toolMeta(key: string): ToolMeta | undefined {
   return BY_KEY.get(key);
+}
+
+/** Hazır sorunun öteki dillerdeki yazılışı: elle yazılan soru da krediye gitmeden aynı rapora varır. */
+const plain = (text: string) => text.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+let translated: Map<string, string> | null = null;
+function translatedQuestions(): Map<string, string> {
+  if (!translated) {
+    translated = new Map();
+    for (const lang of PANEL_LANGUAGES) if (lang !== 'tr') for (const q of TOOL_CATALOG) if (!q.input) translated.set(plain(t(lang, q.question)), q.key);
+  }
+  return translated;
 }
 
 /** Türkçe metni eşleşme için sadeleştirir: küçük harf, aksansız, tek boşluk. */
@@ -655,6 +671,8 @@ function wrongNeighbour(key: string, n: string, unnamed: string, namesUnit: bool
  * `names`: soranın panelde gördüğü şube ve işletme adları (rapor soruları için).
  */
 export function matchTool(text: string, names: string[] = []): string | null {
+  const asked = translatedQuestions().get(plain(text));
+  if (asked) return asked;
   const n = normalizeTr(text);
   if (!n) return null;
   for (const t of TOOL_CATALOG) if (normalizeTr(t.question) === n) return t.key;
@@ -688,8 +706,8 @@ export function matchTool(text: string, names: string[] = []): string | null {
 /** Günün saatine göre selamlama (Türkiye saati). */
 export function greetingFor(at: Date, timeZone = 'Europe/Istanbul'): string {
   const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', hour12: false }).format(at)) % 24;
-  if (hour >= 5 && hour < 12) return 'Günaydın';
-  if (hour >= 12 && hour < 18) return 'İyi günler';
-  if (hour >= 18 && hour < 23) return 'İyi akşamlar';
-  return 'İyi geceler';
+  if (hour >= 5 && hour < 12) return labelText('Günaydın');
+  if (hour >= 12 && hour < 18) return labelText('İyi günler');
+  if (hour >= 18 && hour < 23) return labelText('İyi akşamlar');
+  return labelText('İyi geceler');
 }

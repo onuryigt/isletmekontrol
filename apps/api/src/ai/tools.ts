@@ -33,7 +33,7 @@ import { hoursText } from '../workforce/shift-issues';
 import { dailyPriorities, PRIORITY_KEYS, setupStatus } from './business-brief';
 import { money, reportToday } from './business-day';
 import { comparable, currencyCode, type CurrencyInfo, resolve, storedCurrencies } from '../sales/currency';
-import { matchTool, TOOL_CATALOG, ToolMeta } from './catalog';
+import { matchTool, questionText, TOOL_CATALOG, ToolMeta } from './catalog';
 import { recordSources, ToolRecord } from './record-links';
 import { COVERAGE, UNITS_CHANGED, unitsOf } from './coverage';
 import type { Period } from './period';
@@ -264,7 +264,7 @@ export class AiToolsService {
     const read = (out: RunnerResult | null) => {
       if (meta.combined || !input.reads) return;
       const source = out?.denied ? undefined : out?.sources[0];
-      input.reads.push({ key, label: source?.label ?? meta.question, path: source?.path || null, ok: !!out && !out.denied, durationMs: Math.round(performance.now() - began), ...partialRead(out) });
+      input.reads.push({ key, label: source?.label ?? questionText(meta), path: source?.path || null, ok: !!out && !out.denied, durationMs: Math.round(performance.now() - began), ...partialRead(out) });
     };
     try {
       const units = await this.coverage(key, access);

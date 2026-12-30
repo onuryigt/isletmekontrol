@@ -524,7 +524,7 @@ function SendDialog({ order, phone, mail, onClose, onSent }: { order: PurchaseOr
               helperText={byMail ? t('Sipariş PDF olarak eklenir. Tedarikçinin yanıtı sizin e-postanıza gelir.') : m.to ? undefined : t('Adresi tedarikçinin teslim takviminden ekleyebilirsiniz.')}
             />
             <TextField size="small" label={t('Konu')} value={m.subject} slotProps={{ input: { readOnly: true } }} />
-            <TextField size="small" label={t('E-posta metni')} value={m.body} multiline minRows={8} slotProps={{ input: { readOnly: true } }} />
+            <TextField size="small" label={t('E-posta metni')} value={m.body} multiline minRows={8} slotProps={{ input: { readOnly: true }, htmlInput: { dir: 'auto' } }} />
             {wa && (
               <Box>
                 <Button component="a" href={wa.href} target="_blank" rel="noopener noreferrer" variant="outlined" startIcon={<WhatsAppIcon />} onClick={() => setOpened(true)}>
