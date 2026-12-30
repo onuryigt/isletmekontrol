@@ -797,6 +797,9 @@ const sozluk: Record<string, string> = {
   "Gelir merkezinde satılan kategoriler değişti": "تغيّرت الفئات المباعة في مركز الإيراد",
   "Seçilen kategori bu işletmenin menüsünde yok.": "الفئة المختارة غير موجودة في قائمة هذه المنشأة.",
   "{name}, {merkez} satış yerinde satılmıyor.": "لا يُباع {name} في {merkez}.",
+  "{bekleyen} belge onayınızı bekliyor.": "بانتظار موافقتك: {bekleyen}.",
+  "{atlanan} belge atlandı.": "تم تخطي: {atlanan}.",
+  "Yapay zekâ krediniz bittiği için okuma tamamlanamadı.": "تعذّر إكمال القراءة لأن رصيد الذكاء الاصطناعي نفد.",
 };
 
 export default sozluk;

@@ -14,6 +14,10 @@ import type { Tx } from '../db/prisma.service';
 import { tmsg } from '../i18n/msg';
 import { balanceView, BalanceView, creditPeriod, expiringFree, PeriodTotals } from './credits';
 
+/** Kredi yetmeyince verilen iletiler; toplu okuma bildirimi kaydedilen hatadan nedeni tanır. */
+export const CREDITS_OUT = 'Yeterli yapay zekâ kredisi yok.';
+export const MONTHLY_CREDITS_OUT = 'Bu ayın yapay zekâ kredisi bitti. Hazır sorular kredi harcamadan çalışmaya devam eder; kredi ay başında yenilenir.';
+
 export type AiFeatureKey = 'ASSISTANT' | 'DOCUMENT' | 'SHIFT_EXPLAIN' | 'INVOICE_READ';
 
 export const FEATURE_LABEL: Record<AiFeatureKey, string> = {
@@ -43,7 +47,7 @@ export async function walletLock(tx: Tx, accountId: string) {
 }
 
 export function insufficientCredits(): never {
-  throw new HttpException({ statusCode: 402, code: 'AI_CREDITS_EXHAUSTED', message: 'Yeterli yapay zekâ kredisi yok.' }, 402);
+  throw new HttpException({ statusCode: 402, code: 'AI_CREDITS_EXHAUSTED', message: CREDITS_OUT }, 402);
 }
 
 export function memberLimit(): never {

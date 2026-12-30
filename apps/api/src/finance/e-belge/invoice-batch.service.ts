@@ -23,6 +23,7 @@ import { createHash } from 'node:crypto';
 import { Access } from '../../access/access';
 import { AccessService } from '../../access/access.service';
 import type { PermissionKey } from '../../access/permissions';
+import { CREDITS_OUT, MONTHLY_CREDITS_OUT } from '../../ai/ai-ledger';
 import { audit } from '../../audit/audit';
 import { PrismaService, Tx } from '../../db/prisma.service';
 import { t } from '../../i18n/dictionary';
@@ -259,8 +260,8 @@ export class InvoiceBatchService {
   }
 
   /**
-   * Partide okunacak belge kalmadıysa başlatan kişiye okunan ve okunamayan
-   * sayısını bir kez bildirir. Partiyi işaretleyen tek sunucu gönderir;
+   * Partide okunacak belge kalmadıysa başlatan kişiye okunan, okunamayan, onay
+   * bekleyen ve atlanan sayısını, kredi bittiyse onu da bir kez bildirir. Partiyi işaretleyen tek sunucu gönderir;
    * yeniden okuma işareti kaldırmaz.
    */
   private async announce(accountId: string, batchId: string): Promise<boolean> {
@@ -269,18 +270,25 @@ export class InvoiceBatchService {
       const { count } = await tx.invoiceReadBatch.updateMany({ where: { id: batchId, readNotifiedAt: null }, data: { readNotifiedAt: new Date() } });
       if (!count) return false;
       const batch = await tx.invoiceReadBatch.findUniqueOrThrow({ where: { id: batchId } });
-      const items = await tx.invoiceReadItem.findMany({ where: { batchId }, select: { status: true, readAt: true } });
-      const read = items.filter((i) => i.readAt && i.status !== 'FAILED').length;
-      const failed = items.length - read;
+      const items = await tx.invoiceReadItem.findMany({ where: { batchId }, select: { status: true, error: true } });
+      const having = (...s: ReadItemStatus[]) => items.filter((i) => s.includes(i.status as ReadItemStatus)).length;
+      const read = having('READ', 'CONFIRMED');
+      const failed = having('FAILED');
+      const waiting = having('READ');
+      const dismissed = having('DISMISSED');
+      const outOfCredits = items.some((i) => i.status === 'FAILED' && (i.error === CREDITS_OUT || i.error === MONTHLY_CREDITS_OUT));
       const starter = (await memberAccesses(tx, accountId, true)).find((a) => a.membershipId === batch.createdById);
       if (starter && (await coversAnyBranch(tx, starter, batch.businessId, EINVOICE_READERS))) {
         await this.notifications.notifyLocalized(tx, accountId, {
           kind: 'FINANCE_INVOICE_BATCH_READ',
           title: (lang) => t(lang, 'Toplu fatura okuma bitti: {ad}', { ad: batch.name }),
-          body: (lang) => {
-            if (!failed) return t(lang, '{okunan} belge okundu.', { okunan: read });
-            return t(lang, '{okunan} belge okundu, {okunamayan} belge okunamadı.', { okunan: read, okunamayan: failed });
-          },
+          body: (lang) =>
+            [
+              failed ? t(lang, '{okunan} belge okundu, {okunamayan} belge okunamadı.', { okunan: read, okunamayan: failed }) : t(lang, '{okunan} belge okundu.', { okunan: read }),
+              waiting ? t(lang, '{bekleyen} belge onayınızı bekliyor.', { bekleyen: waiting }) : '',
+              dismissed ? t(lang, '{atlanan} belge atlandı.', { atlanan: dismissed }) : '',
+              outOfCredits ? t(lang, 'Yapay zekâ krediniz bittiği için okuma tamamlanamadı.') : '',
+            ].filter(Boolean).join(' '),
           link: `/panel/finans/toplu-fatura-okuma?parti=${batchId}`,
           recipients: [starter.membershipId],
         });

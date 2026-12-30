@@ -27,7 +27,7 @@ import { accountZone, localStamp } from '../reports/local-stamp';
 import { exportFile, ExportFile } from '../stock/stock-products.service';
 import { dayIn } from '../workforce/dates';
 import { ShiftSuggestService } from '../workforce/shift-suggest.service';
-import { AiFeatureKey, balanceOf, ensureMonthlyGrant, estimateUnits, FEATURE_LABEL, KIND_LABEL, memberUsage, releaseCall, reserveCall, settleCall, walletLock } from './ai-ledger';
+import { AiFeatureKey, balanceOf, ensureMonthlyGrant, estimateUnits, FEATURE_LABEL, KIND_LABEL, memberUsage, MONTHLY_CREDITS_OUT, releaseCall, reserveCall, settleCall, walletLock } from './ai-ledger';
 import { AskDto, ConversationQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
 import { analysisTool, answeredScope, type Basis, commentedReport, conversationScope, savedScope } from './conversation-scope';
 import { isRevenue } from './report-questions';
@@ -228,7 +228,7 @@ export class AiService {
     const bal = await this.credit(tx, access.accountId, settings, now);
     if (bal.exhausted) {
       throw new HttpException(
-        { statusCode: HttpStatus.PAYMENT_REQUIRED, code: 'AI_CREDITS_EXHAUSTED', message: 'Bu ayın yapay zekâ kredisi bitti. Hazır sorular kredi harcamadan çalışmaya devam eder; kredi ay başında yenilenir.' },
+        { statusCode: HttpStatus.PAYMENT_REQUIRED, code: 'AI_CREDITS_EXHAUSTED', message: MONTHLY_CREDITS_OUT },
         HttpStatus.PAYMENT_REQUIRED,
       );
     }
