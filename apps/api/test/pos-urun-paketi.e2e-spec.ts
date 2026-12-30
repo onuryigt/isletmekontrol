@@ -400,5 +400,19 @@ describe('Ürün paketi', () => {
       await cmd(sale, { type: 'REFUND', reason: 'Müşteri iade etti' });
       expect(brief(await moves({ memberId: ayse }))).toEqual([['PACKAGE_USE', 'Ayşe Deneme', -1, null, true], ['PACKAGE_SALE', 'Ayşe Deneme', 3, 12_000, true]]);
     });
+
+    it('üye koduyla açılan kart telefon değişince üyeyle kalır; üye silinince kartta ad ve telefon kalmaz, bakiye durur', async () => {
+      await a.api.put('/modules/FINANCE').send({ enabled: true }).expect(200);
+      const zeynep = await member(a, 'Zeynep Deneme', '05321120003');
+      const { code: number } = (await a.api.get(`/loyalty/members/${zeynep}`).expect(200)).body;
+      const groupId = (await a.api.post('/finance/gift-cards/groups').send({ businessId: a.businessId, name: 'Bonus' }).expect(201)).body.id;
+      await a.api.post('/finance/gift-cards/cards/import').send({ requestId: randomUUID(), groupId, cards: [{ number, holderName: 'Zeynep Deneme', phone: '05321120003', amount: 900 }] }).expect((r) => expect(r.status).toBeLessThan(300));
+      const card = async () => (await db.query('SELECT holder_name, phone, balance FROM pos_gift_cards WHERE number = $1', [number])).rows[0];
+      await a.api.patch(`/loyalty/members/${zeynep}`).send({ phone: '05321120004' }).expect(200);
+      expect(await card()).toEqual({ holder_name: 'Zeynep Deneme', phone: '905321120004', balance: 900 });
+      expect(await moves({ memberId: zeynep })).toMatchObject({ total: 1, items: [{ type: 'CARD_GRANT', amount: 900 }] });
+      await a.api.delete(`/loyalty/members/${zeynep}`).expect(200);
+      expect(await card()).toEqual({ holder_name: null, phone: null, balance: 900 });
+    });
   });
 });

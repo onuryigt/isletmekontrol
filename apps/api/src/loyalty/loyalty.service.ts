@@ -15,6 +15,7 @@ import { moduleDisabled } from '../modules/errors';
 import { asciiOnly, codeHash, newPhoneCode, smsText } from '../phone/phone-code';
 import { SMS_SENDER, SmsSender, SmsSendError } from '../phone/sms';
 import { normalizeMemberCode, normalizeMobile, phoneRefHash } from '../sales/customer-ref';
+import { lockMemberCards, setCardOwner } from './member-card';
 import { dayIn } from '../workforce/dates';
 import { AUDITED_RULES, available, discountFor, earnFor, formatMobile, FREQUENCY_LABEL, maskMobile, newMemberCode, PROGRAM_TYPE_LABEL, ProgramRules, ProgramType, qualifies, sameWindow } from './loyalty';
 import {
@@ -598,10 +599,16 @@ export class LoyaltyService {
     requireLoyalty(access, MANAGE);
     return this.db.run(access, async (tx) => {
       // Numara değişecekse üyeyi adisyona yazmakta olanlar beklenir: yazdıkları, eski numaranın süresinde kalsın.
-      const m = await (dto.phone === undefined ? lockedMember : lockedForErase)(tx, await this.loadMember(tx, access, id, MANAGE));
+      const found = await this.loadMember(tx, access, id, MANAGE);
+      const cards = dto.phone === undefined ? [] : await lockMemberCards(tx, found);
+      const m = await (dto.phone === undefined ? lockedMember : lockedForErase)(tx, found);
       if (m.deletedAt) throw new NotFoundException('Üye bulunamadı.');
       const phone = await this.phoneFields(tx, m.businessId, dto.phone, id);
-      if (phone.phoneHash !== undefined && phone.phoneHash !== m.phoneHash) await keepOldPhone(tx, m);
+      if (phone.phoneHash !== undefined && phone.phoneHash !== m.phoneHash) {
+        await keepOldPhone(tx, m);
+        // Yalnız üye koduyla açılan kart üyenindir; aynı telefonlu öteki kart başkasında olabilir.
+        await setCardOwner(tx, cards.filter((c) => c.number === m.code).map((c) => c.id), { phone: phone.phone });
+      }
       const partyId = await this.validParty(tx, m.businessId, dto.partyId);
       const row = await tx.loyaltyMember.update({
         where: { id },
@@ -651,6 +658,7 @@ export class LoyaltyService {
       const m = await this.loadMember(tx, access, id, MANAGE);
       // Kilit sırası kasayla aynı: önce rezervasyon ve adisyonlar, sonra satışlar, puan hareketleri, kiosk girişi ve üye (bkz. reservations/guests `lockTrail`).
       const added = await forgetMemberGuest(tx, { accountId: access.accountId, userId: access.userId, name: await actorName(tx, access) }, m);
+      await setCardOwner(tx, (await lockMemberCards(tx, m)).map((c) => c.id), { phone: null, holderName: null });
       await tx.loyaltyTransaction.updateMany({ where: { memberId: id }, data: { note: null } });
       const kiosk = { OR: [{ memberId: id }, ...(m.phoneHash ? [{ accountId: m.accountId, phoneHash: m.phoneHash }] : [])] };
       await tx.posKioskMember.deleteMany({ where: kiosk });

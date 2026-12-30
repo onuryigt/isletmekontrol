@@ -47,6 +47,7 @@ import { NUM, PartySelect } from '../finance/ledgerCommon';
 import { BalanceView, MemberCreateDialog, OperatePanel, TierLine, UnitSelects, useLoyaltyUnits, useMemberAt } from './common';
 import { t as translate } from '../../../i18n';
 import { MemberBirthdayPanel } from './LoyaltyBirthday';
+import { MemberGiftCards } from './MemberGiftCards';
 import { MemberSeries } from './MemberReport';
 
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -239,6 +240,7 @@ function MemberDialog({ id, branch, branches, smsEnabled, series, activity, onCl
               </Card>
             )}
             {!m.deleted && !m.archivedAt && <MemberPromotions memberId={m.id} />}
+            {canEdit && !m.deleted && !m.archivedAt && <MemberGiftCards member={m} currency={currency} />}
             {series && !m.deleted && (
               <Box>
                 <Button size="small" onClick={() => setShowSeries(!showSeries)} aria-expanded={showSeries}>{showSeries ? translate('Dönem dökümünü gizle') : translate('Dönem dökümünü göster')}</Button>
