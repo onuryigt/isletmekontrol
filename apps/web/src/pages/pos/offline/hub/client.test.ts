@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { rebase } from '../rebase';
 import { chooseRoute, HubLiveness, HubMirror, hubRejectionToOpError, ownSyncMaySend, type RelayMark, type RelaySenderOptions, type RelayTransport, relayEntry, type TransportResult } from './client';
@@ -86,6 +86,53 @@ function opts(h: FakeHub, transport: RelayTransport, over: Partial<RelaySenderOp
 }
 
 describe('komut gönderimi', () => {
+  it('ana kasanın onay reddi bekleme veya tekrar oluşturmadan ikinci kasaya döner', async () => {
+    const h = fakeHub();
+    const { transport, sent } = wire(h);
+    const { o, sleeps } = opts(h, transport);
+    const entry = openEntry();
+    vi.spyOn(h.queue, 'push').mockImplementationOnce(() => {
+      throw Object.assign(new Error('özel hata metni'), { code: 'POS_OFFLINE_APPROVAL' });
+    });
+    const result = await relayEntry(entry, undefined, o);
+    expect(result.kind).toBe('rejected');
+    if (result.kind !== 'rejected') throw new Error('Ret bekleniyordu');
+    expect(hubRejectionToOpError(result.response)).toMatchObject({
+      code: 'APPROVAL_ONLINE', status: 422, message: expect.stringContaining('yönetici onayı'),
+    });
+    expect(JSON.stringify(result)).not.toContain('özel hata metni');
+    expect(sent).toHaveLength(1);
+    expect(sleeps).toHaveLength(0);
+    expect(h.queue).toHaveLength(0);
+    expect(h.server.stateFor({}).tickets).toHaveLength(0);
+  });
+
+  it.each(['entry', 'cmd'])('onay bilgisi taşıyan kayıt ana kasaya gönderilmez (%s)', async field => {
+    const h = fakeHub();
+    const { transport, sent } = wire(h);
+    const { o, sleeps, marks } = opts(h, transport, { keepGoing: () => sent.length < 1 });
+    const entry = cmdEntry('t', { type: 'TREAT', lineId: 'l' });
+    Object.assign(field === 'entry' ? entry : entry.cmd!, { approval: { membershipId: 'm', pin: 'örnek' } });
+    const result = await relayEntry(entry, undefined, o);
+    expect(sent).toHaveLength(0);
+    expect(marks).toHaveLength(0);
+    expect(sleeps).toHaveLength(0);
+    expect(result).toMatchObject({ kind: 'blocked', error: { status: 422, code: 'APPROVAL_ONLINE' } });
+    expect(JSON.stringify(result)).not.toContain('örnek');
+  });
+
+  it('gönderim işareti beklenirken eklenen onayı da iletmez', async () => {
+    const h = fakeHub();
+    const { transport, sent } = wire(h);
+    const entry = cmdEntry('t', { type: 'TREAT', lineId: 'l' });
+    const { o } = opts(h, transport, {
+      persist: async () => { Object.assign(entry.cmd!, { approval: { pin: 'örnek' } }); },
+      keepGoing: () => sent.length < 1,
+    });
+    expect(await relayEntry(entry, undefined, o)).toMatchObject({ kind: 'blocked' });
+    expect(sent).toHaveLength(0);
+  });
+
   it('gönderimden önce maybeRelayed kalıcı yazılır; kabulde relayed olur', async () => {
     const h = fakeHub();
     const { transport } = wire(h);
