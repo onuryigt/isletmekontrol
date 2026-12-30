@@ -834,6 +834,7 @@ const sozluk: Record<string, string> = {
   "Bakiyesi her gün yenilenen gruba para yüklenmez; yükleme bonusu verilemez.": "Группу с ежедневно обновляемым балансом нельзя пополнять, поэтому бонус за пополнение недоступен.",
   "Yüklenen paranın ya da bonusun bir kısmı harcanmış; yükleme geri alınamaz.": "Часть внесённых денег или бонуса потрачена; пополнение нельзя отменить.",
   "Bu adda mahalle birden çok ilçede var. Adrese ilçeyi de yazıp yeniden deneyin.": "Квартал с таким названием есть в нескольких районах. Укажите в адресе район и повторите попытку.",
+  "Bu masa artık yok. Masanızı yeniden seçin.": "Этого стола больше нет. Выберите стол ещё раз.",
 };
 
 export default sozluk;

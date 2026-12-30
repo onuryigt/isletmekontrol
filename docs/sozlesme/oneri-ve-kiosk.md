@@ -110,7 +110,7 @@ QR menüde öneriyi kapatmak için `POST /pos/delivery/:branchId/menu` gövdesin
 { "id": "…", "status": "APPROVED", "number": "17", "orderNumber": "245" }
 ```
 
-`tablePlan` açıkken menüde `callNumber.plan` gelir: `[{ name, cols, rows, places: [{ kind, label?, x, y, w, h }], tables: [{ name, x, y, w, h, round? }] }]`. Ölçüler ızgara hücresidir, döndürme uygulanmıştır. Masanın dolu olup olmadığı yazılmaz. Dokunulan masanın `name` değeri `callNumber` olarak gönderilir; 12 karakterden uzun ya da boşluklu ad da geçer. Sipariş masanın adisyonuna eklenmez, masanın adı teslim yeri olarak yazılır.
+`tablePlan` açıkken menüde `callNumber.plan` gelir: `[{ name, cols, rows, places: [{ kind, label?, x, y, w, h }], tables: [{ name, x, y, w, h, round? }] }]`. Ölçüler ızgara hücresidir, döndürme uygulanmıştır. Masanın dolu olup olmadığı yazılmaz. Dokunulan masanın `name` değeri `callNumber` olarak gönderilir; 12 karakterden uzun ya da boşluklu ad da geçer; boşluksuz yazılan ad ("masa3") tek masaya uyuyorsa o masanın adıyla yazılır. Silinmiş masanın uzun ya da boşluklu adı `400 POS_CALL_NUMBER_INVALID` döner, ekran masayı plandan kaldırır ve yeniden sorar. Sipariş masanın adisyonuna eklenmez, masanın adı teslim yeri olarak yazılır.
 
 Numara adisyonun `callNumber` alanıdır; mutfak ekranı, mutfak fişi, adisyon fişi, numaratör ve `track` yanıtındaki `number` onu gösterir. `orderNumber` adisyon numarasıdır, yalnız numara girildiyse gelir. Numara girilmeden önce `quote` çağrılabilir; zorunluluk yalnız siparişte aranır. Numarayı hesapta da gönderirseniz çakışma erken görülür. `MARKER` numarası kasada elle girilen zil numarasıyla da çakışmaz; `a7` ile `A7` aynı numara sayılır. Adisyon kapanınca (ödenince) numara yeniden alınabilir.
 

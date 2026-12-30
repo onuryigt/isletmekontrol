@@ -834,6 +834,7 @@ const sozluk: Record<string, string> = {
   "Bakiyesi her gün yenilenen gruba para yüklenmez; yükleme bonusu verilemez.": "Money cannot be loaded onto a group whose balance renews daily, so it cannot have a top-up bonus.",
   "Yüklenen paranın ya da bonusun bir kısmı harcanmış; yükleme geri alınamaz.": "Part of the loaded money or its bonus has been spent; the top-up cannot be reversed.",
   "Bu adda mahalle birden çok ilçede var. Adrese ilçeyi de yazıp yeniden deneyin.": "Several districts have a neighbourhood with this name. Add the district to the address and try again.",
+  "Bu masa artık yok. Masanızı yeniden seçin.": "This table no longer exists. Please choose your table again.",
 };
 
 export default sozluk;

@@ -13,7 +13,7 @@ import { UserError } from '../../../lib/userError';
 import { newOpId } from '../posApi';
 import { Feedback, Tracking, type Receipt } from './GuestActions';
 import { type LoyaltyQuote, type Member, MemberBox, MemberEntry, type Spend } from './KioskMember';
-import { KioskPlan } from './KioskPlan';
+import { KioskPlan, same as sameTable } from './KioskPlan';
 import type { KioskStep } from './KioskVoice';
 import { type Banner, GuestBanners } from './GuestBanners';
 import { cartOffers, KioskHome, type KioskSettings, Offers, oneTouch, type Place, PlaceChoice, under } from './KioskParts';
@@ -386,9 +386,12 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
   const narrowed = !!search.trim() || !!filter.length;
   const visible = m.items.filter(i => filter.every(id => i.tagIds?.includes(id)) && (narrowed || under(area ?? [])(i)));
   const numberLabel = callNumber?.kind === 'TABLE' ? w.table : w.marker;
-  const typeNumber = (v: string) => { setNumber(v.replace(/[^\p{L}\p{N}-]/gu, '').slice(0, callNumber?.maxLength ?? 12)); setNumberError(''); };
-  /** Plandan seçilen masanın adı yazılabilen sınırı aşabilir. */
+  const plan = callNumber?.kind === 'TABLE' ? callNumber.plan : undefined;
+  /** Planlı kioskta masa adı yazılır: boşluk içerebilir, zil numarasından uzun olabilir. */
+  const numberLimit = plan ? 40 : callNumber?.maxLength ?? 12;
+  const typeNumber = (v: string) => { setNumber(v.replace(plan ? /[^\p{L}\p{N} -]/gu : /[^\p{L}\p{N}-]/gu, '').slice(0, numberLimit)); setNumberError(''); };
   const pickTable = (name: string) => { setNumber(name); setNumberError(''); };
+  const planned = !!(reset && plan);
   const nameMissing = !!q.requireName && !guestName.trim();
   const languagePicker = <MenuLanguage menu={m} lang={lang} change={l => { setLang(l); onLanguage?.(l); }} />;
   useEffect(() => {
@@ -479,7 +482,14 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
       if (code === 'POS_KIOSK_LOYALTY_CHANGED') {
         setPrice(undefined); setSpend({ on: false }); retry(n => n + 1);
         setNotice('Kullanabileceğiniz puan değişti, siparişiniz gönderilmedi. Puanınızı yeniden seçip gönderin.');
-      } else if (code === 'POS_CALL_NUMBER_TAKEN' || code === 'POS_CALL_NUMBER_INVALID' || code === 'POS_KIOSK_CALL_NUMBER_REQUIRED') setNumberError(errorText(e));
+      } else if (code === 'POS_CALL_NUMBER_TAKEN' || code === 'POS_CALL_NUMBER_INVALID' || code === 'POS_KIOSK_CALL_NUMBER_REQUIRED') {
+        setNumberError(errorText(e));
+        // Menü açıkken silinen masa plandan da kalkar.
+        if (plan && code === 'POS_CALL_NUMBER_INVALID') {
+          askNumber(prev => prev && { ...prev, plan: prev.plan?.map(a => ({ ...a, tables: a.tables.filter(x => !sameTable(x.name, number)) })).filter(a => a.tables.length) });
+          setNumber('');
+        }
+      }
       else setNotice(errorText(e));
     }
     finally { setBusy(false); }
@@ -573,13 +583,15 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
           <small id="guest-name-hint">{w.guestHint}</small></label>}
         {member && <MemberBox lang={lang} currency={m.currency} member={member} loyalty={price?.loyalty} spend={spend} busy={busy} canVerify={!!login?.sms} onSpend={spendAs} onVerify={() => setEntry('sms')} onLeave={() => signIn(undefined)} />}
         {reset && callNumber && <div className="stack">
-          <NoteKeyboard value={number} onChange={typeNumber} label={numberLabel} maxLength={callNumber.maxLength}><label>{numberLabel}{!callNumber.required && ' (' + w.optional + ')'}
-            <input autoComplete="off" inputMode="numeric" maxLength={callNumber.maxLength} required={callNumber.required} value={number} aria-invalid={!!numberError} aria-describedby="kiosk-number-hint"
+          <NoteKeyboard value={number} onChange={typeNumber} label={numberLabel} maxLength={numberLimit}><label>{numberLabel}{!callNumber.required && ' (' + w.optional + ')'}
+            <input autoComplete="off" inputMode={plan ? 'text' : 'numeric'} maxLength={numberLimit} required={callNumber.required} value={number} aria-invalid={!!numberError} aria-describedby="kiosk-number-hint"
               onChange={e => typeNumber(e.target.value)} /></label></NoteKeyboard>
-          {numberError ? <small id="kiosk-number-hint" role="alert">{numberError}</small>
+          {numberError ? <small id="kiosk-number-hint" role={planned ? undefined : 'alert'}>{numberError}</small>
             : <small id="kiosk-number-hint">{callNumber.kind === 'TABLE' ? w.tableHint : w.markerHint}</small>}
-          {callNumber.kind === 'TABLE' && callNumber.plan && <KioskPlan areas={callNumber.plan} value={number} lang={lang} onPick={pickTable} />}
+          {!!plan?.length && <KioskPlan key={plan.length} areas={plan} value={number} lang={lang} onPick={pickTable} />}
         </div>}
+        {/* Plan uzundur: uyarı alanın altında kalsa düğmeye basan görmez. */}
+        {planned && numberError && <p role="alert">{numberError}</p>}
         <button className="go" disabled={!price || busy || nameMissing || (spend.on && !!spend.draft) || !!(reset && callNumber?.required && !number)} onClick={() => send('ORDER')}>{!price && !quoteError ? w.calc : q.direct ? w.send : w.approve}</button>
       </section>}
       {area === null && !narrowed ? <KioskHome currency={m.currency} home={home ?? []} items={m.items} lang={lang} onCategory={setArea} onItem={openItem} onAll={() => setArea([])} />

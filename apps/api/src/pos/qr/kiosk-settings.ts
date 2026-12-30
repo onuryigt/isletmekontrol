@@ -141,8 +141,14 @@ export async function kioskCallNumber(tx: Tx, branchId: string, kiosk: KioskSett
   if (mode === 'OFF') throw bad('POS_KIOSK_CALL_NUMBER_OFF', 'Bu kioskta numara alınmıyor. Menüyü yenileyin.');
   if (usesPlan(kiosk)) {
     // Plandan seçilen masanın adı uzun ya da boşluklu olabilir; adisyona masadaki yazılışıyla geçer.
-    const table = (await tx.posTable.findMany({ where: { branchId, archivedAt: null, area: { archivedAt: null } }, select: { name: true } })).find((t) => nameKeys(t.name).some((k) => nameKeys(value).includes(k)));
+    const tables = await tx.posTable.findMany({ where: { branchId, archivedAt: null, area: { archivedAt: null } }, select: { name: true } });
+    const same = (form: (s: string) => string) => tables.filter((t) => nameKeys(form(t.name)).some((k) => nameKeys(form(value)).includes(k)));
+    const [table] = same((s) => s);
     if (table) return table.name;
+    // "masa3" yazan "Masa 3"ü söyler; iki masaya birden uyuyorsa seçim yapılmaz.
+    const loose = same((s) => s.replace(/\s+/g, ''));
+    if (loose.length === 1) return loose[0].name;
+    if (!CALL_NUMBER.test(value)) throw bad('POS_CALL_NUMBER_INVALID', 'Bu masa artık yok. Masanızı yeniden seçin.');
   }
   if (!CALL_NUMBER.test(value)) throw bad('POS_CALL_NUMBER_INVALID', tmsg('Zil numarası en çok 12 karakter; harf, rakam ve tire.'));
   if (kiosk.callNumberKind === 'TABLE') return value;
