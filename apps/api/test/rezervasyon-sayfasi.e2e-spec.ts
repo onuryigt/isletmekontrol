@@ -78,7 +78,7 @@ describe('internetten rezervasyon', () => {
   it('misafir sayfası yalnız gereken bilgiyi verir', async () => {
     const page = (await web().get('/public/rezervasyon/' + token).expect(200)).body;
     expect(page).toMatchObject({ businessName: 'Sayfalı Lokanta', maxParty: 6, today: later(0), lastDay: later(30), note: null });
-    expect(Object.keys(page).sort()).toEqual(['address', 'branchName', 'businessName', 'closedDays', 'lastDay', 'maxParty', 'note', 'phone', 'timezone', 'today']);
+    expect(Object.keys(page).sort()).toEqual(['acceptsEmail', 'address', 'branchName', 'businessName', 'closedDays', 'lastDay', 'maxParty', 'note', 'phone', 'timezone', 'today']);
   });
 
   it('boş saatler çalışma saatinden ve masalardan gelir', async () => {
@@ -108,7 +108,7 @@ describe('internetten rezervasyon', () => {
   it('istek onay bekler, masa tutmaz; aynı istek iki kayıt açmaz; yanıt misafir kartını göstermez', async () => {
     const clientRequestId = randomUUID();
     const r = await ask({ clientRequestId, note: 'Pencere kenarı' });
-    expect(r).toEqual({ ref: expect.any(String), status: 'PENDING', day: DAY, time: '19:00', partySize: 2, businessName: 'Sayfalı Lokanta', branchName: expect.any(String), phone: '0212 555 00 00', canCancel: true, canReview: false, review: null });
+    expect(r).toEqual({ ref: expect.any(String), status: 'PENDING', day: DAY, time: '19:00', partySize: 2, businessName: 'Sayfalı Lokanta', branchName: expect.any(String), phone: '0212 555 00 00', canCancel: true, emailUpdates: false, canReview: false, review: null });
     expect((await ask({ clientRequestId })).status).toBe('PENDING');
     const { requests } = await list();
     expect(requests).toHaveLength(1);

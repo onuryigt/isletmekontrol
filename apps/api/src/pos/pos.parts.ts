@@ -264,9 +264,11 @@ import { PosSetupService } from './setup/setup.service';
 // Rezervasyon, bekleme listesi ve misafir kartı: panel ve kasa uçları.
 import { OnlineReservationsController, ReservationsPanelController, ReservationsTerminalController } from './reservations/reservations.controller';
 import { OnlineReservationsService } from './reservations/online.service';
+import { ReservationMailScheduler } from './reservations/mail.scheduler';
+import { ReservationMailService } from './reservations/mail.service';
 import { ReservationsService } from './reservations/reservations.service';
 (POS_CONTROLLERS as unknown[]).push(ReservationsPanelController, ReservationsTerminalController, OnlineReservationsController);
-(POS_PROVIDERS as unknown[]).push(ReservationsService, OnlineReservationsService);
+(POS_PROVIDERS as unknown[]).push(ReservationsService, OnlineReservationsService, ReservationMailService, ReservationMailScheduler);
 
 import { ItemPackagesController, ItemPackagesTerminalController } from './packages/packages.controller';
 import { ItemPackagesService } from './packages/packages.service';

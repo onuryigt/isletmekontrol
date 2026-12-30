@@ -166,6 +166,8 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION pos_open_till_account_ids() TO ${r}`,
       // İş günü bitince açık kalan adisyon bildirimi: yalnız hesap kimlikleri.
       `GRANT EXECUTE ON FUNCTION pos_open_ticket_account_ids(timestamp) TO ${r}`,
+      // Rezervasyon e-postaları: yalnız haberi ya da silinme zamanı gelmiş kayıtların kimlikleri.
+      `GRANT EXECUTE ON FUNCTION pos_reservation_mail_due(timestamp) TO ${r}`,
       // Kasada biriken nakit uyarısı: yalnız hesap kimlikleri.
       `GRANT EXECUTE ON FUNCTION pos_till_cash_account_ids() TO ${r}`,
       // Eski sürümün kapattığı iş günlerinin satırını tamamlar (docs/pos-8.md "Kasa ve gün").

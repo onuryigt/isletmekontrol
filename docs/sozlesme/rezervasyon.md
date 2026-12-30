@@ -212,10 +212,11 @@ Silme ekranında "kişinin bütün izleri silindi" denmemelidir.
 
 | Uç | Yanıt |
 |---|---|
-| `GET P/:token` | `{ businessName, branchName, phone, address, timezone, today, lastDay, closedDays, maxParty, note }` |
+| `GET P/:token` | `{ businessName, branchName, phone, address, timezone, today, lastDay, closedDays, maxParty, note, acceptsEmail? }` |
 | `GET P/:token/slots?day=&partySize=` | `{ day, times: ["19:00", …] }` |
-| `POST P/:token` `{ clientRequestId, day, time, partySize, name, phone, note? }` | istek |
-| `GET P/istek/:ref`, `POST P/istek/:ref/cancel` | istek: `{ ref, status, day, time, partySize, businessName, branchName, phone, canCancel, canReview, review }` |
+| `POST P/:token` `{ clientRequestId, day, time, partySize, name, phone, note?, email? }` | istek |
+| `GET P/istek/:ref`, `POST P/istek/:ref/cancel` | istek: `{ ref, status, day, time, partySize, businessName, branchName, phone, canCancel, emailUpdates, canReview, review }` |
+| `GET P/istek/:ref/takvim.ics` | onaylanan rezervasyonun takvim dosyası; öteki durumlarda `409 RESERVATION_STATE` |
 | `POST P/istek/:ref/review` `{ stars: 1-5, comment? (en çok 500 harf) }` | istek |
 
 - **Boş saat:** çalışma saati, özel gün ve tatil kuralı içinde, kişi sayısına masa (gerekirse birleşik masa) bulunan saat. Onay bekleyen istekler masayı dolu saymaz. Çalışma saati girilmemişse ciro hedefinin saatleri, o da yoksa 09:00-23:00.
@@ -223,6 +224,7 @@ Silme ekranında "kişinin bütün izleri silindi" denmemelidir.
 - **Sınırlar:** bir telefonun en çok 3, şubenin en çok 100 bekleyen internet isteği olur (`409 RESERVATION_TOO_MANY`). Adres ve telefon başına istek hızı da sınırlıdır.
 - **Kapanınca:** ayar, modül, şube kuralı ya da abonelik kapalıysa `403 RESERVATION_PAGE_CLOSED`. Daha önce istek bırakan misafir kendi isteğini yine görür ve iptal eder.
 - **Ziyaret sonrası yorum:** misafir oturtulduktan sonra 30 gün boyunca kendi bağlantısından bir kez puan ve yorum bırakır (`canReview`). Aynı istek yeniden gelirse kayıtlı yorum döner. Personel kaydında `review: { stars, comment, at }`; yorum yoksa `reviewUrl` misafire gönderilecek bağlantıdır (telefonla alınan kayıtta da vardır, ziyaretten önce açılmaz: `404`). Misafir kartı silinince yorum metni silinir, puan sayı olarak kalır. Sayfa kapansa da eski ziyaretin yorumu yazılır.
+- **E-posta (isteğe bağlı):** sunucuda e-posta gönderimi kuruluysa sayfa `acceptsEmail: true` döner ve adres sorulur; kurulu değilse alan gelmez, gönderilen adres saklanmaz. Dakikada bir (`POS_RESERVATION_MAIL_INTERVAL_MINUTES`) duruma bakılır ve misafire, isteği bıraktığı dilde yazılır: onay, işletmenin reddi ya da iptali, onaydan sonra gün, saat ya da kişi değişikliği, başlangıca 24 saat kala hatırlatma. Son 24 saatte onaylanan rezervasyona ayrıca hatırlatma gitmez; misafirin kendi iptali, masa ve not değişikliği yazılmaz. Onay ve değişiklikte takvim dosyası eklidir. Gönderilemeyen e-posta 1, 5, 30 ve 120 dakika sonra yeniden denenir. Misafirin yazdığı ad ve not e-postaya girmez (adres başkasının olabilir). Adres şifreli durur, personele gösterilmez; ziyaretten bir gün sonra ve misafir silinince silinir.
 - **Bildirim:** yeni istek, misafirin iptali ve ziyaret puanı (yorum metni yazılmaz), `POS_RESERVATION` izni olanlara gider ("Rezervasyon istekleri" başlığından kapatılır). Telefon yazılmaz.
 
 | Kod | Durum | Ne yapmalı |
@@ -236,6 +238,6 @@ Silme ekranında "kişinin bütün izleri silindi" denmemelidir.
 ## 9. Sonra
 
 - Ön ödeme yoktur; ödeme kuruluşu sözleşmesi gerekir.
-- Misafire SMS ya da e-posta (onay, hatırlatma, "masanız hazır") gönderilmez; misafir durumu kendi bağlantısından izler.
+- Misafire SMS ve "masanız hazır" iletisi gönderilmez; personelin telefonla aldığı kayıtta e-posta sorulmaz.
 - Gecikme (15 dk) ve planda görünme (3 saat) sabittir. Personelin açtığı kayıtta süre verilmezse 120 dakikadır.
 - Yorum bağlantısı misafire kendiliğinden gönderilmez; internetten isteyen kendi sayfasında görür, ötekine personel gönderir.

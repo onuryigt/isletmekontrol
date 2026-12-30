@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 
 import { ApiError } from '../../api/client';
+import { API_BASE } from '../../config';
 import { errorText, Loading } from '../../components/common';
 import { t } from '../../i18n';
 import { fmtLongDay } from '../../lib/format';
@@ -25,6 +26,8 @@ interface Page {
   closedDays: string[];
   maxParty: number;
   note: string | null;
+  /** Sunucu e-posta gönderebiliyorsa gelir; yoksa alan sorulmaz. */
+  acceptsEmail?: boolean;
 }
 interface Request {
   ref: string;
@@ -36,6 +39,8 @@ interface Request {
   branchName: string;
   phone: string | null;
   canCancel: boolean;
+  /** Haberler e-postayla da gidecek. Eski sunucuda yoktur; takvim dosyası da onunla gelir. */
+  emailUpdates?: boolean;
   /** Eski sunucuda yoktur; form gösterilmez. */
   canReview?: boolean;
   review?: { stars: number; comment: string | null } | null;
@@ -43,6 +48,7 @@ interface Request {
 
 const PUBLIC = { account: false } as const;
 const BASE = '/public/rezervasyon/';
+const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 const noon = (day: string) => `${day}T12:00:00`;
 const placeOf = (x: { businessName: string; branchName: string }) => (x.branchName && x.branchName !== x.businessName ? `${x.businessName} · ${x.branchName}` : x.businessName);
 const Call = ({ phone }: { phone: string }) => <Typography variant="body2">{t('Telefon:')}{' '}<a href={`tel:${phone.replace(/[^\d+]/g, '')}`} dir="ltr">{phone}</a></Typography>;
@@ -55,6 +61,7 @@ function RequestForm({ token, page }: { token: string; page: Page }) {
   const [picked, setPicked] = useState('');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [note, setNote] = useState('');
   const inRange = !!day && day >= page.today && day <= page.lastDay;
   const shut = page.closedDays.includes(day);
@@ -71,13 +78,13 @@ function RequestForm({ token, page }: { token: string; page: Page }) {
   const time = times.includes(picked) ? picked : '';
   const safe = useSafePost();
   const send = useMutation({
-    mutationFn: () => safe.post<Request>({ post: <T,>(p: string, b?: unknown) => api.post<T>(p, b, PUBLIC) } as Pick<typeof api, 'post'>, path, { day, time, partySize: party, name: name.trim(), phone: phone.trim(), ...(note.trim() ? { note: note.trim() } : {}) }),
+    mutationFn: () => safe.post<Request>({ post: <T,>(p: string, b?: unknown) => api.post<T>(p, b, PUBLIC) } as Pick<typeof api, 'post'>, path, { day, time, partySize: party, name: name.trim(), phone: phone.trim(), ...(page.acceptsEmail && email.trim() ? { email: email.trim() } : {}), ...(note.trim() ? { note: note.trim() } : {}) }),
     onSuccess: (r) => go(`/rezervasyon/istek/${encodeURIComponent(r.ref)}`, { replace: true }),
     // Saat bu arada dolduysa liste tazelenir.
     onError: (e) => { if (e instanceof ApiError && e.status === 409) void slots.refetch(); },
   });
   const uncertain = send.isError && safe.uncertain();
-  const ready = !!time && name.trim().length > 1 && phone.replace(/\D/g, '').length >= 10;
+  const ready = !!time && name.trim().length > 1 && phone.replace(/\D/g, '').length >= 10 && (!email.trim() || EMAIL.test(email.trim()));
   return (
     <Stack spacing={2} component="form" onSubmit={(e) => { e.preventDefault(); if (ready || uncertain) send.mutate(); }}>
       {page.note && <Alert severity="info">{page.note}</Alert>}
@@ -104,6 +111,10 @@ function RequestForm({ token, page }: { token: string; page: Page }) {
       )}
       <TextField label={t('Adınız soyadınız')} value={name} disabled={uncertain} onChange={(e) => setName(e.target.value)} autoComplete="name" required slotProps={{ htmlInput: { maxLength: 60 } }} />
       <TextField label={t('Cep telefonunuz')} type="tel" value={phone} disabled={uncertain} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" required slotProps={{ htmlInput: { maxLength: 20 } }} />
+      {page.acceptsEmail && (
+        <TextField label={t('E-postanız (isteğe bağlı)')} type="email" value={email} disabled={uncertain} onChange={(e) => setEmail(e.target.value)} autoComplete="email"
+          helperText={t('Onayı, değişiklikleri ve bir gün önce hatırlatmayı buraya göndeririz. Ziyaretten bir gün sonra silinir.')} slotProps={{ htmlInput: { maxLength: 120 } }} />
+      )}
       <TextField label={t('Notunuz (isteğe bağlı)')} value={note} disabled={uncertain} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
       <Typography variant="body2" color="text.secondary">{t('Adınız ve telefonunuz bu rezervasyon için {isletme} işletmesine iletilir. Silinmesini işletmeden isteyebilirsiniz.', { isletme: page.businessName })}</Typography>
       {send.error && !uncertain && <Alert severity="error">{errorText(send.error)}</Alert>}
@@ -180,6 +191,8 @@ export function RezervasyonIstekPage() {
         <Stack spacing={2}>
           <Typography variant="h6" component="p">{fmtLongDay(noon(r.day))} · {r.time} · {t('{n} kişi', { n: r.partySize })}</Typography>
           <Alert severity={status.severity} role="status">{status.text}</Alert>
+          {r.emailUpdates && r.canCancel && <Typography variant="body2" color="text.secondary">{t('Bu rezervasyonun haberleri e-postanıza da gelir.')}</Typography>}
+          {r.status === 'CONFIRMED' && r.canCancel && r.emailUpdates !== undefined && <Button href={`${API_BASE}${path}/takvim.ics`} variant="outlined" sx={{ alignSelf: 'flex-start' }}>{t('Takvime ekle')}</Button>}
           {r.phone && <Call phone={r.phone} />}
           {r.canReview && <ReviewForm path={path} onDone={(x) => cache.setQueryData(key, x)} />}
           {r.review && (

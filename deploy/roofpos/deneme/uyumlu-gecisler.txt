@@ -188,3 +188,5 @@
 20270301285800_asistan_duzeltme_onerileri_denetim 946f18ff339395b041241af5dd2e67a4e088306f3ecbcfbde529d7b64ebae405
 # Şube fiyatı satırına boş geçilebilen KDV oranı; eski sürüm okumaz.
 20270301285900_sube_kdv 9ef829bf17b38cf2201235fce265da3b4f0fa2961d71c5e16155c440d939603f
+# Yeni tablo ve yalnız kimlik dönen işlev; eski sürüm ikisini de okumaz.
+20270301286000_rezervasyon_epostasi 31dc86d050439d042d41b0913235acdb2708761289272b993b2f5d796c9f2b01

@@ -388,6 +388,7 @@ model Account {
   posReservations         PosReservation[]
   posReservationPages PosReservationPage[]
   posReservationTables    PosReservationTable[]
+  posReservationMails     PosReservationMail[]
   posReservationTickets   PosReservationTicket[]
   posWaiterCalls          PosWaiterCall[]
   posCallButtons          PosCallButton[]
@@ -11161,6 +11162,7 @@ model PosReservation {
   ticket   PosTicket?            @relation(fields: [ticketId], references: [id], onDelete: SetNull)
   tables   PosReservationTable[]
   tickets  PosReservationTicket[]
+  mail     PosReservationMail?
 
   @@unique([accountId, requestId])
   @@index([branchId, startsAt])
@@ -11173,6 +11175,27 @@ model PosReservation {
 }
 
 /// Rezervasyonun açtığı ya da bağlandığı bütün adisyonlar; bağ kopsa da kalır (silinen misafirin adı buradan bulunur).
+/// Misafirin rezervasyon haberleri (onay, ret, değişiklik, hatırlatma) için bıraktığı e-posta. Ziyaretten bir gün sonra silinir.
+model PosReservationMail {
+  reservationId String    @id @map("reservation_id") @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  emailCipher   String    @map("email_cipher")
+  lang          String
+  /// Son haberi verilen durum: durum|başlangıç|kişi.
+  sentKey       String?   @map("sent_key")
+  /// Hatırlatması yapılmış başlangıç saati.
+  remindedFor   DateTime? @map("reminded_for")
+  tries         Int       @default(0) @db.SmallInt
+  retryAt       DateTime? @map("retry_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  account     Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  reservation PosReservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@map("pos_reservation_mails")
+}
+
 model PosReservationTicket {
   reservationId String @map("reservation_id") @db.Uuid
   ticketId      String @map("ticket_id") @db.Uuid
