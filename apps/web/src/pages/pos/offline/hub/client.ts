@@ -149,7 +149,7 @@ export interface RelaySenderOptions {
 }
 
 /** Kuyruk kaydından ana kasaya gidecek kayıt. İmza (`origin.sig`) kabukta eklenir. */
-export function toHubEntry(e: Pick<OutboxEntry, 'opId' | 'ticketId' | 'kind' | 'open' | 'cmd' | 'base' | 'membershipId' | 'staffName' | 'createdAt' | 'terminalId'>): HubEntry {
+export function toHubEntry(e: Pick<OutboxEntry, 'opId' | 'ticketId' | 'kind' | 'open' | 'cmd' | 'base' | 'discountRule' | 'membershipId' | 'staffName' | 'createdAt' | 'terminalId'>): HubEntry {
   return {
     opId: e.opId,
     ticketId: e.ticketId,
@@ -157,6 +157,7 @@ export function toHubEntry(e: Pick<OutboxEntry, 'opId' | 'ticketId' | 'kind' | '
     ...(e.open ? { open: e.open } : {}),
     ...(e.cmd ? { cmd: e.cmd } : {}),
     ...(e.base ? { base: e.base } : {}),
+    ...(e.discountRule ? { discountRule: e.discountRule } : {}),
     membershipId: e.membershipId,
     staffName: e.staffName,
     createdAt: e.createdAt,

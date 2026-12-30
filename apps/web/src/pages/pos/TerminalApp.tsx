@@ -228,7 +228,7 @@ export function TerminalApp({
   const stored = permission?.owner === owner ? permission.access : 'denied';
   const access = stored === 'all' && opsState.ops?.can.viewAllTickets === false ? 'own' : stored;
   const floorView = useMemo(() => {
-    const merged = withLocalTickets(floor.floor, off.entries, off.hub.tickets, id => rt.engine.knownTicket(id));
+    const merged = withLocalTickets(floor.floor, off.entries, off.hub.tickets, id => rt.engine.knownTicket(id), id => rt.localTotal(id));
     // Bağlantı kesildiği anda ekrandaki planı da süz, sonraki yoklamayı bekleme.
     const cached = !online || !!floor.cached;
     if (!merged || (!cached && !off.entries.length && !off.hub.tickets.length)) return merged;
@@ -280,7 +280,7 @@ export function TerminalApp({
   const lastKnown = useCallback(
     async (id: string): Promise<Ticket | null> => {
       const open = rt.outbox.entries().find((e) => e.ticketId === id && e.kind === 'OPEN');
-      const known = open ? rt.localTicket(open) : await rt.latestCachedTicket(id);
+      const known = open ? rt.localTicket(open) : await rt.latestCachedTicket(id) ?? rt.hub.hubTicket(id);
       if (!known || known.status !== 'OPEN') return null;
       const [allowed] = await rt.snapshots.visibleCached(home.terminal.id, membershipId, [known]);
       return allowed ?? null;

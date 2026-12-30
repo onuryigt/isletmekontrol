@@ -25,6 +25,8 @@ describe('Açık kalan adisyon bildirimi', () => {
     second = await createTestApp();
     owner = (await k.db.query(`SELECT m.id FROM memberships m WHERE m.account_id = $1 AND m.user_id = $2`, [k.A.accountId, k.A.userId])).rows[0].id;
     const { id } = await k.open();
+    // Gün içindeki süre uyarısı ayrı denenir; burada yalnız gün sonu bildirimi.
+    await k.kit.api(k.A).put('/pos/settings').send({ businessId: k.A.businessId, settings: { staleNotice: false } }).expect(200);
     // Dünden kalan: 300 TL'nin 100 TL'si alınmış bir adisyon ile hiç ödenmemiş 20 TL'lik adisyon.
     partial = await k.ticketWith(k.M(), [[k.items.kebap, 1]]);
     await k.pay(partial, k.methods.cash, { mode: 'AMOUNT', amount: 10_000 });
@@ -138,5 +140,69 @@ describe('Açık adisyon bildirimi: ileri tarihli sipariş ve çok sayıda açı
     expect(all).toHaveLength(before + 2);
     expect(all.at(-1)!.body).toBe(`Ödenmemiş kalan ₺20,00. Adisyonlar: #${t.number}.`);
     expect(await candidate(new Date(+midnight(-1) + 9 * HOUR))).toBe(0);
+  });
+});
+
+describe('Gün içinde uzun süredir açık kalan adisyon', () => {
+  let k: Till, second: INestApplication;
+  const MIN = 60_000;
+  const utc = (d: Date) => d.toISOString().replace('Z', '');
+  /** Gün bitti bildirimi araya girmesin diye saat İstanbul gününün ortasından yürür. */
+  const noon = new Date(+new Date(`${istDay(0)}T00:00:00+03:00`) + 12 * HOUR);
+  const after = (minutes: number) => new Date(+noon + minutes * MIN);
+  const run = async (now: Date, ...apps: INestApplication[]) => { await Promise.all((apps.length ? apps : [k.app]).map(a => a.get(OpenTicketNoticeService).run(now))); };
+  const mine = async () => (await k.db.query(`SELECT n.title, n.body, n.link FROM notifications n JOIN memberships m ON m.id = n.membership_id WHERE n.account_id = $1 AND m.user_id = $2 AND n.kind = 'POS_OPEN_TICKETS' ORDER BY n.created_at, n.title`, [k.A.accountId, k.A.userId])).rows;
+  const openedAt = async (item: string, at: Date) => {
+    const t = await k.ticketWith(k.M(), [[item, 1]]);
+    await k.db.query(`UPDATE pos_tickets SET opened_at = $2 WHERE id = $1`, [t.id, utc(at)]);
+    return t;
+  };
+  const setting = (settings: object) => k.kit.api(k.A).put('/pos/settings').send({ businessId: k.A.businessId, settings });
+  let first: any;
+
+  beforeAll(async () => {
+    k = await tillKit('Uzun açık kafe');
+    second = await createTestApp();
+    first = await openedAt(k.items.kebap, noon);
+  });
+  afterAll(async () => { await second?.close(); await k?.close(); });
+
+  it('süre işletmenin ayarından gelir; dolmadan gitmez, dolunca iki sunucudan bir kez gider', async () => {
+    await setting({ staleMinutes: 29 }).expect(400);
+    await setting({ staleMinutes: 45 }).expect(200);
+    await run(after(44));
+    expect(await mine()).toEqual([]);
+    await run(after(46), k.app, second);
+    await run(after(60), k.app, second);
+    const branch = (await k.db.query('SELECT name FROM branches WHERE id = $1', [k.A.branchId])).rows[0].name;
+    expect(await mine()).toEqual([{ title: `1 adisyon 45 dakikadan uzun süredir açık: ${branch}`, body: `Ödenmemiş kalan ₺300,00. Adisyonlar: #${first.number}.`, link: `/panel/satis-ekrani/kasa?sube=${k.A.branchId}` }]);
+    expect((await k.db.query(`SELECT recipients FROM scheduled_notice_logs WHERE account_id = $1 AND kind = 'LONG_OPEN_TICKET'`, [k.A.accountId])).rows).toEqual([{ recipients: 2 }]);
+  });
+
+  it('yeni adisyonda öncekini yinelemez; teslim saati gelmemiş sipariş beklenir', async () => {
+    const late = await openedAt(k.items.cay, after(60)), order = await openedAt(k.items.tatli, after(60));
+    await k.db.query(`INSERT INTO pos_deliveries (id, account_id, branch_id, ticket_id, client_op_id, channel, courier, payment_channel, collected, items, note, timeline, commission_bp, promised_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, 'DELIVERY', 'OWN', 'CASH', false, '[]', '', '[]', 0, $5)`, [k.A.accountId, k.A.branchId, order.id, randomUUID(), utc(after(120))]);
+    await run(after(106));
+    expect((await mine()).map(n => n.body)).toEqual([expect.stringContaining(`#${first.number}.`), `Ödenmemiş kalan ₺20,00. Adisyonlar: #${late.number}.`]);
+    await run(after(166));
+    expect((await mine())[2].body).toBe(`Ödenmemiş kalan ₺100,00. Adisyonlar: #${order.number}.`);
+  });
+
+  it('kapatılınca gitmez; açılınca süre aşan bildirilir, gün bitince yine ayrıca bildirilir', async () => {
+    await setting({ staleMinutes: 45, staleNotice: false }).expect(200);
+    const t = await openedAt(k.items.cay, after(180));
+    await run(after(300));
+    expect(await mine()).toHaveLength(3);
+    await setting({ staleMinutes: 45, staleNotice: true }).expect(200);
+    await run(after(300));
+    expect((await mine())[3].body).toContain(`#${t.number}.`);
+    await run(after(20 * 60));
+    const all = await mine();
+    expect(all).toHaveLength(5);
+    expect(all.filter(n => n.title.startsWith('Gün bitti, 4 adisyon açık kaldı'))).toHaveLength(1);
+    // Gün sonunda bildirilen adisyon için süre uyarısı artık gitmez.
+    await k.db.query(`DELETE FROM scheduled_notice_logs WHERE account_id = $1 AND kind = 'LONG_OPEN_TICKET'`, [k.A.accountId]);
+    await run(after(21 * 60));
+    expect(await mine()).toHaveLength(5);
   });
 });

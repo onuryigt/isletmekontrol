@@ -83,6 +83,8 @@ export interface PosSettingsValues {
   orderTypes: string[];
   /** Ödeme düğmeleri: tek dokunuşta sırayla yapılan işler (docs/sozlesme/odeme-dugmesi.md). Yalnız işletme katmanında. */
   payButtons: PayButton[];
+  /** Adisyon işlemlerinde dış uygulama ya da site açan düğmeler. Yalnız işletme katmanında. */
+  tillLinks: TillLink[];
   /** Tür seçilmeden ödeme alınmaz. */
   orderTypeRequired: boolean;
   /** Masa açılışında müşteri adı sor. */
@@ -177,6 +179,8 @@ export interface PosSettingsValues {
    * kartında ve açık adisyonlarda uyarı rozeti; panel dikkat listesi POS-8.
    */
   staleMinutes: number;
+  /** Yalnız işletme katmanında: adisyon eşikten uzun açık kalınca şubenin yöneticisine bildirim gider. */
+  staleNotice: boolean;
   /**
    * Yalnız işletme katmanında: cari hesaba yazılan ve tamamı ikram edilen
    * adisyonlar anasayfadaki ortalama sepete katılmaz (ciroya katılmaya devam eder).
@@ -206,6 +210,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   ticketNumberStart: 1,
   orderTypes: [],
   payButtons: [],
+  tillLinks: [],
   orderTypeRequired: false,
   askCustomerName: false,
   multiTicket: false,
@@ -257,6 +262,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   singleFiscalReceipt: true,
   colorBase: 'LAST_ORDER',
   staleMinutes: 720,
+  staleNotice: true,
   averageExcludesAccountAndTreat: false,
 };
 
@@ -264,7 +270,7 @@ export type SettingKey = keyof PosSettingsValues;
 /** Misafirin telefonundaki bahşiş seçenekleri; işletme katmanında durur. */
 export const MOBILE_TIP_KEYS = ['mobileTipKind', 'mobileTipAmounts', 'mobileTipDefault'] as const satisfies readonly SettingKey[];
 export const TOP_UP_KEYS = ['topUpAmounts', 'topUpDefault'] as const satisfies readonly SettingKey[];
-export const isBusinessOnly = (k: string) => k === 'mobileTips' || k === 'breakQr' || k === 'ticketNumberStart' || k === 'orderTypes' || k === 'payButtons' || ([...MOBILE_TIP_KEYS, ...TOP_UP_KEYS] as readonly string[]).includes(k);
+export const isBusinessOnly = (k: string) => k === 'mobileTips' || k === 'breakQr' || k === 'ticketNumberStart' || k === 'orderTypes' || k === 'payButtons' || k === 'tillLinks' || ([...MOBILE_TIP_KEYS, ...TOP_UP_KEYS] as readonly string[]).includes(k);
 export const SETTING_KEYS = Object.keys(DEFAULT_SETTINGS) as SettingKey[];
 
 export class SettingsError extends Error {
@@ -275,8 +281,8 @@ export class SettingsError extends Error {
 
 const HEX = /^#[0-9A-Fa-f]{6}$/;
 const MAX_LOCK_SEC = 3600;
-/** Uzun açık adisyon eşiği sınırları (dk): 1–48 saat. */
-export const STALE_MIN = 60;
+/** Uzun açık adisyon eşiği sınırları (dk): 30 dakika–48 saat. */
+export const STALE_MIN = 30;
 export const STALE_MAX = 2880;
 
 /** Renk kuralları: 1–10 kural, dakika 0–1440 tekil, renk #RRGGBB; dakikaya göre sıralı döner. */
@@ -387,6 +393,25 @@ export function normalizePayButtons(raw: unknown): PayButton[] {
   if (new Set(buttons.map((b) => b.name.toLocaleLowerCase('tr'))).size !== buttons.length) throw new SettingsError(tmsg('Aynı ödeme düğmesi adı iki kez yazılmış.'));
   return buttons;
 }
+
+export interface TillLink { name: string; url: string }
+/** Tarayıcının ya da cihazın içini açan adresler; düğme yalnız site ve uygulama açar. */
+const CLOSED_SCHEME = /^(javascript|vbscript|data|file|filesystem|blob|about|view-source|intent|content|resource|chrome.*|edge.*|ms-.*):/i;
+/** 0–6 düğme. Yer tutucular adresin sunucu adına giremez; değerleri kasa kodlayarak yazar. */
+export function normalizeTillLinks(raw: unknown): TillLink[] {
+  if (!Array.isArray(raw) || raw.length > 6) throw new SettingsError(tmsg('En çok 6 bağlantı düğmesi tanımlanabilir.'));
+  const links = raw.map((x: { name?: unknown; url?: unknown } | null) => {
+    const name = oneLine(x?.name);
+    if (!name || name.length > 30) throw new SettingsError(tmsg('Bağlantı düğmesinin adı 1 ile 30 karakter arasında olmalı.'));
+    const url = typeof x?.url === 'string' ? x.url.trim() : '';
+    if (url.length > 400 || CLOSED_SCHEME.test(url) || !/^[a-z][a-z0-9+.-]{1,30}:\/\/[^\s/?#{}@\\]+([/?#]\S*)?$/i.test(url) || /[{}]/.test(url.replace(/\{(adisyon|masa|tutar|kimlik)\}/g, ''))) {
+      throw new SettingsError(tmsg('Bağlantı https:// ile ya da uygulamanın kendi adresiyle başlamalı. Adrese yalnız {adisyon}, {masa}, {tutar} ve {kimlik} eklenebilir.'));
+    }
+    return { name, url };
+  });
+  if (new Set(links.map((b) => b.name.toLocaleLowerCase('tr'))).size !== links.length) throw new SettingsError(tmsg('Aynı bağlantı düğmesi adı iki kez yazılmış.'));
+  return links;
+}
 export const TICKET_NUMBER_START_MAX = 9_999_999;
 const MAX_OPENING = 2_000_000_000;
 /** Hazır açılış tutarları: 0–6 değer, kuruş, tekil; sıralı döner. Açılışın kendisiyle aynı sınır (`Opening.opening`). */
@@ -440,13 +465,14 @@ export function normalizePartial(raw: unknown): Partial<PosSettingsValues> {
     } else if (key === 'openingPresets') out[key] = normalizeOpeningPresets(v);
     else if (key === 'orderTypes') out[key] = normalizeOrderTypes(v);
     else if (key === 'payButtons') out[key] = normalizePayButtons(v);
+    else if (key === 'tillLinks') out[key] = normalizeTillLinks(v);
     else if (key === 'autoLockSec') {
       if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > MAX_LOCK_SEC || ((v as number) > 0 && (v as number) < 10)) {
         throw new SettingsError(tmsg('Otomatik kilit 0 (kapalı) ya da 10–3600 saniye olmalı.'));
       }
       out[key] = v;
     } else if (key === 'staleMinutes') {
-      if (!Number.isInteger(v) || (v as number) < STALE_MIN || (v as number) > STALE_MAX) throw new SettingsError(tmsg('Uzun açık adisyon eşiği 1 ile 48 saat arasında olmalı.'));
+      if (!Number.isInteger(v) || (v as number) < STALE_MIN || (v as number) > STALE_MAX) throw new SettingsError(tmsg('Uzun açık adisyon eşiği 30 dakika ile 48 saat arasında olmalı.'));
       out[key] = v;
     } else if (ENUMS[key]) {
       if (typeof v !== 'string' || !ENUMS[key]!.includes(v)) throw new SettingsError(tmsg('Geçersiz değer: {key}', { key: k }));
@@ -477,13 +503,13 @@ export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
 
 /** Katmanları birleştirir; her anahtarın hangi katmandan geldiği de döner. */
 export function effectiveSettings(layers: { business?: unknown; profile?: unknown; terminal?: unknown }) {
-  const values: PosSettingsValues = { ...DEFAULT_SETTINGS, colorRules: [...DEFAULT_SETTINGS.colorRules], tipPresets: [...DEFAULT_SETTINGS.tipPresets], mobileTipAmounts: [], topUpAmounts: [...DEFAULT_SETTINGS.topUpAmounts], openingPresets: [], areaIds: [], orderTypes: [], payButtons: [] };
+  const values: PosSettingsValues = { ...DEFAULT_SETTINGS, colorRules: [...DEFAULT_SETTINGS.colorRules], tipPresets: [...DEFAULT_SETTINGS.tipPresets], mobileTipAmounts: [], topUpAmounts: [...DEFAULT_SETTINGS.topUpAmounts], openingPresets: [], areaIds: [], orderTypes: [], payButtons: [], tillLinks: [] };
   const source = Object.fromEntries(SETTING_KEYS.map((k) => [k, 'default'])) as Record<SettingKey, SettingSource>;
   for (const name of ['business', 'profile', 'terminal'] as const) {
     const layer = readLayer(layers[name]);
     for (const [k, v] of Object.entries(layer)) {
       if (name !== 'terminal' && k === 'marketplaceWatch') continue;
-      if (name !== 'business' && (isBusinessOnly(k) || k === 'averageExcludesAccountAndTreat')) continue;
+      if (name !== 'business' && (isBusinessOnly(k) || k === 'averageExcludesAccountAndTreat' || k === 'staleNotice')) continue;
       (values as unknown as Record<string, unknown>)[k] = v;
       source[k as SettingKey] = name;
     }

@@ -13,7 +13,9 @@ import { fmtMoney } from '../../../../lib/format';
 import type { TicketLine } from '../../../../lib/pos';
 import type { PosDb } from '../idb';
 import { changesPrintedLine, KITCHEN_SENT_TEXT } from '../kitchenGuard';
-import { cmdLineId, isTmpLine, type OutboxEntry } from '../outbox';
+import { WAITING_PIECE_TEXT } from '../moneyAccess';
+import { isMoneyCommand } from '../moneyOps';
+import { cmdLineId, isTmpLine, type OutboxEntry, tmpOwner } from '../outbox';
 import { LINE_COMMANDS, lineUnchanged } from '../rebase';
 import {
   type CommandRequest,
@@ -284,6 +286,10 @@ export function checkBase(entry: Pick<HubEntry, 'kind' | 'cmd' | 'base'>, view: 
   if (line?.sent && changesPrintedLine(entry.cmd, line.quantity)) {
     return { ok: false, code: 'LINE_CHANGED', message: KITCHEN_SENT_TEXT };
   }
+  // Kısmi ikramdan doğan parça buluta varınca yeni kimlik alır. O zamana kadar ona işlem yazılamaz.
+  if (isTmpLine(lineId) && view.ticket.lineOps?.[tmpOwner(lineId!) ?? ''] === 'TREAT') {
+    return { ok: false, code: 'LINE_CHANGED', message: WAITING_PIECE_TEXT };
+  }
   if (!line && isTmpLine(lineId)) return { ok: false, code: 'LINE_CHANGED', message: 'Kalem ana kasada bulunamadı.' };
   if (!lineUnchanged(entry.base, line as TicketLine | undefined)) return { ok: false, code: 'LINE_CHANGED', message: 'Kalem bu arada değişmiş.' };
   return { ok: true };
@@ -358,6 +364,8 @@ export interface HubServerDeps {
   tableTicket: (tableId: string) => string | null;
   /** Ayar veya görünür hedef bilinmiyorsa taşıma kapalıdır. */
   moveTable?: (tableId: string, entry: HubEntry) => { multiTicket: boolean } | null;
+  /** Kesintide indirim, ikram, iptal ve zayi: neden yapılamaz (yapılabiliyorsa null). Verilmezse kapalıdır. */
+  money?: (entry: HubEntry) => string | null;
   /** Ana kasanın kuyruğunda bu `opId` var mı (relaylog yazılamadan kesilmişse). */
   queued: (opId: string) => boolean;
   /** Başka kasaların kuyruktaki kesin tahsilat toplamı, kuruş. */
@@ -463,6 +471,22 @@ export class HubServer {
       const value = await commit();
       this.recordTable(e);
       return { ok: true, value };
+    });
+  }
+
+  private moneyRefusal(e: HubEntry, now: number): string | null {
+    const lease = this.leases.holder(e.ticketId, now);
+    const pay = this.payReservations.get(e.ticketId);
+    if (pay && (pay.localOp || pay.until > now)) return 'Bu adisyonda ödeme alınıyor.';
+    if (lease && lease.terminalId !== e.origin.terminalId) return 'Adisyonda başka bir işlem sürüyor.';
+    return this.d.money ? this.d.money(e) : 'Bu işlem internet ister.';
+  }
+
+  /** Ana kasanın kendi indirimi ve iptali de öbür kasalarla aynı sırada denetlenir ve yazılır. */
+  localMoney<T>(e: HubEntry, commit: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; message: string }> {
+    return this.serial(async () => {
+      const message = this.moneyRefusal(e, this.d.now());
+      return message ? { ok: false, message } : { ok: true, value: await commit() };
     });
   }
 
@@ -665,6 +689,10 @@ export class HubServer {
         return { status: 200, body: await this.reservePay(e, cmd, now) };
       }
       if (!verdict.ok && !late) return this.finish(e, fp, now, this.reject(e, verdict.code, verdict.message, { ticket: this.view(e.ticketId, now) }));
+      if (isMoneyCommand(e.cmd)) {
+        const refusal = this.moneyRefusal(e, now);
+        if (refusal) return this.finish(e, fp, now, this.reject(e, 'MONEY_REFUSED', refusal, { ticket: this.view(e.ticketId, now) }));
+      }
       // §24 iki aşama. 1) Ayırma (`reserve`): para alınmadan önce kalan ve kilit denetlenir,
       // kısa süreli ayırma tutulur; kuyruğa bir şey yazılmaz. 2) Kesin kayıt: para alınmıştır,
       // ana kasa reddetmez (karar bulutta: işlenir ya da kasa farkı); ayırma bırakılır.
@@ -701,6 +729,7 @@ export class HubServer {
       ...(e.open ? { open: { ...e.open, tempNumber } } : {}),
       ...(e.cmd ? { cmd: e.cmd } : {}),
       ...(e.base ? { base: e.base } : {}),
+      ...(e.discountRule ? { discountRule: e.discountRule } : {}),
       membershipId: e.membershipId,
       staffName: e.staffName,
       createdAt: e.createdAt,

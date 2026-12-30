@@ -75,6 +75,40 @@ describe('Şubeye özel KDV', () => {
     expect((await admin().post('/pos/menu/items/bulk-edit').send({ ...body, branchId: undefined }).expect(400)).body.code).toBe('POS_BULK_SCOPE');
   });
 
+  it('merkeze döndürme oranı yalnız istenince kaldırır; geri alma sonradan seçilen orana dokunmaz', async () => {
+    const third = (await admin().post('/branches').send({ businessId: k.A.businessId, name: 'Üçüncü şube' }).expect(201)).body.id;
+    const [a, b] = [k.items.cay, (await admin().post('/pos/menu/items').send({ businessId: k.A.businessId, name: 'Demlik çay', price: 7_000, taxRateBp: 1000 }).expect(201)).body.id];
+    await setBranch(a, { price: 4_400, taxRateBp: 100 }, 200, third);
+    await setBranch(b, { taxRateBp: 100 }, 200, third);
+    const reset = (body: object, path = '') => admin().post(`/pos/menu/items/branch-reset${path}`).send({ businessId: k.A.businessId, ids: [a, b], branchIds: [third], ...body }).expect(200).then((r) => r.body);
+    // Parça verilmeyince eskisi gibi: fiyat ve satış durumu; oran korunur ve sayılır.
+    expect(await reset({}, '/preview')).toMatchObject({ changed: 1, prices: 1, taxes: 0, taxesKept: 2 });
+    expect(await reset({ parts: ['PRICE', 'TAX'] }, '/preview')).toMatchObject({ changed: 2, prices: 1, taxes: 2, taxesKept: 0 });
+    expect(await branchRow(b, third)).toMatchObject({ tax_rate_bp: 100 });
+    const done = await reset({ parts: ['PRICE', 'TAX'], expected: 2 });
+    expect(await branchRow(a, third)).toBeUndefined();
+    expect(await branchRow(b, third)).toBeUndefined();
+    expect((await admin().get('/pos/menu/branch-resets/last').query({ businessId: k.A.businessId }).expect(200)).body.batch).toMatchObject({ id: done.batchId, taxes: 2, prices: 1 });
+    await setBranch(b, { taxRateBp: 1000 }, 200, third);
+    expect((await admin().post(`/pos/menu/branch-resets/${done.batchId}/undo`).expect(200)).body).toEqual({ prices: 1, availability: 0, taxes: 1, skipped: ['Demlik çay'] });
+    expect(await branchRow(a, third)).toMatchObject({ price: 4_400, available: true, tax_rate_bp: 100 });
+    expect(await branchRow(b, third)).toMatchObject({ price: null, tax_rate_bp: 1000 });
+  });
+
+  it('grup oranı değişirken kendi oranı olan şubeler söylenir ve oranı değişmez', async () => {
+    const f = `/pos/fiscal/${k.A.branchId}/group`;
+    const group = (await admin().put(f).send({ name: 'Çaylar', rateBp: 1000 }).expect(200)).body.id;
+    const id = (await admin().post('/pos/menu/items').send({ businessId: k.A.businessId, name: 'Bitki çayı', price: 8_000, taxRateBp: 1000 }).expect(201)).body.id;
+    await admin().put(`/pos/fiscal/${k.A.branchId}/item/${id}`).send({ groupId: group }).expect(200);
+    const seen = () => admin().post(`${f}/${group}/preview`).send({ rateBp: 2000 }).expect(201).then((r) => r.body);
+    expect(await seen()).toMatchObject({ products: 1, ownRateBranches: [] });
+    await setBranch(id, { taxRateBp: 100 });
+    expect(await seen()).toMatchObject({ products: 1, ownRateBranches: [{ products: 1 }] });
+    expect((await seen()).ownRateBranches[0].name).toEqual(expect.any(String));
+    await admin().put(f).send({ id: group, name: 'Çaylar', rateBp: 2000 }).expect(200);
+    expect([await central(id), (await branchRow(id)).tax_rate_bp]).toEqual([2000, 100]);
+  });
+
   it('kasada ürün değişince yeni ürünün şubedeki oranı yazılır', async () => {
     const other = (await admin().post('/pos/menu/items').send({ businessId: k.A.businessId, name: 'Poşet çay', price: 6_000, taxRateBp: 1000 }).expect(201)).body.id;
     await setBranch(other, { taxRateBp: 100 });

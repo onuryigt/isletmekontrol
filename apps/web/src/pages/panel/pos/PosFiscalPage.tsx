@@ -15,7 +15,7 @@ type Row = {id:string;name:string};
 type Device = Row & {terminalId?:string; brand:string; deviceModel:string; serial:string; registration:string; connection:string;
   host?:string; port?:number; protocol:string; mode:string; version?:string; lastSeenAt?:string; lastActionAt?:string; lastReceipt?:string; lastZ?:string; online:boolean; error?:string};
 type Group = Row & {rateBp:number;fiscalDepartment?:number;history:{rateBp:number; at:string}[];pendingRateBp?:number|null;pendingFrom?:string|null};
-type TaxPreview = {products:number;sampleProducts:string[];openTickets:number;openLines:number;currentRateBp:number;rateBp:number};
+type TaxPreview = {products:number;sampleProducts:string[];openTickets:number;openLines:number;currentRateBp:number;rateBp:number;ownRateBranches?:{name:string;products:number}[]};
 type Mapping = {id:string;type:string;account:string};
 type Config = {integration:string;tsmCode?:string;lastSyncAt?:string;fiscalOnSend:string;profiles:Record<string,string>;threshold:number;accounting:string;mappings:Mapping[]};
 type Data = {config?:Config;devices:Device[];terminals:Row[];profiles:Row[];groups:Group[];items:(Row & {taxRateBp:number;fiscalTaxGroupId?:string})[];
@@ -250,12 +250,14 @@ export function Taxes({d,save,post}:Props & {post?:Post}) {
         {(edit || copied) && <Button onClick={()=>{setEdit(undefined);setCopied(undefined);setPreview(undefined);}}>{translate('Vazgeç')}</Button>}
       </Box></form>
       {previewError && <Alert severity="error">{previewError}</Alert>}
-      {edit && preview && <Alert severity={preview.openTickets ? 'warning' : 'info'} aria-label={translate('Oran değişikliği önizlemesi')}>
+      {edit && preview && <Alert severity={preview.openTickets || preview.ownRateBranches?.length ? 'warning' : 'info'} aria-label={translate('Oran değişikliği önizlemesi')}>
         %{preview.currentRateBp/100} → %{preview.rateBp/100}: {translate('{adet} ürünün oranı değişir',{adet:preview.products})}
         {preview.sampleProducts.length > 0 && ' ('+preview.sampleProducts.join(', ')+(preview.products > preview.sampleProducts.length ? '…' : '')+')'}.
         {' '}{preview.openTickets
           ? translate('{openTickets} açık adisyonda bu ürünlerden {openLines} kalem var; yazılmış kalemler eski oranla kalır, yeni kalemler yeni oranla yazılır.', { openTickets: preview.openTickets, openLines: preview.openLines })
           : translate('Açık adisyonda bu ürünlerden kalem yok.')}
+        {!!preview.ownRateBranches?.length && ' '+translate('{sayi} şubede bu ürünlerin kendi KDV oranı var ve değişmeyecek: {subeler}.',{sayi:preview.ownRateBranches.length,
+          subeler:preview.ownRateBranches.slice(0,8).map(b=>b.name).join(', ')+(preview.ownRateBranches.length > 8 ? '…' : '')})}
       </Alert>}
       <TextField select label={translate('Grup sırası')} value={order} onChange={e=>sort(e.target.value)}>
         <MenuItem value="name">{translate('Ad')}</MenuItem><MenuItem value="rate">{translate('KDV oranı')}</MenuItem><MenuItem value="dept">{translate('POS sırası')}</MenuItem>

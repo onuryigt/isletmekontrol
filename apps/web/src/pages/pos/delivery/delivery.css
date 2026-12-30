@@ -103,3 +103,4 @@
 .p7 .kiosk-plan .map button[data-round] {border-radius:50%}
 .p7 .kiosk-plan button[aria-pressed=true] {background:var(--ink);color:var(--paper);border-color:var(--ink)}
 .p7 .kiosk-plan .place {display:grid;place-items:center;min-width:0;border:1px dashed var(--line);border-radius:10px;font-size:14px;text-align:center;overflow-wrap:anywhere}
+.p7 .ordered { margin: 0; padding: 0; list-style: none; }

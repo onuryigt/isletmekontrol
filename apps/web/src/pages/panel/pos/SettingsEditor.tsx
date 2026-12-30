@@ -112,7 +112,7 @@ export function SettingsEditor({
   };
   const visible = SETTING_META.filter(m => supports(m.key) &&
     (m.key !== 'marketplaceWatch' || (terminalRole && canSell(terminalRole))) &&
-    (parent === 'default' || !['mobileTips', ...MOBILE_TIP_KEYS, ...TOP_UP_KEYS, 'breakQr', 'averageExcludesAccountAndTreat'].includes(m.key)) &&
+    (parent === 'default' || !['mobileTips', ...MOBILE_TIP_KEYS, ...TOP_UP_KEYS, 'breakQr', 'averageExcludesAccountAndTreat', 'staleNotice'].includes(m.key)) &&
     (m.key !== 'mobileTipAmounts' || value('mobileTipKind') === 'AMOUNT') &&
     ((m.key === 'ticketNumberStart' && numberDraft?.invalid !== undefined) || (m.key === 'tipPresets' && tips.problem) || ((!onlyOwn || m.key in layer) && match([m.group, m.label, m.hint].join(' ')))));
   const printRows = PRINT_LINKS.filter(m => !onlyOwn && match([m.group, m.label, m.hint].join(' ')));

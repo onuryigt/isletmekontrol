@@ -61,6 +61,8 @@ export interface OutboxEntry {
   open?: OpenSpec;
   cmd?: TicketCommand;
   base?: LineBase;
+  /** Tanımlı indirimin işlem anındaki kuralı. Yalnız bu cihazdaki görüntü için; sunucuya ve ana kasaya gitmez. */
+  discountRule?: import('./moneyOps').DiscountRule;
   membershipId: string;
   staffName: string;
   /** Cihaz saati (ISO). */

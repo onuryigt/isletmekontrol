@@ -11,8 +11,10 @@ describe('Salon ve masa ayarları', () => {
       terminal: { colorBase: null },
     });
     expect(values).toMatchObject({ colorBase: 'OPENED', staleMinutes: 2880 });
+    expect(effectiveSettings({ profile: { staleNotice: false } }).values.staleNotice).toBe(true);
+    expect(effectiveSettings({ business: { staleNotice: false } }).values.staleNotice).toBe(false);
     expect(source).toMatchObject({ colorBase: 'business', staleMinutes: 'profile' });
-    for (const staleMinutes of [59, 2881, 75.5, '120']) expect(() => normalizePartial({ staleMinutes })).toThrow(SettingsError);
+    for (const staleMinutes of [29, 2881, 75.5, '120']) expect(() => normalizePartial({ staleMinutes })).toThrow(SettingsError);
     expect(() => normalizePartial({ colorBase: 'FIRST' })).toThrow(SettingsError);
   });
 

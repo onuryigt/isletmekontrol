@@ -70,7 +70,7 @@ describe('Toplu katalog işleri (zor)', () => {
     expect((await own(id))?.price ?? null).toBeNull();
     // Geri alma da dönüşten sonra zamanı gelen fiyatı ezmez.
     await schedule(id, 1_600);
-    expect(await post(`/pos/menu/branch-resets/${done.batchId}/undo`, {})).toEqual({ prices: 0, availability: 0, skipped: ['Zamanı gelmiş'] });
+    expect(await post(`/pos/menu/branch-resets/${done.batchId}/undo`, {})).toEqual({ prices: 0, availability: 0, taxes: 0, skipped: ['Zamanı gelmiş'] });
     expect((await own(id)).price).toBe(1_600);
   });
 
@@ -154,7 +154,7 @@ describe('Toplu katalog işleri (zor)', () => {
     expect(done).toMatchObject({ cells: 50_000, prices: 50_000, availability: 50_000, items: 5_000 });
     expect(await n()).toBe(0);
     expect(await timed('son dönüş', () => api(A).get('/pos/menu/branch-resets/last').query(biz()).expect(200).then((r) => r.body), 5_000)).toMatchObject({ batch: { id: done.batchId, cells: 50_000 } });
-    expect(await timed('geri alma', () => post(`/pos/menu/branch-resets/${done.batchId}/undo`, {}), 50_000)).toEqual({ prices: 50_000, availability: 50_000, skipped: [] });
+    expect(await timed('geri alma', () => post(`/pos/menu/branch-resets/${done.batchId}/undo`, {}), 50_000)).toEqual({ prices: 50_000, availability: 50_000, taxes: 0, skipped: [] });
     expect(await n()).toBe(50_000);
   });
 

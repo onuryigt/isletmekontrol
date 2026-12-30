@@ -25,6 +25,8 @@ export interface TaxChangePreview {
   openLines: number;
   currentRateBp: number;
   rateBp: number;
+  /** Bu ürünlerde kendi oranını kullanan şubeler; grubun oranı değişince onlarınki değişmez. */
+  ownRateBranches: { name: string; products: number }[];
 }
 
 /** Oran değişikliğinin etkisi (yazmaz). */
@@ -34,7 +36,12 @@ export async function taxChangePreview(tx: Tx, businessId: string, groupId: stri
   const lines = ids.length
     ? await tx.posTicketLine.findMany({ where: { menuItemId: { in: ids }, removedAt: null, ticket: { businessId, status: 'OPEN' } }, select: { ticketId: true } })
     : [];
+  const own = ids.length
+    ? await tx.posMenuItemPrice.groupBy({ by: ['branchId'], where: { itemId: { in: ids }, taxRateBp: { not: null } }, _count: { _all: true } })
+    : [];
+  const branches = own.length ? await tx.branch.findMany({ where: { id: { in: own.map((o) => o.branchId) }, businessId, archivedAt: null }, select: { id: true, name: true }, orderBy: { name: 'asc' } }) : [];
   return {
+    ownRateBranches: branches.map((b) => ({ name: b.name, products: own.find((o) => o.branchId === b.id)!._count._all })),
     products: items.length,
     sampleProducts: items.slice(0, 8).map((i) => i.name),
     openTickets: new Set(lines.map((l) => l.ticketId)).size,

@@ -50,3 +50,11 @@ Karşılanan eksik: simpra-satis-37. Sunucu hazır, ekran yapılmadı.
   - `paymentId` boşsa eskisi gibi kişinin bu yöntemle aldığı son ödemeye bakılır.
 - 400 `POS_RECEIPT_PAYMENT_REQUIRED` / `POS_DRAWER_PAYMENT_REQUIRED`: ödeme bu adisyonun değil, başarılı değil ya da başka biri almış.
 - Kesintide yerelde basılan fiş ve yerelde açılan çekmece: fiş eşitlenince kuyruğa basılmış olarak yazılır ve ikinci kez basılmaz; yerelde açılan çekmece kaydı tutulmaz, o durumda `DRAWER` adımı gönderilmez.
+
+## 5. Bağlantı düğmesi (`tillLinks`)
+
+Kasada adisyonun işlemler menüsünden dış uygulama ya da site açar. Ödeme adımı değildir, hiçbir şey kaydetmez.
+
+- `PUT /pos/settings` → `settings.tillLinks: [{ "name", "url" }]`, yalnız işletme katmanı, en çok 6. Yanıttaki `keys` içinde `tillLinks` yoksa sunucu eskidir, alan gösterilmez. Alan gönderilmezse kayıtlı liste kalır; `null` kaldırır.
+- Adres `https://`, `http://` ya da uygulamanın kendi şemasıyla başlar; kod çalıştıran, dosya ve cihaz ayarı açan şemalar 400 `POS_SETTINGS_INVALID` döner. `{adisyon}`, `{masa}`, `{tutar}` (kalan, `125.50`) ve `{kimlik}` sunucu adından sonra kullanılabilir; kasa değerleri kodlayarak yazar.
+- Windows kasa uygulaması dış adres açmaz. Gerçek bir dış uygulamayla denenmedi.

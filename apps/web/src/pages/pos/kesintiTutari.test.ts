@@ -189,6 +189,101 @@ describe('kesintide masaya ürün eklenince tutar', () => {
   });
 });
 
+// Kesintide indirim, ikram, iptal ve zayi: sunucudaki `ticket-ops.ts` ile aynı satır etkisi.
+type Money = Extract<TicketCommand, { type: 'TREAT' | 'VOID_LINE' | 'WASTE_LINE' | 'DISCOUNT' }>;
+const money = (c: Record<string, unknown>) => ({ offlineAmount: 1, reason: 'Sebep', ...c }) as unknown as Money;
+function applyMoney(rows: Row[], t: Terms, ops: PendingOp[]): { rows: Row[]; t: Terms } {
+  for (const [k, { cmd }] of ops.entries()) {
+    const c = cmd as Money & { lineId?: string; quantity?: number; discountType?: Rule['type']; discountValue?: number };
+    if (c.type === 'DISCOUNT') {
+      const d: Rule = ops[k].discountRule ?? { type: c.discountType!, value: c.discountValue!, maxAmount: null };
+      if (c.lineId) rows = rows.map((r) => (r.id === c.lineId ? { ...r, discount: d } : r));
+      else t = { ...t, discount: d };
+      continue;
+    }
+    rows = rows.flatMap((r) => {
+      if (r.id !== c.lineId) return [r];
+      const qty = Math.min(c.quantity ?? r.qty, r.qty);
+      const rest = qty < r.qty ? [{ ...r, qty: Math.round((r.qty - qty) * 1000) / 1000 }] : [];
+      if (c.type !== 'TREAT') return rest;
+      return [...rest, { ...r, id: rest.length ? `tmp-op${k}` : r.id, qty, treat: true, discount: undefined }];
+    });
+  }
+  return { rows, t };
+}
+function sameMoney(rows: Row[], t: Terms, cmds: Money[], promos: Promo[] = [], rules: (Rule | undefined)[] = []) {
+  const ops = cmds.map((c, k) => ({ ...op(c, k), ...(rules[k] ? { discountRule: { name: 'Tanımlı', ...rules[k]! } } : {}) }));
+  const seen = applyOptimistic(ticketOf(rows, t, promos), ops, items, groups, rulesOf(promos))!;
+  const after = applyMoney(rows, t, ops);
+  const { pricing: p } = server(after.rows, after.t, promos, T0);
+  expect({ total: seen.total, tax: seen.taxTotal, service: seen.serviceChargeTotal, discount: seen.discountTotal, promo: seen.promoTotal, treat: seen.treatTotal, left: seen.remaining, issue: seen.localPriceIssue })
+    .toEqual({ total: p.total, tax: p.taxTotal, service: p.serviceCharge, discount: p.discountTotal, promo: p.promoTotal, treat: p.treatTotal, left: p.total, issue: undefined });
+  expect(seen.lines.map((l) => [l.id, l.quantity, !!l.treat])).toEqual(after.rows.map((r) => [r.id, r.qty, !!r.treat]));
+  return seen;
+}
+
+describe('kesintide indirim, ikram, iptal ve zayi', () => {
+  it('ikram: tamamı ve bir kısmı', () => {
+    expect(sameMoney([tost, cay], {}, [money({ type: 'TREAT', lineId: 'l1', quantity: 2 })]).total).toBe(4_500);
+    const part = sameMoney([tost, cay], { service: { type: 'PERCENT', value: 1_000 } }, [money({ type: 'TREAT', lineId: 'l1', quantity: 1 })]);
+    expect(part.total).toBe(15_950);
+    expect(part.lines.find((l) => l.id === 'tmp-op0')).toMatchObject({ quantity: 1, treat: { reason: 'Sebep' }, netTotal: 0, queued: true });
+    // İkramda kalemin indirimi kalkar.
+    expect(sameMoney([{ ...tost, discount: { type: 'PERCENT', value: 5_000 } }], {}, [money({ type: 'TREAT', lineId: 'l1', quantity: 2 })]).lines[0].discount).toBeNull();
+  });
+
+  it('iptal ve zayi: tamamı ve bir kısmı, seçimli kalemde de', () => {
+    expect(sameMoney([tost, cay], {}, [money({ type: 'VOID_LINE', lineId: 'l1', quantity: 2 })]).total).toBe(4_500);
+    expect(sameMoney([tost, cay], {}, [money({ type: 'WASTE_LINE', lineId: 'l2', quantity: 1 })]).total).toBe(23_000);
+    sameMoney([{ ...tost, options: [250, 333] }, cay], { discount: { type: 'PERCENT', value: 777 }, service: { type: 'PERCENT', value: 750 } }, [money({ type: 'VOID_LINE', lineId: 'l1', quantity: 1 }), money({ type: 'TREAT', lineId: 'l2', quantity: 2 })]);
+    sameMoney([{ id: 'l3', item: 'peynir', unit: 1_001, qty: 0.777, at: T0 }, cay], {}, [money({ type: 'WASTE_LINE', lineId: 'l3', quantity: 0.777 })]);
+  });
+
+  it('indirim: kalem ve adisyon, yüzde, tutar, tavanlı tanımlı', () => {
+    expect(sameMoney([tost, cay], {}, [money({ type: 'DISCOUNT', lineId: 'l1', discountType: 'PERCENT', discountValue: 1_000 })]).total).toBe(22_500);
+    expect(sameMoney([tost, cay], {}, [money({ type: 'DISCOUNT', discountType: 'AMOUNT', discountValue: 4_500 })]).total).toBe(20_000);
+    const seen = sameMoney([tost, cay], { service: { type: 'PERCENT', value: 1_000 } }, [money({ type: 'DISCOUNT', discountId: 'd1' })], [], [{ type: 'PERCENT', value: 2_000, maxAmount: 1_000 }]);
+    expect(seen.discount).toMatchObject({ discountId: 'd1', name: 'Tanımlı', amount: 1_000, maxAmount: 1_000 });
+    // Eski indirimin yerine geçer.
+    expect(sameMoney([tost], { discount: { type: 'PERCENT', value: 5_000 } }, [money({ type: 'DISCOUNT', discountType: 'PERCENT', discountValue: 1_000 })]).total).toBe(18_000);
+  });
+
+  it('kampanya yeni sepete göre yeniden bulunur', () => {
+    const three = [promo({ itemIds: ['cay'], effectType: 'BUY_X_PAY_Y', buyQty: 3, payQty: 2 })];
+    expect(sameMoney([tost, cay], {}, [money({ type: 'VOID_LINE', lineId: 'l1', quantity: 1 })], three).total).toBe(13_000);
+    sameMoney([tost, cay], {}, [money({ type: 'TREAT', lineId: 'l1', quantity: 2 })], [promo({ scope: 'TICKET', effectType: 'AMOUNT', effectValue: 2_000, minSubtotal: 10_000 })]);
+  });
+
+  it('tanımı bilinmeyen indirimde ve bulunmayan kalemde tutar kesin sayılmaz', () => {
+    const base = ticketOf([tost]);
+    expect(applyOptimistic(base, [op(money({ type: 'DISCOUNT', discountId: 'd1' }), 0)], items, groups, rulesOf())!.localPriceIssue).toBe('INCOMPLETE');
+    expect(applyOptimistic(base, [op(money({ type: 'VOID_LINE', lineId: 'yok', quantity: 1 }), 0)], items, groups, rulesOf())!.localPriceIssue).toBe('INCOMPLETE');
+  });
+
+  it('gönderilmekte olan çevrimiçi işlem hesabı önceden değiştirmez', () => {
+    const base = ticketOf([tost]);
+    const seen = applyOptimistic(base, [{ opId: 'x', createdAt: T0, cmd: { type: 'TREAT', lineId: 'l1', quantity: 1, reason: 'Sebep' } }], items, groups, rulesOf())!;
+    expect(seen).toMatchObject({ total: 20_000, lines: [{ quantity: 2, treat: null }] });
+  });
+
+  it('rastgele işlemlerde kuruş farkı çıkmaz', () => {
+    let seed = 7;
+    const n = (max: number) => (seed = (seed * 48_271) % 2_147_483_647) % max;
+    const names = ['tost', 'cay', 'simit'];
+    for (let i = 0; i < 400; i++) {
+      const rows = Array.from({ length: 2 + n(3) }, (_, k): Row => ({ id: `s${k}`, item: names[n(3)], unit: 1 + n(9_999), qty: 1 + n(5), at: T0, ...(n(2) ? { options: [n(700), n(90)] } : {}) }));
+      const pick = () => `s${n(2)}`;
+      const cmds: Money[] = [money({ type: 'TREAT', lineId: 's0', quantity: 1 + n(rows[0].qty) }), money({ type: n(2) ? 'VOID_LINE' : 'WASTE_LINE', lineId: 's1', quantity: 1 + n(rows[1].qty) }),
+        money({ type: 'DISCOUNT', discountType: n(2) ? 'PERCENT' : 'AMOUNT', discountValue: 1 + n(9_000) })];
+      if (n(2)) cmds.unshift(money({ type: 'DISCOUNT', lineId: pick(), discountType: 'PERCENT', discountValue: 1 + n(9_000) }));
+      const discounted = 'discountValue' in cmds[0] ? (cmds[0] as { lineId?: string }).lineId : null;
+      // İndirimli kalem bölünmez: ekran yalnız tamamına izin verir.
+      for (const c of cmds.slice(discounted ? 1 : 0)) if ('lineId' in c && c.lineId === discounted && 'quantity' in c) c.quantity = rows.find((r) => r.id === discounted)!.qty;
+      sameMoney(rows, n(2) ? { service: { type: 'PERCENT', value: 1 + n(2_000) } } : {}, cmds);
+    }
+  });
+});
+
 // Aynı örnek veritabanlı sunucuda: apps/api/test/pos-offline-payment.e2e-spec.ts
 it('sunucuya kuyruktan giden örnek: önce 311,85 ₺, kısmi ödeme ve yeni çaydan sonra 331,65 ₺', () => {
   const kebap: Row = { id: 'l1', item: 'kebap', unit: 30_000, qty: 1, at: T0 };

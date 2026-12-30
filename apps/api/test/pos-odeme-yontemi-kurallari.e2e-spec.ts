@@ -125,4 +125,17 @@ describe('ödeme yöntemi kuralları', () => {
     expect((await k.W().get('/pos/terminal/settings').expect(200)).body.settings.payButtons).toEqual([{ name: 'Komşu nakit', steps }]);
     await save([]);
   });
+
+  it('bağlantı düğmesi kasaya iner; bilmeyen ekranın kaydı silmez, null kaldırır', async () => {
+    const save = (settings: object, status = 200) => owner().put('/pos/settings').send({ businessId: k.A.businessId, settings }).expect(status);
+    const till = async () => (await k.W().get('/pos/terminal/settings').expect(200)).body.settings.tillLinks;
+    const tillLinks = [{ name: 'Kurye takip', url: 'https://kurye.example/a?no={adisyon}' }];
+    expect((await save({ tillLinks: [{ name: 'A', url: 'javascript:alert(1)' }] }, 400)).body.code).toBe('POS_SETTINGS_INVALID');
+    await save({ tillLinks });
+    expect(await till()).toEqual(tillLinks);
+    await save({});
+    expect(await till()).toEqual(tillLinks);
+    await save({ tillLinks: null });
+    expect(await till()).toEqual([]);
+  });
 });

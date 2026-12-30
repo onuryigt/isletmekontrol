@@ -140,7 +140,7 @@ function ConsentForm({ params }: { params: ConsentParams }) {
         <Box>
           <FormControlLabel control={<Switch checked={write} onChange={(e) => setWrite(e.target.checked)} />} label={t('Taslak yazmaya izin ver')} />
           <Typography variant="caption" color="text.secondary" display="block">
-            {t('Açıksa asistan fatura, tahsilat ve vardiyayı yalnız taslak olarak yazar; cari kart önerileri sizin onayınızı bekler. Hiçbir şeyi silemez ya da kesinleştiremez.')}
+            {t('Açıksa asistan fatura, tahsilat ve vardiyayı yalnız taslak olarak yazar; cari kart, stok ve reçete önerileri sizin onayınızı bekler. Hiçbir şeyi silemez ya da kesinleştiremez.')}
           </Typography>
         </Box>
       )}

@@ -19,6 +19,8 @@ import { paymentPrintState, uncertainPrint, kitchenPlan, loadKit, receiptChange,
 import { resolvePaymentPrint, ticketCommand, type HubPrintIntent, isTmpLine, type NewOutboxEntry, type Outbox, type OutboxEntry, type OutboxRelay, tmpOwner } from '../outbox';
 import { printOnTill, tillAlive, type TillJob, type TillResult } from '../tillPrint';
 import type { OpError } from '../rebase';
+import { quoteMoney } from '../moneyAccess';
+import { isMoneyCommand, isMoneyType } from '../moneyOps';
 import { HUB_HANDOVER_CODES, HUB_READ_NEEDS_STAFF } from '../sync';
 import { changesPrice } from '../../ticketPricing';
 import { requiresOnlinePrice } from '../../automaticPricing';
@@ -75,6 +77,8 @@ export function publicHubInfo(h: NonNullable<HubAssignment['hub']>): HubInfo {
 
 export interface HubSnapshot {
   moveTable?: true;
+  /** İstemci: ana kasa kesintide indirim, ikram, iptal ve zayi alabiliyor. */
+  moneyOps?: true;
   directCard?: true;
   unsettled?: HubStatus['unsettled'];
   orderTypes?: true;
@@ -280,6 +284,7 @@ export class HubLink {
           role: this.info.role,
           ...(this.directCard && { directCard: true as const, unsettled: this.mirror.hub?.unsettled }),
           ...(client && this.mirror.hub?.moveTable === true ? { moveTable: true as const } : {}),
+          ...(client && this.mirror.hub?.moneyOps === true ? { moneyOps: true as const } : {}),
           ...(client && !this.lacksOrderTypes ? { orderTypes: true as const } : {}),
           hubName: this.info.name,
           light: client ? this.liveness.light(n) : null,
@@ -411,6 +416,7 @@ export class HubLink {
           relayLog: this.d.relayLog,
           ticket: (id) => this.view(id),
           moveTable: (tableId, entry) => this.moveTable?.(tableId, entry) ?? null,
+          money: (entry) => this.moneyRefusal(entry),
           tableTicket: (tableId) => this.tableTicket(tableId),
           queued: (opId) => !!this.d.outbox.byOp(opId),
           otherPriceChanges: (ticketId, terminalId) => this.d.outbox.forTicket(ticketId)
@@ -525,8 +531,9 @@ export class HubLink {
   }
 
   /** Ana kasanın bildiği adisyon (sunucu hali + kuyruk). */
-  view(id: string): HubTicketView | null {
-    const entries = this.d.outbox.forTicket(id);
+  view(id: string, next?: OutboxEntry): HubTicketView | null {
+    const queue = this.d.outbox.forTicket(id);
+    const entries = next ? [...queue, next] : queue;
     const open = entries.find((e) => e.kind === 'OPEN');
     const base = this.d.knownTicket(id) ?? (open ? this.d.localTicket(open) : undefined);
     if (!base) return null;
@@ -538,6 +545,21 @@ export class HubLink {
       delete view.ticket.remaining;
     }
     return view;
+  }
+
+  /** Kesintide indirim, ikram, iptal ve zayi: ana kasanın bildiği hesapla aynı tutarı veriyor mu. */
+  private moneyRefusal(e: HubEntry): string | null {
+    const queue = this.d.outbox.forTicket(e.ticketId);
+    const ticket = this.view(e.ticketId)?.ticket;
+    if (!ticket || !isMoneyCommand(e.cmd)) return 'Ana kasa bu adisyonu tanımıyor.';
+    if (ticket.net === undefined || ticket.paid === undefined) return 'Ana kasa hesap tutarını doğrulayamadı.';
+    const lineId = e.cmd.lineId && this.d.lineAlias?.(e.cmd.lineId) || e.cmd.lineId;
+    const cmd = { ...e.cmd, ...(lineId ? { lineId } : {}) } as typeof e.cmd;
+    const quote = quoteMoney(cmd, fromHubTicket(ticket), queue, e.discountRule);
+    if ('reason' in quote) return quote.reason;
+    if (quote.amount !== e.cmd.offlineAmount) return 'Tutar ana kasadakinden farklı. Adisyonu yeniden açıp tekrar deneyin.';
+    const after = this.view(e.ticketId, { ...e, cmd, terminalId: e.origin.terminalId, offline: true, seq: Number.MAX_SAFE_INTEGER, state: 'queued', attempts: 0 } as unknown as OutboxEntry);
+    return after?.ticket.net === undefined ? 'İşlemden sonraki tutar ana kasada kesin hesaplanamıyor.' : null;
   }
 
   private tableTicket(tableId: string): string | null {
@@ -558,6 +580,7 @@ export class HubLink {
     const relayed = this.d.outbox.entries().filter((e) => e.relayed);
     server.state.setStatus({
       moveTable: this.moveTable ? true : undefined,
+      moneyOps: true,
       customItems: true,
       orderTypes: true,
       ...(this.d.cloudPayment ? { cloudReservations: true as const, chargeNotice: true as const, onlineNotice: true as const, onlineHold: true as const, settlementProof: true as const } : {}),
@@ -1094,6 +1117,7 @@ export class HubLink {
       }
       // Eski ana kasaya geçildiyse bu adisyonu buluta bırak. Diğer masalar devam eder.
       if ((e.cmd?.type === 'MOVE_TABLE' && this.mirror.hub?.moveTable !== true) ||
+          (isMoneyCommand(e.cmd) && this.mirror.hub?.moneyOps !== true) ||
           (this.lacksOrderTypes && e.cmd?.type === 'SET_INFO' && e.cmd.typeName !== undefined) ||
           (this.lacksCustomItems && e.cmd?.type === 'ADD_ITEM' && e.cmd.customItem)) {
         stopped.add(e.ticketId);
@@ -1217,6 +1241,19 @@ export class HubLink {
       return commit();
     });
     if (!result.ok) throw new ApiError(409, result.message, draft.kind === 'OPEN' ? 'TABLE_OCCUPIED' : 'MOVE_REFUSED');
+    this.dirty = true;
+    return result.value;
+  }
+
+  /** Ana kasanın kendi indirimi, ikramı, iptali ve zayisi: öbür kasaların işlemleriyle aynı sırada. */
+  async localMoney<T>(draft: NewOutboxEntry, commit: () => Promise<T>): Promise<T> {
+    const server = this.server;
+    if (!server || this.role !== 'hub') throw new ApiError(409, 'Ana kasa hazır değil.');
+    const result = await server.localMoney(toHubEntry(draft), async () => {
+      if (server !== this.server || draft.terminalId !== this.d.terminalId()) throw new ApiError(409, 'Ana kasa değişti. İşlemi yeniden açın.');
+      return commit();
+    });
+    if (!result.ok) throw new ApiError(409, result.message, 'MONEY_REFUSED');
     this.dirty = true;
     return result.value;
   }
@@ -1406,6 +1443,7 @@ export function relayable(e: Pick<OutboxEntry, 'kind' | 'cmd' | 'relayed' | 'noR
   if (e.kind === 'OPEN') return true;
   if (e.cmd?.type === 'MOVE_TABLE') return e.cmd.fromTableId !== undefined;
   if (e.cmd?.type === 'PAY') return relayablePay(e.cmd as unknown as Record<string, unknown>);
+  if (e.cmd && isMoneyType(e.cmd.type)) return isMoneyCommand(e.cmd);
   return !!e.cmd && RELAYABLE_COMMANDS.has(e.cmd.type);
 }
 
