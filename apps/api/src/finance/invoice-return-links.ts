@@ -8,6 +8,7 @@ import { ReturnRemaining, ReturnSource, returnState, TakenReturn } from './invoi
 import { INVOICE_STATUS_LABEL, InvoiceStatus } from './ledger';
 import { dayOf } from './ledger-common';
 import type { InvoiceLineDto, UpdateInvoiceDto } from './ledger.dto';
+import { labelText } from '../i18n/label-text';
 
 type Header = Pick<LedgerInvoice, 'id' | 'shipping' | 'shippingVat' | 'shippingVatRate' | 'rounding' | 'grandTotal'>;
 
@@ -50,7 +51,7 @@ export const returnRef = (r: Pick<LedgerInvoice, 'id' | 'documentNo' | 'document
   documentNo: r.documentNo,
   documentDate: dayOf(r.documentDate),
   status: r.status,
-  statusLabel: INVOICE_STATUS_LABEL[r.status as InvoiceStatus],
+  statusLabel: labelText(INVOICE_STATUS_LABEL[r.status as InvoiceStatus]),
   grandTotal: r.grandTotal,
   link: r.returnSource,
 });

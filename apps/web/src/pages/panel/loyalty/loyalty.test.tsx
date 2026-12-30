@@ -1,9 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
-import { fmtMoney } from '../../../lib/format';
+import { fmtMoney, fmtMoneyWhole } from '../../../lib/format';
 import { balanceLabel, bpOf, discountPreview, earnPreview, type LoyaltyMember, type LoyaltyProgram, type LoyaltyScope, pctOfBp, pointsLabel, stampProgress } from '../../../lib/loyalty';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, signedInRoutes, staffAccess } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
@@ -343,5 +343,40 @@ describe('sadakat hareketleri ve raporu', () => {
     expect(within(table).getAllByRole('row').map((r) => within(r).getAllByRole('cell').map((c) => c.textContent))).toEqual([
       ['Zeynep10000001', '11 ziyaret', '2 damga'], ['Ali10000002', '4 ziyaret', '9 damga'], ['Mert10000003', '1 ziyaret', '1 damga'],
     ]);
+  });
+});
+
+describe('işletmenin para birimi', () => {
+  const euro: LoyaltyScope = { ...scope, businesses: [{ ...scope.businesses[0]!, programType: 'POINTS', currency: 'EUR' }] };
+  const points = program({ type: 'POINTS', minSpend: 500 });
+  const eur = (n: number) => fmtMoney(n, 'EUR');
+
+  it('avro işletmesinde üye bakiyesi, kazanım tahmini ve kutu adları avro yazar', async () => {
+    const rich = member({ balance: 3000, available: 3000, earnedTotal: 4000, redeemedTotal: 1000 });
+    renderApp(`/panel/sadakat/uyeler?uye=${MEMBER_ID}`, {
+      ...signedIn,
+      routes: routes(managerAccess(), {
+        'GET /loyalty/scope': euro, 'GET /loyalty/program': points, 'GET /loyalty/members': { total: 1, items: [rich], searchOnly: false },
+        [`GET /loyalty/members/${MEMBER_ID}`]: { ...rich, program: points, transactions: [] },
+      }),
+    });
+    const dialog = await screen.findByRole('dialog', { name: /Deniz Kaya/ });
+    const amount = await within(dialog).findByLabelText('Alışveriş tutarı (EUR)');
+    expect(dialog).toHaveTextContent(`Kullanılabilir puan: ${eur(3000)}`);
+    fireEvent.change(amount, { target: { value: '100' } });
+    expect(dialog).toHaveTextContent(eur(500));
+    expect(document.body).not.toHaveTextContent('₺');
+    expect(document.body).not.toHaveTextContent('(TL)');
+  });
+
+  it('program ayarı avro yazar; para birimi göndermeyen eski sunucuda lira kalır', async () => {
+    const open = (s: LoyaltyScope) => renderApp('/panel/sadakat/program', { ...signedIn, routes: routes(managerAccess(), { 'GET /loyalty/scope': s, 'GET /loyalty/program': points }) });
+    const first = open(euro);
+    expect(await screen.findByLabelText('En az harcama (EUR)')).toBeVisible();
+    expect(screen.getByRole('main')).toHaveTextContent(`${fmtMoneyWhole(10_000, 'EUR')} alışverişte ${eur(500)} puan.`);
+    first.unmount();
+    open({ ...euro, businesses: [{ ...euro.businesses[0]!, currency: undefined }] });
+    expect(await screen.findByLabelText('En az harcama (TL)')).toBeVisible();
+    expect(screen.getByRole('main')).toHaveTextContent(`${fmtMoneyWhole(10_000)} alışverişte ${fmtMoney(500)} puan.`);
   });
 });

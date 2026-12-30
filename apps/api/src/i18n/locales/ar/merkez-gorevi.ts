@@ -46,5 +46,18 @@ const sozluk: Record<string, string> = {
   "İtirazı yalnız itiraz eden geri alır.": "لا يمكن سحب الاعتراض إلا لمن قدّمه.",
   "İtirazı yalnız işletme ya da hesap düzeyindeki yönetici karara bağlar.": "لا يبت في الاعتراض إلا مدير على مستوى المنشأة أو الحساب.",
   "Geç onaylanan görev ödül kazandırdı: {kisi}": "مهمة تمت الموافقة عليها متأخرًا أكسبت مكافأة: {kisi}",
+  "Bu denetime şube adına yanıt verme yetkiniz yok.": "ليس لديك صلاحية الرد على هذا التدقيق باسم الفرع.",
+  "Yalnız tamamlanan ve arşivlenmemiş denetime yanıt verilir.": "لا يمكن الرد إلا على تدقيق مكتمل وغير مؤرشف.",
+  "Kendi yaptığınız denetime şube adına yanıt veremezsiniz.": "لا يمكنك الرد باسم الفرع على تدقيق أجريته بنفسك.",
+  "Şube bu sonucu imzaladı; notlar ve fotoğraflar artık değişmez.": "وقّع الفرع على هذه النتيجة؛ لم يعد بالإمكان تغيير الملاحظات والصور.",
+  "Bunu yalnız ekleyen kişi ya da şubeyi yöneten değiştirebilir.": "لا يمكن تغيير هذا إلا من أضافه أو مدير الفرع.",
+  "Bu denetimi imzalama yetkiniz yok.": "ليس لديك صلاحية التوقيع على هذا التدقيق.",
+  "Bu sonuç zaten imzalandı.": "تم التوقيع على هذه النتيجة بالفعل.",
+  "İmza okunamadı. Temizleyip yeniden çizin.": "تعذّرت قراءة التوقيع. امسحه وارسمه من جديد.",
+  "Bu not bu arada değişti. Yeni hâline bakıp yeniden deneyin.": "تغيّرت هذه الملاحظة في هذه الأثناء. راجع النسخة الجديدة وحاول مرة أخرى.",
+  "Şube denetime yanıt verdi: {sube}": "ردّ الفرع على التدقيق: {sube}",
+  "Şube denetimi imzaladı: {sube}": "وقّع الفرع على التدقيق: {sube}",
+  "Şube denetim maddesine not yazdı": "كتب الفرع ملاحظة على بند في التدقيق",
+  "Denetim sonucu imzalandı": "تم التوقيع على نتيجة التدقيق",
 };
 export default sozluk;

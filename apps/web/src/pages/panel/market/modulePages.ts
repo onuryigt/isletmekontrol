@@ -10,6 +10,7 @@ import type { MyAccess } from '../../../api/types';
 import { modelAllows } from '../../../lib/businessModel';
 import { moduleOfPermission } from '../../../lib/modules';
 import type { PermissionKey } from '../../../lib/permissions';
+import { t } from '../../../i18n';
 import { NAV_GROUPS } from '../PanelLayout';
 
 export interface ModulePage {
@@ -40,6 +41,6 @@ export function pagesOpenedBy(key: string, access: MyAccess | undefined | null):
 /** Kartta tek satır: ilk üç sayfa ve kalan sayısı. */
 export function pagesSummary(pages: ModulePage[], max = 3): string {
   if (!pages.length) return '';
-  const head = pages.slice(0, max).map((p) => p.label).join(', ');
+  const head = pages.slice(0, max).map((p) => t(p.label)).join(', ');
   return pages.length > max ? `${head} +${pages.length - max}` : head;
 }

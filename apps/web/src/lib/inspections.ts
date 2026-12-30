@@ -54,6 +54,8 @@ export interface InspectionMeta {
   canViewReports: boolean;
   /** Denetime itiraz (docs/sozlesme/denetim-itirazi.md); alan yoksa sunucu eskidir. */
   acceptsAppeals?: boolean;
+  /** Şubenin yanıtı ve imza (docs/sozlesme/denetim-yaniti.md); alan yoksa sunucu eskidir. */
+  acceptsResponses?: boolean;
   maxPhotosPerAnswer?: number;
   branches: InspectionBranch[];
   businesses: { id: string; name: string }[];
@@ -300,6 +302,9 @@ export interface InspectionAnswer {
   answeredByName: string | null;
   previousPassed: boolean | null;
   photos: { id: string; createdAt: string; mine: boolean }[];
+  /** Şubenin tamamlanan denetimdeki notu ve fotoğrafları. */
+  response?: { note: string; byName: string; updatedAt: string; canEdit: boolean } | null;
+  branchPhotos?: { id: string; createdAt: string; canRemove: boolean }[];
   task: AnswerTask | null;
 }
 
@@ -313,6 +318,17 @@ export interface SectionScore {
   failed: number;
 }
 
+export interface InspectionSignature {
+  id: string;
+  role: 'AUDITOR' | 'BRANCH';
+  name: string;
+  /** Çizgiler: [[x, y, x, y, …], …]; boşsa kişi adıyla onayladı. */
+  strokes: number[][];
+  signedAt: string;
+  scorePct: number | null;
+  passed: boolean | null;
+}
+
 export interface InspectionDetail extends InspectionRow {
   live: LiveScore;
   sections: SectionScore[];
@@ -321,6 +337,9 @@ export interface InspectionDetail extends InspectionRow {
   appeals?: InspectionAppeal[];
   canAppeal?: boolean;
   canDecideAppeal?: boolean;
+  canRespond?: boolean;
+  canSignAs?: InspectionSignature['role'] | null;
+  signatures?: InspectionSignature[];
 }
 
 export interface MyInspections {

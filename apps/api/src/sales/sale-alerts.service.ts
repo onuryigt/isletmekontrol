@@ -29,6 +29,7 @@ import { addCounts, DEVIATION_RULES, DeviationCounts, deviationOf, NO_COUNTS } f
 import { flaggedTreats, SALE_TREAT, SALE_UNPAID } from './treat-sql';
 import { t } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
+import { labelText } from '../i18n/label-text';
 
 /** İkram kuralı açık şubede her fişin kalemine bakılır; yoğun sunucuda uzun dönem 5 saniyelik varsayılan süreyi aşar. */
 const READ = { timeoutMs: 20_000 } as const;
@@ -355,7 +356,7 @@ export class SaleAlertsService {
         type: r.type,
         status: r.status,
         kind,
-        kindLabel: SUSPICIOUS_LABEL[kind],
+        kindLabel: labelText(SUSPICIOUS_LABEL[kind]),
         /** Fişin bütün türleri; `kind` ilkidir. */
         kinds,
         treatValue: num(r.treat_value),

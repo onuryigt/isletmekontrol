@@ -30,6 +30,7 @@ import {
 } from './inspection';
 import { appealState, isAuditorOf, ofThisResult, ownAudit, requireNoPending } from './inspection-appeals';
 import { branchNames, canManageBranch, canOversee, canPerform, canSee, canStartAt, dayOf, fmtDayTr, hasAny, memberNames, PERFORM, requireAny, seesResults, VIEW } from './inspection-common';
+import { requireOwnResponse, requireResponder, responseState } from './inspection-responses';
 import { InspectionPhotoStorage } from './inspection-photo-storage';
 import { AnswerDto, CompleteInspectionDto, CorrectiveTaskDto, CreateInspectionDto, InspectionListQueryDto, UpdateInspectionDto } from './inspections.dto';
 import { tmsg } from '../i18n/msg';
@@ -509,7 +510,7 @@ export class InspectionsService {
       const insp = await this.load(tx, access, id);
       const answers = await tx.inspectionAnswer.findMany({
         where: { inspectionId: id },
-        include: { photos: { select: { id: true, createdAt: true, uploadedById: true }, orderBy: { createdAt: 'asc' } }, correctiveTask: { select: { id: true, title: true, status: true, dueAt: true, completedAt: true, assigneeId: true, urgent: true } } },
+        include: { photos: { select: { id: true, createdAt: true, uploadedById: true, source: true }, orderBy: { createdAt: 'asc' } }, correctiveTask: { select: { id: true, title: true, status: true, dueAt: true, completedAt: true, assigneeId: true, urgent: true } } },
         orderBy: { sortOrder: 'asc' },
       });
       const ex = await this.extras(tx, [id]);
@@ -519,6 +520,7 @@ export class InspectionsService {
       const answererName = new Map(answerers.map((u) => [u.id, u.fullName]));
       const view = this.rowView(insp, ex(id), access, now);
       const appeals = await appealState(tx, access, insp, answers);
+      const responses = await responseState(tx, access, insp, answers.map((a) => a.answeredById));
       // Önceki denetim (aynı şube ve form): fark gösterimi için.
       const prev = await tx.inspection.findFirst({
         where: { branchId: insp.branchId, formId: insp.formId, status: 'COMPLETED', archivedAt: null, id: { not: id }, plannedDay: { lte: insp.plannedDay } },
@@ -530,12 +532,14 @@ export class InspectionsService {
       return {
         ...view,
         ...appeals,
+        ...responses.view,
         live: { earned: s.earned, possible: s.possible, pct: s.pct, answered: s.answered, total: s.total, passedCount: s.passedCount, failedCount: s.failedCount, naCount: s.naCount, criticalFailed: s.criticalFailed, wouldPass: passes(s, insp.passPct) },
         sections: s.sections,
         previous: prev ? { id: prev.id, plannedDay: dayOf(prev.plannedDay), scorePct: prev.scorePct, passed: prev.passed } : null,
         answers: answers.map((a) => {
           const sc = scoreAnswer(defOf(a), valueOf(a));
-          const gap = completionGap(defOf(a), valueOf(a), a.photos.length);
+          const auditPhotos = a.photos.filter((p) => p.source === 'AUDIT');
+          const gap = completionGap(defOf(a), valueOf(a), auditPhotos.length);
           return {
             id: a.id,
             questionId: a.questionId,
@@ -567,7 +571,9 @@ export class InspectionsService {
             answeredAt: a.answeredAt,
             answeredByName: a.answeredById ? (answererName.get(a.answeredById) ?? null) : null,
             previousPassed: a.questionId ? (prevPassed.get(a.questionId) ?? null) : null,
-            photos: a.photos.map((p) => ({ id: p.id, createdAt: p.createdAt, mine: p.uploadedById === access.userId })),
+            photos: auditPhotos.map((p) => ({ id: p.id, createdAt: p.createdAt, mine: p.uploadedById === access.userId })),
+            response: responses.byAnswer.get(a.id) ?? null,
+            branchPhotos: a.photos.filter((p) => p.source === 'BRANCH').map((p) => ({ id: p.id, createdAt: p.createdAt, canRemove: responses.mayEdit(p.uploadedById) })),
             task: a.correctiveTask
               ? { id: a.correctiveTask.id, title: a.correctiveTask.title, status: a.correctiveTask.status, dueAt: a.correctiveTask.dueAt, completedAt: a.correctiveTask.completedAt, urgent: a.correctiveTask.urgent, assigneeName: a.correctiveTask.assigneeId ? (names.get(a.correctiveTask.assigneeId) ?? null) : null }
               : null,
@@ -645,7 +651,7 @@ export class InspectionsService {
         },
       });
       const s = await this.refreshScore(tx, id);
-      const photos = await tx.inspectionPhoto.count({ where: { answerId: a.id } });
+      const photos = await tx.inspectionPhoto.count({ where: { answerId: a.id, source: 'AUDIT' } });
       const gap = completionGap(def, value, photos);
       return {
         answer: { id: a.id, ...value, earned: sc.scored ? sc.earned : null, possible: sc.scored ? sc.possible : null, passed: sc.passed, gap, gapText: gap ? GAP_TEXT[gap] : null },
@@ -654,7 +660,12 @@ export class InspectionsService {
     });
   }
 
-  async addPhoto(access: Access, id: string, answerId: string, file: UploadedPhoto | undefined, now = new Date()) {
+  addPhoto(access: Access, id: string, answerId: string, file: UploadedPhoto | undefined, now = new Date()) {
+    return this.savePhoto(access, id, answerId, file, 'AUDIT', (tx, insp) => this.ensureStarted(tx, access, insp, now), now);
+  }
+
+  /** Fotoğrafı saklar; sınırlar denetçi ve şube için ayrı sayılır. `guard` yetkiyi ve denetimin durumunu denetler. */
+  async savePhoto(access: Access, id: string, answerId: string, file: UploadedPhoto | undefined, source: 'AUDIT' | 'BRANCH', guard: (tx: Tx, insp: InspRow) => Promise<void>, now?: Date) {
     if (!file || !file.buffer?.length) throw new BadRequestException('Fotoğraf seçin.');
     if (file.size > maxPhotoBytes()) throw new BadRequestException(tmsg('Fotoğraf en fazla {mb} MB olabilir.', { mb: Math.round(maxPhotoBytes() / 1024 / 1024) }));
     const image = detectImage(file.buffer);
@@ -665,15 +676,17 @@ export class InspectionsService {
     try {
       return await this.db.run(access, async (tx) => {
         const insp = await this.load(tx, access, id, true);
-        await this.ensureStarted(tx, access, insp, now);
-        const a = await tx.inspectionAnswer.findFirst({ where: { id: answerId, inspectionId: id }, include: { _count: { select: { photos: true } } } });
+        await guard(tx, insp);
+        const a = await tx.inspectionAnswer.findFirst({ where: { id: answerId, inspectionId: id }, include: { _count: { select: { photos: { where: { source } } } } } });
         if (!a) throw new NotFoundException('Soru bulunamadı.');
         if (a._count.photos >= MAX_PHOTOS_PER_ANSWER) throw new BadRequestException(tmsg('Bir soruya en fazla {sayi} fotoğraf eklenebilir.', { sayi: MAX_PHOTOS_PER_ANSWER }));
-        if ((await tx.inspectionPhoto.count({ where: { inspectionId: id } })) >= MAX_PHOTOS_PER_INSPECTION) throw new BadRequestException(tmsg('Bir denetimde en fazla {sayi} fotoğraf olabilir.', { sayi: MAX_PHOTOS_PER_INSPECTION }));
-        await tx.inspectionPhoto.create({ data: { id: photoId, accountId: access.accountId, inspectionId: id, answerId, storageKey: key, mimeType: image.mime, sizeBytes: file.size, uploadedById: access.userId } });
+        if ((await tx.inspectionPhoto.count({ where: { inspectionId: id, source } })) >= MAX_PHOTOS_PER_INSPECTION) throw new BadRequestException(tmsg('Bir denetimde en fazla {sayi} fotoğraf olabilir.', { sayi: MAX_PHOTOS_PER_INSPECTION }));
+        // Şube fotoğrafında saat kilitten sonra alınır: eklendiği sonuçtan önce görünmesin.
+        const createdAt = now ?? new Date();
+        await tx.inspectionPhoto.create({ data: { id: photoId, accountId: access.accountId, inspectionId: id, answerId, storageKey: key, mimeType: image.mime, sizeBytes: file.size, uploadedById: access.userId, source, createdAt } });
         await this.storage.save(key, file.buffer);
         written = true;
-        return { id: photoId, answerId, createdAt: now };
+        return { id: photoId, answerId, createdAt };
       });
     } catch (e) {
       if (written) await this.storage.remove([key]);
@@ -687,9 +700,13 @@ export class InspectionsService {
       const insp = await this.load(tx, access, id, true);
       const photo = await tx.inspectionPhoto.findFirst({ where: { id: photoId, inspectionId: id } });
       if (!photo) throw new NotFoundException('Fotoğraf bulunamadı.');
-      if (!OPEN.includes(insp.status as 'PLANNED')) throw new BadRequestException('Tamamlanan ya da iptal edilen denetimin fotoğrafı kaldırılamaz.');
+      const branchPhoto = photo.source === 'BRANCH';
+      if (branchPhoto) {
+        await requireResponder(tx, access, insp);
+        requireOwnResponse(access, insp, photo.uploadedById);
+      } else if (!OPEN.includes(insp.status as 'PLANNED')) throw new BadRequestException('Tamamlanan ya da iptal edilen denetimin fotoğrafı kaldırılamaz.');
       const manager = canManageBranch(access, refOf(insp));
-      if (!manager && (photo.uploadedById !== access.userId || !canPerform(access, insp, refOf(insp)))) throw new ForbiddenException('Bu fotoğrafı yalnızca yükleyen kişi ya da yönetici kaldırabilir.');
+      if (!branchPhoto && !manager && (photo.uploadedById !== access.userId || !canPerform(access, insp, refOf(insp)))) throw new ForbiddenException('Bu fotoğrafı yalnızca yükleyen kişi ya da yönetici kaldırabilir.');
       await tx.inspectionPhoto.delete({ where: { id: photoId } });
       key = photo.storageKey;
       return { ok: true };
@@ -720,7 +737,7 @@ export class InspectionsService {
     return this.db.run(access, async (tx) => {
       const insp = await this.load(tx, access, id, true);
       await this.ensureStarted(tx, access, insp, now);
-      const answers = await tx.inspectionAnswer.findMany({ where: { inspectionId: id }, include: { _count: { select: { photos: true } } }, orderBy: { sortOrder: 'asc' } });
+      const answers = await tx.inspectionAnswer.findMany({ where: { inspectionId: id }, include: { _count: { select: { photos: { where: { source: 'AUDIT' } } } } }, orderBy: { sortOrder: 'asc' } });
       const gaps = answers
         .map((a) => ({ a, gap: completionGap(defOf(a), valueOf(a), a._count.photos) }))
         .filter((x) => x.gap)

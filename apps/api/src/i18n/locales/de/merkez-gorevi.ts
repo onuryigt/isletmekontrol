@@ -46,5 +46,18 @@ const sozluk: Record<string, string> = {
   "İtirazı yalnız itiraz eden geri alır.": "Nur die Person, die Einspruch eingelegt hat, kann ihn zurückziehen.",
   "İtirazı yalnız işletme ya da hesap düzeyindeki yönetici karara bağlar.": "Nur Führungskräfte auf Betriebs- oder Kontoebene entscheiden über Einsprüche.",
   "Geç onaylanan görev ödül kazandırdı: {kisi}": "Spät genehmigte Aufgabe brachte eine Prämie: {kisi}",
+  "Bu denetime şube adına yanıt verme yetkiniz yok.": "Sie dürfen auf dieses Audit nicht im Namen der Filiale antworten.",
+  "Yalnız tamamlanan ve arşivlenmemiş denetime yanıt verilir.": "Nur auf ein abgeschlossenes, nicht archiviertes Audit kann geantwortet werden.",
+  "Kendi yaptığınız denetime şube adına yanıt veremezsiniz.": "Auf ein selbst durchgeführtes Audit können Sie nicht im Namen der Filiale antworten.",
+  "Şube bu sonucu imzaladı; notlar ve fotoğraflar artık değişmez.": "Die Filiale hat dieses Ergebnis unterschrieben; Notizen und Fotos können nicht mehr geändert werden.",
+  "Bunu yalnız ekleyen kişi ya da şubeyi yöneten değiştirebilir.": "Nur wer dies hinzugefügt hat oder die Filialleitung kann es ändern.",
+  "Bu denetimi imzalama yetkiniz yok.": "Sie dürfen dieses Audit nicht unterschreiben.",
+  "Bu sonuç zaten imzalandı.": "Dieses Ergebnis wurde bereits unterschrieben.",
+  "İmza okunamadı. Temizleyip yeniden çizin.": "Die Unterschrift konnte nicht gelesen werden. Löschen Sie sie und zeichnen Sie neu.",
+  "Bu not bu arada değişti. Yeni hâline bakıp yeniden deneyin.": "Diese Notiz wurde inzwischen geändert. Prüfen Sie die neue Fassung und versuchen Sie es erneut.",
+  "Şube denetime yanıt verdi: {sube}": "Filiale hat auf das Audit geantwortet: {sube}",
+  "Şube denetimi imzaladı: {sube}": "Filiale hat das Audit unterschrieben: {sube}",
+  "Şube denetim maddesine not yazdı": "Filiale hat eine Notiz zu einem Auditpunkt geschrieben",
+  "Denetim sonucu imzalandı": "Auditergebnis unterschrieben",
 };
 export default sozluk;

@@ -14,6 +14,7 @@ import { average, finishedOnTime, pct, readChecklist, TARGET_LABEL, TargetKind }
 import { describeRule, RecurrenceFrequency } from './task-recurrence';
 import { roleNames } from './task-targets';
 import { branchFilter, visibility } from './workplace';
+import { labelText } from '../i18n/label-text';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const MAX_RANGE_DAYS = 366;
@@ -302,7 +303,7 @@ export class TaskReportsService {
             title: d.title,
             typeLabel: d.typeLabel,
             targetKind: d.targetKind,
-            targetKindLabel: TARGET_LABEL[d.targetKind],
+            targetKindLabel: labelText(TARGET_LABEL[d.targetKind]),
             targetLabel: d.targetLabel,
             branchName: d.branchName,
             archived: d.archived,
@@ -460,7 +461,7 @@ export class TaskReportsService {
             ? describeRule({ ...sample.recurrence, frequency: sample.recurrence.frequency as RecurrenceFrequency })
             : 'Tek seferlik',
         targetKind,
-        targetKindLabel: TARGET_LABEL[targetKind],
+        targetKindLabel: labelText(TARGET_LABEL[targetKind]),
         targetLabel:
           targetKind === 'ROLE'
             ? [...roles.values()].join(', ') || 'Rol (kaldırılmış)'

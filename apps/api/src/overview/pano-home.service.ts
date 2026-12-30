@@ -40,6 +40,7 @@ import { t } from '../i18n/dictionary';
 import { resolve, settingDiffers } from '../sales/currency';
 import { FOUND_CURRENCIES, isMixed } from './overview-currency';
 import { notifyLocalized } from '../notices/localized-notify';
+import { labelText } from '../i18n/label-text';
 
 const DEFAULT_TZ = 'Europe/Istanbul';
 const BIRTHDAY_DAYS = 30;
@@ -313,7 +314,7 @@ export class PanoHomeService {
           membershipId: r.membershipId,
           personName: r.membership.user.fullName,
           type: r.type,
-          typeLabel: LEAVE_TYPE_LABEL[r.type] ?? 'İzin',
+          typeLabel: labelText(LEAVE_TYPE_LABEL[r.type]) ?? 'İzin',
           startDate: iso(r.startDate),
           endDate: iso(r.endDate),
           startTime: r.startMinute != null && r.endMinute != null ? clockText(r.startMinute) : null,
@@ -466,7 +467,7 @@ export class PanoHomeService {
           amount: i.grandTotal,
           direction: direction(i.kind, i.isReturn),
           status: i.status as string,
-          statusLabel: INVOICE_STATUS_LABEL[i.status],
+          statusLabel: labelText(INVOICE_STATUS_LABEL[i.status]),
           branchName: i.branch.name,
           createdByName: i.createdByName,
           createdAt: i.createdAt.toISOString(),

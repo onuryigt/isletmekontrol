@@ -120,7 +120,7 @@ function Summary({ s }: { s: WeeklySummary }) {
             <Box key={p.id} sx={{ py: 0.5 }}>
               <Typography fontWeight={600}>{p.name}</Typography>
               <Typography variant="body2" color="text.secondary">
-                {[p.periodLabel, p.label, p.amount !== null ? fmtTl(p.amount) : p.points !== null ? `${p.points} puan` : null].filter(Boolean).join(' · ')}
+                {[p.periodLabel, p.label, p.amount !== null ? fmtTl(p.amount) : p.points !== null ? translate('{n} puan', { n: p.points }) : null].filter(Boolean).join(' · ')}
               </Typography>
             </Box>
           ))}

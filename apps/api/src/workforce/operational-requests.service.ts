@@ -12,6 +12,7 @@ import { isForgottenOpen } from './open-record';
 import { minutesText } from './overtime.service';
 import { CreateOperationalRequestDto, DecideOperationalRequestDto, OperationalKind, OperationalRequestQueryDto } from './phase41.dto';
 import { branchFilter, loadBranch, visibility, workplacesOf } from './workplace';
+import { labelText } from '../i18n/label-text';
 
 const MANAGE = 'ATTENDANCE_MANAGE';
 const MIN = 60_000;
@@ -121,7 +122,7 @@ export class OperationalRequestsService {
         kind: r.kind,
         kindLabel: OPERATIONAL_KIND[r.kind].label,
         status: r.status,
-        statusLabel: OPERATIONAL_STATUS_LABEL[r.status] ?? r.status,
+        statusLabel: labelText(OPERATIONAL_STATUS_LABEL[r.status]) ?? r.status,
         workDate: r.workDate.toISOString().slice(0, 10),
         minutes: r.minutes,
         grantedMinutes: r.grantedMinutes,

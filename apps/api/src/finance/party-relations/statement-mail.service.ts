@@ -20,6 +20,7 @@ import { letterPdf, letterPdfFilename } from './letter-pdf';
 import { EMAIL_RE, letterLinkScope, letterLinkToken, letterMail } from './letter-mail';
 import { PartyRelationsService } from './party-relations.service';
 import { accountLanguage } from '../../i18n/language';
+import { labelText } from '../../i18n/label-text';
 
 const TZ = 'Europe/Istanbul';
 
@@ -170,7 +171,7 @@ export class StatementMailService {
       receivable: letter.receivable,
       balance: letter.balance,
       response: letter.response as LetterResponse,
-      responseLabel: LETTER_RESPONSE_LABEL[letter.response as LetterResponse],
+      responseLabel: labelText(LETTER_RESPONSE_LABEL[letter.response as LetterResponse]),
       reportedBalance: letter.reportedBalance,
       responseNote: letter.answeredVia === 'LINK' ? letter.responseNote : null,
       respondedAt: letter.respondedAt,

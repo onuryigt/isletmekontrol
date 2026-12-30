@@ -8,6 +8,7 @@ import { SectionCard } from '../../../components/ui';
 import { saveBlob } from '../../../lib/download';
 import { financeQs } from '../../../lib/finance';
 import { fmtDateTime, fmtDay, fmtMoney, fmtNumber } from '../../../lib/format';
+import { useLoyaltyCurrency } from '../../../lib/loyaltyCurrency';
 import { pointsLabel, type ProgramType, SOURCE_LABEL, type TxSource } from '../../../lib/loyalty';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
@@ -89,6 +90,7 @@ export function PosLoyaltyRecords({ businessId, view, member, openMember, clearM
   openMember?(m: { id: string; name: string }): void;
   clearMember?(): void;
 }) {
+  const currency = useLoyaltyCurrency();
   const { api, accountId } = useSession();
   const [filters, setFilters] = useState({ q: '', cardState: '', consent: '', verified: '', status: '', kind: '', categoryId: '', missing: '', offset: 0, branchId: '', source: '' });
   const full = filterable.includes('branchId');
@@ -146,7 +148,7 @@ export function PosLoyaltyRecords({ businessId, view, member, openMember, clearM
         {!r.archivedAt && <Button onClick={() => select(r)}>{r.posWallet ? t('Düzenle') : t('Cüzdana kaydet')}</Button>}
         <Button aria-haspopup="menu" aria-label={t('{uye} kart işlemleri', { uye: r.name })} onClick={(e) => setMenu({ anchor: e.currentTarget, row: r })}>⋮</Button>
       </Stack>];
-    const amount = r.amount === null ? '—' : fmtMoney(r.amount);
+    const amount = r.amount === null ? '—' : fmtMoney(r.amount, currency);
     if (tickets) return ['#' + r.number, fmtDateTime(r.createdAt),
       <Stack spacing={0.5} alignItems="flex-start">{r.name}{r.missingPoints && <Chip size="small" color="warning" label={t('Puan yazılmadı')} title={t('Adisyonun müşterisi üye ama kapanışta kazanım yazılmadı')} />}</Stack>,
       ...(full ? [r.branchName ?? '—'] : []), r.mode ? t(labels[r.mode]) : '—', amount,
@@ -154,7 +156,7 @@ export function PosLoyaltyRecords({ businessId, view, member, openMember, clearM
         <Button onClick={() => (full ? openTicket(r.id) : select(r))}>{t('Ayrıntı')}</Button>
         {r.memberId && openMember && <Button onClick={() => openMember({ id: r.memberId!, name: r.name })} aria-label={r.name + ' hareketleri'}>{t('Hareketleri')}</Button>}
       </Stack>];
-    return [fmtDateTime(r.createdAt), r.name, full ? <Source row={r} open={openTicket} /> : t(labels[r.kind]), full ? pointsLabel(programType, r.points ?? 0) : r.points, amount, t(labels[r.status]),
+    return [fmtDateTime(r.createdAt), r.name, full ? <Source row={r} open={openTicket} /> : t(labels[r.kind]), full ? pointsLabel(programType, r.points ?? 0, currency) : r.points, amount, t(labels[r.status]),
       r.correction === 'PENDING' ? t('Düzeltme onay bekliyor') : r.correction === 'APPROVED' ? t('Düzeltildi')
         : r.status === 'SUCCESS' && r.points ? <Button onClick={() => setCorrecting(r)} aria-label={t('{uye} hareketi için düzeltme talebi', { uye: r.name })}>{t('Düzeltme talebi')}</Button> : '—'];
   };
@@ -254,8 +256,8 @@ export function PosLoyaltyRecords({ businessId, view, member, openMember, clearM
         <DialogTitle>{t('Adisyon #{no}', { no: selected.number })} · {t(labels[selected.status])}</DialogTitle>
         <DialogContent>
           <Typography>{selected.name} · {fmtDateTime(selected.createdAt)}</Typography>
-          <Typography>{t('Adisyon {tutar} · İade {iade}', { tutar: fmtMoney(selected.total), iade: fmtMoney(selected.refundedTotal) })}</Typography>
-          <Typography>{t('Sadakat indirimi {tutar} · Kapanışta kazanılan {puan}', { tutar: fmtMoney(selected.amount ?? 0), puan: selected.points ?? '—' })}</Typography>
+          <Typography>{t('Adisyon {tutar} · İade {iade}', { tutar: fmtMoney(selected.total, currency), iade: fmtMoney(selected.refundedTotal, currency) })}</Typography>
+          <Typography>{t('Sadakat indirimi {tutar} · Kapanışta kazanılan {puan}', { tutar: fmtMoney(selected.amount ?? 0, currency), puan: selected.points ?? '—' })}</Typography>
         </DialogContent>
         <DialogActions><Button onClick={() => select(null)}>{t('Kapat')}</Button></DialogActions>
       </Dialog>
@@ -278,6 +280,7 @@ function Source({ row, open }: { row: Row; open(id: string): void }) {
 
 /** Ürün bazında sadakat indirimi: hangi ürünler ödül ya da indirimle verildi. */
 function Products({ report }: { report?: ProductReport }) {
+  const currency = useLoyaltyCurrency();
   const items = report?.items ?? [];
   if (!items.length) return <Typography>{t(empty.products)}</Typography>;
   return <TableContainer>
@@ -289,10 +292,10 @@ function Products({ report }: { report?: ProductReport }) {
       <TableBody>{items.map((r) => <TableRow key={r.itemId ?? 'genel'}>
         <TableCell>{r.name}</TableCell><TableCell>{r.category ?? '—'}</TableCell>
         <TableCell align="right">{r.quantity ? fmtNumber(r.quantity) : '—'}</TableCell>
-        <TableCell align="right">{r.uses}</TableCell><TableCell align="right">{fmtMoney(r.discount)}</TableCell>
+        <TableCell align="right">{r.uses}</TableCell><TableCell align="right">{fmtMoney(r.discount, currency)}</TableCell>
       </TableRow>)}</TableBody>
       <TableFooter><TableRow>
-        <TableCell colSpan={4}>{t('Toplam')}</TableCell><TableCell align="right">{fmtMoney(report?.total ?? 0)}</TableCell>
+        <TableCell colSpan={4}>{t('Toplam')}</TableCell><TableCell align="right">{fmtMoney(report?.total ?? 0, currency)}</TableCell>
       </TableRow></TableFooter>
     </Table>
     {items.some((r) => !r.itemId) && <Alert severity="info" sx={{ mt: 1 }}>{t('"Adisyon geneli" satırı, ürüne dağıtılmadan tüm adisyona uygulanan yüzde indirimleri toplar.')}</Alert>}

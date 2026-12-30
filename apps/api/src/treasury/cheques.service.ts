@@ -29,6 +29,7 @@ import {
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { trContains } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 const CHEQUE_INCLUDE = {} satisfies Prisma.ChequeInclude;
 type ChequeRow = Prisma.ChequeGetPayload<{ include: typeof CHEQUE_INCLUDE }>;
@@ -77,9 +78,9 @@ export class ChequesService {
       branchName: n.branch.get(r.branchId) ?? '',
       direction,
       instrument: r.instrument as Instrument,
-      instrumentLabel: INSTRUMENT_LABEL[r.instrument as Instrument],
+      instrumentLabel: labelText(INSTRUMENT_LABEL[r.instrument as Instrument]),
       status,
-      statusLabel: CHEQUE_STATUS_LABEL[status],
+      statusLabel: labelText(CHEQUE_STATUS_LABEL[status]),
       partyId: r.partyId,
       partyName: n.party.get(r.partyId) ?? '',
       serialNo: r.serialNo,

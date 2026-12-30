@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import type { MyAccess } from '../../../api/types';
-import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
+import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 
 const NOTE = 'Bu satışın belgesi düzenlendi. Başka alıcı için yeni belge düzenlenemez.';
@@ -92,4 +92,33 @@ it('liste gecikse de belgesi kesilen her satış kapalı kalır; listede iptal g
   expect(await screen.findByLabelText('VKN / TCKN')).toBeVisible();
   await pick(13);
   expect(await screen.findByText(NOTE)).toBeVisible();
+});
+
+it.each([
+  ['yanıt kaybolunca', () => reply(503, { message: 'Hizmet yok' }), /Yanıt gelmedi/],
+  ['belge başka alıcıya kesilmişse', () => reply(409, { code: 'POS_DOCUMENT_BUYER', message: 'Başka alıcı' }), /başka bir alıcıya düzenlenmiş/],
+])('%s form kapanır; kontrolde belge çıkarsa kapalı kalır, çıkmazsa açılır', async (_, answer, text) => {
+  let documents: object[] = [];
+  const { api, pick, user } = await open(() => documents, { [`POST /pos/fiscal/${BRANCH_ID}/document/t1`]: answer });
+  await pick(11);
+  const send = async () => {
+    await user.type(await screen.findByLabelText('VKN / TCKN'), '0123456789');
+    await screen.findByDisplayValue('Deneme cari');
+    await user.click(screen.getByRole('button', { name: 'e-Arşiv' }));
+    expect(await screen.findByText(text)).toBeVisible();
+    expect(screen.queryByLabelText('VKN / TCKN')).toBeNull();
+  };
+  await send();
+  // Başka satışın formu açıktır; dönünce kilit sürer.
+  await pick(13);
+  expect(await screen.findByLabelText('VKN / TCKN')).toBeVisible();
+  await pick(11);
+  expect(await screen.findByText(text)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Yeniden kontrol et' }));
+  await send();
+  documents = [doc];
+  await user.click(screen.getByRole('button', { name: 'Yeniden kontrol et' }));
+  expect(await screen.findByText(NOTE)).toBeVisible();
+  expect(screen.queryByText(text)).toBeNull();
+  expect(api.calls.filter((c) => c.path.endsWith('/document/t1'))).toHaveLength(2);
 });

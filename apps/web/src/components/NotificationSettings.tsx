@@ -28,7 +28,7 @@ import { fmtDateTime } from '../lib/format';
 import { useSession } from '../lib/session';
 import { ErrorAlert } from './common';
 import { describeRange, QuietRangeFields, TimeZoneField } from './QuietHours';
-import { t } from '../i18n';
+import { currentLocale, t } from '../i18n';
 
 type Choice = Pick<NotificationCategoryPref, 'code' | 'inApp' | 'push' | 'email'>;
 type Field = 'inApp' | 'push' | 'email';
@@ -131,7 +131,7 @@ export function NotificationSettingsDialog({ onClose }: { onClose: () => void })
                             checked={c[col.field]}
                             disabled={cat.locked}
                             onChange={(e) => set(cat.code, col.field, e.target.checked)}
-                            slotProps={{ input: { 'aria-label': `${label}: ${col.label.toLocaleLowerCase('tr')}` } }}
+                            slotProps={{ input: { 'aria-label': `${label}: ${col.label.toLocaleLowerCase(currentLocale())}` } }}
                           />
                         </TableCell>
                       ))}

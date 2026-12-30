@@ -58,6 +58,7 @@ import { tmsg } from '../i18n/msg';
 import { t, translateText } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
 import { trMatch } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 type Sql = Prisma.Sql;
 const PARTIAL_TREAT_NOTE = 'Hesabın bir kısmı ödenip kalanı "Ödenmez" kapandıysa kalemin yalnız ödenmeyen kısmı ikram değerine yazılır; adede ve maliyete girmez.';
@@ -807,7 +808,7 @@ export class SalesDepthService {
         tables: tables.map((t) => ({ value: t.key, label: [t.section, t.name].filter(Boolean).join(' / '), branch: t.branch })),
         groups,
         ...(await unitOptions(tx, { ...ctx.scope, branches: ctx.allBranches, branchIds: ctx.allBranches.map((b) => b.id) })),
-        methods: METHODS.map((m) => ({ value: m, label: PAYMENT_LABEL[m] })),
+        methods: METHODS.map((m) => ({ value: m, label: labelText(PAYMENT_LABEL[m]) })),
         // d1c: seçenek raporlarının seçim grubu süzgeci (arşivdekiler sonda).
         optionGroups: (
           await tx.posOptionGroup.findMany({ where: { businessId: { in: [...new Set(ctx.scope.branches.map((b) => b.businessId))] } }, select: { id: true, name: true, archivedAt: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], take: 300 })
@@ -1192,7 +1193,7 @@ export class SalesDepthService {
       platformNet.set(k, (platformNet.get(k) ?? 0) + num(r.net));
     }
     const rest = ordered.length - shown.size;
-    return { platformNet, platforms: [...[...shown].map((label) => ({ key: keyOf(label), label: DELIVERY_CHANNEL_LABEL[label] ?? label })), ...(rest ? [{ key: 'platformOther', label: tmsg('Diğer ({sayi})', { sayi: rest }) }] : [])] };
+    return { platformNet, platforms: [...[...shown].map((label) => ({ key: keyOf(label), label: labelText(DELIVERY_CHANNEL_LABEL[label]) ?? label })), ...(rest ? [{ key: 'platformOther', label: tmsg('Diğer ({sayi})', { sayi: rest }) }] : [])] };
   }
 
   private async branches(ctx: Ctx): Promise<ReportResult> {
@@ -2761,7 +2762,8 @@ export class SalesDepthService {
     const rows = order.filter((g) => get(g)).map((g) => {
       const r = get(g)!;
       const net = num(r.net), receipts = num(r.receipts);
-      return { label: LABEL[g], receipts, guests: num(r.guests), net, share: pct(net, total), avg: average(r.gross, receipts), ...afterCommission(r) };
+      // `group`: adı çevrilse de değişmeyen anahtar; asistan paket satırlarını buradan tanır.
+      return { group: g, label: labelText(LABEL[g]), receipts, guests: num(r.guests), net, share: pct(net, total), avg: average(r.gross, receipts), ...afterCommission(r) };
     });
     const missing = [...groups.values()].reduce((a, r) => a + r.missing, 0);
     const all = afterCommission({ net: total, commission: [...groups.values()].reduce((a, r) => a + r.commission, 0), missing });

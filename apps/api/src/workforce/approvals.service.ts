@@ -7,9 +7,12 @@ import { DAY } from './dates';
 import { LeavesService } from './leaves.service';
 import { OpenShiftsService } from './open-shifts.service';
 import { OperationalRequestsService } from './operational-requests.service';
+import { t } from '../i18n/dictionary';
+import { currentLanguage } from '../i18n/language';
 import { isoDate, minutesText, OvertimeService } from './overtime.service';
 import { ApprovalTab, APPROVAL_TABS, BulkApprovalDto, DecideApprovalDto } from './phase41.dto';
 import { ShiftRequestsService } from './shift-requests.service';
+import { labelText } from '../i18n/label-text';
 
 /** Sekmeler: ad ve karar için gereken yetki. */
 export const APPROVAL_TAB: Record<ApprovalTab, { label: string; permission: string; bulkable: boolean }> = {
@@ -88,7 +91,7 @@ export class ApprovalsService {
           ...base,
           id: r.id,
           kind: r.type,
-          kindLabel: LEAVE_TYPE_LABEL[r.type] ?? 'İzin',
+          kindLabel: labelText(LEAVE_TYPE_LABEL[r.type]) ?? 'İzin',
           membershipId: r.membershipId,
           personName: r.personName,
           branchName: r.branchNames.join(', '),
@@ -117,7 +120,7 @@ export class ApprovalsService {
             ...base,
             id: r.id,
             kind: r.type,
-            kindLabel: SHIFT_REQUEST_LABEL[r.type] ?? 'Vardiya talebi',
+            kindLabel: labelText(SHIFT_REQUEST_LABEL[r.type]) ?? 'Vardiya talebi',
             membershipId: r.requesterId,
             personName: r.requesterName,
             branchName: r.targetBranchName ? `${r.branchName} ve ${r.targetBranchName}` : r.branchName,
@@ -170,7 +173,7 @@ export class ApprovalsService {
           membershipId: r.membershipId,
           personName: r.personName,
           branchName: r.branchName,
-          detail: `${minutesText(r.declaredMinutes)} (${r.sourceLabel.toLocaleLowerCase('tr')})`,
+          detail: `${minutesText(r.declaredMinutes)} (${r.sourceLabel.toLocaleLowerCase(currentLanguage())})`,
           date: r.workDate,
           minutes: r.declaredMinutes,
           note: r.note,
@@ -227,7 +230,7 @@ export class ApprovalsService {
     for (const key of APPROVAL_TABS) {
       const available = this.available(access, key);
       const items = available ? await this.load(access, key) : [];
-      tabs.push({ key, label: APPROVAL_TAB[key].label, available, count: items.filter((i) => i.canDecide).length, bulkable: APPROVAL_TAB[key].bulkable });
+      tabs.push({ key, label: t(currentLanguage(), APPROVAL_TAB[key].label), available, count: items.filter((i) => i.canDecide).length, bulkable: APPROVAL_TAB[key].bulkable });
     }
     return { total: tabs.reduce((s, t) => s + t.count, 0), tabs };
   }

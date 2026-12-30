@@ -19,6 +19,7 @@ import type { ReceiptQueryDto } from './pos-d1a.dto';
 import { PAID_STATUSES } from './payments';
 import { prepareLanguage } from '../i18n/language';
 import { TICKET_INCLUDE as INCLUDE, removedRows, ticketView, withSaleCurrency } from './tickets.service';
+import { labelText } from '../i18n/label-text';
 
 export const RECEIPT_PAGE_SIZE = 20;
 /** Tarih verilmezse son 7 gün. Bir sorguda en çok 92 gün. */
@@ -138,7 +139,7 @@ export class PosReceiptsService {
           startedByName: (e.payload as { startedByName?: string } | null)?.startedByName ?? null })),
         priceChanges: events
           .filter((e) => (PRICE_EVENT_TYPES as readonly string[]).includes(e.type))
-          .map((e) => ({ id: e.id, type: e.type, label: TERMINAL_EVENT_LABEL[e.type] ?? e.type, actorName: e.actorName, createdAt: e.createdAt, payload: eventPayloadFor(e.type, e.payload, showCost), amount: e.amount })),
+          .map((e) => ({ id: e.id, type: e.type, label: labelText(TERMINAL_EVENT_LABEL[e.type]) ?? e.type, actorName: e.actorName, createdAt: e.createdAt, payload: eventPayloadFor(e.type, e.payload, showCost), amount: e.amount })),
         can: {
           reprint: ctx.access.coversBranch('POS_REPRINT', branch),
           reopen: t.status === 'PAID' && !t.refundedTotal && ctx.access.coversBranch('POS_REOPEN', branch),

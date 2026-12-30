@@ -10,10 +10,11 @@ import { startTour } from '../../../components/shell/events';
 import { SectionCard } from '../../../components/ui';
 import { loyaltyCardInk, POS_LOYALTY_COLORS as themes } from '../../../design/tokens';
 import { parseDay } from '../../../lib/dateRange';
-import { addDays, dayKey, fmtDateTime, fmtDay, fmtMoney, fmtNumber } from '../../../lib/format';
+import { addDays, dayKey, fmtDateTime, fmtDay, fmtMoney, fmtMoneyWhole, fmtNumber } from '../../../lib/format';
 import { balanceLabel, kindText, LOYALTY_INVALIDATE, type LoyaltyProgram, type LoyaltyReport, pointsLabel, type ProgramType, useLoyaltyMembers, useLoyaltyProgram, useLoyaltyReport, useLoyaltyTransactions } from '../../../lib/loyalty';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
+import { LoyaltyCurrency, useLoyaltyCurrency } from '../../../lib/loyaltyCurrency';
 import { UnitSelects, useLoyaltyUnits } from '../loyalty/common';
 import { CONTROL_KEYS, PosLoyaltyControl, TierDistribution, unitText, useLoyaltyInsights } from './PosLoyaltyControl';
 import { PosLoyaltyRecords } from './PosLoyaltyRecords';
@@ -63,6 +64,7 @@ const empty: Rules = {
 export function PosLoyaltyProgramPage() {
   const units = useLoyaltyUnits();
   const { businessId } = units;
+  const currency = units.business?.currency;
   const { accountId, api } = useSession();
   const program = useLoyaltyProgram(businessId);
   const setup = useQuery({
@@ -72,7 +74,7 @@ export function PosLoyaltyProgramPage() {
   const [view, setView] = useState('setup');
   // u-sadakat-qr 17: adisyondan üyenin hareketlerine geçiş.
   const [member, setMember] = useState<{ id: string; name: string } | null>(null);
-  return <Stack spacing={2}>
+  return <LoyaltyCurrency.Provider value={currency}><Stack spacing={2}>
     <PageHeader title={translate('Kasada sadakat')} subtitle={translate('Ürün puanları, üyelik kartları ve kasadaki hareketler')} />
     <UnitSelects units={units} showBranch={false} />
     <Tabs data-tour="c-sadakat-kasa-bolumler" variant="scrollable" value={view} onChange={(_, v) => setView(v)} aria-label={translate('Sadakat bölümleri')}>
@@ -89,10 +91,11 @@ export function PosLoyaltyProgramPage() {
     {view === 'setup' && (units.scope.isPending || !!businessId && (program.isPending || setup.isPending)) && <Loading />}
     {view === 'setup' && businessId && program.data?.businessId === businessId && setup.data &&
       <Program key={accountId + businessId} program={program.data} data={setup.data} openControl={() => setView('control')} />}
-  </Stack>;
+  </Stack></LoyaltyCurrency.Provider>;
 }
 
 function Program({ program: p, data, openControl }: { program: LoyaltyProgram; data: Setup; openControl(): void }) {
+  const currency = useLoyaltyCurrency();
   const initial = {
     ...(data.rules ?? empty), productMode: p.type === 'POINTS' && !!data.rules?.productMode,
     businessId: p.businessId, name: p.name, cardTitle: p.cardTitle ?? '', codeFormat: p.codeFormat,
@@ -134,7 +137,7 @@ function Program({ program: p, data, openControl }: { program: LoyaltyProgram; d
   const color = preview === 2 ? f.samsungColor : themes[f.theme];
   const logo = [f.cardTitle, f.appleLogo, f.samsungLogo][preview];
   const caption = f.productMode ? translate('İlk üründen {puan} puan', { puan: example }) : f.type === 'STAMP' ? translate('Her uygun satışta bir damga')
-    : f.type === 'POINTS' ? translate('100 TL alışverişte {puan} puan', { puan: fmtMoney(f.earnRateBp) }) : translate('100 TL alışverişte {indirim} indirim', { indirim: fmtMoney(f.discountRateBp) });
+    : f.type === 'POINTS' ? translate('{tutar} alışverişte {puan} puan', { tutar: fmtMoneyWhole(10_000, currency), puan: fmtMoney(f.earnRateBp, currency) }) : translate('{tutar} alışverişte {indirim} indirim', { tutar: fmtMoneyWhole(10_000, currency), indirim: fmtMoney(f.discountRateBp, currency) });
   return <Stack spacing={2}>
     {!data.rules && <SetupEmpty canEdit={data.canEdit} start={() => go(0)} />}
     {data.rules && <Summary businessId={p.businessId} type={p.type} openControl={openControl} />}
@@ -344,20 +347,23 @@ function RecentList({ title, to, query, rows }: { title: string; to: string; que
 }
 
 function RecentMembers({ businessId, type }: { businessId: string; type: ProgramType | null }) {
+  const currency = useLoyaltyCurrency();
   const list = useLoyaltyMembers({ businessId, limit: RECENT });
   // Hiç gelmemiş üyeler listenin sonundadır; "son gelen" sayılmaz.
   const rows = (list.data?.items ?? []).filter((m) => m.lastVisitAt).slice(0, RECENT);
   return <RecentList title={translate('Son gelen üyeler')} to="/panel/sadakat/uyeler" query={list}
-    rows={rows.map((m) => ({ id: m.id, name: m.name, note: fmtDateTime(m.lastVisitAt!), value: translate('{n} ziyaret', { n: fmtNumber(m.visitCount) }), sub: type === 'POINTS' || type === 'STAMP' ? balanceLabel(type, m.balance) : undefined }))} />;
+    rows={rows.map((m) => ({ id: m.id, name: m.name, note: fmtDateTime(m.lastVisitAt!), value: translate('{n} ziyaret', { n: fmtNumber(m.visitCount) }), sub: type === 'POINTS' || type === 'STAMP' ? balanceLabel(type, m.balance, currency) : undefined }))} />;
 }
 
 function RecentMoves({ businessId, type }: { businessId: string; type: ProgramType | null }) {
+  const currency = useLoyaltyCurrency();
   const list = useLoyaltyTransactions({ businessId, limit: RECENT });
   return <RecentList title={translate('Son hareketler')} to="/panel/sadakat/hareketler" query={list}
-    rows={(list.data?.items ?? []).slice(0, RECENT).map((x) => ({ id: x.id, name: x.memberName ?? '–', note: [fmtDateTime(x.createdAt), kindText(x), x.reversed && translate('Geri alındı')].filter(Boolean).join(' · '), value: pointsLabel(type, x.points), sub: x.amount !== null ? fmtMoney(x.amount) : undefined }))} />;
+    rows={(list.data?.items ?? []).slice(0, RECENT).map((x) => ({ id: x.id, name: x.memberName ?? '–', note: [fmtDateTime(x.createdAt), kindText(x), x.reversed && translate('Geri alındı')].filter(Boolean).join(' · '), value: pointsLabel(type, x.points, currency), sub: x.amount !== null ? fmtMoney(x.amount, currency) : undefined }))} />;
 }
 
 function Products({ items, rows, change }: { items: Item[]; rows: Rule[]; change(rows: Rule[]): void }) {
+  const currency = useLoyaltyCurrency();
   const [term, search] = useState('');
   const [category, select] = useState('');
   const [points, setPoints] = useState('100');
@@ -385,7 +391,7 @@ function Products({ items, rows, change }: { items: Item[]; rows: Rule[]; change
     <Stack spacing={1} sx={{ maxHeight: 420, overflow: 'auto', py: 1 }}>
       {!shown.length && <Typography>{translate('Ürün bulunamadı.')}</Typography>}
       {shown.map((i) => <Stack key={i.id} direction="row" alignItems="center" justifyContent="space-between" gap={1}>
-        <FormControlLabel label={i.name + ' · ' + fmtMoney(i.price)} control={<Checkbox checked={selected.has(i.id)} disabled={!selected.has(i.id) && !valid}
+        <FormControlLabel label={i.name + ' · ' + fmtMoney(i.price, currency)} control={<Checkbox checked={selected.has(i.id)} disabled={!selected.has(i.id) && !valid}
           onChange={(_, yes) => yes ? add([i]) : change(rows.filter((r) => r.itemId !== i.id))} />} />
         {selected.has(i.id) && <TextField size="small" sx={{ width: 130 }} label={translate('{urun} puanı', { urun: i.name })} value={selected.get(i.id) || ''}
           onChange={(e) => change(rows.map((r) => r.itemId === i.id ? { ...r, points: Number(e.target.value.replace(/\D/g, '')) } : r))} />}

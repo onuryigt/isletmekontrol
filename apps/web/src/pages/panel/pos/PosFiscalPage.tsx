@@ -8,6 +8,7 @@ import { useAccountQuery } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { BuyerForm, DocumentList, FiscalDoc, FiscalState, Office, Post } from '../../pos/FiscalTools';
 import { BranchPicker, NoUnits, usePosBranch } from './common';
+import { ApiError } from '../../../api/client';
 import { t as translate, tx } from '../../../i18n';
 
 type Row = {id:string;name:string};
@@ -61,6 +62,8 @@ function Branch({id}:{id:string}) {
   const [notice,setNotice] = useState<{text:string;error:boolean}>();
   const [busy,setBusy] = useState(false);
   const post:Post = useCallback((part,body)=>api.post(path+'/'+part,body),[api,path]);
+  const {refetch} = q;
+  const reload = useCallback(async()=>(await refetch()).isSuccess,[refetch]);
   const save:Save = async (part,body={},method='put') => {
     setBusy(true);
     try {
@@ -89,7 +92,7 @@ function Branch({id}:{id:string}) {
       {tab===0 && <Devices d={d} save={save}/>}
       {tab===1 && <Tsm d={d} save={save}/>}
       {tab===2 && <Taxes d={d} save={save} post={post}/>}
-      {tab===3 && <Documents d={d} save={save} post={post} done={()=>void q.refetch()}/>}
+      {tab===3 && <Documents d={d} save={save} post={post} done={reload}/>}
       {tab===4 && <Settings d={d} save={save} accounting/>}
       {tab===5 && <Section title={translate('Entegrasyonsuz kapananlar')}>
         {!d.failures.some(f=>f.kind==='BYPASS') && <Typography>{translate('Eşleme kaydı yok.')}</Typography>}
@@ -294,17 +297,36 @@ export function Taxes({d,save,post}:Props & {post?:Post}) {
   </>;
 }
 
-function Documents({d,save,post,done}:Props & {post:Post;done:()=>void}) {
+function Documents({d,save,post,done}:Props & {post:Post;done:()=>Promise<boolean>}) {
   const [id,setId] = useState('');
   const [issued,setIssued] = useState<FiscalDoc[]>([]);
   const row = d.tickets.find(r=>r.id===id);
   // Yazma yanıtındaki belge tutulur; form `post` değişince alıcıyı yeniden okuduğu için kimliği sabittir.
+  // Yazma yanıtı kaybolan ya da belgesi başka alıcıya kesilmiş satış: liste belgeyi gösterene kadar form kapalıdır.
+  const [locked,setLocked] = useState<Record<string,'LOST'|'BUYER'>>({});
+  const [checking,setChecking] = useState(false);
   const send:Post = useCallback(async <T,>(part:string,body:unknown) => {
-    const res = await post<T>(part,body);
+    let res:T;
+    try { res = await post<T>(part,body); }
+    catch(e) {
+      const lost = !(e instanceof ApiError) || e.status===0 || e.status===408 || e.status>=500;
+      const buyer = e instanceof ApiError && e.code==='POS_DOCUMENT_BUYER';
+      if (part.startsWith('document/') && (lost || buyer)) {
+        setLocked(list=>({...list,[part.slice(9)]:buyer?'BUYER':'LOST'}));
+        void done();
+      }
+      throw e;
+    }
     const doc = part.startsWith('document/') ? res as unknown as FiscalDoc : undefined;
     if (doc?.id && doc.status==='OK') setIssued(list=>[doc,...list.filter(x=>x.id!==doc.id)]);
     return res;
-  },[post]);
+  },[post,done]);
+  const check = async () => {
+    setChecking(true);
+    // Belge listede çıkarsa form zaten kapalı kalır; çıkmazsa yeniden denenebilir (sunucu ikinci belgeyi kesmez).
+    if (await done()) setLocked(({[id]:_done,...rest})=>rest);
+    setChecking(false);
+  };
   // Yeni belge listeye geç yansıyabilir. İptal edilmiş belgeyi geri getirme.
   const late = issued.filter(x=>{const listed=d.documents.find(r=>r.id===x.id);return !listed || listed.status==='FAILED';});
   const documents = [...late,...d.documents.filter(r=>!late.some(x=>x.id===r.id))];
@@ -321,8 +343,10 @@ function Documents({d,save,post,done}:Props & {post:Post;done:()=>void}) {
           <Stack spacing={2}>{row.lines.map(l=><Select key={l.id} label={l.name} name={l.id} value="" values={{'':translate('Ürün kartı · %')+l.taxRateBp/100,...byName(d.groups)}}/>)}
             <Button type="submit">{translate('Paket KDV seçimini kaydet')}</Button></Stack></form>}
         {document ? <Alert severity="info">{translate('Bu satışın belgesi düzenlendi. Başka alıcı için yeni belge düzenlenemez.')}</Alert>
+          : locked[id] ? <Alert severity="warning" action={<Button color="inherit" disabled={checking} onClick={()=>void check()}>{translate('Yeniden kontrol et')}</Button>}>
+              {locked[id]==='BUYER' ? translate('Bu satışın belgesi başka bir alıcıya düzenlenmiş. Belgeleri kontrol edin.') : translate('Yanıt gelmedi; belge düzenlenmiş olabilir. Yeniden denemeden önce belgeleri kontrol edin.')}</Alert>
           : <BuyerForm key={id} id={id} open={row.status==='OPEN'} offices={d.offices} post={send}
-            done={done}/>}
+            done={()=>void done()}/>}
         {row.status==='PAID' && <Button onClick={()=>void save('transfer/'+id,{},'post')}>{translate('Muhasebeye aktar')}</Button>}
       </>}
       <Divider/>

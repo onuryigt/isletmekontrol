@@ -172,6 +172,20 @@ describe('stok durumu: şube görünümleri', () => {
     expect(within(screen.getByRole('region', { name: 'Tahmini sipariş tutarı' })).getByText(/46,25/)).toBeInTheDocument();
   });
 
+  it('kritik listede miktar depolara ayrılır; tek depoda yalnız adı yazar', async () => {
+    const base = critical();
+    const row = base.items[0]!;
+    const items = [
+      { ...row, warehouses: [{ id: 'd1', name: 'Mutfak deposu', quantity: 1000 }, { id: 'd2', name: 'Arka depo', quantity: 500 }] },
+      { ...row, branchId: 'b-tek', branchName: 'Tek depolu', warehouses: [{ id: 'd3', name: 'Ana depo', quantity: 1500 }] },
+    ];
+    renderApp('/panel/stok/durum?gorunum=kritik', { ...signedIn, routes: { ...baseRoutes(stockAccess()), 'GET /stock/levels': levels(), 'GET /stock/levels/critical': { ...base, items } } });
+    const table = await screen.findByRole('table', { name: 'Şubeler geneli kritik stok' });
+    expect(within(table).getByText(/^Mutfak deposu: 1/)).toBeInTheDocument();
+    expect(within(table).getByText(/^Arka depo: 0,5|^Arka depo: 500/)).toBeInTheDocument();
+    expect(within(table).getByText('Ana depo')).toBeInTheDocument();
+  });
+
   it('boş kritik liste için açıklayıcı boş durum gösterilir', async () => {
     renderApp('/panel/stok/durum?gorunum=kritik', {
       ...signedIn,

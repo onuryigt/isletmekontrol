@@ -17,6 +17,7 @@ import { requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 import { moduleDisabled } from '../modules/errors';
 import { TIP_RULE_LABEL } from '../pos/payment-reports.service';
+import { labelText } from '../i18n/label-text';
 
 const MANAGE = 'BONUS_MANAGE';
 const DAY_MS = 86_400_000;
@@ -196,9 +197,9 @@ export class BonusShareService {
       sourcePlanName: extra.planName ?? null,
       tipPool: s.tipPool,
       method,
-      methodLabel: METHOD_LABEL[method],
+      methodLabel: labelText(METHOD_LABEL[method]),
       hoursSource: s.hoursSource,
-      hoursSourceLabel: HOURS_SOURCE_LABEL[s.hoursSource as HoursSource],
+      hoursSourceLabel: labelText(HOURS_SOURCE_LABEL[s.hoursSource as HoursSource]),
       minMinutes: s.minMinutes,
       roleWeights: roleWeightsOf(s.roleWeights),
       roleIds: s.roleIds,
@@ -302,7 +303,7 @@ export class BonusShareService {
         poolAmount: s.poolAmount,
         tipPool: s.tipPool,
         method: s.method,
-        methodLabel: METHOD_LABEL[s.method as ShareMethod],
+        methodLabel: labelText(METHOD_LABEL[s.method as ShareMethod]),
         status: s.status,
         people: agg.get(s.id)?._count._all ?? 0,
         distributed: agg.get(s.id)?._sum.amount ?? 0,
@@ -537,7 +538,7 @@ export class BonusShareService {
         cashPayout: tips.cashPayout,
         ended: await tipsEnded(tx, scope, tips.branchIds, this.now()),
         rule,
-        ruleLabel: TIP_RULE_LABEL[rule] ?? rule,
+        ruleLabel: labelText(TIP_RULE_LABEL[rule]) ?? rule,
         days: tips.days.map(({ branchId, businessDate, amount }) => ({ branchId, businessDate, amount })),
         taken: await takenDays(tx, access, scope, tips.branchIds, q.shareId ?? null),
       };

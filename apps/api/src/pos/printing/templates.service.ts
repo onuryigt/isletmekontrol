@@ -29,6 +29,7 @@ import { documentToText, type ReceiptData } from './receipt-render';
 import { activeTemplate, kitchenFromBill, PosReceiptsService, WIFI_HIDDEN } from './receipts.service';
 import { PosPrintQueueService } from './print-queue.service';
 import { TestTemplateDto, CopyTemplateDto, CreateTemplateDto, PreviewTemplateDto, UpdateTemplateDto } from './templates.dto';
+import { labelText } from '../../i18n/label-text';
 import { tmsg } from '../../i18n/msg';
 
 const PERM = 'POS_MANAGE';
@@ -128,7 +129,7 @@ export class PosTemplatesService {
           const templates = rows.filter((r) => r.kind === kind).map((r) => viewOf(r, r.branchId ? (branches.get(r.branchId) ?? null) : null, false));
           return {
             kind,
-            label: KIND_LABEL[kind],
+            label: labelText(KIND_LABEL[kind]),
             templates,
             /** İşletme genelinde etkin şablon yoksa yerleşik varsayılan basılır. */
             builtinActive: !templates.some((t) => t.isActive && !t.branchId && !t.stationIds.length),
@@ -143,7 +144,10 @@ export class PosTemplatesService {
   }
 
   schema(kind: ReceiptKind) {
-    return templateSchema(kind);
+    // Etiketler burada çevrilir: receipt-blocks kasaya aynen kopyalanır, sunucu diline bağlanamaz.
+    const schema = templateSchema(kind);
+    const named = <T extends { label: string }>(list: T[]) => list.map((o) => ({ ...o, label: labelText(o.label) }));
+    return { ...schema, label: labelText(schema.label), common: { ...schema.common, font: named(schema.common.font), spaceAfter: named(schema.common.spaceAfter) } };
   }
 
   // ---- Oluşturma, kaydetme, kopyalama ----
@@ -365,7 +369,7 @@ function viewOf(t: Row, branchName: string | null, withBlocks = true) {
     branchId: t.branchId,
     branchName,
     kind: t.kind,
-    kindLabel: KIND_LABEL[t.kind as ReceiptKind] ?? t.kind,
+    kindLabel: labelText(KIND_LABEL[t.kind as ReceiptKind]) ?? t.kind,
     name: t.name,
     ...(withBlocks ? { blocks: safeBlocks(t.kind as ReceiptKind, t.blocks) } : {}),
     stationIds: t.stationIds,

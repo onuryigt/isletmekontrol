@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
@@ -6,6 +6,7 @@ import { CurrentAccess } from '../common/decorators';
 import { TaskPhotoUploadInterceptor } from '../workforce/task-photo-upload.interceptor';
 import { InspectionAppealsService } from './inspection-appeals.service';
 import { InspectionLibraryService } from './inspection-library.service';
+import { InspectionResponsesService } from './inspection-responses.service';
 import { InspectionReportsService } from './inspection-reports.service';
 import {
   AnswerDto,
@@ -21,11 +22,13 @@ import {
   ReasonDto,
   ReorderDto,
   ReportQueryDto,
+  ResponseNoteDto,
   SaveFormDto,
   SaveQuestionDto,
   SaveScheduleDto,
   SaveSectionDto,
   ScheduleQueryDto,
+  SignInspectionDto,
   UpdateInspectionDto,
 } from './inspections.dto';
 import { InspectionsService, UploadedPhoto } from './inspections.service';
@@ -60,6 +63,7 @@ export class InspectionsController {
     private readonly inspections: InspectionsService,
     private readonly reports: InspectionReportsService,
     private readonly appeals: InspectionAppealsService,
+    private readonly responses: InspectionResponsesService,
   ) {}
 
   @Get('meta')
@@ -315,6 +319,25 @@ export class InspectionsController {
   @HttpCode(200)
   reopen(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ReasonDto) {
     return this.inspections.reopen(access, id, dto);
+  }
+
+  /** Şube tamamlanan denetimin maddesine not yazar; boş not kaldırır. */
+  @Put(':id/answers/:answerId/response')
+  respond(@CurrentAccess() access: Access, @Id() id: string, @Id('answerId') answerId: string, @Body() dto: ResponseNoteDto) {
+    return this.responses.note(access, id, answerId, dto);
+  }
+
+  /** Şubenin maddeye fotoğrafı (`multipart/form-data`, alan adı `photo`); `DELETE :id/photos/:photoId` ile kaldırılır. */
+  @Post(':id/answers/:answerId/response/photos')
+  @UseInterceptors(TaskPhotoUploadInterceptor)
+  respondPhoto(@CurrentAccess() access: Access, @Id() id: string, @Id('answerId') answerId: string, @UploadedFile() file: UploadedPhoto | undefined) {
+    return this.responses.photo(access, id, answerId, file);
+  }
+
+  /** Şube ya da denetimi yapan sonucu imzalar. */
+  @Post(':id/signatures')
+  sign(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: SignInspectionDto) {
+    return this.responses.sign(access, id, dto);
   }
 
   /** Şube tamamlanan denetime gerekçeyle itiraz eder. */

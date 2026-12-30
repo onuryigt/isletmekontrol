@@ -13,6 +13,7 @@ import { newChecklist, readItemDefs, TARGET_LABEL, TargetKind } from './task-mod
 import { describeRule, dueAtFor, normalizeRule, occurrenceKey, occursOn, readDayTimes, RecurrenceFrequency, slotsOf } from './task-recurrence';
 import { branchPeople, BranchPerson, resolveTarget, ResolvedTarget, roleNames, targetMembers } from './task-targets';
 import { assertCoversBranch, branchFilter, branchTimeZone, loadBranch, visibility } from './workplace';
+import { labelText } from '../i18n/label-text';
 
 const INCLUDE = {
   branch: { select: { name: true, businessId: true, timezone: true, archivedAt: true, business: { select: { timezone: true, archivedAt: true } } } },
@@ -102,7 +103,7 @@ export class TaskRecurrencesService {
       assigneeId: r.assigneeId,
       assigneeName: r.assignee?.user.fullName ?? null,
       targetKind,
-      targetKindLabel: TARGET_LABEL[targetKind],
+      targetKindLabel: labelText(TARGET_LABEL[targetKind]),
       targetLabel:
         targetKind === 'PERSON'
           ? assignees.map((a) => a.fullName).join(', ') || 'Kişi (ayrılmış)'

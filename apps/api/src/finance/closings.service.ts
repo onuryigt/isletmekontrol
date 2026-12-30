@@ -69,6 +69,7 @@ import { recipientLanguages } from '../i18n/language';
 import { unfinishedDays } from '../pos/drawer/days';
 import { tmsg } from '../i18n/msg';
 import { diffTextL, longDateL, shortDateL } from './finance-i18n';
+import { labelText } from '../i18n/label-text';
 
 const CLOSERS = ['CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT'] as const;
 const SYSTEM_VIEWERS = ['FINANCE_VIEW', 'FINANCE_APPROVE'] as const;
@@ -380,7 +381,7 @@ export class ClosingsService {
       branchName: c.branch.name,
       businessDate: dayOf(c.businessDate),
       status: c.status as string,
-      statusLabel: STATUS_LABEL[c.status],
+      statusLabel: labelText(STATUS_LABEL[c.status]),
       openingFloat: c.openingFloat,
       cashAdjustment: posSnapshot(c)?.cashAdjustment ?? 0,
       denominations: denominationsOf(c.denominations),
@@ -405,7 +406,7 @@ export class ClosingsService {
         lineId: l.id,
         name: l.name,
         kind: l.kind,
-        kindLabel: LINE_KIND_LABEL[l.kind],
+        kindLabel: labelText(LINE_KIND_LABEL[l.kind]),
         archived: l.archived,
         declared: figureOf.get(l.id)!.declared,
         system: sees ? figureOf.get(l.id)!.system : null,
@@ -414,7 +415,7 @@ export class ClosingsService {
         /** Beyanın, kimse saymadığı için sistem tutarıyla doldurulan payı. */
         undeclared: undeclared.get(l.id)!,
       })),
-      system: sees && system ? { source: system.source, sourceLabel: REVENUE_SOURCE_LABEL[system.source], total: system.total, receipts: system.receipts, unallocated: system.unallocated } : null,
+      system: sees && system ? { source: system.source, sourceLabel: labelText(REVENUE_SOURCE_LABEL[system.source]), total: system.total, receipts: system.receipts, unallocated: system.unallocated } : null,
       /** Günler arası adisyon tahsilatı: fark, beyan − (sistem toplamı + `total`). */
       carriedCollections: sees ? carriedView(system?.carried) : null,
       totalDiff: sees ? f.totalDiff : null,
@@ -523,7 +524,7 @@ export class ClosingsService {
         businessDate: day,
         today,
         closing,
-        lines: d.lines.map((l) => ({ lineId: l.id, name: l.name, kind: l.kind, kindLabel: LINE_KIND_LABEL[l.kind], archived: l.archived, declared: l.declared })),
+        lines: d.lines.map((l) => ({ lineId: l.id, name: l.name, kind: l.kind, kindLabel: labelText(LINE_KIND_LABEL[l.kind]), archived: l.archived, declared: l.declared })),
         opening,
         cashExpenses: d.expenses.map((e) => ({
           id: e.id,
@@ -540,7 +541,7 @@ export class ClosingsService {
         blindCount,
         /** Paket servis (sistem, yalnız bilgi): iş günündeki kapanmış paket siparişleri kanal kanal; kasa toplamına katılmaz. */
         deliveries: p.seesSystem ? await deliveryChannels(tx, branch.id, day) : [],
-        system: p.seesSystem && d.system ? { source: d.system.source, sourceLabel: REVENUE_SOURCE_LABEL[d.system.source], total: d.system.total, receipts: d.system.receipts, unallocated: d.system.unallocated } : null,
+        system: p.seesSystem && d.system ? { source: d.system.source, sourceLabel: labelText(REVENUE_SOURCE_LABEL[d.system.source]), total: d.system.total, receipts: d.system.receipts, unallocated: d.system.unallocated } : null,
         carriedCollections: p.seesSystem ? carriedView(d.system?.carried) : null,
         /** Kasada bırakılandan farklı tutarla açılan kasalar; yalnız bilgi, farka girmez. */
         openingDifferences: p.seesSystem ? (await openingDifferences(tx, [branch.id], day, day)).get(dayKey(branch.id, day)) ?? [] : null,
@@ -946,7 +947,7 @@ export class ClosingsService {
               ...dayMoney(b, till),
               closingId: c.id,
               status: c.status as string,
-              statusLabel: STATUS_LABEL[c.status],
+              statusLabel: labelText(STATUS_LABEL[c.status]),
               countedCash: v.countedCash,
               cashDeclared: v.cashDeclared,
               otherDeclared: v.declaredTotal - v.cashDeclared,
@@ -1171,7 +1172,7 @@ export async function deliveryChannels(tx: Tx, branchId: string, day: string) {
     GROUP BY d.channel
     ORDER BY total DESC, d.channel`);
   return rows.map((r) => ({
-    channel: r.channel, label: DELIVERY_CHANNEL_LABEL[r.channel] ?? r.channel, count: Number(r.n), total: Number(r.total),
+    channel: r.channel, label: labelText(DELIVERY_CHANNEL_LABEL[r.channel]) ?? r.channel, count: Number(r.n), total: Number(r.total),
     online: Number(r.online), cash: Number(r.cash), card: Number(r.card), net: Number(r.total) - Number(r.excluded),
     // `total` içindeki teslimat ücreti ve KDV'si; ücret alınmadıysa alan yoktur.
     ...(Number(r.fee) ? { deliveryFee: Number(r.fee), deliveryFeeTax: Number(r.feeTax) } : {}),

@@ -4,7 +4,7 @@
  * bir teklif bitince önceki anlaşma kendiliğinden geri gelir.
  */
 import type { Tx } from '../db/prisma.service';
-import { convertUnitPrice, Dec, dec, UnitRef } from '../stock/stock';
+import { convertUnitPrice, Dec, dec, ImportCell, parseMoneyCell, UnitRef } from '../stock/stock';
 
 export interface SupplierPriceRow {
   id: string;
@@ -60,6 +60,25 @@ export function priceIn(row: Pick<SupplierPriceRow, 'unitId' | 'unitPrice'>, uni
   const from = units.get(row.unitId);
   const to = units.get(unitId);
   return from && to && from.family === to.family ? convertUnitPrice(row.unitPrice, from, to) : null;
+}
+
+/** Tedarikçinin fiyat listesi dosyasının sütunları (şablonla aynı sıra ve başlıklar). */
+export const PRICE_COLUMNS = [
+  { key: 'code', header: 'Stok kodu' },
+  { key: 'supplierCode', header: 'Tedarikçi ürün kodu' },
+  { key: 'barcode', header: 'Barkod' },
+  { key: 'name', header: 'Ürün adı' },
+  { key: 'unit', header: 'Birim' },
+  { key: 'unitPrice', header: 'Birim fiyat (TL, KDV hariç)' },
+  { key: 'note', header: 'Not' },
+] as const;
+
+/** Fiyat hücresi (TL) kuruşa çevrilir, kuruşun dört ondalığı korunur: "1.250" bin iki yüz elli liradır. */
+export function priceCell(v: ImportCell): Dec | null | 'invalid' {
+  const n = parseMoneyCell(v);
+  if (n === null || n === 'invalid') return n;
+  const kurus = n.mul(100).toDecimalPlaces(4);
+  return kurus.gt(0) && kurus.lte(2_147_483_647) ? kurus : 'invalid';
 }
 
 export interface ComparedOffer {

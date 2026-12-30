@@ -34,6 +34,7 @@ import { tmsg } from '../i18n/msg';
 import { assertExpenseTillOpen } from '../pos/drawer/days';
 import { t, type Lang } from '../i18n/dictionary';
 import { trContains } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 export interface UploadedDocument {
   buffer: Buffer;
@@ -105,14 +106,14 @@ export class ExpensesService {
       description: e.description,
       amount: e.amount,
       paymentMethod: e.paymentMethod,
-      paymentMethodLabel: PAYMENT_METHOD_LABEL[e.paymentMethod as PaymentMethodKey],
+      paymentMethodLabel: labelText(PAYMENT_METHOD_LABEL[e.paymentMethod as PaymentMethodKey]),
       supplierName: e.supplierName,
       supplierId: e.supplierId,
       /** Onaylı bir faturadan oluştuysa o fatura: gider elle değiştirilemez. */
       invoiceId: e.invoiceId,
       tags,
       source: e.source,
-      sourceLabel: EXPENSE_SOURCE_LABEL[e.source],
+      sourceLabel: labelText(EXPENSE_SOURCE_LABEL[e.source]),
       recurring: e.occurrence ? { occurrenceId: e.occurrence.id, costId: e.occurrence.recurringCost.id, name: e.occurrence.recurringCost.name } : null,
       createdByName: e.createdByName,
       createdAt: e.createdAt,
@@ -223,7 +224,7 @@ export class ExpensesService {
           .sort((a, b) => (single ? b.amount - a.amount : b.count - a.count) || a.name.localeCompare(b.name, 'tr'))
           .map(share),
         byMethod: byMethod
-          .map((r) => ({ method: r.paymentMethod, label: PAYMENT_METHOD_LABEL[r.paymentMethod as PaymentMethodKey], amount: r._sum.amount ?? 0, count: r._count._all }))
+          .map((r) => ({ method: r.paymentMethod, label: labelText(PAYMENT_METHOD_LABEL[r.paymentMethod as PaymentMethodKey]), amount: r._sum.amount ?? 0, count: r._count._all }))
           .sort((a, b) => (single ? b.amount - a.amount : b.count - a.count) || a.label.localeCompare(b.label, 'tr'))
           .map(share),
         revenue,

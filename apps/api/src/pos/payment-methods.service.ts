@@ -19,6 +19,7 @@ import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
 import { GIFT_PROVIDER } from './gift-cards/gift-card-db';
 import { currentRequestMeta } from '../db/request-context';
+import { labelText } from '../i18n/label-text';
 
 const PERM = 'POS_MANAGE';
 
@@ -198,7 +199,7 @@ export class PosPaymentMethodsService {
         methods: rows.map((m) => ({
           id: m.id,
           kind: m.kind,
-          kindLabel: PAYMENT_LABEL[m.kind],
+          kindLabel: labelText(PAYMENT_LABEL[m.kind]),
           system: systemMethod(m),
           name: m.name,
           sortOrder: m.sortOrder,

@@ -63,6 +63,7 @@ import { t, type Lang } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
 import { notifyLocalized } from './localized-notify';
 import { trContains } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 const MIN = 60_000;
 const HOUR = 3_600_000;
@@ -745,7 +746,7 @@ export class RemindersService {
           endsAt: s.endsAt,
           confirmed: s.confirmedAt !== null,
           status: st.status,
-          statusLabel: LATE_STATUS_LABEL[st.status],
+          statusLabel: labelText(LATE_STATUS_LABEL[st.status]),
           lateMinutes: st.lateMinutes,
           toleranceMinutes: tolerance,
           firstClockIn: rec?.clockInAt ?? null,

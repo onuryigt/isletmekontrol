@@ -17,6 +17,7 @@ import { type DayRange, parseDay, type RangePreset, rangeText } from '../../../l
 import { saveBlob } from '../../../lib/download';
 import { addDays, fmtDate, fmtMoney, fmtNumber, fmtPct, fmtSignedPct } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
+import { useLoyaltyCurrency } from '../../../lib/loyaltyCurrency';
 
 /** Eski sunucu yalnız bu alanları gönderir; geri kalanı `customRange` ile gelir. */
 interface Figures {
@@ -46,7 +47,7 @@ const SHORT = 14;
 
 const change = (cur: number, prev: number) => (cur === prev ? '±0' : prev === 0 ? translate('yeni') : fmtSignedPct(((cur - prev) / prev) * 100, 0));
 /** Eksi yazılan tutar; sıfırsa işaretsiz. */
-const minus = (kurus: number) => fmtMoney(kurus ? -kurus : 0);
+const minus = (kurus: number, currency?: string) => fmtMoney(kurus ? -kurus : 0, currency);
 const netOf = (f: Figures) => (f.inAppSales ?? 0) - (f.inAppRefunds ?? 0);
 
 interface Row extends Figures { key: string; from: string; to: string }
@@ -130,6 +131,7 @@ function ReportFile({ businessId, period, group }: { businessId: string; period:
 }
 
 function ReportBody({ r, group, full }: { r: AppReport; group: Group; full: boolean }) {
+  const currency = useLoyaltyCurrency();
   const { current: c, previous: p } = r;
   const before = translate('önceki döneme göre');
   const tiles: { label: string; value: string; delta?: string; note?: string }[] = [
@@ -139,7 +141,7 @@ function ReportBody({ r, group, full }: { r: AppReport; group: Group; full: bool
       : { label: translate('Yeni kurulum'), value: fmtNumber(c.installs), delta: change(c.installs, p.installs), note: before },
     { label: translate('Bildirim açılma'), value: c.openRate === null ? '–' : fmtPct(c.openRate * 100, 0), delta: `${fmtNumber(c.notificationsOpened)}/${fmtNumber(c.notificationsSent)}`, note: translate('açıldı / gönderildi') },
     { label: translate('Hikâye görüntülenme'), value: fmtNumber(c.storyViews), delta: change(c.storyViews, p.storyViews), note: before },
-    { label: translate('Uygulama siparişi'), value: fmtNumber(c.inAppOrders), delta: change(c.inAppOrders, p.inAppOrders), note: full ? before : fmtMoney(c.inAppOrderTotal) },
+    { label: translate('Uygulama siparişi'), value: fmtNumber(c.inAppOrders), delta: change(c.inAppOrders, p.inAppOrders), note: full ? before : fmtMoney(c.inAppOrderTotal, currency) },
     { label: translate('Teslim edilen hediye'), value: fmtNumber(c.giftsRedeemed), delta: change(c.giftsRedeemed, p.giftsRedeemed), note: before },
     { label: translate('Ortalama puan'), value: c.ratingAvg === null ? '–' : fmtNumber(c.ratingAvg, 1), note: translate('{n} değerlendirme', { n: fmtNumber(c.ratings) }) },
     { label: translate('Bildirimi açık cihaz'), value: fmtNumber(r.devices), note: translate('şu an') },
@@ -193,39 +195,42 @@ function Lines({ rows, total }: { rows: Line[]; total?: { label: string; value: 
 }
 
 function OrderSales({ c, p }: { c: Period; p: Period }) {
+  const currency = useLoyaltyCurrency();
   const net = netOf(c);
   const prev = netOf(p);
   return (
-    <SectionCard title={translate('Uygulama siparişlerinin satışı')} subtitle={translate('Satış raporundaki tutarla aynıdır. Önceki dönem: {tutar}', { tutar: fmtMoney(prev) })}>
+    <SectionCard title={translate('Uygulama siparişlerinin satışı')} subtitle={translate('Satış raporundaki tutarla aynıdır. Önceki dönem: {tutar}', { tutar: fmtMoney(prev, currency) })}>
       <Lines
         rows={[
-          { key: 'sales', label: translate('Satış'), value: fmtMoney(c.inAppSales ?? 0) },
-          { key: 'refunds', label: translate('İade'), value: minus(c.inAppRefunds ?? 0) },
+          { key: 'sales', label: translate('Satış'), value: fmtMoney(c.inAppSales ?? 0, currency) },
+          { key: 'refunds', label: translate('İade'), value: minus(c.inAppRefunds ?? 0, currency) },
         ]}
-        total={{ label: translate('Net satış'), value: fmtMoney(net) }}
+        total={{ label: translate('Net satış'), value: fmtMoney(net, currency) }}
       />
-      {!!c.openOrders && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{translate('Henüz ödenmemiş sipariş: {n} · {tutar}. Net satışa girmez.', { n: fmtNumber(c.openOrders), tutar: fmtMoney(c.openOrderTotal ?? 0) })}</Typography>}
+      {!!c.openOrders && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{translate('Henüz ödenmemiş sipariş: {n} · {tutar}. Net satışa girmez.', { n: fmtNumber(c.openOrders), tutar: fmtMoney(c.openOrderTotal ?? 0, currency) })}</Typography>}
       {!!c.cancelledOrders && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{translate('İptal ya da reddedilen sipariş: {n}. Sayıya ve tutara girmez.', { n: fmtNumber(c.cancelledOrders) })}</Typography>}
     </SectionCard>
   );
 }
 
 function AppPayments({ v }: { v: Payments }) {
+  const currency = useLoyaltyCurrency();
   return (
-    <SectionCard title={translate('Uygulamadan alınan ödemeler')} subtitle={translate('Ödeyen kişi: {kisi} · ortalama ödeme: {tutar}', { kisi: fmtNumber(v.payers), tutar: fmtMoney(v.average) })}>
+    <SectionCard title={translate('Uygulamadan alınan ödemeler')} subtitle={translate('Ödeyen kişi: {kisi} · ortalama ödeme: {tutar}', { kisi: fmtNumber(v.payers), tutar: fmtMoney(v.average, currency) })}>
       <Lines
         rows={[
-          { key: 'total', label: translate('Ödeme ({n})', { n: fmtNumber(v.count) }), value: fmtMoney(v.total) },
-          { key: 'refund', label: translate('İade ({n})', { n: fmtNumber(v.refunds) }), value: minus(v.refundTotal) },
+          { key: 'total', label: translate('Ödeme ({n})', { n: fmtNumber(v.count) }), value: fmtMoney(v.total, currency) },
+          { key: 'refund', label: translate('İade ({n})', { n: fmtNumber(v.refunds) }), value: minus(v.refundTotal, currency) },
         ]}
-        total={{ label: translate('Net tahsilat'), value: fmtMoney(v.net) }}
+        total={{ label: translate('Net tahsilat'), value: fmtMoney(v.net, currency) }}
       />
-      {v.pendingRefunds > 0 && <Alert severity="warning" sx={{ mt: 1 }}>{translate('Bankadan sonucu beklenen iade: {n} · {tutar}. Net tahsilattan henüz düşülmedi.', { n: fmtNumber(v.pendingRefunds), tutar: fmtMoney(v.pendingRefundTotal) })}</Alert>}
+      {v.pendingRefunds > 0 && <Alert severity="warning" sx={{ mt: 1 }}>{translate('Bankadan sonucu beklenen iade: {n} · {tutar}. Net tahsilattan henüz düşülmedi.', { n: fmtNumber(v.pendingRefunds), tutar: fmtMoney(v.pendingRefundTotal, currency) })}</Alert>}
     </SectionCard>
   );
 }
 
 function Breakdown({ r, group, full }: { r: AppReport; group: Group; full: boolean }) {
+  const currency = useLoyaltyCurrency();
   const [all, setAll] = useState(false);
   const rows: Row[] = (r.groups ?? r.daily.map((d) => ({ ...(d as Figures), key: d.day, from: d.day, to: d.day }))).slice().reverse();
   const shown = all ? rows : rows.slice(0, SHORT);
@@ -236,7 +241,7 @@ function Breakdown({ r, group, full }: { r: AppReport; group: Group; full: boole
     <SectionCard title={title} subtitle={full ? translate('Etkin üye her satırda ayrı sayılır; bir kişi iki satırda olabileceği için toplam, satırların toplamı değildir.') : translate('Etkin üye (çubuk), hikâye görüntülenmesi ve uygulama siparişi')}>
       <ResponsiveTable label={title} rows={shown} rowKey={(d) => d.key} card={(d) => ({
         title: rowTitle(d, group),
-        amount: full ? fmtMoney(netOf(d)) : undefined,
+        amount: full ? fmtMoney(netOf(d), currency) : undefined,
         fields: [
           { label: translate('Etkin üye'), value: fmtNumber(d.activeMembers) },
           full && { label: translate('İlk kez kullanan'), value: fmtNumber(d.newUsers ?? 0) },
@@ -260,7 +265,7 @@ function Breakdown({ r, group, full }: { r: AppReport; group: Group; full: boole
               {full && <TableCell align="right">{fmtNumber(d.newUsers ?? 0)}</TableCell>}
               <TableCell align="right">{fmtNumber(d.storyViews)}</TableCell>
               <TableCell align="right">{fmtNumber(d.inAppOrders)}</TableCell>
-              {full && <TableCell align="right">{fmtMoney(netOf(d))}</TableCell>}
+              {full && <TableCell align="right">{fmtMoney(netOf(d), currency)}</TableCell>}
             </TableRow>
           ))}</TableBody>
           {full && (
@@ -270,7 +275,7 @@ function Breakdown({ r, group, full }: { r: AppReport; group: Group; full: boole
               <TableCell align="right">{fmtNumber(c.newUsers ?? 0)}</TableCell>
               <TableCell align="right">{fmtNumber(c.storyViews)}</TableCell>
               <TableCell align="right">{fmtNumber(c.inAppOrders)}</TableCell>
-              <TableCell align="right">{fmtMoney(netOf(c))}</TableCell>
+              <TableCell align="right">{fmtMoney(netOf(c), currency)}</TableCell>
             </TableRow></TableFooter>
           )}
         </Table>

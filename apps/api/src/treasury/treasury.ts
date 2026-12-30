@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 
 import type { PermissionKey } from '../access/permissions';
 import { tmsg } from '../i18n/msg';
+import { labelText } from '../i18n/label-text';
 
 export const TREASURY_READERS = ['FINANCE_VIEW', 'FINANCE_MANAGE', 'INVOICE_APPROVE'] as const satisfies readonly PermissionKey[];
 
@@ -404,7 +405,7 @@ export const CHEQUE_FLOW: Record<ChequeDirection, Partial<Record<ChequeStatus, {
 export const initialStatus = (d: ChequeDirection): ChequeStatus => (d === 'RECEIVED' ? 'PORTFOLIO' : 'ISSUED');
 
 export function nextSteps(direction: ChequeDirection, status: ChequeStatus) {
-  return (CHEQUE_FLOW[direction][status] ?? []).map((s) => ({ ...s, label: CHEQUE_ACTION_LABEL[s.to] }));
+  return (CHEQUE_FLOW[direction][status] ?? []).map((s) => ({ ...s, label: labelText(CHEQUE_ACTION_LABEL[s.to]) }));
 }
 
 export function transitionError(direction: ChequeDirection, from: ChequeStatus, to: ChequeStatus): string | null {

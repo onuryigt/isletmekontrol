@@ -89,6 +89,7 @@ import { t, type Lang } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
 import { invoiceKindL } from './finance-i18n';
 import { escapeLike, trContains } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 /** 50. aşama: depo transferinden oluşan belge yalnızca transferden yönetilir. */
 const TRANSFER_LOCKED = tmsg('Bu belge depo transferinden oluştu; değiştirmek için transferi iptal edin.');
@@ -222,10 +223,10 @@ export class InvoicesService {
       kind,
       kindLabel: `${INVOICE_KIND_LABEL[kind]}${i.isReturn ? ' (iade)' : ''}`,
       status,
-      statusLabel: INVOICE_STATUS_LABEL[status],
+      statusLabel: labelText(INVOICE_STATUS_LABEL[status]),
       isReturn: i.isReturn,
       partyType: i.partyType as PartyType,
-      partyTypeLabel: PARTY_TYPE_LABEL[i.partyType as PartyType],
+      partyTypeLabel: labelText(PARTY_TYPE_LABEL[i.partyType as PartyType]),
       partyId: i.partyId,
       counterBranchId: i.counterBranchId,
       partyName: partyNameOf(i),
@@ -259,7 +260,7 @@ export class InvoicesService {
       allocated,
       unallocated: allocated === null ? null : Math.max(0, closingTotal({ kind, grandTotal: i.grandTotal, settlementDiscount: i.settlementDiscount }) - allocated),
       dueState: due,
-      dueStateLabel: DUE_STATE_LABEL[due],
+      dueStateLabel: labelText(DUE_STATE_LABEL[due]),
       daysLeft: dueDate && (due === 'OVERDUE' || due === 'DUE_SOON' || due === 'OPEN') ? daysBetween(today, dueDate) : null,
       lineCount: i._count.lines,
       documentCount: x.docCounts.get(i.id) ?? 0,
@@ -419,9 +420,9 @@ export class InvoicesService {
       const byKind = q.due
         ? [...new Set(items.map((i) => i.kind))].map((kind) => {
             const of = items.filter((i) => i.kind === kind);
-            return { kind, label: INVOICE_KIND_LABEL[kind], count: of.length, amount: of.reduce((a, i) => a + i.grandTotal, 0), vat: of.reduce((a, i) => a + i.vatTotal, 0) };
+            return { kind, label: labelText(INVOICE_KIND_LABEL[kind]), count: of.length, amount: of.reduce((a, i) => a + i.grandTotal, 0), vat: of.reduce((a, i) => a + i.vatTotal, 0) };
           })
-        : (await this.kindTotals(tx, where, keep)).map((k) => ({ ...k, label: INVOICE_KIND_LABEL[k.kind] }));
+        : (await this.kindTotals(tx, where, keep)).map((k) => ({ ...k, label: labelText(INVOICE_KIND_LABEL[k.kind]) }));
       return {
         today,
         items,
@@ -703,11 +704,11 @@ export class InvoicesService {
       /** Bu faturayı kapatan ödeme / tahsilatlar. */
       payments: asInvoice.map((a) => ({
         paymentId: a.paymentId,
-        kindLabel: INVOICE_KIND_LABEL[a.payment.kind as InvoiceKind],
+        kindLabel: labelText(INVOICE_KIND_LABEL[a.payment.kind as InvoiceKind]),
         documentNo: a.payment.documentNo,
         documentDate: dayOf(a.payment.documentDate),
         status: a.payment.status,
-        statusLabel: INVOICE_STATUS_LABEL[a.payment.status as InvoiceStatus],
+        statusLabel: labelText(INVOICE_STATUS_LABEL[a.payment.status as InvoiceStatus]),
         counted: a.payment.status === 'APPROVED',
         amount: a.amount,
       })),

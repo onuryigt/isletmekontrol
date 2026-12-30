@@ -46,5 +46,18 @@ const sozluk: Record<string, string> = {
   "İtirazı yalnız itiraz eden geri alır.": "Отозвать возражение может только тот, кто его подал.",
   "İtirazı yalnız işletme ya da hesap düzeyindeki yönetici karara bağlar.": "Решение по возражению принимает только руководитель уровня компании или аккаунта.",
   "Geç onaylanan görev ödül kazandırdı: {kisi}": "Поздно одобренная задача принесла награду: {kisi}",
+  "Bu denetime şube adına yanıt verme yetkiniz yok.": "У вас нет права отвечать на эту проверку от имени филиала.",
+  "Yalnız tamamlanan ve arşivlenmemiş denetime yanıt verilir.": "Ответить можно только на завершённую проверку, которая не в архиве.",
+  "Kendi yaptığınız denetime şube adına yanıt veremezsiniz.": "Нельзя отвечать от имени филиала на проверку, которую провели вы.",
+  "Şube bu sonucu imzaladı; notlar ve fotoğraflar artık değişmez.": "Филиал подписал этот результат; заметки и фото больше нельзя изменить.",
+  "Bunu yalnız ekleyen kişi ya da şubeyi yöneten değiştirebilir.": "Изменить это может только тот, кто добавил, или управляющий филиалом.",
+  "Bu denetimi imzalama yetkiniz yok.": "У вас нет права подписать эту проверку.",
+  "Bu sonuç zaten imzalandı.": "Этот результат уже подписан.",
+  "İmza okunamadı. Temizleyip yeniden çizin.": "Не удалось прочитать подпись. Очистите и нарисуйте заново.",
+  "Bu not bu arada değişti. Yeni hâline bakıp yeniden deneyin.": "Эта заметка тем временем изменилась. Посмотрите новый вариант и повторите.",
+  "Şube denetime yanıt verdi: {sube}": "Филиал ответил на проверку: {sube}",
+  "Şube denetimi imzaladı: {sube}": "Филиал подписал проверку: {sube}",
+  "Şube denetim maddesine not yazdı": "Филиал добавил заметку к пункту проверки",
+  "Denetim sonucu imzalandı": "Результат проверки подписан",
 };
 export default sozluk;

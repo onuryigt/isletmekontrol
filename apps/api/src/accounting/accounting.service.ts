@@ -50,6 +50,7 @@ import { ClosePeriodDto, JournalQueryDto, PeriodQueryDto, ReopenPeriodDto, SaveM
 import { EXPORTED_KINDS, exportState, invoiceFingerprints } from './invoice-exports';
 import { buildJournal, costCloseEntry, JOURNAL_INVOICE_LIMIT, loadMaps } from './journal';
 import { tmsg } from '../i18n/msg';
+import { labelText } from '../i18n/label-text';
 
 const READERS = ['FINANCE_VIEW'] as const;
 const dayOf = (d: Date) => d.toISOString().slice(0, 10);
@@ -636,7 +637,7 @@ export class AccountingService {
         truncated: j.truncated,
         totals,
         entryCount: j.entries.length,
-        entries: preview.map((e) => ({ ...e, sourceLabel: SOURCE_LABEL[e.source] ?? e.source, ...(e.documentId ? { exportState: stateOf.get(e.documentId)?.state ?? 'NONE', exportedAt: stateOf.get(e.documentId)?.exportedAt ?? null } : {}) })),
+        entries: preview.map((e) => ({ ...e, sourceLabel: labelText(SOURCE_LABEL[e.source]) ?? e.source, ...(e.documentId ? { exportState: stateOf.get(e.documentId)?.state ?? 'NONE', exportedAt: stateOf.get(e.documentId)?.exportedAt ?? null } : {}) })),
         /** Aralıktaki belgelerin muhasebeye geçme durumu (belge sayısı). */
         exportCounts: counts,
         /** Muhasebeye geçtikten sonra onayı kalkan, iptal edilen ya da silinen belgeler: muhasebeden de çıkarılmalı. */

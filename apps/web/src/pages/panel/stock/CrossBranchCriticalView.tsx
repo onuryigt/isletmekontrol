@@ -73,7 +73,14 @@ export function CrossBranchCriticalView({ filter, filtered }: { filter: Critical
                       {r.code}
                     </Typography>
                   </TableCell>
-                  <TableCell>{r.branchName}</TableCell>
+                  <TableCell>
+                    {r.branchName}
+                    {r.warehouses?.map((w) => (
+                      <Typography key={w.id} variant="caption" color="text.secondary" display="block">
+                        {r.warehouses!.length > 1 ? `${w.name}: ${showQty(w.quantity, r.unit, r.displayUnit)}` : w.name}
+                      </Typography>
+                    ))}
+                  </TableCell>
                   <TableCell align="right" sx={{ ...numCell, color: 'error.main', fontWeight: 500 }}>
                     {showQty(r.quantity, r.unit, r.displayUnit)}
                   </TableCell>

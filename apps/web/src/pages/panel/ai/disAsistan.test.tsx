@@ -30,7 +30,7 @@ const conn: AiConnection = {
 const list: AiConnectionList = { connectionsEnabled: true, canManage: true, maxActive: 10, maxDays: 90, items: [conn], totals: { active: 1, revoked: 0, expired: 0, archived: 0 }, recentCalls: [] };
 const match: AiWriteAction = {
   id: 'w1', source: 'MCP', connectionId: 'k-1', connectionName: 'Depo', personName: 'Ayşe', membershipId: 'm-owner', tool: 'satir_eslemesi_oner',
-  kind: 'LINE_MATCH', kindLabel: 'Fatura satırı eşlemesi', status: 'PENDING', statusLabel: 'Onay bekliyor', summary: 'Eşleme önerisi', payload: {}, before: null,
+  kind: 'LINE_MATCH', kindLabel: 'Fatura satırı eşlemesi', status: 'PENDING', statusLabel: 'Onay bekliyor', summary: 'Eşleme önerisi', target: 'Yılmaz Kafe · Kadıköy', payload: {}, before: null,
   entityId: null, path: null, error: null, decidedBy: null, decidedAt: null, undoneBy: null, undoneAt: null, createdAt: '2026-12-20T10:00:00Z',
   details: [{ field: 'lineText', label: 'Fatura satırı', value: 'UN TİP 550' }, { field: 'supplierPartyId', label: 'Tedarikçi', value: 'Bütün tedarikçiler' }],
 };
@@ -149,6 +149,7 @@ describe('dış asistan izinleri', () => {
     const log = within(await screen.findByRole('region', { name: 'Son yazma işlemleri' }));
     expect(log.getByText('UN TİP 550')).toBeVisible();
     expect(log.getByText('Bütün tedarikçiler')).toBeVisible();
+    expect(log.getByText('Yazıldığı yer: Yılmaz Kafe · Kadıköy')).toBeVisible();
     await userEvent.click(log.getByRole('combobox', { name: 'İşlem türü' }));
     await userEvent.click(await screen.findByRole('option', { name: 'Fatura satırı eşlemesi' }));
     await userEvent.click(log.getByRole('combobox', { name: 'Karar veren' }));

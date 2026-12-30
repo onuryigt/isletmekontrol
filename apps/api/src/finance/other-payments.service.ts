@@ -13,6 +13,7 @@ import { actorName, businessToday, coveredBranch, dbDate, FinBranch, mustDay, re
 import { documentsOf } from './expenses.service';
 import { CreateOtherPaymentDto, OtherPaymentQueryDto, UpdateOtherPaymentDto } from './finance.dto';
 import { t, type Lang } from '../i18n/dictionary';
+import { labelText } from '../i18n/label-text';
 
 const INCLUDE = { branch: { select: { name: true } } } satisfies Prisma.OtherPaymentInclude;
 type Row = Prisma.OtherPaymentGetPayload<{ include: typeof INCLUDE }>;
@@ -41,15 +42,15 @@ export class OtherPaymentsService {
       branchId: p.branchId,
       branchName: p.branch.name,
       direction: p.direction,
-      directionLabel: DIRECTION_LABEL[p.direction],
+      directionLabel: labelText(DIRECTION_LABEL[p.direction]),
       businessDate: dayOf(p.businessDate),
       counterparty: p.counterparty,
       description: p.description,
       paymentMethod: p.paymentMethod,
-      paymentMethodLabel: PAYMENT_METHOD_LABEL[p.paymentMethod as PaymentMethodKey],
+      paymentMethodLabel: labelText(PAYMENT_METHOD_LABEL[p.paymentMethod as PaymentMethodKey]),
       amount: p.amount,
       status: p.status,
-      statusLabel: STATUS_LABEL[p.status],
+      statusLabel: labelText(STATUS_LABEL[p.status]),
       decidedAt: p.decidedAt,
       decidedByName: p.decidedByName,
       rejectReason: p.rejectReason,

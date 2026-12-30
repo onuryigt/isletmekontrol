@@ -74,7 +74,7 @@ export function MyFilePage() {
               >
                 <strong>{t('Düzeltmeniz onay bekliyor.')}</strong>{' '}{t('Yöneticiniz onaylayınca dosyanıza işlenir.')}
                 <br />
-                {data.pendingChange.fields.map((f) => f.label).join(', ')}
+                {data.pendingChange.fields.map((f) => t(f.label)).join(', ')}
               </Alert>
             )}
             {!data.pendingChange && data.lastDecision && <LastDecision change={data.lastDecision} />}
@@ -99,7 +99,7 @@ export function MyFilePage() {
                     </Typography>
                     <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 2, rowGap: 1.5, m: 0 }}>
                       {s.fields.map((f) => (
-                        <Fact key={f.field} label={f.label}>
+                        <Fact key={f.field} label={t(f.label)}>
                           {f.sensitive ? sensitiveText(data.profile, f.field) : profileValueText(f.field, (data.profile as unknown as Record<string, string | number | null>)[f.field])}
                         </Fact>
                       ))}
@@ -156,7 +156,7 @@ function sensitiveText(profile: PersonnelProfile, field: string) {
 
 function LastDecision({ change }: { change: NonNullable<MyPersonnelFile['lastDecision']> }) {
   const approved = change.status === 'APPROVED';
-  const fields = (approved && change.appliedFields.length ? change.appliedFields : change.fields).map((f) => f.label).join(', ');
+  const fields = (approved && change.appliedFields.length ? change.appliedFields : change.fields).map((f) => t(f.label)).join(', ');
   return (
     <Alert severity={approved ? 'success' : 'warning'}>
       <strong>{approved ? t('Son düzeltmeniz onaylandı.') : t('Son düzeltmeniz reddedildi.')}</strong>

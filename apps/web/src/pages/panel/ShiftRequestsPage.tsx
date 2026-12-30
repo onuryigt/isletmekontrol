@@ -88,7 +88,7 @@ function RequestCard({
             {request.crossBranch ? ` ↔ ${request.targetBranchName}` : ''}
           </Typography>
           {left !== null && <StatusBadge status="critical" label={translate('{durationText} içinde kapanır', { durationText: durationText(left) })} />}
-          <Chip size="small" color={s.color} label={s.label} />
+          <Chip size="small" color={s.color} label={translate(s.label)} />
         </Stack>
         <Typography sx={{ mt: 0.5 }}>{requestSummary(request, 'MANAGER')}</Typography>
         {openPerson && (

@@ -1,3 +1,4 @@
+import { moduleText } from './module-text';
 import { lockPosPolicy } from './pos-operation-lock';
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { ArrayMaxSize, ArrayUnique, IsArray, IsIn, IsInt, Max, Min } from 'class-validator';
@@ -54,8 +55,8 @@ async function load(tx:Tx,accountId:string,id:string){
   const {revision,blocked}=await saved(tx,accountId,id);
   const free=await loadFreeRights(tx,accountId);
   const denied=expandBlocked([...blocked,...(free?.blockedIn(id)??[]),...MODULE_KEYS.filter(k=>!active.includes(k))]);
-  const modules=MODULES.map(({key,label,requires})=>({key,label,requires,accountEnabled:active.includes(key),
-    enabled:!denied.includes(key),blocked:blocked.includes(key)}));
+  const modules=MODULES.map((m)=>({key:m.key,label:moduleText(m).label,requires:m.requires,accountEnabled:active.includes(m.key),
+    enabled:!denied.includes(m.key),blocked:blocked.includes(m.key)}));
   return {branchId:id,businessId:branch.businessId,revision,modules};
 }
 export async function branchPolicy(tx:Tx,access:Access,id:string,body?:SetBranchPolicy){
