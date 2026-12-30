@@ -184,7 +184,9 @@ export class PosProfilesService {
       if (dto.changes) settings = this.withChanges(readLayer(before?.settings), dto.changes);
       const offlineBefore = readOffline(before?.offline);
       const offline = dto.offline === undefined ? undefined : { ...offlineBefore, ...stripUndefined({ ...dto.offline }) };
-      if (settings?.payButtons?.length) await this.assertPayButtons(tx, dto.businessId, settings.payButtons);
+      // Dokunulmayan düğmeler yeniden denetlenmez: sonradan arşivlenen indirim başka ayarın kaydını durdurmaz.
+      const buttonsSent = dto.changes ? 'payButtons' in dto.changes : true;
+      if (buttonsSent && settings?.payButtons?.length) await this.assertPayButtons(tx, dto.businessId, settings.payButtons);
       // Bahşiş, yükleme tutarı ya da ödeme ve bağlantı düğmelerini bilmeyen ekran tam listeyi onlarsız yollar: kayıtlı tercih silinmez, null kaldırır.
       if (settings && dto.settings) {
         const saved = readLayer(before?.settings);
