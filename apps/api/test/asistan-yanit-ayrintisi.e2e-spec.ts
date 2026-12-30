@@ -77,7 +77,7 @@ describe('asistan yanıtının ayrıntısı', () => {
   it('model listesi desteklenen derinlikleri verir; seçilen derinlik sohbette saklanır', async () => {
     const models = (await api().get('/ai').expect(200)).body.models;
     expect(models.map((m: any) => [m.key, m.thinkingLevels])).toEqual([
-      ['claude-opus-5-5', ['low', 'medium', 'high']],
+      ['claude-opus-5-5', ['low', 'medium', 'high', 'xhigh', 'max']],
       ['claude-3-5-haiku-latest', []],
     ]);
     const { conversation } = await ask({ text: 'Derin düşün', effort: 'high' });

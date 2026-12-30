@@ -135,6 +135,28 @@ describe('Asistana dosyayla soru', () => {
     expect(api.find('POST', '/ai/runs')[1].body).toMatchObject({ text: 'Özetle kısaca', editedFrom: 'q1', attachment: { name: 'not.txt', text: 'Kira 500 TL' } });
   });
 
+  it('derinlik seçenekleri modelden gelir; yöneticinin seçtiği düzeyle başlar, modelde olmayan düzey en yakınına iner', async () => {
+    const m = overview.models[0]!;
+    const { api, panel } = await open({}, {
+      autoModel: 'm-2',
+      models: [m, { ...m, key: 'm-2', label: 'İkinci', efforts: ['off', 'low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'off' }],
+    });
+    const group = within(panel.getByRole('group', { name: 'Yanıt ayrıntısı' }));
+    const names = () => group.getAllByRole('button').map((b) => b.textContent);
+    expect(names()).toEqual(['Düşünmeden', 'Kısa', 'Dengeli', 'Ayrıntılı', 'Derin', 'En derin']);
+    expect(group.getByRole('button', { name: 'Düşünmeden' })).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(group.getByRole('button', { name: 'En derin' }));
+    expect(panel.getByText('Yanıt birkaç dakika sürebilir. Ücreti sağlayıcınız alır.')).toBeVisible();
+    await userEvent.click(panel.getByRole('combobox', { name: 'Model' }));
+    await userEvent.click(await screen.findByRole('option', { name: /Birinci/ }));
+    expect(names()).toEqual(['Kısa', 'Dengeli', 'Ayrıntılı']);
+    expect(group.getByRole('button', { name: 'Ayrıntılı' })).toHaveAttribute('aria-pressed', 'true');
+    attach(panel, photo);
+    await type(panel, 'Toplam ne?');
+    await panel.findByText('Bu soru en çok 73 kredi harcar.');
+    expect(api.find('POST', '/ai/runs/file/quote')[0]!.body).toMatchObject({ model: 'm-1', effort: 'high' });
+  });
+
   it('soru ya da yanıt ayrıntısı değişince eski tutar düşer', async () => {
     const { api, panel } = await open();
     attach(panel, photo);

@@ -207,7 +207,7 @@ function ProviderCard({ p, anyActive }: { p: OwnKeyProvider; anyActive: boolean 
               />
               {p.taskEfforts && (
                 <TextField select size="small" fullWidth sx={{ maxWidth: { sm: 180 } }} label={translate('Düşünme derinliği')} value={efforts[t] ?? ''} onChange={(e) => setEfforts((prev) => ({ ...prev, [t]: (e.target.value || undefined) as AiEffort | undefined }))}
-                  slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': translate('{is} düşünme derinliği', { is: translate(OWN_KEY_TASK_LABEL[t]) }) } }, inputLabel: { shrink: true } }}>
+                  slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-labelledby': undefined, 'aria-label': translate('{is} düşünme derinliği', { is: translate(OWN_KEY_TASK_LABEL[t]) }) } }, inputLabel: { shrink: true } }}>
                   <MenuItem value="">{translate('Varsayılan')}</MenuItem>
                   {EFFORTS.map((e) => <MenuItem key={e} value={e}>{translate(EFFORT_LABEL[e])}</MenuItem>)}
                 </TextField>

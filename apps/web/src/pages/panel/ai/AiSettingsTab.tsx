@@ -104,7 +104,7 @@ function ModelOrderDialog({ task, models, order, rows: saved, onClose, onSave, b
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ flexBasis: '100%', pr: 1.5, pt: 0.5, pb: 1.5 }}>
                     <TextField size="small" fullWidth label={translate('Satır adı (isteğe bağlı)')} value={rows[k]?.name ?? ''} disabled={busy} onChange={(e) => setRow(k, { name: e.target.value })} slotProps={{ htmlInput: { maxLength: 60, 'aria-label': translate('{model} satır adı', { model: m.label }) } }} />
                     <TextField select size="small" fullWidth label={translate('Düşünme derinliği')} value={rows[k]?.effort ?? ''} disabled={busy} onChange={(e) => setRow(k, { effort: (e.target.value || undefined) as AiEffort | undefined })}
-                      slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': translate('{model} düşünme derinliği', { model: m.label }) } }, inputLabel: { shrink: true } }}>
+                      slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-labelledby': undefined, 'aria-label': translate('{model} düşünme derinliği', { model: m.label }) } }, inputLabel: { shrink: true } }}>
                       <MenuItem value="">{translate('Varsayılan')}</MenuItem>
                       {effortsOf(m).map((e) => <MenuItem key={e} value={e}>{translate(EFFORT_LABEL[e])}</MenuItem>)}
                     </TextField>
