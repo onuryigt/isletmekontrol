@@ -152,6 +152,16 @@ describe('abonelik ekranı', () => {
     expect(await screen.findByText(/28\.440,00/)).toBeInTheDocument();
   });
 
+  it('kayıtlı fatura bilgisindeki eksik alanlar adıyla sayılır; tam bilgide uyarı yoktur', async () => {
+    const routes = (p: BillingProfile) => ({ ...signedInRoutes(ownerAccess()), 'GET /billing': trialOverview({ profile: p }), 'GET /billing/quote': quoteRoute });
+    const first = renderApp('/panel/abonelik', { ...signedIn, routes: routes({ ...profile, partyType: 'CORPORATE', taxId: '1234567890', taxOffice: null, city: '' }) });
+    expect(await screen.findByText('Eksik ya da hatalı fatura bilgisi: Vergi dairesi, İl. Tamamlayıp kaydedin.')).toBeInTheDocument();
+    first.unmount();
+    renderApp('/panel/abonelik', { ...signedIn, routes: routes({ ...profile, partyType: 'CORPORATE', taxId: '1234567890', taxOffice: 'Kadıköy' }) });
+    await screen.findByRole('heading', { name: 'Fatura bilgileri' });
+    expect(screen.queryByText(/Eksik ya da hatalı fatura bilgisi/)).not.toBeInTheDocument();
+  });
+
   it('denemedeki sahip fatura bilgisini kaydedip test ödemesiyle abone olur', async () => {
     let saved: BillingProfile | null = null;
     const { api } = renderApp('/panel/abonelik', {

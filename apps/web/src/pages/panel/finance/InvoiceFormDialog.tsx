@@ -33,7 +33,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { recordedCurrency } from '../../../lib/format';
 import { UserError } from '../../../lib/userError';
@@ -75,6 +75,11 @@ import { type LedgerBranch, NUM, PartySelect, TagPicker } from './ledgerCommon';
 import { type Cari2Fields, discountOf, rateFromDiscount, splitError, updateSplit } from './settlementDiscount';
 import { t as translate } from '../../../i18n';
 import { paymentChoice } from './paymentChoice';
+
+const PartyDialog = lazy(() => import('./PartiesPage').then((m) => ({ default: m.PartyDialog })));
+const ProductDialog = lazy(() => import('../stock/ProductsPage').then((m) => ({ default: m.ProductDialog })));
+
+const supplierNote = (s: { name: string; taxId: string }) => translate('{ad} için tedarikçi kartı bulunamadı; tedarikçiyi seçin.', { ad: s.taxId ? `${s.name} (VKN ${s.taxId})` : s.name });
 
 interface LineDraft {
   key: number;
@@ -281,6 +286,11 @@ export function InvoiceFormDialog(props: {
   /** XML'den doldurulduysa kayıttan sonra bağlanacak gelen e-Fatura. */
   const [incomingId, setIncomingId] = useState<string | null>(null);
   const [importInfo, setImportInfo] = useState<{ severity: 'success' | 'warning' | 'info'; text: string; warnings: string[]; uncertainFields?: string[] } | null>(null);
+  /** Belgedeki tedarikçinin kartı yoksa okunan ad ve vergi numarası; kart buradan açılır. */
+  const [readSupplier, setReadSupplier] = useState<{ name: string; taxId: string } | null>(null);
+  const [addingParty, setAddingParty] = useState(false);
+  /** Stok kartı açılacak kalemin anahtarı. */
+  const [addingCard, setAddingCard] = useState<number | null>(null);
   const [importError, setImportError] = useState<unknown>(null);
   const [importing, setImporting] = useState(false);
   const [matching, setMatching] = useState(false);
@@ -430,7 +440,8 @@ export function InvoiceFormDialog(props: {
       stockWarehouseId: warehouse,
     });
     const notes = [...draft.warnings];
-    if (!party && draft.supplierName) notes.push(translate('{ad} için tedarikçi kartı bulunamadı; tedarikçiyi seçin.', { ad: draft.supplierTaxId ? `${draft.supplierName} (VKN ${draft.supplierTaxId})` : draft.supplierName }));
+    setReadSupplier(!party && draft.supplierName ? { name: draft.supplierName, taxId: draft.supplierTaxId ?? '' } : null);
+    if (!party && draft.supplierName) notes.push(supplierNote({ name: draft.supplierName, taxId: draft.supplierTaxId ?? '' }));
     setImportInfo({
       uncertainFields: draft.uncertainFields,
       severity: notes.length ? 'warning' : 'success',
@@ -1002,6 +1013,11 @@ export function InvoiceFormDialog(props: {
               ))}
             </Alert>
           )}
+          {readSupplier && !d.partyId && d.partyType === 'SUPPLIER' && businessId && (
+            <Button variant="outlined" sx={{ mt: 1, minHeight: 44 }} onClick={() => setAddingParty(true)}>
+              {translate('{ad} için tedarikçi kartı aç', { ad: readSupplier.name })}
+            </Button>
+          )}
           {incomingId && (
             <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.5 }}>
               {translate('Kaydedince gelen e-Fatura bu faturaya bağlanır ve aktarılmış sayılır.')}
@@ -1232,6 +1248,11 @@ export function InvoiceFormDialog(props: {
                       <Typography variant="caption" color="text.secondary" sx={{ flex: 2 }}>
                         {translate('Boş bırakılırsa bu kalem stoğa işlenmez.')}
                       </Typography>
+                      {!l.stockProductId && l.productName.trim() && can(access, 'STOCK_MANAGE') && (
+                        <Button size="small" onClick={() => setAddingCard(l.key)} aria-label={translate('{ad} için stok kartı aç', { ad: l.productName.trim() })} sx={{ minHeight: 44 }}>
+                          {translate('Stok kartı aç')}
+                        </Button>
+                      )}
                     </Stack>
                   )}
                   {l.open && (
@@ -1397,6 +1418,26 @@ export function InvoiceFormDialog(props: {
     />
   );
 
+  const cardLine = d.lines.find((l) => l.key === addingCard);
+  const quickAdd = businessId && (
+    <Suspense fallback={null}>
+      {addingParty && readSupplier && (
+        <PartyDialog party={null} role="SUPPLIER" businessId={businessId} initial={readSupplier} onClose={() => setAddingParty(false)} onSaved={(p) => { pickParty(p); setImportInfo((x) => x && { ...x, warnings: x.warnings.filter((w) => w !== supplierNote(readSupplier)) }); }} />
+      )}
+      {cardLine && (
+        <ProductDialog
+          product={null}
+          businessId={businessId}
+          initialName={cardLine.productName.trim()}
+          onClose={(p) => {
+            if (p) setLine(cardLine.key, { stockProductId: p.id, stockUnitId: p.displayUnit?.id ?? p.unit.id });
+            setAddingCard(null);
+          }}
+        />
+      )}
+    </Suspense>
+  );
+
   if (save.dialog) return save.dialog;
   if (page) {
     return (
@@ -1412,6 +1453,7 @@ export function InvoiceFormDialog(props: {
           </Stack>
         </Card>
         {leaveConfirm}
+        {quickAdd}
       </>
     );
   }
@@ -1424,6 +1466,7 @@ export function InvoiceFormDialog(props: {
         <DialogActions>{actions}</DialogActions>
       </Dialog>
       {leaveConfirm}
+        {quickAdd}
     </>
   );
 }

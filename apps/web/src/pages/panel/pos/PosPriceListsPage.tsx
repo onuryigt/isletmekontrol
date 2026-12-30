@@ -13,6 +13,7 @@ import {
 import { type FormEvent, useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
+import { ApiError } from '../../../api/client';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard } from '../../../components/ui';
 import { signedKurusOf, tlInput } from '../../../lib/finance';
@@ -136,10 +137,12 @@ function PriceListPage({ id }: { id: string }) {
   const back = <Button component={RouterLink} to={PRICE_LISTS_PATH} startIcon={<ArrowBackIcon />} sx={{ mb: 1, minHeight: 44 }}>{t('Fiyat listeleri')}</Button>;
   if (q.isPending || (q.data && menu.isPending)) return <Loading />;
   if (!q.data || !menu.data) return <>{back}<ErrorAlert error={q.error ?? menu.error} /></>;
-  return <>{back}<PriceListEditor list={q.data} menu={menu.data} /></>;
+  return <>{back}<PriceListEditor list={q.data} menu={menu.data} reload={() => void q.refetch()} /></>;
 }
 
-function PriceListEditor({ list, menu }: { list: PriceListDetail; menu: MenuAdmin }) {
+const staleOf = (e: unknown) => (e instanceof ApiError && e.code === 'POS_PRICE_LIST_STALE' ? ((e.details as { prices?: { target: string; price: number | null }[] } | undefined)?.prices ?? []) : null);
+
+function PriceListEditor({ list, menu, reload }: { list: PriceListDetail; menu: MenuAdmin; reload(): void }) {
   const [tab, setTab] = useState<'item' | 'option'>('item');
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
@@ -147,6 +150,10 @@ function PriceListEditor({ list, menu }: { list: PriceListDetail; menu: MenuAdmi
   const [limit, setLimit] = useState(PAGE);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [problems, setProblems] = useState<Record<string, string>>({});
+  /** Yazmaya başlarken görülen fiyat; arkada yenilenen liste bunu değiştirmez. */
+  const [seen, setSeen] = useState<Record<string, number | null>>({});
+  /** Kayıt sırasında başkasının değiştirdiği anlaşılan fiyatlar. */
+  const [moved, setMoved] = useState<Record<string, number | null>>({});
   const [dialog, setDialog] = useState<'name' | 'fill' | 'links' | null>(null);
   const groups = usePosOptionGroups(list.businessId, tab === 'option' || Object.keys(draft).some((k) => k.startsWith('option:')));
   const saved = useMemo(() => new Map(list.prices.map((p) => [p.target, p.price])), [list]);
@@ -160,31 +167,49 @@ function PriceListEditor({ list, menu }: { list: PriceListDetail; menu: MenuAdmi
   );
   const changed = Object.keys(draft);
   const guard = useLeaveGuard(changed.length > 0);
-  const save = useAccountMutation((api, prices: { target: string; price: number | null }[]) => api.put(`/pos-admin/price-lists/${list.id}/prices`, { prices }), PRICE_LISTS_INVALIDATE);
+  const save = useAccountMutation((api, prices: { target: string; price: number | null; was?: number | null }[]) => api.put(`/pos-admin/price-lists/${list.id}/prices`, { prices }), PRICE_LISTS_INVALIDATE);
   const key = searchKey(query);
   const rows = (tab === 'item' ? items.filter((r) => !category || r.categoryId === category) : options).filter((r) => (!key || searchKey(r.name).includes(key)) && (!onlyListed || saved.has(r.target) || r.target in draft));
   const text = (r: PriceTarget) => draft[r.target] ?? tlInput(saved.get(r.target));
   const edit = (r: PriceTarget, v: string) => {
     save.reset();
     setProblems(({ [r.target]: _, ...rest }) => rest);
+    setSeen((p) => (r.target in draft && r.target in p ? p : { ...p, [r.target]: saved.get(r.target) ?? null }));
     setDraft(({ [r.target]: _, ...rest }) => (v === tlInput(saved.get(r.target)) ? rest : { ...rest, [r.target]: v }));
+  };
+  const clear = () => { setDraft({}); setProblems({}); setSeen({}); setMoved({}); };
+  /** Satır başka sekmede ya da süzgeç dışında kalmışsa görünür olsun. */
+  const reveal = (r: PriceTarget) => {
+    setTab(r.delta ? 'option' : 'item');
+    if (!rows.slice(0, limit).includes(r)) { setCategory(''); setOnlyListed(false); setQuery(r.name); }
   };
   const submit = () => {
     const bad: Record<string, string> = {};
     const prices = [...items, ...options].filter((r) => r.target in draft).flatMap((r) => {
       const read = readPrice(r, draft[r.target]);
       if ('problem' in read) { bad[r.target] = read.problem; return []; }
-      return [{ target: r.target, price: read.price }];
+      return [{ target: r.target, price: read.price, ...(list.acceptsWas && { was: seen[r.target] ?? null }) }];
     });
     setProblems(bad);
     const first = [...items, ...options].find((r) => bad[r.target]);
     if (first) {
-      // Hatalı satır başka sekmede ya da süzgeç dışında kalmışsa görünür olsun.
-      setTab(first.delta ? 'option' : 'item');
-      if (!rows.slice(0, limit).includes(first)) { setCategory(''); setOnlyListed(false); setQuery(first.name); }
+      reveal(first);
       return;
     }
-    save.mutate(prices, { onSuccess: () => setDraft({}) });
+    save.mutate(prices, {
+      onSuccess: clear,
+      onError: (e) => {
+        const now = staleOf(e);
+        if (!now) return;
+        // Yazılanlar durur; yeni fiyat satırın altında yazar ve bir sonraki kayıt onu görmüş sayılır.
+        const map = Object.fromEntries(now.map((p) => [p.target, p.price]));
+        setMoved(map);
+        setSeen((p) => ({ ...p, ...map }));
+        const row = [...items, ...options].find((r) => r.target in map);
+        if (row) reveal(row);
+        reload();
+      },
+    });
   };
   const places = placesText(list);
 
@@ -240,7 +265,7 @@ function PriceListEditor({ list, menu }: { list: PriceListDetail; menu: MenuAdmi
                   onChange={(e) => edit(r, e.target.value)}
                   disabled={save.isPending}
                   error={!!problems[r.target]}
-                  helperText={problems[r.target]}
+                  helperText={problems[r.target] ?? (r.target in draft && r.target in moved ? (moved[r.target] === null ? t('Bu arada listeden çıkarıldı') : t('Bu arada {fiyat} oldu', { fiyat: fmtMoney(moved[r.target]!) })) : undefined)}
                   sx={{ width: { xs: 128, sm: 180 }, flex: 'none' }}
                   slotProps={{ htmlInput: { inputMode: r.negative ? 'text' : 'decimal', maxLength: 14, 'aria-label': t('{ad}: liste fiyatı', { ad: r.name }) }, input: { endAdornment: <InputAdornment position="end">{t('TL')}</InputAdornment> } }}
                 />
@@ -249,10 +274,10 @@ function PriceListEditor({ list, menu }: { list: PriceListDetail; menu: MenuAdmi
           </Stack>
         )}
         {rows.length > limit && <Button onClick={() => setLimit(limit + PAGE)} sx={{ mt: 1, minHeight: 40 }}>{t('Daha fazla göster ({n})', { n: rows.length - limit })}</Button>}
-        <ErrorAlert error={save.error} />
+        {staleOf(save.error) ? <Alert severity="warning" sx={{ mt: 1 }}>{t('Bazı fiyatlar siz düzenlerken değişti. Yeni fiyatlar kutuların altında yazar; kontrol edip yeniden kaydedin.')}</Alert> : <ErrorAlert error={save.error} />}
         {changed.length > 0 && (
           <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ position: 'sticky', bottom: 0, py: 1.5, bgcolor: 'background.paper', zIndex: 1 }}>
-            <Button disabled={save.isPending} onClick={() => { setDraft({}); setProblems({}); save.reset(); }}>{t('Değişiklikleri at')}</Button>
+            <Button disabled={save.isPending} onClick={() => { clear(); save.reset(); }}>{t('Değişiklikleri at')}</Button>
             <Button variant="contained" disabled={save.isPending} onClick={submit}>{t('{n} fiyatı kaydet', { n: changed.length })}</Button>
           </Stack>
         )}

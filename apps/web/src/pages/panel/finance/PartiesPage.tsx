@@ -87,9 +87,10 @@ interface Draft {
   creditLimit: string;
 }
 
-export function PartyDialog({ party, role, businessId, onClose, onSaved }: { party: Party | null; role: PartyRole; businessId: string; onClose(): void; onSaved?(p: Party): void }) {
+/** `initial`: okunan belgeden gelen ad ve vergi numarası; yalnız yeni kartı doldurur. */
+export function PartyDialog({ party, role, businessId, initial, onClose, onSaved }: { party: Party | null; initial?: { name: string; taxId: string }; role: PartyRole; businessId: string; onClose(): void; onSaved?(p: Party): void }) {
   const [d, setD] = useState<Draft>(() => ({
-    name: party?.name ?? '',
+    name: party?.name ?? initial?.name.slice(0, 120) ?? '',
     isSupplier: party ? party.isSupplier : role === 'SUPPLIER',
     isCustomer: party ? party.isCustomer : role === 'CUSTOMER',
     contactName: party?.contactName ?? '',
@@ -98,7 +99,7 @@ export function PartyDialog({ party, role, businessId, onClose, onSaved }: { par
     address: party?.address ?? '',
     city: party?.city ?? '',
     taxOffice: party?.taxOffice ?? '',
-    taxId: party?.taxId ?? '',
+    taxId: party?.taxId ?? initial?.taxId ?? '',
     iban: party?.iban ?? '',
     paymentTermDays: party?.paymentTermDays !== null && party?.paymentTermDays !== undefined ? String(party.paymentTermDays) : '',
     note: party?.note ?? '',
@@ -169,7 +170,7 @@ export function PartyDialog({ party, role, businessId, onClose, onSaved }: { par
             <FormControlLabel control={<Checkbox checked={d.isCustomer} onChange={(e) => set({ isCustomer: e.target.checked })} />} label={translate('Müşteri işletme')} />
           </Stack>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            {field('taxOffice', 'Vergi dairesi', 80)}
+            {field('taxOffice', translate('Vergi dairesi'), 80)}
             <TextField
               size="small"
               label={translate('VKN ya da TCKN')}
@@ -183,10 +184,10 @@ export function PartyDialog({ party, role, businessId, onClose, onSaved }: { par
           </Stack>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             {field('contactName', translate('İlgili kişi'), 80)}
-            {field('phone', 'Telefon', 30)}
+            {field('phone', translate('Telefon'), 30)}
           </Stack>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            {field('email', 'E-posta', 120)}
+            {field('email', translate('E-posta'), 120)}
             {field('city', translate('İl'), 60)}
           </Stack>
           <TextField size="small" label={translate('Adres')} value={d.address} onChange={(e) => set({ address: e.target.value })} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />

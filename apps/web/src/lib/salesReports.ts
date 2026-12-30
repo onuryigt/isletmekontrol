@@ -11,7 +11,7 @@ import { can } from './permissions';
 import { fmtMoney } from './format';
 import { SALE_SEARCH_PARAMS } from './saleSearch';
 import { useSession } from './session';
-import { currentLocale, numberFormat, t, tx } from '../i18n';
+import { currentLocale, numberFormat, t, tx, useLanguage } from '../i18n';
 
 // Raporlar arasında ve tarih, şube ya da işletme değişince önceki tutarları göstermeyiz.
 function sameReportScope(previous: unknown, path: string) {
@@ -29,10 +29,12 @@ function sameReportScope(previous: unknown, path: string) {
 /** Hesaba bağlı sorgu; süzgeç değişirken eski satırlar yerinde kalır (liste boşalıp dolmaz). */
 function useReportQuery<T>(name: string, path: string, enabled = true, keep = false) {
   const { api, accountId } = useSession();
+  // Rapor adı ve notları sunucudan seçili dilde gelir: dil değişince yeniden istenir.
+  const { language } = useLanguage();
   const cost = name === 'sales-report' && new URLSearchParams(path.split('?')[1]).get('cost') === 'yes';
   return useQuery<T>({
     ...(cost ? { gcTime: 0, staleTime: 0 } : {}),
-    queryKey: [name, accountId, path],
+    queryKey: [name, accountId, path, language],
     queryFn: () => api.get<T>(path),
     enabled: !!accountId && enabled,
     placeholderData: keep ? (prev, prevQuery) => (prevQuery?.queryKey[1] === accountId && (name !== 'sales-report' || sameReportScope(prevQuery.queryKey[2], path)) ? prev : undefined) : undefined,

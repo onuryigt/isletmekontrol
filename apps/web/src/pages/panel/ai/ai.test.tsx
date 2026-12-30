@@ -459,11 +459,12 @@ describe('yapay zekâ sayfası', () => {
     expect(screen.getByRole('region', { name: 'Anahtarı paylaşmayın' })).toHaveTextContent('en çok 45 gün geçerlidir');
     const steps = (name: string) => within(screen.getByRole('region', { name })).getAllByRole('listitem').map((li) => li.textContent);
     expect(steps('ChatGPT ile bağlama')).toEqual([
-      expect.stringContaining('özel bağlayıcı ekleyin'), expect.stringContaining('OAuth seçin'), expect.stringContaining('onay ekranında'), expect.stringContaining('dünkü ciro ne kadardı?'),
+      expect.stringContaining('özel MCP sunucusu ekleyin'), expect.stringContaining('OAuth seçin'), expect.stringContaining('onay ekranımız'), expect.stringContaining('dünkü ciro ne kadardı?'),
     ]);
     expect(steps('Claude ile bağlama')).toEqual([
-      expect.stringContaining('sunucu adresini ekleyin'), expect.stringContaining('tek satırlık komutu'), expect.stringContaining('JSON parçasını'), expect.stringContaining('araç listesinde "isletmekontrol"'), expect.stringContaining('bu araçları kendisi çağırır'),
+      expect.stringContaining('özel bağlayıcı ekleyin'), expect.stringContaining('OAuth seçip'), expect.stringContaining('onay ekranımız'), expect.stringContaining('dünkü ciro ne kadardı?'),
     ]);
+    expect(screen.getByRole('region', { name: 'ChatGPT ile bağlama' })).toHaveTextContent('Business, Enterprise ya da Edu');
   });
 
   it('bağlantı: anahtarı bir kez gösterir, iptali onaylatır, son erişimleri listeler', async () => {

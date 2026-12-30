@@ -202,12 +202,12 @@ const LIMITS = [
 /** Sonradan eklenen alanlar; hiç gelmezse sunucu bilmez. */
 type CardExtras = ProductNutrition & { quantityDeviationPct?: number | null; requestPackQuantity?: number | null };
 
-export function ProductDialog({ product, businessId, branchPricing = product?.branchPrice !== undefined, nutritionOpen = (product as CardExtras | null)?.nutrition !== undefined, onClose }: { product: (Product & CardExtras) | null; businessId: string; /** Sunucu şube fiyatını biliyor mu; yeni kartta listeden anlaşılır. */ branchPricing?: boolean; /** Sunucu besin değerini biliyor mu; yeni kartta listeden anlaşılır. */ nutritionOpen?: boolean; onClose(saved?: Product): void }) {
+export function ProductDialog({ product, businessId, branchPricing = product?.branchPrice !== undefined, nutritionOpen = (product as CardExtras | null)?.nutrition !== undefined, initialName = '', onClose }: { /** Yeni kartın önerilen adı (ör. faturadaki satır). */ initialName?: string; product: (Product & CardExtras) | null; businessId: string; /** Sunucu şube fiyatını biliyor mu; yeni kartta listeden anlaşılır. */ branchPricing?: boolean; /** Sunucu besin değerini biliyor mu; yeni kartta listeden anlaşılır. */ nutritionOpen?: boolean; onClose(saved?: Product): void }) {
   const meta = useStockMeta();
   const units = useUnits();
   const categories = useCategories(businessId);
   const [d, setD] = useState<Draft>(() => ({
-    name: product?.name ?? '',
+    name: product?.name ?? initialName,
     code: product?.code ?? '',
     categoryId: product?.category.id ?? '',
     type: product?.type ?? 'RAW',

@@ -930,8 +930,8 @@ export class SalesDepthService {
       cards: [
         { key: 'ok', label: 'Tahsil edilen', value: okTotal, kind: 'money', hint: 'Tamamlanan fişlerin geçerli ödemeleri' },
         { key: 'count', label: 'Ödeme satırı', value: num(t.n), kind: 'number' },
-        { key: 'failed', label: 'Başarısız', value: num(t.failed), kind: 'money', hint: `${num(t.failed_n)} deneme` },
-        { key: 'removed', label: 'Silinen ödeme', value: num(t.removed), kind: 'money', hint: `${num(t.removed_n)} satır` },
+        { key: 'failed', label: 'Başarısız', value: num(t.failed), kind: 'money', hint: `Başarısız deneme: ${num(t.failed_n)}` },
+        { key: 'removed', label: 'Silinen ödeme', value: num(t.removed), kind: 'money', hint: `Silinen satır: ${num(t.removed_n)}` },
         { key: 'pending', label: 'Bekleyen', value: num(t.pending_n), kind: 'number' },
       ],
       sections: [
