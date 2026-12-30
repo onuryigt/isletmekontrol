@@ -31,7 +31,7 @@ import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../.
 import { SectionCard, StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { fmtDateTime } from '../../../lib/format';
-import { type OfflineSettings, type PosSettingsAdmin, ROLE_HINT, ROLE_LABEL, type TerminalProfileAdmin, type TerminalRole, TERMINAL_ROLES } from '../../../lib/posFloor';
+import { type OfflineSettings, type PosSettingsAdmin, ROLE_HINT, ROLE_LABEL, type TerminalProfileAdmin, type TerminalRole, TERMINAL_ROLES, TILL_OFFLINE_OPS } from '../../../lib/posFloor';
 import { POS_PATHS, POS_SETTINGS_INVALIDATE, usePosPaymentMethods, usePosSettings } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
 import { BusinessPicker, NoUnits, usePosBusiness } from './common';
@@ -75,7 +75,7 @@ export function PosSettingsPage() {
             <Stack spacing={3}>
               <BusinessSettings key={data.business.id} data={data} onDirtyChange={setDirty} />
               <CoveredElsewhere />
-              {data.offline && <OfflineCard key={`off-${data.business.id}-${typeof data.offline.moveTable === 'boolean'}`} data={data} offline={data.offline} />}
+              {data.offline && <OfflineCard key={`off-${data.business.id}-${typeof data.offline.moveTable}-${typeof data.offline.allowOps}`} data={data} offline={data.offline} />}
               <Profiles data={data} />
               <LegacyCustomers branches={units.branches.filter(b => b.businessId === businessId)} />
               <CatalogResetCard businessId={businessId} />
@@ -188,8 +188,9 @@ const OFFLINE_FALLBACK: OfflineSettings = { enabled: true, maxMinutes: 240, allo
 
 function OfflineCard({ data, offline }: { data: PosSettingsAdmin; offline: OfflineSettings }) {
   const ds = useDs();
-  const { moveTable, ...rest } = offline;
-  const base = { ...OFFLINE_FALLBACK, ...rest, ...(typeof moveTable === 'boolean' ? { moveTable } : {}) };
+  const { moveTable, allowOps, ...rest } = offline;
+  const opsKnown = TILL_OFFLINE_OPS.ready && typeof allowOps === 'boolean';
+  const base = { ...OFFLINE_FALLBACK, ...rest, ...(typeof moveTable === 'boolean' ? { moveTable } : {}), ...(opsKnown ? { allowOps } : {}) };
   const [v, setV] = useState<OfflineSettings>(base);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const save = useAccountMutation((api, body: OfflineSettings) => api.put<PosSettingsAdmin>('/pos/settings', { businessId: data.business.id, offline: body }), POS_SETTINGS_INVALIDATE);
@@ -225,6 +226,16 @@ function OfflineCard({ data, offline }: { data: PosSettingsAdmin; offline: Offli
               label={t('Kesintide masa taşımaya izin ver')} />
             <Typography variant="body2" color="text.secondary">
               {t('Yalnızca onaysız taşıma yetkisi olan çalışanlar kullanabilir. Birden fazla kasa varsa ana kasaya bağlantı gerekir.')}
+            </Typography>
+          </Box>
+        )}
+        {opsKnown && (
+          <Box>
+            <FormControlLabel disabled={!v.enabled || save.isPending}
+              control={<Switch checked={v.allowOps === true} onChange={(e) => set({ allowOps: e.target.checked })} />}
+              label={t('Kesintide indirim, ikram, iptal ve zayiye izin ver')} />
+            <Typography variant="body2" color="text.secondary">
+              {t('Yetki, onay kuralı ve günlük sınır aynen geçerlidir. Bağlantı gelince sunucu tutarı yeniden hesaplar; farklı çıkarsa ya da onay gerekiyorsa kasada karar sorulur.')}
             </Typography>
           </Box>
         )}

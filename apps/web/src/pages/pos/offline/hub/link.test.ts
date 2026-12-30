@@ -621,6 +621,50 @@ describe('yerel merkez bağlantısı', () => {
     expect(hub.outbox.size).toBe(0);
   });
 
+  it.each(['entry', 'cmd'])('eski onaylı kaydı iletmez, yeniden yazmaz ve yalnız bir defa uyar (%s)', async field => {
+    const clock = { t: Date.parse('2026-12-20T10:00:00Z') };
+    const cloud = fakeCloud();
+    const sent: CommandRequest[] = [];
+    const notify = vi.fn();
+    const db = memoryDb();
+    const old = entry({ cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } });
+    Object.assign(field === 'entry' ? old : old.cmd!, { approval: { pin: 'örnek' } });
+    await db.put('outbox', { ...old, state: 'queued', attempts: 0 });
+    const hub = device({ role: 'hub', cloud, clock });
+    const client = device({ role: 'client', cloud, clock, db, notify, transport: shellTransport(() => hub, clock, sent) });
+    await Promise.all([hub.outbox.ready, client.outbox.ready]);
+    await hub.link.refresh();
+    await client.link.refresh();
+    await hub.link.fast();
+    const write = vi.spyOn(db, 'putIfExists');
+    feed(client, hub, clock);
+    await client.link.slow();
+    await client.link.slow();
+    expect(sent).toHaveLength(0);
+    expect(write).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledExactlyOnceWith('warning', expect.stringContaining('yönetici onayı'));
+    expect(JSON.stringify(notify.mock.calls)).not.toContain('örnek');
+  });
+
+  it('onay reddi bekleyen nakdi korur, diğer adisyonu durdurmaz ve komutu yinelemez', async () => {
+    const { hub, client, clock, sent } = await pair();
+    const first = await client.engine.enqueue(entry({ kind: 'OPEN', ticketId: 'c1', open: { id: 'c1' } }));
+    const cash = await client.engine.enqueue(entry({ ticketId: 'c1',
+      cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: 'nakit', amount: 1500, expectedRemaining: 1500 } }));
+    const other = await client.engine.enqueue(entry({ kind: 'OPEN', ticketId: 'c2', open: { id: 'c2' } }));
+    vi.spyOn(hub.engine, 'enqueue').mockRejectedValueOnce(Object.assign(new Error('özel hata'), { code: 'POS_OFFLINE_APPROVAL' }));
+    feed(client, hub, clock);
+    await client.link.slow();
+    await client.link.slow();
+    expect(client.outbox.byOp(first.opId)).toMatchObject({
+      state: 'conflict', conflict: { code: 'APPROVAL_ONLINE', message: expect.stringContaining('yönetici onayı') },
+    });
+    expect(sent.filter(r => r.entry.opId === first.opId)).toHaveLength(1);
+    expect(client.outbox.byOp(cash.opId)?.cmd).toEqual(cash.cmd);
+    expect(client.outbox.byOp(cash.opId)?.relay).toBeUndefined();
+    expect(hub.outbox.entries().map(e => e.opId)).toEqual([other.opId]);
+  });
+
   it('ana kasa reddi (masa dolu) istemcide görünür kayıt olur', async () => {
     const { hub, client, clock } = await pair();
     await hub.engine.enqueue(entry({ kind: 'OPEN', terminalId: 'hub-1', ticketId: 'own', open: { id: 'own', tableId: 'masa-1' } }));

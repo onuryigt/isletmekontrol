@@ -155,6 +155,9 @@ describe('yapay zekâ yardımcıları', () => {
     await expect(readAttachment({ name: 'resim.png', size: 10, text: async () => 'x' })).rejects.toThrow(/Yalnızca metin belgeleri/);
     await expect(readAttachment({ name: 'buyuk.txt', size: 200_000, text: async () => 'x' })).rejects.toThrow(/100 KB/);
     await expect(readAttachment({ name: 'not.txt', size: 5, text: async () => 'merhaba' })).resolves.toEqual({ name: 'not.txt', text: 'merhaba' });
+    const page = '<title>x</title><style>p{}</style><p>Ciro</p><table><tr><td>Çay</td><td>12</td></tr></table><script>kod()</script>';
+    await expect(readAttachment({ name: 'rapor.HTML', size: 5, text: async () => page })).resolves.toEqual({ name: 'rapor.HTML', text: 'Ciro\nÇay\t12' });
+    await expect(readAttachment({ name: 'bozuk.xlsx', size: 5, text: async () => '', arrayBuffer: async () => new ArrayBuffer(3) })).rejects.toThrow(/Excel dosyası okunamadı/);
   });
 });
 

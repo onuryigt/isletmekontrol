@@ -409,6 +409,9 @@ function NotificationRow({
             sx={{
               all: 'unset',
               cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              minHeight: 44,
               fontWeight: n.read ? 400 : 600,
               overflowWrap: 'anywhere',
               '&:hover': { textDecoration: 'underline' },

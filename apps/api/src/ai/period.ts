@@ -6,6 +6,7 @@
  */
 import { addDays } from '../common/clock';
 import { isoWeekday } from '../workforce/availability';
+import { answerLocale, say } from './say';
 
 export type PeriodKind = 'today' | 'yesterday' | 'week' | 'lastWeek' | 'month' | 'lastMonth' | 'year' | 'named' | 'days' | 'months';
 
@@ -219,6 +220,30 @@ export function resolvePeriod(spec: PeriodSpec, today: string): Period | null {
 
 export const spanDays = (r: DayRange) => Math.round((Date.parse(r.to) - Date.parse(r.from)) / 86_400_000) + 1;
 
-const dayText = (day: string) => `${Number(day.slice(8))} ${MONTH_LABEL[Number(day.slice(5, 7)) - 1]} ${day.slice(0, 4)}`;
+const dayText = (day: string) => {
+  const locale = answerLocale();
+  if (locale === 'tr-TR') return `${Number(day.slice(8))} ${MONTH_LABEL[Number(day.slice(5, 7)) - 1]} ${day.slice(0, 4)}`;
+  return new Intl.DateTimeFormat(locale, { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${day}T00:00:00Z`));
+};
 /** "1 Aralık 2026 – 21 Aralık 2026"; tek günse tek tarih. */
 export const rangeText = (r: DayRange) => (r.from === r.to ? dayText(r.from) : `${dayText(r.from)} – ${dayText(r.to)}`);
+
+/** Dönemin adı soranın dilinde. `label` Türkçe kalır: dönem onunla karşılaştırılır ve iletiyle saklanır. */
+export function periodLabel(p: Period): string {
+  const last = /^Son (\d+) (gün|ay)$/.exec(p.label);
+  if (last) return last[2] === 'gün' ? say('Son {n} gün', { n: last[1] }) : say('Son {n} ay', { n: last[1] });
+  const locale = answerLocale();
+  if (locale !== 'tr-TR' && / 20\d\d$/.test(p.label)) {
+    return new Intl.DateTimeFormat(locale, { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(new Date(`${p.from}T00:00:00Z`));
+  }
+  return say(p.label);
+}
+
+/** Sunucunun Türkçe ay adı ("Temmuz 2026") soranın dilinde; ay adı değilse aynen kalır. */
+export function monthText(label: string): string {
+  const [name, year] = label.split(' ');
+  const month = MONTH_LABEL.indexOf(name ?? '');
+  const locale = answerLocale();
+  if (locale === 'tr-TR' || month < 0 || !/^\d{4}$/.test(year ?? '')) return label;
+  return new Intl.DateTimeFormat(locale, { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(new Date(Date.UTC(Number(year), month, 1)));
+}

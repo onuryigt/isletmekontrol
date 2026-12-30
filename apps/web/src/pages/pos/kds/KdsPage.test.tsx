@@ -245,7 +245,8 @@ describe('açılış ekranı', () => {
   it('panelde seçilen ekranla başlar; elle değişince geri dönmez', async () => {
     const { last } = open({ homeScreen: { id: 'e1', stationId: 'oven' } });
     await waitFor(() => expect(last()).toContain('stationId=oven'));
-    expect(screen.getByRole('combobox', { name: 'KDS ekranı' })).toHaveTextContent('Sıcak ekranı');
+    // Ekran listesi kart isteğinden sonra gelebilir; ad o zaman yazılır.
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'KDS ekranı' })).toHaveTextContent('Sıcak ekranı'));
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'İstasyon' }));
     fireEvent.click(await screen.findByRole('option', { name: 'Expo · Tümü' }));
     await waitFor(() => expect(last()).not.toContain('stationId'));

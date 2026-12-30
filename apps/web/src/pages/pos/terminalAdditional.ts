@@ -2,6 +2,8 @@
 export const additionalLocales = ['de', 'fr', 'ar', 'es'] as const;
 export type AdditionalLocale = typeof additionalLocales[number];
 const messages: Record<string, readonly [string, string, string, string]> = {
+  "Apply updated amount": ["Neuen Betrag anwenden", "Appliquer le nouveau montant", "تطبيق المبلغ الجديد", "Aplicar el importe actualizado"],
+  "Confirm the new amount": ["Neuen Betrag bestätigen", "Confirmez le nouveau montant", "أكّد المبلغ الجديد", "Confirma el nuevo importe"],
   "Print labels": ["Etiketten drucken", "Imprimer les étiquettes", "طباعة الملصقات", "Imprimir etiquetas"],
   "Labels use the current branch price.": ["Etiketten zeigen den aktuellen Filialpreis.", "Les étiquettes indiquent le prix actuel du point de vente.", "تظهر على الملصقات أسعار الفرع الحالية.", "Las etiquetas muestran el precio actual de la sucursal."],
   "Item no longer on menu.": ["Artikel nicht mehr auf der Karte.", "Article retiré du menu.", "لم يعد المنتج في القائمة.", "El producto ya no está en el menú."],
@@ -13,6 +15,8 @@ const messages: Record<string, readonly [string, string, string, string]> = {
   "Reopen the table to verify the ticket.": ["Tisch erneut öffnen, um die Bestellung zu prüfen.", "Rouvrez la table pour vérifier la commande.", "أعد فتح الطاولة للتحقق من الفاتورة.", "Vuelve a abrir la mesa para verificar la cuenta."],
   "Pay with {method}": ["Mit {method} zahlen", "Payer avec {method}", "الدفع باستخدام {method}", "Pagar con {method}"],
   "Continue with updated amount": ["Mit neuem Betrag fortfahren", "Continuer avec le nouveau montant", "المتابعة بالمبلغ المحدّث", "Continuar con el importe actualizado"],
+  "Clear item selection": ["Artikelauswahl aufheben", "Effacer la sélection des articles", "إلغاء تحديد الأصناف", "Borrar selección de artículos"],
+  "Connection or ticket changed. Reselect the items before paying.": ["Verbindung oder Rechnung geändert. Artikel vor der Zahlung erneut auswählen.", "Connexion ou note modifiée. Sélectionnez à nouveau les articles avant de payer.", "تغيّر الاتصال أو الحساب. أعد اختيار الأصناف قبل الدفع.", "Ha cambiado la conexión o la cuenta. Vuelve a elegir los artículos antes de cobrar."],
   "Partial payment": ["Teilzahlung", "Paiement partiel", "دفعة جزئية", "Pago parcial"],
   "Pay by item": ["Nach Position zahlen", "Payer par article", "الدفع حسب الصنف", "Pago por artículo"],
   "Split payment": ["Geteilte Zahlung", "Paiement partagé", "دفع مقسّم", "Pago dividido"],
@@ -79,6 +83,8 @@ const messages: Record<string, readonly [string, string, string, string]> = {
   "This payment is queued.": ["Diese Zahlung wartet auf Übermittlung.", "Paiement en attente d’envoi.", "الدفعة في قائمة الانتظار.", "Este pago está en cola."],
   "Cash discrepancy recorded. Do not collect again.": ["Bargelddifferenz erfasst. Nicht erneut kassieren.", "Écart d’espèces enregistré. N’encaissez pas de nouveau.", "سُجّل فرق النقد. لا تحصّل مجددًا.", "Diferencia de efectivo registrada. No vuelvas a cobrar."],
   "Payment is blocked until the server confirms the decision.": ["Zahlung bis zur Bestätigung durch den Server gesperrt.", "Paiement bloqué jusqu’à confirmation de la décision par le serveur.", "الدفع متوقف حتى يؤكد الخادم القرار.", "Pago bloqueado hasta que el servidor confirme la decisión."],
+  "Payment records will be kept.": ["Zahlungseinträge bleiben erhalten.", "Les paiements enregistrés seront conservés.", "سيتم الاحتفاظ بسجلات الدفع.", "Se conservarán los registros de pago."],
+  "The queue changed. Review the list again.": ["Die Warteschlange hat sich geändert. Liste erneut prüfen.", "La file a changé. Vérifiez à nouveau la liste.", "تغيّرت العمليات المعلّقة. راجع القائمة مجددًا.", "La cola ha cambiado. Revisa la lista de nuevo."],
   "Checking the payment record.": ["Zahlungseintrag wird geprüft.", "Vérification du paiement en cours.", "جارٍ التحقق من سجل الدفع.", "Comprobando el registro de pago."],
   "Only close this attempt if no money was collected. This does not issue a refund.": ["Nur schließen, wenn kein Geld angenommen wurde. Es erfolgt keine Erstattung.", "Ne clôturez que si rien n’a été encaissé. Aucun remboursement ne sera effectué.", "لا تغلق المحاولة إلا إذا لم تتسلّم أي مبلغ. لن يُردّ أي مبلغ.", "Cierra solo si no se cobró nada. Esto no efectúa un reembolso."],
   "Refunded": ["Erstattet", "Remboursé", "تم رد المبلغ", "Reembolsado"],

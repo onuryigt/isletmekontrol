@@ -1,6 +1,6 @@
 # Dış programın satınalma siparişleri: ekran ve entegrasyon sözleşmesi
 
-Sunucu hazır, ekran yapılmadı. Göç: `20270301279800_dis_satinalma`. Bugünkü ekran ve anahtarlar değişmeden çalışır.
+Sunucu ve ekran hazır. Göç: `20270301279800_dis_satinalma`. Bugünkü ekran ve anahtarlar değişmeden çalışır.
 
 Muhasebe ya da tedarikçi programı onaylanmış siparişleri okur ve kendi tarafındaki durumu geri yazar. Yazılan durum bilgidir: siparişin kendi durumu, teslim alma ve stok yalnız panelden değişir.
 

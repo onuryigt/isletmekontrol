@@ -2,7 +2,7 @@
  * Ekrana giden satış raporunun sabit yazıları istek dilinde: rapor adı ve
  * açıklaması, sütun, kart, bölüm ve grafik adları, notlar. Satır değerleri
  * (ürün, şube, kategori adı) kayıttaki gibi kalır; ekran bazı satırları
- * Türkçe adından tanır.
+ * Türkçe adından tanır. Personel demografisinin grup adları raporun kendisinindir, çevrilir.
  *
  * Dışa aktarım kendi yazılarını `report-export.ts` içinde çevirir.
  */
@@ -20,6 +20,13 @@ export function screenEntry(entry: CatalogEntry, lang: Lang): CatalogEntry {
   const group = translateText(lang, entry.group);
   if (PANEL_TRANSLATES.has(entry.slug)) return { ...entry, group };
   return { ...entry, group, title: translateText(lang, entry.title), description: translateText(lang, entry.description) };
+}
+
+/** Raporun kendi grup adı ("18 altı", "Kadın (gizli)"); kayıttan gelen ad sözlükte yoksa aynen kalır. */
+export function groupName(lang: Lang, text: string): string {
+  if (lang === 'tr') return text;
+  const hidden = /^(.+) \(gizli\)$/.exec(text);
+  return hidden ? `${lookup(lang, hidden[1]!) ?? hidden[1]} (${lookup(lang, 'Gizli') ?? 'gizli'})` : (lookup(lang, text) ?? text);
 }
 
 export function screenReport<T extends ReportResult & { slug: string; title: string; description: string }>(res: T, lang: Lang): T {
@@ -49,6 +56,7 @@ export function screenReport<T extends ReportResult & { slug: string; title: str
     title: name(res.title),
     description: text(res.description),
     columns: cols(res.columns),
+    ...(res.slug === 'staff-demographics' ? { rows: res.rows.map((r) => ({ ...r, dimension: groupName(lang, String(r.dimension)), group: groupName(lang, String(r.group)) })) } : {}),
     ...(res.cards ? { cards: res.cards.map(card) } : {}),
     ...(res.notes ? { notes: res.notes.map(text) } : {}),
     ...(res.basis ? { basis: text(res.basis) } : {}),

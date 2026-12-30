@@ -560,6 +560,9 @@ describe('ödeme ekranı (POS-5)', () => {
     await waitFor(() => expect(srv.pays()).toEqual([expect.objectContaining({
       splitLabel: 'Kişi 2', mode: 'SPLIT', amount: 1500, lines: [{ lineId: 'line-Çay', quantity: 1 }],
     })]));
+    await waitFor(() => expect(within(ps).getByLabelText('Kalan')).toHaveTextContent('₺15,00'));
+    await waitFor(() => expect(within(ps).getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled());
+    expect(within(ps).queryByText(/Bağlantı veya adisyon değişti/)).toBeNull();
   }, 30000);
 
   it('pay değişince ilk kişinin bahşişi ikinci kişinin kart komutuna eklenmez', async () => {
@@ -663,6 +666,57 @@ describe('ödeme ekranı (POS-5)', () => {
     expect(ps.queryByText(/Kartta çekilecek/)).not.toBeInTheDocument();
     expect(srv.pays()).toHaveLength(0);
   });
+
+  it('kendi yarım ödemesi sonrası F8 kalan hesabı açar', async () => {
+    const srv = payServer();
+    renderPos(srv.routes);
+    await addItems(srv, ['Tost', 'Çay']);
+    await userEvent.click(screen.getByRole('button', { name: 'Ödeme ekranı' }));
+    const ps = within(await payScreen());
+    await userEvent.click(ps.getByRole('checkbox', { name: /^Tost,/ }));
+    await userEvent.click(ps.getByRole('button', { name: 'Tost · 1/2 · ₺30,00' }));
+    expect(ps.getByLabelText('Seçilen')).toHaveTextContent('₺30,00');
+    expect(srv.pays()).toHaveLength(0);
+    await userEvent.click(ps.getByRole('button', { name: 'Nakit ile öde' }));
+    const cash = within(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' }));
+    await userEvent.click(cash.getByRole('button', { name: /Ödemeyi al/ }));
+    await ps.findByRole('checkbox', { name: /^Tost, 0,5 adet/ });
+    await waitFor(() => expect(ps.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled());
+    expect(ps.queryByText(/Bağlantı veya adisyon değişti/)).toBeNull();
+    await userEvent.keyboard('{F8}');
+    const rest = within(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' }));
+    expect(srv.pays()).toHaveLength(1);
+    await userEvent.click(rest.getByRole('button', { name: /Ödemeyi al/ }));
+    await waitFor(() => expect(srv.pays()).toHaveLength(2));
+    expect(srv.pays()[1]).toMatchObject({ paymentMethodId: PM_CASH, mode: 'FULL', amount: 4500 });
+  }, 30000);
+
+  it('tostun iki yarısını nakit ve kartla alır, çay ödenmeden kalır', async () => {
+    const srv = payServer();
+    renderPos(srv.routes);
+    await addItems(srv, ['Tost', 'Çay']);
+    await userEvent.click(screen.getByRole('button', { name: 'Ödeme ekranı' }));
+    const ps = within(await payScreen());
+    await userEvent.click(ps.getByRole('checkbox', { name: /^Tost,/ }));
+    await userEvent.click(ps.getByRole('button', { name: 'Tost · 1/2 · ₺30,00' }));
+    expect(ps.getByLabelText('Seçilen')).toHaveTextContent('₺30,00');
+    expect(srv.pays()).toHaveLength(0);
+    await userEvent.click(ps.getByRole('button', { name: 'Nakit ile öde' }));
+    const cash = within(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' }));
+    await userEvent.click(cash.getByRole('button', { name: /Ödemeyi al/ }));
+    await userEvent.click(await ps.findByRole('checkbox', { name: /^Tost, 0,5 adet/ }));
+    expect(ps.queryByRole('button', { name: /Tost · 1\/2/ })).toBeNull();
+    expect(ps.getByLabelText('Kalan')).toHaveTextContent('₺45,00');
+    await userEvent.click(ps.getByRole('button', { name: 'Kredi kartı ile öde' }));
+    const card = within(await screen.findByRole('dialog', { name: 'Kredi kartı ile ödeme' }));
+    await userEvent.click(card.getByRole('button', { name: /Terminale gönder/ }));
+    expect(await ps.findByRole('checkbox', { name: 'Tost, ödendi' })).toBeDisabled();
+    expect(ps.getByLabelText('Kalan')).toHaveTextContent('₺15,00');
+    expect(ps.getByRole('checkbox', { name: /^Çay, 1 adet/ })).toBeEnabled();
+    expect(srv.pays()).toMatchObject([PM_CASH, PM_CARD].map(paymentMethodId => ({
+      paymentMethodId, mode: 'ITEMS', amount: 3000, lines: [{ lineId: 'line-Tost', quantity: 0.5 }],
+    })));
+  }, 30000);
 
   it('kalem bazlı: seçilen kalem ITEMS ile ödenir; ödenen kalem soluk, "Ödendi" ve seçilemez; Seçilen tutarı görünür', async () => {
     const srv = payServer();

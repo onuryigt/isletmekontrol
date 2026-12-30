@@ -21,7 +21,7 @@ import { currentLanguage } from '../i18n/language';
 import { LEDGER_READERS } from '../finance/ledger-common';
 import { PartiesService } from '../finance/parties.service';
 import { getModule, moduleOfPermission } from '../modules/modules';
-import { formatShiftRange, LEAVE_TYPE_LABEL } from '../notifications/format';
+import { formatShiftRange, leaveTypeLabel } from '../notifications/format';
 import { TeamService } from '../overview/team.service';
 import { StockLevelsService } from '../stock/stock-levels.service';
 import { ApprovalsService } from '../workforce/approvals.service';
@@ -29,16 +29,17 @@ import { isoWeekday, localParts } from '../workforce/availability';
 import { dayIn } from '../workforce/dates';
 import { businessLimitsOf, loadEffectiveLimits } from '../workforce/planning-limits';
 import { PlanningService } from '../workforce/planning.service';
-import { hoursText } from '../workforce/shift-issues';
 import { dailyPriorities, PRIORITY_KEYS, setupStatus } from './business-brief';
 import { money, reportToday } from './business-day';
 import { comparable, currencyCode, type CurrencyInfo, resolve, storedCurrencies } from '../sales/currency';
-import { matchTool, TOOL_CATALOG, ToolMeta } from './catalog';
+import { matchTool, questionText, TOOL_CATALOG, ToolMeta, turkishQuestion } from './catalog';
 import { recordSources, ToolRecord } from './record-links';
 import { COVERAGE, UNITS_CHANGED, unitsOf } from './coverage';
 import type { Period } from './period';
 import { AiReportAnswers, REPORT_PERMISSION } from './report-answers';
 import { FIXED_REVENUE } from './report-questions';
+import { pctText } from './answer-format';
+import { answerLocale, hoursText, inline, say } from './say';
 import { escapeLike, trContains } from '../db/tr-search';
 
 export interface ToolSource {
@@ -257,18 +258,19 @@ export class AiToolsService {
     if (access.has('AI_USE')) access = access.withScopeCeiling('AI_USE');
     const meta = TOOL_CATALOG.find((t) => t.key === key);
     const runner = this.runners[key];
-    if (!meta || !runner) return { tool: key, text: 'Bu soruyu tanımıyorum.', sources: [], denied: true };
+    if (!meta || !runner) return { tool: key, text: say('Bu soruyu tanımıyorum.'), sources: [], denied: true };
     if (!this.needs[key](access)) return { tool: key, ...this.deniedResult(key, access) };
+    if (input.text) input = { ...input, text: turkishQuestion(meta, input.text) };
     const began = performance.now();
     // Birleşik özet kendisi rapor değildir; okuduğu raporlar tek tek yazılır.
     const read = (out: RunnerResult | null) => {
       if (meta.combined || !input.reads) return;
       const source = out?.denied ? undefined : out?.sources[0];
-      input.reads.push({ key, label: source?.label ?? meta.question, path: source?.path || null, ok: !!out && !out.denied, durationMs: Math.round(performance.now() - began), ...partialRead(out) });
+      input.reads.push({ key, label: source?.label ?? questionText(meta), path: source?.path || null, ok: !!out && !out.denied, durationMs: Math.round(performance.now() - began), ...partialRead(out) });
     };
     try {
       const units = await this.coverage(key, access);
-      if (units && input.answered && input.answered.units !== units) return { tool: key, text: UNITS_CHANGED, sources: [], denied: true };
+      if (units && input.answered && input.answered.units !== units) return { tool: key, text: say(UNITS_CHANGED), sources: [], denied: true };
       const { records, rowCount, ...out } = await runner(access, now, input);
       read({ ...out, rowCount });
       // k4-sadakat (78): kayıt kaynakları; kimliği ham çıktıda olmayan ya da açma izni olmayan düşer.
@@ -300,9 +302,9 @@ export class AiToolsService {
     const blocked = perm ? access.blockedByModule(perm) : undefined;
     const module = blocked ?? (perm ? moduleOfPermission(perm) : undefined);
     if (blocked && module) {
-      return { text: `${getModule(module)?.label ?? module} modülü kapalı olduğu için bu soruyu yanıtlayamıyorum. Hesap sahibi Ayarlar > Modüller sayfasından açabilir.`, sources: [], denied: true };
+      return { text: say('{part} modülü kapalı olduğu için bu soruyu yanıtlayamıyorum. Hesap sahibi Ayarlar > Modüller sayfasından açabilir.', { part: say(getModule(module)?.label ?? module) }), sources: [], denied: true };
     }
-    return { text: 'Bu bilgiyi görme yetkiniz yok. Asistan yalnızca sizin panelde görebildiğiniz veriyi okur.', sources: [], denied: true };
+    return { text: say('Bu bilgiyi görme yetkiniz yok. Asistan yalnızca sizin panelde görebildiğiniz veriyi okur.'), sources: [], denied: true };
   }
 
   /** Kayıtların şubesine işletmesini ekler (izin şube kapsamıyla denetlenir). */
@@ -379,19 +381,19 @@ export class AiToolsService {
       const t = await this.team.team(access, {}, now);
       const tz = t.timeZone;
       const late = (t.shifts ?? []).filter((s) => s.lateMinutes > 0 || s.state === 'NOT_ARRIVED' || s.state === 'ABSENT');
-      const sources = [{ label: 'Geç kalanlar', path: '/panel/gec-kalanlar' }, { label: 'Genel bakış · Günün ekibi', path: '/panel' }];
-      if (!t.shifts?.length) return { text: 'Bugün planlanmış vardiya yok.', sources, data: { day: t.day, late: [] } };
-      if (!late.length) return { text: `Bugün ${t.shifts.length} vardiyada geç kalan yok.`, sources, data: { day: t.day, late: [] } };
+      const sources = [{ label: say('Geç kalanlar'), path: '/panel/gec-kalanlar' }, { label: say('Genel bakış · Günün ekibi'), path: '/panel' }];
+      if (!t.shifts?.length) return { text: say('Bugün planlanmış vardiya yok.'), sources, data: { day: t.day, late: [] } };
+      if (!late.length) return { text: say('Bugün {count} vardiyada geç kalan yok.', { count: t.shifts.length }), sources, data: { day: t.day, late: [] } };
       const stateText = (s: (typeof late)[number]) =>
-        s.state === 'NOT_ARRIVED' ? 'Henüz gelmedi' : s.state === 'ABSENT' ? 'Gelmedi' : `${s.lateMinutes} dk geç`;
+        s.state === 'NOT_ARRIVED' ? say('Henüz gelmedi') : s.state === 'ABSENT' ? say('Gelmedi') : say('{lateMinutes} dk geç', { lateMinutes: s.lateMinutes });
       const lateCount = late.filter((s) => s.lateMinutes > 0).length;
       const notYet = late.filter((s) => s.state === 'NOT_ARRIVED').length;
       const absent = late.filter((s) => s.state === 'ABSENT').length;
-      const parts = [lateCount ? `${lateCount} kişi geç kaldı` : null, notYet ? `${notYet} kişi henüz gelmedi` : null, absent ? `${absent} kişi gelmedi` : null].filter(Boolean);
+      const parts = [lateCount ? say('{lateCount} kişi geç kaldı', { lateCount }) : null, notYet ? say('{notYet} kişi henüz gelmedi', { notYet }) : null, absent ? say('{absent} kişi gelmedi', { absent }) : null].filter(Boolean);
       return {
-        text: `Bugün ${t.shifts.length} vardiyadan ${parts.join(', ')}.`,
+        text: say('Bugün {count} vardiyadan {parts}.', { count: t.shifts.length, parts: parts.join(', ') }),
         table: {
-          columns: ['Kişi', 'Şube', 'Vardiya', 'Giriş', 'Durum'],
+          columns: [say('Kişi'), say('Şube'), say('Vardiya'), say('Giriş'), say('Durum')],
           rows: late
             .sort((a, b) => b.lateMinutes - a.lateMinutes)
             .slice(0, ROW_LIMIT)
@@ -410,23 +412,23 @@ export class AiToolsService {
       const inside = (t.shifts ?? []).filter((s) => s.state === 'WORKING' || s.state === 'ON_BREAK');
       const unplanned = (t.unplanned ?? []).filter((u) => u.lastClockOut === null);
       const notArrived = (t.shifts ?? []).filter((s) => s.state === 'NOT_ARRIVED');
-      const sources = [{ label: 'Giriş-çıkış', path: '/panel/giris-cikis' }, { label: 'Genel bakış · Günün ekibi', path: '/panel' }];
+      const sources = [{ label: say('Giriş-çıkış'), path: '/panel/giris-cikis' }, { label: say('Genel bakış · Günün ekibi'), path: '/panel' }];
       const total = inside.length + unplanned.length;
       const onBreak = inside.filter((s) => s.state === 'ON_BREAK').length + unplanned.filter((u) => u.onBreak).length;
       const rows: (string | number)[][] = [
-        ...inside.map((s) => [s.personName, s.branchName, s.firstClockIn ? clock(s.firstClockIn, tz) : '-', s.state === 'ON_BREAK' ? 'Molada' : 'Çalışıyor']),
-        ...unplanned.map((u) => [u.personName, u.branchName, clock(u.firstClockIn, tz), u.onBreak ? 'Molada (plansız)' : 'Çalışıyor (plansız)']),
-        ...notArrived.map((s) => [s.personName, s.branchName, '-', `Gelmedi (vardiya ${clock(s.startsAt, tz)})`]),
+        ...inside.map((s) => [s.personName, s.branchName, s.firstClockIn ? clock(s.firstClockIn, tz) : '-', s.state === 'ON_BREAK' ? say('Molada') : say('Çalışıyor')]),
+        ...unplanned.map((u) => [u.personName, u.branchName, clock(u.firstClockIn, tz), u.onBreak ? say('Molada (plansız)') : say('Çalışıyor (plansız)')]),
+        ...notArrived.map((s) => [s.personName, s.branchName, '-', say('Gelmedi (vardiya {startsAt})', { startsAt: clock(s.startsAt, tz) })]),
       ];
       const text = total
-        ? `Şu an ${total} kişi içeride${onBreak ? `, ${onBreak} kişi molada` : ''}.${notArrived.length ? ` Vardiyası başladığı halde ${notArrived.length} kişi henüz gelmedi.` : ''}`
+        ? say('Şu an {total} kişi içeride{part}.{part2}', { total, part: onBreak ? say(', {onBreak} kişi molada', { onBreak }) : '', part2: notArrived.length ? ' ' + say('Vardiyası başladığı halde {count} kişi henüz gelmedi.', { count: notArrived.length }) : '' })
         : notArrived.length
-          ? `Şu an içeride kimse yok; vardiyası başladığı halde ${notArrived.length} kişi henüz gelmedi.`
-          : 'Şu an içeride kimse yok.';
+          ? say('Şu an içeride kimse yok; vardiyası başladığı halde {count} kişi henüz gelmedi.', { count: notArrived.length })
+          : say('Şu an içeride kimse yok.');
       const people = [...inside, ...unplanned, ...notArrived];
       return {
         text,
-        table: rows.length ? { columns: ['Kişi', 'Şube', 'Giriş', 'Durum'], rows: rows.slice(0, ROW_LIMIT) } : undefined,
+        table: rows.length ? { columns: [say('Kişi'), say('Şube'), say('Giriş'), say('Durum')], rows: rows.slice(0, ROW_LIMIT) } : undefined,
         rowCount: rows.length,
         sources,
         data: { inside: total, onBreak, notArrived: notArrived.length, people: people.map((p) => ({ membershipId: p.membershipId, person: p.personName })) },
@@ -436,13 +438,13 @@ export class AiToolsService {
 
     pending_approvals: async (access) => {
       const s = await this.approvals.summary(access);
-      const sources = [{ label: 'Onaylar', path: '/panel/onaylar' }];
+      const sources = [{ label: say('Onaylar'), path: '/panel/onaylar' }];
       const tabs = s.tabs.filter((t) => t.available);
-      if (!tabs.length) return { text: 'Onay verebileceğiniz bir iş türü yok.', sources, denied: true };
+      if (!tabs.length) return { text: say('Onay verebileceğiniz bir iş türü yok.'), sources, denied: true };
       const open = tabs.filter((t) => t.count > 0);
       return {
-        text: s.total ? `Kararınızı bekleyen ${s.total} iş var: ${open.map((t) => `${t.count} ${t.label.toLocaleLowerCase('tr-TR')}`).join(', ')}.` : 'Kararınızı bekleyen bir iş yok.',
-        table: open.length ? { columns: ['Tür', 'Bekleyen'], rows: open.map((t) => [t.label, t.count]) } : undefined,
+        text: s.total ? say('Kararınızı bekleyen {total} iş var: {open}.', { total: s.total, open: open.map((t) => `${t.count} ${inline(t.label)}`).join(', ') }) : say('Kararınızı bekleyen bir iş yok.'),
+        table: open.length ? { columns: [say('Tür'), say('Bekleyen')], rows: open.map((t) => [t.label, t.count]) } : undefined,
         sources,
         data: { total: s.total, tabs: tabs.map((t) => ({ key: t.key, label: t.label, count: t.count })) },
       };
@@ -450,23 +452,23 @@ export class AiToolsService {
 
     critical_stock: async (access) => {
       const o = await this.stock.overview(access, {});
-      const sources = [{ label: 'Stok genel bakış', path: '/panel/stok/genel' }, { label: 'Stok durumu', path: '/panel/stok/durum?kritik=1' }];
+      const sources = [{ label: say('Stok genel bakış'), path: '/panel/stok/genel' }, { label: say('Stok durumu'), path: '/panel/stok/durum?kritik=1' }];
       const coverage = { products: o.levelProductCount, withLevel: o.levelTrackedCount, missingLevel: o.levelMissingCount };
       // Seviyesi olmayan ürünün azaldığı bilinemez: boş liste "stok yeterli" diye anlatılmaz.
-      const missing = o.levelMissingCount ? ` ${o.levelMissingCount} üründe kritik seviye eksik; onların durumu tam bilinmiyor.` : '';
+      const missing = o.levelMissingCount ? ' ' + say('{levelMissingCount} üründe kritik seviye eksik; onların durumu tam bilinmiyor.', { levelMissingCount: o.levelMissingCount }) : '';
       if (!o.criticalCount) {
         const text = !o.productCount
-          ? 'Kayıtlı stok ürünü yok; kritik stok söylenemez.'
+          ? say('Kayıtlı stok ürünü yok; kritik stok söylenemez.')
           : !o.levelTrackedCount
-            ? `Hiçbir üründe kritik seviye tanımlı değil (${o.productCount} ürün), bu yüzden hangi stoğun azaldığını söyleyemem. Seviyeyi ürün kartından girebilirsiniz.`
+            ? say('Hiçbir üründe kritik seviye tanımlı değil ({productCount} ürün), bu yüzden hangi stoğun azaldığını söyleyemem. Seviyeyi ürün kartından girebilirsiniz.', { productCount: o.productCount })
             : missing
-              ? `Kritik seviyesi olan ${o.levelTrackedCount} ürün içinde seviyenin altına düşen yok.${missing}`
-              : `Kritik seviyenin altında ürün yok (${o.productCount} ürün).`;
+              ? say('Kritik seviyesi olan {levelTrackedCount} ürün içinde seviyenin altına düşen yok.{missing}', { levelTrackedCount: o.levelTrackedCount, missing })
+              : say('Kritik seviyenin altında ürün yok ({productCount} ürün).', { productCount: o.productCount });
         return { text, sources, data: { critical: [], coverage } };
       }
       return {
-        text: `${o.criticalCount} ürün kritik seviyenin altında.${o.criticalCount > o.critical.length ? ` En acil ${o.critical.length} tanesi aşağıda.` : ''}${missing}`,
-        table: { columns: ['Ürün', 'Şube', 'Kalan', 'Kritik seviye'], rows: o.critical.map((c) => [c.name, c.branchName, `${c.quantity.toLocaleString('tr-TR')} ${c.unit}`, `${c.criticalLevel.toLocaleString('tr-TR')} ${c.unit}`]) },
+        text: say('{criticalCount} ürün kritik seviyenin altında.{part}{missing}', { criticalCount: o.criticalCount, part: o.criticalCount > o.critical.length ? ' ' + say('En acil {count} tanesi aşağıda.', { count: o.critical.length }) : '', missing }),
+        table: { columns: [say('Ürün'), say('Şube'), say('Kalan'), say('Kritik seviye')], rows: o.critical.map((c) => [c.name, c.branchName, `${c.quantity.toLocaleString(answerLocale())} ${say(c.unit)}`, `${c.criticalLevel.toLocaleString(answerLocale())} ${say(c.unit)}`]) },
         sources,
         data: { count: o.criticalCount, coverage, critical: o.critical.map((c) => ({ productId: c.productId, product: c.name, branch: c.branchName, quantity: c.quantity, criticalLevel: c.criticalLevel, unit: c.unit })) },
         records: o.critical.map((c) => ({ kind: 'stockProduct' as const, id: c.productId, label: c.name, branchId: c.branchId })),
@@ -476,8 +478,8 @@ export class AiToolsService {
     week_hours: async (access, now) =>
       this.db.run(access, async (tx) => {
         const branches = await this.branchesFor(tx, access, ['SHIFT_VIEW', 'SHIFT_MANAGE']);
-        const sources = [{ label: 'Vardiya planı', path: '/panel/vardiya' }, { label: 'Fazla mesai', path: '/panel/fazla-mesai' }];
-        if (!branches.length) return { text: 'Vardiyasını görebildiğiniz şube yok.', sources };
+        const sources = [{ label: say('Vardiya planı'), path: '/panel/vardiya' }, { label: say('Fazla mesai'), path: '/panel/fazla-mesai' }];
+        if (!branches.length) return { text: say('Vardiyasını görebildiğiniz şube yok.'), sources };
         const tz = branches[0].timezone;
         const today = dayIn(now, tz);
         const monday = addDays(today, 1 - isoWeekday(today));
@@ -506,12 +508,12 @@ export class AiToolsService {
           }
         }
         over.sort((a, b) => b.minutes - b.limit - (a.minutes - a.limit));
-        const sourceLabel = { PERSON: 'kişi', ROLE: 'rol', BUSINESS: 'işletme' } as Record<string, string>;
+        const sourceLabel = { PERSON: inline(say('Kişi')), ROLE: inline(say('Rol')), BUSINESS: inline(say('İşletme')) } as Record<string, string>;
         return {
           text: over.length
-            ? `Bu hafta ${over.length} kişi planda haftalık sınırını aşıyor; toplam ${hoursText(over.reduce((a, o) => a + o.minutes - o.limit, 0))} fazla.`
-            : `Bu haftanın planında haftalık sınırını aşan kimse yok (${per.size} kişi planlı).`,
-          table: over.length ? { columns: ['Kişi', 'Planlı', 'Sınır', 'Fazla'], rows: over.slice(0, ROW_LIMIT).map((o) => [o.name, hoursText(o.minutes), `${hoursText(o.limit)} (${sourceLabel[o.source]})`, hoursText(o.minutes - o.limit)]) } : undefined,
+            ? say('Bu hafta {count} kişi planda haftalık sınırını aşıyor; toplam {over} fazla.', { count: over.length, over: hoursText(over.reduce((a, o) => a + o.minutes - o.limit, 0)) })
+            : say('Bu haftanın planında haftalık sınırını aşan kimse yok ({size} kişi planlı).', { size: per.size }),
+          table: over.length ? { columns: [say('Kişi'), say('Planlı'), say('Sınır'), say('Fazla')], rows: over.slice(0, ROW_LIMIT).map((o) => [o.name, hoursText(o.minutes), `${hoursText(o.limit)} (${sourceLabel[o.source]})`, hoursText(o.minutes - o.limit)]) } : undefined,
           rowCount: over.length,
           sources,
           data: { weekStart: monday, over: over.map((o) => ({ person: o.name, plannedMinutes: o.minutes, limitMinutes: o.limit, limitSource: o.source })) },
@@ -521,8 +523,8 @@ export class AiToolsService {
     overtime_pending: async (access, now) =>
       this.db.run(access, async (tx) => {
         const branches = await this.branchesFor(tx, access, ['ATTENDANCE_VIEW']);
-        const sources = [{ label: 'Fazla mesai', path: '/panel/fazla-mesai' }, { label: 'Onaylar', path: '/panel/onaylar?sekme=fazla-mesai' }];
-        if (!branches.length) return { text: 'Mesaisini görebildiğiniz şube yok.', sources };
+        const sources = [{ label: say('Fazla mesai'), path: '/panel/fazla-mesai' }, { label: say('Onaylar'), path: '/panel/onaylar?sekme=fazla-mesai' }];
+        if (!branches.length) return { text: say('Mesaisini görebildiğiniz şube yok.'), sources };
         const since = new Date(`${addDays(dayIn(now, branches[0].timezone), -30)}T00:00:00.000Z`);
         const rows = await tx.overtimeRecord.findMany({
           where: { branchId: { in: branches.map((b) => b.id) }, status: 'PENDING', workDate: { gte: since } },
@@ -535,8 +537,8 @@ export class AiToolsService {
         const person = new Map(members.map((m) => [m.id, m.user.fullName]));
         const total = rows.reduce((a, r) => a + r.declaredMinutes, 0);
         return {
-          text: rows.length ? `Son 30 günde onay bekleyen ${rows.length} fazla mesai kaydı var; toplam ${hoursText(total)}.` : 'Onay bekleyen fazla mesai kaydı yok.',
-          table: rows.length ? { columns: ['Kişi', 'Gün', 'Şube', 'Süre'], rows: rows.slice(0, ROW_LIMIT).map((r) => [person.get(r.membershipId) ?? '', dmy(r.workDate.toISOString().slice(0, 10)), name.get(r.branchId) ?? '', hoursText(r.declaredMinutes)]) } : undefined,
+          text: rows.length ? say('Son 30 günde onay bekleyen {count} fazla mesai kaydı var; toplam {total}.', { count: rows.length, total: hoursText(total) }) : say('Onay bekleyen fazla mesai kaydı yok.'),
+          table: rows.length ? { columns: [say('Kişi'), say('Gün'), say('Şube'), say('Süre')], rows: rows.slice(0, ROW_LIMIT).map((r) => [person.get(r.membershipId) ?? '', dmy(r.workDate.toISOString().slice(0, 10)), name.get(r.branchId) ?? '', hoursText(r.declaredMinutes)]) } : undefined,
           rowCount: rows.length < TAKE ? rows.length : null,
           sources,
           data: { count: rows.length, totalMinutes: total, people: [...person.keys()] },
@@ -547,8 +549,8 @@ export class AiToolsService {
     leaves_week: async (access, now) =>
       this.db.run(access, async (tx) => {
         const branches = await this.branchesFor(tx, access, ['LEAVE_APPROVE', 'LEAVE_MANAGE']);
-        const sources = [{ label: 'İzinler', path: '/panel/izinler' }];
-        if (!branches.length) return { text: 'İznini görebildiğiniz kişi yok.', sources };
+        const sources = [{ label: say('İzinler'), path: '/panel/izinler' }];
+        if (!branches.length) return { text: say('İznini görebildiğiniz kişi yok.'), sources };
         const tz = branches[0].timezone;
         const today = dayIn(now, tz);
         const monday = addDays(today, 1 - isoWeekday(today));
@@ -569,8 +571,8 @@ export class AiToolsService {
         const iso = (d: Date) => d.toISOString().slice(0, 10);
         const todayCount = mine.filter((r) => iso(r.startDate) <= today && iso(r.endDate) >= today).length;
         return {
-          text: mine.length ? `Bu hafta ${mine.length} onaylı izin var; bugün ${todayCount} kişi izinde.` : 'Bu hafta onaylı izin yok.',
-          table: mine.length ? { columns: ['Kişi', 'Tür', 'Başlangıç', 'Bitiş'], rows: mine.slice(0, ROW_LIMIT).map((r) => [r.membership.user.fullName, LEAVE_TYPE_LABEL[r.type] ?? 'İzin', dmy(iso(r.startDate)), dmy(iso(r.endDate))]) } : undefined,
+          text: mine.length ? say('Bu hafta {count} onaylı izin var; bugün {todayCount} kişi izinde.', { count: mine.length, todayCount }) : say('Bu hafta onaylı izin yok.'),
+          table: mine.length ? { columns: [say('Kişi'), say('Tür'), say('Başlangıç'), say('Bitiş')], rows: mine.slice(0, ROW_LIMIT).map((r) => [r.membership.user.fullName, leaveTypeLabel(r.type, currentLanguage()), dmy(iso(r.startDate)), dmy(iso(r.endDate))]) } : undefined,
           rowCount: mine.length,
           sources,
           data: { weekStart: monday, count: mine.length, today: todayCount },
@@ -580,8 +582,8 @@ export class AiToolsService {
     tomorrow_shifts: async (access, now) =>
       this.db.run(access, async (tx) => {
         const branches = await this.branchesFor(tx, access, ['SHIFT_VIEW']);
-        const sources = [{ label: 'Vardiya planı', path: '/panel/vardiya' }];
-        if (!branches.length) return { text: 'Vardiyasını görebildiğiniz şube yok.', sources };
+        const sources = [{ label: say('Vardiya planı'), path: '/panel/vardiya' }];
+        if (!branches.length) return { text: say('Vardiyasını görebildiğiniz şube yok.'), sources };
         const tz = branches[0].timezone;
         const tomorrow = addDays(dayIn(now, tz), 1);
         const rows = await tx.shift.findMany({
@@ -592,8 +594,8 @@ export class AiToolsService {
         const name = new Map(branches.map((b) => [b.id, b.name]));
         const people = new Set(rows.map((r) => r.membership.user.fullName)).size;
         return {
-          text: rows.length ? `Yarın (${dmy(tomorrow)}) ${rows.length} vardiyada ${people} kişi çalışıyor.` : `Yarın (${dmy(tomorrow)}) için planlanmış vardiya yok.`,
-          table: rows.length ? { columns: ['Kişi', 'Saat', 'Şube'], rows: rows.slice(0, ROW_LIMIT * 2).map((r) => [r.membership.user.fullName, formatShiftRange(r.startsAt, r.endsAt, tz), name.get(r.branchId) ?? '']) } : undefined,
+          text: rows.length ? say('Yarın ({tomorrow}) {count} vardiyada {people} kişi çalışıyor.', { tomorrow: dmy(tomorrow), count: rows.length, people }) : say('Yarın ({tomorrow}) için planlanmış vardiya yok.', { tomorrow: dmy(tomorrow) }),
+          table: rows.length ? { columns: [say('Kişi'), say('Saat'), say('Şube')], rows: rows.slice(0, ROW_LIMIT * 2).map((r) => [r.membership.user.fullName, formatShiftRange(r.startsAt, r.endsAt, tz, currentLanguage()), name.get(r.branchId) ?? '']) } : undefined,
           rowCount: rows.length,
           sources,
           data: { day: tomorrow, shifts: rows.length, people, membershipIds: [...new Set(rows.map((r) => r.membershipId))] },
@@ -604,8 +606,8 @@ export class AiToolsService {
     open_shifts: async (access, now) =>
       this.db.run(access, async (tx) => {
         const branches = await this.branchesFor(tx, access, ['SHIFT_VIEW', 'SHIFT_MANAGE']);
-        const sources = [{ label: 'Açık vardiyalar', path: '/panel/acik-vardiyalar' }];
-        if (!branches.length) return { text: 'Vardiyasını görebildiğiniz şube yok.', sources };
+        const sources = [{ label: say('Açık vardiyalar'), path: '/panel/acik-vardiyalar' }];
+        if (!branches.length) return { text: say('Vardiyasını görebildiğiniz şube yok.'), sources };
         const tz = branches[0].timezone;
         const rows = await tx.openShift.findMany({
           where: { branchId: { in: branches.map((b) => b.id) }, status: 'OPEN', startsAt: { gte: now, lt: new Date(now.getTime() + 7 * 86_400_000) } },
@@ -614,8 +616,8 @@ export class AiToolsService {
         });
         const name = new Map(branches.map((b) => [b.id, b.name]));
         return {
-          text: rows.length ? `Önümüzdeki 7 günde ${rows.length} açık vardiya henüz dolmadı; ${rows.filter((r) => r._count.applications === 0).length} tanesine başvuru yok.` : 'Önümüzdeki 7 günde boşta açık vardiya yok.',
-          table: rows.length ? { columns: ['Saat', 'Şube', 'Başvuru'], rows: rows.slice(0, ROW_LIMIT).map((r) => [formatShiftRange(r.startsAt, r.endsAt, tz), name.get(r.branchId) ?? '', r._count.applications]) } : undefined,
+          text: rows.length ? say('Önümüzdeki 7 günde {count} açık vardiya henüz dolmadı; {count2} tanesine başvuru yok.', { count: rows.length, count2: rows.filter((r) => r._count.applications === 0).length }) : say('Önümüzdeki 7 günde boşta açık vardiya yok.'),
+          table: rows.length ? { columns: [say('Saat'), say('Şube'), say('Başvuru')], rows: rows.slice(0, ROW_LIMIT).map((r) => [formatShiftRange(r.startsAt, r.endsAt, tz, currentLanguage()), name.get(r.branchId) ?? '', r._count.applications]) } : undefined,
           rowCount: rows.length,
           sources,
           data: { count: rows.length },
@@ -624,8 +626,8 @@ export class AiToolsService {
 
     staffing_gaps: async (access, now) => {
       const branches = await this.db.run(access, (tx) => this.branchesFor(tx, access, ['SHIFT_MANAGE']));
-      const sources = [{ label: 'Vardiya planı', path: '/panel/vardiya' }, { label: 'Planlama ayarları', path: '/panel/planlama-ayarlari' }];
-      if (!branches.length) return { text: 'Planlayabildiğiniz şube yok.', sources };
+      const sources = [{ label: say('Vardiya planı'), path: '/panel/vardiya' }, { label: say('Planlama ayarları'), path: '/panel/planlama-ayarlari' }];
+      if (!branches.length) return { text: say('Planlayabildiğiniz şube yok.'), sources };
       const rows: (string | number)[][] = [];
       let rules = 0;
       let under = 0;
@@ -640,8 +642,8 @@ export class AiToolsService {
         }
       }
       return {
-        text: !rules ? 'Kadro kuralı tanımlı değil; Planlama ayarlarından şube için en az kişi sayısı girebilirsiniz.' : under ? `Bu haftanın planında ${under} saat aralığında en az kişi sayısı karşılanmıyor.` : 'Bu haftanın planı kadro kurallarını karşılıyor.',
-        table: rows.length ? { columns: ['Şube', 'Gün', 'Saat', 'Planlı / gerekli'], rows: rows.slice(0, ROW_LIMIT) } : undefined,
+        text: !rules ? say('Kadro kuralı tanımlı değil; Planlama ayarlarından şube için en az kişi sayısı girebilirsiniz.') : under ? say('Bu haftanın planında {under} saat aralığında en az kişi sayısı karşılanmıyor.', { under }) : say('Bu haftanın planı kadro kurallarını karşılıyor.'),
+        table: rows.length ? { columns: [say('Şube'), say('Gün'), say('Saat'), say('Planlı / gerekli')], rows: rows.slice(0, ROW_LIMIT) } : undefined,
         rowCount: rows.length,
         sources,
         data: { rules, under },
@@ -651,8 +653,8 @@ export class AiToolsService {
     overdue_tasks: async (access, now) =>
       this.db.run(access, async (tx) => {
         const branches = await this.branchesFor(tx, access, ['TASK_VIEW']);
-        const sources = [{ label: 'Görevler', path: '/panel/gorevler' }];
-        if (!branches.length) return { text: 'Görevini görebildiğiniz şube yok.', sources };
+        const sources = [{ label: say('Görevler'), path: '/panel/gorevler' }];
+        if (!branches.length) return { text: say('Görevini görebildiğiniz şube yok.'), sources };
         const tz = branches[0].timezone;
         const rows = await tx.task.findMany({
           where: { branchId: { in: branches.map((b) => b.id) }, status: 'OPEN', submittedAt: null, dueAt: { lt: now, gte: new Date(now.getTime() - 7 * 86_400_000) } },
@@ -662,8 +664,8 @@ export class AiToolsService {
         });
         const name = new Map(branches.map((b) => [b.id, b.name]));
         return {
-          text: rows.length ? `Son 7 günde son zamanı geçmiş ${rows.length} açık görev var.` : 'Son 7 günde geciken görev yok.',
-          table: rows.length ? { columns: ['Görev', 'Şube', 'Sorumlu', 'Son zaman'], rows: rows.slice(0, ROW_LIMIT).map((r) => [r.title, name.get(r.branchId) ?? '', r.assignee?.user.fullName ?? '-', `${dmy(dayIn(r.dueAt!, tz))} ${clock(r.dueAt!, tz)}`]) } : undefined,
+          text: rows.length ? say('Son 7 günde son zamanı geçmiş {count} açık görev var.', { count: rows.length }) : say('Son 7 günde geciken görev yok.'),
+          table: rows.length ? { columns: [say('Görev'), say('Şube'), say('Sorumlu'), say('Son zaman')], rows: rows.slice(0, ROW_LIMIT).map((r) => [r.title, name.get(r.branchId) ?? '', r.assignee?.user.fullName ?? '-', `${dmy(dayIn(r.dueAt!, tz))} ${clock(r.dueAt!, tz)}`]) } : undefined,
           rowCount: rows.length < TAKE ? rows.length : null,
           sources,
           data: { count: rows.length },
@@ -680,14 +682,14 @@ export class AiToolsService {
         const [sold] = await storedCurrencies(tx, access.moduleEnabled('SALES') ? branches.map((b) => b.id) : [], [{ fromDay: from, toDay: today }]);
         return { info, sameSales: comparable(info, sold) };
       });
-      const sources = [{ label: 'Giderler', path: '/panel/finans/giderler' }];
-      const none = 'Bu ay kayıtlı gider yok.';
+      const sources = [{ label: say('Giderler'), path: '/panel/finans/giderler' }];
+      const none = say('Bu ay kayıtlı gider yok.');
       if (info.currencies.length > 1) {
         // Tutar gibi tutara göre sıra da birimleri karıştırır; kategoriler adede göre dizilir.
         const rows = [...e.byCategory].sort((x, y) => y.count - x.count || x.name.localeCompare(y.name, 'tr'));
         return {
-          text: e.total.count ? `Bu ay (${dmy(from)}–${dmy(today)}) ${e.total.count} gider kaydı var. ${NO_AMOUNT} Giderler sayfasında bir şube seçin.` : none,
-          table: rows.length ? { columns: ['Kategori', 'Kayıt'], rows: rows.slice(0, ROW_LIMIT).map((c) => [c.name, c.count]) } : undefined,
+          text: e.total.count ? say('Bu ay ({from}–{today}) {count} gider kaydı var. {NO_AMOUNT} Giderler sayfasında bir şube seçin.', { from: dmy(from), today: dmy(today), count: e.total.count, NO_AMOUNT: say(NO_AMOUNT) }) : none,
+          table: rows.length ? { columns: [say('Kategori'), say('Kayıt')], rows: rows.slice(0, ROW_LIMIT).map((c) => [c.name, c.count]) } : undefined,
           rowCount: rows.length,
           sources,
           data: { from, to: today, count: e.total.count, currency: null, currencies: info.currencies },
@@ -699,9 +701,9 @@ export class AiToolsService {
       const ratio = sameSales ? e.revenue?.ratioPct : null;
       return {
         text: e.total.count
-          ? `Bu ay (${dmy(from)}–${dmy(today)}) ${e.total.count} gider kaydı, toplam ${tl(e.total.amount ?? 0)}.${ratio !== null && ratio !== undefined ? ` Ciroya oranı %${ratio.toLocaleString('tr-TR')}.` : ''}`
+          ? say('Bu ay ({from}–{today}) {count} gider kaydı, toplam {part}.{part2}', { from: dmy(from), today: dmy(today), count: e.total.count, part: tl(e.total.amount ?? 0), part2: ratio !== null && ratio !== undefined ? ' ' + say('Ciroya oranı {ratio}.', { ratio: pctText(ratio) }) : '' })
           : none,
-        table: e.byCategory.length ? { columns: ['Kategori', 'Tutar', 'Kayıt', 'Pay'], rows: e.byCategory.slice(0, ROW_LIMIT).map((c) => [c.name, tl(c.amount ?? 0), c.count, `%${(c.sharePct ?? 0).toLocaleString('tr-TR')}`]) } : undefined,
+        table: e.byCategory.length ? { columns: [say('Kategori'), say('Tutar'), say('Kayıt'), say('Pay')], rows: e.byCategory.slice(0, ROW_LIMIT).map((c) => [c.name, tl(c.amount ?? 0), c.count, pctText(c.sharePct ?? 0)]) } : undefined,
         rowCount: e.byCategory.length,
         sources,
         data: { from, to: today, total: e.total.amount, count: e.total.count, currency, unit: 'kuruş' },
@@ -711,20 +713,20 @@ export class AiToolsService {
     overdue_invoices: async (access) => {
       const s = await this.invoices.summary(access, {});
       const { money: info } = await this.db.run(access, (tx) => this.financeMoney(tx, access, LEDGER_READERS));
-      const sources = [{ label: 'Faturalar', path: '/panel/finans/faturalar' }];
+      const sources = [{ label: say('Faturalar'), path: '/panel/finans/faturalar' }];
       const late = s.overduePayable.count || s.overdueReceivable.count;
       const rows = [
-        ['Vadesi geçen borç', s.overduePayable],
-        ['Vadesi geçen alacak', s.overdueReceivable],
-        [`${s.dueSoonDays} gün içinde ödenecek`, s.soonPayable],
-        [`${s.dueSoonDays} gün içinde tahsil edilecek`, s.soonReceivable],
+        [say('Vadesi geçen borç'), s.overduePayable],
+        [say('Vadesi geçen alacak'), s.overdueReceivable],
+        [say('{dueSoonDays} gün içinde ödenecek', { dueSoonDays: s.dueSoonDays }), s.soonPayable],
+        [say('{dueSoonDays} gün içinde tahsil edilecek', { dueSoonDays: s.dueSoonDays }), s.soonReceivable],
       ] as const;
       if (info.currencies.length > 1) {
         return {
           text: late
-            ? `Vadesi geçen ${s.overduePayable.count} tedarikçi faturası ve ${s.overdueReceivable.count} müşteri faturası var. ${NO_AMOUNT} Faturalar sayfasında bir şube seçin.`
-            : 'Vadesi geçen fatura yok.',
-          table: { columns: ['', 'Adet'], rows: rows.map(([label, x]) => [label, x.count]) },
+            ? say('Vadesi geçen {count} tedarikçi faturası ve {count2} müşteri faturası var. {NO_AMOUNT} Faturalar sayfasında bir şube seçin.', { count: s.overduePayable.count, count2: s.overdueReceivable.count, NO_AMOUNT: say(NO_AMOUNT) })
+            : say('Vadesi geçen fatura yok.'),
+          table: { columns: ['', say('Adet')], rows: rows.map(([label, x]) => [label, x.count]) },
           sources,
           data: { overduePayable: { count: s.overduePayable.count }, overdueReceivable: { count: s.overdueReceivable.count }, awaitingApproval: s.awaitingApproval, currency: null, currencies: info.currencies },
         };
@@ -734,9 +736,9 @@ export class AiToolsService {
       return {
         text:
           late
-            ? `Vadesi geçen ${s.overduePayable.count} tedarikçi faturası (${tl(s.overduePayable.amount)} borç) ve ${s.overdueReceivable.count} müşteri faturası (${tl(s.overdueReceivable.amount)} alacak) var.`
-            : 'Vadesi geçen fatura yok.',
-        table: { columns: ['', 'Adet', 'Tutar'], rows: rows.map(([label, x]) => [label, x.count, tl(x.amount)]) },
+            ? say('Vadesi geçen {count} tedarikçi faturası ({amount} borç) ve {count2} müşteri faturası ({amount2} alacak) var.', { count: s.overduePayable.count, amount: tl(s.overduePayable.amount), count2: s.overdueReceivable.count, amount2: tl(s.overdueReceivable.amount) })
+            : say('Vadesi geçen fatura yok.'),
+        table: { columns: ['', say('Adet'), say('Tutar')], rows: rows.map(([label, x]) => [label, x.count, tl(x.amount)]) },
         sources,
         data: { overduePayable: s.overduePayable, overdueReceivable: s.overdueReceivable, awaitingApproval: s.awaitingApproval, currency, unit: 'kuruş' },
       };
@@ -751,81 +753,81 @@ export class AiToolsService {
     find_sale: async (access, _now, input) =>
       this.db.run(access, async (tx) => {
         const q = cleanQuery(input.q);
-        const sources = [{ label: 'Fişler', path: '/panel/fisler' }];
-        if (!q) return { text: 'Hangi fişi arıyorsunuz? Fiş ya da adisyon numarasını yazın (ör. "1234 numaralı fiş").', sources, data: { query: '', sales: [] } };
+        const sources = [{ label: say('Fişler'), path: '/panel/fisler' }];
+        if (!q) return { text: say('Hangi fişi arıyorsunuz? Fiş ya da adisyon numarasını yazın (ör. "1234 numaralı fiş").'), sources, data: { query: '', sales: [] } };
         const branches = await this.branchesFor(tx, access, ['SALES_VIEW']);
-        if (!branches.length) return { text: 'Satışını görebildiğiniz şube yok.', sources, data: { query: q, sales: [] } };
+        if (!branches.length) return { text: say('Satışını görebildiğiniz şube yok.'), sources, data: { query: q, sales: [] } };
         const select = { id: true, receiptNo: true, soldAt: true, total: true, type: true, status: true, branchId: true, tableName: true, currency: true } as const;
         const inBranches = { branchId: { in: branches.map((b) => b.id) } };
         // Önce birebir numara; yoksa numarayı içeren fişler.
         let rows = await tx.sale.findMany({ where: { ...inBranches, receiptNo: { equals: escapeLike(q), mode: 'insensitive' } }, select, orderBy: { soldAt: 'desc' }, take: FIND_LIMIT });
         if (!rows.length) rows = await tx.sale.findMany({ where: { ...inBranches, ...trContains('receiptNo', q) }, select, orderBy: { soldAt: 'desc' }, take: FIND_LIMIT });
         const branch = new Map(branches.map((b) => [b.id, b]));
-        if (!rows.length) return { text: `"${q}" numaralı fiş görebildiğiniz şubelerde bulunamadı.`, sources, data: { query: q, sales: [] } };
+        if (!rows.length) return { text: say('"{q}" numaralı fiş görebildiğiniz şubelerde bulunamadı.', { q }), sources, data: { query: q, sales: [] } };
         const when = (r: (typeof rows)[number]) => {
           const tz = branch.get(r.branchId)?.timezone ?? DEFAULT_TZ;
           return `${dmy(dayIn(r.soldAt, tz))} ${clock(r.soldAt, tz)}`;
         };
-        const status = (r: (typeof rows)[number]) => `${SALE_STATUS[r.status] ?? r.status}${r.type === 'RETURN' ? ' (iade)' : ''}`;
+        const status = (r: (typeof rows)[number]) => `${say(SALE_STATUS[r.status] ?? r.status)}${r.type === 'RETURN' ? ` (${inline(say('İade'))})` : ''}`;
         const one = rows[0];
         return {
           text:
             rows.length === 1
-              ? `${one.receiptNo} numaralı fiş: ${branch.get(one.branchId)?.name ?? ''}, ${when(one)}${one.tableName ? `, masa ${one.tableName}` : ''}, ${money(one.total, currencyCode(one.currency))}, ${status(one).toLocaleLowerCase('tr-TR')}.`
-              : `"${q}" ile eşleşen ${rows.length} fiş bulundu.`,
-          table: rows.length > 1 ? { columns: ['Fiş', 'Şube', 'Tarih', 'Tutar', 'Durum'], rows: rows.map((r) => [r.receiptNo ?? '-', branch.get(r.branchId)?.name ?? '', when(r), money(r.total, currencyCode(r.currency)), status(r)]) } : undefined,
+              ? say('{receiptNo} numaralı fiş: {part}, {when}{part2}, {total}, {part3}.', { receiptNo: one.receiptNo, part: branch.get(one.branchId)?.name ?? '', when: when(one), part2: one.tableName ? say(', masa {tableName}', { tableName: one.tableName }) : '', total: money(one.total, currencyCode(one.currency)), part3: inline(status(one)) })
+              : say('"{q}" ile eşleşen {count} fiş bulundu.', { q, count: rows.length }),
+          table: rows.length > 1 ? { columns: [say('Fiş'), say('Şube'), say('Tarih'), say('Tutar'), say('Durum')], rows: rows.map((r) => [r.receiptNo ?? '-', branch.get(r.branchId)?.name ?? '', when(r), money(r.total, currencyCode(r.currency)), status(r)]) } : undefined,
           sources,
           data: { query: q, sales: rows.map((r) => ({ saleId: r.id, receiptNo: r.receiptNo, branch: branch.get(r.branchId)?.name ?? null, soldAt: r.soldAt, total: r.total, currency: currencyCode(r.currency), status: r.status, type: r.type, unit: 'kuruş' })) },
-          records: rows.map((r) => ({ kind: 'sale' as const, id: r.id, label: r.receiptNo ?? 'Fiş', branchId: r.branchId })),
+          records: rows.map((r) => ({ kind: 'sale' as const, id: r.id, label: r.receiptNo ?? say('Fiş'), branchId: r.branchId })),
         };
       }),
 
     find_invoice: async (access, _now, input) => {
       const q = cleanQuery(input.q);
-      const sources = [{ label: 'Faturalar', path: '/panel/finans/faturalar' }];
-      if (!q) return { text: 'Hangi faturayı arıyorsunuz? Belge numarasını yazın (ör. "ABC2026000000123 numaralı fatura").', sources, data: { query: '', invoices: [] } };
+      const sources = [{ label: say('Faturalar'), path: '/panel/finans/faturalar' }];
+      if (!q) return { text: say('Hangi faturayı arıyorsunuz? Belge numarasını yazın (ör. "ABC2026000000123 numaralı fatura").'), sources, data: { query: '', invoices: [] } };
       // Fatura listesiyle aynı kapsam: soranın görebildiği şubelerin silinmemiş belgeleri.
       const l = await this.invoices.list(access, { q });
       const exact = l.items.filter((i) => i.documentNo?.toLocaleLowerCase('tr-TR') === q.toLocaleLowerCase('tr-TR'));
       const found = exact.length ? exact : l.items;
       const rows = found.slice(0, FIND_LIMIT);
-      if (!rows.length) return { text: `"${q}" ile eşleşen fatura görebildiğiniz şubelerde bulunamadı.`, sources, data: { query: q, invoices: [] } };
+      if (!rows.length) return { text: say('"{q}" ile eşleşen fatura görebildiğiniz şubelerde bulunamadı.', { q }), sources, data: { query: q, invoices: [] } };
       const one = rows[0];
       const { code, tl } = await this.moneyOf(access, rows.map((i) => i.businessId));
-      const openText = (i: (typeof rows)[number]) => (i.open === null ? '' : i.open > 0 ? `, açık ${tl(i.businessId, i.open)}` : ', kapandı');
+      const openText = (i: (typeof rows)[number]) => (i.open === null ? '' : i.open > 0 ? say(', açık {open}', { open: tl(i.businessId, i.open) }) : say(', kapandı'));
       return {
         text:
           rows.length === 1
-            ? `${one.documentNo ?? 'Numarasız'} numaralı ${one.kindLabel.toLocaleLowerCase(currentLanguage())}: ${one.partyName ?? '-'}, ${dmy(one.documentDate)}, ${tl(one.businessId, one.grandTotal)}${openText(one)} (${one.statusLabel.toLocaleLowerCase(currentLanguage())}, ${one.branchName}).`
-            : `"${q}" ile eşleşen ${rows.length} belge bulundu.`,
-        table: rows.length > 1 ? { columns: ['Belge', 'Tür', 'Cari', 'Tarih', 'Tutar', 'Durum'], rows: rows.map((i) => [i.documentNo ?? '-', i.kindLabel, i.partyName ?? '-', dmy(i.documentDate), tl(i.businessId, i.grandTotal), i.statusLabel]) } : undefined,
+            ? say('{part} numaralı {kindLabel}: {part2}, {documentDate}, {grandTotal}{openText} ({statusLabel}, {branchName}).', { part: one.documentNo ?? say('Numarasız'), kindLabel: inline(one.kindLabel), part2: one.partyName ?? '-', documentDate: dmy(one.documentDate), grandTotal: tl(one.businessId, one.grandTotal), openText: openText(one), statusLabel: inline(one.statusLabel), branchName: one.branchName })
+            : say('"{q}" ile eşleşen {count} belge bulundu.', { q, count: rows.length }),
+        table: rows.length > 1 ? { columns: [say('Belge'), say('Tür'), say('Cari'), say('Tarih'), say('Tutar'), say('Durum')], rows: rows.map((i) => [i.documentNo ?? '-', i.kindLabel, i.partyName ?? '-', dmy(i.documentDate), tl(i.businessId, i.grandTotal), i.statusLabel]) } : undefined,
         rowCount: found.length,
         sources,
         data: {
           query: q,
           invoices: rows.map((i) => ({ invoiceId: i.id, documentNo: i.documentNo, kind: i.kind, party: i.partyName, documentDate: i.documentDate, dueDate: i.dueDate, total: i.grandTotal, open: i.open, currency: code(i.businessId), status: i.status, branch: i.branchName, unit: 'kuruş' })),
         },
-        records: rows.map((i) => ({ kind: 'invoice' as const, id: i.id, label: i.documentNo ?? i.partyName ?? 'Belge', branchId: i.branchId })),
+        records: rows.map((i) => ({ kind: 'invoice' as const, id: i.id, label: i.documentNo ?? i.partyName ?? say('Belge'), branchId: i.branchId })),
       };
     },
 
     find_party: async (access, _now, input) => {
       const q = cleanQuery(input.q);
-      const sources = [{ label: 'Cariler', path: '/panel/finans/cariler' }];
-      if (!q) return { text: 'Hangi cariyi arıyorsunuz? Adını, vergi numarasını ya da telefonunu yazın.', sources, data: { query: '', parties: [] } };
+      const sources = [{ label: say('Cariler'), path: '/panel/finans/cariler' }];
+      if (!q) return { text: say('Hangi cariyi arıyorsunuz? Adını, vergi numarasını ya da telefonunu yazın.'), sources, data: { query: '', parties: [] } };
       // Cari listesiyle aynı kapsam: soranın görebildiği işletmeler; bakiye yalnız gördüğü şubelerden.
       const l = await this.parties.list(access, { q });
       const rows = l.items.slice(0, FIND_LIMIT);
-      if (!rows.length) return { text: `"${q}" ile eşleşen cari kart bulunamadı.`, sources, data: { query: q, parties: [] } };
+      if (!rows.length) return { text: say('"{q}" ile eşleşen cari kart bulunamadı.', { q }), sources, data: { query: q, parties: [] } };
       const one = rows[0];
       const { code, tl } = await this.moneyOf(access, rows.map((p) => p.businessId));
-      const balance = (p: (typeof rows)[number]) => `borç ${tl(p.businessId, p.payable)}, alacak ${tl(p.businessId, p.receivable)}`;
+      const balance = (p: (typeof rows)[number]) => say('borç {payable}, alacak {receivable}', { payable: tl(p.businessId, p.payable), receivable: tl(p.businessId, p.receivable) });
       return {
         text:
           rows.length === 1
-            ? `${one.name} (${one.businessName}): ${balance(one)}${one.overduePayable || one.overdueReceivable ? `; vadesi geçen borç ${tl(one.businessId, one.overduePayable)}, alacak ${tl(one.businessId, one.overdueReceivable)}` : ''}.${l.partialScope ? ' Bakiye yalnız görebildiğiniz şubelerin belgelerinden hesaplandı.' : ''}`
-            : `"${q}" ile eşleşen ${rows.length} cari kart bulundu.`,
-        table: rows.length > 1 ? { columns: ['Cari', 'İşletme', 'Borç', 'Alacak'], rows: rows.map((p) => [p.name, p.businessName, tl(p.businessId, p.payable), tl(p.businessId, p.receivable)]) } : undefined,
+            ? `${one.name} (${one.businessName}): ${balance(one)}${one.overduePayable || one.overdueReceivable ? say('; vadesi geçen borç {overduePayable}, alacak {overdueReceivable}', { overduePayable: tl(one.businessId, one.overduePayable), overdueReceivable: tl(one.businessId, one.overdueReceivable) }) : ''}.${l.partialScope ? ' ' + say('Bakiye yalnız görebildiğiniz şubelerin belgelerinden hesaplandı.') : ''}`
+            : say('"{q}" ile eşleşen {count} cari kart bulundu.', { q, count: rows.length }),
+        table: rows.length > 1 ? { columns: [say('Cari'), say('İşletme'), say('Borç'), say('Alacak')], rows: rows.map((p) => [p.name, p.businessName, tl(p.businessId, p.payable), tl(p.businessId, p.receivable)]) } : undefined,
         rowCount: l.items.length,
         sources,
         data: {

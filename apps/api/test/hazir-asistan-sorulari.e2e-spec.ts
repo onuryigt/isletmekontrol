@@ -489,12 +489,12 @@ describe('hazır asistan soruları ve veri araçları', () => {
       expect(a.content).toContain(`Paket servis cirosu ${tl(own.net)}, 1 fiş; cironun ${pct(own.share)} kadarı`);
       expect(a.table.rows).toEqual([['Telefon', 'Komisyonsuz', 1, tl(12_000), tl(0), tl(12_000)]]);
       expect((await ask('Kadıköy bu ay paket servis')).content).toContain('paket servis satışı yok');
-      // Kanal adları çevrilince de rakam aynıdır.
-      for (const lang of ['en', 'de']) {
+      // Yanıt ve kanal adları çevrilince de rakam aynıdır; yalnız sayının yazımı dile uyar.
+      const share = (locale: string) => `${own.share.toLocaleString(locale)}%`;
+      const said = { en: `Delivery revenue 120.00 TL, receipts: 1; ${share('en-GB')} of revenue`, de: `Lieferumsatz 120,00 TL, Belege: 1; ${share('de-DE')} des Umsatzes` };
+      for (const [lang, text] of Object.entries(said)) {
         const res = await api(A.token, A).post('/ai/ask').set('Accept-Language', lang).send({ text: 'Bu ay paket servis satışları nasıl?' }).expect(200);
-        const said = res.body.messages[1];
-        expect(said.content).toContain(`${tl(own.net)}, 1`);
-        expect(said.content).toContain(pct(own.share));
+        expect(res.body.messages[1].content).toContain(text);
       }
     });
 

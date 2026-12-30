@@ -84,6 +84,11 @@ import {
   modelsByProvider,
   multiplierLabel,
   readAttachment,
+  joinAttachments,
+  ATTACHMENT_ACCEPT,
+  ATTACHMENT_MAX_BYTES,
+  ATTACHMENT_MAX_FILES,
+  type Attachment,
   runOpen,
   TOPIC_KEYS,
   TOPIC_LABEL,
@@ -619,7 +624,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
   const preparing = runOpen(run);
   const request = useRef<{ key: string; id: string } | null>(null);
   /** Belgenin metni sunucuda saklanmaz: yeniden denemede aynı belge yeniden gönderilir. */
-  const sentAttachment = useRef<{ questionId: string; attachment: { name: string; text: string } } | null>(null);
+  const sentAttachment = useRef<{ questionId: string; attachment: Attachment; docs: Attachment[] } | null>(null);
   const [pending, setPending] = useState<AiMessage[]>([]);
   const [text, setText] = useState('');
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -636,7 +641,8 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     mutationFn: (v: { id: string; rating: 1 | -1 }) => api.post<{ rating: 1 | -1 | null }>(`/ai/messages/${v.id}/rating`, { rating: v.rating }),
     onSuccess: (res, v) => setRated((r) => ({ ...r, [v.id]: res.rating })),
   });
-  const [attachment, setAttachment] = useState<{ name: string; text: string } | null>(null);
+  const [docs, setDocs] = useState<Attachment[]>([]);
+  const attachment = useMemo(() => joinAttachments(docs), [docs]);
   const [attachError, setAttachError] = useState<string | null>(null);
   const [readingFile, setReadingFile] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -692,13 +698,13 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     mutationFn: (body: AskBody) => api.post<AskResponse>('/ai/ask', body),
     onSuccess: async (res, body) => {
       const asked = res.messages.find((m) => m.role === 'USER');
-      if (body.attachment && asked) sentAttachment.current = { questionId: asked.id, attachment: body.attachment };
+      if (body.attachment && asked) sentAttachment.current = { questionId: asked.id, attachment: body.attachment, docs };
       setConversationId(res.conversation.id);
       setPending(res.messages);
       if (!body.tool || editingId) {
         setEditingId(null);
         setText('');
-        setAttachment(null);
+        setDocs([]);
       }
       await Promise.all(AI_INVALIDATE.map((k) => qc.invalidateQueries({ queryKey: [k] })));
     },
@@ -726,11 +732,11 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
   const askRun = useMutation({
     mutationFn: (body: AskBody) => api.post<AiRun>('/ai/runs', { ...body, requestId: requestId(body) }),
     onSuccess: async (res, body) => {
-      if (body.attachment) sentAttachment.current = { questionId: res.questionId, attachment: body.attachment };
+      if (body.attachment) sentAttachment.current = { questionId: res.questionId, attachment: body.attachment, docs };
       if (!body.tool || editingId) {
         setEditingId(null);
         setText('');
-        setAttachment(null);
+        setDocs([]);
       }
       await accepted(res);
     },
@@ -853,7 +859,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     setEditingId(null);
     setText('');
     if (editing?.question.attachmentName) {
-      setAttachment(null);
+      setDocs([]);
       fileQuestion.clear();
     }
   };
@@ -864,7 +870,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     // Belge sunucuda saklanmaz; bu ekranda duruyorsa soruyla birlikte geri gelir.
     const file = asked.fileType && limits ? fileQuestion.kept(asked.id) : null;
     if (file) setAttachError(fileQuestion.pick(file));
-    else if (canDoc && sentAttachment.current?.questionId === asked.id) setAttachment(sentAttachment.current.attachment);
+    else if (canDoc && sentAttachment.current?.questionId === asked.id) setDocs(sentAttachment.current.docs);
     inputRef.current?.focus();
   };
   const repeatTool = editing && text.trim() === editing.question.content.trim() && !attachment
@@ -940,9 +946,15 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     setInvoiceFile(f);
   };
   const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
+    const files = [...(e.target.files ?? [])];
     e.target.value = '';
+    const f = files[0];
     if (!f || disabled) return;
+    const single = files.find((x) => questionFileType(x, limits) || (canInvoice && isInvoiceFile(x)));
+    if (single && (files.length > 1 || docs.length)) {
+      setAttachError(translate('{ad} tek başına eklenir. Önce öteki belgeleri kaldırın.', { ad: single.name }));
+      return;
+    }
     // Sağlayıcı okuyabiliyorsa dosyayla soru sorulur; fatura taslağı karttaki düğmededir.
     if (questionFileType(f, limits)) {
       setAttachError(fileQuestion.pick(f));
@@ -963,8 +975,14 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     }
     setReadingFile(true);
     try {
-      setAttachment(await readAttachment(f));
-      setAttachError(null);
+      const next = [...docs];
+      for (const x of files) next.push(await readAttachment(x));
+      if (next.length > ATTACHMENT_MAX_FILES) setAttachError(translate('Bir soruya en çok {n} belge eklenir.', { n: ATTACHMENT_MAX_FILES }));
+      else if ((joinAttachments(next)?.text.length ?? 0) > ATTACHMENT_MAX_BYTES) setAttachError(translate('Belgeler birlikte tek soruya sığmıyor. Birini kaldırıp ayrı sorun.'));
+      else {
+        setDocs(next);
+        setAttachError(null);
+      }
     } catch (err) {
       setAttachError(err instanceof AttachmentError ? err.message : translate('Belge okunamadı.'));
     } finally {
@@ -979,7 +997,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     setConversationId(id);
     setEditingId(null);
     setText('');
-    setAttachment(null);
+    setDocs([]);
     setAttachError(null);
     setInvoiceFile(null);
     setInvoiceBranch('');
@@ -1257,8 +1275,12 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
             )}
             <FileQuestionCard q={fileQuestion} disabled={disabled}
               onInvoice={canInvoice ? (f) => { if (editing) stopEditing(); fileQuestion.clear(); invoiceDraft.reset(); setInvoiceFile(f); } : undefined} />
-            {attachment && (
-              <Chip size="small" sx={{ mb: 1, maxWidth: '100%' }} disabled={busy} label={translate('Belge: {name}', { name: attachment.name })} onDelete={() => setAttachment(null)} />
+            {docs.length > 0 && (
+              <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" sx={{ mb: 1 }}>
+                {docs.map((d, i) => (
+                  <Chip key={`${i}-${d.name}`} size="small" sx={{ maxWidth: '100%' }} disabled={busy} label={translate('Belge: {name}', { name: d.name })} onDelete={() => setDocs(docs.filter((_, n) => n !== i))} />
+                ))}
+              </Stack>
             )}
             {listening && (
               <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
@@ -1300,9 +1322,9 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                 input: {
                   endAdornment: (
                     <InputAdornment position="end">
-                      <Tooltip title={canDoc ? (canInvoice ? translate('Belge ekle (.txt, .csv, .md, .json; fatura fotoğrafı ya da PDF)') : limits ? translate('Belge, fotoğraf ya da PDF ekle') : translate('Belge ekle (.txt, .csv, .md, .json)')) : canInvoice ? translate('Fatura fotoğrafı ya da PDF\'inden taslak') : translate('Belge okuma için sağlayıcı gerekir')}>
+                      <Tooltip title={canDoc ? (canInvoice ? translate('Belge ekle (Excel, metin, CSV; fatura fotoğrafı ya da PDF)') : limits ? translate('Belge, fotoğraf ya da PDF ekle') : translate('Belge ekle (Excel, metin, CSV, HTML)')) : canInvoice ? translate('Fatura fotoğrafı ya da PDF\'inden taslak') : translate('Belge okuma için sağlayıcı gerekir')}>
                         <span>
-                          <IconButton aria-label={translate('Belge ekle')} onClick={() => fileRef.current?.click()} disabled={disabled || composingInvoice || (!!editing && !canDoc) || (!canDoc && !canInvoice) || !!attachment || !!fileQuestion.picked}>
+                          <IconButton aria-label={translate('Belge ekle')} onClick={() => fileRef.current?.click()} disabled={disabled || composingInvoice || (!!editing && !canDoc) || (!canDoc && !canInvoice) || docs.length >= ATTACHMENT_MAX_FILES || !!fileQuestion.picked}>
                             <AttachFileIcon fontSize="small" />
                           </IconButton>
                         </span>
@@ -1333,8 +1355,9 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
             <input
               ref={fileRef}
               type="file"
+              multiple={canDoc}
               hidden
-              accept={[canDoc && '.txt,.csv,.md,.json,text/plain,text/csv,application/json', limits?.types.join(','), canInvoice && INVOICE_FILE_ACCEPT, canInvoice && !canDoc && INVOICE_TEXT_ACCEPT].filter(Boolean).join(',')}
+              accept={[canDoc && ATTACHMENT_ACCEPT, limits?.types.join(','), canInvoice && INVOICE_FILE_ACCEPT, canInvoice && !canDoc && INVOICE_TEXT_ACCEPT].filter(Boolean).join(',')}
               onChange={onFile}
               data-testid="ai-file"
             />

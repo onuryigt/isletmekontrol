@@ -176,6 +176,146 @@ function setup(opts: { offline?: boolean; tokens?: Record<string, string>; db?: 
   return { srv, outbox, engine, events, seen, flags, tokens, base, openOffline };
 }
 
+describe('Kesintide tutar uyuşmazlığı', () => {
+  it('geçerli yeniden deneme iki sekmeden yalnız bir kez kabul edilir', async () => {
+    const factory = new IDBFactory();
+    const tabs = [setup({ db: createPosDb(factory) }), setup({ db: createPosDb(factory) })];
+    const shown = await tabs[0].outbox.add(tabs[0].base({ state: 'conflict',
+      cmd: { type: 'TREAT', lineId: uuid() },
+      conflict: { at: new Date().toISOString(), status: 403, kind: 'rejected', message: 'Salt okunur', options: ['retry'] },
+    }));
+    await tabs[1].outbox.reload();
+    const outcomes = await Promise.allSettled(tabs.map(tab => tab.engine.resolve(shown.seq, 'retry', tab.outbox.find(shown.seq))));
+    expect(outcomes.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect(outcomes.find(result => result.status === 'rejected')).toMatchObject({ reason: { code: 'POS_QUEUE_CHANGED' } });
+    expect(tabs.flatMap(tab => tab.events).filter(event => event.type === 'resolved')).toHaveLength(1);
+    for (const tab of tabs) {
+      expect(tab.outbox.find(shown.seq)).toMatchObject({ state: 'queued', opId: shown.opId, cmd: shown.cmd });
+      tab.engine.stop();
+    }
+  });
+
+  it.each([false, true])('eski yeniden deneme kararı diğer sekmenin tutar reddini ezmez (IndexedDB: %s)', async persistent => {
+    const factory = new IDBFactory();
+    const db = persistent ? createPosDb(factory) : memoryDb();
+    const s = setup({ db });
+    const second = setup({ db: persistent ? createPosDb(factory) : db });
+    const cmd = { type: 'TREAT' as const, lineId: uuid(), offlineAmount: 1500 };
+    const at = new Date().toISOString();
+    const shown = await s.outbox.add(s.base({ cmd, state: 'conflict',
+      conflict: { at, status: 403, kind: 'rejected', message: 'Salt okunur', options: ['retry', 'discard'] },
+    }));
+    await second.outbox.reload();
+    const current = await second.outbox.update(shown.seq, {
+      conflict: { at, status: 409, kind: 'rejected', code: 'POS_OFFLINE_AMOUNT_CHANGED', message: 'Tutar değişti', options: ['discard'] },
+    });
+    await expect(s.engine.resolve(shown.seq, 'retry', shown)).rejects.toMatchObject({ code: 'POS_QUEUE_CHANGED' });
+    expect(s.outbox.find(shown.seq)).toEqual(current);
+    await second.outbox.reload();
+    expect(second.outbox.find(shown.seq)).toEqual(current);
+    expect(s.events.some(event => event.type === 'resolved')).toBe(false);
+  });
+
+  it('diğer sekmenin yeni fiyat teklifini eski tutar onayı değiştiremez', async () => {
+    const db = memoryDb();
+    const s = setup({ db });
+    const other = setup({ db });
+    const cmd = { type: 'TREAT' as const, lineId: uuid(), offlineAmount: 1500 };
+    const shown = await s.outbox.add(s.base({ cmd, paymentCurrency: 'TRY', state: 'conflict',
+      conflict: { at: new Date().toISOString(), kind: 'rejected', status: 409, code: 'POS_OFFLINE_AMOUNT_CHANGED',
+        options: ['apply_amount', 'discard'], message: 'Tutar değişti', quote: { expectedAmount: 1500, amount: 2000 } },
+    }));
+    await other.outbox.reload();
+    const current = await other.outbox.update(shown.seq, { conflict: { ...shown.conflict!, quote: { expectedAmount: 1500, amount: 2100 } } });
+    await expect(s.engine.resolve(shown.seq, 'apply_amount', shown)).rejects.toMatchObject({ code: 'POS_QUEUE_CHANGED' });
+    expect(s.outbox.find(shown.seq)).toEqual(current);
+    await other.outbox.reload();
+    expect(other.outbox.find(shown.seq)).toEqual(current);
+  });
+
+  it('toplu yanıtta atlanan nakit aynı kimlikle bekler', async () => {
+    const s = setup();
+    const cmd = { type: 'TREAT' as const, lineId: uuid(), offlineAmount: 1500 };
+    const { id } = await s.openOffline([cmd, { type: 'PAY', mode: 'AMOUNT', paymentMethodId: uuid(), amount: 10000 }]);
+    const [opening, op, cash] = s.outbox.entries();
+    const ticket = { id, version: 1, status: 'OPEN', lines: [] } as unknown as Ticket;
+    let calls = 0;
+    s.srv.transport.replay = async () => {
+      calls++;
+      return { results: [
+        { opId: opening.opId, status: 'ok', ticket },
+        { opId: op.opId, status: 'error', error: { status: 409, code: 'POS_OFFLINE_AMOUNT_CHANGED',
+          message: 'Tutar değişti', details: { ticket, expectedAmount: 1500, amount: 2000 } } },
+        { opId: cash.opId, status: 'skipped' },
+      ] };
+    };
+    s.flags.offline = false;
+    try {
+      await s.engine.drain();
+      expect(calls).toBe(1);
+      expect(s.outbox.find(op.seq)?.conflict?.code).toBe('POS_OFFLINE_AMOUNT_CHANGED');
+      expect(s.outbox.find(cash.seq)).toMatchObject({ opId: cash.opId, cmd: cash.cmd, state: 'queued' });
+    } finally {
+      s.engine.stop();
+    }
+  });
+
+  const lineId = uuid();
+  for (const cmd of [
+    { type: 'DISCOUNT', lineId, offlineAmount: 1500 },
+    { type: 'VOID_LINE', lineId, offlineAmount: 1500 },
+    { type: 'TREAT', lineId, offlineAmount: 1500 },
+    { type: 'WASTE_LINE', lineId, offlineAmount: 1500 },
+  ] as const) {
+    it('yalnız doğrulanan yeni tutar aynı işlemle sıraya döner · ' + cmd.type, async () => {
+      const s = setup();
+      const op = await s.outbox.add(s.base({ cmd, paymentCurrency: 'TRY' }));
+      const cash = await s.outbox.add(s.base({ cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: uuid(), amount: 7000 } }));
+      s.srv.st.replaySupported = false;
+      s.srv.tickets.set('t1', { id: 't1', version: 1, status: 'OPEN', lines: [] } as unknown as Ticket);
+      s.srv.transport.command = async () => {
+        throw new ApiError(409, 'Tutar değişti', 'POS_OFFLINE_AMOUNT_CHANGED', { expectedAmount: 1500, amount: 2000 });
+      };
+      s.flags.offline = false;
+      await s.engine.drain();
+      s.flags.offline = true;
+      const shown = s.outbox.find(op.seq)!;
+      expect(shown.conflict).toMatchObject({ options: ['apply_amount', 'discard'], quote: { expectedAmount: 1500, amount: 2000 } });
+      await s.engine.resolve(op.seq, 'apply_amount', shown);
+      expect(s.outbox.find(op.seq)).toMatchObject({ opId: op.opId, state: 'queued', cmd: { ...cmd, offlineAmount: 2000 } });
+      expect(s.outbox.find(cash.seq)).toMatchObject({ opId: cash.opId, cmd: cash.cmd });
+      s.engine.stop();
+    });
+
+
+    it.each([true, false])('tek deneme ve korunan nakit (adisyon döndü: %s) · ' + cmd.type, async withTicket => {
+      const s = setup();
+      const { id } = await s.openOffline([cmd, { type: 'PAY', mode: 'AMOUNT', paymentMethodId: uuid(), amount: 10000 }]);
+      const [, op, cash] = s.outbox.entries();
+      s.srv.st.replaySupported = false;
+      let calls = 0;
+      s.srv.transport.command = async () => {
+        calls++;
+        throw new ApiError(409, 'Tutar değişti', 'POS_OFFLINE_AMOUNT_CHANGED', {
+          expectedAmount: 1500, amount: 2000, ...(withTicket ? { ticket: s.srv.tickets.get(id) } : {}),
+        });
+      };
+      s.flags.offline = false;
+      try {
+        await s.engine.drain();
+        await s.engine.drain();
+        expect(calls).toBe(1);
+        expect(s.outbox.find(op.seq)).toMatchObject({ cmd, state: 'conflict', conflict: {
+          code: 'POS_OFFLINE_AMOUNT_CHANGED', message: 'Tutar değişti', options: ['discard'],
+        } });
+        expect(s.outbox.find(cash.seq)).toMatchObject({ opId: cash.opId, cmd: cash.cmd, state: 'queued' });
+      } finally {
+        s.engine.stop();
+      }
+    });
+  }
+});
+
 describe('eşitleyici (sync)', () => {
   it.each(['submit', 'enqueue'] as const)('açılış geçici numara beklerken gelen ürün ve ödeme onun önüne geçmez (%s)', async yol => {
     const s = setup();
@@ -1738,4 +1878,36 @@ it('toplu ret sonrası aynı masanın yeni açılışı önceki adisyonun nakit 
   expect(s.outbox.byOp(bad.opId)?.state).toBe('conflict');
   expect(s.outbox.size).toBe(1);
   expect(s.events.filter(e => e.type === 'sent' && e.entry.opId === pay.opId)).toHaveLength(1);
+});
+
+describe('kesintiden dönüşte vazgeçme kararı', () => {
+  const failed = {kind:'rejected', status:404, options:['discard'], at:'2026-12-01T12:00:10Z', message:'Adisyon bulunamadı'} as const;
+  it.each(['bellek', 'depo'])('diğer sekmenin değiştirdiği işlemi silmez (%s)', async kind => {
+    const db = kind === 'depo' ? createPosDb(new IDBFactory()) : memoryDb();
+    const s = setup({db});
+    const first = await s.outbox.add(s.base({state:'conflict',conflict:{...failed,options:['discard']},cmd:{type:'ADD_ITEM',menuItemId:'tea'}}));
+    const second = await s.outbox.add(s.base({cmd:{type:'ADD_ITEM',menuItemId:'toast'}}));
+    const other = new Outbox(db);
+    await other.ready;
+    await other.update(second.seq,{cmd:{type:'ADD_ITEM',menuItemId:'water'}});
+    await expect(s.engine.resolve(first.seq,'discard',first)).rejects.toMatchObject({code:'POS_QUEUE_CHANGED'});
+    expect(await db.getAll('outbox')).toEqual(other.entries());
+    expect(s.events.some(e=>e.type==='discarded')).toBe(false);
+  });
+  it('onaylanan ürünleri kaldırır, nakdi ve diğer adisyonu korur', async () => {
+    const db = createPosDb(new IDBFactory());
+    const s = setup({ db });
+    const first = await s.outbox.add(s.base({ state: 'conflict', conflict: { ...failed, options: ['discard'] },
+      cmd: { type: 'ADD_ITEM', menuItemId: 'tea' } }));
+    const second = await s.outbox.add(s.base({ cmd: { type: 'ADD_ITEM', menuItemId: 'toast' } }));
+    const payment = await s.outbox.add(s.base({ cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 7500 } }));
+    const other = await s.outbox.add(s.base({ ticketId: 't2', cmd: { type: 'ADD_ITEM', menuItemId: 'water' } }));
+    await s.engine.resolve(first.seq, 'discard', first);
+    expect(await db.getAll('outbox')).toEqual([payment, other]);
+    expect(s.outbox.entries()).toEqual([payment, other]);
+    expect(s.events.filter(e => e.type === 'discarded')).toEqual([
+      { type: 'discarded', entries: [first, second], reason: 'discard' },
+    ]);
+  });
+
 });
