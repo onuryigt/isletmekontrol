@@ -18,6 +18,7 @@ import KeyboardReturnIcon from '@mui/icons-material/KeyboardReturn';
 import { Box, ButtonBase, GlobalStyles, Paper, Portal, useMediaQuery } from '@mui/material';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import { useLanguage } from './terminalLanguage';
 import { useDs } from '../../design/ds';
 
 export type OskLayout = 'text' | 'numeric';
@@ -131,6 +132,7 @@ export function useOskOpen(): boolean {
 
 function Keyboard({ get, onClose }: { get: () => Binding; onClose(): void }) {
   const ds = useDs();
+  const { t: tr } = useLanguage();
   // Portal ilk yerleşimden sonra bağlanabilir. Ölçümü gerçek tuş takımı bağlanınca başlat.
   const [panel, setPanel] = useState<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
@@ -182,7 +184,7 @@ function Keyboard({ get, onClose }: { get: () => Binding; onClose(): void }) {
   const erase = useHoldRepeat(() => press('back'));
 
   const label = (k: string) =>
-    k === 'back' ? 'Sil' : k === 'enter' ? 'Tamam' : k === 'hide' ? 'Klavyeyi kapat' : k === 'shift' ? 'Büyük harf' : k === 'space' ? 'Boşluk' : k === ',' ? 'Virgül' : upper ? k.toLocaleUpperCase('tr-TR') : k;
+    k === 'back' ? tr('Sil', 'Delete') : k === 'enter' ? tr('Tamam', 'OK') : k === 'hide' ? tr('Klavyeyi kapat', 'Close keyboard') : k === 'shift' ? tr('Büyük harf', 'Uppercase') : k === 'space' ? tr('Boşluk', 'Space') : k === ',' ? tr('Virgül', 'Comma') : upper ? k.toLocaleUpperCase('tr-TR') : k;
 
   return (
     <Portal>
@@ -194,7 +196,7 @@ function Keyboard({ get, onClose }: { get: () => Binding; onClose(): void }) {
         ref={setPanel}
         data-osk-panel
         role="group"
-        aria-label={`Ekran klavyesi${b.label ? `: ${b.label}` : ''}`}
+        aria-label={`${tr('Ekran klavyesi', 'On-screen keyboard')}${b.label ? `: ${b.label}` : ''}`}
         elevation={8}
         onPointerDown={(e) => e.preventDefault()}
         onMouseDown={(e) => e.preventDefault()}
@@ -241,7 +243,7 @@ function Keyboard({ get, onClose }: { get: () => Binding; onClose(): void }) {
                       '&:active': { transform: 'scale(0.96)' },
                     }}
                   >
-                    {k === 'back' ? <BackspaceOutlinedIcon /> : k === 'enter' ? <KeyboardReturnIcon /> : k === 'hide' ? <KeyboardHideOutlinedIcon /> : k === 'shift' ? '⇧' : k === 'space' ? 'boşluk' : upper ? k.toLocaleUpperCase('tr-TR') : k}
+                    {k === 'back' ? <BackspaceOutlinedIcon /> : k === 'enter' ? <KeyboardReturnIcon /> : k === 'hide' ? <KeyboardHideOutlinedIcon /> : k === 'shift' ? '⇧' : k === 'space' ? tr('Boşluk', 'Space') : upper ? k.toLocaleUpperCase('tr-TR') : k}
                   </ButtonBase>
                 );
               })}

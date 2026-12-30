@@ -1,4 +1,4 @@
-import { useLanguage } from './terminalLanguage';
+import { type Say, useLanguage } from './terminalLanguage';
 import { CASH_DECISION_NOTICE } from './offline/rebase';
 /**
  * POS-10a: Bağlantı paneli (göstergeye dokununca). Durum ve nedeni, son
@@ -17,39 +17,40 @@ import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { timeOf } from '../../lib/format';
-import { CONN_LABEL } from './ConnectionIndicator';
+import { CONN_LABEL, REASON_ENGLISH } from './ConnectionIndicator';
 import { useOffline } from './offline/OfflineContext';
 import type { OutboxEntry, OutboxState } from './offline/outbox';
-import { PRINT_KIND_LABEL, PRINT_STATUS_LABEL } from './offline/printQueue';
+import type { PrintStatus } from './offline/printQueue';
 
-const STATE_LABEL: Record<OutboxState, string> = { queued: 'Kuyrukta', sending: 'Gönderiliyor', conflict: 'Çakışma', auth: 'PIN bekliyor' };
+const stateLabel = (state: OutboxState, tr: Say) => ({ queued: tr('Kuyrukta', 'Queued'), sending: tr('Gönderiliyor', 'Sending'), conflict: tr('Çakışma', 'Conflict'), auth: tr('PIN bekliyor', 'Awaiting PIN') })[state];
+const printState = (status: PrintStatus, tr: Say) => ({ waiting: tr('Bekliyor', 'Waiting'), sent: tr('Gönderildi', 'Sent'), printed: tr('Basıldı', 'Printed'), failed: tr('Hata', 'Error'), none: tr('Yazdırma yok', 'No printing') })[status];
 
 /** Kesikken açık / kapalı işlemler (docs/pos-cevrimdisi.md §8). */
-export const OFFLINE_OPEN = [
-  'Ürün ekleme (seçenek, porsiyon, set menü, not), adet, kalem notu, taslak kalemi silme',
-  'Hızlı satış adisyonu ve masa açma (kişi sayısı, müşteri adı): geçici numara Ç-1, Ç-2 …',
-  'Adisyonu bekletme, başka açık adisyona geçme (son bilinen hal)',
-  'Hesap isteme, müşteri, kişi sayısı, adisyon notu',
-  'PIN ile giriş ve kilit (bu cihazda daha önce girmiş personel)',
-  'Nakit ödeme ve adisyon kapama (tutarla; kısmi nakit dahil): para üstü cihazda, ödeme kuyruğa yazılır, adisyon "Kapandı (kuyrukta)" (işletme ayarı kapalıysa yok)',
-  'Kart "sonra eşle": bağımsız cihazdan çekilen kart (işletme ayarı açıksa; yönetici panelde eşler)',
+export const offlineOpen = (tr: Say) => [
+  tr('Ürün ekleme (seçenek, porsiyon, set menü, not), adet, kalem notu, taslak kalemi silme', 'Adding items (options, portions, set menus, notes), quantities, item notes, removing draft items'),
+  tr('Hızlı satış adisyonu ve masa açma (kişi sayısı, müşteri adı): geçici numara Ç-1, Ç-2 …', 'Quick sale tickets and opening tables (guests, customer name): temporary numbers Ç-1, Ç-2 …'),
+  tr('Adisyonu bekletme, başka açık adisyona geçme (son bilinen hal)', 'Putting a ticket on hold and switching to another open ticket (last known state)'),
+  tr('Hesap isteme, müşteri, kişi sayısı, adisyon notu', 'Requesting the bill, customer, number of guests, ticket note'),
+  tr('PIN ile giriş ve kilit (bu cihazda daha önce girmiş personel)', 'Signing in with PIN and locking (staff who used this device before)'),
+  tr('Nakit ödeme ve adisyon kapama (tutarla; kısmi nakit dahil): para üstü cihazda, ödeme kuyruğa yazılır, adisyon "Kapandı (kuyrukta)" (işletme ayarı kapalıysa yok)', 'Cash payment and closing the ticket (by amount, partial cash included): change is calculated here, the payment is queued and the ticket shows “Closed (queued)” (unless the business turned this off)'),
+  tr('Kart "sonra eşle": bağımsız cihazdan çekilen kart (işletme ayarı açıksa; yönetici panelde eşler)', 'Card “match later”: card charged on a separate device (if the business allows it; a manager matches it in the panel)'),
 ];
-export const OFFLINE_CLOSED = [
-  'Kart / terminal, yemek kartı, mobil ödeme; hesap bölme ve kalem bazlı ödeme; ödeme silme / düzeltme, iade, yeniden açma',
-  'Bekleyen kart ödemeleri, cari hesaplar, sadakat ve personel puanıyla ödeme, ödenmez',
-  'İkram, iptal / zayi, indirim, fiyat değiştirme, servis ücreti, adisyon iptali',
-  'Masa taşıma / birleştirme, ürün taşıma, garson atama, devralma',
-  'Tükendi işaretleme, masa temizleme',
-  'Mutfağa gönderme, marş, yeniden basma, servis edildi, hesap fişi, çağrı numarası',
-  'Kampanya / kupon, silmeyi ya da taşımayı geri alma, uzaktan onay talebi',
-  'Paket servis ve platform siparişleri',
-  'Eşlemeyi kaldırma',
+export const offlineClosed = (tr: Say) => [
+  tr('Kart / terminal, yemek kartı, mobil ödeme; hesap bölme ve kalem bazlı ödeme; ödeme silme / düzeltme, iade, yeniden açma', 'Card / terminal, meal card, mobile payment; splitting the bill and paying by item; deleting or correcting payments, refunds, reopening'),
+  tr('Bekleyen kart ödemeleri, cari hesaplar, sadakat ve personel puanıyla ödeme, ödenmez', 'Pending card payments, accounts, loyalty and staff points, unpaid'),
+  tr('İkram, iptal / zayi, indirim, fiyat değiştirme, servis ücreti, adisyon iptali', 'Complimentary, void / waste, discounts, price changes, service charge, voiding a ticket'),
+  tr('Masa taşıma / birleştirme, ürün taşıma, garson atama, devralma', 'Moving / merging tables, moving items, assigning a waiter, taking over'),
+  tr('Tükendi işaretleme, masa temizleme', 'Marking items sold out, cleaning tables'),
+  tr('Mutfağa gönderme, marş, yeniden basma, servis edildi, hesap fişi, çağrı numarası', 'Sending to the kitchen, fire, reprinting, marking as served, bill slip, call number'),
+  tr('Kampanya / kupon, silmeyi ya da taşımayı geri alma, uzaktan onay talebi', 'Campaigns / coupons, undoing a removal or a move, remote approval requests'),
+  tr('Paket servis ve platform siparişleri', 'Delivery and platform orders'),
+  tr('Eşlemeyi kaldırma', 'Unpairing the device'),
 ];
 
-const probeLabel = (value?: boolean | null) => value == null ? 'Bekleniyor' : value ? 'Erişiliyor' : 'Erişilemiyor';
+const probeLabel = (value: boolean | null | undefined, tr: Say) => value == null ? tr('Bekleniyor', 'Waiting') : value ? tr('Erişiliyor', 'Reachable') : tr('Erişilemiyor', 'Unreachable');
 
 export function ConnectionPanel() {
-  const { t: translateNotice } = useLanguage();
+  const { t: tr } = useLanguage();
   const off = useOffline();
   const ds = useDs();
   const titleId = useId();
@@ -60,100 +61,100 @@ export function ConnectionPanel() {
     return [...m.entries()];
   }, [entries]);
   const recent = useMemo(() => [...log].reverse().slice(0, 40), [log]);
-  const stateText = conn.testMode ? 'Çevrimdışı (deneme kipi)' : CONN_LABEL[conn.state];
+  const stateText = conn.testMode ? tr('Çevrimdışı (deneme)', 'Offline test') : tr(CONN_LABEL[conn.state], { online: 'Online', offline: 'Offline', weak: 'Weak connection' }[conn.state]);
   const persistent = rt.db.persistent;
 
   return (
     <Drawer anchor="right" open={off.panelOpen} onClose={off.closePanel} slotProps={{ paper: { sx: { width: { xs: '100%', sm: 480 }, bgcolor: ds.bg }, 'aria-labelledby': titleId } as object }}>
       <Stack direction="row" alignItems="center" sx={{ px: 2, py: 1.5, bgcolor: ds.surface, borderBottom: `1px solid ${ds.line}` }}>
         <Typography id={titleId} component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 20, flex: 1 }}>
-          Bağlantı
+          {tr('Bağlantı', 'Connection')}
         </Typography>
-        <IconButton aria-label="Kapat" onClick={off.closePanel} sx={{ width: 48, height: 48 }}>
+        <IconButton aria-label={tr('Kapat', 'Close')} onClick={off.closePanel} sx={{ width: 48, height: 48 }}>
           <CloseIcon />
         </IconButton>
       </Stack>
       <Box sx={{ p: 2, overflow: 'auto', display: 'grid', gap: 2 }}>
-        <Box component="section" aria-label="Durum" sx={{ p: 1.5, borderRadius: '12px', bgcolor: ds.surface, border: `1px solid ${ds.line}` }}>
+        <Box component="section" aria-label={tr('Durum', 'Status')} sx={{ p: 1.5, borderRadius: '12px', bgcolor: ds.surface, border: `1px solid ${ds.line}` }}>
           <Typography fontWeight={700} sx={{ fontSize: 18, color: conn.state === 'online' ? ds.good : conn.state === 'weak' ? ds.warn : ds.crit }}>
             {stateText}
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            {conn.reason}
+            {tr(conn.reason, REASON_ENGLISH[conn.reason] ?? conn.reason)}
           </Typography>
           <Typography variant="body2">
-            İnternet (site) · {probeLabel(conn.internet)} / Bulut · {probeLabel(conn.cloud)}
+            {tr('İnternet (site)', 'Internet (site)')} · {probeLabel(conn.internet, tr)} / {tr('Bulut', 'Cloud')} · {probeLabel(conn.cloud, tr)}
           </Typography>
           <Typography variant="body2" sx={{ mt: 0.5 }}>
-            {conn.state === 'offline' ? `Kesinti başlangıcı: ${timeOf(new Date(conn.since))}.` : `Bu durumda: ${timeOf(new Date(conn.since))} itibarıyla.`}
-            {conn.state === 'offline' && conn.lastOnlineAt ? ` Son bağlantı: ${timeOf(new Date(conn.lastOnlineAt))}.` : ''}
+            {conn.state === 'offline' ? `${tr('Kesinti başlangıcı', 'Offline since')}: ${timeOf(new Date(conn.since))}.` : `${tr('Bu durumun başlangıcı', 'In this state since')}: ${timeOf(new Date(conn.since))}.`}
+            {conn.state === 'offline' && conn.lastOnlineAt ? ` ${tr('Son bağlantı', 'Last connection')}: ${timeOf(new Date(conn.lastOnlineAt))}.` : ''}
           </Typography>
           {conn.state !== 'online' && (
             <Typography variant="body2" sx={{ mt: 0.5, color: ds.ink2 }}>
-              Satış sürüyor; işlemler cihazda kuyruğa yazılıyor ve bağlantı gelince sırayla gönderiliyor. Stok ve "tükendi" bilgisi eski olabilir.
+              {tr('Satış sürüyor; işlemler cihazda kuyruğa yazılıyor ve bağlantı gelince sırayla gönderiliyor. Stok ve "tükendi" bilgisi eski olabilir.', 'Sales continue; operations are queued on this device and sent in order when the connection is back. Stock and sold-out information may be out of date.')}
             </Typography>
           )}
           <Stack direction="row" spacing={1} sx={{ mt: 1.5, flexWrap: 'wrap', rowGap: 1 }}>
             <Button variant="contained" startIcon={<SendIcon />} onClick={() => rt.syncNow()} disabled={!entries.length} sx={{ minHeight: 48 }}>
-              Şimdi gönder
+              {tr('Şimdi gönder', 'Send now')}
             </Button>
             {conflicts.length > 0 && (
               <Button variant="outlined" color="error" onClick={off.openConflicts} sx={{ minHeight: 48 }}>
-                Çakışmaları aç ({conflicts.length})
+                {tr('Çakışmaları aç', 'Open conflicts')} ({conflicts.length})
               </Button>
             )}
           </Stack>
         </Box>
 
         {!persistent && (
-          <Alert severity="warning">Bu tarayıcı cihazda kalıcı depo vermiyor: sayfa kapanırsa kuyruktaki işlemler kaybolur. Bağlantı gelene kadar bu sekmeyi kapatmayın.</Alert>
+          <Alert severity="warning">{tr('Bu tarayıcı cihazda kalıcı depo vermiyor: sayfa kapanırsa kuyruktaki işlemler kaybolur. Bağlantı gelene kadar bu sekmeyi kapatmayın.', 'This browser has no permanent storage: queued operations are lost if the page closes. Do not close this tab until the connection is back.')}</Alert>
         )}
 
         {off.canTest && (
-          <Box component="section" aria-label="Çevrimdışı deneme" sx={{ p: 1.5, borderRadius: '12px', bgcolor: ds.surface, border: `1px solid ${ds.line}` }}>
+          <Box component="section" aria-label={tr('Çevrimdışı deneme', 'Offline test')} sx={{ p: 1.5, borderRadius: '12px', bgcolor: ds.surface, border: `1px solid ${ds.line}` }}>
             <FormControlLabel
               control={<Switch checked={conn.testMode} onChange={(e) => rt.setTestMode(e.target.checked)} />}
-              label={<Typography fontWeight={600}>Çevrimdışını dene</Typography>}
+              label={<Typography fontWeight={600}>{tr('Çevrimdışını dene', 'Try offline mode')}</Typography>}
               sx={{ minHeight: 48, m: 0 }}
             />
             <Typography variant="body2" color="text.secondary">
-              İstekler yapay olarak kesilir; ekran gerçek bir kesintideki gibi çalışır. Bitirince kuyruk gönderilir ve rapor sunucuya yazılır.
+              {tr('İstekler yapay olarak kesilir; ekran gerçek bir kesintideki gibi çalışır. Bitirince kuyruk gönderilir ve rapor sunucuya yazılır.', 'Requests are blocked on purpose; the screen works as in a real outage. When you finish, the queue is sent and a report is saved on the server.')}
             </Typography>
           </Box>
         )}
 
         {auth.length > 0 && (
-          <Box component="section" aria-label="PIN bekleyenler">
+          <Box component="section" aria-label={tr('PIN bekleyenler', 'Awaiting PIN')}>
             <Typography component="h3" fontWeight={700} sx={{ mb: 1 }}>
-              PIN bekleyen işlemler
+              {tr('PIN bekleyen işlemler', 'Operations awaiting PIN')}
             </Typography>
             {auth.map((a) => (
               <Stack key={a.membershipId} direction="row" alignItems="center" spacing={1} sx={{ py: 0.5 }}>
                 <Typography sx={{ flex: 1 }}>
-                  {a.staffName}: {a.count} işlem
+                  {a.staffName}: {tr('{n} işlem', '{n} operations', { n: a.count })}
                 </Typography>
                 <Button variant="outlined" onClick={() => off.askAuth(a.membershipId)} sx={{ minHeight: 44 }}>
-                  PIN gir
+                  {tr('PIN gir', 'Enter PIN')}
                 </Button>
               </Stack>
             ))}
           </Box>
         )}
 
-        <Box component="section" aria-label="Kuyruk">
+        <Box component="section" aria-label={tr('Kuyruk', 'Queue')}>
           <Typography component="h3" fontWeight={700} sx={{ mb: 1 }}>
-            Kuyruk ({entries.length})
+            {tr('Kuyruk', 'Queue')} ({entries.length})
           </Typography>
           {!entries.length ? (
             <Typography variant="body2" color="text.secondary">
-              Kuyrukta bekleyen işlem yok.
+              {tr('Kuyrukta bekleyen işlem yok.', 'No operations in the queue.')}
             </Typography>
           ) : (
             <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1 }}>
               {groups.map(([ticketId, list]) => (
                 <Box component="li" key={ticketId} sx={{ p: 1.25, borderRadius: '10px', bgcolor: ds.surface, border: `1px solid ${ds.line}` }}>
                   <Typography fontWeight={700}>{rt.ticketName(ticketId)}</Typography>
-                  <Box component="ul" aria-label={`${rt.ticketName(ticketId)} kuyruğu`} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+                  <Box component="ul" aria-label={tr('{ticket} kuyruğu', 'Queue of {ticket}', { ticket: rt.ticketName(ticketId) })} sx={{ listStyle: 'none', m: 0, p: 0 }}>
                     {list.map((e) => (
                       <Box component="li" key={e.seq} sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 0.5, borderTop: `1px solid ${ds.line}` }}>
                         <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -162,11 +163,11 @@ export function ConnectionPanel() {
                           </Typography>
                           <Typography variant="caption" color="text.secondary">
                             {e.staffName} · {timeOf(e.createdAt)}
-                            {e.attempts ? ` · ${e.attempts}. deneme` : ''}
-                            {e.state === 'conflict' && e.conflict ? ` · ${e.conflict.code === 'POS_CASH_DECISION_REQUIRED' ? translateNotice(CASH_DECISION_NOTICE.tr, CASH_DECISION_NOTICE.en) : e.conflict.message}` : ''}
+                            {e.attempts ? ` · ${tr('{n}. deneme', 'attempt {n}', { n: e.attempts })}` : ''}
+                            {e.state === 'conflict' && e.conflict ? ` · ${e.conflict.code === 'POS_CASH_DECISION_REQUIRED' ? tr(CASH_DECISION_NOTICE.tr, CASH_DECISION_NOTICE.en) : e.conflict.message}` : ''}
                           </Typography>
                         </Box>
-                        <Chip size="small" label={STATE_LABEL[e.state]} color={e.state === 'conflict' ? 'error' : e.state === 'auth' ? 'warning' : 'default'} variant={e.state === 'queued' ? 'outlined' : 'filled'} />
+                        <Chip size="small" label={stateLabel(e.state, tr)} color={e.state === 'conflict' ? 'error' : e.state === 'auth' ? 'warning' : 'default'} variant={e.state === 'queued' ? 'outlined' : 'filled'} />
                       </Box>
                     ))}
                   </Box>
@@ -177,12 +178,12 @@ export function ConnectionPanel() {
         </Box>
 
         {off.kitchen.length > 0 && (
-          <Box component="section" aria-label="Mutfağa gönderilmeyi bekleyenler">
+          <Box component="section" aria-label={tr('Mutfağa gönderilmeyi bekleyenler', 'Waiting to be sent to the kitchen')}>
             <Typography component="h3" fontWeight={700} sx={{ mb: 0.5 }}>
-              Mutfağa gönderilmeyi bekleyenler
+              {tr('Mutfağa gönderilmeyi bekleyenler', 'Waiting to be sent to the kitchen')}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-              Bu adisyonlara kesikken ürün eklendi; mutfağa henüz gitmedi.
+              {tr('Bu adisyonlara kesikken ürün eklendi; mutfağa henüz gitmedi.', 'Items were added to these tickets offline; they have not reached the kitchen yet.')}
             </Typography>
             {off.kitchen.map((id) => (
               <KitchenRow key={id} ticketId={id} />
@@ -190,13 +191,13 @@ export function ConnectionPanel() {
           </Box>
         )}
 
-        <Box component="section" aria-label="Yazdırma kuyruğu">
+        <Box component="section" aria-label={tr('Yazdırma kuyruğu', 'Print queue')}>
           <Typography component="h3" fontWeight={700} sx={{ mb: 1 }}>
-            Yazdırma kuyruğu ({off.prints.length})
+            {tr('Yazdırma kuyruğu', 'Print queue')} ({off.prints.length})
           </Typography>
           {!off.prints.length ? (
             <Typography variant="body2" color="text.secondary">
-              Çevrimdışı yapılıp yazdırması beklenen işlem yok.
+              {tr('Çevrimdışı yapılıp yazdırması beklenen işlem yok.', 'Nothing done offline is waiting to print.')}
             </Typography>
           ) : (
             <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 0.5 }}>
@@ -204,18 +205,18 @@ export function ConnectionPanel() {
                 <Box component="li" key={j.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, p: 1, borderRadius: '10px', bgcolor: ds.surface, border: `1px solid ${ds.line}` }}>
                   <Box sx={{ flex: 1, minWidth: 0 }}>
                     <Typography variant="body2" fontWeight={600}>
-                      {PRINT_KIND_LABEL[j.kind]}: {j.label}
+                      {j.kind === 'KITCHEN' ? tr('Mutfak fişi', 'Kitchen slip') : tr('Fiş ve mutfak', 'Receipt and kitchen')}: {j.label}
                     </Typography>
                     <Typography variant="caption" color="text.secondary">
                       {timeOf(j.createdAt)}
-                      {j.status === 'waiting' ? ' · bağlantı gelince sunucuya gider' : j.status === 'none' ? ' · yazıcı tanımlı değil ya da ayar kapalı' : ''}
+                      {j.status === 'waiting' ? ` · ${tr('bağlantı gelince sunucuya gider', 'sent to the server when the connection is back')}` : j.status === 'none' ? ` · ${tr('yazıcı tanımlı değil ya da ayar kapalı', 'no printer is set or printing is off')}` : ''}
                       {j.error ? ` · ${j.error}` : ''}
                     </Typography>
                   </Box>
-                  <Chip size="small" label={PRINT_STATUS_LABEL[j.status]} color={j.status === 'failed' ? 'error' : j.status === 'printed' ? 'success' : 'default'} variant={j.status === 'waiting' ? 'outlined' : 'filled'} />
+                  <Chip size="small" label={printState(j.status, tr)} color={j.status === 'failed' ? 'error' : j.status === 'printed' ? 'success' : 'default'} variant={j.status === 'waiting' ? 'outlined' : 'filled'} />
                   {j.status === 'failed' && (
                     <Button size="small" variant="outlined" onClick={() => void rt.prints.retry(j.id, rt.printDriver)} disabled={off.offline} sx={{ minHeight: 40 }}>
-                      Yeniden dene
+                      {tr('Yeniden dene', 'Try again')}
                     </Button>
                   )}
                 </Box>
@@ -224,30 +225,30 @@ export function ConnectionPanel() {
           )}
         </Box>
 
-        <Box component="section" aria-label="Kesikken açık ve kapalı işlemler">
+        <Box component="section" aria-label={tr('Kesikken açık ve kapalı işlemler', 'Available and unavailable offline')}>
           <Typography component="h3" fontWeight={700} sx={{ mb: 1 }}>
-            Kesikken açık / kapalı
+            {tr('Kesikken açık / kapalı', 'Available / unavailable offline')}
           </Typography>
-          <Box component="ul" aria-label="Kesikken açık" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-            {OFFLINE_OPEN.map((t) => (
+          <Box component="ul" aria-label={tr('Kesikken açık', 'Available offline')} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+            {offlineOpen(tr).map((t) => (
               <Box component="li" key={t} sx={{ display: 'flex', gap: 1, py: 0.25 }}>
                 <CheckIcon sx={{ fontSize: 18, color: ds.good, mt: '2px' }} aria-hidden />
                 <Typography variant="body2">
                   <Box component="span" sx={{ fontWeight: 700 }}>
-                    Açık:{' '}
+                    {tr('Açık', 'Available')}:{' '}
                   </Box>
                   {t}
                 </Typography>
               </Box>
             ))}
           </Box>
-          <Box component="ul" aria-label="Kesikken kapalı" sx={{ listStyle: 'none', m: 0, p: 0, mt: 0.5 }}>
-            {OFFLINE_CLOSED.map((t) => (
+          <Box component="ul" aria-label={tr('Kesikken kapalı', 'Unavailable offline')} sx={{ listStyle: 'none', m: 0, p: 0, mt: 0.5 }}>
+            {offlineClosed(tr).map((t) => (
               <Box component="li" key={t} sx={{ display: 'flex', gap: 1, py: 0.25 }}>
                 <BlockIcon sx={{ fontSize: 18, color: ds.crit, mt: '2px' }} aria-hidden />
                 <Typography variant="body2">
                   <Box component="span" sx={{ fontWeight: 700 }}>
-                    İnternet gerekli:{' '}
+                    {tr('İnternet gerekli', 'Internet required')}:{' '}
                   </Box>
                   {t}
                 </Typography>
@@ -257,13 +258,13 @@ export function ConnectionPanel() {
         </Box>
 
         <Divider />
-        <Box component="section" aria-label="Eşitleme günlüğü">
+        <Box component="section" aria-label={tr('Eşitleme günlüğü', 'Sync log')}>
           <Typography component="h3" fontWeight={700} sx={{ mb: 1 }}>
-            Eşitleme günlüğü
+            {tr('Eşitleme günlüğü', 'Sync log')}
           </Typography>
           {!recent.length ? (
             <Typography variant="body2" color="text.secondary">
-              Henüz kayıt yok.
+              {tr('Henüz kayıt yok.', 'No records yet.')}
             </Typography>
           ) : (
             <Box component="ol" reversed sx={{ m: 0, pl: 0, listStyle: 'none' }}>
@@ -287,6 +288,7 @@ export function ConnectionPanel() {
 function KitchenRow({ ticketId }: { ticketId: string }) {
   const off = useOffline();
   const { rt } = off;
+  const { t: tr } = useLanguage();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
@@ -305,10 +307,10 @@ function KitchenRow({ ticketId }: { ticketId: string }) {
           }}
           sx={{ minHeight: 44 }}
         >
-          Mutfağa gönder
+          {tr('Mutfağa gönder', 'Send to kitchen')}
         </Button>
         <Button disabled={busy} onClick={() => rt.skipKitchen(ticketId)} sx={{ minHeight: 44 }}>
-          Gönderme
+          {tr('Gönderme', 'Do not send')}
         </Button>
       </Stack>
       {error && (

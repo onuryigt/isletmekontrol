@@ -6,6 +6,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { useDs } from '../../design/ds';
 import { useOskField } from './OnScreenKeyboard';
+import { useLanguage } from './terminalLanguage';
 import { useFocusRing } from './ui';
 
 const letters = 'qwertyuıopğüasdfghjklşizxcvbnmöç';
@@ -23,6 +24,7 @@ export function GuestNameField({ value, onChange, required, hideSoftKeyboard, bu
   autoFocus: boolean;
 }) {
   const ds = useDs();
+  const { t: tr } = useLanguage();
   const ring = useFocusRing();
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -56,12 +58,12 @@ export function GuestNameField({ value, onChange, required, hideSoftKeyboard, bu
   }
 
   // Terminal klavyesi açıkken dokunma yalnız onu açar. Ad klavyesi düğmeyle de kullanılabilir.
-  const osk = useOskField({ value, onChange, onEdit: edit, onEnter, label: 'Müşteri adı', maxLength: limit });
+  const osk = useOskField({ value, onChange, onEdit: edit, onEnter, label: tr('Müşteri adı', 'Customer name'), maxLength: limit });
   return (
     <Box>
       <TextField
         required={required}
-        label={required ? 'Müşteri adı' : 'Müşteri adı (isteğe bağlı)'}
+        label={required ? tr('Müşteri adı', 'Customer name') : tr('Müşteri adı (isteğe bağlı)', 'Customer name (optional)')}
         inputRef={input}
         value={value}
         disabled={busy}
@@ -69,7 +71,7 @@ export function GuestNameField({ value, onChange, required, hideSoftKeyboard, bu
         onFocus={() => { if (touch && !hideSoftKeyboard && !osk.onPointerDown) setShown(true); }}
         autoFocus={autoFocus && !touch && !native && !tablet}
         fullWidth
-        helperText="Çoklu adisyonda adisyonları ayırt etmek için de kullanılır."
+        helperText={tr('Çoklu adisyonda adisyonları ayırt etmek için de kullanılır.', 'Also used to tell tickets apart when a table has several.')}
         slotProps={{ htmlInput: {
           maxLength: limit, inputMode: !native && ((!tablet && hideSoftKeyboard) || shown || touch) ? 'none' : 'text', autoComplete: 'off',
           ...(!shown && osk),
@@ -77,19 +79,19 @@ export function GuestNameField({ value, onChange, required, hideSoftKeyboard, bu
       />
       {!native && !tablet && <Button startIcon={<KeyboardOutlinedIcon />} aria-expanded={shown} aria-controls={shown ? id : undefined}
         disabled={busy} sx={{ minHeight: 44 }} onClick={() => setShown(!shown)}>
-        {shown ? 'Klavyeyi kapat' : 'Ekran klavyesi'}
+        {shown ? tr('Klavyeyi kapat', 'Close keyboard') : tr('Ekran klavyesi', 'On-screen keyboard')}
       </Button>}
       {!native && shown && (
-        <Box role="group" id={id} aria-label="Ad klavyesi"
+        <Box role="group" id={id} aria-label={tr('Ad klavyesi', 'Name keyboard')}
           sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 0.5,
             '& button': { minHeight: 44, fontSize: 16, fontWeight: 600, borderRadius: 1, bgcolor: ds.surface2, ...ring } }}>
           {[...keys].map(key => (
             <ButtonBase key={key} disabled={busy} onClick={() => edit(key)}>{key}</ButtonBase>
           ))}
-          <ButtonBase disabled={busy} aria-label="Son karakteri sil" onClick={() => edit('')}><BackspaceOutlinedIcon fontSize="small" /></ButtonBase>
+          <ButtonBase disabled={busy} aria-label={tr('Son karakteri sil', 'Delete last character')} onClick={() => edit('')}><BackspaceOutlinedIcon fontSize="small" /></ButtonBase>
           <ButtonBase disabled={busy} sx={{ gridColumn: '1 / span 2' }} onClick={() => setNumbers(!numbers)}>{numbers ? 'ABC' : '123'}</ButtonBase>
-          <ButtonBase disabled={busy} sx={{ gridColumn: 'span 3' }} onClick={() => edit(' ')}>Boşluk</ButtonBase>
-          <ButtonBase disabled={busy || numbers} sx={{ gridColumn: 'span 2' }} aria-pressed={upper} aria-label="Büyük harf" onClick={() => setUpper(!upper)}>Aa</ButtonBase>
+          <ButtonBase disabled={busy} sx={{ gridColumn: 'span 3' }} onClick={() => edit(' ')}>{tr('Boşluk', 'Space')}</ButtonBase>
+          <ButtonBase disabled={busy || numbers} sx={{ gridColumn: 'span 2' }} aria-pressed={upper} aria-label={tr('Büyük harf', 'Uppercase')} onClick={() => setUpper(!upper)}>Aa</ButtonBase>
         </Box>
       )}
     </Box>
