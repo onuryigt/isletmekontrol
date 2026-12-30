@@ -1315,6 +1315,20 @@ describe('satış ekranı (/satis)', () => {
       expect(screen.queryByRole('status', { name: /Yazılan adet/ })).not.toBeInTheDocument();
     });
 
+    it('paket ürünü tartılı tanımlansa bile kesirli satış yapılmaz, tam adet eklenir', async () => {
+      const server = posServer({ ...pkg1b, items: pkg1b.items.map(item => item.id === ITEM_PEYNIR
+        ? { ...item, isPackage: true, name: 'Kahvaltı paketi' } : item) });
+      renderPos(server.routes, { signedIn: true });
+      const button = await screen.findByRole('button', { name: /^Kahvaltı paketi,/ });
+      await userEvent.keyboard('1,5*');
+      await userEvent.click(button);
+      expect(await screen.findByText('Kahvaltı paketi adetle satılır; çarpan tam sayı olmalı.')).toBeInTheDocument();
+      expect(server.commands).toHaveLength(0);
+      await userEvent.keyboard('2*');
+      await userEvent.click(button);
+      await waitFor(() => expect(lastCmd(server)).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_PEYNIR, quantity: 2 }));
+    });
+
     it('kg ürünü: miktar penceresi canlı tutar gösterir, Enter ekler; kalemde miktar düzenlenir', async () => {
       const server = posServer(pkg1b);
       renderPos(server.routes, { signedIn: true });

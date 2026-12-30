@@ -614,6 +614,8 @@ export interface SaleCategory {
 }
 
 export interface SaleItem {
+  /** Ön ödemeli hak paketi yalnız tam adet satılır. */
+  isPackage?: boolean;
   saleWindow?: { from?: string | null; to?: string | null; days?: number[] | null } | null;
   /** Yalnız yerel fiyat listesi görünümünde, seçeneğin bu ürüne özel hazır farkı. */
   portionDeltas?: Record<string, number>;

@@ -192,7 +192,8 @@ export function SaleScreen({
   const [pendingLines, setPendingLines] = useState<string[]>([]);
   const { t: tr, language } = useLanguage();
   const items = useMemo(() => {
-    const list = localize(pkg?.items ?? [], language).map((item) => localizeSlots(item, language));
+    const list = localize(pkg?.items ?? [], language).map((item) =>
+      localizeSlots(item.isPackage ? { ...item, saleUnit: 'PIECE' as const } : item, language));
     return settings.showImages === false ? list.map(item => ({ ...item, imageUrl: null })) : list;
   }, [pkg, language, settings.showImages]);
   const categories = useMemo(() => localize(pkg?.categories ?? [], language), [pkg, language]);
