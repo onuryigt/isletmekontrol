@@ -84,7 +84,7 @@ export function MyCountPage() {
     submit.mutate(
       { templateId: template.id, branchId: branch.id, businessDate: day, entries: r.entries, note: note.trim() || undefined },
       { onSuccess: () => {
-        setSent(`${template.name} (${fmtDate(day)}) kaydedildi.`);
+        setSent(translate('{ad} ({gun}) kaydedildi.', { ad: template.name, gun: fmtDate(day) }));
         setForms(all => {
           const next = { ...all };
           delete next[formKey];

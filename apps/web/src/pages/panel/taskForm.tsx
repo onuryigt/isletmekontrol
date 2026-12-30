@@ -397,7 +397,7 @@ function PoolPicker(props: { existing: string[]; onClose(): void; onAdd(items: T
                   <span>
                     {i.text}
                     <Typography component="span" variant="caption" color="text.secondary">
-                      {[i.category, i.photoRequired && translate('fotoğraf ister'), already && 'listede'].filter(Boolean).map((x) => ` · ${x}`)}
+                      {[i.category, i.photoRequired && translate('fotoğraf ister'), already && translate('listede')].filter(Boolean).map((x) => ` · ${x}`)}
                     </Typography>
                   </span>
                 }

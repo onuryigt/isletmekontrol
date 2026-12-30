@@ -40,5 +40,13 @@ const dict: Record<string, string> = {
   "Özet hazırlanamadı.": "Не удалось подготовить сводку.",
   "Raporun işletmesini ve şubesini aboneliğin kapsamından seçin.": "Выберите бизнес и филиал отчёта в области подписки.",
   "Gönderilen dosya, artık görme izniniz olmayan bilgiler içeriyor.": "Отправленный файл содержит данные, на просмотр которых у вас больше нет прав.",
+  "Stok tüketimi": "Расход запасов",
+  "Sayım farkları": "Расхождения инвентаризации",
+  "Dönemde satıştan düşen, zayi olan ve sayımda eksik çıkan malzeme, şube şube miktar ve tutarıyla. Yalnız stok görme izni olan alıcıya yazılır.": "Материалы, списанные продажами, в потери и недостающие по инвентаризации за период, с количеством и суммой по филиалам. Только для получателей с правом просмотра склада.",
+  "Dönemde sayımda eksik ya da fazla çıkan ürünler, şube şube miktar ve tutarıyla. Yalnız stok görme izni olan alıcıya yazılır.": "Товары с недостачей или излишком по инвентаризации за период, с количеством и суммой по филиалам. Только для получателей с правом просмотра склада.",
+  "fiyatı bilinmeyen {n} ürün hariç": "без товаров с неизвестной ценой: {n}",
+  "{n} satır daha var; tamamı stok raporlarındadır.": "Ещё строк: {n}; полный список — в складских отчётах.",
+  "Bu dönemde sayım farkı yok.": "За этот период расхождений инвентаризации нет.",
+  "Bu dönemde stok tüketimi yok.": "За этот период расхода запасов нет.",
 };
 export default dict;

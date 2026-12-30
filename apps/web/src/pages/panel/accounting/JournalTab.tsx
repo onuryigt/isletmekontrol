@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Alert, Box, Card, Checkbox, Chip, FormControlLabel, Grid, Link, MenuItem, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Box, Card, Checkbox, Chip, FormControlLabel, Grid, Link, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
@@ -37,37 +37,39 @@ function EntryCard({ e }: { e: JournalEntry }) {
         </Box>
         <Chip size="small" label={e.sourceLabel} />
       </Stack>
-      <Table size="small" aria-label={t('Fiş {no} satırları', { no: e.no })}>
-        <TableHead>
-          <TableRow>
-            <TableCell>{t('Hesap')}</TableCell>
-            <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{t('Açıklama')}</TableCell>
-            <TableCell align="right">{t('Borç')}</TableCell>
-            <TableCell align="right">{t('Alacak')}</TableCell>
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {e.lines.map((l, i) => (
-            <TableRow key={i}>
-              <TableCell>
-                <Typography variant="body2" component="span" fontWeight={600}>
-                  {l.account.code}
-                </Typography>{' '}
-                <Typography variant="caption" color="text.secondary" component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
-                  {l.account.name}
-                </Typography>
-              </TableCell>
-              <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{l.text}</TableCell>
-              <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                {l.debit ? fmtMoney(l.debit) : ''}
-              </TableCell>
-              <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                {l.credit ? fmtMoney(l.credit) : ''}
-              </TableCell>
+      <TableContainer>
+        <Table size="small" aria-label={t('Fiş {no} satırları', { no: e.no })}>
+          <TableHead>
+            <TableRow>
+              <TableCell>{t('Hesap')}</TableCell>
+              <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{t('Açıklama')}</TableCell>
+              <TableCell align="right">{t('Borç')}</TableCell>
+              <TableCell align="right">{t('Alacak')}</TableCell>
             </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+          </TableHead>
+          <TableBody>
+            {e.lines.map((l, i) => (
+              <TableRow key={i}>
+                <TableCell>
+                  <Typography variant="body2" component="span" fontWeight={600}>
+                    {l.account.code}
+                  </Typography>{' '}
+                  <Typography variant="caption" color="text.secondary" component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+                    {l.account.name}
+                  </Typography>
+                </TableCell>
+                <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{l.text}</TableCell>
+                <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                  {l.debit ? fmtMoney(l.debit) : ''}
+                </TableCell>
+                <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                  {l.credit ? fmtMoney(l.credit) : ''}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
     </Card>
   );
 }

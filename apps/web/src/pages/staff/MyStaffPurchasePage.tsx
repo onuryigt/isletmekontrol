@@ -57,7 +57,7 @@ export function MyStaffPurchasePage() {
         <Card>
           <CardContent>
             <Typography variant="body2" color="text.secondary">
-              {[d.branchName, d.ticketNumber ? `Adisyon #${d.ticketNumber}` : null].filter(Boolean).join(' · ')}
+              {[d.branchName, d.ticketNumber ? t('Adisyon #{no}', { no: d.ticketNumber }) : null].filter(Boolean).join(' · ')}
             </Typography>
             <Stack component="ul" spacing={0.5} sx={{ listStyle: 'none', p: 0, m: 0, mt: 1 }} aria-label={t('Alınacak ürünler')}>
               {d.items.map((l, i) => (

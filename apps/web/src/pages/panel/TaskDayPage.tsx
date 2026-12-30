@@ -266,7 +266,7 @@ export function TaskDayPage() {
               <StatTile
                 label={translate('Açık')}
                 value={String(s.open)}
-                change={s.overdue ? `${s.overdue} gecikti` : undefined}
+                change={s.overdue ? translate('{n} gecikti', { n: s.overdue }) : undefined}
                 trend="bad"
                 note={s.overdue ? undefined : translate('geciken yok')}
               />

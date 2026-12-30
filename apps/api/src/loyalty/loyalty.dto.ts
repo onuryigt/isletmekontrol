@@ -91,6 +91,8 @@ export class MemberQueryDto {
   /** Ad, telefon ya da kart kodu. */
   @IsOptional() @IsString() @Length(0, 60) q?: string;
   @IsOptional() @Transform(bool) @IsBoolean() archived?: boolean;
+  /** Telefonu SMS koduyla doğrulananlar (`yes`) ya da telefonu olup doğrulanmayanlar (`no`). */
+  @IsOptional() @IsIn(['yes', 'no']) phoneVerified?: 'yes' | 'no';
   @IsOptional() @IsIn(['recent', 'name', 'balance', 'visits']) sort?: 'recent' | 'name' | 'balance' | 'visits';
   @IsOptional() @Transform(int) @IsInt() @Min(1) @Max(200) limit?: number;
   @IsOptional() @Transform(int) @IsInt() @Min(0) @Max(1_000_000) offset?: number;

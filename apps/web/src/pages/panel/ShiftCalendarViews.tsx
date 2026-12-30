@@ -213,11 +213,11 @@ export function dayExtras(day: string, summaries: (ShiftWeekSummary | undefined)
 /** Ay görünümünde gün hücresinin ekran okuyucu metni. */
 export function dayCellLabel(d: Date, t: DayTotals | undefined, x: DayExtras, drafts = 0): string {
   const parts = [t?.count ? translate('{count} vardiya, {people} kişi, {saat}', { count: t.count, people: t.people, saat: fmtHours(t.hours) }) : translate('plan yok')];
-  if (drafts) parts.push(`${drafts} taslak`);
+  if (drafts) parts.push(translate('{n} taslak', { n: drafts }));
   const approved = x.leaves.filter((l) => l.status === 'APPROVED').length;
   const pending = x.leaves.length - approved;
   if (approved) parts.push(translate('{approved} kişi izinli', { approved }));
-  if (pending) parts.push(`${pending} izin talebi`);
+  if (pending) parts.push(translate('{n} izin talebi', { n: pending }));
   if (x.holiday) parts.push(x.holiday);
   if (x.gaps.length) parts.push('kadro eksik');
   return translate('{gun}: {ozet}. Günü aç', { gun: fmtLongDay(d), ozet: parts.join(', ') });
@@ -599,7 +599,7 @@ function DayBadges({ x, drafts = 0 }: { x: DayExtras; drafts?: number }) {
       {x.holiday && <Chip size="small" label={x.holiday} sx={chip} />}
       {drafts > 0 && <Chip size="small" variant="outlined" label={translate('{drafts} taslak', { drafts })} sx={{ ...chip, borderStyle: 'dashed' }} />}
       {approved.length > 0 && (
-        <Tooltip title={approved.map((l) => `${l.personName} (${LEAVE_TYPE_LABEL[l.type]})`).join(', ')}>
+        <Tooltip title={approved.map((l) => `${l.personName} (${translate(LEAVE_TYPE_LABEL[l.type])})`).join(', ')}>
           <Chip size="small" label={translate('{n} izinli', { n: approved.length })} sx={chip} />
         </Tooltip>
       )}

@@ -332,6 +332,10 @@ describe('görev derinliği (43. aşama)', () => {
       const blocked = await api(ali).post(`/tasks/${id}/complete`).send({ done: true }).expect(400);
       expect(blocked.body.code).toBe('NOTE_REQUIRED');
       await api(ali).post(`/tasks/${id}/complete`).send({ done: true, note: '   ' }).expect(400);
+      // Not en çok 2000 karakter.
+      await api(ali).post(`/tasks/${id}/complete`).send({ done: true, note: 'a'.repeat(2001) }).expect(400);
+      await api(ali).post(`/tasks/${id}/complete`).send({ done: true, note: 'a'.repeat(2000) }).expect(201);
+      await api(ali).post(`/tasks/${id}/complete`).send({ done: false }).expect(201);
       const done = await api(ali).post(`/tasks/${id}/complete`).send({ done: true, note: 'Dolap 1: 3°C, dolap 2: 4°C' }).expect(201);
       expect(done.body).toMatchObject({ status: 'DONE', completionNote: 'Dolap 1: 3°C, dolap 2: 4°C', completedByMe: true });
       await api(mgr).delete(`/tasks/${id}`).expect(200);

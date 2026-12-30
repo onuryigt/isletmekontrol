@@ -39,7 +39,7 @@ import { t as translate, tx } from '../../i18n';
 
 export function SearchButton({ compact }: { compact?: boolean }) {
   const ds = useDs();
-  const label = `${'Ara'} (${modKey()}+K)`;
+  const label = `${translate('Ara')} (${modKey()}+K)`;
   if (compact) {
     return (
       <Tooltip title={label}>

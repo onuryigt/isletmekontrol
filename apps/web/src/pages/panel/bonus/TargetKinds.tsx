@@ -161,7 +161,7 @@ export function TargetFields({ f, set }: { f: PlanForm; set(patch: Partial<PlanF
           label={translate('Sayılacak ödeme tipleri')}
           value={f.paymentMethods ?? []}
           onChange={(e) => set({ paymentMethods: (typeof e.target.value === 'string' ? e.target.value.split(',') : e.target.value) as string[] })}
-          slotProps={{ select: { multiple: true, renderValue: (v) => (v as string[]).map((m) => BONUS_PAYMENT_LABEL[m] ?? m).join(', ') } }}
+          slotProps={{ select: { multiple: true, renderValue: (v) => (v as string[]).map((m) => (BONUS_PAYMENT_LABEL[m] ? translate(BONUS_PAYMENT_LABEL[m]) : m)).join(', ') } }}
           helperText={translate('Ciroda bu tiplerle ödenen tutar, fişte bu tiplerden ödemesi olan fiş sayılır.')}
         >
           {Object.entries(BONUS_PAYMENT_LABEL).map(([k, label]) => (

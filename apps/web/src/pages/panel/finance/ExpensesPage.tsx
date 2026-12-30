@@ -105,7 +105,7 @@ function ExpenseDialog({ expense, branches, initialBranch, onClose }: { expense:
   const categories = useFinanceCategories(businessId);
   const active = categories.data?.items ?? [];
   // Giderin kategorisi sonradan arşivlendiyse seçenekte yine görünür.
-  const options = expense && categories.data && !active.some((c) => c.id === expense.categoryId) ? [...active, { id: expense.categoryId, name: `${expense.categoryName} (arşivli)` }] : active;
+  const options = expense && categories.data && !active.some((c) => c.id === expense.categoryId) ? [...active, { id: expense.categoryId, name: translate('{name} (arşivli)', { name: expense.categoryName }) }] : active;
   const safe = useSafePost({ keepAfterSuccess: true });
   const save = useSaveWithDocument<Expense>({
     waitFor: expense ? 'finance-expenses' : undefined,
@@ -352,10 +352,10 @@ export function ExpensesPage() {
                   amount: fmtMoney(e.amount),
                   badge: <TagChips tags={e.tags ?? []} />,
                   fields: [
-                    e.source !== 'MANUAL' && { label: translate('Kaynak'), value: e.recurring ? `Sabit maliyet: ${e.recurring.name}` : e.sourceLabel },
+                    e.source !== 'MANUAL' && { label: translate('Kaynak'), value: e.recurring ? translate('Sabit maliyet: {ad}', { ad: e.recurring.name }) : e.sourceLabel },
                     { label: translate('Açıklama'), value: e.description || '–' },
                     !!e.supplierName && { label: translate('Tedarikçi'), value: e.supplierName },
-                    e.documents.length > 0 && { label: translate('Belge'), value: `${e.documents.length} belge` },
+                    e.documents.length > 0 && { label: translate('Belge'), value: translate('{n} belge', { n: e.documents.length }) },
                     { label: translate('Ödeme şekli'), value: e.paymentMethodLabel },
                   ],
                   actions: (

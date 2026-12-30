@@ -7849,6 +7849,8 @@ model LoyaltyMember {
   phone          String?
   /// Telefonun anahtarlı özeti: satıştaki müşteri alanıyla eşleşir.
   phoneHash      String?   @map("phone_hash")
+  /// Şimdiki telefonun SMS koduyla en son doğrulandığı an; telefon değişince boşalır.
+  phoneVerifiedAt DateTime? @map("phone_verified_at")
   /// Açık rıza (KVKK) tarihi.
   consentAt      DateTime  @map("consent_at")
   /// k4-sadakat: ticari ileti (kutlama) için iletişim izni. Boş: izin yok.

@@ -367,7 +367,7 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
             </TextField>
             {special && (
               <Alert severity="info" icon={false}>
-                {special}
+                {translate(special)}
               </Alert>
             )}
             <TextField label={translate('Ad')} disabled={method?.system} error={!name.trim()} value={name} onChange={(e) => setName(e.target.value)} required autoFocus helperText={!name.trim() ? translate('Ad zorunludur.') : method?.system ? translate('Sistem yönteminin adı değiştirilemez.') : translate('Satış ekranındaki düğmede yazar. Örn. Multinet, Sodexo, Havale.')} slotProps={{ htmlInput: { maxLength: 40 } }} />

@@ -440,7 +440,7 @@ export function DocumentsTab({ data }: { data: NetworkOverview }) {
               <LinearProgress variant="determinate" value={c.percent} sx={{ flex: 1 }} color={c.percent === 100 ? 'success' : c.percent >= 50 ? 'warning' : 'error'} aria-label={translate('{branchName} uyum', { branchName: c.branchName })} />
               <Typography variant="body2" sx={{ minWidth: 48 }}>%{c.percent}</Typography>
               <Typography variant="caption" color="text.secondary">
-                {[...c.missing.map((m) => `Eksik: ${m}`), ...c.expired.map((m) => `Doldu: ${m}`)].join(' · ')}
+                {[...c.missing.map((m) => translate('Eksik: {ad}', { ad: m })), ...c.expired.map((m) => translate('Doldu: {ad}', { ad: m }))].join(' · ')}
               </Typography>
             </Stack>
           ))}

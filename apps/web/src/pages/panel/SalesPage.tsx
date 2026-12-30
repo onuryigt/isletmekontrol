@@ -400,7 +400,7 @@ function Kpis({ data }: { data: SalesSummary }) {
             label={translate('Net ciro')}
             value={fmtMoney(t.net, data.currency)}
             {...changeProps(c?.change.net, cmpNote)}
-            note={changeNote(c?.change.net, cmpNote, [t.returns ? `iadeler ${fmtMoney(t.returns, data.currency)}` : '', t.nonRevenue ? translate('ciro dışı {fmtMoney} hariç', { fmtMoney: fmtMoney(t.nonRevenue, data.currency) }) : ''].filter(Boolean).join(' · ') || undefined)}
+            note={changeNote(c?.change.net, cmpNote, [t.returns ? translate('iadeler {tutar}', { tutar: fmtMoney(t.returns, data.currency) }) : '', t.nonRevenue ? translate('ciro dışı {fmtMoney} hariç', { fmtMoney: fmtMoney(t.nonRevenue, data.currency) }) : ''].filter(Boolean).join(' · ') || undefined)}
           />
         </Grid>
         <Grid size={{ xs: 6, md: 4, lg: 'grow' }}>

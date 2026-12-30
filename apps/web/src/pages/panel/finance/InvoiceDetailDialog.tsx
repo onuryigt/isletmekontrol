@@ -378,7 +378,7 @@ export function InvoiceDetailDialog({ id, branches, onClose }: { id: string; bra
 
               <Typography variant="caption" color="text.secondary">
                 {[
-                  inv.createdByName ? `Giren: ${inv.createdByName}, ${fmtDateTime(inv.createdAt)}` : null,
+                  inv.createdByName ? translate('Giren: {ad}, {zaman}', { ad: inv.createdByName, zaman: fmtDateTime(inv.createdAt) }) : null,
                   inv.submittedByName && inv.submittedAt ? translate('Onaya gönderen: {submittedByName}, {zaman}', { submittedByName: inv.submittedByName, zaman: fmtDateTime(inv.submittedAt) }) : null,
                   inv.decidedByName && inv.decidedAt ? translate('Son karar: {kisi}, {zaman}', { kisi: inv.decidedByName, zaman: fmtDateTime(inv.decidedAt) }) : null,
                 ]

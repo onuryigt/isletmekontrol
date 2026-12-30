@@ -89,7 +89,7 @@ export function WeekTiles({ summary }: { summary: WeekSummary }) {
             label={translate('{limitText} sınırını aşan', { limitText })}
             value={t.overLimit}
             trend={t.overLimit ? 'bad' : 'good'}
-            change={t.overLimit ? 'fazla mesai' : undefined}
+            change={t.overLimit ? translate('fazla mesai') : undefined}
             note={t.overLimit ? undefined : translate('kimse aşmıyor')}
           />
         </Grid>

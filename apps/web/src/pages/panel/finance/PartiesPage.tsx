@@ -433,7 +433,7 @@ export function PartiesPage({ role }: { role: PartyRole }) {
                   <Table size="small" aria-label={translate(copy.title)}>
                     <TableHead>
                       <TableRow>
-                        <TableCell sortDirection={sort?.key === 'name' ? sort.dir : false}>{sortHead('name', 'Firma')}</TableCell>
+                        <TableCell sortDirection={sort?.key === 'name' ? sort.dir : false}>{sortHead('name', translate('Firma'))}</TableCell>
                         <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Vergi bilgisi')}</TableCell>
                         <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{translate('İletişim')}</TableCell>
                         <TableCell align="right" sortDirection={sort?.key === 'balance' ? sort.dir : false}>
@@ -515,7 +515,7 @@ export function PartiesPage({ role }: { role: PartyRole }) {
           templatePath={`/finance/parties/export${financeQs({ businessId: scope.businessId, role, format: 'xlsx' })}`}
           templateName="cari-kartlar.xlsx"
           invalidate={[...LEDGER_INVALIDATE]}
-          codeLabel="Vergi no"
+          codeLabel={translate('Vergi no')}
           onClose={() => setImporting(false)}
         />
       )}

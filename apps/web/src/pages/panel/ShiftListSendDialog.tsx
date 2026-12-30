@@ -22,7 +22,7 @@ export interface ShiftListSendResult {
 
 /** Gönderim sonucunun özeti. */
 export function sendResultText(r: ShiftListSendResult): string {
-  const parts = [t('{people} kişiye gönderildi', { people: r.people }), `${r.emailed} e-posta (PDF ekli)`, `${r.notified} uygulama bildirimi`];
+  const parts = [t('{people} kişiye gönderildi', { people: r.people }), t('{n} e-posta (PDF ekli)', { n: r.emailed }), t('{n} uygulama bildirimi', { n: r.notified })];
   return parts.join(' · ') + '.';
 }
 

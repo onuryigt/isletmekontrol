@@ -56,6 +56,8 @@ export interface LoyaltyMember {
   name: string;
   phone: string | null;
   hasPhone: boolean;
+  /** Şimdiki telefonun SMS koduyla doğrulandığı an; eski sunucuda yok. */
+  phoneVerifiedAt?: string | null;
   consentAt: string;
   partyId: string | null;
   partyName: string | null;
@@ -117,6 +119,8 @@ export interface MemberList {
   items: LoyaltyMember[];
   /** Yalnız puan veren personel: en az üç harfle arar, en çok on sonuç görür. */
   searchOnly: boolean;
+  /** Sunucu telefon doğrulamasını bilir ve listeyi buna göre süzer. */
+  phoneVerification?: boolean;
 }
 
 export interface MemberDetail extends LoyaltyMember {
@@ -323,7 +327,7 @@ export function useLoyaltyQuery<T>(name: string, path: string, enabled = true) {
 
 export const useLoyaltyScope = (enabled = true, app = false) => useLoyaltyQuery<LoyaltyScope>('loyalty-scope', `/loyalty/scope${app ? '?app=true' : ''}`, enabled);
 export const useLoyaltyProgram = (businessId: string | undefined) => useLoyaltyQuery<LoyaltyProgram>('loyalty-program', `/loyalty/program${financeQs({ businessId })}`, !!businessId);
-export const useLoyaltyMembers = (f: { businessId?: string; q?: string; archived?: boolean; sort?: string; limit?: number; offset?: number; branchId?: string }, enabled = true) =>
+export const useLoyaltyMembers = (f: { businessId?: string; q?: string; archived?: boolean; phoneVerified?: string; sort?: string; limit?: number; offset?: number; branchId?: string }, enabled = true) =>
   useLoyaltyQuery<MemberList>('loyalty-members', `/loyalty/members${financeQs(f)}`, enabled && !!f.businessId);
 export const useLoyaltyMember = (id: string | null | undefined) => useLoyaltyQuery<MemberDetail>('loyalty-member', `/loyalty/members/${id}`, !!id);
 export const useLoyaltyTransactions = (f: { businessId?: string; memberId?: string; branchId?: string; kind?: string; source?: string; from?: string; to?: string; limit?: number }, enabled = true) =>

@@ -9,7 +9,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 
 import type { Access } from '../access/access';
-import { describeDevice } from '../account/device';
+import { describeDevice, deviceOnScreen } from '../account/device';
 import { isPhoneApp } from '../account/member-session-gate';
 import { LiveSessionsService } from '../account/live-sessions.service';
 import { SessionsService } from '../account/sessions.service';
@@ -41,7 +41,7 @@ export class MemberSessionsService {
     return {
       appAccess,
       items: rows.map((r) => {
-        const device = describeDevice(r.userAgent);
+        const device = deviceOnScreen(r.userAgent);
         return { id: r.id, device, app: device.kind === 'app', appVersion: r.appVersion, firstSeenAt: r.createdAt, lastSeenAt: r.lastSeenAt };
       }),
     };

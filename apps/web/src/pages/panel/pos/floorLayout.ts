@@ -272,7 +272,7 @@ export function cellDelta(dxPx: number, dyPx: number, rect: { width: number; hei
   return { dx: Math.round(dxPx / cw) || 0, dy: Math.round(dyPx / ch) || 0 };
 }
 
-export const fixtureName = (f: Pick<LayoutFixture, 'kind' | 'label'>) => (f.kind === 'LABEL' && f.label?.trim() ? f.label.trim() : FIXTURE_LABEL[f.kind]);
+export const fixtureName = (f: Pick<LayoutFixture, 'kind' | 'label'>) => (f.kind === 'LABEL' && f.label?.trim() ? f.label.trim() : translate(FIXTURE_LABEL[f.kind]));
 
 /** Ekran okuyucu adı: "Masa 3, 2. sütun 1. satır, 4 sandalye". */
 export function itemLabel(it: DraftTable | LayoutFixture, kind: ItemKind, openTickets = 0): string {

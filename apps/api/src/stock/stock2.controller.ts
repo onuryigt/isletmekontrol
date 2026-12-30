@@ -17,7 +17,7 @@ import { ReceiveTransferDto } from './stock-shipping.dto';
 import {
   BackfillDto,
   ConsumptionQueryDto,
-  CostQueryDto,
+  CostDetailQueryDto, CostQueryDto,
   CostRecordDto,
   CountApproveDto,
   CountRecountDto,
@@ -171,7 +171,7 @@ export class Stock2Controller {
   }
 
   @Get('costs/:id')
-  cost(@CurrentAccess() access: Access, @Id() id: string, @Query() target: PriceTargetDto) {
+  cost(@CurrentAccess() access: Access, @Id() id: string, @Query() target: CostDetailQueryDto) {
     return this.costs.detail(access, id, target);
   }
 

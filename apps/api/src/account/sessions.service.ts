@@ -18,7 +18,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { currentRequestMeta } from '../db/request-context';
 import { currentPortal, portalAdmin, portalDenied } from '../platform/portal';
-import { describeDevice } from './device';
+import { deviceOnScreen } from './device';
 import { sessionEnded, sessionExpired } from './session-errors';
 
 /** Son görülme en fazla bu sıklıkla yazılır (her istekte yazmamak için). */
@@ -196,7 +196,7 @@ export class SessionsService {
       items: rows.map((r) => ({
         id: r.id,
         current: r.id === currentSessionId,
-        device: describeDevice(r.userAgent),
+        device: deviceOnScreen(r.userAgent),
         userAgent: r.userAgent,
         ip: r.ip,
         lastIp: r.lastIp,

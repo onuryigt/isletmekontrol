@@ -248,7 +248,7 @@ export function ProductDialog({ product, businessId, branchPricing = product?.br
   const pickUnit = (unitId: string) => set({ unitId, displayUnitId: '', ...(unit && allUnits.find((u) => u.id === unitId)?.family !== unit.family ? { nutrition: {} } : {}) });
   const family = allUnits.filter((u) => unit && u.family === unit.family);
   const active = categories.data?.items ?? [];
-  const categoryOptions = product && categories.data && !active.some((c) => c.id === product.category.id) ? [...active, { id: product.category.id, name: `${product.category.name} (arşivli)` }] : active;
+  const categoryOptions = product && categories.data && !active.some((c) => c.id === product.category.id) ? [...active, { id: product.category.id, name: translate('{name} (arşivli)', { name: product.category.name }) }] : active;
 
   const display = family.find((u) => u.id === d.displayUnitId);
   const typedBranchPrice = readUnitPrice(d.branchPrice);

@@ -91,7 +91,7 @@ export function sourceCategoryChoices(categories: readonly SourceCategory[], cur
 
 /** Liste rozeti: "Kategoriden: Ana › Alt". */
 export function sourceBadgeLabel(categories: readonly TreeCategory[], id: string): string {
-  return `Kategoriden: ${categoryPath(categories, id) || t('bulunamadı')}`;
+  return t('Kategoriden: {ad}', { ad: categoryPath(categories, id) || t('bulunamadı') });
 }
 
 /**

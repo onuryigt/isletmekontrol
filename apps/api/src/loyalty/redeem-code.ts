@@ -31,5 +31,18 @@ export async function checkRedeemCode(tx: Tx, memberId: string, code: string): P
 /** Doğrulanmış kodu harcar; aynı kod iki işlemde kullanılamaz. */
 export async function spendRedeemCode(tx: Tx, memberId: string, id: string | undefined): Promise<true | Error> {
   const spent = id ? await tx.loyaltyRedeemCode.updateMany({ where: { id, memberId, usedAt: null }, data: { usedAt: new Date() } }) : { count: 0 };
-  return spent.count === 1 ? true : codeExpired();
+  if (spent.count !== 1) return codeExpired();
+  await markPhoneVerified(tx, memberId, (await tx.loyaltyRedeemCode.findUniqueOrThrow({ where: { id }, select: { createdAt: true } })).createdAt);
+  return true;
+}
+
+/**
+ * Üye telefonuna gelen kodu girdi: numara onundur. Kod istendikten sonra numara değiştiyse kod eski
+ * numaraya gitmiştir, yeni numara doğrulanmış sayılmaz.
+ */
+export async function markPhoneVerified(tx: Tx, memberId: string, codeSentAt: Date) {
+  // Numarayı değiştiren işlem beklenir; eski numara kaydı ancak ondan sonra görünür.
+  await lockRow(tx, 'loyalty_members', memberId);
+  if (await tx.loyaltyMemberPhone.count({ where: { memberId, until: { gte: codeSentAt } } })) return;
+  await tx.loyaltyMember.updateMany({ where: { id: memberId, phoneHash: { not: null }, deletedAt: null }, data: { phoneVerifiedAt: new Date() } });
 }

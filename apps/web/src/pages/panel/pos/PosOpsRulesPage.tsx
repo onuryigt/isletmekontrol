@@ -287,7 +287,7 @@ function PolicyTab({ data, onDirtyChange }: { data: OpsAdmin; onDirtyChange(d: b
   const addRate = () => {
     const v = wholePercentOf(rateText, 1);
     if (v === null) return setRateProblem(translate('1 ile 100 arasında tam sayı yazın.'));
-    if (draft.rates.includes(v)) return setRateProblem(`%${v} zaten listede.`);
+    if (draft.rates.includes(v)) return setRateProblem(translate('%{oran} zaten listede.', { oran: v }));
     if (draft.rates.length >= 20) return setRateProblem(translate('En çok 20 oran tanımlanabilir.'));
     setRateProblem(null);
     setRateText('');

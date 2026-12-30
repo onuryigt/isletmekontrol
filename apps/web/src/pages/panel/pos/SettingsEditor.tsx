@@ -61,6 +61,7 @@ export function SettingsEditor({
   onChange,
   disabled,
   keys,
+  only,
   terminalRole,
   profileRole,
   terminalPlan: plan,
@@ -76,6 +77,8 @@ export function SettingsEditor({
   disabled?: boolean;
   /** Sunucunun bildiği anahtarlar (eski sunucuda olmayan ayar gösterilmez). */
   keys?: readonly SettingKey[];
+  /** Yalnız bu ayarlar; arama, işletme tipi ve yazdırma bağlantıları çıkmaz. */
+  only?: readonly SettingKey[];
   terminalRole?: TerminalRole;
   profileRole?: TerminalRole;
   terminalPlan?: Pick<ReturnType<typeof usePosFloorPlan>, 'data' | 'isPending' | 'error'>;
@@ -110,12 +113,12 @@ export function SettingsEditor({
     if (key === 'areaIds') return !!plan && known?.has(key);
     return key === 'openingPresets' || isBusinessChoiceKey(key) ? known?.has(key) : !known || known.has(key);
   };
-  const visible = SETTING_META.filter(m => supports(m.key) &&
+  const visible = SETTING_META.filter(m => supports(m.key) && (!only || only.includes(m.key)) &&
     (m.key !== 'marketplaceWatch' || (terminalRole && canSell(terminalRole))) &&
     (parent === 'default' || !['mobileTips', ...MOBILE_TIP_KEYS, ...TOP_UP_KEYS, 'breakQr', 'averageExcludesAccountAndTreat', 'staleNotice'].includes(m.key)) &&
     (m.key !== 'mobileTipAmounts' || value('mobileTipKind') === 'AMOUNT') &&
     ((m.key === 'ticketNumberStart' && numberDraft?.invalid !== undefined) || (m.key === 'tipPresets' && tips.problem) || ((!onlyOwn || m.key in layer) && match([m.group, m.label, m.hint].join(' ')))));
-  const printRows = PRINT_LINKS.filter(m => !onlyOwn && match([m.group, m.label, m.hint].join(' ')));
+  const printRows = PRINT_LINKS.filter(m => !only && !onlyOwn && match([m.group, m.label, m.hint].join(' ')));
 
   const set = <K extends SettingKey>(k: K, v: PosSettingsValues[K]) => onChange(withValidChoices(setKey(layer, k, v, inherited), inherited));
 
@@ -274,7 +277,7 @@ export function SettingsEditor({
 
   return (
     <Stack spacing={3} sx={{ overflowWrap: 'anywhere', '& .MuiTextField-root': { maxWidth: '100%' }, '& button': { minHeight: 44 } }}>
-      <Stack spacing={1} sx={{ p: 2, borderRadius: '12px', border: 1, borderColor: 'divider' }}>
+      {!only && <><Stack spacing={1} sx={{ p: 2, borderRadius: '12px', border: 1, borderColor: 'divider' }}>
         <Typography fontWeight={700}>{translate('İşletme tipi')}</Typography>
         <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1}>
           {profiles.map(p => <Button key={p.id} disabled={disabled} aria-pressed={selected === p.id}
@@ -290,7 +293,7 @@ export function SettingsEditor({
         <FormControlLabel control={<Switch checked={onlyOwn} onChange={(_, v) => toggleOwn(v)} />} label={translate('Yalnız bu düzeyde değişenler')} />
         <Typography variant="body2" role="status">{translate('{n} ayar', { n: visible.length + printRows.length })}</Typography>
         {(query || onlyOwn) && <Button onClick={() => { search(''); toggleOwn(false); }}>{translate('Süzgeci temizle')}</Button>}
-      </Stack>
+      </Stack></>}
       {GROUPS.map((g) => {
         const rows = visible.filter(m => m.group === g);
         if (!rows.length && !printRows.some(m => m.group === g)) return null;

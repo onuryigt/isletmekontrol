@@ -23,6 +23,7 @@ import {
 } from 'class-validator';
 
 import { PERMISSIONS } from '../access/permissions';
+import { MAX_COMPLETION_NOTE } from './task-model';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -255,7 +256,7 @@ export class ReturnTaskDto {
 export class TaskDoneDto {
   @IsBoolean() done: boolean;
   /** Tamamlayan kişinin açıklaması (görev "açıklama zorunlu" ise gerekli). */
-  @IsOptional() @Transform(trim) @IsString() @MaxLength(1000) note?: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(MAX_COMPLETION_NOTE) note?: string;
 }
 
 export class TaskStartDto {

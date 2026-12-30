@@ -398,7 +398,7 @@ function StaffEntryView({ entry: e, onClose }: { entry: StaffEntry; onClose(): v
     [t('Banka'), e.bankName ?? '–'],
     [t('Ödenen hesap'), e.bankAccountName ? `${e.bankAccountName}${e.bankLineId ? ` · ${t('ekstreye eşlendi')}` : ''}` : '–'],
     [t('Açıklama'), e.description ?? '–'],
-    [t('Kaynak'), t(SOURCE_LABEL[e.source] ?? e.source)],
+    [t('Kaynak'), t(SOURCE_LABEL[e.source] ? t(SOURCE_LABEL[e.source]) : e.source)],
     [t('Giren|kişi'), `${e.createdByName} · ${fmtDateTime(e.createdAt)}`],
   ];
   if (e.updatedByName) rows.push([t('Son düzelten'), `${e.updatedByName} · ${fmtDateTime(e.updatedAt)}`]);
@@ -584,7 +584,7 @@ export function StaffLedgerList(props: {
                           </Stack>
                           {(e.source !== 'MANUAL' || e.method) && (
                             <Typography variant="caption" color="text.secondary" component="div">
-                              {[e.source !== 'MANUAL' ? (SOURCE_LABEL[e.source] ?? e.source) : null, e.method ? t(METHOD_LABEL[e.method]) : null, e.bankName, e.bankAccountName, e.bankLineId ? t('ekstreye eşlendi') : null].filter(Boolean).join(' · ')}
+                              {[e.source !== 'MANUAL' ? (SOURCE_LABEL[e.source] ? t(SOURCE_LABEL[e.source]) : e.source) : null, e.method ? t(METHOD_LABEL[e.method]) : null, e.bankName, e.bankAccountName, e.bankLineId ? t('ekstreye eşlendi') : null].filter(Boolean).join(' · ')}
                             </Typography>
                           )}
                         </TableCell>

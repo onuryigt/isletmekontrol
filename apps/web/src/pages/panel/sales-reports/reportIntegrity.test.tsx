@@ -91,6 +91,21 @@ describe('E14 rapor denetimleri', () => {
     expect(apply).toBeDisabled();
   });
 
+  it.each(['covers', 'matrix'])('%s günlük görünümde iki yıla açılır', async (slug) => {
+    page(slug, ['range', 'dim', 'bucket'], { bucket: 'month', range: { fromDay: '2025-01-01', toDay: '2026-01-05' } });
+    if (slug === 'matrix') {
+      await userEvent.click(await screen.findByRole('combobox', { name: 'Satırlar' }));
+      await userEvent.click(await screen.findByRole('option', { name: 'Ödeme tipi' }));
+    }
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Sütunlar' }));
+    await userEvent.click(await screen.findByRole('option', { name: slug === 'matrix' ? 'Gün' : 'Günlük' }));
+    const apply = await screen.findByText('Tarihi uygula');
+    fireEvent.change(screen.getByLabelText('Başlangıç'), { target: { value: '2024-01-06' } });
+    expect(apply).toBeEnabled();
+    fireEvent.change(screen.getByLabelText('Başlangıç'), { target: { value: '2024-01-05' } });
+    expect(apply).toBeDisabled();
+  });
+
   it('kırılımı yazmayan eski sunucuda gün ve 92 gün sınırı kalır; masa raporu iki yıla açılır', async () => {
     const old = page('matrix', ['range', 'bucket']);
     expect(await screen.findByRole('combobox', { name: 'Sütunlar' })).toHaveTextContent('Gün');

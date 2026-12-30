@@ -41,6 +41,8 @@ const APP_TOURS: TourDef[] = [
   appTour('odemeler', tx('Uygulama ödemeleri ve iade'), 'MOBILE_PAYMENT', tx('Uygulamadan alınan ödemeleri görün, tamamını ya da bir kısmını iade edin.'),
     { target: BODY, optional: true, title: tx('Durumu okuyun'), text: tx('Ödeme alındı mı, reddedildi mi, sonucu mu bekleniyor satırda yazar. Deneme kipinde gerçek para alınmaz; ekranda belirtilir.') },
     { title: tx('İade edin'), text: tx('İadede bağlantı koparsa aynı bilgilerle yeniden deneyin; para ikinci kez iade edilmez.') }),
+  { ...appTour('ayarlar', tx('Müşteri uygulamasının ayarları'), 'LOYALTY_MANAGE', tx('Bahşiş önerisini, hazır yükleme tutarlarını, gel-al ve görsel ayarını tek yerden değiştirin.'),
+    { target: anchor('k-mobil-ayarlar'), optional: true, title: tx('Önce işletme, sonra şube'), text: tx('Bahşiş ve yükleme tutarları bütün şubelerde geçer ve Kaydet ile yazılır. Gel-al ve görsel her şubede ayrıdır, dokununca hemen geçer.') }), anyOf: undefined, permission: 'POS_MANAGE' },
 ];
 
 const PERIOD: TourStep = { target: anchor('rapor-donem'), optional: true, title: tx('Dönemi seçin'), text: tx('Şubeyi ve tarih aralığını seçin. Süzgeçler hem tabloyu hem indirdiğiniz dosyayı daraltır.') };

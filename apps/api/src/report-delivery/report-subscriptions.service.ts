@@ -32,7 +32,7 @@ import { appName, appUrl, MAIL_SENDER, MAX_ATTACHMENT_BYTES, type MailSender } f
 import { buildXlsx } from '../timesheet/xlsx';
 import { SalesDepthService } from '../sales/sales-depth.service';
 import { SalesReportsService } from '../sales/sales-reports.service';
-import { stockDigest } from '../stock/stock-digest';
+import { stockDigest, stockPeriodDigest } from '../stock/stock-digest';
 import { businessModelOf } from '../accounts/business-model';
 import { type DepthQueryDto, REPORT_FORMATS, type ReportFormat } from '../sales/dto';
 import { buildNetwork, EXTRA_PERMISSION, treatLimits } from '../sales/network-reports';
@@ -62,6 +62,7 @@ import {
   periodFor,
   periodLabel,
   renderDigest,
+  isStockSection,
   SALES_SECTIONS,
   type Schedule,
   scheduleLabel,
@@ -134,7 +135,6 @@ interface Rendered {
 
 const refOf = (b: { id: string; businessId: string }): BranchRef => ({ id: b.id, businessId: b.businessId });
 const isSection = (k: string): k is SectionKey => (SECTION_KEYS as readonly string[]).includes(k);
-const isStock = (k: string) => k === 'stockCritical' || k === 'stockOnHand';
 /** Rapor listesinde gösterilmeyen süzgeçler: tarihi aboneliğin dönemi belirler. */
 const PERIOD_FILTERS = new Set(['range', 'range2', 'day', 'day2', 'days']);
 
@@ -419,7 +419,7 @@ export class ReportSubscriptionsService {
   }
 
   private onlyStock(wants: Wants) {
-    return !wants.report && wants.sections.length > 0 && wants.sections.every(isStock);
+    return !wants.report && wants.sections.length > 0 && wants.sections.every(isStockSection);
   }
 
   private seesSales(access: Access, refs: BranchRef[]) {
@@ -430,8 +430,8 @@ export class ReportSubscriptionsService {
   private sees(access: Access, refs: BranchRef[], wants: Wants) {
     const extra = wants.report && EXTRA_PERMISSION[wants.report];
     const report = !!wants.report && (!extra || refs.some((b) => access.coversBranch(extra, b)));
-    if ((report || wants.sections.some((k) => !isStock(k))) && this.seesSales(access, refs)) return true;
-    return wants.sections.some(isStock) && access.has('STOCK_VIEW') && refs.some((b) => access.coversBranch('STOCK_VIEW', b));
+    if ((report || wants.sections.some((k) => !isStockSection(k))) && this.seesSales(access, refs)) return true;
+    return wants.sections.some(isStockSection) && access.has('STOCK_VIEW') && refs.some((b) => access.coversBranch('STOCK_VIEW', b));
   }
 
   private async ownerName(access: Access, tx: Tx) {
@@ -578,10 +578,11 @@ export class ReportSubscriptionsService {
     const businessIds = [...new Set(refs.map((b) => b.businessId))];
     const data: DigestData = sales && sections.some((k) => SALES_SECTIONS.has(k)) ? await this.salesData(access, s, businessIds, period) : emptyDigest(period);
     if (sections.includes('mobile') && !data.mobile) hidden.add('mobile');
-    if (sections.some(isStock)) {
-      data.stock = await this.db.run(access, (tx) => stockDigest(tx, access, { businessId: s.businessId, branchIds: refs.map((b) => b.id) }), { timeoutMs: 30_000 });
-      if (!data.stock) sections.filter(isStock).forEach((k) => hidden.add(k));
-    }
+    // Yalnız seçilen bölümün verisi okunur; stoğu göremeyen alıcıda bölüm hiç yazılmaz.
+    const stockScope = { businessId: s.businessId, branchIds: refs.map((b) => b.id) };
+    if (sections.includes('stockCritical') || sections.includes('stockOnHand')) data.stock = await this.db.run(access, (tx) => stockDigest(tx, access, stockScope), { timeoutMs: 30_000 });
+    if (sections.includes('stockUsage') || sections.includes('stockCounts')) data.stockPeriod = await this.db.run(access, (tx) => stockPeriodDigest(tx, access, stockScope, period), { timeoutMs: 30_000 });
+    if (!data.stock && !data.stockPeriod) sections.filter(isStockSection).forEach((k) => hidden.add(k));
     data.hidden = [...hidden];
     return { data, access, sections: sections.filter((k) => !hidden.has(k)) };
   }

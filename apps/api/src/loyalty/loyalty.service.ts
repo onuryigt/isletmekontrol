@@ -397,6 +397,7 @@ export class LoyaltyService {
       // Yalnızca sadakat yöneten tam telefonu görür; kasadaki personel gizli görür.
       phone: full ? formatMobile(m.phone) : maskMobile(m.phone),
       hasPhone: !!m.phone,
+      phoneVerifiedAt: m.phoneVerifiedAt?.toISOString() ?? null,
       consentAt: m.consentAt.toISOString(),
       partyId: full ? m.partyId : null,
       partyName: full ? (partyName ?? null) : null,
@@ -449,6 +450,7 @@ export class LoyaltyService {
         businessId: q.businessId,
         deletedAt: null,
         archivedAt: q.archived ? { not: null } : null,
+        ...(q.phoneVerified === 'yes' ? { phoneVerifiedAt: { not: null } } : q.phoneVerified === 'no' ? { phoneHash: { not: null }, phoneVerifiedAt: null } : {}),
         ...(or.length ? { OR: or } : {}),
       };
       const orderBy: Prisma.LoyaltyMemberOrderByWithRelationInput[] =
@@ -462,7 +464,7 @@ export class LoyaltyService {
       const parties = await this.partyNames(tx, rows.map((r) => r.partyId));
       const own = await branchBalances(tx, q.businessId, rows.map((r) => r.id));
       const items = await Promise.all(rows.map(async (r) => ({ ...this.memberView(access, await pooled(tx, r, program?.programBranchId ?? null), program, r.partyId ? parties.get(r.partyId) : null), branchBalances: own.get(r.id) ?? [] })));
-      return { total, items, searchOnly: !manager };
+      return { total, items, searchOnly: !manager, phoneVerification: true };
     });
   }
 
@@ -608,6 +610,7 @@ export class LoyaltyService {
         data: {
           ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
           ...phone,
+          ...(phone.phoneHash !== undefined && phone.phoneHash !== m.phoneHash ? { phoneVerifiedAt: null } : {}),
           ...(partyId !== undefined ? { partyId } : {}),
           ...(dto.note !== undefined ? { note: dto.note?.trim() || null } : {}),
         },
@@ -667,7 +670,7 @@ export class LoyaltyService {
       await tx.posComplaint.updateMany({ where: { memberId: id }, data: { memberId: null } });
       await tx.loyaltyMember.update({
         where: { id },
-        data: { name: DELETED_NAME, phone: null, phoneHash: null, note: null, partyId: null, deletedAt: new Date(), archivedAt: m.archivedAt ?? new Date() },
+        data: { name: DELETED_NAME, phone: null, phoneHash: null, phoneVerifiedAt: null, note: null, partyId: null, deletedAt: new Date(), archivedAt: m.archivedAt ?? new Date() },
       });
       await audit(tx, access, { action: 'loyalty.member_deleted', entityType: 'LOYALTY_MEMBER', entityId: id, meta: { code: m.code } });
       return { id, deleted: true };

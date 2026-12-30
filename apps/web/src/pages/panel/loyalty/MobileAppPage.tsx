@@ -17,7 +17,12 @@ import { CampaignsTab } from './AppCampaigns';
 import { ContentsTab } from './AppContents';
 import { RatingsTab } from './AppRatings';
 import { ReportsTab } from './AppReport';
+import { AppSettingsTab } from './AppSettings';
 import { UnitSelects, useLoyaltyUnits } from './common';
+import { useLeaveGuard } from '../pos/leaveGuard';
+import { moduleOn } from '../../../lib/modules';
+import { can } from '../../../lib/permissions';
+import { useAccess } from '../../../lib/session';
 import { AutoRulesTab, BranchesTab, CatalogTab, OrdersTab } from './MobileAppExtras';
 import { resultUnknown, wasRepeat, withRequestId } from '../../../lib/requestIds';
 import { LoyaltyCurrency, useLoyaltyCurrency } from '../../../lib/loyaltyCurrency';
@@ -89,15 +94,17 @@ function PaymentsTab({ businessId }: { businessId: string }) {
   );
 }
 
-type TabKey = 'content' | 'notify' | 'auto' | 'catalog' | 'ratings' | 'branches' | 'orders' | 'reports' | 'gifts' | 'payments';
+type TabKey = 'content' | 'notify' | 'auto' | 'catalog' | 'ratings' | 'branches' | 'orders' | 'reports' | 'gifts' | 'payments' | 'settings';
 /** Bölüm ve onu açan izin; sunucu izinleri dönmezse (eski sürüm) hepsi görünür. */
-const TABS: [TabKey, string, keyof NonNullable<Overview['permissions']>][] = [
+const TABS: [TabKey, string, keyof NonNullable<Overview['permissions']> | null][] = [
   ['content', tx('İçerik'), 'content'], ['notify', tx('Bildirimler'), 'notify'], ['auto', tx('Otomatik'), 'notify'], ['catalog', tx('Hediye kataloğu'), 'loyalty'], ['ratings', tx('Değerlendirmeler'), 'loyalty'],
   ['branches', tx('Şubeler'), 'content'], ['orders', tx('Siparişler'), 'loyalty'], ['reports', tx('Raporlar'), 'loyalty'], ['gifts', tx('Hediyeler'), 'loyalty'], ['payments', tx('Ödemeler'), 'payment'],
+  // Satış ekranı ayarıdır; izni ve modülü aşağıda ayrıca sorulur.
+  ['settings', tx('Ayarlar'), null],
 ];
 
 /** Bölümün adresteki adı (`?sekme=`): rehber ve bağlantı bölümü doğrudan açar. */
-export const APP_TAB_SLUG: Record<TabKey, string> = { content: 'icerik', notify: 'bildirimler', auto: 'otomatik', catalog: 'katalog', ratings: 'degerlendirmeler', branches: 'subeler', orders: 'siparisler', reports: 'raporlar', gifts: 'hediyeler', payments: 'odemeler' };
+export const APP_TAB_SLUG: Record<TabKey, string> = { content: 'icerik', notify: 'bildirimler', auto: 'otomatik', catalog: 'katalog', ratings: 'degerlendirmeler', branches: 'subeler', orders: 'siparisler', reports: 'raporlar', gifts: 'hediyeler', payments: 'odemeler', settings: 'ayarlar' };
 
 /** İşletmeler sadakat kapsamından gelir; yalnız içerik, bildirim ya da ödeme izni olan kişi de seçebilir. */
 export function MobileAppPage() {
@@ -109,10 +116,13 @@ export function MobileAppPage() {
 function AppAdmin({ businessId, branches, pending, error, select }: { businessId: string | undefined; branches: { id: string; name: string }[]; pending: boolean; error: unknown; select: ReactNode }) {
   const [params, setParams] = useSearchParams();
   const picked = TABS.find(([k]) => APP_TAB_SLUG[k] === params.get('sekme'))?.[0];
-  const setTab = (k: TabKey) => setParams((p) => { p.set('sekme', APP_TAB_SLUG[k]); return p; }, { replace: true });
+  const { data: access } = useAccess();
+  const [dirty, setDirty] = useState(false);
+  const leave = useLeaveGuard(dirty);
+  const setTab = (k: TabKey) => leave.guard(() => setParams((p) => { p.set('sekme', APP_TAB_SLUG[k]); return p; }, { replace: true }));
   // İleri tarihli kampanya beklerken yenilenmez; gönderim başlayınca ilerleme izlenir.
   const q = useAdmin<Overview>('mobile-admin', '/mobile-admin', businessId, {}, (d) => (d?.campaigns.some((c) => ['QUEUED', 'SENDING'].includes(stateOf(c))) ? 5000 : false));
-  const tabs = TABS.filter(([, , need]) => q.data?.permissions?.[need] !== false);
+  const tabs = TABS.filter(([, , need]) => (need ? q.data?.permissions?.[need] !== false : can(access, 'POS_MANAGE') && moduleOn(access, 'POS')));
   const tab = tabs.some(([k]) => k === picked) ? picked : tabs[0]?.[0];
   const link = q.data ? `${window.location.origin}/uye#${q.data.appToken}` : '';
   return (
@@ -152,9 +162,11 @@ function AppAdmin({ businessId, branches, pending, error, select }: { businessId
           {tab === 'reports' && <ReportsTab key={businessId} businessId={businessId} />}
           {tab === 'gifts' && <GiftsTab businessId={businessId} type={q.data.program?.type} />}
           {tab === 'payments' && <PaymentsTab businessId={businessId} />}
+          {tab === 'settings' && <AppSettingsTab key={businessId} businessId={businessId} branches={branches} onDirty={setDirty} />}
           </Stack>
         </Stack>
       )}
+      {leave.dialog}
     </>
   );
 }

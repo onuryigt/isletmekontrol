@@ -748,7 +748,7 @@ function Totals({ tab, data }: { tab: ReportTab; data: ReportPage | undefined })
     if (num(t.ticketCount) !== null) items.push([translate('Kapanan adisyon'), num(t.ticketCount)!.toLocaleString(currentLocale())]);
     m('sales', translate('Satış'));
     m('collected', translate('Tahsilat'));
-    m('tax', 'KDV');
+    m('tax', translate('KDV'));
     m('net', translate('KDV hariç'));
     if (num(data?.openTickets)) items.push([translate('Şu an açık adisyon'), translate('{n} (kapanınca iş gününe yazılır)', { n: num(data?.openTickets) ?? 0 })]);
   } else {

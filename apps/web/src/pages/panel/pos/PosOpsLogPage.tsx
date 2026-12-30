@@ -220,7 +220,7 @@ function ticketText(e: OpsLogEvent): string {
 function approverText(e: OpsLogEvent): string | null {
   if (!e.approverName) return null;
   if (e.type === 'PIN_FAILED') return translate('{approverName} (PIN hatalı)', { approverName: e.approverName });
-  const why = e.approvalReasons.map((r) => APPROVAL_REASON_TEXT[r] ?? r).join(', ');
+  const why = e.approvalReasons.map((r) => (APPROVAL_REASON_TEXT[r] ? translate(APPROVAL_REASON_TEXT[r]) : r)).join(', ');
   const who = e.approverName + (e.approvalMethod ? e.approvalMethod === 'PIN' ? ' · PIN' : ' · Uzaktan' : '');
   return why ? `${who} (${why})` : who;
 }

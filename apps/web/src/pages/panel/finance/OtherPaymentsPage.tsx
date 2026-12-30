@@ -262,7 +262,7 @@ export function OtherPaymentsPage() {
                   fields: [
                     !!p.counterparty && { label: t('Karşı taraf'), value: p.counterparty },
                     { label: t('Ödeme şekli'), value: p.paymentMethodLabel },
-                    p.documents.length > 0 && { label: t('Belge'), value: `${p.documents.length} belge` },
+                    p.documents.length > 0 && { label: t('Belge'), value: t('{n} belge', { n: p.documents.length }) },
                     !!p.decidedByName && { label: t('Karar veren'), value: p.decidedByName },
                     p.status === 'REJECTED' && !!p.rejectReason && { label: t('Ret gerekçesi'), value: p.rejectReason },
                   ],

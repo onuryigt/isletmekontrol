@@ -363,6 +363,10 @@ describe('POS-10b çevrimdışı ödeme', () => {
     const codes = form.warnings.map((w: any) => w.code);
     expect(codes).toEqual(expect.arrayContaining(['POS_OFFLINE_QUEUE', 'POS_OFFLINE_PAYMENTS']));
     expect(form.warnings.find((w: any) => w.code === 'POS_OFFLINE_QUEUE').message).toContain('Kasa: 1 ödeme');
+    // Uyarılar ekranın dilinde gelir.
+    const en = (await api(A).get('/finance/closings/form').query({ branchId: A.branchId, businessDate: day }).set('Accept-Language', 'en').expect(200)).body.warnings;
+    expect(en.find((w: any) => w.code === 'POS_OFFLINE_QUEUE').message).toMatch(/^There are offline payments not yet sent .*Kasa: payments 1 \(/);
+    expect(en.find((w: any) => w.code === 'POS_OFFLINE_PAYMENTS').message).toMatch(/^Payments taken offline this day: \d+ \(/);
     // Kuyruk boşaldı: uyarı kalkar, terminalin son eşitlemesi yenilenir.
     await C().post('/pos/terminal/queue-status').send({ pending: 0, payments: 0, paymentTotal: 0, oldestAt: null }).expect(200);
     const after = (await api(A).get('/finance/closings/form').query({ branchId: A.branchId, businessDate: day }).expect(200)).body;

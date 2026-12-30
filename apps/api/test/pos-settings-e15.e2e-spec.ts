@@ -47,6 +47,40 @@ describe('E15 · iki hesapta işletme, şube ve terminal', () => {
     expect((await b.t.get('/pos/terminal/settings').expect(200)).body.settings).toMatchObject({ mobileTips: false, breakQr: true });
   });
 
+  it('bir ekranın gönderdiği bölüm ötekinin değiştirdiği ayarı geri almaz; null varsayılana döner', async () => {
+    const put = (data: object) => a.api.put('/pos/settings').send({ businessId: a.businessId, ...data });
+    await put({ settings: { mobileTips: true, tipPresets: [10, 15], mobileTipDefault: 15, autoLockSec: 60 } }).expect(200);
+    // İki yönetici aynı anda kaydeder: ikisinin de değişikliği kalır.
+    const both = await Promise.all([put({ changes: { autoLockSec: 120 } }), put({ changes: { topUpAmounts: [10000, 20000] } })]);
+    expect(both.map((r) => r.status)).toEqual([200, 200]);
+    const now = async () => (await a.api.get('/pos/settings').query({ businessId: a.businessId }).expect(200)).body.settings;
+    expect(await now()).toMatchObject({ mobileTips: true, tipPresets: [10, 15], mobileTipDefault: 15, autoLockSec: 120, topUpAmounts: [10000, 20000] });
+    // Listeden çıkan önceden seçili oran düşer, öteki ayarlar durur.
+    await put({ changes: { tipPresets: [10], topUpAmounts: null } }).expect(200);
+    const last = await now();
+    expect(last).toMatchObject({ mobileTips: true, tipPresets: [10], autoLockSec: 120 });
+    expect(last).not.toHaveProperty('mobileTipDefault');
+    expect(last).not.toHaveProperty('topUpAmounts');
+    await put({ changes: { yok: 1 } }).expect(400);
+    await put({ changes: { mobileTipDefault: 99 } }).expect(400);
+    await put({ settings: {}, changes: {} }).expect(400);
+    await b.api.put('/pos/settings').send({ businessId: a.businessId, changes: { mobileTips: false } }).expect(404);
+  });
+
+  it('düğmeye bağlı indirim arşivlenince başka ayar yine kaydedilir; düğmenin kendisi denetlenir', async () => {
+    const put = (data: object) => a.api.put('/pos/settings').send({ businessId: a.businessId, ...data });
+    const discount = (await a.api.post('/pos/ops/discounts').send({ businessId: a.businessId, name: 'Komşu', type: 'PERCENT', value: 1000 }).expect(201)).body;
+    const method = (await a.api.get('/pos/payment-methods').query({ businessId: a.businessId }).expect(200)).body.methods.find((m: { kind: string }) => m.kind === 'CASH');
+    const payButtons = [{ name: 'Komşu', steps: [{ type: 'DISCOUNT', discountId: discount.id }, { type: 'PAY', paymentMethodId: method.id }] }];
+    await put({ changes: { payButtons } }).expect(200);
+    await a.api.patch(`/pos/ops/discounts/${discount.id}`).send({ archived: true }).expect(200);
+    await put({ changes: { mobileTips: false } }).expect(200);
+    const { settings } = (await a.api.get('/pos/settings').query({ businessId: a.businessId }).expect(200)).body;
+    expect(settings).toMatchObject({ mobileTips: false, payButtons: [{ name: 'Komşu' }] });
+    await put({ changes: { payButtons } }).expect(400);
+    await put({ changes: { payButtons: null } }).expect(200);
+  });
+
   it('§7/15 ve X-08/12 · şube özeti ve QR menü önerileri hesaplar arasında taşınmaz', async () => {
     await a.api.put('/pos/settings').send({ businessId: a.businessId, settings: { mobileTips: true, tipPresets: [10] } }).expect(200);
     await b.api.get('/pos/terminals').query({ branchId: a.branchId }).expect(404);

@@ -26,7 +26,7 @@ import { type CostLookup, profitOf, recipeCost, suggestPrice, unitCostOf } from 
 import { actorName, assertSeesBusiness, coveredBusiness, dbDay, iso, requireAny, stockReportDay, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { ExportFile, exportFile } from './stock-products.service';
 import { extraCostsOf, recipeSalePrices, loadRecipeData, RecipeData, recipeIngredients, RecipeRow, saleTaxRates, toShape } from './stock-recipe-data';
-import { CostQueryDto, CostRecordDto, ReasonDto, RecalculateDto } from './stock2.dto';
+import { CostDetailQueryDto, CostQueryDto, CostRecordDto, ReasonDto, RecalculateDto } from './stock2.dto';
 import { lockProducts } from './stock-locks';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
@@ -208,11 +208,7 @@ export class StockCostsService {
     const units = await unitMap(tx);
     const { costJumpPct } = await controlsOf(tx, q.businessId);
     const branch = q.branchId ? await this.branchPrices(tx, access, q.businessId, q.branchId) : null;
-    const branchLookup: CostLookup = (id) => {
-      const info = data.lookup(id);
-      const own = branch?.get(id);
-      return info && own ? { ...info, unitCost: own } : info;
-    };
+    const branchLookup = this.branchLookup(data, branch);
     const all = filtered.map((r) => {
       const c = this.costOf(r, data);
       const salePrice = r.kind === 'MENU' ? (r.salePrice ?? (r.productKey ? (prices.get(r.productKey) ?? null) : null)) : null;
@@ -255,12 +251,26 @@ export class StockCostsService {
     return q.jump ? all.filter((i) => i.costJump) : all;
   }
 
+  /** Şubenin aldığı malzemede kendi fiyatı, almadığında işletmenin fiyatı. */
+  private branchLookup(data: RecipeData, own: Map<string, Dec> | null): CostLookup {
+    return (id) => {
+      const info = data.lookup(id);
+      const price = own?.get(id);
+      return info && price ? { ...info, unitCost: price } : info;
+    };
+  }
+
   /** Şubenin kendi son alış fiyatları; kişi o şubenin maliyetini görebiliyorsa. */
   private async branchPrices(tx: Tx, access: Access, businessId: string, branchId: string) {
     const branch = await tx.branch.findFirst({ where: { id: branchId, businessId }, select: { id: true, businessId: true } });
     if (!branch) throw new NotFoundException('Şube bulunamadı.');
     if (!seesCost(access, [branch])) throw new ForbiddenException('Bu şubenin maliyetini göremezsiniz.');
     return branchLastPrices(tx, branchId);
+  }
+
+  private branchPriced(productId: string, data: RecipeData, own: Map<string, Dec>) {
+    const semi = data.semiByProduct.get(productId);
+    return semi?.lines.length ? [...recipeIngredients([semi], data.semiByProduct)].some((id) => own.has(id)) : own.has(productId);
   }
 
   /** Reçetenin şube fiyatlarıyla maliyeti; şubenin almadığı malzemede işletmenin fiyatı. */
@@ -338,7 +348,7 @@ export class StockCostsService {
   }
 
   /** Reçetenin maliyet dökümü: satır ve opsiyon maliyetleri, geçmiş. */
-  detail(access: Access, recipeId: string, target: Pick<CostQueryDto, 'targetMargin' | 'roundTo'> = {}) {
+  detail(access: Access, recipeId: string, target: CostDetailQueryDto = {}) {
     requireAny(access, COST_READERS);
     return this.db.run(access, async (tx) => {
       const r = await tx.stockRecipe.findUnique({ where: { id: recipeId }, select: { businessId: true } });
@@ -352,9 +362,12 @@ export class StockCostsService {
         include: { groups: { orderBy: { sortOrder: 'asc' }, include: { options: { orderBy: { sortOrder: 'asc' } } } }, lines: { orderBy: { sortOrder: 'asc' }, include: { unit: { select: { abbreviation: true } } } } },
       });
       const units = await unitMap(tx);
+      const own = target.branchId ? await this.branchPrices(tx, access, r.businessId, target.branchId) : null;
+      const branchLookup = this.branchLookup(data, own);
       const lineView = (l: (typeof full.lines)[number]) => {
         const p = data.products.get(l.productId);
         const unit = unitCostOf(l.productId, data.lookup);
+        const branchUnit = own ? unitCostOf(l.productId, branchLookup) : null;
         return {
           productId: l.productId,
           productName: p?.name ?? '',
@@ -367,6 +380,8 @@ export class StockCostsService {
           unitCost: unit ? Math.round(Number(unit) * 100) / 100 : null,
           cost: unit ? Math.round(Number(l.baseQuantity.mul(unit))) : null,
           semi: data.semiByProduct.has(l.productId),
+          // Yarı mamulde kendi fiyatı, içindeki malzemelerden en az biri şubede alındıysa vardır.
+          ...(own ? { branchUnitCost: branchUnit ? Math.round(Number(branchUnit) * 100) / 100 : null, branchCost: branchUnit ? Math.round(Number(l.baseQuantity.mul(branchUnit))) : null, branchPriced: this.branchPriced(l.productId, data, own) } : {}),
         };
       };
       const history = await tx.stockRecipeCost.findMany({ where: { recipeId }, orderBy: { createdAt: 'desc' }, take: 100 });

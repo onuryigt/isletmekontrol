@@ -248,7 +248,7 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
     }
     set(removeItem(draft, s));
     setSel(null);
-    setMsg(`${s.kind === 'table' ? (it as DraftTable).name : fixtureName(it as LayoutFixture)} silindi.`);
+    setMsg(translate('{ad} silindi.', { ad: s.kind === 'table' ? (it as DraftTable).name : fixtureName(it as LayoutFixture) }));
     gridRef.current?.focus();
   };
 
@@ -381,7 +381,7 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
     if (!r.moved) return;
     dispatch({ type: 'commit', from: r.from });
     const it = getItem(draft, r.sel);
-    if (it) setMsg(`Boyut: ${itemLabel(it, r.sel.kind, r.sel.kind === 'table' ? openOf(it as DraftTable) : 0)}`);
+    if (it) setMsg(translate('Boyut: {ad}', { ad: itemLabel(it, r.sel.kind, r.sel.kind === 'table' ? openOf(it as DraftTable) : 0) }));
   };
   const handle = (s: Sel, name: string) => (
     <Box

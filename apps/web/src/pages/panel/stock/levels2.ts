@@ -5,7 +5,7 @@
  */
 import { useAccountQuery } from '../../../lib/queries';
 import { type LevelCoverage, stockQs, type UnitRef } from '../../../lib/stock';
-import { tx } from '../../../i18n';
+import { t, tx } from '../../../i18n';
 
 export type CellStatus = 'CRITICAL' | 'OVER' | 'OK' | 'NONE';
 
@@ -120,7 +120,7 @@ export const useBranchLevels = (productId: string) => useAccountQuery<BranchLeve
 export const STATUS_TEXT: Record<CellStatus, string> = { CRITICAL: tx('Kritik'), OVER: tx('Azaminin üstünde'), OK: tx('Yeterli'), NONE: tx('Hareket yok') };
 
 /** Seviyesi olmayan dolu hücre sunucudan "OK" gelir; ona "yeterli" denmez. */
-export const statusText = (status: CellStatus, critical: number | null) => (status === 'OK' && critical === null ? tx('Kritik seviye yok') : STATUS_TEXT[status]);
+export const statusText = (status: CellStatus, critical: number | null) => (status === 'OK' && critical === null ? t('Kritik seviye yok') : t(STATUS_TEXT[status]));
 
 /** Sayı → giriş kutusu metni ("2500" → "2500", "2,5"). */
 export const qtyText = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n).replace('.', ','));

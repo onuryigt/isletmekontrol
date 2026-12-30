@@ -97,7 +97,7 @@ export function StockPulseRows({ filter, range }: { filter: PanoFilter; range: {
                     </TableCell>
                     {d.costAvailable && (
                       <TableCell align="right" sx={num}>
-                        {l.items === 0 ? '–' : `${partial ? 'en az ' : ''}${fmtMoneyWhole(l.cost ?? 0, d.currency)}`}
+                        {l.items === 0 ? '–' : partial ? translate('en az {tutar}', { tutar: fmtMoneyWhole(l.cost ?? 0, d.currency) }) : fmtMoneyWhole(l.cost ?? 0, d.currency)}
                       </TableCell>
                     )}
                   </TableRow>
