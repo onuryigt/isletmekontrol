@@ -34,6 +34,43 @@ async function open(method: Method, screenFirst = false, currency?: string) {
     rerender(<Pos method={method} deps={{ ...deps, ...flags, server: { ...initial, ...patch } }} />) };
 }
 
+it.each([
+  ['kilit kaybı', { readOnly: true }],
+  ['yetki kaybı', { payAllowed: false }],
+  ['kesinti', { online: false }],
+  ['yerel kuyruğa geçiş', { queue: { active: true, allowCash: true, cardLater: false }, view: initial }],
+] as [string, Partial<PaymentDeps>][])('bölme onayı %s sırasında eski seçimle işlem yapamaz', async (_, flags) => {
+  const { run, update } = await open(cash, true);
+  fireEvent.click(screen.getByRole('button', { name: /Kişi sayısına böl/ }));
+  const dialog = { name: 'Kaç kişiye bölünsün?' };
+  fireEvent.click(within(screen.getByRole('dialog', dialog)).getByRole('button', { name: '2 kişi' }));
+  update({}, flags);
+  const stale = screen.queryByRole('dialog', dialog);
+  if (stale) await act(async () => { fireEvent.click(within(stale).getByRole('button', { name: 'Böl' })); });
+  expect(run).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'SET_SPLIT' }));
+  expect(stale).toBeNull();
+  expect(screen.getByRole('button', { name: /Yarıya böl/ })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Kişilere böl' })).toBeDisabled();
+  update({});
+  expect(screen.queryByRole('dialog', dialog)).toBeNull();
+  expect(screen.getByRole('button', { name: /Yarıya böl/ })).toBeEnabled();
+});
+
+it('bölme onayı kasa meşgulken Enter ile gönderilmez, işlem bitince yalnız bir kez gönderilir', async () => {
+  const { run, update } = await open(cash, true);
+  fireEvent.click(screen.getByRole('button', { name: /Kişi sayısına böl/ }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Kaç kişiye bölünsün?' }));
+  fireEvent.click(dialog.getByRole('button', { name: '2 kişi' }));
+  update({}, { busy: true });
+  const submit = dialog.getByRole('button', { name: 'Böl' });
+  expect(submit).toBeDisabled();
+  fireEvent.submit(submit.closest('form')!);
+  expect(run).not.toHaveBeenCalled();
+  update({});
+  await act(async () => { fireEvent.click(submit); });
+  expect(run).toHaveBeenCalledExactlyOnceWith({ type: 'SET_SPLIT', split: { mode: 'EQUAL', parts: 2 } });
+});
+
 it.each(['kesinti', 'ayar', 'başka masa'] as const)('para üstü onayı yeni koşullara taşınmaz (%s)', async reason => {
   const { run, update } = await open({ ...cash, allowTip: true });
   update({}, { settings: { tipsEnabled: true } });

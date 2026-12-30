@@ -79,6 +79,7 @@ export interface PaymentScreenProps {
   /** Komut gönderiliyor: düğmeler kilitli. */
   busy: boolean;
   online: boolean;
+  queued?: boolean;
   /** Alt pencere açık (nakit adımı, onay…): ekran klavyeyi dinlemez. */
   suspended: boolean;
   /** Ödeme alınamıyorsa nedeni (taslak kalem, salt okunur…). */
@@ -127,8 +128,13 @@ export function PaymentScreen(p: PaymentScreenProps) {
     method: Method; ticketId: string; version: number; amount: number; tip: number;
   } | null>(null);
   const tipConfirmed = useRef(false);
+  const { t: tr } = useLanguage();
+  // Çevrimiçi bölme seçimi kilit veya bağlantı geri geldiğinde yeniden açılmamalı.
+  const splitBlock = p.blocked || (!p.online || p.queued ? tr('İnternet gerekli', 'Internet required') : null);
+  const canSplit = !splitBlock && !historyConflict && t?.status === 'OPEN';
   const [nOpen, setNOpen] = useState(false);
   useEffect(() => { setNOpen(p.open && !!p.startSplit); }, [p.open, p.startSplit]);
+  useEffect(() => { if (!canSplit) setNOpen(false); }, [canSplit, p.open, p.startSplit]);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const keyboardOpen = useOskOpen();
@@ -206,7 +212,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
 
   const endSplit = useCallback(
     (why: string) => {
-      if (!split) return;
+      if (!split || !canSplit) return;
       setNotice(`Bölme bitti: ${why}.`);
       keepText.current = true;
       setSplitBusy(true);
@@ -219,7 +225,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
         setError(err instanceof Error ? err.message : 'Bölme sonlandırılamadı.');
       }).finally(() => setSplitBusy(false));
     },
-    [split, p],
+    [split, p, canSplit],
   );
 
   const press = useCallback(
@@ -239,6 +245,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
 
   const doSplit = useCallback(
     async (parts: number | null) => {
+      if (!canSplit || p.busy || splitBusy) return;
       setSplitBusy(true);
       setError(null);
       setNotice(null);
@@ -252,7 +259,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
         setSplitBusy(false);
       }
     },
-    [p],
+    [p, canSplit, splitBusy],
   );
 
   const checkedMethod = tipCheck && p.methods.find(s => s.method.id === tipCheck.method.id);
@@ -277,7 +284,6 @@ export function PaymentScreen(p: PaymentScreenProps) {
     [payable, p, intent, tip, tipCheck, t],
   );
 
-  const { t: tr } = useLanguage();
   const cashPreset = p.cashRoom?.mode === 'BLOCK' && payable && !p.suspended && !t?.split && !selection.size &&
     !selectedPerson && !tip && tipPct === null && !tipText && !tipCheck &&
     p.cashRoom.remaining > 0 && intent.amount > p.cashRoom.remaining &&
@@ -528,7 +534,9 @@ export function PaymentScreen(p: PaymentScreenProps) {
                 }}
                 onClear={clearSelection}
                 split={t.split}
+                splitDisabled={!canSplit}
                 onSaveGroups={(g) => {
+                  if (!canSplit) return;
                   setSelection(new Map());
                   setError(null);
                   setSplitBusy(true);
@@ -567,7 +575,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
               {split && !selection.size && (
                 <Alert severity="info" icon={false} role="status" sx={{ fontWeight: 600, fontSize: 16 }}>
                   Kişi {split.person}/{split.parts} · pay {localMoney(split.share)}
-                  <Button size="small" onClick={() => void doSplit(null)} sx={{ ml: 1 }} disabled={splitBusy}>
+                  <Button size="small" onClick={() => void doSplit(null)} sx={{ ml: 1 }} disabled={!canSplit || p.busy || splitBusy}>
                     Bölmeyi bitir
                   </Button>
                 </Alert>
@@ -641,7 +649,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                       disabled={p.busy || t.status !== 'OPEN'}
                       remaining={a.remaining}
                       minimumShareHint={tr('Her pay en az bir kuruş olmalı.', 'Each share must be at least one cent.')}
-                      splitDisabled={splitBusy ? 'Bölünüyor…' : null}
+                      splitDisabled={splitBusy ? 'Bölünüyor…' : splitBlock}
                     />
                   )}
 
@@ -766,10 +774,11 @@ export function PaymentScreen(p: PaymentScreenProps) {
           </DialogContent>
         </Dialog>
       )}
-      {p.open && nOpen && t?.status === 'OPEN' && (
+      {p.open && nOpen && canSplit && t && (
         <SplitCountDialog
           key={JSON.stringify([t.id, a.remaining, p.currency])}
           remaining={a.remaining}
+          busy={p.busy || splitBusy}
           currency={p.currency}
           onClose={() => setNOpen(false)}
           onSubmit={(n) => {
@@ -783,8 +792,8 @@ export function PaymentScreen(p: PaymentScreenProps) {
 }
 
 /** 1/n: kişi sayısı (2–999); geçersizde satır içi hata. */
-export function SplitCountDialog({ remaining, currency, onClose, onSubmit }: {
-  remaining: number; currency?: string; onClose(): void; onSubmit(n: number): void;
+export function SplitCountDialog({ remaining, currency, busy, onClose, onSubmit }: {
+  remaining: number; currency?: string; busy?: boolean; onClose(): void; onSubmit(n: number): void;
 }) {
   const { t: tr } = useLanguage();
   const titleId = useId();
@@ -798,6 +807,7 @@ export function SplitCountDialog({ remaining, currency, onClose, onSubmit }: {
     }
   }
   const submit = () => {
+    if (busy) return;
     if ('error' in r) return setErr(r.error);
     if (r.parts > remaining) return setErr(tr('Her pay en az bir kuruş olmalı.', 'Each share must be at least one cent.'));
     onSubmit(r.parts);
@@ -840,7 +850,7 @@ export function SplitCountDialog({ remaining, currency, onClose, onSubmit }: {
             <Button onClick={onClose} sx={{ flex: 1, minHeight: 52 }}>
               {tr('Vazgeç', 'Cancel')}
             </Button>
-            <Button type="submit" variant="contained" sx={{ flex: 2, minHeight: 52, fontWeight: 700 }}>
+            <Button type="submit" disabled={busy} variant="contained" sx={{ flex: 2, minHeight: 52, fontWeight: 700 }}>
               {tr('Böl', 'Split')}
             </Button>
           </Stack>

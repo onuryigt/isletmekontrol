@@ -30,6 +30,7 @@ export function SplitPanel({
   onClear,
   split,
   onSaveGroups,
+  splitDisabled,
   onPayGroup,
   disabled,
 }: {
@@ -45,6 +46,7 @@ export function SplitPanel({
   onSaveGroups(groups: { label: string; lines: { lineId: string; quantity: number }[] }[] | null): void;
   /** Kişinin kalemlerini seçer. */
   onPayGroup(lines: { lineId: string; quantity: number }[], label: string): void;
+  splitDisabled?: boolean;
   disabled?: boolean;
 }) {
   const ds = useDs();
@@ -67,7 +69,7 @@ export function SplitPanel({
           <ToggleButton value="lines" sx={{ minHeight: 44, px: 2 }}>
             Kalemler
           </ToggleButton>
-          <ToggleButton value="people" sx={{ minHeight: 44, px: 2 }}>
+          <ToggleButton disabled={splitDisabled} value="people" sx={{ minHeight: 44, px: 2 }}>
             Kişilere böl
           </ToggleButton>
         </ToggleButtonGroup>
@@ -145,7 +147,7 @@ export function SplitPanel({
           })}
         </Box>
       ) : (
-        <PeoplePanel currency={currency} lines={lines} split={itemsSplit} onSave={onSaveGroups} onPayGroup={onPayGroup} disabled={disabled} />
+        <PeoplePanel currency={currency} lines={lines} split={itemsSplit} onSave={onSaveGroups} onPayGroup={onPayGroup} disabled={disabled || splitDisabled} />
       )}
     </Box>
   );
