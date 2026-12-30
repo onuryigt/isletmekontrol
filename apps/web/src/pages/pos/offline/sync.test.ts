@@ -1627,3 +1627,38 @@ it('taşıma reddi yalnız o taşımadan sonraki aynı adisyon ödemesine yazıl
   expect(s.outbox.byOp(other.opId)?.moveNotice).toBeUndefined();
   expect(s.outbox.byOp(later.opId)?.moveNotice).toBeUndefined();
 });
+
+it('toplu ret sonrası aynı masanın yeni açılışı önceki adisyonun nakit ödemesini geçmez', async () => {
+  const s = setup();
+  const x = await s.openOffline([], 'x');
+  const b = await s.openOffline([], 'b');
+  const a = await s.openOffline([], 'a');
+  s.flags.offline = false;
+  await s.engine.drain();
+  s.flags.offline = true;
+  const bad = await s.engine.enqueue(s.base({ ticketId: x.id, cmd: { type: 'SET_NOTE', lineId: 'x', note: 'bozuk' } }));
+  const move = await s.engine.enqueue(s.base({ ticketId: b.id, cmd: { type: 'MOVE_TABLE', fromTableId: 'b', tableId: 'd' } }));
+  const note = await s.engine.enqueue(s.base({ ticketId: a.id, cmd: { type: 'SET_NOTE', lineId: 'a1', note: 'az tuzlu' } }));
+  const pay = await s.engine.enqueue(s.base({ ticketId: a.id, cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: 'cash', amount: 5000 } }));
+  const c = await s.openOffline([], 'a');
+  const next = s.outbox.entries().find(e => e.ticketId === c.id)!;
+  const calls: string[][] = [];
+  const command = s.srv.transport.command;
+  s.srv.transport.command = async (id, body) => {
+    calls.push([body.clientOpId]);
+    return command(id, body);
+  };
+  const replay = s.srv.transport.replay;
+  s.srv.transport.replay = async ops => {
+    const ids = ops.map(o => o.body.clientOpId);
+    calls.push(ids);
+    if (ids.includes(bad.opId)) throw new ApiError(422, 'Geçersiz not');
+    return replay(ops);
+  };
+  s.flags.offline = false;
+  await s.engine.drain();
+  expect(calls.slice(1).flat()).toEqual([bad.opId, move.opId, note.opId, pay.opId, next.opId]);
+  expect(s.outbox.byOp(bad.opId)?.state).toBe('conflict');
+  expect(s.outbox.size).toBe(1);
+  expect(s.events.filter(e => e.type === 'sent' && e.entry.opId === pay.opId)).toHaveLength(1);
+});

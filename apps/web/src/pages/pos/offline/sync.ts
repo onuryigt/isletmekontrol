@@ -1020,7 +1020,8 @@ export class SyncEngine {
   private async replayHeads(batch: OutboxEntry[], token: string, unmarked: number[]) {
     const seen = new Set<string>();
     for (const b of batch) {
-      if (seen.has(b.ticketId)) continue;
+      // İkinci komut yeni sürümü bekler. Sonraki masa açılışı ödemeyi geçmesin.
+      if (seen.has(b.ticketId)) break;
       seen.add(b.ticketId);
       const e = this.d.outbox.find(b.seq);
       if (!e || e.state !== 'sending') continue;
