@@ -1,7 +1,7 @@
 /** Bekleyen (açık) adisyonlar ve son satışlar çekmecesi. */
 import { useEffect, useRef, useState } from 'react';
 import { InputAdornment, MenuItem, TextField } from '@mui/material';
-import { useLanguage } from './terminalLanguage';
+import { useLanguage, terminalDuration } from './terminalLanguage';
 import { useOskField } from './OnScreenKeyboard';
 import CloseIcon from '@mui/icons-material/Close';
 import { Alert, Box, Button, Drawer, IconButton, Skeleton, Stack, Typography } from '@mui/material';
@@ -9,7 +9,7 @@ import { Alert, Box, Button, Drawer, IconButton, Skeleton, Stack, Typography } f
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
-import { fmtDuration, fmtMoney, fmtRecordedMoney, minutesBetween, timeOf } from '../../lib/format';
+import { fmtMoney, fmtRecordedMoney, minutesBetween, timeOf } from '../../lib/format';
 import type { Ticket } from '../../lib/pos';
 import { isOpenQuickSale } from './ticketModel';
 import { ticketLabel } from './offline/labels';
@@ -65,8 +65,8 @@ function TicketList({
 }: DrawerProps) {
   const ds = useDs();
   const open = mode === 'OPEN';
-  const title = open ? 'Bekleyen adisyonlar' : 'Son satışlar';
   const { t: tr } = useLanguage();
+  const title = open ? tr('Bekleyen adisyonlar', 'Tickets on hold') : tr('Son satışlar', 'Recent sales');
   const [namedOnly, setNamedOnly] = useState(false);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<Sort>('default');
@@ -180,7 +180,7 @@ function TicketList({
         <Typography id="pos-drawer-title" component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 20, flex: 1 }}>
           {title}
         </Typography>
-        <IconButton onClick={onClose} aria-label="Kapat">
+        <IconButton onClick={onClose} aria-label={tr('Kapat', 'Close')}>
           <CloseIcon />
         </IconButton>
       </Stack>
@@ -222,7 +222,7 @@ function TicketList({
         ) : !rows.length && (searching || current?.busy || current?.error) ? null : !rows.length ? (
           <Typography color="text.secondary" sx={{ textAlign: 'center', py: 6 }}>
             {open && namedOnly && loadPage && (current?.more ?? true) ? tr('Yüklenen adisyonlarda eşleşme yok.', 'No match in the tickets loaded so far.') :
-              available.length ? tr('Eşleşen adisyon yok.', 'No matching tickets.') : open ? 'Bekleyen adisyon yok.' : 'Son 24 saatte kapanan satış yok.'}
+              available.length ? tr('Eşleşen adisyon yok.', 'No matching tickets.') : open ? tr('Bekleyen adisyon yok.', 'No tickets on hold.') : tr('Son 24 saatte kapanan satış yok.', 'No sales closed in the last 24 hours.')}
           </Typography>
         ) : (
           <Stack component="ul" spacing={1} aria-label={title} sx={{ listStyle: 'none', m: 0, p: 0 }}>
@@ -237,15 +237,15 @@ function TicketList({
                       <Typography sx={{ ...displayNumberSx, fontSize: 18, fontWeight: 600, textDecoration: cancelled ? 'line-through' : 'none' }}>{open ? t !== byId.get(t.id) ? tr('Taşındı', 'Moved') : fmtMoney(t.total, currency) : fmtRecordedMoney(t.total, t.currency)}</Typography>
                       {cancelled && (
                         <Typography variant="caption" sx={{ color: ds.crit, fontWeight: 600 }}>
-                          İptal
+                          {tr('İptal', 'Cancelled')}
                         </Typography>
                       )}
                     </Stack>
                     {open && t.tableName && <Typography fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>{[t.areaName, t.tableName].filter(Boolean).join(' · ')}</Typography>}
                     <Typography variant="body2" color="text.secondary">
                       {open
-                        ? `${[t.openedByName, t.waiterName !== t.openedByName && t.waiterName].filter(Boolean).join(' · ')} · ${t.itemCount.toLocaleString('tr-TR')} ürün · ${fmtDuration(minutesBetween(t.openedAt, now))}`
-                        : `${t.closedAt ? timeOf(t.closedAt) : ''} · ${t.closedByName ?? ''}${payment ? ` · ${payment}` : ''}${t.changeGiven ? ` · para üstü ${fmtRecordedMoney(t.changeGiven, t.currency)}` : ''}`}
+                        ? `${[t.openedByName, t.waiterName !== t.openedByName && t.waiterName].filter(Boolean).join(' · ')} · ${tr('{n} ürün', '{n} items', { n: t.itemCount.toLocaleString('tr-TR') })} · ${terminalDuration(tr, minutesBetween(t.openedAt, now))}`
+                        : `${t.closedAt ? timeOf(t.closedAt) : ''} · ${t.closedByName ?? ''}${payment ? ` · ${payment}` : ''}${t.changeGiven ? ` · ${tr('para üstü', 'change')} ${fmtRecordedMoney(t.changeGiven, t.currency)}` : ''}`}
                     </Typography>
                     {(t.customerLabel || t.customerName) && (
                       <Typography variant="caption" sx={{ color: ds.accent }}>
@@ -254,20 +254,20 @@ function TicketList({
                     )}
                   </Box>
                   {open && (
-                    <Button variant="contained" onClick={() => onResume(byId.get(t.id) ?? t)} aria-label={`Adisyon ${ticketLabel(t)} devam et`}>
-                      Devam et
+                    <Button variant="contained" onClick={() => onResume(byId.get(t.id) ?? t)} aria-label={tr('Adisyon {ticket} devam et', 'Resume ticket {ticket}', { ticket: ticketLabel(t) })}>
+                      {tr('Devam et', 'Continue')}
                     </Button>
                   )}
                   {!open && t.status === 'PAID' && (onRefund || onReopen) && (
                     <Stack spacing={0.5}>
                       {onRefund && (
-                        <Button size="small" variant="outlined" color="inherit" onClick={() => onRefund(t)} aria-label={`Adisyon #${t.number} iade`} sx={{ minHeight: 44, borderColor: ds.line2 }}>
-                          İade
+                        <Button size="small" variant="outlined" color="inherit" onClick={() => onRefund(t)} aria-label={tr('Adisyon #{n} iade', 'Refund ticket #{n}', { n: t.number })} sx={{ minHeight: 44, borderColor: ds.line2 }}>
+                          {tr('İade', 'Refund')}
                         </Button>
                       )}
                       {onReopen && (
-                        <Button size="small" variant="outlined" color="inherit" onClick={() => onReopen(t)} aria-label={`Adisyon #${t.number} yeniden aç`} sx={{ minHeight: 44, borderColor: ds.line2 }}>
-                          Yeniden aç
+                        <Button size="small" variant="outlined" color="inherit" onClick={() => onReopen(t)} aria-label={tr('Adisyon #{n} yeniden aç', 'Reopen ticket #{n}', { n: t.number })} sx={{ minHeight: 44, borderColor: ds.line2 }}>
+                          {tr('Yeniden aç', 'Reopen')}
                         </Button>
                       )}
                     </Stack>

@@ -9,7 +9,7 @@ import { FiscalTools } from './FiscalTools';
  * geçmişi. Tekrar yazdırma, yeniden açma ve iade ilgili servisleri kullanır.
  */
 import type { ClosedAction } from './payment/usePayments';
-import { paymentStatus, STATUS_LABEL } from './payment/paymentModel';
+import { paymentStatus, statusText } from './payment/paymentModel';
 import { useStationEvents } from './kds/TerminalKitchen';
 import CloseIcon from '@mui/icons-material/Close';
 import CloudOffIcon from '@mui/icons-material/CloudOff';
@@ -51,6 +51,8 @@ import { branchTime, type ReceiptDetail, type ReceiptFilter, type ReceiptPage, t
 import { SALE_MARKS, searchAmount } from '../../lib/saleSearch';
 import { useOskField } from './OnScreenKeyboard';
 import { useLanguage } from './terminalLanguage';
+
+type Say = ReturnType<typeof useLanguage>['t'];
 import { childRows } from './TicketPanel';
 import { displayNumberSx } from './ui';
 
@@ -105,6 +107,7 @@ export function HistoryScreen({
   onDetail(id: string | null): void;
   onClose(): void;
 }) {
+  const { t: tr } = useLanguage();
   const ds = useDs();
   // Dar ekranda kart liste, genişte tablo (ölçüm yoksa tablo).
   const wide = !useMediaQuery('(max-width:899.95px)');
@@ -168,53 +171,53 @@ export function HistoryScreen({
         <Stack direction="row" alignItems="center" spacing={1} component="header" sx={{ px: { xs: 1.5, sm: 2 }, minHeight: 60, bgcolor: ds.surface, borderBottom: `1px solid ${ds.line}` }}>
           <ReceiptLongOutlinedIcon sx={{ color: ds.ink2 }} />
           <Typography id="pos-history-title" component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 20, flex: 1 }} noWrap>
-            Önceki adisyonlar
+            {tr('Önceki adisyonlar', 'Previous tickets')}
           </Typography>
           <Button variant="outlined" color="inherit" startIcon={<RefreshIcon />} onClick={() => setTick((n) => n + 1)} disabled={loading} sx={{ borderColor: ds.line2, minHeight: 44 }}>
-            Yenile
+            {tr('Yenile', 'Refresh')}
           </Button>
-          <IconButton onClick={onClose} aria-label="Kapat" sx={{ width: 44, height: 44 }}>
+          <IconButton onClick={onClose} aria-label={tr('Kapat', 'Close')} sx={{ width: 44, height: 44 }}>
             <CloseIcon />
           </IconButton>
         </Stack>
 
-        <Box role="search" aria-label="Süzgeçler" sx={{ px: { xs: 1.5, sm: 2 }, py: 1.5, display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, minmax(0,1fr))', lg: '150px 150px repeat(5, minmax(0,1fr)) 120px auto' }, alignItems: 'center', borderBottom: `1px solid ${ds.line}` }}>
+        <Box role="search" aria-label={tr('Süzgeçler', 'Filters')} sx={{ px: { xs: 1.5, sm: 2 }, py: 1.5, display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, minmax(0,1fr))', lg: '150px 150px repeat(5, minmax(0,1fr)) 120px auto' }, alignItems: 'center', borderBottom: `1px solid ${ds.line}` }}>
           {allowDates && <>
-            <TextField size="small" type="date" label="Başlangıç" value={filter.from} onChange={(e) => e.target.value && set({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: filter.to } }} />
-            <TextField size="small" type="date" label="Bitiş" value={filter.to} onChange={(e) => e.target.value && set({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: filter.from } }} />
+            <TextField size="small" type="date" label={tr('Başlangıç', 'Start')} value={filter.from} onChange={(e) => e.target.value && set({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: filter.to } }} />
+            <TextField size="small" type="date" label={tr('Bitiş', 'End')} value={filter.to} onChange={(e) => e.target.value && set({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: filter.from } }} />
           </>}
-          <TextField size="small" select label="Durum" slotProps={SELECT_SLOT} value={filter.status} onChange={(e) => set({ status: e.target.value as ReceiptFilter['status'] })}>
-            <MenuItem value="">Tümü</MenuItem>
-            <MenuItem value="PAID">Ödenen</MenuItem>
-            <MenuItem value="CANCELLED">İptal</MenuItem>
+          <TextField size="small" select label={tr('Durum', 'Status')} slotProps={SELECT_SLOT} value={filter.status} onChange={(e) => set({ status: e.target.value as ReceiptFilter['status'] })}>
+            <MenuItem value="">{tr('Tümü', 'All')}</MenuItem>
+            <MenuItem value="PAID">{tr('Ödenen', 'Paid')}</MenuItem>
+            <MenuItem value="CANCELLED">{tr('İptal', 'Cancelled')}</MenuItem>
           </TextField>
-          <TextField size="small" select label="Çevrimdışı" slotProps={SELECT_SLOT} value={filter.offline} onChange={(e) => set({ offline: e.target.value as ReceiptFilter['offline'] })}>
-            <MenuItem value="">Tümü</MenuItem>
-            <MenuItem value="only">Yalnız çevrimdışı</MenuItem>
-            <MenuItem value="exclude">Çevrimdışı hariç</MenuItem>
+          <TextField size="small" select label={tr('Çevrimdışı', 'Offline')} slotProps={SELECT_SLOT} value={filter.offline} onChange={(e) => set({ offline: e.target.value as ReceiptFilter['offline'] })}>
+            <MenuItem value="">{tr('Tümü', 'All')}</MenuItem>
+            <MenuItem value="only">{tr('Yalnız çevrimdışı', 'Offline only')}</MenuItem>
+            <MenuItem value="exclude">{tr('Çevrimdışı hariç', 'Without offline')}</MenuItem>
           </TextField>
-          <TextField size="small" select label="Masa" slotProps={SELECT_SLOT} value={filter.table} onChange={(e) => set({ table: e.target.value })}>
-            <MenuItem value="">Tümü</MenuItem>
-            <MenuItem value="QUICK">Masasız (hızlı satış)</MenuItem>
-            {filter.table && filter.table !== 'QUICK' && !options.tables.some(v => v.id === filter.table) && <MenuItem value={filter.table}>Kayıtlı masa</MenuItem>}
+          <TextField size="small" select label={tr('Masa', 'Table')} slotProps={SELECT_SLOT} value={filter.table} onChange={(e) => set({ table: e.target.value })}>
+            <MenuItem value="">{tr('Tümü', 'All')}</MenuItem>
+            <MenuItem value="QUICK">{tr('Masasız (hızlı satış)', 'No table (quick sale)')}</MenuItem>
+            {filter.table && filter.table !== 'QUICK' && !options.tables.some(v => v.id === filter.table) && <MenuItem value={filter.table}>{tr('Kayıtlı masa', 'Saved table')}</MenuItem>}
             {options.tables.map((t) => (
               <MenuItem key={t.id} value={t.id}>
                 {t.name}
               </MenuItem>
             ))}
           </TextField>
-          <TextField size="small" select label="Personel" slotProps={SELECT_SLOT} value={filter.staff} onChange={(e) => set({ staff: e.target.value })}>
-            <MenuItem value="">Tümü</MenuItem>
-            {filter.staff && !options.staff.some(v => v.membershipId === filter.staff) && <MenuItem value={filter.staff}>Kayıtlı personel</MenuItem>}
+          <TextField size="small" select label={tr('Personel', 'Staff')} slotProps={SELECT_SLOT} value={filter.staff} onChange={(e) => set({ staff: e.target.value })}>
+            <MenuItem value="">{tr('Tümü', 'All')}</MenuItem>
+            {filter.staff && !options.staff.some(v => v.membershipId === filter.staff) && <MenuItem value={filter.staff}>{tr('Kayıtlı personel', 'Saved staff member')}</MenuItem>}
             {options.staff.map((s) => (
               <MenuItem key={s.membershipId} value={s.membershipId}>
                 {s.name}
               </MenuItem>
             ))}
           </TextField>
-          <TextField size="small" select label="Ödeme yöntemi" slotProps={SELECT_SLOT} value={filter.method} onChange={(e) => set({ method: e.target.value })}>
-            <MenuItem value="">Tümü</MenuItem>
-            {filter.method && !options.methods.some(v => v.id === filter.method) && <MenuItem value={filter.method}>Kayıtlı yöntem</MenuItem>}
+          <TextField size="small" select label={tr('Ödeme yöntemi', 'Payment method')} slotProps={SELECT_SLOT} value={filter.method} onChange={(e) => set({ method: e.target.value })}>
+            <MenuItem value="">{tr('Tümü', 'All')}</MenuItem>
+            {filter.method && !options.methods.some(v => v.id === filter.method) && <MenuItem value={filter.method}>{tr('Kayıtlı yöntem', 'Saved method')}</MenuItem>}
             {options.methods.map((m) => (
               <MenuItem key={m.id} value={m.id}>
                 {m.name}
@@ -223,21 +226,21 @@ export function HistoryScreen({
           </TextField>
           <TextField
             size="small"
-            label="Adisyon no"
+            label={tr('Adisyon no', 'Ticket no.')}
             value={filter.number}
             onChange={(e) => set({ number: e.target.value.replace(/\D/g, '').slice(0, 8) })}
             slotProps={{ htmlInput: { inputMode: 'numeric' } }}
           />
           <Button color="inherit" startIcon={<FilterAltOffOutlinedIcon />} disabled={!filtered} onClick={() => onFilter(defaultFilter(new Date(), timeZone))} sx={{ minHeight: 40, justifySelf: 'start' }}>
-            Temizle
+            {tr('Temizle', 'Clear')}
           </Button>
           <SaleSearch filter={filter} set={set} />
         </Box>
 
         <Box sx={{ minHeight: 0, overflow: 'auto', px: { xs: 1, sm: 2 }, py: 1.5 }} aria-busy={loading || undefined}>
           {error ? (
-            <Alert severity="warning" action={<Button color="inherit" onClick={() => setTick((n) => n + 1)}>Yeniden dene</Button>}>
-              Adisyonlar yüklenemedi: {errorText(error)}
+            <Alert severity="warning" action={<Button color="inherit" onClick={() => setTick((n) => n + 1)}>{tr('Yeniden dene', 'Try again')}</Button>}>
+              {tr('Adisyonlar yüklenemedi:', 'Tickets could not be loaded:')} {errorText(error)}
             </Alert>
           ) : !data ? (
             <Stack spacing={1}>
@@ -249,9 +252,9 @@ export function HistoryScreen({
             <Box sx={{ textAlign: 'center', py: 8, color: ds.ink3 }}>
               <ReceiptLongOutlinedIcon sx={{ fontSize: 48, mb: 1 }} />
               <Typography fontWeight={600} sx={{ color: ds.ink2 }}>
-                Bu süzgeçle kapanmış adisyon yok.
+                {tr('Bu süzgeçle kapanmış adisyon yok.', 'No closed tickets match these filters.')}
               </Typography>
-              <Typography variant="body2">Tarih aralığını genişletin ya da süzgeçleri temizleyin.</Typography>
+              <Typography variant="body2">{tr('Tarih aralığını genişletin ya da süzgeçleri temizleyin.', 'Widen the date range or clear the filters.')}</Typography>
             </Box>
           ) : wide ? (
             <ReceiptTable timeZone={timeZone} rows={data.rows} onOpen={onDetail} />
@@ -262,7 +265,7 @@ export function HistoryScreen({
 
         <Stack direction={{ xs: 'column', sm: 'row' }} alignItems="center" spacing={1} sx={{ px: 2, py: 1, bgcolor: ds.surface, borderTop: `1px solid ${ds.line}` }}>
           <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }} aria-live="polite">
-            {data ? receiptSummary(data) : ' '}
+            {data ? receiptSummary(data, tr) : ' '}
           </Typography>
           {data && data.pages > 1 && (
             <Pagination
@@ -271,7 +274,7 @@ export function HistoryScreen({
               onChange={(_, p) => onFilter({ ...filter, page: p })}
               shape="rounded"
               size="large"
-              getItemAriaLabel={(type, page) => (type === 'page' ? `${page}. sayfa` : type === 'next' ? 'Sonraki sayfa' : type === 'previous' ? 'Önceki sayfa' : type === 'first' ? 'İlk sayfa' : 'Son sayfa')}
+              getItemAriaLabel={(type, page) => (type === 'page' ? tr('{n}. sayfa', 'Page {n}', { n: page ?? 0 }) : type === 'next' ? tr('Sonraki sayfa', 'Next page') : type === 'previous' ? tr('Önceki sayfa', 'Previous page') : type === 'first' ? tr('İlk sayfa', 'First page') : tr('Son sayfa', 'Last page'))}
             />
           )}
         </Stack>
@@ -282,8 +285,8 @@ export function HistoryScreen({
 }
 
 /** Tutar aralığı ve adisyonun özellikleri; hepsi birlikte uygulanır. Dar ekranda tek satır kayar, listeye yer kalır. */
-function receiptSummary({ rows, summary, total }: ReceiptPage) {
-  const counts = `${total.toLocaleString('tr-TR')} adisyon · ödenen ${summary.paidCount.toLocaleString('tr-TR')} adisyon`;
+function receiptSummary({ rows, summary, total }: ReceiptPage, tr: Say) {
+  const counts = tr('{total} adisyon · ödenen {paid} adisyon', '{total} tickets · {paid} paid', { total: total.toLocaleString('tr-TR'), paid: summary.paidCount.toLocaleString('tr-TR') });
   const paid = rows.filter(r => r.status === 'PAID');
   // Bir sayfanın para birimi diğer sayfalara genellenemez.
   const unit = summary.currency ?? (rows.length === total && paid.length === summary.paidCount ? paid[0]?.currency : null);
@@ -322,43 +325,46 @@ function AmountField({ label, value, onChange }: { label: string; value: string;
 }
 
 function StatusChips({ row }: { row: ReceiptRow }) {
+  const { t: tr } = useLanguage();
   const amount = (value: number) => fmtRecordedMoney(value, row.currency);
   const badge = diffBadge(row.paymentDiff);
   return (
     <>
-      {row.status === 'CANCELLED' && <Chip size="small" color="error" variant="outlined" label="İptal" />}
+      {row.status === 'CANCELLED' && <Chip size="small" color="error" variant="outlined" label={tr('İptal', 'Cancelled')} />}
       {row.offline && (
-        <Tooltip title="Çevrimdışı açıldı ya da ödemesi çevrimdışı alındı; bağlantı gelince sunucuya işlendi.">
-          <Chip size="small" variant="outlined" icon={<CloudOffIcon />} label="Çevrimdışı" />
+        <Tooltip title={tr('Çevrimdışı açıldı ya da ödemesi çevrimdışı alındı; bağlantı gelince sunucuya işlendi.', 'Opened or paid while offline; recorded on the server once the connection returned.')}>
+          <Chip size="small" variant="outlined" icon={<CloudOffIcon />} label={tr('Çevrimdışı', 'Offline')} />
         </Tooltip>
       )}
-      {!!row.refundedTotal && <Chip size="small" color="warning" label={`İade ${amount(row.refundedTotal)} · net ${amount(row.netTotal!)}`} />}
+      {!!row.refundedTotal && <Chip size="small" color="warning" label={tr('İade {amount} · net {net}', 'Refund {amount} · net {net}', { amount: amount(row.refundedTotal), net: amount(row.netTotal!) })} />}
       {badge && (
-        <Tooltip title={`Ödeme toplamı ${amount(row.paymentTotal)}, tutar ${amount(row.total)}`}>
-          <Chip size="small" color={badge.kind === 'over' ? 'warning' : 'error'} label={`${badge.label} ${amount(Math.abs(row.paymentDiff))}`} />
+        <Tooltip title={tr('Ödeme toplamı {paid}, tutar {total}', 'Payment total {paid}, amount {total}', { paid: amount(row.paymentTotal), total: amount(row.total) })}>
+          <Chip size="small" color={badge.kind === 'over' ? 'warning' : 'error'} label={`${badgeText(badge, tr)} ${amount(Math.abs(row.paymentDiff))}`} />
         </Tooltip>
       )}
     </>
   );
 }
 
-const tableText = (r: ReceiptRow) => (r.tableName ? `${r.areaName ? `${r.areaName} · ` : ''}${r.tableName}` : 'Hızlı satış');
+const badgeText = (badge: { kind: 'over' | 'under' }, tr: Say) => (badge.kind === 'over' ? tr('Fazla ödeme', 'Overpaid') : tr('Eksik ödeme', 'Underpaid'));
+const tableText = (r: ReceiptRow, tr: Say) => (r.tableName ? `${r.areaName ? `${r.areaName} · ` : ''}${r.tableName}` : tr('Hızlı satış', 'Quick sale'));
 
 function ReceiptTable({ timeZone, rows, onOpen }: { timeZone?: string; rows: ReceiptRow[]; onOpen(id: string): void }) {
+  const { t: tr } = useLanguage();
   const ds = useDs();
   const num = { textAlign: 'right' as const, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' as const };
   return (
-    <Table size="small" aria-label="Önceki adisyonlar" sx={{ bgcolor: ds.surface, borderRadius: '12px', overflow: 'hidden', '& th': { fontWeight: 700, color: ds.ink2, bgcolor: ds.surface2 }, '& td, & th': { borderColor: ds.line } }}>
+    <Table size="small" aria-label={tr('Önceki adisyonlar', 'Previous tickets')} sx={{ bgcolor: ds.surface, borderRadius: '12px', overflow: 'hidden', '& th': { fontWeight: 700, color: ds.ink2, bgcolor: ds.surface2 }, '& td, & th': { borderColor: ds.line } }}>
       <TableHead>
         <TableRow>
-          <TableCell>Adisyon No</TableCell>
-          <TableCell>Masa</TableCell>
-          <TableCell>Ürünler</TableCell>
-          <TableCell sx={num}>Ürün toplamı</TableCell>
-          <TableCell sx={num}>Tutar</TableCell>
-          <TableCell sx={num}>Ödeme toplamı</TableCell>
-          <TableCell>Kapanma</TableCell>
-          <TableCell align="right">İşlemler</TableCell>
+          <TableCell>{tr('Adisyon No', 'Ticket no.')}</TableCell>
+          <TableCell>{tr('Masa', 'Table')}</TableCell>
+          <TableCell>{tr('Ürünler', 'Items')}</TableCell>
+          <TableCell sx={num}>{tr('Ürün toplamı', 'Item total')}</TableCell>
+          <TableCell sx={num}>{tr('Tutar', 'Amount')}</TableCell>
+          <TableCell sx={num}>{tr('Ödeme toplamı', 'Payment total')}</TableCell>
+          <TableCell>{tr('Kapanma', 'Closed')}</TableCell>
+          <TableCell align="right">{tr('İşlemler', 'Actions')}</TableCell>
         </TableRow>
       </TableHead>
       <TableBody>
@@ -370,7 +376,7 @@ function ReceiptTable({ timeZone, rows, onOpen }: { timeZone?: string; rows: Rec
                 <StatusChips row={r} />
               </Stack>
             </TableCell>
-            <TableCell sx={{ whiteSpace: 'nowrap' }}>{tableText(r)}</TableCell>
+            <TableCell sx={{ whiteSpace: 'nowrap' }}>{tableText(r, tr)}</TableCell>
             <TableCell sx={{ maxWidth: 360 }}>
               <Typography variant="body2" noWrap title={itemsText(r.items, 50)}>
                 {itemsText(r.items) || '—'}
@@ -401,10 +407,10 @@ function ReceiptTable({ timeZone, rows, onOpen }: { timeZone?: string; rows: Rec
                   e.stopPropagation();
                   onOpen(r.id);
                 }}
-                aria-label={`Adisyon #${r.number} ayrıntısı`}
+                aria-label={tr('Adisyon #{n} ayrıntısı', 'Details of ticket #{n}', { n: r.number })}
                 sx={{ borderColor: ds.line2, minHeight: 36 }}
               >
-                Ayrıntı
+                {tr('Ayrıntı', 'Details')}
               </Button>
             </TableCell>
           </TableRow>
@@ -415,9 +421,10 @@ function ReceiptTable({ timeZone, rows, onOpen }: { timeZone?: string; rows: Rec
 }
 
 function ReceiptCards({ timeZone, rows, onOpen }: { timeZone?: string; rows: ReceiptRow[]; onOpen(id: string): void }) {
+  const { t: tr } = useLanguage();
   const ds = useDs();
   return (
-    <Stack component="ul" spacing={1} aria-label="Önceki adisyonlar" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+    <Stack component="ul" spacing={1} aria-label={tr('Önceki adisyonlar', 'Previous tickets')} sx={{ listStyle: 'none', m: 0, p: 0 }}>
       {rows.map((r) => (
         <Box
           component="li"
@@ -428,7 +435,7 @@ function ReceiptCards({ timeZone, rows, onOpen }: { timeZone?: string; rows: Rec
           <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
             <Typography fontWeight={700}>#{r.number}</Typography>
             <Typography variant="body2" color="text.secondary">
-              {tableText(r)}
+              {tableText(r, tr)}
             </Typography>
             <StatusChips row={r} />
             <Box sx={{ flex: 1 }} />
@@ -438,11 +445,11 @@ function ReceiptCards({ timeZone, rows, onOpen }: { timeZone?: string; rows: Rec
             {itemsText(r.items) || '—'}
           </Typography>
           <Typography variant="caption" color="text.secondary">
-            {dateTime(r.closedAt, timeZone)} · {r.closedByName ?? ''} · ürün {fmtRecordedMoney(r.productTotal, r.currency)} · ödeme {fmtRecordedMoney(r.paymentTotal, r.currency)}
+            {dateTime(r.closedAt, timeZone)} · {r.closedByName ?? ''} · {tr('ürün', 'items')} {fmtRecordedMoney(r.productTotal, r.currency)} · {tr('ödeme', 'payment')} {fmtRecordedMoney(r.paymentTotal, r.currency)}
             {r.paymentNames.length ? ` (${r.paymentNames.join(', ')})` : ''}
           </Typography>
-          <Button size="small" sx={{ display: 'block', mt: 0.5, minHeight: 44 }} onClick={(e) => { e.stopPropagation(); onOpen(r.id); }} aria-label={`Adisyon #${r.number} ayrıntısı`}>
-            Ayrıntı
+          <Button size="small" sx={{ display: 'block', mt: 0.5, minHeight: 44 }} onClick={(e) => { e.stopPropagation(); onOpen(r.id); }} aria-label={tr('Adisyon #{n} ayrıntısı', 'Details of ticket #{n}', { n: r.number })}>
+            {tr('Ayrıntı', 'Details')}
           </Button>
         </Box>
       ))}
@@ -452,6 +459,7 @@ function ReceiptCards({ timeZone, rows, onOpen }: { timeZone?: string; rows: Rec
 
 /** Satır detayı: fiş görünümü ve geçmiş. */
 function ReceiptDrawer({ timeZone, id, load, onClose, actions }: { actions: ReceiptActions & { cooling: ReadonlySet<string> }; timeZone?: string; id: string | null; load(id: string): Promise<ReceiptDetail>; onClose(): void }) {
+  const { t: tr } = useLanguage();
   const ds = useDs();
   const [d, setD] = useState<ReceiptDetail | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -474,15 +482,15 @@ function ReceiptDrawer({ timeZone, id, load, onClose, actions }: { actions: Rece
     <Drawer anchor="right" open={!!id} onClose={onClose} sx={{ zIndex: (t) => t.zIndex.modal }} slotProps={{ paper: { sx: { width: { xs: '100%', sm: 460 }, bgcolor: ds.bg }, role: 'dialog', 'aria-labelledby': 'pos-receipt-title' } as object }}>
       <Stack direction="row" alignItems="center" sx={{ px: 2, minHeight: 60, bgcolor: ds.surface, borderBottom: `1px solid ${ds.line}` }}>
         <Typography id="pos-receipt-title" component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 20, flex: 1 }}>
-          {d ? `Adisyon #${d.number}` : 'Adisyon'}
+          {d ? tr('Adisyon #{n}', 'Ticket #{n}', { n: d.number }) : tr('Adisyon', 'Ticket')}
         </Typography>
-        <IconButton onClick={onClose} aria-label="Ayrıntıyı kapat" sx={{ width: 44, height: 44 }}>
+        <IconButton onClick={onClose} aria-label={tr('Ayrıntıyı kapat', 'Close details')} sx={{ width: 44, height: 44 }}>
           <CloseIcon />
         </IconButton>
       </Stack>
       <Box sx={{ p: 2, overflow: 'auto' }}>
         {error ? (
-          <Alert severity="warning" action={<Button color="inherit" onClick={() => setTick((n) => n + 1)}>Yeniden dene</Button>}>
+          <Alert severity="warning" action={<Button color="inherit" onClick={() => setTick((n) => n + 1)}>{tr('Yeniden dene', 'Try again')}</Button>}>
             {errorText(error)}
           </Alert>
         ) : !d ? (
@@ -561,17 +569,17 @@ function ReceiptBody({ timeZone, d, onAction, onReprint, cooling }: ReceiptActio
       {/* Fiş görünümü */}
       <Box sx={{ bgcolor: ds.surface, border: `1px dashed ${ds.line2}`, borderRadius: '12px', p: 2, fontVariantNumeric: 'tabular-nums' }}>
         <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
-          <Typography fontWeight={700}>Fiş #{d.number}</Typography>
+          <Typography fontWeight={700}>{tr('Fiş', 'Receipt')} #{d.number}</Typography>
           <Typography variant="body2" color="text.secondary">
-            {tableText(d)}
-            {d.guestCount ? ` · ${d.guestCount} kişi` : ''}
+            {tableText(d, tr)}
+            {d.guestCount ? ` · ${tr('{n} kişi', '{n} guests', { n: d.guestCount })}` : ''}
           </Typography>
           <Box sx={{ flex: 1 }} />
-          {d.offline && <Chip size="small" variant="outlined" icon={<CloudOffIcon />} label="Çevrimdışı" />}
-          {d.status === 'CANCELLED' && <Chip size="small" color="error" variant="outlined" label="İptal" />}
+          {d.offline && <Chip size="small" variant="outlined" icon={<CloudOffIcon />} label={tr('Çevrimdışı', 'Offline')} />}
+          {d.status === 'CANCELLED' && <Chip size="small" color="error" variant="outlined" label={tr('İptal', 'Cancelled')} />}
         </Stack>
         {t.lines.length ? (
-          <Box component="ul" aria-label="Kalemler" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+          <Box component="ul" aria-label={tr('Kalemler', 'Items')} sx={{ listStyle: 'none', m: 0, p: 0 }}>
             {t.lines.map((l) => (
               <Box component="li" key={l.id} sx={{ py: 0.5, borderBottom: `1px dotted ${ds.line}` }}>
                 <Stack direction="row" justifyContent="space-between" spacing={1}>
@@ -589,7 +597,7 @@ function ReceiptBody({ timeZone, d, onAction, onReprint, cooling }: ReceiptActio
                 ))}
                 {l.note && (
                   <Typography variant="caption" component="p" sx={{ pl: 1.5, color: ds.ink2 }}>
-                    Not: {l.note}
+                    {tr('Not', 'Note')}: {l.note}
                   </Typography>
                 )}
                 {entered(l.id)}
@@ -598,55 +606,55 @@ function ReceiptBody({ timeZone, d, onAction, onReprint, cooling }: ReceiptActio
           </Box>
         ) : (
           <Typography variant="body2" color="text.secondary">
-            Kalem yok.
+            {tr('Kalem yok.', 'No items.')}
           </Typography>
         )}
         <Divider sx={{ my: 1 }} />
-        {row('Ürün toplamı', recorded(d.productTotal))}
-        {!!t.treatTotal && row('İkram', recorded(-t.treatTotal))}
-        {!!t.discountTotal && row('İndirim', recorded(-t.discountTotal))}
-        {!!t.promoTotal && row('Promosyon', recorded(-t.promoTotal))}
-        {!!t.serviceChargeTotal && row('Servis ücreti', recorded(t.serviceChargeTotal))}
-        {row('KDV', recorded(t.taxTotal))}
-        {row('Tutar', recorded(d.total), true)}
-        {row('Ödeme toplamı', recorded(d.paymentTotal), true)}
-        {!!t.tipTotal && row('Bahşiş', recorded(t.tipTotal))}
-        {!!t.refundedTotal && row('İade', recorded(t.refundedTotal))}
-        {d.status === 'PAID' && row('Kalan', recorded(t.remaining ?? Math.max(0, -d.paymentDiff)))}
-        {d.changeGiven > 0 && row('Para üstü', recorded(d.changeGiven))}
+        {row(tr('Ürün toplamı', 'Item total'), recorded(d.productTotal))}
+        {!!t.treatTotal && row(tr('İkram', 'Complimentary'), recorded(-t.treatTotal))}
+        {!!t.discountTotal && row(tr('İndirim', 'Discount'), recorded(-t.discountTotal))}
+        {!!t.promoTotal && row(tr('Promosyon', 'Promotion'), recorded(-t.promoTotal))}
+        {!!t.serviceChargeTotal && row(tr('Servis ücreti', 'Service charge'), recorded(t.serviceChargeTotal))}
+        {row(tr('KDV', 'VAT'), recorded(t.taxTotal))}
+        {row(tr('Tutar', 'Amount'), recorded(d.total), true)}
+        {row(tr('Ödeme toplamı', 'Payment total'), recorded(d.paymentTotal), true)}
+        {!!t.tipTotal && row(tr('Bahşiş', 'Tip'), recorded(t.tipTotal))}
+        {!!t.refundedTotal && row(tr('İade', 'Refund'), recorded(t.refundedTotal))}
+        {d.status === 'PAID' && row(tr('Kalan', 'Remaining'), recorded(t.remaining ?? Math.max(0, -d.paymentDiff)))}
+        {d.changeGiven > 0 && row(tr('Para üstü', 'Change'), recorded(d.changeGiven))}
         {badge && (
           <Alert severity={badge.kind === 'over' ? 'warning' : 'error'} sx={{ mt: 1 }}>
-            {badge.label}: {recorded(Math.abs(d.paymentDiff))}
+            {badgeText(badge, tr)}: {recorded(Math.abs(d.paymentDiff))}
           </Alert>
         )}
-        {d.customerLabel && row('Müşteri', d.customerLabel)}
+        {d.customerLabel && row(tr('Müşteri', 'Customer'), d.customerLabel)}
       </Box>
 
-      <Section title="Açan ve kapatan">
-        {row('Açan', `${d.openedByName} · ${dateTime(d.openedAt, timeZone)}`)}
-        {d.waiterName && d.waiterName !== d.openedByName && row('Garson', d.waiterName)}
-        {row(d.status === 'CANCELLED' ? 'İptal eden' : 'Kapatan', `${d.closedByName ?? '—'} · ${dateTime(d.closedAt, timeZone)}`)}
-        {d.terminalName && row('Terminal', d.terminalName)}
+      <Section title={tr('Açan ve kapatan', 'Opened and closed by')}>
+        {row(tr('Açan', 'Opened by'), `${d.openedByName} · ${dateTime(d.openedAt, timeZone)}`)}
+        {d.waiterName && d.waiterName !== d.openedByName && row(tr('Garson', 'Waiter'), d.waiterName)}
+        {row(d.status === 'CANCELLED' ? tr('İptal eden', 'Cancelled by') : tr('Kapatan', 'Closed by'), `${d.closedByName ?? '—'} · ${dateTime(d.closedAt, timeZone)}`)}
+        {d.terminalName && row(tr('Terminal', 'Terminal'), d.terminalName)}
       </Section>
 
-      <Section title="Ödemeler">
+      <Section title={tr('Ödemeler', 'Payments')}>
         {t.payments.length ? (
           t.payments.map((p) => (
             <Box key={p.id}>
-              {row(`${p.name} · ${p.takenByName} · ${branchTime(p.createdAt, timeZone)} · ${STATUS_LABEL[paymentStatus(p)]}${p.offline ? ' · çevrimdışı' : ''}${p.matchStatus === 'UNMATCHED' ? ' · kart eşlenecek' : ''}`, recorded(p.amount))}
-              {!!p.tip && row('Bahşiş', recorded(p.tip))}
+              {row(`${p.name} · ${p.takenByName} · ${branchTime(p.createdAt, timeZone)} · ${statusText(paymentStatus(p), tr)}${p.offline ? ` · ${tr('çevrimdışı', 'offline')}` : ''}${p.matchStatus === 'UNMATCHED' ? ` · ${tr('kart eşlenecek', 'card to be matched')}` : ''}`, recorded(p.amount))}
+              {!!p.tip && row(tr('Bahşiş', 'Tip'), recorded(p.tip))}
               {p.foreign && row(tr('Döviz', 'Foreign currency'), fmtRecordedMoney(p.foreign.amount, p.foreign.code) + ' × ' + fmtNumber(p.foreign.rate, 6))}
-              {p.tendered ? row('Alınan / para üstü', `${recorded(p.tendered)} / ${recorded(p.change)}`) : null}
+              {p.tendered ? row(tr('Alınan / para üstü', 'Received / change'), `${recorded(p.tendered)} / ${recorded(p.change)}`) : null}
             </Box>
           ))
         ) : (
           <Typography variant="body2" color="text.secondary">
-            Ödeme yok.
+            {tr('Ödeme yok.', 'No payments.')}
           </Typography>
         )}
       </Section>
 
-      <Section title="Fiyat değişiklikleri">
+      <Section title={tr('Fiyat değişiklikleri', 'Price changes')}>
         {d.priceChanges.length ? (
           d.priceChanges.map((e) => {
             const change = e.payload as { name?: string; reason?: string; from?: unknown; to?: unknown } | null;
@@ -662,20 +670,20 @@ function ReceiptBody({ timeZone, d, onAction, onReprint, cooling }: ReceiptActio
           })
         ) : (
           <Typography variant="body2" color="text.secondary">
-            Fiyat değişikliği yok (indirim, ikram ve fiyat değiştirme kayıtları burada görünür).
+            {tr('Fiyat değişikliği yok (indirim, ikram ve fiyat değiştirme kayıtları burada görünür).', 'No price changes (discounts, complimentary items and price overrides appear here).')}
           </Typography>
         )}
       </Section>
 
       {d.removedLines.length > 0 && (
-        <Section title="Çıkarılan kalemler">
+        <Section title={tr('Çıkarılan kalemler', 'Removed items')}>
           {d.removedLines.map((l) => (
             <Box key={l.id}>{row(`${String(l.quantity).replace('.', ',')} × ${l.name} · ${l.removedByName ?? ''} · ${branchTime(l.removedAt, timeZone)}`, recorded(l.total))}{entered(l.id)}</Box>
           ))}
         </Section>
       )}
 
-      <Section title="İşlem geçmişi">
+      <Section title={tr('İşlem geçmişi', 'Ticket history')}>
         <Box component="ol" sx={{ m: 0, pl: 2.5 }}>
           {d.events.map((e) => (
             <Typography component="li" variant="body2" key={e.id} sx={{ py: 0.25 }}>
@@ -686,25 +694,25 @@ function ReceiptBody({ timeZone, d, onAction, onReprint, cooling }: ReceiptActio
       </Section>
 
       {(d.can.reprint || (onAction && (d.can.reopen || d.can.refund))) && (
-        <Section title="İşlemler">
+        <Section title={tr('İşlemler', 'Actions')}>
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
             {d.can.reprint && (
-              <Tooltip title={printer ? 'Hesap fişinin kopyasını sıraya al' : 'Kullanılabilir fiş yazıcısı yok.'}>
+              <Tooltip title={printer ? tr('Hesap fişinin kopyasını sıraya al', 'Queue a copy of the receipt') : tr('Kullanılabilir fiş yazıcısı yok.', 'No receipt printer available.')}>
                 <span>
                   <Button variant="outlined" color="inherit" startIcon={<PrintOutlinedIcon />} onClick={reprint} disabled={!printer || printing || cooling.has(d.id)} sx={{ minHeight: 44 }}>
-                    Tekrar yazdır
+                    {tr('Tekrar yazdır', 'Print again')}
                   </Button>
                 </span>
               </Tooltip>
             )}
             {onAction && d.can.reopen && t.status === 'PAID' && !t.refundedTotal && (
               <Button variant="outlined" color="inherit" startIcon={<LockOpenOutlinedIcon />} onClick={() => onAction({ kind: 'reopen', ticket: t })} sx={{ minHeight: 44 }}>
-                Yeniden aç
+                {tr('Yeniden aç', 'Reopen')}
               </Button>
             )}
             {onAction && d.can.refund && t.status === 'PAID' && (
               <Button variant="outlined" color="inherit" onClick={() => onAction({ kind: 'refund', ticket: t })} sx={{ minHeight: 44 }}>
-                İade al
+                {tr('İade al', 'Take a refund')}
               </Button>
             )}
           </Stack>

@@ -5,6 +5,7 @@
  * düğmeyle kaldırılır; notun ikram/iptal/zayi açıklaması yerine de geçtiği söylenir.
  */
 import { touchKeyboardDevice } from './keyboardPolicy';
+import { useLanguage } from './terminalLanguage';
 import { Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, TextField, Typography } from '@mui/material';
 import { NoteKeyboard } from './NoteKeyboard';
 import { useId, useRef, useState } from 'react';
@@ -49,6 +50,7 @@ export function TicketNoteDialog({
   onClose(): void;
   onSubmit(note: string | null): Promise<void>;
 }) {
+  const { t: tr } = useLanguage();
   const [value, setValue] = useState(initial ?? '');
   const [busy, setBusy] = useState(false);
   const titleId = useId();
@@ -66,10 +68,10 @@ export function TicketNoteDialog({
   };
   return (
     <Dialog open onClose={busy ? undefined : onClose} aria-labelledby={titleId} aria-describedby={hintId} fullWidth maxWidth="xs">
-      <DialogTitle id={titleId}>Adisyon #{number}: not</DialogTitle>
+      <DialogTitle id={titleId}>{tr('Adisyon #{n}: not', 'Ticket #{n}: note', { n: number })}</DialogTitle>
       <DialogContent>
         {presets.length > 0 && (
-          <Box role="group" aria-label="Hazır notlar" sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 1, mb: 1.5 }}>
+          <Box role="group" aria-label={tr('Hazır notlar', 'Preset notes')} sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 1, mb: 1.5 }}>
             {presets.map((p) => {
               const on = hasPreset(value, p.text);
               return (
@@ -98,15 +100,15 @@ export function TicketNoteDialog({
             })}
           </Box>
         )}
-        <NoteKeyboard value={value} onChange={setValue} label="Adisyon notu" maxLength={TICKET_NOTE_MAX} multiline disabled={busy}>
+        <NoteKeyboard value={value} onChange={setValue} label={tr('Adisyon notu', 'Ticket note')} maxLength={TICKET_NOTE_MAX} multiline disabled={busy}>
           <TextField
             autoFocus={!touchKeyboardDevice()}
             inputRef={inputRef}
             fullWidth
             multiline
             minRows={3}
-            label="Adisyon notu"
-            helperText={`${value.length}/${TICKET_NOTE_MAX} · Enter kaydeder, Shift+Enter yeni satır. Boş bırakılırsa not kaldırılır.`}
+            label={tr('Adisyon notu', 'Ticket note')}
+            helperText={`${value.length}/${TICKET_NOTE_MAX} · ${tr('Enter kaydeder, Shift+Enter yeni satır. Boş bırakılırsa not kaldırılır.', 'Enter saves, Shift+Enter adds a line. Leave empty to remove the note.')}`}
             value={value}
             inputProps={{ maxLength: TICKET_NOTE_MAX, 'aria-keyshortcuts': 'Enter' }}
             onChange={(e) => setValue(e.target.value)}
@@ -120,20 +122,20 @@ export function TicketNoteDialog({
           />
         </NoteKeyboard>
         <Typography id={hintId} variant="caption" color="text.secondary" component="p" sx={{ mt: 1, mb: 0 }}>
-          İkram, iptal ve zayide adisyon notu açıklama yerine geçer. Seçtiğiniz sebep ayrıca açıklama istiyorsa onu da yazın.
+          {tr('İkram, iptal ve zayide adisyon notu açıklama yerine geçer. Seçtiğiniz sebep ayrıca açıklama istiyorsa onu da yazın.', 'For complimentary, void and waste actions the ticket note counts as the note. If the chosen reason asks for its own note, enter that too.')}
         </Typography>
       </DialogContent>
       <DialogActions>
         {initial && (
           <Button color="error" onClick={() => void save('')} disabled={busy} sx={{ minHeight: 44, mr: 'auto' }}>
-            Notu kaldır
+            {tr('Notu kaldır', 'Remove note')}
           </Button>
         )}
         <Button onClick={onClose} disabled={busy} sx={{ minHeight: 44 }}>
-          Vazgeç
+          {tr('Vazgeç', 'Cancel')}
         </Button>
         <Button variant="contained" onClick={() => void save()} disabled={busy || unchanged} sx={{ minHeight: 44 }}>
-          Kaydet
+          {tr('Kaydet', 'Save')}
         </Button>
       </DialogActions>
     </Dialog>

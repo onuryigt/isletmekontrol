@@ -1,4 +1,5 @@
 import { useItemCurrency } from './itemCurrency';
+import { useLanguage } from './terminalLanguage';
 /**
  * Bir seçim grubunun bölümü (seçenek penceresi ve set menü penceresi ortak):
  * başlık, kural rozeti ("Zorunlu · 1 seçin"), seçenek düğmeleri.
@@ -35,6 +36,7 @@ export const OptionGroupSection = forwardRef<HTMLElement, OptionGroupSectionProp
   { group, picks, state, onToggle, onStep, active, headingLevel = 'h3', titlePrefix, onFocusGroup },
   ref,
 ) {
+  const { t: tr } = useLanguage();
   const currency = useItemCurrency();
   const ds = useDs();
   const ring = useFocusRing();
@@ -130,7 +132,7 @@ export const OptionGroupSection = forwardRef<HTMLElement, OptionGroupSectionProp
                 role={single ? 'radio' : 'checkbox'}
                 aria-checked={on}
                 aria-disabled={blocked || undefined}
-                aria-label={`${o.name}${soldOut ? ', tükendi' : ''}${delta ? `, ${delta}` : ''}${repeat && qty > 1 ? `, ${qty} adet` : ''}`}
+                aria-label={`${o.name}${soldOut ? `, ${tr('tükendi', 'sold out')}` : ''}${delta ? `, ${delta}` : ''}${repeat && qty > 1 ? `, ${tr('{n} adet', '{n} pcs', { n: qty })}` : ''}`}
                 aria-keyshortcuts={active && i < 9 ? String(i + 1) : undefined}
                 data-option={o.id}
                 onClick={() => (blocked ? undefined : onToggle(o.id))}
@@ -162,7 +164,7 @@ export const OptionGroupSection = forwardRef<HTMLElement, OptionGroupSectionProp
                 </Box>
                 {soldOut ? (
                   <Box component="span" sx={{ fontSize: 12, fontWeight: 700, color: ds.crit, mt: 0.25 }}>
-                    Tükendi
+                    {tr('Tükendi', 'Sold out')}
                   </Box>
                 ) : (
                   delta && (

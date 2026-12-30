@@ -17,6 +17,7 @@ import { Alert, Button, Snackbar } from '@mui/material';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
+import { format } from '../../i18n';
 import { fmtMoney } from '../../lib/format';
 import type { ManualPromotion, SaleItem, Ticket, TicketCommand, TicketResult, UndoOffer } from '../../lib/pos';
 import type { PosSettingsValues } from '../../lib/posFloor';
@@ -101,23 +102,33 @@ interface Pending {
   reject(err: unknown): void;
 }
 
+type Say = ReturnType<typeof useLanguage>['t'];
+
 /** "M5 (#4)" ya da masasızsa "#4". */
 export const ticketPlace = (name: string | null | undefined, number: number) => (name ? `${name} (#${number})` : `#${number}`);
 
 /** POS-4b: çoklu fiyat değişikliğinin tek bildirimi: "3 kalem değişti, 1 atlandı (Menü ürünü: Kahvaltı tabağı)". */
-export function priceResultText(result: Record<string, unknown> | null, asked: number, price: number, currency?: string): string {
+export function priceResultText(result: Record<string, unknown> | null, asked: number, price: number, currency?: string, tr: Say = (text, _english, vars) => format(text, vars)): string {
   const r = (result ?? {}) as { changed?: number; skipped?: number; skippedLines?: { name: string; message?: string; reason?: string }[] };
   const changed = typeof r.changed === 'number' ? r.changed : asked;
   const skipped = r.skippedLines ?? [];
   const why = skipped.map((x) => `${x.name}: ${(x.message ?? x.reason ?? '').replace(/\.$/, '')}`).join('; ');
-  return `${changed} kalem değişti (${fmtMoney(price, currency)})${skipped.length ? `, ${skipped.length} atlandı (${why})` : ''}.`;
+  return `${tr('{n} kalem değişti', '{n} items changed', { n: changed })} (${fmtMoney(price, currency)})${skipped.length ? `, ${tr('{n} atlandı', '{n} skipped', { n: skipped.length })} (${why})` : ''}.`;
 }
 
 /** Geri alma bildirimi ve menü metni. */
-export function undoTexts(u: UndoEntry): { done: string; menu: string } {
-  if (u.kind === 'merge') return { done: `${ticketPlace(u.sourceTable, u.sourceNumber)} → ${ticketPlace(u.targetTable, u.targetNumber)} birleştirildi.`, menu: `Birleştirmeyi geri al (#${u.sourceNumber})` };
-  if (u.kind === 'move') return { done: `Adisyon #${u.number} ${u.toName} masasına ${u.tableName ? 'taşındı' : 'aktarıldı'}.`, menu: u.tableName ? `Masa taşımayı geri al (${u.tableName})` : 'Masaya aktarmayı geri al' };
-  return { done: `${u.count} kalem ${u.toName} hedefine taşındı.`, menu: `Ürün taşımayı geri al (${u.count} kalem)` };
+export function undoTexts(u: UndoEntry, tr: Say): { done: string; menu: string } {
+  if (u.kind === 'merge') return {
+    done: tr('{from} → {to} birleştirildi.', '{from} → {to} merged.', { from: ticketPlace(u.sourceTable, u.sourceNumber), to: ticketPlace(u.targetTable, u.targetNumber) }),
+    menu: tr('Birleştirmeyi geri al (#{n})', 'Undo merge (#{n})', { n: u.sourceNumber }),
+  };
+  if (u.kind === 'move') return {
+    done: u.tableName
+      ? tr('Adisyon #{n} {table} masasına taşındı.', 'Ticket #{n} moved to {table}.', { n: u.number, table: u.toName })
+      : tr('Adisyon #{n} {table} masasına aktarıldı.', 'Ticket #{n} assigned to {table}.', { n: u.number, table: u.toName }),
+    menu: u.tableName ? tr('Masa taşımayı geri al ({table})', 'Undo table move ({table})', { table: u.tableName }) : tr('Masaya aktarmayı geri al', 'Undo table assignment'),
+  };
+  return { done: tr('{n} kalem {place} hedefine taşındı.', '{n} items moved to {place}.', { n: u.count, place: u.toName }), menu: tr('Ürün taşımayı geri al ({n} kalem)', 'Undo item move ({n} items)', { n: u.count }) };
 }
 
 /** Onay penceresinde kalan (PIN, kişi) hatalar; diğerleri pencereyi kapatıp işleme döner. */
@@ -132,8 +143,8 @@ export function localAction(type: TicketCommand['type']): ApprovalRequest['actio
   return map[type];
 }
 
-const OFFLINE_TEXT = 'İnternet gerekli: bu işlem sunucu kararı ister. Bağlantı gelince yeniden deneyin.';
-const offlineError = () => new ApiError(0, OFFLINE_TEXT, 'OFFLINE');
+const offlineText = (tr: Say) => tr('İnternet gerekli: bu işlem sunucu kararı ister. Bağlantı gelince yeniden deneyin.', 'Internet required: this action needs a server decision. Try again when the connection returns.');
+const offlineError = (tr: Say) => new ApiError(0, offlineText(tr), 'OFFLINE');
 
 let flowSeq = 0;
 
@@ -178,7 +189,11 @@ export interface TicketOpsDeps {
 }
 
 export function useTicketOps(d: TicketOpsDeps) {
-  const { t: tr } = useLanguage();
+  const { t: say } = useLanguage();
+  // Dil değişince geri çağrılar yeniden kurulmasın; metin her zaman açık dilde.
+  const sayRef = useRef(say);
+  sayRef.current = say;
+  const tr = useCallback<Say>((text, english, vars) => sayRef.current(text, english, vars), []);
   const labelRequests = useMemo<LabelRequests>(() => new Map(), [d.api, d.membershipId, d.server?.id]);
   const depsRef = useRef(d);
   depsRef.current = d;
@@ -235,9 +250,10 @@ export function useTicketOps(d: TicketOpsDeps) {
     const u = res.undo;
     if (u?.type !== 'UNDO_REMOVE' || suppressRemoveUndo.current) return;
     const r = (res.result ?? {}) as { name?: string; quantity?: number; bulk?: { count: number } };
-    const verb = cmd.type === 'WASTE_LINE' ? 'zayi olarak düşüldü' : cmd.type === 'VOID_LINE' ? 'iptal edildi' : 'çıkarıldı';
+    const said = (name: string) => cmd.type === 'WASTE_LINE' ? tr('{name} zayi olarak düşüldü.', '{name} recorded as waste.', { name })
+      : cmd.type === 'VOID_LINE' ? tr('{name} iptal edildi.', '{name} voided.', { name }) : tr('{name} çıkarıldı.', '{name} removed.', { name });
     const secs = u.buttonSeconds ?? opsRef.current?.undo?.removeButtonSeconds ?? 5;
-    setRemoveUndo({ offer: u, text: r.bulk ? `${r.bulk.count} kalem ${verb}.` : `${typeof r.quantity === 'number' ? `${qtyText(r.quantity)} × ` : ''}${r.name ?? 'Kalem'} ${verb}.`, until: Date.now() + secs * 1000 });
+    setRemoveUndo({ offer: u, text: said(r.bulk ? tr('{n} kalem', '{n} items', { n: r.bulk.count }) : `${typeof r.quantity === 'number' ? `${qtyText(r.quantity)} × ` : ''}${r.name ?? tr('Kalem', 'Item')}`), until: Date.now() + secs * 1000 });
   }, []);
   /** Son komutun geri alma önerisi (komut türü tutuyorsa). */
   const lastOffer = (type: TicketCommand['type']) => (lastRef.current?.cmd.type === type ? (lastRef.current.res.undo ?? null) : null);
@@ -250,7 +266,7 @@ export function useTicketOps(d: TicketOpsDeps) {
     areaIds: d.settings.areaIds, startAreaId: d.settings.startAreaId, version: d.settingsVersion,
   });
 
-  const blocked = !d.online ? OFFLINE_TEXT : d.readOnly ? 'Adisyon salt okunur.' : null;
+  const blocked = !d.online ? offlineText(tr) : d.readOnly ? tr('Adisyon salt okunur.', 'The ticket is read-only.') : null;
   // Bağlantı dönmüş olsa bile önceki isteğin gecikmiş onayı tekrar açılmasın.
   const networkEpoch = useRef(0);
   useEffect(() => {
@@ -287,7 +303,7 @@ export function useTicketOps(d: TicketOpsDeps) {
       queuedNote.current = note(cmd.type);
       return t;
     }
-    if (!current.server || !current.online || navigator.onLine === false) throw offlineError();
+    if (!current.server || !current.online || navigator.onLine === false) throw offlineError(tr);
     const epoch = networkEpoch.current;
     const identity = { clientOpId: newOpId(), ticketId: current.server.id, version: current.server.version, membershipId: current.membershipId };
     try {
@@ -297,7 +313,7 @@ export function useTicketOps(d: TicketOpsDeps) {
       if (!req) throw err;
       const latest = depsRef.current;
       if (latest.membershipId !== identity.membershipId || latest.server?.id !== identity.ticketId) return null;
-      if (!latest.online || epoch !== networkEpoch.current) throw offlineError();
+      if (!latest.online || epoch !== networkEpoch.current) throw offlineError(tr);
       return new Promise<Ticket | null>((resolve, reject) => setPending({ ...identity, req, summary, cmd, resolve, reject }));
     }
   }, []);
@@ -337,25 +353,25 @@ export function useTicketOps(d: TicketOpsDeps) {
     (line: ViewLine, qty?: number, kind: 'VOID' | 'WASTE' = 'VOID') => {
       const draft = isDraft(line);
       const o = depsRef.current;
-      if (!o.online && line.sent && !o.offlineMoney) return o.notify({ severity: 'warning', text: KITCHEN_SENT_TEXT });
+      if (!o.online && line.sent && !o.offlineMoney) return o.notify({ severity: 'warning', text: tr(KITCHEN_SENT_TEXT, 'This item was sent to the kitchen. Reconnect to void it.') });
       const unpaid = Math.round((line.quantity - (line.paidQuantity ?? 0)) * 1000) / 1000;
-      if (unpaid <= 0) return o.notify({ severity: 'warning', text: 'Kalemin tamamı ödenmiş. Önce ödemeyi silin ya da iade edin.' });
+      if (unpaid <= 0) return o.notify({ severity: 'warning', text: tr('Kalemin tamamı ödenmiş. Önce ödemeyi silin ya da iade edin.', 'This item is fully paid. Remove or refund the payment first.') });
       const whole = wholeQuantity(unpaid);
-      const verb = (k: string) => (k === 'WASTE' ? 'zayi' : 'iptal');
+      const verb = (k: string) => (k === 'WASTE' ? tr('zayi', 'waste') : tr('iptal', 'void'));
       reason({
-        title: `${line.name}: iptal / zayi`,
-        subtitle: `${qtyText(unpaid)} adet · ${draft ? 'henüz gönderilmedi' : 'kayda geçti'}`,
+        title: `${line.name}: ${tr('iptal / zayi', 'void / waste')}`,
+        subtitle: `${tr('{n} adet', '{n} pcs', { n: qtyText(unpaid) })} · ${draft ? tr('henüz gönderilmedi', 'not sent yet') : tr('kayda geçti', 'recorded')}`,
         modes: [
-          { kind: 'VOID', label: 'İptal', hint: 'Hazırlanmadı: ürün satıştan çıkar, kalan adet sayacı geri döner.' },
-          { kind: 'WASTE', label: 'Zayi', hint: 'Hazırlandı ama satılmadı (döküldü, bozuk): stokta zayi olarak kaydedilir. Nedenler stoktaki zayi nedenleriyle ortaktır.' },
+          { kind: 'VOID', label: tr('İptal', 'Void item'), hint: tr('Hazırlanmadı: ürün satıştan çıkar, kalan adet sayacı geri döner.', 'Not prepared: the item leaves the sale and the remaining count is restored.') },
+          { kind: 'WASTE', label: tr('Zayi', 'Waste'), hint: tr('Hazırlandı ama satılmadı (döküldü, bozuk): stokta zayi olarak kaydedilir. Nedenler stoktaki zayi nedenleriyle ortaktır.', 'Prepared but not sold (spilled, spoiled): recorded as waste in stock. The reasons are shared with stock waste reasons.') },
         ],
         initialKind: kind,
         quantity: whole ? { max: unpaid, initial: Math.min(qty ?? unpaid, unpaid) } : undefined,
         reasonOptional: (k) => k === 'VOID' && draft,
-        effect: (k, q) => ({ label: `${k === 'WASTE' ? 'Zayi' : 'İptal'} edilecek tutar`, amount: lineShare(line, whole ? q : unpaid) }),
-        confirmLabel: (k, q) => `${k === 'WASTE' ? 'Zayi olarak düş' : 'İptal et'} · ${fmtMoney(lineShare(line, whole ? q : unpaid), depsRef.current.currency)}`,
+        effect: (k, q) => ({ label: k === 'WASTE' ? tr('Zayi edilecek tutar', 'Amount to waste') : tr('İptal edilecek tutar', 'Amount to cancel'), amount: lineShare(line, whole ? q : unpaid) }),
+        confirmLabel: (k, q) => `${k === 'WASTE' ? tr('Zayi olarak düş', 'Record as waste') : tr('İptal et', 'Void item')} · ${fmtMoney(lineShare(line, whole ? q : unpaid), depsRef.current.currency)}`,
         danger: () => true,
-        approvalHint: (k, q) => (k === 'VOID' && draft ? null : operationHint(opsRef.current, k === 'WASTE' ? 'WASTE' : 'LINE_VOID', lineShare(line, whole ? q : unpaid), 1, depsRef.current.usageScope?.(), depsRef.current.currency)),
+        approvalHint: (k, q) => (k === 'VOID' && draft ? null : operationHint(opsRef.current, k === 'WASTE' ? 'WASTE' : 'LINE_VOID', lineShare(line, whole ? q : unpaid), 1, depsRef.current.usageScope?.(), depsRef.current.currency, tr)),
         submit: async (r) => {
           const amount = whole ? r.quantity : unpaid;
           const t = await exec(
@@ -366,7 +382,7 @@ export function useTicketOps(d: TicketOpsDeps) {
           setFlow(null);
           // Geri alma önerisi geldiyse bildirim onunla (5 sn "Geri al").
           if (lastOffer(r.kind === 'WASTE' ? 'WASTE_LINE' : 'VOID_LINE')?.type === 'UNDO_REMOVE') return;
-          done(`${qtyText(amount)} × ${line.name} ${r.kind === 'WASTE' ? 'zayi olarak düşüldü' : 'iptal edildi'}.`);
+          done(r.kind === 'WASTE' ? tr('{name} zayi olarak düşüldü.', '{name} recorded as waste.', { name: `${qtyText(amount)} × ${line.name}` }) : tr('{name} iptal edildi.', '{name} voided.', { name: `${qtyText(amount)} × ${line.name}` }));
         },
       });
     },
@@ -376,22 +392,22 @@ export function useTicketOps(d: TicketOpsDeps) {
   const openTreat = useCallback(
     (line: ViewLine) => {
       const unpaid = Math.round((line.quantity - (line.paidQuantity ?? 0)) * 1000) / 1000;
-      if (unpaid <= 0) return depsRef.current.notify({ severity: 'warning', text: 'Kalemin tamamı ödenmiş. Önce ödemeyi silin ya da iade edin.' });
+      if (unpaid <= 0) return depsRef.current.notify({ severity: 'warning', text: tr('Kalemin tamamı ödenmiş. Önce ödemeyi silin ya da iade edin.', 'This item is fully paid. Remove or refund the payment first.') });
       const whole = wholeQuantity(unpaid);
       reason({
-        title: `${line.name}: ikram`,
-        subtitle: `${qtyText(unpaid)} adet · ikram edilen kalem ücretsiz olur, liste değeri raporda kalır`,
-        modes: [{ kind: 'TREAT', label: 'İkram' }],
+        title: `${line.name}: ${tr('ikram', 'complimentary')}`,
+        subtitle: `${tr('{n} adet', '{n} pcs', { n: qtyText(unpaid) })} · ${tr('ikram edilen kalem ücretsiz olur, liste değeri raporda kalır', 'the item becomes free, its list value stays in the report')}`,
+        modes: [{ kind: 'TREAT', label: tr('İkram', 'Complimentary') }],
         quantity: whole ? { max: unpaid, initial: unpaid } : undefined,
-        effect: (_k, q) => ({ label: 'İkram tutarı', amount: lineShare(line, whole ? q : unpaid) }),
-        confirmLabel: (_k, q) => `İkram et · ${fmtMoney(lineShare(line, whole ? q : unpaid), depsRef.current.currency)}`,
-        approvalHint: (_k, q) => operationHint(opsRef.current, 'TREAT', lineShare(line, whole ? q : unpaid), 1, depsRef.current.usageScope?.(), depsRef.current.currency),
+        effect: (_k, q) => ({ label: tr('İkram tutarı', 'Complimentary amount'), amount: lineShare(line, whole ? q : unpaid) }),
+        confirmLabel: (_k, q) => `${tr('İkram et', 'Make complimentary')} · ${fmtMoney(lineShare(line, whole ? q : unpaid), depsRef.current.currency)}`,
+        approvalHint: (_k, q) => operationHint(opsRef.current, 'TREAT', lineShare(line, whole ? q : unpaid), 1, depsRef.current.usageScope?.(), depsRef.current.currency, tr),
         submit: async (r) => {
           const quantity = whole ? r.quantity : unpaid;
-          const t = await exec({ type: 'TREAT', lineId: line.id, ...(quantity < line.quantity ? { quantity } : {}), reason: r.reason ?? undefined, ...(r.note ? { reasonNote: r.note } : {}) }, `${qtyText(quantity)} × ${line.name} ikram`);
+          const t = await exec({ type: 'TREAT', lineId: line.id, ...(quantity < line.quantity ? { quantity } : {}), reason: r.reason ?? undefined, ...(r.note ? { reasonNote: r.note } : {}) }, `${qtyText(quantity)} × ${line.name} ${tr('ikram', 'complimentary')}`);
           if (!t) return;
           setFlow(null);
-          done(`${qtyText(quantity)} × ${line.name} ikram edildi.`);
+          done(tr('{name} ikram edildi.', '{name} made complimentary.', { name: `${qtyText(quantity)} × ${line.name}` }));
         },
       });
     },
@@ -403,19 +419,19 @@ export function useTicketOps(d: TicketOpsDeps) {
     if (!t) return;
     const allDraft = t.lines.every((l) => isDraftLine(l, t, depsRef.current.membershipId));
     reason({
-      title: `Adisyon #${t.number}: iptal`,
-      subtitle: `${t.tableName ? `${t.tableName} · ` : ''}${qtyText(t.itemCount)} ürün. Satış kaydında iptal olarak ürünleriyle görünür.`,
-      modes: [{ kind: 'CANCEL', label: 'Adisyon iptali' }],
+      title: tr('Adisyon #{n}: iptal', 'Ticket #{n}: cancel', { n: t.number }),
+      subtitle: `${t.tableName ? `${t.tableName} · ` : ''}${tr('{n} ürün. Satış kaydında iptal olarak ürünleriyle görünür.', '{n} items. It stays in the sales record as cancelled, with its items.', { n: qtyText(t.itemCount) })}`,
+      modes: [{ kind: 'CANCEL', label: tr('Adisyon iptali', 'Ticket cancellation') }],
       reasonOptional: () => allDraft,
-      effect: () => ({ label: 'İptal edilecek tutar', amount: t.total }),
-      confirmLabel: () => 'Adisyonu iptal et',
+      effect: () => ({ label: tr('İptal edilecek tutar', 'Amount to cancel'), amount: t.total }),
+      confirmLabel: () => tr('Adisyonu iptal et', 'Cancel ticket'),
       danger: () => true,
-      approvalHint: () => (allDraft ? null : operationHint(opsRef.current, 'TICKET_CANCEL', t.total, 1, depsRef.current.usageScope?.(), depsRef.current.currency)),
+      approvalHint: () => (allDraft ? null : operationHint(opsRef.current, 'TICKET_CANCEL', t.total, 1, depsRef.current.usageScope?.(), depsRef.current.currency, tr)),
       submit: async (r) => {
-        const res = await exec({ type: 'CANCEL_TICKET', ...(r.reason ? { reason: r.reason } : {}), ...(r.note ? { reasonNote: r.note } : {}) }, `Adisyon #${t.number} · ${fmtMoney(t.total, depsRef.current.currency)}`);
+        const res = await exec({ type: 'CANCEL_TICKET', ...(r.reason ? { reason: r.reason } : {}), ...(r.note ? { reasonNote: r.note } : {}) }, `${tr('Adisyon', 'Ticket')} #${t.number} · ${fmtMoney(t.total, depsRef.current.currency)}`);
         if (!res) return;
         setFlow(null);
-        depsRef.current.notify({ severity: 'success', text: `Adisyon #${res.number} iptal edildi.` });
+        depsRef.current.notify({ severity: 'success', text: tr('Adisyon #{n} iptal edildi.', 'Ticket #{n} cancelled.', { n: res.number }) });
         depsRef.current.onCancelled(res);
       },
     });
@@ -426,16 +442,16 @@ export function useTicketOps(d: TicketOpsDeps) {
     if (!t) return;
     const amount = t.serviceChargeTotal ?? t.serviceCharge?.amount ?? 0;
     reason({
-      title: 'Servis ücretini kaldır',
-      modes: [{ kind: 'DISCOUNT', label: 'Servis ücreti' }],
-      effect: () => ({ label: 'Kaldırılacak servis ücreti', amount }),
-      confirmLabel: () => `Servis ücretini kaldır · ${fmtMoney(amount, depsRef.current.currency)}`,
-      approvalHint: () => approvalHint(ops, 'DISCOUNT', amount, undefined, depsRef.current.currency),
+      title: tr('Servis ücretini kaldır', 'Remove service charge'),
+      modes: [{ kind: 'DISCOUNT', label: tr('Servis ücreti', 'Service charge') }],
+      effect: () => ({ label: tr('Kaldırılacak servis ücreti', 'Service charge to remove'), amount }),
+      confirmLabel: () => `${tr('Servis ücretini kaldır', 'Remove service charge')} · ${fmtMoney(amount, depsRef.current.currency)}`,
+      approvalHint: () => approvalHint(ops, 'DISCOUNT', amount, undefined, depsRef.current.currency, tr),
       submit: async (r) => {
-        const res = await exec({ type: 'SERVICE_CHARGE', serviceCharge: 'REMOVE', ...(r.reason ? { reason: r.reason } : {}), ...(r.note ? { reasonNote: r.note } : {}) }, `Servis ücreti ${fmtMoney(amount, depsRef.current.currency)}`);
+        const res = await exec({ type: 'SERVICE_CHARGE', serviceCharge: 'REMOVE', ...(r.reason ? { reason: r.reason } : {}), ...(r.note ? { reasonNote: r.note } : {}) }, `${tr('Servis ücreti', 'Service charge')} ${fmtMoney(amount, depsRef.current.currency)}`);
         if (!res) return;
         setFlow(null);
-        depsRef.current.notify({ severity: 'success', text: 'Servis ücreti kaldırıldı.' });
+        depsRef.current.notify({ severity: 'success', text: tr('Servis ücreti kaldırıldı.', 'Service charge removed.') });
       },
     });
   }, [exec, ops]);
@@ -447,7 +463,7 @@ export function useTicketOps(d: TicketOpsDeps) {
           return openTreat(line);
         case 'UNTREAT':
           setFlow(null);
-          return void direct({ type: 'UNTREAT', lineId: line.id }, `${line.name}: ikram kaldırıldı.`);
+          return void direct({ type: 'UNTREAT', lineId: line.id }, tr('{name}: ikram kaldırıldı.', '{name}: no longer complimentary.', { name: line.name }));
         case 'REMOVE':
           setFlow(null);
           return depsRef.current.removeDraft(line);
@@ -460,7 +476,7 @@ export function useTicketOps(d: TicketOpsDeps) {
           return;
         case 'REMOVE_DISCOUNT':
           setFlow(null);
-          return void direct({ type: 'REMOVE_DISCOUNT', lineId: line.id }, `${line.name}: indirim kaldırıldı.`);
+          return void direct({ type: 'REMOVE_DISCOUNT', lineId: line.id }, tr('{name}: indirim kaldırıldı.', '{name}: discount removed.', { name: line.name }));
         case 'PRICE':
           return setFlow({ kind: 'price', line });
         case 'MOVE':
@@ -477,7 +493,7 @@ export function useTicketOps(d: TicketOpsDeps) {
       if (!u || undoBusy) return;
       if (Date.now() > u.expiresAt) {
         forget(u);
-        return dd.notify({ severity: 'warning', text: 'Geri alma süresi doldu.' });
+        return dd.notify({ severity: 'warning', text: tr('Geri alma süresi doldu.', 'The undo period has ended.') });
       }
       setUndoBusy(true);
       setSnackUndo(null);
@@ -489,19 +505,19 @@ export function useTicketOps(d: TicketOpsDeps) {
           forget(u);
           const back = await dd.api.getTicket(u.sourceId).catch(() => null);
           if (back) depsRef.current.switchTo(back);
-          depsRef.current.notify({ severity: 'success', text: `Birleştirme geri alındı: adisyon #${u.sourceNumber} yeniden açık.` });
+          depsRef.current.notify({ severity: 'success', text: tr('Birleştirme geri alındı: adisyon #{n} yeniden açık.', 'Merge undone: ticket #{n} is open again.', { n: u.sourceNumber }) });
         } else if (u.kind === 'move' && u.eventId) {
           // POS-4b: UNDO_MOVE (hızlı satıştan aktarımda adisyon yeniden masasız olur).
           if (dd.server?.id !== u.ticketId) dd.switchTo(await dd.api.getTicket(u.ticketId));
-          const t = await exec({ type: 'UNDO_MOVE', eventId: u.eventId }, u.tableName ? `${u.toName} → ${u.tableName}` : `${u.toName} → hızlı satış`);
+          const t = await exec({ type: 'UNDO_MOVE', eventId: u.eventId }, u.tableName ? `${u.toName} → ${u.tableName}` : `${u.toName} → ${tr('hızlı satış', 'quick sale')}`);
           if (!t) return;
           forget(u);
-          depsRef.current.notify({ severity: 'success', text: u.tableName ? `Masa taşıma geri alındı: adisyon yeniden ${u.tableName} masasında.` : 'Masaya aktarma geri alındı: adisyon yeniden hızlı satışta.' });
+          depsRef.current.notify({ severity: 'success', text: u.tableName ? tr('Masa taşıma geri alındı: adisyon yeniden {table} masasında.', 'Table move undone: the ticket is back at {table}.', { table: u.tableName ?? '' }) : tr('Masaya aktarma geri alındı: adisyon yeniden hızlı satışta.', 'Table assignment undone: the ticket is back in quick sale.') });
         } else if (u.kind === 'lines') {
           // Kaynak ya da hedef adisyona gönderilebilir; kaynak kapandıysa hedefe (u.ticketId).
           const here = dd.server && dd.server.status === 'OPEN' && (dd.server.id === u.ticketId || dd.server.id === u.targetId);
           if (!here) dd.switchTo(await dd.api.getTicket(u.ticketId));
-          const t = await exec({ type: 'UNDO_MOVE', eventId: u.eventId }, `${u.count} kalem ← ${u.toName}`);
+          const t = await exec({ type: 'UNDO_MOVE', eventId: u.eventId }, `${tr('{n} kalem', '{n} items', { n: u.count })} ← ${u.toName}`);
           if (!t) return;
           forget(u);
           const back = (lastResult('UNDO_MOVE') as { to?: { ticketId?: string } } | null)?.to?.ticketId;
@@ -509,13 +525,13 @@ export function useTicketOps(d: TicketOpsDeps) {
             const fresh = await dd.api.getTicket(back).catch(() => null);
             if (fresh) depsRef.current.switchTo(fresh);
           }
-          depsRef.current.notify({ severity: 'success', text: `Ürün taşıma geri alındı: ${u.count} kalem yerine döndü.` });
+          depsRef.current.notify({ severity: 'success', text: tr('Ürün taşıma geri alındı: {n} kalem yerine döndü.', 'Item move undone: {n} items are back.', { n: u.count }) });
         } else if (u.kind === 'move' && u.tableId) {
           if (dd.server?.id !== u.ticketId) dd.switchTo(await dd.api.getTicket(u.ticketId));
           const t = await exec({ type: 'MOVE_TABLE', tableId: u.tableId }, `${u.toName} → ${u.tableName}`);
           if (!t) return;
           forget(u);
-          depsRef.current.notify({ severity: 'success', text: `Masa taşıma geri alındı: adisyon yeniden ${u.tableName} masasında.` });
+          depsRef.current.notify({ severity: 'success', text: tr('Masa taşıma geri alındı: adisyon yeniden {table} masasında.', 'Table move undone: the ticket is back at {table}.', { table: u.tableName ?? '' }) });
         } else {
           forget(u);
         }
@@ -536,8 +552,8 @@ export function useTicketOps(d: TicketOpsDeps) {
     setRemoveUndo(null);
     setUndoBusy(true);
     try {
-      const t = await exec({ type: 'UNDO_REMOVE', eventId: ru.offer.eventId }, 'Silmeyi geri al');
-      if (t) depsRef.current.notify({ severity: 'success', text: 'Geri alındı: kalem adisyona döndü.' });
+      const t = await exec({ type: 'UNDO_REMOVE', eventId: ru.offer.eventId }, tr('Silmeyi geri al', 'Undo removal'));
+      if (t) depsRef.current.notify({ severity: 'success', text: tr('Geri alındı: kalem adisyona döndü.', 'Undone: the item is back on the ticket.') });
     } catch (err) {
       report(err);
     } finally {
@@ -568,7 +584,7 @@ export function useTicketOps(d: TicketOpsDeps) {
     setFlow(null);
     try {
       const r = await exec(cmd);
-      if (r) depsRef.current.notify({ severity: 'success', text: 'Servis ücreti uygulandı.' });
+      if (r) depsRef.current.notify({ severity: 'success', text: tr('Servis ücreti uygulandı.', 'Service charge applied.') });
     } catch (err) {
       if (errorCode(err) === 'POS_GUEST_COUNT_REQUIRED') return setFlow({ kind: 'guests', cmd, ...scope });
       report(err);
@@ -583,7 +599,7 @@ export function useTicketOps(d: TicketOpsDeps) {
         const discountKey = a.slice('REMOVE_ONE:'.length);
         if (!discountKey || !t.discounts?.some(d => d.id === discountKey)) return;
         setFlow(null);
-        return void direct({ type: 'REMOVE_DISCOUNT', discountKey }, 'Seçilen indirim kaldırıldı.');
+        return void direct({ type: 'REMOVE_DISCOUNT', discountKey }, tr('Seçilen indirim kaldırıldı.', 'The selected discount was removed.'));
       }
       switch (a) {
         case 'ADD_DISCOUNT':
@@ -592,7 +608,7 @@ export function useTicketOps(d: TicketOpsDeps) {
           return setFlow({ kind: 'discount', pendingAdds: depsRef.current.pendingCount, id: t.id, version: t.version, member: depsRef.current.membershipId, line: null });
         case 'REMOVE_DISCOUNT':
           setFlow(null);
-          return void direct({ type: 'REMOVE_DISCOUNT' }, 'Adisyon indirimi kaldırıldı.');
+          return void direct({ type: 'REMOVE_DISCOUNT' }, tr('Adisyon indirimi kaldırıldı.', 'The ticket discount was removed.'));
         case 'SERVICE_APPLY':
           return void applyService();
         case 'BULK':
@@ -638,7 +654,7 @@ export function useTicketOps(d: TicketOpsDeps) {
       const dd = depsRef.current;
       const src = dd.server;
       if (!src) return;
-      const to = target.table?.name ?? (target.ticket ? `#${target.ticket.number}` : 'hedef');
+      const to = target.table?.name ?? (target.ticket ? `#${target.ticket.number}` : tr('hedef', 'target'));
       if (mode === 'MOVE_TABLE') {
         const t = await exec({ type: 'MOVE_TABLE', tableId: target.table!.id }, `#${src.number} → ${to}`);
         if (!t) return;
@@ -649,7 +665,7 @@ export function useTicketOps(d: TicketOpsDeps) {
           remember({ kind: 'move', ticketId: offer.ticketId, number: t.number, tableId: src.tableId ?? null, tableName: src.tableName ?? null, toName: to, expiresAt: Date.parse(offer.expiresAt) || Date.now() + (ops?.mergeUndoMinutes ?? 30) * 60_000, eventId: offer.eventId });
         } else if (src.tableId && src.tableName) {
           remember({ kind: 'move', ticketId: t.id, number: t.number, tableId: src.tableId, tableName: src.tableName, toName: to, expiresAt: Date.now() + (ops?.mergeUndoMinutes ?? 30) * 60_000 });
-        } else dd.notify({ severity: 'success', text: `Adisyon #${t.number} ${to} masasına taşındı.` });
+        } else dd.notify({ severity: 'success', text: tr('Adisyon #{n} {table} masasına taşındı.', 'Ticket #{n} moved to {table}.', { n: t.number, table: to }) });
         return;
       }
       if (mode === 'MERGE') {
@@ -674,14 +690,14 @@ export function useTicketOps(d: TicketOpsDeps) {
       }
       const picks = lines ?? [];
       const tid = targetTicketId ?? target.ticket?.id;
-      const t = await exec({ type: 'MOVE_LINES', lines: picks, ...(tid ? { targetTicketId: tid } : { tableId: target.table!.id }) }, `${picks.length} kalem → ${to}`);
+      const t = await exec({ type: 'MOVE_LINES', lines: picks, ...(tid ? { targetTicketId: tid } : { tableId: target.table!.id }) }, `${tr('{n} kalem', '{n} items', { n: picks.length })} → ${to}`);
       if (!t) return;
       setFlow(null);
       const offer = lastOffer('MOVE_LINES');
       const dest = (lastResult('MOVE_LINES') as { to?: { ticketId?: string } } | null)?.to?.ticketId ?? tid ?? null;
       if (offer?.type === 'UNDO_MOVE') {
-        remember({ kind: 'lines', ticketId: offer.ticketId, number: src.number, targetId: dest, count: picks.length, toName: `${to}${target.table ? ' masası' : ' adisyonu'}`, expiresAt: Date.parse(offer.expiresAt) || Date.now() + 30 * 60_000, eventId: offer.eventId });
-      } else dd.notify({ severity: 'success', text: `${picks.length} kalem ${to}${target.table ? ' masasına' : ' adisyonuna'} taşındı.` });
+        remember({ kind: 'lines', ticketId: offer.ticketId, number: src.number, targetId: dest, count: picks.length, toName: target.table ? tr('{table} masası', 'table {table}', { table: to }) : tr('{ticket} adisyonu', 'ticket {ticket}', { ticket: to }), expiresAt: Date.parse(offer.expiresAt) || Date.now() + 30 * 60_000, eventId: offer.eventId });
+      } else dd.notify({ severity: 'success', text: target.table ? tr('{n} kalem {table} masasına taşındı.', '{n} items moved to table {table}.', { n: picks.length, table: to }) : tr('{n} kalem {ticket} adisyonuna taşındı.', '{n} items moved to ticket {ticket}.', { n: picks.length, ticket: to }) });
       if (t.status === 'MERGED' && t.mergedIntoId) {
         const fresh = await dd.api.getTicket(t.mergedIntoId).catch(() => null);
         if (fresh) depsRef.current.switchTo(fresh);
@@ -704,10 +720,10 @@ export function useTicketOps(d: TicketOpsDeps) {
     layer = <LineActionsDialog offlineMoney={!!blocked && !moneyBlocked} labelPrint={labelPrint} line={flow.line} ops={ops} draft={isDraft(flow.line)} allowRemoveOffline={!d.online && !d.readOnly && !flow.line.sent} canMove={d.tableSales} blocked={blocked} onPick={(a) => pickLine(a, flow.line)} onClose={close} />;
   } else if (flow?.kind === 'ticket' && server) {
     const u = undoFor(server.id);
-    const undoItem = u && (u.kind !== 'move' || u.tableId || u.eventId) ? { label: undoTexts(u).menu, hint: `${minutesLeft(u.expiresAt, Date.now())} dk içinde geri alınabilir` } : null;
+    const undoItem = u && (u.kind !== 'move' || u.tableId || u.eventId) ? { label: undoTexts(u, tr).menu, hint: tr('{n} dk içinde geri alınabilir', 'Can be undone within {n} min', { n: minutesLeft(u.expiresAt, Date.now()) }) } : null;
     layer = <TicketMenuDialog offlineMoney={!!blocked && !moneyBlocked} offlineMove={!!d.offlineMove} offlineWaiter={!!d.offlineWaiter} ticket={d.offlineMove?.current ?? d.offlineMoney?.current ?? d.offlineWaiter ?? server} ops={ops} tableSales={d.tableSales} canAssignWaiter={d.canAssignWaiter} canUseLoyalty={!!d.onLoyalty} undo={undoItem} links={s.tillLinks} blocked={blocked} onPick={pickTicket} onClose={close} />;
   } else if (flow?.kind === 'bulk' && server && ops && server.id === flow.id && flow.member === d.membershipId) {
-    const changed = 'Adisyon değişti. Kalemleri yeniden seçin.';
+    const changed = tr('Adisyon değişti. Kalemleri yeniden seçin.', 'The ticket changed. Select the items again.');
     layer = <BulkLinesDialog usageScope={d.usageScope} loadStaff={d.api.discountStaff} ticket={server} menu={d.discountMenu} ops={ops} settings={s} onClose={close}
       blocked={blocked ?? (server.version !== flow.version ? changed : null)}
       submit={async (cmd, summary) => {
@@ -715,7 +731,7 @@ export function useTicketOps(d: TicketOpsDeps) {
         if (now.readOnly || now.server?.id !== flow.id || now.server.version !== flow.version || now.membershipId !== flow.member) throw new Error(changed);
         if (!await exec(cmd, summary)) return;
         close();
-        if (lastOffer(cmd.type)?.type !== 'UNDO_REMOVE') now.notify({ severity: 'success', text: `${summary} · Tamamlandı` });
+        if (lastOffer(cmd.type)?.type !== 'UNDO_REMOVE') now.notify({ severity: 'success', text: `${summary} · ${tr('Tamamlandı', 'Completed')}` });
       }} />;
   } else if (flow?.kind === 'reason') {
     const sp = flow.spec;
@@ -756,7 +772,7 @@ export function useTicketOps(d: TicketOpsDeps) {
         menu={d.discountMenu}
         additional={!!add}
         ticketPromo={!!shown.promoTotal}
-        title={line ? `${line.name}: indirim` : `Adisyon #${server.number}: ${add ? 'ek indirim' : 'indirim'}`}
+        title={line ? `${line.name}: ${tr('indirim', 'discount')}` : `${tr('Adisyon', 'Ticket')} #${server.number}: ${add ? tr('ek indirim', 'extra discount') : tr('indirim', 'discount')}`}
         scope={line ? 'LINE' : 'TICKET'}
         base={line ? (line.displayTotal ?? line.total) : Math.max(0, ticketDiscountBase(shown) - (add ? server.discount?.amount ?? 0 : 0))}
         ops={ops}
@@ -769,10 +785,10 @@ export function useTicketOps(d: TicketOpsDeps) {
         onSubmit={async (choice, why, note) => {
           const now = depsRef.current;
           if ((now.pendingCount && (now.online || !now.offlineMoney)) || now.readOnly || now.server?.id !== flow.id || now.server.version !== flow.version || now.membershipId !== flow.member) throw new Error(changed);
-          const t = await exec({ type: 'DISCOUNT', ...(line ? { lineId: line.id } : add ? { addDiscount: true } : {}), ...choice, ...(why ? { reason: why } : {}), ...(note ? { reasonNote: note } : {}) }, line ? `${line.name} indirimi` : `Adisyon #${server.number} indirimi`);
+          const t = await exec({ type: 'DISCOUNT', ...(line ? { lineId: line.id } : add ? { addDiscount: true } : {}), ...choice, ...(why ? { reason: why } : {}), ...(note ? { reasonNote: note } : {}) }, tr('{name} indirimi', '{name} discount', { name: line ? line.name : `${tr('Adisyon', 'Ticket')} #${server.number}` }));
           if (!t) return;
           setFlow(null);
-          done(line ? `${line.name}: indirim uygulandı.` : 'Adisyon indirimi uygulandı.');
+          done(line ? tr('{name}: indirim uygulandı.', '{name}: discount applied.', { name: line.name }) : tr('Adisyon indirimi uygulandı.', 'Ticket discount applied.'));
         }}
       />
     );
@@ -787,7 +803,7 @@ export function useTicketOps(d: TicketOpsDeps) {
             const r = await dd.api.mobileGift(server.id, code);
             dd.switchTo(r.ticket);
             setFlow(null);
-            dd.notify({ severity: 'success', text: `${r.productName} ikram olarak eklendi${r.memberName ? ` · ${r.memberName}` : ''}.` });
+            dd.notify({ severity: 'success', text: `${tr('{name} ikram olarak eklendi', '{name} added as complimentary', { name: r.productName })}${r.memberName ? ` · ${r.memberName}` : ''}.` });
             return null;
           } catch (err) {
             if (dd.onFatal(err)) return null;
@@ -813,7 +829,7 @@ export function useTicketOps(d: TicketOpsDeps) {
           });
           if (!t) return;
           setFlow(null);
-          depsRef.current.notify({ severity: 'success', text: note ? 'Adisyon notu kaydedildi.' : 'Adisyon notu kaldırıldı.' });
+          depsRef.current.notify({ severity: 'success', text: note ? tr('Adisyon notu kaydedildi.', 'Ticket note saved.') : tr('Adisyon notu kaldırıldı.', 'Ticket note removed.') });
         }}
       />
     );
@@ -823,17 +839,17 @@ export function useTicketOps(d: TicketOpsDeps) {
       <GuestCountDialog
         mode={guestMode(s)}
         guests={server.guests}
-        title="Kişi sayısı"
-        text={f.cmd ? 'Kişi başı servis ücreti için kişi sayısını girin.' : 'Kişi sayısı girilince kişi başı servis ücreti uygulanır.'}
+        title={tr('Kişi sayısı', 'Guest count')}
+        text={f.cmd ? tr('Kişi başı servis ücreti için kişi sayısını girin.', 'Enter the guest count for the per-guest service charge.') : tr('Kişi sayısı girilince kişi başı servis ücreti uygulanır.', 'The per-guest service charge applies once the guest count is entered.')}
         initial={server.guestCount ?? null}
-        submitLabel={f.cmd ? 'Servis ücretini uygula' : 'Kaydet'}
+        submitLabel={f.cmd ? tr('Servis ücretini uygula', 'Apply service charge') : tr('Kaydet', 'Save')}
         onClose={close}
         onSubmit={async (n, guests) => {
           const current = depsRef.current;
           if (current.server?.id !== f.id || current.server.version !== f.version ||
               current.membershipId !== f.member || current.readOnly) {
             setFlow(null);
-            current.notify({ severity: 'warning', text: 'Adisyon değişti. Kişi sayısını yeniden kontrol edin.' });
+            current.notify({ severity: 'warning', text: tr('Adisyon değişti. Kişi sayısını yeniden kontrol edin.', 'The ticket changed. Check the guest count again.') });
             return;
           }
           const counts = { guestCount: n, ...(guests ? { guests } : {}) };
@@ -842,10 +858,10 @@ export function useTicketOps(d: TicketOpsDeps) {
           setFlow(null);
           if (guests && (t.id !== f.id || t.guestCount !== n || t.guests?.women !== guests.women ||
               t.guests.men !== guests.men || t.guests.children !== guests.children)) {
-            depsRef.current.notify({ severity: 'warning', text: 'Kişi dağılımı doğrulanamadı. İşlemi tekrarlamadan adisyonu kontrol edin.' });
+            depsRef.current.notify({ severity: 'warning', text: tr('Kişi dağılımı doğrulanamadı. İşlemi tekrarlamadan adisyonu kontrol edin.', 'The guest breakdown could not be verified. Check the ticket before repeating the action.') });
             return;
           }
-          depsRef.current.notify({ severity: 'success', text: f.cmd ? `Servis ücreti uygulandı (${n} kişi).` : `Kişi sayısı ${n} oldu.` });
+          depsRef.current.notify({ severity: 'success', text: f.cmd ? tr('Servis ücreti uygulandı ({n} kişi).', 'Service charge applied ({n} guests).', { n }) : tr('Kişi sayısı {n} oldu.', 'Guest count set to {n}.', { n }) });
         }}
       />
     );
@@ -853,7 +869,7 @@ export function useTicketOps(d: TicketOpsDeps) {
     layer = (
       <PriceDialog
         mode="override"
-        name="Kalemler"
+        name={tr('Kalemler', 'Items')}
         current={0}
         lines={server.lines.map((l) => ({ id: l.id, name: l.name, unitPrice: l.unitPrice, quantity: l.quantity, kind: l.kind, treat: !!l.treat }))}
         initialIds={flow.ids}
@@ -862,10 +878,10 @@ export function useTicketOps(d: TicketOpsDeps) {
         blocked={blocked}
         onClose={close}
         onSubmit={async (price, why, note, ids) => {
-          const t = await exec({ type: 'PRICE_OVERRIDE', lineIds: ids ?? [], unitPrice: price, reason: why ?? undefined, ...(note ? { reasonNote: note } : {}) }, `${ids?.length ?? 0} kalem → ${fmtMoney(price, d.currency)}`);
+          const t = await exec({ type: 'PRICE_OVERRIDE', lineIds: ids ?? [], unitPrice: price, reason: why ?? undefined, ...(note ? { reasonNote: note } : {}) }, `${tr('{n} kalem', '{n} items', { n: ids?.length ?? 0 })} → ${fmtMoney(price, d.currency)}`);
           if (!t) return;
           setFlow(null);
-          depsRef.current.notify({ severity: 'success', text: priceResultText(lastResult('PRICE_OVERRIDE'), ids?.length ?? 0, price, d.currency) });
+          depsRef.current.notify({ severity: 'success', text: priceResultText(lastResult('PRICE_OVERRIDE'), ids?.length ?? 0, price, d.currency, tr) });
         }}
       />
     );
@@ -886,7 +902,7 @@ export function useTicketOps(d: TicketOpsDeps) {
           const t = await exec({ type: 'PRICE_OVERRIDE', lineId: line.id, unitPrice: price, reason: why ?? undefined, ...(note ? { reasonNote: note } : {}) }, `${line.name}: ${fmtMoney(line.unitPrice, d.currency)} → ${fmtMoney(price, d.currency)}`);
           if (!t) return;
           setFlow(null);
-          depsRef.current.notify({ severity: 'success', text: `${line.name}: fiyat ${fmtMoney(price, d.currency)} oldu.` });
+          depsRef.current.notify({ severity: 'success', text: tr('{name}: fiyat {amount} oldu.', '{name}: price set to {amount}.', { name: line.name, amount: fmtMoney(price, d.currency) }) });
         }}
       />
     );
@@ -931,10 +947,10 @@ export function useTicketOps(d: TicketOpsDeps) {
         choices={f.choices}
         onSkip={close}
         onPick={async (p) => {
-          const t = await exec({ type: 'APPLY_PROMOTION', promotionId: p.id }, `${p.name} kampanyası`);
+          const t = await exec({ type: 'APPLY_PROMOTION', promotionId: p.id }, tr('{name} kampanyası', '{name} promotion', { name: p.name }));
           if (!t) return;
           setFlow(null);
-          depsRef.current.notify({ severity: 'success', text: `${p.name} seçildi.` });
+          depsRef.current.notify({ severity: 'success', text: tr('{name} seçildi.', '{name} selected.', { name: p.name }) });
         }}
       />
     );
@@ -958,7 +974,7 @@ export function useTicketOps(d: TicketOpsDeps) {
   } else if (flow?.kind === 'confirm' && server) {
     const f = flow;
     const action = f.mode === 'MERGE' ? 'MERGE' : f.mode === 'MOVE_TABLE' ? 'MOVE_TABLE' : 'MOVE_LINES';
-    const changed = 'Bağlantı, adisyon veya yetki değişti. Masa seçimini yeniden açın.';
+    const changed = tr('Bağlantı, adisyon veya yetki değişti. Masa seçimini yeniden açın.', 'The connection, ticket or permission changed. Open the table selection again.');
     layer = (
       <MoveConfirmDialog
         offlineMove={!!f.scope}
@@ -968,7 +984,7 @@ export function useTicketOps(d: TicketOpsDeps) {
         target={f.target}
         initialLines={f.lines}
         undoMinutes={ops?.mergeUndoMinutes ?? 30}
-        hint={approvalHint(ops, action)}
+        hint={approvalHint(ops, action, undefined, undefined, undefined, tr)}
         blocked={f.scope ? f.scope === d.offlineMove?.scope ? null : changed : blocked}
         onSubmit={async (lines, tid) => {
           if (!f.scope) return submitMove(f.mode, f.target, lines, tid);
@@ -976,7 +992,7 @@ export function useTicketOps(d: TicketOpsDeps) {
           if (f.mode !== 'MOVE_TABLE' || !f.target.table || !latest || latest.scope !== f.scope) throw new ApiError(409, changed);
           await latest.submit(f.target.table.id);
           setFlow(null);
-          depsRef.current.notify({ severity: 'info', text: 'Masa taşıma kaydedildi. Bağlantı gelince doğrulanacak.' });
+          depsRef.current.notify({ severity: 'info', text: tr('Masa taşıma kaydedildi. Bağlantı gelince doğrulanacak.', 'Table move saved. It will be confirmed when the connection returns.') });
         }}
         onMergeInstead={f.scope ? undefined : (tk) => setFlow({ kind: 'confirm', mode: 'MERGE', target: { ...f.target, ticket: { id: tk.id, number: tk.number, total: tk.total ?? 0 } } })}
         onBack={() => setFlow({ kind: 'pick', mode: f.mode, scope: f.scope, lines: f.lines })}
@@ -993,12 +1009,12 @@ export function useTicketOps(d: TicketOpsDeps) {
       offline={!d.online || d.server?.id !== pending.ticketId || d.membershipId !== pending.membershipId}
       remote={async () => {
         const cur = depsRef.current;
-        if (pendingRef.current !== pending || !cur.online || cur.server?.id !== pending.ticketId || cur.membershipId !== pending.membershipId) throw offlineError();
+        if (pendingRef.current !== pending || !cur.online || cur.server?.id !== pending.ticketId || cur.membershipId !== pending.membershipId) throw offlineError(tr);
         await d.api.requestApproval(pending.ticketId, { ...pending.cmd, clientOpId: pending.clientOpId, version: pending.version });
         setPending(null);
         setFlow(null);
         pending.resolve(null);
-        d.notify({ severity: 'success', text: 'Talep gönderildi. Yönetici kararı bekleniyor.' });
+        d.notify({ severity: 'success', text: tr('Talep gönderildi. Yönetici kararı bekleniyor.', 'Request sent. Waiting for the manager’s decision.') });
         window.dispatchEvent(new Event('pos-approval'));
       }}
       summary={pending.summary}
@@ -1007,14 +1023,14 @@ export function useTicketOps(d: TicketOpsDeps) {
         if (pendingRef.current !== pending) return;
         setPending(null);
         pending.resolve(null);
-        if (!depsRef.current.online) depsRef.current.notify({ severity: 'warning', text: OFFLINE_TEXT });
+        if (!depsRef.current.online) depsRef.current.notify({ severity: 'warning', text: offlineText(tr) });
       }}
       onSubmit={async (a) => {
         const p = pendingRef.current;
         if (!p || p !== pending) return;
         try {
           const cur = depsRef.current;
-          if (!cur.online || cur.server?.id !== p.ticketId || cur.membershipId !== p.membershipId) throw offlineError();
+          if (!cur.online || cur.server?.id !== p.ticketId || cur.membershipId !== p.membershipId) throw offlineError(tr);
           const approval = { ...a, ...(p.req.requestedAt ? { requestedAt: p.req.requestedAt } : {}) };
           // Yeni clientOpId ile aynı komut + onay.
           const t = await depsRef.current.run({ ...p.cmd, approval } as TicketCommand);
@@ -1040,11 +1056,11 @@ export function useTicketOps(d: TicketOpsDeps) {
           sx={{ minWidth: 320, fontSize: 15, alignItems: 'center' }}
           action={
             <Button color="inherit" size="small" variant="outlined" onClick={() => void runUndo(su)} disabled={undoBusy} sx={{ minHeight: 44, minWidth: 88, fontWeight: 700 }}>
-              Geri al
+              {tr('Geri al', 'Undo')}
             </Button>
           }
         >
-          {undoTexts(su).done}
+          {undoTexts(su, tr).done}
         </Alert>
       ) : undefined}
     </Snackbar>

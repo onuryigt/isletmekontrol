@@ -25,7 +25,9 @@ Kalıcı ret (`POS_WAITER_INVALID`, `POS_ASSIGN_NOT_ALLOWED`, `TICKET_LOCKED`, `
 
 ## Ana kasa
 
-`/pos/hub/replay`, `offline: true` ve onaysız `SET_WAITER` kabul eder; ötekiler 422 `HUB_ONLINE_ONLY`. İkinci kasa işlemi yalnız `setWaiter: true` yayınlayan ana kasaya gönderir; yayınlamayanda düğme kapalıdır. Yayındaki `ownerMembershipId` yeni garsonu gösterir.
+`/pos/hub/replay`, `offline: true` ve onaysız `SET_WAITER` kabul eder; ötekiler 422 `HUB_ONLINE_ONLY`. İkinci kasa işlemi yalnız `setWaiter: true` yayınlayan ana kasaya gönderir; yayınlamayanda düğme kapalıdır. Yayındaki `ownerMembershipId` ve `waiterName` yeni garsonu gösterir; ikinci kasa bunu internet varken açılmış adisyonda ve masa planında da kullanır (yayın elindeki sürümden eskiyse kullanmaz). Yeni garson masasını ikinci kasada açabilir.
+
+"Masadaki adisyona ekle" seçilince kuyruktaki garson ve masa değişikliği düşer: kendi adisyonu için yapılmıştı, masadakinin garsonu ve masası değişmez.
 
 ## Kapsam dışı
 

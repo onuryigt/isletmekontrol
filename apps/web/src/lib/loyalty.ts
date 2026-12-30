@@ -7,6 +7,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { financeQs } from './finance';
 import { fmtMoney } from './format';
+import { GIFT_KIND, type GiftKind } from './giftCards';
 import type { PermissionKey } from './permissions';
 import { useSession } from './session';
 import { numberFormat, t as translate, tx } from '../i18n';
@@ -169,6 +170,8 @@ export interface LoyaltyScope {
   smsEnabled: boolean;
   /** Üye raporu, üye serisi ve hareket kaynağı süzgeci; eski sunucuda yok. */
   memberReport?: boolean;
+  /** Paket ve hediye kartı hareketleri; eski sunucuda yok. */
+  memberActivity?: boolean;
   /** Harcamaya göre kademe; eski sunucuda yok. */
   tiers?: boolean;
   /** Şubenin kendi programı; eski sunucuda yok. */
@@ -258,6 +261,38 @@ export const SOURCE_LABEL: Record<TxSource, string> = {
   EXPIRY: tx('Süre dolumu'),
 };
 
+export type ActivityType = 'PACKAGE_SALE' | 'PACKAGE_USE' | `CARD_${GiftKind}`;
+export const ACTIVITY_LABEL: Record<ActivityType, string> = {
+  PACKAGE_SALE: tx('Paket satışı'),
+  PACKAGE_USE: tx('Paket kullanımı'),
+  CARD_LOAD: GIFT_KIND.LOAD,
+  CARD_LOAD_BACK: GIFT_KIND.LOAD_BACK,
+  CARD_GRANT: GIFT_KIND.GRANT,
+  CARD_SPEND: GIFT_KIND.SPEND,
+  CARD_RETURN: GIFT_KIND.RETURN,
+  CARD_RESET: GIFT_KIND.RESET,
+};
+export interface MemberActivity {
+  id: string;
+  type: ActivityType;
+  at: string;
+  memberId: string;
+  memberName: string;
+  /** Paketin adı ya da kartın son dört hanesi. */
+  name: string;
+  product: string | null;
+  quantity: number | null;
+  amount: number | null;
+  balanceAfter: number | null;
+  ticketId: string | null;
+  ticketNumber: number | null;
+  branchId: string | null;
+  branchName: string | null;
+  byName: string | null;
+  note: string | null;
+  reversed: boolean;
+}
+
 /** Binde on → yüzde metni: 500 → "%5", 250 → "%2,5". */
 export const pctOfBp = (bp: number) => `%${numberFormat({ maximumFractionDigits: 2 }).format(bp / 100)}`;
 
@@ -332,6 +367,8 @@ export const useLoyaltyMembers = (f: { businessId?: string; q?: string; archived
 export const useLoyaltyMember = (id: string | null | undefined) => useLoyaltyQuery<MemberDetail>('loyalty-member', `/loyalty/members/${id}`, !!id);
 export const useLoyaltyTransactions = (f: { businessId?: string; memberId?: string; branchId?: string; kind?: string; source?: string; from?: string; to?: string; limit?: number }, enabled = true) =>
   useLoyaltyQuery<{ total: number; from: string; to: string; items: LoyaltyTx[] }>('loyalty-transactions', `/loyalty/transactions${financeQs(f)}`, enabled && !!f.businessId);
+export const useMemberActivity = (f: { businessId?: string; memberId?: string; branchId?: string; type?: string; from?: string; to?: string; limit?: number; offset?: number }, enabled = true) =>
+  useLoyaltyQuery<{ total: number; from: string; to: string; /** Kart hareketlerini görebiliyor mu. */ cards: boolean; items: MemberActivity[] }>('loyalty-transactions', `/loyalty/activity${financeQs(f)}`, enabled && !!f.businessId);
 export const useLoyaltyReport = (f: { businessId?: string; branchId?: string; from?: string; to?: string }, enabled = true) =>
   useLoyaltyQuery<LoyaltyReport>('loyalty-report', `/loyalty/report${financeQs(f)}`, enabled && !!f.businessId);
 export const useMemberReport = (f: { businessId?: string; branchId?: string; from?: string; to?: string; list?: string; sort?: MemberReportSort; dir?: string; q?: string; limit?: number; offset?: number }, enabled = true) =>

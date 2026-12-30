@@ -32,10 +32,12 @@ import type { FloorMoves } from './FloorScreen';
 import { ActionGrid, type MenuItem } from './OpsMenus';
 import { conflictTicket, newOpId, type PosApi } from './posApi';
 import { MoveConfirmDialog, type MoveTarget, TablePickerDialog } from './TableMoveDialogs';
+import { useLanguage } from './terminalLanguage';
 import { Kbd } from './ui';
 import { forgetUndo, rememberUndo, type UndoEntry, undoFor } from './undoStore';
 import { undoTexts } from './useTicketOps';
 
+type Say = ReturnType<typeof useLanguage>['t'];
 type Mode = 'MOVE_TABLE' | 'MERGE';
 type Spot = { table: FloorTable; area: FloorArea };
 type Flow =
@@ -79,6 +81,11 @@ export interface FloorMovesDeps {
 const placeName = (t: Pick<Ticket, 'tableName' | 'number'>) => (t.tableName ? `${t.tableName} (#${t.number})` : `#${t.number}`);
 
 export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefined; openMenu(table: FloorTable, area: FloorArea): void; layer: ReactNode } {
+  const { t: say } = useLanguage();
+  // Dil değişince geri çağrılar yeniden kurulmasın; metin her zaman açık dilde.
+  const sayRef = useRef(say);
+  sayRef.current = say;
+  const tr = useCallback<Say>((text, english, vars) => sayRef.current(text, english, vars), []);
   const depsRef = useRef(d);
   depsRef.current = d;
   const [flow, setFlow] = useState<Flow | null>(null);
@@ -101,7 +108,7 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
   /** Adisyona komut (güncel sürümle); onay gerekirse onay penceresinin sonucunu bekler (vazgeçilirse null). */
   const exec = useCallback(async (ticket: Ticket, cmd: TicketCommand, summary: string): Promise<Ticket | null> => {
     const dd = depsRef.current;
-    if (!dd.online) throw new ApiError(0, 'Bağlantı yok: bu işlem sunucu kararı ister.', 'OFFLINE');
+    if (!dd.online) throw new ApiError(0, tr('Bağlantı yok: bu işlem sunucu kararı ister.', 'No connection: this action needs a server decision.'), 'OFFLINE');
     const body = { ...cmd, clientOpId: newOpId(), version: ticket.version };
     const send = async (extra: object = {}) => {
       const res = await dd.api.command(ticket.id, { ...body, ...extra });
@@ -133,8 +140,8 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
         if (t.status !== 'OPEN' || t.tableId !== spot.table.id) {
           setFlow(null);
           const text = t.status !== 'OPEN'
-            ? `Adisyon #${t.number} artık açık değil.`
-            : `Adisyon #${t.number} artık ${spot.table.name} masasında değil. Güncel plandan tekrar seçin.`;
+            ? tr('Adisyon #{n} artık açık değil.', 'Ticket #{n} is no longer open.', { n: t.number })
+            : tr('Adisyon #{n} artık {table} masasında değil. Güncel plandan tekrar seçin.', 'Ticket #{n} is no longer at {table}. Select it again from the current plan.', { n: t.number, table: spot.table.name });
           depsRef.current.notify({ severity: 'warning', text });
           depsRef.current.refresh();
           return null;
@@ -192,7 +199,7 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
               : { kind: 'move', ticketId: t.id, number: t.number, tableId: source.tableId!, tableName: source.tableName ?? null, toName: to, expiresAt: Date.now() + minutes * 60_000 };
           rememberUndo(e);
           setSnack(e);
-        } else dd.notify({ severity: 'success', text: `Adisyon #${t.number} ${to} masasına taşındı.` });
+        } else dd.notify({ severity: 'success', text: tr('Adisyon #{n} {table} masasına taşındı.', 'Ticket #{n} moved to {table}.', { n: t.number, table: to }) });
         dd.refresh();
         return;
       }
@@ -224,7 +231,7 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
       setFlow(null);
       if (Date.now() > u.expiresAt) {
         forgetUndo(u);
-        return dd.notify({ severity: 'warning', text: 'Geri alma süresi doldu.' });
+        return dd.notify({ severity: 'warning', text: tr('Geri alma süresi doldu.', 'The undo period has ended.') });
       }
       setBusy(true);
       try {
@@ -233,19 +240,19 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
           const t = await exec(target, { type: 'UNDO_MERGE', targetTicketId: u.sourceId }, `#${u.sourceNumber} ← #${u.targetNumber}`);
           if (!t) return;
           release(t.id);
-          dd.notify({ severity: 'success', text: `Birleştirme geri alındı: adisyon #${u.sourceNumber} yeniden açık.` });
+          dd.notify({ severity: 'success', text: tr('Birleştirme geri alındı: adisyon #{n} yeniden açık.', 'Merge undone: ticket #{n} is open again.', { n: u.sourceNumber }) });
         } else if (u.kind === 'move' && u.eventId) {
           const cur = await dd.api.getTicket(u.ticketId);
-          const t = await exec(cur, { type: 'UNDO_MOVE', eventId: u.eventId }, `${u.toName} → ${u.tableName ?? 'hızlı satış'}`);
+          const t = await exec(cur, { type: 'UNDO_MOVE', eventId: u.eventId }, `${u.toName} → ${u.tableName ?? tr('hızlı satış', 'quick sale')}`);
           if (!t) return;
           release(t.id);
-          dd.notify({ severity: 'success', text: u.tableName ? `Masa taşıma geri alındı: adisyon yeniden ${u.tableName} masasında.` : 'Masaya aktarma geri alındı.' });
+          dd.notify({ severity: 'success', text: u.tableName ? tr('Masa taşıma geri alındı: adisyon yeniden {table} masasında.', 'Table move undone: the ticket is back at {table}.', { table: u.tableName ?? '' }) : tr('Masaya aktarma geri alındı.', 'Table assignment undone.') });
         } else if (u.kind === 'move' && u.tableId) {
           const cur = await dd.api.getTicket(u.ticketId);
           const t = await exec(cur, { type: 'MOVE_TABLE', tableId: u.tableId }, `${u.toName} → ${u.tableName}`);
           if (!t) return;
           release(t.id);
-          dd.notify({ severity: 'success', text: `Masa taşıma geri alındı: adisyon yeniden ${u.tableName} masasında.` });
+          dd.notify({ severity: 'success', text: tr('Masa taşıma geri alındı: adisyon yeniden {table} masasında.', 'Table move undone: the ticket is back at {table}.', { table: u.tableName ?? '' }) });
         }
         forgetUndo(u);
         dd.refresh();
@@ -274,18 +281,18 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
     const { table, area } = flow.spot;
     const one = table.tickets.length === 1 ? table.tickets[0] : null;
     const many = table.tickets.length > 1;
-    const offline = !d.online ? 'Bağlantı yok' : null;
+    const offline = !d.online ? tr('Bağlantı yok', 'No connection') : null;
     const u = one ? undoFor(one.id) : null;
     const items: MenuItem<MenuAction>[] = [
-      { action: 'OPEN', label: table.tickets.length ? 'Adisyonu aç' : 'Masayı aç', hint: one ? `#${one.number} · ${fmtMoney(one.total, d.currency)}` : many ? `${table.tickets.length} adisyon` : 'Yeni adisyon', icon: <OpenInNewIcon /> },
+      { action: 'OPEN', label: table.tickets.length ? tr('Adisyonu aç', 'Open ticket') : tr('Masayı aç', 'Open table'), hint: one ? `#${one.number} · ${fmtMoney(one.total, d.currency)}` : many ? tr('{n} adisyon', '{n} tickets', { n: table.tickets.length }) : tr('Yeni adisyon', 'New ticket'), icon: <OpenInNewIcon /> },
     ];
-    if (u && (u.kind !== 'move' || u.tableId || u.eventId) && u.kind !== 'lines') items.push({ action: 'UNDO', label: undoTexts(u).menu, hint: `${minutesLeft(u.expiresAt, Date.now())} dk içinde geri alınabilir`, icon: <UndoOutlinedIcon />, disabled: offline });
+    if (u && (u.kind !== 'move' || u.tableId || u.eventId) && u.kind !== 'lines') items.push({ action: 'UNDO', label: undoTexts(u, tr).menu, hint: tr('{n} dk içinde geri alınabilir', 'Can be undone within {n} min', { n: minutesLeft(u.expiresAt, Date.now()) }), icon: <UndoOutlinedIcon />, disabled: offline });
     if (table.tickets.length) {
-      const why = many ? 'Birden çok adisyon: adisyonu açıp menüsünden' : offline;
-      items.push({ action: 'MOVE_TABLE', label: 'Masa taşı', hint: !d.online && d.offlineMove ? 'Adisyondan hedef masayı seçin' : 'Boş masaya (sürükleyip bırakarak da)', icon: <TableRestaurantOutlinedIcon />, needsApproval: !!ops && !ops.can.moveTable, disabled: one && !one.hidden && d.offlineMove ? null : why });
-      items.push({ action: 'MERGE', label: 'Masa birleştir', hint: 'Dolu masaya kat (sürükleyip bırakarak da)', icon: <MergeTypeOutlinedIcon />, needsApproval: !!ops && !ops.can.mergeTable, disabled: why });
+      const why = many ? tr('Birden çok adisyon: adisyonu açıp menüsünden', 'Several tickets: open one and use its menu') : offline;
+      items.push({ action: 'MOVE_TABLE', label: tr('Masa taşı', 'Move table'), hint: !d.online && d.offlineMove ? tr('Adisyondan hedef masayı seçin', 'Choose the target table from the ticket') : tr('Boş masaya (sürükleyip bırakarak da)', 'To an empty table (or drag and drop)'), icon: <TableRestaurantOutlinedIcon />, needsApproval: !!ops && !ops.can.moveTable, disabled: one && !one.hidden && d.offlineMove ? null : why });
+      items.push({ action: 'MERGE', label: tr('Masa birleştir', 'Merge tables'), hint: tr('Dolu masaya kat (sürükleyip bırakarak da)', 'Into an occupied table (or drag and drop)'), icon: <MergeTypeOutlinedIcon />, needsApproval: !!ops && !ops.can.mergeTable, disabled: why });
     }
-    if (table.dirtyAt) items.push({ action: 'CLEAN', label: 'Temizlendi', hint: 'Masa yeniden boş görünür', icon: <CleaningServicesOutlinedIcon />, disabled: offline });
+    if (table.dirtyAt) items.push({ action: 'CLEAN', label: tr('Temizlendi', 'Cleaned'), hint: tr('Masa yeniden boş görünür', 'The table shows as empty again'), icon: <CleaningServicesOutlinedIcon />, disabled: offline });
     const pick = (a: MenuAction) => {
       if (a === 'OPEN') {
         setFlow(null);
@@ -309,13 +316,13 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
         </DialogTitle>
         <DialogContent>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-            {one ? `#${one.number} · ${fmtMoney(one.total, d.currency)}${one.guestCount ? ` · ${one.guestCount} kişi` : ''}` : many ? `${table.tickets.length} açık adisyon` : 'Boş masa'}
+            {one ? `#${one.number} · ${fmtMoney(one.total, d.currency)}${one.guestCount ? ` · ${tr('{n} kişi', '{n} guests', { n: one.guestCount })}` : ''}` : many ? tr('{n} açık adisyon', '{n} open tickets', { n: table.tickets.length }) : tr('Boş masa', 'Empty table')}
           </Typography>
-          <ActionGrid label={`${table.name} işlemleri`} items={items} onPick={pick} />
+          <ActionGrid label={tr('{name} işlemleri', '{name} actions', { name: table.name })} items={items} onPick={pick} />
           <DrawerShortcut />
           <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 2 }}>
             <Button onClick={close} sx={{ minHeight: 48 }} aria-keyshortcuts="Escape">
-              Kapat <Kbd sx={{ ml: 1 }}>Esc</Kbd>
+              {tr('Kapat', 'Close')} <Kbd sx={{ ml: 1 }}>Esc</Kbd>
             </Button>
           </Box>
         </DialogContent>
@@ -324,7 +331,7 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
   } else if (flow?.kind === 'loading') {
     layer = (
       <Backdrop open sx={{ zIndex: 1400 }}>
-        <CircularProgress color="inherit" aria-label="Adisyon yükleniyor" />
+        <CircularProgress color="inherit" aria-label={tr('Adisyon yükleniyor', 'Loading ticket')} />
       </Backdrop>
     );
   } else if (flow?.kind === 'pick') {
@@ -353,8 +360,8 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
         source={f.source}
         target={f.target}
         undoMinutes={ops?.mergeUndoMinutes ?? 30}
-        hint={approvalHint(ops, f.mode)}
-        blocked={!d.online ? 'Bağlantı yok: bu işlem sunucu kararı ister. Bağlantı gelince yeniden deneyin.' : null}
+        hint={approvalHint(ops, f.mode, undefined, undefined, undefined, tr)}
+        blocked={!d.online ? tr('Bağlantı yok: bu işlem sunucu kararı ister. Bağlantı gelince yeniden deneyin.', 'No connection: this action needs a server decision. Try again when the connection returns.') : null}
         onSubmit={async () => {
           try {
             await submit(f.mode, f.source, f.target);
@@ -380,13 +387,13 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
       offline={!d.online || pending.membershipId !== d.membershipId}
       remote={async () => {
         const current = () => pendingRef.current === pending && depsRef.current.membershipId === pending.membershipId;
-        if (!current() || !depsRef.current.online) throw new ApiError(0, 'Bağlantı yok: bu işlem sunucu kararı ister.', 'OFFLINE');
+        if (!current() || !depsRef.current.online) throw new ApiError(0, tr('Bağlantı yok: bu işlem sunucu kararı ister.', 'No connection: this action needs a server decision.'), 'OFFLINE');
         await pending.requestRemote();
         if (!current()) return;
         setPending(null);
         setFlow(null);
         pending.resolve(null);
-        depsRef.current.notify({ severity: 'success', text: 'Talep gönderildi. Yönetici kararı bekleniyor.' });
+        depsRef.current.notify({ severity: 'success', text: tr('Talep gönderildi. Yönetici kararı bekleniyor.', 'Request sent. Waiting for the manager’s decision.') });
         window.dispatchEvent(new Event('pos-approval'));
       }}
       summary={pending.summary}
@@ -429,11 +436,11 @@ export function useFloorMoves(d: FloorMovesDeps): { moves: FloorMoves | undefine
               sx={{ minWidth: 320, fontSize: 15, alignItems: 'center' }}
               action={
                 <Button color="inherit" size="small" variant="outlined" onClick={() => void runUndo(su)} disabled={busy} sx={{ minHeight: 44, minWidth: 88, fontWeight: 700 }}>
-                  Geri al
+                  {tr('Geri al', 'Undo')}
                 </Button>
               }
             >
-              {undoTexts(su).done}
+              {undoTexts(su, tr).done}
             </Alert>
           ) : undefined}
         </Snackbar>

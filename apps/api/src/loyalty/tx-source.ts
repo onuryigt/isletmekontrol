@@ -10,6 +10,10 @@ import type { Prisma } from '@prisma/client';
 export const TX_SOURCES = ['SALE', 'MANUAL', 'GIFT', 'GIFT_RETURN', 'TRANSFER', 'BIRTHDAY', 'REFUND', 'EXPIRY'] as const;
 export type TxSource = (typeof TX_SOURCES)[number];
 
+/** Puan dışındaki üye hareketleri (bkz. member-activity.service.ts): ürün paketi ve hediye kartı. */
+export const ACTIVITY_TYPES = ['PACKAGE_SALE', 'PACKAGE_USE', 'CARD_LOAD', 'CARD_LOAD_BACK', 'CARD_GRANT', 'CARD_SPEND', 'CARD_RETURN', 'CARD_RESET'] as const;
+export type ActivityType = (typeof ACTIVITY_TYPES)[number];
+
 /** Kaynak alanından önce yazılmış satırlar notlarının başından tanınır. */
 const GIFT = 'Uygulama hediyesi: ';
 const LEGACY: [TxSource, string][] = [

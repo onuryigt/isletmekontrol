@@ -83,6 +83,18 @@ describe('Kapanmış adisyonu tek adımda iptal', () => {
     expect(await voids(paid.id)).toBe(0);
   });
 
+  it('süresi dolmuş kampanyayla satılmış adisyon, satıldığı tutarla iptal kaydedilir', async () => {
+    const promo = (await admin().post('/pos/ops/promotions').send({ businessId: k.A.businessId, name: 'Çayda yarı fiyat', effectType: 'PERCENT', effectValue: 5000, itemIds: [k.items.cay] }).expect(201)).body;
+    const amounts = async (id: string) => (await k.db.query('SELECT t.total, t.tax_total, (SELECT sum(promo_discount)::int FROM pos_ticket_lines l WHERE l.ticket_id = t.id) AS promo FROM pos_tickets t WHERE t.id = $1', [id])).rows[0];
+    const t = await k.sell(k.items.cay);
+    const before = await amounts(t.id);
+    expect(before.promo).toBeGreaterThan(0);
+    await k.db.query("UPDATE pos_promotions SET ends_at = now() - interval '1 minute' WHERE id = $1", [promo.id]);
+    await cancel(t.id);
+    expect(await amounts(t.id)).toEqual(before);
+    expect((await k.sell(k.items.cay)).total).toBe(before.total + before.promo);
+  });
+
   it('son adım yapılamazsa ödemeler ve kapanış saati eski haline döner', async () => {
     const t = await mixed();
     const before = await row(t.id);

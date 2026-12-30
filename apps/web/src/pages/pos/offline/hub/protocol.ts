@@ -258,6 +258,8 @@ export interface HubTicket {
   serverVersion?: number;
   openedAt?: string;
   ownerMembershipId?: string | null;
+  /** Yalnız gösterim. Eski ana kasada yok. */
+  waiterName?: string;
   /** Bu adisyona sunucuda işlenmiş istemci komutları. */
   appliedOps?: string[];
   orderType?: string;

@@ -115,6 +115,15 @@ export function EmptyState({ title, text, action, icon }: { title: string; text?
   );
 }
 
+/** Düğmeye çift dokunuşun ikincisi yeni açılan pencerenin dışına düşer; onu kapatma sayma. */
+export function useSteadyClose(open: boolean, onClose: () => void) {
+  const openedAt = useRef(0);
+  useEffect(() => {
+    if (open) openedAt.current = Date.now();
+  }, [open]);
+  return (_e: unknown, why?: string) => { if (why !== 'backdropClick' || Date.now() - openedAt.current > 500) onClose(); };
+}
+
 export function ConfirmDialog(props: {
   open: boolean;
   title: string;
@@ -126,13 +135,9 @@ export function ConfirmDialog(props: {
   onConfirm(): void;
   onClose(): void;
 }) {
-  // Düğmeye çift dokunuşun ikincisi yeni açılan pencerenin dışına düşer; onu kapatma sayma.
-  const openedAt = useRef(0);
-  useEffect(() => {
-    if (props.open) openedAt.current = Date.now();
-  }, [props.open]);
+  const close = useSteadyClose(props.open, props.onClose);
   return (
-    <Dialog open={props.open} onClose={(_e, why) => { if (why !== 'backdropClick' || Date.now() - openedAt.current > 500) props.onClose(); }} maxWidth="xs" fullWidth>
+    <Dialog open={props.open} onClose={close} maxWidth="xs" fullWidth>
       <DialogTitle>{props.title}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={props.error} />

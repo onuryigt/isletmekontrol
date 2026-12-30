@@ -61,6 +61,14 @@ Ekran gelene kadar "Hediye kartı" yöntemine basılırsa sunucu "Kart numarası
 
 Nakit sınırı kart başına sayılır: kart isimsizdir, iki kartın aynı kişinin olduğu bilinmez.
 
+## Üyenin kartı ve bonus bakiye
+
+- Üye kartında (Sadakat, Üyeler) üyenin telefonuna kayıtlı kartlar ve bakiyesi görünür. Ayrı bonus cüzdanı yoktur: bonus, karta nedeni yazılarak verilen bedelsiz bakiyedir; yanlışsa aynı pencereden düşülür.
+- Kartı olmayan üyeye üye kart koduyla kart açılır (`cards/import`, bakiyesiz). Günlük gruplar sunulmaz.
+- Üyenin telefonu değişince üye koduyla açılmış kartın telefonu da değişir, bekleyen SMS kodu geçersiz olur.
+- Üye silinince telefonu ya da kodu onun olan kartlardan ad ve telefon silinir. Bakiye ve kart numarası durur.
+- Kasada bu kartla ödeme almak için üye kodu kart numarası gibi yazılır.
+
 ## Eski sürüme dönüş
 
 Yükleme bonusunu bilmeyen sürüm bonus vermez; bonuslu bir yüklemeyi geri alırsa yalnız parayı düşer, bonus kartta kalır.

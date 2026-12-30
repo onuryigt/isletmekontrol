@@ -5,6 +5,7 @@ Sunucu hazır, ekran yapılmadı. Yeni sorgu ve gövde alanlarının hepsi iste�
 **Yetenek bayrakları**
 
 - `GET /loyalty/scope` → `memberReport: true`: 1, 2 ve 3. bölüm.
+- `GET /loyalty/scope` → `memberActivity: true`: paket ve hediye kartı hareketleri (son bölüm).
 - `GET /pos-admin/loyalty?businessId=…` → `recordFilters: ["branchId", "source"]`: 4 ve 5. bölüm.
 
 Bayrak yoksa sunucu eskidir; yeni alan göndermeyin (tanımadığı alana `400` verir).
@@ -139,6 +140,24 @@ Adisyon satırına (`view=tickets`) `branchId`, `branchName`, `productDiscount`,
 | `403 MODULE_DISABLED` | Sadakat modülü kapalı (`/loyalty/*`) |
 | `404` | İşletme, üye ya da adisyon bu hesapta yok; adisyonun üyesi yok |
 | `409 MIXED_CURRENCY` | 1 ve 2. bölüm: dönemde birden çok para birimi var; `currencies` listesi gelir. Şube ya da dönem daraltılmalı |
+
+## Paket ve hediye kartı hareketleri
+
+`GET /loyalty/activity?businessId=…&branchId=&memberId=&type=&from=&to=&limit=100&offset=0`. Süzgeçler isteğe bağlıdır; aralık verilmezse son 30 gün. Yetki `LOYALTY_MANAGE`; şube yetkilisi yalnız kendi şubelerini görür.
+
+| `type` | Satır |
+|---|---|
+| `PACKAGE_SALE` | Ürün paketi satıldı: `quantity` doğan hak, `amount` indirimler düşülmüş bedel |
+| `PACKAGE_USE` | Haktan düşen ürün: `quantity` eksi, `product` ürün, `amount` boş |
+| `CARD_LOAD`, `CARD_LOAD_BACK`, `CARD_GRANT`, `CARD_SPEND`, `CARD_RETURN`, `CARD_RESET` | Hediye kartı hareketi: `amount` işaretli, `balanceAfter` kalan |
+
+- Ayrı kayıt tutulmaz: satırlar paketin, adisyonun ve kartın kendi kayıtlarından okunur. Hiçbir tutar rapora ikinci kez girmez.
+- İade edilen paket, geri alınan hak ve geri alınan yükleme listede kalır, `reversed: true` döner. Aynı paketin bir kısmı iade edildiyse satır geri alınmış sayılmaz. Tek ayrım: ödemeden önce kalemden "İndirimi kaldır" ile bırakılan hak hiç kullanılmamış sayılır, satırı listeden çıkar; işlem adisyonun geçmişinde görünür.
+- Aynı anda yazılan kart hareketleri (yükleme ile bonusu) kartın işlem sırasıyla gelir; en üstteki satırın `balanceAfter` değeri kartın bakiyesidir.
+- Kart üyeye telefonuyla bağlanır. Telefonu olmayan ya da üyeye uymayan kart ve sahipsiz paket burada yer almaz; kendi sayfalarında görünür.
+- Kart hareketi finans kaydıdır: hediye kartlarını göremeyen kişiye kart satırları gelmez, yanıtta `cards: false` yazar.
+- Panelden yazılan kart hareketinin şubesi yoktur; şube seçilince listeye girmez.
+- Kart numarasının yalnız son dört hanesi döner.
 
 ## Telefonu doğrulanmış üye
 
