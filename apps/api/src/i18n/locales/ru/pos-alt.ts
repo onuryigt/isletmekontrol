@@ -831,6 +831,8 @@ const sozluk: Record<string, string> = {
   "Kart yükleme sayısı: {yontem}": "Пополнений карт: {yontem}",
   "Kart yükleme tutarı (TL): {yontem}": "Сумма пополнений карт (TRY): {yontem}",
   "En çok 500 indirim tanımlanır.": "Можно задать не более 500 скидок.",
+  "Bakiyesi her gün yenilenen gruba para yüklenmez; yükleme bonusu verilemez.": "Группу с ежедневно обновляемым балансом нельзя пополнять, поэтому бонус за пополнение недоступен.",
+  "Yüklenen paranın ya da bonusun bir kısmı harcanmış; yükleme geri alınamaz.": "Часть внесённых денег или бонуса потрачена; пополнение нельзя отменить.",
 };
 
 export default sozluk;

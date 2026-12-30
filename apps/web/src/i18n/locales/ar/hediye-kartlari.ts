@@ -102,6 +102,7 @@ const dict: Dictionary = {
   'Kartları burada hazırlarsınız. Müşterinin parası kasada karta yüklenir, kartla ödeme satış ekranında alınır.': 'هنا تجهّز البطاقات. يُشحن مال العميل في الصندوق ويُؤخذ الدفع بالبطاقة من شاشة البيع.',
   'Kartları ekle': 'إضافة البطاقات',
   'Kartları üretin': 'أنشئ البطاقات',
+  'Kasada karta para yüklenince bu oranda bedelsiz bakiye de eklenir. Boş: bonus yok.': 'عند شحن البطاقة في الصندوق يُضاف رصيد مجاني بهذه النسبة. فارغ: بلا مكافأة.',
   'Kayıp kart: yeni numara': 'بطاقة مفقودة: رقم جديد',
   'Numara 4-32 harf ya da rakam olmalı.': 'يجب أن يتكون الرقم من 4 إلى 32 حرفًا أو رقمًا.',
   'Numara dosyada iki kez geçiyor (satır {n}).': 'يتكرر الرقم مرتين في الملف (الصف {n}).',
@@ -127,7 +128,10 @@ const dict: Dictionary = {
   'Yeni kart numarası ver': 'إعطاء رقم بطاقة جديد',
   'Yeni kartı okutun ya da numarasını yazın.': 'امسح البطاقة الجديدة أو اكتب رقمها.',
   'Yeni kartın numarası': 'رقم البطاقة الجديدة',
+  'Yükleme bonusu (%)': 'مكافأة الشحن (%)',
+  'Yükleme bonusu 0 ile 100 arasında olmalı.': 'يجب أن تكون مكافأة الشحن بين 0 و100.',
   'Yükleme iadesi': 'استرداد الشحن',
+  'Yüklemeye {oran} bonus': 'مكافأة {oran} على الشحن',
   'Yüklenen para': 'المال المشحون',
 };
 

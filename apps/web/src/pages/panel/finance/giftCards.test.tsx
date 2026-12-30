@@ -50,6 +50,30 @@ describe('hediye kartları', () => {
     expect(screen.getByLabelText('Bakiye her gün yenilensin')).toBeDisabled();
   });
 
+  it('yükleme bonusu yüzde olarak yazılır, kartta görünür; sınır dışı oran kaydedilmez, günlük grupta alan yoktur', async () => {
+    let sent: unknown;
+    open({
+      'GET /finance/gift-cards/groups': { items: [group({ loadBonusBp: 1250 })], balance: 75000, canManage: true, smsEnabled: true, acceptsLoadBonus: true },
+      'PATCH /finance/gift-cards/groups/g1': (r: FakeRequest) => { sent = r.body; return { id: 'g1' }; },
+    });
+    expect(await screen.findByText(/Yüklemeye %12,5 bonus/, undefined, { timeout: 5000 })).toBeInTheDocument();
+    await click('Düzenle');
+    const field = screen.getByLabelText('Yükleme bonusu (%)');
+    expect(field).toHaveValue('12,5');
+    await userEvent.clear(field);
+    await userEvent.type(field, '120');
+    expect(screen.getByText('Yükleme bonusu 0 ile 100 arasında olmalı.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    await userEvent.clear(field);
+    await userEvent.type(field, '7,5');
+    await userEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(sent).toMatchObject({ loadBonusBp: 750 }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await click('Kart grubu ekle');
+    await userEvent.click(screen.getByLabelText('Bakiye her gün yenilensin'));
+    expect(screen.queryByLabelText('Yükleme bonusu (%)')).toBeNull();
+  });
+
   it('kart üretir; yanıt kaybolursa aynı kimlikle yeniden dener', async () => {
     const sent: { requestId: string; count: number; amount?: number }[] = [];
     open({ 'POST /finance/gift-cards/cards/generate': (r: FakeRequest) => { sent.push(r.body as never); return sent.length === 1 ? reply(503, { message: 'Geçici hata' }) : { batchId: 'b1', count: 50, amount: 500000 }; } });
