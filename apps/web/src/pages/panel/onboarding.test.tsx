@@ -203,6 +203,34 @@ describe('kurulum sihirbazı', () => {
     expect(api.find('POST', '/onboarding/dismiss')).toHaveLength(1);
   });
 
+  it('şirket türü ve iletişim bilgileri kurulumda girilir; eski sunucuda sorulmaz, gönderilmez', async () => {
+    const first = state();
+    const withContact = { ...first, business: { ...first.business!, companyType: null, address: null, city: null, district: null, phone: null, contactEmail: null } };
+    const routes = { ...signedInRoutes(ownerAccess()), 'GET /roles': roles, 'PUT /onboarding/business': state(['BUSINESS']) };
+    const { api, unmount } = renderApp('/panel', { ...signedIn, routes: { ...routes, 'GET /onboarding': withContact } });
+    const dialog = await screen.findByRole('dialog', { name: 'Kurulum' });
+    await userEvent.click(await within(dialog).findByRole('combobox', { name: 'Şirket türü' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Limited şirket' }));
+    await userEvent.type(within(dialog).getByLabelText('Telefon'), '0216 555');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet ve devam et' }));
+    expect(await within(dialog).findByText('Telefonu alan koduyla yazın (en az 10 rakam).')).toBeInTheDocument();
+    expect(api.find('PUT', '/onboarding/business')).toHaveLength(0);
+    await userEvent.type(within(dialog).getByLabelText('Telefon'), ' 00 11');
+    await userEvent.type(within(dialog).getByLabelText('İl'), 'İstanbul');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet ve devam et' }));
+    await waitFor(() => expect(api.find('PUT', '/onboarding/business')).toHaveLength(1));
+    expect(api.find('PUT', '/onboarding/business')[0].body).toMatchObject({ companyType: 'LIMITED', phone: '0216 555 00 11', city: 'İstanbul', contactEmail: '' });
+    unmount();
+
+    const old = renderApp('/panel', { ...signedIn, routes: { ...routes, 'GET /onboarding': first } });
+    const oldDialog = await screen.findByRole('dialog', { name: 'Kurulum' });
+    await within(oldDialog).findByLabelText('Vergi dairesi');
+    expect(within(oldDialog).queryByLabelText('Telefon')).not.toBeInTheDocument();
+    await userEvent.click(within(oldDialog).getByRole('button', { name: 'Kaydet ve devam et' }));
+    await waitFor(() => expect(old.api.find('PUT', '/onboarding/business')).toHaveLength(1));
+    expect(old.api.find('PUT', '/onboarding/business')[0].body).not.toHaveProperty('phone');
+  });
+
   it('hesap sahibi olmayan yöneticiye kurulum sorulmaz', async () => {
     const access = ownerAccess();
     access.role.isOwner = false;

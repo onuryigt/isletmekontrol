@@ -264,6 +264,7 @@ export class PosFloorAdminService {
       return { view: this.areaView(row, await this.openCounts(tx, row.tables.map((t) => t.id))), branchId: a.branchId };
     });
     this.events.publish(res.branchId, { type: 'floor' });
+    if (dto.revenueCenterId !== undefined) this.events.publish(res.branchId, { type: 'menu' });
     return res.view;
   }
 

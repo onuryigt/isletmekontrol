@@ -166,10 +166,20 @@ export class StaffDeviationQueryDto extends SaleAlertsSummaryQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100_000) offset?: number;
 }
 
+export class OddReceiptsQueryDto extends SaleAlertsSummaryQueryDto {
+  /** En az puan (varsayılan 35). */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) minScore?: number;
+  @IsOptional() @IsIn(SALE_REVIEW_FILTERS) review?: SaleReviewFilter;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100_000) offset?: number;
+}
+
 export class ReviewSaleDto {
   /** OK: sorun yok; ISSUE: sorunlu (not zorunlu). */
   @IsIn(['OK', 'ISSUE']) status!: 'OK' | 'ISSUE';
   @IsOptional() @IsString() @MaxLength(500) note?: string;
+  /** Sıra dışılık puanı listesinden inceleniyor: fiş şubenin şüpheli işlem kurallarına girmese de not yazılır. */
+  @IsOptional() @IsBoolean() odd?: boolean;
 }
 
 // ---- Kasa bağlantısı (push) ----
@@ -491,7 +501,7 @@ export class DepthQueryDto extends SalesQueryDto {
   @IsOptional() @IsIn(['treat', 'discounted', 'bundle', 'waste', 'plain']) line?: 'treat' | 'discounted' | 'bundle' | 'waste' | 'plain';
   @IsOptional() @IsString() @MaxLength(30) groupBy?: string;
   @IsOptional() @IsIn(['hour', 'weekday', 'day', 'week', 'month', 'year']) bucket?: 'hour' | 'weekday' | 'day' | 'week' | 'month' | 'year';
-  @IsOptional() @IsIn(['total', 'branch', 'channel', 'staff', 'section', 'revenueCenter', 'payment', 'category', 'product']) dim?: 'total' | 'branch' | 'channel' | 'staff' | 'section' | 'revenueCenter' | 'payment' | 'category' | 'product';
+  @IsOptional() @IsIn(['total', 'branch', 'channel', 'staff', 'section', 'revenueCenter', 'revenueCenterGroup', 'payment', 'category', 'product']) dim?: 'total' | 'branch' | 'channel' | 'staff' | 'section' | 'revenueCenter' | 'revenueCenterGroup' | 'payment' | 'category' | 'product';
   @IsOptional() @IsIn(['revenue', 'quantity', 'receipts']) measure?: 'revenue' | 'quantity' | 'receipts';
   /** Asgari satış adedi (satış sayıları). */
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(1_000_000) minQty?: number;

@@ -131,6 +131,7 @@ export function LineActionsDialog({
   ops,
   draft,
   allowRemoveOffline,
+  labelPrint,
   canMove,
   blocked,
   onPick,
@@ -141,6 +142,7 @@ export function LineActionsDialog({
   /** Gönderilmemiş (taslak) kalem: iptal sebepsiz "çıkar"dır. */
   draft: boolean;
   allowRemoveOffline?: boolean;
+  labelPrint?: ReactNode;
   /** Masalı satış açık: ürün başka masaya taşınabilir. */
   canMove: boolean;
   /** İşlem yapılamıyorsa sebebi (bağlantı yok, salt okunur). */
@@ -183,6 +185,7 @@ export function LineActionsDialog({
           </Alert>
         )}
         <ActionGrid label={`${line.name} işlemleri`} items={visibleItems(items, ops)} onPick={onPick} />
+        {labelPrint}
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 2 }}>
           <Button onClick={onClose} sx={{ minHeight: 48 }} aria-keyshortcuts="Escape">
             Kapat <Kbd sx={{ ml: 1 }}>Esc</Kbd>

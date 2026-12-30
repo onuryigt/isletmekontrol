@@ -156,26 +156,36 @@ export class PosPrintersService {
   terminals(access: Access, branchId: string) {
     return this.db.run(access, async tx => {
       await this.branch(tx, access, branchId);
-      return tx.posTerminal.findMany({
+      const rows = await tx.posTerminal.findMany({
         where: { accountId: access.accountId, branchId, revokedAt: null },
         orderBy: { name: 'asc' },
-        select: { id: true, name: true, bridgeTerminalId: true, printBridgeId: true, billPrinterId: true, paymentDrawerEnabled: true },
+        select: {
+          id: true, name: true, bridgeTerminalId: true, printBridgeId: true, billPrinterId: true, paymentDrawerEnabled: true, labelPrinterId: true, kitchenScreenId: true,
+          profile: { select: { role: true, archivedAt: true } },
+        },
       });
+      return rows.map(({ profile, ...t }) => ({ ...t, kitchen: profile?.role === 'KDS' && !profile.archivedAt }));
     });
   }
 
   async saveTerminal(access: Access, id: string, dto: TerminalPrintDto) {
-    const { branchId, billPrinterId, printBridgeId, paymentDrawerEnabled } = dto;
+    const { branchId, billPrinterId, printBridgeId, paymentDrawerEnabled, labelPrinterId, kitchenScreenId } = dto;
     await this.db.run(access, async tx => {
       await this.branch(tx, access, branchId);
       const scope = { accountId: access.accountId, branchId };
       if (billPrinterId && !await tx.posPrinter.count({
         where: { ...scope, id: billPrinterId, kind: 'PRINTER', deviceType: { not: 'LABEL' }, archivedAt: null },
       })) throw bad(tmsg('Bu şubedeki etkin bir fiş yazıcısını seçin.'));
+      if (labelPrinterId && !await tx.posPrinter.count({ where: { ...scope, id: labelPrinterId, kind: 'PRINTER', deviceType: 'LABEL', archivedAt: null } })) {
+        throw bad(tmsg('Etkin bir etiket yazıcısı seçin.'));
+      }
+      if (kitchenScreenId && !await tx.posPrinter.count({ where: { ...scope, id: kitchenScreenId, kind: 'KDS', archivedAt: null } })) {
+        throw bad(tmsg('Bu şubedeki etkin bir mutfak ekranını seçin.'));
+      }
       if (printBridgeId && (printBridgeId === id || !await tx.posTerminal.count({ where: { ...scope, id: printBridgeId, revokedAt: null } }))) {
         throw bad(tmsg('Yazdırma köprüsü bu şubede olmalı.'), 'POS_BRIDGE_INVALID');
       }
-      const data = { billPrinterId, printBridgeId, paymentDrawerEnabled };
+      const data = { billPrinterId, printBridgeId, paymentDrawerEnabled, labelPrinterId, kitchenScreenId };
       const result = await tx.posTerminal.updateMany({ where: { ...scope, id, revokedAt: null }, data });
       if (!result.count) throw new NotFoundException('Terminal bulunamadı.');
       await audit(tx, access, { action: 'pos.settings_updated', entityType: 'PosTerminal', entityId: id, meta: { section: 'printing', ...data } });

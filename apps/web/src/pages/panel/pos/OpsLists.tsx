@@ -104,6 +104,8 @@ export function DiscountsTab({ data }: { data: OpsAdmin }) {
   const limits = (d: OpsDiscount) => {
     const parts: string[] = [];
     if (d.noteRequired) parts.push(translate('Açıklama zorunlu'));
+    if (d.staffRequired) parts.push(translate('Çalışan seçimi zorunlu'));
+    if (d.referenceRequired) parts.push(translate('Referans numarası zorunlu'));
     if (d.roleIds?.length) parts.push(translate('Yalnız {roller}', { roller: d.roleIds.map((id) => roleName.get(id) ?? translate('silinmiş rol')).join(', ') }));
     if (d.branchIds?.length) parts.push(translate('Yalnız {subeler}', { subeler: d.branchIds.map((id) => branchName.get(id) ?? translate('kapalı şube')).join(', ') }));
     return parts.length ? parts.join(' · ') : '—';
@@ -273,6 +275,9 @@ function DiscountDialog({ data, discount, onClose }: { data: OpsAdmin; discount:
   const [scope, setScope] = useState<DiscountScope>(discount?.scope ?? 'ANY');
   const [maxText, setMaxText] = useState(discount?.maxAmount ? kurusInput(discount.maxAmount) : '');
   const [noteRequired, setNoteRequired] = useState(discount?.noteRequired ?? false);
+  const personal = data.discounts.every((d) => d.staffRequired !== undefined);
+  const [staffRequired, setStaffRequired] = useState(discount?.staffRequired ?? false);
+  const [referenceRequired, setReferenceRequired] = useState(discount?.referenceRequired ?? false);
   const [roleIds, setRoleIds] = useState<string[]>(discount?.roleIds ?? []);
   const [active, setActive] = useState(discount?.active !== false);
   // Eski sunucu bu alanları tanımaz: kayıtta yoksa gösterilmez ve gönderilmez.
@@ -317,6 +322,7 @@ function DiscountDialog({ data, discount, onClose }: { data: OpsAdmin; discount:
     const body: Record<string, unknown> = { name: name.trim(), type, value: amount, scope, maxAmount, noteRequired, roleIds, active };
     const nameI18n = scoped ? i18nPayload(names, discount?.nameI18n ?? {}) : null;
     if (scoped) Object.assign(body, { branchIds, categoryRates, ...(nameI18n ? { nameI18n } : {}) });
+    if (personal) Object.assign(body, { staffRequired, referenceRequired });
     if (discount) {
       // Yalnız değişen alanlar.
       if (body.name === discount.name) delete body.name;
@@ -327,6 +333,8 @@ function DiscountDialog({ data, discount, onClose }: { data: OpsAdmin; discount:
       if (scope === discount.scope) delete body.scope;
       if (maxAmount === (discount.maxAmount ?? null)) delete body.maxAmount;
       if (noteRequired === (discount.noteRequired ?? false)) delete body.noteRequired;
+      if (staffRequired === (discount.staffRequired ?? false)) delete body.staffRequired;
+      if (referenceRequired === (discount.referenceRequired ?? false)) delete body.referenceRequired;
       if (sameIds(roleIds, discount.roleIds ?? [])) delete body.roleIds;
       if (active === (discount.active !== false)) delete body.active;
       if (sameIds(branchIds, discount.branchIds ?? [])) delete body.branchIds;
@@ -422,6 +430,15 @@ function DiscountDialog({ data, discount, onClose }: { data: OpsAdmin; discount:
             )}
             {scoped && <DiscountNameFields value={names} onChange={setNames} />}
             <FormControlLabel control={<Switch checked={noteRequired} onChange={(e) => setNoteRequired(e.target.checked)} />} label={translate('Açıklama zorunlu')} />
+            {personal && (
+              <>
+                <FormControlLabel control={<Switch checked={staffRequired} onChange={(e) => setStaffRequired(e.target.checked)} />} label={translate('Çalışan seçimi zorunlu')} />
+                <FormControlLabel control={<Switch checked={referenceRequired} onChange={(e) => setReferenceRequired(e.target.checked)} />} label={translate('Referans numarası zorunlu')} />
+                <Typography variant="body2" color="text.secondary">
+                  {translate('Kasiyer indirimin hangi çalışan için yapıldığını seçer, referans numarasını yazar. İkisi de işlem kaydında görünür.')}
+                </Typography>
+              </>
+            )}
             <FormControlLabel control={<Switch checked={active} onChange={(e) => setActive(e.target.checked)} />} label={translate('Aktif (satış ekranında görünür)')} />
             {tried && problem && (
               <Alert severity="error" role="alert">

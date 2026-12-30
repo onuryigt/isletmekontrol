@@ -71,6 +71,37 @@ Yanıt: `{ "branchId", "custom": true, "rules", "notifyMemberIds" }`. `notifyMem
 - Şubede iki para birimi varsa `DISCOUNT` ölçüsünün `ownRate`, `branchRate` ve `score` alanları `null` olur.
 - Sonuç suçlama değildir. Satırdan, o kişinin fişlerine (`/panel/fisler?sekme=supheli&sube=...&personel=...`) gidilir. Metinler kişinin dilinde gelir.
 
+## 3b. Sıra dışılık puanı
+
+`GET /sales-alerts/oddities?from=2027-03-01&to=2027-03-31&branchId=uuid&minScore=35&review=PENDING&limit=50&offset=0` (`SALES_VIEW`). Sunucu bunu tanıyorsa `GET /sales-alerts/settings` yanıtında `oddity: true` vardır. Kapanan, iptal edilen ve iade edilen her fiş puanlanır; `minScore` (1-100, varsayılan 35) altındakiler dönmez.
+
+```json
+{ "history": { "from": "2026-12-01", "to": "2027-02-28", "days": 90, "needed": 100 }, "minScore": 35, "scored": 240, "total": 1,
+  "branches": [ { "branchId": "uuid", "branchName": "Merkez", "receipts": 40, "compared": false } ],
+  "rows": [ { "id": "uuid", "receiptNo": "12", "score": 40, "review": null,
+    "reasons": [ { "code": "REOPEN", "points": 25, "text": "Ödendikten sonra 1 kez yeniden açılmış." }, { "code": "VOIDS", "points": 15, "text": "Adisyondan 3 kalem silinmiş." } ] } ] }
+```
+
+| Kod | Puan | Ne zaman |
+|---|---|---|
+| `LATE_CANCEL` | 50 | Kapandıktan sonra iptal |
+| `CANCEL`, `RETURN` | 35 | İptal, iade |
+| `REOPEN` | 25 | Ödendikten sonra yeniden açılmış |
+| `DISCOUNT` | 25 | İndirim en az %10 ve şubede fişlerin %95'inin en az 2 katı |
+| `PAYMENT_VOID` | 20 | Alınan ödeme silinmiş |
+| `TREAT` | 20 | Fişin en az yarısı ikram |
+| `VOIDS` | 15 | En az 3 kalem silme (geri alınan ve kaydedilmeden çıkarılan sayılmaz) |
+| `HOUR` | 15 | Şubenin fişlerinin %0,2'sinden azının kesildiği saat (geçmişte en az 500 fiş) |
+| `TOTAL` | 10 | Tutar, şubede fişlerin %99'unun 1,5 katından çok (tek para biriminde) |
+| `LONG_OPEN` | 10 | En az 6 saat açık |
+
+- Puan, nedenlerin toplamıdır, en çok 100. Yalnız sayılabilir işaretler vardır, tahmin yoktur.
+- `compared: false` olan şubede (önceki 90 günde 100 fişten az) `DISCOUNT`, `TOTAL` ve `HOUR` çalışmaz; ekran bunu söyler.
+- `REOPEN`, `PAYMENT_VOID` ve `VOIDS` yalnız bizim kasanın adisyonunda bilinir; başka kasadan gelen fişte olmaz.
+- Zayi puana girmez: nedeni, sınırı ve raporu ayrıdır.
+- Bu listeden yapılan inceleme `PUT /sales-alerts/:id/review` gövdesinde `odd: true` taşır; fiş şubenin kurallarına girmese de kaydedilir.
+- Ekran: `/panel/fisler?sekme=supheli&gorunum=puan`.
+
 ## 4. Hata kodları
 
 | Durum | Ne zaman |

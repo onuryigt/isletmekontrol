@@ -149,7 +149,7 @@ describe('dış asistan izinleri', () => {
     const log = within(await screen.findByRole('region', { name: 'Son yazma işlemleri' }));
     expect(log.getByText('UN TİP 550')).toBeVisible();
     expect(log.getByText('Bütün tedarikçiler')).toBeVisible();
-    expect(log.getByText('Yazıldığı yer: Yılmaz Kafe · Kadıköy')).toBeVisible();
+    expect(log.getByText('Yer: Yılmaz Kafe · Kadıköy')).toBeVisible();
     await userEvent.click(log.getByRole('combobox', { name: 'İşlem türü' }));
     await userEvent.click(await screen.findByRole('option', { name: 'Fatura satırı eşlemesi' }));
     await userEvent.click(log.getByRole('combobox', { name: 'Karar veren' }));

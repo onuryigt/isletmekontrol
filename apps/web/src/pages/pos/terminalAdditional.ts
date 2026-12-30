@@ -2,6 +2,10 @@
 export const additionalLocales = ['de', 'fr', 'ar', 'es'] as const;
 export type AdditionalLocale = typeof additionalLocales[number];
 const messages: Record<string, readonly [string, string, string, string]> = {
+  "Print labels": ["Etiketten drucken", "Imprimer les étiquettes", "طباعة الملصقات", "Imprimir etiquetas"],
+  "Labels use the current branch price.": ["Etiketten zeigen den aktuellen Filialpreis.", "Les étiquettes indiquent le prix actuel du point de vente.", "تظهر على الملصقات أسعار الفرع الحالية.", "Las etiquetas muestran el precio actual de la sucursal."],
+  "Item no longer on menu.": ["Artikel nicht mehr auf der Karte.", "Article retiré du menu.", "لم يعد المنتج في القائمة.", "El producto ya no está en el menú."],
+  "Select a label printer in Printers.": ["Unter Drucker einen Etikettendrucker auswählen.", "Choisissez une imprimante à étiquettes dans Imprimantes.", "اختر طابعة ملصقات ضمن الطابعات.", "Selecciona una impresora de etiquetas en Impresoras."],
   "Check the ticket and connection before moving.": ["Vor dem Tischwechsel Bestellung und Verbindung prüfen.", "Vérifiez la commande et la connexion avant le transfert.", "تحقق من الطلب والاتصال قبل نقل الطاولة.", "Comprueba la cuenta y la conexión antes del traslado."],
   "Moved": ["Verschoben", "Transférée", "تم النقل", "Trasladada"],
   "Confirming the table change. Orders and payments are paused for this ticket.": ["Tischwechsel wird bestätigt. Bestellung und Zahlung sind für diesen Bon vorübergehend gesperrt.", "Changement de table en cours de confirmation. Commandes et paiements suspendus pour cette note.", "جارٍ تأكيد تغيير الطاولة. تم تعليق الطلبات والمدفوعات لهذه الفاتورة مؤقتًا.", "Confirmando el cambio de mesa. Los pedidos y pagos de esta cuenta están en pausa."],
@@ -1157,6 +1161,7 @@ const messages: Record<string, readonly [string, string, string, string]> = {
   "Update ready. Reloading in 5 seconds.": ["Aktualisierung bereit. Neuladen in 5 Sekunden.", "Mise à jour prête. Rechargement dans 5 secondes.", "التحديث جاهز. إعادة التحميل خلال 5 ثوانٍ.", "Actualización lista. Se recargará en 5 segundos."],
   "Already confirmed orders keep their preparation time.": ["Bereits bestätigte Bestellungen behalten ihre Zubereitungszeit.", "Les commandes déjà confirmées conservent leur temps de préparation.", "تظل مدة تحضير الطلبات المؤكدة مسبقًا كما هي.", "Los pedidos ya confirmados mantienen su tiempo de preparación."],
   "No recent ticket found.": ["Keine aktuelle Rechnung gefunden.", "Aucune addition récente trouvée.", "لم يُعثر على فاتورة حديثة.", "No se encontró ninguna cuenta reciente."],
+  "Not sold in this section": ["In diesem Bereich nicht erhältlich", "Non vendu dans cette zone", "لا يُباع في هذا القسم", "No se vende en esta zona"],
   "Job queued.": ["Auftrag eingereiht.", "Tâche mise en file d’attente.", "أُضيفت المهمة إلى قائمة الانتظار.", "Trabajo en cola."],
   "Review previous prices": ["Vorige Preise prüfen", "Vérifier les prix précédents", "مراجعة الأسعار السابقة", "Revisar precios anteriores"],
   "Prices may be outdated": ["Preise möglicherweise veraltet", "Prix potentiellement obsolètes", "قد تكون الأسعار قديمة", "Los precios podrían estar desactualizados"],

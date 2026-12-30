@@ -1417,6 +1417,7 @@ export function usePayments(d: PaymentDeps) {
         open={screen}
         confirmedItem={confirmedItem}
         startSplit={startSplit}
+        queued={queued}
         ticket={t}
         lineImage={d.lineImage}
         methods={states}

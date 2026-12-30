@@ -88,3 +88,33 @@ it('kişi kartında rol ve birim düzenleme yalnız kaydedebilecek olana açıl�
   expect(screen.queryByRole('button', { name: 'Rol ve birimleri düzenle' })).toBeNull();
   expect(screen.getByRole('button', { name: 'İşten ayrılışı kaydet' })).toBeInTheDocument();
 });
+
+const adding = async (extra: object) => {
+  const { api } = renderApp('/panel/kisiler', { ...signedIn, routes: {
+    ...signedInRoutes({ ...ownerAccess(), permissions: { ...ownerAccess().permissions, POS_MANAGE: 'ACCOUNT' }, modules: { POS: true } }), 'GET /members': [], 'GET /members/till/options': { roles: [role(STAFF_ROLE, 'Personel')], branches: [shop(BRANCH_ID, 'Merkez')], ...extra },
+    'POST /members/till': ({ body }: FakeRequest) => reply(201, { member: { ...till([unit(BRANCH_ID)]), id: (body as { id: string }).id }, pin: '135790', replayed: false }),
+  } });
+  await userEvent.click(await screen.findByRole('button', { name: 'Kasa personeli ekle' }));
+  const d = within(await screen.findByRole('dialog', { name: 'Kasa personeli ekle' }));
+  await userEvent.type(d.getByRole('textbox', { name: /^Ad soyad/ }), 'Ali Demir');
+  return { d, body: () => api.find('POST', '/members/till').map((c) => c.body) };
+};
+
+it('kasa personeli telefon ve kurye bilgisiyle eklenir; geçersiz telefon gönderilmez', async () => {
+  const { d, body } = await adding({ accepts: ['phone', 'courier'] });
+  const phone = d.getByRole('textbox', { name: 'Cep telefonu' });
+  await userEvent.type(phone, '12');
+  expect(d.getByText('Telefon numarası geçersiz.')).toBeVisible();
+  expect(d.getByRole('button', { name: 'Personeli ekle' })).toBeDisabled();
+  await userEvent.clear(phone);
+  await userEvent.type(phone, '0532 111 22 33');
+  await userEvent.click(d.getByRole('switch', { name: 'Kurye olarak da çalışır' }));
+  await userEvent.click(d.getByRole('button', { name: 'Personeli ekle' }));
+  await waitFor(() => expect(body()).toEqual([expect.objectContaining({ fullName: 'Ali Demir', phone: '0532 111 22 33', courier: true })]));
+});
+
+it('eski sunucuda telefon ve kurye alanları görünmez', async () => {
+  const { d } = await adding({});
+  expect(d.queryByRole('textbox', { name: 'Cep telefonu' })).toBeNull();
+  expect(d.queryByRole('switch', { name: 'Kurye olarak da çalışır' })).toBeNull();
+});

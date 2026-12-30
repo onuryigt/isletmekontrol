@@ -27,7 +27,7 @@ describe('pano dağılım yardımcıları', () => {
     ];
     const out = topShares(rows, 5);
     expect(out.map((r) => r.label)).toEqual(['Kart', 'Yemek kartı', 'Nakit', 'Online', 'Diğer']);
-    expect(out[4]).toEqual({ label: 'Diğer', amount: 70, share: 7, receipts: 2 });
+    expect(out[4]).toEqual({ rest: true, label: 'Diğer', amount: 70, share: 7, receipts: 2 });
     expect(topShares(rows.slice(0, 2))).toHaveLength(2);
   });
 

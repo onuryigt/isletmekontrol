@@ -23,6 +23,7 @@ import { onCommit } from '../../db/request-context';
 import { PosAuthService, type StaffCtx, type TerminalCtx } from '../pos-auth.service';
 import { assertTicketsVisible } from '../ticket-visibility';
 import { PosPrintQueueService } from '../printing/print-queue.service';
+import { homeScreen } from '../printing/terminal-print';
 import { DEFAULT_PRINT_SETTINGS } from '../printing/print-settings';
 import { PosReceiptsService } from '../printing/receipts.service';
 import { terminalSettings } from '../profiles.service';
@@ -295,6 +296,7 @@ export class PosKdsService {
           where: { branchId: ctx.branchId, archivedAt: null, kind: 'KDS' },
           select: { id: true, name: true, stationId: true }, orderBy: { sortOrder: 'asc' },
         }),
+        homeScreen: await homeScreen(tx, ctx),
         bell: settings.orderBell,
         cardFields: { waiter: settings.kdsShowWaiter, channel: settings.kdsShowChannel, station: settings.kdsShowStation },
         counters,

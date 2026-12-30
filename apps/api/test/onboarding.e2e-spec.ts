@@ -74,6 +74,19 @@ describe('kurulum sihirbazı', () => {
     expect(biz.body).toMatchObject({ name: 'Kurulum Kafe & Fırın', legalName: 'Kurulum Gıda Ltd. Şti.' });
   });
 
+  it('kurulumda şirket türü ve iletişim bilgileri kaydedilir; gönderilmeyen alan korunur, boş gönderilen silinir', async () => {
+    const C = await signup(app, 'İletişim Kafe');
+    const put = (dto: object, status = 200) => api(C).put('/onboarding/business').send({ name: 'İletişim Kafe', ...dto }).expect(status);
+    expect((await api(C).get('/onboarding').expect(200)).body.business).toMatchObject({ companyType: null, phone: null, contactEmail: null, address: null });
+    await put({ phone: '12' }, 400);
+    await put({ contactEmail: 'adres-degil' }, 400);
+    await put({ companyType: 'BILINMEYEN' }, 400);
+    const info = { companyType: 'LIMITED', phone: '0216 555 00 11', contactEmail: 'bilgi@ornek.test', address: 'Moda Cad. 1', city: 'İstanbul', district: 'Kadıköy' };
+    expect((await put(info)).body.business).toMatchObject(info);
+    expect((await put({})).body.business).toMatchObject(info);
+    expect((await put({ phone: '', city: '' })).body.business).toMatchObject({ ...info, phone: null, city: null });
+  });
+
   it('kurulumda para birimi değişince önceki birime göre girilmiş kurlar kapanır', async () => {
     const C = await signup(app, 'Birim Kafe', undefined, { branchName: null });
     const rates = async () => (await api(C).get('/pos-admin/currency-rates').query({ businessId: C.businessId }).expect(200)).body;

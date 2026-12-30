@@ -12,7 +12,7 @@ const trimOrNull = ({ value }: { value: unknown }) => (typeof value === 'string'
 export const COMPANY_TYPES = ['SOLE', 'LIMITED', 'JOINT_STOCK', 'ORDINARY_PARTNERSHIP', 'COOPERATIVE'] as const;
 
 /** İşletme iletişim ve adres bilgileri (54. aşama). Boş gönderilen alan temizlenir. */
-class BusinessContactFields {
+export class BusinessContactFields {
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsIn(COMPANY_TYPES, { message: 'Şirket türü geçersiz.' }) companyType?: string | null;
   @IsOptional() @Transform(trimOrNull) @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(300) address?: string | null;
   @IsOptional() @Transform(trimOrNull) @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(60) city?: string | null;

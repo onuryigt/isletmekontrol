@@ -54,11 +54,16 @@ export function reportHref(slug: string, r: BreakdownRange, extra: Record<string
 }
 
 export interface ShareItem {
+  /** Kalanların toplamı; adı seçili dilde yazıldığı için ada bakılmaz. */
+  rest?: true;
   label: string;
   amount: number;
   share: number;
   receipts: number;
 }
+
+/** Kıyas eşlemesinin anahtarı. Raporun kendi "Diğer" satırı ile kalanların toplamı ayrı durur. */
+export const shareKey = (it: ShareItem) => (it.rest ? '\u0000kalan' : it.label);
 
 /** Rapor satırlarını paya göre sıralı ilk N kaleme indirger; kalanı "Diğer" olur. */
 export function topShares(rows: ReportRow[], limit = 5): ShareItem[] {
@@ -71,6 +76,7 @@ export function topShares(rows: ReportRow[], limit = 5): ShareItem[] {
   return [
     ...items.slice(0, limit - 1),
     {
+      rest: true,
       label: t('Diğer'),
       amount: rest.reduce((a, r) => a + r.amount, 0),
       share: Math.round(rest.reduce((a, r) => a + r.share, 0) * 10) / 10,
@@ -93,14 +99,14 @@ export function shareChanges(items: ShareItem[], previousRows: ReportRow[], comp
   }
   const prevTotal = [...prev.values()].reduce((a, v) => a + Math.max(0, v), 0);
   const curTotal = items.reduce((a, r) => a + Math.max(0, r.amount), 0);
-  const named = new Set(items.map((r) => r.label));
+  const named = new Set(items.filter((r) => !r.rest).map((r) => r.label));
   const out = new Map<string, ShareChange>();
   for (const it of items) {
     const before =
-      it.label === 'Diğer' && !prev.has('Diğer') ? [...prev.entries()].filter(([k]) => !named.has(k)).reduce((a, [, v]) => a + v, 0) : (prev.get(it.label) ?? 0);
+      it.rest ? [...prev.entries()].filter(([k]) => !named.has(k)).reduce((a, [, v]) => a + v, 0) : (prev.get(it.label) ?? 0);
     const curShare = curTotal > 0 ? (Math.max(0, it.amount) / curTotal) * 100 : 0;
     const prevShare = prevTotal > 0 ? (Math.max(0, before) / prevTotal) * 100 : 0;
-    out.set(it.label, {
+    out.set(shareKey(it), {
       previousAmount: before,
       sharePoints: Math.round((curShare - prevShare) * 10) / 10,
       amountPct: complete && before > 0 ? Math.round(((it.amount - before) / before) * 1000) / 10 : null,
@@ -113,7 +119,7 @@ export function shareChanges(items: ShareItem[], previousRows: ReportRow[], comp
 /** "+4,2 puan" / "−1 puan" / "aynı". */
 export function pointsText(v: number): string {
   if (v === 0) return t('aynı');
-  return `${v > 0 ? '+' : '−'}${Math.abs(v).toLocaleString(currentLocale(), { maximumFractionDigits: 1 })} puan`;
+  return t('{fark} puan', { fark: `${v > 0 ? '+' : '−'}${Math.abs(v).toLocaleString(currentLocale(), { maximumFractionDigits: 1 })}` });
 }
 
 const pctText = (v: number) => `%${v.toLocaleString(currentLocale(), { maximumFractionDigits: 1 })}`;
@@ -152,17 +158,17 @@ export function ShareBar({ items, label, changes, currency }: { currency?: strin
   return (
     <Box>
       <Box role="img" aria-label={`${label}: ${items.map((r) => `${r.label} ${pctText(r.share)}`).join(', ')}`} sx={{ display: 'flex', height: 10, borderRadius: 5, overflow: 'hidden', gap: '2px', mb: 1.5 }}>
-        {total > 0 && items.map((r, i) => <Box key={r.label} sx={{ width: `${(Math.max(0, r.amount) / total) * 100}%`, bgcolor: palette[i % palette.length] }} />)}
+        {total > 0 && items.map((r, i) => <Box key={shareKey(r)} sx={{ width: `${(Math.max(0, r.amount) / total) * 100}%`, bgcolor: palette[i % palette.length] }} />)}
       </Box>
       <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
         {items.map((r, i) => (
-          <Stack component="li" key={r.label} direction="row" alignItems="center" spacing={1} sx={{ py: 0.4, fontSize: 14 }}>
+          <Stack component="li" key={shareKey(r)} direction="row" alignItems="center" spacing={1} sx={{ py: 0.4, fontSize: 14 }}>
             <Box aria-hidden sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: palette[i % palette.length], flex: 'none' }} />
             <Box sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.label}</Box>
             <Box component="span" sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
               {pctText(r.share)}
             </Box>
-            {changes?.has(r.label) && <ChangeText currency={currency} c={changes.get(r.label)!} />}
+            {changes?.has(shareKey(r)) && <ChangeText currency={currency} c={changes.get(shareKey(r))!} />}
             <Box component="span" sx={{ fontVariantNumeric: 'tabular-nums', minWidth: 88, textAlign: 'right' }}>
               {fmtMoneyWhole(r.amount, currency)}
             </Box>
@@ -176,7 +182,7 @@ export function ShareBar({ items, label, changes, currency }: { currency?: strin
 /** Kalemin yanındaki kıyas: pay farkı (puan) ve tamamlanmış dönemde tutar değişimi; renk yalnız yön için. */
 function ChangeText({ c, currency }: { c: ShareChange; currency?: string | null }) {
   const ds = useDs();
-  const text = c.isNew ? 'yeni' : c.amountPct !== null ? `${fmtChange(c.amountPct)} · ${pointsText(c.sharePoints)}` : pointsText(c.sharePoints);
+  const text = c.isNew ? t('yeni') : c.amountPct !== null ? `${fmtChange(c.amountPct)} · ${pointsText(c.sharePoints)}` : pointsText(c.sharePoints);
   const dir = c.isNew ? 1 : c.amountPct ?? c.sharePoints;
   const color = dir === 0 ? ds.ink3 : dir > 0 ? ds.good : ds.crit;
   return (

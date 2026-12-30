@@ -58,6 +58,23 @@ describe('şubenin denetime yanıtı', () => {
     expect(api.find('PUT', `${PATH}/answers/a-1/response`).map((c) => (c.body as { expected: string }).expected)).toEqual(['2026-12-11T10:00:00.000Z', '2026-12-11T11:00:00.000Z']);
   });
 
+  it('kaydın yanıtı kaybolduysa yeniden denemede not kaydedilmiş sayılır', async () => {
+    const user = userEvent.setup();
+    const { set } = open({ canRespond: true }, {
+      [NOTE]: () => {
+        set({ answers: withFirst({ response: response('Benim') }) });
+        return reply(409, { statusCode: 409, code: 'RESPONSE_CHANGED', message: 'Bu not bu arada değişti. Yeni hâline bakıp yeniden deneyin.' }); // i18n-ignore: test verisi
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: '1. maddeye yanıt ekle' }));
+    const box = screen.getByRole('dialog');
+    await user.type(within(box).getByRole('textbox', { name: 'Şubenin notu' }), 'Benim');
+    await user.click(within(box).getByRole('button', { name: 'Notu kaydet' }));
+    expect(await within(box).findByText('Kaydedildi.')).toBeInTheDocument();
+    expect(within(box).queryByText(/bu arada değişti/)).not.toBeInTheDocument();
+    expect(within(box).getByRole('button', { name: 'Kapat' })).toBeEnabled();
+  });
+
   it('fotoğraf hemen yüklenir ve kaldırılır', async () => {
     const user = userEvent.setup();
     const { api, set } = open({ canRespond: true }, {

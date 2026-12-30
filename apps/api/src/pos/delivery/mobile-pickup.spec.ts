@@ -15,7 +15,7 @@ function setup(mobile = true, status = 'READY', channel = 'TAKEAWAY') {
   };
   const collect = jest.fn().mockResolvedValue(true);
   const finishDelivery = jest.fn();
-  const service = new OrdersService(null!, { finishDelivery } as never, null!, { payment: { collect } } as never);
+  const service = new OrdersService(null!, { finishDelivery, lockForDelivery: jest.fn() } as never, null!, { payment: { collect } } as never);
   const act = (action: 'deliver' | 'approve') => service.act(tx as unknown as Tx, ctx, order.id, { action });
   return { act, collect, finishDelivery, tx };
 }

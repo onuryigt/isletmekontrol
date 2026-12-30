@@ -12,7 +12,9 @@ Gelir merkezi, şube içinde geliri ayrı izlenen satış yeridir: bar, bahçe, 
 - Müşterinin masadan verdiği sipariş bölümün merkezine yazılır. Cihazdan geçmeyen paket siparişi merkezsizdir.
 - Merkez silinmez: kaldırılınca eski satışları adıyla kalır, bölümleri ve cihazları merkezsiz olur. Adı değişince geçmiş raporlarda da yeni adı görünür.
 - Şube kopyalanırken bölümler taşınıyorsa merkezler de bölüm bağlarıyla taşınır; cihazlar taşınmaz.
-- Merkeze özel fiyat, menü ve servis kuralı yoktur.
+- Merkezin fiyatı bölüme bağlı fiyat listesiyle verilir; ayrı servis kuralı yoktur.
+- Merkezde satılmayan kategoriler seçilebilir (`hiddenCategoryIds`): bar yalnız içecek satar. Üst kategori kapanınca altındakiler de kapanır; sonradan açılan kategori satılır. Kasada `ADD_ITEM` 400 `POS_ITEM_CENTER` `{ menuItemId }` döner. Adisyondaki kalem masa değişse de kalır, adedi değişebilir. Menünün (set) içindeki ürüne bakılmaz. Kesintide eklenmiş ürün, müşterinin kendi siparişi ve paket siparişi geri çevrilmez. Göç: `20270301284300_gelir_merkezi_menusu`.
+- Merkezde alınmayan dövizler seçilebilir (`closedCurrencies`, ISO kodu). O merkezin adisyonunda `PAY` `foreign` 409 `POS_CURRENCY_CLOSED` döner, iletide merkezin adı yazar. Sonradan kuru girilen döviz her merkezde alınır. Göç: `20270301284500_gelir_merkezi_dovizi`.
 - Merkeze kişi bağlanabilir. Bağlı kişi kasada yalnız bağlı olduğu merkezlerin salon bölümlerini görür; öteki bölümde masa açamaz, oraya adisyon ya da ürün taşıyamaz (403 `POS_AREA_HIDDEN`). Hiçbir merkeze bağlı olmayan kişide ve bölümü olmayan merkezde kısıt yoktur. Cihaz da bölümlere ayrılmışsa ikisinin ortağı, ortak yoksa kişinin kendi bölümleri geçer. Kural kasanın ekranı içindir, rapor yetkisini değiştirmez; kesinti sırasında açılmış masa sonradan reddedilmez. Göç: `20270301283500_gelir_merkezi_kisileri`.
 
 ## Yönetim (panel, `POS_MANAGE`)
@@ -21,17 +23,22 @@ Gelir merkezi, şube içinde geliri ayrı izlenen satış yeridir: bar, bahçe, 
 | --- | --- |
 | `GET /pos-admin/revenue-centers?branchId=…` | |
 | `POST /pos-admin/revenue-centers` | `{ "branchId", "name" }` |
-| `PATCH /pos-admin/revenue-centers/:id` | `{ "name"?, "sortOrder"?, "memberIds"? }`; `memberIds` bütün listedir, boş dizi herkesi ayırır |
+| `PATCH /pos-admin/revenue-centers/:id` | `{ "name"?, "sortOrder"?, "memberIds"?, "groupName"?, "hiddenCategoryIds"?, "closedCurrencies"? }`; `closedCurrencies` bütün listedir, boş dizi hepsini açar; `hiddenCategoryIds` bütün listedir, boş dizi menünün tamamını açar; `groupName` en çok 40 harf, boş metin ya da `null` gruptan çıkarır; `memberIds` bütün listedir, boş dizi herkesi ayırır |
 | `DELETE /pos-admin/revenue-centers/:id` | |
 | `PATCH /pos/areas/:id` | `{ "revenueCenterId": "…" }`, ayırmak için `null` |
 | `PATCH /pos/terminals/:id` | `{ "revenueCenterId": "…" }`, ayırmak için `null` |
 
-Liste: `{ "limit": 30, "centers": [{ "id", "name", "sortOrder", "areas": [{ "id", "name" }], "terminals": [{ "id", "name" }], "members": [{ "id", "name" }] }], "people": [{ "id", "name" }] }`. `people` şubede çalışan kişilerdir; alan yoksa sunucu eskidir, `memberIds` gönderilmez. Ekleme ve düzeltme aynı satırı döner.
+Liste: `{ "limit": 30, "centers": [{ "id", "name", "sortOrder", "areas": [{ "id", "name" }], "terminals": [{ "id", "name" }], "members": [{ "id", "name" }], "groupName": null, "hiddenCategoryIds": [] }], "categories": [{ "id", "name", "parentId" }], "groups": ["İçecek noktaları"], "people": [{ "id", "name" }] }`. `people` şubede çalışan kişilerdir; alan yoksa sunucu eskidir, `memberIds` gönderilmez. `categories` yoksa `hiddenCategoryIds` gönderilmez. `currencies: ["EUR"]` kuru girilmiş dövizlerdir; yoksa `closedCurrencies` gönderilmez. Ekleme ve düzeltme aynı satırı döner.
 
 `GET /pos/floor-plan` bölümlerinde ve terminal listesinde `revenueCenterId` gelir. Alan hiç yoksa sunucu eskidir; seçici gösterilmez.
 
+Kasa, `GET /pos/menu/terminal` içinde `centerMenus: { "terminal": ["kategori"], "areas": [{ "areaId", "categoryIds": [] }] }` alır; alt kategoriler listeye eklenmiş gelir. Adisyonun masasının bölümü `areas` içindeyse onun listesi, değilse (masasız satış da) `terminal` geçer. Bu kategorilerin ürünleri kapalı gösterilir. Şubede kapatılmış kategori yoksa alan gelmez.
+
+Aynı düzende `centerCurrencies: { "terminal": ["EUR"], "areas": [{ "areaId", "codes": [] }] }`: bu dövizler o adisyonun ödeme penceresinde gösterilmez. `currencyRates` değişmez. Şubede kapatılmış döviz yoksa alan gelmez.
+
 | Kod | Durum |
 | --- | --- |
+| 400 `POS_REVENUE_CENTER_CATEGORY_INVALID` | Kapatılan kategori işletmenin menüsünde yok |
 | 409 `REVENUE_CENTER_NAME_TAKEN` | Şubede bu adda merkez var (büyük küçük harf ayrılmaz) |
 | 409 `REVENUE_CENTER_LIMIT` | Şubede 30 merkez sınırı |
 | 404 `REVENUE_CENTER_NOT_FOUND` | Merkez yok ya da kaldırılmış |
@@ -42,5 +49,6 @@ Liste: `{ "limit": 30, "centers": [{ "id", "name", "sortOrder", "areas": [{ "id"
 
 - `GET /sales-reports/matrix?dim=revenueCenter`: satır merkez, sütun gün (ya da seçilen `bucket`). `measure` ve ürün süzgeçleri öteki kırılımlardaki gibidir. Eski sunucu 400 döner.
 - `GET /sales-reports/register?groupBy=revenueCenter`: kasa özetinin merkez kırılımı.
+- `dim=revenueCenterGroup` ve `groupBy=revenueCenterGroup`: satır, merkezin grubu. Gruba alınmamış merkezler "Merkez grubu yok" satırında toplanır. Grup işletmenin bütün şubelerinde ortaktır; farklı harflerle yazılan ad kayıtlı yazımına çevrilir. Listede `groups` yoksa sunucu eskidir, `groupName` gönderilmez.
 - Merkezi olmayan satış "Gelir merkezi yok" satırındadır; satırların toplamı dönemin net cirosudur. Birden çok şubede aynı adlı merkezler tek satırda toplanır; ayırmak için şube süzgeci kullanılır.
 - Bölüm kırılımı (`dim=section`) olduğu gibi kalır.

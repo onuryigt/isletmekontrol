@@ -373,7 +373,7 @@ function Signed({ token, session, home, onExpired }: { token: string; session: s
                   <Box key={o.id} role="listitem">
                     <Stack direction="row" justifyContent="space-between"><Typography fontWeight={600}>{fmtDateTime(o.soldAt)}</Typography><Typography>{fmtMoney(o.total)}</Typography></Stack>
                     <Typography variant="body2" color="text.secondary">{[o.branchName, o.items.map((i) => `${i.quantity} × ${i.name}`).join(', ')].filter(Boolean).join(' · ')}</Typography>
-                    {x && (visitRatings.has(o.id) || new Date(o.soldAt).getTime() >= rateSince) && <RateBox session={session} kind="VISIT" refId={o.id} existing={visitRatings.get(o.id)} />}
+                    {x && (visitRatings.has(o.id) || new Date(o.soldAt).getTime() >= rateSince) && <RateBox session={session} kind="VISIT" refId={o.id} parts={x.rateParts} existing={visitRatings.get(o.id)} />}
                   </Box>
                 ))}
               </Stack>

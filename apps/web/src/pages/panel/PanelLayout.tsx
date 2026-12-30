@@ -159,7 +159,7 @@ import { EmailVerifyBanner } from '../../components/EmailVerification';
 import { SetupNotice } from './FirstSteps';
 import { NotificationBell } from '../../components/NotificationBell';
 import { AssistantButton } from '../../components/assistant/AssistantButton';
-import { dateFormat, LanguageDirection, useLanguage } from '../../i18n';
+import { dateFormat, LanguageDirection, tx, useLanguage } from '../../i18n';
 import { LanguageMenu, usePanelLanguageReady, usePanelLanguageSync } from '../../components/shell/LanguageMenu';
 import { ConversationEstimate } from '../../components/shell/ConversationEstimate';
 import { AI_PATH } from '../../lib/ai';
@@ -189,13 +189,21 @@ const DRAWER = 248;
  */
 const panelTouch = (
   <GlobalStyles
-    styles={{
+    styles={(theme) => ({
+      // Telefonda yana kayan tabloda satırın düğmeleri ekranın dışında kalmasın.
+      [theme.breakpoints.down('sm')]: {
+        // Haftalık çizelge gibi her sütununda düğme olan tabloda son sütun gündür, sabitlenmez.
+        '.MuiTableContainer-root .MuiTableBody-root .MuiTableRow-root:not(:has(> .MuiTableCell-root:not(:first-of-type):not(:last-child) button)) > .MuiTableCell-root:last-child:not(:first-of-type):has(button, a.MuiButton-root)': {
+          position: 'sticky', insetInlineEnd: 0, zIndex: 1, maxWidth: '45vw', whiteSpace: 'normal', paddingInline: 4,
+          backgroundColor: theme.palette.background.paper, borderInlineStart: `1px solid ${theme.palette.divider}`,
+        },
+      },
       '@media (any-pointer: coarse)': {
         '.MuiChip-root.MuiChip-clickable': { minHeight: TOUCH_TARGET, minWidth: TOUCH_TARGET, paddingInline: 4 },
         '.MuiTableCell-head .MuiTableSortLabel-root': { minHeight: TOUCH_TARGET },
         '.MuiTableCell-root button.MuiLink-root': { minHeight: TOUCH_TARGET },
       },
-    }}
+    })}
   />
 );
 
@@ -621,6 +629,11 @@ function ApprovalsBadge() {
 /** "Bu sayfayı neden göremiyorum?" kutusu (üstünlük turu); döngüsel içe aktarmayı önlemek için tembel. */
 const DeniedNotice = lazy(() => import('./access/NoAccess').then((m) => ({ default: m.DeniedNotice })));
 
+/** Abonelik sayfasındaki fatura formuyla aynı alan adları. */
+const BILLING_FIELD: Record<string, string> = {
+  name: tx('Ad ya da unvan'), taxId: tx('Vergi ya da kimlik numarası'), taxOffice: tx('Vergi dairesi'), address: tx('Adres'), city: tx('İl'), email: tx('Fatura e-postası'),
+};
+
 export function PanelLayout() {
   const { pathname } = useLocation();
   const pos = pathname.startsWith('/panel/satis-ekrani/') || pathname === '/panel/sadakat/kasa';
@@ -877,6 +890,19 @@ function PanelShell({ pos }: { pos: boolean }) {
             {access.account.paymentDue.until
               ? t('Abonelik ödemeniz alınamadı. {tarih} tarihine kadar ödenmezse hesap salt okunur olur.', { tarih: dateFormat({ day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(access.account.paymentDue.until)) })
               : t('Abonelik ödemeniz alınamadı. Kartınızı kontrol edip yeniden deneyin.')}
+          </Alert>
+        )}
+        {owner && !!access?.account.billingMissing?.length && !onBillingPage && (
+          <Alert
+            severity="warning"
+            square
+            action={
+              <Button color="inherit" size="small" component={NavLink} to="/panel/abonelik">
+                {t('Bilgileri tamamla')}
+              </Button>
+            }
+          >
+            {t('Fatura bilgileriniz eksik, abonelik faturanız kesilemez. Eksik alanlar: {alanlar}.', { alanlar: access.account.billingMissing.map((k) => t(BILLING_FIELD[k] ?? k)).join(', ') })}
           </Alert>
         )}
         <AnnouncementBand />

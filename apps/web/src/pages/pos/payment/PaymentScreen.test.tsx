@@ -23,6 +23,7 @@ import { PaidScreen, PaymentDialog } from '../PaymentDialog';
 import { createPosApi } from '../posApi';
 import { PosScreen } from '../PosScreenPage';
 import { splitShare } from './paymentModel';
+import { SplitCountDialog } from './PaymentScreen';
 import { AccountsScreen } from './AccountsScreen';
 import { TerminalWait } from './TerminalWait';
 
@@ -478,6 +479,20 @@ describe('ödeme ekranı (POS-5)', () => {
     fireEvent.change(cash.getByLabelText('Alınan nakit'), { target: { value: '65' } });
     expect(cash.getByLabelText('Para üstü')).toHaveTextContent('₺5,00');
     expect(cash.queryByRole('checkbox', { name: /Üstü kalsın/ })).toBeNull();
+  });
+
+  it('masasız satışta merkezin kapalı dövizini gizler, diğerini gösterir', async () => {
+    const srv = payServer();
+    renderPos({ ...srv.routes, 'GET /pos/menu/terminal': {
+      ...pkg, currencyRates: [{ code: 'EUR', rate: 40 }, { code: 'USD', rate: 35 }],
+      centerCurrencies: { terminal: ['EUR'], areas: [{ areaId: 'a1', codes: ['USD'] }] },
+    } });
+    await addItems(srv, ['Tost']);
+    await userEvent.click(screen.getByRole('button', { name: 'Nakit ile öde' }));
+    const cash = within(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' }));
+    expect(cash.queryByRole('button', { name: 'EUR' })).toBeNull();
+    expect(cash.getByRole('button', { name: 'USD' })).toBeEnabled();
+    expect(srv.pays()).toHaveLength(0);
   });
 
   it('dövizle kısmi ödeme yalnız ekrandaki kur ve döviz tutarıyla gider', async () => {
@@ -1405,5 +1420,52 @@ describe('kart terminali bekleme', () => {
     act(() => screen.getByRole('button', { name: 'Yeniden dene' }).click());
     expect(onRetry).toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Başka yöntem' })).toBeInTheDocument();
+  });
+});
+
+describe('dokunmatik Böl', () => {
+  it('iki kişi seçilince payı gösterir, onaya kadar kayıt açmaz, nakitte yalnız ilk payı alır', async () => {
+    const srv = payServer();
+    renderPos(srv.routes);
+    await addItems(srv, ['Tost', 'Çay']);
+    await userEvent.click(screen.getByRole('button', { name: 'Böl' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Kaç kişiye bölünsün?' }));
+    await userEvent.click(dialog.getByRole('button', { name: '2 kişi' }));
+    expect(dialog.getByRole('status')).toHaveTextContent('2 × ₺37,50');
+    expect(srv.cmds.some(req => ['PAY', 'SET_SPLIT'].includes(req.body.type))).toBe(false);
+    await userEvent.click(dialog.getByRole('button', { name: 'Böl' }));
+    const ps = within(await payScreen());
+    await ps.findByText(/Kişi 1\/2 · pay ₺37,50/);
+    await userEvent.click(ps.getByRole('button', { name: 'Nakit ile öde' }));
+    const confirm = within(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' }));
+    await userEvent.click(confirm.getByRole('button', { name: /Ödemeyi al/ }));
+    await waitFor(() => expect(srv.ticket.remaining).toBe(3750));
+    expect(srv.ticket.paidTotal).toBe(3750);
+    expect(srv.pays()).toHaveLength(1);
+  });
+
+  it('kuruş farkını gösterir, elle sayı değiştirilebilir ve vazgeçince bölmez', async () => {
+    const onSubmit = vi.fn();
+    const onClose = vi.fn();
+    render(<SplitCountDialog remaining={1000} onSubmit={onSubmit} onClose={onClose} />);
+    await userEvent.click(screen.getByRole('button', { name: '3 kişi' }));
+    expect(screen.getByRole('status')).toHaveTextContent('2 × ₺3,33 + 1 × ₺3,34');
+    fireEvent.change(screen.getByLabelText('Kişi sayısı'), { target: { value: '5' } });
+    expect(screen.getByRole('status')).toHaveTextContent('5 × ₺2,00');
+    await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('kuruştan küçük payları kısayoldan ve elle girişten engeller', async () => {
+    const onSubmit = vi.fn();
+    render(<SplitCountDialog remaining={2} onSubmit={onSubmit} onClose={vi.fn()} />);
+    expect(screen.getByRole('button', { name: '2 kişi' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '3 kişi' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '4 kişi' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Kişi sayısı'), { target: { value: '3' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Böl' }));
+    expect(screen.getByText('Her pay en az bir kuruş olmalı.')).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });

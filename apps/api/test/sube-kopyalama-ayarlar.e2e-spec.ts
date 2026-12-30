@@ -119,7 +119,7 @@ describe('Şube ayarlarını kopyalama', () => {
       const printer = async (body: object) => (await api().post('/pos/printers').send({ branchId: A.branchId, ...body }).expect(201)).body.id as string;
       const fis = await printer({ name: 'Fiş', connection: 'NETWORK', host: '192.168.1.50', isDefault: true, bridgeTerminalId: kasa, settings: { cutter: true } });
       const barYazici = await printer({ name: 'Bar', connection: 'USB', usbName: 'POS-80', stationId: bar, backupPrinterId: fis });
-      await printer({ name: 'Mutfak ekranı', kind: 'KDS', stationId: kitchen });
+      const mutfak = await printer({ name: 'Mutfak ekranı', kind: 'KDS', stationId: kitchen });
       const gone = await printer({ name: 'Kırık', connection: 'NETWORK', host: '192.168.1.51' });
       await db.query('UPDATE pos_printers SET archived_at = now() WHERE id = $1', [gone]);
       const cola = (await api().post('/pos/menu/items').send({ businessId: A.businessId, name: 'Kola', price: 5000, taxRateBp: 1000 }).expect(201)).body.id;
@@ -128,7 +128,7 @@ describe('Şube ayarlarını kopyalama', () => {
       await db.query(`INSERT INTO pos_drawers (id, account_id, branch_id, name, is_main, sort_order, max_open_hours) VALUES ($1, $2, $3, NULL, true, 0, 12), ($4, $2, $3, 'Bahçe kasası', false, 1, NULL)`, [randomUUID(), A.accountId, A.branchId, drawer]);
       await db.query(`UPDATE pos_terminals SET token_hash = 'gizli', token_prefix = 'giz', paired_at = now(), last_seen_at = now(), last_staff_name = 'Ali', bill_printer_id = $2, drawer_id = $3, queue_pending = 4, settings = $4 WHERE id = $1`,
         [kasa, fis, drawer, { areaIds: [area], startAreaId: area, tableSales: false }]);
-      await db.query('UPDATE pos_terminals SET bridge_terminal_id = $2, print_bridge_id = $2, payment_drawer_enabled = false WHERE id = $1', [tablet, kasa]);
+      await db.query('UPDATE pos_terminals SET bridge_terminal_id = $2, print_bridge_id = $2, payment_drawer_enabled = false, label_printer_id = $3, kitchen_screen_id = $4 WHERE id = $1', [tablet, kasa, barYazici, mutfak]);
       await db.query('UPDATE pos_terminals SET revoked_at = now() WHERE id = $1', [eski]);
     });
     const printers = (branchId: string) => rows('SELECT * FROM pos_printers WHERE branch_id = $1 ORDER BY name', branchId);
@@ -157,7 +157,7 @@ describe('Şube ayarlarını kopyalama', () => {
       expect(drawers).toMatchObject([{ name: null, is_main: true, max_open_hours: 12 }, { name: 'Bahçe kasası', is_main: false }]);
       expect(kasa).toMatchObject({ bill_printer_id: fis.id, drawer_id: drawers[1].id, settings: { areaIds: [newArea.id], startAreaId: newArea.id, tableSales: false }, queue_pending: 0 });
       for (const k of ['token_hash', 'token_prefix', 'paired_at', 'last_seen_at', 'last_staff_name', 'pairing_code_hash']) expect(kasa[k]).toBeNull();
-      expect(tablet).toMatchObject({ bridge_terminal_id: kasa.id, print_bridge_id: kasa.id, payment_drawer_enabled: false });
+      expect(tablet).toMatchObject({ bridge_terminal_id: kasa.id, print_bridge_id: kasa.id, payment_drawer_enabled: false, label_printer_id: barYazici.id, kitchen_screen_id: ekran.id });
       expect(await rows('SELECT menu_item_id FROM pos_station_routes WHERE printer_id = $1', barYazici.id)).toHaveLength(1);
       const after = [await printers(A.branchId), await terminals(A.branchId)];
       expect(after).toEqual(before);

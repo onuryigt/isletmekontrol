@@ -244,7 +244,8 @@ export class OrdersService {
     const cfg = await settings(tx, ctx, true);
     const now = new Date();
     await tx.$queryRaw`SELECT id FROM pos_deliveries WHERE account_id=${accountId}::uuid AND branch_id=${branchId}::uuid AND id=${id}::uuid FOR UPDATE`;
-    const d = await tx.posDelivery.findFirst({ where: { id, branchId }, include: { externalOrders: true, ticket: { include: { lines: true } }, shift: true } });
+    const read = () => tx.posDelivery.findFirst({ where: { id, branchId }, include: { externalOrders: true, ticket: { include: { lines: true } }, shift: true } });
+    let d = await read();
     if (!d) throw missing();
     const previous = carrier(d.courier) ? lastCourierReceipt(d.timeline) : undefined;
     if ((action === 'call' && previous?.status === 'ACCEPTED') ||
@@ -254,6 +255,13 @@ export class OrdersService {
     const remoteCancelled = d.externalOrders.some(row=>wasCancelled(row.raw));
     const actions = nextActions(d, cfg.branch.assign);
     if (!(remoteCancelled ? afterCancellation(actions,manager(ctx)) : actions).includes(action)) throw new ConflictException('Bu adım artık uygulanamaz. Panoyu yenileyin.');
+    // Kart cihazı, fiş ve kurye çağrıları geri alınamaz: hesap önce kilitlenir. Başka kasada kapandıysa
+    // ya da kısmen ödendiyse hiçbiri başlamaz; tutarı değiştiyse kilitten sonraki tutar tahsil edilir.
+    if (action === 'deliver') {
+      await this.tickets.lockForDelivery(tx, ctx, d.ticketId);
+      d = await read();
+      if (!d) throw missing();
+    }
     // Bir deneme veritabanı taşındığında eski gel-al siparişindeki "ödendi"
     // bayrağı tek başına yeterli değildir. İptal ve ret yolu açık kalır.
     if (d.channel === 'TAKEAWAY' && d.paymentChannel === 'ONLINE' && ['approve', 'prepared', 'deliver'].includes(action)) {

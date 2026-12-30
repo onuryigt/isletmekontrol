@@ -4,7 +4,7 @@ import type { Response } from 'express';
 import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
-import { ReviewSaleDto, SaleAlertsExportQueryDto, SaleAlertsQueryDto, SaleAlertsSummaryQueryDto, SetSaleAlertSettingsDto, StaffDeviationQueryDto } from './dto';
+import { OddReceiptsQueryDto, ReviewSaleDto, SaleAlertsExportQueryDto, SaleAlertsQueryDto, SaleAlertsSummaryQueryDto, SetSaleAlertSettingsDto, StaffDeviationQueryDto } from './dto';
 import { SaleAlertsService } from './sale-alerts.service';
 import { requestLanguage } from '../i18n/language';
 
@@ -39,6 +39,13 @@ export class SaleAlertsController {
   @Get('deviations')
   async deviations(@CurrentAccess() access: Access, @Query() q: StaffDeviationQueryDto) {
     return this.alerts.deviations(access, q, undefined, await requestLanguage());
+  }
+
+  /** Her fişe sıra dışılık puanı; en az `minScore` alanlar, puanı yüksek olan önce, nedenleriyle. */
+  @RequirePermission('SALES_VIEW')
+  @Get('oddities')
+  async oddities(@CurrentAccess() access: Access, @Query() q: OddReceiptsQueryDto) {
+    return this.alerts.oddities(access, q, undefined, await requestLanguage());
   }
 
   @RequirePermission('SALES_VIEW')

@@ -32,3 +32,23 @@ describe('geciken abonelik ödemesi', () => {
     expect(screen.queryByText(TEXT)).not.toBeInTheDocument();
   });
 });
+
+describe('eksik fatura bilgisi', () => {
+  const missing = (path: string, isOwner = true) => {
+    const a = ownerAccess();
+    a.account = { ...a.account, status: 'ACTIVE', trialEndsAt: null, billingMissing: ['taxOffice', 'address'] };
+    a.role = { ...a.role, isOwner };
+    return renderApp(path, { ...signedIn, routes: signedInRoutes(a) });
+  };
+
+  it('hangi alanların eksik olduğunu yazar ve aboneliğe götürür; sahibi olmayana çıkmaz', async () => {
+    const own = missing('/panel/isletmeler');
+    const box = (await screen.findByText(/Fatura bilgileriniz eksik/)).closest('[role="alert"]') as HTMLElement;
+    expect(box).toHaveTextContent('Vergi dairesi, Adres');
+    expect(within(box).getByRole('link', { name: 'Bilgileri tamamla' })).toHaveAttribute('href', '/panel/abonelik');
+    own.unmount();
+    missing('/panel/isletmeler', false);
+    await screen.findByRole('button', { name: 'Yardım menüsü' });
+    expect(screen.queryByText(/Fatura bilgileriniz eksik/)).not.toBeInTheDocument();
+  });
+});

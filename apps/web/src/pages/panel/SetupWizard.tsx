@@ -43,6 +43,7 @@ import { createContext, FormEvent, ReactElement, useContext, useEffect, useLayou
 import type { CreatedInvitation, OnboardingSavedStep, OnboardingState } from '../../api/types';
 import { EmailVerifyDialog, EmailVerifyForm } from '../../components/EmailVerification';
 import { errorText } from '../../components/common';
+import { COMPANY_TYPE_LABEL } from '../../lib/companyTypes';
 import { useOnboarding, useRoles } from '../../lib/queries';
 import { useSearchParams } from 'react-router-dom';
 import { can, isOwner } from '../../lib/permissions';
@@ -113,19 +114,32 @@ function BusinessStep({ state, onNext, actions }: StepProps) {
   const { data: access } = useAccess();
   const b = state.business;
   const plan = useOpeningServices(b?.id, state.branch?.id);
-  const [f, setF] = useState({ name: b?.name ?? '', sector: b?.sector ?? '', legalName: b?.legalName ?? '', taxNumber: b?.taxNumber ?? '', taxOffice: b?.taxOffice ?? '' });
-  const save = useOnboardingSave((api) => api.put<OnboardingState>('/onboarding/business', f));
+  // Eski sunucu bu alanları tanımaz: yanıtta yoksa sorulmaz ve gönderilmez.
+  const contact = b?.phone !== undefined;
+  const [f, setF] = useState({
+    name: b?.name ?? '', sector: b?.sector ?? '', legalName: b?.legalName ?? '', taxNumber: b?.taxNumber ?? '', taxOffice: b?.taxOffice ?? '',
+    companyType: b?.companyType ?? '', address: b?.address ?? '', city: b?.city ?? '', district: b?.district ?? '', phone: b?.phone ?? '', contactEmail: b?.contactEmail ?? '',
+  });
+  const save = useOnboardingSave((api) => {
+    const { companyType, address, city, district, phone, contactEmail, ...main } = f;
+    return api.put<OnboardingState>('/onboarding/business', contact ? { ...main, companyType: companyType || null, address, city, district, phone, contactEmail } : main);
+  });
   const [original] = useState(f);
   const locked = useStepActivity(save.isPending, (Object.keys(f) as (keyof typeof f)[]).some(k => f[k] !== original[k]));
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((cur) => ({ ...cur, [k]: e.target.value }));
   const nameError = f.name.trim().length < 2;
+  const [tried, setTried] = useState(false);
+  const digits = f.phone.replace(/\D/g, '').length;
+  const phoneError = contact && !!f.phone.trim() && digits < 10;
+  const emailError = contact && !!f.contactEmail.trim() && !/^\S+@\S+\.\S+$/.test(f.contactEmail.trim());
   const allowSuggestion = access?.modules?.AI && access.modules.POS && can(access, 'POS_MANAGE') && (can(access, 'AI_USE') || can(access, 'AI_MANAGE'));
   // İşletme adını elle değiştiren kullanıcı önerilen adı ayrıca seçebilir.
   const nameEdited = plan.keepName;
   const [suggestedName, setSuggestedName] = useState('');
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (!locked && !nameError) save.mutate(undefined, { onSuccess: onNext });
+    setTried(true);
+    if (!locked && !nameError && !phoneError && !emailError) save.mutate(undefined, { onSuccess: onNext });
   }
   return (
     <Box>
@@ -171,6 +185,25 @@ function BusinessStep({ state, onNext, actions }: StepProps) {
             <TextField label={t('Vergi numarası')} value={f.taxNumber} onChange={set('taxNumber')} inputProps={{ inputMode: 'numeric' }} />
             <TextField label={t('Vergi dairesi')} value={f.taxOffice} onChange={set('taxOffice')} />
           </Stack>
+          {contact && (
+            <>
+              <TextField select label={t('Şirket türü')} value={f.companyType} onChange={set('companyType')}>
+                <MenuItem value="">{t('Seçilmedi')}</MenuItem>
+                {Object.entries(COMPANY_TYPE_LABEL).map(([k, v]) => <MenuItem key={k} value={k}>{t(v)}</MenuItem>)}
+              </TextField>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                <TextField label={t('Telefon')} type="tel" value={f.phone} onChange={set('phone')} fullWidth error={tried && phoneError}
+                  helperText={tried && phoneError ? t('Telefonu alan koduyla yazın (en az 10 rakam).') : undefined} inputProps={{ maxLength: 20 }} />
+                <TextField label={t('İletişim e-postası')} type="email" value={f.contactEmail} onChange={set('contactEmail')} fullWidth error={tried && emailError}
+                  helperText={tried && emailError ? t('Geçerli bir e-posta adresi yazın.') : undefined} inputProps={{ maxLength: 200 }} />
+              </Stack>
+              <TextField label={t('Adres')} value={f.address} onChange={set('address')} multiline minRows={2} inputProps={{ maxLength: 300 }} />
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                <TextField label={t('İlçe')} value={f.district} onChange={set('district')} fullWidth inputProps={{ maxLength: 60 }} />
+                <TextField label={t('İl')} value={f.city} onChange={set('city')} fullWidth inputProps={{ maxLength: 60 }} />
+              </Stack>
+            </>
+          )}
           {save.isError && <Alert severity="error">{errorText(save.error)}</Alert>}
         </Stack>
         {actions({ label: t('Kaydet ve devam et'), type: 'submit', disabled: save.isPending })}
