@@ -15,6 +15,7 @@
  * yerel UBL-TR okuyucusuyla okunur.
  */
 import type { Access } from '../../access/access';
+import type { InvoiceReadStatus } from '../../ai/ai.service';
 import type { InvoiceDraft } from './ubl';
 
 export interface InvoiceReaderInput {
@@ -23,6 +24,8 @@ export interface InvoiceReaderInput {
   bytes: Buffer;
   /** Okumayı yapan kişi (kredi düşen sürücüler için). */
   access?: Access;
+  /** Kişinin seçtiği model; yoksa ayardaki sıra. */
+  model?: string;
 }
 
 export interface InvoiceReader {
@@ -31,7 +34,7 @@ export interface InvoiceReader {
   /** Okur; okuyamazsa kullanıcıya gösterilecek mesajla `InvoiceReaderError`. */
   read(input: InvoiceReaderInput): Promise<InvoiceDraft>;
   /** Hesaba ve kişiye göre durum (ör. modül kapalı); yoksa `enabled` geçer. */
-  statusFor?(access: Access): Promise<{ enabled: boolean; reason: string | null }>;
+  statusFor?(access: Access): Promise<InvoiceReadStatus>;
 }
 
 export const INVOICE_READER = Symbol('INVOICE_READER');

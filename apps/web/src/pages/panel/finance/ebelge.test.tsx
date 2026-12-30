@@ -344,6 +344,72 @@ describe('tam sayfa alış faturası', () => {
     'GET /stock/products/lookup': { items: [], units: [] },
   });
 
+  describe('yapay zekâ okumadan önce sorar', () => {
+    const NEW = '/panel/finans/faturalar/yeni?tur=alis';
+    const status = { enabled: true, driver: 'ai', balance: 498, models: [
+      { key: 'm-1', label: 'Birinci', providerLabel: 'A', recommended: true, credits: 36 },
+      { key: 'm-2', label: 'İkinci', providerLabel: 'B', recommended: false, credits: 108 },
+    ] };
+    const read = { via: 'READER', party: null, businessCurrency: 'TRY', draft: { currency: 'TRY', documentNo: 'OKU-1', warnings: [], discount: 0, expectedTotal: 1000,
+      lines: [{ productName: 'Un', unit: 'kg', unitPrice: 1000, quantity: 1, discount: 0, vatRate: 20, vatIncluded: false }] } };
+    const reads = (api: ReturnType<typeof renderApp>['api']) => api.find('POST', '/finance/invoice-reader/read');
+    const pick = async (name = 'fatura.jpg', type = 'image/jpeg') => fireEvent.change(await screen.findByLabelText('Okunacak fatura dosyası'), { target: { files: [new File(['x'], name, { type })] } });
+    const withScope = { 'GET /finance/ledger/scope': { ...scope, businesses: [{ ...scope.businesses[0], currency: 'TRY' }] } };
+
+    it('fotoğraf düğmeye basılınca seçilen modelle okunur, sonra başka modelle yeniden okutulur', async () => {
+      const user = userEvent.setup();
+      const { api } = renderApp(NEW, { ...signedIn, routes: { ...formRoutes(access(), true), ...withScope, 'GET /finance/invoice-reader': status, 'POST /finance/invoice-reader/read': read } });
+      await waitFor(() => expect(api.find('GET', '/finance/invoice-reader')).toHaveLength(1));
+      await pick();
+      const card = within(await screen.findByRole('group', { name: 'Okunacak belge' }));
+      expect(card.getByText(/Bir sayfa için yaklaşık 36 kredi; uzun belge daha çok harcar.*Kalan: 498 kredi/)).toBeVisible();
+      expect(reads(api)).toHaveLength(0);
+      await user.click(card.getByRole('button', { name: 'Belgeyi oku' }));
+      expect(await screen.findByDisplayValue('OKU-1')).toBeVisible();
+      expect(reads(api)[0].query.has('model')).toBe(false);
+
+      expect(card.getByText(/formdaki kalemlerin yerine geçer/)).toBeVisible();
+      await user.click(card.getByRole('combobox', { name: 'Okuyacak model' }));
+      await user.click(await screen.findByRole('option', { name: 'İkinci · bir sayfa için yaklaşık 108 kredi' }));
+      expect(card.getByText(/Bir sayfa için yaklaşık 108 kredi/)).toBeVisible();
+      await user.click(card.getByRole('button', { name: 'Yeniden oku' }));
+      await waitFor(() => expect(reads(api)).toHaveLength(2));
+      expect(reads(api)[1].query.get('model')).toBe('m-2');
+      await user.click(await card.findByRole('button', { name: 'Dosyayı kaldır' }));
+      expect(screen.queryByRole('group', { name: 'Okunacak belge' })).toBeNull();
+      expect(screen.getByDisplayValue('OKU-1')).toBeVisible();
+    });
+
+    it('kredi harcamayan dosya ve eski sunucu sormadan okur', async () => {
+      const a = renderApp(NEW, { ...signedIn, routes: { ...formRoutes(access(), true), ...withScope, 'GET /finance/invoice-reader': status, 'POST /finance/invoice-reader/read': { ...read, via: 'TEXT' } } });
+      await waitFor(() => expect(a.api.find('GET', '/finance/invoice-reader')).toHaveLength(1));
+      await pick('fatura.csv', 'text/csv');
+      await waitFor(() => expect(reads(a.api)).toHaveLength(1));
+      a.unmount();
+      localStorage.clear();
+      const b = renderApp(NEW, { ...signedIn, routes: { ...formRoutes(access(), true), ...withScope, 'GET /finance/invoice-reader': { enabled: true, driver: 'ai' }, 'POST /finance/invoice-reader/read': read } });
+      await waitFor(() => expect(b.api.find('GET', '/finance/invoice-reader')).toHaveLength(1));
+      await pick();
+      await waitFor(() => expect(reads(b.api)).toHaveLength(1));
+    });
+
+    it('kredi bitince sahibe satın alma, başkasına ne yapacağı gösterilir; belge kaybolmaz', async () => {
+      const user = userEvent.setup();
+      const owner = renderApp(NEW, { ...signedIn, routes: { ...formRoutes(access(), true), ...withScope, 'GET /finance/invoice-reader': status, 'POST /finance/invoice-reader/read': reply(402, { code: 'AI_CREDITS_EXHAUSTED', message: 'Kredi bitti.' }) } });
+      await waitFor(() => expect(owner.api.find('GET', '/finance/invoice-reader')).toHaveLength(1));
+      await pick();
+      await user.click(await screen.findByRole('button', { name: 'Belgeyi oku' }));
+      expect(await screen.findByRole('link', { name: 'Kredi satın al' })).toHaveAttribute('href', '/panel/yapay-zeka?sekme=kredi');
+      expect(screen.getByRole('button', { name: 'Yeniden oku' })).toBeEnabled();
+      owner.unmount();
+
+      const a = access();
+      renderApp(NEW, { ...signedIn, routes: { ...formRoutes({ ...a, role: { ...a.role, isOwner: false } }, false), ...withScope, 'GET /finance/invoice-reader': { enabled: false, driver: 'ai', code: 'CREDITS', reason: 'Bu ayın yapay zekâ kredisi bitti.' } } });
+      expect(await screen.findByText(/Krediyi hesap sahibi satın alabilir/)).toBeVisible();
+      expect(screen.queryByRole('link', { name: 'Kredi satın al' })).toBeNull();
+    });
+  });
+
   it('birimi bilinmeyen işletmede XML tutarını yerel para gibi forma yazmaz', async () => {
     const { api } = renderApp('/panel/finans/faturalar/yeni?tur=alis', { ...signedIn, routes: {
       ...formRoutes(access(), false),

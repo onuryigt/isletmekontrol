@@ -631,7 +631,10 @@ describe('yapay zekâ ile belgeden okuma (55. aşamanın okuyucusu)', () => {
 
   it('modül açıkken fotoğraf okunur, taslak döner, kredi düşer, hiçbir fatura yazılmaz', async () => {
     await api(D).put('/modules/AI').send({ enabled: true }).expect(200);
-    expect(await status(D)).toEqual({ enabled: true, driver: 'ai' });
+    // Ekran okumadan önce modeli ve ayrılacak krediyi gösterir; ilk sıradaki seçim yapılmazsa okuyacak olandır.
+    const open = await status(D);
+    expect(open).toEqual({ enabled: true, driver: 'ai', balance: 500, models: expect.any(Array) });
+    expect(open.models.map((m: { key: string; credits: number }) => [m.key, m.credits])).toEqual([['fake-dengeli', 36], ['fake-derin', 108], ['fake-hizli', 18]]);
     const before = (await db.query(`SELECT count(*)::int AS n FROM ledger_invoices WHERE account_id = $1`, [D.accountId])).rows[0].n;
     const res = await read(D).expect(201);
     expect(res.body).toMatchObject({ via: 'READER', model: expect.stringMatching(/\S/), durationMs: expect.any(Number) });
@@ -652,6 +655,24 @@ describe('yapay zekâ ile belgeden okuma (55. aşamanın okuyucusu)', () => {
     expect((await db.query(`SELECT count(*)::int AS n FROM ai_credit_entries WHERE account_id = $1 AND feature = 'INVOICE_READ'`, [E.accountId])).rows[0].n).toBe(0);
   });
 
+  it('okuma uyarıları ve kapalı nedeni isteğin dilinde yazılır', async () => {
+    const res = await read(D).set('accept-language', 'en').expect(201);
+    expect(res.body.draft.warnings).toEqual(['The items were read by AI; compare the amounts with the document before saving.', 'This reading used 2 AI credits.']);
+    const off = await api(E).get('/finance/invoice-reader').set('accept-language', 'de').expect(200);
+    expect(off.body.reason).toBe('Zum Lesen von Dokumenten muss das Modul KI-Assistent aktiviert sein.');
+  });
+
+  it('seçilen model okur; olmayan model okumadan ve kredi düşmeden reddedilir', async () => {
+    const pick = (model: string) => api(D).post('/finance/invoice-reader/read').query({ businessId: D.businessId, model }).attach('file', PNG, 'fis.png');
+    const balance = async () => (await status(D)).balance as number;
+    const before = await balance();
+    expect((await pick('fake-hizli').expect(201)).body.model).toBe('fake-hizli');
+    const after = await balance();
+    expect(after).toBeLessThan(before);
+    await pick('boyle-model-yok').expect(400);
+    expect(await balance()).toBe(after);
+  });
+
   it('ayarda fatura okuma kapalıysa ve kredi bitince okunmaz', async () => {
     await api(D).put('/ai/settings').send({ invoiceReadEnabled: false }).expect(200);
     expect(await status(D)).toMatchObject({ enabled: false, reason: 'Fatura okuma yapay zekâ ayarlarında kapalı.' });
@@ -662,7 +683,7 @@ describe('yapay zekâ ile belgeden okuma (55. aşamanın okuyucusu)', () => {
        SELECT gen_random_uuid(), account_id, 'USAGE', -498, period, 'test' FROM ai_credit_entries WHERE account_id = $1 AND kind = 'MONTHLY_GRANT' LIMIT 1`,
       [D.accountId],
     );
-    expect(await status(D)).toMatchObject({ enabled: false, reason: expect.stringContaining('kredisi bitti') });
+    expect(await status(D)).toMatchObject({ enabled: false, code: 'CREDITS', reason: expect.stringContaining('kredisi bitti') });
     expect((await read(D).expect(402)).body.code).toBe('AI_CREDITS_EXHAUSTED');
   });
 });

@@ -26,7 +26,8 @@ import type { PermissionKey } from '../../access/permissions';
 import { CREDITS_OUT, MONTHLY_CREDITS_OUT } from '../../ai/ai-ledger';
 import { audit } from '../../audit/audit';
 import { PrismaService, Tx } from '../../db/prisma.service';
-import { t } from '../../i18n/dictionary';
+import { t, translateText } from '../../i18n/dictionary';
+import { currentLanguage } from '../../i18n/language';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { memberAccesses } from '../../notifications/recipients';
 import { detectDocument, FinanceDocumentStorage } from '../finance-document-storage';
@@ -520,7 +521,7 @@ export class InvoiceBatchService {
       return {
         ...this.view(i, dups.get(i.id), await this.currencyOf(tx, i.businessId)),
         stockEnabled: stockOn,
-        warnings: draft?.warnings ?? [],
+        warnings: (draft?.warnings ?? []).map((w) => translateText(currentLanguage(), w)),
         dueDate: draft?.dueDate ?? null,
         isReturn: draft?.isReturn ?? false,
         supplier: party ? { id: party.id, name: party.name, isSupplier: party.isSupplier, archived: !!party.archivedAt } : null,

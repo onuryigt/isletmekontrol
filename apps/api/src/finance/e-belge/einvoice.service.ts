@@ -30,7 +30,8 @@ import { convertDraft, convertLineAmounts, currencyDiffers, documentRate, rateHi
 import { draftFromFile, isHtml, textOf } from './structured-invoice';
 import { refusedKind, TextInvoiceError } from './text-invoice';
 import { draftFromEInvoice, InvoiceDraft, InvoiceDraftLine, ParsedEInvoice, parseUblInvoice, UblError } from './ubl';
-import { t, type Lang } from '../../i18n/dictionary';
+import { t, translateText, type Lang } from '../../i18n/dictionary';
+import { currentLanguage } from '../../i18n/language';
 import { tmsg } from '../../i18n/msg';
 import { trContains } from '../../db/tr-search';
 import { labelText } from '../../i18n/label-text';
@@ -148,6 +149,9 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 const digits = (v: string | null | undefined) => (v ?? '').replace(/\D/g, '') || null;
 
 /** Taslak kalemlerin genel toplamı (yuvarlama önerisi için). */
+/** Taslağın uyarıları isteğin dilinde; saklanan ve denetime yazılan metin Türkçe kalır. */
+const warningsShown = (draft: InvoiceDraft): InvoiceDraft => ({ ...draft, warnings: draft.warnings.map((w) => translateText(currentLanguage(), w)) });
+
 function draftTotal(lines: InvoiceDraftLine[], discount: number) {
   return computeInvoice(
     lines.map((l) => ({ quantity: l.quantity, unitPrice: l.unitPrice, vatRate: l.vatRate, vatIncluded: l.vatIncluded, discount: l.discount, withholdingRate: l.withholdingRate })),
@@ -530,7 +534,7 @@ export class EInvoiceService {
       return {
         duplicate: !!existing,
         incoming: (await this.views(tx, [row]))[0],
-        draft: this.draftOf(parsed),
+        draft: warningsShown(this.draftOf(parsed)),
         party: party && party.isSupplier && !party.archivedAt ? { id: party.id, name: party.name } : null,
       };
     });
@@ -1149,7 +1153,7 @@ export class EInvoiceService {
     if (!this.reader.enabled || !this.reader.statusFor) return { enabled: this.reader.enabled, driver: this.reader.driver };
     // 56. aşama: yapay zekâ okuyucusu hesaba göre kapalı olabilir (modül, ayar, kredi).
     const st = await this.reader.statusFor(access);
-    return { enabled: st.enabled, driver: this.reader.driver, ...(st.reason ? { reason: st.reason } : {}) };
+    return { enabled: st.enabled, driver: this.reader.driver, ...(st.reason ? { reason: translateText(currentLanguage(), st.reason) } : {}), ...(st.code ? { code: st.code } : {}), ...(st.ownKey ? { ownKey: true } : {}), ...(st.models ? { models: st.models, balance: st.balance } : {}) };
   }
 
   /**
@@ -1157,7 +1161,7 @@ export class EInvoiceService {
    * Hiçbir şey kaydedilmez: dönen taslak forma doldurulur, kullanıcı
    * onaylayınca kaydedilir.
    */
-  async readDocument(access: Access, businessId: string, file: UploadedXml | undefined) {
+  async readDocument(access: Access, businessId: string, file: UploadedXml | undefined, chosen?: string) {
     requireAny(access, CONVERTERS);
     if (!file?.buffer?.length) throw new BadRequestException('Dosya seçilmedi.');
     // Okuyucu dış bir servis olabilir: yetki alanı dışındaki işletme için çağrılmaz.
@@ -1178,7 +1182,7 @@ export class EInvoiceService {
       const kind = detectDocument(bytes)!;
       if (!this.reader.enabled) throw new ConflictException({ statusCode: 409, code: 'READER_DISABLED', message: 'Belge okuyucu bağlı değil. Faturayı elle girebilir ya da e-Fatura XML dosyasını yükleyebilirsiniz.' });
       try {
-        const { readerModel, ...read } = await this.reader.read({ fileName: file.originalname ?? `belge.${kind.ext}`, mimeType: kind.mime, bytes, access });
+        const { readerModel, ...read } = await this.reader.read({ fileName: file.originalname ?? `belge.${kind.ext}`, mimeType: kind.mime, bytes, access, ...(chosen ? { model: chosen } : {}) });
         draft = read;
         model = readerModel ?? null;
       } catch (e) {
@@ -1193,7 +1197,7 @@ export class EInvoiceService {
       const taxId = normalizeTaxId(draft.supplierTaxId);
       const party = taxId ? await tx.ledgerParty.findFirst({ where: { businessId, taxId, isSupplier: true, archivedAt: null }, select: { id: true, name: true } }) : null;
       await audit(tx, access, { action: 'einvoice.document_read', entityType: 'BUSINESS', entityId: businessId, meta: { via, lines: draft.lines.length, documentNo: draft.documentNo } });
-      return { via, model, durationMs, draft, party, businessCurrency: currency, currencyMismatch: currencyDiffers(draft.currency, currency), suggestedRate: rateHint(draft.exchangeRate, currency) };
+      return { via, model, durationMs, draft: warningsShown(draft), party, businessCurrency: currency, currencyMismatch: currencyDiffers(draft.currency, currency), suggestedRate: rateHint(draft.exchangeRate, currency) };
     });
   }
 

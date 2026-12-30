@@ -71,6 +71,22 @@ export interface RunHooks {
   thinking(hold: { tx: Tx; holdId: string } | null): Promise<void>;
 }
 /** Sağlayıcının verdiği yanıtın ayrıntısı; hazır soruda yoktur. */
+/** Belge okumada girdi uzunluğu bilinmez: bir sayfalık girdi ve çıktı sınırı kadar kredi ayrılır. */
+const READ_CHARS = 8_000;
+const READ_OUTPUT = 4096;
+
+export interface InvoiceReadStatus {
+  enabled: boolean;
+  reason: string | null;
+  /** Kapalılığın nedeni krediyse ekran çözümün olduğu sayfaya götürür. */
+  code?: 'CREDITS';
+  balance?: number;
+  /** Hesabın kendi sağlayıcı anahtarıyla okunur: kredi düşmez, model anahtarın ayarındadır. */
+  ownKey?: true;
+  /** Okuma için seçilebilecek modeller ve her biri için ayrılacak kredi. Kendi anahtarında yoktur. */
+  models?: { key: string; label: string; providerLabel: string; recommended: boolean; credits: number }[];
+}
+
 type AnswerDetail = { provider: string; inputTokens: number | null; outputTokens: number | null; effort: Effort }
 /** Metindeki "bugün" ve "geçen ay" sözlerinin hangi güne göre yazıldığı. */
 const datedNote = (at: Date) => {
@@ -304,7 +320,7 @@ export class AiService {
    * Fatura okuma bu hesapta kullanılabilir mi (55. aşamanın okuyucu durumu
    * için). Kredi bitmişse de kapalı sayılır; neden metni ekranda gösterilir.
    */
-  async invoiceReadStatus(access: Access): Promise<{ enabled: boolean; reason: string | null }> {
+  async invoiceReadStatus(access: Access): Promise<InvoiceReadStatus> {
     if (!access.moduleEnabled('AI')) return { enabled: false, reason: 'Belgeden okuma için Yapay zekâ asistanı modülü açık olmalı.' };
     const own = await this.ownKeys.activeInfo(access);
     if (!own && !this.provider.available) return { enabled: false, reason: 'Yapay zekâ sağlayıcısı tanımlı değil.' };
@@ -313,10 +329,22 @@ export class AiService {
       const settings = await loadAiSettings(tx, access.accountId);
       if (!settings.invoiceReadEnabled) return { enabled: false, reason: 'Fatura okuma yapay zekâ ayarlarında kapalı.' };
       // Kendi anahtarıyla kredi gerekmez; anahtarın durumu belirleyicidir.
-      if (own) return own.status === 'OK' || own.status === 'UNTESTED' ? { enabled: true, reason: null } : { enabled: false, reason: `Kendi anahtarınız (${own.label}): ${own.statusLabel}. Yapay zekâ ayarlarından anahtarı yenileyin.` };
+      if (own) return own.status === 'OK' || own.status === 'UNTESTED' ? { enabled: true, reason: null, ownKey: true } : { enabled: false, reason: `Kendi anahtarınız (${own.label}): ${own.statusLabel}. Yapay zekâ ayarlarından anahtarı yenileyin.` };
       const bal = await this.credit(tx, access.accountId, settings, now);
-      if (bal.balance <= 0) return { enabled: false, reason: 'Bu ayın yapay zekâ kredisi bitti; belgeden okuma ay başında açılır.' };
-      return { enabled: true, reason: null };
+      if (bal.balance <= 0) return { enabled: false, reason: 'Bu ayın yapay zekâ kredisi bitti; belgeden okuma ay başında açılır.', code: 'CREDITS' };
+      const order = orderFor(settings, 'INVOICE_READ');
+      const first = this.resolveModel(undefined, order, 'INVOICE_READ');
+      const reserved = (m: AiModel) => {
+        const est = estimateUnits(READ_CHARS, READ_OUTPUT);
+        return completionCredits(est.input, est.output, m.creditMultiplier);
+      };
+      return {
+        enabled: true,
+        reason: null,
+        balance: bal.balance,
+        // Seçim yapılmazsa ilk model okur; okuyamazsa sıradaki dener.
+        models: [first, ...this.orderedModels(order).filter((m) => m.key !== first.key)].map((m) => ({ key: m.key, label: m.label, providerLabel: m.providerLabel, recommended: m.recommended, credits: reserved(m) })),
+      };
     });
   }
 
@@ -345,7 +373,7 @@ export class AiService {
     const task: ModelTask = feature === 'DOCUMENT' ? 'ASSISTANT' : feature;
     const { model, hold, out } = await tryInOrder(this.modelsToTry(o.model, settings, task), async (model) => {
       // Belge okumada girdi uzunluğu bilinmez; çıktı sınırı kadar ve bir sayfalık girdi ayrılır.
-      const hold = await this.reserve(access, settings, feature, model, o.chars ?? 8_000, 4096);
+      const hold = await this.reserve(access, settings, feature, model, o.chars ?? READ_CHARS, READ_OUTPUT);
       try {
         return { model, hold, out: await work(model, this.provider) };
       } catch (e) {
