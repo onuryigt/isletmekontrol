@@ -13,7 +13,7 @@ const dict: Dictionary = {
   'Asistan hiçbir şeyi silemez ya da kesinleştiremez.': 'El asistente no puede eliminar ni finalizar nada.',
   'Bağlandı: {tarih}': 'Conectado: {tarih}',
   'Bağlantının adını değiştir': 'Cambiar el nombre de la conexión',
-  'Bağlı asistanların istekleri. Tarih seçmezseniz son 30 gün.': 'Solicitudes de los asistentes conectados. Últimos 30 días si no elige fechas.',
+  'Bağlı asistanların istekleri. Kredi harcamazlar. Tarih seçmezseniz son 30 gün.': 'Solicitudes de los asistentes conectados. No consumen créditos. Sin fecha, los últimos 30 días.',
   'Boy, çeşit ya da ekstranın stoktan düşecek malzemelerini önerir.': 'Propone los ingredientes que un tamaño, variedad o extra descuenta del stock.',
   'Bu istek bu cihazdaki bir uygulamadan geliyor. Uygulamayı siz açmadıysanız reddedin.': 'Esta solicitud viene de una aplicación de este dispositivo. Rechácela si no abrió la aplicación.',
   'Çağrı kaydı': 'Registro de llamadas',

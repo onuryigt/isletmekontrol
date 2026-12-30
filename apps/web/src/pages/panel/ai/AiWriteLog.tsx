@@ -283,7 +283,7 @@ export function AiWriteLog() {
                     <TableCell>
                       <StatusBadge status={WRITE_STATUS_TONE[a.status]} label={a.statusLabel} />
                     </TableCell>
-                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                    <TableCell align="right" sx={{ px: 1 }}>
                       {actions(a)}
                     </TableCell>
                   </TableRow>

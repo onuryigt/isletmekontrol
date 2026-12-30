@@ -19,7 +19,7 @@ export function AiCallLog({ connections, all }: { connections: AiConnection[]; a
   const days = d?.days.filter((x) => x.calls > 0).reverse() ?? [];
   const pages = d ? Math.ceil(d.total / d.pageSize) : 1;
   return (
-    <SectionCard title={t('Çağrı kaydı')} subtitle={t('Bağlı asistanların istekleri. Tarih seçmezseniz son 30 gün.')}>
+    <SectionCard title={t('Çağrı kaydı')} subtitle={t('Bağlı asistanların istekleri. Kredi harcamazlar. Tarih seçmezseniz son 30 gün.')}>
       <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
         <TextField type="date" size="small" label={t('Başlangıç')} value={f.from} onChange={(e) => set({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
         <TextField type="date" size="small" label={t('Bitiş')} value={f.to} onChange={(e) => set({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
