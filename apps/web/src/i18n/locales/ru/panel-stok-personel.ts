@@ -942,6 +942,7 @@ const dict: Dictionary = {
   'Engelleyen talebi aç': 'Открыть мешающий запрос',
   'Erkek|cinsiyet': 'Мужской',
   'eski değer': 'старое значение',
+  'Eski mesajları göster ({n})': 'Показать прежние сообщения ({n})',
   'Eski satışlar raporlarda bu adla kalır. Bölümleri ve cihazları merkezsiz olur.': 'Прошлые продажи останутся в отчётах под этим названием. Зоны и устройства останутся без центра.',
   'Eskiden elle yazılmış tipler. Türe çevirince o müşteriler türe bağlanır.': 'Типы, ранее введённые вручную. При преобразовании их клиенты привязываются к типу.',
   'Eşleme değişti, platform bağlantısını yeniden deneyin.': 'Сопоставление изменилось, проверьте подключение к платформе ещё раз.',

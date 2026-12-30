@@ -25,7 +25,7 @@ const messages = [
   message('a1', 'ASSISTANT', 'İki günün cirosu.', { questionId: 'q1', table: { columns: ['Gün', 'Ciro'], rows: [['=Pzt', '1.200,00'], ['Sal', '900,00']] } }),
 ];
 
-function start(path = '/panel') {
+function start(path = '/panel', extra: Record<string, unknown> = {}) {
   const access = ownerAccess();
   access.permissions.AI_USE = 'ACCOUNT';
   return renderApp(path, {
@@ -33,7 +33,7 @@ function start(path = '/panel') {
     routes: {
       ...signedInRoutes(access), 'GET /ai': overview, 'GET /ai/unread-count': { unread: 0 },
       'GET /ai/conversations': { retentionDays: 90, topics: [], archivedCount: 0, unread: 0, items: [{ id: CHAT, title: 'Ciro', model: null, topic: 'SALES', archivedAt: null, messageCount: 2, creditsUsed: 0, lastMessageAt: '2026-12-28T07:00:00.000Z', createdAt: '2026-12-28T07:00:00.000Z', unreadCount: 0, running: false, effort: null }] },
-      [`GET /ai/conversations/${CHAT}`]: { id: CHAT, title: 'Ciro', effort: 'high', messages, run: null },
+      [`GET /ai/conversations/${CHAT}`]: { id: CHAT, title: 'Ciro', effort: 'high', messages, run: null }, ...extra,
     },
   });
 }
@@ -264,5 +264,68 @@ describe('yanıtı indirme', () => {
     await waitFor(() => expect(saved).toHaveLength(2));
     expect(saved[1].name).toMatch(/\.svg$/);
     expect(await textOf(saved[1].blob)).toContain('<svg');
+  });
+});
+
+describe('uzun sohbet', () => {
+  const chat = (from: number, count: number, tokens: number) => ({
+    id: CHAT, title: 'Ciro', effort: null, run: null, older: { count, inputTokens: tokens, outputTokens: 0 },
+    messages: Array.from({ length: 41 - from }, (_, i) => i + from).flatMap((n) => [
+      message(`q${n}`, 'USER', `Soru ${n}`), message(`a${n}`, 'ASSISTANT', `Yanıt ${n}`, { questionId: `q${n}`, inputTokens: 10, outputTokens: 0 }),
+    ]),
+  });
+  const open = async (user: ReturnType<typeof userEvent.setup>) => {
+    await openPanel();
+    await user.click(await screen.findByRole('button', { name: 'Ciro' }));
+  };
+
+  it('son mesajlarla açılır, eskiler okunan yeri kaydırmadan üste eklenir; harcanan birim hepsini sayar', async () => {
+    let let_go = () => {};
+    const user = userEvent.setup();
+    const { api } = start('/panel', {
+      [`GET /ai/conversations/${CHAT}`]: ({ query }: { query: URLSearchParams }) =>
+        query.get('last') === '40' ? chat(21, 40, 200) : new Promise((done) => { let_go = () => done(chat(1, 0, 0)); }),
+    });
+    await open(user);
+    expect(await screen.findByText('Soru 40')).toBeInTheDocument();
+    expect(screen.queryByText('Soru 20')).not.toBeInTheDocument();
+    expect(screen.getByText(/Bu konuşmada 400 birim/)).toBeInTheDocument();
+
+    const older = screen.getByRole('button', { name: 'Eski mesajları göster (40)' });
+    const box = older.parentElement!.parentElement!;
+    let height = 1000;
+    Object.defineProperty(box, 'scrollHeight', { get: () => height });
+    box.scrollTop = 100;
+    const jump = vi.fn();
+    Element.prototype.scrollIntoView = jump;
+    await user.click(older);
+    // Beklerken okunan mesajlar yerinde durur, ikinci dokunuş yeni istek göndermez.
+    expect(screen.getByText('Soru 40')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Yükleniyor…' })).toBeDisabled();
+    height = 3000;
+    await act(async () => let_go());
+    expect(await screen.findByText('Soru 1')).toBeInTheDocument();
+    expect(box.scrollTop).toBe(2100);
+    expect(jump).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /Eski mesajları/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/Bu konuşmada 400 birim/)).toBeInTheDocument();
+    expect(api.find('GET', `/ai/conversations/${CHAT}`).map((c) => c.query.get('last'))).toEqual(['40', '80']);
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  });
+
+  it('eski mesajlar gelmezse okunan sohbet kalır ve yeniden denenir', async () => {
+    let fail = true;
+    const user = userEvent.setup();
+    start('/panel', {
+      [`GET /ai/conversations/${CHAT}`]: ({ query }: { query: URLSearchParams }) =>
+        query.get('last') === '40' ? chat(21, 40, 200) : fail ? { status: 400, body: { message: 'Şu an açılamadı.' } } : chat(1, 0, 0),
+    });
+    await open(user);
+    await user.click(await screen.findByRole('button', { name: 'Eski mesajları göster (40)' }));
+    expect(await screen.findByText('Şu an açılamadı.')).toBeInTheDocument();
+    expect(screen.getByText('Soru 40')).toBeInTheDocument();
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Eski mesajları göster (40)' }));
+    expect(await screen.findByText('Soru 1')).toBeInTheDocument();
   });
 });

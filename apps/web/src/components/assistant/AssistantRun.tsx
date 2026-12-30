@@ -9,7 +9,7 @@ import { type ReactNode, useEffect, useId, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { numberFormat, t as translate } from '../../i18n';
-import { type AiMessage, type AiModel, type AiRun, EFFORT_LABEL, fmtCredits, fmtSeconds, PROVIDER_LABEL } from '../../lib/ai';
+import { type AiConversation, type AiMessage, type AiModel, type AiRun, EFFORT_LABEL, fmtCredits, fmtSeconds, PROVIDER_LABEL } from '../../lib/ai';
 import { fmtDateTime } from '../../lib/format';
 import { isPanelSource } from './AnswerSources';
 
@@ -117,10 +117,10 @@ export function TurnCost({ answer }: { answer: AiMessage }) {
 const LONG_CHAT = 20_000;
 
 /** Konuşmanın toplam birimi; uzadıysa yeni konuşma önerisi. */
-export function ChatUsage({ messages, disabled, onFresh }: { messages: AiMessage[]; disabled: boolean; onFresh(): void }) {
+export function ChatUsage({ messages, older, disabled, onFresh }: { messages: AiMessage[]; older?: AiConversation['older']; disabled: boolean; onFresh(): void }) {
   const answers = messages.filter((m) => m.role === 'ASSISTANT' && m.inputTokens != null);
   if (!answers.length) return null;
-  const sum = (key: 'inputTokens' | 'outputTokens') => answers.reduce((n, m) => n + (m[key] ?? 0), 0);
+  const sum = (key: 'inputTokens' | 'outputTokens') => answers.reduce((n, m) => n + (m[key] ?? 0), older?.[key] ?? 0);
   const [giren, cikan] = [sum('inputTokens'), sum('outputTokens')];
   const n = numberFormat();
   return (

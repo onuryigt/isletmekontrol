@@ -658,18 +658,29 @@ export class AiService {
     return c;
   }
 
-  async conversation(access: Access, id: string) {
+  /** `last` verilirse yalnız son iletiler gelir; pencere bir soruyla başlar ve öncesinin sayısı `older` ile bildirilir. */
+  async conversation(access: Access, id: string, last?: number) {
     return this.db.run(access, async (tx) => {
       const c = await this.ownConversation(tx, access, id);
       // Önce okundu sayılır, sonra iletiler okunur: araya giren yanıt okunmamış kalır.
       if (!currentRequestMeta().readOnly) await this.seen(tx, access, id);
-      const messages = await tx.aiMessage.findMany({ where: { conversationId: id }, orderBy: { createdAt: 'asc' } });
+      const { messages, older } = last ? await this.lastMessages(tx, id, last) : { messages: await tx.aiMessage.findMany({ where: { conversationId: id }, orderBy: { createdAt: 'asc' } }), older: undefined };
       const runs = await tx.aiRun.findMany({ where: { conversationId: id }, orderBy: { createdAt: 'asc' } });
       const visible = messages.map((m) => this.visibleMessage(access, m, runs));
       const latest = runs.at(-1);
       await prepareLanguage(tx);
-      return { id: c.id, title: c.title, model: c.model, topic: c.topic, archivedAt: c.archivedAt, creditsUsed: c.creditsUsed, effort: c.effort, lastMessageAt: c.lastMessageAt, messages: visible, run: latest && latest.status !== 'READY' ? runView(latest, runs) : null };
+      return { id: c.id, title: c.title, model: c.model, topic: c.topic, archivedAt: c.archivedAt, creditsUsed: c.creditsUsed, effort: c.effort, lastMessageAt: c.lastMessageAt, messages: visible, ...(older ? { older } : {}), run: latest && latest.status !== 'READY' ? runView(latest, runs) : null };
     });
+  }
+
+  private async lastMessages(tx: Tx, conversationId: string, last: number) {
+    const rows = (await tx.aiMessage.findMany({ where: { conversationId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: last })).reverse();
+    // Sorusu dışarıda kalan yanıt gösterilmez; önceki parçayla birlikte gelir.
+    const first = rows.length === last ? rows.findIndex((m) => m.role === 'USER') : 0;
+    const messages = first > 0 ? rows.slice(first) : rows;
+    const all = await tx.aiMessage.aggregate({ where: { conversationId }, _count: { _all: true }, _sum: { inputTokens: true, outputTokens: true } });
+    const sum = (key: 'inputTokens' | 'outputTokens') => messages.reduce((n, m) => n + (m[key] ?? 0), 0);
+    return { messages, older: { count: all._count._all - messages.length, inputTokens: (all._sum.inputTokens ?? 0) - sum('inputTokens'), outputTokens: (all._sum.outputTokens ?? 0) - sum('outputTokens') } };
   }
 
   private async unread(tx: Tx, access: Access): Promise<number> {

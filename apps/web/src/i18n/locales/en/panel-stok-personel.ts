@@ -942,6 +942,7 @@ const dict: Dictionary = {
   'Engelleyen talebi aç': 'Open the blocking request',
   'Erkek|cinsiyet': 'Male',
   'eski değer': 'old value',
+  'Eski mesajları göster ({n})': 'Show earlier messages ({n})',
   'Eski satışlar raporlarda bu adla kalır. Bölümleri ve cihazları merkezsiz olur.': 'Past sales keep this name in reports. Its sections and devices will have no center.',
   'Eskiden elle yazılmış tipler. Türe çevirince o müşteriler türe bağlanır.': 'Types typed by hand in the past. Converting one links its customers to the new type.',
   'Eşleme değişti, platform bağlantısını yeniden deneyin.': 'The mapping changed, so test the platform connection again.',

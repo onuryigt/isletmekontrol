@@ -258,6 +258,8 @@ export interface AiConversation {
   /** Son iş bitmediyse ya da başarısızsa durumu. */
   run?: AiRun | null;
   messages: AiMessage[];
+  /** Pencerenin dışında kalan eski iletiler. Eski sunucuda yoktur, bütün iletiler gelir. */
+  older?: { count: number; inputTokens: number; outputTokens: number };
 }
 
 /** s-ai: sohbete yüklenen faturadan taslak. */
@@ -442,7 +444,18 @@ export const useConversations = (f: { q?: string; sort?: 'newest' | 'oldest'; to
     enabled,
     [f.q ?? '', f.sort ?? 'newest', f.topic ?? '', f.archived ? '1' : '0', f.unread ? '1' : '0'],
   );
-export const useConversation = (id: string | null) => useAccountQuery<AiConversation>('ai-conversation', `/ai/conversations/${id}`, !!id, [id]);
+/** Sohbet açılışta son iletileriyle gelir; eskiler düğmeyle, aynı sayıda büyüyerek eklenir. */
+export const CHAT_WINDOW = 40;
+export function useConversation(id: string | null, last = CHAT_WINDOW) {
+  const { api, accountId } = useSession();
+  return useQuery<AiConversation>({
+    queryKey: ['ai-conversation', accountId, id, last],
+    queryFn: () => api.get<AiConversation>(`/ai/conversations/${id}?last=${last}`),
+    enabled: !!accountId && !!id,
+    // Eskiler gelirken okunan sohbet yerinde kalır; başka sohbete geçince kalmaz.
+    placeholderData: (prev, before) => (before?.queryKey[1] === accountId && before.queryKey[2] === id ? prev : undefined),
+  });
+}
 
 /** İşin durumu: hazırlanırken yoklanır, sekme gizliyken durur. */
 export function useRun(id: string | null, pollSeconds: number) {

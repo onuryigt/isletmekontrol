@@ -5,7 +5,7 @@ import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { AiService } from './ai.service';
-import { AskDto, ConnectionCallQueryDto, ConnectionQueryDto, RateMessageDto, RenameConnectionDto, ReportCommentDto, MonthlyAdviceDto, ConversationQueryDto, QuoteFileDto, RetryFileRunDto, RetryRunDto, StartFileRunDto, StartRunDto, CreateConnectionDto, InvoiceDraftQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
+import { AskDto, ConnectionCallQueryDto, ConnectionQueryDto, RateMessageDto, RenameConnectionDto, ReportCommentDto, MonthlyAdviceDto, ConversationQueryDto, ConversationWindowDto, QuoteFileDto, RetryFileRunDto, RetryRunDto, StartFileRunDto, StartRunDto, CreateConnectionDto, InvoiceDraftQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
 import type { UploadedXml } from '../finance/e-belge/einvoice.service';
 import { QuestionFilesInterceptor } from './question-files.interceptor';
 import { FinanceDocumentUploadInterceptor } from '../finance/finance-document-upload.interceptor';
@@ -137,8 +137,8 @@ export class AiController {
 
   @Get('conversations/:id')
   @RequirePermission('AI_USE')
-  conversation(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.ai.conversation(access, id);
+  conversation(@CurrentAccess() access: Access, @Id() id: string, @Query() q: ConversationWindowDto) {
+    return this.ai.conversation(access, id, q.last);
   }
 
   @Patch('conversations/:id')

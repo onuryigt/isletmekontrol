@@ -54,7 +54,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { type ChangeEvent, type FormEvent, Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { type ChangeEvent, type FormEvent, Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ApiError } from '../../api/client';
@@ -95,6 +95,7 @@ import {
   TOPIC_KEYS,
   TOPIC_LABEL,
   useAiOverview,
+  CHAT_WINDOW,
   useConversation,
   useConversations,
   useRun,
@@ -110,7 +111,7 @@ import { ConfirmDialog, ErrorAlert, Loading } from '../common';
 import { estimateConversations } from '../shell/ConversationEstimate';
 import { StatusBadge } from '../ui';
 import { ASSISTANT_CHART_COLORS } from '../../design/tokens';
-import { currentLocale, t as translate } from '../../i18n';
+import { currentLocale, numberFormat, t as translate } from '../../i18n';
 import { AnswerCopy } from './AnswerCopy';
 import { AnswerDownload } from './AnswerDownload';
 import { MicCheck } from './MicCheck';
@@ -617,7 +618,9 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
   // Kalan kredinin kaç konuşmaya yeteceği kişinin kendi konuşmalarından hesaplanır.
   // Boş sohbette son konuşmalar da aynı listeden gösterilir.
   const recent = useConversations({}, !!overview.data && !supportView && (!conversationId || (!!overview.data.features?.freeText && !overview.data.ownKey)));
-  const conversation = useConversation(conversationId);
+  const [chatWindow, setChatWindow] = useState<{ id: string; last: number } | null>(null);
+  const windowSize = chatWindow && chatWindow.id === conversationId ? chatWindow.last : CHAT_WINDOW;
+  const conversation = useConversation(conversationId, windowSize);
   // Bu ekranda başlatılan iş; sohbet yeniden açıldıysa sunucunun bildirdiği iş.
   const [startedRun, setStartedRun] = useState<string | null>(null);
   const savedRun = conversation.data?.run ?? null;
@@ -795,7 +798,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
 
   // Sohbeti açmak yanıtını okundu sayar: düğmedeki nokta ve zil tazelenir.
   // Açıkken gelen yanıt da sohbet yeniden okununca okunmuş olur.
-  const opened = conversation.data && `${conversation.data.id}:${conversation.data.messages.length}`;
+  const opened = conversation.data && `${conversation.data.id}:${conversation.data.messages.at(-1)?.id}`;
   useEffect(() => {
     if (opened) void Promise.all(READ_INVALIDATE.map((k) => qc.invalidateQueries({ queryKey: [k] })));
   }, [opened, qc]);
@@ -816,9 +819,39 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     if (saved) setPending((items) => items.length && items.every((m) => saved.some((s) => s.id === m.id)) ? [] : items);
   }, [conversation.data]);
 
+  // Eski iletiler üste eklenince okunan yer kaymaz: alttan uzaklık korunur.
+  const chatRef = useRef<HTMLDivElement>(null);
+  const keepPlace = useRef<number | null>(null);
+  const [olderError, setOlderError] = useState<{ id: string; error: Error } | null>(null);
+  const loadOlder = () => {
+    if (!conversationId) return;
+    const box = chatRef.current;
+    keepPlace.current = box ? box.scrollHeight - box.scrollTop : 0;
+    setOlderError(null);
+    setChatWindow({ id: conversationId, last: windowSize + CHAT_WINDOW });
+  };
+  // Eskiler gelmezse okunan pencereye dönülür; sohbet boşalmaz, düğme yeniden denenir.
+  const windowError = conversationId && windowSize > CHAT_WINDOW && !conversation.data ? conversation.error : null;
+  useLayoutEffect(() => {
+    if (!windowError || !conversationId) return;
+    keepPlace.current = null;
+    setOlderError({ id: conversationId, error: windowError });
+    setChatWindow({ id: conversationId, last: windowSize - CHAT_WINDOW });
+  }, [windowError, conversationId, windowSize]);
+  const older = conversation.data?.older;
+  const olderCount = older?.count ?? 0;
+  useLayoutEffect(() => {
+    const box = chatRef.current;
+    if (keepPlace.current !== null && box && !conversation.isPlaceholderData) box.scrollTop = box.scrollHeight - keepPlace.current;
+  }, [conversation.data, conversation.isPlaceholderData]);
+
   useEffect(() => {
+    if (keepPlace.current !== null) {
+      if (!conversation.isPlaceholderData) keepPlace.current = null;
+      return;
+    }
     if (conversationId || invoiceFile || ask.error || askRun.error || attachError) endRef.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [conversationId, conversation.data, pending, invoiceFile, ask.error, askRun.error, run?.status, invoiceDraft.error, attachError]);
+  }, [conversationId, conversation.data, conversation.isPlaceholderData, pending, invoiceFile, ask.error, askRun.error, run?.status, invoiceDraft.error, attachError]);
 
   const messages = useMemo(() => {
     const saved = conversation.data?.messages ?? [];
@@ -1084,7 +1117,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
         </Box>
       ) : (
         <>
-          <Stack spacing={1.5} sx={{ flex: 1, minHeight: compact ? 0 : 280, overflowY: 'auto', overflowX: 'hidden',
+          <Stack ref={chatRef} spacing={1.5} sx={{ flex: 1, minHeight: compact ? 0 : 280, overflowY: 'auto', overflowX: 'hidden',
             overscrollBehavior: compact ? 'contain' : 'auto', '& > *': { flexShrink: 0 } }}>
             {!messages.length && <AssistantActions compact={compact} enabled={o.features.assistant} />}
             {conversationId && !messages.length && conversation.isFetching ? (
@@ -1112,6 +1145,14 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                 )}
               </>
             ) : (
+              <>
+              {olderCount > 0 && (
+                <Box sx={{ textAlign: 'center' }}>
+                  <Button color="inherit" sx={{ minHeight: 44 }} disabled={conversation.isPlaceholderData} onClick={loadOlder}>
+                    {conversation.isPlaceholderData ? translate('Yükleniyor…') : translate('Eski mesajları göster ({n})', { n: numberFormat().format(olderCount) })}
+                  </Button>
+                </Box>
+              )}
               <Stack spacing={1.5} aria-live="polite">
                 {messages.map((m) => (
                   <Fragment key={m.id}>
@@ -1132,6 +1173,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                   </Fragment>
                 ))}
               </Stack>
+              </>
             )}
             {editable && !supportView && !conversation.error && !preparing && !failed && (
               <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
@@ -1147,10 +1189,10 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
               <RunFailed run={failed} disabled={disabled || !!fileQuestion.picked} file={failedFile} fileCount={failedQuestion?.fileCount} onFresh={() => selectConversation(null)}
                 onRetry={supportView ? undefined : failedFile ? () => retryFile(failed, failedQuestion!) : retryOf(failed.id, failedQuestion)} />
             )}
-            {!preparing && <ChatUsage messages={messages} disabled={busy} onFresh={() => selectConversation(null)} />}
+            {!preparing && <ChatUsage messages={messages} older={older} disabled={busy} onFresh={() => selectConversation(null)} />}
             {!!messages.length && <AssistantActions compact={compact} enabled={o.features.assistant} />}
 
-            <ErrorAlert error={ask.error ?? askRun.error ?? retryRun.error ?? (startedRun && !runQuery.data ? runQuery.error : null) ?? conversation.error ?? rate.error} />
+            <ErrorAlert error={ask.error ?? askRun.error ?? retryRun.error ?? (startedRun && !runQuery.data ? runQuery.error : null) ?? conversation.error ?? (olderError?.id === conversationId ? olderError?.error : null) ?? rate.error} />
             {attachError && <Alert severity="warning">{attachError}</Alert>}
             {!canFree && o.features.assistant && (
               <Box>

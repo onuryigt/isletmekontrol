@@ -141,6 +141,11 @@ export class ConversationQueryDto {
   @IsOptional() @IsIn(['0', '1']) unread?: '0' | '1';
 }
 
+/** Konuşmanın yalnız son iletileri; verilmezse hepsi (`docs/sozlesme/uzun-sohbet.md`). */
+export class ConversationWindowDto {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(2000) last?: number;
+}
+
 /** s-ai: konuşmayı yeniden adlandırma, konusunu değiştirme, arşivleme. */
 export class UpdateConversationDto {
   @IsOptional() @Transform(trim) @IsString() @Length(1, 80, { message: 'Başlık 1 ile 80 karakter arasında olmalı.' }) @Storable() title?: string;
