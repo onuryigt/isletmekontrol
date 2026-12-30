@@ -1970,6 +1970,7 @@ const all: Record<string, Ten> = {
   "Note: {not}": ["Notiz: {not}", "Note : {not}", "ملاحظة: {not}", "Nota: {not}", "Notitie: {not}", "Заметка: {not}", "Izoh: {not}", "Notatka: {not}", "Notă: {not}", "Beleška: {not}"],
   "Cancellation undone": ["Storno rückgängig gemacht", "Annulation retirée", "تراجع عن الإلغاء", "Cancelación deshecha", "Annulering ongedaan gemaakt", "Отмена снята", "Bekor qilish qaytarildi", "Cofnięto anulowanie", "Anulare revocată", "Otkazivanje poništeno"],
   "Waste undone": ["Verlust rückgängig gemacht", "Perte retirée", "تراجع عن الهدر", "Merma deshecha", "Verspilling ongedaan gemaakt", "Списание снято", "Isrof qaytarildi", "Cofnięto stratę", "Pierdere revocată", "Otpis poništen"],
+  "Begin": ["Starten", "Commencer", "ابدأ", "Empezar", "Beginnen", "Начать", "Boshlash", "Rozpocznij", "Începe", "Počni"],
 };
 /** İlk dördü `terminalAdditional` içinde olanlar. Sıra: nl, ru, uz, pl, ro, sr. */
 const rest: Record<string, readonly [string, string, string, string, string, string]> = {

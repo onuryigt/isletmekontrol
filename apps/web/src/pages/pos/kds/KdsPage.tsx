@@ -278,7 +278,7 @@ function Kitchen({ onLanguages }: { onLanguages(languages: PosLanguage[] | undef
             {!o.remoteCancelled && <Stack {...toolbar} alignItems="center">
               {mixed && <ItemTimer timer={timers[active.indexOf(i)]} />}
               {statusText(pending?.ids.includes(i.id) ? pending.status : i.status)}
-              {individual && i.status === 'SENT' && <Button disabled={actionsBlocked} onClick={() => mark([i], 'PREPARING')}>{tr('Başla', 'Start')}</Button>}
+              {individual && i.status === 'SENT' && <Button disabled={actionsBlocked} onClick={() => mark([i], 'PREPARING')}>{tr('Başla', 'Begin')}</Button>}
               {individual && active.includes(i) && <Button disabled={actionsBlocked} variant="contained" color="success" onClick={() => mark([i], 'READY')}>{tr('Hazır', 'Ready')}</Button>}
               {individual && ready.includes(i) && <Button disabled={actionsBlocked} onClick={() => mark([i], 'SERVED')}>{tr('Servis edildi', 'Served')}</Button>}
             </Stack>}
