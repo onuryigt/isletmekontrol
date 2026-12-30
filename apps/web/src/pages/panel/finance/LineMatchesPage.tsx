@@ -34,7 +34,7 @@ import { useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
-import { filterRowSx, StatusBadge } from '../../../components/ui';
+import { FilterRow, KEEP_VISIBLE, StatusBadge } from '../../../components/ui';
 import { EBELGE_INVALIDATE, EBELGE_PATHS, type LineMatch, matchSummary, multiplierOf, type UnmatchedLine, useLineMatches, useUnmatchedLines } from '../../../lib/ebelge';
 import { fmtDate } from '../../../lib/format';
 import { moduleOn } from '../../../lib/modules';
@@ -249,9 +249,9 @@ export function LineMatchesPage() {
           {t('Stok kartlarını görme yetkiniz olmadığı için eşleşmeleri yalnızca görüntüleyebilirsiniz.')}
         </Alert>
       )}
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={t('Süzgeçler')}>
+      <FilterRow direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={t('Süzgeçler')}>
         <BusinessSelect businesses={scope.businesses} value={businessId} onChange={scope.setBusinessId} />
-        <TextField size="small" label={t('Ara')} placeholder={t('Satır, barkod, kod ya da VKN')} value={q} onChange={(e) => setParam('q', e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
+        <TextField {...KEEP_VISIBLE} size="small" label={t('Ara')} placeholder={t('Satır, barkod, kod ya da VKN')} value={q} onChange={(e) => setParam('q', e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
         {view === 'rules' && <FormControlLabel control={<Switch checked={archived} onChange={(e) => setParam('arsiv', e.target.checked ? '1' : '')} />} label={t('Arşivdekiler')} />}
         {view === 'rules' && !archived && (
           <FormControlLabel
@@ -263,7 +263,7 @@ export function LineMatchesPage() {
         <Button component={RouterLink} to={EBELGE_PATHS.incoming}>
           {t('Gelen e-Faturalar')}
         </Button>
-      </Stack>
+      </FilterRow>
       <Tabs data-tour="muh-eslesme-sekmeler" value={view} onChange={(_, v: string) => setParam('gorunum', v === 'unmatched' ? 'eslenmemis' : '')} sx={{ mb: 2 }} aria-label={t('Görünüm|liste')}>
         <Tab value="rules" label={t('Eşleşmeler')} />
         <Tab value="unmatched" label={unmatched.data ? t('Yalnızca eşlenmemiş ({total})', { total: unmatched.data.total }) : t('Yalnızca eşlenmemiş')} />

@@ -11,7 +11,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
-import { SectionCard, StatusBadge } from '../../../components/ui';
+import { FilterRow, SectionCard, StatusBadge } from '../../../components/ui';
 import { fmtDate } from '../../../lib/format';
 import { can } from '../../../lib/permissions';
 import { useAccess } from '../../../lib/session';
@@ -69,7 +69,7 @@ export function NeedsTab() {
   const summary = q.data?.summary ?? [];
   return (
     <Stack spacing={2}>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} role="group" aria-label={translate('Süzgeçler')} data-tour="egitim-ihtiyac-suzgec">
+      <FilterRow direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} role="group" aria-label={translate('Süzgeçler')} data-tour="egitim-ihtiyac-suzgec">
         <TextField select size="small" label={translate('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
           <MenuItem value="">{translate('Tümü')}</MenuItem>
           {(Object.keys(NEED_STATUS_LABEL) as NeedStatus[]).map((k) => (
@@ -92,7 +92,7 @@ export function NeedsTab() {
             {translate('İhtiyaç ekle')}
           </Button>
         )}
-      </Stack>
+      </FilterRow>
       {summary.length > 0 && (
         <SectionCard title={translate('Şubelere göre')}>
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)' }, gap: 1.5 }} data-tour="egitim-ihtiyac-ozet">

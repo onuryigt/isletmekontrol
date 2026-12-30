@@ -7,7 +7,7 @@ import { ApiError } from '../../../../api/client';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../../../components/common';
 import { ResponsiveTable } from '../../../../components/ResponsiveTable';
 import { useUrlFilters } from '../../../../components/table/useUrlFilters';
-import { filterRowSx, SectionCard } from '../../../../components/ui';
+import { FilterRow, SectionCard } from '../../../../components/ui';
 import { t, tx } from '../../../../i18n';
 import { connectedRows, dropCode, mapCode, type MappingChange, type MappingKind, type MappingResult, type MappingRow, platformLabel, type PlatformBranch, type PlatformMappings as Mappings, saveMappings, usePlatformMappings } from '../../../../lib/deliveryPlatforms';
 import { fmtNumber } from '../../../../lib/format';
@@ -37,7 +37,7 @@ export function PlatformMappings({ branches }: { branches: PlatformBranch[] }) {
   const multi = new Set(places.map((b) => b.businessId)).size > 1;
   return (
     <SectionCard title={t('Ürün ve seçenek eşlemesi')} subtitle={t('Platformdaki kodu kendi ürününüze bağlayın. Bağlanmamış kodla gelen sipariş alınamaz.')}>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }}>
+      <FilterRow direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
         <TextField select size="small" label={t('Şube')} value={f.sube} onChange={(e) => set({ sube: e.target.value, platform: null })}>
           {places.map((b) => (
             <MenuItem key={b.branchId} value={b.branchId}>
@@ -52,7 +52,7 @@ export function PlatformMappings({ branches }: { branches: PlatformBranch[] }) {
             </MenuItem>
           ))}
         </TextField>
-      </Stack>
+      </FilterRow>
       <MappingList key={`${f.sube}:${platform}`} branchId={f.sube} platform={platform} />
     </SectionCard>
   );
@@ -140,7 +140,7 @@ function MappingList({ branchId, platform }: { branchId: string; platform: strin
           {t('Listeden eşle')}
         </Button>
       </Stack>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }}>
+      <FilterRow direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
         <TextField size="small" label={t('Ürün, seçenek ya da kod ara')} value={text} onChange={filter(setText)} />
         <TextField select size="small" label={t('Durum')} value={status} onChange={filter(setStatus)} slotProps={slots}>
           <MenuItem value="">{t('Hepsi')}</MenuItem>
@@ -152,7 +152,7 @@ function MappingList({ branchId, platform }: { branchId: string; platform: strin
           <MenuItem value="ITEM">{t(KIND.ITEM)}</MenuItem>
           <MenuItem value="OPTION">{t(KIND.OPTION)}</MenuItem>
         </TextField>
-      </Stack>
+      </FilterRow>
       <ResponsiveTable
         label={label}
         rows={shown.slice(0, limit)}

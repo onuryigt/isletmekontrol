@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 
 import { ErrorAlert, Loading } from '../../../components/common';
-import { SectionCard } from '../../../components/ui';
+import { FilterRow, SectionCard } from '../../../components/ui';
 import { saveBlob } from '../../../lib/download';
 import { financeQs } from '../../../lib/finance';
 import { fmtDateTime, fmtDay, fmtMoney, fmtNumber } from '../../../lib/format';
@@ -162,7 +162,7 @@ export function PosLoyaltyRecords({ businessId, view, member, openMember, clearM
   };
   return <SectionCard>
     <Stack spacing={2}>
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} useFlexGap flexWrap="wrap" role="group" aria-label={t('Süzgeçler')}>
+      <FilterRow direction={{ xs: 'column', md: 'row' }} spacing={1} useFlexGap flexWrap="wrap" role="group" aria-label={t('Süzgeçler')}>
         {!products && <TextField sx={{ flex: 1, minWidth: 'min(300px, 100%)' }} size="small" label={t(searchLabel[view])}
           value={filters.q} onChange={(e) => set({ q: e.target.value })} />}
         <TextField select size="small" sx={{ minWidth: 160 }} label={rangeLabel[view] ? t(rangeLabel[view]) : t('Tarih')} value={preset}
@@ -207,7 +207,7 @@ export function PosLoyaltyRecords({ businessId, view, member, openMember, clearM
         </TextField>}
         {tickets && <FormControlLabel label={t('Yalnız puanı yazılmamış üyeli adisyonlar')} control={<Checkbox checked={filters.missing === 'yes'} onChange={(_, v) => set({ missing: v ? 'yes' : '' })} />} />}
         {(!products || full) && <Button variant="outlined" startIcon={<DownloadIcon />} disabled={exporting} aria-haspopup="menu" onClick={(e) => setExportMenu(e.currentTarget)}>{t('Dışa aktar')}</Button>}
-      </Stack>
+      </FilterRow>
       <Menu anchorEl={exportMenu} open={!!exportMenu} onClose={() => setExportMenu(null)}>
         <MenuItem onClick={() => download('xlsx')}>{t('Excel (.xlsx)')}</MenuItem>
         <MenuItem onClick={() => download('csv')}>{t('CSV')}</MenuItem>

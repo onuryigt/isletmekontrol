@@ -10,7 +10,7 @@ import { useSearchParams } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
-import { filterRowSx, StatusBadge } from '../../../components/ui';
+import { FilterRow, StatusBadge } from '../../../components/ui';
 import { t } from '../../../i18n';
 import { fmtDate, fmtMoney, fmtNumber } from '../../../lib/format';
 import { GRANT_STATE, type GrantFilter, type ItemPackage, type Named, type PackageGrant, PACKAGES_INVALIDATE, PACKAGES_ROOT, useItemPackages, usePackageGrants } from '../../../lib/itemPackages';
@@ -154,7 +154,7 @@ function GrantsTab({ businessId, packages, packageId, onPackage }: { businessId:
           {t('{n} paketin müşterisi yok. İnternet yokken ya da telefondan üyesiz ödenmiş; müşterisini seçin.', { n: fmtNumber(counts.UNASSIGNED) })}
         </Alert>
       )}
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={t('Süzgeçler')}>
+      <FilterRow direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={t('Süzgeçler')}>
         <TextField select size="small" label={t('Durum')} value={state} onChange={(e) => setState(e.target.value as typeof state)} slotProps={all}>
           {states.map(([v, label]) => <MenuItem key={v} value={v}>{label}{counts ? ` (${fmtNumber(counts[v || 'ALL'])})` : ''}</MenuItem>)}
         </TextField>
@@ -163,7 +163,7 @@ function GrantsTab({ businessId, packages, packageId, onPackage }: { businessId:
           {packages.map((p) => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
         </TextField>
         <TextField size="small" label={t('Müşteri ara')} placeholder={t('Ad, kart kodu ya da adisyon no')} value={search} onChange={(e) => setSearch(e.target.value)} slotProps={{ htmlInput: { maxLength: 60 } }} />
-      </Stack>
+      </FilterRow>
       <ResponsiveTable
         label={t('Satılan paketler')} rows={q.data?.grants ?? []} rowKey={(g) => g.id} loading={q.isPending} error={q.error} onRetry={() => void q.refetch()}
         empty={<EmptyState title={state || packageId || search.trim() ? t('Süzgece uyan paket yok') : t('Henüz paket satılmadı')} text={t('Kasada müşteriyi ekleyip paketi ürün olarak satınca burada görünür.')} />}

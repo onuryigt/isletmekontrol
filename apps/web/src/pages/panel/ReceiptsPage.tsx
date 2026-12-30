@@ -37,7 +37,7 @@ import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import type { SaleListRow, SalesList } from '../../api/types';
 import { EmptyState, ErrorAlert, errorText, Loading, PageHeader } from '../../components/common';
 import { isMixedCurrency, MixedCurrencyNotice } from '../../components/MixedCurrencyNotice';
-import { filterRowSx, StatusBadge } from '../../components/ui';
+import { FilterRow, StatusBadge } from '../../components/ui';
 import { fmtDate, fmtDateTime, fmtDuration, fmtMoney, fmtNumber, fmtPct, timeOf } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useBranches, useBusinesses, useMembers, useSaleAlertSummary, useSalesList } from '../../lib/queries';
@@ -138,7 +138,7 @@ export function ReceiptsPage() {
             return <Chip key={p.key} label={translate(p.label)} color={active ? 'primary' : 'default'} variant={active ? 'filled' : 'outlined'} aria-pressed={active} onClick={() => update({ from: p.from, to: p.to })} />;
           })}
         </Stack>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} flexWrap="wrap" useFlexGap sx={filterRowSx}>
+        <FilterRow direction={{ xs: 'column', md: 'row' }} spacing={2} flexWrap="wrap" useFlexGap>
           <TextField type="date" label={translate('Başlangıç')} value={filters.from} onChange={(e) => e.target.value && update({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
           <TextField type="date" label={translate('Bitiş')} value={filters.to} onChange={(e) => e.target.value && update({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
           {(businesses.data?.length ?? 0) > 1 && (
@@ -177,7 +177,7 @@ export function ReceiptsPage() {
               {translate('Süzgeçleri temizle')}
             </Button>
           )}
-        </Stack>
+        </FilterRow>
       </Card>
       {invalid && (
         <Alert severity="warning" sx={{ mb: 2 }}>
@@ -231,7 +231,7 @@ function ReceiptList({ filters, update, enabled, canManage }: { filters: Receipt
   const narrowed = filters.kind !== 'ALL' || !!filters.method || !!filters.q || !!filters.staffId;
   return (
     <>
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2, ...filterRowSx }} flexWrap="wrap" useFlexGap>
+      <FilterRow direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
         <TextField select label={translate('Fiş türü')} value={filters.kind} onChange={(e) => update({ kind: e.target.value as ReceiptKind })} sx={{ minWidth: 220 }}>
           {RECEIPT_KINDS.map((o) => (
             <MenuItem key={o.value} value={o.value}>
@@ -254,7 +254,7 @@ function ReceiptList({ filters, update, enabled, canManage }: { filters: Receipt
           slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> }, inputLabel: { shrink: true } }}
           sx={{ minWidth: 280 }}
         />
-      </Stack>
+      </FilterRow>
       <ErrorAlert error={list.error} />
       {enabled && list.isPending && <Loading label={translate('Fişler yükleniyor')} />}
       {enabled && !list.error && list.data &&

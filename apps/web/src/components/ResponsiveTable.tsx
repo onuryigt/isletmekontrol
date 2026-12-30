@@ -1,6 +1,6 @@
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Box, Button, Card, CardActionArea, Checkbox, MenuItem, Stack, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { EmptyState, ErrorAlert, Loading } from './common';
 import { t } from '../i18n';
@@ -13,6 +13,44 @@ import { t } from '../i18n';
 export function useNarrowScreen(): boolean {
   const theme = useTheme();
   return useMediaQuery(theme.breakpoints.down('sm'));
+}
+
+/** Telefonda bir kerede çizilen kayıt sayısı. */
+export const PHONE_STEP = 30;
+
+/**
+ * Telefonda uzun liste: ilk `step` kayıt görünür, kalanı düğmeyle eklenir. Geniş
+ * ekranda hepsi görünür. Birkaç kayıt kalıyorsa düğme çıkmaz, liste tam yazılır.
+ * Toplamlar ve toplu seçim `rows` üzerinden değil sayfanın bütün kayıtlarından
+ * hesaplanır; burada yalnız çizim kısalır.
+ */
+export function Gradual<T>({ rows, step = PHONE_STEP, narrow, children }: { rows: readonly T[]; step?: number; narrow?: boolean; children(shown: readonly T[]): ReactNode }) {
+  const detected = useNarrowScreen();
+  const [limit, setLimit] = useState(step);
+  // Hepsi açıldıktan sonra sayfa yeni kayıt getirirse onlar da görünür.
+  const [all, setAll] = useState(false);
+  const cut = (narrow ?? detected) && !all && rows.length > limit + step / 3;
+  const shown = cut ? rows.slice(0, limit) : rows;
+  return (
+    <>
+      {children(shown)}
+      {cut && (
+        <Button
+          fullWidth
+          variant="outlined"
+          color="inherit"
+          sx={{ mt: 1, minHeight: 44, borderColor: 'divider' }}
+          onClick={() => {
+            const next = limit + step;
+            setLimit(next);
+            if (rows.length <= next + step / 3) setAll(true);
+          }}
+        >
+          {t('Daha fazla göster ({n})', { n: rows.length - limit })}
+        </Button>
+      )}
+    </>
+  );
 }
 
 export interface CardField {
@@ -124,7 +162,9 @@ export function ResponsiveTable<T>(props: ResponsiveTableProps<T>) {
   return (
     <Box>
       {props.toolbar}
-      <CardList label={props.label} cards={props.rows.map((r, i) => ({ key: props.rowKey(r, i), spec: props.card(r, i) }))} />
+      <Gradual rows={props.rows} narrow={narrow}>
+        {(rows) => <CardList label={props.label} cards={rows.map((r, i) => ({ key: props.rowKey(r, i), spec: props.card(r, i) }))} />}
+      </Gradual>
       {props.footer}
     </Box>
   );

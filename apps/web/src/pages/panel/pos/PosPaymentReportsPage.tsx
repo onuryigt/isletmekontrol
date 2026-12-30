@@ -20,7 +20,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
-import { SectionCard, StatusBadge } from '../../../components/ui';
+import { FilterRow, KEEP_VISIBLE, SectionCard, StatusBadge } from '../../../components/ui';
 import { saveBlob } from '../../../lib/download';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { usePosMenu } from '../../../lib/posPanel';
@@ -435,7 +435,7 @@ export function PosPaymentReportsPage() {
               <Tab key={t.value} value={t.value} label={translate(t.label)} id={`pr-tab-${t.value}`} aria-controls="pr-panel" />
             ))}
           </Tabs>
-          <Stack direction="row" spacing={1.5} sx={{ mb: 2, '& > *': { flex: '1 1 180px', maxWidth: { sm: 260 } } }} flexWrap="wrap" useFlexGap alignItems="center" role="group" aria-label={translate('Süzgeçler')} data-tour="c-odeme-rapor-suzgec">
+          <FilterRow direction="row" spacing={1.5} sx={{ mb: 2, '& > *': { flex: '1 1 180px', maxWidth: { sm: 260 } } }} flexWrap="wrap" useFlexGap alignItems="center" role="group" aria-label={translate('Süzgeçler')} data-tour="c-odeme-rapor-suzgec">
             {businesses.length > 1 && !f.branchId && (
               <TextField select size="small" label={translate('İşletme')} value={businessId ?? ''} onChange={(e) => setPickedBusiness(e.target.value)} sx={{ minWidth: 200 }}>
                 {businesses.map((b) => (
@@ -482,7 +482,7 @@ export function PosPaymentReportsPage() {
             {f.tab === 'payments' && <CsvButton path={reportPath(f, businessId, { format: 'xlsx' }, false)} name="pos-odemeler" disabled={!businessId || !rangeOk} xlsx />}
             {f.tab === 'daily-methods' && <CsvButton path={reportPath(f, businessId, { format: 'xlsx' }, false)} name={`gunluk-hesap-${f.from}_${f.to}`} disabled={!businessId || !rangeOk} xlsx />}
             {f.tab === 'daily-methods' && <CsvButton path={reportPdfPath(f, businessId)} name={`gunluk-hesap-${f.from}_${f.to}`} disabled={!businessId || !rangeOk} pdf />}
-            {f.tab === 'sold-lines' && <TextField size="small" type="search" label={translate('Ürün ara')} placeholder={translate('Ad ya da kod')} value={f.q ?? ''} onChange={(e) => update({ q: e.target.value })} />}
+            {f.tab === 'sold-lines' && <TextField {...KEEP_VISIBLE} size="small" type="search" label={translate('Ürün ara')} placeholder={translate('Ad ya da kod')} value={f.q ?? ''} onChange={(e) => update({ q: e.target.value })} />}
             <TabFilters f={f} data={report.data} categories={(menu.data?.categories ?? []).filter((c) => !c.archived)} update={update} />
             <Box sx={{ flex: 1 }} />
             {isPaged(f.tab) || f.tab === 'daily-methods' ? (
@@ -490,7 +490,7 @@ export function PosPaymentReportsPage() {
             ) : (
               <LocalCsvButton name={`pos-${f.tab}${f.tab === 'accounts' ? '' : `-${f.from}_${f.to}`}`} cols={COLUMNS[f.tab]} rows={reportRows(report.data)} />
             )}
-          </Stack>
+          </FilterRow>
           {!rangeOk && <Alert severity="warning" sx={{ mb: 2 }}>{tooLong ? translate('Personel tüketimi en fazla 365 gün olabilir.') : translate('Başlangıç bitişten sonra olamaz.')}</Alert>}
           <Box role="tabpanel" id="pr-panel" aria-labelledby={`pr-tab-${f.tab}`} data-tour="c-odeme-rapor-sonuc">
             {f.tab === 'loyalty-cards' && <Typography variant="body2" sx={{ mb:1 }}>{translate('Yalnızca doğrulanmış ve kampanya izni bulunan adresler gösterilir. Şube seçimi o şubede hareketi olan kartları getirir.')}</Typography>}

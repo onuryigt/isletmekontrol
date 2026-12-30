@@ -10,7 +10,7 @@ import { useSearchParams } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
-import { filterRowSx, StatTile, StatusBadge } from '../../../components/ui';
+import { FilterRow, StatTile, StatusBadge } from '../../../components/ui';
 import { t } from '../../../i18n';
 import { financeQs } from '../../../lib/finance';
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, fmtPct } from '../../../lib/format';
@@ -89,7 +89,7 @@ function CardsTab({ businessId, groupId, groupSelect }: { businessId: string; gr
   const filtered = !!(groupId || state || search.trim());
   return (
     <>
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={t('Süzgeçler')} data-tour="h-hediye-suzgec">
+      <FilterRow direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={t('Süzgeçler')} data-tour="h-hediye-suzgec">
         {groupSelect}
         <TextField select size="small" label={t('Durum')} value={state} onChange={(e) => setState(e.target.value as typeof state)} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
           <MenuItem value="">{t('Hepsi')}</MenuItem>
@@ -97,7 +97,7 @@ function CardsTab({ businessId, groupId, groupSelect }: { businessId: string; gr
         </TextField>
         <TextField size="small" label={t('Kart ara')} placeholder={t('Numara, ad ya da telefon')} value={search} onChange={(e) => setSearch(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
         <ExportButtons pdf name="hediye-kartlari" path={`${GIFT_ROOT}/cards/export${financeQs(filter)}`} disabled={!q.data?.total} />
-      </Stack>
+      </FilterRow>
       <ResponsiveTable
         label={t('Hediye kartları')} rows={q.data?.items ?? []} rowKey={(c) => c.id} loading={q.isPending} error={q.error} onRetry={() => void q.refetch()}
         empty={<EmptyState title={filtered ? t('Süzgece uyan kart yok') : t('Henüz kart yok')} text={filtered ? undefined : t('Gruplar sekmesinden kart üretin ya da elinizdeki kartları dosyadan ekleyin.')} />}
@@ -139,7 +139,7 @@ function MovementsTab({ businessId, groupId, groupSelect, branches }: { business
   const all = { select: { displayEmpty: true }, inputLabel: { shrink: true } };
   return (
     <>
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={t('Süzgeçler')}>
+      <FilterRow direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={t('Süzgeçler')}>
         {groupSelect}
         {branches.length > 1 && (
           <TextField select size="small" label={t('Şube')} value={branchId} onChange={(e) => setBranchId(e.target.value)} slotProps={all}>
@@ -154,7 +154,7 @@ function MovementsTab({ businessId, groupId, groupSelect, branches }: { business
         <DayField label={t('Başlangıç')} value={range.from} onChange={(from) => setRange({ ...range, from })} />
         <DayField label={t('Bitiş')} value={range.to} onChange={(to) => setRange({ ...range, to })} />
         <ExportButtons pdf name="hediye-karti-hareketleri" path={`${GIFT_ROOT}/movements/export${financeQs(filter)}`} disabled={!!error || !q.data?.total} />
-      </Stack>
+      </FilterRow>
       {error ? <ErrorAlert error={new Error(error)} /> : (
         <>
           {!!q.data?.totals.length && (

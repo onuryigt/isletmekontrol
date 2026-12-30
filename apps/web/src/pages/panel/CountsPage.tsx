@@ -42,7 +42,7 @@ import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import type { CountEntryView, CountItemKind, CountSessionView, CountTemplate } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { filterRowSx, SectionCard, StatTile, StatusBadge } from '../../components/ui';
+import { FilterRow, SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { dsOf } from '../../design/ds';
 import {
   EXPECTATION_OPTIONS,
@@ -142,13 +142,13 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
             />
           ))}
         </Stack>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap sx={filterRowSx}>
+        <FilterRow direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap>
           <TextField type="date" label={translate('Başlangıç')} value={from} onChange={(e) => setFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
           <TextField type="date" label={translate('Bitiş')} value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
           <BranchSelect branches={branches.data ?? []} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel={translate('Bütün şubeler')} />
           <FormControlLabel control={<Switch checked={flagged} onChange={(e) => setFlagged(e.target.checked)} />} label={translate('Yalnızca farklı olanlar')} />
           <FormControlLabel control={<Switch checked={voided} onChange={(e) => setVoided(e.target.checked)} />} label={translate('Geçersiz sayılanlar')} />
-        </Stack>
+        </FilterRow>
       </Card>
       <ErrorAlert error={report.error} />
       {data && !data.salesModuleOn && (

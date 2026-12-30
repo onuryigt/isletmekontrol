@@ -28,7 +28,7 @@ import {
 import { useState } from 'react';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
-import { filterRowSx, StatTile, StatusBadge } from '../../../components/ui';
+import { FilterRow, StatTile, StatusBadge } from '../../../components/ui';
 import { saveBlob } from '../../../lib/download';
 import { financeQs, kurusOf, tlInput } from '../../../lib/finance';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
@@ -303,7 +303,7 @@ export function TaxCalendarPage() {
           </Stack>
         }
       />
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={t('Süzgeçler')}>
+      <FilterRow direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={t('Süzgeçler')}>
         <BusinessSelect businesses={scope.businesses} value={businessId} onChange={scope.setBusinessId} />
         <TextField select size="small" label={t('Yıl')} value={year} onChange={(e) => setYear(Number(e.target.value))} sx={{ minWidth: 110 }}>
           {[thisYear - 1, thisYear, thisYear + 1].map((y) => (
@@ -313,7 +313,7 @@ export function TaxCalendarPage() {
           ))}
         </TextField>
         <FormControlLabel control={<Checkbox checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />} label={t('Tamamlananları gizle')} />
-      </Stack>
+      </FilterRow>
       {(scope.scope.isPending || (cal.isPending && !!businessId)) && <Loading />}
       <ErrorAlert error={scope.scope.error ?? cal.error ?? icsError} />
       {scope.scope.data && !businessId && <EmptyState title={t('Erişebildiğiniz işletme yok')} text={t('Vergi takvimi işletme düzeyindedir; yetkili kişiden finans izni isteyin.')} />}

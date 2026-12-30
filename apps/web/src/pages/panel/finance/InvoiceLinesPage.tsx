@@ -6,7 +6,7 @@ import { Alert, Button, Card, Dialog, DialogActions, DialogContent, DialogTitle,
 import { useState } from 'react';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
-import { StatusBadge } from '../../../components/ui';
+import { KEEP_VISIBLE, StatusBadge } from '../../../components/ui';
 import { financeQs } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { changeLabel, qtyInput, useInvoiceLines, usePriceHistory } from '../../../lib/ledger';
@@ -137,7 +137,7 @@ export function InvoiceLinesPage() {
           ))}
         </TextField>
         <TagFilter businessId={scope.businessId} value={tagId} onChange={setTagId} />
-        <TextField size="small" label={t('Ara')} placeholder={t('Ürün adı ya da belge no')} value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
+        <TextField {...KEEP_VISIBLE} size="small" label={t('Ara')} placeholder={t('Ürün adı ya da belge no')} value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
       </FilterBar>
       {rangeError && (
         <Alert severity="warning" sx={{ mb: 2 }}>

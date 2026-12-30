@@ -38,7 +38,8 @@ import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-d
 import type { AttendanceRecord, MissedShift } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { CorrectionHistory } from './CorrectionHistory';
-import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
+import { CardList, type CardSpec, Gradual, useNarrowScreen } from '../../components/ResponsiveTable';
+import { FilterRow, SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { addDays, combine, dayKey, fmtDay, fmtDuration, timeOf } from '../../lib/format';
 import { useDepartments } from '../../lib/departments';
 import { can } from '../../lib/permissions';
@@ -100,6 +101,7 @@ export function AttendancePanelPage() {
   const list = useMemo(() => (records.data ?? []).filter((r) => !roleId || r.roleId === roleId), [records.data, roleId]);
   // Gelmeyenler ek bilgidir: alınamazsa ekran onsuz çalışır.
   const missed = (missedQuery.data ?? []).filter((m) => !roleId || m.roleId === roleId);
+  const phone = useNarrowScreen();
   const now = new Date();
   const inside = list.filter((r) => !r.clockOutAt && !isForgotten(r, now));
   const onBreak = inside.filter((r) => r.openBreak);
@@ -115,6 +117,73 @@ export function AttendancePanelPage() {
   const totalMinutes = totals.reduce((a, t) => a + t.minutes, 0);
   const shown = filterRecords(list, { q, kind }, (r) => isForgotten(r, now));
   const days = groupByDay(shown);
+  const sourceChips = (r: AttendanceRecord) => (
+    <>
+      {(r.clockInMethod === 'QR' || r.clockOutMethod === 'QR') && (
+        <Tooltip title={qrTitle(r)}>
+          <Chip size="small" variant="outlined" label="QR" sx={{ mr: 1 }} />
+        </Tooltip>
+      )}
+      {(r.source === 'MANAGER' || r.edited) && (
+        <Tooltip title={r.note ?? ''}>
+          <Chip size="small" variant="outlined" label={r.source === 'MANAGER' ? translate('Elle girildi') : translate('Düzeltildi')} sx={{ mr: 1 }} />
+        </Tooltip>
+      )}
+    </>
+  );
+  const recordActions = (r: AttendanceRecord) =>
+    editable(r) && (
+      <>
+        <IconButton size="small" aria-label={translate('{personName} molaları', { personName: r.personName })} onClick={() => setBreaksOf(r.id)}>
+          <BreakIcon fontSize="small" />
+        </IconButton>
+        <IconButton size="small" aria-label={translate('{personName} kaydını düzenle', { personName: r.personName })} onClick={() => setEditing(r)}>
+          <EditIcon fontSize="small" />
+        </IconButton>
+        <IconButton size="small" aria-label={translate('{personName} kaydını sil', { personName: r.personName })} onClick={() => setDeleting(r)}>
+          <DeleteIcon fontSize="small" />
+        </IconButton>
+      </>
+    );
+  /** Telefonda bir giriş-çıkış kaydı: saatler ve uyarılar yana kaydırmadan görünür. */
+  const recordCard = (r: AttendanceRecord): CardSpec => ({
+    title: r.personName,
+    label: r.personName,
+    subtitle: [r.branchName, r.departmentName].filter(Boolean).join(' · '),
+    amount: r.clockOutAt && !r.missingClockOut ? fmtDuration(r.netMinutes) : undefined,
+    badge: (
+      <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" columnGap={1} rowGap={0.5} sx={{ '&:empty': { display: 'none' } }}>
+        {isForgotten(r, now) ? <StatusBadge status="behind" label={translate('Çıkış yok')} /> : !r.clockOutAt && <StatusBadge status="ontrack" label={translate('İçeride')} />}
+        {(r.plan?.lateMinutes ?? 0) > 0 && <StatusBadge status="behind" label={translate('{minutesText} geç', { minutesText: minutesText(r.plan!.lateMinutes) })} />}
+        {(r.plan?.earlyLeaveMinutes ?? 0) > 0 && <StatusBadge status="behind" label={translate('{minutesText} erken', { minutesText: minutesText(r.plan!.earlyLeaveMinutes) })} />}
+        {r.openBreak && <StatusBadge status="info" label={translate('Molada')} />}
+        {r.longBreaks > 0 && <StatusBadge status="behind" label={translate('Uzun mola')} />}
+        {sourceChips(r)}
+      </Stack>
+    ),
+    fields: [
+      hasPlanInfo && { label: translate('Vardiya'), value: r.plan ? `${timeOf(r.plan.startsAt)}–${timeOf(r.plan.endsAt)}` : translate('Vardiyasız') },
+      {
+        label: r.clockOutAt ? translate('Giriş – çıkış') : translate('Giriş|mesai'),
+        value: `${timeOf(r.clockInAt)}${r.clockOutAt ? `–${timeOf(r.clockOutAt)}` : ''}${r.clockInDistanceM != null ? ` ${translate('({metre} m)', { metre: r.clockInDistanceM })}` : ''}`,
+      },
+      r.breakMinutes > 0 && { label: translate('Mola'), value: fmtDuration(r.breakMinutes) },
+      !!r.note && { label: translate('Not'), value: r.note },
+    ],
+    actions: recordActions(r) || undefined,
+    onOpen: openPerson ? () => openPerson(r.membershipId) : undefined,
+  });
+  const dayHead = (d: (typeof days)[number]) => (
+    <>
+      <Typography variant="body2" fontWeight={700} component="span">
+        {d.label}
+      </Typography>
+      <Typography variant="body2" color="text.secondary" component="span">
+        {' '}
+        · {translate('{n} kişi · {sure} net', { n: d.people, sure: fmtDuration(d.netMinutes) })}
+      </Typography>
+    </>
+  );
   const absent = missed.filter((m) => m.state === 'ABSENT');
   const waiting = missed.filter((m) => m.state === 'NOT_ARRIVED');
   const preset = activeAttendancePreset({ from, to });
@@ -157,7 +226,7 @@ export function AttendancePanelPage() {
           />
         ))}
       </Stack>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2 }}>
+      <FilterRow direction={{ xs: 'column', sm: 'row' }} spacing={2} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={translate('Süzgeçler')}>
         {(branches.data?.length ?? 0) > 1 && (
           <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel={translate('Bütün şubeler')} />
         )}
@@ -173,7 +242,7 @@ export function AttendancePanelPage() {
             ))}
           </TextField>
         )}
-      </Stack>
+      </FilterRow>
       {waiting.length > 0 && (
         <Alert severity="warning" sx={{ mb: 2 }} role="status" aria-label={translate('Vardiyası başladı, giriş yok')}>
           <strong>{translate('Vardiyası başladı, giriş yapmadı:')}</strong>{' '}
@@ -259,136 +328,125 @@ export function AttendancePanelPage() {
               ))}
             </ToggleButtonGroup>
           </Stack>
-          <TableContainer component={Card}>
-            <Table size="small" aria-label={translate('Giriş-çıkış kayıtları')}>
-              <TableHead>
-                <TableRow>
-                  <TableCell>{translate('Kişi')}</TableCell>
-                  <TableCell>{translate('Şube')}</TableCell>
-                  {hasPlanInfo && <TableCell>{translate('Vardiya')}</TableCell>}
-                  <TableCell>{translate('Giriş|mesai')}</TableCell>
-                  <TableCell>{translate('Çıkış|mesai')}</TableCell>
-                  <TableCell>{translate('Mola')}</TableCell>
-                  <TableCell align="right">{translate('Net süre')}</TableCell>
-                  <TableCell />
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {days.length === 0 && (
+          {phone && days.length > 0 ? (
+            <Gradual rows={days} step={2}>
+              {(shownDays) => (
+                <Stack spacing={2}>
+                  {shownDays.map((d) => (
+                    <Box component="section" aria-label={d.label} key={d.day}>
+                      <Box sx={{ mb: 0.75 }}>{dayHead(d)}</Box>
+                      <CardList label={translate('Giriş-çıkış kayıtları')} cards={d.records.map((r) => ({ key: r.id, spec: recordCard(r) }))} />
+                    </Box>
+                  ))}
+                </Stack>
+              )}
+            </Gradual>
+          ) : (
+            <TableContainer component={Card}>
+              <Table size="small" aria-label={translate('Giriş-çıkış kayıtları')}>
+                <TableHead>
                   <TableRow>
-                    <TableCell colSpan={8}>
-                      <Typography color="text.secondary">{translate('Bu süzgece uyan kayıt yok.')}</Typography>
-                    </TableCell>
+                    <TableCell>{translate('Kişi')}</TableCell>
+                    <TableCell>{translate('Şube')}</TableCell>
+                    {hasPlanInfo && <TableCell>{translate('Vardiya')}</TableCell>}
+                    <TableCell>{translate('Giriş|mesai')}</TableCell>
+                    <TableCell>{translate('Çıkış|mesai')}</TableCell>
+                    <TableCell>{translate('Mola')}</TableCell>
+                    <TableCell align="right">{translate('Net süre')}</TableCell>
+                    <TableCell />
                   </TableRow>
-                )}
-                {days.map((d) => (
-                  <Fragment key={d.day}>
-                    <TableRow sx={{ bgcolor: 'action.hover' }}>
-                      <TableCell colSpan={hasPlanInfo ? 8 : 7} sx={{ py: 0.75 }}>
-                        <Typography variant="body2" fontWeight={700} component="span">
-                          {d.label}
-                        </Typography>
-                        <Typography variant="body2" color="text.secondary" component="span">
-                          {' '}
-                          · {translate('{n} kişi · {sure} net', { n: d.people, sure: fmtDuration(d.netMinutes) })}
-                        </Typography>
+                </TableHead>
+                <TableBody>
+                  {days.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={8}>
+                        <Typography color="text.secondary">{translate('Bu süzgece uyan kayıt yok.')}</Typography>
                       </TableCell>
                     </TableRow>
-                    {d.records.map((r) => (
-                      <TableRow key={r.id} hover>
-                        <TableCell>
-                          {openPerson ? (
-                            <Link component="button" type="button" underline="hover" onClick={() => openPerson(r.membershipId)} sx={{ color: 'text.primary', fontWeight: 600 }}>
-                              {r.personName}
-                            </Link>
-                          ) : (
-                            r.personName
-                          )}
+                  )}
+                  {days.map((d) => (
+                    <Fragment key={d.day}>
+                      <TableRow sx={{ bgcolor: 'action.hover' }}>
+                        <TableCell colSpan={hasPlanInfo ? 8 : 7} sx={{ py: 0.75 }}>
+                          {dayHead(d)}
                         </TableCell>
-                        <TableCell>
-                          {r.branchName}
-                          {r.departmentName && (
-                            <Typography variant="body2" color="text.secondary">
-                              {r.departmentName}
-                            </Typography>
-                          )}
-                        </TableCell>
-                        {hasPlanInfo && (
-                          <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-                            {r.plan ? (
-                              `${timeOf(r.plan.startsAt)}–${timeOf(r.plan.endsAt)}`
+                      </TableRow>
+                      {d.records.map((r) => (
+                        <TableRow key={r.id} hover>
+                          <TableCell>
+                            {openPerson ? (
+                              <Link component="button" type="button" underline="hover" onClick={() => openPerson(r.membershipId)} sx={{ color: 'text.primary', fontWeight: 600 }}>
+                                {r.personName}
+                              </Link>
                             ) : (
-                              <Typography component="span" variant="body2" color="text.secondary">
-                                {translate('Vardiyasız')}
+                              r.personName
+                            )}
+                            {/* Son sütunda dururken 1366 pikselde sil düğmesini tablonun dışına itiyordu. */}
+                            <Box sx={{ mt: 0.25, '&:empty': { display: 'none' } }}>{sourceChips(r)}</Box>
+                          </TableCell>
+                          <TableCell>
+                            {r.branchName}
+                            {r.departmentName && (
+                              <Typography variant="body2" color="text.secondary">
+                                {r.departmentName}
                               </Typography>
                             )}
                           </TableCell>
-                        )}
-                        <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                          <Stack direction="row" spacing={0.75} alignItems="center">
-                            <span>{timeOf(r.clockInAt)}</span>
-                            {r.clockInDistanceM != null && (
-                              <Typography component="span" variant="caption" color="text.secondary">
-                                {translate('({metre} m)', { metre: r.clockInDistanceM })}
-                              </Typography>
-                            )}
-                            {(r.plan?.lateMinutes ?? 0) > 0 && <StatusBadge status="behind" label={translate('{minutesText} geç', { minutesText: minutesText(r.plan!.lateMinutes) })} />}
-                          </Stack>
-                        </TableCell>
-                        <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                          {isForgotten(r, now) ? (
-                            <StatusBadge status="behind" label={translate('Çıkış yok')} />
-                          ) : r.clockOutAt ? (
+                          {hasPlanInfo && (
+                            <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                              {r.plan ? (
+                                `${timeOf(r.plan.startsAt)}–${timeOf(r.plan.endsAt)}`
+                              ) : (
+                                <Typography component="span" variant="body2" color="text.secondary">
+                                  {translate('Vardiyasız')}
+                                </Typography>
+                              )}
+                            </TableCell>
+                          )}
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>
                             <Stack direction="row" spacing={0.75} alignItems="center">
-                              <span>{timeOf(r.clockOutAt)}</span>
-                              {(r.plan?.earlyLeaveMinutes ?? 0) > 0 && <StatusBadge status="behind" label={translate('{minutesText} erken', { minutesText: minutesText(r.plan!.earlyLeaveMinutes) })} />}
+                              <span>{timeOf(r.clockInAt)}</span>
+                              {r.clockInDistanceM != null && (
+                                <Typography component="span" variant="caption" color="text.secondary">
+                                  {translate('({metre} m)', { metre: r.clockInDistanceM })}
+                                </Typography>
+                              )}
+                              {(r.plan?.lateMinutes ?? 0) > 0 && <StatusBadge status="behind" label={translate('{minutesText} geç', { minutesText: minutesText(r.plan!.lateMinutes) })} />}
                             </Stack>
-                          ) : (
-                            <StatusBadge status="ontrack" label={translate('İçeride')} />
-                          )}
-                        </TableCell>
-                        <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                          <Stack direction="row" spacing={0.75} alignItems="center">
-                            {r.breakMinutes > 0 && <span>{fmtDuration(r.breakMinutes)}</span>}
-                            {r.openBreak && <StatusBadge status="info" label={translate('Molada')} />}
-                            {r.longBreaks > 0 && <StatusBadge status="behind" label={translate('Uzun mola')} />}
-                          </Stack>
-                        </TableCell>
-                        <TableCell align="right" sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-                          {r.clockOutAt && !r.missingClockOut ? fmtDuration(r.netMinutes) : ''}
-                        </TableCell>
-                        <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                          {(r.clockInMethod === 'QR' || r.clockOutMethod === 'QR') && (
-                            <Tooltip title={qrTitle(r)}>
-                              <Chip size="small" variant="outlined" label="QR" sx={{ mr: 1 }} />
-                            </Tooltip>
-                          )}
-                          {(r.source === 'MANAGER' || r.edited) && (
-                            <Tooltip title={r.note ?? ''}>
-                              <Chip size="small" variant="outlined" label={r.source === 'MANAGER' ? translate('Elle girildi') : translate('Düzeltildi')} sx={{ mr: 1 }} />
-                            </Tooltip>
-                          )}
-                          {editable(r) && (
-                            <>
-                              <IconButton size="small" aria-label={translate('{personName} molaları', { personName: r.personName })} onClick={() => setBreaksOf(r.id)}>
-                                <BreakIcon fontSize="small" />
-                              </IconButton>
-                              <IconButton size="small" aria-label={translate('{personName} kaydını düzenle', { personName: r.personName })} onClick={() => setEditing(r)}>
-                                <EditIcon fontSize="small" />
-                              </IconButton>
-                              <IconButton size="small" aria-label={translate('{personName} kaydını sil', { personName: r.personName })} onClick={() => setDeleting(r)}>
-                                <DeleteIcon fontSize="small" />
-                              </IconButton>
-                            </>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </Fragment>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
+                          </TableCell>
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                            {isForgotten(r, now) ? (
+                              <StatusBadge status="behind" label={translate('Çıkış yok')} />
+                            ) : r.clockOutAt ? (
+                              <Stack direction="row" spacing={0.75} alignItems="center">
+                                <span>{timeOf(r.clockOutAt)}</span>
+                                {(r.plan?.earlyLeaveMinutes ?? 0) > 0 && <StatusBadge status="behind" label={translate('{minutesText} erken', { minutesText: minutesText(r.plan!.earlyLeaveMinutes) })} />}
+                              </Stack>
+                            ) : (
+                              <StatusBadge status="ontrack" label={translate('İçeride')} />
+                            )}
+                          </TableCell>
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                            <Stack direction="row" spacing={0.75} alignItems="center">
+                              {r.breakMinutes > 0 && <span>{fmtDuration(r.breakMinutes)}</span>}
+                              {r.openBreak && <StatusBadge status="info" label={translate('Molada')} />}
+                              {r.longBreaks > 0 && <StatusBadge status="behind" label={translate('Uzun mola')} />}
+                            </Stack>
+                          </TableCell>
+                          <TableCell align="right" sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                            {r.clockOutAt && !r.missingClockOut ? fmtDuration(r.netMinutes) : ''}
+                          </TableCell>
+                          <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                            {recordActions(r)}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </Fragment>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
           {absent.length > 0 && (
             <Box sx={{ mt: 3 }}>
               <SectionCard title={translate('Gelmeyen vardiyalar')} subtitle={translate('Vardiyası vardı, hiç giriş yapmadı. Onaylı izindekiler sayılmaz.')}>

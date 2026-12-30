@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
-import { filterRowSx, StatTile } from '../../../components/ui';
+import { FilterRow, StatTile } from '../../../components/ui';
 import { type JournalEntry, previousMonthRange, qs, useJournal, useJournalBatches } from '../../../lib/accounting';
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber } from '../../../lib/format';
 import { invoicePath } from '../../../lib/ledger';
@@ -129,7 +129,7 @@ export function JournalTab({ businessId }: { businessId: string }) {
       <Typography variant="body2" color="text.secondary">
         {t('Onaylı faturalar, ödeme ve tahsilatlar, giderler, kapanmış dönemlerin maliyet kapanışı ve yıl sonu amortismanı muhasebe fişine çevrilir. Her fiş borç ve alacakta dengelidir. Dosyayı muhasebecinize gönderin ya da muhasebe programının fiş aktarımıyla içe alın; canlı bağlantı gerekmez.')}
       </Typography>
-      <Stack direction={{ xs: 'column', sm: 'row' }} gap={1.5} alignItems={{ sm: 'center' }} flexWrap="wrap" sx={filterRowSx}>
+      <FilterRow direction={{ xs: 'column', sm: 'row' }} gap={1.5} alignItems={{ sm: 'center' }} flexWrap="wrap">
         <TextField size="small" type="date" label={t('Başlangıç')} value={from} onChange={(e) => setFrom(e.target.value)} InputLabelProps={{ shrink: true }} />
         <TextField size="small" type="date" label={t('Bitiş')} value={to} onChange={(e) => setTo(e.target.value)} InputLabelProps={{ shrink: true }} />
         <TextField select size="small" label={t('Dosya düzeni')} value={layout} onChange={(e) => setLayout(e.target.value)} sx={{ minWidth: 240 }}>
@@ -156,7 +156,7 @@ export function JournalTab({ businessId }: { businessId: string }) {
           <DownloadButton path={exportPath('xlsx')} name={`yevmiye-${salesBasis === 'TICKET' ? 'adisyon-' : ''}${from}-${to}.xlsx`} label={t('Excel')} disabled={!!rangeError || !!companyError || !j?.entryCount} onDone={downloaded} />
           <DownloadButton path={exportPath('csv')} name={`yevmiye-${salesBasis === 'TICKET' ? 'adisyon-' : ''}${from}-${to}.csv`} label="CSV" disabled={!!rangeError || !!companyError || !j?.entryCount} onDone={downloaded} />
         </Stack>
-      </Stack>
+      </FilterRow>
       {counts && <FormControlLabel control={<Checkbox checked={mark} onChange={(e) => setMark(e.target.checked)} />} label={t('İndirince belgeleri muhasebeye geçti say')} />}
       {counts && documents === 'NEW' && <Alert severity="info">{t('Yalnız fatura, ödeme ve tahsilat fişleri girer. Gider, adisyon ve kapanış fişleri için bütün fişleri seçin.')}</Alert>}
       <Typography variant="caption" color="text.secondary">

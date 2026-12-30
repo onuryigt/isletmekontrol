@@ -24,7 +24,7 @@ import type { SalesSummary } from '../../api/types';
 import { ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { isMixedCurrency, MixedCurrencyNotice } from '../../components/MixedCurrencyNotice';
 import { BarChart } from '../../components/charts/BarChart';
-import { StatTile, type Trend } from '../../components/ui';
+import { FilterRow, StatTile, type Trend } from '../../components/ui';
 import { saveBlob } from '../../lib/download';
 import { dsOf } from '../../design/ds';
 import { fmtDate, fmtChange, fmtMoney, fmtMoneyCompact, fmtPct } from '../../lib/format';
@@ -166,7 +166,7 @@ export function SalesPage() {
         }
       />
       <Card sx={{ p: 2, mb: 2 }}>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} flexWrap="wrap" useFlexGap sx={{ '& > .MuiFormControl-root': { width: { xs: '100%', md: 'auto' }, minWidth: { md: 170 } } }}>
+        <FilterRow direction={{ xs: 'column', md: 'row' }} spacing={1.5} flexWrap="wrap" useFlexGap role="group" aria-label={translate('Süzgeçler')}>
           <TextField type="date" label={translate('Başlangıç')} value={filters.from} onChange={(e) => set({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
           <TextField type="date" label={translate('Bitiş')} value={filters.to} onChange={(e) => set({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
           {(businesses.data?.length ?? 0) > 1 && (
@@ -185,7 +185,7 @@ export function SalesPage() {
             <MenuItem value="previous">{translate('Önceki dönem')}</MenuItem>
             <MenuItem value="lastYear">{translate('Geçen yıl aynı günler')}</MenuItem>
           </TextField>
-        </Stack>
+        </FilterRow>
       </Card>
       {invalid && (
         <Alert severity="warning" sx={{ mb: 2 }}>

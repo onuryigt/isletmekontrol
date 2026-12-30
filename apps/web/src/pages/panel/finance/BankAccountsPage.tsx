@@ -39,7 +39,7 @@ import { BranchTextField } from '../../../components/BranchTextField';
 import { useMemo, useState } from 'react';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
-import { filterRowSx, StatTile, StatusBadge } from '../../../components/ui';
+import { FilterRow, StatTile, StatusBadge } from '../../../components/ui';
 import { financeQs, shiftDay, tlInput, useExpenses, useFinanceCategories } from '../../../lib/finance';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useOpenInvoices } from '../../../lib/ledger';
@@ -941,10 +941,10 @@ export function BankAccountsPage() {
           </Stack>
         }
       />
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={t('Süzgeçler')}>
+      <FilterRow direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={t('Süzgeçler')}>
         <BusinessSelect businesses={scope.businesses} value={businessId} onChange={scope.setBusinessId} />
         <FormControlLabel control={<Checkbox checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />} label={t('Arşivdekiler de')} />
-      </Stack>
+      </FilterRow>
       {(scope.scope.isPending || (accounts.isPending && !!businessId)) && <Loading />}
       <ErrorAlert error={scope.scope.error ?? accounts.error} />
 

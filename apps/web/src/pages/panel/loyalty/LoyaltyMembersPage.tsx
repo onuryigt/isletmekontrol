@@ -34,7 +34,7 @@ import { useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
-import { filterRowSx, StatTile, StatusBadge } from '../../../components/ui';
+import { FilterRow, KEEP_VISIBLE, NOT_A_FILTER, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtNumber } from '../../../lib/format';
 import { partyPath } from '../../../lib/ledger';
 import { balanceLabel, LOYALTY_INVALIDATE, LOYALTY_PATHS, type LoyaltyMember, type MemberDetail, pointsLabel, TX_KIND_LABEL, useLoyaltyMember, useLoyaltyMembers } from '../../../lib/loyalty';
@@ -372,10 +372,10 @@ export function LoyaltyMembersPage() {
           {!program.canManage && ` ${translate('Programı işletmenin tamamında sadakat yöneten kişi kurar.')}`}
         </Alert>
       )}
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={translate('Süzgeçler')} data-tour="c-sadakat-uye-suzgec">
+      <FilterRow direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={translate('Süzgeçler')} data-tour="c-sadakat-uye-suzgec">
         <UnitSelects units={units} />
-        <TextField size="small" label={translate('Ara')} placeholder={translate('Ad, telefon ya da kart kodu')} value={q} onChange={(e) => setParam('q', e.target.value)} slotProps={{ htmlInput: { maxLength: 60 } }} />
-        <TextField select size="small" label={translate('Sırala')} value={sort} onChange={(e) => setParam('sirala', e.target.value === 'recent' ? '' : e.target.value)} sx={{ minWidth: 160 }}>
+        <TextField {...KEEP_VISIBLE} size="small" label={translate('Ara')} placeholder={translate('Ad, telefon ya da kart kodu')} value={q} onChange={(e) => setParam('q', e.target.value)} slotProps={{ htmlInput: { maxLength: 60 } }} />
+        <TextField select {...NOT_A_FILTER} size="small" label={translate('Sırala')} value={sort} onChange={(e) => setParam('sirala', e.target.value === 'recent' ? '' : e.target.value)} sx={{ minWidth: 160 }}>
           <MenuItem value="recent">{translate('Son ziyaret')}</MenuItem>
           <MenuItem value="name">{translate('Ad')}</MenuItem>
           <MenuItem value="balance">{translate('Bakiye')}</MenuItem>
@@ -389,7 +389,7 @@ export function LoyaltyMembersPage() {
           </TextField>
         )}
         <FormControlLabel control={<Switch checked={archived} onChange={(e) => setParam('arsiv', e.target.checked ? '1' : '')} />} label={translate('Arşivdekiler')} />
-      </Stack>
+      </FilterRow>
       {(units.scope.isPending || list.isPending) && <Loading />}
       <ErrorAlert error={units.scope.error ?? list.error} />
       {units.branch?.ownProgram && (

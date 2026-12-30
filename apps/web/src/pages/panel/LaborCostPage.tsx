@@ -31,7 +31,7 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import type { LaborCell, LaborCostReport } from '../../api/types';
 import { BarChart } from '../../components/charts/BarChart';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { filterRowSx, Meter, SectionCard, StatTile, StatusBadge } from '../../components/ui';
+import { FilterRow, Meter, SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { saveBlob } from '../../lib/download';
 import { fmtDate, fmtDuration, fmtMoney, fmtMoneyWhole, fmtNumber } from '../../lib/format';
 import { can } from '../../lib/permissions';
@@ -355,7 +355,7 @@ export function LaborCostPage() {
         }
       />
       <Card sx={{ p: 2, mb: 2 }} data-tour="c-maliyet-suzgec">
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} flexWrap="wrap" useFlexGap alignItems={{ md: 'center' }} sx={filterRowSx}>
+        <FilterRow direction={{ xs: 'column', md: 'row' }} spacing={2} flexWrap="wrap" useFlexGap alignItems={{ md: 'center' }}>
           <ToggleButtonGroup
             exclusive
             size="small"
@@ -381,7 +381,7 @@ export function LaborCostPage() {
           {branchList.length > 1 && (
             <BranchSelect branches={branchList} businesses={businesses.data ?? []} value={filters.branchId} onChange={(id) => set({ branchId: id })} allLabel={translate('Bütün şubeler')} />
           )}
-        </Stack>
+        </FilterRow>
       </Card>
       {invalid && <Alert severity="warning" sx={{ mb: 2 }}>{invalid}</Alert>}
       <ErrorAlert error={downloadError} />

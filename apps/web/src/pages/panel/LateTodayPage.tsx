@@ -30,7 +30,7 @@ import { useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { filterRowSx, StatTile, StatusBadge } from '../../components/ui';
+import { FilterRow, StatTile, StatusBadge } from '../../components/ui';
 import { saveBlob } from '../../lib/download';
 import { addDays, dayKey, fmtDate, fmtDateTime, timeOf } from '../../lib/format';
 import { durationText, LATE_STATE, lateRowNote, type LateRow, type LateStatus, REMINDER_SETTINGS_PATH, toCsvText, useLateList } from '../../lib/notices';
@@ -141,7 +141,7 @@ export function LateTodayPage() {
         </Alert>
       )}
       <Card sx={{ p: 2, mb: 2 }}>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap sx={filterRowSx}>
+        <FilterRow direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap>
           <ToggleButtonGroup size="small" exclusive value={dayChoice} aria-label={t('Gün')}>
             <ToggleButton value="today" onClick={() => set('gun', '')}>
               {t('Bugün')}
@@ -181,7 +181,7 @@ export function LateTodayPage() {
               {t('Tazele')}
             </Button>
           </Stack>
-        </Stack>
+        </FilterRow>
       </Card>
 
       {s && (

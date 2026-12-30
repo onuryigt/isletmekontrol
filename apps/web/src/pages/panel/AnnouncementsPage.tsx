@@ -40,7 +40,7 @@ import { useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { filterRowSx, Meter, StatTile, StatusBadge } from '../../components/ui';
+import { FilterRow, Meter, StatTile, StatusBadge } from '../../components/ui';
 import { saveBlob } from '../../lib/download';
 import { addDays, dayKey, fmtDate, fmtDateTime } from '../../lib/format';
 import {
@@ -229,7 +229,7 @@ function AnnouncementList({ bucket, onOpen, onNew }: { bucket: AnnouncementBucke
         </Grid>
       )}
       <Card sx={{ p: 2, mb: 2 }}>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap sx={filterRowSx}>
+        <FilterRow direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap>
           <TextField size="small" label={translate('Başlıkta ya da metinde ara')} value={search} onChange={(e) => setSearch(e.target.value)} sx={{ minWidth: 240 }} />
           <TextField select size="small" label={translate('Şube')} value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 200 }}>
             <MenuItem value="">{translate('Bütün şubeler')}</MenuItem>
@@ -248,7 +248,7 @@ function AnnouncementList({ bucket, onOpen, onNew }: { bucket: AnnouncementBucke
           <Button size="small" startIcon={<DownloadIcon />} disabled={!items.length} onClick={exportCsv} sx={{ ml: { md: 'auto' } }}>
             {translate('CSV indir')}
           </Button>
-        </Stack>
+        </FilterRow>
       </Card>
       {list.isPending ? (
         <Loading />
@@ -806,7 +806,7 @@ function NoticeLogTab() {
         ))}
       </Alert>
       <Card sx={{ p: 2, mb: 2 }}>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap sx={filterRowSx}>
+        <FilterRow direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap>
           <ToggleButtonGroup size="small" exclusive aria-label={translate('Tarih aralığı')} value={null}>
             <ToggleButton value="1" onClick={() => preset(1)}>
               {translate('Bugün')}
@@ -832,7 +832,7 @@ function NoticeLogTab() {
           <Button size="small" startIcon={<DownloadIcon />} disabled={!data?.items.length} onClick={exportCsv} sx={{ ml: { md: 'auto' } }}>
             {translate('CSV indir')}
           </Button>
-        </Stack>
+        </FilterRow>
       </Card>
       <ErrorAlert error={log.error} onRetry={() => void log.refetch()} />
       {data && data.byKind.length > 0 && (
