@@ -29,7 +29,7 @@ import { normalizeTr, reportText } from './catalog';
 import { UNITS_CHANGED, unitsOf } from './coverage';
 import { hoursText, say } from './say';
 import { PRESET_ANSWERS, PRESET_PERMISSION, type PresetKit, type ReportPermission, tillOut } from './preset-answers';
-import { DayRange, Period, PeriodSpec, parsePeriod, periodLabel, rangeText, resolvePeriod, spanDays } from './period';
+import { DayRange, Period, PeriodSpec, parsePeriod, monthText, periodLabel, rangeText, resolvePeriod, spanDays } from './period';
 import { asksFutureRevenue, asksRevenue, EXCLUDING, FIXED_REVENUE, isRevenue, NamedUnit, personAsked, reportPeriodOf, takeNames, unitName, unknownWords } from './report-questions';
 import type { AnsweredScope, ToolInput, ToolResult, ToolSource } from './tools';
 
@@ -526,7 +526,7 @@ export class AiReportAnswers {
           : income
             ? say('Ciro {revenue}. Bu dönemde girilmiş gider yok; ciro kâr gibi okunmamalı.', { revenue: fmt(r.total.revenue) })
             : say('Gider {amount}. Bu dönemde kayıtlı ciro yok; fark hesaplanamıyor.', { amount: fmt(r.total.amount) }),
-        rows: months.map((m) => [m.month, m.revenue === null ? say('Kayıt yok') : fmt(m.revenue), m.expenses ? fmt(m.expenses) : say('Kayıt yok'), m.revenue === null || !m.expenses ? '—' : fmt(m.revenue - m.expenses)]),
+        rows: months.map((m) => [monthText(m.month), m.revenue === null ? say('Kayıt yok') : fmt(m.revenue), m.expenses ? fmt(m.expenses) : say('Kayıt yok'), m.revenue === null || !m.expenses ? '—' : fmt(m.revenue - m.expenses)]),
         data,
       };
     });

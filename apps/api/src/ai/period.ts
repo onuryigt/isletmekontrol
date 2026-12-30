@@ -238,3 +238,12 @@ export function periodLabel(p: Period): string {
   }
   return say(p.label);
 }
+
+/** Sunucunun Türkçe ay adı ("Temmuz 2026") soranın dilinde; ay adı değilse aynen kalır. */
+export function monthText(label: string): string {
+  const [name, year] = label.split(' ');
+  const month = MONTH_LABEL.indexOf(name ?? '');
+  const locale = answerLocale();
+  if (locale === 'tr-TR' || month < 0 || !/^\d{4}$/.test(year ?? '')) return label;
+  return new Intl.DateTimeFormat(locale, { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(new Date(Date.UTC(Number(year), month, 1)));
+}

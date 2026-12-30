@@ -7,7 +7,7 @@ import { groupName } from '../sales/report-screen';
 import { pctText } from './answer-format';
 import { type BranchSales, money, revenueAnswer } from './business-day';
 import { turkishQuestion, TOOL_CATALOG } from './catalog';
-import { type Period, periodLabel, rangeText } from './period';
+import { monthText, type Period, periodLabel, rangeText } from './period';
 import { hoursText, inline } from './say';
 
 const as = <T>(lang: string, fn: () => T) => runWithRequestLanguage({ headers: { 'accept-language': lang } } as never, undefined, fn);
@@ -56,6 +56,13 @@ describe('hazır yanıtların dili', () => {
   it('raporun grup adları çevrilir, kayıttaki ad aynen kalır', () => {
     expect(['Yaş bandı', 'Kadın (gizli)', 'Bütün gruplar (gizli)', 'Bar ekibi'].map((x) => groupName('en', x))).toEqual(['Age group', 'Women (Hidden)', 'All groups (Hidden)', 'Bar ekibi']);
     expect(groupName('tr', 'Kadın (gizli)')).toBe('Kadın (gizli)');
+  });
+
+  it('ay adı soranın dilinde', () => {
+    const at = (lang: string) => runWithRequestLanguage({ headers: { 'accept-language': lang } } as never, undefined, () => ['Temmuz 2026', 'Hafta 3'].map(monthText));
+    expect(at('en')).toEqual(['July 2026', 'Hafta 3']);
+    expect(at('de')[0]).toBe('Juli 2026');
+    expect(at('tr')[0]).toBe('Temmuz 2026');
   });
 
   it('cümle içindeki ad Almancada büyük harfle kalır', () => {
