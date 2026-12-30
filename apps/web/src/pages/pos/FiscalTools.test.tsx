@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
+import { fmtRecordedMoney } from '../../lib/format';
 import { BuyerForm, DocumentList, FiscalBoundary, FiscalTools, Post } from './FiscalTools';
 import type { PosApi } from './posApi';
 import { PosShellContext, usePosShell } from './PosShell';
@@ -24,6 +25,12 @@ it('sağlama anında uyarır, yalnız geçerli VKN için kayıtlı müşteri ile
   expect(screen.getByText(/Deneme dairesi · v3/)).toBeInTheDocument();
   await user.click(screen.getByText('e-Fatura'));
   expect(post).toHaveBeenLastCalledWith('document/t',{taxId:'0123456789',kind:'INVOICE',officeId:'v',title:'Deneme cari',city:'Deneme ili',country:'Türkiye'});
+});
+
+it.each(['EUR', 'USD', 'TRY', undefined, null, '???'])('belge tutarı kayıtlı para birimi ile gösterilir (%s)', currency => {
+  const row = { ...doc, currency };
+  render(<DocumentList rows={[row]} />);
+  expect(screen.getByText(/D-1/).textContent?.trim()).toBe('e-Arşiv · D-1 ' + fmtRecordedMoney(row.amount, currency));
 });
 
 it('ETTN ve başarısız belgenin çözüm metni görünür',()=>{
