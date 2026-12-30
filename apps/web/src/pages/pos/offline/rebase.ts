@@ -193,7 +193,9 @@ export function rebase(entry: Pick<OutboxEntry, 'kind' | 'cmd' | 'base' | 'payme
     // POS-8: gün sonu (Z) alındı; o günün adisyonuna yazılamaz.
     return { action: 'conflict', ticket, conflict: { ...base, kind: 'closed', message: 'İş günü kapandı (gün sonu alındı): kuyruktaki işlem bu adisyona yazılamaz.', options: entry.kind === 'OPEN' ? ['discard'] : ['to_new_ticket', 'discard'] } };
   }
-  if (err.code === 'TICKET_VERSION' || (err.status === 409 && ticket && entry.kind === 'COMMAND')) {
+  // Tutar reddi güncel adisyonla da gelebilir. Sürümü yenileyerek aynı işlemi göndermeyin.
+  const versionConflict = err.status === 409 && ticket && entry.kind === 'COMMAND' && err.code !== 'POS_OFFLINE_AMOUNT_CHANGED';
+  if (err.code === 'TICKET_VERSION' || versionConflict) {
     const cmd = entry.cmd;
     if (!cmd) return { action: 'resend', ticket };
     if (ticket && ticketNoteChanged(entry, ticket)) {
