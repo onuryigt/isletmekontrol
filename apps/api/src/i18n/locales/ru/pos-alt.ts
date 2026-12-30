@@ -775,6 +775,8 @@ const sozluk: Record<string, string> = {
   "Cep telefonunu 05xx xxx xx xx biçiminde girin.": "Введите мобильный номер в формате 05xx xxx xx xx.",
   "Müşterinin adını girin.": "Введите имя клиента.",
   "Bu numaranın üyeliği arşivde; panelden yeniden açılmalı.": "Участие для этого номера в архиве; восстановите его в панели.",
+  "Cep telefonu": "Мобильный телефон",
+  "Şubenin kurye listesi dolu.": "Список курьеров филиала заполнен.",
 };
 
 export default sozluk;

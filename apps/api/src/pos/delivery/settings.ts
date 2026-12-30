@@ -69,6 +69,16 @@ export async function adminScope(tx: Tx, access: Access, branchId: string) {
   return { branchId: branch.id, businessId: branch.businessId, accountId: access.accountId, timezone: branch.timezone ?? branch.business.timezone ?? 'Europe/Istanbul',
     dayShift: recordedDayShift(branch.dayCutoffHour, branch.salesTarget) };
 }
+/** Kişiyi şubenin kurye listesine ekler; öteki paket ayarlarına dokunmaz. */
+export async function addCourier(tx: Tx, access: Access, branchId: string, membershipId: string) {
+  const s = await adminScope(tx, access, branchId);
+  const cfg = await settings(tx, s, true);
+  if (cfg.branch.couriers.includes(membershipId)) return;
+  if (cfg.branch.couriers.length >= 300) throw new BadRequestException('Şubenin kurye listesi dolu.');
+  if (cfg.branch.assign) await requireRetest(tx, s, 'courier');
+  cfg.branch.couriers.push(membershipId);
+  await saveSettings(tx, s, cfg);
+}
 export async function staffList(tx: Tx, s: BranchScope) {
   return (await membersWithAccess(tx, s.accountId)).filter(m => m.access.coversBranch('POS_SELL', { id: s.branchId, businessId: s.businessId }))
     .map(m => ({ membershipId: m.membershipId, name: m.fullName }));

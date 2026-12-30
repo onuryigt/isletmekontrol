@@ -147,3 +147,5 @@
 20270301283700_qr_menu_afisi 6bbb4bccb2b098d2d0db233d5ae84102235409dd38470716430c2f8846b933c5
 # İki yeni tablo ve adisyon kalemine iki boş sütun; eski sürüm okumaz, kalemdeki paket indirimi sıradan indirim gibi görünür.
 20270301283800_urun_paketleri 3f81e5fa34ed41ba812d893824efd8ff0ff9ac121ff9e57e44f042168375532a
+# Özlük dosyasına boş bir sütun; eski sürüm okumaz ve yazmaz.
+20270301283900_personel_cep_telefonu 8db4f628a7e791260da813f23cc683bcbb4a2ed94aaf89620c20b3894a075187

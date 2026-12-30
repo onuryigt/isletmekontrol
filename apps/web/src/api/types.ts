@@ -374,6 +374,8 @@ export interface PersonnelProfile {
   district: string | null;
   postalCode: string | null;
   homePhone: string | null;
+  /** Eski sunucuda gelmez. */
+  mobilePhone?: string | null;
   salaryDay: number | null;
   bankName: string | null;
   bankAccountType: string | null;

@@ -51,6 +51,10 @@ export class CreateTillStaffDto {
   @IsOptional() @IsString() @Matches(/^\d{4,6}$/, { message: 'PIN 4 ile 6 arasında rakamdan oluşmalı.' }) pin?: string;
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' }) hiredOn?: string;
   @IsOptional() @IsBoolean() shiftEnabled?: boolean;
+  /** Özlük dosyasına cep telefonu olarak yazılır; girişte kullanılmaz. */
+  @IsOptional() @Transform(trim) @Matches(/^\+?[0-9 ()-]{7,20}$/, { message: 'Telefon numarası geçersiz.' }) phone?: string;
+  /** Seçilen şubelerin kurye listesine eklenir. */
+  @IsOptional() @IsBoolean() courier?: boolean;
 }
 
 export class CreateInvitationDto {

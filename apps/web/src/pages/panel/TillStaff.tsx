@@ -21,7 +21,7 @@ type Role = {
   blockedReason: 'NO_SELL' | 'NOT_TILL_PERMISSION' | 'ABOVE_YOUR_RIGHTS' | null;
   blockedPermissions: { label: string }[];
 };
-type Options = { roles: Role[]; branches: Branch[] };
+type Options = { roles: Role[]; branches: Branch[]; /** Eski sunucu telefon ve kurye alanlarını tanımaz. */ accepts?: string[] };
 type Created = { member: Member; pin: string | null; replayed: boolean };
 const optionsKey = 'members-till-options';
 const branchLabel = (b: Branch) => [b.businessName, b.name].filter(Boolean).join(' › ');
@@ -89,6 +89,10 @@ function TillStaffDialog({ options, member, onClose, limited = false }: { limite
   const [branchIds, setBranchIds] = useState(() => member ? oldBranches : free.length === 1 ? [free[0].id] : []);
   const [hiredOn, setHiredOn] = useState('');
   const [shift, setShift] = useState(true);
+  const [phone, setPhone] = useState('');
+  const [courier, setCourier] = useState(false);
+  const accepts = (field: string) => !member && !!options.accepts?.includes(field);
+  const badPhone = !!phone.trim() && !/^\+?[0-9 ()-]{7,20}$/.test(phone.trim());
   const [manual, setManual] = useState(false);
   const [pin, setPin] = useState('');
   const [error, setError] = useState<Error | null>(null);
@@ -121,7 +125,7 @@ function TillStaffDialog({ options, member, onClose, limited = false }: { limite
   const assignmentValid = role?.allowed && placed && !missing &&
     !selected.some(atLimit) && selected.length <= 20 && !(branchesChanged && ambiguous);
   const dirty = !member || nameChanged || statusChanged || roleChanged || branchesChanged;
-  const valid = !stale && dirty && name.trim().length >= 2 && !problem && (simpleEdit || assignmentValid);
+  const valid = !stale && dirty && name.trim().length >= 2 && !problem && !badPhone && (simpleEdit || assignmentValid);
 
   function close() {
     if (uncertain || (error instanceof ApiError && error.status === 0)) invalidate();
@@ -156,6 +160,7 @@ function TillStaffDialog({ options, member, onClose, limited = false }: { limite
         const result = await api.post<Created>('/members/till', {
           id, fullName: name.trim(), roleId, branchIds, ...(manual ? { pin } : {}),
           ...(hiredOn ? { hiredOn } : {}), shiftEnabled: shift,
+          ...(phone.trim() ? { phone: phone.trim() } : {}), ...(courier ? { courier } : {}),
         });
         if (result?.member?.id !== id || result.member.loginType !== 'TILL') throw new Error();
         const issued = result.replayed === false && !manual && typeof result.pin === 'string' && /^\d{6}$/.test(result.pin);
@@ -255,6 +260,11 @@ function TillStaffDialog({ options, member, onClose, limited = false }: { limite
                   sx={{ maxWidth: { sm: '55%' } }} disabled={locked} slotProps={{ inputLabel: { shrink: true } }} />
                 <FormControlLabel control={<Switch checked={shift} onChange={e => setShift(e.target.checked)} disabled={locked} />} label={t('Mesai aktif')} />
               </Stack>
+              {accepts('phone') && <TextField type="tel" label={t('Cep telefonu')} value={phone} onChange={e => setPhone(e.target.value)}
+                disabled={locked} error={badPhone} helperText={badPhone ? t('Telefon numarası geçersiz.') : t('Özlük dosyasına yazılır, kasaya girişte kullanılmaz.')}
+                slotProps={{ htmlInput: { inputMode: 'tel', maxLength: 20 } }} />}
+              {accepts('courier') && <FormControlLabel control={<Switch checked={courier} onChange={e => setCourier(e.target.checked)} disabled={locked} />}
+                label={t('Kurye olarak da çalışır')} />}
             </>}
             <ErrorAlert error={error} />
             {uncertain && <Alert severity="warning">{t('Yanıt alınamadı. Aynı kaydı tekrar deneyin veya kişi listesini kontrol edin.')}</Alert>}

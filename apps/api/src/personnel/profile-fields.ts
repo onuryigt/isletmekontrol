@@ -53,6 +53,7 @@ export const PLAIN_FIELDS = [
   'district',
   'postalCode',
   'homePhone',
+  'mobilePhone',
   'salaryDay',
   'bankName',
   'bankAccountType',
@@ -86,6 +87,7 @@ export const FIELD_LABELS: Record<PlainField | SensitiveField, string> = {
   district: tmsg('İlçe'),
   postalCode: tmsg('Posta kodu'),
   homePhone: tmsg('Ev telefonu'),
+  mobilePhone: tmsg('Cep telefonu'),
   salaryDay: tmsg('Maaş ödeme günü'),
   bankName: tmsg('Banka adı'),
   bankAccountType: tmsg('Hesap türü'),
@@ -116,6 +118,7 @@ export class ProfileInputDto {
   @IsOptional() @Transform(trimOrNull) @IsString() @MaxLength(80) district?: string | null;
   @IsOptional() @Transform(trimOrNull) @IsString() @MaxLength(12) postalCode?: string | null;
   @IsOptional() @Transform(trimOrNull) @Matches(PHONE, { message: PHONE_MESSAGE }) homePhone?: string | null;
+  @IsOptional() @Transform(trimOrNull) @Matches(PHONE, { message: PHONE_MESSAGE }) mobilePhone?: string | null;
   @IsOptional() @IsInt({ message: 'Maaş ödeme günü 1 ile 31 arasında olmalı.' }) @Min(1) @Max(31) salaryDay?: number | null;
   @IsOptional() @Transform(trimOrNull) @IsString() @MaxLength(80) bankName?: string | null;
   @IsOptional() @Transform(trimOrNull) @IsIn(BANK_ACCOUNT_TYPES, { message: 'Hesap türü seçeneği geçersiz.' }) bankAccountType?: string | null;

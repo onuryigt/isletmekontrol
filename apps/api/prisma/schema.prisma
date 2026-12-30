@@ -3785,6 +3785,7 @@ model MemberProfile {
   district          String?
   postalCode        String?   @map("postal_code")
   homePhone         String?   @map("home_phone")
+  mobilePhone       String?   @map("mobile_phone")
   // Banka
   /// Maaşın ödendiği gün (ayın günü, 1-31).
   salaryDay         Int?      @map("salary_day")
