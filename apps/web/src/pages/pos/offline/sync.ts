@@ -1682,6 +1682,8 @@ export class SyncEngine {
         this.noteTicket(target);
         this.d.onTicket(target);
         await this.d.outbox.remove(seq);
+        // Kendi adisyonunun garsonu ve masası için yapılmıştı; masadaki adisyonun garsonunu ya da masasını değiştirmesin.
+        for (const x of this.d.outbox.forTicket(e.ticketId)) if (!x.relayed && droppable(x)) await this.d.outbox.remove(x.seq);
         this.ticketAliases.set(e.ticketId, target.id);
         await this.d.outbox.rewriteTicketId(e.ticketId, target.id);
         remapPrinted(e.ticketId, target.id);

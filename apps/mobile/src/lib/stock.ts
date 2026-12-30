@@ -222,6 +222,9 @@ function readDay(text: string): string | null {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === day ? day : null;
 }
 
+/** Sipariş görünür ama kişinin o şubede stok girişi yetkisi yok. */
+export const VIEW_ONLY = 'Bu şubede teslim alma yetkiniz yok; siparişi yalnız görebilirsiniz.';
+
 /** Satın alma teslimi: dokunulmayan satır kalan miktar kadar gelmiş sayılır; sıfır yazılan gönderilmez. */
 export function purchaseBody(lines: PurchaseOrderLine[], drafts: Record<string, PurchaseDraft>, receiptCount: number, note: string): { body?: PurchaseBody; error?: string } {
   const out: PurchaseBody['lines'] = [];

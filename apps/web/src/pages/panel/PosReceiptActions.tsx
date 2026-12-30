@@ -34,7 +34,7 @@ import { type FormEvent, type ReactNode, useId, useMemo, useRef, useState } from
 
 import { ApiError } from '../../api/client';
 import { UserError } from '../../lib/userError';
-import { ConfirmDialog, ErrorAlert, Loading } from '../../components/common';
+import { ConfirmDialog, ErrorAlert, Loading, useSteadyClose } from '../../components/common';
 import { StatusBadge } from '../../components/ui';
 import { dsOf } from '../../design/ds';
 import { fmtDateTime, fmtMoney, fmtNumber } from '../../lib/format';
@@ -688,6 +688,7 @@ function ReasonDialog({ target, onClose, onVersionConflict }: { target: ReasonTa
     return api.post(`/pos-admin/tickets/${target.ticketId}/reopen`, body);
   }, POS_ADMIN_TICKET_INVALIDATE);
   const titleId = useId();
+  const close = useSteadyClose(true, onClose);
   const subject = useMemo(() => ('label' in target ? target.label : null), [target]);
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -709,7 +710,7 @@ function ReasonDialog({ target, onClose, onVersionConflict }: { target: ReasonTa
   };
   return (
     <>
-      <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby={titleId}>
+      <Dialog open onClose={close} maxWidth="xs" fullWidth aria-labelledby={titleId}>
         <form onSubmit={submit} noValidate>
           <DialogTitle id={titleId}>{translate(copy.title)}</DialogTitle>
           <DialogContent>
