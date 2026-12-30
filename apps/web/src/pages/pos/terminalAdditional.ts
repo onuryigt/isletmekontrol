@@ -13,6 +13,8 @@ const messages: Record<string, readonly [string, string, string, string]> = {
   "Reopen the table to verify the ticket.": ["Tisch erneut öffnen, um die Bestellung zu prüfen.", "Rouvrez la table pour vérifier la commande.", "أعد فتح الطاولة للتحقق من الفاتورة.", "Vuelve a abrir la mesa para verificar la cuenta."],
   "Pay with {method}": ["Mit {method} zahlen", "Payer avec {method}", "الدفع باستخدام {method}", "Pagar con {method}"],
   "Continue with updated amount": ["Mit neuem Betrag fortfahren", "Continuer avec le nouveau montant", "المتابعة بالمبلغ المحدّث", "Continuar con el importe actualizado"],
+  "Clear item selection": ["Artikelauswahl aufheben", "Effacer la sélection des articles", "إلغاء تحديد الأصناف", "Borrar selección de artículos"],
+  "Connection or ticket changed. Reselect the items before paying.": ["Verbindung oder Rechnung geändert. Artikel vor der Zahlung erneut auswählen.", "Connexion ou note modifiée. Sélectionnez à nouveau les articles avant de payer.", "تغيّر الاتصال أو الحساب. أعد اختيار الأصناف قبل الدفع.", "Ha cambiado la conexión o la cuenta. Vuelve a elegir los artículos antes de cobrar."],
   "Partial payment": ["Teilzahlung", "Paiement partiel", "دفعة جزئية", "Pago parcial"],
   "Pay by item": ["Nach Position zahlen", "Payer par article", "الدفع حسب الصنف", "Pago por artículo"],
   "Split payment": ["Geteilte Zahlung", "Paiement partagé", "دفع مقسّم", "Pago dividido"],
