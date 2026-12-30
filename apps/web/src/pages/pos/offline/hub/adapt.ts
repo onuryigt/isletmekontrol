@@ -489,6 +489,38 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
   };
 }
 
+/** Ana kasanın kuyruğunda bu cihaza ait olmayan işlem var mı. Eski ana kasa bildirmez. */
+const othersOps = (h: HubTicket, ownOps: ReadonlySet<string>) =>
+  [...Object.keys(h.lineOps ?? {}), ...Object.keys(h.paidOps ?? {})].some(id => !ownOps.has(id));
+
+/**
+ * İkinci kasa, kesinti: internet varken açılmış adisyonun bu cihazdaki kopyası, ana
+ * kasanın sonradan yaptığı değişikliği bilmez. Yayın aynı ya da daha yeni sunucu
+ * sürümünden geliyorsa kalem ve tutarlar ondan alınır; müşteri, garson, ödeme
+ * geçmişi ve değişmeyen kalemin ayrıntısı eldeki kopyadan kalır.
+ */
+export function seenAtHub<T extends Ticket>(base: T, h: HubTicket | undefined, ownOps: ReadonlySet<string>): T {
+  if (!h || h.id !== base.id || base.status !== 'OPEN' || !(typeof h.serverVersion === 'number' && h.serverVersion >= base.version) || !othersOps(h, ownOps)) return base;
+  const { id: _id, localOnly: _local, fromHub: _from, tempNumber: _temp, number: _number, version: _version, status: _status, openedAt: _opened, openedByName: _by,
+    closedAt: _closed, closedByName: _closedBy, terminalName: _terminal, businessDate: _date, changeGiven: _change, customerLabel: _label, customerName: _name,
+    hasSale: _sale, payments: _payments, tableName, areaName: _area, waiterMembershipId: _waiter, ownerMembershipId: _owner, waiterName: _waiterName,
+    billRequestedAt: _bill, payingAt: _paying, lastOrderAt: _last, lock: _lock, ...seen } = fromHubTicket(h, ownOps);
+  const known = new Map(base.lines.map(l => [l.id, l]));
+  const sent = new Map(h.lines.map(l => [l.id, l]));
+  const lines = seen.lines.map(l => {
+    const mine = known.get(l.id);
+    const row = sent.get(l.id);
+    const same = mine && row && mine.quantity === l.quantity && (mine.note ?? null) === (l.note ?? null) && !!mine.treat === !!l.treat &&
+      (mine.displayTotal ?? mine.total) === l.displayTotal && JSON.stringify(shareDiscount(mine.discount)) === JSON.stringify(row.discount ?? null) &&
+      (mine.promo?.amount ?? 0) === (row.promo ?? 0) && mine.sent === l.sent;
+    return same ? mine : l;
+  });
+  const moved = (h.tableId ?? null) !== (base.tableId ?? null);
+  const discount = JSON.stringify(shareDiscount(base.discount)) === JSON.stringify(h.discount ?? null) ? base.discount : seen.discount;
+  // Bekleyen tutar yayındaki ödenenin içindedir.
+  return { ...base, ...seen, lines, discount, pendingTotal: 0, ...(moved ? { tableName, areaName: null } : {}) };
+}
+
 function floorTicket(h: HubTicket): FloorTicket {
   return {
     id: h.id,

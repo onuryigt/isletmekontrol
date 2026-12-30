@@ -64,4 +64,4 @@ Bu pakette yok: çevrimdışı yönetici onayı, iptal fişinin kasadan basılma
 
 Masa planı: kesintide ana kasada açılan masa ikinci kasada planından açılır, süresi gerçek açılış saatinden sayılır; cihazda açılan masa hesaplanan tutarıyla görünür (kesin değilse 0).
 
-Bilinen sınır: internet varken açılmış adisyonda ana kasanın kesintideki değişikliği, ikinci kasanın satış ekranına bağlantı gelince yansır. O arada ikinci kasada ödeme ve indirim tutar farkında durur.
+İnternet varken açılmış adisyon: ana kasanın kuyruğunda ikinci kasaya ait olmayan bir işlem varsa ikinci kasa kalemleri ve tutarı yayından alır (`offline/hub/adapt.ts` `seenAtHub`); müşteri, garson ve değişmeyen kalemin ayrıntısı eldeki kopyadan kalır. Yayın daha eski sunucu sürümünden geliyorsa ya da ana kasa `lineOps` bildirmiyorsa eldeki kopya geçer; tutar farkında ödeme ve indirim yine durur. Masa planındaki tutar da aynı kaynaktan gelir.

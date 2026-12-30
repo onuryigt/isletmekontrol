@@ -79,7 +79,7 @@ export function withLocalTickets(
     return (known.status === 'PAID' || known.status === 'MERGED') && typeof t.serverVersion === 'number' &&
       Number.isSafeInteger(t.serverVersion) && t.serverVersion > known.version && t.serverVersion <= t.version;
   });
-  const plan = pendingMoves(withHubTickets(localPlan(floor, entries, closed, localTotal), current), entries);
+  const plan = pendingMoves(withHubTickets(localPlan(freshAmounts(floor, entries, current, localTotal), entries, closed, localTotal), current), entries);
   const conflicts = new Set(entries.filter(isPaymentConflict).map(e => e.ticketId));
   if (!plan || !conflicts.size) return plan;
   const mark = (t: FloorTicket) => conflicts.has(t.id) ? { ...t, paymentConflict: true } : t;
@@ -89,6 +89,28 @@ export function withLocalTickets(
     areas: plan.areas.map(area => ({ ...area, tables: area.tables.map(table => ({
       ...table, tickets: table.tickets.map(mark),
     })) })),
+  };
+}
+
+/**
+ * Sunucudan bilinen masanın tutarı kesintide eskir. Ana kasanın kuyruğunda işlem varsa
+ * onun toplamı, yoksa bu cihazın kendi kuyruğuyla hesabı yazılır. Gizli tutar gizli kalır.
+ */
+function freshAmounts(floor: FloorView, entries: OutboxEntry[], hub: readonly HubTicket[], localTotal?: LocalTotal): FloorView {
+  const ahead = new Map(hub.filter(h => typeof h.serverVersion === 'number' && h.version > h.serverVersion && !h.priceIncomplete).map(h => [h.id, h]));
+  const own = new Set(entries.filter(e => e.kind === 'COMMAND').map(e => e.ticketId));
+  if (!ahead.size && !own.size) return floor;
+  const fresh = (t: FloorTicket): FloorTicket => {
+    if (t.hidden) return t;
+    const h = ahead.get(t.id);
+    if (h && h.serverVersion! >= t.version) return { ...t, total: h.net ?? h.total, itemCount: h.lines.reduce((n, l) => n + l.quantity, 0) };
+    const total = own.has(t.id) ? localTotal?.(t.id) : undefined;
+    return total === undefined ? t : { ...t, total };
+  };
+  return {
+    ...floor,
+    quickTickets: floor.quickTickets.map(fresh),
+    areas: floor.areas.map(a => ({ ...a, tables: a.tables.map(t => t.tickets.length ? { ...t, tickets: t.tickets.map(fresh) } : t) })),
   };
 }
 
