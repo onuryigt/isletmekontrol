@@ -21,6 +21,7 @@ import { readCachedPackage } from '../../lib/posTerminal';
 import { canTakePayment, canSell, type FloorArea, type FloorTable, type FloorTicket, tableState } from '../../lib/posFloor';
 import { type LiveHub, useFloor, useTerminalSettings } from './floorHooks';
 import { KitchenEvents } from './kds/TerminalKitchen';
+import { checkOfflineMove } from './offline/tableMove';
 import { useFloorMoves } from './FloorMoves';
 import { FloorScreen, PendingTickets } from './FloorScreen';
 import { useTerminalOps } from './opsHooks';
@@ -233,6 +234,20 @@ export function TerminalApp({
     if (!merged || (!cached && !off.entries.length && !off.hub.tickets.length)) return merged;
     return cachedFloor(merged, membershipId, access, cached, cached ? undefined : floor.floor);
   }, [floor.floor, floor.cached, online, off.entries, off.hub.tickets, membershipId, access, rt]);
+  useLayoutEffect(() => {
+    if (off.hub.role !== 'hub' || off.hub.shellCode || !tableSales || !floorView || floorView.dayClosed ||
+        !rt.db.persistent || !rt.policy.enabled || !menus.table.pkg || opsState.ops?.offlineOps?.moveTable !== true) return;
+    return rt.hub.bindTableMoves((tableId, entry) => {
+      const cmd = entry.cmd;
+      if (cmd?.type !== 'MOVE_TABLE' || cmd.fromTableId === undefined || rt.terminalId !== home.terminal.id ||
+          rt.staff?.membershipId !== membershipId || !rt.policy.enabled ||
+          rt.outbox.forTicket(entry.ticketId).some(e => e.state === 'conflict' || e.cmd?.type === 'PAY')) return null;
+      const reason = checkOfflineMove(floorView, { type: 'MOVE_TABLE', fromTableId: cmd.fromTableId, tableId },
+        entry.ticketId, entry.membershipId, floor.now(), settings.multiTicket);
+      return reason ? null : { multiTicket: settings.multiTicket };
+    });
+  }, [off.hub.role, off.hub.shellCode, tableSales, floorView, rt, menus.table.pkg, opsState.ops,
+    home.terminal.id, membershipId, floor.now, settings.multiTicket]);
   const charge = opsState.ops?.policy;
   const perGuest = !!charge?.serviceChargeAuto && charge.serviceChargeType === 'PER_GUEST'
     && charge.serviceChargeValue > 0 && charge.serviceChargeOrderTypes.includes('DINE_IN');
@@ -342,7 +357,7 @@ export function TerminalApp({
       const openLocal = async () => {
         if (v.guests && rt.hub.role !== 'none') throw new Error(tr('Bağlantı kesildi. Masayı toplam kişi sayısıyla yeniden açın.', 'Connection lost. Reopen the table using the guest total.'));
         const area = floor.floor?.areas.find((a) => a.tables.some((x) => x.id === table.id));
-        const t = await rt.openLocal({ ...opts, tableName: table.name, areaName: area?.name ?? null });
+        const t = await rt.openLocal({ ...opts, tableName: table.name, areaName: area?.name ?? null }, settings.multiTicket);
         setOpening(null);
         setChooser(null);
         setView({ kind: 'sale', ticket: t, key: ++viewSeq });
@@ -376,7 +391,7 @@ export function TerminalApp({
         setOpenBusy(false);
       }
     },
-    [api, floor, onFatal, rt, askGuests, settings.askCustomerName, tr],
+    [api, floor, onFatal, rt, askGuests, settings.askCustomerName, settings.multiTicket, tr],
   );
 
   const startTable = useCallback(

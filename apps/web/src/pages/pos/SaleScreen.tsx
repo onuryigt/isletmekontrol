@@ -320,7 +320,8 @@ export function SaleScreen({
   const closed = !!ticket.server && ticket.server.status !== 'OPEN' && ticket.server.status !== 'PAID';
   const [sending, setSending] = useState(false);
   const [leave, setLeave] = useState<{ next(): void; id: string; version: number }>();
-  const readOnly = !!lease.readOnly || closed;
+  const movePending = !!activeTicketId && rt.hub.movePending(activeTicketId);
+  const readOnly = !!lease.readOnly || closed || movePending;
   const basket = lines.filter(l => l.sent === false || ((l.pending || l.queued) && !l.sent));
   const warnOnExit = !!basket.length && !readOnly && !sending && ticket.server?.status === 'OPEN';
   useEffect(() => {
@@ -582,16 +583,21 @@ export function SaleScreen({
     const ops = opsState.ops;
     if (!menus.table.pkg || !view || view.status !== 'OPEN' || !rt.offline || !rt.db.persistent || !settings.tableSales ||
         rt.staff?.membershipId !== session.staff.membershipId || rt.terminalId !== terminal.id ||
-        ticket.busy || readOnly || view.payingAt || rt.hub.needsPaymentCheck || hub.role !== 'none' ||
+        ticket.busy || readOnly || view.payingAt || rt.hub.needsPaymentCheck || hub.role !== rt.hub.role ||
         rt.outbox.forTicket(view.id).some(e => e.state === 'conflict' || e.cmd?.type === 'PAY')) return false;
     // Hızlı satışta sipariş türü değişir. Kampanya ve servis tutarını tahmin etme.
     if (!view.tableId && (!ops?.policy || ops.policy.serviceChargeAuto || !ops.autoPromotions ||
         ops.autoPromotions.items.length || view.promoTotal || view.serviceCharge || view.selectedPromotionIds?.length)) return false;
-    return offlineMoveRoute({ hub, ops, enabled: rt.policy.enabled }) === 'local';
+    const route = offlineMoveRoute({ hub, ops, enabled: rt.policy.enabled });
+    if (route !== 'hub') return route === 'local';
+    // Ana kasa adisyonu henüz görmediyse başka bir masanın yerini kullanma.
+    const known = rt.hub.mirror.get(view.id);
+    return known && !known.priceIncomplete && known.tableId === (view.tableId ?? null) &&
+      rt.hub.route === 'hub' && !rt.outbox.forTicket(view.id).some(e => e.relay?.relayState !== 'relayed');
   };
   const offlineMove = floor && !floor.dayClosed && view && moveAccess() ? {
     floor, current: view,
-    scope: JSON.stringify([terminal.id, session.staff.membershipId, view.id, view.tableId, cfg?.version]),
+    scope: JSON.stringify([terminal.id, session.staff.membershipId, view.id, view.tableId, cfg?.version, off.hub.role]),
     submit: async (tableId: string) => {
       const cmd = { type: 'MOVE_TABLE' as const, fromTableId: view.tableId ?? null, tableId };
       const staff = rt.staff;
@@ -599,9 +605,14 @@ export function SaleScreen({
       const reason = checkOfflineMove(floor, cmd, view.id, staff.membershipId, Date.now(), settings.multiTicket);
       if (reason) throw new ApiError(409, reason === 'TABLE_OCCUPIED' ? 'Masada açık adisyon var. Boş masa seçin.' :
         'Masa ya da adisyon değişti. Planı yeniden kontrol edin.', reason);
-      const { outcome } = await rt.submit({ kind: 'COMMAND', opId: newOpId(), ticketId: view.id, cmd,
+      const draft = { kind: 'COMMAND' as const, opId: newOpId(), ticketId: view.id, cmd,
         terminalId: terminal.id, membershipId: staff.membershipId, staffName: staff.name,
-        createdAt: new Date().toISOString(), offline: true });
+        createdAt: new Date().toISOString(), offline: true };
+      const commit = () => {
+        if (!moveAccess() || off.hub.role !== rt.hub.role) throw new ApiError(409, 'Kasa değişti. Masa seçimini yenileyin.');
+        return rt.submit(draft);
+      };
+      const { outcome } = off.hub.role === 'hub' ? await rt.hub.localTable(draft, settings.multiTicket, commit) : await commit();
       await outcome;
     },
   } : undefined;
@@ -2241,6 +2252,9 @@ export function SaleScreen({
               {measurement != null && <Typography variant="body2" sx={{ px: 2 }}>
                 {tr('Ölçüm', 'Measurement')} · {measurement.toLocaleString(language, { minimumFractionDigits: 5 })} kg
               </Typography>}
+              {movePending && <Alert severity="info" role="status">
+                {tr('Masa değişikliği doğrulanıyor. Bu adisyonda sipariş ve ödeme bekliyor.', 'Confirming the table change. Orders and payments are paused for this ticket.')}
+              </Alert>}
               {lease.readOnly?.kind === 'device' ? (
                 <Alert severity="warning" role="status" action={<Button onClick={() => void lease.retry()}>{tr('Yenile', 'Retry')}</Button>}>
                   {tr('Harici cihaz kilidi', 'External device lock')} · {lease.readOnly.name}

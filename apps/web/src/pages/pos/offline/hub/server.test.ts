@@ -488,3 +488,43 @@ describe('kesintide masa taşımanın ana kasada sıralanması', () => {
     expect(h.queue[1].cmd).toEqual({ type: 'MOVE_TABLE', fromTableId: null, tableId: 'C' });
   });
 });
+
+describe('ana kasa ile ikinci kasa aynı masayı kullanırken', () => {
+  it.each([true, false])('açılış ve taşıma tek sıradadır, yerel açılış önce %s', async localFirst => {
+    const h = fakeHub({ moveTable: () => ({ multiTicket: false }) });
+    const a = openEntry({ tableId: 'A' });
+    await h.server.command(req(a));
+    const local = openEntry({ tableId: 'B', terminalId: 'hub-1' });
+    let written = 0;
+    const open = () => h.server.localTable(local, false, async () => { written++; return 'ok'; });
+    const move = () => h.server.command(req(cmdEntry(a.ticketId, { type: 'MOVE_TABLE', fromTableId: 'A', tableId: 'B' })));
+    const remote = localFirst ? undefined : move();
+    const result = await Promise.all([open(), remote ?? move()]);
+    expect(written).toBe(localFirst ? 1 : 0);
+    expect(body(result[1]).result).toBe(localFirst ? 'rejected' : 'accepted');
+    expect(result[0].ok).toBe(localFirst);
+  });
+
+  it('yerel taşıma yazılamazsa masa ayrılmaz, ikinci kasa açabilir', async () => {
+    const h = fakeHub({ moveTable: () => ({ multiTicket: false }) });
+    const a = openEntry({ tableId: 'A' });
+    await h.server.command(req(a));
+    const move = cmdEntry(a.ticketId, { type: 'MOVE_TABLE', fromTableId: 'A', tableId: 'C' });
+    await expect(h.server.localTable(move, false, async () => { throw new Error('depo dolu'); })).rejects.toThrow('depo dolu');
+    expect(body(await h.server.command(req(openEntry({ tableId: 'C' })))).result).toBe('accepted');
+    expect(body(await h.server.command(req(openEntry({ tableId: 'A' })))).code).toBe('TABLE_BUSY');
+  });
+});
+
+it.each(['kapandı', 'geri alındı'])('taşıma %s, eski hedefte hayalet doluluk kalmaz', async state => {
+  const h = fakeHub({ moveTable: () => ({ multiTicket: false }) });
+  const a = openEntry({ tableId: 'A' });
+  await h.server.command(req(a));
+  await h.server.command(req(cmdEntry(a.ticketId, { type: 'MOVE_TABLE', fromTableId: 'A', tableId: 'B' })));
+  const row = h.tickets.get(a.ticketId)!;
+  if (state === 'kapandı') row.open = false;
+  else row.ticket.tableId = 'A';
+  h.server.publish([row]);
+  expect(body(await h.server.command(req(openEntry({ tableId: 'B' })))).result).toBe('accepted');
+  if (row.open) expect(body(await h.server.command(req(openEntry({ tableId: 'A' })))).code).toBe('TABLE_BUSY');
+});

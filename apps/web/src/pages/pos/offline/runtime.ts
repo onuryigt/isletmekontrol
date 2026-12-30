@@ -1208,9 +1208,16 @@ export class OfflineRuntime {
   }
 
   /** Masayı / hızlı satışı yerelde açar (kesikken). */
-  async openLocal(spec: { tableId?: string; tableName?: string | null; areaName?: string | null; guestCount?: number; guests?: import('../../../lib/pos').GuestMix; customerName?: string }): Promise<LocalTicket> {
+  async openLocal(spec: { tableId?: string; tableName?: string | null; areaName?: string | null; guestCount?: number; guests?: import('../../../lib/pos').GuestMix; customerName?: string }, multiTicket = false): Promise<LocalTicket> {
+    const role = this.hub.role;
     const entry = await this.newOpenEntry(spec, true);
-    const stored = await this.enqueue(entry);
+    const commit = () => {
+      if (role !== this.hub.role || this.staff?.membershipId !== entry.membershipId || this.terminalId !== entry.terminalId) {
+        throw new ApiError(409, 'Kasa veya personel değişti. İşlemi yeniden başlatın.');
+      }
+      return this.enqueue(entry);
+    };
+    const stored = role === 'hub' && spec.tableId ? await this.hub.localTable(entry, multiTicket, commit) : await commit();
     return this.localTicket(stored);
   }
 

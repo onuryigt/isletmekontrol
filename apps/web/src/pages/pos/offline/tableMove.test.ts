@@ -22,6 +22,7 @@ it('ana kasasız yalnız sunucunun tek terminal olarak doğruladığı cihaz ta�
   const none = { ...hub, role: 'none' as const, route: null, light: null };
   expect(offlineMoveRoute({ ...access, hub: none })).toBeNull();
   expect(offlineMoveRoute({ ...access, hub: none, ops: { ...ops, offlineOps: { moveTable: true, soleTerminal: true } } })).toBe('local');
+  expect(offlineMoveRoute({ ...access, hub: { ...none, shellCode: 'HUB_EPOCH' }, ops: { ...ops, offlineOps: { moveTable: true, soleTerminal: true } } })).toBeNull();
   expect(offlineMoveRoute({ ...access, hub: { ...none, role: 'hub' } })).toBe('local');
 });
 

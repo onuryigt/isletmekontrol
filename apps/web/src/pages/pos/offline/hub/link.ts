@@ -111,7 +111,7 @@ export interface HubSnapshot {
 const NONE: HubSnapshot = { role: 'none', hubName: null, light: null, route: null, devices: 0, pending: 0, conflicts: 0, waiting: 0, tickets: [], shellCode: null, shellMessage: null, printIssue: null };
 
 export interface HubLinkDeps {
-  moveTable?: (tableId: string) => { multiTicket: boolean } | null;
+  moveTable?: (tableId: string, entry: HubEntry) => { multiTicket: boolean } | null;
   locate?: import('../../ticketPrices').LocateTable;
   /** Tam ödenen adisyon kendiliğinden kapanır mı (işletme ayarı). */
   autoClose?: () => boolean;
@@ -216,8 +216,22 @@ export class HubLink {
   private readonly store: Store;
   private readonly now: () => number;
   private readonly transport: RelayTransport;
+  private moveTable: HubLinkDeps['moveTable'];
+
+  /** Aktif kişinin gördüğü plan ve yetki değiştiğinde eski izin de kalkar. */
+  bindTableMoves(check: NonNullable<HubLinkDeps['moveTable']>) {
+    this.moveTable = check;
+    this.dirty = true;
+    return () => {
+      if (this.moveTable === check) {
+        this.moveTable = undefined;
+        this.dirty = true;
+      }
+    };
+  }
 
   constructor(private readonly d: HubLinkDeps) {
+    this.moveTable = d.moveTable;
     this.store = d.store ?? localStorage;
     this.now = d.now ?? Date.now;
     this.transport = d.transport ?? localStorageRelay({ store: this.store, now: this.now, sleep: d.sleep });
@@ -396,7 +410,7 @@ export class HubLink {
           epoch: () => this.info?.epoch ?? null,
           relayLog: this.d.relayLog,
           ticket: (id) => this.view(id),
-          moveTable: this.d.moveTable,
+          moveTable: (tableId, entry) => this.moveTable?.(tableId, entry) ?? null,
           tableTicket: (tableId) => this.tableTicket(tableId),
           queued: (opId) => !!this.d.outbox.byOp(opId),
           otherPriceChanges: (ticketId, terminalId) => this.d.outbox.forTicket(ticketId)
@@ -543,7 +557,7 @@ export class HubLink {
     this.published = new Set(views.filter((v) => v.open).map((v) => v.ticket.id));
     const relayed = this.d.outbox.entries().filter((e) => e.relayed);
     server.state.setStatus({
-      moveTable: this.d.moveTable ? true : undefined,
+      moveTable: this.moveTable ? true : undefined,
       customItems: true,
       orderTypes: true,
       ...(this.d.cloudPayment ? { cloudReservations: true as const, chargeNotice: true as const, onlineNotice: true as const, onlineHold: true as const, settlementProof: true as const } : {}),
@@ -1182,6 +1196,21 @@ export class HubLink {
     return false;
   }
 
+  /** Yerel açılış ve taşıma da gelen isteklerle aynı sıradadır. */
+  async localTable<T>(draft: NewOutboxEntry, multiTicket: boolean, commit: () => Promise<T>): Promise<T> {
+    const server = this.server;
+    if (!server || this.role !== 'hub') throw new ApiError(409, 'Ana kasa hazır değil.');
+    const result = await server.localTable(toHubEntry(draft), multiTicket, async () => {
+      if (server !== this.server || draft.terminalId !== this.d.terminalId()) {
+        throw new ApiError(409, 'Ana kasa değişti. Masa seçimini yenileyin.');
+      }
+      return commit();
+    });
+    if (!result.ok) throw new ApiError(409, result.message, draft.kind === 'OPEN' ? 'TABLE_OCCUPIED' : 'MOVE_REFUSED');
+    this.dirty = true;
+    return result.value;
+  }
+
   /** Ana kasanın kendi ödemesi cihazlar arası ayırmayı atlayamaz. */
   async localPayment<T>(draft: NewOutboxEntry, print: () => Promise<void>, commit: (remaining?: number) => Promise<T>) {
     const server = this.server;
@@ -1341,6 +1370,12 @@ export class HubLink {
 
   hubTicket(id: string): HubLocalTicket | null {
     return this.hubTickets().find((t) => t.id === id) ?? null;
+  }
+
+  /** Taşıma onaylanıp yayın gelmeden hedef masanın fiyatıyla satış veya tahsilat başlatma. */
+  movePending(ticketId: string): boolean {
+    return this.d.outbox.forTicket(ticketId).some(e => e.cmd?.type === 'MOVE_TABLE' && !e.relayed &&
+      (this.role === 'client' || !!e.relay) && this.relayStatus(e) !== 'settled');
   }
 
   /** Kaydın ana kasa durumu (ekranda "Ana kasada" rozeti). */

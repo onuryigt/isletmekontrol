@@ -15,8 +15,8 @@ type MoveAccess = {
 export function offlineMoveRoute({ ops, hub, enabled }: MoveAccess) {
   if (!enabled || ops?.offlineOps?.moveTable !== true || ops.can?.moveTable !== true) return null;
   if (!Array.isArray(ops.rules) || (!ops.can.approve && ops.rules.some(r => r.action === 'MOVE_TABLE'))) return null;
-  if (hub.role === 'none') return ops.offlineOps.soleTerminal === true ? 'local' : null;
   if (hub.shellCode) return null;
+  if (hub.role === 'none') return ops.offlineOps.soleTerminal === true ? 'local' : null;
   if (hub.role === 'hub') return 'local';
   return hub.role === 'client' && hub.route === 'hub' && hub.light === 'green' && hub.moveTable === true ? 'hub' : null;
 }
