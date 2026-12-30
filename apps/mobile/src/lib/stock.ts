@@ -158,3 +158,94 @@ export function receiveBody(
   const note = o.note?.trim();
   return { body: { ...(out.length ? { lines: out } : {}), ...(short && o.shortageAction ? { shortageAction: o.shortageAction } : {}), ...(note ? { note } : {}) } };
 }
+
+// ---- Satın alma teslimi ----
+
+export type RejectReason = 'DAMAGED' | 'EXPIRED' | 'WRONG_ITEM' | 'QUALITY' | 'TEMPERATURE' | 'OTHER';
+export const REJECT_CHOICES: { value: RejectReason; label: string }[] = [
+  { value: 'DAMAGED', label: 'Hasarlı' },
+  { value: 'EXPIRED', label: 'Tarihi geçmiş ya da kısa' },
+  { value: 'WRONG_ITEM', label: 'Yanlış ürün' },
+  { value: 'QUALITY', label: 'Kalitesi düşük' },
+  { value: 'TEMPERATURE', label: 'Soğuk zincir bozuk' },
+  { value: 'OTHER', label: 'Başka neden' },
+];
+
+export interface PurchaseOrderLine {
+  id: string;
+  product: { name: string; trackLots: boolean };
+  unit: { abbreviation: string };
+  quantity: number;
+  receivedQuantity: number;
+  remaining: number;
+  note: string | null;
+}
+
+export interface PurchaseOrder {
+  id: string;
+  no: string;
+  status: string;
+  statusLabel: string;
+  supplier: { name: string };
+  branch: { name: string };
+  warehouse: { name: string };
+  expectedDate: string | null;
+  overdue: boolean;
+  note: string | null;
+  lines: PurchaseOrderLine[];
+  receipts: { id: string }[];
+  can: { receive: boolean };
+}
+
+export interface PurchaseDraft {
+  received: string;
+  rejected: string;
+  reason?: RejectReason;
+  lotNo?: string;
+  expiry?: string;
+}
+
+export interface PurchaseBody {
+  receiptCount: number;
+  note?: string;
+  lines: { orderLineId: string; quantity: number; receivedBefore: number; rejectedQuantity?: number; rejectReason?: RejectReason; lotNo?: string; expiryDate?: string }[];
+  confirmPriceDeviation?: true;
+  confirmQuantityDeviation?: true;
+}
+
+/** "5.3.2027" → "2027-03-05"; takvimde olmayan gün ya da başka yazım null. */
+function readDay(text: string): string | null {
+  const m = /^(\d{1,2})[./](\d{1,2})[./](20\d{2})$/.exec(text.trim());
+  if (!m) return null;
+  const day = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  const d = new Date(`${day}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === day ? day : null;
+}
+
+/** Satın alma teslimi: dokunulmayan satır kalan miktar kadar gelmiş sayılır; sıfır yazılan gönderilmez. */
+export function purchaseBody(lines: PurchaseOrderLine[], drafts: Record<string, PurchaseDraft>, receiptCount: number, note: string): { body?: PurchaseBody; error?: string } {
+  const out: PurchaseBody['lines'] = [];
+  for (const l of lines) {
+    const d = drafts[l.id];
+    const name = l.product.name;
+    const quantity = d ? parseQty(d.received) : l.remaining;
+    if (quantity === null) return { error: `${name}: gelen miktar. ${qtyError(d!.received)}` };
+    const rejected = d?.rejected.trim() ? parseQty(d.rejected) : 0;
+    if (rejected === null) return { error: `${name}: geri çevrilen miktar. ${qtyError(d!.rejected)}` };
+    if (rejected > 0 && !d?.reason) return { error: `${name}: geri çevirme nedenini seçin.` };
+    if (!quantity && !rejected) continue;
+    const lot: { lotNo?: string; expiryDate?: string } = {};
+    if (l.product.trackLots && quantity > 0) {
+      lot.lotNo = d?.lotNo?.trim();
+      if (!lot.lotNo) return { error: `${name} parti takipli: parti numarasını yazın.` };
+      if (d?.expiry?.trim()) {
+        const day = readDay(d.expiry);
+        if (!day) return { error: `${name}: son kullanma tarihini gün.ay.yıl olarak yazın (ör. 05.03.2027).` };
+        lot.expiryDate = day;
+      }
+    }
+    out.push({ orderLineId: l.id, quantity, receivedBefore: l.receivedQuantity, ...(rejected > 0 ? { rejectedQuantity: rejected, rejectReason: d!.reason } : {}), ...lot });
+  }
+  if (!out.length) return { error: 'Teslim alınan en az bir ürün yazın.' };
+  return { body: { receiptCount, ...(note.trim() ? { note: note.trim() } : {}), lines: out } };
+}

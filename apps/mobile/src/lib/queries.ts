@@ -38,7 +38,7 @@ import type {
 import { addDays, dayKey } from './format';
 import type { PermissionKey } from './permissions';
 import { useSession } from './session';
-import type { StockCountDetail, StockCountRow, StockTransferDetail, StockTransferRow } from './stock';
+import type { PurchaseOrder, StockCountDetail, StockCountRow, StockTransferDetail, StockTransferRow } from './stock';
 
 function useAccountQuery<T>(name: string, path: string, enabled = true, extraKey: unknown[] = []) {
   const { api, accountId } = useSession();
@@ -163,3 +163,8 @@ export const useStockWarehouses = () => useAccountQuery<{ items: { id: string; n
 export const useIncomingTransfers = () =>
   useAccountQuery<{ items: StockTransferRow[] }>('stock-transfers', `/stock/transfers${qs({ direction: 'IN', status: 'IN_TRANSIT', from: openSince() })}`);
 export const useStockTransfer = (id: string | undefined) => useAccountQuery<StockTransferDetail>('stock-transfers', `/stock/transfers/${id}`, !!id, [id]);
+
+// ---- Satın alma teslimi ----
+
+export const useOrdersToReceive = () => useAccountQuery<{ items: PurchaseOrder[] }>('purchase-orders', `/purchasing/orders${qs({ status: 'TO_RECEIVE' })}`);
+export const usePurchaseOrder = (id: string | undefined) => useAccountQuery<PurchaseOrder>('purchase-orders', `/purchasing/orders/${id}`, !!id, [id]);

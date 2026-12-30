@@ -15,7 +15,7 @@ import { BrandMark } from '../ui/BrandMark';
 import { Screen } from '../ui/Screen';
 import { brandColors, colors, radius, space } from '../ui/theme';
 
-export type StaffRoute = '/giris-cikis' | '/vardiya' | '/acik-vardiyalar' | '/musaitlik' | '/gorevler' | '/izin' | '/sayim' | '/depo-sayimlari' | '/transferler' | '/prim';
+export type StaffRoute = '/giris-cikis' | '/vardiya' | '/acik-vardiyalar' | '/musaitlik' | '/gorevler' | '/izin' | '/sayim' | '/depo-sayimlari' | '/transferler' | '/siparis-teslimleri' | '/prim';
 
 interface StaffCard {
   key: string;
@@ -37,6 +37,7 @@ export const STAFF_CARDS: StaffCard[] = [
   { key: 'count', title: 'Gün sonu sayım', text: 'Kasayı ve ürünleri sayıp girin.', color: colors.count, permission: 'COUNT_SUBMIT', to: '/sayim' },
   { key: 'stockCount', title: 'Depo sayımı', text: 'Barkod okutarak depoyu sayın.', color: colors.count, permission: 'STOCK_COUNT', to: '/depo-sayimlari' },
   { key: 'stockTransfer', title: 'Gelen transferler', text: 'Yoldaki ürünleri sayıp teslim alın.', color: colors.info, permission: 'STOCK_TRANSFER', to: '/transferler' },
+  { key: 'purchaseReceive', title: 'Sipariş teslimi', text: 'Tedarikçiden gelen malı sayıp stoğa alın.', color: colors.count, permission: 'STOCK_ENTRY', to: '/siparis-teslimleri' },
   { key: 'bonus', title: 'Primim', text: 'Hedef ilerlemeniz, priminiz ve puanınız.', color: colors.warning, permission: 'BONUS_SELF', to: '/prim' },
 ];
 
