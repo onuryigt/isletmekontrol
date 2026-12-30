@@ -4,7 +4,7 @@
  * bir teklif bitince önceki anlaşma kendiliğinden geri gelir.
  */
 import type { Tx } from '../db/prisma.service';
-import { convertUnitPrice, Dec, dec, ImportCell, parseNumberCell, UnitRef } from '../stock/stock';
+import { convertUnitPrice, Dec, dec, ImportCell, parseMoneyCell, UnitRef } from '../stock/stock';
 
 export interface SupplierPriceRow {
   id: string;
@@ -75,8 +75,7 @@ export const PRICE_COLUMNS = [
 
 /** Fiyat hücresi (TL) kuruşa çevrilir, kuruşun dört ondalığı korunur: "1.250" bin iki yüz elli liradır. */
 export function priceCell(v: ImportCell): Dec | null | 'invalid' {
-  const text = typeof v === 'string' ? v.replace(/₺|TRY|TL/gi, '').trim() : v;
-  const n = parseNumberCell(typeof text === 'string' && /^[1-9]\d{0,2}(\.\d{3})+$/.test(text) ? text.replace(/\./g, '') : text);
+  const n = parseMoneyCell(v);
   if (n === null || n === 'invalid') return n;
   const kurus = n.mul(100).toDecimalPlaces(4);
   return kurus.gt(0) && kurus.lte(2_147_483_647) ? kurus : 'invalid';
