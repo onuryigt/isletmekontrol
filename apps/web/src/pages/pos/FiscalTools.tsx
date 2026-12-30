@@ -1,6 +1,6 @@
 import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { NoteKeyboard } from './NoteKeyboard';
-import { createContext, ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
+import { createContext, ReactNode, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { errorText } from '../../components/common';
 import { fmtRecordedMoney } from '../../lib/format';
 import { validateTaxId } from '../../lib/taxId';
@@ -270,6 +270,15 @@ export function FiscalTools({id,open,offline=false,showBadge=true}:{id:string;op
   const [tick,setTick] = useState(0);
   const [loadedTick, setLoadedTick] = useState(-1);
   const writing = useRef(false);
+  const phase = useRef(0);
+  // Başka kasada kapanan veya yeniden açılan adisyonun belge türü değişir.
+  // Önceki alıcı, komut ve KDV seçimlerini yeni duruma taşımadan tekrar oku.
+  useLayoutEffect(() => {
+    phase.current++;
+    setData(undefined); setLoadedTick(-1); setReadError('');
+    setRetry(undefined); setNotice(''); setError(''); setUncertain('');
+    setRates({}); setReason('');
+  }, [id, open]);
   const api = ctx?.api;
   useEffect(()=>{
     // Bağlantı kaybı adisyonu kapatmaz. Yeni okuma gelene kadar eski komutu kullandırma.
@@ -289,7 +298,7 @@ export function FiscalTools({id,open,offline=false,showBadge=true}:{id:string;op
       setIssued(old => old && r.documents.some(row => row.id === old.id && row.status === 'VOID') ? undefined : old);
     }, e => { if (active) setReadError(errorText(e)); });
     return ()=>{active=false;};
-  },[id,api,show,tick,offline]);
+  },[id,api,show,tick,offline,open]);
   if (!ctx || !api) return null;
   const beat = ctx.beat;
   const close = () => {
@@ -312,12 +321,15 @@ export function FiscalTools({id,open,offline=false,showBadge=true}:{id:string;op
   const actionDisabled = offline || busy || issuing || !data || refreshing || !!readError;
   const act = async (body:Record<string,unknown>) => {
     if (writing.current || actionDisabled) return;
+    const started = phase.current;
     writing.current = true;
     setBusy(true);setError('');setNotice('');setRetry(undefined);
     try {
       const res = await api.post<FiscalState>('action/'+id,body);
+      if (started !== phase.current) return reload();
       setNotice([t('İşlem tamamlandı','Done'),res.number].filter(Boolean).join(' · ')); reload();
     } catch(e) {
+      if (started !== phase.current) return reload();
       setError(errorText(e));
       // Cihaz işlemi tamamlamış olabilir. Eski komutu tekrarlamak yerine durumu oku.
       if (answerLost(e)) reload();

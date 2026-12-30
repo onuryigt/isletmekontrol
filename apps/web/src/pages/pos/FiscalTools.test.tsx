@@ -524,3 +524,62 @@ it('fiş penceresi yeniden açıldığında güncel bilgi gelene kadar yükleme 
   expect(await screen.findByLabelText('Tek mali fiş')).toBeChecked();
   expect(screen.queryByText('Yükleniyor…')).toBeNull();
 });
+
+it('başka kasa adisyonu kapatınca eski alıcıyla e-Arşiv açmadan güncel belgeyi okur', async () => {
+  let finish!: (value: object) => void;
+  const pending = new Promise<object>(resolve => { finish = resolve; });
+  const get = vi.fn().mockResolvedValueOnce({ documents: [], offices, buyer: company }).mockReturnValueOnce(pending);
+  const post = vi.fn(async (path: string) => path === 'heartbeat' ? beat : { taxId: company.taxId, taxpayer: false });
+  const api = { fiscal: { post, get } } as unknown as PosApi;
+  const view = (open: boolean) => <FiscalBoundary api={api}><FiscalTools id="t" open={open}/></FiscalBoundary>;
+  const { rerender } = render(view(true));
+  fireEvent.click(screen.getByText('ÖKC ve belge'));
+  fireEvent.click(await screen.findByRole('button', { name: /Deneme Lokantası/ }));
+  await screen.findByDisplayValue(company.title);
+  expect(screen.getByRole('button', { name: 'e-Adisyon' })).toBeEnabled();
+  rerender(view(false));
+  expect(screen.queryByRole('button', { name: 'e-Arşiv' })).toBeNull();
+  expect(screen.getByText('Yükleniyor…')).toBeInTheDocument();
+  await act(async () => { finish({ documents: [doc], offices }); await pending; });
+  expect(await screen.findByText(/D-1/)).toBeVisible();
+  expect(screen.queryByLabelText('VKN / TCKN')).toBeNull();
+  expect(post).not.toHaveBeenCalledWith('document/t', expect.anything());
+});
+
+it('açık adisyonun geç dönen gönderim hatası kapalı hesapta tekrar sunulmaz', async () => {
+  let fail!: (error: Error) => void;
+  const pending = new Promise<never>((_, reject) => { fail = reject; });
+  const get = vi.fn().mockResolvedValue({ documents: [], offices });
+  const post = vi.fn(async (path: string) => path === 'heartbeat' ? beat : pending);
+  const api = { fiscal: { post, get } } as unknown as PosApi;
+  const view = (open: boolean) => <FiscalBoundary api={api}><FiscalTools id="t" open={open}/></FiscalBoundary>;
+  const { rerender } = render(view(true));
+  fireEvent.click(screen.getByText('ÖKC ve belge'));
+  fireEvent.click(await screen.findByLabelText('Tek mali fiş'));
+  expect(post).toHaveBeenCalledWith('action/t', expect.objectContaining({ action: 'OPTIONS' }));
+  rerender(view(false));
+  await act(async () => { fail(new ApiError(400, 'Eski ayar reddedildi')); await pending.catch(() => undefined); });
+  expect(screen.queryByText('Yeniden dene')).toBeNull();
+  expect(await screen.findByText('e-Arşiv')).toBeInTheDocument();
+});
+
+it('hesap tekrar açılırsa gecikmiş kapalı hesap yanıtı yeni e-Adisyon formunu değiştirmez', async () => {
+  let finish!: (value: object) => void;
+  const pending = new Promise<object>(resolve => { finish = resolve; });
+  const get = vi.fn().mockResolvedValue({ documents: [], offices });
+  const api = { fiscal: { post: async () => beat, get } } as unknown as PosApi;
+  const view = (open: boolean) => <FiscalBoundary api={api}><FiscalTools id="t" open={open}/></FiscalBoundary>;
+  const { rerender } = render(view(true));
+  fireEvent.click(screen.getByText('ÖKC ve belge'));
+  await screen.findByText('e-Adisyon');
+  get.mockReturnValueOnce(pending);
+  rerender(view(false));
+  expect(screen.getByText('Yükleniyor…')).toBeInTheDocument();
+  rerender(view(true));
+  await screen.findByText('e-Adisyon');
+  await act(async () => { finish({ documents: [doc], offices, buyer: company }); await pending; });
+  expect(get).toHaveBeenCalledTimes(3);
+  expect(screen.queryByText(/D-1/)).toBeNull();
+  expect(screen.queryByText(/Deneme Lokantası/)).toBeNull();
+  expect(screen.getByText('e-Adisyon')).toBeVisible();
+});
