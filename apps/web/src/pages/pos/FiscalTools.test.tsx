@@ -481,3 +481,26 @@ it('fiş tercihi beklerken hazır alıcıyla e-Adisyon düzenlenmez', async () =
   await act(async () => { release(); await waiting; });
   expect(send).toBeEnabled();
 });
+
+it('kesintiden önceki geç yanıt güncel fiş kararını geri almaz', async () => {
+  let finish!: () => void;
+  const state = { ticketId: 't', state: 'READY', single: true };
+  const get = vi.fn().mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ state, documents: [], offices });
+  })).mockResolvedValue({ state: { ...state, single: false }, documents: [], offices });
+  const post = vi.fn().mockResolvedValue(beat);
+  const api = { fiscal: { post, get } } as unknown as PosApi;
+  const view = (offline: boolean) => <FiscalBoundary api={api}><FiscalTools id="t" open offline={offline}/></FiscalBoundary>;
+  const { rerender } = render(view(false));
+  fireEvent.click(screen.getByText('ÖKC ve belge'));
+  expect(get).toHaveBeenCalledTimes(1);
+  rerender(view(true));
+  expect(screen.getByText('İnternet gerekli')).toBeInTheDocument();
+  expect(screen.queryByText('Yükleniyor…')).toBeNull();
+  rerender(view(false));
+  expect(await screen.findByLabelText('Tek mali fiş')).not.toBeChecked();
+  await act(async () => finish());
+  expect(screen.getByLabelText('Tek mali fiş')).not.toBeChecked();
+  expect(get).toHaveBeenCalledTimes(2);
+  expect(post.mock.calls.every(([path]) => path === 'heartbeat')).toBe(true);
+});

@@ -2253,7 +2253,7 @@ export function SaleScreen({
             </>
           }
           tools={<>
-            {ticket.server && !ticket.server.localOnly && <FiscalTools key={"fiscal-" + ticket.server.id} id={ticket.server.id} open={ticket.server.status === 'OPEN' && online} showBadge={false} />}
+            {ticket.server && !ticket.server.localOnly && <FiscalTools key={"fiscal-" + ticket.server.id} id={ticket.server.id} open={ticket.server.status === 'OPEN'} offline={!online} showBadge={false} />}
               {tableMode && ticket.server && (
                 <TableContext
                   ticket={ticket.server}

@@ -251,7 +251,7 @@ export function BuyerForm({ id, open, offices, post, done, onUncertain, onIssuin
   </Stack>;
 }
 
-export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;showBadge?:boolean}) {
+export function FiscalTools({id,open,offline=false,showBadge=true}:{id:string;open:boolean;offline?:boolean;showBadge?:boolean}) {
   const ctx = useContext(Context);
   const {t} = useLanguage();
   const [show,setShow] = useState(false);
@@ -272,6 +272,11 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
   const writing = useRef(false);
   const api = ctx?.api;
   useEffect(()=>{
+    // Bağlantı kaybı adisyonu kapatmaz. Yeni okuma gelene kadar eski komutu kullandırma.
+    if (offline) {
+      setData(undefined); setLoadedTick(-1); setRetry(undefined); setReadError('');
+      return;
+    }
     if (!api || !show) return;
     let active = true;
     setReadError('');
@@ -284,7 +289,7 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
       setIssued(old => old && r.documents.some(row => row.id === old.id && row.status === 'VOID') ? undefined : old);
     }, e => { if (active) setReadError(errorText(e)); });
     return ()=>{active=false;};
-  },[id,api,show,tick]);
+  },[id,api,show,tick,offline]);
   if (!ctx || !api) return null;
   const beat = ctx.beat;
   const close = () => {
@@ -304,7 +309,7 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
   const reload = () => {setTick(n=>n+1);ctx.refresh();};
   // Yazma yanıtı güncel fiş ayrıntılarının yerini tutmaz.
   const refreshing = loadedTick !== tick && !readError;
-  const actionDisabled = busy || issuing || !data || refreshing || !!readError;
+  const actionDisabled = offline || busy || issuing || !data || refreshing || !!readError;
   const act = async (body:Record<string,unknown>) => {
     if (writing.current || actionDisabled) return;
     writing.current = true;
@@ -331,18 +336,19 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
     <Dialog open={show} onClose={close} fullWidth maxWidth="xs" sx={{zIndex:theme=>theme.zIndex.modal+3}}>
       <DialogTitle>{t('ÖKC ve satış belgesi','Fiscal documents')}</DialogTitle>
       <DialogContent><Stack spacing={1.5}>
-        {beat?.bridgeOnline === false && <Alert severity="warning">{t('Köprü servisi bağlı değil.','Bridge disconnected.')}</Alert>}
-        {beat?.enabled && !beat.online
+        {offline && <Alert severity="warning">{t('İnternet gerekli','Internet required')}</Alert>}
+        {!offline && beat?.bridgeOnline === false && <Alert severity="warning">{t('Köprü servisi bağlı değil.','Bridge disconnected.')}</Alert>}
+        {!offline && (beat?.enabled && !beat.online
           ? <Alert severity="warning">{beat.error ?? t('Cihaz bağlı değil.','Device disconnected.')}</Alert>
-          : <Alert severity="info">{t('Deneme · Resmi belge düzenlenmez.','Test · No official document.')}</Alert>}
+          : <Alert severity="info">{t('Deneme · Resmi belge düzenlenmez.','Test · No official document.')}</Alert>)}
         {error && <Alert severity="error" action={retry && <Button disabled={actionDisabled} onClick={()=>void act(retry)}>{t('Yeniden dene','Retry')}</Button>}>{error}</Alert>}
         {notice && <Alert severity="success">{notice}</Alert>}
         {conflict && !readError && <Alert severity="warning" action={data && !hasDocument
           ? <Button onClick={reload}>{t('Yenile','Refresh')}</Button> : undefined}>{conflict}</Alert>}
         {uncertain && !hasDocument && !readError && <Alert severity="warning">{uncertain}</Alert>}
         {readError && <Alert severity="error" action={<Button onClick={reload}>{t('Yenile','Refresh')}</Button>}>{readError}</Alert>}
-        {refreshing && <Typography role="status">{t('Yükleniyor…','Loading…')}</Typography>}
-        {data && <>
+        {!offline && refreshing && <Typography role="status">{t('Yükleniyor…','Loading…')}</Typography>}
+        {!offline && data && <>
           <FiscalBadge id={id}/>
           {beat?.enabled && <>
             {open && beat.manage && !!data.lines?.length && <Stack spacing={1.5}>

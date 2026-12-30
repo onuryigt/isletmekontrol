@@ -714,6 +714,31 @@ describe('adisyon işlemleri (POS-4)', () => {
     expect(await screen.findByText('Liste ₺45,00')).toBeInTheDocument();
   });
 
+  it('açık adisyon kesintide e-Arşiv satışına dönüşmez, bağlantı gelince fiş durumunu yeniden okur', async () => {
+    const srv = opsServer();
+    const path = '/pos/terminal/fiscal/tk-1';
+    const api = renderPos({ ...srv.routes, ['GET ' + path]: { documents: [], offices: [] } });
+    await openTable1(api);
+    await openBasketTools();
+    await userEvent.click(screen.getByText('ÖKC ve belge'));
+    expect(await screen.findByText('e-Adisyon')).toBeInTheDocument();
+    const original = Object.getOwnPropertyDescriptor(navigator, 'onLine');
+    try {
+      Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+      await act(async () => { window.dispatchEvent(new Event('offline')); });
+      expect(screen.queryByText('e-Arşiv')).not.toBeInTheDocument();
+      expect(screen.queryByText('e-Fatura')).not.toBeInTheDocument();
+      expect(screen.getByText('İnternet gerekli')).toBeInTheDocument();
+    } finally {
+      if (original) Object.defineProperty(navigator, 'onLine', original);
+      else Reflect.deleteProperty(navigator, 'onLine');
+      await act(async () => { window.dispatchEvent(new Event('online')); });
+    }
+    await waitFor(() => expect(api.find('GET', path)).toHaveLength(2));
+    expect(await screen.findByText('e-Adisyon')).toBeInTheDocument();
+    expect(api.find('POST', '/pos/terminal/fiscal/document/tk-1')).toHaveLength(0);
+  });
+
   it('bağlantı yokken işlemler kapalıdır ve nedeni yazılır', async () => {
     const srv = opsServer();
     const api = renderPos(srv.routes);
