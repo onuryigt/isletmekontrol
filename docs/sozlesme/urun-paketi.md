@@ -1,0 +1,40 @@
+# Önceden ödenen ürün paketi (sunucu sözleşmesi)
+
+"10 kahve" gibi bir paket menüdeki sıradan bir ürün olarak satılır. Adisyon ödenince üyeye hak doğar; sonraki gelişlerinde ürün paketten düşer. Tutarlar kuruştur.
+
+## Para nasıl yürür
+
+- Ciro ve fiş paketin satışındadır. Paketten alınan kalemin ana ürünü indirimle 0 ₺ olur; ek seçim farkı müşteriden alınır.
+- Ayrı sayaç yoktur: kalan hak, satılan paketten ve ona bağlı kalemlerden hesaplanır. Kalem çıkarılır, iptal edilir ya da adisyon iptal olursa hak kendiliğinden geri gelir.
+- Hakkı kullanılmış paketin parası geri verilemez, satışı iptal edilemez (409 `PACKAGE_RIGHTS_USED`, `used`). Kalan hakkın parası fişsiz iadeyle verilir, paket panelden sonlandırılır.
+- Paketi satan adisyon yeniden açılınca hak askıya alınır (`SUSPENDED`), yeniden kapanınca aynı hak sürer.
+
+## Panel: `/pos/packages` (`POS_MANAGE`)
+
+| Uç | İş |
+|---|---|
+| `GET ?businessId` | Paketler: `menuItemId, name, price, items, categories, quantity, dailyLimit, validDays, archived, sold, activeCount, leftTotal` |
+| `POST`, `PUT :id` | `businessId, menuItemId, itemIds, categoryIds, quantity (1-1000), dailyLimit?, validDays?`. Bütün olarak yazılır; satılmış paketler değişmez |
+| `POST :id/archive` | `archived`. Kapalı paket yeni hak doğurmaz, satılmış haklar kullanılır |
+| `GET grants?businessId&state&packageId&memberId&q&page` | Satılan paketler ve `counts`. Durum: `ACTIVE`, `SOON` (son 5 gün), `USED`, `EXPIRED`, `SUSPENDED`, `UNASSIGNED` |
+| `PATCH grants/:id` | `note` zorunlu, `expiresOn` (`null` süresiz, geçmiş gün sonlandırır), `memberId` (yalnız hiç kullanılmamış pakette) |
+
+Hatalar: 400 `PACKAGE_SCOPE`, `PACKAGE_SELF`, `PACKAGE_ITEM_INVALID`; 409 `PACKAGE_ITEM_TAKEN`. Kategori alt kategorilerini de kapsar; paket ürünü başka paketle alınamaz.
+
+## Kasa
+
+`GET /pos/terminal/packages?ticketId` → `member` (yoksa `null`; `blocked`) ve `packages: [{ id, name, total, used, left, dailyLimit, leftToday, expiresOn, daysLeft, lineIds }]`. `lineIds`: bu paketle alınabilecek kalemler. Yalnız kullanılabilir paketler gelir, süresi önce dolan önce.
+
+Kullanma: `USE_PACKAGE { lineId, packageGrantId, quantity? }`. `quantity` kalemden azsa kalem bölünür. Geri alma: `REMOVE_DISCOUNT { lineId }`, indirim yetkisi istemez. Adisyon kaleminde `packageGrantId` doludur, indirimin adı paketin adıdır.
+
+| Yanıt | Ne zaman |
+|---|---|
+| 422 `PACKAGE_MEMBER_REQUIRED` | Adisyonda üye yok. Paket satışının ödemesinde de gelir: önce `SET_CUSTOMER` |
+| 409 `PACKAGE_EMPTY` (`left`), `PACKAGE_DAILY_LIMIT` (`left`, `dailyLimit`), `PACKAGE_EXPIRED` | Hak yetmiyor |
+| 409 `PACKAGE_ITEM`, `PACKAGE_NOT_FOUND`, `PACKAGE_MEMBER_BLOCKED` | Kalem ya da müşteri uygun değil |
+| 409 `PACKAGE_LINE` | Paketten alınan kalemin adedi, fiyatı ya da indirimi değiştirilmek istendi |
+| 400 `PACKAGE_OFFLINE` | İnternet yokken paket kullanılamaz; paket satışı yapılabilir |
+
+İnternet yokken ya da müşterinin telefonundan üyesiz ödenen paketin hakkı sahipsiz yazılır (`UNASSIGNED`); panelden müşteriye verilir.
+
+Günlük sınır müşterinin aynı paketten aldığı bütün haklar için ortaktır; gün, paketin satıldığı şubenin takvim günüdür.

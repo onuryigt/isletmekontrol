@@ -53,6 +53,7 @@ import { checkDailyLimit, dailyLimits, lockCounters } from './daily-limits.servi
 import { LoyaltyRefusal } from './loyalty-pay';
 import { holdMember } from '../loyalty/loyalty-pool';
 import { settleProductEarn } from './loyalty-products';
+import { grantPackages, packageLineError } from './packages/packages';
 import { FEE_KEY, FEE_KIND, FEE_NAME } from './delivery-fee';
 import { removedTrees, saleItemKey, ticketToSale } from './mirror';
 import { effectivePrice } from './catalog.service';
@@ -379,6 +380,7 @@ export function ticketView(t: TicketRow) {
         sent: !!l.sentAt,
         treat: l.treat ? { reason: l.treatReason, note: l.treatNote, byName: l.treatedByName } : null,
         discount: l.discountType ? { type: l.discountType, value: l.discountValue, maxAmount: l.discountMaxAmount, discountId: l.discountId, name: l.discountName, reason: l.discountReason, byName: l.discountByName, amount: p?.lineDiscount ?? 0 } : null,
+        packageGrantId: l.packageGrantId,
         listUnitPrice: l.listUnitPrice,
         priceReason: l.priceReason,
         // POS-5: kalem bazlı ödeme ve iade
@@ -2129,6 +2131,7 @@ export class PosTicketsService {
         if (!line.menuItemId) throw bad('POS_COMMAND_INVALID', tmsg('Bu kalemin seçimi değiştirilemez.'));
         paidGuard(line, Number(line.quantity));
         const qty = dto.quantity ?? Number(line.quantity);
+        if (line.packageGrantId && (qty !== Number(line.quantity) || dto.options || dto.components)) throw packageLineError(line.name);
         if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', tmsg('Adet 0\'dan büyük olmalı (en çok 3 ondalık).'));
         await checkChangedQuantity(tx, ctx, line.menuItemId, qty);
         const parts = live.filter((l) => l.parentLineId === line.id).map((l) => l.menuItemId);
@@ -2176,6 +2179,7 @@ export class PosTicketsService {
       case 'SET_QUANTITY': {
         const line = this.topLine(top, live, dto.lineId);
         const qty = dto.quantity;
+        if (line.packageGrantId && qty !== 0) throw packageLineError(line.name);
         // POS-4: kayda geçmiş kalemin adedi düşürülemez; iptal ya da zayi ile çıkar.
         if (qty !== undefined && qty < Number(line.quantity) && !draft(line)) throw sentError(line);
         // POS-5: ödenmiş adet düşürülemez.
@@ -2481,6 +2485,7 @@ export class PosTicketsService {
         },
         { existingSaleId: updated.saleId },
       );
+      if (updated.status === 'PAID' && t.status !== 'PAID') await grantPackages(tx, ctx, updated, after.filter((l) => !l.removedAt && !l.parentLineId), updated.closedAt ?? new Date());
       if (res.saleId && updated.status === 'PAID' && updated.customerRef) {
         await settleProductEarn(tx, updated, res.saleId, after, pricing, payments);
       }

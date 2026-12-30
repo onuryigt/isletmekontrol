@@ -486,6 +486,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   CorporateEmployee: 'accountId',
   CorporateMealUsage: 'accountId',
   PosGiftCardGroup: 'accountId',
+  PosItemPackage: 'accountId',
+  PosPackageGrant: 'accountId',
   PosGiftCardBatch: 'accountId',
   PosGiftCard: 'accountId',
   PosGiftCardEntry: 'accountId',

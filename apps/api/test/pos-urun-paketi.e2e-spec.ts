@@ -1,0 +1,209 @@
+/** Önceden ödenen ürün paketi: satış hakkı doğurur, hak kaleme düşer, kalan hak satış kaydından hesaplanır. */
+import type { INestApplication } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import type { Client } from 'pg';
+
+import { type DeliveryKit, deliveryKit } from './pos-delivery-kit';
+import { kitchenApp } from './pos6-kit';
+
+jest.setTimeout(240_000);
+
+describe('Ürün paketi', () => {
+  let app: INestApplication, db: Client, a: DeliveryKit, b: DeliveryKit;
+  let ayse: string, mehmet: string, cash: string, pack: string, packItem: string, coffee: string, tea: string;
+  const AYSE = '05321120001', MEHMET = '05321120002';
+  const P = '/pos/packages';
+  const member = async (k: DeliveryKit, name: string, phone: string) => (await k.api.post('/loyalty/members').send({ businessId: k.businessId, name, phone, consent: true }).expect(201)).body.id as string;
+  const item = async (name: string, price: number) => (await a.api.post('/pos/menu/items').send({ businessId: a.businessId, name, price, taxRateBp: 1000 }).expect(201)).body.id as string;
+  const cmd = async (t: any, body: Record<string, unknown>) => (await a.kit.cmd(a.t, t, body)).ticket;
+  const raw = (t: any, body: object) => a.t.post(`/pos/tickets/${t.id}/commands`).send({ clientOpId: randomUUID(), version: t.version, ...body });
+  const open = async (customer: string | null, ...items: [string, number][]) => {
+    let t = (await a.t.post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
+    if (customer) t = await cmd(t, { type: 'SET_CUSTOMER', customer });
+    for (const [menuItemId, quantity] of items) t = await cmd(t, { type: 'ADD_ITEM', menuItemId, quantity });
+    return t;
+  };
+  const pay = (t: any) => cmd(t, { type: 'PAY', paymentMethodId: cash });
+  const sell = async (customer = AYSE, n = 1) => pay(await open(customer, [packItem, n]));
+  const offers = async (t: any) => (await a.t.get('/pos/terminal/packages').query({ ticketId: t.id }).expect(200)).body;
+  const grants = async (q: object = {}) => (await a.api.get(`${P}/grants`).query({ businessId: a.businessId, ...q }).expect(200)).body;
+  const code = async (t: any, body: object) => { const r = await raw(t, body); return [r.status, r.body.code]; };
+  const fresh = async (t: any) => (await a.t.get(`/pos/tickets/${t.id}`).expect(200)).body;
+  const reset = async () => { await db.query('DELETE FROM pos_package_grants WHERE business_id = $1', [a.businessId]); await db.query('UPDATE pos_ticket_lines SET package_grant_id = NULL WHERE account_id = $1', [a.accountId]); };
+  const body = (over: object = {}) => ({ businessId: a.businessId, menuItemId: packItem, itemIds: [coffee], categoryIds: [], quantity: 3, dailyLimit: null, validDays: 30, ...over });
+
+  beforeAll(async () => {
+    ({ app, db } = await kitchenApp());
+    a = await deliveryKit(app, 'Paketli Kahveci');
+    b = await deliveryKit(app, 'Paketsiz Kahveci');
+    for (const k of [a, b]) await k.api.put('/modules/LOYALTY').send({ enabled: true }).expect(200);
+    ayse = await member(a, 'Ayşe Deneme', AYSE);
+    mehmet = await member(a, 'Mehmet Deneme', MEHMET);
+    cash = (await a.api.get('/pos/payment-methods').query({ businessId: a.businessId }).expect(200)).body.methods.find((m: { kind: string }) => m.kind === 'CASH').id;
+    [packItem, coffee, tea] = [await item('3 kahve paketi', 12_000), await item('Kahve', 6_000), await item('Çay', 2_000)];
+    pack = (await a.api.post(P).send(body()).expect(201)).body.id;
+  });
+  beforeEach(reset);
+  afterAll(async () => { await db?.end(); await app?.close(); });
+
+  it('tanım: kapsam boş olamaz, kendi ürünü ve başka işletmenin ürünü seçilemez, aynı üründen iki paket olmaz', async () => {
+    for (const [over, status, c] of [[{ itemIds: [] }, 400, 'PACKAGE_SCOPE'], [{ itemIds: [packItem] }, 400, 'PACKAGE_SELF'], [{ itemIds: [b.item] }, 400, 'PACKAGE_SCOPE'], [{ menuItemId: b.item }, 400, 'PACKAGE_ITEM_INVALID'], [{}, 409, 'PACKAGE_ITEM_TAKEN']] as const) {
+      const r = await a.api.post(P).send(body(over));
+      expect([r.status, r.body.code]).toEqual([status, c]);
+    }
+    await b.api.put(`${P}/${pack}`).send({ ...body(), businessId: b.businessId, menuItemId: b.item, itemIds: [b.item] }).expect(400);
+    await b.api.post(`${P}/${pack}/archive`).send({ archived: true }).expect(404);
+    // Hesabın sahibi bütün şubelere yetkili sayılır; başka hesabın satırını veritabanı göstermez.
+    expect((await b.api.get(P).query({ businessId: a.businessId })).body.packages).toEqual([]);
+    expect((await b.api.get(`${P}/grants`).query({ businessId: a.businessId })).body.count).toBe(0);
+    expect((await a.api.get(P).query({ businessId: a.businessId }).expect(200)).body.packages).toMatchObject([{ id: pack, name: '3 kahve paketi', price: 12_000, items: [{ name: 'Kahve' }], quantity: 3, sold: 0, activeCount: 0 }]);
+  });
+
+  it('paket üyesiz satılmaz; ödenince hak doğar, kahve paketten düşer, ek ürün parayla alınır', async () => {
+    let t = await open(null, [packItem, 1]);
+    expect(await code(t, { type: 'PAY', paymentMethodId: cash })).toEqual([422, 'PACKAGE_MEMBER_REQUIRED']);
+    t = await cmd(t, { type: 'SET_CUSTOMER', customer: AYSE });
+    expect((await offers(t)).packages).toEqual([]);
+    expect((await pay(t)).status).toBe('PAID');
+
+    t = await open(AYSE, [coffee, 2], [tea, 1]);
+    const [line, cay] = t.lines;
+    const { packages } = await offers(t);
+    expect(packages).toMatchObject([{ name: '3 kahve paketi', total: 3, used: 0, left: 3, leftToday: 3, daysLeft: 29, lineIds: [line.id] }]);
+    const use = { type: 'USE_PACKAGE', packageGrantId: packages[0].id };
+    expect(await code(t, { ...use, lineId: cay.id })).toEqual([409, 'PACKAGE_ITEM']);
+    expect(await code(t, { ...use, lineId: line.id, offline: true, clientAt: new Date().toISOString() })).toEqual([400, 'PACKAGE_OFFLINE']);
+    t = await cmd(t, { ...use, lineId: line.id, quantity: 1 });
+    expect(t.total).toBe(6_000 + 2_000);
+    const used = t.lines.find((l: any) => l.packageGrantId);
+    expect(used).toMatchObject({ quantity: 1, discount: { name: '3 kahve paketi', amount: 6_000 } });
+    for (const change of [{ type: 'SET_QUANTITY', lineId: used.id, quantity: 3 }, { type: 'DISCOUNT', lineId: used.id, discountType: 'PERCENT', discountValue: 1000, reason: 'Sadık müşteri' }]) expect(await code(t, change)).toEqual([409, 'PACKAGE_LINE']);
+    t = await pay(t);
+    expect(t).toMatchObject({ status: 'PAID', paidTotal: 8_000 });
+    expect((await grants()).grants).toMatchObject([{ state: 'ACTIVE', total: 3, used: 1, left: 2, usedToday: 1, member: { id: ayse, name: 'Ayşe Deneme' } }]);
+
+    // Yalnız paketten alınan ürünle adisyon 0 ₺ kapanır.
+    t = await open(AYSE, [coffee, 2]);
+    t = await cmd(t, { ...use, lineId: t.lines[0].id });
+    expect(t.total).toBe(0);
+    expect((await pay(t)).status).toBe('PAID');
+    expect((await grants({ state: 'USED' })).counts).toMatchObject({ ALL: 1, USED: 1, ACTIVE: 0 });
+    expect((await grants({ q: 'AYSE' })).count).toBe(1);
+    expect((await grants({ q: 'mehmet' })).count).toBe(0);
+    t = await open(AYSE, [coffee, 1]);
+    expect((await offers(t)).packages).toEqual([]);
+    expect(await code(t, { ...use, lineId: t.lines[0].id })).toEqual([409, 'PACKAGE_EMPTY']);
+  });
+
+  it('başkasının paketi kullanılamaz; çıkarılan, iptal edilen ve geri bırakılan kalem hakkı geri verir', async () => {
+    await sell();
+    const id = (await grants()).grants[0].id;
+    let t = await open(MEHMET, [coffee, 1]);
+    expect(await code(t, { type: 'USE_PACKAGE', lineId: t.lines[0].id, packageGrantId: id })).toEqual([409, 'PACKAGE_NOT_FOUND']);
+    const left = async () => (await grants()).grants[0].left;
+    t = await open(AYSE, [coffee, 3]);
+    const use = (x: any, quantity: number) => cmd(x, { type: 'USE_PACKAGE', lineId: x.lines.find((l: any) => !l.packageGrantId).id, packageGrantId: id, quantity });
+    t = await use(t, 1);
+    expect(await left()).toBe(2);
+    t = await cmd(t, { type: 'REMOVE_DISCOUNT', lineId: t.lines.find((l: any) => l.packageGrantId).id });
+    expect([t.total, await left()]).toEqual([18_000, 3]);
+    t = await use(t, 1);
+    t = await cmd(t, { type: 'VOID_LINE', lineId: t.lines.find((l: any) => l.packageGrantId).id, reason: 'Yanlış giriş' });
+    expect(await left()).toBe(3);
+    t = await use(t, 1);
+    await cmd(t, { type: 'CANCEL_TICKET', reason: 'Yanlış adisyon' });
+    expect(await left()).toBe(3);
+  });
+
+  it('iki kasa aynı son hakkı alamaz', async () => {
+    await sell();
+    const id = (await grants()).grants[0].id;
+    const [x, y] = [await open(AYSE, [coffee, 2]), await open(AYSE, [coffee, 2])];
+    const res = await Promise.all([x, y].map((t) => raw(t, { type: 'USE_PACKAGE', lineId: t.lines[0].id, packageGrantId: id })));
+    expect(res.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect((await grants()).grants[0]).toMatchObject({ used: 2, left: 1 });
+  });
+
+  it('günlük sınır müşterinin aynı paketlerinin toplamıdır; süresi dolan paket kullanılamaz, panelden uzatılır', async () => {
+    await a.api.put(`${P}/${pack}`).send(body({ dailyLimit: 1 })).expect(200);
+    await sell(AYSE, 2);
+    await sell();
+    await a.api.put(`${P}/${pack}`).send(body()).expect(200);
+    const [g1, g2] = (await grants()).grants;
+    expect([g1.total, g2.total].sort()).toEqual([3, 6]);
+    let t = await open(AYSE, [coffee, 1], [coffee, 1]);
+    t = await cmd(t, { type: 'ADD_ITEM', menuItemId: tea, quantity: 1 });
+    t = await cmd(t, { type: 'USE_PACKAGE', lineId: t.lines[0].id, packageGrantId: g1.id, quantity: 1 });
+    const rest = t.lines.find((l: any) => !l.packageGrantId && l.name === 'Kahve').id;
+    for (const g of [g1, g2]) expect(await code(t, { type: 'USE_PACKAGE', lineId: rest, packageGrantId: g.id })).toEqual([409, 'PACKAGE_DAILY_LIMIT']);
+    await db.query(`UPDATE pos_ticket_lines SET package_used_at = now() - interval '25 hours' WHERE package_grant_id = $1`, [g1.id]);
+    await db.query(`UPDATE pos_package_grants SET expires_on = current_date - 3 WHERE id = $1`, [g2.id]);
+    expect(await code(t, { type: 'USE_PACKAGE', lineId: rest, packageGrantId: g2.id })).toEqual([409, 'PACKAGE_EXPIRED']);
+    expect((await grants({ state: 'EXPIRED' })).grants).toMatchObject([{ id: g2.id, daysLeft: expect.any(Number) }]);
+    const day = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+    await a.api.patch(`${P}/grants/${g2.id}`).send({ expiresOn: day }).expect(400);
+    await b.api.patch(`${P}/grants/${g2.id}`).send({ expiresOn: day, note: 'Uzatıldı' }).expect(404);
+    expect((await a.api.patch(`${P}/grants/${g2.id}`).send({ expiresOn: day, note: 'Tatil nedeniyle uzatıldı' }).expect(200)).body).toMatchObject({ state: 'ACTIVE', expiresOn: day });
+    expect((await grants({ state: 'SOON' })).grants.map((g: any) => g.id)).toEqual([g2.id]);
+    await cmd(t, { type: 'USE_PACKAGE', lineId: rest, packageGrantId: g2.id });
+    expect((await a.api.get('/audit-log').query({ q: 'paket' })).status).toBeLessThan(500);
+  });
+
+  it('kullanılmış paketin parası geri verilmez; kullanılmamış paket iade edilince hak biter', async () => {
+    const sale = await sell();
+    const id = (await grants()).grants[0].id;
+    let t = await open(AYSE, [coffee, 1]);
+    t = await cmd(t, { type: 'USE_PACKAGE', lineId: t.lines[0].id, packageGrantId: id });
+    const refund = { type: 'REFUND', reason: 'Müşteri iade etti' };
+    let now = await fresh(sale);
+    const denied = await raw(now, refund);
+    expect([denied.status, denied.body.code]).toEqual([409, 'PACKAGE_RIGHTS_USED']);
+    // Yeniden açılınca hak durur, tekrar kapanınca aynı hak sürer.
+    now = await cmd(now, { type: 'REOPEN', reason: 'Ödeme düzeltme' });
+    expect((await grants()).grants[0]).toMatchObject({ id, state: 'SUSPENDED', used: 1 });
+    now = await fresh(now);
+    for (const p of now.payments.filter((x: any) => x.status === 'SUCCESS')) now = await cmd(now, { type: 'PAYMENT_VOID', paymentId: p.id, reason: 'Yanlış yöntem' });
+    expect(await code(now, { type: 'CANCEL_TICKET', reason: 'Yanlış adisyon' })).toEqual([409, 'PACKAGE_RIGHTS_USED']);
+    now = await pay(now);
+    expect((await grants()).grants).toMatchObject([{ id, state: 'ACTIVE', total: 3, used: 1 }]);
+    await cmd(t, { type: 'REMOVE_DISCOUNT', lineId: t.lines[0].id });
+    await cmd(await fresh(now), refund);
+    expect((await grants()).grants[0]).toMatchObject({ id, state: 'SUSPENDED', total: 0, left: 0 });
+  });
+
+  it('kesintide üyesiz ödenen paketin hakkı sahipsiz kalır, panelden müşteriye verilir', async () => {
+    const t = await open(null, [packItem, 1]);
+    const { results } = (await a.t.post('/pos/replay').send({ ops: [{ kind: 'COMMAND', ticketId: t.id, body: { clientOpId: randomUUID(), version: t.version, type: 'PAY', paymentMethodId: cash, mode: 'AMOUNT', amount: 12_000, expectedRemaining: 12_000, offline: true, clientAt: new Date().toISOString() } }] }).expect(200)).body;
+    expect(results[0].status).toBe('ok');
+    const [g] = (await grants({ state: 'UNASSIGNED' })).grants;
+    expect(g).toMatchObject({ member: null, total: 3 });
+    expect((await a.api.patch(`${P}/grants/${g.id}`).send({ memberId: mehmet, note: 'Fişinden bulundu' }).expect(200)).body).toMatchObject({ state: 'ACTIVE', member: { id: mehmet } });
+    const c = await open(MEHMET, [coffee, 1]);
+    await cmd(c, { type: 'USE_PACKAGE', lineId: c.lines[0].id, packageGrantId: g.id });
+    expect((await a.api.patch(`${P}/grants/${g.id}`).send({ memberId: ayse, note: 'Yanlış kişi' }).expect(409)).body.code).toBe('PACKAGE_RIGHTS_USED');
+  });
+
+  it('kategori seçilen pakette o kategorideki ürünler geçer, paket ürünü geçmez', async () => {
+    const categoryId = (await a.api.post('/pos/menu/categories').send({ businessId: a.businessId, name: 'İçecekler' }).expect(201)).body.id;
+    const childId = (await a.api.post('/pos/menu/categories').send({ businessId: a.businessId, name: 'Sıcaklar', parentId: categoryId }).expect(201)).body.id;
+    await db.query('UPDATE pos_menu_items SET menu_category_id = $1 WHERE id = $2', [categoryId, packItem]);
+    await db.query('UPDATE pos_menu_items SET menu_category_id = $1 WHERE id = $2', [childId, tea]);
+    await a.api.put(`${P}/${pack}`).send(body({ itemIds: [], categoryIds: [categoryId] })).expect(200);
+    await sell();
+    const t = await open(AYSE, [packItem, 1], [tea, 1], [coffee, 1]);
+    const { packages } = await offers(t);
+    expect(packages[0].lineIds).toEqual([t.lines.find((l: any) => l.name === 'Çay').id]);
+    expect(await code(t, { type: 'USE_PACKAGE', lineId: t.lines[0].id, packageGrantId: packages[0].id })).toEqual([409, 'PACKAGE_ITEM']);
+    await a.api.put(`${P}/${pack}`).send(body()).expect(200);
+  });
+
+  it('satışı kapatılan paket yeni hak doğurmaz, satılmış hak kullanılır', async () => {
+    await sell();
+    await a.api.post(`${P}/${pack}/archive`).send({ archived: true }).expect(200);
+    await sell();
+    expect((await grants()).counts.ALL).toBe(1);
+    const t = await open(AYSE, [coffee, 1]);
+    expect((await offers(t)).packages).toHaveLength(1);
+    await a.api.post(`${P}/${pack}/archive`).send({ archived: false }).expect(200);
+  });
+});
