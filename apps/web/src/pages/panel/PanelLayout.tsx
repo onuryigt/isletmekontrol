@@ -189,13 +189,21 @@ const DRAWER = 248;
  */
 const panelTouch = (
   <GlobalStyles
-    styles={{
+    styles={(theme) => ({
+      // Telefonda yana kayan tabloda satırın düğmeleri ekranın dışında kalmasın.
+      [theme.breakpoints.down('sm')]: {
+        // Haftalık çizelge gibi her sütununda düğme olan tabloda son sütun gündür, sabitlenmez.
+        '.MuiTableContainer-root .MuiTableBody-root .MuiTableRow-root:not(:has(> .MuiTableCell-root:not(:first-of-type):not(:last-child) button)) > .MuiTableCell-root:last-child:not(:first-of-type):has(button, a.MuiButton-root)': {
+          position: 'sticky', insetInlineEnd: 0, zIndex: 1, maxWidth: '45vw', whiteSpace: 'normal', paddingInline: 4,
+          backgroundColor: theme.palette.background.paper, borderInlineStart: `1px solid ${theme.palette.divider}`,
+        },
+      },
       '@media (any-pointer: coarse)': {
         '.MuiChip-root.MuiChip-clickable': { minHeight: TOUCH_TARGET, minWidth: TOUCH_TARGET, paddingInline: 4 },
         '.MuiTableCell-head .MuiTableSortLabel-root': { minHeight: TOUCH_TARGET },
         '.MuiTableCell-root button.MuiLink-root': { minHeight: TOUCH_TARGET },
       },
-    }}
+    })}
   />
 );
 
