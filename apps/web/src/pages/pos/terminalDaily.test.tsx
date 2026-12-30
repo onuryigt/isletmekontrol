@@ -10,7 +10,7 @@ const files = import.meta.glob<string>([
   './payment/PaymentScreen.tsx', './payment/SplitPanel.tsx', './payment/PaymentHistory.tsx', './payment/Keypad.tsx',
   './TableDialogs.tsx', './TicketPanel.tsx', './CatalogPane.tsx', './FloorScreen.tsx', './TableContext.tsx', './ConnectionIndicator.tsx', './PosShell.tsx', './TicketOpsView.tsx', './ui.tsx',
   './OpsMenus.tsx', './DiscountDialog.tsx', './PromoDialogs.tsx', './TableMoveDialogs.tsx', './FloorMoves.tsx', './useTicketOps.tsx', './offline/opsUsage.ts', '../../lib/posTicketOps.ts',
-  './OptionDialog.tsx', './OptionGroupSection.tsx', './SetMenuDialog.tsx', './ReasonDialog.tsx', './TicketsDrawer.tsx', './StockOutDialog.tsx', './GuestCountDialog.tsx', './TicketNoteDialog.tsx', './NoteEditor.tsx', './BulkLinesDialog.tsx', '../../lib/posOptions.ts', './HistoryScreen.tsx', './StatusScreens.tsx', './payment/paymentModel.ts',
+  './OptionDialog.tsx', './OptionGroupSection.tsx', './SetMenuDialog.tsx', './ReasonDialog.tsx', './TicketsDrawer.tsx', './StockOutDialog.tsx', './GuestCountDialog.tsx', './TicketNoteDialog.tsx', './NoteEditor.tsx', './BulkLinesDialog.tsx', '../../lib/posOptions.ts', './HistoryScreen.tsx', './StatusScreens.tsx', './payment/paymentModel.ts', './payment/AccountPicker.tsx', './payment/CorporateCode.tsx', './payment/AccountsScreen.tsx',
 ], { eager: true, query: '?raw', import: 'default' });
 const slots = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort().join();
 const shown = ['aria-label', 'label', 'title', 'placeholder', 'helperText'];

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { SaleItem, SaleOptionGroup } from '../../lib/pos';
@@ -7,6 +7,9 @@ import { GuestCountDialog } from './GuestCountDialog';
 import { HistoryScreen } from './HistoryScreen';
 import { OptionDialog } from './OptionDialog';
 import { SetMenuDialog } from './SetMenuDialog';
+import { AccountPicker } from './payment/AccountPicker';
+import { AccountsScreen } from './payment/AccountsScreen';
+import type { PosApi } from './posApi';
 import { ErrorScreen } from './StatusScreens';
 import { LanguageScope } from './terminalLanguage';
 
@@ -77,4 +80,28 @@ it('açılış hatası, eşlemenin neden kaldırılamadığını terminalin dili
   show(<ErrorScreen error={new Error('x')} onRetry={vi.fn()} queued={3} />);
   expect(screen.getByRole('main', { name: 'Verkaufsbildschirm konnte nicht geöffnet werden' })).toBeVisible();
   expect(screen.getByText(/^3 Vorgänge warten auf das Senden/)).toBeVisible();
+});
+
+it('cari hesap listesi, tahsilat formu ve hareketleri terminalin dilinde açılır', async () => {
+  const account = { id: 'a', name: 'Kunde A', phone: '555', balance: -10000, canDiscount: true, creditLimit: 50000, qrTopUp: true };
+  const entry = (id: string, kind: string, amount: number, extra = {}) => ({ id, kind, kindLabel: 'Harcama', amount, createdAt: '2026-01-01T12:00:00Z', byName: 'Ada', ...extra });
+  const api = {
+    accounts: async () => ({ items: [account] }),
+    account: async () => ({ account, entries: [entry('e1', 'CHARGE', -10000, { ticketNumber: 7 }), entry('e2', 'COLLECTION', 4000, { method: 'EFT', methodLabel: 'EFT / havale', reversed: true })], acceptsSessionId: true, drawerSessionId: 'd1' }),
+  } as unknown as PosApi;
+  show(<AccountsScreen open api={api} onClose={vi.fn()} />);
+  fireEvent.click(await screen.findByText('Kunde A'));
+  expect(await screen.findByText('Belastung · Rechnung #7')).toBeVisible();
+  expect(screen.getByText('Einzug · Überweisung · storniert')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Einziehen' })).toBeVisible();
+  expect(words()).toContain('Limit ₺500,00 · ₺400,00 frei');
+  expect(words()).not.toMatch(/cari|tahsil|harcama|bakiye|hareket|indirim|ödeme|yükle/i);
+});
+
+it('cariye yazma penceresi borç uyarısıyla terminalin dilinde açılır', async () => {
+  const api = { pickAccounts: async () => ({ items: [{ id: 'a', name: 'Kunde A', balance: 0, allowNegative: false }] }) } as unknown as PosApi;
+  show(<AccountPicker api={api} amount={2500} onPick={async () => {}} onCorporate={async () => {}} onClose={vi.fn()} />);
+  (await screen.findByRole('button', { name: /Kunde A, Saldo .*Kein Kredit/ })).click();
+  expect(await screen.findByText('Auf das Kundenkonto schreiben?')).toBeVisible();
+  expect(document.body.textContent).not.toMatch(/cari|şirket|yazılacak|veresiye/i);
 });
