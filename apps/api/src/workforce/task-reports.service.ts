@@ -268,7 +268,7 @@ export class TaskReportsService {
         if (d.targetLabel !== labelText('Birden çok kişi')) continue;
         const names = [...new Set(rows.filter((t) => (t.recurrenceId ? `recurrence:${t.recurrenceId}` : `group:${t.groupId}`) === d.key && t.assignee).map((t) => t.assignee!.user.fullName))];
         if (names.length === 1) d.targetLabel = names[0];
-        else if (names.length > 1) d.targetLabel = replyText(tmsg('{n} kişi', { n: names.length }));
+        else if (names.length > 1) d.targetLabel = replyText(tmsg('{n} personel', { n: names.length }));
       }
 
       return {

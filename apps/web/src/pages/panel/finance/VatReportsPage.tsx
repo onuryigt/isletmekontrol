@@ -136,7 +136,7 @@ function Report({ side }: { side: 'SUPPLIER' | 'CUSTOMER' }) {
                         {!!r.totals.withheld && <TableCell align="right" sx={NUM}>{fmtMoney(row.withheld ?? 0)}</TableCell>}
                       </TableRow>
                     ))}
-                    <TableRow>
+                    <TableRow data-satir="toplam">
                       <TableCell sx={{ fontWeight: 700 }}>{translate('Toplam')}</TableCell>
                       <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }} />
                       <TableCell align="right" sx={{ fontWeight: 700 }}>

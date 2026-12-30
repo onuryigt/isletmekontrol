@@ -515,5 +515,6 @@ const sozluk: Record<string, string> = {
   "Raporlar": "Отчёты",
   "Satış ve kasa bağlantısı": "Продажи и подключение кассы",
   "İşletme ve şubeler": "Предприятие и филиалы",
+  "{n} personel": "Сотрудников: {n}",
 };
 export default sozluk;

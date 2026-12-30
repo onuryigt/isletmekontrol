@@ -1007,7 +1007,7 @@ function DailyMethodsTable({ rows, methods, totals, branchId }: { rows: Row[]; m
                 </TableRow>
               );
             })}
-            <TableRow sx={{ '& td, & th': { fontWeight: 700, borderTop: 2, borderColor: 'divider' } }}>
+            <TableRow data-satir="toplam" sx={{ '& td, & th': { fontWeight: 700, borderTop: 2, borderColor: 'divider' } }}>
               <TableCell component="th" scope="row" sx={{ position: 'sticky', left: 0, bgcolor: 'background.paper', zIndex: 1 }}>
                 {translate('Toplam')}
               </TableCell>
