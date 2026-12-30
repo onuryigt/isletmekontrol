@@ -37,10 +37,13 @@ import {
   type Comparison,
   type CompareRow,
   defaultReceiptLines,
+  type ExternalOrderStatus,
+  externalStatusText,
   FLAG_LABEL,
   type MatchCandidate,
   type OrderLine,
   type OrderMail,
+  orderSourceText,
   permilleText,
   PURCHASE_INVALIDATE,
   type PurchaseOrder,
@@ -145,7 +148,7 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
               <OrderStatusChip status={o.status} label={o.statusLabel} />
               {o.overdue && <Chip size="small" color="error" variant="outlined" label={t('Gecikti')} />}
-              <Chip size="small" variant="outlined" label={o.sourceLabel} />
+              <Chip size="small" variant="outlined" label={orderSourceText(o)} />
               {o.requests.map((r) => (
                 <Chip key={r.id} size="small" variant="outlined" label={t('Talep {no}', { no: r.no })} />
               ))}
@@ -173,6 +176,7 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
               ))}
             </Box>
             {o.note && <Alert severity="info" icon={false}>{t('Not:')}{' '}{o.note}</Alert>}
+            {o.external && <ExternalNotice external={o.external} open={['APPROVED', 'SENT', 'PARTIAL'].includes(o.status)} />}
             {o.closeReason && (
               <Alert severity={o.status === 'CANCELLED' ? 'error' : 'warning'}>
                 {o.status === 'CANCELLED' ? t('İptal|durum') : t('Eksikle kapatıldı')}: {o.closeReason}
@@ -385,6 +389,36 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
         />
       )}
     </Dialog>
+  );
+}
+
+/** Muhasebe ya da tedarikçi programının bildirdiği durum. Bilgidir: teslim ve stok yalnız panelden değişir. */
+function ExternalNotice({ external: e, open }: { external: ExternalOrderStatus; open: boolean }) {
+  const rejected = e.status === 'REJECTED';
+  return (
+    <Alert severity={rejected ? 'warning' : 'info'} role="region" aria-label={t('Dış programın bildirdiği durum')}>
+      <Typography variant="body2" sx={{ fontWeight: 600 }}>
+        {t('Dış program: {durum}', { durum: externalStatusText(e) })}
+      </Typography>
+      {e.reference && (
+        <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+          {t('Dış programdaki numarası')}: <bdi>{e.reference}</bdi>
+        </Typography>
+      )}
+      {e.note && (
+        <Typography variant="body2" sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-line' }}>
+          {t('Not:')} <bdi>{e.note}</bdi>
+        </Typography>
+      )}
+      <Typography variant="caption" component="p" color="text.secondary">
+        <bdi>{[e.source, e.at ? fmtDateTime(e.at) : ''].filter(Boolean).join(' · ')}</bdi>
+      </Typography>
+      {open && (
+        <Typography variant="body2" sx={{ mt: 0.5 }}>
+          {rejected ? t('Tedarikçi siparişi kabul etmedi ama sipariş açık duruyor. Mal gelmeyecekse siparişi kapatın.') : t('Bu bilgi stoğu değiştirmez; mal gelince teslim alın.')}
+        </Typography>
+      )}
+    </Alert>
   );
 }
 

@@ -340,11 +340,19 @@ export interface OfflineSettings {
   allowCash: boolean;
   /** Eski sunucu alanı döndürmez. */
   moveTable?: boolean;
+  /** Kesintide indirim, ikram, iptal, zayi. Eski sunucu alanı döndürmez. */
+  allowOps?: boolean;
   /** POS-10b: kesikken kart "sonra eşle". */
   cardLater?: boolean;
   /** POS-10b: bağlantı gelince mutfağa gönderme. */
   kitchenOnSync?: 'AUTO' | 'ASK';
 }
+
+/**
+ * Satış ekranı kesintide indirim, ikram, iptal ve zayiyi kuyruğa yazabiliyor mu?
+ * Kasa tarafı gelene kadar kapalı: panel, karşılığı olmayan ayarı göstermez.
+ */
+export const TILL_OFFLINE_OPS: { ready: boolean } = { ready: false };
 
 /** GET /pos/settings?businessId (panel). */
 export interface PosSettingsAdmin {

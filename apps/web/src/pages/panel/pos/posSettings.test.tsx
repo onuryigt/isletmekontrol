@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { setLanguage, t } from '../../../i18n';
 import { PANEL_LANGUAGES } from '../../../i18n/languages';
@@ -8,7 +8,7 @@ import { buttonProblem } from './PayButtonsEditor';
 import { businessBody, orderTypesProblem } from './settingsLayers';
 import type { MyAccess } from '../../../api/types';
 import type { PosTerminal } from '../../../lib/pos';
-import { DEFAULT_SETTINGS, type PosSettingsAdmin, type SettingKey, type TerminalProfileAdmin } from '../../../lib/posFloor';
+import { DEFAULT_SETTINGS, type PosSettingsAdmin, type SettingKey, type TerminalProfileAdmin, TILL_OFFLINE_OPS } from '../../../lib/posFloor';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 
@@ -393,6 +393,36 @@ describe('satış ekranı ayarları ve profiller', () => {
       await section.findByText('Çevrimdışı ayarı kaydedildi.');
       expect(move).toBeEnabled();
     }
+  });
+
+  describe('kesintide indirim ve iptal', () => {
+    const NAME = 'Kesintide indirim, ikram, iptal ve zayiye izin ver';
+    const ready = TILL_OFFLINE_OPS.ready;
+    afterEach(() => { TILL_OFFLINE_OPS.ready = ready; });
+    const open = async (offline: object) => {
+      let now = { enabled: true, maxMinutes: 240, allowCash: true, ...offline };
+      const r = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({ 'GET /pos/settings': () => settings({ offline: now }), 'PUT /pos/settings': (q: FakeRequest) => settings({ offline: (now = { ...now, ...q.body.offline }) }) }) });
+      return { ...r, card: within(await screen.findByRole('region', { name: 'Çevrimdışı satış' })) };
+    };
+
+    it('kasa ya da sunucu desteklemiyorsa görünmez', async () => {
+      TILL_OFFLINE_OPS.ready = false;
+      const a = await open({ allowOps: false });
+      expect(a.card.queryByRole('switch', { name: NAME })).toBeNull();
+      a.unmount();
+      TILL_OFFLINE_OPS.ready = true;
+      expect((await open({})).card.queryByRole('switch', { name: NAME })).toBeNull();
+    });
+
+    it('ikisi de destekliyorsa açılıp kaydedilir', async () => {
+      TILL_OFFLINE_OPS.ready = true;
+      const { api, card } = await open({ allowOps: false });
+      fireEvent.click(card.getByRole('switch', { name: NAME }));
+      fireEvent.click(card.getByRole('button', { name: 'Çevrimdışı ayarını kaydet' }));
+      await card.findByText('Çevrimdışı ayarı kaydedildi.');
+      expect(api.find('PUT', '/pos/settings')[0].body.offline).toMatchObject({ enabled: true, allowOps: true });
+      expect(card.getByRole('switch', { name: NAME })).toBeChecked();
+    });
   });
 
   it('POS-10b: çevrimdışı satış kartı nakit, kart "sonra eşle" ve mutfağa gönderme ayarını yalnız `offline` ile kaydeder', async () => {

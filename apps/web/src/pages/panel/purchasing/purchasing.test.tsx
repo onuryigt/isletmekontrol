@@ -220,6 +220,26 @@ describe('sipariş önerisi', () => {
 });
 
 describe('sipariş ayrıntısı', () => {
+  it('dış programın bildirdiği durum listede ve ayrıntıda görünür; reddedilince uyarır, bildirim yoksa çıkmaz', async () => {
+    const external = { status: 'SHIPPED', statusLabel: 'Yola çıktı', reference: 'LG-778', note: 'Plaka 34 ABC 12', source: 'Muhasebe', at: '2026-12-15T05:00:00.000Z' };
+    const shipped = order({ external });
+    const first = renderApp(`${PATH}?sekme=siparisler&siparis=o-1`, { ...signedIn, routes: routes({ 'GET /purchasing/orders': orderList([shipped, order({ id: 'o-2', no: 'S-00002', external: null })]), 'GET /purchasing/orders/o-1': shipped }) });
+    const box = await screen.findByRole('region', { name: 'Dış programın bildirdiği durum' });
+    for (const text of ['Dış program: Yola çıktı', 'Dış programdaki numarası: LG-778', 'Plaka 34 ABC 12', 'Muhasebe · ', 'Bu bilgi stoğu değiştirmez']) expect(box).toHaveTextContent(text);
+    // Ayrıntıda bir, listede yalnız bildirimi olan siparişte bir kez.
+    await waitFor(() => expect(screen.getAllByText('Dış program: Yola çıktı')).toHaveLength(2));
+    first.unmount();
+
+    const rejected = order({ external: { ...external, status: 'REJECTED', reference: null, note: null } });
+    const second = renderApp(`${PATH}?sekme=siparisler&siparis=o-1`, { ...signedIn, routes: routes({ 'GET /purchasing/orders/o-1': rejected }) });
+    expect(await screen.findByRole('region', { name: 'Dış programın bildirdiği durum' })).toHaveTextContent('Tedarikçi siparişi kabul etmedi ama sipariş açık duruyor.');
+    second.unmount();
+
+    renderApp(`${PATH}?sekme=siparisler&siparis=o-1`, { ...signedIn, routes: routes({ 'GET /purchasing/orders/o-1': order({ status: 'CLOSED', external: null }) }) });
+    await screen.findByRole('table', { name: 'Sipariş satırları' });
+    expect(screen.queryByRole('region', { name: 'Dış programın bildirdiği durum' })).toBeNull();
+  });
+
   it('kuruşun altında sipariş fiyatını tam gösterir, değişmeyen fiyatı ezmez', async () => {
     const user = userEvent.setup({ delay: null });
     const precise = order({ lines: [{ ...order().lines[0], unitPrice: 0.000001 }] });

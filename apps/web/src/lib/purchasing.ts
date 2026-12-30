@@ -178,6 +178,26 @@ export interface OrderMail {
   finishedAt: string | null;
 }
 
+/** Muhasebe ya da tedarikçi programının siparişe yazdığı durum; siparişin kendi durumunu değiştirmez. */
+export interface ExternalOrderStatus {
+  status: string;
+  statusLabel: string;
+  reference: string | null;
+  note: string | null;
+  source: string | null;
+  at: string | null;
+}
+
+const EXTERNAL_TEXT: Record<string, string> = {
+  ACCEPTED: tx('Kabul edildi'),
+  PREPARING: tx('Hazırlanıyor'),
+  SHIPPED: tx('Yola çıktı'),
+  DELIVERED: tx('Teslim edildi'),
+  INVOICED: tx('Faturalandı'),
+  REJECTED: tx('Reddedildi'),
+};
+export const externalStatusText = (e: ExternalOrderStatus): string => (EXTERNAL_TEXT[e.status] ? t(EXTERNAL_TEXT[e.status]) : e.statusLabel);
+
 export interface PurchaseOrder {
   id: string;
   no: string;
@@ -185,6 +205,8 @@ export interface PurchaseOrder {
   businessId: string;
   status: OrderStatus;
   statusLabel: string;
+  /** Dış programın bildirdiği durum; bildirim yoksa `null`, eski sunucuda alan yok. */
+  external?: ExternalOrderStatus | null;
   source: string;
   sourceLabel: string;
   supplier: { id: string; name: string; email: string | null };
@@ -497,6 +519,9 @@ export function requestStatusText(status: string, fallback: string): string {
   const known = REQUEST_FILTERS.find((f) => f.key === status);
   return known ? t(known.label) : fallback;
 }
+
+const ORDER_SOURCE_TEXT: Record<string, string> = { MANUAL: tx('Elle'), REQUEST: tx('Talepten'), SUGGESTION: tx('Öneriden') };
+export const orderSourceText = (o: Pick<PurchaseOrder, 'source' | 'sourceLabel'>): string => (ORDER_SOURCE_TEXT[o.source] ? t(ORDER_SOURCE_TEXT[o.source]) : o.sourceLabel);
 
 export const ORDER_STATUS_TONE: Record<OrderStatus, 'default' | 'info' | 'success' | 'warning' | 'error' | 'primary'> = {
   DRAFT: 'default',

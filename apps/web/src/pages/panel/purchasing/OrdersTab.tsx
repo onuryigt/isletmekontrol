@@ -14,7 +14,7 @@ import { stockQs } from '../../../lib/stock';
 import { DayField, ExportButtons, Filters, SearchField, useUrlParam } from '../stock/common';
 import { OrderDialog } from './OrderDetail';
 import { OrderFormDialog } from './OrderForm';
-import { type Column, OrderStatusChip, ResponsiveTable, SectionBar, SupplierSelect } from './parts';
+import { type Column, ExternalStatusChip, OrderStatusChip, ResponsiveTable, SectionBar, SupplierSelect } from './parts';
 import type { PurchasingCtx } from './PurchasingPage';
 import { t } from '../../../i18n';
 
@@ -52,6 +52,7 @@ export function OrdersTab({ ctx }: { ctx: PurchasingCtx }) {
       cell: (o) => (
         <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
           <OrderStatusChip status={o.status} label={o.statusLabel} />
+          <ExternalStatusChip external={o.external} />
           {o.overdue && <Chip size="small" color="error" variant="outlined" label={t('Gecikti')} />}
           {o.matches.some((m) => m.quantityDiff || m.priceDiff) && <Chip size="small" color="warning" variant="outlined" label={t('Fatura farkı')} />}
         </Stack>
