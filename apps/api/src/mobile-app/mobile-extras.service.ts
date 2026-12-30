@@ -34,7 +34,7 @@ import type { CsvColumn } from '../reports/csv';
 import { reportPeriod } from '../reports/period';
 import { exportFile, type ExportFile } from '../stock/stock-products.service';
 import type { RatingQueryDto, ReportExportQueryDto, ReportQueryDto } from './mobile-app.dto';
-import { activeMembers, type DayFigures, dailyFigures, firstSaleStaff, groupFigures, paymentSummary, ratingReceipts, sumFigures } from './mobile-reports';
+import { activeMembers, type DayFigures, dailyFigures, firstSaleStaff, groupFigures, paymentSummary, ratingProducts, ratingReceipts, sumFigures } from './mobile-reports';
 import { accountLanguage } from '../i18n/language';
 
 const DAY = 86_400_000;
@@ -240,12 +240,14 @@ export class MobileExtrasService {
         branches: await this.branchList(tx, member.businessId, now),
         profile: { birthMonth: profile?.birthMonth ?? null, birthDay: profile?.birthDay ?? null, autoOff: profile?.autoOff ?? false },
         consent: { contactConsentAt: member.contactConsentAt?.toISOString() ?? null, source: member.contactConsentAt ? (member.contactConsentSource ?? 'PANEL') : null },
-        ratings: ratings.map((r) => ({ id: r.id, kind: r.kind, refId: r.refId, stars: r.stars, comment: r.comment, reply: r.reply, repliedAt: r.repliedAt, createdAt: r.createdAt })),
+        ratings: ratings.map((r) => ({ id: r.id, kind: r.kind, refId: r.refId, stars: r.stars, productStars: r.productStars, serviceStars: r.serviceStars, comment: r.comment, reply: r.reply, repliedAt: r.repliedAt, createdAt: r.createdAt })),
         orders: orders.map((o) => {
           const t = tickets.get(o.ticketId);
           return { id: o.id, branchName: branchNames.get(o.branchId) ?? null, number: t ? t.callNumber || String(t.number) : null, ticketStatus: t?.status ?? null, requestStatus: o.qrRequestId ? (requests.get(o.qrRequestId) ?? null) : null, kind: o.kind, pickupStage: o.deliveryId ? pickupStage(deliveries.get(o.deliveryId)) : null, total: t?.total ?? null, payMode: o.payMode, provider: o.paymentId ? providers.get(o.paymentId) ?? null : null, cardLinked: o.cardLinked, rated: rated.has(`ORDER:${o.id}`), createdAt: o.createdAt };
         }),
         rateWindowDays: RATE_WINDOW_DAYS,
+        /** Sunucu ürün ve servis puanını ayrı alıyor. */
+        rateParts: true,
       };
     });
   }
@@ -334,7 +336,7 @@ export class MobileExtrasService {
     if (member && !member.deletedAt) await applyTx(tx, member, { kind: 'ADJUST', points: r.points, note: `Hediye iadesi (${status === 'EXPIRED' ? 'süresi doldu' : 'iptal'}): ${r.productName}`, source: 'GIFT_RETURN', createdByName: 'Müşteri uygulaması' });
   }
 
-  async rate(raw: string | undefined, dto: { kind: 'VISIT' | 'ORDER'; refId: string; stars: number; comment?: string | null }) {
+  async rate(raw: string | undefined, dto: { kind: 'VISIT' | 'ORDER'; refId: string; stars: number; productStars?: number; serviceStars?: number; comment?: string | null }) {
     return this.app.member(raw, async (tx, { member }) => {
       if (!Number.isInteger(dto.stars) || dto.stars < 1 || dto.stars > 5) throw new BadRequestException('1 ile 5 arasında puan verin.');
       const since = new Date(Date.now() - RATE_WINDOW_DAYS * DAY);
@@ -353,7 +355,7 @@ export class MobileExtrasService {
       }
       const dup = await tx.mobileRating.findFirst({ where: { memberId: member.id, kind: dto.kind, refId: dto.refId }, select: { id: true } });
       if (dup) throw new ConflictException('Bunu zaten değerlendirdiniz.');
-      const row = await tx.mobileRating.create({ data: { accountId: member.accountId, businessId: member.businessId, memberId: member.id, kind: dto.kind, refId: dto.refId, branchId, stars: dto.stars, comment: dto.comment?.trim().slice(0, 500) || null } });
+      const row = await tx.mobileRating.create({ data: { accountId: member.accountId, businessId: member.businessId, memberId: member.id, kind: dto.kind, refId: dto.refId, branchId, stars: dto.stars, productStars: dto.productStars, serviceStars: dto.serviceStars, comment: dto.comment?.trim().slice(0, 500) || null } });
       return { id: row.id };
     });
   }
@@ -559,24 +561,29 @@ export class MobileExtrasService {
       const byStars = await tx.mobileRating.groupBy({ by: ['stars'], where: scope, _count: { _all: true } });
       const distribution = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [n, byStars.find((r) => r.stars === n)?._count._all ?? 0]));
       const count = byStars.reduce((a, r) => a + r._count._all, 0);
+      const each = await tx.mobileRating.aggregate({ where: scope, _avg: { productStars: true, serviceStars: true }, _count: { productStars: true, serviceStars: true } });
       const inPage = (r: { stars: number }) => q.maxStars === undefined || r.stars <= q.maxStars;
       const rows = await tx.mobileRating.findMany({ where: { ...scope, ...(q.maxStars === undefined ? {} : { stars: { lte: q.maxStars } }) }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * pageSize, take: pageSize });
       const names = new Map((await tx.loyaltyMember.findMany({ where: { id: { in: rows.map((r) => r.memberId) } }, select: { id: true, name: true, code: true } })).map((m) => [m.id, `${m.name} · ${m.code}`]));
       const branches = new Map((await tx.branch.findMany({ where: { businessId }, select: { id: true, name: true } })).map((b) => [b.id, b.name]));
       if (q.branchId && !branches.has(q.branchId)) throw new NotFoundException('Şube bulunamadı.');
       const receipts = rows.length ? await ratingReceipts(tx, businessId, tz, rows) : new Map<string, never>();
+      const canOpen = (r: { branchId: string | null }) => !!r.branchId && access.coversBranch('SALES_VIEW', { id: r.branchId, businessId });
+      const products = await ratingProducts(tx, rows.flatMap((r) => (canOpen(r) && receipts.get(r.refId)?.saleId) || []));
       const receiptOf = (r: { refId: string; branchId: string | null }) => {
         const found = receipts.get(r.refId);
         if (!found) return null;
-        const open = found.saleId && r.branchId && access.coversBranch('SALES_VIEW', { id: r.branchId, businessId });
+        const open = found.saleId && canOpen(r);
         return { ...found, link: open ? `/panel/fisler?fis=${found.saleId}` : null };
       };
       return {
         average: count ? byStars.reduce((a, r) => a + r.stars * r._count._all, 0) / count : null, count,
+        /** Ürün ve servis puanının ortalaması yalnız onu verenlerdendir. */
+        parts: { product: { average: each._avg.productStars, count: each._count.productStars }, service: { average: each._avg.serviceStars, count: each._count.serviceStars } },
         from: p?.fromDay ?? null, to: p?.toDay ?? null, distribution, paged: true, page, pageSize,
         /** Listenin (yıldız süzgeci dahil) toplam satırı. */
         total: byStars.filter(inPage).reduce((a, r) => a + r._count._all, 0),
-        items: rows.map((r) => ({ ...r, memberName: names.get(r.memberId) ?? '–', branchName: r.branchId ? (branches.get(r.branchId) ?? null) : null, receipt: receiptOf(r) })),
+        items: rows.map((r) => ({ ...r, memberName: names.get(r.memberId) ?? '–', branchName: r.branchId ? (branches.get(r.branchId) ?? null) : null, receipt: receiptOf(r), products: products.get(receipts.get(r.refId)?.saleId ?? '') ?? [] })),
       };
     });
   }

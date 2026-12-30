@@ -40,6 +40,8 @@ export async function accountSettingUp(tx: Tx, accountId: string, now = new Date
  * yapılır). Şube sorulmaz; kayıtta işletme adıyla tek şube açılır, ek şube
  * Şubeler sayfasından eklenir. Yalnızca hesap sahibi.
  */
+const CONTACT_FIELDS = ['companyType', 'address', 'city', 'district', 'phone', 'contactEmail'] as const;
+
 @Injectable()
 export class OnboardingService {
   constructor(private readonly db: PrismaService, private readonly events: PosEventsService) {}
@@ -105,6 +107,11 @@ export class OnboardingService {
           taxOffice: business.taxOffice,
           timezone: business.timezone,
           currency: business.currency,
+          /** Alanın varlığı, kurulumda iletişim bilgisi kabul edildiğini de söyler. */
+          companyType: business.companyType,
+          address: business.address,
+          phone: business.phone,
+          contactEmail: business.contactEmail,
           city: business.city,
           district: business.district,
         },
@@ -133,8 +140,8 @@ export class OnboardingService {
         taxOffice: dto.taxOffice ?? null,
         ...(dto.timezone ? { timezone: dto.timezone } : {}),
         ...(dto.currency ? { currency: dto.currency } : {}),
-        ...(dto.city ? { city: dto.city } : {}),
-        ...(dto.district ? { district: dto.district } : {}),
+        // Gönderilmeyen alan korunur, boş gönderilen silinir.
+        ...Object.fromEntries(CONTACT_FIELDS.filter((k) => dto[k] !== undefined).map((k) => [k, dto[k]])),
       };
       await closeRatesOnCurrencyChange(tx, business.id, dto.currency, this.events);
       await tx.business.update({ where: { id: business.id }, data });

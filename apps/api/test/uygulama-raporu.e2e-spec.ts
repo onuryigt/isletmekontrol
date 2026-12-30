@@ -159,6 +159,14 @@ describe('müşteri uygulaması raporu', () => {
     expect(all.distribution).toEqual({ 1: 1, 2: 1, 3: 0, 4: 0, 5: 210 });
     expect(all.items[0].receipt).toMatchObject({ saleId: sale_id, ticketId: partial.ticketId, link: `/panel/fisler?fis=${sale_id}` });
     expect(all.items[1].receipt).toBeNull();
+    // Ürün ve servis puanının ortalaması yalnız onu verenlerdendir; satırda alınan ürünler yazar.
+    expect(all.parts).toEqual({ product: { average: null, count: 0 }, service: { average: null, count: 0 } });
+    await k.db.query('UPDATE mobile_ratings SET product_stars = 1, service_stars = 5 WHERE ref_id = $1', [id]);
+    await k.db.query(`UPDATE mobile_ratings SET product_stars = 4 WHERE stars = 1`);
+    const parted = await get();
+    expect(parted.parts).toEqual({ product: { average: 2.5, count: 2 }, service: { average: 5, count: 1 } });
+    expect(parted.items[0]).toMatchObject({ productStars: 1, serviceStars: 5, products: expect.arrayContaining([expect.any(String)]) });
+    expect(parted.items[1].products).toEqual([]);
     const month = await get({ from: istDayAgo(5), to: TODAY, page: 3, pageSize: 100 });
     expect(month).toMatchObject({ count: 211, page: 3, pageSize: 100, from: istDayAgo(5), to: TODAY });
     expect(month.items).toHaveLength(11);

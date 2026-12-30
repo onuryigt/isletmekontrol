@@ -12,7 +12,7 @@ import { t } from '../../../../i18n';
 import type { PosTerminal } from '../../../../lib/pos';
 import type { AreaAdmin } from '../../../../lib/posFloor';
 import { useAccountMutation } from '../../../../lib/queries';
-import { REVENUE_CENTER_NAME_MAX, REVENUE_CENTERS_INVALIDATE, type RevenueCenter } from '../../../../lib/revenueCenters';
+import { type CenterCategory, centerCategoryName, REVENUE_CENTER_NAME_MAX, REVENUE_CENTERS_INVALIDATE, type RevenueCenter } from '../../../../lib/revenueCenters';
 
 interface Linkable {
   id: string;
@@ -20,14 +20,17 @@ interface Linkable {
   revenueCenterId?: string | null;
 }
 
-export function RevenueCenterDialog({ branchId, center, centers, areas, devices, people, onClose }: { branchId: string; center: RevenueCenter | null; centers: RevenueCenter[]; areas: AreaAdmin[]; devices: PosTerminal[]; /** Yoksa sunucu kişi bağını tanımıyor. */ people?: { id: string; name: string }[]; onClose(): void }) {
+export function RevenueCenterDialog({ branchId, center, centers, areas, devices, people, groups, categories, currencies, onClose }: { branchId: string; center: RevenueCenter | null; centers: RevenueCenter[]; areas: AreaAdmin[]; devices: PosTerminal[]; /** Yoksa sunucu kişi bağını tanımıyor. */ people?: { id: string; name: string }[]; /** Yoksa sunucu grubu tanımıyor. */ groups?: string[]; /** Yoksa sunucu merkeze özel menüyü tanımıyor. */ categories?: CenterCategory[]; /** Kuru girilmiş dövizler; yoksa sunucu merkeze özel dövizi tanımıyor. */ currencies?: string[]; onClose(): void }) {
   const qc = useQueryClient();
   const [name, setName] = useState(center?.name ?? '');
+  const [group, setGroup] = useState(center?.groupName ?? '');
   // Yalnız kullanıcının değiştirdiği kutular gider; başkasının bu arada yaptığı bağ ezilmez.
   const [links, setLinks] = useState<Record<string, boolean>>({});
   const [memberIds, setMemberIds] = useState(() => (center?.members ?? []).map((m) => m.id));
+  const [closed, setClosed] = useState(() => (center?.hiddenCategoryIds ?? []).filter((id) => !categories || categories.some((c) => c.id === id)));
+  const [refused, setRefused] = useState(center?.closedCurrencies ?? []);
   // Başarılı adımlar yeniden denemede tekrarlanmaz.
-  const done = useRef({ id: center?.id, name: center?.name ?? '', links: {} as Record<string, boolean>, members: memberIds });
+  const done = useRef({ id: center?.id, name: center?.name ?? '', group: center?.groupName ?? '', links: {} as Record<string, boolean>, members: memberIds, closed, refused });
   const linked = (x: Linkable) => links[x.id] ?? (!!center && x.revenueCenterId === center.id);
   const save = useAccountMutation(async (api) => {
     const d = done.current;
@@ -35,9 +38,21 @@ export function RevenueCenterDialog({ branchId, center, centers, areas, devices,
     if (!d.id) d.id = (await api.post<RevenueCenter>('/pos-admin/revenue-centers', { branchId, name: wanted })).id;
     else if (wanted !== d.name) await api.patch(`/pos-admin/revenue-centers/${d.id}`, { name: wanted });
     d.name = wanted;
+    if (groups && group.trim() !== d.group) {
+      await api.patch(`/pos-admin/revenue-centers/${d.id}`, { groupName: group.trim() });
+      d.group = group.trim();
+    }
     if (people && [...memberIds].sort().join() !== [...d.members].sort().join()) {
       await api.patch(`/pos-admin/revenue-centers/${d.id}`, { memberIds });
       d.members = memberIds;
+    }
+    if (categories && [...closed].sort().join() !== [...d.closed].sort().join()) {
+      await api.patch(`/pos-admin/revenue-centers/${d.id}`, { hiddenCategoryIds: closed });
+      d.closed = closed;
+    }
+    if (currencies && [...refused].sort().join() !== [...d.refused].sort().join()) {
+      await api.patch(`/pos-admin/revenue-centers/${d.id}`, { closedCurrencies: refused });
+      d.refused = refused;
     }
     for (const [path, rows] of [['areas', areas], ['terminals', devices]] as [string, Linkable[]][]) {
       for (const x of rows) {
@@ -85,8 +100,52 @@ export function RevenueCenterDialog({ branchId, center, centers, areas, devices,
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
           <TextField label={t('Ad')} placeholder={t('Bar')} value={name} onChange={(e) => setName(e.target.value)} disabled={save.isPending} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: REVENUE_CENTER_NAME_MAX } }} />
+          {groups && (
+            <Autocomplete
+              freeSolo
+              options={groups}
+              inputValue={group}
+              onInputChange={(_, v) => setGroup(v)}
+              disabled={save.isPending}
+              renderInput={(params) => (
+                <TextField {...params} label={t('Merkez grubu')} helperText={t('Aynı gruptaki merkezler, başka şubede olsalar da raporda tek satırda toplanır. Boş bırakılabilir.')} inputProps={{ ...params.inputProps, maxLength: REVENUE_CENTER_NAME_MAX }} />
+              )}
+            />
+          )}
           {list(t('Salon bölümleri'), t('Bu şubede salon bölümü yok.'), areas)}
           {list(t('Cihazlar'), t('Bu şubede cihaz yok.'), devices)}
+          {categories && (
+            <Autocomplete
+              multiple
+              options={categories}
+              value={closed.flatMap((id) => categories.find((c) => c.id === id) ?? [])}
+              getOptionLabel={(c) => centerCategoryName(c, categories)}
+              getOptionKey={(c) => c.id}
+              isOptionEqualToValue={(a, b) => a.id === b.id}
+              disableCloseOnSelect
+              filterSelectedOptions
+              disabled={save.isPending}
+              onChange={(_, v) => setClosed(v.map((c) => c.id))}
+              noOptionsText={t('Kategori yok')}
+              renderInput={(params) => <TextField {...params} label={t('Burada satılmayan kategoriler')} helperText={t('Seçilen kategori ve altındakiler bu merkezin adisyonuna eklenemez. Boş: menünün tamamı satılır.')} />}
+            />
+          )}
+          {!!currencies?.length && (
+            <Box role="group" aria-label={t('Kabul edilen dövizler')}>
+              <Typography variant="subtitle2">{t('Kabul edilen dövizler')}</Typography>
+              {currencies.map((code) => (
+                <FormControlLabel
+                  key={code}
+                  sx={{ minHeight: 44 }}
+                  control={<Checkbox checked={!refused.includes(code)} disabled={save.isPending} onChange={(e) => setRefused((p) => (e.target.checked ? p.filter((x) => x !== code) : [...p, code]))} />}
+                  label={code}
+                />
+              ))}
+              <Typography variant="body2" color="text.secondary">
+                {t('Seçimi kaldırılan dövizle bu merkezin adisyonunda ödeme alınmaz.')}
+              </Typography>
+            </Box>
+          )}
           {people && (
             <Autocomplete
               multiple

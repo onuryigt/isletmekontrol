@@ -16,7 +16,7 @@ export type ReceiptKind = 'ALL' | 'SALE' | 'CANCELLED' | 'RETURN' | 'DISCOUNTED'
 export type PaymentFilter = '' | 'CASH' | 'CARD' | 'MEAL_CARD' | 'ONLINE' | 'OTHER';
 export type AlertKindFilter = 'ALL' | 'CANCELLED' | 'CANCELLED_AFTER_CLOSE' | 'RETURN' | 'HIGH_DISCOUNT' | 'UNPAID' | 'TREAT';
 /** Şüpheli işlemler sekmesinin görünümü: fiş listesi ya da kişinin geçmişine göre sapma. */
-export type AlertView = 'list' | 'deviation';
+export type AlertView = 'list' | 'deviation' | 'odd';
 export type ReviewFilter = 'ALL' | 'PENDING' | 'OK' | 'ISSUE';
 /** Fiş listesinin sıralanabilir sütunları (57. aşama). */
 export type ReceiptSort = 'soldAt' | 'total' | 'discount' | 'table' | 'guests' | 'openedAt' | 'closedAt' | 'receipt';
@@ -66,6 +66,7 @@ export const ALERT_KINDS: Option<AlertKindFilter>[] = [
 export const ALERT_VIEWS: Option<AlertView>[] = [
   { value: 'list', slug: '', label: tx('İşlemler') },
   { value: 'deviation', slug: 'sapma', label: tx('Kişiye göre fark') },
+  { value: 'odd', slug: 'puan', label: tx('Sıra dışı fişler') },
 ];
 /** Sapmada karşılaştırılan geçmişin uzunluğu (gün); sunucu 28-366 kabul eder. */
 export const HISTORY_DAYS = [30, 90, 180, 365] as const;

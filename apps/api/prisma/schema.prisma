@@ -3787,6 +3787,7 @@ model MemberProfile {
   district          String?
   postalCode        String?   @map("postal_code")
   homePhone         String?   @map("home_phone")
+  mobilePhone       String?   @map("mobile_phone")
   // Banka
   /// Maaşın ödendiği gün (ayın günü, 1-31).
   salaryDay         Int?      @map("salary_day")
@@ -8263,6 +8264,10 @@ model PosTerminal {
   lastSyncAt       DateTime? @map("last_sync_at")
   /// E07 · Şube kapsamında doğrulanan fiş yazıcısı ve bağımsız yazdırma köprüsü.
   billPrinterId    String?   @map("bill_printer_id") @db.Uuid
+  /// Kasadan basılan ürün etiketinin yazıcısı; boşsa şubenin tek etiket yazıcısı.
+  labelPrinterId   String?   @map("label_printer_id") @db.Uuid
+  /// Mutfak cihazı bu ekranla açılır (`PosPrinter`, tür KDS); boşsa bütün siparişler.
+  kitchenScreenId  String?   @map("kitchen_screen_id") @db.Uuid
   printBridgeId    String?   @map("print_bridge_id") @db.Uuid
   paymentDrawerEnabled Boolean @default(true) @map("payment_drawer_enabled")
   /// Masasız satışın gelir merkezi (`PosRevenueCenter`).
@@ -11114,6 +11119,10 @@ model PosReservation {
   version       Int       @default(1)
   /// Misafir internet sayfasından kendisi istedi.
   online        Boolean   @default(false)
+  /// Misafirin ziyaret sonrası puanı (1-5) ve yorumu; bir kez yazılır. Misafir silinince yorum gider, puan kalır.
+  reviewStars   Int?      @map("review_stars") @db.SmallInt
+  reviewComment String?   @map("review_comment")
+  reviewedAt    DateTime? @map("reviewed_at")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
@@ -11784,6 +11793,12 @@ model PosRevenueCenter {
   sortOrder  Int       @default(0) @map("sort_order")
   /// Merkezde çalışan üyelikler: kasada yalnız bu merkezin bölümlerini görürler. Boşsa kısıt yok.
   memberIds  String[]  @default([]) @map("member_ids") @db.Uuid
+  /// Birçok şubedeki merkezleri raporda toplayan grup, ör. "İçecek noktaları".
+  groupName  String?   @map("group_name")
+  /// Bu merkezde satılmayan menü kategorileri (altındakiler de kapanır). Boşsa menünün tamamı satılır.
+  hiddenCategoryIds String[] @default([]) @map("hidden_category_ids") @db.Uuid
+  /// Bu merkezde nakit olarak alınmayan dövizler (ISO kodu). Boşsa kuru girilmiş her döviz alınır.
+  closedCurrencies String[] @default([]) @map("closed_currencies")
   archivedAt DateTime? @map("archived_at")
   createdAt  DateTime  @default(now()) @map("created_at")
 
@@ -15354,6 +15369,9 @@ model MobileRating {
   refId         String    @map("ref_id") @db.Uuid
   branchId      String?   @map("branch_id") @db.Uuid
   stars         Int
+  /// İsteğe bağlı ayrı puanlar (1-5): ürün ve servis.
+  productStars  Int?      @map("product_stars")
+  serviceStars  Int?      @map("service_stars")
   comment       String?
   reply         String?
   repliedAt     DateTime? @map("replied_at")

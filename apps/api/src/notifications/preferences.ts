@@ -39,7 +39,7 @@ export const CATEGORIES: { code: NotificationCategory; label: string; descriptio
   {
     code: 'RESERVATIONS',
     label: 'Rezervasyon istekleri',
-    description: 'Misafirin internet sayfanızdan bıraktığı ya da iptal ettiği rezervasyonlar.',
+    description: 'Misafirin internet sayfanızdan bıraktığı ya da iptal ettiği rezervasyonlar ve ziyaret sonrası verdiği puanlar.',
     permission: 'POS_RESERVATION',
   },
   { code: 'SHIFTS', label: 'Vardiyalar', description: 'Size yazılan, değişen ya da iptal edilen vardiyalar.' },

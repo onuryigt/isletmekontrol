@@ -1,8 +1,15 @@
 /** POS-6 terminalden yazdırma istekleri (docs/pos-6.md §3.2). */
-import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
 
 export const PRINT_REQUEST_KINDS = ['REPRINT_BILL', 'TEST', 'MESSAGE', 'REPRINT_KITCHEN', 'PAYMENT_RECEIPT'] as const;
 export type PrintRequestKind = (typeof PRINT_REQUEST_KINDS)[number];
+
+/** Kasadan ürün etiketi. */
+export class LabelRequestDto {
+  @IsUUID() clientRequestId!: string;
+  @IsUUID() menuItemId!: string;
+  @IsOptional() @IsInt() @Min(1) @Max(100) copies?: number;
+}
 
 export class PrintRequestDto {
   /** İstemcinin ürettiği UUID: çevrimdışı kuyruk aynı isteği aynı kimlikle yeniden yollar. */

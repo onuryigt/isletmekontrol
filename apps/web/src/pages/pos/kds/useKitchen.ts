@@ -21,6 +21,8 @@ export interface Order {
 interface State {
   cardFields?: { waiter?: boolean; channel?: boolean; station?: boolean };
   screens: { id: string; name: string; stationId: string | null }[];
+  /** Panelde bu cihaz için seçilen açılış ekranı. */
+  homeScreen?: { id: string; stationId: string | null } | null;
   stations: { id: string; name: string; warnMinutes: number; targetMinutes: number }[];
   counters: { active: number; done: number }; orders: Order[]; removed?: string[];
   cursor: number; bell: boolean;

@@ -121,6 +121,8 @@ function Printers({ branchId, businessId }: BranchProps) {
 interface TerminalPrint {
   id: string; name: string; billPrinterId: string | null; printBridgeId: string | null;
   bridgeTerminalId: string | null; paymentDrawerEnabled: boolean;
+  /** Eski sunucu bu üç alanı göndermez. */
+  labelPrinterId?: string | null; kitchenScreenId?: string | null; kitchen?: boolean;
 }
 
 function TerminalPrinters({ branchId, printers }: { branchId: string; printers: Printer[] }) {
@@ -131,6 +133,10 @@ function TerminalPrinters({ branchId, printers }: { branchId: string; printers: 
   const terminals = q.data ?? [];
   const t = draft ?? terminals.find(row => row.id === id) ?? terminals[0];
   const bills = printers.filter(p => !p.archivedAt && p.kind === 'PRINTER' && p.deviceType !== 'LABEL');
+  const labels = printers.filter(p => !p.archivedAt && p.kind === 'PRINTER' && p.deviceType === 'LABEL');
+  const screens = printers.filter(p => !p.archivedAt && p.kind === 'KDS');
+  const label = labels.find(p => p.id === t?.labelPrinterId)?.id ?? null;
+  const home = screens.find(p => p.id === t?.kitchenScreenId)?.id ?? null;
   const current = bills.find(p => p.id === t?.billPrinterId);
   const effective = current ?? bills.find(p => p.isDefault);
   const bridge = effective?.bridgeTerminalId || t?.printBridgeId;
@@ -143,6 +149,8 @@ function TerminalPrinters({ branchId, printers }: { branchId: string; printers: 
         <Pick label={translate('Terminal')} value={t.id} options={options} onChange={v => { select(v); edit(undefined); }} />
         <Pick label={translate('Varsayılan fiş yazıcısı')} value={current?.id ?? ''} options={names(bills)} empty={translate('Şube varsayılanı')} onChange={v => edit({ ...t, billPrinterId: v || null })} />
         <Pick label={translate('Yazdırma köprüsü')} value={t.printBridgeId && options[t.printBridgeId] ? t.printBridgeId : ''} options={names(terminals.filter(row => row.id !== t.id))} empty={translate("Otomatik")} onChange={v => edit({ ...t, printBridgeId: v || null })} />
+        {t.kitchen === false && <Pick label={translate('Etiket yazıcısı')} value={label ?? ''} options={names(labels)} empty={labels.length > 1 ? translate('Seçilmedi') : translate('Şube varsayılanı')} onChange={v => edit({ ...t, labelPrinterId: v || null })} />}
+        {t.kitchen && <Pick label={translate('Açılış ekranı')} value={home ?? ''} options={names(screens)} empty={translate('Son bırakılan ekran')} onChange={v => edit({ ...t, kitchenScreenId: v || null })} />}
         <Check label={translate('Ödeme yöntemi izin verirse çekmeceyi aç')} value={t.paymentDrawerEnabled} onChange={paymentDrawerEnabled => edit({ ...t, paymentDrawerEnabled })} />
       </Row>
       <Row>
@@ -155,6 +163,7 @@ function TerminalPrinters({ branchId, printers }: { branchId: string; printers: 
         await a.put('/pos/printer-terminals/' + t.id, {
           branchId, billPrinterId: current?.id ?? null, printBridgeId: t.printBridgeId && options[t.printBridgeId] ? t.printBridgeId : null,
           paymentDrawerEnabled: t.paymentDrawerEnabled,
+          ...(t.kitchen === undefined ? {} : { labelPrinterId: label, kitchenScreenId: home }),
         });
         edit(undefined);
       }, translate('Terminal tercihleri kaydedildi.'))}>{translate('Terminal tercihlerini kaydet')}</Button>

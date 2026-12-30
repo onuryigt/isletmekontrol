@@ -108,7 +108,7 @@ describe('internetten rezervasyon', () => {
   it('istek onay bekler, masa tutmaz; aynı istek iki kayıt açmaz; yanıt misafir kartını göstermez', async () => {
     const clientRequestId = randomUUID();
     const r = await ask({ clientRequestId, note: 'Pencere kenarı' });
-    expect(r).toEqual({ ref: expect.any(String), status: 'PENDING', day: DAY, time: '19:00', partySize: 2, businessName: 'Sayfalı Lokanta', branchName: expect.any(String), phone: '0212 555 00 00', canCancel: true });
+    expect(r).toEqual({ ref: expect.any(String), status: 'PENDING', day: DAY, time: '19:00', partySize: 2, businessName: 'Sayfalı Lokanta', branchName: expect.any(String), phone: '0212 555 00 00', canCancel: true, canReview: false, review: null });
     expect((await ask({ clientRequestId })).status).toBe('PENDING');
     const { requests } = await list();
     expect(requests).toHaveLength(1);
@@ -176,6 +176,64 @@ describe('internetten rezervasyon', () => {
     expect(times).not.toContain('19:00');
     expect(times).toContain('21:00');
     expect((await ask({ day, phone: '0532 700 00 11' }, 409)).code).toBe('RESERVATION_SLOT_TAKEN');
+  });
+
+  describe('ziyaret sonrası yorum', () => {
+    const visited = async (phone: string, seatedDaysAgo = 0) => {
+      const r = await ask({ phone, day: later(9) });
+      const id = r.ref.split('.')[1];
+      await db.query(`UPDATE pos_reservations SET status = 'SEATED', seated_at = now() - make_interval(days => $2), starts_at = now() - make_interval(days => $2), ends_at = now() - make_interval(days => $2) + interval '2 hours' WHERE id = $1`, [id, seatedDaysAgo]);
+      return { ref: r.ref as string, id };
+    };
+    const at = (ref: string) => web().get('/public/rezervasyon/istek/' + ref).expect(200).then((x) => x.body);
+    const review = async (ref: string, body: object, status = 200) => (await web().post(`/public/rezervasyon/istek/${ref}/review`).send(body).expect(status)).body;
+    const row = async (id: string) => (await api(manager, A).get(`${panel()}/${id}`).expect(200)).body;
+
+    it('gelen misafir bir kez puan ve yorum bırakır, işletme rezervasyonda görür', async () => {
+      const waiting = await ask({ phone: '0532 700 01 00', day: later(9), time: '21:00' });
+      expect(waiting).toMatchObject({ canReview: false, review: null });
+      expect((await review(waiting.ref, { stars: 5 }, 409)).code).toBe('RESERVATION_REVIEW_CLOSED');
+
+      const { ref, id } = await visited('0532 700 01 01');
+      expect(await at(ref)).toMatchObject({ status: 'SEATED', canReview: true, review: null });
+      for (const bad of [{}, { stars: 0 }, { stars: 6 }, { stars: 4, comment: 'a'.repeat(501) }]) await review(ref, bad, 400);
+      expect(await review(ref, { stars: 2, comment: '  Servis yavaştı  ' })).toMatchObject({ canReview: false, review: { stars: 2, comment: 'Servis yavaştı' } });
+      // Yanıtı kaybolan istek yeniden gelir: aynı sonuç. Başka puan ilkini değiştirmez.
+      expect((await review(ref, { stars: 2, comment: 'Servis yavaştı' })).review.stars).toBe(2);
+      expect((await review(ref, { stars: 5 }, 409)).code).toBe('RESERVATION_REVIEWED');
+      expect(await row(id)).toMatchObject({ review: { stars: 2, comment: 'Servis yavaştı', at: expect.any(String) }, reviewUrl: null });
+
+      const { rows } = await db.query(`SELECT body FROM notifications WHERE account_id = $1 AND kind = 'RESERVATION_REVIEW'`, [A.accountId]);
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows[0].body).toContain('2');
+      expect(rows[0].body).not.toContain('532');
+    });
+
+    it('telefonla alınan rezervasyonun yorum bağlantısını personel verir; bağlantı ziyaretten önce açılmaz', async () => {
+      const r = (await api(manager, A).post(panel()).send({ clientRequestId: randomUUID(), name: 'Telefonla', phone: '0532 700 01 02', partySize: 2, day: later(9), time: '20:00' }).expect(201)).body;
+      expect(r).toMatchObject({ review: null, reviewUrl: null });
+      await db.query(`UPDATE pos_reservations SET status = 'SEATED', seated_at = now() WHERE id = $1`, [r.id]);
+      const ref = decodeURIComponent((await row(r.id)).reviewUrl.split('/').pop());
+      expect(await at(ref)).toMatchObject({ canReview: true, canCancel: false });
+      expect((await review(ref, { stars: 5 })).review).toEqual({ stars: 5, comment: null });
+      const other = (await api(manager, A).post(panel()).send({ clientRequestId: randomUUID(), name: 'Gelmemiş', partySize: 2, day: later(9), time: '22:00' }).expect(201)).body;
+      const [account] = ref.split('.');
+      const { requestToken } = await import('../src/pos/reservations/online-links');
+      await web().get('/public/rezervasyon/istek/' + requestToken(account, other.id)).expect(404);
+    });
+
+    it('otuz günden eski ziyarete yorum yazılmaz; misafir silinince yorumu da silinir, puanı sayı olarak kalır', async () => {
+      const old = await visited('0532 700 01 03', 31);
+      expect((await at(old.ref)).canReview).toBe(false);
+      await review(old.ref, { stars: 4 }, 409);
+      expect((await row(old.id)).reviewUrl).toBeNull();
+
+      const { ref, id } = await visited('0532 700 01 04');
+      await review(ref, { stars: 3, comment: 'Ben Ece, masa 4' });
+      const guest = (await row(id)).guest.id;
+      await api(A).delete(`${panel()}/guests/${guest}`).expect(200);
+      expect((await row(id)).review).toMatchObject({ stars: 3, comment: null });
+    });
   });
 
   it('modül şubede kapalıysa sayfa da kapanır', async () => {

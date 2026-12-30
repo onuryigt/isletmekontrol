@@ -63,9 +63,10 @@ import {
   suspiciousBadge,
 } from '../../lib/receipts';
 import { useSession } from '../../lib/session';
-import { supportsTreatAlerts, unreachableBranches, useAlertRecipients } from '../../lib/saleDeviations';
+import { supportsOddReceipts, supportsTreatAlerts, unreachableBranches, useAlertRecipients } from '../../lib/saleDeviations';
 import { AlertRecipientsField, type RecipientDraft } from './AlertRecipientsField';
 import { ReviewDialog } from './ReceiptDetail';
+import { OddReceipts } from './OddReceipts';
 import { StaffDeviations } from './StaffDeviations';
 import { t as translate } from '../../i18n';
 
@@ -102,7 +103,9 @@ export function ReceiptAlerts({
   const settings = useSaleAlertSettings(enabled);
   const treats = supportsTreatAlerts(settings.data);
   const deviation = treats && filters.alertView === 'deviation';
-  const list = useSaleAlerts(alertsPath(filters), enabled && !deviation);
+  const oddities = supportsOddReceipts(settings.data);
+  const odd = oddities && filters.alertView === 'odd';
+  const list = useSaleAlerts(alertsPath(filters), enabled && !deviation && !odd);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [reviewing, setReviewing] = useState<SaleAlertRow | null>(null);
   const [downloadError, setDownloadError] = useState<unknown>(null);
@@ -148,7 +151,7 @@ export function ReceiptAlerts({
   const top = treats && (
     <>
       <ButtonGroup aria-label={translate('Görünüm')} sx={{ mb: 2, '& .MuiButton-root': { minHeight: 44 } }}>
-        {ALERT_VIEWS.map((v) => (
+        {ALERT_VIEWS.filter((v) => v.value !== 'odd' || oddities).map((v) => (
           <Button key={v.value} variant={filters.alertView === v.value ? 'contained' : 'outlined'} aria-pressed={filters.alertView === v.value} onClick={() => update({ alertView: v.value })}>
             {translate(v.label)}
           </Button>
@@ -163,11 +166,11 @@ export function ReceiptAlerts({
   );
   const rulesDialog = rulesOpen && <AlertRulesDialog initialBranchId={filters.branchId || silent[0]?.branchId || ''} onClose={() => setRulesOpen(false)} />;
 
-  if (deviation) {
+  if (deviation || odd) {
     return (
       <>
         {top}
-        <StaffDeviations filters={filters} update={update} enabled={enabled} />
+        {odd ? <OddReceipts filters={filters} update={update} enabled={enabled} membershipId={membershipId} /> : <StaffDeviations filters={filters} update={update} enabled={enabled} />}
         {rulesDialog}
       </>
     );

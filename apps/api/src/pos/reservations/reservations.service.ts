@@ -23,6 +23,8 @@ import { maskCustomer, PosTicketsService, type SeatedGuest, shortName } from '..
 import { eraseGuest, guestBlock, guestByPhone, guestPhone, guestViews, resolveGuest, sealBlock } from './guests';
 import { assertTicketsVisible, OWNER_FIELDS, publicTickets } from '../ticket-visibility';
 import { assertFree, branchTables, type BranchScope, holdsIn, liveTickets, type LiveTicket, seatedTables, suggestTables } from './holds';
+import { requestUrl } from './online-links';
+import { canReview, reviewOf } from './review';
 import type { CloseReservationDto, ConfirmReservationDto, CreateReservationDto, GuestCardDto, SeatReservationDto, SlotDto, SuggestDto, UpdateReservationDto } from './reservations.dto';
 import { businessDayOf, dayRange, DEFAULT_DURATION, LATE_AFTER, MAX_DURATION, MINUTE, minutesBetween, OCCUPIED_WARNING, plus, startOf } from './time';
 
@@ -115,6 +117,9 @@ export class ReservationsService {
         tableBusy: status === 'CONFIRMED' && r.startsAt <= soon && r.endsAt > now && r.tables.some((t) => busy.has(t.tableId)),
         /** Misafir internet sayfasından kendisi istedi. */
         online: r.online,
+        review: reviewOf(r),
+        /** Misafire verilecek yorum bağlantısı; ziyaret yoksa, yorum yazıldıysa ya da süresi geçtiyse boş. */
+        reviewUrl: (status === 'SEATED' || status === 'COMPLETED') && canReview(r, now) ? requestUrl(s.accountId, r.id) : null,
         ticket: ticket ? { id: ticket.id, number: ticket.number, status: ticket.status } : null,
         guest: r.customerId ? guests.get(r.customerId)! : null,
         seatedAt: r.seatedAt, createdAt: r.createdAt, createdByName: r.createdByName, updatedByName: veiled ? null : r.updatedByName,

@@ -2,7 +2,7 @@
  * Misafirin oturumsuz rezervasyon sayfası (docs/sozlesme/rezervasyon.md bölüm 8): kişi, gün ve boş saat
  * seçilir, istek işletmeye düşer. İkinci sayfa isteğin durumunu gösterir ve misafirin iptal etmesini sağlar.
  */
-import { Alert, Box, Button, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, MenuItem, Rating, Stack, TextField, Typography } from '@mui/material';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -36,6 +36,9 @@ interface Request {
   branchName: string;
   phone: string | null;
   canCancel: boolean;
+  /** Eski sunucuda yoktur; form gösterilmez. */
+  canReview?: boolean;
+  review?: { stars: number; comment: string | null } | null;
 }
 
 const PUBLIC = { account: false } as const;
@@ -133,6 +136,23 @@ export function RezervasyonPage() {
   );
 }
 
+function ReviewForm({ path, onDone }: { path: string; onDone(r: Request): void }) {
+  const { api } = useSession();
+  const [stars, setStars] = useState<number | null>(null);
+  const [comment, setComment] = useState('');
+  const send = useMutation({ mutationFn: () => api.post<Request>(`${path}/review`, { stars, ...(comment.trim() ? { comment: comment.trim() } : {}) }, PUBLIC), onSuccess: onDone });
+  return (
+    <Stack component="form" spacing={1.5} aria-labelledby="rez-yorum" onSubmit={(e) => { e.preventDefault(); if (stars) send.mutate(); }}>
+      <Typography id="rez-yorum" variant="subtitle1" component="h2">{t('Ziyaretiniz nasıldı?')}</Typography>
+      <Rating name="rez-puan" size="large" value={stars} disabled={send.isPending} onChange={(_, v) => setStars(v)} getLabelText={(n) => t('{n} yıldız', { n })} sx={{ alignSelf: 'flex-start' }} />
+      <TextField label={t('Yorumunuz (isteğe bağlı)')} value={comment} disabled={send.isPending} onChange={(e) => setComment(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
+      <Typography variant="body2" color="text.secondary">{t('Yorumunuzu yalnız işletme görür. Bir kez gönderilir, sonra değiştirilemez.')}</Typography>
+      {send.error && <Alert severity="error">{errorText(send.error)}</Alert>}
+      <Button type="submit" variant="contained" disabled={!stars || send.isPending} sx={{ alignSelf: 'flex-start' }}>{t('Yorumu gönder')}</Button>
+    </Stack>
+  );
+}
+
 export function RezervasyonIstekPage() {
   const { reference = '' } = useParams();
   const { api } = useSession();
@@ -161,6 +181,14 @@ export function RezervasyonIstekPage() {
           <Typography variant="h6" component="p">{fmtLongDay(noon(r.day))} · {r.time} · {t('{n} kişi', { n: r.partySize })}</Typography>
           <Alert severity={status.severity} role="status">{status.text}</Alert>
           {r.phone && <Call phone={r.phone} />}
+          {r.canReview && <ReviewForm path={path} onDone={(x) => cache.setQueryData(key, x)} />}
+          {r.review && (
+            <Box>
+              <Alert severity="success" role="status">{t('Teşekkürler, yorumunuz işletmeye ulaştı.')}</Alert>
+              <Rating value={r.review.stars} readOnly sx={{ mt: 1.5 }} />
+              {r.review.comment && <Typography sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-line' }}>{r.review.comment}</Typography>}
+            </Box>
+          )}
           {r.canCancel && <Typography variant="body2" color="text.secondary">{t('Bu sayfanın adresini saklayın; rezervasyonunuzu buradan izler ya da iptal edersiniz.')}</Typography>}
           {cancel.error && <Alert severity="error">{errorText(cancel.error)}</Alert>}
           {r.canCancel && !asking && <Button color="error" sx={{ alignSelf: 'flex-start' }} onClick={() => setAsking(true)}>{t('Rezervasyonu iptal et')}</Button>}

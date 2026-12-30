@@ -1,6 +1,6 @@
 import { Alert, Button, Checkbox, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
-import type { RoleLimitValues } from '../../lib/posOps';
+import { kurusInput, kurusOf, type RoleLimitValues } from '../../lib/posOps';
 import { fmtMoney, fmtPct } from '../../lib/format';
 import { errorText } from '../../components/common';
 import { t as translate } from '../../i18n';
@@ -25,6 +25,8 @@ export function ApprovalSettings({ branchId }: { branchId: string }) {
   const [data, setData] = useState<Settings>();
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
+  // Yazılmakta olan eşikler, lira olarak; kayıtlı değer kuruştur.
+  const [texts, setTexts] = useState<Partial<Record<ApprovalAction, string>>>({});
   useEffect(() => {
     let active = true;
     api.get<Settings>(path).then(d => active && setData(d), e => active && setError(errorText(e)));
@@ -37,6 +39,9 @@ export function ApprovalSettings({ branchId }: { branchId: string }) {
   const active = data.people.filter(m => p.roles.includes(m.roleId) || p.people.some(person => person.membershipId === m.id));
   const obsolete = p.people.filter(person => !data.people.some(m => m.id === person.membershipId) ||
     (person.terminalId && !data.terminals.some(t => t.id === person.terminalId)));
+  const textOf = (r: Policy['rules'][number]) => texts[r.action] ?? kurusInput(r.threshold);
+  const badLimit = p.rules.some(r => r.enabled && kurusOf(textOf(r)) === null);
+  const nobody = !p.people.length && !p.roles.length;
   const roles = p.roles.filter(id => data.roles.some(r => r.id === id));
   return <Stack spacing={1.5} sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: 2 }}>
     <Typography variant="h6">{translate('Şubede onay verebilenler')}</Typography>
@@ -88,14 +93,19 @@ export function ApprovalSettings({ branchId }: { branchId: string }) {
           update({ rules: e.target.value === 'DEFAULT' ? others : [...others, { action, enabled: e.target.value === 'ON', threshold: rule?.threshold ?? 0 }] })}>
           <MenuItem value="DEFAULT">{translate('Devral')}</MenuItem><MenuItem value="ON">{translate('Açık|anahtar')}</MenuItem><MenuItem value="OFF">{translate('Kapalı|anahtar')}</MenuItem>
         </TextField>
-        {rule?.enabled && <TextField type="number" label={translate('Eşik (kuruş)')} inputProps={{ min: 0 }} value={rule.threshold}
-          helperText={translate('Son 30 günde eşiğe ulaşan {n} işlem', { n: count })} onChange={e => update({ rules: [...others, { ...rule, threshold: Number(e.target.value) }] })} />}
+        {rule?.enabled && <TextField label={translate('Eşik (₺)')} slotProps={{ htmlInput: { inputMode: 'decimal' } }} value={textOf(rule)} error={kurusOf(textOf(rule)) === null}
+          helperText={kurusOf(textOf(rule)) === null ? translate('Geçerli bir tutar yazın.') : translate('Son 30 günde eşiğe ulaşan {n} işlem', { n: count })} onChange={e => {
+            const kurus = kurusOf(e.target.value);
+            setTexts({ ...texts, [action]: e.target.value });
+            update(kurus === null ? {} : { rules: [...others, { ...rule, threshold: kurus }] });
+          }} />}
       </Stack>;
     })}
     {error && <Alert severity="error">{error}</Alert>}{saved && <Alert severity="success">{translate('Şube ayarları kaydedildi.')}</Alert>}
-    <Button variant="contained" onClick={() => {
+    {nobody && <Alert severity="warning">{translate('En az bir rol ya da kişi seçin.')}</Alert>}
+    <Button variant="contained" disabled={nobody || badLimit} onClick={() => {
       setError(''); setSaved(false);
-      api.put<Settings>(path, p).then(d => { setData(d); setSaved(true); }, e => setError(errorText(e)));
+      api.put<Settings>(path, p).then(d => { setData(d); setTexts({}); setSaved(true); }, e => setError(errorText(e)));
     }}>{translate('Şube ayarlarını kaydet')}</Button>
   </Stack>;
 }

@@ -223,6 +223,8 @@ export class PosTerminalsService {
       return { view: view(row), branchId: t.branchId, settingsChanged: dto.profileId !== undefined || settings !== undefined || dto.bridgeTerminalId !== undefined || dto.drawerId !== undefined };
     });
     if (res.settingsChanged) this.events.publish(res.branchId, { type: 'settings' });
+    // Merkez değişince kasada satılan kategoriler de değişebilir.
+    if (dto.revenueCenterId !== undefined) this.events.publish(res.branchId, { type: 'menu' });
     return res.view;
   }
 

@@ -23,6 +23,10 @@ export class TerminalPrintDto {
   @ValidateIf(nullable) @IsUUID() billPrinterId!: string | null;
   @ValidateIf(nullable) @IsUUID() printBridgeId!: string | null;
   @IsBoolean() paymentDrawerEnabled!: boolean;
+  /** Kasadan basılan ürün etiketinin yazıcısı. Gönderilmezse kayıtlı seçim kalır. */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() labelPrinterId?: string | null;
+  /** Mutfak cihazının açılış ekranı. Gönderilmezse kayıtlı seçim kalır. */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() kitchenScreenId?: string | null;
 }
 
 class PrinterFields {

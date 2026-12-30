@@ -152,6 +152,7 @@ export const PROFILE_SECTIONS: { key: string; title: string; hint?: string; fiel
       { field: 'city', label: tx('Şehir'), kind: 'text' },
       { field: 'postalCode', label: tx('Posta kodu'), kind: 'text' },
       { field: 'country', label: tx('Ülke'), kind: 'country' },
+      { field: 'mobilePhone', label: tx('Cep telefonu'), kind: 'phone' },
       { field: 'homePhone', label: tx('Ev telefonu'), kind: 'phone' },
     ],
   },

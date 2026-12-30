@@ -282,7 +282,6 @@ const dict: Dictionary = {
   'En fazla 500 sipariş ekleyin. Müşteri bilgisi, banka bilgisi veya fazladan sütun eklemeyin. Sadece bu satırlar kontrol edilir. Sonuç banka ödeme kanıtı değildir.': 'Höchstens 500 Bestellungen. Keine Kunden- oder Bankdaten, keine weiteren Spalten. Nur diese Zeilen werden geprüft. Das Ergebnis ist kein Zahlungsnachweis der Bank.',
   'ENTEGRASYONLAR': 'INTEGRATIONEN',
   'Erişim anahtarı': 'Zugangsschlüssel',
-  'Eşik (kuruş)': 'Schwelle (Kuruş)',
   'Eşleşen müşteri yok': 'Kein passender Kunde',
   'eşleşen yazdırma kuralı yok': 'keine passende Druckregel',
   'Eşleştirme bekleniyor': 'Wartet auf Kopplung',

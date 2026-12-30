@@ -220,6 +220,21 @@ describe('kasa personeli ekleme ve yönetme', () => {
     expect(await count('audit_logs', 'account_id = $1 AND meta::text LIKE $2', A.accountId, `%"${pin}"%`)).toBe(0);
   });
 
+  it('telefon özlük dosyasına, kurye seçilen şubelerin kurye listesine yazılır; öteki paket ayarları değişmez', async () => {
+    expect((await api(A).get('/members/till/options').expect(200)).body.accepts).toEqual(['phone', 'courier']);
+    await post(form({ phone: 'telefon' })).expect(400);
+    const branch = async () => (await db.query(`SELECT settings->'branch' AS b FROM pos_delivery_settings WHERE branch_id = $1`, [A.branchId])).rows[0]?.b;
+    const before = await branch();
+    const id = randomUUID();
+    await post(form({ id, phone: '0532 111 22 33', courier: true })).expect(201);
+    expect((await db.query('SELECT mobile_phone FROM member_profiles WHERE membership_id = $1', [id])).rows).toEqual([{ mobile_phone: '0532 111 22 33' }]);
+    expect((await api(A).get(`/personnel/people/${id}/profile`).expect(200)).body).toMatchObject({ mobilePhone: '0532 111 22 33' });
+    const after = await branch();
+    expect(after.couriers).toContain(id);
+    expect({ ...after, couriers: [] }).toEqual({ ...(before ?? after), couriers: [] });
+    expect((await db.query('SELECT phone FROM users u JOIN memberships m ON m.user_id = u.id WHERE m.id = $1', [id])).rows).toEqual([{ phone: null }]);
+  });
+
   it('elle yazılan PIN yanıtta dönmez; zayıf ve kullanılan PIN’de kişi eklenmez', async () => {
     const before = await count('users', 'till_account_id = $1', A.accountId);
     expect((await post(form({ pin: '1234' })).expect(400)).body.code).toBe('POS_PIN_WEAK');

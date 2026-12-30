@@ -70,11 +70,11 @@ export function ReviewSummary({ review }: { review: SaleReview }) {
  * İnceleme formu: "Sorun yok" ya da "Sorunlu" (not zorunlu). Var olan
  * inceleme değiştirilebilir ya da geri alınabilir.
  */
-export function ReviewForm({ saleId, review, onSaved }: { saleId: string; review: SaleReview | null; onSaved?: () => void }) {
+export function ReviewForm({ saleId, review, odd = false, onSaved }: { saleId: string; review: SaleReview | null; /** Sıra dışı fişler listesinden: şubenin kurallarına girmese de incelenir. */ odd?: boolean; onSaved?: () => void }) {
   const [status, setStatus] = useState<SaleReviewStatus | null>(review?.status ?? null);
   const [note, setNote] = useState(review?.note ?? '');
   const [problem, setProblem] = useState<string | null>(null);
-  const save = useAccountMutation<{ status: SaleReviewStatus; note?: string }>((api, body) => api.put(`/sales-alerts/${saleId}/review`, body), SALE_REVIEW_INVALIDATE);
+  const save = useAccountMutation<{ status: SaleReviewStatus; note?: string; odd?: true }>((api, body) => api.put(`/sales-alerts/${saleId}/review`, body), SALE_REVIEW_INVALIDATE);
   const clear = useAccountMutation<void>((api) => api.delete(`/sales-alerts/${saleId}/review`), SALE_REVIEW_INVALIDATE);
   const busy = save.isPending || clear.isPending;
 
@@ -84,7 +84,7 @@ export function ReviewForm({ saleId, review, onSaved }: { saleId: string; review
     if (!status) return setProblem(translate('Sorun yok ya da Sorunlu seçin.'));
     if (status === 'ISSUE' && !text) return setProblem(translate('Sorunlu işaretlerken ne olduğunu not olarak yazın.'));
     setProblem(null);
-    save.mutate({ status, ...(text ? { note: text } : {}) }, { onSuccess: () => onSaved?.() });
+    save.mutate({ status, ...(text ? { note: text } : {}), ...(odd ? { odd: true } : {}) }, { onSuccess: () => onSaved?.() });
   }
 
   return (
@@ -134,14 +134,21 @@ export function ReviewForm({ saleId, review, onSaved }: { saleId: string; review
 const OWN_SALE_TEXT = tx('Bu fiş sizin adınıza kayıtlı; kendi fişinizi inceleyemezsiniz. Fişi başka bir yönetici inceleyebilir.');
 
 /** Şüpheli işlem listesinden açılan hızlı inceleme penceresi. */
-export function ReviewDialog({ row, canReview, onClose, onOpenDetail }: { row: SaleAlertRow; canReview: boolean; onClose(): void; onOpenDetail(): void }) {
-  const badge = suspiciousBadge(row.kind);
+export interface ReviewDialogRow extends Pick<SaleAlertRow, 'id' | 'externalId' | 'receiptNo' | 'branchName' | 'soldAt' | 'staffName' | 'total' | 'discountTotal' | 'currency' | 'review'> {
+  /** Şubenin kuralına giren tür; sıra dışı fişte yerine `reasons` gösterilir. */
+  kind?: SaleAlertRow['kind'];
+  discountPct?: number;
+  reasons?: string[];
+}
+
+export function ReviewDialog({ row, canReview, onClose, onOpenDetail }: { row: ReviewDialogRow; canReview: boolean; onClose(): void; onOpenDetail(): void }) {
+  const badge = row.kind && suspiciousBadge(row.kind);
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="review-title">
       <DialogTitle id="review-title">{translate('Fiş {fis} incelemesi', { fis: receiptTitle(row) })}</DialogTitle>
       <DialogContent>
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 1 }}>
-          <StatusBadge status={badge.status} label={translate(badge.label)} />
+          {badge && <StatusBadge status={badge.status} label={translate(badge.label)} />}
           <Typography variant="body2" color="text.secondary">
             {row.branchName} · {fmtDateTime(row.soldAt)}
             {row.staffName ? ` · ${row.staffName}` : ''}
@@ -152,16 +159,25 @@ export function ReviewDialog({ row, canReview, onClose, onOpenDetail }: { row: S
           {row.discountTotal > 0 && (
             <>
               {' '}
-              · {rich(translate('indirim {tutar} ({oran})', { tutar: slot('tutar'), oran: fmtPct(row.discountPct) }), { tutar: <b>{fmtMoney(row.discountTotal, row.currency)}</b> })}
+              · {rich(translate('indirim {tutar} ({oran})', { tutar: slot('tutar'), oran: fmtPct(row.discountPct ?? (row.discountTotal * 100) / (row.total + row.discountTotal)) }), { tutar: <b>{fmtMoney(row.discountTotal, row.currency)}</b> })}
             </>
           )}
         </Typography>
+        {!!row.reasons?.length && (
+          <Box component="ul" sx={{ m: 0, mb: 2, pl: 2.5 }}>
+            {row.reasons.map((text) => (
+              <Typography component="li" variant="body2" key={text}>
+                {text}
+              </Typography>
+            ))}
+          </Box>
+        )}
         {row.review && (
           <Box sx={{ mb: 2 }}>
             <ReviewSummary review={row.review} />
           </Box>
         )}
-        {canReview ? <ReviewForm saleId={row.id} review={row.review} onSaved={onClose} /> : <Alert severity="info">{translate(OWN_SALE_TEXT)}</Alert>}
+        {canReview ? <ReviewForm saleId={row.id} review={row.review} odd={!!row.reasons} onSaved={onClose} /> : <Alert severity="info">{translate(OWN_SALE_TEXT)}</Alert>}
       </DialogContent>
       <DialogActions>
         <Button onClick={onOpenDetail}>{translate('Fiş ayrıntısı')}</Button>

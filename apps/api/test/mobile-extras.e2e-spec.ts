@@ -136,7 +136,11 @@ describe('Müşteri uygulaması · ikinci tur', () => {
     const panelOrders = (await a.api.get('/mobile-admin/orders').query(q()).expect(200)).body.items;
     expect(panelOrders).toHaveLength(1);
 
-    await http().post('/mobile-app/ratings').set(h).send({ kind: 'ORDER', refId: linked.id, stars: 2, comment: 'Soğuktu' }).expect(201);
+    await http().post('/mobile-app/ratings').set(h).send({ kind: 'ORDER', refId: linked.id, stars: 2, productStars: 6 }).expect(400);
+    await http().post('/mobile-app/ratings').set(h).send({ kind: 'ORDER', refId: linked.id, stars: 2, productStars: 1, serviceStars: 5, comment: 'Soğuktu' }).expect(201);
+    const mine = (await http().get('/mobile-app/extras').set(h).expect(200)).body;
+    expect(mine.rateParts).toBe(true);
+    expect(mine.ratings[0]).toMatchObject({ stars: 2, productStars: 1, serviceStars: 5 });
     await http().post('/mobile-app/ratings').set(h).send({ kind: 'ORDER', refId: linked.id, stars: 5 }).expect(409);
     await http().post('/mobile-app/ratings').set('x-member-session', other.session).send({ kind: 'ORDER', refId: linked.id, stars: 5 }).expect(404);
     const ratings = (await a.api.get('/mobile-admin/ratings').query(q()).expect(200)).body;

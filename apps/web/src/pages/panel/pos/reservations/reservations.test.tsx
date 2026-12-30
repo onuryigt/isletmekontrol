@@ -67,6 +67,26 @@ describe('rezervasyonlar', () => {
     await waitFor(() => expect(api.find('GET', K).at(-1)!.query.get('day')).toBe('2027-03-11'));
   });
 
+  it('misafirin puanı ve yorumu kaydında, günün ortalaması başlıkta görünür; yorumu olmayanın bağlantısı kopyalanır', async () => {
+    const url = 'https://ornek.test/rezervasyon/istek/r.s';
+    open({
+      [`GET ${K}`]: list([
+        row({ id: 'r1', status: 'COMPLETED', review: { stars: 5, comment: 'Harikaydı', at: '2027-03-10T20:00:00.000Z' }, reviewUrl: null }),
+        row({ id: 'r2', name: 'Suskun', status: 'COMPLETED', review: { stars: 2, comment: null, at: '2027-03-10T20:00:00.000Z' }, reviewUrl: null }),
+        row({ id: 'r3', name: 'Yazmayan', status: 'COMPLETED', review: null, reviewUrl: url }),
+      ]),
+    });
+    const main = await region('Rezervasyonlar');
+    const first = within(main.getByRole('group', { name: '19:30 Deniz Misafir' }));
+    expect(first.getByText('5/5')).toBeInTheDocument();
+    expect(first.getByText('Harikaydı')).toBeInTheDocument();
+    expect(first.queryByRole('button', { name: 'Yorum bağlantısını kopyala' })).toBeNull();
+    expect(main.getByText(/puan 3,5 \(2 yorum\)/)).toBeInTheDocument();
+    await userEvent.setup().click(within(main.getByRole('group', { name: '19:30 Yazmayan' })).getByRole('button', { name: 'Yorum bağlantısını kopyala' }));
+    expect(await main.findByText(/Bağlantı kopyalandı/)).toBeInTheDocument();
+    expect(await navigator.clipboard.readText()).toBe(url);
+  });
+
   it('yeni rezervasyonda uygun masa kendiliğinden seçilir; engelli misafir ancak onayla alınır', async () => {
     const { api } = open({
       [`GET ${K}`]: list(),

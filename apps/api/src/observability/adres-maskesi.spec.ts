@@ -65,6 +65,7 @@ describe('adresteki gizli değerler', () => {
       '/public/mutabakat/:token/pdf',
       '/public/rezervasyon/istek/:ref',
       '/public/rezervasyon/istek/:ref/cancel',
+      '/public/rezervasyon/istek/:ref/review',
     ]);
   });
 

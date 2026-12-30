@@ -120,6 +120,41 @@ describe('ikram ve ödenmez', () => {
   });
 });
 
+describe('sıra dışı fişler', () => {
+  const odd = {
+    history: { from: '2026-09-08', to: '2026-12-06', days: 90, needed: 100 }, minScore: 35, scored: 240, total: 1,
+    branches: [{ branchId: BRANCH_ID, branchName: 'Kadıköy', receipts: 40, compared: false }],
+    rows: [{ id: SALE, externalId: 'K-12', receiptNo: '12', branchId: BRANCH_ID, branchName: 'Kadıköy', soldAt: '2026-12-12T10:15:00Z', type: 'SALE', status: 'COMPLETED', total: 13_000, discountTotal: 0, currency: 'TRY',
+      staffMembershipId: CAN, staffName: 'Can Demir', score: 40, review: null,
+      reasons: [{ code: 'REOPEN', points: 25, text: 'Ödendikten sonra 1 kez yeniden açılmış.' }, { code: 'VOIDS', points: 15, text: 'Adisyondan 3 kalem silinmiş.' }] }],
+  };
+  const routes = { 'GET /sales-alerts/settings': { ...settings(), oddity: true }, 'GET /sales-alerts/oddities': odd };
+
+  it('puan nedenleriyle görünür, geçmişi az olan şube söylenir, fiş buradan incelenir', async () => {
+    const puts: FakeRequest[] = [];
+    const { api } = open({ ...routes, [`PUT /sales-alerts/${SALE}/review`]: (r: FakeRequest) => (puts.push(r), {}) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Sıra dışı fişler' }));
+    const item = (await screen.findByText('Adisyondan 3 kalem silinmiş.')).closest('.MuiCard-root') as HTMLElement;
+    expect(item).toHaveTextContent('40');
+    expect(within(item).getByText('Ödendikten sonra 1 kez yeniden açılmış.')).toBeInTheDocument();
+    expect(screen.getByText(/240 fişin 1 tanesi/)).toBeInTheDocument();
+    expect(screen.getByText(/Kadıköy.*geçmişi az/)).toBeInTheDocument();
+    expect(searchOf().get('gorunum')).toBe('puan');
+    await userEvent.click(within(item).getByRole('button', { name: 'Fiş 12: incele' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Fiş 12 incelemesi' });
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Sorun yok' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'İncelemeyi kaydet' }));
+    await waitFor(() => expect(puts[0]?.body).toEqual({ status: 'OK', odd: true }));
+    expect(api.find('GET', '/sales-alerts/oddities').length).toBeGreaterThan(0);
+  });
+
+  it('sunucu puan vermiyorsa görünüm çıkmaz', async () => {
+    open({}, 'sekme=supheli&gorunum=puan');
+    expect(await screen.findByRole('table', { name: 'Şüpheli işlemler' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sıra dışı fişler' })).not.toBeInTheDocument();
+  });
+});
+
 describe('kurallar ve bildirim alıcıları', () => {
   it('ikram eşiği TL gider; alıcı değişmediyse gövdeye yazılmaz', async () => {
     const puts: FakeRequest[] = [];

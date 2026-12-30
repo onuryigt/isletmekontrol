@@ -1,5 +1,5 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { writeTerminalToken } from '../../../lib/posTerminal';
 import { device } from '../deviceScreen';
 import { KdsPage } from './KdsPage';
@@ -226,4 +226,45 @@ it('farklı istasyon, aşama, seçenek, ad ve notları birleştirmez, geciken ka
   expect(list.getByText('2 × Pide')).toBeVisible();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Tamamlananlar/ })); });
   expect(screen.queryByRole('region', { name: 'Hazırlık listesi' })).toBeNull();
+});
+
+describe('açılış ekranı', () => {
+  const state = (extra: object = {}) => ({
+    screens: [{ id: 'e1', name: 'Sıcak ekranı', stationId: 'oven' }], heldCourses: [], notifications: [], cursor: 1,
+    stations: [{ id: 'oven', name: 'Fırın', targetMinutes: 9, warnMinutes: 5 }, { id: 'bar', name: 'Bar', targetMinutes: 9, warnMinutes: 5 }],
+    counters: { active: 0, done: 0 }, orders: [], ...extra,
+  });
+  const open = (extra?: object) => {
+    writeTerminalToken('deneme');
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    const get = vi.spyOn(device, 'get').mockImplementation(async () => state(extra));
+    return { ...render(<KdsPage />), last: () => String(get.mock.lastCall?.[0]) };
+  };
+  afterEach(() => localStorage.removeItem('ik.kds.ekran'));
+
+  it('panelde seçilen ekranla başlar; elle değişince geri dönmez', async () => {
+    const { last } = open({ homeScreen: { id: 'e1', stationId: 'oven' } });
+    await waitFor(() => expect(last()).toContain('stationId=oven'));
+    expect(screen.getByRole('combobox', { name: 'KDS ekranı' })).toHaveTextContent('Sıcak ekranı');
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'İstasyon' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Expo · Tümü' }));
+    await waitFor(() => expect(last()).not.toContain('stationId'));
+    await act(async () => {});
+    expect(last()).not.toContain('stationId');
+  });
+
+  it('panelde seçim yoksa cihazda son bırakılan istasyonla açılır, silinmiş istasyonu yok sayar', async () => {
+    const first = open({ homeScreen: null });
+    await waitFor(() => expect(first.last()).toContain('view=active'));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'İstasyon' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Bar' }));
+    await waitFor(() => expect(first.last()).toContain('stationId=bar'));
+    first.unmount();
+    const again = open({ homeScreen: null });
+    await waitFor(() => expect(again.last()).toContain('stationId=bar'));
+    again.unmount();
+    const gone = open({ homeScreen: null, stations: [] });
+    await act(async () => {});
+    expect(gone.last()).not.toContain('stationId');
+  });
 });

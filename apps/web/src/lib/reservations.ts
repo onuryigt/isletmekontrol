@@ -58,6 +58,10 @@ export interface Reservation {
   tableBusy: boolean;
   /** Misafir internet sayfasından kendisi istedi; eski sunucuda yoktur. */
   online?: boolean;
+  /** Misafirin ziyaret sonrası puanı (1-5) ve yorumu; eski sunucuda yoktur. */
+  review?: { stars: number; comment: string | null; at: string } | null;
+  /** Misafire verilecek yorum bağlantısı; ziyaret yoksa, yorum yazıldıysa ya da süresi geçtiyse boştur. */
+  reviewUrl?: string | null;
   ticket: { id: string; number: number; status: string } | null;
   guest: Guest | null;
   seatedAt: string | null;
