@@ -143,6 +143,19 @@ const POS_TOURS: TourDef[] = [
     ],
   },
   {
+    key: 'pos-urun-paketleri',
+    title: tx('Ürün paketleri'),
+    path: POS_PATHS.itemPackages,
+    section: tx('POS ayarları'),
+    summary: tx('Baştan ödenen paketler ve müşterilerin kalan hakları.'),
+    permission: M,
+    steps: [
+      { target: TITLE, title: tx('Ürün paketleri'), text: tx('Müşteri paketi kasada bir kez öder, haklar üyeliğine yazılır. Sonraki gelişlerinde ürün paketinden düşer.') },
+      { target: PRIMARY, optional: true, title: tx('Paket ekleyin'), text: tx('Satılan ürünü, paketle alınanları ve hak sayısını seçin; isterseniz süre ve günlük sınır koyun.') },
+      { target: anchor('pos-urun-paketi-sekmeler'), optional: true, title: tx('Kalan haklar'), text: tx('Satılan paketler sekmesinde kimin kaç hakkı kaldığını görün, süreyi uzatın ya da paketi sonlandırın.') },
+    ],
+  },
+  {
     key: 'pos-islem-kurallari',
     title: tx('İşlem kuralları'),
     path: POS_PATHS.opsRules,

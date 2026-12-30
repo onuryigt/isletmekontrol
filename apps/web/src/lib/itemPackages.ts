@@ -1,0 +1,39 @@
+/** Önceden ödenen ürün paketleri (docs/sozlesme/urun-paketi.md). Tutarlar kuruştur. */
+import { useQuery } from '@tanstack/react-query';
+
+import type { Status } from '../components/ui';
+import { tx } from '../i18n';
+import { financeQs } from './finance';
+import { useSession } from './session';
+
+export const PACKAGES_ROOT = '/pos/packages';
+export const PACKAGES_INVALIDATE = ['item-packages', 'package-grants'];
+
+export interface Named { id: string; name: string }
+export interface ItemPackage {
+  id: string; menuItemId: string; name: string; price: number | null; itemArchived: boolean; items: Named[]; categories: Named[];
+  quantity: number; dailyLimit: number | null; validDays: number | null; archived: boolean; sold: number; activeCount: number; leftTotal: number;
+}
+export type GrantState = 'ACTIVE' | 'USED' | 'EXPIRED' | 'SUSPENDED';
+export type GrantFilter = GrantState | 'SOON' | 'UNASSIGNED';
+export interface PackageGrant {
+  id: string; packageId: string; name: string; member: (Named & { code: string | null }) | null; state: GrantState;
+  total: number; used: number; left: number; dailyLimit: number | null; usedToday: number; leftToday: number;
+  expiresOn: string | null; daysLeft: number | null; soldAt: string; ticketId: string; ticketNumber: number; branch: Named; note: string | null;
+}
+export interface PackageGrants { soonDays: number; counts: Record<GrantFilter | 'ALL', number>; page: number; pageSize: number; count: number; grants: PackageGrant[] }
+
+export const GRANT_STATE: Record<GrantState, { label: string; status: Status }> = {
+  ACTIVE: { label: tx('Kullanımda'), status: 'ontrack' },
+  USED: { label: tx('Hakkı bitti'), status: 'locked' },
+  EXPIRED: { label: tx('Süresi doldu'), status: 'behind' },
+  SUSPENDED: { label: tx('Askıda'), status: 'critical' },
+};
+
+function usePackages<T>(name: string, path: string, enabled: boolean) {
+  const { api, accountId } = useSession();
+  return useQuery({ queryKey: [name, accountId, path], queryFn: () => api.get<T>(path), enabled: enabled && !!accountId });
+}
+export const useItemPackages = (businessId: string | undefined) => usePackages<{ packages: ItemPackage[] }>('item-packages', `${PACKAGES_ROOT}${financeQs({ businessId })}`, !!businessId);
+export const usePackageGrants = (f: { businessId: string; state?: string; packageId?: string; q?: string; page: number }) =>
+  usePackages<PackageGrants>('package-grants', `${PACKAGES_ROOT}/grants${financeQs({ ...f, page: f.page ? String(f.page) : undefined })}`, true);
