@@ -12,7 +12,7 @@ import { useSession } from './session';
 import { currentLocale, numberFormat, t as translate, tx } from '../i18n';
 
 export const AI_PATH = '/panel/yapay-zeka';
-export const AI_INVALIDATE = ['ai', 'ai-conversations', 'ai-conversation', 'ai-usage', 'ai-connections', 'ai-own-keys', 'ai-write-actions', 'ai-unread'];
+export const AI_INVALIDATE = ['ai', 'ai-conversations', 'ai-conversation', 'ai-usage', 'ai-connections', 'ai-own-keys', 'ai-model-comparison', 'ai-write-actions', 'ai-unread'];
 
 export type PresetCategory = AiCategory | 'BRANCHES';
 export type AiCategory = 'SALES' | 'FINANCE' | 'STAFF' | 'OPERATIONS';
@@ -21,6 +21,10 @@ export type AiCreditKind = 'MONTHLY_GRANT' | 'USAGE' | 'ADJUSTMENT' | 'EXPIRY' |
 
 export interface AiModel {
   key: string;
+  /** Sohbette seçilebilen derinlikler; eski sunucuda alan yok, ilk üçü geçerlidir. */
+  efforts?: AiEffort[];
+  /** Yöneticinin asistan için seçtiği derinlik. */
+  defaultEffort?: AiEffort;
   label: string;
   provider: string;
   providerLabel: string;
@@ -88,8 +92,14 @@ export const MODEL_TRIES = 3;
 export const recommendedOrder = (models: AiModel[]) =>
   [...models].sort((a, b) => Number(b.recommended) - Number(a.recommended) || a.creditMultiplier - b.creditMultiplier || b.speed - a.speed).map((m) => m.key);
 
+/** Sıradaki satırın adı ve düşünme derinliği. */
+export interface AiModelRow { name?: string; effort?: AiEffort }
+export type AiModelRows = Partial<Record<ModelTask | 'GENERAL', Record<string, AiModelRow>>>;
+
 export interface AiSettings {
   modelOrder: string[];
+  /** Eski sunucuda alan yok: satır adı ve derinliği gösterilmez. */
+  modelRows?: AiModelRows;
   /** Görev başına model sırası; tanımsız görev genel sırayı izler. */
   taskModelOrder?: Partial<Record<ModelTask, string[]>>;
   assistantEnabled: boolean;
@@ -107,6 +117,10 @@ export interface AiSettings {
 export interface AiFileQuestions {
   types: string[];
   maxBytes: number;
+  /** Bir soruya eklenebilen dosya sayısı; eski sunucularda alan yok ve bir dosya eklenir. */
+  maxFiles?: number;
+  /** PDF'lerin toplam boyutu; birden çok dosyada denetlenir. */
+  pdfTotalBytes?: number;
   pdfMaxPages: number;
   imageMaxPixels: number;
   imageMinSide: number;
@@ -114,6 +128,8 @@ export interface AiFileQuestions {
 
 export interface AiOverview {
   greeting: string;
+  /** "Otomatik" seçimde ilk denenecek model; eski sunucuda alan yok. */
+  autoModel?: string | null;
   /** Kişi birden çok şubeyi görüyor; eski sunucularda alan yok. */
   manyBranches?: boolean;
   driver: string;
@@ -189,6 +205,8 @@ export interface AiMessage {
   reports?: { key: string; label: string; path: string | null; ok: boolean; durationMs: number; /** Listenin bir kısmı okundu; toplam bilinmiyorsa null. */ partial?: { rows: number; of: number | null } }[] | null;
   /** Fotoğraf ya da PDF ile sorulduysa dosya türü. */
   fileType?: string | null;
+  /** Birden çok dosyayla sorulduysa sayısı. */
+  fileCount?: number;
   /** Yanıt uzunluk sınırında kesildi. */
   truncated?: boolean | null;
 }
@@ -240,6 +258,8 @@ export interface AiConversation {
   /** Son iş bitmediyse ya da başarısızsa durumu. */
   run?: AiRun | null;
   messages: AiMessage[];
+  /** Pencerenin dışında kalan eski iletiler. Eski sunucuda yoktur, bütün iletiler gelir. */
+  older?: { count: number; inputTokens: number; outputTokens: number };
 }
 
 /** s-ai: sohbete yüklenen faturadan taslak. */
@@ -424,7 +444,18 @@ export const useConversations = (f: { q?: string; sort?: 'newest' | 'oldest'; to
     enabled,
     [f.q ?? '', f.sort ?? 'newest', f.topic ?? '', f.archived ? '1' : '0', f.unread ? '1' : '0'],
   );
-export const useConversation = (id: string | null) => useAccountQuery<AiConversation>('ai-conversation', `/ai/conversations/${id}`, !!id, [id]);
+/** Sohbet açılışta son iletileriyle gelir; eskiler düğmeyle, aynı sayıda büyüyerek eklenir. */
+export const CHAT_WINDOW = 40;
+export function useConversation(id: string | null, last = CHAT_WINDOW) {
+  const { api, accountId } = useSession();
+  return useQuery<AiConversation>({
+    queryKey: ['ai-conversation', accountId, id, last],
+    queryFn: () => api.get<AiConversation>(`/ai/conversations/${id}?last=${last}`),
+    enabled: !!accountId && !!id,
+    // Eskiler gelirken okunan sohbet yerinde kalır; başka sohbete geçince kalmaz.
+    placeholderData: (prev, before) => (before?.queryKey[1] === accountId && before.queryKey[2] === id ? prev : undefined),
+  });
+}
 
 /** İşin durumu: hazırlanırken yoklanır, sekme gizliyken durur. */
 export function useRun(id: string | null, pollSeconds: number) {
@@ -760,6 +791,13 @@ export interface OwnKeyProvider {
   model: string | null;
   /** Görev başına model; boş görev ana modeli kullanır. */
   taskModels?: Partial<Record<OwnKeyTask, string>>;
+  /** Görev başına düşünme derinliği; eski sunucuda alan yok. */
+  taskEfforts?: Partial<Record<OwnKeyTask, AiEffort>>;
+  /** Sohbette ana modelden başka seçilebilen modeller; eski sunucuda alanlar yok. */
+  chatModels?: string[];
+  maxChatModels?: number;
+  /** Kullanılan modellerden sağlayıcının kapattığı ya da kapatacağı. */
+  closing?: ModelClosing[];
   active: boolean;
   status: OwnKeyStatus | null;
   statusLabel: string;
@@ -772,6 +810,31 @@ export interface OwnKeyProvider {
   lastError: { code: string; message: string; at: string | null } | null;
   /** u-ai: aylık harcama tavanı ve bu ayki tahmini harcama. */
   cap?: OwnKeyCap | null;
+}
+
+export interface ModelClosing {
+  model: string;
+  on: string;
+  closed: boolean;
+  replacement: string;
+}
+
+export interface ComparedModel {
+  id: string;
+  label: string;
+  cost: 1 | 2 | 3 | null;
+  note: string | null;
+  /** 1 milyon birimin dolar fiyatı; `over` uzun istekte geçen fiyat. */
+  price: { inputUsd: number; outputUsd: number; over?: { units: number; inputUsd: number; outputUsd: number } } | null;
+  chat: { medianMs: number; count: number } | null;
+  invoice: { medianMs: number; count: number } | null;
+  closing: ModelClosing | null;
+}
+
+export interface ModelComparisonData {
+  days: number;
+  pricesReadOn: string;
+  providers: { provider: OwnKeyProviderId; label: string; priceUrl: string; defaultModel: string; models: ComparedModel[] }[];
 }
 
 export interface OwnKeyCap {
@@ -801,6 +864,8 @@ export function useOwnKeys(enabled = true) {
   return useAccountQuery<OwnKeyList>('ai-own-keys', '/ai/own-keys', enabled);
 }
 
+export const useModelComparison = (enabled = true) => useAccountQuery<ModelComparisonData>('ai-model-comparison', '/ai/own-keys/comparison', enabled);
+
 /** Durum rozeti tonu: çalışıyor yeşil, sınanmadı nötr, kota sarı, diğer hatalar kırmızı. */
 export function ownKeyTone(status: OwnKeyStatus | null): 'ahead' | 'ontrack' | 'behind' | 'critical' | 'locked' {
   if (status === null) return 'locked';
@@ -816,8 +881,19 @@ export const COST_LABEL: Record<1 | 2 | 3, string> = { 1: tx('Ucuz'), 2: tx('Ort
 // Asistan yanıtı: grafik, çaba, sesli soru
 // ---------------------------------------------------------------------------
 
-export type AiEffort = 'low' | 'medium' | 'high';
-export const EFFORT_LABEL: Record<AiEffort, string> = { low: tx('Kısa'), medium: tx('Dengeli'), high: tx('Ayrıntılı') };
+export type AiEffort = 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export const EFFORT_LABEL: Record<AiEffort, string> = { off: tx('Düşünmeden'), low: tx('Kısa'), medium: tx('Dengeli'), high: tx('Ayrıntılı'), xhigh: tx('Derin'), max: tx('En derin') };
+export const EFFORTS = Object.keys(EFFORT_LABEL) as AiEffort[];
+
+/** Modelde seçilebilen derinlikler. */
+export const effortsOf = (m: AiModel | undefined): AiEffort[] => m?.efforts ?? ['low', 'medium', 'high'];
+
+/** Modelde olmayan derinlikte bir aşağısı, o da yoksa bir yukarısı (sunucuyla aynı kural). */
+export function nearestEffort(choices: AiEffort[], effort: AiEffort): AiEffort {
+  if (choices.includes(effort)) return effort;
+  const i = EFFORTS.indexOf(effort);
+  return EFFORTS.slice(0, i).reverse().find((e) => choices.includes(e)) ?? EFFORTS.slice(i + 1).find((e) => choices.includes(e)) ?? 'medium';
+}
 
 const CHART_UNITS = new Map([
   ['₺', 'TRY'], ['tl', 'TRY'], ['try', 'TRY'], ['€', 'EUR'], ['eur', 'EUR'],

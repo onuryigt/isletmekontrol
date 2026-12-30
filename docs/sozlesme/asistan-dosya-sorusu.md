@@ -9,6 +9,8 @@ Yetenek bayrağı: `GET /ai` yanıtındaki `fileQuestions`. Alan yoksa sunucu de
   "fileQuestions": {
     "types": ["image/jpeg", "image/png", "image/webp", "application/pdf"],
     "maxBytes": 8388608,
+    "maxFiles": 3,
+    "pdfTotalBytes": 12582912,
     "pdfMaxPages": 5,
     "imageMaxPixels": 50000000,
     "imageMinSide": 32
@@ -18,6 +20,8 @@ Yetenek bayrağı: `GET /ai` yanıtındaki `fileQuestions`. Alan yoksa sunucu de
 
 `types` sağlayıcıya göre değişir (kimi sağlayıcı PDF okumaz); dosya seçicinin `accept` değeri buradan kurulur.
 
+`maxFiles` bir soruya eklenebilen dosya sayısıdır; alan yoksa sunucu eskidir ve bir dosya eklenir. `pdfTotalBytes` PDF'lerin toplam boyut sınırıdır (fotoğraflar küçültüldüğü için sayılmaz).
+
 Bütün uçlar `AI_USE` ister. Başkasının sohbeti ve işi `404` döner. Destek görüntülemesinde soru sorulamaz (`403`).
 
 ## 1. En yüksek tutar: `POST /ai/runs/file/quote`
@@ -26,6 +30,12 @@ Bütün uçlar `AI_USE` ister. Başkasının sohbeti ve işi `404` döner. Deste
 
 ```json
 { "text": "Fişin toplamı ne?", "mimeType": "application/pdf", "size": 183204, "pages": 2, "conversationId": "uuid", "model": "auto", "effort": "low" }
+```
+
+Birden çok dosyada üç dosya alanının yerine `files` gönderilir; tutar bütün dosyaların toplamıdır:
+
+```json
+{ "text": "Karşılaştır", "files": [{ "mimeType": "image/jpeg", "size": 90211 }, { "mimeType": "application/pdf", "size": 183204, "pages": 2 }] }
 ```
 
 Zorunlu: `text` (1-8000 karakter), `mimeType`, `size` (bayt). `pages` PDF'in sayfa sayısıdır; verilmezse beş sayfa sayılır ve tutar yüksek çıkar, beşten büyükse `422 AI_FILE_LIMIT` döner. `effort` verilmezse sohbetinki, o da yoksa `medium`.
@@ -58,7 +68,7 @@ Yanıt `200`:
 
 | Alan | Zorunlu | Açıklama |
 |---|---|---|
-| `file` | evet | Yalnız bir dosya |
+| `file` | evet | Bir ile `maxFiles` arası dosya; birden çoksa aynı alan adı yinelenir. Sağlayıcıya bu sırayla gider. |
 | `requestId` | evet | Soru başına bir kez üretilen uuid; bağlantı koparsa aynı kimlik ve aynı alanlarla yeniden gönderilir |
 | `text` | evet | Soru |
 | `approvedCredits` | evet | Kişinin onayladığı `maxCredits` (kendi anahtarda `0`) |
@@ -76,13 +86,13 @@ Yanıt `202` ve iş durumu. Dosyalı işte `approvedCredits` doludur; öteki iş
 }
 ```
 
-İletilerde iki yeni alan: soruda `fileType` (fotoğraf ya da PDF ile sorulduysa dosya türü, yoksa `null`), yanıtta `truncated` (yanıt uzunluk sınırında kesildi). Yanıtın `intent` ve `grounding` değeri `document` olur.
+İletilerde yeni alanlar: soruda `fileType` (fotoğraf ya da PDF ile sorulduysa dosya türü, yoksa `null`; dosyalardan biri PDF ise PDF) ve `fileCount` (yalnız birden çok dosyada), yanıtta `truncated` (yanıt uzunluk sınırında kesildi). Yanıtın `intent` ve `grounding` değeri `document` olur.
 
 Dosya sunucuda saklanmaz; önizleme yalnız seçildiği cihazda gösterilebilir. Sağlayıcıya yalnız soru ve dosya gider; dosyanın adı, sohbet geçmişi ve işletme verisi gitmez. Sonraki yazılı sorular bu soru ve yanıtı geçmişte görür, dosyayı görmez.
 
 ## 3. Yeniden deneme: `POST /ai/runs/:id/retry-file`
 
-`multipart/form-data`: aynı dosya (`file`), yeni `requestId`, `approvedCredits`, isteğe bağlı `model` ve `effort`. Sorunun `fileType` alanı doluysa bu uç, boşsa `POST /ai/runs/:id/retry` kullanılır. Önce tutar yeniden sorulur. `model` ve `effort` verilmezse önceki denemeninkiler kullanılır; tutar ile deneme aynı seçimle hesaplansın diye ikisi de hem tutar isteğinde hem burada açıkça gönderilir. Yanıt `202` ve yeni iş.
+`multipart/form-data`: aynı dosya ya da dosyaların hepsi (`file`; sıra değişebilir), yeni `requestId`, `approvedCredits`, isteğe bağlı `model` ve `effort`. Sorunun `fileType` alanı doluysa bu uç, boşsa `POST /ai/runs/:id/retry` kullanılır. Önce tutar yeniden sorulur. `model` ve `effort` verilmezse önceki denemeninkiler kullanılır; tutar ile deneme aynı seçimle hesaplansın diye ikisi de hem tutar isteğinde hem burada açıkça gönderilir. Yanıt `202` ve yeni iş.
 
 ## 4. Hata kodları
 
@@ -97,7 +107,7 @@ Bu yanıtlarda iş açılmaz, kredi düşmez.
 | 409 | `AI_RUN_ACTIVE`, `AI_RUN_LIMIT`, `AI_REQUEST_REUSED` | | `asistan-arka-plan.md` |
 | 413 | `DOCUMENT_TOO_LARGE` | | Dosya `maxBytes` üstünde |
 | 415 | `AI_FILE_TYPE` | `allowed` | Dosyanın içeriği izin verilen türlerden değil. Adı ve uzantısı dikkate alınmaz. |
-| 422 | `AI_FILE_LIMIT` | `limit`, `actual`, `max` ya da `min` | `PDF_PAGES`, `IMAGE_PIXELS`, `IMAGE_SIDE` |
+| 422 | `AI_FILE_LIMIT` | `limit`, `actual`, `max` ya da `min` | `PDF_PAGES`, `PDF_BYTES`, `IMAGE_PIXELS`, `IMAGE_SIDE` |
 | 422 | `AI_FILE_UNREADABLE` | | Bozuk ya da şifreli dosya |
 | 429 | | | Kişi başına 15 dakikada en çok 20 dosya, 60 tutar sorma |
 

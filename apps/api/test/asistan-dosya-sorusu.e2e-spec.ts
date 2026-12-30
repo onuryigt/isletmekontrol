@@ -155,7 +155,7 @@ describe('fotoğraf ve PDF ile asistan sorusu', () => {
     const who = await invite('Şube Müdürü');
     const before = await wallet();
     expect((await api(who).get('/ai').expect(200)).body.fileQuestions).toEqual({
-      types: [JPEG, 'image/png', 'image/webp', PDF], maxBytes: 8_388_608, pdfMaxPages: 5, imageMaxPixels: 50_000_000, imageMinSide: 32,
+      types: [JPEG, 'image/png', 'image/webp', PDF], maxBytes: 8_388_608, maxFiles: 3, pdfTotalBytes: 12_582_912, pdfMaxPages: 5, imageMaxPixels: 50_000_000, imageMinSide: 32,
     });
     const a: Ask = { file: img, text: 'Fişin toplamı ne?', effort: 'low' };
     const q = (await quote(a, who).expect(200)).body;
@@ -209,6 +209,50 @@ describe('fotoğraf ve PDF ile asistan sorusu', () => {
     for (const secret of [doc.toString('base64').slice(100, 160), createHash('sha256').update(doc).digest('hex')]) expect(stored).not.toContain(secret);
     const audit = JSON.stringify((await db.query('SELECT * FROM audit_logs WHERE account_id=$1', [A.accountId])).rows);
     for (const secret of ['gizli-ad', 'Kira ne kadar']) expect(audit).not.toContain(secret);
+  });
+
+  it('üç dosya tek soruda seçildiği sırayla gider; tutar hepsini sayar, dördüncü dosya alınmaz', async () => {
+    const doc = await pdf(2);
+    const other = await photo(500, 300);
+    const text = 'Bu üç belgeyi karşılaştır';
+    const list = [{ mimeType: JPEG, size: img.length }, { mimeType: PDF, size: doc.length, pages: 2 }, { mimeType: JPEG, size: other.length }];
+    const ask = (body: object) => api().post('/ai/runs/file/quote').send({ text, effort: 'low', ...body });
+    const one = (await ask(list[0]!).expect(200)).body.maxCredits;
+    const { maxCredits } = (await ask({ files: list }).expect(200)).body;
+    // Fotoğraf 4.000, iki PDF sayfası 16.000 birim; 400 birim bir kredi.
+    expect(maxCredits - one).toBeGreaterThanOrEqual(50);
+    await ask({ files: [...list, list[0]] }).expect(400);
+    await ask({ files: [] }).expect(400);
+    expect((await ask({ files: [list[0], { ...list[1]!, pages: 6 }] }).expect(422)).body).toMatchObject({ code: 'AI_FILE_LIMIT', limit: 'PDF_PAGES' });
+    expect((await ask({ files: [0, 1].map(() => ({ mimeType: PDF, size: 7_000_000, pages: 1 })) }).expect(422)).body).toMatchObject({ code: 'AI_FILE_LIMIT', limit: 'PDF_BYTES' });
+
+    const post = (path: string, files: Buffer[], fields: Record<string, unknown>) =>
+      files.reduce((r, f, i) => r.attach('file', f, `d${i}.bin`), upload(path, { approvedCredits: maxCredits, effort: 'low', ...fields }, null, A));
+    expect((await post('/ai/runs/file', [img, doc, other], { text, approvedCredits: one }).expect(409)).body).toMatchObject({ code: 'AI_PRICE_CHANGED', maxCredits });
+    await post('/ai/runs/file', [img, img, img, img], { text }).expect(400);
+    expect((await post('/ai/runs/file', [img, Buffer.from('metin')], { text }).expect(415)).body.code).toBe('AI_FILE_TYPE');
+    expect(calls).toHaveLength(0);
+
+    counted = 1e9;
+    const requestId = randomUUID();
+    const run = (await post('/ai/runs/file', [img, doc, other], { text, requestId }).expect(202)).body;
+    expect(run.question).toMatchObject({ attachmentName: '3 dosya', fileType: PDF, fileCount: 3 });
+    expect((await post('/ai/runs/file', [img, doc, other], { text, requestId }).expect(202)).body.id).toBe(run.id);
+    expect((await post('/ai/runs/file', [img, other, doc], { text, requestId }).expect(409)).body.code).toBe('AI_REQUEST_REUSED');
+    expect(await settled(run.id)).toMatchObject({ status: 'FAILED', error_code: 'AI_FILE_LIMIT' });
+    expect(asked()).toHaveLength(0);
+
+    // Yeniden denemede dosyaların hepsi istenir; seçim sırası değişebilir.
+    counted = 9000;
+    expect((await post(`/ai/runs/${run.id}/retry-file`, [img, doc], {}).expect(400)).body.code).toBe('AI_ATTACHMENT_DIFFERENT');
+    const again = (await post(`/ai/runs/${run.id}/retry-file`, [other, doc, img], {}).expect(202)).body;
+    expect(await settled(again.id)).toMatchObject({ status: 'READY' });
+    const body = asked()[0]!.body as any;
+    expect(body.messages[0].content.map((b: any) => b.type)).toEqual(['image', 'document', 'image', 'text']);
+    expect(body.messages[0].content[1].source.data).toBe(doc.toString('base64'));
+    const width = async (b: any) => (await sharp(Buffer.from(b.source.data, 'base64')).metadata()).width;
+    expect([await width(body.messages[0].content[0]), await width(body.messages[0].content[2])]).toEqual([500, 400]);
+    expect(body.system).toContain('Birden çok dosya gönderildi');
   });
 
   it('düşen kredi, sağlayıcı ne sayarsa saysın onaylanan tutarı aşmaz', async () => {

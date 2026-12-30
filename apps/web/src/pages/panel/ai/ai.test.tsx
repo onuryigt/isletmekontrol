@@ -602,6 +602,18 @@ describe('yapay zekâ sayfası', () => {
     expect(await screen.findByText(/kendi anahtarınız kullanılmıyor/i)).toBeInTheDocument();
   });
 
+  it('kendi anahtarı: göreve düşünme derinliği seçilir; model değişmeden yalnız o gider', async () => {
+    const saved = ownKeys({ configured: true, hint: '••••1234', model: 'claude-opus-5-5', status: 'OK', statusLabel: 'Çalışıyor', active: true, taskEfforts: { ASSISTANT: 'low' } });
+    const { api } = renderApp('/panel/yapay-zeka?sekme=ayarlar', { ...signedIn, routes: routes({ 'GET /ai/own-keys': saved, 'PUT /ai/own-keys/claude': saved }) });
+    const card = await screen.findByRole('region', { name: 'Claude (Anthropic) anahtarı' });
+    await userEvent.click(within(card).getByText('Görev başına model (isteğe bağlı)'));
+    expect(within(card).getByRole('combobox', { name: 'Asistan soruları düşünme derinliği' })).toHaveTextContent('Kısa');
+    await userEvent.click(within(card).getByRole('combobox', { name: 'Fatura okuma düşünme derinliği' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'En derin' }));
+    await userEvent.click(within(card).getByRole('button', { name: 'Kaydet ve sına' }));
+    await waitFor(() => expect(api.find('PUT', '/ai/own-keys/claude')[0]?.body).toEqual({ model: 'claude-opus-5-5', taskEfforts: { ASSISTANT: 'low', INVOICE_READ: 'max', SHIFT_EXPLAIN: null } }));
+  });
+
   it('kendi anahtarı: canlı model listesi seçeneklere eklenir; kayıtlı anahtar yenisiyle değiştirilir', async () => {
     const saved = ownKeys({ configured: true, hint: '••••1234', model: 'claude-opus-5-5', status: 'OK', statusLabel: 'Çalışıyor', active: true });
     let current = saved;

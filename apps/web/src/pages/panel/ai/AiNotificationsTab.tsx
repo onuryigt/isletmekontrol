@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Checkbox, Chip, Divider, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Autocomplete, Box, Button, Checkbox, Chip, Divider, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -222,7 +222,13 @@ function BriefForm({ prefs, schedule, category, opening }: {
   // Yetkisi kalkan bir şubenin yerine sessizce başka bir şube seçmeyin.
   const branchId = edits.branchId ?? (paused ? null : schedule.branchId ?? opening?.id ?? (branches.length === 1 ? branches[0].id : null));
   const branch = branches.find((b) => b.id === branchId);
-  const cutoff = branch?.cutoffHour ?? 0;
+  // Aynı özette yalnız aynı saat dilimindeki şubeler olabilir; ana şube değişince ötekiler ona göre süzülür.
+  const multi = !!schedule.moreBranchIds;
+  const addable = multi && branch ? branches.filter((b) => b.id !== branch.id && b.timezone === branch.timezone) : [];
+  const wantedMore = edits.moreBranchIds ?? schedule.moreBranchIds ?? [];
+  const more = addable.filter((b) => wantedMore.includes(b.id));
+  const maxMore = (prefs.assistantBriefMax ?? 50) - 1;
+  const cutoff = Math.max(0, ...[branch, ...more].map((b) => b?.cutoffHour ?? 0));
   const requestedHour = edits.sendHour ?? schedule.sendHour;
   const sendHour = Math.max(requestedHour, cutoff);
   const risksOnly = edits.risksOnly ?? schedule.risksOnly;
@@ -232,13 +238,16 @@ function BriefForm({ prefs, schedule, category, opening }: {
   const quiet = prefs.quietHours;
   const savedBranch = branches.find((b) => b.id === schedule.branchId);
   const active = !paused && schedule.enabled && category.inApp && !muted && !!savedBranch;
-  const moving = branch && (paused || (schedule.enabled && savedBranch && branch.id !== savedBranch.id));
+  const savedMore = branches.filter((b) => schedule.moreBranchIds?.includes(b.id));
+  // Eski ana şube yeni özetin içinde kalıyorsa hiçbir özet durmaz, onay gerekmez.
+  const moving = branch && (paused || (schedule.enabled && savedBranch && branch.id !== savedBranch.id && !more.some((b) => b.id === savedBranch.id)));
   const previousId = paused ? null : savedBranch?.id ?? null;
   const confirmMove = moving && confirmation?.from === previousId && confirmation.to === branch.id;
   const channelChange = email !== category.email || push !== category.push;
-  const savedHour = Math.max(schedule.sendHour, savedBranch?.cutoffHour ?? 0);
+  const savedHour = Math.max(schedule.sendHour, ...[savedBranch, ...savedMore].map((b) => b?.cutoffHour ?? 0));
   const timeChange = branchId !== schedule.branchId || sendHour !== savedHour;
-  const changed = timeChange || risksOnly !== schedule.risksOnly || channelChange;
+  const moreChange = more.length !== savedMore.length || more.some((b) => !savedMore.includes(b));
+  const changed = timeChange || moreChange || risksOnly !== schedule.risksOnly || channelChange;
   const next = active && !timeChange && prefs.assistantBriefNextAt && Number.isFinite(Date.parse(prefs.assistantBriefNextAt))
     ? new Date(prefs.assistantBriefNextAt) : null;
 
@@ -266,7 +275,7 @@ function BriefForm({ prefs, schedule, category, opening }: {
     }
     setConfirmation(null);
     save.mutate({
-      assistantBrief: { enabled: true, branchId: branch.id, sendHour: timeChange || !schedule.enabled ? sendHour : schedule.sendHour, risksOnly },
+      assistantBrief: { enabled: true, branchId: branch.id, sendHour: timeChange || !schedule.enabled ? sendHour : schedule.sendHour, risksOnly, ...(multi ? { moreBranchIds: more.map((b) => b.id) } : {}) },
       ...(!category.inApp || channelChange || !schedule.enabled ? { categories: [{ code: BRIEF, inApp: true, email, push }] } : {}),
     });
   }
@@ -284,6 +293,8 @@ function BriefForm({ prefs, schedule, category, opening }: {
     setSettings(null);
   }
 
+  const target = [branch, ...more].filter((b) => !!b).map(branchLabel).join(', ');
+
   if (schedule.enabled && !savedBranch) return <Alert severity="warning">{t('Özet için aynı şubede asistan ve satış görüntüleme yetkisi gerekir.')}</Alert>;
 
   return (
@@ -292,7 +303,7 @@ function BriefForm({ prefs, schedule, category, opening }: {
         <Chip size="small" label={active ? t('Etkin') : paused || schedule.enabled ? t('Duraklatıldı') : t('Kapalı|anahtar')} color={active ? 'success' : 'default'} />
         {schedule.enabled && savedBranch && timeChange && (
           <Typography variant="body2" color="text.secondary">
-            {branchLabel(savedBranch)} · {hourLabel(savedHour)} · {savedBranch.timezone}
+            {branchLabel(savedBranch)}{savedMore.length > 0 && ` +${savedMore.length}`} · {hourLabel(savedHour)} · {savedBranch.timezone}
           </Typography>
         )}
         {next && branch && (
@@ -338,6 +349,38 @@ function BriefForm({ prefs, schedule, category, opening }: {
               {hours.map((hour) => <MenuItem key={hour} value={hour} disabled={hour < cutoff}>{hourLabel(hour)}</MenuItem>)}
             </TextField>
           </Stack>
+          {addable.length > 0 && (
+            <Box>
+              <Autocomplete
+                multiple disableCloseOnSelect limitTags={4}
+                options={addable} value={more} disabled={save.isPending}
+                isOptionEqualToValue={(a, b) => a.id === b.id}
+                getOptionKey={(b) => b.id}
+                getOptionLabel={branchLabel}
+                getOptionDisabled={(b) => more.length >= maxMore && !more.includes(b)}
+                onChange={(_, chosen) => edit({ moreBranchIds: chosen.slice(0, maxMore).map((b) => b.id) })}
+                noOptionsText={t('Şube bulunamadı')}
+                renderInput={(params) => (
+                  <TextField
+                    {...params} label={t('Özete eklenecek diğer şubeler')}
+                    helperText={more.length
+                      ? t('Tek bildirimde {n} şubenin toplamı ve şube şube net ciro yazar; uyarısı olan şube üstte durur.', { n: more.length + 1 })
+                      : t('İsteğe bağlı. Eklerseniz tek bildirimde toplam ve şube şube net ciro gelir.')}
+                  />
+                )}
+              />
+              {addable.length > 1 && more.length < Math.min(addable.length, maxMore) && (
+                <Button size="small" disabled={save.isPending} onClick={() => edit({ moreBranchIds: addable.slice(0, maxMore).map((b) => b.id) })}>
+                  {t('Tüm şubeleri ekle')}
+                </Button>
+              )}
+            </Box>
+          )}
+          {!!prefs.assistantBriefMissing && (
+            <Alert severity="info">
+              {t('Eklediğiniz {n} şube şu an özete giremiyor. Yetkiniz kalkmış, şube arşivlenmiş ya da saat dilimi değişmiş olabilir. Düzelince özete yeniden girer.', { n: prefs.assistantBriefMissing })}
+            </Alert>
+          )}
           <Box>
             <FormControlLabel
               control={<Checkbox checked={risksOnly} disabled={!branch || save.isPending} onChange={(e) => edit({ risksOnly: e.target.checked })} />}
@@ -417,10 +460,8 @@ function BriefForm({ prefs, schedule, category, opening }: {
           open
           title={t('Özet şubesi değişsin mi?')}
           text={paused || !savedBranch
-            ? t('Kayıtlı şube seçiminiz değişecek. Yeni özet yalnızca {hedef} için hazırlanacak.', { hedef: branchLabel(branch) })
-            : t('{kayitli} için günlük özet duracak. Yeni özet yalnızca {hedef} için hazırlanacak.', {
-            kayitli: branchLabel(savedBranch), hedef: branchLabel(branch),
-          })}
+            ? t('Kayıtlı şube seçiminiz değişecek. Yeni özet yalnızca {hedef} için hazırlanacak.', { hedef: target })
+            : t('{kayitli} için günlük özet duracak. Yeni özet yalnızca {hedef} için hazırlanacak.', { kayitli: branchLabel(savedBranch), hedef: target })}
           confirmLabel={t('Şubeyi değiştir')}
           onClose={() => { setConfirmation(null); setEdits((prev) => ({ ...prev, branchId: previousId })); }}
           onConfirm={enable}

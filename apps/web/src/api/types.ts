@@ -2399,7 +2399,15 @@ export interface QuietHours {
 export interface NotificationPreferences {
   categories: NotificationCategoryPref[];
   /** Asistan planı, erişilebilen şubeler ve bir sonraki kontrol. Eski sunucularda yok. */
-  assistantBrief?: { enabled: boolean; branchId: string | null; sendHour: number; risksOnly: boolean };
+  assistantBrief?: {
+    enabled: boolean; branchId: string | null; sendHour: number; risksOnly: boolean;
+    /** Aynı özete eklenen öteki şubeler. Alan yoksa sunucu yalnız tek şube tanır. */
+    moreBranchIds?: string[];
+  };
+  /** Özete eklenmiş olup şu an giremeyen şube sayısı (yetki, arşiv, saat dilimi). */
+  assistantBriefMissing?: number;
+  /** Bir özete giren en çok şube, ana şube dahil. */
+  assistantBriefMax?: number;
   assistantBriefBranches?: { id: string; businessName: string; name: string; timezone: string; cutoffHour: number }[];
   assistantBriefNextAt?: string | null;
   /** Ay sonu önerisi; şube listesi `assistantBriefBranches`. Eski sunucularda yok. */

@@ -9,11 +9,12 @@ import sharp from 'sharp';
 import { tmsg } from '../i18n/msg';
 import { IMAGE_MAX_PIXELS, IMAGE_MIN_SIDE, PDF, PDF_MAX_PAGES } from './file-question';
 
-export type FileLimit = 'PDF_PAGES' | 'PDF_TOKENS' | 'IMAGE_PIXELS' | 'IMAGE_SIDE';
+export type FileLimit = 'PDF_PAGES' | 'PDF_BYTES' | 'PDF_TOKENS' | 'IMAGE_PIXELS' | 'IMAGE_SIDE';
 
 export function fileLimit(limit: FileLimit, actual: number, o: { max?: number; min?: number }) {
   const messages: Record<FileLimit, string> = {
     PDF_PAGES: tmsg('PDF en çok {max} sayfa olabilir; bu dosya {actual} sayfa.', { max: o.max ?? 0, actual }),
+    PDF_BYTES: tmsg('PDF dosyalarının toplamı en çok {max} MB olabilir.', { max: Math.round((o.max ?? 0) / 1024 / 1024) }),
     PDF_TOKENS: tmsg('Bu PDF çok yoğun; onaylanan tutara sığmıyor. Daha az sayfayla yeniden deneyin. Kredi düşülmedi.'),
     IMAGE_PIXELS: tmsg('Fotoğraf çok büyük. Daha düşük çözünürlükle yeniden deneyin.'),
     IMAGE_SIDE: tmsg('Fotoğraf çok küçük; kısa kenarı en az {min} piksel olmalı.', { min: o.min ?? 0 }),
@@ -226,7 +227,7 @@ export function pdfPageCount(bytes: Buffer): number {
 }
 
 /** Sağlayıcıya gidecek dosya; `pages` yalnız PDF'te. */
-export interface ReadyFile { mimeType: string; bytes: Buffer; pages?: number }
+export interface ReadyFile { mimeType: string; bytes: Buffer; pages?: number; /** Aynı sorunun öteki dosyaları. */ more?: Omit<ReadyFile, 'more'>[] }
 
 /** Sınırları denetler ve sağlayıcıya gidecek hâlini döner. */
 export async function prepareFile(mimeType: string, bytes: Buffer): Promise<ReadyFile> {

@@ -27,7 +27,7 @@ const dict: Dictionary = {
   'Sesle yazma için internet bağlantısı gerekiyor. Bağlantıyı denetleyip yeniden deneyin.': 'Для голосового ввода нужен интернет. Проверьте соединение и попробуйте снова.',
   'Tablo: CSV': 'Таблица: CSV',
   'Tablo: Excel': 'Таблица: Excel',
-  'Tarayıcınız bu dilde sesle yazmayı desteklemiyor.': 'Браузер не поддерживает голосовой ввод на этом языке.',
+  'Tarayıcınız bu dilde sesle yazmayı desteklemiyor. Başka bir konuşma dili seçin ya da sorunuzu yazın.': 'Браузер не поддерживает голосовой ввод на этом языке. Выберите другой язык речи или напишите вопрос.',
   'Tarayıcınız sesle yazmaya izin vermiyor. Sorunuzu yazarak sorabilirsiniz.': 'Браузер не разрешает голосовой ввод. Вопрос можно написать.',
   'Yanda açık tut': 'Закрепить сбоку',
   'Yandan ayır': 'Открепить',

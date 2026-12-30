@@ -572,6 +572,46 @@ describe('Şubesine erişilemeyen günlük özet', () => {
     expect(puts(api)).toEqual([]);
   });
 
+  describe('birden çok şube', () => {
+    const third = { ...branch, id: '55555555-5555-4555-8555-555555555555', name: 'Çarşı', cutoffHour: 11 };
+    const far = { ...branch, id: '66666666-6666-4666-8666-666666666666', name: 'Dubai', timezone: 'Asia/Dubai' };
+    const more = () => screen.findByRole('combobox', { name: 'Özete eklenecek diğer şubeler' });
+    const saved = { ...schedule, enabled: true, branchId: BRANCH_ID, moreBranchIds: [] as string[] };
+
+    it('aynı saat dilimindeki şubeler eklenir, saat en geç kapanana göre ilerler', async () => {
+      const { api } = open({ assistantBriefBranches: [branch, third, far], assistantBrief: saved });
+      await userEvent.click(await more());
+      expect(screen.queryByRole('option', { name: /Dubai/ })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole('option', { name: 'Yılmaz Kafe · Çarşı' }));
+      await userEvent.keyboard('{Escape}');
+      expect(screen.getByText(/Tek bildirimde 2 şubenin toplamı/)).toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: 'Gönderim saati' })).toHaveTextContent('11:00');
+      await userEvent.click(screen.getByRole('button', { name: 'Değişiklikleri kaydet' }));
+      await waitFor(() => expect(puts(api)).toHaveLength(1));
+      expect(puts(api)[0].assistantBrief).toEqual({ enabled: true, branchId: BRANCH_ID, moreBranchIds: [third.id], sendHour: 11, risksOnly: false });
+    });
+
+    it('hepsini tek dokunuşla ekler; eski ana şube özette kalıyorsa onay sormaz', async () => {
+      const fourth = { ...branch, id: '77777777-7777-4777-8777-777777777777', name: 'Liman' };
+      const { api } = open({ assistantBriefBranches: [second, branch, fourth], assistantBrief: { ...saved, branchId: second.id } });
+      await choose();
+      await userEvent.click(await screen.findByRole('button', { name: 'Tüm şubeleri ekle' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Değişiklikleri kaydet' }));
+      await waitFor(() => expect(puts(api)).toHaveLength(1));
+      expect(puts(api)[0].assistantBrief).toMatchObject({ branchId: BRANCH_ID, moreBranchIds: [second.id, fourth.id] });
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('şu an giremeyen şubeyi sayıyla söyler; eski sunucuda alan görünmez', async () => {
+      const first = open({ assistantBriefBranches: [branch, third], assistantBrief: saved, assistantBriefMissing: 2 });
+      expect(await screen.findByText(/Eklediğiniz 2 şube şu an özete giremiyor/)).toBeInTheDocument();
+      first.unmount();
+      open({ assistantBriefBranches: [branch, third], assistantBrief: { ...schedule, enabled: true, branchId: BRANCH_ID } });
+      expect(await screen.findByRole('combobox', { name: 'Gönderim saati' })).toBeInTheDocument();
+      expect(screen.queryByRole('combobox', { name: 'Özete eklenecek diğer şubeler' })).not.toBeInTheDocument();
+    });
+  });
+
   it('eski sunucuda alan yoksa tek şube seçilir ve ek soru sorulmaz', async () => {
     const { api } = open();
     await userEvent.click(await screen.findByRole('button', { name: 'Özeti etkinleştir' }));

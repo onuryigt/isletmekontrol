@@ -877,6 +877,9 @@ const sozluk: Record<string, string> = {
   "Bu adisyonun mali belgesi kesilmiş. Adisyonu satış ekranından iade edin.": "По этому счёту выдан фискальный документ. Сделайте возврат на экране продаж.",
   "Bu adisyon muhasebeye aktarılmış. Adisyonu satış ekranından iade edin.": "Этот счёт передан в бухгалтерию. Сделайте возврат на экране продаж.",
   "Kapanmış adisyon panelden iptal edildi": "Закрытый счёт отменён из панели",
+  "Köprü bulunamadı.": "Мост не найден.",
+  "Bu köprünün sürümü tartı seçimini desteklemiyor. Kasa ajanını güncelleyin.": "Эта версия моста не поддерживает выбор весов. Обновите агент кассы.",
+  "Seçilen bağlantı noktası köprü bilgisayarında bulunamadı. Listeyi yenileyin.": "Выбранный порт не найден на компьютере моста. Обновите список.",
 };
 
 export default sozluk;

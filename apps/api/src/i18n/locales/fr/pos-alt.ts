@@ -877,6 +877,9 @@ const sozluk: Record<string, string> = {
   "Bu adisyonun mali belgesi kesilmiş. Adisyonu satış ekranından iade edin.": "Un document fiscal a été émis pour cette addition. Remboursez-la depuis l’écran de vente.",
   "Bu adisyon muhasebeye aktarılmış. Adisyonu satış ekranından iade edin.": "Cette addition a été transmise à la comptabilité. Remboursez-la depuis l’écran de vente.",
   "Kapanmış adisyon panelden iptal edildi": "Addition clôturée annulée depuis le panneau",
+  "Köprü bulunamadı.": "Passerelle introuvable.",
+  "Bu köprünün sürümü tartı seçimini desteklemiyor. Kasa ajanını güncelleyin.": "Cette version de la passerelle ne permet pas de choisir la balance. Mettez à jour l’agent de caisse.",
+  "Seçilen bağlantı noktası köprü bilgisayarında bulunamadı. Listeyi yenileyin.": "Le port choisi est introuvable sur l’ordinateur de la passerelle. Actualisez la liste.",
 };
 
 export default sozluk;

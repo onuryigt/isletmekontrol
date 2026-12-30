@@ -200,6 +200,13 @@ export async function assistantBranchDay(tx: Tx, access: Access, day: string, br
   };
 }
 
+/** Asistan özeti: `branchIds` içinden kişinin iki yetkiyle de gördüğü şubeler. Tek işletmeli hesapta da açıktır. */
+export async function assistantBranchesDay(tx: Tx, access: Access, day: string, branchIds: readonly string[]) {
+  const found = await tx.branch.findMany({ where: { id: { in: [...branchIds] }, archivedAt: null, business: { archivedAt: null } }, select: { id: true, businessId: true } });
+  const open = found.filter((b) => access.coversBranch('AI_USE', b) && access.coversBranch(PERM, b)).map((b) => b.id);
+  return open.length ? dailyByBranch(tx, access, day, open) : null;
+}
+
 /** Şehir adı yazım farkından (boşluk, büyük küçük harf, ı/i) bağımsız karşılaştırılır. */
 const cityKey = (raw: string | null) => (raw ?? '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('tr').replaceAll('ı', 'i');
 /** Her şehrin en çok kullanılan yazımı, baş harfi büyük. */

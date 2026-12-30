@@ -1,11 +1,11 @@
 import { Access } from '../access/access';
 import type { Tx } from '../db/prisma.service';
 import type { FranchiseDailyRow } from '../franchise-office/franchise-daily';
-import { BRIEF_KIND, briefBranches, briefUpdate, briefView, dueBriefDay, nextBrief, renderBrief } from './assistant-brief';
+import { BRIEF_KIND, briefBranches, briefClock, briefScope, briefUpdate, briefView, dueBriefDay, nextBrief, renderBranchesBrief, renderBrief } from './assistant-brief';
 import { categoryOf, toStored, wantsEmail, wantsInApp, wantsPush } from './preferences';
 
 const branch = { id: 'b', name: 'Rıhtım', businessName: 'İskele', currency: 'TRY', timezone: 'Europe/Istanbul', cutoffHour: 4 };
-const pref = { assistantBriefBranchId: 'b', assistantBriefHour: 9, assistantBriefRisksOnly: false, assistantBriefLastDay: null, assistantBriefNextAt: new Date('2026-10-10T06:00:00Z') };
+const pref = { assistantBriefBranchId: 'b', assistantBriefMoreBranchIds: [] as string[], assistantBriefHour: 9, assistantBriefRisksOnly: false, assistantBriefLastDay: null, assistantBriefNextAt: new Date('2026-10-10T06:00:00Z') };
 const today = new Date('2026-10-10T06:15:00Z');
 const row: FranchiseDailyRow = {
   branchId: 'b', businessId: 'biz', branch: 'Rıhtım', business: 'İskele', city: null, receipts: 27, avgBasket: 20000,
@@ -29,15 +29,15 @@ describe('Kanıtlı günlük şube özeti', () => {
     expect(briefView(pref, [branch])).toMatchObject({ assistantBriefPaused: false, assistantBrief: { enabled: true, branchId: 'b' } });
     const other = { ...branch, id: 'c', name: 'Başka' };
     expect(briefView(pref, [other])).toEqual({
-      assistantBriefBranches: [other], assistantBriefPaused: true, assistantBriefNextAt: null,
-      assistantBrief: { enabled: false, branchId: null, sendHour: 9, risksOnly: false },
+      assistantBriefBranches: [other], assistantBriefPaused: true, assistantBriefNextAt: null, assistantBriefMissing: 0, assistantBriefMax: 50,
+      assistantBrief: { enabled: false, branchId: null, moreBranchIds: [], sendHour: 9, risksOnly: false },
     });
   });
 
   it('kayıtlı seçimi yalnız diğer alanlar kaydedilince korur, açık kapatmada ve yeni seçimde bırakır', () => {
     const other = { ...branch, id: 'c' };
     const off = { enabled: false, sendHour: 15, risksOnly: true };
-    const kept = { assistantBriefBranchId: 'b', assistantBriefHour: 15, assistantBriefRisksOnly: true, assistantBriefNextAt: pref.assistantBriefNextAt };
+    const kept = { assistantBriefBranchId: 'b', assistantBriefMoreBranchIds: [], assistantBriefHour: 15, assistantBriefRisksOnly: true, assistantBriefNextAt: pref.assistantBriefNextAt };
     for (const input of [off, { ...off, branchId: null }]) {
       expect(briefUpdate(input, [], pref, today)).toEqual(kept);
       expect(briefUpdate(input, [other], pref, today)).toEqual(kept);
@@ -53,6 +53,57 @@ describe('Kanıtlı günlük şube özeti', () => {
       expect(briefUpdate({ ...off, branchId: 'b' }, branches, pref, today)).toMatchObject({ assistantBriefBranchId: null, assistantBriefNextAt: null });
     }
     expect(briefUpdate({ ...off, enabled: true, branchId: 'c' }, [other], pref, today)).toMatchObject({ assistantBriefBranchId: 'c' });
+  });
+
+  it('özete başka şubeler eklenir; en geç kapanan beklenir, saat dilimi başka olan ve erişilmeyen alınmaz', () => {
+    const c = { ...branch, id: 'c', name: 'Çarşı', cutoffHour: 11 };
+    const far = { ...branch, id: 'd', timezone: 'Asia/Dubai' };
+    const all = [branch, c, far];
+    const input = { enabled: true, branchId: 'b', moreBranchIds: ['c', 'c', 'b'], sendHour: 9, risksOnly: false };
+    const saved = briefUpdate(input, all, pref, today);
+    expect(saved).toMatchObject({ assistantBriefBranchId: 'b', assistantBriefMoreBranchIds: ['c'], assistantBriefNextAt: new Date('2026-10-10T08:00:00Z') });
+    expect(() => briefUpdate({ ...input, moreBranchIds: ['d'] }, all, pref, today)).toThrow('aynı saat dilimindeki');
+    expect(() => briefUpdate({ ...input, moreBranchIds: ['yabancı'] }, all, pref, today)).toThrow('erişebildiğiniz');
+
+    const both = { ...pref, assistantBriefMoreBranchIds: ['c', 'd', 'gizli'] };
+    expect(briefScope(both, all).map(b => b.id)).toEqual(['b', 'c']);
+    expect(briefClock(briefScope(both, all)).cutoffHour).toBe(11);
+    expect(briefView(both, all)).toMatchObject({ assistantBriefMissing: 2, assistantBrief: { branchId: 'b', moreBranchIds: ['c'] } });
+    expect(JSON.stringify(briefView(both, all))).not.toContain('gizli');
+    // Ana şubeye ulaşılamıyorsa eklenen şube tek başına gönderilmez.
+    expect(briefScope(both, [c])).toEqual([]);
+    // Yeni kayıt görünen listeyi değiştirir, kişinin göremediği seçim erişim dönünce yine girer.
+    expect(briefUpdate({ ...input, moreBranchIds: [] }, all, both, today).assistantBriefMoreBranchIds).toEqual(['gizli']);
+    // Listeyi bilmeyen eski ekran seçimi bozmaz; açık kapatma hepsini siler.
+    expect(briefUpdate({ ...input, moreBranchIds: undefined }, all, both, today).assistantBriefMoreBranchIds).toEqual(['c', 'd', 'gizli']);
+    expect(briefUpdate({ ...input, enabled: false }, all, both, today).assistantBriefMoreBranchIds).toEqual([]);
+  });
+
+  it('çok şubeli özet toplamla başlar, sorunlu şubeyi öne alır, sığmayanı sayar, birimleri toplamaz', () => {
+    const other = (n: number, change: Partial<FranchiseDailyRow> = {}): FranchiseDailyRow => ({ ...row, branchId: 'x' + n, branch: 'Şube ' + n, ...change });
+    const totals = { net: 1080000, receipts: 54, avgBasket: 20000, discount: 0, treat: 0, cancelledCount: 0, returnCount: 0, prevNet: 1200000, change: -10 };
+    const alert = 'Satış yok';
+    const small = renderBranchesBrief({ rows: [row, other(2, { alerts: [alert] })], totals, currency: 'TRY', currencyTotals: [] }, '2026-10-09', 'tr', 500);
+    expect(small.title).toContain('2 şube');
+    const lines = small.body.split('\n');
+    expect(lines[0]).toContain('10.800,00');
+    expect(lines[0]).toContain('12.000,00');
+    expect(lines[1]).toMatch(/^Şube 2: .*Satış yok$/);
+    expect(lines[2]).toMatch(/^Rıhtım: /);
+
+    const many = renderBranchesBrief({ rows: Array.from({ length: 40 }, (_, i) => other(i)), totals, currency: 'TRY', currencyTotals: [] }, '2026-10-09', 'de', 500).body;
+    expect(many.length).toBeLessThanOrEqual(500);
+    const shown = many.split('\n');
+    expect(shown.at(-1)).toBe(`+${40 - (shown.length - 2)} weitere Filialen`);
+
+    const mixed = renderBranchesBrief({
+      rows: [row, { ...row, branch: 'Rıhtım', business: 'Liman' }],
+      totals: { ...totals, net: null, prevNet: null, change: null }, currency: null,
+      currencyTotals: [{ currency: 'TRY', net: 100 }, { currency: 'EUR', net: 200 }] as never,
+    }, '2026-10-09', 'tr', 500).body;
+    expect(mixed.split('\n')[0]).toMatch(/1,00 \+ .*2,00/);
+    expect(mixed).toContain('Liman Rıhtım');
+    expect(mixed).not.toContain('Geçen hafta');
   });
 
   it('asistan ve satış izinlerinin kesişiminde kalan şubeleri döndürür', async () => {

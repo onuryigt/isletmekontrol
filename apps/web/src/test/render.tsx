@@ -33,5 +33,5 @@ export function renderApp(path: Entry, opts: { routes: Record<string, Route>; to
       </MemoryRouter>
     </CacheProvider>,
   );
-  return { ...utils, api };
+  return { ...utils, api, queryClient: qc };
 }

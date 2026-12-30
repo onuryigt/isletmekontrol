@@ -39,7 +39,7 @@ import { canOpenRecord, RecordKind } from './record-links';
 import { completionCredits } from './credits';
 import { runView, triesOf } from './run-view';
 import { modelChain, tryInOrder } from './model-fallback';
-import { type Effort, thinkingLevels } from './own-key/effort';
+import { type Effort, effortChoices, nearest, thinkingLevels } from './own-key/effort';
 import { cleanAnswer, fileLimits, fileTypes } from './file-question';
 import { cap, isOwnKeyProvider, PROVIDER_INFO } from './own-key/providers';
 import { type OwnKeyRoute, OwnKeysService } from './own-key/own-keys.service';
@@ -106,11 +106,14 @@ export const systemPrompt = (lang: Lang) =>
   lang === 'tr' ? SYSTEM_PROMPT : `${SYSTEM_PROMPT.replace('Türkçe asistanısın', 'asistanısın')} Yanıtı sorunun dilinde yaz; dil belli değilse ${LANGUAGE_NAME[lang]} yaz. Ürün, kişi ve şube adlarını çevirme.`;
 
 /** Çaba seçimi: yanıt uzunluğu sınırı ve yönerge. Sağlayıcıya özel parametre gönderilmez. */
-export const EFFORT = {
+export const EFFORT: Record<Effort, { maxOutputTokens: number; hint: string }> = {
+  off: { maxOutputTokens: 2048, hint: '' },
   low: { maxOutputTokens: 600, hint: ' Çok kısa yanıt ver: en çok üç cümle ya da kısa bir liste.' },
   medium: { maxOutputTokens: 2048, hint: '' },
   high: { maxOutputTokens: 4096, hint: ' Ayrıntılı yanıt ver: hesabı adım adım göster, varsayımlarını ve sınırlarını belirt.' },
-} as const;
+  xhigh: { maxOutputTokens: 4096, hint: ' Ayrıntılı yanıt ver: hesabı adım adım göster, varsayımlarını ve sınırlarını belirt.' },
+  max: { maxOutputTokens: 4096, hint: ' Ayrıntılı yanıt ver: hesabı adım adım göster, varsayımlarını ve sınırlarını belirt.' },
+};
 
 type SettingsRow = NonNullable<Awaited<ReturnType<Tx['aiSettings']['findUnique']>>>;
 
@@ -136,7 +139,43 @@ export function orderFor(settings: { modelOrder: string[]; taskModelOrder: TaskM
   return own && own.length ? own : settings.modelOrder;
 }
 
+/** Sıradaki satırın adı ve düşünme derinliği; `GENERAL` genel sıradır. */
+export interface ModelRow { name?: string; effort?: Effort }
+export type ModelRows = Partial<Record<ModelTask | 'GENERAL', Record<string, ModelRow>>>;
+export const ROW_LISTS = ['GENERAL', ...MODEL_TASKS] as const;
+export const ROW_NAME_MAX = 60;
+
+/** Kayıttaki satır bilgisi; bozuk ya da tanınmayan değer atlanır. */
+export function cleanModelRows(raw: unknown): ModelRows {
+  const out: ModelRows = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const list of ROW_LISTS) {
+    const rows = (raw as Record<string, unknown>)[list];
+    if (!rows || typeof rows !== 'object' || Array.isArray(rows)) continue;
+    const kept: Record<string, ModelRow> = {};
+    for (const [key, v] of Object.entries(rows)) {
+      const { name, effort } = (v ?? {}) as Record<string, unknown>;
+      const row: ModelRow = {
+        ...(typeof name === 'string' && name.trim() ? { name: name.trim().slice(0, ROW_NAME_MAX) } : {}),
+        ...(typeof effort === 'string' && (effort in EFFORT) ? { effort: effort as Effort } : {}),
+      };
+      if (row.name || row.effort) kept[key] = row;
+    }
+    if (Object.keys(kept).length) out[list] = kept;
+  }
+  return out;
+}
+
+/** Görevin izlediği sıradaki satır: kendi sırası yoksa genel sıranınki. */
+export function rowFor(settings: { taskModelOrder: TaskModelOrder; modelRows: ModelRows }, task: ModelTask, model: string): ModelRow {
+  return settings.modelRows[settings.taskModelOrder[task]?.length ? task : 'GENERAL']?.[model] ?? {};
+}
+
+/** Modelde seçilemeyen düzeyde en yakını. */
+export const chosenEffort = (model: Pick<AiModel, 'thinkingLevels'>, ownKey: boolean, effort: Effort): Effort => nearest(effortChoices(model.thinkingLevels, ownKey), effort);
+
 export const DEFAULT_AI_SETTINGS = {
+  modelRows: {} as ModelRows,
   modelOrder: [] as string[],
   taskModelOrder: {} as TaskModelOrder,
   assistantEnabled: true,
@@ -157,6 +196,7 @@ const settingsValue = (r: SettingsRow | null): AiSettingsValue =>
     ? {
         modelOrder: r.modelOrder,
         taskModelOrder: cleanTaskOrder(r.taskModelOrder),
+        modelRows: cleanModelRows(r.modelRows),
         assistantEnabled: r.assistantEnabled,
         freeTextEnabled: r.freeTextEnabled,
         documentEnabled: r.documentEnabled,
@@ -335,7 +375,7 @@ export class AiService {
       const order = orderFor(settings, 'INVOICE_READ');
       const first = this.resolveModel(undefined, order, 'INVOICE_READ');
       const reserved = (m: AiModel) => {
-        const est = estimateUnits(READ_CHARS, READ_OUTPUT);
+        const est = estimateUnits(READ_CHARS, this.readOutput(m, rowFor(settings, 'INVOICE_READ', m.key).effort));
         return completionCredits(est.input, est.output, m.creditMultiplier);
       };
       return {
@@ -343,7 +383,7 @@ export class AiService {
         reason: null,
         balance: bal.balance,
         // Seçim yapılmazsa ilk model okur; okuyamazsa sıradaki dener.
-        models: [first, ...this.orderedModels(order).filter((m) => m.key !== first.key)].map((m) => ({ key: m.key, label: m.label, providerLabel: m.providerLabel, recommended: m.recommended, credits: reserved(m) })),
+        models: [first, ...this.orderedModels(order).filter((m) => m.key !== first.key)].map((m) => ({ key: m.key, label: rowFor(settings, 'INVOICE_READ', m.key).name ?? m.label, providerLabel: m.providerLabel, recommended: m.recommended, credits: reserved(m) })),
       };
     });
   }
@@ -353,10 +393,14 @@ export class AiService {
    * kredi yeter mi; tamamlanınca krediyi düşer. Asistan dışındaki işler
    * bunu kullanır.
    */
+  private readOutput(model: AiModel, effort: Effort | undefined): number {
+    return effort && isOwnKeyProvider(model.provider) ? cap(model.provider, { model: model.key, maxOutputTokens: READ_OUTPUT, effort }) : READ_OUTPUT;
+  }
+
   async spendFor<T>(
     access: Access,
     feature: AiFeatureKey,
-    work: (model: AiModel, provider: AiProvider) => Promise<{ result: T; inputUnits: number; outputUnits: number }>,
+    work: (model: AiModel, provider: AiProvider, effort?: Effort) => Promise<{ result: T; inputUnits: number; outputUnits: number }>,
     o: { model?: string; unreadable?: (e: unknown) => boolean; chars?: number } = {},
   ): Promise<{ result: T; credits: number }> {
     if (!access.moduleEnabled('AI')) throw featureOff('Yapay zekâ asistanı modülü kapalı.');
@@ -367,15 +411,17 @@ export class AiService {
     if (feature === 'SHIFT_EXPLAIN' && !settings.shiftExplainEnabled) throw featureOff('Vardiya önerisi açıklaması yapay zekâ ayarlarında kapalı.');
     if (own) {
       // Kendi anahtarı: ücreti sağlayıcı alır, kredi düşmez; kullanım anahtarın satırına yazılır.
-      const out = await tryInOrder(own.spare ? [own, own.spare] : [own], (route) => this.ownKeys.run(access, route, () => work(route.client.models()[0]!, route.client)), o.unreadable);
+      const out = await tryInOrder(own.spare ? [own, own.spare] : [own], (route) => this.ownKeys.run(access, route, () => work(route.client.models()[0]!, route.client, feature === 'ASSISTANT' || feature === 'DOCUMENT' ? undefined : route.effort)), o.unreadable);
       return { result: out.result, credits: 0 };
     }
     const task: ModelTask = feature === 'DOCUMENT' ? 'ASSISTANT' : feature;
     const { model, hold, out } = await tryInOrder(this.modelsToTry(o.model, settings, task), async (model) => {
       // Belge okumada girdi uzunluğu bilinmez; çıktı sınırı kadar ve bir sayfalık girdi ayrılır.
-      const hold = await this.reserve(access, settings, feature, model, o.chars ?? READ_CHARS, READ_OUTPUT);
+      const row = feature === 'ASSISTANT' || feature === 'DOCUMENT' ? undefined : rowFor(settings, task, model.key).effort;
+      const effort = row && chosenEffort(model, false, row);
+      const hold = await this.reserve(access, settings, feature, model, o.chars ?? READ_CHARS, this.readOutput(model, effort));
       try {
-        return { model, hold, out: await work(model, this.provider) };
+        return { model, hold, out: await work(model, this.provider, effort) };
       } catch (e) {
         await this.release(access, hold.holdId);
         throw e;
@@ -420,7 +466,12 @@ export class AiService {
       const canManage = access.has('AI_MANAGE');
       const available = !!own || this.provider.available;
       const models = own
-        ? [{ key: own.model, label: own.model, provider: own.provider, providerLabel: `${own.label} · kendi anahtarınız`, speed: 2 as const, creditMultiplier: 0, recommended: true, description: 'Kendi anahtarınızla çalışır; yapay zekâ kredisi düşmez.', thinkingLevels: thinkingLevels(own.provider, own.model) }]
+        ? own.chatModels.map((key, i) => ({
+            key,
+            label: PROVIDER_INFO[own.provider].suggestions.find((s) => s.id === key)?.label ?? key,
+            provider: own.provider, providerLabel: `${own.label} · ${labelText('kendi anahtarınız')}`, speed: 2 as const, creditMultiplier: 0, recommended: i === 0,
+            description: 'Kendi anahtarınızla çalışır; yapay zekâ kredisi düşmez.', thinkingLevels: thinkingLevels(own.provider, key),
+          }))
         : this.orderedModels(settings.modelOrder);
       return {
         greeting: greetingFor(now),
@@ -438,7 +489,13 @@ export class AiService {
           invoiceRead: settings.invoiceReadEnabled && available,
           connections: settings.connectionsEnabled,
         },
-        models: models.map((m) => ({ ...m })),
+        /** `efforts`: sohbette seçilebilen derinlikler; `defaultEffort`: yöneticinin asistan için seçtiği. */
+        models: models.map((m) => {
+          const row = own ? own.effort : rowFor(settings, 'ASSISTANT', m.key).effort;
+          return { ...m, description: labelText(m.description), efforts: effortChoices(m.thinkingLevels, !!own), defaultEffort: row ? chosenEffort(m, !!own, row) : ('medium' as const) };
+        }),
+        /** "Otomatik" seçimde ilk denenecek model. */
+        autoModel: own ? own.assistantModel : this.provider.available ? this.resolveModel(undefined, orderFor(settings, 'ASSISTANT'), 'ASSISTANT').key : null,
         balance: bal,
         monthlyCredits: this.pricing.aiMonthlyCredits,
         me: { used: myUsage, limit: settings.perUserMonthlyLimit },
@@ -461,6 +518,22 @@ export class AiService {
     });
   }
 
+  /** Gönderilen sıraların satır bilgisi; ad kısa, derinlik modelde seçilebilir olmalı. */
+  private checkRows(raw: Record<string, unknown>, known: Set<string>): Record<string, unknown> {
+    const models = this.provider.models();
+    for (const [list, rows] of Object.entries(raw)) {
+      if (!(ROW_LISTS as readonly string[]).includes(list)) throw new BadRequestException('Bilinmeyen görev.');
+      if (!rows || typeof rows !== 'object' || Array.isArray(rows)) throw new BadRequestException('Model satırları geçersiz.');
+      for (const [key, v] of Object.entries(rows)) {
+        if (!known.has(key)) throw new BadRequestException(tmsg('Bilinmeyen model: {model}', { model: key.slice(0, 60) }));
+        const { name, effort } = (v ?? {}) as Record<string, unknown>;
+        if (name !== undefined && name !== null && (typeof name !== 'string' || name.length > ROW_NAME_MAX || /[\0\ud800-\udfff]/u.test(name))) throw new BadRequestException(tmsg('Satır adı en çok {n} karakter olabilir.', { n: ROW_NAME_MAX }));
+        if (effort !== undefined && effort !== null && !effortChoices(models.find((m) => m.key === key)!.thinkingLevels, false).includes(effort as Effort)) throw new BadRequestException('Bu derinlik seçilen modelde yok.');
+      }
+    }
+    return raw;
+  }
+
   async updateSettings(access: Access, dto: UpdateAiSettingsDto) {
     const known = new Set(this.provider.models().map((m) => m.key));
     const checkOrder = (order: string[]) => {
@@ -479,9 +552,11 @@ export class AiService {
         if (o.length) taskModelOrder[t] = o;
       }
     }
+    const modelRows = dto.modelRows && this.checkRows(dto.modelRows, known);
     await this.db.run(access, async (tx) => {
       const before = await loadAiSettings(tx, access.accountId);
       const data = {
+        ...(modelRows ? { modelRows: cleanModelRows({ ...before.modelRows, ...modelRows }) as Prisma.InputJsonObject } : {}),
         ...(dto.modelOrder !== undefined ? { modelOrder: dto.modelOrder } : {}),
         ...(taskModelOrder !== undefined ? { taskModelOrder: mergeTaskOrder(before.taskModelOrder, dto.taskModelOrder!, taskModelOrder) } : {}),
         ...(dto.assistantEnabled !== undefined ? { assistantEnabled: dto.assistantEnabled } : {}),
@@ -583,18 +658,29 @@ export class AiService {
     return c;
   }
 
-  async conversation(access: Access, id: string) {
+  /** `last` verilirse yalnız son iletiler gelir; pencere bir soruyla başlar ve öncesinin sayısı `older` ile bildirilir. */
+  async conversation(access: Access, id: string, last?: number) {
     return this.db.run(access, async (tx) => {
       const c = await this.ownConversation(tx, access, id);
       // Önce okundu sayılır, sonra iletiler okunur: araya giren yanıt okunmamış kalır.
       if (!currentRequestMeta().readOnly) await this.seen(tx, access, id);
-      const messages = await tx.aiMessage.findMany({ where: { conversationId: id }, orderBy: { createdAt: 'asc' } });
+      const { messages, older } = last ? await this.lastMessages(tx, id, last) : { messages: await tx.aiMessage.findMany({ where: { conversationId: id }, orderBy: { createdAt: 'asc' } }), older: undefined };
       const runs = await tx.aiRun.findMany({ where: { conversationId: id }, orderBy: { createdAt: 'asc' } });
       const visible = messages.map((m) => this.visibleMessage(access, m, runs));
       const latest = runs.at(-1);
       await prepareLanguage(tx);
-      return { id: c.id, title: c.title, model: c.model, topic: c.topic, archivedAt: c.archivedAt, creditsUsed: c.creditsUsed, effort: c.effort, lastMessageAt: c.lastMessageAt, messages: visible, run: latest && latest.status !== 'READY' ? runView(latest, runs) : null };
+      return { id: c.id, title: c.title, model: c.model, topic: c.topic, archivedAt: c.archivedAt, creditsUsed: c.creditsUsed, effort: c.effort, lastMessageAt: c.lastMessageAt, messages: visible, ...(older ? { older } : {}), run: latest && latest.status !== 'READY' ? runView(latest, runs) : null };
     });
+  }
+
+  private async lastMessages(tx: Tx, conversationId: string, last: number) {
+    const rows = (await tx.aiMessage.findMany({ where: { conversationId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: last })).reverse();
+    // Sorusu dışarıda kalan yanıt gösterilmez; önceki parçayla birlikte gelir.
+    const first = rows.length === last ? rows.findIndex((m) => m.role === 'USER') : 0;
+    const messages = first > 0 ? rows.slice(first) : rows;
+    const all = await tx.aiMessage.aggregate({ where: { conversationId }, _count: { _all: true }, _sum: { inputTokens: true, outputTokens: true } });
+    const sum = (key: 'inputTokens' | 'outputTokens') => messages.reduce((n, m) => n + (m[key] ?? 0), 0);
+    return { messages, older: { count: all._count._all - messages.length, inputTokens: (all._sum.inputTokens ?? 0) - sum('inputTokens'), outputTokens: (all._sum.outputTokens ?? 0) - sum('outputTokens') } };
   }
 
   private async unread(tx: Tx, access: Access): Promise<number> {
@@ -750,7 +836,7 @@ export class AiService {
 
     const answered = (reply: Reply): Answered => ({ ...reply, scope, toolKey, reads, durationMs: Math.round(performance.now() - began) });
     // Hazır soru sağlayıcı istemez; yalnız sağlayıcı gerektiren yolda kendi anahtarı aranır.
-    const own = toolKey && !attachment ? null : await this.ownKeys.route(access, 'ASSISTANT');
+    const own = toolKey && !attachment ? null : await this.ownKeys.route(access, 'ASSISTANT', dto.model);
     if (toolKey && !attachment) {
       // Kural tabanlı yanıt: sağlayıcı gerekmez, kredi harcamaz.
       await run?.reading(toolKey);
@@ -797,28 +883,28 @@ export class AiService {
     // u-ai: kaynaklar numaralanır; model dayandığı yeri [K1] biçiminde gösterir.
     const usable = context && !context.denied ? context : null;
     const numbered = numberSources([...(usable ? usable.sources : []), ...(attachment ? [{ label: `Eklenen belge: ${attachment.name}`, path: '' }] : [])]);
+    const system = (effort: Effort) => systemPrompt(currentLanguage()) + EFFORT[effort].hint + (numbered.list.length ? CITATION_HINT : '');
     const input = {
-      system: systemPrompt(currentLanguage()) + EFFORT[dto.effort ?? 'medium'].hint + (numbered.list.length ? CITATION_HINT : ''),
-      maxOutputTokens: EFFORT[dto.effort ?? 'medium'].maxOutputTokens,
-      effort: dto.effort ?? 'medium',
       messages: [...history.map((m) => ({ role: m.role === 'USER' ? ('user' as const) : ('assistant' as const), content: m.content })), { role: 'user' as const, content: dto.text }],
       document: attachment,
       context: usable || numbered.list.length ? { ...(usable ? { tool: usable.tool, text: usable.text, table: usable.table ?? null, data: basis ? null : usable.data ?? null, ...(basis ? { tarih: datedNote(basis.at) } : {}) } : {}), kaynaklar: numbered.list } : null,
     };
     // Platform yolunda kredi sağlayıcıya gitmeden ayrılır; hata ve zaman aşımında geri bırakılır.
     const feature: AiFeatureKey = attachment ? 'DOCUMENT' : 'ASSISTANT';
-    const chars = input.system.length + input.messages.reduce((a, m) => a + m.content.length, 0) + (attachment?.text.length ?? 0) + (input.context ? Math.min(60_000, JSON.stringify(input.context).length) : 0);
-    const { model, hold, out } = await tryInOrder(tries, async ({ route, model }) => {
-      const ask = { ...input, model: model.key };
+    const chars = system('high').length + input.messages.reduce((a, m) => a + m.content.length, 0) + (attachment?.text.length ?? 0) + (input.context ? Math.min(60_000, JSON.stringify(input.context).length) : 0);
+    const { model, hold, out, effort } = await tryInOrder(tries, async ({ route, model }) => {
+      // Seçilen derinlik modelde yoksa en yakını kullanılır; yanıtta kullanılan yazar.
+      const effort = chosenEffort(model, !!route, dto.effort ?? (route ? route.effort : rowFor(settings, 'ASSISTANT', model.key).effort) ?? 'medium');
+      const ask = { ...input, system: system(effort), maxOutputTokens: EFFORT[effort].maxOutputTokens, effort, model: model.key };
       if (route) {
         await run?.thinking(null);
-        return { model, hold: null, out: await this.ownKeys.run(access, route, () => route.client.complete(ask)) };
+        return { model, effort, hold: null, out: await this.ownKeys.run(access, route, () => route.client.complete(ask)) };
       }
       // Sağlayıcıya giden sınır düşünme payını da içerir; ayrılan kredi aynı sınırla hesaplanır.
-      const outputMax = isOwnKeyProvider(model.provider) ? cap(model.provider, ask) : input.maxOutputTokens;
+      const outputMax = isOwnKeyProvider(model.provider) ? cap(model.provider, ask) : ask.maxOutputTokens;
       const hold = await this.reserve(access, settings, feature, model, chars, outputMax, run);
       try {
-        return { model, hold, out: await this.provider.complete(ask) };
+        return { model, effort, hold, out: await this.provider.complete(ask) };
       } catch (e) {
         await this.release(access, hold.holdId);
         throw e;
@@ -839,7 +925,7 @@ export class AiService {
       credits,
       holdId: hold?.holdId,
       // Birim saymayan sağlayıcıda sıfır değil, bilinmiyor yazılır.
-      detail: { provider: own?.provider ?? model.provider, inputTokens: out.inputUnits || null, outputTokens: out.outputUnits || null, effort: input.effort },
+      detail: { provider: own?.provider ?? model.provider, inputTokens: out.inputUnits || null, outputTokens: out.outputUnits || null, effort },
     });
   }
 
@@ -939,7 +1025,7 @@ export class AiService {
   }
 
   /** Arka planda yanıtlanacak soruyu hemen konuşmaya yazar; konuşma yoksa açar. */
-  async writeQuestion(tx: Tx, access: Access, dto: AskDto, toolKey: string | null, file?: { name: string; type: string }) {
+  async writeQuestion(tx: Tx, access: Access, dto: AskDto, toolKey: string | null, file?: { name: string; type: string; count: number }) {
     const now = this.now();
     await this.purgeOld(tx, now);
     const conv = dto.conversationId
@@ -949,7 +1035,7 @@ export class AiService {
         });
     const at = dto.conversationId ? after(conv.lastMessageAt, now) : now;
     const question = await tx.aiMessage.create({
-      data: { accountId: access.accountId, conversationId: conv.id, role: 'USER', content: dto.text, data: { scope: conversationScope(access), ...(await this.editedFrom(tx, conv.id, dto)), ...(file ? { fileType: file.type } : {}) }, attachmentName: file?.name ?? dto.attachment?.name ?? null, createdAt: at },
+      data: { accountId: access.accountId, conversationId: conv.id, role: 'USER', content: dto.text, data: { scope: conversationScope(access), ...(await this.editedFrom(tx, conv.id, dto)), ...(file ? { fileType: file.type, ...(file.count > 1 ? { fileCount: file.count } : {}) } : {}) }, attachmentName: file?.name ?? dto.attachment?.name ?? null, createdAt: at },
     });
     await tx.aiConversation.update({
       where: { id: conv.id },
@@ -1151,9 +1237,10 @@ export class AiService {
   async shiftExplain(access: Access, dto: ShiftExplainDto) {
     if (!access.has('SHIFT_MANAGE')) throw new ForbiddenException('Vardiya yönetimi yetkiniz yok.');
     const preview = await this.suggest.preview(access, { branchId: dto.branchId, weekStart: dto.weekStart });
-    const { result, credits } = await this.spendFor(access, 'SHIFT_EXPLAIN', async (model, provider) => {
+    const { result, credits } = await this.spendFor(access, 'SHIFT_EXPLAIN', async (model, provider, effort) => {
       const out = await provider.complete({
         model: model.key,
+        ...(effort ? { effort } : {}),
         system: `${SYSTEM_PROMPT} Kural tabanlı bir vardiya önerisini yöneticiye 3-5 cümleyle açıkla; öneriyi değiştirme. Yanıtı ${LANGUAGE_NAME[currentLanguage()]} yaz.`,
         messages: [{ role: 'user', content: 'Bu haftanın vardiya önerisini açıklar mısın?' }],
         context: {
@@ -1210,6 +1297,8 @@ export function messageView(m: StoredMessage, tries: ReturnType<typeof triesOf> 
     attachmentName: m.attachmentName,
     /** Fotoğraf ya da PDF ile sorulan sorunun dosya türü; metin belgesinde ve eski kayıtlarda null. */
     fileType: (m.data as { fileType?: string } | null)?.fileType ?? null,
+    /** Bir soruya birden çok dosya eklendiyse sayısı. */
+    ...((m.data as { fileCount?: number } | null)?.fileCount ? { fileCount: (m.data as { fileCount: number }).fileCount } : {}),
     /** Yanıt uzunluk sınırında kesildi. */
     truncated: (m.data as { truncated?: boolean } | null)?.truncated ?? false,
     /** Yanıtın sorusu; eski kayıtlarda ve kişinin sorusunda null. */

@@ -27,7 +27,7 @@ const dict: Dictionary = {
   'Sesle yazma için internet bağlantısı gerekiyor. Bağlantıyı denetleyip yeniden deneyin.': 'El dictado necesita conexión a internet. Revise la conexión y vuelva a intentarlo.',
   'Tablo: CSV': 'Tabla: CSV',
   'Tablo: Excel': 'Tabla: Excel',
-  'Tarayıcınız bu dilde sesle yazmayı desteklemiyor.': 'Su navegador no admite el dictado en este idioma.',
+  'Tarayıcınız bu dilde sesle yazmayı desteklemiyor. Başka bir konuşma dili seçin ya da sorunuzu yazın.': 'Su navegador no admite el dictado en este idioma. Elija otro idioma de dictado o escriba su pregunta.',
   'Tarayıcınız sesle yazmaya izin vermiyor. Sorunuzu yazarak sorabilirsiniz.': 'Su navegador no permite el dictado. Puede escribir su pregunta.',
   'Yanda açık tut': 'Mantener abierto al lado',
   'Yandan ayır': 'Dejar de fijar al lado',

@@ -64,7 +64,7 @@ describe('kendi yapay zekâ anahtarı', () => {
     const list = await api(A).get('/ai/own-keys').expect(200);
     expect(list.body.providers.map((p: any) => p.provider)).toEqual(['claude', 'openai', 'xai', 'gemini']);
     expect(list.body.providers.every((p: any) => p.configured === false && p.statusLabel === 'Yapılandırılmadı')).toBe(true);
-    expect(list.body.providers[0].defaultModel).toBe('claude-opus-5-5');
+    expect(list.body.providers[0].defaultModel).toBe('claude-opus-5-6');
     expect(list.body.active).toBeNull();
   });
 

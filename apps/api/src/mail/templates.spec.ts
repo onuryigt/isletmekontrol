@@ -45,14 +45,15 @@ describe('e-posta şablonları', () => {
       name: 'Ayşe',
       timeZone: 'Europe/Istanbul',
       items: [
-        { title: 'Vardiya değişti', body: 'Cumartesi 09:00', link: '/vardiya', createdAt: new Date('2026-12-11T21:30:00Z') },
+        { title: 'Vardiya değişti', body: 'Cumartesi 09:00\nPazar 10:00', link: '/vardiya', createdAt: new Date('2026-12-11T21:30:00Z') },
         { title: 'Yeni görev', body: null, link: null, createdAt: new Date('2026-12-12T01:05:00Z') },
       ],
     });
     expect(m.subject).toBe('Sessiz saatlerde 2 bildirim geldi');
     expect(m.text).toContain('00:30 · Vardiya değişti');
     expect(m.text).toContain('04:05 · Yeni görev');
-    expect(m.html).toContain('Cumartesi 09:00');
+    expect(m.html).toContain('Cumartesi 09:00<br>Pazar 10:00');
+    expect(m.text).toContain('  Cumartesi 09:00\n  Pazar 10:00');
   });
 
   it('tek bildirimlik özetin konusu bildirimin başlığıdır', () => {

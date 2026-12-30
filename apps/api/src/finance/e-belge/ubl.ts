@@ -444,6 +444,9 @@ export interface InvoiceDraft {
   uncertainFields?: string[];
   /** Belgeyi okuyan model (yalnız yapay zekâ okuyucusunda). */
   readerModel?: string | null;
+  /** Okuyan sağlayıcı ve okumanın süresi; model karşılaştırması bunlardan ölçer. */
+  readerProvider?: string | null;
+  readerMs?: number | null;
 }
 
 const MAX_LINES = 200;

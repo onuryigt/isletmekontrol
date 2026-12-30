@@ -5,14 +5,18 @@ import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put
 
 import { Access } from '../../access/access';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
-import { PrintReviewDto, TerminalPrintDto, AdminRerouteDto, BridgeQueryDto, CreatePrinterDto, MoveRoutesDto, PrinterOrderDto, PrinterQueryDto, PrintJobQueryDto, UpdatePrinterDto } from './printers.dto';
+import { PrintReviewDto, TerminalPrintDto, AdminRerouteDto, BridgeQueryDto, BridgeScaleDto, CreatePrinterDto, MoveRoutesDto, PrinterOrderDto, PrinterQueryDto, PrintJobQueryDto, UpdatePrinterDto } from './printers.dto';
+import { PosBridgeScaleService } from './bridge-scale.service';
 import { PosPrintersService } from './printers.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
 @Controller('pos')
 export class PosPrintersController {
-  constructor(private readonly printers: PosPrintersService) {}
+  constructor(
+    private readonly printers: PosPrintersService,
+    private readonly scales: PosBridgeScaleService,
+  ) {}
 
   @Get('printer-terminals')
   @RequirePermission('POS_MANAGE')
@@ -129,5 +133,26 @@ export class PosPrintersController {
   @RequirePermission('POS_MANAGE')
   bridges(@CurrentAccess() access: Access, @Query() q: BridgeQueryDto) {
     return this.printers.bridges(access, q.branchId);
+  }
+
+  /** Köprüye bağlı terazi: `:id` köprü terminalidir. */
+  @Put('bridges/:id/scale')
+  @RequirePermission('POS_MANAGE')
+  saveScale(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: BridgeScaleDto) {
+    return this.scales.save(access, id, dto);
+  }
+
+  @Post('bridges/:id/scale/read')
+  @HttpCode(200)
+  @RequirePermission('POS_MANAGE')
+  readScale(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.scales.read(access, id);
+  }
+
+  @Post('bridges/:id/scale/scan')
+  @HttpCode(200)
+  @RequirePermission('POS_MANAGE')
+  scanScale(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.scales.scan(access, id);
   }
 }

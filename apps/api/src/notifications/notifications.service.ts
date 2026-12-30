@@ -59,6 +59,8 @@ export interface NewNotification {
   body?: string | null;
   entityType?: NotificationEntity;
   entityId?: string | null;
+  /** Metinde birden çok şubenin cirosu varsa hepsi: biri görülemez olunca metin gizlenir, bekleyen gönderim durur. */
+  scopeBranchIds?: string[];
   link?: string | null;
   /** Alıcı üyelikler. Tekrarlar ve `exclude` ayıklanır. */
   recipients: (string | null | undefined)[];
@@ -105,6 +107,7 @@ interface Payload {
   branchId: string | null;
   entityType: string | null;
   entityId: string | null;
+  scopeBranchIds?: string[];
   staleAt?: Date | null;
 }
 
@@ -112,6 +115,7 @@ interface OutboxRow {
   id: string;
   membershipId: string;
   branchId: string | null;
+  scopeBranchIds: string[];
   kind: string;
   title: string;
   body: string | null;
@@ -143,7 +147,7 @@ export interface NotificationListQuery {
 }
 
 const MAX_TITLE = 200;
-const MAX_BODY = 500;
+export const MAX_BODY = 500;
 
 /**
  * Uygulama içi bildirimler. `notify` her zaman çağıranın veritabanı
@@ -212,6 +216,7 @@ export class NotificationsService {
         link: n.link ?? null,
         entityType: n.entityType ?? null,
         entityId: n.entityId ?? null,
+        scopeBranchIds: n.scopeBranchIds ?? [],
       })),
     });
     this.signal(topic, recipients, { inbox: true });
@@ -224,6 +229,7 @@ export class NotificationsService {
         branchId: n.branchId ?? null,
         entityType: n.entityType ?? null,
         entityId: n.entityId ?? null,
+        scopeBranchIds: n.scopeBranchIds ?? [],
         staleAt: n.staleAt ?? null,
       };
       onCommit(() => this.deliver(accountId, recipients, payload));
@@ -306,15 +312,15 @@ export class NotificationsService {
   private async briefStillAllowed(
     accountId: string,
     person: { id: string; userId: string; notificationPref: NotificationPreference | null },
-    branchId: string | null, now: Date,
+    branchId: string | null, scope: readonly string[], now: Date,
   ) {
     const pref = person.notificationPref;
     if (!branchId || pref?.assistantBriefBranchId !== branchId || !wantsInApp(pref, BRIEF_KIND, now)) return false;
     try {
       const loaded = await this.accessService.load(person.userId, accountId);
       if (!loaded.ok || !['ACTIVE', 'TRIAL'].includes(loaded.accountStatus) || loaded.access.membershipId !== person.id) return false;
-      const branches = await this.db.run(loaded.access, tx => briefBranches(tx, loaded.access, branchId));
-      return branches.length === 1;
+      const branches = await this.db.run(loaded.access, tx => briefBranches(tx, loaded.access));
+      return [branchId, ...scope].every(id => branches.some(b => b.id === id));
     } catch {
       // Kuyruktaki diğer bildirimlerin gönderilmesini engelleme.
       this.logger.error('Asistan özeti alıcı yetkisi doğrulanamadı.');
@@ -340,11 +346,11 @@ export class NotificationsService {
     for (const p of people) {
       const channels = this.channelsFor(p.notificationPref, n.kind, p.pushDevices.length);
       if (!channels.length) continue;
-      if (n.kind === BRIEF_KIND && !(await this.briefStillAllowed(accountId, p, n.branchId, now))) continue;
+      if (n.kind === BRIEF_KIND && !(await this.briefStillAllowed(accountId, p, n.branchId, n.scopeBranchIds ?? [], now))) continue;
       const decision = quietDecision(now, [personalWindow(p.notificationPref), branchQuiet]);
       if (decision.quiet) {
         if (decision.mode === 'DIGEST' && !(n.staleAt && decision.releaseAt > n.staleAt)) {
-          held.push({ accountId, membershipId: p.id, branchId: n.branchId, kind: n.kind, title: n.title, body: n.body, link: n.link, releaseAt: decision.releaseAt, createdAt: now });
+          held.push({ accountId, membershipId: p.id, branchId: n.branchId, scopeBranchIds: n.scopeBranchIds ?? [], kind: n.kind, title: n.title, body: n.body, link: n.link, releaseAt: decision.releaseAt, createdAt: now });
         }
         continue;
       }
@@ -388,7 +394,7 @@ export class NotificationsService {
     const { rows, people, branchWindows } = await this.db.run({ accountId }, async (tx) => {
       const rows = await tx.$queryRaw<OutboxRow[]>(Prisma.sql`
         DELETE FROM "notification_outbox" WHERE "release_at" <= ${now.toISOString()}::timestamp
-        RETURNING "id", "membership_id" AS "membershipId", "branch_id" AS "branchId", "kind", "title", "body", "link", "created_at" AS "createdAt"`);
+        RETURNING "id", "membership_id" AS "membershipId", "branch_id" AS "branchId", "scope_branch_ids" AS "scopeBranchIds", "kind", "title", "body", "link", "created_at" AS "createdAt"`);
       const people = rows.length ? await this.people(tx, accountId, [...new Set(rows.map((r) => r.membershipId))]) : [];
       const branchWindows = new Map<string, QuietWindow | null>();
       for (const b of new Set(rows.map((r) => r.branchId).filter((x): x is string => !!x))) {
@@ -403,7 +409,7 @@ export class NotificationsService {
       const personal = personalWindow(p.notificationPref);
       const ready: DigestItem[] = [];
       for (const r of rows.filter((x) => x.membershipId === p.id).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
-        if (r.createdAt.getTime() < tooOld || (r.kind === BRIEF_KIND && !(await this.briefStillAllowed(accountId, p, r.branchId, now)))) {
+        if (r.createdAt.getTime() < tooOld || (r.kind === BRIEF_KIND && !(await this.briefStillAllowed(accountId, p, r.branchId, r.scopeBranchIds, now)))) {
           result.dropped++;
           continue;
         }
@@ -412,7 +418,7 @@ export class NotificationsService {
           if (decision.mode === 'SKIP') result.dropped++;
           else {
             result.held++;
-            again.push({ accountId, membershipId: p.id, branchId: r.branchId, kind: r.kind, title: r.title, body: r.body, link: r.link, releaseAt: decision.releaseAt, createdAt: r.createdAt });
+            again.push({ accountId, membershipId: p.id, branchId: r.branchId, scopeBranchIds: r.scopeBranchIds, kind: r.kind, title: r.title, body: r.body, link: r.link, releaseAt: decision.releaseAt, createdAt: r.createdAt });
           }
           continue;
         }
@@ -477,7 +483,7 @@ export class NotificationsService {
         const allowed = new Set((await briefBranches(tx, access)).map(b => b.id));
         let hiddenTitle: string | undefined;
         for (const row of rows) {
-          if (row.kind !== BRIEF_KIND || (row.entityId && allowed.has(row.entityId))) continue;
+          if (row.kind !== BRIEF_KIND || (row.entityId && [row.entityId, ...row.scopeBranchIds].every(id => allowed.has(id)))) continue;
           hiddenTitle ??= t(await recipientLanguage(tx, access), 'Asistan özeti');
           row.title = hiddenTitle;
           row.body = row.link = row.entityType = row.entityId = null;
@@ -698,7 +704,7 @@ export class NotificationsService {
         update: stored,
       });
       const devices = await tx.pushDevice.count({ where: { membershipId: access.membershipId } });
-      if ((brief && (brief.assistantBriefBranchId !== previous?.assistantBriefBranchId || brief.assistantBriefRisksOnly !== previous?.assistantBriefRisksOnly))
+      if ((brief && (brief.assistantBriefBranchId !== previous?.assistantBriefBranchId || [...brief.assistantBriefMoreBranchIds].sort().join() !== [...(previous?.assistantBriefMoreBranchIds ?? [])].sort().join() || brief.assistantBriefRisksOnly !== previous?.assistantBriefRisksOnly))
         || !inAppOn(row, BRIEF_KIND)) {
         await tx.notificationOutbox.deleteMany({ where: { membershipId: access.membershipId, kind: BRIEF_KIND } });
       }

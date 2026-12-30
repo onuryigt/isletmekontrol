@@ -9,7 +9,7 @@ import { type ReactNode, useEffect, useId, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { numberFormat, t as translate } from '../../i18n';
-import { type AiMessage, type AiModel, type AiRun, EFFORT_LABEL, fmtCredits, fmtSeconds, PROVIDER_LABEL } from '../../lib/ai';
+import { type AiConversation, type AiMessage, type AiModel, type AiRun, EFFORT_LABEL, fmtCredits, fmtSeconds, PROVIDER_LABEL } from '../../lib/ai';
 import { fmtDateTime } from '../../lib/format';
 import { isPanelSource } from './AnswerSources';
 
@@ -47,7 +47,7 @@ export function RunProgress({ run }: { run: AiRun }) {
 /** Dosyalı soruda dosya yeniden seçilip yeni tutar onaylanınca denenebilir. */
 const FILE_RETRY = /^AI_(ATTACHMENT_REQUIRED|PRICE_CHANGED)$/;
 
-export function RunFailed({ run, disabled, file, onRetry, onFresh }: { run: AiRun; disabled: boolean; /** Dosyayla sorulduysa dosyanın hâlâ elde olup olmadığı. */ file?: 'kept' | 'missing'; onRetry?(): void; onFresh(): void }) {
+export function RunFailed({ run, disabled, file, fileCount = 1, onRetry, onFresh }: { run: AiRun; disabled: boolean; /** Dosyayla sorulduysa dosyanın hâlâ elde olup olmadığı. */ file?: 'kept' | 'missing'; /** Soruya eklenen dosya sayısı. */ fileCount?: number; onRetry?(): void; onFresh(): void }) {
   const code = run.errorCode ?? '';
   const retry = NO_RETRY.test(code) && !(file && FILE_RETRY.test(code)) ? undefined : onRetry;
   const [detail, setDetail] = useState(false);
@@ -56,7 +56,7 @@ export function RunFailed({ run, disabled, file, onRetry, onFresh }: { run: AiRu
   return (
     <Alert severity="error" sx={{ '& .MuiAlert-message': { minWidth: 0, overflowWrap: 'anywhere' } }}>
       <Typography variant="body2">{run.error ?? translate('Yanıt hazırlanamadı.')}</Typography>
-      {retry && <Button color="inherit" startIcon={<ReplayIcon />} sx={{ minHeight: 44 }} disabled={disabled} onClick={() => retry()}>{file === 'missing' ? translate('Dosyayı seçip yeniden dene') : translate('Yeniden dene')}</Button>}
+      {retry && <Button color="inherit" startIcon={<ReplayIcon />} sx={{ minHeight: 44 }} disabled={disabled} onClick={() => retry()}>{file === 'missing' ? (fileCount > 1 ? translate('Aynı {n} dosyayı seçip yeniden dene', { n: fileCount }) : translate('Dosyayı seçip yeniden dene')) : translate('Yeniden dene')}</Button>}
       {tooLong && <Button color="inherit" sx={{ minHeight: 44 }} disabled={disabled} onClick={onFresh}>{translate('Yeni konuşma aç')}</Button>}
       <Button color="inherit" sx={{ minHeight: 44 }} aria-expanded={detail} aria-controls={detail ? detailId : undefined} onClick={() => setDetail(!detail)}>{translate('Teknik ayrıntı')}</Button>
       {/* Sağlayıcının ham iletisi burada da gösterilmez: anahtar ya da soru metni taşıyabilir. */}
@@ -117,10 +117,10 @@ export function TurnCost({ answer }: { answer: AiMessage }) {
 const LONG_CHAT = 20_000;
 
 /** Konuşmanın toplam birimi; uzadıysa yeni konuşma önerisi. */
-export function ChatUsage({ messages, disabled, onFresh }: { messages: AiMessage[]; disabled: boolean; onFresh(): void }) {
+export function ChatUsage({ messages, older, disabled, onFresh }: { messages: AiMessage[]; older?: AiConversation['older']; disabled: boolean; onFresh(): void }) {
   const answers = messages.filter((m) => m.role === 'ASSISTANT' && m.inputTokens != null);
   if (!answers.length) return null;
-  const sum = (key: 'inputTokens' | 'outputTokens') => answers.reduce((n, m) => n + (m[key] ?? 0), 0);
+  const sum = (key: 'inputTokens' | 'outputTokens') => answers.reduce((n, m) => n + (m[key] ?? 0), older?.[key] ?? 0);
   const [giren, cikan] = [sum('inputTokens'), sum('outputTokens')];
   const n = numberFormat();
   return (
