@@ -17,6 +17,7 @@ import { channelPrices } from './channels';
 import { channelImages, cleanChannels } from '../qr/channel-content';
 import type { AppSettings } from '../qr/app-settings.dto';
 import type { SalesCounter } from '../qr/sales-counter.dto';
+import type { Busy } from './busy';
 import type { KioskSettings } from '../qr/kiosk-settings.dto';
 import { COMMISSION_PLATFORMS, commissionOf, setCommission } from './commission';
 import { CARRIERS, BranchDto, MenuContentDto, MenuDto, PlatformDto, PREP_MINUTES, PriceDto, PROVIDERS, QrItemDto } from './delivery.dto';
@@ -34,6 +35,8 @@ export interface Settings {
   app?: AppSettings;
   /** Misafire gösterilen "bugün satılan" sayacı. */
   salesCounter?: SalesCounter;
+  /** Kasadan açılan geçici yoğunluk; süresi geçmişse yok sayılır. */
+  busy?: Busy;
 }
 export const defaults: Settings = {
   branch: { phone: true, assign: false, printOnAccept: true, requireMinutes: false, scheduledOrders: false, alertMinutes: 10, minimum: 0, retention: 365, couriers: [] },
@@ -117,7 +120,7 @@ function keepUnsent(row: QrItemDto, saved?: QrItemDto): QrItemDto {
 export function mergeMenu(old: MenuDto, dto: MenuDto): MenuDto {
   const saved = new Map(old.products.map((p) => [p.itemId, p]));
   const products = dto.products.map((p) => keepUnsent(p, saved.get(p.itemId)));
-  const next = { ...dto, products, suggestions: dto.suggestions ?? old.suggestions, priceSource: dto.priceSource === undefined ? old.priceSource : dto.priceSource };
+  const next = { ...dto, products, suggestions: dto.suggestions ?? old.suggestions, foreignPrices: dto.foreignPrices ?? old.foreignPrices, priceSource: dto.priceSource === undefined ? old.priceSource : dto.priceSource };
   if (next.priceSource == null) delete next.priceSource;
   return next;
 }

@@ -19,6 +19,18 @@ import { usePosShell } from './PosShell';
 import { useLanguage } from './terminalLanguage';
 import { useFocusRing } from './ui';
 
+/** `ConnSnapshot.reason` cümlelerinin İngilizcesi; öteki diller sözlükten gelir. */
+export const REASON_ENGLISH: Record<string, string> = {
+  'Sunucuya ulaşılıyor.': 'Server reachable.',
+  'Çevrimdışı deneme kipi: istekler yapay olarak kesiliyor.': 'Offline test mode: requests are blocked on purpose.',
+  'Cihazın ağ bağlantısı yok (Wi-Fi / kablo).': 'The device has no network connection (Wi-Fi / cable).',
+  'İnternet var, bulut sunucusuna ulaşılamıyor.': 'Internet works, but the cloud server is unreachable.',
+  'Ağ var ama sunucuya ulaşılamıyor (internet kesik olabilir).': 'Network is up but the server is unreachable (internet may be down).',
+  'Sunucuya ulaşılamadı; yeniden deneniyor.': 'Could not reach the server; retrying.',
+  'Sunucu yavaş yanıt veriyor.': 'The server is responding slowly.',
+  'Son 30 sn içinde bazı istekler başarısız oldu.': 'Some requests failed in the last 30 seconds.',
+  'Canlı bağlantı koptu; yeniden bağlanıyor, ekran yoklamayla güncelleniyor.': 'Live connection lost; reconnecting, the screen updates by polling.',
+};
 export const CONN_LABEL: Record<ConnState, string> = { online: 'Çevrimiçi', weak: 'Bağlantı zayıf', offline: 'Çevrimdışı' };
 
 export function ConnectionWarning({ message }: { message: string }) {
@@ -64,8 +76,8 @@ export function ConnectionIndicator() {
       <ButtonBase
         onClick={off.openPanel}
         aria-haspopup="dialog"
-        aria-label={en ? `Connection: ${label}, ${pending} queued, ${conflicts.length} conflicts, ${waiting} awaiting PIN` : `Bağlantı: ${parts.join(', ')}. Ayrıntılar için dokunun.`}
-        title={conn.reason}
+        aria-label={t('Bağlantı: {state}. Ayrıntılar için dokunun.', 'Connection: {state}. Tap for details.', { state: parts.join(', ') })}
+        title={t(conn.reason, REASON_ENGLISH[conn.reason] ?? conn.reason)}
         sx={{ minHeight: 44, px: 1.25, gap: 0.75, borderRadius: '10px', bgcolor: tone.bg, color: tone.fg, border: `1px solid ${tone.border}`, flexWrap: 'wrap', maxWidth: '100%', ...ring,
           '@media (max-width: 1099px)': { gap: 0.5, px: 0.5, '& .pos-count-text': { display: 'none' } } }}
       >
@@ -102,12 +114,15 @@ const HUB_LIGHT_LABEL = { green: 'bağlı', yellow: 'yavaş', red: 'ulaşılamı
 export function HubIndicator() {
   const off = useOfflineOptional();
   const ds = useDs();
+  const { t } = useLanguage();
   if (!off || off.hub.role === 'none') return null;
   const hub = off.hub;
   let text: string;
   let tone: { bg: string; fg: string; border: string };
   if (hub.role === 'hub') {
-    text = `Ana kasa (bu kasa): ${hub.devices} cihaz bağlı${hub.pending ? ` · ${hub.pending} işlem bekliyor` : ''}${hub.conflicts ? ` · ${hub.conflicts} aktarılamadı` : ''}`;
+    text = [t('Ana kasa (bu kasa): {n} cihaz bağlı', 'Main till (this till), devices connected: {n}', { n: hub.devices }),
+      hub.pending ? t('{n} işlem bekliyor', 'Operations waiting: {n}', { n: hub.pending }) : '',
+      hub.conflicts ? t('{n} aktarılamadı', 'Not transferred: {n}', { n: hub.conflicts }) : ''].filter(Boolean).join(' · ');
     tone = hub.conflicts ? { bg: ds.critSoft, fg: ds.crit, border: ds.critSoft } : { bg: 'transparent', fg: ds.ink2, border: ds.line2 };
     if (hub.printIssue) {
       // Ana kasada mutfak fişi, ödeme fişi veya çekmece bekliyor olabilir.
@@ -117,7 +132,7 @@ export function HubIndicator() {
   } else {
     const light = hub.light ?? 'red';
     const atHub = off.entries.filter((e) => e.relay?.relayState === 'relayed').length;
-    text = `Ana kasa: ${HUB_LIGHT_LABEL[light]}${atHub ? ` · ${atHub} işlem ana kasada` : ''}`;
+    text = `${t('Ana kasa', 'Main till')}: ${t(HUB_LIGHT_LABEL[light], { green: 'connected', yellow: 'slow', red: 'unreachable' }[light])}${atHub ? ` · ${t('{n} işlem ana kasada', 'Operations at main till: {n}', { n: atHub })}` : ''}`;
     tone = light === 'green' ? { bg: 'transparent', fg: ds.ink2, border: ds.line2 } : light === 'yellow' ? { bg: ds.warnSoft, fg: ds.warn, border: ds.warnSoft } : { bg: ds.critSoft, fg: ds.crit, border: ds.critSoft };
   }
   if (hub.shellCode) {

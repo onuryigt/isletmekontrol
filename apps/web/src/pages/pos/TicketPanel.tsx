@@ -1,7 +1,7 @@
 import LoyaltyIcon from '@mui/icons-material/Loyalty';
 /** Sağdaki adisyon paneli: kalemler, toplamlar, müşteri, ödeme ve adisyon düğmeleri. */
 import { PaidOpenWarning } from './PaidOpenWarning';
-import { useLanguage } from './terminalLanguage';
+import { terminalDuration, useLanguage } from './terminalLanguage';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -13,7 +13,7 @@ import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
 import { methodKeys, branchTime } from '../../lib/posD1a';
-import { durationText, minutesSince } from '../../lib/posFloor';
+import { minutesSince } from '../../lib/posFloor';
 import { repeatedPayment } from './payment/paymentModel';
 import type { SalePackage, SaleUnit, TicketChildLine } from '../../lib/pos';
 import { quantityText } from '../../lib/posCatalog';
@@ -222,8 +222,8 @@ export function TicketPanel({
     return (
       <Button key={m.id} variant="outlined" color="inherit"
         disabled={!hasLines || historyConflict || busy || locked || !!payBlocked || offlineClosed || (partlyPaid && remaining === 0)}
-        onClick={() => onPay(m)} aria-label={`${m.name} ile öde${fast ? ' (tek dokunuşla tam tutar)' : ''}`}
-        aria-description={offlineClosed ? `${m.name} kesintide kapalı: internet gerekli. Kesintide yalnız nakit alınır.` : undefined}
+        onClick={() => onPay(m)} aria-label={t('{method} ile öde', 'Pay with {method}', { method: m.name }) + (fast ? ` (${t('tek dokunuşla tam tutar', 'full amount in one tap')})` : '')}
+        aria-description={offlineClosed ? t('{method} kesintide kapalı: internet gerekli. Kesintide yalnız nakit alınır.', '{method} is unavailable offline. Only cash is accepted while offline.', { method: m.name }) : undefined}
         aria-keyshortcuts={key}
         sx={{ minHeight: 48, px: 1, borderColor: ds.line2, borderRadius: '8px', minWidth: 0, flex: 1, fontWeight: 700, fontSize: 15, ...ring,
           '& .MuiButton-endIcon': { mr: 0, ml: 0.75 },
@@ -248,7 +248,7 @@ export function TicketPanel({
   return (
     <Box
       component="aside"
-      aria-label="Adisyon"
+      aria-label={t('Adisyon', 'Ticket')}
       data-ticket-tools-open={toolsOpen}
       sx={{
         '&[data-ticket-tools-open="false"] [data-ticket-secondary]': { display: 'none' },
@@ -274,7 +274,7 @@ export function TicketPanel({
           {!orderType && (ticket?.number ? (
             <Typography variant="caption" color="text.secondary" component="p" sx={{ lineHeight: 1.3 }}>
               {t('Açılış', 'Opened')} {branchTime(ticket.openedAt, timeZone)} · {qtyText(ticket.itemCount)} {t('ürün', 'items')}
-              {ticket.lastOrderAt ? ` · son sipariş ${sinceText(minutesSince(ticket.lastOrderAt, Date.now()))}` : ''}
+              {ticket.lastOrderAt ? ` · ${sinceText(t, minutesSince(ticket.lastOrderAt, Date.now()))}` : ''}
               {ticket.customerLabel ? ` · ${ticket.customerLabel}` : ''}
             </Typography>
           ) : hasLines ? (
@@ -292,9 +292,9 @@ export function TicketPanel({
       {orderType && <Stack direction="row" useFlexGap alignItems="baseline" flexWrap="wrap" sx={{ columnGap: 1.5, pb: 0.75, '& > button': { justifyContent: 'flex-start', minWidth: 0 }, fontSize: 16, color: ds.ink2, lineHeight: 1.3 }}>
         {guestAction}
         {tableFooter && ticket?.waiterName && <span>{ticket.waiterName}</span>}
-        {tableFooter && ticket?.openedAt && <span>{durationText(minutesSince(ticket.openedAt, Date.now()))}</span>}
+        {tableFooter && ticket?.openedAt && <span>{terminalDuration(t, minutesSince(ticket.openedAt, Date.now()))}</span>}
         {tableFooter?.billRequested && <Box component="span" sx={{ color: ds.ink, fontWeight: 700 }}>{t('Hesap istedi', 'Bill requested')}</Box>}
-        <Button color="inherit" onClick={onCustomer} disabled={locked} aria-label={ticket?.customerLabel ? `Müşteri: ${ticket.customerLabel}` : t('Müşteri ekle', 'Add customer')}
+        <Button color="inherit" onClick={onCustomer} disabled={locked} aria-label={ticket?.customerLabel ? `${t('Müşteri', 'Customer')}: ${ticket.customerLabel}` : t('Müşteri ekle', 'Add customer')}
           sx={{ minHeight: 44, px: 0, color: ds.ink, fontSize: 'inherit', fontWeight: 600, textAlign: 'start', overflowWrap: 'anywhere' }}>
           {ticket?.customerLabel || t('Müşteri ekle', 'Add customer')}
         </Button>
@@ -315,12 +315,12 @@ export function TicketPanel({
           <span title={t('Sipariş tipi', 'Order type')}>{orderType}</span>
           <span>{qtyText(ticket?.itemCount ?? 0)} {t('ürün', 'items')}</span>
           {ticket?.openedAt && <span><span>{t('Açılış saati', 'Opened')}</span> {branchTime(ticket.openedAt, timeZone)}</span>}
-          {ticket?.lastOrderAt && <span>{t('Son sipariş', 'Last order')} · {sinceText(minutesSince(ticket.lastOrderAt, Date.now()))}</span>}
+          {ticket?.lastOrderAt && <span>{t('Son sipariş', 'Last order')} · {agoText(t, minutesSince(ticket.lastOrderAt, Date.now()))}</span>}
         </Stack>}
         <Stack direction="row" alignItems="center" gap={0.5} flexWrap="wrap">
           {!orderType && packageAction}
           {!orderType && (<Button size="small" onClick={onCustomer} disabled={locked} sx={{ minHeight: 44 }}
-            aria-label={ticket?.customerLabel ? `Müşteri: ${ticket.customerLabel}` : 'Müşteri ekle'}>
+            aria-label={ticket?.customerLabel ? `${t('Müşteri', 'Customer')}: ${ticket.customerLabel}` : t('Müşteri ekle', 'Add customer')}>
             {ticket?.customerLabel ?? t('Müşteri ekle', 'Add customer')}
           </Button>)}
           {onLoyalty && <IconButton aria-label={t('Sadakat kullan', 'Use loyalty')} aria-haspopup="dialog"
@@ -375,9 +375,9 @@ export function TicketPanel({
         )}
         {!!ticket?.removed?.length && <RemovedList currency={currency} removed={ticket.removed} />}
         {ticket?.ticketNote && (
-          <Box role="note" aria-label="Adisyon notu" sx={{ px: 'var(--pad)', py: 1.5, borderTop: `1px solid ${ds.line}`, color: ds.ink2, fontSize: 15, whiteSpace: 'pre-wrap' }}>
+          <Box role="note" aria-label={t('Adisyon notu', 'Ticket note')} sx={{ px: 'var(--pad)', py: 1.5, borderTop: `1px solid ${ds.line}`, color: ds.ink2, fontSize: 15, whiteSpace: 'pre-wrap' }}>
             <Box component="span" sx={{ fontWeight: 700, mr: 0.75 }}>
-              Not:
+              {t('Not', 'Note')}:
             </Box>
             {ticket.ticketNote}
           </Box>
@@ -397,7 +397,7 @@ export function TicketPanel({
             {estimate ? t('Tahmini toplam', 'Estimated total') : t('Toplam', 'Total')}
             {unverified ? null : breakdownOpen ? <ExpandLessIcon fontSize="small" aria-hidden /> : <ExpandMoreIcon fontSize="small" aria-hidden />}
           </ButtonBase>
-          <Typography aria-label="Toplam" aria-live="polite" sx={{ ...displayNumberSx, color: ds.ink, fontWeight: 700, fontSize: { xs: 24, md: 26 }, lineHeight: 1.1,
+          <Typography aria-label={t('Toplam', 'Total')} aria-live="polite" sx={{ ...displayNumberSx, color: ds.ink, fontWeight: 700, fontSize: { xs: 24, md: 26 }, lineHeight: 1.1,
             textAlign: 'end', overflowWrap: 'anywhere', minWidth: 0,
             ...(fmtMoney(total, currency).length > 10 && { fontSize: 'clamp(19px, 7cqw, 26px)' }) }}>
             {unverified && !estimate ? '—' : fmtMoney(total, currency)}
@@ -414,18 +414,18 @@ export function TicketPanel({
               <Typography component="dt" variant="body2">{t('Ara toplam (KDV hariç)', 'Subtotal before VAT')}</Typography>
               <Typography component="dd" variant="body2">{fmtMoney(total - tax, currency)}</Typography>
               <Typography component="dt" variant="body2">{t('KDV (dahil)', 'VAT')}</Typography>
-              <Typography component="dd" variant="body2" aria-label="KDV">{fmtMoney(tax, currency)}</Typography>
+              <Typography component="dd" variant="body2" aria-label={t('KDV', 'VAT')}>{fmtMoney(tax, currency)}</Typography>
             </Box>
           )}
         </Box>
         {partlyPaid && canPay && (
           <Box role="status" aria-live="polite" sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap', mb: 1, py: 0.75, borderTop: `1px solid ${ds.line}`, fontVariantNumeric: 'tabular-nums' }}>
-            <Typography variant="body2" aria-label="Ödenen">
-              Ödenen <b>{fmtMoney(paid, currency)}</b>
+            <Typography variant="body2" aria-label={t('Ödenen', 'Paid')}>
+              {t('Ödenen', 'Paid')} <b>{fmtMoney(paid, currency)}</b>
               {pending ? ` · bekleyen ${fmtMoney(pending, currency)}` : ''}
             </Typography>
-            <Typography variant="body2" aria-label="Kalan" sx={{ color: remaining ? ds.ink : ds.good, fontWeight: 700 }}>
-              Kalan {ticket?.localPriceIssue ? '—' : fmtMoney(remaining, currency)}
+            <Typography variant="body2" aria-label={t('Kalan', 'Remaining')} sx={{ color: remaining ? ds.ink : ds.good, fontWeight: 700 }}>
+              {t('Kalan', 'Remaining')} {ticket?.localPriceIssue ? '—' : fmtMoney(remaining, currency)}
             </Typography>
           </Box>
         )}
@@ -517,7 +517,7 @@ const TicketLines = memo(function TicketLines({
   const ring = useFocusRing();
   return (
 
-    <Box component="ul" ref={listRef} aria-label="Kalemler" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+    <Box component="ul" ref={listRef} aria-label={t('Kalemler', 'Items')} sx={{ listStyle: 'none', m: 0, p: 0 }}>
       {rows.map(({ line: l, heading }) => {
         const selected = l.id === selectedLineId;
         const editable = !!onEdit && !!isEditable?.(l) && !l.pending && !locked;
@@ -527,8 +527,8 @@ const TicketLines = memo(function TicketLines({
         const isKg = unit === 'KG';
         // M26: konaklama kalemi gece birimiyle (miktar tam sayı).
         const nights = unit === 'LODGING';
-        const qtyLabel = isKg ? quantityText(l.quantity, 'KG') : `${qtyText(l.quantity)} ${nights ? 'gece' : 'adet'}`;
-        const opsText = lineOpsText(l, currency);
+        const qtyLabel = isKg ? quantityText(l.quantity, 'KG') : `${qtyText(l.quantity)} ${nights ? t('gece', 'nights') : t('adet', 'pcs')}`;
+        const opsText = lineOpsText(t, l, currency);
         const listed = rows.some(r => r.depth > 0) || (l.children ?? []).some(c => c.kind === 'COMPONENT');
         const small = { display: 'block', fontSize: 15, color: ds.ink2 } as const;
         const off = !!l.pending || locked;
@@ -567,7 +567,7 @@ const TicketLines = memo(function TicketLines({
               }}
               disabled={off}
               aria-expanded={selected}
-              aria-label={`${l.name}, ${qtyLabel}, ${fmtMoney(shownTotal(l), currency)}${l.queued ? ', kuyrukta' : ''}${opsText ? `, ${opsText}` : ''}${summary ? `, ${summary}` : ''}${l.note ? `, not: ${l.note}` : ''}${selected ? ' (seçili)' : ''}${editable && selected ? ', düzenlemek için dokunun' : ''}`}
+              aria-label={`${l.name}, ${qtyLabel}, ${fmtMoney(shownTotal(l), currency)}${l.queued ? `, ${t('kuyrukta', 'queued')}` : ''}${opsText ? `, ${opsText}` : ''}${summary ? `, ${summary}` : ''}${l.note ? `, ${t('not', 'note')}: ${l.note}` : ''}${selected ? ` (${t('seçili', 'selected')})` : ''}${editable && selected ? `, ${t('düzenlemek için dokunun', 'tap to edit')}` : ''}`}
               sx={{ width: '100%', minHeight: 48, px: 'var(--pad)', py: 1.5, display: 'grid', gridTemplateColumns: 'minmax(26px, auto) minmax(0, 1fr) fit-content(42%)', columnGap: 1, alignItems: 'start',
                 fontSize: 18, lineHeight: 1.35, textAlign: 'start', fontVariantNumeric: 'tabular-nums', ...ring }}
             >
@@ -603,24 +603,24 @@ const TicketLines = memo(function TicketLines({
               // Dar adisyonda adet, not ve çıkar tek sırada kalsın.
               '@container receipt (max-width: 330px)': { columnGap: 0.75, '& > button': { px: 0.5, fontSize: 16 }, '& > button[data-step]': { flexBasis: 48 }, '& > span': { minWidth: 20 } } }}>
               {isKg ? (
-                <Button color="inherit" disabled={!onEditQuantity} onClick={() => onEditQuantity?.(l)} aria-label={`${l.name} miktarını düzenle (${qtyLabel})`}>
+                <Button color="inherit" disabled={!onEditQuantity} onClick={() => onEditQuantity?.(l)} aria-label={t('{name} miktarını düzenle ({qty})', 'Edit quantity of {name} ({qty})', { name: l.name, qty: qtyLabel })}>
                   {qtyLabel}
                 </Button>
               ) : (
                 <>
-                  <Button color="inherit" data-step aria-label={`${l.name} ${nights ? 'gece sayısını' : 'adedini'} azalt`} onClick={() => onQuantity(l, -1)}>−</Button>
+                  <Button color="inherit" data-step aria-label={nights ? t('{name} gece sayısını azalt', 'Decrease nights: {name}', { name: l.name }) : t('{name} adedini azalt', 'Decrease quantity: {name}', { name: l.name })} onClick={() => onQuantity(l, -1)}>−</Button>
                   <Box component="span" aria-hidden sx={{ minWidth: 28, textAlign: 'center', fontSize: 20, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
                     {nights ? qtyLabel : qtyText(l.quantity)}
                   </Box>
-                  <Button color="inherit" data-step aria-label={`${l.name} ${nights ? 'gece sayısını' : 'adedini'} artır`} onClick={() => onQuantity(l, 1)}>+</Button>
+                  <Button color="inherit" data-step aria-label={nights ? t('{name} gece sayısını artır', 'Increase nights: {name}', { name: l.name }) : t('{name} adedini artır', 'Increase quantity: {name}', { name: l.name })} onClick={() => onQuantity(l, 1)}>+</Button>
                 </>
               )}
-              {onNote && <Button color="inherit" aria-label={`${l.name} notu`} onClick={() => onNote(l)}>{t('Not', 'Note')}</Button>}
-              <Button color="inherit" aria-label={sentLine ? `${l.name} kalemini iptal et` : `${l.name} kalemini sil`} onClick={() => onRemove(l)}>{t('Çıkar', 'Remove')}</Button>
+              {onNote && <Button color="inherit" aria-label={t('{name} notu', 'Note: {name}', { name: l.name })} onClick={() => onNote(l)}>{t('Not', 'Note')}</Button>}
+              <Button color="inherit" aria-label={sentLine ? t('{name} kalemini iptal et', 'Void item: {name}', { name: l.name }) : t('{name} kalemini sil', 'Remove item: {name}', { name: l.name })} onClick={() => onRemove(l)}>{t('Çıkar', 'Remove')}</Button>
               {onLineActions && (
-                <Button color="inherit" aria-label={`${l.name} işlemleri`} aria-haspopup="dialog" aria-keyshortcuts="F4" title="F4" onClick={() => onLineActions(l)}>{t('İşlemler', 'Actions')}</Button>
+                <Button color="inherit" aria-label={t('{name} işlemleri', 'Item actions: {name}', { name: l.name })} aria-haspopup="dialog" aria-keyshortcuts="F4" title="F4" onClick={() => onLineActions(l)}>{t('İşlemler', 'Actions')}</Button>
               )}
-              {editable && <Button color="inherit" aria-label={`${l.name} seçimlerini düzenle`} onClick={() => onEdit!(l)}>{t('Seçenekler', 'Options')}</Button>}
+              {editable && <Button color="inherit" aria-label={t('{name} seçimlerini düzenle', 'Edit options: {name}', { name: l.name })} onClick={() => onEdit!(l)}>{t('Seçenekler', 'Options')}</Button>}
               {onVoid && !isKg && Number.isInteger(l.quantity) && l.quantity > 1 &&
                 <Button color="inherit" aria-expanded={units === l.id} onClick={() => setUnits(units === l.id ? undefined : l.id)}>{t('Tek tek', 'Units')}</Button>}
             </Stack>}
@@ -677,7 +677,12 @@ export function childRows(children: readonly TicketChildLine[], depth = 0): Chil
 }
 
 /** "az önce" ya da "12 dk önce". */
-const sinceText = (min: number | null) => (min === null ? '' : min < 1 ? 'az önce' : `${durationText(min)} önce`);
+const agoText = (t: ReturnType<typeof useLanguage>['t'], min: number | null) => (min === null ? '' : min < 1
+  ? t('az önce', 'just now')
+  : t('{time} önce', '{time} ago', { time: terminalDuration(t, min) }));
+const sinceText = (t: ReturnType<typeof useLanguage>['t'], min: number | null) => (min === null ? '' : min < 1
+  ? t('son sipariş az önce', 'last order just now')
+  : t('son sipariş {time} önce', 'last order {time} ago', { time: terminalDuration(t, min) }));
 
 /** POS-4: ikram, indirim ya da servis ücreti var (toplam dökümü gösterilir). */
 const hasAdjustments = (t: TicketView) => t.subtotal !== undefined && !!((t.treatTotal ?? 0) || (t.discountTotal ?? 0) || (t.serviceChargeTotal ?? 0) || (t.promoTotal ?? 0) || t.promotions?.length);

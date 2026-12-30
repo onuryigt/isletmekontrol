@@ -8,7 +8,7 @@ Uçlar `POS_MANAGE` ister: başka hesabın şubesi `404`, yetkisiz şube `403`.
 
 ## Ne taslağa girer
 
-Misafirin gördüğü içerik: `products` (gizleme, sıra, etiket metni, açıklama, saatler, kanala özel ad ve görsel dahil), `color`, `theme`, `logo`, `cover`, `slides`, `wifi`, `wifiQr`, `social`, `instagram`, `facebook`, `website`, `reviews`, `showRequestPrice`, `suggestions`, `priceSource`.
+Misafirin gördüğü içerik: `products` (gizleme, sıra, etiket metni, açıklama, saatler, kanala özel ad ve görsel dahil), `color`, `theme`, `logo`, `cover`, `slides`, `wifi`, `wifiQr`, `social`, `instagram`, `facebook`, `website`, `reviews`, `showRequestPrice`, `suggestions`, `foreignPrices`, `priceSource`.
 
 İşletim anahtarları taslağa girmez ve gönderilirse `400` döner: `published`, `orders`, `calls`, `gps`, `direct`, `kiosk`, `requireName`, `validateProductRequest`, `start`, `end`. Bunlar bugünkü uçtan hemen geçer; o uca `live` içeriğini gönderin, taslağı değil.
 

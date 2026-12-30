@@ -366,7 +366,22 @@ export type PayStep =
   | { type: 'PRINT' }
   | { type: 'DRAWER' }
   | { type: 'GO'; to: 'TABLES' | 'QUICK' | 'PIN' };
-export interface PayButton { name: string; steps: PayStep[] }
+export interface PayButton {
+  name: string;
+  steps: PayStep[];
+  /** #RRGGBB; yoksa ekranın kendi rengi. */
+  color?: string;
+  wide?: true;
+  /** Yalnız bu kasalarda ve bu rollerde görünür; yoksa hepsinde. Görünürlüktür, yetki vermez ve kaldırmaz. */
+  terminalIds?: string[];
+  roleIds?: string[];
+}
+/** Kasaya giden düğmeler: başka kasaya ayrılan düğme gönderilmez. */
+export const payButtonsAt = (buttons: PayButton[], terminalId: string): PayButton[] =>
+  buttons.flatMap(({ terminalIds, ...b }) => (!terminalIds || terminalIds.includes(terminalId) ? [b] : []));
+/** Kişinin rolüne gösterilmeyen düğmelerin adları (ad işletmede tektir). */
+export const closedPayButtons = (buttons: PayButton[], access: { isOwner: boolean; roleId: string }): string[] =>
+  access.isOwner ? [] : buttons.filter((b) => b.roleIds && !b.roleIds.includes(access.roleId)).map((b) => b.name);
 
 const oneLine = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
 /** 0–12 düğme; her birinde tam bir ödeme ve her adımdan en çok bir tane. Bilinmeyen alan düşer. */
@@ -383,7 +398,19 @@ export function normalizePayButtons(raw: unknown): PayButton[] {
     if (s?.type === 'GO' && (s.to === 'TABLES' || s.to === 'QUICK' || s.to === 'PIN')) return { type: 'GO', to: s.to };
     throw invalid();
   };
-  const buttons = raw.map((b: { name?: unknown; steps?: unknown } | null) => {
+  const ids = (v: unknown) => {
+    if (v == null) return [];
+    if (!Array.isArray(v) || v.length > 50) throw invalid();
+    return [...new Set(v.map(id))];
+  };
+  const look = (b: Record<string, unknown>) => {
+    if (b.color != null && (typeof b.color !== 'string' || !HEX.test(b.color))) throw new SettingsError(tmsg('Renk #RRGGBB biçiminde olmalı.'));
+    if (b.wide != null && typeof b.wide !== 'boolean') throw invalid();
+    const terminalIds = ids(b.terminalIds), roleIds = ids(b.roleIds);
+    return { ...(b.color ? { color: (b.color as string).toUpperCase() } : {}), ...(b.wide ? { wide: true as const } : {}),
+      ...(terminalIds.length ? { terminalIds } : {}), ...(roleIds.length ? { roleIds } : {}) };
+  };
+  const buttons = raw.map((b: Record<string, unknown> | null) => {
     const name = oneLine(b?.name);
     if (!name || name.length > 30) throw new SettingsError(tmsg('Ödeme düğmesinin adı 1 ile 30 karakter arasında olmalı.'));
     if (!Array.isArray(b?.steps)) throw invalid();
@@ -391,7 +418,7 @@ export function normalizePayButtons(raw: unknown): PayButton[] {
     const before = ['DISCOUNT', 'SERVICE_CHARGE', 'CONFIRM'];
     if (pay < 0 || new Set(types).size !== types.length || types.some((t, i) => t !== 'PAY' && before.includes(t) !== i < pay)) throw invalid();
     if (types.includes('GO') && types.at(-1) !== 'GO') throw invalid();
-    return { name, steps };
+    return { name, steps, ...look(b) };
   });
   if (new Set(buttons.map((b) => b.name.toLocaleLowerCase('tr'))).size !== buttons.length) throw new SettingsError(tmsg('Aynı ödeme düğmesi adı iki kez yazılmış.'));
   return buttons;

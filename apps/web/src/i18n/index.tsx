@@ -224,7 +224,7 @@ const PanelTree = createContext(false);
 /** Bileşen panel (`LanguageDirection`) içinde mi çiziliyor? Satış terminaliyle ortak bileşenler dili buna göre seçer. */
 export const useInPanel = () => useContext(PanelTree);
 
-const rtlCache = createCache({ key: 'ikrtl', stylisPlugins: [rtlPlugin as never] });
+export const rtlCache = createCache({ key: 'ikrtl', stylisPlugins: [rtlPlugin as never] });
 
 /**
  * MUI bileşenlerinin kendi metinleri (tablo sayfalama "Sayfa başına satır",

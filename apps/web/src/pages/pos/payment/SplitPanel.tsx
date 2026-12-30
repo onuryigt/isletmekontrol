@@ -4,6 +4,7 @@
  * seçilemez; "Tümünü seç" yalnız ödenmemişleri seçer. Kişiye göre bölmede
  * kalemler kişilere dokunarak atanır ve sunucuya SET_SPLIT (ITEMS) gider.
  */
+import { personLabel, useLanguage } from '../terminalLanguage';
 import CheckBoxIcon from '@mui/icons-material/CheckBox';
 import CheckBoxOutlineBlankIcon from '@mui/icons-material/CheckBoxOutlineBlank';
 import { Box, Button, ButtonBase, Chip, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
@@ -50,6 +51,7 @@ export function SplitPanel({
   disabled?: boolean;
 }) {
   const ds = useDs();
+  const { t } = useLanguage();
   const ring = useFocusRing();
   const [tab, setTab] = useState<'lines' | 'people'>(split?.mode === 'ITEMS' ? 'people' : 'lines');
   // Yalnız kalem listesini kaydır, ödeme penceresinin konumunu değiştirme.
@@ -72,29 +74,29 @@ export function SplitPanel({
           '&.Mui-selected': { color: ds.ink, bgcolor: ds.surface, boxShadow: `0 0 0 1px ${ds.line}` },
         },
       }}>
-        <ToggleButtonGroup size="small" exclusive value={tab} onChange={(_, v) => { if (v) setTab(v); }} aria-label="Kalem paneli">
+        <ToggleButtonGroup size="small" exclusive value={tab} onChange={(_, v) => { if (v) setTab(v); }} aria-label={t('Kalem paneli', 'Item panel')}>
           <ToggleButton value="lines" sx={{ minHeight: 44, px: 2 }}>
-            Kalemler
+            {t('Kalemler', 'Items')}
           </ToggleButton>
           <ToggleButton disabled={splitDisabled} value="people" sx={{ minHeight: 44, px: 2 }}>
-            Kişilere böl
+            {t('Kişilere böl', 'Split by person')}
           </ToggleButton>
         </ToggleButtonGroup>
         <Box sx={{ flex: 1 }} />
         {tab === 'lines' && (
           selection.size ? (
             <Button onClick={onClear} disabled={disabled} sx={{ minHeight: 44 }}>
-              Seçimi kaldır
+              {t('Seçimi kaldır', 'Clear selection')}
             </Button>
           ) : (
             <Button onClick={onSelectAll} disabled={disabled || !unpaidCount} sx={{ minHeight: 44 }}>
-              Tümünü seç
+              {t('Tümünü seç', 'Select all')}
             </Button>
           )
         )}
       </Stack>
       {tab === 'lines' ? (
-        <Box component="ul" aria-label="Ödenecek kalemler" sx={{ listStyle: 'none', m: 0, p: 0, overflow: 'auto', minHeight: 0 }}>
+        <Box component="ul" aria-label={t('Ödenecek kalemler', 'Items to pay')} sx={{ listStyle: 'none', m: 0, p: 0, overflow: 'auto', minHeight: 0 }}>
           {lines.map((l) => {
             const u = lineUnpaid(l);
             const photo = l.menuItemId && lineImage?.(l.menuItemId);
@@ -109,7 +111,7 @@ export function SplitPanel({
                   disabled={disabled || u.paid}
                   role="checkbox"
                   aria-checked={on}
-                  aria-label={`${l.name}, ${u.paid ? 'ödendi' : `${qtyText(u.quantity)} adet ödenmedi, ${fmtMoney(u.net, currency)}`}`}
+                  aria-label={`${l.name}, ${u.paid ? t('ödendi', 'paid') : `${t('{n} adet ödenmedi', '{n} unpaid', { n: qtyText(u.quantity) })}, ${fmtMoney(u.net, currency)}`}`}
                   sx={{
                     width: '100%', minHeight: 72, px: 0.5, py: { xs: 1, lg: 1.75 },
                     justifyContent: 'flex-start', textAlign: 'left', gap: { xs: 1, lg: 1.5 },
@@ -131,12 +133,12 @@ export function SplitPanel({
                     </Typography>
                     {paidQ > 0 && !u.paid && (
                       <Typography variant="body2" sx={{ color: ds.ink3 }}>
-                        {qtyText(paidQ)} adet ödendi · {qtyText(u.quantity)} kaldı
+                        {t('{paid} adet ödendi · {left} kaldı', '{paid} paid · {left} left', { paid: qtyText(paidQ), left: qtyText(u.quantity) })}
                       </Typography>
                     )}
                   </Box>
                   {u.paid ? (
-                    <Chip size="small" label="Ödendi" sx={{ bgcolor: ds.goodSoft, color: ds.good, fontWeight: 700 }} />
+                    <Chip size="small" label={t('Ödendi', 'Paid')} sx={{ bgcolor: ds.goodSoft, color: ds.good, fontWeight: 700 }} />
                   ) : (
                     <Typography sx={{ fontSize: { xs: 15, lg: 17 }, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(on ? lineSelectionAmount(u, q) : u.net, currency)}</Typography>
                   )}
@@ -160,9 +162,9 @@ export function SplitPanel({
                 {on && whole && (
                   <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 1.5, pb: 1 }}>
                     <Typography variant="body2" color="text.secondary">
-                      Ödenecek adet
+                      {t('Ödenecek adet', 'Quantity to pay')}
                     </Typography>
-                    <QtyStepper value={q} min={1} max={u.quantity} onChange={(n) => onQty(l, n)} label={`${l.name} ödenecek adet`} size={44} />
+                    <QtyStepper value={q} min={1} max={u.quantity} onChange={(n) => onQty(l, n)} label={t('{name} ödenecek adet', '{name}: quantity to pay', { name: l.name })} size={44} />
                   </Stack>
                 )}
               </Box>
@@ -192,6 +194,7 @@ function PeoplePanel({
   disabled?: boolean;
 }) {
   const ds = useDs();
+  const { t } = useLanguage();
   const unpaid = useMemo(() => lines.map(line => ({ line, open: lineUnpaid(line) }))
     .filter(({ open }) => !open.paid && open.net > 0), [lines]);
   const [people, setPeople] = useState(2);
@@ -208,20 +211,20 @@ function PeoplePanel({
       <Box sx={{ p: 1.5, overflow: 'auto' }}>
         {rounded && (
           <Typography variant="body2" sx={{ mb: 1 }}>
-            Her pay şimdi ödenirse alınacak tutarı gösterir. Kuruş farkı ödeme sırasına göre değişebilir.
+            {t('Her pay şimdi ödenirse alınacak tutarı gösterir. Kuruş farkı ödeme sırasına göre değişebilir.', 'Each share shows the amount due if paid now. Cent differences depend on the payment order.')}
           </Typography>
         )}
-        <Box component="ul" aria-label="Kişiler" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1 }}>
+        <Box component="ul" aria-label={t('Kişiler', 'People')} sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1 }}>
           {split.groups.map((g, i) => (
             <Box component="li" key={i} sx={{ p: 1.5, border: `1px solid ${ds.line}`, borderRadius: '12px', opacity: g.paid ? 0.6 : 1 }}>
               <Stack direction="row" alignItems="center" spacing={1}>
-                <Typography sx={{ fontWeight: 700, flex: 1 }}>{g.label}</Typography>
+                <Typography sx={{ fontWeight: 700, flex: 1 }}>{personLabel(t, g.label)}</Typography>
                 <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(g.amount, currency)}</Typography>
                 {g.paid ? (
-                  <Chip size="small" label="Ödendi" sx={{ bgcolor: ds.goodSoft, color: ds.good, fontWeight: 700 }} />
+                  <Chip size="small" label={t('Ödendi', 'Paid')} sx={{ bgcolor: ds.goodSoft, color: ds.good, fontWeight: 700 }} />
                 ) : (
-                  <Button variant="contained" onClick={() => onPayGroup(g.lines, g.label)} disabled={disabled || g.amount <= 0} sx={{ minHeight: 44 }} aria-label={`${g.label} payını seç`}>
-                    Seç
+                  <Button variant="contained" onClick={() => onPayGroup(g.lines, g.label)} disabled={disabled || g.amount <= 0} sx={{ minHeight: 44 }} aria-label={t('{name} payını seç', '{name}: select share', { name: personLabel(t, g.label) })}>
+                    {t('Seç', 'Select')}
                   </Button>
                 )}
               </Stack>
@@ -232,14 +235,14 @@ function PeoplePanel({
           ))}
         </Box>
         <Button onClick={() => onSave(null)} disabled={disabled} sx={{ mt: 1, minHeight: 44 }}>
-          Bölmeyi kaldır
+          {t('Bölmeyi kaldır', 'Remove split')}
         </Button>
       </Box>
     );
   }
 
   const groups = Array.from({ length: people }, (_, i) => ({
-    label: `Kişi ${i + 1}`,
+    label: `Kişi ${i + 1}`, // Kayda geçer; ekranda `personLabel` ile terminalin dilinde.
     amount: 0,
     lines: [] as { lineId: string; quantity: number }[],
   }));
@@ -271,22 +274,22 @@ function PeoplePanel({
   return (
     <Box sx={{ p: 1.5, overflow: 'auto' }}>
       <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
-        <Typography sx={{ flex: 1 }}>Kişi sayısı</Typography>
+        <Typography sx={{ flex: 1 }}>{t('Kişi sayısı', 'Guests')}</Typography>
         <QtyStepper value={people} min={disabled ? people : 2} max={disabled ? people : 20} onChange={n => {
           setPeople(n);
           setAssign(prev => new Map([...prev].map(([id, quantities]) => [id, quantities.slice(0, n)])));
-        }} label="Kişi sayısı" size={44} />
+        }} label={t('Kişi sayısı', 'Guests')} size={44} />
       </Stack>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        {assigned}/{unpaid.length} kalem dağıtıldı.
+        {t('{n} kalem dağıtıldı.', 'Items assigned: {n}', { n: `${assigned}/${unpaid.length}` })}
       </Typography>
-      <Box component="ul" aria-label="Kalemleri kişilere ata" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+      <Box component="ul" aria-label={t('Kalemleri kişilere ata', 'Assign items to people')} sx={{ listStyle: 'none', m: 0, p: 0 }}>
         {rows.map(({ line: l, open, canDivide, quantities, left, editing }) => (
           <Box component="li" key={l.id} sx={{ py: 1, borderBottom: `1px solid ${ds.line}` }}>
             <Typography sx={{ fontWeight: 600 }}>
               {qtyText(open.quantity)} × {l.name} · {fmtMoney(open.net, currency)}
             </Typography>
-            <Stack direction="row" useFlexGap spacing={0.75} sx={{ mt: 0.5, flexWrap: 'wrap' }} role="radiogroup" aria-label={`${l.name} kime`}>
+            <Stack direction="row" useFlexGap spacing={0.75} sx={{ mt: 0.5, flexWrap: 'wrap' }} role="radiogroup" aria-label={t('{name} kime', '{name}: assign to', { name: l.name })}>
               {Array.from({ length: people }, (_, i) => {
                 const on = quantities[i] === open.quantity;
                 return (
@@ -294,7 +297,7 @@ function PeoplePanel({
                     key={i}
                     role="radio"
                     aria-checked={on}
-                    label={`Kişi ${i + 1}`}
+                    label={t('Kişi {n}', 'Person {n}', { n: i + 1 })}
                     disabled={disabled}
                     onClick={() => distribute(l.id, groups.map((_, j) => j === i ? open.quantity : 0))}
                     color={on ? 'primary' : 'default'}
@@ -307,23 +310,23 @@ function PeoplePanel({
             {canDivide && !editing && (
               <Button
                 disabled={disabled}
-                aria-label={`${l.name} adetlerini paylaştır`}
+                aria-label={t('{name} adetlerini paylaştır', '{name}: divide quantity', { name: l.name })}
                 sx={{ minHeight: 44 }}
                 onClick={() => distribute(l.id, groups.map((_, i) =>
                   Math.floor(open.quantity / people) + Number(i < open.quantity % people)))}
               >
-                Adetleri paylaştır
+                {t('Adetleri paylaştır', 'Divide quantity')}
               </Button>
             )}
             {editing && (
               <Box sx={{ mt: 1 }}>
                 <Typography variant="body2" aria-live="polite">
-                  {left ? `${left} adet daha dağıtın.` : 'Adetleri değiştirmek için önce bir kişiden azaltın.'}
+                  {left ? t('{n} adet daha dağıtın.', 'Assign {n} more.', { n: left }) : t('Adetleri değiştirmek için önce bir kişiden azaltın.', 'To change quantities, reduce one person first.')}
                 </Typography>
                 {groups.map(({ label }, i) => (
                   <Stack key={label} direction="row" alignItems="center" justifyContent="space-between" sx={{ mt: 0.5 }}>
-                    <Typography>{label}</Typography>
-                    <QtyStepper size={44} label={`${l.name} ${label} adet`} value={quantities[i]}
+                    <Typography>{personLabel(t, label)}</Typography>
+                    <QtyStepper size={44} label={`${l.name} ${personLabel(t, label)} ${t('adet', 'quantity')}`} value={quantities[i]}
                       min={disabled ? quantities[i] : 0} max={quantities[i] + (disabled ? 0 : left)}
                       onChange={n => distribute(l.id, quantities.map((q, j) => i === j ? n : q))} />
                   </Stack>
@@ -340,8 +343,8 @@ function PeoplePanel({
           </Typography>
         ))}
       </Stack>
-      {rounding && <Typography variant="body2">Kuruş farkı ödeme sırasına göre değişebilir.</Typography>}
-      {allAssigned && !valid && <Typography role="status" variant="body2">Her kişiye en az bir kuruşluk ürün atayın.</Typography>}
+      {rounding && <Typography variant="body2">{t('Kuruş farkı ödeme sırasına göre değişebilir.', 'Cent differences depend on the payment order.')}</Typography>}
+      {allAssigned && !valid && <Typography role="status" variant="body2">{t('Her kişiye en az bir kuruşluk ürün atayın.', 'Assign at least one cent of items to each person.')}</Typography>}
       <Button
         variant="contained"
         fullWidth
@@ -349,7 +352,7 @@ function PeoplePanel({
         onClick={() => onSave(groups.map(({ label, lines }) => ({ label, lines })))}
         sx={{ mt: 1.5, minHeight: 52, fontWeight: 700 }}
       >
-        Bölmeyi kaydet
+        {t('Bölmeyi kaydet', 'Save split')}
       </Button>
     </Box>
   );

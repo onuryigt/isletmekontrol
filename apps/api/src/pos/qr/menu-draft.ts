@@ -19,7 +19,7 @@ import type { PublishDraftDto, SaveDraftDto, UndoPublishDto } from './menu-draft
 
 const CONTENT_KEYS = [
   'color', 'theme', 'logo', 'cover', 'slides', 'wifi', 'wifiQr', 'social', 'instagram', 'facebook', 'website', 'reviews',
-  'showRequestPrice', 'suggestions', 'priceSource', 'products',
+  'showRequestPrice', 'suggestions', 'foreignPrices', 'priceSource', 'products',
 ] as const satisfies readonly (keyof MenuContentDto)[];
 /** Şubede saklanan son yayın sayısı. */
 const KEEP = 20;

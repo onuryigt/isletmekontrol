@@ -215,6 +215,8 @@ export class MenuContentDto {
   @IsIn(['LIGHT', 'DARK', 'OLIVE', 'SEA', 'SPICE']) theme!: string;
   /** false: QR menüde ürün önerisi gösterilmez. Gönderilmezse kayıtlı değer kalır. */
   @IsOptional() @IsBoolean() suggestions?: boolean;
+  /** QR menüde misafir fiyatın döviz karşılığını seçebilir (kasanın kurları). Gönderilmezse kayıtlı değer kalır. */
+  @IsOptional() @IsBoolean() foreignPrices?: boolean;
   /** Menüde ve siparişte geçen fiyatın kaynağı. Gönderilmezse kayıtlı değer kalır; null QR kanalına döner. */
   @IsOptional() @IsIn(PRICE_SOURCES) priceSource?: PriceSource | null;
   @IsOptional() @IsArray() @ArrayMaxSize(12) @IsString({ each: true }) @MaxLength(200, { each: true }) slides?: string[];

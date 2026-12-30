@@ -20,6 +20,7 @@ import { assertSameOrder, bridgeMode, bridgeReasons, marketplaces } from './brid
 import { DeliveryDrivers, localReasons, RemoteOrder } from './drivers';
 import { vatOf } from '../money';
 import { checkZoneMinimum, resolveZone } from './zones';
+import { busyMinutes, busyNow } from './busy';
 import { cancelCourier, lastCourierReceipt, requestCourier, type CourierReceipt } from './courier';
 import { dispatch } from './dispatch';
 import { COMMISSION_PLATFORMS, orderCommission } from './commission';
@@ -142,7 +143,7 @@ export class OrdersService {
     const pending = await tx.posDelivery.findFirst({
       where: { id, branchId: ctx.branchId, channel: platform, status: 'PENDING' }, select: { id: true, externalOrders:{select:{raw:true}} },
     });
-    if (pending && !pending.externalOrders.some(row=>wasCancelled(row.raw))) await this.act(tx, ctx, id, { action: 'approve', minutes: cfg.minutes });
+    if (pending && !pending.externalOrders.some(row=>wasCancelled(row.raw))) await this.act(tx, ctx, id, { action: 'approve' }, undefined, cfg.minutes);
   }
 
   async create(tx: Tx, ctx: StaffCtx, input: OrderDto | PullDto, received?: RemoteOrder, opts: { staffForm?: boolean; priceChannel?: string; /** Uygulamadan sipariş veren üye. */ member?: { ref: string; label: string } } = {}) {
@@ -217,7 +218,7 @@ export class OrdersService {
       }
     });
     if (external) await tx.posExternalOrder.create({ data: { ...external, accountId, branchId, deliveryId: d.id } });
-    if (!received && connection?.autoAccept) await this.act(tx, ctx, d.id, { action: 'approve', minutes: connection.minutes });
+    if (!received && connection?.autoAccept) await this.act(tx, ctx, d.id, { action: 'approve' }, undefined, connection.minutes);
     await this.drivers.notify(tx, ctx, 'ORDER', d.id);
     // k5-kapanis (9): ayıklanan kapsam dışı not yanıtta bildirilir (yalnız varsa).
     return { id: d.id, ticketId: d.ticketId, total: ticket.total, duplicate: false, ...(links && (links.view.party || links.view.member || links.view.hasTax) ? { customer: links.view } : {}), ...(zone ? { zoneName: zone.name, deliveryFee } : {}), ...(ticket.droppedNotes ? { droppedNotes: ticket.droppedNotes } : {}) };
@@ -238,7 +239,7 @@ export class OrdersService {
     return verifyPin(this.db, ctx, dto.approval.membershipId, dto.approval.pin, 'CANCEL_TICKET', d.ticket);
   }
 
-  async act(tx: Tx, ctx: StaffCtx, id: string, dto: ActionDto, approver: MemberAccess | null = null) {
+  async act(tx: Tx, ctx: StaffCtx, id: string, dto: ActionDto, approver: MemberAccess | null = null, /** Otomatik kabulde bağlantının süresi. */ autoMinutes?: number) {
     const { branchId, accountId } = ctx;
     const { action } = dto;
     const cfg = await settings(tx, ctx, true);
@@ -321,7 +322,9 @@ export class OrdersService {
         courierReceipt = await cancelCourier(d, courier, previous.reference);
       }
     }
-    const minutes = action === 'approve' ? preparation(dto.minutes, d.courier, cfg.branch.requireMinutes, connection?.minutes ?? 15) : null;
+    let minutes = action === 'approve' ? preparation(dto.minutes ?? autoMinutes, d.courier, cfg.branch.requireMinutes, connection?.minutes ?? 15) : null;
+    // Yoğunken yalnız kişinin elle seçmediği süre uzar.
+    if (minutes !== null && dto.minutes === undefined) minutes = busyMinutes(busyNow(cfg, now), minutes, d.courier === 'MAXIJETT' ? 'MAXIJETT' : platform ? 'PLATFORM' : null);
     if (minutes !== null) {
       const due = kitchenTime(d.promisedAt, minutes, now);
       Object.assign(change, { acceptedAt: now, kitchenDue: due, promisedAt: d.promisedAt ?? new Date(+now + minutes * 60000) });

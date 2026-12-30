@@ -451,7 +451,9 @@ export function payErrorText(err: unknown, t?: (tr: string, en: string) => strin
 }
 
 /** "₺150,00 · kalan ₺50,00" */
-export const paidNoticeText = (amount: number, remaining: number, currency?: string) => (remaining > 0 ? `${fmtMoney(amount, currency)} alındı · kalan ${fmtMoney(remaining, currency)}` : `${fmtMoney(amount, currency)} alındı.`);
+export const paidNoticeText = (t: (tr: string, english: string, vars?: Record<string, string | number>) => string, amount: number, remaining: number, currency?: string) => (remaining > 0
+  ? t('{paid} alındı · kalan {left}', '{paid} received · {left} remaining', { paid: fmtMoney(amount, currency), left: fmtMoney(remaining, currency) })
+  : t('{paid} alındı.', '{paid} received.', { paid: fmtMoney(amount, currency) }));
 
 /** Kasa ve ikinci pencere yalnız bekleyen ve süresi dolmamış ödeme kodunu gösterir. */
 export function paymentQr(p: TicketPayment | null | undefined, now: number) {

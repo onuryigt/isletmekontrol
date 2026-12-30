@@ -191,18 +191,17 @@ const shortAlert = (t: string) => t.replace(/ · kuyrukta (\d+) işlem$/, ' · $
 const ICON = { internet: WifiIcon, bridge: PrintOutlinedIcon, device: CreditCardOutlinedIcon } as const;
 
 function useStatusText(status: StatusParts, bridgeName?: string | null) {
-  const { language } = useLanguage();
+  const { language, t } = useLanguage();
   const sum = statusSummary(status, { bridge: bridgeName });
   if (language === 'tr') return sum;
-  const state = { ok: 'connected', down: 'disconnected', none: 'not configured', unknown: 'not monitored', offline: 'offline', degraded: 'weak connection' };
   for (const p of sum.parts) {
-    p.label = { internet: 'Internet', bridge: 'Bridge', device: 'Payment device' }[p.key];
-    p.text = state[p.state];
+    p.label = t(p.label, { internet: 'Internet', bridge: 'Print bridge', device: 'Payment device' }[p.key]);
+    p.text = t(p.text, { ok: 'connected', down: 'disconnected', none: 'not configured', unknown: 'not monitored', offline: 'offline', degraded: 'weak connection' }[p.state]);
   }
-  if (sum.alert?.part === 'bridge') sum.alert.text = 'Bridge offline';
-  if (sum.alert?.part === 'device') sum.alert.text = 'Payment device offline';
+  if (sum.alert?.part === 'bridge') sum.alert.text = t(sum.alert.text, 'Print bridge offline');
+  if (sum.alert?.part === 'device') sum.alert.text = t(sum.alert.text, 'Payment device offline');
   if (sum.alert?.part === 'internet') sum.alert.text = status.internet === 'offline'
-    ? 'Offline' + (status.queued ? ` · ${status.queued} queued` : '') : 'Reconnecting';
+    ? t('Çevrimdışı', 'Offline') + (status.queued ? ' · ' + t('{n} kuyrukta', '{n} queued', { n: status.queued }) : '') : t('Yeniden bağlanıyor', 'Reconnecting');
   return sum;
 }
 
