@@ -15,10 +15,10 @@ const initial = {
 
 function Pos({ deps, method }: { deps: PaymentDeps; method: Method }) {
   const p = usePayments(deps);
-  return <><button onClick={() => p.quick(method)}>Öde</button><button onClick={p.openScreen}>Adisyon</button>{p.layer}</>;
+  return <><button onClick={() => p.quick(method)}>Öde</button><button onClick={p.openScreen}>Adisyon</button><button onClick={p.openSplit}>Paylaştır</button>{p.layer}</>;
 }
 
-async function open(method: Method, screenFirst = false, currency?: string) {
+async function open(method: Method, screenFirst: boolean | 'split' = false, currency?: string) {
   const run = vi.fn().mockResolvedValue(undefined);
   const deps = {
     currency, api: {}, methods: [method], ops: null, staff: { name: 'Kasiyer' },
@@ -26,7 +26,7 @@ async function open(method: Method, screenFirst = false, currency?: string) {
     isDraft: () => false, run, adopt: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(),
   } as unknown as PaymentDeps;
   const { rerender } = render(<Pos deps={deps} method={method} />);
-  await act(async () => { fireEvent.click(screen.getByText(screenFirst ? 'Adisyon' : 'Öde')); });
+  await act(async () => { fireEvent.click(screen.getByText(screenFirst === 'split' ? 'Paylaştır' : screenFirst ? 'Adisyon' : 'Öde')); });
   expect(screen.getByRole('dialog')).toBeVisible();
   expect(run).toHaveBeenCalledWith({ type: 'SET_STAGE', stage: 'PAYING' });
   run.mockClear();
@@ -68,6 +68,20 @@ it('bölme onayı kasa meşgulken Enter ile gönderilmez, işlem bitince yalnız
   expect(run).not.toHaveBeenCalled();
   update({});
   await act(async () => { fireEvent.click(submit); });
+  expect(run).toHaveBeenCalledExactlyOnceWith({ type: 'SET_SPLIT', split: { mode: 'EQUAL', parts: 2 } });
+});
+
+it('adisyon bölme onayı açılış sırası bittiğinde kullanılabilir, önceki seçim taşınmaz', async () => {
+  const { run, update } = await open(cash, 'split');
+  const dialog = () => within(screen.getByRole('dialog', { name: 'Kaç kişiye bölünsün?' }));
+  fireEvent.click(dialog().getByRole('button', { name: '3 kişi' }));
+  update({}, { queue: { active: true, allowCash: true, cardLater: false }, view: initial });
+  expect(dialog().getByRole('button', { name: 'Böl' })).toBeDisabled();
+  update({ version: 6, payingAt: 'now' });
+  expect(dialog().getByLabelText('Kişi sayısı')).toHaveValue('');
+  expect(run).not.toHaveBeenCalled();
+  fireEvent.click(dialog().getByRole('button', { name: '2 kişi' }));
+  await act(async () => { fireEvent.click(dialog().getByRole('button', { name: 'Böl' })); });
   expect(run).toHaveBeenCalledExactlyOnceWith({ type: 'SET_SPLIT', split: { mode: 'EQUAL', parts: 2 } });
 });
 

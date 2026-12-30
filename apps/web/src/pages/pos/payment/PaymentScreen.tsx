@@ -131,10 +131,14 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const { t: tr } = useLanguage();
   // Çevrimiçi bölme seçimi kilit veya bağlantı geri geldiğinde yeniden açılmamalı.
   const splitBlock = p.blocked || (!p.online || p.queued ? tr('İnternet gerekli', 'Internet required') : null);
-  const canSplit = !splitBlock && !historyConflict && t?.status === 'OPEN';
+  const splitAccess = p.online && !p.blocked && !historyConflict && t?.status === 'OPEN';
+  const canSplit = splitAccess && !p.queued;
+  // Adisyondan Böl açılırken PAYING bildirimi kısa süre sırada kalır.
+  // Pencereyi koru, kuyruk değişiminde eski seçimi ve onayı sıfırla.
+  const showCount = canSplit || (splitAccess && !!p.startSplit);
   const [nOpen, setNOpen] = useState(false);
   useEffect(() => { setNOpen(p.open && !!p.startSplit); }, [p.open, p.startSplit]);
-  useEffect(() => { if (!canSplit) setNOpen(false); }, [canSplit, p.open, p.startSplit]);
+  useEffect(() => { if (!showCount) setNOpen(false); }, [showCount, p.open, p.startSplit]);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const keyboardOpen = useOskOpen();
@@ -774,11 +778,11 @@ export function PaymentScreen(p: PaymentScreenProps) {
           </DialogContent>
         </Dialog>
       )}
-      {p.open && nOpen && canSplit && t && (
+      {p.open && nOpen && showCount && t && (
         <SplitCountDialog
-          key={JSON.stringify([t.id, a.remaining, p.currency])}
+          key={JSON.stringify([t.id, a.remaining, p.currency, canSplit])}
           remaining={a.remaining}
-          busy={p.busy || splitBusy}
+          busy={p.busy || splitBusy || !canSplit}
           currency={p.currency}
           onClose={() => setNOpen(false)}
           onSubmit={(n) => {
