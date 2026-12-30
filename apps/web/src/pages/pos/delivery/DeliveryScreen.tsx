@@ -196,6 +196,10 @@ export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, onClaim, head
   </TableCalls.Provider>;
 }
 
+function inactiveTicket(o: Order) {
+  return o.ticketStatus === 'MERGED' || o.ticketStatus === 'CANCELLED';
+}
+
 function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh: () => Promise<void> } & Props) {
   const [minutes, setMinutes] = useState('');
   const activeShifts = b.couriers.filter(c => !c.closedAt && b.staff?.some(m => m.membershipId === c.membershipId));
@@ -213,7 +217,10 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
   const [receiptError, setReceiptError] = useState('');
   const [approval, setApproval] = useState<{ request: ApprovalRequest; action: string }>();
   const [confirm, setConfirm] = useState('');
-  const allowed = o.remoteCancelled ? o.nextActions.filter(a => a === 'cancel' || a === 'reject' || (a === 'fail' && ['HANDOVER', 'ARRIVED'].includes(o.status))) : o.nextActions;
+  // Teslimatın sıradaki adımı ile adisyonun mali durumu ayrı ilerler.
+  const canDocument = o.ticketStatus === 'OPEN' || o.ticketStatus === 'PAID';
+  const allowed = o.remoteCancelled ? o.nextActions.filter(a => a === 'cancel' || a === 'reject' || (a === 'fail' && ['HANDOVER', 'ARRIVED'].includes(o.status)))
+    : inactiveTicket(o) ? o.nextActions.filter(a => a !== 'deliver') : o.nextActions;
   const receipt = o.courierReceipt;
   const callLabel = receipt?.status === 'PENDING' ? 'Kurye durumunu sorgula' : receipt?.status === 'REJECTED' ? 'Yeniden kurye çağır' : actions.call;
   const own = ['DELIVERY', 'TAKEAWAY'].includes(o.channel);
@@ -258,7 +265,7 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
   }
   return <>
     {o.remoteCancelled && !allowed.length && <p className="warn">Kasada işlem yapılamıyor. Şube yöneticisine başvurun.</p>}
-    {!o.remoteCancelled && o.ticketId && <FiscalTools key={o.ticketId} id={o.ticketId} open={!!allowed.length} />}
+    {!o.remoteCancelled && o.ticketId && canDocument && <FiscalTools key={o.ticketId} id={o.ticketId} open={o.ticketStatus === 'OPEN'} />}
     {b.branch.requireMinutes && allowed.includes('approve') && <label>Hazırlama süresi
       <select value={minutes} onChange={e => setMinutes(e.target.value)}><option value="">Süre seçin</option>
         {(o.courier === 'MAXIJETT' ? Array.from({ length: 56 }, (_, i) => i + 5) : [10, 15, 20, 30]).map(n => <option key={n} value={n}>{n} dk</option>)}</select></label>}
@@ -391,7 +398,9 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, or
   }
   const mine = b?.couriers.find(c => c.membershipId === membershipId && !c.closedAt);
   const detail = (o: Order) => <article className="card stack" key={o.id + o.status + (o.remoteCancelled ? ':iptal:' + o.nextActions.join(',') : '')}>
-    <Detail o={o} b={b!} /><Decision api={api} onFatal={onFatal} o={o} b={b!} refresh={refresh} />
+    <Detail o={o} b={b!} />
+    {/* Eski adisyonun teslimat tekrarını ve bekleyen onayını taşıma. */}
+    <Decision key={JSON.stringify([o.ticketId, inactiveTicket(o)])} api={api} onFatal={onFatal} o={o} b={b!} refresh={refresh} />
   </article>;
   const colors = { colorScheme: register?.mode, '--crit': ds.crit, '--critSoft': ds.critSoft, '--ink': ds.ink, '--paper': ds.surface, '--sub': ds.ink2, '--line': ds.line2, '--accent': ds.good, '--soft': ds.goodSoft, '--workspace-bg': ds.bg, '--workspace-surface2': ds.surface2, '--workspace-button': ds.button, '--workspace-button-text': ds.buttonText, '--workspace-warn': ds.warn, '--workspace-warn-soft': ds.warnSoft, '--workspace-crit': ds.crit, '--workspace-crit-soft': ds.critSoft } as CSSProperties;
   return <main className="p7 full delivery-workspace" style={colors}><div className="delivery-content stack">

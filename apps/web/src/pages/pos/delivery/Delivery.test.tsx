@@ -761,3 +761,65 @@ it('arayan müşteriyi alırken başka sipariş açılıp çağrının kaybolmas
   await act(async () => release());
   expect(await screen.findByLabelText('Müşteri ara')).toHaveValue('905000000000');
 });
+
+describe('Paket adisyonunun belge türü', () => {
+  function start(ticketStatus: string | undefined, nextActions: string[], remoteCancelled = false) {
+    const order = { ...row, channel: 'MOBILE', status: 'ARRIVED', ticketId: 't', ticketStatus, nextActions, remoteCancelled };
+    const { api, get, post } = setup(undefined, { ...board, orders: [order] });
+    const fiscal = { post: vi.fn().mockResolvedValue({ states: [] }), get: vi.fn().mockResolvedValue({ documents: [], offices: [] }) };
+    render(<DeliveryScreen {...props} api={{ ...api, fiscal } as unknown as PosApi} />);
+    return { order, get, post, fiscal };
+  }
+
+  it.each([
+    ['OPEN', [], 'e-Adisyon', 'e-Arşiv'],
+    ['PAID', ['arrive'], 'e-Arşiv', 'e-Adisyon'],
+  ] as const)('%s için teslimat düğmesinden bağımsız belge seçer', async (status, actions, shown, hidden) => {
+    start(status, [...actions]);
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    fireEvent.click(await screen.findByText('ÖKC ve belge'));
+    await screen.findByLabelText('VKN / TCKN');
+    expect(screen.queryByText(hidden)).toBeNull();
+    expect(screen.getByText(shown)).toBeVisible();
+  });
+
+  it.each([undefined, 'UNKNOWN', 'MERGED', 'CANCELLED'])('%s durumunda belge açmaz', async status => {
+    const { fiscal } = start(status, ['deliver']);
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    expect(screen.queryByText('ÖKC ve belge')).toBeNull();
+    expect(fiscal.get).not.toHaveBeenCalled();
+    if (status === 'MERGED' || status === 'CANCELLED') expect(screen.queryByText('Teslim edildi')).toBeNull();
+  });
+
+  it('platform iptali ödenmiş adisyonda bile belge açmaz', async () => {
+    const { fiscal } = start('PAID', ['fail'], true);
+    fireEvent.click(await screen.findByText('Platform iptali · Hazırlamayın'));
+    expect(screen.queryByText('ÖKC ve belge')).toBeNull();
+    expect(fiscal.get).not.toHaveBeenCalled();
+  });
+
+  it('yenilemede adisyon durumu kaybolursa açık belgeyi kapatır', async () => {
+    const { order, get, fiscal } = start('OPEN', []);
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    fireEvent.click(await screen.findByText('ÖKC ve belge'));
+    await screen.findByText('e-Adisyon');
+    get.mockResolvedValueOnce({ ...board, orders: [{ ...order, ticketStatus: undefined }] });
+    fireEvent.click(screen.getByText('Yenile'));
+    await waitFor(() => expect(screen.queryByText('e-Adisyon')).toBeNull());
+    expect(screen.queryByText('e-Arşiv')).toBeNull();
+    expect(fiscal.post).not.toHaveBeenCalledWith('document/t', expect.anything());
+  });
+
+  it.each(['MERGED', 'CANCELLED'])('%s olunca eski fiş hatasından teslimat tekrar edilemez', async status => {
+    const { order, get, post } = start('OPEN', ['deliver']);
+    fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+    post.mockRejectedValueOnce(new ApiError(409, 'Fiş hatası', 'POS_DELIVERY_RECEIPT'));
+    fireEvent.click(screen.getByText('Teslim edildi'));
+    await screen.findByText('Yeniden dene');
+    get.mockResolvedValueOnce({ ...board, orders: [{ ...order, ticketStatus: status }] });
+    fireEvent.click(screen.getByText('Yenile'));
+    await waitFor(() => expect(screen.queryByText('Yeniden dene')).toBeNull(), { timeout: 1200 });
+    expect(screen.queryByText('Teslim edildi')).toBeNull();
+    expect(post.mock.calls.filter(([url]) => url === '/orders/d')).toHaveLength(1);
+  });
+});
