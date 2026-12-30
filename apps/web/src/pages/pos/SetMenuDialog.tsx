@@ -1,4 +1,5 @@
 import { useItemCurrency } from './itemCurrency';
+import { useLanguage } from './terminalLanguage';
 /**
  * Set menü penceresi: bölümler adım adım, en sonda özet.
  *
@@ -78,6 +79,7 @@ export interface SetMenuDialogProps {
 }
 
 export function SetMenuDialog({ item, groups, notePresets, notePlaceholder, mode, initial, lastChoice, busy, stale, error, keepOpen, onKeepOpen, flash, onClose, onSubmit }: SetMenuDialogProps) {
+  const { t: tr } = useLanguage();
   const currency = useItemCurrency();
   const ds = useDs();
   const ring = useFocusRing();
@@ -89,7 +91,7 @@ export function SetMenuDialog({ item, groups, notePresets, notePlaceholder, mode
   const [sel, setSel] = useState<SetSelection>(() => initial?.selection ?? defaultSetSelection(item, groups));
   const [note, setNote] = useState(initial?.note ?? '');
   const [qty, setQty] = useState(initial?.quantity ?? 1);
-  const v = useMemo(() => validateSet(item, sel, groups), [item, sel, groups]);
+  const v = useMemo(() => validateSet(item, sel, groups, tr), [item, sel, groups, tr]);
   const [stepIdx, setStepIdx] = useState(() => {
     if (mode === 'edit') return summaryIdx;
     const first = steps.findIndex((s) => !v.states[s.key]?.satisfied);
@@ -188,7 +190,7 @@ export function SetMenuDialog({ item, groups, notePresets, notePlaceholder, mode
       onKeyDown={onKeyDown}
       slotProps={{ paper: { sx: { height: fullScreen ? '100%' : 'min(880px, calc(100% - 64px))', bgcolor: ds.bg } } }}
     >
-      <DialogHeader titleId={titleId} title={item.name} subtitle={`Menü · ${fmtMoney(item.price, currency)}`} onClose={onClose}>
+      <DialogHeader titleId={titleId} title={item.name} subtitle={`${tr('Menü', 'Set menu')} · ${fmtMoney(item.price, currency)}`} onClose={onClose}>
         {lastUsable && mode === 'add' && (
           <Button startIcon={<HistoryIcon />} onClick={() => {
               const next = setSelectionFromPicks(item, lastUsable.components, groups);
@@ -198,22 +200,22 @@ export function SetMenuDialog({ item, groups, notePresets, notePlaceholder, mode
                 setTimeout(() => addRef.current?.focus(), 0);
               }
             }} disabled={lastSame} sx={{ minHeight: 44, whiteSpace: 'nowrap' }}>
-            Son seçim
+            {tr('Son seçim', 'Last choice')}
           </Button>
         )}
       </DialogHeader>
 
       {/* Adımlar */}
-      <Box component="nav" aria-label="Menü adımları" sx={{ bgcolor: ds.surface, borderTop: `1px solid ${ds.line}`, borderBottom: `1px solid ${ds.line}`, overflowX: 'auto' }}>
+      <Box component="nav" aria-label={tr('Menü adımları', 'Set menu steps')} sx={{ bgcolor: ds.surface, borderTop: `1px solid ${ds.line}`, borderBottom: `1px solid ${ds.line}`, overflowX: 'auto' }}>
         <Box component="ol" sx={{ display: 'flex', gap: 0.75, listStyle: 'none', m: 0, px: { xs: 1.5, sm: 2.5 }, py: 1 }}>
-          {[...steps.map((s) => ({ key: s.key, title: s.title, ok: v.states[s.key]?.satisfied })), { key: 'summary', title: 'Özet', ok: v.valid }].map((s, i) => {
+          {[...steps.map((s) => ({ key: s.key, title: s.title, ok: v.states[s.key]?.satisfied })), { key: 'summary', title: tr('Özet', 'Summary'), ok: v.valid }].map((s, i) => {
             const current = i === stepIdx;
             return (
               <li key={s.key} style={{ flex: 'none' }}>
                 <ButtonBase
                   onClick={() => setStepIdx(i)}
                   aria-current={current ? 'step' : undefined}
-                  aria-label={`${i + 1}. ${s.title}${s.ok ? ', tamam' : ', eksik'}`}
+                  aria-label={`${i + 1}. ${s.title}${s.ok ? `, ${tr('tamam', 'complete')}` : `, ${tr('eksik', 'incomplete')}`}`}
                   sx={{
                     minHeight: 48,
                     px: 1.5,
@@ -269,7 +271,7 @@ export function SetMenuDialog({ item, groups, notePresets, notePlaceholder, mode
         quantity={qty}
         onQuantity={setQty}
         unitPrice={unit}
-        primaryLabel={`${mode === 'edit' ? 'Kaydet' : 'Ekle'} · ${fmtMoney(lineTotal(unit, qty), currency)}`}
+        primaryLabel={`${mode === 'edit' ? tr('Kaydet', 'Save') : tr('Ekle', 'Add')} · ${fmtMoney(lineTotal(unit, qty), currency)}`}
         primaryRef={addRef}
         canSubmit={!stale && v.valid}
         busy={busy}
@@ -279,11 +281,11 @@ export function SetMenuDialog({ item, groups, notePresets, notePlaceholder, mode
         extra={
           <>
             <Button onClick={goBack} disabled={stepIdx === 0} startIcon={<ChevronLeftIcon />} variant="outlined" color="inherit" sx={{ minHeight: 52, borderColor: ds.line2 }}>
-              Geri
+              {tr('Geri', 'Back')}
             </Button>
             {stepIdx < summaryIdx && (
               <Button onClick={goNext} endIcon={<ChevronRightIcon />} variant="outlined" color="inherit" sx={{ minHeight: 52, borderColor: ds.line2 }}>
-                {stepIdx === summaryIdx - 1 ? 'Özet' : 'İleri'}
+                {stepIdx === summaryIdx - 1 ? tr('Özet', 'Summary') : tr('İleri', 'Next')}
               </Button>
             )}
           </>
@@ -308,6 +310,7 @@ function SlotStep({
   state: ReturnType<typeof validateSet>['states'][string];
   onPick(menuItemId: string): void;
 }) {
+  const { t: tr } = useLanguage();
   const currency = useItemCurrency();
   const ds = useDs();
   const ring = useFocusRing();
@@ -335,7 +338,7 @@ function SlotStep({
         )}
 
         {step.alternativeGroup && (
-          <Box role="radiogroup" aria-label={`${step.title}: bölüm seçin`} sx={{ display: 'grid', gridTemplateColumns: `repeat(${step.slots.length}, minmax(0,1fr))`, gap: 0.5, p: 0.5, mb: 1.25, borderRadius: '12px', bgcolor: ds.surface2 }}>
+          <Box role="radiogroup" aria-label={tr('{name}: bölüm seçin', '{name}: choose a section', { name: step.title })} sx={{ display: 'grid', gridTemplateColumns: `repeat(${step.slots.length}, minmax(0,1fr))`, gap: 0.5, p: 0.5, mb: 1.25, borderRadius: '12px', bgcolor: ds.surface2 }}>
             {step.slots.map((s) => {
               const on = s.id === slot.id;
               return (
@@ -395,8 +398,8 @@ function SlotStep({
                     {c.name}
                   </Box>
                   <Box component="span" sx={{ fontSize: 13, color: ds.ink2, fontVariantNumeric: 'tabular-nums' }}>
-                    {delta || 'Menüye dahil'}
-                    {componentGroupsOf(c, groups).length > 0 ? ' · seçenekli' : ''}
+                    {delta || tr('Menüye dahil', 'Included in the menu')}
+                    {componentGroupsOf(c, groups).length > 0 ? ` · ${tr('seçenekli', 'has options')}` : ''}
                   </Box>
                   {i < 9 && <Kbd sx={{ position: 'absolute', top: 8, right: 8 }}>{i + 1}</Kbd>}
                 </ButtonBase>
@@ -438,16 +441,17 @@ function ComponentOptions({
   groups: GroupMap;
   setSel(fn: (prev: SetSelection) => SetSelection): void;
 }) {
+  const { t: tr } = useLanguage();
   const ds = useDs();
   const gs = useMemo(() => componentGroupsOf(comp, groups), [comp, groups]);
   const active = useMemo(() => activeGroupIds(gs, options), [gs, options]);
   const announce = useConditionAnnouncer(gs, active, `${comp.name}: `);
   if (!gs.length) return null;
-  const cv = validateOptions(gs, options);
+  const cv = validateOptions(gs, options, tr);
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, pl: { xs: 0, sm: 2 }, borderLeft: { sm: `1px solid ${ds.line}` } }}>
       <Typography component="h3" sx={{ fontWeight: 700, fontSize: 15, color: ds.ink2 }}>
-        {comp.name} seçenekleri
+        {tr('{name} seçenekleri', '{name} options', { name: comp.name })}
       </Typography>
       {gs
         .filter((g) => active.has(g.id))
@@ -487,17 +491,18 @@ function Summary({
   onEdit(i: number): void;
   children: ReactNode;
 }) {
+  const { t: tr } = useLanguage();
   const currency = useItemCurrency();
   const ds = useDs();
   return (
     <>
-      <Box component="section" aria-label="Menü özeti" sx={{ bgcolor: ds.surface, border: `1px solid ${ds.line}`, borderRadius: '12px', p: 1.5 }}>
+      <Box component="section" aria-label={tr('Menü özeti', 'Set menu summary')} sx={{ bgcolor: ds.surface, border: `1px solid ${ds.line}`, borderRadius: '12px', p: 1.5 }}>
         <Typography component="h3" sx={{ fontWeight: 700, fontSize: 17, mb: 1 }}>
-          Özet
+          {tr('Özet', 'Summary')}
         </Typography>
         <Box component="dl" sx={{ m: 0, display: 'grid', gridTemplateColumns: 'minmax(96px, auto) 1fr auto', columnGap: 1.5, rowGap: 1, alignItems: 'start' }}>
           <Typography component="dt" sx={{ color: ds.ink2 }}>
-            Menü
+            {tr('Menü', 'Set menu')}
           </Typography>
           <Typography component="dd" sx={{ m: 0 }}>
             {item.name}
@@ -541,11 +546,11 @@ function Summary({
                       );
                     })
                   ) : (
-                    <Typography sx={{ color: ok ? ds.ink3 : ds.crit, fontWeight: ok ? 400 : 600 }}>{ok ? 'Seçilmedi' : states[st.key]?.message}</Typography>
+                    <Typography sx={{ color: ok ? ds.ink3 : ds.crit, fontWeight: ok ? 400 : 600 }}>{ok ? tr('Seçilmedi', 'Not chosen') : states[st.key]?.message}</Typography>
                   )}
                 </Box>
-                <Button size="small" onClick={() => onEdit(i)} aria-label={`${st.title} değiştir`} sx={{ minHeight: 44 }}>
-                  Değiştir
+                <Button size="small" onClick={() => onEdit(i)} aria-label={tr('{name} değiştir', 'Change {name}', { name: st.title })} sx={{ minHeight: 44 }}>
+                  {tr('Değiştir', 'Change choice')}
                 </Button>
               </Box>
             );

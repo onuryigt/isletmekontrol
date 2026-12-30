@@ -50,6 +50,7 @@ import { weighedTotal } from '../../lib/posOptions';
 import { NoteField } from './NoteEditor';
 import { OptionGroupSection } from './OptionGroupSection';
 import { isEditableTarget } from './useBarcode';
+import { useLanguage } from './terminalLanguage';
 import { Kbd, QtyStepper, srOnly, useFocusRing } from './ui';
 
 export interface OptionDialogResult {
@@ -110,6 +111,7 @@ export function digitOf(e: KeyboardEvent): number | null {
  * ve `active` değişince önceki görünür kümeyle karşılaştırır.
  */
 export function useConditionAnnouncer(groups: readonly SaleOptionGroup[], active: ReadonlySet<string>, prefix = ''): string {
+  const { t: tr } = useLanguage();
   const prev = useRef<ReadonlySet<string> | null>(null);
   const [text, setText] = useState('');
   const key = groups.filter((g) => active.has(g.id)).map((g) => g.id).join(',');
@@ -121,7 +123,7 @@ export function useConditionAnnouncer(groups: readonly SaleOptionGroup[], active
     const hidden = groups.filter((g) => !active.has(g.id) && before.has(g.id)).map((g) => g.name);
     if (!shown.length && !hidden.length) return;
     setText(
-      [shown.length ? `${prefix}${shown.join(', ')} soruluyor.` : '', hidden.length ? `${prefix}${hidden.join(', ')} artık sorulmuyor.` : ''].filter(Boolean).join(' '),
+      [shown.length ? `${prefix}${tr('{names} soruluyor.', 'Now asking: {names}.', { names: shown.join(', ') })}` : '', hidden.length ? `${prefix}${tr('{names} artık sorulmuyor.', 'No longer asking: {names}.', { names: hidden.join(', ') })}` : ''].filter(Boolean).join(' '),
     );
     // Yalnız görünür küme değişince.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -144,6 +146,7 @@ interface UnitDraft {
 }
 
 export function OptionDialog({ deliveryWeight, item, groups, notePresets, notePlaceholder, mode, initial, lastChoice, busy, stale, error, keepOpen, onKeepOpen, flash, onClose, onSubmit }: OptionDialogProps) {
+  const { t: tr } = useLanguage();
   const currency = useItemCurrency();
   const ds = useDs();
   const ring = useFocusRing();
@@ -180,7 +183,7 @@ export function OptionDialog({ deliveryWeight, item, groups, notePresets, notePl
   const setSel = useCallback((fn: OptionSelection | ((s: OptionSelection) => OptionSelection)) => setUnits((u) => u.map((x, i) => (i === idx ? { ...x, sel: typeof fn === 'function' ? fn(x.sel) : fn } : x))), [idx]);
   const setNote = (n: string) => setUnits((u) => u.map((x, i) => (i === idx ? { ...x, note: n } : x)));
 
-  const vs = useMemo(() => shown.map((u) => validateOptions(gs, u.sel)), [gs, shown]);
+  const vs = useMemo(() => shown.map((u) => validateOptions(gs, u.sel, tr)), [gs, shown, tr]);
   const v = vs[idx];
   const badUnit = vs.findIndex((x) => !x.valid);
   const valid = !weightInvalid && !overLimit && badUnit < 0;
@@ -193,8 +196,8 @@ export function OptionDialog({ deliveryWeight, item, groups, notePresets, notePl
   const picks = useMemo(() => optionPicks(gs, sel), [gs, sel]);
   const lastUsable = lastChoice?.options ? lastChoice : null;
   const lastSame = !!lastUsable && selectionKey(lastUsable) === selectionKey({ options: picks });
-  const unitLabel = (k: number) => `${k + 1}. adet`;
-  const missingText = weightInvalid ? '0,001 ile 100 kg arasında bir miktar girin.' : overLimit ? 'Adetlere dağıtırken tek seferde en çok 50 adet ekleyebilirsiniz.' : !valid ? `${split ? `${unitLabel(badUnit)}: ` : ''}${vs[badUnit].firstMissing?.message ?? ''}` : null;
+  const unitLabel = (k: number) => tr('{n}. adet', 'Unit {n}', { n: k + 1 });
+  const missingText = weightInvalid ? tr('0,001 ile 100 kg arasında bir miktar girin.', 'Enter a quantity between 0.001 and 100 kg.') : overLimit ? tr('Adetlere dağıtırken tek seferde en çok 50 adet ekleyebilirsiniz.', 'When choosing per unit, you can add at most 50 at a time.') : !valid ? `${split ? `${unitLabel(badUnit)}: ` : ''}${vs[badUnit].firstMissing?.message ?? ''}` : null;
 
   // Açılış: eksik grup varsa ona, yoksa Ekle'ye odak (Enter hemen ekler).
   useEffect(() => {
@@ -306,7 +309,7 @@ export function OptionDialog({ deliveryWeight, item, groups, notePresets, notePl
     setTimeout(() => tabRefs.current[k]?.focus(), 0);
   };
 
-  const primary = `${mode === 'edit' ? 'Kaydet' : 'Ekle'} · ${fmtMoney(total, currency)}`;
+  const primary = `${mode === 'edit' ? tr('Kaydet', 'Save') : tr('Ekle', 'Add')} · ${fmtMoney(total, currency)}`;
 
   return (
     <Dialog
@@ -334,13 +337,13 @@ export function OptionDialog({ deliveryWeight, item, groups, notePresets, notePl
             disabled={lastSame}
             sx={{ minHeight: 44, whiteSpace: 'nowrap' }}
           >
-            Son seçim
+            {tr('Son seçim', 'Last choice')}
           </Button>
         )}
       </DialogHeader>
       {split && (
         <Stack direction="row" alignItems="center" spacing={1} sx={{ px: { xs: 1.5, sm: 2.5 }, py: 1, bgcolor: ds.surface, borderTop: `1px solid ${ds.line}`, borderBottom: `1px solid ${ds.line}` }}>
-          <Box role="tablist" aria-label="Adetler" id={tabsId} onKeyDown={onTabKey} sx={{ display: 'flex', gap: 0.75, overflowX: 'auto', flex: 1, minWidth: 0 }}>
+          <Box role="tablist" aria-label={tr('Adetler', 'Units')} id={tabsId} onKeyDown={onTabKey} sx={{ display: 'flex', gap: 0.75, overflowX: 'auto', flex: 1, minWidth: 0 }}>
             {shown.map((_, k) => {
               const on = k === idx;
               const ok = vs[k].valid;
@@ -354,7 +357,7 @@ export function OptionDialog({ deliveryWeight, item, groups, notePresets, notePl
                   id={`${tabsId}-t${k}`}
                   aria-selected={on}
                   aria-controls={`${tabsId}-p`}
-                  aria-label={`${unitLabel(k)}${ok ? ', tamam' : ', eksik'}`}
+                  aria-label={`${unitLabel(k)}${ok ? `, ${tr('tamam', 'complete')}` : `, ${tr('eksik', 'incomplete')}`}`}
                   tabIndex={on ? 0 : -1}
                   onClick={() => setCur(k)}
                   sx={{
@@ -379,7 +382,7 @@ export function OptionDialog({ deliveryWeight, item, groups, notePresets, notePl
             })}
           </Box>
           <Button startIcon={<ContentCopyIcon />} onClick={applyToAll} sx={{ minHeight: 48, whiteSpace: 'nowrap', flex: 'none' }}>
-            Hepsine aynısını uygula
+            {tr('Hepsine aynısını uygula', 'Apply the same to all')}
           </Button>
         </Stack>
       )}
@@ -395,7 +398,7 @@ export function OptionDialog({ deliveryWeight, item, groups, notePresets, notePl
         )}
         {split && (
           <Typography variant="body2" sx={{ color: ds.ink2 }}>
-            {unitLabel(idx)} için seçin. Her adet ayrı seçilir; aynı seçimli adetler adisyonda tek kalem olur.
+            {tr('{unit} için seçin. Her adet ayrı seçilir; aynı seçimli adetler adisyonda tek kalem olur.', 'Choose for {unit}. Each unit is chosen separately; units with the same choices become one item on the ticket.', { unit: unitLabel(idx) })}
           </Typography>
         )}
         {visibleGroups.map((g) => (
@@ -415,7 +418,7 @@ export function OptionDialog({ deliveryWeight, item, groups, notePresets, notePl
           />
         ))}
         <LiveText text={announce} />
-        {!gs.length && <Typography sx={{ color: ds.ink2 }}>Bu ürünün seçimi yok.</Typography>}
+        {!gs.length && <Typography sx={{ color: ds.ink2 }}>{tr('Bu ürünün seçimi yok.', 'This item has no options.')}</Typography>}
         <Box sx={{ bgcolor: ds.surface, border: `1px solid ${ds.line}`, borderRadius: '12px', p: 1.5 }}>
           <NoteField placeholder={notePlaceholder} value={note} onChange={setNote} presets={notePresets} />
         </Box>
@@ -426,7 +429,7 @@ export function OptionDialog({ deliveryWeight, item, groups, notePresets, notePl
         emphasizeHelper={tried}
         quantity={deliveryWeight ? undefined : qty}
         extra={deliveryWeight && <Stack spacing={1}>
-          <RegisterTextField label="Miktar (kg)" mode="decimal" autoFocus
+          <RegisterTextField label={tr('Miktar (kg)', 'Quantity (kg)')} mode="decimal" autoFocus
             value={weight} onValue={setWeight} placeholder="0,500" error={!!weight && weightInvalid}
             sx={{ width: 156 }} />
           {weightChoices(weight, 100).map(value => <Button type="button" key={value} variant="outlined" disabled={busy}
@@ -447,6 +450,7 @@ export function OptionDialog({ deliveryWeight, item, groups, notePresets, notePl
 }
 
 export function DialogHeader({ titleId, title, subtitle, onClose, children }: { titleId: string; title: string; subtitle?: string; onClose(): void; children?: ReactNode }) {
+  const { t: tr } = useLanguage();
   const ds = useDs();
   return (
     <Stack direction="row" alignItems="center" spacing={1} sx={{ px: { xs: 1.5, sm: 2.5 }, py: 1.25, bgcolor: ds.surface }}>
@@ -461,7 +465,7 @@ export function DialogHeader({ titleId, title, subtitle, onClose, children }: { 
         )}
       </Box>
       {children}
-      <IconButton aria-label="Kapat" aria-keyshortcuts="Escape" onClick={onClose} sx={{ width: 48, height: 48 }}>
+      <IconButton aria-label={tr('Kapat', 'Close')} aria-keyshortcuts="Escape" onClick={onClose} sx={{ width: 48, height: 48 }}>
         <CloseIcon />
       </IconButton>
     </Stack>
@@ -503,6 +507,7 @@ export function SelectionFooter({
   /** POS-2b: "Eklemeden sonra açık kalsın" anahtarı (terminalde hatırlanır). */
   keepOpen?: { checked: boolean; onChange(on: boolean): void };
 }) {
+  const { t: tr } = useLanguage();
   const currency = useItemCurrency();
   const ds = useDs();
   const ring = useFocusRing();
@@ -515,10 +520,10 @@ export function SelectionFooter({
         </Alert>
       )}
       <Stack direction="row" alignItems="center" flexWrap="wrap" sx={{ gap: 1.5 }}>
-        {quantity !== undefined && <QtyStepper label="Adet" value={quantity} onChange={onQuantity} min={1} max={99} />}
+        {quantity !== undefined && <QtyStepper label={tr('Adet', 'Quantity')} value={quantity} onChange={onQuantity} min={1} max={99} />}
         <Box sx={{ flex: 1, minWidth: 120 }}>
           <Typography variant="caption" sx={{ color: ds.ink3, display: 'block' }}>
-            Birim {fmtMoney(unitPrice, currency)}
+            {tr('Birim', 'Unit')} {fmtMoney(unitPrice, currency)}
           </Typography>
           {helper && (
             <Typography id={helperId} variant="body2" role="status" sx={{ color: emphasizeHelper ? ds.crit : ds.warn, fontWeight: 600 }}>
@@ -529,12 +534,12 @@ export function SelectionFooter({
         {keepOpen && (
           <FormControlLabel
             control={<Switch checked={keepOpen.checked} onChange={(e) => keepOpen.onChange(e.target.checked)} />}
-            label="Eklemeden sonra açık kalsın"
+            label={tr('Eklemeden sonra açık kalsın', 'Keep open after adding')}
             sx={{ m: 0, minHeight: 44, '& .MuiFormControlLabel-label': { fontSize: 14 } }}
           />
         )}
         <Button onClick={onCancel} color="inherit" sx={{ minHeight: 52, display: { xs: 'none', sm: 'inline-flex' } }}>
-          Vazgeç
+          {tr('Vazgeç', 'Cancel')}
         </Button>
         {extra}
         <Button

@@ -1,5 +1,5 @@
 import { moveDropText, pendingTableId } from './tableMove';
-import { waiterDropText } from './waiter';
+import { waiterDropText, withHubWaiter, withPendingWaiter } from './waiter';
 import { tableArea, locateTable } from '../ticketPrices';
 import { APP_HEADERS } from '../../../config';
 import { paymentProof, transferredPaymentProof } from './paymentProof';
@@ -1152,6 +1152,11 @@ export class OfflineRuntime {
     }
     if (options?.requireListed && !open && latest?.status === 'OPEN') return null;
     return latest;
+  }
+
+  /** Kesintide adisyonun güncel garsonu: ana kasanın bildirdiği, sonra bu cihazın kuyruğundaki seçim. */
+  withWaiter<T extends Ticket>(t: T): T {
+    return withPendingWaiter(this.offline && this.hub.role === 'client' ? withHubWaiter(t, this.hub.mirror.get(t.id)) : t, this.outbox.entries());
   }
 
   /** Panel ve çakışma ekranı için adisyonun adı ("Masa 3 · #12", "Ç-2"). */

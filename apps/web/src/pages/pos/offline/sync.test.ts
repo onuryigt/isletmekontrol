@@ -1186,13 +1186,23 @@ describe('eşitleyici (sync)', () => {
       return realOpen(body);
     };
     s.srv.st.replaySupported = false;
-    await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }], 'tb-1');
+    const { id } = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }], 'tb-1');
+    const sent: string[] = [];
+    const command = s.srv.transport.command;
+    s.srv.transport.command = async (tid, body, ...rest) => { sent.push(body.type); return command(tid, body, ...rest); };
     s.flags.offline = false;
     await s.engine.drain();
     const c = s.outbox.entries()[0];
     expect(c.conflict).toMatchObject({ kind: 'table_occupied', tableTicketId: 'tk-9' });
+    s.flags.offline = true;
+    // Kendi adisyonunun garsonu ve masası değişmişti: masadaki adisyonun garsonuna ve masasına dokunulmaz.
+    const own = [await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'SET_WAITER', membershipId: 'm-ali' }, waiterName: 'Ali' })),
+      await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'MOVE_TABLE', fromTableId: 'tb-1', tableId: 'tb-2' } }))];
+    s.flags.offline = false;
     await s.engine.resolve(c.seq, 'add_to_table_ticket');
+    expect(own.map(e => s.outbox.byOp(e.opId))).toEqual([undefined, undefined]);
     await s.engine.drain();
+    expect(sent).toEqual(['ADD_ITEM']);
     expect(s.outbox.size).toBe(0);
     expect(s.srv.tickets.get('tk-9')!.lines.map((l) => l.menuItemId)).toEqual(['cay']);
   });

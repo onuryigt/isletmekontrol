@@ -357,4 +357,85 @@ describe('Ürün paketi', () => {
       expect(r.map((x) => x.status).sort()).toEqual([200, 409]);
     }
   });
+
+  describe('üyenin paket ve kart hareketleri', () => {
+    const moves = async (q: object = {}) => (await a.api.get('/loyalty/activity').query({ businessId: a.businessId, ...q }).expect(200)).body;
+    const brief = (r: any) => r.items.map((x: any) => [x.type, x.memberName, x.quantity, x.amount, x.reversed]);
+
+    it('paket satışı, hak kullanımı ve kart hareketleri tek listede; süzgeçler sayıya da uyar', async () => {
+      expect((await a.api.get('/loyalty/scope').expect(200)).body.memberActivity).toBe(true);
+      const sale = await sell();
+      const id = (await grants()).grants[0].id;
+      const c = await open(AYSE, [coffee, 2]);
+      const used = await pay(await cmd(c, { type: 'USE_PACKAGE', lineId: c.lines[0].id, packageGrantId: id }));
+      // Finans modülü kapalıyken kart bakiyesi görülmez.
+      expect(await moves()).toMatchObject({ cards: false, total: 2 });
+      await a.api.put('/modules/FINANCE').send({ enabled: true }).expect(200);
+      const groupId = (await a.api.post('/finance/gift-cards/groups').send({ businessId: a.businessId, name: 'Ön ödemeli' }).expect(201)).body.id;
+      await a.api.post('/finance/gift-cards/cards/import').send({ requestId: randomUUID(), groupId, cards: [{ number: 'KART4321', phone: MEHMET, amount: 5_000 }, { number: 'SAHIPSIZ1', amount: 700 }] }).expect((r) => expect(r.status).toBeLessThan(300));
+
+      const all = await moves();
+      expect(all).toMatchObject({ cards: true, total: 3 });
+      expect(brief(all)).toEqual([
+        ['CARD_GRANT', 'Mehmet Deneme', null, 5_000, false],
+        ['PACKAGE_USE', 'Ayşe Deneme', -2, null, false],
+        ['PACKAGE_SALE', 'Ayşe Deneme', 3, 12_000, false],
+      ]);
+      expect(all.items[0]).toMatchObject({ memberId: mehmet, name: '•••• 4321', branchId: null, balanceAfter: 5_000 });
+      expect(all.items[1]).toMatchObject({ name: '3 kahve paketi', product: 'Kahve', ticketNumber: used.number, branchId: a.branchId });
+      expect(all.items[2]).toMatchObject({ name: '3 kahve paketi', ticketNumber: sale.number });
+
+      expect(brief(await moves({ type: 'PACKAGE_USE' }))).toHaveLength(1);
+      expect(await moves({ memberId: mehmet })).toMatchObject({ total: 1, items: [{ type: 'CARD_GRANT' }] });
+      // Şube seçilince panelden yazılan şubesiz bakiye girmez.
+      expect((await moves({ branchId: a.branchId })).items.map((x: any) => x.type)).toEqual(['PACKAGE_USE', 'PACKAGE_SALE']);
+      expect(await moves({ limit: 1, offset: 1 })).toMatchObject({ total: 3, items: [{ type: 'PACKAGE_USE' }] });
+      expect((await moves({ from: '2020-01-01', to: '2020-01-31' })).total).toBe(0);
+      await a.api.get('/loyalty/activity').query({ businessId: a.businessId, type: 'YOK' }).expect(400);
+      // Başka hesabın satırını veritabanı göstermez.
+      const other = await b.api.get('/loyalty/activity').query({ businessId: a.businessId });
+      expect(other.body.items ?? []).toEqual([]);
+    });
+
+    it('iade edilen paket ve geri alınan hak satırda kalır, geri alındı yazar', async () => {
+      const sale = await fresh(await sell());
+      const id = (await grants()).grants[0].id;
+      const c = await cmd(await open(AYSE, [coffee, 1]), { type: 'ADD_ITEM', menuItemId: tea, quantity: 1 });
+      const u = await cmd(c, { type: 'USE_PACKAGE', lineId: c.lines[0].id, packageGrantId: id });
+      await cmd(u, { type: 'VOID_LINE', lineId: u.lines.find((l: any) => l.packageGrantId).id, reason: 'Yanlış giriş' });
+      // Ödemeden önce bırakılan hak kullanılmamış sayılır, satırı kalmaz.
+      const d = await open(AYSE, [coffee, 1]);
+      const taken = await cmd(d, { type: 'USE_PACKAGE', lineId: d.lines[0].id, packageGrantId: id });
+      expect((await moves({ type: 'PACKAGE_USE' })).total).toBe(2);
+      await cmd(taken, { type: 'REMOVE_DISCOUNT', lineId: taken.lines[0].id });
+      expect((await moves({ type: 'PACKAGE_USE' })).total).toBe(1);
+      await cmd(sale, { type: 'REFUND', reason: 'Müşteri iade etti' });
+      expect(brief(await moves({ memberId: ayse }))).toEqual([['PACKAGE_USE', 'Ayşe Deneme', -1, null, true], ['PACKAGE_SALE', 'Ayşe Deneme', 3, 12_000, true]]);
+    });
+
+    it('yükleme ile bonusu aynı anda yazılır; listede son hareket kartın bakiyesini gösterir', async () => {
+      await a.api.put('/modules/FINANCE').send({ enabled: true }).expect(200);
+      const elif = await member(a, 'Elif Deneme', '05321120005');
+      const groupId = (await a.api.post('/finance/gift-cards/groups').send({ businessId: a.businessId, name: 'Bonuslu', loadBonusBp: 1000 }).expect(201)).body.id;
+      await a.api.post('/finance/gift-cards/cards/import').send({ requestId: randomUUID(), groupId, cards: [{ number: 'BONUS7777', phone: '05321120005' }] }).expect((r) => expect(r.status).toBeLessThan(300));
+      const cardId = (await db.query(`SELECT id FROM pos_gift_cards WHERE number = 'BONUS7777'`)).rows[0].id;
+      for (let i = 0; i < 6; i++) await a.t.post(`/pos/gift-cards/${cardId}/load`).send({ clientRequestId: randomUUID(), method: 'CARD', amount: 10_000 }).expect(200);
+      const { items } = await moves({ memberId: elif });
+      expect(items.map((x: any) => x.balanceAfter)).toEqual([66_000, 65_000, 55_000, 54_000, 44_000, 43_000, 33_000, 32_000, 22_000, 21_000, 11_000, 10_000]);
+    });
+
+    it('üye koduyla açılan kart telefon değişince üyeyle kalır; üye silinince kartta ad ve telefon kalmaz, bakiye durur', async () => {
+      await a.api.put('/modules/FINANCE').send({ enabled: true }).expect(200);
+      const zeynep = await member(a, 'Zeynep Deneme', '05321120003');
+      const { code: number } = (await a.api.get(`/loyalty/members/${zeynep}`).expect(200)).body;
+      const groupId = (await a.api.post('/finance/gift-cards/groups').send({ businessId: a.businessId, name: 'Bonus' }).expect(201)).body.id;
+      await a.api.post('/finance/gift-cards/cards/import').send({ requestId: randomUUID(), groupId, cards: [{ number, holderName: 'Zeynep Deneme', phone: '05321120003', amount: 900 }] }).expect((r) => expect(r.status).toBeLessThan(300));
+      const card = async () => (await db.query('SELECT holder_name, phone, balance FROM pos_gift_cards WHERE number = $1', [number])).rows[0];
+      await a.api.patch(`/loyalty/members/${zeynep}`).send({ phone: '05321120004' }).expect(200);
+      expect(await card()).toEqual({ holder_name: 'Zeynep Deneme', phone: '905321120004', balance: 900 });
+      expect(await moves({ memberId: zeynep })).toMatchObject({ total: 1, items: [{ type: 'CARD_GRANT', amount: 900 }] });
+      await a.api.delete(`/loyalty/members/${zeynep}`).expect(200);
+      expect(await card()).toEqual({ holder_name: null, phone: null, balance: 900 });
+    });
+  });
 });

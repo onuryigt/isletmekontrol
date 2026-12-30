@@ -14,7 +14,7 @@ import { lineTotal, type LineDiscount, type SaleItem, type SaleOptionGroup, type
 import type { FloorTicket, FloorView } from '../../../../lib/posFloor';
 import { kitchenSend, markKitchenLines } from '../kitchenGuard';
 import { isMoneyCommand } from '../moneyOps';
-import { assigned } from '../waiter';
+import { assigned, withHubWaiter } from '../waiter';
 import type { LocalLine, PrintAs } from '../localPrint';
 import { mergeUnits } from '../../../../lib/posOptions';
 import { applyOptimistic, movedTicket, pricingUnit, scaledLine, type ViewLine } from '../../ticketModel';
@@ -315,6 +315,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     tableId: base.tableId ?? null,
     label,
     ownerMembershipId: base.ownerMembershipId !== undefined ? base.ownerMembershipId : base.waiterMembershipId ?? undefined,
+    ...(base.waiterName ? { waiterName: base.waiterName } : {}),
     ...(base.tempNumber ? { tempNumber: base.tempNumber } : {}),
     ...(base.number ? { number: base.number } : {}),
     ...(base.status === 'OPEN' && !base.tempNumber && base.version > 0 ? { serverVersion: base.version } : {}),
@@ -491,7 +492,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     customerName: null,
     waiterMembershipId: null,
     ownerMembershipId: h.ownerMembershipId,
-    waiterName: h.lockedBy?.staffName ?? null,
+    waiterName: h.waiterName ?? h.lockedBy?.staffName ?? null,
     billRequestedAt: null,
     payingAt: null,
     lastOrderAt: null,
@@ -511,20 +512,21 @@ const movedOn = (base: Ticket, h: HubTicket, ownOps: ReadonlySet<string>) =>
 /**
  * İkinci kasa, kesinti: internet varken açılmış adisyonun bu cihazdaki kopyası, ana
  * kasanın sonradan yaptığı değişikliği bilmez. Yayın aynı ya da daha yeni sunucu
- * sürümünden geliyorsa kalem ve tutarlar ondan alınır; müşteri, garson, ödeme
- * geçmişi ve değişmeyen kalemin ayrıntısı eldeki kopyadan kalır.
+ * sürümünden geliyorsa kalem ve tutarlar ondan alınır; garson yayında farklıysa ondan;
+ * müşteri, ödeme geçmişi ve değişmeyen kalemin ayrıntısı eldeki kopyadan kalır.
  */
-export function seenAtHub<T extends Ticket>(base: T, h: HubTicket | undefined, ownOps: ReadonlySet<string>): T {
+export function seenAtHub<T extends Ticket>(known: T, h: HubTicket | undefined, ownOps: ReadonlySet<string>): T {
+  const base = withHubWaiter(known, h);
   if (!h || h.id !== base.id || base.status !== 'OPEN' || !(typeof h.serverVersion === 'number' && h.serverVersion >= base.version) ||
     !(movedOn(base, h, ownOps) || othersOps(h, ownOps))) return base;
   const { id: _id, localOnly: _local, fromHub: _from, tempNumber: _temp, number: _number, version: _version, status: _status, openedAt: _opened, openedByName: _by,
     closedAt: _closed, closedByName: _closedBy, terminalName: _terminal, businessDate: _date, changeGiven: _change, customerLabel: _label, customerName: _name,
     hasSale: _sale, payments: _payments, tableName, areaName: _area, waiterMembershipId: _waiter, ownerMembershipId: _owner, waiterName: _waiterName,
     billRequestedAt: _bill, payingAt: _paying, lastOrderAt: _last, lock: _lock, ...seen } = fromHubTicket(h, ownOps);
-  const known = new Map(base.lines.map(l => [l.id, l]));
+  const kept = new Map(base.lines.map(l => [l.id, l]));
   const sent = new Map(h.lines.map(l => [l.id, l]));
   const lines = seen.lines.map(l => {
-    const mine = known.get(l.id);
+    const mine = kept.get(l.id);
     const row = sent.get(l.id);
     if (!mine || !row || !sameChoice(mine, row)) return l;
     const same = mine.quantity === l.quantity && (mine.note ?? null) === (l.note ?? null) && !!mine.treat === !!l.treat &&
@@ -560,7 +562,7 @@ function floorTicket(h: HubTicket): FloorTicket {
     customerLabel: null,
     waiterMembershipId: null,
     ownerMembershipId: h.ownerMembershipId,
-    waiterName: h.lockedBy?.staffName ?? null,
+    waiterName: h.waiterName ?? h.lockedBy?.staffName ?? null,
     // Eski ana kasa açılış saatini bildirmez: süre 1970'ten değil şimdiden sayılır.
     openedAt: h.openedAt && Number.isFinite(Date.parse(h.openedAt)) ? h.openedAt : new Date().toISOString(),
     openedByName: '',

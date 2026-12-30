@@ -11,6 +11,7 @@ import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
 import type { SalePackage } from '../../lib/pos';
 import { stockOutWhen } from '../../lib/posFloor';
+import { useLanguage } from './terminalLanguage';
 import { STOCK_OUT_REASON_CHOICES, type StockOutReason } from '../../lib/stockOutReasons';
 import type { StockOutRow } from './posApi';
 import { searchKey } from './ui';
@@ -41,6 +42,7 @@ export function StockOutDialog({
   /** D3-8: işaretleri kim, ne zaman koydu (GET /pos/stock-outs). Verilmezse gösterilmez. */
   loadMarks?(): Promise<StockOutRow[]>;
 }) {
+  const { t: tr } = useLanguage();
   const ds = useDs();
   const titleId = useId();
   const [tab, setTab] = useState<string>(ALL);
@@ -64,7 +66,7 @@ export function StockOutDialog({
   const zone = pkg?.terminal.timezone ?? 'Europe/Istanbul';
   const markText = (id: string) => {
     const mark = marks.get(id);
-    return mark ? `${mark.setByName} · ${stockOutWhen(mark.createdAt, zone, Date.now(), true)}` : undefined;
+    return mark ? `${mark.setByName} · ${stockOutWhen(mark.createdAt, zone, Date.now(), true, tr)}` : undefined;
   };
   const query = searchKey(q);
   const items = useMemo(() => {
@@ -118,7 +120,7 @@ export function StockOutDialog({
   return (
     <Dialog open={open} onClose={onClose} aria-labelledby={titleId} fullWidth maxWidth="md" PaperProps={{ sx: { height: { md: '80dvh' } } }}>
       <DialogTitle id={titleId} fontWeight={700}>
-        Tükenen ürünler
+        {tr('Tükenen ürünler', 'Sold out items')}
       </DialogTitle>
       <Box sx={{ px: 3 }}>
         <TextField
@@ -126,13 +128,13 @@ export function StockOutDialog({
           fullWidth
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Ürün ya da seçenek ara"
-          inputProps={{ 'aria-label': 'Ürün ya da seçenek ara' }}
+          placeholder={tr('Ürün ya da seçenek ara', 'Search items or options')}
+          inputProps={{ 'aria-label': tr('Ürün ya da seçenek ara', 'Search items or options') }}
           InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> }}
         />
-        <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons="auto" aria-label="Kategoriler" sx={{ mt: 1 }}>
-          <Tab value={ALL} label="Tümü" />
-          <Tab value={OUT} label={`Tükenenler (${outCount})`} />
+        <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons="auto" aria-label={tr('Kategoriler', 'Categories')} sx={{ mt: 1 }}>
+          <Tab value={ALL} label={tr('Tümü', 'All')} />
+          <Tab value={OUT} label={`${tr('Tükenenler', 'Sold out')} (${outCount})`} />
           {(pkg?.categories ?? []).map((c) => (
             <Tab key={c.id} value={c.id} label={c.name} />
           ))}
@@ -146,12 +148,12 @@ export function StockOutDialog({
         )}
         {!items.length && !options.length ? (
           <Typography color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>
-            {tab === OUT ? 'Tükendi işaretli ürün ya da seçenek yok.' : 'Eşleşen ürün yok.'}
+            {tab === OUT ? tr('Tükendi işaretli ürün ya da seçenek yok.', 'No items or options are marked sold out.') : tr('Eşleşen ürün yok.', 'No matching items.')}
           </Typography>
         ) : (
           <Stack spacing={2}>
             {items.length > 0 && (
-              <Box component="ul" aria-label="Ürünler" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+              <Box component="ul" aria-label={tr('Ürünler', 'Menu items')} sx={{ listStyle: 'none', m: 0, p: 0 }}>
                 {items.map((i) => (
                   <Row
                     key={i.id}
@@ -174,9 +176,9 @@ export function StockOutDialog({
             {options.length > 0 && (
               <Box>
                 <Typography variant="overline" color="text.secondary">
-                  Seçenekler
+                  {tr('Seçenekler', 'Options')}
                 </Typography>
-                <Box component="ul" aria-label="Seçenekler" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+                <Box component="ul" aria-label={tr('Seçenekler', 'Options')} sx={{ listStyle: 'none', m: 0, p: 0 }}>
                   {options.map(({ g, o }) => (
                     <Row key={o.id} name={o.name} group={g.name} out={!!o.soldOut} busy={busy !== null} onChange={(v) => void toggle(o.id, { optionId: o.id }, v)} line={ds.line} crit={ds.crit} mark={markText(o.id)} reason={loadMarks ? (marks.get(o.id)?.reason ?? '') : undefined} onReason={(r) => void toggle(o.id, { optionId: o.id }, true, undefined, r)} />
                   ))}
@@ -188,15 +190,24 @@ export function StockOutDialog({
       </DialogContent>
       <DialogActions sx={{ px: 3 }}>
         <Typography variant="body2" color="text.secondary" sx={{ mr: 'auto' }}>
-          Değişiklik bütün terminallere hemen yansır.
+          {tr('Değişiklik bütün terminallere hemen yansır.', 'Changes reach all terminals immediately.')}
         </Typography>
         <Button onClick={onClose} variant="contained">
-          Tamam
+          {tr('Tamam', 'Done')}
         </Button>
       </DialogActions>
     </Dialog>
   );
 }
+
+const reasonText = (value: StockOutReason | '', tr: ReturnType<typeof useLanguage>['t']) => ({
+  NOT_DELIVERED: () => tr('Malzeme gelmedi', 'Ingredients not delivered'),
+  SOLD_OUT: () => tr('Stok bitti', 'Out of stock'),
+  MACHINE_FAULT: () => tr('Cihaz arızası', 'Equipment fault'),
+  MERGED_MENU: () => tr('Menü kapsamında kapalı', 'Closed by the menu'),
+  CLOSED_PERMANENTLY: () => tr('Kalıcı olarak kapalı', 'Closed permanently'),
+  NONE: () => tr('Sebep belirtilmedi', 'No reason given'),
+})[value || 'NONE']();
 
 function Row({
   name,
@@ -230,6 +241,7 @@ function Row({
   reason?: StockOutReason | '';
   onReason?(r: StockOutReason | null): void;
 }) {
+  const { t: tr } = useLanguage();
   const id = useId();
   const saved = remaining == null ? '' : String(remaining).replace('.', ',');
   const [draft, setDraft] = useState(saved);
@@ -251,8 +263,8 @@ function Row({
           {name}
         </Typography>
         {mark && (out || remaining != null) && (
-          <Typography variant="caption" color="text.secondary" noWrap component="p" aria-label={`İşaretleyen: ${mark}`}>
-            {out ? 'Tükendi' : 'Sayaç'}: {mark}
+          <Typography variant="caption" color="text.secondary" noWrap component="p" aria-label={`${tr('İşaretleyen', 'Marked by')}: ${mark}`}>
+            {out ? tr('Tükendi', 'Sold out') : tr('Sayaç', 'Counter')}: {mark}
           </Typography>
         )}
         {out && onReason && reason !== undefined && (
@@ -262,12 +274,12 @@ function Row({
             value={reason}
             disabled={busy}
             onChange={(e) => onReason((e.target.value || null) as StockOutReason | null)}
-            slotProps={{ htmlInput: { 'aria-label': `${group ? `${group}: ` : ''}${name} kapatma sebebi` } }}
+            slotProps={{ htmlInput: { 'aria-label': `${group ? `${group}: ` : ''}${tr('{name} kapatma sebebi', '{name}: reason for closing', { name })}` } }}
             sx={{ mt: 0.5, minWidth: 180, maxWidth: '100%' }}
           >
             {STOCK_OUT_REASON_CHOICES.map((c) => (
               <MenuItem key={c.value || 'none'} value={c.value}>
-                {c.label}
+                {reasonText(c.value, tr)}
               </MenuItem>
             ))}
           </TextField>
@@ -281,15 +293,15 @@ function Row({
           error={invalid}
           onBlur={commit}
           onKeyDown={(e) => e.key === 'Enter' && commit()}
-          placeholder="Sınırsız"
+          placeholder={tr('Sınırsız', 'Unlimited')}
           disabled={busy}
-          slotProps={{ htmlInput: { inputMode: kg ? 'decimal' : 'numeric', 'aria-label': `${name} kalan ${kg ? 'kg' : 'adet'}` } }}
+          slotProps={{ htmlInput: { inputMode: kg ? 'decimal' : 'numeric', 'aria-label': kg ? tr('{name} kalan kg', '{name}: kg left', { name }) : tr('{name} kalan adet', '{name}: quantity left', { name }) } }}
           sx={{ width: 104 }}
-          helperText={invalid ? (kg ? 'Ör. 1,250' : 'Tam sayı girin') : kg ? 'kg' : remaining ? 'kaldı' : undefined}
+          helperText={invalid ? (kg ? tr('Ör. 1,250', 'E.g. 1.250') : tr('Tam sayı girin', 'Enter a whole number')) : kg ? 'kg' : remaining ? tr('kaldı', 'left') : undefined}
         />
       )}
-      {out && <Chip size="small" label="Tükendi" sx={{ color: crit, fontWeight: 700 }} variant="outlined" />}
-      <Switch checked={out} disabled={busy} onChange={(e) => onChange(e.target.checked)} slotProps={{ input: { 'aria-label': `${group ? `${group}: ` : ''}${name} tükendi` } }} />
+      {out && <Chip size="small" label={tr('Tükendi', 'Sold out')} sx={{ color: crit, fontWeight: 700 }} variant="outlined" />}
+      <Switch checked={out} disabled={busy} onChange={(e) => onChange(e.target.checked)} slotProps={{ input: { 'aria-label': `${group ? `${group}: ` : ''}${tr('{name} tükendi', '{name}: sold out', { name })}` } }} />
     </Box>
   );
 }

@@ -15,6 +15,7 @@ import { fmtMoney } from '../../../lib/format';
 import { errorCode } from '../../../lib/posTicketOps';
 import type { PosApi } from '../posApi';
 import { RegisterTextField } from '../RegisterTextField';
+import { useLanguage } from '../terminalLanguage';
 import { payErrorText } from './paymentModel';
 
 export interface CorporateLookup {
@@ -60,6 +61,7 @@ export function CorporateCode({
   /** Şirkete yazar; `override`: yetkili onayıyla limit aşımı. Hata fırlatırsa burada gösterilir. */
   onPay(r: CorporateLookup, code: string, payAmount: number, override: boolean): Promise<void>;
 }) {
+  const { t: tr } = useLanguage();
   const ds = useDs();
   const [code, setCode] = useState('');
   const [found, setFound] = useState<CorporateLookup | null>(null);
@@ -79,7 +81,7 @@ export function CorporateCode({
       const result = await api.corporateLookup({ code: c, ...(ticketId ? { ticketId } : {}), amount });
       if (request === revision.current) setFound(result);
     } catch (err) {
-      if (request === revision.current) setError({ text: payErrorText(err), approvable: false });
+      if (request === revision.current) setError({ text: payErrorText(err, tr), approvable: false });
     } finally {
       if (request === revision.current) setBusy(false);
     }
@@ -93,7 +95,7 @@ export function CorporateCode({
     try {
       await onPay(found, code.trim(), corporateAmount(found, amount), override);
     } catch (err) {
-      setError({ text: payErrorText(err), approvable: errorApprovable(err) });
+      setError({ text: payErrorText(err, tr), approvable: errorApprovable(err) });
     } finally {
       paying.current = false;
       setBusy(false);
@@ -102,11 +104,11 @@ export function CorporateCode({
 
   const share = found ? corporateAmount(found, amount) : 0;
   return (
-    <Box component="section" aria-label="Anlaşmalı şirket çalışanı" sx={{ mb: 1.5, p: 1.5, border: `1px solid ${ds.line}`, borderRadius: '12px' }}>
+    <Box component="section" aria-label={tr('Anlaşmalı şirket çalışanı', 'Contracted company employee')} sx={{ mb: 1.5, p: 1.5, border: `1px solid ${ds.line}`, borderRadius: '12px' }}>
       <Stack direction="row" spacing={1} alignItems="center">
         <BadgeOutlinedIcon sx={{ color: ds.ink3 }} aria-hidden />
         <RegisterTextField
-          label="Anlaşmalı şirket çalışan kodu"
+          label={tr('Anlaşmalı şirket çalışan kodu', 'Company employee code')}
           disabled={disabled || (busy && !!found)}
           value={code}
           onValue={(v) => {
@@ -127,7 +129,7 @@ export function CorporateCode({
           inputProps={{ maxLength: 40 }}
         />
         <Button variant="outlined" color="inherit" onClick={() => void lookup()} disabled={disabled || busy || code.trim().length < 2} sx={{ minHeight: 40, flex: 'none' }}>
-          Sorgula
+          {tr('Sorgula', 'Look up')}
         </Button>
       </Stack>
       {found && (
@@ -137,25 +139,25 @@ export function CorporateCode({
           </Typography>
           <Typography variant="body2" color="text.secondary">
             {[
-              found.employeeRemaining !== null ? `Kişi kalan ${fmtMoney(found.employeeRemaining)}` : null,
-              found.companyRemaining !== null ? `Şirket kalan ${fmtMoney(found.companyRemaining)}` : null,
-              found.dailyMealLimit !== null ? `Bugün ${found.mealsToday}/${found.dailyMealLimit} öğün` : null,
+              found.employeeRemaining !== null ? tr('Kişi kalan {amount}', 'Employee has {amount} left', { amount: fmtMoney(found.employeeRemaining) }) : null,
+              found.companyRemaining !== null ? tr('Şirket kalan {amount}', 'Company has {amount} left', { amount: fmtMoney(found.companyRemaining) }) : null,
+              found.dailyMealLimit !== null ? tr('Bugün {n}/{max} öğün', 'Meals today {n}/{max}', { n: found.mealsToday, max: found.dailyMealLimit }) : null,
             ]
               .filter(Boolean)
-              .join(' · ') || 'Limitsiz'}
+              .join(' · ') || tr('Limitsiz', 'No limit')}
           </Typography>
           {found.problem || !found.usable ? (
-            <Alert severity="error">{found.problem?.message || 'Çalışan kodu kullanılamıyor.'}</Alert>
+            <Alert severity="error">{found.problem?.message || tr('Çalışan kodu kullanılamıyor.', 'This employee code cannot be used.')}</Alert>
           ) : (
             <>
               {share < amount && (
                 <Typography variant="body2">
-                  Şirket payı {fmtMoney(share, currency)}; kalan {fmtMoney(amount - share, currency)} çalışandan başka yöntemle alınır.
+                  {tr('Şirket payı {share}; kalan {rest} çalışandan başka yöntemle alınır.', 'Company pays {share}; the employee pays the remaining {rest} another way.', { share: fmtMoney(share, currency), rest: fmtMoney(amount - share, currency) })}
                 </Typography>
               )}
-              {!found.withinLimits && <Alert severity="warning">Limit aşılıyor; yazarken yetkili onayı istenebilir.</Alert>}
+              {!found.withinLimits && <Alert severity="warning">{tr('Limit aşılıyor; yazarken yetkili onayı istenebilir.', 'Over the limit; manager approval may be required.')}</Alert>}
               <Button variant="contained" onClick={() => void pay(false)} disabled={disabled || busy || share <= 0} sx={{ minHeight: 48, alignSelf: 'flex-start' }}>
-                Şirkete yaz · {fmtMoney(share, currency)}
+                {tr('Şirkete yaz', 'Charge to company')} · {fmtMoney(share, currency)}
               </Button>
             </>
           )}
@@ -168,7 +170,7 @@ export function CorporateCode({
           action={
             error.approvable ? (
               <Button color="inherit" size="small" onClick={() => void pay(true)} disabled={disabled || busy} sx={{ minHeight: 40, fontWeight: 700 }}>
-                Yetkili onayıyla yaz
+                {tr('Yetkili onayıyla yaz', 'Charge with manager approval')}
               </Button>
             ) : undefined
           }

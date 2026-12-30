@@ -4,6 +4,7 @@ import type { Response } from 'express';
 import { Access } from '../access/access';
 import { CurrentAccess } from '../common/decorators';
 import {
+  ActivityQueryDto,
   AdjustDto,
   CreateMemberDto,
   EarnDto,
@@ -25,6 +26,7 @@ import {
 } from './loyalty.dto';
 import { BranchProgramService } from './branch-program.service';
 import { LoyaltyService } from './loyalty.service';
+import { MemberActivityService } from './member-activity.service';
 import { MemberReportService } from './member-report.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -40,6 +42,7 @@ export class LoyaltyController {
     private readonly loyalty: LoyaltyService,
     private readonly memberReports: MemberReportService,
     private readonly branchPrograms: BranchProgramService,
+    private readonly activities: MemberActivityService,
   ) {}
 
   @Get('scope')
@@ -155,6 +158,12 @@ export class LoyaltyController {
   @Get('transactions')
   transactions(@CurrentAccess() access: Access, @Query() q: TransactionQueryDto) {
     return this.loyalty.transactions(access, q);
+  }
+
+  /** Üyenin paket ve hediye kartı hareketleri. */
+  @Get('activity')
+  activity(@CurrentAccess() access: Access, @Query() q: ActivityQueryDto) {
+    return this.activities.list(access, q);
   }
 
   @Get('report')

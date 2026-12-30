@@ -10,7 +10,7 @@ import { Box, Button, Chip, Stack, Typography } from '@mui/material';
 import { useDs } from '../../../design/ds';
 import { fmtMoney, timeOf } from '../../../lib/format';
 import type { PaymentStatus, TicketPayment } from '../../../lib/pos';
-import { MODE_LABEL, paymentStatus, SPECIAL_KINDS, STATUS_LABEL } from './paymentModel';
+import { MODE_LABEL, paymentStatus, SPECIAL_KINDS, statusText } from './paymentModel';
 
 export function PaymentHistory({
   currency,
@@ -77,7 +77,7 @@ export function PaymentHistory({
               <Typography sx={{ fontWeight: 700, flex: 1, minWidth: 0 }} noWrap>
                 {p.name}
               </Typography>
-              <Chip size="small" label={t(STATUS_LABEL[st], { SUCCESS: 'Successful', PENDING: 'Pending', FAILED: 'Failed', VOIDED: 'Deleted', PENDING_DEVICE_VOID: 'Waiting for device cancellation', RETURNED: 'Refunded' }[st])} sx={{ bgcolor: tone[st].bg, color: tone[st].fg, fontWeight: 700 }} />
+              <Chip size="small" label={statusText(st, t)} sx={{ bgcolor: tone[st].bg, color: tone[st].fg, fontWeight: 700 }} />
               <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', textDecoration: gone ? 'line-through' : 'none' }}>
                 {fmtMoney(p.amount, currency)}
                 {p.tip ? (

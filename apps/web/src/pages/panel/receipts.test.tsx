@@ -883,6 +883,9 @@ describe('POS fişi: panelden düzeltme (POS-5)', () => {
     const actions = await screen.findByRole('region', { name: 'Adisyon düzeltme' });
     await userEvent.click(within(actions).getByRole('button', { name: 'Adisyonu iptal et' }));
     const dialog = await screen.findByRole('dialog', { name: 'Adisyonu iptal et' });
+    // Çift dokunuşun ikincisi pencerenin dışına düşer; pencere açık kalır.
+    await userEvent.click(dialog.closest('.MuiDialog-container')!);
+    expect(dialog).toBeInTheDocument();
     expect(dialog).toHaveTextContent('Müşteriye parasını geri verin');
     await userEvent.click(within(dialog).getByRole('combobox', { name: /Sebep/ }));
     await userEvent.click(await screen.findByRole('option', { name: 'Yönetici kararı' }));

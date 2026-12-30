@@ -47,6 +47,7 @@ import { NUM, PartySelect } from '../finance/ledgerCommon';
 import { BalanceView, MemberCreateDialog, OperatePanel, TierLine, UnitSelects, useLoyaltyUnits, useMemberAt } from './common';
 import { t as translate } from '../../../i18n';
 import { MemberBirthdayPanel } from './LoyaltyBirthday';
+import { MemberGiftCards } from './MemberGiftCards';
 import { MemberSeries } from './MemberReport';
 
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -173,7 +174,7 @@ function MemberPromotions({ memberId }: { memberId: string }) {
   );
 }
 
-function MemberDialog({ id, branch, branches, smsEnabled, series, onClose }: { id: string; branch: LoyaltyBranch | undefined; branches: LoyaltyBranch[]; smsEnabled: boolean; series: boolean; onClose(): void }) {
+function MemberDialog({ id, branch, branches, smsEnabled, series, activity, onClose }: { id: string; branch: LoyaltyBranch | undefined; branches: LoyaltyBranch[]; smsEnabled: boolean; series: boolean; activity: boolean; onClose(): void }) {
   const currency = useLoyaltyCurrency();
   const q = useLoyaltyMember(id);
   const m = q.data;
@@ -240,9 +241,11 @@ function MemberDialog({ id, branch, branches, smsEnabled, series, onClose }: { i
               </Card>
             )}
             {!m.deleted && !m.archivedAt && <MemberPromotions memberId={m.id} />}
+            {canEdit && !m.deleted && !m.archivedAt && <MemberGiftCards member={m} currency={currency} />}
             {series && !m.deleted && (
               <Box>
                 <Button size="small" onClick={() => setShowSeries(!showSeries)} aria-expanded={showSeries}>{showSeries ? translate('Dönem dökümünü gizle') : translate('Dönem dökümünü göster')}</Button>
+                {activity && <Button size="small" component={RouterLink} to={`${LOYALTY_PATHS.transactions}?gorunum=paket-kart&uye=${m.id}`}>{translate('Paket ve kart hareketleri')}</Button>}
                 {showSeries && <Box sx={{ mt: 1 }}><MemberSeries memberId={m.id} type={m.program.type} /></Box>}
               </Box>
             )}
@@ -469,7 +472,7 @@ export function LoyaltyMembersPage() {
           }}
         />
       )}
-      {openId && <MemberDialog key={openId} id={openId} branch={units.branch} branches={units.businessBranches} smsEnabled={units.smsEnabled} series={!!units.scope.data?.memberReport && !!program?.canManage} onClose={() => setParam('uye', '')} />}
+      {openId && <MemberDialog key={openId} id={openId} branch={units.branch} branches={units.businessBranches} smsEnabled={units.smsEnabled} series={!!units.scope.data?.memberReport && !!program?.canManage} activity={!!units.scope.data?.memberActivity} onClose={() => setParam('uye', '')} />}
     </LoyaltyCurrency.Provider>
   );
 }

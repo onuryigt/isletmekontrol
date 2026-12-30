@@ -69,7 +69,7 @@ import { ConnectionIndicator } from './ConnectionIndicator';
 import { ticketLabel } from './offline/labels';
 import { checkOfflineMove, offlineMoveRoute, pendingTableId } from './offline/tableMove';
 import { moneyRoute, prepareMoney } from './offline/moneyAccess';
-import { offlineWaiterRoute, waiterChoices, withPendingWaiter } from './offline/waiter';
+import { offlineWaiterRoute, waiterChoices } from './offline/waiter';
 import { useOffline } from './offline/OfflineContext';
 import { KITCHEN_SENT_TEXT, kitchenSend } from './offline/kitchenGuard';
 import { localPrintReady, printedAtTill } from './offline/localPrint';
@@ -272,7 +272,7 @@ export function SaleScreen({
   // POS-10a: sayfa yenilenince (ya da kesikken yeniden açılınca) yarım kalan hızlı satış adisyonu geri gelir.
   // Yalnız masasız hızlı satış saklanır: masadan çıkıp Hızlı satış'a basınca masanın adisyonu açılmaz.
   const visibleCached = useCallback((items: Ticket[]) =>
-    rt.snapshots.visibleCached(terminal.id, session.staff.membershipId, items.map(t => withPendingWaiter(t, rt.outbox.entries()))),
+    rt.snapshots.visibleCached(terminal.id, session.staff.membershipId, items.map(t => rt.withWaiter(t))),
   [rt, terminal.id, session.staff.membershipId]);
   const activeKey = `ik.pos.active.${terminal.id}`;
   const isQuick = (t: Ticket | null | undefined): t is Ticket =>
@@ -2106,7 +2106,7 @@ export function SaleScreen({
       else moves.set(e.ticketId, [e]);
     }
     return (row: Ticket): Ticket => {
-      const t = withPendingWaiter(row, off.entries);
+      const t = rt.withWaiter(row);
       const entries = moves.get(t.id);
       if (!entries) return t;
       const dest = pendingTableId(t.tableId, entries);
@@ -2114,7 +2114,8 @@ export function SaleScreen({
       const place = locateTable(floor, dest);
       return { ...t, tableId: dest, tableName: place?.tableName ?? null, areaName: place?.areaName ?? null, orderType: 'DINE_IN' };
     };
-  }, [floor, off.entries]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- garson, ana kasanın yayınından da okunur
+  }, [floor, off.entries, off.hub.tickets, rt]);
   const activeTables = tableMode && view ? [view, ...openTickets.filter(t => t.id !== activeId && displayTicket(t).tableId)] : [];
   const tabs = tableMode && (
     <Box role="group" aria-label={tr('Açık masalar', 'Open tables')}
@@ -2502,7 +2503,7 @@ export function SaleScreen({
             {ticket.server && !ticket.server.localOnly && <FiscalTools key={"fiscal-" + ticket.server.id} id={ticket.server.id} open={ticket.server.status === 'OPEN'} offline={!online} showBadge={false} />}
               {tableMode && ticket.server && (
                 <TableContext
-                  ticket={withPendingWaiter(ticket.server, off.entries)}
+                  ticket={rt.withWaiter(ticket.server)}
                   readOnly={readOnly}
                   showWaiter
                   sinceText={durationText(minutesSince(ticket.server.openedAt, Date.now()))}
@@ -2737,7 +2738,7 @@ export function SaleScreen({
       <WaiterDialog
         open={waiterOpen}
         staff={waiterStaff}
-        current={(ticket.server && withPendingWaiter(ticket.server, off.entries).waiterMembershipId) ?? null}
+        current={(ticket.server && rt.withWaiter(ticket.server).waiterMembershipId) ?? null}
         busy={waiterBusy}
         error={waiterError}
         onClose={() => setWaiterOpen(false)}

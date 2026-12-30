@@ -1,4 +1,4 @@
-import { useCallback, createContext, useContext, useSyncExternalStore } from 'react';
+import { useCallback, createContext, useContext, useRef, useSyncExternalStore } from 'react';
 import { currentLocale, format, splitContext, t as panelText, useInPanel, type Vars } from '../../i18n';
 import { DEFAULT_SETTINGS, POS_LANGUAGES, type PosLanguage, type TerminalSettings } from '../../lib/posFloor';
 import { translate } from './terminalWords';
@@ -42,6 +42,15 @@ export function useLanguage() {
       window.dispatchEvent(new Event(key));
     },
   };
+}
+
+export type Say = (tr: string, english: string, vars?: Vars) => string;
+/** Terminalin dilinde metin; dil değişse de aynı işlev kalır, geri çağrılar ve okumalar yeniden başlamaz. */
+export function useSteadyText(): Say {
+  const { t } = useLanguage();
+  const latest = useRef(t);
+  latest.current = t;
+  return useCallback<Say>((tr, english, vars) => latest.current(tr, english, vars), []);
 }
 
 /** Geçen süre terminalin dilinde (`durationText` panelin dilini izler). */

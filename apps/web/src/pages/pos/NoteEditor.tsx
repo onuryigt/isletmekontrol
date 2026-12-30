@@ -26,8 +26,9 @@ export function noteChoice(value: string, text: string, limit: number) {
 }
 
 export function NoteLimitHint() {
+  const { t: tr } = useLanguage();
   return <Typography component="p" role="status" variant="caption">
-    Sığmayan hazır notlar kapalı. Eklemek için notu kısaltın.
+    {tr('Sığmayan hazır notlar kapalı. Eklemek için notu kısaltın.', 'Preset notes that do not fit are disabled. Shorten the note to add them.')}
   </Typography>;
 }
 
@@ -35,7 +36,7 @@ export function NoteField({
   value,
   onChange,
   presets,
-  placeholder = "Mutfağa not (ör. az tuzlu)",
+  placeholder,
   autoFocus,
   disabled = false,
   onSubmit,
@@ -52,7 +53,7 @@ export function NoteField({
   onQuickSave?(value: string): void;
 }) {
   const ds = useDs();
-  const { t } = useLanguage();
+  const { t: tr } = useLanguage();
   const ring = useFocusRing();
   const labelId = useId();
   const choices = presets.map(p => ({ ...p, ...noteChoice(value, p.text, NOTE_MAX) }));
@@ -60,10 +61,10 @@ export function NoteField({
     <Box component="section" aria-labelledby={labelId}>
       <Typography id={labelId} component="h3" sx={{ fontWeight: 700, fontSize: 15, mb: 1, display: 'flex', alignItems: 'center', gap: 0.75 }}>
         <StickyNote2OutlinedIcon fontSize="small" sx={{ color: ds.ink3 }} aria-hidden />
-        Not
+        {tr('Not', 'Note')}
       </Typography>
       {presets.length > 0 && (
-        <Box role="group" aria-label="Hazır notlar" sx={{ gap: 1, mb: 1,
+        <Box role="group" aria-label={tr('Hazır notlar', 'Preset notes')} sx={{ gap: 1, mb: 1,
           ...(onQuickSave
             ? { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))' }
             : { display: 'flex', flexWrap: 'wrap' }),
@@ -84,13 +85,13 @@ export function NoteField({
                 </ButtonBase>
                 {onQuickSave && (
                   <ButtonBase
-                    aria-label={`${p.text} · ${t('Kaydet', 'Save')}`}
+                    aria-label={`${p.text} · ${tr('Kaydet', 'Save')}`}
                     disabled={disabled || blocked || !!value || !p.text.trim()}
                     onClick={() => onQuickSave(p.text.trim())}
                     sx={{ minHeight: 44, minWidth: 48, px: 1.5, flexShrink: 0, borderLeft: `1px solid ${ds.line2}`,
                       color: ds.ink2, fontWeight: 700, fontSize: 14, '&.Mui-disabled': { opacity: .45 }, ...ring }}
                   >
-                    {t('Kaydet', 'Save')}
+                    {tr('Kaydet', 'Save')}
                   </ButtonBase>
                 )}
               </Box>
@@ -99,7 +100,7 @@ export function NoteField({
         </Box>
       )}
       {choices.some(p => p.blocked) && <NoteLimitHint />}
-      <NoteKeyboard value={value} onChange={onChange} label="Kalem notu" maxLength={NOTE_MAX} disabled={disabled}>
+      <NoteKeyboard value={value} onChange={onChange} label={tr('Kalem notu', 'Item note')} maxLength={NOTE_MAX} disabled={disabled}>
         <TextField
           fullWidth
           disabled={disabled}
@@ -118,10 +119,10 @@ export function NoteField({
             e.stopPropagation();
             if (!disabled) onSubmit();
           }}
-          placeholder={placeholder}
+          placeholder={placeholder ?? tr('Mutfağa not (ör. az tuzlu)', 'Note to the kitchen (e.g. less salt)')}
           autoComplete="off"
           helperText={`${value.length}/${NOTE_MAX}`}
-          slotProps={{ htmlInput: { 'aria-label': 'Kalem notu', maxLength: NOTE_MAX, enterKeyHint: 'done' }, input: { sx: { minHeight: 48 } }, formHelperText: { sx: { textAlign: 'right', mr: 0 } } }}
+          slotProps={{ htmlInput: { 'aria-label': tr('Kalem notu', 'Item note'), maxLength: NOTE_MAX, enterKeyHint: 'done' }, input: { sx: { minHeight: 48 } }, formHelperText: { sx: { textAlign: 'right', mr: 0 } } }}
         />
       </NoteKeyboard>
     </Box>
@@ -148,6 +149,7 @@ export function NoteDialog({
   onClose(): void;
   onSave(note: string | null): void;
 }) {
+  const { t: tr } = useLanguage();
   const [note, setNote] = useState(initial ?? '');
   const titleId = useId();
   const normalized = note.trim() || null;
@@ -161,7 +163,7 @@ export function NoteDialog({
     <Dialog open onClose={busy ? undefined : onClose} aria-labelledby={titleId} fullWidth maxWidth="sm"
       sx={{ '@media (max-width: 480px)': { '& .MuiDialog-paper': { m: 1, width: 'calc(100% - 16px)', maxHeight: 'calc(100% - 16px)' } } }}>
       <DialogTitle id={titleId} fontWeight={700}>
-        {lineName} · not
+        {lineName} · {tr('not', 'note')}
       </DialogTitle>
       <DialogContent>
         <NoteField value={note} onChange={setNote} presets={presets} autoFocus disabled={busy || stale} onSubmit={save}
@@ -181,14 +183,14 @@ export function NoteDialog({
       <DialogActions sx={{ px: { xs: 1.5, sm: 3 }, pb: 2, gap: 1, flexWrap: 'wrap' }}>
         {initial && (
           <Button color="error" onClick={() => onSave(null)} disabled={busy || stale} sx={{ mr: 'auto', minHeight: 48 }}>
-            Notu sil
+            {tr('Notu sil', 'Delete note')}
           </Button>
         )}
         <Button disabled={busy} onClick={onClose} sx={{ minHeight: 48 }}>
-          Vazgeç
+          {tr('Vazgeç', 'Cancel')}
         </Button>
         <Button variant="contained" onClick={save} disabled={busy || stale || unchanged} sx={{ minHeight: 48, minWidth: 120 }}>
-          {busy ? 'Kaydediliyor…' : 'Kaydet'}
+          {busy ? tr('Kaydediliyor…', 'Saving…') : tr('Kaydet', 'Save')}
         </Button>
       </DialogActions>
     </Dialog>
