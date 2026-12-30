@@ -7,7 +7,7 @@
 import CheckBoxIcon from '@mui/icons-material/CheckBox';
 import CheckBoxOutlineBlankIcon from '@mui/icons-material/CheckBoxOutlineBlank';
 import { Box, Button, ButtonBase, Chip, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 import { useDs } from '../../../design/ds';
 import { fmtMoney } from '../../../lib/format';
@@ -50,6 +50,13 @@ export function SplitPanel({
   const ds = useDs();
   const ring = useFocusRing();
   const [tab, setTab] = useState<'lines' | 'people'>(split?.mode === 'ITEMS' ? 'people' : 'lines');
+  // Yalnız kalem listesini kaydır, ödeme penceresinin konumunu değiştirme.
+  const revealShares = useCallback((buttons: HTMLDivElement | null) => {
+    const list = buttons?.closest('ul');
+    if (!buttons || !list) return;
+    const bottom = buttons.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom;
+    if (bottom > 0) list.scrollTop += Math.ceil(bottom);
+  }, []);
   const unpaidCount = lines.filter((l) => !lineUnpaid(l).paid).length;
   const itemsSplit = split?.mode === 'ITEMS' ? (split as ItemsSplit) : null;
 
@@ -134,7 +141,7 @@ export function SplitPanel({
                 </ButtonBase>
                 {on && !split && l.kind === 'ITEM' && !l.measuredKg && !l.packageGrantId && !l.treat &&
                   l.quantity === 1 && u.quantity === 1 && u.net >= 2 && (selection.size === 1 || q === 0.5) && (
-                  <ToggleButtonGroup exclusive value={q} aria-label={l.name} disabled={disabled}
+                  <ToggleButtonGroup ref={selection.size === 1 ? revealShares : undefined} exclusive value={q} aria-label={l.name} disabled={disabled}
                     onChange={(_, value) => { if (value !== null) onQty(l, value); }}
                     sx={{ display: 'flex', mx: 1, mb: 1 }}>
                     {[0.5, 1].map(value => {
@@ -142,7 +149,7 @@ export function SplitPanel({
                       const amount = fmtMoney(lineSelectionAmount(u, value), currency);
                       return <ToggleButton key={value} value={value} aria-label={l.name + ' · ' + share + ' · ' + amount}
                         sx={{ flex: 1, minHeight: 48, px: 0.5, py: 1, flexWrap: 'wrap', gap: 0.5, fontVariantNumeric: 'tabular-nums',
-                          '&.Mui-selected': { bgcolor: ds.accentSoft, color: ds.ink, fontWeight: 700, boxShadow: 'inset 0 -3px ' + ds.accent } }}>
+                          '&.Mui-selected, &.Mui-selected:hover, &.Mui-selected:focus-visible': { bgcolor: ds.accentSoft, color: ds.ink, fontWeight: 700, boxShadow: 'inset 0 -3px ' + ds.accent } }}>
                         <strong>{share}</strong> {amount}
                       </ToggleButton>;
                     })}

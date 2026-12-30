@@ -140,6 +140,22 @@ describe('Ödeme provası · gerçek kalem paneli',()=>{
     expect(save).not.toHaveBeenCalled();
   });
 
+  it('son satırı seçince yalnız listeyi pay düğmelerini gösterecek kadar kaydırır', async () => {
+    const { actor } = mount([line('p','Pide',1,12000)]);
+    const list = screen.getByRole('list',{name:'Ödenecek kalemler'});
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function(this: HTMLElement) {
+      return { bottom: this === list ? 180 : 222.5 } as DOMRect;
+    });
+    try {
+      await actor.click(screen.getByRole('checkbox',{name:/^Pide,/}));
+      expect(list.scrollTop).toBe(43);
+      await actor.click(role('Pide · 1/2 · ₺60,00'));
+      expect(list.scrollTop).toBe(43);
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
   it('tek üründe indirimli yarı tutar ve tam tutar arasında geçiş ödeme başlatmaz', async () => {
     const { actor, save, payGroup } = mount([line('p','Pide',1,12000,{netTotal:10001}), line('c','Çay',1,1500)]);
     const sum = screen.getByLabelText('Seçilen kuruş');
