@@ -67,6 +67,7 @@ export interface SetMenuDialogProps {
   initial?: { selection?: SetSelection; note?: string | null; quantity?: number };
   lastChoice?: SelectionPayload | null;
   busy?: boolean;
+  stale?: boolean;
   error?: string | null;
   /** POS-2b: "Eklemeden sonra açık kalsın" (yalnız eklemede). */
   keepOpen?: boolean;
@@ -76,7 +77,7 @@ export interface SetMenuDialogProps {
   onSubmit(r: SetMenuDialogResult): void;
 }
 
-export function SetMenuDialog({ item, groups, notePresets, notePlaceholder, mode, initial, lastChoice, busy, error, keepOpen, onKeepOpen, flash, onClose, onSubmit }: SetMenuDialogProps) {
+export function SetMenuDialog({ item, groups, notePresets, notePlaceholder, mode, initial, lastChoice, busy, stale, error, keepOpen, onKeepOpen, flash, onClose, onSubmit }: SetMenuDialogProps) {
   const currency = useItemCurrency();
   const ds = useDs();
   const ring = useFocusRing();
@@ -141,7 +142,7 @@ export function SetMenuDialog({ item, groups, notePresets, notePlaceholder, mode
   };
 
   const submit = () => {
-    if (busy) return;
+    if (stale || busy) return;
     if (!v.valid) {
       setTried(true);
       const idx = steps.findIndex((s) => s.key === v.firstMissing?.stepKey);
@@ -270,7 +271,7 @@ export function SetMenuDialog({ item, groups, notePresets, notePlaceholder, mode
         unitPrice={unit}
         primaryLabel={`${mode === 'edit' ? 'Kaydet' : 'Ekle'} · ${fmtMoney(lineTotal(unit, qty), currency)}`}
         primaryRef={addRef}
-        canSubmit={v.valid}
+        canSubmit={!stale && v.valid}
         busy={busy}
         onSubmit={submit}
         onCancel={onClose}

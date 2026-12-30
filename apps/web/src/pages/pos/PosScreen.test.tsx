@@ -963,7 +963,7 @@ describe('satış ekranı (/satis)', () => {
       expect(screen.queryByRole('dialog', { name: 'Öğle menüsü' })).toBeNull();
     });
 
-    it('set menü: adım adım, bileşen seçeneği, alternatif bölüm, özet ve doğru bileşen yükü', async () => {
+    it.each(['normal', 'başka kasada not değişti'])('set menü: adım adım, bileşen seçeneği, alternatif bölüm, özet ve doğru bileşen yükü (%s)', async scenario => {
       const server = posServer();
       renderPos(server.routes, { signedIn: true });
       await userEvent.click(await screen.findByRole('button', { name: /^Öğle menüsü,/ }));
@@ -1012,7 +1012,18 @@ describe('satış ekranı (/satis)', () => {
       await userEvent.click(within(edit).getByRole('button', { name: 'İçecek ya da Tatlı değiştir' }));
       await userEvent.click(within(edit).getByRole('radio', { name: 'İçecek' }));
       await userEvent.keyboard('1'); // Kola
-      await userEvent.click(within(edit).getByRole('button', { name: /^Kaydet · ₺350,00/ }));
+      const save = within(edit).getByRole('button', { name: /^Kaydet · ₺350,00/ });
+      if (scenario === 'başka kasada not değişti') {
+        server.bumpElsewhere(t => ({ ...t, lines: t.lines.map(l => ({ ...l, note: 'Fındık alerjisi' })) }));
+        await userEvent.click(save);
+        expect(await within(edit).findByText('Adisyon değişti. Sepeti yeniden kontrol edin.')).toBeVisible();
+        expect(save).toBeDisabled();
+        await userEvent.keyboard('{Enter}');
+        expect(server.ticket!.lines[0].note).toBe('Fındık alerjisi');
+        expect(server.commands.filter(c => c.body.type === 'UPDATE_LINE')).toHaveLength(1);
+        return;
+      }
+      await userEvent.click(save);
       await waitFor(() => expect(lastCmd(server)).toMatchObject({ type: 'UPDATE_LINE', components: [{ slotId: 's-ana', menuItemId: ITEM_BURGER, options: [{ optionId: 'o-az' }] }, { slotId: 's-icecek', menuItemId: ITEM_KOLA }] }));
       expect(await within(lines).findByText('İçecek: Kola')).toBeInTheDocument();
     });
@@ -1441,4 +1452,60 @@ describe('satış ekranı (/satis)', () => {
       expect(lastCmd(server).tendered).toBeUndefined();
     });
   });
+});
+
+it('başka kasada eklenen alerji notunu eski pencerenin ikinci kaydı ezmez', async () => {
+  const server = posServer();
+  renderPos(server.routes, { signedIn: true });
+  await userEvent.click(await screen.findByRole('button', { name: /^Çay,/ }));
+  await waitFor(() => expect(payButton('Nakit ile öde')).toBeEnabled());
+  await openLineTools('Çay');
+  await userEvent.click(screen.getByRole('button', { name: 'Çay notu' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Çay · not' }));
+  await userEvent.click(dialog.getByRole('button', { name: 'Soğansız' }));
+  server.bumpElsewhere(t => ({ ...t, lines: t.lines.map(l => ({ ...l, note: 'Fındık alerjisi' })) }));
+  await userEvent.click(dialog.getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(server.commands.some(c => c.body.type === 'SET_NOTE')).toBe(true));
+  expect(await dialog.findByText('Adisyon değişti. Sepeti yeniden kontrol edin.')).toBeVisible();
+  const again = dialog.getByRole('button', { name: 'Kaydet' });
+  expect(again).toBeDisabled();
+  fireEvent.click(again);
+  fireEvent.keyDown(dialog.getByRole('textbox', { name: 'Kalem notu' }), { key: 'Enter' });
+  await userEvent.click(dialog.getByRole('button', { name: 'Vazgeç' }));
+  await openLineTools('Çay');
+  await userEvent.click(screen.getByRole('button', { name: 'Çay notu' }));
+  const fresh = within(await screen.findByRole('dialog', { name: 'Çay · not' }));
+  expect(fresh.getByRole('textbox', { name: 'Kalem notu' })).toHaveValue('Fındık alerjisi');
+  expect(fresh.getByRole('button', { name: 'Notu sil' })).toBeEnabled();
+  expect(server.ticket!.lines[0].note).toBe('Fındık alerjisi');
+  expect(server.commands.filter(c => c.body.type === 'SET_NOTE')).toHaveLength(1);
+});
+
+it('seçenek düzenlenirken diğer kasanın notu ikinci kayıtta korunur', async () => {
+  const server = posServer();
+  renderPos(server.routes, { signedIn: true });
+  await userEvent.click(await screen.findByRole('button', { name: /^Latte,/ }));
+  const dialog = await screen.findByRole('dialog', { name: 'Latte' });
+  await userEvent.click(within(dialog).getByRole('radio', { name: 'İnek sütü' }));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Acılı' }));
+  await userEvent.type(within(dialog).getByRole('textbox', { name: 'Kalem notu' }), ' · köpüksüz');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Adet artır' }));
+  await userEvent.click(within(dialog).getByRole('button', { name: /^Ekle · ₺180,00/ }));
+
+  const lines = screen.getByRole('list', { name: 'Kalemler' });
+  expect(await within(lines).findByText('Acılı · köpüksüz')).toBeInTheDocument();
+  await userEvent.click(within(lines).getByRole('button', { name: /^Latte \(Orta\), 2 adet/ }));
+  const edit = await screen.findByRole('dialog', { name: 'Latte' });
+  expect(within(edit).getByRole('radio', { name: 'İnek sütü' })).toHaveAttribute('aria-checked', 'true');
+  expect(within(edit).getByRole('textbox', { name: 'Kalem notu' })).toHaveValue('Acılı · köpüksüz');
+  await userEvent.click(within(edit).getByRole('radio', { name: 'Yulaf sütü, +₺12,00' }));
+  server.bumpElsewhere(t => ({ ...t, lines: t.lines.map(l => ({ ...l, note: 'Fındık alerjisi' })) }));
+  const save = within(edit).getByRole('button', { name: /^Kaydet · ₺204,00/ });
+  await userEvent.click(save);
+  await waitFor(() => expect(server.commands.some(c => c.body.type === 'UPDATE_LINE')).toBe(true));
+  expect(await within(edit).findByText('Adisyon değişti. Sepeti yeniden kontrol edin.')).toBeVisible();
+  expect(save).toBeDisabled();
+  fireEvent.click(save);
+  expect(server.ticket!.lines[0].note).toBe('Fındık alerjisi');
+  expect(server.commands.filter(c => c.body.type === 'UPDATE_LINE')).toHaveLength(1);
 });

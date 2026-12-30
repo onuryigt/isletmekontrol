@@ -1452,6 +1452,36 @@ describe('ana kasa: kesintide mutfak fişi', () => {
 });
 
 describe('ana kasa: kilit ekranında eşitleme', () => {
+  it.each(['SET_NOTE', 'UPDATE_LINE', 'SET_TICKET_NOTE'] as const)('%s ilk not biliniyorsa kilit ekranında yalnız sürümle üzerine yazılmaz', async type => {
+    const clock = { t: Date.now() };
+    const cloud = fakeCloud();
+    const id = '55555555-5555-4555-8555-555555555555';
+    const lineId = '66666666-6666-4666-8666-666666666666';
+    cloud.tickets.set(id, { id, number: 1, version: 4, status: 'OPEN', ticketNote: 'Alerji', lines: [{ id: lineId, note: 'Alerji', quantity: 1 }] } as unknown as Ticket);
+    cloud.transport.hubTickets = async () => ({ tickets: [{ id, version: 4, status: 'OPEN' }] });
+    const hub = device({ role: 'hub', cloud, clock, engineClock: clock, token: null });
+    await hub.outbox.ready;
+    await hub.link.refresh();
+    const cmd = type === 'SET_TICKET_NOTE' ? { type, ticketNote: 'Acele' } :
+      type === 'UPDATE_LINE' ? { type, lineId, note: null, quantity: 2 } : { type, lineId, note: 'Acele' };
+    const e = await hub.engine.enqueue({
+      ...entry({ ticketId: id, cmd }),
+      base: type === 'SET_TICKET_NOTE' ? { note: null } : { lineId, quantity: 1, note: null },
+      origin: { ...ORIGIN }, relayed: true,
+    });
+    hub.flags.offline = false;
+    await hub.engine.drain();
+    expect(cloud.applied).toEqual([]);
+    expect(hub.outbox.byOp(e.opId)?.lastError?.code).toBe('HUB_READ_NEEDS_STAFF');
+    hub.engine.noteTicket(cloud.tickets.get(id)!);
+    clock.t += 120_000;
+    await hub.engine.drain();
+    expect(cloud.applied).toEqual([]);
+    expect(hub.outbox.byOp(e.opId)?.conflict?.options).toEqual(['keep_server']);
+    await expect(hub.engine.resolve(e.seq, 'apply_mine')).rejects.toMatchObject({ code: 'POS_NOTE_CHANGED' });
+    expect(hub.outbox.byOp(e.opId)?.state).toBe('conflict');
+  });
+
   it('kimse girişli değilken adisyon sürümü terminal kimliğiyle sorulur (yalnız sürüm); aktarım personelsiz sürer', async () => {
     const clock = { t: Date.now() };
     const cloud = fakeCloud();
