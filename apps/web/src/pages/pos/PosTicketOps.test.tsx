@@ -554,6 +554,52 @@ describe('adisyon işlemleri (POS-4)', () => {
     expect(within(dlg).getByLabelText(/Açıklama \(zorunlu\)/)).toBeInTheDocument();
   });
 
+  it('etiket yanıtı beklenirken menüyü kapatıp açmak ikinci baskı başlatmaz', async () => {
+    const srv = opsServer();
+    let finish!: () => void;
+    const wait = new Promise<void>(resolve => { finish = resolve; });
+    const api = renderPos({ ...srv.routes,
+      'GET /pos/print/status': { labelPrinterId: 'p' },
+      'POST /pos/print/labels': async () => {
+        await wait;
+        return { jobs: [{ id: 'a', status: 'PENDING', duplicate: false }] };
+      },
+    });
+    await openTable1(api);
+    const show = async () => {
+      await openLineTools('Çay');
+      await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
+    };
+    await show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Etiket bas' }));
+    await waitFor(() => expect(api.find('POST', '/pos/print/labels')).toHaveLength(1));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Çay' })).getByRole('button', { name: /Kapat/ }));
+    await show();
+    const next = await screen.findByRole('button', { name: /Etiket bas|Gönderiliyor/ });
+    expect(next).toBeDisabled();
+    fireEvent.click(next);
+    await act(async () => finish());
+    await screen.findByText('İş kuyruğa alındı.');
+    expect(api.find('POST', '/pos/print/labels')).toHaveLength(1);
+  });
+
+  it('kalemden etiket basmak adisyonu değiştirmez ve fiyatı sunucuya bırakır', async () => {
+    const srv = opsServer({ ops: baseOps() });
+    const api = renderPos({ ...srv.routes,
+      'GET /pos/print/status': { labelPrinterId: 'p' },
+      'POST /pos/print/labels': { jobs: [{ id: 'a', status: 'PENDING', duplicate: false }] },
+    });
+    await openTable1(api);
+    await openLineTools('Çay');
+    await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Etiket bas' }));
+    await screen.findByText('İş kuyruğa alındı.');
+    expect(api.find('POST', '/pos/print/labels').map(r => r.body)).toEqual([
+      { menuItemId: ITEM_CAY, copies: 1, clientRequestId: expect.any(String) },
+    ]);
+    expect(srv.cmds).toHaveLength(0);
+  });
+
   it('indirim penceresi: izinli oranlardan seçilir, önizleme indirim tutarını ve yeni tutarı gösterir; tutar sekmesi tuş takımıyla', async () => {
     const srv = opsServer({ ops: baseOps({ policy: { ...baseOps().policy, allowedDiscountRates: [10, 20] } }) });
     const api = renderPos(srv.routes);
