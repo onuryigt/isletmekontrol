@@ -19,6 +19,8 @@ it('özel cümle genel kalıba düşmez', () => {
 
 it('tanınmayan metin değişmez; Türkçe terminalde her cümle aynı kalır', () => {
   expect(posPhrase('Sunucunun kendi iletisi.', english)).toBe('Sunucunun kendi iletisi.');
+  // Eski kayıtta ileti yoksa ekran açılır.
+  expect(posPhrase(undefined as never, english)).toBeUndefined();
   for (const tr of Object.keys(POS_PHRASES)) {
     const sample = tr.replace(/\{\w+\}/g, 'x1');
     expect(posPhrase(sample, turkish)).toBe(sample);

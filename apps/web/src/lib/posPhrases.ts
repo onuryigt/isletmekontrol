@@ -262,6 +262,8 @@ function known(text: string, t: Tr): string | undefined {
 
 /** Bilinen cümleyi terminalin dilinde verir; birleşik uyarıyı cümle cümle çevirir, bilinmeyeni değiştirmez. */
 export function posPhrase(text: string, t: Tr): string {
+  // Eski sürümün kaydında ileti bulunmayabilir.
+  if (!text) return text;
   const whole = known(text, t);
   if (whole !== undefined) return whole;
   const parts = text.split(SENTENCE);
