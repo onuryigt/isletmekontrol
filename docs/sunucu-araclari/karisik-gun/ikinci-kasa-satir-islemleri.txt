@@ -1,0 +1,48 @@
+/** İkinci kasa, ana kasanın kesintide açtığı adisyona ürün ekler; yerleştikten sonra satır işlemleri. */
+import { fireEvent, waitFor, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { cihazBasinaMenu, menuKutulariniBosalt } from '../cihazMenusu';
+import { adisyon, bekle, bekleyeniAc, type Kasa, kes, type Sahne, sahne, uyarilar } from '../twoTillTestKit';
+vi.mock('../../../lib/posTerminal', async (asil) => cihazBasinaMenu(await asil<Record<string, unknown>>()));
+vi.setConfig({ testTimeout: 180_000 });
+const UZUN = { timeout: 30_000 };
+let s: Sahne;
+afterEach(() => { s?.bitir(); menuKutulariniBosalt(); });
+const toplam = (k: Kasa) => k.q.getByLabelText('Toplam').textContent;
+const satir = async (k: Kasa, ad: string) => {
+  const b = (await k.q.findAllByRole('button', { name: new RegExp(`^${ad}, [\\d.,]+ adet`) })).at(-1)!;
+  if (b.getAttribute('aria-expanded') === 'false') fireEvent.click(b);
+  return b.closest('li') as HTMLElement;
+};
+const tara = async (ad: string, k: Kasa, id: string) => {
+  const iz = (n: string) => console.log('ZZ', ad, n, toplam(k), s.kabuk.yayin(id)?.total, JSON.stringify(s.kabuk.yayin(id)?.lines.map((l: { name: string; quantity: number; note?: string | null }) => [l.name, l.quantity, l.note])), JSON.stringify(uyarilar(k)), k.q.queryAllByRole('dialog').map(d => d.textContent?.slice(0, 90)).join('|'));
+  iz('başta');
+  fireEvent.click(within(await satir(k, 'Çay')).getByRole('button', { name: 'Çay adedini artır' })); await bekle(3500); iz('artır');
+  fireEvent.click(within(await satir(k, 'Çay')).getByRole('button', { name: 'Çay adedini azalt' })); await bekle(3500); iz('azalt');
+  fireEvent.click(within(await satir(k, 'Çay')).getByRole('button', { name: 'Çay notu' })); await bekle(500);
+  const d = k.q.queryAllByRole('dialog').at(-1);
+  if (d) { const t = within(d).queryAllByRole('textbox').at(-1); if (t) fireEvent.change(t, { target: { value: 'şekersiz' } }); const b = within(d).queryByRole('button', { name: /^(Kaydet|Tamam|Uygula)/ }); if (b) fireEvent.click(b); }
+  await bekle(3500); iz('not');
+  fireEvent.click(within(await satir(k, 'Çay')).getByRole('button', { name: /^Çay kalemini/ })); await bekle(3500); iz('sil');
+};
+it('ZF ana kasanın kesintide açtığı', async () => {
+  s = await sahne({ ikinci: true }); await kes(s);
+  const id = await adisyon(s.ana, ['Tost'], '₺60,00'); const k = s.ikinci!;
+  await k.q.findByRole('button', { name: /^Bekleyenler \(1\)/ }, UZUN); await bekleyeniAc(k, '₺60,00');
+  fireEvent.click(await k.q.findByRole('button', { name: /^Çay, ₺/ }, UZUN));
+  await waitFor(() => expect(s.kabuk.yayin(id)).toMatchObject({ total: 7500 }), UZUN); await bekle(4000);
+  await tara('F', k, id);
+  s.srv.net.down = false; await bekle(6000);
+  console.log('ZZ F sunucu', s.srv.tickets.get(id)?.total, JSON.stringify(s.srv.tickets.get(id)?.lines.map(l => [l.name, l.quantity, l.note])));
+});
+it('ZG internet varken açılmış, ana kasa da ekledi', async () => {
+  s = await sahne({ ikinci: true, ownTicket: true }); const k = s.ikinci!;
+  fireEvent.click(s.ana.q.getByRole('button', { name: /^Tost, ₺/ }));
+  await waitFor(() => expect([...s.srv.tickets.values()].at(-1)?.total).toBe(6000), UZUN);
+  const id = [...s.srv.tickets.keys()].at(-1)!; await bekleyeniAc(k, '₺60,00'); await kes(s);
+  fireEvent.click(await k.q.findByRole('button', { name: /^Çay, ₺/ }, UZUN)); await waitFor(() => expect(s.kabuk.yayin(id)).toMatchObject({ total: 7500 }), UZUN);
+  fireEvent.click(await s.ana.q.findByRole('button', { name: /^Tost, ₺/ }, UZUN)); await waitFor(() => expect(s.kabuk.yayin(id)?.total).toBeGreaterThan(7500), UZUN); await bekle(4000);
+  await tara('G', k, id);
+  s.srv.net.down = false; await bekle(6000);
+  console.log('ZZ G sunucu', s.srv.tickets.get(id)?.total, JSON.stringify(s.srv.tickets.get(id)?.lines.map(l => [l.name, l.quantity, l.note])));
+});
