@@ -588,7 +588,7 @@ export class PosTicketsService {
    * ödemesiyle birlikte yazılır. `'NEVER'`: deneme siparişi; satış kaydı yazılmaz,
    * adisyon numarası sıradan alınmaz (şubedeki kasaları bekletmez), işlem mutlaka geri alınır.
    */
-  async orderLines(tx: Tx, ctx: StaffCtx, orderType: string, channel: string, items: CartLineDto[], customerRef: string | null, tableTicketId?: string, opts: { scopeNotes?: boolean; fee?: { amount: number; taxRateBp: number } | null; callNumber?: string | null; partyId?: string | null; customerId?: string; customerLabel?: string | null; mirror?: Mirror; /** Fiyatın alındığı kanal; verilmezse siparişin kanalı. */ priceChannel?: string; /** Dış programın eklediği kalemler: işlem kimliği. Adisyonun kanalı değişmez. */ addedBy?: string; /** Personelin girdiği siparişte ürünün satış saatinin arandığı an. */ saleAt?: Date; /** Personelin seçtiği kendi sipariş türü. */ typeName?: string | null } = {}) {
+  async orderLines(tx: Tx, ctx: StaffCtx, orderType: string, channel: string, items: CartLineDto[], customerRef: string | null, tableTicketId?: string, opts: { scopeNotes?: boolean; fee?: { amount: number; taxRateBp: number } | null; callNumber?: string | null; partyId?: string | null; customerId?: string; customerLabel?: string | null; mirror?: Mirror; /** Fiyatın alındığı kanal; verilmezse siparişin kanalı. */ priceChannel?: string; /** Dış programın eklediği kalemler: işlem kimliği. Adisyonun kanalı değişmez. */ addedBy?: string; /** Personelin girdiği siparişte ürünün satış saatinin arandığı an. */ saleAt?: Date; /** Personelin seçtiği kendi sipariş türü. */ typeName?: string | null; /** false: türün fiyat listesi uygulanmaz (türü kioskta kimliği bilinmeyen kişi seçti). */ typePrice?: boolean } = {}) {
     const { accountId, branchId, businessId, terminalId, membershipId, staffName } = ctx;
     const typeName = opts.typeName ? orderTypeName(opts, (await this.settingsFor(tx, ctx)).settings.orderTypes) : null;
     let id = tableTicketId;
@@ -607,7 +607,7 @@ export class PosTicketsService {
     if (t.status !== 'OPEN') throw closedError(t);
     const held = lockView(t);
     if (held && held.membershipId !== membershipId) throw lockedError(t, held);
-    const effects = { menu: false, saleAt: opts.saleAt, typeName };
+    const effects = { menu: false, saleAt: opts.saleAt, typeName: opts.typePrice === false ? null : typeName };
     const lines = [];
     await lockCounters(tx, ctx, items.map((l) => l.menuItemId), true);
     for (const line of items) {

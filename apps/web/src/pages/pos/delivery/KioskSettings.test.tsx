@@ -138,3 +138,22 @@ it('bugün satılan sayacı menüye göre açılır; en az adet denetlenir', asy
   await user.click(box.getByRole('button', { name: 'Sayacı kaydet' }));
   await waitFor(() => expect(api.find('PUT', `${BASE}/sales-counter`)[0]?.body).toEqual({ surfaces: ['QR', 'KIOSK'], minimum: 25, categoryIds: [ICECEK] }));
 });
+
+it('kioska özel menü seçilir; personel siparişi yalnız yer sorusu açıkken bir türe bağlanır', async () => {
+  const user = userEvent.setup();
+  const { api } = open({ [`GET ${BASE}/kiosk`]: kiosk({ menuIds: [], staffOrderType: null }), [`GET ${BASE}/kiosk/choices`]: { menus: [{ id: ICECEK, name: 'Kahvaltı' }], orderTypes: ['Personel'] } });
+  const box = await region(KIOSK);
+  expect(box.queryByLabelText(/^Personel siparişi/)).toBeNull();
+  await user.click(box.getByLabelText('"Burada mı, paket mi" diye sor'));
+  await user.selectOptions(box.getByLabelText(/^Personel siparişi/), 'Personel');
+  await user.selectOptions(box.getByLabelText('Menü ekle'), 'Kahvaltı');
+  await user.click(box.getByRole('button', { name: 'Kiosk ayarlarını kaydet' }));
+  await waitFor(() => expect(api.find('PUT', `${BASE}/kiosk`)[0]?.body).toEqual({ askPlace: true, staffOrderType: 'Personel', menuIds: [ICECEK] }));
+});
+
+it('eski sunucuda kioska özel menü ve personel siparişi görünmez', async () => {
+  open();
+  const box = await region(KIOSK);
+  expect(box.queryByLabelText('Menü ekle')).toBeNull();
+  expect(box.queryByText('Kiosk menüsü · 0')).toBeNull();
+});

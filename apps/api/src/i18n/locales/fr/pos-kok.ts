@@ -1182,6 +1182,8 @@ const sozluk: Record<string, string> = {
   "Kesintide masa taşıma açık/kapalı olmalı.": "Le changement de table hors connexion doit être activé ou désactivé.",
   "İndirim tutardan büyük olamaz.": "La remise ne peut pas dépasser le montant.",
   "Borcun tamamı silinecekse not yazın.": "Saisissez une note pour effacer toute la dette.",
+  'Seçilen menü bu şubede yok ya da kapalı.': "Le menu choisi n’existe pas dans cet établissement ou est désactivé.",
+  'Bu kioskta personel siparişi kapalı. Menüyü yenileyin.': "Les commandes du personnel sont désactivées sur cette borne. Actualisez le menu.",
 };
 
 export default sozluk;

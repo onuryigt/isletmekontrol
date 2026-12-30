@@ -330,6 +330,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
   const [numberError, setNumberError] = useState('');
   const [askPlace, setAskPlace] = useState(!!m.kioskSettings?.askPlace);
   const [place, setPlace] = useState<Place>();
+  const [staffOrder, setStaffOrder] = useState(!!m.kioskSettings?.staffOrder);
   // Kioskta tanınan üye. Yol kapatılırsa düğme kalkar, sipariş üyesiz sürer.
   const [login, setLogin] = useState(reset && m.kioskSettings?.memberLogin);
   const [entry, setEntry] = useState<'any' | 'sms'>();
@@ -387,6 +388,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
         const code = e instanceof ApiError ? e.code : undefined;
         if (reset && code === 'POS_KIOSK_OUT_OF_SERVICE') return reset();
         if (code === 'POS_KIOSK_PLACE_OFF') return changePlaceRule(false);
+        if (code === 'POS_KIOSK_STAFF_OFF') { setStaffOrder(false); return changePlaceRule(true); }
         if (code === 'POS_KIOSK_MEMBER_EXPIRED') { signIn(undefined); return setNotice(errorText(e)); }
         setQuoteError(errorText(e));
       }
@@ -432,6 +434,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
       if (code === 'POS_KIOSK_CALL_NUMBER_OFF') { askNumber(undefined); setNumber(''); }
       if (code === 'POS_KIOSK_PLACE_REQUIRED') changePlaceRule(true);
       if (code === 'POS_KIOSK_PLACE_OFF') changePlaceRule(false);
+      if (code === 'POS_KIOSK_STAFF_OFF') { setStaffOrder(false); changePlaceRule(true); }
       if (code === 'POS_KIOSK_MEMBER_EXPIRED') signIn(undefined);
       if (code === 'POS_KIOSK_LOYALTY_CHANGED') {
         setPrice(undefined); setSpend({ on: false }); retry(n => n + 1);
@@ -462,7 +465,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
     return () => { active = false; observer.disconnect(); setBasketTitleVisible(false); };
   }, [watchBasket]);
   if (reset && receipts[0]) return <main className="p7 full kiosk"><Tracking lang={lang} api={api} session={session} receipt={receipts[0]} reset={reset} /></main>;
-  if (reset && askPlace && !place) return <PlaceChoice lang={lang} name={m.name} theme={q.theme} onPick={setPlace} onCancel={reset} languagePicker={languagePicker} />;
+  if (reset && askPlace && !place) return <PlaceChoice staff={staffOrder} lang={lang} name={m.name} theme={q.theme} onPick={setPlace} onCancel={reset} languagePicker={languagePicker} />;
   if (reset && login && entry) return <MemberEntry login={login} only={entry === 'sms' ? 'sms' : undefined} theme={q.theme} api={api} auth={{ session, ticketToken: m.ticketToken }} reset={reset}
     onDone={who => { setNotice(''); signIn(who); }} onClose={() => setEntry(undefined)}
     onOff={() => { setLogin(undefined); setEntry(undefined); setNotice('Üye girişi şu an kapalı. Siparişinize üyeliksiz devam edebilirsiniz.'); }} />;
@@ -483,7 +486,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
       </header>
       {reset && <div className="row">
         <button disabled={busy} onClick={reset}>{w.cancel}</button>
-        {askPlace && place && <button disabled={busy} onClick={() => changePlaceRule(true)}>{place === 'HERE' ? w.here : w.away} · {w.change}</button>}
+        {askPlace && place && <button disabled={busy} onClick={() => changePlaceRule(true)}>{place === 'HERE' ? w.here : place === 'STAFF' ? w.staff : w.away} · {w.change}</button>}
         {login && orderable && !member && <button disabled={busy} onClick={() => setEntry('any')}>Üye girişi</button>}
         {!!home?.length && (area || narrowed) && <button onClick={() => { setSearch(''); setPicked([]); setCurrent(''); setArea(null); }}>{w.home}</button>}
       </div>}

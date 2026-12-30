@@ -107,6 +107,23 @@ it('burada mı paket mi menüden önce sorulur, hesaba ve siparişe yazılır, d
   expect(bodies('/order')[0]).not.toHaveProperty('callNumber');
 });
 
+it('personel siparişi yalnız sunucu açınca seçilir; bu arada kapanırsa yer yeniden sorulur, seçenek kalkar', async () => {
+  let off = false;
+  const { api, bodies } = guest(() => { if (off) throw new ApiError(400, 'Bu kioskta personel siparişi kapalı. Menüyü yenileyin.', 'POS_KIOSK_STAFF_OFF'); return {}; });
+  const first = render(<GuestMenu menu={kioskOf({ askPlace: true })} api={api} reset={vi.fn()} />);
+  expect(screen.queryByRole('button', { name: 'Personel siparişi' })).toBeNull();
+  first.unmount();
+  render(<GuestMenu menu={kioskOf({ askPlace: true, staffOrder: true })} api={api} reset={vi.fn()} />);
+  click('Personel siparişi');
+  expect(screen.getByRole('button', { name: 'Personel siparişi · Değiştir' })).toBeVisible();
+  click('Kola · Sepete ekle');
+  await waitFor(() => expect(bodies('/quote').at(-1)).toMatchObject({ place: 'STAFF' }));
+  off = true;
+  click('Burger · Sepete ekle');
+  await screen.findByRole('button', { name: 'Paket alacağım' });
+  expect(screen.queryByRole('button', { name: 'Personel siparişi' })).toBeNull();
+});
+
 it('zorunlu işaretçi numarası olmadan sipariş gitmez; dolu numarada yeniden sorulur', async () => {
   let n = 0;
   const { api, bodies } = guest({}, () => {
