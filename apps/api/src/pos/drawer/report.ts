@@ -90,15 +90,20 @@ export async function checks(tx: Tx, p: Period, now: Date, till?: { scope: TillS
  * ödemeler güne yazılamaz, kasa farkına düşer); `payments`: o iş günü
  * çevrimdışı alınıp işlenen ödemeler (beklenen nakde dahil); `unmatched`:
  * eşlenecek "sonra eşle" kartlar; `diffs`: adisyona işlenemeyen nakit.
+ * `scope` verilirse hepsi yalnız o kasanındır. Farkta kasa yazmaz, farkı
+ * kaydeden cihazın kasası sayılır.
  */
 export async function offlineChecks(tx: Tx, p: Period, scope: TillScope = null) {
   const branchId = p.site.id;
   const date = new Date(p.day);
   const queues = await tx.posTerminal.findMany({ where: { branchId, revokedAt: null, queuePayments: { gt: 0 }, ...inTill(scope) },
     select: { id: true, name: true, queuePayments: true, queuePaymentTotal: true, queueReportedAt: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }] });
-  const paid = await tx.posTicketPayment.aggregate({ where: { offline: true, status: 'SUCCESS', ticket: { branchId, businessDate: date } }, _count: true, _sum: { amount: true } });
-  const unmatched = await tx.posTicketPayment.aggregate({ where: { matchStatus: 'UNMATCHED', status: 'SUCCESS', ticket: { branchId, businessDate: date } }, _count: true, _sum: { amount: true } });
-  const diffs = await tx.posCashDiff.findMany({ where: { branchId, createdAt: { gte: p.from, lt: p.to } }, select: { amount: true, resolution: true } });
+  const paid = await tx.posTicketPayment.aggregate({ where: { offline: true, status: 'SUCCESS', ticket: { branchId, businessDate: date }, ...inTill(scope) }, _count: true, _sum: { amount: true } });
+  const unmatched = await tx.posTicketPayment.aggregate({ where: { matchStatus: 'UNMATCHED', status: 'SUCCESS', ticket: { branchId, businessDate: date }, ...inTill(scope) }, _count: true, _sum: { amount: true } });
+  const allDiffs = await tx.posCashDiff.findMany({ where: { branchId, createdAt: { gte: p.from, lt: p.to } }, select: { amount: true, resolution: true, terminalId: true } });
+  const devices = scope && allDiffs.length ? new Set((await tx.posTerminal.findMany({ where: { branchId, ...inTill(scope) }, select: { id: true } })).map(t => t.id)) : null;
+  // Cihazı bilinmeyen fark Ana kasanındır.
+  const diffs = devices ? allDiffs.filter(d => d.terminalId ? devices.has(d.terminalId) : !!scope?.except) : allDiffs;
   return {
     queues: queues.map(q => ({ terminalId: q.id, name: q.name, payments: q.queuePayments, amount: q.queuePaymentTotal, reportedAt: q.queueReportedAt })),
     payments: { count: paid._count, amount: paid._sum.amount ?? 0 },

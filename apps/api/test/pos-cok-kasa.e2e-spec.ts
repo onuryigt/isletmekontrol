@@ -226,6 +226,34 @@ describe('Kaldırılan kasa ve kasa sınırları', () => {
   });
 });
 
+describe('Kesintide alınan para', () => {
+  let k: Till, g: Awaited<ReturnType<typeof garden>>;
+  beforeAll(async () => { k = await tillKit('Kesintide iki kasa'); g = await garden(k); });
+  afterAll(async () => k?.close());
+
+  it('kasa kapanışında yalnız o kasanın çevrimdışı ödemesi ve farkı görünür; şube toplamı ayrı kalır', async () => {
+    const { M, A, db, items } = k;
+    await k.open();
+    const b = await g.at();
+    await g.open(b);
+    await k.offlineSale(items.cay, 2000, new Date());
+    const [{ terminal_id: mainDevice }] = await k.rows('SELECT terminal_id FROM pos_ticket_payments WHERE ticket_id IN (SELECT id FROM pos_tickets WHERE branch_id = $1)');
+    const diff = (terminalId: string | null, amount: number, resolution: string) => db.query(`INSERT INTO pos_cash_diffs
+      (id, account_id, business_id, branch_id, terminal_id, client_op_id, amount, resolution, reason, staff_name)
+      VALUES (gen_random_uuid(), $1, $2, $3, $4, gen_random_uuid(), $5, $6, 'TICKET_CLOSED', 'Kasiyer')`, [A.accountId, A.businessId, A.branchId, terminalId, amount, resolution]);
+    await diff(mainDevice, 300, 'KEPT');
+    await diff(null, 40, 'KEPT');
+    await diff(g.device.id, 500, 'REFUNDED');
+
+    const none = { count: 0, amount: 0 };
+    const main = (await M().get('/pos/day-end').expect(200)).body;
+    const garden_ = (await b.get('/pos/day-end').expect(200)).body;
+    expect(main.tillControl.offline).toEqual({ queues: [], payments: { count: 1, amount: 2000 }, unmatched: none, diffs: { count: 2, kept: 340, refunded: 0 } });
+    expect(garden_.tillControl.offline).toEqual({ queues: [], payments: none, unmatched: none, diffs: { count: 1, kept: 0, refunded: 500 } });
+    for (const s of [main, garden_]) expect(s.control.offline).toMatchObject({ payments: { count: 1, amount: 2000 }, diffs: { count: 3, kept: 340, refunded: 500 } });
+  });
+});
+
 describe('Kurye nakdi', () => {
   it('teslimatı başka kasa yazmışsa vardiya bitince para teslim alan kasaya geçer', async () => {
     const app = await createTestApp();

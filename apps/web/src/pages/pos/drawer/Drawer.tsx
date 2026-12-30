@@ -784,7 +784,7 @@ function ShiftForm({ openingPresets, api, memberId, initial, dismiss, lock, onDa
             </>}
             {view === 'close' && waiting && <AwaitingClose state={state} acknowledged={acknowledged} choose={day => setChoice({ kind: 'day', day })}/>}
             {view === 'close' && (canCount || waiting) && control?.offline && <OfflineChecks expired={expired} currency={currency}
-              data={{ ...control.offline, queues: queued }} ack={queueAck} onAck={setQueueAck} field={ackField} t={t}/>}
+              data={{ ...control.offline, ...(canCount && state.tillControl?.offline), queues: queued }} ack={queueAck} onAck={setQueueAck} field={ackField} t={t}/>}
             {view === 'close' && canCount && s && control && <>
               <Typography variant="h6">{t('1 · Kapanış kontrolleri','1 · Closing checks')}</Typography>
               {carryNotice}
