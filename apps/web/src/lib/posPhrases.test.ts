@@ -41,3 +41,7 @@ it('cümledeki işlem ve neden de çevrilir, kişi ve masa adı çevrilmez', () 
     .toBe('A. Yılmaz: cash payment 120,00 ₺ — 80,00 ₺ applied to the ticket, 40,00 ₺ recorded as a cash difference (the business day was closed). Check the till movements before collecting or refunding.');
   expect(posPhrase('müşteri · 40,00 ₺ için iade kayıtlı. İkinci kez para vermeyin.', english)).toBe('müşteri · a refund of 40,00 ₺ is recorded. Do not pay out a second time.');
 });
+
+it('ayıklanan hazır notun bilgisi terminalin dilinde; not ve ürün adı değişmez', () => {
+  expect(posPhrase('"Az şekerli" notu Ayran için geçerli değil, çıkarıldı.', english)).toBe('The note "Az şekerli" does not apply to Ayran and was removed.');
+});

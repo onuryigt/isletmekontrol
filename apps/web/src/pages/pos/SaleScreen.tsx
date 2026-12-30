@@ -17,7 +17,7 @@ import { FiscalBadge, FiscalTools } from './FiscalTools';
 import { useMediaQuery } from '@mui/material';
 import { TerminalTools, type Tool } from './TerminalTools';
 import { SaleScanner, useMarketScan } from './SaleScanner';
-import { localize, useLanguage } from './terminalLanguage';
+import { localize, useLanguage, useSharedText } from './terminalLanguage';
 import AddIcon from '@mui/icons-material/Add';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
@@ -219,6 +219,7 @@ export function SaleScreen({
   const sendHintId = useId();
   const [pendingLines, setPendingLines] = useState<string[]>([]);
   const { t: tr, language } = useLanguage();
+  const shared = useSharedText();
   const items = useMemo(() => {
     const list = localize(pkg?.items ?? [], language).map((item) =>
       localizeSlots(item.isPackage ? { ...item, saleUnit: 'PIECE' as const } : item, language));
@@ -818,7 +819,7 @@ export function SaleScreen({
   onResultRef.current = (cmd, res) => {
     opsRef.current?.onResult(cmd, res);
     // k5-kapanis (9): sunucu kapsam dışı hazır notu ayıkladıysa kısa bilgi.
-    const dropped = droppedNotesText(res.droppedNotes);
+    const dropped = droppedNotesText(res.droppedNotes, shared);
     if (dropped) setNotice({ severity: 'info', text: dropped });
     if (cmd.type !== 'ADD_ITEM' || !res.campaignChoices?.length || !opsRef.current?.available) return;
     const name = (cmd.menuItemId && itemMap.get(cmd.menuItemId)?.name) || [...res.ticket.lines].reverse().find((l) => l.menuItemId)?.name || tr('Ürün', 'Product');

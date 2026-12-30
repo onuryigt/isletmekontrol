@@ -10,7 +10,7 @@ import { ALL, demoImagePosition, filterItems, imageSrc } from '../CatalogPane';
 import './order-entry.css';
 import { useEffect, useMemo, useState } from 'react';
 import { ticketPrices } from '../ticketPrices';
-import { useSharedText } from '../terminalLanguage';
+import { useLanguage, useSharedText } from '../terminalLanguage';
 import { errorText } from '../../../components/common';
 import { useDeliveryQuote } from './useDeliveryQuote';
 import { fmtMoney } from '../../../lib/format';
@@ -25,6 +25,9 @@ import { carriers, payments, type Board, type Line } from './types';
 const DELIVERY_NOTE_MAX = 300;
 const deliveryPresets = ['Kapı no', 'Zili çalma', 'Çatal-kaşık istemiyor', 'Kapıya as'];
 
+/** Hazır notlar siparişe ve mutfak fişine Türkçe yazılır; düğmede terminalin dilinde görünür. */
+export const PRESET_ENGLISH: Record<string, string> = { 'Kapı no': 'Door no.', 'Zili çalma': 'Do not ring the bell', 'Çatal-kaşık istemiyor': 'No cutlery', 'Kapıya as': 'Hang on the door' };
+
 export function OrderForm({ api, b, phone, remote, done, orderTypes = [] }: { orderTypes?: string[]; remote: boolean; api: PosApi['delivery']; b: Board; phone: string; done: (id?: string, notice?: string) => void }) {
   const [query, setQuery] = useState('');
   const [op] = useState(newOpId);
@@ -37,6 +40,7 @@ export function OrderForm({ api, b, phone, remote, done, orderTypes = [] }: { or
   const [cart, setCart] = useState<Line[]>([]);
   const [confirmedOnline, setConfirmedOnline] = useState(false);
   const t = useSharedText();
+  const { t: tr } = useLanguage();
   const [baseMenu, setPkg] = useState<SalePackage>();
   const [typeName, setTypeName] = useState('');
   const types = !platform && b.acceptsTypeName ? orderTypes : [];
@@ -111,16 +115,16 @@ export function OrderForm({ api, b, phone, remote, done, orderTypes = [] }: { or
   const canSubmit = !waiting && !missing && !invalidType && !needsAddress && sourceAvailable && courierAvailable && !!cart.length && !busy && !!pkg &&
     !unavailable && !!pay && (!manualOnline || confirmedOnline);
   if (existing) return <section className="stack card order-entry">
-    <h2>Sipariş daha önce kaydedildi</h2>
-    <p role="alert">{existing.conflict && 'Değişiklikler uygulanmadı. '}İkinci bir sipariş oluşturulmadı. Tahsilat yapmadan önce kayıtlı siparişi kontrol edin.</p>
+    <h2>{tr('Sipariş daha önce kaydedildi', 'The order was already saved')}</h2>
+    <p role="alert">{existing.conflict && tr('Değişiklikler uygulanmadı.', 'The changes were not applied.') + ' '}{tr('İkinci bir sipariş oluşturulmadı. Tahsilat yapmadan önce kayıtlı siparişi kontrol edin.', 'No second order was created. Check the saved order before taking payment.')}</p>
     {dropped && <p role="status">{dropped}</p>}
-    <button type="button" className="go" onClick={() => done(existing.id)}>{existing.id ? 'Kayıtlı siparişi aç' : 'Siparişlere dön'}</button>
+    <button type="button" className="go" onClick={() => done(existing.id)}>{existing.id ? tr('Kayıtlı siparişi aç', 'Open saved order') : tr('Siparişlere dön', 'Back to orders')}</button>
   </section>;
   return <section className="stack card order-entry" aria-busy={busy}>
-    <div className="row spread"><h2>Yeni sipariş</h2><button disabled={busy} onClick={() => done()}>Vazgeç</button></div>
+    <div className="row spread"><h2>{tr('Yeni sipariş', 'New order')}</h2><button disabled={busy} onClick={() => done()}>{tr('Vazgeç', 'Cancel')}</button></div>
     <div className="dispatch-grid" inert={busy}>
     <section className="dispatch-menu stack">
-      <RegisterInput label="Ürün ara" type="search" aria-label="Ürün ara" placeholder="Ürün adı, kodu ya da barkod" value={query}
+      <RegisterInput label={tr('Ürün ara', 'Find item')} type="search" aria-label={tr('Ürün ara', 'Find item')} placeholder={tr('Ürün adı, kodu ya da barkod', 'Item name, code or barcode')} value={query}
         autoComplete="off" enterKeyHint="search" onValue={setQuery}
         onKeyDown={e => {
           if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
@@ -131,22 +135,22 @@ export function OrderForm({ api, b, phone, remote, done, orderTypes = [] }: { or
         {visibleProducts.map(i => {
           const pos = !i.imageUrl && demoImagePosition(i.name);
           return <button key={i.id} type="button" disabled={busy || i.soldOut} onClick={() => add(i)}>
-            {counts.has(i.id) && <span className="dispatch-count" aria-label={`Sepette ${i.saleUnit === 'KG' ? kgText(counts.get(i.id)!) + ' kg' : counts.get(i.id) + ' adet'}`}>{i.saleUnit === 'KG' ? kgText(counts.get(i.id)!) : counts.get(i.id)}</span>}
+            {counts.has(i.id) && <span className="dispatch-count" aria-label={i.saleUnit === 'KG' ? tr('Sepette {n} kg', '{n} kg in basket', { n: kgText(counts.get(i.id)!) }) : tr('Sepette {n} adet', '{n} in basket', { n: counts.get(i.id)! })}>{i.saleUnit === 'KG' ? kgText(counts.get(i.id)!) : counts.get(i.id)}</span>}
             {i.imageUrl ? <img loading="lazy" alt="" src={imageSrc(i.imageUrl)} /> : pos ? <span className="dispatch-shot" style={{ backgroundPosition: pos }} /> : null}
             <span className="dispatch-name">{i.name}</span>
-            <strong>{i.soldOut ? 'Tükendi' : fmtMoney(i.price) + (i.saleUnit === 'KG' ? ' / kg' : '')}</strong>
+            <strong>{i.soldOut ? tr('Tükendi', 'Sold out') : fmtMoney(i.price) + (i.saleUnit === 'KG' ? ' / kg' : '')}</strong>
           </button>;
         })}
       </div>
-      {!pkg && !error && <p>Fiyatlar yükleniyor…</p>}
-      {pkg && !visibleProducts.length && <p role="status">Uygun ürün bulunamadı.</p>}
+      {!pkg && !error && <p>{tr('Fiyatlar yükleniyor…', 'Loading prices…')}</p>}
+      {pkg && !visibleProducts.length && <p role="status">{tr('Uygun ürün bulunamadı.', 'No matching item found.')}</p>}
     </section>
     <div className="dispatch-side stack">
     <div className="order-entry__section stack"><div className="grid">
-      {(sources.length > 0 || platform) && <label>Kaynak<select value={platform} onChange={e => { setTypeName(''); setPlatform(e.target.value); setCourier(e.target.value ? 'PLATFORM' : 'OWN'); }}>
-        {!sourceAvailable && <option value={platform} disabled>Kanal kapandı</option>}
-        {b.branch.phone && <option value="">Telefon</option>}
-        {sources.map(p => <option key={p} value={p}>{b.labels[p]} · deneme</option>)}
+      {(sources.length > 0 || platform) && <label>{tr('Kaynak', 'Source')}<select value={platform} onChange={e => { setTypeName(''); setPlatform(e.target.value); setCourier(e.target.value ? 'PLATFORM' : 'OWN'); }}>
+        {!sourceAvailable && <option value={platform} disabled>{tr('Kanal kapandı', 'Channel closed')}</option>}
+        {b.branch.phone && <option value="">{tr('Telefon', 'Phone')}</option>}
+        {sources.map(p => <option key={p} value={p}>{t(b.labels[p] ?? p)} · {tr('deneme', 'test')}</option>)}
       </select></label>}
       {(types.length > 0 || invalidType) && <label>{t('Sipariş türü', 'Order type')}
         <select value={typeName} aria-invalid={invalidType} disabled={!!editor}
@@ -156,20 +160,20 @@ export function OrderForm({ api, b, phone, remote, done, orderTypes = [] }: { or
           {types.map(name => <option key={name} value={name}>{name}</option>)}
         </select>
       </label>}
-      <div role="group" aria-label="Teslim şekli" className="dispatch-type">
+      <div role="group" aria-label={tr('Teslim şekli', 'Delivery method')} className="dispatch-type">
         <button type="button" aria-pressed={type === 'DELIVERY'} onClick={() => {
           if (type !== 'DELIVERY' && !customer?.addressId) setCustomer(undefined);
           setType('DELIVERY');
-        }}>Paket</button>
-        <button type="button" aria-pressed={type === 'TAKEAWAY'} onClick={() => setType('TAKEAWAY')}>Gel-al</button>
+        }}>{tr('Paket', 'Delivery')}</button>
+        <button type="button" aria-pressed={type === 'TAKEAWAY'} onClick={() => setType('TAKEAWAY')}>{tr('Gel-al', 'Takeaway')}</button>
       </div>
-      {type === 'DELIVERY' && (choices.length > 1 || !courierAvailable) && <label>Teslimatı yapan<select value={courier} onChange={e => setCourier(e.target.value)}>
-        {!courierAvailable && <option value={courier} disabled>Bağlantı kapandı</option>}
-        {choices.map(p => <option value={p} key={p}>{p === 'OWN' && !b.branch.assign ? 'Atamasız teslimat' : carriers[p]}</option>)}
+      {type === 'DELIVERY' && (choices.length > 1 || !courierAvailable) && <label>{tr('Teslimatı yapan', 'Delivered by')}<select value={courier} onChange={e => setCourier(e.target.value)}>
+        {!courierAvailable && <option value={courier} disabled>{tr('Bağlantı kapandı', 'Connection closed')}</option>}
+        {choices.map(p => <option value={p} key={p}>{p === 'OWN' && !b.branch.assign ? tr('Atamasız teslimat', 'Unassigned delivery') : t(carriers[p])}</option>)}
       </select></label>}
     </div></div>
-    <div className="order-entry__section stack"><h3>Müşteri ve teslimat</h3>
-    {customer ? <div className="order-entry__customer row spread"><div><strong>{customer.name}</strong><p>{type === 'DELIVERY' ? customer.address || 'Adres seçilmedi' : 'Gel-al'}</p></div><button onClick={() => { setLookup(phone); setCustomer(undefined); }}>Müşteri değiştir</button></div> :
+    <div className="order-entry__section stack"><h3>{tr('Müşteri ve teslimat', 'Customer and delivery')}</h3>
+    {customer ? <div className="order-entry__customer row spread"><div><strong>{customer.name}</strong><p>{type === 'DELIVERY' ? customer.address || tr('Adres seçilmedi', 'No address chosen') : tr('Gel-al', 'Takeaway')}</p></div><button onClick={() => { setLookup(phone); setCustomer(undefined); }}>{tr('Müşteri değiştir', 'Change customer')}</button></div> :
       <AddressBook zonesActive={zoned} key={lookup} api={api} phone={lookup} onPick={(c, a) => { setLookup(c.phone); setCustomer({ id: c.id, name: c.name, addressId: a?.id, address: a?.address }); setType(a ? 'DELIVERY' : 'TAKEAWAY'); }}
         onRepeat={c => {
           const last = c.last!;
@@ -196,13 +200,13 @@ export function OrderForm({ api, b, phone, remote, done, orderTypes = [] }: { or
           addressId: type === 'DELIVERY' ? customer?.addressId : undefined, courier: type === 'DELIVERY' ? courier : undefined,
           note, promisedLocal: f.get('time') || undefined, ...(platform ? { platform, externalId: f.get('external'), productCode: f.get('code') || undefined } : {}),
         });
-        const notice = droppedNotesText(result.droppedNotes) ?? undefined;
+        const notice = droppedNotesText(result.droppedNotes, t) ?? undefined;
         if (result.duplicate) {
           setDropped(notice ?? null);
           setExisting({ id: result.id, conflict: false });
         } else {
           const changed = !platform && type === 'DELIVERY' && result.total !== undefined && result.total !== total
-            ? 'Sipariş kaydedildi. Tutar değişti, tahsilattan önce kontrol edin: ' + fmtMoney(result.total) : '';
+            ? tr('Sipariş kaydedildi. Tutar değişti, tahsilattan önce kontrol edin: {amount}', 'Order saved. The amount changed, check it before taking payment: {amount}', { amount: fmtMoney(result.total) }) : '';
           done(result.id, [changed, notice].filter(Boolean).join(' ') || undefined);
         }
       } catch (e) {
@@ -214,61 +218,61 @@ export function OrderForm({ api, b, phone, remote, done, orderTypes = [] }: { or
           const id = (e.details as { deliveryId?: unknown } | undefined)?.deliveryId;
           setExisting({ id: typeof id === 'string' ? id : undefined, conflict: true });
         } else if (!(e instanceof ApiError) || e.status >= 500 || e.status === 408) {
-          setError('Siparişin kaydedildiği doğrulanamadı. Bu ekrandan tekrar deneyin veya yeni sipariş açmadan önce panoyu kontrol edin.');
+          setError(tr('Siparişin kaydedildiği doğrulanamadı. Bu ekrandan tekrar deneyin veya yeni sipariş açmadan önce panoyu kontrol edin.', 'Could not verify that the order was saved. Try again from this screen, or check the board before opening a new order.'));
         } else setError(errorText(e));
       }
     }}>
-      {platform && <div className="grid"><label>Dış sipariş no<RegisterInput label="Dış sipariş no" name="external" required /></label><label>İlk ürünün platform kodu<RegisterInput label="İlk ürünün platform kodu" name="code" /></label></div>}
-      <div className="order-entry__section stack order-entry__basket"><h3>Sepet</h3>
-      {cart.length === 0 && <p className="order-entry__empty">Henüz ürün eklenmedi.</p>}
+      {platform && <div className="grid"><label>{tr('Dış sipariş no', 'External order no.')}<RegisterInput label={tr('Dış sipariş no', 'External order no.')} name="external" required /></label><label>{tr('İlk ürünün platform kodu', 'Platform code of the first item')}<RegisterInput label={tr('İlk ürünün platform kodu', 'Platform code of the first item')} name="code" /></label></div>}
+      <div className="order-entry__section stack order-entry__basket"><h3>{tr('Sepet', 'Basket')}</h3>
+      {cart.length === 0 && <p className="order-entry__empty">{tr('Henüz ürün eklenmedi.', 'No items yet.')}</p>}
       {cart.map((line, i) => {
         const product = pkg?.items.find(it => it.id === line.menuItemId);
         return <div key={i} className="order-entry__line">
-          <button type="button" className="order-entry__edit" aria-haspopup="dialog" title="Not ve adet düzenle"
+          <button type="button" className="order-entry__edit" aria-haspopup="dialog" title={tr('Not ve adet düzenle', 'Edit note and quantity')}
             disabled={busy || !product || prices[i] === null} onClick={() => product && setEditor({ item: product, index: i })}>
-            <span>{product?.saleUnit === 'KG' ? kgText(line.quantity) + ' kg' : line.quantity} × {product?.name ?? 'Ürün bulunamadı'}{line.note && <small>{line.note}</small>}</span>
-            <strong>{prices[i] === null ? (pkg ? 'Mevcut değil' : '…') : fmtMoney(prices[i]!)}</strong>
+            <span>{product?.saleUnit === 'KG' ? kgText(line.quantity) + ' kg' : line.quantity} × {product?.name ?? tr('Ürün bulunamadı', 'Item not found')}{line.note && <small>{line.note}</small>}</span>
+            <strong>{prices[i] === null ? (pkg ? tr('Mevcut değil', 'Not available') : '…') : fmtMoney(prices[i]!)}</strong>
           </button>
-          <button type="button" disabled={busy} onClick={() => setCart(prev => prev.filter((_, n) => n !== i))}>Çıkar</button>
+          <button type="button" disabled={busy} onClick={() => setCart(prev => prev.filter((_, n) => n !== i))}>{tr('Çıkar', 'Remove')}</button>
         </div>;
       })}
       </div>
-      <div className="order-entry__section stack"><h3>Ödeme ve teslimat</h3><div className="grid dispatch-payment"><label>Ödeme<select disabled={busy} required value={pay} onChange={e => setPay(e.target.value)}>
-          {!pay && <option disabled value="">Ödeme yöntemi seçin</option>}
-          {Object.entries(payments).map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
-        {platform ? <label key={platform}>Teslim saati<input name="time" type="datetime-local" /></label>
+      <div className="order-entry__section stack"><h3>{tr('Ödeme ve teslimat', 'Payment and delivery')}</h3><div className="grid dispatch-payment"><label>{tr('Ödeme', 'Payment')}<select disabled={busy} required value={pay} onChange={e => setPay(e.target.value)}>
+          {!pay && <option disabled value="">{tr('Ödeme yöntemi seçin', 'Choose a payment method')}</option>}
+          {Object.entries(payments).map(([v, name]) => <option key={v} value={v}>{t(name)}</option>)}</select></label>
+        {platform ? <label key={platform}>{tr('Teslim saati', 'Delivery time')}<input name="time" type="datetime-local" /></label>
           : b.branch.scheduledOrders !== false && <OptionalDeliveryTime busy={busy} />}
       </div>
-      {!pay && <small role="status">Önceki ödeme aktarılmadı. Yeni sipariş için ödeme yöntemini seçin.</small>}
+      {!pay && <small role="status">{tr('Önceki ödeme aktarılmadı. Yeni sipariş için ödeme yöntemini seçin.', 'The previous payment was not carried over. Choose a payment method for the new order.')}</small>}
       {zoned && customer?.addressId && <div className="stack">
-        {quoteError ? <div role="alert">{quoteError} <button type="button" onClick={retryQuote}>Yeniden hesapla</button></div>
-          : !quote ? <small role="status">Teslimat ücreti hesaplanıyor…</small>
-          : <><div className="row spread"><span>Teslimat ücreti{quote.zone && <> · <bdi>{quote.zone.name}</bdi></>}</span>
+        {quoteError ? <div role="alert">{quoteError} <button type="button" onClick={retryQuote}>{tr('Yeniden hesapla', 'Recalculate')}</button></div>
+          : !quote ? <small role="status">{tr('Teslimat ücreti hesaplanıyor…', 'Calculating delivery fee…')}</small>
+          : <><div className="row spread"><span>{tr('Teslimat ücreti', 'Delivery fee')}{quote.zone && <> · <bdi>{quote.zone.name}</bdi></>}</span>
             <strong>{fmtMoney(quote.fee)}</strong></div>
-            {!!missing && <small role="status">En az {fmtMoney(quote.minimum)} tutarında ürün gerekli. Sepete {fmtMoney(missing)} daha ekleyin.</small>}</>}
+            {!!missing && <small role="status">{tr('En az {minimum} tutarında ürün gerekli. Sepete {missing} daha ekleyin.', 'The minimum order is {minimum}. Add {missing} more to the basket.', { minimum: fmtMoney(quote.minimum), missing: fmtMoney(missing) })}</small>}</>}
       </div>}
       {manualOnline && !waiting && !missing && !!cart.length && pkg && !unavailable &&
         <label><input type="checkbox" disabled={busy} checked={confirmedOnline}
           onChange={e => setConfirmedOnline(e.target.checked)} />
-          Bu sipariş için {fmtMoney(total)} tahsil edildiğini kontrol ettim.
+          {tr('Bu sipariş için {amount} tahsil edildiğini kontrol ettim.', 'I checked that {amount} was collected for this order.', { amount: fmtMoney(total) })}
         </label>}
       <div className="row">{noteChoices.map(({ text, on, blocked, next }) =>
-        <button type="button" key={text} aria-pressed={on} disabled={blocked || busy} onClick={() => setNote(next)}>{text}</button>
+        <button type="button" key={text} aria-pressed={on} disabled={blocked || busy} onClick={() => setNote(next)}>{tr(text, PRESET_ENGLISH[text])}</button>
       )}</div>
       {noteChoices.some(p => p.blocked) && <NoteLimitHint />}
-      <NoteKeyboard value={note} onChange={setNote} label="Teslim notu" maxLength={DELIVERY_NOTE_MAX}><label>Teslim notu<input maxLength={DELIVERY_NOTE_MAX} value={note} enterKeyHint="done" onChange={e => setNote(e.target.value)}
+      <NoteKeyboard value={note} onChange={setNote} label={tr('Teslim notu', 'Delivery note')} maxLength={DELIVERY_NOTE_MAX}><label>{tr('Teslim notu', 'Delivery note')}<input maxLength={DELIVERY_NOTE_MAX} value={note} enterKeyHint="done" onChange={e => setNote(e.target.value)}
         onKeyDown={e => {
           if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
           e.preventDefault();
           e.currentTarget.blur();
         }} /></label></NoteKeyboard>
       </div>
-      {!!cart.length && needsAddress && <small role="status">Paket için müşteri adresi seçin veya Gel-al seçeneğine geçin.</small>}
-      {!sourceAvailable && <p role="alert">Bu kanal kapatıldı. Açık bir sipariş kaynağı seçin.</p>}
-      {!courierAvailable && <p role="alert">Teslimat bağlantısı kapatıldı. Başka bir teslimat yöntemi seçin.</p>}
-      {pkg && unavailable && <p role="alert">Bu kanalda bulunmayan ürünleri sepetten çıkarın.</p>}
+      {!!cart.length && needsAddress && <small role="status">{tr('Paket için müşteri adresi seçin veya Gel-al seçeneğine geçin.', 'Choose a customer address for delivery, or switch to takeaway.')}</small>}
+      {!sourceAvailable && <p role="alert">{tr('Bu kanal kapatıldı. Açık bir sipariş kaynağı seçin.', 'This channel was closed. Choose an open order source.')}</p>}
+      {!courierAvailable && <p role="alert">{tr('Teslimat bağlantısı kapatıldı. Başka bir teslimat yöntemi seçin.', 'The delivery connection was closed. Choose another delivery method.')}</p>}
+      {pkg && unavailable && <p role="alert">{tr('Bu kanalda bulunmayan ürünleri sepetten çıkarın.', 'Remove items that are not available in this channel.')}</p>}
       {error && <p role="alert">{error}</p>}
-      <button className="go order-entry__submit" disabled={!canSubmit}>{platform ? 'Deneme siparişini al' : 'Siparişi aç'}{!!cart.length && !unavailable && !waiting && ' · ' + fmtMoney(total)}</button>
+      <button className="go order-entry__submit" disabled={!canSubmit}>{platform ? tr('Deneme siparişini al', 'Take test order') : tr('Siparişi aç', 'Open order')}{!!cart.length && !unavailable && !waiting && ' · ' + fmtMoney(total)}</button>
     </form>
     </div></div>
     {select && (select.item.kind === 'SET'
@@ -280,11 +284,12 @@ export function OrderForm({ api, b, phone, remote, done, orderTypes = [] }: { or
 }
 
 function OptionalDeliveryTime({ busy }: { busy: boolean }) {
+  const { t: tr } = useLanguage();
   const [open, setOpen] = useState(false);
   return <div className="stack">
-    {open && <label>Teslim saati<input name="time" type="datetime-local" /></label>}
+    {open && <label>{tr('Teslim saati', 'Delivery time')}<input name="time" type="datetime-local" /></label>}
     <button type="button" disabled={busy} aria-expanded={open} onClick={() => setOpen(!open)}>
-      {open ? 'Teslim saatini kaldır' : 'Teslim saati ekle'}
+      {open ? tr('Teslim saatini kaldır', 'Remove delivery time') : tr('Teslim saati ekle', 'Add delivery time')}
     </button>
   </div>;
 }

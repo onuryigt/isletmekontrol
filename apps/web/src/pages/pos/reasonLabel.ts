@@ -3,6 +3,10 @@
  * olduğu gibi kalır; kayda her zaman listedeki ad gider.
  */
 const NAMES: Record<string, string> = {
+  'Adres bulunamadı': 'Address not found',
+  'Adres hizmet dışında': 'Address outside service area',
+  'Kurye bulunamadı': 'No courier available',
+  'Ürün tükendi': 'Item sold out',
   'Açık fiyatlı ürün': 'Open-price item',
   'Bozuk / bayat': 'Spoiled / stale',
   Deneme: 'Test',

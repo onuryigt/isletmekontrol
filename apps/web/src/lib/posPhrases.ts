@@ -5,6 +5,9 @@
  * Sıra önemlidir: özel kalıp genel kalıptan önce gelir.
  */
 export const POS_PHRASES: Record<string, string> = {
+  // Eşitlenen kalemden ayıklanan hazır not
+  '"{not}" notu {urun} için geçerli değil, çıkarıldı.': 'The note "{not}" does not apply to {urun} and was removed.',
+  '"{notlar}" notları {urun} için geçerli değil, çıkarıldı.': 'The notes "{notlar}" do not apply to {urun} and were removed.',
   // Kuyruktaki işlemin adı
   'işlem': 'operation',
   'ürün ekleme': 'add item',

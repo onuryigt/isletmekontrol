@@ -3,7 +3,8 @@ import { Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/
 import { errorCode } from '../../../lib/posTicketOps';
 import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
-import { t, tx } from '../../../i18n';
+import { tx } from '../../../i18n';
+import { type SharedText, useSharedText } from '../terminalLanguage';
 import type { Board, Client, Shift, Staff } from './types';
 
 type Selection = { person: Staff; shift?: Shift };
@@ -53,7 +54,7 @@ function confirmsShift(result: Closure | null, shift: Shift): result is Closure 
     typeof till.name === 'string' && !!till.name.trim() && Number.isSafeInteger(till.cash) && till.cash >= 0 && till.cash <= result.cash);
 }
 
-function outcome(name: string, cash: number, result?: { movedDeliveries?: number; alreadyClosed?: boolean }) {
+function outcome(t: SharedText, name: string, cash: number, result?: { movedDeliveries?: number; alreadyClosed?: boolean }) {
   if (result?.alreadyClosed) {
     return t('{name} vardiyasının nakdi ({cash}) daha önce devralınmış. Bu onayla yeni nakit kaydedilmedi.', { name, cash: fmtMoney(cash) });
   }
@@ -66,6 +67,7 @@ function outcome(name: string, cash: number, result?: { movedDeliveries?: number
 }
 
 export function CourierShifts({ board, api, courier, membershipId, visible, stale, onFatal, readLatest }: Props) {
+  const t = useSharedText();
   const [review, setReview] = useState<Selection>();
   const [busy, setBusy] = useState(false);
   const [warning, setWarning] = useState('');
@@ -153,7 +155,7 @@ export function CourierShifts({ board, api, courier, membershipId, visible, stal
                   : ' ' + t('{drawer} · alınan nakit {amount}.', { drawer: till.name, amount: fmtMoney(till.cash) });
                 if (till.cash < seen) receipt += ' ' + t('{amount} sayılmış kasada kaldı.', { amount: fmtMoney(seen - till.cash) });
               }
-              setMessage(outcome(person.name, seen, result) + receipt);
+              setMessage(outcome(t, person.name, seen, result) + receipt);
             }
           }
         } else await api.post('/shift/open', { membershipId: id });
