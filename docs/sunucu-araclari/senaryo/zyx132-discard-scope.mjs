@@ -1,0 +1,26 @@
+/** Kesintide iki ürün ve nakit bekleyen adisyon başka kasada iptal edilir; iki sekmede "Vazgeç" kapsamı (#641). */
+import { deviceToken, openTable, pair, enterPin, addItem, sleep, waitOfflineReady, sel } from '../lib/pos.mjs';
+import { ownerApi, terminalApi } from '../lib/http.mjs';
+import { addMudur } from '../lib/mudur.mjs';
+import { sql } from '../lib/db.mjs';
+import { seed } from '../lib/seed.mjs';
+export default { name: 'zyx132', title: 'Vazgeç kapsamı', timeoutMs: 290_000, async run(t) {
+  const s = await seed(); const api = ownerApi(s.owner); const { branchId } = s.owner; const O = process.env.OUT; const m = await addMudur(api, branchId);
+  const { page: a, context } = await t.newDevice('Kasa', { contextOptions: { viewport: { width: 1366, height: 768 } } }); a.setDefaultTimeout(8000); a.on('pageerror', (e) => t.log('SAYFA HATASI ' + e.message));
+  await pair(a, s.terminals[0].code); const dv = await deviceToken(a); const k0 = terminalApi(dv, await terminalApi(dv).login(m, '8642')); await k0.ensureDrawer(); await enterPin(a, 'Mine Müdür', '8642'); await sleep(2500);
+  await openTable(a, 'Masa 1'); await addItem(a, 'Tost'); await sleep(1500); const T = (await sql('SELECT id FROM pos_tickets WHERE branch_id=$1', [branchId]))[0].id;
+  await waitOfflineReady(a, { requireIdb: false }).catch(() => {}); await context.setOffline(true); await sleep(6500);
+  await addItem(a, 'Çay'); await addItem(a, 'Kahve'); await sleep(1000); await a.getByRole('button', { name: /^Nakit/ }).first().click().catch((e) => t.log('nakit ' + e.message.slice(0, 90))); await sleep(900); const e = a.locator('button[aria-keyshortcuts="Enter"]').last(); if (await e.count()) await e.click(); await sleep(2500);
+  const kuyruk = (p) => p.evaluate(async () => { const out = []; for (const d of await indexedDB.databases()) { const db = await new Promise((r) => { const q = indexedDB.open(d.name); q.onsuccess = () => r(q.result); }); if (db.objectStoreNames.contains('outbox')) out.push(...await new Promise((r) => { const q = db.transaction('outbox').objectStore('outbox').getAll(); q.onsuccess = () => r(q.result); })); db.close(); } return out.map((x) => `${x.seq}:${x.cmd?.type ?? x.kind}:${x.state}:${x.cmd?.amount ?? x.cmd?.quantity ?? ''}`).join(' '); });
+  t.log('kesintide kuyruk ' + await kuyruk(a));
+  await k0.cmd(T, { type: 'CANCEL_TICKET', reason: 'Müşteri ayrıldı' }).then(() => t.log('öbür yerden iptal edildi'), (x) => t.log('iptal ' + x.message.slice(0, 300)));
+  const ys = a.getByRole('button', { name: /^Yeni satış/ }); if (await ys.count()) await ys.first().click(); await sleep(500); await context.setOffline(false); await sleep(12000); t.log('dönünce kuyruk ' + await kuyruk(a) + ' adisyon ' + JSON.stringify((await sql('SELECT status,total FROM pos_tickets WHERE id=$1', [T]))[0]));
+  const b = await context.newPage(); b.setDefaultTimeout(8000); await b.goto(a.url()); await sleep(5000); if (await b.getByText('Kim satış yapıyor?').count()) await enterPin(b, 'Mine Müdür', '8642'); await sleep(2500);
+  const ac = async (p) => { const x = p.getByRole('button', { name: /akışma/ }); if (await x.count()) await x.first().click(); await sleep(700); const y = p.getByRole('button', { name: /^Çakışmaları aç/ }); if (await y.count()) await y.first().click(); await sleep(700); return p.getByRole('dialog').last(); }; const oku = async (d) => (await d.innerText()).replace(/\s+/g, ' ').slice(0, 1100);
+  let d = await ac(a); t.log('A pencere ' + await oku(d)); await a.screenshot({ path: `${O}-vazgec-1.png` }); const v = () => d.getByRole('button', { name: /^Vazgeç/ }); t.log('vazgeç düğmesi ' + await v().count());
+  if (await v().count()) { await v().first().click(); await sleep(500); t.log('A onay ' + (await d.getByRole('alert').allInnerTexts()).join(' / ').replace(/\s+/g, ' ')); await a.screenshot({ path: `${O}-vazgec-2.png` });
+    // Öbür sekme bekleyen bir satırı değiştirir.
+    const n = await b.evaluate(async () => { for (const d of await indexedDB.databases()) { const db = await new Promise((r) => { const q = indexedDB.open(d.name); q.onsuccess = () => r(q.result); }); if (!db.objectStoreNames.contains('outbox')) { db.close(); continue; } const st = db.transaction('outbox', 'readwrite').objectStore('outbox'); const rows = await new Promise((r) => { const q = st.getAll(); q.onsuccess = () => r(q.result); }); const x = rows.filter((r) => r.cmd?.type === 'ADD_ITEM').at(-1); if (!x) { db.close(); return 'yok'; } x.cmd.quantity = 3; await new Promise((r) => { st.put(x).onsuccess = r; }); db.close(); return x.seq; } return 'db yok'; }); t.log('öbür sekme satırı değiştirdi ' + n);
+    await v().first().click(); await sleep(1200); t.log('A eski onay sonrası ' + await kuyruk(a) + ' · ' + (await d.getByRole('alert').allInnerTexts()).join(' / ').replace(/\s+/g, ' ')); await a.screenshot({ path: `${O}-vazgec-3.png` });
+    for (let i = 0; i < 2 && await v().count(); i++) { await v().first().click(); await sleep(900); } t.log('A yeni onay sonrası ' + await kuyruk(a)); d = a.getByRole('dialog').last(); if (await d.count()) t.log('A kalan ' + await oku(d)); await a.screenshot({ path: `${O}-vazgec-4.png` }); await sleep(3000); t.log('B sekmesi kuyruk ' + await kuyruk(b)); }
+} };
