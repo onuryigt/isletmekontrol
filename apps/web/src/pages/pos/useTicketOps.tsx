@@ -49,7 +49,8 @@ import { type LinePick, MoveConfirmDialog, type MoveMode, type MoveTarget, Table
 import { CampaignChoiceDialog, PromoDialog } from './PromoDialogs';
 import { guestMode } from './guestMix';
 import { GuestCountDialog } from './GuestCountDialog';
-import { qtyText, type ViewLine } from './ticketModel';
+import { isMoneyType } from './offline/moneyAccess';
+import { qtyText, type TicketView, type ViewLine } from './ticketModel';
 import { forgetUndo, rememberUndo, type UndoEntry, undoFor } from './undoStore';
 
 type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string };
@@ -137,6 +138,8 @@ const offlineError = () => new ApiError(0, OFFLINE_TEXT, 'OFFLINE');
 let flowSeq = 0;
 
 export interface TicketOpsDeps {
+  /** Kesintide indirim, ikram, iptal ve zayi. `current`: kuyruktakilerle birlikte ekrandaki adisyon. */
+  offlineMoney?: { current: TicketView; submit(cmd: TicketCommand): Promise<Ticket>; note(type: TicketCommand['type']): string };
   offlineMove?: { floor: import('../../lib/posFloor').FloorView; current: Ticket; scope: string; submit(tableId: string): Promise<void> };
   pendingCount?: number;
   discountMenu?: import('./categoryDiscount').DiscountMenu | null;
@@ -251,6 +254,11 @@ export function useTicketOps(d: TicketOpsDeps) {
     window.addEventListener('offline', invalidate);
     return () => { window.removeEventListener('offline', invalidate); invalidate(); };
   }, [d.online, d.membershipId, d.server?.id]);
+  const moneyBlocked = !d.online && !d.readOnly && d.offlineMoney ? null : blocked;
+  /** Son komut kuyruğa yazıldıysa kasiyere söylenecek not. */
+  const queuedNote = useRef<string | null>(null);
+  const done = useCallback((text: string) => depsRef.current.notify(queuedNote.current
+    ? { severity: 'info', text: `${text} ${queuedNote.current}` } : { severity: 'success', text }), []);
   const close = useCallback(() => setFlow(null), []);
 
   const openTicketNote = useCallback(() => {
@@ -260,14 +268,21 @@ export function useTicketOps(d: TicketOpsDeps) {
 
   // Adisyon değişince açık kalem menüsü eski kalemi göstermesin.
   useEffect(() => {
-    if (flow?.kind === 'line' && !d.server?.lines.some((l) => l.id === flow.line.id)) setFlow(null);
+    if (flow?.kind === 'line' && !(d.offlineMoney?.current ?? d.server)?.lines.some((l) => l.id === flow.line.id)) setFlow(null);
     if (flow?.kind === 'note' && (flow.id !== d.server?.id || flow.member !== d.membershipId ||
       flow.initial !== (d.server.ticketNote ?? null))) setFlow(null);
-  }, [d.server, d.membershipId, flow]);
+  }, [d.server, d.offlineMoney, d.membershipId, flow]);
 
   /** Komutu gönderir; onay gerekirse onay penceresi sonucunu bekler (vazgeçilirse null). */
   const exec = useCallback(async (cmd: TicketCommand, summary: string | null = null): Promise<Ticket | null> => {
     const current = depsRef.current;
+    queuedNote.current = null;
+    if (!current.online && !current.readOnly && current.offlineMoney && isMoneyType(cmd.type)) {
+      const { submit, note } = current.offlineMoney;
+      const t = await submit(cmd);
+      queuedNote.current = note(cmd.type);
+      return t;
+    }
     if (!current.server || !current.online || navigator.onLine === false) throw offlineError();
     const epoch = networkEpoch.current;
     const identity = { clientOpId: newOpId(), ticketId: current.server.id, version: current.server.version, membershipId: current.membershipId };
@@ -318,7 +333,7 @@ export function useTicketOps(d: TicketOpsDeps) {
     (line: ViewLine, qty?: number, kind: 'VOID' | 'WASTE' = 'VOID') => {
       const draft = isDraft(line);
       const o = depsRef.current;
-      if (!o.online && line.sent) return o.notify({ severity: 'warning', text: KITCHEN_SENT_TEXT });
+      if (!o.online && line.sent && !o.offlineMoney) return o.notify({ severity: 'warning', text: KITCHEN_SENT_TEXT });
       const unpaid = Math.round((line.quantity - (line.paidQuantity ?? 0)) * 1000) / 1000;
       if (unpaid <= 0) return o.notify({ severity: 'warning', text: 'Kalemin tamamı ödenmiş. Önce ödemeyi silin ya da iade edin.' });
       const whole = wholeQuantity(unpaid);
@@ -347,7 +362,7 @@ export function useTicketOps(d: TicketOpsDeps) {
           setFlow(null);
           // Geri alma önerisi geldiyse bildirim onunla (5 sn "Geri al").
           if (lastOffer(r.kind === 'WASTE' ? 'WASTE_LINE' : 'VOID_LINE')?.type === 'UNDO_REMOVE') return;
-          o.notify({ severity: 'success', text: `${qtyText(amount)} × ${line.name} ${r.kind === 'WASTE' ? 'zayi olarak düşüldü' : 'iptal edildi'}.` });
+          done(`${qtyText(amount)} × ${line.name} ${r.kind === 'WASTE' ? 'zayi olarak düşüldü' : 'iptal edildi'}.`);
         },
       });
     },
@@ -372,7 +387,7 @@ export function useTicketOps(d: TicketOpsDeps) {
           const t = await exec({ type: 'TREAT', lineId: line.id, ...(quantity < line.quantity ? { quantity } : {}), reason: r.reason ?? undefined, ...(r.note ? { reasonNote: r.note } : {}) }, `${qtyText(quantity)} × ${line.name} ikram`);
           if (!t) return;
           setFlow(null);
-          depsRef.current.notify({ severity: 'success', text: `${qtyText(quantity)} × ${line.name} ikram edildi.` });
+          done(`${qtyText(quantity)} × ${line.name} ikram edildi.`);
         },
       });
     },
@@ -682,11 +697,11 @@ export function useTicketOps(d: TicketOpsDeps) {
     const labelPrint = !blocked && flow.member === d.membershipId && flow.ticket === server?.id && flow.line.menuItemId
       ? <ProductLabel requests={labelRequests} key={flow.line.id} api={d.api} menuItemId={flow.line.menuItemId} onFatal={fatal} />
       : null;
-    layer = <LineActionsDialog labelPrint={labelPrint} line={flow.line} ops={ops} draft={isDraft(flow.line)} allowRemoveOffline={!d.online && !d.readOnly && !flow.line.sent} canMove={d.tableSales} blocked={blocked} onPick={(a) => pickLine(a, flow.line)} onClose={close} />;
+    layer = <LineActionsDialog offlineMoney={!!blocked && !moneyBlocked} labelPrint={labelPrint} line={flow.line} ops={ops} draft={isDraft(flow.line)} allowRemoveOffline={!d.online && !d.readOnly && !flow.line.sent} canMove={d.tableSales} blocked={blocked} onPick={(a) => pickLine(a, flow.line)} onClose={close} />;
   } else if (flow?.kind === 'ticket' && server) {
     const u = undoFor(server.id);
     const undoItem = u && (u.kind !== 'move' || u.tableId || u.eventId) ? { label: undoTexts(u).menu, hint: `${minutesLeft(u.expiresAt, Date.now())} dk içinde geri alınabilir` } : null;
-    layer = <TicketMenuDialog offlineMove={!!d.offlineMove} ticket={d.offlineMove?.current ?? server} ops={ops} tableSales={d.tableSales} canAssignWaiter={d.canAssignWaiter} canUseLoyalty={!!d.onLoyalty} undo={undoItem} blocked={blocked} onPick={pickTicket} onClose={close} />;
+    layer = <TicketMenuDialog offlineMoney={!!blocked && !moneyBlocked} offlineMove={!!d.offlineMove} ticket={d.offlineMove?.current ?? d.offlineMoney?.current ?? server} ops={ops} tableSales={d.tableSales} canAssignWaiter={d.canAssignWaiter} canUseLoyalty={!!d.onLoyalty} undo={undoItem} blocked={blocked} onPick={pickTicket} onClose={close} />;
   } else if (flow?.kind === 'bulk' && server && ops && server.id === flow.id && flow.member === d.membershipId) {
     const changed = 'Adisyon değişti. Kalemleri yeniden seçin.';
     layer = <BulkLinesDialog usageScope={d.usageScope} loadStaff={d.api.discountStaff} ticket={server} menu={d.discountMenu} ops={ops} settings={s} onClose={close}
@@ -716,7 +731,7 @@ export function useTicketOps(d: TicketOpsDeps) {
         confirmLabel={sp.confirmLabel}
         danger={sp.danger}
         approvalHint={sp.approvalHint}
-        blocked={blocked}
+        blocked={['VOID', 'WASTE', 'TREAT'].includes(sp.modes[0].kind) ? moneyBlocked : blocked}
         onSubmit={sp.submit}
         onClose={close}
       />
@@ -725,32 +740,35 @@ export function useTicketOps(d: TicketOpsDeps) {
     const changed = tr('Adisyon değişti. Sepeti kontrol edip indirimi yeniden açın.', 'Ticket changed. Check the basket and reopen the discount.');
     const line = flow.line;
     const add = !line && flow.add;
+    const shown = d.offlineMoney?.current ?? server;
+    // Kesintide kuyruk bağlantı gelene kadar boşalmaz; beklenmez.
+    const queueing = !d.online && !!d.offlineMoney;
     layer = (
       <DiscountDialog
-        waitReason={d.pendingCount ? tr('Kaydediliyor…', 'Saving…') : server.version !== flow.version ? changed : null}
+        waitReason={d.pendingCount && !queueing ? tr('Kaydediliyor…', 'Saving…') : server.version !== flow.version ? changed : null}
         loadStaff={d.api.discountStaff}
-        lines={line ? [line] : server.lines}
-        otherLines={line ? server.lines.filter(l => l.id !== line.id) : undefined}
+        lines={line ? [line] : shown.lines}
+        otherLines={line ? shown.lines.filter(l => l.id !== line.id) : undefined}
         menu={d.discountMenu}
         additional={!!add}
-        ticketPromo={!!server.promoTotal}
+        ticketPromo={!!shown.promoTotal}
         title={line ? `${line.name}: indirim` : `Adisyon #${server.number}: ${add ? 'ek indirim' : 'indirim'}`}
         scope={line ? 'LINE' : 'TICKET'}
-        base={line ? (line.displayTotal ?? line.total) : Math.max(0, ticketDiscountBase(server) - (add ? server.discount?.amount ?? 0 : 0))}
+        base={line ? (line.displayTotal ?? line.total) : Math.max(0, ticketDiscountBase(shown) - (add ? server.discount?.amount ?? 0 : 0))}
         ops={ops}
         settings={s}
         previous={add ? server.discount?.amount : undefined}
-        current={line ? line.discount : add ? null : server.discount}
+        current={line ? line.discount : add ? null : shown.discount}
         promo={line?.promo ?? null}
-        blocked={blocked}
+        blocked={moneyBlocked}
         onClose={close}
         onSubmit={async (choice, why, note) => {
           const now = depsRef.current;
-          if (now.pendingCount || now.readOnly || now.server?.id !== flow.id || now.server.version !== flow.version || now.membershipId !== flow.member) throw new Error(changed);
+          if ((now.pendingCount && (now.online || !now.offlineMoney)) || now.readOnly || now.server?.id !== flow.id || now.server.version !== flow.version || now.membershipId !== flow.member) throw new Error(changed);
           const t = await exec({ type: 'DISCOUNT', ...(line ? { lineId: line.id } : add ? { addDiscount: true } : {}), ...choice, ...(why ? { reason: why } : {}), ...(note ? { reasonNote: note } : {}) }, line ? `${line.name} indirimi` : `Adisyon #${server.number} indirimi`);
           if (!t) return;
           setFlow(null);
-          depsRef.current.notify({ severity: 'success', text: line ? `${line.name}: indirim uygulandı.` : 'Adisyon indirimi uygulandı.' });
+          done(line ? `${line.name}: indirim uygulandı.` : 'Adisyon indirimi uygulandı.');
         }}
       />
     );

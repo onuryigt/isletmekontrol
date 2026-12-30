@@ -35,7 +35,7 @@ export function dailyUsage(usage: DailyUsage | undefined, scope: UsageScope, now
       if (cmd.type === 'TREAT') result.treatAmount += cmd.offlineAmount;
       else {
         result.voidAmount += cmd.offlineAmount;
-        result.voidCount += 'lineIds' in cmd ? cmd.lineIds.length : 1;
+        result.voidCount += 'lineIds' in cmd && Array.isArray(cmd.lineIds) ? (cmd.lineIds as string[]).length : 1;
       }
     }
     return valid(result.treatAmount) && valid(result.voidAmount) && valid(result.voidCount) ? result : null;

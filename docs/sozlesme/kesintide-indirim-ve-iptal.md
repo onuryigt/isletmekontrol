@@ -1,11 +1,10 @@
 # Kesintide indirim, ikram, iptal ve zayi
 
-`kesinti-islemleri.md` 4. adımının sunucu kısmı (simpra-satis-99, simpra-satis-100). Kapalı gelir; satış ekranı gelmeden panelde gösterilmez.
+`kesinti-islemleri.md` 4. adımının sunucu kısmı (simpra-satis-99, simpra-satis-100). Kapalı gelir.
 
 ## Ayar ve bayrak
 
 - `PUT /pos/settings` → `offline.allowOps` (boolean, varsayılan `false`). `GET` yanıtında `offline.allowOps` yoksa sunucu eskidir; alan gösterilmez ve gönderilmez.
-- Panel anahtarı hazır, gizlidir: kasa ekranı bitince `apps/web/src/lib/posFloor.ts` içinde `TILL_OFFLINE_OPS.ready` `true` yapılır.
 - `GET /pos/terminal/ops`:
   - `offlineOps.allowed`: çevrimdışı satış ve bu ayar birlikte açık. Alan yoksa ya da `false` ise işlem kuyruğa yazılmaz.
   - `usage: { day, treatAmount, voidCount, voidAmount }`: giriş yapan kişinin şube saatiyle bugünkü kullanımı (kuruş), günlük sınırla aynı sayım. İptal, zayi ve adisyon iptali birlikte sayılır. Kasa buna kendi kuyruğundakileri ekleyip `limit` ile karşılaştırır; `day` değiştiyse sıfırdan başlar.
@@ -36,6 +35,18 @@
 - **Şimdi onayla:** aynı `clientOpId`, güncel `version`, `approval: { membershipId, pin }` ile `/pos/tickets/:id/commands`. PIN kuyruğa yazılmaz. Sonra kuyruk kaldığı yerden gönderilir.
 - **Güncel tutarla uygula:** aynı istek, `offlineAmount` yerine yanıttaki `amount`.
 - **Vazgeç:** kayıt düşer; nakit bugünkü "Alınan nakdi bu adisyona işle" akışındadır.
+
+## Kasa ekranı
+
+Yalnız ana kasa kurulu olmayan şubede açıktır (`offline/moneyAccess.ts` `moneyRoute`). Tutarı `offline/moneyOps.ts`, dönüş kararını `offline/rebase.ts` verir. Kuyruğa yazılmayan durumlar, nedeni kasada yazılır:
+
+- onay isteyen ya da günlük sınırı aşan işlem,
+- ödeme alınmış ya da çakışması olan adisyon,
+- kampanyalı ya da tutarı kesin olmayan adisyon, indirimli kalemin bir kısmı, üst üste indirim,
+- henüz gönderilmemiş kısmi ikramdan doğan parça,
+- toplu işlem (`lineIds`), ana kasa bağlantısı hata veren kasa (`shellCode`).
+
+Gerçek sunucu ve Chromium ile denendi: bağlantı kesikken ikram, bir adet iptal, %10 indirim ve nakit; bağlantı gelince dördü sırayla işlendi. Gerçek cihazda denenmedi.
 
 ## Ana kasa
 

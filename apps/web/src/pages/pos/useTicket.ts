@@ -33,6 +33,7 @@ import { requiresOnlinePrice } from './automaticPricing';
 import { useOffline } from './offline/OfflineContext';
 import { addSentVersion, cmdLineId, isTmpLine, type NewOutboxEntry, type OutboxEntry, ticketCommand, tmpOwner } from './offline/outbox';
 import { QUEUEABLE_COMMANDS } from './offline/rebase';
+import { waitingPiece, WAITING_PIECE_TEXT } from './offline/moneyAccess';
 import type { LocalTicket } from './offline/runtime';
 import { amountsOf } from './payment/paymentModel';
 import { newOpId, type PosApi } from './posApi';
@@ -269,7 +270,7 @@ export function useTicket(
         const cmd = ticketCommand(e);
         if (e.kind !== 'COMMAND' || !cmd) return [];
         return [{ opId: e.opId, cmd, createdAt: e.createdAt, queued: !inFlight(e), outbox: true,
-          sentFromVersion: addSentVersion(e),
+          sentFromVersion: addSentVersion(e), ...(e.discountRule ? { discountRule: e.discountRule } : {}),
           ...(cmd.type === 'PAY' ? { closes: !!e.closes } : {}), ...(cmd.type === 'ADD_ITEM' && printed.has(e.opId) ? { kitchenSent: true } : {}) }];
       });
     },
@@ -370,6 +371,7 @@ export function useTicket(
       let cmd = rt.engine.aliasCmd(input);
       const offline = rt.offline;
       let lineId = cmdLineId(cmd);
+      if (idRef.current && waitingPiece(lineId, rt.outbox.forTicket(idRef.current))) throw new ApiError(409, WAITING_PIECE_TEXT, 'POS_WAITING_PIECE');
       const currentId = idRef.current;
       let mergedLine = false;
       if (currentId && (offline || rt.outbox.forTicket(currentId).length)) {

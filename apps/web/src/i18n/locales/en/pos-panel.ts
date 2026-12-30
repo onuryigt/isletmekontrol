@@ -150,6 +150,7 @@ const dict: Dictionary = {
   'Alıcı telefonu': 'Recipient phone',
   'Alıcıyı ayrıca kaydet': 'Save recipient separately',
   'Alış fiyatı olmayan malzeme: {liste}': 'Ingredients without a purchase price: {liste}',
+  'Ana kasa kurulu şubelerde bu işlemler kesintide henüz yapılamaz.': 'In branches with a main register, these actions are not yet available offline.',
   'Android arayan numara': 'Android caller ID',
   'Android uygulamasına sunucu adresini ve tek kullanımlık kodu girin.': 'Enter the server address and the one-time code in the Android app.',
   'Ara çekim': 'Cash drop',

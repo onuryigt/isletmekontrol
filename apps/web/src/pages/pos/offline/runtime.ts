@@ -13,6 +13,7 @@ import { openingService, trackPriceLifetime, type PriceRules } from '../automati
  * `OfflineContext` ile okur.
  */
 import { KitchenResume, type KitchenIntent } from './kitchenResume';
+import { isMoneyCommand } from './moneyOps';
 import { QUEUEABLE_COMMANDS } from './rebase';
 import { kitchenSend } from './kitchenGuard';
 import { forgetSent, loadKit, saveKit } from './localPrint';
@@ -196,6 +197,13 @@ function cmdText(cmd: TicketCommand | undefined, names: (id: string) => string |
       return 'kalem notu';
     case 'REMOVE_LINE':
       return 'kalem çıkarma';
+    case 'TREAT':
+    case 'VOID_LINE':
+    case 'WASTE_LINE':
+    case 'DISCOUNT': {
+      const name = { TREAT: 'ikram', VOID_LINE: 'kalem iptali', WASTE_LINE: 'zayi', DISCOUNT: 'indirim' }[cmd.type];
+      return isMoneyCommand(cmd) ? `${name} ${fmtRecordedMoney(cmd.offlineAmount, currency)}` : name;
+    }
     case 'SET_CUSTOMER':
       return 'müşteri';
     case 'SET_INFO':

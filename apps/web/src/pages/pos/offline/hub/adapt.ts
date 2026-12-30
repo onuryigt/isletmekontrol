@@ -162,7 +162,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   const confirmedTip = base.tipTotal ?? 0;
   const projected = canProject && entries.length ? applyOptimistic(base, entries.flatMap(e => {
     const cmd = ticketCommand(e);
-    return cmd ? [{ cmd, opId: e.opId, createdAt: e.createdAt, queued: true, outbox: true, closes: !!e.closes }] : [];
+    return cmd ? [{ cmd, opId: e.opId, createdAt: e.createdAt, queued: true, outbox: true, closes: !!e.closes, ...(e.discountRule ? { discountRule: e.discountRule } : {}) }] : [];
   }), menu.items, menu.groups, menu.pricing, menu.catalog) : null;
   if (projected) base = projected;
   if (projected && base.tableId && locate && entries.some(e => e.cmd?.type === 'MOVE_TABLE')) {

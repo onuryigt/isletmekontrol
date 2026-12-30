@@ -355,7 +355,7 @@ export interface OfflineSettings {
  * Satış ekranı kesintide indirim, ikram, iptal ve zayiyi kuyruğa yazabiliyor mu?
  * Kasa tarafı gelene kadar kapalı: panel, karşılığı olmayan ayarı göstermez.
  */
-export const TILL_OFFLINE_OPS: { ready: boolean } = { ready: false };
+export const TILL_OFFLINE_OPS: { ready: boolean } = { ready: true };
 
 /** GET /pos/settings?businessId (panel). */
 export interface PosSettingsAdmin {
