@@ -110,6 +110,34 @@ describe('internet varken açılmış adisyonda ana kasanın kesintideki değiş
     expect(seenAtHub(b, yayin([ADD], b), new Set())).toMatchObject({ paidTotal: 0, pendingTotal: 5_000, remaining: 29_666 });
   });
 
+  describe('ana kasanın interneti önce dönünce', () => {
+    // Kuyruğu boşalan ana kasa, sunucunun yeni sürümünü işlem listesi olmadan yayımlar.
+    const sonra = (appliedOps?: string[]) => ({
+      ...serverTicket([
+        { id: 's1', item: 'tost', unit: 10_000, qty: 3, tax: 1000, at: AT, sent: true },
+        { id: 's2', item: 'cay', unit: 2_000, qty: 2, tax: 1000, at: AT, sent: true },
+        { id: 's3', item: 'simit', unit: 1_500, qty: 2, tax: 1000, at: AT, sent: true },
+      ]), version: 4, ...(appliedOps ? { appliedOps } : {}),
+    });
+
+    it('sunucuya işlenen ürün ikinci kasada kalır', () => {
+      const t = seenAtHub(base(), yayin([], sonra()), new Set());
+      expect(seen(t as never)).toEqual(seen(sonra() as never));
+    });
+
+    it('ikinci kasanın bekleyen eklemesi bir kez sayılır: işlendiyse yayından, işlenmediyse kendi kuyruğundan', () => {
+      const own = pending(ops([{ ...ADD }]));
+      const mine = new Set(own.map(p => p.opId));
+      const say = (t: Ticket) => applyOptimistic(t, own, items, groups)!.lines.filter(l => l.menuItemId === 'simit').reduce((n, l) => n + l.quantity, 0);
+      const b = { ...base(), appliedOps: [] };
+      expect(say(seenAtHub(b, yayin([], sonra([own[0].opId])), mine))).toBe(2);
+      expect(say(seenAtHub(b, yayin([], sonra(['baska'])), mine))).toBe(4);
+      // İşlenenleri bildirmeyen eski sunucuda iki kez sayılacağına eldeki kopya kalır.
+      const eski = base();
+      expect(seenAtHub(eski, yayin([], sonra()), mine)).toBe(eski);
+    });
+  });
+
   it('yalnız kendi işlemleri, değişiklik yokken, eski ana kasa ve geride kalmış yayın: elindeki kopya aynen kalır', () => {
     const b = base();
     expect(seenAtHub(b, undefined, new Set())).toBe(b);
