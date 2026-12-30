@@ -123,13 +123,15 @@ export function partialSettlement(base: Ticket, entry: HubEntry, result: CloudRe
   if (base.status !== 'OPEN' || base.pendingTotal || result.version <= base.version ||
       cmd.expectedRemaining !== left || result.remaining <= 0 || left - cmd.amount !== result.remaining ||
       applied) return null;
+  const { tip } = tipFields(cmd.tip);
   return {
     ...base, version: result.version, paidTotal: base.paidTotal + cmd.amount, remaining: result.remaining,
+    ...(tip ? { tipTotal: (base.tipTotal ?? 0) + tip } : {}),
     appliedOps: [...(base.appliedOps ?? []), entry.opId],
     payments: [...base.payments, {
       id: result.paymentId, paymentMethodId: cmd.paymentMethodId, name: method?.id === cmd.paymentMethodId ? method.name : 'Diğer kasada ödeme',
       kind: method?.id === cmd.paymentMethodId ? method.kind ?? 'OTHER' : 'OTHER',
-      amount: cmd.amount, ...tipFields(cmd.tip), tendered: null, change: 0, takenByName: entry.staffName, createdAt: entry.createdAt, status: 'SUCCESS',
+      amount: cmd.amount, ...(tip ? { tip } : {}), tendered: null, change: 0, takenByName: entry.staffName, createdAt: entry.createdAt, status: 'SUCCESS',
     }],
   };
 }
