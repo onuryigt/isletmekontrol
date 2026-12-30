@@ -51,6 +51,7 @@ function TicketList({
   loadPage,
   namedPaging,
   onCompleteCount,
+  displayTicket,
   transferred,
   tickets,
   loading,
@@ -160,8 +161,9 @@ function TicketList({
     keepLatest(byId, row);
     if (byId.get(row.id) === row) remote.add(row.id);
   }
-  const matches = [...byId.values()].filter(row => !transferred?.has(row.id) &&
-    (!term || remote.has(row.id) || matchesTerm(row)));
+  const matches = [...byId.values()].map(row => open && displayTicket ? displayTicket(row) : row)
+    .filter(row => !transferred?.has(row.id) &&
+      (!term || (remote.has(row.id) && row === byId.get(row.id)) || matchesTerm(row)));
   const rows = open && namedOnly ? matches.filter(row => isOpenQuickSale(row) && row.customerName?.trim()) : matches;
   // Yalnız son sayfası gelen süzülmemiş açık liste genel sayacı günceller.
   const complete = open && !namedQuery && !term && current && !current.more && !current.busy && !current.error;
@@ -232,7 +234,7 @@ function TicketList({
                   <Box sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
                     <Stack direction="row" spacing={1} alignItems="baseline" flexWrap="wrap" useFlexGap>
                       <Typography fontWeight={700}>{ticketLabel(t)}</Typography>
-                      <Typography sx={{ ...displayNumberSx, fontSize: 18, fontWeight: 600, textDecoration: cancelled ? 'line-through' : 'none' }}>{open ? fmtMoney(t.total, currency) : fmtRecordedMoney(t.total, t.currency)}</Typography>
+                      <Typography sx={{ ...displayNumberSx, fontSize: 18, fontWeight: 600, textDecoration: cancelled ? 'line-through' : 'none' }}>{open ? t !== byId.get(t.id) ? tr('Taşındı', 'Moved') : fmtMoney(t.total, currency) : fmtRecordedMoney(t.total, t.currency)}</Typography>
                       {cancelled && (
                         <Typography variant="caption" sx={{ color: ds.crit, fontWeight: 600 }}>
                           İptal
@@ -252,7 +254,7 @@ function TicketList({
                     )}
                   </Box>
                   {open && (
-                    <Button variant="contained" onClick={() => onResume(t)} aria-label={`Adisyon ${ticketLabel(t)} devam et`}>
+                    <Button variant="contained" onClick={() => onResume(byId.get(t.id) ?? t)} aria-label={`Adisyon ${ticketLabel(t)} devam et`}>
                       Devam et
                     </Button>
                   )}
@@ -294,6 +296,7 @@ interface DrawerProps {
   transferred?: ReadonlySet<string>;
   mode: DrawerMode | null;
   tickets: Ticket[] | null;
+  displayTicket?(t: Ticket): Ticket;
   loading: boolean;
   error: unknown;
   activeId: string | null;

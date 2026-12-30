@@ -121,3 +121,46 @@ describe('ana kasadan öğrenilen yeniden açılış', () => {
     expect(withLocalTickets(floor, [pay('m', true)], [newer], paid)!.areas[0].tables[0].state).toBe('EMPTY');
   });
 });
+
+describe('kesintide masa taşıma', () => {
+  const salon = { ...floor, areas: ['m1', 'm2', 'm3'].map(id => ({
+    ...floor.areas[0], id, tables: [{ ...floor.areas[0].tables[0], id }],
+  })) };
+  const move = (fromTableId: string | null, tableId: string) => entry({
+    kind: 'COMMAND', ticketId: 'a', offline: true, state: 'queued', cmd: { type: 'MOVE_TABLE', fromTableId, tableId },
+  });
+  function locations(entries: OutboxEntry[]) {
+    const view = withLocalTickets(salon, entries)!;
+    return [view.quickTickets, ...view.areas.map(a => a.tables[0].tickets)].map(rows => rows.map(t => [t.id, t.tableId]));
+  }
+
+  it('hızlı satış ve art arda taşıma tek adisyon gösterir, kapandıktan sonra geri gelmez', () => {
+    const pending = [open('a'), move(null, 'm1'), move('m1', 'm2'), move('m2', 'm3')];
+    expect(locations(pending)).toEqual([[], [], [], [['a', 'm3']]]);
+    expect(locations([...pending, pay('a', true)])).toEqual([[], [], [], []]);
+    expect(salon.areas[2].tables[0].tickets).toHaveLength(0);
+    expect(withLocalTickets(salon, pending)!.areas[2].tables[0].tickets[0]).toMatchObject({ hidden: true, amountUnknown: true });
+  });
+
+  it('erişim kısıtlı hızlı satışı tutarı bilinmeyen adisyona dönüştürmez', () => {
+    const quick = withLocalTickets(salon, [open('a')])!;
+    const hidden = { ...quick.quickTickets[0], hidden: true };
+    const view = withLocalTickets({ ...salon, quickTickets: [hidden] }, [move(null, 'm1')])!;
+    expect(view.quickTickets).toEqual([hidden]);
+    expect(view.areas[0].tables[0].tickets).toEqual([]);
+  });
+
+  it('aynı masadaki diğer adisyonları korur, boşalan masayı serbest bırakır', () => {
+    const pending = [open('a', 'm1'), open('b', 'm1'), open('c', 'm2'), entry({ ticketId: 'a', cmd: { type: 'ADD_ITEM', menuItemId: 'cay' } }), move('m1', 'm2')];
+    expect(locations(pending)).toEqual([[], [['b', 'm1']], [['c', 'm2'], ['a', 'm2']], []]);
+    const view = withLocalTickets(salon, [...pending, pay('b', true)])!;
+    expect(view.areas[0].tables[0]).toMatchObject({ state: 'EMPTY', tickets: [], minutesOpen: null });
+    expect(view.areas[1].tables[0].state).toBe('OPEN');
+  });
+
+  it('yanlış kaynak, görünmeyen hedef ve çakışmada sonraki komut adisyonu kaybetmez', () => {
+    for (const first of [move('m3', 'm2'), move('m1', 'yok'), { ...move('m1', 'm2'), state: 'conflict' as const }]) {
+      expect(locations([open('a', 'm1'), first, move('m2', 'm3')])).toEqual([[], [['a', 'm1']], [], []]);
+    }
+  });
+});

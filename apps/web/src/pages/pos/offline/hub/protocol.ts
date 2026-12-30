@@ -67,6 +67,7 @@ export type HubRejectCode =
   | 'ONLINE_ONLY'
   /** Dolu masaya açılış: `tableTicketId` döner. */
   | 'TABLE_BUSY'
+  | 'MOVE_REFUSED'
   /** Ana kasanın kuyruğu dolu (geçici: istemci kendi kuyruğunda tutar). */
   | 'QUEUE_FULL'
   /** Adisyon ana kasada kapanmış. */
@@ -89,7 +90,7 @@ export const TRANSIENT_REJECTS = new Set<HubRejectCode>(['QUEUE_FULL', 'OP_ID_MI
  * Ana kasaya iletilebilen komutlar: kuyruğa alınabilenler (§2), mutfağa gönder
  * ve kesintide tutarla alınan nakit ödeme (§24; yalnız `relayablePay`).
  */
-export const RELAYABLE_COMMANDS = new Set<TicketCommand['type']>([...QUEUEABLE_COMMANDS, 'SEND', 'PAY']);
+export const RELAYABLE_COMMANDS = new Set<TicketCommand['type']>([...QUEUEABLE_COMMANDS, 'SEND', 'PAY', 'MOVE_TABLE']);
 
 /**
  * Ana kasadan geçebilen ödeme (§24): tutarla (AMOUNT/FULL), "sonra eşle"
@@ -331,6 +332,7 @@ export interface LockResponse extends HubEnvelope {
 }
 
 export interface HubStatus {
+  moveTable?: true;
   /** Açılmamış veya kapanmış hesaplar da dahil, ana kasa kuyruğundaki işlemler. */
   unsettled?: { ticketId: string; opId: string }[];
   orderTypes?: true;
@@ -424,6 +426,7 @@ const CMD_FIELDS: Partial<Record<TicketCommand['type'], readonly string[]>> = {
   REMOVE_LINE: ['lineId'],
   SET_CUSTOMER: ['customer'],
   SET_TICKET_NOTE: ['ticketNote'],
+  MOVE_TABLE: ['fromTableId', 'tableId'],
   SET_INFO: ['guestCount', 'customerName', 'typeName'],
   SET_STAGE: ['stage'],
   DISCARD: [],
@@ -444,6 +447,10 @@ function command(v: unknown, where: string): TicketCommand {
   // `ONLINE_ONLY` ile yanıtlar (istemci kayıt düşürmesin diye ayrı gerekçe).
   if (!fields) return { type: v.type } as TicketCommand;
   const o = obj(v, where, ['type', ...fields]);
+  if (v.type === 'MOVE_TABLE') {
+    str(o, 'tableId', where);
+    if (o.fromTableId !== undefined && o.fromTableId !== null) str(o, 'fromTableId', where);
+  }
   if (v.type === 'ADD_ITEM' && o.customItem !== undefined) {
     const item = obj(o.customItem, where + '.customItem', ['name', 'price', 'taxRateBp']);
     const name = str(item, 'name', where)!;

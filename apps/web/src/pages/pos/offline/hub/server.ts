@@ -355,6 +355,8 @@ export interface HubServerDeps {
   ticket: (ticketId: string) => HubTicketView | null;
   /** Masadaki açık adisyon (varsa kimliği). */
   tableTicket: (tableId: string) => string | null;
+  /** Ayar veya görünür hedef bilinmiyorsa taşıma kapalıdır. */
+  moveTable?: (tableId: string, entry: HubEntry) => { multiTicket: boolean } | null;
   /** Ana kasanın kuyruğunda bu `opId` var mı (relaylog yazılamadan kesilmişse). */
   queued: (opId: string) => boolean;
   /** Başka kasaların kuyruktaki kesin tahsilat toplamı, kuruş. */
@@ -422,6 +424,47 @@ export class HubServer {
     return run;
   }
 
+  private moveRefusal(e: HubEntry, fromTableId: string | null, tableId: string, multiTicket: boolean, now: number) {
+    const current = this.d.ticket(e.ticketId);
+    const lease = this.leases.holder(e.ticketId, now);
+    const pay = this.payReservations.get(e.ticketId);
+    const busy = this.opened.get(tableId) ?? this.d.tableTicket(tableId);
+    return !current?.open || current.ticket.tableId !== fromTableId || fromTableId === tableId
+      ? 'Adisyonun yeri değişti. Masa planını kontrol edin.'
+      : (lease && lease.terminalId !== e.origin.terminalId) || (pay && (pay.localOp || pay.until > now))
+        ? 'Adisyonda başka bir işlem sürüyor.'
+        : busy && multiTicket !== true ? 'Hedef masada açık adisyon var.' : null;
+  }
+
+  private recordTable(e: HubEntry) {
+    if (e.cmd?.type === 'MOVE_TABLE') {
+      const { fromTableId, tableId } = e.cmd;
+      if (fromTableId && this.opened.get(fromTableId) === e.ticketId) this.opened.delete(fromTableId);
+      this.opened.set(tableId, e.ticketId);
+    }
+    if (e.kind === 'OPEN' && e.open?.tableId) this.opened.set(e.open.tableId, e.ticketId);
+  }
+
+  /** Yerel yazma bitmeden diğer terminal aynı masaya karar veremez. */
+  localTable<T>(e: HubEntry, multiTicket: boolean, commit: () => Promise<T>): Promise<
+    { ok: true; value: T } | { ok: false; message: string }
+  > {
+    return this.serial(async () => {
+      if (e.kind === 'OPEN' && e.open?.tableId) {
+        const target = e.open.tableId;
+        if (!multiTicket && (this.opened.get(target) || this.d.tableTicket(target))) {
+          return { ok: false, message: 'Masada açık adisyon var.' };
+        }
+      } else if (e.cmd?.type === 'MOVE_TABLE' && e.cmd.fromTableId !== undefined && e.cmd.tableId) {
+        const message = this.moveRefusal(e, e.cmd.fromTableId, e.cmd.tableId, multiTicket, this.d.now());
+        if (message) return { ok: false, message };
+      } else return { ok: false, message: 'Masa seçimi geçersiz.' };
+      const value = await commit();
+      this.recordTable(e);
+      return { ok: true, value };
+    });
+  }
+
   hello() {
     return {
       v: HUB_PROTOCOL_V,
@@ -439,7 +482,14 @@ export class HubServer {
   /** Runtime yerel adisyonlar değişince çağırır (kilit bilgisi burada eklenir). */
   publish(views: HubTicketView[], removed: string[] = []): number {
     const now = this.d.now();
-    for (const id of removed) for (const [table, t] of this.opened) if (t === id) this.opened.delete(table);
+    // Sunucu reddinden sonra eski hedef, kapanıştan sonra son masa serbesttir.
+    // Kısmi yayında hiç adı geçmeyen adisyonların yerini değiştirme.
+    const cleared = new Set(removed);
+    const current = new Map(views.map(v => [v.ticket.id, v]));
+    for (const [table, id] of this.opened) {
+      const view = current.get(id);
+      if (cleared.has(id) || (view && (!view.open || view.ticket.tableId !== table))) this.opened.delete(table);
+    }
     return this.state.publish(
       views.filter((v) => v.open).map((v) => this.withLease(v.ticket, now)),
       [...removed, ...views.filter((v) => !v.open).map((v) => v.ticket.id)],
@@ -596,6 +646,15 @@ export class HubServer {
         }
       }
     } else {
+      if (e.cmd?.type === 'MOVE_TABLE') {
+        const { tableId, fromTableId } = e.cmd;
+        const target = tableId && this.d.moveTable?.(tableId, e);
+        if (!target || fromTableId === undefined) {
+          return this.finish(e, fp, now, this.reject(e, 'ONLINE_ONLY', 'Ana kasada bu masaya taşıma açık değil.'));
+        }
+        const refusal = this.moveRefusal(e, fromTableId, tableId, target.multiTicket, now);
+        if (refusal) return this.finish(e, fp, now, this.reject(e, 'MOVE_REFUSED', refusal));
+      }
       // 4. base denetimi.
       const verdict = (this.d.checkBase ?? checkBase)(e, this.d.ticket(e.ticketId));
       // Hesabı başka kasanın ödemesi bitirdiyse ödemeye aşağıdaki kalan denetimi karar verir: ayırma "hesap değişti" alır,
@@ -660,7 +719,7 @@ export class HubServer {
       }
       throw err;
     }
-    if (e.kind === 'OPEN' && e.open?.tableId) this.opened.set(e.open.tableId, e.ticketId);
+    this.recordTable(e);
 
     // 6. Mutfak fişi (yalnız ilk kabulde; tekrar gelen istek 1. adımda döner, yeniden basılmaz).
     let job: HubKitchenJob | null = null;

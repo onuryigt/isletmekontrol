@@ -2,6 +2,11 @@
 export const additionalLocales = ['de', 'fr', 'ar', 'es'] as const;
 export type AdditionalLocale = typeof additionalLocales[number];
 const messages: Record<string, readonly [string, string, string, string]> = {
+  "Check the ticket and connection before moving.": ["Vor dem Tischwechsel Bestellung und Verbindung prüfen.", "Vérifiez la commande et la connexion avant le transfert.", "تحقق من الطلب والاتصال قبل نقل الطاولة.", "Comprueba la cuenta y la conexión antes del traslado."],
+  "Moved": ["Verschoben", "Transférée", "تم النقل", "Trasladada"],
+  "Confirming the table change. Orders and payments are paused for this ticket.": ["Tischwechsel wird bestätigt. Bestellung und Zahlung sind für diesen Bon vorübergehend gesperrt.", "Changement de table en cours de confirmation. Commandes et paiements suspendus pour cette note.", "جارٍ تأكيد تغيير الطاولة. تم تعليق الطلبات والمدفوعات لهذه الفاتورة مؤقتًا.", "Confirmando el cambio de mesa. Los pedidos y pagos de esta cuenta están en pausa."],
+  "Check the ticket first.": ["Zuerst die Bestellung prüfen.", "Vérifiez d’abord la commande.", "تحقق من الفاتورة أولًا.", "Comprueba primero la cuenta."],
+  "Reopen the table to verify the ticket.": ["Tisch erneut öffnen, um die Bestellung zu prüfen.", "Rouvrez la table pour vérifier la commande.", "أعد فتح الطاولة للتحقق من الفاتورة.", "Vuelve a abrir la mesa para verificar la cuenta."],
   "Pay with {method}": ["Mit {method} zahlen", "Payer avec {method}", "الدفع باستخدام {method}", "Pagar con {method}"],
   "Continue with updated amount": ["Mit neuem Betrag fortfahren", "Continuer avec le nouveau montant", "المتابعة بالمبلغ المحدّث", "Continuar con el importe actualizado"],
   "Partial payment": ["Teilzahlung", "Paiement partiel", "دفعة جزئية", "Pago parcial"],

@@ -192,6 +192,7 @@ export function LineActionsDialog({
 
 /** Adisyonun işlemleri. */
 export function TicketMenuDialog({
+  offlineMove,
   ticket,
   ops,
   tableSales,
@@ -207,6 +208,7 @@ export function TicketMenuDialog({
   tableSales: boolean;
   canAssignWaiter: boolean;
   canUseLoyalty: boolean;
+  offlineMove?: boolean;
   /** Geri alınabilecek son işlem ("Birleştirmeyi geri al (#4)", ipucu "24 dk içinde"). */
   undo?: { label: string; hint?: string } | null;
   blocked?: string | null;
@@ -248,7 +250,7 @@ export function TicketMenuDialog({
   const picked = (ticket.promotions ?? []).filter((n) => n.selected);
   items.push({ action: 'PROMO', label: 'Kampanya / kupon', hint: picked.length ? `Seçili: ${picked.map((n) => n.name).join(', ').slice(0, 60)}` : 'Elle kampanya seç ya da kupon kodu gir', icon: <SellOutlinedIcon />, disabled: off ?? (hasLines ? null : 'Adisyon boş') });
   if (tableSales) {
-    items.push({ action: 'MOVE_TABLE', label: ticket.tableId ? 'Masa taşı' : 'Masaya aktar', hint: ticket.tableId ? 'Adisyonu başka masaya' : 'Hızlı satışı bir masaya', icon: <TableRestaurantOutlinedIcon />, needsApproval: lacks(ops, 'moveTable'), disabled: off });
+    items.push({ action: 'MOVE_TABLE', label: ticket.tableId ? 'Masa taşı' : 'Masaya aktar', hint: ticket.tableId ? 'Adisyonu başka masaya' : 'Hızlı satışı bir masaya', icon: <TableRestaurantOutlinedIcon />, needsApproval: lacks(ops, 'moveTable'), disabled: offlineMove ? null : off });
     items.push({ action: 'MERGE', label: 'Masa birleştir', hint: 'Bu adisyonu başka bir adisyona kat', icon: <MergeTypeOutlinedIcon />, needsApproval: lacks(ops, 'mergeTable'), disabled: off ?? (paid ? 'Ödemesi alınmış adisyon birleştirilemez' : hasLines ? null : 'Adisyon boş') });
     items.push({ action: 'MOVE_LINES', label: 'Ürünleri taşı', hint: 'Seçilen ürünleri başka masaya', icon: <DriveFileMoveOutlinedIcon />, needsApproval: lacks(ops, 'moveLines'), disabled: off ?? (hasLines ? null : 'Adisyon boş') });
   }
@@ -273,7 +275,7 @@ export function TicketMenuDialog({
         </Typography>
         {blocked && (
           <Alert severity="warning" sx={{ mb: 1.5 }}>
-            {blocked}
+            {offlineMove ? 'Masa taşıma kullanılabilir. Diğer işlemler için bağlantı gerekli.' : blocked}
           </Alert>
         )}
         <ActionGrid label="Adisyon işlemleri" items={visibleItems(items, ops)} onPick={onPick} />

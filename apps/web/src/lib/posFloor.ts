@@ -338,6 +338,8 @@ export interface OfflineSettings {
   enabled: boolean;
   maxMinutes: number;
   allowCash: boolean;
+  /** Eski sunucu alanı döndürmez. */
+  moveTable?: boolean;
   /** POS-10b: kesikken kart "sonra eşle". */
   cardLater?: boolean;
   /** POS-10b: bağlantı gelince mutfağa gönderme. */

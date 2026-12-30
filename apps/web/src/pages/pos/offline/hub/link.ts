@@ -74,6 +74,7 @@ export function publicHubInfo(h: NonNullable<HubAssignment['hub']>): HubInfo {
 }
 
 export interface HubSnapshot {
+  moveTable?: true;
   directCard?: true;
   unsettled?: HubStatus['unsettled'];
   orderTypes?: true;
@@ -110,6 +111,8 @@ export interface HubSnapshot {
 const NONE: HubSnapshot = { role: 'none', hubName: null, light: null, route: null, devices: 0, pending: 0, conflicts: 0, waiting: 0, tickets: [], shellCode: null, shellMessage: null, printIssue: null };
 
 export interface HubLinkDeps {
+  moveTable?: (tableId: string, entry: HubEntry) => { multiTicket: boolean } | null;
+  locate?: import('../../ticketPrices').LocateTable;
   /** Tam ödenen adisyon kendiliğinden kapanır mı (işletme ayarı). */
   autoClose?: () => boolean;
   cloudPayment?: (entry: HubEntry, phase: CloudPhase) => Promise<boolean>;
@@ -213,8 +216,22 @@ export class HubLink {
   private readonly store: Store;
   private readonly now: () => number;
   private readonly transport: RelayTransport;
+  private moveTable: HubLinkDeps['moveTable'];
+
+  /** Aktif kişinin gördüğü plan ve yetki değiştiğinde eski izin de kalkar. */
+  bindTableMoves(check: NonNullable<HubLinkDeps['moveTable']>) {
+    this.moveTable = check;
+    this.dirty = true;
+    return () => {
+      if (this.moveTable === check) {
+        this.moveTable = undefined;
+        this.dirty = true;
+      }
+    };
+  }
 
   constructor(private readonly d: HubLinkDeps) {
+    this.moveTable = d.moveTable;
     this.store = d.store ?? localStorage;
     this.now = d.now ?? Date.now;
     this.transport = d.transport ?? localStorageRelay({ store: this.store, now: this.now, sleep: d.sleep });
@@ -262,6 +279,7 @@ export class HubLink {
       : {
           role: this.info.role,
           ...(this.directCard && { directCard: true as const, unsettled: this.mirror.hub?.unsettled }),
+          ...(client && this.mirror.hub?.moveTable === true ? { moveTable: true as const } : {}),
           ...(client && !this.lacksOrderTypes ? { orderTypes: true as const } : {}),
           hubName: this.info.name,
           light: client ? this.liveness.light(n) : null,
@@ -392,6 +410,7 @@ export class HubLink {
           epoch: () => this.info?.epoch ?? null,
           relayLog: this.d.relayLog,
           ticket: (id) => this.view(id),
+          moveTable: (tableId, entry) => this.moveTable?.(tableId, entry) ?? null,
           tableTicket: (tableId) => this.tableTicket(tableId),
           queued: (opId) => !!this.d.outbox.byOp(opId),
           otherPriceChanges: (ticketId, terminalId) => this.d.outbox.forTicket(ticketId)
@@ -512,7 +531,7 @@ export class HubLink {
     const base = this.d.knownTicket(id) ?? (open ? this.d.localTicket(open) : undefined);
     if (!base) return null;
     const menu = this.d.menu?.(!!base.tableId, base.tableId);
-    const view = hubView(base, entries.filter((e) => e.kind === 'COMMAND'), this.d.itemName, menu);
+    const view = hubView(base, entries.filter((e) => e.kind === 'COMMAND'), this.d.itemName, menu, this.d.locate);
     if (view.open && requiresOnlinePrice(menu?.pricing)) {
       view.ticket.priceIncomplete = true;
       delete view.ticket.net;
@@ -538,6 +557,7 @@ export class HubLink {
     this.published = new Set(views.filter((v) => v.open).map((v) => v.ticket.id));
     const relayed = this.d.outbox.entries().filter((e) => e.relayed);
     server.state.setStatus({
+      moveTable: this.moveTable ? true : undefined,
       customItems: true,
       orderTypes: true,
       ...(this.d.cloudPayment ? { cloudReservations: true as const, chargeNotice: true as const, onlineNotice: true as const, onlineHold: true as const, settlementProof: true as const } : {}),
@@ -738,7 +758,7 @@ export class HubLink {
     if (!base) return nothing;
     // Bu gönderimden önceki kayıtlarla adisyon: önceki gönderimlerin kalemleri basılmış sayılır.
     const before = all.filter((x) => x.kind === 'COMMAND' && x.opId !== e.opId && (!stored || x.seq < stored.seq));
-    const view = hubView(base, before, this.d.itemName, this.d.menu?.(!!base.tableId, base.tableId));
+    const view = hubView(base, before, this.d.itemName, this.d.menu?.(!!base.tableId, base.tableId), this.d.locate);
     const only = cmd.lineIds?.length ? new Set(cmd.lineIds) : null;
     // Sunucudaki kalemlerin mutfak durumu bilinmez (§22): yalnız kesintide eklenenler.
     const fresh = view.ticket.lines.filter((l) => !l.sent && isTmpLine(l.id) && (!only || only.has(l.id))).map(kitchenLine);
@@ -752,7 +772,9 @@ export class HubLink {
       this.notePrintIssue(label, who, report);
       return { report };
     }
-    const t = base as Ticket & { tempNumber?: number; ticketNote?: string | null };
+    const dest = view.ticket.tableId;
+    const t = (dest && dest !== base.tableId ? { ...base, tableId: dest, tableName: view.ticket.label,
+      areaName: this.d.locate?.(dest)?.areaName ?? null, orderType: 'DINE_IN' } : base) as Ticket & { tempNumber?: number; ticketNote?: string | null };
     const ticket: LocalTicket = {
       id: t.id, number: t.number ?? 0, tempNumber: t.tempNumber ?? null, orderType: t.orderType ?? (t.tableId ? 'DINE_IN' : 'QUICK'),
       tableId: t.tableId ?? null, tableName: t.tableName ?? null, areaName: t.areaName ?? null, guestCount: t.guestCount ?? null,
@@ -865,7 +887,7 @@ export class HubLink {
     const who = [e.origin?.terminalName, e.staffName].filter(Boolean).join(' · ');
     if (!base) return release({ by: 'none', done: true, marks: [], missed: [] });
     const before = all.filter((x) => x.kind === 'COMMAND' && x.seq < e.seq);
-    const view = hubView(base, before, this.d.itemName, this.d.menu?.(!!base.tableId, base.tableId));
+    const view = hubView(base, before, this.d.itemName, this.d.menu?.(!!base.tableId, base.tableId), this.d.locate);
     // Fiyatı bilemeyen ana kasa tahminî fiş basmasın. Bulut eşitlemesinde kesin tutar kullanılacak.
     if (view.ticket.priceIncomplete) return release({ by: 'none', done: true, marks: [], missed: [] });
     const label = view.ticket.label;
@@ -874,7 +896,9 @@ export class HubLink {
     const amount = cmd.amount ?? 0;
     const remaining = Math.max(0, view.ticket.total - (view.ticket.paid ?? 0));
     const closes = amount >= remaining;
-    const t = base as Ticket & { tempNumber?: number; ticketNote?: string | null };
+    const dest = view.ticket.tableId;
+    const t = (dest && dest !== base.tableId ? { ...base, tableId: dest, tableName: view.ticket.label,
+      areaName: this.d.locate?.(dest)?.areaName ?? null, orderType: 'DINE_IN' } : base) as Ticket & { tempNumber?: number; ticketNote?: string | null };
     const prior = unapplied(t, before).flatMap(entry => {
       const p = ticketCommand(entry);
       if (p?.type !== 'PAY' || !p.amount) return [];
@@ -1067,7 +1091,8 @@ export class HubLink {
         continue;
       }
       // Eski ana kasaya geçildiyse bu adisyonu buluta bırak. Diğer masalar devam eder.
-      if ((this.lacksOrderTypes && e.cmd?.type === 'SET_INFO' && e.cmd.typeName !== undefined) ||
+      if ((e.cmd?.type === 'MOVE_TABLE' && this.mirror.hub?.moveTable !== true) ||
+          (this.lacksOrderTypes && e.cmd?.type === 'SET_INFO' && e.cmd.typeName !== undefined) ||
           (this.lacksCustomItems && e.cmd?.type === 'ADD_ITEM' && e.cmd.customItem)) {
         stopped.add(e.ticketId);
         continue;
@@ -1169,6 +1194,21 @@ export class HubLink {
       this.d.kick();
     }
     return false;
+  }
+
+  /** Yerel açılış ve taşıma da gelen isteklerle aynı sıradadır. */
+  async localTable<T>(draft: NewOutboxEntry, multiTicket: boolean, commit: () => Promise<T>): Promise<T> {
+    const server = this.server;
+    if (!server || this.role !== 'hub') throw new ApiError(409, 'Ana kasa hazır değil.');
+    const result = await server.localTable(toHubEntry(draft), multiTicket, async () => {
+      if (server !== this.server || draft.terminalId !== this.d.terminalId()) {
+        throw new ApiError(409, 'Ana kasa değişti. Masa seçimini yenileyin.');
+      }
+      return commit();
+    });
+    if (!result.ok) throw new ApiError(409, result.message, draft.kind === 'OPEN' ? 'TABLE_OCCUPIED' : 'MOVE_REFUSED');
+    this.dirty = true;
+    return result.value;
   }
 
   /** Ana kasanın kendi ödemesi cihazlar arası ayırmayı atlayamaz. */
@@ -1332,6 +1372,12 @@ export class HubLink {
     return this.hubTickets().find((t) => t.id === id) ?? null;
   }
 
+  /** Taşıma onaylanıp yayın gelmeden hedef masanın fiyatıyla satış veya tahsilat başlatma. */
+  movePending(ticketId: string): boolean {
+    return this.d.outbox.forTicket(ticketId).some(e => e.cmd?.type === 'MOVE_TABLE' && !e.relayed &&
+      (this.role === 'client' || !!e.relay) && this.relayStatus(e) !== 'settled');
+  }
+
   /** Kaydın ana kasa durumu (ekranda "Ana kasada" rozeti). */
   relayStatus(e: Pick<OutboxEntry, 'relay'>): 'sending' | 'relayed' | 'settled' | null {
     if (!e.relay) return null;
@@ -1348,6 +1394,7 @@ export class HubLink {
 export function relayable(e: Pick<OutboxEntry, 'kind' | 'cmd' | 'relayed' | 'noRelay'>): boolean {
   if (e.relayed || e.noRelay) return false;
   if (e.kind === 'OPEN') return true;
+  if (e.cmd?.type === 'MOVE_TABLE') return e.cmd.fromTableId !== undefined;
   if (e.cmd?.type === 'PAY') return relayablePay(e.cmd as unknown as Record<string, unknown>);
   return !!e.cmd && RELAYABLE_COMMANDS.has(e.cmd.type);
 }

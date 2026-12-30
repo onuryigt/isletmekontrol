@@ -107,6 +107,7 @@ export interface OpsCan {
 }
 
 export interface TerminalOps {
+  offlineOps?: { moveTable: boolean; soleTerminal: boolean };
   discountRateCap?: boolean;
   restrictedPaymentMethodIds?: string[];
   /** Yalnız bu şubede geçerli otomatik kurallar. Alan yoksa koşullar bilinmiyor. */

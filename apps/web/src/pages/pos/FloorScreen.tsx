@@ -60,6 +60,7 @@ import { type CardDrag, useCardGesture } from './useLongPress';
 /** POS-4b: sürükle-bırak ile masa taşıma / birleştirme. */
 export interface FloorMoves {
   /** Boş masaya taşıma yetkisi. */
+  dragDisabled?: boolean;
   canMove: boolean;
   /** Dolu masaya bırakınca birleştirme yetkisi. */
   canMerge: boolean;
@@ -199,7 +200,7 @@ export function FloorScreen({ sessionArea, onAreaChange, floor, timeZone, reserv
   const spotAt = useCallback((x: number, y: number) => findSpot((document.elementFromPoint?.(x, y) as HTMLElement | null)?.closest<HTMLElement>('[data-table-id]')?.dataset.tableId), [findSpot]);
   const dragFor = useCallback(
     (t: FloorTable, a: FloorArea): CardDrag | undefined => {
-      if (!moves || (!moves.canMove && !moves.canMerge)) return undefined;
+      if (!moves || moves.dragDisabled || (!moves.canMove && !moves.canMerge)) return undefined;
       const one = t.tickets.length === 1 ? t.tickets[0] : null;
       const canDrag = !!one && !one.hidden && !lockedByOtherFn(one.lock, membershipId, now);
       return {
