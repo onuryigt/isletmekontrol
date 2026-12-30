@@ -261,7 +261,7 @@ export class InvoiceBatchService {
   }
 
   /** Var olan partiye belge ekler; parti toplamda `MAX_BATCH_ITEMS` belge tutar. */
-  async addFiles(access: Access, id: string, files: BatchFile[] | undefined) {
+  async addFiles(access: Access, id: string, files: BatchFile[] | undefined, model?: string | null) {
     requireAny(access, CONVERTERS);
     const prepared = await this.prepare(files);
     await this.db.run(access, async (tx) => {
@@ -273,7 +273,7 @@ export class InvoiceBatchService {
       // Kendiliğinden verilen ad belge sayısını taşır; elle yazılan ad değişmez.
       const name = batch.name.replace(/^\d+ belge · /, `${_count._all + prepared.length} belge · `);
       await tx.invoiceReadBatch.update({ where: { id }, data: { name, readNotifiedAt: null } });
-      const added = await this.addItems(tx, access, batch, prepared, (_max.position ?? -1) + 1);
+      const added = await this.addItems(tx, access, batch, prepared, (_max.position ?? -1) + 1, model ?? null);
       await audit(tx, access, { action: 'invoice_read.files_added', entityType: 'INVOICE_READ_BATCH', entityId: id, meta: { files: prepared.length, rejected: prepared.filter((p) => p.error).length } });
       // Parti okunuyor olabilir: belge görünür olduğunda dosyası yerinde olmalı.
       for (const it of added) if (it.key) await this.storage.save(it.key, it.buffer);
@@ -298,12 +298,12 @@ export class InvoiceBatchService {
     return this.detail(access, id);
   }
 
-  /** Okunmadan atlanan belgeleri yeniden sıraya alır. */
-  async resumeStopped(access: Access, id: string) {
+  /** Okunmadan atlanan belgeleri yeniden sıraya alır; model verilirse kalanlar onunla okunur. */
+  async resumeStopped(access: Access, id: string, model?: string | null) {
     requireAny(access, CONVERTERS);
     await this.db.run(access, async (tx) => {
       await this.batchRow(tx, access, id, CONVERTERS);
-      const { count } = await tx.invoiceReadItem.updateMany({ where: { batchId: id, ...UNREAD }, data: { status: 'QUEUED' } });
+      const { count } = await tx.invoiceReadItem.updateMany({ where: { batchId: id, ...UNREAD }, data: { status: 'QUEUED', ...(model !== undefined ? { readModel: model } : {}) } });
       if (!count) return;
       await tx.invoiceReadBatch.update({ where: { id }, data: { readNotifiedAt: null } });
       await audit(tx, access, { action: 'invoice_read.resumed', entityType: 'INVOICE_READ_BATCH', entityId: id, meta: { files: count } });

@@ -212,8 +212,8 @@ export class InvoiceBatchController {
   @Post(':id/files')
   @HttpCode(200)
   @UseInterceptors(BatchUploadInterceptor)
-  addFiles(@CurrentAccess() access: Access, @Id() id: string, @UploadedFiles() files: BatchFile[] | undefined) {
-    return this.svc.addFiles(access, id, files);
+  addFiles(@CurrentAccess() access: Access, @Id() id: string, @Query() q: RereadDto, @UploadedFiles() files: BatchFile[] | undefined) {
+    return this.svc.addFiles(access, id, files, q.model);
   }
 
   @Post(':id/stop')
@@ -224,8 +224,8 @@ export class InvoiceBatchController {
 
   @Post(':id/resume')
   @HttpCode(200)
-  resume(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.svc.resumeStopped(access, id);
+  resume(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: RereadDto) {
+    return this.svc.resumeStopped(access, id, dto.model);
   }
 
   @Post(':id/warehouse')

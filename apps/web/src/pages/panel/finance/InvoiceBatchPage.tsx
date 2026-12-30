@@ -43,9 +43,9 @@ import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
-import { INVOICE_FILE_ACCEPT, INVOICE_TEXT_ACCEPT } from '../../../lib/ai';
+import { fmtCredits, INVOICE_FILE_ACCEPT, INVOICE_TEXT_ACCEPT } from '../../../lib/ai';
 import { saveBlob } from '../../../lib/download';
-import { EBELGE_INVALIDATE, EBELGE_PATHS } from '../../../lib/ebelge';
+import { EBELGE_INVALIDATE, EBELGE_PATHS, type InvoiceReaderStatus, useInvoiceReader } from '../../../lib/ebelge';
 import { financeQs } from '../../../lib/finance';
 import { type CurrencyHint, isStaleCurrencyWarning, UncertainFields, Unsure, useDocumentCurrency } from './DocumentCurrency';
 import { fmtDate, fmtDateTime, fmtRecordedMoney } from '../../../lib/format';
@@ -557,7 +557,32 @@ function ConfirmAllDialog({ batch, branches, onClose }: { batch: BatchDetail; br
   );
 }
 
-function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBranch[]; canWrite: boolean }) {
+/** Partinin fotoğraf ve PDF'lerini okuyacak model; yüklemede, kalanları okumada ve yeniden okumada kullanılır. */
+function ReaderModel({ models, balance, value, onChange }: { models: NonNullable<InvoiceReaderStatus['models']>; balance: number; value: string; onChange(v: string): void }) {
+  const chosen = models.find((m) => m.key === value) ?? models[0];
+  return (
+    <TextField
+      select
+      size="small"
+      label={t('Okuyacak model')}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      sx={{ maxWidth: { sm: 480 } }}
+      slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
+      helperText={t('Fotoğraf ve PDF bu modelle okunur. Bir sayfa için yaklaşık {kredi}, kalan: {kalan}.', { kredi: fmtCredits(chosen.credits), kalan: fmtCredits(balance) })}
+    >
+      <MenuItem value="">{t('Otomatik')} · {models[0].label}</MenuItem>
+      {models.map((m) => (
+        <MenuItem key={m.key} value={m.key} sx={{ whiteSpace: 'normal' }}>
+          {m.label} · {t('bir sayfa için yaklaşık {kredi}', { kredi: fmtCredits(m.credits) })}
+        </MenuItem>
+      ))}
+    </TextField>
+  );
+}
+
+/** `model`: seçilen okuyucu (null: otomatik); seçim sunulmuyorsa verilmez ve belge kendi modeliyle okunur. */
+function BatchView({ id, branches, canWrite, model }: { id: string; branches: LedgerBranch[]; canWrite: boolean; model?: string | null }) {
   const q = useBatchQuery<BatchDetail>('invoice-batch', `${BASE}/${id}`, true);
   const [open, setOpen] = useState<string | null>(null);
   const [confirmAll, setConfirmAll] = useState(false);
@@ -579,7 +604,7 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
         {i.status === 'READ' ? t('Eşleşmeleri onayla') : t('Aç')}
       </Button>
       {canWrite && (i.status === 'FAILED' || i.status === 'READ') && i.hasFile && (
-        <Button size="small" disabled={act.isPending} onClick={() => act.mutate({ path: `${BASE}/items/${i.id}/reread` })}>
+        <Button size="small" disabled={act.isPending} onClick={() => act.mutate({ path: `${BASE}/items/${i.id}/reread`, body: { model } })}>
           {t('Yeniden oku')}
         </Button>
       )}
@@ -638,7 +663,7 @@ function BatchView({ id, branches, canWrite }: { id: string; branches: LedgerBra
               </Button>
             )}
             {canWrite && !!b.stopped && !b.busy && (
-              <Button variant="outlined" disabled={act.isPending} onClick={() => act.mutate({ path: `${BASE}/${id}/resume` })} sx={{ minHeight: 44 }}>
+              <Button variant="outlined" disabled={act.isPending} onClick={() => act.mutate({ path: `${BASE}/${id}/resume`, body: { model } })} sx={{ minHeight: 44 }}>
                 {t('Kalan {n} belgeyi oku', { n: b.stopped })}
               </Button>
             )}
@@ -736,16 +761,20 @@ export function InvoiceBatchPage() {
   const perRequest = list.data?.filesPerRequest ?? 20;
   const maxFiles = list.data?.maxFiles ?? 20;
   const [tooMany, setTooMany] = useState(0);
+  const reader = useInvoiceReader(canWrite).data;
+  const models = (reader?.enabled && reader.models) || [];
+  const [picked, setPicked] = useState('');
+  const model = models.length > 1 ? picked || null : undefined;
   const upload = useAccountMutation(async (api, files: File[]) => {
     const send = (path: string, part: File[]) => {
       const form = new FormData();
       for (const f of part) form.append('files', f);
       return api.upload<BatchDetail>(path, form);
     };
-    const batch = await send(`${BASE}${financeQs({ businessId })}`, files.slice(0, perRequest));
+    const batch = await send(`${BASE}${financeQs({ businessId, model: model ?? undefined })}`, files.slice(0, perRequest));
     // Parti hemen açılır: sonraki bölüm yüklenemezse ilk belgeler ekranda kalır, hata üstte yazar.
     setParam('parti', batch.id);
-    for (let i = perRequest; i < files.length; i += perRequest) await send(`${BASE}/${batch.id}/files`, files.slice(i, i + perRequest));
+    for (let i = perRequest; i < files.length; i += perRequest) await send(`${BASE}/${batch.id}/files${financeQs({ model: model ?? undefined })}`, files.slice(i, i + perRequest));
     return batch;
   }, INVALIDATE);
   return (
@@ -782,6 +811,7 @@ export function InvoiceBatchPage() {
       />
       <Stack spacing={2}>
         <BusinessSelect businesses={scope.businesses} value={businessId} onChange={(id) => setParam('businessId', id)} />
+        {models.length > 1 && <ReaderModel models={models} balance={reader?.balance ?? 0} value={picked} onChange={setPicked} />}
         <ErrorAlert error={upload.error} />
         {tooMany > 0 && !upload.isPending && !upload.error && (
           <Alert severity="warning" onClose={() => setTooMany(0)}>
@@ -793,7 +823,7 @@ export function InvoiceBatchPage() {
             <Link component="button" type="button" underline="hover" variant="body2" onClick={() => setParam('parti', '')} sx={{ mb: 1 }}>
               {t('← Partiler')}
             </Link>
-            <BatchView key={batchId} id={batchId} branches={scope.branches} canWrite={canWrite} />
+            <BatchView key={batchId} id={batchId} branches={scope.branches} canWrite={canWrite} model={model} />
           </Box>
         ) : (
           <Box data-tour="muh-toplu-okuma-partiler">

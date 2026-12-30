@@ -609,14 +609,31 @@ describe('satış derinliği', () => {
         expect(r.rows.map((x: any) => [x.period, x.guests, x.receipts, x.gross, x.perGuest, x.unknown])).toEqual([[String(Y - 1), 5, 2, 30000, 6000, 1], [String(Y - 2), 3, 1, 12000, 4000, 0]]);
       });
 
-      it('ödeme tipleri hafta, ay ve yıl görünümünde 1830 günü, gün görünümünde 92 günü aşmaz', async () => {
+      it('ödeme tipleri hafta, ay ve yıl görünümünde 1830 günü, gün görünümünde 731 günü aşmaz; uzun günlükte günler satır olur', async () => {
         const get = (from: string, bucket = 'year') => api(A).get('/sales-reports/matrix').query({ ...merkez, dim: 'payment', bucket, from, to: dayOf(0) });
         const r = (await get(dayOf(-1829)).expect(200)).body;
         expect(r.rows.find((x: any) => x.label === 'Nakit')).toMatchObject({ [`b_${Y - 2}`]: 12000, [`b_${Y - 1}`]: expect.any(Number) });
-        for (const [bucket, days] of [['week', 1830], ['month', 1830], ['year', 1830], ['day', 92]] as const) {
+        for (const [bucket, days] of [['week', 1830], ['month', 1830], ['year', 1830], ['day', 731]] as const) {
           await get(dayOf(1 - days), bucket).expect(200);
           expect((await get(dayOf(-days), bucket).expect(400)).body.message).toContain(`en fazla ${days} gün`);
         }
+        const short = (await get(dayOf(-91), 'day').expect(200)).body;
+        expect([short.columns[0].key, short.columns.length]).toEqual(['label', 94]);
+        const long = (await get(dayOf(-92), 'day').expect(200)).body;
+        expect([long.columns[0].key, long.rows.length, long.columns.at(-1).key]).toEqual(['day', 93, 'total']);
+        expect(long.columns.slice(1, -1).map((c: any) => c.label).sort()).toEqual(short.rows.map((r: any) => r.label).sort());
+        // Hem satır hem sütun toplamı aynı tutarı verir.
+        expect(long.rows.reduce((n: number, r: any) => n + r.total, 0)).toBe(long.totals.total);
+        expect(long.columns.slice(1, -1).reduce((n: number, c: any) => n + long.totals[c.key], 0)).toBe(long.totals.total);
+        expect(long.totals.total).toBe(long.cards.find((c: any) => c.key === 'total').value);
+        // Gün başına sayfalı Excel üç ayı geçmez.
+        await api(A).get('/sales-reports/matrix/export').query({ ...merkez, dim: 'payment', bucket: 'day', format: 'xlsx', sheets: 'day', from: dayOf(-92), to: dayOf(0) }).expect(400);
+      });
+
+      it('günlük kuver iki yılı açar', async () => {
+        const get = (from: string) => api(A).get('/sales-reports/covers').query({ ...merkez, bucket: 'day', from, to: dayOf(0) });
+        await get(dayOf(-730)).expect(200);
+        expect((await get(dayOf(-731)).expect(400)).body.message).toContain('en fazla 731 gün');
       });
 
       it('ikram güne göre: her iş günü ayrı satır, yeni gün üstte, pay toplamdan', async () => {

@@ -189,7 +189,7 @@ export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactN
                 placeholder={task.noteRequired ? translate('Ne yaptığınızı kısaca yazın') : undefined}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                slotProps={{ htmlInput: { maxLength: 1000, 'aria-label': translate('{title} açıklaması', { title: task.title }) } }}
+                slotProps={{ htmlInput: { maxLength: 2000, 'aria-label': translate('{title} açıklaması', { title: task.title }) } }}
                 sx={{ mb: 1 }}
               />
             )}

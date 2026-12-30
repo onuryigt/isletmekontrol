@@ -93,6 +93,9 @@ export function NoAccess({ need, pathname, onClose }: { need: AccessNeed; pathna
   const { api, accountId, accounts, selectAccount } = useSession();
   const navigate = useNavigate();
   const others = accounts.filter((a) => a.id !== accountId);
+  const [search, setSearch] = useState('');
+  const wanted = search.trim().toLocaleLowerCase('tr');
+  const found = others.filter((a) => a.name.toLocaleLowerCase('tr').includes(wanted));
   const label = pageLabel(pathname);
   const [note, setNote] = useState('');
   const why = useQuery({
@@ -174,12 +177,20 @@ export function NoAccess({ need, pathname, onClose }: { need: AccessNeed; pathna
                   <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
                     {t('Kayıtlı olduğunuz başka bir işletmeye geçin.')}
                   </Typography>
+                  {others.length > 5 && (
+                    <TextField type="search" size="small" fullWidth label={t('İşletme ara')} value={search} onChange={(e) => setSearch(e.target.value)} sx={{ mb: 1.5 }} />
+                  )}
+                  {found.length === 0 && (
+                    <Typography variant="body2" role="status" sx={{ mb: 1 }}>
+                      {t('Bu ada uyan işletme yok.')}
+                    </Typography>
+                  )}
                   <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-                    {others.slice(0, 5).map((a) => (
+                    {found.slice(0, 5).map((a) => (
                       <Button
                         key={a.id}
-                        size="small"
                         variant="outlined"
+                        sx={{ minHeight: 44, overflowWrap: 'anywhere' }}
                         onClick={() => {
                           selectAccount(a.id);
                           navigate('/', { replace: true });
@@ -189,7 +200,7 @@ export function NoAccess({ need, pathname, onClose }: { need: AccessNeed; pathna
                       </Button>
                     ))}
                     {others.length > 5 && (
-                      <Button size="small" component={RouterLink} to="/hesaplar">
+                      <Button sx={{ minHeight: 44 }} component={RouterLink} to="/hesaplar">
                         {t('Bütün işletmelerim')}
                       </Button>
                     )}

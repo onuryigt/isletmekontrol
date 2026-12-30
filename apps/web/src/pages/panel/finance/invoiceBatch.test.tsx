@@ -150,6 +150,28 @@ describe('Toplu fatura okuma', () => {
     expect(api.find('POST', `${BASE}/${BATCH}/files`).map((r) => [names(r)[0], names(r).length])).toEqual([['f20.png', 20], ['f40.png', 10]]);
   });
 
+  it('okuyacak model yüklemede ve yeniden okumada kullanılır; tek model varsa sorulmaz', async () => {
+    const m = (key: string, credits: number) => ({ key, label: `Model ${key}`, providerLabel: 'S', recommended: false, credits });
+    const reader = (models: object[]) => ({ 'GET /finance/invoice-reader': { enabled: true, driver: 'ai', balance: 90, models } });
+    const { api, unmount } = renderApp('/panel/finans/toplu-fatura-okuma', {
+      ...signedIn,
+      routes: routes({ ...reader([m('a', 2), m('b', 7)]), [`GET ${BASE}`]: { items: [], maxFiles: 50, filesPerRequest: 1 }, [`POST ${BASE}`]: batch(), [`POST ${BASE}/${BATCH}/files`]: batch(), [`POST ${BASE}/items/${ITEM}/reread`]: batch() }),
+    });
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Okuyacak model' }));
+    await userEvent.click(await screen.findByRole('option', { name: /^Model b/ }));
+    await screen.findByText(/Bir seferde en çok 50 belge/);
+    await userEvent.upload(screen.getByLabelText('Fatura belgeleri'), [new File(['x'], 'a.png', { type: 'image/png' }), new File(['x'], 'b.png', { type: 'image/png' })]);
+    await waitFor(() => expect(api.find('POST', `${BASE}/${BATCH}/files`)).toHaveLength(1));
+    expect([api.find('POST', BASE)[0], api.find('POST', `${BASE}/${BATCH}/files`)[0]].map((r) => r.query.get('model'))).toEqual(['b', 'b']);
+    await userEvent.click(await screen.findByRole('button', { name: 'Yeniden oku' }));
+    await waitFor(() => expect(api.find('POST', `${BASE}/items/${ITEM}/reread`)[0]?.body).toEqual({ model: 'b' }));
+    unmount();
+    const one = renderApp(`/panel/finans/toplu-fatura-okuma?parti=${BATCH}`, { ...signedIn, routes: routes({ ...reader([m('a', 2)]), [`POST ${BASE}/items/${ITEM}/reread`]: batch() }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Yeniden oku' }));
+    await waitFor(() => expect(one.api.find('POST', `${BASE}/items/${ITEM}/reread`)[0]?.body).toEqual({}));
+    expect(screen.queryByRole('combobox', { name: 'Okuyacak model' })).toBeNull();
+  });
+
   it('para birimi okunmamışsa liste ve belge ayrıntısında lira simgesi eklemez', async () => {
     const missing = { currency: null, expectedTotal: 12400, totalGap: 400 };
     renderApp(`/panel/finans/toplu-fatura-okuma?parti=${BATCH}`, {

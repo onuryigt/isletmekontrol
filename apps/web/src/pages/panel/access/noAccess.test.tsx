@@ -70,6 +70,24 @@ describe('bu sayfayı neden göremiyorum', () => {
     await waitFor(() => expect(localStorage.getItem('ik.account')).toBe('acc-iki'));
   });
 
+  it('çok işletmesi olan kişi geçeceği işletmeyi arar', async () => {
+    const user = userEvent.setup();
+    const mine = { ...manager().account, role: manager().role };
+    const names = ['Moda', 'Bebek', 'Etiler', 'Levent', 'Suadiye', 'Şişli İncirli'];
+    renderApp('/panel/kisiler/kisi-1', {
+      ...signedIn,
+      routes: { ...signedInRoutes(manager()), 'POST /notifications/access-explain': explanation, 'GET /me': { user: { id: 'u1', email: 'a@b.co', fullName: 'Ayşe', phone: null }, accounts: [mine, ...names.map((name, i) => ({ ...mine, id: `acc-${i}`, name }))] } },
+    });
+    const box = await screen.findByRole('searchbox', { name: 'İşletme ara' });
+    expect(screen.queryByRole('button', { name: 'Şişli İncirli' })).toBeNull();
+    await user.type(box, 'zzz');
+    expect(screen.getByText('Bu ada uyan işletme yok.')).toBeInTheDocument();
+    await user.clear(box);
+    await user.type(box, 'incir');
+    await user.click(screen.getByRole('button', { name: 'Şişli İncirli' }));
+    await waitFor(() => expect(localStorage.getItem('ik.account')).toBe('acc-5'));
+  });
+
   it('24 saat içinde tekrar istenmişse bunu söyler', async () => {
     const user = userEvent.setup();
     renderApp('/panel/kisiler/kisi-1', {

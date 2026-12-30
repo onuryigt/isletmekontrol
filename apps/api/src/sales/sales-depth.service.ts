@@ -1817,7 +1817,7 @@ export class SalesDepthService {
     const bucket = ctx.q.weekly === 'yes' && !ctx.q.bucket ? 'day' : this.autoBucket(ctx, this.bounds(ctx, 1830));
     const long = bucket === 'week' || bucket === 'month' || bucket === 'year';
     const weekly = ctx.q.weekly === 'yes' && dim === 'product' && bucket === 'day';
-    const range = this.bounds(ctx, weekly ? 7 : long ? 1830 : bucket === 'day' ? 92 : 366, ctx.q.from ?? (weekly ? addDays(ctx.q.to ?? ctx.scope.period.toDay, -6) : bucket === 'year' ? addDays(ctx.scope.period.toDay, -1094) : bucket === 'month' ? addDays(ctx.scope.period.toDay, -364) : undefined));
+    const range = this.bounds(ctx, weekly ? 7 : long ? 1830 : bucket === 'day' ? (dim === 'payment' && !ctx.q.sheets ? 731 : 92) : 366, ctx.q.from ?? (weekly ? addDays(ctx.q.to ?? ctx.scope.period.toDay, -6) : bucket === 'year' ? addDays(ctx.scope.period.toDay, -1094) : bucket === 'month' ? addDays(ctx.scope.period.toDay, -364) : undefined));
     const itemDim = dim === 'category' || dim === 'product';
     const itemLevel = itemDim || !!(ctx.q.category || ctx.q.product || ctx.q.products || ctx.q.categories || ctx.q.groupId);
     const measure = ctx.q.measure ?? 'revenue';
@@ -1951,18 +1951,20 @@ export class SalesDepthService {
     }
     // Saat görünümünde toplam satırının altında her saatin payı (%) görünür.
     if (bucket === 'hour') for (const row of rows) for (const k of keys) row[`share_b_${k}`] = pct(num(row[`b_${k}`]), num(row.total));
+    // Uzun günlük ödeme tablosu yüzlerce sütun olmasın: günler satıra, ödeme tipleri sütuna geçer.
+    const turned = dim === 'payment' && bucket === 'day' && daySpan(range) > 92;
     return {
       range,
       bucket,
-      columns,
-      rows,
+      columns: turned ? [c('day', 'İş günü'), ...rows.map((r, i) => c(`m_${i}`, String(r.label), kind)), c('total', 'Toplam', kind)] : columns,
+      rows: turned ? keys.map((k) => ({ day: bk.label(k), ...Object.fromEntries(rows.map((r, i) => [`m_${i}`, num(r[`b_${k}`])])), total: num(totals[`b_${k}`]) })).reverse() : rows,
       sections,
-      totals: dim === 'total' || receiptsDistinct ? null : totals,
+      totals: dim === 'total' || receiptsDistinct ? null : turned ? { ...Object.fromEntries(rows.map((r, i) => [`m_${i}`, num(r.total)])), total: num(totals.total) } : totals,
       cards: [
         { key: 'total', label: measure === 'revenue' ? 'Toplam tutar' : measure === 'quantity' ? 'Toplam adet' : 'Fiş', value: num(totals.total), kind },
         { key: 'avg', label: 'Dolu sütun ortalaması', value: filled ? round(num(totals.total) / filled) : 0, kind, hint: `${filled} / ${keys.length} sütunda satış var` },
         { key: 'best', label: bucket === 'hour' ? 'Yoğun saat' : 'En yüksek', value: best ? bk.label(best) : null, kind: 'text', hint: best && bucket === 'hour' ? `Günün %${pct(num(totals[`b_${best}`]), num(totals.total))} kadarı` : undefined },
-        { key: 'rows', label: 'Satır', value: rows.length, kind: 'number' },
+        { key: 'rows', label: turned ? 'Ödeme tipi' : 'Satır', value: rows.length, kind: 'number' },
         ...taxCard,
       ],
       chart: {
@@ -2175,7 +2177,7 @@ export class SalesDepthService {
   private async covers(ctx: Ctx): Promise<ReportResult> {
     const asked = ctx.q.bucket === 'hour' || ctx.q.bucket === 'weekday' ? 'day' : ctx.q.bucket;
     const bucket = (asked ?? this.autoBucket(ctx, this.bounds(ctx, 1830))) as 'day' | 'week' | 'month' | 'year';
-    const range = await this.range(ctx, bucket === 'day' ? 366 : 1830, ctx.q.from ?? (bucket === 'year' ? addDays(ctx.scope.period.toDay, -1094) : bucket === 'month' ? addDays(ctx.scope.period.toDay, -364) : bucket === 'week' ? addDays(ctx.scope.period.toDay, -83) : undefined));
+    const range = await this.range(ctx, bucket === 'day' ? 731 : 1830, ctx.q.from ?? (bucket === 'year' ? addDays(ctx.scope.period.toDay, -1094) : bucket === 'month' ? addDays(ctx.scope.period.toDay, -364) : bucket === 'week' ? addDays(ctx.scope.period.toDay, -83) : undefined));
     const bk = this.bucket(bucket);
     const W = and([this.ids(ctx.scope), this.days(range), SALE, ...this.saleFilters(ctx.q)]);
     const HAS = sql`s.guest_count IS NOT NULL AND s.guest_count > 0`;
