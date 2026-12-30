@@ -285,6 +285,7 @@ export class PosPanelTicketsService {
     const topLines = await tx.posTicketLine.findMany({
       where: { ticketId: id, parentLineId: null },
       select: { id: true, parentLineId: true, addedByName: true, createdAt: true, orderedAt: true, sentAt: true, removeKind: true, removedAt: true },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
     });
     const removedLines = topLines.filter((l) => l.removeKind === 'VOID' && l.removedAt);
     const has = (p: string) => access.coversBranch(p, { id: head.branchId, businessId: head.businessId });

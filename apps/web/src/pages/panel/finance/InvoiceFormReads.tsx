@@ -111,7 +111,7 @@ export function PendingReads({ items, disabled, onTake, onDrop }: { items: Pendi
             <Typography variant="body2" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
               <bdi>{i.fileName}</bdi>
               <Typography component="span" variant="body2" color="text.secondary" sx={{ display: 'block' }}>
-                {busy(i.status) ? t('Okunuyor…') : i.status === 'READ' ? t('Okundu, forma alınmadı') : t('Belge okunamadı.')}
+                {busy(i.status) ? t('Okunuyor…') : i.status === 'READ' ? t('Okundu, faturaya kaydedilmedi') : t('Belge okunamadı.')}
               </Typography>
             </Typography>
             {!busy(i.status) && (

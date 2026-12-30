@@ -618,6 +618,8 @@ export function InvoiceFormDialog(props: {
       if (background) void pendingReads.refetch();
     }
   };
+  /** Dolu formun üstüne alınmak istenen okuma; önce sorulur. */
+  const [replacing, setReplacing] = useState<string | null>(null);
   // Bildirimden gelindi: gereken bilgiler yüklenince belge bir kez forma alınır.
   const initialRead = useRef(props.initial?.read);
   const readReady = importOk && background && !groups.isPending && !scope.isPending && !(readStock && stockWarehouses.isPending) && !stored;
@@ -625,6 +627,8 @@ export function InvoiceFormDialog(props: {
     const item = initialRead.current;
     if (!item || !readReady || businessId !== item.businessId) return;
     initialRead.current = undefined;
+    // Kişi bu arada yazmaya başladıysa yazdıkları kalır; belge listeden alınır.
+    if (dirty) return;
     void openRead(item.id, item);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readReady, businessId]);
@@ -930,6 +934,8 @@ export function InvoiceFormDialog(props: {
                   }
                   setIncomingId(stored.incomingId);
                   setReadItemId(stored.readItemId ?? null);
+                  // Taslak seçildi: bildirimdeki belge üstüne yazılmaz, listede bekler.
+                  initialRead.current = undefined;
                   setDirty(true);
                   setStored(null);
                 }}
@@ -1077,7 +1083,7 @@ export function InvoiceFormDialog(props: {
               done={readFile.done} replaces={d.lines.some((l) => l.productName.trim())} canLeave={background} onRead={(model) => void readDocument(readFile.file, model)} onClear={() => setReadFile(null)} />
           )}
           <PendingReads items={(pendingReads.data?.items ?? []).filter((i) => i.id !== readItemId && i.id !== readFile?.itemId)} disabled={!!pending || matching || importing || save.isPending}
-            onTake={(i) => void openRead(i.id)}
+            onTake={(i) => (i.status === 'READ' && (stored || d.documentNo.trim() || d.lines.some((l) => l.productName.trim())) ? setReplacing(i.id) : void openRead(i.id))}
             onDrop={(i) => void dropRead(api, i.id).catch(setImportError).finally(() => void pendingReads.refetch())} />
           <ReadCreditHelp status={reader.data} error={importError} access={access} />
           {pending && <Stack spacing={1} sx={{ mt: 1 }}>
@@ -1492,6 +1498,21 @@ export function InvoiceFormDialog(props: {
     </>
   );
   const leaveConfirm = (
+    <>
+    <ConfirmDialog
+      open={!!replacing}
+      title={translate('Okunan belge forma alınsın mı?')}
+      text={translate('Yazdığınız taslağın yerine okunan belge gelir; yazdıklarınız kaybolur.')}
+      confirmLabel={translate('Forma al')}
+      danger
+      onConfirm={() => {
+        const id = replacing!;
+        setReplacing(null);
+        setStored(null);
+        void openRead(id);
+      }}
+      onClose={() => setReplacing(null)}
+    />
     <ConfirmDialog
       open={leaving}
       title={translate('Kaydedilmemiş değişiklikler var')}
@@ -1501,6 +1522,7 @@ export function InvoiceFormDialog(props: {
       onConfirm={leave}
       onClose={() => setLeaving(false)}
     />
+    </>
   );
 
   const cardLine = d.lines.find((l) => l.key === addingCard);

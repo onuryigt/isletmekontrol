@@ -438,6 +438,45 @@ describe('tam sayfa alış faturası', () => {
         expect(screen.getByRole('link', { name: 'Belgeyi aç' })).toHaveAttribute('href', expect.stringContaining('inv-9'));
       });
 
+      describe('elle yazılmış taslak varken bildirimden gelinirse', () => {
+        async function typed(user: ReturnType<typeof userEvent.setup>) {
+          const first = renderApp(NEW, { ...signedIn, routes: bg() });
+          const no = await screen.findByLabelText(/^Belge no/);
+          await user.type(no, 'ELLE-1');
+          await waitFor(() => expect(JSON.stringify({ ...localStorage })).toContain('ELLE-1'));
+          first.unmount();
+          const row = { id: 'r-1', fileName: 'fatura.jpg', status: 'READ', createdAt: '2027-01-02T10:00:00Z' };
+          renderApp(`${NEW}&okunan=r-1`, { ...signedIn, routes: bg({ [`GET ${BATCH}/form-items`]: { items: [row] } }) });
+        }
+
+        it('taslak geri yüklenirse belge üstüne yazmaz, listede bekler; listeden almadan önce sorulur', async () => {
+          const user = userEvent.setup();
+          await typed(user);
+          await user.click(await screen.findByRole('button', { name: 'Geri yükle' }));
+          const take = await screen.findByRole('button', { name: 'Forma al: fatura.jpg' });
+          await waitFor(() => expect(take).toBeEnabled());
+          await new Promise((r) => setTimeout(r, 300));
+          expect(screen.getByDisplayValue('ELLE-1')).toBeVisible();
+          expect(screen.queryByDisplayValue('OKU-1')).toBeNull();
+          await user.click(take);
+          const ask = await screen.findByRole('dialog', { name: 'Okunan belge forma alınsın mı?' });
+          await user.click(within(ask).getByRole('button', { name: 'Vazgeç' }));
+          expect(screen.getByDisplayValue('ELLE-1')).toBeVisible();
+          await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+          await user.click(screen.getByRole('button', { name: 'Forma al: fatura.jpg' }));
+          await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Forma al' }));
+          expect(await screen.findByDisplayValue('OKU-1')).toBeVisible();
+        });
+
+        it('taslak silinirse belge kendiliğinden forma dolar', async () => {
+          const user = userEvent.setup();
+          await typed(user);
+          await user.click(await screen.findByRole('button', { name: 'Sil' }));
+          expect(await screen.findByDisplayValue('OKU-1')).toBeVisible();
+          expect(screen.queryByDisplayValue('ELLE-1')).toBeNull();
+        });
+      });
+
       it('yarım kalan okumalar listelenir; okunan forma alınır, okunamayan nedeniyle açılır, listeden kaldırılır', async () => {
         const user = userEvent.setup();
         const row = (id: string, fileName: string, s: string) => ({ id, fileName, status: s, createdAt: '2027-01-02T10:00:00Z' });
