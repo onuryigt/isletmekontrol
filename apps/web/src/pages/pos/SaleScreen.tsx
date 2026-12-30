@@ -64,7 +64,7 @@ import { canReviewPrices, useClock, useIdleHold, type useTerminalMenus } from '.
 import { DetailAddDialog } from './DetailAddDialog';
 import { ConnectionIndicator } from './ConnectionIndicator';
 import { ticketLabel } from './offline/labels';
-import { checkOfflineMove, offlineMoveRoute } from './offline/tableMove';
+import { checkOfflineMove, offlineMoveRoute, pendingTableId } from './offline/tableMove';
 import { useOffline } from './offline/OfflineContext';
 import { KITCHEN_SENT_TEXT, kitchenSend } from './offline/kitchenGuard';
 import { localPrintReady, printedAtTill } from './offline/localPrint';
@@ -1925,23 +1925,41 @@ export function SaleScreen({
     </Box>
     {(typeBlocked || unknownTypePrice) && <Alert severity="warning" id={typeHintId}>{typeHint}</Alert>}
   </>);
-  const activeTables = tableMode && view ? [view, ...openTickets.filter(t => t.tableId && t.id !== activeId)] : [];
+  const displayTicket = useMemo(() => {
+    const moves = new Map<string, typeof off.entries>();
+    for (const e of off.entries) {
+      if (e.cmd?.type !== 'MOVE_TABLE') continue;
+      const list = moves.get(e.ticketId);
+      if (list) list.push(e);
+      else moves.set(e.ticketId, [e]);
+    }
+    return (t: Ticket): Ticket => {
+      const entries = moves.get(t.id);
+      if (!entries) return t;
+      const dest = pendingTableId(t.tableId, entries);
+      if (!dest || dest === t.tableId) return t;
+      const place = locateTable(floor, dest);
+      return { ...t, tableId: dest, tableName: place?.tableName ?? null, areaName: place?.areaName ?? null, orderType: 'DINE_IN' };
+    };
+  }, [floor, off.entries]);
+  const activeTables = tableMode && view ? [view, ...openTickets.filter(t => t.id !== activeId && displayTicket(t).tableId)] : [];
   const tabs = tableMode && (
     <Box role="group" aria-label={tr('Açık masalar', 'Open tables')}
       sx={{ display: 'flex', gap: 1, px: { xs: 1.5, lg: 3 }, pb: { xs: 1, lg: 2 }, minWidth: 0 }}>
       <Box sx={{ display: 'flex', gap: 1, flex: 1, overflowX: 'auto', scrollbarWidth: 'thin' }}>
-        {activeTables.map(t => {
+        {activeTables.map(original => {
+          const t = original.id === activeId ? original : displayTicket(original);
           const current = t.id === activeId;
           const numbered = t.tableName?.match(/^(.+?\s+)(\d+)$/);
           const label = [t.areaName, t.tableName, ticketLabel(t)].filter(Boolean).join(' · ');
           return (
             <Button key={t.id} aria-current={current ? 'page' : undefined} title={label} aria-label={label}
-              disabled={ticket.busy || sending} onClick={() => { if (!current) requestLeave(() => void resume(t)); }}
+              disabled={ticket.busy || sending} onClick={() => { if (!current) requestLeave(() => void resume(original)); }}
               sx={{ minHeight: 44, flexShrink: 0, px: { xs: 1.25, lg: 2 }, borderRadius: '10px', gap: 1.5, whiteSpace: 'nowrap',
                 border: '1px solid ' + (current ? ds.surface : ds.line),
                 bgcolor: current ? ds.surface : 'transparent', color: current ? ds.ink : ds.ink2 }}>
               {numbered ? <span>{numbered[1]}<strong>{numbered[2]}</strong></span> : t.tableName || ticketLabel(t)}
-              {!phone && <Typography component="span" sx={{ fontSize: 13 }}>{fmtMoney(t.total, pkg?.terminal.currency)}</Typography>}
+              {!phone && <Typography component="span" sx={{ fontSize: 13 }}>{t === original ? fmtMoney(t.total, pkg?.terminal.currency) : tr('Taşındı', 'Moved')}</Typography>}
             </Button>
           );
         })}
@@ -2569,6 +2587,7 @@ export function SaleScreen({
         onCompleteCount={drawerTickets === openTickets ? setCompleteCount : undefined}
         mode={drawer}
         tickets={drawerTickets}
+        displayTicket={displayTicket}
         transferred={transferred}
         namedPaging={cfg?.version !== 'yerel' && typeof cfg?.settings.namedTickets === 'boolean'}
         loadPage={drawer && canPage && !rt.offline ? async (q, sort, skip, previous = [], namedOnly = false) => {

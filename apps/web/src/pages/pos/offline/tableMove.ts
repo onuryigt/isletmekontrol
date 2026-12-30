@@ -39,3 +39,14 @@ export function checkOfflineMove(
   if (target.tickets.length && multiTicket !== true) return 'TABLE_OCCUPIED';
   return null;
 }
+
+/** Yalnız gösterim için. Açılışın asıl masası fiyatlama ve eşitlemede korunur. */
+export function pendingTableId(initial: string | null | undefined, entries: readonly import('./outbox').OutboxEntry[]) {
+  let tableId = initial ?? null;
+  for (const e of entries) {
+    if (!e.offline || e.cmd?.type !== 'MOVE_TABLE') continue;
+    if (e.state === 'conflict' || e.cmd.fromTableId === undefined) break;
+    if (e.cmd.fromTableId === tableId) tableId = e.cmd.tableId;
+  }
+  return tableId;
+}

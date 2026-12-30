@@ -1,3 +1,4 @@
+import { pendingTableId } from './tableMove';
 import { tableArea, locateTable } from '../ticketPrices';
 import { APP_HEADERS } from '../../../config';
 import { paymentProof, transferredPaymentProof } from './paymentProof';
@@ -1148,11 +1149,13 @@ export class OfflineRuntime {
   /** Panel ve çakışma ekranı için adisyonun adı ("Masa 3 · #12", "Ç-2"). */
   ticketName(id: string): string {
     const k = this.engine.knownTicket(id);
-    if (k) return `${k.tableName ? `${k.tableName} · ` : ''}#${k.number}`;
-    const open = this.outbox.entries().find((e) => e.ticketId === id && e.kind === 'OPEN');
+    const entries = this.outbox.forTicket(id);
+    const open = entries.find(e => e.kind === 'OPEN');
+    const initial = k ?? open?.open;
+    const dest = pendingTableId(initial?.tableId, entries);
+    const table = (dest === (initial?.tableId ?? null) ? initial?.tableName : null) ?? this.tableInfo(dest)?.tableName;
+    if (k) return `${table ? `${table} · ` : ''}#${k.number}`;
     if (open) {
-      // Aktarılan açılışta masa adı yok (imzalı alanlar yalnız kimlikler): kendi masa planından.
-      const table = open.open?.tableName ?? this.tableInfo(open.open?.tableId)?.tableName;
       const device = open.relayed && !table ? open.origin?.terminalName?.trim() : undefined;
       return `${table ? `${table} · ` : device ? `${device} · ` : ''}${open.open?.tempNumber ? `Ç-${open.open.tempNumber}` : 'yeni adisyon'}`;
     }

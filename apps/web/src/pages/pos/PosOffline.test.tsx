@@ -501,6 +501,12 @@ it.each([true, false])('salondan çevrimdışı taşıma şube iznini ve kaynak 
   const confirm = within(await screen.findByRole('dialog', { name: 'Masa taşıma' }));
   await userEvent.click(confirm.getByRole('button', { name: 'Taşı' }));
   expect(await screen.findByRole('heading', { name: /^Masa 4 ·/ })).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await userEvent.click(await screen.findByRole('button', { name: /^Masa 3, Boş/ }));
+  await screen.findByRole('heading', { name: /^Masa 3 ·/ });
+  const tabs = within(await screen.findByRole('group', { name: 'Açık masalar' }));
+  expect(await tabs.findByRole('button', { name: /Masa 4 ·/ })).toBeVisible();
+  expect(tabs.getAllByRole('button', { name: /Masa 3 ·/ })).toHaveLength(1);
   expect(srv.applied).toHaveLength(0);
   srv.net.down = false;
   await waitFor(() => expect(srv.applied.filter(c => c.type === 'MOVE_TABLE')).toMatchObject([
