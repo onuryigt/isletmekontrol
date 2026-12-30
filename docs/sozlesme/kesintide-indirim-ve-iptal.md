@@ -38,18 +38,26 @@
 
 ## Kasa ekranı
 
-Yalnız ana kasa kurulu olmayan şubede açıktır (`offline/moneyAccess.ts` `moneyRoute`). Tutarı `offline/moneyOps.ts`, dönüş kararını `offline/rebase.ts` verir. Kuyruğa yazılmayan durumlar, nedeni kasada yazılır:
+Ana kasasız şubede, ana kasanın kendisinde ve yanıt veren ana kasaya bağlı ikinci kasada açıktır (`offline/moneyAccess.ts` `moneyRoute`). İkinci kasa ana kasaya ulaşamıyorsa kapalıdır. Tutarı `offline/moneyOps.ts`, dönüş kararını `offline/rebase.ts` verir. Kuyruğa yazılmayan durumlar, nedeni kasada yazılır:
 
 - onay isteyen ya da günlük sınırı aşan işlem,
 - ödeme alınmış ya da çakışması olan adisyon,
 - kampanyalı ya da tutarı kesin olmayan adisyon, indirimli kalemin bir kısmı, üst üste indirim,
 - henüz gönderilmemiş kısmi ikramdan doğan parça,
-- toplu işlem (`lineIds`), ana kasa bağlantısı hata veren kasa (`shellCode`).
+- toplu işlem (`lineIds`), ana kasa bağlantısı hata veren kasa (`shellCode`),
+- ikinci kasada son işlemleri ana kasaya henüz gitmemiş ya da tutarı ana kasadakinden farklı adisyon.
 
 Gerçek sunucu ve Chromium ile denendi: bağlantı kesikken ikram, bir adet iptal, %10 indirim ve nakit; bağlantı gelince dördü sırayla işlendi. Gerçek cihazda denenmedi.
 
 ## Ana kasa
 
-`/pos/hub/replay` bu dört işlemi `offline: true` ve `offlineAmount` varsa, gövdede `approval` yoksa kabul eder; değilse 422 `HUB_ONLINE_ONLY`. `offlineAmount` imzaya girer. Ana kasada verilen PIN gövdenin dışında gider: `ops[].approval: { membershipId, pin }`. Onaylayan, işlemi yapandan farklı olmalıdır. `/pos/replay` bu alanı 400 `HUB_APPROVAL_NOT_ALLOWED` ile reddeder. Yerel ağda ikinci kasa bu işlemleri yalnız destekleyen ana kasaya gönderir (`caps: ops1`), ekran işi.
+`/pos/hub/replay` bu dört işlemi `offline: true` ve `offlineAmount` varsa, gövdede `approval` yoksa kabul eder; değilse 422 `HUB_ONLINE_ONLY`. `offlineAmount` imzaya girer. Ana kasada verilen PIN gövdenin dışında gider: `ops[].approval: { membershipId, pin }`. Onaylayan, işlemi yapandan farklı olmalıdır. `/pos/replay` bu alanı 400 `HUB_APPROVAL_NOT_ALLOWED` ile reddeder. 
+
+Yerel ağda:
+
+- Ana kasa durum yayınında `hub.moneyOps: true` bildirir. İkinci kasa bu işlemleri yalnız bunu görürse gönderir; eski ana kasada düğmeler kapalıdır.
+- Ana kasa işlemi kendi bildiği hesapla yeniden hesaplar. Tutar farklıysa, ödeme alınmış ya da alınıyorsa, hesapta zaten indirim varsa `MONEY_REFUSED` ile reddeder; kayıt ikinci kasanın kuyruğundan düşer ve kasiyere nedeni yazılır. Ana kasanın kendi işlemi de aynı sıradan geçer (`HubLink.localMoney`).
+- Tanımlı indirimin kuralı `entry.discountRule` ile gider: yalnız ana kasanın görüntüsü içindir, imzaya ve buluta girmez.
+- Kuyrukta bu işlemlerden biri varsa yayındaki `lineOps` (`opId` → tür) satırlara işlenmiş bütün kuyruk işlemlerini sayar. Gönderen kasa satırları yayından alır, bunları kendi ekranında ikinci kez uygulamaz. Kısmi ikramdan doğan parçaya, buluta varana kadar hiçbir kasadan işlem yapılamaz.
 
 Bu pakette yok: çevrimdışı yönetici onayı, iptal fişinin kasadan basılması. Kodda denendi: `test/pos-kesintide-indirim-iptal.e2e-spec.ts`. Gerçek iki kasa ve gerçek kesinti denenmedi.

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Ticket, TicketLine } from '../../../../lib/pos';
+import { applyOptimistic } from '../../ticketModel';
 import * as renderer from '../../../../lib/printRender/receipt-render';
 import { defaultBlocks } from '../../../../lib/printRender/receipt-blocks';
 import { memoryDb } from '../idb';
@@ -8,6 +9,8 @@ import { type PrintKit, saveKit, toLocalLines } from '../localPrint';
 import type { TillJob, TillResult } from '../tillPrint';
 import { type NewOutboxEntry, Outbox, type OutboxEntry } from '../outbox';
 import { type OpenBody, type ReplayCommandBody, type ReplayOp, type ReplayResult, PAY_RACE_MAX_ATTEMPTS, SyncEngine, type SyncTransport } from '../sync';
+import { quoteMoney } from '../moneyAccess';
+import { isMoneyType } from '../moneyOps';
 import { fromHubTicket, hubView } from './adapt';
 import { HUB_KEYS } from './channel';
 import { type RelayTransport, toHubEntry } from './client';
@@ -2164,4 +2167,177 @@ it.each([false, true])('menü dışı kalem eski ana kasaya gitmez, diğer masay
     .toEqual(supported ? ['OPEN', 'ADD_ITEM', 'ADD_ITEM'] : ['OPEN']);
   expect(sent.filter(r => r.entry.ticketId === second).map(r => r.entry.cmd?.type ?? 'OPEN')).toEqual(['OPEN', 'ADD_ITEM']);
   if (!supported) expect(client.outbox.byOp(selection.opId)?.relay).toBeUndefined();
+});
+
+describe('kesintide indirim, ikram ve iptal: iki kasa aynı tutarı görür', () => {
+  const urun = (id: string, price: number) => [id, { id, name: id, price, taxRateBp: 1000, kind: 'ITEM', saleUnit: 'PIECE', groupIds: [], code: null } as never] as const;
+  const items = new Map([urun('pide', 15_000), urun('ayran', 3_000)]);
+  const REASON = { reason: 'Sebep' };
+  type Kasalar = Awaited<ReturnType<typeof kitchenPair>>;
+  /** Ana kasada açılmış, mutfağa gitmiş 3 pide (450,00). */
+  async function salon() {
+    const k = await kitchenPair({ waitForever: false, menu: () => ({ items, groups: new Map() }) });
+    const own = (over: Partial<NewOutboxEntry>) => k.hub.engine.enqueue(entry({ terminalId: 'hub-1', ticketId: 'tk1', ...over }));
+    await own({ kind: 'OPEN', open: { id: 'tk1', tableId: 'A', tableName: 'Masa 1' } });
+    const add = await own({ cmd: { type: 'ADD_ITEM', menuItemId: 'pide', quantity: 3 } });
+    await own({ cmd: { type: 'SEND' } });
+    await tur(k);
+    return { ...k, pide: `tmp-${add.opId}` };
+  }
+  async function tur(k: Kasalar) {
+    await k.hub.link.slow();
+    await k.hub.link.fast();
+    feed(k.client, k.hub, k.clock);
+    await k.client.link.slow();
+    await k.hub.link.fast();
+    feed(k.client, k.hub, k.clock);
+    await k.client.link.slow();
+  }
+  /** İkinci kasanın ekranı: yayın ve kendi kuyruğu. */
+  const ekran = (k: Kasalar) => applyOptimistic(k.client.link.hubTicket('tk1'), k.client.outbox.forTicket('tk1').flatMap(e => e.cmd
+    ? [{ opId: e.opId, cmd: e.cmd, createdAt: e.createdAt, queued: true, outbox: true, discountRule: e.discountRule }] : []), items)!;
+  const net = (k: Kasalar) => k.hub.link.view('tk1')!.ticket.net;
+  const ikinci = async (k: Kasalar, cmd: Record<string, unknown>, over: Partial<NewOutboxEntry> = {}) => {
+    const e = await k.client.engine.enqueue(entry({ ticketId: 'tk1', cmd: { ...REASON, ...cmd } as never, ...over }));
+    await tur(k);
+    return e;
+  };
+
+  it('ana kasanın indirimi ikinci kasada da görünür', async () => {
+    const k = await salon();
+    const e = entry({ terminalId: 'hub-1', ticketId: 'tk1', cmd: { type: 'DISCOUNT', discountType: 'PERCENT', discountValue: 1000, offlineAmount: 4_500, ...REASON } as never });
+    await k.hub.link.localMoney(e, () => k.hub.engine.enqueue(e));
+    await tur(k);
+    expect(net(k)).toBe(40_500);
+    expect(ekran(k)).toMatchObject({ total: 40_500, discount: { amount: 4_500 } });
+  });
+
+  it('ikinci kasanın bir adet iptali bir kez düşer', async () => {
+    const k = await salon();
+    expect(k.client.link.snapshot().moneyOps).toBe(true);
+    const e = await ikinci(k, { type: 'VOID_LINE', lineId: k.pide, quantity: 1, offlineAmount: 15_000 });
+    expect(k.client.outbox.byOp(e.opId)?.relay?.relayState).toBe('relayed');
+    expect(net(k)).toBe(30_000);
+    expect(ekran(k)).toMatchObject({ total: 30_000, lines: [{ quantity: 2 }] });
+  });
+
+  it('ikinci kasa kendi eklediği kalemin bir adedini iptal edince de tutar aynı kalır', async () => {
+    const k = await salon();
+    const add = await ikinci(k, { type: 'ADD_ITEM', menuItemId: 'ayran', quantity: 2, reason: undefined });
+    await ikinci(k, { type: 'SEND', reason: undefined });
+    await ikinci(k, { type: 'WASTE_LINE', lineId: `tmp-${add.opId}`, quantity: 1, offlineAmount: 3_000 });
+    expect(net(k)).toBe(48_000);
+    expect(ekran(k).total).toBe(48_000);
+  });
+
+  it('kısmi ikramdan doğan parça tek görünür ve üzerinde işlem yapılamaz', async () => {
+    const k = await salon();
+    const e = await ikinci(k, { type: 'TREAT', lineId: k.pide, quantity: 1, offlineAmount: 15_000 });
+    expect(net(k)).toBe(30_000);
+    const seen = ekran(k);
+    expect(seen.total).toBe(30_000);
+    expect(seen.lines.filter(l => l.treat).map(l => [l.id, l.quantity])).toEqual([[`tmp-${e.opId}`, 1]]);
+    const next = await ikinci(k, { type: 'SET_NOTE', lineId: `tmp-${e.opId}`, note: 'x', reason: undefined });
+    expect(k.hub.outbox.byOp(next.opId)).toBeUndefined();
+  });
+
+  it('birleşen kalemde ikram iki kasada aynı tutarı verir', async () => {
+    const k = await salon();
+    const base = await k.hub.engine.enqueue(entry({ terminalId: 'hub-1', ticketId: 'tk1', cmd: { type: 'ADD_ITEM', menuItemId: 'ayran', quantity: 1 } }));
+    await tur(k);
+    await ikinci(k, { type: 'ADD_ITEM', menuItemId: 'ayran', quantity: 1, reason: undefined });
+    expect(k.hub.link.view('tk1')!.lines).toHaveLength(2);
+    await ikinci(k, { type: 'TREAT', lineId: `tmp-${base.opId}`, quantity: 2, offlineAmount: 6_000 });
+    expect(net(k)).toBe(45_000);
+    expect(ekran(k).total).toBe(45_000);
+  });
+
+  it('tanımlı indirimin kuralı ana kasaya imzalı komutun dışında gider', async () => {
+    const k = await salon();
+    const rule = { type: 'PERCENT' as const, value: 5000, maxAmount: 10_000, name: 'Personel' };
+    const e = await ikinci(k, { type: 'DISCOUNT', discountId: 'd1', offlineAmount: 10_000 }, { discountRule: rule });
+    expect(k.sent.find(r => r.entry.opId === e.opId)?.entry).toMatchObject({ discountRule: rule, cmd: { type: 'DISCOUNT', discountId: 'd1', offlineAmount: 10_000 } });
+    expect(k.sent.find(r => r.entry.opId === e.opId)?.entry.cmd).not.toHaveProperty('discountRule');
+    expect(net(k)).toBe(35_000);
+    expect(ekran(k)).toMatchObject({ total: 35_000, discount: { name: 'Personel' } });
+  });
+
+  it.each([
+    ['tutar farklıysa', async () => undefined, { type: 'TREAT', quantity: 1, offlineAmount: 14_000 }],
+    ['ödeme alınmışsa', async (k: Kasalar) => { await k.hub.engine.enqueue(entry({ terminalId: 'hub-1', ticketId: 'tk1', cmd: { type: 'PAY', paymentMethodId: 'n', amount: 5_000, mode: 'AMOUNT' } as never })); }, { type: 'VOID_LINE', quantity: 1, offlineAmount: 15_000 }],
+    ['ana kasada zaten indirim varsa', async (k: Kasalar) => { await k.hub.engine.enqueue(entry({ terminalId: 'hub-1', ticketId: 'tk1', cmd: { type: 'DISCOUNT', discountType: 'PERCENT', discountValue: 1000, offlineAmount: 4_500, ...REASON } as never })); }, { type: 'DISCOUNT', lineId: undefined, discountType: 'PERCENT', discountValue: 1000, offlineAmount: 4_500 }],
+  ] as const)('%s ana kasa reddeder, kayıt ikinci kasanın kuyruğundan düşer', async (_ad, once, cmd) => {
+    const k = await salon();
+    await once(k);
+    const before = net(k);
+    const e = await ikinci(k, { lineId: k.pide, ...cmd });
+    expect(k.hub.outbox.byOp(e.opId)).toBeUndefined();
+    expect(k.client.outbox.byOp(e.opId)).toBeUndefined();
+    expect(net(k)).toBe(before);
+    expect(sendResponse(k, e.opId)).toMatchObject({ result: 'rejected', code: 'MONEY_REFUSED' });
+  });
+
+  it('karışık sırada ekleme, gönderme, iptal, ikram ve indirimde iki kasa hep aynı tutarı gösterir', async () => {
+    let done = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      let x = seed * 7919;
+      const pick = (n: number) => { x = (x * 1103515245 + 12345) % 2147483648; return Math.floor(x / 65536) % n; };
+      const k = await salon();
+      const log: string[] = [];
+      for (let step = 0; step < 9; step++) {
+        const client = pick(2) === 1;
+        // Ana kasa da ikinci kasa da kendi ekranındaki hesaba göre işlem yapar.
+        const view = client ? ekran(k) : fromHubTicket(k.hub.link.view('tk1')!.ticket);
+        const l = view.lines[pick(Math.max(1, view.lines.length))];
+        const q = l ? 1 + pick(l.quantity) : 1;
+        const cmd = [
+          { type: 'ADD_ITEM', menuItemId: pick(2) ? 'pide' : 'ayran', quantity: 1 + pick(3) },
+          { type: 'SEND' },
+          l && { type: 'VOID_LINE', lineId: l.id, quantity: q, ...REASON },
+          l && { type: 'TREAT', lineId: l.id, quantity: q, ...REASON },
+          l && { type: 'WASTE_LINE', lineId: l.id, quantity: q, ...REASON },
+          { type: 'DISCOUNT', ...(l && pick(2) ? { lineId: l.id } : {}), discountType: 'PERCENT', discountValue: 1500, ...REASON },
+        ][pick(6)] as { type: string } | undefined;
+        if (!cmd) continue;
+        let full = cmd as Record<string, unknown>;
+        if (isMoneyType(cmd.type)) {
+          const quote = quoteMoney(cmd as never, view, []);
+          if ('reason' in quote) continue;
+          full = { ...cmd, offlineAmount: quote.amount };
+        }
+        const e = entry({ terminalId: client ? 'kasa-2' : 'hub-1', ticketId: 'tk1', cmd: full as never });
+        if (client) await k.client.engine.enqueue(e);
+        else if (isMoneyType(cmd.type)) { if (!await k.hub.link.localMoney(e, () => k.hub.engine.enqueue(e)).catch(() => null)) continue; }
+        else await k.hub.engine.enqueue(e);
+        await tur(k);
+        if (isMoneyType(cmd.type) && k.hub.outbox.byOp(e.opId)) done++;
+        log.push(`${client ? 'ikinci' : 'ana'} ${JSON.stringify(full)}`);
+        const main = k.hub.link.view('tk1')!.ticket;
+        expect({ total: ekran(k).total, lines: ekran(k).lines.reduce((n, r) => n + r.quantity, 0) }, `${seed}: ${log.join(' | ')}`)
+          .toEqual({ total: main.net, lines: main.lines.reduce((n, r) => n + r.quantity, 0) });
+      }
+    }
+    expect(done).toBeGreaterThan(60);
+  });
+
+  it('ikinci kasa para alırken ana kasa tutarı değiştiremez', async () => {
+    const k = await salon();
+    const pay = entry({ ticketId: 'tk1', cmd: { type: 'PAY', paymentMethodId: 'n', amount: 45_000, mode: 'AMOUNT', expectedRemaining: 45_000 } as never });
+    expect((await k.client.link.payCheck(pay)).kind).toBe('accepted');
+    const e = entry({ terminalId: 'hub-1', ticketId: 'tk1', cmd: { type: 'TREAT', lineId: k.pide, quantity: 1, offlineAmount: 15_000, ...REASON } as never });
+    const commit = vi.fn();
+    await expect(k.hub.link.localMoney(e, commit)).rejects.toMatchObject({ code: 'MONEY_REFUSED' });
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it('bu işlemleri tanımayan eski ana kasaya gönderilmez, arkasındaki işlem de bekler', async () => {
+    const k = await salon();
+    delete k.client.link.mirror.hub!.moneyOps;
+    const sent = k.sent.length;
+    const e = await k.client.engine.enqueue(entry({ ticketId: 'tk1', cmd: { type: 'VOID_LINE', lineId: k.pide, quantity: 1, offlineAmount: 15_000, ...REASON } as never }));
+    await k.client.engine.enqueue(entry({ ticketId: 'tk1', cmd: { type: 'SET_TICKET_NOTE', ticketNote: 'x' } }));
+    await k.client.link.pump();
+    expect(k.sent).toHaveLength(sent);
+    expect(k.client.outbox.byOp(e.opId)?.state).toBe('queued');
+  });
 });

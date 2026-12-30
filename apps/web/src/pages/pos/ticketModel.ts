@@ -235,6 +235,10 @@ export function applyOptimistic(
   }
   // Ana kasada birleşip ardından silinen veya adedi değiştirilen ekleme
   // artık ayrı bir satır değildir. Yalnız yerel görüntüde tekrarını önle.
+  if (ticket?.hubLineOps?.length) {
+    const seen = new Set(ticket.hubLineOps);
+    pending = pending.filter(op => !seen.has(op.opId));
+  }
   if (ticket?.hubAdjustedAdds?.length) {
     const applied = new Set(ticket.hubAdjustedAdds);
     pending = pending.filter(op => op.cmd.type !== 'ADD_ITEM' || !applied.has(op.opId));

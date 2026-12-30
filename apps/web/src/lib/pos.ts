@@ -1019,6 +1019,8 @@ export interface Ticket {
   hubUnpricedLines?: string[];
   /** Ana kasada sonradan değiştirilen satırın içinde tüketilmiş yerel eklemeler. */
   hubAdjustedAdds?: string[];
+  /** Ana kasanın satırlarına işlenmiş kendi işlemlerimiz: ikinci kez uygulanmaz. */
+  hubLineOps?: string[];
   hubManualPromotion?: boolean;
   hubPromotionIds?: string[];
   id: string;

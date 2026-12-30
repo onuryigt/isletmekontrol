@@ -694,12 +694,23 @@ export function SaleScreen({
     });
     if ('reason' in ready) throw new ApiError(409, ready.reason, 'POS_OFFLINE_OPS');
     const line = 'lineId' in ready.cmd ? now.view.lines.find(l => l.id === ready.cmd.lineId) : undefined;
-    const { outcome } = await rt.submit({
-      opId, terminalId: terminal.id, ticketId: now.view.id, kind: 'COMMAND', cmd: ready.cmd,
+    if (rt.hub.role === 'client') {
+      // Ana kasa bu ekrandaki hesabı aynı tutarla görmeden tutarı değiştirme.
+      if (rt.outbox.forTicket(now.view.id).some(e => e.relay?.relayState !== 'relayed')) {
+        throw new ApiError(409, tr('Son işlemler ana kasaya iletiliyor. Birkaç saniye sonra yeniden deneyin.', 'The last changes are still being sent to the main register. Try again in a few seconds.'), 'POS_OFFLINE_OPS');
+      }
+      if (rt.hub.mirror.get(now.view.id)?.net !== now.view.total) {
+        throw new ApiError(409, tr('Hesap ana kasadakiyle aynı değil. İşlemi ana kasada yapın.', 'This bill differs from the main register. Use the main register for this action.'), 'POS_OFFLINE_OPS');
+      }
+    }
+    const draft = {
+      opId, terminalId: terminal.id, ticketId: now.view.id, kind: 'COMMAND' as const, cmd: ready.cmd,
       ...(ready.rule ? { discountRule: ready.rule } : {}),
       ...(line ? { base: { lineId: line.id, quantity: line.quantity, note: line.note, sent: line.sent, name: line.name } } : {}),
       membershipId: staff.membershipId, staffName: staff.name, createdAt, offline: true, paymentCurrency: pkg?.terminal.currency ?? 'TRY',
-    });
+    };
+    const commit = () => rt.submit(draft);
+    const { outcome } = rt.hub.role === 'hub' ? await rt.hub.localMoney(draft, commit) : await commit();
     const res = await outcome;
     return res.status === 'ok' ? res.ticket : now.view;
   };
@@ -708,7 +719,7 @@ export function SaleScreen({
     submit: sendMoney,
     note: (type: TicketCommand['type']) => [
       type === 'VOID_LINE' || type === 'WASTE_LINE' ? tr('Mutfağa sözlü haber verin.', 'Tell the kitchen in person.') : '',
-      money.ops.offlineOps?.soleTerminal ? tr('İnternet gelince kaydedilecek.', 'It will be saved when the internet returns.')
+      money.ops.offlineOps?.soleTerminal || rt.hub.role !== 'none' ? tr('İnternet gelince kaydedilecek.', 'It will be saved when the internet returns.')
         : tr('Öbür kasalarda görünmez, hesabı bu kasadan alın.', 'Other registers cannot see it. Take the payment on this one.'),
     ].filter(Boolean).join(' '),
   } : undefined;

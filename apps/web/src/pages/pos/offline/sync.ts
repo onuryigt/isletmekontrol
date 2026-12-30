@@ -22,6 +22,7 @@ import { moveDropText } from './tableMove';
 import { ApiError } from '../../../api/client';
 import type { DroppedNote, Ticket, TicketCommand, TicketResult } from '../../../lib/pos';
 import { mergeUnits } from '../../../lib/posOptions';
+import { isMoneyCommand } from './moneyOps';
 import { kitchenSend, movedKitchenMarks } from './kitchenGuard';
 import { printedAtTill, remapPrinted } from './localPrint';
 import { discardRows, paymentDecisionKey, resolvePaymentPrint, cmdLineId, cmdLineRefs, isTmpLine, movedFromHub, type NewOutboxEntry, type Outbox, type OutboxEntry, relinkPatch, tmpOwner } from './outbox';
@@ -196,6 +197,7 @@ export interface SyncTransport {
 export type SyncEvent =
   /** k5-kapanis (9): `droppedNotes` yalnız sonucu bekleyen ekran yokken (kuyruktan sonradan giden işlem) dolar. */
   | { type: 'hubMoveRejected'; entry: OutboxEntry; message: string }
+  | { type: 'hubMoneyRejected'; entry: OutboxEntry; message: string }
   | { type: 'moveDropped'; entry: OutboxEntry; ticket: Ticket; reason: MoveDrop }
   | { type: 'sent'; entry: OutboxEntry; ticket: Ticket; duplicate: boolean; droppedNotes?: DroppedNote[] }
   | { type: 'remap'; from: string; to: string }
@@ -425,6 +427,13 @@ export class SyncEngine {
       await this.d.outbox.remove(e.seq);
       this.d.onEvent({ type: 'hubMoveRejected', entry: e, message: err.message });
       this.settle(e.opId, { error: new ApiError(err.status, err.message, err.code) });
+      return;
+    }
+    // Ana kasa hesabı değiştirmedi, para da alınmadı: kasiyer güncel hesapla yeniden dener.
+    if (isMoneyCommand(e.cmd) && (err.code === 'MONEY_REFUSED' || err.code === 'TICKET_VERSION' || err.code === 'TICKET_CLOSED')) {
+      await this.d.outbox.remove(e.seq);
+      this.d.onEvent({ type: 'hubMoneyRejected', entry: e, message: err.message });
+      this.settle(e.opId, { error: new ApiError(409, err.message, err.code) });
       return;
     }
     // §24: ana kasanın reddettiği nakit ödeme silinemez (para alınmıştır); kendi

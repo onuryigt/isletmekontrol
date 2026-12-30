@@ -371,7 +371,7 @@ export function useTicket(
       let cmd = rt.engine.aliasCmd(input);
       const offline = rt.offline;
       let lineId = cmdLineId(cmd);
-      if (idRef.current && waitingPiece(lineId, rt.outbox.forTicket(idRef.current))) throw new ApiError(409, WAITING_PIECE_TEXT, 'POS_WAITING_PIECE');
+      if (idRef.current && (waitingPiece(lineId, rt.outbox.forTicket(idRef.current)) || rt.hub.mirror.get(idRef.current)?.lineOps?.[tmpOwner(lineId ?? '') ?? ''] === 'TREAT')) throw new ApiError(409, WAITING_PIECE_TEXT, 'POS_WAITING_PIECE');
       const currentId = idRef.current;
       let mergedLine = false;
       if (currentId && (offline || rt.outbox.forTicket(currentId).length)) {

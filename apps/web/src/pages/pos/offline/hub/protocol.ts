@@ -7,6 +7,7 @@
  * imzalı olsa da (imza C# tarafında denetlenir) içerik burada ayrıca denetlenir.
  */
 import type { LineDiscount, Ticket, TicketCommand } from '../../../../lib/pos';
+import { type DiscountRule, isMoneyCommand, isMoneyType } from '../moneyOps';
 import type { LineBase, NewOutboxEntry, OpenSpec } from '../outbox';
 import { QUEUEABLE_COMMANDS } from '../rebase';
 
@@ -71,6 +72,8 @@ export type HubRejectCode =
   /** Dolu masaya açılış: `tableTicketId` döner. */
   | 'TABLE_BUSY'
   | 'MOVE_REFUSED'
+  /** Kesintide indirim, ikram, iptal ya da zayi ana kasadaki hesapla uyuşmuyor. */
+  | 'MONEY_REFUSED'
   /** Ana kasanın kuyruğu dolu (geçici: istemci kendi kuyruğunda tutar). */
   | 'QUEUE_FULL'
   /** Adisyon ana kasada kapanmış. */
@@ -93,7 +96,7 @@ export const TRANSIENT_REJECTS = new Set<HubRejectCode>(['QUEUE_FULL', 'OP_ID_MI
  * Ana kasaya iletilebilen komutlar: kuyruğa alınabilenler (§2), mutfağa gönder
  * ve kesintide tutarla alınan nakit ödeme (§24; yalnız `relayablePay`).
  */
-export const RELAYABLE_COMMANDS = new Set<TicketCommand['type']>([...QUEUEABLE_COMMANDS, 'SEND', 'PAY', 'MOVE_TABLE']);
+export const RELAYABLE_COMMANDS = new Set<TicketCommand['type']>([...QUEUEABLE_COMMANDS, 'SEND', 'PAY', 'MOVE_TABLE', 'TREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT']);
 
 /**
  * Ana kasadan geçebilen ödeme (§24): tutarla (AMOUNT/FULL), "sonra eşle"
@@ -175,6 +178,8 @@ export interface HubEntry {
   open?: OpenSpec;
   cmd?: TicketCommand;
   base?: LineBase;
+  /** Tanımlı indirimin işlem anındaki kuralı. Ana kasanın görüntüsü içindir, imzaya ve buluta girmez. */
+  discountRule?: DiscountRule;
   membershipId: string;
   staffName: string;
   createdAt: string;
@@ -291,6 +296,9 @@ export interface HubTicket {
   queuedTips?: Record<string, number>;
   /** Birleşen satıra kesin adet verildi veya satır silindi. Bu eklemeyi yeniden uygulama. */
   adjustedAdds?: string[];
+  /** Kuyrukta indirim, ikram, iptal ya da zayi varsa satırlara işlenmiş bütün kuyruk işlemleri (`opId` → tür).
+   * Adet düşen işlem yinelenemez: gönderen cihaz satırları yayından alır, bunları yeniden uygulamaz. */
+  lineOps?: Record<string, string>;
   lockedBy: HubLease | null;
 }
 
@@ -339,6 +347,8 @@ export interface LockResponse extends HubEnvelope {
 
 export interface HubStatus {
   moveTable?: true;
+  /** Kesintide indirim, ikram, iptal ve zayi alabilir. */
+  moneyOps?: true;
   /** Açılmamış veya kapanmış hesaplar da dahil, ana kasa kuyruğundaki işlemler. */
   unsettled?: { ticketId: string; opId: string }[];
   orderTypes?: true;
@@ -424,6 +434,7 @@ function envelope(o: Obj) {
  * (§22 işareti, yalnız `<yazıcı>:KITCHEN:<adet×1000>`). Zarf alanıdır, imzaya
  * girmez; ana kasa bu kaydı basmaz, işareti olduğu gibi taşır.
  */
+const MONEY_FIELDS = ['lineId', 'quantity', 'reason', 'reasonNote', 'offlineAmount'] as const;
 const CMD_FIELDS: Partial<Record<TicketCommand['type'], readonly string[]>> = {
   ADD_ITEM: ['customItem', 'measuredKg', 'menuItemId', 'barcode', 'quantity', 'options', 'components', 'note', 'units', 'unitPrice'],
   UPDATE_LINE: ['lineId', 'quantity', 'options', 'components', 'note'],
@@ -433,6 +444,10 @@ const CMD_FIELDS: Partial<Record<TicketCommand['type'], readonly string[]>> = {
   SET_CUSTOMER: ['customer'],
   SET_TICKET_NOTE: ['ticketNote'],
   MOVE_TABLE: ['fromTableId', 'tableId'],
+  TREAT: MONEY_FIELDS,
+  VOID_LINE: MONEY_FIELDS,
+  WASTE_LINE: MONEY_FIELDS,
+  DISCOUNT: ['lineId', 'discountId', 'discountType', 'discountValue', 'reason', 'reasonNote', 'offlineAmount'],
   SET_INFO: ['guestCount', 'customerName', 'typeName'],
   SET_STAGE: ['stage'],
   DISCARD: [],
@@ -456,6 +471,14 @@ function command(v: unknown, where: string): TicketCommand {
   if (v.type === 'MOVE_TABLE') {
     str(o, 'tableId', where);
     if (o.fromTableId !== undefined && o.fromTableId !== null) str(o, 'fromTableId', where);
+  }
+  if (isMoneyType(v.type)) {
+    if (!isMoneyCommand(o as { type: string })) throw new Bad('HUB_BAD_REQUEST', `${where}.offlineAmount: tutar bekleniyor`);
+    str(o, 'lineId', where, v.type === 'DISCOUNT');
+    for (const k of ['reason', 'reasonNote', 'discountId']) optType(o, k, where, ['string'], true);
+    for (const k of ['quantity', 'discountValue']) optType(o, k, where, ['number']);
+    if (o.discountType !== undefined && !DISCOUNT_TYPES.has(o.discountType)) throw new Bad('HUB_BAD_REQUEST', `${where}.discountType: geçersiz`);
+    return o as unknown as TicketCommand;
   }
   if (v.type === 'ADD_ITEM' && o.customItem !== undefined) {
     const item = obj(o.customItem, where + '.customItem', ['name', 'price', 'taxRateBp']);
@@ -540,6 +563,17 @@ function openSpec(v: unknown): OpenSpec {
   return o as unknown as OpenSpec;
 }
 
+const DISCOUNT_TYPES: ReadonlySet<unknown> = new Set(['PERCENT', 'AMOUNT']);
+
+function discountRule(v: unknown): DiscountRule {
+  const where = 'entry.discountRule';
+  const o = obj(v, where, ['type', 'value', 'maxAmount', 'name']);
+  const whole = (n: unknown) => Number.isSafeInteger(n) && Number(n) >= 0;
+  if (!DISCOUNT_TYPES.has(o.type) || !whole(o.value) || (o.maxAmount != null && !whole(o.maxAmount))) throw new Bad('HUB_BAD_REQUEST', `${where}: geçersiz`);
+  optType(o, 'name', where, ['string'], true);
+  return o as unknown as DiscountRule;
+}
+
 function lineBase(v: unknown): LineBase {
   const o = obj(v, 'entry.base', ['lineId', 'quantity', 'note', 'sent', 'name', 'fromTmp']);
   str(o, 'lineId', 'entry.base', true);
@@ -552,7 +586,7 @@ function lineBase(v: unknown): LineBase {
 }
 
 function entry(v: unknown): HubEntry {
-  const o = obj(v, 'entry', ['opId', 'ticketId', 'kind', 'open', 'cmd', 'base', 'membershipId', 'staffName', 'createdAt', 'origin']);
+  const o = obj(v, 'entry', ['opId', 'ticketId', 'kind', 'open', 'cmd', 'base', 'discountRule', 'membershipId', 'staffName', 'createdAt', 'origin']);
   const opId = str(o, 'opId', 'entry')!;
   if (!UUID.test(opId)) throw new Bad('HUB_BAD_REQUEST', 'entry.opId: UUID bekleniyor');
   const ticketId = str(o, 'ticketId', 'entry')!;
@@ -569,6 +603,7 @@ function entry(v: unknown): HubEntry {
     if (o.open !== undefined) throw new Bad('HUB_BAD_REQUEST', 'entry: COMMAND açılış taşımaz');
     out.cmd = command(o.cmd, 'entry.cmd');
     if (o.base !== undefined) out.base = lineBase(o.base);
+    if (o.discountRule !== undefined) out.discountRule = discountRule(o.discountRule);
   }
   const origin = obj(o.origin, 'entry.origin', ['terminalId', 'deviceTime', 'sig', 'epoch', 'terminalName']);
   str(origin, 'terminalId', 'entry.origin');

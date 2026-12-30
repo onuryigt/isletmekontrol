@@ -1344,6 +1344,12 @@ export class OfflineRuntime {
         this.ui({ type: 'toast', severity: 'warning', text });
         break;
       }
+      case 'hubMoneyRejected': {
+        const text = `Yapılmadı: ${this.describe(e.entry)}. ${e.message}`;
+        void this.log.add('report', text);
+        this.ui({ type: 'toast', severity: 'warning', text });
+        break;
+      }
       case 'moveDropped':
         this.ui({ type: 'toast', severity: 'warning', text: moveDropText(e.ticket, e.reason.message) });
         break;

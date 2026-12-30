@@ -24,7 +24,14 @@ const refused = (r: ReturnType<typeof run>) => ('reason' in r ? r.reason : null)
 
 describe('kesintide işlem açık mı', () => {
   const base = { ops: ops(), enabled: true, hub: { role: 'none' as const, shellCode: undefined } };
-  it('yalnız sunucu izin verdiyse ve ana kasa yoksa açılır', () => {
+  it('ikinci kasada yalnız bu işlemleri tanıyan, yanıt veren ana kasa üzerinden açılır', () => {
+    const hub = { role: 'client', shellCode: null, route: 'hub', light: 'green', moneyOps: true as const };
+    expect(moneyRoute({ ...base, hub })).toBe('hub');
+    for (const o of [{ moneyOps: undefined }, { route: 'cloud' }, { light: 'yellow' }, { shellCode: 'HUB_X' }]) expect(moneyRoute({ ...base, hub: { ...hub, ...o } })).toBeNull();
+    expect(moneyRoute({ ...base, hub: { role: 'hub', shellCode: null } })).toBe('local');
+  });
+
+  it('yalnız sunucu izin verdiyse açılır', () => {
     expect(moneyRoute(base)).toBe('local');
     expect(moneyRoute({ ...base, enabled: false })).toBeNull();
     expect(moneyRoute({ ...base, ops: null })).toBeNull();

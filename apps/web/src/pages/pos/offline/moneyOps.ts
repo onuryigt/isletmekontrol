@@ -14,6 +14,9 @@ export interface DiscountRule {
 
 const TYPES = ['TREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT'];
 
+/** Kesintide kuyruğa yazılabilen işlem türleri. */
+export const isMoneyType = (type: string) => TYPES.includes(type);
+
 export function isMoneyCommand(cmd: { type: string } | null | undefined): cmd is MoneyCommand {
   return !!cmd && TYPES.includes(cmd.type) && !('lineIds' in cmd && cmd.lineIds) &&
     'offlineAmount' in cmd && Number.isSafeInteger(cmd.offlineAmount) && (cmd.offlineAmount as number) >= 0;

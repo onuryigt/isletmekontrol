@@ -13,6 +13,7 @@ import { appliedIds, dropsLimited, evaluateAutomatic, type PriceRules } from '..
 import { lineTotal, type LineDiscount, type SaleItem, type SaleOptionGroup, type Ticket, type TicketCommand, type TicketLine } from '../../../../lib/pos';
 import type { FloorTicket, FloorView } from '../../../../lib/posFloor';
 import { kitchenSend, markKitchenLines } from '../kitchenGuard';
+import { isMoneyCommand } from '../moneyOps';
 import type { LocalLine, PrintAs } from '../localPrint';
 import { mergeUnits } from '../../../../lib/posOptions';
 import { applyOptimistic, movedTicket, pricingUnit, type ViewLine } from '../../ticketModel';
@@ -22,6 +23,9 @@ import type { HubDiscount, HubLine, HubTicket } from './protocol';
 import type { HubTicketView } from './server';
 
 // ------------------------------------------------------------ ana kasa → yayın
+
+/** Satırlara ve indirime işlenen komutlar. Not, müşteri ve ödeme kendi kuyruğundan gösterilir. */
+const LINE_OPS: ReadonlySet<string> = new Set(['ADD_ITEM', 'SET_QUANTITY', 'UPDATE_LINE', 'SET_NOTE', 'REMOVE_LINE', 'SEND', 'TREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT']);
 
 type AddItem = Extract<TicketCommand, { type: 'ADD_ITEM' }>;
 
@@ -208,6 +212,8 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     }
     if (entries.some(e => e.cmd?.type === 'PAY' && e.closes)) open = false;
   }
+  // Menü yokken indirim ve iptal hesaba işlenemez: tutar kesin sayılmaz.
+  const moneySkipped = edits.some(e => isMoneyCommand(e.cmd));
   for (const e of edits) {
     const c = e.cmd;
     if (c?.type !== 'PAY') paymentBalance = undefined;
@@ -262,7 +268,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     || base.lines.some(l => l.treat || l.discount || l.promo || l.netTotal != null && l.netTotal !== (l.displayTotal ?? l.total)));
   // Eksik katalogla yapılan yedek hesap taşımadan sonraki fiyatı doğrulayamaz.
   const movedWithoutPrices = changed && edits.some(e => e.cmd?.type === 'MOVE_TABLE');
-  const unverified = movedWithoutPrices || stackedDiscount(base) || !!base.localPriceIssue || (changed && (auto?.valid === false || missingRules(base, !!result || auto?.frozen))) ||
+  const unverified = moneySkipped || movedWithoutPrices || stackedDiscount(base) || !!base.localPriceIssue || (changed && (auto?.valid === false || missingRules(base, !!result || auto?.frozen))) ||
     p.guestCountMissing || (!priced && (requiresRules || !!menu?.pricing?.autoPromotions?.items.length));
   // Ödeme ve not, son doğrulanmış adisyon tutarını değiştirmez.
   const total = !changed && Number.isSafeInteger(base.total) ? base.total : p.total;
@@ -284,6 +290,8 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     base.promotions?.some(p => p.applied && p.mode && p.mode !== 'AUTO');
   const promotionIds = result ? result.notes.filter(n => n.applied).map(n => n.promotionId) : appliedIds(base);
   const promotionsAt = auto?.promotionsAt ?? base.promotionsAt;
+  const lineOps = projected && entries.length
+    ? Object.fromEntries(entries.flatMap(e => e.cmd && LINE_OPS.has(e.cmd.type) ? [[e.opId, e.cmd.type]] : [])) : undefined;
   const ticket: HubTicket = {
     ...(base.appliedOps?.length ? { appliedOps: base.appliedOps } : {}),
     ...(promotionIds.length ? { promotionIds } : {}),
@@ -302,6 +310,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     ...(base.status === 'OPEN' && !base.tempNumber && base.version > 0 ? { serverVersion: base.version } : {}),
     version: base.version + entries.length,
     ...(projected?.hubAdjustedAdds?.length ? { adjustedAdds: projected.hubAdjustedAdds } : {}),
+    ...(lineOps ? { lineOps } : {}),
     lines,
     total, taxTotal,
     ...(priced && !unverified ? { net: total, remaining: Math.max(0, total - paid) } : {}),
@@ -370,11 +379,13 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     const pending = new Set([...ownOps].filter(id => !applied.has(id.toLowerCase())));
     ownOps = pending;
   }
+  const lineOps = Object.keys(h.lineOps ?? {}).filter(id => ownOps.has(id));
+  const waiting = lineOps.length ? new Set([...ownOps].filter(id => !lineOps.includes(id))) : ownOps;
   const lines: TicketLine[] = h.lines
     .flatMap(l => {
-      const own = isTmpLine(l.id) && ownOps.has(tmpOwner(l.id) ?? '');
+      const own = isTmpLine(l.id) && waiting.has(tmpOwner(l.id) ?? '');
       if (!l.mergedAdds?.length) return own ? [] : [l];
-      const others = l.mergedAdds.filter(a => !ownOps.has(a.opId));
+      const others = l.mergedAdds.filter(a => !waiting.has(a.opId));
       const sum = (adds: typeof others) => adds.reduce((n, a) => n + a.quantity, 0);
       const quantity = own ? sum(others) : l.quantity - sum(l.mergedAdds) + sum(others);
       if (quantity <= 0) return [];
@@ -427,6 +438,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     fromHub: true,
     ...(Array.isArray(h.appliedOps) ? { appliedOps: h.appliedOps } : {}),
     ...(adjustedAdds.length ? { hubAdjustedAdds: adjustedAdds } : {}),
+    ...(lineOps.length ? { hubLineOps: lineOps } : {}),
     status: 'OPEN',
     version: 0,
     ...(h.typeName === undefined ? { hubTypeUnknown: true as const } : { typeName: h.typeName }),

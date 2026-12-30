@@ -239,7 +239,7 @@ function OfflineCard({ data, offline }: { data: PosSettingsAdmin; offline: Offli
               label={t('Kesintide indirim, ikram, iptal ve zayiye izin ver')} />
             <Typography variant="body2" color="text.secondary">
               {t('Yetki, onay kuralı ve günlük sınır aynen geçerlidir. Bağlantı gelince sunucu tutarı yeniden hesaplar; farklı çıkarsa ya da onay gerekiyorsa kasada karar sorulur.')}{' '}
-              {t('Ana kasa kurulu şubelerde bu işlemler kesintide henüz yapılamaz.')}
+              {t('Ana kasa kurulu şubede ikinci kasa bu işlemleri ana kasa üzerinden yapar.')}
             </Typography>
           </Box>
         )}

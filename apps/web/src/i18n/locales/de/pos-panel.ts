@@ -154,7 +154,7 @@ const dict: Dictionary = {
   'Alıcı telefonu': 'Telefon des Empfängers',
   'Alıcıyı ayrıca kaydet': 'Empfänger separat speichern',
   'Alış fiyatı olmayan malzeme: {liste}': 'Zutaten ohne Einkaufspreis: {liste}',
-  'Ana kasa kurulu şubelerde bu işlemler kesintide henüz yapılamaz.': 'In Filialen mit Hauptkasse sind diese Vorgänge ohne Verbindung noch nicht möglich.',
+  'Ana kasa kurulu şubede ikinci kasa bu işlemleri ana kasa üzerinden yapar.': 'In Filialen mit Hauptkasse führen die anderen Kassen diese Vorgänge über die Hauptkasse aus.',
   'Android arayan numara': 'Android-Anruferkennung',
   'Android uygulamasına sunucu adresini ve tek kullanımlık kodu girin.': 'Serveradresse und Einmalcode in der Android-App eingeben.',
   'Ara çekim': 'Zwischenentnahme',

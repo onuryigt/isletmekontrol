@@ -49,7 +49,7 @@ import { type LinePick, MoveConfirmDialog, type MoveMode, type MoveTarget, Table
 import { CampaignChoiceDialog, PromoDialog } from './PromoDialogs';
 import { guestMode } from './guestMix';
 import { GuestCountDialog } from './GuestCountDialog';
-import { isMoneyType } from './offline/moneyAccess';
+import { isMoneyType } from './offline/moneyOps';
 import { qtyText, type TicketView, type ViewLine } from './ticketModel';
 import { forgetUndo, rememberUndo, type UndoEntry, undoFor } from './undoStore';
 
