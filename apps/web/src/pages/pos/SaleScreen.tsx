@@ -191,6 +191,18 @@ export function SaleScreen({
     // Bölümün boş listesi de bir karardır. Cihaz kısıtlarını yeniden uygulama.
     const closed = new Set(menus?.areas.find(a => a.areaId === areaId)?.categoryIds ?? menus?.terminal);
     if (!closed.size) return priced;
+    // Eski menü paketlerinde yalnız üst kategori ve doğrudan çocukları bulunabilir.
+    // Set'e eklenen alt dallar da işlenir, döngü varsa aynı kimlik tekrar eklenmez.
+    const children = new Map<string, string[]>();
+    for (const category of priced.categories) {
+      if (!category.parentId) continue;
+      const ids = children.get(category.parentId) ?? [];
+      ids.push(category.id);
+      children.set(category.parentId, ids);
+    }
+    for (const id of closed) {
+      for (const child of children.get(id) ?? []) closed.add(child);
+    }
     return { ...priced, items: priced.items.map(item => item.categoryId && closed.has(item.categoryId)
       ? { ...item, centerClosed: true } : item) };
   }, [baseMenu, unknownArea, unknownTypePrice, areaId, place.typeName]);
