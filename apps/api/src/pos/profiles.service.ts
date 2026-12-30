@@ -16,7 +16,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { PosEventsService } from './events.service';
 import { CreateProfileDto, PutSettingsDto, UpdateProfileDto } from './pos3.dto';
-import { type PayButton, type PosSettingsValues, canSell, DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, legacyLanguages, POS_LANGUAGES, isBusinessOnly, isRole, MOBILE_TIP_KEYS, TOP_UP_KEYS, mobileTipValues, normalizePartial, readLayer, readOffline, ROLE_LABEL, SETTING_KEYS, SettingsError, type TerminalRole } from './settings';
+import { type PayButton, type PosSettingsValues, canSell, DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, legacyLanguages, POS_LANGUAGES, isBusinessOnly, isRole, MOBILE_TIP_KEYS, TOP_UP_KEYS, mobileTipValues, normalizePartial, payButtonsAt, readLayer, readOffline, ROLE_LABEL, SETTING_KEYS, SettingsError, type TerminalRole } from './settings';
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
 import { labelText } from '../i18n/label-text';
@@ -48,6 +48,7 @@ export async function terminalSettings(tx: Tx, terminalId: string) {
   const profile = t.profile && !t.profile.archivedAt ? t.profile : null;
   const role: TerminalRole = profile && isRole(profile.role) ? profile.role : 'CASHIER';
   const { values, source } = effectiveSettings({ business: business?.settings, profile: profile?.settings, terminal: t.settings });
+  values.payButtons = payButtonsAt(values.payButtons, terminalId);
   if (!canSell(role)) {
     values.marketplaceWatch = false;
     source.marketplaceWatch = 'default';
@@ -131,9 +132,11 @@ export class PosProfilesService {
     return this.db.run(access, async (tx) => {
       this.assert(access, businessId);
       const b = await this.business(tx, businessId);
-      const [row, profiles] = await Promise.all([
+      const [row, profiles, terminals, memberRoles] = await Promise.all([
         tx.posSettings.findUnique({ where: { businessId } }),
         tx.posTerminalProfile.findMany({ where: { businessId }, orderBy: [{ archivedAt: { sort: 'asc', nulls: 'first' } }, { name: 'asc' }], include: { _count: { select: { terminals: { where: { revokedAt: null } } } } } }),
+        tx.posTerminal.findMany({ where: { branch: { businessId }, revokedAt: null }, orderBy: [{ branch: { name: 'asc' } }, { name: 'asc' }], select: { id: true, name: true, branch: { select: { name: true } } } }),
+        tx.role.findMany({ where: { accountId: access.accountId, isOwner: false }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),
       ]);
       const business = parseLayerSafe(row?.settings);
       return {
@@ -145,6 +148,11 @@ export class PosProfilesService {
         offline: readOffline(row?.offline),
         offlineDefaults: DEFAULT_OFFLINE,
         keys: SETTING_KEYS,
+        /** Ödeme düğmesine renk, boy, kasa ve rol verilebilir (docs/sozlesme/odeme-dugmesi.md); alan yoksa sunucu bilmiyor. */
+        payButtonFor: {
+          terminals: terminals.map((x) => ({ id: x.id, name: x.name, branchName: x.branch.name })),
+          roles: memberRoles,
+        },
         /** Seçilebilen kasa dilleri. */
         languages: POS_LANGUAGES,
         updatedByName: row?.updatedByName ?? null,

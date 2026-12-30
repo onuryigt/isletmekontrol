@@ -1,4 +1,6 @@
-// Sıra Almanca, Fransızca, Arapça, İspanyolca. Kapsam tamamlanana dek dil seçicisine eklenmez.
+import { dailyText } from './terminalDaily';
+
+// Sıra Almanca, Fransızca, Arapça, İspanyolca.
 export const additionalLocales = ['de', 'fr', 'ar', 'es'] as const;
 export type AdditionalLocale = typeof additionalLocales[number];
 const messages: Record<string, readonly [string, string, string, string]> = {
@@ -1222,5 +1224,5 @@ export function isAdditionalLocale(code: string): code is AdditionalLocale {
 }
 
 export function additionalText(locale: AdditionalLocale, english: string): string | undefined {
-  return Object.hasOwn(messages, english) ? messages[english][additionalLocales.indexOf(locale)] : undefined;
+  return Object.hasOwn(messages, english) ? messages[english][additionalLocales.indexOf(locale)] : dailyText(locale, english);
 }

@@ -162,7 +162,7 @@ function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onD
       )}
       <div ref={editor}>
         <SettingsEditor numberDraft={{ invalid: invalidNumber, setInvalid: setInvalidNumber }} tips={tips} layer={layer} inherited={data.defaults} parent="default" keys={data.keys} onChange={setLayer} disabled={save.isPending} />
-        {data.keys.includes('payButtons') && <PayButtonsEditor businessId={data.business.id} buttons={layer.payButtons ?? []}
+        {data.keys.includes('payButtons') && <PayButtonsEditor businessId={data.business.id} buttons={layer.payButtons ?? []} choices={data.payButtonFor}
           disabled={save.isPending} onChange={payButtons => setLayer(prev => ({ ...prev, payButtons }))} />}
         {data.keys.includes('tillLinks') && <TillLinksEditor links={layer.tillLinks ?? []} disabled={save.isPending} onChange={tillLinks => setLayer(prev => ({ ...prev, tillLinks }))} />}
       </div>

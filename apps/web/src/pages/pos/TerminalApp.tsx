@@ -39,7 +39,7 @@ import { guestMode, type TableInfo } from './guestMix';
 import { GuestDialog, TicketChooser } from './TableDialogs';
 import { FloorStockOut } from './FloorStockOut';
 import { printRequest } from './printRequest';
-import { LanguageScope, useLanguage } from './terminalLanguage';
+import { LanguageScope, openLanguages, useLanguage } from './terminalLanguage';
 import { GiftDesk } from './payment/GiftDesk';
 import { WasteDialog } from './WasteDialog';
 import type { Count } from './drawer/types';
@@ -580,7 +580,7 @@ export function TerminalApp({
 
   if (!sells) return <RoleScreen cfg={cfg} terminalName={home.terminal.name} onLock={onLock} />;
 
-  const scope = { id: home.terminal.id, languages: settings.languages };
+  const scope = { id: home.terminal.id, languages: openLanguages(cfg) };
   if (window.location.pathname === '/satis/paket') {
     return <LanguageScope.Provider value={scope}><OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}>
       <Box sx={{ height: 'var(--rp-screen-height, 100dvh)', display: 'grid', gridTemplateRows: 'minmax(0,1fr) auto' }}>

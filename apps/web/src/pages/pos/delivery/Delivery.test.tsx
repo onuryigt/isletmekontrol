@@ -1076,3 +1076,52 @@ describe('Paket tesliminde yinelenen istekler', () => {
     expect(screen.getByText('Teslim edildi')).toBeDisabled();
   });
 });
+
+describe('Yoğun durumu', () => {
+  const calm = { ...board, acceptsBusy: true, busy: null };
+  const sent = (post: ReturnType<typeof setup>['post']) => post.mock.calls.filter(([path]) => path !== '/push');
+  const open = async (name: RegExp) => { fireEvent.click(await screen.findByRole('button', { name })); return within(screen.getByRole('dialog', { name: 'Yoğun durumu' })); };
+
+  it.each([[{ ...calm, canManage: false }], [board]])('yetki veya sunucu desteği yoksa düğme çıkmaz %#', async data => {
+    render(<DeliveryScreen {...props} api={setup(undefined, data).api} />);
+    await screen.findByText(/Acil · 11 dk/);
+    expect(screen.queryByRole('button', { name: /Yoğun/ })).toBeNull();
+  });
+
+  it('iki dokunuşla başlar: hazır gelen seçim bir saat ve 15 dakikadır', async () => {
+    const data = { ...calm } as Record<string, unknown>;
+    const { api, post } = setup(undefined, data);
+    post.mockImplementation(async (path: string) => { if (path === '/busy') data.busy = { until: new Date(Date.now() + 3600_000).toISOString(), extra: 15, stop: false }; return {}; });
+    render(<DeliveryScreen {...props} api={api} />);
+    const d = await open(/^Yoğun$/);
+    const start = d.getByRole('button', { name: 'Başlat' });
+    await act(async () => { fireEvent.click(start); fireEvent.click(start); });
+    expect(sent(post)).toEqual([['/busy', { minutes: 60, extra: 15, stop: false }]]);
+    expect(await screen.findByRole('button', { name: /Yoğun · \+15 dk · \d\d:\d\d/ })).toBeVisible();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('müşteri siparişi durdurulur; sürüyorsa bitirilir', async () => {
+    const data = { ...calm, busy: { until: new Date(Date.now() + 600_000).toISOString(), extra: 0, stop: true } } as Record<string, unknown>;
+    const { api, post } = setup(undefined, data);
+    post.mockImplementation(async (path: string) => { if (path === '/busy') data.busy = null; return {}; });
+    render(<DeliveryScreen {...props} api={api} />);
+    const d = await open(/Müşteri siparişi durdu · \d\d:\d\d/);
+    expect(d.getByRole('button', { name: 'Müşteri siparişini durdur' })).toHaveAttribute('aria-pressed', 'true');
+    await act(async () => { fireEvent.click(d.getByRole('button', { name: 'Bitir' })); });
+    expect(sent(post)).toEqual([['/busy', { minutes: 0 }]]);
+    expect(await screen.findByRole('button', { name: /^Yoğun$/ })).toBeVisible();
+  });
+
+  it('kaydedilemezse nedeni pencerede yazar', async () => {
+    const { api, post } = setup(undefined, calm);
+    post.mockRejectedValue(new Error('Bağlantı kesildi'));
+    render(<DeliveryScreen {...props} api={api} />);
+    const d = await open(/^Yoğun$/);
+    fireEvent.click(d.getByRole('button', { name: 'Müşteri siparişini durdur' }));
+    fireEvent.click(d.getByRole('button', { name: '30 dk' }));
+    fireEvent.click(d.getByRole('button', { name: 'Başlat' }));
+    expect(await d.findByRole('alert')).toBeVisible();
+    expect(sent(post)).toEqual([['/busy', { minutes: 30, extra: 0, stop: true }]]);
+  });
+});

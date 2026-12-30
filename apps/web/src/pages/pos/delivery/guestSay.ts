@@ -7,6 +7,9 @@ const LANGS = ['en', 'de', 'fr', 'es', 'ru', 'ar'] as const;
 type Row = readonly [en: string, de: string, fr: string, es: string, ru: string, ar: string];
 const SAY = {
   'Masanıza dokunun': ['Tap your table', 'Tippen Sie auf Ihren Tisch', 'Touchez votre table', 'Toque su mesa', 'Нажмите на свой стол', 'اضغط على طاولتك'],
+  'Döviz karşılığı': ['Show prices also in', 'Preise zusätzlich in', 'Afficher aussi les prix en', 'Mostrar precios también en', 'Показывать цены также в', 'عرض الأسعار أيضًا بعملة'],
+  'Gösterme': ["Don't show", 'Nicht anzeigen', 'Ne pas afficher', 'No mostrar', 'Не показывать', 'عدم العرض'],
+  'Döviz tutarları yaklaşıktır. Hesabınız {birim} olarak kesilir.': ['Converted prices are approximate. Your bill is in {birim}.', 'Umgerechnete Preise sind ungefähre Angaben. Ihre Rechnung wird in {birim} ausgestellt.', 'Les prix convertis sont approximatifs. Votre addition est établie en {birim}.', 'Los precios convertidos son aproximados. Su cuenta se emite en {birim}.', 'Пересчитанные цены приблизительны. Счёт выставляется в {birim}.', 'الأسعار المحوّلة تقريبية. تصدر فاتورتك بعملة {birim}.'],
   'Kasa': ['Checkout', 'Kasse', 'Caisse', 'Caja', 'Касса', 'الصندوق'],
   'Kapı': ['Door', 'Tür', 'Porte', 'Puerta', 'Дверь', 'الباب'],
   'Tuvalet': ['Toilet', 'Toilette', 'Toilettes', 'Aseo', 'Туалет', 'دورة المياه'],
@@ -50,6 +53,8 @@ const SAY = {
   'Önerilen': ['Suggested', 'Empfohlen', 'Suggéré', 'Sugerida', 'Рекомендуем', 'مقترح'],
   'Şu saatlerde: {saat}': ['Available: {saat}', 'Verfügbar: {saat}', 'Disponible : {saat}', 'Disponible: {saat}', 'Доступно: {saat}', 'متاح: {saat}'],
   'Bu ürün şu saatlerde sipariş edilebilir: {saat}.': ['You can order this at these times: {saat}.', 'Zu diesen Zeiten bestellbar: {saat}.', 'Vous pouvez commander cet article à ces horaires : {saat}.', 'Puede pedir este producto en este horario: {saat}.', 'Это можно заказать в такое время: {saat}.', 'يمكن طلب هذا الصنف في هذه الأوقات: {saat}.'],
+  'Mutfak şu an çok yoğun, yeni sipariş alınmıyor. Kısa süre sonra yeniden deneyin.': ["The kitchen is very busy and isn't taking new orders right now. Please try again shortly.", 'Die Küche ist gerade sehr ausgelastet und nimmt keine neuen Bestellungen an. Bitte versuchen Sie es in Kürze erneut.', 'La cuisine est très chargée et ne prend pas de nouvelles commandes pour le moment. Réessayez dans un instant.', 'La cocina está muy ocupada y ahora no acepta pedidos nuevos. Inténtelo de nuevo en breve.', 'Кухня сейчас сильно загружена и не принимает новые заказы. Повторите попытку чуть позже.', 'المطبخ مزدحم جدًا ولا يستقبل طلبات جديدة الآن. حاول مرة أخرى بعد قليل.'],
+  'Mutfak şu an yoğun. Siparişiniz her zamankinden yaklaşık {n} dakika geç hazır olabilir.': ['The kitchen is busy. Your order may take about {n} minutes longer than usual.', 'Die Küche ist gerade ausgelastet. Ihre Bestellung kann etwa {n} Minuten länger dauern als sonst.', "La cuisine est chargée. Votre commande peut prendre environ {n} minutes de plus que d'habitude.", 'La cocina está ocupada. Su pedido puede tardar unos {n} minutos más de lo habitual.', 'Кухня сейчас загружена. Заказ может готовиться примерно на {n} мин дольше обычного.', 'المطبخ مزدحم الآن. قد يستغرق طلبك حوالي {n} دقيقة أكثر من المعتاد.'],
   'Yaklaşık {n} dakikada hazır': ['Ready in about {n} minutes', 'In etwa {n} Minuten fertig', 'Prêt en {n} minutes environ', 'Listo en unos {n} minutos', 'Будет готово примерно через {n} мин', 'جاهز خلال {n} دقيقة تقريبًا'],
   'Bugün {n} adet satıldı': ['{n} sold today', 'Heute {n} verkauft', "{n} vendus aujourd'hui", '{n} vendidos hoy', 'Сегодня продано: {n}', 'بيع اليوم {n}'],
   'Alerjenler': ['Allergens', 'Allergene', 'Allergènes', 'Alérgenos', 'Аллергены', 'مسببات الحساسية'],

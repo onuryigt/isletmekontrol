@@ -3,6 +3,7 @@
  * (1/2, 1/3, 1/4, 1/n). Dokunmatik hedefler ≥ 56 px. Klavye girişi ödeme
  * ekranında dinlenir (rakamlar, Backspace, Delete).
  */
+import { useLanguage } from '../terminalLanguage';
 import BackspaceOutlinedIcon from '@mui/icons-material/BackspaceOutlined';
 import { Box, ButtonBase } from '@mui/material';
 import type { ReactNode } from 'react';
@@ -37,6 +38,7 @@ export function Keypad({
     off: !!splitDisabled || remaining < parts,
     title: splitDisabled ?? (remaining < parts ? minimumShareHint : undefined),
   });
+  const { t } = useLanguage();
   const key = (label: ReactNode, onClick: () => void, aria: string, opts: { tone?: 'soft' | 'accent'; off?: boolean; title?: string } = {}) => (
     <ButtonBase
       key={aria}
@@ -67,8 +69,9 @@ export function Keypad({
   );
   return (
     <Box
+      dir="ltr" // Rakamlar ve 1/n her dilde aynı yerde.
       role="group"
-      aria-label="Tuş takımı"
+      aria-label={t('Tuş takımı', 'Keypad')}
       tabIndex={-1}
       onClickCapture={(event) => {
         // Dokunuş sonrası Enter son rakamı tekrarlamasın. Tab ile seçilen tuş odağı korur.
@@ -77,17 +80,17 @@ export function Keypad({
       sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: { xs: 0.75, lg: 1.25 }, flex: '1 0 auto', maxHeight: 430 }}
     >
       {KEYS.slice(0, 3).map((k) => key(k, () => onKey(k), k))}
-      {key('1/2', () => onSplit(2), 'Yarıya böl (1/2)', splitOptions(2))}
+      {key('1/2', () => onSplit(2), t('Yarıya böl (1/2)', 'Split in half (1/2)'), splitOptions(2))}
       {KEYS.slice(3, 6).map((k) => key(k, () => onKey(k), k))}
-      {key('1/3', () => onSplit(3), 'Üçe böl (1/3)', splitOptions(3))}
+      {key('1/3', () => onSplit(3), t('Üçe böl (1/3)', 'Split in three (1/3)'), splitOptions(3))}
       {KEYS.slice(6, 9).map((k) => key(k, () => onKey(k), k))}
-      {key('1/4', () => onSplit(4), 'Dörde böl (1/4)', splitOptions(4))}
+      {key('1/4', () => onSplit(4), t('Dörde böl (1/4)', 'Split in four (1/4)'), splitOptions(4))}
       {key('00', () => onKey('00'), '00')}
       {key('0', () => onKey('0'), '0')}
-      {key(',', () => onKey(','), 'Virgül')}
-      {key('1/n', () => onSplit('n'), 'Kişi sayısına böl (1/n)', splitOptions(2))}
-      <Box sx={{ gridColumn: '1 / span 2', display: 'grid' }}>{key('Temizle', () => onKey('clear'), 'Temizle', { tone: 'soft' })}</Box>
-      <Box sx={{ gridColumn: '3 / span 2', display: 'grid' }}>{key(<BackspaceOutlinedIcon />, () => onKey('back'), 'Sil', { tone: 'soft' })}</Box>
+      {key(',', () => onKey(','), t('Virgül', 'Decimal point'))}
+      {key('1/n', () => onSplit('n'), t('Kişi sayısına böl (1/n)', 'Split by number of people (1/n)'), splitOptions(2))}
+      <Box sx={{ gridColumn: '1 / span 2', display: 'grid' }}>{key(t('Temizle', 'Clear'), () => onKey('clear'), t('Temizle', 'Clear'), { tone: 'soft' })}</Box>
+      <Box sx={{ gridColumn: '3 / span 2', display: 'grid' }}>{key(<BackspaceOutlinedIcon />, () => onKey('back'), t('Sil', 'Delete'), { tone: 'soft' })}</Box>
     </Box>
   );
 }

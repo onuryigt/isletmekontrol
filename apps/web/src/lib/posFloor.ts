@@ -39,7 +39,9 @@ export interface ColorRule {
   color: string;
 }
 
-export const POS_LANGUAGES = ['tr', 'en', 'nl', 'ru', 'uz', 'pl', 'ro', 'sr'] as const;
+/** Ayar yapılmamış işletmenin açık dilleri. Sonra eklenenler (`de`, `fr`, `ar`, `es`) panelden açılır. */
+const FIRST_LANGUAGES = ['tr', 'en', 'nl', 'ru', 'uz', 'pl', 'ro', 'sr'] as const;
+export const POS_LANGUAGES = [...FIRST_LANGUAGES, 'de', 'fr', 'ar', 'es'] as const;
 export type PosLanguage = typeof POS_LANGUAGES[number];
 
 export interface PosSettingsValues {
@@ -143,13 +145,23 @@ export type PayStep =
   | { type: 'PAY'; paymentMethodId: string; note?: string }
   | { type: 'PRINT' } | { type: 'DRAWER' }
   | { type: 'GO'; to: 'TABLES' | 'QUICK' | 'PIN' };
-export interface PayButton { name: string; steps: PayStep[] }
+export interface PayButton {
+  name: string;
+  steps: PayStep[];
+  color?: string;
+  wide?: boolean;
+  /** Yalnız bu kasalarda ve rollerde görünür; yoksa hepsinde. */
+  terminalIds?: string[];
+  roleIds?: string[];
+}
+/** Düğmenin gösterileceği yerler; sunucu yollamıyorsa seçenekler çizilmez. */
+export interface PayButtonFor { terminals: { id: string; name: string; branchName: string }[]; roles: { id: string; name: string }[] }
 export type SettingKey = keyof PosSettingsValues;
 export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
 
 /** Sunucuya ulaşılamadığında ya da eski sunucuda (POS-1 davranışı). */
 export const DEFAULT_SETTINGS: PosSettingsValues = {
-  languages: [...POS_LANGUAGES],
+  languages: [...FIRST_LANGUAGES],
   selfServiceTable: tx('Self Servis'),
   tableSales: true,
   looseRefund: false,
@@ -334,6 +346,8 @@ export interface TerminalSettings {
   profile: { id: string; name: string } | null;
   bridge: { id: string; name: string } | null;
   settings: PosSettingsValues;
+  /** Açık kasa dillerinin tam listesi; `settings.languages` eski ekranın bildikleridir. Eski sunucu göndermez. */
+  languages?: PosLanguage[];
   source: Record<SettingKey, SettingSource>;
   version: string;
   /** Giriş yapan personelin ek yetkileri (yalnız `/pos/terminal/settings`). */
@@ -367,6 +381,7 @@ export const TILL_OFFLINE_OPS: { ready: boolean } = { ready: true };
 export interface PosSettingsAdmin {
   business: { id: string; name: string };
   settings: Partial<PosSettingsValues>;
+  payButtonFor?: PayButtonFor;
   effective: PosSettingsValues;
   defaults: PosSettingsValues;
   keys: SettingKey[];

@@ -117,3 +117,19 @@ it('misafir ekranlarının kaynağında çevirisiz Türkçe metin kalmaz', () =>
   }
   expect(found).toEqual([]);
 });
+
+describe('mutfak yoğunken', () => {
+  const show = (busy: object, open: boolean, lang = 'tr') => render(<GuestMenu menu={{ ...rich, open, busy } as Menu} api={client()} initialLanguage={lang} />).container;
+  it('uzayan süre misafirin dilinde yazar, sipariş sürer', () => {
+    expect(show({ extra: 20, stop: false }, true, 'en')).toHaveTextContent('Your order may take about 20 minutes longer than usual.');
+    fireEvent.click(screen.getByRole('heading', { name: 'Set' }).closest('article')!.querySelector('button[aria-expanded]')!);
+    expect(screen.getByText('Add to cart')).toBeEnabled();
+  });
+  it('duran siparişte "kapalı" yazmaz, sepete eklenmez', () => {
+    const page = show({ extra: 0, stop: true }, false);
+    expect(page).toHaveTextContent('Mutfak şu an çok yoğun, yeni sipariş alınmıyor.');
+    expect(page).not.toHaveTextContent('Mutfak şu an kapalı.');
+    fireEvent.click(screen.getByRole('heading', { name: 'Menü' }).closest('article')!.querySelector('button[aria-expanded]')!);
+    expect(screen.queryByText('Sepete ekle')).toBeNull();
+  });
+});

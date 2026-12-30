@@ -116,7 +116,7 @@ it('A·S-15/04 · İngilizce kabukta terminal ayarları, kısayollar ve cihaz du
   </LanguageScope.Provider></ThemeProvider>);
   fireEvent.click(screen.getByLabelText('More actions'));
   expect(await screen.findByText('Terminal settings')).toBeVisible();
-  expect(screen.getByLabelText('Connection status')).toHaveTextContent('Bridge: disconnected');
+  expect(screen.getByLabelText('Connection status')).toHaveTextContent('Print bridge: disconnected');
   fireEvent.click(screen.getByText('Keyboard shortcuts'));
   expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })).toHaveTextContent('Lock screen');
 });

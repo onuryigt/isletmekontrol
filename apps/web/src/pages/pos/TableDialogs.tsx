@@ -28,7 +28,7 @@ export function GuestDialog({
   initial,
   busy,
   error,
-  submitLabel = 'Masayı aç',
+  submitLabel,
   onClose,
   onSubmit,
   hideSoftKeyboard,
@@ -125,7 +125,7 @@ export function GuestDialog({
           {askGuests && !split && (
             <Box>
               <Typography fontWeight={600} sx={{ mb: 1 }} id={`${titleId}-g`}>
-                Kişi sayısı{guestsRequired ? '' : ' (isteğe bağlı)'}
+                {t('Kişi sayısı', 'Guests')}{guestsRequired ? '' : ` (${t('isteğe bağlı', 'optional')})`}
               </Typography>
               <Box role="radiogroup" aria-labelledby={`${titleId}-g`} sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 1, mb: 1.5 }}>
                 {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
@@ -142,9 +142,9 @@ export function GuestDialog({
               </Box>
               <Stack direction="row" spacing={1.5} alignItems="center">
                 <Typography variant="body2" color="text.secondary">
-                  Daha kalabalık:
+                  {t('Daha kalabalık', 'Larger party')}:
                 </Typography>
-                <QtyStepper label="Kişi sayısı" value={guests ?? 0} min={0} max={999} onChange={(n) => setGuests(n || null)} size={44} />
+                <QtyStepper label={t('Kişi sayısı', 'Guests')} value={guests ?? 0} min={0} max={999} onChange={(n) => setGuests(n || null)} size={44} />
               </Stack>
             </Box>
           )}
@@ -160,10 +160,10 @@ export function GuestDialog({
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
         <Button onClick={onClose} disabled={busy}>
-          Vazgeç
+          {t('Vazgeç', 'Cancel')}
         </Button>
         <Button variant="contained" size="large" onClick={submit} disabled={missing || busy}>
-          {missingGuests ? 'Kişi sayısını seçin' : submitLabel}
+          {missingGuests ? t('Kişi sayısını seçin', 'Select guest count') : submitLabel ?? t('Masayı aç', 'Open table')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -199,7 +199,7 @@ export function TicketChooser({
   return (
     <Dialog open={open} onClose={onClose} aria-labelledby={titleId} fullWidth maxWidth="xs">
       <DialogTitle id={titleId} fontWeight={700}>
-        {tableName}: adisyon seçin
+        {tableName}: {tr('adisyon seçin', 'select a ticket')}
       </DialogTitle>
       <DialogContent sx={{ px: 1.5 }}>
         <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1 }}>
@@ -213,7 +213,7 @@ export function TicketChooser({
                   onClick={() => onPick(t)}
                   autoFocus={i === 0}
                   sx={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr auto', textAlign: 'left', gap: 0.25, p: 1.5, borderRadius: '10px', border: `1px solid ${ds.line2}`, ...ring }}
-                  aria-label={`Adisyon ${ticketLabel(t)}${t.customerName ? `, ${t.customerName}` : ''}, ${amount}${conflict ? ', ' + conflict : ''}${other ? `, ${t.lock!.name} düzenliyor` : ''}`}
+                  aria-label={`${tr('Adisyon', 'Ticket')} ${ticketLabel(t)}${t.customerName ? `, ${t.customerName}` : ''}, ${amount}${conflict ? ', ' + conflict : ''}${other ? `, ${tr('{name} düzenliyor', 'being edited by {name}', { name: t.lock!.name ?? '' })}` : ''}`}
                 >
                   <Typography fontWeight={700}>
                     {ticketLabel(t)}{conflict && ' · ' + conflict}
@@ -223,7 +223,7 @@ export function TicketChooser({
                     {amount}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
-                    {t.guestCount ? `${t.guestCount} kişi · ` : ''}
+                    {t.guestCount ? `${t.guestCount} ${tr('kişi', 'guests')} · ` : ''}
                     {durationText(minutesSince(t.openedAt, now))}
                     {t.waiterName ? ` · ${t.waiterName}` : ''}
                   </Typography>
@@ -240,10 +240,10 @@ export function TicketChooser({
         </Box>
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{tr('Vazgeç', 'Cancel')}</Button>
         {canAdd && (
           <Button variant="contained" startIcon={<AddIcon />} onClick={onNew}>
-            Yeni adisyon
+            {tr('Yeni adisyon', 'New ticket')}
           </Button>
         )}
       </DialogActions>
@@ -270,12 +270,13 @@ export function WaiterDialog({
   onPick(membershipId: string): void;
 }) {
   const ds = useDs();
+  const { t } = useLanguage();
   const ring = useFocusRing();
   const titleId = useId();
   return (
     <Dialog open={open} onClose={busy ? undefined : onClose} aria-labelledby={titleId} fullWidth maxWidth="xs">
       <DialogTitle id={titleId} fontWeight={700}>
-        Garson
+        {t('Garson', 'Waiter')}
       </DialogTitle>
       <DialogContent sx={{ px: 1.5 }}>
         <Box role="radiogroup" aria-labelledby={titleId} sx={{ display: 'grid', gap: 1 }}>
@@ -301,7 +302,7 @@ export function WaiterDialog({
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
         <Button onClick={onClose} disabled={busy}>
-          Kapat
+          {t('Kapat', 'Close')}
         </Button>
       </DialogActions>
     </Dialog>

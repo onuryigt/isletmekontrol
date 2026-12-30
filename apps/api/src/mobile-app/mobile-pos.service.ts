@@ -15,6 +15,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { currentRequestMeta } from '../db/request-context';
 import { actorName } from '../finance/finance-common';
 import { OrdersService } from '../pos/delivery/orders.service';
+import { checkNotStopped } from '../pos/delivery/busy';
 import { settings as deliverySettings } from '../pos/delivery/settings';
 import { GROUPS } from '../pos/delivery/workflow';
 import type { CartLineDto } from '../pos/delivery/delivery.dto';
@@ -129,8 +130,9 @@ export class MobilePosService {
     const { branch, cfg } = await this.pickupScope(tx, member, branchId);
     if (!dto.ticketToken || !validTicketToken(`pickup:${member.id}:${branchId}`, dto.ticketToken)) throw new ForbiddenException('Oturum değişti. Menüyü yenileyin.');
     // Menüde "kapalı" görünen mutfak ve saati dışındaki ürün ödeme alınmadan reddedilir.
-    const { open, timezone } = await this.qr.context(tx, { accountId: member.accountId, branchId, tableId: null });
+    const { open, timezone, busy } = await this.qr.context(tx, { accountId: member.accountId, branchId, tableId: null });
     if (!open) throw new ForbiddenException('Mutfak siparişe kapalı.');
+    checkNotStopped(busy);
     const lines = cartOf(dto as never) as CartLineDto[];
     await checkOrderRules(tx, { businessId: member.businessId, timezone }, cfg.qr, lines, null, 'APP');
     const ctx = ctxOf(member.accountId, branch, APP_ACTOR, appAccess(member.accountId, []));

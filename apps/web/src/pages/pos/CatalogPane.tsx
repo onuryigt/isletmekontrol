@@ -204,10 +204,11 @@ export function SubcategoryChips({
   hasChildren?(id: string): boolean;
 }) {
   const ds = useDs();
+  const { t } = useLanguage();
   const ring = useFocusRing();
   const chips = [{ id: null as string | null, name: parent.name, color: colors.get(parent.id) ?? ds.ink3 }, ...subcategories.map((c) => ({ id: c.id as string | null, name: c.name, color: colors.get(c.id) ?? ds.ink3 }))];
   return (
-    <Box component="nav" aria-label={`${parent.name} alt kategorileri`} sx={{ display: 'flex', gap: 0.75, overflowX: 'auto', pb: 1 }}>
+    <Box component="nav" aria-label={t('{name} alt kategorileri', 'Subcategories of {name}', { name: parent.name })} sx={{ display: 'flex', gap: 0.75, overflowX: 'auto', pb: 1 }}>
       {chips.map((c) => {
         const active = c.id === value;
         const deeper = !!c.id && !!hasChildren?.(c.id);
@@ -216,7 +217,7 @@ export function SubcategoryChips({
             key={c.id ?? 'parent'}
             onClick={() => onChange(c.id)}
             aria-pressed={deeper ? undefined : active}
-            aria-label={deeper ? `${c.name}, alt kategorileri aç` : undefined}
+            aria-label={deeper ? `${c.name}, ${t('alt kategorileri aç', 'open subcategories')}` : undefined}
             sx={{
               flex: 'none',
               gap: 1,
@@ -368,7 +369,7 @@ export function CategoryRail({
     ...categories,
   ];
   return (
-    <Box component="nav" aria-label="Kategoriler" sx={{ bgcolor: nav.bg, color: nav.ink2, borderInlineEnd: vertical ? '1px solid ' + nav.line : undefined, minHeight: 0, display: 'flex', alignItems: vertical ? 'stretch' : 'center' }}>
+    <Box component="nav" aria-label={t('Kategoriler', 'Categories')} sx={{ bgcolor: nav.bg, color: nav.ink2, borderInlineEnd: vertical ? '1px solid ' + nav.line : undefined, minHeight: 0, display: 'flex', alignItems: vertical ? 'stretch' : 'center' }}>
       <Box ref={rail} onScroll={measure} sx={{
         minWidth: 0, flex: 1, display: 'flex', flexDirection: vertical ? 'column' : 'row',
         gap: vertical ? 1 : 0.5, p: vertical ? { xs: 0.75, lg: 1.375 } : 0.75,
@@ -477,7 +478,7 @@ const ProductGrid = memo(function ProductGrid({
 
   if (loading) {
     return (
-      <Box role="status" aria-label="Ürünler yükleniyor" sx={gridSx}>
+      <Box role="status" aria-label={t('Ürünler yükleniyor', 'Loading products')} sx={gridSx}>
         {Array.from({ length: 12 }, (_, i) => (
           <Skeleton key={i} variant="rounded" height={104} sx={{ borderRadius: '12px' }} />
         ))}
@@ -501,10 +502,10 @@ const ProductGrid = memo(function ProductGrid({
         ) : (
           <Box>
             <Typography variant="h6" component="p" fontWeight={700}>
-              Satışta ürün yok
+              {t('Satışta ürün yok', 'No products on sale')}
             </Typography>
             <Typography color="text.secondary">
-              Panelden ürün ekleyin: <b>Panel › Satış ekranı › Katalog</b>. Eklenen ürünler bir dakika içinde burada görünür.
+              {t('Panelden ürün ekleyin: Panel › Satış ekranı › Katalog. Eklenen ürünler bir dakika içinde burada görünür.', 'Add products in the back office catalog. They appear here within a minute.')}
             </Typography>
           </Box>
         )}
@@ -514,12 +515,12 @@ const ProductGrid = memo(function ProductGrid({
   if (!items.length) {
     return (
       <Typography color="text.secondary" sx={{ py: 6, textAlign: 'center' }}>
-        {query ? `"${query}" ile eşleşen ürün yok.` : emptyText}
+        {query ? t('"{query}" ile eşleşen ürün yok.', 'No products match “{query}”.', { query }) : emptyText}
       </Typography>
     );
   }
   return (
-    <Box component="ul" aria-label="Ürünler" sx={{ ...gridSx, listStyle: 'none', m: 0, p: 0 }}>
+    <Box component="ul" aria-label={t('Ürünler', 'Products')} sx={{ ...gridSx, listStyle: 'none', m: 0, p: 0 }}>
       {items.map((item) => {
         const color = item.categoryId ? (colors.get(item.categoryId) ?? fallback) : fallback;
         const count = inTicket.get(item.id) ?? 0;
@@ -529,14 +530,14 @@ const ProductGrid = memo(function ProductGrid({
         const kg = item.saleUnit === 'KG';
         // M26: konaklama gecelik fiyatla satılır (miktar tam gece).
         const night = item.saleUnit === 'LODGING';
-        const kindText = isSet ? ', menü' : hasOptions ? ', seçenekli' : kg ? ', kilogramla, miktar sorulur' : night ? ', gecelik' : '';
+        const kindText = isSet ? ', ' + t('menü', 'set menu') : hasOptions ? ', ' + t('seçenekli', 'with options') : kg ? ', ' + t('kilogramla, miktar sorulur', 'by weight, quantity is asked') : night ? ', ' + t('gecelik', 'per night') : '';
         const closed = item.centerClosed || outsideHours(item.saleWindow, clock);
         const closedLabel = item.centerClosed ? t('Bu bölümde satılmıyor', 'Not sold in this section') : closed ? t('Satış saati dışında', 'Outside sale hours') + saleHoursSuffix(item.saleWindow) : '';
         const soldOut = !!item.soldOut || closed;
         const remaining = item.remaining;
         const lowStock = remaining !== undefined && remaining <= 3;
-        const daily = item.dailyRemaining == null ? '' : item.dailyRemaining === 0 ? 'Günlük sınır doldu'
-          : `Bugün ${item.dailyRemaining.toLocaleString('tr-TR')} ${kg ? 'kg' : 'adet'} kaldı`;
+        const daily = item.dailyRemaining == null ? '' : item.dailyRemaining === 0 ? t('Günlük sınır doldu', 'Daily limit reached')
+          : t('Bugün {n} kaldı', '{n} left today', { n: `${item.dailyRemaining.toLocaleString('tr-TR')} ${kg ? 'kg' : t('adet', 'pcs')}` });
         const demoPosition = showImages && !item.imageUrl ? demoImagePosition(item.name) : undefined;
         const minus = !soldOut && !readOnly && count > 0 && count < 100 ? subtract?.get(item.id) : undefined;
         const photo = !!(showImages && item.imageUrl) || !!demoPosition;
@@ -588,7 +589,7 @@ const ProductGrid = memo(function ProductGrid({
                   : undefined
               }
               disabled={readOnly || soldOut}
-              aria-label={`${item.name}, ${fmtMoney(item.price, currency)}${kg ? ' / kg' : ''}${kindText}${food ? ', ' + food : ''}${daily ? ', ' + daily : ''}${closed ? ', ' + closedLabel : soldOut ? ', tükendi' : item.remaining ? `, ${item.remaining.toLocaleString('tr-TR')} ${kg ? 'kg' : 'adet'} kaldı` : ''}${count ? `, adisyonda ${qtyText(count)}${night ? ' gece' : ''}` : ''}`}
+              aria-label={`${item.name}, ${fmtMoney(item.price, currency)}${kg ? ' / kg' : ''}${kindText}${food ? ', ' + food : ''}${daily ? ', ' + daily : ''}${closed ? ', ' + closedLabel : soldOut ? ', ' + t('tükendi', 'sold out') : item.remaining ? ', ' + t('{n} kaldı', '{n} left', { n: `${item.remaining.toLocaleString('tr-TR')} ${kg ? 'kg' : t('adet', 'pcs')}` }) : ''}${count ? `, ${t('adisyonda', 'on ticket')} ${qtyText(count)}${night ? ' ' + t('gece', 'nights') : ''}` : ''}`}
               aria-haspopup={!readOnly && !soldOut && (isSet || hasOptions || kg) ? 'dialog' : undefined}
               sx={{
                 flex: 1, width: '100%', flexDirection: 'column', alignItems: 'stretch', textAlign: 'left', justifyContent: 'flex-start',
@@ -632,7 +633,7 @@ const ProductGrid = memo(function ProductGrid({
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap', px: 1.375, pt: 0.5 }}>
                 {(soldOut || remaining !== undefined) && (
                   <Typography aria-hidden variant="caption" fontWeight={700} sx={{ color: soldOut ? ds.crit : lowStock ? ds.warn : ds.ink2 }}>
-                    {closed ? closedLabel : soldOut ? 'Tükendi' : `${remaining?.toLocaleString('tr-TR')}${kg ? ' kg' : ''} kaldı`}
+                    {closed ? closedLabel : soldOut ? t('Tükendi', 'Sold out') : t('{n} kaldı', '{n} left', { n: `${remaining?.toLocaleString('tr-TR')}${kg ? ' kg' : ''}` })}
                   </Typography>
                 )}
                 {(isSet || hasOptions) && (
@@ -641,7 +642,7 @@ const ProductGrid = memo(function ProductGrid({
                     sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.4, px: 0.75, height: 22, borderRadius: '6px', fontSize: 11.5, fontWeight: 700, flex: 'none', bgcolor: isSet ? ds.accentSoft : ds.surface2, color: isSet ? ds.accent : ds.ink2 }}
                   >
                     {isSet ? <RestaurantMenuIcon sx={{ fontSize: 14 }} /> : <TuneIcon sx={{ fontSize: 14 }} />}
-                    {isSet ? 'Menü' : 'Seçenekli'}
+                    {isSet ? t('Menü', 'Set menu') : t('Seçenekli', 'Options')}
                   </Box>
                 )}
                 </Box>
@@ -678,7 +679,7 @@ const ProductGrid = memo(function ProductGrid({
             )}
             {detail && (
               <IconButton
-                aria-label={`${item.name}: ayrıntıyla ekle (not, adet)`}
+                aria-label={`${item.name}: ${t('ayrıntıyla ekle (not, adet)', 'add with details (note, quantity)')}`}
                 aria-haspopup="dialog"
                 onClick={() => onDetail!(item)}
                 sx={{ position: 'absolute', right: 2, top: 2, width: 44, height: 44, color: photo ? 'common.white' : ds.ink3, bgcolor: photo ? 'rgba(0,0,0,.42)' : 'transparent', '&:hover': { color: ds.accent, bgcolor: ds.surface } }}
@@ -712,9 +713,9 @@ export function CatalogSearch({
   onClearMultiplier, onOpenMultiplier, readOnly,
 }: CatalogSearchProps) {
   const ds = useDs();
-  // D1-12: ekran klavyesi (ayar açıksa); barkod okutma ve F2 klavyeyi açmaz.
-  const osk = useOskField({ value: query, onChange: onQuery, onEnter: onSearchEnter, label: 'Ürün ara' });
   const { t } = useLanguage();
+  // D1-12: ekran klavyesi (ayar açıksa); barkod okutma ve F2 klavyeyi açmaz.
+  const osk = useOskField({ value: query, onChange: onQuery, onEnter: onSearchEnter, label: t('Ürün ara', 'Search products') });
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (!(e.target instanceof HTMLInputElement)) return;
     if (e.key === 'Enter') {
@@ -740,7 +741,7 @@ export function CatalogSearch({
           placeholder={t('Ürün ara', 'Search products')}
           autoComplete="off"
           slotProps={{
-            htmlInput: { 'aria-label': 'Ürün ara', 'aria-keyshortcuts': 'F2', enterKeyHint: 'search', ...osk },
+            htmlInput: { 'aria-label': t('Ürün ara', 'Search products'), 'aria-keyshortcuts': 'F2', enterKeyHint: 'search', ...osk },
             input: {
               startAdornment: (
                 <InputAdornment position="start">
@@ -765,7 +766,7 @@ export function CatalogSearch({
       {(showMult || (!readOnly && onOpenMultiplier)) && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
           {onOpenMultiplier && (
-            <Button variant="text" color="inherit" onClick={onOpenMultiplier} aria-label="× Toplu adet" title={t('Toplu adet', 'Quantity multiplier')} aria-keyshortcuts="*" sx={{ minWidth: 44, fontSize: 22, minHeight: 44, whiteSpace: 'nowrap', fontWeight: 600 }}>
+            <Button variant="text" color="inherit" onClick={onOpenMultiplier} aria-label={'× ' + t('Toplu adet', 'Quantity multiplier')} title={t('Toplu adet', 'Quantity multiplier')} aria-keyshortcuts="*" sx={{ minWidth: 44, fontSize: 22, minHeight: 44, whiteSpace: 'nowrap', fontWeight: 600 }}>
               ×
             </Button>
           )}
@@ -773,12 +774,12 @@ export function CatalogSearch({
             {showMult && (
               <Box
                 role="status"
-                aria-label={multiplier != null ? `Çarpan ${multiplierText(multiplier)}: sonraki ürün bu miktarla eklenir` : `Yazılan adet ${multiplierDraft}; onaylamak için × ya da * tuşu`}
+                aria-label={multiplier != null ? t('Çarpan {n}: sonraki ürün bu miktarla eklenir', 'Multiplier {n}: the next product is added in this quantity', { n: multiplierText(multiplier) }) : t('Yazılan adet {n}; onaylamak için × ya da * tuşu', 'Typed quantity {n}; confirm with × or *', { n: multiplierDraft ?? '' })}
                 sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, pl: 1.5, pr: 0.5, minHeight: 44, borderRadius: '22px', bgcolor: multiplier != null ? ds.accentSoft : ds.surface2, color: multiplier != null ? ds.accent : ds.ink2, fontWeight: 700 }}
               >
-                <span>{multiplier != null ? `${multiplierText(multiplier)} sonraki ürün` : `${multiplierDraft}… (× ya da *)`}</span>
-                <Button size="small" onClick={onClearMultiplier} startIcon={<CloseIcon />} aria-label="Çarpanı temizle" aria-keyshortcuts="Escape" sx={{ minHeight: 44, color: 'inherit' }}>
-                  Temizle
+                <span>{multiplier != null ? `${multiplierText(multiplier)} ${t('sonraki ürün', 'next product')}` : `${multiplierDraft}… (× / *)`}</span>
+                <Button size="small" onClick={onClearMultiplier} startIcon={<CloseIcon />} aria-label={t('Çarpanı temizle', 'Clear multiplier')} aria-keyshortcuts="Escape" sx={{ minHeight: 44, color: 'inherit' }}>
+                  {t('Temizle', 'Clear')}
                 </Button>
               </Box>
             )}
@@ -889,7 +890,7 @@ export function CatalogPane({
     />
   );
   return (
-    <Box component="section" aria-label="Ürün seçimi" sx={{ minWidth: 0, minHeight: 0, pt: { xs: 1, lg: 2 }, display: 'flex', flexDirection: 'column' }}>
+    <Box component="section" aria-label={t('Ürün seçimi', 'Product selection')} sx={{ minWidth: 0, minHeight: 0, pt: { xs: 1, lg: 2 }, display: 'flex', flexDirection: 'column' }}>
       {searchProps.searchRef && <Box sx={{ px: 1.5, pb: 1 }}><CatalogSearch {...searchProps} readOnly={readOnly} query={query} /></Box>}
       {tabs}
       {parent && onSub && (trail.length > 0 || subs.length > 0) && (
