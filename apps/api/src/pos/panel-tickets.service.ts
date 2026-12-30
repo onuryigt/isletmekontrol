@@ -15,6 +15,8 @@
  *    sonra 14 gün içinde (409 POS_EDIT_WINDOW);
  *  - kapanmış adisyonda kalem kaldırma: REOPEN → VOID_LINE → CLOSE zinciri,
  *    olaylar "panel düzeltmesi" olarak işaretlenir.
+ *  - kapanmış adisyonu iptal: REOPEN → PAYMENT_VOID… → CANCEL_TICKET tek
+ *    veritabanı işleminde (docs/sozlesme/kapali-adisyon-iptali.md);
  *  - satılmış kalemin ürününü değiştirme (Kardo `receipt_items[change_product]`):
  *    adet korunur, yeni ürün şube ve kanal fiyatıyla (ya da "fiyatı koru"
  *    seçilirse eski tutarla) yazılır; önizleme eski/yeni tutarı, adisyon
@@ -24,6 +26,7 @@
  *    işlem kaydı (`pos.line_product_changed`).
  */
 import { paymentMethodAvailable } from '../mobile-app/mobile-pay';
+import { mobilePaymentOf } from '../mobile-app/mobile-refund';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -38,7 +41,7 @@ import { applyChannel } from './delivery/channels';
 import { EVENT_LABEL } from './event-labels';
 import { amountOf, fits } from './line-amount';
 import { loadMenuDefs } from './option-defs';
-import { OPEN_RETURN, refundParts } from './payments';
+import { OPEN_RETURN, refundInProgress, refundParts, returnablePayments, TERMINAL_SOURCES } from './payments';
 import type { ApprovalPinDto, TicketCommandDto } from './pos.dto';
 import { PANEL_TERMINAL_NAME, panelCtx } from './panel-ctx';
 import type { StaffCtx } from './pos-auth.service';
@@ -56,6 +59,8 @@ import { applyCenterTaxes } from './revenue-centers/center-taxes';
 
 /** Kapanmış adisyonda panelden düzeltme süresi (Kardo: 14 gün). */
 export const PANEL_EDIT_WINDOW_DAYS = 14;
+/** Kapanmış adisyonu tek adımda iptal, üç işlemin yetkisini birlikte ister. */
+const CANCEL_PERMISSIONS = ['POS_TICKET_CANCEL', 'POS_REOPEN', 'POS_PAYMENT_VOID'];
 const DAY_MS = 86_400_000;
 
 const conflict = (code: string, message: string, extra: object = {}) => new ConflictException({ statusCode: 409, code, message, ...extra });
@@ -230,6 +235,25 @@ export class PosPanelTicketsService {
     return this.tickets.get(ctx, id);
   }
 
+  /** Kapanmış adisyonun panelden neden tek adımda iptal edilemediği; edilebiliyorsa null. Hiçbir şey yazmaz. */
+  private async cancelBlocker(tx: Tx, id: string): Promise<string | null> {
+    const t = await tx.posTicket.findUniqueOrThrow({ where: { id }, select: { channel: true, refundedTotal: true, payments: { where: { status: { in: ['SUCCESS', 'PENDING', 'PENDING_DEVICE_VOID'] } } }, refunds: true } });
+    if (t.channel && t.channel !== 'QR_ORDER') return tmsg('Bu adisyonu paket panosundan yönetin.');
+    if (t.refundedTotal > 0 || t.refunds.some(refundInProgress)) return tmsg('Bu adisyonda iade var. Kalan tutarı da iade edin.');
+    if (t.payments.some((p) => p.status !== 'SUCCESS')) return tmsg('Sonucu beklenen ödeme var. Önce ödemeyi sonuçlandırın.');
+    if (t.payments.some((p) => TERMINAL_SOURCES.includes(p.source))) return tmsg('Ödeme cihazından alınan ödeme var. Adisyonu satış ekranından iade edin.');
+    for (const p of t.payments) if (await mobilePaymentOf(tx, p)) return tmsg('Uygulamadan alınan ödeme var. Adisyonu satış ekranından iade edin.');
+    if ((await returnablePayments(tx, id, 'PAID')).length) return tmsg('Bu ödemenin kasası sayıldı. Adisyonu satış ekranından iade edin.');
+    const [docs, device, transfers] = [
+      await tx.posFiscalDocument.count({ where: { ticketId: id, status: { in: ['OK', 'UNMATCHED'] }, kind: { in: ['ARCHIVE', 'INVOICE', 'ADDITION', 'RECEIPT', 'REFUND'] } } }),
+      await tx.posFiscalTicket.count({ where: { ticketId: id, state: { in: ['BUSY', 'UNMATCHED'] } } }),
+      await tx.posAccountingTransfer.count({ where: { ticketId: id, status: 'OK' } }),
+    ];
+    if (docs || device) return tmsg('Bu adisyonun mali belgesi kesilmiş. Adisyonu satış ekranından iade edin.');
+    if (transfers) return tmsg('Bu adisyon muhasebeye aktarılmış. Adisyonu satış ekranından iade edin.');
+    return null;
+  }
+
   // ---- okuma ----
 
   /** Satış kaydından POS adisyonu: adisyon, olay günlüğü (zaman çizelgesi), iadeler, düzenleme durumu. */
@@ -290,6 +314,9 @@ export class PosPanelTicketsService {
     });
     const removedLines = topLines.filter((l) => l.removeKind === 'VOID' && l.removedAt);
     const has = (p: string) => access.coversBranch(p, { id: head.branchId, businessId: head.businessId });
+    const mayCancel = CANCEL_PERMISSIONS.every(has);
+    const inWindow = !!editUntil && editUntil.getTime() > now;
+    const cancelReason = mayCancel && inWindow && !locked ? await this.cancelBlocker(tx, id) : null;
     const showCost = seesCost(access, [{ id: head.branchId, businessId: head.businessId }]);
     // Kalem geri almada toplamları yeniden hesaplatan iç komut zaman çizelgesinde gösterilmez.
     const hidden = new Set(events.filter((e) => e.type === 'RESTORE_LINE' || e.type === 'CHANGE_PRODUCT').map((e) => (e.payload as Record<string, unknown> | null)?.recalcOpId).filter((x): x is string => typeof x === 'string'));
@@ -357,6 +384,10 @@ export class PosPanelTicketsService {
           /** Satılmış kalemin ürününü değiştir: iptal + fiyat değiştirme yetkisi birlikte. */
           changeProduct: has('POS_VOID') && has('POS_PRICE_OVERRIDE'),
         },
+        /** Kapanmış adisyonu tek adımda iptal; yetkisi ya da süresi yoksa null, engeli varsa `reason` söyler. */
+        cancel: mayCancel && inWindow && !locked
+          ? { allowed: !cancelReason, reason: cancelReason, reasons: (await reasonOptions(tx, head.businessId, 'CANCEL')).map((r) => ({ name: r.name, needsNote: r.needsNote })) }
+          : null,
         /** POS-6: fiş yazdırma. */
         printable: false,
         /** Ödeme ekleme `clientRequestId` alır; yanıtı kaybolan istek aynı kimlikle yinelenebilir. */
@@ -464,6 +495,51 @@ export class PosPanelTicketsService {
     } finally {
       await this.release(ctx, id);
     }
+  }
+
+  /**
+   * Kapanmış adisyonu iptal et: yeniden açılır, ödemeleri silinir, adisyon iptal olur. Hepsi tek
+   * veritabanı işlemindedir; yetki, sebep ve onay kuralları adım adım yapıldığındaki gibidir.
+   */
+  async cancel(access: Access, id: string, body: ReasonBody & { expectedVersion: number; approval?: ApprovalPinDto }) {
+    const { t, ctx } = await this.prepare(access, id, 'POS_TICKET_CANCEL', { money: true });
+    for (const p of CANCEL_PERMISSIONS) this.assertScope(access, p, t);
+    if (t.status === 'OPEN') throw conflict('POS_TICKET_OPEN', tmsg('Adisyon zaten açık.'));
+    if (t.status !== 'PAID') throw conflict('TICKET_CLOSED', tmsg('Bu adisyon iptal edilmiş ya da birleştirilmiş; düzeltilemez.'));
+    if (!t.closedAt || t.closedAt.getTime() + PANEL_EDIT_WINDOW_DAYS * DAY_MS < this.now().getTime()) {
+      throw conflict('POS_EDIT_WINDOW', tmsg('Kapanmış adisyon kapanıştan sonra {PANEL_EDIT_WINDOW_DAYS} gün içinde düzeltilebilir.', { PANEL_EDIT_WINDOW_DAYS }));
+    }
+    const steps = await this.db.run({ accountId: access.accountId }, async (tx) => {
+      const blocked = await this.cancelBlocker(tx, id);
+      if (blocked) throw conflict('POS_CANCEL_BLOCKED', blocked);
+      const inner = async (kind: 'REOPEN' | 'PAYMENT_VOID') => {
+        const options = await reasonOptions(tx, ctx.businessId, kind);
+        return { reason: (options.find((o) => o.name === 'Diğer') ?? options[0])?.name ?? 'Diğer', reasonNote: `Kapalı adisyon iptali: ${body.reason}`.slice(0, 200) };
+      };
+      const voidReason = await inner('PAYMENT_VOID');
+      const payments = await tx.posTicketPayment.findMany({ where: { ticketId: id, status: 'SUCCESS' }, orderBy: { createdAt: 'asc' }, select: { id: true } });
+      return [
+        { type: 'REOPEN', ...(await inner('REOPEN')) },
+        ...payments.map((p) => ({ type: 'PAYMENT_VOID', paymentId: p.id, ...voidReason })),
+        { type: 'CANCEL_TICKET', reason: body.reason, reasonNote: body.reasonNote ?? null },
+      ] as Omit<TicketCommandDto, 'clientOpId' | 'version'>[];
+    });
+    const chain = steps.map((s) => s.type);
+    await this.tickets.commandChain({ ...ctx, cancelling: true }, id, body.expectedVersion, steps, body.approval, async (tx, ticket, ops) => {
+      // Okuma ile yazma arasında kesilen belge de iptali durdurur.
+      const docs = await tx.posFiscalDocument.count({ where: { ticketId: id, status: { in: ['OK', 'UNMATCHED'] }, kind: { in: ['ARCHIVE', 'INVOICE', 'ADDITION', 'RECEIPT', 'REFUND'] } } });
+      if (docs) throw conflict('POS_CANCEL_BLOCKED', tmsg('Bu adisyonun mali belgesi kesilmiş. Adisyonu satış ekranından iade edin.'));
+      await tx.posTicketEvent.create({
+        data: { accountId: ctx.accountId, ticketId: id, type: 'PANEL_CORRECTION', payload: { panel: true, kind: 'CANCEL_CLOSED', reason: body.reason, chain, ops } as Prisma.InputJsonValue, versionAfter: ticket.version, terminalId: null, membershipId: ctx.membershipId, actorName: ctx.staffName },
+      });
+      await audit(tx, access, {
+        action: 'pos.closed_ticket_cancelled',
+        entityType: 'PosTicket',
+        entityId: id,
+        meta: { ticketNumber: t.number, branchId: t.branchId, total: ticket.total, payments: steps.length - 2, reason: body.reason, ...(body.reasonNote ? { reasonNote: body.reasonNote } : {}) },
+      });
+    });
+    return { ticket: await this.fresh(ctx, id), chain };
   }
 
   /** Ödeme sil (yalnız açık adisyonda; motor kuralları). */

@@ -869,6 +869,14 @@ const sozluk: Record<string, string> = {
   "Eklenecek süreyi seçin ya da müşteri siparişini durdurun.": "Choisissez le temps supplémentaire ou suspendez les commandes des clients.",
   "Yoğun durumu değişti": "État « chargé » modifié",
   "Gelir merkezinin KDV oranları değişti": "Taux de TVA du centre de revenus modifiés",
+  "Bu adisyonda iade var. Kalan tutarı da iade edin.": "Cette addition comporte un remboursement. Remboursez aussi le montant restant.",
+  "Sonucu beklenen ödeme var. Önce ödemeyi sonuçlandırın.": "Un paiement est encore en attente. Finalisez-le d’abord.",
+  "Ödeme cihazından alınan ödeme var. Adisyonu satış ekranından iade edin.": "Un paiement a été pris sur le terminal. Remboursez l’addition depuis l’écran de vente.",
+  "Uygulamadan alınan ödeme var. Adisyonu satış ekranından iade edin.": "Un paiement a été pris dans l’application. Remboursez l’addition depuis l’écran de vente.",
+  "Bu ödemenin kasası sayıldı. Adisyonu satış ekranından iade edin.": "La caisse de ce paiement a été comptée. Remboursez l’addition depuis l’écran de vente.",
+  "Bu adisyonun mali belgesi kesilmiş. Adisyonu satış ekranından iade edin.": "Un document fiscal a été émis pour cette addition. Remboursez-la depuis l’écran de vente.",
+  "Bu adisyon muhasebeye aktarılmış. Adisyonu satış ekranından iade edin.": "Cette addition a été transmise à la comptabilité. Remboursez-la depuis l’écran de vente.",
+  "Kapanmış adisyon panelden iptal edildi": "Addition clôturée annulée depuis le panneau",
 };
 
 export default sozluk;

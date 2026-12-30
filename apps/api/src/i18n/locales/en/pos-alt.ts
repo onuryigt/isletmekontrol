@@ -869,6 +869,14 @@ const sozluk: Record<string, string> = {
   "Eklenecek süreyi seçin ya da müşteri siparişini durdurun.": "Choose the extra time or pause customer orders.",
   "Yoğun durumu değişti": "Busy status changed",
   "Gelir merkezinin KDV oranları değişti": "Revenue center VAT rates changed",
+  "Bu adisyonda iade var. Kalan tutarı da iade edin.": "This ticket has a refund. Refund the remaining amount as well.",
+  "Sonucu beklenen ödeme var. Önce ödemeyi sonuçlandırın.": "A payment is still pending. Settle it first.",
+  "Ödeme cihazından alınan ödeme var. Adisyonu satış ekranından iade edin.": "A payment was taken on the card terminal. Refund the ticket from the sales screen.",
+  "Uygulamadan alınan ödeme var. Adisyonu satış ekranından iade edin.": "A payment was taken in the app. Refund the ticket from the sales screen.",
+  "Bu ödemenin kasası sayıldı. Adisyonu satış ekranından iade edin.": "The till for this payment has been counted. Refund the ticket from the sales screen.",
+  "Bu adisyonun mali belgesi kesilmiş. Adisyonu satış ekranından iade edin.": "A fiscal document was issued for this ticket. Refund the ticket from the sales screen.",
+  "Bu adisyon muhasebeye aktarılmış. Adisyonu satış ekranından iade edin.": "This ticket was sent to accounting. Refund the ticket from the sales screen.",
+  "Kapanmış adisyon panelden iptal edildi": "Closed ticket cancelled from the panel",
 };
 
 export default sozluk;

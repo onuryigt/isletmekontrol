@@ -79,7 +79,7 @@ export const PAID_TICKET_COMMANDS = new Set(['REOPEN', 'REFUND', 'PAYMENT_EDIT']
 export const TERMINAL_CHANNELS = ['CARD', 'MEAL_CARD_APP', 'MOBILE', 'BANK_QR'];
 /** Tür kuralı olan ödemeler: terminale gitmez, bahşiş almaz, düzenlenemez. */
 const SPECIAL_KINDS = ['ACCOUNT', 'LOYALTY', 'STAFF_POINTS', 'UNPAID'];
-const TERMINAL_SOURCES = ['TERMINAL', 'QR'];
+export const TERMINAL_SOURCES = ['TERMINAL', 'QR'];
 /** Kasaya para girmeyen ödemeler: ikram ya da indirimdir. */
 const NO_MONEY_KINDS = [...NOT_COLLECTED, 'LOYALTY'];
 const requiresCardApproval = (m: { kind: string; terminalType: string }) =>
@@ -932,12 +932,12 @@ export const OPEN_RETURN = 'OPEN_RETURN';
  * Adisyonun artık silinemeyen ödemeleri: kasası sayılmış ya da günü kapanmış.
  * Bunlar silinmez, geri verilir.
  */
-export async function returnablePayments(tx: Tx, ticketId: string): Promise<string[]> {
+export async function returnablePayments(tx: Tx, ticketId: string, status: 'OPEN' | 'PAID' = 'OPEN'): Promise<string[]> {
   const rows = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
     SELECT y.id FROM pos_ticket_payments y
     JOIN pos_tickets t ON t.id = y.ticket_id AND t.account_id = y.account_id
     LEFT JOIN pos_drawer_sessions s ON s.id = y.drawer_session_id AND s.account_id = y.account_id
-    WHERE y.ticket_id = ${ticketId}::uuid AND t.status = 'OPEN' AND y.status = 'SUCCESS'
+    WHERE y.ticket_id = ${ticketId}::uuid AND t.status::text = ${status} AND y.status = 'SUCCESS'
       AND (s.closed_at IS NOT NULL
         OR pos_day_closed(y.account_id, t.branch_id, pos_business_day(y.account_id, t.branch_id, COALESCE(y.settled_at, y.created_at) AT TIME ZONE 'UTC')))`);
   return rows.map((r) => r.id);
@@ -1034,13 +1034,13 @@ async function reopen(env: PayEnv) {
   if (t.refundedTotal > 0) throw conflict('POS_REOPEN_REFUNDED', tmsg('İadesi yapılmış adisyon yeniden açılamaz.'));
   const r = await takeReason(env, 'REOPEN');
   await gate(env, { action: 'REOPEN', amount: t.total, summary: `Yeniden açma #${t.number} (${tl(t.total, env)}) · ${r.reason ?? ''}` });
-  if (t.tableId && !env.settings.multiTicket) {
+  if (t.tableId && !env.settings.multiTicket && !ctx.cancelling) {
     const open = await tx.posTicket.findFirst({ where: { tableId: t.tableId, status: 'OPEN', id: { not: t.id } }, select: { number: true } });
     if (open) throw conflict('TABLE_OCCUPIED', tmsg('Masada açık adisyon var (#{number}); yeniden açılamaz.', { number: open.number }));
   }
   await guardPosOpening(tx,ctx);
   Object.assign(env.ticketData, { loyaltySnapshot: Prisma.DbNull, status: 'OPEN', closedAt: null, closedByName: null, reopenCount: t.reopenCount + 1, reopenedAt: now });
-  if (t.tableId) {
+  if (t.tableId && !ctx.cancelling) {
     await tx.posTable.update({ where: { id: t.tableId }, data: { dirtyAt: null } });
     env.effects.floor = true;
   }

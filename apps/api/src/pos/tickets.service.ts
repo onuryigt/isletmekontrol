@@ -1289,6 +1289,40 @@ export class PosTicketsService {
     }
   }
 
+  /**
+   * Birkaç komutu tek veritabanı işleminde sırayla uygular: biri olmazsa hiçbiri yazılmaz.
+   * Yalnız cihaza gitmeyen komutlar içindir. `last` aynı işlemde, son komuttan sonra koşar.
+   */
+  async commandChain(ctx: StaffCtx, id: string, version: number, steps: Omit<TicketCommandDto, 'clientOpId' | 'version'>[], approval: TicketCommandDto['approval'] | undefined, last: (tx: Tx, ticket: TicketView, ops: string[]) => Promise<void>) {
+    let approver: MemberAccess | null = null;
+    if (approval) {
+      if (approval.membershipId === ctx.membershipId) throw bad('POS_APPROVER_SELF', tmsg('Kendi işleminizi onaylayamazsınız; başka bir yetkili PIN girmeli.'));
+      const head = await this.db.run({ accountId: ctx.accountId }, (tx) => tx.posTicket.findUnique({ where: { id }, select: { id: true, number: true, branchId: true } }));
+      approver = await verifyPin(this.db, ctx, approval.membershipId, approval.pin, steps.at(-1)!.type, head && head.branchId === ctx.branchId ? head : null);
+    }
+    const after = emptyAfter();
+    const ops: string[] = [];
+    let menuChanged = false;
+    const ticket = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      let next = version;
+      let view: TicketView | null = null;
+      for (const step of steps) {
+        const clientOpId = randomUUID();
+        const res = await this.apply(tx, ctx, id, { ...step, clientOpId, version: next, ...(approval ? { approval } : {}) } as TicketCommandDto, approver, after);
+        ops.push(clientOpId);
+        view = res.ticket;
+        next = view.version;
+        menuChanged ||= !!res.menuChanged;
+      }
+      if (after.charges.length || after.voids.length || after.refunds.length) throw new Error('Cihaza giden komut zincire konmaz.');
+      await last(tx, view!, ops);
+      return view!;
+    });
+    this.announce(ctx, { ticket, duplicate: false, menuChanged });
+    if (ticket.tableId) this.events.publish(ctx.branchId, { type: 'floor' });
+    return ticket;
+  }
+
   private async runCommand(ctx: StaffCtx, id: string, dto: TicketCommandDto, relayedAt: Date | null, appRefund: AppRefund | null) {
     // POS-4: yerinde onay — PIN ayrı işlemde doğrulanır (hatalı deneme komut reddedilse de sayılır).
     let approver: MemberAccess | null = appRefund?.approver ?? null;

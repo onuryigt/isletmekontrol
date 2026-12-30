@@ -866,6 +866,51 @@ describe('POS fişi: panelden düzeltme (POS-5)', () => {
     expect(api.find('POST', path)[0].body).toEqual({ expectedVersion: 5, reason: 'Hatalı tahsilat', reasonNote: null });
   });
 
+  const paid = (cancel: object | null | undefined) => {
+    const data = ticket();
+    return ticket({
+      ticket: { ...data.ticket, status: 'PAID', paidTotal: 10_000, remaining: 0, payments: [{ ...data.ticket.payments[0], amount: 10_000 }] },
+      panel: { ...data.panel, ...(cancel === undefined ? {} : { cancel }) },
+    });
+  };
+  const reasons = [{ name: 'Mükerrer kayıt', needsNote: false }, { name: 'Yönetici kararı', needsNote: true }];
+
+  it('kapanmış adisyon tek adımda iptal edilir: sebep işletmenin listesinden, ekrandaki sürümle', async () => {
+    const path = `/pos-admin/tickets/${TICKET}/cancel`;
+    const { api } = renderApp('/panel/fisler?fis=' + SALE_P, { ...signedIn, routes: posRoutes({
+      ['GET /pos-admin/tickets/by-sale/' + SALE_P]: paid({ allowed: true, reason: null, reasons }), ['POST ' + path]: { ticket: {} },
+    }) });
+    const actions = await screen.findByRole('region', { name: 'Adisyon düzeltme' });
+    await userEvent.click(within(actions).getByRole('button', { name: 'Adisyonu iptal et' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Adisyonu iptal et' });
+    expect(dialog).toHaveTextContent('Müşteriye parasını geri verin');
+    await userEvent.click(within(dialog).getByRole('combobox', { name: /Sebep/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Yönetici kararı' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'İptal et' }));
+    expect(within(dialog).getByText('Bu sebepte açıklama yazın.')).toBeInTheDocument();
+    expect(api.find('POST', path)).toHaveLength(0);
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Açıklama/ }), 'İki kez girilmiş');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'İptal et' }));
+    await waitFor(() => expect(api.find('POST', path)).toHaveLength(1));
+    expect(api.find('POST', path)[0].body).toEqual({ expectedVersion: 5, reason: 'Yönetici kararı', reasonNote: 'İki kez girilmiş' });
+  });
+
+  it('iptal engeli düğmenin altında yazar; eski sunucuda ve yetkisizde düğme çıkmaz', async () => {
+    const show = async (cancel: object | null | undefined) => {
+      const r = renderApp('/panel/fisler?fis=' + SALE_P, { ...signedIn, routes: posRoutes({ ['GET /pos-admin/tickets/by-sale/' + SALE_P]: paid(cancel) }) });
+      return { r, actions: await screen.findByRole('region', { name: 'Adisyon düzeltme' }) };
+    };
+    const blocked = await show({ allowed: false, reason: 'Bu adisyonda iade var.', reasons });
+    expect(within(blocked.actions).getByRole('button', { name: 'Adisyonu iptal et' })).toBeDisabled();
+    expect(blocked.actions).toHaveTextContent('Tek adımda iptal edilemez: Bu adisyonda iade var.');
+    blocked.r.unmount();
+    for (const none of [null, undefined]) {
+      const { r, actions } = await show(none);
+      expect(within(actions).queryByRole('button', { name: 'Adisyonu iptal et' })).toBeNull();
+      r.unmount();
+    }
+  });
+
   it('D·P14/26 · onaydan önce ve vazgeçince kapanış isteği gitmez', async () => {
     const data = ticket();
     const path = '/pos-admin/tickets/' + TICKET + '/close';

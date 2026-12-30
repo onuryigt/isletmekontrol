@@ -46,6 +46,12 @@ export class PanelVoidPaymentDto extends PanelReasonDto {
   @IsOptional() @IsObject() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
 }
 
+/** Kapanmış adisyonun iptali: ekranda duran sürüm zorunlu. */
+export class PanelCancelDto extends PanelReasonDto {
+  @IsInt() @Min(0) expectedVersion!: number;
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
+}
+
 export class PanelRemoveLineDto extends PanelReasonDto {
   @IsOptional() @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001) quantity?: number;
 }
@@ -219,6 +225,13 @@ export class PosPanelTicketsController {
   @RequirePermission('POS_REOPEN')
   reopen(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: PanelReasonDto) {
     return this.panel.reopen(access, id, dto);
+  }
+
+  @Post('tickets/:id/cancel')
+  @HttpCode(200)
+  @RequirePermission('POS_TICKET_CANCEL')
+  cancel(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: PanelCancelDto) {
+    return this.panel.cancel(access, id, dto);
   }
 
   // ---- ödeme raporları ----

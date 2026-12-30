@@ -869,6 +869,14 @@ const sozluk: Record<string, string> = {
   "Eklenecek süreyi seçin ya da müşteri siparişini durdurun.": "Выберите дополнительное время или приостановите заказы гостей.",
   "Yoğun durumu değişti": "Статус загруженности изменён",
   "Gelir merkezinin KDV oranları değişti": "Изменены ставки НДС центра дохода",
+  "Bu adisyonda iade var. Kalan tutarı da iade edin.": "По этому счёту уже есть возврат. Верните и оставшуюся сумму.",
+  "Sonucu beklenen ödeme var. Önce ödemeyi sonuçlandırın.": "Есть платёж без результата. Сначала завершите его.",
+  "Ödeme cihazından alınan ödeme var. Adisyonu satış ekranından iade edin.": "Есть платёж через терминал. Сделайте возврат на экране продаж.",
+  "Uygulamadan alınan ödeme var. Adisyonu satış ekranından iade edin.": "Есть платёж через приложение. Сделайте возврат на экране продаж.",
+  "Bu ödemenin kasası sayıldı. Adisyonu satış ekranından iade edin.": "Касса этого платежа уже пересчитана. Сделайте возврат на экране продаж.",
+  "Bu adisyonun mali belgesi kesilmiş. Adisyonu satış ekranından iade edin.": "По этому счёту выдан фискальный документ. Сделайте возврат на экране продаж.",
+  "Bu adisyon muhasebeye aktarılmış. Adisyonu satış ekranından iade edin.": "Этот счёт передан в бухгалтерию. Сделайте возврат на экране продаж.",
+  "Kapanmış adisyon panelden iptal edildi": "Закрытый счёт отменён из панели",
 };
 
 export default sozluk;
