@@ -150,6 +150,12 @@ const costBody = (p: Record<string, unknown>) => ({ unitId: p.unitId, unitCost: 
 
 const isHttp = (e: unknown) => typeof (e as { getStatus?: unknown })?.getStatus === 'function' || e instanceof WriteInputError;
 
+const stale = (message: string) => new ConflictException({ statusCode: 409, code: 'AI_WRITE_STALE', message });
+/** Kural öneri anındaki hâlinde değilse yazılmaz; karşılaştırma yazmayla aynı kilit altındadır. */
+const unchangedRule = (seen: unknown) => (now: LineMatchState | null) => {
+  if (!now || !sameMatch(now, seen as LineMatchState)) throw stale('Eşleşme öneriden sonra değiştirilmiş. Öneriyi reddedip yenisini isteyin.');
+};
+
 @Injectable()
 export class AiWriteActionsService {
   now: () => Date = () => new Date();
@@ -231,7 +237,7 @@ export class AiWriteActionsService {
         }
         if (parsed.kind === 'STOCK_COST') {
           const c = await this.costs.checkCost(access, parsed.targetId!, costBody(parsed.payload));
-          before = { lastCost: c.lastCost, unitId: c.baseUnitId };
+          before = { lastCost: c.lastCost, lastCostAt: c.lastCostAt, unitId: c.baseUnitId };
           // Gün öneride belli olur: onay ertesi gün gelse de kişinin gördüğü gün yazılır.
           parsed = { ...parsed, payload: { ...parsed.payload, businessId: c.businessId, effectiveDate: c.day, ...(c.applies ? {} : { historyOnly: true }) }, summary: `${parsed.summary}: "${c.name}", ${fmtTl(parsed.payload.unitCost as number)}` };
         }
@@ -329,7 +335,7 @@ export class AiWriteActionsService {
   }
 
   /** Taslağı ilgili servisle yazar; o servisin yetki ve kurallarıyla. */
-  private async apply(access: Access, kind: WriteKind, payload: Record<string, unknown>, targetId?: string | null): Promise<{ entityId: string; warnings: string[]; before?: Record<string, unknown> }> {
+  private async apply(access: Access, kind: WriteKind, payload: Record<string, unknown>, targetId?: string | null, seen?: Record<string, unknown> | null): Promise<{ entityId: string; warnings: string[]; before?: Record<string, unknown> }> {
     switch (kind) {
       case 'INVOICE_DRAFT':
       case 'COLLECTION_DRAFT': {
@@ -366,28 +372,21 @@ export class AiWriteActionsService {
         return { entityId: r.id, warnings: [] };
       }
       case 'LINE_MATCH_UPDATE': {
-        await this.lineMatches.update(access, targetId!, payload as unknown as LineMatchState);
+        await this.lineMatches.update(access, targetId!, payload as unknown as LineMatchState, unchangedRule(seen));
         return { entityId: targetId!, warnings: [] };
       }
       case 'LINE_MATCH_REMOVE': {
-        await this.lineMatches.setArchived(access, targetId!, true);
+        await this.lineMatches.setArchived(access, targetId!, true, unchangedRule(seen));
         return { entityId: targetId!, warnings: [] };
       }
       case 'STOCK_COST': {
-        const { recordId } = await this.costs.addCost(access, targetId!, costBody(payload));
+        const { recordId } = await this.costs.addCost(access, targetId!, costBody(payload), (now) => {
+          // Aynı tutar başka günle de girilmiş olabilir.
+          if (now.lastCost !== seen?.lastCost || now.lastCostAt !== seen?.lastCostAt) throw stale('Ürünün maliyeti öneriden sonra değiştirilmiş. Öneriyi reddedip yenisini isteyin.');
+        });
         // Geri alma bu kaydı iptal eder.
         return { entityId: targetId!, warnings: [], before: { recordId } };
       }
-    }
-  }
-
-  /** Kural bugün bu hâlde mi? Arşivdeki ya da olmayan kural değildir. */
-  private async sameRule(access: Access, id: string, state: unknown) {
-    try {
-      return sameMatch(await this.lineMatches.snapshot(access, id), state as LineMatchState);
-    } catch (e) {
-      if (e instanceof NotFoundException || e instanceof BadRequestException) return false;
-      throw e;
     }
   }
 
@@ -738,9 +737,7 @@ export class AiWriteActionsService {
     let before = r.before as Record<string, unknown> | null;
     try {
       if (r.kind === 'PARTY_UPDATE' && r.entityId) before = await this.partySnapshot(access, r.entityId);
-      if ((r.kind === 'LINE_MATCH_UPDATE' || r.kind === 'LINE_MATCH_REMOVE') && !(await this.sameRule(access, r.entityId!, r.before)))
-        throw new ConflictException({ statusCode: 409, code: 'AI_WRITE_STALE', message: 'Eşleşme öneriden sonra değiştirilmiş. Öneriyi reddedip yenisini isteyin.' });
-      const applied = await this.apply(access, r.kind as WriteKind, r.payload as Record<string, unknown>, r.entityId);
+      const applied = await this.apply(access, r.kind as WriteKind, r.payload as Record<string, unknown>, r.entityId, r.before as Record<string, unknown> | null);
       entityId = applied.entityId;
       if (applied.before) before = { ...before, ...applied.before };
     } catch (e) {
@@ -812,8 +809,9 @@ export class AiWriteActionsService {
       if (!same) throw new ConflictException({ statusCode: 409, code: 'AI_WRITE_LOCKED', message: 'Reçete onaydan sonra değiştirilmiş. Reçeteler ekranından yönetin.' });
       if (!recipe.archivedAt) await this.recipes.setArchived(access, target, true);
     } else if (kind === 'LINE_MATCH_UPDATE') {
-      if (!(await this.sameRule(access, target, r.payload))) throw new ConflictException({ statusCode: 409, code: 'AI_WRITE_LOCKED', message: 'Eşleşme onaydan sonra değiştirilmiş. Fatura eşleşmeleri ekranından yönetin.' });
-      await this.lineMatches.update(access, target, r.before as unknown as LineMatchState);
+      await this.lineMatches.update(access, target, r.before as unknown as LineMatchState, (now) => {
+        if (!now || !sameMatch(now, r.payload as unknown as LineMatchState)) throw new ConflictException({ statusCode: 409, code: 'AI_WRITE_LOCKED', message: 'Eşleşme onaydan sonra değiştirilmiş. Fatura eşleşmeleri ekranından yönetin.' });
+      });
     } else if (kind === 'LINE_MATCH_REMOVE') {
       const rule = await this.db.run(access, (tx) => tx.invoiceLineMatch.findUnique({ where: { id: target }, select: { archivedAt: true } }));
       if (!rule) throw new ConflictException({ statusCode: 409, code: 'AI_WRITE_GONE', message: 'Eşleşme artık yok.' });

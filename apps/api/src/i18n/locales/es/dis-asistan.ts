@@ -34,5 +34,6 @@ const dict: Record<string, string> = {
   "Eşleşme arşivde.": "La correspondencia está archivada.",
   "Önerilen değerler eşleşmede zaten var.": "La correspondencia ya tiene los valores propuestos.",
   "Uygulandı": "Aplicada",
+  "Ürünün maliyeti öneriden sonra değiştirilmiş. Öneriyi reddedip yenisini isteyin.": "El coste del producto cambió después de la propuesta. Rechácela y pida una nueva.",
 };
 export default dict;

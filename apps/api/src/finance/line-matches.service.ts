@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { lockRows } from '../stock/stock-locks';
 import { moduleDisabled } from '../modules/errors';
 import { actorName, requireAny } from './finance-common';
 import { normalizeTaxId } from './ledger';
@@ -216,6 +217,21 @@ export const sameMatch = (a: LineMatchState, b: LineMatchState) =>
 export class LineMatchesService {
   constructor(private readonly db: PrismaService) {}
 
+  /** Yetki alanındaki kural; `lock`: işlem bitene kadar başkası değiştiremez. */
+  private async locked(tx: Tx, access: Access, id: string, lock = true) {
+    if (lock) await lockRows(tx, 'invoice_line_matches', [id]);
+    const cur = await tx.invoiceLineMatch.findUnique({ where: { id } });
+    if (!cur) throw new NotFoundException('Eşleşme bulunamadı.');
+    await this.assertBusiness(tx, access, cur.businessId);
+    return cur;
+  }
+
+  private async stateOf(tx: Tx, cur: MatchRow): Promise<LineMatchState> {
+    if (cur.archivedAt) throw new BadRequestException('Eşleşme arşivde.');
+    const [v] = await this.view(tx, [cur]);
+    return { businessId: v.businessId, supplierTaxId: v.supplierTaxId, supplierPartyId: v.supplierPartyId, supplierName: v.supplierName ?? v.supplierTaxId, lineText: v.lineText, barcode: v.barcode, supplierCode: v.supplierCode, productId: v.productId, unitId: v.unitId, multiplier: v.multiplier };
+  }
+
   private async assertBusiness(tx: Tx, access: Access, businessId: string) {
     const b = await tx.business.findUnique({ where: { id: businessId }, select: { id: true } });
     if (!b) throw new NotFoundException('İşletme bulunamadı.');
@@ -402,12 +418,8 @@ export class LineMatchesService {
     requireAny(access, LINE_MATCH_PERMS);
     requireStock(access);
     return this.db.run(access, async (tx) => {
-      const cur = await tx.invoiceLineMatch.findUnique({ where: { id } });
-      if (!cur) throw new NotFoundException('Eşleşme bulunamadı.');
-      await this.assertBusiness(tx, access, cur.businessId);
-      if (cur.archivedAt) throw new BadRequestException('Eşleşme arşivde.');
-      const [v] = await this.view(tx, [cur]);
-      return { businessId: v.businessId, supplierTaxId: v.supplierTaxId, supplierPartyId: v.supplierPartyId, supplierName: v.supplierName ?? v.supplierTaxId, lineText: v.lineText, barcode: v.barcode, supplierCode: v.supplierCode, productId: v.productId, unitId: v.unitId, multiplier: v.multiplier };
+      const cur = await this.locked(tx, access, id, false);
+      return this.stateOf(tx, cur);
     });
   }
 
@@ -459,13 +471,13 @@ export class LineMatchesService {
     });
   }
 
-  update(access: Access, id: string, dto: SaveLineMatchDto) {
+  /** `guard`: kilit altındaki şu anki hâli görür (arşivdeyse `null`); hata verirse hiçbir şey yazılmaz. */
+  update(access: Access, id: string, dto: SaveLineMatchDto, guard?: (now: LineMatchState | null) => void) {
     requireAny(access, LINE_MATCH_PERMS);
     requireStock(access);
     return this.db.run(access, async (tx) => {
-      const cur = await tx.invoiceLineMatch.findUnique({ where: { id } });
-      if (!cur) throw new NotFoundException('Eşleşme bulunamadı.');
-      await this.assertBusiness(tx, access, cur.businessId);
+      const cur = await this.locked(tx, access, id);
+      if (guard) guard(cur.archivedAt ? null : await this.stateOf(tx, cur));
       if (dto.businessId !== cur.businessId) throw new BadRequestException('Eşleşmenin işletmesi değiştirilemez.');
       // Cariye özel kuralı düzenleyen eski ekran cariyi göndermez: kural genele dönüşüp başka tedarikçiye uygulanmasın.
       const v = await this.validate(tx, cur.businessId, { ...dto, supplierPartyId: dto.supplierPartyId === undefined ? cur.supplierPartyId : dto.supplierPartyId }, cur.supplierTaxId);
@@ -555,13 +567,12 @@ export class LineMatchesService {
     });
   }
 
-  setArchived(access: Access, id: string, archived: boolean) {
+  setArchived(access: Access, id: string, archived: boolean, guard?: (now: LineMatchState | null) => void) {
     requireAny(access, LINE_MATCH_PERMS);
     requireStock(access);
     return this.db.run(access, async (tx) => {
-      const cur = await tx.invoiceLineMatch.findUnique({ where: { id } });
-      if (!cur) throw new NotFoundException('Eşleşme bulunamadı.');
-      await this.assertBusiness(tx, access, cur.businessId);
+      const cur = await this.locked(tx, access, id);
+      if (guard) guard(cur.archivedAt ? null : await this.stateOf(tx, cur));
       let row: MatchRow;
       try {
         row = await tx.invoiceLineMatch.update({ where: { id }, data: { archivedAt: archived ? new Date() : null } });

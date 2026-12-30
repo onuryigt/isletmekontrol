@@ -66,6 +66,13 @@ export interface CostRecordInput {
   previousCostAt?: Date | null;
 }
 
+/** Kartın maliyeti ve maliyet günü. */
+export interface CardCost {
+  lastCost: number | null;
+  lastCostAt: string | null;
+}
+const cardCost = (p: { lastCost: Dec | null; lastCostAt: Date | null }): CardCost => ({ lastCost: num(p.lastCost), lastCostAt: p.lastCostAt?.toISOString() ?? null });
+
 @Injectable()
 export class StockCostsService {
   constructor(private readonly db: PrismaService) {}
@@ -450,11 +457,13 @@ export class StockCostsService {
    * değiştirir (daha yeni bir alış fiyatı varsa kartın maliyeti değişmez,
    * yalnızca geçmişe yazılır).
    */
-  addCost(access: Access, productId: string, dto: CostRecordDto) {
+  /** `guard`: kilit altında kartın şu anki maliyetini görür; hata verirse hiçbir şey yazılmaz. */
+  addCost(access: Access, productId: string, dto: CostRecordDto, guard?: (now: CardCost) => void) {
     return this.db.run(access, async (tx) => {
       // İki maliyet aynı anda girilirse ikincisi birincinin sonucunu görür.
       await lockProducts(tx, [productId]);
       const { p, base, day, date, applies } = await this.costInput(tx, access, productId, dto);
+      guard?.(cardCost(p));
       const name = await actorName(tx, access);
       const recordId = randomUUID();
       await this.record(tx, { accountId: access.accountId, userId: access.userId, name }, [
@@ -473,7 +482,7 @@ export class StockCostsService {
   checkCost(access: Access, productId: string, dto: CostRecordDto) {
     return this.db.run(access, async (tx) => {
       const { p, units, day, applies } = await this.costInput(tx, access, productId, dto);
-      return { businessId: p.businessId, name: p.name, day, applies, lastCost: num(p.lastCost), baseUnitId: p.unitId, unit: units.get(p.unitId)?.abbreviation ?? '' };
+      return { businessId: p.businessId, name: p.name, day, applies, ...cardCost(p), baseUnitId: p.unitId, unit: units.get(p.unitId)?.abbreviation ?? '' };
     });
   }
 

@@ -522,6 +522,46 @@ describe('dış asistan bağlantısının izinleri ve kayıtları', () => {
         expect((await act(id, 'undo').expect(409)).body.code).toBe('AI_WRITE_GONE');
       });
 
+      it.each([
+        ['aynı gün başka tutar', 3000, [5000, 0], 5000],
+        ['aynı tutar başka gün', 3000, [3000, -1], 3000],
+        ['öneri açılırken kart boştu', null, [900, 0], 900],
+      ] as const)('öneriden sonra elle girilen maliyetin üstüne yazılmaz: %s', async (name, first, [amount, day], left) => {
+        const card = (await api(A).post('/stock/products').send({ businessId: A.businessId, name: `Şeker, ${name}`, categoryId, unitId }).expect(201)).body.id;
+        const byHand = (unitCost: number, d: number) => api(A).post(`/stock/products/${card}/costs`).send({ unitId, unitCost, effectiveDate: istDay(d) }).expect(201);
+        if (first) await byHand(first, -3);
+        const id = await propose('stok_maliyeti_oner', { urunId: card, birimId: unitId, birimMaliyet: 42.5 });
+        await byHand(amount, day);
+        expect((await act(id, 'approve').expect(409)).body.code).toBe('AI_WRITE_STALE');
+        expect(await cost(card)).toBe(left);
+        expect((await pending(id)).status).toBe('PENDING');
+        await act(id, 'reject').expect(200);
+      });
+
+      it('kartı değiştirmeyen eski günlü elle kayıt öneriyi eskitmez', async () => {
+        const id = await propose('stok_maliyeti_oner', { urunId: sugarId, birimId: unitId, birimMaliyet: 42.5 });
+        await api(A).post(`/stock/products/${sugarId}/costs`).send({ unitId, unitCost: 1000, effectiveDate: istDay(-9) }).expect(201);
+        await act(id, 'approve').expect(200);
+        await act(id, 'undo').expect(200);
+        expect(await cost(sugarId)).toBe(3000);
+      });
+
+      it.each(['satir_eslemesi_guncelle_oner', 'satir_eslemesi_kaldir_oner'])('onay sürerken araya giren elle düzeltme ezilmez: %s', async (tool) => {
+        const id = await propose(tool, { eslesmeId: ruleId, ...(tool.includes('guncelle') ? { carpan: 50 } : {}) });
+        const { m } = await rule();
+        // Elle düzeltme satırı tutarken onay başlar; düzeltme kesinleşince onay onu görür.
+        await db.query('BEGIN');
+        await db.query('UPDATE invoice_line_matches SET multiplier = multiplier + 1 WHERE id = $1', [ruleId]);
+        const approval = act(id, 'approve').then((r) => r);
+        for (let n = 0; n < 100 && !(await db.query('SELECT 1 FROM pg_locks WHERE NOT granted')).rowCount; n++) await new Promise((r) => setTimeout(r, 50));
+        await db.query('COMMIT');
+        const res = await approval;
+        expect([res.status, res.body.code]).toEqual([409, 'AI_WRITE_STALE']);
+        expect(await rule()).toMatchObject({ m: m + 1, archived_at: null });
+        await act(id, 'reject').expect(200);
+        await db.query('UPDATE invoice_line_matches SET multiplier = $2 WHERE id = $1', [ruleId, m]);
+      });
+
       it('geçersiz ya da başka hesabın kaydı öneri bırakmaz', async () => {
         const n = async () => (await api(A).get('/ai/write-actions').expect(200)).body.total;
         const before = await n();

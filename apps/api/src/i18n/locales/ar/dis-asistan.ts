@@ -34,5 +34,6 @@ const dict: Record<string, string> = {
   "Eşleşme arşivde.": "المطابقة مؤرشفة.",
   "Önerilen değerler eşleşmede zaten var.": "القيم المقترحة موجودة بالفعل في المطابقة.",
   "Uygulandı": "مُطبَّق",
+  "Ürünün maliyeti öneriden sonra değiştirilmiş. Öneriyi reddedip yenisini isteyin.": "تغيّرت تكلفة المنتج بعد الاقتراح. ارفض الاقتراح واطلب اقتراحًا جديدًا.",
 };
 export default dict;
