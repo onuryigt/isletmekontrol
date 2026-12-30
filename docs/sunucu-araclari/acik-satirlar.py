@@ -15,7 +15,7 @@ O=[('Banka kart cihazı','Bankayla ya da cihaz üreticisiyle anlaşma, deneme ci
 ('SMS gönderimi','SMS firması hesabı, onaylı gönderici adı ve ileti ücreti.','kurulum-rapor-3 kurulum-rapor-4 bildirim-mobil-44 simpra-rapor-personel-48'),
 ('Uygulama mağazaları ve telefon bildirimi','Apple ve Google geliştirici hesabı, imza, Mac ile derleme ve gerçek telefon.','simpra-satis-101 simpra-urun-stok-81 simpra-rapor-personel-42 simpra-rapor-personel-45'),
 ('Telefon cüzdanında üye kartı','Önce Apple ve Samsung, sonra Google: cüzdan hesabı ve sertifikası. Şirket kurulunca açılır.','isletme-163 kurulum-rapor-80 simpra-musteri-baglanti-16'),
-('Gerçek Windows kasa','Fiş yazıcılı ve ikinci ekranlı bir Windows bilgisayar, kasa programı için imza sertifikası ve bir pilot şube.','isletme-28 simpra-satis-99 simpra-kasa-9'),
+('Gerçek Windows kasa','Fiş yazıcılı ve ikinci ekranlı bir Windows bilgisayar, kasa programı için imza sertifikası ve bir pilot şube.','isletme-28 simpra-kasa-9'),
 ('Destek numarası','Destek telefonu ve WhatsApp numarası.','kurulum-rapor-17 asistan-76'),
 ('Özel donanım','Kapandığını bildiren para çekmecesi, tepsi kamerası, bileklik okuyucu ve servis robotu. Müşteri istemeden alınması önerilmez.','simpra-satis-65 simpra-satis-80 simpra-satis-81 simpra-satis-113'),
 ('Google ve Instagram rezervasyonu, telefon asistanı','Google ve Meta ortaklığı ile telefon hattı.','simpra-musteri-baglanti-28'),
@@ -30,7 +30,7 @@ N=[('Kanun engelliyor','30 Ocak 2026 yönetmeliğiyle lokantada servis ve kuver 
 ('Oturum süresi','Boşta 1 saat, en çok 12 saat; 12 saati Onur seçti. Süre dolunca parola istenir, yazılan form kaybolmaz.','bildirim-mobil-51'),
 ('Çok dar kullanım','Hazır basılı fatura kâğıdı ve havalimanı biniş kartı. İsteyen müşteri çıkarsa yapılır.','simpra-satis-92 simpra-kasa-8')]
 Y=[('Test edildi, yayın sırasında','','bildirim-mobil-45 bildirim-mobil-95 simpra-urun-stok-13 simpra-urun-stok-14'),
-('Yazılıyor','','simpra-satis-100 simpra-musteri-baglanti-43 kurulum-rapor-64'),
+('Yazılıyor','','simpra-satis-100 kurulum-rapor-64'),
 ('Satış ekranı ve menü','','simpra-satis-1 simpra-satis-74 simpra-satis-77 simpra-urun-stok-3 simpra-urun-stok-27 simpra-urun-stok-36 simpra-urun-stok-39 simpra-urun-stok-57'),
 ('Asistan','','asistan-22 asistan-25 asistan-30 asistan-41 asistan-43 asistan-51 asistan-53 asistan-54 asistan-56 asistan-57 asistan-60 isletme-59'),
 ('Uygulama ve müşteri','','bildirim-mobil-63 bildirim-mobil-65 bildirim-mobil-81 bildirim-mobil-83 kurulum-rapor-90 simpra-musteri-baglanti-71'),

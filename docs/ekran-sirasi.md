@@ -4,7 +4,6 @@ Kaynak: `docs/ustunluk.md`, otuz ikinci güncelleme. Her satır bir sözleşme (
 
 | Sözleşme | Tam | Kısmi | Satırlar |
 | --- | --- | --- | --- |
-| kesintide-indirim-ve-iptal | 0 | 2 | kısmi: simpra-satis-99, simpra-satis-100 |
 | ilk-adimlar | 0 | 1 | kısmi: bildirim-mobil-42 |
 | para-birimi-basina-ozet | 0 | 1 | kısmi: simpra-urun-stok-36 |
 | urun-adi-ve-kasa-dilleri | 0 | 1 | kısmi: simpra-satis-77 |
