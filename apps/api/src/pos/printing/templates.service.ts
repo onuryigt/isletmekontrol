@@ -31,6 +31,7 @@ import { PosPrintQueueService } from './print-queue.service';
 import { TestTemplateDto, CopyTemplateDto, CreateTemplateDto, PreviewTemplateDto, UpdateTemplateDto } from './templates.dto';
 import { labelText } from '../../i18n/label-text';
 import { tmsg } from '../../i18n/msg';
+import { labelText } from '../../i18n/label-text';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -129,7 +130,7 @@ export class PosTemplatesService {
           const templates = rows.filter((r) => r.kind === kind).map((r) => viewOf(r, r.branchId ? (branches.get(r.branchId) ?? null) : null, false));
           return {
             kind,
-            label: KIND_LABEL[kind],
+            label: labelText(KIND_LABEL[kind]),
             templates,
             /** İşletme genelinde etkin şablon yoksa yerleşik varsayılan basılır. */
             builtinActive: !templates.some((t) => t.isActive && !t.branchId && !t.stationIds.length),
@@ -369,7 +370,7 @@ function viewOf(t: Row, branchName: string | null, withBlocks = true) {
     branchId: t.branchId,
     branchName,
     kind: t.kind,
-    kindLabel: KIND_LABEL[t.kind as ReceiptKind] ?? t.kind,
+    kindLabel: labelText(KIND_LABEL[t.kind as ReceiptKind]) ?? t.kind,
     name: t.name,
     ...(withBlocks ? { blocks: safeBlocks(t.kind as ReceiptKind, t.blocks) } : {}),
     stationIds: t.stationIds,

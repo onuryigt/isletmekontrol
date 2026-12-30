@@ -50,6 +50,7 @@ import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
 import { type Lang, prepareLanguage } from '../i18n/language';
 import { trContains } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 /** Konuşmaların saklanma süresi (gün). */
 export const CONVERSATION_RETENTION_DAYS = 90;
@@ -504,7 +505,7 @@ export class AiService {
       const running = new Set((await tx.aiRun.findMany({ where: { membershipId: access.membershipId, status: { in: ['PENDING', 'RUNNING'] } }, select: { conversationId: true } })).map((r) => r.conversationId));
       return {
         retentionDays: CONVERSATION_RETENTION_DAYS,
-        topics: TOPICS.map((t) => ({ key: t, label: TOPIC_LABEL[t], count: counts.get(t) ?? 0 })),
+        topics: TOPICS.map((t) => ({ key: t, label: labelText(TOPIC_LABEL[t]), count: counts.get(t) ?? 0 })),
         archivedCount,
         unread: await this.unread(tx, access),
         items: rows.map((c) => ({
@@ -1017,7 +1018,7 @@ export class AiService {
       id: e.id,
       createdAt: e.createdAt,
       kind: e.kind,
-      kindLabel: KIND_LABEL[e.kind],
+      kindLabel: labelText(KIND_LABEL[e.kind]),
       feature: e.feature,
       featureLabel: e.feature ? FEATURE_LABEL[e.feature] : null,
       membershipId: e.membershipId,
@@ -1042,7 +1043,7 @@ export class AiService {
     const byFeature = new Map<string, { feature: string; label: string; credits: number; count: number }>();
     for (const u of usage) {
       const k = u.feature ?? 'ASSISTANT';
-      const cur = byFeature.get(k) ?? { feature: k, label: FEATURE_LABEL[k as AiFeatureKey], credits: 0, count: 0 };
+      const cur = byFeature.get(k) ?? { feature: k, label: labelText(FEATURE_LABEL[k as AiFeatureKey]), credits: 0, count: 0 };
       cur.credits += -u.amount;
       cur.count += 1;
       byFeature.set(k, cur);

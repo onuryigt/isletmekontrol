@@ -446,7 +446,8 @@ export function useTicket(
         ticketId: tid,
         kind: 'COMMAND',
         cmd,
-        base: lineId ? { lineId, quantity: line?.quantity, note: line?.note ?? null, sent: line?.sent, name: line?.name, fromTmp: isTmpLine(lineId) } : undefined,
+        base: cmd.type === 'SET_TICKET_NOTE' ? { note: serverRef.current?.ticketNote ?? null }
+          : lineId ? { lineId, quantity: line?.quantity, note: line?.note ?? null, sent: line?.sent, name: line?.name, fromTmp: isTmpLine(lineId) } : undefined,
         membershipId: staff.membershipId,
         staffName: staff.name,
         createdAt: new Date().toISOString(),

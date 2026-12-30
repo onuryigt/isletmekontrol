@@ -169,6 +169,18 @@ export class CreateAppealDto {
   @IsOptional() @IsArray() @ArrayMaxSize(MAX_QUESTIONS_PER_FORM) @ValidateNested({ each: true }) @Type(() => AppealItemDto) items?: AppealItemDto[];
 }
 
+/** Şubenin maddeye notu; boş ya da null notu kaldırır. */
+export class ResponseNoteDto {
+  @ValidateIf(nullable) @Transform(trimText) @IsString() @MaxLength(1000) note!: string | null;
+  /** Ekranın gördüğü notun `updatedAt` değeri (not yoksa null); değiştiyse 409. */
+  @IsOptional() @ValidateIf(nullable) @IsISO8601() expected?: string | null;
+}
+
+/** İmza çizgileri `[[x, y, x, y, …], …]` (x 0-600, y 0-200); verilmezse kişi adıyla onaylar. */
+export class SignInspectionDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(80) strokes?: unknown[];
+}
+
 /** Kararla düzeltilen yanıt: sorunun türündeki değer ya da `na: true`. */
 export class AppealAnswerDto {
   @IsUUID() answerId!: string;

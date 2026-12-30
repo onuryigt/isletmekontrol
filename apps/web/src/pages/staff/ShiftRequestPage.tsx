@@ -145,7 +145,7 @@ export function ShiftRequestPage() {
         >
           {TYPES.map((t) => (
             <ToggleButton key={t.key} value={t.key}>
-              {t.label}
+              {translate(t.label)}
             </ToggleButton>
           ))}
         </ToggleButtonGroup>

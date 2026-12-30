@@ -42,6 +42,7 @@ import {
 } from './print-settings';
 import { KIND_LABEL } from './receipt-blocks';
 import { tmsg } from '../../i18n/msg';
+import { labelText } from '../../i18n/label-text';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -97,8 +98,8 @@ export class PosPrintSettingsService {
       rules,
       rulesCustom: custom,
       kardoKeys: KARDO_RULE_KEYS.map((k) => ({ key: k.key, label: k.kardo, event: k.event, channels: k.channels, target: k.target, enabled: !!values[k.key] })),
-      events: PRINT_EVENTS.map((e) => ({ key: e, label: EVENT_LABEL[e], receipt: EVENT_RECEIPT[e] })),
-      channels: PRINT_CHANNELS.map((c) => ({ key: c, label: CHANNEL_LABEL[c] })),
+      events: PRINT_EVENTS.map((e) => ({ key: e, label: labelText(EVENT_LABEL[e]), receipt: EVENT_RECEIPT[e] })),
+      channels: PRINT_CHANNELS.map((c) => ({ key: c, label: labelText(CHANNEL_LABEL[c]) })),
       targets: Object.entries(TARGET_LABEL).map(([key, label]) => ({ key, label })),
       presets: PRINT_PRESETS.map((p) => ({ key: p, label: PRESET_INFO[p].label, description: PRESET_INFO[p].description })),
       /** Yetenek bayrağı: serbest etiket ölçüsü ve yön kabul edilir. */
@@ -238,7 +239,7 @@ export class PosPrintSettingsService {
           ruleId: r.id,
           target: r.target,
           receipt,
-          receiptLabel: KIND_LABEL[receipt],
+          receiptLabel: labelText(KIND_LABEL[receipt]),
           copies: r.copies,
           printers: list.map((p) => ({ id: p.id, name: p.name, kind: p.kind, stationName: p.station?.name ?? null, copies: p.kind === 'KDS' ? 0 : r.copies * Math.max(1, p.copies), screen: p.kind === 'KDS' })),
           note,

@@ -12,7 +12,7 @@ import { memo, useCallback, useRef } from 'react';
 
 import type { SensitiveValue } from '../../api/types';
 import { COUNTRIES, type ProfileFieldDef, type ProfileForm, PROFILE_SECTIONS } from '../../lib/personnel';
-import { t } from '../../i18n';
+import { currentLocale, t } from '../../i18n';
 
 export interface ProfileFieldsProps {
   form: ProfileForm;
@@ -62,7 +62,7 @@ const FieldInput = memo(function FieldInput({ def, value, dense, stored, clearin
         />
         {stored?.set && onClearToggle && (
           <Button size="small" color={clearing ? 'primary' : 'error'} onClick={() => onClearToggle(def.field)} sx={{ mt: 0.5 }}>
-            {clearing ? t('Silmekten vazgeç') : t('Kayıtlı {alan} bilgisini sil', { alan: def.label.toLocaleLowerCase('tr') })}
+            {clearing ? t('Silmekten vazgeç') : t('Kayıtlı {alan} bilgisini sil', { alan: def.label.toLocaleLowerCase(currentLocale()) })}
           </Button>
         )}
       </Box>

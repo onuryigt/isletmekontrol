@@ -42,6 +42,7 @@ import { moduleOn } from '../../../lib/modules';
 import { can, canAny } from '../../../lib/permissions';
 import { useAccountMutation } from '../../../lib/queries';
 import { useAccess, useSession } from '../../../lib/session';
+import { LoyaltyCurrency, useLoyaltyCurrency } from '../../../lib/loyaltyCurrency';
 import { NUM, PartySelect } from '../finance/ledgerCommon';
 import { BalanceView, MemberCreateDialog, OperatePanel, TierLine, UnitSelects, useLoyaltyUnits, useMemberAt } from './common';
 import { t as translate } from '../../../i18n';
@@ -91,6 +92,7 @@ function EditMemberDialog({ member, onClose }: { member: MemberDetail; onClose()
 }
 
 function AdjustDialog({ member, branches, initialBranchId, onClose }: { member: MemberDetail; branches: LoyaltyBranch[]; initialBranchId: string | undefined; onClose(): void }) {
+  const currency = useLoyaltyCurrency();
   // Ayrılmış şubenin bakiyesi ayrıdır; hangisinin düzeltileceği açıkça seçilir.
   const own = branches.filter((b) => b.ownProgram && b.canManage);
   const [target, setTarget] = useState(own.some((b) => b.id === initialBranchId) ? initialBranchId! : '');
@@ -124,7 +126,7 @@ function AdjustDialog({ member, branches, initialBranchId, onClose }: { member: 
               ))}
             </TextField>
           )}
-          <Typography variant="body2">{translate('Şu anki bakiye: {bakiye}', { bakiye: balanceLabel(member.program.type, balance) })}</Typography>
+          <Typography variant="body2">{translate('Şu anki bakiye: {bakiye}', { bakiye: balanceLabel(member.program.type, balance, currency) })}</Typography>
           <TextField size="small" label={points ? translate('Puan (TL, eksi düşer)') : translate('Damga (eksi düşer)')} value={value} onChange={(e) => setValue(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }} />
           <TextField size="small" label={translate('Neden')} value={note} onChange={(e) => setNote(e.target.value)} required slotProps={{ htmlInput: { maxLength: 200 } }} />
           {error && <Alert severity="error">{error}</Alert>}
@@ -172,6 +174,7 @@ function MemberPromotions({ memberId }: { memberId: string }) {
 }
 
 function MemberDialog({ id, branch, branches, smsEnabled, series, onClose }: { id: string; branch: LoyaltyBranch | undefined; branches: LoyaltyBranch[]; smsEnabled: boolean; series: boolean; onClose(): void }) {
+  const currency = useLoyaltyCurrency();
   const q = useLoyaltyMember(id);
   const m = q.data;
   const at = useMemberAt(m, branch);
@@ -200,16 +203,16 @@ function MemberDialog({ id, branch, branches, smsEnabled, series, onClose }: { i
             {m.archivedAt && <Alert severity="info">{translate('Üye arşivde. Geri alınca puan verilebilir.')}</Alert>}
             <Grid container spacing={2}>
               <Grid size={{ xs: 6, md: 3 }}>
-                <StatTile label={translate('Bakiye')} value={balanceLabel(m.program.type, m.balance)} note={m.expiresAt ? translate('{tarih} tarihinde düşer', { tarih: fmtDate(m.expiresAt.slice(0, 10)) }) : undefined} />
+                <StatTile label={translate('Bakiye')} value={balanceLabel(m.program.type, m.balance, currency)} note={m.expiresAt ? translate('{tarih} tarihinde düşer', { tarih: fmtDate(m.expiresAt.slice(0, 10)) }) : undefined} />
               </Grid>
               <Grid size={{ xs: 6, md: 3 }}>
                 <StatTile label={translate('Ziyaret')} value={String(m.visitCount)} note={m.lastVisitAt ? translate('son {tarih}', { tarih: fmtDate(m.lastVisitAt.slice(0, 10)) }) : undefined} />
               </Grid>
               <Grid size={{ xs: 6, md: 3 }}>
-                <StatTile label={translate('Kazanılan')} value={pointsLabel(m.program.type, m.earnedTotal).replace('+', '')} />
+                <StatTile label={translate('Kazanılan')} value={pointsLabel(m.program.type, m.earnedTotal, currency).replace('+', '')} />
               </Grid>
               <Grid size={{ xs: 6, md: 3 }}>
-                <StatTile label={translate('Kullanılan')} value={pointsLabel(m.program.type, m.redeemedTotal).replace('+', '')} />
+                <StatTile label={translate('Kullanılan')} value={pointsLabel(m.program.type, m.redeemedTotal, currency).replace('+', '')} />
               </Grid>
             </Grid>
             <BalanceView program={m.program} member={m} />
@@ -219,7 +222,7 @@ function MemberDialog({ id, branch, branches, smsEnabled, series, onClose }: { i
                 <Typography variant="subtitle2">{translate('Kendi programı olan şubelerde')}</Typography>
                 {m.branchBalances.map((b) => (
                   <Typography key={b.branchId} variant="body2" sx={{ overflowWrap: 'anywhere' }}>
-                    {`${b.branchName} (${b.programName}): ${balanceLabel(m.program.type, b.balance)}`}
+                    {`${b.branchName} (${b.programName}): ${balanceLabel(m.program.type, b.balance, currency)}`}
                   </Typography>
                 ))}
               </Box>
@@ -229,7 +232,7 @@ function MemberDialog({ id, branch, branches, smsEnabled, series, onClose }: { i
               <Card variant="outlined" sx={{ p: 2 }}>
                 {at.own && (
                   <Typography variant="body2" sx={{ mb: 1.5, overflowWrap: 'anywhere' }}>
-                    {translate('{sube} kendi programını kullanıyor: {bakiye}', { sube: branch.name, bakiye: balanceLabel(m.program.type, at.member.balance) })}
+                    {translate('{sube} kendi programını kullanıyor: {bakiye}', { sube: branch.name, bakiye: balanceLabel(m.program.type, at.member.balance, currency) })}
                   </Typography>
                 )}
                 <OperatePanel key={branch.id} member={at.member} program={{ ...m.program, ...at.own }} branchId={branch.id} smsEnabled={smsEnabled} ownRules={!!at.own || !!m.tier} />
@@ -274,7 +277,7 @@ function MemberDialog({ id, branch, branches, smsEnabled, series, onClose }: { i
                           )}
                         </TableCell>
                         <TableCell align="right" sx={NUM}>
-                          {pointsLabel(m.program.type, t.points)}
+                          {pointsLabel(m.program.type, t.points, currency)}
                         </TableCell>
                         <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{t.branchName ?? '–'}</TableCell>
                         <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t.note ?? ''}</TableCell>
@@ -321,6 +324,7 @@ function MemberDialog({ id, branch, branches, smsEnabled, series, onClose }: { i
 
 export function LoyaltyMembersPage() {
   const units = useLoyaltyUnits();
+  const currency = units.business?.currency;
   const [params, setParams] = useSearchParams();
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -338,7 +342,7 @@ export function LoyaltyMembersPage() {
   const program = units.business;
 
   return (
-    <>
+    <LoyaltyCurrency.Provider value={currency}>
       <PageHeader
         title={translate('Sadakat üyeleri')}
         subtitle={translate('Üye kartları, bakiyeler ve son ziyaretler. Telefon kişisel veridir; yalnızca açık rızayla kaydedilir.')}
@@ -419,7 +423,7 @@ export function LoyaltyMembersPage() {
                     </TableCell>
                     <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' }, whiteSpace: 'nowrap' }}>{m.phone ?? '–'}</TableCell>
                     <TableCell align="right" sx={NUM}>
-                      {balanceLabel(program?.programType, m.balance)}
+                      {balanceLabel(program?.programType, m.balance, currency)}
                     </TableCell>
                     <TableCell align="right" sx={{ ...NUM, display: { xs: 'none', md: 'table-cell' } }}>
                       {m.visitCount}
@@ -453,6 +457,6 @@ export function LoyaltyMembersPage() {
         />
       )}
       {openId && <MemberDialog key={openId} id={openId} branch={units.branch} branches={units.businessBranches} smsEnabled={units.smsEnabled} series={!!units.scope.data?.memberReport && !!program?.canManage} onClose={() => setParam('uye', '')} />}
-    </>
+    </LoyaltyCurrency.Provider>
   );
 }

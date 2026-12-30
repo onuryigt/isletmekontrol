@@ -10,6 +10,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { DAY, dayIn, parseDay } from './dates';
 import { BulkOvertimeDto, CreateOvertimeDto, DecideOvertimeDto, DeclareOvertimeDto, OvertimeQueryDto } from './phase41.dto';
 import { branchFilter, branchTimeZone, loadActiveMember, loadBranch, visibility, workplacesOf, worksAt } from './workplace';
+import { labelText } from '../i18n/label-text';
 
 export const OVERTIME_STATUS_LABEL: Record<string, string> = {
   PENDING: 'Onay bekliyor',
@@ -87,9 +88,9 @@ export class OvertimeService {
         approvedMinutes: r.approvedMinutes,
         adjusted: r.status === 'APPROVED' && r.approvedMinutes !== r.declaredMinutes,
         status: r.status,
-        statusLabel: OVERTIME_STATUS_LABEL[r.status],
+        statusLabel: labelText(OVERTIME_STATUS_LABEL[r.status]),
         source: r.source,
-        sourceLabel: OVERTIME_SOURCE_LABEL[r.source] ?? r.source,
+        sourceLabel: labelText(OVERTIME_SOURCE_LABEL[r.source]) ?? r.source,
         note: r.note,
         decisionNote: r.decisionNote,
         decidedByName: r.decidedById ? (user.get(r.decidedById) ?? null) : null,

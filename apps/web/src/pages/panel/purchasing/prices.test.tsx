@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { type OrderMail, type PriceComparison, type PurchaseOrder, type PurchasingMeta, type SupplierPrice, unitPriceInput, unitPriceOf } from '../../../lib/purchasing';
 import { BRANCH_ID, BUSINESS_ID, gate, reply } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
+import { quoteMailto } from './QuoteRequestDialog';
 import { baseRoutes, lookup, signedIn, stockAccess, WH_MAIN } from '../stock/fixtures';
 
 const SUP_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -59,6 +60,80 @@ async function openSend(user: ReturnType<typeof userEvent.setup>, name: string |
   await user.click(await screen.findByRole('button', { name }));
   return screen.findByRole('dialog', { name: 'Tedarikçiye gönder: S-00001' });
 }
+
+describe('fiyat listesini dosyadan alma', () => {
+  it('tedarikçi seçilir, dosya önizlenir, onaylanınca yazılır', async () => {
+    const user = userEvent.setup();
+    const result = (dryRun: boolean) => ({
+      dryRun,
+      summary: { total: 2, create: 1, update: 0, skip: 0, error: 1 },
+      rows: [
+        { row: 2, code: 'STK-0001', name: 'Un', action: 'CREATE', messages: ['20,00 TL / kg yerine 21,50 TL / kg.'] },
+        { row: 3, code: '', name: 'Bilinmeyen', action: 'ERROR', messages: ['Bu ürüne ait stok kartı bulunamadı.'] },
+      ],
+    });
+    const { api } = renderApp(`${PATH}?sekme=fiyatlar&tedarikci=${SUP_A}`, {
+      ...signedIn,
+      routes: routes({ 'GET /purchasing/prices': { items: [price()], count: 1, truncated: false }, 'POST /purchasing/prices/import': (r: { body: { dryRun: boolean } }) => result(r.body.dryRun) }, meta({ acceptsPriceImport: true })),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Dosyadan al' }));
+    await user.click(await screen.findByRole('button', { name: 'Dosya seçmeye geç' }));
+    const dialog = await screen.findByRole('dialog', { name: /Değirmen fiyat listesini al/ });
+    await user.upload(within(dialog).getByLabelText('İçe aktarılacak dosya'), new File(['Ürün adı;Birim;Birim fiyat (TL, KDV hariç)\nUn;kg;21,50\nBilinmeyen;kg;5\n'], 'liste.csv', { type: 'text/csv' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Ön izle' }));
+    expect(await within(dialog).findByText('20,00 TL / kg yerine 21,50 TL / kg.')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Hatasız 1 satırı içe aktar' }));
+    expect(await within(dialog).findByText(/İçe aktarma tamamlandı/)).toBeInTheDocument();
+    const sent = api.calls.filter((r) => r.path === '/purchasing/prices/import').map((r) => r.body as Record<string, unknown>);
+    expect(sent.map((b) => b.dryRun)).toEqual([true, false]);
+    expect(sent[1]).toMatchObject({ businessId: BUSINESS_ID, supplierId: SUP_A, validTo: null });
+    expect((sent[1].rows as object[])[0]).toMatchObject({ name: 'Un', unit: 'kg', unitPrice: '21,50' });
+  });
+
+  it('eski sunucuda düğme çıkmaz', async () => {
+    renderApp(`${PATH}?sekme=fiyatlar`, { ...signedIn, routes: routes({ 'GET /purchasing/prices': { items: [price()], count: 1, truncated: false } }) });
+    expect(await screen.findByRole('button', { name: 'Fiyat ekle' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Dosyadan al' })).toBeNull();
+  });
+});
+
+describe('teklif isteme', () => {
+  it('seçilen ürün ve tedarikçilerle ileti hazırlar; şimdiki fiyatı yazmaz', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${PATH}?sekme=fiyatlar`, {
+      ...signedIn,
+      routes: routes({ 'GET /purchasing/prices': { items: [price()], count: 1, truncated: false }, 'GET /purchasing/prices/template': reply(500, { message: 'Dosya hazırlanamadı.' }) }, meta({ acceptsQuoteRequest: true })),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Teklif iste' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Fiyat teklifi iste' });
+    await user.click(within(dialog).getByRole('button', { name: 'İletiyi hazırla' }));
+    expect(await within(dialog).findByText('En az bir ürün ekleyin.')).toBeInTheDocument();
+    await user.click(await within(dialog).findByRole('combobox', { name: '1. ürün' }));
+    const first = (await screen.findAllByRole('option'))[0];
+    await user.click(first);
+    await user.type(within(dialog).getByLabelText('Yaklaşık miktar'), '100');
+    await user.click(within(dialog).getByRole('button', { name: 'İletiyi hazırla' }));
+    expect(await within(dialog).findByText('En az bir tedarikçi seçin.')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Değirmen' }));
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Toptancı' }));
+    await user.click(within(dialog).getByRole('button', { name: 'İletiyi hazırla' }));
+    const body = (await within(dialog).findByLabelText('İleti metni')) as HTMLTextAreaElement;
+    expect(body.value).toMatch(/yaklaşık 100 /);
+    expect(body.value).toContain('Yılmaz Kafe');
+    expect(body.value).not.toMatch(/₺|TL/);
+    expect(within(dialog).getByRole('link', { name: 'Değirmen için e-posta aç' })).toHaveAttribute('href', expect.stringMatching(/^mailto:siparis@degirmen\.test\?subject=/));
+    expect(within(dialog).queryByRole('link', { name: /Toptancı/ })).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Doldurulacak dosyayı indir' }));
+    expect(await within(dialog).findByText('Dosya hazırlanamadı.')).toBeInTheDocument();
+    expect(api.calls.filter((c) => c.path.startsWith('/purchasing/prices/template'))).toHaveLength(1);
+  });
+
+  it('uzun metin e-posta bağlantısına sığmazsa yalnız konu yazılır', () => {
+    expect(quoteMailto('a@b.test', 'Konu', 'kısa').bodyIncluded).toBe(true);
+    const long = quoteMailto('a@b.test', 'Konu', 'ş'.repeat(1000));
+    expect(long).toEqual({ href: 'mailto:a@b.test?subject=Konu', bodyIncluded: false });
+  });
+});
 
 describe('tedarikçi fiyatı yazımı', () => {
   it('kuruşun altını kaybetmez, geçersizi reddeder', () => {

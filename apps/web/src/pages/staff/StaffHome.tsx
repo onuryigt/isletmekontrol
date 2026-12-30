@@ -42,6 +42,7 @@ import { useAvailableOpenShifts, useBranches, useBusinesses, useMyAckDocuments }
 import { MY_TRAINING_PATH, useMyTraining } from '../../lib/training';
 import { useAccess, useSession } from '../../lib/session';
 import { ColorModeButton } from '../../components/ColorModeButton';
+import { StaffLanguageMenu } from '../../components/shell/StaffLanguage';
 import { NotificationBell } from '../../components/NotificationBell';
 import { StatusBadge } from '../../components/ui';
 import { Logo } from '../auth/AuthShell';
@@ -149,6 +150,7 @@ export function StaffHome() {
             <Typography fontWeight={700} sx={{ flex: 1 }}>
               {BRAND}
             </Typography>
+            <StaffLanguageMenu />
             <ColorModeButton color="inherit" />
             <NotificationBell variant="staff" />
             {accounts.length > 1 && (
@@ -273,14 +275,14 @@ export function StaffHome() {
           )}
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
             {cards.map((c) => (
-              <Card key={c.key} component="section" aria-label={c.title}>
+              <Card key={c.key} component="section" aria-label={translate(c.title)}>
                 <CardActionArea onClick={() => navigate(c.to)} sx={{ p: 2, minHeight: 150, height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
                   <IconBox>{c.icon}</IconBox>
                   <Typography fontWeight={600} sx={{ mt: 1.5 }}>
-                    {c.title}
+                    {translate(c.title)}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
-                    {c.key === 'openShifts' && openCount > 0 ? translate('{openCount} vardiya başvuruya açık.', { openCount }) : c.text}
+                    {c.key === 'openShifts' && openCount > 0 ? translate('{openCount} vardiya başvuruya açık.', { openCount }) : translate(c.text)}
                   </Typography>
                 </CardActionArea>
               </Card>

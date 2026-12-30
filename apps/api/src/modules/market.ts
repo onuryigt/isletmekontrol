@@ -1,3 +1,6 @@
+import { t } from '../i18n/dictionary';
+import { currentLanguage } from '../i18n/language';
+import { moduleText } from './module-text';
 import { modulePriceKurus, type PricingConfig } from '../billing/pricing';
 import type { ModuleState } from './module-state';
 import { isModuleKey, isStandardModule, ModuleKey, moduleCategoryLabel, MODULES } from './modules';
@@ -102,7 +105,7 @@ export function marketCatalog(state: ModuleState, pricing: PricingConfig, isOwne
       const entitled = entitlement.keys.includes(m.key);
       const [actionPath, actionPermission] = actions[m.key];
       return {
-        key: m.key, label: m.label, description: m.description, category: moduleCategoryLabel(m.category),
+        key: m.key, ...moduleText(m), category: t(currentLanguage(), moduleCategoryLabel(m.category)),
         version: MARKET_VERSION, status: 'available' as const, requires: [...m.requires],
         entitled, basis: entitled ? entitlement.basis : null, enabled: active.includes(m.key),
         standard: isStandardModule(m.key),
@@ -112,7 +115,9 @@ export function marketCatalog(state: ModuleState, pricing: PricingConfig, isOwne
     integrations: MARKET_INTEGRATIONS.map((item) => {
       const requires = marketRequirements(item.key)!;
       // Bu alanlar sadece hesap modüllerini gösterir. Şube izni ve sağlayıcı bağlantısı ayrı denetlenir.
-      return { ...item, requires, open: !closed.includes(item.key), monthlyKurus: null,
+      const lang = currentLanguage();
+      return { ...item, label: t(lang, item.label), category: t(lang, item.category), description: t(lang, item.description),
+        prerequisites: item.prerequisites.map((p) => t(lang, p)), requires, open: !closed.includes(item.key), monthlyKurus: null,
         entitled: requires.every((key) => entitlement.keys.includes(key)),
         enabled: requires.every((key) => active.includes(key)),
       };

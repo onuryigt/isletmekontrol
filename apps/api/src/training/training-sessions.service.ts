@@ -51,6 +51,7 @@ import { PersonRow, TrainingCtx, TrainingService } from './training.service';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { notifyLocalized } from '../notices/localized-notify';
+import { labelText } from '../i18n/label-text';
 
 const MANAGE = 'PERSONNEL_MANAGE';
 const VIEW = 'PERSONNEL_VIEW';
@@ -314,7 +315,7 @@ export class TrainingSessionService {
             membershipId: r.membershipId,
             personName: ctx.personById.get(r.membershipId)?.name ?? r.personName,
             rsvp: r.rsvp,
-            rsvpLabel: RSVP_LABEL[r.rsvp as Rsvp] ?? r.rsvp,
+            rsvpLabel: labelText(RSVP_LABEL[r.rsvp as Rsvp]) ?? r.rsvp,
             respondedAt: r.respondedAt,
             declineReason: r.declineReason,
             waitlistedAt: r.waitlistedAt,
@@ -676,7 +677,7 @@ export class TrainingSessionService {
             capacity: s.capacity,
             seatsLeft: s.capacity == null ? null : Math.max(0, s.capacity - rows.filter(holdsSeat).length),
             rsvp: me.rsvp,
-            rsvpLabel: RSVP_LABEL[me.rsvp as Rsvp] ?? me.rsvp,
+            rsvpLabel: labelText(RSVP_LABEL[me.rsvp as Rsvp]) ?? me.rsvp,
             waitlistPosition: me.rsvp === 'WAITLIST' ? queue.findIndex((r) => r.membershipId === access.membershipId) + 1 : null,
             checkedInAt: me.checkedInAt,
             attendance: attendanceOf(me, s.status),
@@ -864,9 +865,9 @@ export class TrainingSessionService {
       subject: n.subject,
       reason: n.reason,
       priority: n.priority,
-      priorityLabel: NEED_PRIORITY_LABEL[n.priority as keyof typeof NEED_PRIORITY_LABEL] ?? n.priority,
+      priorityLabel: labelText(NEED_PRIORITY_LABEL[n.priority as keyof typeof NEED_PRIORITY_LABEL]) ?? n.priority,
       status: n.status,
-      statusLabel: NEED_STATUS_LABEL[n.status as keyof typeof NEED_STATUS_LABEL] ?? n.status,
+      statusLabel: labelText(NEED_STATUS_LABEL[n.status as keyof typeof NEED_STATUS_LABEL]) ?? n.status,
       membershipId: n.membershipId,
       personName: n.membershipId ? (ctx.personById.get(n.membershipId)?.name ?? null) : null,
       branchId: n.branchId,

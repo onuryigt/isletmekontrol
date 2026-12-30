@@ -66,6 +66,7 @@ import { t, type Lang } from '../i18n/dictionary';
 import { notifyLocalized } from '../notices/localized-notify';
 import { PANEL_USERS } from '../members/login-type';
 import { foldTr, trContains } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 const MANAGE = 'DOC_ACK_MANAGE';
 const VIEW = 'DOC_ACK_VIEW';
@@ -1506,7 +1507,7 @@ export class AckDocumentsService {
       inAudience,
       requiresConfirmation: doc.requiresConfirmation,
       state,
-      stateLabel: STATE_LABEL[state],
+      stateLabel: labelText(STATE_LABEL[state]),
       dueDate: inAudience && state !== 'CONFIRMED' && state !== 'INFO' ? status.dueDay : null,
       versionId: current.id,
       versionNumber: current.number,

@@ -38,6 +38,7 @@ import {
   SensitiveValues,
 } from './profile-fields';
 import { isoDay } from './validators';
+import { labelText } from '../i18n/label-text';
 
 type ChangeRow = NonNullable<Awaited<ReturnType<Tx['memberProfileChange']['findUnique']>>>;
 type ProfileRow = NonNullable<Awaited<ReturnType<Tx['memberProfile']['findUnique']>>>;
@@ -99,7 +100,7 @@ export class ProfileChangesService {
       ? [
           ...PLAIN_FIELDS.filter((f) => f in plain).map((f) => ({
             field: f as string,
-            label: FIELD_LABELS[f],
+            label: labelText(FIELD_LABELS[f]),
             sensitive: false,
             from: currentPlain(profile, f),
             to: plain[f] ?? null,
@@ -109,7 +110,7 @@ export class ProfileChangesService {
             const current = tryOpenField({ accountId, ownerId: change.membershipId, field: f }, profile?.[SENSITIVE_COLUMN[f]] ?? null);
             return {
               field: f as string,
-              label: FIELD_LABELS[f],
+              label: labelText(FIELD_LABELS[f]),
               sensitive: true,
               from: reveal ? current : maskOf(f, current),
               to: reveal ? next : maskOf(f, next),

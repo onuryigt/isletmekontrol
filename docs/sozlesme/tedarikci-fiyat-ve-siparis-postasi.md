@@ -44,6 +44,26 @@ Yetki: görmek `STOCK_VIEW` ya da `STOCK_MANAGE` (işletmenin bir şubesi yeter)
 
 `validFrom` boşsa bugün, `validTo` boşsa süresiz (son gün dahildir).
 
+### Fiyat listesini dosyadan alma
+
+`GET /purchasing/meta` → `acceptsPriceImport: true` ise vardır; bu alan yoksa düğmeyi göstermeyin.
+
+- `GET /purchasing/prices/template?businessId=…&supplierId=…&format=xlsx|csv`: tedarikçiye doldurtulacak dosya. Tedarikçinin geçerli fiyatları satır olarak gelir.
+- Teklif isteme (`meta.acceptsQuoteRequest: true`): aynı adrese `productIds` (virgülle, en çok 100) ve `blank=true` eklenir. Yalnız o ürünler gelir, fiyat sütunu boştur; tedarikçi şimdiki fiyatı görmez.
+- `POST /purchasing/prices/import` (yanıt `200`):
+
+```json
+{ "businessId": "…", "supplierId": "…", "validFrom": "2027-03-01", "validTo": null, "dryRun": true,
+  "rows": [{ "code": "STK-0001", "supplierCode": "", "barcode": "", "name": "Un", "unit": "kg", "unitPrice": "21,50", "note": "" }] }
+```
+
+Yanıt öteki dosyadan alma işlemleriyle aynıdır: `{ dryRun, summary: { total, create, update, skip, error }, rows: [{ row, code, name, action, messages }] }`. `dryRun: true` hiçbir şey yazmaz.
+
+- Ürün sırasıyla stok kodu, barkod, bu tedarikçinin faturalarından öğrenilen eşleşme ve tam adla bulunur. Öğrenilen eşleşmede çarpan varsa (koli 12 adet) fiyat stok birimine bölünür ve `messages` içinde yazılır.
+- Aynı gün başlayan kayıt varsa fiyatı güncellenir (`UPDATE`); fiyat aynıysa ya da fiyat hücresi boşsa satır atlanır (`SKIP`).
+- Hatalı satır (`ERROR`) ötekilerin yazılmasını durdurmaz. Aynı ürünün ikinci satırı hatadır.
+- `"1.250"` bin iki yüz elli liradır; `"0,0225"` gibi kuruşun altındaki fiyat korunur.
+
 `PUT /purchasing/prices/:id`: `unitId`, `unitPrice`, `validFrom`, `validTo` (`null` süresiz), `note`. Gönderilmeyen değişmez. Birim değişiyorsa `unitPrice` da gönderilir. Yanıt satırın kendisidir. `DELETE /purchasing/prices/:id` kaydı kaldırır: `{ "id": "…" }`. Yazılmış siparişlerin fiyatı değişmez, ama fatura uyarısı kalan kayıtlara göre yeniden hesaplanır.
 
 | Hata | Ne zaman |

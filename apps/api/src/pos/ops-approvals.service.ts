@@ -14,6 +14,7 @@ import { OPS_EVENT_TYPES, SUSPICIOUS_LABEL } from './ops-admin.service';
 import { ApprovalsQueryDto, PreviewRulesDto } from './ops.dto';
 import { tmsg } from '../i18n/msg';
 import { undoneEvents } from './undone-events';
+import { labelText } from '../i18n/label-text';
 
 const PERM = 'POS_MANAGE';
 const DAY = 86_400_000;
@@ -204,7 +205,7 @@ export class PosApprovalsService {
             ? { id: a.ticketId, number: t?.number ?? a.ticketNumber, tableName: t?.table?.name ?? null, lineCount: t ? t.lines.length : null, total: t?.total ?? null, status: t?.status ?? null }
             : null,
           requesterDay: { date, counts: ds?.counts ?? { VOID: 0, WASTE: 0, TREAT: 0 }, amounts: ds?.amounts ?? { VOID: 0, WASTE: 0, TREAT: 0 } },
-          flags: flags.map((f) => ({ key: f, label: SUSPICIOUS_LABEL[f] })),
+          flags: flags.map((f) => ({ key: f, label: labelText(SUSPICIOUS_LABEL[f]) })),
         };
       });
 

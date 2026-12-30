@@ -10,6 +10,7 @@
  * yoksa asistan hazır soruları önerir.
  */
 import { asksOpenDebt, asksTomorrow, HOW_TO, matchReport, NOT_LATE_STAFF, takeNames, unitName } from './report-questions';
+import { labelText } from '../i18n/label-text';
 
 export type ToolCategory = 'SALES' | 'FINANCE' | 'STAFF' | 'OPERATIONS';
 
@@ -55,11 +56,11 @@ export interface ToolMeta {
 
 /** Hazır sorunun başlangıç ekranındaki grubu. */
 export const presetGroup = (t: ToolMeta, manyBranches: boolean): { key: string; label: string } =>
-  t.branches && manyBranches ? BRANCH_GROUP : { key: t.category, label: CATEGORY_LABEL[t.category] };
+  t.branches && manyBranches ? BRANCH_GROUP : { key: t.category, label: labelText(CATEGORY_LABEL[t.category]) };
 
 /** Başlangıç ekranındaki gruplar, sırasıyla. */
 export const presetGroups = (manyBranches: boolean): { key: string; label: string }[] =>
-  Object.entries(CATEGORY_LABEL).flatMap(([key, label]) => (key === 'SALES' && manyBranches ? [{ key, label }, { ...BRANCH_GROUP }] : [{ key, label }]));
+  Object.entries(CATEGORY_LABEL).map(([key, text]) => [key, labelText(text)]).flatMap(([key, label]) => (key === 'SALES' && manyBranches ? [{ key, label }, { ...BRANCH_GROUP }] : [{ key, label }]));
 
 export const TOOL_CATALOG: ToolMeta[] = [
   {

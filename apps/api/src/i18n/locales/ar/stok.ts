@@ -1,5 +1,6 @@
 // Sunucu sözlüğü: stok (ar). Anahtar Türkçe metindir; bkz. src/i18n/dictionary.ts.
 const sozluk: Record<string, string> = {
+  "Depolar": "المستودعات",
   "\"Diğer\" nedeni için açıklama yazın.": "اكتبوا توضيحًا للسبب «أخرى».",
   "\"{ad}\" iki kez gönderildi.": "أُرسل «{ad}» مرتين.",
   "\"{ad}\" nakit kalemi: gelen miktar girilmez.": "البند النقدي «{ad}»: لا تُدخل الكمية الواردة.",

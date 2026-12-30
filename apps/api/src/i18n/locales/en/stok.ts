@@ -1,5 +1,6 @@
 // Sunucu sözlüğü: stok (en). Anahtar Türkçe metindir; bkz. src/i18n/dictionary.ts.
 const sozluk: Record<string, string> = {
+  "Depolar": "Warehouses",
   "\"Diğer\" nedeni için açıklama yazın.": "Enter a description for the \"Other\" reason.",
   "\"{ad}\" iki kez gönderildi.": "\"{ad}\" was submitted twice.",
   "\"{ad}\" nakit kalemi: gelen miktar girilmez.": "\"{ad}\" is a cash item: no incoming quantity is entered.",

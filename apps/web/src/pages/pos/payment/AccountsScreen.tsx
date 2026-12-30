@@ -188,6 +188,9 @@ const unknownCollection = 'Tahsilatın sonucu bilinmiyor. Yeniden ödeme almadan
 type CollectionNotice = { severity: 'success' | 'warning' | 'info'; message: string };
 
 function previousCollection(net: number, reversed: boolean, currency?: string): CollectionNotice {
+  if (net === 0) return reversed
+    ? { severity: 'warning', message: 'Önceki tam indirim geri alınmış.' }
+    : { severity: 'info', message: 'Önceki tam indirim kaydedilmiş. Para alınmadı.' };
   return reversed
     ? { severity: 'warning', message: 'Önceki tahsilat geri alınmış.' }
     : { severity: 'info', message: 'Önceki tahsilat kaydedilmiş. ' + fmtMoney(net, currency) };
@@ -196,9 +199,9 @@ function previousCollection(net: number, reversed: boolean, currency?: string): 
 // Oran yüzde biriminde iki ondalığa kadar girilir. Kuruşa yalnız bir kez yuvarla.
 function percentCut(value: number | null, text: string) {
   const rate = /^\d{1,3}([.,]\d{0,2})?$/.test(text) ? parseAmount(text) : null;
-  if (!value || value > 1_000_000_000 || rate === null || rate >= 10000) return null;
+  if (!value || value > 1_000_000_000 || rate === null || rate > 10000) return null;
   const cents = Math.round(value * rate / 10000);
-  return rate > 0 && !cents ? null : cents;
+  return (rate > 0 && !cents) || (rate < 10000 && cents === value) ? null : cents;
 }
 
 function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; currency?: string; account: PosAccount; onChanged(): void }) {
@@ -209,7 +212,7 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
   const [amount, setAmount] = useState('');
   const [discount, setDiscount] = useState('');
   const [percent, setPercent] = useState(false);
-  const [undo, setUndo] = useState<Entry | null>(null);
+  const [undo, setUndo] = useState<(Entry & { discountAmount?: number }) | null>(null);
   const [uncertainUndo, setUncertainUndo] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const [method, setMethod] = useState<string>('CASH');
@@ -274,7 +277,7 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
       setEntries(rows);
       const key = undoKey(account.id, r.branchId);
       const uncertain = localStorage.getItem(key);
-      const original = rows.find(e => e.id === uncertain && e.kind === 'COLLECTION' && e.amount > 0);
+      const original = rows.find(e => e.id === uncertain && e.kind === 'COLLECTION' && e.amount >= 0 && !e.reversesId);
       // Liste son hareketlerle sınırlı. Satır listeden çıktıysa kendi kimliğiyle sorgula.
       const archived = uncertain && !original && r.acceptsRequestId
         ? await lookupCollection(api, account.id, uncertain).catch(() => null) : null;
@@ -358,8 +361,11 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
   const selectionInvalid = selection !== null && (rows.some(row => row.due <= 0) || !selection.length || selection.length !== rows.length ||
     !Number.isSafeInteger(selectedDue) || (value ?? 0) > Math.min(selectedDue, debt));
   const tickets = sheet && value ? collectionTickets(rows, debt, value) : undefined;
-  const invalid = net <= 0 || !Number.isSafeInteger(debt) || (!!cut && advance > 0) || tickets === null;
-  const blocked = selectionInvalid || invalid || (advance > 0 && !advanceApproved);
+  const canFullyDiscount = acc.fullDiscount === true && acc.canDiscount === true && flags?.acceptsRequestId === true;
+  const full = canFullyDiscount && !!value && cut === value && advance === 0;
+  const noteLabel = full ? 'İndirim gerekçesi' : 'Not';
+  const invalid = (!full && net <= 0) || !Number.isSafeInteger(debt) || (!!cut && advance > 0) || tickets === null;
+  const blocked = selectionInvalid || invalid || (full && (!note.trim() || note.trim().length > 200)) || (advance > 0 && !advanceApproved);
   const collect = async () => {
     if (!value || blocked || sending.current || !flags) return;
     const request = generation.current;
@@ -372,13 +378,13 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
       const result = await sendCollection(api, account.id, flags, {
         ...(flags.acceptsExpectedBalance === true ? { expectedBalance: acc.balance } : {}),
         ...(tickets?.length ? { tickets } : {}),
-        amount: value, ...(cut ? { discount: cut } : {}), method, ...(note.trim() ? { note: note.trim() } : {}),
+        amount: value, ...(cut ? { discount: cut } : {}), method: full ? 'CASH' : method, ...(note.trim() ? { note: note.trim() } : {}),
       }, retryId, active);
       if (!active()) return;
       const reversed = !!(result?.entry?.reversed || result?.entry?.reversal);
       setNotice(reversed || result?.duplicate
         ? previousCollection(net, reversed, currency)
-        : { severity: 'success', message: `${fmtMoney(net, currency)} tahsil edildi.` });
+        : { severity: 'success', message: full ? fmtMoney(value, currency) + ' tam indirim kaydedildi. Para alınmadı.' : `${fmtMoney(net, currency)} tahsil edildi.` });
       resetForm();
       await load();
       onChanged();
@@ -400,9 +406,31 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
 
   const reversible = (entry: Entry) => flags?.canReverseCollection === true && flags.acceptsSessionId === true &&
     !uncertainUndo && !retryId && !unresolved &&
-    entry.kind === 'COLLECTION' && entry.amount > 0 && !entry.reversed && !entry.reversal && !entry.reversesId;
+    entry.kind === 'COLLECTION' && !entry.reversed && !entry.reversal && !entry.reversesId &&
+    (entry.amount > 0 || (entry.amount === 0 && flags.acceptsRequestId === true && acc.fullDiscount === true));
+  const startUndo = async (entry: Entry) => {
+    if (!reversible(entry) || !flags?.drawerSessionId || sending.current) return;
+    setReason('');
+    if (entry.amount > 0) return setUndo(entry);
+    const request = generation.current;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    sending.current = true;
+    try {
+      const saved = await lookupCollection(api, account.id, entry.id);
+      if (generation.current !== request) return;
+      if (!saved || saved.reversed || saved.net !== 0 || !saved.discount) throw new CollectionChanged();
+      setUndo({ ...entry, discountAmount: saved.discount });
+    } catch {
+      if (generation.current === request) setError('Tam indirim doğrulanamadı. Cari hareketlerini yenileyin.');
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  };
   const reverse = async () => {
-    if (!undo || !reversible(undo) || !flags?.drawerSessionId || sending.current || !reason.trim() || reason.trim().length > 200) return;
+    if (!undo || (undo.amount === 0 && !undo.discountAmount) || !reversible(undo) || !flags?.drawerSessionId || sending.current || !reason.trim() || reason.trim().length > 200) return;
     const request = generation.current;
     const key = undoKey(account.id, flags.branchId);
     sending.current = true;
@@ -421,7 +449,9 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
       }
       clearUndo(key, undo.id);
       setUncertainUndo(null);
-      setNotice(reply.duplicate ? { severity: 'info', message: 'Bu tahsilat zaten geri alınmış. Tekrar ödeme yapmayın.' }
+      setNotice(undo.discountAmount ? { severity: 'info', message: reply.duplicate
+        ? 'Tam indirim daha önce geri alınmış. Para vermeyin.' : 'Tam indirim geri alındı. Kasadan para çıkmadı.' }
+        : reply.duplicate ? { severity: 'info', message: 'Bu tahsilat zaten geri alınmış. Tekrar ödeme yapmayın.' }
         : { severity: 'success', message: reply.entry.reversal?.entryId
           ? 'Tahsilat geri alındı. Önceki sayım korundu, bugüne ters kayıt işlendi.' : 'Tahsilat geri alındı.' });
     } catch (err) {
@@ -553,23 +583,23 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
         }}>
           <RegisterTextField label="Tutar" disabled={busy} value={amount} onValue={v => { setAmount(v); setAdvanceApproved(false); }} mode="decimal" error={!!amount && value === null} />
           {acc.canDiscount && <RegisterTextField label={percent ? 'İndirim (%)' : currency && currency !== 'TRY' ? `İndirim (${currency})` : 'İndirim (TL)'} disabled={busy} value={discount} onValue={v => { setDiscount(v); setAdvanceApproved(false); }} error={!!discount && invalid} mode="decimal" />}
-          <TextField select label="Yöntem" disabled={busy} value={method} onChange={(e) => setMethod(e.target.value)}>
+          {!full && <TextField select label="Yöntem" disabled={busy} value={method} onChange={(e) => setMethod(e.target.value)}>
             {COLLECT_METHODS.map((m) => (
               <MenuItem key={m.value} value={m.value}>
                 {m.label}
               </MenuItem>
             ))}
-          </TextField>
+          </TextField>}
         </Box>
         <Box sx={{
           display: 'grid', mt: 1, gap: 1, alignItems: 'center', gridTemplateColumns: 'minmax(0, 1fr)',
           '@container (min-width: 390px)': { gridTemplateColumns: 'minmax(0, 1fr) minmax(148px, 32%)' },
         }}>
-          <NoteKeyboard value={note} onChange={setNote} label="Not" maxLength={200} disabled={busy}>
-            <RegisterTextField label="Not" disabled={busy} value={note} onValue={v => setNote(v)} fullWidth />
+          <NoteKeyboard value={note} onChange={setNote} label={noteLabel} maxLength={200} disabled={busy}>
+            <RegisterTextField label={noteLabel} disabled={busy} value={note} onValue={v => setNote(v)} fullWidth />
           </NoteKeyboard>
           <Button type="submit" variant="contained" disabled={!value || blocked || busy || !flags} sx={{ minHeight: 56, flex: 'none' }}>
-            {busy ? 'Kaydediliyor…' : 'Tahsil et'}
+            {busy ? 'Kaydediliyor…' : full ? 'İndirimi kaydet' : 'Tahsil et'}
           </Button>
         </Box>
         {(tickets === null || (!!value && selectionInvalid)) && <Alert severity="warning">Bu tutar açık adisyonlarla eşleştirilemedi. Daha küçük bir tutar girin veya hesabı yenileyin.</Alert>}
@@ -582,7 +612,9 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
         {uncertainUndo && <Alert severity="warning">{unknownUndo}</Alert>}
         {(unresolved || uncertainUndo) && <Button type="button" disabled={busy || (!flags && !unresolved)} onClick={() => { setError(null); void load(undefined, !!uncertainUndo); }}>Sonucu kontrol et</Button>}
         {!!discount && !selectionInvalid && <Typography sx={{ mt: 1 }} color={invalid ? 'error' : undefined}>
-          {percent && (cut === null || net <= 0) ? '%100’den küçük bir oran seçin. İndirim ve net tahsilat sıfıra yuvarlanmamalı.'
+          {full ? 'Para alınmayacak. İndirim ' + fmtMoney(cut, currency) + ' · Son bakiye ' + fmtMoney(acc.balance + cut, currency)
+            : invalid && canFullyDiscount ? 'İndirim borcu veya tutarı aşamaz. Tam indirim için tutarın tamamını veya %100 girin.'
+            : percent && (cut === null || net <= 0) ? '%100’den küçük bir oran seçin. İndirim ve net tahsilat sıfıra yuvarlanmamalı.'
             : invalid ? 'İndirim tutardan küçük olmalı ve brüt tutar borcu aşmamalı.' : (percent ? 'İndirim ' + fmtMoney(cut ?? 0, currency) + ' · ' : '') + 'Net tahsilat ' + fmtMoney(net, currency) + ' · Son bakiye ' + fmtMoney(acc.balance + (value ?? 0), currency)}
         </Typography>}
         {notice && (
@@ -596,11 +628,11 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
           </Alert>
         )}
       </Box>
-      {undo && <Dialog open slotProps={{ paper: { 'aria-label': 'Tahsilatı geri al' } }} onClose={() => { if (!busy) setUndo(null); }} maxWidth="xs" fullWidth>
+      {undo && <Dialog open slotProps={{ paper: { 'aria-label': undo.discountAmount ? 'İndirimi geri al' : 'Tahsilatı geri al' } }} onClose={() => { if (!busy) setUndo(null); }} maxWidth="xs" fullWidth>
         <Stack spacing={2} p={2}>
-          <Typography variant="h6">{acc.name} · {fmtMoney(undo.amount, currency)}</Typography>
-          <Typography>{undo.methodLabel} · {new Date(undo.createdAt).toLocaleDateString('tr-TR')} {timeOf(undo.createdAt)} · {undo.byName}</Typography>
-          <Alert severity="warning">Varsa bağlı indirim ve borç eşleşmeleri geri alınır. Sayım yapıldıysa bugüne ters kayıt düşülür.</Alert>
+          <Typography variant="h6">{acc.name} · {fmtMoney(undo.discountAmount ?? undo.amount, currency)}</Typography>
+          <Typography>{undo.discountAmount ? 'Tam indirim' : undo.methodLabel} · {new Date(undo.createdAt).toLocaleDateString('tr-TR')} {timeOf(undo.createdAt)} · {undo.byName}</Typography>
+          <Alert severity="warning">{undo.discountAmount ? 'Borç yeniden açılacak. Kasadan para çıkmayacak.' : 'Varsa bağlı indirim ve borç eşleşmeleri geri alınır. Sayım yapıldıysa bugüne ters kayıt düşülür.'}</Alert>
           <NoteKeyboard label="Geri alma nedeni" value={reason} onChange={setReason} maxLength={200} disabled={busy}>
             <RegisterTextField label="Geri alma nedeni" value={reason} onValue={setReason} disabled={busy} error={reason.trim().length > 200} fullWidth />
           </NoteKeyboard>
@@ -622,9 +654,9 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
               <Stack component="li" key={e.id} direction="row" spacing={1} sx={{ py: 0.75, borderBottom: `1px solid ${ds.line}` }}>
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                   <Typography sx={{ fontWeight: 600 }}>
-                    {e.kindLabel ?? (e.amount >= 0 ? 'Tahsilat' : 'Harcama')}
+                    {e.kind === 'COLLECTION' && e.amount === 0 ? 'Tahsilatsız işlem' : e.kindLabel ?? (e.amount >= 0 ? 'Tahsilat' : 'Harcama')}
                     {e.ticketNumber ? ` · Adisyon #${e.ticketNumber}` : ''}
-                    {e.methodLabel ? ` · ${e.methodLabel}` : ''}
+                    {e.amount !== 0 && e.methodLabel ? ` · ${e.methodLabel}` : ''}
                     {e.note ? ` · ${e.note}` : ''}
                     {e.reversed || e.reversal ? ' · geri alındı' : ''}
                   </Typography>
@@ -633,7 +665,7 @@ function AccountDetail({ api, currency, account, onChanged }: { api: PosApi; cur
                     {e.byName ? ` · ${e.byName}` : ''}
                   </Typography>
                   {reversible(e) && (flags?.drawerSessionId
-                    ? <Button disabled={busy} sx={{ minHeight: 44 }} onClick={() => { setReason(''); setUndo(e); }}>Tahsilatı geri al</Button>
+                    ? <Button disabled={busy} sx={{ minHeight: 44 }} onClick={() => void startUndo(e)}>{e.amount === 0 ? 'İndirimi geri al' : 'Tahsilatı geri al'}</Button>
                     : <Typography variant="body2">Geri almak için kasa açın.</Typography>)}
                 </Box>
                 <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: e.amount < 0 ? ds.crit : ds.good }}>{fmtMoney(e.amount, currency)}</Typography>

@@ -45,6 +45,7 @@ import { posAccountSummary, posStatementRows } from '../pos/accounts';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { escapeLike, trContains } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 type PartyRow = Prisma.LedgerPartyGetPayload<{ include: { business: { select: { name: true } } } }>;
 const PARTY_INCLUDE = { business: { select: { name: true } } } satisfies Prisma.LedgerPartyInclude;
@@ -466,9 +467,9 @@ export class PartiesService {
       ]);
       const counts = byKind.map((g) => ({
         kind: g.kind,
-        kindLabel: INVOICE_KIND_LABEL[g.kind as InvoiceKind],
+        kindLabel: labelText(INVOICE_KIND_LABEL[g.kind as InvoiceKind]),
         status: g.status,
-        statusLabel: INVOICE_STATUS_LABEL[g.status as InvoiceStatus],
+        statusLabel: labelText(INVOICE_STATUS_LABEL[g.status as InvoiceStatus]),
         count: g._count._all,
         amount: g._sum.grandTotal ?? 0,
       }));
@@ -481,7 +482,7 @@ export class PartiesService {
         /** Onaylanmadığı için bakiyeye girmeyen belgeler. */
         unapproved: { count: unapproved.reduce((a, c) => a + c.count, 0), amount: unapproved.reduce((a, c) => a + c.amount, 0) },
         lastPayment: lastPayment
-          ? { id: lastPayment.id, kind: lastPayment.kind, kindLabel: INVOICE_KIND_LABEL[lastPayment.kind as InvoiceKind], date: dayOf(lastPayment.documentDate), amount: lastPayment.grandTotal }
+          ? { id: lastPayment.id, kind: lastPayment.kind, kindLabel: labelText(INVOICE_KIND_LABEL[lastPayment.kind as InvoiceKind]), date: dayOf(lastPayment.documentDate), amount: lastPayment.grandTotal }
           : null,
         recurringCosts: recurring.map((c) => ({ id: c.id, name: c.name, amount: c.amount, schedule: c.schedule, branchName: c.branch.name })),
         /** Faturasız girilen giderler (47. aşama gider kayıtları): cari bakiyeye girmez, bilgi içindir. */
@@ -552,7 +553,7 @@ export class PartiesService {
       kindLabel: `${INVOICE_KIND_LABEL[r.doc.kind]}${r.doc.isReturn ? ' (iade)' : ''}`,
       isReturn: r.doc.isReturn,
       status: r.doc.status,
-      statusLabel: INVOICE_STATUS_LABEL[r.doc.status],
+      statusLabel: labelText(INVOICE_STATUS_LABEL[r.doc.status]),
       documentNo: r.doc.documentNo,
       dueDate: r.doc.dueDate,
       description: r.doc.description,

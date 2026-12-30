@@ -46,12 +46,14 @@ function fakeServer() {
     return { ticket: t, duplicate: false };
   }
   const withIds = (opId: string, r: { ticket: Ticket; duplicate: boolean }) => (st.addedIds && added.has(opId) ? { ...r, addedLineIds: added.get(opId) } : r);
+  const payments: { opId: string; amount: number | undefined }[] = [];
   function command(id: string, body: ReplayCommandBody): { ticket: Ticket; duplicate: boolean; addedLineIds?: string[] } {
     if (seen.has(body.clientOpId)) return withIds(body.clientOpId, { ticket: seen.get(body.clientOpId)!, duplicate: true });
     const t = tickets.get(id);
     if (!t) throw new ApiError(404, 'Adisyon bulunamadı.', 'TICKET_NOT_FOUND');
     if (t.status !== 'OPEN') throw new ApiError(409, 'Adisyon kapalı.', 'TICKET_CLOSED', { ticket: t });
     if (body.version !== t.version) throw new ApiError(409, 'Adisyon başka bir işlemle değişti.', 'TICKET_VERSION', { ticket: t });
+    if (body.type === 'PAY') payments.push({ opId: body.clientOpId, amount: body.amount });
     let lines = [...t.lines];
     if (body.type === 'ADD_ITEM') {
       if (st.reject.has(body.menuItemId!)) throw new ApiError(400, 'Ürün satışta değil.', 'POS_ITEM_NOT_FOUND');
@@ -78,6 +80,7 @@ function fakeServer() {
   return {
     st,
     tickets,
+    payments,
     calls,
     replays,
     /** Başka cihazdan değişiklik. */
@@ -914,6 +917,80 @@ describe('eşitleyici (sync)', () => {
     await s.engine.drain();
     expect(s.outbox.size).toBe(0);
     expect(s.srv.tickets.get(id)!.lines[0].quantity).toBe(3);
+  });
+
+  it.each([true, false])('başka kasanın adisyon notu kuyruktaki eski notla ezilmez (güncel sürüm biliniyor: %s)', async known => {
+    const s = setup();
+    const { id } = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    s.flags.offline = true;
+    const e = await s.engine.enqueue(s.base({
+      ticketId: id, cmd: { type: 'SET_TICKET_NOTE', ticketNote: 'Acele' }, base: { note: null },
+    }));
+    s.srv.edit(id, t => ({ ...t, ticketNote: 'Fındık alerjisi' }));
+    if (known) s.engine.noteTicket(s.srv.tickets.get(id)!);
+    s.flags.offline = false;
+    await s.engine.drain();
+    expect(s.srv.calls.filter(c => c.startsWith('command SET_TICKET_NOTE'))).toHaveLength(known ? 0 : 1);
+    expect(s.outbox.find(e.seq)?.conflict).toMatchObject({ options: ['keep_server'] });
+    await s.engine.resolve(e.seq, 'keep_server');
+    await s.engine.drain();
+    expect(s.outbox.size).toBe(0);
+    expect(s.srv.tickets.get(id)?.ticketNote).toBe('Fındık alerjisi');
+  });
+
+  it.each([true, false])('not çakışmasının ardındaki nakit bekler ve çözümden sonra aynı kimlikle bir kez işlenir (güncel sürüm biliniyor: %s)', async known => {
+    const s = setup();
+    const { id } = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    s.flags.offline = true;
+    const e = await s.engine.enqueue(s.base({
+      ticketId: id, cmd: { type: 'SET_TICKET_NOTE', ticketNote: 'Acele' }, base: { note: null },
+    }));
+    const payment = await s.engine.enqueue(s.base({
+      ticketId: id, cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: 'cash', amount: 5000, expectedRemaining: 5000 },
+    }));
+    s.srv.edit(id, t => ({ ...t, ticketNote: 'Fındık alerjisi' }));
+    if (known) s.engine.noteTicket(s.srv.tickets.get(id)!);
+    s.flags.offline = false;
+    await s.engine.drain();
+    await s.engine.drain();
+    expect(s.outbox.byOp(payment.opId)?.state).toBe('queued');
+    expect(s.srv.payments).toEqual([]);
+    expect(s.outbox.find(e.seq)?.conflict).toMatchObject({ options: ['keep_server'] });
+    await s.engine.resolve(e.seq, 'keep_server');
+    await s.engine.drain();
+    await s.engine.drain();
+    expect(s.srv.payments).toEqual([{ opId: payment.opId, amount: 5000 }]);
+    expect(s.outbox.size).toBe(0);
+    expect(s.srv.tickets.get(id)?.ticketNote).toBe('Fındık alerjisi');
+  });
+
+  it('adet çakışması ekrandayken değişen kalem notu eski seçimle ezilmez', async () => {
+    const s = setup();
+    const { id } = await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    s.flags.offline = true;
+    const e = await s.engine.enqueue(s.base({
+      ticketId: id, cmd: { type: 'SET_NOTE', lineId: 'L1', note: 'Acele' },
+      base: { lineId: 'L1', quantity: 1, note: null },
+    }));
+    s.srv.edit(id, t => ({ ...t, lines: t.lines.map(l => ({ ...l, quantity: 2 })) }));
+    s.engine.noteTicket(s.srv.tickets.get(id)!);
+    s.flags.offline = false;
+    await s.engine.drain();
+    const shown = s.outbox.find(e.seq)!;
+    expect(shown.conflict?.options).toContain('apply_mine');
+    s.srv.edit(id, t => ({ ...t, lines: t.lines.map(l => ({ ...l, note: 'Süt alerjisi' })) }));
+    s.engine.noteTicket(s.srv.tickets.get(id)!);
+    await expect(s.engine.resolve(e.seq, 'apply_mine', shown)).rejects.toMatchObject({ code: 'POS_NOTE_CHANGED' });
+    await s.engine.resolve(e.seq, 'keep_server', shown);
+    await s.engine.drain();
+    expect(s.outbox.size).toBe(0);
+    expect(s.srv.tickets.get(id)?.lines[0].note).toBe('Süt alerjisi');
   });
 
   it('kalem başka cihazda değişti ve istemci güncel sürümü (canlı akıştan) zaten biliyor: komut gönderilmeden çakışma (üzerine yazılmaz)', async () => {

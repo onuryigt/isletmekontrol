@@ -32,6 +32,7 @@ import { prepareLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 import { imageAddress, lockMobileContent } from '../mobile-app/mobile-files';
 import { escapeLike } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string, extra: object = {}) => new BadRequestException({ statusCode: 400, code, message, ...extra });
@@ -238,7 +239,7 @@ export async function promotionRows(tx: Tx, businessId: string, timezone: string
       archivedAt,
       activeNow: st.status === 'ACTIVE',
       status: st.status,
-      statusLabel: PROMO_STATUS_LABEL[st.status],
+      statusLabel: labelText(PROMO_STATUS_LABEL[st.status]),
       startsInMinutes: st.startsInMinutes,
       display: formatPromoWindow(p, timezone),
       stats: s,

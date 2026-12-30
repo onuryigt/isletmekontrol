@@ -38,6 +38,7 @@ import { memberAccesses } from '../notifications/recipients';
 import { lockRows } from '../stock/stock-locks';
 import { addDays, billNumber, type BillLine, computeBill, type FeeBasis, type FeeItemInput, type FeeKind, isDay, monthBounds, type RoyaltyRate, splitAmount } from './franchise-fees';
 import { tmsg } from '../i18n/msg';
+import { labelText } from '../i18n/label-text';
 
 const READ = 'FINANCE_VIEW';
 const WRITE = 'FINANCE_MANAGE';
@@ -309,7 +310,7 @@ export class FranchiseOfficeService {
           id: e.id,
           date: dayOf(e.entryDate),
           kind: e.kind,
-          kindLabel: KIND_LABELS[e.kind] ?? e.kind,
+          kindLabel: labelText(KIND_LABELS[e.kind]) ?? e.kind,
           description: e.description,
           reference: e.reference,
           debit: e.amount > 0 ? e.amount : 0,

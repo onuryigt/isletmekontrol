@@ -43,6 +43,7 @@ import {
 } from '../../../lib/loyalty';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSharedBranch } from '../../../lib/sharedBranch';
+import { unitLabel, useLoyaltyCurrency } from '../../../lib/loyaltyCurrency';
 import { t } from '../../../i18n';
 
 /** Kişinin sadakat ekranlarında seçebildiği işletme ve şube; seçim ekranlar arasında korunur. `app`: müşteri uygulaması sayfası. */
@@ -87,6 +88,7 @@ export function UnitSelects({ units, showBranch = true }: { units: ReturnType<ty
 
 /** Damga kartı ya da puan bakiyesinin özeti. */
 export function BalanceView({ program, member }: { program: Pick<LoyaltyProgram, 'type' | 'stampThreshold' | 'stampReward'>; member: Pick<LoyaltyMember, 'balance' | 'available' | 'expiresAt'> }) {
+  const currency = useLoyaltyCurrency();
   if (program.type === 'STAMP') {
     const p = stampProgress(member.balance, program.stampThreshold);
     return (
@@ -103,7 +105,7 @@ export function BalanceView({ program, member }: { program: Pick<LoyaltyProgram,
   if (program.type === 'POINTS') {
     return (
       <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-        {t('Kullanılabilir puan: {tutar}', { tutar: fmtMoney(member.balance) })}
+        {t('Kullanılabilir puan: {tutar}', { tutar: fmtMoney(member.balance, currency) })}
       </Typography>
     );
   }
@@ -191,11 +193,12 @@ export function useMemberAt<T extends LoyaltyMember>(member: T | undefined, bran
 
 /** "Kademe: Dost (%3)…" satırı. */
 export function TierLine({ tier }: { tier: MemberTier | null | undefined }) {
+  const currency = useLoyaltyCurrency();
   if (!tier) return null;
   return (
     <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
       {t('Kademe: {ad} ({oran})', { ad: tier.name, oran: pctOfBp(tier.rateBp) })}
-      {tier.next && ` · ${t('{ad} kademesine {tutar} kaldı', { ad: tier.next.name, tutar: fmtMoney(tier.next.left) })}`}
+      {tier.next && ` · ${t('{ad} kademesine {tutar} kaldı', { ad: tier.next.name, tutar: fmtMoney(tier.next.left, currency) })}`}
     </Typography>
   );
 }
@@ -207,6 +210,7 @@ type OpResult = { member: LoyaltyMember; transaction: LoyaltyTx; discount?: numb
  * kartındaki kodla doğrulanır; SMS kapalıysa yalnızca kart kodu.
  */
 export function OperatePanel({ member, program, branchId, smsEnabled, ownRules = false, onDone }: { member: LoyaltyMember; program: LoyaltyProgram; branchId: string; smsEnabled: boolean; /** Oran kademeden ya da şubenin kendi programından gelir: ortak programın oranıyla tahmin gösterilmez. */ ownRules?: boolean; onDone?(r: OpResult): void }) {
+  const currency = useLoyaltyCurrency();
   const [mode, setMode] = useState<'earn' | 'redeem'>('earn');
   const [amount, setAmount] = useState('');
   const [points, setPoints] = useState('');
@@ -237,7 +241,7 @@ export function OperatePanel({ member, program, branchId, smsEnabled, ownRules =
       { branchId, amount: amountK },
       {
         onSuccess: (r) => {
-          setResult(r.transaction.points ? (program.type === 'STAMP' ? t('{n} damga eklendi. Yeni bakiye: {bakiye}.', { n: r.transaction.points, bakiye: balanceLabel(program.type, r.member.balance) }) : t('{tutar} puan eklendi. Yeni bakiye: {bakiye}.', { tutar: fmtMoney(r.transaction.points), bakiye: balanceLabel(program.type, r.member.balance) })) : t('Ziyaret kaydedildi.'));
+          setResult(r.transaction.points ? (program.type === 'STAMP' ? t('{n} damga eklendi. Yeni bakiye: {bakiye}.', { n: r.transaction.points, bakiye: balanceLabel(program.type, r.member.balance, currency) }) : t('{tutar} puan eklendi. Yeni bakiye: {bakiye}.', { tutar: fmtMoney(r.transaction.points, currency), bakiye: balanceLabel(program.type, r.member.balance, currency) })) : t('Ziyaret kaydedildi.'));
           reset();
           onDone?.(r);
         },
@@ -263,9 +267,9 @@ export function OperatePanel({ member, program, branchId, smsEnabled, ownRules =
       onSuccess: (r) => {
         setResult(
           program.type === 'DISCOUNT'
-            ? t('İndirim uygulandı: {fmtMoney}.', { fmtMoney: fmtMoney(r.discount ?? 0) })
+            ? t('İndirim uygulandı: {fmtMoney}.', { fmtMoney: fmtMoney(r.discount ?? 0, currency) })
             : program.type === 'POINTS'
-              ? t('{tutar} puan kullanıldı. Kalan: {kalan}.', { tutar: fmtMoney(r.transaction.amount ?? 0), kalan: fmtMoney(r.member.balance) })
+              ? t('{tutar} puan kullanıldı. Kalan: {kalan}.', { tutar: fmtMoney(r.transaction.amount ?? 0, currency), kalan: fmtMoney(r.member.balance, currency) })
               : t('Ödül verildi: {odul}. Kalan: {n} damga.', { odul: r.transaction.note ?? program.stampReward, n: r.member.balance }),
         );
         reset();
@@ -298,10 +302,10 @@ export function OperatePanel({ member, program, branchId, smsEnabled, ownRules =
         <>
           <TextField
             size="small"
-            label={t('Alışveriş tutarı (TL)')}
+            label={unitLabel(t('Alışveriş tutarı (TL)'), currency)}
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            helperText={ownRules && program.type !== 'DISCOUNT' ? t('Miktar kaydedince, bu şubede geçerli kurala göre hesaplanır.') : amountK ? (program.type === 'DISCOUNT' ? t('Ziyaret olarak sayılır.') : t('Kazanılacak: {miktar}', { miktar: program.type === 'STAMP' ? t('{n} damga', { n: earnPreview(program, amountK) }) : fmtMoney(earnPreview(program, amountK)) })) : program.minSpend ? t('En az {fmtMoney} harcamada geçerli.', { fmtMoney: fmtMoney(program.minSpend) }) : undefined}
+            helperText={ownRules && program.type !== 'DISCOUNT' ? t('Miktar kaydedince, bu şubede geçerli kurala göre hesaplanır.') : amountK ? (program.type === 'DISCOUNT' ? t('Ziyaret olarak sayılır.') : t('Kazanılacak: {miktar}', { miktar: program.type === 'STAMP' ? t('{n} damga', { n: earnPreview(program, amountK) }) : fmtMoney(earnPreview(program, amountK), currency) })) : program.minSpend ? t('En az {fmtMoney} harcamada geçerli.', { fmtMoney: fmtMoney(program.minSpend, currency) }) : undefined}
             slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }}
           />
           <Button variant="contained" onClick={doEarn} disabled={busy}>
@@ -315,21 +319,21 @@ export function OperatePanel({ member, program, branchId, smsEnabled, ownRules =
           {program.type === 'POINTS' && (
             <TextField
               size="small"
-              label={t('Kullanılacak puan (TL)')}
+              label={unitLabel(t('Kullanılacak puan (TL)'), currency)}
               value={points}
               onChange={(e) => setPoints(e.target.value)}
               placeholder={tlInput(member.balance)}
-              helperText={t('Boş bırakılırsa bütün puan ({tutar}) kullanılır.', { tutar: fmtMoney(member.balance) })}
+              helperText={t('Boş bırakılırsa bütün puan ({tutar}) kullanılır.', { tutar: fmtMoney(member.balance, currency) })}
               slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }}
             />
           )}
           {program.type === 'DISCOUNT' && (
             <TextField
               size="small"
-              label={t('Alışveriş tutarı (TL)')}
+              label={unitLabel(t('Alışveriş tutarı (TL)'), currency)}
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              helperText={ownRules ? t('Miktar kaydedince, bu şubede geçerli kurala göre hesaplanır.') : amountK ? t('İndirim: {fmtMoney}', { fmtMoney: fmtMoney(discountPreview(program, amountK)) }) : t('%{v} indirim{v2}', { v: program.discountRateBp / 100, v2: program.discountCap ? `, en çok ${fmtMoney(program.discountCap)}` : '' })}
+              helperText={ownRules ? t('Miktar kaydedince, bu şubede geçerli kurala göre hesaplanır.') : amountK ? t('İndirim: {fmtMoney}', { fmtMoney: fmtMoney(discountPreview(program, amountK), currency) }) : t('%{v} indirim{v2}', { v: program.discountRateBp / 100, v2: program.discountCap ? `, en çok ${fmtMoney(program.discountCap, currency)}` : '' })}
               slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }}
             />
           )}

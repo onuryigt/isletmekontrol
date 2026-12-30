@@ -15,6 +15,7 @@ import { fmtDateTime, fmtMoney } from '../../../lib/format';
 import { resultUnknown, wasRepeat, withRequestId } from '../../../lib/requestIds';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
+import { unitLabel, useLoyaltyCurrency } from '../../../lib/loyaltyCurrency';
 import { t, tx } from '../../../i18n';
 import { useApproval } from '../../pos/payment/useApproval';
 
@@ -40,6 +41,7 @@ export function linesAmount(lines: RefundInfo['lines'], picks: Record<string, nu
 }
 
 export function PartialRefundDialog({ businessId, paymentId, onClose, invalidate }: { businessId: string; paymentId: string; onClose: () => void; invalidate: string[] }) {
+  const currency = useLoyaltyCurrency();
   const { api, accountId } = useSession();
   const qc = useQueryClient();
   const info = useQuery({
@@ -84,7 +86,7 @@ export function PartialRefundDialog({ businessId, paymentId, onClose, invalidate
         {info.isPending ? <Loading /> : !d ? <ErrorAlert error={info.error} /> : (
           <Stack spacing={2} sx={{ pt: 1 }}>
             <Typography role="status">
-              {t('Ödenen')}: {fmtMoney(d.amount)} · {t('İade edilen')}: {fmtMoney(d.refundedAmount)} · <strong>{t('Kalan iade edilebilir')}: {fmtMoney(d.remaining)}</strong>
+              {t('Ödenen')}: {fmtMoney(d.amount, currency)} · {t('İade edilen')}: {fmtMoney(d.refundedAmount, currency)} · <strong>{t('Kalan iade edilebilir')}: {fmtMoney(d.remaining, currency)}</strong>
             </Typography>
             {d.ticket && <Typography variant="body2" color="text.secondary">{t('Adisyon')} #{d.ticket.number} · {d.ticket.status === 'OPEN' ? t('Açık: uygulama ödemesi silinip kalan tutar yeniden işlenir.') : t('Kapalı: iade adisyonun kendi iadesiyle yapılır.')}</Typography>}
             {waiting && <Alert severity="info">{t('İade sürüyor. Ödeme kuruluşu yanıt verince tamamlanır; yeni iade o zaman yapılır.')}</Alert>}
@@ -95,7 +97,7 @@ export function PartialRefundDialog({ businessId, paymentId, onClose, invalidate
             </RadioGroup>
             {block && <Alert severity="info">{block}</Alert>}
             {!block && active === 'amount' && (
-              <TextField label={t('İade tutarı (TL)')} value={text} onChange={(e) => setText(e.target.value)} autoFocus slotProps={{ htmlInput: { inputMode: 'decimal' } }}
+              <TextField label={unitLabel(t('İade tutarı (TL)'), currency)} value={text} onChange={(e) => setText(e.target.value)} autoFocus slotProps={{ htmlInput: { inputMode: 'decimal' } }}
                 error={over} helperText={over ? t('Kalan iade edilebilir tutarı aşıyor.') : ' '} />
             )}
             {!block && active === 'lines' && (
@@ -104,8 +106,8 @@ export function PartialRefundDialog({ businessId, paymentId, onClose, invalidate
                   {d.lines.filter((l) => l.refundable > 0).map((l) => (
                     <Stack key={l.id} direction="row" spacing={1} alignItems="center">
                       <Typography component="div" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
-                        {l.name} · {fmtMoney(l.total)}
-                        {!!l.points && <Typography variant="body2" color="text.secondary">{t('{tutar} puan dahil', { tutar: fmtMoney(l.points) })}</Typography>}
+                        {l.name} · {fmtMoney(l.total, currency)}
+                        {!!l.points && <Typography variant="body2" color="text.secondary">{t('{tutar} puan dahil', { tutar: fmtMoney(l.points, currency) })}</Typography>}
                       </Typography>
                       <TextField size="small" type="number" sx={{ width: 96 }} label={t('Adet')} disabled={!!l.points} value={picks[l.id] ?? ''}
                         slotProps={{ htmlInput: { min: 0, max: l.refundable, step: 1, 'aria-label': `${l.name} ${t('iade adedi')}` } }}
@@ -114,7 +116,7 @@ export function PartialRefundDialog({ businessId, paymentId, onClose, invalidate
                     </Stack>
                   ))}
                   {d.lines.some((l) => l.refundable > 0 && !!l.points) && <Alert severity="info">{t('Puanla ödenen ürünün iadesini kasadan, adisyondan yapın. Puan üyeye puan olarak döner, para olarak verilmez.')}</Alert>}
-                  <Typography role="status" color={over ? 'error' : undefined}>{t('Seçilen tutar')}: {fmtMoney(amount)}{over ? ` · ${t('Kalan iade edilebilir tutarı aşıyor.')}` : ''}</Typography>
+                  <Typography role="status" color={over ? 'error' : undefined}>{t('Seçilen tutar')}: {fmtMoney(amount, currency)}{over ? ` · ${t('Kalan iade edilebilir tutarı aşıyor.')}` : ''}</Typography>
                 </Stack>
               ) : <Alert severity="info">{t('İade edilebilir kalem kalmadı.')}</Alert>
             )}
@@ -129,8 +131,8 @@ export function PartialRefundDialog({ businessId, paymentId, onClose, invalidate
                 <List dense aria-label={t('Önceki iadeler')}>
                   {d.refunds.map((r) => (
                     <ListItem key={r.id} disableGutters sx={{ gap: 1, flexWrap: 'wrap' }}>
-                      <ListItemText primary={`${fmtMoney(r.amount)} · ${r.reason}`} secondary={`${fmtDateTime(r.createdAt)} · ${r.byName}${r.lines?.length ? ' · ' + r.lines.map((l) => `${l.quantity} × ${l.name}`).join(', ') : ''}${r.status && r.status !== 'DONE' ? ' · ' + t(STATUS[r.status]) : ''}${r.status === 'FAILED' && r.error ? ': ' + r.error : ''}`} />
-                      {r.status === 'FAILED' && <Button size="small" variant="outlined" disabled={retry.isPending || save.isPending} onClick={() => retry.mutate(r.id, { onError: reload })} aria-label={t('{tutar} iadesini yeniden dene', { tutar: fmtMoney(r.amount) })}>{t('Yeniden dene')}</Button>}
+                      <ListItemText primary={`${fmtMoney(r.amount, currency)} · ${r.reason}`} secondary={`${fmtDateTime(r.createdAt)} · ${r.byName}${r.lines?.length ? ' · ' + r.lines.map((l) => `${l.quantity} × ${l.name}`).join(', ') : ''}${r.status && r.status !== 'DONE' ? ' · ' + t(STATUS[r.status]) : ''}${r.status === 'FAILED' && r.error ? ': ' + r.error : ''}`} />
+                      {r.status === 'FAILED' && <Button size="small" variant="outlined" disabled={retry.isPending || save.isPending} onClick={() => retry.mutate(r.id, { onError: reload })} aria-label={t('{tutar} iadesini yeniden dene', { tutar: fmtMoney(r.amount, currency) })}>{t('Yeniden dene')}</Button>}
                     </ListItem>
                   ))}
                 </List>

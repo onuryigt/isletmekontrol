@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
@@ -32,7 +32,7 @@ import { OrderMailService } from './order-mail.service';
 import { InvoiceLinksService } from './invoice-links.service';
 import { PurchasingService } from './purchasing.service';
 import { SupplierPricesService } from './supplier-prices.service';
-import { ComparePricesQueryDto, CreateSupplierPricesDto, SupplierPriceQueryDto, UpdateSupplierPriceDto, YearlyPurchasesQueryDto } from './supplier-prices.dto';
+import { ComparePricesQueryDto, CreateSupplierPricesDto, ImportSupplierPricesDto, PriceTemplateQueryDto, SupplierPriceQueryDto, UpdateSupplierPriceDto, YearlyPurchasesQueryDto } from './supplier-prices.dto';
 import { YearlyPurchasesService } from './yearly-purchases.service';
 import { requestLanguage } from '../i18n/language';
 
@@ -61,7 +61,7 @@ export class PurchasingController {
 
   @Get('meta')
   async meta(@CurrentAccess() access: Access, @Query() q: ScopeQueryDto) {
-    return { ...(await this.purchasing.meta(access, q)), acceptsSupplierPrices: true, acceptsInvoiceLinks: true, acceptsRejected: true, orderMail: this.mails.availability(await requestLanguage()) };
+    return { ...(await this.purchasing.meta(access, q)), acceptsSupplierPrices: true, acceptsPriceImport: true, acceptsQuoteRequest: true, acceptsInvoiceLinks: true, acceptsRejected: true, orderMail: this.mails.availability(await requestLanguage()) };
   }
 
   @Put('settings')
@@ -214,6 +214,19 @@ export class PurchasingController {
   @Post('prices')
   createPrices(@CurrentAccess() access: Access, @Body() dto: CreateSupplierPricesDto) {
     return this.prices.create(access, dto);
+  }
+
+  /** Tedarikçiye doldurtulacak fiyat listesi dosyası (`format=csv|xlsx`). */
+  @Get('prices/template')
+  async priceTemplate(@CurrentAccess() access: Access, @Query() q: PriceTemplateQueryDto, @Res() res: Response) {
+    await this.send(access, res, 'supplier-price-template', await this.prices.template(access, q));
+  }
+
+  /** Fiyat listesini dosyadan alır; `dryRun` yalnız önizler. */
+  @Post('prices/import')
+  @HttpCode(200)
+  importPrices(@CurrentAccess() access: Access, @Body() dto: ImportSupplierPricesDto) {
+    return this.prices.import(access, dto);
   }
 
   @Put('prices/:id')

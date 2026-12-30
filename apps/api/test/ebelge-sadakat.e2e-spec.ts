@@ -510,6 +510,7 @@ describe('e-Belge, fatura eşleşmeleri ve sadakat', () => {
       expect(staffScope.body.items).toEqual([expect.objectContaining({ branchId: A.branchId, businessId: A.businessId, canManage: false })]);
       expect(staffScope.body.smsEnabled).toBe(false);
       const ownerScope = await api(A).get('/loyalty/scope').expect(200);
+      expect(ownerScope.body.businesses.every((b: { currency: string }) => b.currency === 'TRY')).toBe(true);
       expect(ownerScope.body.businesses).toEqual(expect.arrayContaining([expect.objectContaining({ id: A.businessId, canManage: true, programActive: true, programType: 'POINTS', programName: 'Kafe Puan' })]));
     });
 
@@ -664,6 +665,7 @@ describe('e-Belge, fatura eşleşmeleri ve sadakat', () => {
       const linked = await api(A).patch(`/loyalty/members/${memberId}`).send({ partyId: cust }).expect(200);
       expect(linked.body).toMatchObject({ partyId: cust, partyName: 'Deniz Yılmaz' });
       const byParty = await api(A).get(`/loyalty/parties/${cust}`).expect(200);
+      expect(byParty.body.currency).toBe('TRY');
       expect(byParty.body.members.map((m: any) => m.id)).toEqual([memberId]);
 
       await api(B, B).put('/modules/LOYALTY').send({ enabled: true }).expect(200);

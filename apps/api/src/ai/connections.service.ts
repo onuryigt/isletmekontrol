@@ -25,6 +25,7 @@ import { allowsAllCategories, chosenCategories, readableCategories } from './con
 import { reportPeriod } from '../reports/period';
 import { grantedWriteTools, newWriteGrant } from './write-tools';
 import { tmsg } from '../i18n/msg';
+import { labelText } from '../i18n/label-text';
 
 export const MCP_TOKEN_PREFIX = 'ikm_';
 /** Kişi başı aynı anda etkin bağlantı sayısı. */
@@ -105,7 +106,7 @@ export class AiConnectionsService {
       approvedBy: access.has('AI_MANAGE') ? { membershipId: c.membershipId, name: names.get(c.membershipId) ?? 'Ayrılan kişi', at: c.createdAt } : null,
       mine: c.membershipId === access.membershipId,
       status,
-      statusLabel: CONNECTION_STATUS_LABEL[status],
+      statusLabel: labelText(CONNECTION_STATUS_LABEL[status]),
       createdAt: c.createdAt,
       expiresAt: c.expiresAt,
       daysLeft: status === 'ACTIVE' ? Math.max(0, Math.ceil((c.expiresAt.getTime() - now.getTime()) / DAY)) : 0,

@@ -13,7 +13,7 @@ import { fmtMoneyWhole, timeOf } from '../../lib/format';
 import type { PanoPulse } from '../../lib/pano';
 import { can, canAny } from '../../lib/permissions';
 import { useAccess, useSession } from '../../lib/session';
-import { t as translate } from '../../i18n';
+import { currentLocale, t as translate } from '../../i18n';
 
 const REFRESH_MS = 60_000;
 
@@ -70,7 +70,7 @@ export function PulseStrip() {
     >
       <Stack direction="row" spacing={2.5} alignItems="center">
         <Box component="span" aria-hidden sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: ds.good, flexShrink: 0 }} />
-        {p.inside !== null && <Item label={translate('İçeride')} value={`${p.inside} kişi`} to="/panel/giris-cikis" />}
+        {p.inside !== null && <Item label={translate('İçeride')} value={translate('{n} kişi', { n: p.inside })} to="/panel/giris-cikis" />}
         {mixed ? (
           <Item label={translate('Bugün ciro')} value={translate('Birden çok para birimi')} to="/panel/satislar" />
         ) : p.todayNet !== null && <Item label={translate('Bugün ciro')} value={fmtMoneyWhole(p.todayNet, p.currency)} to="/panel/satislar" />}
@@ -84,7 +84,7 @@ export function PulseStrip() {
               <Box component="span" key={t.key}>
                 {i > 0 && ' · '}
                 <Link component={RouterLink} to={`/panel/onaylar?sekme=${t.key}`} underline="hover" color="inherit" sx={{ fontWeight: 600 }}>
-                  {t.count} {t.label.toLocaleLowerCase('tr')}
+                  {t.count} {t.label.toLocaleLowerCase(currentLocale())}
                 </Link>
               </Box>
             ))}

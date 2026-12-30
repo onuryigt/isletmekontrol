@@ -565,7 +565,7 @@ export function guessImportColumns(head: (string | number | null)[], columns: { 
   const index = new Map<string, number>();
   const unknown: string[] = [];
   head.forEach((h, i) => {
-    const col = columns.find((c) => !index.has(c.key) && (norm(c.header) === norm(h) || norm(c.key) === norm(h)));
+    const col = columns.find((c) => !index.has(c.key) && [c.header, translate(c.header), c.key].some((v) => norm(v) === norm(h)));
     if (col) index.set(col.key, i);
     else if (norm(h)) unknown.push(String(h));
   });

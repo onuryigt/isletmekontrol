@@ -41,6 +41,7 @@ import { syncStateOf } from './sync-state';
 import { dayReopened } from '../pos/drawer/day-parts';
 import { tmsg } from '../i18n/msg';
 import { trContains } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 const PERM = 'POS_HUB_MANAGE';
 const LONG_MS = 120_000;
@@ -585,7 +586,7 @@ export class PosHubService {
         return {
           id: r.id,
           kind: r.kind,
-          kindLabel: KIND_LABEL[r.kind],
+          kindLabel: labelText(KIND_LABEL[r.kind]),
           externalKey: r.externalKey,
           externalLabel: r.externalLabel,
           seenCount: r.seenCount,
@@ -607,7 +608,7 @@ export class PosHubService {
         source: { id: s.id, name: s.name, kind: s.kind, businessId: s.businessId, branchId: s.branchId, branchName: s.branch?.name ?? null },
         categories,
         members,
-        paymentMethods: (['CASH', 'CARD', 'MEAL_CARD', 'ONLINE', 'OTHER'] as const).map((k) => ({ key: k, label: PAYMENT_LABEL[k] })),
+        paymentMethods: (['CASH', 'CARD', 'MEAL_CARD', 'ONLINE', 'OTHER'] as const).map((k) => ({ key: k, label: labelText(PAYMENT_LABEL[k]) })),
         items: filtered,
       };
     });
@@ -1015,7 +1016,7 @@ export class PosHubService {
           paid: Number(x.np) > 0 ? toTl(Number(x.paid)) : null,
           lines: Number(x.ni) > 0 ? toTl(Number(x.lines)) : null,
           discount: toTl(x.discount_total),
-          issues: issues.map((i) => ({ code: i, label: ISSUE_LABEL[i] })),
+          issues: issues.map((i) => ({ code: i, label: labelText(ISSUE_LABEL[i]) })),
         };
       });
       return { items, truncated: rows.length > MAX_FLAGGED };

@@ -335,6 +335,8 @@ model Account {
   inspectionAnswers       InspectionAnswer[]
   inspectionPhotos        InspectionPhoto[]
   inspectionAppeals       InspectionAppeal[]
+  inspectionResponses     InspectionResponse[]
+  inspectionSignatures    InspectionSignature[]
   posAreas                PosArea[]
   posTables               PosTable[]
   posSettings             PosSettings[]
@@ -5921,6 +5923,8 @@ model Inspection {
   answers  InspectionAnswer[]
   photos   InspectionPhoto[]
   appeals  InspectionAppeal[]
+  responses  InspectionResponse[]
+  signatures InspectionSignature[]
 
   @@unique([accountId, id])
   /// Bir zamanlama bir gün için tek denetim açar.
@@ -5970,6 +5974,7 @@ model InspectionAnswer {
   inspection     Inspection        @relation(fields: [accountId, inspectionId], references: [accountId, id], onDelete: Cascade)
   correctiveTask Task?             @relation(fields: [correctiveTaskId], references: [id], onDelete: SetNull)
   photos         InspectionPhoto[]
+  responses      InspectionResponse[]
 
   @@unique([accountId, id])
   @@unique([inspectionId, sortOrder])
@@ -5989,6 +5994,8 @@ model InspectionPhoto {
   mimeType     String   @map("mime_type")
   sizeBytes    Int      @map("size_bytes")
   uploadedById String   @map("uploaded_by_id") @db.Uuid
+  /// AUDIT: denetçinin fotoğrafı; BRANCH: şubenin tamamlanan denetime eklediği.
+  source       String   @default("AUDIT")
   createdAt    DateTime @default(now()) @map("created_at")
 
   account    Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -6030,6 +6037,50 @@ model InspectionAppeal {
 
   @@index([accountId, inspectionId])
   @@map("inspection_appeals")
+}
+
+/// Şubenin tamamlanan denetimdeki bir maddeye notu; madde başına bir tane.
+model InspectionResponse {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  inspectionId  String   @map("inspection_id") @db.Uuid
+  answerId      String   @unique @map("answer_id") @db.Uuid
+  note          String
+  /// Notu son yazan kişi; ad o anki haliyle saklanır.
+  createdById   String   @map("created_by_id") @db.Uuid
+  createdByName String   @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  account    Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  inspection Inspection       @relation(fields: [accountId, inspectionId], references: [accountId, id], onDelete: Cascade)
+  answer     InspectionAnswer @relation(fields: [accountId, answerId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId, inspectionId])
+  @@map("inspection_responses")
+}
+
+/// Denetim sonucunun imzası. Yeniden bitirilen denetimde eski imza yeni sonuca sayılmaz.
+model InspectionSignature {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  inspectionId String   @map("inspection_id") @db.Uuid
+  /// AUDITOR ya da BRANCH
+  role         String
+  /// Çizgiler: [[x, y, x, y, …], …]; boşsa kişi çizmeden adıyla onayladı.
+  strokes      Json     @default("[]")
+  /// İmza anındaki sonuç.
+  scorePct     Float?   @map("score_pct")
+  passed       Boolean?
+  signedById   String   @map("signed_by_id") @db.Uuid
+  signedByName String   @map("signed_by_name")
+  signedAt     DateTime @map("signed_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  inspection Inspection @relation(fields: [accountId, inspectionId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId, inspectionId])
+  @@map("inspection_signatures")
 }
 
 // ---------------------------------------------------------------------------

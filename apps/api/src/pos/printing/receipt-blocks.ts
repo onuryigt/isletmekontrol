@@ -15,6 +15,7 @@
  */
 import type { BillReceiptData, BlockAlign, BlockFont, BlockSpace, KitchenReceiptData, LabelReceiptData, ReceiptBlock, ReceiptKind, ReportReceiptData } from './print-types';
 import { tmsg } from '../../i18n/msg';
+import { labelText } from '../../i18n/label-text';
 
 export const RECEIPT_KINDS: readonly ReceiptKind[] = ['BILL', 'KITCHEN', 'VOID', 'MOVE', 'REPORT', 'LABEL'];
 
@@ -548,13 +549,13 @@ export function sampleData(kind: ReceiptKind) {
 export function templateSchema(kind: ReceiptKind) {
   return {
     kind,
-    label: KIND_LABEL[kind],
+    label: labelText(KIND_LABEL[kind]),
     columns: [32, 42, 48],
     common: {
       align: ALIGNS.map((v) => ({ value: v, label: v === 'left' ? 'Sol' : v === 'center' ? 'Orta' : 'Sağ' })),
-      font: FONTS.map((v) => ({ value: v, label: FONT_LABEL[v] })),
+      font: FONTS.map((v) => ({ value: v, label: labelText(FONT_LABEL[v]) })),
       size: { min: BLOCK_SIZE_MIN, max: BLOCK_SIZE_MAX, escpos: [{ upTo: 29, size: 1 }, { upTo: 47, size: 2 }, { upTo: BLOCK_SIZE_MAX, size: 3 }] },
-      spaceAfter: SPACES.map((v) => ({ value: v, label: SPACE_LABEL[v] })),
+      spaceAfter: SPACES.map((v) => ({ value: v, label: labelText(SPACE_LABEL[v]) })),
     },
     blocks: BLOCK_CATALOG[kind].map((s) => ({ type: s.type, label: s.label, help: s.help ?? null, common: s.common, options: s.options, defaults: { ...s.defaults, options: Object.fromEntries(s.options.map((o) => [o.key, o.default])) } })),
     defaults: defaultBlocks(kind),

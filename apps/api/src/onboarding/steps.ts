@@ -11,6 +11,9 @@
  * bağlantısı isteğe bağlı bir modüldür. Eski hesapların kaydında kalan
  * BRANCH ve SALES değerleri sayılmaz.
  */
+import { t } from '../i18n/dictionary';
+import { currentLanguage } from '../i18n/language';
+
 export const SAVED_STEPS = ['BUSINESS', 'TEAM'] as const;
 export type SavedStep = (typeof SAVED_STEPS)[number];
 export type StepKey = 'EMAIL' | SavedStep;
@@ -36,8 +39,8 @@ export interface ProgressInput {
 export function progress(p: ProgressInput) {
   const statusOf = (k: SavedStep): StepStatus => (p.completed.includes(k) ? 'DONE' : p.skipped.includes(k) ? 'SKIPPED' : 'TODO');
   const steps: { key: StepKey; title: string; status: StepStatus }[] = [
-    { key: 'EMAIL', title: STEP_TITLES.EMAIL, status: p.emailVerified ? 'DONE' : 'TODO' },
-    ...SAVED_STEPS.map((k) => ({ key: k, title: STEP_TITLES[k], status: statusOf(k) })),
+    { key: 'EMAIL', title: t(currentLanguage(), STEP_TITLES.EMAIL), status: p.emailVerified ? 'DONE' : 'TODO' },
+    ...SAVED_STEPS.map((k) => ({ key: k, title: t(currentLanguage(), STEP_TITLES[k]), status: statusOf(k) })),
   ];
   const saved = steps.filter((s) => s.key !== 'EMAIL');
   const next = saved.find((s) => s.status === 'TODO') ?? saved.find((s) => s.status === 'SKIPPED') ?? null;

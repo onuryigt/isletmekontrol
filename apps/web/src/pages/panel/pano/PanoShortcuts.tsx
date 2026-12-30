@@ -78,7 +78,7 @@ export function PanoShortcuts({ fixed }: { fixed: FixedShortcut[] }) {
             <Box key={i.to} component={RouterLink} to={i.to} sx={tile}>
               {i.icon}
               <Box component="span" sx={text}>
-                {i.label}
+                {t(i.label)}
               </Box>
             </Box>
           ))}

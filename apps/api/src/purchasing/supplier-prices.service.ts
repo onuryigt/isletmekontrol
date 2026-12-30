@@ -13,14 +13,30 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { trContains } from '../db/tr-search';
+import { codeKeyOf, pickMatch, suggestProduct } from '../finance/line-matches';
+import { activeRules, supplierRef } from '../finance/line-matches.service';
+import { t } from '../i18n/dictionary';
+import { currentLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
-import { dec } from '../stock/stock';
+import { cellText, dec, Dec, MAX_IMPORT_ROWS, nameKey, normalizeCode } from '../stock/stock';
 import { actorName, assertSeesBusiness, coveredBusiness, dbDay, iso, requireAny, stockReportDay, todayIn, unitMap, UnitRow, unitsFor, visibleBranches } from '../stock/stock-common';
+import { exportFile, type ExportFile } from '../stock/stock-products.service';
 import { PRICE_READERS, PurchasingService } from './purchasing.service';
-import { loadPriceBook, priceIn, rankOffers } from './supplier-prices';
-import { ComparePricesQueryDto, CreateSupplierPricesDto, SupplierPriceQueryDto, UpdateSupplierPriceDto } from './supplier-prices.dto';
+import { loadPriceBook, PRICE_COLUMNS, priceCell, priceIn, rankOffers } from './supplier-prices';
+import { ComparePricesQueryDto, CreateSupplierPricesDto, ImportSupplierPricesDto, PriceTemplateQueryDto, SupplierPriceQueryDto, UpdateSupplierPriceDto } from './supplier-prices.dto';
 
 const LIST_LIMIT = 500;
+/** Eşleşmeyen satırlarda benzer kart yalnız bu kadar satır için aranır (uzun dosyada bekletmesin). */
+const HINT_LIMIT = 200;
+
+interface PriceImportRow {
+  row: number;
+  code: string;
+  name: string;
+  action: 'CREATE' | 'UPDATE' | 'SKIP' | 'ERROR';
+  messages: string[];
+  data?: { productId: string; unitId: string; unitPrice: Dec; note: string | null; priceId?: string };
+}
 type Row = Prisma.SupplierPriceGetPayload<object>;
 
 const checkRange = (from: string, to: string | null) => {
@@ -35,11 +51,12 @@ export class SupplierPricesService {
   ) {}
 
   /** Aynı anda gelen iki kayıtta geride kalan yeniden denenir; öne geçeni görüp hangi fiyatla çakıştığını söyler. */
-  private async write<T>(access: Access, work: (tx: Tx) => Promise<T>): Promise<T> {
+  private async write<T>(access: Access, work: (tx: Tx) => Promise<T>, timeoutMs?: number): Promise<T> {
+    const options = timeoutMs ? { timeoutMs } : undefined;
     try {
-      return await this.db.run(access, work);
+      return await this.db.run(access, work, options);
     } catch (e) {
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return this.db.run(access, work);
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return this.db.run(access, work, options);
       throw e;
     }
   }
@@ -152,6 +169,162 @@ export class SupplierPricesService {
       await audit(tx, access, { action: 'purchase.price_saved', entityType: 'SUPPLIER_PRICE', entityId: rows[0].id, meta: { supplier: supplier.name, validFrom: from, validTo: to, lineCount: rows.length, cost: dto.lines.map((l) => ({ product: products.get(l.productId)!.name, unitPrice: l.unitPrice, unit: units.get(l.unitId)!.abbreviation })) } });
       return { items: await this.views(tx, access, rows) };
     });
+  }
+
+  /**
+   * Tedarikçinin fiyat listesi dosyası. Kart sırasıyla stok kodundan, barkoddan,
+   * bu tedarikçide öğrenilmiş satır eşleşmesinden ve addan bulunur; eşleşmenin
+   * çarpanı (1 koli = 12 adet) fiyata da uygulanır. `dryRun` hiçbir şey yazmaz.
+   * Yazarken hatalı satırlar atlanır ve raporda kalır.
+   */
+  import(access: Access, dto: ImportSupplierPricesDto) {
+    return this.write(
+      access,
+      async (tx) => {
+        requireAny(access, ['STOCK_MANAGE']);
+        await coveredBusiness(tx, access, dto.businessId, 'STOCK_MANAGE');
+        const supplier = await this.purchasing.supplier(tx, dto.businessId, dto.supplierId);
+        if (supplier.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde; fiyat girilemez.', { ad: supplier.name }));
+        const business = await tx.business.findUniqueOrThrow({ where: { id: dto.businessId }, select: { timezone: true } });
+        const from = dto.validFrom ?? todayIn(business.timezone);
+        const to = dto.validTo ?? null;
+        checkRange(from, to);
+        const rows = await this.planImport(tx, dto, from, to);
+        const of = (action: PriceImportRow['action']) => rows.filter((r) => r.action === action);
+        const [created, updated] = [of('CREATE'), of('UPDATE')];
+        if (!dto.dryRun && created.length + updated.length) {
+          const name = await actorName(tx, access);
+          const [validFrom, validTo] = [dbDay(from), to ? dbDay(to) : null];
+          let first = updated[0]?.data!.priceId;
+          if (created.length) {
+            const made = await tx.supplierPrice.createManyAndReturn({
+              select: { id: true },
+              data: created.map(({ data: d }) => ({ accountId: access.accountId, businessId: dto.businessId, supplierId: supplier.id, productId: d!.productId, unitId: d!.unitId, unitPrice: d!.unitPrice, validFrom, validTo, note: d!.note, createdByName: name, updatedByName: name })),
+            });
+            first ??= made[0].id;
+          }
+          for (const { data: d } of updated) await tx.supplierPrice.update({ where: { id: d!.priceId }, data: { unitId: d!.unitId, unitPrice: d!.unitPrice, validTo, ...(d!.note ? { note: d!.note } : {}), updatedByName: name } });
+          await audit(tx, access, { action: 'purchase.price_saved', entityType: 'SUPPLIER_PRICE', entityId: first!, meta: { supplier: supplier.name, validFrom: from, validTo: to, import: true, lineCount: created.length + updated.length, created: created.length, updated: updated.length } });
+        }
+        return {
+          dryRun: dto.dryRun,
+          summary: { total: rows.length, create: created.length, update: updated.length, skip: of('SKIP').length, error: of('ERROR').length },
+          rows: rows.map(({ data: _data, ...r }) => r),
+        };
+      },
+      120_000,
+    );
+  }
+
+  private async planImport(tx: Tx, dto: ImportSupplierPricesDto, from: string, to: string | null): Promise<PriceImportRow[]> {
+    const lang = currentLanguage();
+    const say = (text: string, vars?: Record<string, string | number>) => t(lang, text, vars);
+    const units = await unitMap(tx);
+    const products = await tx.stockProduct.findMany({ where: { businessId: dto.businessId }, select: { id: true, name: true, code: true, unitId: true, displayUnitId: true, archivedAt: true, barcodes: { select: { barcode: true } } } });
+    const rules = await activeRules(tx, dto.businessId);
+    const supplier = await supplierRef(tx, dto.businessId, { taxId: null, partyId: dto.supplierId });
+    const book = await loadPriceBook(tx, { businessIds: [dto.businessId], supplierIds: [dto.supplierId] });
+    const sameDay = new Map((await tx.supplierPrice.findMany({ where: { businessId: dto.businessId, supplierId: dto.supplierId, validFrom: dbDay(from), archivedAt: null } })).map((p) => [p.productId, p]));
+    const byId = new Map(products.map((p) => [p.id, p]));
+    const open = products.filter((p) => !p.archivedAt);
+    const byCode = new Map(products.map((p) => [p.code, p]));
+    const byName = new Map(open.map((p) => [nameKey(p.name), p]));
+    const byBarcode = new Map(products.flatMap((p) => p.barcodes.map((b) => [codeKeyOf(b.barcode), p] as const)));
+    const candidates = open.map((p) => ({ id: p.id, name: p.name, code: p.code, barcodes: p.barcodes.map((b) => b.barcode) }));
+    const unitByKey = new Map<string, UnitRow>();
+    for (const u of units.values()) if (!u.archivedAt) for (const k of [u.abbreviation, u.name]) if (!unitByKey.has(nameKey(k))) unitByKey.set(nameKey(k), u);
+    const money = new Intl.NumberFormat(lang, { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+    const priceText = (price: Dec, unitId: string) => `${money.format(Number(price) / 100)} TL / ${units.get(unitId)?.abbreviation ?? ''}`;
+    const seen = new Map<string, number>();
+    let hints = 0;
+
+    return dto.rows.map((cells, i): PriceImportRow => {
+      const row = i + 2; // 1. satır başlıktır.
+      const name = cellText(cells.name).replace(/\s+/g, ' ');
+      const code = cellText(cells.code);
+      const supplierCode = cellText(cells.supplierCode);
+      const barcode = cellText(cells.barcode);
+      const fail = (message: string, p?: { name: string; code: string }): PriceImportRow => ({ row, code: p?.code ?? code, name: p?.name ?? name, action: 'ERROR', messages: [message] });
+      if (!code && !supplierCode && !barcode && !name) return fail(say('Satırda ürün adı, kodu ya da barkodu yok.'));
+
+      const cardCode = code ? normalizeCode(code) : null;
+      const direct = (cardCode && byCode.get(cardCode)) || (barcode && byBarcode.get(codeKeyOf(barcode))) || undefined;
+      const learned = pickMatch(rules, supplier, { name, barcode, code: supplierCode || code });
+      const rule = learned && (!direct || learned.rule.productId === direct.id) && byId.get(learned.rule.productId) ? learned.rule : null;
+      const product = direct ?? (rule ? byId.get(rule.productId)! : byName.get(nameKey(name)));
+      if (!product) {
+        const near = name && hints++ < HINT_LIMIT ? suggestProduct({ name }, candidates) : null;
+        return fail(near ? say('Bu ürüne ait stok kartı bulunamadı. {ad} olabilir: satıra {kod} stok kodunu yazın.', { ad: near.name, kod: near.code }) : say('Bu ürüne ait stok kartı bulunamadı. Stok kodunu ya da barkodunu yazın.'));
+      }
+      if (product.archivedAt) return fail(say('Bu ürün arşivde. Önce arşivden geri alın.'), product);
+      const price = priceCell(cells.unitPrice);
+      const done = (action: PriceImportRow['action'], message: string, data?: PriceImportRow['data']): PriceImportRow => ({
+        row, code: product.code, name: product.name, action, data,
+        messages: [message, ...(name && nameKey(name) !== nameKey(product.name) ? [say('Dosyadaki adı: {ad}.', { ad: name })] : [])],
+      });
+      if (price === null) return done('SKIP', say('Fiyat yazılmamış.'));
+      if (price === 'invalid') return fail(say('Birim fiyat sıfırdan büyük bir sayı olmalı.'), product);
+      const earlier = seen.get(product.id);
+      if (earlier) return fail(say('Bu ürün dosyada {satir}. satırda da var.', { satir: earlier }), product);
+
+      const unitText = cellText(cells.unit);
+      const written = unitText ? unitByKey.get(nameKey(unitText)) : undefined;
+      const multiplier = rule && Number(rule.multiplier) !== 1 && written?.id !== rule.unitId ? rule.multiplier : null;
+      // Çarpanlı eşleşmede satırın birimi tedarikçinin ambalajıdır (koli); fiyat eşleşmenin birimine bölünür.
+      if (unitText && !written && !multiplier) return fail(say('"{birim}" adında ya da kısaltmasında bir stok birimi yok.', { birim: unitText }), product);
+      const unitId = multiplier ? rule!.unitId : (written?.id ?? rule?.unitId ?? product.displayUnitId ?? product.unitId);
+      if (units.get(unitId)?.family !== units.get(product.unitId)?.family) return fail(say('"{birim}" bu ürünün birimine çevrilemez.', { birim: unitText || (units.get(unitId)?.abbreviation ?? '') }), product);
+      const unitPrice = multiplier ? price.div(multiplier).toDecimalPlaces(6) : price;
+      if (!unitPrice.gt(0)) return fail(say('Birim fiyat sıfırdan büyük bir sayı olmalı.'), product);
+      const note = cellText(cells.note);
+      if (note.length > 300) return fail(say('Not en çok 300 karakter olabilir.'), product);
+      seen.set(product.id, row);
+
+      const current = sameDay.get(product.id) ?? book.on(dto.supplierId, product.id, from);
+      const same = current && current.unitId === unitId && current.unitPrice.eq(unitPrice) && (current.validTo ? iso(current.validTo) : null) === to;
+      if (same && (!note || !sameDay.has(product.id))) return done('SKIP', say('Geçerli fiyatla aynı: {fiyat}.', { fiyat: priceText(unitPrice, unitId) }));
+      const text = current && !current.unitPrice.eq(unitPrice)
+        ? say('{eski} yerine {yeni}.', { eski: priceText(current.unitPrice, current.unitId), yeni: priceText(unitPrice, unitId) })
+        : `${priceText(unitPrice, unitId)}.`;
+      return done(sameDay.has(product.id) ? 'UPDATE' : 'CREATE', text, { productId: product.id, unitId, unitPrice, note: note || null, priceId: sameDay.get(product.id)?.id });
+    });
+  }
+
+  /**
+   * Doldurulacak fiyat listesi: bu tedarikçinin fiyat verdiği ya da sipariş
+   * edilen ürünler, geçerli fiyatlarıyla. Hiçbiri yoksa bütün stok kartları.
+   */
+  async template(access: Access, q: PriceTemplateQueryDto): Promise<ExportFile> {
+    const { rows, supplier } = await this.db.run(access, async (tx) => {
+      requireAny(access, ['STOCK_MANAGE']);
+      await coveredBusiness(tx, access, q.businessId, 'STOCK_MANAGE');
+      const supplier = await this.purchasing.supplier(tx, q.businessId, q.supplierId);
+      const business = await tx.business.findUniqueOrThrow({ where: { id: q.businessId }, select: { timezone: true } });
+      const today = todayIn(business.timezone);
+      const known = async () => {
+        const priced = await tx.supplierPrice.findMany({ where: { businessId: q.businessId, supplierId: supplier.id, archivedAt: null }, select: { productId: true }, distinct: ['productId'] });
+        const ordered = await tx.purchaseOrderLine.findMany({ where: { order: { businessId: q.businessId, supplierId: supplier.id } }, select: { productId: true }, distinct: ['productId'] });
+        return [...new Set([...priced, ...ordered].map((x) => x.productId))];
+      };
+      const ids = q.productIds?.length ? q.productIds : await known();
+      const products = await tx.stockProduct.findMany({
+        where: { businessId: q.businessId, archivedAt: null, ...(ids.length ? { id: { in: ids } } : {}) },
+        select: { id: true, code: true, name: true, unitId: true, displayUnitId: true, barcodes: { select: { barcode: true }, take: 1 } },
+        orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }],
+        take: MAX_IMPORT_ROWS,
+      });
+      const units = await unitMap(tx);
+      const book = await loadPriceBook(tx, { businessIds: [q.businessId], supplierIds: [supplier.id] });
+      return {
+        supplier,
+        rows: products.map((p) => {
+          const price = q.blank === 'true' ? null : book.on(supplier.id, p.id, today);
+          return { code: p.code, supplierCode: '', barcode: p.barcodes[0]?.barcode ?? '', name: p.name, unit: units.get(price?.unitId ?? p.displayUnitId ?? p.unitId)?.abbreviation ?? '', unitPrice: price ? Number(price.unitPrice) / 100 : '', note: '' };
+        }),
+      };
+    });
+    const lang = currentLanguage();
+    return exportFile('tedarikci-fiyat-listesi', 'Fiyat listesi', q.format, PRICE_COLUMNS.map((c) => ({ header: t(lang, c.header), value: (r: (typeof rows)[number]) => r[c.key] })), rows, { businessId: q.businessId, supplierId: supplier.id }, lang);
   }
 
   private exists(product: string, day: string, ids: string[]): never {

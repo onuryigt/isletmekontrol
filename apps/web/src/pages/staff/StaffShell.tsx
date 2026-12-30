@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { ColorModeButton } from '../../components/ColorModeButton';
 import { OfflineBanner } from '../../components/OfflineBanner';
+import { StaffLanguageMenu } from '../../components/shell/StaffLanguage';
 import { touchTargetsSx } from '../../design/touch';
 import { t } from '../../i18n';
 
@@ -16,11 +17,12 @@ export function StaffShell({ title, children, back = '/m' }: { title: string; ch
       <AppBar position="sticky" sx={{ bgcolor: 'background.paper', borderBottom: '1px solid', borderColor: 'divider', pt: 'env(safe-area-inset-top)' }}>
         <Toolbar>
           <IconButton edge="start" aria-label={back === '/m' ? t('Ana ekrana dön') : t('Geri dön')} onClick={() => navigate(back)} sx={{ mr: 1 }}>
-            <ArrowBackIcon />
+            <ArrowBackIcon sx={{ '[dir=rtl] &': { transform: 'scaleX(-1)' } }} />
           </IconButton>
           <Typography variant="h6" component="h1" fontWeight={700} sx={{ flex: 1 }} noWrap>
             {title}
           </Typography>
+          <StaffLanguageMenu />
           <ColorModeButton />
         </Toolbar>
         <OfflineBanner />

@@ -9,6 +9,7 @@
  * bu yüzden tahmin de bir işletme için çıkar.
  */
 import { t, type Lang } from '../i18n/dictionary';
+import { currentLanguage } from '../i18n/language';
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 
 import { Access } from '../access/access';
@@ -121,11 +122,12 @@ export class PayEstimatesService {
           mode,
         );
         const warnings: string[] = [];
-        if (!result.rate) warnings.push('Ücret kaydı yok');
-        else if (result.totals.unpricedDays > 0) warnings.push(`${result.totals.unpricedDays} gün için ücret kaydı yok`);
-        if (result.rateChanged) warnings.push('Dönem içinde ücret değişti');
-        if (result.totals.openDays > 0) warnings.push(`${result.totals.openDays} gün çıkışı yapılmamış kayıt`);
-        if (mode === 'APPROVED' && result.totals.pendingOvertimeMinutes > 0) warnings.push('Onay bekleyen fazla mesai var');
+        const lang = currentLanguage();
+        if (!result.rate) warnings.push(t(lang, 'Ücret kaydı yok'));
+        else if (result.totals.unpricedDays > 0) warnings.push(t(lang, '{n} gün için ücret kaydı yok', { n: result.totals.unpricedDays }));
+        if (result.rateChanged) warnings.push(t(lang, 'Dönem içinde ücret değişti'));
+        if (result.totals.openDays > 0) warnings.push(t(lang, '{n} gün çıkışı yapılmamış kayıt', { n: result.totals.openDays }));
+        if (mode === 'APPROVED' && result.totals.pendingOvertimeMinutes > 0) warnings.push(t(lang, 'Onay bekleyen fazla mesai var'));
         return {
           membershipId: r.membershipId,
           personName: r.personName,
@@ -270,7 +272,7 @@ export class PayEstimatesService {
       const result = { created: 0, restored: 0, skipped: [] as { membershipId: string; personName: string; reason: string }[] };
       for (const row of r.rows) {
         if (wanted && !wanted.has(row.membershipId)) continue;
-        const skip = (reason: string) => result.skipped.push({ membershipId: row.membershipId, personName: row.personName, reason });
+        const skip = (reason: string) => result.skipped.push({ membershipId: row.membershipId, personName: row.personName, reason: t(currentLanguage(), reason) });
         if (row.membershipId === access.membershipId && !access.isOwner) {
           skip('Kendi kaydınız');
           continue;

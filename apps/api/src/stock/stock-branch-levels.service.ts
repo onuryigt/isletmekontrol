@@ -105,6 +105,24 @@ export class StockBranchLevelsService {
     return out;
   }
 
+  /** Şube satırının depoları: ürünün kaydı olan her açık depo ve miktarı; satış deposu önce. */
+  private async warehousesOf(tx: Tx, rows: readonly { productId: string; branchId: string }[]) {
+    const out = new Map<string, { id: string; name: string; quantity: number }[]>();
+    if (!rows.length) return out;
+    const wanted = new Set(rows.map((r) => levelKey(r.branchId, r.productId)));
+    const levels = await tx.stockLevel.findMany({
+      where: { productId: { in: [...new Set(rows.map((r) => r.productId))] }, warehouse: { branchId: { in: [...new Set(rows.map((r) => r.branchId))] }, archivedAt: null } },
+      orderBy: [{ warehouse: { isSales: 'desc' } }, { warehouse: { sortOrder: 'asc' } }, { warehouse: { name: 'asc' } }],
+      select: { productId: true, quantity: true, warehouse: { select: { id: true, name: true, branchId: true } } },
+    });
+    for (const l of levels) {
+      const key = levelKey(l.warehouse.branchId, l.productId);
+      if (!wanted.has(key)) continue;
+      out.set(key, [...(out.get(key) ?? []), { id: l.warehouse.id, name: l.warehouse.name, quantity: Number(l.quantity) }]);
+    }
+    return out;
+  }
+
   private cell(card: ProductRow, branchId: string, per: Map<string, Dec>, overrides: Awaited<ReturnType<typeof loadBranchLevels>>) {
     const eff = effectiveLevels(card, overrides.get(levelKey(branchId, card.id)));
     const carried = per.has(branchId);
@@ -413,7 +431,12 @@ export class StockBranchLevelsService {
     }
     // En çok açığı olan üstte: kalan / kritik oranı küçük olan.
     rows.sort((a, b) => a.ratio - b.ratio || a.name.localeCompare(b.name, 'tr') || a.branchName.localeCompare(b.branchName, 'tr'));
-    return { businessId, businesses, branches, rows, coverage: this.coverage(list, branchIds, totals, overrides) };
+    const depots = await this.warehousesOf(tx, rows);
+    return {
+      businessId, businesses, branches,
+      rows: rows.map((r) => ({ ...r, warehouses: depots.get(levelKey(r.branchId, r.productId)) ?? [] })),
+      coverage: this.coverage(list, branchIds, totals, overrides),
+    };
   }
 
   /** Her şubede etkin kritik seviyenin altındaki ürünler; eksik ve azamiye tamamlama önerisi. */
@@ -453,6 +476,7 @@ export class StockBranchLevelsService {
       { header: t(lang, 'Kategori'), value: (r) => r.category.name },
       { header: t(lang, 'Birim'), value: (r) => r.unit.abbreviation },
       { header: t(lang, 'Miktar'), value: (r) => r.quantity },
+      { header: t(lang, 'Depolar'), value: (r) => r.warehouses.map((w) => `${w.name}: ${w.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 4 })}`).join(' · ') },
       { header: t(lang, 'Kritik seviye'), value: (r) => r.criticalLevel },
       { header: t(lang, 'Seviye kaynağı'), value: (r) => (r.criticalSource === 'BRANCH' ? t(lang, 'Şubeye özel') : t(lang, 'Ürün kartı')) },
       { header: t(lang, 'Azami seviye'), value: (r) => r.maxLevel ?? '' },

@@ -88,3 +88,17 @@ it('sunucu yanıtı beklenirken hazır not kayda girmeyecek bir talimatı ekrand
   fireEvent.click(button('Soğansız'));
   expect(input).toHaveValue('Acısız');
 });
+
+it('eski pencerede silme ve Enter kapalı kalır, vazgeçilebilir', () => {
+  const onSave = vi.fn(), onClose = vi.fn();
+  render(<ThemeProvider theme={makeTheme('dark')}>
+    <NoteDialog initial="Az tuzlu" lineName="Pide" presets={[]} stale onSave={onSave} onClose={onClose}/>
+  </ThemeProvider>);
+  expect(button('Notu sil')).toBeDisabled();
+  fireEvent.click(button('Notu sil'));
+  fireEvent.keyDown(screen.getByRole('textbox', {name:'Kalem notu'}), {key:'Enter'});
+  expect(onSave).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.click(button('Vazgeç'));
+  expect(onClose).toHaveBeenCalledTimes(1);
+});

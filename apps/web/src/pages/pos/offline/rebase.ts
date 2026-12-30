@@ -104,7 +104,7 @@ export type RebaseDecision =
   | { action: 'conflict'; conflict: ConflictInfo; ticket: Ticket | null };
 
 /** Eklemeli komutlar: sürüm farklıysa güncel sürümle yeniden gönderilir. */
-export const ADDITIVE_COMMANDS = new Set<TicketCommand['type']>(['ADD_ITEM', 'SET_CUSTOMER', 'SET_TICKET_NOTE', 'SET_INFO', 'SET_STAGE', 'DISCARD']);
+export const ADDITIVE_COMMANDS = new Set<TicketCommand['type']>(['ADD_ITEM', 'SET_CUSTOMER', 'SET_INFO', 'SET_STAGE', 'DISCARD']);
 /** Kalem komutları: hedef kalem duruyor ve hali değişmemişse yeniden gönderilir. */
 export const LINE_COMMANDS = new Set<TicketCommand['type']>(['SET_QUANTITY', 'UPDATE_LINE', 'SET_NOTE', 'REMOVE_LINE']);
 /**
@@ -113,7 +113,7 @@ export const LINE_COMMANDS = new Set<TicketCommand['type']>(['SET_QUANTITY', 'UP
  * mutfağa gönder, marş, yeniden bas, servis edildi, hesap fişi, çağrı numarası;
  * POS-10c uzaktan onay) yalnız çevrimiçi gider ve kesikken "İnternet gerekli" der.
  */
-export const QUEUEABLE_COMMANDS = new Set<TicketCommand['type']>([...ADDITIVE_COMMANDS, ...LINE_COMMANDS]);
+export const QUEUEABLE_COMMANDS = new Set<TicketCommand['type']>([...ADDITIVE_COMMANDS, ...LINE_COMMANDS, 'SET_TICKET_NOTE']);
 
 /** Bir hata nesnesini (ApiError ya da replay sonucu) sade biçime çevirir. */
 export function toOpError(err: unknown): OpError {
@@ -138,6 +138,15 @@ export function lineUnchanged(base: LineBase | undefined, line: TicketLine | und
   if (base.note !== undefined && (line.note ?? null) !== (base.note ?? null)) return false;
   if (base.sent !== undefined && !!line.sent !== !!base.sent) return false;
   return true;
+}
+
+export function writesLineNote(cmd: OutboxEntry['cmd']): boolean {
+  return cmd?.type === 'SET_NOTE' || (cmd?.type === 'UPDATE_LINE' && cmd.note !== undefined);
+}
+
+// Eski kuyruk kayıtlarında ilk not yok. Başka kasanın dolu notunu bunlarla ezmeyin.
+export function ticketNoteChanged(entry: Pick<OutboxEntry, 'cmd' | 'base'>, ticket: Ticket): boolean {
+  return entry.cmd?.type === 'SET_TICKET_NOTE' && (entry.base?.note ?? null) !== (ticket.ticketNote ?? null);
 }
 
 export function rebase(entry: Pick<OutboxEntry, 'kind' | 'cmd' | 'base' | 'paymentCurrency'>, err: OpError, opts: { canTakeover: boolean; now?: () => Date }): RebaseDecision {
@@ -187,6 +196,11 @@ export function rebase(entry: Pick<OutboxEntry, 'kind' | 'cmd' | 'base' | 'payme
   if (err.code === 'TICKET_VERSION' || (err.status === 409 && ticket && entry.kind === 'COMMAND')) {
     const cmd = entry.cmd;
     if (!cmd) return { action: 'resend', ticket };
+    if (ticket && ticketNoteChanged(entry, ticket)) {
+      return { action: 'conflict', ticket, conflict: {
+        ...base, kind: 'rejected', message: 'Adisyon notu başka kasada değişti.', options: ['keep_server'],
+      } };
+    }
     if (LINE_COMMANDS.has(cmd.type)) {
       const lineId = 'lineId' in cmd ? cmd.lineId : undefined;
       // Sürüm farkı var ama güncel adisyon gelmediyse bir kez güncel halle yeniden denenir (sürüm sorgulanır).
@@ -194,14 +208,15 @@ export function rebase(entry: Pick<OutboxEntry, 'kind' | 'cmd' | 'base' | 'payme
       const line = ticket.lines.find((l) => l.id === lineId);
       if (lineUnchanged(entry.base, line)) return { action: 'resend', ticket };
       const gone = !line;
-      const canApply = !gone && !(cmd.type === 'REMOVE_LINE' && line?.sent);
+      const noteChanged = !gone && writesLineNote(cmd) && (entry.base?.note ?? null) !== (line.note ?? null);
+      const canApply = !gone && !noteChanged && !(cmd.type === 'REMOVE_LINE' && line?.sent);
       return {
         action: 'conflict',
         ticket,
         conflict: {
           ...base,
           kind: 'line_changed',
-          message: gone ? 'Kalem başka cihazda silindi ya da taşındı.' : line?.sent && !entry.base?.sent ? 'Kalem başka cihazda kayda geçti.' : 'Kalem başka cihazda değişti.',
+          message: gone ? 'Kalem başka cihazda silindi ya da taşındı.' : noteChanged ? 'Kalem notu başka kasada değişti.' : line?.sent && !entry.base?.sent ? 'Kalem başka cihazda kayda geçti.' : 'Kalem başka cihazda değişti.',
           options: canApply ? ['apply_mine', 'keep_server'] : ['keep_server'],
         },
       };

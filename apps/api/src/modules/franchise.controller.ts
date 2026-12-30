@@ -1,3 +1,4 @@
+import { moduleText } from './module-text';
 import { Body, Controller, Get, Header, NotFoundException, Param, Put, Query } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import { IsInt, IsObject, IsUUID, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
@@ -42,7 +43,9 @@ async function overview(tx: Tx, access: Access, branchId: string | null) {
   const off = branch ? branch.modules.filter(m => !m.enabled).map(m => m.key)
     : expandBlocked(MODULE_KEYS.filter(k => !access.moduleEnabled(k)));
   const rows = await readRows(tx, accountId, branchId);
-  const items = MODULES.map(({ key, label }) => {
+  const items = MODULES.map((m) => {
+    const { key } = m;
+    const { label } = moduleText(m);
     const base = rows.find(row => row.branchId === null && row.key === key);
     const local = branchId ? rows.find(row => row.branchId === branchId && row.key === key) : undefined;
     const saved = readRule(base);

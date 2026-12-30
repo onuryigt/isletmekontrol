@@ -21,6 +21,7 @@ import { reportPeriod } from './period';
 import { parseDay } from '../workforce/dates';
 import { evaluateShift, recordsUntil } from './punctuality';
 import { t, type Lang } from '../i18n/dictionary';
+import { currentLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 
 const localDay = (d: Date, tz: string) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
@@ -56,6 +57,9 @@ interface Scope {
   branches: { id: string; name: string }[];
   members: { id: string; name: string }[];
 }
+
+/** Ölçüt adları, isteği yapanın dilinde. */
+const metricLabels = () => Object.fromEntries(HR_METRICS.map((k) => [k, t(currentLanguage(), HR_METRIC_LABELS[k])])) as Record<HrMetric, string>;
 
 @Injectable()
 export class HrScoreService {
@@ -251,7 +255,7 @@ export class HrScoreService {
       business: scope.business,
       branches: scope.branches,
       settings: { weights: settings.weights, graceMinutes: settings.graceMinutes, staffCanSee: settings.staffCanSee },
-      metricLabels: HR_METRIC_LABELS,
+      metricLabels: metricLabels(),
       rows,
       best: best ? { membershipId: best.membershipId, personName: best.personName, score: best.score } : null,
       bestMinShifts: BEST_MIN_SHIFTS,
@@ -264,7 +268,7 @@ export class HrScoreService {
     return this.db.run(access, async (tx) => {
       const b = await tx.business.findUnique({ where: { id: businessId }, select: { id: true } });
       if (!b || !access.coversBusiness('BUSINESS_VIEW', businessId)) throw new NotFoundException('İşletme bulunamadı.');
-      return { ...(await this.settingsOf(tx, businessId)), defaults: DEFAULT_HR_WEIGHTS, metricLabels: HR_METRIC_LABELS, canEdit: access.coversBusiness('BUSINESS_UPDATE', businessId) };
+      return { ...(await this.settingsOf(tx, businessId)), defaults: DEFAULT_HR_WEIGHTS, metricLabels: metricLabels(), canEdit: access.coversBusiness('BUSINESS_UPDATE', businessId) };
     });
   }
 

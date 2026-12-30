@@ -12,6 +12,7 @@ import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { filterRowSx, Meter, SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, fmtPct } from '../../../lib/format';
 import { balanceLabel, kindText, type LoyaltyTx, pointsLabel, SOURCE_LABEL, TX_KIND_LABEL, type TxKind, type TxSource, useLoyaltyReport, useLoyaltyTransactions } from '../../../lib/loyalty';
+import { LoyaltyCurrency } from '../../../lib/loyaltyCurrency';
 import { DayField } from '../finance/common';
 import { NUM } from '../finance/ledgerCommon';
 import { UnitSelects, useLoyaltyUnits } from './common';
@@ -28,6 +29,7 @@ const itemsText = (items: NonNullable<LoyaltyTx['items']>) => items.map((x) => (
 /** "Kazanım · Satış #12 · Kart kodu"; kaynağı bilmeyen eski sunucuda "Kazanım (satıştan)". */
 export function LoyaltyTransactionsPage() {
   const units = useLoyaltyUnits();
+  const currency = units.business?.currency;
   const scope = useBranchFilter(units);
   const [kind, setKind] = useState('');
   const [source, setSource] = useState('');
@@ -37,7 +39,7 @@ export function LoyaltyTransactionsPage() {
   const list = useLoyaltyTransactions({ businessId: units.businessId, branchId: scope.branchId, kind, ...(sources ? { source } : {}), from: range.from, to: range.to }, !rangeError);
   const type = units.business?.programType;
   return (
-    <>
+    <LoyaltyCurrency.Provider value={currency}>
       <PageHeader title={translate('Sadakat hareketleri')} subtitle={translate('Kazanım, kullanım, düzeltme ve süre dolumu. Satış iptal edilince kazanım geri alınır.')} />
       <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={translate('Süzgeçler')} data-tour="c-sadakat-hareket-suzgec">
         <UnitSelects units={units} showBranch={!scope.all} />
@@ -81,12 +83,12 @@ export function LoyaltyTransactionsPage() {
               card={(t) => ({
                 title: t.memberName ?? '–',
                 subtitle: fmtDateTime(t.createdAt),
-                amount: pointsLabel(type, t.points),
+                amount: pointsLabel(type, t.points, currency),
                 badge: t.reversed ? <StatusBadge status="info" label={translate('Geri alındı')} /> : undefined,
                 fields: [
                   { label: translate('İşlem'), value: kindText(t) },
                   !!t.items?.length && { label: translate('Ürünler'), value: itemsText(t.items) },
-                  t.amount !== null && { label: translate('Tutar'), value: fmtMoney(t.amount) },
+                  t.amount !== null && { label: translate('Tutar'), value: fmtMoney(t.amount, currency) },
                   !!t.branchName && { label: translate('Şube'), value: t.branchName },
                   !!t.note && { label: translate('Not'), value: t.note },
                 ],
@@ -131,10 +133,10 @@ export function LoyaltyTransactionsPage() {
                         )}
                       </TableCell>
                       <TableCell align="right" sx={NUM}>
-                        {pointsLabel(type, t.points)}
+                        {pointsLabel(type, t.points, currency)}
                       </TableCell>
                       <TableCell align="right" sx={{ ...NUM, display: { xs: 'none', sm: 'table-cell' } }}>
-                        {t.amount !== null ? fmtMoney(t.amount) : '–'}
+                        {t.amount !== null ? fmtMoney(t.amount, currency) : '–'}
                       </TableCell>
                       <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t.branchName ?? '–'}</TableCell>
                       <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t.fromSale ? translate('Satış alımı') : (t.createdByName ?? '–')}</TableCell>
@@ -147,12 +149,13 @@ export function LoyaltyTransactionsPage() {
           )}
         </>
       )}
-    </>
+    </LoyaltyCurrency.Provider>
   );
 }
 
 export function LoyaltyReportPage() {
   const units = useLoyaltyUnits();
+  const currency = units.business?.currency;
   const scope = useBranchFilter(units);
   const [range, setRange] = useState({ from: '', to: '' });
   const rangeError = range.from && range.to && range.from > range.to ? translate('Başlangıç günü bitişten sonra olamaz.') : null;
@@ -163,10 +166,10 @@ export function LoyaltyReportPage() {
   const report = useLoyaltyReport(period, !rangeError && !members);
   const r = members ? undefined : report.data;
   const type = r?.programType;
-  const unit = (n: number) => (type === 'POINTS' ? fmtMoney(n) : type === 'STAMP' ? translate('{n} damga', { n: fmtNumber(n) }) : String(n));
+  const unit = (n: number) => (type === 'POINTS' ? fmtMoney(n, currency) : type === 'STAMP' ? translate('{n} damga', { n: fmtNumber(n) }) : String(n));
   const maxDay = Math.max(1, ...(r?.daily ?? []).map((d) => d.visits));
   return (
-    <>
+    <LoyaltyCurrency.Provider value={currency}>
       <PageHeader title={translate('Sadakat raporu')} subtitle={translate('Etkin üye, kazanılan ve kullanılan puan, verilen indirim ve geri gelme oranı. Varsayılan aralık son 30 gün.')} />
       {hasMembers && (
         <Tabs
@@ -212,7 +215,7 @@ export function LoyaltyReportPage() {
               <StatTile label={translate('Geri gelme oranı')} value={r.returnRate === null ? '–' : fmtPct(r.returnRate * 100)} note={translate('{n} üye birden çok geldi', { n: fmtNumber(r.returningMembers) })} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={translate('Ziyaret')} value={String(r.visits)} note={r.memberSpend ? translate('Üye harcaması {tutar}', { tutar: fmtMoney(r.memberSpend) }) : undefined} />
+              <StatTile label={translate('Ziyaret')} value={String(r.visits)} note={r.memberSpend ? translate('Üye harcaması {tutar}', { tutar: fmtMoney(r.memberSpend, currency) }) : undefined} />
             </Grid>
             {type !== 'DISCOUNT' && (
               <>
@@ -228,7 +231,7 @@ export function LoyaltyReportPage() {
               </>
             )}
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={translate('Verilen indirim')} value={fmtMoney(r.discountGiven)} note={type === 'DISCOUNT' ? translate('{n} kullanım', { n: fmtNumber(r.redemptions) }) : translate('puanla ödenen')} />
+              <StatTile label={translate('Verilen indirim')} value={fmtMoney(r.discountGiven, currency)} note={type === 'DISCOUNT' ? translate('{n} kullanım', { n: fmtNumber(r.redemptions) }) : translate('puanla ödenen')} />
             </Grid>
           </Grid>
           <Grid container spacing={2}>
@@ -278,7 +281,7 @@ export function LoyaltyReportPage() {
                             {translate('{n} ziyaret', { n: fmtNumber(m.visits) })}
                           </TableCell>
                           <TableCell align="right" sx={NUM}>
-                            {balanceLabel(type, m.balance)}
+                            {balanceLabel(type, m.balance, currency)}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -290,6 +293,6 @@ export function LoyaltyReportPage() {
           </Grid>
         </Stack>
       )}
-    </>
+    </LoyaltyCurrency.Provider>
   );
 }

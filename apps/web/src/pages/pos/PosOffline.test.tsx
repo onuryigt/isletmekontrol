@@ -451,3 +451,29 @@ it('çevrimiçi satışta cihaz yazma hatasını açıklar, depoya yazılmayan �
   expect(await screen.findByRole('button', { name: /^Çay, 1 adet/ })).toBeVisible();
   await waitFor(() => expect(srv.applied).toHaveLength(1));
 });
+
+it('kesintide yazılan alerji notu satır eşitlenince açık kalır ve gerçek kimliğe bir kez gider', async () => {
+  const srv = offlineServer({ replay: true, unsent: true });
+  renderPos(srv, { signedIn: true });
+  await screen.findByRole('button', { name: /^Çay, ₺/ });
+  srv.net.down = true;
+  await userEvent.click(screen.getByRole('button', { name: /^Çay, ₺/ }));
+  await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 2 işlem/);
+  await openLineTools('Çay');
+  await userEvent.click(screen.getByRole('button', { name: 'Çay notu' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Çay · not' }));
+  const input = dialog.getByRole('textbox', { name: 'Kalem notu' });
+  await userEvent.type(input, 'Susam alerjisi');
+  srv.net.down = false;
+  await screen.findByText(/çevrimdışı açılan adisyon sunucuya ulaştı/);
+  await waitFor(() => expect(srv.applied.some(c => c.type === 'ADD_ITEM')).toBe(true));
+  await waitFor(() => expect(screen.queryByText('Kuyrukta')).not.toBeInTheDocument());
+  expect(input).toHaveValue('Susam alerjisi');
+  await waitFor(() => expect(dialog.getByRole('button', { name: 'Kaydet' })).toBeEnabled());
+  await userEvent.click(dialog.getByRole('button', { name: 'Kaydet' }));
+  const ticket = [...srv.tickets.values()][0];
+  await waitFor(() => expect(srv.applied.filter(c => c.type === 'SET_NOTE')).toMatchObject([
+    { ticketId: ticket.id, lineId: ticket.lines[0].id, note: 'Susam alerjisi' },
+  ]));
+  expect(srv.tickets.get(ticket.id)?.lines[0].note).toBe('Susam alerjisi');
+});
