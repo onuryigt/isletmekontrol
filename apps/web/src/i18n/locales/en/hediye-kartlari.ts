@@ -102,6 +102,7 @@ const dict: Dictionary = {
   'Kartları burada hazırlarsınız. Müşterinin parası kasada karta yüklenir, kartla ödeme satış ekranında alınır.': 'You prepare the cards here. Customers’ money is loaded onto cards at the till, and card payments are taken on the sales screen.',
   'Kartları ekle': 'Add cards',
   'Kartları üretin': 'Create the cards',
+  'Kasada karta para yüklenince bu oranda bedelsiz bakiye de eklenir. Boş: bonus yok.': 'When money is loaded onto a card at the till, free balance at this rate is added too. Blank: no bonus.',
   'Kayıp kart: yeni numara': 'Lost card: new number',
   'Numara 4-32 harf ya da rakam olmalı.': 'The number must be 4–32 letters or digits.',
   'Numara dosyada iki kez geçiyor (satır {n}).': 'This number appears twice in the file (row {n}).',
@@ -127,7 +128,10 @@ const dict: Dictionary = {
   'Yeni kart numarası ver': 'Give a new card number',
   'Yeni kartı okutun ya da numarasını yazın.': 'Scan the new card or type its number.',
   'Yeni kartın numarası': 'New card number',
+  'Yükleme bonusu (%)': 'Top-up bonus (%)',
+  'Yükleme bonusu 0 ile 100 arasında olmalı.': 'The top-up bonus must be between 0 and 100.',
   'Yükleme iadesi': 'Top-up refund',
+  'Yüklemeye {oran} bonus': '{oran} bonus on top-ups',
   'Yüklenen para': 'Money loaded',
 };
 

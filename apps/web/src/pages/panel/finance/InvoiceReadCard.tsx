@@ -1,6 +1,6 @@
 /**
  * Belgeden okumanın onay adımı: seçilen fotoğraf ya da PDF hemen okunmaz;
- * okuyacak model ve ayrılacak kredi görünür, kişi düğmeye basınca okunur.
+ * okuyacak model ve bir sayfanın yaklaşık kredisi görünür (üst sınır değildir), kişi düğmeye basınca okunur.
  * Okuma bitince belge kalır, başka modelle yeniden okutulabilir.
  */
 import CloseIcon from '@mui/icons-material/Close';
@@ -53,7 +53,7 @@ export function InvoiceReadCard({ file, status, busy, disabled, done, replaces, 
             <MenuItem value="">{t('Otomatik')} · {models[0].label}</MenuItem>
             {models.map((m) => (
               <MenuItem key={m.key} value={m.key}>
-                {m.label} · {t('en çok {kredi}', { kredi: fmtCredits(m.credits) })}
+                {m.label} · {t('bir sayfa için yaklaşık {kredi}', { kredi: fmtCredits(m.credits) })}
               </MenuItem>
             ))}
           </TextField>
@@ -65,7 +65,7 @@ export function InvoiceReadCard({ file, status, busy, disabled, done, replaces, 
       <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
         {status.ownKey
           ? t('Kendi yapay zekâ anahtarınızla okunur; kredi harcamaz.')
-          : chosen && t('Okuma için {ayrilan} ayrılır, yalnız kullanılan kadarı düşer. Kalan: {kalan}.', { ayrilan: fmtCredits(chosen.credits), kalan: fmtCredits(status.balance ?? 0) })}
+          : chosen && t('Bir sayfa için yaklaşık {kredi}; uzun belge daha çok harcar. Okuyunca kullanılan kadarı düşer. Kalan: {kalan}.', { kredi: fmtCredits(chosen.credits), kalan: fmtCredits(status.balance ?? 0) })}
         {replaces && ` ${t('Okunan kalemler formdaki kalemlerin yerine geçer.')}`}
       </Typography>
     </Card>

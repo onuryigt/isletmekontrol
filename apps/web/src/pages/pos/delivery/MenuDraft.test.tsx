@@ -254,6 +254,26 @@ describe('QR menü taslağı', () => {
     expect(api.find('POST', `${BASE}/menu`)[0].body).toMatchObject({ ...live, published: false, orders: true });
     await user.click(screen.getByRole('checkbox', { name: 'Uygulamadan gel-al siparişi al' }));
     await waitFor(() => expect(api.find('PUT', `${BASE}/app`)[0]?.body).toEqual({ pickup: false }));
+    expect(screen.queryByRole('group', { name: 'Uygulamadan gel-al indirimi' })).toBeNull();
+  });
+
+  it('uygulama indirimi ürüne ya da kategoriye eklenir, oranı değişir ve kaldırılır; sınır dışı oran gönderilmez', async () => {
+    const user = userEvent.setup();
+    const app = (discounts: unknown[]) => ({ pickup: true, hideImages: false, priceSource: null, discounts });
+    const drinks = { target: 'category:' + ICECEK, percentBp: 1000 };
+    const { api } = renderApp(PAGE, { ...signedIn, routes: routes({ [`GET ${BASE}/app`]: app([drinks]), [`PUT ${BASE}/app`]: app([drinks]) }) });
+    const box = within(await screen.findByRole('group', { name: 'Uygulamadan gel-al indirimi' }));
+    expect(box.getByText('%10')).toBeInTheDocument();
+    await user.selectOptions(box.getByLabelText('Ürün ya da kategori'), 'item:' + CAY);
+    const rate = box.getByLabelText('İndirim (%)');
+    await user.type(rate, '95');
+    expect(box.getByRole('button', { name: 'Ekle' })).toBeDisabled();
+    await user.clear(rate);
+    await user.type(rate, '12,5');
+    await user.click(box.getByRole('button', { name: 'Ekle' }));
+    await waitFor(() => expect(api.find('PUT', `${BASE}/app`)[0]?.body).toEqual({ discount: { target: 'item:' + CAY, percentBp: 1250 } }));
+    await user.click(box.getByRole('button', { name: 'İçecekler: kaldır' }));
+    await waitFor(() => expect(api.find('PUT', `${BASE}/app`)[1]?.body).toEqual({ discount: { target: drinks.target, percentBp: null } }));
   });
 
   it('sunucu eskiyse bugünkü form kalır', async () => {

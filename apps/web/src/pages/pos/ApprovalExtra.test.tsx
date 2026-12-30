@@ -238,6 +238,36 @@ describe('Onay ekranı', () => {
     }));
   });
 
+  it('bir onaycıya telefon ile birden çok kasa seçilir; hepsi kaldırılınca kişi listeden çıkar', async () => {
+    const path = '/pos/approvals/settings/b';
+    const settings = { roles: ['şube'], people: [{ membershipId: 'A', terminalId: 'kasa' }], minutes: 5, timeout: 'WAIT', rules: [] };
+    const response = { manyChannels: true, people: ['A', 'B'].map(name => ({ name, id: name, scope: 'ACCOUNT', roleId: 'merkez' })),
+      roles: [{ id: 'şube', name: 'Müdür' }], settings, terminals: [{ id: 'kasa', name: 'Salon' }, { id: 'bar', name: 'Bar' }], limits: [], recent: [] };
+    const view = panel([], '?sube=b', { ['GET ' + path]: response, ['PUT ' + path]: response });
+    await userEvent.click(await screen.findByText('Onaycılar ve kanallar'));
+    const box = async (who: string, name: string) => within(await screen.findByRole('group', { name: who })).getByRole('checkbox', { name });
+    expect(await box('A', 'Salon')).toBeChecked();
+    expect(await box('A', 'Telefon')).not.toBeChecked();
+    await userEvent.click(await box('A', 'Bar'));
+    await userEvent.click(await box('A', 'Telefon'));
+    await userEvent.click(await box('B', 'Telefon'));
+    await userEvent.click(screen.getByText('Şube ayarlarını kaydet'));
+    await waitFor(() => expect(view.api.find('PUT', path)[0].body.people).toEqual([
+      { membershipId: 'A', app: true, terminalIds: ['kasa', 'bar'] }, { membershipId: 'B', app: true, terminalIds: [] }]));
+  });
+
+  it('kaldırılan kasa temizlenince kişinin telefonu ve öteki kasası kalır', async () => {
+    const path = '/pos/approvals/settings/b';
+    const people = [{ membershipId: 'A', app: true, terminalIds: ['eski', 'kasa'] }, { membershipId: 'B', app: false, terminalIds: ['eski'] }, { membershipId: 'ayrılan', app: true, terminalIds: [] }];
+    const response = { manyChannels: true, people: ['A', 'B'].map(name => ({ name, id: name, scope: 'ACCOUNT', roleId: 'merkez' })),
+      roles: [{ id: 'şube', name: 'Müdür' }], settings: { roles: ['şube'], people, minutes: 5, timeout: 'WAIT', rules: [] }, terminals: [{ id: 'kasa', name: 'Salon' }], limits: [], recent: [] };
+    const view = panel([], '?sube=b', { ['GET ' + path]: response, ['PUT ' + path]: response });
+    await userEvent.click(await screen.findByText('Onaycılar ve kanallar'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Temizle' }));
+    await userEvent.click(screen.getByText('Şube ayarlarını kaydet'));
+    await waitFor(() => expect(view.api.find('PUT', path)[0].body.people).toEqual([{ membershipId: 'A', app: true, terminalIds: ['kasa'] }]));
+  });
+
   it('iade bakiyesi, seçilen ödeme ve kalem, hedef ve başarısızlık aynı kartta görünür', () => {
     const card = (r: RequestRow) => <ApprovalCard expanded onToggle={vi.fn()} decide={vi.fn()} row={r} />;
     const view = render(card(row));

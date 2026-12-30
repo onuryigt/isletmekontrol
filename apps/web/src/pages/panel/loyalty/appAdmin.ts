@@ -12,6 +12,7 @@ export interface Content {
   summary?: string | null;
   imageUrl: string | null;
   coverUrl?: string | null;
+  videoUrl?: string | null;
   frames: { imageUrl: string; caption: string | null }[] | null;
   linkUrl: string | null;
   startsAt: string | null;
@@ -49,7 +50,7 @@ export interface Campaign {
   createdByName: string;
   createdAt: string;
 }
-export interface Features { files?: boolean; storyCover?: boolean; intro?: boolean; articles?: boolean; schedule?: boolean; selectedMembers?: boolean; branchInfo?: boolean; welcome?: boolean }
+export interface Features { files?: boolean; video?: boolean; storyCover?: boolean; intro?: boolean; articles?: boolean; schedule?: boolean; selectedMembers?: boolean; branchInfo?: boolean; welcome?: boolean }
 export interface Overview {
   business: string;
   program: { active: boolean; name: string; type: string } | null;

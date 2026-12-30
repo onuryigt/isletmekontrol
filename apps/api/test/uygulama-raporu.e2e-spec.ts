@@ -145,6 +145,61 @@ describe('müşteri uygulaması raporu', () => {
     await k.db.query(`UPDATE mobile_payments SET status = 'PAID', closed_at = NULL WHERE id = $1`, [night.paymentId]);
   });
 
+  it('ön ödemeli kartta yüklenen, harcanan ve duran para; bahşiş şube şube yazılır', async () => {
+    expect((await report({ from: BEFORE, to: TODAY })).prepaid).toEqual({ loads: 0, loaded: 0, granted: 0, spent: 0, balance: 0, cards: 0 });
+    await k.a.api.put('/modules/FINANCE').send({ enabled: true }).expect(200);
+    const groupId = (await k.a.api.post('/finance/gift-cards/groups').send({ businessId: k.q.businessId, name: 'Hediye' }).expect(201)).body.id;
+    const { batchId } = (await k.a.api.post('/finance/gift-cards/cards/generate').send({ requestId: randomUUID(), groupId, count: 1, amount: 0 }).expect(201)).body;
+    const card = (await k.a.api.get('/finance/gift-cards/cards').query({ ...k.q, batchId }).expect(200)).body.items[0].id;
+    let balance = 0;
+    const post = async (kind: string, amount: number, day: string) => k.db.query(`INSERT INTO pos_gift_card_entries (id, account_id, business_id, group_id, card_id, kind, amount, balance_after, by_name, business_date)
+      SELECT gen_random_uuid(), account_id, business_id, group_id, id, $2, $3, $4, 'Kasa', $5::date FROM pos_gift_cards WHERE id = $1`, [card, kind, amount, (balance += amount), day]);
+    await post('LOAD', 50_000, BEFORE);
+    await post('LOAD', 20_000, D);
+    await post('LOAD_BACK', -20_000, D);
+    await post('GRANT', 5_000, D);
+    await post('SPEND', -30_000, D);
+    await post('RETURN', 10_000, TODAY);
+    await k.db.query('UPDATE pos_gift_cards SET balance = $2 WHERE id = $1', [card, balance]);
+    expect((await report({ from: BEFORE, to: TODAY })).prepaid).toEqual({ loads: 1, loaded: 50_000, granted: 5_000, spent: 20_000, balance: 35_000, cards: 1 });
+    // Duran para bugünkü bakiyedir, döneme bağlı değildir.
+    expect((await report({ from: D, to: D })).prepaid).toEqual({ loads: 0, loaded: 0, granted: 5_000, spent: 30_000, balance: 35_000, cards: 1 });
+
+    await k.db.query('UPDATE pos_tickets SET tip_total = 1500 WHERE id = $1', [partial.ticketId]);
+    await k.db.query('UPDATE pos_tickets SET tip_total = 700 WHERE id = $1', [night.ticketId]);
+    const branch = (await k.db.query('SELECT name FROM branches WHERE id = $1', [k.a.branchId])).rows[0].name;
+    expect((await report({ from: BEFORE, to: TODAY })).tips).toEqual({ total: 2_200, count: 2, branches: [{ branchId: k.a.branchId, name: branch, total: 2_200, count: 2 }] });
+    expect((await report({ from: D, to: D })).tips).toMatchObject({ total: 1_500, count: 1 });
+  });
+
+  it('kart yüklemeleri ödeme yöntemine göre sayılır; geri alınan yükleme kendi yönteminden düşer, gruplar ve dosya aynı toplamı verir', async () => {
+    const card = (await k.db.query('SELECT id FROM pos_gift_cards WHERE business_id = $1', [k.q.businessId])).rows[0].id;
+    const post = (kind: string, amount: number, day: string, method: string) => k.db.query(`INSERT INTO pos_gift_card_entries (id, account_id, business_id, group_id, card_id, kind, method, amount, balance_after, by_name, business_date)
+      SELECT gen_random_uuid(), account_id, business_id, group_id, id, $2, $3, $4, 0, 'Kasa', $5::date FROM pos_gift_cards WHERE id = $1`, [card, kind, method, amount, day]);
+    await post('LOAD', 40_000, BEFORE, 'CARD');
+    await post('LOAD', 10_000, D, 'CASH');
+    await post('LOAD', 15_000, D, 'CASH');
+    await post('LOAD_BACK', -15_000, D, 'CASH');
+    const r = await report({ from: BEFORE, to: TODAY, group: 'day' });
+    // Önceki denemenin yöntemi yazılmamış yüklemesi ayrı satırdadır, toplamdan kaybolmaz.
+    expect(r.cardLoads.methods).toEqual([
+      { method: null, label: 'Yöntemi yazılmamış', loads: 1, amount: 50_000 },
+      { method: 'CARD', label: 'Kredi kartı', loads: 1, amount: 40_000 },
+      { method: 'CASH', label: 'Nakit', loads: 1, amount: 10_000 },
+    ]);
+    expect(r.cardLoads.groups.map((g: Row) => [g.from, g.loads, g.amount])).toEqual([[BEFORE, 2, 90_000], [D, 1, 10_000], [TODAY, 0, 0]]);
+    expect(r.cardLoads.groups[1].methods).toEqual([{ method: null, loads: 0, amount: 0 }, { method: 'CARD', loads: 0, amount: 0 }, { method: 'CASH', loads: 1, amount: 10_000 }]);
+    expect(r.prepaid).toMatchObject({ loads: 3, loaded: 100_000 });
+    for (const group of ['week', 'month', 'year']) {
+      const g = (await report({ from: BEFORE, to: TODAY, group })).cardLoads.groups as Row[];
+      expect([g.reduce((a, x) => a + x.loads, 0), g.reduce((a, x) => a + x.amount, 0)]).toEqual([3, 100_000]);
+    }
+    const csv = (await k.a.api.get('/mobile-admin/reports/export').query({ ...k.q, from: BEFORE, to: TODAY, group: 'day', format: 'csv' }).set('Accept-Language', 'tr').expect(200)).text.replace(/^\uFEFF/, '').trim().split('\r\n').map((l) => l.split(';'));
+    const at = (name: string) => csv.slice(1).map((l) => l[csv[0].indexOf(name)]);
+    expect(at('Kart yükleme sayısı: Nakit')).toEqual(['0', '1', '0', '1']);
+    expect(at('Kart yükleme tutarı (TL): Kredi kartı')).toEqual(['400', '0', '0', '400']);
+  });
+
   it('değerlendirme ortalaması dönemin bütün kayıtlarından, liste sayfalı ve fiş bağlantılıdır', async () => {
     const add = (stars: number, when: Date, kind = 'ORDER', ref = randomUUID()) => k.db.query('INSERT INTO mobile_ratings (id, account_id, business_id, member_id, kind, ref_id, branch_id, stars, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)', [randomUUID(), k.a.accountId, k.a.businessId, m.id, kind, ref, k.a.branchId, stars, utc(when)]);
     await k.db.query(`INSERT INTO mobile_ratings (id, account_id, business_id, member_id, kind, ref_id, stars, created_at)

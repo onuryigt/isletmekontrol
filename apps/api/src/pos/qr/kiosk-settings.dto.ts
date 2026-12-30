@@ -23,6 +23,8 @@ export class KioskSettingsDto {
   @IsOptional() @IsIn(CALL_NUMBER_MODES) callNumber?: (typeof CALL_NUMBER_MODES)[number] | null;
   /** MARKER: aynı numara iki açık adisyonda olamaz. TABLE: aynı masadan birden çok sipariş alınır. */
   @IsOptional() @IsIn(CALL_NUMBER_KINDS) callNumberKind?: (typeof CALL_NUMBER_KINDS)[number] | null;
+  /** Masa numarası sorulurken salon planı da gösterilir (yalnız `callNumberKind: TABLE`). */
+  @IsOptional() @IsBoolean() tablePlan?: boolean | null;
   /** Müşteriye "burada mı, paket mi" sorulur; kapalıyken her sipariş pakettir. */
   @IsOptional() @IsBoolean() askPlace?: boolean | null;
   /** Yer sorusuna "Personel siparişi" seçeneği ekler; adisyon işletmenin bu türüyle (`orderTypes`) işaretlenir. */

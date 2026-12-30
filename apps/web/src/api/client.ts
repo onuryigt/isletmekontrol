@@ -194,8 +194,8 @@ export function createApi(opts: ApiOptions) {
   }
 
   /** Dosya yükler (`multipart/form-data`). Başlıkta Content-Type verilmez: tarayıcı sınırı kendisi koyar. */
-  async function upload<T>(path: string, form: FormData): Promise<T> {
-    const { headers, token } = baseHeaders({ Accept: 'application/json' }, true);
+  async function upload<T>(path: string, form: FormData, init?: RequestInitExtra): Promise<T> {
+    const { headers, token } = baseHeaders({ Accept: 'application/json', ...(init?.headers ?? {}) }, init?.account !== false);
     let res: Response;
     try {
       res = await (opts.fetchImpl ?? fetch)(`${API_BASE}${path}`, { method: 'POST', headers, body: form });

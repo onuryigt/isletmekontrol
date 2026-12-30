@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { accountSummary, type FakeRequest, ownerAccess, type Route, user } from '../../test/fakeApi';
+import { accountSummary, type FakeRequest, ownerAccess, reply, type Route, user } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 import { PLATFORM_SESSION_KEY } from './platformApi';
 
@@ -28,6 +28,32 @@ beforeEach(() => sessionStorage.setItem(PLATFORM_SESSION_KEY, JSON.stringify({ t
 afterEach(() => sessionStorage.clear());
 
 describe('yönetim: yenilik notları', () => {
+  it('kapak not kaydedildikten sonra yüklenir; yükleme düşerse not ikinci kez açılmaz', async () => {
+    const userE = userEvent.setup();
+    let tries = 0;
+    const { api } = renderApp('/yonetim/yenilikler', {
+      token: 'tok',
+      routes: routes('ADMIN', {
+        'POST /platform/release-notes': { ...draft, id: 'rn9' }, 'PUT /platform/release-notes/rn9': { ...draft, id: 'rn9' },
+        'POST /platform/release-notes/rn9/cover': () => (++tries === 1 ? reply(503, { message: 'Sistem şu an yoğun.' }) : { ...draft, id: 'rn9', coverUrl: '/api/release-notes/covers/x.webp' }),
+      }),
+    });
+    await userE.click(await screen.findByRole('button', { name: 'Yeni not yaz' }));
+    const dialog = await screen.findByRole('dialog');
+    await userE.type(within(dialog).getByLabelText(/^Başlık/), 'Kapaklı');
+    await userE.type(within(dialog).getByLabelText(/^Özet/), 'Özet');
+    await userE.type(within(dialog).getByLabelText(/^Metin/), 'Metin');
+    await userE.upload(within(dialog).getByLabelText('Kapak görseli seç'), new File(['x'], 'kapak.png', { type: 'image/png' }));
+    expect(within(dialog).getByText('kapak.png')).toBeInTheDocument();
+    await userE.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    expect(await within(dialog).findByText('Sistem şu an yoğun.')).toBeInTheDocument();
+    await userE.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`)).toEqual([
+      'POST /platform/release-notes', 'POST /platform/release-notes/rn9/cover', 'PUT /platform/release-notes/rn9', 'POST /platform/release-notes/rn9/cover',
+    ]);
+  });
+
   it('yönetici notu yayınlar; istek yönetici oturumu başlığıyla gider', async () => {
     const userE = userEvent.setup();
     const { api } = renderApp('/yonetim/yenilikler', {

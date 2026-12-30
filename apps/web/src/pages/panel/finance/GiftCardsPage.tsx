@@ -13,7 +13,7 @@ import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { filterRowSx, StatTile, StatusBadge } from '../../../components/ui';
 import { t } from '../../../i18n';
 import { financeQs } from '../../../lib/finance';
-import { fmtDate, fmtDateTime, fmtMoney, fmtNumber } from '../../../lib/format';
+import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, fmtPct } from '../../../lib/format';
 import { cardNo, GIFT_INVALIDATE, GIFT_KIND, GIFT_ROOT, GIFT_STATE, type GiftCard, type GiftCardState, type GiftGroup, type GiftKind, useGiftCards, useGiftGroups, useGiftMovements } from '../../../lib/giftCards';
 import { useAccountMutation, useOnce } from '../../../lib/queries';
 import { useDebounced } from '../../../lib/useDebounced';
@@ -34,7 +34,7 @@ function GroupCard({ group: g, branchNames, canManage, onAction, onCards }: { gr
   const rules = [
     g.branchIds.length ? g.branchIds.map((id) => branchNames.get(id) ?? t('Başka şube')).join(', ') : t('Bütün şubelerde geçer'),
     g.validDays ? t('{n} gün geçerli', { n: fmtNumber(g.validDays) }) : t('Süresiz'),
-    daily(g), g.smsRequired && t('SMS koduyla harcanır'),
+    daily(g), !!g.loadBonusBp && t('Yüklemeye {oran} bonus', { oran: fmtPct(g.loadBonusBp / 100, 2) }), g.smsRequired && t('SMS koduyla harcanır'),
   ].filter(Boolean).join(' · ');
   const stat = (label: string, value: string) => <Box key={label}><Typography variant="body2" color="text.secondary">{label}</Typography><Typography sx={NUM}>{value}</Typography></Box>;
   return (
@@ -263,7 +263,7 @@ function Content({ scope }: { scope: ReturnType<typeof useLedgerBranches> }) {
           )}
           {tab === 'kartlar' && <CardsTab businessId={businessId} groupId={groupId} groupSelect={groupSelect} />}
           {tab === 'hareketler' && <MovementsTab businessId={businessId} groupId={groupId} groupSelect={groupSelect} branches={branches} />}
-          {(creating || action?.kind === 'edit') && <GroupDialog group={action?.group ?? null} businessId={businessId} branches={branches} smsEnabled={q.data.smsEnabled} onClose={() => { setCreating(false); close(); }} />}
+          {(creating || action?.kind === 'edit') && <GroupDialog group={action?.group ?? null} businessId={businessId} branches={branches} smsEnabled={q.data.smsEnabled} loadBonus={!!q.data.acceptsLoadBonus} onClose={() => { setCreating(false); close(); }} />}
           {action?.kind === 'generate' && <GenerateDialog group={action.group} businessId={businessId} onClose={close} />}
           {action?.kind === 'import' && <ImportDialog group={action.group} onClose={close} />}
           {action?.kind === 'grant' && <GrantDialog group={action.group} onClose={close} />}

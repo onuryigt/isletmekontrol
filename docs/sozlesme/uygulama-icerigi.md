@@ -31,6 +31,14 @@ Panel uçları `businessId` ister (GET, DELETE, dosya yükleme, şube ve otomati
 - Kendi dosya adresimiz tam `https://…` hâliyle yapıştırılırsa sunucu göreli adrese çevirir; dönen değer kullanılır.
 - Yeni alanlar yalnız yüklenen dosyayı ya da https adresini kabul eder. Eski ekranın gömülü (`data:`) gönderdiği JPEG, PNG ve WebP'yi sunucu kendisi dosyaya çevirir. GIF ve eskiden kaydedilmiş gömülü resimler olduğu gibi kalır.
 
+## Yazının videosu
+
+`GET /mobile-admin` yanıtında `features.video` varsa gösterin. `POST /mobile-admin/videos?businessId=…` (multipart, alan `file`; MP4 ya da WebM, en çok 25 MB; izin `MOBILE_CONTENT`). Yanıt `{ id, url, size }`; `url` yazının `videoUrl` alanına yazılır. Alan gönderilmezse kayıtlı video kalır, `null` kaldırır.
+
+- Yalnız `ARTICLE` türünde ve yalnız bu işletmeye yüklenmiş dosya kabul edilir. Video dönüştürülmez: telefonların hepsinde açılması için MP4 (H.264) önerilir; panel açılmayan dosyayı ön izlemede söyler.
+- Uygulamada `GET /mobile-app/articles` satırında `video: true`, `GET /mobile-app/articles/:id` yanıtında `videoUrl` gelir. Video kendiliğinden başlamaz; yazının görseli kapağıdır.
+- İşletmenin videoları toplam 500 MB'ı geçemez (400 `VIDEO_SPACE`). Bir günden eski, hiçbir yazıda kullanılmayan video sonraki yüklemede silinir.
+
 ## İçerik
 
 `POST /mobile-admin/contents`, `PATCH /mobile-admin/contents/:id`. Tür (`kind`) değişmez.
@@ -117,7 +125,7 @@ Kampanya (promosyon) uçlarında, `GET/POST/PUT /pos/ops/promotions…`, isteğe
 
 ## Bilinmesi gerekenler
 
-- Yazıda ve hikâyede video yoktur.
+- Hikâyede video yoktur; yazıda vardır ("Yazının videosu").
 
 ## Eski sürüme dönüş
 
@@ -126,5 +134,6 @@ Kampanya (promosyon) uçlarında, `GET/POST/PUT /pos/ops/promotions…`, isteğe
 - **Seçilen üyeler:** kampanya veritabanında "bakiyesi en az 2.147.483.647" kitlesiyle durur. Eski panelde öyle görünür; "Gönder"e basılsa da kimseye gitmez. Yarım kalan gönderim kalan üyelere gitmeden biter.
 - **İleri tarihli:** eski panelde taslak görünür ve kendiliğinden gitmez. "Gönder"e basılırsa hemen gider. Yeni sürüm geri geldiğinde zamanı geçmiş olanlar hemen gönderilir: gitmesi istenmeyenler dönüşten önce taslağa alınsın.
 - **Öneri:** şikâyet listesinde "Diğer" görünür; yanıtı üyeye gitmez.
+- **Yazının videosu:** gösterilmez. Eski sürümde görsel yüklenirse bir günden eski videolar kullanılmıyor sanılıp silinir; dönüş uzun sürecekse video yeniden yüklenir.
 - **Yazı, tanıtım, hikâye kapağı, şube uygulama bilgileri, hoş geldin:** gösterilmez, veri kalır.
 - **Üç yeni izin:** eski sürüm yok sayar, sayfa yine `LOYALTY_MANAGE` ile açılır.

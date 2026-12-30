@@ -17,6 +17,8 @@ type HomeRef = { kind: 'CATEGORY' | 'ITEM'; id: string };
 export interface KioskState {
   outOfService: boolean; idleSeconds: number | null; callNumber: 'OFF' | 'OPTIONAL' | 'REQUIRED'; callNumberKind: 'MARKER' | 'TABLE'; askPlace: boolean; suggestions: boolean;
   memberLogin?: 'OFF' | 'CARD' | 'SMS' | 'BOTH'; memberSpend?: boolean;
+  /** Yalnız yanıtta varsa gösterilir: müşteri masasını salon planında seçer. */
+  tablePlan?: boolean;
   /** Yalnız yanıtta varsa gösterilir: kioska özel menüler ve personel siparişinin türü. */
   menuIds?: string[]; staffOrderType?: string | null;
   /** Yalnız yanıtta varsa gönderilir. */
@@ -104,6 +106,7 @@ export function KioskSettings({ branchId, businessId, priceSources, menuColor, m
         <label><input type="checkbox" checked={s.color !== null} onChange={(e) => set({ color: e.target.checked ? menuColor : null })} />{t('Kioska özel vurgu rengi')}</label>
         {s.color !== null && <label>{t('Vurgu rengi')}<input type="color" value={s.color} onChange={(e) => set({ color: e.target.value })} /></label>}
       </div>
+      {s.tablePlan !== undefined && s.callNumber !== 'OFF' && s.callNumberKind === 'TABLE' && <label><input type="checkbox" checked={s.tablePlan} onChange={(e) => set({ tablePlan: e.target.checked })} />{t('Müşteriye salon planını göster')}</label>}
       <label><input type="checkbox" checked={s.askPlace} onChange={(e) => set({ askPlace: e.target.checked })} />{t('"Burada mı, paket mi" diye sor')}</label>
       {s.askPlace && choices && <label>{t('Personel siparişi')}<select value={s.staffOrderType ?? ''} onChange={(e) => set({ staffOrderType: e.target.value || null })}>
         <option value="">{t('Sorulmaz')}</option>{choices.orderTypes.map((x) => <option key={x} value={x}>{x}</option>)}</select>

@@ -19,15 +19,22 @@ const MAX_ZONES = 100;
 const words = (text: string) => foldTr(text.replace(/[^\p{L}\p{M}\p{N}]+/gu, ' '));
 const MARK = /^(mahallesi|mahalle|mah|mh)$/;
 
-/** "Caferağa Mah." ile "CAFERAĞA MAHALLESİ" aynı mahalledir. */
-export function neighborhoodKey(name: string) {
-  const parts = words(name).split(' ');
+/** "Cumhuriyet Mah. (Şişli)": mahallenin adı ve sondaki ayraçta yazan ilçesi. */
+function placeOf(name: string) {
+  const [, plain = name, inside = ''] = /^(.*\S)\s*\(([^()]+)\)\s*$/.exec(name) ?? [];
+  const parts = words(plain).split(' ');
   while (parts.length > 1 && MARK.test(parts[parts.length - 1])) parts.pop();
-  return parts.join(' ');
+  return { key: parts.join(' '), district: words(inside) };
+}
+
+/** "Caferağa Mah." ile "CAFERAĞA MAHALLESİ" aynı mahalledir; ilçesi başka yazılan aynı ad ayrı mahalledir. */
+export function neighborhoodKey(name: string) {
+  const { key, district } = placeOf(name);
+  return district ? `${key} (${district})` : key;
 }
 
 type ZoneLike = Pick<PosDeliveryZone, 'neighborhoods'>;
-export type ZoneMatch<Z> = { zone: Z; neighborhood: string | null } | { zone: null; reason: 'OUT' | 'UNKNOWN' };
+export type ZoneMatch<Z> = { zone: Z; neighborhood: string | null } | { zone: null; reason: 'OUT' | 'UNKNOWN' | 'DISTRICT' };
 
 /**
  * Mahalle alanı doluysa yalnız o geçerlidir. Boşsa açık adreste "… Mah." yazımından önceki ad
@@ -35,29 +42,40 @@ export type ZoneMatch<Z> = { zone: Z; neighborhood: string | null } | { zone: nu
  * işaretlerden yalnız biri listedeyse belirsizdir.
  * Mahallesiz bölge öteki bütün adresleri alır. Adreste listedeki bir ad geçiyor ama mahalle olduğu yazmıyorsa
  * ücret tahmin edilmez, mahalle sorulur.
+ * İlçesiyle yazılmış mahalle yalnız adreste o ilçe de geçiyorsa tutar; geçmiyorsa ilçe sorulur (`DISTRICT`).
  */
 export function matchZone<Z extends ZoneLike>(zones: Z[], address: { neighborhood?: string | null; address?: string | null }): ZoneMatch<Z> {
-  const names = zones.flatMap(zone => zone.neighborhoods.map(neighborhood => ({ zone, neighborhood, key: neighborhoodKey(neighborhood) })));
+  const names = zones.flatMap(zone => zone.neighborhoods.map(neighborhood => ({ zone, neighborhood, ...placeOf(neighborhood) })));
   const rest = zones.find(z => !z.neighborhoods.length);
   const out = (): ZoneMatch<Z> => (rest ? { zone: rest, neighborhood: null } : { zone: null, reason: 'OUT' });
-  const given = neighborhoodKey(address.neighborhood ?? '');
-  if (given) {
-    const hit = names.find(n => n.key === given);
-    return hit ? { zone: hit.zone, neighborhood: hit.neighborhood } : out();
-  }
   const parts = words(address.address ?? '').split(' ');
+  const text = ` ${parts.join(' ')} `;
+  /** Aynı adlı mahallelerden adrese uyanı; ilçesi anlaşılmıyorsa `null`. */
+  const pick = (same: typeof names) => {
+    const near = same.filter(n => n.district && text.includes(` ${n.district} `));
+    if (near.length) return near.length === 1 ? near[0] : null;
+    return same.find(n => !n.district) ?? null;
+  };
+  const given = placeOf(address.neighborhood ?? '');
+  if (given.key) {
+    const same = names.filter(n => n.key === given.key);
+    if (!same.length) return out();
+    const hit = given.district ? same.find(n => n.district === given.district) ?? same.find(n => !n.district) : pick(same);
+    return hit ? { zone: hit.zone, neighborhood: hit.neighborhood } : given.district ? out() : { zone: null, reason: 'DISTRICT' };
+  }
   const marks = parts.flatMap((w, i) => i > 0 && MARK.test(w) && !(i > 1 && MARK.test(parts[i - 1])) ? [i] : []);
   const hits = marks.flatMap(at => {
     const before = parts.slice(0, at).join(' ');
     const fits = names.filter(n => before === n.key || before.endsWith(' ' + n.key)).sort((a, b) => b.key.length - a.key.length);
-    return fits.slice(0, 1);
+    return fits.length ? [pick(fits.filter(n => n.key === fits[0].key))] : [];
   });
   if (!hits.length) {
     if (marks.length) return out();
-    const text = ` ${parts.join(' ')} `;
     return rest && !names.some(n => text.includes(` ${n.key} `)) ? out() : { zone: null, reason: 'UNKNOWN' };
   }
-  return hits.length < marks.length || new Set(hits.map(h => h.zone)).size > 1 ? { zone: null, reason: 'UNKNOWN' } : { zone: hits[0].zone, neighborhood: hits[0].neighborhood };
+  const found = hits.flatMap(h => (h ? [h] : []));
+  if (found.length < hits.length) return { zone: null, reason: 'DISTRICT' };
+  return found.length < marks.length || new Set(found.map(h => h.zone)).size > 1 ? { zone: null, reason: 'UNKNOWN' } : { zone: found[0].zone, neighborhood: found[0].neighborhood };
 }
 
 const activeZones = (tx: Tx, s: Scope) =>
@@ -73,6 +91,7 @@ export async function resolveZone(tx: Tx, s: Scope, address: { neighborhood?: st
   if (match.zone) return match;
   throw new BadRequestException(match.reason === 'OUT'
     ? { statusCode: 400, code: 'DELIVERY_OUT_OF_ZONE', message: tmsg('Adres teslimat bölgesinin dışında.') }
+    : match.reason === 'DISTRICT' ? { statusCode: 400, code: 'DELIVERY_ZONE_UNKNOWN', message: tmsg('Bu adda mahalle birden çok ilçede var. Adrese ilçeyi de yazıp yeniden deneyin.') }
     : { statusCode: 400, code: 'DELIVERY_ZONE_UNKNOWN', message: tmsg('Adresin mahallesi belirlenemedi. Adrese mahalleyi yazıp yeniden deneyin.') });
 }
 

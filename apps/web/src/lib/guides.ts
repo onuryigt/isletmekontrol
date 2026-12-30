@@ -267,6 +267,7 @@ const CORE_TOURS: TourDef[] = [
     key: 'salon',
     title: tx('Salon ve masalar'),
     path: '/panel/satis-ekrani/salon',
+    needsTables: true,
     section: tx('Salon'),
     summary: tx('Bölüm ekleyin, masaları yerleştirin, krokiyi kaydedin.'),
     permission: 'POS_MANAGE',
@@ -295,7 +296,7 @@ const CORE_TOURS: TourDef[] = [
     ],
   },
   {
-    key: 'salon-bolum', path: '/panel/satis-ekrani/salon', title: tx('Bölümün yerleşimi'),
+    key: 'salon-bolum', needsTables: true, path: '/panel/satis-ekrani/salon', title: tx('Bölümün yerleşimi'),
     section: tx('Salon'), permission: 'POS_MANAGE', summary: tx('Seçili bölümde masa ve aksesuarları yerleştirin.'),
     steps: [
       { target: '[data-tour="bolum-masalar"]', title: tx('Bölümün masaları'), text: tx('Masa sırasını ve doluluğu kontrol edin. Liste sırası satış ekranındaki düz görünümü belirler.') },
@@ -351,14 +352,17 @@ export function withMenuStops(tour: TourDef, groups: readonly MenuGroupLike[] | 
 }
 
 export function canSeeTour(access: MyAccess | undefined | null, t: TourDef): boolean {
-  if (!access) return false;
+  if (!access || (t.needsTables && access.tableSales === false)) return false;
   if (!modelAllows(access, t.models) || (t.needsModule && !moduleOn(access, t.needsModule))) return false;
   if (t.ownerOnly) return isOwner(access);
   if (t.anyOf) return canAny(access, t.anyOf);
   return !t.permission || can(access, t.permission);
 }
 
-export const toursFor = (access: MyAccess | undefined | null) => TOURS.filter((t) => canSeeTour(access, t));
+/** Masasız işletmede çok sayfalı turun masa adımı da atlanır. */
+const TABLELESS_TOURS = TOURS.map((t) => (t.journey ? { ...t, steps: t.steps.filter((s) => s.path !== '/panel/satis-ekrani/salon') } : t));
+
+export const toursFor = (access: MyAccess | undefined | null) => (access?.tableSales === false ? TABLELESS_TOURS : TOURS).filter((t) => canSeeTour(access, t));
 
 /** Adresi yol ve sorgu olarak ayırır (`/a?sekme=b` → `/a`, `?sekme=b`). */
 function splitPath(pathname: string): [string, string] {

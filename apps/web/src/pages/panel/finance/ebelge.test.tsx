@@ -362,7 +362,7 @@ describe('tam sayfa alış faturası', () => {
       await waitFor(() => expect(api.find('GET', '/finance/invoice-reader')).toHaveLength(1));
       await pick();
       const card = within(await screen.findByRole('group', { name: 'Okunacak belge' }));
-      expect(card.getByText(/Okuma için 36 kredi ayrılır.*Kalan: 498 kredi/)).toBeVisible();
+      expect(card.getByText(/Bir sayfa için yaklaşık 36 kredi; uzun belge daha çok harcar.*Kalan: 498 kredi/)).toBeVisible();
       expect(reads(api)).toHaveLength(0);
       await user.click(card.getByRole('button', { name: 'Belgeyi oku' }));
       expect(await screen.findByDisplayValue('OKU-1')).toBeVisible();
@@ -370,8 +370,8 @@ describe('tam sayfa alış faturası', () => {
 
       expect(card.getByText(/formdaki kalemlerin yerine geçer/)).toBeVisible();
       await user.click(card.getByRole('combobox', { name: 'Okuyacak model' }));
-      await user.click(await screen.findByRole('option', { name: 'İkinci · en çok 108 kredi' }));
-      expect(card.getByText(/Okuma için 108 kredi ayrılır/)).toBeVisible();
+      await user.click(await screen.findByRole('option', { name: 'İkinci · bir sayfa için yaklaşık 108 kredi' }));
+      expect(card.getByText(/Bir sayfa için yaklaşık 108 kredi/)).toBeVisible();
       await user.click(card.getByRole('button', { name: 'Yeniden oku' }));
       await waitFor(() => expect(reads(api)).toHaveLength(2));
       expect(reads(api)[1].query.get('model')).toBe('m-2');

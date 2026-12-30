@@ -76,8 +76,35 @@ export const grantRows = (where: Prisma.Sql) => Prisma.sql`
     LEFT JOIN loyalty_members m ON m.account_id = g.account_id AND m.id = g.member_id
    WHERE ${where}`;
 
+export const daysLeft = (g: Pick<GrantUse, 'expiresOn' | 'today'>) => (g.expiresOn ? Math.round((Date.parse(g.expiresOn) - Date.parse(g.today)) / 86_400_000) : null);
 export const leftOf = (g: Pick<GrantUse, 'total' | 'used'>) => Math.max(0, g.total - g.used);
 export const leftToday = (g: Pick<GrantUse, 'total' | 'used' | 'dailyLimit' | 'usedToday'>) => (g.dailyLimit === null ? leftOf(g) : Math.max(0, Math.min(leftOf(g), g.dailyLimit - g.usedToday)));
+
+/**
+ * Paketin içindekiler tek tek alınsa tutacağı para. Elle yazılmaz, menü fiyatından bulunur; ürünlerin
+ * fiyatı farklıysa, kategori seçilmişse ya da paket daha ucuz değilse `null` (tek bir doğru tutar yoktur).
+ */
+export function separatePrice(p: { itemIds: string[]; categoryIds: string[]; quantity: number }, packagePrice: number | null | undefined, priceOf: (itemId: string) => number | null | undefined): number | null {
+  if (!p.itemIds.length || p.categoryIds.length || packagePrice == null) return null;
+  const prices = new Set(p.itemIds.map(priceOf));
+  const [one] = prices;
+  return prices.size === 1 && one != null && one * p.quantity > packagePrice ? one * p.quantity : null;
+}
+
+/** Müşterinin kendi telefonunda gördüğü: yalnız kullanabileceği paketler. */
+export async function memberPackages(tx: Tx, memberId: string) {
+  const rows = (await readGrants(tx, Prisma.sql`g.member_id = ${memberId}::uuid`)).filter((g) => stateOf(g) === 'ACTIVE');
+  if (!rows.length) return [];
+  const [items, categories] = [
+    await tx.posMenuItem.findMany({ where: { id: { in: [...new Set(rows.flatMap((g) => g.itemIds))] } }, select: { id: true, name: true } }),
+    await tx.posMenuCategory.findMany({ where: { id: { in: [...new Set(rows.flatMap((g) => g.categoryIds))] } }, select: { id: true, name: true } }),
+  ];
+  const names = new Map([...items, ...categories].map((x) => [x.id, x.name]));
+  return rows.map((g) => ({
+    id: g.id, name: g.name, items: [...g.categoryIds, ...g.itemIds].flatMap((id) => names.get(id) ?? []),
+    total: g.total, left: leftOf(g), leftToday: leftToday(g), dailyLimit: g.dailyLimit, expiresOn: g.expiresOn, daysLeft: daysLeft(g),
+  }));
+}
 
 export async function readGrants(tx: Tx, where: Prisma.Sql): Promise<GrantUse[]> {
   // Süresi önce dolan önce gelir.

@@ -2,6 +2,12 @@ import { Box, Typography } from '@mui/material';
 
 import { noteBlocks } from '../../../lib/releaseNotes';
 
+/** Notun kapağı; anlamı başlıkta yazdığı için ekran okuyucuya okunmaz. */
+export function NoteCover({ url, small = false, height = 360 }: { url: string | null | undefined; small?: boolean; height?: number }) {
+  if (!url) return null;
+  return <Box component="img" src={url} alt="" loading="lazy" sx={{ display: 'block', borderRadius: 1, objectFit: 'cover', ...(small ? { width: { xs: 72, sm: 128 }, height: { xs: 54, sm: 72 }, flexShrink: 0 } : { width: 1, maxHeight: height, my: 2 }) }} />;
+}
+
 /** Yenilik ve duyuru metni: paragraflar ve maddeler. HTML yorumlanmaz. */
 export function NoteBody({ body }: { body: string }) {
   return (

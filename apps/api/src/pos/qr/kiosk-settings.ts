@@ -10,6 +10,7 @@ import type { Tx } from '../../db/prisma.service';
 import { tmsg } from '../../i18n/msg';
 import { CALL_NUMBER, CALL_NUMBER_MAX, callNumberClash } from '../call-number';
 import { i18nOf, imageUrlOf } from '../catalog-extras';
+import { footprint, nameKeys, readFixtures } from '../floor-admin.service';
 import { saveSettings, settings, type BranchScope } from '../delivery/settings';
 import { ancestors } from '../menu-tree';
 import { readLayer } from '../settings';
@@ -46,6 +47,7 @@ export async function readKiosk(tx: Tx, s: BranchScope) {
     staffOrderType: staffTypeIn(orderTypes, kiosk.staffOrderType) ?? null,
     outOfService: kiosk.outOfService ?? false, idleSeconds: kiosk.idleSeconds ?? null,
     callNumber: kiosk.callNumber ?? 'OFF', callNumberKind: kiosk.callNumberKind ?? 'MARKER',
+    tablePlan: kiosk.tablePlan ?? false,
     askPlace: kiosk.askPlace ?? false,
     memberLogin: kiosk.memberLogin ?? 'OFF', memberSpend: kiosk.memberSpend ?? true,
     suggestions: kiosk.suggestions ?? true, priceSource: kiosk.priceSource ?? null, theme: kiosk.theme ?? null, color: kiosk.color ?? null,
@@ -108,6 +110,23 @@ export function checkInService(kiosk: KioskSettings) {
   if (kiosk.outOfService) throw new ForbiddenException({ statusCode: 403, code: 'POS_KIOSK_OUT_OF_SERVICE', message: 'Kiosk şu an hizmet dışı. Siparişinizi kasadan verin.' });
 }
 
+const usesPlan = (kiosk: KioskSettings) => !!kiosk.tablePlan && kiosk.callNumberKind === 'TABLE' && !!kiosk.callNumber && kiosk.callNumber !== 'OFF';
+
+/** Müşterinin masasını göstereceği salon planı: yalnız ad ve yer; masanın dolu olup olmadığı yazılmaz. */
+export async function kioskPlan(tx: Tx, branchId: string, kiosk: KioskSettings) {
+  if (!usesPlan(kiosk)) return undefined;
+  const areas = await tx.posArea.findMany({
+    where: { branchId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    include: { tables: { where: { archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] } },
+  });
+  const plan = areas.filter((a) => a.tables.length).map((a) => ({
+    name: a.name, cols: a.gridCols, rows: a.gridRows,
+    places: readFixtures(a.fixtures).map((f) => ({ kind: f.kind, ...(f.label?.trim() ? { label: f.label.trim() } : {}), ...footprint(f) })),
+    tables: a.tables.map((t) => ({ name: t.name, ...footprint(t), ...(t.shape === 'ROUND' ? { round: true } : {}) })),
+  }));
+  return plan.length ? plan : undefined;
+}
+
 /**
  * Müşterinin girdiği işaretçi ya da masa numarası. Fiyat önizlemesinde numara
  * henüz girilmemiş olabilir; zorunluluk yalnız gönderimde aranır.
@@ -120,6 +139,17 @@ export async function kioskCallNumber(tx: Tx, branchId: string, kiosk: KioskSett
     return null;
   }
   if (mode === 'OFF') throw bad('POS_KIOSK_CALL_NUMBER_OFF', 'Bu kioskta numara alınmıyor. Menüyü yenileyin.');
+  if (usesPlan(kiosk)) {
+    // Plandan seçilen masanın adı uzun ya da boşluklu olabilir; adisyona masadaki yazılışıyla geçer.
+    const tables = await tx.posTable.findMany({ where: { branchId, archivedAt: null, area: { archivedAt: null } }, select: { name: true } });
+    const same = (form: (s: string) => string) => tables.filter((t) => nameKeys(form(t.name)).some((k) => nameKeys(form(value)).includes(k)));
+    const [table] = same((s) => s);
+    if (table) return table.name;
+    // "masa3" yazan "Masa 3"ü söyler; iki masaya birden uyuyorsa seçim yapılmaz.
+    const loose = same((s) => s.replace(/\s+/g, ''));
+    if (loose.length === 1) return loose[0].name;
+    if (!CALL_NUMBER.test(value)) throw bad('POS_CALL_NUMBER_INVALID', 'Bu masa artık yok. Masanızı yeniden seçin.');
+  }
   if (!CALL_NUMBER.test(value)) throw bad('POS_CALL_NUMBER_INVALID', tmsg('Zil numarası en çok 12 karakter; harf, rakam ve tire.'));
   if (kiosk.callNumberKind === 'TABLE') return value;
   if (await callNumberClash(tx, branchId, value, { lock: !preview })) {
@@ -160,7 +190,7 @@ export function memberLoginOf(kiosk: KioskSettings, smsEnabled: boolean) {
 }
 
 /** Kiosk ekranına giden ayar; hiçbiri doldurulmamışsa undefined (yanıt bugünküyle aynı kalır). */
-export function kioskView(kiosk: KioskSettings, cats: readonly VisibilityCategory[], items: readonly MenuItem[], categoryOf: (itemId: string) => string | null, memberLogin?: ReturnType<typeof memberLoginOf>, staffType?: string) {
+export function kioskView(kiosk: KioskSettings, cats: readonly VisibilityCategory[], items: readonly MenuItem[], categoryOf: (itemId: string) => string | null, memberLogin?: ReturnType<typeof memberLoginOf>, staffType?: string, plan?: Awaited<ReturnType<typeof kioskPlan>>) {
   const open = items.filter((i) => !i.soldOut && !i.availableAt);
   const openIds = new Set(open.map((i) => i.id));
   // Satışa açık ürünü olan kategoriler (üst kategoriler dahil).
@@ -176,7 +206,7 @@ export function kioskView(kiosk: KioskSettings, cats: readonly VisibilityCategor
   const view = {
     ...(kiosk.outOfService ? { outOfService: true } : {}),
     ...(kiosk.idleSeconds ? { idleSeconds: kiosk.idleSeconds } : {}),
-    ...(kiosk.callNumber && kiosk.callNumber !== 'OFF' ? { callNumber: { required: kiosk.callNumber === 'REQUIRED', kind: kiosk.callNumberKind ?? 'MARKER', maxLength: CALL_NUMBER_MAX } } : {}),
+    ...(kiosk.callNumber && kiosk.callNumber !== 'OFF' ? { callNumber: { required: kiosk.callNumber === 'REQUIRED', kind: kiosk.callNumberKind ?? 'MARKER', maxLength: CALL_NUMBER_MAX, ...(plan ? { plan } : {}) } } : {}),
     ...(kiosk.askPlace ? { askPlace: true, ...(staffType ? { staffOrder: true } : {}) } : {}),
     ...(home.length ? { home } : {}),
     ...(memberLogin ? { memberLogin } : {}),

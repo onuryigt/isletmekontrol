@@ -28,6 +28,7 @@ import { type CheckedPhone, PhoneVerificationService } from '../phone/phone-veri
 import { claimTrial, denyTrial, normalizePhone } from '../trial/trial';
 import { parseInvitationToken, secretMatches } from '../members/invitation-token';
 import { AcceptInvitationDto, ChangePhoneDto, CreateAccountDto, LoginDto, LoginTwoFactorDto, SignupDto } from './dto';
+import { signupSource } from './signup-source';
 import { LOGIN_CHALLENGE_SECONDS } from '../account/two-factor';
 import { ProfileChangesService } from '../personnel/profile-changes.service';
 import { hashPassword, verifyPassword } from './password';
@@ -40,7 +41,7 @@ import { emailText } from '../members/login-type';
 import { lockAccountPins } from '../pos/pin-assign';
 import { dropGivenPins } from '../pos/pin-authority';
 import { runPinTx } from '../pos/pin-queue';
-import { accountSettingUp } from '../onboarding/onboarding.service';
+import { accountSettingUp, tableService } from '../onboarding/onboarding.service';
 import { looksAutomated } from './form-guard';
 
 export const PUBLIC_USER = { id: true, email: true, fullName: true, phone: true, emailVerifiedAt: true, phoneVerifiedAt: true, avatarUpdatedAt: true } as const;
@@ -108,6 +109,7 @@ export class AuthService {
             phoneVerifiedAt: checked ? now : null,
             fullName: dto.fullName,
             passwordHash,
+            marketingEmailsAt: dto.marketingEmails ? now : null,
           },
           select: PUBLIC_USER,
         });
@@ -123,6 +125,7 @@ export class AuthService {
           branchName: dto.branchName,
           businessModel: dto.businessModel,
           trialDays: this.pricing.trialDays,
+          signupSource: signupSource(dto.source),
         });
         const account = (await this.applyTrialLimit(tx, accountId, userId, dto.phone)) ?? provisioned.account;
         return { user, ...provisioned, account };
@@ -219,7 +222,7 @@ export class AuthService {
   }
 
   async myAccess(access: Access) {
-    const { account, role: roleRow, own, me, settingUp, subscription, billingProfile } = await this.db.run(access, async (tx) => ({
+    const { account, role: roleRow, own, me, settingUp, tables, subscription, billingProfile } = await this.db.run(access, async (tx) => ({
       account: await tx.account.findUnique({
         where: { id: access.accountId },
         select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, freeAccessFrom: true, freeAccessUntil: true, trialDeniedReason: true, deletionScheduledFor: true, businessModel: true, defaultLanguage: true, languages: true },
@@ -231,6 +234,7 @@ export class AuthService {
       }),
       me: await tx.user.findUnique({ where: { id: access.userId }, select: { totpEnabledAt: true } }),
       settingUp: await accountSettingUp(tx, access.accountId),
+      tables: await tableService(tx, access.accountId),
       subscription: await tx.subscription.findUnique({ where: { accountId: access.accountId }, select: { status: true, cancelAtPeriodEnd: true } }),
       billingProfile: await tx.billingProfile.findUnique({ where: { accountId: access.accountId } }),
     }));
@@ -258,6 +262,8 @@ export class AuthService {
       units: access.directUnits(),
       /** Hesap sahibi kurulumu bitirmedi: çalışana yalnız bu bilgi verilir. */
       setupInProgress: settingUp && !role?.isOwner,
+      /** Masalı çalışan işletme yok ve masa da yoksa yanlış: masa rehberleri gösterilmez. */
+      tableSales: tables.needed || tables.total > 0,
     };
   }
 

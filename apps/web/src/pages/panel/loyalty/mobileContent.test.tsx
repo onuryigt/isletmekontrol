@@ -36,6 +36,7 @@ it('yazı biçimli metinle eklenir; bağlantı ve sıra alanı istenmez', async 
   const editor = within(d).getByRole('textbox', { name: 'Yazı' });
   editor.innerHTML = '<p>Yeni <strong>çorbalar</strong></p>';
   fireEvent.input(editor);
+  expect(within(d).queryByLabelText('Video dosyası seç')).toBeNull();
   expect(within(d).queryByLabelText('Sıra')).toBeNull();
   expect(within(d).queryByLabelText(/Bağlantı \(/)).toBeNull();
   fireEvent.click(within(d).getByRole('button', { name: 'Kaydet' }));
@@ -43,6 +44,29 @@ it('yazı biçimli metinle eklenir; bağlantı ve sıra alanı istenmez', async 
   const body = api.find('POST', '/mobile-admin/contents')[0]!.body as Record<string, unknown>;
   expect(body).toMatchObject({ kind: 'ARTICLE', title: 'Kış menüsü', body: '<p>Yeni <strong>çorbalar</strong></p>', summary: null });
   expect(body).not.toHaveProperty('sortOrder');
+});
+
+it('yazıya video yüklenir, ön izlemede oynatılır ve kaldırılır; büyük dosya gönderilmez, eski sunucuda alan yoktur', async () => {
+  const api = open(overview({ features: { ...FEATURES, video: true }, articles: [content('a', 'Tarif', { kind: 'ARTICLE', body: '<p>Mercimek</p>', videoUrl: '/api/mobile-app/files/h/eski.mp4' })] }), {
+    'POST /mobile-admin/videos': { url: '/api/mobile-app/files/h/yeni.mp4', size: 10 }, 'PATCH /mobile-admin/contents/a': {},
+  });
+  fireEvent.click(within(await card('Yazılar')).getByRole('button', { name: 'Tarif: düzenle' }));
+  const d = within(await screen.findByRole('dialog'));
+  const pick = (size: number) => {
+    const file = new File(['x'], 'tarif.mp4', { type: 'video/mp4' });
+    Object.defineProperty(file, 'size', { value: size });
+    fireEvent.change(d.getByLabelText('Video dosyası seç'), { target: { files: [file] } });
+  };
+  expect(document.querySelector('video')?.getAttribute('src')).toBe('/api/mobile-app/files/h/eski.mp4');
+  pick(26 * 1024 * 1024);
+  expect(await d.findByRole('alert')).toHaveTextContent('Video en çok 25 MB olabilir.');
+  expect(api.find('POST', '/mobile-admin/videos')).toHaveLength(0);
+  pick(1000);
+  await waitFor(() => expect(document.querySelector('video')?.getAttribute('src')).toBe('/api/mobile-app/files/h/yeni.mp4'));
+  fireEvent.click(d.getByRole('button', { name: 'Videoyu kaldır' }));
+  expect(document.querySelector('video')).toBeNull();
+  fireEvent.click(d.getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(api.find('PATCH', '/mobile-admin/contents/a')[0]!.body).toMatchObject({ videoUrl: null }));
 });
 
 it('sıralama bütün listeyi gönderir; düzenleme sıraya ve değişmeyen tarihin saniyesine dokunmaz', async () => {

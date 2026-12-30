@@ -5,7 +5,7 @@ import { type FormEvent, type ReactNode, useState } from 'react';
 import { ErrorAlert } from '../../../../components/common';
 import { useNarrowScreen } from '../../../../components/ResponsiveTable';
 import { t } from '../../../../i18n';
-import { parseTl, tlText } from '../../../../lib/corporate';
+import { parsePercent, parseTl, percentText, tlText } from '../../../../lib/corporate';
 import { financeQs } from '../../../../lib/finance';
 import { fmtMoney, fmtNumber } from '../../../../lib/format';
 import { GIFT_BATCH_MAX, GIFT_INVALIDATE, GIFT_ROOT, type GiftBatch, type GiftGroup } from '../../../../lib/giftCards';
@@ -32,25 +32,28 @@ export function FormDialog({ title, submitLabel, busy, disabled, error, done, on
 
 const whole = (v: string, max: number) => /^\d+$/.test(v.trim()) && Number(v) >= 1 && Number(v) <= max;
 
-export function GroupDialog({ group: g, businessId, branches, smsEnabled, onClose }: { group: GiftGroup | null; businessId: string; branches: { id: string; name: string }[]; smsEnabled: boolean; onClose(): void }) {
+export function GroupDialog({ group: g, businessId, branches, smsEnabled, loadBonus, onClose }: { group: GiftGroup | null; businessId: string; branches: { id: string; name: string }[]; smsEnabled: boolean; loadBonus: boolean; onClose(): void }) {
   const [name, setName] = useState(g?.name ?? '');
   const [branchIds, setBranchIds] = useState(g?.branchIds ?? []);
   const [days, setDays] = useState(g?.validDays ? String(g.validDays) : '');
   const [sms, setSms] = useState(g?.smsRequired ?? false);
   const [daily, setDaily] = useState(g ? g.dailyAmount !== null : false);
   const [amount, setAmount] = useState(tlText(g?.dailyAmount));
+  const [bonus, setBonus] = useState(g?.loadBonusBp ? percentText(g.loadBonusBp) : '');
   const save = useAccountMutation((api, body: object) => (g ? api.patch(`${GIFT_ROOT}/groups/${g.id}`, body) : api.post(`${GIFT_ROOT}/groups`, { businessId, ...body })), [...GIFT_INVALIDATE, 'pos-payment-methods']);
   const once = useOnce(save);
   const kurus = parseTl(amount);
+  const bonusBp = Number(bonus.replace(',', '.')) === 0 ? 0 : parsePercent(bonus);
   const problem = !name.trim() ? t('Grubun adını yazın.')
     : days.trim() && !whole(days, 3650) ? t('Geçerlilik süresi 1 ile 3650 gün arasında olmalı.')
-      : daily && (kurus === null || Number.isNaN(kurus)) ? t('Günlük tutarı yazın. Her gün sıfırlansın istiyorsanız 0 yazın.') : null;
+      : daily && (kurus === null || Number.isNaN(kurus)) ? t('Günlük tutarı yazın. Her gün sıfırlansın istiyorsanız 0 yazın.')
+        : loadBonus && !daily && (bonusBp === null || Number.isNaN(bonusBp)) ? t('Yükleme bonusu 0 ile 100 arasında olmalı.') : null;
   const fixed = !!g?.cards;
   const options = [...branches, ...branchIds.filter((id) => !branches.some((b) => b.id === id)).map((id) => ({ id, name: t('Başka şube') }))];
   return (
     <FormDialog
       title={g ? t('Kart grubunu düzenle') : t('Kart grubu ekle')} submitLabel={t('Kaydet')} busy={save.isPending} disabled={!!problem} error={save.error} onClose={onClose}
-      onSubmit={() => once({ name: name.trim(), branchIds, validDays: days.trim() ? Number(days) : null, smsRequired: sms, ...(fixed && !daily ? {} : { dailyAmount: daily ? kurus : null }) }, onClose)}
+      onSubmit={() => once({ name: name.trim(), branchIds, validDays: days.trim() ? Number(days) : null, smsRequired: sms, ...(fixed && !daily ? {} : { dailyAmount: daily ? kurus : null }), ...(loadBonus ? { loadBonusBp: daily ? 0 : bonusBp } : {}) }, onClose)}
     >
       <TextField autoFocus required label={t('Grup adı')} placeholder={t('ör. Yılbaşı hediye kartı')} value={name} onChange={(e) => setName(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
       {options.length > 1 && (
@@ -62,6 +65,7 @@ export function GroupDialog({ group: g, businessId, branches, smsEnabled, onClos
       {!smsEnabled && <Typography variant="body2" color="text.secondary">{sms ? t('SMS gönderimi kapalı olduğu için bu kartlarla şu an ödeme alınamaz.') : t('SMS gönderimi bu hesapta kapalı.')}</Typography>}
       <FormControlLabel control={<Switch checked={daily} disabled={fixed} onChange={(e) => setDaily(e.target.checked)} />} label={t('Bakiye her gün yenilensin')} />
       {daily && <MoneyField label={t('Günlük tutar')} value={amount} onChange={setAmount} helperText={t('Kalan bakiye ertesi güne geçmez. Bu karta kasada para yüklenemez.')} />}
+      {loadBonus && !daily && <TextField label={t('Yükleme bonusu (%)')} value={bonus} onChange={(e) => setBonus(e.target.value)} helperText={t('Kasada karta para yüklenince bu oranda bedelsiz bakiye de eklenir. Boş: bonus yok.')} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 6 } }} />}
       {fixed && <Typography variant="body2" color="text.secondary">{t('Kartı olan grupta günlük bakiye açılıp kapatılamaz.')}</Typography>}
       {problem && name && <Typography variant="body2" color="error" role="alert">{problem}</Typography>}
     </FormDialog>

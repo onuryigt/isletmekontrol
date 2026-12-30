@@ -19,6 +19,8 @@ class GroupFieldsDto {
   @IsOptional() @IsBoolean() smsRequired?: boolean;
   /** Bakiye her iş günü başında bu tutara döner (kuruş; 0: sıfırlanır). Boş: günlük değil. */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(MAX_AMOUNT) dailyAmount?: number | null;
+  /** Yüklenen paraya eklenen bedelsiz bakiye (1000 = %10; 0: bonus yok). */
+  @IsOptional() @IsInt() @Min(0) @Max(10_000) loadBonusBp?: number;
 }
 
 export class CreateGiftGroupDto extends GroupFieldsDto {

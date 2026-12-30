@@ -30,6 +30,8 @@ export interface ReleaseNoteItem {
   publishedAt: string;
   relevant: boolean;
   tryPath: string | null;
+  /** Kapak görseli (eski sunucuda yok). */
+  coverUrl?: string | null;
   read: boolean;
 }
 
@@ -87,7 +89,7 @@ export function useMarkRead() {
 
 /** Ana sayfadaki duyurular; bilmeyen eski sunucuda bölüm çizilmez. */
 export const useHomeNotes = (enabled = true) =>
-  useAccountQuery<{ items: Pick<ReleaseNoteDetail, 'id' | 'slug' | 'title' | 'summary' | 'body' | 'tryPath'>[] }>('release-notes', '/release-notes/home', enabled, ['home']);
+  useAccountQuery<{ items: Pick<ReleaseNoteDetail, 'id' | 'slug' | 'title' | 'summary' | 'body' | 'tryPath' | 'coverUrl'>[] }>('release-notes', '/release-notes/home', enabled, ['home']);
 
 /**
  * Yenilik metni sade biçimde yazılır: boş satır paragrafı ayırır, "- "

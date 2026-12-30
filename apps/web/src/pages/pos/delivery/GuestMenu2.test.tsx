@@ -46,6 +46,16 @@ it('dil adları kendi dilinde yazar; Arapça ad o dille işaretlenir, çevirisi 
   expect(screen.getByText('V60')).toBeInTheDocument();
 });
 
+it('paketin yanında içindekilerin tek tek alınsa tutarı üstü çizili ve misafirin dilinde yazar', () => {
+  const items = [{ ...menu.items[0], id: 'pk', name: 'On kahve', names: { en: 'Ten coffees' }, price: 12_000, separately: 18_000 }];
+  render(<GuestMenu menu={{ ...menu, items } as Menu} api={{ get: vi.fn(), post: vi.fn().mockResolvedValue({}) }} />);
+  const card = screen.getByRole('heading', { name: 'On kahve' }).closest('article')!;
+  expect(card).toHaveTextContent('Tek tek alınsa');
+  expect(card.querySelector('s')).toHaveTextContent('180,00');
+  fireEvent.change(screen.getByLabelText('Menü dili'), { target: { value: 'en' } });
+  expect(card).toHaveTextContent('Bought separately');
+});
+
 it('kategori yolu yoksa eski düz liste', () => {
   const sections = menuSections([{ category: 'A' }, { category: 'B' }], () => '', '');
   expect(sections).toEqual([{ path: '', items: [{ category: 'A' }, { category: 'B' }] }]);

@@ -19,6 +19,8 @@ export interface MyAccountOverview {
     emailVerified: boolean;
     phoneVerified: boolean;
     createdAt: string;
+    /** Tanıtım e-postası izni; eski sunucu göndermez. */
+    marketingEmails?: boolean;
   };
   memberships: { accountId: string; accountName: string; roleName: string; isOwner: boolean; since: string }[];
   pendingEmailChange: { newEmail: string; requestedAt: string; expiresAt: string } | null;

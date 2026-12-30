@@ -367,6 +367,7 @@ export function LoyaltyMembersPage() {
           }
         >
           {translate('Sadakat programı etkin değil. Üye kaydedebilirsiniz; puan verme program etkinleşince başlar.')}
+          {!program.canManage && ` ${translate('Programı işletmenin tamamında sadakat yöneten kişi kurar.')}`}
         </Alert>
       )}
       <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={translate('Süzgeçler')} data-tour="c-sadakat-uye-suzgec">

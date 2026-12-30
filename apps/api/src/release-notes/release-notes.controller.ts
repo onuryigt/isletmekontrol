@@ -1,7 +1,10 @@
-import { Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 
 import { Access } from '../access/access';
-import { AllowWhenReadOnly, CurrentAccess } from '../common/decorators';
+import { sendStoredFile } from '../account/account-files';
+import { AllowWhenReadOnly, CurrentAccess, Public } from '../common/decorators';
+import { RateLimit } from '../common/rate-limit';
 import { ReleaseNoteListDto } from './release-notes.dto';
 import { ReleaseNotesService } from './release-notes.service';
 
@@ -19,6 +22,15 @@ export class ReleaseNotesController {
   @Get('home')
   home(@CurrentAccess() access: Access) {
     return this.notes.home(access);
+  }
+
+  /** Kapak görseli: `<img>` oturumsuz okur; adres her yüklemede değişir. */
+  @Get('covers/:file')
+  @Public()
+  @RateLimit({ name: 'yenilik-kapagi', limit: 600, windowSec: 60, by: ['ip'] })
+  async cover(@Param('file') name: string, @Res() res: Response) {
+    const data = await this.notes.coverImage(name);
+    sendStoredFile(res, { data, mime: 'image/webp', name }, 'public, max-age=31536000, immutable');
   }
 
   @Get('unread-count')

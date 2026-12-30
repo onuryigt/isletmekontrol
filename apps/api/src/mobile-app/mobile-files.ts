@@ -4,6 +4,8 @@
  *
  *   <UPLOAD_DIR>/<hesap>/mobile/<işletme>/<dosya>.webp
  *
+ * Yazının videosu (MP4, WebM) aynı düzende, olduğu gibi durur.
+ *
  * Adres herkese açıktır (uygulama oturumsuz okur) ve her yüklemede değişir. Bir günden eski olup hiçbir
  * kayıtta kullanılmayan dosya sonraki yüklemede silinir.
  */
@@ -14,6 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { AccountFileStorage } from '../account/account-files';
 import { jpegScans } from '../ai/question-file';
 import type { PrismaService, Tx } from '../db/prisma.service';
+import { detectSlideFile } from '../pos/printing/slides.service';
 import { detectImage } from '../workforce/task-photo-storage';
 
 export const MOBILE_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
@@ -23,7 +26,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const EMBEDDED_RE = /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 const EMBEDDED_MAX = 550_000;
 
-const fileUrl = (accountId: string, id: string) => `/api/mobile-app/files/${accountId}/${id}.webp`;
+const fileUrl = (accountId: string, id: string, ext = 'webp') => `/api/mobile-app/files/${accountId}/${id}.${ext}`;
 
 /** Görseli kaydeden işlem ile kullanılmayanları silen yükleme aynı anda çalışmaz. */
 export async function lockMobileContent(tx: Tx, businessId: string) {
@@ -94,34 +97,65 @@ export async function encodeMobileImage(input?: Buffer) {
 /** Yetki çağıranda denetlenir. */
 export async function storeMobileImage(db: PrismaService, s: { accountId: string; businessId: string }, input: Buffer | undefined, byName: string | null) {
   const { data, width, height } = await encodeMobileImage(input);
+  return { ...(await storeFile(db, s, data, { ext: 'webp', mime: 'image/webp' }, byName)), width, height };
+}
+
+export const MOBILE_VIDEO_MAX_BYTES = 25 * 1024 * 1024;
+/** Bir işletmenin videolarının tuttuğu yer. */
+const VIDEO_SPACE = 500 * 1024 * 1024;
+const VIDEO_URL_RE = /^(https:\/\/[^/\s]+)?(\/api\/mobile-app\/files\/([0-9a-f-]{36})\/([0-9a-f-]{36})\.(?:mp4|webm))$/;
+
+/** Video olduğu gibi saklanır; türü ilk baytlarından anlaşılır. Yetki çağıranda denetlenir. */
+export async function storeMobileVideo(db: PrismaService, s: { accountId: string; businessId: string }, input: Buffer | undefined, byName: string | null) {
+  const type = input?.length ? detectSlideFile(input) : null;
+  if (type?.kind !== 'VIDEO') throw new BadRequestException('MP4 ya da WebM biçiminde en fazla 25 MB bir video seçin.');
+  return storeFile(db, s, input!, { ext: type.ext as 'mp4' | 'webm', mime: type.mime }, byName);
+}
+
+/** Yazıya bağlanacak video: yalnız bu işletmeye yüklenmiş dosya. */
+export async function videoAddress(tx: Tx, s: { accountId: string; businessId: string }, v: string | null | undefined): Promise<string | null> {
+  const url = v?.trim();
+  if (!url) return null;
+  const own = VIDEO_URL_RE.exec(url);
+  const found = own && own[3] === s.accountId && UUID_RE.test(own[4]) && (await tx.mobileFile.findFirst({ where: { id: own[4], businessId: s.businessId, mime: { startsWith: 'video/' } }, select: { id: true } }));
+  if (!found) throw new BadRequestException('Yüklenen video bulunamadı. Videoyu yeniden seçin.');
+  return own[2];
+}
+
+async function storeFile(db: PrismaService, s: { accountId: string; businessId: string }, data: Buffer, { ext, mime }: { ext: 'webp' | 'mp4' | 'webm'; mime: string }, byName: string | null) {
   const id = randomUUID();
-  const fileKey = AccountFileStorage.mobileKey(s.accountId, s.businessId, id);
+  const fileKey = AccountFileStorage.mobileKey(s.accountId, s.businessId, id, ext);
   await storage.save(fileKey, data);
   let unused: { file_key: string }[];
   try {
     unused = await db.run({ accountId: s.accountId }, async (tx) => {
       await lockMobileContent(tx, s.businessId);
-      await tx.mobileFile.create({ data: { id, accountId: s.accountId, businessId: s.businessId, fileKey, mime: 'image/webp', size: data.length, createdByName: byName } });
-      return tx.$queryRaw<{ file_key: string }[]>`
+      await tx.mobileFile.create({ data: { id, accountId: s.accountId, businessId: s.businessId, fileKey, mime, size: data.length, createdByName: byName } });
+      const removed = await tx.$queryRaw<{ file_key: string }[]>`
         DELETE FROM mobile_files f USING (
-          SELECT id, '/api/mobile-app/files/' || account_id || '/' || id || '.webp' AS url FROM mobile_files
+          SELECT id, '/api/mobile-app/files/' || account_id || '/' || id || '.' || split_part(file_key, '.', 2) AS url FROM mobile_files
           WHERE account_id = ${s.accountId}::uuid AND business_id = ${s.businessId}::uuid AND created_at < (now() AT TIME ZONE 'UTC') - interval '1 day'
         ) u
         WHERE f.id = u.id
           AND NOT EXISTS (SELECT 1 FROM mobile_contents c WHERE c.business_id = f.business_id
-            AND (c.image_url = u.url OR c.cover_url = u.url OR c.frames @> jsonb_build_array(jsonb_build_object('imageUrl', u.url))))
+            AND (c.image_url = u.url OR c.video_url = u.url OR c.cover_url = u.url OR c.frames @> jsonb_build_array(jsonb_build_object('imageUrl', u.url))))
           AND NOT EXISTS (SELECT 1 FROM mobile_push_campaigns p WHERE p.business_id = f.business_id AND p.image_url = u.url)
           AND NOT EXISTS (SELECT 1 FROM mobile_branch_infos b WHERE b.business_id = f.business_id AND b.image_url = u.url)
           AND NOT EXISTS (SELECT 1 FROM pos_promotions o WHERE o.business_id = f.business_id AND o.app_image_url = u.url)
           AND NOT EXISTS (SELECT 1 FROM mobile_gift_products g WHERE g.business_id = f.business_id AND g.image_url = u.url)
         RETURNING f.file_key`;
+      if (mime.startsWith('video/')) {
+        const { _sum } = await tx.mobileFile.aggregate({ where: { businessId: s.businessId, mime: { startsWith: 'video/' } }, _sum: { size: true } });
+        if ((_sum.size ?? 0) > VIDEO_SPACE) throw new BadRequestException({ statusCode: 400, code: 'VIDEO_SPACE', message: 'Video alanı doldu (500 MB). Eski yazılardan video kaldırıp yarın yeniden deneyin.' });
+      }
+      return removed;
     });
   } catch (e) {
     await storage.remove(fileKey);
     throw e;
   }
   for (const f of unused) await storage.remove(f.file_key);
-  return { id, url: fileUrl(s.accountId, id), width, height, size: data.length };
+  return { id, url: fileUrl(s.accountId, id, ext), size: data.length };
 }
 
 /** Eski ekranın gömülü gönderdiği resmin baytları; dosyaya çevrilemeyen (GIF gibi) resim için null. */
@@ -149,6 +183,14 @@ export async function imageAddress(tx: Tx, s: { accountId: string; businessId: s
   if (/^https:\/\/[^\s]+$/.test(url) && url.length <= 2000) return url;
   if (embedded && EMBEDDED_RE.test(url) && url.length <= EMBEDDED_MAX) return url;
   throw new BadRequestException(embedded ? 'Görsel https adresi ya da 400 KB altında bir resim olmalı.' : 'Görsel yüklenen bir dosya ya da https adresi olmalı.');
+}
+
+/** Videonun yolu; tarayıcı parça parça ister. */
+export async function mobileVideoPath(db: PrismaService, accountId: string, name: string) {
+  const id = name.replace(/\.(mp4|webm)$/, '');
+  const file = UUID_RE.test(accountId) && UUID_RE.test(id) ? await db.run({ accountId }, (tx) => tx.mobileFile.findUnique({ where: { id }, select: { fileKey: true, mime: true, size: true } })) : null;
+  if (!file?.mime.startsWith('video/')) throw new NotFoundException('Video bulunamadı.');
+  return { path: storage.pathOf(file.fileKey), mime: file.mime, size: file.size };
 }
 
 export async function readMobileImage(db: PrismaService, accountId: string, name: string) {

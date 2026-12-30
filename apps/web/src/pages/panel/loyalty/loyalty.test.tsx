@@ -176,6 +176,14 @@ describe('sadakat üyeleri', () => {
     expect(await within(panel).findByText(/Ödül verildi: Ücretsiz kahve/)).toBeInTheDocument();
   });
 
+  it.each([[true, 'kurana düğmeyi verir'], [false, 'kuramayana kimin kuracağını söyler']])('program kurulmamışsa %s', async (canManage) => {
+    const off = { ...scope, businesses: [{ ...scope.businesses[0], canManage, programActive: false }] };
+    renderApp('/panel/sadakat/uyeler', { ...signedIn, routes: routes(managerAccess(), { 'GET /loyalty/scope': off }) });
+    expect(await screen.findByText(/Sadakat programı etkin değil/)).toBeInTheDocument();
+    expect(!!screen.queryByRole('link', { name: 'Programı kur' })).toBe(canManage);
+    expect(!!screen.queryByText(/işletmenin tamamında sadakat yöneten kişi kurar/)).toBe(!canManage);
+  });
+
   it('modül kapalıyken sayfa modülün kapalı olduğunu söyler', async () => {
     renderApp('/panel/sadakat/uyeler', { ...signedIn, routes: signedInRoutes(managerAccess(false)) });
     expect(await screen.findByText(/Sadakat modülü bu hesapta kapalı/)).toBeInTheDocument();

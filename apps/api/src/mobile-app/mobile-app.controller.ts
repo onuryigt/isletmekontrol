@@ -29,7 +29,7 @@ import {
 } from './mobile-app.dto';
 import { MobilePosService } from './mobile-pos.service';
 import { MobileAppService } from './mobile-app.service';
-import { MOBILE_IMAGE_MAX_BYTES, readMobileImage } from './mobile-files';
+import { MOBILE_IMAGE_MAX_BYTES, MOBILE_VIDEO_MAX_BYTES, mobileVideoPath, readMobileImage } from './mobile-files';
 
 const Id = () => Param('id', new ParseUUIDPipe());
 
@@ -124,6 +124,22 @@ export class MobileAppController {
   }
 }
 
+function sendVideo(res: Response, f: { path: string; mime: string; size: number }) {
+  res.setHeader('Content-Type', f.mime);
+  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  // iPhone ilk iki baytı ayrıca ister; parça parça gönderilen video belleğe alınmaz.
+  res.sendFile(f.path, { acceptRanges: true, cacheControl: false }, (error) => {
+    if (!error || res.destroyed) return;
+    if (res.headersSent) return res.destroy();
+    res.setHeader('Cache-Control', 'no-store');
+    if ('status' in error && error.status === 416) res.status(416).setHeader('Content-Range', `bytes */${f.size}`).end();
+    else res.status(404).end();
+  });
+}
+
 /** Yüklenen görseller: uygulama `<img>` ile oturumsuz okur. Dosya adı her yüklemede değişir. */
 @Controller('mobile-app/files')
 @Public()
@@ -134,6 +150,7 @@ export class MobileFilesController {
 
   @Get(':accountId/:file')
   async file(@Param('accountId') accountId: string, @Param('file') name: string, @Res() res: Response) {
+    if (/\.(mp4|webm)$/.test(name)) return sendVideo(res, await mobileVideoPath(this.db, accountId, name));
     const img = await readMobileImage(this.db, accountId, name);
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     sendStoredFile(res, { ...img, name }, 'public, max-age=31536000, immutable');
@@ -154,6 +171,12 @@ export class MobileAdminController {
   @UseInterceptors(singleFileUpload(MOBILE_IMAGE_MAX_BYTES))
   upload(@CurrentAccess() access: Access, @Query() q: BusinessQueryDto, @UploadedFile() file: { buffer: Buffer } | undefined) {
     return this.app.uploadImage(access, q.businessId, file?.buffer);
+  }
+
+  @Post('videos')
+  @UseInterceptors(singleFileUpload(MOBILE_VIDEO_MAX_BYTES))
+  uploadVideo(@CurrentAccess() access: Access, @Query() q: BusinessQueryDto, @UploadedFile() file: { buffer: Buffer } | undefined) {
+    return this.app.uploadVideo(access, q.businessId, file?.buffer);
   }
 
   @Put('contents/order')

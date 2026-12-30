@@ -20,9 +20,11 @@ export interface GiftGroup {
   validDays: number | null; smsRequired: boolean;
   /** Bakiye her iş günü başında bu tutara döner; null: günlük değil. */
   dailyAmount: number | null;
+  /** Yüklenen paraya eklenen bonus (1000 = %10). */
+  loadBonusBp?: number;
   archived: boolean; cards: number; balance: number; loaded: number; granted: number; spent: number;
 }
-export interface GiftGroups { items: GiftGroup[]; balance: number; canManage: boolean; smsEnabled: boolean }
+export interface GiftGroups { items: GiftGroup[]; balance: number; canManage: boolean; smsEnabled: boolean; /** Yoksa sunucu yükleme bonusunu bilmez; alan gösterilmez. */ acceptsLoadBonus?: boolean }
 export type GiftCardState = 'ACTIVE' | 'BLOCKED' | 'EXPIRED' | 'ARCHIVED';
 export interface GiftCard {
   id: string; number: string; groupId: string; groupName: string; holderName: string | null; phone: string | null;

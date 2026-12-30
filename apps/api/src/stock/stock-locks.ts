@@ -17,7 +17,7 @@ import { Prisma } from '@prisma/client';
 import { idList } from '../db/id-list';
 import type { Tx } from '../db/prisma.service';
 
-type LockedTable = 'ledger_invoices' | 'ledger_invoice_disputes' | 'purchase_orders' | 'stock_transfers' | 'stock_entries' | 'stock_wastes' | 'sales' | 'stock_product_requests' | 'stock_recipes' | 'stock_recalls' | 'stock_lots' | 'stock_products';
+type LockedTable = 'ledger_invoices' | 'ledger_invoice_disputes' | 'purchase_orders' | 'stock_transfers' | 'stock_entries' | 'stock_wastes' | 'sales' | 'stock_product_requests' | 'stock_recipes' | 'stock_recalls' | 'stock_lots' | 'stock_products' | 'invoice_line_matches';
 
 /** Satırları kimlik sırasıyla işlem sonuna kadar kilitler. */
 export async function lockRows(tx: Tx, table: LockedTable, ids: Iterable<string>): Promise<void> {

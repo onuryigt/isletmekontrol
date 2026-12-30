@@ -30,7 +30,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { type ChangeEvent, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
 import { ConfirmDialog, ErrorAlert, Loading } from '../../components/common';
@@ -64,6 +64,8 @@ interface AdminNote {
   banner?: BannerTone | null;
   bannerUntil?: string | null;
   homeUntil?: string | null;
+  /** Eski sunucuda alan yok; kapak bölümü o zaman çizilmez. */
+  coverUrl?: string | null;
   createdByName: string | null;
   archivedAt: string | null;
   updatedAt: string;
@@ -136,6 +138,7 @@ function usePlatformCall() {
   const init = { account: false, headers };
   return async <T,>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> => {
     try {
+      if (body instanceof FormData) return await api.upload<T>(path, body, init);
       if (method === 'GET') return await api.get<T>(path, init);
       if (method === 'POST') return await api.post<T>(path, body ?? {}, init);
       if (method === 'PUT') return await api.put<T>(path, body, init);
@@ -154,8 +157,12 @@ function NoteDialog({ note, onClose }: { note: AdminNote | null; onClose(): void
   const qc = useQueryClient();
   const [d, setD] = useState<Draft>(note ? draftOf(note) : EMPTY);
   const published = !!note?.publishedAt;
+  const [file, setFile] = useState<File | null>(null);
+  const [dropCover, setDropCover] = useState(false);
+  // Kapak yüklenemezse yeniden kaydetmek ikinci not açmasın.
+  const saved = useRef(note?.id);
   const save = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const body = {
         title: d.title,
         summary: d.summary,
@@ -173,7 +180,13 @@ function NoteDialog({ note, onClose }: { note: AdminNote | null; onClose(): void
         bannerUntil: d.banner && d.bannerUntil ? new Date(d.bannerUntil).toISOString() : null,
         homeUntil: d.homeUntil ? new Date(d.homeUntil).toISOString() : null,
       };
-      return note ? call<AdminNote>('PUT', `/platform/release-notes/${note.id}`, body) : call<AdminNote>('POST', '/platform/release-notes', body);
+      const n = saved.current ? await call<AdminNote>('PUT', `/platform/release-notes/${saved.current}`, body) : await call<AdminNote>('POST', '/platform/release-notes', body);
+      saved.current = n.id;
+      if (file) {
+        const form = new FormData();
+        form.append('file', file);
+        await call('POST', `/platform/release-notes/${n.id}/cover`, form);
+      } else if (dropCover) await call('DELETE', `/platform/release-notes/${n.id}/cover`);
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['platform', 'release-notes'] });
@@ -281,6 +294,19 @@ function NoteDialog({ note, onClose }: { note: AdminNote | null; onClose(): void
               helperText="Başlık, özet ve metin panelin ana sayfasında bu ana kadar durur; kişi kapatamaz. Boş bırakılırsa ana sayfaya çıkmaz."
               slotProps={{ inputLabel: { shrink: true } }}
             />
+          </Grid>
+          <Grid size={{ xs: 12 }}>
+            <Stack direction="row" spacing={2} alignItems="center" useFlexGap flexWrap="wrap">
+              {note?.coverUrl && !file && !dropCover && <Box component="img" src={note.coverUrl} alt="Şimdiki kapak" sx={{ width: 160, borderRadius: 1 }} />}
+              <Button component="label" variant="outlined">
+                {note?.coverUrl ? 'Kapağı değiştir' : 'Kapak görseli ekle'}
+                <Box component="input" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Kapak görseli seç" sx={{ position: 'absolute', width: 1, height: 1, opacity: 0 }}
+                  onChange={(e: ChangeEvent<HTMLInputElement>) => { setFile(e.target.files?.[0] ?? null); setDropCover(false); }} />
+              </Button>
+              {file && <Typography variant="body2">{file.name}</Typography>}
+              {(file || (note?.coverUrl && !dropCover)) && <Button color="error" onClick={() => (file ? setFile(null) : setDropCover(true))}>Kapağı kaldır</Button>}
+              <Typography variant="caption" color="text.secondary">Listede, notun içinde ve ana sayfada görünür. PNG, JPEG ya da WebP, en çok 10 MB.</Typography>
+            </Stack>
           </Grid>
           {d.breaking && (
             <Grid size={{ xs: 12 }}>
