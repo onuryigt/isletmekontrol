@@ -60,4 +60,8 @@ Yerel ağda:
 - Tanımlı indirimin kuralı `entry.discountRule` ile gider: yalnız ana kasanın görüntüsü içindir, imzaya ve buluta girmez.
 - Kuyrukta bu işlemlerden biri varsa yayındaki `lineOps` (`opId` → tür) satırlara işlenmiş bütün kuyruk işlemlerini sayar. Gönderen kasa satırları yayından alır, bunları kendi ekranında ikinci kez uygulamaz. Kısmi ikramdan doğan parçaya, buluta varana kadar hiçbir kasadan işlem yapılamaz.
 
-Bu pakette yok: çevrimdışı yönetici onayı, iptal fişinin kasadan basılması. Kodda denendi: `test/pos-kesintide-indirim-iptal.e2e-spec.ts`. Gerçek iki kasa ve gerçek kesinti denenmedi.
+Bu pakette yok: çevrimdışı yönetici onayı, iptal fişinin kasadan basılması. Kodda denendi: `test/pos-kesintide-indirim-iptal.e2e-spec.ts`. Gerçek sunucu ve iki Chromium penceresiyle denendi (yerel ağı deneme köprüsü taşıdı): ikinci kasadan ikram ve %10 indirim, ana kasadan iptal; bağlanınca sunucu ve iki ekran 90,00 TL'de buluştu, işlemler bir kez işlendi. Gerçek iki cihazda denenmedi.
+
+Masa planı: kesintide ana kasada açılan masa ikinci kasada planından açılır, süresi gerçek açılış saatinden sayılır; cihazda açılan masa hesaplanan tutarıyla görünür (kesin değilse 0).
+
+Bilinen sınır: internet varken açılmış adisyonda ana kasanın kesintideki değişikliği, ikinci kasanın satış ekranına bağlantı gelince yansır. O arada ikinci kasada ödeme ve indirim tutar farkında durur.

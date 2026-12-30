@@ -505,7 +505,8 @@ function floorTicket(h: HubTicket): FloorTicket {
     waiterMembershipId: null,
     ownerMembershipId: h.ownerMembershipId,
     waiterName: h.lockedBy?.staffName ?? null,
-    openedAt: new Date(0).toISOString(),
+    // Eski ana kasa açılış saatini bildirmez: süre 1970'ten değil şimdiden sayılır.
+    openedAt: h.openedAt && Number.isFinite(Date.parse(h.openedAt)) ? h.openedAt : new Date().toISOString(),
     openedByName: '',
     lastOrderAt: null,
     billRequestedAt: null,

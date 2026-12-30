@@ -1166,6 +1166,12 @@ export class OfflineRuntime {
     return 'Adisyon';
   }
 
+  /** Masa planı: kesintide açılan adisyonun ekrandaki hesapla aynı tutarı; kesin değilse yok. */
+  localTotal(id: string): number | undefined {
+    const ticket = this.hub.view(id)?.ticket;
+    return ticket && !ticket.priceIncomplete ? ticket.net ?? ticket.total : undefined;
+  }
+
   /** Sunucuya ulaşmamış açılışlar (yerel adisyonlar). */
   localTickets(): LocalTicket[] {
     return [

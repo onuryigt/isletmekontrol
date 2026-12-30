@@ -8,7 +8,9 @@ import { withHubTickets } from './hub/adapt';
 import type { HubTicket } from './hub/protocol';
 import type { OutboxEntry } from './outbox';
 
-function localFloorTicket(open: OutboxEntry, entries: OutboxEntry[]): FloorTicket {
+type LocalTotal = (ticketId: string) => number | undefined;
+
+function localFloorTicket(open: OutboxEntry, entries: OutboxEntry[], localTotal?: LocalTotal): FloorTicket {
   const o = open.open!;
   const itemCount = entries
     .filter((e) => e.ticketId === open.ticketId && e.cmd?.type === 'ADD_ITEM')
@@ -22,7 +24,7 @@ function localFloorTicket(open: OutboxEntry, entries: OutboxEntry[]): FloorTicke
     tempNumber: o.tempNumber,
     version: 0,
     tableId: o.tableId ?? null,
-    total: 0,
+    total: localTotal?.(open.ticketId) ?? 0,
     itemCount,
     guestCount: o.guestCount ?? null,
     customerName: o.customerName ?? null,
@@ -51,6 +53,7 @@ export function withLocalTickets(
   entries: OutboxEntry[],
   hub: readonly HubTicket[] = [],
   knownTicket?: (id: string) => Pick<Ticket, 'status' | 'version'> | undefined,
+  localTotal?: LocalTotal,
 ): FloorView | null {
   if (!floor) return null;
   const pending = closedIds(entries);
@@ -76,7 +79,7 @@ export function withLocalTickets(
     return (known.status === 'PAID' || known.status === 'MERGED') && typeof t.serverVersion === 'number' &&
       Number.isSafeInteger(t.serverVersion) && t.serverVersion > known.version && t.serverVersion <= t.version;
   });
-  const plan = pendingMoves(withHubTickets(localPlan(floor, entries, closed), current), entries);
+  const plan = pendingMoves(withHubTickets(localPlan(floor, entries, closed, localTotal), current), entries);
   const conflicts = new Set(entries.filter(isPaymentConflict).map(e => e.ticketId));
   if (!plan || !conflicts.size) return plan;
   const mark = (t: FloorTicket) => conflicts.has(t.id) ? { ...t, paymentConflict: true } : t;
@@ -89,7 +92,7 @@ export function withLocalTickets(
   };
 }
 
-function localPlan(floor: FloorView, entries: OutboxEntry[], closed: ReadonlySet<string>): FloorView {
+function localPlan(floor: FloorView, entries: OutboxEntry[], closed: ReadonlySet<string>, localTotal?: LocalTotal): FloorView {
   floor = removeClosed(floor, closed);
   const opens = entries.filter((e) => e.kind === 'OPEN' && e.open && !closed.has(e.ticketId));
   if (!opens.length) return floor;
@@ -99,7 +102,7 @@ function localPlan(floor: FloorView, entries: OutboxEntry[], closed: ReadonlySet
   const byTable = new Map<string, FloorTicket[]>();
   const quick: FloorTicket[] = [];
   for (const e of fresh) {
-    const t = localFloorTicket(e, entries);
+    const t = localFloorTicket(e, entries, localTotal);
     if (t.tableId) byTable.set(t.tableId, [...(byTable.get(t.tableId) ?? []), t]);
     else quick.push(t);
   }
