@@ -449,6 +449,18 @@ it('etikette serbest ölçü ve yön sınırlar içinde gider; eski sunucuda gö
   await waitFor(() => expect(pdf).toHaveBeenCalledWith(expect.objectContaining({ body: expect.objectContaining({ size: '58x30', orientation: 'VERTICAL' }) })));
   unmount();
 
+  const sized = vi.fn(() => ({ ok: true }));
+  const second = panel(POS6_PATHS.labels, { 'GET /pos/labels/changed': { items: [{ menuItemId: 'a' }], size: '60x40' }, 'GET /pos/menu': menu,
+    'GET /pos/print-settings': { values: { labelNameSize: 80 }, labelTextLimits: { min: 50, max: 200 } }, 'POST /pos/labels/pdf': sized });
+  fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Fiyat boyu' }));
+  fireEvent.click(screen.getByRole('option', { name: '%150' }));
+  expect(screen.getByRole('combobox', { name: 'Ad boyu' })).toHaveTextContent('%80');
+  await screen.findByText(/seç \(1/);
+  fireEvent.click(screen.getByText(/Fiyatı değişenleri seç/));
+  fireEvent.click(screen.getByRole('button', { name: 'PDF indir' }));
+  await waitFor(() => expect(sized).toHaveBeenCalledWith(expect.objectContaining({ body: expect.objectContaining({ textSize: { name: 80, price: 150, unitPrice: 100, barcode: 100 } }) })));
+  second.unmount();
+
   const old = vi.fn(() => ({ ok: true }));
   panel(POS6_PATHS.labels, { 'GET /pos/labels/changed': { items: [{ menuItemId: 'a' }], size: '60x40' }, 'GET /pos/menu': menu, 'GET /pos/print-settings': { values: {} }, 'POST /pos/labels/pdf': old });
   await screen.findByText(/\(1\)|seç \(1/);
@@ -457,4 +469,5 @@ it('etikette serbest ölçü ve yön sınırlar içinde gider; eski sunucuda gö
   fireEvent.click(screen.getByRole('button', { name: 'PDF indir' }));
   await waitFor(() => expect(old).toHaveBeenCalled());
   expect((old.mock.calls as unknown as { body: object }[][])[0]![0]!.body).not.toHaveProperty('orientation');
+  expect((old.mock.calls as unknown as { body: object }[][])[0]![0]!.body).not.toHaveProperty('textSize');
 });

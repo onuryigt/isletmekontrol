@@ -14,6 +14,8 @@ export const LABEL_ORIENTATIONS = ['HORIZONTAL', 'VERTICAL'] as const;
 export type LabelOrientation = (typeof LABEL_ORIENTATIONS)[number];
 /** Etiketin eni ve boyu için sınırlar (mm). */
 export const LABEL_MM = { min: 20, max: 150 };
+/** Etiketteki yazıların boyutu için sınırlar (yüzde). */
+export const LABEL_TEXT = { min: 50, max: 200 };
 
 /** Etiketin eni ve boyu (mm); A4 tabakada ve geçersiz ölçüde null. */
 export function labelMm(size: unknown): { width: number; height: number } | null {
@@ -90,6 +92,11 @@ export interface PrintSettingsValues {
   labelSize: LabelSize;
   /** Yazının etiketteki yönü: enine (HORIZONTAL) ya da boyuna (VERTICAL). A4 tabakada geçmez. */
   labelOrientation: LabelOrientation;
+  /** Etikette ad, fiyat, birim fiyat ve barkod numarasının boyutu, yüzde (PDF basımı). */
+  labelNameSize: number;
+  labelPriceSize: number;
+  labelUnitPriceSize: number;
+  labelBarcodeSize: number;
   // ---- Kuyruk ----
   /** Deneme hakkı (iş başına). */
   maxAttempts: number;
@@ -129,6 +136,10 @@ export const DEFAULT_PRINT_SETTINGS: PrintSettingsValues = {
   customerDisplayTicket: true,
   labelSize: 'A4',
   labelOrientation: 'HORIZONTAL',
+  labelNameSize: 100,
+  labelPriceSize: 100,
+  labelUnitPriceSize: 100,
+  labelBarcodeSize: 100,
   maxAttempts: 6,
   failoverAfter: 2,
 };
@@ -158,6 +169,10 @@ const RANGES: Partial<Record<PrintSettingKey, [number, number]>> = {
   maxAttempts: [1, 10],
   failoverAfter: [1, 10],
   billCopies: [1, 5],
+  labelNameSize: [LABEL_TEXT.min, LABEL_TEXT.max],
+  labelPriceSize: [LABEL_TEXT.min, LABEL_TEXT.max],
+  labelUnitPriceSize: [LABEL_TEXT.min, LABEL_TEXT.max],
+  labelBarcodeSize: [LABEL_TEXT.min, LABEL_TEXT.max],
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

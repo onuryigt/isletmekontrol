@@ -39,6 +39,7 @@ import {
   targetsFor,
   type PrintPreset,
   type PrintSettingsValues,
+  LABEL_TEXT,
 } from './print-settings';
 import { KIND_LABEL } from './receipt-blocks';
 import { tmsg } from '../../i18n/msg';
@@ -103,6 +104,8 @@ export class PosPrintSettingsService {
       presets: PRINT_PRESETS.map((p) => ({ key: p, label: PRESET_INFO[p].label, description: PRESET_INFO[p].description })),
       /** Yetenek bayrağı: serbest etiket ölçüsü ve yön kabul edilir. */
       labelLimits: { ...LABEL_MM, orientations: LABEL_ORIENTATIONS },
+      /** Yetenek bayrağı: etiket PDF'i `textSize` kabul eder. */
+      labelTextLimits: LABEL_TEXT,
       updatedByName: row?.updatedByName ?? null,
       updatedAt: row?.updatedAt ?? null,
       warnings,

@@ -6,7 +6,10 @@ import { usePosMenu } from '../../../../lib/posPanel';
 import { Check, Count, KitchenPanel, Pick, Row, Section, names, useRead, useSave, type BranchProps, type Printer } from '../KitchenPanel';
 import { t } from '../../../../i18n';
 
-type LabelSettings = { values?: { labelSize?: string; labelOrientation?: string }; labelLimits?: { min: number; max: number; orientations: string[] } };
+type LabelSettings = { values?: { labelSize?: string; labelOrientation?: string } & { [K in (typeof TEXT)[keyof typeof TEXT]]?: number }; labelTextLimits?: { min: number; max: number }; labelLimits?: { min: number; max: number; orientations: string[] } };
+/** Etiketteki dört yazının boyutu (yüzde) ve son kullanılan değerin ayar adı. */
+const TEXT = { name: 'labelNameSize', price: 'labelPriceSize', unitPrice: 'labelUnitPriceSize', barcode: 'labelBarcodeSize' } as const;
+type TextKey = keyof typeof TEXT;
 const READY = ['A4', '60x40'];
 
 export function PosLabelsPage() {
@@ -22,6 +25,7 @@ function Labels({ branchId, businessId }: BranchProps) {
   const [size, width] = useState('');
   const [mm, setMm] = useState<{ w: string; h: string } | null>(null);
   const [turn, setTurn] = useState('');
+  const [text, resize] = useState<Partial<Record<TextKey, number>>>({});
   const [printerId, pick] = useState('');
   const [counts, set] = useState<Record<string, number>>({});
   const [input, setInput] = useState('');
@@ -76,7 +80,10 @@ function Labels({ branchId, businessId }: BranchProps) {
   const chosen = custom ? `${+edges.w}x${+edges.h}` : size || last;
   const orientation = turn || (chosen === settings.data?.values?.labelSize ? settings.data?.values?.labelOrientation : undefined) || 'HORIZONTAL';
   const turnable = !!limits && !!chosen && chosen !== 'A4';
-  const body = { items, branchId, size: chosen, ...(turnable ? { orientation } : {}), fields };
+  const textLimits = settings.data?.labelTextLimits;
+  const textOf = (k: TextKey) => text[k] ?? settings.data?.values?.[TEXT[k]] ?? 100;
+  const steps = (now: number) => Object.fromEntries([...new Set([50, 75, 100, 125, 150, 200, now])].filter(n => n === now || (n >= textLimits!.min && n <= textLimits!.max)).sort((a, b) => a - b).map(n => ['s' + n, '%' + n]));
+  const body = { items, branchId, size: chosen, ...(textLimits ? { textSize: { name: textOf('name'), price: textOf('price'), unitPrice: textOf('unitPrice'), barcode: textOf('barcode') } } : {}), ...(turnable ? { orientation } : {}), fields };
   return <Section title={t('Barkod ve fiyat etiketleri')} tour="g-urun-etiket-bolum">
     <ErrorAlert error={menu.error || changed.error || printers.error} />{save.feedback}
     <Row>
@@ -92,6 +99,11 @@ function Labels({ branchId, businessId }: BranchProps) {
         setTimeout(() => URL.revokeObjectURL(link.href), 5000);
       }, t('PDF hazır.'))}>{t('PDF indir')}</Button>
     </Row>
+    {textLimits && <Row>
+      {([['name', t('Ad boyu')], ['price', t('Fiyat boyu')], ['unitPrice', t('Birim fiyat boyu')], ['barcode', t('Barkod numarası boyu')]] as [TextKey, string][]).filter(([k]) => fields[k]).map(([k, label]) =>
+        <Pick key={k} label={label} options={steps(textOf(k))} value={'s' + textOf(k)} onChange={v => resize({ ...text, [k]: Number(v.slice(1)) })} />)}
+      <Typography variant="body2" color="text.secondary">{t('Büyük yazı etikete sığmazsa hepsi aynı oranda küçülür.')}</Typography>
+    </Row>}
     {custom && limits && <Alert severity={badSize ? 'warning' : 'info'}>{badSize
       ? t('En ve boyu {min} ile {max} mm arasında tam sayı yazın.', { min: limits.min, max: limits.max })
       : t('Küçük etikette yazı ve barkod küçülür. Çok sayıda basmadan önce bir etiketin barkodunu okutup deneyin.')}</Alert>}

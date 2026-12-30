@@ -15,7 +15,7 @@ import { effectivePrice } from '../catalog.service';
 import { branchListPrices } from '../price-lists/price-lists';
 import { PosPrintQueueService } from './print-queue.service';
 import { PosReceiptsService } from './receipts.service';
-import { DEFAULT_LABEL_FIELDS, labelsPdf, pageCount, type LabelFields, type LabelItem, type LabelOrientation, type LabelSize } from './labels';
+import { DEFAULT_LABEL_FIELDS, labelsPdf, pageCount, type LabelFields, type LabelItem, type LabelOrientation, type LabelSize, type LabelTextSize } from './labels';
 import { diffFromDefaults, effectivePrintSettings, isLabelSize, LABEL_MM } from './print-settings';
 import { tmsg } from '../../i18n/msg';
 
@@ -31,6 +31,7 @@ export interface LabelsPdfInput {
   orientation?: LabelOrientation;
   items: { menuItemId: string; copies?: number }[];
   fields?: Partial<LabelFields>;
+  textSize?: Partial<LabelTextSize>;
 }
 
 function checkSize(size: LabelSize | null | undefined) {
@@ -127,14 +128,19 @@ export class PosLabelsService {
       }
       const by = await actorName(tx, access);
       const history = ids.map(id => ({ accountId: access.accountId, businessId: sc.businessId, branchId: sc.branchId, menuItemId: id, price: byId.get(id)!.price, printedByName: by }));
-      // Son kullanılan ölçü ve yön işletmede hatırlanır.
-      if (values.labelSize !== size || values.labelOrientation !== orientation) {
-        const stored = diffFromDefaults({ ...values, labelSize: size, labelOrientation: orientation }) as Prisma.InputJsonValue;
+      const textSize: LabelTextSize = {
+        name: input.textSize?.name ?? values.labelNameSize, price: input.textSize?.price ?? values.labelPriceSize,
+        unitPrice: input.textSize?.unitPrice ?? values.labelUnitPriceSize, barcode: input.textSize?.barcode ?? values.labelBarcodeSize,
+      };
+      // Son kullanılan ölçü, yön ve yazı boyları işletmede hatırlanır.
+      const used = { labelSize: size, labelOrientation: orientation, labelNameSize: textSize.name, labelPriceSize: textSize.price, labelUnitPriceSize: textSize.unitPrice, labelBarcodeSize: textSize.barcode };
+      if ((Object.keys(used) as (keyof typeof used)[]).some((k) => values[k] !== used[k])) {
+        const stored = diffFromDefaults({ ...values, ...used }) as Prisma.InputJsonValue;
         await tx.posPrintSettings.upsert({ where: { businessId: sc.businessId }, create: { accountId: access.accountId, businessId: sc.businessId, settings: stored }, update: { settings: stored } });
       }
-      return { labels, size, orientation, history };
+      return { labels, size, orientation, textSize, history };
     });
-    const body = await labelsPdf(prepared.labels, prepared.size, { ...DEFAULT_LABEL_FIELDS, ...(input.fields ?? {}) }, prepared.orientation);
+    const body = await labelsPdf(prepared.labels, prepared.size, { ...DEFAULT_LABEL_FIELDS, ...(input.fields ?? {}) }, prepared.orientation, prepared.textSize);
     // PDF oluşturma hatasında değişen fiyatlar listeden düşmemeli.
     await this.db.run(access, tx => tx.posLabelPrint.createMany({ data: prepared.history }));
     return { body, size: prepared.size, orientation: prepared.orientation, count: prepared.labels.length, pages: pageCount(prepared.size, prepared.labels.length), filename: `etiketler-${prepared.size.toLowerCase()}.pdf` };
