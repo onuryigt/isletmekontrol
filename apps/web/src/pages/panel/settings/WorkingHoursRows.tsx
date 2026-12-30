@@ -33,7 +33,7 @@ export function WorkingHoursRows({ rows, disabled, onChange }: { rows: Row[]; di
     <Stack spacing={1}>
       {rows.map((r, i) => (
         <Stack key={r.weekday} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
-          <Typography sx={{ width: 100, fontWeight: 500 }}>{t(WEEKDAY_LABELS[r.weekday])}</Typography>
+          <Typography sx={{ width: 100, flexShrink: 0, fontWeight: 500 }}>{t(WEEKDAY_LABELS[r.weekday])}</Typography>
           <TextField
             size="small"
             label={t('Açılış')}

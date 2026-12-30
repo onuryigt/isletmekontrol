@@ -2264,8 +2264,8 @@ function BranchPriceRow({ item, branch, rates }: { item: PosMenuItem; branch: Me
   };
   return (
     <Card variant="outlined" component="form" onSubmit={submit} noValidate aria-label={translate('{ad} şubesi', { ad: branch.name })} sx={{ p: 1.5 }}>
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }}>
-        <Box sx={{ minWidth: 160 }}>
+      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} useFlexGap flexWrap={{ md: 'wrap' }} alignItems={{ md: 'center' }}>
+        <Box sx={{ minWidth: 160, flex: { md: '1 1 200px' } }}>
           <Typography fontWeight={600}>{branch.name}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
             {translate('Geçerli fiyat {fiyat}', { fiyat: fmtMoney(effective) })}
@@ -2293,7 +2293,7 @@ function BranchPriceRow({ item, branch, rates }: { item: PosMenuItem; branch: Me
               </TextField>
             )}
             <FormControlLabel control={<Switch checked={available} onChange={(e) => setAvailable(e.target.checked)} />} label={translate('Satışta')} />
-            <TextField size="small" label={translate('Neden')} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={translate('Örn. AVM kirası')} slotProps={{ htmlInput: { maxLength: 200 } }} sx={{ flex: 1 }} />
+            <TextField size="small" label={translate('Neden')} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={translate('Örn. AVM kirası')} slotProps={{ htmlInput: { maxLength: 200 } }} sx={{ flex: { md: '1 1 200px' } }} />
             <Button type="submit" variant="outlined" disabled={save.isPending || !dirty}>
               {translate('Kaydet')}
             </Button>
