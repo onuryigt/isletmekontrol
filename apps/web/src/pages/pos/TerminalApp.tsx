@@ -21,6 +21,7 @@ import { readCachedPackage } from '../../lib/posTerminal';
 import { canTakePayment, canSell, type FloorArea, type FloorTable, type FloorTicket, tableState } from '../../lib/posFloor';
 import { type LiveHub, useFloor, useTerminalSettings } from './floorHooks';
 import { KitchenEvents } from './kds/TerminalKitchen';
+import { withPendingWaiter } from './offline/waiter';
 import { checkOfflineMove, offlineMoveRoute } from './offline/tableMove';
 import { useFloorMoves } from './FloorMoves';
 import { FloorScreen, PendingTickets } from './FloorScreen';
@@ -282,7 +283,7 @@ export function TerminalApp({
       const open = rt.outbox.entries().find((e) => e.ticketId === id && e.kind === 'OPEN');
       const known = open ? rt.localTicket(open) : await rt.latestCachedTicket(id) ?? rt.hub.hubTicket(id);
       if (!known || known.status !== 'OPEN') return null;
-      const [allowed] = await rt.snapshots.visibleCached(home.terminal.id, membershipId, [known]);
+      const [allowed] = await rt.snapshots.visibleCached(home.terminal.id, membershipId, [withPendingWaiter(known, rt.outbox.entries())]);
       return allowed ?? null;
     },
     [rt, home.terminal.id, membershipId],

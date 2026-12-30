@@ -69,8 +69,8 @@ export function relayablePay(body: unknown): boolean {
   return b.mode === undefined || b.mode === 'AMOUNT' || b.mode === 'FULL';
 }
 
-/** Kesintide kuyruğa yazılmış, yerinde onaysız masa taşıma. */
-const relayableMove = (body: TicketCommandDto) => body.type === 'MOVE_TABLE' && body.offline === true && !body.approval;
+/** Kesintide kuyruğa yazılmış, yerinde onaysız masa taşıma ya da garson değişikliği. */
+const relayableMove = (body: TicketCommandDto) => (body.type === 'MOVE_TABLE' || body.type === 'SET_WAITER') && body.offline === true && !body.approval;
 
 /** Kesintide kuyruğa yazılmış, ekrandaki tutarıyla gelen indirim, ikram, iptal ya da zayi. PIN imzalı gövdede taşınmaz (`ReplayOpDto.approval`). */
 const relayableAmountOp = (body: TicketCommandDto) => OFFLINE_AMOUNT_COMMANDS.has(body.type) && body.offline === true && body.offlineAmount !== undefined && !body.approval;

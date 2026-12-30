@@ -69,6 +69,7 @@ import { ConnectionIndicator } from './ConnectionIndicator';
 import { ticketLabel } from './offline/labels';
 import { checkOfflineMove, offlineMoveRoute, pendingTableId } from './offline/tableMove';
 import { moneyRoute, prepareMoney } from './offline/moneyAccess';
+import { offlineWaiterRoute, waiterChoices, withPendingWaiter } from './offline/waiter';
 import { useOffline } from './offline/OfflineContext';
 import { KITCHEN_SENT_TEXT, kitchenSend } from './offline/kitchenGuard';
 import { localPrintReady, printedAtTill } from './offline/localPrint';
@@ -271,7 +272,7 @@ export function SaleScreen({
   // POS-10a: sayfa yenilenince (ya da kesikken yeniden açılınca) yarım kalan hızlı satış adisyonu geri gelir.
   // Yalnız masasız hızlı satış saklanır: masadan çıkıp Hızlı satış'a basınca masanın adisyonu açılmaz.
   const visibleCached = useCallback((items: Ticket[]) =>
-    rt.snapshots.visibleCached(terminal.id, session.staff.membershipId, items),
+    rt.snapshots.visibleCached(terminal.id, session.staff.membershipId, items.map(t => withPendingWaiter(t, rt.outbox.entries()))),
   [rt, terminal.id, session.staff.membershipId]);
   const activeKey = `ik.pos.active.${terminal.id}`;
   const isQuick = (t: Ticket | null | undefined): t is Ticket =>
@@ -679,6 +680,14 @@ export function SaleScreen({
   const money = opsState.ops && view && view.status === 'OPEN' && rt.offline && rt.db.persistent && !readOnly &&
     rt.staff?.membershipId === session.staff.membershipId && rt.terminalId === terminal.id && !rt.hub.needsPaymentCheck &&
     moneyRoute({ ops: opsState.ops, hub: rt.hub.snapshot(), enabled: rt.policy.enabled }) ? { ops: opsState.ops, view } : null;
+  // Kesintide garson değiştirme. Pencere açıkken bağlantı ya da yetki değişebilir: gönderirken yeniden denetlenir.
+  const waiterReady = !!view && view.status === 'OPEN' && rt.offline && rt.db.persistent && !readOnly && !view.payingAt &&
+    rt.staff?.membershipId === session.staff.membershipId && rt.terminalId === terminal.id && !rt.hub.needsPaymentCheck &&
+    !rt.outbox.forTicket(view.id).some(e => e.state === 'conflict') &&
+    !!offlineWaiterRoute({ ops: opsState.ops, hub: rt.hub.snapshot(), enabled: rt.policy.enabled });
+  const waiterStaff = waiterChoices(staff, session.staff.membershipId, !!cfg?.can?.assignWaiter, rt.offline ? opsState.ops?.can.viewAllTickets : true);
+  const activeWaiter = useRef<{ id?: string; staff: typeof waiterStaff } | null>(null);
+  activeWaiter.current = waiterReady ? { id: view?.id, staff: waiterStaff } : null;
   const usageScope = () => ({ timezone: pkg?.terminal.timezone ?? '', membershipId: session.staff.membershipId, pending: rt.outbox.entries() });
   const activeMoney = useRef(money);
   activeMoney.current = money;
@@ -734,6 +743,7 @@ export function SaleScreen({
   }, [rt, session.staff.membershipId]);
   const opsCtl = useTicketOps({
     ownUnsent,
+    offlineWaiter: waiterReady ? view : undefined,
     offlineMoney,
     offlineMove,
     pendingCount: ticket.pendingCount,
@@ -1574,7 +1584,16 @@ export function SaleScreen({
       setWaiterBusy(true);
       setWaiterError(null);
       try {
-        await send({ type: 'SET_WAITER', membershipId });
+        const cmd = { type: 'SET_WAITER' as const, membershipId };
+        if (rt.offline) {
+          const now = activeWaiter.current;
+          const picked = now?.staff.find(s => s.membershipId === membershipId);
+          const by = rt.staff;
+          if (!now?.id || !picked || !by || ticket.busy) throw new ApiError(409, tr('Bağlantı ya da yetki değişti. İşlemi yeniden açın.', 'The connection or permissions changed. Open the action again.'));
+          const { outcome } = await rt.submit({ kind: 'COMMAND', opId: newOpId(), ticketId: now.id, cmd, waiterName: picked.name,
+            terminalId: terminal.id, membershipId: by.membershipId, staffName: by.name, createdAt: new Date().toISOString(), offline: true });
+          await outcome;
+        } else await send(cmd);
         setWaiterOpen(false);
       } catch (err) {
         if (onFatal(err)) return setWaiterOpen(false);
@@ -1583,7 +1602,7 @@ export function SaleScreen({
         setWaiterBusy(false);
       }
     },
-    [send, onFatal],
+    [send, onFatal, rt, ticket.busy, terminal.id, tr],
   );
 
   const toggleStockOut = useCallback(
@@ -2086,7 +2105,8 @@ export function SaleScreen({
       if (list) list.push(e);
       else moves.set(e.ticketId, [e]);
     }
-    return (t: Ticket): Ticket => {
+    return (row: Ticket): Ticket => {
+      const t = withPendingWaiter(row, off.entries);
       const entries = moves.get(t.id);
       if (!entries) return t;
       const dest = pendingTableId(t.tableId, entries);
@@ -2482,7 +2502,7 @@ export function SaleScreen({
             {ticket.server && !ticket.server.localOnly && <FiscalTools key={"fiscal-" + ticket.server.id} id={ticket.server.id} open={ticket.server.status === 'OPEN'} offline={!online} showBadge={false} />}
               {tableMode && ticket.server && (
                 <TableContext
-                  ticket={ticket.server}
+                  ticket={withPendingWaiter(ticket.server, off.entries)}
                   readOnly={readOnly}
                   showWaiter
                   sinceText={durationText(minutesSince(ticket.server.openedAt, Date.now()))}
@@ -2491,7 +2511,7 @@ export function SaleScreen({
                     setGuestOpen(true);
                   }}
                   onWaiter={() => {
-                    if (!online) return setNotice({ severity: 'warning', text: tr('İnternet gerekli: garson atama bağlantı gelince yapılabilir.', 'Internet required') });
+                    if (!online && !waiterReady) return setNotice({ severity: 'warning', text: tr('İnternet gerekli: garson atama bağlantı gelince yapılabilir.', 'Internet required') });
                     setWaiterError(null);
                     setWaiterOpen(true);
                   }}
@@ -2716,8 +2736,8 @@ export function SaleScreen({
       </Dialog>}
       <WaiterDialog
         open={waiterOpen}
-        staff={cfg?.can?.assignWaiter ? staff : staff.filter((s) => s.membershipId === session.staff.membershipId)}
-        current={ticket.server?.waiterMembershipId ?? null}
+        staff={waiterStaff}
+        current={(ticket.server && withPendingWaiter(ticket.server, off.entries).waiterMembershipId) ?? null}
         busy={waiterBusy}
         error={waiterError}
         onClose={() => setWaiterOpen(false)}

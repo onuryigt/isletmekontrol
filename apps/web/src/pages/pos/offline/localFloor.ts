@@ -7,6 +7,7 @@ import type { FloorTicket, FloorView } from '../../../lib/posFloor';
 import { withHubTickets } from './hub/adapt';
 import type { HubTicket } from './hub/protocol';
 import type { OutboxEntry } from './outbox';
+import { withPendingWaiter } from './waiter';
 
 type KnownTicket = (ticketId: string) => Pick<Ticket, 'status' | 'version'> | undefined;
 type LocalTotal = (ticketId: string) => number | undefined;
@@ -80,7 +81,7 @@ export function withLocalTickets(
     return (known.status === 'PAID' || known.status === 'MERGED') && typeof t.serverVersion === 'number' &&
       Number.isSafeInteger(t.serverVersion) && t.serverVersion > known.version && t.serverVersion <= t.version;
   });
-  const plan = pendingMoves(withHubTickets(localPlan(freshAmounts(floor, entries, current, localTotal, knownTicket), entries, closed, localTotal), current), entries);
+  const plan = pendingWaiters(pendingMoves(withHubTickets(localPlan(freshAmounts(floor, entries, current, localTotal, knownTicket), entries, closed, localTotal), current), entries), entries);
   const conflicts = new Set(entries.filter(isPaymentConflict).map(e => e.ticketId));
   if (!plan || !conflicts.size) return plan;
   const mark = (t: FloorTicket) => conflicts.has(t.id) ? { ...t, paymentConflict: true } : t;
@@ -170,6 +171,12 @@ function removeClosed(floor: FloorView, closed: ReadonlySet<string>): FloorView 
       }),
     })),
   };
+}
+
+function pendingWaiters(plan: FloorView | null, entries: OutboxEntry[]): FloorView | null {
+  if (!plan || !entries.some(e => e.cmd?.type === 'SET_WAITER')) return plan;
+  const seen = (t: FloorTicket) => withPendingWaiter(t, entries);
+  return { ...plan, quickTickets: plan.quickTickets.map(seen), areas: plan.areas.map(a => ({ ...a, tables: a.tables.map(t => ({ ...t, tickets: t.tickets.map(seen) })) })) };
 }
 
 // Önce salon ve ana kasa görünümünü birleştir. Kaynak değişmişse eski taşıma

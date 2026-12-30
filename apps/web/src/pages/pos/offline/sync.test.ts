@@ -1738,6 +1738,45 @@ it.each([false, true])('reddedilen masa taşıma gönderildi sayılmaz, ardında
   expect(s.outbox.size).toBe(0);
 });
 
+it('dönüşte uygulanamayan garson değişikliği düşer, ardındaki nakit beklemez', async () => {
+  const s = setup();
+  const { id } = await s.openOffline([], 'a');
+  s.flags.offline = false;
+  await s.engine.drain();
+  s.flags.offline = true;
+  const assign = await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'SET_WAITER', membershipId: 'giden' }, waiterName: 'Giden Kişi' }));
+  const pay = await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: 'cash', amount: 5000, expectedRemaining: 5000 } }));
+  const bodies: Record<string, unknown>[] = [];
+  s.srv.transport.replay = async ops => ({ results: ops.map(op => {
+    bodies.push(op.body as unknown as Record<string, unknown>);
+    return { opId: op.body.clientOpId, status: 'ok' as const, ticket: s.srv.tickets.get(id)!,
+      ...(op.body.clientOpId === assign.opId ? { dropped: { code: 'POS_WAITER_INVALID', message: 'Bu kişi şubede çalışmıyor.' } } : {}) };
+  }) });
+  s.flags.offline = false;
+  await s.engine.drain();
+  await s.engine.drain();
+  expect(bodies.map(b => b.clientOpId)).toEqual([assign.opId, pay.opId]);
+  expect(bodies[0]).toMatchObject({ type: 'SET_WAITER', membershipId: 'giden', offline: true });
+  expect(bodies[0]).not.toHaveProperty('waiterName');
+  expect(s.events.filter(e => e.type === 'moveDropped')).toMatchObject([{ entry: { opId: assign.opId }, reason: { code: 'POS_WAITER_INVALID' } }]);
+  expect(s.events.filter(e => e.type === 'sent').map(e => e.entry.opId)).toContain(pay.opId);
+  expect(s.outbox.size).toBe(0);
+});
+
+it('ana kasanın reddettiği garson değişikliği düşer, ardındaki nakit korunur', async () => {
+  const s = setup();
+  const { id } = await s.openOffline([], 'a');
+  s.flags.offline = false;
+  await s.engine.drain();
+  s.flags.offline = true;
+  const assign = await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'SET_WAITER', membershipId: 'x' }, waiterName: 'X' }));
+  const pay = await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: 'cash', amount: 5000 } }));
+  await s.engine.rejectFromHub(assign.seq, { status: 409, code: 'ONLINE_ONLY', message: 'Yapılamaz' });
+  expect(s.outbox.byOp(assign.opId)).toBeUndefined();
+  expect(s.outbox.byOp(pay.opId)?.state).toBe('queued');
+  expect(s.events.filter(e => e.type === 'hubMoveRejected')).toHaveLength(1);
+});
+
 it.each(['a', 'd'])('ilk taşıma reddedilirse sonraki paketin kaynağı yalnız ilk masa hâlâ aynıysa düzeltilir (%s)', async real => {
   const s = setup();
   const { id } = await s.openOffline([], 'a');

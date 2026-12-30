@@ -14,6 +14,7 @@ import { lineTotal, type LineDiscount, type SaleItem, type SaleOptionGroup, type
 import type { FloorTicket, FloorView } from '../../../../lib/posFloor';
 import { kitchenSend, markKitchenLines } from '../kitchenGuard';
 import { isMoneyCommand } from '../moneyOps';
+import { assigned } from '../waiter';
 import type { LocalLine, PrintAs } from '../localPrint';
 import { mergeUnits } from '../../../../lib/posOptions';
 import { applyOptimistic, movedTicket, pricingUnit, scaledLine, type ViewLine } from '../../ticketModel';
@@ -174,7 +175,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   const confirmedTip = base.tipTotal ?? 0;
   const projected = canProject && entries.length ? applyOptimistic(base, entries.flatMap(e => {
     const cmd = ticketCommand(e);
-    return cmd ? [{ cmd, opId: e.opId, createdAt: e.createdAt, queued: true, outbox: true, closes: !!e.closes, ...(e.discountRule ? { discountRule: e.discountRule } : {}) }] : [];
+    return cmd ? [{ cmd, opId: e.opId, createdAt: e.createdAt, queued: true, outbox: true, closes: !!e.closes, ...(e.discountRule ? { discountRule: e.discountRule } : {}), ...(e.waiterName ? { waiterName: e.waiterName } : {}) }] : [];
   }), menu.items, menu.groups, menu.pricing, menu.catalog) : null;
   if (projected) base = projected;
   if (projected && base.tableId && locate && entries.some(e => e.cmd?.type === 'MOVE_TABLE')) {
@@ -226,6 +227,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     const c = e.cmd;
     if (c?.type !== 'PAY') paymentBalance = undefined;
     if (!c) continue;
+    if (c.type === 'SET_WAITER') base = assigned(base, c.membershipId, e.waiterName);
     if (c.type === 'MOVE_TABLE') base = movedTicket(base, c, locate);
     if (c.type === 'SET_INFO' && c.typeName !== undefined) base = { ...base, typeName: c.typeName };
     if (c.type === 'SET_INFO' && c.guestCount !== undefined) {

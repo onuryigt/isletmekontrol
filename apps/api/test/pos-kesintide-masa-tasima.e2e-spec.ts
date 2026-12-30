@@ -45,9 +45,9 @@ describe('Kesintide masa taşıma', () => {
   });
 
   it('kapalı gelir; ayar açılınca kasa görür, tek satış kasası olup olmadığını da', async () => {
-    expect(await offlineOps()).toEqual({ moveTable: false, allowed: false, soleTerminal: true });
+    expect(await offlineOps()).toEqual({ moveTable: false, setWaiter: true, allowed: false, soleTerminal: true });
     await s.admin().put('/pos/settings').send({ businessId: s.A.businessId, offline: { moveTable: true } }).expect(200);
-    expect(await offlineOps()).toEqual({ moveTable: true, allowed: false, soleTerminal: true });
+    expect(await offlineOps()).toEqual({ moveTable: true, setWaiter: true, allowed: false, soleTerminal: true });
     // Çevrimdışı satışın kendisi kapalıysa taşıma da kapalıdır.
     await s.admin().put('/pos/settings').send({ businessId: s.A.businessId, offline: { enabled: false } }).expect(200);
     expect((await offlineOps()).moveTable).toBe(false);
