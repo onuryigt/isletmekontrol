@@ -412,6 +412,27 @@ describe('satış ekranı ayarları ve profiller', () => {
     }
   });
 
+  it('sunucu bilmiyorsa bağlantı düğmeleri görünmez', async () => {
+    const base = settings({});
+    renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({ 'GET /pos/settings': () => ({ ...base, keys: base.keys.filter((k) => k !== 'tillLinks') }) }) });
+    await screen.findByText('Ayarları kaydet');
+    expect(screen.queryByText(/Bağlantı düğmeleri/)).toBeNull();
+  });
+
+  it('bağlantı düğmesi eklenir, yanlış adres kaydedilemez', async () => {
+    let now = settings({});
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({ 'GET /pos/settings': () => ({ ...now, keys: [...now.keys, 'tillLinks'] }), 'PUT /pos/settings': (q: FakeRequest) => (now = { ...now, settings: q.body.settings }) }) });
+    fireEvent.click(await screen.findByText('Bağlantı düğmeleri (0/6)'));
+    fireEvent.click(screen.getByText('Bağlantı düğmesi ekle'));
+    fireEvent.change(screen.getByLabelText('Düğme adı'), { target: { value: 'Kurye' } });
+    fireEvent.change(screen.getByLabelText('Açılacak adres'), { target: { value: 'kurye' } });
+    expect(screen.getByText(/Kurye · Bağlantı https/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Açılacak adres'), { target: { value: 'https://kurye.example/{adisyon}' } });
+    fireEvent.click(screen.getByText('Ayarları kaydet'));
+    await screen.findByText(/Ayarlar kaydedildi/);
+    expect(api.find('PUT', '/pos/settings')[0].body.settings.tillLinks).toEqual([{ name: 'Kurye', url: 'https://kurye.example/{adisyon}' }]);
+  });
+
   describe('kesintide indirim ve iptal', () => {
     const NAME = 'Kesintide indirim, ikram, iptal ve zayiye izin ver';
     const ready = TILL_OFFLINE_OPS.ready;

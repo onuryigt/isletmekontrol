@@ -180,10 +180,10 @@ export class PosProfilesService {
       const offlineBefore = readOffline(before?.offline);
       const offline = dto.offline === undefined ? undefined : { ...offlineBefore, ...stripUndefined({ ...dto.offline }) };
       if (settings?.payButtons?.length) await this.assertPayButtons(tx, dto.businessId, settings.payButtons);
-      // Bahşiş, yükleme tutarı ya da ödeme düğmelerini bilmeyen ekran tam listeyi onlarsız yollar: kayıtlı tercih silinmez, null kaldırır.
+      // Bahşiş, yükleme tutarı ya da ödeme ve bağlantı düğmelerini bilmeyen ekran tam listeyi onlarsız yollar: kayıtlı tercih silinmez, null kaldırır.
       if (settings) {
         const saved = readLayer(before?.settings);
-        for (const k of [...MOBILE_TIP_KEYS, ...TOP_UP_KEYS, 'payButtons'] as const) if (!(k in dto.settings!) && saved[k] !== undefined) Object.assign(settings, { [k]: saved[k] });
+        for (const k of [...MOBILE_TIP_KEYS, ...TOP_UP_KEYS, 'payButtons', 'tillLinks'] as const) if (!(k in dto.settings!) && saved[k] !== undefined) Object.assign(settings, { [k]: saved[k] });
         if (!('mobileTipDefault' in dto.settings!) && settings.mobileTipDefault != null && !mobileTipValues({ ...DEFAULT_SETTINGS, ...settings }).includes(settings.mobileTipDefault)) delete settings.mobileTipDefault;
         if (!('topUpDefault' in dto.settings!) && settings.topUpDefault != null && !(settings.topUpAmounts ?? DEFAULT_SETTINGS.topUpAmounts).includes(settings.topUpDefault)) delete settings.topUpDefault;
       }

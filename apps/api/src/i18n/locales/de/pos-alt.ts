@@ -860,6 +860,10 @@ const sozluk: Record<string, string> = {
   "Adisyon uzun süredir açık": "Bon seit Langem offen",
   "{n} adisyon {saat} saatten uzun süredir açık: {şube}": "Seit über {saat} Std. offen: {n} Bon(s), {şube}",
   "{n} adisyon {dakika} dakikadan uzun süredir açık: {şube}": "Seit über {dakika} Min. offen: {n} Bon(s), {şube}",
+  "En çok 6 bağlantı düğmesi tanımlanabilir.": "Es können höchstens 6 Link-Tasten definiert werden.",
+  "Bağlantı düğmesinin adı 1 ile 30 karakter arasında olmalı.": "Der Name der Link-Taste muss 1 bis 30 Zeichen lang sein.",
+  "Aynı bağlantı düğmesi adı iki kez yazılmış.": "Derselbe Name für eine Link-Taste wurde zweimal verwendet.",
+  "Bağlantı https:// ile ya da uygulamanın kendi adresiyle başlamalı. Adrese yalnız {adisyon}, {masa}, {tutar} ve {kimlik} eklenebilir.": "Der Link muss mit https:// oder der eigenen Adresse der App beginnen. Nur {adisyon}, {masa}, {tutar} und {kimlik} können ergänzt werden.",
 };
 
 export default sozluk;

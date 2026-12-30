@@ -39,6 +39,8 @@ import { useLeaveGuard } from './leaveGuard';
 import { LegacyCustomers } from './LegacyCustomers';
 import { CatalogResetCard } from './CatalogReset';
 import { PayButtonsEditor, buttonProblem } from './PayButtonsEditor';
+import { TillLinksEditor } from './TillLinksEditor';
+import { tillLinksProblem } from '../../../lib/tillLinks';
 import { SettingsEditor, useTipDraft } from './SettingsEditor';
 import { businessBody, cleanOrderTypes, colorRulesProblem, orderTypesProblem, effectiveOf, type Layer, overrideCount, PROFILE_PRESETS, sameLayer } from './settingsLayers';
 import { t } from '../../../i18n';
@@ -144,7 +146,7 @@ function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onD
   const methods = usePosPaymentMethods(checkButtons ? data.business.id : undefined);
   const buttonError = checkButtons && methods.isError ? t('Ödeme yöntemleri yüklenemedi.')
     : buttonProblem(layer.payButtons, checkButtons ? methods.data?.methods : undefined);
-  const problem = buttonError ?? orderTypesProblem(layer.orderTypes) ?? (layer.colorRules ? colorRulesProblem(layer.colorRules) : null);
+  const problem = buttonError ?? tillLinksProblem(layer.tillLinks) ?? orderTypesProblem(layer.orderTypes) ?? (layer.colorRules ? colorRulesProblem(layer.colorRules) : null);
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   return (
@@ -162,6 +164,7 @@ function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onD
         <SettingsEditor numberDraft={{ invalid: invalidNumber, setInvalid: setInvalidNumber }} tips={tips} layer={layer} inherited={data.defaults} parent="default" keys={data.keys} onChange={setLayer} disabled={save.isPending} />
         {data.keys.includes('payButtons') && <PayButtonsEditor businessId={data.business.id} buttons={layer.payButtons ?? []}
           disabled={save.isPending} onChange={payButtons => setLayer(prev => ({ ...prev, payButtons }))} />}
+        {data.keys.includes('tillLinks') && <TillLinksEditor links={layer.tillLinks ?? []} disabled={save.isPending} onChange={tillLinks => setLayer(prev => ({ ...prev, tillLinks }))} />}
       </div>
       <Stack direction="row" spacing={1} justifyContent="flex-end" alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 2, position: 'sticky', bottom: 0, py: 1.5, bgcolor: ds.surface, borderTop: `1px solid ${ds.line}` }}>
         {dirty && <StatusBadge status="behind" label={t('Kaydedilmemiş değişiklik var')} />}

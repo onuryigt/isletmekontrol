@@ -3,6 +3,7 @@
  * mantık). Masa durumu ve renk eşiği sunucudaki `pos/floor.ts` ile aynı
  * kurallardır; süre sunucu saatine göre (`serverNow` farkı) hesaplanır.
  */
+import type { TillLink } from './tillLinks';
 import { POS_TIMER_COLORS } from '../design/tokens';
 import { currentLocale, t as translate, tx } from '../i18n';
 import { searchKey } from './searchKey';
@@ -44,6 +45,7 @@ export type PosLanguage = typeof POS_LANGUAGES[number];
 export interface PosSettingsValues {
   orderTypes?: string[];
   payButtons?: PayButton[];
+  tillLinks?: TillLink[];
   orderTypeRequired?: boolean;
   /** İlk dil varsayılandır. Liste tek ayar olarak miras alınır. */
   languages: PosLanguage[];
