@@ -180,6 +180,24 @@ describe('tedarikçi fiyatları ve yıllık alış', () => {
     expect(ask.text).toContain('Şeker');
     expect(ask.text).not.toMatch(/\b30\b|30,00/);
 
+    // İndirilen şablon aynen yüklenir: gramla tutulan üründe kg, öğrenilen koli çarpanıyla bölünmez.
+    const birimler = (await api().get('/stock/units').expect(200)).body.items;
+    const [gram, kilo] = ['g', 'kg'].map((k) => birimler.find((u: any) => u.abbreviation === k).id);
+    const kakao = (await api().post('/stock/products').send({ businessId: A.businessId, categoryId: kuru, name: 'Kakao', unitId: gram, displayUnitId: kilo }).expect(201)).body;
+    await api().post('/finance/line-matches').send({ businessId: A.businessId, supplierPartyId: liste, lineText: 'KAKAO', productId: kakao.id, unitId: gram, multiplier: 10000 }).expect(201);
+    await send([{ name: 'Kakao', unit: 'kg', unitPrice: 500 }]).expect(200);
+    const again = (await api().get('/purchasing/prices/template').query({ businessId: A.businessId, supplierId: liste, format: 'csv', productIds: kakao.id }).expect(200)).text.replace(/^\uFEFF/, '').trim().split(/\r?\n/);
+    const [code, , , name, unit, unitPrice] = again[1].split(';').map((x: string) => x.replace(/^"|"$/g, ''));
+    expect([name, unit]).toEqual(['Kakao', 'kg']);
+    const round = (await send([{ code, name, unit, unitPrice }], { dryRun: true }).expect(200)).body;
+    expect(round.rows[0]).toMatchObject({ action: 'SKIP', messages: ['Geçerli fiyatla aynı: 500,00 TL / kg.'] });
+    // Koli birimiyle ve birimsiz gelen satırda çarpan sürer: 5.000 TL / 10 kg.
+    for (const row of [{ name: 'Kakao', unit: 'koli', unitPrice: 5000 }, { name: 'Kakao', unitPrice: 5000 }]) {
+      expect((await send([row], { dryRun: true }).expect(200)).body.rows[0].messages[0]).toContain('0,50 TL / g');
+    }
+    // İngilizce biçimli sayı 1,25 TL sanılmaz.
+    expect((await send([{ name: 'Kakao', unit: 'kg', unitPrice: '1,250.00' }], { dryRun: true }).expect(200)).body.rows[0].action).toBe('ERROR');
+
     await send(rows, {}, branchUser).expect(403);
     await api(B, B).post('/purchasing/prices/import').send({ businessId: A.businessId, supplierId: liste, dryRun: true, rows: [{ name: 'Un', unitPrice: 1 }] }).expect((r) => expect([403, 404]).toContain(r.status));
     await send([{ name: 'Un', unitPrice: 1 }], { validFrom: istDay(), validTo: istDay(-1) }).expect(400);

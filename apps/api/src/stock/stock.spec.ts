@@ -171,6 +171,8 @@ describe('içe aktarma hücreleri', () => {
     expect(parseNumberCell('  ')).toBeNull();
     expect(parseNumberCell(null)).toBeNull();
     expect(parseNumberCell('on iki')).toBe('invalid');
+    expect(parseNumberCell('1,250.00')).toBe('invalid');
+    expect(parseNumberCell('-1.250,75')).toEqual(dec('-1250.75'));
   });
 
   it('miktar eksi olamaz; fiyat kuruşa çevrilir', () => {

@@ -269,8 +269,10 @@ export class SupplierPricesService {
 
       const unitText = cellText(cells.unit);
       const written = unitText ? unitByKey.get(nameKey(unitText)) : undefined;
-      const multiplier = rule && Number(rule.multiplier) !== 1 && written?.id !== rule.unitId ? rule.multiplier : null;
       // Çarpanlı eşleşmede satırın birimi tedarikçinin ambalajıdır (koli); fiyat eşleşmenin birimine bölünür.
+      // Yazılan birim ürünün birimine çevrilebiliyorsa (gramla tutulan üründe kg) ambalaj değildir, fiyat olduğu gibi alınır.
+      const plain = !!written && written.family === units.get(product.unitId)?.family;
+      const multiplier = rule && Number(rule.multiplier) !== 1 && !plain ? rule.multiplier : null;
       if (unitText && !written && !multiplier) return fail(say('"{birim}" adında ya da kısaltmasında bir stok birimi yok.', { birim: unitText }), product);
       const unitId = multiplier ? rule!.unitId : (written?.id ?? rule?.unitId ?? product.displayUnitId ?? product.unitId);
       if (units.get(unitId)?.family !== units.get(product.unitId)?.family) return fail(say('"{birim}" bu ürünün birimine çevrilemez.', { birim: unitText || (units.get(unitId)?.abbreviation ?? '') }), product);

@@ -17,6 +17,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { ExpensesService } from '../finance/expenses.service';
 import { type FinBranch, latestToday, visibleBranches } from '../finance/finance-common';
 import { InvoicesService } from '../finance/invoices.service';
+import { currentLanguage } from '../i18n/language';
 import { LEDGER_READERS } from '../finance/ledger-common';
 import { PartiesService } from '../finance/parties.service';
 import { getModule, moduleOfPermission } from '../modules/modules';
@@ -795,7 +796,7 @@ export class AiToolsService {
       return {
         text:
           rows.length === 1
-            ? `${one.documentNo ?? 'Numarasız'} numaralı ${one.kindLabel.toLocaleLowerCase('tr-TR')}: ${one.partyName ?? '-'}, ${dmy(one.documentDate)}, ${tl(one.businessId, one.grandTotal)}${openText(one)} (${one.statusLabel.toLocaleLowerCase('tr-TR')}, ${one.branchName}).`
+            ? `${one.documentNo ?? 'Numarasız'} numaralı ${one.kindLabel.toLocaleLowerCase(currentLanguage())}: ${one.partyName ?? '-'}, ${dmy(one.documentDate)}, ${tl(one.businessId, one.grandTotal)}${openText(one)} (${one.statusLabel.toLocaleLowerCase(currentLanguage())}, ${one.branchName}).`
             : `"${q}" ile eşleşen ${rows.length} belge bulundu.`,
         table: rows.length > 1 ? { columns: ['Belge', 'Tür', 'Cari', 'Tarih', 'Tutar', 'Durum'], rows: rows.map((i) => [i.documentNo ?? '-', i.kindLabel, i.partyName ?? '-', dmy(i.documentDate), tl(i.businessId, i.grandTotal), i.statusLabel]) } : undefined,
         rowCount: found.length,

@@ -59,7 +59,7 @@ Yetki: görmek `STOCK_VIEW` ya da `STOCK_MANAGE` (işletmenin bir şubesi yeter)
 
 Yanıt öteki dosyadan alma işlemleriyle aynıdır: `{ dryRun, summary: { total, create, update, skip, error }, rows: [{ row, code, name, action, messages }] }`. `dryRun: true` hiçbir şey yazmaz.
 
-- Ürün sırasıyla stok kodu, barkod, bu tedarikçinin faturalarından öğrenilen eşleşme ve tam adla bulunur. Öğrenilen eşleşmede çarpan varsa (koli 12 adet) fiyat stok birimine bölünür ve `messages` içinde yazılır.
+- Ürün sırasıyla stok kodu, barkod, bu tedarikçinin faturalarından öğrenilen eşleşme ve tam adla bulunur. Öğrenilen eşleşmede çarpan varsa (koli 12 adet) fiyat stok birimine bölünür ve `messages` içinde yazılır. Çarpan yalnız `unit` boşken, tanınmazken ya da ürünün birimine çevrilemezken uygulanır; ürünün birim ailesinden bir birim yazılmışsa (gramla tutulan üründe `kg`) fiyat o birimin fiyatıdır.
 - Aynı gün başlayan kayıt varsa fiyatı güncellenir (`UPDATE`); fiyat aynıysa ya da fiyat hücresi boşsa satır atlanır (`SKIP`).
 - Hatalı satır (`ERROR`) ötekilerin yazılmasını durdurmaz. Aynı ürünün ikinci satırı hatadır.
 - `"1.250"` bin iki yüz elli liradır; `"0,0225"` gibi kuruşun altındaki fiyat korunur.
