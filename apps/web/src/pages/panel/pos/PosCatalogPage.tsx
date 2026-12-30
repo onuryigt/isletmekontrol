@@ -2078,6 +2078,15 @@ export function ItemDialog({
             ) : (
               <OptionGroupLinks businessId={businessId} value={groupIds} onChange={setGroupIds} conditions={conditions} onConditions={setConditions} hidden={hidden} onHidden={setHidden} limits={limits} onLimits={setLimits} itemName={name.trim() || undefined} />
             )}
+            {!isSet && groupIds.map((g) => {
+              const off = menu.branches.filter((b) => item?.optionGroupHiddenBranches?.[g]?.includes(b.id));
+              const group = groupsQ.data?.groups.find((x) => x.id === g);
+              return off.length && group ? (
+                <Typography key={g} variant="caption" color="text.secondary" component="p">
+                  {translate('{grup}: {subeler} şubesinde sorulmaz. Katalogda ürünü seçip Düzenle ile değiştirin.', { grup: group.name, subeler: off.map((b) => b.name).join(', ') })}
+                </Typography>
+              ) : null;
+            })}
             </Box>
             {isSet && slots.length === 0 && (
               <Alert severity="warning">{translate('Bölümü olmayan menü ürünü satış ekranında görünmez. En az bir bölüm ekleyin.')}</Alert>

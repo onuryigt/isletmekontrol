@@ -531,12 +531,12 @@ export class PosOptionsService {
       const ordered = [...new Set(dto.groupIds)];
       const conditions = await this.checkConditions(tx, ordered, dto.conditions ?? []);
       // Gizlenen seçenekler: verilmezse var olan bağlardaki gizlemeler korunur (eski istemci silmesin).
-      const saved = await tx.posMenuItemOptionGroup.findMany({ where: { itemId, accountId: access.accountId }, select: { groupId: true, hiddenOptionIds: true, minSelect: true, maxSelect: true } });
+      const saved = await tx.posMenuItemOptionGroup.findMany({ where: { itemId, accountId: access.accountId }, select: { groupId: true, hiddenOptionIds: true, hiddenBranchIds: true, minSelect: true, maxSelect: true } });
       const kept = saved.filter((l) => ordered.includes(l.groupId));
       const limits = this.groupLimits(ordered, dto.limits ?? kept.filter(hasLimits));
       const hidden = await this.checkItemGroups(tx, ordered, item.name, dto.hidden ?? kept.filter((l) => l.hiddenOptionIds.length).map((l) => ({ groupId: l.groupId, optionIds: l.hiddenOptionIds })), limits);
       await tx.posMenuItemOptionGroup.deleteMany({ where: { itemId } });
-      for (const [i, groupId] of ordered.entries()) await tx.posMenuItemOptionGroup.create({ data: { accountId: access.accountId, itemId, groupId, sortOrder: i, showWhenOptionIds: conditions.get(groupId) ?? [], hiddenOptionIds: hidden.get(groupId) ?? [], ...limits.get(groupId) } });
+      for (const [i, groupId] of ordered.entries()) await tx.posMenuItemOptionGroup.create({ data: { accountId: access.accountId, itemId, groupId, sortOrder: i, showWhenOptionIds: conditions.get(groupId) ?? [], hiddenOptionIds: hidden.get(groupId) ?? [], hiddenBranchIds: kept.find((l) => l.groupId === groupId)?.hiddenBranchIds ?? [], ...limits.get(groupId) } });
       await audit(tx, access, { action: 'pos.item_option_groups_set', entityType: 'PosMenuItem', entityId: itemId, meta: { name: item.name, groups: dto.groupIds.length, conditional: conditions.size, hidden: [...hidden.values()].reduce((a, v) => a + v.length, 0), ...(limits.size ? { limits: Object.fromEntries(limits) } : {}) } });
       return { itemId, groupIds: ordered, conditions: Object.fromEntries(conditions), hidden: Object.fromEntries(hidden), limits: Object.fromEntries(limits) };
     });

@@ -836,8 +836,6 @@ const sozluk: Record<string, string> = {
   "Bu adda mahalle birden çok ilçede var. Adrese ilçeyi de yazıp yeniden deneyin.": "Квартал с таким названием есть в нескольких районах. Укажите в адресе район и повторите попытку.",
   "Bu masa artık yok. Masanızı yeniden seçin.": "Этого стола больше нет. Выберите стол ещё раз.",
   "Menü ürününün KDV oranı bileşenlerinden gelir; oranı bileşenlerde değiştirin.": "Ставка НДС комплекса берётся из его компонентов; измените её у компонентов.",
-  "Tek şubede yalnız satış durumu ve KDV oranı değişir; diğer alanlar işletme genelinde değişir.": "В одном филиале меняются только доступность и ставка НДС; остальные поля — для всего бизнеса.",
-  "Şubedeki satış durumu ve KDV oranı için şubeyi seçin.": "Выберите филиал, чтобы изменить доступность и ставку НДС.",
   "Rezervasyonunuz onaylandı: {isletme}": "Ваша бронь подтверждена: {isletme}",
   "Rezervasyonunuz değişti: {isletme}": "Ваша бронь изменена: {isletme}",
   "Rezervasyonunuz alınamadı: {isletme}": "Не удалось принять вашу бронь: {isletme}",
@@ -880,6 +878,10 @@ const sozluk: Record<string, string> = {
   "Köprü bulunamadı.": "Мост не найден.",
   "Bu köprünün sürümü tartı seçimini desteklemiyor. Kasa ajanını güncelleyin.": "Эта версия моста не поддерживает выбор весов. Обновите агент кассы.",
   "Seçilen bağlantı noktası köprü bilgisayarında bulunamadı. Listeyi yenileyin.": "Выбранный порт не найден на компьютере моста. Обновите список.",
+  "Bu alanlar işletme genelinde değişir; şube seçmeden deneyin.": "Эти поля меняются для всей компании; повторите без выбора филиала.",
+  "Bu alanlar tek şubede değişir; şubeyi seçin.": "Эти поля меняются для одного филиала; выберите филиал.",
+  "Yazıcı bulunamadı (arşivde ya da başka şubede).": "Принтер не найден (в архиве или в другом филиале).",
+  "Aynı seçim grubu hem kapatılıp hem açılamaz.": "Одну группу вариантов нельзя одновременно выключить и включить.",
 };
 
 export default sozluk;

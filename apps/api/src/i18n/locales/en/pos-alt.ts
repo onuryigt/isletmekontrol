@@ -836,8 +836,6 @@ const sozluk: Record<string, string> = {
   "Bu adda mahalle birden çok ilçede var. Adrese ilçeyi de yazıp yeniden deneyin.": "Several districts have a neighbourhood with this name. Add the district to the address and try again.",
   "Bu masa artık yok. Masanızı yeniden seçin.": "This table no longer exists. Please choose your table again.",
   "Menü ürününün KDV oranı bileşenlerinden gelir; oranı bileşenlerde değiştirin.": "A set menu's VAT rate comes from its components; change the rate on the components.",
-  "Tek şubede yalnız satış durumu ve KDV oranı değişir; diğer alanlar işletme genelinde değişir.": "For a single branch only availability and the VAT rate change; other fields change for the whole business.",
-  "Şubedeki satış durumu ve KDV oranı için şubeyi seçin.": "Choose the branch to change its availability and VAT rate.",
   "Rezervasyonunuz onaylandı: {isletme}": "Your reservation is confirmed: {isletme}",
   "Rezervasyonunuz değişti: {isletme}": "Your reservation has changed: {isletme}",
   "Rezervasyonunuz alınamadı: {isletme}": "Your reservation could not be accepted: {isletme}",
@@ -880,6 +878,10 @@ const sozluk: Record<string, string> = {
   "Köprü bulunamadı.": "Bridge not found.",
   "Bu köprünün sürümü tartı seçimini desteklemiyor. Kasa ajanını güncelleyin.": "This bridge version does not support choosing a scale. Update the till agent.",
   "Seçilen bağlantı noktası köprü bilgisayarında bulunamadı. Listeyi yenileyin.": "The selected port was not found on the bridge computer. Refresh the list.",
+  "Bu alanlar işletme genelinde değişir; şube seçmeden deneyin.": "These fields change for the whole business; try again without choosing a branch.",
+  "Bu alanlar tek şubede değişir; şubeyi seçin.": "These fields change for one branch; choose the branch.",
+  "Yazıcı bulunamadı (arşivde ya da başka şubede).": "Printer not found (archived or in another branch).",
+  "Aynı seçim grubu hem kapatılıp hem açılamaz.": "The same option group cannot be both turned off and on.",
 };
 
 export default sozluk;

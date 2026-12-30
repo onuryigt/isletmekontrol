@@ -184,7 +184,7 @@ export class PosCatalogService {
         tx.productCategory.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
       ]);
       const [groupLinks, slotLinks] = await Promise.all([
-        tx.posMenuItemOptionGroup.findMany({ where: { itemId: { in: rows.map((i) => i.id) } }, orderBy: { sortOrder: 'asc' }, select: { itemId: true, groupId: true, showWhenOptionIds: true, hiddenOptionIds: true, minSelect: true, maxSelect: true } }),
+        tx.posMenuItemOptionGroup.findMany({ where: { itemId: { in: rows.map((i) => i.id) } }, orderBy: { sortOrder: 'asc' }, select: { itemId: true, groupId: true, showWhenOptionIds: true, hiddenOptionIds: true, hiddenBranchIds: true, minSelect: true, maxSelect: true } }),
         tx.posSetMenuItemSlot.findMany({ where: { setItemId: { in: rows.filter((i) => i.kind === 'SET').map((i) => i.id) } }, orderBy: { sortOrder: 'asc' }, select: { setItemId: true, slotId: true, alternativeGroup: true } }),
       ]);
       const suggestions = await loadSuggestions(tx, businessId);
@@ -205,7 +205,7 @@ export class PosCatalogService {
       }
       const costs = await this.recipeCosts(tx, businessId, items.map((i) => i.productKey), seesRecipeCost(access, branches));
       const visible = new Set(branches.map((b) => b.id));
-      const { printers, taxGroups, bySource, portions, stations } = await catalogSettings(tx, { accountId: access.accountId, businessId }, access.coversBusiness(PERM, businessId));
+      const { printers, taxGroups, bySource, portions, stations } = await catalogSettings(tx, { accountId: access.accountId, businessId }, access.coversBusiness(PERM, businessId), editable.map((b) => b.id));
       const setCost = seesRecipeCost(access, branches) ? await this.setCosts(tx, businessId, items, costs) : new Map<string, { min: number; max: number; incomplete: boolean }>();
       return {
         business: { id: business.id, name: business.name, currency: business.currency },
@@ -220,6 +220,8 @@ export class PosCatalogService {
         bulkMax: BULK_MAX,
         /** Şubeye özel KDV oranı yazılabilir. */
         branchTax: true,
+        /** Yazıcı ve sorulan seçim grupları tek şubede topluca değişir (`branchPrinterIds`, `hideGroupIds`, `showGroupIds`). */
+        branchRouting: true,
         branchTaxReset: true,
         /** Varsa şubenin kendi ürün sırası uçları açıktır (docs/sozlesme/sube-urun-sirasi.md). */
         branchItemOrder: true,
@@ -291,6 +293,7 @@ export class PosCatalogService {
             splitOptionsPerUnit: i.splitOptionsPerUnit,
             printAsSingleLine: i.printAsSingleLine,
             // Ürün bağında gizlenen seçenekler (d1c).
+            optionGroupHiddenBranches: Object.fromEntries(i.optionGroups.filter((g) => g.hiddenBranchIds.length).map((g) => [g.groupId, g.hiddenBranchIds])),
             optionGroupHidden: Object.fromEntries(i.optionGroups.filter((g) => g.hiddenOptionIds.length).map((g) => [g.groupId, g.hiddenOptionIds])),
             // Ürüne özgü en az / en çok seçim (yalnız değiştirilen gruplar; null alan grubun sınırıdır).
             optionGroupLimits: limitsOf(i.optionGroups),

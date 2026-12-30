@@ -836,8 +836,6 @@ const sozluk: Record<string, string> = {
   "Bu adda mahalle birden çok ilçede var. Adrese ilçeyi de yazıp yeniden deneyin.": "Ein Viertel mit diesem Namen gibt es in mehreren Bezirken. Ergänzen Sie den Bezirk in der Adresse und versuchen Sie es erneut.",
   "Bu masa artık yok. Masanızı yeniden seçin.": "Diesen Tisch gibt es nicht mehr. Bitte wählen Sie Ihren Tisch erneut.",
   "Menü ürününün KDV oranı bileşenlerinden gelir; oranı bileşenlerde değiştirin.": "Der MwSt.-Satz eines Menüs ergibt sich aus seinen Bestandteilen; ändern Sie ihn dort.",
-  "Tek şubede yalnız satış durumu ve KDV oranı değişir; diğer alanlar işletme genelinde değişir.": "In einer einzelnen Filiale ändern sich nur Verkaufsstatus und MwSt.-Satz; andere Felder gelten für den ganzen Betrieb.",
-  "Şubedeki satış durumu ve KDV oranı için şubeyi seçin.": "Wählen Sie die Filiale, um Verkaufsstatus und MwSt.-Satz zu ändern.",
   "Rezervasyonunuz onaylandı: {isletme}": "Ihre Reservierung ist bestätigt: {isletme}",
   "Rezervasyonunuz değişti: {isletme}": "Ihre Reservierung wurde geändert: {isletme}",
   "Rezervasyonunuz alınamadı: {isletme}": "Ihre Reservierung konnte nicht angenommen werden: {isletme}",
@@ -880,6 +878,10 @@ const sozluk: Record<string, string> = {
   "Köprü bulunamadı.": "Druckbrücke nicht gefunden.",
   "Bu köprünün sürümü tartı seçimini desteklemiyor. Kasa ajanını güncelleyin.": "Diese Version der Druckbrücke unterstützt die Waagenauswahl nicht. Aktualisieren Sie den Kassenagenten.",
   "Seçilen bağlantı noktası köprü bilgisayarında bulunamadı. Listeyi yenileyin.": "Der gewählte Anschluss wurde auf dem Brückencomputer nicht gefunden. Aktualisieren Sie die Liste.",
+  "Bu alanlar işletme genelinde değişir; şube seçmeden deneyin.": "Diese Felder gelten für den ganzen Betrieb; versuchen Sie es ohne Filialauswahl.",
+  "Bu alanlar tek şubede değişir; şubeyi seçin.": "Diese Felder gelten für eine Filiale; wählen Sie die Filiale.",
+  "Yazıcı bulunamadı (arşivde ya da başka şubede).": "Drucker nicht gefunden (archiviert oder in einer anderen Filiale).",
+  "Aynı seçim grubu hem kapatılıp hem açılamaz.": "Dieselbe Auswahlgruppe kann nicht gleichzeitig aus- und eingeschaltet werden.",
 };
 
 export default sozluk;

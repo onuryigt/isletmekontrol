@@ -314,6 +314,8 @@ export interface MenuItem {
   printAsSingleLine?: boolean;
   /** Ürün bağında gizlenen seçenekler: grup → seçenekler (bu üründe sorulmaz). */
   optionGroupHidden?: Record<string, string[]>;
+  /** Grubun bu üründe sorulmadığı şubeler: grup → şubeler. */
+  optionGroupHiddenBranches?: Record<string, string[]>;
   /** Hazırlama süresi (dakika), misafire gösterilir. Eski yanıtta yok. */
   prepMinutes?: number | null;
   /** Misafire yanında önerilen ürünler, sırasıyla. */
@@ -534,6 +536,8 @@ export interface MenuAdmin {
   bulkMax?: number;
   /** Varsa şubeye özel KDV oranı yazılabilir. */
   branchTax?: boolean;
+  /** Varsa yazıcı ve sorulan seçim grupları tek şubede topluca değişir. */
+  branchRouting?: boolean;
   /** Merkeze döndürmede KDV oranı da seçilebilir. */
   branchTaxReset?: boolean;
   printers?: { id: string; name: string; branchId: string; kind: string }[];

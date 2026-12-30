@@ -40,6 +40,10 @@ Sunucu hazır, ekran yapılmadı. Bugünkü ekranlar ve eski kasalar aynen çal�
 | `stationIds` | işletme | ürünün kendi istasyonları, tam liste; `[]` kategorinin yönlendirmesine döner. Doğrudan yazıcı yönlendirmesi kalır |
 | `addGroupIds`, `removeGroupIds` | işletme | seçim grubu ekle (sona) ve çıkar |
 | `available` | yalnız `branchId` ile | bu şubede satışta; şubenin fiyatı korunur |
+| `branchPrinterIds` | yalnız `branchId` ile | ürünün bu şubedeki doğrudan yazıcıları, tam liste; `[]` istasyonunun ya da kategorisinin yazıcısına döner. Öteki şubelerin yazıcıları ve istasyonlar kalır |
+| `hideGroupIds`, `showGroupIds` | yalnız `branchId` ile | ürüne bağlı seçim grubu bu şubede sorulmaz / yeniden sorulur. Bağlı olmayan ürün değişmez |
+
+Son iki satır `GET /pos/menu` yanıtında `branchRouting` varsa gönderilir (göç 20270301286500). Sorulmayan gruplar ürünün `optionGroupHiddenBranches` alanında gelir (`grup → şubeler`). Kasa, QR menü, kiosk ve sipariş kabulü aynı menüyü okur; kesintideki kasa son indirdiği menüyle satar. Zorunlu boy grubu sorulmazsa ürün o şubede kendi fiyatıyla satılır. Şube kopyalanınca seçim yeni şubeye de geçer.
 
 İşletme alanları işletme yetkisi ister (`GET /pos/menu` → `canEditCatalog`). `available` için o şubenin yetkisi yeter.
 
@@ -57,7 +61,8 @@ Yanıt (ön izleme ve kayıt aynı):
 | Kod (400) | Ne zaman |
 |---|---|
 | `POS_BULK_EMPTY` | `set` boş |
-| `POS_BULK_SCOPE` | `available` şubesiz ya da işletme alanı `branchId` ile |
+| `POS_BULK_SCOPE` | şube alanı şubesiz ya da işletme alanı `branchId` ile |
+| `POS_PRINTER_NOT_FOUND` | yazıcı arşivde, etiket yazıcısı ya da başka şubede |
 | `POS_STATION_NOT_FOUND` | istasyon arşivde ya da başka işletmede |
 | `POS_OPTIONS_INVALID` | grup bulunamadı/arşivde, menü ürününe grup, aynı grup iki listede |
 | `POS_GROUP_CONDITION` | çıkarılan grubun seçeneğine başka grubun koşulu bağlı; `message` ürünü söyler |

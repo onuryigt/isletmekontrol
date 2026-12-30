@@ -1,7 +1,7 @@
 /**
  * Seçili ürünlerin alanlarını tek işlemde değiştirir. Kapsam kilitlidir:
  * şube verilmezse işletmenin ortak alanları, şube verilirse yalnız o şubenin
- * satış durumu ve KDV oranı değişir. Ön izleme ile kayıt aynı planı kurar; sayılar bu
+ * satış durumu, KDV oranı, yazıcıları ve sorulan seçim grupları değişir. Ön izleme ile kayıt aynı planı kurar; sayılar bu
  * yüzden aynıdır. Bir ürün bile kurala uymazsa hiçbiri değişmez.
  */
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
@@ -28,7 +28,7 @@ const bad = (code: string, message: string) => new BadRequestException({ statusC
 
 type Field = keyof BulkEditFieldsDto;
 /** Ürünün doğrudan sütunları. */
-const BRANCH_FIELDS: Field[] = ['available', 'branchTaxRateBp'];
+const BRANCH_FIELDS: Field[] = ['available', 'branchTaxRateBp', 'branchPrinterIds', 'hideGroupIds', 'showGroupIds'];
 const COLUMNS = ['active', 'favorite', 'courseNo', 'description'] as const;
 type Column = (typeof COLUMNS)[number];
 type Change = Record<string, { before: unknown; after: unknown }>;
@@ -60,7 +60,7 @@ export class PosCatalogBulkEditService {
     const fields = (Object.keys(set) as Field[]).filter((f) => set[f] !== undefined);
     if (!fields.length) throw bad('POS_BULK_EMPTY', tmsg('Değiştirilecek alanı seçin.'));
     if (fields.some((f) => BRANCH_FIELDS.includes(f) !== branch)) {
-      throw bad('POS_BULK_SCOPE', branch ? tmsg('Tek şubede yalnız satış durumu ve KDV oranı değişir; diğer alanlar işletme genelinde değişir.') : tmsg('Şubedeki satış durumu ve KDV oranı için şubeyi seçin.'));
+      throw bad('POS_BULK_SCOPE', branch ? tmsg('Bu alanlar işletme genelinde değişir; şube seçmeden deneyin.') : tmsg('Bu alanlar tek şubede değişir; şubeyi seçin.'));
     }
     return fields;
   }
@@ -75,6 +75,7 @@ export class PosCatalogBulkEditService {
     if (rate != null) await assertBranchTax(tx, dto.businessId, rate);
     const scope = { accountId: access.accountId, businessId: dto.businessId };
     const ids = await selectedIds(tx, access.accountId, dto);
+    if (!preview) await lockItems(tx, access.accountId, ids);
     const items = [...(await pricedItems(tx, scope, ids)).values()];
     const plan = items.map((item) => {
       const own = item.prices.find((p) => p.branchId === branchId);
@@ -85,12 +86,69 @@ export class PosCatalogBulkEditService {
       } };
     });
     const list = plan.filter((p) => Object.keys(p.dto).length);
-    const n = (f: Field) => list.filter((p) => (f === 'available' ? 'available' : 'taxRateBp') in p.dto).length;
-    const result = { scope: 'BRANCH' as const, branchId, selected: items.length, changed: list.length, unchanged: items.length - list.length, fields: Object.fromEntries(fields.map((f) => [f, n(f)])) };
+    const changes = new Map<string, Change>(items.map((i) => [i.id, {}]));
+    const printers = dto.set.branchPrinterIds ? await this.branchPrinters(tx, dto.businessId, branchId, [...changes.keys()], [...new Set(dto.set.branchPrinterIds)], changes) : null;
+    const groups = dto.set.hideGroupIds?.length || dto.set.showGroupIds?.length ? await this.branchGroups(tx, dto.businessId, branchId, [...changes.keys()], [...new Set(dto.set.hideGroupIds)], [...new Set(dto.set.showGroupIds)], changes) : null;
+    const priced = new Map(list.map((p) => [p.item.id, p.dto]));
+    const linked = items.filter((i) => Object.keys(changes.get(i.id)!).length);
+    const changed = new Set([...priced.keys(), ...linked.map((i) => i.id)]).size;
+    const key = (f: Field) => (f === 'branchTaxRateBp' ? 'taxRateBp' : f);
+    const n = (f: Field) => items.filter((i) => key(f) in (priced.get(i.id) ?? {}) || f in changes.get(i.id)!).length;
+    const result = { scope: 'BRANCH' as const, branchId, selected: items.length, changed, unchanged: items.length - changed, fields: Object.fromEntries(fields.map((f) => [f, n(f)])) };
     if (preview) return { result, branches: [] };
-    assertExpected(dto.expected, list.length);
+    assertExpected(dto.expected, changed);
     if (list.length) await applyBranchPrices(tx, access, dto.businessId, list, await actorName(tx, access));
-    return { result, branches: list.length ? [branch.id] : [] };
+    await printers?.write(access.accountId);
+    await groups?.write(access.accountId);
+    await auditMany(tx, access, linked.map((i): AuditEntry => ({ action: 'pos.item_updated', entityType: 'PosMenuItem', entityId: i.id, meta: { name: i.name, branchId, branchName: branch.name, bulk: 'edit', changes: changes.get(i.id) } })));
+    return { result, branches: changed ? [branch.id] : [] };
+  }
+
+  /** Ürünün bu şubedeki doğrudan yazıcıları. Öteki şubelerin satırlarına ve istasyonlara dokunulmaz. */
+  private async branchPrinters(tx: Tx, businessId: string, branchId: string, ids: string[], printerIds: string[], changes: Map<string, Change>) {
+    const known = await tx.posPrinter.count({ where: { id: { in: printerIds }, businessId, branchId, archivedAt: null, deviceType: { not: 'LABEL' } } });
+    if (known !== printerIds.length) throw bad('POS_PRINTER_NOT_FOUND', tmsg('Yazıcı bulunamadı (arşivde ya da başka şubede).'));
+    const mine = { businessId, stationId: null, printer: { branchId, archivedAt: null } };
+    const rows = await tx.posStationRoute.findMany({ where: { ...mine, menuItemId: { in: ids } }, select: { menuItemId: true, printerId: true } });
+    const of = byItem(rows.map((r) => ({ itemId: r.menuItemId!, printerId: r.printerId! })));
+    const target = ids.filter((id) => {
+      const before = [...new Set(of(id).map((r) => r.printerId))];
+      if (sameSet(before, printerIds)) return false;
+      changes.get(id)!.branchPrinterIds = { before, after: printerIds };
+      return true;
+    });
+    return {
+      write: async (accountId: string) => {
+        if (!target.length) return;
+        await tx.posStationRoute.deleteMany({ where: { ...mine, menuItemId: { in: target } } });
+        await insertRows(target.flatMap((menuItemId) => printerIds.map((printerId) => ({ accountId, businessId, menuItemId, printerId }))), (data) => tx.posStationRoute.createMany({ data }));
+      },
+    };
+  }
+
+  /** Ürüne bağlı seçim grubunun bu şubede sorulup sorulmaması; bağın kendisi ve öteki şubeler değişmez. */
+  private async branchGroups(tx: Tx, businessId: string, branchId: string, ids: string[], hide: string[], show: string[], changes: Map<string, Change>) {
+    if (hide.some((g) => show.includes(g))) throw bad('POS_OPTIONS_INVALID', tmsg('Aynı seçim grubu hem kapatılıp hem açılamaz.'));
+    const groupIds = [...hide, ...show];
+    if ((await tx.posOptionGroup.count({ where: { id: { in: groupIds }, businessId } })) !== groupIds.length) throw bad('POS_OPTIONS_INVALID', tmsg('Seçim grubu bulunamadı.'));
+    const links = await tx.posMenuItemOptionGroup.findMany({ where: { itemId: { in: ids }, groupId: { in: groupIds } }, select: { itemId: true, groupId: true, hiddenBranchIds: true } });
+    const moved = links.filter((l) => l.hiddenBranchIds.includes(branchId) !== hide.includes(l.groupId));
+    for (const l of moved) {
+      const field = hide.includes(l.groupId) ? 'hideGroupIds' : 'showGroupIds';
+      const c = (changes.get(l.itemId)![field] ??= { before: [], after: [] });
+      (c.after as string[]).push(l.groupId);
+    }
+    return {
+      write: async (accountId: string) => {
+        const save = (list: string[], sql: Prisma.Sql, has: boolean) => {
+          const items = [...new Set(moved.filter((l) => list.includes(l.groupId)).map((l) => l.itemId))];
+          return items.length ? tx.$executeRaw(Prisma.sql`UPDATE pos_menu_item_option_groups g SET hidden_branch_ids = ${sql} FROM ${idList(items)}
+            WHERE g.item_id = w.id AND g.account_id = ${accountId}::uuid AND g.group_id = ANY(${list}::uuid[]) AND (${branchId}::uuid = ANY(g.hidden_branch_ids)) = ${has}`) : 0;
+        };
+        await save(hide, Prisma.sql`array_append(g.hidden_branch_ids, ${branchId}::uuid)`, false);
+        await save(show, Prisma.sql`array_remove(g.hidden_branch_ids, ${branchId}::uuid)`, true);
+      },
+    };
   }
 
   // ---- İşletme geneli ----

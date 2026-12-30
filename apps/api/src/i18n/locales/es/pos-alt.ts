@@ -836,8 +836,6 @@ const sozluk: Record<string, string> = {
   "Bu adda mahalle birden çok ilçede var. Adrese ilçeyi de yazıp yeniden deneyin.": "Varios distritos tienen un barrio con este nombre. Añada el distrito a la dirección e inténtelo de nuevo.",
   "Bu masa artık yok. Masanızı yeniden seçin.": "Esta mesa ya no existe. Elija su mesa de nuevo.",
   "Menü ürününün KDV oranı bileşenlerinden gelir; oranı bileşenlerde değiştirin.": "El IVA de un menú procede de sus componentes; cámbielo en los componentes.",
-  "Tek şubede yalnız satış durumu ve KDV oranı değişir; diğer alanlar işletme genelinde değişir.": "En una sola sucursal solo cambian la disponibilidad y el IVA; los demás campos cambian en todo el negocio.",
-  "Şubedeki satış durumu ve KDV oranı için şubeyi seçin.": "Elija la sucursal para cambiar su disponibilidad y su IVA.",
   "Rezervasyonunuz onaylandı: {isletme}": "Su reserva está confirmada: {isletme}",
   "Rezervasyonunuz değişti: {isletme}": "Su reserva ha cambiado: {isletme}",
   "Rezervasyonunuz alınamadı: {isletme}": "No se pudo aceptar su reserva: {isletme}",
@@ -880,6 +878,10 @@ const sozluk: Record<string, string> = {
   "Köprü bulunamadı.": "No se encontró el puente.",
   "Bu köprünün sürümü tartı seçimini desteklemiyor. Kasa ajanını güncelleyin.": "Esta versión del puente no permite elegir la báscula. Actualice el agente de caja.",
   "Seçilen bağlantı noktası köprü bilgisayarında bulunamadı. Listeyi yenileyin.": "No se encontró el puerto elegido en el equipo del puente. Actualice la lista.",
+  "Bu alanlar işletme genelinde değişir; şube seçmeden deneyin.": "Estos campos cambian para todo el negocio; inténtelo sin elegir sucursal.",
+  "Bu alanlar tek şubede değişir; şubeyi seçin.": "Estos campos cambian en una sola sucursal; elíjala.",
+  "Yazıcı bulunamadı (arşivde ya da başka şubede).": "Impresora no encontrada (archivada o en otra sucursal).",
+  "Aynı seçim grubu hem kapatılıp hem açılamaz.": "El mismo grupo de opciones no puede desactivarse y activarse a la vez.",
 };
 
 export default sozluk;

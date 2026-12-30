@@ -836,8 +836,6 @@ const sozluk: Record<string, string> = {
   "Bu adda mahalle birden çok ilçede var. Adrese ilçeyi de yazıp yeniden deneyin.": "Plusieurs districts ont un quartier de ce nom. Ajoutez le district à l'adresse et réessayez.",
   "Bu masa artık yok. Masanızı yeniden seçin.": "Cette table n'existe plus. Choisissez de nouveau votre table.",
   "Menü ürününün KDV oranı bileşenlerinden gelir; oranı bileşenlerde değiştirin.": "Le taux de TVA d'un menu vient de ses composants ; modifiez-le sur les composants.",
-  "Tek şubede yalnız satış durumu ve KDV oranı değişir; diğer alanlar işletme genelinde değişir.": "Pour une seule succursale, seuls la disponibilité et le taux de TVA changent ; les autres champs valent pour toute l'entreprise.",
-  "Şubedeki satış durumu ve KDV oranı için şubeyi seçin.": "Choisissez la succursale pour changer sa disponibilité et son taux de TVA.",
   "Rezervasyonunuz onaylandı: {isletme}": "Votre réservation est confirmée : {isletme}",
   "Rezervasyonunuz değişti: {isletme}": "Votre réservation a été modifiée : {isletme}",
   "Rezervasyonunuz alınamadı: {isletme}": "Votre réservation n'a pas pu être acceptée : {isletme}",
@@ -880,6 +878,10 @@ const sozluk: Record<string, string> = {
   "Köprü bulunamadı.": "Passerelle introuvable.",
   "Bu köprünün sürümü tartı seçimini desteklemiyor. Kasa ajanını güncelleyin.": "Cette version de la passerelle ne permet pas de choisir la balance. Mettez à jour l’agent de caisse.",
   "Seçilen bağlantı noktası köprü bilgisayarında bulunamadı. Listeyi yenileyin.": "Le port choisi est introuvable sur l’ordinateur de la passerelle. Actualisez la liste.",
+  "Bu alanlar işletme genelinde değişir; şube seçmeden deneyin.": "Ces champs changent pour toute l'entreprise ; réessayez sans choisir de succursale.",
+  "Bu alanlar tek şubede değişir; şubeyi seçin.": "Ces champs changent pour une seule succursale ; choisissez-la.",
+  "Yazıcı bulunamadı (arşivde ya da başka şubede).": "Imprimante introuvable (archivée ou dans une autre succursale).",
+  "Aynı seçim grubu hem kapatılıp hem açılamaz.": "Le même groupe d'options ne peut pas être à la fois désactivé et activé.",
 };
 
 export default sozluk;

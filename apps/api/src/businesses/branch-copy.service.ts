@@ -304,6 +304,10 @@ export class BranchCopyService {
       INSERT INTO pos_option_prices (id, account_id, option_id, branch_id, price_delta, updated_by_name, created_at, updated_at)
       SELECT gen_random_uuid(), p.account_id, p.option_id, ${branch.id}::uuid, p.price_delta, ${by}, ${now}::timestamp, ${now}::timestamp
       FROM pos_option_prices p WHERE p.account_id = ${source.accountId}::uuid AND p.branch_id = ${source.id}::uuid`;
+    // Kaynak şubede sorulmayan seçim grubu yenisinde de sorulmaz.
+    await tx.$executeRaw`
+      UPDATE pos_menu_item_option_groups SET hidden_branch_ids = array_append(hidden_branch_ids, ${branch.id}::uuid)
+      WHERE account_id = ${source.accountId}::uuid AND ${source.id}::uuid = ANY(hidden_branch_ids) AND NOT ${branch.id}::uuid = ANY(hidden_branch_ids)`;
     const itemOrders = await tx.$executeRaw`
       INSERT INTO pos_branch_item_orders (id, account_id, branch_id, category_id, item_ids, updated_at)
       SELECT gen_random_uuid(), o.account_id, ${branch.id}::uuid, o.category_id, o.item_ids, ${now}::timestamp

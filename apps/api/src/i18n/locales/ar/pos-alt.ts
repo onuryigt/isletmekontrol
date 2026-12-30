@@ -836,8 +836,6 @@ const sozluk: Record<string, string> = {
   "Bu adda mahalle birden çok ilçede var. Adrese ilçeyi de yazıp yeniden deneyin.": "يوجد حي بهذا الاسم في عدة مناطق. أضف المنطقة إلى العنوان وحاول مرة أخرى.",
   "Bu masa artık yok. Masanızı yeniden seçin.": "لم تعد هذه الطاولة موجودة. اختر طاولتك من جديد.",
   "Menü ürününün KDV oranı bileşenlerinden gelir; oranı bileşenlerde değiştirin.": "نسبة ضريبة القائمة تأتي من مكوناتها؛ غيّرها في المكونات.",
-  "Tek şubede yalnız satış durumu ve KDV oranı değişir; diğer alanlar işletme genelinde değişir.": "في فرع واحد تتغير حالة البيع ونسبة الضريبة فقط؛ الحقول الأخرى تتغير على مستوى المنشأة.",
-  "Şubedeki satış durumu ve KDV oranı için şubeyi seçin.": "اختر الفرع لتغيير حالة البيع ونسبة الضريبة فيه.",
   "Rezervasyonunuz onaylandı: {isletme}": "تم تأكيد حجزك: {isletme}",
   "Rezervasyonunuz değişti: {isletme}": "تم تعديل حجزك: {isletme}",
   "Rezervasyonunuz alınamadı: {isletme}": "تعذّر قبول حجزك: {isletme}",
@@ -880,6 +878,10 @@ const sozluk: Record<string, string> = {
   "Köprü bulunamadı.": "لم يُعثر على الجسر.",
   "Bu köprünün sürümü tartı seçimini desteklemiyor. Kasa ajanını güncelleyin.": "إصدار هذا الجسر لا يدعم اختيار الميزان. حدّث وكيل الصندوق.",
   "Seçilen bağlantı noktası köprü bilgisayarında bulunamadı. Listeyi yenileyin.": "لم يُعثر على المنفذ المحدد في حاسوب الجسر. حدّث القائمة.",
+  "Bu alanlar işletme genelinde değişir; şube seçmeden deneyin.": "تتغيّر هذه الحقول على مستوى المنشأة كلها؛ حاول دون اختيار فرع.",
+  "Bu alanlar tek şubede değişir; şubeyi seçin.": "تتغيّر هذه الحقول في فرع واحد؛ اختر الفرع.",
+  "Yazıcı bulunamadı (arşivde ya da başka şubede).": "لم يتم العثور على الطابعة (مؤرشفة أو في فرع آخر).",
+  "Aynı seçim grubu hem kapatılıp hem açılamaz.": "لا يمكن إيقاف مجموعة الخيارات نفسها وتشغيلها في الوقت نفسه.",
 };
 
 export default sozluk;
