@@ -462,7 +462,7 @@ export const useConnections = (f: { all?: boolean; archived?: boolean }, enabled
 // ---------------------------------------------------------------------------
 
 export type WriteStatus = 'PENDING' | 'APPLIED' | 'REJECTED' | 'UNDONE' | 'FAILED';
-export type WriteKind = 'INVOICE_DRAFT' | 'COLLECTION_DRAFT' | 'PARTY_CREATE' | 'PARTY_UPDATE' | 'SHIFT_DRAFT' | 'LINE_MATCH' | 'STOCK_ITEM';
+export type WriteKind = 'INVOICE_DRAFT' | 'COLLECTION_DRAFT' | 'PARTY_CREATE' | 'PARTY_UPDATE' | 'SHIFT_DRAFT' | 'LINE_MATCH' | 'STOCK_ITEM' | 'STOCK_CATEGORY' | 'RECIPE';
 
 export interface AiWriteAction {
   id: string;

@@ -29,6 +29,7 @@ import {
   STOCK_PERMISSIONS,
   visibleBranches,
 } from './stock-common';
+import { dryRun } from './dry-run';
 import { assertGroupParent, groupDepths, loadGroups, lockGroups, MAX_GROUP_DEPTH, rollUp } from './stock-category-tree';
 import { BusinessQueryDto, CreateCategoryDto, CreateNamedDto, CreateUnitDto, CreateWarehouseDto, ReorderDto, UpdateCategoryDto, UpdateNamedDto, UpdateUnitDto, UpdateWarehouseDto, WarehouseQueryDto } from './stock.dto';
 import { tmsg } from '../i18n/msg';
@@ -303,20 +304,27 @@ export class StockSetupService {
   }
 
   createCategory(access: Access, dto: CreateCategoryDto) {
-    return this.db.run(access, async (tx) => {
-      await coveredBusiness(tx, access, dto.businessId, 'STOCK_MANAGE');
-      const name = clean(dto.name);
-      if (dto.parentId) {
-        await lockGroups(tx, dto.businessId);
-        await this.checkParent(tx, dto.businessId, null, dto.parentId);
-      }
-      const existing = await tx.stockCategory.findMany({ where: { businessId: dto.businessId }, select: { name: true, archivedAt: true, sortOrder: true } });
-      if (existing.filter((c) => !c.archivedAt).length >= MAX_CATEGORIES) throw new BadRequestException(tmsg('Bir işletmede en fazla {sayi} stok kategorisi olabilir.', { sayi: MAX_CATEGORIES }));
-      assertUnique(existing, name, 'kategori');
-      const row = await tx.stockCategory.create({ data: { accountId: access.accountId, businessId: dto.businessId, parentId: dto.parentId ?? null, name, sortOrder: Math.max(-1, ...existing.map((c) => c.sortOrder)) + 1 } });
-      await audit(tx, access, { action: 'stock.category_saved', entityType: 'STOCK_CATEGORY', entityId: row.id, meta: { name, created: true, ...(row.parentId ? { parentId: row.parentId } : {}) } });
-      return { ...categoryView(row), productCount: 0 };
-    });
+    return this.db.run(access, (tx) => this.createCategoryIn(tx, access, dto));
+  }
+
+  /** Yazmadan sınar: bu kategori bugün açılabilir mi (öneri olarak bekletilmeden önce). */
+  checkCreateCategory(access: Access, dto: CreateCategoryDto) {
+    return dryRun(this.db, access, (tx) => this.createCategoryIn(tx, access, dto));
+  }
+
+  private async createCategoryIn(tx: Tx, access: Access, dto: CreateCategoryDto) {
+    await coveredBusiness(tx, access, dto.businessId, 'STOCK_MANAGE');
+    const name = clean(dto.name);
+    if (dto.parentId) {
+      await lockGroups(tx, dto.businessId);
+      await this.checkParent(tx, dto.businessId, null, dto.parentId);
+    }
+    const existing = await tx.stockCategory.findMany({ where: { businessId: dto.businessId }, select: { name: true, archivedAt: true, sortOrder: true } });
+    if (existing.filter((c) => !c.archivedAt).length >= MAX_CATEGORIES) throw new BadRequestException(tmsg('Bir işletmede en fazla {sayi} stok kategorisi olabilir.', { sayi: MAX_CATEGORIES }));
+    assertUnique(existing, name, 'kategori');
+    const row = await tx.stockCategory.create({ data: { accountId: access.accountId, businessId: dto.businessId, parentId: dto.parentId ?? null, name, sortOrder: Math.max(-1, ...existing.map((c) => c.sortOrder)) + 1 } });
+    await audit(tx, access, { action: 'stock.category_saved', entityType: 'STOCK_CATEGORY', entityId: row.id, meta: { name, created: true, ...(row.parentId ? { parentId: row.parentId } : {}) } });
+    return { ...categoryView(row), productCount: 0 };
   }
 
   updateCategory(access: Access, id: string, dto: UpdateCategoryDto) {

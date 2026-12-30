@@ -806,6 +806,15 @@ const sozluk: Record<string, string> = {
   "Gelir merkezinin hazırlık yerleri değişti": "Cambiaron los lugares de preparación del centro de ingresos",
   "Ya veri gruplarını ya da tek tek raporları seçin.": "Elija grupos de datos o informes individuales, no ambos.",
   "Ana sayfadaki duyurunun bitişi geçersiz.": "La hora de finalización del anuncio de la página de inicio no es válida.",
+  "fire %{yuzde}": "merma {yuzde} %",
+  "Stok kategorisi artık yok.": "La categoría de stock ya no existe.",
+  "Reçete artık yok.": "La receta ya no existe.",
+  "Reçete onaydan sonra değiştirilmiş. Reçeteler ekranından yönetin.": "La receta se modificó después de la aprobación. Gestiónela desde la pantalla Recetas.",
+  "Stok kategorisi açma": "Crear categoría de stock",
+  "Reçete yazma": "Crear receta",
+  "Üst grup": "Grupo superior",
+  "Verim": "Rendimiento",
+  "Malzemeler": "Ingredientes",
 };
 
 export default sozluk;

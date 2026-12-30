@@ -13,7 +13,7 @@ describe('yazma araçları', () => {
       expect(t.inputSchema).toMatchObject({ type: 'object', additionalProperties: false });
       expect(t.description).not.toMatch(/onaylar\b|kesinleştirir|siler/);
     }
-    expect(WRITE_TOOLS.filter((t) => t.needsApproval).map((t) => t.name).sort()).toEqual(['cari_kart_guncelleme_oner', 'cari_kart_oner', 'satir_eslemesi_oner', 'stok_kalemi_oner']);
+    expect(WRITE_TOOLS.filter((t) => t.needsApproval).map((t) => t.name).sort()).toEqual(['cari_kart_guncelleme_oner', 'cari_kart_oner', 'recete_oner', 'satir_eslemesi_oner', 'stok_kalemi_oner', 'stok_kategorisi_oner']);
   });
 
   it('izin denetimi: yalnız izni olan araç görünür', () => {
@@ -75,6 +75,20 @@ describe('yazma araçları', () => {
     expect(s).toMatchObject({ kind: 'STOCK_ITEM', payload: { businessId: B, name: 'Un', type: 'SEMI', barcodes: ['869'] } });
     await expect(parseWrite(tool('stok_kalemi_oner'), { isletmeId: B, ad: 'Un', kategoriId: P, birimId: M, fiyat: 5 })).rejects.toThrow('Tanınmayan alan: fiyat');
     await expect(parseWrite(tool('stok_kalemi_oner'), { isletmeId: B, ad: 'U\0n', kategoriId: P, birimId: M })).rejects.toThrow('geçersiz karakter');
+  });
+
+  it('stok kategorisi ve reçete önerisi', async () => {
+    const c = await parseWrite(tool('stok_kategorisi_oner'), { isletmeId: B, ad: ' Baharat ' });
+    expect(c).toMatchObject({ kind: 'STOCK_CATEGORY', payload: { businessId: B, name: 'Baharat' }, summary: 'Yeni stok kategorisi önerisi: "Baharat"' });
+    const row = { urunId: P, miktar: '0,25', birimId: M };
+    const r = await parseWrite(tool('recete_oner'), { isletmeId: B, urunAnahtari: 'çay', malzemeler: [row] });
+    expect(r).toMatchObject({ kind: 'RECIPE', payload: { businessId: B, kind: 'MENU', productKey: 'çay', lines: [{ productId: P, quantity: 0.25, unitId: M }] } });
+    const s = await parseWrite(tool('recete_oner'), { isletmeId: B, yariMamulId: P, verim: 4, malzemeler: [{ ...row, fireYuzde: 5 }] });
+    expect(s.payload).toMatchObject({ kind: 'SEMI', stockProductId: P, yieldQuantity: 4, lines: [{ wastePercent: 5 }] });
+    await expect(parseWrite(tool('recete_oner'), { isletmeId: B, malzemeler: [row] })).rejects.toThrow('yalnız birini');
+    await expect(parseWrite(tool('recete_oner'), { isletmeId: B, yariMamulId: P, malzemeler: [{ ...row, fiyat: 1 }] })).rejects.toThrow('1. malzemede tanınmayan alan: fiyat');
+    expect(grantedWriteTools([])).not.toContain('recete_oner');
+    expect(lookupKinds(['recete_oner'])).toEqual(['sube', 'stok', 'birim', 'satis_urunu']);
   });
 
   it('araç seçimi: eski bağlantı klasik araçlarla kalır, kimlik araması seçime göre daralır', () => {

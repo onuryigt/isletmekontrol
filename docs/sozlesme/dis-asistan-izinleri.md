@@ -91,8 +91,10 @@ Eski alanlara eklenenler: `suggestedName` (ad kutusunun ilk değeri), `requiresC
 | `cari_kart_guncelleme_oner` | `PARTY_UPDATE` | Panelde onay bekler |
 | `satir_eslemesi_oner` | `LINE_MATCH` | Panelde onay bekler |
 | `stok_kalemi_oner` | `STOCK_ITEM` | Panelde onay bekler |
+| `stok_kategorisi_oner` | `STOCK_CATEGORY` | Panelde onay bekler; içi boşsa geri alınır |
+| `recete_oner` | `RECIPE` | Panelde onay bekler. Yalnız reçetesi olmayan satış ürünü (`urunAnahtari`) ya da yarı mamul (`yariMamulId`); var olanın üstüne yazmaz, onaydan sonra elle değişen reçete geri alınmaz |
 
-- Önceden açılmış bağlantılar ilk beş aracı korur; son ikisi onlara kendiliğinden açılmaz, kişi ayrıca seçer.
+- Önceden açılmış bağlantılar ilk beş aracı korur; sonrakiler onlara kendiliğinden açılmaz, kişi ayrıca seçer.
 - Kimlik araması (`kayit_ara`) seçilmez, en az bir araçla birlikte gelir ve yalnız o araçların gerektirdiği türleri arar.
 - Kişi kendisinin kullanamadığı aracı kendi bağlantısına veremez: `403 AI_WRITE_TOOL_DENIED`. Yönetici başkasının bağlantısını değiştirebilir; araç yine sahibinin yetkisiyle çalışır.
 - `enabled: true` ile boş `tools`: `400 AI_WRITE_TOOL_REQUIRED`.
