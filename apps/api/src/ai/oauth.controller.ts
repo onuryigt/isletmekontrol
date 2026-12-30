@@ -13,7 +13,7 @@ import type { Request, Response } from 'express';
 import { Access } from '../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
 import { RATE_LIMITER, RateLimiter } from '../common/rate-limit';
-import { ConnectionName, WriteToolNames } from './ai.dto';
+import { ConnectionName, ReadToolNames, WriteToolNames } from './ai.dto';
 import { CONNECTION_CATEGORIES } from './connection-scope';
 import { AiOAuthService, AuthorizeParams, OAuthError } from './oauth.service';
 
@@ -64,6 +64,8 @@ export class OAuthApproveDto {
   @IsOptional() @IsArray() @ArrayMaxSize(4) @IsIn(CONNECTION_CATEGORIES, { each: true }) categories?: string[];
   /** Bütün gruplar açıkça seçildi. */
   @IsOptional() @IsBoolean() allCategories?: boolean;
+  /** Grup yerine tek tek seçilen raporlar. */
+  @IsOptional() @ReadToolNames() readTools?: string[];
   @IsOptional() @IsBoolean() write?: boolean;
   /** İzin verilen yazma araçları; verilirse yazma iznini bu liste belirler. */
   @IsOptional() @WriteToolNames() writeTools?: string[];

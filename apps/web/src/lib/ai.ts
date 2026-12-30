@@ -135,7 +135,8 @@ export interface AiOverview {
   /** Eski sunucularda alan yok. */
   fileQuestions?: AiFileQuestions | null;
   /** Dış asistan izinleri tek tek seçilebiliyor; eski sunucularda alan yok. */
-  externalAssistants?: { canConnect: boolean; writeTools: AiWriteTool[] };
+  /** `readTools`: raporlar tek tek seçilebilir; yoksa yalnız grup seçilir. */
+  externalAssistants?: { canConnect: boolean; writeTools: AiWriteTool[]; readTools?: AiReadTool[] };
   /** Yönetici özeti: son 30 günde yanıt puanları (yalnız yöneticide). */
   ratings?: { up: number; down: number; byModel: { model: string; up: number; down: number }[] } | null;
 }
@@ -328,6 +329,8 @@ export interface AiWriteTool {
 export interface AiConnection {
   /** Eski sunucularda alan yok. */
   allCategories?: boolean;
+  /** Tek tek seçilen raporlar; boşsa gruptaki hepsi. */
+  readTools?: string[];
   /** İzinli araçlar; yazma kapalıyken de doludur. */
   writeTools?: string[];
   /** Yalnız yöneticiye dolu gelir. */
@@ -380,6 +383,8 @@ export interface AiConnectionList {
   totals: { active: number; revoked: number; expired: number; archived: number; pendingWrites?: number };
   recentCalls: AiConnectionCall[];
 }
+
+export interface AiReadTool { name: string; title: string; category: AiCategory }
 
 export const CATEGORY_LABEL: Record<AiCategory, string> = {
   SALES: tx('Satış ve ürünler'),

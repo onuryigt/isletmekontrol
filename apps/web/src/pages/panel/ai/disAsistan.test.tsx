@@ -89,6 +89,46 @@ describe('dış asistan izinleri', () => {
     expect(api.find('POST', '/ai/connections')[0].body).toEqual({ name: 'Kasa', days: 30, allCategories: true, writeTools: ['stok_kalemi_oner'] });
   });
 
+  it('grubun içinden raporlar tek tek seçilir; hepsi seçiliyken grup gider', async () => {
+    const readTools = [
+      { name: 'revenue_today', title: 'Bugünkü ciro ne kadar?', category: 'SALES' as const }, // i18n-ignore: test verisi
+      { name: 'top_products', title: 'En çok satan ürünler neler?', category: 'SALES' as const }, // i18n-ignore: test verisi
+      { name: 'expenses_month', title: 'Bu ay ne harcadık?', category: 'FINANCE' as const }, // i18n-ignore: test verisi
+    ];
+    const old: AiConnection = { ...conn, status: 'EXPIRED', statusLabel: 'Süresi doldu', daysLeft: 0, categories: ['SALES'], readTools: ['revenue_today'], writeTools: [] }; // i18n-ignore: test verisi
+    const { api } = open({
+      'GET /ai': { ...overview(), externalAssistants: { canConnect: true, writeTools, readTools } },
+      'GET /ai/connections': { ...list, items: [old] },
+      'POST /ai/connections': reply(201, { token: 'ikm_x', connection: conn }),
+    });
+    expect(await screen.findByText('Satış ve ürünler (1 rapor seçili)')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Asistan bağla' }));
+    let dialog = within(await screen.findByRole('dialog', { name: 'Asistan bağla' }));
+    await userEvent.type(dialog.getByLabelText(/Bağlantı adı/), 'Kasa');
+    expect(dialog.queryByRole('button', { name: /rapor/ })).toBeNull();
+    await userEvent.click(dialog.getByRole('checkbox', { name: 'Satış ve ürünler' }));
+    await userEvent.click(dialog.getByRole('checkbox', { name: 'Gelir ve gider' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Satış ve ürünler: 2 rapordan 2 seçili' }));
+    const create = dialog.getByRole('button', { name: 'Anahtar oluştur' });
+    await userEvent.click(dialog.getByRole('checkbox', { name: 'En çok satan ürünler neler?' }));
+    expect(dialog.getByRole('button', { name: 'Satış ve ürünler: 2 rapordan 1 seçili' })).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.click(create);
+    await waitFor(() => expect(api.find('POST', '/ai/connections')[0]?.body).toEqual({ name: 'Kasa', days: 30, readTools: ['revenue_today', 'expenses_month'], writeTools: [] }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Tamam, anahtarı kopyaladım' }));
+
+    // Yeniden bağlanınca eski seçim gelir; hiç rapor kalmazsa anahtar oluşmaz, hepsi seçilirse grup gider.
+    await userEvent.click(await screen.findByRole('button', { name: 'Depo için yeniden bağla' }));
+    dialog = within(await screen.findByRole('dialog', { name: 'Depo yeniden bağlansın' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Satış ve ürünler: 2 rapordan 1 seçili' }));
+    await userEvent.click(dialog.getByRole('checkbox', { name: 'Bugünkü ciro ne kadar?' }));
+    expect(dialog.getByRole('button', { name: 'Anahtar oluştur' })).toBeDisabled();
+    await userEvent.click(dialog.getByRole('checkbox', { name: 'Bugünkü ciro ne kadar?' }));
+    await userEvent.click(dialog.getByRole('checkbox', { name: 'En çok satan ürünler neler?' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Anahtar oluştur' }));
+    await waitFor(() => expect(api.find('POST', '/ai/connections')[1]?.body).toMatchObject({ categories: ['SALES'] }));
+    expect(api.find('POST', '/ai/connections')[1]!.body).not.toHaveProperty('readTools');
+  });
+
   it('süresi dolan bağlantı uyarılır ve eski izinleriyle yeniden bağlanır; yenisi varsa uyarı kalkar', async () => {
     const old: AiConnection = { ...conn, status: 'EXPIRED', statusLabel: 'Süresi doldu', daysLeft: 0 }; // i18n-ignore: test verisi
     const soon: AiConnection = { ...conn, id: 'k-2', name: 'Telefon', clientKind: 'OAUTH', daysLeft: 2 };
@@ -179,7 +219,7 @@ describe('dış asistan izinleri', () => {
       ...signedIn,
       routes: {
         ...signedInRoutes(withAi(ownerAccess())),
-        'GET /ai/oauth/request': { clientName: 'Claude', redirectHost: 'localhost:1455', connectionsEnabled: true, maxDays: 90, categories: ['SALES', 'FINANCE'], canWrite: true, denyUrl: 'http://localhost:1455/cb?error=access_denied', suggestedName: 'Claude', requiresCategoryChoice: true, writeTools },
+        'GET /ai/oauth/request': { clientName: 'Claude', redirectHost: 'localhost:1455', connectionsEnabled: true, maxDays: 90, categories: ['SALES', 'FINANCE'], canWrite: true, denyUrl: 'http://localhost:1455/cb?error=access_denied', suggestedName: 'Claude', requiresCategoryChoice: true, writeTools, readTools: [{ name: 'expenses_month', title: 'Bu ay ne harcadık?', category: 'FINANCE' }, { name: 'profit', title: 'Kâr ne kadar?', category: 'FINANCE' }] }, // i18n-ignore: test verisi
         'POST /ai/oauth/approve': reply(200, { redirectTo: 'about:blank' }),
       },
     });
@@ -189,12 +229,14 @@ describe('dış asistan izinleri', () => {
     await userEvent.clear(screen.getByLabelText(/Bağlantı adı/));
     await userEvent.type(screen.getByLabelText(/Bağlantı adı/), 'Muhasebe');
     await userEvent.click(screen.getByRole('checkbox', { name: 'Gelir ve gider' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Gelir ve gider: 2 rapordan 2 seçili' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Kâr ne kadar?' }));
     await userEvent.click(screen.getByRole('checkbox', { name: 'Fatura taslağı yaz' }));
     await userEvent.click(approve);
     await waitFor(() => expect(api.find('POST', '/ai/oauth/approve')).toHaveLength(1));
     expect(api.find('POST', '/ai/oauth/approve')[0].body).toEqual({
       clientId: 'ikc_x', redirectUri: 'http://localhost:1455/cb', codeChallenge: 'a'.repeat(43), state: 's1',
-      name: 'Muhasebe', categories: ['FINANCE'], writeTools: ['fatura_taslagi_yaz'], days: 30,
+      name: 'Muhasebe', readTools: ['expenses_month'], writeTools: ['fatura_taslagi_yaz'], days: 30,
     });
   });
 });

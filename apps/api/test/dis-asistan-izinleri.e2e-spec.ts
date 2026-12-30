@@ -126,6 +126,33 @@ describe('dış asistan bağlantısının izinleri ve kayıtları', () => {
       expect(await names(old.key)).toContain('daily_priorities');
     });
 
+    it('raporlar tek tek seçilir: yalnız seçilen görünür ve çalışır, ötekiler aynı grupta olsa da kapalıdır', async () => {
+      const offered = (await api(A).get('/ai').expect(200)).body.externalAssistants.readTools as { name: string; title: string; category: string }[];
+      expect(offered).toEqual(expect.arrayContaining([{ name: 'revenue_today', title: expect.any(String), category: 'SALES' }, expect.objectContaining({ name: 'expenses_month', category: 'FINANCE' })]));
+      // Birkaç grubu birleştiren özet tek rapor gibi verilmez.
+      expect(offered.map((t) => t.name)).not.toContain('daily_priorities');
+      const asked = (await api(A).get('/ai/oauth/request').query({ client_id: clientId, redirect_uri: redirectUri }).expect(200)).body;
+      expect(asked.readTools).toEqual(offered);
+
+      const c = await connect(A, { name: 'İki rapor', readTools: ['revenue_today', 'expenses_month', 'revenue_today'], writeTools: [] });
+      expect(c.view).toMatchObject({ categories: ['SALES', 'FINANCE'], allCategories: false, readTools: ['revenue_today', 'expenses_month'] });
+      expect((await names(c.key)).sort()).toEqual(['expenses_month', 'revenue_today']);
+      expect((await call(c.key, 'revenue_today', {})).isError).toBe(false);
+      const other = offered.find((t) => t.category === 'SALES' && t.name !== 'revenue_today')!.name;
+      for (const name of [other, 'daily_priorities']) expect(await rpc(c.key, 'tools/call', { name, arguments: {} }).expect(200)).not.toMatchObject({ body: { result: { isError: false } } });
+
+      const tok = await exchange((await approve({ readTools: ['tomorrow_shifts'], name: 'Yalnız yarın' }).expect(200)).body.redirectTo);
+      expect(tok.scope).toBe('read:staff');
+      expect(await names(tok.access_token)).toEqual(['tomorrow_shifts']);
+
+      const before = await count();
+      const bad = { AI_CATEGORY_REQUIRED: { readTools: [] }, AI_CATEGORY_CONFLICT: { readTools: ['revenue_today'], allCategories: true } };
+      for (const [code, body] of Object.entries(bad)) expect((await approve(body).expect(400)).body.code).toBe(code);
+      expect((await approve({ readTools: ['revenue_today'], categories: ['SALES'] }).expect(400)).body.code).toBe('AI_CATEGORY_CONFLICT');
+      for (const name of ['yok_boyle', 'daily_priorities', 'vardiya_taslagi_yaz']) await approve({ readTools: [name] }).expect(400);
+      expect(await count()).toBe(before);
+    });
+
     it('grubu boşalmış yeni kayıt hiçbir okuma aracı görmez; seçim alanı olmayan eski kayıt bugünkü yetkisini korur', async () => {
       const c = await connect(A, { name: 'Boşalan', categories: ['SALES'] });
       expect((await db.query('SELECT all_categories FROM ai_connections WHERE id = $1', [c.id])).rows[0].all_categories).toBe(false);

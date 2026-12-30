@@ -7060,6 +7060,8 @@ model AiConnection {
   categories   String[]  @default([])
   /// true: hepsi açıkça seçildi; false: yalnız `categories`. NULL: seçim yokken açılmış bağlantı, boş `categories` hepsi demektir.
   allCategories Boolean? @map("all_categories")
+  /// Tek tek seçilen raporlar; boşsa `categories` içindeki bütün raporlar.
+  readTools    String[]  @default([]) @map("read_tools")
   expiresAt    DateTime  @map("expires_at")
   lastUsedAt   DateTime? @map("last_used_at")
   lastTool     String?   @map("last_tool")

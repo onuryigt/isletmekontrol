@@ -804,6 +804,7 @@ const sozluk: Record<string, string> = {
   "{birim}, {merkez} satış yerinde kabul edilmiyor.": "لا تُقبل عملة {birim} في {merkez}.",
   "Hazırlık yeri seçimi geçersiz: her yer bir kez, bu şubede kullanılan başka bir yerle değiştirilebilir.": "مكان التحضير غير صالح: يمكن استبدال كل مكان مرة واحدة بمكان آخر مستخدم في هذا الفرع.",
   "Gelir merkezinin hazırlık yerleri değişti": "تغيّرت أماكن التحضير في مركز الإيراد",
+  "Ya veri gruplarını ya da tek tek raporları seçin.": "اختر إما مجموعات البيانات أو تقارير فردية.",
 };
 
 export default sozluk;

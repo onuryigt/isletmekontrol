@@ -804,6 +804,7 @@ const sozluk: Record<string, string> = {
   "{birim}, {merkez} satış yerinde kabul edilmiyor.": "{birim} is not accepted at {merkez}.",
   "Hazırlık yeri seçimi geçersiz: her yer bir kez, bu şubede kullanılan başka bir yerle değiştirilebilir.": "Invalid preparation place: each place can be replaced once, by another place used in this branch.",
   "Gelir merkezinin hazırlık yerleri değişti": "Preparation places of the revenue center changed",
+  "Ya veri gruplarını ya da tek tek raporları seçin.": "Choose either data groups or individual reports.",
 };
 
 export default sozluk;

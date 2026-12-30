@@ -25,7 +25,7 @@ import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import { ErrorAlert, Loading } from '../../../components/common';
-import { type AiCategory, type AiWriteTool, CATEGORY_LABEL } from '../../../lib/ai';
+import { type AiCategory, type AiReadTool, type AiWriteTool, CATEGORY_LABEL } from '../../../lib/ai';
 import { can } from '../../../lib/permissions';
 import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
 import { useAccess, useSession } from '../../../lib/session';
@@ -46,6 +46,7 @@ interface ConsentRequest {
   suggestedName?: string;
   requiresCategoryChoice?: boolean;
   writeTools?: AiWriteTool[];
+  readTools?: AiReadTool[];
 }
 
 export interface ConsentParams {
@@ -115,7 +116,7 @@ function ConsentForm({ params }: { params: ConsentParams }) {
       {choose ? (
         <>
           <TextField label={t('Bağlantı adı')} value={label} onChange={(e) => setName(e.target.value)} required />
-          <CategoryChoice options={r.categories} value={pick} onChange={setPick} />
+          <CategoryChoice options={r.categories} reports={r.readTools} value={pick} onChange={setPick} />
           <WriteToolChoice tools={r.writeTools ?? []} value={tools} onChange={setTools} />
         </>
       ) : (
@@ -164,10 +165,10 @@ function ConsentForm({ params }: { params: ConsentParams }) {
         </Button>
         <Button
           variant="contained"
-          disabled={!allowed || !r.connectionsEnabled || approve.isPending || (choose && (!hasCategory(pick) || !label.trim()))}
+          disabled={!allowed || !r.connectionsEnabled || approve.isPending || (choose && (!hasCategory(pick, r.readTools) || !label.trim()))}
           onClick={() =>
             approve.mutate(
-              choose ? { ...params, name: label.trim(), ...categoryBody(pick), writeTools: tools, days } : { ...params, ...(cats.length ? { categories: cats } : {}), write, days },
+              choose ? { ...params, name: label.trim(), ...categoryBody(pick, r.readTools), writeTools: tools, days } : { ...params, ...(cats.length ? { categories: cats } : {}), write, days },
               {
                 onSuccess: (out) => {
                   sessionStorage.removeItem(OAUTH_PENDING_KEY);

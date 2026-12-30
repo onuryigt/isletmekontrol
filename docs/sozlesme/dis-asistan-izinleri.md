@@ -30,12 +30,15 @@ Dış asistan bağlamak ayrı izindir: `AI_CONNECT`, "Kendi adına dış asistan
 
 ## 1. Veri grubu seçimi
 
+Raporlar tek tek de seçilebilir: `GET /ai` içinde `externalAssistants.readTools` ve onay ekranının yanıtında `readTools` (`name`, `title`, `category`) kişinin verebileceği raporları sayar; alan yoksa sunucu yalnız grubu bilir. Grubun hepsi seçiliyse ekran grubu gönderir, böylece sonradan eklenen rapor da okunur. Bağlantıda `readTools` boşsa grubun hepsi açıktır. Birkaç grubu birleştiren özetler ve kişi adı içeren raporlar bu listede yoktur.
+
 Gruplar: `SALES`, `FINANCE`, `STAFF`, `OPERATIONS`. İki yerde aynı alanlar geçer: `POST /ai/oauth/approve` (onay ekranı) ve `POST /ai/connections` (elle açılan bağlantı).
 
 | Gönderilen | Sonuç |
 |---|---|
 | `categories: ["SALES"]` | Yalnız seçilen gruplar |
 | `allCategories: true` | Bütün gruplar; `categories` gönderilmez ya da boştur |
+| `readTools: ["revenue_today"]` | Yalnız seçilen raporlar. Gruplar bunlardan çıkarılır; `categories` ve `allCategories` birlikte gönderilirse `400 AI_CATEGORY_CONFLICT` |
 | `categories: []` ya da `allCategories: false` | `400 AI_CATEGORY_REQUIRED` |
 | `allCategories: true` ve dolu `categories` | `400 AI_CATEGORY_CONFLICT` |
 | İki alan da yok, `name` (onayda) ya da `writeTools` var | `400 AI_CATEGORY_REQUIRED` |

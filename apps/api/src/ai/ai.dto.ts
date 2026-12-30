@@ -19,7 +19,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 
-import { CONNECTION_CATEGORIES } from './connection-scope';
+import { CONNECTION_CATEGORIES, GRANTABLE_READ_TOOLS } from './connection-scope';
 import { ConversationTopic, TOPICS } from './topics';
 import { GRANTABLE_WRITE_TOOLS } from './write-tools';
 
@@ -158,6 +158,9 @@ export class UsageQueryDto {
 /** Bağlantıda izin verilen yazma araçlarının adları. */
 export const WriteToolNames = () => applyDecorators(IsArray(), ArrayMaxSize(GRANTABLE_WRITE_TOOLS.length), IsIn(GRANTABLE_WRITE_TOOLS, { each: true }));
 
+/** Bağlantıya tek tek verilen raporların adları. */
+export const ReadToolNames = () => applyDecorators(IsArray(), ArrayMaxSize(GRANTABLE_READ_TOOLS.length), IsIn(GRANTABLE_READ_TOOLS, { each: true }));
+
 /** Bağlantının listede görünen adı. */
 export const ConnectionName = () => applyDecorators(Transform(trim), IsString(), Length(1, 60, { message: 'Bağlantı adı 1 ile 60 karakter arasında olmalı.' }), Storable());
 
@@ -169,6 +172,8 @@ export class CreateConnectionDto {
   @IsOptional() @IsArray() @ArrayMaxSize(4) @IsIn(CONNECTION_CATEGORIES, { each: true }) categories?: string[];
   /** Bütün gruplar açıkça seçildi. */
   @IsOptional() @IsBoolean() allCategories?: boolean;
+  /** Grup yerine tek tek seçilen raporlar; `categories` ve `allCategories` ile birlikte gönderilmez. */
+  @IsOptional() @ReadToolNames() readTools?: string[];
   /** İzin verilen yazma araçları; verilmezse bağlantı yalnız okur. */
   @IsOptional() @WriteToolNames() writeTools?: string[];
 }

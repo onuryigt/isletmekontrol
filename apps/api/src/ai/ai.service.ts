@@ -43,6 +43,7 @@ import { type Effort, thinkingLevels } from './own-key/effort';
 import { cleanAnswer, fileLimits, fileTypes } from './file-question';
 import { cap, isOwnKeyProvider, PROVIDER_INFO } from './own-key/providers';
 import { type OwnKeyRoute, OwnKeysService } from './own-key/own-keys.service';
+import { readToolViews } from './connection-scope';
 import { AI_PROVIDER, AiModel, AiProvider } from './provider';
 import { AiToolsService, type ReportRead, ToolResult } from './tools';
 import { usableWriteTools, writeToolView } from './write-tools';
@@ -418,7 +419,7 @@ export class AiService {
           ...fileLimits(),
         },
         /** Dış asistan bağlantısı: bağlama izni ve araç başına verilebilen yazma izinleri. */
-        externalAssistants: { canConnect: access.has('AI_CONNECT') && settings.connectionsEnabled, writeTools: usableWriteTools(access).map(writeToolView) },
+        externalAssistants: { canConnect: access.has('AI_CONNECT') && settings.connectionsEnabled, writeTools: usableWriteTools(access).map(writeToolView), readTools: readToolViews(this.tools.available(access)) },
         unread: await this.unread(tx, access),
         settings: canManage ? { ...settings } : null,
         ratings: canManage ? await this.ratingSummary(tx, now) : null,
