@@ -403,7 +403,8 @@ export class PosKitchenService implements OnModuleInit {
       where: { id: { in: items.map((i) => i.id) } },
       data: { status: 'VOIDED', voidedAt: now, voidReason: reason, changeNote: kind === 'WASTE' ? 'Zayi' : 'İptal', changedAt: now, version: { increment: 1 } },
     });
-    const printed = items.filter((i) => i.status !== 'HELD');
+    // Ödenip kapanmış adisyonun iptalinde fiş çıkmaz: aynı masa adıyla çıkan iptal yeni misafirin siparişini durdurabilir.
+    const printed = env.ctx.cancelling ? [] : items.filter((i) => i.status !== 'HELD');
     const byOrder = new Map<string, ItemRow[]>();
     for (const i of printed) byOrder.set(i.orderId, [...(byOrder.get(i.orderId) ?? []), i]);
     for (const [orderId, rows] of byOrder) {

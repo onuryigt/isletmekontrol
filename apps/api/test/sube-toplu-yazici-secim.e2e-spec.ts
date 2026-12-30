@@ -6,7 +6,7 @@ jest.setTimeout(180_000);
 describe('Şubeye özel yazıcı ve seçim grubu', () => {
   let k: Till;
   let other: string;
-  let size: { id: string; options: { id: string }[] };
+  let size: { id: string };
   let syrup: { id: string };
   const admin = () => k.kit.api(k.A);
   const item = () => k.items.cay;
@@ -59,6 +59,25 @@ describe('Şubeye özel yazıcı ve seçim grubu', () => {
     expect(await menuGroups()).toEqual([size.id, syrup.id]);
     expect((await adminItem()).optionGroupHiddenBranches).toEqual({ [size.id]: [other] });
     expect(await edit({ showGroupIds: [size.id] })).toMatchObject({ changed: 0 });
+  });
+
+  it('koşullu grup açık kalırken bağlı olduğu grup şubede kapatılamaz; ikisi birlikte kapanır ve açılır', async () => {
+    const groups = (conditions: object[]) => admin().put(`/pos/menu/items/${item()}/option-groups`).send({ groupIds: [size.id, syrup.id], conditions }).expect(200);
+    const sizes = (await admin().get('/pos/option-groups').query({ businessId: k.A.businessId }).expect(200)).body.groups.find((g: { id: string }) => g.id === size.id).options;
+    await groups([{ groupId: syrup.id, showWhenOptionIds: [sizes[1].id] }]);
+    for (const path of ['/preview', '']) expect((await edit({ hideGroupIds: [size.id] }, {}, 400, path)).code).toBe('POS_GROUP_CONDITION');
+    expect(await menuGroups()).toEqual([size.id, syrup.id]);
+    expect(await edit({ hideGroupIds: [size.id, syrup.id] })).toMatchObject({ changed: 1 });
+    expect(await menuGroups()).toEqual([]);
+    // Koşullu grup, bağlı olduğu grup kapalıyken tek başına açılamaz.
+    expect((await edit({ showGroupIds: [syrup.id] }, {}, 400)).code).toBe('POS_GROUP_CONDITION');
+    expect(await edit({ showGroupIds: [size.id, syrup.id] })).toMatchObject({ changed: 1 });
+    // Önce koşullu grup, sonra bağlı olduğu grup da kapatılabilir.
+    await edit({ hideGroupIds: [syrup.id] });
+    expect(await edit({ hideGroupIds: [size.id] })).toMatchObject({ changed: 1 });
+    await edit({ showGroupIds: [size.id] });
+    await edit({ showGroupIds: [syrup.id] });
+    await groups([]);
   });
 
   it('ürünün grupları yeniden kaydedilince ve ürün kopyalanınca şube seçimi kalır', async () => {

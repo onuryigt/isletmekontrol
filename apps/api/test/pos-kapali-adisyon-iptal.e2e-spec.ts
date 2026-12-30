@@ -67,6 +67,22 @@ describe('Kapanmış adisyonu tek adımda iptal', () => {
     expect(await row(fresh.id)).toMatchObject({ status: 'OPEN', version: fresh.version });
   });
 
+  it('mutfağa iptal fişi basılmaz; açık adisyonun iptalinde basılır', async () => {
+    const printer = (await admin().post('/pos/printers').send({ branchId: k.A.branchId, name: 'Mutfak', connection: 'NETWORK', host: '10.0.0.9' }).expect(201)).body.id;
+    await admin().post('/pos/menu/items/bulk-edit').send({ businessId: k.A.businessId, ids: [k.items.cay], branchId: k.A.branchId, set: { branchPrinterIds: [printer] } }).expect(200);
+    await admin().put('/pos/print-settings').send({ businessId: k.A.businessId, values: { quickSaleKitchen: true } }).expect(200);
+    const voids = async (id: string) => (await k.db.query("SELECT 1 FROM pos_print_jobs WHERE ticket_id = $1 AND kind = 'VOID'", [id])).rowCount;
+    const kitchen = async (id: string) => (await k.db.query('SELECT status FROM pos_kitchen_items WHERE ticket_id = $1', [id])).rows.map((r) => r.status);
+    const open = await k.ticketWith(k.M(), [[k.items.cay, 1]]);
+    await k.kit.cmd(k.M(), open, { type: 'CANCEL_TICKET', reason: 'Yanlış adisyon' });
+    expect(await voids(open.id)).toBe(1);
+    const paid = await k.sell(k.items.cay);
+    expect(await kitchen(paid.id)).not.toContain('VOIDED');
+    await cancel(paid.id);
+    expect(await kitchen(paid.id)).toEqual(['VOIDED']);
+    expect(await voids(paid.id)).toBe(0);
+  });
+
   it('son adım yapılamazsa ödemeler ve kapanış saati eski haline döner', async () => {
     const t = await mixed();
     const before = await row(t.id);

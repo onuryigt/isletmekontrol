@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 
 import { ApiError } from '../../api/client';
@@ -21,10 +21,28 @@ export function PurchaseReceiveScreen({ id }: { id: string | undefined }) {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [lost, setLost] = useState(false);
+  const [changed, setChanged] = useState(false);
+  const seen = useRef<string | undefined>(undefined);
   const sending = useRef(false);
   const receive = useAccountMutation((api, body: PurchaseBody) => api.post(`/purchasing/orders/${id}/receipts`, body), ['purchase-orders']);
 
   const o = order.data;
+  // Ekran açıkken teslim kaydedildiyse (yanıtı kaybolan kendi kaydımız ya da başkası) kutudaki sayı
+  // aynı malı ikinci kez yazdırabilir: hepsi sıfırlanır, yalnız yeniden yazılan gider.
+  const state = o && [o.receipts.length, ...o.lines.map((l) => l.receivedQuantity)].join('|');
+  const { isPending: busy, reset } = receive;
+  useEffect(() => {
+    if (!o || busy || seen.current === state) return;
+    const first = seen.current === undefined;
+    seen.current = state;
+    if (first || !o.can.receive) return;
+    setDrafts(Object.fromEntries(o.lines.map((l) => [l.id, { received: '0', rejected: '' }])));
+    setChanged(true);
+    setLost(false);
+    setDone(false);
+    setError(null);
+    reset();
+  }, [o, busy, state, reset]);
   if (!id) return <Empty title="Sipariş bulunamadı" />;
   if (order.isPending) return <Loading />;
   if (!o) return <Screen><ErrorBanner error={order.error} /></Screen>;
@@ -35,7 +53,7 @@ export function PurchaseReceiveScreen({ id }: { id: string | undefined }) {
     setLost(false);
     setDone(false);
     receive.mutate(body, {
-      onSuccess: () => { setDrafts({}); setNote(''); setDone(true); },
+      onSuccess: () => { setDrafts({}); setNote(''); setChanged(false); setDone(true); seen.current = undefined; },
       onError: (e) => {
         const flag = e instanceof ApiError && e.code ? CONFIRM[e.code] : undefined;
         if (flag) {
@@ -76,6 +94,7 @@ export function PurchaseReceiveScreen({ id }: { id: string | undefined }) {
       {o.note ? <Banner tone="info">{o.note}</Banner> : null}
       {done ? <Banner tone="success">Teslim kaydedildi.</Banner> : null}
       {lost ? <Banner tone="warning">Kaydın ulaşıp ulaşmadığı bilinmiyor. Yeniden göndermeden önce aşağıdaki kalan miktarlara bakın.</Banner> : null}
+      {changed ? <Banner tone="warning">Bu siparişe bu arada teslim kaydedildi. Miktarları sıfırladık: aşağıda alınan ve kalana bakın, yalnız henüz kaydedilmemiş geleni yazın.</Banner> : null}
       {o.can.receive ? null : <Banner tone="info">{`Durum: ${o.statusLabel}`}</Banner>}
       {o.can.receive && !lots ? (
         <>

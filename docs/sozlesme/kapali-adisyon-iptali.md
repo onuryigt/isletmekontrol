@@ -13,7 +13,7 @@
 
 ## Ne olur
 
-Yeniden açma, her ödemenin silinmesi ve adisyonun iptali **tek veritabanı işlemindedir**: biri olmazsa hiçbiri yazılmaz. Satış iptal olarak görünür ve cirodan düşer. Adımlar olay günlüğünde tek tek durur; sonda `PANEL_CORRECTION` (`kind: "CANCEL_CLOSED"`) ve işlem kaydında `pos.closed_ticket_cancelled` vardır. Masa yeniden dolmuşsa yeni adisyona dokunulmaz.
+Yeniden açma, her ödemenin silinmesi ve adisyonun iptali **tek veritabanı işlemindedir**: biri olmazsa hiçbiri yazılmaz. Satış iptal olarak görünür ve cirodan düşer. Adımlar olay günlüğünde tek tek durur; sonda `PANEL_CORRECTION` (`kind: "CANCEL_CLOSED"`) ve işlem kaydında `pos.closed_ticket_cancelled` vardır. Masa yeniden dolmuşsa yeni adisyona dokunulmaz. Mutfağa iptal fişi basılmaz; mutfak ekranında kalem iptal görünür.
 
 ## Ne zaman yapılamaz
 

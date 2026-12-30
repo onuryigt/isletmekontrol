@@ -426,7 +426,7 @@ export class SyncEngine {
     if (!e || e.state === 'sending') return;
     // Sadece açık ret. Yanıtsız veya kimliği çakışan işlemi kendiliğinden silme.
     if (droppable(e) && (e.cmd?.type !== 'MOVE_TABLE' || e.cmd.fromTableId !== undefined) &&
-        (err.code === 'MOVE_REFUSED' || err.code === 'ONLINE_ONLY')) {
+        (err.code === 'MOVE_REFUSED' || err.code === 'ONLINE_ONLY' || err.code === 'TICKET_CLOSED')) {
       await this.d.outbox.remove(e.seq);
       this.d.onEvent({ type: 'hubMoveRejected', entry: e, message: err.message });
       this.settle(e.opId, { error: new ApiError(err.status, err.message, err.code) });

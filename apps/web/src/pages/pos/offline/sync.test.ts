@@ -1763,7 +1763,7 @@ it('dönüşte uygulanamayan garson değişikliği düşer, ardındaki nakit bek
   expect(s.outbox.size).toBe(0);
 });
 
-it('ana kasanın reddettiği garson değişikliği düşer, ardındaki nakit korunur', async () => {
+it.each(['ONLINE_ONLY', 'TICKET_CLOSED'])('ana kasanın reddettiği garson değişikliği düşer, ardındaki nakit korunur (%s)', async code => {
   const s = setup();
   const { id } = await s.openOffline([], 'a');
   s.flags.offline = false;
@@ -1771,7 +1771,7 @@ it('ana kasanın reddettiği garson değişikliği düşer, ardındaki nakit kor
   s.flags.offline = true;
   const assign = await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'SET_WAITER', membershipId: 'x' }, waiterName: 'X' }));
   const pay = await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: 'cash', amount: 5000 } }));
-  await s.engine.rejectFromHub(assign.seq, { status: 409, code: 'ONLINE_ONLY', message: 'Yapılamaz' });
+  await s.engine.rejectFromHub(assign.seq, { status: 409, code, message: 'Yapılamaz' });
   expect(s.outbox.byOp(assign.opId)).toBeUndefined();
   expect(s.outbox.byOp(pay.opId)?.state).toBe('queued');
   expect(s.events.filter(e => e.type === 'hubMoveRejected')).toHaveLength(1);
@@ -1794,7 +1794,7 @@ it.each(['a', 'd'])('ilk taşıma reddedilirse sonraki paketin kaynağı yalnız
   expect(s.outbox.byOp(later.opId)?.cmd).toEqual({ type: 'MOVE_TABLE', fromTableId: real === 'a' ? 'a' : 'b', tableId: 'c' });
 });
 
-it.each(['MOVE_REFUSED', 'ONLINE_ONLY'])('ana kasa taşımayı reddedince nakit korunur ve taşıma buluta gitmez (%s)', async code => {
+it.each(['MOVE_REFUSED', 'ONLINE_ONLY', 'TICKET_CLOSED'])('ana kasa taşımayı reddedince nakit korunur ve taşıma buluta gitmez (%s)', async code => {
   const s = setup();
   const { id } = await s.openOffline([], 'a');
   const move = await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'MOVE_TABLE', fromTableId: 'a', tableId: 'b' } }));
