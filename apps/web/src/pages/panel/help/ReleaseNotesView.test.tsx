@@ -25,6 +25,13 @@ afterEach(() => {
 });
 
 describe('yenilikler görünümü', () => {
+  it('kapağı olan not listede görseliyle çıkar, olmayan görselsiz kalır', async () => {
+    renderApp('/panel/yenilikler', { ...signedIn, routes: { ...routes(), 'GET /release-notes': list([note({ coverUrl: '/api/release-notes/covers/k.webp' }), note({ id: 'n2', slug: 'genel', title: 'Kapaksız' })]) } });
+    const [first, second] = await screen.findAllByRole('article');
+    expect(within(first).getByRole('presentation')).toHaveAttribute('src', '/api/release-notes/covers/k.webp');
+    expect(within(second).queryByRole('presentation')).toBeNull();
+  });
+
   it('tablo görünümüne geçer, sütunlar doğru ve seçim tarayıcıda kalır', async () => {
     const user = userEvent.setup();
     renderApp('/panel/yenilikler', { ...signedIn, routes: routes() });

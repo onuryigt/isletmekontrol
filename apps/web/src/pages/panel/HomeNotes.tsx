@@ -3,7 +3,7 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import { t } from '../../i18n';
 import { useHomeNotes } from '../../lib/releaseNotes';
-import { NoteBody } from './help/NoteBody';
+import { NoteBody, NoteCover } from './help/NoteBody';
 
 /** Bizim ekibin ana sayfaya koyduğu duyurular; seçilen ana kadar durur, kişi kapatamaz. */
 export function HomeNotes() {
@@ -20,6 +20,7 @@ export function HomeNotes() {
             <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
               {n.summary}
             </Typography>
+            <NoteCover url={n.coverUrl} />
             <NoteBody body={n.body} />
             {n.tryPath && (
               <Box>

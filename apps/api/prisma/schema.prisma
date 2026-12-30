@@ -7528,6 +7528,8 @@ model ReleaseNote {
   bannerUntil   DateTime?        @map("banner_until")
   /// Panelin ana sayfasında metniyle bu ana kadar durur; boşsa ana sayfaya çıkmaz.
   homeUntil     DateTime?        @map("home_until")
+  /// Kapak görselinin kimliği (`ReleaseNoteCover.id`); her yüklemede değişir.
+  coverId       String?          @map("cover_id") @db.Uuid
   createdById   String?          @map("created_by_id") @db.Uuid
   createdByName String?          @map("created_by_name")
   archivedAt    DateTime?        @map("archived_at")
@@ -7535,9 +7537,22 @@ model ReleaseNote {
   updatedAt     DateTime         @updatedAt @map("updated_at")
 
   reads ReleaseNoteRead[]
+  cover ReleaseNoteCover?
 
   @@index([publishedAt])
   @@map("release_notes")
+}
+
+/// Yenilik notunun kapağı (WebP); notlar okunurken yüklenmesin diye ayrı durur.
+model ReleaseNoteCover {
+  id        String   @id @default(uuid()) @db.Uuid
+  noteId    String   @unique @map("note_id") @db.Uuid
+  data      Bytes
+  createdAt DateTime @default(now()) @map("created_at")
+
+  note ReleaseNote @relation(fields: [noteId], references: [id], onDelete: Cascade)
+
+  @@map("release_note_covers")
 }
 
 /// Kişinin bir sürüm notunu okuduğu an (kişi + hesap başına; menü rozeti buradan).

@@ -173,3 +173,5 @@
 20270301285000_asistan_kategori_recete_denetim 946f18ff339395b041241af5dd2e67a4e088306f3ecbcfbde529d7b64ebae405
 # Depo transferine boş gelen üç sütun (e-irsaliye) ve API anahtarına yeni bir izin adı; eski sürüm okumaz ve yazmaz.
 20270301285100_dis_transfer d8275962a82b8e771a5346dc4e39aa0e04fbb8edd66db33ead682d1c76af5f83
+# Yenilik notuna boş gelen bir sütun ve yeni kapak tablosu; eski sürüm ikisini de okumaz ve yazmaz.
+20270301285200_yenilik_kapagi 721d9288444624b79dc98f3750b20ce58a2ef03f129d0c9d1a58618bfe755996

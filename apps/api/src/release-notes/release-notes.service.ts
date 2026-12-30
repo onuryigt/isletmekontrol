@@ -13,6 +13,7 @@ import { isRelevant, KIND_LABEL, noteState, notifyAudience, RELATED_PATH_RE, Rel
 import { t, type Lang } from '../i18n/dictionary';
 import { notifyLocalized } from '../notices/localized-notify';
 import { trContains } from '../db/tr-search';
+import { encodeMobileImage } from '../mobile-app/mobile-files';
 import { labelText } from '../i18n/label-text';
 
 export interface ReleaseNoteListQuery {
@@ -59,6 +60,9 @@ function mapDbError(e: unknown): never {
  * hesap başınadır. Platform tarafı içerik girer, yayımlar ve arşivler; her
  * işlem platform kaydına geçer.
  */
+/** Kapağın herkese açık adresi; her yüklemede değişir. */
+const coverUrl = (n: Pick<ReleaseNote, 'coverId'>) => (n.coverId ? `/api/release-notes/covers/${n.coverId}.webp` : null);
+
 @Injectable()
 export class ReleaseNotesService {
   private readonly logger = new Logger(ReleaseNotesService.name);
@@ -94,6 +98,7 @@ export class ReleaseNotesService {
       relevant: isRelevant(n.moduleKey, enabled),
       /** "Dene" bağlantısı: sayfa varsa ve izin yetiyorsa (sahip her şeyi görür). */
       tryPath: n.relatedPath && (!n.permission || access.isOwner || access.has(n.permission)) ? n.relatedPath : null,
+      coverUrl: coverUrl(n),
       read,
     };
   }
@@ -238,6 +243,7 @@ export class ReleaseNotesService {
   private platformView(n: ReleaseNote, now: Date) {
     return {
       ...n,
+      coverUrl: coverUrl(n),
       effectiveAt: n.effectiveAt?.toISOString().slice(0, 10) ?? null,
       state: noteState(n, now),
       kindLabel: labelText(KIND_LABEL[n.kind]),
@@ -320,6 +326,29 @@ export class ReleaseNotesService {
       await platformAudit(tx, actor.userId, { action: 'release_note.updated', targetType: 'release_note', targetId: id, meta: { slug } });
       return this.platformView(n, now);
     });
+  }
+
+  /** Kapağı değiştirir; dosya gelmezse kaldırır. */
+  async setCover(actor: PlatformActor, id: string, file: Buffer | undefined, remove = false) {
+    const now = this.now();
+    const image = remove ? null : (await encodeMobileImage(file)).data;
+    return this.admin(actor, async (tx) => {
+      const prev = await tx.releaseNote.findUnique({ where: { id }, select: { slug: true } });
+      if (!prev) throw new NotFoundException('Yenilik bulunamadı.');
+      await tx.releaseNoteCover.deleteMany({ where: { noteId: id } });
+      const cover = image && (await tx.releaseNoteCover.create({ data: { noteId: id, data: new Uint8Array(image) }, select: { id: true } }));
+      const n = await tx.releaseNote.update({ where: { id }, data: { coverId: cover?.id ?? null } });
+      await platformAudit(tx, actor.userId, { action: 'release_note.updated', targetType: 'release_note', targetId: id, meta: { slug: prev.slug, cover: !!cover } });
+      return this.platformView(n, now);
+    });
+  }
+
+  /** Oturumsuz okunur; taslağın ve arşivdekinin kapağını veritabanı kuralı vermez. */
+  async coverImage(name: string): Promise<Buffer> {
+    const id = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.webp$/.exec(name)?.[1];
+    const row = id ? await this.db.run({}, (tx) => tx.releaseNoteCover.findUnique({ where: { id }, select: { data: true } })) : null;
+    if (!row) throw new NotFoundException('Görsel bulunamadı.');
+    return Buffer.from(row.data);
   }
 
   /** Yayımlar (an verilmezse şimdi). Bildirim gerekiyorsa işlem kaydedildikten sonra hesaplara gider. */
