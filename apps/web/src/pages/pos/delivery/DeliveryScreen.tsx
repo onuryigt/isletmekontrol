@@ -4,7 +4,7 @@ import { useLanguage } from '../terminalLanguage';
 import { RegisterInput } from '../RegisterInput';
 import { NoteKeyboard } from '../NoteKeyboard';
 import { FiscalBoundary, FiscalTools } from '../FiscalTools';
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from 'react';
 import { useDs } from '../../../design/ds';
 import { OpenDeliveryCount, useRegister } from '../RegisterWorkspace';
 import './delivery-workspace.css';
@@ -200,7 +200,29 @@ function inactiveTicket(o: Order) {
   return o.ticketStatus === 'MERGED' || o.ticketStatus === 'CANCELLED';
 }
 
-function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh: () => Promise<void> } & Props) {
+// Ayrıntı kartı sipariş değiştirince sökülür. Teslimatın kilidi panoda kalır.
+function useDeliveries(client: PosApi['delivery'], membershipId: string, board?: Board) {
+  const entries = useMemo(() => new Map<string, 'sending' | 'sent'>(), [client, membershipId]);
+  const [, update] = useReducer(n => n + 1, 0);
+  useEffect(() => {
+    for (const order of board?.orders ?? []) {
+      if (entries.get(order.id) === 'sent' && (order.status === 'DELIVERED' || inactiveTicket(order) || order.remoteCancelled)) {
+        entries.delete(order.id);
+        update();
+      }
+    }
+  }, [board, entries]);
+  return {
+    get: (id: string) => entries.get(id),
+    set(id: string, value?: 'sending' | 'sent') {
+      if (value) entries.set(id, value);
+      else entries.delete(id);
+      update();
+    },
+  };
+}
+
+function Decision({ o, b, api, refresh, onFatal, deliveries }: { deliveries: ReturnType<typeof useDeliveries>; o: Order; b: Board; refresh: () => Promise<void> } & Props) {
   const [minutes, setMinutes] = useState('');
   const activeShifts = b.couriers.filter(c => !c.closedAt && b.staff?.some(m => m.membershipId === c.membershipId));
   // A sole eligible driver is suggested when the order opens. If availability
@@ -213,7 +235,9 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
   const [reason, setReason] = useState('');
   const rejection = useRef<HTMLDetailsElement>(null);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [working, setBusy] = useState(false);
+  const delivery = deliveries.get(o.id);
+  const busy = working || !!delivery;
   const [receiptError, setReceiptError] = useState('');
   const [approval, setApproval] = useState<{ request: ApprovalRequest; action: string }>();
   const [confirm, setConfirm] = useState('');
@@ -225,7 +249,7 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
   const callLabel = receipt?.status === 'PENDING' ? 'Kurye durumunu sorgula' : receipt?.status === 'REJECTED' ? 'Yeniden kurye çağır' : actions.call;
   const own = ['DELIVERY', 'TAKEAWAY'].includes(o.channel);
   async function send(action: string, pin?: { membershipId: string; pin: string }, confirmed = false) {
-    if (busy || !allowed.includes(action) || (action === 'call' && assigning && !selectedShift && !automatic)) return;
+    if (busy || deliveries.get(o.id) || !allowed.includes(action) || (action === 'call' && assigning && !selectedShift && !automatic)) return;
     if (['reject', 'cancel', 'fail'].includes(action) && !reason.trim() && rejection.current) {
       rejection.current.open = true;
       rejection.current.querySelector('summary')?.focus();
@@ -239,10 +263,13 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
     }
     setConfirm('');
     setBusy(true); setError('');
+    if (action === 'deliver') deliveries.set(o.id, 'sending');
     try {
       await api.delivery.post('/orders/' + o.id, { action, retryOf: action === 'call' && receipt?.status === 'REJECTED' ? receipt.requestId : undefined, minutes: action === 'approve' && b.branch.requireMinutes && minutes ? Number(minutes) : undefined, reason: reason || undefined, shiftId: action === 'call' ? selectedShift?.id : undefined, ...(action === 'call' && automatic ? { auto: true } : {}), approval: pin });
+      if (action === 'deliver') deliveries.set(o.id, 'sent');
       setApproval(undefined); await refresh();
     } catch (e) {
+      if (action === 'deliver' && deliveries.get(o.id) === 'sending') deliveries.set(o.id);
       if (onFatal(e)) return;
       if (action === 'call' && ['DELIVERY_COURIER_FULL', 'DELIVERY_COURIER_NONE_FREE'].includes(errorCode(e) ?? '')) {
         setShift('');
@@ -264,8 +291,9 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
     } finally { setBusy(false); }
   }
   return <>
+    {delivery && <p role="status">{delivery === 'sending' ? t('Gönderiliyor…') : t('İşlem tamamlandı')}</p>}
     {o.remoteCancelled && !allowed.length && <p className="warn">Kasada işlem yapılamıyor. Şube yöneticisine başvurun.</p>}
-    {!o.remoteCancelled && o.ticketId && canDocument && <FiscalTools key={o.ticketId} id={o.ticketId} open={o.ticketStatus === 'OPEN'} />}
+    {!delivery && !o.remoteCancelled && o.ticketId && canDocument && <FiscalTools key={o.ticketId} id={o.ticketId} open={o.ticketStatus === 'OPEN'} />}
     {b.branch.requireMinutes && allowed.includes('approve') && <label>Hazırlama süresi
       <select value={minutes} onChange={e => setMinutes(e.target.value)}><option value="">Süre seçin</option>
         {(o.courier === 'MAXIJETT' ? Array.from({ length: 56 }, (_, i) => i + 5) : [10, 15, 20, 30]).map(n => <option key={n} value={n}>{n} dk</option>)}</select></label>}
@@ -375,6 +403,7 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, or
   const ds = useDs();
   const register = useRegister();
   const { data: b, refresh, tryRefresh, readLatest, error, setError, tabs, list, order, pagination, select } = useBoard(api.delivery, true, onFatal, courier);
+  const deliveries = useDeliveries(api.delivery, membershipId, b);
   const [form, setForm] = useState<string>();
   const [claimPending, setClaimPending] = useState(false);
   const [remote, setRemote] = useState(false);
@@ -400,7 +429,7 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, or
   const detail = (o: Order) => <article className="card stack" key={o.id + o.status + (o.remoteCancelled ? ':iptal:' + o.nextActions.join(',') : '')}>
     <Detail o={o} b={b!} />
     {/* Eski adisyonun teslimat tekrarını ve bekleyen onayını taşıma. */}
-    <Decision key={JSON.stringify([o.ticketId, inactiveTicket(o)])} api={api} onFatal={onFatal} o={o} b={b!} refresh={refresh} />
+    <Decision deliveries={deliveries} key={JSON.stringify([o.ticketId, inactiveTicket(o)])} api={api} onFatal={onFatal} o={o} b={b!} refresh={refresh} />
   </article>;
   const colors = { colorScheme: register?.mode, '--crit': ds.crit, '--critSoft': ds.critSoft, '--ink': ds.ink, '--paper': ds.surface, '--sub': ds.ink2, '--line': ds.line2, '--accent': ds.good, '--soft': ds.goodSoft, '--workspace-bg': ds.bg, '--workspace-surface2': ds.surface2, '--workspace-button': ds.button, '--workspace-button-text': ds.buttonText, '--workspace-warn': ds.warn, '--workspace-warn-soft': ds.warnSoft, '--workspace-crit': ds.crit, '--workspace-crit-soft': ds.critSoft } as CSSProperties;
   return <main className="p7 full delivery-workspace" style={colors}><div className="delivery-content stack">
