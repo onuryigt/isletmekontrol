@@ -2012,7 +2012,7 @@ export class OfflineRuntime {
       const remaining = status.ticket.remaining ?? status.ticket.total - status.ticket.paidTotal;
       if (item.status === 'FAILED' || item.status === 'VOIDED' || item.status === 'RETURNED' || (item.status === 'SUCCESS' && remaining > 0)) {
         const proof = item.status === 'SUCCESS' && this.hub.mirror.hub?.settlementProof ? settlementProof(status.ticket, item.id) : undefined;
-        await this.results.save(hold, { status: item.status, paymentId: item.id, version: status.ticket.version, remaining, ...(proof && { proof }) });
+        await this.results.save(hold, { status: item.status, paymentId: item.id, version: status.ticket.version, remaining, ...(proof && { proof }) }, item.tip);
       }
     }
     if (!current()) return 'unknown';

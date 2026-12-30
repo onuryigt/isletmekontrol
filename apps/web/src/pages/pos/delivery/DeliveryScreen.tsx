@@ -1,10 +1,11 @@
+import { answerLost } from '../../../lib/safePost';
 import { ApiError } from '../../../api/client';
 import { CourierShifts } from './CourierShifts';
 import { useLanguage } from '../terminalLanguage';
 import { RegisterInput } from '../RegisterInput';
 import { NoteKeyboard } from '../NoteKeyboard';
 import { FiscalBoundary, FiscalTools } from '../FiscalTools';
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from 'react';
 import { useDs } from '../../../design/ds';
 import { OpenDeliveryCount, useRegister } from '../RegisterWorkspace';
 import './delivery-workspace.css';
@@ -196,7 +197,118 @@ export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, onClaim, head
   </TableCalls.Provider>;
 }
 
-function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh: () => Promise<void> } & Props) {
+function inactiveTicket(o: Order) {
+  return o.ticketStatus === 'MERGED' || o.ticketStatus === 'CANCELLED';
+}
+
+const pendingDeliveries = new Set<string>();
+type DeliveryState = 'sending' | 'sent' | 'unknown' | ReturnType<typeof deliverySnapshot>;
+
+// Sekme kapanınca silinir. Teslimat isteğinden önce yalnızca karşılaştırma
+// alanlarını sakla. Pano tekrar açıldığında bekleyen yanıt artık belirsizdir.
+function deliverySnapshot({ ticketId, total, paymentChannel, collected, ticketStatus }: Order) {
+  return { ticketId, total, paymentChannel, collected, ticketStatus };
+}
+
+const isLocalOrder = (o: Order) => o.channel === 'DELIVERY' || o.channel === 'TAKEAWAY';
+
+function canResumeDelivery(current: Order, previous: ReturnType<typeof deliverySnapshot>) {
+  return !!previous.ticketId && !current.remoteCancelled && current.nextActions.includes('deliver')
+    && typeof current.collected === 'boolean' && (current.ticketStatus === 'OPEN' || (current.ticketStatus === 'PAID' && current.collected))
+    && JSON.stringify(deliverySnapshot(current)) === JSON.stringify(previous);
+}
+
+function receiptScope(order: Order) {
+  return JSON.stringify([order.id, order.status, order.shiftId, order.remoteCancelled === true,
+    order.nextActions.includes('deliver'), deliverySnapshot(order), order.lines]);
+}
+
+function useDeliveries(client: PosApi['delivery'], membershipId: string, terminalId?: string, board?: Board) {
+  const entries = useMemo(() => new Map<string, DeliveryState>(), [client, membershipId, terminalId]);
+  const reminders = useMemo(() => new Map<string, string>(), [entries]);
+  const [revision, update] = useReducer(n => n + 1, 0);
+  const storage = useMemo(() => {
+    const key = (id: string) => 'ik.delivery.' + JSON.stringify([terminalId, id]);
+    return {
+      pending: (id: string) => !!terminalId && pendingDeliveries.has(key(id)),
+      read(id: string) {
+        if (!terminalId) return;
+        try { return sessionStorage.getItem(key(id)); } catch { return; }
+      },
+      write(id: string, value?: DeliveryState, sending = false) {
+        if (!terminalId) return;
+        if (sending) pendingDeliveries.add(key(id));
+        else pendingDeliveries.delete(key(id));
+        try {
+          if (value) sessionStorage.setItem(key(id), JSON.stringify(value));
+          else sessionStorage.removeItem(key(id));
+        } catch { /* Depolama kapalıysa açık panodaki kilit devam eder. */ }
+      },
+    };
+  }, [terminalId]);
+  const previousBoard = useRef(board);
+  useLayoutEffect(() => {
+    const refreshed = previousBoard.current !== board;
+    previousBoard.current = board;
+    for (const order of board?.orders ?? []) {
+      if (reminders.has(order.id) && reminders.get(order.id) !== receiptScope(order)) reminders.delete(order.id);
+      const held = entries.get(order.id);
+      if (entries.get(order.id) === 'sending') continue;
+      const saved = storage.read(order.id);
+      if (order.status === 'DELIVERED' || inactiveTicket(order) || order.remoteCancelled) {
+        reminders.delete(order.id);
+        if (saved && !storage.pending(order.id)) storage.write(order.id);
+        if (entries.delete(order.id)) update();
+      } else if (refreshed && isLocalOrder(order) && typeof held === 'object' && !storage.pending(order.id)
+        && (saved == null || saved === JSON.stringify(held)) && canResumeDelivery(order, held)) {
+        // Güncel pano yalnız düğmeyi açar. Teslimatı kendiliğinden tekrar göndermez.
+        reminders.set(order.id, receiptScope(order));
+        storage.write(order.id);
+        entries.delete(order.id);
+        update();
+      } else if (saved && !entries.has(order.id)) {
+        // Eski veya bozuk kayıt tek başına yeniden gönderim izni vermez.
+        const snapshot = deliverySnapshot(order);
+        entries.set(order.id, saved === JSON.stringify(snapshot) ? snapshot : saved === JSON.stringify('sent') ? 'sent' : 'unknown');
+        update();
+      }
+    }
+  }, [board, entries, reminders, revision, storage]);
+  return {
+    get: (id: string) => entries.get(id),
+    retryNotice: (order: Order) => reminders.get(order.id) === receiptScope(order),
+    resume(order: Order) {
+      if (isLocalOrder(order)) reminders.set(order.id, receiptScope(order));
+      storage.write(order.id);
+      entries.delete(order.id);
+      update();
+    },
+    start(order: Order) {
+      reminders.delete(order.id);
+      storage.write(order.id, deliverySnapshot(order), true);
+      entries.set(order.id, 'sending');
+      update();
+    },
+    canRetry(id: string, value: DeliveryState) {
+      const saved = storage.read(id);
+      if (storage.pending(id) || entries.get(id) !== value) return false;
+      if (saved === JSON.stringify('sent')) {
+        entries.set(id, 'sent');
+        update();
+        return false;
+      }
+      return saved == null || saved === JSON.stringify(value);
+    },
+    set(id: string, value?: DeliveryState) {
+      storage.write(id, value);
+      if (value) entries.set(id, value);
+      else entries.delete(id);
+      update();
+    },
+  };
+}
+
+function Decision({ o, b, api, refresh, onFatal, deliveries, readLatest }: { readLatest(): Promise<Board | undefined>; deliveries: ReturnType<typeof useDeliveries>; o: Order; b: Board; refresh: () => Promise<void> } & Props) {
   const [minutes, setMinutes] = useState('');
   const activeShifts = b.couriers.filter(c => !c.closedAt && b.staff?.some(m => m.membershipId === c.membershipId));
   // A sole eligible driver is suggested when the order opens. If availability
@@ -209,16 +321,60 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
   const [reason, setReason] = useState('');
   const rejection = useRef<HTMLDetailsElement>(null);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [receiptError, setReceiptError] = useState('');
+  const [working, setBusy] = useState(false);
+  const delivery = deliveries.get(o.id);
+  const busy = working || !!delivery;
+  const [receiptError, setReceiptError] = useState<{ scope: string; message: string }>();
+  const retrying = useRef(false);
+  const scope = receiptScope(o);
+  useLayoutEffect(() => {
+    if (receiptError && receiptError.scope !== scope) {
+      setReceiptError(undefined);
+      setError(t('İş değişti veya durumu doğrulanamadı. Fişi yeniden kontrol edin.'));
+    }
+    return () => { retrying.current = false; };
+  }, [scope, receiptError]);
+  async function retryReceipt() {
+    if (busy || retrying.current || receiptError?.scope !== scope) return;
+    retrying.current = true;
+    setBusy(true);
+    try {
+      const current = (await readLatest())?.orders.find(order => order.id === o.id);
+      if (!retrying.current) return;
+      setReceiptError(undefined);
+      if (!current || !o.ticketId || !canDocument || receiptScope(current) !== scope) {
+        setError(t('İş değişti veya durumu doğrulanamadı. Fişi yeniden kontrol edin.'));
+        return;
+      }
+      await send('deliver');
+    } finally {
+      retrying.current = false;
+      setBusy(false);
+    }
+  }
   const [approval, setApproval] = useState<{ request: ApprovalRequest; action: string }>();
   const [confirm, setConfirm] = useState('');
-  const allowed = o.remoteCancelled ? o.nextActions.filter(a => a === 'cancel' || a === 'reject' || (a === 'fail' && ['HANDOVER', 'ARRIVED'].includes(o.status))) : o.nextActions;
+  // Teslimatın sıradaki adımı ile adisyonun mali durumu ayrı ilerler.
+  const canDocument = o.ticketStatus === 'OPEN' || o.ticketStatus === 'PAID';
+  const allowed = o.remoteCancelled ? o.nextActions.filter(a => a === 'cancel' || a === 'reject' || (a === 'fail' && ['HANDOVER', 'ARRIVED'].includes(o.status)))
+    : inactiveTicket(o) ? o.nextActions.filter(a => a !== 'deliver') : o.nextActions;
   const receipt = o.courierReceipt;
   const callLabel = receipt?.status === 'PENDING' ? 'Kurye durumunu sorgula' : receipt?.status === 'REJECTED' ? 'Yeniden kurye çağır' : actions.call;
-  const own = ['DELIVERY', 'TAKEAWAY'].includes(o.channel);
+  const own = isLocalOrder(o);
+  const missingReply = own ? t('Teslimat yanıtı alınamadı. Müşteriden tekrar ödeme almayın.') : t('Ödeme doğrulanamadı. Fişi yeniden kontrol edin.');
+  async function checkDelivery() {
+    if (working || typeof delivery !== 'object' || deliveries.get(o.id) !== delivery) return;
+    setBusy(true);
+    try {
+      const current = (await readLatest())?.orders.find(order => order.id === o.id);
+      // Sorgu yazma yapmaz. Sadece değişmemiş bir adisyonda kasiyere tekrar seçme izni verir.
+      if (current && deliveries.canRetry(o.id, delivery) && canResumeDelivery(current, delivery)) {
+        deliveries.resume(current);
+      }
+    } finally { setBusy(false); }
+  }
   async function send(action: string, pin?: { membershipId: string; pin: string }, confirmed = false) {
-    if (busy || !allowed.includes(action) || (action === 'call' && assigning && !selectedShift && !automatic)) return;
+    if (busy || deliveries.get(o.id) || !allowed.includes(action) || (action === 'call' && assigning && !selectedShift && !automatic)) return;
     if (['reject', 'cancel', 'fail'].includes(action) && !reason.trim() && rejection.current) {
       rejection.current.open = true;
       rejection.current.querySelector('summary')?.focus();
@@ -232,11 +388,28 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
     }
     setConfirm('');
     setBusy(true); setError('');
+    if (action === 'deliver') deliveries.start(o);
     try {
       await api.delivery.post('/orders/' + o.id, { action, retryOf: action === 'call' && receipt?.status === 'REJECTED' ? receipt.requestId : undefined, minutes: action === 'approve' && b.branch.requireMinutes && minutes ? Number(minutes) : undefined, reason: reason || undefined, shiftId: action === 'call' ? selectedShift?.id : undefined, ...(action === 'call' && automatic ? { auto: true } : {}), approval: pin });
+      if (action === 'deliver') deliveries.set(o.id, 'sent');
       setApproval(undefined); await refresh();
     } catch (e) {
+      if (action === 'deliver' && deliveries.get(o.id) === 'sending') {
+        if (answerLost(e)) {
+          deliveries.set(o.id, deliverySnapshot(o));
+          setApproval(undefined);
+          if (!onFatal(e)) await refresh();
+          return;
+        }
+        deliveries.set(o.id);
+      }
       if (onFatal(e)) return;
+      if (action === 'deliver' && ['TICKET_CLOSED', 'TICKET_UNBALANCED'].includes(errorCode(e) ?? '')) {
+        setApproval(undefined);
+        setError(t('Adisyon değişti. Ödeme almadan önce kasayla görüşün.'));
+        await refresh();
+        return;
+      }
       if (action === 'call' && ['DELIVERY_COURIER_FULL', 'DELIVERY_COURIER_NONE_FREE'].includes(errorCode(e) ?? '')) {
         setShift('');
         setError(errorText(e));
@@ -248,8 +421,8 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
         if (reason === 'EXPIRED') return setError('Kasa süresi doldu. Kurye nakdini devralıp gün sonunu tamamlayın. Yeni kasayı açtıktan sonra teslimatı kaydedin.');
         if (reason === 'NOT_OPENED') return setError('Yeni kasayı açın ve ardından teslimatı kaydedin.');
       }
-      if (action === 'deliver' && ['FISCAL_UNAVAILABLE', 'FISCAL_DEPARTMENT'].includes(errorCode(e) ?? '')) return setReceiptError(errorText(e));
-      if (errorCode(e) === 'POS_DELIVERY_RECEIPT') return setReceiptError(errorText(e));
+      if (action === 'deliver' && ['FISCAL_UNAVAILABLE', 'FISCAL_DEPARTMENT'].includes(errorCode(e) ?? '')) return setReceiptError({ scope, message: errorText(e) });
+      if (errorCode(e) === 'POS_DELIVERY_RECEIPT') return setReceiptError({ scope, message: errorText(e) });
       if (pin) throw e;
       const request = approvalRequest(e);
       if (request) setApproval({ request, action });
@@ -257,8 +430,14 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
     } finally { setBusy(false); }
   }
   return <>
+    {!delivery && own && allowed.includes('deliver') && deliveries.retryNotice(o) && <p role="alert">{t('Teslimat kaydı görünmüyor. Teslim ettiyseniz “Teslim edildi”ye tekrar dokunun. Müşteriden tekrar ödeme almayın.')}</p>}
+    {delivery === 'unknown' ? <p role="alert">{missingReply}</p>
+    : typeof delivery === 'object' ? <>
+      <p role="alert">{missingReply}</p>
+      <Button disabled={working} onClick={checkDelivery}>{own ? t('Durumu sorgula') : t('Fişi kontrol ettim, durumu sorgula')}</Button>
+    </> : delivery && <p role="status">{delivery === 'sending' ? t('Gönderiliyor…') : t('İşlem tamamlandı')}</p>}
     {o.remoteCancelled && !allowed.length && <p className="warn">Kasada işlem yapılamıyor. Şube yöneticisine başvurun.</p>}
-    {!o.remoteCancelled && o.ticketId && <FiscalTools key={o.ticketId} id={o.ticketId} open={!!allowed.length} />}
+    {!delivery && !o.remoteCancelled && o.ticketId && canDocument && <FiscalTools key={o.ticketId} id={o.ticketId} open={o.ticketStatus === 'OPEN'} />}
     {b.branch.requireMinutes && allowed.includes('approve') && <label>Hazırlama süresi
       <select value={minutes} onChange={e => setMinutes(e.target.value)}><option value="">Süre seçin</option>
         {(o.courier === 'MAXIJETT' ? Array.from({ length: 56 }, (_, i) => i + 5) : [10, 15, 20, 30]).map(n => <option key={n} value={n}>{n} dk</option>)}</select></label>}
@@ -296,11 +475,11 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
         <Button sx={{ minHeight: 48 }} variant="contained" color="error" disabled={busy} onClick={() => void send(confirm, undefined, true)}>Yerel kaydı kapat</Button>
       </DialogActions>
     </Dialog>}
-    {!!receiptError && <Dialog open onClose={() => setReceiptError('')} aria-labelledby="receipt-error">
+    {!!receiptError && <Dialog open onClose={() => setReceiptError(undefined)} aria-labelledby="receipt-error">
       <DialogTitle id="receipt-error">ÖKC fişi · Deneme</DialogTitle>
-      <DialogContent>{receiptError} Teslimat açık kaldı.</DialogContent>
-      <DialogActions><button onClick={() => setReceiptError('')}>Kapat</button>
-        <button onClick={() => { setReceiptError(''); void send('deliver'); }}>Yeniden dene</button></DialogActions>
+      <DialogContent>{receiptError.message} Teslimat açık kaldı.</DialogContent>
+      <DialogActions><button onClick={() => setReceiptError(undefined)}>Kapat</button>
+        <button disabled={busy} onClick={retryReceipt}>Yeniden dene</button></DialogActions>
     </Dialog>}
     {approval && <ApprovalDialog request={approval.request} summary={o.remoteCancelled ? '#' + o.number + ' · Yalnızca yerel kayıt kapanacak.' : undefined} onClose={() => setApproval(undefined)} onSubmit={pin => send(approval.action, pin)} />}
   </>;
@@ -364,10 +543,11 @@ function PrepTime({ platform, label, minutes, options, api, readLatest, onFatal 
   </>;
 }
 
-export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, orderTypes }: Props & { orderTypes?: string[]; onLock: () => void; courier: boolean; membershipId: string }) {
+export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, terminalId, orderTypes }: Props & { terminalId?: string; orderTypes?: string[]; onLock: () => void; courier: boolean; membershipId: string }) {
   const ds = useDs();
   const register = useRegister();
   const { data: b, refresh, tryRefresh, readLatest, error, setError, tabs, list, order, pagination, select } = useBoard(api.delivery, true, onFatal, courier);
+  const deliveries = useDeliveries(api.delivery, membershipId, terminalId, b);
   const [form, setForm] = useState<string>();
   const [claimPending, setClaimPending] = useState(false);
   const [remote, setRemote] = useState(false);
@@ -391,7 +571,9 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId, or
   }
   const mine = b?.couriers.find(c => c.membershipId === membershipId && !c.closedAt);
   const detail = (o: Order) => <article className="card stack" key={o.id + o.status + (o.remoteCancelled ? ':iptal:' + o.nextActions.join(',') : '')}>
-    <Detail o={o} b={b!} /><Decision api={api} onFatal={onFatal} o={o} b={b!} refresh={refresh} />
+    <Detail o={o} b={b!} />
+    {/* Eski adisyonun teslimat tekrarını ve bekleyen onayını taşıma. */}
+    <Decision readLatest={readLatest} deliveries={deliveries} key={JSON.stringify([o.ticketId, inactiveTicket(o)])} api={api} onFatal={onFatal} o={o} b={b!} refresh={refresh} />
   </article>;
   const colors = { colorScheme: register?.mode, '--crit': ds.crit, '--critSoft': ds.critSoft, '--ink': ds.ink, '--paper': ds.surface, '--sub': ds.ink2, '--line': ds.line2, '--accent': ds.good, '--soft': ds.goodSoft, '--workspace-bg': ds.bg, '--workspace-surface2': ds.surface2, '--workspace-button': ds.button, '--workspace-button-text': ds.buttonText, '--workspace-warn': ds.warn, '--workspace-warn-soft': ds.warnSoft, '--workspace-crit': ds.crit, '--workspace-crit-soft': ds.critSoft } as CSSProperties;
   return <main className="p7 full delivery-workspace" style={colors}><div className="delivery-content stack">

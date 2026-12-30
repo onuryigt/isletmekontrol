@@ -71,3 +71,44 @@ it('ana kasa doğrulanmış işlemleri ayırır, henüz işlenmeyen çayı yaln�
   expect(publish([])).toMatchObject({ net: 8000, remaining: 4500 });
   expect(publish(undefined, 4)).toMatchObject({ net: 8000, remaining: 4500 });
 });
+
+const tipped: Op = { at, cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 3500, tip: 350, mode: 'AMOUNT', expectedRemaining: 6000 } };
+
+it('ikinci kasa ana kasada doğrulanmış bahşişi kuyruk tekrarında kaybetmez', () => {
+  const t = tills({ ...paid, tipTotal: 350 }, [tipped], price);
+  for (const v of [t.own, t.second, t.secondOwn]) expect(v).toMatchObject({ paidTotal: 3500, remaining: 2500, tipTotal: 350 });
+  const check = { ticket: t.hub.ticket, boot: 'boot', stateVersion: 1, localTotal: 6000 };
+  expect(checkedView(serverTicket([tea]), pending([tipped]), items, groups, check, new HubMirror(), price))
+    .toMatchObject({ paidTotal: 3500, remaining: 2500, tipTotal: 350 });
+});
+
+it('kesintide kendi payını iki kez saymadan diğer kasanın bahşişini de gösterir', () => {
+  const base = { ...serverTicket([tea], { paid: 500 }), tipTotal: 75 };
+  const tipped: Op = { at, cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 3500, tip: 350, mode: 'AMOUNT', expectedRemaining: 5500 } };
+  const t = tills(base, [tipped], price);
+  const direct = hubView(base, queue([tipped]), () => undefined).ticket;
+  for (const v of [t.own, t.second, t.secondOwn, fromHubTicket(direct)]) {
+    expect(v).toMatchObject({ paidTotal: 4000, remaining: 2000, tipTotal: 425 });
+  }
+  const check = { ticket: t.hub.ticket, boot: 'boot', stateVersion: 1, localTotal: 6000 };
+  expect(checkedView(base, pending([tipped]), items, groups, check, new HubMirror(), price))
+    .toMatchObject({ paidTotal: 4000, remaining: 2000, tipTotal: 425 });
+});
+
+it('iki cihaz ödeme aldıysa yalnız cihazın kendi payını özetten çıkarır', () => {
+  const second: Op = { at, cmd: { type: 'PAY', paymentMethodId: 'cash', amount: 1000, tip: 50, mode: 'AMOUNT', expectedRemaining: 2500 } };
+  const { ticket } = hubView(serverTicket([tea]), queue([tipped, second]), () => undefined);
+  expect(fromHubTicket(ticket)).toMatchObject({ paidTotal: 4500, tipTotal: 400 });
+  expect(fromHubTicket(ticket, new Set([opId(0)]))).toMatchObject({ paidTotal: 1000, tipTotal: 50 });
+  expect(fromHubTicket(ticket, new Set([opId(1)]))).toMatchObject({ paidTotal: 3500, tipTotal: 350 });
+});
+
+it('eski ana kasada yerel bahşişi korur, doğrulanmış sıfır geldiğinde temizler', () => {
+  const base = { ...paid, tipTotal: 175 };
+  const ticket = hubView(paid, [], () => undefined).ticket;
+  const view = (confirmedTip?: number) => checkedView(base, [], items, groups,
+    { ticket: { ...ticket, confirmedTip }, boot: 'boot', stateVersion: 1, localTotal: 6000 }, new HubMirror(), price);
+  expect(view()?.tipTotal).toBe(175);
+  expect(view(-5)?.tipTotal).toBe(175);
+  expect(view(0)?.tipTotal).toBe(0);
+});

@@ -23,7 +23,7 @@ import { HUB_HANDOVER_CODES, HUB_READ_NEEDS_STAFF } from '../sync';
 import { changesPrice } from '../../ticketPricing';
 import { requiresOnlinePrice } from '../../automaticPricing';
 import { unapplied } from '../../appliedOps';
-import { fromHubTicket, type HubLocalTicket, type HubMenu, hubOptions, hubView, signedOpen } from './adapt';
+import { fromHubTicket, type HubLocalTicket, type HubMenu, hubOptions, hubView, signedOpen, tipSeen } from './adapt';
 import type { Snapshots } from '../snapshots';
 import { ApiError } from '../../../../api/client';
 import { canReadSnapshot } from '../../posApi';
@@ -903,12 +903,12 @@ export class HubLink {
       const p = ticketCommand(entry);
       if (p?.type !== 'PAY' || !p.amount) return [];
       const method = kit.methods.find(x => x.id === p.paymentMethodId);
-      return [{ name: method?.name ?? 'Ödeme', paymentCurrency: entry.paymentCurrency, amount: p.amount, tendered: p.tendered,
+      return [{ name: method?.name ?? 'Ödeme', paymentCurrency: entry.paymentCurrency, amount: p.amount, tip: p.tip, tendered: p.tendered,
         change: receiptChange(p.tendered, p.amount, p.tip) }];
     });
     const ticket: LocalTicket = {
       currency: t.currency,
-      paidTotal: view.ticket.paid,
+      paidTotal: view.ticket.paid, tipTotal: tipSeen(view.ticket, new Set()),
       localReceiptDeferred: !!view.ticket.paid && view.ticket.paidConfirmed !== true,
       payments: [...(t.payments ?? []), ...prior],
       id: t.id, number: t.number ?? 0, tempNumber: t.tempNumber ?? null, orderType: t.orderType ?? (t.tableId ? 'DINE_IN' : 'QUICK'),
@@ -954,7 +954,7 @@ export class HubLink {
     // Çekmeceyi yalnız parayı alan cihaz açar. İstemcinin kendi fişini tekrarlama.
     const hasReceipt = marks.some(mark => mark.endsWith(':RECEIPT'));
     const bill = hasReceipt ? null : receiptPlan(kit, opId, ticket, lines, [{
-      name: m?.name ?? 'Nakit', amount, paymentCurrency: e.paymentCurrency, tendered: cmd.tendered ?? null, change, printReceipt: m?.printReceipt ?? true, openDrawer: false,
+      name: m?.name ?? 'Nakit', amount, tip: cmd.tip, paymentCurrency: e.paymentCurrency, tendered: cmd.tendered ?? null, change, printReceipt: m?.printReceipt ?? true, openDrawer: false,
     }], e.staffName, closes, when);
     if (bill?.deferred) missed.push({ station: 'Kapanış fişi', reason: 'FAILED' });
     const jobs = [...plan.jobs, ...(bill?.jobs ?? [])];

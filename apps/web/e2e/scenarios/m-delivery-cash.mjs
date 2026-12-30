@@ -102,15 +102,13 @@ export default {
     await courier.reload();
     await visible(courier.getByText('Yolda · 3'), 10_000);
 
-    // Nakit teslimin yanıtı kaybolur, kurye yeniden dokunur: para bir kez yazılır.
+    // Nakit teslimin yanıtı kaybolur, pano kaydı doğrular ve ikinci komut göndermez.
     const delivers = await loseFirstReply(courier, `**/delivery/orders/${cash}`);
     const delivered = pack(1).getByRole('button', { name: 'Teslim edildi' });
     await delivered.click();
-    await until(() => delivers.count === 1 && delivered.isEnabled(), { message: 'kayıp yanıttan sonra düğme açılmadı' });
     await reaches(cash, 'DELIVERED');
-    await delivered.click();
-    await until(() => delivers.count === 2, { message: 'ikinci dokunuş sunucuya gitmedi' });
     await delivered.waitFor({ state: 'detached', timeout: 10_000 });
+    assert.equal(delivers.count, 1, 'yanıt kaybolsa da teslim bir kez gider');
     await pack(2).getByRole('button', { name: 'Teslim edildi' }).click();
     await reaches(card, 'DELIVERED');
 
