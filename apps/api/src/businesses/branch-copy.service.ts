@@ -289,12 +289,12 @@ export class BranchCopyService {
     }
   }
 
-  /** Şubenin ürün fiyatı, satışa kapalılığı, personel puanı, kanal ve seçenek fiyatları, ürün sırası, fiyat listesi bağları; binlerce satır tek komutta. */
+  /** Şubenin ürün fiyatı, KDV oranı, satışa kapalılığı, personel puanı, kanal ve seçenek fiyatları, ürün sırası, fiyat listesi bağları; binlerce satır tek komutta. */
   private async copyPrices(tx: Tx, source: Source, branch: Source, by: string | null, areaIds: Map<string, string>) {
     const now = new Date();
     const prices = await tx.$executeRaw`
-      INSERT INTO pos_menu_item_prices (id, account_id, item_id, branch_id, price, available, staff_points, updated_by_name, created_at, updated_at)
-      SELECT gen_random_uuid(), p.account_id, p.item_id, ${branch.id}::uuid, p.price, p.available, p.staff_points, ${by}, ${now}::timestamp, ${now}::timestamp
+      INSERT INTO pos_menu_item_prices (id, account_id, item_id, branch_id, price, available, staff_points, tax_rate_bp, updated_by_name, created_at, updated_at)
+      SELECT gen_random_uuid(), p.account_id, p.item_id, ${branch.id}::uuid, p.price, p.available, p.staff_points, p.tax_rate_bp, ${by}, ${now}::timestamp, ${now}::timestamp
       FROM pos_menu_item_prices p WHERE p.account_id = ${source.accountId}::uuid AND p.branch_id = ${source.id}::uuid`;
     const channelPrices = await tx.$executeRaw`
       INSERT INTO pos_channel_prices (id, account_id, branch_id, channel, target, price, created_at)

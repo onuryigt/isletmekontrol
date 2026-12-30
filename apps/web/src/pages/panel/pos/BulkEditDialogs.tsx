@@ -28,7 +28,7 @@ import { type ReactNode, useState } from 'react';
 
 import { ConfirmDialog, ErrorAlert } from '../../../components/common';
 import { fmtDateTime, fmtNumber } from '../../../lib/format';
-import type { MenuAdmin, MenuCategory } from '../../../lib/pos';
+import { type MenuAdmin, type MenuCategory, taxLabel } from '../../../lib/pos';
 import {
   type BranchResetBody,
   type BranchResetResult,
@@ -45,7 +45,7 @@ import {
   useLastBranchReset,
   useUndoBranchReset,
 } from '../../../lib/posCatalogBulk';
-import { usePosOptionGroups } from '../../../lib/posPanel';
+import { menuTaxRates, usePosOptionGroups } from '../../../lib/posPanel';
 import { useNarrow } from './common';
 import { type Station, useRead } from './KitchenPanel';
 import { t, tx } from '../../../i18n';
@@ -53,6 +53,7 @@ import { t, tx } from '../../../i18n';
 const FIELD_LABEL: Record<keyof BulkEditSet, string> = {
   active: tx('Satış durumu'),
   available: tx('Satış durumu'),
+  branchTaxRateBp: tx('KDV oranı'),
   favorite: tx('Favori'),
   courseNo: tx('Servis sırası'),
   description: tx('Açıklama'),
@@ -231,6 +232,7 @@ export function BulkEditDialog({ menu, target, onClose, onDone }: { menu: MenuAd
   // Kategori yalnız tek şubede açılıp kapatılır; ürünlerde varsayılan kapsam bütün şubelerdir.
   const [branchId, setBranchId] = useState(category && branches.length === 1 ? branches[0].id : '');
   const [available, setAvailable] = useState('');
+  const [branchTax, setBranchTax] = useState('');
   const [active, setActive] = useState('');
   const [favorite, setFavorite] = useState('');
   const [course, setCourse] = useState('');
@@ -245,7 +247,7 @@ export function BulkEditDialog({ menu, target, onClose, onDone }: { menu: MenuAd
   const branch = branches.find((b) => b.id === branchId);
 
   const set: BulkEditSet = branch
-    ? available ? { available: available === '1' } : {}
+    ? { ...(available && { available: available === '1' }), ...(branchTax && { branchTaxRateBp: branchTax === 'own' ? null : Number(branchTax) }) }
     : category
       ? {}
       : {
@@ -274,7 +276,7 @@ export function BulkEditDialog({ menu, target, onClose, onDone }: { menu: MenuAd
             ? t('Yalnız {sube} şubesinde {adet} ürün değişecek.', { sube: askedBranch.name, adet: fmtNumber(r.changed) })
             : t('Bütün şubelerde {adet} ürün değişecek.', { adet: fmtNumber(r.changed) })}
       </Typography>
-      {!askedBranch && r.changed > 0 && (
+      {(!askedBranch || asked.branchTaxRateBp !== undefined) && r.changed > 0 && (
         <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
           {(Object.keys(r.fields) as (keyof BulkEditSet)[]).map((f) => (
             <li key={f}>{t('{alan}: {adet} ürün', { alan: t(FIELD_LABEL[f]), adet: fmtNumber(r.fields[f] ?? 0) })}</li>
@@ -321,7 +323,19 @@ export function BulkEditDialog({ menu, target, onClose, onDone }: { menu: MenuAd
             ))}
           </TextField>
           {branch ? (
-            <Choice label={t('{sube} şubesinde satış durumu', { sube: branch.name })} value={available} onChange={setAvailable} on={t('Satışta')} off={t('Satışa kapalı')} />
+            <>
+              <Choice label={t('{sube} şubesinde satış durumu', { sube: branch.name })} value={available} onChange={setAvailable} on={t('Satışta')} off={t('Satışa kapalı')} />
+              {menu.branchTax && !category && (
+                <Choice label={t('{sube} şubesinde KDV oranı', { sube: branch.name })} value={branchTax} onChange={setBranchTax}>
+                  {menuTaxRates(menu).map((bp) => (
+                    <MenuItem key={bp} value={String(bp)}>
+                      {taxLabel(bp)}
+                    </MenuItem>
+                  ))}
+                  <MenuItem value="own">{t('Ürünün kendi oranı')}</MenuItem>
+                </Choice>
+              )}
+            </>
           ) : (
             !category && (
               <>

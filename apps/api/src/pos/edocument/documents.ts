@@ -67,7 +67,9 @@ export async function fiscalLines(tx: Tx, t: Ticket, exceptions: Record<string,s
     if (!group?.fiscalDepartment) fail(422, 'FISCAL_DEPARTMENT', l.name + ' için ürün KDV grubunu ve ÖKC departmanını eşleyin.');
     const rateBp = override ? group.rateBp : l.rateBp;
     const history = group.history as {rateBp:number; fiscalDepartment:number|null}[];
-    const department = group.rateBp === rateBp ? group.fiscalDepartment : [...history].reverse().find(h => h.rateBp === rateBp)?.fiscalDepartment;
+    // Şubenin kendi oranı ürünün grubununkinden farklı olabilir: bugün o orana bağlı departman geçer. Oranı değişen grubun eski fişi geçmişten okunur.
+    const department = group.rateBp === rateBp ? group.fiscalDepartment
+      : (byDepartment.find(g => g.rateBp === rateBp) ?? [...history].reverse().find(h => h.rateBp === rateBp))?.fiscalDepartment;
     if (!department) fail(422, 'FISCAL_DEPARTMENT', l.name + ' için kayıtlı KDV oranını eşleyin.');
     return { id:l.id, name:l.name, amount:l.amount, rateBp, department, tax:vatOf(l.amount,rateBp) };
   });

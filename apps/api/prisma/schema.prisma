@@ -8691,6 +8691,8 @@ model PosMenuItemPrice {
   updatedAt     DateTime @updatedAt @map("updated_at")
   /// POS-5: şubenin personel puanı (işletme izin verirse ürünün puanının yerine geçer).
   staffPoints   Int?     @map("staff_points")
+  /// Şubenin KDV oranı, on binde. Boş: ürünün kendi oranı.
+  taxRateBp     Int?     @map("tax_rate_bp")
 
   account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
   item    PosMenuItem @relation(fields: [accountId, itemId], references: [accountId, id], onDelete: Cascade)

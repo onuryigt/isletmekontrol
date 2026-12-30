@@ -42,7 +42,7 @@ export const useBulkUnarchive = () =>
 /** Ürünler: ya kimlik listesi ya da kategori (alt kategorileriyle). */
 export type BulkTarget = { ids: string[] } | { categoryId: string };
 
-/** Yalnız gönderilen alan değişir; `available` yalnız `branchId` ile gider. */
+/** Yalnız gönderilen alan değişir; `available` ve `branchTaxRateBp` yalnız `branchId` ile gider. */
 export interface BulkEditSet {
   active?: boolean;
   favorite?: boolean;
@@ -52,6 +52,8 @@ export interface BulkEditSet {
   addGroupIds?: string[];
   removeGroupIds?: string[];
   available?: boolean;
+  /** null: ürünün kendi oranı. */
+  branchTaxRateBp?: number | null;
 }
 export type BulkEditBody = BulkTarget & { businessId: string; branchId?: string; set: BulkEditSet; expected?: number };
 export interface BulkEditResult {

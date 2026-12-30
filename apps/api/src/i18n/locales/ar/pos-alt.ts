@@ -835,6 +835,9 @@ const sozluk: Record<string, string> = {
   "Yüklenen paranın ya da bonusun bir kısmı harcanmış; yükleme geri alınamaz.": "أُنفق جزء من المبلغ المشحون أو من المكافأة؛ لا يمكن إلغاء الشحن.",
   "Bu adda mahalle birden çok ilçede var. Adrese ilçeyi de yazıp yeniden deneyin.": "يوجد حي بهذا الاسم في عدة مناطق. أضف المنطقة إلى العنوان وحاول مرة أخرى.",
   "Bu masa artık yok. Masanızı yeniden seçin.": "لم تعد هذه الطاولة موجودة. اختر طاولتك من جديد.",
+  "Menü ürününün KDV oranı bileşenlerinden gelir; oranı bileşenlerde değiştirin.": "نسبة ضريبة القائمة تأتي من مكوناتها؛ غيّرها في المكونات.",
+  "Tek şubede yalnız satış durumu ve KDV oranı değişir; diğer alanlar işletme genelinde değişir.": "في فرع واحد تتغير حالة البيع ونسبة الضريبة فقط؛ الحقول الأخرى تتغير على مستوى المنشأة.",
+  "Şubedeki satış durumu ve KDV oranı için şubeyi seçin.": "اختر الفرع لتغيير حالة البيع ونسبة الضريبة فيه.",
 };
 
 export default sozluk;

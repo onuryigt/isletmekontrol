@@ -28,7 +28,7 @@ export interface PriceActor {
 }
 
 type Scope = { accountId: string; businessId: string };
-export type BranchPrice = { branchId: string; price: number | null; available: boolean };
+export type BranchPrice = { branchId: string; price: number | null; available: boolean; taxRateBp?: number | null };
 export type PricedItem = { id: string; name: string; code: string | null; price: number; active: boolean; archivedAt: Date | null; prices: BranchPrice[] };
 type Change = Parameters<typeof recordPriceChanges>[2][number];
 
@@ -67,7 +67,7 @@ export async function pricedItems(tx: Tx, { accountId, businessId }: Scope, ids:
   const where = [...new Set(ids)];
   await lockItems(tx, accountId, where);
   const items = await tx.posMenuItem.findMany({ where: { id: { in: where }, businessId } });
-  const pricesOf = byItem(await tx.posMenuItemPrice.findMany({ where: { itemId: { in: where } }, select: { itemId: true, branchId: true, price: true, available: true } }));
+  const pricesOf = byItem(await tx.posMenuItemPrice.findMany({ where: { itemId: { in: where } }, select: { itemId: true, branchId: true, price: true, available: true, taxRateBp: true } }));
   return new Map(items.map((i) => [i.id, { ...i, prices: pricesOf(i.id) as BranchPrice[] }]));
 }
 
@@ -93,6 +93,18 @@ export async function saveBranchPrices(tx: Tx, accountId: string, rows: { item: 
     FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS v(item uuid, branch uuid, price int, available boolean, name text)
     ON CONFLICT (item_id, branch_id) DO UPDATE SET price = EXCLUDED.price,
       available = CASE WHEN ${keepAvailable} THEN p.available ELSE EXCLUDED.available END,
+      updated_by_name = EXCLUDED.updated_by_name, updated_at = EXCLUDED.updated_at`;
+}
+
+/** Şubelerin KDV oranını yazar (null: ürünün oranı); fiyata ve satış durumuna dokunmaz. */
+export async function saveBranchTaxes(tx: Tx, accountId: string, rows: { item: string; branch: string; rate: number | null }[], name: string | null) {
+  if (!rows.length) return;
+  const now = new Date();
+  await tx.$executeRaw`
+    INSERT INTO pos_menu_item_prices AS p (id, account_id, item_id, branch_id, tax_rate_bp, updated_by_name, created_at, updated_at)
+    SELECT gen_random_uuid(), ${accountId}::uuid, v.item, v.branch, v.rate, ${name}, ${now}::timestamp, ${now}::timestamp
+    FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS v(item uuid, branch uuid, rate int)
+    ON CONFLICT (item_id, branch_id) DO UPDATE SET tax_rate_bp = EXCLUDED.tax_rate_bp,
       updated_by_name = EXCLUDED.updated_by_name, updated_at = EXCLUDED.updated_at`;
 }
 

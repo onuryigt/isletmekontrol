@@ -47,7 +47,8 @@ import { categoryPath, depthOf, moveError } from './menu-tree';
 import { currencyCode } from '../sales/currency';
 import { applyDuePrices } from './price-schedule';
 import { type CatalogActor, draftChannelPrice, draftPrice, draftPrices, lockDrafting, priceVersioningOn } from './price-versions.service';
-import { lockItems, PricedItem, saveBranchPrices } from './price-writer';
+import { lockItems, PricedItem, saveBranchPrices, saveBranchTaxes } from './price-writer';
+import { knownTaxRate } from './custom-item';
 import { editor, MenuChanges, noteNewItems, trackChannel, trackMenu } from './menu-changes';
 import { applyChannel } from './delivery/channels';
 import { areaPrices, typePrices, type PriceScope } from './price-lists/price-lists';
@@ -68,6 +69,9 @@ const PERM = 'POS_MANAGE';
 export function effectivePrice(item: { price: number; active: boolean; archivedAt: Date | null }, override: { price: number | null; available: boolean } | undefined) {
   return { price: override?.price ?? item.price, available: item.active && !item.archivedAt && (override?.available ?? true), overridden: override?.price !== null && override?.price !== undefined };
 }
+
+/** Ürünün bir şubedeki geçerli KDV oranı. */
+export const branchTaxRate = (item: { taxRateBp: number }, override: { taxRateBp?: number | null } | undefined) => override?.taxRateBp ?? item.taxRateBp;
 
 /** Net fiyat üzerinden kâr marjı (on binde). Maliyet ya da fiyat yoksa null. */
 export function marginBp(price: number, taxRateBp: number, cost: number | null): number | null {
@@ -173,7 +177,7 @@ export class PosCatalogService {
       const [categories, rows, branchPrices, extraBarcodes, schedules, productCategories] = await Promise.all([
         tx.posMenuCategory.findMany({ where: { businessId }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
         tx.posMenuItem.findMany({ where: { businessId }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
-        tx.posMenuItemPrice.findMany({ where: { branchId: { in: branches.map((b) => b.id) } }, select: { itemId: true, branchId: true, price: true, available: true } }),
+        tx.posMenuItemPrice.findMany({ where: { branchId: { in: branches.map((b) => b.id) } }, select: { itemId: true, branchId: true, price: true, available: true, taxRateBp: true } }),
         tx.posMenuItemBarcode.findMany({ where: { businessId }, orderBy: BARCODE_ORDER, select: { itemId: true, barcode: true } }),
         tx.posMenuPriceSchedule.findMany({ where: { businessId, appliedAt: null, cancelledAt: null, channel: null }, orderBy: [{ effectiveFrom: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] }),
         tx.productCategory.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
@@ -213,6 +217,8 @@ export class PosCatalogService {
         itemFields: extra.fields,
         /** Varsa toplu düzenleme, merkeze döndürme, zam ön izlemesi ve terazi dosyası uçları açıktır; tek istekte en çok bu kadar ürün. */
         bulkMax: BULK_MAX,
+        /** Şubeye özel KDV oranı yazılabilir. */
+        branchTax: true,
         /** Varsa şubenin kendi ürün sırası uçları açıktır (docs/sozlesme/sube-urun-sirasi.md). */
         branchItemOrder: true,
         /** Varsa şubenin kendi favorileri uçları açıktır (aynı sözleşme). */
@@ -312,7 +318,7 @@ export class PosCatalogService {
               .filter((p) => p.branchId === null || visible.has(p.branchId))
               .map((p) => ({ id: p.id, branchId: p.branchId, price: p.price, effectiveFrom: p.effectiveFrom, reason: p.reason, createdByName: p.createdByName })),
             deliveryPrices: delivery.get(i.id) ?? [],
-            branchPrices: i.prices.filter((p) => visible.has(p.branchId)).map((p) => ({ branchId: p.branchId, price: p.price, available: p.available, marginBp: p.price !== null ? marginBp(p.price, i.taxRateBp, recipe?.cost ?? null) : null })),
+            branchPrices: i.prices.filter((p) => visible.has(p.branchId)).map((p) => ({ branchId: p.branchId, price: p.price, available: p.available, taxRateBp: p.taxRateBp, marginBp: p.price !== null || p.taxRateBp !== null ? marginBp(p.price ?? i.price, branchTaxRate(i, p), recipe?.cost ?? null) : null })),
           };
         }),
       };
@@ -830,6 +836,7 @@ export class PosCatalogService {
       if (!item) throw new NotFoundException('Ürün bulunamadı.');
       if (!branch || branch.businessId !== item.businessId || branch.archivedAt) throw new NotFoundException('Şube bulunamadı.');
       if (!access.coversBranch(PERM, branch)) throw new ForbiddenException('Bu şubenin fiyatlarını değiştirme yetkiniz yok.');
+      if (dto.taxRateBp != null) await assertBranchTax(tx, item.businessId, dto.taxRateBp, item.kind);
       return (await applyBranchPrices(tx, access, item.businessId, [{ item, branchId, dto }], await actorName(tx, access), true))[0];
     });
   }
@@ -916,7 +923,7 @@ export class PosCatalogService {
           code: i.code,
           barcode: i.barcode,
           price: defs.items.get(i.id)?.price ?? e.price,
-          taxRateBp: i.taxRateBp,
+          taxRateBp: defs.rows.get(i.id)?.taxRateBp ?? i.taxRateBp,
           color: i.color,
           sortOrder: i.sortOrder,
           // POS-3: şubede tükendi (ekranda pasif, eklenemez).
@@ -987,6 +994,12 @@ export class PosCatalogService {
   }
 }
 
+/** Şubenin oranı işletmede bilinen bir oran olmalı; menü ürününün oranı bileşenlerinden gelir. */
+export async function assertBranchTax(tx: Tx, businessId: string, rateBp: number, kind = 'ITEM') {
+  if (kind === 'SET') throw new BadRequestException({ statusCode: 400, code: 'POS_SET_TAX', message: tmsg('Menü ürününün KDV oranı bileşenlerinden gelir; oranı bileşenlerde değiştirin.') });
+  if (!(await knownTaxRate(tx, businessId, rateBp))) throw new BadRequestException({ statusCode: 400, code: 'POS_TAX_RATE_INVALID', message: tmsg('Bu KDV oranı işletmede tanımlı değil.') });
+}
+
 /**
  * Şube fiyatı ve satış durumu, ürün kartındaki kurallarla. Fiyat versiyonu
  * açıksa fiyat taslağa yazılır; satış durumu ve şube fiyatının kaldırılması
@@ -1003,6 +1016,7 @@ export async function applyBranchPrices(tx: Tx, access: CatalogActor, businessId
   const now = Date.now();
   const times = new Map<string, number>();
   const audits: AuditEntry[] = [];
+  const taxes = new Map<string, { item: string; branch: string; rate: number | null }>();
   const menu = new MenuChanges();
   const results = list.map(({ item, branchId, dto }) => {
     const itemId = item.id;
@@ -1036,17 +1050,21 @@ export async function applyBranchPrices(tx: Tx, access: CatalogActor, businessId
         changedAt: new Date(at),
       });
     }
-    audits.push({ action: 'pos.branch_price_set', entityType: 'PosMenuItem', entityId: itemId, meta: { branchId, before, after: { price: after.price, available: after.available }, ...('keyPrefix' in access ? { via: 'API', keyPrefix: access.keyPrefix } : {}) } });
-    return { branchId, price, available, effectivePrice: after.price, ...(priceDraft ? { priceDraft: true } : {}) };
+    const oldTax = (taxes.has(key) ? taxes.get(key)!.rate : item.prices.find((p) => p.branchId === branchId)?.taxRateBp) ?? null;
+    const tax = dto.taxRateBp !== undefined && dto.taxRateBp !== oldTax ? { before: oldTax, after: dto.taxRateBp } : null;
+    if (dto.taxRateBp !== undefined) taxes.set(key, { item: itemId, branch: branchId, rate: dto.taxRateBp });
+    audits.push({ action: 'pos.branch_price_set', entityType: 'PosMenuItem', entityId: itemId, meta: { branchId, before, after: { price: after.price, available: after.available }, ...(tax ? { taxRateBp: tax } : {}), ...('keyPrefix' in access ? { via: 'API', keyPrefix: access.keyPrefix } : {}) } });
+    return { branchId, price, available, effectivePrice: after.price, ...(dto.taxRateBp !== undefined ? { taxRateBp: dto.taxRateBp } : {}), ...(priceDraft ? { priceDraft: true } : {}) };
   });
   if (drafts.length) await draftPrices(tx, access, businessId, drafts);
-  // Fiyatı da satış durumu da varsayılana dönen kayıt silinir; şubenin personel puanı aynı satırda durduğundan puanlı kayıt kalır.
+  await saveBranchTaxes(tx, access.accountId, [...taxes.values()], name);
+  // Fiyatı da satış durumu da varsayılana dönen kayıt silinir; şubenin personel puanı ve KDV oranı aynı satırda durduğundan onları taşıyan kayıt kalır.
   const plain = [...rows.values()].filter((r) => r.price === null && r.available);
   if (plain.length) {
     // `CASE`: istatistiği henüz güncellenmemiş tabloda düz `staff_points IS NULL` tek satır sayılır ve liste her satır için baştan taranır (50.000 kayıtta dakikalar).
     await tx.$executeRaw`
       DELETE FROM pos_menu_item_prices p USING jsonb_to_recordset(${JSON.stringify(plain)}::jsonb) AS v(item uuid, branch uuid)
-      WHERE p.item_id = v.item AND p.branch_id = v.branch AND p.account_id = ${access.accountId}::uuid AND CASE WHEN p.staff_points IS NULL THEN true ELSE false END`;
+      WHERE p.item_id = v.item AND p.branch_id = v.branch AND p.account_id = ${access.accountId}::uuid AND CASE WHEN p.staff_points IS NULL AND p.tax_rate_bp IS NULL THEN true ELSE false END`;
     await tx.$executeRaw`
       UPDATE pos_menu_item_prices p SET price = NULL, available = true, updated_by_name = ${name}, updated_at = ${new Date()}::timestamp
       FROM jsonb_to_recordset(${JSON.stringify(plain)}::jsonb) AS v(item uuid, branch uuid)

@@ -347,6 +347,8 @@ export class BranchPriceDto {
   /** Boş: işletmenin varsayılan fiyatı geçer. */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(100_000_000) price?: number | null;
   @IsOptional() @IsBoolean() available?: boolean;
+  /** Şubenin KDV oranı (on binde); boş: ürünün oranı. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(10_000) taxRateBp?: number | null;
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 200) priceReason?: string | null;
 }
 

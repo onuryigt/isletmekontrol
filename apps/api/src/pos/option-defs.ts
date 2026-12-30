@@ -8,7 +8,7 @@ import type { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
 import { counterState } from './stock-counter';
-import { effectivePrice } from './catalog.service';
+import { branchTaxRate, effectivePrice } from './catalog.service';
 import { byItem } from './catalog-rows';
 import { i18nOf, imageUrlOf } from './catalog-extras';
 import { hasLimits, rulesInItem } from './item-groups';
@@ -28,7 +28,7 @@ type ItemRow = {
   saleUnit: string;
   menuCategoryId: string | null;
   menuCategory: { name: string } | null;
-  prices: { price: number | null; available: boolean }[];
+  prices: { price: number | null; available: boolean; taxRateBp: number | null }[];
 };
 
 const ITEM_SELECT = {
@@ -92,9 +92,10 @@ export async function loadMenuDefs(tx: Tx, businessId: string, branchId: string,
   const readItems = async (args: Pick<Prisma.PosMenuItemFindManyArgs, 'where' | 'orderBy'>): Promise<ItemRow[]> => {
     const items = await tx.posMenuItem.findMany({ ...args, select: ITEM_SELECT });
     if (!items.length) return [];
-    const prices = await tx.posMenuItemPrice.findMany({ where: { branchId, ...(rootIds ? { itemId: { in: items.map((i) => i.id) } } : {}) }, select: { itemId: true, price: true, available: true } });
+    const prices = await tx.posMenuItemPrice.findMany({ where: { branchId, ...(rootIds ? { itemId: { in: items.map((i) => i.id) } } : {}) }, select: { itemId: true, price: true, available: true, taxRateBp: true } });
     const pricesOf = byItem(prices);
-    return items.map((i) => ({ ...i, prices: pricesOf(i.id) }));
+    // KDV de fiyat gibi şubede geçerli olandır; bileşen ve seçenekler bunu devralır.
+    return items.map((i) => { const own = pricesOf(i.id); return { ...i, taxRateBp: branchTaxRate(i, own[0]), prices: own }; });
   };
   const roots = await readItems({ where: { businessId, ...(rootIds ? { id: { in: rootIds } } : { archivedAt: null, active: true }) } });
   const rows = new Map<string, ItemRow>(roots.map((r) => [r.id, r]));

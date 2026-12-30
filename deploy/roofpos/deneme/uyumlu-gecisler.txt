@@ -186,3 +186,5 @@
 # Asistan öneri türü listesine üç yeni değer; eski sürüm bunları yazmaz.
 20270301285700_asistan_duzeltme_onerileri ecf83b66bf91036c9733a04ae5cf9fa78522b2bc5974559330eb294bcd3e104f
 20270301285800_asistan_duzeltme_onerileri_denetim 946f18ff339395b041241af5dd2e67a4e088306f3ecbcfbde529d7b64ebae405
+# Şube fiyatı satırına boş geçilebilen KDV oranı; eski sürüm okumaz.
+20270301285900_sube_kdv 9ef829bf17b38cf2201235fce265da3b4f0fa2961d71c5e16155c440d939603f
