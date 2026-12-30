@@ -13,7 +13,7 @@ function setup() {
     $executeRaw: async () => 0,
     $queryRaw: (q: { text: string }) => (q.text.includes('AS w, s.currency') ? Promise.resolve([]) : query(q)),
     business: { findUnique: async () => ({ id: 'işletme', timezone: 'Europe/Istanbul' }) },
-    branch: { findMany: async () => [{ id: 'şube' }] },
+    branch: { findMany: async () => [{ id: 'şube', archivedAt: null, timezone: null, dayCutoffHour: null, salesTarget: null, business: { timezone: 'Europe/Istanbul', archivedAt: null } }] },
     salesReportSettings: { findUnique: async () => null },
   };
   const db = { run: (_: Access, fn: (t: typeof tx) => unknown) => fn(tx) } as unknown as PrismaService;
