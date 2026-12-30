@@ -16,6 +16,7 @@ import { findTour, nextTour, suggestedTour, tourIsHere, type TourDef, useGuideMu
 import type { MenuGroupLike } from '../../lib/navMenu';
 import { TOUR_EVENT } from './events';
 import { t, useLanguage } from '../../i18n';
+import { REVEAL_EVENT } from '../ui/FilterRow';
 import { findTourTarget, localizeTour } from './tourText';
 
 const BALLOON_W = 340;
@@ -43,6 +44,8 @@ export function useTargetRect(selector: string | undefined, step: number) {
       // Seçicideki metin öznitelikleri etkin dile çevrilir; bulunamazsa Türkçe seçici denenir.
       el = findTourTarget(selector);
       if (el) {
+        // Telefonda toplanmış süzgeç satırı açılır: gösterilecek kutu görünür olur.
+        el.dispatchEvent(new CustomEvent(REVEAL_EVENT, { bubbles: true }));
         el.scrollIntoView?.({ block: 'center', behavior: 'auto' });
         update();
         timer = setTimeout(watch, 250);
@@ -240,27 +243,31 @@ function SuggestBox({ tour: source, welcome, onStart, onSnooze, onDismiss, onHid
       role="region"
       aria-label={t('Rehber önerisi')}
       elevation={6}
-      sx={{ position: 'fixed', right: { xs: 12, sm: 24 }, bottom: { xs: 12, sm: 88 }, zIndex: 1200, width: { xs: 'calc(100vw - 24px)', sm: 340 }, p: 2 }}
+      sx={{ position: 'fixed', right: { xs: 12, sm: 24 }, bottom: { xs: 12, sm: 88 }, zIndex: 1200, width: { xs: 'calc(100vw - 24px)', sm: 340 }, p: { xs: 1.5, sm: 2 } }}
     >
       <Stack direction="row" spacing={1.25} alignItems="flex-start">
         <TourIcon color="action" sx={{ mt: 0.25 }} />
         <Box sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
           {welcome && (
-            <Box sx={{ mb: 1.5 }}>
+            <Box sx={{ mb: { xs: 0.75, sm: 1.5 } }}>
               <Typography sx={{ fontWeight: 600, fontSize: 16 }}>{t('Hoş geldiniz')}</Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>{welcome}</Typography>
             </Box>
           )}
           <Typography sx={{ fontWeight: 600, fontSize: 14.5 }}>{t('Kısa bir tur ister misiniz?')}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-            {tour.title}: {tour.summary} {t('{n} adım.', { n: tour.steps.length })}
+            {tour.title}
+            {/* Telefonda kart sayfayı örtmesin: özet yazılmaz, tur zaten adım adım anlatır. */}
+            <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>: {tour.summary}</Box>{' '}
+            <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }} aria-hidden>· </Box>
+            {t('{n} adım.', { n: tour.steps.length })}
           </Typography>
         </Box>
         <IconButton size="small" onClick={onHide} aria-label={t('Öneriyi gizle')}>
           <CloseIcon fontSize="small" />
         </IconButton>
       </Stack>
-      <Stack direction="row" spacing={0.5} justifyContent="flex-end" flexWrap="wrap" useFlexGap sx={{ mt: 1.5, '& > button': { whiteSpace: 'nowrap', paddingInline: 1.25 } }}>
+      <Stack direction="row" spacing={0.5} justifyContent="flex-end" flexWrap="wrap" useFlexGap sx={{ mt: { xs: 0.5, sm: 1.5 }, '& > button': { whiteSpace: 'nowrap', paddingInline: 1.25 } }}>
         <Button size="small" color="inherit" onClick={onDismiss}>
           {t('Bir daha gösterme')}
         </Button>

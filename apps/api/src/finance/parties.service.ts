@@ -550,7 +550,7 @@ export class PartiesService {
       id: r.doc.id,
       date: r.doc.date,
       kind: r.doc.kind,
-      kindLabel: `${INVOICE_KIND_LABEL[r.doc.kind]}${r.doc.isReturn ? ' (iade)' : ''}`,
+      kindLabel: `${labelText(INVOICE_KIND_LABEL[r.doc.kind])}${r.doc.isReturn ? ` (${labelText('iade')})` : ''}`,
       isReturn: r.doc.isReturn,
       status: r.doc.status,
       statusLabel: labelText(INVOICE_STATUS_LABEL[r.doc.status]),
@@ -571,7 +571,7 @@ export class PartiesService {
     return {
       party: { id: row.id, name: row.name, taxId: row.taxId, taxOffice: row.taxOffice, isSupplier: row.isSupplier, isCustomer: row.isCustomer, businessName: row.business.name },
       side,
-      sideLabel: side === 'PAYABLE' ? 'Tedarikçi hesabı (borcumuz)' : 'Müşteri hesabı (alacağımız)',
+      sideLabel: labelText(side === 'PAYABLE' ? 'Tedarikçi hesabı (borcumuz)' : 'Müşteri hesabı (alacağımız)'),
       from: range.from,
       to: range.to,
       opening,

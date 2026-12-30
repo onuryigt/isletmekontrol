@@ -5,7 +5,7 @@
  */
 import { LEAVE_TYPE_LABEL } from '../notifications/format';
 import { fileSlug, pdfDate, pdfHm, pdfMoney, PdfReport, PdfTone } from '../pdf/pdf';
-import type { EstimateDay } from './pay-estimate';
+import { type EstimateDay, OVERTIME_MODE_LABEL } from './pay-estimate';
 import type { PayEstimatesService } from './pay-estimates.service';
 import { CATEGORY_LABEL, KIND_LABEL, METHOD_LABEL } from './staff-payments';
 
@@ -20,13 +20,13 @@ function rateText(rate: Summary['rows'][number]['rate']): string {
   return rate.payType === 'MONTHLY' ? `Aylık ${pdfMoney(rate.amount)}` : `Saatlik ${pdfMoney(rate.amount)}`;
 }
 
-function explanation(r: Pick<Summary, 'conditions' | 'settings' | 'overtimeModeLabel'>): string[] {
+function explanation(r: Pick<Summary, 'conditions' | 'settings' | 'overtimeMode'>): string[] {
   const pct = (v: number) => (v / 100).toLocaleString('tr-TR');
   const paid = r.conditions.paidLeaveTypes.map((t) => LEAVE_TYPE_LABEL[t] ?? t).join(', ');
   return [
     'Aylık ücrette her gün, ücretin o ayın gün sayısına bölünmüş payıdır. Devamsız gün ve ücretsiz izin günü bu pay kadar kesilir; hafta tatili, resmi tatil ve ücretli izin maaşa dahildir.',
     `Saatlik ücrette olağan çalışma süresi ödenir. Ücretli izin günü ile o hafta çalışıldıysa hafta tatili ve resmi tatil, günlük olağan süre (${pdfHm(r.conditions.dailyMinutes)} saat) kadar ödenir.`,
-    `Fazla mesai: ${r.overtimeModeLabel.toLocaleLowerCase('tr')}, saat ücreti × ${pct(r.settings.overtimeRatePct)}. Hafta tatilinde çalışma × ${pct(r.settings.restDayRatePct)}, resmi tatilde çalışma × ${pct(r.settings.holidayRatePct)}.`,
+    `Fazla mesai: ${OVERTIME_MODE_LABEL[r.overtimeMode].toLocaleLowerCase('tr')}, saat ücreti × ${pct(r.settings.overtimeRatePct)}. Hafta tatilinde çalışma × ${pct(r.settings.restDayRatePct)}, resmi tatilde çalışma × ${pct(r.settings.holidayRatePct)}.`,
     `Ücretli sayılan izinler: ${paid}. Diğer izinler ücretsiz sayılır.`,
     'Vergi, SGK primi ve yasal kesintiler hesaplanmaz. Tutarlar ücret kaydına girilen tutar üzerindendir.',
   ];
@@ -47,7 +47,7 @@ export async function estimateSummaryPdf(r: Summary, now: Date): Promise<Buffer>
     meta: [
       ['İşletme', r.business.name],
       ['Şubeler', r.branches.map((b) => b.name).join(', ') || '–'],
-      ['Fazla mesai', r.overtimeModeLabel],
+      ['Fazla mesai', OVERTIME_MODE_LABEL[r.overtimeMode]],
     ],
     landscape: true,
     footerNote: NOTE,
@@ -138,7 +138,7 @@ export async function estimatePersonPdf(r: Person, now: Date): Promise<Buffer> {
     meta: [
       ['İşletme', r.business.name],
       ['Ücret', rateText(p.rate)],
-      ['Fazla mesai', r.overtimeModeLabel],
+      ['Fazla mesai', OVERTIME_MODE_LABEL[r.overtimeMode]],
     ],
     footerNote: NOTE,
     generatedAt: now,

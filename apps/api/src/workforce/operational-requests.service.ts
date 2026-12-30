@@ -9,7 +9,7 @@ import { membersCoveringPerson } from '../notifications/recipients';
 import { NotificationsService } from '../notifications/notifications.service';
 import { DAY, dayIn } from './dates';
 import { isForgottenOpen } from './open-record';
-import { minutesText } from './overtime.service';
+import { durationText, minutesText } from './overtime.service';
 import { CreateOperationalRequestDto, DecideOperationalRequestDto, OperationalKind, OperationalRequestQueryDto } from './phase41.dto';
 import { branchFilter, loadBranch, visibility, workplacesOf } from './workplace';
 import { labelText } from '../i18n/label-text';
@@ -248,11 +248,11 @@ export class OperationalRequestsService {
       kind: 'OPREQ_DECIDED',
       title: (lang) =>
         dto.decision === 'APPROVED'
-          ? t(lang, '{tur} talebiniz onaylandı{sure}', { tur: t(lang, def.label), sure: granted ? ` (${minutesText(granted)})` : '' })
+          ? t(lang, '{tur} talebiniz onaylandı{sure}', { tur: t(lang, def.label), sure: granted ? ` (${durationText(granted, lang)})` : '' })
           : t(lang, '{tur} talebiniz reddedildi', { tur: t(lang, def.label) }),
       body: (lang) =>
         [
-          granted !== null && current.minutes !== null && granted !== current.minutes ? t(lang, 'İstediğiniz süre {sure}.', { sure: minutesText(current.minutes) }) : null,
+          granted !== null && current.minutes !== null && granted !== current.minutes ? t(lang, 'İstediğiniz süre {sure}.', { sure: durationText(current.minutes, lang) }) : null,
           note ? t(lang, 'Not: {not}', { not: note }) : null,
         ]
           .filter(Boolean)

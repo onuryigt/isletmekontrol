@@ -44,6 +44,7 @@ import { NoticeText, requestApprovedNotice, requestRejectedNotice, requestShippe
 import { t, type Lang } from '../i18n/dictionary';
 import { currentLanguage, requestLanguage } from '../i18n/language';
 import { trContains } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 const REQUESTERS = ['STOCK_REQUEST', 'STOCK_TRANSFER'] as const satisfies readonly PermissionKey[];
 const SUPPLIERS = ['STOCK_TRANSFER'] as const satisfies readonly PermissionKey[];
@@ -606,7 +607,7 @@ export class StockRequestsService {
       documentNo: r.documentNo,
       status,
       // Mal hâlâ hazırlanıyorsa "Sevk edildi" yazılmaz.
-      statusLabel: preparing && r.status === 'SHIPPED' ? 'Sevkiyat hazırlanıyor' : REQUEST_STATUS_LABEL[status],
+      statusLabel: labelText(preparing && r.status === 'SHIPPED' ? 'Sevkiyat hazırlanıyor' : REQUEST_STATUS_LABEL[status]),
       /** Sevklerinden en az biri hazırlanıyor, henüz gönderilmedi. */
       preparing,
       createdAt: r.createdAt,

@@ -42,7 +42,7 @@ import { ApiError } from '../../api/client';
 import { BarChart } from '../../components/charts/BarChart';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { ResponsiveTable } from '../../components/ResponsiveTable';
-import { filterRowSx, SectionCard, StatTile, StatusBadge } from '../../components/ui';
+import { FilterRow, SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { API_BASE } from '../../config';
 import { dayEdge, durationText, EVENT_KIND_LABEL, KEY_STATUS, query, SCOPE_LABEL, shortDay } from '../../lib/apiAccess';
 import { fmtDateTime, fmtNumber } from '../../lib/format';
@@ -807,7 +807,7 @@ function WritesTab({ params, go }: { params: URLSearchParams; go: Go }) {
       <Typography variant="body2" color="text.secondary">
         {translate('Kasa anahtarlarının ve veri API\'si anahtarlarının hesaba yazdığı her kayıt. "Onaylayan", anahtarı oluşturan kişidir. Tarih seçilmezse son 30 gün gösterilir.')}
       </Typography>
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap" sx={filterRowSx}>
+      <FilterRow direction={{ xs: 'column', md: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap">
         <TextField size="small" type="date" label={translate('Başlangıç')} value={from} onChange={(e) => go({ bas: e.target.value || null })} InputLabelProps={{ shrink: true }} />
         <TextField size="small" type="date" label={translate('Bitiş')} value={to} onChange={(e) => go({ bit: e.target.value || null })} InputLabelProps={{ shrink: true }} />
         <TextField select size="small" label={translate('Onaylayan')} value={approvedById} onChange={(e) => go({ onaylayan: e.target.value || null })} sx={{ minWidth: 180 }}>
@@ -826,7 +826,7 @@ function WritesTab({ params, go }: { params: URLSearchParams; go: Go }) {
             </MenuItem>
           ))}
         </TextField>
-      </Stack>
+      </FilterRow>
       <ErrorAlert error={writes.error} />
       {writes.isPending && <Loading />}
       {first && rows.length === 0 && <EmptyState title={translate('Bu dönemde dış bağlantı yazmadı')} text={translate('Kasa yazılımı, yerel ajan ya da veri API\'si satış yazdıkça her gönderim burada bir satır olur.')} />}

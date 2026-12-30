@@ -9,7 +9,7 @@ import { useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
-import { filterRowSx, Meter, SectionCard, StatTile, StatusBadge } from '../../../components/ui';
+import { FilterRow, Meter, SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, fmtPct } from '../../../lib/format';
 import { balanceLabel, kindText, type LoyaltyTx, pointsLabel, SOURCE_LABEL, TX_KIND_LABEL, type TxKind, type TxSource, useLoyaltyReport, useLoyaltyTransactions } from '../../../lib/loyalty';
 import { LoyaltyCurrency } from '../../../lib/loyaltyCurrency';
@@ -58,7 +58,7 @@ export function LoyaltyTransactionsPage() {
           <Tab value="paket-kart" label={translate('Paket ve hediye kartı')} />
         </Tabs>
       )}
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={translate('Süzgeçler')} data-tour="c-sadakat-hareket-suzgec">
+      <FilterRow direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={translate('Süzgeçler')} data-tour="c-sadakat-hareket-suzgec">
         <UnitSelects units={units} showBranch={!scope.all} />
         {units.businessBranches.length > 1 && <FormControlLabel control={<Switch checked={scope.all} onChange={(e) => scope.setAll(e.target.checked)} />} label={translate('Bütün şubeler')} />}
         {!activity && (
@@ -83,7 +83,7 @@ export function LoyaltyTransactionsPage() {
         )}
         <DayField label={translate('Başlangıç')} value={range.from} onChange={(from) => setRange({ ...range, from })} />
         <DayField label={translate('Bitiş')} value={range.to} onChange={(to) => setRange({ ...range, to })} />
-      </Stack>
+      </FilterRow>
       {rangeError && <Typography color="error">{rangeError}</Typography>}
       {(units.scope.isPending || (!activity && list.isPending)) && !rangeError && <Loading />}
       <ErrorAlert error={units.scope.error ?? (activity ? null : list.error)} />
@@ -208,12 +208,12 @@ export function LoyaltyReportPage() {
           <Tab value="uyeler" label={translate('Üye raporu')} />
         </Tabs>
       )}
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={translate('Süzgeçler')} data-tour="c-sadakat-rapor-suzgec">
+      <FilterRow direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={translate('Süzgeçler')} data-tour="c-sadakat-rapor-suzgec">
         <UnitSelects units={units} showBranch={!scope.all} />
         {units.businessBranches.length > 1 && <FormControlLabel control={<Switch checked={scope.all} onChange={(e) => scope.setAll(e.target.checked)} />} label={translate('Bütün şubeler')} />}
         <DayField label={translate('Başlangıç')} value={range.from} onChange={(from) => setRange({ ...range, from })} />
         <DayField label={translate('Bitiş')} value={range.to} onChange={(to) => setRange({ ...range, to })} />
-      </Stack>
+      </FilterRow>
       {rangeError && <Typography color="error">{rangeError}</Typography>}
       {(units.scope.isPending || (!members && report.isPending)) && !rangeError && <Loading />}
       <ErrorAlert error={units.scope.error ?? (members ? null : report.error)} />

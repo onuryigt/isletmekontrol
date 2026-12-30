@@ -21,6 +21,7 @@ import { groupScope, loadGroups, rollUp } from './stock-category-tree';
 import { ConsumptionQueryDto, UsageExportQueryDto, UsageQueryDto } from './stock2.dto';
 import { t, type Lang } from '../i18n/dictionary';
 import { trMatch } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 const r4 = (n: number) => Math.round(n * 10_000) / 10_000;
 const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
@@ -123,7 +124,7 @@ export class StockReportsService {
       return {
         from: r.range.fromDay,
         to: r.range.toDay,
-        types: r.types.map((t) => ({ key: t, label: MOVEMENT_TYPES[t].label, direction: MOVEMENT_TYPES[t].direction })),
+        types: r.types.map((t) => ({ key: t, label: labelText(MOVEMENT_TYPES[t].label), direction: MOVEMENT_TYPES[t].direction })),
         warehouses: r.warehouses.map((w) => ({ id: w.id, name: w.name, branchId: w.branchId })),
         items: r.items,
         /** Grup toplamları; üst grup altındakileri kapsar. Birimleri farklı olduğundan miktar toplanmaz. */

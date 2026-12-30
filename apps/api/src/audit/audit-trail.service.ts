@@ -20,10 +20,11 @@ import { accountZone, localStamp } from '../reports/local-stamp';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { audit, AUDIT_ACTIONS, publicMeta } from './audit';
 import { auditChanges, omittedRows } from './changes';
-import { requestLanguage } from '../i18n/language';
+import { requestLanguage, currentLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { escapeLike, foldTr, trWhere } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 const LABELS = AUDIT_ACTIONS as Record<string, string>;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() || undefined : value);
@@ -82,7 +83,7 @@ export class AuditTrailService {
     if (q.q) {
       const needle = foldTr(q.q);
       const actions = Object.entries(LABELS)
-        .filter(([key, label]) => foldTr(label).includes(needle) || key.includes(needle))
+        .filter(([key, label]) => foldTr(label).includes(needle) || foldTr(labelText(label)).includes(needle) || key.includes(needle))
         .map(([key]) => key);
       and.push({
         OR: [
@@ -100,7 +101,6 @@ export class AuditTrailService {
     rows: { id: string; action: string; actorUserId: string | null; entityType: string | null; entityId: string | null; meta: Prisma.JsonValue; ip: string | null; createdAt: Date }[],
     access: Access,
     lang: Lang = 'tr',
-    changesLang: Lang = lang,
   ) {
     const stock = access.isOwner || seesCost(access, await costBranches(tx));
     const sees = {
@@ -112,7 +112,7 @@ export class AuditTrailService {
     const shown = rows.map((r) => {
       // Eski ve yeni değerler süzülmüş ayrıntıdan okunur: gizlenen tutar burada da görünmez.
       const meta = auditMetaFor(r.action, r.meta, sees);
-      return { meta, changes: auditChanges(meta, changesLang) };
+      return { meta, changes: auditChanges(meta, lang) };
     });
     const actorIds = [...new Set(rows.map((r) => r.actorUserId).filter((x): x is string => !!x))];
     const actors = actorIds.length ? await tx.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, fullName: true, email: true } }) : [];
@@ -137,7 +137,7 @@ export class AuditTrailService {
       return {
         id: r.id,
         action: r.action,
-        label: LABELS[r.action] ?? r.action,
+        label: LABELS[r.action] ? t(lang, LABELS[r.action]) : r.action,
         entityType: r.entityType,
         entityId: r.entityId,
         meta: publicMeta(meta),
@@ -156,7 +156,7 @@ export class AuditTrailService {
     const limit = q.limit ?? 50;
     return this.db.run(access, async (tx) => {
       const rows = await tx.auditLog.findMany({ where: this.where(q), orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: limit });
-      const items = await this.decorate(tx, rows, access, 'tr', await requestLanguage());
+      const items = await this.decorate(tx, rows, access, await requestLanguage());
       return { items, nextBefore: rows.length === limit ? rows[rows.length - 1].createdAt : null };
     });
   }
@@ -176,8 +176,8 @@ export class AuditTrailService {
       for (const a of actions) groups.set(a.action.split('.')[0], a.action.split('.')[0]);
       return {
         actions: actions
-          .map((a) => ({ action: a.action, label: LABELS[a.action] ?? a.action, count: a._count._all }))
-          .sort((x, y) => x.label.localeCompare(y.label, 'tr')),
+          .map((a) => ({ action: a.action, label: labelText(LABELS[a.action]) ?? a.action, count: a._count._all }))
+          .sort((x, y) => x.label.localeCompare(y.label, currentLanguage())),
         actionGroups: [...groups.keys()].sort().map((g) => `${g}.`),
         entityTypes: types
           .filter((t) => t.entityType)

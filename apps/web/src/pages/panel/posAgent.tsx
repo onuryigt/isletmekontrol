@@ -37,7 +37,7 @@ import { useState } from 'react';
 
 import type { Branch, Business, ErrorGuideEntry, PosAgentInfo, PosAgentSetupResult, PosSource, SourceEventKind, SourceEventOutcome, SourceEventPage } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../components/common';
-import { filterRowSx, SectionCard, StatTile, StatusBadge } from '../../components/ui';
+import { FilterRow, SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import {
   AGENT_STATUS,
   dayEdge,
@@ -388,7 +388,7 @@ export function EventsTab({ sources, params, go }: { sources: PosSource[]; param
 
   return (
     <Stack spacing={2}>
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap" sx={filterRowSx}>
+      <FilterRow direction={{ xs: 'column', md: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap">
         <TextField select size="small" label={t('Kaynak')} value={sourceId} onChange={(e) => go({ kaynak: e.target.value || null })} sx={{ minWidth: 200 }}>
           <MenuItem value="">{t('Tümü')}</MenuItem>
           {pushSources.map((s) => (
@@ -418,7 +418,7 @@ export function EventsTab({ sources, params, go }: { sources: PosSource[]; param
         {(sourceId || outcome || kind || code || from || to) && (
           <Button onClick={() => go({ kaynak: null, sonuc: null, tur: null, kod: null, bas: null, bit: null })}>{t('Süzgeçleri temizle')}</Button>
         )}
-      </Stack>
+      </FilterRow>
       <Typography variant="body2" color="text.secondary">
         {t('Tarih seçilmezse son 7 gün gösterilir. Kayıtlar 90 gün tutulur; gönderilen verinin kendisi günlüğe yazılmaz, yalnızca sayısı ve sonucu.')}
       </Typography>

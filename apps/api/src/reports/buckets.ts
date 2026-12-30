@@ -3,7 +3,8 @@
  * başlar. Rapor aralığının kenarındaki dönemler aralığa göre kırpılır:
  * dönemin `from`/`to` günleri raporun içinde kalan kısmıdır.
  */
-import { formatDayRange } from '../notifications/format';
+import { formatDayRange, locale } from '../notifications/format';
+import { currentLanguage } from '../i18n/language';
 
 export type BucketSize = 'day' | 'week' | 'month' | 'year';
 
@@ -33,6 +34,7 @@ export function bucketKey(day: string, size: BucketSize): string {
 
 /** firstDay..lastDay (UTC gece yarıları) aralığını dönemlere böler. */
 export function buckets(firstDay: Date, lastDay: Date, size: BucketSize): Bucket[] {
+  const lang = currentLanguage();
   const out: Bucket[] = [];
   let cur = firstDay;
   while (cur.getTime() <= lastDay.getTime()) {
@@ -45,10 +47,10 @@ export function buckets(firstDay: Date, lastDay: Date, size: BucketSize): Bucket
     const key = bucketKey(iso(cur), size);
     const label =
       size === 'month'
-        ? new Intl.DateTimeFormat('tr-TR', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(cur)
+        ? new Intl.DateTimeFormat(locale(lang), { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(cur)
         : size === 'year'
           ? key
-          : formatDayRange(cur, end);
+          : formatDayRange(cur, end, lang);
     out.push({ key, label, from: iso(cur), to: iso(end) });
     cur = new Date(end.getTime() + DAY);
   }

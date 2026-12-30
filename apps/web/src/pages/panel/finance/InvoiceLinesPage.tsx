@@ -2,11 +2,12 @@
  * Fatura kalemleri: onaylı faturaların satırları tek listede. Süzgeçler,
  * dışa aktarma ve ürün adına göre tedarikçi bazında fiyat geçmişi.
  */
-import { Alert, Button, Card, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Button, Card, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { StackedTable } from '../../../components/table/StackedTable';
 import { useState } from 'react';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
-import { StatusBadge } from '../../../components/ui';
+import { KEEP_VISIBLE, StatusBadge } from '../../../components/ui';
 import { financeQs } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { changeLabel, qtyInput, useInvoiceLines, usePriceHistory } from '../../../lib/ledger';
@@ -72,7 +73,7 @@ function PriceHistoryDialog({ productName, branchId, stockProductId, onClose }: 
             <Typography variant="caption" color="text.secondary">
               {t('{n} alış · en düşük {dusuk} · en yüksek {yuksek}', { n: s.count, dusuk: fmtMoney(s.minPrice), yuksek: fmtMoney(s.maxPrice) })}
             </Typography>
-            <TableContainer>
+            <StackedTable>
               <Table size="small" aria-label={t('{partyName} alışları', { partyName: s.partyName })}>
                 <TableBody>
                   {s.points.slice(0, 12).map((pt) => (
@@ -89,7 +90,7 @@ function PriceHistoryDialog({ productName, branchId, stockProductId, onClose }: 
                   ))}
                 </TableBody>
               </Table>
-            </TableContainer>
+            </StackedTable>
           </Stack>
         ))}
         <Typography variant="caption" color="text.secondary">
@@ -137,7 +138,7 @@ export function InvoiceLinesPage() {
           ))}
         </TextField>
         <TagFilter businessId={scope.businessId} value={tagId} onChange={setTagId} />
-        <TextField size="small" label={t('Ara')} placeholder={t('Ürün adı ya da belge no')} value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
+        <TextField {...KEEP_VISIBLE} size="small" label={t('Ara')} placeholder={t('Ürün adı ya da belge no')} value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
       </FilterBar>
       {rangeError && (
         <Alert severity="warning" sx={{ mb: 2 }}>
@@ -158,7 +159,7 @@ export function InvoiceLinesPage() {
           {data.items.length === 0 ? (
             <EmptyState title={t('Bu aralıkta onaylı fatura kalemi yok')} text={t('Kalemler fatura onaylandıktan sonra burada görünür.')} />
           ) : (
-            <TableContainer component={Card}>
+            <StackedTable component={Card}>
               <Table data-tour="muh-kalem-tablo" size="small" aria-label={t('Fatura kalemleri')}>
                 <TableHead>
                   <TableRow>
@@ -208,7 +209,7 @@ export function InvoiceLinesPage() {
                   ))}
                 </TableBody>
               </Table>
-            </TableContainer>
+            </StackedTable>
           )}
         </>
       )}

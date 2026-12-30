@@ -5,7 +5,7 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import { EmptyState } from '../../../../components/common';
 import { ResponsiveTable } from '../../../../components/ResponsiveTable';
-import { filterRowSx, SectionCard, StatTile } from '../../../../components/ui';
+import { FilterRow, KEEP_VISIBLE, SectionCard, StatTile } from '../../../../components/ui';
 import { t } from '../../../../i18n';
 import { connectedRows, platformLabel, type PlatformOverview, type PlatformRow, STATE_LABEL, totalsByCurrency } from '../../../../lib/deliveryPlatforms';
 import { fmtMoney, fmtNumber } from '../../../../lib/format';
@@ -102,8 +102,8 @@ export function PlatformStates({ data }: { data: PlatformOverview }) {
         </Grid>
       </Grid>
       <SectionCard title={label} subtitle={t('Sayılar her şubenin kendi iş günündendir. Liste dakikada bir yenilenir.')}>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }}>
-          <TextField size="small" label={t('Şube ara')} value={search} onChange={(e) => setSearch(e.target.value)} />
+        <FilterRow direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
+          <TextField {...KEEP_VISIBLE} size="small" label={t('Şube ara')} value={search} onChange={(e) => setSearch(e.target.value)} />
           <TextField select size="small" label={t('Platform')} value={platform} onChange={(e) => setPlatform(e.target.value)} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
             <MenuItem value="">{t('Hepsi')}</MenuItem>
             {[...new Set(rows.map((r) => r.platform))].map((p) => (
@@ -117,7 +117,7 @@ export function PlatformStates({ data }: { data: PlatformOverview }) {
             <MenuItem value="OPEN">{t(STATE_LABEL.OPEN)}</MenuItem>
             <MenuItem value="CLOSED">{t(STATE_LABEL.CLOSED)}</MenuItem>
           </TextField>
-        </Stack>
+        </FilterRow>
         <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mb: 1.5 }} role="group" aria-label={t('Seçilenlere uygula')} data-tour="g-platform-toplu">
           {narrow && shown.length > 0 && (
             <Button sx={{ minHeight: 44 }} onClick={toggleAll}>

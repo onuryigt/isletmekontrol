@@ -5,7 +5,8 @@
  * Personel kendi puanını telefonda (/m/puanim) görür.
  */
 import { useSafePost } from '../../../lib/safePost';
-import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Grid, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Grid, MenuItem, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { StackedTable } from '../../../components/table/StackedTable';
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
@@ -71,7 +72,7 @@ export function PosStaffWalletsPage() {
                 </Grid>
               </Grid>
               <SectionCard padding={0}>
-                <TableContainer>
+                <StackedTable>
                   <Table size="small" aria-label={translate('Personel puanları')}>
                     <TableHead>
                       <TableRow>
@@ -91,7 +92,7 @@ export function PosStaffWalletsPage() {
                       ))}
                     </TableBody>
                   </Table>
-                </TableContainer>
+                </StackedTable>
               </SectionCard>
             </>
           )}

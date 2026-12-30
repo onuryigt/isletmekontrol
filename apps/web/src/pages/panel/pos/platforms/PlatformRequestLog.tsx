@@ -6,7 +6,7 @@ import { ErrorAlert } from '../../../../components/common';
 import { ResponsiveTable } from '../../../../components/ResponsiveTable';
 import { DateRangeField } from '../../../../components/table/DateRangeField';
 import { useUrlFilters } from '../../../../components/table/useUrlFilters';
-import { filterRowSx, SectionCard } from '../../../../components/ui';
+import { FilterRow, SectionCard } from '../../../../components/ui';
 import { t } from '../../../../i18n';
 import { COURIERS, platformLabel, type PlatformBranch, type PlatformRequest, usePlatformRequests } from '../../../../lib/deliveryPlatforms';
 import { shiftDay } from '../../../../lib/finance';
@@ -65,7 +65,7 @@ export function PlatformRequestLog({ branches }: { branches: PlatformBranch[] })
   const searchOrder = () => change({ siparis: order.trim() });
   return (
     <SectionCard title={label} subtitle={t('Sipariş neden gelmedi, onay neden gitmedi: platforma giden her isteğin saati ve sonucu. En yenisi üstte.')}>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }}>
+      <FilterRow direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
         <DateRangeField value={{ from: f.from, to: f.to }} onChange={(r) => change(r)} maxDays={q.data?.retentionDays ?? 30} />
         {branches.length > 1 && (
           <TextField select size="small" label={t('Şube')} value={f.sube} onChange={(e) => change({ sube: e.target.value })} slotProps={selectSlots}>
@@ -122,7 +122,7 @@ export function PlatformRequestLog({ branches }: { branches: PlatformBranch[] })
             {t('Süzgeçleri temizle')}
           </Button>
         )}
-      </Stack>
+      </FilterRow>
       {q.data && !stale && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
           {t('Kayıt: {n}', { n: fmtNumber(q.data.total) })} · {t('Hatalı: {n}', { n: fmtNumber(q.data.errors) })}

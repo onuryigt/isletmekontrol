@@ -21,6 +21,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../components/table/StackedTable';
 import { FormEvent, useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
@@ -146,7 +147,7 @@ export function ApprovalsPage() {
           ) : items.length === 0 ? (
             <EmptyState title={search ? translate('Aramaya uyan talep yok') : translate('Onay bekleyen iş yok')} text={search ? translate('Aramayı temizleyip tekrar deneyin.') : translate('Yeni talep geldiğinde burada ve menüdeki sayaçta görünür.')} />
           ) : (
-            <Box sx={{ overflowX: 'auto' }}>
+            <StackedTable>
               <Table size="small" aria-label={translate('Onay bekleyen talepler')}>
                 <TableHead>
                   <TableRow>
@@ -247,7 +248,7 @@ export function ApprovalsPage() {
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
                 {translate('{n} talep listeleniyor, {karar} tanesinde karar sizde.', { n: items.length, karar: items.filter((i) => i.canDecide).length })}
               </Typography>
-            </Box>
+            </StackedTable>
           )}
         </>
       )}

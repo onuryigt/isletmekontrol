@@ -34,7 +34,7 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { CardSortControl, ResponsiveTable } from '../../../components/ResponsiveTable';
-import { filterRowSx, StatTile, StatusBadge } from '../../../components/ui';
+import { FilterRow, KEEP_VISIBLE, StatTile, StatusBadge } from '../../../components/ui';
 import { financeQs } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { LEDGER_INVALIDATE, type LedgerTag, type Party, type PartyRole, partyPath, taxIdHint, useParties } from '../../../lib/ledger';
@@ -318,15 +318,15 @@ export function PartiesPage({ role }: { role: PartyRole }) {
             )}
             {data?.canCreate && scope.businessId && (
               <Button data-tour="muh-cari-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-                {copy.add}
+                {translate(copy.add)}
               </Button>
             )}
           </Stack>
         }
       />
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={translate('Süzgeçler')}>
+      <FilterRow direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={translate('Süzgeçler')}>
         <BusinessSelect businesses={scope.businesses} value={scope.businessId} onChange={scope.setBusinessId} />
-        <TextField size="small" label={translate('Ara')} placeholder={translate('Ad, ilgili kişi, telefon ya da vergi no')} value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 240 }} slotProps={{ htmlInput: { maxLength: 80 } }} />
+        <TextField {...KEEP_VISIBLE} size="small" label={translate('Ara')} placeholder={translate('Ad, ilgili kişi, telefon ya da vergi no')} value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 240 }} slotProps={{ htmlInput: { maxLength: 80 } }} />
         {(data?.cities.length ?? 0) > 0 && (
           <TextField select size="small" label={translate('İl')} value={data?.cities.includes(city) ? city : ''} onChange={(e) => setCity(e.target.value)} sx={{ minWidth: 140 }}>
             <MenuItem value="">{translate('Bütün iller')}</MenuItem>
@@ -345,7 +345,7 @@ export function PartiesPage({ role }: { role: PartyRole }) {
         </TextField>
         <TagFilter businessId={scope.businessId} value={tagId} onChange={setTagId} />
         <FormControlLabel control={<Checkbox checked={archived} onChange={(e) => setArchived(e.target.checked)} />} label={translate('Arşivdekiler')} />
-      </Stack>
+      </FilterRow>
       {(scope.scope.isPending || (list.isPending && !!scope.businessId)) && <Loading />}
       <ErrorAlert error={scope.scope.error ?? list.error} />
 
@@ -379,7 +379,7 @@ export function PartiesPage({ role }: { role: PartyRole }) {
                 !archived &&
                 scope.businessId && (
                   <Button variant="contained" onClick={() => setEditing('new')}>
-                    {copy.add}
+                    {translate(copy.add)}
                   </Button>
                 )
               }

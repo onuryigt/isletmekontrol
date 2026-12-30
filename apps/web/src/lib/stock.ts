@@ -89,6 +89,8 @@ export interface WarehouseList {
 export interface NamedItem {
   id: string;
   name: string;
+  /** Hazır nedenin ekran dilindeki adı; düzenlemede `name` kullanılır. */
+  label?: string;
   sortOrder: number;
   archived: boolean;
   productCount?: number;

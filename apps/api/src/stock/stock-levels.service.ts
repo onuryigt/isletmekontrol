@@ -58,6 +58,7 @@ import { AdjustDto, ImportOpeningDto, LevelQueryDto, MovementQueryDto, ResetDto,
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { escapeLike, trContains } from '../db/tr-search';
+import { labelText, noteText } from '../i18n/label-text';
 
 const PAGE_SIZE = 100;
 const EXPORT_LIMIT = 20_000;
@@ -398,7 +399,7 @@ export class StockLevelsService {
       createdAt: m.createdAt,
       businessDate: iso(m.businessDate),
       type: m.type as MovementType,
-      typeLabel: MOVEMENT_TYPES[m.type as MovementType].label,
+      typeLabel: labelText(MOVEMENT_TYPES[m.type as MovementType].label),
       productId: m.productId,
       productName: m.product.name,
       productCode: m.product.code,
@@ -416,9 +417,9 @@ export class StockLevelsService {
       sourceType: m.sourceType,
       sourceId: m.sourceId,
       reasonCode: m.reasonCode,
-      reasonLabel: m.type === 'ADJUSTMENT' && m.reasonCode ? (ADJUST_REASONS[m.reasonCode as AdjustReason] ?? m.reasonCode) : null,
-      note: m.note,
-      createdByName: m.createdByName,
+      reasonLabel: m.type === 'ADJUSTMENT' && m.reasonCode ? (labelText(ADJUST_REASONS[m.reasonCode as AdjustReason]) ?? m.reasonCode) : null,
+      note: noteText(m.note),
+      createdByName: labelText(m.createdByName),
     }));
   }
 
@@ -442,9 +443,9 @@ export class StockLevelsService {
         items,
         // Miktar toplamı yalnızca tek ürün süzülmüşse anlamlıdır (birimler karışmaz).
         byType: grouped
-          .map((g) => ({ type: g.type as MovementType, label: MOVEMENT_TYPES[g.type as MovementType].label, count: g._count._all, quantity: q.productId ? Number(g._sum.quantity ?? 0) : null }))
+          .map((g) => ({ type: g.type as MovementType, label: labelText(MOVEMENT_TYPES[g.type as MovementType].label), count: g._count._all, quantity: q.productId ? Number(g._sum.quantity ?? 0) : null }))
           .sort((a, b) => b.count - a.count),
-        types: (Object.keys(MOVEMENT_TYPES) as MovementType[]).map((t) => ({ type: t, label: MOVEMENT_TYPES[t].label, reserved: !!MOVEMENT_TYPES[t].reserved })),
+        types: (Object.keys(MOVEMENT_TYPES) as MovementType[]).map((t) => ({ type: t, label: labelText(MOVEMENT_TYPES[t].label), reserved: !!MOVEMENT_TYPES[t].reserved })),
       };
     });
   }
@@ -686,7 +687,7 @@ export class StockLevelsService {
           cost: wasteWeek._sum.costAmount ?? 0,
           previousCount: wastePrev._count._all,
           previousCost: wastePrev._sum.costAmount ?? 0,
-          byReason: wasteByReason.map((w) => ({ reasonId: w.reasonId, name: reasonName.get(w.reasonId) ?? '', count: w._count._all, cost: w._sum.costAmount ?? 0 })).sort((a, b) => b.cost - a.cost || b.count - a.count),
+          byReason: wasteByReason.map((w) => ({ reasonId: w.reasonId, name: labelText(reasonName.get(w.reasonId)) ?? '', count: w._count._all, cost: w._sum.costAmount ?? 0 })).sort((a, b) => b.cost - a.cost || b.count - a.count),
         },
         entryMonth: { from: iso(monthStart), to: today, count: entryMonth._count._all, total: entryMonth._sum.totalAmount ?? 0 },
         can: { entry: access.has('STOCK_ENTRY'), waste: access.has('STOCK_WASTE'), adjust: access.has('STOCK_ADJUST'), manage: access.has('STOCK_MANAGE') },

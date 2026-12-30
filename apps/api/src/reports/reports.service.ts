@@ -17,6 +17,7 @@ import { t, type Lang } from '../i18n/dictionary';
 import { overlapDays, reportPeriod, ReportPeriod } from './period';
 import { evaluateShift, recordsUntil, unpaidBreakMinutesWithin, workedMinutesWithin } from './punctuality';
 import { PunctualityQueryDto, ReportQueryDto, TaskReportQueryDto } from './reports.dto';
+import { labelText } from '../i18n/label-text';
 
 const PERM = 'REPORT_VIEW';
 const DEFAULT_GRACE = 5;
@@ -455,7 +456,7 @@ export class ReportsService {
       };
       const byAssignee = group(
         (t) => t.assigneeId,
-        (t) => t.assignee?.user.fullName ?? 'Şubedeki herkes',
+        (t) => t.assignee?.user.fullName ?? labelText('Şubedeki herkes'),
       );
       const byBranch = group(
         (t) => t.branchId,

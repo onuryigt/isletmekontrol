@@ -30,13 +30,13 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
   Tabs,
   TextField,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../../components/table/StackedTable';
 import { useMemo, useRef, useState } from 'react';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
@@ -578,7 +578,7 @@ function BusinessRecipes({ scope }: { scope: ReturnType<typeof useStockScope> })
               }
             />
           ) : (
-            <TableContainer component={Card}>
+            <StackedTable component={Card}>
               <Table data-tour="stok-recete-tablo" size="small" aria-label={t('Reçeteler')}>
                 <TableHead>
                   <TableRow>
@@ -676,7 +676,7 @@ function BusinessRecipes({ scope }: { scope: ReturnType<typeof useStockScope> })
                   ))}
                 </TableBody>
               </Table>
-            </TableContainer>
+            </StackedTable>
           )}
         </>
       )}

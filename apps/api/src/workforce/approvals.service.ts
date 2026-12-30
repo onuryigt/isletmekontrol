@@ -9,10 +9,11 @@ import { OpenShiftsService } from './open-shifts.service';
 import { OperationalRequestsService } from './operational-requests.service';
 import { t } from '../i18n/dictionary';
 import { currentLanguage } from '../i18n/language';
-import { isoDate, minutesText, OvertimeService } from './overtime.service';
+import { durationText, isoDate, OvertimeService } from './overtime.service';
 import { ApprovalTab, APPROVAL_TABS, BulkApprovalDto, DecideApprovalDto } from './phase41.dto';
 import { ShiftRequestsService } from './shift-requests.service';
-import { labelText } from '../i18n/label-text';
+import { labelText, replyText } from '../i18n/label-text';
+import { tmsg } from '../i18n/msg';
 
 /** Sekmeler: ad ve karar için gereken yetki. */
 export const APPROVAL_TAB: Record<ApprovalTab, { label: string; permission: string; bulkable: boolean }> = {
@@ -91,18 +92,18 @@ export class ApprovalsService {
           ...base,
           id: r.id,
           kind: r.type,
-          kindLabel: labelText(LEAVE_TYPE_LABEL[r.type]) ?? 'İzin',
+          kindLabel: labelText(LEAVE_TYPE_LABEL[r.type]) ?? labelText('İzin'),
           membershipId: r.membershipId,
           personName: r.personName,
           branchName: r.branchNames.join(', '),
-          detail: `${r.days} gün`,
+          detail: replyText(tmsg('{n} gün', { n: r.days })),
           date: r.startDate,
           endDate: r.endDate,
           note: r.note,
           warning:
             [
-              r.shiftConflicts ? `Bu günlerde ${r.shiftConflicts} planlı vardiyası var.` : null,
-              r.overlaps.length ? `Aynı günlerde ${r.overlaps.length} kişi daha izinli ya da izin istiyor.` : null,
+              r.shiftConflicts ? replyText(tmsg('Bu günlerde {n} planlı vardiyası var.', { n: r.shiftConflicts })) : null,
+              r.overlaps.length ? replyText(tmsg('Aynı günlerde {n} kişi daha izinli ya da izin istiyor.', { n: r.overlaps.length })) : null,
             ]
               .filter(Boolean)
               .join(' ') || null,
@@ -120,15 +121,15 @@ export class ApprovalsService {
             ...base,
             id: r.id,
             kind: r.type,
-            kindLabel: labelText(SHIFT_REQUEST_LABEL[r.type]) ?? 'Vardiya talebi',
+            kindLabel: labelText(SHIFT_REQUEST_LABEL[r.type]) ?? labelText('Vardiya talebi'),
             membershipId: r.requesterId,
             personName: r.requesterName,
-            branchName: r.targetBranchName ? `${r.branchName} ve ${r.targetBranchName}` : r.branchName,
-            detail: r.type === 'CHANGE' ? 'Vardiya saatinin değişmesini istiyor' : r.type === 'SWAP' ? `${r.targetName ?? 'İş arkadaşı'} ile takas` : `${r.targetName ?? 'İş arkadaşı'} devralacak`,
+            branchName: r.targetBranchName ? new Intl.ListFormat(currentLanguage(), { type: 'conjunction' }).format([r.branchName, r.targetBranchName]) : r.branchName,
+            detail: replyText(r.type === 'CHANGE' ? 'Vardiya saatinin değişmesini istiyor' : tmsg(r.type === 'SWAP' ? '{ad} ile takas' : '{ad} devralacak', { ad: r.targetName ?? labelText('İş arkadaşı') })),
             startsAt: r.type === 'CHANGE' && r.requestedStartsAt ? r.requestedStartsAt : r.shift.startsAt,
             endsAt: r.type === 'CHANGE' && r.requestedEndsAt ? r.requestedEndsAt : r.shift.endsAt,
             note: r.note,
-            warning: r.problem,
+            warning: replyText(r.problem),
             createdAt: r.createdAt,
             expiresAt: r.expiresAt,
             canDecide: r.canDecide,
@@ -144,15 +145,15 @@ export class ApprovalsService {
               ...base,
               id: a.id,
               kind: 'OPEN_SHIFT',
-              kindLabel: 'Açık vardiya başvurusu',
+              kindLabel: labelText('Açık vardiya başvurusu'),
               membershipId: a.membershipId,
               personName: a.fullName,
               branchName: r.branchName,
-              detail: r.applicantCount > 1 ? `${r.applicantCount} başvurudan biri` : 'Tek başvuru',
+              detail: replyText(r.applicantCount > 1 ? tmsg('{n} başvurudan biri', { n: r.applicantCount }) : 'Tek başvuru'),
               startsAt: r.startsAt,
               endsAt: r.endsAt,
               note: a.note,
-              warning: a.conflict ?? (a.availability?.status === 'UNAVAILABLE' ? a.availability.message : null),
+              warning: replyText(a.conflict ?? (a.availability?.status === 'UNAVAILABLE' ? a.availability.message : null)),
               createdAt: a.createdAt,
               expiresAt: r.startsAt,
               canDecide: !a.conflict,
@@ -169,11 +170,11 @@ export class ApprovalsService {
           ...base,
           id: r.id,
           kind: r.source,
-          kindLabel: 'Fazla mesai',
+          kindLabel: labelText('Fazla mesai'),
           membershipId: r.membershipId,
           personName: r.personName,
           branchName: r.branchName,
-          detail: `${minutesText(r.declaredMinutes)} (${r.sourceLabel.toLocaleLowerCase(currentLanguage())})`,
+          detail: `${durationText(r.declaredMinutes)} (${r.sourceLabel.toLocaleLowerCase(currentLanguage())})`,
           date: r.workDate,
           minutes: r.declaredMinutes,
           note: r.note,
@@ -188,11 +189,11 @@ export class ApprovalsService {
           ...base,
           id: r.id,
           kind: r.kind,
-          kindLabel: r.kind === 'CREATE' ? 'Eksik kayıt' : 'Saat düzeltme',
+          kindLabel: labelText(r.kind === 'CREATE' ? 'Eksik kayıt' : 'Saat düzeltme'),
           membershipId: r.membershipId,
           personName: r.personName,
           branchName: r.branchName,
-          detail: r.kind === 'CREATE' ? 'Eksik giriş-çıkış kaydının eklenmesini istiyor' : 'Giriş-çıkış saatinin düzeltilmesini istiyor',
+          detail: replyText(r.kind === 'CREATE' ? 'Eksik giriş-çıkış kaydının eklenmesini istiyor' : 'Giriş-çıkış saatinin düzeltilmesini istiyor'),
           startsAt: r.newValues?.clockInAt ?? null,
           endsAt: r.newValues?.clockOutAt ?? null,
           note: r.reason,
@@ -211,7 +212,7 @@ export class ApprovalsService {
           membershipId: r.membershipId,
           personName: r.personName,
           branchName: r.branchName,
-          detail: r.minutes ? minutesText(r.minutes) : 'Süre belirtilmedi',
+          detail: r.minutes ? durationText(r.minutes) : replyText('Süre belirtilmedi'),
           date: r.workDate,
           minutes: r.minutes,
           note: r.note,
@@ -284,7 +285,7 @@ export class ApprovalsService {
       } catch (e) {
         const message = failure(e);
         if (message === null) throw e;
-        results.push({ id, ok: false, message: Array.isArray(message) ? message.join(' ') : message });
+        results.push({ id, ok: false, message: Array.isArray(message) ? message.map((m) => replyText(m)).join(' ') : replyText(message) });
       }
     }
     const done = results.filter((r) => r.ok).length;

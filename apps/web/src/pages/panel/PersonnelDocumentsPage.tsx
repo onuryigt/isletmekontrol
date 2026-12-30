@@ -27,7 +27,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
   Tabs,
@@ -35,12 +34,13 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../components/table/StackedTable';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import type { DocumentTrackingRow, PersonnelDocumentType } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { filterRowSx, StatTile, StatusBadge } from '../../components/ui';
+import { FilterRow, StatTile, StatusBadge } from '../../components/ui';
 import { saveBlob } from '../../lib/download';
 import { fmtDate } from '../../lib/format';
 import { can, scopeOf } from '../../lib/permissions';
@@ -139,7 +139,7 @@ function TrackingTab({ onTypes }: { onTypes(): void }) {
           </Grid>
         </Grid>
       )}
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2, ...filterRowSx }} alignItems={{ md: 'center' }} useFlexGap flexWrap="wrap" data-tour="c-belge-suzgec">
+      <FilterRow direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ md: 'center' }} useFlexGap flexWrap="wrap" data-tour="c-belge-suzgec">
         <TextField select label={translate('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 220 }}>
           {STATUS_FILTERS.map((s) => (
             <MenuItem key={s.value} value={s.value}>
@@ -162,7 +162,7 @@ function TrackingTab({ onTypes }: { onTypes(): void }) {
         <Button startIcon={<DownloadIcon />} onClick={exportCsv} disabled={rows.length === 0} sx={{ ml: { md: 'auto' } }}>
           {translate('CSV indir')}
         </Button>
-      </Stack>
+      </FilterRow>
       <ErrorAlert error={tracking.error} onRetry={() => void tracking.refetch()} />
       {tracking.isPending ? (
         <Loading />
@@ -182,7 +182,7 @@ function TrackingTab({ onTypes }: { onTypes(): void }) {
         </Card>
       ) : (
         <Card>
-          <TableContainer>
+          <StackedTable>
             <Table size="small" aria-label={translate('Belge takibi')}>
               <TableHead>
                 <TableRow>
@@ -199,7 +199,7 @@ function TrackingTab({ onTypes }: { onTypes(): void }) {
                 ))}
               </TableBody>
             </Table>
-          </TableContainer>
+          </StackedTable>
           <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 1.25 }}>
             {translate('{n} satır', { n: rows.length })}
           </Typography>
@@ -277,7 +277,7 @@ function TypesTab() {
         </Card>
       ) : (
         <Card>
-          <TableContainer>
+          <StackedTable>
             <Table size="small" aria-label={translate('Belge türleri')}>
               <TableHead>
                 <TableRow>
@@ -313,7 +313,7 @@ function TypesTab() {
                 ))}
               </TableBody>
             </Table>
-          </TableContainer>
+          </StackedTable>
         </Card>
       )}
       {editing && <TypeDialog type={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}

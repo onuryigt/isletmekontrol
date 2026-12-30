@@ -16,7 +16,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
   TextField,
@@ -24,13 +23,14 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../components/table/StackedTable';
 import Grid from '@mui/material/Grid';
 import { useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import type { Task, TaskTargetKind } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { filterRowSx, Meter, StatTile, StatusBadge } from '../../components/ui';
+import { FilterRow, Meter, StatTile, StatusBadge } from '../../components/ui';
 import { fmtLongDay, timeOf } from '../../lib/format';
 import { useBranches, useBusinesses, useTaskDay } from '../../lib/queries';
 import { useSharedBranch } from '../../lib/sharedBranch';
@@ -59,7 +59,7 @@ function statusOf(task: DayTask, now: number): { status: 'ahead' | 'critical' | 
 function DayTable({ tasks, onReview }: { tasks: DayTask[]; onReview(task: Task): void }) {
   const now = Date.now();
   return (
-    <TableContainer component={Card}>
+    <StackedTable component={Card}>
       <Table size="small" aria-label={translate('Günün görevleri')}>
         <TableHead>
           <TableRow>
@@ -152,7 +152,7 @@ function DayTable({ tasks, onReview }: { tasks: DayTask[]; onReview(task: Task):
           })}
         </TableBody>
       </Table>
-    </TableContainer>
+    </StackedTable>
   );
 }
 
@@ -187,7 +187,7 @@ export function TaskDayPage() {
       />
       <TaskSubNav current="day" />
 
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }} sx={{ mb: 2, ...filterRowSx }} flexWrap="wrap" useFlexGap>
+      <FilterRow direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
         <Stack direction="row" spacing={0.5} alignItems="center">
           <IconButton aria-label={translate('Önceki gün')} disabled={!d} onClick={() => d && patch({ gun: d.previousDay === d.today ? null : d.previousDay })}>
             <ChevronLeftIcon />
@@ -248,7 +248,7 @@ export function TaskDayPage() {
             {translate('Süzgeçleri temizle')}
           </Button>
         )}
-      </Stack>
+      </FilterRow>
 
       <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
       {q.isPending && <Loading />}

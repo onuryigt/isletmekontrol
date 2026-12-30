@@ -15,6 +15,9 @@
 import { tmsg } from '../i18n/msg';
 import { dayStartIn } from '../reports/period';
 import { parseDay } from './dates';
+import { labelText } from '../i18n/label-text';
+import { t } from '../i18n/dictionary';
+import { currentLanguage } from '../i18n/language';
 
 export type RecurrenceFrequency = 'DAILY' | 'WEEKDAYS' | 'WEEKLY' | 'MONTHLY' | 'MULTI_DAILY';
 
@@ -200,12 +203,12 @@ export function normalizeRule(input: RuleInput): NormalizedRule {
 }
 
 function weekdaysText(weekdays: number[]): string {
-  if (weekdays.join() === '1,2,3,4,5') return 'Hafta içi her gün';
-  if (weekdays.join() === '6,7') return 'Hafta sonu';
-  return weekdays.map((d) => WEEKDAY_SHORT[d - 1]).join(', ');
+  if (weekdays.join() === '1,2,3,4,5') return labelText('Hafta içi her gün');
+  if (weekdays.join() === '6,7') return labelText('Hafta sonu');
+  return weekdays.map((d) => labelText(WEEKDAY_SHORT[d - 1])).join(', ');
 }
 
-/** Ekranda gösterilen kısa açıklama: "Her gün · 09:00", "Pzt, Çar, Cum", "Her Pazartesi". */
+/** Ekranda, istek dilinde gösterilen kısa açıklama: "Her gün · 09:00", "Pzt, Çar, Cum", "Her Pazartesi". */
 export function describeRule(rule: {
   frequency: RecurrenceFrequency;
   weekdays: number[];
@@ -221,21 +224,21 @@ export function describeRule(rule: {
       // Güne göre saat: "Pzt 08:00, Cmt 10:30, Paz" (saati olmayan gün yalnız adıyla).
       return rule.weekdays
         .map((d) => {
-          const t = own[String(d)] ?? rule.dueTime;
-          return t ? `${WEEKDAY_SHORT[d - 1]} ${t}` : WEEKDAY_SHORT[d - 1];
+          const at = own[String(d)] ?? rule.dueTime;
+          return at ? `${labelText(WEEKDAY_SHORT[d - 1])} ${at}` : labelText(WEEKDAY_SHORT[d - 1]);
         })
         .join(', ');
     }
   }
   if (rule.frequency === 'MULTI_DAILY') {
     const times = rule.times ?? [];
-    const days = rule.weekdays.length ? weekdaysText(rule.weekdays) : 'Her gün';
+    const days = rule.weekdays.length ? weekdaysText(rule.weekdays) : labelText('Her gün');
     const shown = times.length > 4 ? `${times.slice(0, 4).join(', ')} …` : times.join(', ');
-    return `${days} · günde ${times.length} kez${shown ? ` (${shown})` : ''}`;
+    return `${days} · ${t(currentLanguage(), 'günde {n} kez', { n: times.length })}${shown ? ` (${shown})` : ''}`;
   }
-  if (rule.frequency === 'DAILY') text = 'Her gün';
-  else if (rule.frequency === 'MONTHLY') text = `Her ayın ${(rule.monthDays ?? []).join(', ')}. günü`;
-  else if (rule.frequency === 'WEEKLY') text = `Her ${WEEKDAY_NAMES[(rule.weekdays[0] ?? 1) - 1]}`;
+  if (rule.frequency === 'DAILY') text = labelText('Her gün');
+  else if (rule.frequency === 'MONTHLY') text = t(currentLanguage(), 'Her ayın {gunler}. günü', { gunler: (rule.monthDays ?? []).join(', ') });
+  else if (rule.frequency === 'WEEKLY') text = labelText(`Her ${WEEKDAY_NAMES[(rule.weekdays[0] ?? 1) - 1]}`);
   else text = weekdaysText(rule.weekdays);
   return rule.dueTime ? `${text} · ${rule.dueTime}` : text;
 }

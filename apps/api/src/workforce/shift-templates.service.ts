@@ -34,6 +34,7 @@ import {
 import { writtenBy } from './shift-source';
 import { activeBranches, assertCoversBranch, branchFilter, branchTimeZone, expandUnits, loadBranch, visibility } from './workplace';
 import { escapeLike } from '../db/tr-search';
+import { replyMessage, replyText } from '../i18n/label-text';
 
 /** Bir şubede en fazla bu kadar şablon. */
 const MAX_TEMPLATES_PER_BRANCH = 20;
@@ -555,10 +556,10 @@ export class ShiftTemplatesService {
         rows.push({ membershipId: null, startsAt: it.startsAt, endsAt: it.endsAt, note: it.label });
         continue;
       }
-      skipped.push({ membershipId: it.membershipId, personName: it.personName, startsAt: it.startsAt, endsAt: it.endsAt, reason: it.reason ?? 'Atlandı.' });
+      skipped.push({ membershipId: it.membershipId, personName: it.personName, startsAt: it.startsAt, endsAt: it.endsAt, reason: it.reason ?? replyText('Atlandı.') });
     }
     const written = await writeShiftDrafts(tx, access, branch, rows, planSource(plan));
-    for (const s of written.skipped) skipped.push({ membershipId: s.membershipId, personName: s.personName, startsAt: s.startsAt, endsAt: s.endsAt, reason: s.reason });
+    for (const s of written.skipped) skipped.push({ membershipId: s.membershipId, personName: s.personName, startsAt: s.startsAt, endsAt: s.endsAt, reason: replyText(s.reason) });
     const unassigned = written.created.filter((d) => !d.membershipId).length;
     return { target: 'draft' as const, drafted: written.created.length, draftUnassigned: unassigned, draftSkipped: skipped, draftWarnings: written.warnings };
   }
@@ -798,18 +799,18 @@ export class ShiftTemplatesService {
       const base = { day: p.day, weekday: p.weekday, startsAt: p.startsAt, endsAt: p.endsAt, label: p.label };
       const person = p.membershipId ? (names.get(p.membershipId) ?? 'Kişi') : null;
       if (p.startsAt.getTime() <= now.getTime()) {
-        items.push({ ...base, membershipId: p.membershipId, personName: person, action: 'SKIP', reason: 'Saati geçti.', availability: null });
+        items.push({ ...base, membershipId: p.membershipId, personName: person, action: 'SKIP', reason: replyText('Saati geçti.'), availability: null });
         continue;
       }
       let reason: string | null = null;
       if (p.membershipId) {
         const who = person!;
         if (!staff.has(p.membershipId)) {
-          reason = `${who} artık bu şubede vardiyaya yazılamıyor (şubesi değişti ya da mesaisi kapalı); açık vardiya olarak yayınlanır.`;
+          reason = tmsg('{ad} artık bu şubede vardiyaya yazılamıyor (şubesi değişti ya da mesaisi kapalı); açık vardiya olarak yayınlanır.', { ad: who });
         } else {
           const same = busy.find((s) => s.membershipId === p.membershipId && sameTimes(s, p));
           if (same) {
-            items.push({ ...base, membershipId: p.membershipId, personName: who, action: 'SKIP', reason: 'Bu vardiya zaten planda.', availability: null });
+            items.push({ ...base, membershipId: p.membershipId, personName: who, action: 'SKIP', reason: replyText('Bu vardiya zaten planda.'), availability: null });
             continue;
           }
           const overlap =
@@ -818,8 +819,8 @@ export class ShiftTemplatesService {
           const firstDay = localParts(p.startsAt, tz).day;
           const lastDay = localParts(new Date(p.endsAt.getTime() - 1), tz).day;
           const onLeave = leaves.some((l) => l.membershipId === p.membershipId && day(l.startDate)! <= lastDay && day(l.endDate)! >= firstDay);
-          if (overlap) reason = `${who}: aynı saatlerde başka bir vardiyası var; açık vardiya olarak yayınlanır.`;
-          else if (onLeave) reason = `${who} o tarihte onaylı izinde; açık vardiya olarak yayınlanır.`;
+          if (overlap) reason = tmsg('{ad}: aynı saatlerde başka bir vardiyası var; açık vardiya olarak yayınlanır.', { ad: who });
+          else if (onLeave) reason = tmsg('{ad} o tarihte onaylı izinde; açık vardiya olarak yayınlanır.', { ad: who });
           else {
             const lim = limits?.get(p.membershipId);
             const max = (lim?.rules.weeklyMode === 'BLOCK' && lim.weeklyMaxMinutes.value) || null;
@@ -837,7 +838,7 @@ export class ShiftTemplatesService {
         if (!reason) {
           const availability = checkAvailability(slots.get(p.membershipId) ?? [], p.startsAt, p.endsAt, tz, who);
           takenByPlan.push({ membershipId: p.membershipId, startsAt: p.startsAt, endsAt: p.endsAt });
-          items.push({ ...base, membershipId: p.membershipId, personName: who, action: 'SHIFT', reason: null, availability });
+          items.push({ ...base, membershipId: p.membershipId, personName: who, action: 'SHIFT', reason: null, availability: replyMessage(availability) });
           continue;
         }
       }
@@ -845,10 +846,10 @@ export class ShiftTemplatesService {
       const match = openPool.find((o) => !o.used && sameTimes(o.ref, p));
       if (match) {
         match.used = true;
-        items.push({ ...base, membershipId: p.membershipId, personName: person, action: 'SKIP', reason: 'Bu saatte yayında bir açık vardiya zaten var.', availability: null });
+        items.push({ ...base, membershipId: p.membershipId, personName: person, action: 'SKIP', reason: replyText('Bu saatte yayında bir açık vardiya zaten var.'), availability: null });
         continue;
       }
-      items.push({ ...base, membershipId: p.membershipId, personName: person, action: 'OPEN', reason, availability: null });
+      items.push({ ...base, membershipId: p.membershipId, personName: person, action: 'OPEN', reason: replyText(reason), availability: null });
     }
 
     if (dto.mode === 'REPLACE') {

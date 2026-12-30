@@ -33,6 +33,7 @@ import { comparablePrevious, DEFAULT_CONTROLS, deviationPct, DUE_SEND_MAX_ATTEMP
 import { tmsg } from '../../i18n/msg';
 import { t, type Lang } from '../../i18n/dictionary';
 import { accountLanguage } from '../../i18n/language';
+import { periodText } from '../../i18n/label-text';
 
 const TZ = 'Europe/Istanbul';
 const dbDay = (day: string) => new Date(`${day}T00:00:00.000Z`);
@@ -280,7 +281,7 @@ export class FinanceControlsService {
   private async closeStates(tx: Tx, businessId: string, start: string, end: string) {
     const months = monthsBetween(start, end);
     const rows = await tx.accountingPeriod.findMany({ where: { businessId, period: { in: months } }, select: { period: true, status: true } });
-    return months.map((m) => ({ month: m, label: periodLabel(m), closed: rows.some((r) => r.period === m && r.status === 'CLOSED') }));
+    return months.map((m) => ({ month: m, label: periodText(periodLabel(m)), closed: rows.some((r) => r.period === m && r.status === 'CLOSED') }));
   }
 
   private lockView(l: Prisma.VatDeclarationLockGetPayload<object>) {

@@ -29,7 +29,7 @@ import {
 import { useState } from 'react';
 
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
-import { filterRowSx, StatTile } from '../../../components/ui';
+import { FilterRow, KEEP_VISIBLE, StatTile } from '../../../components/ui';
 import { ACCOUNTING_INVALIDATE, type AssetList, type FixedAsset, type InvoiceLineCandidate, parseMoney, qs, useAsset, useAssetLines, useAssets } from '../../../lib/accounting';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
@@ -429,7 +429,7 @@ export function AssetsTab({ businessId }: { businessId: string }) {
       <Typography variant="body2" color="text.secondary">
         {t('Mutfak ekipmanı, mobilya, kasa ve bilgisayar gibi demirbaşlar: alış faturasından açılır, yıllık amortismanı hesaplanır, kime zimmetli olduğu ve devir geçmişi tutulur.')}
       </Typography>
-      <Stack direction={{ xs: 'column', sm: 'row' }} gap={1.5} alignItems={{ sm: 'center' }} flexWrap="wrap" sx={filterRowSx}>
+      <FilterRow direction={{ xs: 'column', sm: 'row' }} gap={1.5} alignItems={{ sm: 'center' }} flexWrap="wrap">
         <TextField select size="small" label={t('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
           {STATUS_OPTIONS.map((o) => (
             <MenuItem key={o.value} value={o.value}>
@@ -437,7 +437,7 @@ export function AssetsTab({ businessId }: { businessId: string }) {
             </MenuItem>
           ))}
         </TextField>
-        <TextField size="small" label={t('Ara')} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Ad, kod, seri no, kişi')} />
+        <TextField {...KEEP_VISIBLE} size="small" label={t('Ara')} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Ad, kod, seri no, kişi')} />
         <Stack direction="row" gap={1} flexWrap="wrap" sx={{ ml: { sm: 'auto' } }}>
           <DownloadButton path={`/accounting/fixed-assets/export${qs({ businessId, status, format: 'xlsx' })}`} name="demirbaslar.xlsx" label={t('Excel')} disabled={!d?.items.length} />
           {d?.canManage && (
@@ -451,7 +451,7 @@ export function AssetsTab({ businessId }: { businessId: string }) {
             </>
           )}
         </Stack>
-      </Stack>
+      </FilterRow>
       {list.isPending && <Loading />}
       <ErrorAlert error={list.error} />
       {d && (

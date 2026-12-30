@@ -26,18 +26,18 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
   TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../components/table/StackedTable';
 import { useMutation } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
-import { filterRowSx } from '../../components/ui';
+import { FilterRow } from '../../components/ui';
 import type { HrMetric, HrScoreReport, HrScoreRow, HrScoreSettings } from '../../api/phase54';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { saveBlob } from '../../lib/download';
@@ -122,7 +122,7 @@ export function HrScorePage() {
       />
       <ErrorAlert error={exportFile.error} />
       <Card sx={{ p: 2, mb: 2 }} data-tour="c-ik-karnesi-suzgec">
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} flexWrap="wrap" useFlexGap sx={filterRowSx}>
+        <FilterRow direction={{ xs: 'column', md: 'row' }} spacing={1.5} flexWrap="wrap" useFlexGap>
           {(businesses.data?.length ?? 0) > 1 && (
             <TextField select size="small" label={t('İşletme')} value={businessId ?? ''} onChange={(e) => set({ isletme: e.target.value, sube: null })} sx={{ minWidth: 180 }}>
               {businesses.data!.map((b) => (
@@ -161,7 +161,7 @@ export function HrScorePage() {
               <TextField size="small" type="date" label={t('Bitiş')} value={to} onChange={(e) => set({ bitis: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
             </>
           )}
-        </Stack>
+        </FilterRow>
       </Card>
       <ErrorAlert error={report.error ?? businesses.error} />
       {report.isPending ? <Loading /> : report.data && <ReportBody report={report.data} />}
@@ -210,7 +210,7 @@ function ReportBody({ report }: { report: HrScoreReport }) {
       {rows.length === 0 ? (
         <EmptyState title={t('Kişi yok')} text={t('Bu işletmede görebildiğiniz çalışan yok.')} />
       ) : (
-        <TableContainer component={Card}>
+        <StackedTable component={Card}>
           <Table size="small" aria-label={t('İK karnesi')}>
             <TableHead>
               <TableRow>
@@ -241,7 +241,7 @@ function ReportBody({ report }: { report: HrScoreReport }) {
               ))}
             </TableBody>
           </Table>
-        </TableContainer>
+        </StackedTable>
       )}
       <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
         {t('"-" o ölçütte veri olmadığını gösterir; genel puan yalnız verisi olan ölçütlerden hesaplanır.')}

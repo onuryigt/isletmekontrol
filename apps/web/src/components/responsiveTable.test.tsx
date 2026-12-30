@@ -131,3 +131,34 @@ describe('dar ekranda kart görünümü', () => {
     });
   });
 });
+
+describe('telefonda uzun liste', () => {
+  const rows = (n: number) => Array.from({ length: n }, (_, i) => `Kayıt ${i + 1}`);
+  const list = (n: number, narrow = true) => (
+    <ResponsiveTable label="Kayıtlar" rows={rows(n)} rowKey={(r) => r} card={(r) => ({ title: r })} narrow={narrow}>
+      <span>tablo</span>
+    </ResponsiveTable>
+  );
+
+  it('ilk 30 kayıt görünür, kalanı düğmeyle eklenir, bitince düğme kalkar', async () => {
+    render(list(75));
+    expect(screen.getAllByRole('listitem')).toHaveLength(30);
+    await userEvent.click(screen.getByRole('button', { name: 'Daha fazla göster (45)' }));
+    expect(screen.getAllByRole('listitem')).toHaveLength(60);
+    await userEvent.click(screen.getByRole('button', { name: 'Daha fazla göster (15)' }));
+    expect(screen.getAllByRole('listitem')).toHaveLength(75);
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('birkaç kayıt için düğme çıkmaz', () => {
+    render(list(38));
+    expect(screen.getAllByRole('listitem')).toHaveLength(38);
+  });
+
+  it('hepsi açıldıktan sonra gelen yeni sayfa da görünür', async () => {
+    const { rerender } = render(list(50));
+    await userEvent.click(screen.getByRole('button', { name: /Daha fazla/ }));
+    rerender(list(100));
+    expect(screen.getAllByRole('listitem')).toHaveLength(100);
+  });
+});

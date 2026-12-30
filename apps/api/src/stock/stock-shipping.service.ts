@@ -26,6 +26,7 @@ import type { DifferenceQueryDto } from './stock-shipping.dto';
 import type { UploadedPhoto } from './stock-wastes.service';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
+import { labelText } from '../i18n/label-text';
 
 const READERS = ['STOCK_VIEW', 'STOCK_TRANSFER'] as const;
 const MAX_PHOTOS = 20;
@@ -168,10 +169,10 @@ export class StockShippingService {
           damaged,
           difference: Math.round((received - sent) * 10_000) / 10_000,
           reason: l.differenceReason,
-          reasonLabel: l.differenceReason ? REASON_LABEL[l.differenceReason as keyof typeof REASON_LABEL] : '',
+          reasonLabel: l.differenceReason ? labelText(REASON_LABEL[l.differenceReason as keyof typeof REASON_LABEL]) : '',
           note: l.differenceNote,
           shortageAction: t.shortageAction,
-          shortageActionLabel: t.shortageAction ? SHORTAGE_LABEL[t.shortageAction as keyof typeof SHORTAGE_LABEL] : '',
+          shortageActionLabel: t.shortageAction ? labelText(SHORTAGE_LABEL[t.shortageAction as keyof typeof SHORTAGE_LABEL]) : '',
           /** Gönderenin kararı: bekliyor, verildi; karar teslimde verildiyse boş. */
           decision: decisionOf(t),
           decidedByName: t.differenceDecidedByName,

@@ -120,7 +120,7 @@ export class ProfileChangesService {
           }),
         ]
       : [];
-    const label = (f: string) => FIELD_LABELS[f as PlainField | SensitiveField] ?? f;
+    const label = (f: string) => labelText(FIELD_LABELS[f as PlainField | SensitiveField]) ?? f;
     return {
       id: change.id,
       membershipId: change.membershipId,

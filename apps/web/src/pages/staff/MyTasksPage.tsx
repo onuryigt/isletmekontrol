@@ -1,5 +1,6 @@
 import type React from 'react';
 import NotesIcon from '@mui/icons-material/NotesOutlined';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import StarIcon from '@mui/icons-material/Star';
 import StarBorderIcon from '@mui/icons-material/StarBorder';
 import { Box, Button, Card, CardContent, Checkbox, Chip, FormControlLabel, IconButton, Stack, TextField, Tooltip, Typography } from '@mui/material';
@@ -103,7 +104,12 @@ function ChecklistRow({ task, item, index }: { task: Task; item: ChecklistItem; 
   );
 }
 
-export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactNode }) {
+/**
+ * `compact`: yöneticinin telefon listesi. Açık görevde yapılacak adımlar, fotoğraf ve
+ * tamamlama kutusu düğmeyle açılır; durum, son zaman ve kimde olduğu hep görünür.
+ */
+export function TaskCard({ task, actions, compact }: { task: Task; actions?: React.ReactNode; compact?: boolean }) {
+  const [open, setOpen] = useState(false);
   const complete = useAccountMutation((api, v: { done: boolean; note?: string }) => api.post<Task>(`/tasks/${task.id}/complete`, v), ['tasks']);
   const [note, setNote] = useState(task.completionNote ?? '');
   const done = task.status === 'DONE';
@@ -114,6 +120,8 @@ export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactN
   // Değerlendirilmiş görevi yalnızca yönetici yeniden açar.
   const canReopen = task.canComplete && (!task.review || task.canManage);
   const doneItems = task.checklist.filter((c) => c.done).length;
+  const foldable = !!compact && !done;
+  const folded = foldable && !open;
 
   return (
     <Card component="section" aria-label={task.title} sx={{ opacity: done ? 0.88 : 1 }}>
@@ -146,7 +154,7 @@ export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactN
           {` · ${targetText(task)}`}
         </Typography>
         <TaskReturned task={task} />
-        {task.description && <Typography sx={{ mt: 1, whiteSpace: 'pre-line' }}>{task.description}</Typography>}
+        {task.description && !folded && <Typography sx={{ mt: 1, whiteSpace: 'pre-line' }}>{task.description}</Typography>}
         {task.checklist.length > 0 && !done && (
           <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1 }}>
             <Box sx={{ flex: 1 }}>
@@ -157,64 +165,73 @@ export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactN
             </Typography>
           </Stack>
         )}
-        {task.checklist.length > 0 && (
-          <Box sx={{ mt: 1 }}>
-            {task.checklist.map((item, index) => (
-              <ChecklistRow key={item.id ?? index} task={task} item={item} index={index} />
-            ))}
-          </Box>
+        {foldable && (
+          <Button size="small" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label={open ? translate('{title}: ayrıntıyı kapat', { title: task.title }) : translate('{name}: ayrıntıyı aç', { name: task.title })} endIcon={<ExpandMoreIcon sx={{ transform: open ? 'rotate(180deg)' : 'none' }} />} sx={{ mt: 0.5, marginInlineStart: -0.5, minHeight: 44 }}>
+            {open ? translate('Ayrıntıyı kapat') : translate('Ayrıntıyı aç')}
+          </Button>
         )}
-        <TaskPhotos task={task} />
-        <TaskFiles task={task} />
-        <TaskTimes task={task} />
-        {(done || waiting) && task.completionNote && (
-          <Typography variant="body2" sx={{ mt: 1, whiteSpace: 'pre-line' }}>
-            <Typography component="span" variant="body2" color="text.secondary">
-              {translate('Açıklama:')}{' '}
-            </Typography>
-            {task.completionNote}
-          </Typography>
-        )}
-        <ErrorAlert error={complete.error} />
-        {task.canComplete && (
-          <Box sx={{ mt: 1 }}>
-            {!done && (task.noteRequired || task.completionNote !== undefined) && (
-              <TextField
-                size="small"
-                fullWidth
-                multiline
-                minRows={task.noteRequired ? 2 : 1}
-                required={!!task.noteRequired}
-                label={task.noteRequired ? translate('Açıklama (zorunlu)') : translate('Açıklama (isteğe bağlı)')}
-                placeholder={task.noteRequired ? translate('Ne yaptığınızı kısaca yazın') : undefined}
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                slotProps={{ htmlInput: { maxLength: 2000, 'aria-label': translate('{title} açıklaması', { title: task.title }) } }}
-                sx={{ mb: 1 }}
-              />
+        {!folded && (
+          <>
+            {task.checklist.length > 0 && (
+              <Box sx={{ mt: 1 }}>
+                {task.checklist.map((item, index) => (
+                  <ChecklistRow key={item.id ?? index} task={task} item={item} index={index} />
+                ))}
+              </Box>
             )}
-            {gap && (
-              <Typography variant="caption" color="text.secondary" component="p" sx={{ mb: 0.5 }}>
-                {gap}
+            <TaskPhotos task={task} />
+            <TaskFiles task={task} />
+            <TaskTimes task={task} />
+            {(done || waiting) && task.completionNote && (
+              <Typography variant="body2" sx={{ mt: 1, whiteSpace: 'pre-line' }}>
+                <Typography component="span" variant="body2" color="text.secondary">
+                  {translate('Açıklama:')}{' '}
+                </Typography>
+                {task.completionNote}
               </Typography>
             )}
-            {done ? (
-              canReopen && (
-                <Button size="small" onClick={() => complete.mutate({ done: false })} disabled={complete.isPending}>
-                  {translate('Yeniden aç')}
-                </Button>
-              )
-            ) : (
-              <Button
-                variant="contained"
-                color={task.urgent ? 'error' : 'primary'}
-                onClick={() => complete.mutate(note.trim() ? { done: true, note: note.trim() } : { done: true })}
-                disabled={complete.isPending || !!gap}
-              >
-                {task.approvalRequired ? translate('Onaya gönder') : translate('Tamamladım')}
-              </Button>
+            <ErrorAlert error={complete.error} />
+            {task.canComplete && (
+              <Box sx={{ mt: 1 }}>
+                {!done && (task.noteRequired || task.completionNote !== undefined) && (
+                  <TextField
+                    size="small"
+                    fullWidth
+                    multiline
+                    minRows={task.noteRequired ? 2 : 1}
+                    required={!!task.noteRequired}
+                    label={task.noteRequired ? translate('Açıklama (zorunlu)') : translate('Açıklama (isteğe bağlı)')}
+                    placeholder={task.noteRequired ? translate('Ne yaptığınızı kısaca yazın') : undefined}
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    slotProps={{ htmlInput: { maxLength: 2000, 'aria-label': translate('{title} açıklaması', { title: task.title }) } }}
+                    sx={{ mb: 1 }}
+                  />
+                )}
+                {gap && (
+                  <Typography variant="caption" color="text.secondary" component="p" sx={{ mb: 0.5 }}>
+                    {gap}
+                  </Typography>
+                )}
+                {done ? (
+                  canReopen && (
+                    <Button size="small" onClick={() => complete.mutate({ done: false })} disabled={complete.isPending}>
+                      {translate('Yeniden aç')}
+                    </Button>
+                  )
+                ) : (
+                  <Button
+                    variant="contained"
+                    color={task.urgent ? 'error' : 'primary'}
+                    onClick={() => complete.mutate(note.trim() ? { done: true, note: note.trim() } : { done: true })}
+                    disabled={complete.isPending || !!gap}
+                  >
+                    {task.approvalRequired ? translate('Onaya gönder') : translate('Tamamladım')}
+                  </Button>
+                )}
+              </Box>
             )}
-          </Box>
+          </>
         )}
         <TaskApproval task={task} />
         {done && task.completedByName && (

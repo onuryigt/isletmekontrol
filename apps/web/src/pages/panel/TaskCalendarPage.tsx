@@ -5,7 +5,7 @@ import { Alert, Box, ButtonBase, Dialog, DialogActions, DialogContent, Button, G
 import { useState } from 'react';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { filterRowSx, StatTile, StatusBadge } from '../../components/ui';
+import { FilterRow, StatTile, StatusBadge } from '../../components/ui';
 import { addDays, dayKey, fmtDate, fmtDay, fmtDuration, startOfWeek, timeOf } from '../../lib/format';
 import { useBranches, useBranchStaff, useBusinesses } from '../../lib/queries';
 import { useSharedBranch } from '../../lib/sharedBranch';
@@ -126,7 +126,7 @@ export function TaskWeek({ branchId, membershipId, children }: { branchId?: stri
 
   return (
     <>
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }} sx={{ mb: 2, ...filterRowSx }} flexWrap="wrap" useFlexGap>
+      <FilterRow direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
         <Stack direction="row" spacing={0.5} alignItems="center">
           <IconButton aria-label={t('Önceki hafta')} onClick={() => week(-1)}>
             <ChevronLeftIcon sx={flip} />
@@ -144,7 +144,7 @@ export function TaskWeek({ branchId, membershipId, children }: { branchId?: stri
           )}
         </Stack>
         {children}
-      </Stack>
+      </FilterRow>
       <ErrorAlert error={q.error ?? (mismatch ? new Error(t('yüklenemedi')) : null)} onRetry={() => q.refetch()} />
       {(q.isPending || q.isPlaceholderData) && <Loading />}
       {s && (

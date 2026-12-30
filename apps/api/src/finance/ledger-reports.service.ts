@@ -11,6 +11,7 @@ import { dateWhere, dayOf, LEDGER_READERS, LedgerFile, ledgerScope, monthStartOf
 import { InvoiceLineQueryDto, LedgerBusinessQueryDto, VatReportQueryDto } from './ledger.dto';
 import { t, type Lang } from '../i18n/dictionary';
 import { trContains, trNameKey } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 const LINE_INCLUDE = {
   invoice: {
@@ -138,7 +139,7 @@ export class LedgerReportsService {
         documentNo: l.invoice.documentNo,
         documentDate: dayOf(l.invoice.documentDate),
         kind: l.invoice.kind as InvoiceKind,
-        kindLabel: `${INVOICE_KIND_LABEL[l.invoice.kind as InvoiceKind]}${l.invoice.isReturn ? ' (iade)' : ''}`,
+        kindLabel: `${labelText(INVOICE_KIND_LABEL[l.invoice.kind as InvoiceKind])}${l.invoice.isReturn ? ` (${labelText('iade')})` : ''}`,
         isReturn: l.invoice.isReturn,
         partyId: l.invoice.partyId,
         partyName: l.invoice.party?.name ?? l.invoice.counterBranch?.name ?? null,
@@ -417,7 +418,7 @@ export class LedgerReportsService {
     const rows = [...parties.values()].map((p) => ({ ...p, ...withTotals(p.byRate) })).sort((a, b) => b.vat - a.vat || a.partyName.localeCompare(b.partyName, 'tr'));
     return {
       side: q.side,
-      sideLabel: q.side === 'SUPPLIER' ? 'Tedarikçi KDV raporu (indirilecek KDV)' : 'Müşteri KDV raporu (hesaplanan KDV)',
+      sideLabel: labelText(q.side === 'SUPPLIER' ? 'Tedarikçi KDV raporu (indirilecek KDV)' : 'Müşteri KDV raporu (hesaplanan KDV)'),
       from: range.from,
       to: range.to,
       rates: [...byRate].map((b) => b.rate).sort((a, b) => b - a),

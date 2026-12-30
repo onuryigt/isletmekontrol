@@ -38,7 +38,7 @@ import {
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
-import { filterRowSx } from '../../../components/ui';
+import { FilterRow, KEEP_VISIBLE } from '../../../components/ui';
 import { ColumnMapper, duplicateColumns, mappedRows, missingRequired, rememberedMapping, rememberMapping, sampleRow, type ColumnMapping, type MapCell, type MapField } from '../../../components/ColumnMapper';
 import { ErrorAlert } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
@@ -294,14 +294,14 @@ export function RangeFields({ range, onRange, today, presets = RANGE_PRESETS }: 
 
 export function Filters({ children }: { children: ReactNode }) {
   return (
-    <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={translate('Süzgeçler')}>
+    <FilterRow direction="row" spacing={1.5} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mb: 2 }} role="group" aria-label={translate('Süzgeçler')}>
       {children}
-    </Stack>
+    </FilterRow>
   );
 }
 
 export function SearchField({ value, onChange, placeholder }: { value: string; onChange(v: string): void; placeholder: string }) {
-  return <TextField size="small" label={translate('Ara')} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} sx={{ minWidth: 200 }} />;
+  return <TextField {...KEEP_VISIBLE} size="small" label={translate('Ara')} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} sx={{ minWidth: 200 }} />;
 }
 
 // ---------------------------------------------------------------------------

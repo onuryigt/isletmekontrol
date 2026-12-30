@@ -35,6 +35,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../components/table/StackedTable';
 import { Grid as MuiGrid } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { FormEvent, useMemo, useState } from 'react';
@@ -42,7 +43,7 @@ import { useNavigate } from 'react-router-dom';
 
 import type { Timesheet, TimesheetCell, TimesheetRow, TimesheetSettings, TimesheetSettingsView } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { filterRowSx, SectionCard, StatTile, StatusBadge } from '../../components/ui';
+import { FilterRow, SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { useDs } from '../../design/ds';
 import type { DesignTokens } from '../../design/tokens';
 import { saveBlob } from '../../lib/download';
@@ -317,7 +318,7 @@ export function TimesheetPage() {
         }
       />
       <Card sx={{ p: 2, mb: 2 }}>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} flexWrap="wrap" useFlexGap alignItems={{ md: 'center' }} sx={filterRowSx}>
+        <FilterRow direction={{ xs: 'column', md: 'row' }} spacing={2} flexWrap="wrap" useFlexGap alignItems={{ md: 'center' }}>
           <Stack direction="row" alignItems="center" spacing={0.5}>
             <IconButton aria-label={translate('Önceki ay')} onClick={() => set({ month: shiftMonth(filters.month || thisMonth, -1) })}>
               <ChevronLeftIcon />
@@ -352,7 +353,7 @@ export function TimesheetPage() {
               {translate('Gün gün CSV')}
             </Button>
           </Stack>
-        </Stack>
+        </FilterRow>
       </Card>
       <ErrorAlert error={downloadError} />
       <ErrorAlert error={sheet.error} />
@@ -663,7 +664,7 @@ function Summary({ data }: { data: Timesheet }) {
     translate('Devamsız (gün)'),
   ];
   const row = (name: string, t: Omit<Timesheet['totals'], 'people'> & { leaveDaysByType?: Record<string, number> }, bold = false) => (
-    <TableRow key={name}>
+    <TableRow key={name} data-satir={bold ? 'toplam' : undefined}>
       {[
         name,
         t.workedDays,
@@ -683,7 +684,7 @@ function Summary({ data }: { data: Timesheet }) {
     </TableRow>
   );
   return (
-    <TableContainer component={Card}>
+    <StackedTable component={Card}>
       <Table size="small" aria-label={translate('Bordro özeti')}>
         <TableHead>
           <TableRow>
@@ -699,7 +700,7 @@ function Summary({ data }: { data: Timesheet }) {
           {row(translate('Toplam'), data.totals, true)}
         </TableBody>
       </Table>
-    </TableContainer>
+    </StackedTable>
   );
 }
 

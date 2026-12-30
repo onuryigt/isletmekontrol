@@ -27,6 +27,7 @@ import { FormEvent, memo, useCallback, useEffect, useMemo, useState } from 'reac
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
 import type { ChecklistItem, StaffPerson, Task, TaskRecurrence, TaskRoleOption, TaskTemplate } from '../../api/types';
+import { Gradual, useNarrowScreen } from '../../components/ResponsiveTable';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { Meter, SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { useDs } from '../../design/ds';
@@ -135,6 +136,7 @@ export function TasksPanelPage() {
   const liveList = live.data ?? [];
   const stats = useMemo(() => taskStats(liveList), [liveList]);
   const people = useMemo(() => assigneesOf([...liveList, ...(doneAll.data ?? [])]), [liveList, doneAll.data]);
+  const phone = useNarrowScreen();
   const openGroups = useMemo(() => groupOpen(filterTasks(liveList, filter)), [liveList, filter]);
   const load = useMemo(() => workload(liveList), [liveList]);
   const doneList = filterTasks(doneAll.data ?? [], filter);
@@ -292,14 +294,18 @@ export function TasksPanelPage() {
                     {openGroups.map((g) => (
                       <Box component="section" aria-label={`${g.label} (${g.tasks.length})`} key={g.key}>
                         <GroupHeader label={g.label} count={g.tasks.length} status={g.key === 'overdue' ? 'critical' : g.key === 'today' ? 'behind' : undefined} />
-                        <Grid container spacing={1.5}>
-                          {g.tasks.map((t) => (
-                            <Grid key={t.id} size={{ xs: 12, lg: 6 }}>
-                              <TaskCard task={t} actions={actions(t)} />
-                              <TaskMeta task={t} now={now} onRemind={t.canManage && g.key === 'overdue' ? () => remind.mutate(t.id) : undefined} reminding={remind.isPending} />
+                        <Gradual rows={g.tasks} step={10}>
+                          {(tasks) => (
+                            <Grid container spacing={1.5}>
+                              {tasks.map((t) => (
+                                <Grid key={t.id} size={{ xs: 12, lg: 6 }}>
+                                  <TaskCard task={t} actions={actions(t)} compact={phone} />
+                                  <TaskMeta task={t} now={now} onRemind={t.canManage && g.key === 'overdue' ? () => remind.mutate(t.id) : undefined} reminding={remind.isPending} />
+                                </Grid>
+                              ))}
                             </Grid>
-                          ))}
-                        </Grid>
+                          )}
+                        </Gradual>
                       </Box>
                     ))}
                   </Stack>
@@ -323,14 +329,18 @@ export function TasksPanelPage() {
               {groupDone(doneList).map((g) => (
                 <Box component="section" aria-label={translate('{gun} tamamlanan ({n})', { gun: g.label, n: g.tasks.length })} key={g.day}>
                   <GroupHeader label={g.label} count={g.tasks.length} note={lateNote(g.tasks)} />
-                  <Grid container spacing={1.5}>
-                    {g.tasks.map((t) => (
-                      <Grid key={t.id} size={{ xs: 12, md: 6 }}>
-                        <TaskCard task={t} actions={actions(t)} />
-                        <TaskMeta task={t} now={now} />
+                  <Gradual rows={g.tasks} step={10}>
+                    {(tasks) => (
+                      <Grid container spacing={1.5}>
+                        {tasks.map((t) => (
+                          <Grid key={t.id} size={{ xs: 12, md: 6 }}>
+                            <TaskCard task={t} actions={actions(t)} compact={phone} />
+                            <TaskMeta task={t} now={now} />
+                          </Grid>
+                        ))}
                       </Grid>
-                    ))}
-                  </Grid>
+                    )}
+                  </Gradual>
                 </Box>
               ))}
             </Stack>

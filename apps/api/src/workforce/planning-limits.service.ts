@@ -24,6 +24,7 @@ import {
   WORK_MODE_LABEL,
 } from './planning-limits';
 import { activeBranches, coversPerson, expandUnits } from './workplace';
+import { labelText } from '../i18n/label-text';
 
 type Row = NonNullable<Awaited<ReturnType<Tx['planningLimit']['findUnique']>>>;
 
@@ -32,7 +33,7 @@ const view = (r: Row | null) =>
     ? {
         id: r.id,
         workMode: r.workMode,
-        workModeLabel: r.workMode ? WORK_MODE_LABEL[r.workMode] : null,
+        workModeLabel: r.workMode ? labelText(WORK_MODE_LABEL[r.workMode]) : null,
         weeklyTargetMinutes: r.weeklyTargetMinutes,
         weeklyMaxMinutes: r.weeklyMaxMinutes,
         dailyMaxMinutes: r.dailyMaxMinutes,

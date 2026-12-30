@@ -45,7 +45,7 @@ import { t } from '../i18n/dictionary';
 import { accountLanguage } from '../i18n/language';
 import { foldTr, trContains } from '../db/tr-search';
 import { forgetMemberGuest } from '../pos/reservations/guests';
-import { labelText } from '../i18n/label-text';
+import { labelText, noteText } from '../i18n/label-text';
 
 export const LOYALTY_ALL = ['LOYALTY_MANAGE', 'LOYALTY_OPERATE'] as const satisfies readonly PermissionKey[];
 /** Müşteri uygulaması sayfasını bunlardan biri açar. */
@@ -517,9 +517,9 @@ export class LoyaltyService {
       programBranchId: t.programBranchId,
       source: sourceOf(t),
       verifiedBy: t.verifiedBy,
-      note: t.note,
+      note: noteText(t.note),
       reversed: !!t.reversedAt,
-      createdByName: t.createdByName,
+      createdByName: labelText(t.createdByName),
       createdAt: t.createdAt.toISOString(),
     };
   }

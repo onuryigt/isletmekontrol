@@ -16,7 +16,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
   TextField,
@@ -24,6 +23,7 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
+import { StackedTable } from '../../components/table/StackedTable';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
@@ -31,7 +31,7 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import type { LaborCell, LaborCostReport } from '../../api/types';
 import { BarChart } from '../../components/charts/BarChart';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { filterRowSx, Meter, SectionCard, StatTile, StatusBadge } from '../../components/ui';
+import { FilterRow, Meter, SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { saveBlob } from '../../lib/download';
 import { fmtDate, fmtDuration, fmtMoney, fmtMoneyWhole, fmtNumber } from '../../lib/format';
 import { can } from '../../lib/permissions';
@@ -88,10 +88,10 @@ function GapCell({ c }: { c: Costed }) {
   return <StatusBadge status={g.minutes > 0 ? 'behind' : 'ahead'} label={text} />;
 }
 
-function CellRow({ name, c, sales, share }: { name: ReactNode; c: LaborCell; sales: boolean; share?: number }) {
+function CellRow({ name, c, sales, share, total }: { name: ReactNode; c: LaborCell; sales: boolean; share?: number; total?: boolean }) {
   const hourly = hourlyCost(c);
   return (
-    <TableRow>
+    <TableRow data-satir={total ? 'toplam' : undefined}>
       <TableCell>{name}</TableCell>
       <TableCell align="right">{fmtDuration(c.minutes)}</TableCell>
       <TableCell align="right">{fmtMoney(c.cost)}</TableCell>
@@ -122,7 +122,7 @@ function CellRow({ name, c, sales, share }: { name: ReactNode; c: LaborCell; sal
 
 function CellTable({ label, head, sales, share, children }: { label: string; head: string; sales: boolean; share?: boolean; children: ReactNode }) {
   return (
-    <TableContainer component={Card} sx={{ mb: 2 }}>
+    <StackedTable component={Card} sx={{ mb: 2 }}>
       <Table size="small" aria-label={label}>
         <TableHead>
           <TableRow>
@@ -139,7 +139,7 @@ function CellTable({ label, head, sales, share, children }: { label: string; hea
         </TableHead>
         <TableBody>{children}</TableBody>
       </Table>
-    </TableContainer>
+    </StackedTable>
   );
 }
 
@@ -248,7 +248,7 @@ function PeopleTable({ r, branchName, openPerson }: { r: LaborCostReport; branch
           ))}
         </TextField>
       </Stack>
-      <TableContainer component={Card} sx={{ mb: 2 }}>
+      <StackedTable component={Card} sx={{ mb: 2 }}>
         <Table size="small" aria-label={translate('Kişilere göre')}>
           <TableHead>
             <TableRow>
@@ -294,7 +294,7 @@ function PeopleTable({ r, branchName, openPerson }: { r: LaborCostReport; branch
             })}
           </TableBody>
         </Table>
-      </TableContainer>
+      </StackedTable>
     </>
   );
 }
@@ -355,7 +355,7 @@ export function LaborCostPage() {
         }
       />
       <Card sx={{ p: 2, mb: 2 }} data-tour="c-maliyet-suzgec">
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} flexWrap="wrap" useFlexGap alignItems={{ md: 'center' }} sx={filterRowSx}>
+        <FilterRow direction={{ xs: 'column', md: 'row' }} spacing={2} flexWrap="wrap" useFlexGap alignItems={{ md: 'center' }}>
           <ToggleButtonGroup
             exclusive
             size="small"
@@ -381,7 +381,7 @@ export function LaborCostPage() {
           {branchList.length > 1 && (
             <BranchSelect branches={branchList} businesses={businesses.data ?? []} value={filters.branchId} onChange={(id) => set({ branchId: id })} allLabel={translate('Bütün şubeler')} />
           )}
-        </Stack>
+        </FilterRow>
       </Card>
       {invalid && <Alert severity="warning" sx={{ mb: 2 }}>{invalid}</Alert>}
       <ErrorAlert error={downloadError} />
@@ -437,7 +437,7 @@ export function LaborCostPage() {
                 {r.periods.map((p) => (
                   <CellRow key={p.key} name={p.label} c={p.total} sales={r.salesVisible} />
                 ))}
-                <CellRow name={<b>{translate('Toplam')}</b>} c={r.total} sales={r.salesVisible} />
+                <CellRow name={<b>{translate('Toplam')}</b>} c={r.total} sales={r.salesVisible} total />
               </CellTable>
               {r.branches.length > 1 && (
                 <>

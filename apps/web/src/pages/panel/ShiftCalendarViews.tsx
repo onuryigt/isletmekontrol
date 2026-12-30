@@ -45,7 +45,7 @@ import { useQueries } from '@tanstack/react-query';
 import { type ComponentType, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
-import { filterRowSx } from '../../components/ui';
+import { FilterRow } from '../../components/ui';
 import type { StaffingGaps } from '../../api/phase41';
 import type { Shift, ShiftWeekSummary, StaffPerson } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
@@ -361,10 +361,10 @@ export function ShiftCalendarPage({ plan, ShiftDialog }: { plan: PlanViewState; 
         title={translate('Vardiya planı')}
         subtitle={plan.view === 'ay' ? translate('Aylık takvim: her günün vardiya, kişi ve saat özeti.') : translate('Günün zaman çizelgesi: kim hangi saatte çalışıyor.')}
       />
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} sx={{ mb: 2, ...filterRowSx }} useFlexGap flexWrap="wrap">
+      <FilterRow direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} sx={{ mb: 2 }} useFlexGap flexWrap="wrap">
         {(branches.data?.length ?? 0) > 0 && <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} />}
         <PlanViewSwitch value={plan.view} onChange={(v) => plan.go(v, plan.date)} />
-      </Stack>
+      </FilterRow>
       <ErrorAlert error={branches.error} />
       {branches.isPending ? (
         <Loading />
