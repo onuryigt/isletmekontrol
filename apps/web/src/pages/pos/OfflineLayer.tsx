@@ -8,7 +8,6 @@ import ScienceOutlinedIcon from '@mui/icons-material/ScienceOutlined';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Snackbar, TextField, Typography } from '@mui/material';
 import { type FormEvent, useEffect, useId, useLayoutEffect, useState } from 'react';
 
-import { errorText } from '../../components/common';
 import { FONT_DISPLAY } from '../../design/tokens';
 import type { StaffSession } from '../../lib/pos';
 import { ConflictDialog } from './ConflictDialog';
@@ -17,6 +16,7 @@ import { useOffline } from './offline/OfflineContext';
 import { usePosBarHeight } from './usePosBarHeight';
 import { pinErrorText } from './PinScreen';
 import { useLanguage } from './terminalLanguage';
+import { posPhrase } from '../../lib/posPhrases';
 import { fillWords } from './terminalWords';
 
 type Toast = { key: number; severity: 'info' | 'success' | 'warning' | 'error'; text: string; action?: 'conflicts' | 'panel'; sticky?: true; words?: { tr: string; en: string; vars: Record<string, string> } };
@@ -146,7 +146,7 @@ export function OfflineLayer({ login, staff, locked = false }: { locked?: boolea
               ) : undefined
             }
           >
-            {toast.words ? fillWords(tr(toast.words.tr, toast.words.en), toast.words.vars) : toast.text}
+            {toast.words ? fillWords(tr(toast.words.tr, toast.words.en), Object.fromEntries(Object.entries(toast.words.vars).map(([k, v]) => [k, posPhrase(v, tr)]))) : posPhrase(toast.text, tr)}
           </Alert>
         ) : undefined}
       </Snackbar>
@@ -187,7 +187,7 @@ function QueueAuthDialog({ staff, login, onClose }: { staff: { membershipId: str
       onClose();
     } catch (err) {
       setPin('');
-      setError(pinErrorText(err) || errorText(err));
+      setError(posPhrase(pinErrorText(err, tr), tr));
     } finally {
       setBusy(false);
     }

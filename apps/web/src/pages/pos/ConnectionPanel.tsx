@@ -18,6 +18,7 @@ import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { timeOf } from '../../lib/format';
 import { CONN_LABEL, REASON_ENGLISH } from './ConnectionIndicator';
+import { posPhrase } from '../../lib/posPhrases';
 import { useOffline } from './offline/OfflineContext';
 import type { OutboxEntry, OutboxState } from './offline/outbox';
 import type { PrintStatus } from './offline/printQueue';
@@ -153,18 +154,18 @@ export function ConnectionPanel() {
             <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1 }}>
               {groups.map(([ticketId, list]) => (
                 <Box component="li" key={ticketId} sx={{ p: 1.25, borderRadius: '10px', bgcolor: ds.surface, border: `1px solid ${ds.line}` }}>
-                  <Typography fontWeight={700}>{rt.ticketName(ticketId)}</Typography>
-                  <Box component="ul" aria-label={tr('{ticket} kuyruğu', 'Queue of {ticket}', { ticket: rt.ticketName(ticketId) })} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+                  <Typography fontWeight={700}>{posPhrase(rt.ticketName(ticketId), tr)}</Typography>
+                  <Box component="ul" aria-label={tr('{ticket} kuyruğu', 'Queue of {ticket}', { ticket: posPhrase(rt.ticketName(ticketId), tr) })} sx={{ listStyle: 'none', m: 0, p: 0 }}>
                     {list.map((e) => (
                       <Box component="li" key={e.seq} sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 0.5, borderTop: `1px solid ${ds.line}` }}>
                         <Box sx={{ flex: 1, minWidth: 0 }}>
                           <Typography variant="body2" fontWeight={600}>
-                            {rt.describe(e)}
+                            {posPhrase(rt.describe(e), tr)}
                           </Typography>
                           <Typography variant="caption" color="text.secondary">
                             {e.staffName} · {timeOf(e.createdAt)}
                             {e.attempts ? ` · ${tr('{n}. deneme', 'attempt {n}', { n: e.attempts })}` : ''}
-                            {e.state === 'conflict' && e.conflict ? ` · ${e.conflict.code === 'POS_CASH_DECISION_REQUIRED' ? tr(CASH_DECISION_NOTICE.tr, CASH_DECISION_NOTICE.en) : e.conflict.message}` : ''}
+                            {e.state === 'conflict' && e.conflict ? ` · ${e.conflict.code === 'POS_CASH_DECISION_REQUIRED' ? tr(CASH_DECISION_NOTICE.tr, CASH_DECISION_NOTICE.en) : posPhrase(e.conflict.message, tr)}` : ''}
                           </Typography>
                         </Box>
                         <Chip size="small" label={stateLabel(e.state, tr)} color={e.state === 'conflict' ? 'error' : e.state === 'auth' ? 'warning' : 'default'} variant={e.state === 'queued' ? 'outlined' : 'filled'} />
@@ -295,7 +296,7 @@ function KitchenRow({ ticketId }: { ticketId: string }) {
     <Box sx={{ py: 0.5 }}>
       <Stack direction="row" spacing={1} alignItems="center">
         <Typography sx={{ flex: 1 }} fontWeight={600}>
-          {rt.ticketName(ticketId)}
+          {posPhrase(rt.ticketName(ticketId), tr)}
         </Typography>
         <Button
           variant="contained"
@@ -303,7 +304,7 @@ function KitchenRow({ ticketId }: { ticketId: string }) {
           onClick={() => {
             setBusy(true);
             setError(null);
-            rt.sendKitchen(ticketId).catch((e) => setError(errorText(e))).finally(() => setBusy(false));
+            rt.sendKitchen(ticketId).catch((e) => setError(posPhrase(errorText(e), tr))).finally(() => setBusy(false));
           }}
           sx={{ minHeight: 44 }}
         >

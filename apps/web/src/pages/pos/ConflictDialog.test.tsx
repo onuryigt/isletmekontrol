@@ -1,13 +1,14 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ConflictDialog } from './ConflictDialog';
+import { LanguageScope } from './terminalLanguage';
 
 const off = vi.hoisted(() => ({
   conflictsOpen: true, conflicts: [] as object[], entries: [] as object[],
   rt: { ticketName: () => 'Masa 4', describe: () => 'Nakit', engine: { resolve: vi.fn() } },
 }));
 vi.mock('./offline/OfflineContext', () => ({ useOffline: () => off }));
-afterEach(() => { off.rt.engine.resolve.mockClear(); });
+afterEach(() => { off.rt.engine.resolve.mockClear(); localStorage.removeItem('ik.pos.language'); });
 
 it('güncel tutarı ayrı onaylatır, aynı anda gelen yeni fiyat eski kararı devralmaz', async () => {
 
@@ -106,4 +107,19 @@ it('bulunamayan adisyonda vazgeçilecek işlemleri doğru sayar ve değişince b
   click();
   expect(off.rt.engine.resolve).not.toHaveBeenCalled();
   expect(screen.getByText(/^2 işlem gönderilmeyecek/)).toBeVisible();
+});
+
+it('kayıtta Türkçe duran neden ve seçenekler terminalin dilinde açılır', () => {
+  off.conflicts = [{
+    seq: 3, opId: 'op', ticketId: 't', cmd: { type: 'PAY', amount: 12000 }, paymentCurrency: 'TRY',
+    staffName: 'Ayşe', createdAt: '2026-12-01T12:00:00Z',
+    conflict: { kind: 'payment', options: ['pay_part_refunded', 'pay_diff_kept'], at: '2026-12-01T12:00:01Z',
+      message: 'Ödeme işlenemedi: adisyonun kalanı bu arada başka cihazda ödendi.',
+      pay: { amount: 12000, remaining: 8000, expectedRemaining: 12000, closed: false } },
+  }];
+  localStorage.setItem('ik.pos.language', 'de');
+  render(<LanguageScope.Provider value={{ id: '', languages: ['tr', 'de'] }}><ConflictDialog /></LanguageScope.Provider>);
+  expect(screen.getByText('Zahlung nicht gebucht: Der offene Betrag wurde auf einem anderen Gerät bezahlt.')).toBeVisible();
+  expect(screen.getByRole('button', { name: /^Offenen Betrag \(.*80,00.*\) buchen, Überschuss \(.*40,00.*\) erstatten/ })).toBeVisible();
+  expect(document.body.textContent).not.toMatch(/Ödeme|Kalan|Vazgeç|müşteri/);
 });
