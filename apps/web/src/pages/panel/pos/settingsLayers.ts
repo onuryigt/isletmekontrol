@@ -139,21 +139,21 @@ export function valueText<K extends SettingKey>(key: K, value: PosSettingsValues
       if (value === 'ADULTS') return [t('Kadın'), t('Erkek')].join(' · ');
       return t('Toplam');
     case 'startPage':
-      return START_PAGE_LABEL[value as PosSettingsValues['startPage']];
+      return t(START_PAGE_LABEL[value as PosSettingsValues['startPage']]);
     case 'afterPayment':
-      return AFTER_PAYMENT_LABEL[value as PosSettingsValues['afterPayment']];
+      return t(AFTER_PAYMENT_LABEL[value as PosSettingsValues['afterPayment']]);
     case 'afterOrder':
-      return AFTER_ORDER_LABEL[value as PosSettingsValues['afterOrder']];
+      return t(AFTER_ORDER_LABEL[value as PosSettingsValues['afterOrder']]);
     case 'layout':
-      return LAYOUT_LABEL[value as PosSettingsValues['layout']];
+      return t(LAYOUT_LABEL[value as PosSettingsValues['layout']]);
     case 'autoLockSec':
       return autoLockText(value as number);
     case 'colorRules':
       return rulesText(value as ColorRule[]);
     case 'defaultPaymentAmount':
-      return DEFAULT_PAYMENT_AMOUNT_LABEL[value as PosSettingsValues['defaultPaymentAmount']] ?? String(value);
+      return t(DEFAULT_PAYMENT_AMOUNT_LABEL[value as PosSettingsValues['defaultPaymentAmount']] ?? String(value));
     case 'mobileTipKind':
-      return MOBILE_TIP_KIND_LABEL[value as PosSettingsValues['mobileTipKind']];
+      return t(MOBILE_TIP_KIND_LABEL[value as PosSettingsValues['mobileTipKind']]);
     case 'orderTypes':
       return (value as string[] | undefined)?.join(' · ') || '–';
     case 'mobileTipAmounts':
@@ -165,7 +165,7 @@ export function valueText<K extends SettingKey>(key: K, value: PosSettingsValues
     case 'staleMinutes':
       return staleText(value as number);
     case 'colorBase':
-      return COLOR_BASE_LABEL[value as PosSettingsValues['colorBase']];
+      return t(COLOR_BASE_LABEL[value as PosSettingsValues['colorBase']]);
     default:
       return String(value);
   }

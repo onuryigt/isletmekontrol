@@ -135,7 +135,7 @@ export function AckDocumentEditor({ doc, onClose, onSaved }: { doc?: AckDocument
   function submit() {
     if (title.trim().length < 3) return setFormError(translate('Başlık en az 3 karakter olmalı.'));
     if (dueDate && dueDate < dayKey(new Date()) && dueDate !== doc?.dueDate) return setFormError(translate('Son onay günü geçmişte olamaz.'));
-    if (opts && file && file.size > opts.maxFileMb * 1024 * 1024) return setFormError(`Dosya en fazla ${opts.maxFileMb} MB olabilir.`);
+    if (opts && file && file.size > opts.maxFileMb * 1024 * 1024) return setFormError(translate('Dosya en fazla {n} MB olabilir.', { n: opts.maxFileMb }));
     setFormError(null);
     save.mutate(undefined, { onSuccess: (saved) => onSaved(saved.id) });
   }

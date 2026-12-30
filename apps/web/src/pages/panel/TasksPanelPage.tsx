@@ -187,7 +187,7 @@ export function TasksPanelPage() {
               label={translate('Süresi geçen|gecikme')}
               value={String(stats.overdue)}
               trend={stats.overdue ? 'bad' : 'neutral'}
-              change={stats.oldestOverdueHours !== null ? `en eskisi ${spanText(stats.oldestOverdueHours)} gecikti` : undefined}
+              change={stats.oldestOverdueHours !== null ? translate('en eskisi {sure} gecikti', { sure: spanText(stats.oldestOverdueHours) }) : undefined}
               note={stats.overdue ? undefined : translate('geciken görev yok')}
             />
           </Grid>

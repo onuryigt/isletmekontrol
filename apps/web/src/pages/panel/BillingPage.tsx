@@ -293,7 +293,7 @@ function StatusCard({ o }: { o: BillingOverview }) {
           {s?.paymentMethodLabel && (
             <Row
               label={t('Kayıtlı kart')}
-              value={s.paymentMethodExpiresAt ? `${s.paymentMethodLabel} (son kullanma ${monthYear(s.paymentMethodExpiresAt)})` : s.paymentMethodLabel}
+              value={s.paymentMethodExpiresAt ? t('{kart} (son kullanma {ay})', { kart: s.paymentMethodLabel ?? '', ay: monthYear(s.paymentMethodExpiresAt) }) : s.paymentMethodLabel}
             />
           )}
           {s?.paymentMethodExpiresAt && !s.cancelAtPeriodEnd && cardExpiresSoon(s.paymentMethodExpiresAt) && (
@@ -375,9 +375,9 @@ export function QuoteBox({ q }: { q: Quote | undefined }) {
       <Stack spacing={0.5}>
         {q.moduleLines?.length ? (
           <>
-            <Row label={t('Standart abonelik, {branches} şube', { branches: q.branches })} value={`${tl(q.baseMonthlyNetKurus ?? 0)} / ay`} />
+            <Row label={t('Standart abonelik, {branches} şube', { branches: q.branches })} value={t('{tutar} / ay', { tutar: tl(q.baseMonthlyNetKurus ?? 0) })} />
             {q.moduleLines.map((l) => (
-              <Row key={l.key} label={`${moduleName(l.key)} (${q.branches} × ${tl(l.perBranchMonthlyKurus)})`} value={`${tl(l.monthlyNetKurus)} / ay`} />
+              <Row key={l.key} label={`${moduleName(l.key)} (${q.branches} × ${tl(l.perBranchMonthlyKurus)})`} value={t('{tutar} / ay', { tutar: tl(l.monthlyNetKurus) })} />
             ))}
             <Divider sx={{ my: 0.5 }} />
           </>
@@ -433,7 +433,7 @@ function PeriodToggle({ value, onChange, free }: { value: BillingPeriod; free?: 
   return (
     <ToggleButtonGroup exclusive value={value} onChange={(_, v) => v && onChange(v)} size="small" aria-label={t('Ödeme dönemi')}>
       <ToggleButton value="MONTHLY">{t('Aylık')}</ToggleButton>
-      <ToggleButton value="YEARLY">{t('Yıllık')}{free ? ' (' + free + ' ay bedava)' : ''}</ToggleButton>
+      <ToggleButton value="YEARLY">{free ? t('Yıllık ({n} ay bedava)', { n: free }) : t('Yıllık')}</ToggleButton>
     </ToggleButtonGroup>
   );
 }

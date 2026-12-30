@@ -696,7 +696,7 @@ function Summary({ data }: { data: Timesheet }) {
         </TableHead>
         <TableBody>
           {data.rows.map((r) => row(r.personName, r.totals))}
-          {row('Toplam', data.totals, true)}
+          {row(translate('Toplam'), data.totals, true)}
         </TableBody>
       </Table>
     </TableContainer>

@@ -501,11 +501,11 @@ export function closingWarnings(g: GuardInput): ClosingWarning[] {
         blocksApproval: true,
       });
     } else if (g.hasAnySource && !g.hasTillSales && !g.liveSources.length) {
-      out.push({ code: 'NO_TILL_DATA', message: 'Bu gün için kasadan satış gelmedi. Satış dosyası henüz yüklenmediyse fark gerçek olmayabilir.', blocksApproval: false });
+      out.push({ code: 'NO_TILL_DATA', message: tmsg('Bu gün için kasadan satış gelmedi. Satış dosyası henüz yüklenmediyse fark gerçek olmayabilir.'), blocksApproval: false });
     }
   }
   if (g.manualIgnored) {
-    out.push({ code: 'MANUAL_IGNORED', message: 'Bu gün için hem kasa verisi hem elle girilen ciro var: kasa verisi esas alındı, elle giriş sayılmadı.', blocksApproval: false });
+    out.push({ code: 'MANUAL_IGNORED', message: tmsg('Bu gün için hem kasa verisi hem elle girilen ciro var: kasa verisi esas alındı, elle giriş sayılmadı.'), blocksApproval: false });
   }
   return out;
 }

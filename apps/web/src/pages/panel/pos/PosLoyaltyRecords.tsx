@@ -154,7 +154,7 @@ export function PosLoyaltyRecords({ businessId, view, member, openMember, clearM
       ...(full ? [r.branchName ?? '—'] : []), r.mode ? t(labels[r.mode]) : '—', amount,
       <Stack direction="row" flexWrap="wrap">
         <Button onClick={() => (full ? openTicket(r.id) : select(r))}>{t('Ayrıntı')}</Button>
-        {r.memberId && openMember && <Button onClick={() => openMember({ id: r.memberId!, name: r.name })} aria-label={r.name + ' hareketleri'}>{t('Hareketleri')}</Button>}
+        {r.memberId && openMember && <Button onClick={() => openMember({ id: r.memberId!, name: r.name })} aria-label={t('{ad} hareketleri', { ad: r.name })}>{t('Hareketleri')}</Button>}
       </Stack>];
     return [fmtDateTime(r.createdAt), r.name, full ? <Source row={r} open={openTicket} /> : t(labels[r.kind]), full ? pointsLabel(programType, r.points ?? 0, currency) : r.points, amount, t(labels[r.status]),
       r.correction === 'PENDING' ? t('Düzeltme onay bekliyor') : r.correction === 'APPROVED' ? t('Düzeltildi')

@@ -452,7 +452,7 @@ function ItemDialog({ id, siblings, onOpen, branches, businessId, defaultWarehou
                     <WarehouseSelect
                       warehouses={wh.items}
                       label={t('Stoğa giriş deposu')}
-                      inheritLabel={`Partinin deposu (${defaultName})`}
+                      inheritLabel={t('Partinin deposu ({ad})', { ad: defaultName })}
                       value={whValue}
                       disabled={setWarehouse.isPending}
                       onChange={(v) => setWarehouse.mutate(v === '__inherit' ? { inherit: true } : { warehouseId: v || null })}
@@ -685,7 +685,7 @@ function BatchView({ id, branches, canWrite, model }: { id: string; branches: Le
               subtitle: [i.supplierName, i.documentNo, i.documentDate ? fmtDate(i.documentDate) : null].filter(Boolean).join(' · ') || undefined,
               badge: <Chip size="small" color={TONE[i.status]} label={i.statusLabel} />,
               amount: i.draftTotal !== null ? fmtRecordedMoney(i.draftTotal, i.currency) : undefined,
-              fields: [{ label: t('Sıra'), value: String(index + 1) }, wh.ok && { label: t('Depo'), value: i.warehouseSet ? whName(i.warehouseId) : `${whName(b.defaultWarehouseId)} (parti)` }, hasFlags(i) && { label: t('Uyarı'), value: <Flags item={i} /> }],
+              fields: [{ label: t('Sıra'), value: String(index + 1) }, wh.ok && { label: t('Depo'), value: i.warehouseSet ? whName(i.warehouseId) : t('{ad} (parti)', { ad: whName(b.defaultWarehouseId) }) }, hasFlags(i) && { label: t('Uyarı'), value: <Flags item={i} /> }],
               actions: actions(i, index),
               tone: i.status === 'FAILED' ? 'error' : i.duplicate || waitsRate(i) ? 'warning' : undefined,
             })}

@@ -197,7 +197,7 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
         <Fact label={translate('Ödenen')} value={fmtMoney(t.paidTotal, currency)} />
         <Fact label={translate('Kalan')} value={fmtMoney(rest, currency)} strong={rest > 0} />
         {(t.pendingTotal ?? 0) > 0 && <Fact label={translate('Bekleyen')} value={fmtMoney(t.pendingTotal!, currency)} />}
-        {(t.tipTotal ?? 0) > 0 && <Fact label={translate('Bahşiş')} value={`${fmtMoney(t.tipTotal!, currency)} (toplama girmez)`} />}
+        {(t.tipTotal ?? 0) > 0 && <Fact label={translate('Bahşiş')} value={translate('{tutar} (toplama girmez)', { tutar: fmtMoney(t.tipTotal!, currency) })} />}
         {(t.refundedTotal ?? 0) > 0 && <Fact label={translate('İade')} value={fmtMoney(t.refundedTotal!, currency)} />}
       </Box>
       {locked && (

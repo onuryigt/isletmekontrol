@@ -73,13 +73,13 @@ function PeopleTable({ r, query, sort, onSort }: { r: TaskGeneralReport; query: 
       label={translate('Kişi bazında görev raporu')}
       head={[
         h('name', translate('Kişi')),
-        h('assigned', 'Atanan'),
+        h('assigned', translate('Atanan')),
         h('completed', translate('Tamamladığı')),
         h('successRate', translate('Başarı oranı')),
         h('onTimeRate', translate('Zamanında')),
         h('late', translate('Geç')),
         h('share', translate('Payı')),
-        h('averageRating', 'Ortalama puan'),
+        h('averageRating', translate('Ortalama puan')),
         h('photos', translate('Fotoğraf')),
       ]}
       empty={rows.length === 0}
@@ -121,13 +121,13 @@ function TasksTable({ r, query, sort, onSort }: { r: TaskGeneralReport; query: s
       head={[
         h('title', translate('Görev')),
         translate('Hedef'),
-        h('total', 'Toplam'),
+        h('total', translate('Toplam')),
         h('done', translate('Yapıldı')),
         h('open', translate('Yapılmadı')),
-        h('completionRate', 'Tamamlanma'),
+        h('completionRate', translate('Tamamlanma')),
         h('onTimeRate', translate('Zamanında')),
-        h('averageRating', 'Ortalama puan'),
-        'Son tamamlanma',
+        h('averageRating', translate('Ortalama puan')),
+        translate('Son tamamlanma'),
       ]}
       empty={rows.length === 0}
       emptyText={query ? translate('Aramaya uyan görev yok.') : translate('Bu aralıkta görev yok.')}
@@ -172,7 +172,7 @@ function BranchesTable({ r, sort, onSort }: { r: TaskGeneralReport; sort: Sort; 
   return (
     <SimpleTable
       label={translate('Şube bazında görev raporu')}
-      head={[h('name', translate('Şube')), h('total', 'Toplam'), h('done', translate('Yapıldı')), h('overdue', 'Geciken'), h('completionRate', 'Tamamlanma'), h('onTimeRate', translate('Zamanında')), h('reviewRate', translate('Değerlendirilen')), h('averageRating', 'Ortalama puan')]}
+      head={[h('name', translate('Şube')), h('total', translate('Toplam')), h('done', translate('Yapıldı')), h('overdue', translate('Geciken')), h('completionRate', translate('Tamamlanma')), h('onTimeRate', translate('Zamanında')), h('reviewRate', translate('Değerlendirilen')), h('averageRating', translate('Ortalama puan'))]}
       empty={rows.length === 0}
       emptyText={translate('Bu aralıkta görev yok.')}
     >

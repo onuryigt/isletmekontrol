@@ -299,26 +299,28 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
                 {translate('Kasa anahtarı yok.')}
               </Typography>
             ) : (
-              <Table size="small" aria-label={translate('Kasa anahtarları')}>
-                <TableBody>
-                  {data.salesKeys.map((k) => (
-                    <TableRow key={k.id}>
-                      <TableCell>
-                        {k.name}
-                        <Typography variant="caption" color="text.secondary" component="div">
-                          {k.prefix}… · {k.source.name}
-                          {k.branch ? ` · ${k.branch.name}` : ''}
-                        </Typography>
-                      </TableCell>
-                      <TableCell>{translate(SCOPE_LABEL.SALES_PUSH)}</TableCell>
-                      <TableCell>
-                        <StatusBadge status={KEY_STATUS[k.status].status} label={translate(KEY_STATUS[k.status].label)} />
-                      </TableCell>
-                      <TableCell>{k.lastUsedAt ? ago(k.lastUsedAt) : translate('hiç')}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <TableContainer>
+                <Table size="small" aria-label={translate('Kasa anahtarları')}>
+                  <TableBody>
+                    {data.salesKeys.map((k) => (
+                      <TableRow key={k.id}>
+                        <TableCell>
+                          {k.name}
+                          <Typography variant="caption" color="text.secondary" component="div">
+                            {k.prefix}… · {k.source.name}
+                            {k.branch ? ` · ${k.branch.name}` : ''}
+                          </Typography>
+                        </TableCell>
+                        <TableCell>{translate(SCOPE_LABEL.SALES_PUSH)}</TableCell>
+                        <TableCell>
+                          <StatusBadge status={KEY_STATUS[k.status].status} label={translate(KEY_STATUS[k.status].label)} />
+                        </TableCell>
+                        <TableCell>{k.lastUsedAt ? ago(k.lastUsedAt) : translate('hiç')}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
             )}
             <Link component={RouterLink} to="/panel/satis-kaynaklari" sx={{ display: 'inline-block', mt: 1.5 }}>
               {translate('Satış kaynaklarına git')}
@@ -350,7 +352,7 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
+              </Table>
             </TableContainer>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
               {translate('Ret yanıtlarında "code" alanı nedeni söyler: KEY_REVOKED, KEY_EXPIRED, MODULE_DISABLED, RATE_LIMIT, DAILY_LIMIT, SCOPE, BRANCH_SCOPE, ACCOUNT_READ_ONLY. Satış kaynakları ve yerel ajan için ayrıntılı kılavuz Kasa bağlantı merkezinin olay günlüğündedir.')}

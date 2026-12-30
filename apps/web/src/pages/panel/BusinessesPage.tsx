@@ -229,7 +229,7 @@ export function BusinessesPage() {
                     )}
                     {(b.legalName || b.taxNumber) && (
                       <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-                        {[b.legalName, b.taxOffice && b.taxNumber ? `${b.taxOffice} VD · ${b.taxNumber}` : b.taxNumber].filter(Boolean).join(' · ')}
+                        {[b.legalName, b.taxOffice && b.taxNumber ? translate('{daire} VD · {no}', { daire: b.taxOffice, no: b.taxNumber }) : b.taxNumber].filter(Boolean).join(' · ')}
                       </Typography>
                     )}
                     {businessContactLine(b) && (

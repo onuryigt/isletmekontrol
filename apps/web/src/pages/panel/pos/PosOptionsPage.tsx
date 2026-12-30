@@ -661,7 +661,7 @@ function SlotsTab({ menu }: { menu: MenuAdmin }) {
       )}
     </Box>
   );
-  const used = (s: SetSlotAdmin) => s.usedBy.map((u) => (u.alternativeGroup ? `${u.name} (alternatif: ${u.alternativeGroup})` : u.name));
+  const used = (s: SetSlotAdmin) => s.usedBy.map((u) => (u.alternativeGroup ? translate('{ad} (alternatif: {grup})', { ad: u.name, grup: u.alternativeGroup }) : u.name));
 
   return (
     <SectionCard

@@ -32,8 +32,8 @@ import { writeMoney } from '../../../lib/numberInput';
 import { currentLocale, t } from '../../../i18n';
 
 function rateText(i: FeeItem, branches: FeesResponse['branches']) {
-  if (i.basis === 'FIXED') return `${fmtMoney(i.amount ?? 0)} / ay`;
-  if (i.percent !== null) return `%${i.percent.toLocaleString(currentLocale())} net ciro`;
+  if (i.basis === 'FIXED') return t('{tutar} / ay', { tutar: fmtMoney(i.amount ?? 0) });
+  if (i.percent !== null) return t('%{oran} net ciro', { oran: i.percent.toLocaleString(currentLocale()) });
   const br = branches.find((b) => b.id === i.branchId);
   return br?.royaltyPercent !== null && br?.royaltyPercent !== undefined ? t('Şube oranı (%{oran})', { oran: br.royaltyPercent.toLocaleString(currentLocale()) }) : t('Şube oranı (tanımsız)');
 }
@@ -72,7 +72,7 @@ export function FeesTab() {
         empty={<EmptyState title={t('Ücret kalemi yok')} text={t('Şubeye royalty, hizmet bedeli ya da pazarlama payı ekleyin.')} />}
         card={(i) => ({
           title: i.name,
-          subtitle: `${i.branchName} · ${FEE_KIND_LABEL[i.kind]}`,
+          subtitle: `${i.branchName} · ${t(FEE_KIND_LABEL[i.kind])}`,
           amount: rateText(i, branches),
           badge: i.archived ? <Chip size="small" label={t('Arşiv')} /> : undefined,
           fields: [{ label: t('Geçerlilik'), value: validity(i) }, i.minAmount ? { label: t('Asgari'), value: fmtMoney(i.minAmount) } : null],
@@ -173,7 +173,7 @@ function FeeDialog({ item, branches, onClose }: { item: FeeItem | null; branches
             onChange={(e) => {
               const k = e.target.value as FeeKind;
               setKind(k);
-              if (!item) setName(FEE_KIND_LABEL[k]);
+              if (!item) setName(t(FEE_KIND_LABEL[k]));
             }}
           >
             {(Object.keys(FEE_KIND_LABEL) as FeeKind[]).map((k) => (

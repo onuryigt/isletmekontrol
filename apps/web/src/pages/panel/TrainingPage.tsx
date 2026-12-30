@@ -118,7 +118,7 @@ function CoursesTab() {
         amount: `${c.counts.completed}/${c.counts.assigned}`,
         amountLabel: translate('Tamamlayan'),
         fields: [
-          { label: translate('Ders'), value: `${c.lessonCount} ders · ${minutesText(c.minutes)}` },
+          { label: translate('Ders'), value: translate('{n} ders · {sure}', { n: c.lessonCount, sure: minutesText(c.minutes) }) },
           { label: translate('Sınav'), value: c.questionCount ? translate('{n} soru', { n: c.questionCount }) : translate('Yok') },
           c.counts.overdue > 0 && { label: translate('Süresi geçen|gecikme'), value: c.counts.overdue },
         ],

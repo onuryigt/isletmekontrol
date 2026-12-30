@@ -20,8 +20,8 @@ export const isUrgent = (r: ShiftRequest, now: Date) => {
 
 /** "45 dk", "5 sa", "2 gün". */
 export function durationText(hours: number): string {
-  if (hours < 1) return `${Math.max(1, Math.round(hours * 60))} dk`;
-  if (hours < 48) return `${Math.round(hours)} sa`;
+  if (hours < 1) return t('{n} dk', { n: Math.max(1, Math.round(hours * 60)) });
+  if (hours < 48) return t('{n} sa', { n: Math.round(hours) });
   return t('{n} gün', { n: Math.round(hours / 24) });
 }
 

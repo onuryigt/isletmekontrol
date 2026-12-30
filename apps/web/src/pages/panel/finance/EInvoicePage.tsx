@@ -665,7 +665,7 @@ function IncomingDialog({ id, branches, canConvert, canRespond, onClose }: { id:
                 <StatTile label={translate('Ödeme şekli')} value={d.paymentTypeLabel ?? '–'} note={d.paymentMeans ?? translate('Belgede yazmıyor')} />
               </Grid>
               <Grid size={{ xs: 6, md: 3 }}>
-                <StatTile label={translate('Tedarikçi kartı')} value={d.supplier ? d.supplier.name : 'Yok'} note={d.supplier ? undefined : translate('Aktarırken açılabilir')} />
+                <StatTile label={translate('Tedarikçi kartı')} value={d.supplier ? d.supplier.name : translate('Yok')} note={d.supplier ? undefined : translate('Aktarırken açılabilir')} />
               </Grid>
             </Grid>
             {d.status === 'CONVERTED' && d.invoiceId && (
@@ -713,7 +713,7 @@ function IncomingDialog({ id, branches, canConvert, canRespond, onClose }: { id:
                         {l.name}
                         {(l.barcode || l.sellerCode) && (
                           <Typography variant="caption" color="text.secondary" component="div">
-                            {[l.barcode && `Barkod ${l.barcode}`, l.sellerCode && `Kod ${l.sellerCode}`].filter(Boolean).join(' · ')}
+                            {[l.barcode && translate('Barkod {kod}', { kod: l.barcode }), l.sellerCode && translate('Kod {kod}', { kod: l.sellerCode })].filter(Boolean).join(' · ')}
                           </Typography>
                         )}
                       </TableCell>

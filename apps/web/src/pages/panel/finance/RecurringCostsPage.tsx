@@ -151,7 +151,7 @@ export function CostDialog({ cost, branches, initialBranch, onClose }: { cost: R
   const businessId = branches.find((b) => b.id === d.branchId)?.businessId;
   const categories = useFinanceCategories(businessId);
   const active = categories.data?.items ?? [];
-  const options = cost && categories.data && !active.some((c) => c.id === cost.categoryId) ? [...active, { id: cost.categoryId, name: `${cost.categoryName} (arşivli)` }] : active;
+  const options = cost && categories.data && !active.some((c) => c.id === cost.categoryId) ? [...active, { id: cost.categoryId, name: translate('{name} (arşivli)', { name: cost.categoryName }) }] : active;
   const save = useAccountMutation(
     (api, body: Record<string, unknown>) => (cost ? api.patch(`/finance/recurring-costs/${cost.id}`, body) : api.post('/finance/recurring-costs', body)),
     FINANCE_INVALIDATE,

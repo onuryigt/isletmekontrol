@@ -4,7 +4,7 @@
  * üzerine gelince o saatin iki tutarı; tablo görünümü her zaman bir tık
  * uzakta. Kurallar: docs/tasarim-dili.md, "Grafikler".
  */
-import { Box, Button, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
+import { Box, Button, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { useDs } from '../../design/ds';
@@ -130,27 +130,29 @@ export function HourlyChart({
         </Stack>
       </Stack>
       {showTable ? (
-        <Table size="small" aria-label={t('Saatlere göre ciro')}>
-          <TableHead>
-            <TableRow>
-              <TableCell>{t('Saat')}</TableCell>
-              <TableCell align="right">{dayLabel}</TableCell>
-              <TableCell align="right">{compareLabel}</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {hours.map((h) => (
-              <TableRow key={h}>
-                <TableCell>
-                  {hh(h)}–{hh((h + 1) % 24)}
-                  {h === currentHour ? t(' (sürüyor)') : ''}
-                </TableCell>
-                <TableCell align="right">{currentHour !== null && h > currentHour ? '–' : fmtMoneyWhole(day[h] ?? 0, currency)}</TableCell>
-                <TableCell align="right">{fmtMoneyWhole(lastWeek[h] ?? 0, currency)}</TableCell>
+        <TableContainer>
+          <Table size="small" aria-label={t('Saatlere göre ciro')}>
+            <TableHead>
+              <TableRow>
+                <TableCell>{t('Saat')}</TableCell>
+                <TableCell align="right">{dayLabel}</TableCell>
+                <TableCell align="right">{compareLabel}</TableCell>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHead>
+            <TableBody>
+              {hours.map((h) => (
+                <TableRow key={h}>
+                  <TableCell>
+                    {hh(h)}–{hh((h + 1) % 24)}
+                    {h === currentHour ? t(' (sürüyor)') : ''}
+                  </TableCell>
+                  <TableCell align="right">{currentHour !== null && h > currentHour ? '–' : fmtMoneyWhole(day[h] ?? 0, currency)}</TableCell>
+                  <TableCell align="right">{fmtMoneyWhole(lastWeek[h] ?? 0, currency)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
       ) : (
         <Box ref={boxRef} sx={{ position: 'relative', width: '100%' }} onMouseLeave={() => setHover(null)}>
           <svg width={width} height={HEIGHT} role="img" aria-labelledby={titleId} style={{ display: 'block', overflow: 'visible' }}>

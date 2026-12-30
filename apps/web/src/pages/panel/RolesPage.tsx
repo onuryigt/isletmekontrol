@@ -308,7 +308,7 @@ export function RoleDialog({
 }) {
   const { data: access } = useAccess();
   const copyOf = (source: Role) => copyPermissions(source, catalog, (def) => scopeOptions(def, access));
-  const [name, setName] = useState(role?.name ?? (startFrom ? `${startFrom.name} (kopya)` : ''));
+  const [name, setName] = useState(role?.name ?? (startFrom ? t('{ad} (kopya)', { ad: startFrom.name }) : ''));
   const [description, setDescription] = useState(role?.description ?? startFrom?.description ?? '');
   const [perms, setPerms] = useState<Record<string, Scope | ''>>(() =>
     startFrom ? copyOf(startFrom).perms : !role ? initialMoves(catalog, access) : Object.fromEntries((role?.permissions ?? []).map((p) => [p.permission, p.scope])),

@@ -236,10 +236,10 @@ export function BarcodesField({
         } else if (extras.some(b => !b.trim())) {
           const empty = extras.findIndex(b => !b.trim());
           onExtras(extras.map((b, i) => i === empty ? barcode : b));
-          setNote(`Ek barkod olarak eklendi: ${barcode}`);
+          setNote(translate('Ek barkod olarak eklendi: {barkod}', { barkod: barcode }));
         } else if (extras.length < MAX_BARCODES) {
           onExtras([...extras, barcode]);
-          setNote(`Ek barkod olarak eklendi: ${barcode}`);
+          setNote(translate('Ek barkod olarak eklendi: {barkod}', { barkod: barcode }));
         } else setNote(translate('En çok {MAX_BARCODES} ek barkod olabilir.', { MAX_BARCODES }));
       },
     });
@@ -327,7 +327,7 @@ export function I18nFields({
   maxLength = 120,
   compact,
   summary = translate('Diğer diller'),
-  fieldNoun = 'ad',
+  fieldNoun = translate('ad'),
 }: {
   value: Partial<Record<Lang, string>>;
   onChange(v: Partial<Record<Lang, string>>): void;
@@ -361,7 +361,7 @@ export function I18nFields({
         )}
         <Stack spacing={1.5}>
           {LANGS.map((l) => (
-            <TextField key={l} size="small" label={`${LANG_LABEL[l]} ${fieldNoun}`} value={value[l] ?? ''} onChange={(e) => onChange({ ...value, [l]: e.target.value })} multiline={maxLength > 120} slotProps={{ htmlInput: { maxLength, lang: l, dir: 'auto' } }} />
+            <TextField key={l} size="small" label={`${translate(LANG_LABEL[l])} ${fieldNoun}`} value={value[l] ?? ''} onChange={(e) => onChange({ ...value, [l]: e.target.value })} multiline={maxLength > 120} slotProps={{ htmlInput: { maxLength, lang: l, dir: 'auto' } }} />
           ))}
         </Stack>
       </AccordionDetails>

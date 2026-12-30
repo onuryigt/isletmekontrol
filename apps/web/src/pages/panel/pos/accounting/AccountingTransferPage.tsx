@@ -5,6 +5,7 @@
  */
 import {
   Alert, Box, Button, Card, CardContent, Chip, FormControlLabel, List, ListItem, MenuItem, Stack, Switch, Table, TableBody, TableCell,
+  TableContainer,
   TableHead, TableRow, TextField, Typography,
 } from '@mui/material';
 import { useEffect, useMemo, useState } from 'react';
@@ -206,13 +207,15 @@ function Transfers({ base, d }: { base: string; d: View }) {
         <Typography variant="body2">{PROVIDERS[r.provider] ? translate(PROVIDERS[r.provider]) : r.provider} · {translate('{n} kayıt · {aktarilan} aktarıldı · {basarisiz} başarısız', { n: r.total, aktarilan: r.sent, basarisiz: r.failed })}</Typography>
         {r.message && <Typography variant="body2" color={r.failed ? 'error' : 'text.secondary'}>{r.message}</Typography>}
       </CardContent></Card>)}</Stack>
-        : <Table size="small" aria-label={translate('Aktarım günlüğü')}>
-          <TableHead><TableRow><TableCell>{translate('Zaman')}</TableCell><TableCell>{translate('Tür')}</TableCell><TableCell>{translate('Program')}</TableCell><TableCell align="right">{translate('Kayıt')}</TableCell><TableCell align="right">{translate('Aktarılan|muhasebe')}</TableCell><TableCell align="right">{translate('Başarısız')}</TableCell><TableCell>{translate('Not')}</TableCell></TableRow></TableHead>
-          <TableBody>{d.runs.map(r => <TableRow key={r.id}>
-            <TableCell>{fmtDateTime(r.startedAt)}</TableCell><TableCell>{r.trigger === 'AUTO' ? translate('Saatlik') : translate('Elle')}</TableCell><TableCell>{PROVIDERS[r.provider] ? translate(PROVIDERS[r.provider]) : r.provider}</TableCell>
-            <TableCell align="right">{r.total}</TableCell><TableCell align="right">{r.sent}</TableCell><TableCell align="right">{r.failed}</TableCell><TableCell>{r.message ?? ''}</TableCell>
-          </TableRow>)}</TableBody>
-        </Table>}
+        : <TableContainer>
+            <Table size="small" aria-label={translate('Aktarım günlüğü')}>
+            <TableHead><TableRow><TableCell>{translate('Zaman')}</TableCell><TableCell>{translate('Tür')}</TableCell><TableCell>{translate('Program')}</TableCell><TableCell align="right">{translate('Kayıt')}</TableCell><TableCell align="right">{translate('Aktarılan|muhasebe')}</TableCell><TableCell align="right">{translate('Başarısız')}</TableCell><TableCell>{translate('Not')}</TableCell></TableRow></TableHead>
+            <TableBody>{d.runs.map(r => <TableRow key={r.id}>
+              <TableCell>{fmtDateTime(r.startedAt)}</TableCell><TableCell>{r.trigger === 'AUTO' ? translate('Saatlik') : translate('Elle')}</TableCell><TableCell>{PROVIDERS[r.provider] ? translate(PROVIDERS[r.provider]) : r.provider}</TableCell>
+              <TableCell align="right">{r.total}</TableCell><TableCell align="right">{r.sent}</TableCell><TableCell align="right">{r.failed}</TableCell><TableCell>{r.message ?? ''}</TableCell>
+            </TableRow>)}</TableBody>
+            </Table>
+          </TableContainer>}
     <Typography variant="subtitle1" component="h3">{translate('Son aktarılan adisyonlar')}</Typography>
     {d.transfers.length === 0 ? <Typography color="text.secondary">{translate('Henüz aktarılan adisyon yok.')}</Typography>
       : <Stack spacing={1} role="list" aria-label={translate('Son aktarılan adisyonlar')}>{d.transfers.map(t => <Stack key={t.id} role="listitem" direction="row" useFlexGap flexWrap="wrap" spacing={1} alignItems="center"

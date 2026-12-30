@@ -6,7 +6,7 @@
  */
 import HistoryEduOutlinedIcon from '@mui/icons-material/HistoryEduOutlined';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
-import { Alert, Box, Button, Card, Chip, Drawer, FormControlLabel, IconButton, Stack, Switch, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, Chip, Drawer, FormControlLabel, IconButton, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
 import { useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
@@ -117,36 +117,38 @@ export function PosPriceVersionsPage() {
                   ))}
                 </Stack>
               ) : (
-                <Table aria-label={t('Fiyat versiyonları')}>
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>{t('Versiyon')}</TableCell>
-                      <TableCell>{t('Durum')}</TableCell>
-                      <TableCell align="right">{t('Kalem|belge')}</TableCell>
-                      <TableCell>{t('Zaman')}</TableCell>
-                      <TableCell>{t('Hazırlayan')}</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {data.versions.map((v) => (
-                      <TableRow key={v.id} hover>
-                        <TableCell sx={{ fontWeight: 600 }}>
-                          <Box component={RouterLink} to={priceVersionPath(v.id)} sx={{ color: 'inherit' }}>
-                            {versionTitle(v)}
-                          </Box>
-                        </TableCell>
-                        <TableCell>
-                          <StatusBadge status={VERSION_STATUS_BADGE[v.status]} label={t(VERSION_STATUS_LABEL[v.status])} />
-                        </TableCell>
-                        <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                          {v.itemCount}
-                        </TableCell>
-                        <TableCell sx={{ whiteSpace: 'nowrap' }}>{whenText(v)}</TableCell>
-                        <TableCell>{v.publishedByName || v.createdByName || '—'}</TableCell>
+                <TableContainer>
+                  <Table aria-label={t('Fiyat versiyonları')}>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>{t('Versiyon')}</TableCell>
+                        <TableCell>{t('Durum')}</TableCell>
+                        <TableCell align="right">{t('Kalem|belge')}</TableCell>
+                        <TableCell>{t('Zaman')}</TableCell>
+                        <TableCell>{t('Hazırlayan')}</TableCell>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                    </TableHead>
+                    <TableBody>
+                      {data.versions.map((v) => (
+                        <TableRow key={v.id} hover>
+                          <TableCell sx={{ fontWeight: 600 }}>
+                            <Box component={RouterLink} to={priceVersionPath(v.id)} sx={{ color: 'inherit' }}>
+                              {versionTitle(v)}
+                            </Box>
+                          </TableCell>
+                          <TableCell>
+                            <StatusBadge status={VERSION_STATUS_BADGE[v.status]} label={t(VERSION_STATUS_LABEL[v.status])} />
+                          </TableCell>
+                          <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                            {v.itemCount}
+                          </TableCell>
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>{whenText(v)}</TableCell>
+                          <TableCell>{v.publishedByName || v.createdByName || '—'}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
               )}
             </Card>
           )}

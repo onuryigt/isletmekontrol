@@ -138,7 +138,7 @@ export function DocumentsTab({ id, card }: PersonTabProps) {
                       </Typography>
                       {(d.number || d.note) && (
                         <Typography variant="body2" color="text.secondary">
-                          {[d.number ? `No: ${d.number}` : '', d.note ?? ''].filter(Boolean).join(' · ')}
+                          {[d.number ? translate('No: {no}', { no: d.number }) : '', d.note ?? ''].filter(Boolean).join(' · ')}
                         </Typography>
                       )}
                     </TableCell>

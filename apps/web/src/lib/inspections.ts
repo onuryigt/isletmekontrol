@@ -457,7 +457,7 @@ export function ruleSummary(q: Pick<Question, 'weight' | 'critical' | 'photoRule
   if (q.answerType === 'TEXT') parts.push(t('Puansız'));
   else if (q.answerType === 'NUMBER' && q.numberMin === null && q.numberMax === null) parts.push(t('Puansız (aralık yok)'));
   else parts.push(t('Ağırlık {weight}', { weight: q.weight }));
-  if (q.answerType === 'NUMBER' && (q.numberMin !== null || q.numberMax !== null)) parts.push(`Uygun: ${rangeText(q.numberMin, q.numberMax, q.numberUnit)}`);
+  if (q.answerType === 'NUMBER' && (q.numberMin !== null || q.numberMax !== null)) parts.push(t('Uygun: {aralik}', { aralik: rangeText(q.numberMin, q.numberMax, q.numberUnit) }));
   if (q.critical) parts.push(t('Kritik'));
   if (q.photoRule === 'ALWAYS') parts.push(t('Fotoğraf zorunlu'));
   if (q.photoRule === 'ON_FAIL') parts.push(t('Uygunsuzsa fotoğraf'));

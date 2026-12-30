@@ -296,7 +296,7 @@ export function InspectionDetailPage() {
       </Button>
       <PageHeader
         title={d.formName}
-        subtitle={`${d.businessName} › ${d.branchName} · ${fmtDate(d.plannedDay)}${d.dueAt && open ? ` · son ${fmtDateTime(d.dueAt)}` : ''}`}
+        subtitle={`${d.businessName} › ${d.branchName} · ${fmtDate(d.plannedDay)}${d.dueAt && open ? ` · ${t('son {zaman}', { zaman: fmtDateTime(d.dueAt) })}` : ''}`}
         action={
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap justifyContent="flex-end" sx={{ '& .MuiButton-root': { minHeight: 44 } }}>
             <Button component={Link} to={`/denetim-raporu/${d.id}`} target="_blank" startIcon={<PrintIcon />} variant="outlined" size="small">

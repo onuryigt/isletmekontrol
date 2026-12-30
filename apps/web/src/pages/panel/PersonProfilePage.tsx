@@ -73,7 +73,7 @@ function rateLine(r: ProfileRate): string {
 
 function dayAria(d: ProfileDay): string {
   const parts = [fmtLong(d.date), translate(DAY_STATUS[d.status].label)];
-  if (d.leaveType) parts.push(LEAVE_TYPE_LABEL[d.leaveType]);
+  if (d.leaveType) parts.push(translate(LEAVE_TYPE_LABEL[d.leaveType]));
   if (d.lateMinutes) parts.push(translate('{n} dk geç', { n: d.lateMinutes }));
   if (d.earlyLeaveMinutes) parts.push(translate('{n} dk erken çıktı', { n: d.earlyLeaveMinutes }));
   if (d.workedMinutes) parts.push(translate('{sure} çalıştı', { sure: fmtDuration(d.workedMinutes) }));

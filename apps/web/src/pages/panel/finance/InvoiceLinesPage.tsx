@@ -72,22 +72,24 @@ function PriceHistoryDialog({ productName, branchId, stockProductId, onClose }: 
             <Typography variant="caption" color="text.secondary">
               {t('{n} alış · en düşük {dusuk} · en yüksek {yuksek}', { n: s.count, dusuk: fmtMoney(s.minPrice), yuksek: fmtMoney(s.maxPrice) })}
             </Typography>
-            <Table size="small" aria-label={t('{partyName} alışları', { partyName: s.partyName })}>
-              <TableBody>
-                {s.points.slice(0, 12).map((pt) => (
-                  <TableRow key={`${pt.invoiceId}-${pt.date}-${pt.unitNet}-${pt.quantity}`}>
-                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(pt.date)}</TableCell>
-                    <TableCell>{pt.documentNo}</TableCell>
-                    <TableCell align="right" sx={NUM}>
-                      {qtyInput(pt.quantity)} {pt.unit}
-                    </TableCell>
-                    <TableCell align="right" sx={NUM}>
-                      {fmtMoney(pt.unitNet)}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <TableContainer>
+              <Table size="small" aria-label={t('{partyName} alışları', { partyName: s.partyName })}>
+                <TableBody>
+                  {s.points.slice(0, 12).map((pt) => (
+                    <TableRow key={`${pt.invoiceId}-${pt.date}-${pt.unitNet}-${pt.quantity}`}>
+                      <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(pt.date)}</TableCell>
+                      <TableCell>{pt.documentNo}</TableCell>
+                      <TableCell align="right" sx={NUM}>
+                        {qtyInput(pt.quantity)} {pt.unit}
+                      </TableCell>
+                      <TableCell align="right" sx={NUM}>
+                        {fmtMoney(pt.unitNet)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
           </Stack>
         ))}
         <Typography variant="caption" color="text.secondary">

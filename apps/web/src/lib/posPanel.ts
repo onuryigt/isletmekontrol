@@ -213,7 +213,7 @@ export const GROUP_TAB_LABEL: Record<GroupTab, string> = { portion: tx('Porsiyon
 export function selectionText(g: { minSelect: number; maxSelect: number | null; allowRepeat: boolean }): string {
   if (g.maxSelect === 1) return translate('Tekli');
   const parts = [translate('Çoklu')];
-  if (g.minSelect > 0 && g.maxSelect !== null) parts.push(g.minSelect === g.maxSelect ? `tam ${g.maxSelect}` : translate('en az {minSelect}, en çok {maxSelect}', { minSelect: g.minSelect, maxSelect: g.maxSelect }));
+  if (g.minSelect > 0 && g.maxSelect !== null) parts.push(g.minSelect === g.maxSelect ? translate('tam {n}', { n: g.maxSelect }) : translate('en az {minSelect}, en çok {maxSelect}', { minSelect: g.minSelect, maxSelect: g.maxSelect }));
   else if (g.minSelect > 0) parts.push(translate('en az {minSelect}, sınırsız', { minSelect: g.minSelect }));
   else parts.push(g.maxSelect === null ? translate('sınırsız') : translate('en çok {maxSelect}', { maxSelect: g.maxSelect }));
   if (g.allowRepeat) parts.push('tekrar');

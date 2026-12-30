@@ -41,7 +41,7 @@ export function parseTl(input: string): number | null {
 }
 
 export function rateText(r: PayRate): string {
-  if (r.payType === 'HOURLY') return `Saatlik ${fmtMoney(r.amount)}`;
+  if (r.payType === 'HOURLY') return t('Saatlik {tutar}', { tutar: fmtMoney(r.amount) });
   return t('Aylık {tutar} · {monthlyHours} saat · saatlik {saatlik}', { tutar: fmtMoney(r.amount), monthlyHours: r.monthlyHours, saatlik: fmtMoney(r.hourlyCost) });
 }
 

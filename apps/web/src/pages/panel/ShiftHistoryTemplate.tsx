@@ -15,6 +15,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
   TextField,
@@ -100,30 +101,32 @@ export function HistoryTemplateDialog({ branchId, onClose }: { branchId: string;
                 {preview.slots.length === 0 ? (
                   <Alert severity="info">{t('Bu dönemde düzenli tekrarlanan vardiya yok. Daha uzun bir dönem seçmeyi deneyin.')}</Alert>
                 ) : (
-                  <Table size="small" aria-label={t('Şablona alınacak satırlar')}>
-                    <TableHead>
-                      <TableRow>
-                        <TableCell>{t('Gün')}</TableCell>
-                        <TableCell>{t('Saat')}</TableCell>
-                        <TableCell>{t('Kişi')}</TableCell>
-                        <TableCell align="right">{t('Tekrar|sayı')}</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {preview.slots.map((s, i) => (
-                        <TableRow key={i}>
-                          <TableCell>{t(WEEKDAYS[s.weekday - 1])}</TableCell>
-                          <TableCell>
-                            {s.start}–{s.end}
-                          </TableCell>
-                          <TableCell>{s.personName ?? t('Açık')}</TableCell>
-                          <TableCell align="right">
-                            {t('{gorulen}/{toplam} hafta', { gorulen: s.weeksSeen, toplam: preview.weeks })}
-                          </TableCell>
+                  <TableContainer>
+                    <Table size="small" aria-label={t('Şablona alınacak satırlar')}>
+                      <TableHead>
+                        <TableRow>
+                          <TableCell>{t('Gün')}</TableCell>
+                          <TableCell>{t('Saat')}</TableCell>
+                          <TableCell>{t('Kişi')}</TableCell>
+                          <TableCell align="right">{t('Tekrar|sayı')}</TableCell>
                         </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
+                      </TableHead>
+                      <TableBody>
+                        {preview.slots.map((s, i) => (
+                          <TableRow key={i}>
+                            <TableCell>{t(WEEKDAYS[s.weekday - 1])}</TableCell>
+                            <TableCell>
+                              {s.start}–{s.end}
+                            </TableCell>
+                            <TableCell>{s.personName ?? t('Açık')}</TableCell>
+                            <TableCell align="right">
+                              {t('{gorulen}/{toplam} hafta', { gorulen: s.weeksSeen, toplam: preview.weeks })}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </TableContainer>
                 )}
               </>
             )}

@@ -1,3 +1,4 @@
+import { runWithRequestLanguage } from '../i18n/language';
 import { zonedInstant } from '../common/clock';
 import { DEFAULT_PLANNING_RULES } from './planning-rules';
 import { BusinessLimits, effectiveLimits, LimitValues } from './planning-limits';
@@ -75,6 +76,18 @@ describe('kural tabanlı vardiya önerisi', () => {
     expect(r.uncovered.length).toBeGreaterThan(0);
     expect(r.uncovered[0]).toMatchObject({ required: 2, planned: 1 });
     expect(suggestionSummary(r, 2)).toContain('açık kapanmadı');
+  });
+
+  it('gerekçe, açık ve özet isteğin dilinde yazılır; kaydedilen vardiya adı Türkçe kalır', () => {
+    const latin = /[ğışİĞŞ]|kişi|saat|vardiya/;
+    const r = runWithRequestLanguage({ headers: { 'accept-language': 'en' } }, undefined, () => {
+      const out = suggestWeek(base({ slots: [], fillTargets: false, people: [person('A'), person('B', { workDays: [1] })] }));
+      return { ...out, summary: suggestionSummary(out, 0) };
+    });
+    expect(r.items[0].reasons[0]).toMatch(/^Monday 10:00–14:00: minimum staff 2; planned before this suggestion: 0\.$/);
+    expect(r.items[0].label).toContain('(kadro kuralı)');
+    for (const text of [...r.items.flatMap((i) => i.reasons), ...r.uncovered.map((u) => u.message), r.summary]) expect(text).not.toMatch(latin);
+    expect(r.summary).toContain('Candidates ruled out:');
   });
 
   it('planlı vardiyalar kadroya sayılır', () => {

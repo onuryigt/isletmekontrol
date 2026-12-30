@@ -28,7 +28,7 @@ export function Stars({ rating, size = 'small' }: { rating: number; size?: 'smal
 
 /** Kimin göreceğini anlatan kısa metin. Eski sunucu yanıtında hedef türü yoktur. */
 export function targetText(task: Pick<Task, 'targetKind' | 'roleNames' | 'assigneeName'>): string {
-  if (task.targetKind === 'ROLE') return task.roleNames?.length ? `rol: ${task.roleNames.join(', ')}` : translate('rol tabanlı');
+  if (task.targetKind === 'ROLE') return task.roleNames?.length ? translate('rol: {ad}', { ad: task.roleNames.join(', ') }) : translate('rol tabanlı');
   return task.assigneeName ?? translate('şubedeki herkes');
 }
 
@@ -269,7 +269,7 @@ export function MyTasksPage() {
             <Typography aria-label={translate('Görev özeti')} component="p" fontWeight={600}>
               {[
                 translate('{open} açık görev', { open: counts.open }),
-                urgent && `${urgent} acil`,
+                urgent && translate('{n} acil', { n: urgent }),
                 counts.overdue && translate('{overdue} gecikmiş', { overdue: counts.overdue }),
                 counts.today && translate('{today} bugün bitmeli', { today: counts.today }),
                 counts.doneToday && translate('bugün {doneToday} tamamlandı', { doneToday: counts.doneToday }),

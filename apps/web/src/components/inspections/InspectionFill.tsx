@@ -141,7 +141,7 @@ export function LiveScoreCard({ live, passPct }: { live: LiveScore; passPct: num
 }
 
 function QuestionCard({ inspectionId, a, highlight }: { inspectionId: string; a: InspectionAnswer; highlight: boolean }) {
-  const label = `${a.sortOrder}. soru`;
+  const label = translate('{n}. soru', { n: a.sortOrder });
   const [number, setNumber] = useState(a.number === null ? '' : String(a.number).replace('.', ','));
   const [text, setText] = useState(a.textValue ?? '');
   const [note, setNote] = useState(a.note ?? '');

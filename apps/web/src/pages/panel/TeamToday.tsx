@@ -156,10 +156,10 @@ export function teamSummary(t: TeamDay): string {
   const parts = [translate('{n} vardiya', { n: c.planned })];
   if (t.statusKnown) {
     if (c.working) parts.push(translate('{working} kişi içeride', { working: c.working }));
-    if (c.onBreak) parts.push(`${c.onBreak} molada`);
-    if (c.notArrived + c.absent) parts.push(`${c.notArrived + c.absent} gelmedi`);
+    if (c.onBreak) parts.push(translate('{n} molada', { n: c.onBreak }));
+    if (c.notArrived + c.absent) parts.push(translate('{n} gelmedi', { n: c.notArrived + c.absent }));
     if (c.late) parts.push(translate('{late} geç', { late: c.late }));
-    if (c.onLeave) parts.push(`${c.onLeave} izinli`);
+    if (c.onLeave) parts.push(translate('{n} izinli', { n: c.onLeave }));
     if (c.unplanned) parts.push(translate('{unplanned} plansız giriş', { unplanned: c.unplanned }));
   }
   return parts.join(' · ');

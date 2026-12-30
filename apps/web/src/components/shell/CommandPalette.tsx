@@ -114,7 +114,7 @@ export function CommandPalette({ groups, access, recentScope }: { groups: ShellN
     if (term.length >= 2 && records.data && records.data.q === debounced.trim()) {
       for (const g of records.data.groups) {
         for (const h of g.items) {
-          out.push({ id: `r:${h.type}:${h.id}`, section: g.label || SEARCH_TYPE_LABEL[h.type] || t('Kayıtlar'), title: h.title, subtitle: h.subtitle, icon: <ArticleIcon fontSize="small" />, run: () => go(h.link) });
+          out.push({ id: `r:${h.type}:${h.id}`, section: g.label || (SEARCH_TYPE_LABEL[h.type] && t(SEARCH_TYPE_LABEL[h.type])) || t('Kayıtlar'), title: h.title, subtitle: h.subtitle, icon: <ArticleIcon fontSize="small" />, run: () => go(h.link) });
         }
       }
     }

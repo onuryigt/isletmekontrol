@@ -20,8 +20,8 @@ export function requestSummary(r: ShiftRequest, viewer: Viewer): string {
       const at = (name: string | null | undefined) => (r.crossBranch && name ? ` (${name})` : '');
       const mineAt = `${own}${at(r.branchName)}`;
       const other = `${r.targetShift ? fmtShiftRange(r.targetShift) : '?'}${at(r.targetBranchName)}`;
-      if (viewer === 'OUT') return `Sizin ${mineAt} ↔ ${r.targetName}: ${other}`;
-      if (viewer === 'IN') return `${r.requesterName}: ${mineAt} ↔ Sizin ${other}`;
+      if (viewer === 'OUT') return translate('Sizin {sizin} ↔ {ad}: {onun}', { sizin: mineAt, ad: r.targetName ?? '', onun: other });
+      if (viewer === 'IN') return translate('{ad}: {onun} ↔ Sizin {sizin}', { ad: r.requesterName, onun: mineAt, sizin: other });
       return `${r.requesterName}: ${mineAt} ↔ ${r.targetName}: ${other}`;
     }
     case 'HANDOVER': {

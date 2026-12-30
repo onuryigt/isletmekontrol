@@ -913,7 +913,7 @@ function CategoryRow({
             secondary={
               <>
                 {translate('{adet} ürün', { adet: c.itemCount })}
-                {kind !== 'MAIN' && ` · ${CATEGORY_KIND_LABEL[kind]}`}
+                {kind !== 'MAIN' && ` · ${translate(CATEGORY_KIND_LABEL[kind])}`}
                 {hidden && translate(' · satış ekranında gizli')}
                 {c.courseNo != null && translate(' · {servis}. servis', { servis: c.courseNo })}
               </>

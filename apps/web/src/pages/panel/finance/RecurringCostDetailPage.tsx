@@ -292,7 +292,7 @@ export function RecurringCostDetailPage() {
                         <>
                           {fmtMoney(o.expense.amount)} · {fmtDate(o.expense.businessDate)}
                           <Typography variant="caption" color="text.secondary" component="div">
-                            {[o.expense.paymentMethodLabel, o.expense.documents ? `${o.expense.documents} belge` : null, o.expense.deleted ? t('gider silinmiş') : null].filter(Boolean).join(' · ')}
+                            {[o.expense.paymentMethodLabel, o.expense.documents ? t('{n} belge', { n: o.expense.documents }) : null, o.expense.deleted ? t('gider silinmiş') : null].filter(Boolean).join(' · ')}
                           </Typography>
                         </>
                       ) : openInvoiceOf(o) ? null : (

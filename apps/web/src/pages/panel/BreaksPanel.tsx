@@ -22,6 +22,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
   TextField,
@@ -102,30 +103,32 @@ export function BreaksSection(props: { params: { from: string; to: string; branc
       <Grid container spacing={2} sx={{ mb: 2 }}>
         <Grid size={{ xs: 12, md: 7 }}>
           <Card>
-            <Table size="small" aria-label={translate('Mola türlerine göre')}>
-              <TableHead>
-                <TableRow>
-                  <TableCell>{translate('Tür')}</TableCell>
-                  <TableCell align="right">{translate('Adet')}</TableCell>
-                  <TableCell align="right">{translate('Ortalama')}</TableCell>
-                  <TableCell align="right">{translate('Sınır')}</TableCell>
-                  <TableCell align="right">{translate('Uzun')}</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {types.map((t) => (
-                  <TableRow key={`${t.name}|${t.paid}`}>
-                    <TableCell>{breakLabel({ typeName: t.name, paid: t.paid })}</TableCell>
-                    <TableCell align="right">{t.count}</TableCell>
-                    <TableCell align="right" sx={{ color: t.avgMinutes > t.limitMinutes ? 'warning.main' : undefined, fontWeight: t.avgMinutes > t.limitMinutes ? 600 : undefined }}>
-                      {fmtDuration(t.avgMinutes)}
-                    </TableCell>
-                    <TableCell align="right">{translate('{n} dk', { n: t.limitMinutes })}</TableCell>
-                    <TableCell align="right">{t.longCount || '—'}</TableCell>
+            <TableContainer>
+              <Table size="small" aria-label={translate('Mola türlerine göre')}>
+                <TableHead>
+                  <TableRow>
+                    <TableCell>{translate('Tür')}</TableCell>
+                    <TableCell align="right">{translate('Adet')}</TableCell>
+                    <TableCell align="right">{translate('Ortalama')}</TableCell>
+                    <TableCell align="right">{translate('Sınır')}</TableCell>
+                    <TableCell align="right">{translate('Uzun')}</TableCell>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHead>
+                <TableBody>
+                  {types.map((t) => (
+                    <TableRow key={`${t.name}|${t.paid}`}>
+                      <TableCell>{breakLabel({ typeName: t.name, paid: t.paid })}</TableCell>
+                      <TableCell align="right">{t.count}</TableCell>
+                      <TableCell align="right" sx={{ color: t.avgMinutes > t.limitMinutes ? 'warning.main' : undefined, fontWeight: t.avgMinutes > t.limitMinutes ? 600 : undefined }}>
+                        {fmtDuration(t.avgMinutes)}
+                      </TableCell>
+                      <TableCell align="right">{translate('{n} dk', { n: t.limitMinutes })}</TableCell>
+                      <TableCell align="right">{t.longCount || '—'}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
           </Card>
         </Grid>
         <Grid size={{ xs: 12, md: 5 }}>
@@ -155,33 +158,35 @@ export function BreaksSection(props: { params: { from: string; to: string; branc
         </Grid>
       </Grid>
       <Card>
-        <Table size="small" aria-label={translate('Kişi bazında molalar')}>
-          <TableHead>
-            <TableRow>
-              <TableCell>{translate('Kişi')}</TableCell>
-              <TableCell>{translate('Mola')}</TableCell>
-              <TableCell>{translate('Toplam')}</TableCell>
-              <TableCell>{translate('Ücretsiz')}</TableCell>
-              <TableCell>{translate('Ortalama')}</TableCell>
-              <TableCell />
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {people.map((p) => (
-              <TableRow key={p.membershipId}>
-                <TableCell>{personLink(p.membershipId, p.personName)}</TableCell>
-                <TableCell>{p.count}</TableCell>
-                <TableCell>{fmtDuration(p.minutes)}</TableCell>
-                <TableCell>{fmtDuration(p.unpaidMinutes)}</TableCell>
-                <TableCell>{p.count ? fmtDuration(Math.round(p.minutes / p.count)) : '—'}</TableCell>
-                <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                  {p.onBreak && <Chip size="small" color="info" label={translate('Molada')} sx={{ mr: 1 }} />}
-                  {p.longCount > 0 && <Chip size="small" color="warning" label={translate('{longCount} uzun mola', { longCount: p.longCount })} />}
-                </TableCell>
+        <TableContainer>
+          <Table size="small" aria-label={translate('Kişi bazında molalar')}>
+            <TableHead>
+              <TableRow>
+                <TableCell>{translate('Kişi')}</TableCell>
+                <TableCell>{translate('Mola')}</TableCell>
+                <TableCell>{translate('Toplam')}</TableCell>
+                <TableCell>{translate('Ücretsiz')}</TableCell>
+                <TableCell>{translate('Ortalama')}</TableCell>
+                <TableCell />
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHead>
+            <TableBody>
+              {people.map((p) => (
+                <TableRow key={p.membershipId}>
+                  <TableCell>{personLink(p.membershipId, p.personName)}</TableCell>
+                  <TableCell>{p.count}</TableCell>
+                  <TableCell>{fmtDuration(p.minutes)}</TableCell>
+                  <TableCell>{fmtDuration(p.unpaidMinutes)}</TableCell>
+                  <TableCell>{p.count ? fmtDuration(Math.round(p.minutes / p.count)) : '—'}</TableCell>
+                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                    {p.onBreak && <Chip size="small" color="info" label={translate('Molada')} sx={{ mr: 1 }} />}
+                    {p.longCount > 0 && <Chip size="small" color="warning" label={translate('{longCount} uzun mola', { longCount: p.longCount })} />}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
       </Card>
       {long.length > 0 && (
         <>
@@ -189,29 +194,31 @@ export function BreaksSection(props: { params: { from: string; to: string; branc
             {translate('Uzun molalar')}
           </Typography>
           <Card>
-            <Table size="small" aria-label={translate('Uzun molalar')}>
-              <TableBody>
-                {long.map((r) => (
-                  <TableRow key={r.id}>
-                    <TableCell>{r.personName}</TableCell>
-                    <TableCell>{r.branchName}</TableCell>
-                    <TableCell>
-                      {fmtDay(r.startedAt)} {timeOf(r.startedAt)}
-                      {r.endedAt ? `–${timeOf(r.endedAt)}` : ` ${translate('(sürüyor)')}`}
-                    </TableCell>
-                    <TableCell>{breakLabel(r)}</TableCell>
-                    <TableCell align="right">
-                      <Typography component="span" color="warning.main" fontWeight={600}>
-                        {fmtDuration(r.minutes)}
-                      </Typography>{' '}
-                      <Typography component="span" variant="caption" color="text.secondary">
-                        {translate('/ sınır {n} dk', { n: r.limitMinutes })}{overLimit(r) ? ` · ${translate('+{n} dk', { n: overLimit(r) })}` : ''}
-                      </Typography>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <TableContainer>
+              <Table size="small" aria-label={translate('Uzun molalar')}>
+                <TableBody>
+                  {long.map((r) => (
+                    <TableRow key={r.id}>
+                      <TableCell>{r.personName}</TableCell>
+                      <TableCell>{r.branchName}</TableCell>
+                      <TableCell>
+                        {fmtDay(r.startedAt)} {timeOf(r.startedAt)}
+                        {r.endedAt ? `–${timeOf(r.endedAt)}` : ` ${translate('(sürüyor)')}`}
+                      </TableCell>
+                      <TableCell>{breakLabel(r)}</TableCell>
+                      <TableCell align="right">
+                        <Typography component="span" color="warning.main" fontWeight={600}>
+                          {fmtDuration(r.minutes)}
+                        </Typography>{' '}
+                        <Typography component="span" variant="caption" color="text.secondary">
+                          {translate('/ sınır {n} dk', { n: r.limitMinutes })}{overLimit(r) ? ` · ${translate('+{n} dk', { n: overLimit(r) })}` : ''}
+                        </Typography>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
           </Card>
         </>
       )}

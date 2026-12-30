@@ -401,7 +401,7 @@ function LeaveTimeline({ list, onOpen }: { list: Leave[]; onOpen?: (id: string) 
                 </Box>
                 {r.segments.map((s) => {
                   const l = s.leave;
-                  const label = `${l.personName} · ${LEAVE_TYPE_LABEL[l.type]} · ${leaveRange(l)} · ${LEAVE_STATUS[l.status].label}`;
+                  const label = `${l.personName} · ${translate(LEAVE_TYPE_LABEL[l.type])} · ${leaveRange(l)} · ${translate(LEAVE_STATUS[l.status].label)}`;
                   const pendingLeave = l.status === 'PENDING';
                   return (
                     <Tooltip key={l.id} title={label}>
@@ -515,7 +515,7 @@ function AllLeaves({ canManage, onDone }: { canManage: boolean; onDone(message: 
               key={l.id}
               cells={[
                 l.personName,
-                LEAVE_TYPE_LABEL[l.type],
+                translate(LEAVE_TYPE_LABEL[l.type]),
                 l.startDate === l.endDate ? fmtDate(l.startDate) : `${fmtDate(l.startDate)} – ${fmtDate(l.endDate)}`,
                 leaveLength(l),
                 <ActualCell key="a" actual={l.actual} />,

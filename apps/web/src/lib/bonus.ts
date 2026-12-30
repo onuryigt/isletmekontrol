@@ -35,7 +35,7 @@ export const SCOPE_METRICS: Record<BonusTargetScope, BonusMetric[]> = {
 /** Kademe oranının birimi: ciroda TL, diğerlerinde adet / fiş / üye. */
 export function metricUnit(metric: BonusMetric): string {
   if (metric === 'REVENUE') return 'TL';
-  if (metric === 'QUANTITY') return 'adet';
+  if (metric === 'QUANTITY') return translate('adet');
   if (metric === 'LOYALTY_MEMBERS') return translate('üye');
   if (metric === 'SUBSCRIPTIONS') return translate('abonelik');
   return translate('fiş');
@@ -90,7 +90,7 @@ export const ATTRIBUTION_LABEL: Record<BonusAttribution, string> = {
 export function fmtMetric(metric: BonusMetric | null, v: number | null | undefined): string {
   if (v === null || v === undefined) return '–';
   if (metric === 'REVENUE') return fmtTl(v);
-  if (metric === 'QUANTITY') return `${fmtNum(v)} adet`;
+  if (metric === 'QUANTITY') return translate('{n} adet', { n: fmtNum(v) });
   if (metric === 'RECEIPTS') return translate('{n} fiş', { n: fmtNum(v) });
   if (metric === 'LOYALTY_MEMBERS') return translate('{n} üye', { n: fmtNum(v) });
   if (metric === 'SUBSCRIPTIONS') return translate('{n} abonelik', { n: fmtNum(v) });
@@ -106,7 +106,7 @@ export function tierRange(metric: BonusMetric, t: Pick<BonusTier, 'min' | 'max'>
 export function tierReward(metric: BonusMetric, t: Pick<BonusTier, 'rate' | 'fixed'>): string {
   const parts: string[] = [];
   if (t.rate > 0) parts.push(metric === 'REVENUE' ? `%${fmtNum(t.rate)}` : translate('{metricUnit} başına {tutar}', { metricUnit: metricUnit(metric), tutar: fmtTl(t.rate) }));
-  if (t.fixed > 0) parts.push(`${fmtTl(t.fixed)} sabit`);
+  if (t.fixed > 0) parts.push(translate('{tutar} sabit', { tutar: fmtTl(t.fixed) }));
   return parts.join(' + ') || '–';
 }
 

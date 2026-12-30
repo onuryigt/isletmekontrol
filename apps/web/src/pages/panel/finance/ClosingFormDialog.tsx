@@ -202,7 +202,7 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
     save.mutate(vars, {
       onSuccess: () => {
         setPendingWarnings(null);
-        setSaved(vars.submit ? translate('Kapanış gönderildi.') : 'Taslak kaydedildi.');
+        setSaved(vars.submit ? translate('Kapanış gönderildi.') : translate('Taslak kaydedildi.'));
         if (vars.submit && !p.seesSystem) onClose();
       },
       onError: (e) => {
