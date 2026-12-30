@@ -480,7 +480,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
         </Button>
       </Stack>
 
-      {selectedPerson && !group && <Alert severity="warning" onClose={() => setSelection(new Map())}>Pay değişti. Kişiyi yeniden seçin.</Alert>}
+      {selectedPerson && !group && <Alert severity="warning">Pay değişti. Kişiyi yeniden seçin.</Alert>}
       {t && error && <Alert severity="error" onClose={() => setError(null)} sx={{ flexShrink: 0 }}>{error}</Alert>}
       {narrow && t && !historyConflict && (
         <Button variant="outlined" aria-label={showDetails ? 'Ödemeye dön' : 'Adisyon ayrıntıları'}

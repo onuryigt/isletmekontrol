@@ -65,7 +65,7 @@ export function SplitPanel({
           '&.Mui-selected': { color: ds.ink, bgcolor: ds.surface, boxShadow: `0 0 0 1px ${ds.line}` },
         },
       }}>
-        <ToggleButtonGroup size="small" exclusive value={tab} onChange={(_, v) => { if (v) { onClear(); setTab(v); } }} aria-label="Kalem paneli">
+        <ToggleButtonGroup size="small" exclusive value={tab} onChange={(_, v) => { if (v) setTab(v); }} aria-label="Kalem paneli">
           <ToggleButton value="lines" sx={{ minHeight: 44, px: 2 }}>
             Kalemler
           </ToggleButton>

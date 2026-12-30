@@ -364,3 +364,31 @@ it('kesintide ve dönüşünde eski kişinin kart payını göndermez, yeniden s
   await actor.keyboard('{F9}');
   expect(choose).toHaveBeenCalledExactlyOnceWith(methods[1], expect.objectContaining({ splitLabel: 'Kişi 2', amount: 3750 }), 0);
 });
+
+it.each(['uyarı', 'kalemler'] as const)('kesintiden sonra %s üzerinden tam tutara sessizce geçmez', async action => {
+  const { actor, choose, connect } = mount(false, false, true);
+  await actor.click(screen.getByLabelText('Kişi 2 payını seç'));
+  connect(false);
+  connect(true);
+  const alert = screen.getByText(/Kişiyi yeniden seçin/).closest('[role="alert"]')!;
+  if (action === 'uyarı') {
+    const dismiss = alert.querySelector('button');
+    if (dismiss) await actor.click(dismiss);
+  } else {
+    await actor.click(screen.getByRole('button', { name: 'Kalemler' }));
+  }
+  await actor.keyboard('{F9}');
+  expect(choose).not.toHaveBeenCalled();
+  await actor.click(screen.getByRole('button', { name: 'Kalem seçimini kaldır' }));
+  await actor.keyboard('{F9}');
+  expect(choose).toHaveBeenCalledExactlyOnceWith(methods[1], expect.objectContaining({ amount: 7500 }), 0);
+});
+
+it('kalemlere bakıp geri dönmek seçilen kişinin payını değiştirmez', async () => {
+  const { actor, choose } = mount(false, false, true);
+  await actor.click(screen.getByLabelText('Kişi 2 payını seç'));
+  await actor.click(screen.getByRole('button', { name: 'Kalemler' }));
+  await actor.click(screen.getByRole('button', { name: 'Kişilere böl' }));
+  await actor.keyboard('{F9}');
+  expect(choose).toHaveBeenCalledExactlyOnceWith(methods[1], expect.objectContaining({ splitLabel: 'Kişi 2', amount: 3750 }), 0);
+});
