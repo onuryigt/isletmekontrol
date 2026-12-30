@@ -13,7 +13,7 @@ const dict: Dictionary = {
   'Asistan hiçbir şeyi silemez ya da kesinleştiremez.': 'لا يمكن للمساعد حذف أي شيء أو اعتماده نهائيًا.',
   'Bağlandı: {tarih}': 'تم الربط: {tarih}',
   'Bağlantının adını değiştir': 'تغيير اسم الاتصال',
-  'Bağlı asistanların istekleri. Tarih seçmezseniz son 30 gün.': 'طلبات المساعدين المتصلين. آخر 30 يومًا إذا لم تختر تاريخًا.',
+  'Bağlı asistanların istekleri. Kredi harcamazlar. Tarih seçmezseniz son 30 gün.': 'طلبات المساعدين المتصلين. لا تستهلك رصيدًا. آخر 30 يومًا إذا لم تختر تاريخًا.',
   'Boy, çeşit ya da ekstranın stoktan düşecek malzemelerini önerir.': 'يقترح المكونات التي يخصمها الحجم أو النوع أو الإضافة من المخزون.',
   'Bu istek bu cihazdaki bir uygulamadan geliyor. Uygulamayı siz açmadıysanız reddedin.': 'هذا الطلب من تطبيق على هذا الجهاز. ارفضه إذا لم تفتح التطبيق بنفسك.',
   'Çağrı kaydı': 'سجل الاستدعاءات',

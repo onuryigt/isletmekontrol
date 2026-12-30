@@ -23,6 +23,7 @@ import {
   setUnitPrice,
 } from '../../lib/posOptions';
 
+import { applyMoneyCommand, type DiscountRule, isMoneyCommand } from './offline/moneyOps';
 import { kitchenSend, markKitchenLines } from './offline/kitchenGuard';
 import { tmpOwner } from './offline/outbox';
 import { changesPrice, lastPriceTime, reprice } from './ticketPricing';
@@ -39,6 +40,8 @@ export interface PendingOp {
   outbox?: boolean;
   /** POS-10b: bu ödeme adisyonu cihazda kapatır (kalan sıfırlandı ve otomatik kapanış açık). */
   closes?: boolean;
+  /** Kesintide uygulanan tanımlı indirimin o anki kuralı. */
+  discountRule?: DiscountRule;
   /** Bu eklemeyi başka kasa mutfağa bastı (ana kasanın yayınından). */
   kitchenSent?: boolean;
 }
@@ -232,6 +235,10 @@ export function applyOptimistic(
   }
   // Ana kasada birleşip ardından silinen veya adedi değiştirilen ekleme
   // artık ayrı bir satır değildir. Yalnız yerel görüntüde tekrarını önle.
+  if (ticket?.hubLineOps?.length) {
+    const seen = new Set(ticket.hubLineOps);
+    pending = pending.filter(op => !seen.has(op.opId));
+  }
   if (ticket?.hubAdjustedAdds?.length) {
     const applied = new Set(ticket.hubAdjustedAdds);
     pending = pending.filter(op => op.cmd.type !== 'ADD_ITEM' || !applied.has(op.opId));
@@ -314,6 +321,13 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
       continue;
     }
     const mark: Pick<ViewLine, 'pending' | 'queued'> = queued ? { queued: true } : { pending: true };
+    if (isMoneyCommand(cmd)) {
+      const done = applyMoneyCommand(base, lines, cmd, opId, entry.discountRule, scaledLine, mark);
+      if (done) ({ base, lines } = done);
+      else base = { ...base, localPriceIssue: base.localPriceIssue ?? 'INCOMPLETE' };
+      touched = true;
+      continue;
+    }
     if (cmd.type === 'MOVE_TABLE') {
       base = movedTicket(base, cmd, catalog?.locate);
       selectPrices();

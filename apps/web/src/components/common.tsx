@@ -1,6 +1,6 @@
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Skeleton, Stack, Typography } from '@mui/material';
 import { QueryClientContext } from '@tanstack/react-query';
-import { useContext, type ReactNode } from 'react';
+import { type ReactNode, useContext, useEffect, useRef } from 'react';
 
 import { isMixedCurrency, MixedCurrencyNotice } from './MixedCurrencyNotice';
 import { ApiError } from '../api/client';
@@ -126,8 +126,13 @@ export function ConfirmDialog(props: {
   onConfirm(): void;
   onClose(): void;
 }) {
+  // Düğmeye çift dokunuşun ikincisi yeni açılan pencerenin dışına düşer; onu kapatma sayma.
+  const openedAt = useRef(0);
+  useEffect(() => {
+    if (props.open) openedAt.current = Date.now();
+  }, [props.open]);
   return (
-    <Dialog open={props.open} onClose={props.onClose} maxWidth="xs" fullWidth>
+    <Dialog open={props.open} onClose={(_e, why) => { if (why !== 'backdropClick' || Date.now() - openedAt.current > 500) props.onClose(); }} maxWidth="xs" fullWidth>
       <DialogTitle>{props.title}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={props.error} />

@@ -1,5 +1,6 @@
 import { evaluateAutomatic, type PriceRules } from './automaticPricing';
 import type { LineDiscount, SaleItem, Ticket, TicketLine } from '../../lib/pos';
+import { isMoneyCommand } from './offline/moneyOps';
 import { priceTicket, type PriceLine, type Pricing } from '../../lib/posPricing/pricing';
 
 type Row = Pick<TicketLine, 'id' | 'quantity' | 'taxRateBp' | 'total' | 'discount' | 'treat' | 'promo'>
@@ -78,7 +79,7 @@ export function missingRules(t: Ticket, refreshed = false) {
 }
 
 export function changesPrice(cmd: { type: string; quantity?: unknown; options?: unknown; components?: unknown; guestCount?: unknown }) {
-  return cmd.type === 'SET_CUSTOMER' || (cmd.type === 'SET_INFO' && cmd.guestCount !== undefined) || cmd.type === 'ADD_ITEM' || cmd.type === 'SET_QUANTITY' || cmd.type === 'REMOVE_LINE'
+  return isMoneyCommand(cmd) || cmd.type === 'SET_CUSTOMER' || (cmd.type === 'SET_INFO' && cmd.guestCount !== undefined) || cmd.type === 'ADD_ITEM' || cmd.type === 'SET_QUANTITY' || cmd.type === 'REMOVE_LINE'
     || (cmd.type === 'UPDATE_LINE' && (cmd.quantity != null || !!cmd.options || !!cmd.components));
 }
 

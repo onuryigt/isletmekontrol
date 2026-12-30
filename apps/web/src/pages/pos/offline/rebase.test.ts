@@ -177,3 +177,19 @@ it('adisyon notu yalnız başlangıçtaki not değişmediyse güncel sürüme ta
   expect(run(null, 'Alerji').action).toBe('conflict');
   expect(run('Acele', 'Alerji').action).toBe('conflict');
 });
+
+describe('kesintide yazılan indirim, ikram, iptal ve zayi', () => {
+  const treat = { type: 'TREAT', lineId: 'l1', quantity: 1, offlineAmount: 1500 } as const;
+  it('ayar ya da yetki sonradan açılabilir: yeniden denenir ya da vazgeçilir', () => {
+    for (const code of ['POS_APPROVAL_REQUIRED', 'POS_NO_APPROVER', 'POS_OFFLINE_OPS_DISABLED']) {
+      expect(rebase({ kind: 'COMMAND', cmd: treat }, err(403, code), opts)).toMatchObject({ action: 'conflict', conflict: { kind: 'rejected', options: ['retry', 'discard'] } });
+    }
+  });
+  it('kapanan adisyonun ikramı yeni adisyona taşınmaz', () => {
+    expect(rebase({ kind: 'COMMAND', cmd: treat }, err(409, 'TICKET_CLOSED', { ticket: { ...ticket(), status: 'PAID' } }), opts)).toMatchObject({ conflict: { options: ['discard'] } });
+    expect(rebase({ kind: 'COMMAND', cmd: treat }, err(404), opts)).toMatchObject({ conflict: { options: ['discard'] } });
+  });
+  it('sürüm değiştiyse güncel sürümle gider; tutarı sunucu karşılaştırır', () => {
+    expect(rebase({ kind: 'COMMAND', cmd: treat }, err(409, 'TICKET_VERSION', { ticket: ticket() }), opts).action).toBe('resend');
+  });
+});

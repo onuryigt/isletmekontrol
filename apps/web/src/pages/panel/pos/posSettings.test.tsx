@@ -206,6 +206,23 @@ describe('satış ekranı ayarları ve profiller', () => {
     expect(await within(section).findByText(/Ayarlar kaydedildi/)).toBeInTheDocument();
   });
 
+  it('uzun açık adisyon süresi 45 dakikaya iner, yöneticiye bildirim kapatılır; anahtar profilde yoktur', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({ 'PUT /pos/settings': (r: FakeRequest) => settings({ settings: r.body.settings }) }) });
+    const section = await screen.findByRole('region', { name: 'İşletme geneli' });
+    const notice = within(section).getByRole('switch', { name: 'Uzun açık adisyonu yöneticiye bildir' });
+    expect(notice).toBeChecked();
+    await user.click(notice);
+    await user.click(within(section).getByRole('combobox', { name: /Eşik/ }));
+    await user.click(await screen.findByRole('option', { name: '45 dk' }));
+    await user.click(within(section).getByRole('button', { name: 'Ayarları kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/settings')).toHaveLength(1));
+    expect(api.find('PUT', '/pos/settings')[0].body).toEqual({ businessId: BUSINESS_ID, settings: { staleNotice: false, staleMinutes: 45 } });
+    await user.click(within(await screen.findByRole('listitem', { name: 'Profil Salon el terminali' })).getByRole('button', { name: 'Salon el terminali profilini düzenle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Salon el terminali profili' });
+    expect(within(dialog).queryByRole('switch', { name: 'Uzun açık adisyonu yöneticiye bildir' })).toBeNull();
+  });
+
   it('"İşlemler" grubunda altı açıklama zorunluluğu anahtarı görünür ve kaydedilir', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({ 'PUT /pos/settings': (r: FakeRequest) => settings({ settings: r.body.settings }) }) });
@@ -393,6 +410,27 @@ describe('satış ekranı ayarları ve profiller', () => {
       await section.findByText('Çevrimdışı ayarı kaydedildi.');
       expect(move).toBeEnabled();
     }
+  });
+
+  it('sunucu bilmiyorsa bağlantı düğmeleri görünmez', async () => {
+    const base = settings({});
+    renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({ 'GET /pos/settings': () => ({ ...base, keys: base.keys.filter((k) => k !== 'tillLinks') }) }) });
+    await screen.findByText('Ayarları kaydet');
+    expect(screen.queryByText(/Bağlantı düğmeleri/)).toBeNull();
+  });
+
+  it('bağlantı düğmesi eklenir, yanlış adres kaydedilemez', async () => {
+    let now = settings({});
+    const { api } = renderApp(SETTINGS_PATH, { ...signedIn, routes: routes({ 'GET /pos/settings': () => ({ ...now, keys: [...now.keys, 'tillLinks'] }), 'PUT /pos/settings': (q: FakeRequest) => (now = { ...now, settings: q.body.settings }) }) });
+    fireEvent.click(await screen.findByText('Bağlantı düğmeleri (0/6)'));
+    fireEvent.click(screen.getByText('Bağlantı düğmesi ekle'));
+    fireEvent.change(screen.getByLabelText('Düğme adı'), { target: { value: 'Kurye' } });
+    fireEvent.change(screen.getByLabelText('Açılacak adres'), { target: { value: 'kurye' } });
+    expect(screen.getByText(/Kurye · Bağlantı https/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Açılacak adres'), { target: { value: 'https://kurye.example/{adisyon}' } });
+    fireEvent.click(screen.getByText('Ayarları kaydet'));
+    await screen.findByText(/Ayarlar kaydedildi/);
+    expect(api.find('PUT', '/pos/settings')[0].body.settings.tillLinks).toEqual([{ name: 'Kurye', url: 'https://kurye.example/{adisyon}' }]);
   });
 
   describe('kesintide indirim ve iptal', () => {

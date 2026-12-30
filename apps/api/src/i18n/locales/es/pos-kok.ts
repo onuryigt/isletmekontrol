@@ -796,7 +796,6 @@ const sozluk: Record<string, string> = {
   "Uyarılar en çok üç aylık aralıkta taranır.": "Las alertas se analizan en un intervalo de tres meses como máximo.",
   "Uygula ya da kaldır seçin.": "Seleccione aplicar o quitar.",
   "Uzlaştırmada ne yapıldığını not olarak yazın.": "Escriba una nota sobre lo que se hizo en la conciliación.",
-  "Uzun açık adisyon eşiği 1 ile 48 saat arasında olmalı.": "El umbral de comanda abierta prolongada debe estar entre 1 y 48 horas.",
   "Vadesi geçmiş (TL)": "Vencido (TL)",
   "Varsayılan bileşen sayısı en çok seçimi ({maxSelect}) aşıyor.": "El número de componentes predeterminados supera la selección máxima ({maxSelect}).",
   "Varsayılan seçenek sayısı en çok seçimi ({maxSelect}) aşıyor.": "El número de opciones predeterminadas supera la selección máxima ({maxSelect}).",

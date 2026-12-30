@@ -856,6 +856,14 @@ const sozluk: Record<string, string> = {
   "Bu e-postayı rezervasyon isterken adresinizi yazdığınız için aldınız. Adresiniz ziyaretten bir gün sonra silinir.": "Vous recevez cet e-mail car vous avez indiqué votre adresse en demandant une réservation. Votre adresse est supprimée un jour après la visite.",
   "Rezervasyon: {isletme}": "Réservation : {isletme}",
   "Takvim dosyası rezervasyon onaylanınca iner.": "Le fichier de calendrier est disponible une fois la réservation confirmée.",
+  "Uzun açık adisyon eşiği 30 dakika ile 48 saat arasında olmalı.": "Le seuil d’addition ouverte depuis longtemps doit être compris entre 30 minutes et 48 heures.",
+  "Adisyon uzun süredir açık": "Addition ouverte depuis longtemps",
+  "{n} adisyon {saat} saatten uzun süredir açık: {şube}": "Ouvertes depuis plus de {saat} h : {n} addition(s), {şube}",
+  "{n} adisyon {dakika} dakikadan uzun süredir açık: {şube}": "Ouvertes depuis plus de {dakika} min : {n} addition(s), {şube}",
+  "En çok 6 bağlantı düğmesi tanımlanabilir.": "Vous pouvez définir 6 boutons de lien au maximum.",
+  "Bağlantı düğmesinin adı 1 ile 30 karakter arasında olmalı.": "Le nom du bouton de lien doit comporter de 1 à 30 caractères.",
+  "Aynı bağlantı düğmesi adı iki kez yazılmış.": "Le même nom de bouton de lien est utilisé deux fois.",
+  "Bağlantı https:// ile ya da uygulamanın kendi adresiyle başlamalı. Adrese yalnız {adisyon}, {masa}, {tutar} ve {kimlik} eklenebilir.": "Le lien doit commencer par https:// ou par l'adresse propre à l'application. Seuls {adisyon}, {masa}, {tutar} et {kimlik} peuvent y être ajoutés.",
 };
 
 export default sozluk;

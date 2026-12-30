@@ -67,6 +67,7 @@ import { DetailAddDialog } from './DetailAddDialog';
 import { ConnectionIndicator } from './ConnectionIndicator';
 import { ticketLabel } from './offline/labels';
 import { checkOfflineMove, offlineMoveRoute, pendingTableId } from './offline/tableMove';
+import { moneyRoute, prepareMoney } from './offline/moneyAccess';
 import { useOffline } from './offline/OfflineContext';
 import { KITCHEN_SENT_TEXT, kitchenSend } from './offline/kitchenGuard';
 import { localPrintReady, printedAtTill } from './offline/localPrint';
@@ -84,7 +85,7 @@ import { type DrawerMode, keepLatest, ticketSearchMatch, TicketsDrawer } from '.
 import { OpsRetry } from './OpsRetry';
 import { TopBar } from './TopBar';
 import { PosShellContext, shellNav, usePosShell } from './PosShell';
-import { isOpenQuickSale, sameChoices, type ViewLine } from './ticketModel';
+import { applyOptimistic, isOpenQuickSale, sameChoices, type ViewLine } from './ticketModel';
 import { usePosBarHeight } from './usePosBarHeight';
 import { ambiguousMultiplier, quantityText } from '../../lib/posCatalog';
 import { isEditableTarget, useBarcode } from './useBarcode';
@@ -671,14 +672,66 @@ export function SaleScreen({
     activeMove.current = offlineMove ? { scope: moveScope, check: moveAccess, floor: offlineMove.floor } : null;
     return () => { activeMove.current = null; };
   });
+  // Kesintide indirim, ikram, iptal ve zayi. Pencere açıkken bağlantı, kasiyer ya da adisyon değişebilir:
+  // gönderirken aynı denetim en güncel ekranla yeniden yapılır.
+  const money = opsState.ops && view && view.status === 'OPEN' && rt.offline && rt.db.persistent && !readOnly &&
+    rt.staff?.membershipId === session.staff.membershipId && rt.terminalId === terminal.id && !rt.hub.needsPaymentCheck &&
+    moneyRoute({ ops: opsState.ops, hub: rt.hub.snapshot(), enabled: rt.policy.enabled }) ? { ops: opsState.ops, view } : null;
+  const usageScope = () => ({ timezone: pkg?.terminal.timezone ?? '', membershipId: session.staff.membershipId, pending: rt.outbox.entries() });
+  const activeMoney = useRef(money);
+  activeMoney.current = money;
+  const sendMoney = async (cmd: TicketCommand): Promise<Ticket> => {
+    const now = activeMoney.current;
+    const staff = rt.staff;
+    if (!now || !staff || !rt.offline || ticket.busy) throw new ApiError(409, tr('Bağlantı ya da yetki değişti. İşlemi yeniden açın.', 'The connection or permissions changed. Open the action again.'));
+    const input = rt.engine.aliasCmd(cmd);
+    const createdAt = new Date().toISOString();
+    const opId = newOpId();
+    const ready = prepareMoney(input, {
+      ops: now.ops, view: now.view, entries: rt.outbox.forTicket(now.view.id), scope: usageScope(), currency: pkg?.terminal.currency,
+      preview: (next, discountRule) => applyOptimistic(now.view, [{ opId, cmd: next, createdAt, queued: true, outbox: true, discountRule }],
+        itemMap, groupMap, rt.pricing),
+    });
+    if ('reason' in ready) throw new ApiError(409, ready.reason, 'POS_OFFLINE_OPS');
+    const line = 'lineId' in ready.cmd ? now.view.lines.find(l => l.id === ready.cmd.lineId) : undefined;
+    if (rt.hub.role === 'client') {
+      // Ana kasa bu ekrandaki hesabı aynı tutarla görmeden tutarı değiştirme.
+      if (rt.outbox.forTicket(now.view.id).some(e => e.relay?.relayState !== 'relayed')) {
+        throw new ApiError(409, tr('Son işlemler ana kasaya iletiliyor. Birkaç saniye sonra yeniden deneyin.', 'The last changes are still being sent to the main register. Try again in a few seconds.'), 'POS_OFFLINE_OPS');
+      }
+      if (rt.hub.mirror.get(now.view.id)?.net !== now.view.total) {
+        throw new ApiError(409, tr('Hesap ana kasadakiyle aynı değil. İşlemi ana kasada yapın.', 'This bill differs from the main register. Use the main register for this action.'), 'POS_OFFLINE_OPS');
+      }
+    }
+    const draft = {
+      opId, terminalId: terminal.id, ticketId: now.view.id, kind: 'COMMAND' as const, cmd: ready.cmd,
+      ...(ready.rule ? { discountRule: ready.rule } : {}),
+      ...(line ? { base: { lineId: line.id, quantity: line.quantity, note: line.note, sent: line.sent, name: line.name } } : {}),
+      membershipId: staff.membershipId, staffName: staff.name, createdAt, offline: true, paymentCurrency: pkg?.terminal.currency ?? 'TRY',
+    };
+    const commit = () => rt.submit(draft);
+    const { outcome } = rt.hub.role === 'hub' ? await rt.hub.localMoney(draft, commit) : await commit();
+    const res = await outcome;
+    return res.status === 'ok' ? res.ticket : now.view;
+  };
+  const offlineMoney = money ? {
+    current: money.view,
+    submit: sendMoney,
+    note: (type: TicketCommand['type']) => [
+      type === 'VOID_LINE' || type === 'WASTE_LINE' ? tr('Mutfağa sözlü haber verin.', 'Tell the kitchen in person.') : '',
+      money.ops.offlineOps?.soleTerminal || rt.hub.role !== 'none' ? tr('İnternet gelince kaydedilecek.', 'It will be saved when the internet returns.')
+        : tr('Öbür kasalarda görünmez, hesabı bu kasadan alın.', 'Other registers cannot see it. Take the payment on this one.'),
+    ].filter(Boolean).join(' '),
+  } : undefined;
   const opsCtl = useTicketOps({
+    offlineMoney,
     offlineMove,
     pendingCount: ticket.pendingCount,
     discountMenu: pkg,
     settingsVersion: cfg?.version,
     currency: pkg?.terminal?.currency,
     opsState,
-    usageScope: () => ({ timezone: pkg?.terminal.timezone ?? '', membershipId: session.staff.membershipId, pending: rt.outbox.entries() }),
+    usageScope,
     notePresets: ticketNotes,
     api,
     server: ticket.server,

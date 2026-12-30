@@ -65,13 +65,16 @@ export interface BulkEditResult {
   /** Alan başına değişecek ürün. */
   fields: Partial<Record<keyof BulkEditSet, number>>;
 }
-export type ResetPart = 'PRICE' | 'AVAILABLE';
+export type ResetPart = 'PRICE' | 'AVAILABLE' | 'TAX';
 export type BranchResetBody = BulkTarget & { businessId: string; branchIds: string[]; parts: ResetPart[]; reason?: string; expected?: number };
 export interface BranchResetResult {
   /** Ürün × şube sayısı; kayıtta `expected` buna bakar. */
   changed: number;
   prices: number;
   availability: number;
+  taxes?: number;
+  /** Seçilmediği için yerinde kalan şube KDV oranı. */
+  taxesKept?: number;
   branches: { id: string; name: string; cells: number }[];
   batchId: string | null;
 }
@@ -83,10 +86,12 @@ export interface BranchResetBatch {
   items: number;
   prices: number;
   availability: number;
+  taxes?: number;
 }
 export interface BranchResetUndo {
   prices: number;
   availability: number;
+  taxes?: number;
   skipped: string[];
 }
 

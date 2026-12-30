@@ -534,6 +534,8 @@ export interface MenuAdmin {
   bulkMax?: number;
   /** Varsa şubeye özel KDV oranı yazılabilir. */
   branchTax?: boolean;
+  /** Merkeze döndürmede KDV oranı da seçilebilir. */
+  branchTaxReset?: boolean;
   printers?: { id: string; name: string; branchId: string; kind: string }[];
   taxGroups?: { id: string; name: string; rateBp: number }[];
   portions?: { id: string; groupId: string; name: string; barcode: string }[];
@@ -1017,6 +1019,8 @@ export interface Ticket {
   hubUnpricedLines?: string[];
   /** Ana kasada sonradan değiştirilen satırın içinde tüketilmiş yerel eklemeler. */
   hubAdjustedAdds?: string[];
+  /** Ana kasanın satırlarına işlenmiş kendi işlemlerimiz: ikinci kez uygulanmaz. */
+  hubLineOps?: string[];
   hubManualPromotion?: boolean;
   hubPromotionIds?: string[];
   id: string;
@@ -1170,10 +1174,10 @@ export type TicketCommand =
   | { type: 'SET_WAITER' | 'SET_WAITER_HANDOVER'; membershipId: string }
   | { type: 'SET_STAGE'; stage: 'ORDERING' | 'BILL' | 'PAYING' }
   // ---- POS-4 (bkz. lib/posTicketOps.ts) ----
-  | ({ type: 'TREAT'; lineId: string; quantity?: number } & ReasonFields & Approval)
+  | ({ type: 'TREAT'; lineId: string; quantity?: number; /** Kesintide ekranda görünen tutar (kuruş); yalnız kuyruktan. */ offlineAmount?: number; lineIds?: undefined } & ReasonFields & Approval)
   | { type: 'UNTREAT'; lineId: string }
-  | ({ type: 'VOID_LINE' | 'WASTE_LINE'; lineId: string; quantity?: number } & ReasonFields & Approval)
-  | ({ type: 'DISCOUNT'; lineId?: string; addDiscount?: boolean; discountId?: string; discountStaffId?: string; discountReference?: string; discountType?: DiscountType; discountValue?: number } & ReasonFields & Approval)
+  | ({ type: 'VOID_LINE' | 'WASTE_LINE'; lineId: string; quantity?: number; offlineAmount?: number; lineIds?: undefined } & ReasonFields & Approval)
+  | ({ type: 'DISCOUNT'; lineId?: string; offlineAmount?: number; lineIds?: undefined; addDiscount?: boolean; discountId?: string; discountStaffId?: string; discountReference?: string; discountType?: DiscountType; discountValue?: number } & ReasonFields & Approval)
   | { type: 'REMOVE_DISCOUNT'; lineId?: string; discountKey?: string }
   | ({ type: 'SERVICE_CHARGE'; serviceCharge: 'APPLY' | 'REMOVE'; guests?: GuestMix; /** POS-4b: kişi başı ücrette kişi sayısı. */ guestCount?: number } & ReasonFields & Approval)
   | ({ type: 'PRICE_OVERRIDE'; lineId?: string; /** POS-4b: birden çok kalem. */ lineIds?: string[]; unitPrice: number } & ReasonFields & Approval)

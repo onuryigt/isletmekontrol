@@ -3,6 +3,7 @@
  * (docs/pos-cevrimdisi.md §3). Saf işlev: güncel adisyon + bekleyen komut +
  * hata → yeniden gönder / bekle / PIN iste / çakışma (neden ve seçenekler).
  */
+import { isMoneyCommand } from './moneyOps';
 import type { Ticket, TicketCommand, TicketLine } from '../../../lib/pos';
 import type { TicketLock } from '../../../lib/posFloor';
 import type { LineBase, OutboxEntry } from './outbox';
@@ -152,6 +153,15 @@ export function ticketNoteChanged(entry: Pick<OutboxEntry, 'cmd' | 'base'>, tick
 }
 
 export function rebase(entry: Pick<OutboxEntry, 'kind' | 'cmd' | 'base' | 'paymentCurrency'>, err: OpError, opts: { canTakeover: boolean; now?: () => Date }): RebaseDecision {
+  const d = decide(entry, err, opts);
+  if (d.action !== 'conflict' || !isMoneyCommand(entry.cmd)) return d;
+  // İndirim, ikram ve iptal başka adisyona taşınmaz. Yetki ya da ayar dönüşte açılmış olabilir.
+  const options = d.conflict.options.filter(o => o !== 'to_new_ticket');
+  if (err.status === 403 && options.includes('discard') && !options.includes('retry')) options.unshift('retry');
+  return { ...d, conflict: { ...d.conflict, options } };
+}
+
+function decide(entry: Pick<OutboxEntry, 'kind' | 'cmd' | 'base' | 'paymentCurrency'>, err: OpError, opts: { canTakeover: boolean; now?: () => Date }): RebaseDecision {
   const at = (opts.now?.() ?? new Date()).toISOString();
   const ticket = detailTicket(err.details);
   const base = { status: err.status, code: err.code, at };

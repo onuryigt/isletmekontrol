@@ -53,6 +53,8 @@ const SAY = {
   'Yaklaşık {n} dakikada hazır': ['Ready in about {n} minutes', 'In etwa {n} Minuten fertig', 'Prêt en {n} minutes environ', 'Listo en unos {n} minutos', 'Будет готово примерно через {n} мин', 'جاهز خلال {n} دقيقة تقريبًا'],
   'Bugün {n} adet satıldı': ['{n} sold today', 'Heute {n} verkauft', "{n} vendus aujourd'hui", '{n} vendidos hoy', 'Сегодня продано: {n}', 'بيع اليوم {n}'],
   'Alerjenler': ['Allergens', 'Allergene', 'Allergènes', 'Alérgenos', 'Аллергены', 'مسببات الحساسية'],
+  'Aynısını sepete ekle': ['Add the same again', 'Dasselbe noch einmal', 'Ajouter la même chose', 'Añadir lo mismo', 'Добавить то же самое', 'أضف الطلب نفسه'],
+  'Şu an verilemeyen ürünler eklenmedi: {adlar}': ['Not available now, so not added: {adlar}', 'Derzeit nicht verfügbar und nicht hinzugefügt: {adlar}', 'Indisponible pour le moment, non ajouté : {adlar}', 'No disponible ahora, no añadido: {adlar}', 'Сейчас недоступно и не добавлено: {adlar}', 'غير متوفر الآن ولم يُضف: {adlar}'],
   'Ürün tükendi.': ['Sold out.', 'Ausverkauft.', 'Article épuisé.', 'Agotado.', 'Закончилось.', 'نفد الصنف.'],
   'Web sitesi': ['Website', 'Website', 'Site web', 'Sitio web', 'Сайт', 'الموقع الإلكتروني'],
   'Sosyal medya': ['Social media', 'Soziale Medien', 'Réseaux sociaux', 'Redes sociales', 'Соцсети', 'وسائل التواصل'],

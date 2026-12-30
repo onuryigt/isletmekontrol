@@ -856,6 +856,14 @@ const sozluk: Record<string, string> = {
   "Bu e-postayı rezervasyon isterken adresinizi yazdığınız için aldınız. Adresiniz ziyaretten bir gün sonra silinir.": "وصلتك هذه الرسالة لأنك كتبت عنوانك عند طلب الحجز. يُحذف عنوانك بعد يوم واحد من الزيارة.",
   "Rezervasyon: {isletme}": "حجز: {isletme}",
   "Takvim dosyası rezervasyon onaylanınca iner.": "يتوفر ملف التقويم بعد تأكيد الحجز.",
+  "Uzun açık adisyon eşiği 30 dakika ile 48 saat arasında olmalı.": "يجب أن يكون حد الطلب المفتوح طويلاً بين 30 دقيقة و48 ساعة.",
+  "Adisyon uzun süredir açık": "طلب مفتوح منذ وقت طويل",
+  "{n} adisyon {saat} saatten uzun süredir açık: {şube}": "مفتوحة منذ أكثر من {saat} ساعة: عدد الطلبات {n}، {şube}",
+  "{n} adisyon {dakika} dakikadan uzun süredir açık: {şube}": "مفتوحة منذ أكثر من {dakika} دقيقة: عدد الطلبات {n}، {şube}",
+  "En çok 6 bağlantı düğmesi tanımlanabilir.": "يمكن تعريف 6 أزرار روابط كحد أقصى.",
+  "Bağlantı düğmesinin adı 1 ile 30 karakter arasında olmalı.": "يجب أن يتراوح اسم زر الرابط بين 1 و30 حرفًا.",
+  "Aynı bağlantı düğmesi adı iki kez yazılmış.": "اسم زر الرابط مكرر.",
+  "Bağlantı https:// ile ya da uygulamanın kendi adresiyle başlamalı. Adrese yalnız {adisyon}, {masa}, {tutar} ve {kimlik} eklenebilir.": "يجب أن يبدأ الرابط بـ https:// أو بعنوان التطبيق نفسه. يمكن إضافة {adisyon} و{masa} و{tutar} و{kimlik} فقط.",
 };
 
 export default sozluk;

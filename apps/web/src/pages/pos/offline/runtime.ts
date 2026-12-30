@@ -13,6 +13,7 @@ import { openingService, trackPriceLifetime, type PriceRules } from '../automati
  * `OfflineContext` ile okur.
  */
 import { KitchenResume, type KitchenIntent } from './kitchenResume';
+import { isMoneyCommand } from './moneyOps';
 import { QUEUEABLE_COMMANDS } from './rebase';
 import { kitchenSend } from './kitchenGuard';
 import { forgetSent, loadKit, saveKit } from './localPrint';
@@ -196,6 +197,13 @@ function cmdText(cmd: TicketCommand | undefined, names: (id: string) => string |
       return 'kalem notu';
     case 'REMOVE_LINE':
       return 'kalem çıkarma';
+    case 'TREAT':
+    case 'VOID_LINE':
+    case 'WASTE_LINE':
+    case 'DISCOUNT': {
+      const name = { TREAT: 'ikram', VOID_LINE: 'kalem iptali', WASTE_LINE: 'zayi', DISCOUNT: 'indirim' }[cmd.type];
+      return isMoneyCommand(cmd) ? `${name} ${fmtRecordedMoney(cmd.offlineAmount, currency)}` : name;
+    }
     case 'SET_CUSTOMER':
       return 'müşteri';
     case 'SET_INFO':
@@ -1158,6 +1166,12 @@ export class OfflineRuntime {
     return 'Adisyon';
   }
 
+  /** Masa planı: kesintide açılan adisyonun ekrandaki hesapla aynı tutarı; kesin değilse yok. */
+  localTotal(id: string): number | undefined {
+    const ticket = this.hub.view(id)?.ticket;
+    return ticket && !ticket.priceIncomplete ? ticket.net ?? ticket.total : undefined;
+  }
+
   /** Sunucuya ulaşmamış açılışlar (yerel adisyonlar). */
   localTickets(): LocalTicket[] {
     return [
@@ -1333,6 +1347,12 @@ export class OfflineRuntime {
       case 'hubMoveRejected': {
         const text = 'Masa taşınmadı. ' + e.message;
         void this.log.add('report', this.describe(e.entry) + ' · ' + text);
+        this.ui({ type: 'toast', severity: 'warning', text });
+        break;
+      }
+      case 'hubMoneyRejected': {
+        const text = `Yapılmadı: ${this.describe(e.entry)}. ${e.message}`;
+        void this.log.add('report', text);
         this.ui({ type: 'toast', severity: 'warning', text });
         break;
       }

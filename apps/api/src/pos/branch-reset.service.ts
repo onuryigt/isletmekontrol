@@ -1,5 +1,5 @@
 /**
- * Seçili ürünlerin şube farkları (şubenin kendi fiyatı ve satış durumu) tek
+ * Seçili ürünlerin şube farkları (şubenin fiyatı, satış durumu, istenirse KDV oranı) tek
  * işlemde merkeze döner; dönmeden önceki değerler saklanır ve geri alınabilir.
  *
  * - Kanal fiyatlarına ve personel puanına dokunulmaz.
@@ -38,6 +38,7 @@ interface ResetCell {
   branchId: string;
   price?: number;
   available?: false;
+  taxRateBp?: number;
 }
 interface ResetEntry {
   itemId: string;
@@ -49,7 +50,7 @@ const entriesOf = (b: { entries: Prisma.JsonValue }) => (Array.isArray(b.entries
 const branchesOf = (entries: ResetEntry[]) => [...new Set(entries.flatMap((e) => e.branches.map((c) => c.branchId)))];
 const counts = (entries: ResetEntry[]) => {
   const cells = entries.flatMap((e) => e.branches);
-  return { items: entries.length, cells: cells.length, prices: cells.filter((c) => c.price !== undefined).length, availability: cells.filter((c) => c.available === false).length };
+  return { items: entries.length, cells: cells.length, prices: cells.filter((c) => c.price !== undefined).length, availability: cells.filter((c) => c.available === false).length, taxes: cells.filter((c) => c.taxRateBp !== undefined).length };
 };
 
 @Injectable()
@@ -69,25 +70,28 @@ export class PosBranchResetService {
       await openBusiness(tx, dto.businessId);
       const branches = await this.branches(tx, access, dto.businessId, dto.branchIds);
       const ids = await selectedIds(tx, access.accountId, dto);
-      const parts: readonly ResetPart[] = dto.parts ?? RESET_PARTS;
+      const parts: readonly ResetPart[] = dto.parts ?? RESET_PARTS.filter((p) => p !== 'TAX');
       if (!preview) await lockPriceBatches(tx, dto.businessId);
       // Zamanı gelmiş ileri tarihli fiyatlar önce uygulanır; yoksa dönüşten sonraki ilk okumada farkı geri getirirdi.
       await applyDuePrices(tx, access.accountId, dto.businessId);
       const items = await pricedItems(tx, { accountId: access.accountId, businessId: dto.businessId }, ids);
       const scope = new Set(branches.map((b) => b.id));
       const entries: ResetEntry[] = [];
+      let taxesKept = 0;
       for (const i of items.values()) {
         const cells = i.prices.filter((p) => scope.has(p.branchId)).flatMap((p): ResetCell[] => {
           const price = parts.includes('PRICE') && p.price !== null ? { price: p.price } : {};
           const available = parts.includes('AVAILABLE') && !p.available ? { available: false as const } : {};
-          return 'price' in price || 'available' in available ? [{ branchId: p.branchId, ...price, ...available }] : [];
+          const tax = parts.includes('TAX') && p.taxRateBp != null ? { taxRateBp: p.taxRateBp } : {};
+          if (p.taxRateBp != null && !('taxRateBp' in tax)) taxesKept += 1;
+          return 'price' in price || 'available' in available || 'taxRateBp' in tax ? [{ branchId: p.branchId, ...price, ...available, ...tax }] : [];
         });
         if (cells.length) entries.push({ itemId: i.id, name: i.name, branches: cells });
       }
       const n = counts(entries);
       if (n.cells > RESET_MAX) throw bad('POS_BULK_TOO_LARGE', tmsg('Tek seferde en çok {max} şube farkı döndürülür; seçimi daraltın.', { max: RESET_MAX }));
       const touched = new Set(branchesOf(entries));
-      const result = { selected: items.size, changed: n.cells, unchangedItems: items.size - n.items, ...n, branches: branches.filter((b) => touched.has(b.id)).map((b) => ({ id: b.id, name: b.name, cells: entries.filter((e) => e.branches.some((c) => c.branchId === b.id)).length })) };
+      const result = { selected: items.size, changed: n.cells, unchangedItems: items.size - n.items, ...n, taxesKept, branches: branches.filter((b) => touched.has(b.id)).map((b) => ({ id: b.id, name: b.name, cells: entries.filter((e) => e.branches.some((c) => c.branchId === b.id)).length })) };
       if (preview) return { result: { ...result, batchId: null }, publish: [] as string[] };
       assertExpected(dto.expected, n.cells);
       if (!n.cells) return { result: { ...result, batchId: null }, publish: [] as string[] };
@@ -96,13 +100,13 @@ export class PosBranchResetService {
       await applyBranchPrices(tx, access, dto.businessId, entries.flatMap((e) => e.branches.map((c) => ({
         item: items.get(e.itemId)!,
         branchId: c.branchId,
-        dto: { ...(c.price !== undefined ? { price: null, priceReason } : {}), ...(c.available === false ? { available: true } : {}) },
+        dto: { ...(c.price !== undefined ? { price: null, priceReason } : {}), ...(c.available === false ? { available: true } : {}), ...(c.taxRateBp !== undefined ? { taxRateBp: null } : {}) },
       }))), name);
       const batch = await tx.posPriceBatch.create({
         data: { accountId: access.accountId, businessId: dto.businessId, source: BRANCH_RESET, reason: dto.reason || null, entries: entries as unknown as Prisma.InputJsonValue, createdById: access.membershipId, createdByName: name },
         select: { id: true },
       });
-      await audit(tx, access, { action: 'pos.branch_prices_reset', entityType: 'Business', entityId: dto.businessId, meta: { batchId: batch.id, ...n, branchIds: [...touched], ...changeRows(entries.flatMap((e) => e.branches.flatMap((c) => rowsOf({ item: e.name, branchId: c.branchId }, c, { ...('price' in c ? { price: null } : {}), ...('available' in c ? { available: true } : {}) })))) } });
+      await audit(tx, access, { action: 'pos.branch_prices_reset', entityType: 'Business', entityId: dto.businessId, meta: { batchId: batch.id, ...n, branchIds: [...touched], ...changeRows(entries.flatMap((e) => e.branches.flatMap((c) => rowsOf({ item: e.name, branchId: c.branchId }, c, { ...('price' in c ? { price: null } : {}), ...('available' in c ? { available: true } : {}), ...('taxRateBp' in c ? { taxRateBp: null } : {}) })))) } });
       return { result: { ...result, batchId: batch.id as string | null }, publish: [...touched] };
     }, LONG);
     if (publish.length) this.events.publish(publish, { type: 'menu' });
@@ -144,7 +148,7 @@ export class PosBranchResetService {
       const exists = new Set(live.map((x) => x.id));
       const w = await PriceWriter.open(tx, scope);
       const note: PriceNote = { reason: 'Toplu değişiklik geri alındı', at: now, tag: `undo-${b.id}` };
-      const closed: { itemId: string; branchId: string }[] = [];
+      const back: { itemId: string; branchId: string; dto: { available?: false; taxRateBp?: number } }[] = [];
       const skipped = new Set<string>();
       const rows: ChangeRow[] = [];
       let prices = 0;
@@ -159,21 +163,31 @@ export class PosBranchResetService {
               prices += 1;
             } else if (cur!.price !== c.price) skipped.add(item!.name);
           }
+          const dto: (typeof back)[number]['dto'] = {};
           if (c.available === false && (cur?.available ?? true)) {
-            closed.push({ itemId: e.itemId, branchId: c.branchId });
+            dto.available = false;
             rows.push({ item: item!.name, branchId: c.branchId, field: 'available', before: true, after: false });
           }
+          if (c.taxRateBp !== undefined) {
+            if (cur?.taxRateBp == null) {
+              dto.taxRateBp = c.taxRateBp;
+              rows.push({ item: item!.name, branchId: c.branchId, field: 'taxRateBp', before: null, after: c.taxRateBp });
+            } else if (cur.taxRateBp !== c.taxRateBp) skipped.add(item!.name);
+          }
+          if (Object.keys(dto).length) back.push({ itemId: e.itemId, branchId: c.branchId, dto });
         }
       }
       await w.flush();
-      if (closed.length) {
+      const availability = back.filter((c) => c.dto.available === false).length;
+      const taxes = back.filter((c) => c.dto.taxRateBp !== undefined).length;
+      if (back.length) {
         // Fiyatlar az önce yazıldı; satış durumu güncel satırın üstüne işlenir.
-        const pricesOf = byItem(await tx.posMenuItemPrice.findMany({ where: { itemId: { in: closed.map((c) => c.itemId) } }, select: { itemId: true, branchId: true, price: true, available: true } }));
-        await applyBranchPrices(tx, access, b.businessId, closed.map((c) => ({ item: { ...items.get(c.itemId)!, prices: pricesOf(c.itemId) }, branchId: c.branchId, dto: { available: false } })), who);
+        const pricesOf = byItem(await tx.posMenuItemPrice.findMany({ where: { itemId: { in: back.map((c) => c.itemId) } }, select: { itemId: true, branchId: true, price: true, available: true, taxRateBp: true } }));
+        await applyBranchPrices(tx, access, b.businessId, back.map((c) => ({ item: { ...items.get(c.itemId)!, prices: pricesOf(c.itemId) }, branchId: c.branchId, dto: c.dto })), who);
       }
       await tx.posPriceBatch.update({ where: { id }, data: { undoneByName: who } });
-      await audit(tx, access, { action: 'pos.branch_prices_reset_undone', entityType: 'Business', entityId: b.businessId, meta: { batchId: id, prices, availability: closed.length, skipped: skipped.size, ...changeRows(rows) } });
-      return { result: { prices, availability: closed.length, skipped: [...skipped] }, publish: touched };
+      await audit(tx, access, { action: 'pos.branch_prices_reset_undone', entityType: 'Business', entityId: b.businessId, meta: { batchId: id, prices, availability, taxes, skipped: skipped.size, ...changeRows(rows) } });
+      return { result: { prices, availability, taxes, skipped: [...skipped] }, publish: touched };
     }, LONG);
     this.events.publish(publish, { type: 'menu' });
     return result;

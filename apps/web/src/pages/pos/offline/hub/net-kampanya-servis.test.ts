@@ -3,11 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ticket, TicketCommand } from '../../../../lib/pos';
 import type { OpsPolicy } from '../../../../lib/posTicketOps';
 import { trackPriceLifetime, type PriceRules } from '../../automaticPricing';
+import { applyOptimistic } from '../../ticketModel';
 import { amountsOf } from '../../payment/paymentModel';
 import { OfflineRuntime } from '../runtime';
 import { autoPromo, autoService, NO_SERVICE } from './fiyatOrnekleri';
 import { payStale } from './server';
-import { amounts, items, type Op, type Row, rulesOf, seen, serverPrice, serverTicket, type Terms, tills } from './sunucuModeli';
+import { amounts, groups, items, type Op, pending, type Row, rulesOf, seen, serverPrice, serverTicket, type Terms, tills } from './sunucuModeli';
 
 /**
  * Kesintide otomatik kampanya ve otomatik servis bedeli, tek kasada ve ana kasa +
@@ -173,14 +174,15 @@ describe('kampanya sınırları', () => {
     expectStopped(serverTicket([tost]), [add('cay')], rulesOf(defs));
   });
 
-  it('müşteri isteyen kampanya yalnız müşterili adisyonda; müşteriyi bilmeyen ikinci kasa kendi eklemesinde durur', () => {
+  it('müşteri isteyen kampanya yalnız müşterili adisyonda; müşteriyi bilmeyen ikinci kasa ana kasanın henüz görmediği eklemesinde durur', () => {
     const defs = [autoPromo({ scope: 'TICKET', requireCustomer: true })];
     for (const [customer, total] of [['Ali V.', 10_800], [undefined, 12_000]] as const) {
       const ops = [add('cay')];
       expect(serverPrice([tost], { customer }, defs, ops).price.total).toBe(total);
       const t = tills(serverTicket([tost], { customer }, defs), ops, rulesOf(defs));
-      expect([t.own.total, t.hub.ticket.net, t.second.total]).toEqual([total, total, total]);
-      expect([t.own.localPriceIssue, t.second.localPriceIssue, t.secondOwn.localPriceIssue]).toEqual([undefined, undefined, 'INCOMPLETE']);
+      expect([t.own.total, t.hub.ticket.net, t.second.total, t.secondOwn.total]).toEqual([total, total, total, total]);
+      expect([t.own.localPriceIssue, t.second.localPriceIssue, t.secondOwn.localPriceIssue]).toEqual([undefined, undefined, undefined]);
+      expect(applyOptimistic(t.second, pending([add('cay')]), items, groups, rulesOf(defs))?.localPriceIssue).toBe('INCOMPLETE');
     }
   });
 

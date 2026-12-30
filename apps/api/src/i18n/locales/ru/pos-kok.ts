@@ -800,7 +800,6 @@ const sozluk: Record<string, string> = {
   "Uyarılar en çok üç aylık aralıkta taranır.": "Предупреждения проверяются за период не более трёх месяцев.",
   "Uygula ya da kaldır seçin.": "Выберите «Применить» или «Убрать».",
   "Uzlaştırmada ne yapıldığını not olarak yazın.": "Опишите в заметке, что было сделано при сверке.",
-  "Uzun açık adisyon eşiği 1 ile 48 saat arasında olmalı.": "Порог долго открытого счёта гостя должен быть от 1 до 48 часов.",
   "Vadesi geçmiş (TL)": "Просрочено (TL)",
   "Varsayılan bileşen sayısı en çok seçimi ({maxSelect}) aşıyor.": "Количество компонентов по умолчанию превышает максимальный выбор ({maxSelect}).",
   "Varsayılan seçenek sayısı en çok seçimi ({maxSelect}) aşıyor.": "Количество опций по умолчанию превышает максимальный выбор ({maxSelect}).",

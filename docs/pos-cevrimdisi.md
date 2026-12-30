@@ -211,7 +211,8 @@ Kayıtta personel jetonu tutulmaz (bkz. §6 "Ne nerede saklanır").
 | Kart (terminal), cari, sadakat, personel puanı, diğer ödeme | Kapalı | Sunucu/cihaz doğrulaması ister ("İnternet gerekli: X ile ödeme bağlantı gelince alınır. Çevrimdışıyken yalnız nakit alınır."). |
 | Ödeme silme, iade, adisyon iptali | Kapalı | Kuyruğa yazılmaz. |
 | POS-5 ödeme ekranı: hesap bölme (1/n, kalem, kişi), kalem bazlı ödeme (kesikken ödeme yalnız tutarla; POS-10b), "Adisyonu kapat" (`CLOSE`), ödeme düzeltme (`PAYMENT_EDIT`), yeniden açma (`REOPEN`), bekleyen kart ödemeleri (yokla / iptal), ⋮ › Cari hesaplar ve tahsilat, sadakat ve personel puanıyla ödeme, ödenmez | Kapalı | POS-5 komutları `QUEUEABLE_COMMANDS` izin listesinde yok; düğmeler "İnternet gerekli: …" der (`SaleScreen.tsx` `payGate` / `netGate`, `TicketPanel.tsx` `offlineHint`). Kuyrukta işlem bekleyen ya da çakışmalı adisyonda da ödeme alınmaz (önce kuyruk gönderilir). |
-| İkram, iptal/zayi, indirim, fiyat değiştirme, servis ücreti | Kapalı | Onay ya da sunucu kuralı ister (uzaktan onay yok). |
+| İkram, iptal/zayi, indirim | Ayarla açık (`offline.allowOps`, varsayılan kapalı); ana kasa kurulu şubede kapalı | Onay istemeyen ve sınırı aşmayan işlem tutarıyla kuyruğa girer. Bkz. `sozlesme/kesintide-indirim-ve-iptal.md`. |
+| Fiyat değiştirme, servis ücreti | Kapalı | Onay ya da sunucu kuralı ister (uzaktan onay yok). |
 | Masa taşıma/birleştirme, kalem taşıma, garson atama | Kapalı | İki adisyonu birlikte değiştirir. |
 | Tükendi işaretleme, masa temizleme | Kapalı | Diğer cihazları etkiler. |
 | Eşlemeyi kaldırma | Kapalı | Kesikken cihaz kilitlenmesin. |

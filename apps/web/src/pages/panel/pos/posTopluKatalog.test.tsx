@@ -247,6 +247,24 @@ describe('şube farklarını merkeze döndürme', () => {
     expect(await screen.findByText('2 şube fiyatı ve 1 satış durumu merkeze döndü.')).toBeInTheDocument();
   });
 
+  it('şubeye özel KDV oranı kapalı gelir ve korunduğu yazılır; seçilirse o da döner', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(PATH, { ...signedIn, routes: routes({ [`POST ${RESET}/preview`]: resetResult({ taxesKept: 4 }), [`POST ${RESET}`]: resetResult({ batchId: 'b1', taxes: 4 }) }, menu({ branchTaxReset: true })) });
+    await selectAll(user);
+    await user.click(bar().getByRole('button', { name: 'Merkez fiyatına döndür' }));
+    const dialog = within(await screen.findByRole('dialog', { name: '2 ürünü merkeze döndür' }));
+    expect(dialog.getByRole('checkbox', { name: 'Şubeye özel KDV oranı' })).not.toBeChecked();
+    await user.click(dialog.getByRole('button', { name: 'Ön izle' }));
+    expect(await dialog.findByText('4 kayıtta şubeye özel KDV oranı var; seçmediğiniz için değişmez.')).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Geri' }));
+    await user.click(dialog.getByRole('checkbox', { name: 'Şubeye özel KDV oranı' }));
+    await user.click(dialog.getByRole('button', { name: 'Ön izle' }));
+    await user.click(await dialog.findByRole('button', { name: 'Uygula' }));
+    await waitFor(() => expect(api.find('POST', RESET)).toHaveLength(1));
+    expect(api.find('POST', RESET)[0].body.parts).toEqual(['PRICE', 'AVAILABLE', 'TAX']);
+    expect(await screen.findByText('2 şube fiyatı ve 1 satış durumu merkeze döndü. KDV oranı: 4.')).toBeInTheDocument();
+  });
+
   it('yalnız yetkili olunan şubeler seçilebilir, şubesiz ya da bölümsüz ön izleme kapalıdır', async () => {
     const user = userEvent.setup();
     const m = menu({ branches: [{ id: BRANCH_ID, name: 'Kadıköy', editable: false }, { id: MODA, name: 'Moda', editable: true }] });

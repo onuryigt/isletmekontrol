@@ -164,3 +164,17 @@ describe('kesintide masa taşıma', () => {
     }
   });
 });
+
+it('ana kasada kesintide açılan masanın süresi gerçek açılış saatinden sayılır; eski ana kasa saat bildirmezse şimdiden', () => {
+  const openedAt = '2026-12-23T09:00:00.000Z';
+  const view = withLocalTickets(floor, [], [{ ...copy('masa', 'm1'), openedAt }, copy('eski')])!;
+  expect(view.areas[0].tables[0].tickets[0].openedAt).toBe(openedAt);
+  expect(Date.now() - Date.parse(view.quickTickets[0].openedAt)).toBeLessThan(60_000);
+});
+
+it('kesintide açılan masa planda hesaplanan tutarla görünür; tutar kesin değilse eskisi gibi kalır', () => {
+  const totals: Record<string, number | undefined> = { h1: 16_500, h2: undefined };
+  const view = withLocalTickets(floor, [open('h1', 'm1'), open('h2')], [], undefined, id => totals[id])!;
+  expect(view.areas[0].tables[0].tickets[0].total).toBe(16_500);
+  expect(view.quickTickets[0].total).toBe(0);
+});
