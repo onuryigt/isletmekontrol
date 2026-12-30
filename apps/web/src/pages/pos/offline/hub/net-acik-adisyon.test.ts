@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type { TicketCommand } from '../../../../lib/pos';
+import type { Ticket, TicketCommand } from '../../../../lib/pos';
 import { applyOptimistic } from '../../ticketModel';
 import type { OutboxEntry } from '../outbox';
+import { sentLineExtra } from '../../sentLineExtra';
 import { hubView, seenAtHub } from './adapt';
 import type { HubTicket } from './protocol';
 import { groups, items, opId, pending, queue, seen, serverTicket, wire } from './sunucuModeli';
@@ -11,6 +12,7 @@ import { groups, items, opId, pending, queue, seen, serverTicket, wire } from '.
  * İnternet varken açılmış adisyon iki kasada da bilinir. Kesintide ana kasanın
  * yaptığı değişiklik, ikinci kasanın elindeki eski sunucu kopyasında yoktur.
  */
+const SECIM = groups.get('ek')!.options[0];
 const AT = '2026-12-21T15:30:00.000Z';
 const base = () => serverTicket([
   { id: 's1', item: 'tost', unit: 10_000, qty: 3, tax: 1000, at: AT, sent: true },
@@ -61,6 +63,51 @@ describe('internet varken açılmış adisyonda ana kasanın kesintideki değiş
   it('ana kasanın aldığı kısmi ödeme kalandan düşer', () => {
     const t = seenAtHub(base(), yayin([{ type: 'PAY', paymentMethodId: 'n', amount: 4_000 }]), new Set());
     expect(t).toMatchObject({ total: 34_000, paidTotal: 4_000, remaining: 30_000 });
+  });
+
+  describe('seçimli ürün', () => {
+    /** Sunucudaki gibi: 3 × dürüm, her biri seçimli. */
+    const secimli = () => {
+      const t = serverTicket([{ id: 'd1', item: 'durum', unit: 7_777, qty: 3, tax: 1000, at: AT, sent: true, children: [{ kind: 'OPTION', name: SECIM.name, unit: SECIM.priceDelta, qty: 1, tax: 1000 }] }]);
+      t.lines[0].children[0].optionId = SECIM.id;
+      t.lines[0].addedByName = 'Ali';
+      return t;
+    };
+    const ek = (l: Ticket['lines'][number]) => sentLineExtra(l, { type: 'SET_QUANTITY', lineId: l.id, quantity: l.quantity + 1 }, items, groups);
+    const secimle = { type: 'ADD_ITEM', menuItemId: 'durum', quantity: 1, options: [{ optionId: SECIM.id }] };
+
+    it.each([
+      ['ikram etti', { type: 'TREAT', lineId: 'd1', quantity: 1, reason: 'İşletme ikramı', offlineAmount: 7_777 + SECIM.priceDelta }, 2],
+      ['bir adedini iptal etti', { type: 'VOID_LINE', lineId: 'd1', quantity: 1, reason: 'Yanlış giriş', offlineAmount: 7_777 + SECIM.priceDelta }, 2],
+    ])('ana kasa %s: kalan adet seçimini korur, "+" seçimli ürün ekler', (_, cmd, adet) => {
+      const t = seenAtHub(secimli(), yayin([cmd], secimli()), new Set());
+      const l = t.lines.find(x => x.id === 'd1')!;
+      expect(l).toMatchObject({ name: 'durum', quantity: adet, addedByName: 'Ali', displayTotal: adet * (7_777 + SECIM.priceDelta) });
+      expect(l.children).toMatchObject([{ optionId: SECIM.id, quantity: adet, total: adet * SECIM.priceDelta }]);
+      expect(ek(l)).toEqual(secimle);
+    });
+
+    it('ana kasada seçim değiştiyse eski seçim gösterilmez, "+" sade ürün eklemez', () => {
+      const h = yayin([ADD], secimli());
+      const d = h.lines.find(l => l.id === 'd1')!;
+      d.options = ['Başka'];
+      d.optionRefs = [{ id: 'baska' }];
+      const l = seenAtHub(secimli(), h, new Set()).lines.find(x => x.id === 'd1')!;
+      expect(l.name).toBe('durum (Başka)');
+      expect(() => ek(l)).toThrow('Ek miktarı yeni ürün olarak girin.');
+    });
+
+    it('ana kasanın eklediği seçimli satırda "+" sade ürün eklemez', () => {
+      const t = seenAtHub(secimli(), yayin([{ ...secimle, note: 'acele' }], secimli()), new Set());
+      const l = t.lines.find(x => x.id !== 'd1')!;
+      expect(l.name).toContain(SECIM.name);
+      expect(() => ek(l)).toThrow('Ek miktarı yeni ürün olarak girin.');
+    });
+  });
+
+  it('sonucu beklenen kart ödemesi ödenmiş sayılmaz', () => {
+    const b = { ...base(), pendingTotal: 5_000, remaining: 29_000 };
+    expect(seenAtHub(b, yayin([ADD], b), new Set())).toMatchObject({ paidTotal: 0, pendingTotal: 5_000, remaining: 29_666 });
   });
 
   it('yalnız kendi işlemleri, değişiklik yokken, eski ana kasa ve geride kalmış yayın: elindeki kopya aynen kalır', () => {

@@ -16,7 +16,7 @@ import { kitchenSend, markKitchenLines } from '../kitchenGuard';
 import { isMoneyCommand } from '../moneyOps';
 import type { LocalLine, PrintAs } from '../localPrint';
 import { mergeUnits } from '../../../../lib/posOptions';
-import { applyOptimistic, movedTicket, pricingUnit, type ViewLine } from '../../ticketModel';
+import { applyOptimistic, movedTicket, pricingUnit, scaledLine, type ViewLine } from '../../ticketModel';
 import { addSentVersion, isTmpLine, type OutboxEntry, ticketCommand, tmpOwner } from '../outbox';
 import { changesPrice, lastPriceTime, missingRules, stackedDiscount, priceRows, rowNet, ticketPromo } from '../../ticketPricing';
 import type { HubDiscount, HubLine, HubTicket } from './protocol';
@@ -55,6 +55,14 @@ export function hubOptions(l: HubLine): LocalLine['children'] {
   const refs = Array.isArray(l.optionRefs) && l.optionRefs.length === names.length ? l.optionRefs : [];
   return names.flatMap((name, i) => typeof name === 'string'
     ? [{ kind: 'OPTION', name, quantity: 1, groupName: null, ...(typeof refs[i]?.id === 'string' ? { optionId: refs[i].id, paid: !!refs[i].paid } : {}) }] : []);
+}
+
+/** Eldeki satırla yayındaki satır aynı ürün ve aynı seçim mi. Eski ana kasa kimlik göndermez: ada bakılır. */
+function sameChoice(mine: TicketLine, row: HubLine): boolean {
+  const own = shareOptions(mine);
+  const text = (v: unknown) => JSON.stringify(v ?? []);
+  return (row.menuItemId ?? null) === (mine.menuItemId ?? null) && text(own.options) === text(row.options) &&
+    (!row.optionRefs || text(own.optionRefs) === text(row.optionRefs));
 }
 
 const scaled = (l: HubLine, quantity: number): HubLine =>
@@ -510,15 +518,23 @@ export function seenAtHub<T extends Ticket>(base: T, h: HubTicket | undefined, o
   const lines = seen.lines.map(l => {
     const mine = known.get(l.id);
     const row = sent.get(l.id);
-    const same = mine && row && mine.quantity === l.quantity && (mine.note ?? null) === (l.note ?? null) && !!mine.treat === !!l.treat &&
+    if (!mine || !row || !sameChoice(mine, row)) return l;
+    const same = mine.quantity === l.quantity && (mine.note ?? null) === (l.note ?? null) && !!mine.treat === !!l.treat &&
       (mine.displayTotal ?? mine.total) === l.displayTotal && JSON.stringify(shareDiscount(mine.discount)) === JSON.stringify(row.discount ?? null) &&
       (mine.promo?.amount ?? 0) === (row.promo ?? 0) && mine.sent === l.sent;
-    return same ? mine : l;
+    if (same) return mine;
+    // Yayın seçimi yalnız ad olarak taşır. Fiyat aynıysa seçim ve kalemin öbür ayrıntısı eldeki kopyadan kalır.
+    const own = scaledLine(mine, l.quantity);
+    if (own.displayTotal !== l.displayTotal) return l;
+    const { unpaidNet: _unpaid, ...detail } = own;
+    return { ...detail, note: l.note, sent: l.sent, treat: l.treat, discount: l.discount, promo: l.promo, netTotal: l.netTotal };
   });
   const moved = (h.tableId ?? null) !== (base.tableId ?? null);
   const discount = JSON.stringify(shareDiscount(base.discount)) === JSON.stringify(h.discount ?? null) ? base.discount : seen.discount;
-  // Bekleyen tutar yayındaki ödenenin içindedir.
-  return { ...base, ...seen, lines, discount, pendingTotal: 0, ...(moved ? { tableName, areaName: null } : {}) };
+  // Bekleyen tutar yayındaki ödenenin içindedir; sonucu bilinmeden ödenmiş sayılmaz.
+  const paidTotal = seen.paidTotal ?? 0;
+  const pendingTotal = h.serverVersion === base.version ? Math.min(base.pendingTotal ?? 0, paidTotal) : 0;
+  return { ...base, ...seen, lines, discount, paidTotal: paidTotal - pendingTotal, pendingTotal, ...(moved ? { tableName, areaName: null } : {}) };
 }
 
 function floorTicket(h: HubTicket): FloorTicket {

@@ -8,6 +8,7 @@ import { withHubTickets } from './hub/adapt';
 import type { HubTicket } from './hub/protocol';
 import type { OutboxEntry } from './outbox';
 
+type KnownTicket = (ticketId: string) => Pick<Ticket, 'status' | 'version'> | undefined;
 type LocalTotal = (ticketId: string) => number | undefined;
 
 function localFloorTicket(open: OutboxEntry, entries: OutboxEntry[], localTotal?: LocalTotal): FloorTicket {
@@ -52,7 +53,7 @@ export function withLocalTickets(
   floor: FloorView | null,
   entries: OutboxEntry[],
   hub: readonly HubTicket[] = [],
-  knownTicket?: (id: string) => Pick<Ticket, 'status' | 'version'> | undefined,
+  knownTicket?: KnownTicket,
   localTotal?: LocalTotal,
 ): FloorView | null {
   if (!floor) return null;
@@ -79,7 +80,7 @@ export function withLocalTickets(
     return (known.status === 'PAID' || known.status === 'MERGED') && typeof t.serverVersion === 'number' &&
       Number.isSafeInteger(t.serverVersion) && t.serverVersion > known.version && t.serverVersion <= t.version;
   });
-  const plan = pendingMoves(withHubTickets(localPlan(freshAmounts(floor, entries, current, localTotal), entries, closed, localTotal), current), entries);
+  const plan = pendingMoves(withHubTickets(localPlan(freshAmounts(floor, entries, current, localTotal, knownTicket), entries, closed, localTotal), current), entries);
   const conflicts = new Set(entries.filter(isPaymentConflict).map(e => e.ticketId));
   if (!plan || !conflicts.size) return plan;
   const mark = (t: FloorTicket) => conflicts.has(t.id) ? { ...t, paymentConflict: true } : t;
@@ -96,7 +97,8 @@ export function withLocalTickets(
  * Sunucudan bilinen masanın tutarı kesintide eskir. Ana kasanın kuyruğunda işlem varsa
  * onun toplamı, yoksa bu cihazın kendi kuyruğuyla hesabı yazılır. Gizli tutar gizli kalır.
  */
-function freshAmounts(floor: FloorView, entries: OutboxEntry[], hub: readonly HubTicket[], localTotal?: LocalTotal): FloorView {
+function freshAmounts(floor: FloorView, entries: OutboxEntry[], hub: readonly HubTicket[], localTotal?: LocalTotal, knownTicket?: KnownTicket): FloorView {
+  const mirror = new Map(hub.map(h => [h.id, h.serverVersion]));
   const ahead = new Map(hub.filter(h => typeof h.serverVersion === 'number' && h.version > h.serverVersion && !h.priceIncomplete).map(h => [h.id, h]));
   const own = new Set(entries.filter(e => e.kind === 'COMMAND').map(e => e.ticketId));
   if (!ahead.size && !own.size) return floor;
@@ -104,6 +106,8 @@ function freshAmounts(floor: FloorView, entries: OutboxEntry[], hub: readonly Hu
     if (t.hidden) return t;
     const h = ahead.get(t.id);
     if (h && h.serverVersion! >= t.version) return { ...t, total: h.net ?? h.total, itemCount: h.lines.reduce((n, l) => n + l.quantity, 0) };
+    // Eldeki kopya planın gerisindeyse hesabı öbür kasaların eklediğini bilmez; plandaki tutar kalır.
+    if ((knownTicket?.(t.id)?.version ?? mirror.get(t.id) ?? t.version) < t.version) return t;
     const total = own.has(t.id) ? localTotal?.(t.id) : undefined;
     return total === undefined ? t : { ...t, total };
   };

@@ -15,8 +15,8 @@ import type { PriceCatalog } from './ticketPrices';
 import { paymentProof } from './offline/paymentProof';
 import { externalScope, recoveryFields } from './offline/externalReview';
 import { consistentBalance, settlementProof } from './offline/hub/cloudResult';
+import { sentLineExtra } from './sentLineExtra';
 import { changesPrintedLine, hubPrintedAdds, KITCHEN_SENT_TEXT, sentAtHub } from './offline/kitchenGuard';
-import { componentPicks, itemGroups, optionPicks, optionSelectionFromChildren, setSelectionFromChildren } from '../../lib/posOptions';
 import { closedItem, saleHoursSuffix } from './saleHours';
 import { useLanguage } from './terminalLanguage';
 import { printedAtTill, printLocally } from './offline/localPrint';
@@ -405,18 +405,7 @@ export function useTicket(
         // değiştirme, farkı sonraki gönderime kadar geri alınabilir tut.
         if (protectedLine && row && (cmd.type === 'SET_QUANTITY' || cmd.type === 'UPDATE_LINE')
             && cmd.quantity !== undefined && cmd.quantity > row.quantity) {
-          const item = row.menuItemId && itemsRef.current.get(row.menuItemId);
-          if (!item || item.saleUnit === 'KG' || row.treat || row.discount || row.listUnitPrice != null ||
-              (cmd.type === 'UPDATE_LINE' && cmd.note !== undefined && cmd.note !== row.note)) {
-            throw new ApiError(409, 'Bu ürün mutfağa gönderildi. Ek miktarı yeni ürün olarak girin.', 'POS_KITCHEN_SENT');
-          }
-          const catalog = groupsRef.current ?? new Map<string, SaleOptionGroup>();
-          const groups = itemGroups(item, catalog);
-          const choices = item.kind === 'SET'
-            ? { components: componentPicks(item, setSelectionFromChildren(item, row.children, catalog), catalog) }
-            : row.children.length ? { options: optionPicks(groups, optionSelectionFromChildren(groups, row.children)) } : {};
-          cmd = { type: 'ADD_ITEM', menuItemId: item.id, quantity: cmd.quantity - row.quantity, ...choices,
-            ...(row.note ? { note: row.note } : {}), ...(item.openPrice ? { unitPrice: row.unitPrice } : {}) };
+          cmd = sentLineExtra(row, cmd, itemsRef.current, groupsRef.current ?? new Map<string, SaleOptionGroup>());
           lineId = undefined;
         }
       }
