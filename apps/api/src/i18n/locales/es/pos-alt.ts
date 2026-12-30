@@ -821,6 +821,7 @@ const sozluk: Record<string, string> = {
   "Transfer iptal edilmiş.": "La transferencia fue cancelada.",
   "Bu işlem anahtarın şubelerinin dışında.": "Esta operación está fuera de las sucursales de la clave.",
   "Anahtarı açan kişinin bu şubede depo transferi yetkisi kalmamış. Yetkisi olan biri anahtarı yenilemeli.": "La persona que abrió la clave ya no puede hacer transferencias en esta sucursal. Alguien autorizado debe renovar la clave.",
+  "İndirim yapılacak ürün ya da kategori bulunamadı.": "No se encontró el producto o la categoría del descuento.",
 };
 
 export default sozluk;

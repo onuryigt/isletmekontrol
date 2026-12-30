@@ -821,6 +821,7 @@ const sozluk: Record<string, string> = {
   "Transfer iptal edilmiş.": "تم إلغاء التحويل.",
   "Bu işlem anahtarın şubelerinin dışında.": "هذه العملية خارج فروع المفتاح.",
   "Anahtarı açan kişinin bu şubede depo transferi yetkisi kalmamış. Yetkisi olan biri anahtarı yenilemeli.": "لم يعد لدى من فتح المفتاح صلاحية التحويل في هذا الفرع. يجب أن يجدد المفتاح شخص مخوّل.",
+  "İndirim yapılacak ürün ya da kategori bulunamadı.": "لم يتم العثور على المنتج أو الفئة المراد تخفيضها.",
 };
 
 export default sozluk;

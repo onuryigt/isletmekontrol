@@ -47,6 +47,7 @@ import type { MenuContentDto } from '../delivery/delivery.dto';
 import { withContent } from './menu-draft';
 import { guestTags, loadItemTags } from './item-tags';
 import { contentOf, rankIn } from './channel-content';
+import { applyAppDiscounts } from './app-discount';
 import { priceSourceOf, type PriceSource } from './price-source';
 import { cartSuggestions, guestItemState, loadSuggestions, SUGGESTION_LIMIT } from './suggestions';
 import { programAt } from '../../loyalty/loyalty-pool';
@@ -167,6 +168,7 @@ export class QrService {
       }));
       const defs = await loadMenuDefs(tx, businessId, s.branchId, null);
       await applyChannel(tx, s.branchId, priceSourceOf({ qr, kiosk: kioskCfg, app: appCfg }, surface), defs, { tableId: s.tableId });
+      const appOff = surface === 'APP' ? await applyAppDiscounts(tx, s.branchId, defs) : null;
       // M22: kanalda kapalı kategori (ve bütün alt kategorileri) listelenmez. M11: ürün kategori yoluyla gruplanır.
       const cats = await loadVisibilityCategories(tx, businessId);
       const hiddenCats = hiddenCategoryIds(cats, surface);
@@ -244,7 +246,7 @@ export class QrService {
           ...(!ownAllergens && row.allergens.length ? { allergenCodes: row.allergens } : {}),
           calories: meta?.calories ?? row.calories ?? undefined,
           prepMinutes: meta?.prepMinutes ?? row.prepMinutes ?? undefined,
-          soldOut: defs.soldOutItems.has(row.id), price: qr.showRequestPrice ? gross - discount : null, discount: qr.showRequestPrice ? discount : 0,
+          soldOut: defs.soldOutItems.has(row.id), price: qr.showRequestPrice ? gross - discount : null, discount: qr.showRequestPrice ? discount + (appOff?.get(row.id) ?? 0) : 0,
           groups: groups(def.groups, def.price), slots: visibleSlots(def.slots).map(slot => ({
             ...slot, components: slot.components.map(c => ({
               menuItemId: c.menuItemId, ...componentName(c.menuItemId, c.name), isDefault: c.isDefault, priceDelta: qr.showRequestPrice ? c.priceDelta : 0, groups: groups(c.groups, c.listPrice),

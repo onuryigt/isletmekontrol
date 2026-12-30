@@ -25,7 +25,7 @@ describe('Üye uygulaması menü ayarı', () => {
 
   it('ayar yokken davranış bugünkü gibidir; bayrak ve varsayılanlar döner', async () => {
     expect((await k.api.get(k.panel).expect(200)).body.acceptsAppSettings).toBe(true);
-    expect((await k.api.get(k.panel + '/app').expect(200)).body).toMatchObject({ pickup: true, hideImages: false, priceSource: null });
+    expect((await k.api.get(k.panel + '/app').expect(200)).body).toMatchObject({ pickup: true, hideImages: false, priceSource: null, discounts: [] });
     expect(await listed()).toBe(true);
     expect((await k.send('APP', 'order')).status).toBe('PENDING');
   });
@@ -74,6 +74,53 @@ describe('Üye uygulaması menü ayarı', () => {
     await put({ priceSource: 'GETIR' }, 400);
     await put({ priceSource: null });
     expect((await k.find('APP'))?.price).toBe(10000);
+  });
+
+  describe('yalnız uygulamada geçen indirim', () => {
+    const rule = (target: string, percentBp: number) => ({ target, percentBp });
+    afterEach(() => put({ discounts: null, priceSource: null }));
+
+    it('ürüne verilen yüzde menüde, hesapta ve adisyonda aynıdır; normal fiyat yanında döner, QR menü ve kiosk değişmez', async () => {
+      expect(await put({ discounts: [rule('item:' + k.item, 1500)] })).toMatchObject({ discounts: [rule('item:' + k.item, 1500)] });
+      expect(await k.find('APP')).toMatchObject({ price: 8500, discount: 1500 });
+      expect((await k.send('APP', 'quote')).total).toBe(8500);
+      await k.send('APP', 'order');
+      expect((await k.written()).unit_price).toBe(8500);
+      for (const s of ['QR', 'KIOSK'] as const) expect(await k.find(s)).toMatchObject({ price: 10000, discount: 0 });
+      await put({ discounts: null });
+      expect(await k.find('APP')).toMatchObject({ price: 10000, discount: 0 });
+    });
+
+    it('indirim seçilen fiyat kaynağının üstüne uygulanır', async () => {
+      await k.save('/prices', { channel: 'TAKEAWAY', target: 'item:' + k.item, price: 7700 });
+      await put({ priceSource: 'TAKEAWAY', discounts: [rule('item:' + k.item, 1000)] });
+      expect(await k.find('APP')).toMatchObject({ price: 6930, discount: 770 });
+      await k.send('APP', 'order');
+      expect((await k.written()).unit_price).toBe(6930);
+      await k.save('/prices', { channel: 'TAKEAWAY', target: 'item:' + k.item, price: null });
+    });
+
+    it('kategori indirimi alt kategoriye de geçer; en yakın kategori, sonra ürünün kendi oranı üstün gelir, sıfır indirimsiz bırakır', async () => {
+      const category = async (body: object) => (await k.api.post('/pos/menu/categories').send({ businessId: k.businessId, ...body }).expect(201)).body.id as string;
+      const root = await category({ name: 'Tatlılar' }), leaf = await category({ name: 'Sütlü', parentId: root });
+      const id = (await k.api.post('/pos/menu/items').send({ businessId: k.businessId, name: 'Sütlaç', price: 2000, menuCategoryId: leaf }).expect(201)).body.id;
+      const price = async () => (await k.find('APP', id))?.price;
+      await put({ discounts: [rule('category:' + root, 1000)] });
+      expect(await price()).toBe(1800);
+      expect((await k.find('APP'))?.price).toBe(10000);
+      await put({ discounts: [rule('category:' + root, 1000), rule('category:' + leaf, 2000)] });
+      expect(await price()).toBe(1600);
+      await put({ discounts: [rule('category:' + root, 1000), rule('item:' + id, 0)] });
+      expect(await price()).toBe(2000);
+    });
+
+    it('başka işletmenin ürünü, bilinmeyen hedef, yinelenen hedef ve sınır dışı oran reddedilir', async () => {
+      await put({ discounts: [rule('item:' + b.item, 1000)] }, 400);
+      await put({ discounts: [rule('option:' + k.item, 1000)] }, 400);
+      await put({ discounts: [rule('item:' + k.item, 1000), rule('item:' + k.item, 2000)] }, 400);
+      for (const bp of [-1, 9001, 10.5]) await put({ discounts: [rule('item:' + k.item, bp)] }, 400);
+      expect((await k.find('APP'))?.price).toBe(10000);
+    });
   });
 
   it('uygulamada gizlenen ürün uygulamada görünmez ve sipariş edilemez, QR menü ve kioskta kalır', async () => {

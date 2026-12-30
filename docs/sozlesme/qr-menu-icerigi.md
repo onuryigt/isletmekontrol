@@ -22,12 +22,16 @@ Seçilen kaynak menüde, sepet hesabında, adisyonda, kiosk slaytındaki ürün 
 Bayrak: `acceptsAppSettings: true`. Uçlar: `GET` ve `PUT /pos/delivery/:branchId/app`. Yalnız gönderilen alan değişir, `null` varsayılana döndürür.
 
 ```json
-{ "pickup": true, "hideImages": false, "priceSource": null }
+{ "pickup": true, "hideImages": false, "priceSource": null, "discounts": [{ "target": "category:…", "percentBp": 1000 }] }
 ```
 
 - `pickup: false`: şube uygulamadan gel-al almaz. `GET /mobile-app/pickup/:branchId`, `/quote` ve `/order` uçları `403 APP_PICKUP_OFF` döner. Telefon siparişi, QR menü ve önceden verilmiş sipariş etkilenmez.
 - `hideImages: true`: uygulama menüsünde ürün görseli, logo ve kapak gelmez (`imageUrl: null`, `logo` ve `cover` boş). QR menü ve kiosk değişmez.
 - `priceSource`: uygulamanın fiyat kaynağı; `null` ise QR menününki.
+- `discounts`: yalnız uygulamada geçen indirim. Yanıtta alan varsa sunucu destekliyor demektir. Liste bütünüyle yazılır (en çok 500; hedef yinelenemez), `null` hepsini kaldırır. `target` `item:<id>` ya da `category:<id>`, `percentBp` 0–9000 (1000 = %10).
+  - En yakın hedefin oranı geçer: ürün, kategorisi, üst kategorisi. Üründe `0`, kategorisinin indirimine katılmaz.
+  - İndirim seçilen fiyat kaynağının üstüne, ürünün kendi fiyatına uygulanır; seçenek farkları değişmez. Fiyat değişince indirimli fiyat da değişir.
+  - Uygulama menüsünde `price` indirimli tutar, `discount` düşülen tutardır. Sepet hesabı ve adisyon satırı aynı tutarı yazar; QR menü ve kiosk değişmez. Kampanya, indirimli fiyatın üstüne işler.
 - `GET /mobile-app/branches` her şubede `pickup` döner: `false` ise "Gel-al siparişi" düğmesini gizleyin. Telefon siparişi kapalı ya da menüsü yayında olmayan şubede de `false` gelir.
 
 ## Uygulamada görünürlük

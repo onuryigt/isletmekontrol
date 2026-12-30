@@ -5,15 +5,17 @@ import type { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
 import type { Tx } from '../../db/prisma.service';
 import { saveSettings, settings, type BranchScope, type Settings } from '../delivery/settings';
+import { checkAppDiscounts } from './app-discount';
 import type { AppSettings, AppSettingsDto } from './app-settings.dto';
 
-const view = (app: AppSettings = {}) => ({ pickup: app.pickup ?? true, hideImages: app.hideImages ?? false, priceSource: app.priceSource ?? null });
+const view = (app: AppSettings = {}) => ({ pickup: app.pickup ?? true, hideImages: app.hideImages ?? false, priceSource: app.priceSource ?? null, discounts: app.discounts ?? [] });
 
 export async function readApp(tx: Tx, s: BranchScope) { return view((await settings(tx, s)).app); }
 
 export async function writeApp(tx: Tx, s: BranchScope, access: Access, dto: AppSettingsDto) {
   const cfg = await settings(tx, s, true);
   const before = view(cfg.app);
+  if (dto.discounts?.length) await checkAppDiscounts(tx, s.businessId, dto.discounts, cfg.app?.discounts);
   const next: Record<string, unknown> = { ...cfg.app };
   for (const [key, value] of Object.entries(dto)) {
     if (value === null) delete next[key];
@@ -24,7 +26,7 @@ export async function writeApp(tx: Tx, s: BranchScope, access: Access, dto: AppS
   const changed = (Object.keys(after) as (keyof typeof after)[]).filter((k) => !isDeepStrictEqual(after[k], before[k]));
   if (changed.length) {
     await saveSettings(tx, s, cfg);
-    await audit(tx, access, { action: 'pos.app_menu_settings', entityType: 'Branch', entityId: s.branchId, meta: { changed, ...after } });
+    await audit(tx, access, { action: 'pos.app_menu_settings', entityType: 'Branch', entityId: s.branchId, meta: { changed, ...after, discounts: after.discounts.length } });
   }
   return after;
 }
