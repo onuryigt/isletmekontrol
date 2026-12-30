@@ -1179,6 +1179,14 @@ const messages: Record<string, readonly [string, string, string, string]> = {
   "Packages are for members only. Payment will not retry automatically.": ["Pakete sind nur für Mitglieder. Die Zahlung wird nicht automatisch wiederholt.", "Forfaits réservés aux membres. Le paiement ne sera pas relancé automatiquement.", "الباقات للأعضاء فقط. لن تتم إعادة محاولة الدفع تلقائيًا.", "Solo para miembros. El pago no se reintentará automáticamente."],
   "Enter the registered phone number or card code.": ["Registrierte Telefonnummer oder Kartencode eingeben.", "Saisissez le numéro de téléphone enregistré ou le code de la carte.", "أدخل رقم الهاتف المسجل أو رمز البطاقة.", "Introduce el teléfono registrado o el código de tarjeta."],
   "No membership found. Enter a registered phone number or card code. Register new members in the dashboard first.": ["Keine Mitgliedschaft gefunden. Registrierte Telefonnummer oder Kartencode eingeben. Neue Mitglieder zuerst in der Verwaltung anmelden.", "Aucune adhésion trouvée. Saisissez un numéro enregistré ou un code de carte. Inscrivez d’abord les nouveaux membres dans le tableau de bord.", "لم يتم العثور على عضوية. أدخل رقم هاتف مسجلًا أو رمز البطاقة. سجّل الأعضاء الجدد أولًا من لوحة التحكم.", "No se encontró la membresía. Introduce un teléfono registrado o código de tarjeta. Registra primero a los nuevos miembros en el panel."],
+  "New member": ["Neues Mitglied", "Nouveau membre", "عضو جديد", "Nuevo miembro"],
+  "Existing member": ["Bestehendes Mitglied", "Membre existant", "عضو مسجل", "Miembro existente"],
+  "Mobile phone": ["Mobilnummer", "Téléphone portable", "رقم الجوال", "Teléfono móvil"],
+  "Full name": ["Vor- und Nachname", "Nom complet", "الاسم الكامل", "Nombre completo"],
+  "The customer explicitly consented to processing their details for the loyalty program.": ["Der Kunde hat der Verarbeitung seiner Daten für das Treueprogramm ausdrücklich zugestimmt.", "Le client a explicitement consenti au traitement de ses données pour le programme de fidélité.", "وافق العميل صراحةً على معالجة بياناته لبرنامج الولاء.", "El cliente ha consentido expresamente el tratamiento de sus datos para el programa de fidelización."],
+  "Membership verified": ["Mitgliedschaft bestätigt", "Adhésion vérifiée", "تم التحقق من العضوية", "Membresía verificada"],
+  "Save and attach": ["Speichern und zuordnen", "Enregistrer et associer", "حفظ وربط", "Guardar y vincular"],
+  "No membership found. Correct the details or select New member.": ["Mitgliedschaft nicht gefunden. Angaben korrigieren oder Neues Mitglied wählen.", "Adhésion introuvable. Corrigez les données ou choisissez Nouveau membre.", "لم نجد عضوية. صحّح البيانات أو اختر عضوًا جديدًا.", "No se encontró la membresía. Corrige los datos o selecciona Nuevo miembro."],
 };
 
 export function isAdditionalLocale(code: string): code is AdditionalLocale {

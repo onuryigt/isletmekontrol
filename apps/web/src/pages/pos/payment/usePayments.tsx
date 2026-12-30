@@ -815,6 +815,15 @@ export function usePayments(d: PaymentDeps) {
     return true;
   }, [leaveStage, screen, tr]);
 
+  const needsMember = useCallback((ticket: Ticket) => {
+    const current = ref.current;
+    if (!ticket.requiresPackageMember || current.queue?.active || !current.online || !current.onPackageMemberRequired) return false;
+    setScreen(false);
+    leaveStage();
+    current.onPackageMemberRequired(ticket.id);
+    return true;
+  }, [leaveStage]);
+
   /** Yöntem seçildi (hızlı düğme, F-tuşu ya da ödeme ekranı). */
   const choose = useCallback(
     (m: Method, intent: PayIntent, tip = 0, opts: { oneTouch?: boolean } = {}) => {
@@ -830,6 +839,7 @@ export function usePayments(d: PaymentDeps) {
         if (intent.mode === 'ITEMS' || intent.mode === 'SPLIT') return ref.current.notify({ severity: 'warning', text: 'İnternet gerekli: kalem ve kişi bölme bağlantı gelince yapılır. Çevrimdışıyken tutarla nakit alınır.' });
         return setStep({ ticket: opened, baseCurrency: ref.current.currency, method: m, amount: intent.amount, mode: 'AMOUNT', remaining: amounts.remaining, tip, offline: true, matchLater: m.kind !== 'CASH' });
       }
+      if (needsMember(opened)) return;
       if (SPECIAL_KINDS.has(m.kind)) {
         const ticket = ref.current.server;
         if (!ticket) return;
@@ -908,7 +918,7 @@ export function usePayments(d: PaymentDeps) {
       }
       proceed();
     },
-    [amounts.remaining, s.confirmPayment, pay, closeAll, onDrawer, checkPackageCard, beginStage],
+    [amounts.remaining, s.confirmPayment, pay, closeAll, onDrawer, checkPackageCard, beginStage, needsMember],
   );
 
   /** Tutarın kaynağı: kuyruk kipinde iyimser görünüm. */
@@ -932,13 +942,14 @@ export function usePayments(d: PaymentDeps) {
       // Ayarsız eski terminalde nakit hesaplayıcısız alınır, kart onay ister.
       const oneTouch = !m.askConfirm && (!m.noteMode || m.noteMode === 'NONE') &&
         (payDirectly(m, dd.settings?.confirmPayment ?? true) || (viaKey && m.fastPayment !== undefined));
+      if (dd.server && needsMember(dd.server)) return;
       choose(m, fullIntent(), 0, { oneTouch });
       const dialog = !oneTouch || s.confirmPayment || usesCashStep(m) || SPECIAL_KINDS.has(m.kind);
       // Ana kasaya bağlıyken aşama bildirimi ödeme yolunu kuyruğa
       // çevirebilir. Kart ayırması zaten diğer kasaları koruyor.
       if (dialog && !membershipCheck.current && !(dd.cardMenuPending && !dd.queue?.active && CARD_LATER_KINDS.has(m.kind))) beginStage();
     },
-    [paying, blocked, states, choose, s.confirmPayment, beginStage],
+    [paying, blocked, states, choose, s.confirmPayment, beginStage, needsMember],
   );
 
   const openScreen = useCallback((split = false) => {
@@ -1378,6 +1389,7 @@ export function usePayments(d: PaymentDeps) {
         onButton={(button, method) => {
           if (!t || blocked || choice || paying || payLock.current || drawerLock.current || !screen || d.busy ||
               !d.online || queued || d.queue?.hubCash || t.split || !buttonMethod(method, button.steps.some(s => s.type === 'DRAWER')) || !paymentScopeValid(t, method, d)) return;
+          if (needsMember(t)) return;
           const proceed = () => setChoice({ ticket: t, method, button, currency: d.currency, cashier: d.cashierId });
           if (!checkPackageCard(t, method, proceed)) proceed();
         }}

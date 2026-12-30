@@ -84,6 +84,7 @@ export interface OpsRoleLimit {
 }
 
 export interface OpsCan {
+  addMember?: boolean;
   takePayment?: boolean;
   viewAllTickets?: boolean;
   viewClosedTickets?: boolean;

@@ -1,3 +1,4 @@
+import { terminalOps } from './offlineTestKit';
 import { openBasketTools } from './ticketPanelTestTools';
 /**
  * POS-3 satış ekranı: masa planı, masa açma, kira (kilit) ve devralma,
@@ -1272,4 +1273,43 @@ it('üyenin paketini adisyondan bir kez kullanır ve son hakkı aynı üründe g
   await waitFor(() => expect(sent).toHaveLength(2));
   expect(sent[1]).toMatchObject({ type: 'REMOVE_DISCOUNT', lineId: 'l1', version: 2 });
   expect(queries.every(id => id === 'tk-1')).toBe(true);
+}, 30_000);
+
+it.each([true, false])('paket üyesi yoksa menüye bakmadan nakitten önce müşteri ister (kayıt izni %s)', async allowed => {
+  const ticket = ticketOf({ requiresPackageMember: true, total: 1500, itemCount: 1, lines: [
+    { id: 'l1', menuItemId: ITEM_CAY, kind: 'ITEM', name: 'Çay paketi', code: null, categoryName: null, unitPrice: 1500, quantity: 1, total: 1500, taxRateBp: 1000, addedByName: 'Ayşe', note: null, configKey: null, children: [], displayUnitPrice: 1500, displayTotal: 1500 },
+  ] });
+  const sent: unknown[] = [];
+  renderPos(baseRoutes(cfgOf({ startPage: 'TABLES', askGuestCount: false }), () => floorOf([table({})]), {
+    'GET /pos/terminal/ops': terminalOps({ can: { ...terminalOps().can, addMember: allowed } }),
+    'GET /pos/drawers/status': { open: true },
+    'GET /pos/menu/terminal': { ...pkg, paymentMethods: [{ ...pkg.paymentMethods[0], fastPayment: true, showChangeCalculator: false }] },
+    'POST /pos/tickets': () => ({ ticket, duplicate: false }),
+    'POST /pos/tickets/tk-1/lock': () => ({ ticket }),
+    'POST /pos/terminal/members': (req: FakeRequest) => {
+      sent.push(req.body);
+      return { created: true, label: 'Ada' };
+    },
+    'GET /pos/terminal/packages': { member: { id: 'member', blocked: false }, packages: [] },
+    'POST /pos/tickets/tk-1/commands': (req: FakeRequest) => {
+      sent.push(req.body);
+      return { ticket: { ...ticket, version: 2, requiresPackageMember: undefined, customerLabel: 'Ada' }, duplicate: false };
+    },
+  }));
+  await userEvent.click(await screen.findByRole('button', { name: /^Masa 1, Boş/ }));
+  await waitFor(() => expect(screen.getByRole('button', { name: /^Nakit ile öde/ })).toBeEnabled());
+  await userEvent.keyboard('{F8}');
+  const dlg = within(await screen.findByRole('dialog', { name: 'Müşteri ekle' }));
+  expect(sent).toEqual([]);
+  if (!allowed) return expect(dlg.queryByText('Yeni üye')).toBeNull();
+  await userEvent.click(dlg.getByText('Yeni üye'));
+  await userEvent.type(dlg.getByLabelText('Ad soyad'), 'Ada');
+  await userEvent.type(dlg.getByLabelText('Cep telefonu'), '05000000000');
+  const save = dlg.getByRole('button', { name: 'Kaydet ve ekle' });
+  expect(save).toBeDisabled();
+  expect(dlg.getByRole('checkbox')).not.toBeChecked();
+  await userEvent.click(dlg.getByRole('checkbox'));
+  await userEvent.click(save);
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(sent).toMatchObject([{ name: 'Ada', phone: '05000000000', consent: true }, { type: 'SET_CUSTOMER', customer: '05000000000' }]);
 }, 30_000);

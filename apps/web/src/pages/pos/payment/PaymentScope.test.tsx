@@ -547,3 +547,20 @@ it.each(['üyesiz', 'üye', 'başka masa', 'bağlantı yok'])('paket kart çekim
   expect(prepareExternal).toHaveBeenCalledTimes(scenario === 'üye' ? 1 : 0);
   expect(onPackageMemberRequired).toHaveBeenCalledTimes(scenario === 'üyesiz' ? 1 : 0);
 });
+
+it('paket üyesi eksikse eski menüde bile kart cihazına tutar gitmez', () => {
+  const prepareExternal = vi.fn();
+  const productPackages = vi.fn();
+  const onPackageMemberRequired = vi.fn();
+  const deps = {
+    api: { productPackages }, packageSale: false, onPackageMemberRequired, methods: [card], ops: null, staff: { name: 'Kasiyer' },
+    server: { ...initial, requiresPackageMember: true }, settings: { confirmPayment: true }, online: true, busy: false, readOnly: false, payAllowed: true,
+    queue: { active: false, hubCash: true, shared: true, allowCash: true, cardLater: false },
+    prepareExternal, isDraft: () => false, run: vi.fn(), adopt: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(),
+  } as unknown as PaymentDeps;
+  render(<Pos deps={deps} method={card} />);
+  fireEvent.click(screen.getByText('Öde'));
+  expect(onPackageMemberRequired).toHaveBeenCalledWith(initial.id);
+  expect(productPackages).not.toHaveBeenCalled();
+  expect(prepareExternal).not.toHaveBeenCalled();
+});

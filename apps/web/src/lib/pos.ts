@@ -993,6 +993,7 @@ export interface TicketRefund {
 export interface GuestMix { women: number; men: number; children: number }
 
 export interface Ticket {
+  requiresPackageMember?: boolean;
   /** Kapanmış fişin satış anında kaydedilmiş para birimi. */
   currency?: string | null;
   guests?: GuestMix | null;

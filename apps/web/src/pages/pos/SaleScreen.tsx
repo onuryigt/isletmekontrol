@@ -423,7 +423,7 @@ export function SaleScreen({
   const [packageOpen, setPackageOpen] = useState(false);
   const [packageCustomer, setPackageCustomer] = useState<string | null>(null);
   const [customerOpen, setCustomerOpen] = useState(false);
-  useEffect(() => { setPackageOpen(false); setPackageCustomer(null); }, [ticket.server?.id, session.staff.membershipId]);
+  useEffect(() => { setPackageOpen(false); setPackageCustomer(null); setCustomerOpen(false); }, [ticket.server?.id, session.staff.membershipId]);
   const [confirmClear, setConfirmClear] = useState(false);
   const [drawer, setDrawerMode] = useState<DrawerMode | null>(null);
   // Aynı görünüm yeniden açılsa bile eski isteğin sonucu yeni listeye ait değildir.
@@ -1297,6 +1297,8 @@ export function SaleScreen({
   const sendHint = !online && lines.length && !readOnly && !canSendLocal ? tr('Bağlantı yok. Siparişi bağlantı gelince gönderebilirsiniz.', 'No connection. You can send the order once reconnected.') : null;
   // POS-4: açık adisyonda ⋮ menüde "Adisyon işlemleri" (F6), işlem yetkisi varsa.
   const opsCan = opsCtl.ops?.can;
+  const addMember = online && !readOnly && !ticket.server?.localOnly && opsCan?.addMember === true
+    ? api.addMember : undefined;
   const anyOpsRight = !!opsCan && (opsCan.treat || opsCan.void || opsCan.waste || opsCan.discount || opsCan.priceOverride || opsCan.moveTable || opsCan.mergeTable || opsCan.moveLines);
   const ticketOpsOn = opsCtl.available && anyOpsRight && ticket.server?.status === 'OPEN' && !readOnly;
   const shell = useMemo(
@@ -2513,7 +2515,7 @@ export function SaleScreen({
           if (!ticket.server || !stillOn(ticket.server.id) || readOnly || orderBlocked) throw new Error('Adisyonu yeniden kontrol edin.');
           await ticket.runPackage(action, ticket.server);
         }} />}
-      {packageCustomer && packageCustomer === activeId && <CustomerDialog open packageSale current={view?.customerLabel ?? null}
+      {packageCustomer && packageCustomer === activeId && <CustomerDialog key={packageCustomer} addMember={addMember} pending={!!queued} open packageSale current={view?.customerLabel ?? null}
         onClose={() => setPackageCustomer(null)} onSave={async customer => {
           if (!stillOn(packageCustomer)) return;
           await saveCustomer(customer);
@@ -2521,10 +2523,10 @@ export function SaleScreen({
           // Müşteri adı kaydedilebilse de paket için üyelik ayrıca doğrulanır.
           const { member } = await api.productPackages(packageCustomer);
           if (!member) throw new ApiError(422,
-            tr('Üyelik bulunamadı. Kayıtlı telefonu veya kart kodunu girin. Yeni müşteri için önce panelden üyelik açın.', 'No membership found. Enter a registered phone number or card code. Register new members in the dashboard first.'),
+            addMember ? tr('Üyelik bulunamadı. Bilgiyi düzeltin veya Yeni üye seçeneğini kullanın.', 'No membership found. Correct the details or select New member.') : tr('Üyelik bulunamadı. Kayıtlı telefonu veya kart kodunu girin. Yeni müşteri için önce panelden üyelik açın.', 'No membership found. Enter a registered phone number or card code. Register new members in the dashboard first.'),
             'PACKAGE_MEMBER_REQUIRED');
         }} />}
-      <CustomerDialog open={customerOpen} current={view?.customerLabel ?? null} onClose={() => setCustomerOpen(false)} onSave={saveCustomer} />
+      <CustomerDialog key={JSON.stringify([activeId, session.staff.membershipId])} addMember={addMember} pending={!!queued} open={customerOpen} current={view?.customerLabel ?? null} onClose={() => setCustomerOpen(false)} onSave={saveCustomer} />
       <TicketsDrawer
         currency={pkg?.terminal.currency}
         onCompleteCount={drawerTickets === openTickets ? setCompleteCount : undefined}

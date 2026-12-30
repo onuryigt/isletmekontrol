@@ -813,6 +813,25 @@ describe('satış ekranı (/satis)', () => {
     expect(server.commands.map(c => c.body.type)).toEqual(['ADD_ITEM']);
   });
 
+  it('paket üyesi bilgisi listede yoksa Bekleyenler dönüşünde F9 tek adisyonu kullanır', async () => {
+    const server = posServer();
+    const detail = vi.fn(() => ({ ...server.ticket, requiresPackageMember: true }));
+    server.routes['GET /pos/tickets/t1'] = detail;
+    renderPos(server.routes, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay,/ }));
+    await openBasketTools();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Beklet' })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Beklet' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Bekleyenler (1)' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Adisyon #12 devam et' }));
+    await waitFor(() => expect(payButton('Kredi kartı ile öde')).toBeEnabled());
+    expect(detail).toHaveBeenCalled();
+    await userEvent.keyboard('{F9}');
+    expect(await screen.findByRole('dialog', { name: 'Müşteri ekle' })).toBeVisible();
+    expect(screen.queryByText(/Cihazda onaylandı, kaydet/)).toBeNull();
+    expect(server.commands.map(req => req.body.type)).toEqual(['ADD_ITEM']);
+  });
+
   it('Beklet adisyonu açık bırakır; Bekleyenler\'den devam edilir', async () => {
     const server = posServer();
     server.routes['GET /pos/tickets/t1'] = () => server.ticket;
