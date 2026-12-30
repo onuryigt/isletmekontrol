@@ -116,7 +116,9 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const [fresh, setFresh] = useState(false);
   const [selection, updateSelection] = useState<Map<string, number>>(() => new Map());
   const [selectedPerson, setSelectedPerson] = useState<string>();
+  const [personExpired, setPersonExpired] = useState(false);
   function setSelection(next: Parameters<typeof updateSelection>[0], label?: string) {
+    setPersonExpired(false);
     setSelectedPerson(label);
     updateSelection(next);
   }
@@ -189,7 +191,12 @@ export function PaymentScreen(p: PaymentScreenProps) {
   const invalid = !selection.size && text.trim() !== '' && typed === null;
   const base = payIntent({ remaining: a.remaining, amount: typed, selection, lines, splitShare: split && !selection.size ? split.share : null });
   // Kişiye göre bölmede seçim bir kişinin kalemleriyse o kişinin payı (SPLIT + kalemler) olarak gider.
-  const group = t?.split?.mode === 'ITEMS' && selection.size ? t.split.groups.find((g) => !g.paid && (!selectedPerson || selectedPerson === g.label) && g.lines.length === selection.size && g.lines.every((l) => selection.get(l.lineId) === l.quantity)) : undefined;
+  // Yetki veya bağlantı dönse de eski kişiyi kendiliğinden tahsilata açma.
+  // Seçimi silmek tüm bakiyeyi ödenebilir hale getirirdi.
+  const group = (!selectedPerson || (canSplit && !personExpired)) && t?.split?.mode === 'ITEMS' && selection.size ? t.split.groups.find((g) => !g.paid && (!selectedPerson || selectedPerson === g.label) && g.lines.length === selection.size && g.lines.every((l) => selection.get(l.lineId) === l.quantity)) : undefined;
+  useEffect(() => {
+    if (selectedPerson && !group) setPersonExpired(true);
+  }, [selectedPerson, group]);
   // Aynı kalemin eşit paylarında tutar ve adisyon sürümü değişmeyebilir.
   // Reddedilen bir giriş, kişi değiştirerek onaylanamaz.
   useEffect(() => {
@@ -522,6 +529,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
             </Box>
             <Box component="section" aria-label="Kalemler" sx={{ minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'auto' }}>
               <SplitPanel
+                key={JSON.stringify([t.id, p.currency])}
                 currency={p.currency}
                 lineImage={p.lineImage}
                 lines={lines}

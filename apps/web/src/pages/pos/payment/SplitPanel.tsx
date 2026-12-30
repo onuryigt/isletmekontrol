@@ -147,7 +147,7 @@ export function SplitPanel({
           })}
         </Box>
       ) : (
-        <PeoplePanel currency={currency} lines={lines} split={itemsSplit} onSave={onSaveGroups} onPayGroup={onPayGroup} disabled={disabled || splitDisabled} />
+        <PeoplePanel key={splitDisabled ? 'blocked' : itemsSplit ? 'saved' : 'draft'} currency={currency} lines={lines} split={itemsSplit} onSave={onSaveGroups} onPayGroup={onPayGroup} disabled={disabled || splitDisabled} />
       )}
     </Box>
   );

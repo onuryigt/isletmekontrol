@@ -44,13 +44,13 @@ function mount(paid = false, disableCash = false, shared = false, limit?: number
     })) };
   }
   const split = vi.fn().mockResolvedValue(undefined);
-  const view = (version: number, tipsEnabled = true, remaining = ticket.remaining) => (
+  const view = (version: number, tipsEnabled = true, remaining = ticket.remaining, online = true) => (
     <ThemeProvider theme={makeTheme('dark')}>
       <PaymentScreen open ticket={{ ...ticket, version, remaining }} methods={methods.map(method => ({ method, disabled: disableCash && method.kind === 'CASH' ? 'Kapalı' : null }))}
         settings={paySettings({ defaultPaymentAmount: 'REMAINING', tipsEnabled, tipPresets: [10] })}
         fKeys={new Map([['F8', methods[0]], ['F9', methods[1]]])}
         cashRoom={limit === undefined ? undefined : { mode: 'BLOCK', limit, remaining: limit }}
-        busy={false} online suspended={false} blocked={null}
+        busy={false} online={online} suspended={false} blocked={null}
         onChoose={choose} onCloseTicket={closeTicket} onSplit={split} onSplitGroups={vi.fn()}
         onVoid={vi.fn()} onEdit={vi.fn()} onWait={vi.fn()} onClose={vi.fn()} />
     </ThemeProvider>
@@ -58,6 +58,7 @@ function mount(paid = false, disableCash = false, shared = false, limit?: number
   const { rerender } = render(view(1));
   return {
     actor, choose, closeTicket, split,
+    connect: (online: boolean) => rerender(view(1, true, ticket.remaining, online)),
     balance: (amount: number) => rerender(view(2, true, amount)),
     changeVersion: () => rerender(view(2)),
     setTips: (enabled: boolean) => rerender(view(1, enabled)),
@@ -346,4 +347,20 @@ it('bakiye değişince eski kişi seçimini ve pay önizlemesini temizler', asyn
   expect(updated.getByLabelText('Kişi sayısı')).toHaveValue('');
   await actor.keyboard('{Enter}');
   expect(split).not.toHaveBeenCalled();
+});
+
+it('kesintide ve dönüşünde eski kişinin kart payını göndermez, yeniden seçim ister', async () => {
+  const { actor, choose, connect } = mount(false, false, true);
+  await actor.click(screen.getByLabelText('Kişi 2 payını seç'));
+  await actor.click(screen.getByRole('button', { name: 'Yüzde 10 bahşiş' }));
+  connect(false);
+  await actor.keyboard('{F9}');
+  expect(choose).not.toHaveBeenCalled();
+  connect(true);
+  await actor.keyboard('{F9}');
+  expect(choose).not.toHaveBeenCalled();
+  expect(screen.getByText(/Kişiyi yeniden seçin/)).toBeInTheDocument();
+  await actor.click(screen.getByLabelText('Kişi 2 payını seç'));
+  await actor.keyboard('{F9}');
+  expect(choose).toHaveBeenCalledExactlyOnceWith(methods[1], expect.objectContaining({ splitLabel: 'Kişi 2', amount: 3750 }), 0);
 });
