@@ -31,7 +31,6 @@ import { PosPrintQueueService } from './print-queue.service';
 import { TestTemplateDto, CopyTemplateDto, CreateTemplateDto, PreviewTemplateDto, UpdateTemplateDto } from './templates.dto';
 import { labelText } from '../../i18n/label-text';
 import { tmsg } from '../../i18n/msg';
-import { labelText } from '../../i18n/label-text';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
