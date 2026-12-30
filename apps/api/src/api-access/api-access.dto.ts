@@ -23,9 +23,9 @@ export const API_SCOPES = ['READ', 'READ_WRITE', 'POS_READ'] as const;
 /** Dış programın satış ekranına yazdıkları (docs/sozlesme/dis-siparis.md). Her biri ayrı izindir. */
 export const ORDER_GROUPS = ['CUSTOMERS_WRITE', 'ORDERS_WRITE', 'TICKETS_WRITE', 'TICKETS_PAY', 'TICKETS_CANCEL'] as const;
 /** Anahtara ayrı ayrı verilen veri grupları. `CATALOG_WRITE` okumayı da kapsar; yazma grupları `READ_WRITE` kapsam ister. */
-export const API_DATA_GROUPS = ['SALES', 'STAFF', 'STOCK', 'CATALOG', 'CATALOG_WRITE', ...ORDER_GROUPS, 'PURCHASES', 'STAFF_WRITE', 'POS_ACTIVITY'] as const;
+export const API_DATA_GROUPS = ['SALES', 'STAFF', 'STOCK', 'CATALOG', 'CATALOG_WRITE', ...ORDER_GROUPS, 'PURCHASES', 'STAFF_WRITE', 'POS_ACTIVITY', 'TRANSFERS'] as const;
 /** Grubu boş ("hepsi") anahtara da verilmeyenler: yalnız açıkça seçilirse açılır. */
-export const EXPLICIT_DATA_GROUPS: readonly string[] = ['CATALOG', 'CATALOG_WRITE', ...ORDER_GROUPS, 'PURCHASES', 'STAFF_WRITE', 'POS_ACTIVITY'];
+export const EXPLICIT_DATA_GROUPS: readonly string[] = ['CATALOG', 'CATALOG_WRITE', ...ORDER_GROUPS, 'PURCHASES', 'STAFF_WRITE', 'POS_ACTIVITY', 'TRANSFERS'];
 export type ApiDataGroup = (typeof API_DATA_GROUPS)[number];
 
 /** Günlük tavanın üst sınırı (veritabanı kısıtıyla aynı). */

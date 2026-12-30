@@ -529,6 +529,7 @@ export const AUDIT_ACTIONS = {
   'api.write': 'Dış bağlantı (API) kayıt yazdı',
   'api.catalog_written': 'Dış program ürün, seçenek ya da fiyat yazdı',
   'api.order_written': 'Dış program sipariş, adisyon ya da müşteri yazdı',
+  'api.transfer_despatch': 'Dış program transferin e-irsaliye numarasını yazdı',
   'api.purchase_order_status': 'Dış program satın alma siparişinin durumunu bildirdi',
   'ack_document.created': 'Onaya sunulacak belge oluşturuldu',
   'ack_document.updated': 'Belgenin ayarları ya da hedef kitlesi değişti',

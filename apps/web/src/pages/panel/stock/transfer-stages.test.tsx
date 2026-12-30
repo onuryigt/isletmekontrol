@@ -354,3 +354,9 @@ describe('ürün kartında şube fiyatı', () => {
     await waitFor(() => expect(api.find('PATCH', `/stock/products/${p.id}`)[0]?.body).toMatchObject({ branchPrice: 1.45, branchDiscountBp: 500 }));
   });
 });
+
+it('dış programın yazdığı e-irsaliye numarası ayrıntıda görünür', async () => {
+  const { dialog } = await openDetail({ 'GET /stock/transfers/t-1': detail({ despatch: { number: 'IRS2027000000001', source: 'Lojistik', at: '2027-01-05T06:30:00Z' } }) });
+  const line = await within(dialog).findByText(/IRS2027000000001/);
+  expect(line).toHaveTextContent(/Lojistik/);
+});

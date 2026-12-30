@@ -17,13 +17,15 @@ import { StaffWriteService } from './staff-write.service';
 import { ActivityApiService } from './activity-api.service';
 import { DataApiController } from './v1.controller';
 import { DataApiService } from './v1.service';
+import { TransferApiController } from './transfer-api.controller';
+import { TransferApiService } from './transfer-api.service';
 import { WebhookDispatcher } from './webhook-dispatcher';
 import { WebhookTransport } from './webhook-transport';
 import { WebhooksController } from './webhooks.controller';
 import { WebhooksService } from './webhooks.service';
 
 /** Yerel kasa ajanı, bağlantı günlüğü ve veri API'si (52. aşama): app.module.ts bunları tek satırla ekler. */
-export const API_ACCESS_CONTROLLERS = [PosAgentsController, ApiAccessController, WebhooksController, DataApiController, CatalogWriteController, OrderWriteController, PurchaseApiController, StaffWriteController, PosReadController];
+export const API_ACCESS_CONTROLLERS = [PosAgentsController, ApiAccessController, WebhooksController, DataApiController, CatalogWriteController, OrderWriteController, PurchaseApiController, TransferApiController, StaffWriteController, PosReadController];
 export const API_ACCESS_PROVIDERS = [
   PosAgentsService,
   ApiAccessService,
@@ -35,6 +37,7 @@ export const API_ACCESS_PROVIDERS = [
   CatalogWriteService,
   OrderWriteService,
   PurchaseApiService,
+  TransferApiService,
   StaffWriteService,
   ActivityApiService,
   ApiUsageRecorder,

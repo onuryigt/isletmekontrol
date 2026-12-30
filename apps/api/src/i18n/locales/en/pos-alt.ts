@@ -815,6 +815,12 @@ const sozluk: Record<string, string> = {
   "Üst grup": "Parent group",
   "Verim": "Yield",
   "Malzemeler": "Ingredients",
+  "Dış program transferin e-irsaliye numarasını yazdı": "An external program wrote the transfer's e-waybill number",
+  "Transferleri teslim alan anahtarı yalnız depo transferi yapabilen biri açabilir.": "Only someone who can make warehouse transfers can open a key that receives transfers.",
+  "e-İrsaliye numarası 16 karakter olmalı (ör. IRS2027000000001).": "The e-waybill number must be 16 characters (e.g. IRS2027000000001).",
+  "Transfer iptal edilmiş.": "The transfer was cancelled.",
+  "Bu işlem anahtarın şubelerinin dışında.": "This action is outside the key's branches.",
+  "Anahtarı açan kişinin bu şubede depo transferi yetkisi kalmamış. Yetkisi olan biri anahtarı yenilemeli.": "The person who opened the key can no longer make warehouse transfers in this branch. Someone authorized must renew the key.",
 };
 
 export default sozluk;

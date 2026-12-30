@@ -815,6 +815,12 @@ const sozluk: Record<string, string> = {
   "Üst grup": "المجموعة الأعلى",
   "Verim": "الناتج",
   "Malzemeler": "المكونات",
+  "Dış program transferin e-irsaliye numarasını yazdı": "كتب برنامج خارجي رقم بوليصة الشحن الإلكترونية للتحويل",
+  "Transferleri teslim alan anahtarı yalnız depo transferi yapabilen biri açabilir.": "لا يمكن فتح مفتاح يستلم التحويلات إلا لمن يحق له إجراء تحويلات المستودع.",
+  "e-İrsaliye numarası 16 karakter olmalı (ör. IRS2027000000001).": "يجب أن يتكون رقم بوليصة الشحن الإلكترونية من 16 حرفًا (مثل IRS2027000000001).",
+  "Transfer iptal edilmiş.": "تم إلغاء التحويل.",
+  "Bu işlem anahtarın şubelerinin dışında.": "هذه العملية خارج فروع المفتاح.",
+  "Anahtarı açan kişinin bu şubede depo transferi yetkisi kalmamış. Yetkisi olan biri anahtarı yenilemeli.": "لم يعد لدى من فتح المفتاح صلاحية التحويل في هذا الفرع. يجب أن يجدد المفتاح شخص مخوّل.",
 };
 
 export default sozluk;

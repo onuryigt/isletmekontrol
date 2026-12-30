@@ -6767,6 +6767,10 @@ model StockTransfer {
   differenceDecidedAt     DateTime?     @map("difference_decided_at")
   differenceDecidedByName String?       @map("difference_decided_by_name")
   differenceDecisionNote  String?       @map("difference_decision_note")
+  /// Dış programın yazdığı e-irsaliye numarası, düzenlendiği an ve yazan anahtarın adı.
+  despatchNo        String?             @map("despatch_no")
+  despatchAt        DateTime?           @map("despatch_at")
+  despatchSource    String?             @map("despatch_source")
   createdAt         DateTime            @default(now()) @map("created_at")
   updatedAt         DateTime            @updatedAt @map("updated_at")
 

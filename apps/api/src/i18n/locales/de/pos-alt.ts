@@ -815,6 +815,12 @@ const sozluk: Record<string, string> = {
   "Üst grup": "Übergeordnete Gruppe",
   "Verim": "Ausbeute",
   "Malzemeler": "Zutaten",
+  "Dış program transferin e-irsaliye numarasını yazdı": "Externes Programm hat die E-Lieferscheinnummer der Umlagerung eingetragen",
+  "Transferleri teslim alan anahtarı yalnız depo transferi yapabilen biri açabilir.": "Einen Schlüssel zum Annehmen von Umlagerungen kann nur jemand öffnen, der Lagerumlagerungen durchführen darf.",
+  "e-İrsaliye numarası 16 karakter olmalı (ör. IRS2027000000001).": "Die E-Lieferscheinnummer muss 16 Zeichen haben (z. B. IRS2027000000001).",
+  "Transfer iptal edilmiş.": "Die Umlagerung wurde storniert.",
+  "Bu işlem anahtarın şubelerinin dışında.": "Dieser Vorgang liegt außerhalb der Filialen des Schlüssels.",
+  "Anahtarı açan kişinin bu şubede depo transferi yetkisi kalmamış. Yetkisi olan biri anahtarı yenilemeli.": "Die Person, die den Schlüssel geöffnet hat, darf in dieser Filiale keine Umlagerungen mehr durchführen. Eine berechtigte Person muss den Schlüssel erneuern.",
 };
 
 export default sozluk;

@@ -518,6 +518,14 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
                 </TableBody>
               </Table>
             </TableContainer>
+            {t.despatch && (
+              <Typography variant="body2">
+                {translate('e-İrsaliye: {no}', { no: t.despatch.number })}
+                <Typography component="span" variant="body2" color="text.secondary">
+                  {[t.despatch.at && fmtDateTime(t.despatch.at), t.despatch.source].filter(Boolean).map((x) => ` · ${x}`).join('')}
+                </Typography>
+              </Typography>
+            )}
             <ReceiptSummary transfer={t} />
             {t.invoices.length > 0 && (
               <>
