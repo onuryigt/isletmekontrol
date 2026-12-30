@@ -46,6 +46,8 @@ export interface LineBase {
 }
 
 export interface OutboxEntry {
+  /** Reddedilen taşıma sonrası ödeme farkını açıklayan yerel bilgi. */
+  moveNotice?: string;
   /** Tahsilat anındaki birim. Yalnız yerel gösterim ve onay için. */
   paymentCurrency?: string;
   /** Gönderim sırası (IndexedDB anahtarı). */

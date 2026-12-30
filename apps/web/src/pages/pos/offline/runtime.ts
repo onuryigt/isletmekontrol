@@ -1,4 +1,4 @@
-import { pendingTableId } from './tableMove';
+import { moveDropText, pendingTableId } from './tableMove';
 import { tableArea, locateTable } from '../ticketPrices';
 import { APP_HEADERS } from '../../../config';
 import { paymentProof, transferredPaymentProof } from './paymentProof';
@@ -214,10 +214,6 @@ function cmdText(cmd: TicketCommand | undefined, names: (id: string) => string |
 }
 
 export { ticketLabel };
-
-function moveDropText(ticket: Ticket, reason: string) {
-  return `#${ticket.number} taşınamadı. ${reason} · ${ticket.tableName || (ticket.tableId ? 'Masayı kontrol edin' : 'Masasız satış')}`;
-}
 
 /**
  * Cihazda tek gönderici: aynı tarayıcıdaki sekmeler kuyruğu aynı anda

@@ -47,3 +47,16 @@ it('aynı tutar başka birimde gelirse eski iade onayı geçmez, birimsiz tutara
   expect(screen.getByRole('dialog')).not.toHaveTextContent('₺');
   expect(screen.getByRole('note')).toHaveTextContent('75,00');
 });
+
+it('ödeme farkı gösterilirken başarısız taşımanın nedeni kaybolmaz', () => {
+  off.conflicts = [{
+    seq: 3, opId: 'cash', ticketId: 't', cmd: { type: 'PAY', amount: 5000 },
+    staffName: 'Ayşe', createdAt: '2026-12-01T12:00:00Z',
+    moveNotice: '#12 taşınamadı. Hedef dolu · Masa 4',
+    conflict: { kind: 'payment', options: ['pay_part_refunded'], message: 'Ödeme tutarı değişti.',
+      pay: { amount: 5000, remaining: 4000, expectedRemaining: 5000, closed: false } },
+  }];
+  render(<ConflictDialog />);
+  expect(screen.getByText('Ödeme tutarı değişti.')).toBeVisible();
+  expect(screen.getByText('#12 taşınamadı. Hedef dolu · Masa 4')).toBeVisible();
+});

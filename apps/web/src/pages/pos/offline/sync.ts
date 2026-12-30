@@ -17,6 +17,7 @@
  * sunucunun yanıtını bekler; ağ hatasında kuyrukta kalır ve hemen "kuyrukta"
  * diye çözülür (kasiyer beklemez).
  */
+import { moveDropText } from './tableMove';
 import { ApiError } from '../../../api/client';
 import type { DroppedNote, Ticket, TicketCommand, TicketResult } from '../../../lib/pos';
 import { mergeUnits } from '../../../lib/posOptions';
@@ -1106,6 +1107,17 @@ export class SyncEngine {
             (next.state === 'queued' || next.state === 'auth')) {
           await this.d.outbox.update(next.seq, { cmd: { ...next.cmd, fromTableId: t.tableId } });
         }
+      }
+      // Çakışma bildirimi taşıma uyarısını kapatsa da ödeme farkı anlaşılır kalsın.
+      const payments: number[] = [];
+      for (const later of this.d.outbox.forTicket(e.ticketId)) {
+        if (later.seq <= e.seq) continue;
+        if (later.cmd?.type === 'MOVE_TABLE') break;
+        if (later.cmd?.type === 'PAY') payments.push(later.seq);
+      }
+      if (payments.length) {
+        const moveNotice = moveDropText(t, dropped.message);
+        await this.d.outbox.updateMany(payments, row => row.ticketId === e.ticketId ? { moveNotice } : null);
       }
       await this.d.beforeRemove?.(e, t, dropped);
       await this.d.outbox.remove(e.seq);

@@ -1602,3 +1602,28 @@ it.each([401, 408, 429, 503])('ayrılan taşıma %i alınca önceki ret korunur,
   expect(s.outbox.byOp(pay.opId)).toBeUndefined();
   expect(payments).toBe(1);
 });
+
+it('taşıma reddi yalnız o taşımadan sonraki aynı adisyon ödemesine yazılır', async () => {
+  const s = setup();
+  const a = await s.openOffline([], 'a');
+  const b = await s.openOffline([], 'b');
+  s.flags.offline = false;
+  await s.engine.drain();
+  s.flags.offline = true;
+  const move = () => s.engine.enqueue(s.base({ ticketId: a.id, cmd: { type: 'MOVE_TABLE', fromTableId: 'a', tableId: 'd' } }));
+  const cash = (ticketId: string) => s.engine.enqueue(s.base({
+    ticketId, membershipId: 'next', cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: 'cash', amount: 5000 },
+  }));
+  const first = await move();
+  const affected = await cash(a.id);
+  const other = await cash(b.id);
+  await move();
+  const later = await cash(a.id);
+  s.srv.transport.replay = async () => ({ results: [{ opId: first.opId, status: 'ok',
+    ticket: s.srv.tickets.get(a.id)!, dropped: { code: 'TABLE_OCCUPIED', message: 'Hedef dolu' } }] });
+  s.flags.offline = false;
+  await s.engine.drain();
+  expect(s.outbox.byOp(affected.opId)?.moveNotice).toContain('Hedef dolu');
+  expect(s.outbox.byOp(other.opId)?.moveNotice).toBeUndefined();
+  expect(s.outbox.byOp(later.opId)?.moveNotice).toBeUndefined();
+});

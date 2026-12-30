@@ -1,7 +1,11 @@
 import { lockedByOther, type FloorView } from '../../../lib/posFloor';
 import type { TerminalOps } from '../../../lib/posTicketOps';
-import type { TicketCommand } from '../../../lib/pos';
+import type { Ticket, TicketCommand } from '../../../lib/pos';
 import type { HubSnapshot } from './hub/link';
+
+export function moveDropText(ticket: Ticket, reason: string) {
+  return `#${ticket.number} taşınamadı. ${reason} · ${ticket.tableName || (ticket.tableId ? 'Masayı kontrol edin' : 'Masasız satış')}`;
+}
 
 export type MoveRoute = Pick<HubSnapshot, 'role' | 'route' | 'light' | 'shellCode'> & { moveTable?: true };
 type MoveAccess = {
