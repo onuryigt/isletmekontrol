@@ -745,6 +745,7 @@ const sozluk: Record<string, string> = {
   "İndirimdeki şube bu işletmede bulunamadı.": "La sucursal del descuento no se encontró en este negocio.",
   "Wi-Fi listesi siz düzenlerken değişti. Güncel listeyi kontrol edip yeniden deneyin.": "La lista de Wi-Fi cambió mientras la editaba. Revise la lista actual e inténtelo de nuevo.",
   "Bu şubenin Wi-Fi bilgilerini yönetme yetkiniz yok.": "No tiene permiso para gestionar el Wi-Fi de este local.",
+  "Bu adisyonun belgesi aynı vergi numarasıyla ama başka alıcı bilgileriyle düzenlenmiş. Belge listesini yenileyin.": "El documento de esta comanda se emitió con el mismo número fiscal pero con otros datos del comprador. Actualiza la lista de documentos.",
 };
 
 export default sozluk;

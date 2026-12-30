@@ -86,6 +86,19 @@ describe('Satış belgesi · alıcı, aktarım ve hesap sınırı',()=>{
     }
   });
 
+  it('aynı vergi numarasıyla başka adres seçilirse belge o adresle kesilmiş gibi dönmez',async()=>{
+    const paid=await f.sale();
+    await f.pay(paid);
+    const url=root+'document/'+paid.id;
+    const first={...body,city:'Örnek',address:'Merkez sokak 1',phone:'05000000001'};
+    const doc=(await k.M().post(url).send(first).expect(201)).body;
+    const clash=(await k.M().post(url).send({...first,address:'Yazlık sokak 9'}).expect(409)).body;
+    expect(clash).toMatchObject({code:'POS_DOCUMENT_BUYER',message:expect.stringContaining('başka alıcı bilgileriyle')});
+    expect(JSON.stringify(clash)).not.toContain('Merkez');
+    await k.M().post(url).send({...first,address:undefined}).expect(409);
+    expect((await k.M().post(url).send({...first,address:' Merkez sokak 1 '}).expect(201)).body).toMatchObject({id:doc.id,number:doc.number,attempts:1});
+  });
+
   it('e-Arşiv hatası kılavuzla saklanır ve tekrar aynı belge numarasıyla tekilleşir',async()=>{
     const t=await f.sale();await f.pay(t);
     const url=f.url+'/document/'+t.id;
