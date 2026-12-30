@@ -143,9 +143,12 @@ terminali** olarak eşlenir; satış anahtarından ayrı, terminal anahtarıyla 
 - `kopru.zil.yontem`: `sistem` (bilgisayarın bip sesi; zamanlanmış görevde ve ekransız
   çalışmada duyulmayabilir), `yazici` (`zil.yazici` adlı yazıcının zili, ESC B),
   `gunluk` (yalnız günlüğe yazar), `yok` (yetenek bildirilmez).
-- `kopru.tarti` (terazi): Node.js ek paket olmadan seri kapıyı okuyamaz; bu yüzden
-  `sahte` (`agirlikKg`, `kararli`), `dosya` (başka bir programın yazdığı dosyanın son
-  satırı) ve `stdin` (ör. Linux'ta `cat /dev/ttyUSB0 | node bin/kasa-ajani.js --kopru`)
+- Seri (COM, USB) terazi panelden seçilir: Yazıcılar sayfası, "Terazi". Köprü takılı
+  bağlantı noktalarını bildirir, seçim köprüye hemen gider ve oradan denenir. Terazi
+  ağırlığı sürekli göndermelidir; komut bekleyen terazi desteklenmez. Aynı bağlantı
+  noktasını o sırada başka program kullanamaz.
+- `kopru.tarti` (dosyadan terazi, panelde seçim yoksa geçerlidir): `sahte` (`agirlikKg`,
+  `kararli`), `dosya` (başka bir programın yazdığı dosyanın son satırı) ve `stdin`
   okuyucuları var. Satır biçimi esnektir (`ST,GS,+  1.250kg`, `1250 g`); `US` içeren
   satır kararsızdır. `"olayGonder": true` ile kararlı ve değişen okuma panele `SCALE`
   olayı olarak gider.

@@ -1,12 +1,13 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, UploadedFile, UploadedFiles, UseInterceptors } from '@nestjs/common';
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { AiService } from './ai.service';
-import { AskDto, ConnectionCallQueryDto, ConnectionQueryDto, RateMessageDto, RenameConnectionDto, ReportCommentDto, MonthlyAdviceDto, ConversationQueryDto, QuoteFileDto, RetryFileRunDto, RetryRunDto, StartFileRunDto, StartRunDto, CreateConnectionDto, InvoiceDraftQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
+import { AskDto, ConnectionCallQueryDto, ConnectionQueryDto, RateMessageDto, RenameConnectionDto, ReportCommentDto, MonthlyAdviceDto, ConversationQueryDto, ConversationWindowDto, QuoteFileDto, RetryFileRunDto, RetryRunDto, StartFileRunDto, StartRunDto, CreateConnectionDto, InvoiceDraftQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
 import type { UploadedXml } from '../finance/e-belge/einvoice.service';
+import { QuestionFilesInterceptor } from './question-files.interceptor';
 import { FinanceDocumentUploadInterceptor } from '../finance/finance-document-upload.interceptor';
 import { AiInvoiceDraftService } from './invoice-draft.service';
 import { MonthlyAdviceService } from './monthly-advice.service';
@@ -87,23 +88,23 @@ export class AiController {
     return this.files.quote(access, dto);
   }
 
-  /** Fotoğraf ya da PDF ile soru (multipart, dosya alanı `file`). */
+  /** Fotoğraf ya da PDF ile soru (multipart, dosya alanı `file`; en çok üç kez). */
   @Post('runs/file')
   @HttpCode(202)
   @RequirePermission('AI_USE')
   @RateLimit(FILE_RUNS)
-  @UseInterceptors(FinanceDocumentUploadInterceptor)
-  startFileRun(@CurrentAccess() access: Access, @Body() dto: StartFileRunDto, @UploadedFile() file: UploadedXml | undefined) {
-    return this.runs.startFile(access, dto, file?.buffer);
+  @UseInterceptors(QuestionFilesInterceptor)
+  startFileRun(@CurrentAccess() access: Access, @Body() dto: StartFileRunDto, @UploadedFiles() files: UploadedXml[] | undefined) {
+    return this.runs.startFile(access, dto, (files ?? []).map((f) => f.buffer));
   }
 
   @Post('runs/:id/retry-file')
   @HttpCode(202)
   @RequirePermission('AI_USE')
   @RateLimit(FILE_RUNS)
-  @UseInterceptors(FinanceDocumentUploadInterceptor)
-  retryFileRun(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: RetryFileRunDto, @UploadedFile() file: UploadedXml | undefined) {
-    return this.runs.retryFile(access, id, dto, file?.buffer);
+  @UseInterceptors(QuestionFilesInterceptor)
+  retryFileRun(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: RetryFileRunDto, @UploadedFiles() files: UploadedXml[] | undefined) {
+    return this.runs.retryFile(access, id, dto, (files ?? []).map((f) => f.buffer));
   }
 
   @Get('conversations')
@@ -136,8 +137,8 @@ export class AiController {
 
   @Get('conversations/:id')
   @RequirePermission('AI_USE')
-  conversation(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.ai.conversation(access, id);
+  conversation(@CurrentAccess() access: Access, @Id() id: string, @Query() q: ConversationWindowDto) {
+    return this.ai.conversation(access, id, q.last);
   }
 
   @Patch('conversations/:id')

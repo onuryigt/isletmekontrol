@@ -66,6 +66,25 @@ describe('asistan yanıtının ayrıntısı', () => {
     await app?.close();
   });
 
+  it('uzun sohbet son iletileriyle açılır: pencere soruyla başlar, kalan sayı ve birim bildirilir', async () => {
+    const first = await ask({ text: 'Birinci soru?' });
+    const id = first.conversation.id;
+    for (const text of ['İkinci soru?', 'Üçüncü soru?']) await ask({ text, conversationId: id });
+    const read = async (query = '') => (await api().get(`/ai/conversations/${id}${query}`).expect(200)).body;
+    const all = await read();
+    expect(all.messages).toHaveLength(6);
+    expect(all).not.toHaveProperty('older');
+    const two = await read('?last=2');
+    expect(two.messages).toEqual(all.messages.slice(4));
+    expect(two.older).toEqual({ count: 4, inputTokens: 80, outputTokens: 20 });
+    // Üçüncü ileti sorusuz bir yanıt olurdu; önceki parçaya bırakılır.
+    expect((await read('?last=3')).messages).toEqual(two.messages);
+    expect(await read('?last=6')).toMatchObject({ messages: all.messages, older: { count: 0, inputTokens: 0, outputTokens: 0 } });
+    expect((await read('?last=40')).older.count).toBe(0);
+    await api().get(`/ai/conversations/${id}?last=0`).expect(400);
+    await api(mgr).get(`/ai/conversations/${id}?last=2`).expect(404);
+  });
+
   it('bağlam sınırı kendi koduyla döner, kredi düşmez', async () => {
     const before = (await api().get('/ai').expect(200)).body.balance.balance;
     answer = () => ({ status: 400, json: null, contextLimit: true });
@@ -77,7 +96,7 @@ describe('asistan yanıtının ayrıntısı', () => {
   it('model listesi desteklenen derinlikleri verir; seçilen derinlik sohbette saklanır', async () => {
     const models = (await api().get('/ai').expect(200)).body.models;
     expect(models.map((m: any) => [m.key, m.thinkingLevels])).toEqual([
-      ['claude-opus-5-5', ['low', 'medium', 'high']],
+      ['claude-opus-5-5', ['low', 'medium', 'high', 'xhigh', 'max']],
       ['claude-3-5-haiku-latest', []],
     ]);
     const { conversation } = await ask({ text: 'Derin düşün', effort: 'high' });

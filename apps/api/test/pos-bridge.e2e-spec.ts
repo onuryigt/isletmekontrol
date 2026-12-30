@@ -9,6 +9,8 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import { as, signup } from './helpers';
+
 import { setBellPressHandler } from '../src/pos/printing/bridge.service';
 import { BridgeStream, createPrinter, openBridgeStream, printApp, printSetup, sleep, until } from './pos6-print-kit';
 
@@ -399,6 +401,50 @@ describe('POS-6 cihaz köprüsü', () => {
       canAdd: true,
       warning: null,
     });
+  });
+
+  it('terazi panelden kurulur: bağlı köprüye hemen gider, okunur; kapalı köprü bağlanınca alır', async () => {
+    const id = S.bridgeT.id;
+    const setup = { port: 'COM3', baud: 4800, dataBits: 7, parity: 'EVEN', stopBits: 1 };
+    const hello = async (extra: Record<string, unknown>) =>
+      (await S.B().post('/pos/bridge/hello').send({ capabilities: caps(extra) }).expect(200)).body;
+    const view = async () => (await S.admin().get('/pos/bridges?branchId=' + S.A.branchId).expect(200)).body.find((b: any) => b.terminalId === id);
+
+    // Eski köprü: seçim kabul edilmez.
+    expect((await hello({ scale: true })).scale).toBeNull();
+    expect((await S.admin().put(`/pos/bridges/${id}/scale`).send(setup).expect(400)).body.message).toMatch(/desteklemiyor/);
+
+    await hello({ scaleSetup: true, scalePorts: ['COM3', 'gizli', 7], device: { system: 'win32 10', processor: 'N100', memoryMb: 8192, seri: 'x' } });
+    expect((await view()).capabilities).toMatchObject({ scaleSetup: true, scalePorts: ['COM3'], device: { system: 'win32 10', processor: 'N100', memoryMb: 8192 } });
+    expect((await view()).capabilities.device.seri).toBeUndefined();
+    await S.admin().put(`/pos/bridges/${id}/scale`).send({ port: '/etc/../passwd' }).expect(400);
+    expect((await S.admin().put(`/pos/bridges/${id}/scale`).send({ port: 'COM9' }).expect(400)).body.message).toMatch(/bulunamadı/);
+
+    // Köprü çevrimdışı: saklanır, uygulanmadığı söylenir; bağlanınca hello ile gelir.
+    expect((await S.admin().put(`/pos/bridges/${id}/scale`).send(setup).expect(200)).body).toEqual({ scale: setup, applied: false, errorCode: 'NO_BRIDGE' });
+    expect((await hello({ scaleSetup: true, scalePorts: ['COM3'], scale: true })).scale).toEqual(setup);
+    expect((await view()).scale).toEqual(setup);
+
+    const s = await open();
+    const answer = async (type: string, body: Record<string, unknown>) => {
+      const ev = await s.waitFor((x) => x.event === 'command' && x.data.type === type && !x.data.answered);
+      ev.data.answered = true;
+      await S.B().post(`/pos/bridge/commands/${ev.data.id}/result`).send(body).expect(200);
+      return ev.data.payload;
+    };
+    const [read] = await Promise.all([S.admin().post(`/pos/bridges/${id}/scale/read`).expect(200), answer('SCALE_READ', { ok: true, data: { weightKg: 0.35056, stable: true } })]);
+    expect(read.body).toEqual({ ok: true, weightKg: 0.351, stable: true, errorCode: null });
+    const [silent] = await Promise.all([S.admin().post(`/pos/bridges/${id}/scale/read`).expect(200), answer('SCALE_READ', { ok: false, errorCode: 'TIMEOUT', error: 'veri yok' })]);
+    expect(silent.body).toEqual({ ok: false, weightKg: null, stable: false, errorCode: 'TIMEOUT' });
+    const [scan] = await Promise.all([S.admin().post(`/pos/bridges/${id}/scale/scan`).expect(200), answer('SCALE_PORTS', { ok: true })]);
+    expect(scan.body.ok).toBe(true);
+    const [off, payload] = await Promise.all([S.admin().put(`/pos/bridges/${id}/scale`).send({ port: null }).expect(200), answer('SCALE_SETUP', { ok: true })]);
+    expect(off.body).toEqual({ scale: null, applied: true, errorCode: null });
+    expect(payload).toEqual({ scale: null });
+
+    // Başka hesabın yöneticisi köprüyü bulamaz.
+    const other = await signup(env.app, 'Başka kafe');
+    await as(env.app, other.token, other.accountId).post(`/pos/bridges/${id}/scale/read`).expect(404);
   });
 
   it('köprü olayları: masa zili kayıtlı dinleyiciye gider; tartı okuması saklanır; bilinmeyen olay UNSUPPORTED', async () => {

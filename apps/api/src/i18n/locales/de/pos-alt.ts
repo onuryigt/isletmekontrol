@@ -868,6 +868,9 @@ const sozluk: Record<string, string> = {
   "Yoğun durumunu yalnız yönetici değiştirebilir.": "Nur eine Führungskraft kann den Status „Ausgelastet“ ändern.",
   "Eklenecek süreyi seçin ya da müşteri siparişini durdurun.": "Wählen Sie die Zusatzzeit oder pausieren Sie Kundenbestellungen.",
   "Yoğun durumu değişti": "Status „Ausgelastet“ geändert",
+  "Köprü bulunamadı.": "Druckbrücke nicht gefunden.",
+  "Bu köprünün sürümü tartı seçimini desteklemiyor. Kasa ajanını güncelleyin.": "Diese Version der Druckbrücke unterstützt die Waagenauswahl nicht. Aktualisieren Sie den Kassenagenten.",
+  "Seçilen bağlantı noktası köprü bilgisayarında bulunamadı. Listeyi yenileyin.": "Der gewählte Anschluss wurde auf dem Brückencomputer nicht gefunden. Aktualisieren Sie die Liste.",
 };
 
 export default sozluk;

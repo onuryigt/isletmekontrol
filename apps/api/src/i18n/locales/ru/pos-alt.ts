@@ -868,6 +868,9 @@ const sozluk: Record<string, string> = {
   "Yoğun durumunu yalnız yönetici değiştirebilir.": "Изменить статус загруженности может только менеджер.",
   "Eklenecek süreyi seçin ya da müşteri siparişini durdurun.": "Выберите дополнительное время или приостановите заказы гостей.",
   "Yoğun durumu değişti": "Статус загруженности изменён",
+  "Köprü bulunamadı.": "Мост не найден.",
+  "Bu köprünün sürümü tartı seçimini desteklemiyor. Kasa ajanını güncelleyin.": "Эта версия моста не поддерживает выбор весов. Обновите агент кассы.",
+  "Seçilen bağlantı noktası köprü bilgisayarında bulunamadı. Listeyi yenileyin.": "Выбранный порт не найден на компьютере моста. Обновите список.",
 };
 
 export default sozluk;

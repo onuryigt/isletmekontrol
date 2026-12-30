@@ -427,7 +427,7 @@ function NotificationRow({
         )}
       </Stack>
       {n.body && (
-        <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+        <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-line' }}>
           {n.body}
         </Typography>
       )}

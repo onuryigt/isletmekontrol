@@ -54,7 +54,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { type ChangeEvent, type FormEvent, Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { type ChangeEvent, type FormEvent, Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ApiError } from '../../api/client';
@@ -73,6 +73,8 @@ import {
   type ChartData,
   type ConversationTopic,
   EFFORT_LABEL,
+  effortsOf,
+  nearestEffort,
   fmtCredits,
   INVOICE_FILE_ACCEPT,
   type InvoiceDraftResponse,
@@ -93,6 +95,7 @@ import {
   TOPIC_KEYS,
   TOPIC_LABEL,
   useAiOverview,
+  CHAT_WINDOW,
   useConversation,
   useConversations,
   useRun,
@@ -108,10 +111,11 @@ import { ConfirmDialog, ErrorAlert, Loading } from '../common';
 import { estimateConversations } from '../shell/ConversationEstimate';
 import { StatusBadge } from '../ui';
 import { ASSISTANT_CHART_COLORS } from '../../design/tokens';
-import { currentLocale, t as translate } from '../../i18n';
+import { currentLocale, numberFormat, t as translate } from '../../i18n';
 import { AnswerCopy } from './AnswerCopy';
 import { AnswerDownload } from './AnswerDownload';
 import { MicCheck } from './MicCheck';
+import { SpeechLanguageButton } from './SpeechLanguageButton';
 import { useDictation } from './useDictation';
 import { InvoiceReadingCard } from './InvoiceReadingCard';
 import { FileQuestionCard, questionFileType, useFileQuestion } from './AssistantFile';
@@ -346,6 +350,14 @@ const findModels = (options: ModelChoice[], { inputValue }: { inputValue: string
 
 type AskBody = { text: string; /** Düzenlenen sorunun kimliği. */ editedFrom?: string; tool?: string; conversationId?: string; model?: string; effort?: AiEffort; attachment?: { name: string; text: string } };
 type TopicTab = ConversationTopic | 'ALL' | 'ARCHIVE';
+
+/** Öğeyi kaydıran kutu: yan panelde sohbetin kendisi, yapay zekâ sayfasında sayfanın tamamı. */
+function scrollParent(el: Element): Element {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    if (p.scrollHeight > p.clientHeight && /auto|scroll/.test(getComputedStyle(p).overflowY)) return p;
+  }
+  return document.scrollingElement ?? document.documentElement;
+}
 
 /** Bu konuşmanın son tamamlanmış metin çifti; `back` 1 ise bir önceki.
  * Belge, fatura ve eksik yanıtlar yeniden gönderilemez. */
@@ -614,7 +626,9 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
   // Kalan kredinin kaç konuşmaya yeteceği kişinin kendi konuşmalarından hesaplanır.
   // Boş sohbette son konuşmalar da aynı listeden gösterilir.
   const recent = useConversations({}, !!overview.data && !supportView && (!conversationId || (!!overview.data.features?.freeText && !overview.data.ownKey)));
-  const conversation = useConversation(conversationId);
+  const [chatWindow, setChatWindow] = useState<{ id: string; last: number } | null>(null);
+  const windowSize = chatWindow && chatWindow.id === conversationId ? chatWindow.last : CHAT_WINDOW;
+  const conversation = useConversation(conversationId, windowSize);
   // Bu ekranda başlatılan iş; sohbet yeniden açıldıysa sunucunun bildirdiği iş.
   const [startedRun, setStartedRun] = useState<string | null>(null);
   const savedRun = conversation.data?.run ?? null;
@@ -630,7 +644,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [model, setModel] = useState('auto');
-  const [effort, setEffort] = useState<AiEffort>('medium');
+  const [chosenEffort, setEffort] = useState<AiEffort | null>(null);
   const [rated, setRated] = useState<Record<string, 1 | -1 | null>>({});
   const dictation = useDictation((said) => said && setText((v) => `${v ? `${v} ` : ''}${said}`.slice(0, MAX_QUESTION)));
   const listening = dictation.listening;
@@ -749,6 +763,10 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     onError: refused,
   });
 
+  const activeModel = overview.data?.models.find((m) => m.key === (model === 'auto' ? overview.data?.autoModel : model)) ?? overview.data?.models[0];
+  const efforts = effortsOf(activeModel);
+  // Seçilmediyse yöneticinin asistan için belirlediği derinlik; modelde yoksa en yakını gider.
+  const effort = nearestEffort(efforts, chosenEffort ?? activeModel?.defaultEffort ?? 'medium');
   const limits = background && overview.data?.fileQuestions?.types.length ? overview.data.fileQuestions : null;
   const fileQuestion = useFileQuestion({
     limits,
@@ -788,7 +806,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
 
   // Sohbeti açmak yanıtını okundu sayar: düğmedeki nokta ve zil tazelenir.
   // Açıkken gelen yanıt da sohbet yeniden okununca okunmuş olur.
-  const opened = conversation.data && `${conversation.data.id}:${conversation.data.messages.length}`;
+  const opened = conversation.data && `${conversation.data.id}:${conversation.data.messages.at(-1)?.id}`;
   useEffect(() => {
     if (opened) void Promise.all(READ_INVALIDATE.map((k) => qc.invalidateQueries({ queryKey: [k] })));
   }, [opened, qc]);
@@ -809,9 +827,39 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     if (saved) setPending((items) => items.length && items.every((m) => saved.some((s) => s.id === m.id)) ? [] : items);
   }, [conversation.data]);
 
+  // Eski iletiler üste eklenince okunan yer kaymaz: ilk görünen ileti ekranda aynı yerde kalır.
+  const chatRef = useRef<HTMLDivElement>(null);
+  const keepPlace = useRef<{ row: Element; top: number } | null>(null);
+  const [olderError, setOlderError] = useState<{ id: string; error: Error } | null>(null);
+  const loadOlder = () => {
+    if (!conversationId) return;
+    const row = chatRef.current?.firstElementChild;
+    keepPlace.current = row ? { row, top: row.getBoundingClientRect().top } : null;
+    setOlderError(null);
+    setChatWindow({ id: conversationId, last: windowSize + CHAT_WINDOW });
+  };
+  // Eskiler gelmezse okunan pencereye dönülür; sohbet boşalmaz, düğme yeniden denenir.
+  const windowError = conversationId && windowSize > CHAT_WINDOW && !conversation.data ? conversation.error : null;
+  useLayoutEffect(() => {
+    if (!windowError || !conversationId) return;
+    keepPlace.current = null;
+    setOlderError({ id: conversationId, error: windowError });
+    setChatWindow({ id: conversationId, last: windowSize - CHAT_WINDOW });
+  }, [windowError, conversationId, windowSize]);
+  const older = conversation.data?.older;
+  const olderCount = older?.count ?? 0;
+  useLayoutEffect(() => {
+    const place = keepPlace.current;
+    if (place && !conversation.isPlaceholderData) scrollParent(place.row).scrollTop += place.row.getBoundingClientRect().top - place.top;
+  }, [conversation.data, conversation.isPlaceholderData]);
+
   useEffect(() => {
+    if (keepPlace.current !== null) {
+      if (!conversation.isPlaceholderData) keepPlace.current = null;
+      return;
+    }
     if (conversationId || invoiceFile || ask.error || askRun.error || attachError) endRef.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [conversationId, conversation.data, pending, invoiceFile, ask.error, askRun.error, run?.status, invoiceDraft.error, attachError]);
+  }, [conversationId, conversation.data, conversation.isPlaceholderData, pending, invoiceFile, ask.error, askRun.error, run?.status, invoiceDraft.error, attachError]);
 
   const messages = useMemo(() => {
     const saved = conversation.data?.messages ?? [];
@@ -868,8 +916,8 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     setEditingId(asked.id);
     setAttachError(null);
     // Belge sunucuda saklanmaz; bu ekranda duruyorsa soruyla birlikte geri gelir.
-    const file = asked.fileType && limits ? fileQuestion.kept(asked.id) : null;
-    if (file) setAttachError(fileQuestion.pick(file));
+    const files = asked.fileType && limits ? fileQuestion.kept(asked.id) : null;
+    if (files) setAttachError(fileQuestion.pick(files));
     else if (canDoc && sentAttachment.current?.questionId === asked.id) setDocs(sentAttachment.current.docs);
     inputRef.current?.focus();
   };
@@ -919,9 +967,9 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     }
   };
   const onRetryFile = (e: ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
+    const files = [...(e.target.files ?? [])];
     e.target.value = '';
-    if (f && retryFileOf.current && !disabled) setAttachError(fileQuestion.pick(f, retryFileOf.current));
+    if (files.length && retryFileOf.current && !disabled) setAttachError(fileQuestion.pick(files, retryFileOf.current));
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -950,14 +998,19 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
     e.target.value = '';
     const f = files[0];
     if (!f || disabled) return;
-    const single = files.find((x) => questionFileType(x, limits) || (canInvoice && isInvoiceFile(x)));
+    const asking = files.filter((x) => questionFileType(x, limits)).length;
+    if (asking < files.length ? asking || fileQuestion.picked : docs.length) {
+      setAttachError(translate('Fotoğraf ve PDF, başka tür belgeyle aynı soruya eklenmez. Önce öteki belgeleri kaldırın.'));
+      return;
+    }
+    const single = asking ? undefined : files.find((x) => canInvoice && isInvoiceFile(x));
     if (single && (files.length > 1 || docs.length)) {
       setAttachError(translate('{ad} tek başına eklenir. Önce öteki belgeleri kaldırın.', { ad: single.name }));
       return;
     }
     // Sağlayıcı okuyabiliyorsa dosyayla soru sorulur; fatura taslağı karttaki düğmededir.
-    if (questionFileType(f, limits)) {
-      setAttachError(fileQuestion.pick(f));
+    if (asking) {
+      setAttachError(fileQuestion.add(files));
       return;
     }
     // Fotoğraf ve PDF metin olarak okunmaz: fatura taslağı yoluna gider.
@@ -1100,7 +1153,15 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                 )}
               </>
             ) : (
-              <Stack spacing={1.5} aria-live="polite">
+              <>
+              {olderCount > 0 && (
+                <Box sx={{ textAlign: 'center' }}>
+                  <Button color="inherit" sx={{ minHeight: 44 }} disabled={conversation.isPlaceholderData} onClick={loadOlder}>
+                    {conversation.isPlaceholderData ? translate('Yükleniyor…') : translate('Eski mesajları göster ({n})', { n: numberFormat().format(olderCount) })}
+                  </Button>
+                </Box>
+              )}
+              <Stack ref={chatRef} spacing={1.5} aria-live="polite">
                 {messages.map((m) => (
                   <Fragment key={m.id}>
                   <MessageBubble
@@ -1120,6 +1181,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                   </Fragment>
                 ))}
               </Stack>
+              </>
             )}
             {editable && !supportView && !conversation.error && !preparing && !failed && (
               <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
@@ -1132,13 +1194,13 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
             )}
             {preparing ? <RunProgress run={run!} /> : sending && <Typography variant="body2" role="status">{translate('Hazırlanıyor…')}</Typography>}
             {failed && !sending && (
-              <RunFailed run={failed} disabled={disabled || !!fileQuestion.picked} file={failedFile} onFresh={() => selectConversation(null)}
+              <RunFailed run={failed} disabled={disabled || !!fileQuestion.picked} file={failedFile} fileCount={failedQuestion?.fileCount} onFresh={() => selectConversation(null)}
                 onRetry={supportView ? undefined : failedFile ? () => retryFile(failed, failedQuestion!) : retryOf(failed.id, failedQuestion)} />
             )}
-            {!preparing && <ChatUsage messages={messages} disabled={busy} onFresh={() => selectConversation(null)} />}
+            {!preparing && <ChatUsage messages={messages} older={older} disabled={busy} onFresh={() => selectConversation(null)} />}
             {!!messages.length && <AssistantActions compact={compact} enabled={o.features.assistant} />}
 
-            <ErrorAlert error={ask.error ?? askRun.error ?? retryRun.error ?? (startedRun && !runQuery.data ? runQuery.error : null) ?? conversation.error ?? rate.error} />
+            <ErrorAlert error={ask.error ?? askRun.error ?? retryRun.error ?? (startedRun && !runQuery.data ? runQuery.error : null) ?? conversation.error ?? (olderError?.id === conversationId ? olderError?.error : null) ?? rate.error} />
             {attachError && <Alert severity="warning">{attachError}</Alert>}
             {!canFree && o.features.assistant && (
               <Box>
@@ -1229,12 +1291,17 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                   {translate('Yanıt')}
                 </Typography>
                 <ToggleButtonGroup size="small" exclusive value={effort} onChange={(_e, v: AiEffort | null) => v && setEffort(v)} aria-label={translate('Yanıt ayrıntısı')} sx={{ flexWrap: 'wrap' }}>
-                  {(Object.keys(EFFORT_LABEL) as AiEffort[]).map((k) => (
+                  {efforts.map((k) => (
                     <ToggleButton key={k} value={k}>
                       {translate(EFFORT_LABEL[k])}
                     </ToggleButton>
                   ))}
                 </ToggleButtonGroup>
+                {(effort === 'xhigh' || effort === 'max') && (
+                  <Typography variant="caption" color="text.secondary" sx={{ flexBasis: '100%' }}>
+                    {translate('Yanıt birkaç dakika sürebilir. Ücreti sağlayıcınız alır.')}
+                  </Typography>
+                )}
               </Stack>
             )}
             {o.models.length > 0 && !composingInvoice && (
@@ -1253,7 +1320,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                   noOptionsText={translate('Model bulunamadı')}
                   renderOption={({ key: _key, ...props }, m) => (
                     <li key={m.key} {...props}>
-                      {'provider' in m ? `${m.label} · ${multiplierLabel(m.creditMultiplier)}${m.recommended ? translate(' · Önerilen') : ''}` : translate('Otomatik')}
+                      {'provider' in m ? `${m.label}${o.ownKey ? '' : ` · ${multiplierLabel(m.creditMultiplier)}`}${m.recommended ? translate(' · Önerilen') : ''}` : translate('Otomatik')}
                     </li>
                   )}
                   renderInput={(params) => <TextField {...params} inputProps={{ ...params.inputProps, 'aria-label': translate('Model') }} />}
@@ -1273,7 +1340,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                 </Button>
               </Stack>
             )}
-            <FileQuestionCard q={fileQuestion} disabled={disabled}
+            <FileQuestionCard q={fileQuestion} disabled={disabled} onAdd={() => fileRef.current?.click()}
               onInvoice={canInvoice ? (f) => { if (editing) stopEditing(); fileQuestion.clear(); invoiceDraft.reset(); setInvoiceFile(f); } : undefined} />
             {docs.length > 0 && (
               <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" sx={{ mb: 1 }}>
@@ -1324,7 +1391,7 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                     <InputAdornment position="end">
                       <Tooltip title={canDoc ? (canInvoice ? translate('Belge ekle (Excel, metin, CSV; fatura fotoğrafı ya da PDF)') : limits ? translate('Belge, fotoğraf ya da PDF ekle') : translate('Belge ekle (Excel, metin, CSV, HTML)')) : canInvoice ? translate('Fatura fotoğrafı ya da PDF\'inden taslak') : translate('Belge okuma için sağlayıcı gerekir')}>
                         <span>
-                          <IconButton aria-label={translate('Belge ekle')} onClick={() => fileRef.current?.click()} disabled={disabled || composingInvoice || (!!editing && !canDoc) || (!canDoc && !canInvoice) || docs.length >= ATTACHMENT_MAX_FILES || !!fileQuestion.picked}>
+                          <IconButton aria-label={translate('Belge ekle')} onClick={() => fileRef.current?.click()} disabled={disabled || composingInvoice || (!!editing && !canDoc) || (!canDoc && !canInvoice) || docs.length >= ATTACHMENT_MAX_FILES || (!!fileQuestion.picked && !fileQuestion.canAdd)}>
                             <AttachFileIcon fontSize="small" />
                           </IconButton>
                         </span>
@@ -1346,22 +1413,25 @@ function PanelSession({ onClose, compact = false, start = null, ask: askKey = nu
                 },
               }}
             />
-            {!!navigator.mediaDevices?.getUserMedia && (
-              <Button type="button" size="small" color="inherit" startIcon={<GraphicEqIcon />}
-                sx={{ minHeight: 44 }} disabled={listening || micCheck} onClick={() => setMicCheck(true)}>
-                {translate('Mikrofonu dene')}
-              </Button>
-            )}
+            <Stack direction="row" useFlexGap flexWrap="wrap">
+              {!!navigator.mediaDevices?.getUserMedia && (
+                <Button type="button" size="small" color="inherit" startIcon={<GraphicEqIcon />}
+                  sx={{ minHeight: 44 }} disabled={listening || micCheck} onClick={() => setMicCheck(true)}>
+                  {translate('Mikrofonu dene')}
+                </Button>
+              )}
+              {dictation.supported && <SpeechLanguageButton disabled={listening} onChange={dictation.clearError} />}
+            </Stack>
             <input
               ref={fileRef}
               type="file"
-              multiple={canDoc}
+              multiple={canDoc || fileQuestion.maxFiles > 1}
               hidden
               accept={[canDoc && ATTACHMENT_ACCEPT, limits?.types.join(','), canInvoice && INVOICE_FILE_ACCEPT, canInvoice && !canDoc && INVOICE_TEXT_ACCEPT].filter(Boolean).join(',')}
               onChange={onFile}
               data-testid="ai-file"
             />
-            {limits && <input ref={retryFileRef} type="file" hidden accept={limits.types.join(',')} onChange={onRetryFile} data-testid="ai-retry-file" />}
+            {limits && <input ref={retryFileRef} type="file" hidden multiple={(failedQuestion?.fileCount ?? 1) > 1} accept={limits.types.join(',')} onChange={onRetryFile} data-testid="ai-retry-file" />}
             <input ref={invoiceRef} type="file" hidden accept={`${INVOICE_FILE_ACCEPT},${INVOICE_TEXT_ACCEPT}`} onChange={onInvoiceFile} data-testid="ai-invoice-file" />
           </Box>
         </>

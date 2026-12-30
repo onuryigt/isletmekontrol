@@ -5,7 +5,7 @@
  */
 import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put } from '@nestjs/common';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsInt, IsNumber, IsObject, IsOptional, IsString, Length, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsNumber, IsObject, IsOptional, IsString, Length, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 
 import { Access } from '../../access/access';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
@@ -21,6 +21,8 @@ export class SaveOwnKeyDto {
   @IsOptional() @IsBoolean() activate?: boolean;
   /** Görev başına model: { ASSISTANT?, INVOICE_READ?, SHIFT_EXPLAIN? }; boş değer ana modeli kullanır. Değerler serviste denetlenir. */
   @IsOptional() @IsObject() taskModels?: Record<string, string | null>;
+  /** Görev başına düşünme derinliği; boş değer varsayılanı kullanır. */
+  @IsOptional() @IsObject() taskEfforts?: Record<string, string | null>;
 }
 
 /** u-ai: aylık harcama tavanı; `monthlyCapUsd: null` tavanı kaldırır. */
@@ -29,6 +31,11 @@ export class OwnKeyCapDto {
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000) inputPricePerMillionUsd?: number | null;
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000) outputPricePerMillionUsd?: number | null;
   @IsOptional() @IsInt() @Min(1) @Max(99) warnPercent?: number;
+}
+
+export class ChatModelsDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(128, { each: true }) add?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(128, { each: true }) remove?: string[];
 }
 
 @Controller('ai/own-keys')
@@ -40,6 +47,14 @@ export class OwnKeysController {
   @Header('Cache-Control', 'no-store')
   list(@CurrentAccess() access: Access) {
     return this.keys.list(access);
+  }
+
+  /** Modellerin bu işletmede ölçülen süresi ve sağlayıcının liste fiyatı. */
+  @Get('comparison')
+  @RequirePermission('AI_MANAGE')
+  @Header('Cache-Control', 'no-store')
+  comparison(@CurrentAccess() access: Access) {
+    return this.keys.comparison(access);
   }
 
   @Put(':provider')
@@ -55,6 +70,15 @@ export class OwnKeysController {
   @Header('Cache-Control', 'no-store')
   setCap(@CurrentAccess() access: Access, @Param('provider') provider: string, @Body() dto: OwnKeyCapDto) {
     return this.keys.setCap(access, provider, dto);
+  }
+
+  /** Sohbette seçilebilen modeller; listeye yeni giren model kaydedilmeden sınanır. */
+  @Put(':provider/chat-models')
+  @RequirePermission('AI_MANAGE')
+  @Header('Cache-Control', 'no-store')
+  @RateLimit({ name: 'ai-own-key-chat-models', by: ['user'], limit: 20, windowSec: 60 })
+  setChatModels(@CurrentAccess() access: Access, @Param('provider') provider: string, @Body() dto: ChatModelsDto) {
+    return this.keys.setChatModels(access, provider, dto);
   }
 
   @Post(':provider/test')

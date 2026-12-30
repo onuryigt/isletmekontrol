@@ -1,6 +1,7 @@
 /** POS-6 yazıcı yönetimi istek gövdeleri (`/panel/satis-ekrani/yazicilar`). */
 import { Transform } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { SERIAL_PORT } from './bridge-registry';
 import { PRINT_ERROR_CODES, type PrintErrorCode } from './print-types';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -88,6 +89,15 @@ export class PrintJobQueryDto {
 
 export class BridgeQueryDto {
   @IsUUID() branchId!: string;
+}
+
+export class BridgeScaleDto {
+  /** Boş: panelde terazi seçimi yok. */
+  @ValidateIf((o: BridgeScaleDto) => o.port !== null) @Matches(SERIAL_PORT) port!: string | null;
+  @IsOptional() @IsIn([1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200]) baud?: number;
+  @IsOptional() @IsIn([7, 8]) dataBits?: number;
+  @IsOptional() @IsIn(['NONE', 'EVEN', 'ODD']) parity?: string;
+  @IsOptional() @IsIn([1, 2]) stopBits?: number;
 }
 
 export class PrintReviewDto {

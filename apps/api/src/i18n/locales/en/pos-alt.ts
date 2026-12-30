@@ -868,6 +868,9 @@ const sozluk: Record<string, string> = {
   "Yoğun durumunu yalnız yönetici değiştirebilir.": "Only a manager can change the busy status.",
   "Eklenecek süreyi seçin ya da müşteri siparişini durdurun.": "Choose the extra time or pause customer orders.",
   "Yoğun durumu değişti": "Busy status changed",
+  "Köprü bulunamadı.": "Bridge not found.",
+  "Bu köprünün sürümü tartı seçimini desteklemiyor. Kasa ajanını güncelleyin.": "This bridge version does not support choosing a scale. Update the till agent.",
+  "Seçilen bağlantı noktası köprü bilgisayarında bulunamadı. Listeyi yenileyin.": "The selected port was not found on the bridge computer. Refresh the list.",
 };
 
 export default sozluk;

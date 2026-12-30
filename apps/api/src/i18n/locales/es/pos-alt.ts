@@ -868,6 +868,9 @@ const sozluk: Record<string, string> = {
   "Yoğun durumunu yalnız yönetici değiştirebilir.": "Solo un encargado puede cambiar el estado de mucha demanda.",
   "Eklenecek süreyi seçin ya da müşteri siparişini durdurun.": "Elija el tiempo adicional o pause los pedidos de los clientes.",
   "Yoğun durumu değişti": "Estado de mucha demanda modificado",
+  "Köprü bulunamadı.": "No se encontró el puente.",
+  "Bu köprünün sürümü tartı seçimini desteklemiyor. Kasa ajanını güncelleyin.": "Esta versión del puente no permite elegir la báscula. Actualice el agente de caja.",
+  "Seçilen bağlantı noktası köprü bilgisayarında bulunamadı. Listeyi yenileyin.": "No se encontró el puerto elegido en el equipo del puente. Actualice la lista.",
 };
 
 export default sozluk;

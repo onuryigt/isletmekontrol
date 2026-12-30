@@ -868,6 +868,9 @@ const sozluk: Record<string, string> = {
   "Yoğun durumunu yalnız yönetici değiştirebilir.": "يمكن للمدير فقط تغيير حالة الازدحام.",
   "Eklenecek süreyi seçin ya da müşteri siparişini durdurun.": "اختر الوقت الإضافي أو أوقف طلبات العملاء مؤقتًا.",
   "Yoğun durumu değişti": "تغيّرت حالة الازدحام",
+  "Köprü bulunamadı.": "لم يُعثر على الجسر.",
+  "Bu köprünün sürümü tartı seçimini desteklemiyor. Kasa ajanını güncelleyin.": "إصدار هذا الجسر لا يدعم اختيار الميزان. حدّث وكيل الصندوق.",
+  "Seçilen bağlantı noktası köprü bilgisayarında bulunamadı. Listeyi yenileyin.": "لم يُعثر على المنفذ المحدد في حاسوب الجسر. حدّث القائمة.",
 };
 
 export default sozluk;

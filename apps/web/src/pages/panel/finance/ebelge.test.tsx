@@ -412,6 +412,42 @@ describe('tam sayfa alış faturası', () => {
         expect(api.find('POST', BATCH)).toHaveLength(1);
       });
 
+      it('okuma sürerken yazılan kalem sorulmadan silinmez; vazgeçilirse belge listede bekler', async () => {
+        const user = userEvent.setup();
+        let state = 'READING';
+        const row = { id: 'r-1', fileName: 'fatura.jpg', status: 'READ', createdAt: '2027-01-02T10:00:00Z' };
+        renderApp(NEW, { ...signedIn, routes: bg({
+          [`GET ${BATCH}/items/r-1/form`]: () => item(state === 'READ' ? {} : { status: 'READING', result: null }),
+          [`GET ${BATCH}/form-items`]: () => ({ items: state === 'READ' ? [row] : [] }),
+        }) });
+        await screen.findByLabelText(/^Belge no/);
+        await pick();
+        await user.click(await screen.findByRole('button', { name: 'Belgeyi oku' }));
+        await screen.findByText(/Bu sayfadan çıkabilirsiniz/);
+        await user.type(screen.getByLabelText(/^Belge no/), 'ELLE-2');
+        state = 'READ';
+        const ask = await screen.findByRole('dialog', { name: 'Okunan belge forma alınsın mı?' }, { timeout: 4000 });
+        await user.click(within(ask).getByRole('button', { name: 'Vazgeç' }));
+        expect(screen.getByDisplayValue('ELLE-2')).toBeVisible();
+        expect(await screen.findByRole('button', { name: 'Forma al: fatura.jpg' })).toBeVisible();
+      });
+
+      it('belge yüklenirken yazılan kalem de sorulmadan silinmez', async () => {
+        const user = userEvent.setup();
+        let uploaded = () => {};
+        const wait = new Promise<void>((r) => (uploaded = r));
+        const { api } = renderApp(NEW, { ...signedIn, routes: bg({ [`POST ${BATCH}`]: async () => { await wait; return reply(201, { items: [{ id: 'r-1' }] }); } }) });
+        await screen.findByLabelText(/^Belge no/);
+        await pick();
+        await user.click(await screen.findByRole('button', { name: 'Belgeyi oku' }));
+        await waitFor(() => expect(api.find('POST', BATCH)).toHaveLength(1));
+        await user.type(screen.getByLabelText(/^Belge no/), 'ELLE-3');
+        uploaded();
+        const ask = await screen.findByRole('dialog', { name: 'Okunan belge forma alınsın mı?' }, { timeout: 4000 });
+        await user.click(within(ask).getByRole('button', { name: 'Vazgeç' }));
+        expect(screen.getByDisplayValue('ELLE-3')).toBeVisible();
+      });
+
       it('formdan çıkılınca sorma biter ve sonuç alındı denmez', async () => {
         const user = userEvent.setup();
         const { api, unmount } = renderApp(NEW, { ...signedIn, routes: bg({ [`GET ${BATCH}/items/r-1/form`]: item({ status: 'READING', result: null }) }) });

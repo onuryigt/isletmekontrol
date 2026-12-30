@@ -868,6 +868,9 @@ const sozluk: Record<string, string> = {
   "Yoğun durumunu yalnız yönetici değiştirebilir.": "Seul un responsable peut modifier l'état « chargé ».",
   "Eklenecek süreyi seçin ya da müşteri siparişini durdurun.": "Choisissez le temps supplémentaire ou suspendez les commandes des clients.",
   "Yoğun durumu değişti": "État « chargé » modifié",
+  "Köprü bulunamadı.": "Passerelle introuvable.",
+  "Bu köprünün sürümü tartı seçimini desteklemiyor. Kasa ajanını güncelleyin.": "Cette version de la passerelle ne permet pas de choisir la balance. Mettez à jour l’agent de caisse.",
+  "Seçilen bağlantı noktası köprü bilgisayarında bulunamadı. Listeyi yenileyin.": "Le port choisi est introuvable sur l’ordinateur de la passerelle. Actualisez la liste.",
 };
 
 export default sozluk;

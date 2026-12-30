@@ -78,9 +78,12 @@ const failureOf = (e: unknown): Failure | null => {
   return { code: (typeof code === 'object' && typeof code?.code === 'string' && code.code) || FAILED.code, message: e.message };
 };
 
-function digestOf(bytes: Buffer | undefined): string {
-  if (!bytes?.length) throw new BadRequestException('Dosya seçilmedi.');
-  return sha256(bytes);
+/** Dosyaların özeti; tek dosyada dosyanın kendi özetidir. `any`: yeniden denemede seçim sırası değişebilir. */
+function digestOf(files: Buffer[], order: 'given' | 'any' = 'given'): string {
+  if (!files.length || files.some((b) => !b?.length)) throw new BadRequestException('Dosya seçilmedi.');
+  const all = files.map(sha256);
+  if (order === 'any') all.sort();
+  return all.length === 1 ? all[0]! : hashOf(all);
 }
 
 @Injectable()
@@ -132,27 +135,27 @@ export class AiRunsService implements OnApplicationShutdown {
   }
 
   /** Fotoğraf ya da PDF ile soru: aynı iş düzeni; dosya ve onaylanan tutar iş açılmadan denetlenir. */
-  async startFile(access: Access, dto: StartFileRunDto, bytes: Buffer | undefined) {
+  async startFile(access: Access, dto: StartFileRunDto, files: Buffer[]) {
     const { requestId, approvedCredits, conversationId } = dto;
     const text = normalizeQuestion(dto.text);
-    const digest = digestOf(bytes);
+    const digest = digestOf(files);
     const requestHash = hashOf(['file', conversationId ?? null, text, dto.model ?? null, dto.effort ?? null, approvedCredits, digest, ...(dto.editedFrom ? [dto.editedFrom] : [])]);
     const again = await this.repeated(access, requestId, requestHash);
     if (again) return this.get(access, again.id);
-    const { file, ...opened } = await this.files.open(access, { text, conversationId, model: dto.model, effort: dto.effort }, approvedCredits, bytes!);
-    const name = dto.fileName ?? t(await requestLanguage(), opened.fileType === PDF ? 'PDF belge' : 'Fotoğraf');
+    const { file, ...opened } = await this.files.open(access, { text, conversationId, model: dto.model, effort: dto.effort }, approvedCredits, files);
+    const name = dto.fileName ?? (files.length > 1 ? t(await requestLanguage(), '{n} dosya', { n: files.length }) : t(await requestLanguage(), opened.fileType === PDF ? 'PDF belge' : 'Fotoğraf'));
     const id = await this.db.run(access, async (tx) => {
       const same = await this.admit(tx, access, requestId, requestHash, conversationId);
       if (same) return same.id;
-      const { conversationId: conv, question } = await this.ai.writeQuestion(tx, access, { text, conversationId, effort: dto.effort, editedFrom: dto.editedFrom }, null, { name, type: opened.fileType });
-      return this.create(tx, access, { ...opened, conversationId: conv, questionId: question.id, requestId, requestHash, fileHash: hashOf([question.id, digest]) }, file);
+      const { conversationId: conv, question } = await this.ai.writeQuestion(tx, access, { text, conversationId, effort: dto.effort, editedFrom: dto.editedFrom }, null, { name, type: opened.fileType, count: files.length });
+      return this.create(tx, access, { ...opened, conversationId: conv, questionId: question.id, requestId, requestHash, fileHash: hashOf([question.id, digestOf(files, 'any')]) }, file);
     });
     return this.get(access, id);
   }
 
   /** Dosyalı sorunun yeni denemesi: aynı dosya ve yeni onay ister. */
-  async retryFile(access: Access, id: string, dto: RetryFileRunDto, bytes: Buffer | undefined) {
-    const digest = digestOf(bytes);
+  async retryFile(access: Access, id: string, dto: RetryFileRunDto, files: Buffer[]) {
+    const digest = digestOf(files);
     const requestHash = hashOf(['retry-file', id, dto.model ?? null, dto.effort ?? null, dto.approvedCredits, digest]);
     const again = await this.repeated(access, dto.requestId, requestHash);
     if (again) return this.get(access, again.id);
@@ -161,10 +164,10 @@ export class AiRunsService implements OnApplicationShutdown {
       const { content } = await tx.aiMessage.findUniqueOrThrow({ where: { id: run.questionId }, select: { content: true } });
       return { previous: run, text: content };
     });
-    const fileHash = hashOf([previous.questionId, digest]);
+    const fileHash = hashOf([previous.questionId, digestOf(files, 'any')]);
     if (previous.fileHash !== fileHash) throw badRequest(OTHER_ATTACHMENT);
     const { file, ...opened } = await this.files.open(
-      access, { text, conversationId: previous.conversationId, model: dto.model ?? previous.model, effort: dto.effort ?? previous.effort }, dto.approvedCredits, bytes!);
+      access, { text, conversationId: previous.conversationId, model: dto.model ?? previous.model, effort: dto.effort ?? previous.effort }, dto.approvedCredits, files);
     return this.repeat(access, previous, { ...opened, requestId: dto.requestId, requestHash, fileHash }, dto.effort, file);
   }
 

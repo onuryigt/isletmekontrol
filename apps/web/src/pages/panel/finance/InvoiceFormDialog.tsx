@@ -589,16 +589,26 @@ export function InvoiceFormDialog(props: {
       void pendingReads.refetch();
     }
   };
+  /** Dolu formun üstüne alınmak istenen okuma; önce sorulur. */
+  const [replacing, setReplacing] = useState<string | null>(null);
   const readDocument = async (f: File, model: string | null = null) => {
     if (!businessId) return;
     setImportError(null);
     setImporting(true);
     try {
       if (background && isReaderFile(f)) {
+        const before = JSON.stringify(latestDraft.current);
         const id = await startRead(api, businessId, f, model, (readFile?.file === f && readFile.itemId) || null);
         setReadFile({ file: f, done: false, itemId: id });
         const done = await waitRead(api, id, () => opened.current);
-        if (done) await takeRead(done, f);
+        if (!done) return;
+        // Okuma sürerken forma yazıldıysa sonuç sormadan üstüne gelmez; vazgeçilirse belge listede kalır.
+        if (JSON.stringify(latestDraft.current) !== before) {
+          setReadFile(null);
+          setReplacing(id);
+          return;
+        }
+        await takeRead(done, f);
         return;
       }
       const form = new FormData();
@@ -618,8 +628,6 @@ export function InvoiceFormDialog(props: {
       if (background) void pendingReads.refetch();
     }
   };
-  /** Dolu formun üstüne alınmak istenen okuma; önce sorulur. */
-  const [replacing, setReplacing] = useState<string | null>(null);
   // Bildirimden gelindi: gereken bilgiler yüklenince belge bir kez forma alınır.
   const initialRead = useRef(props.initial?.read);
   const readReady = importOk && background && !groups.isPending && !scope.isPending && !(readStock && stockWarehouses.isPending) && !stored;
@@ -1083,7 +1091,7 @@ export function InvoiceFormDialog(props: {
               done={readFile.done} replaces={d.lines.some((l) => l.productName.trim())} canLeave={background} onRead={(model) => void readDocument(readFile.file, model)} onClear={() => setReadFile(null)} />
           )}
           <PendingReads items={(pendingReads.data?.items ?? []).filter((i) => i.id !== readItemId && i.id !== readFile?.itemId)} disabled={!!pending || matching || importing || save.isPending}
-            onTake={(i) => (i.status === 'READ' && (stored || d.documentNo.trim() || d.lines.some((l) => l.productName.trim())) ? setReplacing(i.id) : void openRead(i.id))}
+            onTake={(i) => (i.status === 'READ' && (stored || dirty) ? setReplacing(i.id) : void openRead(i.id))}
             onDrop={(i) => void dropRead(api, i.id).catch(setImportError).finally(() => void pendingReads.refetch())} />
           <ReadCreditHelp status={reader.data} error={importError} access={access} />
           {pending && <Stack spacing={1} sx={{ mt: 1 }}>
