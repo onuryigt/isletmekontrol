@@ -318,7 +318,7 @@ export function PartiesPage({ role }: { role: PartyRole }) {
             )}
             {data?.canCreate && scope.businessId && (
               <Button data-tour="muh-cari-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-                {copy.add}
+                {translate(copy.add)}
               </Button>
             )}
           </Stack>
@@ -379,7 +379,7 @@ export function PartiesPage({ role }: { role: PartyRole }) {
                 !archived &&
                 scope.businessId && (
                   <Button variant="contained" onClick={() => setEditing('new')}>
-                    {copy.add}
+                    {translate(copy.add)}
                   </Button>
                 )
               }

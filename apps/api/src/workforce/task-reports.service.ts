@@ -14,7 +14,7 @@ import { average, finishedOnTime, pct, readChecklist, TARGET_LABEL, TargetKind }
 import { describeRule, RecurrenceFrequency } from './task-recurrence';
 import { roleNames } from './task-targets';
 import { branchFilter, visibility } from './workplace';
-import { labelText } from '../i18n/label-text';
+import { labelText, replyText } from '../i18n/label-text';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const MAX_RANGE_DAYS = 366;
@@ -231,16 +231,16 @@ export class TaskReportsService {
           d = {
             key,
             title: t.recurrence?.title ?? t.title,
-            typeLabel: t.recurrence ? describeRule({ ...t.recurrence, frequency: t.recurrence.frequency as RecurrenceFrequency }) : 'Tek seferlik',
+            typeLabel: t.recurrence ? describeRule({ ...t.recurrence, frequency: t.recurrence.frequency as RecurrenceFrequency }) : labelText('Tek seferlik'),
             targetKind: kind,
             targetLabel:
               kind === 'ROLE'
-                ? t.roleIds.map((id) => roles.get(id)).filter(Boolean).join(', ') || 'Rol (kaldırılmış)'
+                ? t.roleIds.map((id) => roles.get(id)).filter(Boolean).join(', ') || labelText('Rol (kaldırılmış)')
                 : kind === 'PERSON'
                   ? t.groupId || t.recurrenceId
-                    ? 'Birden çok kişi'
-                    : (t.assignee?.user.fullName ?? 'Kişi (ayrılmış)')
-                  : 'Şubedeki herkes',
+                    ? labelText('Birden çok kişi')
+                    : (t.assignee?.user.fullName ?? labelText('Kişi (ayrılmış)'))
+                  : labelText('Şubedeki herkes'),
             branchName: t.branch.name,
             archived: !!t.recurrence?.archivedAt,
             c: counter(),
@@ -265,10 +265,10 @@ export class TaskReportsService {
       }
       // Bireysel kuralda tek kişi varsa görev satırında adı yazsın.
       for (const d of defs.values()) {
-        if (d.targetLabel !== 'Birden çok kişi') continue;
+        if (d.targetLabel !== labelText('Birden çok kişi')) continue;
         const names = [...new Set(rows.filter((t) => (t.recurrenceId ? `recurrence:${t.recurrenceId}` : `group:${t.groupId}`) === d.key && t.assignee).map((t) => t.assignee!.user.fullName))];
         if (names.length === 1) d.targetLabel = names[0];
-        else if (names.length > 1) d.targetLabel = `${names.length} kişi`;
+        else if (names.length > 1) d.targetLabel = replyText(tmsg('{n} kişi', { n: names.length }));
       }
 
       return {
@@ -459,15 +459,15 @@ export class TaskReportsService {
           ? describeRule({ ...rule, frequency: rule.frequency as RecurrenceFrequency })
           : sample?.recurrence
             ? describeRule({ ...sample.recurrence, frequency: sample.recurrence.frequency as RecurrenceFrequency })
-            : 'Tek seferlik',
+            : labelText('Tek seferlik'),
         targetKind,
         targetKindLabel: labelText(TARGET_LABEL[targetKind]),
         targetLabel:
           targetKind === 'ROLE'
-            ? [...roles.values()].join(', ') || 'Rol (kaldırılmış)'
+            ? [...roles.values()].join(', ') || labelText('Rol (kaldırılmış)')
             : targetKind === 'PERSON'
-              ? assigneeNames.join(', ') || 'Kişi (ayrılmış)'
-              : 'Şubedeki herkes',
+              ? assigneeNames.join(', ') || labelText('Kişi (ayrılmış)')
+              : labelText('Şubedeki herkes'),
         branchName: rule?.branch.name ?? sample!.branch.name,
         archived: !!rule?.archivedAt,
         paused: !!rule?.pausedAt,
@@ -489,7 +489,7 @@ export class TaskReportsService {
             day: t.occurrenceDate ? t.occurrenceDate.toISOString().slice(0, 10) : dayIn(anchorOf(t), base.tz),
             dueAt: t.dueAt,
             status: t.status,
-            targetLabel: t.assignee?.user.fullName ?? (t.targetKind === 'ROLE' ? 'Rol' : 'Şubedeki herkes'),
+            targetLabel: t.assignee?.user.fullName ?? (t.targetKind === 'ROLE' ? labelText('Rol') : labelText('Şubedeki herkes')),
             completedByName: t.completedById ? (users.get(t.completedById)?.name ?? null) : null,
             completedAt: t.completedAt,
             onTime: t.status === 'DONE' ? finishedOnTime(t) : null,

@@ -41,7 +41,7 @@ import { useMemo, useState } from 'react';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { FilterRow, StatTile, StatusBadge } from '../../../components/ui';
 import { financeQs, shiftDay, tlInput, useExpenses, useFinanceCategories } from '../../../lib/finance';
-import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
+import { fmtDate, fmtDateTime, fmtMoney, fmtPct } from '../../../lib/format';
 import { useOpenInvoices } from '../../../lib/ledger';
 import { parseTl } from '../../../lib/posHub';
 import { useAccountMutation } from '../../../lib/queries';
@@ -272,7 +272,7 @@ function SuggestionRow(props: { line: BankLine; s: Suggestion; canApprove: boole
             size="small"
             variant={s.confidence === 'LOW' ? 'outlined' : 'filled'}
             color={CONFIDENCE_COLOR[s.confidence]}
-            label={`${title} · ${t(CONFIDENCE_LABEL[s.confidence])} %${Math.round(s.score)}`}
+            label={`${title} · ${t(CONFIDENCE_LABEL[s.confidence])} ${fmtPct(s.score, 0)}`}
             onClick={() => setOpen((x) => !x)}
             aria-expanded={open}
             aria-label={t('Öneri: {title}, {guven} güven. Nedenini göster', { title, guven: t(CONFIDENCE_LABEL[s.confidence]).toLocaleLowerCase(currentLocale()) })}

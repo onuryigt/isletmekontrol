@@ -50,7 +50,7 @@ import { ClosePeriodDto, JournalQueryDto, PeriodQueryDto, ReopenPeriodDto, SaveM
 import { EXPORTED_KINDS, exportState, invoiceFingerprints } from './invoice-exports';
 import { buildJournal, costCloseEntry, JOURNAL_INVOICE_LIMIT, loadMaps } from './journal';
 import { tmsg } from '../i18n/msg';
-import { labelText } from '../i18n/label-text';
+import { labelText, periodText } from '../i18n/label-text';
 
 const READERS = ['FINANCE_VIEW'] as const;
 const dayOf = (d: Date) => d.toISOString().slice(0, 10);
@@ -269,7 +269,7 @@ export class AccountingService {
           const { end } = periodRange(m);
           return {
             period: m,
-            label: periodLabel(m),
+            label: periodText(periodLabel(m)),
             status: c ? 'CLOSED' : end >= today ? 'RUNNING' : 'OPEN',
             closeId: c?.id ?? null,
             closingValue: c?.closingValue ?? null,
@@ -287,7 +287,7 @@ export class AccountingService {
     return {
       id: r.id,
       period: r.period,
-      label: periodLabel(r.period),
+      label: periodText(periodLabel(r.period)),
       start: dayOf(r.periodStart),
       end: dayOf(r.periodEnd),
       status: r.status as 'CLOSED' | 'REOPENED',
@@ -329,7 +329,7 @@ export class AccountingService {
   }
 
   private resultView(r: CostResult) {
-    return { period: r.period, label: periodLabel(r.period), start: r.start, end: r.end, ...r.flows, snapshot: r.snapshot };
+    return { period: r.period, label: periodText(periodLabel(r.period)), start: r.start, end: r.end, ...r.flows, snapshot: r.snapshot };
   }
 
   private mustPeriod(p: string | undefined): string {

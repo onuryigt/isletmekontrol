@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { PrismaService } from '../db/prisma.service';
 import { audit, AUDIT_ACTIONS, AuditActor, AuditEntry, publicMeta } from './audit';
+import { labelText } from '../i18n/label-text';
 
 export interface AuditListQuery {
   action?: string;
@@ -45,14 +46,14 @@ export class AuditService {
       const items = rows.map((r) => {
         const platform = isPlatformEntry(r.meta);
         const actor = platform
-          ? PLATFORM_ACTOR
+          ? { ...PLATFORM_ACTOR, fullName: labelText(PLATFORM_ACTOR.fullName) }
           : r.actorUserId
-            ? (byId.get(r.actorUserId) ?? { id: r.actorUserId, fullName: 'Silinmiş kişi', email: null })
+            ? (byId.get(r.actorUserId) ?? { id: r.actorUserId, fullName: labelText('Silinmiş kişi'), email: null })
             : null;
         return {
           id: r.id,
           action: r.action,
-          label: (AUDIT_ACTIONS as Record<string, string>)[r.action] ?? r.action,
+          label: labelText((AUDIT_ACTIONS as Record<string, string>)[r.action]) ?? r.action,
           entityType: r.entityType,
           entityId: r.entityId,
           meta: publicMeta(r.meta),

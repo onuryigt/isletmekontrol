@@ -56,7 +56,7 @@ import {
 import { AdjustPointsDto, BonusPlanBaseDto, BonusPlanQueryDto, BonusResultsQueryDto, CreateBonusPlanDto, MarkPaidDto, UpdateBonusPlanDto } from './bonus.dto';
 import { countedEnd } from '../workforce/open-record';
 import { tmsg } from '../i18n/msg';
-import { labelText } from '../i18n/label-text';
+import { labelText, periodText } from '../i18n/label-text';
 
 type PlanRow = Prisma.BonusPlanGetPayload<{ include: { business: { select: { name: true; timezone: true; currency: true } }; branch: { select: { name: true } } } }>;
 
@@ -709,7 +709,7 @@ export class BonusService {
     results.sort((a, b) => (b.value ?? 0) - (a.value ?? 0) || a.name.localeCompare(b.name, 'tr'));
     return {
       period,
-      label: periodLabel(period, p.period),
+      label: periodText(periodLabel(period, p.period)),
       ended,
       salesUnavailable,
       otherCurrencies,

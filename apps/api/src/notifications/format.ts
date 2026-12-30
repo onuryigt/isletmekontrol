@@ -5,7 +5,7 @@
 import { t, type Lang } from '../i18n/dictionary';
 import { MAIL_LOCALE } from '../mail/templates';
 
-const locale = (lang: Lang) => MAIL_LOCALE[lang] ?? 'tr-TR';
+export const locale = (lang: Lang) => MAIL_LOCALE[lang] ?? 'tr-TR';
 
 export function formatShiftRange(start: Date, end: Date, timeZone: string, lang: Lang = 'tr'): string {
   const day = new Intl.DateTimeFormat(locale(lang), { timeZone, day: 'numeric', month: 'long', weekday: 'long' }).format(start);

@@ -25,6 +25,7 @@ import {
   transferKey, TransferType, TargetKind,
 } from './transfer-logic';
 import { ensurePaymentMethods } from '../payment-methods.service';
+import { replyText } from '../../i18n/label-text';
 
 type Trigger = 'AUTO' | 'MANUAL';
 type Candidate = { ticketId: string; seq: number };
@@ -143,7 +144,7 @@ export class PosAccountingService implements OnModuleInit, OnModuleDestroy {
       methods,
       mappings: rules,
       missing: missing.map((m) => m.key),
-      autoBlockers: autoBlockers({ provider: settings.provider, missing, lastTestOk: settings.lastTestOk }),
+      autoBlockers: autoBlockers({ provider: settings.provider, missing, lastTestOk: settings.lastTestOk }).map((x) => replyText(x)),
       runs,
       transfers,
       counts: Object.fromEntries(counts.map((c) => [c.status, c._count._all])),

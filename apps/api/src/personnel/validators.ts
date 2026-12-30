@@ -2,6 +2,7 @@
  * Özlük alanlarının doğrulanması ve türetilen değerler (saf mantık).
  */
 import { tmsg } from '../i18n/msg';
+import { t, type Lang } from '../i18n/dictionary';
 
 /** T.C. kimlik numarası: 11 hane, ilk hane 0 olamaz, son iki hane denetim hanesi. */
 export function isValidTckn(value: string): boolean {
@@ -84,12 +85,12 @@ export function seniority(hiredOn: string, until: string): Seniority | null {
   return { years, months, days, totalDays };
 }
 
-export function seniorityText(s: Seniority | null): string | null {
+export function seniorityText(s: Seniority | null, lang: Lang = 'tr'): string | null {
   if (!s) return null;
   const parts: string[] = [];
-  if (s.years) parts.push(`${s.years} yıl`);
-  if (s.months) parts.push(`${s.months} ay`);
-  if (!s.years && (s.days || !s.months)) parts.push(`${s.days} gün`);
+  if (s.years) parts.push(t(lang, '{n} yıl', { n: s.years }));
+  if (s.months) parts.push(t(lang, '{n} ay', { n: s.months }));
+  if (!s.years && (s.days || !s.months)) parts.push(t(lang, '{n} gün', { n: s.days }));
   return parts.join(' ');
 }
 

@@ -11,7 +11,7 @@ import { membersCoveringBranch } from '../notifications/recipients';
 import { CreateTaxDto, GenerateTaxDto, TaxDoneDto, TaxQueryDto, UpdateTaxDto } from './treasury.dto';
 import { dayStr, dueReminder, periodLabel, shiftReason, TAX_KIND_INFO, TAX_KINDS, TaxKind, taxDrafts, taxState, tlText, TREASURY_READERS } from './treasury';
 import { t, type Lang } from '../i18n/dictionary';
-import { labelText } from '../i18n/label-text';
+import { labelText, periodText } from '../i18n/label-text';
 
 type EntryRow = Prisma.TaxCalendarEntryGetPayload<object>;
 const LINK = '/panel/finans/vergi-takvimi';
@@ -43,7 +43,7 @@ export class TaxCalendarService {
       kind,
       kindLabel: labelText(TAX_KIND_INFO[kind]?.label ?? 'Diğer'),
       period: r.period,
-      periodLabel: periodLabel(kind, r.period),
+      periodLabel: periodText(periodLabel(kind, r.period)),
       title: r.title,
       dueDate: due,
       originalDueDate: dayOf(r.originalDueDate),

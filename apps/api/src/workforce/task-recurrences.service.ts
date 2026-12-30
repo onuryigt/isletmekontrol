@@ -106,10 +106,10 @@ export class TaskRecurrencesService {
       targetKindLabel: labelText(TARGET_LABEL[targetKind]),
       targetLabel:
         targetKind === 'PERSON'
-          ? assignees.map((a) => a.fullName).join(', ') || 'Kişi (ayrılmış)'
+          ? assignees.map((a) => a.fullName).join(', ') || labelText('Kişi (ayrılmış)')
           : targetKind === 'ROLE'
-            ? roles.map((x) => x.name).join(', ') || 'Rol (kaldırılmış)'
-            : 'Şubedeki herkes',
+            ? roles.map((x) => x.name).join(', ') || labelText('Rol (kaldırılmış)')
+            : labelText('Şubedeki herkes'),
       assignees,
       roles,
       title: r.title,

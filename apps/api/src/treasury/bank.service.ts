@@ -490,7 +490,7 @@ export class BankService {
                 byName: l.matchedByName ?? '',
                 at: (l.matchedAt ?? l.createdAt).toISOString(),
               },
-        suggestions: suggestions.get(l.id) ?? [],
+        suggestions: (suggestions.get(l.id) ?? []).map((s) => ({ ...s, reasons: s.reasons.map((r) => replyText(r)) })),
       };
     });
   }

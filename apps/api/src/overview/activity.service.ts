@@ -8,6 +8,7 @@ import { dayStartIn } from '../reports/period';
 import { canSeeActivity, categoryOfAction, prefixesOf, scopeIdsOf, subjectOf, visibleCategories } from './activity';
 import { addDays, daysBetween, fromDay, MAX_PERIOD_DAYS } from './period-range';
 import { tmsg } from '../i18n/msg';
+import { labelText } from '../i18n/label-text';
 
 export interface ActivityQuery {
   category?: string;
@@ -112,10 +113,10 @@ export class ActivityService {
           id: r.id,
           at: r.createdAt.toISOString(),
           action: r.action,
-          label: (AUDIT_ACTIONS as Record<string, string>)[r.action] ?? r.action,
+          label: labelText((AUDIT_ACTIONS as Record<string, string>)[r.action]) ?? r.action,
           category: cat.key,
-          categoryLabel: cat.label,
-          actorName: platform ? 'Destek ekibi' : r.actorUserId ? (nameOf.get(r.actorUserId) ?? 'Silinmiş kişi') : 'Sistem',
+          categoryLabel: labelText(cat.label),
+          actorName: platform ? labelText('Destek ekibi') : r.actorUserId ? (nameOf.get(r.actorUserId) ?? labelText('Silinmiş kişi')) : labelText('Sistem'),
           actorUserId: platform ? null : r.actorUserId,
           mine: r.actorUserId === access.userId,
           branchName: ids.branchId ? (branchOf.get(ids.branchId)?.name ?? null) : null,
@@ -126,7 +127,7 @@ export class ActivityService {
       return {
         items,
         nextBefore,
-        categories: cats.map((c) => ({ key: c.key, label: c.label })),
+        categories: cats.map((c) => ({ key: c.key, label: labelText(c.label) })),
         scanned,
       };
     });

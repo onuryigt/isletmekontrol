@@ -14,6 +14,9 @@
  */
 import type { Vars } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
+import { labelText } from '../i18n/label-text';
+import { t } from '../i18n/dictionary';
+import { currentLanguage } from '../i18n/language';
 
 export type AvailabilityKindCode = 'AVAILABLE' | 'UNAVAILABLE';
 
@@ -121,7 +124,7 @@ const rangeText = (s: { startMinute: number; endMinute: number }) => `${formatCl
 
 function dayLabel(day: string): string {
   const [, m, d] = day.split('-');
-  return `${WEEKDAY_SHORT[isoWeekday(day)]} ${Number(d)}.${m}`;
+  return `${labelText(WEEKDAY_SHORT[isoWeekday(day)])} ${Number(d)}.${m}`;
 }
 
 /** Vardiyanın yerel günlere bölünmüş parçaları. */
@@ -140,28 +143,33 @@ export function shiftSegments(start: Date, end: Date, timeZone: string): { day: 
 }
 
 /** "Uygun değil" iletisi: tüm gün ya da saat aralığı, notlu ya da notsuz. */
+/** Adıyla, adsız ("Bu kişi") ve kişinin kendine gösterilen cümle. */
+type Say = (named: string, anonymous: string, own: string, vars: Vars) => string;
+
 function unavailableMessage(
-  say: (named: string, anonymous: string, vars: Vars) => string,
+  say: Say,
   gun: string,
   saat: string | null,
   note: string | null | undefined,
 ): string {
   if (saat === null && note) {
-    return say(tmsg('{ad} {gun} tüm gün uygun olmadığını bildirdi. Not: {not}'), tmsg('Bu kişi {gun} tüm gün uygun olmadığını bildirdi. Not: {not}'), { gun, not: note });
+    return say(tmsg('{ad} {gun} tüm gün uygun olmadığını bildirdi. Not: {not}'), tmsg('Bu kişi {gun} tüm gün uygun olmadığını bildirdi. Not: {not}'), tmsg('{gun} tüm gün uygun olmadığınızı bildirdiniz. Not: {not}'), { gun, not: note });
   }
-  if (saat === null) return say(tmsg('{ad} {gun} tüm gün uygun olmadığını bildirdi.'), tmsg('Bu kişi {gun} tüm gün uygun olmadığını bildirdi.'), { gun });
+  if (saat === null) return say(tmsg('{ad} {gun} tüm gün uygun olmadığını bildirdi.'), tmsg('Bu kişi {gun} tüm gün uygun olmadığını bildirdi.'), tmsg('{gun} tüm gün uygun olmadığınızı bildirdiniz.'), { gun });
   if (note) {
-    return say(tmsg('{ad} {gun} {saat} uygun olmadığını bildirdi. Not: {not}'), tmsg('Bu kişi {gun} {saat} uygun olmadığını bildirdi. Not: {not}'), { gun, saat, not: note });
+    return say(tmsg('{ad} {gun} {saat} uygun olmadığını bildirdi. Not: {not}'), tmsg('Bu kişi {gun} {saat} uygun olmadığını bildirdi. Not: {not}'), tmsg('{gun} {saat} uygun olmadığınızı bildirdiniz. Not: {not}'), { gun, saat, not: note });
   }
-  return say(tmsg('{ad} {gun} {saat} uygun olmadığını bildirdi.'), tmsg('Bu kişi {gun} {saat} uygun olmadığını bildirdi.'), { gun, saat });
+  return say(tmsg('{ad} {gun} {saat} uygun olmadığını bildirdi.'), tmsg('Bu kişi {gun} {saat} uygun olmadığını bildirdi.'), tmsg('{gun} {saat} uygun olmadığınızı bildirdiniz.'), { gun, saat });
 }
 
 /**
  * Vardiya kişinin bildirdiği müsaitliğe uyuyor mu?
  * `person`: mesajda kişinin adı.
  */
-export function checkAvailability(slots: SlotLike[], start: Date, end: Date, timeZone: string, person?: string): AvailabilityCheck {
-  const say = (named: string, anonymous: string, vars: Vars) => (person ? tmsg(named, { ad: person, ...vars }) : tmsg(anonymous, vars));
+export function checkAvailability(slots: SlotLike[], start: Date, end: Date, timeZone: string, person?: string, self = false): AvailabilityCheck {
+  // Adla gün yan yana: Türkçe cümleden geri okunup çevrilemez, doğrudan istek dilinde yazılır.
+  const lang = currentLanguage();
+  const say: Say = (named, anonymous, own, vars) => (self ? t(lang, own, vars) : person ? t(lang, named, { ad: person, ...vars }) : t(lang, anonymous, vars));
   let known = false;
   let outside: string | null = null;
   for (const seg of shiftSegments(start, end, timeZone)) {
@@ -178,7 +186,7 @@ export function checkAvailability(slots: SlotLike[], start: Date, end: Date, tim
     }
     const avail = day.filter((s) => s.kind === 'AVAILABLE');
     if (avail.length && !outside && !covered(seg.from, seg.to, avail)) {
-      outside = say(tmsg('{ad} {gun} yalnız {saatler} uygun olduğunu bildirdi.'), tmsg('Bu kişi {gun} yalnız {saatler} uygun olduğunu bildirdi.'), {
+      outside = say(tmsg('{ad} {gun} yalnız {saatler} uygun olduğunu bildirdi.'), tmsg('Bu kişi {gun} yalnız {saatler} uygun olduğunu bildirdi.'), tmsg('{gun} yalnız {saatler} uygun olduğunuzu bildirdiniz.'), {
         gun: dayLabel(seg.day),
         saatler: avail.map(rangeText).join(', '),
       });

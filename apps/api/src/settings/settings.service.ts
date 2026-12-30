@@ -28,6 +28,7 @@ import { resolveDay, upcomingDays } from './holiday-hours';
 /** Tatil ve istisna günleri bugünden bu kadar gün ileriye listelenir/yazılır. */
 const HOLIDAY_HORIZON_DAYS = 366;
 import { defaultWeek, suggestedCutoffHour, targetHoursFromWeek, WorkingDay } from './working-hours';
+import { labelText } from '../i18n/label-text';
 
 /** Ayar özetindeki son değişikliklerde gösterilen eylemler (önek). */
 const SETTINGS_ACTION_PREFIXES = [
@@ -385,8 +386,8 @@ export class SettingsService {
         recentChanges = rows.map((r) => ({
           id: r.id,
           action: r.action,
-          label: (AUDIT_ACTIONS as Record<string, string>)[r.action] ?? r.action,
-          actorName: (r.meta as Record<string, unknown>)?.platform === true ? 'Destek ekibi' : r.actorUserId ? (names.get(r.actorUserId) ?? 'Silinmiş kişi') : null,
+          label: labelText((AUDIT_ACTIONS as Record<string, string>)[r.action]) ?? r.action,
+          actorName: (r.meta as Record<string, unknown>)?.platform === true ? labelText('Destek ekibi') : r.actorUserId ? (names.get(r.actorUserId) ?? labelText('Silinmiş kişi')) : null,
           entityType: r.entityType,
           entityId: r.entityId,
           createdAt: r.createdAt,

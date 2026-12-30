@@ -236,7 +236,7 @@ export class EInvoiceService {
       businessId,
       provider,
       providerAvailable: provider === 'NONE' || !!this.provider(provider),
-      providers: [{ key: 'NONE', label: 'Entegratör yok (yalnızca XML yükleme)' }, ...this.providers.map((p) => ({ key: p.key, label: p.label }))],
+      providers: [{ key: 'NONE', label: labelText('Entegratör yok (yalnızca XML yükleme)') }, ...this.providers.map((p) => ({ key: p.key, label: p.label }))],
       username: row?.username ?? null,
       hasSecret: !!row?.secretSealed,
       secretHint: row?.secretHint ?? null,

@@ -29,6 +29,7 @@ import { recallChain, withCopies } from './stock-recall-chain';
 import { cleanFileName, detectRecallDoc, MAX_RECALL_DOC_BYTES, MAX_RECALL_DOCS, StockRecallDocsStorage } from './stock-recall-docs-storage';
 import { tmsg } from '../i18n/msg';
 import { trContains } from '../db/tr-search';
+import { labelText } from '../i18n/label-text';
 
 /** Yüklenen belge (çok parçalı istekten). */
 export interface UploadedDoc {
@@ -212,7 +213,7 @@ export class StockLotsService {
           at: (m?.createdAt ?? a.createdAt).toISOString(),
           day: m ? iso(m.businessDate) : null,
           type: m?.type ?? null,
-          typeLabel: m ? (MOVEMENT_TYPES[m.type as MovementType]?.label ?? m.type) : '',
+          typeLabel: m ? (labelText(MOVEMENT_TYPES[m.type as MovementType]?.label) ?? m.type) : '',
           sourceType: a.sourceType,
           sourceId: a.sourceId,
           quantity: Number(a.quantity),

@@ -332,7 +332,7 @@ export class OpenShiftsService {
           myApplication: mine ? { id: mine.id, status: mine.status, note: mine.note, createdAt: mine.createdAt, decidedAt: mine.decidedAt } : null,
           canApply: canApply && !conflict,
           conflict: conflict ? replyText(conflict.replace(/^Bu kişinin/, 'Sizin').replace(/^Bu kişi/, 'Siz')) : null,
-          availability: replyMessage(checkAvailability(mySlots, r.startsAt, r.endsAt, tz, 'Siz')),
+          availability: checkAvailability(mySlots, r.startsAt, r.endsAt, tz, undefined, true),
         });
       }
       return out;

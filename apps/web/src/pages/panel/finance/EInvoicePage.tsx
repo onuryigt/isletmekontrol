@@ -920,7 +920,7 @@ export function EInvoicePage() {
 
       <Tabs data-tour="muh-ebelge-sekmeler" value={status} onChange={(_, v: string) => setParam('durum', v === 'NEW' ? '' : v)} variant="scrollable" sx={{ mb: 2 }} aria-label={translate('e-Fatura durumu')}>
         {tabs.map((t) => (
-          <Tab key={t.value} value={t.value} label={t.count ? `${t.label} (${t.count})` : t.label} />
+          <Tab key={t.value} value={t.value} label={t.count ? `${translate(t.label)} (${t.count})` : translate(t.label)} />
         ))}
       </Tabs>
       <FilterRow direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={translate('Süzgeçler')}>
