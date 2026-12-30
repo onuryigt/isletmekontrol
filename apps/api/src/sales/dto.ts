@@ -166,10 +166,20 @@ export class StaffDeviationQueryDto extends SaleAlertsSummaryQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100_000) offset?: number;
 }
 
+export class OddReceiptsQueryDto extends SaleAlertsSummaryQueryDto {
+  /** En az puan (varsayılan 35). */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) minScore?: number;
+  @IsOptional() @IsIn(SALE_REVIEW_FILTERS) review?: SaleReviewFilter;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100_000) offset?: number;
+}
+
 export class ReviewSaleDto {
   /** OK: sorun yok; ISSUE: sorunlu (not zorunlu). */
   @IsIn(['OK', 'ISSUE']) status!: 'OK' | 'ISSUE';
   @IsOptional() @IsString() @MaxLength(500) note?: string;
+  /** Sıra dışılık puanı listesinden inceleniyor: fiş şubenin şüpheli işlem kurallarına girmese de not yazılır. */
+  @IsOptional() @IsBoolean() odd?: boolean;
 }
 
 // ---- Kasa bağlantısı (push) ----

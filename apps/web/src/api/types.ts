@@ -2060,6 +2060,8 @@ export interface SaleAlertBranchSettings {
 
 export interface SaleAlertSettings {
   defaults: SaleAlertRules;
+  /** Sunucu fişlere sıra dışılık puanı veriyor; eski sunucuda alan yoktur. */
+  oddity?: boolean;
   branches: SaleAlertBranchSettings[];
 }
 

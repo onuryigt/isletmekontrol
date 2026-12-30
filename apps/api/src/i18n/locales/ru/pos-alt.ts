@@ -783,6 +783,17 @@ const sozluk: Record<string, string> = {
   "Bu rezervasyon için yorum alınmıyor.": "Для этой брони отзывы не принимаются.",
   "Rezervasyon misafiri puan verdi: {şube}": "Гость по брони поставил оценку: {şube}",
   "{ad}, {gün}: 5 üzerinden {puan}": "{ad}, {gün}: {puan} из 5",
+  "Kapandıktan sonra iptal edilmiş.": "Отменён после закрытия.",
+  "İptal edilmiş.": "Отменён.",
+  "İade fişi.": "Чек возврата.",
+  "Ödendikten sonra {n} kez yeniden açılmış.": "Открыт повторно после оплаты: {n} раз.",
+  "İndirim %{oran}; şubede fişlerin %95'inde en çok %{olagan}.": "Скидка {oran} %; у 95 % чеков филиала не более {olagan} %.",
+  "Alınan ödeme {n} kez silinmiş.": "Полученный платёж удалён: {n} раз.",
+  "Fişin %{oran} kadarı ikram.": "{oran} % чека — угощение.",
+  "Adisyondan {n} kalem silinmiş.": "Из счёта удалено позиций: {n}.",
+  "Saat {saat}: şubede bu saatte neredeyse hiç satış olmaz.": "{saat}: в этот час в филиале почти не бывает продаж.",
+  "Tutar, şubede fişlerin %99'unun {kat} katı.": "Сумма в {kat} раза выше уровня, который не превышают 99 % чеков.",
+  "{n} saat açık kalmış.": "Был открыт {n} ч.",
 };
 
 export default sozluk;

@@ -20,7 +20,8 @@ import { memberAccesses } from '../notifications/recipients';
 import type { AttentionReceipt } from '../overview/attention';
 import { toCsv } from '../reports/csv';
 import { currencyCode, moneyHead, resolve, storedCurrencies } from './currency';
-import { ReviewSaleDto, SaleAlertExport, SaleAlertsQueryDto, SaleAlertsSummaryQueryDto, SetSaleAlertSettingsDto, StaffDeviationQueryDto } from './dto';
+import { OddReceiptsQueryDto, ReviewSaleDto, SaleAlertExport, SaleAlertsQueryDto, SaleAlertsSummaryQueryDto, SetSaleAlertSettingsDto, StaffDeviationQueryDto } from './dto';
+import { ODDITY_CODES_SQL, ODDITY_HISTORY_DAYS, ODDITY_MIN, ODDITY_MIN_HISTORY, ODDITY_SCORE_SQL, oddityReasons, type OdditySignal } from './receipt-oddity';
 import { SalesReportsService, SalesScope } from './sales-reports.service';
 import type { SaleWatch } from './sales-writer';
 import { AlertEvent, alertMessage, AlertRules, DEFAULT_RULES, discountPct, flagsOf, SUSPICIOUS_LABEL, SuspiciousKind } from './suspicious';
@@ -297,6 +298,38 @@ interface AlertRow {
   unpaid_value: number;
 }
 
+interface OddRow {
+  scored: number;
+  hits: number;
+  id: string;
+  external_id: string;
+  receipt_no: string | null;
+  branch_id: string;
+  sold_at: Date;
+  type: string;
+  status: string;
+  total: number;
+  discount_total: number;
+  currency: string;
+  staff_name: string | null;
+  staff_membership_id: string | null;
+  discount_pct: number;
+  usual_discount_pct: number;
+  treat_pct: number;
+  open_hours: number;
+  hour: number;
+  usual_total: number;
+  voids: number;
+  reopens: number;
+  payment_voids: number;
+  score: number;
+  codes: OdditySignal[];
+  review_status: string | null;
+  review_note: string | null;
+  reviewer_name: string | null;
+  reviewed_at: Date | null;
+}
+
 @Injectable()
 export class SaleAlertsService {
   constructor(
@@ -314,17 +347,19 @@ export class SaleAlertsService {
     }`;
   }
 
-  private filters(q: SaleAlertsQueryDto) {
-    const kind = q.kind && q.kind !== 'ALL' ? KIND_FILTER[q.kind] : F_ANY;
-    const review =
-      q.review === 'PENDING'
+  private reviewFilter(q: Pick<SaleAlertsQueryDto, 'review'>) {
+    return q.review === 'PENDING'
         ? Prisma.sql` AND rv.id IS NULL`
         : q.review === 'OK'
           ? Prisma.sql` AND rv.status = 'OK'`
           : q.review === 'ISSUE'
             ? Prisma.sql` AND rv.status = 'ISSUE'`
             : Prisma.empty;
-    return Prisma.sql`${kind}${review}`;
+  }
+
+  private filters(q: SaleAlertsQueryDto) {
+    const kind = q.kind && q.kind !== 'ALL' ? KIND_FILTER[q.kind] : F_ANY;
+    return Prisma.sql`${kind}${this.reviewFilter(q)}`;
   }
 
   private async rows(tx: Tx, scope: SalesScope, q: SaleAlertsQueryDto, limit: number, offset: number) {
@@ -667,6 +702,74 @@ export class SaleAlertsService {
   }
 
   /** Kapsanan şubelerin kuralları (ayar girilmemişse varsayılanlar). */
+  /**
+   * Kapanmış ya da iptal edilmiş her fişin sıra dışılık puanı (`receipt-oddity.ts`). Şubenin olağanı, dönemden
+   * önceki 90 günün fişlerinden okunur. Kalem silme ve yeniden açma yalnız bizim kasanın adisyonunda bilinir.
+   */
+  oddities(access: Access, q: OddReceiptsQueryDto, now = new Date(), lang: Lang = 'tr') {
+    return this.db.run(access, async (tx) => {
+      const scope = await this.reports.scope(tx, access, q, now);
+      const dayBefore = (n: number) => new Date(scope.period.firstDay.getTime() - n * 24 * HOUR).toISOString().slice(0, 10);
+      const history = { from: dayBefore(ODDITY_HISTORY_DAYS), to: dayBefore(1) };
+      const past = Prisma.sql`s.branch_id = ANY(${scope.branchIds}::uuid[]) AND ${PAID_SALE} AND s.business_date >= ${history.from}::date AND s.business_date <= ${history.to}::date`;
+      const discount = Prisma.sql`COALESCE(s.discount_total::float8 * 100 / NULLIF(s.total::float8 + s.discount_total, 0), 0)`;
+      const hour = Prisma.sql`EXTRACT(HOUR FROM ${LOCAL})::int`;
+      const places = Prisma.sql`JOIN branches br ON br.id = s.branch_id JOIN businesses b ON b.id = br.business_id`;
+      const rows = await tx.$queryRaw<OddRow[]>(Prisma.sql`
+        WITH usual AS (
+          SELECT s.branch_id, COUNT(*)::int AS n, COUNT(DISTINCT s.currency)::int AS currencies,
+            percentile_cont(0.99) WITHIN GROUP (ORDER BY s.total)::float8 AS total,
+            percentile_cont(0.95) WITHIN GROUP (ORDER BY ${discount})::float8 AS discount
+          FROM sales s WHERE ${past} GROUP BY 1),
+        hours AS (SELECT s.branch_id, ${hour} AS h, COUNT(*)::int AS n FROM sales s ${places} WHERE ${past} GROUP BY 1, 2),
+        r AS (
+          SELECT s.id, s.external_id, s.receipt_no, s.branch_id, s.sold_at, s.type::text AS type, s.status::text AS status, s.total, s.discount_total, s.currency,
+            s.cancelled_after_close, s.staff_name, s.staff_membership_id, ${discount} AS discount_pct,
+            COALESCE(s.treat_total::float8 * 100 / NULLIF(s.total::float8 + s.discount_total + s.treat_total, 0), 0) AS treat_pct,
+            COALESCE(EXTRACT(EPOCH FROM s.sold_at - s.opened_at) / 3600, 0)::float8 AS open_hours, ${hour} AS hour,
+            COALESCE(u.n, 0) AS history, COALESCE(u.n, 0) >= ${ODDITY_MIN_HISTORY} AS compared, COALESCE(u.currencies, 1) = 1 AS single_currency,
+            COALESCE(u.total, 0) AS usual_total, COALESCE(u.discount, 0) AS usual_discount_pct, COALESCE(h.n, 0) AS hour_receipts,
+            COALESCE(ev.voids, 0) AS voids, COALESCE(ev.reopens, 0) AS reopens, COALESCE(ev.payment_voids, 0) AS payment_voids
+          FROM sales s ${places} LEFT JOIN usual u ON u.branch_id = s.branch_id LEFT JOIN hours h ON h.branch_id = s.branch_id AND h.h = ${hour}
+          LEFT JOIN LATERAL (
+            SELECT GREATEST(COUNT(*) FILTER (WHERE e.type = 'VOID_LINE') - COUNT(*) FILTER (WHERE e.type = 'UNDO_REMOVE'), 0)::int AS voids,
+              COUNT(*) FILTER (WHERE e.type = 'REOPEN')::int AS reopens, COUNT(*) FILTER (WHERE e.type = 'PAYMENT_VOID')::int AS payment_voids
+            FROM pos_tickets t JOIN pos_ticket_events e ON e.ticket_id = t.id WHERE t.sale_id = s.id) ev ON true
+          WHERE ${this.base(scope, q)} AND s.status <> 'OPEN'),
+        scored AS (SELECT r.*, ${ODDITY_SCORE_SQL} AS score, ${ODDITY_CODES_SQL} AS codes FROM r),
+        hit AS (SELECT s.*, rv.status::text AS review_status, rv.note AS review_note, rv.reviewer_name, rv.reviewed_at
+          FROM scored s ${REVIEW_JOIN} WHERE s.score >= ${q.minScore ?? ODDITY_MIN}${this.reviewFilter(q)})
+        SELECT (SELECT COUNT(*) FROM r)::int AS scored, (SELECT COUNT(*) FROM hit)::int AS hits, page.*
+        FROM (SELECT 1) one LEFT JOIN (SELECT * FROM hit ORDER BY score DESC, sold_at DESC, id LIMIT ${q.limit ?? 50} OFFSET ${q.offset ?? 0}) page ON true
+        ORDER BY page.score DESC, page.sold_at DESC, page.id`);
+      const counts = new Map((await tx.$queryRaw<{ branch_id: string; n: number }[]>(Prisma.sql`SELECT s.branch_id::text, COUNT(*)::int AS n FROM sales s WHERE ${past} GROUP BY 1`)).map((r) => [r.branch_id, r.n]));
+      const found = rows.filter((r) => r.id);
+      const names = await memberNames(tx, found.map((r) => r.staff_membership_id));
+      const branchName = new Map(scope.branches.map((b) => [b.id, b.name]));
+      return {
+        period: { from: scope.period.fromDay, to: scope.period.toDay, timeZone: scope.period.timeZone },
+        history: { ...history, days: ODDITY_HISTORY_DAYS, needed: ODDITY_MIN_HISTORY },
+        minScore: q.minScore ?? ODDITY_MIN,
+        /** Puanlanan bütün fişler ve sınırı geçenler. */
+        scored: rows[0]?.scored ?? 0,
+        total: rows[0]?.hits ?? 0,
+        /** `compared: false`: geçmişi az, yalnız fişin kendi hareketleri puanlandı. */
+        branches: scope.branches.map((b) => ({ branchId: b.id, branchName: b.name, receipts: counts.get(b.id) ?? 0, compared: (counts.get(b.id) ?? 0) >= ODDITY_MIN_HISTORY })),
+        rows: found.map((r) => ({
+          id: r.id, externalId: r.external_id, receiptNo: r.receipt_no, branchId: r.branch_id, branchName: branchName.get(r.branch_id) ?? '', soldAt: r.sold_at,
+          type: r.type, status: r.status, total: r.total, discountTotal: r.discount_total, currency: currencyCode(r.currency),
+          staffMembershipId: r.staff_membership_id, staffName: (r.staff_membership_id && names.get(r.staff_membership_id)) || r.staff_name,
+          score: r.score,
+          reasons: oddityReasons(r.codes, {
+            discountPct: num(r.discount_pct), usualDiscountPct: num(r.usual_discount_pct), treatPct: num(r.treat_pct), voids: r.voids, reopens: r.reopens, paymentVoids: r.payment_voids,
+            total: r.total, usualTotal: num(r.usual_total), hour: r.hour, openHours: num(r.open_hours),
+          }, lang),
+          review: r.review_status ? { status: r.review_status, note: r.review_note, reviewerName: r.reviewer_name, reviewedAt: r.reviewed_at } : null,
+        })),
+      };
+    }, { ...READ, snapshot: true });
+  }
+
   settings(access: Access) {
     return this.db.run(access, async (tx) => {
       const where = access.branchWhere(VIEW);
@@ -681,6 +784,8 @@ export class SaleAlertsService {
       const members = rows.some((r) => r.notifyMemberIds.length) ? await memberAccesses(tx, access.accountId, true) : [];
       return {
         defaults: { ...DEFAULT_RULES },
+        /** Sunucu fişlere sıra dışılık puanı veriyor. */
+        oddity: true,
         branches: branches.map((b) => {
           const row = byBranch.get(b.id);
           return {
@@ -783,7 +888,7 @@ export class SaleAlertsService {
       if (s.staffMembershipId && s.staffMembershipId === access.membershipId) throw new ForbiddenException('Kendi fişinizi inceleyemezsiniz.');
       const settings = new Map((await tx.saleAlertSettings.findMany({ where: { branchId: s.branchId } })).map((r) => [r.branchId, r]));
       const treats = await flaggedTreats(tx, [s], settings);
-      if (!flagsOf({ ...s, ...treats.get(s.id) }, settings.get(s.branchId) ?? DEFAULT_RULES).length) throw new BadRequestException('Bu fiş şüpheli işlem değil; inceleme gerekmiyor.');
+      if (!dto.odd && !flagsOf({ ...s, ...treats.get(s.id) }, settings.get(s.branchId) ?? DEFAULT_RULES).length) throw new BadRequestException('Bu fiş şüpheli işlem değil; inceleme gerekmiyor.');
       const note = dto.note?.trim() || null;
       if (dto.status === 'ISSUE' && !note) throw new BadRequestException('Sorunlu işaretlerken ne olduğunu not olarak yazın.');
       const me = await tx.membership.findUnique({ where: { id: access.membershipId }, select: { user: { select: { fullName: true } } } });

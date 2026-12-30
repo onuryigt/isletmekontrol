@@ -783,6 +783,17 @@ const sozluk: Record<string, string> = {
   "Bu rezervasyon için yorum alınmıyor.": "Für diese Reservierung sind keine Bewertungen möglich.",
   "Rezervasyon misafiri puan verdi: {şube}": "Ein Reservierungsgast hat bewertet: {şube}",
   "{ad}, {gün}: 5 üzerinden {puan}": "{ad}, {gün}: {puan} von 5",
+  "Kapandıktan sonra iptal edilmiş.": "Nach dem Schließen storniert.",
+  "İptal edilmiş.": "Storniert.",
+  "İade fişi.": "Rückgabebeleg.",
+  "Ödendikten sonra {n} kez yeniden açılmış.": "Nach der Zahlung {n}-mal wieder geöffnet.",
+  "İndirim %{oran}; şubede fişlerin %95'inde en çok %{olagan}.": "Rabatt {oran} %; bei 95 % der Belege dieser Filiale höchstens {olagan} %.",
+  "Alınan ödeme {n} kez silinmiş.": "Eine erhaltene Zahlung wurde {n}-mal entfernt.",
+  "Fişin %{oran} kadarı ikram.": "{oran} % des Belegs gingen aufs Haus.",
+  "Adisyondan {n} kalem silinmiş.": "{n} Positionen wurden aus der Rechnung entfernt.",
+  "Saat {saat}: şubede bu saatte neredeyse hiç satış olmaz.": "{saat}: Um diese Zeit gibt es in dieser Filiale fast nie Verkäufe.",
+  "Tutar, şubede fişlerin %99'unun {kat} katı.": "Der Betrag ist das {kat}-Fache des Werts, unter dem 99 % der Belege liegen.",
+  "{n} saat açık kalmış.": "War {n} Stunden offen.",
 };
 
 export default sozluk;
