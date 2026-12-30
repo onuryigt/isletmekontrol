@@ -5,6 +5,7 @@
  * etkisini gösterir. Hata fırlatan gönderimde pencere açık kalır.
  */
 import { useLanguage } from '../terminalLanguage';
+import { reasonLabel } from '../reasonLabel';
 import { touchKeyboardDevice } from '../keyboardPolicy';
 import { Alert, Box, Button, ButtonBase, Dialog, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
 import { NoteKeyboard } from '../NoteKeyboard';
@@ -95,7 +96,7 @@ export function ReasonPrompt({
     try {
       await onSubmit({ reason: reason!, note: note.trim() || null });
     } catch (err) {
-      setError(payErrorText(err));
+      setError(payErrorText(err, t));
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -158,7 +159,7 @@ export function ReasonPrompt({
                   ...ring,
                 }}
               >
-                {r}
+                {reasonLabel(r, t)}
               </ButtonBase>
             );
           })}

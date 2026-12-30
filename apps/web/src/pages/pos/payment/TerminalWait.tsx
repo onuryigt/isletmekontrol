@@ -15,6 +15,7 @@ import { FONT_DISPLAY } from '../../../design/tokens';
 import { fmtMoney } from '../../../lib/format';
 import type { Ticket } from '../../../lib/pos';
 import type { PosApi } from '../posApi';
+import { useLanguage } from '../terminalLanguage';
 import { displayNumberSx } from '../ui';
 import { ticketOf } from './directCommand';
 import { paymentQr, paymentStatus, payErrorText } from './paymentModel';
@@ -46,6 +47,7 @@ export function TerminalWait({
   onRetry?(): void;
   onOther(): void;
 }) {
+  const { t: tr } = useLanguage();
   const ds = useDs();
   const titleId = useId();
   const startRef = useRef(Date.now());
@@ -76,7 +78,7 @@ export function TerminalWait({
       const t = ticketOf(res);
       if (t) onTicket(t);
     } catch (err) {
-      setError(payErrorText(err));
+      setError(payErrorText(err, tr));
     } finally {
       setBusy(null);
     }
@@ -98,31 +100,31 @@ export function TerminalWait({
   return (
     <Dialog open aria-labelledby={titleId} fullWidth maxWidth="xs" onClose={elapsed >= CLOSE_AFTER_MS || failed ? onClose : undefined}>
       <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700 }}>
-        {failed ? 'Ödeme geçmedi' : 'Terminal bekleniyor'}
+        {failed ? tr('Ödeme geçmedi', 'Payment failed') : tr('Terminal bekleniyor', 'Waiting for the terminal')}
       </DialogTitle>
       <DialogContent>
         <Stack alignItems="center" spacing={1.5} sx={{ textAlign: 'center', py: 1 }}>
-          {qr ? <Box component="img" alt="Ödeme karekodu" src={qr.image} sx={{ width: 220, maxWidth: '100%' }} /> : failed ? <ErrorOutlineIcon sx={{ fontSize: 56, color: ds.crit }} /> : (
+          {qr ? <Box component="img" alt={tr('Ödeme karekodu', 'Payment QR code')} src={qr.image} sx={{ width: 220, maxWidth: '100%' }} /> : failed ? <ErrorOutlineIcon sx={{ fontSize: 56, color: ds.crit }} /> : (
             <Box sx={{ position: 'relative', display: 'grid', placeItems: 'center' }}>
               <CircularProgress size={72} thickness={3} aria-hidden />
               <CreditCardIcon sx={{ position: 'absolute', fontSize: 32, color: ds.accent }} />
             </Box>
           )}
-          <Typography sx={{ ...displayNumberSx, fontSize: 36 }} aria-label="Çekilecek tutar">
+          <Typography sx={{ ...displayNumberSx, fontSize: 36 }} aria-label={tr('Çekilecek tutar', 'Amount to charge')}>
             {fmtMoney(amount, currency)}
           </Typography>
           <Typography color="text.secondary">
-            {payment?.name ?? 'Kart'}
-            {payment?.tip ? ` · bahşiş ${fmtMoney(payment.tip, currency)} dahil` : ''}
+            {payment?.name ?? tr('Kart', 'Card')}
+            {payment?.tip ? ` · ${tr('bahşiş {amount} dahil', 'including {amount} tip', { amount: fmtMoney(payment.tip, currency) })}` : ''}
           </Typography>
           <Box role="status" aria-live="polite">
             {failed ? (
               <Alert severity="error" sx={{ textAlign: 'left' }}>
-                {payment?.failureMessage || 'Ödeme reddedildi ya da iptal edildi.'}
+                {payment?.failureMessage || tr('Ödeme reddedildi ya da iptal edildi.', 'The payment was declined or cancelled.')}
                 {payment?.failureCode ? ` (${payment.failureCode})` : ''}
               </Alert>
             ) : (
-              <Typography sx={{ color: ds.ink2 }}>{bankQr ? (qr ? 'Müşteri karekodu okutsun.' : 'Banka yanıtı bekleniyor.') : 'Müşteri kartı cihaza okutsun.'} {secs > 0 ? `${secs} sn` : ''}</Typography>
+              <Typography sx={{ color: ds.ink2 }}>{bankQr ? (qr ? tr('Müşteri karekodu okutsun.', 'Ask the customer to scan the code.') : tr('Banka yanıtı bekleniyor.', 'Waiting for the bank.')) : tr('Müşteri kartı cihaza okutsun.', 'Ask the customer to present the card.')} {secs > 0 ? tr('{n} sn', '{n} s', { n: secs }) : ''}</Typography>
             )}
           </Box>
           {error && (
@@ -133,13 +135,13 @@ export function TerminalWait({
         </Stack>
         {failed ? (
           <Stack spacing={1} sx={{ mt: 2 }}>
-            {!onRetry && <Typography variant="body2">Tutarı ve ödeme yöntemini yeniden kontrol edin.</Typography>}
+            {!onRetry && <Typography variant="body2">{tr('Tutarı ve ödeme yöntemini yeniden kontrol edin.', 'Check the amount and the payment method again.')}</Typography>}
             <Stack direction="row" spacing={1}>
               <Button onClick={onOther} variant={onRetry ? 'text' : 'contained'} sx={{ flex: 1, minHeight: 52 }}>
-                {onRetry ? 'Başka yöntem' : 'Ödeme ekranına dön'}
+                {onRetry ? tr('Başka yöntem', 'Another method') : tr('Ödeme ekranına dön', 'Back to payment')}
               </Button>
               {onRetry && <Button variant="contained" onClick={onRetry} sx={{ flex: 1, minHeight: 52, fontWeight: 700 }} autoFocus>
-                Yeniden dene
+                {tr('Yeniden dene', 'Try again')}
               </Button>}
             </Stack>
           </Stack>
@@ -147,22 +149,22 @@ export function TerminalWait({
           <Stack spacing={1} sx={{ mt: 2 }}>
             {elapsed >= CHECK_AFTER_MS && (
               <Button variant="contained" onClick={() => void act('check')} disabled={!!busy} sx={{ minHeight: 52, fontWeight: 700 }}>
-                {busy === 'check' ? 'Kontrol ediliyor…' : 'Kontrol et'}
+                {busy === 'check' ? tr('Kontrol ediliyor…', 'Checking…') : tr('Kontrol et', 'Check')}
               </Button>
             )}
             {elapsed >= CLOSE_AFTER_MS && (
               <Stack direction="row" spacing={1}>
                 <Button color="error" variant="outlined" onClick={() => void act('cancel')} disabled={!!busy} sx={{ flex: 1, minHeight: 52 }}>
-                  {busy === 'cancel' ? 'İptal ediliyor…' : 'İptal et'}
+                  {busy === 'cancel' ? tr('İptal ediliyor…', 'Cancelling…') : tr('İptal et', 'Cancel payment')}
                 </Button>
                 <Button variant="outlined" color="inherit" onClick={onClose} disabled={!!busy} sx={{ flex: 1, minHeight: 52, borderColor: ds.line2 }}>
-                  Kapat (ödeme beklemede kalır)
+                  {tr('Kapat (ödeme beklemede kalır)', 'Close (payment stays pending)')}
                 </Button>
               </Stack>
             )}
             {elapsed < CHECK_AFTER_MS && (
               <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center' }}>
-                Yanıt gelmezse 10 sn sonra "Kontrol et" açılır.
+                {tr('Yanıt gelmezse 10 sn sonra "Kontrol et" açılır.', 'If there is no response, “Check” appears after 10 seconds.')}
               </Typography>
             )}
           </Stack>
