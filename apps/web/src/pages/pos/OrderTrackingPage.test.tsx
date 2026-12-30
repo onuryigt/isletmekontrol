@@ -47,7 +47,7 @@ const bill = {
     { name: 'Çay', quantity: 1, unitPrice: 1000, total: 1000, treat: true, detail: [] },
   ],
   subtotal: 11000, discountTotal: 1000, treatTotal: 1000, serviceCharge: 900, total: 9900,
-  taxes: [{ rateBp: 1000, base: 9000, tax: 900 }], payments: [{ name: 'Nakit', amount: 9900 }],
+  taxes: [{ rateBp: 1000, base: 9000, tax: 900 }], payments: [{ name: 'Nakit', amount: 9900, tip: 1200 }],
   paidTotal: 9900, refundedTotal: 0,
 };
 it('ödenen fişi kişisel alanlar olmadan açar, iade için yeniler ve kodsuz yazdırır', async () => {
@@ -67,6 +67,8 @@ it('ödenen fişi kişisel alanlar olmadan açar, iade için yeniler ve kodsuz y
     expect(document.body).not.toHaveTextContent(/gizli|İade edilen/);
     expect(document.body).toHaveTextContent(/0,25 kg × .*Fıstıklı/);
     expect(document.body).toHaveTextContent(/İkram.*KDV %10.*Nakit/);
+    expect(screen.getByText('Bahşiş').parentElement).toHaveTextContent(/12[,.]00/);
+    expect(screen.getByText('Ödenen').parentElement).toHaveTextContent(/99[,.]00/);
     fireEvent.click(screen.getByText('Yazdır / PDF kaydet'));
     expect(print).toHaveBeenCalledOnce();
     expect(location.hash).toBe('#' + token);

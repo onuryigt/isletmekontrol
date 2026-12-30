@@ -132,6 +132,17 @@ describe('Fiş seçenekleri: toplama, kişi başı, bahşiş ve ikinci dil', () 
     expect(receipts).not.toContain(true);
   });
 
+  it('alınan bahşiş kapanış fişinde ödemenin altında yazılır, para üstü ve kalan doğru kalır', async () => {
+    const cash = (await s.admin().get('/pos/payment-methods').query({ businessId: s.A.businessId }).expect(200)).body.methods.find((m: { kind: string }) => m.kind === 'CASH').id;
+    const t = await s.ticket(s.M(), [corba], { table: 'M6' });
+    const total: number = (await s.relock(s.M(), t.id)).total;
+    await s.cmd(s.M(), await s.relock(s.M(), t.id), { type: 'PAY', paymentMethodId: cash, tip: 3_000, tendered: total + 5_000 });
+    const [receipt] = (await printJobs(k.db, t.id)).filter((j) => j.kind === 'RECEIPT');
+    const rows = lines(receipt!.content, /^(Bahşiş|Verilen|Para üstü|KALAN)/i);
+    expect(rows).toEqual(expect.arrayContaining(['Bahşiş 30,00', 'Para üstü 20,00']));
+    expect(rows.find((l) => /^KALAN/i.test(l))).toMatch(/0,00$/);
+  });
+
   it('basılamayan ya da bilinmeyen dil kaydedilmez; başka hesabın şablonu değiştirilemez', async () => {
     const t = (await s.admin().post('/pos/receipt-templates').send({ businessId: s.A.businessId, kind: 'KITCHEN', name: 'Dil denemesi' }).expect(201)).body;
     for (const secondLanguage of ['ru', 'ar', 'xx']) {

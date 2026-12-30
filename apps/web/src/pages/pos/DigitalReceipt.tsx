@@ -54,7 +54,7 @@ export function parseReceipt(value: unknown) {
     subtotal: cents(r.subtotal), discount: cents(r.discountTotal), treats: cents(r.treatTotal),
     service: cents(r.serviceCharge), total: cents(r.total), paid: cents(r.paidTotal), refunded: cents(r.refundedTotal),
     taxes: list(r.taxes).map(t => ({ rate: cents(t.rateBp) / 100, base: cents(t.base), tax: cents(t.tax) })),
-    payments: list(r.payments).map(p => ({ name: text(p.name), amount: cents(p.amount) })),
+    payments: list(r.payments).map(p => ({ name: text(p.name), amount: cents(p.amount), tip: cents(p.tip ?? 0) })),
   };
 }
 
@@ -107,7 +107,10 @@ export function DigitalReceipt({ bill: b, refresh }: { bill: ReturnType<typeof p
       </Typography>)}
     </Stack>
     <Stack spacing={0.75}>
-      {b.payments.map((p, i) => <Row key={i} label={p.name} amount={money(p.amount)} />)}
+      {b.payments.map((p, i) => <Box key={i}>
+        <Row label={p.name} amount={money(p.amount)} />
+        {p.tip > 0 && <Row label="Bahşiş" amount={money(p.tip)} />}
+      </Box>)}
       <Row label="Ödenen" amount={money(b.paid)} />
       {b.refunded > 0 && <Row label="İade edilen" amount={money(b.refunded)} />}
     </Stack>

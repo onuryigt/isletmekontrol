@@ -136,7 +136,7 @@ export interface BillReceiptData {
   treatTotal: number;
   total: number;
   taxes: { rateBp: number; base: number; tax: number }[];
-  payments: { name: string; amount: number; tendered?: number | null; change?: number; foreign?: { code: string; amount: number; rate: number } }[];
+  payments: { name: string; amount: number; /** Bahşiş (kuruş); `amount` ve `paidTotal` içinde değildir. */ tip?: number; tendered?: number | null; change?: number; foreign?: { code: string; amount: number; rate: number } }[];
   paidTotal: number;
   /** Yanıtı beklenen kart ödemesi var ya da sipariş internetten ödendi; `paidTotal` bunları saymaz. */
   paymentStarted?: boolean;
