@@ -28,6 +28,8 @@ export type Item = {
   prepMinutes?: number;
   /** O anda yanında önerilebilecek ürünler (sırayla) ve bugün satılan adet; yoksa hiçbir şey yazılmaz. */
   suggestions?: string[]; soldToday?: number;
+  /** Paketin içindekiler bu menüdeki fiyatlarla tek tek alınsa tutacağı para; paket daha ucuzsa gelir. */
+  separately?: number;
   /** M11: kökten yaprağa kategori yolu. M31: katalog açıklamasının çevirileri ve alerjen kodları. */
   categoryPath?: string[]; categoryPathNames?: Names[]; descriptions?: Record<string, string>; allergenCodes?: string[];
   tag?: string; tagIds?: string[]; allergens?: string; soldOut: boolean; price: number | null; discount: number; groups: Group[];
@@ -567,6 +569,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
             </div>
             {!i.wideImageUrl && i.imageUrl && <img loading="lazy" className="photo" src={API_BASE + i.imageUrl} alt="" />}
           </div>
+          {!!i.separately && <small>{w.separately} <s>{fmtMoney(i.separately, m.currency)}</s></small>}
           {(description || i.calories != null) && <p lang={i.descriptions?.[lang] ? lang : undefined}>{description} {i.calories != null && i.calories + ' kcal'}</p>}
           {i.prepMinutes != null && <small>Yaklaşık {i.prepMinutes} dakikada hazır</small>}
           {!!i.soldToday && <small>Bugün {i.soldToday} adet satıldı</small>}

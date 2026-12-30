@@ -85,6 +85,7 @@ function PackageCard({ pack: p, onEdit, onArchive, onGrants }: { pack: ItemPacka
         <Typography variant="body2" sx={{ my: 1, overflowWrap: 'anywhere' }}>{[...p.categories, ...p.items].map((x) => x.name).join(', ') || t('Seçilen ürünler menüden kalkmış')}</Typography>
         <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 1 }}>
           {stat(t('Fiyat'), p.price === null ? '–' : fmtMoney(p.price))}
+          {!!p.separately && stat(t('Tek tek alınsa'), fmtMoney(p.separately))}
           {stat(t('Satılan'), fmtNumber(p.sold))}
           {stat(t('Kullanımda'), fmtNumber(p.activeCount))}
           {stat(t('Kalan hak'), fmtNumber(p.leftTotal))}

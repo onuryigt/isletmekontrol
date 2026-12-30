@@ -31,7 +31,7 @@ import { WEEKDAYS } from '../../lib/posPromos';
 import { requestHeld, resultUnknown, wasRepeat, withRequestId } from '../../lib/requestIds';
 import { useSession } from '../../lib/session';
 import { ArticlesCard, CouponsCard, Intro, type IntroItem, SuggestionBox } from './MemberAppMore';
-import { BadgesCard, CatalogSection, ContactConsentCard, OrderSection, ProfileCard, RateBox, SuggestionsCard, useExtras } from './MemberAppExtras';
+import { BadgesCard, CatalogSection, ContactConsentCard, OrderSection, PackagesCard, ProfileCard, RateBox, SuggestionsCard, useExtras } from './MemberAppExtras';
 import { BranchesSection, CardLocation, useNearby } from './MemberAppLocation';
 
 interface Content { id: string; title: string; body: string | null; imageUrl: string | null; coverUrl?: string | null; frames: { imageUrl: string; caption?: string | null }[]; linkUrl: string | null; updatedAt: string }
@@ -345,6 +345,7 @@ function Signed({ token, session, home, onExpired }: { token: string; session: s
             </Stack>
           </SectionCard>
           <CardLocation token={token} nearby={nearby} onAll={() => setTab(4)} />
+          {x && <PackagesCard extras={x} />}
           {x && <BadgesCard extras={x} />}
           {x && <SuggestionsCard extras={x} />}
           <Campaigns home={home} />

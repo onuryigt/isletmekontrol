@@ -514,6 +514,7 @@ const dict: Dictionary = {
   'Tarayıcıyı güncelleyin; gizli pencerede açtıysanız normal pencereye geçin.': 'Обновите браузер; если открыто приватное окно, перейдите в обычное.',
   'Tasarım': 'Шаблоны',
   'Taslak ve cari kart önerisi yazma': 'Запись черновиков и предложений карточек контрагентов',
+  'Tek tek alınsa': 'По отдельности',
   'Tek tek yanıtlar': 'Отдельные ответы',
   'Teknik ayrıntı': 'Технические сведения',
   'Telefon kamerasıyla okutunca ağa bağlanmayı önerir.': 'При сканировании камерой телефон предложит подключиться к сети.',

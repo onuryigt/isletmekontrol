@@ -20,6 +20,7 @@ import { actorName } from '../finance/finance-common';
 import { applyTx } from '../loyalty/loyalty.service';
 import { sha256 } from '../pos/pos-auth.service';
 import { readToken } from '../pos/qr/menu';
+import { memberPackages } from '../pos/packages/packages';
 import { joinScope } from '../pos/loyalty-join.controller';
 import { cardLocation, mapUrl } from '../pos/loyalty-location';
 import { lockMembers, lockRequest, refuseReused, requestReused } from './mobile-repeat';
@@ -237,6 +238,8 @@ export class MobileExtrasService {
         redemptions: redemptions.map((r) => ({ id: r.id, productName: r.productName, points: r.points, code: r.status === 'ISSUED' ? r.code : null, status: r.status, expiresAt: r.expiresAt, closedAt: r.closedAt, createdAt: r.createdAt })),
         badges: badgesOf({ visits: member.visitCount, giftsSent, ratings: ratings.length, redemptions: redemptions.filter((r) => r.status === 'REDEEMED').length, appOrders: orders.length, earned: member.earnedTotal }),
         suggestions: await this.suggestions(tx, member),
+        /** Üyenin kullanabileceği ürün paketleri ve kalan hakları. */
+        packages: await memberPackages(tx, member.id),
         branches: await this.branchList(tx, member.businessId, now),
         profile: { birthMonth: profile?.birthMonth ?? null, birthDay: profile?.birthDay ?? null, autoOff: profile?.autoOff ?? false },
         consent: { contactConsentAt: member.contactConsentAt?.toISOString() ?? null, source: member.contactConsentAt ? (member.contactConsentSource ?? 'PANEL') : null },

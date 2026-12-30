@@ -31,6 +31,7 @@ import { visibleGroups, visibleSlots, type CatalogGroup } from '../selection';
 import { pricedGroups } from '../package-groups';
 import { PosTicketsService } from '../tickets.service';
 import { menuToken, readBusiness, checkLocation, kitchenOpen, MenuScope, readToken, ticketToken, validTicketToken } from './menu';
+import { separatePrice } from '../packages/packages';
 import { categoryParents, checkOrderRules, guestNameOf, tableView, viewWindow, windowOpen, windowText, withGuestName, type MenuView } from './menu-rules';
 import { guestTranslations } from './guest-i18n';
 import { resolveSlug } from './menu-slug';
@@ -251,6 +252,13 @@ export class QrService {
           }))
         }];
       }).sort((a, b) => a.rank - b.rank);
+      // Paket: içindekiler tek tek alınsa ne tutardı. Misafirin bu menüde gördüğü fiyatlarla hesaplanır.
+      const priced = new Map(items.map((i) => [i.id, i]));
+      for (const p of qr.showRequestPrice && items.length ? await tx.posItemPackage.findMany({ where: { businessId, archivedAt: null, menuItemId: { in: [...priced.keys()] } } }) : []) {
+        const pack = priced.get(p.menuItemId)!;
+        const separately = separatePrice(p, pack.price, (id) => (priced.get(id)?.saleUnit === 'KG' ? null : priced.get(id)?.price));
+        if (separately) Object.assign(pack, { separately });
+      }
       const categoryOf = new Map(rows.map((r) => [r.id, r.menuCategoryId]));
       if (term && kioskCfg.categoryIds?.length) items.sort((a, b) => placeOf.get(categoryOf.get(a.id)!)!.order - placeOf.get(categoryOf.get(b.id)!)!.order);
       // Yalnız bu menüde olan ve şu an satılan ürün önerilir. Önerisi olmayan ürünün yanıtı değişmez.

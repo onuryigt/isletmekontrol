@@ -4,6 +4,7 @@ type GuestLabels = Record<string, string | Record<KioskStep, string>> & { prompt
 // Misafirin seçimi yalnız açık menüyü etkiler. Panelin ve kasanın dili değişmez.
 const words = {
   tr: {
+    separately: 'Tek tek alınsa',
     startOrder: "Siparişe başla",
     outOfService: "Hizmet dışı. Siparişinizi kasadan verebilirsiniz.",
     kitchenClosed: "Mutfak şu an kapalı.",
@@ -92,6 +93,7 @@ const words = {
     bill: 'Hesap iste',
   },
   en: {
+    separately: 'Bought separately',
     startOrder: "Start order",
     outOfService: "Out of service. Please order at the counter.",
     kitchenClosed: "The kitchen is currently closed.",
@@ -180,6 +182,7 @@ const words = {
     bill: 'Request bill',
   },
   de: {
+    separately: 'Einzeln gekauft',
     startOrder: "Bestellung starten",
     outOfService: "Außer Betrieb. Bitte bestellen Sie an der Kasse.",
     kitchenClosed: "Die Küche ist derzeit geschlossen.",
@@ -268,6 +271,7 @@ const words = {
     bill: 'Rechnung anfordern',
   },
   fr: {
+    separately: 'Achetés séparément',
     startOrder: "Commencer la commande",
     outOfService: "Hors service. Veuillez commander au comptoir.",
     kitchenClosed: "La cuisine est actuellement fermée.",
@@ -356,6 +360,7 @@ const words = {
     bill: 'Demander l’addition',
   },
   es: {
+    separately: 'Por separado',
     startOrder: "Iniciar pedido",
     outOfService: "Fuera de servicio. Haz tu pedido en caja.",
     kitchenClosed: "La cocina está cerrada en este momento.",
@@ -444,6 +449,7 @@ const words = {
     bill: 'Pedir la cuenta',
   },
   ru: {
+    separately: 'По отдельности',
     startOrder: "Начать заказ",
     outOfService: "Терминал не работает. Сделайте заказ на кассе.",
     kitchenClosed: "Кухня сейчас закрыта.",
@@ -532,6 +538,7 @@ const words = {
     bill: 'Попросить счёт',
   },
   ar: {
+    separately: 'عند الشراء بشكل منفصل',
     startOrder: "بدء الطلب",
     outOfService: "الجهاز خارج الخدمة. يرجى الطلب عند الصندوق.",
     kitchenClosed: "المطبخ مغلق حاليًا.",

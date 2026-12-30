@@ -514,6 +514,7 @@ const dict: Dictionary = {
   'Tarayıcıyı güncelleyin; gizli pencerede açtıysanız normal pencereye geçin.': 'حدّث المتصفح؛ وإن كانت النافذة خاصة فانتقل إلى نافذة عادية.',
   'Tasarım': 'التصاميم',
   'Taslak ve cari kart önerisi yazma': 'كتابة المسودات واقتراح بطاقات الحسابات',
+  'Tek tek alınsa': 'عند الشراء بشكل منفصل',
   'Tek tek yanıtlar': 'الإجابات الفردية',
   'Teknik ayrıntı': 'التفاصيل التقنية',
   'Telefon kamerasıyla okutunca ağa bağlanmayı önerir.': 'عند مسحه بكاميرا الهاتف يُقترح الاتصال بالشبكة.',
