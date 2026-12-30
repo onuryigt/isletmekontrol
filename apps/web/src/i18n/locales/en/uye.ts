@@ -147,6 +147,8 @@ const dict: Dictionary = {
   'Üye ol': 'Join',
   'Üye olun': 'Become a member',
   'Üyelere özel': 'Members only',
+  'Video': 'Video',
+  'Video bu telefonda açılamadı.': 'The video could not be opened on this phone.',
   'Yalnız seçtiklerim': 'Only selected',
   'Yine ister misin?': 'Order again?',
   'Yol tarifi': 'Directions',

@@ -5,6 +5,7 @@
 import { Box, Button, Stack, Typography } from '@mui/material';
 import { type ReactNode, useMemo, useState } from 'react';
 
+import { ArticleVideo } from '../../../components/ArticleVideo';
 import { t } from '../../../i18n';
 import { fmtDate } from '../../../lib/format';
 import { cleanHtml } from '../../../lib/richText';
@@ -65,6 +66,7 @@ export interface PreviewContent {
   summary: string;
   imageUrl: string;
   coverUrl: string;
+  videoUrl?: string;
   frames: { imageUrl: string; caption: string }[];
   linkUrl: string;
   startsAt: string;
@@ -115,7 +117,7 @@ function ArticlePreview({ f }: { f: PreviewContent }) {
         </Box>
       </Stack>
       <Stack spacing={1.5} tabIndex={0} sx={{ p: 1.5, maxHeight: 360, overflowY: 'auto' }}>
-        {f.imageUrl && <Picture src={f.imageUrl} sx={{ width: '100%', maxHeight: 180, objectFit: 'cover', borderRadius: 2 }} />}
+        {f.videoUrl ? <ArticleVideo src={f.videoUrl} poster={f.imageUrl} title={f.title} broken={t('Video bu tarayıcıda açılmıyor; müşterilerin bir kısmı da göremeyebilir. MP4 (H.264) olarak kaydedip yeniden yükleyin.')} /> : f.imageUrl && <Picture src={f.imageUrl} sx={{ width: '100%', maxHeight: 180, objectFit: 'cover', borderRadius: 2 }} />}
         <Typography variant="h6" component="p" fontWeight={700} sx={wrap}>{f.title.trim() || t('Başlık')}</Typography>
         <Box inert sx={{ ...wrap, lineHeight: 1.6, '& a': { color: 'primary.main', textDecoration: 'underline' }, '& h2': { fontSize: 20 }, '& h3': { fontSize: 17 }, '& blockquote': { bgcolor: 'action.hover', borderRadius: 1, px: 1.5, py: 1, mx: 0 } }} dangerouslySetInnerHTML={{ __html: html }} />
       </Stack>

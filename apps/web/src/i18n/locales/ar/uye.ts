@@ -147,6 +147,8 @@ const dict: Dictionary = {
   'Üye ol': 'انضم',
   'Üye olun': 'انضم إلى برنامج العضوية',
   'Üyelere özel': 'للأعضاء فقط',
+  'Video': 'فيديو',
+  'Video bu telefonda açılamadı.': 'تعذّر فتح الفيديو على هذا الهاتف.',
   'Yalnız seçtiklerim': 'المحدد فقط',
   'Yine ister misin?': 'هل ترغب في طلبه مجددًا؟',
   'Yol tarifi': 'الاتجاهات',

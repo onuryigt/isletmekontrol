@@ -13,7 +13,7 @@ import { fmtDateTime, fmtNumber } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { draggingSx, useSortable } from '../pos/Sortable';
 import { type Content, type ContentKind, type Features, isoTime, KEYS, localTime, type Overview } from './appAdmin';
-import { AppImageField } from './AppMedia';
+import { AppImageField, AppVideoField } from './AppMedia';
 import { ContentPreview } from './AppPreview';
 
 const INTRO_LIMIT = 5;
@@ -38,6 +38,7 @@ function ContentDialog({ businessId, business, kind, initial, features, nextOrde
     summary: initial?.summary ?? '',
     imageUrl: initial?.imageUrl ?? '',
     coverUrl: initial?.coverUrl ?? '',
+    videoUrl: initial?.videoUrl ?? '',
     frames: initial?.frames?.length ? initial.frames.map((x) => ({ imageUrl: x.imageUrl, caption: x.caption ?? '' })) : kind === 'STORY' ? [{ imageUrl: '', caption: '' }] : [],
     linkUrl: initial?.linkUrl ?? '',
     startsAt: localTime(initial?.startsAt),
@@ -59,6 +60,7 @@ function ContentDialog({ businessId, business, kind, initial, features, nextOrde
         body: f.body || null,
         imageUrl: f.imageUrl || null,
         ...(article ? { summary: f.summary.trim() || null } : {}),
+        ...(article && features?.video ? { videoUrl: f.videoUrl || null } : {}),
         ...(kind === 'STORY' && features?.storyCover ? { coverUrl: f.coverUrl || null } : {}),
         frames: kind === 'STORY' ? f.frames.filter((x) => x.imageUrl).map((x) => ({ imageUrl: x.imageUrl, caption: x.caption || null })) : null,
         linkUrl: article ? null : f.linkUrl || null,
@@ -102,6 +104,7 @@ function ContentDialog({ businessId, business, kind, initial, features, nextOrde
           ) : (
             <AppImageField {...media} label={t('Görsel')} value={f.imageUrl} onChange={(v) => setF((x) => ({ ...x, imageUrl: v }))} />
           )}
+          {article && features?.video && <AppVideoField businessId={businessId} onBusy={media.onBusy} value={f.videoUrl} onChange={(v) => setF((x) => ({ ...x, videoUrl: v }))} />}
           {!article && <TextField label={t('Bağlantı (isteğe bağlı)')} placeholder={t('https://… ya da /menu')} value={f.linkUrl} onChange={(e) => setF({ ...f, linkUrl: e.target.value })} />}
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <TextField type="datetime-local" label={article ? t('Yayın tarihi') : t('Yayın başlangıcı')} value={f.startsAt} onChange={(e) => setF({ ...f, startsAt: e.target.value })} helperText={article ? t('Boşsa hemen yayınlanır.') : undefined} slotProps={{ inputLabel: { shrink: true } }} fullWidth />

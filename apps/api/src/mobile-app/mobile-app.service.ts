@@ -37,7 +37,7 @@ import { ATTEMPT_MS, CloseAction, leftOf, PreparedRefund, reserveRefund, settleR
 import { openConnectionSecret, sealConnectionSecret } from '../pos-hub/secret';
 import { allowedEndpoint, generatePushKeys, MOBILE_PUSH_SENDER, PushKeys, PushSender } from './web-push';
 import { usageCounts } from '../pos/promo-rights';
-import { embeddedImage, imageAddress, lockMobileContent, storeMobileImage } from './mobile-files';
+import { embeddedImage, imageAddress, lockMobileContent, storeMobileImage, storeMobileVideo, videoAddress } from './mobile-files';
 import { cleanRichText, plainText } from './rich-text';
 import { tmsg } from '../i18n/msg';
 import { t, translateText } from '../i18n/dictionary';
@@ -74,6 +74,7 @@ export interface ContentInput {
   title: string;
   body?: string | null;
   summary?: string | null;
+  videoUrl?: string | null;
   imageUrl?: string | null;
   coverUrl?: string | null;
   frames?: { imageUrl: string; caption?: string | null }[] | null;
@@ -132,7 +133,7 @@ const day = (v: string | null | undefined) => {
   return d;
 };
 
-const articleCard = (c: MobileContent) => ({ id: c.id, title: c.title, summary: c.summary ?? plainText(c.body ?? '').slice(0, 160), imageUrl: c.imageUrl, publishedAt: c.startsAt ?? c.createdAt, updatedAt: c.updatedAt });
+const articleCard = (c: MobileContent) => ({ id: c.id, title: c.title, summary: c.summary ?? plainText(c.body ?? '').slice(0, 160), imageUrl: c.imageUrl, video: !!c.videoUrl, publishedAt: c.startsAt ?? c.createdAt, updatedAt: c.updatedAt });
 
 /**
  * Panele dönen kampanya. Eski ekran yalnız kendi bildiği durum ve kitleyi gösterebilir: ileri tarihli kampanya
@@ -292,7 +293,7 @@ export class MobileAppService {
       await this.open(tx, accountId, businessId);
       const row = await tx.mobileContent.findFirst({ where: { id, businessId, kind: 'ARTICLE', ...live(new Date()) } });
       if (!row) throw new NotFoundException('Yazı bulunamadı.');
-      return { ...articleCard(row), html: row.body ?? '' };
+      return { ...articleCard(row), html: row.body ?? '', videoUrl: row.videoUrl };
     });
   }
 
@@ -735,7 +736,7 @@ export class MobileAppService {
         articles: contents.filter((c) => c.kind === 'ARTICLE').sort((x, y) => +(y.startsAt ?? y.createdAt) - +(x.startsAt ?? x.createdAt)),
         campaigns: campaigns.map((c) => ({ ...campaignView(c), opened: openedBy.get(c.id) ?? 0 })),
         permissions: { content: can('MOBILE_CONTENT'), notify: can('MOBILE_NOTIFY'), payment: can('MOBILE_PAYMENT'), loyalty: can('LOYALTY_MANAGE') },
-        features: { files: true, storyCover: true, intro: true, articles: true, schedule: true, selectedMembers: true, branchInfo: true, welcome: true },
+        features: { files: true, video: true, storyCover: true, intro: true, articles: true, schedule: true, selectedMembers: true, branchInfo: true, welcome: true },
         pushDriver: this.push.driver,
         payDriver: this.pay.driver,
       };
@@ -749,6 +750,15 @@ export class MobileAppService {
       return actorName(tx, access);
     });
     return storeMobileImage(this.db, { accountId: access.accountId, businessId }, file, by);
+  }
+
+  /** Yazının videosunu yükler; dönen adres `videoUrl` alanına yazılır. */
+  async uploadVideo(access: Access, businessId: string, file: Buffer | undefined) {
+    const by = await this.db.run(access, async (tx) => {
+      await this.business(tx, access, businessId, ['MOBILE_CONTENT']);
+      return actorName(tx, access);
+    });
+    return storeMobileVideo(this.db, { accountId: access.accountId, businessId }, file, by);
   }
 
   /** Eski ekran küçük resmi isteğin içine gömer; o da dosyaya yazılır. Çözülemeyen resim bugünkü gibi olduğu gibi kalır. */
@@ -786,6 +796,7 @@ export class MobileAppService {
       if (article && !plainText(body ?? '')) throw new BadRequestException('Yazının metnini girin.');
       // Temizlenmiş metin yeniden kaydedilebilmeli: saklanan uzunluk istek sınırını aşmaz.
       if (article && (plainText(body!).length > 30_000 || body!.length > 100_000)) throw new BadRequestException('Yazı çok uzun. En çok 30.000 karakter yazın ya da yazıyı ikiye bölün.');
+      if (!article && dto.videoUrl) throw new BadRequestException('Video yalnız yazıya eklenir.');
       if (!article && body && body.length > 600) throw new BadRequestException('Metin en fazla 600 karakter olabilir.');
       const data = {
         kind: dto.kind,
@@ -795,6 +806,7 @@ export class MobileAppService {
         summary: dto.summary === undefined ? undefined : dto.summary?.trim() || null,
         imageUrl,
         coverUrl: dto.coverUrl === undefined ? undefined : await imageAddress(tx, scope, dto.coverUrl),
+        videoUrl: dto.videoUrl === undefined ? undefined : await videoAddress(tx, scope, dto.videoUrl),
         frames: frames ?? undefined,
         linkUrl: cleanLink(dto.linkUrl),
         startsAt,

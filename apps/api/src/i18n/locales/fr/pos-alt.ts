@@ -822,6 +822,11 @@ const sozluk: Record<string, string> = {
   "Bu işlem anahtarın şubelerinin dışında.": "Cette opération est hors des succursales de la clé.",
   "Anahtarı açan kişinin bu şubede depo transferi yetkisi kalmamış. Yetkisi olan biri anahtarı yenilemeli.": "La personne qui a ouvert la clé n’a plus le droit de faire des transferts dans cette succursale. Une personne autorisée doit renouveler la clé.",
   "İndirim yapılacak ürün ya da kategori bulunamadı.": "Le produit ou la catégorie de la remise est introuvable.",
+  "MP4 ya da WebM biçiminde en fazla 25 MB bir video seçin.": "Choisissez une vidéo MP4 ou WebM de 25 Mo maximum.",
+  "Yüklenen video bulunamadı. Videoyu yeniden seçin.": "La vidéo importée est introuvable. Choisissez-la de nouveau.",
+  "Video alanı doldu (500 MB). Eski yazılardan video kaldırıp yarın yeniden deneyin.": "L’espace vidéo est plein (500 Mo). Retirez des vidéos d’anciens articles et réessayez demain.",
+  "Video bulunamadı.": "Vidéo introuvable.",
+  "Video yalnız yazıya eklenir.": "Une vidéo ne peut être ajoutée qu’à un article.",
 };
 
 export default sozluk;

@@ -15085,6 +15085,8 @@ model MobileContent {
   frames        Json?
   /// Hikâye kapağı; boşsa ilk kare gösterilir.
   coverUrl      String?   @map("cover_url")
+  /// Yazının videosu; yalnız yüklenen dosya (MobileFile).
+  videoUrl      String?   @map("video_url")
   /// Yazının kısa açıklaması. Yazının zengin metni `body` alanındadır (temizlenmiş).
   summary       String?
   linkUrl       String?   @map("link_url")

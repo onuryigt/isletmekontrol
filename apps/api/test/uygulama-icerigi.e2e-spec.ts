@@ -129,6 +129,56 @@ describe('Uygulama içeriği ve üye bildirimleri', () => {
     });
   });
 
+  describe('yazıya video', () => {
+    /** Baytlarından MP4 olduğu anlaşılan küçük dosya. */
+    const clip = (size = 4096) => Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypmp42'), Buffer.alloc(size - 12, 7)]);
+    const sendVideo = (data: Buffer, k = a) => k.api.post('/mobile-admin/videos').query(q(k)).attach('file', data, 'tarif.mp4');
+    const article = (body: object, status = 201, k = a) => content({ kind: 'ARTICLE', title: 'Tarif', body: '<p>Mercimek</p>', ...body }, status, k);
+    const read = async (id: string) => (await http().get('/mobile-app/articles/' + id).set(appH()).expect(200)).body;
+
+    it('video yüklenir, yazıda döner, parça parça okunur; alanı bilmeyen ekran silmez, null kaldırır', async () => {
+      expect((await overview()).features).toMatchObject({ video: true });
+      const data = clip();
+      const { url, size } = (await sendVideo(data).expect(201)).body;
+      expect(size).toBe(4096);
+      const { id } = (await article({ videoUrl: url })).body;
+      expect(await read(id)).toMatchObject({ videoUrl: url });
+      const listed = (await http().get('/mobile-app/articles').set(appH()).expect(200)).body.items.find((x: { id: string }) => x.id === id);
+      expect(listed).toMatchObject({ video: true });
+      expect(listed).not.toHaveProperty('videoUrl');
+      expect((await overview()).articles.find((x: { id: string }) => x.id === id).videoUrl).toBe(url);
+      const part = await served(url).set('Range', 'bytes=0-1').expect(206);
+      expect(part.headers).toMatchObject({ 'content-type': 'video/mp4', 'content-range': 'bytes 0-1/4096', 'x-content-type-options': 'nosniff' });
+      await served(url).set('Range', 'bytes=9000-').expect(416);
+      const patch = (body: object) => a.api.patch('/mobile-admin/contents/' + id).send({ ...q(), kind: 'ARTICLE', title: 'Tarif', body: '<p>Mercimek</p>', ...body }).expect(200);
+      await patch({});
+      expect((await read(id)).videoUrl).toBe(url);
+      await patch({ videoUrl: null });
+      expect((await read(id)).videoUrl).toBeNull();
+    });
+
+    it('video olmayan, büyük, başka hesabın ya da dış adresteki dosya reddedilir; görsel yerine video, video yerine görsel yazılmaz', async () => {
+      await sendVideo(await photo(400, 300)).expect(400);
+      expect((await sendVideo(clip(25 * 1024 * 1024 + 1)).expect(413)).body.code).toBe('FILE_TOO_LARGE');
+      const mine = (await sendVideo(clip()).expect(201)).body.url, theirs = (await sendVideo(clip(), b).expect(201)).body.url;
+      for (const videoUrl of [theirs, 'https://ornek.invalid/video.mp4', await uploaded()]) await article({ videoUrl }, 400);
+      await article({ imageUrl: mine }, 400);
+      await content({ kind: 'SLIDER', imageUrl: await uploaded(), videoUrl: mine }, 400);
+    });
+
+    it('kullanılmayan video ertesi günkü yüklemede silinir, yazıdaki kalır; alan dolunca yeni video alınmaz', async () => {
+      const used = (await sendVideo(clip()).expect(201)).body.url as string, unused = (await sendVideo(clip()).expect(201)).body.url as string;
+      await article({ videoUrl: used });
+      await db.query(`UPDATE mobile_files SET created_at = now() - interval '2 days' WHERE mime = 'video/mp4' AND business_id = $1`, [a.businessId]);
+      await uploaded();
+      await served(used).expect(200);
+      await served(unused).expect(404);
+      await db.query(`UPDATE mobile_files SET size = 500 * 1024 * 1024 WHERE business_id = $1 AND mime = 'video/mp4'`, [a.businessId]);
+      expect((await sendVideo(clip()).expect(400)).body.code).toBe('VIDEO_SPACE');
+      expect((await upload(await photo(400, 300))).status).toBe(201);
+    });
+  });
+
   it('kendi dosya adresimiz tam https adresiyle yapıştırılınca da kullanılan sayılır; hediyedeki görsel silinmez', async () => {
     const [slide, gift, unused] = [await uploaded(), await uploaded(), await uploaded()];
     const id = (url: string) => url.slice(-41, -5);

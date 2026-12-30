@@ -53,6 +53,8 @@ export class ContentDto extends BusinessQueryDto {
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 100_000) body?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 300) summary?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 2000) coverUrl?: string | null;
+  /** Yalnız yazıda: `POST /mobile-admin/videos` ile yüklenen dosyanın adresi. */
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 2000) videoUrl?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 560_000) imageUrl?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => FrameDto) frames?: FrameDto[] | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 2000) linkUrl?: string | null;
