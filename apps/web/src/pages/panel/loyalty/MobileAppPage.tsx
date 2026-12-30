@@ -5,6 +5,7 @@
  */
 import { Alert, Button, Grid, Stack, Tab, Table, TableBody, TableCell, TableHead, TableRow, Tabs, TextField } from '@mui/material';
 import { type ReactNode, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
@@ -92,6 +93,9 @@ const TABS: [TabKey, string, keyof NonNullable<Overview['permissions']>][] = [
   ['branches', tx('Şubeler'), 'content'], ['orders', tx('Siparişler'), 'loyalty'], ['reports', tx('Raporlar'), 'loyalty'], ['gifts', tx('Hediyeler'), 'loyalty'], ['payments', tx('Ödemeler'), 'payment'],
 ];
 
+/** Bölümün adresteki adı (`?sekme=`): rehber ve bağlantı bölümü doğrudan açar. */
+export const APP_TAB_SLUG: Record<TabKey, string> = { content: 'icerik', notify: 'bildirimler', auto: 'otomatik', catalog: 'katalog', ratings: 'degerlendirmeler', branches: 'subeler', orders: 'siparisler', reports: 'raporlar', gifts: 'hediyeler', payments: 'odemeler' };
+
 /** İşletmeler sadakat kapsamından gelir; yalnız içerik, bildirim ya da ödeme izni olan kişi de seçebilir. */
 export function MobileAppPage() {
   const units = useLoyaltyUnits(true);
@@ -99,7 +103,9 @@ export function MobileAppPage() {
 }
 
 function AppAdmin({ businessId, branches, pending, error, select }: { businessId: string | undefined; branches: { id: string; name: string }[]; pending: boolean; error: unknown; select: ReactNode }) {
-  const [picked, setTab] = useState<TabKey>('content');
+  const [params, setParams] = useSearchParams();
+  const picked = TABS.find(([k]) => APP_TAB_SLUG[k] === params.get('sekme'))?.[0];
+  const setTab = (k: TabKey) => setParams((p) => { p.set('sekme', APP_TAB_SLUG[k]); return p; }, { replace: true });
   // İleri tarihli kampanya beklerken yenilenmez; gönderim başlayınca ilerleme izlenir.
   const q = useAdmin<Overview>('mobile-admin', '/mobile-admin', businessId, {}, (d) => (d?.campaigns.some((c) => ['QUEUED', 'SENDING'].includes(stateOf(c))) ? 5000 : false));
   const tabs = TABS.filter(([, , need]) => q.data?.permissions?.[need] !== false);
@@ -131,6 +137,7 @@ function AppAdmin({ businessId, branches, pending, error, select }: { businessId
           <Tabs value={tab} onChange={(_, v: TabKey) => setTab(v)} variant="scrollable" allowScrollButtonsMobile aria-label={t('Uygulama bölümleri')} data-tour="k-mobil-sekmeler">
             {tabs.map(([k, label]) => <Tab key={k} value={k} label={t(label)} />)}
           </Tabs>
+          <Stack spacing={2} data-tour="k-mobil-bolum">
           {tab === 'content' && <ContentsTab key={businessId} businessId={businessId} data={q.data} />}
           {tab === 'notify' && <CampaignsTab key={businessId} businessId={businessId} data={q.data} />}
           {tab === 'auto' && <AutoRulesTab key={businessId} businessId={businessId} type={q.data.program?.type} />}
@@ -141,6 +148,7 @@ function AppAdmin({ businessId, branches, pending, error, select }: { businessId
           {tab === 'reports' && <ReportsTab key={businessId} businessId={businessId} />}
           {tab === 'gifts' && <GiftsTab businessId={businessId} type={q.data.program?.type} />}
           {tab === 'payments' && <PaymentsTab businessId={businessId} />}
+          </Stack>
         </Stack>
       )}
     </>

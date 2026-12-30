@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { MyAccess } from '../../../api/types';
 import type { AiConnection, AiConnectionList, AiOverview, AiWriteAction, AiWriteActionList } from '../../../lib/ai';
 import { VIEW_KEY } from '../../../lib/session';
-import { ACCOUNT_ID, ownerAccess, reply, type Route, signedInRoutes } from '../../../test/fakeApi';
+import { ACCOUNT_ID, type FakeRequest, ownerAccess, reply, type Route, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -87,6 +87,28 @@ describe('dış asistan izinleri', () => {
     await userEvent.click(create);
     await waitFor(() => expect(api.find('POST', '/ai/connections')).toHaveLength(1));
     expect(api.find('POST', '/ai/connections')[0].body).toEqual({ name: 'Kasa', days: 30, allCategories: true, writeTools: ['stok_kalemi_oner'] });
+  });
+
+  it('süresi dolan bağlantı uyarılır ve eski izinleriyle yeniden bağlanır; yenisi varsa uyarı kalkar', async () => {
+    const old: AiConnection = { ...conn, status: 'EXPIRED', statusLabel: 'Süresi doldu', daysLeft: 0 }; // i18n-ignore: test verisi
+    const soon: AiConnection = { ...conn, id: 'k-2', name: 'Telefon', clientKind: 'OAUTH', daysLeft: 2 };
+    const other: AiConnection = { ...conn, id: 'k-3', name: 'Deniz', mine: false, daysLeft: 1 };
+    let items = [old, soon, other];
+    const { api } = open({
+      'GET /ai/connections': () => ({ ...list, items }),
+      'POST /ai/connections': () => { items = [{ ...conn, id: 'k-4', expiresAt: '2027-01-30T08:00:00Z' }, ...items]; return reply(201, { token: 'ikm_x', connection: conn }); },
+    });
+    expect(await screen.findByText(/"Depo" bağlantısının süresi doldu/)).toBeVisible();
+    expect(screen.getByText(/"Telefon" bağlantısının süresi .* yeniden onaylayın/)).toBeVisible();
+    expect(screen.queryByText(/"Deniz" bağlantısının/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Telefon için yeniden bağla' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Depo için yeniden bağla' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Depo yeniden bağlansın' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Anahtar oluştur' }));
+    await waitFor(() => expect(api.find('POST', '/ai/connections')[0]?.body).toEqual({ name: 'Depo', days: 30, categories: ['OPERATIONS'], writeTools: ['fatura_taslagi_yaz'] }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Tamam, anahtarı kopyaladım' }));
+    await waitFor(() => expect(screen.queryByText(/"Depo" bağlantısının/)).toBeNull());
+    expect(screen.getByText(/"Telefon" bağlantısının/)).toBeInTheDocument();
   });
 
   it('bağlantının adı ve yazma araçları değişir; bağlanma günü ve onaylayan görünür', async () => {
@@ -189,4 +211,66 @@ it('bağlantı sayfasında kişinin yetkisindeki her veri grubundan bir örnek s
   expect(screen.getByLabelText('Personel')).toHaveValue('Bugün kim çalışıyor?');
   expect(screen.queryByDisplayValue('Dün ne sattık?')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Satış kopyala' })).toBeInTheDocument();
+});
+
+describe('dış asistan bağlama anlatımı', () => {
+  beforeEach(() => sessionStorage.clear());
+  const none = { ...list, items: [], totals: { ...list.totals, active: 0 } };
+  const oauth: AiConnection = { ...conn, id: 'k-9', name: 'Claude', clientKind: 'OAUTH', oauthPending: false };
+
+  it('hazırken üç koşulu yazar; adımlar bağlantı onaylanınca kendiliğinden son ekrana geçer', async () => {
+    let now: AiConnectionList = { ...none, items: [conn], totals: { ...none.totals, active: 1 } };
+    open({ 'GET /ai/connections': () => now });
+    expect(await screen.findByRole('region', { name: 'Bağlanmaya hazır' })).toHaveTextContent('Yeni bağlantı için yer var (1 / 10).');
+    fireEvent.click(screen.getByRole('button', { name: 'Claude için adım adım bağla' }));
+    const guide = await screen.findByRole('dialog', { name: 'Claude ile bağlama' });
+    expect(within(guide).getByLabelText('Sunucu adresi')).toHaveValue(`${window.location.origin}/api/mcp`);
+    expect(within(guide).getByRole('link', { name: 'Claude sayfasını aç' })).toHaveAttribute('target', '_blank');
+    // Onay ekranı açılmış ama tamamlanmamış bağlantı sayılmaz.
+    now = { ...now, items: [{ ...oauth, oauthPending: true }, conn] };
+    document.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(() => expect(screen.getAllByText(/tamamlanmadı/).length).toBeGreaterThan(0));
+    expect(screen.queryByRole('dialog', { name: 'Claude bağlandı' })).toBeNull();
+    now = { ...now, items: [oauth, conn] };
+    document.dispatchEvent(new Event('visibilitychange'));
+    const done = await screen.findByRole('dialog', { name: 'Claude bağlandı' });
+    expect(within(done).getByLabelText('Örnek soru')).toHaveValue('Dünkü ciro ne kadardı?');
+  });
+
+  it('arşiv görünümünden açılınca eski etkin bağlantıyı yeni saymaz; yarım kalan bağlantı tamamlanınca sayar', async () => {
+    const half = { ...oauth, id: 'yarim', oauthPending: true };
+    let now: AiConnectionList = { ...none, items: [oauth, half], totals: { ...none.totals, active: 1 } };
+    const { api } = open({ 'GET /ai/connections': (r: FakeRequest) => (r.query.get('archived') === 'true' ? { ...now, items: [] } : now) });
+    fireEvent.click(await screen.findByRole('switch', { name: 'Arşivdekiler' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Claude için adım adım bağla' }));
+    await screen.findByRole('dialog', { name: 'Claude ile bağlama' });
+    const seen = () => api.calls.filter((c) => c.path === '/ai/connections').length;
+    const n = seen();
+    document.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(() => expect(seen()).toBeGreaterThan(n));
+    expect(screen.getByRole('dialog', { name: 'Claude ile bağlama' })).toBeInTheDocument();
+    now = { ...now, items: [oauth, { ...half, oauthPending: false }] };
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(await screen.findByRole('dialog', { name: 'Claude bağlandı' })).toBeInTheDocument();
+  });
+
+  it('ayar kapalıysa yönetici ayara gider, destek isteği konusu dolu açılır; adım adım bağlama çıkmaz', async () => {
+    const access = withAi(ownerAccess());
+    access.permissions.SUPPORT_CREATE = 'ACCOUNT';
+    open({ ...signedInRoutes(access), 'GET /ai': overview(false), 'GET /ai/connections': { ...none, connectionsEnabled: false } });
+    const box = await screen.findByRole('region', { name: 'Bağlanmak için eksik var' });
+    expect(box).toHaveTextContent('Dış asistan bağlantısı kapalı. Yapay zekâ ayarlarından açın.');
+    expect(box).not.toHaveTextContent('izniniz yok');
+    expect(within(box).getByRole('link', { name: 'Ayarı aç' })).toHaveAttribute('href', '/panel/yapay-zeka?sekme=ayarlar');
+    expect(within(box).getByRole('link', { name: 'Destek iste' }).getAttribute('href')).toMatch(/^\/panel\/destek\?yeni=1&.*konu=/);
+    expect(screen.queryByRole('button', { name: /adım adım bağla/ })).toBeNull();
+  });
+
+  it('izin yoksa ve sınır doluysa ikisini de söyler', async () => {
+    open({ 'GET /ai': { ...overview(false), canManage: false }, 'GET /ai/connections': { ...none, totals: { ...none.totals, active: 10 } } });
+    const box = await screen.findByRole('region', { name: 'Bağlanmak için eksik var' });
+    expect(box).toHaveTextContent('Asistan bağlama izniniz yok.');
+    expect(box).toHaveTextContent('Bağlantı sınırı doldu (10 / 10).');
+    expect(within(box).queryByRole('link', { name: 'Ayarı aç' })).toBeNull();
+  });
 });

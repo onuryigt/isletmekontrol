@@ -101,6 +101,31 @@ describe('liste fiyatları', () => {
     await waitFor(() => expect(api.find('PUT', `/pos-admin/price-lists/${LIST}/prices`)[0]?.body).toEqual({ prices: [{ target: `item:${LATTE}`, price: null }, { target: `item:${MOCHA}`, price: 12050 }] }));
   });
 
+  it('başkasının değiştirdiği fiyat ezilmez: yeni fiyat satırda yazar, ikinci kayıt onu görerek gider', async () => {
+    const user = userEvent.setup();
+    let now = 9500;
+    const { api } = open(detail, {
+      [`GET /pos-admin/price-lists/${LIST}`]: () => view({ acceptsWas: true, prices: [{ target: `item:${LATTE}`, name: 'Latte', centerPrice: 8500, price: now }] }),
+      [`PUT /pos-admin/price-lists/${LIST}/prices`]: () => {
+        if (now === 9700) return view({ acceptsWas: true });
+        now = 9700;
+        return reply(409, { statusCode: 409, code: 'POS_PRICE_LIST_STALE', message: 'x', prices: [{ target: `item:${LATTE}`, price: 9700 }] });
+      },
+    });
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Latte: liste fiyatı' }), { target: { value: '100' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Mocha: liste fiyatı' }), { target: { value: '120' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Ara' }), { target: { value: 'moc' } });
+    await user.click(screen.getByRole('button', { name: '2 fiyatı kaydet' }));
+    expect(await screen.findByText(/^Bu arada ₺97(,00)? oldu$/)).toBeInTheDocument();
+    expect(screen.getByText(/siz düzenlerken değişti/)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Latte: liste fiyatı' })).toHaveValue('100');
+    await user.click(screen.getByRole('button', { name: '2 fiyatı kaydet' }));
+    await waitFor(() => expect(api.find('PUT', `/pos-admin/price-lists/${LIST}/prices`)).toHaveLength(2));
+    const sent = api.find('PUT', `/pos-admin/price-lists/${LIST}/prices`).map((c) => (c.body as { prices: object[] }).prices);
+    expect(sent[0]).toEqual([{ target: `item:${LATTE}`, price: 10000, was: 9500 }, { target: `item:${MOCHA}`, price: 12000, was: null }]);
+    expect(sent[1]).toEqual([{ target: `item:${LATTE}`, price: 10000, was: 9700 }, { target: `item:${MOCHA}`, price: 12000, was: null }]);
+  });
+
   it('kayıt sürerken fiyat değişmez; ikinci kayıt ilkiyle yarışmaz', async () => {
     const user = userEvent.setup();
     let release!: () => void;

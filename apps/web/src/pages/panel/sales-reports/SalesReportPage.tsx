@@ -895,8 +895,10 @@ export function SalesReportPage() {
             </>
           )}
           {data.sections?.map(s => {
-            const hourly = s.title === 'Saatlik ürün satışları';
-            if (!hourly && s.title !== 'Ürüne göre kuver') return null;
+            // Bölümün adı sunucudan seçili dilde gelir; bölüm sütunlarından tanınır.
+            const has = (key: string) => s.columns.some((c) => c.key === key);
+            const hourly = has('avgUnits') && has('avgRevenue');
+            if (!hourly && !(has('covers') && has('price'))) return null;
             return <ReportComparison currency={data.currency} key={s.title} title={s.title} labels={s.rows.map(r => String(hourly ? r.hour : r.name))} kind="number" series={[
               { name: hourly ? translate('Günlük ortalama adet') : translate('Kuver ortalaması'), values:s.rows.map(r => Number(hourly ? r.avgUnits : r.covers)) },
               { name: hourly ? translate('Günlük ortalama ciro') : translate('Fiyat ortalaması'), axis:'right', values:s.rows.map(r => Number(hourly ? r.avgRevenue : r.price)) }

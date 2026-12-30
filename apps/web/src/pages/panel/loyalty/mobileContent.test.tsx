@@ -13,11 +13,11 @@ const content = (id: string, title: string, over: Record<string, unknown> = {}) 
 const campaign = (id: string, title: string, over: Record<string, unknown> = {}) => ({ id, title, body: 'Metin', url: null, imageUrl: null, audience: 'ALL', audienceType: 'ALL', audienceValue: null, selectedCount: 0, status: 'DRAFT', state: 'DRAFT', scheduledAt: null, targeted: 0, delivered: 0, failed: 0, unknown: 0, opened: 0, sentAt: null, sentByName: null, createdByName: 'Sahip', createdAt: '2026-12-01T00:00:00Z', ...over });
 const overview = (over: Record<string, unknown> = {}) => ({ business: 'Deneme', program: { active: true, name: 'Kart', type: 'POINTS' }, appToken: 'imza', stats: { members: 5, appUsers: 2, withDevice: 1 }, contents: [], intro: [], articles: [], campaigns: [], permissions: { content: true, notify: true, payment: true, loyalty: true }, features: FEATURES, pushDriver: 'http', payDriver: 'FAKE', ...over });
 
-function open(data: unknown, routes: Record<string, unknown> = {}, permissions: Record<string, string> = { LOYALTY_MANAGE: 'ACCOUNT' }) {
+function open(data: unknown, routes: Record<string, unknown> = {}, permissions: Record<string, string> = { LOYALTY_MANAGE: 'ACCOUNT' }, search = '') {
   const base = ownerAccess();
   const rest = Object.fromEntries(Object.entries(base.permissions).filter(([k]) => !/^(LOYALTY|MOBILE)_/.test(k)));
   const access = { ...base, ...(permissions.LOYALTY_MANAGE ? {} : { role: 'MANAGER' }), permissions: { ...rest, ...permissions }, modules: { LOYALTY: true } } as unknown as MyAccess;
-  return renderApp('/panel/sadakat/mobil-uygulama', { token: 'tok', accountId: ACCOUNT_ID, routes: {
+  return renderApp(`/panel/sadakat/mobil-uygulama${search}`, { token: 'tok', accountId: ACCOUNT_ID, routes: {
     ...signedInRoutes(access),
     'GET /loyalty/scope': { items: [{ branchId: 'br', branchName: 'Merkez', businessId: 'bz', businessName: 'Deneme', canManage: true }], businesses: [{ id: 'bz', name: 'Deneme', canManage: true, programActive: true, programType: 'POINTS', programName: 'Kart' }], smsEnabled: false },
     'GET /mobile-admin': data,
@@ -179,4 +179,18 @@ it('içerik penceresi türüne göre telefondaki hâlini gösterir', async () =>
   box = within(within(await screen.findByRole('dialog')).getByRole('region', { name: 'Telefonda ön izleme' }));
   expect(box.queryByText('Tatlı haftası')).toBeNull();
   expect(box.getByText(/Başlık uygulamada yazmaz/)).toBeVisible();
+});
+
+it('bölüm adresten açılır, seçilen bölüm adrese yazılır', async () => {
+  open(overview(), {}, undefined, '?sekme=bildirimler');
+  expect(await screen.findByRole('tab', { name: 'Bildirimler', selected: true })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('tab', { name: 'Şubeler' }));
+  await waitFor(() => expect(screen.getByTestId('location')).toHaveAttribute('data-search', '?sekme=subeler'));
+  expect(screen.getByRole('tab', { name: 'Şubeler', selected: true })).toBeInTheDocument();
+});
+
+it('yetkinin olmadığı bölümün bağlantısı izinli ilk bölümü açar', async () => {
+  open(overview({ permissions: { content: true, notify: false, payment: false, loyalty: false } }), {}, { MOBILE_CONTENT: 'ACCOUNT' }, '?sekme=odemeler');
+  expect((await screen.findAllByRole('tab', { selected: true }))[0]).toHaveTextContent('İçerik');
+  expect(screen.queryByRole('tab', { name: 'Ödemeler' })).toBeNull();
 });

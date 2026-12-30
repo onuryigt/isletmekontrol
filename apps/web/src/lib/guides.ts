@@ -30,6 +30,7 @@ import { PART_K_TOURS } from './tours/partK';
 import { PART_AG_TOURS } from './tours/partAg';
 import { PART_K_EGITIM_TOURS } from './tours/partKegitim';
 import { PART_MERKEZ_TOURS } from './tours/partMerkez';
+import { PART_PANEL_TOURS } from './tours/partPanel';
 import { type GuideNeed, needOf } from './guideNeeds';
 import { MENU, PRIMARY, TABLE, TABS, TITLE, TOUR_SECTIONS, type TourDef } from './tours/types';
 import { t as translate, tx } from '../i18n';
@@ -306,7 +307,7 @@ const CORE_TOURS: TourDef[] = [
 ];
 
 /** Bütün turlar: bölüm sırasına göre dizilir, aynı bölümde yazıldıkları sırada kalır. */
-export const TOURS: TourDef[] = [...CORE_TOURS, ...PART_A_TOURS, ...PART_B_TOURS, ...PART_C_TOURS, ...PART_D_TOURS, ...PART_E_TOURS, ...PART_F_TOURS, ...PART_G_TOURS, ...PART_H_TOURS, ...PART_I_TOURS, ...PART_K_TOURS, ...PART_AG_TOURS, ...PART_K_EGITIM_TOURS, ...PART_MERKEZ_TOURS]
+export const TOURS: TourDef[] = [...CORE_TOURS, ...PART_A_TOURS, ...PART_B_TOURS, ...PART_C_TOURS, ...PART_D_TOURS, ...PART_E_TOURS, ...PART_F_TOURS, ...PART_G_TOURS, ...PART_H_TOURS, ...PART_I_TOURS, ...PART_K_TOURS, ...PART_AG_TOURS, ...PART_K_EGITIM_TOURS, ...PART_MERKEZ_TOURS, ...PART_PANEL_TOURS]
   .map((t, i) => ({ t, i }))
   .sort((a, b) => TOUR_SECTIONS.indexOf(a.t.section) - TOUR_SECTIONS.indexOf(b.t.section) || a.i - b.i)
   .map(({ t }) => t);

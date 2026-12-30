@@ -922,6 +922,11 @@ export function profileBody(f: ProfileForm) {
   };
 }
 
+const PROFILE_LABEL: Record<keyof ProfileForm, string> = {
+  partyType: tx('Fatura türü'), name: tx('Ad ya da unvan'), taxId: tx('Vergi ya da kimlik numarası'), taxOffice: tx('Vergi dairesi'), address: tx('Adres'),
+  district: tx('İlçe'), city: tx('İl'), postalCode: tx('Posta kodu'), email: tx('Fatura e-postası'), phone: tx('Telefon'),
+};
+
 function toForm(p: BillingProfile | null): ProfileForm {
   return {
     partyType: p?.partyType ?? 'CORPORATE',
@@ -942,6 +947,8 @@ function ProfileCard({ profile }: { profile: BillingProfile | null }) {
   const [touched, setTouched] = useState(false);
   const [saved, setSaved] = useState(false);
   const errors = validateProfile(f);
+  // Kayıtlı bilgide eksik kalan alanlar; yazılanla değil kaydedilenle değişir.
+  const missing = profile ? Object.keys(validateProfile(toForm(profile))).map((k) => t(PROFILE_LABEL[k as keyof ProfileForm])) : [];
   const show = (k: keyof ProfileForm) => (touched ? errors[k] : undefined);
   const save = useAccountMutation<ProfileForm>((api, form) => api.put('/billing/profile', profileBody(form)), ['billing']);
   const set = (k: keyof ProfileForm) => (e: { target: { value: string } }) => {
@@ -966,6 +973,11 @@ function ProfileCard({ profile }: { profile: BillingProfile | null }) {
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
           {t('Faturalar bu bilgilerle kesilir.')}
         </Typography>
+        {missing.length > 0 && (
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            {t('Eksik ya da hatalı fatura bilgisi: {alanlar}. Tamamlayıp kaydedin.', { alanlar: missing.join(', ') })}
+          </Alert>
+        )}
         <form onSubmit={submit} noValidate>
           <ErrorAlert error={save.error} />
           {saved && (

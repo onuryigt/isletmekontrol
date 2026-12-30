@@ -49,12 +49,15 @@ import {
 } from '../../../lib/ai';
 import { fmtDate, fmtDateTime, fmtNumber } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
-import { useSession } from '../../../lib/session';
+import { useAccess, useSession } from '../../../lib/session';
 import { AiCallLog } from './AiCallLog';
 import { AiWriteLog } from './AiWriteLog';
 import { categoryBody, CategoryChoice, hasCategory, NO_CATEGORY, RenameDialog, WriteToolChoice, WriteToolsDialog } from './ConnectionPermissions';
+import { ConnectGuideDialog, GuideCards, Readiness } from './ConnectGuide';
+import { can } from '../../../lib/permissions';
 import { t, tx } from '../../../i18n';
 
+const STATUS_LABEL = { ACTIVE: tx('Etkin'), EXPIRED: tx('Süresi doldu'), REVOKED: tx('İptal edildi') } as const;
 const STATUS_TONE = { ACTIVE: 'ahead', EXPIRED: 'behind', REVOKED: 'locked' } as const;
 
 function CopyField({ label, value, multiline = false }: { label: string; value: string; multiline?: boolean }) {
@@ -87,12 +90,21 @@ function CopyField({ label, value, multiline = false }: { label: string; value: 
   );
 }
 
-function CreateDialog({ open, onClose, maxDays, writeTools }: { open: boolean; onClose(): void; maxDays: number; /** Yoksa sunucu eski: gruplar eski biçimde seçilir. */ writeTools?: AiWriteTool[] }) {
-  const [name, setName] = useState('');
+/** Bu kadar gün kala uyarılır; en kısa anahtar 7 günlüktür. */
+const SOON_DAYS = 3;
+
+/** Süresi dolan ya da dolmak üzere olan, yerine yenisi bağlanmamış kendi bağlantılarım. */
+export const endingConnections = (items: AiConnection[]) =>
+  items.filter((c) => c.mine && !c.archivedAt && !c.oauthPending && (c.status === 'EXPIRED' || (c.status === 'ACTIVE' && c.daysLeft <= SOON_DAYS)) &&
+    !items.some((o) => o.mine && o.status === 'ACTIVE' && o.name === c.name && !o.oauthPending && o.expiresAt > c.expiresAt));
+
+function CreateDialog({ open, from, onClose, maxDays, writeTools }: { open: boolean; /** Yeniden bağlanan bağlantı: adı ve izinleri dolu gelir. */ from?: AiConnection; onClose(): void; maxDays: number; /** Yoksa sunucu eski: gruplar eski biçimde seçilir. */ writeTools?: AiWriteTool[] }) {
+  const [name, setName] = useState(from?.name ?? '');
   const [days, setDays] = useState(30);
-  const [cats, setCats] = useState<AiCategory[]>([]);
-  const [pick, setPick] = useState(NO_CATEGORY);
-  const [tools, setTools] = useState<string[]>([]);
+  const [cats, setCats] = useState<AiCategory[]>(from?.categories ?? []);
+  const [pick, setPick] = useState(from ? { all: from.allCategories ?? !from.categories.length, cats: from.allCategories ? [] : from.categories } : NO_CATEGORY);
+  // Kişinin artık veremediği araç yeni bağlantıya taşınmaz; sunucu onu kabul etmez.
+  const [tools, setTools] = useState<string[]>(from?.writeEnabled ? (from.writeTools ?? []).filter((n) => writeTools?.some((w) => w.name === n)) : []);
   const [created, setCreated] = useState<{ token: string; connection: AiConnection } | null>(null);
   const create = useAccountMutation((api, body: object) => api.post<{ token: string; connection: AiConnection }>('/ai/connections', body), AI_INVALIDATE);
   const close = () => {
@@ -108,7 +120,7 @@ function CreateDialog({ open, onClose, maxDays, writeTools }: { open: boolean; o
   const url = mcpServerUrl();
   return (
     <Dialog open={open} onClose={created ? undefined : close} maxWidth="sm" fullWidth>
-      <DialogTitle>{created ? t('Bağlantı anahtarı hazır') : t('Asistan bağla')}</DialogTitle>
+      <DialogTitle>{created ? t('Bağlantı anahtarı hazır') : from ? t('{ad} yeniden bağlansın', { ad: from.name }) : t('Asistan bağla')}</DialogTitle>
       <DialogContent>
         {created ? (
           <Stack spacing={2} sx={{ mt: 1 }}>
@@ -125,6 +137,7 @@ function CreateDialog({ open, onClose, maxDays, writeTools }: { open: boolean; o
         ) : (
           <Stack spacing={2} sx={{ mt: 1 }}>
             <ErrorAlert error={create.error} />
+            {from && <Typography variant="body2" color="text.secondary">{from.status === 'ACTIVE' ? t('İzinler eskisi gibi seçili gelir. Yeni anahtarı asistana girin; eskisi süresi dolunca kendiliğinden kapanır.') : t('İzinler eskisi gibi seçili gelir. Yeni anahtarı asistana girince bağlantı yeniden çalışır.')}</Typography>}
             <TextField label={t('Bağlantı adı')} placeholder={t('Ör. Telefondaki ChatGPT')} value={name} onChange={(e) => setName(e.target.value.slice(0, 60))} autoFocus required />
             <TextField select label={t('Geçerlilik')} value={days} onChange={(e) => setDays(Number(e.target.value))}>
               {[7, 30, 60, 90].filter((d) => d <= maxDays).map((d) => (
@@ -180,35 +193,16 @@ function CreateDialog({ open, onClose, maxDays, writeTools }: { open: boolean; o
   );
 }
 
-const GUIDES = [
-  {
-    title: 'ChatGPT',
-    steps: [
-      tx('ChatGPT ayarlarında bağlayıcılar (connectors) bölümünü açın ve özel bağlayıcı ekleyin.'),
-      tx('Sunucu adresi olarak aşağıdaki gelişmiş bölümdeki adresi girin; kimlik doğrulamada OAuth seçin.'),
-      tx('Açılan onay ekranında veri gruplarını, yazma iznini ve süreyi seçip onaylayın. Anahtar kopyalamanız gerekmez.'),
-      tx('Sohbette "dünkü ciro ne kadardı?" gibi sorun; yanıt sizin yetkinizdeki veriden gelir.'),
-    ],
-  },
-  {
-    title: tx('Claude'),
-    steps: [
-      tx('Claude uygulamasında özel bağlayıcı olarak sunucu adresini ekleyin; onay ekranı açılır.'),
-      tx('Claude Code kullanıyorsanız gelişmiş bölümdeki tek satırlık komutu terminalde çalıştırın.'),
-      tx('Claude Desktop için yapılandırma dosyasına gelişmiş bölümdeki JSON parçasını ekleyin.'),
-      tx('Uygulamayı yeniden başlatın; araç listesinde "isletmekontrol" görünür.'),
-      tx('Sorularınızda işletme verisi gerektiğinde Claude bu araçları kendisi çağırır.'),
-    ],
-  },
-];
-
 export function AiConnectionsTab() {
   // Görüntüleme oturumunda sunucu yazmayı reddeder: düğmeler baştan kapalı gelir.
   const locked = !!useSession().view;
+  const { data: access } = useAccess();
   const [archived, setArchived] = useState(false);
   const [all, setAll] = useState(false);
   const list = useConnections({ all, archived });
   const [creating, setCreating] = useState(false);
+  const [guide, setGuide] = useState<'chatgpt' | 'claude' | null>(null);
+  const [again, setAgain] = useState<AiConnection | null>(null);
   const [confirm, setConfirm] = useState<{ kind: 'revoke' | 'archive' | 'archiveInactive'; c?: AiConnection } | null>(null);
   const act = useAccountMutation((api, v: { kind: 'revoke' | 'archive' | 'archiveInactive'; id?: string }) => {
     if (v.kind === 'archiveInactive') return api.post(`/ai/connections/archive-inactive${all ? '?all=true' : ''}`);
@@ -228,12 +222,18 @@ export function AiConnectionsTab() {
   if (list.error) return <ErrorAlert error={list.error} onRetry={() => list.refetch()} />;
   const d = list.data!;
   const url = mcpServerUrl();
+  const ending = archived ? [] : endingConnections(d.items);
+  const canCreate = !locked && d.connectionsEnabled && d.totals.active < d.maxActive && external?.canConnect !== false;
   const inactive = d.totals.revoked + d.totals.expired;
 
   return (
     <Stack spacing={3}>
       {locked && <Alert severity="info">{t('Salt okunur görüntüleme: bağlantılar ve öneriler burada değiştirilemez.')}</Alert>}
-      {!d.connectionsEnabled && <Alert severity="info">{t('Dış asistan bağlantısı yapay zekâ ayarlarında kapalı. Var olan bağlantılar şu an çalışmaz.')}</Alert>}
+      {!d.connectionsEnabled && (!external || locked || d.items.length > 0) && <Alert severity="info">{t('Dış asistan bağlantısı yapay zekâ ayarlarında kapalı. Var olan bağlantılar şu an çalışmaz.')}</Alert>}
+      {external && !locked && (
+        <Readiness list={d} canConnect={external.canConnect} settingsPath={overview?.canManage ? '/panel/yapay-zeka?sekme=ayarlar' : undefined}
+          supportPath={can(access, 'SUPPORT_CREATE') ? `/panel/destek?${new URLSearchParams({ yeni: '1', sayfa: '/panel/yapay-zeka?sekme=baglantilar', konu: t('Dış asistan bağlama') })}` : undefined} />
+      )}
 
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, md: 4 }}>
@@ -278,6 +278,21 @@ export function AiConnectionsTab() {
           )}
         </Stack>
         <ErrorAlert error={act.error ?? toggle.error} />
+        {ending.length > 0 && (
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            <Stack spacing={1} alignItems="flex-start">
+              {ending.map((c) => (
+                <Box key={c.id}>
+                  <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+                    {c.status === 'EXPIRED' ? t('"{ad}" bağlantısının süresi doldu; asistan artık veri okuyamıyor.', { ad: c.name }) : t('"{ad}" bağlantısının süresi {tarih} tarihinde doluyor.', { ad: c.name, tarih: fmtDateTime(c.expiresAt) })}
+                    {c.clientKind === 'OAUTH' && ` ${t('Asistanın kendi uygulamasında bağlayıcıyı yeniden onaylayın.')}`}
+                  </Typography>
+                  {c.clientKind !== 'OAUTH' && <Button size="small" variant="outlined" color="inherit" disabled={!canCreate} aria-label={t('{ad} için yeniden bağla', { ad: c.name })} sx={{ mt: 0.5, minHeight: 44 }} onClick={() => setAgain(c)}>{t('Yeniden bağla')}</Button>}
+                </Box>
+              ))}
+            </Stack>
+          </Alert>
+        )}
         {d.items.length === 0 ? (
           <EmptyState title={archived ? t('Arşivde bağlantı yok') : t('Henüz bağlı asistan yok')} text={archived ? undefined : t('ChatGPT ya da Claude gibi bir asistanı bağlamak için anahtar oluşturun.')} />
         ) : (
@@ -324,7 +339,7 @@ export function AiConnectionsTab() {
                     </TableCell>
                     {all && <TableCell>{c.personName}</TableCell>}
                     <TableCell>
-                      <StatusBadge status={STATUS_TONE[c.status]} label={c.statusLabel} />
+                      <StatusBadge status={STATUS_TONE[c.status]} label={t(STATUS_LABEL[c.status])} />
                     </TableCell>
                     <TableCell>{c.allCategories === false || c.categories.length ? c.categories.map((k) => t(CATEGORY_LABEL[k])).join(', ') || '–' : t('Hepsi')}</TableCell>
                     <TableCell>
@@ -417,21 +432,7 @@ export function AiConnectionsTab() {
         )}
       </SectionCard>}
 
-      <Grid container spacing={2}>
-        {GUIDES.map((g) => (
-          <Grid key={g.title} size={{ xs: 12, md: 6 }}>
-            <SectionCard title={t('{asistan} ile bağlama', { asistan: g.title })}>
-              <Box component="ol" sx={{ pl: 2.5, m: 0 }}>
-                {g.steps.map((s) => (
-                  <Typography key={s} component="li" variant="body2" sx={{ mb: 0.75 }}>
-                    {t(s)}
-                  </Typography>
-                ))}
-              </Box>
-            </SectionCard>
-          </Grid>
-        ))}
-      </Grid>
+      <GuideCards onStart={canCreate && external ? setGuide : undefined} />
 
       {examples.length > 0 && (
         <SectionCard title={t('Örnek sorular')} subtitle={t('Bağladıktan sonra asistana bunlar gibi sorabilirsiniz. Yanıt sizin yetkinizdeki veriden gelir.')}>
@@ -464,6 +465,8 @@ export function AiConnectionsTab() {
         onClose={() => setConfirmWrite(null)}
       />
       <CreateDialog open={creating} onClose={() => setCreating(false)} maxDays={d.maxDays} writeTools={external?.writeTools} />
+      {guide && <ConnectGuideDialog guideKey={guide} question={examples.some((p) => p.category === 'SALES') ? t('Dünkü ciro ne kadardı?') : examples[0]?.question ?? t('Dünkü ciro ne kadardı?')} copyField={(label, value) => <CopyField label={label} value={value} />} onClose={() => setGuide(null)} />}
+      {again && <CreateDialog open from={again} onClose={() => setAgain(null)} maxDays={d.maxDays} writeTools={external?.writeTools} />}
       {renaming && <RenameDialog c={renaming} onClose={() => setRenaming(null)} />}
       {writing && external && <WriteToolsDialog c={writing} tools={external.writeTools} onClose={() => setWriting(null)} />}
       <ConfirmDialog

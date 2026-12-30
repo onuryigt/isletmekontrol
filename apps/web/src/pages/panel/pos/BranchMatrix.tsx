@@ -62,7 +62,7 @@ function AreaCell({ price, c }: { price: number | undefined; c: MatrixCell | und
 
 /** Kaydetmeden hemen önce okunan liste fiyatı ekrandakinden farklı. */
 class ListPriceStale extends Error {}
-const isStale = (e: unknown) => e instanceof ListPriceStale || (e instanceof ApiError && e.code === 'POS_MATRIX_STALE');
+const isStale = (e: unknown) => e instanceof ListPriceStale || (e instanceof ApiError && (e.code === 'POS_MATRIX_STALE' || e.code === 'POS_PRICE_LIST_STALE'));
 /** `PUT /pos-admin/price-lists/:id/prices` bir istekte en çok bu kadar satır alır. */
 const LIST_SAVE_MAX = 2000;
 
@@ -99,9 +99,12 @@ export function BranchPriceMatrix({ businessId, onDirty }: { businessId: string;
   const drop = (list: boolean) => setDrafts((p) => Object.fromEntries(Object.entries(p).filter(([k]) => k.startsWith('list:') !== list)));
   const save = useAccountMutation(async (api, v: { cells: CellChange[]; lists: { listId: string; changes: ListChange[] }[]; reason: string }) => {
     const done: Saved = { changed: 0, drafted: 0, listed: 0 };
-    // Liste ucu görülen fiyatı almaz: başkasının yazdığı fiyat ezilmesin diye önce yeniden okunur.
+    // Başkasının yazdığı liste fiyatı ezilmesin diye hiçbir şey yazmadan önce yeniden okunur; yeni sunucu kayıtta da bakar (`was`).
+    const takesWas = new Set<string>();
     for (const l of v.lists) {
-      const now = new Map((await api.get<PriceListDetail>(`/pos-admin/price-lists/${l.listId}`)).prices.map((p) => [p.target, p.price]));
+      const list = await api.get<PriceListDetail>(`/pos-admin/price-lists/${l.listId}`);
+      if (list.acceptsWas) takesWas.add(l.listId);
+      const now = new Map(list.prices.map((p) => [p.target, p.price]));
       if (l.changes.some((c) => (now.get(`item:${c.itemId}`) ?? null) !== c.was)) throw new ListPriceStale();
     }
     try {
@@ -112,7 +115,7 @@ export function BranchPriceMatrix({ businessId, onDirty }: { businessId: string;
       for (const l of v.lists) {
         for (let i = 0; i < l.changes.length; i += LIST_SAVE_MAX) {
           const part = l.changes.slice(i, i + LIST_SAVE_MAX);
-          await api.put(`/pos-admin/price-lists/${l.listId}/prices`, { prices: part.map((c) => ({ target: `item:${c.itemId}`, price: c.price })) });
+          await api.put(`/pos-admin/price-lists/${l.listId}/prices`, { prices: part.map((c) => ({ target: `item:${c.itemId}`, price: c.price, ...(takesWas.has(l.listId) && { was: c.was }) })) });
           done.listed += part.length;
         }
       }

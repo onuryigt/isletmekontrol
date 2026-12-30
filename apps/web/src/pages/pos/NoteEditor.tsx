@@ -120,6 +120,7 @@ export function NoteField({
 export function NoteDialog({
   lineName,
   initial,
+  stale = false,
   presets,
   busy,
   error,
@@ -128,6 +129,7 @@ export function NoteDialog({
 }: {
   lineName: string;
   initial: string | null;
+  stale?: boolean;
   presets: { id: string; text: string }[];
   busy?: boolean;
   error?: string | null;
@@ -139,7 +141,7 @@ export function NoteDialog({
   const normalized = note.trim() || null;
   const unchanged = normalized === (initial?.trim() || null);
   const save = () => {
-    if (busy) return;
+    if (busy || stale) return;
     if (unchanged) return onClose();
     onSave(normalized);
   };
@@ -149,7 +151,7 @@ export function NoteDialog({
         {lineName} · not
       </DialogTitle>
       <DialogContent>
-        <NoteField value={note} onChange={setNote} presets={presets} autoFocus disabled={busy} onSubmit={save} />
+        <NoteField value={note} onChange={setNote} presets={presets} autoFocus disabled={busy || stale} onSubmit={save} />
         {error && (
           <Alert severity="error" role="alert" sx={{ mt: 1 }}>
             {error}
@@ -158,14 +160,14 @@ export function NoteDialog({
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2, gap: 1 }}>
         {initial && (
-          <Button color="error" onClick={() => onSave(null)} disabled={busy} sx={{ mr: 'auto', minHeight: 48 }}>
+          <Button color="error" onClick={() => onSave(null)} disabled={busy || stale} sx={{ mr: 'auto', minHeight: 48 }}>
             Notu sil
           </Button>
         )}
         <Button disabled={busy} onClick={onClose} sx={{ minHeight: 48 }}>
           Vazgeç
         </Button>
-        <Button variant="contained" onClick={save} disabled={busy || unchanged} sx={{ minHeight: 48, minWidth: 120 }}>
+        <Button variant="contained" onClick={save} disabled={busy || stale || unchanged} sx={{ minHeight: 48, minWidth: 120 }}>
           {busy ? 'Kaydediliyor…' : 'Kaydet'}
         </Button>
       </DialogActions>

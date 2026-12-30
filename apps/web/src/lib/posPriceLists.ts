@@ -11,6 +11,8 @@ export interface PriceListRow extends PriceListPlaces { id: string; name: string
 export interface PriceListDetail extends PriceListPlaces {
   id: string; businessId: string; name: string; updatedByName: string | null; updatedAt: string;
   prices: { target: string; name: string; centerPrice: number; price: number }[];
+  /** Kayıtta görülen fiyat (`was`) alınır; eski sunucuda alan yoktur ve gönderilmez. */
+  acceptsWas?: boolean;
 }
 
 export const usePriceLists = (businessId: string | undefined) =>

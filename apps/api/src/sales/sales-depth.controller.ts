@@ -5,6 +5,7 @@ import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { DepthExportQueryDto, DepthQueryDto, SaveReportGroupDto, SetDayRuleDto } from './dto';
+import { screenEntry, screenReport } from './report-screen';
 import { SalesDepthAdminService } from './sales-depth-admin.service';
 import { SalesDepthService } from './sales-depth.service';
 import { requestLanguage } from '../i18n/language';
@@ -21,8 +22,9 @@ export class SalesDepthController {
 
   /** Rapor listesi: başlık, açıklama, grup ve kullandığı süzgeçler. */
   @Get()
-  catalog(@CurrentAccess() access: Access) {
-    return this.depth.catalog(access);
+  async catalog(@CurrentAccess() access: Access) {
+    const [list, lang] = [await this.depth.catalog(access), await requestLanguage()];
+    return list.map((e) => screenEntry(e, lang));
   }
 
   @Get('options')
@@ -54,7 +56,8 @@ export class SalesDepthController {
 
   @Get(':slug')
   async run(@CurrentAccess() access: Access, @Param('slug') slug: string, @Query() q: DepthQueryDto) {
-    return this.depth.run(access, slug, q, await requestLanguage());
+    const lang = await requestLanguage();
+    return screenReport(await this.depth.run(access, slug, q, lang), lang);
   }
 }
 
