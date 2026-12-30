@@ -1192,12 +1192,14 @@ it.each(['CHILD', 'ADULTS'] as const)('kişi dağılımı açılış ve düzenle
   expect(api.find('POST', '/pos/tickets/tk-1/commands')[0].body).not.toHaveProperty('customerName');
 });
 
-it('paket satışı üye isteyince müşteri ekranını açar, ödemeyi kendiliğinden yinelemez', async () => {
+it.each([true, false])('paket satışı üyeyi doğrular, ödemeyi kendiliğinden yinelemez (ilk deneme üye %s)', async firstMember => {
+  let member = firstMember;
   let ticket = ticketOf({ total: 1500, itemCount: 1, lines: [
     { id: 'l1', menuItemId: ITEM_CAY, kind: 'ITEM', name: 'Çay paketi', code: null, categoryName: null, unitPrice: 1500, quantity: 1, total: 1500, taxRateBp: 1000, addedByName: 'Ayşe', note: null, configKey: null, children: [], displayUnitPrice: 1500, displayTotal: 1500 },
   ] });
   const sent: string[] = [];
   renderPos(baseRoutes(cfgOf({ startPage: 'TABLES', askGuestCount: false }), () => floorOf([table({})]), {
+    'GET /pos/terminal/packages': () => ({ member: member ? { id: 'm', blocked: false } : null, packages: [] }),
     'GET /pos/drawers/status': { open: true },
     'GET /pos/menu/terminal': { ...pkg, paymentMethods: [{ ...pkg.paymentMethods[0], fastPayment: true, showChangeCalculator: false }] },
     'POST /pos/tickets': () => ({ ticket, duplicate: false }),
@@ -1216,8 +1218,16 @@ it('paket satışı üye isteyince müşteri ekranını açar, ödemeyi kendili�
   expect(sent).toEqual(['PAY']);
   await userEvent.type(dialog.getByRole('textbox'), 'KART123');
   await userEvent.click(dialog.getByRole('button', { name: 'Ekle' }));
+  if (!firstMember) {
+    expect(await dialog.findByText(/Üyelik bulunamadı/)).toBeVisible();
+    expect(sent).toEqual(['PAY', 'SET_CUSTOMER']);
+    member = true;
+    await userEvent.clear(dialog.getByRole('textbox'));
+    await userEvent.type(dialog.getByRole('textbox'), 'KART456');
+    await userEvent.click(dialog.getByRole('button', { name: 'Ekle' }));
+  }
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Müşteri ekle' })).toBeNull());
-  expect(sent).toEqual(['PAY', 'SET_CUSTOMER']);
+  expect(sent).toEqual(firstMember ? ['PAY', 'SET_CUSTOMER'] : ['PAY', 'SET_CUSTOMER', 'SET_CUSTOMER']);
 }, 30_000);
 
 it('üyenin paketini adisyondan bir kez kullanır ve son hakkı aynı üründe geri alır', async () => {
@@ -1239,7 +1249,8 @@ it('üyenin paketini adisyondan bir kez kullanır ve son hakkı aynı üründe g
       sent.push(req.body);
       const using = req.body.type === 'USE_PACKAGE';
       ticket = { ...ticket, version: ticket.version + 1, total: using ? 0 : 1500,
-        lines: [{ ...ticket.lines[0], packageGrantId: using ? 'g' : null }] };
+        lines: [{ ...ticket.lines[0], packageGrantId: using ? 'g' : null,
+          discount: using ? { type: 'AMOUNT', amount: 1500, value: 1500, name: 'Çay hakkı', byName: 'Ayşe', reason: null } : null }] };
       return { ticket, duplicate: false };
     },
   }));
@@ -1255,6 +1266,7 @@ it('üyenin paketini adisyondan bir kez kullanır ve son hakkı aynı üründe g
   await userEvent.click(await dlg.findByRole('button', { name: '1 hak kullan' }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: /Ürün paketleri/ })).toBeNull());
   expect(sent).toMatchObject([{ type: 'USE_PACKAGE', packageGrantId: 'g', lineId: 'l1', quantity: 1, version: 1 }]);
+  expect(await screen.findByText(/Paket · Çay hakkı/)).toBeVisible();
   const second = await open();
   await userEvent.click(await second.findByRole('button', { name: 'Kullanımı geri al' }));
   await waitFor(() => expect(sent).toHaveLength(2));

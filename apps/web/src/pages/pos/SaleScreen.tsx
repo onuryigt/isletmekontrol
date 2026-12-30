@@ -2511,7 +2511,16 @@ export function SaleScreen({
           await ticket.runPackage(action, ticket.server);
         }} />}
       {packageCustomer && packageCustomer === activeId && <CustomerDialog open packageSale current={view?.customerLabel ?? null}
-        onClose={() => setPackageCustomer(null)} onSave={saveCustomer} />}
+        onClose={() => setPackageCustomer(null)} onSave={async customer => {
+          if (!stillOn(packageCustomer)) return;
+          await saveCustomer(customer);
+          if (!stillOn(packageCustomer)) return;
+          // Müşteri adı kaydedilebilse de paket için üyelik ayrıca doğrulanır.
+          const { member } = await api.productPackages(packageCustomer);
+          if (!member) throw new ApiError(422,
+            tr('Üyelik bulunamadı. Kayıtlı telefonu veya kart kodunu girin. Yeni müşteri için önce panelden üyelik açın.', 'No membership found. Enter a registered phone number or card code. Register new members in the dashboard first.'),
+            'PACKAGE_MEMBER_REQUIRED');
+        }} />}
       <CustomerDialog open={customerOpen} current={view?.customerLabel ?? null} onClose={() => setCustomerOpen(false)} onSave={saveCustomer} />
       <TicketsDrawer
         currency={pkg?.terminal.currency}

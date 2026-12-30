@@ -1,7 +1,8 @@
 /** Adisyona müşteri: cep telefonu ya da sadakat kart kodu (SET_CUSTOMER). */
+import { useLanguage } from './terminalLanguage';
 import { touchKeyboardDevice } from './keyboardPolicy';
 import { Alert, Box, Button, Dialog, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 
 import { errorText } from '../../components/common';
 import { useOskField } from './OnScreenKeyboard';
@@ -19,7 +20,9 @@ export function CustomerDialog({
   onClose(): void;
   onSave(customer: string | null): Promise<void>;
 }) {
+  const { t } = useLanguage();
   const [text, setText] = useState('');
+  const saving = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -32,6 +35,8 @@ export function CustomerDialog({
   }, [open]);
 
   async function save(value: string | null) {
+    if (saving.current) return;
+    saving.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -40,6 +45,8 @@ export function CustomerDialog({
     } catch (err) {
       setError(err);
       setBusy(false);
+    } finally {
+      saving.current = false;
     }
   }
 
@@ -57,21 +64,22 @@ export function CustomerDialog({
           Müşteri ekle
         </DialogTitle>
         <DialogContent>
-          {packageSale && <Alert severity="info" sx={{ mb: 2 }}>Paketi alacak üyeyi seçin. Ödeme otomatik tekrarlanmaz.</Alert>}
-          {current && (
+          {packageSale && <Alert severity="info" sx={{ mb: 2 }}>{t('Paket yalnız üyeye satılır. Ödeme otomatik tekrarlanmaz.', 'Packages are for members only. Payment will not retry automatically.')}</Alert>}
+          {current && !packageSale && (
             <Typography variant="body2" sx={{ mb: 2 }}>
               Şu an: <b>{current}</b>
             </Typography>
           )}
           <TextField
             label="Telefon ya da sadakat kart kodu"
+            disabled={busy}
             value={text}
             onChange={(e) => setText(e.target.value)}
             autoFocus={!touchKeyboardDevice()}
             fullWidth
             autoComplete="off"
             placeholder="05xx xxx xx xx"
-            helperText="Sadakat üyesiyse puan bu satışa yazılır."
+            helperText={packageSale ? t('Üyenin kayıtlı telefonunu veya kart kodunu girin.', 'Enter the registered phone number or card code.') : 'Sadakat üyesiyse puan bu satışa yazılır.'}
             slotProps={{ htmlInput: { maxLength: 40, style: { fontSize: 20, height: 36 }, ...osk } }}
           />
           {!!error && (
