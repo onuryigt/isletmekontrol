@@ -602,3 +602,27 @@ it('yeniden başlayan kasada ödeme çakışmalı masaya dokununca tahsilat yeri
   expect(api.find('POST', '/pos/tickets/tk/lock')).toHaveLength(0);
   expect(api.find('POST', '/pos/tickets/tk/commands')).toHaveLength(0);
 });
+
+it('kasa isteği dil değişince yeniden giriş beklemeden yeni dili gönderir', async () => {
+  const api = mount({}, true);
+  await userEvent.click(await screen.findByRole('button', { name: 'Dil seç' }));
+  await userEvent.click(screen.getByText('Русский'));
+  await screen.findByText('Войти');
+  await userEvent.keyboard('2846');
+  await waitFor(() => expect(api.find('POST', '/pos/session')).toHaveLength(1));
+  expect(api.find('POST', '/pos/session')[0].headers['Accept-Language']).toBe('ru');
+});
+
+it('kasa isteği pasif kayıtlı dil yerine terminal profilinin ilk açık dilini kullanır', async () => {
+  const settings = { ...cfg, settings: { ...cfg.settings, languages: ['en'] } };
+  localStorage.setItem('ik.pos.language.d', 'ru');
+  const api = mount({
+    'GET /pos/terminal': { terminal, staff: [staff], settings },
+    'GET /pos/terminal/settings': settings,
+  });
+  await userEvent.click(await screen.findByRole('button', { name: 'Self service' }));
+  await waitFor(() => expect(api.find('POST', '/pos/tickets')).toHaveLength(1));
+  expect(api.find('POST', '/pos/tickets')[0].headers).toMatchObject({
+    'Accept-Language': 'en', 'X-Pos-Session': session.sessionToken, Authorization: 'Bearer ipt_deneme',
+  });
+});

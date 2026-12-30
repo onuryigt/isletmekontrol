@@ -12,17 +12,21 @@ function subscribe(listener: () => void) {
   window.addEventListener(key, listener);
   return () => window.removeEventListener(key, listener);
 }
+/** Aynı kasanın ekranı ve istekleri her zaman açık dillerden aynı seçimi okur. */
+export function terminalLanguage(id: string, languages?: PosLanguage[]): PosLanguage {
+  const enabled = languages?.length ? languages : POS_LANGUAGES;
+  try {
+    const selected = localStorage.getItem(id ? key + '.' + id : key) ?? localStorage.getItem(key);
+    if (selected && enabled.includes(selected as PosLanguage)) return selected as PosLanguage;
+  } catch { /* Saklama kapalıysa işletme tercihi. */ }
+  return enabled[0];
+}
+
 export function useLanguage() {
   const scope = useContext(LanguageScope);
   const enabled = scope.languages?.length ? scope.languages : POS_LANGUAGES;
   const storage = scope.id ? key + '.' + scope.id : key;
-  const language = useSyncExternalStore(subscribe, () => {
-    try {
-      const selected = localStorage.getItem(storage) ?? localStorage.getItem(key);
-      if (selected && enabled.includes(selected as PosLanguage)) return selected as PosLanguage;
-    } catch { /* Saklama kapalıysa işletme tercihi. */ }
-    return enabled[0];
-  });
+  const language = useSyncExternalStore(subscribe, () => terminalLanguage(scope.id, enabled));
   const t = useCallback((tr: string, english: string) => translate(language, tr, english), [language]);
   return {
     language, enabled, en: language === 'en', t,
