@@ -176,6 +176,64 @@ function setup(opts: { offline?: boolean; tokens?: Record<string, string>; db?: 
   return { srv, outbox, engine, events, seen, flags, tokens, base, openOffline };
 }
 
+describe('Kesintide tutar uyuşmazlığı', () => {
+  it('toplu yanıtta atlanan nakit aynı kimlikle bekler', async () => {
+    const s = setup();
+    const cmd = { type: 'TREAT' as const, lineId: uuid(), offlineAmount: 1500 };
+    const { id } = await s.openOffline([cmd, { type: 'PAY', mode: 'AMOUNT', paymentMethodId: uuid(), amount: 10000 }]);
+    const [opening, op, cash] = s.outbox.entries();
+    const ticket = { id, version: 1, status: 'OPEN', lines: [] } as unknown as Ticket;
+    let calls = 0;
+    s.srv.transport.replay = async () => {
+      calls++;
+      return { results: [
+        { opId: opening.opId, status: 'ok', ticket },
+        { opId: op.opId, status: 'error', error: { status: 409, code: 'POS_OFFLINE_AMOUNT_CHANGED',
+          message: 'Tutar değişti', details: { ticket, expectedAmount: 1500, amount: 2000 } } },
+        { opId: cash.opId, status: 'skipped' },
+      ] };
+    };
+    s.flags.offline = false;
+    try {
+      await s.engine.drain();
+      expect(calls).toBe(1);
+      expect(s.outbox.find(op.seq)?.conflict?.code).toBe('POS_OFFLINE_AMOUNT_CHANGED');
+      expect(s.outbox.find(cash.seq)).toMatchObject({ opId: cash.opId, cmd: cash.cmd, state: 'queued' });
+    } finally {
+      s.engine.stop();
+    }
+  });
+
+  for (const type of ['DISCOUNT', 'VOID_LINE', 'TREAT', 'WASTE_LINE'] as const) {
+    it.each([true, false])('tek deneme ve korunan nakit (adisyon döndü: %s) · ' + type, async withTicket => {
+      const s = setup();
+      const cmd = { type, lineId: uuid(), offlineAmount: 1500 };
+      const { id } = await s.openOffline([cmd, { type: 'PAY', mode: 'AMOUNT', paymentMethodId: uuid(), amount: 10000 }]);
+      const [, op, cash] = s.outbox.entries();
+      s.srv.st.replaySupported = false;
+      let calls = 0;
+      s.srv.transport.command = async () => {
+        calls++;
+        throw new ApiError(409, 'Tutar değişti', 'POS_OFFLINE_AMOUNT_CHANGED', {
+          expectedAmount: 1500, amount: 2000, ...(withTicket ? { ticket: s.srv.tickets.get(id) } : {}),
+        });
+      };
+      s.flags.offline = false;
+      try {
+        await s.engine.drain();
+        await s.engine.drain();
+        expect(calls).toBe(1);
+        expect(s.outbox.find(op.seq)).toMatchObject({ cmd, state: 'conflict', conflict: {
+          code: 'POS_OFFLINE_AMOUNT_CHANGED', message: 'Tutar değişti', options: ['discard'],
+        } });
+        expect(s.outbox.find(cash.seq)).toMatchObject({ opId: cash.opId, cmd: cash.cmd, state: 'queued' });
+      } finally {
+        s.engine.stop();
+      }
+    });
+  }
+});
+
 describe('eşitleyici (sync)', () => {
   it.each(['submit', 'enqueue'] as const)('açılış geçici numara beklerken gelen ürün ve ödeme onun önüne geçmez (%s)', async yol => {
     const s = setup();
@@ -1738,62 +1796,4 @@ it('toplu ret sonrası aynı masanın yeni açılışı önceki adisyonun nakit 
   expect(s.outbox.byOp(bad.opId)?.state).toBe('conflict');
   expect(s.outbox.size).toBe(1);
   expect(s.events.filter(e => e.type === 'sent' && e.entry.opId === pay.opId)).toHaveLength(1);
-});
-
-describe('Kesintide tutar uyuşmazlığı', () => {
-  it('toplu yanıtta atlanan nakit aynı kimlikle bekler', async () => {
-    const s = setup();
-    const cmd = { type: 'TREAT' as const, lineId: uuid(), offlineAmount: 1500 };
-    const { id } = await s.openOffline([cmd, { type: 'PAY', mode: 'AMOUNT', paymentMethodId: uuid(), amount: 10000 }]);
-    const [opening, op, cash] = s.outbox.entries();
-    const ticket = { id, version: 1, status: 'OPEN', lines: [] } as unknown as Ticket;
-    let calls = 0;
-    s.srv.transport.replay = async () => {
-      calls++;
-      return { results: [
-        { opId: opening.opId, status: 'ok', ticket },
-        { opId: op.opId, status: 'error', error: { status: 409, code: 'POS_OFFLINE_AMOUNT_CHANGED',
-          message: 'Tutar değişti', details: { ticket, expectedAmount: 1500, amount: 2000 } } },
-        { opId: cash.opId, status: 'skipped' },
-      ] };
-    };
-    s.flags.offline = false;
-    try {
-      await s.engine.drain();
-      expect(calls).toBe(1);
-      expect(s.outbox.find(op.seq)?.conflict?.code).toBe('POS_OFFLINE_AMOUNT_CHANGED');
-      expect(s.outbox.find(cash.seq)).toMatchObject({ opId: cash.opId, cmd: cash.cmd, state: 'queued' });
-    } finally {
-      s.engine.stop();
-    }
-  });
-
-  for (const type of ['DISCOUNT', 'VOID_LINE', 'TREAT', 'WASTE_LINE'] as const) {
-    it.each([true, false])('tek deneme ve korunan nakit (adisyon döndü: %s) · ' + type, async withTicket => {
-      const s = setup();
-      const cmd = { type, lineId: uuid(), offlineAmount: 1500 };
-      const { id } = await s.openOffline([cmd, { type: 'PAY', mode: 'AMOUNT', paymentMethodId: uuid(), amount: 10000 }]);
-      const [, op, cash] = s.outbox.entries();
-      s.srv.st.replaySupported = false;
-      let calls = 0;
-      s.srv.transport.command = async () => {
-        calls++;
-        throw new ApiError(409, 'Tutar değişti', 'POS_OFFLINE_AMOUNT_CHANGED', {
-          expectedAmount: 1500, amount: 2000, ...(withTicket ? { ticket: s.srv.tickets.get(id) } : {}),
-        });
-      };
-      s.flags.offline = false;
-      try {
-        await s.engine.drain();
-        await s.engine.drain();
-        expect(calls).toBe(1);
-        expect(s.outbox.find(op.seq)).toMatchObject({ cmd, state: 'conflict', conflict: {
-          code: 'POS_OFFLINE_AMOUNT_CHANGED', message: 'Tutar değişti', options: ['discard'],
-        } });
-        expect(s.outbox.find(cash.seq)).toMatchObject({ opId: cash.opId, cmd: cash.cmd, state: 'queued' });
-      } finally {
-        s.engine.stop();
-      }
-    });
-  }
 });
