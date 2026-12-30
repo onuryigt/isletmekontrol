@@ -214,6 +214,10 @@ function cmdText(cmd: TicketCommand | undefined, names: (id: string) => string |
 
 export { ticketLabel };
 
+function moveDropText(ticket: Ticket, reason: string) {
+  return `#${ticket.number} taşınamadı. ${reason} · ${ticket.tableName || (ticket.tableId ? 'Masayı kontrol edin' : 'Masasız satış')}`;
+}
+
 /**
  * Cihazda tek gönderici: aynı tarayıcıdaki sekmeler kuyruğu aynı anda
  * göndermesin (`navigator.locks`, yoksa kilitsiz — tek sekme varsayılır).
@@ -354,7 +358,11 @@ export class OfflineRuntime {
       isOffline: () => this.conn.offline,
       canTakeover: () => this.canTakeover,
       onTicket: (t) => this.serverTicket(t),
-      beforeRemove: async (entry, ticket) => {
+      beforeRemove: async (entry, ticket, dropped) => {
+        if (dropped) {
+          await this.log.add('report', moveDropText(ticket, dropped.message));
+          return;
+        }
         if (this.terminalId !== entry.terminalId || entry.relayed) return;
         const store = this.kitchenStore;
         if (!store) return;
@@ -1319,6 +1327,9 @@ export class OfflineRuntime {
 
   private onSyncEvent(e: SyncEvent) {
     switch (e.type) {
+      case 'moveDropped':
+        this.ui({ type: 'toast', severity: 'warning', text: moveDropText(e.ticket, e.reason.message) });
+        break;
       case 'sent':
         if (this.log.currentOutage() || e.entry.offline) void this.log.add('sent', `${this.describe(e.entry)} gönderildi (${ticketLabel(e.ticket)}${e.duplicate ? ', sunucuda zaten vardı' : ''}).`);
         // POS-10b: kesikte eklenen ürün, adisyon açık kaldıysa bağlantı gelince mutfağa (ayara göre).

@@ -1492,3 +1492,48 @@ it('kişi dağılımı bağlantı gelince açılış ve düzenleme sırasında k
   ]);
   expect(s.outbox.size).toBe(0);
 });
+
+it.each([false, true])('reddedilen masa taşıma gönderildi sayılmaz, ardındaki nakit beklemez (nakit: %s)', async cash => {
+  const s = setup();
+  const { id } = await s.openOffline([], 'a');
+  s.flags.offline = false;
+  await s.engine.drain();
+  s.flags.offline = true;
+  const move = await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'MOVE_TABLE', fromTableId: 'a', tableId: 'b' } }));
+  const pay = cash && await s.engine.enqueue(s.base({
+    ticketId: id, cmd: { type: 'PAY', mode: 'AMOUNT', paymentMethodId: 'cash', amount: 5000, expectedRemaining: 5000 },
+  }));
+  const calls: string[] = [];
+  s.srv.transport.replay = async ops => ({ results: ops.map(op => {
+    const opId = op.body.clientOpId;
+    calls.push(opId);
+    return { opId, status: 'ok' as const, ticket: s.srv.tickets.get(id)!,
+      ...(move.opId === opId ? { dropped: { code: 'TABLE_OCCUPIED', message: 'Dolu' } } : {}) };
+  }) });
+  s.flags.offline = false;
+  await s.engine.drain();
+  await s.engine.drain();
+  expect(calls).toEqual(pay ? [move.opId, pay.opId] : [move.opId]);
+  expect(s.events.filter(e => e.type === 'moveDropped')).toMatchObject([{ ticket: { tableId: 'a' }, reason: { code: 'TABLE_OCCUPIED' } }]);
+  const sent = s.events.filter(e => e.type === 'sent').map(e => e.entry.opId);
+  expect(sent).not.toContain(move.opId);
+  if (pay) expect(sent).toContain(pay.opId);
+  expect(s.outbox.size).toBe(0);
+});
+
+it.each(['a', 'd'])('ilk taşıma reddedilirse sonraki paketin kaynağı yalnız ilk masa hâlâ aynıysa düzeltilir (%s)', async real => {
+  const s = setup();
+  const { id } = await s.openOffline([], 'a');
+  s.flags.offline = false;
+  await s.engine.drain();
+  s.flags.offline = true;
+  await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'MOVE_TABLE', fromTableId: 'a', tableId: 'b' } }));
+  const later = await s.engine.enqueue(s.base({ ticketId: id, membershipId: 'next', cmd: { type: 'MOVE_TABLE', fromTableId: 'b', tableId: 'c' } }));
+  s.srv.transport.replay = async ops => ({ results: ops.map(op => ({
+    opId: op.body.clientOpId, status: 'ok' as const, ticket: { ...s.srv.tickets.get(id)!, tableId: real },
+    dropped: { code: real === 'a' ? 'TABLE_OCCUPIED' : 'POS_TABLE_MOVED', message: 'Taşınamadı' },
+  })) });
+  s.flags.offline = false;
+  await s.engine.drain();
+  expect(s.outbox.byOp(later.opId)?.cmd).toEqual({ type: 'MOVE_TABLE', fromTableId: real === 'a' ? 'a' : 'b', tableId: 'c' });
+});
