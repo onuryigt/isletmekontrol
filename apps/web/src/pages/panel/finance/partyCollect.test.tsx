@@ -162,6 +162,22 @@ describe('panelden veresiye tahsilatı', () => {
     expect(second.body).toEqual(first.body);
   });
 
+  it('borç silme arkada kaydolup yanıtı kaybolursa yenilenen borç yanlış uyarı göstermez', async () => {
+    const user = userEvent.setup();
+    const { routes } = open({ [`GET ${BASE}/p1/open-tickets`]: sheet({ fullDiscount: true }) });
+    routes[`POST ${BASE}/p1/collect`] = () => {
+      routes[`GET ${BASE}/p1/open-tickets`] = sheet({ fullDiscount: true, items: [], totals: { remaining: 0, unmatched: 0, advance: 0, balance: 0, due: 0 } });
+      return reply(502, { message: 'Ağ hatası' }); // i18n-ignore: test verisi
+    };
+    await user.click(await pick(42));
+    await user.type(screen.getByRole('textbox', { name: /^İndirim/ }), '200');
+    await user.type(screen.getByRole('textbox', { name: /^Not/ }), 'Uzlaşıldı');
+    await user.click(screen.getByRole('button', { name: 'Borcu sil' }));
+    expect(await screen.findByText(/tahsilatın sonucu bilinmiyor/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: /#42/ })).toBeNull());
+    expect(screen.queryByText('İndirimli tahsilat borcu aşamaz.')).toBeNull();
+  });
+
   it('kesin ret: gün kapanmış iletisi görünür, tutar silinmez; bakiye değişmişse seçim sıfırlanır', async () => {
     const user = userEvent.setup();
     let answer = reply(400, { code: 'DAY_CLOSED', message: 'Bu iş günü kapanmış.' }); // i18n-ignore: test verisi

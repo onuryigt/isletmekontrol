@@ -290,6 +290,8 @@ export class PosOfflineService {
           results.push(held);
           continue;
         }
+        // Uygulanan taşımadan sonra adisyon gerçekten o masadadır; düşen taşımanın masası artık düzeltilmez.
+        if (miss && isOfflineMove(op)) missed.set(op.ticketId!, { ...miss, shown: undefined });
         const ids = (r as { addedLineIds?: string[] }).addedLineIds;
         const added = ids?.length ? { addedLineIds: ids } : {};
         const dropped = (r as { droppedNotes?: DroppedNote[] }).droppedNotes;

@@ -174,7 +174,8 @@ function CollectForm({ sheet, path, onDone, onStale }: { sheet: AccountSheet; pa
         <Grid size={{ xs: 12, sm: 6, md: 3 }}><TextField size="small" label={t('Not')} required={wipe} value={note} onChange={(e) => setNote(e.target.value)} disabled={locked} slotProps={{ htmlInput: { maxLength: 200 } }} fullWidth /></Grid>
       </Grid>
       {dropped && !lost && <Alert severity="warning">{t('Seçtiğiniz adisyon bu arada kapandı. Adisyonu ve tutarı yeniden seçin.')}</Alert>}
-      {problem && <Alert severity="warning">{problem}</Alert>}
+      {/* Sonuç belirsizken borç arkada kapanmış olabilir; form kilitliyken tutar uyarısı yanıltır. */}
+      {problem && !lost && <Alert severity="warning">{problem}</Alert>}
       {!problem && advance > 0 && <FormControlLabel sx={touch} control={<Checkbox checked={advanceOk} disabled={locked} onChange={(_, on) => setAdvanceOk(on)} />} label={t('Borçtan fazla olan {tutar} avans olarak kalsın', { tutar: fmtMoney(advance) })} />}
       {lost ? (
         <Alert severity="warning">

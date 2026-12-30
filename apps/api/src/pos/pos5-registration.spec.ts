@@ -30,6 +30,8 @@ it('terminalde cari ayarı, ödeme sebepleri, yerinde onaycı ve şubenin öncel
     branch: { findUnique: async () => ({ timezone: 'Europe/Istanbul' }) },
     posPaymentMethod: { findMany: async () => [] }, posApprovalRule: { findMany: async () => [{ ...rule, branchId: null, threshold: 100 }, { ...rule, branchId: ctx.branchId, threshold: 50 }] },
     posRemotePolicy: { findUnique: jest.fn().mockResolvedValue({ settings: { rules: [{ ...rule, threshold: 10 }] } }) },
+    posSettings: { findUnique: jest.fn().mockResolvedValue({ offline: { enabled: true, moveTable: true } }) },
+    posTerminal: { findMany: async () => [{ profile: { role: 'KDS', archivedAt: null } }] },
     posRoleLimit: { findUnique: async () => null },
     posCashLimit: { findMany: async () => [] },
     stockWasteReason: { findMany: async () => [], count: async () => 1 },
@@ -43,6 +45,9 @@ it('terminalde cari ayarı, ödeme sebepleri, yerinde onaycı ve şubenin öncel
   expect(tx.posRemotePolicy.findUnique).toHaveBeenCalledWith({ where: { branchId: ctx.branchId } });
   expect(result.policy).toMatchObject({ accountsEnabled: true, onlyDefinedDiscounts: true });
   expect(result).not.toHaveProperty('cashLimit');
+  expect(tx.posSettings.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { businessId: ctx.businessId } }));
+  // Mutfak ekranı satış yapmaz: tek satış kasası bu terminaldir.
+  expect(result.offlineOps).toEqual({ moveTable: true, soleTerminal: true });
   expect(result.rules).toEqual([{ action: rule.action, threshold: 10, scope: 'BRANCH' }]);
   expect(result.local.PAYMENT_EDIT).toEqual([{ membershipId: 'yetkili', name: 'Onaycı' }]);
   expect(result.local.PAYMENT_DELETE).toEqual([]);

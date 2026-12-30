@@ -101,6 +101,16 @@ describe('Kesintide masa taşıma', () => {
     expect(await get(t.id)).toMatchObject({ status: 'PAID', tableId: s.tables.M4 });
   });
 
+  it('düşen taşımanın masasına sonradan gerçekten geçilirse bir sonraki taşıma o masadan uygulanır', async () => {
+    const other: Tkt = await s.ticket(s.M(), [pide], { table: 'M8' });
+    const t: Tkt = await s.ticket(s.M(), [pide], { table: 'M4' });
+    const at = (n: number, table: string) => ({ ...t, version: t.version + n, tableId: s.tables[table]! });
+    const ops = [[t, move(t, 'M8')], [t, move(at(1, 'M8'), 'M5')], [other, move(other, 'M2')], [t, move(at(2, 'M5'), 'M8')], [t, move(at(3, 'M8'), 'M6')], [t, pay(t.version + 4)], [other, pay(other.version + 1)]] as const;
+    const r = (await s.M().post('/pos/replay').send({ ops: ops.map(([x, body]) => ({ kind: 'COMMAND', ticketId: x.id, body })) }).expect(200)).body.results;
+    expect(r.map((x: { status: string; dropped?: { code: string } }) => [x.status, x.dropped?.code])).toEqual([['ok', 'TABLE_OCCUPIED'], ...Array(6).fill(['ok', undefined])]);
+    expect(await get(t.id)).toMatchObject({ status: 'PAID', tableId: s.tables.M6 });
+  });
+
   it('sürüm değişmişse taşıma düşmez, çakışma döner; internet varken ret bugünkü gibi', async () => {
     const t: Tkt = await s.ticket(s.M(), [pide], { table: 'M7' });
     const [stale, next] = await replay(s.M, t.id, move({ ...t, version: t.version - 1 }, 'M8'), pay(t.version));
