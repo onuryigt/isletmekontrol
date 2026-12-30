@@ -903,7 +903,7 @@ export class HubLink {
       const p = ticketCommand(entry);
       if (p?.type !== 'PAY' || !p.amount) return [];
       const method = kit.methods.find(x => x.id === p.paymentMethodId);
-      return [{ name: method?.name ?? 'Ödeme', paymentCurrency: entry.paymentCurrency, amount: p.amount, tendered: p.tendered,
+      return [{ name: method?.name ?? 'Ödeme', paymentCurrency: entry.paymentCurrency, amount: p.amount, tip: p.tip, tendered: p.tendered,
         change: receiptChange(p.tendered, p.amount, p.tip) }];
     });
     const ticket: LocalTicket = {
@@ -954,7 +954,7 @@ export class HubLink {
     // Çekmeceyi yalnız parayı alan cihaz açar. İstemcinin kendi fişini tekrarlama.
     const hasReceipt = marks.some(mark => mark.endsWith(':RECEIPT'));
     const bill = hasReceipt ? null : receiptPlan(kit, opId, ticket, lines, [{
-      name: m?.name ?? 'Nakit', amount, paymentCurrency: e.paymentCurrency, tendered: cmd.tendered ?? null, change, printReceipt: m?.printReceipt ?? true, openDrawer: false,
+      name: m?.name ?? 'Nakit', amount, tip: cmd.tip, paymentCurrency: e.paymentCurrency, tendered: cmd.tendered ?? null, change, printReceipt: m?.printReceipt ?? true, openDrawer: false,
     }], e.staffName, closes, when);
     if (bill?.deferred) missed.push({ station: 'Kapanış fişi', reason: 'FAILED' });
     const jobs = [...plan.jobs, ...(bill?.jobs ?? [])];

@@ -533,7 +533,7 @@ describe('kasa uygulamasıyla yazdırma kanalı', () => {
         store, now: c.now, sleep: c.sleep,
       });
       expect(render.mock.calls.at(-1)?.[2]).toMatchObject({
-        total: 27000, paidTotal: 27000, payments: [{ amount: 27000, tendered, change }],
+        total: 27000, paidTotal: 27000, payments: [{ amount: 27000, tendered, change, ...(tip && { tip }) }],
       });
     } finally { render.mockRestore(); }
   });
@@ -618,6 +618,22 @@ describe('kesintide paylı kapanış', () => {
     expect(text(jobs[0])).toContain('İlk nakit');
     expect(text(jobs[0])).toContain('Son kart');
     expect(text(jobs[0])).not.toContain('İptal kart');
+  });
+
+  it('iki payın bahşişi ayrı kalır, iptal edilen bahşiş kapanışa girmez', () => {
+    const sale = ticket({ paidTotal: 10000, payments: [
+      { name: 'Nakit', amount: 10000, tip: 500, status: 'SUCCESS' },
+      { name: 'İptal', amount: 10000, tip: 900, status: 'VOIDED' },
+    ] });
+    const render = vi.spyOn(renderer, 'renderReceipt');
+    try {
+      const jobs = receiptJobs(kit(), 'pay', sale, rows, [{ ...last[0], tip: 700 }], 'Mine', true);
+      expect(jobs).toHaveLength(1);
+      expect(render.mock.calls[0][2]).toMatchObject({
+        total: 27000, paidTotal: 27000,
+        payments: [{ amount: 10000, tip: 500 }, { amount: 17000, tip: 700 }],
+      });
+    } finally { render.mockRestore(); }
   });
 
   it('kesintide kapanış fişi ilk ödemenin döviz tutarını ve işlem kurunu korur', () => {

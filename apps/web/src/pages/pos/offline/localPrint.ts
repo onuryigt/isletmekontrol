@@ -264,6 +264,7 @@ export function kitchenPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: 
 }
 
 export type LocalPayment = BillReceiptData['payments'][number] & {
+  tip?: number;
   paymentCurrency?: string;
   foreign?: import('../../../lib/pos').TicketPayment['foreign'];
   printReceipt?: boolean;
@@ -393,6 +394,7 @@ export function receiptPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: 
       taxes: localTaxes(t, lines),
       payments: rows.map(p => ({
         name: p.name, amount: p.amount, tendered: p.tendered ?? null, change: p.change ?? 0,
+        ...(p.tip ? { tip: p.tip } : {}),
         ...(p.foreign && { foreign: p.foreign }),
       })),
       paidTotal: paid,
@@ -675,7 +677,7 @@ export async function printLocally(
     const m = kit.methods.find((x) => x.id === payment.methodId);
     const change = receiptChange(payment.tendered, payment.amount, payment.tip);
     const plan = receiptPlan(kit, opId, view, toLocalLines(view.lines), [{
-      name: m?.name ?? 'Ödeme', amount: payment.amount, paymentCurrency: payment.paymentCurrency, tendered: payment.tendered ?? null, change, printReceipt: m?.printReceipt ?? true, openDrawer: m?.openDrawer ?? false,
+      name: m?.name ?? 'Ödeme', amount: payment.amount, tip: payment.tip, paymentCurrency: payment.paymentCurrency, tendered: payment.tendered ?? null, change, printReceipt: m?.printReceipt ?? true, openDrawer: m?.openDrawer ?? false,
     }], staffName, payment.closes, now, o.earlier);
     receiptDeferred = plan.deferred;
     jobs.push(...plan.jobs);
