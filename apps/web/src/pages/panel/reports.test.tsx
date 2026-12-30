@@ -9,6 +9,7 @@ import type { AttendanceReport, LeaveReport, PunctualityReport, TaskReport, Task
 import { defaultFilters, rangeError, rateStatus, reportQuery, signedDuration } from './ReportsPage';
 import {
   activePreset,
+  shownPreset,
   attendanceHighlights,
   attendanceTiles,
   fulfilment,
@@ -130,6 +131,17 @@ describe('rapor özetleri', () => {
     expect(previousRange({ from: '2026-11-01', to: '2026-11-30' })).toEqual({ from: '2026-10-02', to: '2026-10-31' });
     expect(previousRange({ from: '2026-03-01', to: '2026-03-07' })).toEqual({ from: '2026-02-22', to: '2026-02-28' });
     expect(rangeDays({ from: '2026-03-01', to: '2026-03-07' })).toBe(7);
+  });
+
+  it('iki hazır aralık aynı günlere düşünce yalnız son dokunulan seçili görünür', () => {
+    const now = new Date(2026, 11, 30);
+    const range = presetRange('last-30', now);
+    expect(range).toEqual(presetRange('this-month', now));
+    expect(shownPreset(range, 'last-30', now)).toBe('last-30');
+    expect(shownPreset(range, 'this-month', now)).toBe('this-month');
+    // Tarih elle değişince dokunulan düğmeye değil, günlere bakılır.
+    expect(shownPreset(presetRange('last-month', now), 'last-30', now)).toBe('last-month');
+    expect(shownPreset({ from: '2026-12-02', to: '2026-12-30' }, 'last-30', now)).toBeNull();
   });
 
   it('karşılaştırma ve oran yardımcıları', () => {
