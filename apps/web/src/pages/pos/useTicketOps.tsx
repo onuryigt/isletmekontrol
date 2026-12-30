@@ -74,8 +74,8 @@ type Flow =
   | { kind: 'discount'; pendingAdds?: number; id: string; version: number; member: string; line: ViewLine | null; add?: boolean }
   | { kind: 'price'; line: ViewLine }
   | { kind: 'openPrice'; item: SaleItem; suggested: number; resolve(price: number | null): void }
-  | { kind: 'pick'; mode: MoveMode; lines?: LinePick[] }
-  | { kind: 'confirm'; mode: MoveMode; target: MoveTarget; lines?: LinePick[] }
+  | { kind: 'pick'; scope?: string; mode: MoveMode; lines?: LinePick[] }
+  | { kind: 'confirm'; scope?: string; mode: MoveMode; target: MoveTarget; lines?: LinePick[] }
   | { kind: 'note' }
   // ---- POS-4b ----
   | { kind: 'promo' }
@@ -135,6 +135,7 @@ const offlineError = () => new ApiError(0, OFFLINE_TEXT, 'OFFLINE');
 let flowSeq = 0;
 
 export interface TicketOpsDeps {
+  offlineMove?: { floor: import('../../lib/posFloor').FloorView; current: Ticket; scope: string; submit(tableId: string): Promise<void> };
   pendingCount?: number;
   discountMenu?: import('./categoryDiscount').DiscountMenu | null;
   currency?: string;
@@ -565,6 +566,7 @@ export function useTicketOps(d: TicketOpsDeps) {
         case 'SERVICE_REMOVE':
           return removeServiceCharge();
         case 'MOVE_TABLE':
+          return setFlow({ kind: 'pick', mode: a, scope: depsRef.current.offlineMove?.scope });
         case 'MERGE':
           return setFlow({ kind: 'pick', mode: a });
         case 'MOVE_LINES':
@@ -664,7 +666,7 @@ export function useTicketOps(d: TicketOpsDeps) {
   } else if (flow?.kind === 'ticket' && server) {
     const u = undoFor(server.id);
     const undoItem = u && (u.kind !== 'move' || u.tableId || u.eventId) ? { label: undoTexts(u).menu, hint: `${minutesLeft(u.expiresAt, Date.now())} dk içinde geri alınabilir` } : null;
-    layer = <TicketMenuDialog ticket={server} ops={ops} tableSales={d.tableSales} canAssignWaiter={d.canAssignWaiter} canUseLoyalty={!!d.onLoyalty} undo={undoItem} blocked={blocked} onPick={pickTicket} onClose={close} />;
+    layer = <TicketMenuDialog offlineMove={!!d.offlineMove} ticket={d.offlineMove?.current ?? server} ops={ops} tableSales={d.tableSales} canAssignWaiter={d.canAssignWaiter} canUseLoyalty={!!d.onLoyalty} undo={undoItem} blocked={blocked} onPick={pickTicket} onClose={close} />;
   } else if (flow?.kind === 'bulk' && server && ops && server.id === flow.id && flow.member === d.membershipId) {
     const changed = 'Adisyon değişti. Kalemleri yeniden seçin.';
     layer = <BulkLinesDialog loadStaff={d.api.discountStaff} ticket={server} menu={d.discountMenu} ops={ops} settings={s} onClose={close}
@@ -895,34 +897,44 @@ export function useTicketOps(d: TicketOpsDeps) {
     const f = flow;
     layer = (
       <TablePickerDialog
+        offlineMulti={f.scope ? !!d.settings.multiTicket : undefined}
         mode={f.mode}
-        floor={floor.floor}
-        loading={floor.loading}
-        error={floor.error}
-        current={server}
+        floor={f.scope ? d.offlineMove?.floor ?? null : floor.floor}
+        loading={!f.scope && floor.loading}
+        error={f.scope ? null : floor.error}
+        current={f.scope ? d.offlineMove?.current ?? server : server}
         membershipId={d.membershipId}
         now={floor.now()}
         onRetry={() => void floor.refresh()}
         onClose={close}
-        onPick={(target) => setFlow({ kind: 'confirm', mode: f.mode, target, lines: f.lines })}
+        onPick={(target) => setFlow({ kind: 'confirm', mode: f.mode, scope: f.scope, target, lines: f.lines })}
       />
     );
   } else if (flow?.kind === 'confirm' && server) {
     const f = flow;
     const action = f.mode === 'MERGE' ? 'MERGE' : f.mode === 'MOVE_TABLE' ? 'MOVE_TABLE' : 'MOVE_LINES';
+    const changed = 'Bağlantı, adisyon veya yetki değişti. Masa seçimini yeniden açın.';
     layer = (
       <MoveConfirmDialog
+        offlineMove={!!f.scope}
         key={`${f.mode}-${f.target.ticket?.id ?? f.target.table?.id}`}
         mode={f.mode}
-        source={server}
+        source={f.scope ? d.offlineMove?.current ?? server : server}
         target={f.target}
         initialLines={f.lines}
         undoMinutes={ops?.mergeUndoMinutes ?? 30}
         hint={approvalHint(ops, action)}
-        blocked={blocked}
-        onSubmit={(lines, tid) => submitMove(f.mode, f.target, lines, tid)}
-        onMergeInstead={(tk) => setFlow({ kind: 'confirm', mode: 'MERGE', target: { ...f.target, ticket: { id: tk.id, number: tk.number, total: tk.total ?? 0 } } })}
-        onBack={() => setFlow({ kind: 'pick', mode: f.mode, lines: f.lines })}
+        blocked={f.scope ? f.scope === d.offlineMove?.scope ? null : changed : blocked}
+        onSubmit={async (lines, tid) => {
+          if (!f.scope) return submitMove(f.mode, f.target, lines, tid);
+          const latest = depsRef.current.offlineMove;
+          if (f.mode !== 'MOVE_TABLE' || !f.target.table || !latest || latest.scope !== f.scope) throw new ApiError(409, changed);
+          await latest.submit(f.target.table.id);
+          setFlow(null);
+          depsRef.current.notify({ severity: 'info', text: 'Masa taşıma kaydedildi. Bağlantı gelince doğrulanacak.' });
+        }}
+        onMergeInstead={f.scope ? undefined : (tk) => setFlow({ kind: 'confirm', mode: 'MERGE', target: { ...f.target, ticket: { id: tk.id, number: tk.number, total: tk.total ?? 0 } } })}
+        onBack={() => setFlow({ kind: 'pick', mode: f.mode, scope: f.scope, lines: f.lines })}
         onClose={close}
       />
     );

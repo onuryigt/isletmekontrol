@@ -64,6 +64,7 @@ import { canReviewPrices, useClock, useIdleHold, type useTerminalMenus } from '.
 import { DetailAddDialog } from './DetailAddDialog';
 import { ConnectionIndicator } from './ConnectionIndicator';
 import { ticketLabel } from './offline/labels';
+import { checkOfflineMove, offlineMoveRoute } from './offline/tableMove';
 import { useOffline } from './offline/OfflineContext';
 import { KITCHEN_SENT_TEXT, kitchenSend } from './offline/kitchenGuard';
 import { localPrintReady, printedAtTill } from './offline/localPrint';
@@ -73,7 +74,7 @@ import { OptionDialog } from './OptionDialog';
 import { PaidScreen } from './PaymentDialog';
 import { lastChange } from './payment/paymentModel';
 import { usePayments } from './payment/usePayments';
-import { isRetryable, canReadSnapshot, conflictTicket, type PosApi } from './posApi';
+import { isRetryable, canReadSnapshot, conflictTicket, newOpId, type PosApi } from './posApi';
 import { entryQuantity, MAX_ENTRY, KgDialog, MultiplierDialog } from './QuantityDialogs';
 import { SetMenuDialog } from './SetMenuDialog';
 import { TicketPanel } from './TicketPanel';
@@ -576,7 +577,36 @@ export function SaleScreen({
   // Sepet ve adisyon menüsü aynı müşteri doğrulama ve ödeme akışını açar.
   const loyalty = payAllowed && ticket.server?.status === 'OPEN' && lines.length > 0 && (ticket.server.remaining ?? 1) > 0
     ? methods.find(m => m.kind === 'LOYALTY') : undefined;
+  const moveAccess = () => {
+    const hub = rt.hub.snapshot();
+    const ops = opsState.ops;
+    if (!menus.table.pkg || !view || view.status !== 'OPEN' || !rt.offline || !rt.db.persistent || !settings.tableSales ||
+        rt.staff?.membershipId !== session.staff.membershipId || rt.terminalId !== terminal.id ||
+        ticket.busy || readOnly || view.payingAt || rt.hub.needsPaymentCheck || hub.role !== 'none' ||
+        rt.outbox.forTicket(view.id).some(e => e.state === 'conflict' || e.cmd?.type === 'PAY')) return false;
+    // Hızlı satışta sipariş türü değişir. Kampanya ve servis tutarını tahmin etme.
+    if (!view.tableId && (!ops?.policy || ops.policy.serviceChargeAuto || !ops.autoPromotions ||
+        ops.autoPromotions.items.length || view.promoTotal || view.serviceCharge || view.selectedPromotionIds?.length)) return false;
+    return offlineMoveRoute({ hub, ops, enabled: rt.policy.enabled }) === 'local';
+  };
+  const offlineMove = floor && !floor.dayClosed && view && moveAccess() ? {
+    floor, current: view,
+    scope: JSON.stringify([terminal.id, session.staff.membershipId, view.id, view.tableId, cfg?.version]),
+    submit: async (tableId: string) => {
+      const cmd = { type: 'MOVE_TABLE' as const, fromTableId: view.tableId ?? null, tableId };
+      const staff = rt.staff;
+      if (!staff || !moveAccess()) throw new ApiError(409, 'Bağlantı ya da yetki değişti. Adisyonu yeniden açın.');
+      const reason = checkOfflineMove(floor, cmd, view.id, staff.membershipId, Date.now(), settings.multiTicket);
+      if (reason) throw new ApiError(409, reason === 'TABLE_OCCUPIED' ? 'Masada açık adisyon var. Boş masa seçin.' :
+        'Masa ya da adisyon değişti. Planı yeniden kontrol edin.', reason);
+      const { outcome } = await rt.submit({ kind: 'COMMAND', opId: newOpId(), ticketId: view.id, cmd,
+        terminalId: terminal.id, membershipId: staff.membershipId, staffName: staff.name,
+        createdAt: new Date().toISOString(), offline: true });
+      await outcome;
+    },
+  } : undefined;
   const opsCtl = useTicketOps({
+    offlineMove,
     pendingCount: ticket.pendingCount,
     discountMenu: pkg,
     settingsVersion: cfg?.version,
