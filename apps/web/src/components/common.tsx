@@ -1,6 +1,8 @@
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Skeleton, Stack, Typography } from '@mui/material';
 import { QueryClientContext } from '@tanstack/react-query';
 import { type ReactNode, useContext, useEffect, useRef } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 
 import { isMixedCurrency, MixedCurrencyNotice } from './MixedCurrencyNotice';
 import { ApiError } from '../api/client';
@@ -45,6 +47,18 @@ export function ErrorAlert({ error, onRetry }: { error: unknown; onRetry?: () =>
     >
       {errorText(error)}
     </Alert>
+  );
+}
+
+/** Açılamayan kayıt sayfası: neden açılmadığı ve listeye dönüş. */
+export function RecordError({ error, to, label }: { error: unknown; to: string; label: string }) {
+  return (
+    <>
+      <Button component={RouterLink} to={to} startIcon={<ArrowBackIcon />} size="small" sx={{ mb: 1 }}>
+        {label}
+      </Button>
+      <ErrorAlert error={error} />
+    </>
   );
 }
 

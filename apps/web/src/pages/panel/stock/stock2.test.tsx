@@ -421,6 +421,12 @@ describe('envanter sayımı', () => {
     expect(api.find('POST', entriesPath).map(r => r.body.entries[0].quantity)).toEqual([1.5]);
   });
 
+  it('açılamayan sayımda neden yazar ve sayım listesine döner', async () => {
+    renderApp('/panel/stok/sayim/c-1', { ...signedIn, routes: { ...baseRoutes(countOnlyAccess()), 'GET /stock/counts/c-1': () => reply(404, { message: 'Sayım bulunamadı.' }) } });
+    expect(await screen.findByText('Sayım bulunamadı.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Sayım' })).toHaveAttribute('href', '/panel/stok/sayim');
+  });
+
   it('ikinci sayımda belirsiz miktar nedenini yazar, kaydetmez', async () => {
     renderApp('/panel/stok/sayim/c-1', { ...signedIn, routes: {
       ...baseRoutes(countOnlyAccess()),

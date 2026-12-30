@@ -7,7 +7,7 @@ import { Alert, Button } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
-import { ErrorAlert, Loading } from '../../../components/common';
+import { ErrorAlert, Loading, RecordError } from '../../../components/common';
 import { invoicePath, type InvoiceKind, useInvoice } from '../../../lib/ledger';
 import { useSession } from '../../../lib/session';
 import { InvoiceFormDialog } from './InvoiceFormDialog';
@@ -31,7 +31,7 @@ export function InvoiceFormPage() {
 
   if (scope.scope.isPending || (id && invoice.isPending) || (readId && read.isPending)) return <Loading />;
   const error = scope.scope.error ?? (id ? invoice.error : null);
-  if (error) return <ErrorAlert error={error} />;
+  if (error) return id ? <RecordError error={error} to="/panel/finans/faturalar" label={t('Faturalar')} /> : <ErrorAlert error={error} />;
   if (id && invoice.data && !invoice.data.can.edit) {
     return (
       <Alert

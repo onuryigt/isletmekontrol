@@ -202,6 +202,11 @@ const panelTouch = (
         '.MuiChip-root.MuiChip-clickable': { minHeight: TOUCH_TARGET, minWidth: TOUCH_TARGET, paddingInline: 4 },
         '.MuiTableCell-head .MuiTableSortLabel-root': { minHeight: TOUCH_TARGET },
         '.MuiTableCell-root button.MuiLink-root': { minHeight: TOUCH_TARGET },
+        '.MuiTableBody-root .MuiTableCell-root:first-of-type > a.MuiLink-root, a.MuiLink-root:has(> .MuiSvgIcon-root)': { display: 'inline-flex', alignItems: 'center', minHeight: TOUCH_TARGET },
+        '.MuiButtonBase-root.MuiTab-root': { minWidth: TOUCH_TARGET },
+        '.MuiOutlinedInput-root': { minHeight: TOUCH_TARGET },
+        // Alan 4 piksel uzayınca içindeki etiket de ortada kalır.
+        '.MuiInputLabel-root.MuiInputLabel-outlined.MuiInputLabel-sizeSmall:not(.MuiInputLabel-shrink)': { transform: 'translate(14px, 11px) scale(1)' },
       },
     })}
   />

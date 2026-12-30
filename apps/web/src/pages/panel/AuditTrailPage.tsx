@@ -229,7 +229,7 @@ function Chunk({ filters, before, last, narrow, currencyOf, onMore }: { filters:
   const q = useAuditTrail(filters, before);
   const full = (node: ReactNode) =>
     narrow ? (
-      <Box>{node}</Box>
+      <Box role="listitem">{node}</Box>
     ) : (
       <TableRow>
         <TableCell colSpan={5}>{node}</TableCell>

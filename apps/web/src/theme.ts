@@ -97,6 +97,8 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
 
   return createTheme(base, {
     components: {
+      // Sayfa adı h1'dir; bölüm adları ekran okuyucuda düzey atlamaz.
+      MuiTypography: { defaultProps: { variantMapping: { h1: 'h1', h2: 'h2', h3: 'h3', h4: 'h4', h5: 'h5', h6: 'h2', subtitle1: 'h3', subtitle2: 'h3', body1: 'p', body2: 'p', inherit: 'p' } } },
       MuiCssBaseline: {
         styleOverrides: {
           // Tarayıcı düğmeye ve kutuya kendi yazı tipini verir; hepsi sayfanınkini kullanır.

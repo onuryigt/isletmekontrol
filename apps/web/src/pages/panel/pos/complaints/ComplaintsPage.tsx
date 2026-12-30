@@ -91,7 +91,7 @@ function Complaints({ branchId }: BranchProps) {
     <ErrorAlert error={list.error} />
     {across ? <EscalatedAcross selected={selected} select={select} /> : list.isPending ? <Loading /> : <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: selected ? 'minmax(0,1fr) minmax(0,1.1fr)' : '1fr' } }}>
       <Stack data-tour="c-sikayet-liste" spacing={1} component="ul" aria-label={translate('Şikâyet listesi')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
-        {!list.data?.items.length && <Alert severity="info">{tab === 'ESCALATED' && !query ? translate('Sahibe yükseltilen açık şikâyet yok.') : query || tab !== 'ALL' ? translate('Bu süzgece uyan şikâyet yok.') : translate('Henüz şikâyet yok. QR menüde yorumlu olumsuz görüşler buraya kendiliğinden düşer; telefon, Google ya da yüz yüze gelenleri “Şikâyet kaydet” ile ekleyin.')}</Alert>}
+        {!list.data?.items.length && <li><Alert severity="info">{tab === 'ESCALATED' && !query ? translate('Sahibe yükseltilen açık şikâyet yok.') : query || tab !== 'ALL' ? translate('Bu süzgece uyan şikâyet yok.') : translate('Henüz şikâyet yok. QR menüde yorumlu olumsuz görüşler buraya kendiliğinden düşer; telefon, Google ya da yüz yüze gelenleri “Şikâyet kaydet” ile ekleyin.')}</Alert></li>}
         {list.data?.items.map(r => <Card component="li" key={r.id} variant="outlined" sx={{ borderColor: selected === r.id ? 'primary.main' : undefined }}>
           <CardContent sx={{ cursor: 'pointer', '&:last-child': { pb: 2 } }} onClick={() => select(r.id)}>
             <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }} useFlexGap>

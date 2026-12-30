@@ -42,7 +42,7 @@ import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 
 import { ApiError } from '../../../api/client';
 import { ambiguousQuantityHint } from '../../../lib/numberInput';
-import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader, RecordError } from '../../../components/common';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtPct } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
@@ -472,7 +472,7 @@ function CountEditor({ id }: { id?: string }) {
   const lines = useMemo(() => (c?.lines ?? []).filter((l) => !!drafts[l.productId] || ((!category || l.categoryId === category) && (!onlyDiff || (l.diff !== null && l.diff !== 0)))), [c, category, onlyDiff, drafts]);
   const categories = useMemo(() => [...new Map((c?.lines ?? []).map((l) => [l.categoryId, l.categoryName])).entries()], [c]);
   if (count.isPending) return <Loading />;
-  if (!c) return <ErrorAlert error={count.error} />;
+  if (!c) return <RecordError error={count.error} to={STOCK2_PATHS.counts} label={translate('Sayım')} />;
   const editable = c.can.count;
   const approving = c.status === 'SUBMITTED' && c.can.approve;
 
