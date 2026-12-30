@@ -47,6 +47,7 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   '/panel/satis-ekrani/fiyat-versiyonlari': 'Fiyat değişikliklerini taslakla hazırlayıp zamanlayın',
   [POS_PATHS.settings]: 'Terminal profilleri, ekran ve klavye ayarları',
   [POS_PATHS.promotions]: 'Saatli indirimler ve "x al y öde" kampanyaları',
+  [POS_PATHS.itemPackages]: 'Baştan ödenen "10 kahve" gibi paketler ve kalan haklar',
   [POS_PATHS.opsRules]: 'İkram, iptal, zayi ve indirim için sebep ve onay kuralları',
   '/panel/satis-ekrani/onaylar': 'Satış ekranından gelen onay isteklerini yanıtlayın',
   '/panel/satis-ekrani/kasa': 'Kasa vardiyaları, X/Z raporu ve gün sonu',

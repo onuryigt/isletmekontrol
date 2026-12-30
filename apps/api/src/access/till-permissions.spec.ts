@@ -95,8 +95,8 @@ describe('PIN oturumunun izinleri', () => {
   it('panel yetkisi yoktur: kişi, rol, özlük, ücret, finans, rapor ve hesap izinleri listede değildir', () => {
     const outside = PERMISSIONS.filter((p) => PIN_SESSION_PERMISSIONS.has(p.key) && !p.key.startsWith('POS_')).map(key).sort();
     // Bu test düşerse: PIN'i bilen kişi yeni bir panel izni kazanıyor demektir. İzin kasada gerçekten kullanılıyor olmalı.
-    expect(outside).toEqual(['AI_USE', 'ATTENDANCE_SELF', 'ATTENDANCE_VIEW', 'STOCK_MANAGE', 'STOCK_VIEW', 'TASK_MANAGE', 'TASK_VIEW']);
-    expect(PIN_PERMISSIONS.has('AI_USE')).toBe(false);
+    expect(outside).toEqual(['AI_USE', 'ATTENDANCE_SELF', 'ATTENDANCE_VIEW', 'LOYALTY_OPERATE', 'STOCK_MANAGE', 'STOCK_VIEW', 'TASK_MANAGE', 'TASK_VIEW']);
+    expect([PIN_PERMISSIONS.has('AI_USE'), PIN_PERMISSIONS.has('LOYALTY_OPERATE')]).toEqual([false, false]);
   });
 
   it('kasa ekranının bütün izinleri sayılır; merkez kasa, bildirim ve Wi-Fi izinleri panel işidir', () => {

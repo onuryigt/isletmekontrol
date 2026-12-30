@@ -16,7 +16,7 @@ const sections: { title: string; paths: string[] }[] = [
     POS_PATHS.setup, '/panel/satis-ekrani/kasa', POS_PATHS.floor, POS_PATHS.reservations, POS_PATHS.revenueCenters, POS_PATHS.paymentMethods, '/panel/satis-ekrani/mali', POS_PATHS.myPin,
   ] },
   { title: tx('Menü ve fiyatlar'), paths: [
-    POS_PATHS.catalog, POS_PATHS.itemProposals, POS_PATHS.options, POS_PATHS.stockOuts, '/panel/satis-ekrani/fiyat-listeleri', '/panel/satis-ekrani/fiyat-versiyonlari', POS_PATHS.promotions, '/panel/satis-ekrani/paket/menu', '/panel/satis-ekrani/sikayetler', POS6_PATHS.labels,
+    POS_PATHS.catalog, POS_PATHS.itemProposals, POS_PATHS.options, POS_PATHS.stockOuts, '/panel/satis-ekrani/fiyat-listeleri', '/panel/satis-ekrani/fiyat-versiyonlari', POS_PATHS.promotions, POS_PATHS.itemPackages, '/panel/satis-ekrani/paket/menu', '/panel/satis-ekrani/sikayetler', POS6_PATHS.labels,
   ] },
   { title: tx('Paket servis'), paths: [
     '/panel/satis-ekrani/paket/siparisler', '/panel/satis-ekrani/paket/mutabakat', POS_PATHS.deliveryPlatforms, '/panel/satis-ekrani/paket/ayarlar', '/panel/satis-ekrani/paket/bolgeler', '/panel/satis-ekrani/paket/kuryeler', '/panel/satis-ekrani/paket/fiyatlar',

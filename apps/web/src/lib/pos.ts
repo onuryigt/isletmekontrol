@@ -660,6 +660,8 @@ export interface SaleItem {
   hiddenOptions?: Record<string, string[]>;
   /** POS-4: açık fiyatlı ürün — satışta fiyat sorulur (`price` önerilen fiyat). */
   openPrice?: boolean;
+  /** Önceden ödenen paket: yalnız tam adetle ve üyeye satılır. */
+  isPackage?: boolean;
   // ---- menu2 (eski önbellekteki pakette yok) ----
   /** M33: favori ürün (satış ekranında "Favoriler" sekmesi). */
   favorite?: boolean;

@@ -20,11 +20,11 @@ import { DEFAULT_WASTE_REASONS } from '../stock/stock';
 import { cashLimits } from './cash-limit';
 import { PosEventsService } from './events.service';
 import type { RemotePolicyDto } from './remote-policy';
-import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, APPROVAL_ACTIONS, ApprovalAction, CHARGE_RECORD, defaultReasonOptions, MERGE_UNDO_MS, MOVE_UNDO_MS, PAYMENT_ABANDONED, REASON_KIND_LABEL, REASON_KINDS, ReasonKind, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS } from './ops-policy';
+import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, APPROVAL_ACTIONS, ApprovalAction, CHARGE_RECORD, DAILY_EVENT_TYPES, defaultReasonOptions, MERGE_UNDO_MS, MOVE_UNDO_MS, PAYMENT_ABANDONED, REASON_KIND_LABEL, REASON_KINDS, ReasonKind, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS } from './ops-policy';
 import { CreateDiscountDto, CreatePromotionDto, UpdatePromotionDto, CreateReasonDto, OpsLogQueryDto, PutLimitsDto, PutPolicyDto, PutRulesDto, UpdateDiscountDto, UpdateReasonDto } from './ops.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { canApproveHere } from './pin-check';
-import { approverPool, approversFor, canApprove, opsPolicy, pinHolders, reasonOptions } from './ticket-ops';
+import { approverPool, approversFor, canApprove, dailyUse, opsPolicy, pinHolders, reasonOptions } from './ticket-ops';
 import { resolveRule, suspiciousFlags } from './approvals';
 import { assertRefundRuleKept, refundRuleOwnerOnly, secondApprovals } from './refund-rule';
 import { I18nError, mergeI18n } from './catalog-extras';
@@ -784,15 +784,22 @@ export class PosOpsService {
         managers.filter(m => m.access.coversBranch(permission, branch)).map(m => ({ membershipId: m.membershipId, name: m.fullName }))]));
       const has = (p: string) => ctx.access.coversBranch(p, branch);
       const offline = readOffline((await tx.posSettings.findUnique({ where: { businessId: ctx.businessId }, select: { offline: true } }))?.offline);
+      const at = new Date();
+      const treats = await dailyUse(tx, ctx, DAILY_EVENT_TYPES.TREAT!, at);
+      const voids = await dailyUse(tx, ctx, DAILY_EVENT_TYPES.LINE_VOID!, at);
       const others = await tx.posTerminal.findMany({ where: { branchId: ctx.branchId, revokedAt: null, id: { not: ctx.terminalId } }, select: { profile: { select: { role: true, archivedAt: true } } } });
       return {
         reasons,
         // Kesintide yapılabilen işlemler (docs/sozlesme/kesintide-masa-tasima.md); alan yoksa sunucu bilmiyor.
         offlineOps: {
           moveTable: offline.enabled && offline.moveTable,
+          /** İndirim, ikram, kalem iptali ve zayi (docs/sozlesme/kesintide-indirim-ve-iptal.md). */
+          allowed: offline.enabled && offline.allowOps,
           // Tek satış kasası: ana kasa olmadan da masayı başka kasa dolduramaz.
           soleTerminal: !others.some(({ profile: p }) => canSell(p && !p.archivedAt && isRole(p.role) ? p.role : 'CASHIER')),
         },
+        /** Kişinin bugünkü kullanımı; günlük sınırla aynı sayım. Kesintide kasa buna kendi kuyruğunu ekler. */
+        usage: { day: new Intl.DateTimeFormat('en-CA', { timeZone: ctx.timezone }).format(treats.since), treatAmount: treats.amount, voidCount: voids.count, voidAmount: voids.amount },
         discountRateCap: true,
         discounts: discounts.map((d) => ({ id: d.id, name: d.name, type: d.type, value: d.value, scope: d.scope, maxAmount: d.maxAmount, noteRequired: d.noteRequired, staffRequired: d.staffRequired, referenceRequired: d.referenceRequired, categoryRates: categoryRatesOf(d.categoryRates), nameI18n: d.nameI18n, restricted: d.roleIds.length > 0 && !d.roleIds.includes(ctx.access.roleId) })),
         // POS-5: cari açık mı, personel puanı ayarları (ödeme ekranı).
@@ -850,6 +857,8 @@ export class PosOpsService {
           reopen: has('POS_REOPEN'),
           loyalty: has('POS_LOYALTY'),
           accountManage: has('POS_ACCOUNT_MANAGE'),
+          /** Kasadan sadakat üyesi açma; alan yoksa sunucu eskidir. */
+          addMember: has('LOYALTY_OPERATE'),
         },
         mergeUndoMinutes: MERGE_UNDO_MS / 60_000,
         // POS-4b: geri alma süreleri.

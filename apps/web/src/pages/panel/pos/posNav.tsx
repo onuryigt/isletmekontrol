@@ -47,6 +47,7 @@ export const POS_NAV_GROUP = {
     { to: '/panel/satis-ekrani/fiyat-versiyonlari', label: 'Fiyat versiyonları', icon: <PriceChangeIcon />, permission: 'POS_MANAGE' as const, keywords: 'fiyat taslak yayın zamanla zam etki analizi toplu fiyat versiyon' },
     { to: POS_PATHS.settings, label: 'Ayarlar ve profiller', icon: <SettingsSuggestIcon />, permission: 'POS_MANAGE' as const, keywords: 'terminal profili rol garson el terminali mutfak ekranı kilit renk zamanlayıcı klavye ekran klavyesi dokunmatik ekran yazılım klavyesi GoPOS müşteri aktarımı içe aktar adres' },
     { to: POS_PATHS.promotions, label: 'Promosyonlar', icon: <LocalOfferIcon />, permission: 'POS_MANAGE' as const, keywords: 'kampanya happy hour indirim x al y öde 3 al 2 öde süreli indirim birincil ürün' },
+    { to: POS_PATHS.itemPackages, label: 'Ürün paketleri', icon: <LocalOfferIcon />, permission: 'POS_MANAGE' as const, keywords: 'ön ödemeli paket 10 kahve hak abonelik kalan kullanım' },
     { to: POS_PATHS.opsRules, label: 'İşlem kuralları', icon: <GavelIcon />, permission: 'POS_MANAGE' as const, keywords: 'ikram iptal zayi indirim servis ücreti sebep onay eşik rol limiti yönetici pin' },
     { to: '/panel/satis-ekrani/onaylar', end: true, label: 'Onay talepleri', icon: <GavelIcon />, permission: 'POS_APPROVE' as const, keywords: 'uzaktan onay ret süre SMS bildirim' },
     { to: '/panel/satis-ekrani/kasa', label: 'Kasa ve gün sonu', icon: <AssessmentIcon />, permission: 'POS_REPORTS_VIEW' as const, keywords: 'vardiya banka gider kör sayım hareketler X Z' },

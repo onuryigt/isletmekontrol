@@ -71,6 +71,8 @@ function setup(rows: ReturnType<typeof payment>[] = []) {
       }),
     },
     posReason: { findMany: async () => [] },
+    posItemPackage: { findMany: async () => [] },
+    posPackageGrant: { findMany: async () => [] },
     posOpsPolicy: { findUnique: async () => null },
     posRemotePolicy: { findUnique: async () => null },
     // İade kuralı artık onay yetkisi olan kişi için de okunur.

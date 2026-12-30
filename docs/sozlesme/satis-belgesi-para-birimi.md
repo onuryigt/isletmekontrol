@@ -12,7 +12,8 @@
 
 `POST …/document/:id`, aynı türde düzenlenmiş (`status: OK`) belge varken:
 
-- VKN/TCKN aynıysa önceki belge 201 ile döner; yanıtı kaybolan istek güvenle yinelenir.
+- Alıcının bütün bilgileri aynıysa önceki belge 201 ile döner; yanıtı kaybolan istek güvenle yinelenir.
 - VKN/TCKN farklıysa 409 `POS_DOCUMENT_BUYER`. Yanıtta belge, numara ve kesilen alıcı yoktur. Ekran belge listesini yeniler.
+- VKN/TCKN aynı ama ad, adres, vergi dairesi ya da iletişim farklıysa yine 409 `POS_DOCUMENT_BUYER`, iletisi ayrıdır; belge ilk bilgilerle kalır.
 - Başka türde belge varsa önceki gibi 409 "Bu adisyon zaten faturalı."
 - `FAILED` belgede alıcı değiştirilip yeniden denenebilir.

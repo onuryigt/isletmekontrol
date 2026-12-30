@@ -874,7 +874,7 @@ export class PosCatalogService {
       await applyDuePrices(tx, ctx.accountId, ctx.businessId);
       // M20: açılma zamanı gelen tükendi işareti pakete girmeden kalkar (zamanlayıcı kapalı olsa da).
       if ((await expireStockOuts(tx, ctx.accountId, { branchId: ctx.branchId })).length) this.events.publish(ctx.branchId, { type: 'menu' });
-      const [categories, centralItems, barcodes, methods, notes, defs, limits, drafts] = await Promise.all([
+      const [categories, centralItems, barcodes, methods, notes, defs, limits, drafts, packages] = await Promise.all([
         tx.posMenuCategory.findMany({ where: { businessId: ctx.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
         tx.posMenuItem.findMany({
           where: { businessId: ctx.businessId, archivedAt: null, active: true },
@@ -887,7 +887,9 @@ export class PosCatalogService {
         loadMenuDefs(tx, ctx.businessId, ctx.branchId, null),
         dailyLimits(tx, ctx),
         tx.posMenuItem.groupBy({ by: ['menuCategoryId'], where: { businessId: ctx.businessId, archivedAt: null, active: false } }),
+        tx.posItemPackage.findMany({ where: { businessId: ctx.businessId, archivedAt: null }, select: { menuItemId: true } }),
       ]);
+      const packageItems = new Set(packages.map((p) => p.menuItemId));
       const items = await inBranchOrder(tx, ctx.branchId, centralItems);
       const ownFavorites = new Map((await branchFavorites(tx, ctx.branchId)).map((f) => [f.itemId, f.favorite]));
       const draftOnly = draftCategories(categories, items, drafts);
@@ -933,6 +935,8 @@ export class PosCatalogService {
           printAsSingleLine: i.printAsSingleLine,
           // POS-4: açık fiyatlı ürün (satışta fiyat sorulur).
           ...(i.openPrice ? { openPrice: true } : {}),
+          // Önceden ödenen paket: yalnız tam adetle ve üyeye satılır.
+          ...(packageItems.has(i.id) ? { isPackage: true } : {}),
           // Satış saati: kasa bu saatlerin dışında ürünü kapalı gösterir.
           ...(i.saleWindow ? { saleWindow: i.saleWindow } : {}),
           ...selectionOf(defs.items.get(i.id), groupIds),

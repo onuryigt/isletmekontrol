@@ -1157,6 +1157,10 @@ const sozluk: Record<string, string> = {
   'Seçilen menü bu şubede yok ya da kapalı.': "The selected menu does not exist in this branch or is turned off.",
   'Bu kioskta personel siparişi kapalı. Menüyü yenileyin.': "Staff orders are turned off on this kiosk. Refresh the menu.",
   'QR menü afişi video olamaz; görsel ya da ürün kartı seçin.': "A QR menu banner cannot be a video; choose an image or a product card.",
+  "Kesintide indirim, ikram ve iptal açık/kapalı olmalı.": "Discounts, comps and voids during an outage must be on or off.",
+  "Tutar değişmiş: ekranda {expected}, şimdi {amount}.": "The amount has changed: {expected} on screen, now {amount}.",
+  "Ekrandaki tutar yalnız kesintide yapılan indirim, ikram, iptal ve zayide gönderilir.": "The on-screen amount is sent only for discounts, comps, voids and waste made during an outage.",
+  "Bu işletmede kesintide indirim, ikram ve iptal kapalı.": "Discounts, comps and voids during an outage are turned off for this business.",
 };
 
 export default sozluk;

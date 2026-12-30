@@ -95,6 +95,7 @@ Bugünkü `localPrint.ts` bu alanları kullanmaz. Güncellenene dek kesintide ye
 - `orientation`: `VERTICAL` yazıyı etiketin boyuna çevirir, kâğıt ölçüsü değişmez. A4'te etkisi yoktur. Verilmezse: ölçü son kullanılanla aynıysa son yön, farklıysa `HORIZONTAL`.
 - Yanıt başlıkları: `X-Label-Size`, `X-Label-Orientation`, `X-Label-Count`, `X-Page-Count`.
 - Son ölçü ve yön işletmede hatırlanır; `PUT /pos/print-settings` ile de yazılır. `GET /pos/labels/changed` yanıtındaki `size` artık `58x30` gibi bir değer de olabilir: ekran listede olmayan değeri "Özel" olarak göstermelidir.
+- **Yazı boyları:** yanıtta `labelTextLimits` (`{ min: 50, max: 200 }`) varsa `textSize: { name, price, unitPrice, barcode }` gönderilebilir; tam sayı yüzde, 100 bugünkü boydur. Verilmeyen boy son kullanılandır (`labelNameSize`, `labelPriceSize`, `labelUnitPriceSize`, `labelBarcodeSize`). `barcode`, barkodun altındaki numaradır; çubuklar değişmez. Boylar yalnız PDF basımında geçer; etiket yazıcısında şablon kullanılır.
 - Yazı etikete sığacak kadar küçülür. Küçük etikette barkod inceldiği için ekran "Barkodu okutup deneyin" diye uyarmalıdır.
 
 | Durum | Yanıt |

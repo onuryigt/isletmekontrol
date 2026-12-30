@@ -92,7 +92,7 @@
 .p7 .offers img {width:36px;height:36px;border-radius:8px;object-fit:cover}
 .p7 .banners {display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px}
 .p7 .banners>* {flex:0 0 min(88%,420px);scroll-snap-align:center;margin:0}
-.p7 .banners>img {height:180px;padding:0;object-fit:cover}
+.p7 .banners>img {height:180px;padding:0;object-fit:contain}
 .p7 .banners button {display:grid;gap:4px;align-content:start;justify-items:start;text-align:left}
 .p7 .banners button img {width:100%;height:120px;object-fit:cover;border-radius:10px}
 .p7 .kiosk-home {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,46%),1fr));gap:12px}

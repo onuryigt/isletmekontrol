@@ -1166,6 +1166,10 @@ const sozluk: Record<string, string> = {
   'Seçilen menü bu şubede yok ya da kapalı.': "Die gewählte Karte gibt es in dieser Filiale nicht oder sie ist ausgeschaltet.",
   'Bu kioskta personel siparişi kapalı. Menüyü yenileyin.': "Personalbestellungen sind an diesem Kiosk ausgeschaltet. Laden Sie die Karte neu.",
   'QR menü afişi video olamaz; görsel ya da ürün kartı seçin.': "Ein Banner der QR-Karte darf kein Video sein; wählen Sie ein Bild oder eine Produktkarte.",
+  "Kesintide indirim, ikram ve iptal açık/kapalı olmalı.": "Rabatte, Gratisartikel und Stornos bei Ausfall müssen ein- oder ausgeschaltet sein.",
+  "Tutar değişmiş: ekranda {expected}, şimdi {amount}.": "Der Betrag hat sich geändert: auf dem Bildschirm {expected}, jetzt {amount}.",
+  "Ekrandaki tutar yalnız kesintide yapılan indirim, ikram, iptal ve zayide gönderilir.": "Der angezeigte Betrag wird nur bei Rabatt, Gratisartikel, Storno und Verlust während eines Ausfalls gesendet.",
+  "Bu işletmede kesintide indirim, ikram ve iptal kapalı.": "Rabatte, Gratisartikel und Stornos bei Ausfall sind für diesen Betrieb ausgeschaltet.",
 };
 
 export default sozluk;

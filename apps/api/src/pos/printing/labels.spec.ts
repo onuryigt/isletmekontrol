@@ -1,4 +1,6 @@
 /** POS-6: etiket düzeni (A4 3×8, 60×40) ve barkod kodlaması. */
+import { inflateSync } from 'node:zlib';
+
 import { A4, barcodeModules, barRuns, CODE128_PATTERNS, encodeCode128, encodeEan13, isEan13, LABEL_60x40, labelLayout, labelSlots, labelsPdf, pageCount } from './labels';
 
 describe('etiket düzeni', () => {
@@ -94,6 +96,34 @@ describe('serbest ölçü ve yön', () => {
       const l = labelLayout(pt.w, pt.h, { name: true, price: true, unitPrice: true, barcode: true });
       expect(l.pad * 2 + l.name + l.price + l.unitPrice + l.minBar + l.barText).toBeLessThanOrEqual(pt.h + 0.001);
     }
+  });
+
+  it('dört yazının boyutu ayrı ayarlanır; büyüyen yazı etiketi taşırmaz, uzun fiyat ene sığar', async () => {
+    const all = { name: true, price: true, unitPrice: true, barcode: true };
+    const mm = 72 / 25.4;
+    const plain = labelLayout(58 * mm, 60 * mm, all), big = labelLayout(58 * mm, 60 * mm, all, { name: 100, price: 200, unitPrice: 50, barcode: 100 });
+    expect(big.price / big.name).toBeCloseTo((2 * plain.price) / plain.name, 5);
+    expect(big.unitPrice / big.name).toBeCloseTo(plain.unitPrice / plain.name / 2, 5);
+    for (const [w, h] of [[20, 20], [150, 20], [60, 40]]) {
+      const l = labelLayout(w * mm, h * mm, all, { name: 200, price: 200, unitPrice: 200, barcode: 200 });
+      expect(l.pad * 2 + l.name + l.price + l.unitPrice + l.minBar + l.barText).toBeLessThanOrEqual(h * mm + 0.001);
+    }
+    const sizes = (pdf: Buffer) => {
+      const raw = pdf.toString('latin1'), out: number[] = [];
+      for (const m of raw.matchAll(/stream\n/g)) {
+        try { for (const f of inflateSync(pdf.subarray(m.index + 7)).toString('latin1').matchAll(/\/F\d+ ([\d.]+) Tf/g)) out.push(Number(f[1])); } catch { /* yazı tipi akışı */ }
+      }
+      return out;
+    };
+    const piece = { ...item, price: 1_000, saleUnit: 'PIECE' };
+    for (const size of ['A4', '60x40'] as const) {
+      const before = sizes(await labelsPdf([piece], size)), after = sizes(await labelsPdf([piece], size, all, 'HORIZONTAL', { name: 100, price: 50, unitPrice: 100, barcode: 100 }));
+      expect(before[1] / before[0]).toBeCloseTo(2, 2);
+      expect(after[1] / after[0]).toBeCloseTo(1, 2);
+    }
+    // 1.234.567,89 ₺ / kg iki kat boyda ene sığmaz: yalnız fiyat küçülür.
+    const long = sizes(await labelsPdf([{ ...item, price: 123_456_789 }], '60x40', all, 'HORIZONTAL', { name: 100, price: 200, unitPrice: 100, barcode: 100 }));
+    expect(long[1] / long[0]).toBeLessThan(3);
   });
 
   it('60×40 ve A4 bugünkü ölçülerle çizilir; A4 yönden etkilenmez', async () => {

@@ -683,6 +683,8 @@ export const COMMAND_TYPES = [
   'SET_SPLIT', 'CLOSE', 'PAYMENT_VOID', 'PAYMENT_EDIT', 'PAYMENT_RETURN', 'PAYMENT_RESTORE', 'REOPEN', 'REFUND',
   // POS-4b
   'APPLY_PROMOTION', 'REMOVE_PROMOTION',
+  // Önceden ödenen ürün paketi (packages/packages.ts)
+  'USE_PACKAGE',
   'UNDO_REMOVE', 'UNDO_MOVE',
   // POS-6 (kitchen/kitchen-hook.ts)
   'SEND', 'ASSIGN_COURSE', 'FIRE_COURSE', 'SKIP_COURSE', 'UNSKIP_COURSE', 'RESEND', 'PRINT_BILL', 'SET_CALL_NUMBER', 'MARK_SERVED',
@@ -846,6 +848,8 @@ export class TicketCommandDto {
   // ---- POS-10a ----
   /** İşlem terminal çevrimdışıyken yapıldı (kuyruktan geliyor). */
   @IsOptional() @IsBoolean() offline?: boolean;
+  /** Yalnız kesintide yapılan DISCOUNT, TREAT, VOID_LINE, WASTE_LINE: ekranda görünen tutar (kuruş). Sunucununki farklıysa uygulanmaz. */
+  @IsOptional() @IsInt() @Min(0) @Max(1_000_000_000) offlineAmount?: number;
   /**
    * Yalnız `offline: true` ile: bağlantı yokken kasanın kendisinin bastığı fişler.
    * Öğe `<yazıcı>:KITCHEN:<toplam adet × 1000>`, `<yazıcı>:RECEIPT` ya da `DRAWER` (çekmece kasada açıldı).
@@ -894,6 +898,8 @@ export class TicketCommandDto {
   // ---- POS-4b ----
   /** APPLY_PROMOTION / REMOVE_PROMOTION: elle seçilen promosyon. */
   @IsOptional() @IsUUID() promotionId?: string;
+  /** USE_PACKAGE: kullanılacak paket hakkı (`GET /pos/terminal/packages`). */
+  @IsOptional() @IsUUID() packageGrantId?: string;
   /** APPLY_PROMOTION: kupon kodu (büyük/küçük harf duyarsız). */
   @IsOptional() @Transform(trim) @IsString() @Length(1, 32) couponCode?: string;
   /** UNDO_REMOVE / UNDO_MOVE: geri alınacak işlemin olay kimliği (komut yanıtındaki `eventId` / `undo.eventId`). */
