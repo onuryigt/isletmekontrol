@@ -9,6 +9,7 @@ import { ApiError } from '../../../api/client';
 import { fmtMoney } from '../../../lib/format';
 import type { PaymentStatus, PayMode, SalePackage, Ticket, TicketLine, TicketPayment } from '../../../lib/pos';
 import { isExternalCard } from '../../../lib/posPaymentMethod';
+import { posPhrase } from '../../../lib/posPhrases';
 import { methodKeys } from '../../../lib/posD1a';
 import { DEFAULT_SETTINGS, type PosSettingsValues } from '../../../lib/posFloor';
 import { errorCode, opsErrorText, type TerminalOps } from '../../../lib/posTicketOps';
@@ -441,6 +442,11 @@ const PAY_ERRORS: Record<string, string> = {
 
 /** Ödeme hatasının Türkçe metni: sunucunun mesajı önceliklidir (ACCOUNT_LIMIT, STAFF_POINTS_SHORT gibi ayrıntı taşır). */
 export function payErrorText(err: unknown, t?: (tr: string, en: string, vars?: Record<string, string | number>) => string): string {
+  const text = payErrorBase(err, t);
+  return t ? posPhrase(text, t) : text;
+}
+
+function payErrorBase(err: unknown, t?: (tr: string, en: string, vars?: Record<string, string | number>) => string): string {
   // Kasa dilinde karşılığı olan metin (`details.words`: Türkçe ve İngilizce kalıp).
   const words = err instanceof ApiError ? (err.details as { words?: { tr: string; en: string; vars: Record<string, string> } } | undefined)?.words : undefined;
   if (t && words) return fillWords(t(words.tr, words.en), words.vars);

@@ -13,6 +13,7 @@ import { ApiError } from '../api/client';
 import { fmtMoney } from './format';
 import type { DiscountType, Ticket, TicketCommand, TicketLine } from './pos';
 import type { PosSettingsValues } from './posFloor';
+import { posPhrase } from './posPhrases';
 import type { PromotionDef } from './posPricing/promotions';
 import { currentLocale, t as translate, tx } from '../i18n';
 
@@ -422,7 +423,13 @@ export const COUPON_REASON_TEXT: Record<string, string> = {
 };
 
 /** POS-4 işlem hatasının Türkçe metni (koddan; bilinmiyorsa sunucunun mesajı). `t`: kasada terminalin dili, panelde verilmez. */
+/** Kasada (`t` verilince) cihazın kendi ürettiği ileti de terminalin dilinde. */
 export function opsErrorText(err: unknown, t?: (tr: string, english: string, vars?: Record<string, string | number>) => string): string {
+  const text = opsErrorBase(err, t);
+  return t ? posPhrase(text, t) : text;
+}
+
+function opsErrorBase(err: unknown, t?: (tr: string, english: string, vars?: Record<string, string | number>) => string): string {
   const say = (tr: string, english: string, vars?: Record<string, string | number>) => (t ? t(tr, english, vars) : translate(tr, vars));
   const fixed = (code: string) => (t ? t(FIXED[code], OPS_ERROR_ENGLISH[code]) : FIXED[code]);
   if (isNetworkError(err)) return say('Bağlantı yok: işlem gönderilemedi. Bağlantı gelince yeniden deneyin.', 'No connection: the action was not sent. Try again when the connection is back.');

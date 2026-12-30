@@ -27,6 +27,7 @@ import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, us
 
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
+import { posPhrase } from '../../lib/posPhrases';
 import { useDs } from '../../design/ds';
 import { notesForMenuItem } from '../../lib/noteScope';
 import { type SaleItem, type StaffSession, type TerminalHome, type Ticket, type TicketCommand, type TicketResult, type UnitSelection } from '../../lib/pos';
@@ -532,9 +533,9 @@ export function SaleScreen({
         setNotice({ severity: 'info', text: tr('Ana kasadan baskı onayı bekleniyor. Fiş henüz doğrulanmadı.', 'Waiting for the main till to confirm printing.') });
         return;
       }
-      setNotice(warning ? { severity: 'warning', text: warning } : { severity: 'success', text: tr('Mutfak fişi kasadan basıldı. Bağlantı gelince sunucuya işlenecek.', 'Kitchen ticket printed at the till.') });
+      setNotice(warning ? { severity: 'warning', text: posPhrase(warning, tr) } : { severity: 'success', text: tr('Mutfak fişi kasadan basıldı. Bağlantı gelince sunucuya işlenecek.', 'Kitchen ticket printed at the till.') });
     } catch (err) {
-      setNotice({ severity: 'error', text: err instanceof ApiError ? err.message : tr('Mutfak fişi basılamadı.', 'Kitchen ticket could not be printed.') });
+      setNotice({ severity: 'error', text: err instanceof ApiError ? posPhrase(err.message, tr) : tr('Mutfak fişi basılamadı.', 'Kitchen ticket could not be printed.') });
     } finally {
       setSendingLocal(false);
     }
@@ -608,15 +609,15 @@ export function SaleScreen({
         if (line) return opsRef.current.openRemove(line);
       }
       if (lease.markLocked(err)) {
-        setNotice({ severity: 'warning', text: err instanceof ApiError ? err.message : tr('Adisyonu başka biri düzenliyor.', 'Another user is editing this ticket.') });
+        setNotice({ severity: 'warning', text: err instanceof ApiError ? posPhrase(err.message, tr) : tr('Adisyonu başka biri düzenliyor.', 'Another user is editing this ticket.') });
         return;
       }
       const code = errorCode(err);
       if (code === 'POS_LEASE_CHANGED') return setNotice({ severity: 'warning', text: tr('Gönderim durdu. Adisyonu yeniden açıp gönderilen ürünleri kontrol edin.', 'Sending stopped. Reopen the ticket and check which items were sent.') });
       if (code === 'POS_CLOSED_ELSEWHERE') return setNotice({ severity: 'warning', text: tr('Bu adisyonun ödemesi alındı ve kapandı. Yeni satış açın.', 'This ticket is paid and closed. Start a new sale.') });
       if (code === 'POS_ORDER_NOT_SAVED') return setNotice({ severity: 'error', text: tr('Sipariş kayda geçmedi. Adisyonu yeniden açın.', 'The order was not saved. Reopen the ticket.') });
-      if (conflictTicket(err)) setNotice({ severity: 'warning', text: err instanceof ApiError ? err.message : tr('Adisyon güncellendi.', 'Ticket updated.') });
-      else setNotice({ severity: 'error', text: errorText(err) });
+      if (conflictTicket(err)) setNotice({ severity: 'warning', text: err instanceof ApiError ? posPhrase(err.message, tr) : tr('Adisyon güncellendi.', 'Ticket updated.') });
+      else setNotice({ severity: 'error', text: posPhrase(errorText(err), tr) });
     },
     [onFatal, lease, tr],
   );
@@ -1068,7 +1069,7 @@ export function SaleScreen({
           setKg(null);
           return opsRef.current.openRemove(d.line);
         }
-        setKgError(errorText(err));
+        setKgError(posPhrase(errorText(err), tr));
       } finally {
         setKgBusy(false);
       }
@@ -1202,7 +1203,7 @@ export function SaleScreen({
           return;
         }
         // Seçim hatası (400) ya da çatışma: pencere açık kalır, sunucunun Türkçe mesajı gösterilir.
-        setChoiceError(errorText(err));
+        setChoiceError(posPhrase(errorText(err), tr));
       } finally {
         setChoiceBusy(false);
       }
@@ -1267,7 +1268,7 @@ export function SaleScreen({
         setNoteTarget(null);
       } catch (err) {
         if (onFatal(err)) return setNoteTarget(null);
-        setNoteError(errorText(err));
+        setNoteError(posPhrase(errorText(err), tr));
       } finally {
         setNoteBusy(false);
       }
@@ -1529,7 +1530,7 @@ export function SaleScreen({
         setDetail(null);
       } catch (err) {
         if (onFatal(err)) return setDetail(null);
-        setDetailError(errorText(err));
+        setDetailError(posPhrase(errorText(err), tr));
       } finally {
         setDetailBusy(false);
       }
@@ -1571,7 +1572,7 @@ export function SaleScreen({
         setGuestOpen(false);
       } catch (err) {
         if (onFatal(err)) return setGuestOpen(false);
-        setGuestError(errorText(err));
+        setGuestError(posPhrase(errorText(err), tr));
       } finally {
         setGuestBusy(false);
       }
@@ -1597,7 +1598,7 @@ export function SaleScreen({
         setWaiterOpen(false);
       } catch (err) {
         if (onFatal(err)) return setWaiterOpen(false);
-        setWaiterError(errorText(err));
+        setWaiterError(posPhrase(errorText(err), tr));
       } finally {
         setWaiterBusy(false);
       }
@@ -1838,7 +1839,7 @@ export function SaleScreen({
           return;
         }
         // Hata hedef hesaba ait. Kaynak hesabın kilit durumunu değiştirme.
-        setNotice({ severity: 'error', text: errorText(err) });
+        setNotice({ severity: 'error', text: posPhrase(errorText(err), tr) });
       } finally {
         if (restore && !stale()) lease.restoreReleased();
         if (request === resumeRequest.current) {

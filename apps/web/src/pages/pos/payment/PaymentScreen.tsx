@@ -24,6 +24,7 @@ import { useDs } from '../../../design/ds';
 import { FONT_DISPLAY, registerActions, registerTokens } from '../../../design/tokens';
 import { fmtMoney } from '../../../lib/format';
 import type { Ticket, TicketLine, TicketPayment } from '../../../lib/pos';
+import { posPhrase } from '../../../lib/posPhrases';
 import { isEditableTarget } from '../useBarcode';
 import { displayNumberSx, Kbd } from '../ui';
 import { qtyText } from '../ticketModel';
@@ -262,7 +263,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
         setFresh(true);
         setSelection(new Map());
         setNotice(null);
-        setError(err instanceof Error ? err.message : tr('Bölme sonlandırılamadı.', 'The split could not be ended.'));
+        setError(err instanceof Error ? posPhrase(err.message, tr) : tr('Bölme sonlandırılamadı.', 'The split could not be ended.'));
       }).finally(() => setSplitBusy(false));
     },
     [split, p, canSplit, tr],
@@ -294,7 +295,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
         await p.onSplit(parts);
         lastKey.current = '';
       } catch (err) {
-        setError(err instanceof Error ? err.message : tr('Bölme yapılamadı.', 'Could not split the payment.'));
+        setError(err instanceof Error ? posPhrase(err.message, tr) : tr('Bölme yapılamadı.', 'Could not split the payment.'));
       } finally {
         setSplitBusy(false);
       }
@@ -592,7 +593,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                   setSelection(new Map());
                   setError(null);
                   setSplitBusy(true);
-                  void p.onSplitGroups(g).catch((err) => setError(err instanceof Error ? err.message : tr('Bölme kaydedilemedi.', 'Could not save the split.'))).finally(() => setSplitBusy(false));
+                  void p.onSplitGroups(g).catch((err) => setError(err instanceof Error ? posPhrase(err.message, tr) : tr('Bölme kaydedilemedi.', 'Could not save the split.'))).finally(() => setSplitBusy(false));
                 }}
                 onPayGroup={(ls, label) => {
                   acceptNewSelection();
@@ -647,7 +648,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
                 <Box sx={{ p: 2, textAlign: 'center', bgcolor: a.pending ? ds.warnSoft : ds.goodSoft, borderRadius: '12px' }}>
                   <Typography sx={{ fontWeight: 700, fontSize: 18 }}>{a.pending > 0 ? tr('Terminalde bekleyen ödeme var.', 'A payment is waiting on the terminal.') : tr('Ödenecek tutar kalmadı.', 'Nothing left to pay.')}</Typography>
                   {closable && (
-                    <Button variant="contained" size="large" onClick={() => void p.onCloseTicket().catch((err) => setError(err instanceof Error ? err.message : tr('Kapatılamadı.', 'Could not close the ticket.')))} disabled={p.busy} sx={{ mt: 1.5, minHeight: 56, minWidth: 240, fontWeight: 700 }}>
+                    <Button variant="contained" size="large" onClick={() => void p.onCloseTicket().catch((err) => setError(err instanceof Error ? posPhrase(err.message, tr) : tr('Kapatılamadı.', 'Could not close the ticket.')))} disabled={p.busy} sx={{ mt: 1.5, minHeight: 56, minWidth: 240, fontWeight: 700 }}>
                       {tr('Adisyonu kapat', 'Close ticket')}
                     </Button>
                   )}

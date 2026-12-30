@@ -3,6 +3,7 @@ import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, 
 import { useState } from 'react';
 
 import { errorText } from '../../components/common';
+import { posPhrase } from '../../lib/posPhrases';
 import type { SaleItem } from '../../lib/pos';
 import { useLanguage } from './terminalLanguage';
 
@@ -29,7 +30,7 @@ export function DailyLimitDialog({ items, onSave, onClose }: {
       await onSave(id, draft.map(Number));
       onClose();
     } catch (err) {
-      setError(errorText(err));
+      setError(posPhrase(errorText(err), tr));
       setBusy(false);
     }
   };

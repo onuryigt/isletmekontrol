@@ -7,6 +7,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import { Alert, Box, Button, Drawer, IconButton, Skeleton, Stack, Typography } from '@mui/material';
 
 import { errorText } from '../../components/common';
+import { posPhrase } from '../../lib/posPhrases';
 import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney, fmtRecordedMoney, minutesBetween, timeOf } from '../../lib/format';
@@ -212,7 +213,7 @@ function TicketList({
       )}
       <Box sx={{ p: 1.5, overflow: 'auto', minHeight: 144 }}>
         {error ? (
-          <Alert severity="warning">{errorText(error)}</Alert>
+          <Alert severity="warning">{posPhrase(errorText(error), tr)}</Alert>
         ) : loading && !tickets ? (
           <Stack spacing={1}>
             {[0, 1, 2].map((i) => (
@@ -277,7 +278,7 @@ function TicketList({
             })}
           </Stack>
         )}
-        {!!current?.error && <Alert severity="warning">{errorText(current.error)}</Alert>}
+        {!!current?.error && <Alert severity="warning">{posPhrase(errorText(current.error), tr)}</Alert>}
         {loadPage && (current?.more ?? true) && <Button fullWidth disabled={searching || current?.busy}
           onClick={() => void fetchPage(current?.skip ?? pageSize, current?.rows ?? [], ++generation.current)}>
           {current?.error ? tr('Yeniden dene', 'Retry') : searching || current?.busy ? tr('Yükleniyor…', 'Loading…') : tr('Daha fazla göster', 'Show more')}

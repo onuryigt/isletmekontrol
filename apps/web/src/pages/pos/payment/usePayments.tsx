@@ -36,6 +36,7 @@ import { LoyaltyPay } from './LoyaltyPay';
 import { cashRoom } from './cashRoom';
 import { OfflineSplit } from './OfflineSplit';
 import { shownPayButtons } from '../../../lib/payButtonLook';
+import { posPhrase } from '../../../lib/posPhrases';
 import { PaymentScreen, type PaymentScreenProps } from './PaymentScreen';
 import {
   amountsOf,
@@ -595,7 +596,7 @@ export function usePayments(d: PaymentDeps) {
           left === amountsOf(opened).remaining - amount) {
         setConfirmedItem({ ticketId: res.id, version: res.version, paymentId: fresh.id, remaining: left });
       }
-      if (res.localPrintWarning) dd.notify({ severity: 'warning', sticky: true, text: `${paidNoticeText(tr, fresh?.amount ?? amount, left, dd.currency)} ${res.localPrintWarning}` });
+      if (res.localPrintWarning) dd.notify({ severity: 'warning', sticky: true, text: `${paidNoticeText(tr, fresh?.amount ?? amount, left, dd.currency)} ${posPhrase(res.localPrintWarning, tr)}` });
       else if (left === 0 && res.status === 'OPEN') dd.notify({ severity: 'info', text: tr('Ödeme tamam. "Adisyonu kapat" ile kapatın.', 'Payment complete. Close the ticket.') });
       else dd.notify({ severity: 'success', text: paidNoticeText(tr, fresh?.amount ?? amount, left, dd.currency) });
     },
@@ -689,7 +690,7 @@ export function usePayments(d: PaymentDeps) {
               ? say('Kuyruğa yazıldı: {method} {amount} alındı, kalan {left}. Bağlantı gelince sunucuya gönderilir.', 'Queued: {method} {amount} received, {left} remaining. It is sent when the connection is back.', { method: method.name, amount: fmtMoney(intent.amount, dd.currency), left: fmtMoney(left, dd.currency) })
               : say('Kuyruğa yazıldı: {method} {amount} alındı. Bağlantı gelince sunucuya gönderilir.', 'Queued: {method} {amount} received. It is sent when the connection is back.', { method: method.name, amount: fmtMoney(intent.amount, dd.currency) });
             const warning = r.ticket.localPrintWarning;
-            dd.notify(warning ? { severity: 'warning', sticky: true, text: `${saved} ${warning}` } : { severity: 'success', text: saved });
+            dd.notify(warning ? { severity: 'warning', sticky: true, text: `${saved} ${posPhrase(warning, tr)}` } : { severity: 'success', text: saved });
           }
           return r.ticket;
         }
@@ -734,7 +735,7 @@ export function usePayments(d: PaymentDeps) {
               ...intent, method, ticket: cur, baseCurrency: dd.currency, tip: extra.tip ?? 0, remaining: amountsOf(cur).remaining, requireNote: true,
             });
           }
-          dd.notify({ severity: 'warning', text: err.message });
+          dd.notify({ severity: 'warning', text: posPhrase(err.message, tr) });
           return null;
         }
         if (err instanceof ApiError && err.status === 422 && err.code === 'PACKAGE_MEMBER_REQUIRED' && dd.onPackageMemberRequired) {
@@ -753,14 +754,14 @@ export function usePayments(d: PaymentDeps) {
         }
         if (cardTaken && err instanceof ApiError && ['POS_PAY_CHANGED', 'POS_HUB_CARD_HELD'].includes(err.code ?? '')) {
           closeAll();
-          dd.notify({ severity: 'warning', text: err.code === 'POS_PAY_CHANGED' ? checkCard : err.message + ' ' + checkCard, sticky: true });
+          dd.notify({ severity: 'warning', text: err.code === 'POS_PAY_CHANGED' ? checkCard : posPhrase(err.message, tr) + ' ' + checkCard, sticky: true });
           return null;
         }
         if (err instanceof ApiError && ['POS_PAY_REVIEW', 'POS_PAY_UNKNOWN', 'POS_PAYMENT_CHANGED', 'POS_PAYMENT_ABANDONED', 'POS_OP_APPLIED'].includes(err.code ?? '')) {
           closeAll();
           const reviewOpId = err.code === 'POS_PAY_UNKNOWN' ? (err.details as { reviewOpId?: unknown } | null)?.reviewOpId : undefined;
           dd.notify({ severity: 'warning', ...(typeof reviewOpId === 'string' ? { reviewOpId } : {}),
-            text: !cardTaken ? err.message : err.code === 'POS_PAYMENT_CHANGED' ? checkCard : `${err.message} ${checkCard}`, ...(cardTaken || err.code === 'POS_PAYMENT_ABANDONED' || err.code === 'POS_OP_APPLIED' ? { sticky: true } : {}) });
+            text: !cardTaken ? posPhrase(err.message, tr) : err.code === 'POS_PAYMENT_CHANGED' ? checkCard : `${posPhrase(err.message, tr)} ${checkCard}`, ...(cardTaken || err.code === 'POS_PAYMENT_ABANDONED' || err.code === 'POS_OP_APPLIED' ? { sticky: true } : {}) });
           return null;
         }
         if ((err as { code?: string }).code === 'DRAWER_REQUIRED') dd.onDrawerStatus?.(false);
@@ -1260,7 +1261,7 @@ export function usePayments(d: PaymentDeps) {
         const dd = ref.current;
         if (restoring.current === sp && !dd.onFatal(err)) {
           dd.notify({ severity: 'warning', sticky: true, text: err instanceof ApiError && err.status >= 400 && err.status < 500
-            ? err.message : say(CHECK_PAYMENT, CHECK_PAYMENT_EN) });
+            ? posPhrase(err.message, tr) : say(CHECK_PAYMENT, CHECK_PAYMENT_EN) });
         }
       } finally {
         if (restoring.current === sp) {

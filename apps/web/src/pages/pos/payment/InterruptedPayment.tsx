@@ -5,6 +5,7 @@ import { ApiError } from '../../../api/client';
 import { errorCode } from '../../../lib/posTicketOps';
 import { ApprovalDialog } from '../ApprovalDialog';
 import { fmtRecordedMoney } from '../../../lib/format';
+import { posPhrase } from '../../../lib/posPhrases';
 import type { PrintReview } from '../offline/printReview';
 import type { ChargeChange, RecordOptions } from '../offline/externalReview';
 import type { OpStatus } from '../offline/sync';
@@ -334,7 +335,7 @@ function PaymentReviewSession({ rt, terminalId, member }: ReviewProps) {
               : part.resolution === 'KEPT' ? t('Kasada kaldı', 'Kept in drawer') : t('Kontrol et', 'Review')} · {money(part.amount)}</Typography>)}
             {parts.length > 1 && <Typography>{t('Görünen farkların toplamı', 'Sum of displayed differences')} · {money(sum)}</Typography>}
           </div>}
-        {(error || (reason?.id === entry.opId && reason.message)) && allowed && <Alert severity="error">{reason?.id === entry.opId && reason.message ? reason.message
+        {(error || (reason?.id === entry.opId && reason.message)) && allowed && <Alert severity="error">{reason?.id === entry.opId && reason.message ? posPhrase(reason.message, t)
           : reason?.id === entry.opId && reason.status === 403 && cash
           ? t('Yetkili personel giriş yapıp nakit ödemeyi kaydetmeli. Yeniden para almayın.', 'Ask an authorized staff member to sign in and record the cash. Do not collect again.')
           : reason?.id === entry.opId && reason.status === 404

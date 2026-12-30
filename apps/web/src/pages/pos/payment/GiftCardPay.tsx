@@ -2,6 +2,7 @@ import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ApiError } from '../../../api/client';
 import { fmtMoney } from '../../../lib/format';
+import { posPhrase } from '../../../lib/posPhrases';
 import type { PosApi } from '../posApi';
 import { RegisterTextField } from '../RegisterTextField';
 import { useLanguage } from '../terminalLanguage';
@@ -46,7 +47,7 @@ export function GiftCardPay({ api, amount, currency, onClose, onPay, onFatal }: 
     } catch (e) {
       if (mounted.current && !onFatal(e)) {
         setCode('');
-        setError(e instanceof ApiError ? e.message : t('Sonuç doğrulanamadı. Tekrar ödeme almadan önce adisyonu kontrol edin.', 'Result unknown. Check the ticket before collecting again.'));
+        setError(e instanceof ApiError ? posPhrase(e.message, t) : t('Sonuç doğrulanamadı. Tekrar ödeme almadan önce adisyonu kontrol edin.', 'Result unknown. Check the ticket before collecting again.'));
       }
     } finally {
       lock.current = false;

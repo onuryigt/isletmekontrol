@@ -5,6 +5,7 @@ import { Alert, Box, Button, Checkbox, FormControlLabel, Dialog, DialogContent, 
 import { type FormEvent, useLayoutEffect, useRef, useState } from 'react';
 
 import { errorText } from '../../components/common';
+import { posPhrase } from '../../lib/posPhrases';
 import { useCloseGuard } from './drawer/useCloseGuard';
 import { useOskField } from './OnScreenKeyboard';
 
@@ -140,7 +141,7 @@ export function CustomerDialog({
           </Button>}
           {!!error && (
             <Alert severity="error" sx={{ mt: 2 }}>
-              {errorText(error)}
+              {posPhrase(errorText(error), t)}
             </Alert>
           )}
           <Stack direction="row" spacing={1} sx={{ mt: 3 }}>

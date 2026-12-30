@@ -22,6 +22,7 @@ import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import { useOskField } from './OnScreenKeyboard';
 
 import { errorText } from '../../components/common';
+import { posPhrase } from '../../lib/posPhrases';
 import { API_BASE } from '../../config';
 import { FONT_DISPLAY, lightTokens, navTokens } from '../../design/tokens';
 import { useDs } from '../../design/ds';
@@ -497,7 +498,7 @@ const ProductGrid = memo(function ProductGrid({
               {t('Tekrar dene', 'Retry')}
             </Button>
           )}>
-            {errorText(error)}
+            {posPhrase(errorText(error), t)}
           </Alert>
         ) : (
           <Box>
