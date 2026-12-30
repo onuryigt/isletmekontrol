@@ -22,7 +22,12 @@ export function labelResult(jobs: Job[], copies: number): Result {
   return jobs.some(j => j.status === 'DISPATCHED') ? 'sent' : 'done';
 }
 
-export function ProductLabel({ api, menuItemId, onFatal }: {
+// Pencere kapanabilir, fakat aynı adisyonda ürün başına tek bekleyen baskı vardır.
+type LabelJob = { copies: number; result: Promise<Result> };
+export type LabelRequests = Map<string, LabelJob>;
+
+export function ProductLabel({ api, menuItemId, onFatal, requests }: {
+  requests?: LabelRequests;
   api: PosApi; menuItemId: string; onFatal(error: unknown): boolean;
 }) {
   const { t: tr } = useLanguage();
@@ -31,7 +36,21 @@ export function ProductLabel({ api, menuItemId, onFatal }: {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result>();
   const session = useRef<{ printing: boolean } | null>(null);
+
+  function observe(scope: { printing: boolean }, job: LabelJob) {
+    scope.printing = true;
+    setBusy(true);
+    setCount(String(job.copies));
+    void job.result.then(value => {
+      if (session.current !== scope) return;
+      scope.printing = false;
+      setResult(value);
+      if (requests?.get(menuItemId) === job) requests.delete(menuItemId);
+    });
+  }
+
   useLayoutEffect(() => {
+    setBusy(false); setReady(false); setResult(undefined); setCount('1');
     const scope = { printing: false };
     session.current = scope;
     const invalidate = () => { session.current = null; };
@@ -41,39 +60,45 @@ export function ProductLabel({ api, menuItemId, onFatal }: {
       else setReady(false);
     };
     window.addEventListener('offline', offline);
-    if (navigator.onLine && api.kitchenGet) {
+    const pending = requests?.get(menuItemId);
+    if (pending) observe(scope, pending);
+    else if (navigator.onLine && api.kitchenGet) {
       api.kitchenGet<{ labelPrinterId?: string }>('print/status').then(s => {
         if (session.current === scope) setReady(typeof s?.labelPrinterId === 'string' && !!s.labelPrinterId.trim());
       }).catch(() => { /* Eski sürümde etiket işlemi görünmez. */ });
     }
     return () => { invalidate(); window.removeEventListener('offline', offline); };
-  }, [api, menuItemId]);
+  }, [api, menuItemId, requests]);
 
   const valid = /^(?:[1-9]\d?|100)$/.test(count);
-  async function print() {
+  function print() {
     const scope = session.current;
     if (!scope || scope.printing || !navigator.onLine || !valid) return;
-    scope.printing = true;
-    setBusy(true);
-    const body = { clientRequestId: newOpId(), menuItemId, copies: Number(count) };
+    const copies = Number(count);
+    const job = requests?.get(menuItemId) ?? { copies, result: send(scope, copies) };
+    requests?.set(menuItemId, job);
+    observe(scope, job);
+  }
+
+  async function send(scope: { printing: boolean }, copies: number): Promise<Result> {
+    const body = { clientRequestId: newOpId(), menuItemId, copies };
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const response = await api.kitchenPost<{ jobs: Job[] }>('print/labels', body);
-        if (session.current === scope) setResult(labelResult(response?.jobs, body.copies));
-        return;
+        return labelResult(response?.jobs, copies);
       } catch (error) {
-        if (session.current !== scope || onFatal(error)) return;
+        if (session.current !== scope || onFatal(error)) return 'unknown';
         const lost = error instanceof TypeError || error instanceof SyntaxError ||
           (error instanceof ApiError && (error.status === 0 || error.status === 408 || error.status >= 500));
         if (!attempt && lost && navigator.onLine) continue;
         if (!attempt && error instanceof ApiError && error.status === 400) {
-          if (error.code === 'POS_LABEL_PRINTER_REQUIRED') return setResult('printer');
-          if (error.code === 'POS_LABEL_ITEM') return setResult('item');
+          if (error.code === 'POS_LABEL_PRINTER_REQUIRED') return 'printer';
+          if (error.code === 'POS_LABEL_ITEM') return 'item';
         }
-        setResult('unknown');
-        return;
+        return 'unknown';
       }
     }
+    return 'unknown';
   }
 
   if (result) {
@@ -90,14 +115,14 @@ export function ProductLabel({ api, menuItemId, onFatal }: {
     };
     return <Alert sx={{ mt: 2 }} severity={result === 'done' ? 'success' : ['queued', 'sent'].includes(result) ? 'info' : 'warning'}>{messages[result]}</Alert>;
   }
-  if (!ready) return null;
+  if (!ready && !busy) return null;
   return <Box sx={{ mt: 2, borderTop: 1, borderColor: 'divider', pt: 1.5 }}>
     <Typography variant="body2" color="text.secondary">{tr('Etikette şubenin güncel ürün fiyatı kullanılır.', 'Labels use the current branch price.')}</Typography>
     <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1.5 }}>
       <RegisterTextField label={tr('Adet', 'Quantity') + ' (1–100)'} mode="numeric" disabled={busy}
         value={count} onValue={setCount} error={!valid} sx={{ width: 126 }} />
       <Button variant="outlined" startIcon={<PrintOutlinedIcon />} sx={{ flexGrow: 1, minHeight: 48 }}
-        disabled={busy || !valid} aria-busy={busy} onClick={print}>{tr('Etiket bas', 'Print labels')}</Button>
+        disabled={busy || !valid} aria-busy={busy} onClick={print}>{busy ? tr('Gönderiliyor', 'Sending') : tr('Etiket bas', 'Print labels')}</Button>
     </Box>
   </Box>;
 }

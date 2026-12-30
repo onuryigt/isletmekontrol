@@ -67,3 +67,31 @@ it('eksik, yinelenen veya karma işlerden baskı başarısı çıkarmaz', () => 
     expect(labelResult([{ id: 'a', status }], 1)).toBe(expected);
   }
 });
+
+it('kapanan pencerede yanıt kaybolduğunda aynı üründe belirsiz baskıyı bildirir, başka ürünü durdurmaz', async () => {
+  const requests = new Map();
+  let fail!: (error: Error) => void;
+  const post = vi.fn().mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }))
+    .mockResolvedValue({ jobs: [printed] });
+  const api = { kitchenGet: vi.fn().mockResolvedValue({ labelPrinterId: 'p' }), kitchenPost: post } as unknown as PosApi;
+  const show = (id: string) => render(<ProductLabel api={api} menuItemId={id} requests={requests} onFatal={() => false}/>);
+  const first = show('tea');
+  fireEvent.click(await button());
+  first.unmount();
+  await act(async () => fail(new TypeError()));
+  const other = show('coffee');
+  fireEvent.click(await button());
+  await screen.findByText('Baskı tamamlandı.');
+  fireEvent(window, new Event('offline'));
+  expect(screen.getByText('Baskı tamamlandı.')).toBeInTheDocument();
+  other.unmount();
+  const again = show('tea');
+  await screen.findByText(/Teslim belirsiz/);
+  expect(screen.queryByText('Etiket bas')).toBeNull();
+  expect(post).toHaveBeenCalledTimes(2);
+  again.unmount();
+  show('tea');
+  fireEvent.click(await button());
+  await screen.findByText('Baskı tamamlandı.');
+  expect(post.mock.calls[2][1].clientRequestId).not.toEqual(post.mock.calls[0][1].clientRequestId);
+});

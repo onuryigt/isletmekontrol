@@ -14,7 +14,7 @@
 import { useLanguage } from './terminalLanguage';
 import { MobileGiftDialog } from './MobileGiftDialog';
 import { Alert, Button, Snackbar } from '@mui/material';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
 import { fmtMoney } from '../../lib/format';
@@ -39,7 +39,7 @@ import { RemoveUndoSnack } from './RemoveUndoSnack';
 import { TicketNoteDialog } from './TicketNoteDialog';
 import { DiscountDialog, PriceDialog } from './DiscountDialog';
 import { type LiveHub, useFloor } from './floorHooks';
-import { ProductLabel } from './ProductLabel';
+import { ProductLabel, type LabelRequests } from './ProductLabel';
 import { LineActionsDialog, type LineAction, type TicketAction, TicketMenuDialog } from './OpsMenus';
 import { KITCHEN_SENT_TEXT } from './offline/kitchenGuard';
 import type { OpsState } from './opsHooks';
@@ -172,6 +172,7 @@ export interface TicketOpsDeps {
 
 export function useTicketOps(d: TicketOpsDeps) {
   const { t: tr } = useLanguage();
+  const labelRequests = useMemo<LabelRequests>(() => new Map(), [d.api, d.membershipId, d.server?.id]);
   const depsRef = useRef(d);
   depsRef.current = d;
   const fatal = useCallback((err: unknown) => depsRef.current.onFatal(err), []);
@@ -679,7 +680,7 @@ export function useTicketOps(d: TicketOpsDeps) {
   let layer: ReactNode = null;
   if (flow?.kind === 'line') {
     const labelPrint = !blocked && flow.member === d.membershipId && flow.ticket === server?.id && flow.line.menuItemId
-      ? <ProductLabel key={flow.line.id} api={d.api} menuItemId={flow.line.menuItemId} onFatal={fatal} />
+      ? <ProductLabel requests={labelRequests} key={flow.line.id} api={d.api} menuItemId={flow.line.menuItemId} onFatal={fatal} />
       : null;
     layer = <LineActionsDialog labelPrint={labelPrint} line={flow.line} ops={ops} draft={isDraft(flow.line)} allowRemoveOffline={!d.online && !d.readOnly && !flow.line.sent} canMove={d.tableSales} blocked={blocked} onPick={(a) => pickLine(a, flow.line)} onClose={close} />;
   } else if (flow?.kind === 'ticket' && server) {

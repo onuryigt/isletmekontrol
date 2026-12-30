@@ -554,6 +554,35 @@ describe('adisyon işlemleri (POS-4)', () => {
     expect(within(dlg).getByLabelText(/Açıklama \(zorunlu\)/)).toBeInTheDocument();
   });
 
+  it('etiket yanıtı beklenirken menüyü kapatıp açmak ikinci baskı başlatmaz', async () => {
+    const srv = opsServer();
+    let finish!: () => void;
+    const wait = new Promise<void>(resolve => { finish = resolve; });
+    const api = renderPos({ ...srv.routes,
+      'GET /pos/print/status': { labelPrinterId: 'p' },
+      'POST /pos/print/labels': async () => {
+        await wait;
+        return { jobs: [{ id: 'a', status: 'PENDING', duplicate: false }] };
+      },
+    });
+    await openTable1(api);
+    const show = async () => {
+      await openLineTools('Çay');
+      await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
+    };
+    await show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Etiket bas' }));
+    await waitFor(() => expect(api.find('POST', '/pos/print/labels')).toHaveLength(1));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Çay' })).getByRole('button', { name: /Kapat/ }));
+    await show();
+    const next = await screen.findByRole('button', { name: /Etiket bas|Gönderiliyor/ });
+    expect(next).toBeDisabled();
+    fireEvent.click(next);
+    await act(async () => finish());
+    await screen.findByText('İş kuyruğa alındı.');
+    expect(api.find('POST', '/pos/print/labels')).toHaveLength(1);
+  });
+
   it('kalemden etiket basmak adisyonu değiştirmez ve fiyatı sunucuya bırakır', async () => {
     const srv = opsServer({ ops: baseOps() });
     const api = renderPos({ ...srv.routes,
