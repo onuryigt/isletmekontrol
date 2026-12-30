@@ -127,3 +127,21 @@
 20270301282600_duyuru_izinleri 258b2c0583c7190c7ba257b9fe31d1498851ebe9192ee3171313209191252b22
 # İndirim tanımına iki kapalı seçenek eklenir; eski sürüm tanımadığı alanları okumaz.
 20270301282700_indirim_personel_referans 190a163a03794a2d624b5cdfc1aa591ffce83d453ce3f3a1979d156dc221d323
+# Yeni tablo ve varsayılanı kapalı yeni bir sütun; eski sürüm ikisini de okumadan çalışır.
+20270301282800_rezervasyon_sayfasi 875395886f1236279e4a3a031b887ad72b3dbc11575896dbda5939a80a50021b
+# Kampanyaya boş ya da kapalı açılan beş görünüm alanı eklenir; eski sürüm onları okumadan çalışır.
+20270301282900_kampanya_uygulamada d43aff5157822ece68f95c1bf7b5e1fb92075875a6b640ada0423a5e835f26a0
+# Dış anahtara boş açılan bir sütun eklenir; eski sürüm okumaz ve engellemeyi sürdürür.
+20270301283000_anahtar_izleme 08d197cb9b8d53e8ef2a2624ca3d89fb0839163383ece7c341d145d78df5ebf1
+# QR ziyaretine boş ve varsayılanı kapalı iki sütun eklenir; eski sürüm okumaz, yazdığı kayıt menüsü bilinmeyen sayılır.
+20270301283100_qr_ziyaret_menusu b1061e41e6c1193de1521d44db4db0e154da6afa6574d3feefbe447350ff0368
+# Kişi güvenlik satırına boş iki sütun eklenir; eski sürüm okumaz, telefon erişimi orada durdurulmamış sayılır.
+20270301283200_telefon_erisimi 4b123dcccb9cf5665bc70ad7648c7f00d808f77f1d6b6688f43a44df40a29e94
+# Planlama kuralına varsayılanı bugünkü davranış olan bir sütun eklenir; eski sürüm okumaz, günlük sınır orada yalnız uyarır.
+20270301283300_gunluk_sinir_kipi 8dea2cc1e26b6b74ffad4377e8f49afca27b90ec7be24c91ab6c73eda0c2d3af
+# Destek kodu ve görüntüleme oturumuna boş sütun eklenir; eski sürüm sınırlı kodu ve oturumu açamaz, sınırsız olanlar aynı çalışır.
+20270301283400_destek_isletme_siniri a7436d70e6db1a10cb80841f787178b5d4f3fcf9931ce195340e4029ff258dec
+# Gelir merkezine varsayılanı boş bir liste sütunu eklenir; eski sürüm okumaz, orada kişi kısıtı uygulanmaz.
+20270301283500_gelir_merkezi_kisileri 4bc205f7638b248c56e94e07c279d1602c5bf6b98d32522cb055f4d08c53aea6
+# Slaydın ekranına bir değer daha kabul edilir; eski sürüm onu hiçbir ekranda göstermez, öteki slaytlar aynı çalışır.
+20270301283700_qr_menu_afisi 6bbb4bccb2b098d2d0db233d5ae84102235409dd38470716430c2f8846b933c5

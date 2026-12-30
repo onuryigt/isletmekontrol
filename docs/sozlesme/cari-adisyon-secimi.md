@@ -45,6 +45,7 @@ Aşağıdaki `/pos/accounts` uçlarının tümü `POS_ACCOUNT_MANAGE` ister (`40
 - Para dizideki sırayla dağılır. `amount` o adisyona yazılacak en çok tutardır, verilmezse kalanı.
 - `remaining` ekranda görünen kalandır; **her zaman gönderin**. Bu arada değiştiyse hiçbir şey yazılmaz.
 - `amount` (tahsilat) indirimi içerir, bugünkü gibi. İndirim de adisyonu kapatır.
+- **Borcun tamamını silme** (`discount` = `amount`): cari yanıtında `account.fullDiscount` (kasa) ya da `fullDiscount` (panel, açık adisyonlar) doğruysa kabul edilir; alan yoksa sunucu eskidir, indirim tutardan küçük olmalıdır. `note` zorunludur, yoksa 400 `COLLECTION_NOTE_REQUIRED`. Yanıtta `net: 0`; kasaya para yazılmaz, nakit sınırına girmez, geri alınca kasadan para çıkmaz.
 - Seçilenlerin toplamını aşan para başka borca dağılmaz, avans kalır.
 - `expectedBalance`: ekranda görünen bakiye (`totals.balance`). `acceptsExpectedBalance: true` ise **her tahsilatta gönderin**, avansta da. Ayrıntı: `docs/pos-8.md` "Cari tahsilatın tekrarı".
 - `tickets: []` seçim yok demektir: en eski borçtan başlanır, yanıtta sonuç gelir. Alan hiç gönderilmezse dağıtım yine en eskidendir, yanıt eski biçimindedir.

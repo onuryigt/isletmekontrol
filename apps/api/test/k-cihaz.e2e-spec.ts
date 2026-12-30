@@ -105,6 +105,31 @@ describe('k-cihaz', () => {
     });
   });
 
+  describe('QR menü afişi', () => {
+    it('yalnız QR menü için seçilen görsel ve ürün afişi, sırayla ve süresi içinde misafir menüsünde görünür; video olamaz', async () => {
+      const table = await a.table();
+      const token = (await a.api.get(a.panel).expect(200)).body.links.find((l: { id: string }) => l.id === table).url.split('#')[1];
+      const guest = async () => (await request(app.getHttpServer()).get('/pos/qr').set('x-menu-token', token).expect(200)).body;
+      expect(await guest()).not.toHaveProperty('banners');
+      const upload = (screen: string, file: Buffer, name: string) => a.api.post('/pos/slides/upload').query({ businessId: a.businessId, screen, title: 'Yaz' }).attach('file', file, { filename: name });
+      const img = (await upload('QR', PNG, 'a.png').expect(201)).body;
+      const card = (await a.api.post('/pos/slides').send({ businessId: a.businessId, menuItemId: latte, screen: 'QR' }).expect(201)).body;
+      const old = (await a.api.post('/pos/slides').send({ businessId: a.businessId, menuItemId: latte, screen: 'QR', endsAt: '2020-01-01T00:00:00Z' }).expect(201)).body;
+      expect((await guest()).banners).toEqual([{ id: img.id, title: 'Yaz', url: img.url }, { id: card.id, title: null, itemId: latte }]);
+      await a.api.put('/pos/slides/order').send({ businessId: a.businessId, ids: [card.id, img.id, old.id] }).expect(200);
+      expect((await guest()).banners.map((b: { id: string }) => b.id)).toEqual([card.id, img.id]);
+      // Tükenen ürünün afişi düşer; kiosk ve kasa ekranı QR afişini almaz.
+      await a.api.patch('/pos/menu/items/' + latte).send({ active: false }).expect(200);
+      expect((await guest()).banners.map((b: { id: string }) => b.id)).toEqual([img.id]);
+      await a.api.patch('/pos/menu/items/' + latte).send({ active: true }).expect(200);
+      const video = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypmp42'), Buffer.alloc(64)]);
+      expect((await upload('QR', video, 'a.mp4').expect(400)).body.code).toBe('POS_SLIDE_TYPE');
+      const clip = (await upload('PAY', video, 'a.mp4').expect(201)).body;
+      expect((await a.api.patch('/pos/slides/' + clip.id).send({ screen: 'QR' }).expect(400)).body.code).toBe('POS_SLIDE_TYPE');
+      expect((await a.api.get('/pos/slides').query({ businessId: a.businessId }).expect(200)).body.screens).toEqual(['PAY', 'KIOSK', 'BOTH', 'QR']);
+    });
+  });
+
   describe('cari içe aktarma', () => {
     const rows = [
       { name: 'Un Değirmeni', kind: 'Tedarikçi', taxId: '1234567890', phone: '0212 000 00 00', paymentTermDays: '30' },

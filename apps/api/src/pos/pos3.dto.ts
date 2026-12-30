@@ -137,6 +137,7 @@ export class OfflineSettingsDto {
   @IsOptional() @IsBoolean({ message: 'Çevrimdışı kart (sonra eşle) açık/kapalı olmalı.' }) cardLater?: boolean;
   /** POS-10b: bağlantı gelince mutfağa gönderme: AUTO ya da ASK. */
   @IsOptional() @IsIn(['AUTO', 'ASK'], { message: 'Mutfağa gönderme AUTO ya da ASK olmalı.' }) kitchenOnSync?: 'AUTO' | 'ASK';
+  @IsOptional() @IsBoolean({ message: 'Kesintide masa taşıma açık/kapalı olmalı.' }) moveTable?: boolean;
 }
 
 export class PutSettingsDto {

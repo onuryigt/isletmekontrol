@@ -79,9 +79,9 @@ module.exports = {
   // Adresi değişmeyen eski sayfalar. Uygulama büyük küçük harf ayırmıyordu: /Fiyatlar da /fiyatlar'a gider.
   kalan: ['/ozellikler', '/fiyatlar', '/kullanim-kosullari', '/kvkk'],
   // Ana adreste uygulamanın açtığı yollar (altlarıyla birlikte). apps/web rotalarıyla aynı olduğunu test denetler.
-  uygulama: ['/giris', '/kayit', '/sifremi-unuttum', '/sifre-yenile', '/davet', '/mutabakat', '/itiraz', '/eposta-dogrula', '/eposta-degistir', '/hesaplar', '/baglan',
+  uygulama: ['/giris', '/kayit', '/sifremi-unuttum', '/sifre-yenile', '/davet', '/mutabakat', '/itiraz', '/rezervasyon', '/eposta-dogrula', '/eposta-degistir', '/hesaplar', '/baglan',
     '/panel', '/yonetim', '/goruntule', '/m', '/siparis-takip', '/mutfak', '/numarator', '/satis', '/sadakat', '/uye', '/menu', '/kiosk', '/belge-onay-kaydi',
     '/vardiya-listesi', '/denetim-raporu'],
   // robots.txt: kural baştan eşleşir; "/m" yazılsa /mutfak-ekrani ve /menu-ve-kampanya da kapanırdı.
-  taranmaz: ['/panel', '/m$', '/m/', '/hesaplar', '/davet', '/sifre-yenile', '/eposta-dogrula', '/api/'],
+  taranmaz: ['/panel', '/m$', '/m/', '/hesaplar', '/davet', '/sifre-yenile', '/eposta-dogrula', '/rezervasyon/istek/', '/api/'],
 };

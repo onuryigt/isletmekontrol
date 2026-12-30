@@ -1,5 +1,5 @@
 import SecurityOutlined from '@mui/icons-material/SecurityOutlined';
-import { Alert, Box, Button, Card, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, Chip, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
@@ -18,10 +18,14 @@ function withStrong(sentence: string, value: string) {
   return <>{before}<strong>{value}</strong>{after}</>;
 }
 
-interface Pending { id: string; expiresAt: string; minutes: number }
+/** Alanlar varsa görevli yalnız o işletmeyi görür; yoksa hesabın tamamını. */
+interface Limit { businessId?: string; businessName?: string }
+interface Pending extends Limit { id: string; expiresAt: string; minutes: number }
 interface Status {
   pending: Pending | null;
-  sessions: { id: string; staffName: string; reason: string; startedAt: string; expiresAt: string }[];
+  sessions: ({ id: string; staffName: string; reason: string; startedAt: string; expiresAt: string } & Limit)[];
+  /** Yalnız birden çok işletmede gelir: izin tek işletmeyle sınırlanabilir. */
+  businesses?: { id: string; name: string }[];
 }
 const endpoint = '/support/access';
 const key = (id: string) => ['support-access', id] as const;
@@ -66,6 +70,11 @@ function AccessBanner({ id }: { id: string }) {
   </Alert>;
 }
 
+function LimitLine({ businessId, businessName }: Limit) {
+  if (!businessId) return null;
+  return <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{translate('Görebileceği yer: {isletme}', { isletme: businessName || '–' })}</Typography>;
+}
+
 function AccessCard({ id, name }: { id: string; name: string }) {
   const { api, user } = useSession();
   const [verify, setVerify] = useState(false);
@@ -73,6 +82,7 @@ function AccessCard({ id, name }: { id: string; name: string }) {
   const status = useStatus(id);
   const [issue, setIssue] = useState(false);
   const [minutes, setMinutes] = useState(15);
+  const [chosen, setChosen] = useState('');
   const [secret, setSecret] = useState<{ id: string; code: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -81,6 +91,7 @@ function AccessCard({ id, name }: { id: string; name: string }) {
   const pending = status.data?.pending;
   const sessions = status.data?.sessions ?? [];
   const active = !!pending || sessions.length > 0;
+  const businesses = status.data?.businesses;
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!active) return;
@@ -102,10 +113,11 @@ function AccessCard({ id, name }: { id: string; name: string }) {
       // Tek kullanımlık kod yalnızca bu ekranda tutulur. Sorgu önbelleğine sadece durum yazılır.
       const result = revoke
         ? await api.post(endpoint + '/revoke', {}).then(() => null)
-        : await api.post<Pending & { code: string }>(endpoint, { minutes });
+        : await api.post<Pending & { code: string }>(endpoint, { minutes, ...(chosen && { businessId: chosen }) });
       await qc.cancelQueries({ queryKey: key(id) });
       qc.setQueryData<Status>(key(id), {
-        pending: result && { id: result.id, minutes: result.minutes, expiresAt: result.expiresAt },
+        ...(businesses && { businesses }),
+        pending: result && { id: result.id, minutes: result.minutes, expiresAt: result.expiresAt, businessId: result.businessId, businessName: result.businessName },
         sessions: [],
       });
       setNow(Date.now());
@@ -139,7 +151,7 @@ function AccessCard({ id, name }: { id: string; name: string }) {
             {sessions.length ? translate('Erişimi sonlandır') : translate('Kodu iptal et')}
           </Button> :
           needsEmailVerification(user) ? <Button variant="outlined" onClick={() => setVerify(true)}>{translate('E-postayı doğrula')}</Button> :
-          <Button variant="outlined" disabled={!status.data || status.isError || busy} onClick={() => { setIssue(true); setError(null); }}>
+          <Button variant="outlined" disabled={!status.data || status.isError || busy} onClick={() => { setIssue(true); setChosen(''); setError(null); }}>
             {translate('Destek kodu oluştur')}
           </Button>}
       </Stack>
@@ -157,10 +169,12 @@ function AccessCard({ id, name }: { id: string; name: string }) {
         <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
           {translate('{sure} kaldı · Bağlantı süresi {dakika} dakika', { sure: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`, dakika: pending.minutes })}
         </Typography>
+        <LimitLine {...pending} />
       </Box>}
       {sessions.map(s => <Alert severity="warning" key={s.id} sx={{ overflowWrap: 'anywhere' }}>
         {withStrong(translate('{gorevli} panelinizi salt okunur görüntülüyor.', { gorevli: MARK }), s.staffName)}{' '}{timeOf(s.startedAt)} – {timeOf(s.expiresAt)}
         <Typography variant="body2">{s.reason}</Typography>
+        <LimitLine {...s} />
       </Alert>)}
       {revoked && !active && <Alert severity="success">{translate('Destek erişimi kapatıldı. Önceki kod kullanılamaz.')}</Alert>}
     </Stack>
@@ -169,8 +183,15 @@ function AccessCard({ id, name }: { id: string; name: string }) {
       <DialogContent dividers>
         <Stack spacing={2}>
           <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
-            {withStrong(translate('Destek görevlisi {gorevli} hesabınızın tüm şubelerini ve hassas bilgilerini görebilir. Değişiklik yapamaz. Görüntüleme kayda geçer.', { gorevli: MARK }), name)}
+            {chosen ? translate('Destek görevlisi yalnız bu işletmenin şubelerini ve bilgilerini görebilir. Öteki işletmeleriniz, abonelik ve roller kapalıdır. Değişiklik yapamaz. Görüntüleme kayda geçer.')
+              : withStrong(translate('Destek görevlisi {gorevli} hesabınızın tüm şubelerini ve hassas bilgilerini görebilir. Değişiklik yapamaz. Görüntüleme kayda geçer.', { gorevli: MARK }), name)}
           </Typography>
+          {businesses && <TextField select fullWidth size="small" label={translate('Görebileceği yer')} value={chosen} disabled={busy}
+            onChange={e => setChosen(e.target.value)}
+            slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+            <MenuItem value="">{translate('Hesabın tamamı')}</MenuItem>
+            {businesses.map(b => <MenuItem key={b.id} value={b.id}>{b.name}</MenuItem>)}
+          </TextField>}
           <Typography variant="subtitle2">{translate('Bağlantı süresi')}</Typography>
           <ToggleButtonGroup exclusive fullWidth color="primary" disabled={busy} aria-label={translate('Bağlantı süresi')}
             value={minutes} onChange={(_, v) => { if (v) setMinutes(v); }}>

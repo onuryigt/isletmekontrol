@@ -118,6 +118,7 @@ const sozluk: Record<string, string> = {
   "Aynı ödeme düğmesi adı iki kez yazılmış.": "El mismo nombre de botón de pago está escrito dos veces.",
   "Ödeme düğmesindeki yöntem ya da indirim kaldırılmış. Düğmeyi düzenleyin.": "El método o el descuento del botón de pago se ha eliminado. Edite el botón.",
   "Bu kasanın ekranı eski, ayrı fiyatı gösteremiyor. Ekranı yenileyip yeniden deneyin.": "La pantalla de esta caja está desactualizada y no puede mostrar el precio específico. Actualícela e inténtelo de nuevo.",
+  "Bu bölüm size açık değil.": "Esta zona no está abierta para usted.",
   "Bu bölüm bu terminalde kapalı.": "Esta zona no está disponible en este terminal.",
   "Bu adla bir fiyat listesi var.": "Ya existe una lista de precios con este nombre.",
   "Bu işletmenin fiyat listelerini yönetme yetkiniz yok.": "No tiene permiso para gestionar las listas de precios de este negocio.",
@@ -1177,6 +1178,13 @@ const sozluk: Record<string, string> = {
   "Bu adda bir alan var.": "Ya existe un campo con este nombre.",
   "Alan bulunamadı.": "Campo no encontrado.",
   "Sıralamada bu işletmeye ait olmayan alan var.": "El orden contiene un campo que no pertenece a este negocio.",
+  "Adisyon başka bir kasada taşınmış; masası değiştirilmedi.": "La comanda se movió en otra caja; no se cambió su mesa.",
+  "Kesintide masa taşıma açık/kapalı olmalı.": "El cambio de mesa sin conexión debe estar activado o desactivado.",
+  "İndirim tutardan büyük olamaz.": "El descuento no puede superar el importe.",
+  "Borcun tamamı silinecekse not yazın.": "Escribe una nota para condonar toda la deuda.",
+  'Seçilen menü bu şubede yok ya da kapalı.': "El menú elegido no existe en esta sucursal o está desactivado.",
+  'Bu kioskta personel siparişi kapalı. Menüyü yenileyin.': "Los pedidos del personal están desactivados en este quiosco. Actualice el menú.",
+  'QR menü afişi video olamaz; görsel ya da ürün kartı seçin.': "El banner del menú QR no puede ser un video; elija una imagen o una tarjeta de producto.",
 };
 
 export default sozluk;

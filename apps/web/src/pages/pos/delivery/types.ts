@@ -99,6 +99,11 @@ export interface QrReport {
   hours: { hour: number; opens: number; clicks: number; occupancyBp: number | null; shareBp?: number }[]; answerSeconds: number | null;
   /** Süzgeçteki ürünler; alan yoksa sunucu süzgeci ve dosyayı bilmiyordur. */
   items?: string[];
+  /** Seçili menü görünümü (`main`: ana menü) ve aralıktaki menüler; alan yoksa sunucu menüye göre süzmez. */
+  menu?: string | null;
+  menus?: { id: string | null; name: string | null; opens: number; clicks: number }[];
+  /** Hangi menüden geldiği yazılmamış eski kayıt sayısı. */
+  menuUnknown?: number;
   products: { itemId?: string; name: string; category?: string | null; clicks?: number; views: number; bought: number; missedBp: number }[];
   range?: { from: string; to: string };
   totals?: { opens: number; clicks: number; sessions: number; feedback: number; unseen?: number; avgStars: number | null; recommendBp: number | null; moods: Record<'GOOD' | 'OK' | 'BAD', number>; complaints: number };

@@ -1,9 +1,11 @@
 /** Rezervasyon uçları: panel (`/pos/reservations/:branchId`) ve kasa (`/pos/terminal/reservations`). Oturtma adisyon açtığı için yalnız kasadadır. */
 import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, type PipeTransform, Post, Put, Query } from '@nestjs/common';
 import type { Access } from '../../access/access';
+import { RateLimit } from '../../common/rate-limit';
 import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
 import { PosAuthService } from '../pos-auth.service';
-import { CloseReservationDto, ConfirmReservationDto, CreateReservationDto, DayQueryDto, GuestCardDto, GuestLookupDto, SeatReservationDto, SuggestDto, UpdateReservationDto } from './reservations.dto';
+import { CloseReservationDto, ConfirmReservationDto, CreateReservationDto, DayQueryDto, GuestCardDto, GuestLookupDto, OnlineRequestDto, OnlineSlotsDto, ReservationPageDto, SeatReservationDto, SuggestDto, UpdateReservationDto } from './reservations.dto';
+import { OnlineReservationsService } from './online.service';
 import { ReservationsService } from './reservations.service';
 
 /** Büyük harfli kimlik de aynı kayıttır; şifre anahtarı ve olay adresi metinle kurulduğu için küçük harfe çevrilir. */
@@ -16,7 +18,12 @@ type Head = Record<string, string | undefined>;
 @Controller('pos/reservations/:branchId')
 @RequirePermission('POS_RESERVATION')
 export class ReservationsPanelController {
-  constructor(private readonly r: ReservationsService) {}
+  constructor(private readonly r: ReservationsService, private readonly online: OnlineReservationsService) {}
+  // İnternet sayfasının ayarı: `:id` yollarından önce durur.
+  @Get('page')
+  page(@CurrentAccess() a: Access, @Id('branchId') b: string) { return this.online.settings(a, b); }
+  @Put('page') @RequirePermission('POS_MANAGE')
+  savePage(@CurrentAccess() a: Access, @Id('branchId') b: string, @Body() dto: ReservationPageDto) { return this.online.save(a, b, dto); }
   @Get()
   list(@CurrentAccess() a: Access, @Id('branchId') b: string, @Query() q: DayQueryDto) { return this.r.panel(a, b, (tx, s) => this.r.list(tx, s, q.day)); }
   @Post('suggest') @HttpCode(200)
@@ -77,4 +84,23 @@ export class ReservationsTerminalController {
   async noShow(@Headers() h: Head, @Id() id: string, @Body() dto: CloseReservationDto) { return this.r.terminal(await this.staff(h), (tx, s) => this.r.close(tx, s, id, dto, 'NO_SHOW'), true); }
   @Post(':id/seat') @HttpCode(200)
   async seat(@Headers() h: Head, @Id() id: string, @Body() dto: SeatReservationDto) { return this.r.seat(await this.staff(h), id, dto); }
+}
+
+/** Misafirin oturumsuz sayfası: adres imzalıdır, yanıt personelin ya da başka misafirin bilgisini taşımaz. */
+@Public()
+@Controller('public/rezervasyon')
+@RateLimit({ name: 'rezervasyon-sayfasi', limit: 120, windowSec: 60, by: ['ip'] })
+export class OnlineReservationsController {
+  constructor(private readonly online: OnlineReservationsService) {}
+  @Get('istek/:ref')
+  mine(@Param('ref') ref: string) { return this.online.mine(ref); }
+  @Post('istek/:ref/cancel') @HttpCode(200)
+  cancel(@Param('ref') ref: string) { return this.online.cancel(ref); }
+  @Get(':token')
+  page(@Param('token') token: string) { return this.online.page(token); }
+  @Get(':token/slots')
+  slots(@Param('token') token: string, @Query() q: OnlineSlotsDto) { return this.online.slots(token, q); }
+  @Post(':token')
+  @RateLimit({ name: 'rezervasyon-istek', limit: 20, windowSec: 600, by: ['ip'] }, { name: 'rezervasyon-istek-tel', limit: 6, windowSec: 3600, by: ['phone'] })
+  ask(@Param('token') token: string, @Body() dto: OnlineRequestDto) { return this.online.ask(token, dto); }
 }

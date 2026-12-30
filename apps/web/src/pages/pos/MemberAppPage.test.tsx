@@ -1,8 +1,11 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, expect, it } from 'vitest';
+import { act, render, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { SessionProvider } from '../../lib/session';
+import { OrderSection, type Extras } from './MemberAppExtras';
 import { currentLanguage, setLanguage, t, LANGUAGE_NAMES, PANEL_LANGUAGES } from '../../i18n';
 
-import { ACCOUNT_ID, ownerAccess, reply, signedInRoutes } from '../../test/fakeApi';
+import { ACCOUNT_ID, fakeApi, ownerAccess, reply, signedInRoutes } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 import type { MyAccess } from '../../api/types';
 
@@ -198,6 +201,47 @@ it('şubeler: açık/kapalı, kapanışa kalan dakika ve yol tarifi', async () =
   expect(screen.getByText('45 dk sonra kapanıyor')).toBeVisible();
   expect(screen.getByRole('link', { name: 'Yol tarifi' })).toHaveAttribute('href', branch.directionsUrl);
   expect(screen.getByRole('link', { name: 'Ara' })).toHaveAttribute('href', 'tel:02160000000');
+});
+
+it.each([
+  ['menü anahtarı', 'call'], ['üye bilgileri', 'call'],
+  ['menü anahtarı', 'order'], ['üye bilgileri', 'order'],
+])('konum beklerken aynı masada %s yenilense de %s bir kez gider', async (refresh, action) => {
+  const menu = { table: 'M1', ticketToken: 'ilk', name: 'Kafe', style: { gps: true, calls: true, orders: true }, items: [{ id: 'a', name: 'Çay', price: 1000, groups: [], slots: [], discount: 0, soldOut: false }], open: true };
+  const api = fakeApi({ 'GET /pos/qr': menu, 'POST /pos/qr/visit': {}, 'POST /pos/qr/call': {},
+    'POST /pos/qr/order': { id: 'siparis', status: 'PENDING', number: '71' }, 'POST /mobile-app/orders': { cardLinked: true } });
+  const qc = new QueryClient();
+  const locate = vi.fn<(success: PositionCallback) => void>();
+  const original = Object.getOwnPropertyDescriptor(navigator, 'geolocation');
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: locate } });
+  vi.stubGlobal('fetch', api.fetchImpl);
+  const section = () => <QueryClientProvider client={qc}><SessionProvider fetchImpl={api.fetchImpl}>
+    <OrderSection session="uye" extras={{ ...extras } as Extras} fakePay={false} />
+  </SessionProvider></QueryClientProvider>;
+  try {
+    const view = render(section());
+    fireEvent.change(screen.getByLabelText('Masa bağlantısı'), { target: { value: 'masa1' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Menüyü aç' })[0]);
+    if (action === 'order') {
+      fireEvent.click(await screen.findByText('Çay · Ayrıntılar'));
+      fireEvent.click(screen.getByText('Garson onayına gönder'));
+    } else fireEvent.click(await screen.findByText('Garson çağır'));
+    expect(locate).toHaveBeenCalledTimes(1);
+    if (refresh === 'üye bilgileri') view.rerender(section());
+    else {
+      qc.setQueryData(['uye-masa', 'masa1'], { ...menu, name: 'Kafe yeni', ticketToken: 'yeni' });
+      await screen.findByText(/Kafe yeni/);
+    }
+    await act(async () => locate.mock.calls[0][0]({ coords: { latitude: 38, longitude: 27 } } as GeolocationPosition));
+    expect(api.find('POST', '/pos/qr/' + action)).toHaveLength(1);
+    expect(api.find('POST', '/mobile-app/orders')).toHaveLength(action === 'order' ? 1 : 0);
+    if (action === 'call') expect(screen.getByText('İsteğiniz iletildi.')).toBeVisible();
+  } finally {
+    vi.unstubAllGlobals();
+    if (original) Object.defineProperty(navigator, 'geolocation', original);
+    else Reflect.deleteProperty(navigator, 'geolocation');
+    qc.clear();
+  }
 });
 
 it('sipariş: masa bağlantısı belirteci ayıklanır ve QR sipariş başarılı olunca karta bağlanır', async () => {
@@ -424,4 +468,18 @@ it('yanıtı kaybolan ödeme yinelenince yeni ödeme gibi yazılmaz; sonraki öd
   const ids = api.find('POST', '/mobile-app/payments').map((x) => (x.body as { clientRequestId: string }).clientRequestId);
   expect(ids[1]).toBe(ids[0]);
   expect(ids[2]).not.toBe(ids[0]);
+});
+
+it('kampanyanın görseli, gün ve saatleri, kalan hakkı görünür; eski sunucuda yalnız adı yeter', async () => {
+  const row = { description: null, endsAt: null, membersOnly: false, couponCode: null };
+  renderApp('/uye#' + TOKEN, { routes: { 'GET /mobile-app/home': { ...home, popup: null, campaigns: [
+    { ...row, id: 'k1', name: 'Tatlı günü', description: 'Kahve alana', imageUrl: 'https://cdn.example.com/tatli.webp', featured: true, left: 12, weekdays: [2, 4], dailyStart: '14:00', dailyEnd: '17:00', schedule: null },
+    { ...row, id: 'k2', name: 'Akşam', imageUrl: null, featured: false, left: null, weekdays: [], dailyStart: null, dailyEnd: null, schedule: [{ weekday: 5, start: '20:00', end: '23:00' }, { weekday: 6, start: '00:00', end: '00:00' }] },
+    { ...row, id: 'k3', name: 'Eski' },
+  ] } } });
+  expect(await screen.findByText('Sal, Per 14:00–17:00 · Kalan hak: 12')).toBeVisible();
+  expect(document.querySelector('img[src="https://cdn.example.com/tatli.webp"]')).toBeInTheDocument();
+  expect(screen.getAllByText('Öne çıkan')).toHaveLength(1);
+  expect(screen.getByText('Cum 20:00–23:00, Cmt')).toBeVisible();
+  expect(screen.getByText('Eski')).toBeVisible();
 });

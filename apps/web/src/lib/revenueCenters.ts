@@ -10,6 +10,8 @@ export interface RevenueCenter {
   sortOrder: number;
   areas: { id: string; name: string }[];
   terminals: { id: string; name: string }[];
+  /** Merkezde çalışan kişiler (eski sunucuda yok). */
+  members?: { id: string; name: string }[];
 }
 export const REVENUE_CENTER_NAME_MAX = 40;
 /** Merkez bağı bölüm ve cihaz kaydında durur; ikisi de tazelenir. */
@@ -19,7 +21,7 @@ export function useRevenueCenters(branchId: string | undefined) {
   const { api, accountId } = useSession();
   return useQuery({
     queryKey: ['revenue-centers', accountId, branchId],
-    queryFn: () => api.get<{ limit: number; centers: RevenueCenter[] }>('/pos-admin/revenue-centers?branchId=' + branchId),
+    queryFn: () => api.get<{ limit: number; centers: RevenueCenter[]; people?: { id: string; name: string }[] }>('/pos-admin/revenue-centers?branchId=' + branchId),
     enabled: !!accountId && !!branchId,
     retry: false,
   });

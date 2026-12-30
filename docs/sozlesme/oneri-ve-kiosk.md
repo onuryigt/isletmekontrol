@@ -40,6 +40,8 @@ Yetki `POS_MANAGE` ve o şube (`403`); başka hesabın şubesi `404`. Kayıt şu
 | `callNumber` | `OFF`, `OPTIONAL`, `REQUIRED` | `OFF` |
 | `callNumberKind` | `MARKER` (işaretçi: açık adisyonda tek), `TABLE` (masa: aynı masadan birden çok sipariş) | `MARKER` |
 | `askPlace` | `true`: sepetten önce "burada mı, paket mi" sorulur; siparişe ve hesaba `place: "HERE"` ya da `"TAKEAWAY"` eklenir. Seçilmeden sipariş `400 POS_KIOSK_PLACE_REQUIRED`. Kiosk menüsünde `kioskSettings.askPlace`. Ekran sormayı bilmeden açılmamalıdır | `false`: her sipariş paket |
+| `staffOrderType` | İşletmenin kendi sipariş türlerinden biri (`settings.orderTypes`). `askPlace` açıkken yer sorusuna "Personel siparişi" eklenir (`kioskSettings.staffOrder: true`), sipariş ve hesap `place: "STAFF"` alır. Adisyon paket sayılır ve bu türle işaretlenir. Seçimi yapanın kim olduğu bilinmediği için türün fiyat listesi uygulanmaz; indirimi kasa verir. Tür listeden kalkınca seçenek kapanır: `400 POS_KIOSK_STAFF_OFF`, ekran yeri yeniden sorar | `null`: seçenek yok |
+| `menuIds` | Kioskta gösterilecek menü görünümleri (`qr-menu/views`), en çok 10. Sırayla saati uygun olan ilki geçer; menü, hesap ve sipariş aynı menüye bakar. Hiçbiri açık değilse bütün menü | `[]`: bütün menü |
 | `suggestions` | `false`: kioskta öneri kapalı | `true` |
 | `receiptFooter` | Kiosk siparişinin fişindeki alt metin, en çok 300 karakter. Yalnız yanıtta bu alan varsa gönderin | `null`: şubenin fiş metni |
 | `theme`, `color` | QR menüdeki temalar (`LIGHT, DARK, OLIVE, SEA, SPICE`), `#rrggbb` | `null`: QR menününki |
@@ -53,6 +55,7 @@ Yetki `POS_MANAGE` ve o şube (`403`); başka hesabın şubesi `404`. Kayıt şu
 - Tek tuşla hizmet dışı: `PUT … { "outOfService": true }`.
 - `400 POS_KIOSK_REFERENCE`: kategori ya da ürün bu işletmede yok ya da arşivde. Aynı öğe iki kez gönderilirse `400`.
 - `callNumber: "REQUIRED"` ancak kiosk ekranı numara sorabiliyorsa seçtirilmelidir; numara sormayan ekran sipariş veremez.
+- `GET /pos/delivery/:branchId/kiosk/choices` seçtirilecek menüleri (`menus`) ve türleri (`orderTypes`) verir. Yanıtta `menuIds` yoksa sunucu eskidir; `menuIds` ve `staffOrderType` göndermeyin, bu ucu çağırmayın.
 - Kioskun kendisini açan `qr.kiosk` anahtarı ve slaytlar bugünkü yerindedir.
 
 QR menüde öneriyi kapatmak için `POST /pos/delivery/:branchId/menu` gövdesine `suggestions: false`. Gönderilmezse kayıtlı değer kalır; hiç yazılmadıysa açıktır.

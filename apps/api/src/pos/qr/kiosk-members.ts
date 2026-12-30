@@ -234,3 +234,13 @@ export async function memberResult(tx: Tx, ticketId: string) {
   const move = pay?.loyaltyTxId ? await tx.loyaltyTransaction.findUnique({ where: { id: pay.loyaltyTxId }, select: { points: true } }) : null;
   return { amount: pay?.amount ?? 0, points: move ? -move.points : 0, remaining: Math.max(0, t.total - t.paidTotal), paid: t.status === 'PAID' };
 }
+
+/**
+ * Üyenin siparişinin güncel ödemesi: kasada sonradan alınan ödemeyi ve iadeyi de gösterir. Üyesiz siparişte
+ * `undefined`; iptal edilen ya da başka hesapla birleşen adisyonda tutar bu siparişin olmadığı için `null`.
+ */
+export async function memberPayment(tx: Tx, s: KioskSession, ticket: { id: string; status: string; refundedTotal: number }) {
+  if (!await tx.posKioskMember.count({ where: { ...scopeOf(s), usedAt: { not: null } } })) return undefined;
+  if (!['OPEN', 'PAID'].includes(ticket.status)) return null;
+  return { ...await memberResult(tx, ticket.id), refunded: ticket.refundedTotal };
+}

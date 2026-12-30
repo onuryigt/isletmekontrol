@@ -288,9 +288,9 @@ export function parentChoices<T extends Pick<MenuCategory, 'id' | 'parentId' | '
 // ---- Diller ----
 
 /** Ürün, kategori ve seçenek metninin Türkçe dışında yazılabildiği diller (sunucuda I18N_LANGS). */
-export const LANGS = ['en', 'ru', 'uz', 'pl', 'ro', 'sr', 'nl', 'de', 'fr', 'ar'] as const;
+export const LANGS = ['en', 'ru', 'uz', 'pl', 'ro', 'sr', 'nl', 'de', 'fr', 'ar', 'es'] as const;
 export type Lang = (typeof LANGS)[number];
-export const LANG_LABEL: Record<Lang, string> = { en: tx('İngilizce'), ru: tx('Rusça'), uz: tx('Özbekçe'), pl: tx('Lehçe'), ro: tx('Romence'), sr: tx('Sırpça'), nl: tx('Hollandaca'), de: tx('Almanca'), fr: tx('Fransızca'), ar: tx('Arapça') };
+export const LANG_LABEL: Record<Lang, string> = { en: tx('İngilizce'), ru: tx('Rusça'), uz: tx('Özbekçe'), pl: tx('Lehçe'), ro: tx('Romence'), sr: tx('Sırpça'), nl: tx('Hollandaca'), de: tx('Almanca'), fr: tx('Fransızca'), ar: tx('Arapça'), es: tx('İspanyolca') };
 
 /** Dil adlarının gönderilecek hali: boş dil "" gider (sunucu siler); değişmeyenler yine gönderilir. */
 export function i18nPayload(draft: Partial<Record<Lang, string>>, initial: Record<string, string>): Record<string, string> | null {

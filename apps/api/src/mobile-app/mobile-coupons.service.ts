@@ -67,7 +67,7 @@ export class MobileCouponsService {
       const p = promos.get(r.promotionId)!;
       const over = !p.active || !!p.archivedAt || (!!p.endsAt && p.endsAt <= now);
       return {
-        id: r.id, code: couponText(r.code), name: p.name, description: p.description, freeItem: p.effectType === 'FREE_ITEM',
+        id: r.id, code: couponText(r.code), name: p.name, description: p.appText, freeItem: p.effectType === 'FREE_ITEM',
         status: r.status === 'AVAILABLE' && over ? 'EXPIRED' : r.status,
         startsAt: p.startsAt, endsAt: p.endsAt, weekdays: p.weekdays, dailyStart: p.dailyStart, dailyEnd: p.dailyEnd,
         /** Boş: bütün şubeler. */

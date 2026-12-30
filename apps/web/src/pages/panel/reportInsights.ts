@@ -40,15 +40,19 @@ export function presetRange(p: RangePreset, now = new Date()): { from: string; t
   }
 }
 
-/**
- * Seçili aralığa denk gelen bütün hazır aralıklar. Ayın 30'unda "Bu ay" ile
- * "Son 30 gün", ocakta "Bu ay" ile "Bu yıl" aynı günlerdir: ikisi de seçili görünür.
- */
-export function activePresets(range: { from?: string | null; to?: string | null }, now = new Date()): RangePreset[] {
-  return RANGE_PRESETS.map((p) => p.value).filter((p) => {
-    const r = presetRange(p, now);
-    return r.from === range.from && r.to === range.to;
-  });
+/** Seçili aralık hazır aralıklardan birine denk geliyorsa onu döner. */
+export function activePreset(range: { from: string; to: string }, now = new Date()): RangePreset | null {
+  for (const p of RANGE_PRESETS) {
+    const r = presetRange(p.value, now);
+    if (r.from === range.from && r.to === range.to) return p.value;
+  }
+  return null;
+}
+
+/** Seçili düğme: aynı günlere düşen iki hazır aralıktan (ayın 30'unda "Bu ay" ve "Son 30 gün") en son dokunulan. */
+export function shownPreset(range: { from: string; to: string }, tapped: RangePreset | null, now = new Date()): RangePreset | null {
+  const r = tapped && presetRange(tapped, now);
+  return r && r.from === range.from && r.to === range.to ? tapped : activePreset(range, now);
 }
 
 const utc = (day: string) => new Date(`${day}T00:00:00Z`);

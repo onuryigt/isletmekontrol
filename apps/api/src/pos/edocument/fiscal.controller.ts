@@ -1,4 +1,4 @@
-import { ticketBuyer } from '../delivery/customer-card';
+import { ticketBuyer, ticketBuyers } from '../delivery/customer-card';
 import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, Headers, NotFoundException, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Access } from '../../access/access';
@@ -27,6 +27,15 @@ const business = (s:Actor) => {
 };
 const hidden = () => new NotFoundException('Kayıt bulunamadı.');
 const visible = {id:true,number:true,kind:true,ettn:true,ticketId:true,deviceId:true,amount:true,status:true,error:true,attempts:true,createdAt:true};
+/** Belgenin tutarı hangi birimde: satışa dönmüş adisyonda satışın kaydı, ötekilerde işletmenin birimi. */
+async function withCurrency<T extends {ticketId:string | null}>(tx:Tx,businessId:string,docs:T[]) {
+  const ids = [...new Set(docs.flatMap(d => d.ticketId ?? []))];
+  const tickets = await tx.posTicket.findMany({where:{id:{in:ids},saleId:{not:null}},select:{id:true,saleId:true}});
+  const sales = new Map((await tx.sale.findMany({where:{id:{in:tickets.map(t => t.saleId!)}},select:{id:true,currency:true}})).map(x => [x.id,x.currency]));
+  const of = new Map(tickets.map(t => [t.id,sales.get(t.saleId!) ?? null]));
+  const {currency} = await tx.business.findUniqueOrThrow({where:{id:businessId},select:{currency:true}});
+  return docs.map(d => ({...d,currency:d.ticketId && of.has(d.ticketId) ? of.get(d.ticketId) ?? null : currency}));
+}
 async function issue(tx:Tx,s:Actor,docs:SalesDocuments,id:string,dto:DocumentDto) {
   const doc = await docs.issue(tx,s,id,dto);
   if (doc.kind !== 'ADDITION' && doc.status === 'OK' && !await tx.posFiscalTicket.count({where:{ticketId:id,state:{in:['ISSUED','UNMATCHED']}}}))
@@ -68,9 +77,9 @@ export class FiscalPanel {
       const tickets = await tx.posTicket.findMany({where:{branchId,status:{in:['OPEN','PAID']}},orderBy:{openedAt:'desc'},take:150,
         select:{id:true,number:true,status:true,total:true,channel:true,lines:{where:{removedAt:null},select:{id:true,name:true,taxRateBp:true}}}});
       const states = await tx.posFiscalTicket.findMany({where:{branchId,state:{in:['RETRY','SENT','BUSY','PARTIAL','UNMATCHED']}}});
-      const documents = await tx.posFiscalDocument.findMany({where:{branchId},orderBy:{createdAt:'desc'},take:150,select:visible});
-      const failures = await tx.posFiscalDocument.findMany({where:{branchId,status:{in:['FAILED','UNMATCHED','MATCHED']}},orderBy:{createdAt:'desc'},
-        select:{...visible,payload:true}});
+      const documents = await withCurrency(tx,businessId,await tx.posFiscalDocument.findMany({where:{branchId},orderBy:{createdAt:'desc'},take:150,select:visible}));
+      const failures = await withCurrency(tx,businessId,await tx.posFiscalDocument.findMany({where:{branchId,status:{in:['FAILED','UNMATCHED','MATCHED']}},orderBy:{createdAt:'desc'},
+        select:{...visible,payload:true}}));
       const offices = await tx.posTaxOffice.findMany({orderBy:{version:'desc'}});
       const cloudKeys = await this.service.cloud.keys(tx,c);
       const cloudOrders = await this.service.cloud.orders(tx,c);
@@ -307,14 +316,14 @@ export class FiscalTerminal {
       if (!await tx.posTicket.count({where:{id,branchId}})) throw hidden();
       await assertTicketsVisible(tx,c,[id]);
       const state = await tx.posFiscalTicket.findFirst({where:{ticketId:id,branchId},select:{state:true,owner:true,number:true,single:true,copy:true,decision:true,reason:true}});
-      const documents = await tx.posFiscalDocument.findMany({where:{ticketId:id,branchId,kind:{not:'TRANSFER'}},select:visible});
+      const documents = await withCurrency(tx,c.businessId,await tx.posFiscalDocument.findMany({where:{ticketId:id,branchId,kind:{not:'TRANSFER'}},select:visible}));
       const offices = await tx.posTaxOffice.findMany({orderBy:{version:'desc'}});
       const groups = await tx.posTaxGroup.findMany({where:{businessId:c.businessId,fiscalDepartment:{not:null}},select:{id:true,name:true,rateBp:true}});
       const lines = await tx.posTicketLine.findMany({where:{ticketId:id,removedAt:null,ticket:{branchId,channel:{not:null}}},select:{id:true,name:true,taxRateBp:true}});
       const orders = await this.service.cloud.orders(tx,c,id);
       const {businessId} = c;
       const mayBill = c.access.coversBranch('POS_TAKE_PAYMENT',{id:branchId,businessId});
-      return {state,documents,offices,groups,lines,orders,buyer:mayBill ? await ticketBuyer(tx,c,id) : null};
+      return {state,documents,offices,groups,lines,orders,buyer:mayBill ? await ticketBuyer(tx,c,id) : null,buyers:mayBill ? await ticketBuyers(tx,c,id) : []};
     });
   }
   @Post('buyer')

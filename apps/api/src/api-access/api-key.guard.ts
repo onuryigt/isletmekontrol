@@ -137,7 +137,7 @@ export class ApiUsageRecorder {
 
   constructor(private readonly db: PrismaService) {}
 
-  record(key: { keyId: string; accountId: string }, r: { method: string; path: string; status: number; durationMs: number; reason: string | null }) {
+  record(key: { keyId: string; accountId: string }, r: { method: string; path: string; status: number; durationMs: number; reason: string | null; watched?: string | null }) {
     const isWrite = r.method !== 'GET' && r.method !== 'HEAD';
     const ok = r.status < 400;
     const day = usageDay();
@@ -151,7 +151,7 @@ export class ApiUsageRecorder {
             path: r.path.slice(0, 300),
             status: r.status,
             durationMs: Math.max(0, Math.round(r.durationMs)),
-            reason: ok ? null : (r.reason ?? 'ERROR').slice(0, 40),
+            reason: ok ? (r.watched ?? null) : (r.reason ?? 'ERROR').slice(0, 40),
             isWrite,
           },
         });
@@ -202,10 +202,11 @@ export class ApiKeyGuard implements CanActivate {
 
     // Bundan sonra her yanıt (ret dahil) anahtarın kaydına düşer.
     res.locals.apiReason = null;
+    res.locals.apiWatched = null;
     res.on('finish', () => {
       this.recorder.record(
         { keyId: row.key_id, accountId: row.account_id },
-        { method: req.method, path: loggedPath(req.originalUrl ?? req.url), status: res.statusCode, durationMs: Date.now() - started, reason: res.locals.apiReason ?? null },
+        { method: req.method, path: loggedPath(req.originalUrl ?? req.url), status: res.statusCode, durationMs: Date.now() - started, reason: res.locals.apiReason ?? null, watched: res.locals.apiWatched ?? null },
       );
     });
     const fail = (status: number, code: string, message: string) => {
@@ -219,7 +220,7 @@ export class ApiKeyGuard implements CanActivate {
     const state = await this.db.run({ accountId: row.account_id }, async (tx) => {
       const account = await tx.account.findUnique({ where: { id: row.account_id } });
       if (!account) return null;
-      const key = await tx.apiKey.findUnique({ where: { id: row.key_id }, select: { dailyLimit: true, dataGroups: true, rotatedFromId: true } });
+      const key = await tx.apiKey.findUnique({ where: { id: row.key_id }, select: { dailyLimit: true, monitorUntil: true, dataGroups: true, rotatedFromId: true } });
       let usedToday = 0;
       if (key?.dailyLimit) {
         const u = await tx.apiUsageDaily.findUnique({ where: { keyId_day: { keyId: row.key_id, day: new Date(`${usageDay()}T00:00:00Z`) } } });
@@ -229,6 +230,7 @@ export class ApiKeyGuard implements CanActivate {
         status: effectiveAccountState(account).status,
         module: await isModuleEnabled(tx, 'API_ACCESS'),
         dailyLimit: key?.dailyLimit ?? null,
+        monitoring: !!key?.monitorUntil && key.monitorUntil.getTime() > Date.now(),
         dataGroups: key?.dataGroups ?? [],
         rootKeyId: key?.rotatedFromId ? await rootOf(tx, row.account_id, row.key_id) : row.key_id,
         usedToday,
@@ -247,9 +249,18 @@ export class ApiKeyGuard implements CanActivate {
       }
     }
 
+    const isWrite = req.method !== 'GET' && req.method !== 'HEAD';
+    // İzleme kipi: yalnız okuma isteğinde günlük tavanı ve kapalı veri grubunu geçirir, nedeni kayda yazar.
+    // Yazma, ayrıca izin isteyen veri, şube, iptal, süre ve dakikalık sınır her zaman engellenir.
+    const watch = (code: string) => {
+      if (!state.monitoring || isWrite) return false;
+      res.locals.apiWatched = code;
+      return true;
+    };
+
     // Hesap sahibinin anahtara koyduğu günlük tavan: kabul edilen istek sayısı
     // (İstanbul günü) tavana ulaşınca gün bitene kadar 429.
-    if (state.dailyLimit !== null && state.usedToday >= state.dailyLimit) {
+    if (state.dailyLimit !== null && state.usedToday >= state.dailyLimit && !watch('DAILY_LIMIT')) {
       const retry = secondsToIstanbulMidnight();
       res.setHeader('Retry-After', String(retry));
       throw fail(429, 'DAILY_LIMIT', `Bu anahtarın günlük ${state.dailyLimit} istek tavanı doldu. Sayaç gece yarısı (İstanbul saati) sıfırlanır.`);
@@ -264,9 +275,9 @@ export class ApiKeyGuard implements CanActivate {
     const group = Reflect.getMetadata(DATA_GROUP, ctx.getHandler()) as string | undefined;
     if (state.dataGroups.length || (group && EXPLICIT_DATA_GROUPS.includes(group))) {
       const granted = !!group && (state.dataGroups.includes(group) || (group === 'CATALOG' && state.dataGroups.includes('CATALOG_WRITE')));
-      if (group !== 'ANY' && !granted) throw fail(403, 'SCOPE', 'Anahtar bu veri grubuna erişemez.');
+      const open = group === 'ANY' || granted || (!!group && !EXPLICIT_DATA_GROUPS.includes(group) && watch('SCOPE'));
+      if (!open) throw fail(403, 'SCOPE', 'Anahtar bu veri grubuna erişemez.');
     }
-    const isWrite = req.method !== 'GET' && req.method !== 'HEAD';
     if (isWrite && row.scope !== 'READ_WRITE') throw fail(403, 'SCOPE', 'Bu anahtar yalnızca okuma yetkili; yazma için "okuma ve yazma" anahtarı gerekli.');
     const readOnly = state.status !== 'TRIAL' && state.status !== 'ACTIVE';
     if (isWrite && readOnly) throw fail(403, 'ACCOUNT_READ_ONLY', 'Hesap salt okunur; API ile kayıt yazılamaz.');

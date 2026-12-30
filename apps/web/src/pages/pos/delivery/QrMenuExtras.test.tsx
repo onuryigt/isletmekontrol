@@ -66,7 +66,7 @@ it('menü görünümü kartı sayıları gösterir; yeni görünüm saat kuralı
 it('PDF seçenekleri sorguya geçer; içe aktarma işletmeyle açılır', async () => {
   const { download } = tools();
   const languages = await screen.findByLabelText<HTMLSelectElement>('Dil');
-  expect([...languages.options].map((o) => o.value)).toEqual(['tr', 'en', 'ru', 'uz', 'pl', 'ro', 'sr', 'nl', 'de', 'fr', 'ar']);
+  expect([...languages.options].map((o) => o.value)).toEqual(['tr', 'en', 'ru', 'uz', 'pl', 'ro', 'sr', 'nl', 'de', 'fr', 'ar', 'es']);
   fireEvent.change(languages, { target: { value: 'en' } });
   fireEvent.click(screen.getByLabelText('Kalori'));
   fireEvent.click(screen.getByText('Menü PDF indir'));

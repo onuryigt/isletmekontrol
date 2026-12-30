@@ -42,30 +42,30 @@ describe('vardiya denetimi: planlama kurallarıyla', () => {
     // Kural yoksa 11 saat ve uyarı (36. aşama davranışı).
     expect(evaluateShift(input).map((i) => [i.kind, i.severity, i.requiredRestMinutes])).toEqual([['REST', 'WARN', 660]]);
     // 8 saate indirilirse 9 saatlik ara uyarı vermez.
-    expect(evaluateShift({ ...input, rules: { minRestHours: 8, restMode: 'WARN', maxConsecutiveDays: null, consecutiveMode: 'WARN', weeklyMode: 'WARN' } })).toEqual([]);
-    const blocked = evaluateShift({ ...input, rules: { minRestHours: 11, restMode: 'BLOCK', maxConsecutiveDays: null, consecutiveMode: 'WARN', weeklyMode: 'WARN' } });
+    expect(evaluateShift({ ...input, rules: { minRestHours: 8, restMode: 'WARN', maxConsecutiveDays: null, consecutiveMode: 'WARN', weeklyMode: 'WARN', dailyMode: 'WARN' } })).toEqual([]);
+    const blocked = evaluateShift({ ...input, rules: { minRestHours: 11, restMode: 'BLOCK', maxConsecutiveDays: null, consecutiveMode: 'WARN', weeklyMode: 'WARN', dailyMode: 'WARN' } });
     expect(blocked.map((i) => [i.kind, i.severity])).toEqual([['REST', 'BLOCK']]);
     expect(blocked[0].message).toContain('en az 11 saat dinlenme gerekir');
-    expect(evaluateShift({ ...input, rules: { minRestHours: 0, restMode: 'BLOCK', maxConsecutiveDays: null, consecutiveMode: 'WARN', weeklyMode: 'WARN' } })).toEqual([]);
+    expect(evaluateShift({ ...input, rules: { minRestHours: 0, restMode: 'BLOCK', maxConsecutiveDays: null, consecutiveMode: 'WARN', weeklyMode: 'WARN', dailyMode: 'WARN' } })).toEqual([]);
   });
 
   it('ardışık gün sınırı aşılınca kurala göre uyarır ya da engeller', () => {
     const others = ['2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08', '2027-01-09'].map((d, i) => other(`s${i}`, d, 9, 17));
     const input = { ...base, start: at('2027-01-10', 9), end: at('2027-01-10', 17), others };
     expect(evaluateShift(input)).toEqual([]);
-    const warned = evaluateShift({ ...input, rules: { minRestHours: 11, restMode: 'WARN', maxConsecutiveDays: 6, consecutiveMode: 'WARN', weeklyMode: 'WARN' } });
+    const warned = evaluateShift({ ...input, rules: { minRestHours: 11, restMode: 'WARN', maxConsecutiveDays: 6, consecutiveMode: 'WARN', weeklyMode: 'WARN', dailyMode: 'WARN' } });
     expect(warned).toEqual([
       expect.objectContaining({ kind: 'CONSECUTIVE_DAYS', severity: 'WARN', consecutiveDays: 7, maxConsecutiveDays: 6, message: 'Ali bu vardiyayla üst üste 7 gün çalışmış oluyor; en fazla 6 gün önerilir.' }),
     ]);
-    const blocked = evaluateShift({ ...input, rules: { minRestHours: 11, restMode: 'WARN', maxConsecutiveDays: 6, consecutiveMode: 'BLOCK', weeklyMode: 'WARN' } });
+    const blocked = evaluateShift({ ...input, rules: { minRestHours: 11, restMode: 'WARN', maxConsecutiveDays: 6, consecutiveMode: 'BLOCK', weeklyMode: 'WARN', dailyMode: 'WARN' } });
     expect(blocked[0]).toMatchObject({ kind: 'CONSECUTIVE_DAYS', severity: 'BLOCK', message: 'Ali bu vardiyayla üst üste 7 gün çalışmış oluyor; en fazla 6 gün çalışılabilir.' });
-    expect(evaluateShift({ ...input, rules: { minRestHours: 11, restMode: 'WARN', maxConsecutiveDays: 7, consecutiveMode: 'BLOCK', weeklyMode: 'WARN' } })).toEqual([]);
+    expect(evaluateShift({ ...input, rules: { minRestHours: 11, restMode: 'WARN', maxConsecutiveDays: 7, consecutiveMode: 'BLOCK', weeklyMode: 'WARN', dailyMode: 'WARN' } })).toEqual([]);
   });
 
   it('haftalık sınır varsayılan olarak uyarır, engel kipinde kaynağı ne olursa olsun engeller', () => {
     const input = { ...base, start: at('2027-01-06', 9), end: at('2027-01-06', 17), others: [other('s1', '2027-01-04', 9, 17)], weeklyLimitMinutes: 600 };
     expect(evaluateShift(input).map((i) => [i.kind, i.severity])).toEqual([['WEEKLY_HOURS', 'WARN']]);
-    const rules = { minRestHours: 11, restMode: 'WARN' as const, maxConsecutiveDays: null, consecutiveMode: 'WARN' as const, weeklyMode: 'BLOCK' as const };
+    const rules = { minRestHours: 11, restMode: 'WARN' as const, maxConsecutiveDays: null, consecutiveMode: 'WARN' as const, weeklyMode: 'BLOCK' as const, dailyMode: 'WARN' as const };
     const limits = { dailyMaxMinutes: null, workDays: [], weeklySource: 'PERSON' as const };
     expect(evaluateShift({ ...input, rules, limits })).toEqual([
       expect.objectContaining({ kind: 'WEEKLY_HOURS', severity: 'BLOCK', limitSource: 'PERSON', message: 'Ali bu vardiyayla o hafta 16 saat planlanmış oluyor; haftada en fazla 10 saat yazılabilir.' }),

@@ -44,7 +44,7 @@ import {
   useStaffBankAccounts,
   useStaffPayments,
 } from '../../../lib/staffPayments';
-import { activePresets, presetRange, RANGE_PRESETS } from '../reportInsights';
+import { presetRange, RANGE_PRESETS, type RangePreset, shownPreset } from '../reportInsights';
 import { useUrlFilters, validDay, validId } from '../taskPages';
 import { StaffLedgerList } from './StaffLedger';
 import { t, tx } from '../../../i18n';
@@ -140,6 +140,7 @@ function Balances({ to, businessId, onPerson }: { to?: string; businessId?: stri
 
 export function StaffPaymentsPage() {
   const [params, patch] = useUrlFilters();
+  const [tapped, setTapped] = useState<RangePreset | null>(null);
   const view = pick<View>(params.get('gorunum'), ['kayitlar', 'bakiyeler', 'silinenler']) ?? 'kayitlar';
   const from = validDay(params.get('from'));
   const to = validDay(params.get('to'));
@@ -165,7 +166,7 @@ export function StaffPaymentsPage() {
     const map: Record<string, string> = { sort: 'sirala', dir: 'yon', membershipId: 'kisi', kind: 'tur', category: 'kalem', method: 'sekil', bankAccountId: 'hesap', q: 'ara' };
     patch(Object.fromEntries(Object.entries(p).map(([k, v]) => [map[k] ?? k, v === undefined ? null : String(v)])));
   };
-  const active = activePresets({ from, to });
+  const active = shownPreset({ from, to }, tapped);
   const activeCount = ['kisi', 'tur', 'kalem', 'sekil', 'hesap', 'ara', 'isletme'].filter((k) => params.get(k)).length + (from || to ? 1 : 0);
   // k5-finans A13: hazine banka hesabı süzgeci.
   const banks = useStaffBankAccounts(view !== 'bakiyeler').data?.items ?? [];
@@ -191,7 +192,7 @@ export function StaffPaymentsPage() {
       <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} flexWrap="wrap" useFlexGap role="group" aria-label={t('Hazır aralıklar')}>
         <Chip label={t('Bütün kayıtlar')} clickable color={!from && !to ? 'primary' : 'default'} variant={!from && !to ? 'filled' : 'outlined'} onClick={() => patch({ from: null, to: null })} />
         {RANGE_PRESETS.map((p) => (
-          <Chip key={p.value} label={t(p.label)} clickable color={active.includes(p.value) ? 'primary' : 'default'} variant={active.includes(p.value) ? 'filled' : 'outlined'} onClick={() => patch(presetRange(p.value))} />
+          <Chip key={p.value} label={t(p.label)} clickable color={active === p.value ? 'primary' : 'default'} variant={active === p.value ? 'filled' : 'outlined'} onClick={() => { setTapped(p.value); patch(presetRange(p.value)); }} />
         ))}
       </Stack>
       <Stack direction="row" spacing={1.5} sx={{ mb: 2, ...filterRowSx }} flexWrap="wrap" useFlexGap role="group" aria-label={t('Süzgeçler')}>

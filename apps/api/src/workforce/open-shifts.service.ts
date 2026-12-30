@@ -13,7 +13,7 @@ import { checkAvailability } from './availability';
 import { assertAvailabilityConfirmed, availabilityFor, loadSlots, StoredSlot } from './availability.service';
 import { DAY } from './dates';
 import { ApplyOpenShiftDto, CreateOpenShiftDto, OpenShiftQueryDto, SelectOpenShiftDto } from './dto';
-import { weeklyBlock } from './shift-issues';
+import { hoursBlock } from './shift-issues';
 import { findShiftConflict, parseShiftTimes } from './shift-rules';
 import { branchTimeZone, loadActiveMember, loadBranch, visibility, workplacesOf, worksAt } from './workplace';
 
@@ -192,7 +192,7 @@ export class OpenShiftsService {
       await lockRow(tx, 'memberships', app.membershipId);
       const conflict =
         (await findShiftConflict(tx, app.membershipId, r.startsAt, r.endsAt, tz, [], member.user.fullName)) ??
-        (await weeklyBlock(tx, { membershipId: app.membershipId, name: member.user.fullName }, r, r.branch));
+        (await hoursBlock(tx, { membershipId: app.membershipId, name: member.user.fullName }, r, r.branch));
       if (conflict) throw new ConflictException(conflict);
       assertAvailabilityConfirmed(await availabilityFor(tx, app.membershipId, r.startsAt, r.endsAt, tz, member.user.fullName), dto.allowUnavailable);
 
@@ -426,9 +426,9 @@ export class OpenShiftsService {
         note: a.note,
         createdAt: a.createdAt,
         decidedAt: a.decidedAt,
-        /** Seçilirse çakışma çıkar mı (aynı saatte vardiya, onaylı izin, engel kipindeki haftalık sınır)? Varsa seçilemez. */
+        /** Seçilirse çakışma çıkar mı (aynı saatte vardiya, onaylı izin, engel kipindeki haftalık ya da günlük sınır)? Varsa seçilemez. */
         conflict: waiting
-          ? ((await findShiftConflict(tx, a.membershipId, r.startsAt, r.endsAt, tz, [], name)) ?? (await weeklyBlock(tx, { membershipId: a.membershipId, name }, r, r.branch)))
+          ? ((await findShiftConflict(tx, a.membershipId, r.startsAt, r.endsAt, tz, [], name)) ?? (await hoursBlock(tx, { membershipId: a.membershipId, name }, r, r.branch)))
           : null,
         availability: waiting ? checkAvailability(all.get(a.membershipId) ?? [], r.startsAt, r.endsAt, tz, name) : null,
       });

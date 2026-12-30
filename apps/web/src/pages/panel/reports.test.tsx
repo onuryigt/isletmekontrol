@@ -8,7 +8,8 @@ import { renderApp } from '../../test/render';
 import type { AttendanceReport, LeaveReport, PunctualityReport, TaskReport, TaskReportRow } from '../../api/types';
 import { defaultFilters, rangeError, rateStatus, reportQuery, signedDuration } from './ReportsPage';
 import {
-  activePresets,
+  activePreset,
+  shownPreset,
   attendanceHighlights,
   attendanceTiles,
   fulfilment,
@@ -125,12 +126,22 @@ describe('rapor özetleri', () => {
     expect(presetRange('last-month', now)).toEqual({ from: '2026-11-01', to: '2026-11-30' });
     expect(presetRange('last-30', now)).toEqual({ from: '2026-11-14', to: '2026-12-13' });
     expect(presetRange('this-year', now)).toEqual({ from: '2026-01-01', to: '2026-12-13' });
-    expect(activePresets({ from: '2026-11-01', to: '2026-11-30' }, now)).toEqual(['last-month']);
-    expect(activePresets({ from: '2026-11-02', to: '2026-11-30' }, now)).toEqual([]);
-    expect(activePresets(presetRange('last-30', new Date(2026, 11, 30)), new Date(2026, 11, 30))).toEqual(['this-month', 'last-30']);
+    expect(activePreset({ from: '2026-11-01', to: '2026-11-30' }, now)).toBe('last-month');
+    expect(activePreset({ from: '2026-11-02', to: '2026-11-30' }, now)).toBeNull();
     expect(previousRange({ from: '2026-11-01', to: '2026-11-30' })).toEqual({ from: '2026-10-02', to: '2026-10-31' });
     expect(previousRange({ from: '2026-03-01', to: '2026-03-07' })).toEqual({ from: '2026-02-22', to: '2026-02-28' });
     expect(rangeDays({ from: '2026-03-01', to: '2026-03-07' })).toBe(7);
+  });
+
+  it('iki hazır aralık aynı günlere düşünce yalnız son dokunulan seçili görünür', () => {
+    const now = new Date(2026, 11, 30);
+    const range = presetRange('last-30', now);
+    expect(range).toEqual(presetRange('this-month', now));
+    expect(shownPreset(range, 'last-30', now)).toBe('last-30');
+    expect(shownPreset(range, 'this-month', now)).toBe('this-month');
+    // Tarih elle değişince dokunulan düğmeye değil, günlere bakılır.
+    expect(shownPreset(presetRange('last-month', now), 'last-30', now)).toBe('last-month');
+    expect(shownPreset({ from: '2026-12-02', to: '2026-12-30' }, 'last-30', now)).toBeNull();
   });
 
   it('karşılaştırma ve oran yardımcıları', () => {

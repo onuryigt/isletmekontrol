@@ -118,6 +118,7 @@ const sozluk: Record<string, string> = {
   "Aynı ödeme düğmesi adı iki kez yazılmış.": "The same payment button name is entered twice.",
   "Ödeme düğmesindeki yöntem ya da indirim kaldırılmış. Düğmeyi düzenleyin.": "The method or discount in the payment button has been removed. Edit the button.",
   "Bu kasanın ekranı eski, ayrı fiyatı gösteremiyor. Ekranı yenileyip yeniden deneyin.": "This till’s screen is out of date and cannot show the separate price. Refresh the screen and try again.",
+  "Bu bölüm size açık değil.": "This area is not open to you.",
   "Bu bölüm bu terminalde kapalı.": "This area is not available on this terminal.",
   "Bu adla bir fiyat listesi var.": "There is already a price list with this name.",
   "Bu işletmenin fiyat listelerini yönetme yetkiniz yok.": "You are not allowed to manage this business's price lists.",
@@ -1149,6 +1150,13 @@ const sozluk: Record<string, string> = {
   "Bu adda bir alan var.": "A field with this name already exists.",
   "Alan bulunamadı.": "Field not found.",
   "Sıralamada bu işletmeye ait olmayan alan var.": "The order contains a field that does not belong to this business.",
+  "Adisyon başka bir kasada taşınmış; masası değiştirilmedi.": "The ticket was moved at another till; its table was not changed.",
+  "Kesintide masa taşıma açık/kapalı olmalı.": "Moving tables during an outage must be on or off.",
+  "İndirim tutardan büyük olamaz.": "The discount cannot exceed the amount.",
+  "Borcun tamamı silinecekse not yazın.": "Enter a note to write off the whole debt.",
+  'Seçilen menü bu şubede yok ya da kapalı.': "The selected menu does not exist in this branch or is turned off.",
+  'Bu kioskta personel siparişi kapalı. Menüyü yenileyin.': "Staff orders are turned off on this kiosk. Refresh the menu.",
+  'QR menü afişi video olamaz; görsel ya da ürün kartı seçin.': "A QR menu banner cannot be a video; choose an image or a product card.",
 };
 
 export default sozluk;

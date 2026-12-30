@@ -57,6 +57,35 @@ describe('Satış belgesi · alıcı, aktarım ve hesap sınırı',()=>{
     expect((await p.api.get(other)).body.offices).toEqual([]);
   });
 
+  it('belge kayıtlı satışın para birimini taşır; açık adisyonda işletmeninkini',async()=>{
+    const paid=await f.sale(),open=await f.sale();
+    await f.pay(paid);
+    await k.M().post(root+'document/'+paid.id).send(body).expect(201);
+    await k.M().post(root+'document/'+open.id).send({...body,kind:'ADDITION'}).expect(201);
+    const seen=async(id:string)=>[(await f.detail(id)).documents.map((d:{currency:string})=>d.currency),
+      (await f.api.get(f.url).expect(200)).body.documents.filter((d:{ticketId:string})=>d.ticketId===id).map((d:{currency:string})=>d.currency)];
+    const once=(await seen(paid.id))[0].length;
+    expect(once).toBeGreaterThan(0);
+    await k.db.query("UPDATE sales SET currency='EUR' WHERE id=(SELECT sale_id FROM pos_tickets WHERE id=$1)",[paid.id]);
+    expect((await seen(paid.id))[0]).toEqual(Array(once).fill('EUR'));
+    expect(new Set((await seen(paid.id))[1])).toEqual(new Set(['EUR']));
+    expect(await seen(open.id)).toEqual([['TRY'],['TRY']]);
+  });
+
+  it('kesilmiş belgeye başka alıcı gelirse çakışma döner, belge ve ilk alıcı açılmaz; aynı istek önceki sonuçtur',async()=>{
+    const paid=await f.sale(),open=await f.sale();
+    await f.pay(paid);
+    const other={taxId:'10000000146',firstName:'Başka',lastName:'Alıcı'};
+    for (const [id,kind] of [[paid.id,'ARCHIVE'],[open.id,'ADDITION']]) {
+      const url=root+'document/'+id;
+      const doc=(await k.M().post(url).send({...body,kind}).expect(201)).body;
+      const clash=(await f.api.post(f.url+'/document/'+id).send({...other,kind}).expect(409)).body;
+      expect(clash).toMatchObject({code:'POS_DOCUMENT_BUYER'});
+      expect(JSON.stringify(clash)).not.toMatch(new RegExp([body.taxId,body.name,doc.number,doc.ettn].join('|')));
+      expect((await k.M().post(url).send({...body,kind}).expect(201)).body).toMatchObject({id:doc.id,number:doc.number,attempts:1});
+    }
+  });
+
   it('e-Arşiv hatası kılavuzla saklanır ve tekrar aynı belge numarasıyla tekilleşir',async()=>{
     const t=await f.sale();await f.pay(t);
     const url=f.url+'/document/'+t.id;
