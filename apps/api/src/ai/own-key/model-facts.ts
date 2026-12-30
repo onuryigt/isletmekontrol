@@ -95,6 +95,15 @@ export const modelPrice = (provider: OwnKeyProvider, model: string): ModelPrice 
   return Object.hasOwn(PRICES[provider], id) ? PRICES[provider][id]! : null;
 };
 
+/** Girdisi bu uzunlukta olan isteğin fiyatı. */
+export const requestPrice = (price: ModelPrice, input: number): { inputUsd: number; outputUsd: number } => (price.over && input > price.over.units ? price.over : price);
+
+/** Sağlayıcının listesindeki en yüksek girdi ve çıktı fiyatı. */
+export function topPrice(provider: OwnKeyProvider): { inputUsd: number; outputUsd: number } {
+  const all = Object.values(PRICES[provider]).flatMap((x) => [x, ...(x.over ? [x.over] : [])]);
+  return { inputUsd: Math.max(...all.map((x) => x.inputUsd)), outputUsd: Math.max(...all.map((x) => x.outputUsd)) };
+}
+
 export interface ModelClosing {
   model: string;
   /** Kapanış günü (YYYY-AA-GG). */

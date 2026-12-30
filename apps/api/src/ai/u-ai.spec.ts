@@ -8,7 +8,7 @@ import { HttpException } from '@nestjs/common';
 import { applyCitations, groundingOf, numberSources } from './citations';
 import { creditPeriod } from './credits';
 import { estimateUnits } from './ai-ledger';
-import { spendMicros, spendThisMonth } from './own-key/own-keys.service';
+import { priceOf, spendMicros, spendThisMonth } from './own-key/own-keys.service';
 import type { HttpRequest, HttpResponse } from './own-key/providers';
 import { aiProviderFromEnv, platformConfigFromEnv, PlatformAiProvider } from './provider';
 
@@ -111,6 +111,14 @@ describe('kendi anahtarda aylık harcama', () => {
     // 1M girdi × 3 $ + 1M çıktı × 15 $ = 18 $
     expect(spendMicros(1_000_000, 1_000_000, 300, 1500)).toBe(18_000_000);
     expect(spendMicros(1000, 100, 300, 1500)).toBe(4500);
+    const key = { provider: 'claude', model: 'claude-haiku-5-5', inputPriceCents: 10, outputPriceCents: 50 };
+    expect(priceOf(key, 'claude-haiku-5-5', 1000)).toEqual({ input: 10, output: 50 });
+    // Uzun istek kademesi: ana modelde yazılan fiyat aynı oranda artar.
+    expect(priceOf(key, 'claude-haiku-5-5', 100_001)).toEqual({ input: 50, output: 250 });
+    expect(priceOf({ ...key, model: 'claude-opus-5-6' }, 'claude-haiku-5-5', 100_001)).toEqual({ input: 50, output: 250 });
+    expect(priceOf(key, 'claude-fable-5-2', 100)).toEqual({ input: 800, output: 4000 });
+    // Fiyatı bilinmeyen model en pahalı bilinen fiyattan sayılır.
+    expect(priceOf(key, 'claude-bilinmeyen', 100)).toEqual({ input: 1000, output: 5000 });
   });
 
   it('ay değişince harcama sıfırdan başlar', () => {

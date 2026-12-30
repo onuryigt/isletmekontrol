@@ -46,7 +46,7 @@ export function ModelComparison({ keys, start }: { keys: OwnKeyProvider[]; /** �
   const [chosen, setChosen] = useState(start);
   const [sort, setSort] = useState<SortKey>('suggested');
   const wide = useMediaQuery('(min-width:1100px)');
-  const save = useAccountMutation((a, body: { provider: string; models: string[] }) => a.put<OwnKeyList>(`/ai/own-keys/${body.provider}/chat-models`, { models: body.models }), AI_INVALIDATE);
+  const save = useAccountMutation((a, { provider, ...body }: { provider: string; add?: string[]; remove?: string[] }) => a.put<OwnKeyList>(`/ai/own-keys/${provider}/chat-models`, body), AI_INVALIDATE);
 
   const title = t('Modelleri karşılaştırın');
   if (comparison.isPending) return <SectionCard title={title}><Loading rows={3} /></SectionCard>;
@@ -88,7 +88,7 @@ export function ModelComparison({ keys, start }: { keys: OwnKeyProvider[]; /** �
         <FormControlLabel
           sx={{ minHeight: 44, m: 0 }}
           control={<Checkbox checked={on} disabled={always || save.isPending || (!on && (full || !!m.closing?.closed))} slotProps={{ input: { 'aria-label': t('{model} sohbette seçilsin', { model: m.label }) } }}
-            onChange={() => save.mutate({ provider: p.provider, models: on ? chat.filter((x) => x !== m.id) : [...chat, m.id] })} />}
+            onChange={() => save.mutate({ provider: p.provider, ...(on ? { remove: [m.id] } : { add: [m.id] }) })} />}
           label={<Typography variant="body2">{always ? t('Asistanın modeli') : t('Sohbette')}</Typography>}
         />
       </Box>

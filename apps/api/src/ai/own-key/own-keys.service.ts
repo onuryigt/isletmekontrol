@@ -21,7 +21,7 @@ import { NotificationsService } from '../../notifications/notifications.service'
 import { creditPeriod } from '../credits';
 import { openConnectionSecret, sealConnectionSecret, secretHint } from '../../pos-hub/secret';
 import { type Effort, EFFORTS } from './effort';
-import { modelClosing, modelPrice, PRICE_URL, PRICES_READ_ON } from './model-facts';
+import { modelClosing, modelPrice, PRICE_URL, PRICES_READ_ON, requestPrice, topPrice } from './model-facts';
 import {
   ERROR_TEXT,
   fetchTransport,
@@ -117,6 +117,31 @@ export interface OwnKeyCapInput {
 /** Bir isteğin tahmini maliyeti (mikro dolar): birim × sent fiyatı / 100. */
 export function spendMicros(input: number, output: number, inputPriceCents: number, outputPriceCents: number): number {
   return Math.round((Math.max(0, input) * inputPriceCents + Math.max(0, output) * outputPriceCents) / 100);
+}
+
+/**
+ * Yanıtlayan modelin bu istekteki fiyatı (sent). Yöneticinin yazdığı fiyat ana modelindir; öteki
+ * modeller sağlayıcının liste fiyatıyla sayılır. Listede de yoksa (tavandan önce eklenmiş model)
+ * bilinen en yüksek fiyat alınır: tavan eksik değil fazla sayar.
+ */
+export function priceOf(r: { provider: string; model: string; inputPriceCents: number; outputPriceCents: number }, model: string, input: number): { input: number; output: number } {
+  const provider = r.provider as OwnKeyProvider;
+  const list = modelPrice(provider, model);
+  const now = list && requestPrice(list, input);
+  if (model === r.model) {
+    // Uzun istekte liste fiyatı ne kadar artıyorsa yazılan fiyat da o kadar artar.
+    const step = (long: number, short: number) => (short > 0 ? long / short : 1);
+    return { input: r.inputPriceCents * (now ? step(now.inputUsd, list.inputUsd) : 1), output: r.outputPriceCents * (now ? step(now.outputUsd, list.outputUsd) : 1) };
+  }
+  if (now) return { input: now.inputUsd * 100, output: now.outputUsd * 100 };
+  const top = topPrice(provider);
+  return { input: Math.max(r.inputPriceCents, top.inputUsd * 100), output: Math.max(r.outputPriceCents, top.outputUsd * 100) };
+}
+
+/** Tavan açıkken fiyatı bilinmeyen modelin harcaması sayılamaz. */
+function assertPriced(provider: OwnKeyProvider, models: string[]) {
+  const unknown = models.find((m) => !modelPrice(provider, m));
+  if (unknown) throw new BadRequestException(tmsg('{model} modelinin liste fiyatı bilinmiyor, bu yüzden harcaması tavana sayılamaz. Fiyatı bilinen bir model seçin ya da aylık tavanı kaldırın.', { model: unknown }));
 }
 
 /** Bu ayın harcaması (ay değiştiyse 0). */
@@ -271,8 +296,17 @@ export class OwnKeysService {
       const prevTasks = taskModelsOf(prev?.taskModels);
       const tasksChanged = tasks !== undefined && JSON.stringify(tasks) !== JSON.stringify(prevTasks);
       const modelChanged = !prev || prev.model !== model || tasksChanged;
+      const capped = !!prev && prev.monthlyCapCents !== null;
+      // Yazılan fiyat eski ana modelindi; tavan yeni modelin fiyatıyla sürer.
+      const repriced = capped && prev.model !== model;
+      if (capped && (repriced || tasksChanged)) {
+        const next = tasks ?? prevTasks;
+        assertPriced(provider, [...(repriced ? [model] : []), ...OWN_KEY_TASKS.flatMap((t) => (next[t] && next[t] !== model && next[t] !== prevTasks[t] ? [next[t]] : []))]);
+      }
+      const price = repriced ? modelPrice(provider, model)! : null;
       const data = {
         model,
+        ...(price ? { inputPriceCents: Math.round(price.inputUsd * 100), outputPriceCents: Math.round(price.outputUsd * 100) } : {}),
         ...(tasks !== undefined ? { taskModels: tasks } : {}),
         ...(efforts !== undefined ? { taskEfforts: efforts } : {}),
         ...(keyChanged ? { sealed: sealConnectionSecret(context(access.accountId, provider), apiKey), hint: secretHint(apiKey)! } : {}),
@@ -325,6 +359,7 @@ export class OwnKeysService {
     await this.db.run(access, async (tx) => {
       const row = await tx.aiOwnKey.findUnique({ where: { accountId_provider: { accountId: access.accountId, provider } } });
       if (!row) throw new NotFoundException('Bu sağlayıcı için kayıtlı anahtar yok.');
+      if (cap !== null) assertPriced(provider, [...modelsOfRow(row.model, taskModelsOf(row.taskModels)), ...chatModelsOf(row.chatModels)].filter((m) => m !== row.model));
       await tx.aiOwnKey.update({
         where: { id: row.id },
         // Tavan değişince bu ayın uyarısı yeniden gönderilebilir.
@@ -388,16 +423,26 @@ export class OwnKeysService {
   /**
    * Sohbette seçilebilen modeller. Listeye yeni giren her model kaydedilmeden
    * sınanır: anahtarın açamadığı model listeye girmez, çalışan anahtar bozulmaz.
+   * Yalnız fark gönderilir: aynı anda çalışan iki yönetici birbirinin seçimini geri almaz.
    */
-  async setChatModels(access: Access, providerRaw: string, input: string[]) {
+  async setChatModels(access: Access, providerRaw: string, input: { add?: string[]; remove?: string[] }) {
     const provider = this.parse(providerRaw);
-    const wanted = [...new Set(input.map((m) => m.trim()).filter(Boolean))];
-    if (wanted.some((m) => !MODEL_ID.test(m) || m.length > CHAT_MODEL_LENGTH)) throw new BadRequestException('Model adı yalnız harf, rakam, nokta, iki nokta, tire ve alt çizgi içerebilir.');
-    if (wanted.length > MAX_CHAT_MODELS) throw new BadRequestException(tmsg('Sohbete en çok {n} model eklenebilir.', { n: MAX_CHAT_MODELS }));
+    const clean = (list: string[] = []) => [...new Set(list.map((m) => m.trim()).filter(Boolean))];
+    const remove = clean(input.remove);
+    const add = clean(input.add).filter((m) => !remove.includes(m));
+    if (add.some((m) => !MODEL_ID.test(m) || m.length > CHAT_MODEL_LENGTH)) throw new BadRequestException('Model adı yalnız harf, rakam, nokta, iki nokta, tire ve alt çizgi içerebilir.');
+    const next = (current: string[]) => {
+      const list = [...new Set([...current.filter((m) => !remove.includes(m)), ...add])];
+      if (list.length > MAX_CHAT_MODELS) throw new BadRequestException(tmsg('Sohbete en çok {n} model eklenebilir.', { n: MAX_CHAT_MODELS }));
+      return list;
+    };
     const row = await this.db.run(access, (tx) => tx.aiOwnKey.findUnique({ where: { accountId_provider: { accountId: access.accountId, provider } } }));
     if (!row) throw new NotFoundException('Bu sağlayıcı için kayıtlı anahtar yok.');
-    const before = chatModelsOf(row.chatModels);
-    for (const model of wanted.filter((m) => !before.includes(m))) {
+    const known = chatModelsOf(row.chatModels);
+    next(known);
+    const fresh = add.filter((m) => !known.includes(m));
+    if (row.monthlyCapCents !== null) assertPriced(provider, fresh.filter((m) => m !== row.model));
+    for (const model of fresh) {
       try {
         await this.client(row, model).check();
       } catch (e) {
@@ -406,10 +451,15 @@ export class OwnKeysService {
       }
     }
     await this.db.run(access, async (tx) => {
-      const { count } = await tx.aiOwnKey.updateMany({ where: { id: row.id, sealed: row.sealed }, data: { chatModels: wanted } });
+      await tx.$queryRaw`SELECT id FROM ai_own_keys WHERE id = ${row.id}::uuid FOR UPDATE`;
+      const current = await tx.aiOwnKey.findUnique({ where: { id: row.id } });
       // Sınama sürerken anahtar değiştiyse liste eski anahtara göre yazılmaz.
-      if (!count) throw new ConflictException('Anahtar bu sırada değişti. Yeniden deneyin.');
-      await audit(tx, access, { action: 'ai.own_key_chat_models_set', entityType: 'AI_OWN_KEY', entityId: row.id, meta: { provider, before, after: wanted } });
+      if (!current || current.sealed !== row.sealed) throw new ConflictException('Anahtar bu sırada değişti. Yeniden deneyin.');
+      if (current.monthlyCapCents !== null) assertPriced(provider, fresh.filter((m) => m !== current.model));
+      const before = chatModelsOf(current.chatModels);
+      const after = next(before);
+      await tx.aiOwnKey.update({ where: { id: row.id }, data: { chatModels: after } });
+      await audit(tx, access, { action: 'ai.own_key_chat_models_set', entityType: 'AI_OWN_KEY', entityId: row.id, meta: { provider, before, after } });
     });
     return this.list(access);
   }
@@ -568,7 +618,8 @@ export class OwnKeysService {
     const row = await tx.aiOwnKey.findUnique({ where: { id: route.id } });
     if (!row || row.inputPriceCents === null || row.outputPriceCents === null) return;
     const period = creditPeriod(now);
-    const add = spendMicros(input, output, row.inputPriceCents, row.outputPriceCents);
+    const price = priceOf({ ...row, inputPriceCents: row.inputPriceCents, outputPriceCents: row.outputPriceCents }, route.model, input);
+    const add = spendMicros(input, output, price.input, price.output);
     const total = spendThisMonth(row, now) + add;
     await tx.$executeRaw`UPDATE ai_own_keys SET
       spend_micros = CASE WHEN spend_period = ${period} THEN spend_micros + ${add} ELSE ${add} END,

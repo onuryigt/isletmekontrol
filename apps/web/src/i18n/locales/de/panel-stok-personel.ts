@@ -707,6 +707,7 @@ const dict: Dictionary = {
   'Bu faturada iade edilecek bir şey kalmadı.': 'Bei dieser Rechnung gibt es nichts mehr zurückzugeben.',
   'Bu faturada itiraz edilebilecek kalem kalmadı.': 'Auf dieser Rechnung gibt es keine Position mehr, die beanstandet werden kann.',
   'Bu faturaya itiraz açma yetkiniz yok.': 'Sie dürfen gegen diese Rechnung keinen Einspruch einlegen.',
+  'Bu fiyatlar kayıtlı model içindir. Sohbette ya da görevde kullanılan öteki modeller kendi liste fiyatıyla sayılır.': 'Diese Preise gelten für das gespeicherte Modell. Andere im Chat oder für Aufgaben genutzte Modelle werden zu ihrem eigenen Listenpreis gezählt.',
   'Bu geri çağırmada fotoğraf isteniyor. Belgeler bölümünden imha ya da iade fotoğrafını ekleyin; PDF fotoğraf sayılmaz.': 'Dieser Rückruf verlangt ein Foto. Fügen Sie unter Dokumente ein Foto der Vernichtung oder Rückgabe hinzu; ein PDF zählt nicht.',
   'Bu görev merkez onaylı. Şubede yalnız kişiyi ve aciliyeti değiştirebilirsiniz.': 'Diese Aufgabe braucht die Freigabe der Zentrale. Die Filiale kann nur Person und Dringlichkeit ändern.',
   'Bu hafta görev yok': 'Keine Aufgaben in dieser Woche',

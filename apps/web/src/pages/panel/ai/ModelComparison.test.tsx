@@ -73,7 +73,8 @@ describe('model karşılaştırması', () => {
       'GET /ai/own-keys': () => list(key({ chatModels: chat })),
       'PUT /ai/own-keys/claude/chat-models': (r: FakeRequest) => {
         if (refuse) return reply(400, { statusCode: 400, message: 'claude-fable-5-2 eklenemedi: Model bulunamadı.' });
-        chat = (r.body as { models: string[] }).models;
+        const b = r.body as { add?: string[]; remove?: string[] };
+        chat = [...chat.filter((m) => !b.remove?.includes(m)), ...(b.add ?? [])];
         return list(key({ chatModels: chat }));
       },
     }) });
@@ -87,9 +88,9 @@ describe('model karşılaştırması', () => {
     refuse = false;
     await user.click(fable);
     await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Fable sohbette seçilsin' })).toBeChecked());
-    expect(api.find('PUT', '/ai/own-keys/claude/chat-models').at(-1)!.body).toEqual({ models: [HAIKU, FABLE] });
+    expect(api.find('PUT', '/ai/own-keys/claude/chat-models').at(-1)!.body).toEqual({ add: [FABLE] });
     await user.click(screen.getByRole('checkbox', { name: 'Haiku sohbette seçilsin' }));
-    await waitFor(() => expect(api.find('PUT', '/ai/own-keys/claude/chat-models').at(-1)!.body).toEqual({ models: [FABLE] }));
+    await waitFor(() => expect(api.find('PUT', '/ai/own-keys/claude/chat-models').at(-1)!.body).toEqual({ remove: [HAIKU] }));
   });
 
   it('anahtarı olmayan sağlayıcıda seçim yoktur; kapanan model işaretlidir', async () => {
@@ -114,6 +115,40 @@ describe('model karşılaştırması', () => {
     expect(within(card).getByLabelText(/Çıktı fiyatı/)).toHaveValue('0.5');
     await user.click(within(card).getByRole('button', { name: 'Kaydet ve sına' }));
     await waitFor(() => expect(api.find('PUT', '/ai/own-keys/claude')[0]?.body).toEqual({ model: HAIKU, taskModels: { ASSISTANT: null, INVOICE_READ: OPUS, SHIFT_EXPLAIN: null } }));
+  });
+
+  it('kapanan model yalnız sohbet listesindeyse "Yenisini seç" listeyi hemen değiştirir', async () => {
+    const user = userEvent.setup();
+    const saved = list(key({ model: OPUS, chatModels: ['gpt-5'], closing: [{ model: 'gpt-5', on: '2026-12-11', closed: true, replacement: HAIKU }] }));
+    const { api } = renderApp(SETTINGS, { ...signedIn, routes: routes({ 'GET /ai/own-keys': saved, 'PUT /ai/own-keys/claude/chat-models': saved }) });
+    const card = await screen.findByRole('region', { name: 'Claude anahtarı' });
+    await user.click(within(card).getByRole('button', { name: 'Yenisini seç' }));
+    await waitFor(() => expect(api.find('PUT', '/ai/own-keys/claude/chat-models')[0]?.body).toEqual({ add: [HAIKU], remove: ['gpt-5'] }));
+  });
+
+  it('ayarlarla açılan sayfada anahtar düzelince sekme değişmez', async () => {
+    let status: 'OK' | 'INVALID_KEY' = 'INVALID_KEY';
+    const { api, queryClient } = renderApp('/panel/yapay-zeka', { ...signedIn, routes: routes({ 'GET /ai': () => ({ ...overview, ownKey: { ...overview.ownKey!, status } }) }) });
+    await screen.findByRole('region', { name: 'Claude anahtarı' });
+    status = 'OK';
+    const before = api.find('GET', '/ai').length;
+    await queryClient.invalidateQueries();
+    await waitFor(() => expect(api.find('GET', '/ai').length).toBeGreaterThan(before));
+    expect(screen.getByRole('region', { name: 'Claude anahtarı' })).toBeVisible();
+  });
+
+  it('anahtar sayfa açıkken bozulursa kişi sohbette kalır, yazdığı soru gitmez', async () => {
+    const user = userEvent.setup();
+    let status: 'OK' | 'RATE_LIMITED' = 'OK';
+    const { api, queryClient } = renderApp('/panel/yapay-zeka', { ...signedIn, routes: routes({ 'GET /ai': () => ({ ...overview, ownKey: { ...overview.ownKey!, status } }) }) });
+    const box = await screen.findByRole('textbox');
+    await user.type(box, 'Yarım kalan soru');
+    status = 'RATE_LIMITED';
+    const before = api.find('GET', '/ai').length;
+    await queryClient.invalidateQueries();
+    await waitFor(() => expect(api.find('GET', '/ai').length).toBeGreaterThan(before));
+    expect(screen.getByRole('tab', { name: 'Asistan' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('textbox')).toHaveValue('Yarım kalan soru');
   });
 
   it('eski sunucuda karşılaştırma istenmez', async () => {

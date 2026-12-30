@@ -74,7 +74,8 @@ export function serialCommand(s, platform = process.platform) {
 }
 
 /**
- * Bağlantı noktasını okur; satırlar CR, LF, STX ya da ETX ile ayrılır.
+ * Bağlantı noktasını okur; satırlar CR, LF, STX ya da ETX ile ayrılır. Bağlantı satırın ortasında
+ * açılmış olabilir: ilk ayraca kadar gelen kesik sayılır, okunmaz ("1.250" yerine "250" çıkmasın).
  * @param {{ onLine: (line: string) => void, onData?: () => void, onExit: (error: string) => void, platform?: string, spawn?: typeof spawn }} o
  */
 export function openSerial(s, o) {
@@ -84,11 +85,16 @@ export function openSerial(s, o) {
   let rest = '';
   let err = '';
   let closed = false;
+  let whole = false;
   child.stdout.on('data', (b) => {
     if (closed) return;
     o.onData?.();
     const parts = (rest + decoder.write(b)).split(/[\r\n\x02\x03]+/);
     rest = parts.pop().slice(-200);
+    if (!whole && parts.length) {
+      parts.shift();
+      whole = true;
+    }
     for (const line of parts) if (line.trim()) o.onLine(line);
   });
   child.stderr.on('data', (b) => (err = (err + b).slice(-300)));

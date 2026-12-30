@@ -597,9 +597,9 @@ export function InvoiceFormDialog(props: {
     setImporting(true);
     try {
       if (background && isReaderFile(f)) {
+        const before = JSON.stringify(latestDraft.current);
         const id = await startRead(api, businessId, f, model, (readFile?.file === f && readFile.itemId) || null);
         setReadFile({ file: f, done: false, itemId: id });
-        const before = JSON.stringify(latestDraft.current);
         const done = await waitRead(api, id, () => opened.current);
         if (!done) return;
         // Okuma sürerken forma yazıldıysa sonuç sormadan üstüne gelmez; vazgeçilirse belge listede kalır.

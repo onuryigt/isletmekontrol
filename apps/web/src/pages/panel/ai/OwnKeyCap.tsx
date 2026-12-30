@@ -111,6 +111,11 @@ export function OwnKeyCapForm({ provider, label, cap, price }: { provider: strin
           {t('Modelin liste fiyatını doldur')}
         </Button>
       )}
+      {!priceMissing && (
+        <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
+          {t('Bu fiyatlar kayıtlı model içindir. Sohbette ya da görevde kullanılan öteki modeller kendi liste fiyatıyla sayılır.')}
+        </Typography>
+      )}
       <ErrorAlert error={save.error} />
       <Button
         size="small"

@@ -186,7 +186,7 @@ export function digestMail(p: { name: string; items: MailNotificationItem[]; tim
   const footer = notifyFooter(lang);
   const lines = p.items.map((i) => {
     const at = i.createdAt ? `${formatTime(i.createdAt, tz, lang)} · ` : '';
-    return `- ${at}${i.title}${i.body ? `\n  ${i.body}` : ''}`;
+    return `- ${at}${i.title}${i.body ? `\n  ${i.body.replace(/\r?\n/g, '\n  ')}` : ''}`;
   });
   const text = [hello(lang, p.name), '', intro, '', ...lines, '', t(lang, 'Uygulamada görmek için: {link}', { link: appUrl() }), '', footer].join('\n');
   const rows = p.items
@@ -196,7 +196,7 @@ export function digestMail(p: { name: string; items: MailNotificationItem[]; tim
         ? `<a href="${escapeHtml(link)}" style="color:#16262c;text-decoration:underline;font-weight:600">${escapeHtml(i.title)}</a>`
         : `<strong>${escapeHtml(i.title)}</strong>`;
       const at = i.createdAt ? `<span style="color:#596468;font-size:12px">${escapeHtml(formatTime(i.createdAt, tz, lang))}</span><br>` : '';
-      const body = i.body ? `<br><span style="font-size:14px">${escapeHtml(i.body)}</span>` : '';
+      const body = i.body ? `<br><span style="font-size:14px">${escapeHtml(i.body).replace(/\r?\n/g, '<br>')}</span>` : '';
       return `<tr><td style="padding:10px 0;border-bottom:1px solid #dcdbd5">${at}${title}${body}</td></tr>`;
     })
     .join('');

@@ -34,7 +34,8 @@ export class OwnKeyCapDto {
 }
 
 export class ChatModelsDto {
-  @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(128, { each: true }) models!: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(128, { each: true }) add?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(128, { each: true }) remove?: string[];
 }
 
 @Controller('ai/own-keys')
@@ -77,7 +78,7 @@ export class OwnKeysController {
   @Header('Cache-Control', 'no-store')
   @RateLimit({ name: 'ai-own-key-chat-models', by: ['user'], limit: 20, windowSec: 60 })
   setChatModels(@CurrentAccess() access: Access, @Param('provider') provider: string, @Body() dto: ChatModelsDto) {
-    return this.keys.setChatModels(access, provider, dto.models);
+    return this.keys.setChatModels(access, provider, dto);
   }
 
   @Post(':provider/test')

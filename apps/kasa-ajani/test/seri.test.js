@@ -48,6 +48,18 @@ describe('Seri bağlantı noktaları', () => {
     child.emit('close', 0);
     assert.deepEqual(exits, []);
   });
+
+  it('bağlantı satırın ortasında açılırsa kesik satır okunmaz: 1,250 kg hiçbir noktada 250 kg olmaz', () => {
+    const line = 'ST,GS,+  1.250kg';
+    for (let at = 0; at <= line.length; at++) {
+      const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => {} });
+      const lines = [];
+      openSerial(setup, { platform: 'win32', spawn: () => child, onLine: (l) => lines.push(l), onExit: () => {} });
+      child.stdout.emit('data', Buffer.from(line.slice(at)));
+      child.stdout.emit('data', Buffer.from(`\r\n${line}\r\n${line}\r\n`));
+      assert.deepEqual(lines, [line, line], `${at}. karakterden başlayınca`);
+    }
+  });
 });
 
 describe('Seri terazi', () => {

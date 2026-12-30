@@ -15,7 +15,7 @@ import { AI_PROVIDER } from '../src/ai/provider';
 import { as, createTestApp, signup, type SignedUp, testEnv } from './helpers';
 
 const KEY = 'sk-ant-api03-SOHBETMODELLERIDENEME1234';
-const OPUS = 'claude-opus-5-6', HAIKU = 'claude-haiku-5-5', SONNET = 'claude-sonnet-5-6';
+const OPUS = 'claude-opus-5-6', HAIKU = 'claude-haiku-5-5', SONNET = 'claude-sonnet-5-6', FABLE = 'claude-fable-5-2';
 
 describe('kendi anahtarda model seçimi', () => {
   let app: INestApplication;
@@ -26,7 +26,7 @@ describe('kendi anahtarda model seçimi', () => {
   /** Bu modele giden istek bu durumla döner. */
   let fail: Record<string, number> = {};
   const api = (who = A) => as(app, who.token, who.accountId);
-  const put = (models: unknown) => api().put('/ai/own-keys/claude/chat-models').send({ models });
+  const put = (add: unknown, remove?: unknown) => api().put('/ai/own-keys/claude/chat-models').send({ add, remove });
   const claude = (body: any) => body.providers.find((p: any) => p.provider === 'claude');
   const ask = async (body: object) => (await api().post('/ai/ask').send({ text: 'Havalar nasıl olacak?', ...body })).body.messages.find((m: any) => m.role === 'ASSISTANT');
   const asked = () => calls.filter((c) => c.method === 'POST').map((c) => (c.body as any).model);
@@ -69,7 +69,7 @@ describe('kendi anahtarda model seçimi', () => {
     expect(claude((await put([HAIKU, HAIKU, SONNET]).expect(200)).body).chatModels).toEqual([HAIKU, SONNET]);
     expect(calls.map((c) => c.method)).toEqual(['GET', 'GET']);
     calls = [];
-    await put([HAIKU]).expect(200);
+    await put([HAIKU], [SONNET]).expect(200);
     expect(calls).toHaveLength(0);
 
     const o = (await api().get('/ai').expect(200)).body;
@@ -98,6 +98,13 @@ describe('kendi anahtarda model seçimi', () => {
     calls = [];
     expect((await ask({})).model).toBe(SONNET);
     await api().put('/ai/own-keys/claude').send({ model: OPUS, taskModels: {} }).expect(200);
+  });
+
+  it('eski sayfası açık ikinci yönetici birincinin seçimini geri almaz', async () => {
+    const both = await Promise.all([put([SONNET]), put([FABLE])]);
+    expect(both.map((r) => r.status)).toEqual([200, 200]);
+    expect(claude((await api().get('/ai/own-keys')).body).chatModels.sort()).toEqual([FABLE, HAIKU, SONNET].sort());
+    expect(claude((await put(undefined, [SONNET, FABLE]).expect(200)).body).chatModels).toEqual([HAIKU]);
   });
 
   it('karşılaştırma bu işletmede ölçülen ortancayı, liste fiyatını ve kapanan modeli verir; başka işletmenin süresi girmez', async () => {
@@ -139,5 +146,30 @@ describe('kendi anahtarda model seçimi', () => {
     expect(modelClosing('openai', 'gpt-5-2025-08-07', now)).toMatchObject({ closed: true, replacement: 'gpt-6.2-sol' });
     expect(modelClosing('openai', 'gpt-5.1', now)).toMatchObject({ closed: false, on: '2027-04-01' });
     expect(modelPrice('openai', 'bilinmeyen')).toBeNull();
+  });
+
+  it('harcama tavanı yanıtlayan modelin fiyatıyla sayılır; fiyatı bilinmeyen model tavan varken eklenmez', async () => {
+    const cap = (body: object) => api().put('/ai/own-keys/claude/cap').send(body);
+    const spent = async () => Number((await db.query('SELECT spend_micros FROM ai_own_keys WHERE account_id = $1', [A.accountId])).rows[0].spend_micros);
+    await api().put('/ai/own-keys/claude').send({ model: HAIKU, taskModels: {} }).expect(200);
+    await cap({ monthlyCapUsd: 20, inputPricePerMillionUsd: 0.1, outputPricePerMillionUsd: 0.5 }).expect(200);
+    await put([FABLE], [HAIKU]).expect(200);
+    const start = await spent();
+    // 100 girdi, 50 çıktı birimi: Haiku 35, Fable 2.800 mikro dolar.
+    await ask({ model: HAIKU });
+    expect((await spent()) - start).toBe(35);
+    await ask({ model: FABLE });
+    expect((await spent()) - start).toBe(35 + 2800);
+
+    expect((await put(['claude-yeni-model']).expect(400)).body.message).toContain('claude-yeni-model modelinin liste fiyatı bilinmiyor');
+    await api().put('/ai/own-keys/claude').send({ model: HAIKU, taskModels: { INVOICE_READ: 'claude-yeni-model' } }).expect(400);
+    // Ana model değişince tavan yeni modelin fiyatıyla sürer.
+    const moved = await api().put('/ai/own-keys/claude').send({ model: OPUS, taskModels: {} }).expect(200);
+    expect(claude(moved.body).cap).toMatchObject({ monthlyCapUsd: 20, inputPricePerMillionUsd: 4, outputPricePerMillionUsd: 20 });
+    // Tavan yokken fiyatı bilinmeyen model eklenir; o durumda tavan konamaz.
+    await cap({ monthlyCapUsd: null }).expect(200);
+    await put(['claude-yeni-model'], [FABLE]).expect(200);
+    expect((await cap({ monthlyCapUsd: 20, inputPricePerMillionUsd: 4, outputPricePerMillionUsd: 20 }).expect(400)).body.message).toContain('claude-yeni-model');
+    await put([HAIKU], ['claude-yeni-model']).expect(200);
   });
 });

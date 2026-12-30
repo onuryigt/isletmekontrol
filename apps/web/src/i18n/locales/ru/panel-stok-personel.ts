@@ -707,6 +707,7 @@ const dict: Dictionary = {
   'Bu faturada iade edilecek bir şey kalmadı.': 'По этому счёту возвращать больше нечего.',
   'Bu faturada itiraz edilebilecek kalem kalmadı.': 'В этом счёте не осталось позиций для спора.',
   'Bu faturaya itiraz açma yetkiniz yok.': 'У вас нет права оспаривать этот счёт.',
+  'Bu fiyatlar kayıtlı model içindir. Sohbette ya da görevde kullanılan öteki modeller kendi liste fiyatıyla sayılır.': 'Эти цены относятся к сохранённой модели. Другие модели, используемые в чате или задачах, считаются по их собственной прайсовой цене.',
   'Bu geri çağırmada fotoğraf isteniyor. Belgeler bölümünden imha ya da iade fotoğrafını ekleyin; PDF fotoğraf sayılmaz.': 'Для этого отзыва нужно фото. Добавьте в «Документы» фото уничтожения или возврата; PDF не считается.',
   'Bu görev merkez onaylı. Şubede yalnız kişiyi ve aciliyeti değiştirebilirsiniz.': 'Эту задачу утверждает головной офис. Филиал может менять только исполнителя и срочность.',
   'Bu hafta görev yok': 'На этой неделе задач нет',
