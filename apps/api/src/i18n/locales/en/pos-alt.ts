@@ -830,6 +830,7 @@ const sozluk: Record<string, string> = {
   "Yöntemi yazılmamış": "Method not recorded",
   "Kart yükleme sayısı: {yontem}": "Card top-ups: {yontem}",
   "Kart yükleme tutarı (TL): {yontem}": "Card top-up amount (TRY): {yontem}",
+  "En çok 500 indirim tanımlanır.": "You can define up to 500 discounts.",
 };
 
 export default sozluk;

@@ -830,6 +830,7 @@ const sozluk: Record<string, string> = {
   "Yöntemi yazılmamış": "Forma de pago no registrada",
   "Kart yükleme sayısı: {yontem}": "Recargas de tarjeta: {yontem}",
   "Kart yükleme tutarı (TL): {yontem}": "Importe de recargas de tarjeta (TRY): {yontem}",
+  "En çok 500 indirim tanımlanır.": "Se pueden definir hasta 500 descuentos.",
 };
 
 export default sozluk;

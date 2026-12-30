@@ -7,7 +7,7 @@ import { BadRequestException } from '@nestjs/common';
 import type { Tx } from '../../db/prisma.service';
 import type { Settings } from '../delivery/settings';
 import type { MenuDefs } from '../option-defs';
-import type { AppDiscountDto, AppSettings } from './app-settings.dto';
+import type { AppDiscount, AppDiscountDto } from './app-settings.dto';
 import { categoryParents } from './menu-rules';
 import { priceSourceOf } from './price-source';
 
@@ -26,7 +26,7 @@ export const splitAppChannel = (channel: string) => channel.startsWith(PREFIX) ?
 export async function applyAppDiscounts(tx: Tx, branchId: string, defs: MenuDefs): Promise<Map<string, number>> {
   const off = new Map<string, number>();
   const branch = await tx.branch.findUniqueOrThrow({ where: { id: branchId }, select: { businessId: true } });
-  const [row] = await tx.$queryRaw<{ rules: AppDiscountDto[] | null }[]>`SELECT settings->'app'->'discounts' AS rules FROM pos_delivery_settings WHERE branch_id = ${branchId}::uuid`;
+  const [row] = await tx.$queryRaw<{ rules: AppDiscount[] | null }[]>`SELECT settings->'app'->'discounts' AS rules FROM pos_delivery_settings WHERE branch_id = ${branchId}::uuid`;
   if (!row?.rules?.length) return off;
   const rules = new Map(row.rules.map((r) => [r.target, r.percentBp]));
   const parents = await categoryParents(tx, branch.businessId);
@@ -50,12 +50,14 @@ export async function applyAppDiscounts(tx: Tx, branchId: string, defs: MenuDefs
   return off;
 }
 
-/** Hedefler bu işletmenin olmalı. Sonradan arşivlenen ürünün kayıtlı satırı (`saved`) kalabilir. */
-export async function checkAppDiscounts(tx: Tx, businessId: string, rules: AppDiscountDto[], saved: AppSettings['discounts'] = []) {
-  const known = new Set(saved.map((r) => r.target));
-  const ids = (kind: string) => rules.filter((r) => r.target.startsWith(kind) && !known.has(r.target)).map((r) => r.target.slice(kind.length));
-  const items = ids('item:'), categories = ids('category:');
-  const found = (items.length ? await tx.posMenuItem.count({ where: { businessId, id: { in: items } } }) : 0)
-    + (categories.length ? await tx.posMenuCategory.count({ where: { businessId, id: { in: categories } } }) : 0);
-  if (found !== items.length + categories.length) throw new BadRequestException('İndirim yapılacak ürün ya da kategori bulunamadı.');
+/** Listede yalnız verilen hedefi değiştirir. Silinmiş ürünün indirimi kaldırılabilir, yenisi eklenemez. */
+export async function withAppDiscount(tx: Tx, businessId: string, saved: AppDiscount[] = [], { target, percentBp }: AppDiscountDto): Promise<AppDiscount[]> {
+  if (percentBp === null) return saved.filter((r) => r.target !== target);
+  if (saved.some((r) => r.target === target)) return saved.map((r) => (r.target === target ? { target, percentBp } : r));
+  if (saved.length >= 500) throw new BadRequestException('En çok 500 indirim tanımlanır.');
+  const [kind, id] = target.split(':') as [string, string];
+  const where = { businessId, id };
+  const found = kind === 'item' ? await tx.posMenuItem.count({ where }) : await tx.posMenuCategory.count({ where });
+  if (!found) throw new BadRequestException('İndirim yapılacak ürün ya da kategori bulunamadı.');
+  return [...saved, { target, percentBp }];
 }

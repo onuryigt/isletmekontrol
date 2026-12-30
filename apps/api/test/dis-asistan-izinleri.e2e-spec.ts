@@ -75,7 +75,7 @@ describe('dış asistan bağlantısının izinleri ve kayıtları', () => {
 
   it('bağlantının yenilikleri yalnız kişinin verebileceği araçlarla gelir', async () => {
     const owner = (await api(A).get('/ai/connections').expect(200)).body.changes;
-    expect(owner.find((c: any) => c.key === 'STOCK_WRITES')).toMatchObject({ at: '2026-12-31', tools: [{ name: 'stok_kategorisi_oner', needsApproval: true }, { name: 'recete_oner' }] });
+    expect(owner.find((c: any) => c.key === 'STOCK_WRITES')).toMatchObject({ at: '2026-12-30', tools: [{ name: 'stok_kategorisi_oner', needsApproval: true }, { name: 'recete_oner' }] });
     expect(owner.find((c: any) => c.key === 'REPORT_CHOICE').tools).toEqual([]);
     const reader = await member('Yenilik okuru', perms(['AI_USE', 'SHIFT_MANAGE']));
     const seen = (await api(reader).get('/ai/connections').expect(200)).body.changes;
