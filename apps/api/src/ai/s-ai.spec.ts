@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { draftToInvoiceBody, placeholderDocNo } from './invoice-draft';
-import { thinkingFor, thinkingLevels } from './own-key/effort';
+import { cleanModelRows, rowFor } from './ai.service';
+import { effortChoices, thinkingFor, thinkingLevels } from './own-key/effort';
 import { modelsOfRow, taskModelsOf } from './own-key/own-keys.service';
 import { HttpRequest, HttpResponse, OwnKeyClient } from './own-key/providers';
 import { topicOf } from './topics';
@@ -65,9 +66,9 @@ describe('çaba seçimi → düşünme çabası', () => {
     expect(thinkingFor('claude', 'claude-opus-5-5', 'high')?.body).toEqual({ output_config: { effort: 'high' } });
     expect(thinkingFor('claude', 'claude-sonnet-4-6', 'low')?.body).toEqual({ output_config: { effort: 'low' } });
     expect(thinkingFor('claude', 'claude-3-5-haiku-latest', 'low')).toBeNull();
-    expect(thinkingLevels('claude', 'claude-opus-5-5')).toEqual(['low', 'medium', 'high']);
+    expect(thinkingLevels('claude', 'claude-opus-5-5')).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
     expect(thinkingLevels('claude', 'claude-3-5-haiku-latest')).toEqual([]);
-    expect(thinkingLevels('xai', 'grok-4.3')).toEqual(['low', 'medium']);
+    expect(thinkingLevels('xai', 'grok-4.3')).toEqual(['off', 'low', 'medium']);
     expect(thinkingLevels('gemini', 'gemini-3-pro-preview')).toEqual(['low', 'high']);
     expect(thinkingFor('openai', 'gpt-5-mini', 'low')?.body).toEqual({ reasoning: { effort: 'low' } });
     expect(thinkingFor('openai', 'gpt-4.1', 'low')).toBeNull();
@@ -81,6 +82,41 @@ describe('çaba seçimi → düşünme çabası', () => {
     expect(thinkingFor('gemini', 'gemini-3-pro-preview', 'medium')?.body).toEqual({ generationConfig: { thinkingConfig: { thinkingLevel: 'LOW' } } });
     expect(thinkingFor('gemini', 'gemini-2.5-flash-lite', 'low')).toBeNull();
     expect(thinkingFor('claude', 'claude-opus-5-5', undefined)).toBeNull();
+  });
+
+  it('ek düzeyler yalnız sağlayıcının belgelediği modellerde vardır; kapatma doğru alanla gider', () => {
+    const cases: [Parameters<typeof thinkingLevels>[0], string, string][] = [
+      ['claude', 'claude-opus-5', 'off low medium high xhigh max'], ['claude', 'claude-opus-5-6', 'low medium high xhigh max'],
+      ['claude', 'claude-haiku-5-5', 'off low medium high xhigh max'], ['claude', 'claude-sonnet-5-5', 'off low medium high xhigh max'],
+      ['claude', 'claude-opus-4-6', 'low medium high max'], ['claude', 'claude-opus-4-5', 'low medium high'],
+      ['openai', 'gpt-5', 'low medium high'], ['openai', 'gpt-5.1', 'off low medium high'], ['openai', 'gpt-5.4-2026-03-05', 'off low medium high xhigh'],
+      ['openai', 'gpt-6-luna', 'off low medium high xhigh max'], ['openai', 'gpt-6.1-sol', 'low medium high xhigh max'], ['openai', 'gpt-6.2-sol', 'low medium high'],
+      ['xai', 'grok-4.5', 'low medium high'], ['xai', 'grok-4.7', 'low medium high xhigh'],
+    ];
+    for (const [provider, model, levels] of cases) expect([model, thinkingLevels(provider, model).join(' ')]).toEqual([model, levels]);
+    expect(thinkingFor('claude', 'claude-haiku-5-5', 'off')?.body).toEqual({ thinking: { type: 'disabled' } });
+    expect(thinkingFor('claude', 'claude-sonnet-5-5', 'off')?.body).toEqual({ thinking: { type: 'between_tools' } });
+    expect(thinkingFor('openai', 'gpt-5.5', 'off')?.body).toEqual({ reasoning: { effort: 'none' } });
+    expect(thinkingFor('xai', 'grok-4.3', 'off')?.body).toEqual({ reasoning_effort: 'none' });
+    // Kapatılamayan modelde en düşük düzey, max olmayanda bir aşağısı gider.
+    expect(thinkingFor('claude', 'claude-opus-5-6', 'off')?.body).toEqual({ output_config: { effort: 'low' } });
+    expect(thinkingFor('xai', 'grok-4.7', 'max')).toMatchObject({ body: { reasoning_effort: 'xhigh' }, maxOutputTokens: 32000 });
+  });
+
+  it('en derin iki düzey yalnız kendi anahtarda seçilir', () => {
+    const levels = thinkingLevels('claude', 'claude-haiku-5-5');
+    expect(effortChoices(levels, false)).toEqual(['off', 'low', 'medium', 'high']);
+    expect(effortChoices(levels, true)).toEqual(['off', 'low', 'medium', 'high', 'xhigh', 'max']);
+    expect(effortChoices([], true)).toEqual(['low', 'medium', 'high']);
+  });
+
+  it('satır bilgisinden yalnız tanınan alanlar okunur; görevin kendi sırası yoksa genel sıranın satırı geçerlidir', () => {
+    const modelRows = cleanModelRows({ GENERAL: { a: { name: ' Günlük ', effort: 'low', x: 1 }, b: { effort: 'uydurma' } }, INVOICE_READ: { a: { effort: 'high' } }, BASKA: { a: { effort: 'low' } } });
+    expect(modelRows).toEqual({ GENERAL: { a: { name: 'Günlük', effort: 'low' } }, INVOICE_READ: { a: { effort: 'high' } } });
+    expect(rowFor({ taskModelOrder: {}, modelRows }, 'INVOICE_READ', 'a').effort).toBe('low');
+    expect(rowFor({ taskModelOrder: { INVOICE_READ: ['a'] }, modelRows }, 'INVOICE_READ', 'a').effort).toBe('high');
+    expect(rowFor({ taskModelOrder: {}, modelRows }, 'ASSISTANT', 'b')).toEqual({});
+    for (const bad of [null, [], 'x', { GENERAL: [1] }]) expect(cleanModelRows(bad)).toEqual({});
   });
 
   it('istek gövdesine yazılır, çıktı sınırı düşünme payı kadar büyür', async () => {

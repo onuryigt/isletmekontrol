@@ -204,4 +204,68 @@ describe('Asistan özeti • kişisel bildirim ve e-posta', () => {
     expect(off).toMatchObject({ assistantBriefPaused: false, assistantBriefNextAt: null, assistantBrief: { enabled: false, branchId: null } });
     expect(await put({ ...off.assistantBrief, sendHour: 10 })).toMatchObject({ assistantBriefPaused: false, assistantBrief: { enabled: false, branchId: null, sendHour: 10 } });
   });
+
+  it('birden çok şubeyi tek bildirimde toplar; şubelerden biri kapanınca metin gizlenir, bekleyen gönderim durur', async () => {
+    now = at(9, 8);
+    const inbox = async () => (await api().get('/notifications').expect(200)).body.items.filter((n: { kind: string }) => n.kind === BRIEF_KIND);
+    const second = (await api().post('/branches').send({ businessId: owner.businessId, name: 'Çarşı' }).expect(201)).body.id;
+    const src = await api().post('/sales-sources').send({ businessId: owner.businessId, name: 'İkinci', kind: 'API' }).expect(201);
+    const send = async (branchId: string, externalId: string, total: number) => {
+      const key = await api().post('/sales-sources/' + src.body.id + '/keys').send({ branchId, name: externalId }).expect(201);
+      await request(app.getHttpServer()).post('/integrations/sales').set('Authorization', 'Bearer ' + key.body.key)
+        .send({ sales: [{ externalId, soldAt: at(-2, 12).toISOString(), total }] }).expect(200);
+    };
+    await send(owner.branchId, 'ana', 100.25);
+    await send(second, 'carsi', 200.5);
+    // Geleceğe satış yazılamaz; aynı gün özetlensin diye saat geriye alınır.
+    await db.query('UPDATE notification_preferences SET assistant_brief_last_day=NULL WHERE account_id=$1', [owner.accountId]);
+    now = at(-1, 8);
+
+    await api().put(path).send({ assistantBrief: brief({ moreBranchIds: [other.branchId] }) }).expect(400);
+    const saved = (await api().put(path).send({ assistantBrief: brief({ moreBranchIds: [second] }), categories }).expect(200)).body;
+    expect(saved).toMatchObject({ assistantBriefMissing: 0, assistantBrief: { branchId: owner.branchId, moreBranchIds: [second] } });
+    // Eski ekran listeyi göndermez; seçim durur.
+    expect((await api().put(path).send({ assistantBrief: brief() }).expect(200)).body.assistantBrief.moreBranchIds).toEqual([second]);
+
+    const before = new Set((await inbox()).map((n: { id: string }) => n.id));
+    now = at(-1, 9);
+    expect(await briefs().runAccount(owner.accountId, now)).toBe(1);
+    const latest = async () => (await inbox()).find((n: { id: string }) => !before.has(n.id));
+    const note = await latest();
+    expect(note.title).toContain('2 şube');
+    expect(note.body.split('\n')).toHaveLength(3);
+    expect(note.body.split('\n')[0]).toContain('300,75');
+    expect(note.body).toContain('Çarşı: ');
+    expect(note.body).toContain('200,50');
+    expect(note.link).not.toContain('branchId');
+
+    // Bekletilen e-posta bütün şubeleri taşır.
+    const row = (await db.query('SELECT membership_id, title, body, scope_branch_ids FROM notifications WHERE id=$1', [note.id])).rows[0];
+    expect([...row.scope_branch_ids].sort()).toEqual([owner.branchId, second].sort());
+    const hold = () => db.query(`INSERT INTO notification_outbox (id, account_id, membership_id, branch_id, scope_branch_ids, kind, title, body, release_at, created_at)
+      VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $8)`,
+      [owner.accountId, row.membership_id, owner.branchId, row.scope_branch_ids, BRIEF_KIND, row.title, row.body, now.toISOString()]);
+
+    await hold();
+    await api().post(`/branches/${second}/archive`);
+    const hidden = await latest();
+    expect(hidden).toMatchObject({ title: 'Asistan özeti', body: null, link: null });
+    const count = mails().length;
+    await notices().releaseDue(now);
+    expect(mails()).toHaveLength(count);
+    // Kalan şube için özet sürer; seçim silinmez ve hangi şubenin eksik olduğu yazılmaz.
+    const view = (await api().get(path).expect(200)).body;
+    expect(view).toMatchObject({ assistantBriefPaused: false, assistantBriefMissing: 1, assistantBrief: { moreBranchIds: [] } });
+    expect(JSON.stringify(view)).not.toContain(second);
+
+    await api().post(`/branches/${second}/restore`);
+    expect((await latest()).body).toBe(note.body);
+    await hold();
+    await notices().releaseDue(now);
+    await waitUntil(async () => mails().length === count + 1);
+    // Şube listesi değişince bekleyen eski özet gitmez.
+    await hold();
+    await api().put(path).send({ assistantBrief: brief({ moreBranchIds: [] }) }).expect(200);
+    expect((await db.query('SELECT 1 FROM notification_outbox WHERE account_id=$1 AND kind=$2', [owner.accountId, BRIEF_KIND])).rowCount).toBe(0);
+  });
 });

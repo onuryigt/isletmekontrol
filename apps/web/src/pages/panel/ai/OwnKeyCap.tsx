@@ -16,7 +16,7 @@ const usd = (n: number) => n.toLocaleString(currentLocale(), { minimumFractionDi
 const parse = (v: string) => (v.trim() === '' ? null : Number(v.replace(',', '.')));
 const str = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n));
 
-export function OwnKeyCapForm({ provider, label, cap }: { provider: string; label: string; cap: OwnKeyCap | null | undefined }) {
+export function OwnKeyCapForm({ provider, label, cap, price }: { provider: string; label: string; cap: OwnKeyCap | null | undefined; /** Kayıtlı modelin liste fiyatı; bilinmiyorsa yok. */ price?: { inputUsd: number; outputUsd: number } | null }) {
   const [limit, setLimit] = useState(str(cap?.monthlyCapUsd));
   const [inPrice, setInPrice] = useState(str(cap?.inputPricePerMillionUsd));
   const [outPrice, setOutPrice] = useState(str(cap?.outputPricePerMillionUsd));
@@ -104,6 +104,16 @@ export function OwnKeyCapForm({ provider, label, cap }: { provider: string; labe
       {priceMissing && (
         <Typography variant="caption" color="error" component="p">
           {t('Tavan için girdi ve çıktı fiyatını girin (sağlayıcının fiyat sayfasında yazar).')}
+        </Typography>
+      )}
+      {price && (i !== price.inputUsd || o !== price.outputUsd) && (
+        <Button size="small" sx={{ mt: 1, mr: 1, minHeight: 44 }} onClick={() => { setInPrice(String(price.inputUsd)); setOutPrice(String(price.outputUsd)); }}>
+          {t('Modelin liste fiyatını doldur')}
+        </Button>
+      )}
+      {!priceMissing && (
+        <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
+          {t('Bu fiyatlar kayıtlı model içindir. Sohbette ya da görevde kullanılan öteki modeller kendi liste fiyatıyla sayılır.')}
         </Typography>
       )}
       <ErrorAlert error={save.error} />

@@ -1881,6 +1881,8 @@ model Notification {
   link         String?
   entityType   String?   @map("entity_type")
   entityId     String?   @map("entity_id") @db.Uuid
+  /// Metninde cirosu yazan şubeler (birden çoksa); biri bile görülemez olunca metin gizlenir.
+  scopeBranchIds String[] @default([]) @map("scope_branch_ids") @db.Uuid
   readAt       DateTime? @map("read_at")
   createdAt    DateTime  @default(now()) @map("created_at")
 
@@ -2607,6 +2609,8 @@ model NotificationPreference {
   mutedKinds    Json      @default("{}") @map("muted_kinds")
   /// Şube seçilince açılır. Bir üyelik günde en fazla bir özet alır.
   assistantBriefBranchId  String?   @map("assistant_brief_branch_id") @db.Uuid
+  /// Aynı özete eklenen öteki şubeler. Saat ve gün ana şubeye göredir.
+  assistantBriefMoreBranchIds String[] @default([]) @map("assistant_brief_more_branch_ids") @db.Uuid
   assistantBriefHour      Int       @default(9) @map("assistant_brief_hour")
   assistantBriefRisksOnly Boolean   @default(false) @map("assistant_brief_risks_only")
   assistantBriefNextAt    DateTime? @map("assistant_brief_next_at")
@@ -2669,6 +2673,7 @@ model NotificationOutbox {
   membershipId String   @map("membership_id") @db.Uuid
   /// Bildirimin ilgili olduğu şube (şube sessiz saatini yeniden kontrol için).
   branchId     String?  @map("branch_id") @db.Uuid
+  scopeBranchIds String[] @default([]) @map("scope_branch_ids") @db.Uuid
   kind         String
   title        String
   body         String?
@@ -6888,6 +6893,8 @@ model AiSettings {
   connectionsEnabled  Boolean  @default(true) @map("connections_enabled")
   /// Görev başına model sırası: { assistant, invoice, menuImport } (ai2). Boş görev genel sırayı kullanır.
   taskModelOrder      Json     @default("{}") @map("task_model_order")
+  /// Sıradaki satırların adı ve derinliği: { "GENERAL": { "model": { "name", "effort" } } }.
+  modelRows           Json     @default("{}") @map("model_rows")
   /// Kişi başı aylık kredi sınırı; boşsa sınır yok.
   perUserMonthlyLimit Int?     @map("per_user_monthly_limit")
   /// Bakiye bu yüzdenin altına inince uyarı gider (aylık kotaya göre).
@@ -10660,6 +10667,8 @@ model PosBridge {
   lastError    String?   @map("last_error")
   /// Yerel merkez (§23.2): köprü son `hello`'da `hub` yeteneğini bildirdi (ana kasa seçilebilir).
   hubSeenAt    DateTime? @map("hub_seen_at")
+  /// Panelden seçilen terazi bağlantısı: { port, baud, dataBits, parity, stopBits }. Boşsa köprünün kendi dosyası geçerlidir.
+  scaleConfig  Json?     @map("scale_config")
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
@@ -12294,6 +12303,10 @@ model AiOwnKey {
   /// Görev başına model: { "invoice": "model-adi" } (ai2). Boşsa `model`.
   /// Anahtar: ASSISTANT | INVOICE_READ | SHIFT_EXPLAIN; değer model adı.
   taskModels    Json      @default("{}") @map("task_models")
+  /// Görev başına düşünme derinliği: { "INVOICE_READ": "high" }.
+  taskEfforts   Json      @default("{}") @map("task_efforts")
+  /// Sohbette ana modelden başka seçilebilen modeller: ["model-adi"].
+  chatModels    Json      @default("[]") @map("chat_models")
   lastErrorCode String?   @map("last_error_code") @db.VarChar(32)
   lastErrorAt   DateTime? @map("last_error_at")
   createdById   String?   @map("created_by_id") @db.Uuid

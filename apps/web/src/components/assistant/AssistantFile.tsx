@@ -1,8 +1,9 @@
 /**
- * Fotoğraf ya da PDF ile soru: dosya seçilir, en çok kaç kredi harcanacağı
+ * Fotoğraf ya da PDF ile soru: dosyalar seçilir, en çok kaç kredi harcanacağı
  * sorulur, kişi onaylayınca gönderilir (docs/sozlesme/asistan-dosya-sorusu.md).
  * Dosya sunucuda saklanmaz; önizleme yalnız bu cihazdadır.
  */
+import AddIcon from '@mui/icons-material/Add';
 import CloseIcon from '@mui/icons-material/Close';
 import FileIcon from '@mui/icons-material/InsertDriveFileOutlined';
 import { Alert, Box, Button, CircularProgress, IconButton, Stack, Typography } from '@mui/material';
@@ -28,10 +29,12 @@ export interface FileQuote {
   blocked: 'CREDITS' | 'USER_LIMIT' | null;
   message: string | null;
 }
-interface Picked { file: File; mimeType: string; /** Yeniden denenen iş ve sorusu. */ retry?: { runId: string; text: string } }
+interface PickedFile { file: File; mimeType: string }
+interface Picked { files: PickedFile[]; /** Yeniden denenen iş ve sorusu. */ retry?: { runId: string; text: string } }
 interface Choice { text: string; model: string; effort: AiEffort; conversationId: string | null; /** Düzenlenen sorunun kimliği. */ editedFrom?: string | null }
 
-const BY_EXTENSION: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf' };
+const PDF = 'application/pdf';
+const BY_EXTENSION: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: PDF };
 
 /** Dosya bu hesapta soruyla gönderilebiliyorsa türü, değilse null. */
 export function questionFileType(f: { name: string; type?: string }, limits: AiFileQuestions | null | undefined): string | null {
@@ -55,6 +58,19 @@ async function pdfPages(file: File, max: number): Promise<number | undefined> {
   }
 }
 
+const NAME_MAX = 120;
+
+/** Sohbette görünecek ad: birden çok dosyada adlar sırayla yazılır, sığmayan ad ortasından kısalır. */
+export function questionFileNames(names: string[]): string {
+  const each = Math.floor((NAME_MAX - 2 * (names.length - 1)) / names.length);
+  const all = names.join(', ');
+  if (names.length < 2 || all.length <= NAME_MAX) return all.slice(0, NAME_MAX);
+  return names.map((n) => (n.length <= each ? n : `${n.slice(0, each - 11)}…${n.slice(-10)}`)).join(', ');
+}
+
+/** Tutarın geçerli olduğu seçim: soru, ayarlar ve dosyalar. */
+const keyOf = (c: Choice, p: Picked | null) => JSON.stringify([c, p?.retry?.runId, p?.files.map(({ file }) => [file.name, file.size, file.lastModified])]);
+
 export function useFileQuestion({ limits, choice, onAccepted, onRefused }: {
   limits: AiFileQuestions | null | undefined;
   choice: Choice;
@@ -65,16 +81,21 @@ export function useFileQuestion({ limits, choice, onAccepted, onRefused }: {
   const [picked, setPicked] = useState<Picked | null>(null);
   const [offer, setOffer] = useState<{ key: string; quote: FileQuote } | null>(null);
   const request = useRef<{ key: string; id: string } | null>(null);
-  const sent = useRef<{ questionId: string; file: File; mimeType: string } | null>(null);
-  // Aynı seçim: tutar yalnız sorulduğu soru, model, derinlik ve sohbet için geçerlidir.
+  const sent = useRef<{ questionId: string; files: File[] } | null>(null);
+  // Aynı seçim: tutar yalnız sorulduğu soru, dosyalar, model, derinlik ve sohbet için geçerlidir.
   const now = { ...choice, text: picked?.retry?.text ?? choice.text.trim() };
-  const key = JSON.stringify([now, picked?.retry?.runId]);
+  const key = keyOf(now, picked);
+  const maxFiles = limits?.maxFiles ?? 1;
 
   const ask = useMutation({
     mutationFn: async (v: { picked: Picked; choice: Choice; key: string; atLeast?: number }) => {
-      const pages = v.picked.mimeType === 'application/pdf' ? await pdfPages(v.picked.file, limits!.pdfMaxPages) : undefined;
+      const files: { mimeType: string; size: number; pages?: number }[] = [];
+      for (const { file, mimeType } of v.picked.files) {
+        const pages = mimeType === PDF ? await pdfPages(file, limits!.pdfMaxPages) : undefined;
+        files.push({ mimeType, size: file.size, ...(pages ? { pages } : {}) });
+      }
       const quote = await api.post<FileQuote>('/ai/runs/file/quote', {
-        text: v.choice.text, mimeType: v.picked.mimeType, size: v.picked.file.size, ...(pages ? { pages } : {}),
+        text: v.choice.text, ...(files.length > 1 ? { files } : files[0]),
         ...(v.choice.conversationId ? { conversationId: v.choice.conversationId } : {}), model: v.choice.model, effort: v.choice.effort,
       });
       return { ...quote, maxCredits: Math.max(quote.maxCredits, v.atLeast ?? 0) };
@@ -95,14 +116,14 @@ export function useFileQuestion({ limits, choice, onAccepted, onRefused }: {
         add('text', v.choice.text);
         add('conversationId', v.choice.conversationId);
         add('editedFrom', v.choice.editedFrom ?? null);
-        add('fileName', v.picked.file.name.slice(0, 120));
+        add('fileName', questionFileNames(v.picked.files.map((f) => f.file.name)));
       }
-      form.append('file', v.picked.file);
+      for (const { file } of v.picked.files) form.append('file', file);
       return api.upload<AiRun>(v.picked.retry ? `/ai/runs/${v.picked.retry.runId}/retry-file` : '/ai/runs/file', form);
     },
     onSuccess: async (run, v) => {
       request.current = null;
-      sent.current = { questionId: run.questionId, file: v.picked.file, mimeType: v.picked.mimeType };
+      sent.current = { questionId: run.questionId, files: v.picked.files.map((f) => f.file) };
       setPicked(null);
       setOffer(null);
       await onAccepted(run, !!v.picked.retry);
@@ -121,25 +142,49 @@ export function useFileQuestion({ limits, choice, onAccepted, onRefused }: {
   const busy = ask.isPending || deliver.isPending;
   const start = (p: Picked, c: Choice) => {
     deliver.reset();
-    ask.mutate({ picked: p, choice: c, key: JSON.stringify([c, p.retry?.runId]) });
+    ask.mutate({ picked: p, choice: c, key: keyOf(c, p) });
+  };
+  const choose = (list: File[], retry?: Picked['retry'], before: PickedFile[] = []): string | null => {
+    const files = [...before];
+    for (const file of list) {
+      const mimeType = questionFileType(file, limits);
+      if (!mimeType) return t('Fotoğraf ya da PDF seçin.');
+      if (file.size > limits!.maxBytes) return t('Dosya en çok {boyut} olabilir.', { boyut: fmtBytes(limits!.maxBytes) });
+      files.push({ file, mimeType });
+    }
+    if (files.length > maxFiles) return t('Bir soruya en çok {n} dosya eklenir.', { n: maxFiles });
+    const pdfTotal = files.reduce((sum, f) => sum + (f.mimeType === PDF ? f.file.size : 0), 0);
+    if (files.length > 1 && limits?.pdfTotalBytes && pdfTotal > limits.pdfTotalBytes) return t('PDF dosyalarının toplamı en çok {boyut} olabilir.', { boyut: fmtBytes(limits.pdfTotalBytes) });
+    ask.reset();
+    deliver.reset();
+    setOffer(null);
+    const next = { files, ...(retry ? { retry } : {}) };
+    setPicked(next);
+    if (retry) start(next, { ...choice, text: retry.text });
+    return null;
   };
   return {
     picked, quote, busy, sending: deliver.isPending, ready: !!now.text,
     priceChanged: deliver.error instanceof ApiError && deliver.error.code === 'AI_PRICE_CHANGED',
     error: ask.error ?? (deliver.error instanceof ApiError && deliver.error.code === 'AI_PRICE_CHANGED' ? null : deliver.error),
     /** Dosya bu sekmede hâlâ duruyorsa yeniden seçtirmeye gerek yok. */
-    kept: (questionId: string) => (sent.current?.questionId === questionId ? sent.current.file : null),
-    pick(file: File, retry?: Picked['retry']): string | null {
-      const mimeType = questionFileType(file, limits);
-      if (!mimeType) return t('Fotoğraf ya da PDF seçin.');
-      if (file.size > limits!.maxBytes) return t('Dosya en çok {boyut} olabilir.', { boyut: fmtBytes(limits!.maxBytes) });
+    kept: (questionId: string) => (sent.current?.questionId === questionId ? sent.current.files : null),
+    /** Seçime dosya eklenebilir mi. */
+    canAdd: !!limits && !busy && !picked?.retry && (picked?.files.length ?? 0) < maxFiles,
+    maxFiles,
+    /** Seçimi bu dosyalarla değiştirir. */
+    pick: (files: File[], retry?: Picked['retry']) => choose(files, retry),
+    /** Seçime ekler. */
+    add: (files: File[]) => choose(files, undefined, picked?.files),
+    remove(index: number) {
+      if (!picked || picked.retry || picked.files.length < 2) {
+        this.clear();
+        return;
+      }
       ask.reset();
       deliver.reset();
       setOffer(null);
-      const next = { file, mimeType, ...(retry ? { retry } : {}) };
-      setPicked(next);
-      if (retry) start(next, { ...choice, text: retry.text });
-      return null;
+      setPicked({ files: picked.files.filter((_, i) => i !== index) });
     },
     clear() {
       setPicked(null);
@@ -165,20 +210,33 @@ function Preview({ file, mimeType }: { file: File; mimeType: string }) {
     : <FileIcon color="action" sx={{ flexShrink: 0 }} />;
 }
 
-export function FileQuestionCard({ q, disabled, onInvoice }: { q: ReturnType<typeof useFileQuestion>; disabled: boolean; onInvoice?(file: File): void }) {
+export function FileQuestionCard({ q, disabled, onAdd, onInvoice }: { q: ReturnType<typeof useFileQuestion>; disabled: boolean; onAdd?(): void; onInvoice?(file: File): void }) {
   if (!q.picked) return null;
-  const { file, mimeType, retry } = q.picked;
+  const { files, retry } = q.picked;
+  const many = files.length > 1;
   return (
     <Box role="group" aria-label={t('Dosyayla soru')} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, p: 1.5, mb: 1, maxHeight: '45dvh', overflowY: 'auto' }}>
       <Stack spacing={1}>
-        <Stack direction="row" spacing={1} alignItems="center">
-          <Preview file={file} mimeType={mimeType} />
-          <Box sx={{ flex: 1, minWidth: 0 }}>
-            <Typography variant="body2" noWrap title={file.name}>{file.name}</Typography>
-            <Typography variant="caption" color="text.secondary">{fmtBytes(file.size)}</Typography>
-          </Box>
-          <IconButton aria-label={t('Dosyayı kaldır')} disabled={q.sending} onClick={q.clear}><CloseIcon fontSize="small" /></IconButton>
-        </Stack>
+        {files.map(({ file, mimeType }, i) => (
+          <Stack key={`${i}-${file.name}-${file.size}`} direction="row" spacing={1} alignItems="center">
+            <Preview file={file} mimeType={mimeType} />
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <Typography variant="body2" noWrap title={file.name}>{many ? `${i + 1}. ${file.name}` : file.name}</Typography>
+              <Typography variant="caption" color="text.secondary">{fmtBytes(file.size)}</Typography>
+            </Box>
+            {/* Yeniden denemede dosyalar sorudakilerle aynı olmalı: tek tek değil, hep birlikte kaldırılır. */}
+            {!(many && retry) && (
+              <IconButton sx={{ minWidth: 44, minHeight: 44 }} aria-label={many ? t('{ad} dosyasını kaldır', { ad: file.name }) : t('Dosyayı kaldır')} disabled={q.sending} onClick={() => q.remove(i)}>
+                <CloseIcon fontSize="small" />
+              </IconButton>
+            )}
+          </Stack>
+        ))}
+        {onAdd && q.canAdd && (
+          <Button size="small" startIcon={<AddIcon />} sx={{ minHeight: 44, alignSelf: 'flex-start' }} disabled={disabled} onClick={onAdd}>
+            {t('Dosya ekle (en çok {n})', { n: q.maxFiles })}
+          </Button>
+        )}
         {retry && <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{retry.text}</Typography>}
         {q.quote ? (
           <Box role="status">
@@ -204,7 +262,8 @@ export function FileQuestionCard({ q, disabled, onInvoice }: { q: ReturnType<typ
           {q.quote && !q.quote.blocked
             ? <Button variant="contained" sx={{ minHeight: 44 }} disabled={disabled || q.busy} startIcon={q.sending ? <CircularProgress size={16} color="inherit" /> : undefined} onClick={q.send}>{t('Onayla ve gönder')}</Button>
             : !q.quote && q.ready && <Button variant="outlined" sx={{ minHeight: 44 }} disabled={disabled || q.busy} onClick={q.askPrice}>{q.busy ? t('Hesaplanıyor…') : t('Tutarı göster')}</Button>}
-          {onInvoice && !retry && <Button sx={{ minHeight: 44 }} disabled={disabled || q.busy} onClick={() => onInvoice(file)}>{t('Fatura taslağı çıkar')}</Button>}
+          {many && retry && <Button sx={{ minHeight: 44 }} disabled={q.sending} onClick={q.clear}>{t('Vazgeç')}</Button>}
+          {onInvoice && !retry && !many && <Button sx={{ minHeight: 44 }} disabled={disabled || q.busy} onClick={() => onInvoice(files[0]!.file)}>{t('Fatura taslağı çıkar')}</Button>}
         </Stack>
       </Stack>
     </Box>

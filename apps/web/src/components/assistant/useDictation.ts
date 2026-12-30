@@ -1,8 +1,9 @@
 /** Sesle yazma: durdurana kadar dinler; hata olunca ne yapılacağını söyler. */
 import { useEffect, useRef, useState } from 'react';
 
-import { currentLocale, tx } from '../../i18n';
+import { tx } from '../../i18n';
 import { speechRecognitionCtor } from '../../lib/ai';
+import { speechLocale } from './speechLanguage';
 
 interface Recognition {
   lang: string;
@@ -22,13 +23,10 @@ const MESSAGES: Record<string, string> = {
   'service-not-allowed': tx('Tarayıcınız sesle yazmaya izin vermiyor. Sorunuzu yazarak sorabilirsiniz.'),
   'audio-capture': tx('Mikrofon bulunamadı. Mikrofonun takılı ve açık olduğunu denetleyin.'),
   network: tx('Sesle yazma için internet bağlantısı gerekiyor. Bağlantıyı denetleyip yeniden deneyin.'),
-  'language-not-supported': tx('Tarayıcınız bu dilde sesle yazmayı desteklemiyor.'),
+  'language-not-supported': tx('Tarayıcınız bu dilde sesle yazmayı desteklemiyor. Başka bir konuşma dili seçin ya da sorunuzu yazın.'),
   'no-speech': tx('Ses duyulmadı. Mikrofona yaklaşıp yeniden deneyin.'),
 };
 const OTHER = tx('Sesle yazma durdu. Yeniden deneyin ya da sorunuzu yazın.');
-
-/** Ses tanıma dili: panelin etkin dili (Arapçada bölge etiketi gerekir). */
-const speechLocale = () => (currentLocale() === 'ar' ? 'ar-SA' : currentLocale());
 
 export function useDictation(onText: (said: string) => void) {
   const Speech = speechRecognitionCtor();

@@ -14,6 +14,7 @@
  * Taşıyıcı (`HttpTransport`) testlerde sahtesiyle değiştirilir.
  */
 import type { AiCompletion, AiCompletionInput, AiDocumentAnswer, AiDocumentQuestionInput, AiDocumentRead, AiDocumentReadInput, AiModel, AiProvider } from '../provider';
+import { questionFiles } from '../question-files';
 import { thinkingFor, thinkingLevels } from './effort';
 import { tmsg } from '../../i18n/msg';
 
@@ -66,10 +67,10 @@ export const PROVIDER_INFO: Record<OwnKeyProvider, ProviderInfo> = {
     modelsUrl: 'https://platform.claude.com/docs/en/about-claude/models/overview',
     keyPattern: /^sk-ant-[A-Za-z0-9_-]{20,240}$/,
     keyPlaceholder: 'sk-ant-…',
-    defaultModel: 'claude-opus-5-5',
+    defaultModel: 'claude-opus-5-6',
     suggestions: [
-      { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', cost: 2, note: 'Varsayılan; fatura okuma ve uzun sorularda en tutarlı.' },
-      { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', cost: 2, note: 'Günlük sorular için hızlı.' },
+      { id: 'claude-opus-5-6', label: 'Claude Opus 5.6', cost: 2, note: 'Varsayılan; fatura okuma ve uzun sorularda en tutarlı.' },
+      { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6', cost: 2, note: 'Günlük sorular için hızlı.' },
       { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', cost: 1, note: 'Kısa sorular için en ucuz.' },
       { id: 'claude-fable-5-2', label: 'Claude Fable 5.2', cost: 3, note: 'En yetenekli; pahalı.' },
     ],
@@ -82,10 +83,12 @@ export const PROVIDER_INFO: Record<OwnKeyProvider, ProviderInfo> = {
     modelsUrl: 'https://platform.openai.com/docs/models',
     keyPattern: /^sk-(?!ant-)[A-Za-z0-9_-]{20,240}$/,
     keyPlaceholder: 'sk-…',
-    defaultModel: 'gpt-5',
+    defaultModel: 'gpt-6.2-sol',
     suggestions: [
-      { id: 'gpt-5', label: 'GPT-5', cost: 2, note: 'Genel amaçlı.' },
-      { id: 'gpt-5-mini', label: 'GPT-5 mini', cost: 1, note: 'Kısa sorular için ucuz.' },
+      { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', cost: 2, note: 'Genel amaçlı.' },
+      { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', cost: 1, note: 'Hızlı ve ucuz.' },
+      { id: 'gpt-6-luna', label: 'GPT-6 Luna', cost: 1, note: 'Kısa sorular için en ucuz.' },
+      { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', cost: 3, note: 'En yetenekli; pahalı.' },
     ],
     readsPdf: true,
   },
@@ -96,10 +99,10 @@ export const PROVIDER_INFO: Record<OwnKeyProvider, ProviderInfo> = {
     modelsUrl: 'https://docs.x.ai/docs/models',
     keyPattern: /^xai-[A-Za-z0-9_-]{20,240}$/,
     keyPlaceholder: 'xai-…',
-    defaultModel: 'grok-4',
+    defaultModel: 'grok-4.7',
     suggestions: [
-      { id: 'grok-4', label: 'Grok 4', cost: 2, note: 'Genel amaçlı.' },
-      { id: 'grok-4-fast', label: 'Grok 4 Fast', cost: 1, note: 'Hızlı ve ucuz.' },
+      { id: 'grok-4.7', label: 'Grok 4.7', cost: 2, note: 'Genel amaçlı.' },
+      { id: 'grok-4.3', label: 'Grok 4.3', cost: 1, note: 'Hızlı ve ucuz.' },
     ],
     readsPdf: false,
   },
@@ -113,7 +116,8 @@ export const PROVIDER_INFO: Record<OwnKeyProvider, ProviderInfo> = {
     defaultModel: 'gemini-3.1-pro-preview',
     suggestions: [
       { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro (önizleme)', cost: 2, note: 'Genel amaçlı.' },
-      { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash', cost: 1, note: 'Hızlı ve ucuz.' },
+      { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', cost: 2, note: 'Günlük sorular için hızlı.' },
+      { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', cost: 1, note: 'Hızlı ve ucuz.' },
     ],
     readsPdf: true,
   },
@@ -245,12 +249,16 @@ export function statusForError(code: OwnKeyErrorCode): OwnKeyStatus | null {
 // ---------------------------------------------------------------------------
 
 const COMPLETION_TIMEOUT = 90_000;
+/** En derin düzeylerde model dakikalarca düşünür. */
+const DEEP_TIMEOUT = 280_000;
 const CHECK_TIMEOUT = 10_000;
 const COUNT_TIMEOUT = 15_000;
 const MAX_OUTPUT = 4096;
 
 type Msg = AiCompletionInput['messages'][number];
 type Thinking = Pick<AiCompletionInput, 'model' | 'maxOutputTokens' | 'effort'>;
+/** Belge okumanın çıktı sınırı. */
+const readCap = (provider: OwnKeyProvider, input: Thinking) => cap(provider, { ...input, maxOutputTokens: MAX_OUTPUT });
 
 /** Hazır veri ve belge modele düz metin olarak, son kullanıcı mesajına eklenir. */
 function enrich(input: AiCompletionInput): Msg[] {
@@ -277,6 +285,10 @@ const INVOICE_PROMPT =
 export function cap(provider: OwnKeyProvider, input: Thinking): number {
   const base = input.maxOutputTokens ?? MAX_OUTPUT;
   return Math.max(base, thinkingFor(provider, input.model, input.effort)?.maxOutputTokens ?? 0);
+}
+
+function timeout(provider: OwnKeyProvider, input: Thinking): number {
+  return (thinkingFor(provider, input.model, input.effort)?.maxOutputTokens ?? 0) > 16_000 ? DEEP_TIMEOUT : COMPLETION_TIMEOUT;
 }
 
 function thinkingBody(provider: OwnKeyProvider, input: Thinking): Record<string, unknown> {
@@ -334,16 +346,15 @@ function calls(provider: OwnKeyProvider, key: string): Call {
         return { text, input: num(r.usage?.input_tokens), output: num(r.usage?.output_tokens) };
       };
       const asked = (input: AiDocumentQuestionInput) => {
-        const source = { type: 'base64', media_type: input.mimeType, data: input.bytes.toString('base64') };
-        const block = isPdf(input.mimeType) ? { type: 'document', source } : { type: 'image', source };
-        return { model: input.model, system: input.system, messages: [{ role: 'user', content: [block, { type: 'text', text: input.question }] }] };
+        const blocks = questionFiles(input).map((f) => ({ type: isPdf(f.mimeType) ? 'document' : 'image', source: { type: 'base64', media_type: f.mimeType, data: f.bytes.toString('base64') } }));
+        return { model: input.model, system: input.system, messages: [{ role: 'user', content: [...blocks, { type: 'text', text: input.question }] }] };
       };
       return {
         question: (input) => ({
           method: 'POST',
           url: 'https://api.anthropic.com/v1/messages',
           headers,
-          timeoutMs: COMPLETION_TIMEOUT,
+          timeoutMs: timeout('claude', input),
           body: { ...asked(input), max_tokens: cap('claude', input), ...thinkingBody('claude', input) },
         }),
         truncated: (json) => asRecord(json).stop_reason === 'max_tokens',
@@ -352,7 +363,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           method: 'POST',
           url: 'https://api.anthropic.com/v1/messages',
           headers,
-          timeoutMs: COMPLETION_TIMEOUT,
+          timeoutMs: timeout('claude', input),
           body: { model: input.model, max_tokens: cap('claude', input), system: input.system, messages: enrich(input), ...thinkingBody('claude', input) },
         }),
         parseCompletion: parse,
@@ -363,8 +374,8 @@ function calls(provider: OwnKeyProvider, key: string): Call {
             method: 'POST',
             url: 'https://api.anthropic.com/v1/messages',
             headers,
-            timeoutMs: COMPLETION_TIMEOUT,
-            body: { model: input.model, max_tokens: MAX_OUTPUT, messages: [{ role: 'user', content: [block, { type: 'text', text: INVOICE_PROMPT }] }] },
+            timeoutMs: timeout('claude', input),
+            body: { model: input.model, max_tokens: readCap('claude', input), messages: [{ role: 'user', content: [block, { type: 'text', text: INVOICE_PROMPT }] }], ...thinkingBody('claude', input) },
           };
         },
         check: (model) => ({ method: 'GET', url: `https://api.anthropic.com/v1/models/${encodeURIComponent(model)}`, headers, timeoutMs: CHECK_TIMEOUT }),
@@ -379,7 +390,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           method: 'POST',
           url: 'https://api.openai.com/v1/responses',
           headers,
-          timeoutMs: COMPLETION_TIMEOUT,
+          timeoutMs: timeout('openai', input),
           body: {
             model: input.model,
             store: false,
@@ -389,9 +400,9 @@ function calls(provider: OwnKeyProvider, key: string): Call {
               {
                 role: 'user',
                 content: [
-                  isPdf(input.mimeType)
-                    ? { type: 'input_file', filename: 'belge.pdf', file_data: dataUrl(input.mimeType, input.bytes) }
-                    : { type: 'input_image', image_url: dataUrl(input.mimeType, input.bytes) },
+                  ...questionFiles(input).map((f) => (isPdf(f.mimeType)
+                    ? { type: 'input_file', filename: 'belge.pdf', file_data: dataUrl(f.mimeType, f.bytes) }
+                    : { type: 'input_image', image_url: dataUrl(f.mimeType, f.bytes) })),
                   { type: 'input_text', text: input.question },
                 ],
               },
@@ -405,7 +416,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           method: 'POST',
           url: 'https://api.openai.com/v1/responses',
           headers,
-          timeoutMs: COMPLETION_TIMEOUT,
+          timeoutMs: timeout('openai', input),
           body: { model: input.model, store: false, instructions: input.system, max_output_tokens: cap('openai', input), input: enrich(input).map((m) => ({ role: m.role, content: m.content })), ...thinkingBody('openai', input) },
         }),
         parseCompletion: (json) => {
@@ -423,11 +434,12 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           method: 'POST',
           url: 'https://api.openai.com/v1/responses',
           headers,
-          timeoutMs: COMPLETION_TIMEOUT,
+          timeoutMs: timeout('openai', input),
           body: {
             model: input.model,
             store: false,
-            max_output_tokens: MAX_OUTPUT,
+            max_output_tokens: readCap('openai', input),
+            ...thinkingBody('openai', input),
             input: [
               {
                 role: 'user',
@@ -453,13 +465,13 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           method: 'POST',
           url: 'https://api.x.ai/v1/chat/completions',
           headers,
-          timeoutMs: COMPLETION_TIMEOUT,
+          timeoutMs: timeout('xai', input),
           body: {
             model: input.model,
             max_tokens: cap('xai', input),
             messages: [
               { role: 'system', content: input.system },
-              { role: 'user', content: [{ type: 'image_url', image_url: { url: dataUrl(input.mimeType, input.bytes) } }, { type: 'text', text: input.question }] },
+              { role: 'user', content: [...questionFiles(input).map((f) => ({ type: 'image_url', image_url: { url: dataUrl(f.mimeType, f.bytes) } })), { type: 'text', text: input.question }] },
             ],
             ...thinkingBody('xai', input),
           },
@@ -472,7 +484,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           method: 'POST',
           url: 'https://api.x.ai/v1/chat/completions',
           headers,
-          timeoutMs: COMPLETION_TIMEOUT,
+          timeoutMs: timeout('xai', input),
           body: { model: input.model, max_tokens: cap('xai', input), messages: [{ role: 'system', content: input.system }, ...enrich(input)], ...thinkingBody('xai', input) },
         }),
         parseCompletion: (json) => {
@@ -487,10 +499,11 @@ function calls(provider: OwnKeyProvider, key: string): Call {
             method: 'POST',
             url: 'https://api.x.ai/v1/chat/completions',
             headers,
-            timeoutMs: COMPLETION_TIMEOUT,
+            timeoutMs: timeout('xai', input),
             body: {
               model: input.model,
-              max_tokens: MAX_OUTPUT,
+              max_tokens: readCap('xai', input),
+              ...thinkingBody('xai', input),
               messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: dataUrl(input.mimeType, input.bytes) } }, { type: 'text', text: INVOICE_PROMPT }] }],
             },
           };
@@ -520,10 +533,10 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           method: 'POST',
           url: `${base}${encodeURIComponent(input.model)}:generateContent`,
           headers,
-          timeoutMs: COMPLETION_TIMEOUT,
+          timeoutMs: timeout('gemini', input),
           body: {
             systemInstruction: { parts: [{ text: input.system }] },
-            contents: [{ role: 'user', parts: [{ inlineData: { mimeType: input.mimeType, data: input.bytes.toString('base64') } }, { text: input.question }] }],
+            contents: [{ role: 'user', parts: [...questionFiles(input).map((f) => ({ inlineData: { mimeType: f.mimeType, data: f.bytes.toString('base64') } })), { text: input.question }] }],
             generationConfig: { maxOutputTokens: cap('gemini', input), ...((thinkingBody('gemini', input).generationConfig as object | undefined) ?? {}) },
           },
         }),
@@ -535,7 +548,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           method: 'POST',
           url: `${base}${encodeURIComponent(input.model)}:generateContent`,
           headers,
-          timeoutMs: COMPLETION_TIMEOUT,
+          timeoutMs: timeout('gemini', input),
           body: {
             systemInstruction: { parts: [{ text: input.system }] },
             contents: enrich(input).map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
@@ -547,10 +560,10 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           method: 'POST',
           url: `${base}${encodeURIComponent(input.model)}:generateContent`,
           headers,
-          timeoutMs: COMPLETION_TIMEOUT,
+          timeoutMs: timeout('gemini', input),
           body: {
             contents: [{ role: 'user', parts: [{ inlineData: { mimeType: input.mimeType, data: input.bytes.toString('base64') } }, { text: INVOICE_PROMPT }] }],
-            generationConfig: { maxOutputTokens: MAX_OUTPUT, responseMimeType: 'application/json' },
+            generationConfig: { maxOutputTokens: readCap('gemini', input), responseMimeType: 'application/json', ...((thinkingBody('gemini', input).generationConfig as object | undefined) ?? {}) },
           },
         }),
         check: (model) => ({ method: 'GET', url: `${base}${encodeURIComponent(model)}`, headers, timeoutMs: CHECK_TIMEOUT }),
@@ -651,7 +664,7 @@ export class OwnKeyClient implements AiProvider {
   }
 
   async askDocument(input: AiDocumentQuestionInput): Promise<AiDocumentAnswer> {
-    this.assertReadable(input.mimeType);
+    for (const f of questionFiles(input)) this.assertReadable(f.mimeType);
     const json = await this.sendFile(this.call.question({ ...input, model: this.model }));
     const out = this.call.parseCompletion(json);
     if (!out.text) throw new OwnKeyError('EMPTY_RESPONSE');
@@ -659,7 +672,7 @@ export class OwnKeyClient implements AiProvider {
   }
 
   async countDocument(input: AiDocumentQuestionInput): Promise<number | null> {
-    this.assertReadable(input.mimeType);
+    for (const f of questionFiles(input)) this.assertReadable(f.mimeType);
     if (!this.call.count) return null;
     const inputUnits = asRecord(await this.sendFile(this.call.count({ ...input, model: this.model }))).input_tokens;
     // Sayı gelmediyse bütçe denetlenmiş sayılmaz.

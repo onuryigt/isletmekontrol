@@ -27,7 +27,7 @@ import { PRINT_TIMEOUT_MS, RECEIVE_TIMEOUT_MS } from './print-queue-machine';
 import { BRIDGE_CONNECTIONS, PosPrintQueueService } from './print-queue.service';
 
 export const COMMAND_TIMEOUT_MS = 5_000;
-export const DEVICE_COMMAND_TYPES = ['DRAWER_OPEN', 'BELL', 'SCALE_READ', 'DISPLAY', 'BEEP'] as const;
+export const DEVICE_COMMAND_TYPES = ['DRAWER_OPEN', 'BELL', 'SCALE_READ', 'SCALE_SETUP', 'SCALE_PORTS', 'DISPLAY', 'BEEP'] as const;
 export type DeviceCommandType = (typeof DEVICE_COMMAND_TYPES)[number];
 
 // ---- Köprüden gelen olayların dinleyicileri (mutfak/garson çağrısı modülü kendini kaydeder) ----
@@ -72,6 +72,8 @@ export interface SendCommandInput {
   requestedByName?: string | null;
   /** İsteyen terminal: kendi köprüsü (`bridgeTerminalId`) ya da kendisi köprüyse o kullanılır. */
   requestedTerminalId?: string | null;
+  /** Panelden belirli bir köprüye: başka köprüye düşmez. */
+  targetTerminalId?: string | null;
   clientRequestId?: string | null;
   timeoutMs?: number;
 }
@@ -95,6 +97,8 @@ const CAP_LABEL: Record<string, string> = {
   DRAWER_OPEN: 'para çekmecesi',
   BELL: 'zil',
   SCALE_READ: 'tartı',
+  SCALE_SETUP: 'terazi kurulumu',
+  SCALE_PORTS: 'terazi kurulumu',
   DISPLAY: 'müşteri ekranı',
   BEEP: 'sesli uyarı',
 };
@@ -195,6 +199,8 @@ export class PosBridgeService {
         /** Köprü bu yazıcıyı bildirdi mi (bildirmediyse iş gönderilmez). */
         matched: this.registry.canPrint(conn, p),
       })),
+      /** Panelden seçilen terazi; null: panelde seçim yok. */
+      scale: bridge.scaleConfig ?? null,
       receiveTimeoutMs: RECEIVE_TIMEOUT_MS,
       printTimeoutMs: PRINT_TIMEOUT_MS,
       commandTimeoutMs: this.commandTimeoutMs,
@@ -316,8 +322,8 @@ export class PosBridgeService {
         if (hit) return { existing: hit };
       }
       // Hedef köprü: isteyen terminalin köprüsü; o yoksa terminalin kendisi; o da değilse şubedeki uygun köprü.
-      let preferred: string | null = null;
-      if (input.requestedTerminalId) {
+      let preferred: string | null = input.targetTerminalId ?? null;
+      if (!preferred && input.requestedTerminalId) {
         const t = await tx.posTerminal.findUnique({
           where: { id: input.requestedTerminalId },
           select: { bridgeTerminalId: true },

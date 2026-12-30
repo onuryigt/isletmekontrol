@@ -215,6 +215,31 @@ describe('dış asistan yazma ve günlük', () => {
 });
 
 describe('ayarlar (ai2)', () => {
+  it('sıradaki satıra ad ve düşünme derinliği yazılır; yalnız modelin düzeyleri sunulur', async () => {
+    const base = overview();
+    const rows = { INVOICE_READ: { 'm-derin': { name: 'Dikkatli', effort: 'high' as const } } };
+    const { api } = renderApp('/panel/yapay-zeka?sekme=ayarlar', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(withAi(ownerAccess())),
+        'GET /ai': overview({ models: [models[0]!, { ...models[1]!, efforts: ['off', 'low', 'medium', 'high'] }] as AiOverview['models'], settings: { ...base.settings!, modelRows: rows } }),
+        'GET /ai/own-keys': { providers: [], active: null },
+        'PUT /ai/settings': base.settings,
+      },
+    });
+    expect(await screen.findByText('1. Dikkatli (Ayrıntılı)')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Fatura okuma sırasını düzenle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Fatura okuma sırası' });
+    const name = within(dialog).getByRole('textbox', { name: 'Derin satır adı' });
+    expect(name).toHaveValue('Dikkatli');
+    await userEvent.clear(name);
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Derin düşünme derinliği' }));
+    expect(screen.getAllByRole('option').map((x) => x.textContent)).toEqual(['Varsayılan', 'Düşünmeden', 'Kısa', 'Dengeli', 'Ayrıntılı']);
+    await userEvent.click(screen.getByRole('option', { name: 'Düşünmeden' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sırayı kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/ai/settings')[0]?.body).toEqual({ taskModelOrder: { INVOICE_READ: ['m-derin'] }, modelRows: { INVOICE_READ: { 'm-derin': { effort: 'off' } } } }));
+  });
+
   it('görev başına sıra kurulur, önerilen uygulanır, boşaltılınca genel sıraya döner; puan özeti görünür', async () => {
     const { api } = renderApp('/panel/yapay-zeka?sekme=ayarlar', {
       ...signedIn,

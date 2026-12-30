@@ -25,7 +25,7 @@ describe('kendi anahtar istemcileri', () => {
     expect(PROVIDER_INFO.openai.keyPattern.test(KEYS.openai)).toBe(true);
     expect(PROVIDER_INFO.xai.keyPattern.test(KEYS.xai)).toBe(true);
     expect(PROVIDER_INFO.gemini.keyPattern.test(KEYS.gemini)).toBe(true);
-    expect(PROVIDER_INFO.claude.defaultModel).toBe('claude-opus-5-5');
+    expect(PROVIDER_INFO.claude.defaultModel).toBe('claude-opus-5-6');
   });
 
   it('Claude: sabit adres, anahtar yalnız başlıkta, metin ve birimler okunur', async () => {
