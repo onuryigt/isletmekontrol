@@ -492,10 +492,12 @@ export class Outbox {
   updateMany(seqs: number[], patch: (e: OutboxEntry) => Partial<Omit<OutboxEntry, 'seq'>> | null): Promise<OutboxEntry[]> {
     const set = new Set(seqs);
     const changed: OutboxEntry[] = [];
+    const expected = new Map<number, string>();
     this.list = this.list.map((e) => {
       if (!set.has(e.seq)) return e;
       const p = patch(e);
       if (!p) return e;
+      if (e.cmd && 'offlineAmount' in e.cmd) expected.set(e.seq, JSON.stringify(e));
       const next = { ...e, ...p } as OutboxEntry;
       changed.push(next);
       return next;
@@ -504,10 +506,22 @@ export class Outbox {
     return this.serial(async () => {
       const gone: number[] = [];
       // Başka sekme silmişse silinmiş kayıt geri yazılmaz (aynı işlemde denetlenir).
-      for (const e of changed) if (!(await this.db.putIfExists('outbox', e, cur => cur.opId === e.opId && !!cur.cashDiffRequest === !!e.cashDiffRequest))) gone.push(e.seq);
+      // Eski sekmenin bağlantı dönüşü (nextAt) yeni tutarı veya ret kararını ezmesin.
+      const fresh = new Map<number, OutboxEntry>();
+      for (const e of changed) {
+        const before = expected.get(e.seq);
+        if (await this.db.putIfExists<OutboxEntry>('outbox', e, cur =>
+          cur.opId === e.opId && !!cur.cashDiffRequest === !!e.cashDiffRequest &&
+          (before === undefined || JSON.stringify(cur) === before))) continue;
+        gone.push(e.seq);
+        if (before !== undefined) {
+          const current = await this.db.get<OutboxEntry>('outbox', e.seq);
+          if (current) fresh.set(e.seq, current);
+        }
+      }
       if (gone.length) {
         const g = new Set(gone);
-        this.list = this.list.filter((e) => !g.has(e.seq));
+        this.list = this.list.flatMap(e => g.has(e.seq) ? fresh.get(e.seq) ?? [] : e);
         this.emit();
       }
       return changed.filter((e) => !gone.includes(e.seq));
