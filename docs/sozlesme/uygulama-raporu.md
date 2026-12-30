@@ -44,6 +44,8 @@ Tüm uçlar `LOYALTY_MANAGE` yetkisini işletmenin tamamında ister (yoksa 403).
 - `newUsers`: uygulamayı ilk kez o gün kullanan üye. `installs`: bildirimi ilk açan cihaz.
 - **Grup toplamı dönem toplamına eşittir.** Tek istisna `activeMembers`: her satırda tekil kişidir, toplanmaz. Grafikte dönem sayısı için `current.activeMembers` yazılır. Kenardaki hafta, ay ve yıl dönemin içinde kalan kısımdır (`from`/`to`).
 - `payments`: uygulamadan alınan ödemeler. Bankadan sonucu gelmeyen iade `pendingRefunds` içindedir, `net`ten düşmez.
+- `prepaid`: `{ loads, loaded, granted, spent, balance, cards }`. Ön ödemeli ve hediye kartların dönemdeki hareketi (geri alınan yükleme ve iade düşülmüş, bedelsiz bakiye ayrı); `balance` ve `cards` döneme değil bugüne aittir. Bütün kartları kapsar, uygulamayla sınırlı değildir.
+- `tips`: `{ total, count, branches: [{ branchId, name, total, count }] }`. Uygulama siparişlerinin ödenmiş adisyonlarında bırakılan bahşiş, satışın iş gününde. İki alan yoksa sunucu eskidir, bölümler gösterilmez.
 - `firstSaleStaff`: uygulamayı kullanan üyelerin dönemdeki **ilk** satışını yapan personel. `staffName: null` "Personel yazılmamış" diye gösterilir. Tutar gelmez.
 
 ## 2. Dosya

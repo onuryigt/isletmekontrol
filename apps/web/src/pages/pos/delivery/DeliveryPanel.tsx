@@ -123,7 +123,7 @@ function Config({ api, section, download, upload, branchId, businessId }: { bran
     {error && <p className="card warn" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     {section === 'menu' ? <>
       {p.acceptsMenuDraft && businessId && <MenuDraft key={branchId} p={p} branchId={branchId} businessId={businessId} upload={upload} onPublished={refresh} />}
-      {p.acceptsAppSettings && p.priceSources && <AppMenuSettings branchId={branchId} priceSources={p.priceSources} />}
+      {p.acceptsAppSettings && p.priceSources && <AppMenuSettings key={'app' + branchId} branchId={branchId} businessId={businessId} priceSources={p.priceSources} />}
       {p.acceptsKioskSettings && businessId && <KioskSettings key={'kiosk' + branchId} members={p.acceptsKioskMembers} menuColor={p.qr.color} branchId={branchId} businessId={businessId} priceSources={p.priceSources} />}
       {p.acceptsSalesCounter && businessId && <SalesCounterSettings key={'sayac' + branchId} branchId={branchId} businessId={businessId} />}
       <MenuSettings businessId={businessId} p={p} switchesOnly={!!p.acceptsMenuDraft && !!businessId} download={download} upload={upload}

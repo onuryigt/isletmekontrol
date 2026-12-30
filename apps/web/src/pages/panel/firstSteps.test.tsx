@@ -40,7 +40,15 @@ describe('ilk adımlar', () => {
     expect(screen.getByRole('link', { name: 'Yazıcıyı dene' })).toHaveAttribute('href', '/panel/satis-ekrani/yazicilar');
   });
 
+  it('masası olmayan şubede masa düzeni ya da masasız çalışma önerilir', async () => {
+    panel(state({ printers: { total: 1, untested: 0 }, tables: { needed: true, total: 0 }, firstSale: null }));
+    expect(await screen.findByRole('link', { name: 'Masaları ekle' })).toHaveAttribute('href', '/panel/satis-ekrani/salon');
+    expect(screen.getByRole('link', { name: 'Masasız çalışıyorum' })).toHaveAttribute('href', '/panel/satis-ekrani/ayarlar');
+  });
+
   it.each([
+    ['masa istemez', state({ printers: { total: 0, untested: 0 }, tables: { needed: false, total: 0 }, firstSale: null })],
+    ['satış başladı', state({ printers: { total: 0, untested: 0 }, tables: { needed: true, total: 0 }, firstSale: { at: SOLD, isNew: false } })],
     ['yazıcı yok', state({ printers: { total: 0, untested: 0 }, firstSale: null })],
     ['hepsi denendi', state({ printers: { total: 2, untested: 0 }, firstSale: null })],
     ['kurulum kartı gizlendi', state({ printers: { total: 2, untested: 1 }, firstSale: null }, { dismissed: true })],
@@ -50,6 +58,7 @@ describe('ilk adımlar', () => {
     await screen.findByRole('button', { name: 'Kurulum asistanı' });
     expect(screen.queryByRole('link', { name: 'Yazıcıyı dene' })).not.toBeInTheDocument();
     expect(screen.queryByText('İlk satışınız kaydedildi')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Masaları ekle' })).not.toBeInTheDocument();
   });
 
   it('kasayı yönetemeyen ya da modülü kapalı hesapta yazıcı uyarısı çıkmaz', async () => {

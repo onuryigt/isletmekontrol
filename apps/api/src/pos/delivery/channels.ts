@@ -1,6 +1,7 @@
 import type { Tx } from '../../db/prisma.service';
 import type { MenuDefs } from '../option-defs';
 import { listPrices, type PricePlace } from '../price-lists/price-lists';
+import { applyAppDiscounts, splitAppChannel } from '../qr/app-discount';
 import type { CatalogItem } from '../selection';
 
 /** Hedef türleri ürün, seçenek ve menü bölümündeki bileşendir. Sıfır geçerli fiyattır. */
@@ -33,5 +34,8 @@ export async function specialPrices(tx: Tx, branchId: string, channel: string, p
 }
 
 export async function applyChannel(tx: Tx, branchId: string, channel: string, defs: MenuDefs, place?: PricePlace) {
-  return channelPrices(defs.items.values(), await specialPrices(tx, branchId, channel, place));
+  const { source, app } = splitAppChannel(channel);
+  const targets = channelPrices(defs.items.values(), await specialPrices(tx, branchId, source, place));
+  if (app) await applyAppDiscounts(tx, branchId, defs);
+  return targets;
 }

@@ -102,6 +102,27 @@ describe('kayıt', () => {
     expect(validateSignup({ ...ok, phone: ' ' })).toEqual({ phone: 'Telefon numaranızı yazın.' });
   });
 
+  it.each([[['marketingEmails', 'source'], true], [undefined, false]])('tanıtım izni boş gelir ve kampanya adı eklenir; sunucu desteklemiyorsa (%s) ikisi de gönderilmez', async (accepts, sent) => {
+    const { api } = renderApp('/kayit?utm_source=google&utm_campaign=yeni-yil&gclid=abc', { routes: { 'GET /auth/signup/form': { formToken: 'f', accepts }, 'POST /auth/signup': reply(400, { message: 'Dur' }) } });
+    for (const [label, text] of [['Ad soyad', 'Ayşe Yılmaz'], [/^E-posta/, 'ayse@ornek.com'], [/^Parola/, 'gizli-parola'], [/^Cep telefonu/, '0532 123 45 67'], ['İşletme adı', 'Yılmaz Kafe']] as const) await userEvent.type(screen.getByLabelText(text === 'ayse@ornek.com' ? /^E-posta$/ : label), text);
+    await userEvent.click(screen.getByRole('checkbox', { name: /Kullanım koşullarını/ }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /KVKK aydınlatma metnini/ }));
+    const box = screen.queryByRole('checkbox', { name: /kampanya e-postası almak istiyorum/ });
+    expect(!!box).toBe(sent);
+    if (box) expect(box).not.toBeChecked();
+    const post = async (n: number) => {
+      await userEvent.click(screen.getByRole('button', { name: 'Hesabımı oluştur' }));
+      await waitFor(() => expect(api.find('POST', '/auth/signup')).toHaveLength(n));
+      return api.find('POST', '/auth/signup')[n - 1].body as Record<string, unknown>;
+    };
+    const body = await post(1);
+    if (!sent) { expect(body).not.toHaveProperty('marketingEmails'); expect(body).not.toHaveProperty('source'); return; }
+    expect(body).toMatchObject({ marketingEmails: false, source: { source: 'google', campaign: 'yeni-yil' } });
+    await screen.findByText('Dur');
+    await userEvent.click(box!);
+    expect(await post(2)).toMatchObject({ marketingEmails: true });
+  });
+
   it('kayıt olan kişi yönetim paneline düşer', async () => {
     const access = ownerAccess();
     const { api } = renderApp('/kayit', {

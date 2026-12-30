@@ -31,6 +31,7 @@ import { visibleGroups, visibleSlots, type CatalogGroup } from '../selection';
 import { pricedGroups } from '../package-groups';
 import { PosTicketsService } from '../tickets.service';
 import { menuToken, readBusiness, checkLocation, kitchenOpen, MenuScope, readToken, ticketToken, validTicketToken } from './menu';
+import { separatePrice } from '../packages/packages';
 import { categoryParents, checkOrderRules, guestNameOf, tableView, viewWindow, windowOpen, windowText, withGuestName, type MenuView } from './menu-rules';
 import { guestTranslations } from './guest-i18n';
 import { resolveSlug } from './menu-slug';
@@ -46,6 +47,7 @@ import type { MenuContentDto } from '../delivery/delivery.dto';
 import { withContent } from './menu-draft';
 import { guestTags, loadItemTags } from './item-tags';
 import { contentOf, rankIn } from './channel-content';
+import { applyAppDiscounts } from './app-discount';
 import { priceSourceOf, type PriceSource } from './price-source';
 import { cartSuggestions, guestItemState, loadSuggestions, SUGGESTION_LIMIT } from './suggestions';
 import { programAt } from '../../loyalty/loyalty-pool';
@@ -166,6 +168,7 @@ export class QrService {
       }));
       const defs = await loadMenuDefs(tx, businessId, s.branchId, null);
       await applyChannel(tx, s.branchId, priceSourceOf({ qr, kiosk: kioskCfg, app: appCfg }, surface), defs, { tableId: s.tableId });
+      const appOff = surface === 'APP' ? await applyAppDiscounts(tx, s.branchId, defs) : null;
       // M22: kanalda kapalı kategori (ve bütün alt kategorileri) listelenmez. M11: ürün kategori yoluyla gruplanır.
       const cats = await loadVisibilityCategories(tx, businessId);
       const hiddenCats = hiddenCategoryIds(cats, surface);
@@ -243,7 +246,7 @@ export class QrService {
           ...(!ownAllergens && row.allergens.length ? { allergenCodes: row.allergens } : {}),
           calories: meta?.calories ?? row.calories ?? undefined,
           prepMinutes: meta?.prepMinutes ?? row.prepMinutes ?? undefined,
-          soldOut: defs.soldOutItems.has(row.id), price: qr.showRequestPrice ? gross - discount : null, discount: qr.showRequestPrice ? discount : 0,
+          soldOut: defs.soldOutItems.has(row.id), price: qr.showRequestPrice ? gross - discount : null, discount: qr.showRequestPrice ? discount + (appOff?.get(row.id) ?? 0) : 0,
           groups: groups(def.groups, def.price), slots: visibleSlots(def.slots).map(slot => ({
             ...slot, components: slot.components.map(c => ({
               menuItemId: c.menuItemId, ...componentName(c.menuItemId, c.name), isDefault: c.isDefault, priceDelta: qr.showRequestPrice ? c.priceDelta : 0, groups: groups(c.groups, c.listPrice),
@@ -251,6 +254,13 @@ export class QrService {
           }))
         }];
       }).sort((a, b) => a.rank - b.rank);
+      // Paket: içindekiler tek tek alınsa ne tutardı. Misafirin bu menüde gördüğü fiyatlarla hesaplanır.
+      const priced = new Map(items.map((i) => [i.id, i]));
+      for (const p of qr.showRequestPrice && items.length ? await tx.posItemPackage.findMany({ where: { businessId, archivedAt: null, menuItemId: { in: [...priced.keys()] } } }) : []) {
+        const pack = priced.get(p.menuItemId)!;
+        const separately = separatePrice(p, pack.price, (id) => (priced.get(id)?.saleUnit === 'KG' ? null : priced.get(id)?.price));
+        if (separately) Object.assign(pack, { separately });
+      }
       const categoryOf = new Map(rows.map((r) => [r.id, r.menuCategoryId]));
       if (term && kioskCfg.categoryIds?.length) items.sort((a, b) => placeOf.get(categoryOf.get(a.id)!)!.order - placeOf.get(categoryOf.get(b.id)!)!.order);
       // Yalnız bu menüde olan ve şu an satılan ürün önerilir. Önerisi olmayan ürünün yanıtı değişmez.

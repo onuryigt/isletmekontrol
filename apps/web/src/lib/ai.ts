@@ -382,7 +382,11 @@ export interface AiConnectionList {
   items: AiConnection[];
   totals: { active: number; revoked: number; expired: number; archived: number; pendingWrites?: number };
   recentCalls: AiConnectionCall[];
+  /** Bağlantının yenilikleri; eski sunucuda alan yok. */
+  changes?: AssistantChange[];
 }
+
+export interface AssistantChange { key: string; /** Yayına giriş günü. */ at: string; tools: { name: string; title: string; needsApproval: boolean }[] }
 
 export interface AiReadTool { name: string; title: string; category: AiCategory }
 

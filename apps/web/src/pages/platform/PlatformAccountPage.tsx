@@ -306,6 +306,8 @@ function AccountWorkspace({ id }: { id: string }) {
         <Grid container spacing={2}>
           <Fact k="Hesap kimliği" v={<Box sx={{ userSelect: 'all', fontSize: 13 }}>{a.id}</Box>} />
           <Fact k="Açılış" v={fmtDay(a.createdAt)} />
+          {a.signupSource && <Fact k="Kayıt kaynağı" v={[a.signupSource.source, a.signupSource.medium, a.signupSource.campaign].filter(Boolean).join(' · ')} />}
+          {owner?.marketingEmails !== undefined && <Fact k="Tanıtım e-postası" v={owner.marketingEmails ? 'Sahibi izin verdi' : 'İzin yok'} />}
           {a.businessModel && <Fact k="İşletme türü" v={BUSINESS_MODEL_LABEL[a.businessModel]} />}
           <Fact k="Deneme bitişi" v={a.trialEndsAt ? fmtDay(a.trialEndsAt) : '—'} />
           <Fact k="Erişim bitişi" v={a.accessEndsAt ? fmtDay(a.accessEndsAt) : '—'} />

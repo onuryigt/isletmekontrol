@@ -1,6 +1,7 @@
 /**
  * Müşteri uygulamasının görsel alanı (docs/sozlesme/uygulama-icerigi.md "Görsel yükleme"). Fotoğraf tarayıcıda uzun kenarı
  * 1920 piksele küçültülüp yüklenir, kayda dönen adres yazılır. `upload` yoksa sunucu eskidir: küçük dosya isteğe gömülür.
+ * Yazının videosu olduğu gibi yüklenir.
  */
 import { Box, Button, FormHelperText, Stack, TextField } from '@mui/material';
 import { useState } from 'react';
@@ -60,6 +61,42 @@ export function AppImageField({ label, value, onChange, upload, businessId, help
       </Stack>
       {error && <FormHelperText error role="alert">{error}</FormHelperText>}
       {value && !(/^http:/.test(value)) && <Box component="img" src={value} alt="" sx={{ maxHeight: 120, maxWidth: '100%', borderRadius: 1, objectFit: 'cover', alignSelf: 'flex-start' }} />}
+    </Stack>
+  );
+}
+
+const VIDEO_MB = 25;
+
+export function AppVideoField({ value, onChange, businessId, onBusy }: { value: string; onChange(v: string): void; businessId: string; onBusy?(busy: boolean): void }) {
+  const { api } = useSession();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const pick = async (file: File) => {
+    setError(file.size > VIDEO_MB * 1024 * 1024 ? t('Video en çok {n} MB olabilir.', { n: VIDEO_MB }) : '');
+    if (file.size > VIDEO_MB * 1024 * 1024) return;
+    setBusy(true);
+    onBusy?.(true);
+    try {
+      const form = new FormData();
+      form.append('file', file, file.name);
+      onChange((await api.upload<{ url: string }>(`/mobile-admin/videos?businessId=${businessId}`, form)).url);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+      onBusy?.(false);
+    }
+  };
+  return (
+    <Stack spacing={1}>
+      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+        <Button component="label" variant="outlined" sx={{ minHeight: 44 }} disabled={busy}>
+          {busy ? t('Yükleniyor…') : value ? t('Videoyu değiştir') : t('Video ekle (isteğe bağlı)')}
+          <input hidden type="file" aria-label={t('Video dosyası seç')} accept="video/mp4,video/webm" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void pick(f); }} />
+        </Button>
+        {value && <Button sx={{ minHeight: 44 }} disabled={busy} onClick={() => { setError(''); onChange(''); }}>{t('Videoyu kaldır')}</Button>}
+      </Stack>
+      {error ? <FormHelperText error role="alert">{error}</FormHelperText> : <FormHelperText>{t('MP4 ya da WebM, en çok {n} MB. Yazının başında görünür; görsel, video başlamadan önceki kapağı olur.', { n: VIDEO_MB })}</FormHelperText>}
     </Stack>
   );
 }

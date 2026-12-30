@@ -37,7 +37,7 @@ import { useUrlFilters } from '../../../components/table/useUrlFilters';
 import { SectionCard, StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { fmtDay, fmtNumber } from '../../../lib/format';
-import { NoteBody } from './NoteBody';
+import { NoteBody, NoteCover } from './NoteBody';
 import { type ReleaseNoteItem, useMarkRead, useReleaseNote, useReleaseNotes } from '../../../lib/releaseNotes';
 import { useDebounced } from '../../../lib/useDebounced';
 import { srOnly } from '../srOnly';
@@ -80,6 +80,7 @@ export function NoteRow({ n }: { n: ReleaseNoteItem }) {
       sx={{ py: 2, borderBottom: `1px solid ${ds.line}`, display: 'flex', gap: 1.5, '&:last-of-type': { borderBottom: 0 } }}
     >
       <Box aria-hidden sx={{ width: 8, height: 8, mt: 1, borderRadius: '50%', flexShrink: 0, bgcolor: n.read ? 'transparent' : ds.accent }} />
+      <NoteCover url={n.coverUrl} small />
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <NoteMeta n={n} />
         <Link id={`note-${n.id}`} component={RouterLink} to={`/panel/yenilikler/${n.slug}`} state={state} underline="hover" color="text.primary" sx={{ display: 'block', mt: 0.75, fontWeight: n.read ? 500 : 600, fontSize: 16 }}>
@@ -403,6 +404,7 @@ export function ReleaseNoteDetailPage() {
             {t('Bu değişiklik {tarih} tarihinde yürürlüğe girer. Bağlantınızı o tarihten önce güncelleyin.', { tarih: effectiveText(n.effectiveAt) })}
           </Typography>
         )}
+        <NoteCover url={n.coverUrl} />
         <NoteBody body={n.body} />
         {!n.tryPath && n.moduleLabel && !n.relevant && (
           <Typography variant="body2" color="text.secondary">

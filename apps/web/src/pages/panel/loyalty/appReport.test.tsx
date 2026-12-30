@@ -50,6 +50,22 @@ describe('uygulama raporu', () => {
     expect(paths()).toEqual(['/mobile-admin/reports?businessId=b1&days=30']);
   });
 
+  it('kartlara yüklenen, harcanan ve duran para ile şube şube bahşişi gösterir; hareket yoksa bölümler çıkmaz', async () => {
+    get.mockResolvedValue({ ...fresh, prepaid: { loads: 2, loaded: 50000, granted: 0, spent: 20000, balance: 35000, cards: 3 }, tips: { total: 2200, count: 2, branches: [{ branchId: 'x', name: 'Moda', total: 1500, count: 1 }, { branchId: 'y', name: 'Bebek', total: 700, count: 1 }] } });
+    const { unmount } = mount(<ReportsTab businessId="b1" />);
+    expect((await screen.findByText('Yüklenen (2 yükleme)')).parentElement).toHaveTextContent('500,00');
+    expect(screen.getByText('Bugün kartlarda duran (3 kart)').parentElement).toHaveTextContent('350,00');
+    expect(screen.queryByText('Bedelsiz verilen')).toBeNull();
+    expect(screen.getByText('Moda').parentElement).toHaveTextContent('15,00');
+    expect(screen.getByText('2 adisyonda bahşiş bırakıldı.')).toBeInTheDocument();
+    unmount();
+    get.mockResolvedValue({ ...fresh, prepaid: { loads: 0, loaded: 0, granted: 0, spent: 0, balance: 0, cards: 0 }, tips: { total: 0, count: 0, branches: [] } });
+    mount(<ReportsTab businessId="b1" />);
+    await screen.findByText('Net tahsilat');
+    expect(screen.queryByText('Ön ödemeli ve hediye kart')).toBeNull();
+    expect(screen.queryByText('Uygulama siparişlerinde bahşiş')).toBeNull();
+  });
+
   it('hafta seçilince dönemin günleriyle okur ve dosya aynı dönem ve dağılımla iner', async () => {
     get.mockImplementation((p: string) => Promise.resolve(p.includes('group=') ? { ...fresh, groups: [{ ...figures, key: '2027-03-01', from: '2027-03-01', to: '2027-03-07', ratingAvg: null }] } : fresh));
     mount(<ReportsTab businessId="b1" />);

@@ -10,10 +10,11 @@ import { ApiError } from '../../../api/client';
 import { ConfirmDialog, errorText, Loading } from '../../../components/common';
 import { API_BASE } from '../../../config';
 import { t } from '../../../i18n';
-import { fmtDateTime } from '../../../lib/format';
+import { fmtDateTime, fmtPct } from '../../../lib/format';
 import { languageName } from '../../../lib/itemInfo';
 import { categoryPath } from '../../../lib/menuTree';
 import type { MenuAdmin, MenuItem } from '../../../lib/pos';
+import { parsePercent } from '../../../lib/posCatalog';
 import { usePosMenu } from '../../../lib/posPanel';
 import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
 import { searchKey } from '../../../lib/searchKey';
@@ -386,13 +387,45 @@ function ChannelFields({ channel, item, value, p, languages, upload, onChange }:
   </details>;
 }
 
-interface AppSettings { pickup: boolean; hideImages: boolean; priceSource: string | null }
+interface AppDiscount { target: string; percentBp: number }
+interface AppSettings { pickup: boolean; hideImages: boolean; priceSource: string | null; /** Yalnız yanıtta varsa gösterilir. */ discounts?: AppDiscount[] }
+
+/** Uygulamadan verilen gel-al siparişinde geçen indirim: ürün ya da kategori başına yüzde. */
+function AppDiscounts({ businessId, value, busy, onChange }: { businessId: string; value: AppDiscount[]; busy: boolean; onChange(v: { target: string; percentBp: number | null }, done?: () => void): void }) {
+  const { data: menu } = usePosMenu(businessId);
+  const [target, setTarget] = useState('');
+  const [rate, setRate] = useState('');
+  if (!menu) return null;
+  const categories = menu.categories.filter((c) => !c.archived).map((c) => ({ target: 'category:' + c.id, name: categoryPath(menu.categories, c.id) }));
+  const items = menu.items.filter((i) => i.active && !i.archived).map((i) => ({ target: 'item:' + i.id, name: i.name }));
+  const names = new Map([...categories, ...items].map((x) => [x.target, x.name]));
+  const nameOf = (id: string) => names.get(id) ?? t('Artık satılmıyor');
+  const percent = parsePercent(rate);
+  const bad = !!rate && (percent === null || percent < 0 || percent > 90);
+  const options = (rows: typeof items) => rows.map((x) => <option key={x.target} value={x.target}>{x.name}</option>);
+  const add = () => onChange({ target, percentBp: Math.round(percent! * 100) }, () => { setTarget(''); setRate(''); });
+  return <fieldset className="card stack">
+    <legend>{t('Uygulamadan gel-al indirimi')}</legend>
+    <small>{t('Yalnız uygulamadan verilen gel-al siparişinde geçer; masadan verilen sipariş QR menü fiyatıyla kalır. Menüde normal fiyat üstü çizili yazar. Ürüne verilen oran kategorininkinin yerine geçer, 0 yazılan ürün indirimsiz kalır.')}</small>
+    {!!value.length && <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>{value.map((r) => <li key={r.target} className="row rule">
+      <span style={{ flex: 1, minWidth: 0 }}>{nameOf(r.target)}</span><strong>{fmtPct(r.percentBp / 100, 2)}</strong>
+      <button type="button" aria-label={t('{ad}: kaldır', { ad: nameOf(r.target) })} onClick={() => onChange({ target: r.target, percentBp: null })}>{t('Kaldır')}</button>
+    </li>)}</ul>}
+    <div className="grid top">
+      <label>{t('Ürün ya da kategori')}<select value={target} onChange={(e) => setTarget(e.target.value)}>
+        <option value="">{t('Seçin')}</option><optgroup label={t('Kategoriler')}>{options(categories)}</optgroup><optgroup label={t('Ürünler')}>{options(items)}</optgroup></select></label>
+      <label>{t('İndirim (%)')}<input inputMode="decimal" maxLength={5} value={rate} aria-invalid={bad} onChange={(e) => setRate(e.target.value)} />
+        {bad && <small role="alert">{t('0 ile 90 arasında yazın.')}</small>}</label>
+    </div>
+    <div className="row"><button type="button" disabled={busy || !target || percent === null || bad} onClick={add}>{t('Ekle')}</button></div>
+  </fieldset>;
+}
 
 /** Uygulama menüsünün şube ayarı: gel-al, görseller, fiyat kaynağı. Seçilince hemen geçer. */
-export function AppMenuSettings({ branchId, priceSources }: { branchId: string; priceSources: string[] }) {
+export function AppMenuSettings({ branchId, businessId, priceSources }: { branchId: string; businessId?: string; priceSources: string[] }) {
   const path = `/pos/delivery/${branchId}/app`;
   const q = useAccountQuery<AppSettings>('pos-app-menu', path, true, [branchId]);
-  const save = useAccountMutation((api, v: Partial<AppSettings>) => api.put(path, v), ['pos-app-menu']);
+  const save = useAccountMutation((api, v: Partial<Omit<AppSettings, 'discounts'>> & { discount?: { target: string; percentBp: number | null } }) => api.put(path, v), ['pos-app-menu']);
   if (!q.data) return q.isPending ? <Loading /> : <p role="alert" className="card">{errorText(q.error)}</p>;
   const a = q.data;
   return <section className="card stack" aria-labelledby="app-menu-title" inert={save.isPending}>
@@ -404,6 +437,7 @@ export function AppMenuSettings({ branchId, priceSources }: { branchId: string; 
       <label>{t('Uygulamadaki fiyat')}<select value={a.priceSource ?? ''} onChange={(e) => save.mutate({ priceSource: e.target.value || null })}>
         <option value="">{t('QR menüyle aynı')}</option>{priceSources.map((s) => <option key={s} value={s}>{t(PRICE_SOURCE_LABEL[s] ?? s)}</option>)}</select></label>
     </div>
+    {a.discounts && businessId && <AppDiscounts businessId={businessId} value={a.discounts} busy={save.isPending} onChange={(discount, done) => save.mutate({ discount }, { onSuccess: done })} />}
     {save.isSuccess && <small role="status">{t('Kaydedildi.')}</small>}
     {!!save.error && <p role="alert">{errorText(save.error)}</p>}
   </section>;

@@ -24,7 +24,7 @@ import type { ApprovalPinDto, TicketCommandDto } from '../pos/pos.dto';
 import { cartOf, checkMinimum, quote, validateCart } from '../pos/qr/cart';
 import { checkAppPickup } from '../pos/qr/app-settings';
 import { checkOrderRules } from '../pos/qr/menu-rules';
-import { priceSourceOf } from '../pos/qr/price-source';
+import { appChannelOf } from '../pos/qr/app-discount';
 import { menuToken, ticketToken, validTicketToken } from '../pos/qr/menu';
 import { QrService } from '../pos/qr/qr.service';
 import { returnablePayments } from '../pos/payments';
@@ -134,7 +134,7 @@ export class MobilePosService {
     const lines = cartOf(dto as never) as CartLineDto[];
     await checkOrderRules(tx, { businessId: member.businessId, timezone }, cfg.qr, lines, null, 'APP');
     const ctx = ctxOf(member.accountId, branch, APP_ACTOR, appAccess(member.accountId, []));
-    const cart = await validateCart(tx, ctx, cfg.qr, lines, 'APP', priceSourceOf(cfg, 'APP'));
+    const cart = await validateCart(tx, ctx, cfg.qr, lines, 'APP', appChannelOf(cfg));
     const price = await quote(tx, ctx, cart, undefined, `c:${member.code}`);
     return { branch, cfg, lines, price };
   }
@@ -173,13 +173,13 @@ export class MobilePosService {
       if (prev) return { prev, member };
       const { branch, cfg, lines, price } = await this.prepareCart(tx, member, branchId, dto);
       checkMinimum(price, cfg.branch.minimum, cfg.qr.showRequestPrice);
-      if (!app) return { prev: null, member, branch, lines, priceSource: priceSourceOf(cfg, 'APP'), payment: null, first: false };
+      if (!app) return { prev: null, member, branch, lines, priceSource: appChannelOf(cfg), payment: null, first: false };
       if (price.total < 100) throw new BadRequestException('Bu tutar uygulamadan ödenemez; kasada ödeyin.');
       // Aynı siparişin alınmış ya da sonucu beklenen ödemesi varsa yeniden tahsil edilmez.
       const live = await tx.mobilePayment.findFirst({ where: { requestId: dto.requestId, status: { in: ['PENDING', 'PAID'] } } });
       if (live && live.memberId !== member.id) throw new ConflictException('Bu istek başka bir karta ait.');
       const payment = live ?? (await this.app.openPayment(tx, member, { amount: price.total, note: 'Gel-al siparişi', requestId: dto.requestId }));
-      return { prev: null, member, branch, lines, priceSource: priceSourceOf(cfg, 'APP'), payment, first: !live };
+      return { prev: null, member, branch, lines, priceSource: appChannelOf(cfg), payment, first: !live };
     });
     if (prep.prev) return this.pickupView(prep.member.accountId, prep.prev.id);
     const { member, branch, lines, priceSource } = prep as Required<typeof prep>;

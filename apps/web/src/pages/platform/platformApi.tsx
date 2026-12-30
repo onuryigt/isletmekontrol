@@ -264,11 +264,13 @@ export interface AccountDetail {
     suspendedReason: string | null;
     createdAt: string;
     businessModel?: BusinessModel;
+    /** Kaydın geldiği kampanya. */
+    signupSource?: { source?: string; medium?: string; campaign?: string } | null;
     effective: EffectiveState;
   };
   businesses: { id: string; name: string; archivedAt: string | null; createdAt: string }[];
   branches: { id: string; name: string; businessId: string; archivedAt: string | null; createdAt: string }[];
-  members: { id: string; userId: string; fullName: string; email: string; phone: string | null; emailVerified: boolean; role: string; isOwner: boolean; createdAt: string }[];
+  members: { id: string; userId: string; fullName: string; email: string; phone: string | null; emailVerified: boolean; marketingEmails?: boolean; role: string; isOwner: boolean; createdAt: string }[];
   subscription: {
     status: string;
     period: string;

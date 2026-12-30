@@ -25,7 +25,7 @@ describe('Üye uygulaması menü ayarı', () => {
 
   it('ayar yokken davranış bugünkü gibidir; bayrak ve varsayılanlar döner', async () => {
     expect((await k.api.get(k.panel).expect(200)).body.acceptsAppSettings).toBe(true);
-    expect((await k.api.get(k.panel + '/app').expect(200)).body).toMatchObject({ pickup: true, hideImages: false, priceSource: null });
+    expect((await k.api.get(k.panel + '/app').expect(200)).body).toMatchObject({ pickup: true, hideImages: false, priceSource: null, discounts: [] });
     expect(await listed()).toBe(true);
     expect((await k.send('APP', 'order')).status).toBe('PENDING');
   });
@@ -74,6 +74,70 @@ describe('Üye uygulaması menü ayarı', () => {
     await put({ priceSource: 'GETIR' }, 400);
     await put({ priceSource: null });
     expect((await k.find('APP'))?.price).toBe(10000);
+  });
+
+  describe('uygulamadan gel-al indirimi', () => {
+    const rule = (target: string, percentBp: number) => ({ target, percentBp });
+    const set = (target: string, percentBp: number | null) => put({ discount: { target, percentBp } });
+    afterEach(async () => {
+      for (const r of (await k.api.get(k.panel + '/app').expect(200)).body.discounts) await set(r.target, null);
+      await put({ priceSource: null });
+    });
+
+    it('ürüne verilen yüzde menüde, hesapta ve adisyonda aynıdır; normal fiyat yanında döner, QR menü ve kiosk değişmez', async () => {
+      expect(await set('item:' + k.item, 1500)).toMatchObject({ discounts: [rule('item:' + k.item, 1500)] });
+      expect(await k.find('APP')).toMatchObject({ price: 8500, discount: 1500 });
+      expect((await k.send('APP', 'quote')).total).toBe(8500);
+      await k.send('APP', 'order');
+      expect((await k.written()).unit_price).toBe(8500);
+      for (const s of ['QR', 'KIOSK'] as const) expect(await k.find(s)).toMatchObject({ price: 10000, discount: 0 });
+      await set('item:' + k.item, null);
+      expect(await k.find('APP')).toMatchObject({ price: 10000, discount: 0 });
+    });
+
+    it('indirim seçilen fiyat kaynağının üstüne uygulanır', async () => {
+      await k.save('/prices', { channel: 'TAKEAWAY', target: 'item:' + k.item, price: 7700 });
+      await put({ priceSource: 'TAKEAWAY', discount: rule('item:' + k.item, 1000) });
+      expect(await k.find('APP')).toMatchObject({ price: 6930, discount: 770 });
+      await k.send('APP', 'order');
+      expect((await k.written()).unit_price).toBe(6930);
+      await k.save('/prices', { channel: 'TAKEAWAY', target: 'item:' + k.item, price: null });
+    });
+
+    it('kategori indirimi alt kategoriye de geçer; en yakın kategori, sonra ürünün kendi oranı üstün gelir, sıfır indirimsiz bırakır', async () => {
+      const category = async (body: object) => (await k.api.post('/pos/menu/categories').send({ businessId: k.businessId, ...body }).expect(201)).body.id as string;
+      const root = await category({ name: 'Tatlılar' }), leaf = await category({ name: 'Sütlü', parentId: root });
+      const id = (await k.api.post('/pos/menu/items').send({ businessId: k.businessId, name: 'Sütlaç', price: 2000, menuCategoryId: leaf }).expect(201)).body.id;
+      const price = async () => (await k.find('APP', id))?.price;
+      await set('category:' + root, 1000);
+      expect(await price()).toBe(1800);
+      expect((await k.find('APP'))?.price).toBe(10000);
+      await set('category:' + leaf, 2000);
+      expect(await price()).toBe(1600);
+      await set('item:' + id, 0);
+      expect(await price()).toBe(2000);
+    });
+
+    it('her istek tek hedefi değiştirir: eski ekrandan eklenen indirim, bu sırada kaldırılmış olanı geri getirmez', async () => {
+      const other = (await k.api.post('/pos/menu/items').send({ businessId: k.businessId, name: 'Su', price: 1000 }).expect(201)).body.id as string;
+      await set('item:' + k.item, 5000);
+      await set('item:' + k.item, null);
+      expect((await set('item:' + other, 2000)).discounts).toEqual([rule('item:' + other, 2000)]);
+      expect((await k.find('APP'))?.price).toBe(10000);
+      // Aynı anda gelen iki değişiklik birbirini ezmez.
+      await Promise.all([set('item:' + k.item, 1000), set('item:' + other, 3000)]);
+      const now = (await k.api.get(k.panel + '/app').expect(200)).body.discounts;
+      expect(now).toHaveLength(2);
+      expect(now).toEqual(expect.arrayContaining([rule('item:' + k.item, 1000), rule('item:' + other, 3000)]));
+    });
+
+    it('başka işletmenin ürünü, bilinmeyen hedef, bütün liste ve sınır dışı oran reddedilir', async () => {
+      await put({ discount: rule('item:' + b.item, 1000) }, 400);
+      await put({ discount: rule('option:' + k.item, 1000) }, 400);
+      await put({ discounts: [rule('item:' + k.item, 1000)] }, 400);
+      for (const bp of [-1, 9001, 10.5]) await put({ discount: rule('item:' + k.item, bp) }, 400);
+      expect((await k.find('APP'))?.price).toBe(10000);
+    });
   });
 
   it('uygulamada gizlenen ürün uygulamada görünmez ve sipariş edilemez, QR menü ve kioskta kalır', async () => {

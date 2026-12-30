@@ -24,11 +24,13 @@ const dict: Dictionary = {
   'Müşteri ya da tedarikçi kartında değişiklik önerir.': 'Propone un cambio en una ficha de cliente o proveedor.',
   'Öneri ayrıntısı': 'Detalle de la propuesta',
   'Panelde onayınızı bekler.': 'Espera su aprobación en el panel.',
+  'Reçetesi olmayan ürün ya da yarı mamul için reçete önerir; var olan reçeteyi değiştirmez.': 'Propone una receta para un producto o semielaborado que no la tiene; no cambia las recetas existentes.',
   'Taslak vardiya planına vardiya ekler; personele duyurulmaz.': 'Añade un turno al plan en borrador; no se avisa al personal.',
   'Yalnız taslak yazar.': 'Solo escribe borradores.',
   'Yazabileceği işlemler (isteğe bağlı)': 'Operaciones que puede escribir (opcional)',
   'Yazmayı kapat': 'Desactivar escritura',
   'Yeni müşteri ya da tedarikçi kartı önerir.': 'Propone una nueva ficha de cliente o proveedor.',
+  'Yeni stok kategorisi önerir; boş kaldıkça geri alınabilir.': 'Propone una nueva categoría de stock; se puede deshacer mientras esté vacía.',
   'Yetkinizle verebileceğiniz yazma işlemi yok.': 'Sus permisos no le permiten conceder operaciones de escritura.',
 };
 

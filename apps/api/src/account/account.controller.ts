@@ -3,7 +3,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Pu
 import { CurrentSessionId, CurrentUserId, Public, SignOut, UserOnly } from '../common/decorators';
 import { LIMITS, RateLimit } from '../common/rate-limit';
 import { AccountService } from './account.service';
-import { ChangePasswordDto, EmailChangeConfirmDto, EmailChangeDto, UpdateProfileDto } from './account.dto';
+import { ChangePasswordDto, EmailChangeConfirmDto, EmailChangeDto, MarketingEmailsDto, UpdateProfileDto } from './account.dto';
 
 /**
  * Hesabım (54. aşama): kişinin kendi profili, parolası, e-postası ve açık
@@ -24,6 +24,12 @@ export class AccountController {
   @Put('me/profile')
   updateProfile(@CurrentUserId() userId: string, @Body() dto: UpdateProfileDto) {
     return this.account.updateProfile(userId, dto.fullName);
+  }
+
+  @UserOnly()
+  @Put('me/marketing-emails')
+  marketingEmails(@CurrentUserId() userId: string, @Body() dto: MarketingEmailsDto) {
+    return this.account.setMarketingEmails(userId, dto.enabled);
   }
 
   @UserOnly()

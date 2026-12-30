@@ -26,6 +26,8 @@ export interface ProvisionInput {
   businessModel?: BusinessModel;
   /** Deneme süresi (gün); fiyat ayarından gelir. */
   trialDays?: number;
+  /** Kaydın geldiği kampanya. */
+  signupSource?: Record<string, string>;
   now?: Date;
 }
 
@@ -40,6 +42,7 @@ export async function provisionAccount(tx: Tx, input: ProvisionInput) {
       name: input.accountName,
       status: 'TRIAL',
       businessModel: input.businessModel ?? 'SINGLE',
+      signupSource: input.signupSource,
       trialEndsAt: new Date(now.getTime() + (input.trialDays ?? DEFAULT_PRICING.trialDays) * 24 * 60 * 60 * 1000),
     },
   });

@@ -31,6 +31,12 @@ const click = async (name: string | RegExp) => userEvent.click(await screen.find
 const choose = async (label: string | RegExp, option: string) => { await userEvent.click(screen.getByRole('combobox', { name: label })); await userEvent.click(await screen.findByRole('option', { name: option })); };
 
 describe('ürün paketleri', () => {
+  it('paket tek tek alımdan ucuzsa aradaki tutarı gösterir', async () => {
+    open({ 'GET /pos/packages': { packages: [pack({ separately: 120000 }), pack({ id: 'p2', name: '10 çay', separately: null })] } });
+    expect(await screen.findByRole('article', { name: '10 kahve' })).toHaveTextContent(/Tek tek alınsa.*1\.200,00/);
+    expect(screen.getByRole('article', { name: '10 çay' })).not.toHaveTextContent('Tek tek alınsa');
+  });
+
   it('paketi kaydeder; paket ürünü paketle alınanlar arasında çıkmaz', async () => {
     const sent: unknown[] = [];
     open({ 'POST /pos/packages': (r: FakeRequest) => { sent.push(r.body); return sent.length === 1 ? reply(409, { code: 'PACKAGE_ITEM_TAKEN', message: 'Bu ürüne bağlı paket var.' }) : pack({ id: 'p2' }); } });

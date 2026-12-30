@@ -56,7 +56,7 @@ export class AccountService {
     return this.db.run({ userId }, async (tx) => {
       const user = await tx.user.findUnique({
         where: { id: userId },
-        select: { id: true, email: true, fullName: true, phone: true, emailVerifiedAt: true, phoneVerifiedAt: true, passwordChangedAt: true, createdAt: true },
+        select: { id: true, email: true, fullName: true, phone: true, emailVerifiedAt: true, phoneVerifiedAt: true, marketingEmailsAt: true, passwordChangedAt: true, createdAt: true },
       });
       if (!user) throw new UnauthorizedException();
       const memberships = await tx.membership.findMany({
@@ -80,6 +80,7 @@ export class AccountService {
           emailVerified: !!user.emailVerifiedAt,
           phoneVerified: !!(user.phone && user.phoneVerifiedAt),
           createdAt: user.createdAt,
+          marketingEmails: !!user.marketingEmailsAt,
         },
         memberships: memberships.map((m) => ({ accountId: m.account.id, accountName: m.account.name, roleName: m.role.name, isOwner: m.role.isOwner, since: m.createdAt })),
         pendingEmailChange: pending ? { newEmail: pending.newEmail, requestedAt: pending.createdAt, expiresAt: pending.expiresAt } : null,
@@ -101,6 +102,15 @@ export class AccountService {
       await tx.user.update({ where: { id: userId }, data: { fullName } });
       await recordSecurityEvent(tx, userId, 'PROFILE_UPDATED', { field: 'fullName' });
       return { fullName };
+    });
+  }
+
+  /** Tanıtım e-postası izni. Hesapla ilgili e-postalar (fatura, ödeme, parola) bundan bağımsızdır. */
+  async setMarketingEmails(userId: string, enabled: boolean) {
+    return this.db.run({ userId }, async (tx) => {
+      const { count } = await tx.user.updateMany({ where: { id: userId, marketingEmailsAt: enabled ? null : { not: null } }, data: { marketingEmailsAt: enabled ? new Date() : null } });
+      if (count) await recordSecurityEvent(tx, userId, 'PROFILE_UPDATED', { field: 'marketingEmails', enabled });
+      return { marketingEmails: enabled };
     });
   }
 

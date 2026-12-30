@@ -1,11 +1,12 @@
 import { guestWords } from './guestWords';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './kioskAccess.css';
 import { API_BASE } from '../../../config';
 import { fmtMoney } from '../../../lib/format';
 import { KioskVoice, type KioskStep } from './KioskVoice';
 import { GuestMenu, MenuLanguage, type Menu } from './MobileMenu';
 import { useRead } from './shared';
+import { say } from './guestSay';
 import type { Client } from './types';
 
 export function SalesKiosk({ api }: { api: Client }) {
@@ -27,9 +28,15 @@ export function kioskReel(data: (Menu & { kioskSlides?: KioskSlide[] }) | undefi
   return (data?.style.slides ?? []).map((url, i) => ({ id: 'qr' + i, kind: 'IMAGE', title: null, url, durationSec: 6, product: null }));
 }
 
-function KioskSession({ api, reset }: { api: Client; reset: () => void }) {
+function KioskSession({ api: device, reset }: { api: Client; reset: () => void }) {
+  const guestLang = useRef('tr');
+  const api = useMemo<Client>(() => ({
+    get: path => device.get(path),
+    post: (path, body) => (guestLang.current === 'tr' ? device.post(path, body) : device.post(path, body, guestLang.current)),
+  }), [device]);
   const { data, error, refresh } = useRead<Menu & { kioskSlides?: KioskSlide[] }>(api, '');
   const [lang, setLang] = useState('tr');
+  guestLang.current = lang;
   const w = guestWords(lang);
   const [step, setStep] = useState<KioskStep>();
   const [low, setLow] = useState(false);
@@ -78,7 +85,7 @@ function KioskSession({ api, reset }: { api: Client; reset: () => void }) {
             <h1>{data?.name ?? 'Kiosk'}</h1>
             {data && <MenuLanguage menu={data} lang={lang} change={setLang} />}
             {error ? <p role="alert">{error} <button onClick={refresh}>{w.refresh}</button></p>
-              : !data ? 'Menü hazırlanıyor…' : data.kioskSettings?.outOfService ? w.outOfService
+              : !data ? say(lang, 'Menü hazırlanıyor…') : data.kioskSettings?.outOfService ? w.outOfService
                 : !data.open ? w.kitchenClosed
                 : <button className="go" onClick={() => start(true)}>{w.startOrder}</button>}
           </div>

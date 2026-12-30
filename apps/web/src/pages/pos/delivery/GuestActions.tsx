@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
+import { say } from './guestSay';
 import { guestWords } from './guestWords';
 import type { Client } from './types';
-import { CustomFeedback, useGuestForm } from './GuestFeedbackForm';
+import { CustomFeedback, feedbackWords, useGuestForm } from './GuestFeedbackForm';
 
 type Payment = { amount: number; points: number; remaining: number; paid: boolean };
 type OrderState = { number: string; status: string };
@@ -65,7 +66,7 @@ export function Tracking({ receipt, api, session, reset, lang = 'tr' }: { lang?:
   </section>;
 }
 
-export function Feedback({ api, session, lang }: { api: Client; session: string; lang?: string }) {
+export function Feedback({ api, session, lang = 'tr' }: { api: Client; session: string; lang?: string }) {
   const form = useGuestForm(api); // qr2: etkin özel form varsa onu göster
   const [sent, done] = useState(false);
   const [stars, rate] = useState(0);
@@ -75,20 +76,21 @@ export function Feedback({ api, session, lang }: { api: Client; session: string;
   const [error, fail] = useState('');
   const [busy, wait] = useState(false);
   if (form) return <CustomFeedback form={form} api={api} session={session} lang={lang} />;
-  if (sent) return <p role="status">Görüşünüz için teşekkür ederiz.</p>;
-  return <details className="card"><summary>Geri bildirim ver</summary>
+  const f = feedbackWords(lang);
+  if (sent) return <p role="status" lang={lang}>{f.thanks}</p>;
+  return <details className="card" lang={lang}><summary>{f.open}</summary>
     <div className="stack">
-      <div className="row">Puanınız {[1, 2, 3, 4, 5].map(n => <button key={n} aria-label={n + ' yıldız'} aria-pressed={stars === n} onClick={() => rate(n)}>{n <= stars ? '★' : '☆'}</button>)}</div>
-      <div className="row">Deneyiminiz nasıldı? {Object.entries({ GOOD: '🙂 İyi', OK: '😐 Orta', BAD: '🙁 Kötü' }).map(([id, label]) =>
-        <button key={id} aria-pressed={mood === id} onClick={() => setMood(id)}>{label}</button>)}</div>
-      <div className="row">Tavsiye eder misiniz? {[true, false].map(v => <button key={String(v)} aria-pressed={recommend === v} onClick={() => choose(v)}>{v ? 'Evet' : 'Hayır'}</button>)}</div>
-      <label>Görüşünüz<textarea value={comment} onChange={e => write(e.target.value)} maxLength={500} /></label>
+      <div className="row">{say(lang, 'Puanınız')} {[1, 2, 3, 4, 5].map(n => <button key={n} aria-label={say(lang, '{n} yıldız', { n })} aria-pressed={stars === n} onClick={() => rate(n)}>{n <= stars ? '★' : '☆'}</button>)}</div>
+      <div className="row">{say(lang, 'Deneyiminiz nasıldı?')} {([['GOOD', '🙂', 'İyi'], ['OK', '😐', 'Orta'], ['BAD', '🙁', 'Kötü']] as const).map(([id, face, label]) =>
+        <button key={id} aria-pressed={mood === id} onClick={() => setMood(id)}>{face} {say(lang, label)}</button>)}</div>
+      <div className="row">{say(lang, 'Tavsiye eder misiniz?')} {[true, false].map(v => <button key={String(v)} aria-pressed={recommend === v} onClick={() => choose(v)}>{v ? f.yes : f.no}</button>)}</div>
+      <label>{say(lang, 'Görüşünüz')}<textarea value={comment} onChange={e => write(e.target.value)} maxLength={500} /></label>
       {error && <p role="alert">{error}</p>}
       <button disabled={busy || !(stars || mood || recommend != null || comment.trim())} onClick={async () => {
         wait(true);
         try { await api.post('/feedback', { session, stars: stars || undefined, mood: mood || undefined, recommend, comment }); done(true); }
         catch (e) { fail(errorText(e)); } finally { wait(false); }
-      }}>Görüşümü gönder</button>
+      }}>{f.send}</button>
     </div>
   </details>;
 }

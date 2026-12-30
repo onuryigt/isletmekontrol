@@ -10,9 +10,10 @@ import { t } from '../../../../i18n';
 import { fmtDay, fmtLongDay, fmtNumber } from '../../../../lib/format';
 import { clockIn, phoneText, RESERVATION_STATUS_LABEL, type Reservation, type ReservationDay, type ReservationStatus, shiftDay, useReservationBranches, useReservationDay, useReservationWrite } from '../../../../lib/reservations';
 import { useSharedBranch } from '../../../../lib/sharedBranch';
+import { whatsappLink } from '../../../../lib/whatsapp';
 import { BranchPicker, NoUnits } from '../common';
 import { GuestDialog } from './GuestDialog';
-import { guestMessage, shopName, whatsappUrl } from './guestMessage';
+import { guestMessage, shopName } from './guestMessage';
 import { OnlinePageDialog } from './OnlinePageDialog';
 import { type FormMode, ReservationForm } from './ReservationForm';
 
@@ -122,7 +123,7 @@ function ReservationRow({ r, d, shop, onForm, onEnd, onGuest }: { r: Reservation
           {['PENDING', 'WAITING', 'CONFIRMED', 'SEATED'].includes(r.status) && <Button onClick={() => onForm('edit', r)}>{t('Düzelt')}</Button>}
           {r.status === 'CONFIRMED' && Date.parse(r.startsAt) <= now && <Button onClick={() => onEnd('no-show', r)}>{t('Gelmedi')}</Button>}
           {['WAITING', 'CONFIRMED', 'TICKET_CANCELLED'].includes(r.status) && <Button color="error" onClick={() => onEnd('cancel', r)}>{t('İptal et')}</Button>}
-          {message && <Button component="a" href={whatsappUrl(r.guest!.phone, message.text)} target="_blank" rel="noopener noreferrer">{message.label}</Button>}
+          {message && <Button component="a" href={whatsappLink(r.guest!.phone, message.text).href} target="_blank" rel="noopener noreferrer">{message.label}</Button>}
           {['CANCELLED', 'REJECTED', 'NO_SHOW', 'TICKET_CANCELLED'].includes(r.status) && Date.parse(r.endsAt) > now && <Button onClick={() => onForm('confirm', r)}>{t('Geri aç')}</Button>}
         </Stack>
       </Stack>

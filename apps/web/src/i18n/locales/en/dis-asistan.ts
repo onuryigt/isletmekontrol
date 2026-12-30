@@ -24,11 +24,13 @@ const dict: Dictionary = {
   'Müşteri ya da tedarikçi kartında değişiklik önerir.': 'Suggests a change to a customer or supplier card.',
   'Öneri ayrıntısı': 'Suggestion details',
   'Panelde onayınızı bekler.': 'Waits for your approval in the panel.',
+  'Reçetesi olmayan ürün ya da yarı mamul için reçete önerir; var olan reçeteyi değiştirmez.': 'Suggests a recipe for a product or semi-finished item that has none; it never changes an existing recipe.',
   'Taslak vardiya planına vardiya ekler; personele duyurulmaz.': 'Adds a shift to the draft schedule; staff are not notified.',
   'Yalnız taslak yazar.': 'Writes drafts only.',
   'Yazabileceği işlemler (isteğe bağlı)': 'Actions it can write (optional)',
   'Yazmayı kapat': 'Turn off writing',
   'Yeni müşteri ya da tedarikçi kartı önerir.': 'Suggests a new customer or supplier card.',
+  'Yeni stok kategorisi önerir; boş kaldıkça geri alınabilir.': 'Suggests a new stock category; it can be undone while it is empty.',
   'Yetkinizle verebileceğiniz yazma işlemi yok.': 'Your role does not let you grant any write actions.',
 };
 

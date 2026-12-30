@@ -65,6 +65,8 @@ model User {
   avatarKey         String?   @map("avatar_key")
   avatarMime        String?   @map("avatar_mime")
   avatarUpdatedAt   DateTime? @map("avatar_updated_at")
+  /// Tanıtım e-postası almayı kabul ettiği an. Boşsa izin yoktur; tanıtım e-postası gönderilemez.
+  marketingEmailsAt DateTime? @map("marketing_emails_at")
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
   /// u-merkez G10: iki adımlı doğrulama (TOTP). Anahtarlar şifreli; yedek kodların yalnız özetleri.
@@ -95,6 +97,8 @@ model Account {
   name                 String
   status               AccountStatus      @default(TRIAL)
   trialEndsAt          DateTime?          @map("trial_ends_at")
+  /// Kaydın geldiği kampanya: { source, medium?, campaign? }.
+  signupSource         Json?              @map("signup_source")
   /// Ücretli erişimin bittiği an (dönem sonu + varsa ek süre). Bu andan
   /// sonra ACTIVE hesap salt okunur sayılır. Abonelik servisi günceller.
   accessEndsAt         DateTime?          @map("access_ends_at")
@@ -7528,6 +7532,8 @@ model ReleaseNote {
   bannerUntil   DateTime?        @map("banner_until")
   /// Panelin ana sayfasında metniyle bu ana kadar durur; boşsa ana sayfaya çıkmaz.
   homeUntil     DateTime?        @map("home_until")
+  /// Kapak görselinin kimliği (`ReleaseNoteCover.id`); her yüklemede değişir.
+  coverId       String?          @map("cover_id") @db.Uuid
   createdById   String?          @map("created_by_id") @db.Uuid
   createdByName String?          @map("created_by_name")
   archivedAt    DateTime?        @map("archived_at")
@@ -7535,9 +7541,22 @@ model ReleaseNote {
   updatedAt     DateTime         @updatedAt @map("updated_at")
 
   reads ReleaseNoteRead[]
+  cover ReleaseNoteCover?
 
   @@index([publishedAt])
   @@map("release_notes")
+}
+
+/// Yenilik notunun kapağı (WebP); notlar okunurken yüklenmesin diye ayrı durur.
+model ReleaseNoteCover {
+  id        String   @id @default(uuid()) @db.Uuid
+  noteId    String   @unique @map("note_id") @db.Uuid
+  data      Bytes
+  createdAt DateTime @default(now()) @map("created_at")
+
+  note ReleaseNote @relation(fields: [noteId], references: [id], onDelete: Cascade)
+
+  @@map("release_note_covers")
 }
 
 /// Kişinin bir sürüm notunu okuduğu an (kişi + hesap başına; menü rozeti buradan).
@@ -15066,6 +15085,8 @@ model MobileContent {
   frames        Json?
   /// Hikâye kapağı; boşsa ilk kare gösterilir.
   coverUrl      String?   @map("cover_url")
+  /// Yazının videosu; yalnız yüklenen dosya (MobileFile).
+  videoUrl      String?   @map("video_url")
   /// Yazının kısa açıklaması. Yazının zengin metni `body` alanındadır (temizlenmiş).
   summary       String?
   linkUrl       String?   @map("link_url")

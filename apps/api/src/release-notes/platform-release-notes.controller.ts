@@ -1,5 +1,7 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 
+import { singleFileUpload } from '../account/account-files';
+import { MOBILE_IMAGE_MAX_BYTES } from '../mobile-app/mobile-files';
 import { CurrentPlatformAdmin, PlatformActor, PlatformOnly } from '../platform/decorators';
 import { PlatformReleaseNoteListDto, PublishDto, ReleaseNoteDto } from './release-notes.dto';
 import { ReleaseNotesService } from './release-notes.service';
@@ -25,6 +27,21 @@ export class PlatformReleaseNotesController {
   @PlatformOnly('ADMIN')
   update(@CurrentPlatformAdmin() actor: PlatformActor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReleaseNoteDto) {
     return this.notes.update(actor, id, dto);
+  }
+
+  /** Kapak görseli (multipart, alan adı `file`). */
+  @Post(':id/cover')
+  @HttpCode(200)
+  @PlatformOnly('ADMIN')
+  @UseInterceptors(singleFileUpload(MOBILE_IMAGE_MAX_BYTES))
+  cover(@CurrentPlatformAdmin() actor: PlatformActor, @Param('id', ParseUUIDPipe) id: string, @UploadedFile() file: { buffer: Buffer } | undefined) {
+    return this.notes.setCover(actor, id, file?.buffer);
+  }
+
+  @Delete(':id/cover')
+  @PlatformOnly('ADMIN')
+  removeCover(@CurrentPlatformAdmin() actor: PlatformActor, @Param('id', ParseUUIDPipe) id: string) {
+    return this.notes.setCover(actor, id, undefined, true);
   }
 
   @Post(':id/publish')

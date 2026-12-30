@@ -4,7 +4,7 @@ import { Container, MenuItem, TextField } from '@mui/material';
 import { createTheme, ThemeProvider, useTheme } from '@mui/material/styles';
 import { type ReactNode, useEffect, useMemo } from 'react';
 
-import { currentLanguage, isPanelLanguage, LANGUAGE_NAMES, MUI_LOCALES, PANEL_LANGUAGES, setLanguage, useLanguage } from '../../i18n';
+import { currentLanguage, guessLanguage, isPanelLanguage, LANGUAGE_NAMES, MUI_LOCALES, PANEL_LANGUAGES, setLanguage, useLanguage } from '../../i18n';
 import { rtlPlugin } from '../../i18n/rtl';
 
 const MEMBER_LANGUAGE_KEY = 'uye-dil';
@@ -23,7 +23,8 @@ export function MemberLanguage({ children }: { children: () => ReactNode }) {
     const previous = currentLanguage();
     try {
       const saved = localStorage.getItem(MEMBER_LANGUAGE_KEY);
-      if (isPanelLanguage(saved)) void setLanguage(saved, { remember: false });
+      // Seçim yoksa uygulama telefonun dilinde açılır.
+      void setLanguage(isPanelLanguage(saved) ? saved : guessLanguage(), { remember: false });
     } catch { /* Depolama kapalıysa seçim yalnız bu oturumda kalır. */ }
     return () => { void setLanguage(previous, { remember: false }); };
   }, []);

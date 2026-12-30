@@ -2,7 +2,9 @@
 import type { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Client } from 'pg';
+import request from 'supertest';
 
+import { defaults } from '../src/pos/delivery/settings';
 import { type DeliveryKit, deliveryKit } from './pos-delivery-kit';
 import { kitchenApp } from './pos6-kit';
 
@@ -195,6 +197,47 @@ describe('Ürün paketi', () => {
     expect(packages[0].lineIds).toEqual([t.lines.find((l: any) => l.name === 'Çay').id]);
     expect(await code(t, { type: 'USE_PACKAGE', lineId: t.lines[0].id, packageGrantId: packages[0].id })).toEqual([409, 'PACKAGE_ITEM']);
     await a.api.put(`${P}/${pack}`).send(body()).expect(200);
+  });
+
+  it('müşteri uygulamasında yalnız kendi paketlerinin kalan hakkını görür; biten paket listeden düşer', async () => {
+    const http = () => request(app.getHttpServer());
+    await a.api.put('/loyalty/program').send({ businessId: a.businessId, type: 'STAMP', active: true, name: 'Kart' }).expect(200);
+    const appToken = (await a.api.get('/mobile-admin').query({ businessId: a.businessId }).expect(200)).body.appToken;
+    const { code: card, session } = (await http().post('/mobile-app/join').set('x-app-token', appToken).send({ name: 'Zeynep Deneme', consent: true }).expect(201)).body;
+    const mine = async () => (await http().get('/mobile-app/extras').set('x-member-session', session).expect(200)).body.packages;
+    expect(await mine()).toEqual([]);
+    await a.api.put(`${P}/${pack}`).send(body({ dailyLimit: 2 })).expect(200);
+    await sell(card);
+    await sell(AYSE);
+    const view = { name: '3 kahve paketi', items: ['Kahve'], total: 3, left: 3, leftToday: 2, dailyLimit: 2, daysLeft: 29 };
+    expect(await mine()).toEqual([{ id: expect.any(String), expiresOn: expect.any(String), ...view }]);
+    const [g] = await mine();
+    const t = await open(card, [coffee, 2]);
+    await cmd(t, { type: 'USE_PACKAGE', lineId: t.lines[0].id, packageGrantId: g.id });
+    expect(await mine()).toMatchObject([{ left: 1, leftToday: 0 }]);
+    await db.query("UPDATE pos_package_grants SET expires_on = '2020-01-01' WHERE id = $1", [g.id]);
+    expect(await mine()).toEqual([]);
+    await a.api.put(`${P}/${pack}`).send(body()).expect(200);
+  });
+
+  it('menüde ve panelde paketin yanında ürünlerin tek tek alınsa tutarı görünür; paket ucuz değilse görünmez', async () => {
+    const table = await a.table();
+    await a.save('/menu', { ...defaults.qr, published: true });
+    const token = (await a.api.get(a.panel).expect(200)).body.links.find((l: { id: string }) => l.id === table).url.split('#')[1];
+    const shown = async () => ({
+      menu: (await request(app.getHttpServer()).get('/pos/qr').set('x-menu-token', token).expect(200)).body.items.find((i: { id: string }) => i.id === packItem).separately,
+      panel: (await a.api.get(P).query({ businessId: a.businessId }).expect(200)).body.packages[0].separately,
+    });
+    expect(await shown()).toEqual({ menu: 18_000, panel: 18_000 });
+    // Farklı fiyatlı ürünlerde ve kategoride tek bir tutar söylenemez.
+    await a.api.put(`${P}/${pack}`).send(body({ itemIds: [coffee, tea] })).expect(200);
+    expect(await shown()).toEqual({ menu: undefined, panel: null });
+    await a.api.put(`${P}/${pack}`).send(body({ quantity: 2 })).expect(200);
+    expect(await shown()).toEqual({ menu: undefined, panel: null });
+    await a.api.put(`${P}/${pack}`).send(body()).expect(200);
+    await a.api.post(`${P}/${pack}/archive`).send({ archived: true }).expect(200);
+    expect((await shown()).menu).toBeUndefined();
+    await a.api.post(`${P}/${pack}/archive`).send({ archived: false }).expect(200);
   });
 
   it('satışı kapatılan paket yeni hak doğurmaz, satılmış hak kullanılır', async () => {

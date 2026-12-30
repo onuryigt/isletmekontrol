@@ -45,7 +45,7 @@ export class AuthController {
   @Public()
   @Get('auth/signup/form')
   signupForm() {
-    return { formToken: newFormToken() };
+    return { formToken: newFormToken(), accepts: ['marketingEmails', 'source'] };
   }
 
   @Public()

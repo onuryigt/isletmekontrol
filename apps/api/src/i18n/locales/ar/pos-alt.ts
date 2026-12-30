@@ -821,6 +821,13 @@ const sozluk: Record<string, string> = {
   "Transfer iptal edilmiş.": "تم إلغاء التحويل.",
   "Bu işlem anahtarın şubelerinin dışında.": "هذه العملية خارج فروع المفتاح.",
   "Anahtarı açan kişinin bu şubede depo transferi yetkisi kalmamış. Yetkisi olan biri anahtarı yenilemeli.": "لم يعد لدى من فتح المفتاح صلاحية التحويل في هذا الفرع. يجب أن يجدد المفتاح شخص مخوّل.",
+  "İndirim yapılacak ürün ya da kategori bulunamadı.": "لم يتم العثور على المنتج أو الفئة المراد تخفيضها.",
+  "MP4 ya da WebM biçiminde en fazla 25 MB bir video seçin.": "اختر فيديو بصيغة MP4 أو WebM لا يتجاوز 25 ميغابايت.",
+  "Yüklenen video bulunamadı. Videoyu yeniden seçin.": "لم يتم العثور على الفيديو المرفوع. اختره من جديد.",
+  "Video alanı doldu (500 MB). Eski yazılardan video kaldırıp yarın yeniden deneyin.": "امتلأت مساحة الفيديو (500 ميغابايت). أزل الفيديو من المقالات القديمة وحاول غدًا.",
+  "Video bulunamadı.": "الفيديو غير موجود.",
+  "Video yalnız yazıya eklenir.": "لا يمكن إضافة الفيديو إلا إلى مقال.",
+  "En çok 500 indirim tanımlanır.": "يمكن تحديد 500 خصم كحد أقصى.",
 };
 
 export default sozluk;

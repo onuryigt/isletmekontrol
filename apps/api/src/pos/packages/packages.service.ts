@@ -11,7 +11,7 @@ import { PosEventsService } from '../events.service';
 import type { StaffCtx } from '../pos-auth.service';
 import { entitledMember } from '../promo-rights';
 import { assertTicketsVisible } from '../ticket-visibility';
-import { coveredLines, grantRows, type GrantUse, leftOf, leftToday, packageMember, readGrants, stateOf } from './packages';
+import { coveredLines, daysLeft, grantRows, type GrantUse, leftOf, leftToday, packageMember, readGrants, separatePrice, stateOf } from './packages';
 import type { GrantListQueryDto, SavePackageDto, UpdateGrantDto } from './packages.dto';
 
 const PERM = 'POS_MANAGE';
@@ -22,7 +22,7 @@ export const SOON_DAYS = 5;
 const grantView = (g: GrantUse) => ({
   id: g.id, packageId: g.packageId, name: g.name, member: g.memberId ? { id: g.memberId, name: g.memberName, code: g.memberCode } : null,
   state: stateOf(g), total: g.total, used: g.used, left: leftOf(g), dailyLimit: g.dailyLimit, usedToday: g.usedToday, leftToday: leftToday(g),
-  expiresOn: g.expiresOn, daysLeft: g.expiresOn ? Math.round((Date.parse(g.expiresOn) - Date.parse(g.today)) / 86_400_000) : null,
+  expiresOn: g.expiresOn, daysLeft: daysLeft(g),
   soldAt: g.soldAt, ticketId: g.ticketId, ticketNumber: g.ticketNumber, branch: { id: g.branchId, name: g.branchName }, note: g.note,
 });
 
@@ -54,7 +54,7 @@ export class ItemPackagesService {
   }
 
   private async views(tx: Tx, rows: PosItemPackage[]) {
-    const items = new Map((await tx.posMenuItem.findMany({ where: { id: { in: [...new Set(rows.flatMap((p) => [p.menuItemId, ...p.itemIds]))] } }, select: { id: true, name: true, price: true, archivedAt: true } })).map((i) => [i.id, i]));
+    const items = new Map((await tx.posMenuItem.findMany({ where: { id: { in: [...new Set(rows.flatMap((p) => [p.menuItemId, ...p.itemIds]))] } }, select: { id: true, name: true, price: true, archivedAt: true, saleUnit: true, openPrice: true } })).map((i) => [i.id, i]));
     const categories = new Map((await tx.posMenuCategory.findMany({ where: { id: { in: [...new Set(rows.flatMap((p) => p.categoryIds))] } }, select: { id: true, name: true } })).map((c) => [c.id, c]));
     const grants = rows.length ? await readGrants(tx, Prisma.sql`g.package_id = ANY(${rows.map((p) => p.id)}::uuid[])`) : [];
     return rows.map((p) => {
@@ -62,7 +62,7 @@ export class ItemPackagesService {
       const active = mine.filter((g) => stateOf(g) === 'ACTIVE');
       const item = items.get(p.menuItemId);
       return {
-        id: p.id, menuItemId: p.menuItemId, name: item?.name ?? '', price: item?.price ?? null, itemArchived: !item || !!item.archivedAt,
+        id: p.id, menuItemId: p.menuItemId, name: item?.name ?? '', price: item?.price ?? null, separately: separatePrice(p, item?.price, (id) => (items.get(id)?.archivedAt || items.get(id)?.saleUnit === 'KG' || items.get(id)?.openPrice ? null : items.get(id)?.price)), itemArchived: !item || !!item.archivedAt,
         items: p.itemIds.flatMap((id) => (items.has(id) ? { id, name: items.get(id)!.name } : [])), categories: p.categoryIds.flatMap((id) => categories.get(id) ?? []),
         quantity: p.quantity, dailyLimit: p.dailyLimit, validDays: p.validDays, archived: !!p.archivedAt, updatedByName: p.updatedByName, updatedAt: p.updatedAt,
         sold: mine.filter((g) => g.total > 0).length, activeCount: active.length, leftTotal: active.reduce((a, g) => a + leftOf(g), 0),

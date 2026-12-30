@@ -11,7 +11,7 @@ import type { MyAccess } from '../api/types';
 import { NAV_GROUPS, navFor } from '../pages/panel/PanelLayout';
 import { ACCOUNT_ID, ownerAccess, signedInRoutes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
-import { canSeeTour, findTour, introTourFor, pageTourFor, pathSlug, sectionProgress, suggestedTour, TOUR_SECTIONS, tourForPath, tourIsHere, TOURS } from './guides';
+import { canSeeTour, findTour, introTourFor, pageTourFor, pathSlug, sectionProgress, suggestedTour, TOUR_SECTIONS, tourForPath, tourIsHere, TOURS, toursFor } from './guides';
 
 const KEY_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -32,6 +32,16 @@ describe('tur listesi', () => {
       expect(TOUR_SECTIONS).toContain(t.section);
       for (const s of t.steps) expect(s.optional && !s.target, `${t.key}: hedefsiz isteğe bağlı adım`).toBeFalsy();
     }
+  });
+
+  it('masasız işletmede masa rehberi ve masa adımı çıkmaz; bilgi gelmezse kalır', () => {
+    const access = fullOwner('SINGLE');
+    const keys = (a: MyAccess) => toursFor(a).map((t) => t.key);
+    const without = { ...access, tableSales: false };
+    expect(keys(access).filter((k) => !keys(without).includes(k)).sort()).toEqual([...TOURS.filter((t) => t.needsTables).map((t) => t.key)].sort());
+    expect(keys(access)).toContain('salon-bolum');
+    const salon = (a: MyAccess) => toursFor(a).find((t) => t.key === 'ilk-satis')!.steps.some((s) => s.path === '/panel/satis-ekrani/salon');
+    expect([salon(access), salon(without)]).toEqual([true, false]);
   });
 
   it('istenen bütün bölümlerde tur var', () => {
