@@ -78,6 +78,8 @@ export interface Move {
   note?: string | null;
   method?: string | null;
   reversesId?: string | null;
+  /** Bonusu doğuran yükleme. */
+  loadId?: string | null;
   paymentId?: string | null;
   ticketId?: string | null;
   ticketNumber?: number | null;
@@ -95,7 +97,7 @@ export async function post(tx: Tx, actor: GiftActor, group: Pick<PosGiftCardGrou
     m.card.balance += m.amount;
     return {
       id: m.id ?? randomUUID(), accountId: actor.accountId, businessId: group.businessId, groupId: group.id, cardId: m.card.id, branchId: actor.branchId,
-      kind: m.kind, amount: m.amount, balanceAfter: m.card.balance, method: m.method ?? null, note: m.note?.slice(0, 200) || null, reversesId: m.reversesId ?? null,
+      kind: m.kind, amount: m.amount, balanceAfter: m.card.balance, method: m.method ?? null, note: m.note?.slice(0, 200) || null, reversesId: m.reversesId ?? null, loadId: m.loadId ?? null,
       paymentId: m.paymentId ?? null, ticketId: m.ticketId ?? null, ticketNumber: m.ticketNumber ?? null, batchId: m.batchId ?? null, byName: actor.byName, businessDate: dbDay(day),
     };
   });

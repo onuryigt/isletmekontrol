@@ -15,6 +15,8 @@
 import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
+import { labelText } from '../i18n/label-text';
+import { COLLECT_METHOD_LABEL, type CollectMethod } from '../pos/accounts';
 import { bucketKey, buckets, type BucketSize } from '../reports/buckets';
 import { ITEM_UNITS } from '../sales/item-units';
 
@@ -172,6 +174,24 @@ export async function prepaidSummary(tx: Tx, businessId: string, from: string, t
       FROM pos_gift_card_entries WHERE business_id = ${businessId}::uuid AND ${range(Prisma.sql`business_date`, from, to)}) m,
       (SELECT COALESCE(SUM(balance), 0)::float8 AS balance, COUNT(*) FILTER (WHERE balance > 0)::int AS cards FROM pos_gift_cards WHERE business_id = ${businessId}::uuid) c`);
   return r;
+}
+
+/** Kart yüklemeleri ödeme yöntemine göre: dönem toplamı ve gün, hafta, ay ya da yıl satırları. Geri alınan yükleme kendi yönteminden düşer. */
+export async function cardLoads(tx: Tx, businessId: string, from: string, to: string, size: BucketSize) {
+  const rows = await tx.$queryRaw<{ day: string; method: string | null; loads: number; amount: number }[]>(Prisma.sql`
+    SELECT business_date::text AS day, method, (COUNT(*) FILTER (WHERE kind = 'LOAD') - COUNT(*) FILTER (WHERE kind = 'LOAD_BACK'))::int AS loads, SUM(amount)::float8 AS amount
+    FROM pos_gift_card_entries WHERE business_id = ${businessId}::uuid AND kind IN ('LOAD', 'LOAD_BACK') AND ${range(Prisma.sql`business_date`, from, to)} GROUP BY 1, 2`);
+  const sum = (list: typeof rows) => ({ loads: list.reduce((a, r) => a + r.loads, 0), amount: list.reduce((a, r) => a + r.amount, 0) });
+  const methods = [...new Set(rows.map((r) => r.method))]
+    .map((method) => ({ method, label: labelText(method ? COLLECT_METHOD_LABEL[method as CollectMethod] ?? method : 'Yöntemi yazılmamış'), ...sum(rows.filter((r) => r.method === method)) }))
+    .sort((a, b) => b.amount - a.amount || String(a.method).localeCompare(String(b.method)));
+  return {
+    methods,
+    groups: buckets(new Date(from), new Date(to), size).map((b) => {
+      const own = rows.filter((r) => bucketKey(r.day, size) === b.key);
+      return { key: b.key, from: b.from, to: b.to, ...sum(own), methods: methods.map(({ method }) => ({ method, ...sum(own.filter((r) => r.method === method)) })) };
+    }),
+  };
 }
 
 /** Uygulama siparişlerinin adisyonlarında bırakılan bahşiş, satışın iş gününde ve şube şube; ortak adisyon bir kez sayılır. */

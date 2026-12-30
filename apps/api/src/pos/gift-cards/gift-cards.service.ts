@@ -145,14 +145,14 @@ export class GiftCardsService {
       const items = rows.map((g) => {
         const c = cards.find((x) => x.groupId === g.id);
         return {
-          id: g.id, name: g.name, branchIds: g.branchIds, validDays: g.validDays, smsRequired: g.smsRequired, dailyAmount: g.dailyAmount, archived: !!g.archivedAt,
+          id: g.id, name: g.name, branchIds: g.branchIds, validDays: g.validDays, smsRequired: g.smsRequired, dailyAmount: g.dailyAmount, loadBonusBp: g.loadBonusBp, archived: !!g.archivedAt,
           cards: c?._count._all ?? 0,
           /** Kartlarda duran, henüz harcanmamış para. */
           balance: c?._sum.balance ?? 0,
           loaded: sum(g.id, 'LOAD', 'LOAD_BACK'), granted: sum(g.id, 'GRANT', 'RESET'), spent: -sum(g.id, 'SPEND', 'RETURN'),
         };
       });
-      return { items, balance: items.reduce((a, i) => a + i.balance, 0), canManage: access.coversBusiness('FINANCE_MANAGE', q.businessId), smsEnabled: this.sms.enabled };
+      return { items, balance: items.reduce((a, i) => a + i.balance, 0), canManage: access.coversBusiness('FINANCE_MANAGE', q.businessId), smsEnabled: this.sms.enabled, acceptsLoadBonus: true };
     });
   }
 
@@ -166,6 +166,11 @@ export class GiftCardsService {
     if (rows.some((r) => nameKey(r.name) === nameKey(name))) throw conflict('GIFT_GROUP_NAME_IN_USE', tmsg('Bu adla bir kart grubu var.'));
   }
 
+  /** Günlük karta para yüklenmez; bonus oranı orada hiç işlemez. */
+  private assertBonus(dailyAmount: number | null, loadBonusBp: number) {
+    if (dailyAmount !== null && loadBonusBp) throw bad('GIFT_GROUP_DAILY_BONUS', tmsg('Bakiyesi her gün yenilenen gruba para yüklenmez; yükleme bonusu verilemez.'));
+  }
+
   createGroup(access: Access, dto: CreateGiftGroupDto) {
     this.mustManage(access, dto.businessId);
     return this.db.run(access, async (tx) => {
@@ -173,12 +178,13 @@ export class GiftCardsService {
       if (!business || business.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
       await this.assertBranches(tx, dto.businessId, dto.branchIds);
       await this.assertName(tx, dto.businessId, dto.name);
+      this.assertBonus(dto.dailyAmount ?? null, dto.loadBonusBp ?? 0);
       const by = await actorName(tx, access);
       const base = { accountId: access.accountId!, businessId: dto.businessId };
       const party = await tx.ledgerParty.create({ data: { ...base, name: `Hediye kartı · ${dto.name}`, isCustomer: true, isSupplier: false, posAccount: false, noDueReminder: true, createdById: access.membershipId, createdByName: by } });
-      const row = await tx.posGiftCardGroup.create({ data: { ...base, partyId: party.id, name: dto.name, branchIds: [...new Set(dto.branchIds ?? [])], validDays: dto.validDays ?? null, smsRequired: dto.smsRequired ?? false, dailyAmount: dto.dailyAmount ?? null, createdByName: by } });
+      const row = await tx.posGiftCardGroup.create({ data: { ...base, partyId: party.id, name: dto.name, branchIds: [...new Set(dto.branchIds ?? [])], validDays: dto.validDays ?? null, smsRequired: dto.smsRequired ?? false, dailyAmount: dto.dailyAmount ?? null, loadBonusBp: dto.loadBonusBp ?? 0, createdByName: by } });
       const paymentMethod = await this.ensureMethod(tx, access.accountId!, dto.businessId);
-      await audit(tx, access, { action: 'pos.gift_group_saved', entityType: 'PosGiftCardGroup', entityId: row.id, meta: { created: true, name: row.name, businessId: row.businessId, smsRequired: row.smsRequired, dailyAmount: row.dailyAmount, validDays: row.validDays } });
+      await audit(tx, access, { action: 'pos.gift_group_saved', entityType: 'PosGiftCardGroup', entityId: row.id, meta: { created: true, name: row.name, businessId: row.businessId, smsRequired: row.smsRequired, dailyAmount: row.dailyAmount, validDays: row.validDays, loadBonusBp: row.loadBonusBp } });
       return { id: row.id, paymentMethod };
     });
   }
@@ -208,15 +214,16 @@ export class GiftCardsService {
       if (dto.dailyAmount !== undefined && (dto.dailyAmount === null) !== (g.dailyAmount === null) && await tx.posGiftCard.count({ where: { groupId: id } })) {
         throw conflict('GIFT_GROUP_DAILY_FIXED', tmsg('Kartı olan grupta günlük bakiye açılıp kapatılamaz. Yeni grup açın.'));
       }
+      this.assertBonus(dto.dailyAmount === undefined ? g.dailyAmount : dto.dailyAmount, dto.loadBonusBp ?? g.loadBonusBp);
       if (archived && !g.archivedAt) await this.settleBeforeArchive(tx, access, g);
       const row = await tx.posGiftCardGroup.update({ where: { id }, data: {
         name, ...(dto.branchIds ? { branchIds: [...new Set(dto.branchIds)] } : {}), ...(dto.validDays !== undefined ? { validDays: dto.validDays } : {}),
-        ...(dto.smsRequired !== undefined ? { smsRequired: dto.smsRequired } : {}), ...(dto.dailyAmount !== undefined ? { dailyAmount: dto.dailyAmount } : {}),
+        ...(dto.smsRequired !== undefined ? { smsRequired: dto.smsRequired } : {}), ...(dto.dailyAmount !== undefined ? { dailyAmount: dto.dailyAmount } : {}), ...(dto.loadBonusBp !== undefined ? { loadBonusBp: dto.loadBonusBp } : {}),
         ...(dto.archived !== undefined ? { archivedAt: archived ? g.archivedAt ?? new Date() : null } : {}),
       } });
       if (name !== g.name) await tx.ledgerParty.update({ where: { id: g.partyId }, data: { name: `Hediye kartı · ${name}` } });
       if (!row.archivedAt) await this.ensureMethod(tx, access.accountId!, g.businessId);
-      const changed = (['name', 'branchIds', 'validDays', 'smsRequired', 'dailyAmount', 'archivedAt'] as const).filter((k) => JSON.stringify(g[k]) !== JSON.stringify(row[k]));
+      const changed = (['name', 'branchIds', 'validDays', 'smsRequired', 'dailyAmount', 'loadBonusBp', 'archivedAt'] as const).filter((k) => JSON.stringify(g[k]) !== JSON.stringify(row[k]));
       await audit(tx, access, { action: 'pos.gift_group_saved', entityType: 'PosGiftCardGroup', entityId: id, meta: { name: row.name, businessId: row.businessId, changed, before: Object.fromEntries(changed.map((k) => [k, g[k]])), after: Object.fromEntries(changed.map((k) => [k, row[k]])) } });
       return { id };
     }, LONG);
@@ -538,7 +545,7 @@ export class GiftCardsService {
     const { phone: _, ...rest } = card;
     return {
       // Kasada numaranın tamamı değil son iki hanesi görünür.
-      card: { ...rest, phoneEnd: c.phone?.slice(-2) ?? null, usable, validHere: here, smsRequired: c.group.smsRequired, canLoad: usable && c.group.dailyAmount === null && this.canLoad(ctx, 'CASH'), canReverse: this.may(ctx, 'POS_PAYMENT_VOID') },
+      card: { ...rest, phoneEnd: c.phone?.slice(-2) ?? null, usable, validHere: here, smsRequired: c.group.smsRequired, loadBonusBp: c.group.loadBonusBp, canLoad: usable && c.group.dailyAmount === null && this.canLoad(ctx, 'CASH'), canReverse: this.may(ctx, 'POS_PAYMENT_VOID') },
       entries: await this.entryViews(tx, entries),
     };
   }
@@ -575,11 +582,12 @@ export class GiftCardsService {
         if (saved.kind !== 'LOAD' || saved.cardId !== card.id || saved.branchId !== ctx.branchId || saved.amount !== dto.amount || saved.method !== dto.method || saved.note !== note) {
           throw conflict('REQUEST_ID_REUSED', tmsg('Bu istek kimliği daha önce başka bir kayıtta kullanılmış. Kayıtları kontrol edin; işlem yoksa yeniden girin.'));
         }
-        return { ...await this.tillView(tx, ctx, card, day), entryId: saved.id, duplicate: true };
+        return { ...await this.tillView(tx, ctx, card, day), entryId: saved.id, bonus: await this.bonusOf(tx, saved.id), duplicate: true };
       }
       assertUsable(card, day, ctx.branchId);
       if (card.group.dailyAmount !== null) throw conflict('GIFT_CARD_DAILY', tmsg('Bu kartın bakiyesi her gün yenilenir; para yüklenemez.'));
-      if (card.balance + dto.amount > MAX_BALANCE) throw bad('GIFT_CARD_TOTAL', tmsg('Kartın bakiyesi bu kadar yüksek olamaz.'));
+      const bonus = Math.floor((dto.amount * card.group.loadBonusBp) / 10_000);
+      if (card.balance + dto.amount + bonus > MAX_BALANCE) throw bad('GIFT_CARD_TOTAL', tmsg('Kartın bakiyesi bu kadar yüksek olamaz.'));
       await sameTill(tx, ctx, dto.sessionId, dto.method === 'CASH');
       const cash = dto.method === 'CASH' ? await tx.posGiftCardEntry.aggregate({ where: { cardId: card.id, kind: { in: ['LOAD', 'LOAD_BACK'] }, method: 'CASH', businessDate: dbDay(day) }, _sum: { amount: true } }) : null;
       const cashLimit = cash && await takeCash(tx, { accountId: ctx.accountId, businessId: ctx.businessId, branchId: ctx.branchId, staffName: ctx.staffName, source: 'COLLECTION', recordId: requestId, ownerId: card.group.partyId, before: Math.max(0, cash._sum.amount ?? 0), amount: dto.amount });
@@ -587,10 +595,16 @@ export class GiftCardsService {
         id: requestId, accountId: ctx.accountId, businessId: ctx.businessId, partyId: card.group.partyId, branchId: ctx.branchId, kind: 'COLLECTION', amount: dto.amount, method: dto.method,
         note: maskCard(card.number), byMembershipId: ctx.membershipId, byName: ctx.staffName, terminalId: ctx.terminalId, businessDate: dbDay(day),
       } });
-      await post(tx, actorOf(ctx), card.group, day, [{ id: requestId, card, kind: 'LOAD', amount: dto.amount, method: dto.method, note }]);
-      await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'pos.gift_card_loaded', entityType: 'PosGiftCard', entityId: card.id, meta: { card: maskCard(card.number), businessId: ctx.businessId, branchId: ctx.branchId, amount: dto.amount, method: dto.method, terminalId: ctx.terminalId } });
-      return { ...await this.tillView(tx, ctx, card, day), entryId: requestId, ...(cashLimit ? { cashLimit } : {}) };
+      await post(tx, actorOf(ctx), card.group, day, [{ id: requestId, card, kind: 'LOAD', amount: dto.amount, method: dto.method, note }, { card, kind: 'GRANT', amount: bonus, note: 'Yükleme bonusu', loadId: requestId }]);
+      await partyAdjust(tx, actorOf(ctx), card.group, day, bonus, `Yükleme bonusu · ${maskCard(card.number)}`);
+      await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'pos.gift_card_loaded', entityType: 'PosGiftCard', entityId: card.id, meta: { card: maskCard(card.number), businessId: ctx.businessId, branchId: ctx.branchId, amount: dto.amount, bonus, method: dto.method, terminalId: ctx.terminalId } });
+      return { ...await this.tillView(tx, ctx, card, day), entryId: requestId, bonus, ...(cashLimit ? { cashLimit } : {}) };
     }));
+  }
+
+  /** Yüklemeyle verilen bonus; geri alınmış olsa da verildiği tutar. */
+  private async bonusOf(tx: Tx, loadId: string) {
+    return (await tx.posGiftCardEntry.aggregate({ where: { loadId, amount: { gt: 0 } }, _sum: { amount: true } }))._sum.amount ?? 0;
   }
 
   /**
@@ -604,7 +618,7 @@ export class GiftCardsService {
       const e = await tx.posGiftCardEntry.findFirst({ where: { id: id.toLowerCase(), kind: 'LOAD', branchId: ctx.branchId } });
       if (!e) return { recorded: false };
       const reversed = (await tx.posGiftCardEntry.count({ where: { reversesId: e.id } })) > 0;
-      return { recorded: true, cardId: e.cardId, amount: e.amount, method: e.method, note: e.note, createdAt: e.createdAt, reversed };
+      return { recorded: true, cardId: e.cardId, amount: e.amount, bonus: await this.bonusOf(tx, e.id), method: e.method, note: e.note, createdAt: e.createdAt, reversed };
     });
   }
 
@@ -618,14 +632,16 @@ export class GiftCardsService {
       const day = await businessDayAt(tx, ctx.accountId, ctx.branchId, new Date());
       if (await tx.posGiftCardEntry.count({ where: { reversesId: e.id } })) return { ...await this.tillView(tx, ctx, card, day), duplicate: true };
       if (e.branchId !== ctx.branchId) throw conflict('COLLECTION_OTHER_BRANCH', tmsg('Bu yüklemeyi yalnız yapıldığı şube geri alabilir.'));
-      if (card.balance < e.amount) throw conflict('GIFT_CARD_BALANCE_LOW', tmsg('Yüklenen paranın bir kısmı harcanmış; yükleme geri alınamaz.'), { balance: card.balance });
+      const bonus = await this.bonusOf(tx, e.id);
+      if (card.balance < e.amount + bonus) throw conflict('GIFT_CARD_BALANCE_LOW', bonus ? tmsg('Yüklenen paranın ya da bonusun bir kısmı harcanmış; yükleme geri alınamaz.') : tmsg('Yüklenen paranın bir kısmı harcanmış; yükleme geri alınamaz.'), { balance: card.balance });
       await sameTill(tx, ctx, dto.sessionId, e.method === 'CASH');
       const now = new Date();
       const money = await tx.posAccountEntry.findUniqueOrThrow({ where: { id: e.id } });
       const { reversal, back } = await undoCollection(tx, ctx, money, dto.reason, now);
       await tx.posAccountEntry.update({ where: { id: money.id }, data: { reversal, ...(back ? {} : { reversedAt: now }) } });
-      await post(tx, actorOf(ctx), card.group, day, [{ card, kind: 'LOAD_BACK', amount: -e.amount, method: e.method, note: dto.reason, reversesId: e.id }]);
-      await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'pos.gift_card_load_reversed', entityType: 'PosGiftCard', entityId: card.id, meta: { card: maskCard(card.number), businessId: ctx.businessId, branchId: ctx.branchId, amount: e.amount, method: e.method, reason: dto.reason, terminalId: ctx.terminalId } });
+      await post(tx, actorOf(ctx), card.group, day, [{ card, kind: 'LOAD_BACK', amount: -e.amount, method: e.method, note: dto.reason, reversesId: e.id }, { card, kind: 'GRANT', amount: -bonus, note: 'Yükleme bonusu geri alındı', loadId: e.id }]);
+      await partyAdjust(tx, actorOf(ctx), card.group, day, -bonus, `Yükleme bonusu geri alındı · ${maskCard(card.number)}`);
+      await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'pos.gift_card_load_reversed', entityType: 'PosGiftCard', entityId: card.id, meta: { card: maskCard(card.number), businessId: ctx.businessId, branchId: ctx.branchId, amount: e.amount, bonus, method: e.method, reason: dto.reason, terminalId: ctx.terminalId } });
       return this.tillView(tx, ctx, card, day);
     });
   }

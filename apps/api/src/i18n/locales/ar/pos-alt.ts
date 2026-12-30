@@ -827,7 +827,12 @@ const sozluk: Record<string, string> = {
   "Video alanı doldu (500 MB). Eski yazılardan video kaldırıp yarın yeniden deneyin.": "امتلأت مساحة الفيديو (500 ميغابايت). أزل الفيديو من المقالات القديمة وحاول غدًا.",
   "Video bulunamadı.": "الفيديو غير موجود.",
   "Video yalnız yazıya eklenir.": "لا يمكن إضافة الفيديو إلا إلى مقال.",
+  "Yöntemi yazılmamış": "طريقة الدفع غير مسجلة",
+  "Kart yükleme sayısı: {yontem}": "عدد عمليات شحن البطاقة: {yontem}",
+  "Kart yükleme tutarı (TL): {yontem}": "مبلغ شحن البطاقة (TRY): {yontem}",
   "En çok 500 indirim tanımlanır.": "يمكن تحديد 500 خصم كحد أقصى.",
+  "Bakiyesi her gün yenilenen gruba para yüklenmez; yükleme bonusu verilemez.": "لا يمكن شحن مجموعة يتجدد رصيدها يوميًا، لذا لا يمكن منحها مكافأة شحن.",
+  "Yüklenen paranın ya da bonusun bir kısmı harcanmış; yükleme geri alınamaz.": "أُنفق جزء من المبلغ المشحون أو من المكافأة؛ لا يمكن إلغاء الشحن.",
 };
 
 export default sozluk;

@@ -16428,6 +16428,8 @@ model PosGiftCardGroup {
   smsRequired   Boolean   @default(false) @map("sms_required")
   /// Doluysa bakiye her iş günü başında bu tutara döner (0: sıfırlanır); böyle gruba para yüklenmez.
   dailyAmount   Int?      @map("daily_amount")
+  /// Karta yüklenen paraya eklenen bedelsiz bakiye (1000 = %10).
+  loadBonusBp   Int       @default(0) @map("load_bonus_bp")
   archivedAt    DateTime? @map("archived_at")
   createdByName String    @map("created_by_name")
   createdAt     DateTime  @default(now()) @map("created_at")
@@ -16517,6 +16519,8 @@ model PosGiftCardEntry {
   method       String?
   note         String?
   reversesId   String?  @unique @map("reverses_id") @db.Uuid
+  /// GRANT satırında: bonusu doğuran yükleme.
+  loadId       String?  @map("load_id") @db.Uuid
   paymentId    String?  @map("payment_id") @db.Uuid
   ticketId     String?  @map("ticket_id") @db.Uuid
   ticketNumber Int?     @map("ticket_number")
@@ -16532,6 +16536,7 @@ model PosGiftCardEntry {
   @@index([cardId, seq])
   @@index([businessId, businessDate])
   @@index([paymentId])
+  @@index([loadId])
   @@map("pos_gift_card_entries")
 }
 

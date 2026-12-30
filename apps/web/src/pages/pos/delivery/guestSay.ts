@@ -6,6 +6,13 @@
 const LANGS = ['en', 'de', 'fr', 'es', 'ru', 'ar'] as const;
 type Row = readonly [en: string, de: string, fr: string, es: string, ru: string, ar: string];
 const SAY = {
+  'Masanıza dokunun': ['Tap your table', 'Tippen Sie auf Ihren Tisch', 'Touchez votre table', 'Toque su mesa', 'Нажмите на свой стол', 'اضغط على طاولتك'],
+  'Kasa': ['Checkout', 'Kasse', 'Caisse', 'Caja', 'Касса', 'الصندوق'],
+  'Kapı': ['Door', 'Tür', 'Porte', 'Puerta', 'Дверь', 'الباب'],
+  'Tuvalet': ['Toilet', 'Toilette', 'Toilettes', 'Aseo', 'Туалет', 'دورة المياه'],
+  'Bar': ['Bar', 'Bar', 'Bar', 'Barra', 'Бар', 'البار'],
+  'Mutfak': ['Kitchen', 'Küche', 'Cuisine', 'Cocina', 'Кухня', 'المطبخ'],
+  'Merdiven': ['Stairs', 'Treppe', 'Escalier', 'Escaleras', 'Лестница', 'الدرج'],
   '{ad} ağına bağlanma karekodu': ['QR code to join {ad}', 'QR-Code für das WLAN {ad}', 'QR code pour rejoindre {ad}', 'Código QR para conectarse a {ad}', 'QR-код для подключения к {ad}', 'رمز QR للاتصال بشبكة {ad}'],
   'Telefon kamerasıyla karekodu okutun; telefon ağa katılmayı önerir.': ['Scan the QR code with your phone camera; your phone will offer to join the network.', 'Scannen Sie den QR-Code mit der Handykamera; Ihr Handy schlägt die Verbindung vor.', "Scannez le QR code avec l'appareil photo ; votre téléphone proposera de se connecter.", 'Escanee el código QR con la cámara; el teléfono le ofrecerá conectarse.', 'Наведите камеру телефона на QR-код, и телефон предложит подключиться.', 'امسح الرمز بكاميرا الهاتف، وسيعرض عليك الهاتف الاتصال بالشبكة.'],
   'Şifre': ['Password', 'Passwort', 'Mot de passe', 'Contraseña', 'Пароль', 'كلمة المرور'],

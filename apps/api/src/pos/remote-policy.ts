@@ -1,7 +1,7 @@
 import { HttpException, Injectable } from '@nestjs/common';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayUnique, IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import type { PosApprovalRequest } from '@prisma/client';
 
 import { MemoryPushSender } from '../notifications/push';
@@ -13,7 +13,11 @@ import { tmsg } from '../i18n/msg';
 
 class DestinationDto {
   @IsUUID() membershipId!: string;
+  /** Tek kasa (eski istemci). Yeni istemci `terminalIds` gönderir. */
   @IsOptional() @IsUUID() terminalId?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @ArrayUnique() @IsUUID('all', { each: true }) terminalIds?: string[];
+  /** Telefona da bildirim gitsin. Yazılmadıysa yalnız kasa seçilmemiş kişinin telefonuna gider. */
+  @IsOptional() @IsBoolean() app?: boolean;
 }
 
 export class RemotePolicyDto {
@@ -107,12 +111,16 @@ export class ApprovalDevices {
   readonly sms = new MemorySmsSender();
 }
 
-export function deviceFor(policy: RemotePolicyDto, memberId: string) {
-  return policy.people.find(p => p.membershipId === memberId)?.terminalId;
+/** Kişiye haber giden ve karar verebildiği yollar: telefon ve seçili kasalar. Rolden gelen kişinin yolu telefondur. */
+export function channelsOf(person?: DestinationDto) {
+  const terminals = [...new Set([...(person?.terminalId ? [person.terminalId] : []), ...(person?.terminalIds ?? [])])];
+  return { terminals, app: person?.app ?? !terminals.length };
 }
 
+export const channelsFor = (policy: RemotePolicyDto, memberId: string) => channelsOf(policy.people.find(p => p.membershipId === memberId));
+
 export function canDecideHere(policy: RemotePolicyDto, memberId: string, terminalId?: string) {
-  return terminalId === undefined || (!!terminalId && deviceFor(policy, memberId) === terminalId);
+  return terminalId === undefined || (!!terminalId && channelsFor(policy, memberId).terminals.includes(terminalId));
 }
 
 export function requireVersion(value?: string) {

@@ -39,7 +39,7 @@ import { activeSlides } from '../printing/slides.service';
 import { guestWifi } from './wifi';
 import { signalFeedback } from './feedback-seen';
 import { NotificationsService } from '../../notifications/notifications.service';
-import { checkInService, kioskCallNumber, kioskMenu, kioskOrder, kioskOrderType, kioskView, memberLoginOf, orderTypesOf, staffTypeIn } from './kiosk-settings';
+import { checkInService, kioskCallNumber, kioskPlan, kioskMenu, kioskOrder, kioskOrderType, kioskView, memberLoginOf, orderTypesOf, staffTypeIn } from './kiosk-settings';
 import { soldToday } from './sales-counter';
 import { currentLogin, type KioskLogin, memberPayment, memberResult, quoteSpend, spend, useLogin } from './kiosk-members';
 import { SMS_SENDER, type SmsSender } from '../../phone/sms';
@@ -291,7 +291,8 @@ export class QrService {
         const kioskSlides = (await activeSlides(tx, businessId, s.branchId, now, 'KIOSK')).map(({ id, kind, title, url, mime, durationSec, product }) => ({ id, kind, title, url, mime, durationSec, product: product && { ...product, ...shown.get(product.id) } }));
         const kioskSettings = kioskView(kioskCfg, cats, items, (id) => categoryOf.get(id) ?? null,
           program ? memberLoginOf(kioskCfg, !!this.sms?.enabled) : undefined,
-          kioskCfg.staffOrderType ? staffTypeIn(await orderTypesOf(tx, businessId), kioskCfg.staffOrderType) : undefined);
+          kioskCfg.staffOrderType ? staffTypeIn(await orderTypesOf(tx, businessId), kioskCfg.staffOrderType) : undefined,
+          await kioskPlan(tx, s.branchId, kioskCfg));
         const look = { ...(kioskCfg.theme ? { theme: kioskCfg.theme } : {}), ...(kioskCfg.color ? { color: kioskCfg.color } : {}) };
         return { name: branch.name, ...loyalty, ...tags, minimum, open: open && !kioskCfg.outOfService, session, ticketToken: ticketToken(kioskKey(term, session)), currency: term.currency,
           ...(kioskSettings ? { kioskSettings } : {}),

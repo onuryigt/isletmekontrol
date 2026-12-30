@@ -139,7 +139,7 @@ describe('hediye ve ön ödemeli kart', () => {
     expect((await load(c.id, { clientRequestId: requestId, amount: 1 }).expect(409)).body.code).toBe('REQUEST_ID_REUSED');
     // Yanıtı kaybolan yüklemenin sonucu yazmadan sorulur; kartın son hareketlerinden düşmüş olsa da bulunur.
     const result = async (id: string, t = C()) => (await t.get(`/pos/gift-cards/loads/${id}`).expect(200)).body;
-    expect(await result(requestId.toUpperCase())).toEqual({ recorded: true, cardId: c.id, amount: 25_000, method: 'CASH', note: null, createdAt: expect.any(String), reversed: false });
+    expect(await result(requestId.toUpperCase())).toEqual({ recorded: true, cardId: c.id, amount: 25_000, bonus: 0, method: 'CASH', note: null, createdAt: expect.any(String), reversed: false });
     expect(await result(randomUUID())).toEqual({ recorded: false });
     const undone = randomUUID();
     await load(c.id, { clientRequestId: undone, amount: 700 }).expect(200);
@@ -196,6 +196,40 @@ describe('hediye ve ön ödemeli kart', () => {
     const second = (await load(c.id, { amount: 15_000, method: 'CARD' }).expect(200)).body.entryId;
     await pay(await ticket(), c.number);
     expect((await M().post(`/pos/gift-cards/loads/${second}/reverse`).send({ reason: 'Geç kaldı' }).expect(409)).body).toMatchObject({ code: 'GIFT_CARD_BALANCE_LOW', balance: 5_000 });
+  });
+
+  it('yükleme bonusu: karta kendiliğinden eklenir, kasaya ve yükleme toplamına girmez, yükleme geri alınınca o da düşer', async () => {
+    const g = await newGroup({ name: 'Bonuslu', loadBonusBp: 1000 });
+    const view = async () => (await api(A).get('/finance/gift-cards/groups').query({ businessId: A.businessId }).expect(200)).body.items.find((x: any) => x.id === g);
+    expect(await view()).toMatchObject({ loadBonusBp: 1000 });
+    const c = await newCard(g);
+    const clientRequestId = randomUUID();
+    const r = (await load(c.id, { clientRequestId, amount: 25_055 }).expect(200)).body;
+    // Kuruşun altı işletmede kalır.
+    expect(r).toMatchObject({ bonus: 2_505, card: { balance: 27_560, loadBonusBp: 1000 } });
+    expect(r.entries.slice(0, 2).map((e: any) => [e.kind, e.amount, e.note])).toEqual([['GRANT', 2_505, 'Yükleme bonusu'], ['LOAD', 25_055, null]]);
+    // Yinelenen istek ikinci bonus yazmaz; kaybolan yanıtın sonucu bonusu da söyler.
+    expect((await load(c.id, { clientRequestId, amount: 25_055 }).expect(200)).body).toMatchObject({ duplicate: true, bonus: 2_505, card: { balance: 27_560 } });
+    expect((await C().get('/pos/gift-cards/loads/' + clientRequestId).expect(200)).body).toMatchObject({ recorded: true, amount: 25_055, bonus: 2_505 });
+    expect(await view()).toMatchObject({ balance: 27_560, loaded: 25_055, granted: 2_505 });
+    expect((await db.query(`SELECT kind, amount FROM pos_account_entries WHERE party_id = (SELECT party_id FROM pos_gift_card_groups WHERE id = $1) ORDER BY kind`, [g])).rows).toEqual([{ kind: 'ADJUST', amount: 2_505 }, { kind: 'COLLECTION', amount: 25_055 }]);
+
+    // Oran sonradan değişse de geri alınan, o yüklemede verilen bonustur.
+    await api(A).patch('/finance/gift-cards/groups/' + g).send({ loadBonusBp: 5000 }).expect(200);
+    expect((await M().post(`/pos/gift-cards/loads/${clientRequestId}/reverse`).send({ reason: 'Yanlış tutar' }).expect(200)).body.card.balance).toBe(0);
+    expect(await view()).toMatchObject({ balance: 0, loaded: 0, granted: 0 });
+
+    // Bonusun bir kısmı harcandıysa yükleme geri alınamaz.
+    const spent = randomUUID();
+    await load(c.id, { clientRequestId: spent, amount: 10_000 }).expect(200);
+    await pay(await ticket(), c.number, { mode: 'AMOUNT', amount: 1_000 });
+    expect((await M().post(`/pos/gift-cards/loads/${spent}/reverse`).send({ reason: 'Yanlış tutar' }).expect(409)).body).toMatchObject({ code: 'GIFT_CARD_BALANCE_LOW', balance: 14_000 });
+
+    // Kapatılınca yeni yüklemeye bonus verilmez; sınır dışı oran ve günlük kart reddedilir.
+    await api(A).patch('/finance/gift-cards/groups/' + g).send({ loadBonusBp: 0 }).expect(200);
+    expect((await load(c.id, { amount: 1_000 }).expect(200)).body).toMatchObject({ bonus: 0, card: { balance: 15_000 } });
+    for (const loadBonusBp of [-1, 10_001, 5.5]) await api(A).patch('/finance/gift-cards/groups/' + g).send({ loadBonusBp }).expect(400);
+    await api(A).post('/finance/gift-cards/groups').send({ businessId: A.businessId, name: 'Günlük bonuslu', dailyAmount: 1000, loadBonusBp: 1000 }).expect(400);
   });
 
   it('aynı karttan aynı anda iki ödeme bakiyeyi aşamaz', async () => {

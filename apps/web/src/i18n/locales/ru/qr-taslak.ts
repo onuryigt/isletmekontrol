@@ -46,6 +46,7 @@ const dict: Dictionary = {
   'Misafirin ekranında işaretli gelir; sepet toplamına eklenmez.': 'Отмечены на экране гостя; к сумме корзины не прибавляются.',
   'MP4 ya da WebM, en çok {n} MB. Yazının başında görünür; görsel, video başlamadan önceki kapağı olur.': 'MP4 или WebM, не более {n} МБ. Показывается в начале статьи; изображение служит обложкой до запуска.',
   'Müşteri uygulamasında': 'В приложении для клиентов',
+  'Müşteriye salon planını göster': 'Показывать гостю план зала',
   'Ön izlemede sipariş ve çağrı gönderilmez.': 'В предпросмотре заказы и вызовы не отправляются.',
   'Paket fiyatı': 'Цена доставки',
   'QR menü fiyatı': 'Цена QR-меню',

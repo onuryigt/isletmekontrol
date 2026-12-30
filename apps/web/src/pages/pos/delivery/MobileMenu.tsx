@@ -13,6 +13,7 @@ import { UserError } from '../../../lib/userError';
 import { newOpId } from '../posApi';
 import { Feedback, Tracking, type Receipt } from './GuestActions';
 import { type LoyaltyQuote, type Member, MemberBox, MemberEntry, type Spend } from './KioskMember';
+import { KioskPlan } from './KioskPlan';
 import type { KioskStep } from './KioskVoice';
 import { type Banner, GuestBanners } from './GuestBanners';
 import { cartOffers, KioskHome, type KioskSettings, Offers, oneTouch, type Place, PlaceChoice, under } from './KioskParts';
@@ -386,6 +387,8 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
   const visible = m.items.filter(i => filter.every(id => i.tagIds?.includes(id)) && (narrowed || under(area ?? [])(i)));
   const numberLabel = callNumber?.kind === 'TABLE' ? w.table : w.marker;
   const typeNumber = (v: string) => { setNumber(v.replace(/[^\p{L}\p{N}-]/gu, '').slice(0, callNumber?.maxLength ?? 12)); setNumberError(''); };
+  /** Plandan seçilen masanın adı yazılabilen sınırı aşabilir. */
+  const pickTable = (name: string) => { setNumber(name); setNumberError(''); };
   const nameMissing = !!q.requireName && !guestName.trim();
   const languagePicker = <MenuLanguage menu={m} lang={lang} change={l => { setLang(l); onLanguage?.(l); }} />;
   useEffect(() => {
@@ -575,6 +578,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, initialLang
               onChange={e => typeNumber(e.target.value)} /></label></NoteKeyboard>
           {numberError ? <small id="kiosk-number-hint" role="alert">{numberError}</small>
             : <small id="kiosk-number-hint">{callNumber.kind === 'TABLE' ? w.tableHint : w.markerHint}</small>}
+          {callNumber.kind === 'TABLE' && callNumber.plan && <KioskPlan areas={callNumber.plan} value={number} lang={lang} onPick={pickTable} />}
         </div>}
         <button className="go" disabled={!price || busy || nameMissing || (spend.on && !!spend.draft) || !!(reset && callNumber?.required && !number)} onClick={() => send('ORDER')}>{!price && !quoteError ? w.calc : q.direct ? w.send : w.approve}</button>
       </section>}

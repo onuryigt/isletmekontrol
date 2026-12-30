@@ -827,7 +827,12 @@ const sozluk: Record<string, string> = {
   "Video alanı doldu (500 MB). Eski yazılardan video kaldırıp yarın yeniden deneyin.": "Der Videospeicher ist voll (500 MB). Entfernen Sie Videos aus alten Beiträgen und versuchen Sie es morgen erneut.",
   "Video bulunamadı.": "Video nicht gefunden.",
   "Video yalnız yazıya eklenir.": "Ein Video kann nur einem Beitrag hinzugefügt werden.",
+  "Yöntemi yazılmamış": "Zahlungsart nicht erfasst",
+  "Kart yükleme sayısı: {yontem}": "Kartenaufladungen: {yontem}",
+  "Kart yükleme tutarı (TL): {yontem}": "Aufladebetrag Karten (TRY): {yontem}",
   "En çok 500 indirim tanımlanır.": "Es können höchstens 500 Rabatte festgelegt werden.",
+  "Bakiyesi her gün yenilenen gruba para yüklenmez; yükleme bonusu verilemez.": "Eine Gruppe mit täglich erneuertem Guthaben kann nicht aufgeladen werden; ein Aufladebonus ist nicht möglich.",
+  "Yüklenen paranın ya da bonusun bir kısmı harcanmış; yükleme geri alınamaz.": "Ein Teil des aufgeladenen Betrags oder des Bonus wurde ausgegeben; die Aufladung kann nicht storniert werden.",
 };
 
 export default sozluk;
