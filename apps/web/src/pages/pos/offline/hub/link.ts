@@ -23,7 +23,7 @@ import { HUB_HANDOVER_CODES, HUB_READ_NEEDS_STAFF } from '../sync';
 import { changesPrice } from '../../ticketPricing';
 import { requiresOnlinePrice } from '../../automaticPricing';
 import { unapplied } from '../../appliedOps';
-import { fromHubTicket, type HubLocalTicket, type HubMenu, hubOptions, hubView, signedOpen } from './adapt';
+import { fromHubTicket, type HubLocalTicket, type HubMenu, hubOptions, hubView, signedOpen, tipSeen } from './adapt';
 import type { Snapshots } from '../snapshots';
 import { ApiError } from '../../../../api/client';
 import { canReadSnapshot } from '../../posApi';
@@ -908,7 +908,7 @@ export class HubLink {
     });
     const ticket: LocalTicket = {
       currency: t.currency,
-      paidTotal: view.ticket.paid, tipTotal: t.tipTotal,
+      paidTotal: view.ticket.paid, tipTotal: tipSeen(view.ticket, new Set()),
       localReceiptDeferred: !!view.ticket.paid && view.ticket.paidConfirmed !== true,
       payments: [...(t.payments ?? []), ...prior],
       id: t.id, number: t.number ?? 0, tempNumber: t.tempNumber ?? null, orderType: t.orderType ?? (t.tableId ? 'DINE_IN' : 'QUICK'),
