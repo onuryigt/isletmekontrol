@@ -92,6 +92,7 @@ describe('adresteki gizli değerler', () => {
       // İşletmenin herkese verdiği rezervasyon sayfası.
       '/public/rezervasyon/:token',
       '/public/rezervasyon/:token/slots',
+      '/release-notes/covers/:file',
     ]);
   });
 

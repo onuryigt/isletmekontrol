@@ -6,8 +6,6 @@ import { t } from '../../../../i18n';
 import { fmtLongDay } from '../../../../lib/format';
 import type { Reservation } from '../../../../lib/reservations';
 
-export const whatsappUrl = (phone: string, text: string) => `https://wa.me/${phone.replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
-
 /** Şube adı işletmenin adını zaten taşıyorsa ad iki kez yazılmaz. */
 export function shopName({ name, businessName }: { name: string; businessName?: string }): string {
   if (!businessName || name.toLocaleLowerCase('tr').includes(businessName.toLocaleLowerCase('tr'))) return name;
