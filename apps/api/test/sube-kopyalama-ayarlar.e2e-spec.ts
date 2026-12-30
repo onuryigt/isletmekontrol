@@ -51,7 +51,7 @@ describe('Şube ayarlarını kopyalama', () => {
 
   it('form neyin taşınacağını sayar; bölüm istenmezse bu ayarlar taşınmaz', async () => {
     const form = (await api().get(`/branches/${A.branchId}/copy`).expect(200)).body;
-    expect(form.canCopy).toEqual({ FLOOR: true, STATIONS: true, PRICES: true, HOURS: true, RECEIPTS: true, DELIVERY: true });
+    expect(form.canCopy).toEqual({ FLOOR: true, STATIONS: true, PRICES: true, HOURS: true, RECEIPTS: true, DELIVERY: true, DEVICES: true });
     expect(form.copies).toMatchObject({ workingDays: 7, specialDays: 1, receipts: 3, deliveryZones: 2, deliverySettings: 1 });
     const made = await copy({ name: 'Eski istek' });
     expect(made.copied).not.toHaveProperty('workingDays');
@@ -108,5 +108,69 @@ describe('Şube ayarlarını kopyalama', () => {
     expect((await api({ token }).get(`/branches/${A.branchId}/copy`).expect(200)).body.canCopy).toMatchObject({ HOURS: false, RECEIPTS: false, DELIVERY: false });
     for (const part of ['HOURS', 'RECEIPTS', 'DELIVERY'])
       expect((await api({ token }).post(`/branches/${A.branchId}/copy`).send({ name: 'Yetkisiz', parts: [part] }).expect(403)).body.code).toBe('BRANCH_COPY_FORBIDDEN');
+  });
+
+  describe('yazıcılar, kasalar ve cihazlar', () => {
+    let area: string;
+    beforeAll(async () => {
+      area = (await api().post('/pos/areas').send({ branchId: A.branchId, name: 'Bahçe' }).expect(201)).body.id;
+      const terminal = async (name: string) => (await api().post('/pos/terminals').send({ branchId: A.branchId, name }).expect(201)).body.terminal.id as string;
+      const [kasa, tablet, eski] = [await terminal('Kasa 1'), await terminal('Tablet'), await terminal('Eski')];
+      const printer = async (body: object) => (await api().post('/pos/printers').send({ branchId: A.branchId, ...body }).expect(201)).body.id as string;
+      const fis = await printer({ name: 'Fiş', connection: 'NETWORK', host: '192.168.1.50', isDefault: true, bridgeTerminalId: kasa, settings: { cutter: true } });
+      const barYazici = await printer({ name: 'Bar', connection: 'USB', usbName: 'POS-80', stationId: bar, backupPrinterId: fis });
+      await printer({ name: 'Mutfak ekranı', kind: 'KDS', stationId: kitchen });
+      const gone = await printer({ name: 'Kırık', connection: 'NETWORK', host: '192.168.1.51' });
+      await db.query('UPDATE pos_printers SET archived_at = now() WHERE id = $1', [gone]);
+      const cola = (await api().post('/pos/menu/items').send({ businessId: A.businessId, name: 'Kola', price: 5000, taxRateBp: 1000 }).expect(201)).body.id;
+      await db.query('INSERT INTO pos_station_routes (id, account_id, business_id, printer_id, menu_item_id) VALUES ($1, $2, $3, $4, $5)', [randomUUID(), A.accountId, A.businessId, barYazici, cola]);
+      const drawer = randomUUID();
+      await db.query(`INSERT INTO pos_drawers (id, account_id, branch_id, name, is_main, sort_order, max_open_hours) VALUES ($1, $2, $3, NULL, true, 0, 12), ($4, $2, $3, 'Bahçe kasası', false, 1, NULL)`, [randomUUID(), A.accountId, A.branchId, drawer]);
+      await db.query(`UPDATE pos_terminals SET token_hash = 'gizli', token_prefix = 'giz', paired_at = now(), last_seen_at = now(), last_staff_name = 'Ali', bill_printer_id = $2, drawer_id = $3, queue_pending = 4, settings = $4 WHERE id = $1`,
+        [kasa, fis, drawer, { areaIds: [area], startAreaId: area, tableSales: false }]);
+      await db.query('UPDATE pos_terminals SET bridge_terminal_id = $2, print_bridge_id = $2, payment_drawer_enabled = false WHERE id = $1', [tablet, kasa]);
+      await db.query('UPDATE pos_terminals SET revoked_at = now() WHERE id = $1', [eski]);
+    });
+    const printers = (branchId: string) => rows('SELECT * FROM pos_printers WHERE branch_id = $1 ORDER BY name', branchId);
+    const terminals = (branchId: string) => rows('SELECT * FROM pos_terminals WHERE branch_id = $1 ORDER BY name', branchId);
+    const same = (x: any, y: any, ...keys: string[]) => expect(Object.fromEntries(keys.map((k) => [k, x[k]]))).toEqual(Object.fromEntries(keys.map((k) => [k, y[k]])));
+
+    it('form sayar, istenmezse taşınmaz', async () => {
+      expect((await api().get(`/branches/${A.branchId}/copy`).expect(200)).body.copies).toMatchObject({ printers: 3, terminals: 2, drawers: 2 });
+      const made = await copy({ name: 'Cihazsız', parts: ['STATIONS'] });
+      expect(await printers(made.branch.id)).toEqual([]);
+      expect(made.copied).not.toHaveProperty('printers');
+    });
+
+    it('bağlar yeni şubenin kayıtlarına kurulur; ağ adresi, eşleşme ve anahtar taşınmaz', async () => {
+      const before = [await printers(A.branchId), await terminals(A.branchId)];
+      const made = await copy({ name: 'Cihazlı', parts: ['FLOOR', 'STATIONS', 'DEVICES'] });
+      expect(made.copied).toMatchObject({ printers: 3, terminals: 2, drawers: 2, printersWithoutAddress: 1 });
+      const [barYazici, fis, ekran] = await printers(made.branch.id);
+      const [kasa, tablet] = await terminals(made.branch.id);
+      expect([barYazici.name, fis.name, ekran.name, kasa.name, tablet.name]).toEqual(['Bar', 'Fiş', 'Mutfak ekranı', 'Kasa 1', 'Tablet']);
+      expect(fis).toMatchObject({ connection: 'NETWORK', host: null, port: 9100, is_default: true, bridge_terminal_id: kasa.id, settings: { cutter: true } });
+      expect(barYazici).toMatchObject({ usb_name: 'POS-80', station_id: made.stations[0].id, backup_printer_id: fis.id });
+      expect(ekran).toMatchObject({ kind: 'KDS', station_id: kitchen });
+      const [newArea] = await rows('SELECT id FROM pos_areas WHERE branch_id = $1', made.branch.id);
+      const drawers = await rows('SELECT * FROM pos_drawers WHERE branch_id = $1 ORDER BY sort_order', made.branch.id);
+      expect(drawers).toMatchObject([{ name: null, is_main: true, max_open_hours: 12 }, { name: 'Bahçe kasası', is_main: false }]);
+      expect(kasa).toMatchObject({ bill_printer_id: fis.id, drawer_id: drawers[1].id, settings: { areaIds: [newArea.id], startAreaId: newArea.id, tableSales: false }, queue_pending: 0 });
+      for (const k of ['token_hash', 'token_prefix', 'paired_at', 'last_seen_at', 'last_staff_name', 'pairing_code_hash']) expect(kasa[k]).toBeNull();
+      expect(tablet).toMatchObject({ bridge_terminal_id: kasa.id, print_bridge_id: kasa.id, payment_drawer_enabled: false });
+      expect(await rows('SELECT menu_item_id FROM pos_station_routes WHERE printer_id = $1', barYazici.id)).toHaveLength(1);
+      const after = [await printers(A.branchId), await terminals(A.branchId)];
+      expect(after).toEqual(before);
+      // Kopyalanan cihaz panelden kod alıp eşleşebilir.
+      expect((await api().post(`/pos/terminals/${kasa.id}/pairing-code`).send({})).status).toBeLessThan(300);
+      same(fis, before[0].find((x: any) => x.name === 'Fiş'), 'columns', 'copies', 'device_type', 'sort_order');
+    });
+
+    it('salon ve istasyon taşınmadan kopyalanan cihaz kaynak şubenin bölümüne ve istasyonuna bağlanmaz', async () => {
+      const made = await copy({ name: 'Yalnız cihaz', parts: ['DEVICES'] });
+      const [barYazici, , ekran] = await printers(made.branch.id);
+      expect([barYazici.station_id, ekran.station_id]).toEqual([null, kitchen]);
+      expect((await terminals(made.branch.id))[0].settings).toEqual({ tableSales: false });
+    });
   });
 });

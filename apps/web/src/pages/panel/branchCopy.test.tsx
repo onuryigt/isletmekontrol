@@ -114,6 +114,23 @@ describe('şube kopyalama', () => {
     expect(screen.getByText('İstasyonu taşınmadığı için atlanan tasarım: 1')).toBeVisible();
   });
 
+  it('yazıcı ve cihazları da taşır; adresi yazılacak yazıcıyı ve eşleştirmeyi söyler', async () => {
+    const user = userEvent.setup();
+    const extra = { printers: 3, terminals: 2, drawers: 1 };
+    const api = mount({
+      ['GET ' + path]: { ...preview, copies: { ...preview.copies, ...extra }, canCopy: { ...preview.canCopy, DEVICES: true } },
+      ['POST ' + path]: reply(201, { ...result, copied: { ...result.copied, ...extra, printersWithoutAddress: 2 } }),
+    });
+    const dialog = await open(user);
+    expect(await within(dialog).findByText('Yazıcı: 3 · Kasa: 1 · Cihaz: 2')).toBeVisible();
+    expect(within(dialog).getByText(/ağ yazıcılarının adresini yazar, cihazları eşleştirirsiniz/)).toBeVisible();
+    await user.type(within(dialog).getByLabelText('Şube adı'), 'Moda');
+    await user.click(within(dialog).getByRole('button', { name: 'Şubeyi aç' }));
+    expect(await screen.findByText(/^Adresi yazılacak ağ yazıcısı: 2/)).toBeVisible();
+    expect(api.find('POST', path)[0].body).toMatchObject({ parts: ['FLOOR', 'STATIONS', 'PRICES', 'DEVICES'] });
+    expect(screen.getByRole('link', { name: 'Cihazları eşleştir' })).toHaveAttribute('href', '/panel/satis-ekrani/terminaller');
+  });
+
   it('yetkisiz bölümü göndermez; şube sınırı doluysa kaydettirmez', async () => {
     const user = userEvent.setup();
     mount({ ['GET ' + path]: { ...preview, canCopy: { FLOOR: false, STATIONS: true, PRICES: true }, capacity: { active: 5, limit: 5, full: true } } });

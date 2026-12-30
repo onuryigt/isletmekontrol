@@ -74,7 +74,7 @@ export class UpdateBranchDto {
 }
 
 /** Şube kopyalamada taşınan bölümler. */
-export const COPY_PARTS = ['FLOOR', 'STATIONS', 'PRICES', 'HOURS', 'RECEIPTS', 'DELIVERY'] as const;
+export const COPY_PARTS = ['FLOOR', 'STATIONS', 'PRICES', 'HOURS', 'RECEIPTS', 'DELIVERY', 'DEVICES'] as const;
 /** `parts` göndermeyen istek yalnız bunları taşır; sonradan eklenen bölümler açıkça istenir. */
 export const DEFAULT_COPY_PARTS = ['FLOOR', 'STATIONS', 'PRICES'] as const;
 export type CopyPart = (typeof COPY_PARTS)[number];
