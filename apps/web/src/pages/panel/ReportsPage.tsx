@@ -610,9 +610,9 @@ function OtherReports() {
               to={o.to}
               sx={{ p: 2, display: 'block', height: '100%', textDecoration: 'none', color: 'inherit', '&:hover': { borderColor: 'primary.main' } }}
             >
-              <Typography sx={{ fontWeight: 600 }}>{o.title}</Typography>
+              <Typography sx={{ fontWeight: 600 }}>{translate(o.title)}</Typography>
               <Typography variant="body2" color="text.secondary">
-                {o.text}
+                {translate(o.text)}
               </Typography>
             </Card>
           </Grid>

@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react';
 
 import type { MyAccess } from '../../api/types';
 import {
-  isPanelLanguage, LANGUAGE_NAMES, PANEL_LANGUAGES, type PanelLanguage, rememberedLanguage, setLanguage, useLanguage,
+  currentLanguage, isPanelLanguage, LANGUAGE_NAMES, PANEL_LANGUAGES, type PanelLanguage, rememberedLanguage, setLanguage, useLanguage,
 } from '../../i18n';
 import { isOwner } from '../../lib/permissions';
 import { useSession } from '../../lib/session';
@@ -26,7 +26,7 @@ export function enabledLanguages(access: MyAccess | undefined | null): PanelLang
  * Erişim yanıtındaki dili panele uygular. Yanıt gelene kadar bu cihazda son
  * seçilen dil görünür; yanıt gelince sunucudaki seçim geçerlidir.
  */
-export const targetLanguage = (access: MyAccess | undefined): PanelLanguage | null => (access ? (isPanelLanguage(access.language) ? access.language : 'tr') : rememberedLanguage());
+const targetLanguage = (access: MyAccess | undefined): PanelLanguage | null => (access ? (isPanelLanguage(access.language) ? access.language : 'tr') : rememberedLanguage());
 let appliedTarget: string | null = null;
 export function usePanelLanguageSync(access: MyAccess | undefined) {
   const target = targetLanguage(access);
@@ -37,6 +37,19 @@ export function usePanelLanguageSync(access: MyAccess | undefined) {
     appliedTarget = target;
     void setLanguage(target);
   }, [target]);
+}
+
+/**
+ * İlk açılışta kişinin dilinin sözlüğü beklenir: sayfa önce Türkçe görünmesin,
+ * ilk istekler de sunucudan o dilde gelsin. Sözlük yüklenemezse Türkçe açılır.
+ */
+export function usePanelLanguageReady(access: MyAccess | undefined): boolean {
+  const target = targetLanguage(access);
+  const [ready, setReady] = useState(!target || target === currentLanguage());
+  useEffect(() => {
+    if (!ready && target) void setLanguage(target).then(() => setReady(true));
+  }, [ready, target]);
+  return ready;
 }
 
 /** Testler için: oturumlar arasında uygulanan dili unut. */

@@ -7,6 +7,8 @@ import { DAY } from './dates';
 import { LeavesService } from './leaves.service';
 import { OpenShiftsService } from './open-shifts.service';
 import { OperationalRequestsService } from './operational-requests.service';
+import { t } from '../i18n/dictionary';
+import { currentLanguage } from '../i18n/language';
 import { isoDate, minutesText, OvertimeService } from './overtime.service';
 import { ApprovalTab, APPROVAL_TABS, BulkApprovalDto, DecideApprovalDto } from './phase41.dto';
 import { ShiftRequestsService } from './shift-requests.service';
@@ -227,7 +229,7 @@ export class ApprovalsService {
     for (const key of APPROVAL_TABS) {
       const available = this.available(access, key);
       const items = available ? await this.load(access, key) : [];
-      tabs.push({ key, label: APPROVAL_TAB[key].label, available, count: items.filter((i) => i.canDecide).length, bulkable: APPROVAL_TAB[key].bulkable });
+      tabs.push({ key, label: t(currentLanguage(), APPROVAL_TAB[key].label), available, count: items.filter((i) => i.canDecide).length, bulkable: APPROVAL_TAB[key].bulkable });
     }
     return { total: tabs.reduce((s, t) => s + t.count, 0), tabs };
   }

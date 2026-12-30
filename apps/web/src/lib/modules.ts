@@ -11,15 +11,15 @@ import { tx } from '../i18n';
 export type ModuleKey = 'SALES' | 'BONUS' | 'POS_HUB' | 'FINANCE' | 'STOCK' | 'API_ACCESS' | 'LOYALTY' | 'AI' | 'POS' | 'QR' | 'CHANNELS' | 'RESERVATION';
 
 export const MODULE_LABEL: Record<ModuleKey, string> = {
-  SALES: 'Satış ve kasa',
+  SALES: tx('Satış ve kasa'),
   BONUS: tx('Prim ve hedef'),
-  POS_HUB: 'Kasa bağlantı merkezi',
+  POS_HUB: tx('Kasa bağlantı merkezi'),
   FINANCE: tx('Gider ve kasa'),
   STOCK: tx('Stok'),
   LOYALTY: tx('Sadakat'),
-  API_ACCESS: "Veri API'si ve dış bağlantılar",
-  AI: 'Yapay zekâ asistanı',
-  POS: 'Satış ekranı',
+  API_ACCESS: tx("Veri API'si ve dış bağlantılar"),
+  AI: tx('Yapay zekâ asistanı'),
+  POS: tx('Satış ekranı'),
   QR: tx('QR menü ve kiosk'),
   CHANNELS: tx('Yemek platformları'),
   RESERVATION: tx('Rezervasyon'),
@@ -86,10 +86,10 @@ export const MODULES_PATH = '/panel/ayarlar/moduller';
  * Adres çubuğunda ?kategori=<slug> olarak durur.
  */
 export const MODULE_CATEGORIES = [
-  { key: 'sales', slug: 'satis', label: 'Satış ve müşteri' },
+  { key: 'sales', slug: 'satis', label: tx('Satış ve müşteri') },
   { key: 'staff', slug: 'personel', label: tx('Personel') },
   { key: 'finance', slug: 'finans', label: tx('Finans ve stok') },
-  { key: 'connections', slug: 'baglantilar', label: 'Bağlantılar ve yapay zekâ' },
+  { key: 'connections', slug: 'baglantilar', label: tx('Bağlantılar ve yapay zekâ') },
 ] as const;
 
 export type ModuleCategoryKey = (typeof MODULE_CATEGORIES)[number]['key'];

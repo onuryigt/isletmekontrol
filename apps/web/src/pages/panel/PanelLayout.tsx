@@ -158,7 +158,7 @@ import { SetupNotice } from './FirstSteps';
 import { NotificationBell } from '../../components/NotificationBell';
 import { AssistantButton } from '../../components/assistant/AssistantButton';
 import { dateFormat, LanguageDirection, useLanguage } from '../../i18n';
-import { LanguageMenu, usePanelLanguageSync } from '../../components/shell/LanguageMenu';
+import { LanguageMenu, usePanelLanguageReady, usePanelLanguageSync } from '../../components/shell/LanguageMenu';
 import { ConversationEstimate } from '../../components/shell/ConversationEstimate';
 import { AI_PATH } from '../../lib/ai';
 import { POS_PATHS } from '../../lib/posPanel';
@@ -606,6 +606,8 @@ const DeniedNotice = lazy(() => import('./access/NoAccess').then((m) => ({ defau
 export function PanelLayout() {
   const { pathname } = useLocation();
   const pos = pathname.startsWith('/panel/satis-ekrani/') || pathname === '/panel/sadakat/kasa';
+  const ready = usePanelLanguageReady(useAccess().data);
+  if (!ready) return <Loading />;
   return (
     <LanguageDirection>
       <PanelShell pos={pos} />
