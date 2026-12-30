@@ -52,7 +52,7 @@ export function InvoiceReadCard({ file, status, busy, disabled, done, replaces, 
             slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
             <MenuItem value="">{t('Otomatik')} · {models[0].label}</MenuItem>
             {models.map((m) => (
-              <MenuItem key={m.key} value={m.key}>
+              <MenuItem key={m.key} value={m.key} sx={{ whiteSpace: 'normal' }}>
                 {m.label} · {t('bir sayfa için yaklaşık {kredi}', { kredi: fmtCredits(m.credits) })}
               </MenuItem>
             ))}
