@@ -387,3 +387,97 @@ it('belge başka alıcıya kesildiyse eski listeyle ikinci belge sunmaz, yalnız
   expect(screen.queryByRole('button', { name: 'e-Arşiv' })).toBeNull();
   expect(post.mock.calls.filter(([path]) => path === 'document/t')).toHaveLength(1);
 });
+
+function mountReceiptOptions() {
+  const state = { ticketId: 't', state: 'READY', single: true, copy: false };
+  const get = vi.fn().mockResolvedValue({ state, documents: [], offices });
+  const write = vi.fn().mockResolvedValue({ ...state, single: false });
+  const post = (path: string, body: unknown) => path === 'heartbeat'
+    ? Promise.resolve({ ...beat, states: [state] }) : write(path, body);
+  const api = { fiscal: { post, get } } as unknown as PosApi;
+  render(<FiscalBoundary api={api}><FiscalTools id="t" open/></FiscalBoundary>);
+  fireEvent.click(screen.getByText('ÖKC ve belge'));
+  return { get, write, state };
+}
+
+it('fiş tercihi kaydedilirken ve güncel durum gelmeden ikinci komutu göndermez', async () => {
+  const { get, write, state } = mountReceiptOptions();
+  const single = await screen.findByLabelText('Tek mali fiş');
+  const copy = screen.getByLabelText('Müşteri nüshası yazdır');
+  let accept!: () => void;
+  let refresh!: () => void;
+  write.mockImplementationOnce(() => new Promise(resolve => { accept = () => resolve({ ...state, single: false }); }));
+  get.mockImplementationOnce(() => new Promise(resolve => {
+    refresh = () => resolve({ state: { ...state, single: false }, documents: [], offices });
+  }));
+  const user = userEvent.setup();
+  await user.click(single);
+  fireEvent.click(copy);
+  expect(write).toHaveBeenCalledExactlyOnceWith('action/t', { action: 'OPTIONS', single: false });
+  expect(single).toBeDisabled();
+  expect(copy).toBeDisabled();
+  await act(async () => accept());
+  expect(copy).toBeDisabled();
+  expect(screen.getByText('TSM’ye gönder')).toBeDisabled();
+  await act(async () => refresh());
+  expect(single).not.toBeChecked();
+  expect(copy).toBeEnabled();
+  await user.click(copy);
+  expect(write).toHaveBeenLastCalledWith('action/t', { action: 'OPTIONS', copy: true });
+});
+
+it('fiş tercihi yenilenemezse eski değerle göndermez, Yenile yalnız okur', async () => {
+  const { get, write, state } = mountReceiptOptions();
+  const single = await screen.findByLabelText('Tek mali fiş');
+  get.mockRejectedValueOnce(new ApiError(0, 'Tercih okunamadı'));
+  get.mockResolvedValueOnce({ state: { ...state, single: false }, documents: [], offices });
+  fireEvent.click(single);
+  const refresh = await screen.findByRole('button', { name: 'Yenile' });
+  expect(single).toBeDisabled();
+  expect(screen.getByText('TSM’ye gönder')).toBeDisabled();
+  fireEvent.click(refresh);
+  await waitFor(() => expect(single).not.toBeChecked());
+  expect(single).toBeEnabled();
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(get).toHaveBeenCalledTimes(3);
+});
+
+it('fiş tercihinin yanıtı kayıpsa aynı komutu tekrar önermeden güncel tercihi okur', async () => {
+  const { get, write, state } = mountReceiptOptions();
+  const copy = await screen.findByLabelText('Müşteri nüshası yazdır');
+  write.mockRejectedValueOnce(new ApiError(0, 'Yanıt alınamadı'));
+  get.mockResolvedValueOnce({ state: { ...state, copy: true }, documents: [], offices });
+  fireEvent.click(copy);
+  await screen.findByText('Yanıt alınamadı');
+  expect(screen.queryByRole('button', { name: 'Yeniden dene' })).toBeNull();
+  await waitFor(() => expect(copy).toBeChecked());
+  expect(write).toHaveBeenCalledExactlyOnceWith('action/t', { action: 'OPTIONS', copy: true });
+  expect(get).toHaveBeenCalledTimes(2);
+});
+
+it('fiş tercihi beklerken hazır alıcıyla e-Adisyon düzenlenmez', async () => {
+  const state = { ticketId: 't', state: 'READY', single: true };
+  const get = vi.fn().mockResolvedValue({ state, offices, documents: [], buyers: [company] });
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  const post = vi.fn(async (path: string) => {
+    if (path === 'heartbeat') return beat;
+    if (path === 'buyer') return { taxId: company.taxId, taxpayer: false };
+    if (path === 'action/t') { await waiting; return { ...state, single: false }; }
+    return doc;
+  });
+  const api = { fiscal: { post, get } } as unknown as PosApi;
+  render(<FiscalBoundary api={api}><FiscalTools id="t" open/></FiscalBoundary>);
+  fireEvent.click(screen.getByText('ÖKC ve belge'));
+  fireEvent.click(await screen.findByRole('button', { name: /Deneme Lokantası/ }));
+  await screen.findByDisplayValue(company.title);
+  const send = screen.getByRole('button', { name: 'e-Adisyon' });
+  expect(send).toBeEnabled();
+  fireEvent.click(screen.getByLabelText('Tek mali fiş'));
+  fireEvent.click(send);
+  expect(post.mock.calls.some(([path]) => path === 'document/t')).toBe(false);
+  expect(send).toBeDisabled();
+  get.mockResolvedValueOnce({ state: { ...state, single: false }, offices, documents: [], buyers: [company] });
+  await act(async () => { release(); await waiting; });
+  expect(send).toBeEnabled();
+});

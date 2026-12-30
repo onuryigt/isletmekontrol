@@ -111,11 +111,12 @@ type BuyerFormProps = {
   post: Post;
   done: (document: FiscalDoc) => void;
   buyers?: Recipient[];
+  blocked?: boolean;
   onIssuing?: (pending: boolean) => void;
   onUncertain?: (error: unknown) => void;
 };
 
-export function BuyerForm({ id, open, offices, post, done, onUncertain, onIssuing, buyers = [] }: BuyerFormProps) {
+export function BuyerForm({ id, open, offices, post, done, onUncertain, onIssuing, blocked, buyers = [] }: BuyerFormProps) {
   const t = useSharedText();
   const [selected, select] = useState<Recipient>();
   const card = selected && buyers.includes(selected) ? selected : undefined;
@@ -157,7 +158,7 @@ export function BuyerForm({ id, open, offices, post, done, onUncertain, onIssuin
   }, [taxId, person, post, offices, card, lookupAttempt]);
   const phoneError = !!fields.phone && !/^0[2-5]\d{9}$/.test(fields.phone);
   const emailError = !!fields.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.email.trim());
-  const disabled = busy || !taxId || who?.taxId !== taxId || emailError || phoneError ||
+  const disabled = blocked || busy || !taxId || who?.taxId !== taxId || emailError || phoneError ||
     (person ? !fields.firstName.trim() || !fields.lastName.trim() : !fields.title.trim());
   const submit = async (kind?: string) => {
     if (disabled) return;
@@ -267,6 +268,8 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
   const [busy,setBusy] = useState(false);
   const [retry,setRetry] = useState<Record<string,unknown>>();
   const [tick,setTick] = useState(0);
+  const [loadedTick, setLoadedTick] = useState(-1);
+  const writing = useRef(false);
   const api = ctx?.api;
   useEffect(()=>{
     if (!api || !show) return;
@@ -275,6 +278,7 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
     void api.get<Detail>(id).then(r => {
       if (!active) return;
       setData(r);
+      setLoadedTick(tick);
       setBuyerConflict(old => old && r.documents.some(row => row.ticketId === old.ticketId && row.status === 'VOID' &&
         (old.addition ? row.kind === 'ADDITION' : row.kind === 'ARCHIVE' || row.kind === 'INVOICE')) ? undefined : old);
       setIssued(old => old && r.documents.some(row => row.id === old.id && row.status === 'VOID') ? undefined : old);
@@ -283,7 +287,10 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
   },[id,api,show,tick]);
   if (!ctx || !api) return null;
   const beat = ctx.beat;
-  const close = () => { setShow(false); setData(undefined); setUncertain(''); setReadError(''); };
+  const close = () => {
+    setShow(false); setData(undefined); setUncertain(''); setReadError('');
+    setRetry(undefined); setNotice(''); setError('');
+  };
   // Belge yanıtı listeye daha sonra yansıyabilir. İptal edilen belgeyi geri getirme.
   const rows = data?.documents ?? [];
   const listed = issued && rows.find(row => row.id === issued.id);
@@ -295,19 +302,32 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
   const state = data?.state;
   const tsm = beat?.protocol === 'TSM';
   const reload = () => {setTick(n=>n+1);ctx.refresh();};
+  // Yazma yanıtı güncel fiş ayrıntılarının yerini tutmaz.
+  const refreshing = loadedTick !== tick && !readError;
+  const actionDisabled = busy || issuing || !data || refreshing || !!readError;
   const act = async (body:Record<string,unknown>) => {
+    if (writing.current || actionDisabled) return;
+    writing.current = true;
     setBusy(true);setError('');setNotice('');setRetry(undefined);
     try {
       const res = await api.post<FiscalState>('action/'+id,body);
       setNotice([t('İşlem tamamlandı','Done'),res.number].filter(Boolean).join(' · ')); reload();
-    } catch(e) {setError(errorText(e));setRetry(body);} finally {setBusy(false);}
+    } catch(e) {
+      setError(errorText(e));
+      // Cihaz işlemi tamamlamış olabilir. Eski komutu tekrarlamak yerine durumu oku.
+      if (answerLost(e)) reload();
+      else setRetry(body);
+    } finally {
+      writing.current = false;
+      setBusy(false);
+    }
   };
   const button = (action:string,label:string,extra:Record<string,unknown>={}) =>
-    <Button variant="outlined" disabled={busy} onClick={()=>void act({action,...extra})}>{label}</Button>;
+    <Button variant="outlined" disabled={actionDisabled} onClick={()=>void act({action,...extra})}>{label}</Button>;
   return <Box sx={{px:1,display:'flex',alignItems:'center',flexWrap:'wrap',gap:1}}>
-    <Button disabled={issuing} onClick={()=>setShow(true)}>{t('ÖKC ve belge','Fiscal documents')}</Button>
+    <Button disabled={issuing || busy} onClick={()=>setShow(true)}>{t('ÖKC ve belge','Fiscal documents')}</Button>
     {showBadge && <FiscalBadge id={id}/>}
-    {open && beat?.mode==='ask' && !show && <Button disabled={issuing} onClick={()=>setShow(true)}>{t('Gönderim seç','Choose dispatch')}</Button>}
+    {open && beat?.mode==='ask' && !show && <Button disabled={issuing || busy} onClick={()=>setShow(true)}>{t('Gönderim seç','Choose dispatch')}</Button>}
     <Dialog open={show} onClose={close} fullWidth maxWidth="xs" sx={{zIndex:theme=>theme.zIndex.modal+3}}>
       <DialogTitle>{t('ÖKC ve satış belgesi','Fiscal documents')}</DialogTitle>
       <DialogContent><Stack spacing={1.5}>
@@ -315,13 +335,13 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
         {beat?.enabled && !beat.online
           ? <Alert severity="warning">{beat.error ?? t('Cihaz bağlı değil.','Device disconnected.')}</Alert>
           : <Alert severity="info">{t('Deneme · Resmi belge düzenlenmez.','Test · No official document.')}</Alert>}
-        {error && <Alert severity="error" action={retry && <Button onClick={()=>void act(retry)}>{t('Yeniden dene','Retry')}</Button>}>{error}</Alert>}
+        {error && <Alert severity="error" action={retry && <Button disabled={actionDisabled} onClick={()=>void act(retry)}>{t('Yeniden dene','Retry')}</Button>}>{error}</Alert>}
         {notice && <Alert severity="success">{notice}</Alert>}
         {conflict && !readError && <Alert severity="warning" action={data && !hasDocument
           ? <Button onClick={reload}>{t('Yenile','Refresh')}</Button> : undefined}>{conflict}</Alert>}
         {uncertain && !hasDocument && !readError && <Alert severity="warning">{uncertain}</Alert>}
         {readError && <Alert severity="error" action={<Button onClick={reload}>{t('Yenile','Refresh')}</Button>}>{readError}</Alert>}
-        {!data && !readError && <Typography role="status">{t('Yükleniyor…','Loading…')}</Typography>}
+        {refreshing && <Typography role="status">{t('Yükleniyor…','Loading…')}</Typography>}
         {data && <>
           <FiscalBadge id={id}/>
           {beat?.enabled && <>
@@ -338,8 +358,8 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
               {button('OPTIONS',t('Evet','Yes'),{decision:'send'})}{button('OPTIONS',t('Hayır','No'),{decision:'skip'})}
             </Stack>}
             {open && <Stack>
-              <FormControlLabel label={t('Tek mali fiş','Single receipt')} control={<Checkbox checked={state?.single ?? beat.single} onChange={(_,single)=>void act({action:'OPTIONS',single})}/>}/>
-              <FormControlLabel label={t('Müşteri nüshası yazdır','Print customer copy')} control={<Checkbox checked={!!state?.copy} onChange={(_,copy)=>void act({action:'OPTIONS',copy})}/>}/>
+              <FormControlLabel label={t('Tek mali fiş','Single receipt')} control={<Checkbox disabled={actionDisabled} checked={state?.single ?? beat.single} onChange={(_,single)=>void act({action:'OPTIONS',single})}/>}/>
+              <FormControlLabel label={t('Müşteri nüshası yazdır','Print customer copy')} control={<Checkbox disabled={actionDisabled} checked={!!state?.copy} onChange={(_,copy)=>void act({action:'OPTIONS',copy})}/>}/>
             </Stack>}
             {open && (!state || ['SKIPPED','READY'].includes(state.state)) && button('SEND',tsm?t('TSM’ye gönder','Send to TSM'):t('ÖKC’ye gönder','Send to device'))}
             {open && state?.state === 'RETRY' && button('SEND',t('TSM’ye yeniden gönder','Retry TSM'))}
@@ -355,7 +375,7 @@ export function FiscalTools({id,open,showBadge=true}:{id:string;open:boolean;sho
           </>}
           <DocumentList rows={documents}/>
           {documents.length>0 && button('PRINT',t('Fişi yazdır','Print receipt'))}
-          {!hasDocument && !conflict && <BuyerForm key={id} id={id} open={open} post={api.post} offices={data.offices}
+          {!hasDocument && !conflict && <BuyerForm key={id} id={id} open={open} blocked={actionDisabled} post={api.post} offices={data.offices}
             buyers={data.buyers ?? (data.buyer ? [data.buyer] : [])}
             onIssuing={setIssuing}
             onUncertain={e => {
