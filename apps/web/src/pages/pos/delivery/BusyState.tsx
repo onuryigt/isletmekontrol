@@ -60,9 +60,9 @@ export function BusyState({ busy, api, readLatest, onFatal }: {
       </DialogContent>
       <DialogActions>
         <Button disabled={sending} onClick={() => setDraft(undefined)} sx={{ minHeight: 48 }}>{t('Vazgeç', 'Cancel')}</Button>
-        {busy && <Button disabled={sending} onClick={() => void save({ minutes: 0 })} sx={{ minHeight: 48 }}>{t('Bitir', 'End')}</Button>}
+        {busy && <Button disabled={sending} onClick={() => void save({ minutes: 0 })} sx={{ minHeight: 48 }}>{t('Bitir', 'End now')}</Button>}
         <Button variant="contained" disabled={sending || (!draft.extra && !draft.stop)} onClick={() => void save(draft)} sx={{ minHeight: 48 }}>
-          {busy ? t('Güncelle', 'Update') : t('Başlat', 'Start')}</Button>
+          {busy ? t('Güncelle', 'Update') : t('Başlat', 'Start now')}</Button>
       </DialogActions>
     </Dialog>}
   </>;

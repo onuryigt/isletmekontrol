@@ -3,6 +3,8 @@
 export const dailyLocales = ['de', 'fr', 'ar', 'es', 'nl', 'ru', 'uz', 'pl', 'ro', 'sr'] as const;
 type Ten = readonly [string, string, string, string, string, string, string, string, string, string];
 const all: Record<string, Ten> = {
+  "Start now": ["Starten", "Lancer", "ابدأ", "Iniciar", "Starten", "Начать", "Boshlash", "Rozpocznij", "Pornește", "Pokreni"],
+  "End now": ["Beenden", "Arrêter", "أنهِ", "Finalizar", "Stoppen", "Завершить", "Tugatish", "Zakończ", "Oprește", "Završi"],
   "Busy status": ["Auslastung", "État de charge", "حالة الازدحام", "Estado de demanda", "Drukte", "Загруженность", "Bandlik holati", "Stan obciążenia", "Stare de aglomerare", "Status gužve"],
   "Busy": ["Ausgelastet", "Chargé", "مزدحم", "Mucha demanda", "Druk", "Загружено", "Band", "Duży ruch", "Aglomerat", "Gužva"],
   "Customer orders paused · {time}": ["Kundenbestellungen pausiert · {time}", "Commandes clients suspendues · {time}", "طلبات العملاء متوقفة · {time}", "Pedidos de clientes en pausa · {time}", "Klantbestellingen gepauzeerd · {time}", "Заказы гостей приостановлены · {time}", "Mijoz buyurtmalari to‘xtatilgan · {time}", "Zamówienia klientów wstrzymane · {time}", "Comenzile clienților sunt suspendate · {time}", "Porudžbine gostiju pauzirane · {time}"],
