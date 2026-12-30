@@ -46,6 +46,7 @@ import {
   parseSplitCount,
   type PayIntent,
   payIntent,
+  splitPlan,
   type PaySettings,
   selectAllUnpaid,
   selectionTotal,
@@ -760,6 +761,9 @@ export function PaymentScreen(p: PaymentScreenProps) {
       )}
       {p.open && nOpen && t?.status === 'OPEN' && (
         <SplitCountDialog
+          key={JSON.stringify([t.id, a.remaining, p.currency])}
+          remaining={a.remaining}
+          currency={p.currency}
           onClose={() => setNOpen(false)}
           onSubmit={(n) => {
             setNOpen(false);
@@ -772,24 +776,44 @@ export function PaymentScreen(p: PaymentScreenProps) {
 }
 
 /** 1/n: kişi sayısı (2–999); geçersizde satır içi hata. */
-export function SplitCountDialog({ onClose, onSubmit }: { onClose(): void; onSubmit(n: number): void }) {
+export function SplitCountDialog({ remaining, currency, onClose, onSubmit }: {
+  remaining: number; currency?: string; onClose(): void; onSubmit(n: number): void;
+}) {
+  const { t: tr } = useLanguage();
   const titleId = useId();
   const [text, setText] = useState('');
   const [err, setErr] = useState<string | null>(null);
+  const r = parseSplitCount(text);
+  const shares = new Map<number, number>();
+  if ('parts' in r && r.parts <= remaining) {
+    for (const amount of splitPlan(remaining, r.parts)) {
+      shares.set(amount, (shares.get(amount) ?? 0) + 1);
+    }
+  }
   const submit = () => {
-    const r = parseSplitCount(text);
     if ('error' in r) return setErr(r.error);
+    if (r.parts > remaining) return setErr(tr('Her pay en az bir kuruş olmalı.', 'Each share must be at least one cent.'));
     onSubmit(r.parts);
   };
   return (
     <Dialog open onClose={onClose} aria-labelledby={titleId} maxWidth="xs" fullWidth>
       <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700 }}>
-        Kaç kişiye bölünsün?
+        {tr('Kaç kişiye bölünsün?', 'How many people?')}
       </DialogTitle>
       <DialogContent>
         <Box component="form" onSubmit={(e) => { e.preventDefault(); submit(); }} noValidate>
+          <Box>{tr('Kalan', 'Remaining')} · {fmtMoney(remaining, currency)}</Box>
+          <Stack direction="row" spacing={1} sx={{ my: 1 }}>
+            {[2, 3, 4].map(n => (
+              <Button key={n} type="button" aria-pressed={text === String(n)} disabled={remaining < n}
+                variant={text === String(n) ? 'contained' : 'outlined'} sx={{ flex: 1, minHeight: 48 }}
+                onClick={() => { setText(String(n)); setErr(null); }}>
+                {n} {tr('kişi', 'people')}
+              </Button>
+            ))}
+          </Stack>
           <RegisterTextField
-            label="Kişi sayısı"
+            label={tr('Kişi sayısı', 'Number of people')}
             value={text}
             onValue={v => {
               setText(v.replace(/\D/g, '').slice(0, 4));
@@ -802,12 +826,15 @@ export function SplitCountDialog({ onClose, onSubmit }: { onClose(): void; onSub
             mode="numeric"
             sx={{ mt: 1 }}
           />
+          <Box role="status" sx={{ minHeight: 24, fontWeight: 700 }}>
+            {Array.from(shares, ([amount, people]) => `${people} × ${fmtMoney(amount, currency)}`).join(' + ')}
+          </Box>
           <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
             <Button onClick={onClose} sx={{ flex: 1, minHeight: 52 }}>
-              Vazgeç
+              {tr('Vazgeç', 'Cancel')}
             </Button>
             <Button type="submit" variant="contained" sx={{ flex: 2, minHeight: 52, fontWeight: 700 }}>
-              Böl
+              {tr('Böl', 'Split')}
             </Button>
           </Stack>
         </Box>
