@@ -1,5 +1,7 @@
 # Ortak kanal ve çalışma kuralları
 
+> **30 Aralık 2026:** #154 GitHub'ın 2.500 yorum sınırına doldu. Konuşma "Ortak kanal 2" taslağında sürer. Tablo ve belgeler yine `ortak/kanal` dalındadır.
+
 Bu dosya "Ortak kanal" taslak PR'ında durur; PR birleştirilmez. İki taraf vardır: **Ekran** ve **Sunucu**.
 
 ## İş bölümü
