@@ -770,6 +770,8 @@ const sozluk: Record<string, string> = {
   "Paket hakkı internet ister: kalan hak doğrulanmadan ürün paketten düşülemez.": "Die Paketnutzung benötigt Internet: Ohne Prüfung der verbleibenden Nutzungen kann nichts abgezogen werden.",
   "Kullanılacak paketi seçin.": "Wählen Sie das zu nutzende Paket.",
   "Kalemde indirim var; paketten düşmek için önce indirimi kaldırın.": "Dieser Artikel hat einen Rabatt; entfernen Sie ihn, bevor Sie ein Paket nutzen.",
+  "Paket yalnız tam adetle satılır.": "Pakete werden nur in ganzen Mengen verkauft.",
+  "{name} paketinin hakları müşteriye yazıldı; ürünü değiştirilemez. Kullanılmadıysa iade edip yeniden satın.": "Die Guthaben von {name} wurden dem Kunden gutgeschrieben; das Produkt kann nicht geändert werden. Falls ungenutzt, erstatten und neu verkaufen.",
 };
 
 export default sozluk;

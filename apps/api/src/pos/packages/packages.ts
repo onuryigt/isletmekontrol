@@ -9,7 +9,7 @@
  * geri verir ya da askıya alır. Üye başına kilit, iki kasanın aynı son hakkı
  * almasını önler.
  */
-import { ConflictException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, UnprocessableEntityException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../../db/prisma.service';
@@ -137,7 +137,30 @@ export async function assertGrantsFit(tx: Tx, grantIds: (string | null)[]) {
   }
 }
 
-/** Hakkı kullanılmış paketin parası geri verilmesin: `take`, kalem → geri alınan paket adedi. */
+/** Yarım paket olmaz: para alınıp hakkın bir kısmı eksik kalırdı. */
+export async function assertWholePackage(tx: Tx, menuItemId: string | null, quantity: number) {
+  if (!menuItemId || Number.isInteger(quantity)) return;
+  const p = await tx.posItemPackage.findFirst({ where: { menuItemId, archivedAt: null }, select: { id: true } });
+  if (p) throw new BadRequestException({ statusCode: 400, code: 'POS_QUANTITY_INVALID', message: tmsg('Paket yalnız tam adetle satılır.') });
+}
+
+/**
+ * İadede üye kilidi satış kilidinden önce alınır: hak kullanımı da bu sırayla
+ * ilerler. Ters sırada iade ile kullanım birbirini beklerdi.
+ */
+export async function lockPackageOwners(tx: Tx, lineIds: string[]) {
+  const rows = await tx.posPackageGrant.findMany({ where: { lineId: { in: lineIds }, memberId: { not: null } }, select: { memberId: true } });
+  for (const id of [...new Set(rows.map((r) => r.memberId!))].sort()) await lockMember(tx, id);
+}
+
+/** Hakkı doğmuş ya da paketten alınmış kalemin ürünü değişmesin: paket başka ürüne dönse de hakkı sürerdi. */
+export async function assertNotPackageLine(tx: Tx, line: { id: string; name: string; packageGrantId: string | null }) {
+  if (line.packageGrantId) throw packageLineError(line.name);
+  const sold = await tx.posPackageGrant.findFirst({ where: { lineId: line.id }, select: { id: true } });
+  if (sold) throw refuse('PACKAGE_SOLD_LINE', tmsg('{name} paketinin hakları müşteriye yazıldı; ürünü değiştirilemez. Kullanılmadıysa iade edip yeniden satın.', { name: line.name }));
+}
+
+/** Hakkı kullanılmış paketin parası geri verilmesin: `take`, kalem → geri alınan ya da ayrılan paket adedi. */
 export async function assertPackagesUnused(tx: Tx, take: Map<string, number>) {
   if (!take.size) return;
   const sold = await tx.posPackageGrant.findMany({ where: { lineId: { in: [...take.keys()] } }, select: { id: true, lineId: true, quantity: true, memberId: true, name: true }, orderBy: { memberId: 'asc' } });

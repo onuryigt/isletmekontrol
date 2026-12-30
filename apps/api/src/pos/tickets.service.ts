@@ -53,7 +53,7 @@ import { checkDailyLimit, dailyLimits, lockCounters } from './daily-limits.servi
 import { LoyaltyRefusal } from './loyalty-pay';
 import { holdMember } from '../loyalty/loyalty-pool';
 import { settleProductEarn } from './loyalty-products';
-import { grantPackages, packageLineError } from './packages/packages';
+import { assertWholePackage, grantPackages, packageLineError } from './packages/packages';
 import { FEE_KEY, FEE_KIND, FEE_NAME } from './delivery-fee';
 import { removedTrees, saleItemKey, ticketToSale } from './mirror';
 import { effectivePrice } from './catalog.service';
@@ -1817,6 +1817,7 @@ export class PosTicketsService {
       if (opt) portionPick = opt.id;
     }
     checkNights(item.saleUnit, qty);
+    await assertWholePackage(tx, item.id, qty);
     const e = effectivePrice(item, item.prices[0]);
     if (!e.available && !effects.returned) throw bad('POS_ITEM_UNAVAILABLE', tmsg('{name} bu şubede satışa kapalı.', { name: item.name }));
     // Müşterinin sipariş kanallarında saati menü kuralları denetler; burada personelin girdiği satışta aranır.

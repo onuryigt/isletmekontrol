@@ -206,4 +206,64 @@ describe('Ürün paketi', () => {
     expect((await offers(t)).packages).toHaveLength(1);
     await a.api.post(`${P}/${pack}/archive`).send({ archived: false }).expect(200);
   });
+
+  const reopened = async (sale: any) => {
+    let t = await fresh(await cmd(await fresh(sale), { type: 'REOPEN', reason: 'Ödeme düzeltme' }));
+    for (const p of t.payments.filter((x: any) => x.status === 'SUCCESS')) t = await cmd(t, { type: 'PAYMENT_VOID', paymentId: p.id, reason: 'Yanlış yöntem' });
+    return t;
+  };
+
+  it('hakkı kullanılmış iki paketten biri ayrılıp taşınamaz ve ikram edilemez; tamamı taşınınca hakkı onunla gider', async () => {
+    const sale = await sell(AYSE, 2);
+    const id = (await grants()).grants[0].id;
+    const c = await open(AYSE, [coffee, 4]);
+    await cmd(c, { type: 'USE_PACKAGE', lineId: c.lines[0].id, packageGrantId: id });
+    const t = await reopened(sale);
+    const other = await open(AYSE, [tea, 1]);
+    const lineId = t.lines[0].id;
+    expect(await code(t, { type: 'MOVE_LINES', targetTicketId: other.id, lines: [{ lineId, quantity: 1 }] })).toEqual([409, 'PACKAGE_RIGHTS_USED']);
+    expect(await code(t, { type: 'TREAT', lineId, quantity: 1, reason: 'İşletme ikramı' })).toEqual([409, 'PACKAGE_RIGHTS_USED']);
+    await cmd(t, { type: 'MOVE_LINES', targetTicketId: other.id, lines: [{ lineId }] });
+    const o = await fresh(other);
+    expect(await code(o, { type: 'VOID_LINE', lineId, reason: 'Yanlış giriş' })).toEqual([409, 'PACKAGE_RIGHTS_USED']);
+    await pay(o);
+    expect((await grants()).grants).toEqual([expect.objectContaining({ id, total: 6, used: 4 })]);
+  });
+
+  it('hiç kullanılmamış paketlerden biri ayrılıp başka adisyonda satılabilir; toplam hak değişmez', async () => {
+    const t = await reopened(await sell(AYSE, 2));
+    const other = await open(AYSE, [tea, 1]);
+    await pay(await cmd(t, { type: 'MOVE_LINES', targetTicketId: other.id, lines: [{ lineId: t.lines[0].id, quantity: 1 }] }));
+    await pay(await fresh(other));
+    expect((await grants()).grants.map((g: any) => g.total)).toEqual([3, 3]);
+  });
+
+  it('paket kesirli adetle satılmaz; kasa bunu ürün bilgisinden bilir', async () => {
+    const t = await open(AYSE, [packItem, 1]);
+    for (const quantity of [0.5, 1.5]) {
+      expect(await code(t, { type: 'SET_QUANTITY', lineId: t.lines[0].id, quantity })).toEqual([400, 'POS_QUANTITY_INVALID']);
+      expect(await code(t, { type: 'ADD_ITEM', menuItemId: packItem, quantity })).toEqual([400, 'POS_QUANTITY_INVALID']);
+    }
+    const { items } = (await a.t.get('/pos/menu/terminal').expect(200)).body;
+    const flag = (id: string) => items.find((i: { id: string }) => i.id === id).isPackage;
+    expect([flag(packItem), flag(coffee)]).toEqual([true, undefined]);
+  });
+
+  it('hakkı doğan paketin ürünü panelden değiştirilip hak bedavaya bırakılamaz', async () => {
+    const sale = await fresh(await sell());
+    const url = `/pos-admin/tickets/${sale.id}/lines/${sale.lines[0].id}/change-product`;
+    const r = await a.api.post(url).send({ menuItemId: tea, keepPrice: true, reason: 'Yanlış ürün' });
+    expect([r.status, r.body.code]).toEqual([409, 'PACKAGE_SOLD_LINE']);
+  });
+
+  it('iade ile hak kullanımı aynı anda gelince biri nedenini söyleyerek reddedilir', async () => {
+    for (let i = 0; i < 6; i++) {
+      await reset();
+      const sale = await fresh(await sell());
+      const id = (await grants()).grants[0].id;
+      const c = await open(AYSE, [coffee, 1]);
+      const r = await Promise.all([raw(sale, { type: 'REFUND', reason: 'Müşteri iade etti' }), raw(c, { type: 'USE_PACKAGE', lineId: c.lines[0].id, packageGrantId: id })]);
+      expect(r.map((x) => x.status).sort()).toEqual([200, 409]);
+    }
+  });
 });

@@ -50,6 +50,7 @@ import { pricingOf, PosTicketsService } from './tickets.service';
 import { treatCostOf } from './treat-cost';
 import { tmsg } from '../i18n/msg';
 import { foldTr } from '../db/tr-search';
+import { assertNotPackageLine } from './packages/packages';
 
 /** Kapanmış adisyonda panelden düzeltme süresi (Kardo: 14 gün). */
 export const PANEL_EDIT_WINDOW_DAYS = 14;
@@ -709,6 +710,8 @@ export class PosPanelTicketsService {
     if (line.menuItemId === pick.menuItemId) throw new BadRequestException({ statusCode: 400, code: 'POS_SAME_PRODUCT', message: 'Kalem zaten bu ürün; başka bir ürün seçin.' });
     if (Number(line.paidQuantity) > 0) throw conflict('LINE_PAID', tmsg('{name} kalemine ürün bazlı ödeme alındı; önce ödemeyi silin ya da iade edin.', { name: line.name }), { lineId });
     if (Number(line.refundedQuantity) > 0) throw conflict('LINE_REFUNDED', tmsg('{name} kaleminde iade var; ürünü değiştirilemez.', { name: line.name }), { lineId });
+
+    await assertNotPackageLine(tx, line);
 
     const item = await tx.posMenuItem.findFirst({
       where: { id: pick.menuItemId, businessId: ctx.businessId },

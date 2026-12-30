@@ -59,7 +59,7 @@ import { treatCostOf } from './treat-cost';
 import { openAreas } from './revenue-centers/person-areas';
 import { assertTicketsVisible, OWNER_FIELDS, publicTickets } from './ticket-visibility';
 import { tmsg } from '../i18n/msg';
-import { assertGrantsFit, assertPackagesUnused, claimGrant, leftOf, packageLineError } from './packages/packages';
+import { assertGrantsFit, assertPackagesUnused, assertWholePackage, claimGrant, leftOf, packageLineError } from './packages/packages';
 
 /** `tickets.service` ile paylaşılan satır ve adisyon biçimi (döngüsel bağımlılık olmasın diye gevşek). */
 export type LineRow = Prisma.PosTicketLineGetPayload<object>;
@@ -525,6 +525,7 @@ export async function gateAppRefund(tx: Tx, ctx: StaffCtx, i: { ticketId: string
 async function splitLine(env: OpsEnv, line: LineRow, qty: number): Promise<LineRow> {
   const total = Number(line.quantity);
   if (!isValidQuantity(qty) || qty >= total) throw bad('POS_QUANTITY_INVALID', tmsg('Adet 0 ile {total} arasında olmalı.', { total }));
+  await assertWholePackage(env.tx, line.menuItemId, qty);
   const rows = subtree(env.live, line.id);
   const ratio = qty / total;
   const share = (amount: number) => lineShare(amount, total, qty);
@@ -597,6 +598,7 @@ async function treat(env: OpsEnv) {
   assertOfflineAmount(env, amount);
   await gate(env, { action: 'TREAT', amount, summary: `İkram: ${qty} × ${line.name} (${tl(amount, env)}) · ${r.reason}` });
   if (qty < Number(line.quantity)) {
+    await assertPackagesUnused(tx, new Map([[line.id, qty]]));
     line = await splitLine(env, line, qty);
     env.live.push(...(await tx.posTicketLine.findMany({ where: { ticketId: env.t.id, removedAt: null, id: { notIn: env.live.map((l) => l.id) } } })));
   }
@@ -1222,6 +1224,11 @@ async function moveLines(env: OpsEnv) {
   const splits: { keptLineId: string; movedLineId: string; keptQty: number; kept?: LineFingerprint }[] = [];
   const fingerprint: LineFingerprint[] = [];
   let order = target.lines.length;
+  // Kullanılmış paketin bir kısmı ayrılırsa yeni kalemin hakkı boş görünür ve iptal edilip parası geri alınabilirdi.
+  await assertPackagesUnused(tx, new Map(env.top.flatMap((l) => {
+    const pick = picks.find((p) => p.lineId === l.id);
+    return pick?.quantity !== undefined && pick.quantity < Number(l.quantity) ? [[l.id, pick.quantity] as const] : [];
+  })));
   for (const pick of picks) {
     let line = topLine(env, pick.lineId);
     const qty = pick.quantity !== undefined && pick.quantity < Number(line.quantity) ? pick.quantity : Number(line.quantity);

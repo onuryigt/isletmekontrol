@@ -6,7 +6,7 @@
 
 - Ciro ve fiş paketin satışındadır. Paketten alınan kalemin ana ürünü indirimle 0 ₺ olur; ek seçim farkı müşteriden alınır.
 - Ayrı sayaç yoktur: kalan hak, satılan paketten ve ona bağlı kalemlerden hesaplanır. Kalem çıkarılır, iptal edilir ya da adisyon iptal olursa hak kendiliğinden geri gelir.
-- Hakkı kullanılmış paketin parası geri verilemez, satışı iptal edilemez (409 `PACKAGE_RIGHTS_USED`, `used`). Kalan hakkın parası fişsiz iadeyle verilir, paket panelden sonlandırılır.
+- Hakkı kullanılmış paketin parası geri verilemez, satışı iptal edilemez, bir kısmı başka adisyona ayrılamaz (409 `PACKAGE_RIGHTS_USED`, `used`). Kalemin tamamı taşınabilir, hakkı onunla gider. Kalan hakkın parası fişsiz iadeyle verilir, paket panelden sonlandırılır.
 - Paketi satan adisyon yeniden açılınca hak askıya alınır (`SUSPENDED`), yeniden kapanınca aynı hak sürer.
 
 ## Panel: `/pos/packages` (`POS_MANAGE`)
@@ -35,7 +35,10 @@ Kullanma: `USE_PACKAGE { lineId, packageGrantId, quantity? }`. `quantity` kalemd
 | 409 `PACKAGE_EMPTY` (`left`), `PACKAGE_DAILY_LIMIT` (`left`, `dailyLimit`), `PACKAGE_EXPIRED` | Hak yetmiyor |
 | 409 `PACKAGE_ITEM`, `PACKAGE_NOT_FOUND`, `PACKAGE_MEMBER_BLOCKED` | Kalem ya da müşteri uygun değil |
 | 409 `PACKAGE_LINE` | Paketten alınan kalemin adedi, fiyatı ya da indirimi değiştirilmek istendi |
+| 400 `POS_QUANTITY_INVALID` | Paket kesirli adetle satılmak ya da bölünmek istendi. Ürün bilgisinde `isPackage: true` gelir, kasa baştan önleyebilir |
 | 400 `PACKAGE_OFFLINE` | İnternet yokken paket kullanılamaz; paket satışı yapılabilir |
+
+Panelde kalemin ürününü değiştirme, hakkı doğmuş pakette 409 `PACKAGE_SOLD_LINE`, paketten alınmış kalemde 409 `PACKAGE_LINE` döner.
 
 İnternet yokken ya da müşterinin telefonundan üyesiz ödenen paketin hakkı sahipsiz yazılır (`UNASSIGNED`); panelden müşteriye verilir.
 

@@ -51,7 +51,7 @@ import type { PayMode } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { priceOf, type Pricing } from './pricing';
 import { LINE_MODES, returnedPoints, type LoyaltySnapshot } from './loyalty-products';
-import { assertPackageBuyer, assertPackagesUnused } from './packages/packages';
+import { assertPackageBuyer, assertPackagesUnused, lockPackageOwners } from './packages/packages';
 import { bump, holdProgram } from '../loyalty/loyalty-pool';
 import { assertMethodLoyaltyAllowed, loyaltyRef } from './loyalty-pay';
 import { paidOut } from './refund-rule';
@@ -1416,6 +1416,7 @@ export async function runPayment(env: PayEnv): Promise<Record<string, unknown>> 
   if (['PAY', 'CLOSE', 'PAYMENT_EDIT', 'PAYMENT_RESTORE'].includes(env.dto.type) && hasDisabledAppPayment(env.t.payments)) {
     throw conflict('MOBILE_PAYMENT_DISABLED', tmsg('Adisyonda deneme ödemesi var. Önce bu ödemeyi silin, ardından gerçek tahsilatı kaydedin.'));
   }
+  if (env.dto.type === 'REFUND') await lockPackageOwners(env.tx, env.top.map((l) => l.id));
   if (['PAYMENT_VOID', 'PAYMENT_RETURN', 'REFUND'].includes(env.dto.type)) await lockReturn(env.tx, env.ctx, env.t.payments, env.dto.type === 'REFUND');
   switch (env.dto.type) {
     case 'PAY':

@@ -42,7 +42,10 @@ export class ItemPackagesService {
 
   private async notify(tx: Tx, businessId: string) {
     const ids = (await tx.branch.findMany({ where: { businessId }, select: { id: true } })).map((b) => b.id);
-    if (ids.length) this.events.publish(ids, { type: 'settings' });
+    if (ids.length) {
+      this.events.publish(ids, { type: 'settings' });
+      this.events.publish(ids, { type: 'menu' });
+    }
   }
 
   list(access: Access, businessId: string) {
