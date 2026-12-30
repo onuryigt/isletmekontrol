@@ -874,3 +874,29 @@ it('tam indirimi yalnız seçilen adisyonun önceki ödemeden kalan borcuna uygu
   await screen.findByText(/indirim kaydedildi/i);
   expect(api.collect.mock.calls[0][1].tickets).toEqual([{ id: 'one', remaining: 5000, amount: 3000 }]);
 });
+
+it.each([true, false])('sıfır hareketin indirim tutarını geri almadan önce doğrular (eşit: %s)', async valid => {
+  const api = reversalApi();
+  const row = { ...receipt, amount: 0, note: 'İkram' };
+  const owner = { ...account, fullDiscount: true };
+  api.account.mockResolvedValue({ account: owner, entries: [row], acceptsRequestId: true, acceptsSessionId: true, drawerSessionId: 'd1', canReverseCollection: true });
+  api.collectionResult.mockResolvedValue({ ...saved, net: 0, discount: valid ? 10000 : 9999 });
+  await show(api);
+  fireEvent.click(screen.getByText('İndirimi geri al'));
+  expect(api.collectionResult).toHaveBeenCalledWith(row.id);
+  if (!valid) {
+    await screen.findByText('Tam indirim doğrulanamadı. Cari hareketlerini yenileyin.');
+    expect(api.reverseCollection).not.toHaveBeenCalled();
+    return;
+  }
+  const dialog = await screen.findByRole('dialog', { name: 'İndirimi geri al' });
+  expect(dialog).toHaveTextContent('₺100,00');
+  expect(dialog).toHaveTextContent('Kasadan para çıkmayacak');
+  api.reverseCollection.mockResolvedValue({ account, entry: { ...row, reversed: true } });
+  api.account.mockResolvedValue({ account: owner, entries: [{ ...row, reversed: true }] });
+  fireEvent.change(screen.getByLabelText('Geri alma nedeni'), { target: { value: 'Yanlış müşteri' } });
+  fireEvent.click(screen.getByText('Geri almayı onayla'));
+  await screen.findByText(/Tam indirim geri alındı/);
+  expect(api.reverseCollection).toHaveBeenCalledWith('a', row.id, { reason: 'Yanlış müşteri', sessionId: 'd1' });
+  expect(api.collect).not.toHaveBeenCalled();
+});
