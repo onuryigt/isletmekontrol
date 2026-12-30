@@ -466,8 +466,34 @@ export class AiWriteActionsService {
     return { membershipId: access.membershipId };
   }
 
+  /** Kaydın yazıldığı yer: "İşletme · Şube" ya da yalnız işletme. Bulunamıyorsa ve yazılamayan (yetkisiz olabilecek) kayıtta null. */
+  private async targets(tx: Tx, all: ActionRow[]) {
+    const rows = all.filter((r) => r.status !== 'FAILED');
+    const idIn = (r: ActionRow, key: string) => {
+      const v = (r.payload as Record<string, unknown> | null)?.[key];
+      return typeof v === 'string' && isUUID(v) ? v : null;
+    };
+    const unique = (list: (string | null | undefined)[]) => [...new Set(list.filter((x): x is string => !!x))];
+    const branchIds = unique(rows.map((r) => idIn(r, 'branchId')));
+    const partyIds = unique(rows.map((r) => (r.kind === 'PARTY_UPDATE' ? r.entityId : null)));
+    const branches = new Map((branchIds.length ? await tx.branch.findMany({ where: { id: { in: branchIds } }, select: { id: true, name: true, businessId: true } }) : []).map((b) => [b.id, b]));
+    const parties = new Map((partyIds.length ? await tx.ledgerParty.findMany({ where: { id: { in: partyIds } }, select: { id: true, businessId: true } }) : []).map((p) => [p.id, p.businessId]));
+    const place = (r: ActionRow) => {
+      const branch = branches.get(idIn(r, 'branchId') ?? '');
+      return { branch, businessId: branch?.businessId ?? idIn(r, 'businessId') ?? (r.entityId ? parties.get(r.entityId) : null) ?? null };
+    };
+    const businessIds = unique(rows.map((r) => place(r).businessId));
+    const names = new Map((businessIds.length ? await tx.business.findMany({ where: { id: { in: businessIds } }, select: { id: true, name: true } }) : []).map((b) => [b.id, b.name]));
+    return (r: ActionRow) => {
+      if (r.status === 'FAILED') return null;
+      const { branch, businessId } = place(r);
+      return [businessId && names.get(businessId), branch?.name].filter(Boolean).join(' · ') || null;
+    };
+  }
+
   private async view(tx: Tx, rows: ActionRow[], lang: Lang) {
     const details = await this.details(tx, rows, lang);
+    const target = await this.targets(tx, rows);
     const connIds = [...new Set(rows.map((r) => r.connectionId).filter((x): x is string => !!x))];
     const memberIds = [...new Set(rows.flatMap((r) => [r.membershipId, r.decidedById, r.undoneById]).filter((x): x is string => !!x))];
     const conns = connIds.length ? await tx.aiConnection.findMany({ where: { id: { in: connIds } }, select: { id: true, name: true } }) : [];
@@ -487,6 +513,7 @@ export class AiWriteActionsService {
       status: r.status,
       statusLabel: t(lang, WRITE_STATUS_LABEL[r.status as WriteStatus] ?? r.status),
       summary: r.summary,
+      target: target(r),
       /** Satır eşlemesi ve stok kartı önerisinde alanların okunur hâli. */
       details: details(r),
       payload: r.payload,
@@ -565,6 +592,7 @@ export class AiWriteActionsService {
       { header: t(lang, 'Kişi'), value: (r) => r.personName },
       { header: t(lang, 'İşlem'), value: (r) => r.kindLabel },
       { header: t(lang, 'Durum'), value: (r) => r.statusLabel },
+      { header: t(lang, 'İşletme ve şube'), value: (r) => r.target ?? '' },
       { header: t(lang, 'Özet'), value: (r) => r.summary },
       { header: t(lang, 'Karar veren'), value: (r) => r.decidedBy ?? r.undoneBy ?? '' },
       { header: t(lang, 'Hata'), value: (r) => r.error ?? '' },

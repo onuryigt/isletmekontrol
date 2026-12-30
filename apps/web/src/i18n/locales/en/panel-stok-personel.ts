@@ -2312,6 +2312,7 @@ const dict: Dictionary = {
   'Yazıcıları ekle': 'Add printers',
   'Yazılacak şube': 'Branch to write to',
   'Yazılar': 'Articles',
+  'Yazıldığı yer: {yer}': 'Written to: {yer}',
   'yazılmadı': 'not created',
   'yazılmadı: {neden}': 'not created: {neden}',
   'Yazışma türü': 'Conversation type',

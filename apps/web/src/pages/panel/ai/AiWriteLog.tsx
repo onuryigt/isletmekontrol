@@ -207,6 +207,11 @@ export function AiWriteLog() {
                   <TableCell>{a.kindLabel}</TableCell>
                   <TableCell sx={{ minWidth: 260 }}>
                     <Typography variant="body2">{a.summary}</Typography>
+                    {a.target && (
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        {t('Yazıldığı yer: {yer}', { yer: a.target })}
+                      </Typography>
+                    )}
                     <Details a={a} />
                     {a.error && (
                       <Typography variant="caption" color="error">

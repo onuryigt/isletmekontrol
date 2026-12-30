@@ -2312,6 +2312,7 @@ const dict: Dictionary = {
   'Yazıcıları ekle': 'إضافة الطابعات',
   'Yazılacak şube': 'الفرع المرسل إليه',
   'Yazılar': 'المقالات',
+  'Yazıldığı yer: {yer}': 'كُتب في: {yer}',
   'yazılmadı': 'لم تُنشأ',
   'yazılmadı: {neden}': 'لم تُنشأ: {neden}',
   'Yazışma türü': 'نوع المراسلة',

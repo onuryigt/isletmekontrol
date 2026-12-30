@@ -472,6 +472,8 @@ export interface AiWriteAction {
   status: WriteStatus;
   statusLabel: string;
   summary: string;
+  /** "İşletme · Şube"; eski sunucuda yok. */
+  target?: string | null;
   payload: Record<string, unknown>;
   before: Record<string, unknown> | null;
   /** Satır eşlemesi ve stok kartı önerisinde okunur alanlar. */

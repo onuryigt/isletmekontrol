@@ -135,6 +135,8 @@ describe('yapay zekâ yazma araçları ve OAuth (ai2)', () => {
     expect(inv.rows[0].status).toBe('DRAFT');
     const w = await writes();
     expect(w.items[0]).toMatchObject({ id: invoiceActionId, kind: 'INVOICE_DRAFT', status: 'APPLIED', connectionName: 'Masaüstü asistan', path: `/panel/finans/faturalar/${invoiceId}/duzenle` });
+    const place = await db.query('SELECT b.name AS branch, s.name AS business FROM branches b JOIN businesses s ON s.id = b.business_id WHERE b.id = $1', [A.branchId]);
+    expect(w.items[0].target).toBe(`${place.rows[0].business} · ${place.rows[0].branch}`);
     const audit = await db.query(`SELECT meta::text AS m FROM audit_logs WHERE account_id = $1 AND action = 'ai.write_applied'`, [A.accountId]);
     expect(audit.rows).toHaveLength(1);
     expect(audit.rows[0].m).not.toContain('Domates');
@@ -189,6 +191,9 @@ describe('yapay zekâ yazma araçları ve OAuth (ai2)', () => {
     const row = (await writes('?status=PENDING')).items[0];
     expect(row.payload).toEqual({ paymentTermDays: 45 });
     expect(row.before.paymentTermDays).toBe(15);
+    // Payload'da işletme yok; carinin kendi işletmesinden bulunur.
+    expect(row.target).toBeTruthy();
+    expect(row.target).not.toContain(' · ');
     await api(A).post(`/ai/write-actions/${row.id}/approve`).expect(200);
     let t = await db.query('SELECT payment_term_days FROM ledger_parties WHERE id = $1', [supplierId]);
     expect(t.rows[0].payment_term_days).toBe(45);
