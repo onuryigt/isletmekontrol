@@ -739,6 +739,8 @@ interface PriceList {
 export interface SalePackage {
   centerMenus?: { terminal: string[]; areas: { areaId: string; categoryIds: string[] }[] };
   currencyRates?: { code: string; rate: number }[];
+  /** Gelir merkezinin kendi KDV oranları (kategori → baz puan); alt kategoriler eklenmiş gelir. */
+  centerTaxes?: { terminal: Record<string, number>; areas: { areaId: string; rates: Record<string, number> }[] };
   centerCurrencies?: { terminal: string[]; areas: { areaId: string; codes: string[] }[] };
   areaPrices?: (PriceList & { areaIds: string[] })[];
   typePrices?: (PriceList & { orderTypes: string[] })[];

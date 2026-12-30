@@ -868,6 +868,7 @@ const sozluk: Record<string, string> = {
   "Yoğun durumunu yalnız yönetici değiştirebilir.": "Seul un responsable peut modifier l'état « chargé ».",
   "Eklenecek süreyi seçin ya da müşteri siparişini durdurun.": "Choisissez le temps supplémentaire ou suspendez les commandes des clients.",
   "Yoğun durumu değişti": "État « chargé » modifié",
+  "Gelir merkezinin KDV oranları değişti": "Taux de TVA du centre de revenus modifiés",
 };
 
 export default sozluk;

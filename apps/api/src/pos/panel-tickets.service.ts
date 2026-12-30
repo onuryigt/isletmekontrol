@@ -52,6 +52,7 @@ import { treatCostOf } from './treat-cost';
 import { tmsg } from '../i18n/msg';
 import { foldTr } from '../db/tr-search';
 import { assertNotPackageLine } from './packages/packages';
+import { applyCenterTaxes } from './revenue-centers/center-taxes';
 
 /** Kapanmış adisyonda panelden düzeltme süresi (Kardo: 14 gün). */
 export const PANEL_EDIT_WINDOW_DAYS = 14;
@@ -731,6 +732,7 @@ export class PosPanelTicketsService {
     // Fiyat: satıştaki kuralın aynısı (zamanı gelen ileri tarihli fiyat, şube fiyatı, kanal fiyatı).
     await applyDuePrices(tx, ctx.accountId, ctx.businessId);
     const defs = await loadMenuDefs(tx, ctx.businessId, ctx.branchId, [item.id]);
+    await applyCenterTaxes(tx, ticket.revenueCenterId, ctx.businessId, defs);
     await applyChannel(tx, ctx.branchId, ticket.orderType, defs, ticket);
     const def = defs.items.get(item.id);
     const row = defs.rows.get(item.id);
@@ -777,7 +779,7 @@ export class PosPanelTicketsService {
       unitPrice = Math.round((oldAmount - childAmount) / qty);
       if (unitPrice < 0) throw new BadRequestException({ statusCode: 400, code: 'POS_KEEP_PRICE_IMPOSSIBLE', message: 'Yeni ürünün seçim tutarı eski kalem tutarını aşıyor; fiyat korunamaz.' });
     }
-    const newTop: LineRow = { ...line, menuItemId: item.id, name: r.name, unitPrice, total: amountOf(unitPrice, qty), portionMilli: r.portionMilli ?? null, taxRateBp: row.taxRateBp, promoDiscount: 0 };
+    const newTop: LineRow = { ...line, menuItemId: item.id, name: r.name, unitPrice, total: amountOf(unitPrice, qty), portionMilli: r.portionMilli ?? null, taxRateBp: def.taxRateBp, promoDiscount: 0 };
     const before = pricingOf({ ...ticket, lines });
     const after = pricingOf({ ...ticket, lines: [...lines.filter((l) => !subtreeIds.has(l.id)), newTop, ...fakeChildren] });
     fits(after.total);
@@ -788,7 +790,7 @@ export class PosPanelTicketsService {
     return {
       line,
       oldChildren,
-      item: { id: item.id, name: item.name, code: item.code, productKey: item.productKey, taxRateBp: row.taxRateBp, kind: item.kind, categoryName: item.menuCategory?.name ?? null },
+      item: { id: item.id, name: item.name, code: item.code, productKey: item.productKey, taxRateBp: def.taxRateBp, kind: item.kind, categoryName: item.menuCategory?.name ?? null },
       name: r.name,
       unitPrice,
       listUnitPrice,

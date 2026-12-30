@@ -3,12 +3,14 @@
  * bölüm ve cihaz kayıtlarında durduğu için kaydetmek birkaç istektir; biri
  * başarısız olursa pencere açık kalır ve yeniden denemede kalanlar gider.
  */
-import { Autocomplete, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import { Autocomplete, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, IconButton, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 
 import { ErrorAlert } from '../../../../components/common';
 import { t } from '../../../../i18n';
+import { fmtPct } from '../../../../lib/format';
 import type { PosTerminal } from '../../../../lib/pos';
 import type { AreaAdmin } from '../../../../lib/posFloor';
 import { useAccountMutation } from '../../../../lib/queries';
@@ -20,7 +22,7 @@ interface Linkable {
   revenueCenterId?: string | null;
 }
 
-export function RevenueCenterDialog({ branchId, center, centers, areas, devices, people, groups, categories, currencies, stations, onClose }: { branchId: string; center: RevenueCenter | null; centers: RevenueCenter[]; areas: AreaAdmin[]; devices: PosTerminal[]; /** Yoksa sunucu kişi bağını tanımıyor. */ people?: { id: string; name: string }[]; /** Yoksa sunucu grubu tanımıyor. */ groups?: string[]; /** Yoksa sunucu merkeze özel menüyü tanımıyor. */ categories?: CenterCategory[]; /** Kuru girilmiş dövizler; yoksa sunucu merkeze özel dövizi tanımıyor. */ currencies?: string[]; /** Şubenin hazırlık yerleri; yoksa sunucu merkeze özel yeri tanımıyor. */ stations?: { id: string; name: string }[]; onClose(): void }) {
+export function RevenueCenterDialog({ branchId, center, centers, areas, devices, people, groups, categories, currencies, stations, taxRates, onClose }: { branchId: string; center: RevenueCenter | null; centers: RevenueCenter[]; areas: AreaAdmin[]; devices: PosTerminal[]; /** Yoksa sunucu kişi bağını tanımıyor. */ people?: { id: string; name: string }[]; /** Yoksa sunucu grubu tanımıyor. */ groups?: string[]; /** Yoksa sunucu merkeze özel menüyü tanımıyor. */ categories?: CenterCategory[]; /** Kuru girilmiş dövizler; yoksa sunucu merkeze özel dövizi tanımıyor. */ currencies?: string[]; /** Şubenin hazırlık yerleri; yoksa sunucu merkeze özel yeri tanımıyor. */ stations?: { id: string; name: string }[]; /** Seçilebilecek KDV oranları; yoksa sunucu merkeze özel oranı tanımıyor. */ taxRates?: number[]; onClose(): void }) {
   const qc = useQueryClient();
   const [name, setName] = useState(center?.name ?? '');
   const [group, setGroup] = useState(center?.groupName ?? '');
@@ -31,8 +33,10 @@ export function RevenueCenterDialog({ branchId, center, centers, areas, devices,
   const [refused, setRefused] = useState(center?.closedCurrencies ?? []);
   // Arşivlenmiş yerin seçimi ekranda görünmez, kaydedilince düşer.
   const [swaps, setSwaps] = useState<Record<string, string>>(() => Object.fromEntries((center?.stationSwaps ?? []).filter((x) => [x.from, x.to].every((id) => stations?.some((s) => s.id === id))).map((x) => [x.from, x.to])));
+  // Oranı boş satır yeni eklenmiştir. Silinmiş kategorinin oranı ekranda görünmez, kaydedilince düşer.
+  const [taxes, setTaxes] = useState<{ categoryId: string; rateBp: number | null }[]>(() => (center?.taxRates ?? []).filter((x) => !categories || categories.some((c) => c.id === x.categoryId)));
   // Başarılı adımlar yeniden denemede tekrarlanmaz.
-  const done = useRef({ id: center?.id, name: center?.name ?? '', group: center?.groupName ?? '', links: {} as Record<string, boolean>, members: memberIds, closed, refused, swaps });
+  const done = useRef({ id: center?.id, name: center?.name ?? '', group: center?.groupName ?? '', links: {} as Record<string, boolean>, members: memberIds, closed, refused, swaps, taxes });
   const linked = (x: Linkable) => links[x.id] ?? (!!center && x.revenueCenterId === center.id);
   const save = useAccountMutation(async (api) => {
     const d = done.current;
@@ -60,6 +64,11 @@ export function RevenueCenterDialog({ branchId, center, centers, areas, devices,
     if (stations && swapKey(swaps) !== swapKey(d.swaps)) {
       await api.patch(`/pos-admin/revenue-centers/${d.id}`, { stationSwaps: Object.entries(swaps).map(([from, to]) => ({ from, to })) });
       d.swaps = swaps;
+    }
+    const taxKey = (v: typeof taxes) => v.map((x) => `${x.categoryId}:${x.rateBp}`).sort().join();
+    if (taxRates && taxKey(taxes) !== taxKey(d.taxes)) {
+      await api.patch(`/pos-admin/revenue-centers/${d.id}`, { taxRates: taxes });
+      d.taxes = taxes;
     }
     for (const [path, rows] of [['areas', areas], ['terminals', devices]] as [string, Linkable[]][]) {
       for (const x of rows) {
@@ -137,6 +146,54 @@ export function RevenueCenterDialog({ branchId, center, centers, areas, devices,
               renderInput={(params) => <TextField {...params} label={t('Burada satılmayan kategoriler')} helperText={t('Seçilen kategori ve altındakiler bu merkezin adisyonuna eklenemez. Boş: menünün tamamı satılır.')} />}
             />
           )}
+          {!!taxRates && !!categories?.length && (
+            <Box role="group" aria-label={t('KDV oranları')}>
+              <Typography variant="subtitle2">{t('KDV oranları')}</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                {t('Bu merkezde farklı oranla satılan kategorileri ekleyin; altındakiler de aynı oranı alır. Satış fiyatı değişmez.')}
+              </Typography>
+              <Stack spacing={1.5}>
+                {taxes.map((x) => {
+                  const category = categories.find((c) => c.id === x.categoryId);
+                  if (!category) return null;
+                  const label = centerCategoryName(category, categories);
+                  return (
+                    <Stack key={x.categoryId} direction="row" spacing={1} alignItems="center">
+                      <TextField
+                        select
+                        size="small"
+                        fullWidth
+                        label={label}
+                        value={x.rateBp ?? ''}
+                        disabled={save.isPending}
+                        onChange={(e) => setTaxes((p) => p.map((y) => (y.categoryId === x.categoryId ? { ...y, rateBp: Number(e.target.value) } : y)))}
+                      >
+                        {[...new Set([...taxRates, ...(x.rateBp === null ? [] : [x.rateBp])])].sort((a, b) => a - b).map((rate) => (
+                          <MenuItem key={rate} value={rate}>
+                            {fmtPct(rate / 100, 2)}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                      <IconButton aria-label={t('{ad}: kaldır', { ad: label })} disabled={save.isPending} onClick={() => setTaxes((p) => p.filter((y) => y.categoryId !== x.categoryId))} sx={{ width: 44, height: 44 }}>
+                        <DeleteOutlineIcon />
+                      </IconButton>
+                    </Stack>
+                  );
+                })}
+                <Autocomplete
+                  key={taxes.length}
+                  options={categories.filter((c) => !taxes.some((x) => x.categoryId === c.id))}
+                  value={null}
+                  getOptionLabel={(c) => centerCategoryName(c, categories)}
+                  getOptionKey={(c) => c.id}
+                  disabled={save.isPending}
+                  onChange={(_, c) => c && setTaxes((p) => [...p, { categoryId: c.id, rateBp: null }])}
+                  noOptionsText={t('Kategori yok')}
+                  renderInput={(params) => <TextField {...params} size="small" label={t('Kategori ekle')} />}
+                />
+              </Stack>
+            </Box>
+          )}
           {!!currencies?.length && (
             <Box role="group" aria-label={t('Kabul edilen dövizler')}>
               <Typography variant="subtitle2">{t('Kabul edilen dövizler')}</Typography>
@@ -209,7 +266,7 @@ export function RevenueCenterDialog({ branchId, center, centers, areas, devices,
         <Button onClick={close} disabled={save.isPending}>
           {t('Vazgeç')}
         </Button>
-        <Button variant="contained" onClick={() => save.mutate(undefined, { onSuccess: onClose })} disabled={save.isPending || !name.trim()}>
+        <Button variant="contained" onClick={() => save.mutate(undefined, { onSuccess: onClose })} disabled={save.isPending || !name.trim() || taxes.some((x) => x.rateBp === null)}>
           {t('Kaydet')}
         </Button>
       </DialogActions>

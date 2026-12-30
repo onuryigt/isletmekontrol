@@ -868,6 +868,7 @@ const sozluk: Record<string, string> = {
   "Yoğun durumunu yalnız yönetici değiştirebilir.": "Only a manager can change the busy status.",
   "Eklenecek süreyi seçin ya da müşteri siparişini durdurun.": "Choose the extra time or pause customer orders.",
   "Yoğun durumu değişti": "Busy status changed",
+  "Gelir merkezinin KDV oranları değişti": "Revenue center VAT rates changed",
 };
 
 export default sozluk;

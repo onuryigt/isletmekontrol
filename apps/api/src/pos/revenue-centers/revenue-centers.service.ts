@@ -9,8 +9,10 @@ import { coveredBranch } from '../../finance/finance-common';
 import { tmsg } from '../../i18n/msg';
 import { branchStaff } from '../discount-staff';
 import { PosEventsService } from '../events.service';
+import { knownTaxRates } from '../custom-item';
 import { swapMap, swapsOf } from './center-stations';
-import type { CreateRevenueCenterDto, StationSwapDto, UpdateRevenueCenterDto } from './revenue-centers.dto';
+import { taxMap, taxesOf } from './center-taxes';
+import type { CenterTaxDto, CreateRevenueCenterDto, StationSwapDto, UpdateRevenueCenterDto } from './revenue-centers.dto';
 
 const MAX_CENTERS = 30;
 const ORDER = [{ sortOrder: 'asc' as const }, { createdAt: 'asc' as const }, { id: 'asc' as const }];
@@ -47,7 +49,9 @@ export class RevenueCentersService {
       const stations = await stationsOf(tx, branch.businessId, branchId);
       // `currencies` (kasada kabul edilen dövizler) sunucunun merkeze özel dövizi desteklediğini de söyler.
       const currencies = (await tx.posCurrencyRate.findMany({ where: { businessId: branch.businessId, active: true }, orderBy: { code: 'asc' }, select: { code: true } })).map((r) => r.code);
-      return { limit: MAX_CENTERS, currencies, categories, stations, groups: await this.groups(tx, branch.businessId), people: people.map((p) => ({ id: p.membershipId, name: p.name })), centers: await this.views(tx, branchId) };
+      // `taxRates` (seçilebilecek KDV oranları) sunucunun merkeze özel oranı desteklediğini de söyler.
+      const taxRates = await knownTaxRates(tx, branch.businessId);
+      return { limit: MAX_CENTERS, taxRates, currencies, categories, stations, groups: await this.groups(tx, branch.businessId), people: people.map((p) => ({ id: p.membershipId, name: p.name })), centers: await this.views(tx, branchId) };
     });
   }
 
@@ -69,8 +73,9 @@ export class RevenueCentersService {
       if (dto.memberIds) await this.setMembers(tx, access, center, dto.memberIds);
       if (dto.hiddenCategoryIds) await this.setMenu(tx, access, center, dto.hiddenCategoryIds);
       if (dto.stationSwaps) await this.setStations(tx, access, center, dto.stationSwaps);
+      if (dto.taxRates) await this.setTaxes(tx, access, center, dto.taxRates);
       const groupName = dto.groupName === undefined ? undefined : await this.groupFor(tx, center, dto.groupName);
-      await tx.posRevenueCenter.update({ where: { id }, data: { name: dto.name, sortOrder: dto.sortOrder, memberIds: dto.memberIds, hiddenCategoryIds: dto.hiddenCategoryIds, closedCurrencies: dto.closedCurrencies, stationSwaps: dto.stationSwaps && swapMap(dto.stationSwaps), groupName } });
+      await tx.posRevenueCenter.update({ where: { id }, data: { name: dto.name, sortOrder: dto.sortOrder, memberIds: dto.memberIds, hiddenCategoryIds: dto.hiddenCategoryIds, closedCurrencies: dto.closedCurrencies, stationSwaps: dto.stationSwaps && swapMap(dto.stationSwaps), taxRates: dto.taxRates && taxMap(dto.taxRates), groupName } });
       if (groupName !== undefined && groupName !== center.groupName)
         await audit(tx, access, { action: 'pos.revenue_center_grouped', entityType: 'BRANCH', entityId: branchId, meta: { centerId: id, name: center.name, groupBefore: center.groupName, groupAfter: groupName } });
       const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
@@ -114,7 +119,7 @@ export class RevenueCentersService {
     if (!closed.length && !opened.length) return;
     const { businessId } = await tx.branch.findUniqueOrThrow({ where: { id: center.branchId }, select: { businessId: true } });
     const names = new Map((await tx.posMenuCategory.findMany({ where: { businessId, id: { in: [...closed, ...opened] } }, select: { id: true, name: true, archivedAt: true } })).map((c) => [c.id, c]));
-    if (closed.some((x) => !names.get(x) || names.get(x)!.archivedAt)) throw new BadRequestException({ statusCode: 400, code: 'POS_REVENUE_CENTER_CATEGORY_INVALID', message: tmsg('Seçilen kategori bu işletmenin menüsünde yok.') });
+    if (closed.some((x) => !names.get(x) || names.get(x)!.archivedAt)) throw this.badCategory();
     const list = (rows: string[]) => rows.map((x) => names.get(x)?.name).filter((n): n is string => !!n);
     await audit(tx, access, { action: 'pos.revenue_center_menu_updated', entityType: 'BRANCH', entityId: center.branchId, meta: { centerId: center.id, name: center.name, closed: list(closed), opened: list(opened) } });
   }
@@ -131,6 +136,25 @@ export class RevenueCentersService {
     const names = new Map((await tx.posStation.findMany({ where: { businessId, id: { in: [...before, ...rows].flatMap((r) => [r.from, r.to]) } }, select: { id: true, name: true } })).map((x) => [x.id, x.name]));
     const list = (xs: StationSwapDto[]) => xs.map((r) => `${names.get(r.from) ?? '?'} → ${names.get(r.to) ?? '?'}`);
     await audit(tx, access, { action: 'pos.revenue_center_stations_updated', entityType: 'BRANCH', entityId: center.branchId, meta: { centerId: center.id, name: center.name, before: list(before), after: list(rows) } });
+  }
+
+  /** Yeni yazılan oran işletmede tanımlı, kategori menüde olmalıdır; sonradan silinmiş kayıtlı kategori listeyi kilitlemez. */
+  private async setTaxes(tx: Tx, access: Access, center: PosRevenueCenter, rows: CenterTaxDto[]) {
+    const before = taxesOf(center.taxRates);
+    const added = rows.filter((r) => !before.some((b) => b.categoryId === r.categoryId && b.rateBp === r.rateBp));
+    if (new Set(rows.map((r) => r.categoryId)).size !== rows.length) throw this.badCategory();
+    if (!added.length && rows.length === before.length) return;
+    const { businessId } = await tx.branch.findUniqueOrThrow({ where: { id: center.branchId }, select: { businessId: true } });
+    const categories = new Map((await tx.posMenuCategory.findMany({ where: { businessId, id: { in: [...before, ...rows].map((r) => r.categoryId) } }, select: { id: true, name: true, archivedAt: true } })).map((c) => [c.id, c]));
+    if (added.some((r) => !categories.get(r.categoryId) || categories.get(r.categoryId)!.archivedAt)) throw this.badCategory();
+    const known = added.length ? await knownTaxRates(tx, businessId) : [];
+    if (added.some((r) => !known.includes(r.rateBp))) throw new BadRequestException({ statusCode: 400, code: 'POS_TAX_RATE_INVALID', message: tmsg('Bu KDV oranı işletmede tanımlı değil.') });
+    const list = (xs: CenterTaxDto[]) => xs.map((r) => `${categories.get(r.categoryId)?.name ?? '?'} %${r.rateBp / 100}`);
+    await audit(tx, access, { action: 'pos.revenue_center_taxes_updated', entityType: 'BRANCH', entityId: center.branchId, meta: { centerId: center.id, name: center.name, before: list(before), after: list(rows) } });
+  }
+
+  private badCategory() {
+    return new BadRequestException({ statusCode: 400, code: 'POS_REVENUE_CENTER_CATEGORY_INVALID', message: tmsg('Seçilen kategori bu işletmenin menüsünde yok.') });
   }
 
   /** Merkez silinmez: eski satışları adıyla kalır, bölümleri ve cihazları merkezsiz olur. */
@@ -195,7 +219,7 @@ export class RevenueCentersService {
       tx.posTerminal.findMany({ where: { branchId, revokedAt: null, revenueCenterId: { not: null } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select }),
     ]);
     const linked = (rows: typeof areas, id: string) => rows.filter((r) => r.revenueCenterId === id).map((r) => ({ id: r.id, name: r.name }));
-    return centers.map((c) => ({ id: c.id, name: c.name, sortOrder: c.sortOrder, groupName: c.groupName, hiddenCategoryIds: c.hiddenCategoryIds, closedCurrencies: c.closedCurrencies, stationSwaps: swapsOf(c.stationSwaps), areas: linked(areas, c.id), terminals: linked(terminals, c.id),
+    return centers.map((c) => ({ id: c.id, name: c.name, sortOrder: c.sortOrder, groupName: c.groupName, hiddenCategoryIds: c.hiddenCategoryIds, closedCurrencies: c.closedCurrencies, stationSwaps: swapsOf(c.stationSwaps), taxRates: taxesOf(c.taxRates), areas: linked(areas, c.id), terminals: linked(terminals, c.id),
       members: members.filter((m) => c.memberIds.includes(m.id)).map((m) => ({ id: m.id, name: m.user.fullName })).sort((a, b) => a.name.localeCompare(b.name, 'tr')) }));
   }
 }

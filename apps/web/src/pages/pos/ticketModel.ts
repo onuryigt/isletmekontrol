@@ -281,7 +281,7 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
       unknown = true;
       return;
     }
-    if (menu === catalog.menu && !menu.areaPrices?.length && !menu.typePrices?.length &&
+    if (menu === catalog.menu && !menu.areaPrices?.length && !menu.typePrices?.length && !menu.centerTaxes &&
         !pending.some(p => p.cmd.type === 'MOVE_TABLE')) return;
     const pkg = ticketPrices(menu, areaId, base.typeName);
     items = new Map(pkg.items.map(i => [i.id, i]));

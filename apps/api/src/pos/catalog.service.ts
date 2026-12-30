@@ -15,6 +15,7 @@ import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundEx
 import { CARD_TERMINAL, type CardTerminal } from './card-terminal';
 import { FEE_KIND } from './delivery-fee';
 import { centerCurrencies, centerMenus } from './revenue-centers/center-menu';
+import { centerTaxes } from './revenue-centers/center-taxes';
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 
@@ -958,6 +959,7 @@ export class PosCatalogService {
       const [byArea, byType] = await Promise.all([areaPrices(tx, ctx.branchId), typePrices(tx, ctx.businessId)]);
       const rates = await tx.posCurrencyRate.findMany({ where: { businessId: ctx.businessId, active: true }, orderBy: { code: 'asc' } });
       const byCenter = await centerMenus(tx, ctx, categories);
+      const taxesByCenter = await centerTaxes(tx, ctx, categories);
       const currenciesByCenter = rates.length ? await centerCurrencies(tx, ctx) : undefined;
       const body = {
         terminal: { id: ctx.terminalId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency, acceptsExpectedCurrency: true },
@@ -973,6 +975,8 @@ export class PosCatalogService {
         ...(byType.length ? { typePrices: byType } : {}),
         /** Gelir merkezinde satılmayan kategoriler; adisyonun bölümüne göre. */
         ...(byCenter ? { centerMenus: byCenter } : {}),
+        /** Gelir merkezinin kendi KDV oranları; adisyonun bölümüne göre. */
+        ...(taxesByCenter ? { centerTaxes: taxesByCenter } : {}),
         /** Gelir merkezinde alınmayan dövizler; adisyonun bölümüne göre. */
         ...(currenciesByCenter ? { centerCurrencies: currenciesByCenter } : {}),
         // u-sadakat-qr 9: en çok kullanılanlar önde, kapsam ürün/kategori kimlikleriyle.

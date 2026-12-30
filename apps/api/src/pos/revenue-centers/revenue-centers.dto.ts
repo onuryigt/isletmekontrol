@@ -17,6 +17,11 @@ export class StationSwapDto {
   @IsUUID() to!: string;
 }
 
+export class CenterTaxDto {
+  @IsUUID() categoryId!: string;
+  @IsInt() @Min(0) @Max(10_000) rateBp!: number;
+}
+
 export class UpdateRevenueCenterDto {
   @IsOptional() @Transform(trim) @IsString() @Length(1, 40) name?: string;
   @IsOptional() @IsInt() @Min(0) @Max(1000) sortOrder?: number;
@@ -28,6 +33,8 @@ export class UpdateRevenueCenterDto {
   @IsOptional() @IsArray() @ArrayMaxSize(50) @ArrayUnique() @Matches(/^[A-Z]{3}$/, { each: true }) closedCurrencies?: string[];
   /** Merkezin kendi hazırlık yerleri, bütün liste; boş dizi her yerde aynı yönlendirmeyi kullanır. */
   @IsOptional() @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => StationSwapDto) stationSwaps?: StationSwapDto[];
+  /** Merkezin kendi KDV oranları, bütün liste; boş dizi ürünlerin şubedeki oranını kullanır. */
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => CenterTaxDto) taxRates?: CenterTaxDto[];
   /** Merkezde çalışan kişiler, bütün liste. */
   @IsOptional() @IsArray() @ArrayMaxSize(500) @ArrayUnique() @IsUUID('all', { each: true }) memberIds?: string[];
 }

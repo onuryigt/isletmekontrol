@@ -193,3 +193,5 @@
 # Asistan öneri türü listesine iki yeni değer; eski sürüm bunları yazmaz.
 20270301286100_asistan_recete_duzeltme ddb9148314827d844dec9cfc382e74d81acaf75bb121541e8aac55dfd9ca0004
 20270301286200_asistan_recete_duzeltme_denetim 946f18ff339395b041241af5dd2e67a4e088306f3ecbcfbde529d7b64ebae405
+# Gelir merkezine boş nesneyle gelen bir sütun (merkezin kendi KDV oranları); eski sürüm okumaz ve yazmaz.
+20270301286400_gelir_merkezi_kdv 1f8f8ea4d1ac8a73c690a0da3c5981dcfce5d9f62137aeb8a142d9a403f7e72c

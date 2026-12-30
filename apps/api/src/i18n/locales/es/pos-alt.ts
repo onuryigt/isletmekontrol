@@ -868,6 +868,7 @@ const sozluk: Record<string, string> = {
   "Yoğun durumunu yalnız yönetici değiştirebilir.": "Solo un encargado puede cambiar el estado de mucha demanda.",
   "Eklenecek süreyi seçin ya da müşteri siparişini durdurun.": "Elija el tiempo adicional o pause los pedidos de los clientes.",
   "Yoğun durumu değişti": "Estado de mucha demanda modificado",
+  "Gelir merkezinin KDV oranları değişti": "Tipos de IVA del centro de ingresos modificados",
 };
 
 export default sozluk;
